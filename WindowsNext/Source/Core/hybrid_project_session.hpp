@@ -16,6 +16,8 @@
 #include "media_timeline_audio_sync.hpp"
 #include "media_timeline_mixer_sink.hpp"
 #include "audio_waveform.hpp"
+#include "image_wic.hpp"
+#include "image_budget.hpp"
 #include <memory>
 #include <algorithm>
 #include <cstdint>
@@ -63,6 +65,8 @@ public:
  bool update_media_audio(MediaAudioSink& sink){return open_&&media_audio_sync_.update(media_playback_,sink);}
  std::unique_ptr<mtb::audio::MediaTimelineMixerSink> make_media_audio_sink(mtb::audio::AudioMixer& mixer,mtb::audio::MediaAudioClipResolver resolver,mtb::audio::AudioBus bus=mtb::audio::AudioBus::Music,float gain=1.0f){if(!open_)return {};return std::unique_ptr<mtb::audio::MediaTimelineMixerSink>(new mtb::audio::MediaTimelineMixerSink(mixer,std::move(resolver),bus,gain));}
  bool generate_audio_waveform(mtb::audio::AudioClipView clip,std::size_t buckets,std::vector<mtb::audio::WaveformPeak>& output)const{return open_&&mtb::audio::AudioWaveform::generate(clip,buckets,output);}
+ bool import_image_preview(IWICImagingFactory* factory,const wchar_t* path,std::uint64_t available_bytes,mtb::RgbaImage& output,std::uint64_t retained_bytes=0)const{if(!open_||!factory||!path)return false;mtb::RgbaImage decoded;if(!mtb::load_image(factory,path,decoded)||!mtb::image_budget(decoded.width,decoded.height,decoded.width,decoded.height,available_bytes,retained_bytes))return false;output=std::move(decoded);return true;}
+ bool export_image_png(IWICImagingFactory* factory,const wchar_t* path,const mtb::RgbaImage& image)const{return open_&&mtb::save_png(factory,path,image);}
  MediaTimelineVideoSync& media_video_sync(){return media_video_sync_;}
  const MediaTimelineVideoSync& media_video_sync()const{return media_video_sync_;}
  bool update_media_video(MediaVideoSink& sink){return open_&&media_video_sync_.update(media_playback_,sink);}
