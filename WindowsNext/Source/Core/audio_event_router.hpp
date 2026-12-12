@@ -20,6 +20,8 @@ class AudioEventRouter {
  AudioMixer* mixer_=nullptr;
  static constexpr SoundEventDefinition definition(SoundEvent e){
   switch(e){
+   case SoundEvent::FightingStrike:return {SpecialistAudioEngine::Fighting,AudioBus::Effects,false};
+   case SoundEvent::FightingFinisher:return {SpecialistAudioEngine::Fighting,AudioBus::Effects,false};
    case SoundEvent::FightingStageHazard:return {SpecialistAudioEngine::Fighting,AudioBus::Ambience,false};
    case SoundEvent::FightingCombo:return {SpecialistAudioEngine::Fighting,AudioBus::Effects,false};
    case SoundEvent::FightingBlock:return {SpecialistAudioEngine::Fighting,AudioBus::Effects,false};
