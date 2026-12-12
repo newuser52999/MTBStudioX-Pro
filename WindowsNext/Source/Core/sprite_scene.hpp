@@ -1,6 +1,7 @@
 #pragma once
 #include "scene2d.hpp"
 #include "sprite_atlas.hpp"
+#include "sprite_playback.hpp"
 namespace mtb::sprites {
 struct DrawSprite { std::uint64_t id; mtb::scene2d::Bounds bounds; Frame frame; };
 inline std::vector<DrawSprite> build_draw_list(const mtb::scene2d::Scene& scene,const Atlas& atlas,unsigned facing,std::uint64_t time_ms){
@@ -29,5 +30,15 @@ inline std::vector<DrawSprite> build_draw_list(const mtb::scene2d::Scene& scene,
   }
  }
  return out;
+}
+
+inline bool advance_binding(SpriteBinding& binding,Playback& playback,double delta){
+ if(!binding.atlas||!binding.atlas->valid()||binding.facing>=binding.atlas->facings)return false;
+ std::uint64_t duration=0;
+ for(const auto& f:binding.atlas->frames)if(f.facing==binding.facing)duration+=f.duration_ms;
+ if(!duration||!playback.tick(delta,static_cast<double>(duration)))return false;
+ const auto time=static_cast<std::uint64_t>(playback.time_ms());
+ binding.time_ms=time>=duration?duration-1:time;
+ return true;
 }
 }
