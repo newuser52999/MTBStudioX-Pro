@@ -116,7 +116,7 @@ public:
  }catch(...){return false;}
  }
  bool advance_stage(InteractiveStage& stage,double dt){
- if(!sync_stage(stage)||!advance(dt))return false;
+ if(!stage.snapshot_motion()||!sync_stage(stage)||!advance(dt))return false;
  for(const auto& o:stage.objects())if(o.enabled&&!o.carrier&&o.kind==ObjectKind::Pickup&&std::find(stage_body_ids_.begin(),stage_body_ids_.end(),o.visual.id)!=stage_body_ids_.end()){
  PhysicsBodyState state;if(!read(o.visual.id,state)||!stage.move(o.visual.id,state.x,state.y)||!stage.set_motion(o.visual.id,state.vx,state.vy))return false;
  }
