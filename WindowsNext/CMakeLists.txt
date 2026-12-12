@@ -165,3 +165,8 @@ if(BUILD_TESTING)
  add_executable(sprite_atlas_test Tests/sprite_atlas_test.cpp)
  add_test(NAME sprite_atlas_test COMMAND sprite_atlas_test)
 endif()
+
+if(BUILD_TESTING)
+ add_executable(sprite_scene_test Tests/sprite_scene_test.cpp)
+ add_test(NAME sprite_scene_test COMMAND sprite_scene_test)
+endif()
