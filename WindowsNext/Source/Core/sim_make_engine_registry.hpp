@@ -19,7 +19,7 @@ inline constexpr std::array<EngineDescriptor,4> engines{{
  {EngineId::Fighting,"Fighting / Beat-'em-up","Combat, team elimination, moves and interactive finishers",4,true,true},
  {EngineId::Platformer,"Platformer / Metroidvania","Traversal, abilities, puzzles and connected worlds",1,true,true},
  {EngineId::SurvivalHorror,"Survival Horror","Exploration, cameras, inventory, puzzles and survival",1,true,true},
- {EngineId::TransportTycoon,"Transport Tycoon","City building, transport networks and urban simulation",1,false,true}
+ {EngineId::TransportTycoon,"SIM MAKE","City building, transport networks and urban simulation",1,false,true}
 }};
 struct ProjectSetup {
  std::string project_name;
