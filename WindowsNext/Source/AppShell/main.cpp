@@ -121,7 +121,22 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(frame_ok){sample_start=std::chrono::steady_clock::now();SetTimer(w,1,16,nullptr);}
  refresh_status();
  CreateWindowW(L"STATIC",L"Graphics selection applies on restart; other engines pending.",WS_CHILD|WS_VISIBLE,20,190,560,40,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Test selected upscaler",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,20,665,240,28,w,reinterpret_cast<HMENU>(104),nullptr,nullptr);
  return 0;}
+ if(m==WM_COMMAND&&LOWORD(a)==104&&HIWORD(a)==BN_CLICKED){
+ using namespace mtb::settings;
+ auto models=mtb::upscale::dx12_catalogue(dx12,resize_pipeline);
+ mtb::upscale::Request request;request.id="mtb-lsr-native";request.scale=2;
+ auto selection=select_upscaler(models,request,preferences.compute,preferences.compute==Compute::Automatic);
+ std::vector<std::uint8_t> src{0,10,20,255,200,100,50,255,40,60,80,128,255,0,100,0},out;
+ Compute actual=Compute::Automatic;
+ auto start=std::chrono::steady_clock::now();
+ bool ok=mtb::upscale::execute_dx12_provider(dx12,resize_pipeline,selection,preferences.compute==Compute::Automatic,src,2,2,4,4,out,actual);
+ auto ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+ std::wstring result=ok?(actual==Compute::GPU?L"GPU resize succeeded":L"CPU resize succeeded"):L"Selected provider unavailable or execution failed";
+ if(ok)result+=L" | elapsed ms: "+std::to_wstring(ms);
+ MessageBoxW(w,result.c_str(),L"MTB LSR diagnostic",MB_OK|(ok?MB_ICONINFORMATION:MB_ICONWARNING));return 0;
+ }
  if(m==WM_TIMER&&a==1){
   if(IsIconic(w))return 0;
   auto start=std::chrono::steady_clock::now();
