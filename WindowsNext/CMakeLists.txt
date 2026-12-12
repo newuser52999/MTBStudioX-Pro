@@ -120,3 +120,8 @@ if(BUILD_TESTING)
  add_executable(lsr_graphics_diagnostics_test Tests/lsr_graphics_diagnostics_test.cpp)
  add_test(NAME lsr_graphics_diagnostics_test COMMAND lsr_graphics_diagnostics_test)
 endif()
+
+if(BUILD_TESTING)
+ add_executable(frame_history_test Tests/frame_history_test.cpp)
+ add_test(NAME frame_history_test COMMAND frame_history_test)
+endif()
