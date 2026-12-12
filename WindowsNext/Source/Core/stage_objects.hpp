@@ -45,10 +45,6 @@ public:
  for(const auto& o:objects_)if(o.enabled&&!o.carrier&&o.kind==ObjectKind::Pickup)if(!std::isfinite(o.visual.bounds.x+o.vx*dt)||!std::isfinite(o.visual.bounds.y+o.vy*dt))return false;
  for(auto& o:objects_)if(o.enabled&&!o.carrier&&o.kind==ObjectKind::Pickup){o.visual.bounds.x+=o.vx*dt;o.visual.bounds.y+=o.vy*dt;}return true;
  }
- bool damage_with_effects(uint64_t id,unsigned amount,bool& destroyed,StageEffects& effects){
- const auto* before=find(id);if(!before||before->kind!=ObjectKind::Destructible||!before->enabled)return false;
- InteractiveObject snapshot=*before;const bool result=damage(id,amount,destroyed);if(result&&destroyed)effects.emit_destruction(snapshot);return result;
- }
  bool damage(uint64_t id,unsigned amount,bool& destroyed){
  destroyed=false;if(!amount)return false;
  for(auto& o:objects_)if(o.visual.id==id&&o.enabled&&o.health&&o.kind==ObjectKind::Destructible){
