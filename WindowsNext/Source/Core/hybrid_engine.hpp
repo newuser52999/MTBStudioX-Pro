@@ -5,6 +5,7 @@
 #include "hybrid_project_persistence.hpp"
 #include "hybrid_project_files.hpp"
 #include "hybrid_input_router.hpp"
+#include "audio_service.hpp"
 #include <filesystem>
 #include <istream>
 #include <ostream>
@@ -21,6 +22,7 @@ class HybridEngine {
  AssetImportPipeline<std::vector<std::uint8_t>> asset_imports_;
  HybridInputRouter input_router_;
  std::array<PlayerActions,4> routed_inputs_{};
+ audio::AudioService audio_;
  settings::Preferences preferences_{};
  bool graphics_started_=false;
  bool renderer_started_=false;
@@ -46,6 +48,10 @@ public:
  const sim_make::HybridProjectSession& project()const{return project_;}
  AssetImportPipeline<std::vector<std::uint8_t>>& asset_imports(){return asset_imports_;}
  const std::array<PlayerActions,4>& routed_inputs()const{return routed_inputs_;}
+ audio::AudioService& audio(){return audio_;}
+ const audio::AudioService& audio()const{return audio_;}
+ void set_audio_backend(audio::AudioBackend* backend){audio_.set_backend(backend);}
+
  bool update_inputs(const std::array<input::GamepadState,4>& states){
   routed_inputs_={};
   if(!project_.open())return false;
@@ -118,6 +124,7 @@ public:
   return result;
  }
  bool shutdown() {
+  audio_.stop();
   const bool ok=services_.shutdown();
   graphics_started_=renderer_started_=physics_started_=false;
   return ok;
