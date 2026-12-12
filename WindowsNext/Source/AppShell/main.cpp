@@ -11,6 +11,12 @@ static mtb::EngineServices engines;
 #include <chrono>
 #include "../Core/frame_history.hpp"
 static mtb::FrameHistory history;
+static HWND graph_window=nullptr;
+static LRESULT CALLBACK graph_proc(HWND w,UINT m,WPARAM a,LPARAM b){
+ if(m==WM_PAINT){PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);RECT rc{};GetClientRect(w,&rc);FillRect(dc,&rc,GetSysColorBrush(COLOR_WINDOW));
+ auto st=history.stats();if(st.count>1&&st.max_ms>0){double scale=st.max_ms>16.67?st.max_ms:16.67;HPEN pen=CreatePen(PS_SOLID,1,RGB(40,120,200));if(pen){auto old=SelectObject(dc,pen);for(std::size_t i=0;i<st.count;++i){int x=int(i*double(rc.right-1)/(st.count-1));int y=rc.bottom-1-int(history.at(i)/scale*(rc.bottom-1));if(i==0)MoveToEx(dc,x,y,nullptr);else LineTo(dc,x,y);}SelectObject(dc,old);DeleteObject(pen);}}
+ EndPaint(w,&ps);return 0;}return DefWindowProcW(w,m,a,b);
+}
 #include <psapi.h>
 #include "../Core/cpu_monitor.hpp"
 static mtb::CpuMonitor cpu_monitor;
@@ -83,6 +89,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  SendMessageW(interval_control,CB_SETCURSEL,preferences.interval,0);
  status_label=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,235,580,45,w,nullptr,nullptr,nullptr);
  engines.select_graphics(preferences.graphics);
+ graph_window=CreateWindowW(L"MTBFrameGraph",L"",WS_CHILD|WS_VISIBLE|WS_BORDER,20,535,580,90,w,nullptr,GetModuleHandleW(nullptr),nullptr);
  viewport_window=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,285,580,240,w,nullptr,nullptr,nullptr);
  if(viewport_window&&dx12.active()&&viewport.start(dx12,viewport_window,580,240))frame_ok=viewport.clear_frame(dx12,monitoring);
  if(frame_ok){sample_start=std::chrono::steady_clock::now();SetTimer(w,1,16,nullptr);}
@@ -99,13 +106,13 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   if(!monitoring)return 0;
   history.add(frame_ms);
   ++frames;double elapsed=std::chrono::duration<double>(end-sample_start).count();
-  if(elapsed>=sample_seconds){fps=frames/elapsed;frames=0;sample_start=end;refresh_status();}
+  if(elapsed>=sample_seconds){fps=frames/elapsed;frames=0;sample_start=end;refresh_status();if(graph_window)InvalidateRect(graph_window,nullptr,FALSE);}
   return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==101&&HIWORD(a)==BN_CLICKED){
  monitoring=IsDlgButtonChecked(w,101)==BST_CHECKED;
  preferences.monitoring=monitoring;
- history.reset();frames=0;fps=0;sample_start=std::chrono::steady_clock::now();refresh_status();return 0;
+ history.reset();if(graph_window)InvalidateRect(graph_window,nullptr,FALSE);frames=0;fps=0;sample_start=std::chrono::steady_clock::now();refresh_status();return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==102&&HIWORD(a)==CBN_SELCHANGE){
  const auto i=SendMessageW(interval_control,CB_GETCURSEL,0,0);
@@ -134,6 +141,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
 int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR,int show){
  WNDCLASSW c{};c.hInstance=h;c.lpfnWndProc=proc;c.lpszClassName=L"MTBNext";c.hCursor=LoadCursorW(nullptr,IDC_ARROW);c.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_WINDOW+1);
  if(!RegisterClassW(&c))return 1;
- HWND w=CreateWindowW(c.lpszClassName,L"MTBStudioX Pro - Configuration Prototype",(WS_OVERLAPPEDWINDOW & ~WS_THICKFRAME & ~WS_MAXIMIZEBOX),CW_USEDEFAULT,CW_USEDEFAULT,660,620,nullptr,nullptr,h,nullptr);
+ WNDCLASSW graph{};graph.hInstance=h;graph.lpfnWndProc=graph_proc;graph.lpszClassName=L"MTBFrameGraph";if(!RegisterClassW(&graph))return 1;
+ HWND w=CreateWindowW(c.lpszClassName,L"MTBStudioX Pro - Configuration Prototype",(WS_OVERLAPPEDWINDOW & ~WS_THICKFRAME & ~WS_MAXIMIZEBOX),CW_USEDEFAULT,CW_USEDEFAULT,660,720,nullptr,nullptr,h,nullptr);
  if(!w)return 2;ShowWindow(w,show);MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}return 0;
 }
