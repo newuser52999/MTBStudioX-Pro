@@ -278,4 +278,4 @@ if(BUILD_TESTING)
    target_compile_options(${t} PRIVATE -UNDEBUG)
   endif()
  endforeach()
-endif(
+endif()
