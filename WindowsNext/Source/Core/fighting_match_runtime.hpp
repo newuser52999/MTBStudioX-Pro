@@ -1,5 +1,6 @@
 #pragma once
 #include "fighting_roster_health.hpp"
+#include "audio_gameplay_events.hpp"
 namespace mtb::fighting {
 class MatchRuntime {
  RosterHealth roster_;
@@ -7,7 +8,9 @@ class MatchRuntime {
  std::array<MoveExecution,2> moves_;
  std::array<AttackDamage,2> damage_;
  std::array<mtb::sprites::AnimationController,2> animations_;
+ mtb::audio::GameplayAudioEvents* audio_events_=nullptr;
 public:
+ void set_audio_events(mtb::audio::GameplayAudioEvents* events){audio_events_=events;}
  bool reset(TeamSize size,unsigned hp=1000,bool automatic=true){
  if(!roster_.reset(size,hp,automatic))return false;
  dispatch_.reset();for(unsigned i=0;i<2;++i){moves_[i].cancel(animations_[i]);damage_[i].begin_move();damage_[i].reset_combo();}return true;
@@ -21,10 +24,11 @@ public:
  if(team<1||team>2||roster_.round().state()!=RoundState::Fighting||!roster_.active_health(team))return false;
  auto i=team-1;auto opponent=3-team;auto slot=roster_.round().active(opponent);
  std::uint64_t action=0;if(!dispatch_.tick(i,frame,input,action))return false;
- if(action&&moves_[i].start(action,animations_[i]))damage_[i].begin_move();
+ if(action&&moves_[i].start(action,animations_[i])){damage_[i].begin_move();if(audio_events_)audio_events_->fighting_strike();}
  if(auto h=roster_.active_health(opponent)){
  std::vector<DamageTarget> targets{{opponent_hurtbox,*h}};
  if(damage_[i].resolve(moves_[i],world,attackbox,amount,targets)){
+ if(audio_events_)audio_events_->fighting_damage();
  if(!roster_.commit_health(opponent,slot,targets[0].health))return false;
  if(!targets[0].health.hp){auto j=opponent-1;dispatch_.reset_player(j);moves_[j].cancel(animations_[j]);damage_[j].begin_move();damage_[j].reset_combo();}
  }
