@@ -22,4 +22,14 @@ inline bool load_image(IWICImagingFactory* factory,const wchar_t* path,RgbaImage
  result=std::move(temp);return true;
  }catch(...){return false;}
 }
+inline bool save_png(IWICImagingFactory* factory,const wchar_t* path,const RgbaImage& image){
+ if(!factory||!path||!*path||!image.width||!image.height||image.width>16384||image.height>16384||image.pixels.size()!=std::size_t(image.width)*image.height*4)return false;
+ Microsoft::WRL::ComPtr<IWICStream> stream;
+ Microsoft::WRL::ComPtr<IWICBitmapEncoder> encoder;
+ Microsoft::WRL::ComPtr<IWICBitmapFrameEncode> frame;
+ if(FAILED(factory->CreateStream(&stream))||FAILED(stream->InitializeFromFilename(path,GENERIC_WRITE))||FAILED(factory->CreateEncoder(GUID_ContainerFormatPng,nullptr,&encoder))||FAILED(encoder->Initialize(stream.Get(),WICBitmapEncoderNoCache))||FAILED(encoder->CreateNewFrame(&frame,nullptr))||FAILED(frame->Initialize(nullptr))||FAILED(frame->SetSize(image.width,image.height)))return false;
+ WICPixelFormatGUID format=GUID_WICPixelFormat32bppRGBA;
+ if(FAILED(frame->SetPixelFormat(&format))||!IsEqualGUID(format,GUID_WICPixelFormat32bppRGBA))return false;
+ return SUCCEEDED(frame->WritePixels(image.height,image.width*4,static_cast<UINT>(image.pixels.size()),const_cast<BYTE*>(image.pixels.data())))&&SUCCEEDED(frame->Commit())&&SUCCEEDED(encoder->Commit());
+}
 }
