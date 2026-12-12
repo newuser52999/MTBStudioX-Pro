@@ -82,6 +82,7 @@ public:
  bool split_media_clip(std::uint64_t id,std::uint64_t split_at_ms,std::uint64_t right_clip_id){return open_&&media_timeline_.split(id,split_at_ms,right_clip_id,assets_);}
  bool remove_media_clip(std::uint64_t id){return open_&&media_timeline_.remove(id);}
  const mtb::stage::StageConfig& stage_config()const{return stage_config_;}
+ bool restore_stage_config(const mtb::stage::StageConfig& config){if(!open_||!mtb::stage::valid_config(config))return false;stage_config_=config;return true;}
  mtb::stage::StageEditorRuntimeBridge& stage_runtime(){return stage_runtime_;}
  const mtb::stage::StageEditorRuntimeBridge& stage_runtime()const{return stage_runtime_;}
  bool load_stage_runtime(const std::filesystem::path& project_root,const std::vector<mtb::stage::StageTextureBinding>& textures){return open_&&stage_runtime_.load(stage_config_,project_root,assets_,setup_.engine,textures);}
