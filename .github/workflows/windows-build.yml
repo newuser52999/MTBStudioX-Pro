@@ -1,18 +1,14 @@
-name: Windows CMake Build
+name: Windows full regression verification
 on:
   workflow_dispatch:
-  push:
-    paths:
-      - 'WindowsNext/**'
-      - '.github/workflows/windows-build.yml'
 jobs:
   build:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - name: Configure WindowsNext
-        run: cmake -S WindowsNext -B build-next -A x64 -DBUILD_TESTING=ON
-      - name: Build Release
+        run: cmake -S WindowsNext -B build-next -A x64 -DBUILD_TESTING=ON -DMTB_FULL_TEST_SUITE=ON
+      - name: Build full regression suite and application
         run: cmake --build build-next --config Release --parallel 8
       - name: Run tests
         run: ctest --test-dir build-next -C Release --output-on-failure
