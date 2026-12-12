@@ -42,7 +42,8 @@ public:
  bool memory(DXGI_MEMORY_SEGMENT_GROUP group,DXGI_QUERY_VIDEO_MEMORY_INFO& info)const{return memory_adapter_&&SUCCEEDED(memory_adapter_->QueryVideoMemoryInfo(0,group,&info));}
  ID3D12Device* device()const{return device_.Get();}
  ID3D12CommandQueue* queue()const{return queue_.Get();}
- bool active()const{return device_.Get()!=nullptr&&queue_.Get()!=nullptr;}
+ HRESULT health()const{return device_?device_->GetDeviceRemovedReason():E_POINTER;}
+ bool active()const{return device_.Get()!=nullptr&&queue_.Get()!=nullptr&&SUCCEEDED(health());}
 };
 inline bool register_dx12(EngineServices& services,Dx12Device& device,bool supported){
  return services.graphics().add(Backend::DirectX12,[supported]{return supported;},[&device]{return device.start();},[&device]{device.stop();});
