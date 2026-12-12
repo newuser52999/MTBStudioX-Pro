@@ -35,6 +35,18 @@ public:
    if(SDL_GetGamepadButton(p,SDL_GAMEPAD_BUTTON_EAST))buttons|=0x2000;
    if(SDL_GetGamepadButton(p,SDL_GAMEPAD_BUTTON_WEST))buttons|=0x4000;
    if(SDL_GetGamepadButton(p,SDL_GAMEPAD_BUTTON_NORTH))buttons|=0x8000;
+   if(SDL_GetGamepadButton(p,SDL_GAMEPAD_BUTTON_DPAD_UP))buttons|=0x0001;
+   if(SDL_GetGamepadButton(p,SDL_GAMEPAD_BUTTON_DPAD_DOWN))buttons|=0x0002;
+   if(SDL_GetGamepadButton(p,SDL_GAMEPAD_BUTTON_DPAD_LEFT))buttons|=0x0004;
+   if(SDL_GetGamepadButton(p,SDL_GAMEPAD_BUTTON_DPAD_RIGHT))buttons|=0x0008;
+   if(SDL_GetGamepadButton(p,SDL_GAMEPAD_BUTTON_START))buttons|=0x0010;
+   if(SDL_GetGamepadButton(p,SDL_GAMEPAD_BUTTON_BACK))buttons|=0x0020;
+   if(SDL_GetGamepadButton(p,SDL_GAMEPAD_BUTTON_LEFT_STICK))buttons|=0x0040;
+   if(SDL_GetGamepadButton(p,SDL_GAMEPAD_BUTTON_RIGHT_STICK))buttons|=0x0080;
+   if(SDL_GetGamepadButton(p,SDL_GAMEPAD_BUTTON_LEFT_SHOULDER))buttons|=0x0100;
+   if(SDL_GetGamepadButton(p,SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER))buttons|=0x0200;
+   if(SDL_GetGamepadButton(p,SDL_GAMEPAD_BUTTON_GUIDE))buttons|=0x0400;
+   if(SDL_GetGamepadButton(p,SDL_GAMEPAD_BUTTON_MISC1))buttons|=0x10000;
    result[i]={axis(SDL_GAMEPAD_AXIS_LEFTX),-axis(SDL_GAMEPAD_AXIS_LEFTY),axis(SDL_GAMEPAD_AXIS_RIGHTX),-axis(SDL_GAMEPAD_AXIS_RIGHTY),std::clamp(axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER),0.0,1.0),std::clamp(axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER),0.0,1.0),buttons,true};
   }return result;
  }
