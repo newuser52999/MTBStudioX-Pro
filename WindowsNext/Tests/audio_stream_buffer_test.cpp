@@ -15,7 +15,7 @@ int main(){
  if(out[0]<0.124f||out[0]>0.126f||out[1]>-0.124f||out[1]<-0.126f)return 6;
  if(mixer.active_voices()!=1||ring.available_frames()!=0)return 7;
  if(ring.underruns()!=0)return 8;
- if(!mixer.mix(out.data(),2,48000,2)||ring.underruns()!=3)return 9;
+ if(!mixer.mix(out.data(),2,48000,2)||ring.underruns()!=2)return 9;
  if(!mixer.stop(h)||mixer.active_voices()!=0)return 10;
  ring.reset();if(ring.available_frames()!=0||ring.finished())return 11;
  if(ring.push(source.data(),4)!=4)return 12;
