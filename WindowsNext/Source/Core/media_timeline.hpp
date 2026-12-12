@@ -42,6 +42,47 @@ public:
   });
   return true;
  }
+ bool move(std::uint64_t id,std::uint64_t new_start_ms,const AssetCatalog& assets){
+  auto it=std::find_if(clips_.begin(),clips_.end(),[id](const auto& c){return c.id==id;});
+  if(it==clips_.end())return false;
+  auto candidate=*it;candidate.start_ms=new_start_ms;
+  if(!valid(candidate,assets))return false;
+  *it=std::move(candidate);
+  std::stable_sort(clips_.begin(),clips_.end(),[](const auto& a,const auto& b){
+   return a.start_ms==b.start_ms?(a.track_id==b.track_id?a.id<b.id:a.track_id<b.track_id):a.start_ms<b.start_ms;
+  });
+  return true;
+ }
+ bool trim(std::uint64_t id,std::uint64_t new_start_ms,std::uint64_t new_source_in_ms,
+           std::uint64_t new_duration_ms,const AssetCatalog& assets){
+  auto it=std::find_if(clips_.begin(),clips_.end(),[id](const auto& c){return c.id==id;});
+  if(it==clips_.end())return false;
+  auto candidate=*it;candidate.start_ms=new_start_ms;
+  candidate.source_in_ms=new_source_in_ms;candidate.duration_ms=new_duration_ms;
+  if(!valid(candidate,assets))return false;
+  *it=std::move(candidate);
+  std::stable_sort(clips_.begin(),clips_.end(),[](const auto& a,const auto& b){
+   return a.start_ms==b.start_ms?(a.track_id==b.track_id?a.id<b.id:b.track_id<a.track_id):a.start_ms<b.start_ms;
+  });
+  return true;
+ }
+ bool split(std::uint64_t id,std::uint64_t split_at_ms,std::uint64_t right_clip_id,
+            const AssetCatalog& assets){
+  auto it=std::find_if(clips_.begin(),clips_.end(),[id](const auto& c){return c.id==id;});
+  if(it==clips_.end()||clips_.size()>=10000||!right_clip_id||find(right_clip_id))return false;
+  const auto offset=split_at_ms>it->start_ms?split_at_ms-it->start_ms:0;
+  if(offset==0||offset>=it->duration_ms)return false;
+  auto left=*it;auto right=*it;
+  left.duration_ms=offset;
+  right.id=right_clip_id;right.start_ms=split_at_ms;
+  right.source_in_ms+=offset;right.duration_ms-=offset;
+  if(!valid(left,assets)||!valid(right,assets))return false;
+  *it=std::move(left);clips_.push_back(std::move(right));
+  std::stable_sort(clips_.begin(),clips_.end(),[](const auto& a,const auto& b){
+   return a.start_ms==b.start_ms?(a.track_id==b.track_id?a.id<b.id:a.track_id<b.track_id):a.start_ms<b.start_ms;
+  });
+  return true;
+ }
  bool remove(std::uint64_t id){
   auto it=std::find_if(clips_.begin(),clips_.end(),[id](const auto& c){return c.id==id;});
   if(it==clips_.end())return false;clips_.erase(it);return true;
