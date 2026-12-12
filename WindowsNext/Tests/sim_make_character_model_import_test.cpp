@@ -35,6 +35,9 @@ int main(){
  if(imported.status!=StageStatus::Imported||imported.asset_id!="907"||persist_calls!=1||!catalog.find(907))return 11;
  auto duplicate=importer.import_generated_glb(adapters,staged.pending,true,generated,catalog,persist);
  if(duplicate.status!=StageStatus::Rejected||persist_calls!=1)return 12;
+ AssetRecord invalid_record{908,EngineId::Fighting,AssetKind::Character,"","Characters/invalid.glb","hash",AssetState::Imported};
+ auto invalid_import=importer.import_generated_glb(adapters,staged.pending,true,invalid_record,catalog,persist);
+ if(invalid_import.status!=StageStatus::Rejected||persist_calls!=1||catalog.find(908))return 15;
  Job wrong_studio{request,Studio::Stage,"input-image-2"};
  if(importer.stage_generated_glb(adapters,wrong_studio,bytes).status!=StageStatus::Rejected)return 13;
  std::vector<Adapter> disabled;
