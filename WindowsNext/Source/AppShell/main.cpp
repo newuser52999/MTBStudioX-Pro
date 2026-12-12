@@ -185,8 +185,24 @@ static std::array<mtb::input::HardwareSession,4> custom_sessions{};
 static std::array<HANDLE,4> custom_devices{};
 static std::array<std::array<mtb::input::AxisCalibration,4>,4> custom_calibration{};
 static bool custom_registered=false;
+static constexpr unsigned remap_masks[]={0x1000,0x2000,0x4000,0x8000,0x0100,0x0200,0x0040,0x0080,0x0010,0x0020,1,2,4,8};
+static void refresh_remap(HWND w,unsigned player){
+ if(player>=4)return;
+ const auto& p=controller_profiles[player].mapping;
+ for(unsigned action=0;action<2;++action){
+ auto mask=action?p.attack:p.walk;int selected=-1;
+ for(unsigned i=0;i<sizeof(remap_masks)/sizeof(remap_masks[0]);++i)if(remap_masks[i]==mask)selected=i;
+ SendDlgItemMessageW(w,133+action,CB_SETCURSEL,selected,0);
+ }
+}
 static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_CREATE){
+ const wchar_t* names[]={L"A / South",L"B / East",L"X / West",L"Y / North",L"LB",L"RB",L"L3",L"R3",L"Start",L"Select",L"D-pad Up",L"D-pad Down",L"D-pad Left",L"D-pad Right"};
+ for(unsigned i=0;i<3;++i){
+ HWND c=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20+180*i,1120,170,220,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(132+i)),nullptr,nullptr);
+ if(i==0){for(const wchar_t* p:{L"Player 1",L"Player 2",L"Player 3",L"Player 4"})SendMessageW(c,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(p));SendMessageW(c,CB_SETCURSEL,0,0);}
+ else{for(auto name:names)SendMessageW(c,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name));CreateWindowW(L"STATIC",i==1?L"Walk button":L"Attack button",WS_CHILD|WS_VISIBLE,20+180*i,1100,170,20,w,nullptr,nullptr,nullptr);}
+ }
 #ifdef MTB_ENABLE_SDL3
  if(sdl_devices.start()){
  try {auto p=config_path();if(!p.empty()){std::ifstream mappings(p.parent_path()/L"gamecontrollerdb.txt");if(mappings)sdl_devices.load_mappings(mappings);}}catch(...){}
@@ -202,6 +218,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  for(auto& profile:controller_profiles)for(auto& axis:profile.axes)axis={0,2048,4095,0.05,false};
  try{auto p=config_path();if(!p.empty()){std::ifstream in(p.parent_path()/L"controllers.cfg");if(in)mtb::input::load_profiles(in,controller_profiles);}}catch(...){}
  for(unsigned i=0;i<4;++i){custom_calibration[i]=controller_profiles[i].axes;player_providers.select(i,controller_profiles[i].provider);SendDlgItemMessageW(w,128+i,CB_SETCURSEL,static_cast<WPARAM>(controller_profiles[i].provider),0);}
+ refresh_remap(w,0);
  CreateWindowW(L"BUTTON",L"Custom HID (vendor FF00/1)",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,20,1020,300,24,w,reinterpret_cast<HMENU>(127),nullptr,nullptr);
  input_diagnostics=CreateWindowW(L"STATIC",L"Controllers: scanning",WS_CHILD|WS_VISIBLE,20,995,550,24,w,nullptr,nullptr,nullptr);
  SetTimer(w,3,10,nullptr);
@@ -495,6 +512,10 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  return 0;
  }
  if(m==WM_CLOSE&&resizing){MessageBoxW(w,L"Please wait for processing to finish.",L"MTB LSR",MB_OK);return 0;}
+ if(m==WM_COMMAND&&LOWORD(a)>=132&&LOWORD(a)<=134&&HIWORD(a)==CBN_SELCHANGE){
+ auto player=SendDlgItemMessageW(w,132,CB_GETCURSEL,0,0);
+ if(player>=0&&player<4){if(LOWORD(a)==132)refresh_remap(w,unsigned(player));else{auto choice=SendMessageW(reinterpret_cast<HWND>(b),CB_GETCURSEL,0,0);if(choice>=0&&choice<14){auto& mapping=controller_profiles[player].mapping;if(LOWORD(a)==133)mapping.walk=remap_masks[choice];else mapping.attack=remap_masks[choice];}}}return 0;
+ }
  if(m==WM_COMMAND&&LOWORD(a)>=128&&LOWORD(a)<=131&&HIWORD(a)==CBN_SELCHANGE){
  unsigned player=LOWORD(a)-128;auto choice=SendMessageW(reinterpret_cast<HWND>(b),CB_GETCURSEL,0,0);
  if(choice>=0&&choice<=4){player_providers.select(player,static_cast<mtb::input::InputProvider>(choice));controller_profiles[player].provider=static_cast<mtb::input::InputProvider>(choice);selected_inputs[player]={};}
