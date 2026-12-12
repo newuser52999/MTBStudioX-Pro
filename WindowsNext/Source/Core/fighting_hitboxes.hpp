@@ -16,7 +16,7 @@ class HitboxWorld {
  std::vector<Hitbox> roles_;
 public:
  bool add(const mtb::scene2d::Object& object,unsigned team,HitboxRole role){
-  if(team>2||role!=HitboxRole::Hurt&&role!=HitboxRole::Attack&&role!=HitboxRole::Solid)return false;
+  if(team>2||(role!=HitboxRole::Hurt&&role!=HitboxRole::Attack&&role!=HitboxRole::Solid))return false;
   if(!scene_.add(object))return false;
   roles_.push_back({object.id,team,role});
   return true;
