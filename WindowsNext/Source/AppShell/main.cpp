@@ -448,6 +448,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
     return 0;
    }
    sim_make_engines.select(setup.engine);
+   active_project_file.clear();
    const wchar_t* names[]={L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"SIM MAKE"};
    const std::wstring title=L"MTBStudioX Pro - Hybrid Engine - "+std::wstring(names[selected]);
    SetWindowTextW(w,title.c_str());
@@ -1043,6 +1044,8 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(frame_ok||!dx12.active()){opponent_loaded=false;stage_background={};stage_layers=0;stage_slots={};stage_config={};stage_camera={};stage_zoom=1;roster_loaded={};roster_attempted={};++roster_generation;fighter_clips_ready={};character_preview.reset_after_fence();gpu_preview.reset();}
  viewport.stop();
  resize_pipeline.stop();
+ if(!active_project_file.empty()&&!hybrid_engine.save_project_file(active_project_file,3))
+  MessageBoxW(w,L"Automatic project save failed. The last saved project and backups were left intact.",L"Hybrid Engine",MB_OK|MB_ICONWARNING);
  hybrid_engine.shutdown();
  try {auto p=config_path();if(!p.empty()){std::filesystem::create_directories(p.parent_path());auto tmp=p;tmp+=L".tmp";std::ofstream out(tmp);bool ok=mtb::settings::save(out,preferences);out.close();if(ok&&out)MoveFileExW(tmp.c_str(),p.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);}}catch(...){}
  PostQuitMessage(0);return 0;}return DefWindowProcW(w,m,a,b);
