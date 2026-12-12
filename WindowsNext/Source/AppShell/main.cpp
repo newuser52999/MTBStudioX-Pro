@@ -4,6 +4,7 @@
 #include "../Core/npu_detection.hpp"
 static mtb::NpuStatus npu_status=mtb::NpuStatus::Unknown;
 #include "../Core/dx12_viewport.hpp"
+#include "../Core/dx12_resize_pipeline.hpp"
 static mtb::Dx12Viewport viewport;
 static HWND viewport_window=nullptr;
 static bool frame_ok=false;
