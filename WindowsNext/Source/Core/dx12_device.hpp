@@ -1,11 +1,12 @@
 #pragma once
 #include "engine_services.hpp"
 #include <windows.h>
-#include <dxgi1_2.h>
+#include <dxgi1_4.h>
 #include <d3d12.h>
 #include <wrl/client.h>
 namespace mtb {
 class Dx12Device {
+ Microsoft::WRL::ComPtr<IDXGIAdapter3> memory_adapter_;
  Microsoft::WRL::ComPtr<ID3D12Device> device_;
  Microsoft::WRL::ComPtr<ID3D12CommandQueue> queue_;
 public:
@@ -23,10 +24,11 @@ public:
    D3D12_COMMAND_QUEUE_DESC q{};q.Type=D3D12_COMMAND_LIST_TYPE_DIRECT;
    Microsoft::WRL::ComPtr<ID3D12CommandQueue> queue;
    if(FAILED(candidate->CreateCommandQueue(&q,IID_PPV_ARGS(queue.GetAddressOf()))))continue;
-   device_=candidate;queue_=queue;return true;
+   adapter.As(&memory_adapter_);device_=candidate;queue_=queue;return true;
   }return false;
  }
- void stop(){queue_.Reset();device_.Reset();}
+ void stop(){queue_.Reset();device_.Reset();memory_adapter_.Reset();}
+ bool memory(DXGI_MEMORY_SEGMENT_GROUP group,DXGI_QUERY_VIDEO_MEMORY_INFO& info)const{return memory_adapter_&&SUCCEEDED(memory_adapter_->QueryVideoMemoryInfo(0,group,&info));}
  ID3D12Device* device()const{return device_.Get();}
  ID3D12CommandQueue* queue()const{return queue_.Get();}
  bool active()const{return device_.Get()!=nullptr&&queue_.Get()!=nullptr;}
