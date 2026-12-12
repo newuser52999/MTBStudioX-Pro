@@ -2,6 +2,7 @@
 #include "dx12_sprite_cache.hpp"
 #include "dx12_sprite_frame.hpp"
 #include "fighting_sprite_assets.hpp"
+#include "stage_background.hpp"
 namespace mtb::sprites {
 class CharacterPreview {
  Dx12SpriteCache cache_;
@@ -31,6 +32,17 @@ public:
   if(!ready_)return false;
   for(const auto& binding:bindings)if(!cache_.contains(binding.texture_id))return false;
   return present_characters(viewport,device,pipeline_,buffer_,scene,characters,bindings,cache_.textures(),cache_.slots(),width,height,monitor);
+ }
+ bool stage_frame(Dx12Viewport& viewport,Dx12Device& device,const mtb::stage::Background& background,mtb::parallax::Position camera,double zoom,const mtb::scene2d::Scene& scene,const std::vector<CharacterAnimation>& characters,const std::vector<TextureBinding>& bindings,double width,double height,bool monitor=true){
+ if(!ready_||!device.active()||!viewport.frame_ready()||!std::isfinite(width)||!std::isfinite(height)||width<=0||height<=0||!unique_character_ids(characters))return false;
+ auto commands=background.commands(camera,zoom);
+ auto actors=character_render_commands(scene,characters,bindings);
+ commands.insert(commands.end(),actors.begin(),actors.end());
+ for(const auto& command:commands)if(!cache_.contains(command.texture_id))return false;
+ VertexBatch batch;if(!prepare_batch(build_quads(commands,width,height),batch))return false;
+ if(batch.vertices.empty())return viewport.clear_frame(device,monitor);
+ if(!upload_vertices(device.device(),batch,buffer_))return false;
+ return present_sprites(viewport,device,pipeline_,buffer_,batch,cache_.textures(),cache_.slots(),monitor);
  }
  // Caller must confirm queue completion or device removal before reset.
  void reset_after_fence(){cache_.reset_after_fence();pipeline_={};buffer_={};ready_=false;}
