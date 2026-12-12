@@ -1,0 +1,18 @@
+#include "../Source/Core/platformer_controller.hpp"
+#include <vector>
+int main() {
+    using namespace mtb::platformer;
+    Tuning tuning;
+    Motion player; player.x=40; player.y=0;
+    std::vector<mtb::scene2d::Bounds> solids{{-100,100,400,20},{50,0,10,80}};
+    if (!advance_with_collision(player,tuning,{1,false,false},.1,10,20,solids)) return 1;
+    if (player.x>40.000001) return 2;
+    player.x=0; player.y=80; player.vy=10;
+    if (!advance_with_collision(player,tuning,{0,false,false},.1,10,20,solids)) return 3;
+    if (!player.grounded || player.y!=80 || player.vy!=0) return 4;
+    if (!advance_with_collision(player,tuning,{0,true,false},.016,10,20,solids)) return 5;
+    if (player.grounded || player.vy>=0) return 6;
+    std::vector<mtb::scene2d::Bounds> invalid{{0,0,-1,2}};
+    if (advance_with_collision(player,tuning,{},.016,10,20,invalid)) return 7;
+    return 0;
+}

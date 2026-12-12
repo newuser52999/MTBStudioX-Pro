@@ -1,0 +1,55 @@
+#pragma once
+#include <string>
+
+namespace mtb::media {
+enum class ProviderKind { Native, LibVlc };
+class PlaybackProvider {
+public:
+ virtual ~PlaybackProvider()=default;
+ virtual bool available()const=0;
+ virtual bool play(const std::string& source,bool is_uri)=0;
+ virtual void stop()noexcept=0;
+};
+struct PlaybackResult {
+ ProviderKind provider=ProviderKind::Native;
+ bool played=false;
+ bool used_fallback=false;
+};
+class PlaybackRouter {
+ PlaybackProvider* native_=nullptr;
+ PlaybackProvider* libvlc_=nullptr;
+ ProviderKind selected_=ProviderKind::Native;
+ bool fallback_enabled_=true;
+ PlaybackProvider* provider(ProviderKind kind)const{
+  return kind==ProviderKind::LibVlc?libvlc_:native_;
+ }
+public:
+ void set_native_provider(PlaybackProvider* value){if(native_!=value&&selected_==ProviderKind::Native)stop();native_=value;}
+ void set_libvlc_provider(PlaybackProvider* value){if(libvlc_!=value&&selected_==ProviderKind::LibVlc)stop();libvlc_=value;}
+ bool select(ProviderKind kind){
+  auto* candidate=provider(kind);
+  if(!candidate||!candidate->available())return false;
+  stop();selected_=kind;return true;
+ }
+ ProviderKind selected()const{return selected_;}
+ bool fallback_enabled()const{return fallback_enabled_;}
+ void set_fallback_enabled(bool enabled){fallback_enabled_=enabled;}
+ bool available()const{auto* p=provider(selected_);return p&&p->available();}
+ PlaybackResult play(const std::string& source,bool is_uri=false){
+  PlaybackResult result;result.provider=selected_;
+  if(source.empty())return result;
+  auto* selected=provider(selected_);
+  if(selected&&selected->available()&&selected->play(source,is_uri)){
+   result.played=true;return result;
+  }
+  if(selected_!=ProviderKind::Native&&fallback_enabled_&&native_&&native_->available()&&native_->play(source,is_uri)){
+   result.provider=ProviderKind::Native;result.played=true;result.used_fallback=true;
+  }
+  return result;
+ }
+ void stop()noexcept{
+  if(native_)native_->stop();
+  if(libvlc_)libvlc_->stop();
+ }
+};
+} // namespace mtb::media

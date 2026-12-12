@@ -1,24 +1,25 @@
 # MTBStudioX Pro — WindowsNext
 
-MTBStudioX Pro is the creative application. Hybrid Engine is the shared main runtime; the selectable specialist engines are Fighting, Platformer/Metroidvania, Survival Horror, and SIM MAKE.
+MTBStudioX Pro is the creative application. Hybrid Engine is the shared main runtime; the four selectable specialist engines are Fighting, Platformer/Metroidvania, Survival Horror, and SIM MAKE.
 
 ## Windows build profiles
 
-Run these from a Visual Studio 2022 Developer PowerShell or a shell with CMake and the Windows SDK available:
+Run from Visual Studio 2022 Developer PowerShell or a shell with CMake and the Windows SDK available.
 
-### Fast application build (default)
+### Fast application build
 ```powershell
 cmake --preset fast-windows
 cmake --build --preset fast-windows
 ```
-Builds the application without compiling test executables.
+Builds the application only; no test executables are compiled.
 
-### Smoke verification (12 tests)
+### Smoke verification — 12 tests
 ```powershell
 cmake --preset smoke-windows
 cmake --build --preset smoke-windows
 ctest --preset smoke-windows
 ```
+Checks core services, image handling, stage packaging, audio import and project persistence.
 
 ### Full regression verification
 ```powershell
@@ -26,15 +27,14 @@ cmake --preset full-windows
 cmake --build --preset full-windows
 ctest --preset full-windows
 ```
-
-The full regression profile is opt-in. All test source files remain in the repository; the fast profile does not compile them.
+Builds and runs the complete regression suite. This profile is opt-in; no test source files are deleted.
 
 ## Optional providers
 
-SDL3 controller support, DXCore NPU detection, and libVLC media playback are opt-in integrations. The core application should not require these packages when their options are OFF. Audio, image, video, 3D, animation and game-development capabilities remain product priorities.
+SDL3 controller support, DXCore NPU detection and libVLC general-media playback are opt-in. Audio, image, video, 3D, animation and game-development capabilities remain product priorities. WAV, FLAC and Ogg Vorbis are supported by the native audio import path in this integration.
 
-## Current integration status
+## Integration status
 
-The Windows CI fast application build has passed on the latest build-profile commits. The Hybrid Engine integration branch is being repaired and must pass its Windows Release build and regression tests before it is merged. A successful compile does not by itself establish that every studio/editor or provider is complete.
+The Hybrid Engine branch includes shared services, project sessions and persistence, normalized controller routing, Windows WASAPI audio output, WAV/FLAC/Ogg import, event routing and specialist-engine runtime hooks. This branch still requires its current Windows build and regression checks to pass before merging. A successful compile does not by itself establish that every studio/editor or provider is complete.
 
 © 2026 MTBSTUDIOX.

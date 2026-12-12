@@ -1,0 +1,38 @@
+#include "../Source/Core/media_playback_router.hpp"
+#include <string>
+using namespace mtb::media;
+class FakeProvider final:public PlaybackProvider{
+public:
+ bool ready=true,accept=true;unsigned plays=0,stops=0;std::string last;
+ bool available()const override{return ready;}
+ bool play(const std::string& source,bool)override{++plays;last=source;return accept;}
+ void stop()noexcept override{++stops;}
+};
+int main(){
+ PlaybackRouter router;FakeProvider native,vlc;
+ if(router.available())return 1;
+ router.set_native_provider(&native);router.set_libvlc_provider(&vlc);
+ if(!router.available()||router.selected()!=ProviderKind::Native)return 2;
+ auto r=router.play("music.wav");
+ if(!r.played||r.provider!=ProviderKind::Native||native.plays!=1)return 3;
+ if(!router.select(ProviderKind::LibVlc)||router.selected()!=ProviderKind::LibVlc)return 4;
+ r=router.play("https://media.example.test/video.mp4",true);
+ if(!r.played||r.provider!=ProviderKind::LibVlc||r.used_fallback||vlc.plays!=1)return 5;
+ vlc.accept=false;
+ r=router.play("music.wav");
+ if(!r.played||!r.used_fallback||r.provider!=ProviderKind::Native||native.plays!=2)return 6;
+ router.set_fallback_enabled(false);
+ r=router.play("broken.wav");
+ if(r.played||r.used_fallback||native.plays!=2)return 7;
+ vlc.accept=true;vlc.ready=false;
+ if(router.select(ProviderKind::LibVlc))return 8;
+ if(router.selected()!=ProviderKind::LibVlc)return 9;
+ router.set_fallback_enabled(true);
+ r=router.play("fallback.wav");
+ if(!r.played||!r.used_fallback||r.provider!=ProviderKind::Native)return 10;
+ router.stop();
+ if(native.stops==0||vlc.stops==0)return 11;
+ r=router.play("");
+ if(r.played)return 12;
+ return 0;
+}

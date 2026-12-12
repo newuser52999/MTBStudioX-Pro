@@ -16,7 +16,6 @@ jobs:
         run: cmake -S WindowsNext -B build-next -A x64 -DBUILD_TESTING=OFF
       - name: Build Release application
         run: cmake --build build-next --config Release --parallel
-
       - uses: actions/upload-artifact@v4
         with:
           name: MTBStudioX-Pro-WindowsNext-x64
