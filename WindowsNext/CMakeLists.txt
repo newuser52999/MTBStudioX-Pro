@@ -8,6 +8,13 @@ target_link_libraries(mtbstudiox_pro PRIVATE user32 gdi32 shell32 ole32 uuid dxg
 set_target_properties(mtbstudiox_pro PROPERTIES OUTPUT_NAME "MTBStudioX Pro")
 endif()
 
+option(MTB_ENABLE_SDL3 "Enable optional SDL3 controller provider" OFF)
+if(WIN32 AND MTB_ENABLE_SDL3)
+ find_package(SDL3 CONFIG REQUIRED)
+ target_compile_definitions(mtbstudiox_pro PRIVATE MTB_ENABLE_SDL3)
+ target_link_libraries(mtbstudiox_pro PRIVATE SDL3::SDL3)
+endif()
+
 include(CTest)
 if(BUILD_TESTING)
  add_executable(settings_test Tests/settings_test.cpp)
