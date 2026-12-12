@@ -42,22 +42,22 @@ public:
      FAILED(d.device()->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&rd,D3D12_RESOURCE_STATE_COPY_DEST,nullptr,IID_PPV_ARGS(readback_.GetAddressOf())))){timestamps_.Reset();readback_.Reset();frequency_=0;}
   gpu_ms_=-1;failed_=false;return true;
  }
- bool clear_frame(Dx12Device& d){
+ bool clear_frame(Dx12Device& d,bool monitor=true){
   if(!active()||failed_||!d.active())return false;
   if(FAILED(allocator_->Reset())||FAILED(list_->Reset(allocator_.Get(),nullptr))){failed_=true;return false;}
-  if(timestamps_)list_->EndQuery(timestamps_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0);
+  if(monitor&&timestamps_)list_->EndQuery(timestamps_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0);
   const UINT i=chain_->GetCurrentBackBufferIndex();
   D3D12_RESOURCE_BARRIER b{};b.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;b.Transition.pResource=buffers_[i].Get();b.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;b.Transition.StateBefore=D3D12_RESOURCE_STATE_PRESENT;b.Transition.StateAfter=D3D12_RESOURCE_STATE_RENDER_TARGET;
   list_->ResourceBarrier(1,&b);
   auto h=rtv_->GetCPUDescriptorHandleForHeapStart();h.ptr+=i*stride_;
   const float color[]={0.04f,0.07f,0.12f,1.0f};list_->ClearRenderTargetView(h,color,0,nullptr);
   b.Transition.StateBefore=D3D12_RESOURCE_STATE_RENDER_TARGET;b.Transition.StateAfter=D3D12_RESOURCE_STATE_PRESENT;list_->ResourceBarrier(1,&b);
-  if(timestamps_){list_->EndQuery(timestamps_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);list_->ResolveQueryData(timestamps_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,2,readback_.Get(),0);}
+  if(monitor&&timestamps_){list_->EndQuery(timestamps_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);list_->ResolveQueryData(timestamps_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,2,readback_.Get(),0);}
   if(FAILED(list_->Close())){failed_=true;return false;}
   ID3D12CommandList* lists[]={list_.Get()};d.queue()->ExecuteCommandLists(1,lists);
   const HRESULT hr=present();const bool idle=fence_.wait_idle(d);
   gpu_ms_=-1;
-  if(idle&&readback_&&frequency_){void* raw=nullptr;D3D12_RANGE range{0,16};if(SUCCEEDED(readback_->Map(0,&range,&raw))){const auto* t=static_cast<const UINT64*>(raw);if(t[1]>=t[0])gpu_ms_=1000.0*double(t[1]-t[0])/double(frequency_);D3D12_RANGE written{0,0};readback_->Unmap(0,&written);}}
+  if(monitor&&idle&&readback_&&frequency_){void* raw=nullptr;D3D12_RANGE range{0,16};if(SUCCEEDED(readback_->Map(0,&range,&raw))){const auto* t=static_cast<const UINT64*>(raw);if(t[1]>=t[0])gpu_ms_=1000.0*double(t[1]-t[0])/double(frequency_);D3D12_RANGE written{0,0};readback_->Unmap(0,&written);}}
   failed_=FAILED(hr)||!idle;return !failed_;
  }
  // Caller must ensure GPU work has completed before releasing buffers.
