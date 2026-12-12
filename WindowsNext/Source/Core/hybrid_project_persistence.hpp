@@ -30,6 +30,12 @@ inline bool save_project(std::ostream& out,const HybridProjectSession& session) 
  for(const auto& source:ai.sources())
   out<<std::quoted(source.uri)<<' '<<std::quoted(source.version)<<' '
      <<std::quoted(source.title)<<'\n';
+ const auto& audio_bindings=session.audio_bindings().records();
+ if(audio_bindings.size()>29)return false;
+ out<<audio_bindings.size()<<'\n'<<std::setprecision(9);
+ for(const auto& binding:audio_bindings)
+  out<<static_cast<unsigned>(binding.engine)<<' '<<static_cast<unsigned>(binding.event)<<' '
+     <<binding.asset_id<<' '<<binding.gain<<'\n';
  return static_cast<bool>(out);
 }
 
