@@ -39,8 +39,11 @@ public:
   PlaybackResult result;result.provider=selected_;
   if(source.empty())return result;
   auto* selected=provider(selected_);
-  if(selected&&selected->available()&&selected->play(source,is_uri)){
-   result.played=true;return result;
+  if(selected&&selected->available()){
+   if(selected->play(source,is_uri)){result.played=true;return result;}
+   // A provider may have partially opened a stream before reporting failure.
+   // Stop it before starting fallback to avoid overlapping playback.
+   selected->stop();
   }
   if(selected_!=ProviderKind::Native&&fallback_enabled_&&native_&&native_->available()&&native_->play(source,is_uri)){
    result.provider=ProviderKind::Native;result.played=true;result.used_fallback=true;
