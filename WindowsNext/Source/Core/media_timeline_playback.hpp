@@ -11,12 +11,14 @@ class MediaTimelinePlayback {
  const MediaTimeline* timeline_=nullptr;
  std::uint64_t position_ms_=0;
  bool playing_=false;
+ std::uint64_t seek_revision_=0;
 public:
  explicit MediaTimelinePlayback(const MediaTimeline* timeline=nullptr):timeline_(timeline){}
- void bind(const MediaTimeline* timeline){timeline_=timeline;position_ms_=0;playing_=false;}
+ void bind(const MediaTimeline* timeline){timeline_=timeline;position_ms_=0;playing_=false;++seek_revision_;}
  const MediaTimeline* timeline()const{return timeline_;}
  std::uint64_t position_ms()const{return position_ms_;}
  bool playing()const{return playing_;}
+ std::uint64_t seek_revision()const{return seek_revision_;}
  std::uint64_t duration_ms()const{
   std::uint64_t end=0;
   if(timeline_)for(const auto& clip:timeline_->clips())end=std::max(end,clip.end_ms());
@@ -25,11 +27,11 @@ public:
  bool seek(std::uint64_t position){
   const auto duration=duration_ms();
   if(position>duration)return false;
-  position_ms_=position;return true;
+  position_ms_=position;++seek_revision_;return true;
  }
  bool play(){if(!timeline_||!timeline_->size()||position_ms_>=duration_ms())return false;playing_=true;return true;}
  void pause(){playing_=false;}
- void stop(){playing_=false;position_ms_=0;}
+ void stop(){playing_=false;position_ms_=0;++seek_revision_;}
  void advance(std::uint64_t elapsed_ms){
   if(!playing_||!timeline_)return;
   const auto duration=duration_ms();
