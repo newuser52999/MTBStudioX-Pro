@@ -8,7 +8,7 @@ struct InteractiveObject {
  unsigned health=100;
  bool enabled=true;
  uint64_t carrier=0;
- double vx=0,vy=0;
+ double vx=0,vy=0;unsigned impact_damage=25;
  double start_x=0,start_y=0,end_x=0,end_y=0,speed=0,progress=0;bool returning=false;
  bool locked=false,open=false;uint64_t required_key=0;double door_progress=0,door_speed=2;
  double damage_per_second=0,active_period=0,inactive_period=0,phase=0;bool hazard_enabled=true;
@@ -50,11 +50,19 @@ public:
  if(amount>=o.health){o.health=0;o.enabled=false;destroyed=true;}else o.health-=amount;return true;
  }return false;
  }
+ bool set_impact_damage(uint64_t id,unsigned damage){if(!damage||damage>100000)return false;for(auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Pickup){o.impact_damage=damage;return true;}return false;}
  bool impact(uint64_t projectile,uint64_t target,unsigned amount,bool& destroyed){
  destroyed=false;const auto* p=find(projectile);const auto* t=find(target);
  if(!p||!t||!p->enabled||p->carrier||p->kind!=ObjectKind::Pickup||(p->vx==0&&p->vy==0)||!p->visual.bounds.intersects(t->visual.bounds))return false;
  if(!damage(target,amount,destroyed))return false;
  for(auto& o:objects_)if(o.visual.id==projectile){o.vx=o.vy=0;break;}return true;
+ }
+ unsigned resolve_projectile_impacts(){
+ std::vector<uint64_t> projectiles,targets;
+ for(const auto& o:objects_)if(o.enabled&&!o.carrier&&o.kind==ObjectKind::Pickup&&(o.vx!=0||o.vy!=0))projectiles.push_back(o.visual.id);
+ for(const auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Destructible&&o.visual.collidable)targets.push_back(o.visual.id);
+ unsigned hits=0;for(auto projectile:projectiles)for(auto target:targets){bool destroyed=false;const auto* p=find(projectile);if(!p||p->vx==0&&p->vy==0)break;if(impact(projectile,target,p->impact_damage,destroyed)){++hits;break;}}
+ return hits;
  }
  bool configure_platform(uint64_t id,double sx,double sy,double ex,double ey,double speed,bool returning){
  if(!std::isfinite(sx)||!std::isfinite(sy)||!std::isfinite(ex)||!std::isfinite(ey)||!std::isfinite(speed)||speed<=0||speed>10000)return false;
