@@ -19,6 +19,12 @@ int main(){
  if(!std::filesystem::exists(backup))return 5;
  HybridProjectSession from_backup;
  if(!load_project_file(backup,from_backup)||from_backup.setup().project_name!="City Project")return 6;
+ HybridProjectSession third;ProjectSetup c=a;c.project_name="City Project v3";
+ if(!third.create(c)||!save_project_file(file,third))return 10;
+ auto backup2=file;backup2+=L".bak2";
+ if(!std::filesystem::exists(backup2))return 11;
+ HybridProjectSession from_backup2;
+ if(!load_project_file(backup2,from_backup2)||from_backup2.setup().project_name!="City Project")return 12;
  {std::ofstream corrupt(file,std::ios::binary|std::ios::trunc);corrupt<<"bad project";}
  HybridProjectSession preserved;ProjectSetup keep;keep.project_name="Preserve me";keep.engine=EngineId::Fighting;
  if(!preserved.create(keep))return 7;
