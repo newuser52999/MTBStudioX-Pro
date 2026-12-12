@@ -255,16 +255,7 @@ if(BUILD_TESTING)
  add_test(NAME image_fit_test COMMAND image_fit_test)
 endif()
 
-# Keep assertion-based regression checks enabled in Release builds.
-if(BUILD_TESTING)
- foreach(t settings_test backend_registry_test engine_services_test upscale_selection_test cpu_upscale_test upscale_runtime_test parallax_camera_test parallax_rig_test image_fit_test sprite_animation_controller_test sprite_animation_binding_test)
-  if(MSVC)
-   target_compile_options(${t} PRIVATE /UNDEBUG)
-  else()
-   target_compile_options(${t} PRIVATE -UNDEBUG)
-  endif()
- endforeach()
-endif()
+)
 
 if(BUILD_TESTING)
  add_executable(sprite_facing_test Tests/sprite_facing_test.cpp)
@@ -278,3 +269,14 @@ if(BUILD_TESTING)
  add_executable(sprite_animation_binding_test Tests/sprite_animation_binding_test.cpp)
  add_test(NAME sprite_animation_binding_test COMMAND sprite_animation_binding_test)
 endif()
+
+# Keep assertion-based regression checks enabled in Release builds.
+if(BUILD_TESTING)
+ foreach(t settings_test backend_registry_test engine_services_test upscale_selection_test cpu_upscale_test upscale_runtime_test parallax_camera_test parallax_rig_test image_fit_test sprite_animation_controller_test sprite_animation_binding_test)
+  if(MSVC)
+   target_compile_options(${t} PRIVATE /UNDEBUG)
+  else()
+   target_compile_options(${t} PRIVATE -UNDEBUG)
+  endif()
+ endforeach()
+endif(
