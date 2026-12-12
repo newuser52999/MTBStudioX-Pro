@@ -269,6 +269,32 @@ public:
   preferences_=prefs;
   return true;
  }
+ Activation change_physics(settings::Physics physics) {
+  if(!project_.open())return Activation::Invalid;
+  const auto available=services_.probe_physics(physics);
+  if(available==Activation::AlreadyActive){preferences_.physics=physics;return available;}
+  if(available!=Activation::Active)return available;
+  const auto previous_setup=project_.setup();
+  const auto previous_preference=preferences_.physics;
+  const auto provider=physics==settings::Physics::PhysX?stage::PhysicsProvider::PhysX:stage::PhysicsProvider::MTBX;
+  if(!project_.select_physics_provider(provider))return Activation::Unavailable;
+  const bool was_started=physics_started_;
+  if(was_started&&!services_.physics().deactivate()){
+   project_.select_physics_provider(previous_setup.physics);
+   return Activation::Failed;
+  }
+  physics_started_=false;
+  preferences_.physics=physics;
+  const auto result=start_physics();
+  if(result==Activation::Active||result==Activation::AlreadyActive)return result;
+  preferences_.physics=previous_preference;
+  project_.select_physics_provider(previous_setup.physics);
+  if(was_started){
+   const auto restored=start_physics();
+   if(restored!=Activation::Active&&restored!=Activation::AlreadyActive)return Activation::Failed;
+  }
+  return result;
+ }
  Activation start_physics() {
   if(!project_.open()||physics_started_)return Activation::Invalid;
   const auto& setup=project_.setup();
