@@ -1,6 +1,8 @@
 #pragma once
 #include "stage_character_health.hpp"
+#include <algorithm>
 #include <cmath>
+#include <vector>
 #include <cstdint>
 #include <unordered_map>
 namespace mtb::stage {
