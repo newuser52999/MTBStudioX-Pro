@@ -1,0 +1,51 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 21,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "fast-windows",
+      "displayName": "Fast Windows application build",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64",
+      "binaryDir": "${sourceDir}/out/build/fast",
+      "cacheVariables": {
+        "BUILD_TESTING": "OFF"
+      }
+    },
+    {
+      "name": "smoke-windows",
+      "displayName": "12-test Windows smoke verification",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64",
+      "binaryDir": "${sourceDir}/out/build/smoke",
+      "cacheVariables": {
+        "BUILD_TESTING": "ON",
+        "MTB_FULL_TEST_SUITE": "OFF"
+      }
+    },
+    {
+      "name": "full-windows",
+      "displayName": "Full Windows regression verification",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64",
+      "binaryDir": "${sourceDir}/out/build/full",
+      "cacheVariables": {
+        "BUILD_TESTING": "ON",
+        "MTB_FULL_TEST_SUITE": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "fast-windows", "configurePreset": "fast-windows", "configuration": "Release" },
+    { "name": "smoke-windows", "configurePreset": "smoke-windows", "configuration": "Release" },
+    { "name": "full-windows", "configurePreset": "full-windows", "configuration": "Release" }
+  ],
+  "testPresets": [
+    { "name": "smoke-windows", "configurePreset": "smoke-windows", "configuration": "Release", "output": { "outputOnFailure": true } },
+    { "name": "full-windows", "configurePreset": "full-windows", "configuration": "Release", "output": { "outputOnFailure": true } }
+  ]
+}
