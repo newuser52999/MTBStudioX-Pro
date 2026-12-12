@@ -7,6 +7,9 @@
 #include <cstddef>
 #include <utility>
 #include <vector>
+#include <queue>
+#include <unordered_map>
+#include <limits>
 
 namespace mtb::transport {
 
@@ -112,6 +115,52 @@ public:
             return true;
         }
         return false;
+    }
+    bool find_route(std::uint64_t start,std::uint64_t destination,
+                    std::vector<std::uint64_t>& result) const {
+        if (!node(start) || !node(destination)) return false;
+        if (start==destination) { result={start}; return true; }
+        std::unordered_map<std::uint64_t,std::vector<std::pair<std::uint64_t,double>>> graph;
+        for (const auto& link:roads_) {
+            const double cost=link.length/link.speed_limit;
+            graph[link.from].push_back({link.to,cost});
+            if (link.bidirectional) graph[link.to].push_back({link.from,cost});
+        }
+        using QueueEntry=std::pair<double,std::uint64_t>;
+        std::priority_queue<QueueEntry,std::vector<QueueEntry>,std::greater<QueueEntry>> pending;
+        std::unordered_map<std::uint64_t,double> distance;
+        std::unordered_map<std::uint64_t,std::uint64_t> previous;
+        distance[start]=0;
+        pending.push({0,start});
+        while (!pending.empty()) {
+            const auto current=pending.top(); pending.pop();
+            const auto known=distance.find(current.second);
+            if (known==distance.end() || current.first>known->second) continue;
+            if (current.second==destination) break;
+            const auto adjacent=graph.find(current.second);
+            if (adjacent==graph.end()) continue;
+            for (const auto& edge:adjacent->second) {
+                const double candidate=current.first+edge.second;
+                const auto old=distance.find(edge.first);
+                if (old==distance.end() || candidate<old->second) {
+                    distance[edge.first]=candidate;
+                    previous[edge.first]=current.second;
+                    pending.push({candidate,edge.first});
+                }
+            }
+        }
+        if (distance.find(destination)==distance.end()) return false;
+        std::vector<std::uint64_t> route;
+        for (auto cursor=destination;;) {
+            route.push_back(cursor);
+            if (cursor==start) break;
+            const auto parent=previous.find(cursor);
+            if (parent==previous.end()) return false;
+            cursor=parent->second;
+        }
+        std::reverse(route.begin(),route.end());
+        result=std::move(route);
+        return true;
     }
     bool add_vehicle(std::uint64_t id,const std::vector<std::uint64_t>& route,
                      double max_speed,unsigned capacity,unsigned passengers=0) {
