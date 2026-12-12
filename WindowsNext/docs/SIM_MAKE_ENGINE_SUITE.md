@@ -1,8 +1,8 @@
 # Hybrid Engine — Four-Engine Suite
 
-**Hybrid Engine** is the collective suite name for the four priority game engines in MTBStudioX Pro. **SIM MAKE** is the new name of engine 4, replacing Transport Tycoon.
+**Hybrid Engine** is the one shared main engine inside MTBStudioX Pro. It owns common graphics, rendering, physics-provider, project-session, asset-catalog and AI-policy services. The four specialist engines below run as selectable project modes under this single host. **SIM MAKE** is engine 4, replacing Transport Tycoon.
 
-## Engines and build order
+## Main engine architecture\n\n`mtb::hybrid::HybridEngine` is the shared runtime owner. It composes `EngineServices` and `HybridProjectSession`, starts and shuts down shared services, applies graphics-provider changes, and validates physics-provider selection independently from the MTBX V1/V2/V3 preference. Specialist engine selection never creates a second graphics or physics host.\n\n```text\nMTBStudioX Pro application\n└── Hybrid Engine (one shared host)\n    ├── Fighting / Beat-'em-up\n    ├── Platformer / Metroidvania\n    ├── Survival Horror\n    └── SIM MAKE\n```\n\n## Four specialist engines and build order
 
 1. **Fighting / Beat-'em-up** — match and team-elimination runtime, character moves, combat, stage interactions and environmental finishers.
 2. **Platformer / Metroidvania** — movement, collision, traversal, abilities, enemies, puzzles, transformations and world progression.
@@ -13,11 +13,11 @@
 
 - MTBX is the project-owned physics provider and must remain independently selectable.
 - PhysX and other providers may be selected through adapters; provider selection is separate from compute/GPU backend selection.
-- The host application owns rendering, asset loading, editor UI, saves and packaging. Engine foundations must not claim those integrations until connected and tested.
+- The Hybrid Engine host owns shared graphics-provider lifecycle, project session and shared service registries. Asset decoding/import, full editor workflows, saves and packaging remain separate integrations until connected and tested.
 - Platformer, survival-horror and fighting character controllers now use the shared `stage::PhysicsBridge` callback contract. The host advances the selected provider once per frame; adapters then resolve stage contacts and synchronize positions/velocities.
 - Shared input/controller profiles, scene/stage objects, asset pipelines, diagnostics and regression testing are reused where appropriate.
 - `SimMakeRuntime` coordinates city-world movement, scheduled transit dispatch and daily treasury accounting through one frame/day entry point.
-- `HybridProjectSession` composes project/engine selection, engine-scoped asset records and explicit AI/research opt-in; AI and research default OFF.
+- `HybridProjectSession` composes project/engine selection, engine-scoped asset records and explicit AI/research opt-in; AI and research default OFF.\n- `HybridEngine` is now the single owner used by the Windows app for shared service registries, project session, graphics startup/change and shutdown.
 - Local-first/offline is the default; online features remain optional.
 
 ## Status
