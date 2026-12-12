@@ -6,6 +6,17 @@ int main(){using namespace mtb::sprites;
  a.moving=true;b.moving=false;
  std::vector<CharacterAnimation> chars{a,b};
  if(!unique_character_ids(chars)||!update_characters(chars,10))return 1;
+ mtb::sim_make::AssetCatalog catalog;
+ if(!catalog.add({101,mtb::sim_make::EngineId::Fighting,mtb::sim_make::AssetKind::Character,"Hero","Characters/hero.png","hash",mtb::sim_make::AssetState::Imported})||
+    !catalog.add({102,mtb::sim_make::EngineId::Fighting,mtb::sim_make::AssetKind::Character,"Pending","Characters/pending.png","",mtb::sim_make::AssetState::Pending})||
+    !catalog.add({103,mtb::sim_make::EngineId::Platformer,mtb::sim_make::AssetKind::Character,"Other engine","Characters/other.png","hash",mtb::sim_make::AssetState::Imported}))return 15;
+ TextureBinding catalog_texture{};
+ if(!bind_imported_character_texture(catalog,mtb::sim_make::EngineId::Fighting,101,1,501,16,16,catalog_texture)||
+    catalog_texture.object_id!=1||catalog_texture.texture_id!=501||
+    bind_imported_character_texture(catalog,mtb::sim_make::EngineId::Fighting,102,2,502,16,16,catalog_texture)||
+    bind_imported_character_texture(catalog,mtb::sim_make::EngineId::Fighting,103,3,503,16,16,catalog_texture)||
+    bind_imported_character_texture(catalog,mtb::sim_make::EngineId::Fighting,101,0,501,16,16,catalog_texture)||
+    bind_imported_character_texture(catalog,mtb::sim_make::EngineId::Fighting,101,1,0,16,16,catalog_texture))return 16;
  if(chars[0].binding.atlas!=&walk||chars[1].binding.atlas!=&idle)return 2;
  chars[1].moving=true;if(!update_characters(chars,10)||chars[1].binding.atlas!=&walk)return 3;
  chars.push_back(chars[0]);if(unique_character_ids(chars))return 4;
