@@ -86,6 +86,7 @@ public:
  bool set_character_velocity(uint64_t id,double vx,double vy){
  if(std::find(character_body_ids_.begin(),character_body_ids_.end(),id)==character_body_ids_.end())return false;return set_velocity(id,vx,vy);
  }
+ bool set_character_position(uint64_t id,double x,double y){if(!callbacks_.set_position||std::find(character_body_ids_.begin(),character_body_ids_.end(),id)==character_body_ids_.end()||!std::isfinite(x)||!std::isfinite(y))return false;try{return callbacks_.set_position(id,x,y);}catch(...){return false;}}
  bool read_character(uint64_t id,PhysicsBodyState& state)const{
  if(std::find(character_body_ids_.begin(),character_body_ids_.end(),id)==character_body_ids_.end())return false;return read(id,state);
  }
