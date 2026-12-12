@@ -65,6 +65,34 @@ public:
  }
  result=std::move(next);return true;
  }
+ struct CharacterResolution {scene2d::Bounds bounds{};bool hit_left=false,hit_right=false,hit_ceiling=false,grounded=false;uint64_t support_platform=0;double hazard_damage=0;std::vector<uint64_t> hazards;};
+ // Axis-separated AABB response for stage geometry. The character controller
+ // supplies previous and desired bounds; the selected provider remains the
+ // authority for body simulation and velocity.
+ bool resolve_character_motion(const InteractiveStage& stage,uint64_t character_id,const scene2d::Bounds& previous,const scene2d::Bounds& desired,double dt,CharacterResolution& result)const{
+ if(std::find(character_body_ids_.begin(),character_body_ids_.end(),character_id)==character_body_ids_.end()||!previous.valid()||!desired.valid()||previous.width<=0||previous.height<=0||desired.width<=0||desired.height<=0||!std::isfinite(dt)||dt<0||dt>.25)return false;
+ CharacterResolution next;next.bounds=desired;
+ for(const auto& o:stage.objects()){
+ if(!o.enabled||o.carrier||!o.visual.collidable||o.kind==ObjectKind::Pickup||o.kind==ObjectKind::Hazard)continue;
+ const auto& b=o.visual.bounds;
+ const bool solid=o.kind!=ObjectKind::Door||!stage.door_passable(o.visual.id);
+ if(!solid)continue;
+ if(o.kind==ObjectKind::Platform){
+ bool horizontal=next.bounds.x<b.x+b.width&&b.x<next.bounds.x+next.bounds.width;
+ bool crossed=previous.y+previous.height<=b.y+1.0&&next.bounds.y+next.bounds.height>=b.y;
+ if(horizontal&&crossed&&next.bounds.y+next.bounds.height>b.y){next.bounds.y=b.y-next.bounds.height;next.grounded=true;next.support_platform=o.visual.id;}
+ continue;
+ }
+ if(!next.bounds.intersects(b))continue;
+ const double left=next.bounds.x+next.bounds.width-b.x,right=b.x+b.width-next.bounds.x;
+ const double up=next.bounds.y+next.bounds.height-b.y,down=b.y+b.height-next.bounds.y;
+ const double dx=std::min(left,right),dy=std::min(up,down);
+ if(dx<dy){if(left<right){next.bounds.x=b.x-next.bounds.width;next.hit_right=true;}else{next.bounds.x=b.x+b.width;next.hit_left=true;}}
+ else{if(up<down){next.bounds.y=b.y-next.bounds.height;next.grounded=true;next.hit_ceiling=false;}else{next.bounds.y=b.y+b.height;next.hit_ceiling=true;next.grounded=false;}}
+ }
+ for(const auto& o:stage.objects())if(o.enabled&&!o.carrier&&o.kind==ObjectKind::Hazard&&o.visual.collidable&&o.visual.bounds.intersects(next.bounds)){double damage=stage.hazard_damage(o.visual.id,next.bounds,dt);if(damage>0){next.hazards.push_back(o.visual.id);next.hazard_damage+=damage;}}
+ result=std::move(next);return true;
+ }
  // Dynamic pickup synchronization. Callbacks must be backed by the selected
  // engine runtime; this adapter does not emulate or implement MTBX itself.
  bool sync_stage(InteractiveStage& stage){
