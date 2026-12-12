@@ -43,6 +43,7 @@ class AudioService {
  AudioFormat format_{};
  std::string device_id_;
  float master_gain_=1.0f;
+ std::vector<float> submit_buffer_;
 public:
  AudioService()=default;
  explicit AudioService(AudioBackend* backend):backend_(backend),status_(backend?AudioStatus::Stopped:AudioStatus::Unavailable){}
@@ -68,6 +69,7 @@ public:
   if(!backend_||status_==AudioStatus::Running||id.empty()||!format.valid())return false;
   const auto list=devices();
   if(std::none_of(list.begin(),list.end(),[&](const AudioDevice& d){return d.id==id;}))return false;
+  try{submit_buffer_.assign(std::size_t(format.frames_per_buffer)*format.channels,0.0f);}catch(...){return false;}
   device_id_=id;format_=format;status_=AudioStatus::Stopped;return true;
  }
  bool set_master_gain(float gain){
@@ -84,12 +86,12 @@ public:
   if(status_!=AudioStatus::Running||!backend_||!samples||frames==0||frames>format_.frames_per_buffer)return false;
   // Backend owns the real-time callback/queue; callers provide finite PCM.
   const std::size_t count=frames*format_.channels;
-  std::vector<float> scaled(count);
+  if(submit_buffer_.size()<count)return false;
   for(std::size_t i=0;i<count;++i){
    if(!std::isfinite(samples[i]))return false;
-   scaled[i]=samples[i]*master_gain_;
+   submit_buffer_[i]=samples[i]*master_gain_;
   }
-  return backend_->write(scaled.data(),frames);
+  return backend_->write(submit_buffer_.data(),frames);
  }
  void stop()noexcept{
   if(backend_){backend_->stop();backend_->close();}
