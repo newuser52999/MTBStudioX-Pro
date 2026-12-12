@@ -8,6 +8,10 @@ static bool frame_ok=false;
 static mtb::Dx12Device dx12;
 static mtb::EngineServices engines;
 #include <string>
+#include <chrono>
+static unsigned frames=0;
+static auto sample_start=std::chrono::steady_clock::now();
+static double fps=0,frame_ms=0;
 static mtb::settings::Capabilities hardware;
 static HWND status_label=nullptr;
 #include <fstream>
@@ -26,6 +30,7 @@ static void refresh_status(){
  text+=L" | Compute: ";
  switch(resolve(preferences.compute,hardware)){case Compute::CPU:text+=L"CPU";break;case Compute::GPU:text+=L"GPU detected";break;case Compute::NPU:text+=L"NPU detected";break;default:text+=L"Unavailable";break;}
  text+=frame_ok?L" | DX12 preview presented":dx12.active()?L" | DX12 device only":L" | No active graphics device";
+ if(frame_ok){text+=L" | FPS: "+std::to_wstring(static_cast<int>(fps))+L" | Frame ms: "+std::to_wstring(static_cast<int>(frame_ms));}
  if(status_label)SetWindowTextW(status_label,text.c_str());
 }
 static HWND combo(HWND w,int y,const wchar_t* label,const wchar_t* const* values,int count){
@@ -53,9 +58,21 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  engines.select_graphics(preferences.graphics);
  viewport_window=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,285,580,240,w,nullptr,nullptr,nullptr);
  if(viewport_window&&dx12.active()&&viewport.start(dx12,viewport_window,580,240))frame_ok=viewport.clear_frame(dx12);
+ if(frame_ok){sample_start=std::chrono::steady_clock::now();SetTimer(w,1,16,nullptr);}
  refresh_status();
  CreateWindowW(L"STATIC",L"Graphics selection applies on restart; other engines pending.",WS_CHILD|WS_VISIBLE,20,190,560,40,w,nullptr,nullptr,nullptr);
  return 0;}
+ if(m==WM_TIMER&&a==1){
+  if(IsIconic(w))return 0;
+  auto start=std::chrono::steady_clock::now();
+  frame_ok=viewport.clear_frame(dx12);
+  auto end=std::chrono::steady_clock::now();
+  frame_ms=std::chrono::duration<double,std::milli>(end-start).count();
+  if(!frame_ok){KillTimer(w,1);refresh_status();return 0;}
+  ++frames;double elapsed=std::chrono::duration<double>(end-sample_start).count();
+  if(elapsed>=1.0){fps=frames/elapsed;frames=0;sample_start=end;refresh_status();}
+  return 0;
+ }
  if(m==WM_COMMAND && HIWORD(a)==CBN_SELCHANGE){
   using namespace mtb::settings;
   Preferences p;
@@ -68,6 +85,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   return 0;
  }
  if(m==WM_DESTROY){
+ KillTimer(w,1);
  viewport.stop();
  engines.shutdown();
  try {auto p=config_path();if(!p.empty()){std::filesystem::create_directories(p.parent_path());auto tmp=p;tmp+=L".tmp";std::ofstream out(tmp);bool ok=mtb::settings::save(out,preferences);out.close();if(ok&&out)MoveFileExW(tmp.c_str(),p.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);}}catch(...){}
