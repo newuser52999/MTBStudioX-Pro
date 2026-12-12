@@ -5,6 +5,8 @@
 #include "stage_editor_runtime_bridge.hpp"
 #include "sim_make_character_model_import.hpp"
 #include "sprite_character_set.hpp"
+#include "character_skeleton.hpp"
+#include <unordered_map>
 #include "sim_make_ai_policy.hpp"
 #include "media_timeline.hpp"
 #include "media_timeline_playback.hpp"
@@ -30,6 +32,7 @@ class HybridProjectSession {
  AssetBrowser asset_browser_;
  CharacterModelImport character_import_;
  std::vector<mtb::sprites::CharacterAnimation> character_animations_;
+ std::unordered_map<std::uint64_t,mtb::characters::Skeleton> character_skeletons_;
  MediaTimeline media_timeline_;
  MediaTimelinePlayback media_playback_{&media_timeline_};
  MediaTimelineAudioSync media_audio_sync_;
@@ -92,6 +95,7 @@ public:
   if(!engines_.select(setup.engine))return false;
   assets_=AssetCatalog{};
   character_animations_.clear();
+  character_skeletons_.clear();
   audio_bindings_=AudioBindingCatalog{};
   media_timeline_=MediaTimeline{};
   media_playback_.bind(&media_timeline_);
@@ -129,6 +133,9 @@ public:
  bool update_character_animations(double delta){return open_&&mtb::sprites::update_characters(character_animations_,delta);}
  bool bind_character_animation(std::uint64_t character_id,std::uint64_t asset_id,mtb::sprites::CharacterAnimationSlot slot,const mtb::sprites::Atlas& atlas){if(!open_)return false;auto it=std::find_if(character_animations_.begin(),character_animations_.end(),[character_id](const auto& item){return item.binding.id==character_id;});if(it==character_animations_.end())return false;auto next=it->animations;if(!mtb::sprites::bind_imported_character_animation(assets_,setup_.engine,asset_id,slot,atlas,next))return false;it->animations=next;return true;}
  bool bind_character_texture(std::uint64_t asset_id,std::uint64_t scene_object_id,std::uint64_t texture_id,std::uint32_t width,std::uint32_t height,mtb::sprites::TextureBinding& output)const{return open_&&mtb::sprites::bind_imported_character_texture(assets_,setup_.engine,asset_id,scene_object_id,texture_id,width,height,output);}
+ bool set_character_skeleton(std::uint64_t character_id,const std::vector<mtb::characters::Bone>& bones){if(!open_||!character_id)return false;const auto found=std::find_if(character_animations_.begin(),character_animations_.end(),[character_id](const auto& item){return item.binding.id==character_id;});if(found==character_animations_.end())return false;mtb::characters::Skeleton candidate;if(!candidate.assign(bones))return false;character_skeletons_[character_id]=std::move(candidate);return true;}
+ const mtb::characters::Skeleton* character_skeleton(std::uint64_t character_id)const{const auto found=character_skeletons_.find(character_id);return open_&&found!=character_skeletons_.end()?&found->second:nullptr;}
+ bool set_character_skin(std::uint64_t character_id,const mtb::characters::Skin& skin)const{const auto* skeleton=character_skeleton(character_id);return skeleton&&skeleton->valid_skin(skin);}
  const std::vector<mtb::sprites::CharacterAnimation>& character_animations()const{return character_animations_;}
  bool add_asset(const AssetRecord& asset) {
   if(!open_||asset.engine!=setup_.engine)return false;
