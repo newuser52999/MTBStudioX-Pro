@@ -1152,12 +1152,39 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  if(m==WM_COMMAND && HIWORD(a)==CBN_SELCHANGE){
   using namespace mtb::settings;
+  const HWND source=reinterpret_cast<HWND>(b);
   Preferences p=preferences;
-  p.graphics=static_cast<Graphics>(SendMessageW(controls[0],CB_GETCURSEL,0,0));
-  p.physics=static_cast<Physics>(SendMessageW(controls[1],CB_GETCURSEL,0,0));
-  p.compute=static_cast<Compute>(SendMessageW(controls[2],CB_GETCURSEL,0,0));
-  p.online=SendMessageW(controls[3],CB_GETCURSEL,0,0)==1;
-  if(valid(p))preferences=p;
+  if(source==controls[0]){
+   const int selected=static_cast<int>(SendMessageW(controls[0],CB_GETCURSEL,0,0));
+   if(selected<0||selected>=3)return 0;
+   p.graphics=static_cast<Graphics>(selected);
+   const auto changed=hybrid_engine.change_graphics(p.graphics);
+   if(changed!=mtb::Activation::Active&&changed!=mtb::Activation::AlreadyActive){
+    SendMessageW(controls[0],CB_SETCURSEL,static_cast<WPARAM>(preferences.graphics),0);
+    const wchar_t* reason=changed==mtb::Activation::Unregistered?L"The selected graphics provider is not connected yet.":changed==mtb::Activation::Unavailable?L"The selected graphics provider is not available on this PC.":changed==mtb::Activation::Busy?L"Stop the active renderer before changing graphics APIs.":L"The graphics provider could not be activated; the previous renderer was restored.";
+    MessageBoxW(w,reason,L"Graphics provider",MB_OK|MB_ICONWARNING);
+    refresh_status();return 0;
+   }
+  }else if(source==controls[1]){
+   const int selected=static_cast<int>(SendMessageW(controls[1],CB_GETCURSEL,0,0));
+   if(selected<0||selected>=4)return 0;
+   p.physics=static_cast<Physics>(selected);
+  }else if(source==controls[2]){
+   const int selected=static_cast<int>(SendMessageW(controls[2],CB_GETCURSEL,0,0));
+   if(selected<0||selected>=4)return 0;
+   p.compute=static_cast<Compute>(selected);
+  }else if(source==controls[3]){
+   p.online=SendMessageW(controls[3],CB_GETCURSEL,0,0)==1;
+  }else return 0;
+  if(!hybrid_engine.update_preferences(p)){
+   for(unsigned i=0;i<4;++i){
+    const int value=i==0?static_cast<int>(preferences.graphics):i==1?static_cast<int>(preferences.physics):i==2?static_cast<int>(preferences.compute):(preferences.online?1:0);
+    SendMessageW(controls[i],CB_SETCURSEL,static_cast<WPARAM>(value),0);
+   }
+   MessageBoxW(w,L"The selected preference conflicts with the current project policy.",L"MTBStudioX Pro",MB_OK|MB_ICONWARNING);
+   return 0;
+  }
+  preferences=p;
   refresh_status();
   return 0;
  }
