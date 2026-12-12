@@ -6,6 +6,7 @@
 #include <ostream>
 #include <cmath>
 #include <limits>
+#include "sim_make_asset_catalog.hpp"
 namespace mtb::stage {
 struct LayerConfig {std::wstring path;double depth=0,x=0,y=0;bool visible=true;};
 struct StageConfig {std::array<LayerConfig,64> layers{};double camera_x=0,camera_y=0,zoom=1;};
@@ -13,6 +14,31 @@ inline bool valid_config(const StageConfig& c){
  if(!std::isfinite(c.camera_x)||!std::isfinite(c.camera_y)||!std::isfinite(c.zoom)||c.zoom<.1||c.zoom>8)return false;
  for(const auto& l:c.layers)if(l.path.size()>32767||l.path.find_first_of(L"\r\n")!=std::wstring::npos||!std::isfinite(l.depth)||l.depth<0||l.depth>1||!std::isfinite(l.x)||!std::isfinite(l.y))return false;
  return true;
+}
+inline bool valid_config_assets(const StageConfig& config,const std::filesystem::path& project_root,
+ const sim_make::AssetCatalog& catalog,sim_make::EngineId engine){
+ namespace fs=std::filesystem;
+ if(!valid_config(config)||project_root.empty())return false;
+ try{
+  const auto root=fs::weakly_canonical(project_root);
+  for(const auto& layer:config.layers){
+   if(layer.path.empty())continue;
+   const auto full=fs::weakly_canonical(fs::path(layer.path));
+   const auto relative=full.lexically_relative(root);
+   if(relative.empty()||relative.is_absolute()||!fs::is_regular_file(full))return false;
+   const auto relative_text=relative.generic_string();
+   bool found=false;
+   for(const auto& asset:catalog.records()){
+    if(asset.engine==engine&&asset.relative_source==relative_text&&
+       asset.state==sim_make::AssetState::Imported&&
+       (asset.kind==sim_make::AssetKind::Stage||asset.kind==sim_make::AssetKind::Background)){
+     found=true;break;
+    }
+   }
+   if(!found)return false;
+  }
+  return true;
+ }catch(...){return false;}
 }
 inline bool save_config(std::wostream& out,const StageConfig& c){
  if(!valid_config(c))return false;
