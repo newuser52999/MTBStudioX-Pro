@@ -20,6 +20,18 @@ inline bool animation_range(const mtb::sprites::Atlas& source,unsigned first,uns
  auto next=source;next.frames.assign(source.frames.begin()+first,source.frames.begin()+first+count);
  if(!next.valid())return false;out=std::move(next);return true;
 }
+inline bool directional_animation_range(const mtb::sprites::Atlas& source,unsigned first,unsigned count,mtb::sprites::Atlas& out){
+ if(!source.valid()||!count)return false;
+ auto next=source;next.frames.clear();
+ for(unsigned facing=0;facing<source.facings;++facing){
+ unsigned index=0,added=0;
+ for(const auto& frame:source.frames)if(frame.facing==facing){
+ if(index>=first&&added<count){next.frames.push_back(frame);++added;}++index;
+ }
+ if(added!=count)return false;
+ }
+ if(!next.valid())return false;out=std::move(next);return true;
+}
 class FighterSpriteAssets {
  std::array<FighterSpriteAsset,2> assets_{};
 public:
