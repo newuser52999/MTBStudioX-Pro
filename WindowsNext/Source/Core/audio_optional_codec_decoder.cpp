@@ -1,7 +1,7 @@
 #include "audio_optional_codec_decoder.hpp"
 #define DR_FLAC_IMPLEMENTATION
-#include "ThirdParty/dr_flac.h"
-#include "ThirdParty/stb_vorbis.c"
+#include "../ThirdParty/dr_flac.h"
+#include "../ThirdParty/stb_vorbis.c"
 #include <algorithm>
 #include <limits>
 
