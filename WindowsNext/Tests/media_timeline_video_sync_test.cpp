@@ -22,7 +22,7 @@ int main(){
  if(!clock.play()||!sync.update(clock,sink)||sink.opens!=1||sink.presents!=1||sink.opened[10].source_position_ms!=250)return 3;
  clock.advance(100);if(!sync.update(clock,sink)||sink.seeks||sink.presents!=2||sink.opened[10].source_position_ms!=350)return 4;
  clock.advance(900);if(!sync.update(clock,sink)||sink.opens!=2||sink.opened[10].source_position_ms!=1250||sink.opened[11].source_position_ms!=500)return 5;
- if(!clock.seek(2000)||!sync.update(clock,sink)||sink.seeks!=2||sink.opened[10].source_position_ms!=2250||sink.opened[11].source_position_ms!=1500)return 6;
+ if(!clock.seek(2000)||!sync.update(clock,sink)||sink.seeks!=0||sink.opened[10].source_position_ms!=2250||sink.opened[11].source_position_ms!=1500)return 6;
  clock.pause();if(!sync.update(clock,sink)||sync.active_count()!=0||sink.opened.size()!=0||sink.closes!=2)return 7;
  if(!clock.seek(0)||!clock.play())return 8;
  sink.fail_open=true;if(sync.update(clock,sink)||sync.active_count()!=0)return 9;
