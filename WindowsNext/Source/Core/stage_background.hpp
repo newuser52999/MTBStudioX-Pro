@@ -13,10 +13,16 @@ public:
  layers_.push_back(layer);rig_=std::move(next);return true;
  }
  bool edit(std::uint64_t id,double depth,double x,double y,bool enabled){
- if(!rig_.edit(id,depth,x,y,enabled))return false;
- for(auto& layer:layers_)if(layer.transform.id==id){layer.transform={id,depth,x,y,enabled};return true;}return false;
+ auto found=std::find_if(layers_.begin(),layers_.end(),[id](const BackgroundLayer& layer){return layer.transform.id==id;});
+ if(found==layers_.end()||!rig_.edit(id,depth,x,y,enabled))return false;
+ found->transform={id,depth,x,y,enabled};return true;
  }
- bool remove(std::uint64_t id){if(!rig_.remove(id))return false;layers_.erase(std::remove_if(layers_.begin(),layers_.end(),[id](const auto& l){return l.transform.id==id;}),layers_.end());return true;}
+ bool remove(std::uint64_t id){
+ auto found=std::find_if(layers_.begin(),layers_.end(),[id](const BackgroundLayer& layer){return layer.transform.id==id;});
+ if(found==layers_.end()||!rig_.remove(id))return false;
+ layers_.erase(found);return true;
+ }
+ std::size_t size()const{return layers_.size();}
  std::vector<mtb::sprites::RenderSprite> commands(mtb::parallax::Position camera,double zoom)const{
  std::vector<mtb::sprites::RenderSprite> out;
  for(auto id:rig_.draw_order())for(const auto& layer:layers_)if(layer.transform.id==id){
