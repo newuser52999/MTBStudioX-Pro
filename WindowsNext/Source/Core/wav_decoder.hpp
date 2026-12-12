@@ -2,6 +2,7 @@
 #include "audio_service.hpp"
 #include <cstdint>
 #include <cstring>
+#include <cmath>
 #include <limits>
 #include <vector>
 
@@ -59,7 +60,7 @@ inline bool decode_wav(const std::vector<std::uint8_t>& bytes,DecodedWav& destin
   else if(bits==16){const auto raw=static_cast<std::int16_t>(u16(p));value=float(raw)/32768.0f;}
   else if(bits==24){std::int32_t raw=std::int32_t(p[0])|(std::int32_t(p[1])<<8)|(std::int32_t(p[2])<<16);if(raw&0x800000)raw|=~0xffffff;value=float(raw)/8388608.0f;}
   else {const auto raw=static_cast<std::int32_t>(u32(p));value=float(double(raw)/2147483648.0);}
-  result.samples[i]=std::max(-1.0f,std::min(1.0f,value));
+  result.samples[i]=(std::max)(-1.0f,(std::min)(1.0f,value));
  }
  destination=std::move(result);return true;
 }
