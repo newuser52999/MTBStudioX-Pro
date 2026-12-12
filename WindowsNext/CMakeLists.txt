@@ -175,3 +175,8 @@ if(BUILD_TESTING)
  add_executable(sprite_playback_test Tests/sprite_playback_test.cpp)
  add_test(NAME sprite_playback_test COMMAND sprite_playback_test)
 endif()
+
+if(BUILD_TESTING)
+ add_executable(sprite_render_commands_test Tests/sprite_render_commands_test.cpp)
+ add_test(NAME sprite_render_commands_test COMMAND sprite_render_commands_test)
+endif()
