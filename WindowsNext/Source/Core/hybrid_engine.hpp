@@ -53,10 +53,11 @@ public:
  bool physics_running()const{return physics_started_;}
 
  bool create_project(const sim_make::ProjectSetup& setup) {
+  if(asset_imports_.busy())return false;
   return project_.create(setup);
  }
  bool select_specialist_engine(sim_make::EngineId id) {
-  if(!project_.open())return false;
+  if(!project_.open()||asset_imports_.busy())return false;
   return project_.select_engine(id);
  }
  bool configure(const settings::Preferences& prefs) {
