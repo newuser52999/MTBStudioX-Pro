@@ -7,6 +7,7 @@
 #include "hybrid_input_router.hpp"
 #include "audio_service.hpp"
 #include "audio_event_router.hpp"
+#include "audio_gameplay_events.hpp"
 #include "wav_decoder.hpp"
 #include <filesystem>
 #include <istream>
@@ -28,6 +29,7 @@ class HybridEngine {
  audio::AudioService audio_;
  audio::AudioMixer audio_mixer_;
  audio::AudioEventRouter audio_events_{&audio_mixer_};
+ audio::GameplayAudioEvents gameplay_audio_{&audio_events_};
  std::array<audio::DecodedWav,static_cast<std::size_t>(audio::SoundEvent::Count)> audio_assets_{};
  std::vector<float> audio_render_buffer_;
  settings::Preferences preferences_{};
@@ -58,6 +60,7 @@ public:
  audio::AudioService& audio(){return audio_;}
  audio::AudioMixer& audio_mixer(){return audio_mixer_;}
  audio::AudioEventRouter& audio_events(){return audio_events_;}
+ audio::GameplayAudioEvents& gameplay_audio(){return gameplay_audio_;}
  bool load_sound_event(audio::SpecialistAudioEngine engine,audio::SoundEvent event,const std::vector<std::uint8_t>& bytes,float gain=1.0f){
   const auto index=static_cast<std::size_t>(event);
   if(index>=audio_assets_.size())return false;
