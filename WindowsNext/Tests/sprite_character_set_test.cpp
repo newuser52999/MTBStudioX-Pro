@@ -12,5 +12,12 @@ int main(){using namespace mtb::sprites;
  if(update_characters(chars,-1))return 5;
  const auto before=chars[0].binding.time_ms;
  if(update_characters(chars,10)||chars[0].binding.time_ms!=before)return 6;
+ chars.pop_back();
+ chars[0].controller.begin_attack();
+ chars[0].moving=false;
+ if(!update_characters(chars,100)||!chars[0].attack_completed||chars[0].controller.attack_active()||chars[0].binding.atlas!=&idle)return 7;
+ if(!update_characters(chars,1)||chars[0].attack_completed)return 8;
+ const auto saved=chars[0].binding.time_ms;chars[1].facing=99;
+ if(update_characters(chars,10)||chars[0].binding.time_ms!=saved)return 9;
  return 0;
 }
