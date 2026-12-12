@@ -354,7 +354,8 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   if(resizing)return 0;
   if(IsIconic(w)){frames=0;fps=0;sample_start=std::chrono::steady_clock::now();cpu_monitor.reset();return 0;}
   auto start=std::chrono::steady_clock::now();
-  frame_ok=gpu_preview.frame(viewport,dx12,imported_image,monitoring);
+  RECT preview_rect{};GetClientRect(viewport_window,&preview_rect);
+  frame_ok=gpu_preview.frame(viewport,dx12,imported_image,UINT(preview_rect.right),UINT(preview_rect.bottom),monitoring);
   auto end=std::chrono::steady_clock::now();
   frame_ms=std::chrono::duration<double,std::milli>(end-start).count();
   if(!frame_ok){KillTimer(w,1);fps=0;frames=0;cpu_monitor.reset();refresh_status();return 0;}
