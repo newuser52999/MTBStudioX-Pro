@@ -218,6 +218,9 @@ static void refresh_calibration(HWND w){
 static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_CREATE){
  CreateWindowW(L"BUTTON",L"Import P2 sprite",WS_CHILD|WS_VISIBLE,20,1360,180,24,w,reinterpret_cast<HMENU>(152),nullptr,nullptr);
+ for(unsigned i=0;i<3;++i)CreateWindowW(L"EDIT",i==2?L"100":L"1",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,210+65*i,1360,60,24,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(153+i)),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"P2 columns / rows / ms",WS_CHILD|WS_VISIBLE,210,1385,250,20,w,nullptr,nullptr,nullptr);
+
  for(unsigned i=0;i<2;++i){HWND bar=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_OWNERDRAW,20+270*i,1330,250,20,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(150+i)),nullptr,nullptr);InvalidateRect(bar,nullptr,TRUE);}
  for(unsigned team=0;team<2;++team){
  HWND c=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20+270*team,1300,130,180,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(146+team)),nullptr,nullptr);
@@ -510,7 +513,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  mtb::RgbaImage image;bool ok=false;
  {Microsoft::WRL::ComPtr<IWICImagingFactory> factory;if(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory))))ok=mtb::load_image(factory.Get(),file,image);}
  CoUninitialize();
- if(ok){mtb::sprites::Atlas atlas;atlas.width=image.width;atlas.height=image.height;atlas.frames.push_back({0,0,image.width,image.height,100,0});if(atlas.valid()&&character_preview.add_texture(viewport,dx12,2,image)){opponent_atlas=std::move(atlas);opponent_loaded=true;fighting_animations.clear();}else ok=false;}
+ if(ok){mtb::sprites::Atlas atlas;BOOL c_ok=FALSE,r_ok=FALSE,d_ok=FALSE;auto cols=GetDlgItemInt(w,153,&c_ok,FALSE),rows=GetDlgItemInt(w,154,&r_ok,FALSE),duration=GetDlgItemInt(w,155,&d_ok,FALSE);if(c_ok&&r_ok&&d_ok&&mtb::sprites::grid_atlas(image.width,image.height,cols,rows,duration,atlas)&&character_preview.add_texture(viewport,dx12,2,image)){opponent_atlas=std::move(atlas);opponent_loaded=true;fighting_animations.clear();}else ok=false;}
  if(!ok)MessageBoxW(w,L"P2 texture import failed.",L"P2 sprite",MB_OK|MB_ICONERROR);return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==105&&HIWORD(a)==BN_CLICKED){
