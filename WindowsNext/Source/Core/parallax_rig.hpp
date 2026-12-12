@@ -32,6 +32,10 @@ public:
   for(auto& layer:layers_)if(layer.id==id){layer.offset_x=x;layer.offset_y=y;return true;}
   return false;
  }
+ bool edit(std::uint64_t id,double depth,double x,double y,bool enabled){
+ if(!std::isfinite(depth)||depth<0||depth>1||!std::isfinite(x)||!std::isfinite(y))return false;
+ for(auto& layer:layers_)if(layer.id==id){layer={id,depth,x,y,enabled};return true;}return false;
+ }
  std::vector<std::uint64_t> draw_order()const{
   std::vector<const Layer*> ordered;
   for(const auto& layer:layers_)if(layer.enabled)ordered.push_back(&layer);
