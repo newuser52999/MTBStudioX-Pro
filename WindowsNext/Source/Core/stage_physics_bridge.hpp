@@ -193,6 +193,6 @@ public:
  stage.resolve_projectile_impacts();
  return true;
  }
- void reset(){if(provider_!=PhysicsProvider::None&&callbacks_.clear)try{callbacks_.clear();}catch(...){}provider_=PhysicsProvider::None;callbacks_={};stage_body_ids_.clear();character_body_ids_.clear();accumulator_=0;}
+ void reset(){if(provider_!=PhysicsProvider::None&&callbacks_.clear)try{callbacks_.clear();}catch(...){}provider_=PhysicsProvider::None;callbacks_={};stage_body_ids_.clear();character_body_ids_.clear();platform_passengers_.clear();accumulator_=0;}
 };
 }
