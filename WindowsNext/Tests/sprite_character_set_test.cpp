@@ -28,6 +28,10 @@ int main(){using namespace mtb::sprites;
     bind_imported_character_texture(catalog,mtb::sim_make::EngineId::Fighting,101,0,501,16,16,catalog_texture)||
     bind_imported_character_texture(catalog,mtb::sim_make::EngineId::Fighting,101,1,0,16,16,catalog_texture))return 16;
  if(chars[0].binding.atlas!=&walk||chars[1].binding.atlas!=&idle)return 2;
+ auto controller_state=chars[0].controller.snapshot();AnimationController restored_controller;
+ if(!restored_controller.restore(controller_state)||restored_controller.state()!=chars[0].controller.state()||restored_controller.attack_active()!=chars[0].controller.attack_active())return 19;
+ controller_state.state=static_cast<AnimationState>(255);if(restored_controller.restore(controller_state)||restored_controller.state()!=AnimationState::idle)return 20;
+ controller_state={AnimationState::attack,false};if(restored_controller.restore(controller_state))return 21;
  chars[1].moving=true;if(!update_characters(chars,10)||chars[1].binding.atlas!=&walk)return 3;
  chars.push_back(chars[0]);if(unique_character_ids(chars))return 4;
  if(update_characters(chars,-1))return 5;
