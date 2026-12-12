@@ -185,3 +185,8 @@ if(BUILD_TESTING)
  add_executable(sprite_quad_test Tests/sprite_quad_test.cpp)
  add_test(NAME sprite_quad_test COMMAND sprite_quad_test)
 endif()
+
+if(BUILD_TESTING)
+ add_executable(sprite_vertex_batch_test Tests/sprite_vertex_batch_test.cpp)
+ add_test(NAME sprite_vertex_batch_test COMMAND sprite_vertex_batch_test)
+endif()
