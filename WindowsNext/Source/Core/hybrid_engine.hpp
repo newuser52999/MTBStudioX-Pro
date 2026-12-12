@@ -6,6 +6,7 @@
 #include "hybrid_project_files.hpp"
 #include "hybrid_input_router.hpp"
 #include "audio_service.hpp"
+#include "wav_decoder.hpp"
 #include <filesystem>
 #include <istream>
 #include <ostream>
@@ -51,6 +52,7 @@ public:
  audio::AudioService& audio(){return audio_;}
  const audio::AudioService& audio()const{return audio_;}
  void set_audio_backend(audio::AudioBackend* backend){audio_.set_backend(backend);}
+ bool decode_audio_asset(const std::vector<std::uint8_t>& bytes,audio::DecodedWav& decoded)const{return audio::decode_wav(bytes,decoded);}
 
  bool update_inputs(const std::array<input::GamepadState,4>& states){
   routed_inputs_={};
