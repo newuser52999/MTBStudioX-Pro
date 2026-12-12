@@ -6,6 +6,7 @@
 #include "hybrid_project_files.hpp"
 #include "hybrid_input_router.hpp"
 #include "audio_service.hpp"
+#include "audio_asset_importer.hpp"
 #include "audio_event_router.hpp"
 #include "audio_gameplay_events.hpp"
 #include "wav_decoder.hpp"
@@ -85,12 +86,12 @@ public:
   const auto engine_index=static_cast<std::uint8_t>(engine);
   if(event_index>=audio_assets_.size()||engine_index>4||
      (engine_index!=4&&engine_index!=static_cast<std::uint8_t>(project_.setup().engine)))return false;
-  audio::DecodedWav decoded;
-  if(!audio::decode_wav(bytes,decoded)||decoded.format.channels>2)return false;
-  std::uint64_t hash=1469598103934665603ull;
-  for(const auto byte:bytes){hash^=byte;hash*=1099511628211ull;}
+  auto imported=audio::AudioAssetImporter::import_bytes(relative_source,bytes);
+  if(!imported||imported.asset.metadata.channels>2)return false;
+  audio::DecodedWav decoded=std::move(imported.asset.decoded);
   char hash_text[32]{};
-  std::snprintf(hash_text,sizeof(hash_text),"fnv1a64:%016llx",static_cast<unsigned long long>(hash));
+  std::snprintf(hash_text,sizeof(hash_text),"fnv1a64:%016llx",
+    static_cast<unsigned long long>(imported.asset.metadata.content_hash));
   sim_make::AssetRecord record{asset_id,project_.setup().engine,sim_make::AssetKind::Audio,
     logical_name,relative_source,hash_text,sim_make::AssetState::Imported};
   sim_make::AssetCatalog validator;
@@ -130,8 +131,13 @@ public:
    if(length<12||length>static_cast<std::streamoff>(128ull*1024ull*1024ull))return false;
    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(length));in.seekg(0);
    if(!in.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(bytes.size())))return false;
-   audio::DecodedWav decoded;
-   if(!audio::decode_wav(bytes,decoded)||decoded.format.channels>2)return false;
+   auto imported=audio::AudioAssetImporter::import_bytes(record->relative_source,bytes);
+   if(!imported||imported.asset.metadata.channels>2)return false;
+   char hash_text[32]{};
+   std::snprintf(hash_text,sizeof(hash_text),"fnv1a64:%016llx",
+     static_cast<unsigned long long>(imported.asset.metadata.content_hash));
+   if(!record->content_hash.empty()&&record->content_hash!=hash_text)return false;
+   audio::DecodedWav decoded=std::move(imported.asset.decoded);
    const auto index=static_cast<std::size_t>(binding.event);
    if(index>=audio_assets_.size())return false;
    audio_assets_[index]=std::move(decoded);
