@@ -9,6 +9,7 @@
 #include "../Core/sim_make_engine_registry.hpp"
 #include "../Core/hybrid_project_session.hpp"
 #include "../Core/hybrid_engine.hpp"
+#include "../Core/windows_wasapi_backend.hpp"
 #include "../Core/fighting_animation_config.hpp"
 #include "../Core/fighting_roster_config.hpp"
 #include "../Core/stage_config.hpp"
@@ -110,6 +111,8 @@ static HWND viewport_window=nullptr;
 static bool frame_ok=false;
 static mtb::Dx12Device dx12;
 static mtb::hybrid::HybridEngine hybrid_engine;
+static mtb::audio::WindowsWasapiBackend wasapi_audio_backend;
+static HWND audio_device_control=nullptr;
 static mtb::EngineServices& engines=hybrid_engine.services();
 static mtb::sim_make::EngineRegistry sim_make_engines;
 static mtb::sim_make::HybridProjectSession& hybrid_project_session=hybrid_engine.project();
@@ -370,6 +373,27 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  SendMessageW(interval_control,CB_SETCURSEL,preferences.interval,0);
  CreateWindowW(L"BUTTON",L"Export CSV",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,480,170,120,24,w,reinterpret_cast<HMENU>(103),nullptr,nullptr);
  status_label=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,250,600,55,w,nullptr,nullptr,nullptr);
+ hybrid_engine.set_audio_backend(&wasapi_audio_backend);
+ audio_device_control=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,280,300,160,w,reinterpret_cast<HMENU>(170),nullptr,nullptr);
+ {
+  const auto devices=hybrid_engine.audio().devices();
+  int selected=-1;
+  for(std::size_t i=0;i<devices.size();++i){
+   const auto& device=devices[i];
+   std::wstring label(device.name.begin(),device.name.end());
+   if(device.is_default)label+=L" (Default)";
+   SendMessageW(audio_device_control,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label.c_str()));
+   if(device.is_default)selected=static_cast<int>(i);
+  }
+  if(selected<0&&!devices.empty())selected=0;
+  if(selected>=0){
+   SendMessageW(audio_device_control,CB_SETCURSEL,selected,0);
+   const auto& device=devices[static_cast<std::size_t>(selected)];
+   if(hybrid_engine.audio().configure(device.id,device.preferred)&&hybrid_engine.audio().start())
+    SetWindowTextW(status_label,L"Hybrid Engine ready. Windows audio output connected.");
+   else SetWindowTextW(status_label,L"Hybrid Engine ready. Audio output could not be started.");
+  }else SetWindowTextW(status_label,L"Hybrid Engine ready. No active audio output device found.");
+ }
  hybrid_engine.start_graphics();
  if(dx12.active())start_resize_pipeline();
  graph_window=CreateWindowW(L"MTBFrameGraph",L"",WS_CHILD|WS_VISIBLE|WS_BORDER,20,565,580,90,w,nullptr,GetModuleHandleW(nullptr),nullptr);
