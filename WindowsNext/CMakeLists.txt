@@ -160,3 +160,8 @@ if(BUILD_TESTING)
  add_executable(parallax_rig_test Tests/parallax_rig_test.cpp)
  add_test(NAME parallax_rig_test COMMAND parallax_rig_test)
 endif()
+
+if(BUILD_TESTING)
+ add_executable(sprite_atlas_test Tests/sprite_atlas_test.cpp)
+ add_test(NAME sprite_atlas_test COMMAND sprite_atlas_test)
+endif()
