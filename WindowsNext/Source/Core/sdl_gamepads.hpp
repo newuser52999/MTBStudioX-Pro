@@ -14,7 +14,11 @@ public:
  SdlGamepads(const SdlGamepads&)=delete;
  SdlGamepads& operator=(const SdlGamepads&)=delete;
  ~SdlGamepads(){stop();}
- bool start(){if(!ready_)ready_=SDL_InitSubSystem(SDL_INIT_GAMEPAD);return ready_;}
+ bool start(){if(!ready_){
+  // XInput is owned by the native Windows provider. Avoid SDL's XInput driver.
+  SDL_SetHint(SDL_HINT_XINPUT_ENABLED,"0");
+  ready_=SDL_InitSubSystem(SDL_INIT_GAMEPAD);
+ }return ready_;}
  void stop(){for(auto& p:pads_){if(p)SDL_CloseGamepad(p);p=nullptr;}if(ready_)SDL_QuitSubSystem(SDL_INIT_GAMEPAD);ready_=false;}
  bool available()const{return ready_;}
  MappingLoadResult load_mappings(std::istream& input){if(!ready_)return {};return load_sdl_mappings(input,[](const char* mapping){return SDL_AddGamepadMapping(mapping);});}
