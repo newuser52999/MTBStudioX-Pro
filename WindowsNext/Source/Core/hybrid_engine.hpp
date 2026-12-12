@@ -4,6 +4,7 @@
 #include "hybrid_asset_pipeline.hpp"
 #include "hybrid_project_persistence.hpp"
 #include "hybrid_project_files.hpp"
+#include "hybrid_input_router.hpp"
 #include <filesystem>
 #include <istream>
 #include <ostream>
@@ -18,6 +19,8 @@ class HybridEngine {
  EngineServices services_;
  sim_make::HybridProjectSession project_;
  AssetImportPipeline<std::vector<std::uint8_t>> asset_imports_;
+ HybridInputRouter input_router_;
+ std::array<PlayerActions,4> routed_inputs_{};
  settings::Preferences preferences_{};
  bool graphics_started_=false;
  bool renderer_started_=false;
@@ -42,6 +45,12 @@ public:
  sim_make::HybridProjectSession& project(){return project_;}
  const sim_make::HybridProjectSession& project()const{return project_;}
  AssetImportPipeline<std::vector<std::uint8_t>>& asset_imports(){return asset_imports_;}
+ const std::array<PlayerActions,4>& routed_inputs()const{return routed_inputs_;}
+ bool update_inputs(const std::array<input::GamepadState,4>& states){
+  if(!project_.open())return false;
+  return input_router_.route(project_.setup().engine,project_.setup().local_players,states,routed_inputs_);
+ }
+ bool configure_input(const HybridInputMap& map){return input_router_.configure(map);}
  bool save_project(std::ostream& out)const {
   if(asset_imports_.busy())return false;
   return sim_make::save_project(out,project_);
