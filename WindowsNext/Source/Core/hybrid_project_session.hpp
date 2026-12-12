@@ -7,6 +7,7 @@
 #include "media_timeline_playback.hpp"
 #include "media_timeline_video_sync.hpp"
 #include "media_timeline_subtitle_sync.hpp"
+#include "media_timeline_image_sync.hpp"
 
 namespace mtb::sim_make {
 
@@ -21,6 +22,7 @@ class HybridProjectSession {
  MediaTimelinePlayback media_playback_{&media_timeline_};
  MediaTimelineVideoSync media_video_sync_;
  MediaTimelineSubtitleSync media_subtitle_sync_;
+ MediaTimelineImageSync media_image_sync_;
  mtb::stage::StageConfig stage_config_{};
  AiPolicy ai_;
  ProjectSetup setup_{};
@@ -45,6 +47,9 @@ public:
  MediaTimelineSubtitleSync& media_subtitle_sync(){return media_subtitle_sync_;}
  const MediaTimelineSubtitleSync& media_subtitle_sync()const{return media_subtitle_sync_;}
  bool update_media_subtitles(MediaSubtitleSink& sink){return open_&&media_subtitle_sync_.update(media_playback_,sink);}
+ MediaTimelineImageSync& media_image_sync(){return media_image_sync_;}
+ const MediaTimelineImageSync& media_image_sync()const{return media_image_sync_;}
+ bool update_media_images(MediaImageSink& sink){return open_&&media_image_sync_.update(media_playback_,sink);}
  bool add_media_clip(const MediaTimelineClip& clip){return open_&&media_timeline_.add(clip,assets_);}
  const mtb::stage::StageConfig& stage_config()const{return stage_config_;}
  bool set_stage_config(const mtb::stage::StageConfig& config,const std::filesystem::path& project_root){
