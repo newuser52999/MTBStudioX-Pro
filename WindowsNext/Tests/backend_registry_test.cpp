@@ -1,0 +1,2 @@
+#include "../Source/Core/backend_registry.hpp"
+int main(){using namespace mtb;Registry r;int starts=0,stops=0;if(r.activate(Backend::MTBX1)!=Activation::Unregistered)return 1;if(!r.add(Backend::MTBX1,[]{return true;},[&]{++starts;return true;},[&]{++stops;}))return 2;if(r.activate(Backend::MTBX1)!=Activation::Active||r.activate(Backend::MTBX1)!=Activation::AlreadyActive||r.activate(Backend::PhysX)!=Activation::Busy)return 3;if(!r.deactivate()||starts!=1||stops!=1)return 4;return 0;}
