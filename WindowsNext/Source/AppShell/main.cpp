@@ -179,6 +179,7 @@ static mtb::input::PlayerInputProviders player_providers;
 static mtb::input::ControllerProfiles controller_profiles{};
 static mtb::fighting::MatchRuntime fighting_preview;
 static bool fighting_preview_active=false;
+static std::vector<mtb::sprites::CharacterAnimation> fighting_animations;
 static std::uint64_t fighting_preview_frame=0;
 static double fighting_accumulator=0;
 static std::chrono::steady_clock::time_point fighting_clock{};
@@ -567,7 +568,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  if(m==WM_COMMAND&&LOWORD(a)==142&&HIWORD(a)==BN_CLICKED){
  fighting_preview_active=IsDlgButtonChecked(w,142)==BST_CHECKED;
- if(fighting_preview_active){fighting_preview={};auto format=SendDlgItemMessageW(w,144,CB_GETCURSEL,0,0);fighting_preview.reset(format==2?mtb::fighting::TeamSize::Six:format==1?mtb::fighting::TeamSize::Trio:mtb::fighting::TeamSize::Solo,1000,IsDlgButtonChecked(w,145)==BST_CHECKED);fighting_preview_frame=0;fighting_accumulator=0;fighting_clock=std::chrono::steady_clock::now();fighting_positions={{{100,0,40,100},{500,0,40,100}}};for(unsigned team=1;team<=2;++team){mtb::fighting::InputCommand c;c.steps.push_back({0x1000,0,1,0,false});fighting_preview.add_command(team,{1,1,c});fighting_preview.add_move(team,{1,20,3,8});}}
+ if(fighting_preview_active){fighting_preview={};auto format=SendDlgItemMessageW(w,144,CB_GETCURSEL,0,0);fighting_preview.reset(format==2?mtb::fighting::TeamSize::Six:format==1?mtb::fighting::TeamSize::Trio:mtb::fighting::TeamSize::Solo,1000,IsDlgButtonChecked(w,145)==BST_CHECKED);fighting_animations.clear();fighting_preview_frame=0;fighting_accumulator=0;fighting_clock=std::chrono::steady_clock::now();fighting_positions={{{100,0,40,100},{500,0,40,100}}};for(unsigned team=1;team<=2;++team){mtb::fighting::InputCommand c;c.steps.push_back({0x1000,0,1,0,false});fighting_preview.add_command(team,{1,1,c});fighting_preview.add_move(team,{1,20,3,8});}}
  for(int id=150;id<=151;++id)InvalidateRect(GetDlgItem(w,id),nullptr,FALSE);
  EnableWindow(GetDlgItem(w,144),!fighting_preview_active);EnableWindow(GetDlgItem(w,145),!fighting_preview_active);
  SetDlgItemTextW(w,143,fighting_preview_active?L"Fighting test ready":L"Fighting preview inactive");return 0;
@@ -677,15 +678,19 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   const double animation_delta=(std::min)(250.0,std::chrono::duration<double,std::milli>(start-character_tick).count());character_tick=start;
   if(character_mode&&fighting_preview_active&&!preview_characters.empty()){
  mtb::scene2d::Scene scene;
- auto fighters=preview_characters;
- fighters.resize(2,fighters.front());
+ if(fighting_animations.size()!=2){fighting_animations.assign(2,preview_characters.front());for(unsigned i=0;i<2;++i){fighting_animations[i].binding.id=i+1;fighting_animations[i].binding.atlas=nullptr;}}
+ auto& fighters=fighting_animations;
  std::vector<mtb::sprites::TextureBinding> bindings;
  for(unsigned i=0;i<2;++i){
  auto p=fighting_positions[i];p.x*=preview_rect.right/640.0;p.width*=preview_rect.right/640.0;p.y=preview_rect.bottom*0.65;p.height=preview_rect.bottom*0.25;
  fighters[i].binding.id=i+1;
+ fighters[i].animations=preview_characters.front().animations;
+ fighters[i].moving=selected_inputs[i].connected&&std::abs(selected_inputs[i].lx)>0.15;
+ fighters[i].facing=character_facings==1?0:(fighting_positions[i].x<fighting_positions[1-i].x?0:character_facings/2);
+ if(fighting_preview.attacking(i+1)){if(!fighters[i].controller.attack_active())fighters[i].controller.begin_attack();}else if(fighters[i].controller.attack_active())fighters[i].controller.finish_attack(fighters[i].moving,false);
  if(fighting_preview.roster().active_health(i+1)){scene.add({i+1,p,0.5,true,true});bindings.push_back({i+1,1,preview_atlas.width,preview_atlas.height});}
  }
- frame_ok=character_preview.frame(viewport,dx12,scene,fighters,bindings,preview_rect.right,preview_rect.bottom,monitoring);
+ frame_ok=mtb::sprites::update_characters(fighters,animation_delta)&&character_preview.frame(viewport,dx12,scene,fighters,bindings,preview_rect.right,preview_rect.bottom,monitoring);
  }
  else if(character_mode){frame_ok=mtb::sprites::update_characters(preview_characters,character_playing?animation_delta:0)&&character_preview.frame(viewport,dx12,character_scene,preview_characters,{{1,1,preview_atlas.width,preview_atlas.height}},preview_rect.right,preview_rect.bottom,monitoring);}
   else frame_ok=gpu_preview.frame(viewport,dx12,imported_image,UINT(preview_rect.right),UINT(preview_rect.bottom),monitoring);
