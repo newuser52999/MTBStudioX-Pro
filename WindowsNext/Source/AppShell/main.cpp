@@ -1079,6 +1079,18 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(i>=0&&i<4){preferences.interval=static_cast<unsigned>(i);sample_seconds=intervals[i];frames=0;sample_start=std::chrono::steady_clock::now();}
  return 0;
  }
+ if(m==WM_COMMAND&&LOWORD(a)==170&&HIWORD(a)==CBN_SELCHANGE){
+  hybrid_engine.audio().stop();
+  const auto devices=hybrid_engine.audio().devices();
+  const int selected=static_cast<int>(SendMessageW(audio_device_control,CB_GETCURSEL,0,0));
+  if(selected>=0&&static_cast<std::size_t>(selected)<devices.size()){
+   const auto& device=devices[static_cast<std::size_t>(selected)];
+   if(hybrid_engine.audio().configure(device.id,device.preferred)&&hybrid_engine.audio().start())
+    SetWindowTextW(status_label,L"Windows audio output changed successfully.");
+   else SetWindowTextW(status_label,L"Could not open selected audio output.");
+  }
+  return 0;
+ }
  if(m==WM_COMMAND && HIWORD(a)==CBN_SELCHANGE){
   using namespace mtb::settings;
   Preferences p=preferences;
@@ -1109,10 +1121,12 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  PostQuitMessage(0);return 0;}return DefWindowProcW(w,m,a,b);
 }
 int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR,int show){
+ const HRESULT com_init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
+ if(FAILED(com_init)&&com_init!=RPC_E_CHANGED_MODE)return 1;
  WNDCLASSW c{};c.hInstance=h;c.lpfnWndProc=proc;c.lpszClassName=L"MTBNext";c.hCursor=LoadCursorW(nullptr,IDC_ARROW);c.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_WINDOW+1);
  if(!RegisterClassW(&c))return 1;
  WNDCLASSW graph{};graph.hInstance=h;graph.lpfnWndProc=graph_proc;graph.lpszClassName=L"MTBFrameGraph";if(!RegisterClassW(&graph))return 1;
  WNDCLASSW preview{};preview.hInstance=h;preview.lpfnWndProc=image_preview_proc;preview.lpszClassName=L"MTBImagePreview";if(!RegisterClassW(&preview))return 1;
  HWND w=CreateWindowW(c.lpszClassName,L"MTBStudioX Pro - Configuration Prototype",(WS_OVERLAPPEDWINDOW | WS_VSCROLL),CW_USEDEFAULT,CW_USEDEFAULT,660,1020,nullptr,nullptr,h,nullptr);
- if(!w)return 2;ShowWindow(w,show);MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}return 0;
+ if(!w){if(SUCCEEDED(com_init))CoUninitialize();return 2;}ShowWindow(w,show);MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}if(SUCCEEDED(com_init))CoUninitialize();return 0;
 }
