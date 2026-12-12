@@ -4,6 +4,7 @@
 #include <filesystem>
 namespace mtb::stage {
 // Copies referenced assets into a new package directory; never overwrites originals.
+inline bool package_assets(const StageConfig& source,const std::filesystem::path& directory,StageConfig& result);
 inline bool package_assets(const StageConfig& source,const std::filesystem::path& project_root,
  const std::filesystem::path& directory,const sim_make::AssetCatalog& catalog,
  sim_make::EngineId engine,StageConfig& result){
