@@ -12,7 +12,10 @@ int main() {
     if (!world.add_zone({20,ZoneKind::Residential,0,0,50,50,120,200}) ||
         !world.add_zone({21,ZoneKind::Commercial,60,0,40,40,30,80})) return 5;
     if (world.set_zone_population(20,201) || !world.set_zone_population(20,150)) return 6;
-    if (!world.add_vehicle(30,{1,2,3},15,40,12)) return 7;
+    std::vector<std::uint64_t> planned;
+    if (!world.find_route(1,3,planned) || planned!=std::vector<std::uint64_t>({1,2,3})) return 7;
+    if (world.find_route(3,1,planned) || world.find_route(1,999,planned)) return 8;
+    if (!world.add_vehicle(30,planned,15,40,12)) return 9;
     if (world.add_vehicle(31,{3,1},10,20)) return 8;
     if (world.set_passengers(30,41) || !world.set_passengers(30,25)) return 9;
     if (!world.advance(.25)) return 10;
