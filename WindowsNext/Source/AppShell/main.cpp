@@ -253,7 +253,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   const int choice=static_cast<int>(SendDlgItemMessageW(w,126,CB_GETCURSEL,0,0));
   if(choice<0||static_cast<unsigned>(choice)>=character_facings)return 0;
   selected_character_facing=static_cast<unsigned>(choice);character_tick=std::chrono::steady_clock::now();
-  if(character_mode){for(auto& c:preview_characters){c.facing=selected_character_facing;c.binding.facing=selected_character_facing;c.playback.stop();c.binding.time_ms=0;if(character_playing)c.playback.play();}}
+  if(character_mode){for(auto& c:preview_characters){c.facing=selected_character_facing;c.binding.atlas=nullptr;c.binding.facing=selected_character_facing;c.playback.stop();c.binding.time_ms=0;if(mtb::sprites::bind_animation_state(c.binding,c.animations,c.controller,c.facing,c.playback)&&!character_playing)c.playback.pause();}}
   return 0;
  }
  if(m==WM_HSCROLL&&reinterpret_cast<HWND>(b)==GetDlgItem(w,124)){
