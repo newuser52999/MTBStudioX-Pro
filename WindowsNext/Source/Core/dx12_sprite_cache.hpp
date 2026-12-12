@@ -2,6 +2,7 @@
 #include "dx12_sprite_image.hpp"
 #include "dx12_sprite_draw.hpp"
 #include <map>
+#include <algorithm>
 namespace mtb::sprites {
 // One cache per device. Destroy only after queue completion.
 class Dx12SpriteCache {
@@ -28,9 +29,18 @@ public:
   auto& upload=uploads_[id];
   if(!upload_image(device,list,image,upload)){uploads_.erase(id);return false;}
   used_+=allocation;
-  const auto slot=static_cast<UINT>(slots_.size());
+  UINT slot=0;for(;slot<capacity_;++slot)if(std::none_of(slots_.begin(),slots_.end(),[slot](const auto& entry){return entry.slot==slot;}))break;
+  if(slot==capacity_)return false;
   if(!textures_.bind(device,slot,upload.texture.Get()))return false;
   slots_.push_back({id,slot});return true;
+ }
+ // Caller must confirm GPU completion before releasing a texture.
+ bool remove_after_fence(std::uint64_t id){
+ auto slot=std::find_if(slots_.begin(),slots_.end(),[id](const auto& s){return s.id==id;});
+ auto upload=uploads_.find(id);if(slot==slots_.end()||upload==uploads_.end()||!device_)return false;
+ auto desc=upload->second.texture->GetDesc();auto bytes=device_->GetResourceAllocationInfo(0,1,&desc).SizeInBytes;
+ if(bytes>used_||!textures_.release_after_fence(slot->slot))return false;
+ used_-=bytes;uploads_.erase(upload);slots_.erase(slot);return true;
  }
  // Call only after the fence covering all pending uploads has completed.
  void release_staging_after_fence(){for(auto& entry:uploads_)entry.second.staging.Reset();}
