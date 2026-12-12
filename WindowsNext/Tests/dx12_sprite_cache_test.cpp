@@ -1,0 +1,6 @@
+#include "../Source/Core/dx12_sprite_cache.hpp"
+int main(){
+ mtb::sprites::Dx12SpriteCache cache;mtb::RgbaImage image;
+ if(cache.start(nullptr,4)||cache.add(nullptr,nullptr,1,image)||cache.contains(1)||!cache.slots().empty())return 1;
+ cache.release_staging_after_fence();return 0;
+}
