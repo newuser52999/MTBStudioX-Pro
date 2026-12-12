@@ -11,6 +11,9 @@ int main(){
  if(!original.restore_stage_config(stage))return 17;
  std::vector<mtb::characters::Bone> saved_bones{{"root",-1,{1,2,3},{0,0,0,1},{1,1,1}},{"spine",0,{0,1,0},{0,0.1f,0,0.995f},{1,1,1}},{"head",1,{0,1,0},{0,0,0,1},{1,1,1}}};
  if(!original.restore_character_skeleton(9001,saved_bones))return 19;
+ mtb::sprites::Atlas idle{16,16,1,{{0,0,16,16,100,0}}};
+ mtb::sprites::CharacterAnimation animation;animation.binding.id=9001;animation.binding.atlas=&idle;animation.controller.begin_attack();animation.playback.set_speed(1.25);animation.playback.set_loop(false);animation.playback.seek(37.5,100);animation.playback.play();
+ if(!original.add_character_animation(animation))return 21;
  if(!original.add_asset({1,EngineId::Fighting,AssetKind::Character,"Hero One","Assets/Characters/hero one.fbx","sha256:abc",AssetState::Imported}))return 2;
  if(!original.add_asset({2,EngineId::Fighting,AssetKind::Audio,"Theme","Assets/Audio/theme.wav","fnv1a64:1234",AssetState::Imported}))return 3;
  if(!original.audio_bindings().bind({0,0,2,0.75f},original.assets()))return 14;
@@ -27,6 +30,9 @@ int main(){
  if(restored_stage.camera_x!=125.5||restored_stage.camera_y!=-42.25||restored_stage.zoom!=1.75||restored_stage.layers[0].path!=L"Assets/Stages/City skyline.png"||restored_stage.layers[0].depth!=0.35||restored_stage.layers[0].x!=12.0||restored_stage.layers[0].y!=-4.0||restored_stage.layers[0].visible)return 18;
  const auto* restored_skeleton=restored.character_skeleton(9001);
  if(!restored_skeleton||restored_skeleton->size()!=3||restored_skeleton->bones()[0].translation.x!=1.0f||restored_skeleton->bones()[1].name!="spine"||restored_skeleton->bones()[1].rotation.y<0.099f||restored_skeleton->bones()[1].rotation.y>0.101f)return 20;
+ const auto& stored=restored.stored_character_animations();if(stored.size()!=1||stored.find(9001)==stored.end()||stored.at(9001).controller.state!=mtb::sprites::AnimationState::attack||!stored.at(9001).playback.playing||stored.at(9001).playback.time_ms!=37.5||stored.at(9001).playback.speed!=1.25||stored.at(9001).playback.looping)return 22;
+ mtb::sprites::CharacterAnimation rebound;rebound.binding.id=9001;rebound.binding.atlas=&idle;if(!restored.add_character_animation(rebound)||!restored.stored_character_animations().empty())return 23;
+ mtb::sprites::AnimationControllerState rebound_controller;mtb::sprites::PlaybackState rebound_playback;if(!restored.snapshot_character_animation(9001,rebound_controller,rebound_playback)||rebound_controller.state!=mtb::sprites::AnimationState::attack||!rebound_playback.playing||rebound_playback.time_ms!=37.5||rebound_playback.speed!=1.25||rebound_playback.looping)return 24;
  if(!restored.assets().find(1)||restored.assets().find(1)->content_hash!="sha256:abc"||
     restored.assets().find(1)->state!=AssetState::Imported)return 8;
  if(!restored.ai().enabled()||!restored.ai().research_enabled()||
