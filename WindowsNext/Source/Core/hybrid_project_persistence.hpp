@@ -18,7 +18,7 @@ inline bool save_project(std::ostream& out,const HybridProjectSession& session) 
  if(assets.size()>100000||ai.sources().size()>10000||session.media_timeline().size()>10000)return false;
  MediaTimeline timeline_check;
  for(const auto& clip:session.media_timeline().clips())if(!timeline_check.add(clip,session.assets()))return false;
- out<<"MTBHYBRID 3\n"
+ out<<"MTBHYBRID 4\n"
     <<std::quoted(p.project_name)<<' '<<static_cast<unsigned>(p.engine)<<' '
     <<static_cast<unsigned>(p.dimension)<<' '<<static_cast<unsigned>(p.physics)<<' '
     <<p.offline_first<<' '<<p.online_enabled<<' '<<p.local_players<<'\n';
@@ -44,12 +44,16 @@ inline bool save_project(std::ostream& out,const HybridProjectSession& session) 
   out<<clip.id<<' '<<clip.track_id<<' '<<static_cast<unsigned>(clip.kind)<<' '
      <<clip.asset_id<<' '<<clip.start_ms<<' '<<clip.source_in_ms<<' '
      <<clip.duration_ms<<' '<<std::quoted(clip.text)<<'\n';
+ const auto& stage=session.stage_config();
+ if(!mtb::stage::valid_config(stage))return false;
+ out<<std::setprecision(17)<<stage.camera_x<<' '<<stage.camera_y<<' '<<stage.zoom<<'\n';
+ for(const auto& layer:stage.layers){const auto path=std::filesystem::path(layer.path).u8string();out<<std::quoted(path)<<' '<<layer.depth<<' '<<layer.x<<' '<<layer.y<<' '<<layer.visible<<'\n';}
  return static_cast<bool>(out);
 }
 
 inline bool load_project(std::istream& in,HybridProjectSession& destination) {
  std::string magic;unsigned version=0;
- if(!(in>>magic>>version)||magic!="MTBHYBRID"||(version!=1&&version!=2&&version!=3))return false;
+ if(!(in>>magic>>version)||magic!="MTBHYBRID"||(version!=1&&version!=2&&version!=3&&version!=4))return false;
  ProjectSetup setup;unsigned engine=0,dimension=0,physics=0;
  if(!(in>>std::quoted(setup.project_name)>>engine>>dimension>>physics
         >>setup.offline_first>>setup.online_enabled>>setup.local_players))return false;
@@ -106,6 +110,16 @@ inline bool load_project(std::istream& in,HybridProjectSession& destination) {
    clip.kind=static_cast<MediaClipKind>(kind);
    if(!candidate.add_media_clip(clip))return false;
   }
+ }
+ if(version>=4){
+  mtb::stage::StageConfig stage;
+  if(!(in>>stage.camera_x>>stage.camera_y>>stage.zoom))return false;
+  for(auto& layer:stage.layers){std::string path;int visible=0;
+   if(!(in>>std::quoted(path)>>layer.depth>>layer.x>>layer.y>>visible)||(visible!=0&&visible!=1))return false;
+   try{layer.path=std::filesystem::u8path(path).wstring();}catch(...){return false;}
+   layer.visible=visible!=0;
+  }
+  if(!candidate.restore_stage_config(stage))return false;
  }
  in>>std::ws;if(!in.eof())return false;
  destination=std::move(candidate);
