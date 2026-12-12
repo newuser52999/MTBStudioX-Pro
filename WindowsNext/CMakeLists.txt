@@ -4,7 +4,7 @@ set(CMAKE_CXX_STANDARD 17)
 if(WIN32)
 add_executable(mtbstudiox_pro WIN32 Source/AppShell/main.cpp)
 target_compile_definitions(mtbstudiox_pro PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
-target_link_libraries(mtbstudiox_pro PRIVATE user32 gdi32 shell32 ole32 uuid dxgi d3d12 psapi)
+target_link_libraries(mtbstudiox_pro PRIVATE user32 gdi32 shell32 ole32 uuid dxgi d3d12 psapi windowscodecs comdlg32)
 set_target_properties(mtbstudiox_pro PROPERTIES OUTPUT_NAME "MTBStudioX Pro")
 endif()
 
