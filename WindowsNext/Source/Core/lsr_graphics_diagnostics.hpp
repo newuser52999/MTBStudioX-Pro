@@ -27,4 +27,19 @@ inline constexpr bool can_capture_bvh(const GraphicsDiagnostics& d){
 inline constexpr bool can_capture_ray_history(const GraphicsDiagnostics& d){
  return can_capture_bvh(d)&&d.rebuild_commands_each_frame;
 }
+// Explain the first unmet prerequisite without launching external tools.
+enum class DiagnosticReadiness : std::uint8_t {
+ OptInRequired, ToolUnavailable, ApiUnsupported, RayTracingUnavailable,
+ CaptureDisabled, AccelerationRebuildRequired, CommandRebuildRequired, Ready
+};
+inline constexpr DiagnosticReadiness ray_history_readiness(const GraphicsDiagnostics& d){
+ if(!d.user_opt_in)return DiagnosticReadiness::OptInRequired;
+ if(!d.rra_installed)return DiagnosticReadiness::ToolUnavailable;
+ if(!rra_api_supported(d.api))return DiagnosticReadiness::ApiUnsupported;
+ if(d.ray_tracing!=RayTraceSupport::Supported)return DiagnosticReadiness::RayTracingUnavailable;
+ if(!d.capture_enabled)return DiagnosticReadiness::CaptureDisabled;
+ if(!d.rebuild_acceleration_each_frame)return DiagnosticReadiness::AccelerationRebuildRequired;
+ if(!d.rebuild_commands_each_frame)return DiagnosticReadiness::CommandRebuildRequired;
+ return DiagnosticReadiness::Ready;
+}
 }
