@@ -36,9 +36,9 @@ class WindowsWasapiBackend final:public AudioBackend {
   if(!value)return {};
   int n=WideCharToMultiByte(CP_UTF8,0,value,-1,nullptr,0,nullptr,nullptr);
   if(n<=1)return {};
-  std::string out((std::size_t)n-1,'\0');
-  WideCharToMultiByte(CP_UTF8,0,value,-1,out.data(),n,nullptr,nullptr);
-  return out;
+  std::string out((std::size_t)n,'\0');
+  if(WideCharToMultiByte(CP_UTF8,0,value,-1,out.data(),n,nullptr,nullptr)!=n)return {};
+  out.pop_back();return out;
  }
  static DWORD channel_mask(unsigned channels){
   switch(channels){
