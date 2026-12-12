@@ -424,7 +424,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
    if(length<=0){MessageBoxW(w,L"Enter a project name first.",L"Hybrid Engine",MB_OK|MB_ICONWARNING);return 0;}
    const int bytes=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,name,length,nullptr,0,nullptr,nullptr);
    if(bytes<=0){MessageBoxW(w,L"Project name contains unsupported characters.",L"Hybrid Engine",MB_OK|MB_ICONWARNING);return 0;}
-   std::string utf8_name(static_cast<std::size_t>(bytes),'\\0');
+   std::string utf8_name(static_cast<std::size_t>(bytes),'\0');
    if(WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,name,length,utf8_name.data(),bytes,nullptr,nullptr)!=bytes)return 0;
    const int selected=static_cast<int>(SendMessageW(sim_make_engine_control,CB_GETCURSEL,0,0));
    if(selected<0||selected>3)return 0;
