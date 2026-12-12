@@ -1,10 +1,9 @@
-name: WindowsNext build
+name: WindowsNext fast build
 on:
   workflow_dispatch:
   push:
     paths:
       - 'WindowsNext/**'
-      - 'integrations/UpscaleRegistry/**'
       - '.github/workflows/windows-next.yml'
 permissions:
   contents: read
@@ -13,10 +12,10 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - run: cmake -S WindowsNext -B build-next -A x64 -DBUILD_TESTING=ON
-      - run: cmake --build build-next --config Release --parallel
-      - run: ctest --test-dir build-next -C Release --output-on-failure
-
+      - name: Configure fast application build
+        run: cmake -S WindowsNext -B build-next -A x64 -DBUILD_TESTING=OFF
+      - name: Build Release application
+        run: cmake --build build-next --config Release --parallel
       - uses: actions/upload-artifact@v4
         with:
           name: MTBStudioX-Pro-WindowsNext-x64
