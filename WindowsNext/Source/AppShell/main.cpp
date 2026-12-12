@@ -15,6 +15,8 @@ static mtb::FrameHistory history;
 #include "../Core/cpu_monitor.hpp"
 static mtb::CpuMonitor cpu_monitor;
 static bool monitoring=true;
+static double sample_seconds=1.0;
+static HWND interval_control=nullptr;
 static unsigned frames=0;
 static auto sample_start=std::chrono::steady_clock::now();
 static double fps=0,frame_ms=0;
@@ -74,6 +76,9 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Performance monitoring",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,20,170,240,24,w,reinterpret_cast<HMENU>(101),nullptr,nullptr);
  monitoring=preferences.monitoring;
  CheckDlgButton(w,101,monitoring?BST_CHECKED:BST_UNCHECKED);
+ interval_control=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,290,170,180,140,w,reinterpret_cast<HMENU>(102),nullptr,nullptr);
+ for(auto label:{L"0.5 seconds",L"1 second",L"2 seconds",L"5 seconds"})SendMessageW(interval_control,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
+ SendMessageW(interval_control,CB_SETCURSEL,1,0);
  status_label=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,235,580,45,w,nullptr,nullptr,nullptr);
  engines.select_graphics(preferences.graphics);
  viewport_window=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,285,580,240,w,nullptr,nullptr,nullptr);
@@ -92,13 +97,19 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   if(!monitoring)return 0;
   history.add(frame_ms);
   ++frames;double elapsed=std::chrono::duration<double>(end-sample_start).count();
-  if(elapsed>=1.0){fps=frames/elapsed;frames=0;sample_start=end;refresh_status();}
+  if(elapsed>=sample_seconds){fps=frames/elapsed;frames=0;sample_start=end;refresh_status();}
   return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==101&&HIWORD(a)==BN_CLICKED){
  monitoring=IsDlgButtonChecked(w,101)==BST_CHECKED;
  preferences.monitoring=monitoring;
  history.reset();frames=0;fps=0;sample_start=std::chrono::steady_clock::now();refresh_status();return 0;
+ }
+ if(m==WM_COMMAND&&LOWORD(a)==102&&HIWORD(a)==CBN_SELCHANGE){
+ const auto i=SendMessageW(interval_control,CB_GETCURSEL,0,0);
+ const double intervals[]={0.5,1.0,2.0,5.0};
+ if(i>=0&&i<4){sample_seconds=intervals[i];frames=0;sample_start=std::chrono::steady_clock::now();}
+ return 0;
  }
  if(m==WM_COMMAND && HIWORD(a)==CBN_SELCHANGE){
   using namespace mtb::settings;
