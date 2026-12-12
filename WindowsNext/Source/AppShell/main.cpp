@@ -332,6 +332,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Custom HID (vendor FF00/1)",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,20,1020,300,24,w,reinterpret_cast<HMENU>(127),nullptr,nullptr);
  input_diagnostics=CreateWindowW(L"STATIC",L"Controllers: scanning",WS_CHILD|WS_VISIBLE,20,995,550,24,w,nullptr,nullptr,nullptr);
  SetTimer(w,3,10,nullptr);
+ SetTimer(w,4,60000,nullptr); // one-minute project recovery checkpoint
  hardware=mtb::settings::detect_windows();
  npu_status=mtb::detect_npu();
  mtb::register_dx12(engines,dx12,hardware.dx12);
@@ -886,6 +887,14 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  return DefWindowProcW(w,m,a,b);
  }
  if(m==WM_INPUT_DEVICE_CHANGE&&a==GIDC_REMOVAL){for(unsigned i=0;i<4;++i)if(custom_devices[i]==reinterpret_cast<HANDLE>(b)){custom_sessions[i].disconnect(custom_bridge);custom_devices[i]=nullptr;}return 0;}
+ if(m==WM_TIMER&&a==4){
+  if(!active_project_file.empty()&&hybrid_engine.project().open()){
+   auto recovery=active_project_file;recovery+=L".autosave.mtbx";
+   if(!hybrid_engine.save_project_file(recovery,2)&&status_label)
+    SetWindowTextW(status_label,L"Autosave checkpoint failed; the last project file and backups remain intact.");
+  }
+  return 0;
+ }
  if(m==WM_TIMER&&a==3){
  using InputClock=std::chrono::steady_clock;
  static auto window_start=InputClock::now(),previous=window_start;
@@ -1036,7 +1045,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
 #ifdef MTB_ENABLE_SDL3
  sdl_devices.stop();
 #endif
- KillTimer(w,3);input_diagnostics=nullptr;
+ KillTimer(w,3);KillTimer(w,4);input_diagnostics=nullptr;
  try{auto p=config_path();if(!p.empty()){std::filesystem::create_directories(p.parent_path());auto dest=p.parent_path()/L"controllers.cfg";auto tmp=dest;tmp+=L".tmp";for(unsigned i=0;i<4;++i)controller_profiles[i].axes=custom_calibration[i];std::ofstream out(tmp);bool ok=mtb::input::save_profiles(out,controller_profiles);out.close();if(ok&&out)MoveFileExW(tmp.c_str(),dest.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);}}catch(...){}
  for(auto& session:custom_sessions)session.disconnect(custom_bridge);custom_bridge.enable(false);
  if(custom_registered){RAWINPUTDEVICE rid{0xff00,1,RIDEV_REMOVE,nullptr};RegisterRawInputDevices(&rid,1,sizeof(rid));}
