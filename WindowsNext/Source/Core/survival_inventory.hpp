@@ -30,6 +30,15 @@ public:
   for(auto i=next.begin();i!=next.end()&&remaining;){if(i->item_id!=id){++i;continue;}const unsigned moved=std::min(remaining,i->count);i->count-=moved;remaining-=moved;if(!i->count)i=next.erase(i);else ++i;}
   slots_=std::move(next);return true;
  }
- bool use_key(std::uint64_t id,bool consume=true) {if(!has_key(id))return false;return !consume||remove(id,1);}
+ bool use_key(std::uint64_t id,bool consume=true) {
+  if(!has_key(id))return false;
+  if(!consume)return true;
+  auto next=slots_;
+  for(auto i=next.begin();i!=next.end();++i)if(i->item_id==id&&i->key&&i->count){
+   if(--i->count==0)next.erase(i);
+   slots_=std::move(next);return true;
+  }
+  return false;
+ }
 };
 } // namespace mtb::survival
