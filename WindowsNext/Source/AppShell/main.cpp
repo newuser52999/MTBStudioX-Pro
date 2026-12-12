@@ -129,7 +129,7 @@ static void refresh_status(){
  switch(resolve(preferences.compute,hardware)){case Compute::CPU:text+=L"CPU";break;case Compute::GPU:text+=L"GPU detected";break;case Compute::NPU:text+=L"NPU detected";break;default:text+=L"Unavailable";break;}
  text+=frame_ok?L" | DX12 preview presented":dx12.active()?L" | DX12 device only":L" | No active graphics device";
  if(frame_ok){text+=L" | FPS: "+std::to_wstring(static_cast<int>(fps))+L" | Frame ms: "+std::to_wstring(static_cast<int>(frame_ms));}
- auto stats=history.stats();if(stats.count){text+=L" | Avg ms: "+std::to_wstring(stats.mean_ms);text+=L" | P95 ms: "+std::to_wstring(history.percentile_ms(95));}
+ auto stats=history.stats();if(stats.count){text+=L" | Avg ms: "+std::to_wstring(stats.mean_ms);text+=L" | P95 ms: "+std::to_wstring(history.percentile_ms(95));text+=L" | P99 ms: "+std::to_wstring(history.percentile_ms(99));}
  if(viewport.gpu_ms()>=0)text+=L" | GPU ms: "+std::to_wstring(viewport.gpu_ms());else text+=L" | GPU timing unavailable";
  DXGI_QUERY_VIDEO_MEMORY_INFO local{},shared{};
  if(dx12.memory(DXGI_MEMORY_SEGMENT_GROUP_LOCAL,local))text+=L"\nLocal GPU: "+std::to_wstring(local.CurrentUsage/1048576)+L"/"+std::to_wstring(local.Budget/1048576)+L" MiB";
