@@ -1,5 +1,6 @@
 #pragma once
 #include "sim_make_asset_catalog.hpp"
+#include "sim_make_asset_browser.hpp"
 #include "sim_make_ai_policy.hpp"
 
 namespace mtb::sim_make {
@@ -10,6 +11,7 @@ class HybridProjectSession {
  EngineRegistry engines_;
  AssetCatalog assets_;
  AudioBindingCatalog audio_bindings_;
+ AssetBrowser asset_browser_;
  AiPolicy ai_;
  ProjectSetup setup_{};
  bool open_=false;
@@ -22,6 +24,7 @@ public:
  const AssetCatalog& assets()const{return assets_;}
  AudioBindingCatalog& audio_bindings(){return audio_bindings_;}
  const AudioBindingCatalog& audio_bindings()const{return audio_bindings_;}
+ AssetBrowserPage search_assets(const AssetBrowserQuery& query)const{return asset_browser_.search(assets_,query);}
  AiPolicy& ai(){return ai_;}
  const AiPolicy& ai()const{return ai_;}
 
