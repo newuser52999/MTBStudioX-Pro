@@ -10,6 +10,7 @@ static mtb::NpuStatus npu_status=mtb::NpuStatus::Unknown;
 #include "../Core/dx12_resize_execute.hpp"
 #include "../Core/dx12_upscale_provider.hpp"
 #include "../Core/image_wic.hpp"
+#include "../Core/image_budget.hpp"
 #include <commdlg.h>
 #include <cwchar>
 #include <algorithm>
@@ -216,6 +217,10 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  auto sel=select_upscaler(models,req,preferences.compute,preferences.compute==Compute::Automatic);
  Compute actual=Compute::Automatic;
  if(resizing)return 0;
+ MEMORYSTATUSEX memory{};memory.dwLength=sizeof(memory);
+ if(!GlobalMemoryStatusEx(&memory)||!mtb::image_budget(imported_image.width,imported_image.height,dw,dh,memory.ullAvailPhys)){
+ MessageBoxW(w,L"Insufficient available memory for this resolution. Choose a smaller output.",L"MTB LSR",MB_OK|MB_ICONWARNING);return 0;
+ }
  discard_resize=false;
  const bool fallback=preferences.compute==Compute::Automatic;
  if(!SetTimer(w,2,50,nullptr))return 0;
