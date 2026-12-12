@@ -23,7 +23,7 @@ public:
   if(!started_||!transition_.advance(seconds)||!camera_.advance(seconds))return false;
   held_pose_=camera_.pose();return true;
  }
- bool complete_load(bool success){return started_&&transition_.complete_load(success);}
+ bool complete_load(bool success){if(!started_||!transition_.complete_load(success))return false;if(!success){held_pose_=camera_.pose();started_=false;}return true;}
  bool finish(){
   if(!started_||transition_.snapshot().state!=TransitionState::Entering)return false;
   camera_.finish();held_pose_=camera_.pose();
