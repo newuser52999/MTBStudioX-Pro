@@ -112,6 +112,7 @@ static mtb::EngineServices engines;
 static mtb::sim_make::EngineRegistry sim_make_engines;
 static mtb::sim_make::HybridProjectSession hybrid_project_session;
 static HWND sim_make_engine_control=nullptr;
+static HWND project_name_control=nullptr;
 #include <string>
 #include <chrono>
 #include "../Core/frame_history.hpp"
@@ -350,7 +351,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  sample_seconds=startup_intervals[preferences.interval];
  SendMessageW(interval_control,CB_SETCURSEL,preferences.interval,0);
  CreateWindowW(L"BUTTON",L"Export CSV",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,480,170,120,24,w,reinterpret_cast<HMENU>(103),nullptr,nullptr);
- status_label=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,225,600,80,w,nullptr,nullptr,nullptr);
+ status_label=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,250,600,55,w,nullptr,nullptr,nullptr);
  engines.select_graphics(preferences.graphics);
  if(dx12.active())start_resize_pipeline();
  graph_window=CreateWindowW(L"MTBFrameGraph",L"",WS_CHILD|WS_VISIBLE|WS_BORDER,20,565,580,90,w,nullptr,GetModuleHandleW(nullptr),nullptr);
@@ -362,6 +363,9 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  sim_make_engine_control=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,145,190,255,160,w,reinterpret_cast<HMENU>(141),nullptr,nullptr);
  for(const wchar_t* name:{L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"SIM MAKE"})SendMessageW(sim_make_engine_control,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name));
  SendMessageW(sim_make_engine_control,CB_SETCURSEL,static_cast<int>(sim_make_engines.selected()),0);
+  CreateWindowW(L"STATIC",L"Project name",WS_CHILD|WS_VISIBLE,20,220,120,24,w,nullptr,nullptr,nullptr);
+  project_name_control=CreateWindowW(L"EDIT",L"Untitled Project",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,145,220,255,24,w,nullptr,nullptr,nullptr);
+  CreateWindowW(L"BUTTON",L"Create project",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,410,220,190,24,w,reinterpret_cast<HMENU>(142),nullptr,nullptr);
   mtb::sim_make::ProjectSetup initial_project;
   initial_project.project_name="Untitled Project";
   initial_project.engine=sim_make_engines.selected();
