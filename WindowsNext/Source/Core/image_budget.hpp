@@ -9,6 +9,10 @@ inline bool image_budget(unsigned w,unsigned h,unsigned dw,unsigned dh,std::uint
  if(!src||!dst)return false;
  // Reserve space for CPU buffers, GPU staging and aligned transfers.
  constexpr std::uint64_t reserve=256ull*1024*1024;
- return available>=reserve+retained+3*src+4*dst;
+ if(available<reserve)return false;
+ auto remaining=available-reserve;
+ if(retained>remaining)return false;
+ remaining-=retained;
+ return remaining>=3*src+4*dst;
 }
 }
