@@ -1,5 +1,6 @@
 #pragma once
 #include "platformer_motion.hpp"
+#include "audio_gameplay_events.hpp"
 #include "scene2d.hpp"
 #include <algorithm>
 #include <cmath>
@@ -11,11 +12,12 @@ namespace mtb::platformer {
 // The selected physics provider can replace this AABB adapter at runtime.
 inline bool advance_with_collision(Motion& motion,const Tuning& tuning,Input input,double dt,
                                     double width,double height,
-                                    const std::vector<mtb::scene2d::Bounds>& solids) {
+                                    const std::vector<mtb::scene2d::Bounds>& solids,mtb::audio::GameplayAudioEvents* audio_events=nullptr) {
     if (!std::isfinite(width)||!std::isfinite(height)||width<=0||height<=0||
         !std::isfinite(motion.x)||!std::isfinite(motion.y)) return false;
     for (const auto& solid:solids) if (!solid.valid()) return false;
 
+    const bool was_grounded=motion.grounded;
     const double old_x=motion.x, old_y=motion.y;
     step(motion,tuning,input,dt);
     const double dx=motion.x-old_x, dy=motion.y-old_y;
@@ -46,6 +48,7 @@ inline bool advance_with_collision(Motion& motion,const Tuning& tuning,Input inp
     motion.y=old_y+allowed_y;
     if (std::abs(allowed_y-dy)>1e-9) motion.vy=0;
     motion.grounded=grounded;
+    if(!was_grounded&&grounded&&audio_events)audio_events->platformer_land();
     return true;
 }
 
