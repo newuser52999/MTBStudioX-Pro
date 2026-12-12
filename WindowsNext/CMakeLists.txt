@@ -496,6 +496,12 @@ if(BUILD_TESTING)
  add_test(NAME stage_character_health_test COMMAND stage_character_health_test)
 endif()
 
+if(BUILD_TESTING)
+ add_executable(stage_checkpoint_test Tests/stage_checkpoint_test.cpp)
+ target_compile_features(stage_checkpoint_test PRIVATE cxx_std_17)
+ add_test(NAME stage_checkpoint_test COMMAND stage_checkpoint_test)
+endif()
+
 # Keep assertion-based regression checks enabled in Release builds.
 if(BUILD_TESTING)
  foreach(t settings_test backend_registry_test engine_services_test upscale_selection_test cpu_upscale_test upscale_runtime_test parallax_camera_test parallax_rig_test image_fit_test sprite_animation_controller_test sprite_animation_binding_test sprite_character_set_test)
