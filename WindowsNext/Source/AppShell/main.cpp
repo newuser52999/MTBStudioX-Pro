@@ -986,6 +986,20 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
 #endif
  for(unsigned i=0;i<4;++i){selected_inputs[i]=player_providers.read(i,{states[i],sdl_states[i],custom_bridge.read(i)});mtb::input::map_gamepad(selected_inputs[i],controller_profiles[i].mapping,mapped_inputs[i]);}
   hybrid_engine.update_inputs(selected_inputs);
+  if(hybrid_engine.project().open()){
+   static bool previous_primary=false,previous_jump=false,previous_interact=false;
+   const auto& actions=hybrid_engine.routed_inputs()[0];
+   const auto engine=hybrid_engine.project().setup().engine;
+   if(engine==mtb::sim_make::EngineId::Fighting&&actions.primary&&!previous_primary)
+    hybrid_engine.play_sound_event(mtb::audio::SpecialistAudioEngine::Fighting,mtb::audio::SoundEvent::FightingStrike);
+   else if(engine==mtb::sim_make::EngineId::Platformer&&actions.jump&&!previous_jump)
+    hybrid_engine.play_sound_event(mtb::audio::SpecialistAudioEngine::Platformer,mtb::audio::SoundEvent::PlatformerJump);
+   else if(engine==mtb::sim_make::EngineId::SurvivalHorror&&actions.interact&&!previous_interact)
+    hybrid_engine.play_sound_event(mtb::audio::SpecialistAudioEngine::SurvivalHorror,mtb::audio::SoundEvent::HorrorDoor);
+   else if(engine==mtb::sim_make::EngineId::TransportTycoon&&actions.interact&&!previous_interact)
+    hybrid_engine.play_sound_event(mtb::audio::SpecialistAudioEngine::SimMake,mtb::audio::SoundEvent::SimMakeConstruction);
+   previous_primary=actions.primary;previous_jump=actions.jump;previous_interact=actions.interact;
+  }
  if(fighting_preview_active&&fighting_preview.roster().round().state()==mtb::fighting::RoundState::Fighting){
  mtb::fighting::HitboxWorld world;
  std::array<mtb::input::GamepadState,2> pads{{selected_inputs[0],selected_inputs[1]}};
