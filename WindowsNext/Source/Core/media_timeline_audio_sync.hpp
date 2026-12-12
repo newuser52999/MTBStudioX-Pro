@@ -18,10 +18,13 @@ public:
 // Bridges the shared playhead to an audio backend. It schedules only audio
 // clips and keeps source time aligned after seeks and timeline jumps.
 class MediaTimelineAudioSync {
- std::unordered_map<std::uint64_t,std::uint64_t> active_;
+ struct ActiveAudio {std::uint64_t source_position_ms=0;};
+ std::unordered_map<std::uint64_t,ActiveAudio> active_;
+ std::uint64_t last_timeline_position_ms_=0;
 public:
  bool update(const MediaTimelinePlayback& playback,MediaAudioSink& sink){
   std::unordered_map<std::uint64_t,std::uint64_t> desired;
+  const auto timeline_position=playback.position_ms();
   if(playback.playing()){
    for(const auto* clip:playback.active_clips()){
     if(!clip||clip->kind!=MediaClipKind::Audio||!clip->asset_id)continue;
@@ -35,18 +38,22 @@ public:
   for(const auto& item:desired){
    auto found=active_.find(item.first);
    if(found==active_.end()){
-    const auto* clip=playback.timeline()->find(item.first);
+    const auto* clip=playback.timeline()?playback.timeline()->find(item.first):nullptr;
     if(!clip||!sink.start({clip->id,clip->asset_id,item.second}))ok=false;
-   }else if(found->second!=item.second){
-    if(!sink.seek(item.first,item.second))ok=false;
+   }else{
+    const auto elapsed=timeline_position>=last_timeline_position_ms_?timeline_position-last_timeline_position_ms_:0;
+    const auto expected=found->second.source_position_ms+elapsed;
+    if(expected!=item.second&& !sink.seek(item.first,item.second))ok=false;
    }
   }
-  active_=std::move(desired);
+  active_.clear();
+  for(const auto& item:desired)active_.emplace(item.first,ActiveAudio{item.second});
+  last_timeline_position_ms_=timeline_position;
   return ok;
  }
  void stop_all(MediaAudioSink& sink)noexcept{
   for(const auto& item:active_)sink.stop(item.first);
-  active_.clear();
+  active_.clear();last_timeline_position_ms_=0;
  }
  std::size_t active_count()const{return active_.size();}
 };
