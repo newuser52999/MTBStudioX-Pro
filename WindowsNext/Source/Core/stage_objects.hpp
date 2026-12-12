@@ -11,6 +11,7 @@ struct InteractiveObject {
  double vx=0,vy=0;
  double start_x=0,start_y=0,end_x=0,end_y=0,speed=0,progress=0;bool returning=false;
  bool locked=false,open=false;uint64_t required_key=0;double door_progress=0,door_speed=2;
+ double damage_per_second=0,active_period=0,inactive_period=0,phase=0;bool hazard_enabled=true;
 };
 class InteractiveStage {
  std::vector<InteractiveObject> objects_;
@@ -76,6 +77,17 @@ public:
  for(auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Door){double step=o.door_speed*dt;o.door_progress=o.open?std::min(1.0,o.door_progress+step):std::max(0.0,o.door_progress-step);}return true;
  }
  bool door_passable(uint64_t id)const{for(const auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Door)return o.enabled&&!o.locked&&o.door_progress>=.95;return false;}
+ bool configure_hazard(uint64_t id,double damage,double active,double inactive,double phase=0){
+ if(!std::isfinite(damage)||damage<0||damage>100000||!std::isfinite(active)||active<0||active>3600||!std::isfinite(inactive)||inactive<0||inactive>3600||!std::isfinite(phase)||phase<0||phase>3600||((active==0)!=(inactive==0)))return false;
+ for(auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Hazard){o.damage_per_second=damage;o.active_period=active;o.inactive_period=inactive;o.phase=phase;o.hazard_enabled=true;return true;}return false;
+ }
+ bool set_hazard_enabled(uint64_t id,bool enabled){for(auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Hazard){o.hazard_enabled=enabled;return true;}return false;}
+ bool advance_hazards(double dt){
+ if(!std::isfinite(dt)||dt<0||dt>.25)return false;
+ for(auto& o:objects_)if(o.kind==ObjectKind::Hazard&&o.active_period>0){double cycle=o.active_period+o.inactive_period;o.phase=std::fmod(o.phase+dt,cycle);}return true;
+ }
+ bool hazard_active(uint64_t id)const{for(const auto& o:objects_)if(o.visual.id==id&&o.enabled&&o.hazard_enabled&&o.kind==ObjectKind::Hazard)return o.active_period==0||o.inactive_period==0||std::fmod(o.phase,o.active_period+o.inactive_period)<o.active_period;return false;}
+ double hazard_damage(uint64_t id,const scene2d::Bounds& target,double dt)const{if(!std::isfinite(dt)||dt<0||dt>.25)return 0;for(const auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Hazard&&hazard_active(id)&&o.visual.bounds.intersects(target))return o.damage_per_second*dt;return 0;}
  size_t size()const{return objects_.size();}
 };
 }
