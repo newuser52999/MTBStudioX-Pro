@@ -23,5 +23,7 @@ int main(){
  clock.pause();if(!sync.update(clock,sink)||!sink.visible.empty()||sink.hides!=2)return 8;
  if(!clock.seek(1000)||!clock.play()||!sync.update(clock,sink)||sink.visible.size()!=2)return 9;
  sync.hide_all(sink);if(sync.active_count()!=0||!sink.visible.empty())return 10;
+ sink.fail=true;if(!clock.play()||!sync.update(clock,sink)||sync.active_count()!=0)return 11;
+ sink.fail=false;if(!sync.update(clock,sink)||sync.active_count()!=2)return 12;
  return 0;
 }
