@@ -1,5 +1,9 @@
 #include <windows.h>
 #include "../Core/persistence.hpp"
+#include "../Core/windows_detection.hpp"
+#include <string>
+static mtb::settings::Capabilities hardware;
+static HWND status_label=nullptr;
 #include <fstream>
 #include <filesystem>
 #include <shlobj.h>
@@ -10,6 +14,14 @@ static std::filesystem::path config_path(){
 }
 static mtb::settings::Preferences preferences;
 static HWND controls[4]{};
+static void refresh_status(){
+ using namespace mtb::settings;
+ std::wstring text=available(preferences.graphics,hardware)?L"Graphics capability detected":L"Graphics capability unverified";
+ text+=L" | Compute: ";
+ switch(resolve(preferences.compute,hardware)){case Compute::CPU:text+=L"CPU";break;case Compute::GPU:text+=L"GPU detected";break;case Compute::NPU:text+=L"NPU detected";break;default:text+=L"Unavailable";break;}
+ text+=L" (engines not active)";
+ if(status_label)SetWindowTextW(status_label,text.c_str());
+}
 static HWND combo(HWND w,int y,const wchar_t* label,const wchar_t* const* values,int count){
  CreateWindowW(L"STATIC",label,WS_CHILD|WS_VISIBLE,20,y,170,24,w,nullptr,nullptr,nullptr);
  HWND c=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,200,y,350,200,w,nullptr,nullptr,nullptr);
@@ -19,6 +31,7 @@ static HWND combo(HWND w,int y,const wchar_t* label,const wchar_t* const* values
 }
 static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_CREATE){
+ hardware=mtb::settings::detect_windows();
  try {auto p=config_path();if(!p.empty()){std::ifstream in(p);mtb::settings::load(in,preferences);}}catch(...){}
  const wchar_t* graphics[]={L"DirectX 12 (requested)",L"Vulkan (not connected)",L"OpenGL (not connected)"};
  const wchar_t* physics[]={L"MTBX V1 (not connected)",L"MTBX V2 Pro (not connected)",L"MTBX V3 Evolution (not connected)",L"PhysX (not connected)"};
@@ -29,6 +42,8 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  SendMessageW(controls[1],CB_SETCURSEL,static_cast<int>(preferences.physics),0);
  SendMessageW(controls[2],CB_SETCURSEL,static_cast<int>(preferences.compute),0);
  SendMessageW(controls[3],CB_SETCURSEL,preferences.online?1:0,0);
+ status_label=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,235,580,45,w,nullptr,nullptr,nullptr);
+ refresh_status();
  CreateWindowW(L"STATIC",L"Configuration prototype: selections do not activate engines.",WS_CHILD|WS_VISIBLE,20,190,560,40,w,nullptr,nullptr,nullptr);
  return 0;}
  if(m==WM_COMMAND && HIWORD(a)==CBN_SELCHANGE){
@@ -39,6 +54,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   p.compute=static_cast<Compute>(SendMessageW(controls[2],CB_GETCURSEL,0,0));
   p.online=SendMessageW(controls[3],CB_GETCURSEL,0,0)==1;
   if(valid(p))preferences=p;
+  refresh_status();
   return 0;
  }
  if(m==WM_DESTROY){
