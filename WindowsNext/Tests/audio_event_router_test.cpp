@@ -14,6 +14,8 @@ int main(){
  auto ambient=router.trigger(SpecialistAudioEngine::SurvivalHorror,SoundEvent::HorrorAmbience);
  if(!ambient.valid()||mixer.active_voices()!=1)return 7;
  if(!mixer.stop(ambient))return 8;
- router.clear();if(router.trigger(SpecialistAudioEngine::Fighting,SoundEvent::FightingStrike).valid())return 9;
+ if(!router.bind(SpecialistAudioEngine::Global,SoundEvent::UiConfirm,{samples.data(),2,48000,2}))return 9;
+ auto ui=router.trigger(SpecialistAudioEngine::Platformer,SoundEvent::UiConfirm);if(!ui.valid())return 10;
+ router.clear();if(router.trigger(SpecialistAudioEngine::Fighting,SoundEvent::FightingStrike).valid())return 11;
  return 0;
 }
