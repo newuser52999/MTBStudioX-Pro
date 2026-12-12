@@ -271,6 +271,8 @@ public:
  }
  Activation change_physics(settings::Physics physics) {
   if(!project_.open())return Activation::Invalid;
+  const auto* descriptor=project_.engines().descriptor(project_.setup().engine);
+  if(!descriptor||!descriptor->supports_physics_provider)return Activation::Unavailable;
   const auto available=services_.probe_physics(physics);
   if(available==Activation::AlreadyActive){preferences_.physics=physics;return available;}
   if(available!=Activation::Active)return available;
