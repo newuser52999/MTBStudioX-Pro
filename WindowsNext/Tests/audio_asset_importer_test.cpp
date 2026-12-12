@@ -23,7 +23,9 @@ int main(){
  auto repeat=AudioAssetImporter::import_bytes("audio/theme.WAV",bytes);
  if(!repeat||repeat.asset.metadata.content_hash!=m.content_hash)return 5;
  auto unsupported=AudioAssetImporter::import_bytes("theme.flac",bytes);
- if(unsupported.status!=AudioImportStatus::UnsupportedFormat)return 6;
+ if(unsupported.status!=AudioImportStatus::InvalidData)return 6;
+ if(AudioAssetImporter::import_bytes("theme.ogg",bytes).status!=AudioImportStatus::InvalidData)return 11;
+ if(AudioAssetImporter::import_bytes("theme.mp3",bytes).status!=AudioImportStatus::UnsupportedFormat)return 12;
  auto bad=bytes;bad[0]='X';
  if(AudioAssetImporter::import_bytes("bad.wav",bad).status!=AudioImportStatus::InvalidData)return 7;
  if(AudioAssetImporter::import_bytes("",bytes).status!=AudioImportStatus::InvalidData)return 8;
