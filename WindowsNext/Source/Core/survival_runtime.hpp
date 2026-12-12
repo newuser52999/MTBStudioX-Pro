@@ -1,6 +1,7 @@
 #pragma once
 #include "survival_collision.hpp"
 #include "audio_gameplay_events.hpp"
+#include <cmath>
 #include <vector>
 
 namespace mtb::survival {
