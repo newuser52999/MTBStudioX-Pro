@@ -110,3 +110,8 @@ if(BUILD_TESTING)
  add_executable(lsr_path_reference_test Tests/lsr_path_reference_test.cpp)
  add_test(NAME lsr_path_reference_test COMMAND lsr_path_reference_test)
 endif()
+
+if(BUILD_TESTING)
+ add_executable(lsr_render_features_test Tests/lsr_render_features_test.cpp)
+ add_test(NAME lsr_render_features_test COMMAND lsr_render_features_test)
+endif()
