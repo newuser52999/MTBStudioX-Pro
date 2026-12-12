@@ -84,8 +84,12 @@ public:
   if(status_!=AudioStatus::Running||!backend_||!samples||frames==0||frames>format_.frames_per_buffer)return false;
   // Backend owns the real-time callback/queue; callers provide finite PCM.
   const std::size_t count=frames*format_.channels;
-  for(std::size_t i=0;i<count;++i)if(!std::isfinite(samples[i]))return false;
-  return backend_->write(samples,frames);
+  std::vector<float> scaled(count);
+  for(std::size_t i=0;i<count;++i){
+   if(!std::isfinite(samples[i]))return false;
+   scaled[i]=samples[i]*master_gain_;
+  }
+  return backend_->write(scaled.data(),frames);
  }
  void stop()noexcept{
   if(backend_){backend_->stop();backend_->close();}
