@@ -365,7 +365,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  SendMessageW(sim_make_engine_control,CB_SETCURSEL,static_cast<int>(sim_make_engines.selected()),0);
   CreateWindowW(L"STATIC",L"Project name",WS_CHILD|WS_VISIBLE,20,220,120,24,w,nullptr,nullptr,nullptr);
   project_name_control=CreateWindowW(L"EDIT",L"Untitled Project",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,145,220,255,24,w,nullptr,nullptr,nullptr);
-  CreateWindowW(L"BUTTON",L"Create project",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,410,220,190,24,w,reinterpret_cast<HMENU>(142),nullptr,nullptr);
+  CreateWindowW(L"BUTTON",L"Create project",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,410,220,190,24,w,reinterpret_cast<HMENU>(146),nullptr,nullptr);
   mtb::sim_make::ProjectSetup initial_project;
   initial_project.project_name="Untitled Project";
   initial_project.engine=sim_make_engines.selected();
@@ -754,7 +754,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  else SetDlgItemTextW(w,143,L"Replacement unavailable");
  return 0;
  }
- if(m==WM_COMMAND&&LOWORD(a)==142&&HIWORD(a)==BN_CLICKED){
+ if(m==WM_COMMAND&&LOWORD(a)==146&&HIWORD(a)==BN_CLICKED){
  fighting_preview_active=IsDlgButtonChecked(w,142)==BST_CHECKED;
  if(fighting_preview_active){fighting_preview={};auto format=SendDlgItemMessageW(w,144,CB_GETCURSEL,0,0);fighting_preview.reset(format==2?mtb::fighting::TeamSize::Six:format==1?mtb::fighting::TeamSize::Trio:mtb::fighting::TeamSize::Solo,1000,IsDlgButtonChecked(w,145)==BST_CHECKED);fighting_animations.clear();fighting_preview_frame=0;fighting_accumulator=0;fighting_clock=std::chrono::steady_clock::now();fighting_positions={{{100,0,40,100},{500,0,40,100}}};for(unsigned team=1;team<=2;++team){mtb::fighting::InputCommand c;c.steps.push_back({0x1000,0,1,0,false});fighting_preview.add_command(team,{1,1,c});fighting_preview.add_move(team,{1,20,3,8});}}
  for(int id=150;id<=151;++id)InvalidateRect(GetDlgItem(w,id),nullptr,FALSE);
