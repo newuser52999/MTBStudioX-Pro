@@ -33,8 +33,6 @@ public:
  bool route(sim_make::EngineId engine,unsigned local_players,
             const std::array<mtb::input::GamepadState,4>& states,
             std::array<PlayerActions,4>& output)const {
-  const auto* descriptor=sim_make::engines.data();
-  (void)descriptor;
   unsigned limit=0;
   switch(engine){
    case sim_make::EngineId::Fighting:limit=4;break;
@@ -48,7 +46,7 @@ public:
   for(unsigned i=0;i<local_players;++i){
    const auto& s=states[i];
    if(!s.connected)continue;
-   if(!std::isfinite(s.lx)||!std::isfinite(s.ly)||!std::isfinite(s.rx)||!std::isfinite(s.ry))return false;
+   if(!std::isfinite(s.lx)||!std::isfinite(s.ly)||!std::isfinite(s.rx)||!std::isfinite(s.ry)||!std::isfinite(s.lt)||!std::isfinite(s.rt))return false;
    auto& a=next[i];a.connected=true;
    a.move_x=axis(s.lx,map_.deadzone);
    a.move_y=axis(s.ly,map_.deadzone);
