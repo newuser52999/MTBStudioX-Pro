@@ -1,0 +1,23 @@
+#pragma once
+#include "sprite_animation_binding.hpp"
+#include "sprite_render_commands.hpp"
+#include <array>
+namespace mtb::fighting {
+struct FighterSpriteAsset {
+ mtb::sprites::AnimationSet animations{};
+ std::uint64_t texture=0;
+ unsigned width=0,height=0;
+ bool valid()const{
+ if(!texture||!width||!height)return false;
+ for(auto a:{animations.idle,animations.walk,animations.run,animations.attack})
+ if(!a||!a->valid()||a->width!=width||a->height!=height)return false;
+ return true;
+ }
+};
+class FighterSpriteAssets {
+ std::array<FighterSpriteAsset,2> assets_{};
+public:
+ bool assign(unsigned team,const FighterSpriteAsset& asset){if(team<1||team>2||!asset.valid())return false;assets_[team-1]=asset;return true;}
+ const FighterSpriteAsset* get(unsigned team)const{return team>=1&&team<=2&&assets_[team-1].valid()?&assets_[team-1]:nullptr;}
+};
+}
