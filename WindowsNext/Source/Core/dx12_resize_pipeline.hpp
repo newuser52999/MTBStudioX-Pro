@@ -1,0 +1,42 @@
+#pragma once
+#include <d3d12.h>
+#include <wrl/client.h>
+#include <cstddef>
+namespace mtb {
+class Dx12ResizePipeline {
+ Microsoft::WRL::ComPtr<ID3D12RootSignature> root_;
+ Microsoft::WRL::ComPtr<ID3D12PipelineState> pipeline_;
+public:
+ bool start(ID3D12Device* device,const void* code,std::size_t size){
+  if(!device||!code||!size)return false;
+  D3D12_DESCRIPTOR_RANGE ranges[2]{};
+  ranges[0].RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+  ranges[1].RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_UAV;
+  D3D12_ROOT_PARAMETER params[3]{};
+  for(unsigned i=0;i<2;++i){
+   ranges[i].NumDescriptors=1;
+   params[i].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+   params[i].DescriptorTable.NumDescriptorRanges=1;
+   params[i].DescriptorTable.pDescriptorRanges=&ranges[i];
+   params[i].ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;
+  }
+  params[2].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+  params[2].Constants.Num32BitValues=4;
+  params[2].ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;
+  D3D12_ROOT_SIGNATURE_DESC desc{};
+  desc.NumParameters=3;desc.pParameters=params;
+  Microsoft::WRL::ComPtr<ID3DBlob> blob,error;
+  if(FAILED(D3D12SerializeRootSignature(&desc,D3D_ROOT_SIGNATURE_VERSION_1,&blob,&error)))return false;
+  Microsoft::WRL::ComPtr<ID3D12RootSignature> root;
+  if(FAILED(device->CreateRootSignature(0,blob->GetBufferPointer(),blob->GetBufferSize(),IID_PPV_ARGS(&root))))return false;
+  D3D12_COMPUTE_PIPELINE_STATE_DESC p{};
+  p.pRootSignature=root.Get();p.CS={code,size};
+  Microsoft::WRL::ComPtr<ID3D12PipelineState> pipeline;
+  if(FAILED(device->CreateComputePipelineState(&p,IID_PPV_ARGS(&pipeline))))return false;
+  root_=root;pipeline_=pipeline;return true;
+ }
+ ID3D12RootSignature* root()const{return root_.Get();}
+ ID3D12PipelineState* pipeline()const{return pipeline_.Get();}
+ void stop(){pipeline_.Reset();root_.Reset();}
+};
+}
