@@ -34,7 +34,7 @@ int main(){
  if(!mixer.mix(output.data(),2,48000,2)||output[0]<0.24f||output[0]>0.26f||output[1]>-0.24f)return fail(6);
  if(decoder.pump(ring)!=2||!decoder.finished()||!ring.finished())return fail(7);
  if(!mixer.mix(output.data(),2,48000,2)||mixer.active_voices()!=0)return fail(8);
- if(output[0]<0.74f||output[0]>0.76f||output[1]>-0.74f)return fail(9);
+ if(output[0]<0.74f||output[0]>0.76f||output[1]>-0.74f){std::fprintf(stderr,"second block samples: %.6f %.6f\\n",output[0],output[1]);return fail(9);}
  decoder.close();
  AudioStreamPlayer mismatched(2,2,1);
  if(mismatched.start(path.string()))return fail(16);
