@@ -1,6 +1,9 @@
 #pragma once
 #include "engine_services.hpp"
 #include "hybrid_project_session.hpp"
+#include "hybrid_asset_pipeline.hpp"
+#include <cstdint>
+#include <vector>
 
 namespace mtb::hybrid {
 
@@ -9,6 +12,7 @@ namespace mtb::hybrid {
 class HybridEngine {
  EngineServices services_;
  sim_make::HybridProjectSession project_;
+ AssetImportPipeline<std::vector<std::uint8_t>> asset_imports_;
  settings::Preferences preferences_{};
  bool graphics_started_=false;
  bool renderer_started_=false;
@@ -32,6 +36,7 @@ public:
  const EngineServices& services()const{return services_;}
  sim_make::HybridProjectSession& project(){return project_;}
  const sim_make::HybridProjectSession& project()const{return project_;}
+ AssetImportPipeline<std::vector<std::uint8_t>>& asset_imports(){return asset_imports_;}
  const settings::Preferences& preferences()const{return preferences_;}
  bool running()const{return graphics_started_;}
  bool physics_running()const{return physics_started_;}
