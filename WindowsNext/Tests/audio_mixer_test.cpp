@@ -14,7 +14,7 @@ int main(){
  if(!loop.valid())return 7;
  if(!mixer.mix(out.data(),8,48000,2)||mixer.active_voices()!=1)return 8;
  if(!mixer.stop(loop)||mixer.active_voices()!=0)return 9;
- if(mixer.play({nullptr,0,48000,2}))return 10;
+ if(mixer.play({nullptr,0,48000,2}).valid())return 10;
  if(!mixer.set_master_gain(0.5f)||mixer.set_master_gain(2.0f))return 11;
  mixer.stop_all();return 0;
 }
