@@ -25,6 +25,8 @@ public:
   auto h=heap_->GetCPUDescriptorHandleForHeapStart();h.ptr+=static_cast<SIZE_T>(slot)*stride_;
   device->CreateShaderResourceView(texture,&srv,h);resources_[slot]=texture;return true;
  }
+ // Only after all GPU references to this descriptor have completed.
+ bool release_after_fence(UINT slot){if(slot>=resources_.size()||!resources_[slot])return false;resources_[slot].Reset();return true;}
  ID3D12DescriptorHeap* heap()const{return heap_.Get();}
  bool handle(UINT slot,D3D12_GPU_DESCRIPTOR_HANDLE& out)const{
   if(!heap_||slot>=resources_.size()||!resources_[slot])return false;
