@@ -47,6 +47,7 @@ public:
  AssetImportPipeline<std::vector<std::uint8_t>>& asset_imports(){return asset_imports_;}
  const std::array<PlayerActions,4>& routed_inputs()const{return routed_inputs_;}
  bool update_inputs(const std::array<input::GamepadState,4>& states){
+  routed_inputs_={};
   if(!project_.open())return false;
   return input_router_.route(project_.setup().engine,project_.setup().local_players,states,routed_inputs_);
  }
