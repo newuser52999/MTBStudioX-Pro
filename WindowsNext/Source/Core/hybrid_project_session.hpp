@@ -46,6 +46,7 @@ public:
   if(!engines_.select(setup.engine))return false;
   assets_=AssetCatalog{};
   audio_bindings_=AudioBindingCatalog{};
+  media_timeline_=MediaTimeline{};
   stage_config_=mtb::stage::StageConfig{};
   ai_=AiPolicy{};
   open_=true;
