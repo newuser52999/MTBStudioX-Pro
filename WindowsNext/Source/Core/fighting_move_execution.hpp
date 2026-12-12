@@ -13,6 +13,7 @@ public:
  if(current_.id)return false;
  for(auto m:moves_)if(m.id==id){current_=m;age_=0;animation.begin_attack();return true;}return false;
  }
+ void cancel(mtb::sprites::AnimationController& animation){current_={};age_=0;animation.reset();}
  bool hitbox_active()const{return current_.id&&age_>=current_.active_begin&&age_<current_.active_end;}
  std::uint64_t active_move()const{return current_.id;}
  void tick(mtb::sprites::AnimationController& animation,bool moving=false,bool running=false){
