@@ -7,21 +7,36 @@ struct InteractiveObject {
  ObjectKind kind=ObjectKind::Static;
  unsigned health=100;
  bool enabled=true;
+ uint64_t carrier=0;
+ double vx=0,vy=0;
 };
 class InteractiveStage {
  std::vector<InteractiveObject> objects_;
 public:
  const InteractiveObject* find(uint64_t id)const{for(const auto& o:objects_)if(o.visual.id==id)return &o;return nullptr;}
  bool add(const InteractiveObject& o){
- if(objects_.size()>=4096||find(o.visual.id)||!o.health||static_cast<unsigned>(o.kind)>static_cast<unsigned>(ObjectKind::Hazard))return false;
+ if(o.carrier||!std::isfinite(o.vx)||!std::isfinite(o.vy)||objects_.size()>=4096||find(o.visual.id)||!o.health||static_cast<unsigned>(o.kind)>static_cast<unsigned>(ObjectKind::Hazard))return false;
  scene2d::Scene validation;if(!validation.add(o.visual)||o.visual.bounds.width<=0||o.visual.bounds.height<=0)return false;
  objects_.push_back(o);return true;
  }
  bool remove(uint64_t id){auto i=std::find_if(objects_.begin(),objects_.end(),[id](const auto& o){return o.visual.id==id;});if(i==objects_.end())return false;objects_.erase(i);return true;}
  bool set_enabled(uint64_t id,bool enabled){for(auto& o:objects_)if(o.visual.id==id){o.enabled=enabled;return true;}return false;}
  bool move(uint64_t id,double x,double y){if(!std::isfinite(x)||!std::isfinite(y))return false;for(auto& o:objects_)if(o.visual.id==id){o.visual.bounds.x=x;o.visual.bounds.y=y;return true;}return false;}
- scene2d::Scene scene()const{scene2d::Scene result;for(const auto& o:objects_)if(o.enabled)result.add(o.visual);return result;}
- std::vector<uint64_t> query(const scene2d::Bounds& bounds,ObjectKind kind)const{std::vector<uint64_t> result;for(const auto& o:objects_)if(o.enabled&&o.kind==kind&&o.visual.bounds.intersects(bounds))result.push_back(o.visual.id);return result;}
+ scene2d::Scene scene()const{scene2d::Scene result;for(const auto& o:objects_)if(o.enabled&&!o.carrier)result.add(o.visual);return result;}
+ std::vector<uint64_t> query(const scene2d::Bounds& bounds,ObjectKind kind)const{std::vector<uint64_t> result;for(const auto& o:objects_)if(o.enabled&&!o.carrier&&o.kind==kind&&o.visual.bounds.intersects(bounds))result.push_back(o.visual.id);return result;}
+ bool pickup(uint64_t id,uint64_t actor,const scene2d::Bounds& reach){
+ if(!actor)return false;for(const auto& o:objects_)if(o.carrier==actor)return false;
+ for(auto& o:objects_)if(o.visual.id==id&&o.enabled&&!o.carrier&&o.kind==ObjectKind::Pickup&&o.visual.bounds.intersects(reach)){o.carrier=actor;o.vx=o.vy=0;return true;}return false;
+ }
+ bool release(uint64_t actor,double x,double y,double vx=0,double vy=0){
+ if(!actor||!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(vx)||!std::isfinite(vy)||std::abs(vx)>10000||std::abs(vy)>10000)return false;
+ for(auto& o:objects_)if(o.carrier==actor){o.carrier=0;o.visual.bounds.x=x;o.visual.bounds.y=y;o.vx=vx;o.vy=vy;return true;}return false;
+ }
+ bool advance_pickups(double dt){
+ if(!std::isfinite(dt)||dt<0||dt>0.25)return false;
+ for(const auto& o:objects_)if(o.enabled&&!o.carrier&&o.kind==ObjectKind::Pickup)if(!std::isfinite(o.visual.bounds.x+o.vx*dt)||!std::isfinite(o.visual.bounds.y+o.vy*dt))return false;
+ for(auto& o:objects_)if(o.enabled&&!o.carrier&&o.kind==ObjectKind::Pickup){o.visual.bounds.x+=o.vx*dt;o.visual.bounds.y+=o.vy*dt;}return true;
+ }
  size_t size()const{return objects_.size();}
 };
 }
