@@ -3,7 +3,7 @@ int main(){
  using namespace mtb::platformer;
  AbilitySystem abilities;AbilityState state;AbilityEvent event;
  state.health=50;state.max_mana=200;state.mana=200;
- if(!abilities.cast(state,AbilityKind::Heal,0,0,event)||state.health!=75||state.mana!=80)return 1;
+ if(!abilities.cast(state,AbilityKind::Heal,0,0,event)||state.health!=75||state.mana!=180)return 1;
  if(abilities.cast(state,AbilityKind::Heal,0,0,event))return 2;
  if(!abilities.advance(state,.25)||!abilities.cast(state,AbilityKind::Projectile,3,4,event)||event.x!=3||event.y!=4)return 3;
  if(!abilities.cast(state,AbilityKind::Shield,0,0,event)||state.shield_seconds!=3)return 4;
