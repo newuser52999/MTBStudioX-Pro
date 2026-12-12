@@ -213,6 +213,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  CheckDlgButton(w,120,BST_CHECKED);
  CreateWindowW(L"BUTTON",L"<",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,535,255,30,25,w,reinterpret_cast<HMENU>(121),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L">",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,570,255,30,25,w,reinterpret_cast<HMENU>(122),nullptr,nullptr);
+ CreateWindowW(L"SCROLLBAR",L"",WS_CHILD|WS_VISIBLE|SBS_HORZ,20,935,215,22,w,reinterpret_cast<HMENU>(124),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Frame: -",WS_CHILD|WS_VISIBLE,245,935,185,26,w,reinterpret_cast<HMENU>(123),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Retry renderer",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,440,285,160,26,w,reinterpret_cast<HMENU>(111),nullptr,nullptr);
  image_preview=CreateWindowW(L"MTBImagePreview",L"",WS_CHILD|WS_VISIBLE|WS_BORDER,20,745,580,180,w,nullptr,GetModuleHandleW(nullptr),nullptr);
@@ -229,6 +230,15 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Import image",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,280,665,150,28,w,reinterpret_cast<HMENU>(105),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Test selected upscaler",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,20,665,240,28,w,reinterpret_cast<HMENU>(104),nullptr,nullptr);
  return 0;}
+ if(m==WM_HSCROLL&&reinterpret_cast<HWND>(b)==GetDlgItem(w,124)){
+  if(!character_mode||!preview_atlas.valid())return 0;
+  const int count=static_cast<int>(preview_atlas.frames.size());const auto duration=preview_atlas.frames.front().duration_ms;
+  SCROLLINFO info{sizeof(SCROLLINFO),SIF_ALL};GetScrollInfo(GetDlgItem(w,124),SB_CTL,&info);int index=info.nPos;
+  switch(LOWORD(a)){case SB_LINELEFT:--index;break;case SB_LINERIGHT:++index;break;case SB_PAGELEFT:index-=10;break;case SB_PAGERIGHT:index+=10;break;case SB_LEFT:index=0;break;case SB_RIGHT:index=count-1;break;case SB_THUMBTRACK:case SB_THUMBPOSITION:index=info.nTrackPos;break;default:return 0;}
+  index=(std::max)(0,(std::min)(count-1,index));character_playing=false;
+  for(auto& c:preview_characters){if(!mtb::sprites::bind_animation_state(c.binding,c.animations,c.controller,c.facing,c.playback))continue;c.playback.pause();c.playback.seek(double(index)*duration,double(count)*duration);c.binding.time_ms=std::uint64_t(index)*duration;}
+  SetScrollPos(GetDlgItem(w,124),SB_CTL,index,TRUE);character_tick=std::chrono::steady_clock::now();return 0;
+ }
  if(m==WM_COMMAND&&(LOWORD(a)==121||LOWORD(a)==122)&&HIWORD(a)==BN_CLICKED){
   if(!character_mode||!preview_atlas.valid())return 0;
   character_playing=false;
@@ -431,7 +441,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   else frame_ok=gpu_preview.frame(viewport,dx12,imported_image,UINT(preview_rect.right),UINT(preview_rect.bottom),monitoring);
   if(character_mode&&frame_ok&&!preview_characters.empty()){
    const auto index=preview_atlas.frame_for(0,preview_characters.front().binding.time_ms);
-   if(index<preview_atlas.frames.size()){const auto label=L"Frame: "+std::to_wstring(index+1)+L" / "+std::to_wstring(preview_atlas.frames.size());SetDlgItemTextW(w,123,label.c_str());}
+   if(index<preview_atlas.frames.size()){SetScrollRange(GetDlgItem(w,124),SB_CTL,0,static_cast<int>(preview_atlas.frames.size()-1),FALSE);SetScrollPos(GetDlgItem(w,124),SB_CTL,static_cast<int>(index),TRUE);const auto label=L"Frame: "+std::to_wstring(index+1)+L" / "+std::to_wstring(preview_atlas.frames.size());SetDlgItemTextW(w,123,label.c_str());}
   }else SetDlgItemTextW(w,123,L"Frame: -");
   auto end=std::chrono::steady_clock::now();
   frame_ms=std::chrono::duration<double,std::milli>(end-start).count();
