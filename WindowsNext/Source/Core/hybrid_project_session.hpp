@@ -8,6 +8,10 @@
 #include "media_timeline_video_sync.hpp"
 #include "media_timeline_subtitle_sync.hpp"
 #include "media_timeline_image_sync.hpp"
+#include "media_timeline_audio_sync.hpp"
+#include "media_timeline_mixer_sink.hpp"
+#include "audio_waveform.hpp"
+#include <memory>
 
 namespace mtb::sim_make {
 
@@ -20,6 +24,7 @@ class HybridProjectSession {
  AssetBrowser asset_browser_;
  MediaTimeline media_timeline_;
  MediaTimelinePlayback media_playback_{&media_timeline_};
+ MediaTimelineAudioSync media_audio_sync_;
  MediaTimelineVideoSync media_video_sync_;
  MediaTimelineSubtitleSync media_subtitle_sync_;
  MediaTimelineImageSync media_image_sync_;
@@ -41,6 +46,11 @@ public:
  const MediaTimeline& media_timeline()const{return media_timeline_;}
  MediaTimelinePlayback& media_playback(){return media_playback_;}
  const MediaTimelinePlayback& media_playback()const{return media_playback_;}
+ MediaTimelineAudioSync& media_audio_sync(){return media_audio_sync_;}
+ const MediaTimelineAudioSync& media_audio_sync()const{return media_audio_sync_;}
+ bool update_media_audio(MediaAudioSink& sink){return open_&&media_audio_sync_.update(media_playback_,sink);}
+ std::unique_ptr<mtb::audio::MediaTimelineMixerSink> make_media_audio_sink(mtb::audio::AudioMixer& mixer,mtb::audio::MediaAudioClipResolver resolver,mtb::audio::AudioBus bus=mtb::audio::AudioBus::Music,float gain=1.0f){if(!open_)return {};return std::unique_ptr<mtb::audio::MediaTimelineMixerSink>(new mtb::audio::MediaTimelineMixerSink(mixer,std::move(resolver),bus,gain));}
+ bool generate_audio_waveform(mtb::audio::AudioClipView clip,std::size_t buckets,std::vector<mtb::audio::WaveformPeak>& output)const{return open_&&mtb::audio::AudioWaveform::generate(clip,buckets,output);}
  MediaTimelineVideoSync& media_video_sync(){return media_video_sync_;}
  const MediaTimelineVideoSync& media_video_sync()const{return media_video_sync_;}
  bool update_media_video(MediaVideoSink& sink){return open_&&media_video_sync_.update(media_playback_,sink);}
