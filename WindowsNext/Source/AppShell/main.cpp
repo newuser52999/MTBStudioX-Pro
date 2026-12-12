@@ -69,7 +69,8 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  SendMessageW(controls[2],CB_SETCURSEL,static_cast<int>(preferences.compute),0);
  SendMessageW(controls[3],CB_SETCURSEL,preferences.online?1:0,0);
  CreateWindowW(L"BUTTON",L"Performance monitoring",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,20,170,240,24,w,reinterpret_cast<HMENU>(101),nullptr,nullptr);
- CheckDlgButton(w,101,BST_CHECKED);
+ monitoring=preferences.monitoring;
+ CheckDlgButton(w,101,monitoring?BST_CHECKED:BST_UNCHECKED);
  status_label=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,235,580,45,w,nullptr,nullptr,nullptr);
  engines.select_graphics(preferences.graphics);
  viewport_window=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,285,580,240,w,nullptr,nullptr,nullptr);
@@ -92,11 +93,12 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  if(m==WM_COMMAND&&LOWORD(a)==101&&HIWORD(a)==BN_CLICKED){
  monitoring=IsDlgButtonChecked(w,101)==BST_CHECKED;
+ preferences.monitoring=monitoring;
  frames=0;fps=0;sample_start=std::chrono::steady_clock::now();refresh_status();return 0;
  }
  if(m==WM_COMMAND && HIWORD(a)==CBN_SELCHANGE){
   using namespace mtb::settings;
-  Preferences p;
+  Preferences p=preferences;
   p.graphics=static_cast<Graphics>(SendMessageW(controls[0],CB_GETCURSEL,0,0));
   p.physics=static_cast<Physics>(SendMessageW(controls[1],CB_GETCURSEL,0,0));
   p.compute=static_cast<Compute>(SendMessageW(controls[2],CB_GETCURSEL,0,0));
