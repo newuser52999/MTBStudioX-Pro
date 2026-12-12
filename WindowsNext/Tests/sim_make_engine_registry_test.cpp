@@ -9,7 +9,7 @@ int main(){
  if(!registry.create_project(project)||registry.selected()!=EngineId::Platformer)return 2;
  project.engine=EngineId::Fighting;project.local_players=4;
  if(!registry.validate(project)||!registry.create_project(project))return 3;
- project.engine=EngineId::TransportTycoon;project.physics=mtb::stage::PhysicsProvider::MTBX;
+ project.engine=EngineId::TransportTycoon;project.local_players=1;project.physics=mtb::stage::PhysicsProvider::MTBX;
  if(registry.validate(project))return 4;
  project.physics=mtb::stage::PhysicsProvider::None;
  if(!registry.validate(project)||!registry.select(EngineId::TransportTycoon))return 5;
