@@ -94,6 +94,7 @@ inline bool AudioBindingCatalog::bind(const AudioAssetBinding& value,const Asset
  const auto* asset=assets.find(value.asset_id);
  const std::uint8_t expected_engine=value.event<=5?0:(value.event<=11?1:(value.event<=19?2:(value.event<=26?3:4)));
  if(value.engine>4||value.event>=29||value.engine!=expected_engine||!asset||asset->kind!=AssetKind::Audio||
+    asset->state!=AssetState::Imported||
     (value.engine!=4&&static_cast<unsigned>(asset->engine)!=value.engine)||
     !std::isfinite(value.gain)||value.gain<0||value.gain>4)return false;
  auto existing=std::find_if(records_.begin(),records_.end(),[&](const auto& v){return v.engine==value.engine&&v.event==value.event;});
