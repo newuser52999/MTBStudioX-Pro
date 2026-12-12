@@ -9,6 +9,10 @@ public:
  virtual bool available()const=0;
  virtual bool play(const std::string& source,bool is_uri)=0;
  virtual void stop()noexcept=0;
+ virtual bool pause(){return false;}
+ virtual bool resume(){return false;}
+ virtual bool seek(std::int64_t){return false;}
+ virtual std::int64_t position_ms()const{return -1;}
 };
 struct PlaybackResult {
  ProviderKind provider=ProviderKind::Native;
