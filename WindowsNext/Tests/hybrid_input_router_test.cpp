@@ -14,7 +14,7 @@ int main(){
  if(!router.route(sim_make::EngineId::Fighting,4,states,actions))return 1;
  if(!actions[0].connected||actions[0].move_x<0.79||actions[0].move_y> -0.69||!actions[0].primary||!actions[0].jump||!actions[0].interact)return 2;
  if(actions[1].move_x!=0||!actions[1].menu)return 3;
- if(!actions[2].secondary||actions[3].primary)return 4;
+ if(!actions[2].secondary||!actions[3].primary)return 4;
  if(router.route(sim_make::EngineId::Platformer,4,states,actions))return 5;
  if(!router.route(sim_make::EngineId::Platformer,1,states,actions))return 6;
  if(actions[1].connected||actions[2].connected||actions[3].connected)return 7;
