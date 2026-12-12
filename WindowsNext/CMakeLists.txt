@@ -115,3 +115,8 @@ if(BUILD_TESTING)
  add_executable(lsr_render_features_test Tests/lsr_render_features_test.cpp)
  add_test(NAME lsr_render_features_test COMMAND lsr_render_features_test)
 endif()
+
+if(BUILD_TESTING)
+ add_executable(lsr_graphics_diagnostics_test Tests/lsr_graphics_diagnostics_test.cpp)
+ add_test(NAME lsr_graphics_diagnostics_test COMMAND lsr_graphics_diagnostics_test)
+endif()
