@@ -1,13 +1,40 @@
-# MTBStudioX Pro WindowsNext
+# MTBStudioX Pro — WindowsNext
 
-## Hybrid Engine — Four-Engine Suite
+MTBStudioX Pro is the creative application. Hybrid Engine is the shared main runtime; the four selectable specialist engines are Fighting, Platformer/Metroidvania, Survival Horror, and SIM MAKE.
 
-**Hybrid Engine** is the single shared main engine. The four specialist engines below are selectable project modes hosted by it:
-1. Fighting / Beat-'em-up
-2. Platformer / Metroidvania
-3. Survival Horror
-4. **SIM MAKE** — city building, transport networks and urban simulation (formerly Transport Tycoon)
+## Windows build profiles
 
-See [Hybrid Engine Suite](docs/SIM_MAKE_ENGINE_SUITE.md) for scope, shared architecture and current status.
+Run from Visual Studio 2022 Developer PowerShell or a shell with CMake and the Windows SDK available.
 
-Windows Hybrid Engine host owns shared EngineServices and HybridProjectSession; the GUI project selector routes through that host. Graphics startup, graphics changes and shutdown are routed through the host lifecycle. Backend activation still requires registered provider adapters. Build on Windows using cmake -S WindowsNext -B build-next -A x64 then cmake --build build-next --config Release. Latest changes require CI verification. Full editors, asset decoding/import, AI execution, saves and packaging remain in progress. © 2026 MTBSTUDIOX.
+### Fast application build
+```powershell
+cmake --preset fast-windows
+cmake --build --preset fast-windows
+```
+Builds the application only; no test executables are compiled.
+
+### Smoke verification — 12 tests
+```powershell
+cmake --preset smoke-windows
+cmake --build --preset smoke-windows
+ctest --preset smoke-windows
+```
+Checks core services, image handling, stage packaging, audio import and project persistence.
+
+### Full regression verification
+```powershell
+cmake --preset full-windows
+cmake --build --preset full-windows
+ctest --preset full-windows
+```
+Builds and runs the complete regression suite. This profile is opt-in; no test source files are deleted.
+
+## Optional providers
+
+SDL3 controller support, DXCore NPU detection and libVLC general-media playback are opt-in. Audio, image, video, 3D, animation and game-development capabilities remain product priorities. WAV, FLAC and Ogg Vorbis are supported by the native audio import path in this integration.
+
+## Integration status
+
+The Hybrid Engine branch includes shared services, project sessions and persistence, normalized controller routing, Windows WASAPI audio output, WAV/FLAC/Ogg import, event routing and specialist-engine runtime hooks. This branch still requires its current Windows build and regression checks to pass before merging. A successful compile does not by itself establish that every studio/editor or provider is complete.
+
+© 2026 MTBSTUDIOX.
