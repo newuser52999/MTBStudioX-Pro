@@ -20,13 +20,15 @@ if ([System.IO.Directory]::Exists($resolved)) {
         if ($LASTEXITCODE -ne 0 -or $origin -notin @($remote, 'git@github.com:newuser52999/MTBStudioX-Pro.git', 'https://github.com/newuser52999/MTBStudioX-Pro')) {
             throw "Existing Git folder has a different origin: $origin. Nothing was changed."
         }
+        $branch = (& git -C $resolved branch --show-current | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0 -or $branch -ne 'main') { throw "Current branch is '$branch', expected 'main'. Nothing was changed." }
         $dirty = & git -C $resolved status --porcelain
         if ($LASTEXITCODE -ne 0) { throw 'Unable to inspect local changes.' }
         if ($dirty) { throw 'Local modifications detected. Commit/stash/backup them before updating. Nothing was changed.' }
+        $head = (& git -C $resolved rev-parse HEAD | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0 -or -not $head) { throw 'Unable to inspect current commit.' }
         & git -C $resolved fetch origin main
         if ($LASTEXITCODE -ne 0) { throw 'Git fetch failed.' }
-        $branch = (& git -C $resolved branch --show-current | Out-String).Trim()
-        if ($branch -ne 'main') { throw "Current branch is '$branch', expected 'main'. Fetched only; no merge attempted." }
         & git -C $resolved merge --ff-only origin/main
         if ($LASTEXITCODE -ne 0) { throw 'Fast-forward was not possible. No forced merge was performed.' }
         Write-Host "Updated local repository safely: $resolved"
