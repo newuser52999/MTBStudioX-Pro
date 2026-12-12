@@ -245,12 +245,29 @@ public:
  }
  Activation change_graphics(settings::Graphics graphics) {
   if(!project_.open())return Activation::Invalid;
-  if(graphics_started_){
-   if(!services_.graphics().deactivate())return Activation::Failed;
-   graphics_started_=false;
-  }
+  if(renderer_started_)return Activation::Busy;
+  const auto available=services_.probe_graphics(graphics);
+  if(available==Activation::AlreadyActive){preferences_.graphics=graphics;return available;}
+  if(available!=Activation::Active)return available;
+  const auto previous=preferences_.graphics;
+  const bool was_started=graphics_started_;
+  if(was_started&&!services_.graphics().deactivate())return Activation::Failed;
+  graphics_started_=false;
   preferences_.graphics=graphics;
-  return start_graphics();
+  const auto result=start_graphics();
+  if(result==Activation::Active||result==Activation::AlreadyActive)return result;
+  preferences_.graphics=previous;
+  if(was_started){
+   const auto restored=start_graphics();
+   if(restored!=Activation::Active&&restored!=Activation::AlreadyActive)return Activation::Failed;
+  }
+  return result;
+ }
+ bool update_preferences(const settings::Preferences& prefs) {
+  if(!settings::valid(prefs)||prefs.graphics!=preferences_.graphics)return false;
+  if(project_.open()&&!prefs.online&&project_.setup().online_enabled)return false;
+  preferences_=prefs;
+  return true;
  }
  Activation start_physics() {
   if(!project_.open()||physics_started_)return Activation::Invalid;
