@@ -10,6 +10,8 @@ static mtb::NpuStatus npu_status=mtb::NpuStatus::Unknown;
 #include "../Core/dx12_resize_execute.hpp"
 #include "../Core/dx12_upscale_provider.hpp"
 #include "../Core/image_wic.hpp"
+#include <commdlg.h>
+static mtb::RgbaImage imported_image;
 static mtb::Dx12Viewport viewport;
 static mtb::Dx12ResizePipeline resize_pipeline;
 static HWND viewport_window=nullptr;
@@ -122,8 +124,22 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(frame_ok){sample_start=std::chrono::steady_clock::now();SetTimer(w,1,16,nullptr);}
  refresh_status();
  CreateWindowW(L"STATIC",L"Graphics selection applies on restart; other engines pending.",WS_CHILD|WS_VISIBLE,20,190,560,40,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Import image",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,280,665,150,28,w,reinterpret_cast<HMENU>(105),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Test selected upscaler",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,20,665,240,28,w,reinterpret_cast<HMENU>(104),nullptr,nullptr);
  return 0;}
+ if(m==WM_COMMAND&&LOWORD(a)==105&&HIWORD(a)==BN_CLICKED){
+ wchar_t path[32768]{};
+ OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=w;dialog.lpstrFile=path;dialog.nMaxFile=32768;dialog.lpstrFilter=L"Images\0*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff;*.gif\0All files\0*.*\0";dialog.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;
+ if(!GetOpenFileNameW(&dialog))return 0;
+ HRESULT hr=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
+ if(FAILED(hr)){MessageBoxW(w,L"COM initialization failed",L"Import image",MB_OK|MB_ICONERROR);return 0;}
+ bool ok=false;
+ {Microsoft::WRL::ComPtr<IWICImagingFactory> factory;
+ if(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory))))ok=mtb::load_image(factory.Get(),path,imported_image);}
+ CoUninitialize();
+ auto msg=ok?L"Imported "+std::to_wstring(imported_image.width)+L" x "+std::to_wstring(imported_image.height):std::wstring(L"Image import failed; previous image preserved.");
+ MessageBoxW(w,msg.c_str(),L"Import image",MB_OK|(ok?MB_ICONINFORMATION:MB_ICONERROR));return 0;
+ }
  if(m==WM_COMMAND&&LOWORD(a)==104&&HIWORD(a)==BN_CLICKED){
  using namespace mtb::settings;
  auto models=mtb::upscale::dx12_catalogue(dx12,resize_pipeline);
