@@ -10,6 +10,16 @@ int main(){using namespace mtb::sprites;
  if(!catalog.add({101,mtb::sim_make::EngineId::Fighting,mtb::sim_make::AssetKind::Character,"Hero","Characters/hero.png","hash",mtb::sim_make::AssetState::Imported})||
     !catalog.add({102,mtb::sim_make::EngineId::Fighting,mtb::sim_make::AssetKind::Character,"Pending","Characters/pending.png","",mtb::sim_make::AssetState::Pending})||
     !catalog.add({103,mtb::sim_make::EngineId::Platformer,mtb::sim_make::AssetKind::Character,"Other engine","Characters/other.png","hash",mtb::sim_make::AssetState::Imported}))return 15;
+ if(!catalog.add({104,mtb::sim_make::EngineId::Fighting,mtb::sim_make::AssetKind::Animation,"Hero idle","Animations/hero_idle.atlas","hash-idle",mtb::sim_make::AssetState::Imported})||
+    !catalog.add({105,mtb::sim_make::EngineId::Fighting,mtb::sim_make::AssetKind::Animation,"Hero attack","Animations/hero_attack.atlas","hash-attack",mtb::sim_make::AssetState::Imported})||
+    !catalog.add({106,mtb::sim_make::EngineId::Fighting,mtb::sim_make::AssetKind::Animation,"Pending walk","Animations/hero_walk.atlas","",mtb::sim_make::AssetState::Pending})||
+    !catalog.add({107,mtb::sim_make::EngineId::Platformer,mtb::sim_make::AssetKind::Animation,"Wrong engine","Animations/other.atlas","hash",mtb::sim_make::AssetState::Imported}))return 17;
+ AnimationSet imported_set{};
+ if(!bind_imported_character_animation(catalog,mtb::sim_make::EngineId::Fighting,104,CharacterAnimationSlot::Idle,idle,imported_set)||
+    !bind_imported_character_animation(catalog,mtb::sim_make::EngineId::Fighting,105,CharacterAnimationSlot::Attack,walk,imported_set)||
+    imported_set.idle!=&idle||imported_set.attack!=&walk||
+    bind_imported_character_animation(catalog,mtb::sim_make::EngineId::Fighting,106,CharacterAnimationSlot::Walk,walk,imported_set)||
+    bind_imported_character_animation(catalog,mtb::sim_make::EngineId::Fighting,107,CharacterAnimationSlot::Run,walk,imported_set))return 18;
  TextureBinding catalog_texture{};
  if(!bind_imported_character_texture(catalog,mtb::sim_make::EngineId::Fighting,101,1,501,16,16,catalog_texture)||
     catalog_texture.object_id!=1||catalog_texture.texture_id!=501||
