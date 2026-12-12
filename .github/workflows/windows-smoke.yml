@@ -14,9 +14,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Configure 14-test smoke suite
+      - name: Configure 15-test smoke suite
         run: cmake -S WindowsNext -B build-smoke -A x64 -DBUILD_TESTING=ON -DMTB_FULL_TEST_SUITE=OFF
       - name: Build smoke test executables only
-        run: cmake --build build-smoke --config Release --parallel 8 --target settings_test backend_registry_test engine_services_test image_budget_test hybrid_engine_test stage_background_test parallax_rig_test sprite_atlas_test stage_config_test stage_package_test stage_zip_test hybrid_project_files_test audio_asset_importer_test hybrid_audio_integration_test
+        run: cmake --build build-smoke --config Release --parallel 8 --target settings_test backend_registry_test engine_services_test image_budget_test hybrid_engine_test stage_background_test parallax_rig_test hybrid_asset_pipeline_test sprite_atlas_test stage_config_test stage_package_test stage_zip_test hybrid_project_files_test audio_asset_importer_test hybrid_audio_integration_test
       - name: Run smoke tests
         run: ctest --test-dir build-smoke -C Release --output-on-failure
