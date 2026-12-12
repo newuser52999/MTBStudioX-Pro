@@ -58,8 +58,10 @@ public:
    if(!local_||!local_->available()||local_->kind()!=SpeechProviderKind::Local)return {};
    return run(*local_,request);
   }
-  if(mode_==SpeechRoutingMode::LocalFirst&&local_&&local_->available()&&local_->kind()==SpeechProviderKind::Local)
-   return run(*local_,request);
+  if(mode_==SpeechRoutingMode::LocalFirst&&local_&&local_->available()&&local_->kind()==SpeechProviderKind::Local){
+   auto local_result=run(*local_,request);
+   if(local_result)return local_result;
+  }
   // Online generation always requires explicit approval, including fallback.
   if(!online_approved_||!online_||!online_->available()||online_->kind()!=SpeechProviderKind::Online)return {};
   return run(*online_,request);
