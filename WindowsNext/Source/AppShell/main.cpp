@@ -173,11 +173,11 @@ static HWND input_diagnostics=nullptr;
 static mtb::input::HardwareBridge custom_bridge;
 static std::array<mtb::input::HardwareSession,4> custom_sessions{};
 static std::array<HANDLE,4> custom_devices{};
-static std::array<mtb::input::AxisCalibration,4> custom_calibration{};
+static std::array<std::array<mtb::input::AxisCalibration,4>,4> custom_calibration{};
 static bool custom_registered=false;
 static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_CREATE){
- for(auto& axis:custom_calibration)axis={0,2048,4095,0.05,false};
+ for(auto& profile:custom_calibration)for(auto& axis:profile)axis={0,2048,4095,0.05,false};
  CreateWindowW(L"BUTTON",L"Custom HID (vendor FF00/1)",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,20,1020,300,24,w,reinterpret_cast<HMENU>(127),nullptr,nullptr);
  input_diagnostics=CreateWindowW(L"STATIC",L"Controllers: scanning",WS_CHILD|WS_VISIBLE,20,995,550,24,w,nullptr,nullptr,nullptr);
  SetTimer(w,3,1000,nullptr);
@@ -489,7 +489,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  unsigned slot=4;
  for(unsigned i=0;i<4;++i)if(custom_devices[i]==header.hDevice){slot=i;break;}
  if(slot==4)for(unsigned i=0;i<4;++i)if(!custom_devices[i]){slot=i;break;}
- if(slot<4&&mtb::input::receive_custom_raw_input(reinterpret_cast<HRAWINPUT>(b),header.hDevice,custom_sessions[slot],custom_bridge,custom_calibration,GetTickCount64()))custom_devices[slot]=header.hDevice;
+ if(slot<4&&mtb::input::receive_custom_raw_input(reinterpret_cast<HRAWINPUT>(b),header.hDevice,custom_sessions[slot],custom_bridge,custom_calibration[slot],GetTickCount64()))custom_devices[slot]=header.hDevice;
  }}
  return DefWindowProcW(w,m,a,b);
  }
