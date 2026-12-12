@@ -1,0 +1,6 @@
+#include "../Source/Core/stage_camera_transition.hpp"
+#include <cmath>
+int main(){using namespace mtb::stage;StageCameraTransition flow;survival::CameraPose from{0,0,0,170,0,70},to{10,20,30,-170,15,90};if(!flow.begin(1,{2,TransitionKind::Cinematic,1,true},from,to)||!flow.busy())return 1;if(flow.begin(1,{3,TransitionKind::Fade,1,true},from,to))return 2;if(!flow.advance(.25))return 3;auto mid=flow.camera_pose();if(mid.x<=0||mid.x>=10||std::abs(mid.yaw)<170)return 4;if(!flow.advance(.25)||!flow.advance(.25)||!flow.advance(.25)||flow.transition().state!=TransitionState::Loading)return 5;if(!flow.complete_load(true)||flow.transition().state!=TransitionState::Entering)return 6;if(!flow.finish()||flow.busy()||flow.transition().state!=TransitionState::Complete)return 7;auto end=flow.camera_pose();if(std::abs(end.x-10)>1e-9||std::abs(end.yaw-190)>1e-9)return 8;
+ if(!flow.begin(2,{3,TransitionKind::Portal,.5,true},from,to)||!flow.advance(.25)||!flow.cancel()||flow.busy())return 9;
+ if(!flow.begin(3,{4,TransitionKind::Cut,.5,true},from,to)||!flow.advance(.25)||!flow.advance(.25)||!flow.complete_load(false)||flow.busy())return 10;
+ auto invalid=to;invalid.fov=200;if(flow.begin(1,{2,TransitionKind::Fade,1,true},from,invalid))return 11;return 0;}
