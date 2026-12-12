@@ -9,13 +9,16 @@ struct CharacterAnimation {
  Playback playback;
  bool moving=false,running=false;
  unsigned facing=0;
+ bool attack_completed=false;
 };
 inline bool unique_character_ids(const std::vector<CharacterAnimation>& characters);
 inline bool update_characters(std::vector<CharacterAnimation>& characters,double delta){
  if(!std::isfinite(delta)||delta<0||!unique_character_ids(characters))return false;
- for(auto& character:characters){
-  if(!update_character_animation(character.binding,character.animations,character.controller,character.playback,character.moving,character.running,character.facing,delta))return false;
+ auto next=characters;
+ for(auto& character:next){
+  if(!tick_attack_completion(character.binding,character.animations,character.controller,character.playback,character.moving,character.running,character.facing,delta,character.attack_completed))return false;
  }
+ characters.swap(next);
  return true;
 }
 inline bool unique_character_ids(const std::vector<CharacterAnimation>& characters){
