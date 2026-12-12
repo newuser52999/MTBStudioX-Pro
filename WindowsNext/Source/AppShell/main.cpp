@@ -459,7 +459,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
    wchar_t file[32768]=L"Project.mtbx";
    OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=w;
    dialog.lpstrFile=file;dialog.nMaxFile=32768;
-   dialog.lpstrFilter=L"MTB Hybrid Project (*.mtbx)\\0*.mtbx\\0All files (*.*)\\0*.*\\0";
+   dialog.lpstrFilter=L"MTB Hybrid Project (*.mtbx)\0*.mtbx\0All files (*.*)\0*.*\0";
    dialog.lpstrDefExt=L"mtbx";dialog.Flags=OFN_OVERWRITEPROMPT|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST;
    if(!GetSaveFileNameW(&dialog))return 0;
    std::filesystem::path target(file);
@@ -474,7 +474,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
    wchar_t file[32768]{};
    OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=w;
    dialog.lpstrFile=file;dialog.nMaxFile=32768;
-   dialog.lpstrFilter=L"MTB Hybrid Project (*.mtbx)\\0*.mtbx\\0All files (*.*)\\0*.*\\0";
+   dialog.lpstrFilter=L"MTB Hybrid Project (*.mtbx)\0*.mtbx\0All files (*.*)\0*.*\0";
    dialog.Flags=OFN_FILEMUSTEXIST|OFN_NOCHANGEDIR;
    if(!GetOpenFileNameW(&dialog))return 0;
    std::filesystem::path source(file);
@@ -487,7 +487,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
    SendMessageW(sim_make_engine_control,CB_SETCURSEL,static_cast<int>(setup.engine),0);
    if(project_name_control){
     const int needed=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,setup.project_name.data(),static_cast<int>(setup.project_name.size()),nullptr,0);
-    if(needed>0){std::wstring wide(static_cast<std::size_t>(needed),L'\\0');
+    if(needed>0){std::wstring wide(static_cast<std::size_t>(needed),L'\0');
      if(MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,setup.project_name.data(),static_cast<int>(setup.project_name.size()),wide.data(),needed)==needed)
       SetWindowTextW(project_name_control,wide.c_str());
     }
