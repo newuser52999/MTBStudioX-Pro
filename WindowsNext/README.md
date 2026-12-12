@@ -2,7 +2,7 @@
 
 ## Hybrid Engine — Four-Engine Suite
 
-The four priority engines are grouped under **Hybrid Engine**:
+**Hybrid Engine** is the single shared main engine. The four specialist engines below are selectable project modes hosted by it:
 1. Fighting / Beat-'em-up
 2. Platformer / Metroidvania
 3. Survival Horror
@@ -10,4 +10,4 @@ The four priority engines are grouped under **Hybrid Engine**:
 
 See [Hybrid Engine Suite](docs/SIM_MAKE_ENGINE_SUITE.md) for scope, shared architecture and current status.
 
-Independent Win32 configuration prototype. No existing application source replaced. Selections are UI only; no rendering, physics, AI or network backend activated. Build on Windows using cmake -S WindowsNext -B build-next -A x64 then cmake --build build-next --config Release. Native compilation not yet verified. Existing integrations remain separate until adapters are connected. © 2026 MTBSTUDIOX.
+Windows Hybrid Engine host owns shared EngineServices and HybridProjectSession; the GUI project selector routes through that host. Graphics startup, graphics changes and shutdown are routed through the host lifecycle. Backend activation still requires registered provider adapters. Build on Windows using cmake -S WindowsNext -B build-next -A x64 then cmake --build build-next --config Release. Latest changes require CI verification. Full editors, asset decoding/import, AI execution, saves and packaging remain in progress. © 2026 MTBSTUDIOX.
