@@ -15,8 +15,15 @@ int main(){
     host.project().engines().selected()!=sim_make::EngineId::Fighting)return 5;
  settings::Preferences prefs;prefs.graphics=settings::Graphics::Vulkan;prefs.physics=settings::Physics::MTBX2;
  if(!host.configure(prefs)||!settings::valid(host.preferences()))return 6;
- if(host.start_graphics()!=Activation::Active||host.start_renderer()!=Activation::Active)return 7;
- if(host.change_graphics(settings::Graphics::OpenGL)!=Activation::Busy)return 18;
+ if(host.start_graphics()!=Activation::Active)return 7;
+ if(host.change_graphics(settings::Graphics::OpenGL)!=Activation::Active||
+    host.services().graphics().current()!=Backend::OpenGL)return 18;
+ if(host.change_graphics(settings::Graphics::Vulkan)!=Activation::Active||
+    host.services().graphics().current()!=Backend::Vulkan)return 19;
+ auto runtime_preferences=prefs;runtime_preferences.compute=settings::Compute::CPU;
+ if(!host.update_preferences(runtime_preferences))return 20;
+ if(host.start_renderer()!=Activation::Active)return 21;
+ if(host.change_graphics(settings::Graphics::OpenGL)!=Activation::Busy)return 22;
  if(host.start_physics()!=Activation::Active||!host.physics_running()||!host.running())return 8;
  if(host.start_graphics()!=Activation::Invalid||host.start_renderer()!=Activation::Invalid||
     host.start_physics()!=Activation::Invalid)return 9;
