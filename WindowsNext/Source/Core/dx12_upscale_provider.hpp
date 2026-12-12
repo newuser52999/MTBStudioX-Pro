@@ -1,0 +1,17 @@
+#pragma once
+#include "upscale_runtime.hpp"
+#include "dx12_resize_execute.hpp"
+namespace mtb::upscale {
+inline std::vector<Model> dx12_catalogue(const Dx12Device& d,const Dx12ResizePipeline& p){
+ auto models=runtime_catalogue();
+ for(auto& m:models)if(m.id=="mtb-lsr-native")m.gpu=d.active()&&p.pipeline()!=nullptr;
+ return models;
+}
+inline bool execute_dx12_provider(Dx12Device& d,const Dx12ResizePipeline& p,const settings::UpscaleSelection& selection,bool allow_cpu_fallback,const std::vector<std::uint8_t>& src,unsigned w,unsigned h,unsigned dw,unsigned dh,std::vector<std::uint8_t>& dst,settings::Compute& actual){
+ ResizeAdapter gpu=[&](const auto& input,unsigned a,unsigned b,unsigned c,unsigned e,auto& output){return execute_dx12_resize(d,p,input,a,b,c,e,output);};
+ if(execute(selection,gpu,{},src,w,h,dw,dh,dst)){actual=selection.device;return true;}
+ if(!allow_cpu_fallback||selection.result.status!=Status::Ready||selection.result.backend!=Backend::NativeLSR||selection.device==settings::Compute::CPU)return false;
+ if(!resize_rgba(src,w,h,dw,dh,dst))return false;
+ actual=settings::Compute::CPU;return true;
+}
+}
