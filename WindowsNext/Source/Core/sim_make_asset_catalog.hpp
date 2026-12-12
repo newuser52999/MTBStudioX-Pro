@@ -2,6 +2,7 @@
 #include "sim_make_engine_registry.hpp"
 #include <algorithm>
 #include <cstdint>
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -16,6 +17,12 @@ struct AssetRecord {
  std::string relative_source;
  std::string content_hash;
  AssetState state=AssetState::Pending;
+};
+struct AudioAssetBinding {
+ std::uint8_t engine=0;
+ std::uint8_t event=0;
+ std::uint64_t asset_id=0;
+ float gain=1.0f;
 };
 class AssetCatalog {
  std::vector<AssetRecord> records_;
@@ -59,4 +66,28 @@ public:
   if(i==records_.end())return false;records_.erase(i);return true;
  }
 };
+class AudioBindingCatalog {
+ std::vector<AudioAssetBinding> records_;
+public:
+ const std::vector<AudioAssetBinding>& records()const{return records_;}
+ const AudioAssetBinding* find(std::uint8_t engine,std::uint8_t event)const{
+  for(const auto& value:records_)if(value.engine==engine&&value.event==event)return &value;
+  return nullptr;
+ }
+ bool bind(const AudioAssetBinding& value,const AssetCatalog& assets);
+ bool remove(std::uint8_t engine,std::uint8_t event){
+  auto i=std::find_if(records_.begin(),records_.end(),[&](const auto& v){return v.engine==engine&&v.event==event;});
+  if(i==records_.end())return false;records_.erase(i);return true;
+ }
+};
+
+inline bool AudioBindingCatalog::bind(const AudioAssetBinding& value,const AssetCatalog& assets){
+ const auto* asset=assets.find(value.asset_id);
+ if(value.engine>4||value.event>=29||!asset||asset->kind!=AssetKind::Audio||
+    !std::isfinite(value.gain)||value.gain<0||value.gain>4)return false;
+ auto existing=std::find_if(records_.begin(),records_.end(),[&](const auto& v){return v.engine==value.engine&&v.event==value.event;});
+ if(existing!=records_.end()){*existing=value;return true;}
+ if(records_.size()>=29)return false;
+ records_.push_back(value);return true;
+}
 } // namespace mtb::sim_make
