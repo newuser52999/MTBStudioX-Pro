@@ -38,7 +38,11 @@ inline bool load_image_bounded(IWICImagingFactory* factory,const wchar_t* path,s
  if(FAILED(frame->GetSize(&w,&h))||!w||!h||w>16384||h>16384)return false;
  const std::uint64_t src=std::uint64_t(w)*h*4;
  constexpr std::uint64_t reserve=256ull*1024*1024;
- if(available_bytes<reserve+retained_bytes+7*src)return false;
+ if(available_bytes<reserve)return false;
+ auto remaining=available_bytes-reserve;
+ if(retained_bytes>remaining)return false;
+ remaining-=retained_bytes;
+ if(remaining<7*src)return false;
  if(FAILED(converter->Initialize(frame.Get(),GUID_WICPixelFormat32bppRGBA,WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeCustom)))return false;
  RgbaImage temp;temp.width=w;temp.height=h;temp.pixels.resize(static_cast<std::size_t>(src));
  if(FAILED(converter->CopyPixels(nullptr,w*4,static_cast<UINT>(temp.pixels.size()),temp.pixels.data())))return false;
