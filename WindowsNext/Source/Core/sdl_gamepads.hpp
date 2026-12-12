@@ -1,5 +1,8 @@
 #pragma once
 #include "gamepad_mapping.hpp"
+#include "sdl_mapping_loader.hpp"
+#include <array>
+#include <algorithm>
 #ifdef MTB_ENABLE_SDL3
 #include <SDL3/SDL.h>
 namespace mtb::input {
@@ -14,6 +17,7 @@ public:
  bool start(){if(!ready_)ready_=SDL_InitSubSystem(SDL_INIT_GAMEPAD);return ready_;}
  void stop(){for(auto& p:pads_){if(p)SDL_CloseGamepad(p);p=nullptr;}if(ready_)SDL_QuitSubSystem(SDL_INIT_GAMEPAD);ready_=false;}
  bool available()const{return ready_;}
+ MappingLoadResult load_mappings(std::istream& input){if(!ready_)return {};return load_sdl_mappings(input,[](const char* mapping){return SDL_AddGamepadMapping(mapping);});}
  std::array<GamepadState,4> read_all(){
   std::array<GamepadState,4> result{};if(!ready_)return result;
   SDL_UpdateGamepads();
