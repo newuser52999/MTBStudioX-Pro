@@ -1,5 +1,6 @@
 #pragma once
 #include "dx12_fence.hpp"
+#include <functional>
 #include <dxgi1_4.h>
 #include <array>
 namespace mtb {
@@ -42,7 +43,8 @@ public:
      FAILED(d.device()->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&rd,D3D12_RESOURCE_STATE_COPY_DEST,nullptr,IID_PPV_ARGS(readback_.GetAddressOf())))){timestamps_.Reset();readback_.Reset();frequency_=0;}
   gpu_ms_=-1;failed_=false;return true;
  }
- bool clear_frame(Dx12Device& d,bool monitor=true){
+ using FrameRecorder=std::function<bool(ID3D12GraphicsCommandList*)>;
+ bool clear_frame(Dx12Device& d,bool monitor=true,const FrameRecorder& record={}){
   if(!active()||failed_||!d.active())return false;
   if(FAILED(allocator_->Reset())||FAILED(list_->Reset(allocator_.Get(),nullptr))){failed_=true;return false;}
   if(monitor&&timestamps_)list_->EndQuery(timestamps_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0);
@@ -51,6 +53,14 @@ public:
   list_->ResourceBarrier(1,&b);
   auto h=rtv_->GetCPUDescriptorHandleForHeapStart();h.ptr+=i*stride_;
   const float color[]={0.04f,0.07f,0.12f,1.0f};list_->ClearRenderTargetView(h,color,0,nullptr);
+  if(record){
+   const auto desc=buffers_[i]->GetDesc();
+   D3D12_VIEWPORT viewport{0,0,float(desc.Width),float(desc.Height),0,1};
+   D3D12_RECT scissor{0,0,LONG(desc.Width),LONG(desc.Height)};
+   list_->OMSetRenderTargets(1,&h,FALSE,nullptr);
+   list_->RSSetViewports(1,&viewport);list_->RSSetScissorRects(1,&scissor);
+   if(!record(list_.Get())){list_->Close();return false;}
+  }
   b.Transition.StateBefore=D3D12_RESOURCE_STATE_RENDER_TARGET;b.Transition.StateAfter=D3D12_RESOURCE_STATE_PRESENT;list_->ResourceBarrier(1,&b);
   if(monitor&&timestamps_){list_->EndQuery(timestamps_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);list_->ResolveQueryData(timestamps_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,2,readback_.Get(),0);}
   if(FAILED(list_->Close())){failed_=true;return false;}
