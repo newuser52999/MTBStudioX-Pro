@@ -1,0 +1,47 @@
+#include "../Source/Core/speech_generation_service.hpp"
+using namespace mtb::audio;
+static void tag(std::vector<std::uint8_t>& b,const char* s){for(int i=0;i<4;++i)b.push_back(static_cast<std::uint8_t>(s[i]));}
+static void u16(std::vector<std::uint8_t>& b,unsigned v){b.push_back(v&255);b.push_back((v>>8)&255);}
+static void u32(std::vector<std::uint8_t>& b,unsigned v){for(int i=0;i<4;++i)b.push_back((v>>(8*i))&255);}
+static std::vector<std::uint8_t> wav(){
+ std::vector<std::uint8_t>b;tag(b,"RIFF");u32(b,44);tag(b,"WAVE");tag(b,"fmt ");u32(b,16);
+ u16(b,1);u16(b,1);u32(b,48000);u32(b,96000);u16(b,2);u16(b,16);
+ tag(b,"data");u32(b,8);for(int i=0;i<4;++i)u16(b,static_cast<unsigned>(static_cast<std::int16_t>(i*4096)));
+ return b;
+}
+class FakeSpeech final:public SpeechProvider{
+ SpeechProviderKind kind_;bool available_;public:unsigned calls=0;
+ FakeSpeech(SpeechProviderKind kind,bool available=true):kind_(kind),available_(available){}
+ SpeechProviderKind kind()const override{return kind_;}
+ bool available()const override{return available_;}
+ bool synthesize(const SpeechRequest&,std::vector<std::uint8_t>& output)override{++calls;output=wav();return true;}
+};
+int main(){
+ SpeechRequest request;request.text="Welcome to the stage.";request.locale="en-AU";request.voice_id="narrator";
+ FakeSpeech local(SpeechProviderKind::Local),online(SpeechProviderKind::Online);
+ SpeechGenerationService service;service.set_local_provider(&local);service.set_online_provider(&online);
+ auto local_result=service.generate(request);
+ if(!local_result||local_result.used_online||local.calls!=1||online.calls!=0)return 1;
+ service.set_routing_mode(SpeechRoutingMode::LocalFirst);
+ auto preferred=service.generate(request);
+ if(!preferred||preferred.used_online||local.calls!=2||online.calls!=0)return 2;
+ service.set_local_provider(nullptr);
+ auto blocked_fallback=service.generate(request);
+ if(blocked_fallback||online.calls!=0)return 3;
+ service.approve_online(true);
+ auto approved=service.generate(request);
+ if(!approved||!approved.used_online||online.calls!=1)return 4;
+ service.set_routing_mode(SpeechRoutingMode::LocalOnly);
+ auto local_only=service.generate(request);
+ if(local_only||online.calls!=1)return 5;
+ service.set_routing_mode(SpeechRoutingMode::OnlineApproved);
+ service.approve_online(false);
+ if(service.generate(request)||online.calls!=1)return 6;
+ service.approve_online(true);
+ auto invalid=request;invalid.text.clear();if(service.generate(invalid)||online.calls!=1)return 7;
+ invalid=request;invalid.voice_id.clear();if(service.generate(invalid)||online.calls!=1)return 8;
+ invalid=request;invalid.output_name="speech.mp3";if(service.generate(invalid)||online.calls!=1)return 9;
+ FakeSpeech unavailable(SpeechProviderKind::Online,false);service.set_online_provider(&unavailable);
+ if(service.generate(request)||unavailable.calls!=0)return 10;
+ return 0;
+}
