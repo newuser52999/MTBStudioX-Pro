@@ -658,6 +658,12 @@ if(BUILD_TESTING)
 endif()
 
 if(BUILD_TESTING)
+ add_executable(wav_stream_decoder_test Tests/wav_stream_decoder_test.cpp)
+ target_compile_features(wav_stream_decoder_test PRIVATE cxx_std_17)
+ add_test(NAME wav_stream_decoder_test COMMAND wav_stream_decoder_test)
+endif()
+
+if(BUILD_TESTING)
  add_executable(audio_stream_buffer_test Tests/audio_stream_buffer_test.cpp)
  target_compile_features(audio_stream_buffer_test PRIVATE cxx_std_17)
  add_test(NAME audio_stream_buffer_test COMMAND audio_stream_buffer_test)
