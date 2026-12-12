@@ -349,7 +349,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  mtb::sim_make::ProjectSetup initial_project;
  initial_project.project_name="Untitled Project";
  initial_project.engine=sim_make_engines.selected();
- initial_project.physics=mtb::stage::PhysicsProvider::MTBX;
+ initial_project.physics=preferences.physics==mtb::settings::Physics::PhysX?mtb::stage::PhysicsProvider::PhysX:mtb::stage::PhysicsProvider::MTBX;
  initial_project.online_enabled=preferences.online;
  if(!hybrid_engine.create_project(initial_project)){
   MessageBoxW(w,L"Hybrid Engine project session could not be initialized.",L"Hybrid Engine",MB_OK|MB_ICONERROR);
@@ -473,7 +473,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
    mtb::sim_make::ProjectSetup setup;
    setup.project_name=utf8_name;
    setup.engine=static_cast<mtb::sim_make::EngineId>(selected);
-   setup.physics=selected==3?mtb::stage::PhysicsProvider::None:mtb::stage::PhysicsProvider::MTBX;
+   setup.physics=selected==3?mtb::stage::PhysicsProvider::None:(preferences.physics==mtb::settings::Physics::PhysX?mtb::stage::PhysicsProvider::PhysX:mtb::stage::PhysicsProvider::MTBX);
    setup.online_enabled=preferences.online;
    if(!hybrid_engine.create_project(setup)){
     MessageBoxW(w,L"Project settings are invalid; the current project remains active.",L"Hybrid Engine",MB_OK|MB_ICONWARNING);
@@ -1171,6 +1171,13 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
    const int selected=static_cast<int>(SendMessageW(controls[1],CB_GETCURSEL,0,0));
    if(selected<0||selected>=4)return 0;
    p.physics=static_cast<Physics>(selected);
+   const auto changed=hybrid_engine.change_physics(p.physics);
+   if(changed!=mtb::Activation::Active&&changed!=mtb::Activation::AlreadyActive){
+    SendMessageW(controls[1],CB_SETCURSEL,static_cast<WPARAM>(preferences.physics),0);
+    const wchar_t* reason=changed==mtb::Activation::Unregistered?L"The selected physics provider is not connected yet.":changed==mtb::Activation::Unavailable?L"The selected physics provider is not supported by this project or is unavailable.":L"The selected physics provider could not be activated; the previous provider was retained.";
+    MessageBoxW(w,reason,L"Physics provider",MB_OK|MB_ICONWARNING);
+    refresh_status();return 0;
+   }
   }else if(source==controls[2]){
    const int selected=static_cast<int>(SendMessageW(controls[2],CB_GETCURSEL,0,0));
    if(selected<0||selected>=4)return 0;
