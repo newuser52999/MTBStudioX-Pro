@@ -571,9 +571,23 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   if(length<12||length>static_cast<std::streamoff>(128ull*1024ull*1024ull)){if(status_label)SetWindowTextW(status_label,L"WAV file is empty or exceeds the 128 MiB import limit.");return 0;}
   std::vector<std::uint8_t> bytes(static_cast<std::size_t>(length));input.seekg(0);
   if(!input.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(bytes.size()))){if(status_label)SetWindowTextW(status_label,L"Could not read WAV file.");return 0;}
-  if(hybrid_engine.load_sound_event(target,static_cast<mtb::audio::SoundEvent>(selected),bytes)){
-   if(status_label)SetWindowTextW(status_label,L"WAV decoded and bound to the selected sound event.");
-  }else if(status_label)SetWindowTextW(status_label,L"WAV import failed: check PCM format, channel count and event selection.");
+  if(active_project_file.empty()){
+   if(status_label)SetWindowTextW(status_label,L"Save the project first so imported WAV files can be stored beside it.");
+   return 0;
+  }
+  std::uint64_t asset_id=1;
+  for(const auto& existing:hybrid_engine.project().assets().records()){
+   if(existing.id>=asset_id){
+    if(existing.id==UINT64_MAX){if(status_label)SetWindowTextW(status_label,L"Audio asset ID space exhausted.");return 0;}
+    asset_id=existing.id+1;
+   }
+  }
+  const auto relative_source=std::string(".assets/audio/")+std::to_string(asset_id)+".wav";
+  const auto logical_name=std::string("Audio Event ")+std::to_string(selected);
+  if(hybrid_engine.import_sound_event(target,static_cast<mtb::audio::SoundEvent>(selected),bytes,
+      active_project_file.parent_path(),relative_source,logical_name,asset_id)){
+   if(status_label)SetWindowTextW(status_label,L"WAV copied into project assets and bound to this sound event. Save the project to keep the assignment.");
+  }else if(status_label)SetWindowTextW(status_label,L"WAV import failed: check event ownership, PCM format, channel count and project asset storage.");
   return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==141&&HIWORD(a)==CBN_SELCHANGE){
