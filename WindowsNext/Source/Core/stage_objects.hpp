@@ -112,6 +112,11 @@ public:
  }
  bool hazard_active(uint64_t id)const{for(const auto& o:objects_)if(o.visual.id==id&&o.enabled&&o.hazard_enabled&&o.kind==ObjectKind::Hazard)return o.active_period==0||o.inactive_period==0||std::fmod(o.phase,o.active_period+o.inactive_period)<o.active_period;return false;}
  double hazard_damage(uint64_t id,const scene2d::Bounds& target,double dt)const{if(!std::isfinite(dt)||dt<0||dt>.25)return 0;for(const auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Hazard&&hazard_active(id)&&o.visual.bounds.intersects(target))return o.damage_per_second*dt;return 0;}
+ bool replace_all(const std::vector<InteractiveObject>& items){
+ if(items.size()>4096)return false;InteractiveStage validated;
+ for(const auto& o:items)if(!validated.add(o)||!std::isfinite(o.previous_x)||!std::isfinite(o.previous_y)||!std::isfinite(o.start_x)||!std::isfinite(o.start_y)||!std::isfinite(o.end_x)||!std::isfinite(o.end_y)||!std::isfinite(o.speed)||o.speed<0||!std::isfinite(o.progress)||o.progress<0||o.progress>2||!std::isfinite(o.door_progress)||o.door_progress<0||o.door_progress>1||!std::isfinite(o.door_speed)||o.door_speed<=0||!std::isfinite(o.damage_per_second)||o.damage_per_second<0||!std::isfinite(o.active_period)||o.active_period<0||!std::isfinite(o.inactive_period)||o.inactive_period<0||!std::isfinite(o.phase)||o.phase<0)return false;
+ objects_=items;return true;
+ }
  const std::vector<InteractiveObject>& objects()const{return objects_;}
  size_t size()const{return objects_.size();}
 };
