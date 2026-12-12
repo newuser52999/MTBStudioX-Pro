@@ -215,6 +215,7 @@ static void refresh_calibration(HWND w){
 }
 static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_CREATE){
+ for(unsigned i=0;i<2;++i){HWND bar=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_OWNERDRAW,20+270*i,1330,250,20,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(150+i)),nullptr,nullptr);InvalidateRect(bar,nullptr,TRUE);}
  for(unsigned team=0;team<2;++team){
  HWND c=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20+270*team,1300,130,180,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(146+team)),nullptr,nullptr);
  for(unsigned i=0;i<6;++i){auto name=L"Fighter "+std::to_wstring(i+1);SendMessageW(c,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name.c_str()));}SendMessageW(c,CB_SETCURSEL,0,0);
@@ -551,6 +552,13 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  return 0;
  }
  if(m==WM_CLOSE&&resizing){MessageBoxW(w,L"Please wait for processing to finish.",L"MTB LSR",MB_OK);return 0;}
+ if(m==WM_DRAWITEM&&(a==150||a==151)){
+ auto* d=reinterpret_cast<DRAWITEMSTRUCT*>(b);if(!d)return FALSE;
+ auto h=fighting_preview_active?fighting_preview.roster().active_health(unsigned(a-149)):nullptr;
+ RECT area=d->rcItem;FillRect(d->hDC,&area,GetSysColorBrush(COLOR_3DSHADOW));
+ RECT fill=area;fill.right=fill.left+LONG((area.right-area.left)*std::min(h?h->hp:0u,1000u)/1000u);
+ HBRUSH brush=CreateSolidBrush(RGB(40,160,80));if(brush){FillRect(d->hDC,&fill,brush);DeleteObject(brush);}return TRUE;
+ }
  if(m==WM_COMMAND&&LOWORD(a)>=148&&LOWORD(a)<=149&&HIWORD(a)==BN_CLICKED){
  unsigned team=LOWORD(a)-147;auto slot=SendDlgItemMessageW(w,145+team,CB_GETCURSEL,0,0);
  if(fighting_preview_active&&slot>=0&&fighting_preview.select_next(team,unsigned(slot)))SetDlgItemTextW(w,143,L"Replacement selected");
@@ -560,6 +568,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_COMMAND&&LOWORD(a)==142&&HIWORD(a)==BN_CLICKED){
  fighting_preview_active=IsDlgButtonChecked(w,142)==BST_CHECKED;
  if(fighting_preview_active){fighting_preview={};auto format=SendDlgItemMessageW(w,144,CB_GETCURSEL,0,0);fighting_preview.reset(format==2?mtb::fighting::TeamSize::Six:format==1?mtb::fighting::TeamSize::Trio:mtb::fighting::TeamSize::Solo,1000,IsDlgButtonChecked(w,145)==BST_CHECKED);fighting_preview_frame=0;fighting_accumulator=0;fighting_clock=std::chrono::steady_clock::now();fighting_positions={{{100,0,40,100},{500,0,40,100}}};for(unsigned team=1;team<=2;++team){mtb::fighting::InputCommand c;c.steps.push_back({0x1000,0,1,0,false});fighting_preview.add_command(team,{1,1,c});fighting_preview.add_move(team,{1,20,3,8});}}
+ for(int id=150;id<=151;++id)InvalidateRect(GetDlgItem(w,id),nullptr,FALSE);
  EnableWindow(GetDlgItem(w,144),!fighting_preview_active);EnableWindow(GetDlgItem(w,145),!fighting_preview_active);
  SetDlgItemTextW(w,143,fighting_preview_active?L"Fighting test ready":L"Fighting preview inactive");return 0;
  }
@@ -630,7 +639,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  ++fighting_preview_frame;fighting_preview.tick(1,fighting_preview_frame,pads[0],world,1,4,100);fighting_preview.tick(2,fighting_preview_frame,pads[1],world,3,2,100);
  }
  }
- auto h1=fighting_preview.roster().active_health(1),h2=fighting_preview.roster().active_health(2);wchar_t msg[128]{};swprintf_s(msg,L"P1 F%u HP %u / P2 F%u HP %u",h1?fighting_preview.roster().round().active(1)+1:0,h1?h1->hp:0,h2?fighting_preview.roster().round().active(2)+1:0,h2?h2->hp:0);SetDlgItemTextW(w,143,msg);
+ auto h1=fighting_preview.roster().active_health(1),h2=fighting_preview.roster().active_health(2);wchar_t msg[128]{};swprintf_s(msg,L"P1 F%u HP %u / P2 F%u HP %u",h1?fighting_preview.roster().round().active(1)+1:0,h1?h1->hp:0,h2?fighting_preview.roster().round().active(2)+1:0,h2?h2->hp:0);SetDlgItemTextW(w,143,msg);for(int id=150;id<=151;++id)InvalidateRect(GetDlgItem(w,id),nullptr,FALSE);
  }
  static ULONGLONG last_test=0;
  const auto test_now=GetTickCount64();
