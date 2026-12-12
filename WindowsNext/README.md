@@ -35,6 +35,6 @@ SDL3 controller support, DXCore NPU detection and libVLC general-media playback 
 
 ## Integration status
 
-The Hybrid Engine branch includes shared services, project sessions and persistence, normalized controller routing, Windows WASAPI audio output, WAV/FLAC/Ogg import, event routing and specialist-engine runtime hooks. This branch still requires its current Windows build and regression checks to pass before merging. A successful compile does not by itself establish that every studio/editor or provider is complete.
+The Hybrid Engine branch includes shared services, project sessions and persistence, normalized controller routing, Windows WASAPI audio output, WAV/FLAC/Ogg import, event routing and specialist-engine runtime hooks. The Hybrid Engine integration was merged into `main` after a Windows x64 Release build and all 120 regression tests passed on the integration branch. The 12-test smoke profile also passed. The merged main-branch fast application build is being checked separately. A successful compile does not by itself establish that every studio/editor or provider is complete.
 
 © 2026 MTBSTUDIOX.
