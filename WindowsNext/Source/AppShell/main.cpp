@@ -944,6 +944,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   return 0;
  }
  if(m==WM_TIMER&&a==3){
+  hybrid_engine.render_audio_block();
  using InputClock=std::chrono::steady_clock;
  static auto window_start=InputClock::now(),previous=window_start;
  static unsigned polls=0;static double worst_gap=0;
