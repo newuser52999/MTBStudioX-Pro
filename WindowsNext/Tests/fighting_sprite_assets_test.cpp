@@ -1,0 +1,2 @@
+#include "../Source/Core/fighting_sprite_assets.hpp"
+int main(){using namespace mtb::sprites;mtb::fighting::FighterSpriteAssets assets;Atlas a;a.width=16;a.height=16;a.frames.push_back({0,0,16,16,100,0});AnimationSet set{&a,&a,&a,&a};if(!assets.assign(1,{set,11,16,16})||!assets.assign(2,{set,22,16,16}))return 1;TextureBinding t{};AnimationSet out{};if(!assets.bind(2,out,t)||t.texture_id!=22||out.attack!=&a)return 2;if(assets.assign(2,{set,33,32,16}))return 3;return 0;}
