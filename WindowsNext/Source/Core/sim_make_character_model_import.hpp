@@ -43,6 +43,11 @@ public:
      record.relative_source.substr(record.relative_source.size()-4)!=".glb"||
      !validate_glb(pending.glb)||catalog.find(record.id))
    return {mtb::geometry::StageStatus::Rejected,{}};
+  // Validate catalog constraints before calling the external persistence sink,
+  // avoiding an orphaned file for a record that the catalog would reject.
+  auto catalog_preflight=catalog;
+  if(!catalog_preflight.add(record))
+   return {mtb::geometry::StageStatus::Rejected,{}};
   auto sink=[&](const mtb::geometry::Job& job,const std::vector<unsigned char>& bytes)->std::string{
    if(!persist_asset)return {};
    const auto persisted_id=persist_asset(job,bytes);
