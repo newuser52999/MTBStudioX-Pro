@@ -134,9 +134,32 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  height_control=CreateWindowW(L"EDIT",L"1080",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,310,705,90,26,w,nullptr,nullptr,nullptr);
  EnableWindow(width_control,FALSE);EnableWindow(height_control,FALSE);
  CreateWindowW(L"BUTTON",L"Resize image",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,420,705,180,28,w,reinterpret_cast<HMENU>(107),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Export PNG",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,440,665,160,28,w,reinterpret_cast<HMENU>(108),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Import image",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,280,665,150,28,w,reinterpret_cast<HMENU>(105),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Test selected upscaler",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,20,665,240,28,w,reinterpret_cast<HMENU>(104),nullptr,nullptr);
  return 0;}
+ if(m==WM_COMMAND&&LOWORD(a)==108&&HIWORD(a)==BN_CLICKED){
+ if(resized_image.pixels.empty()){MessageBoxW(w,L"Resize an image first.",L"Export PNG",MB_OK);return 0;}
+ wchar_t path[32768]=L"MTB-LSR.png";
+ OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=w;dialog.lpstrFile=path;dialog.nMaxFile=32768;dialog.lpstrFilter=L"PNG image\0*.png\0";dialog.lpstrDefExt=L"png";dialog.Flags=OFN_OVERWRITEPROMPT|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;
+ if(!GetSaveFileNameW(&dialog))return 0;
+ bool ok=false;
+ HRESULT hr=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
+ if(SUCCEEDED(hr)){
+ try{
+ auto target=std::filesystem::path(path);
+ wchar_t tmp[MAX_PATH]{};
+ if(GetTempFileNameW(target.parent_path().c_str(),L"MTB",0,tmp)){
+ {Microsoft::WRL::ComPtr<IWICImagingFactory> factory;
+ if(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory))))ok=mtb::save_png(factory.Get(),tmp,resized_image);}
+ if(ok)ok=MoveFileExW(tmp,path,MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=FALSE;
+ if(!ok)DeleteFileW(tmp);
+ }
+ }catch(...){ok=false;}
+ CoUninitialize();
+ }
+ MessageBoxW(w,ok?L"PNG exported.":L"Export failed.",L"Export PNG",MB_OK|(ok?MB_ICONINFORMATION:MB_ICONERROR));return 0;
+ }
  if(m==WM_COMMAND&&LOWORD(a)==106&&HIWORD(a)==CBN_SELCHANGE){
  auto i=SendMessageW(resolution_control,CB_GETCURSEL,0,0);
  EnableWindow(width_control,i==7);EnableWindow(height_control,i==7);
