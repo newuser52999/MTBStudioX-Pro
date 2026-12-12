@@ -1,4 +1,5 @@
 #pragma once
+#include "audio_gameplay_events.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -27,7 +28,7 @@ public:
      !std::isfinite(spec.power)||spec.power<0)return false;
   specs_[i]=spec;return true;
  }
- bool cast(AbilityState& state,AbilityKind kind,double target_x,double target_y,AbilityEvent& event) const {
+ bool cast(AbilityState& state,AbilityKind kind,double target_x,double target_y,AbilityEvent& event,mtb::audio::GameplayAudioEvents* audio_events=nullptr) const {
   const auto i=static_cast<unsigned>(kind);
   if(i>=specs_.size()||!std::isfinite(state.health)||!std::isfinite(state.max_health)||
      !std::isfinite(state.mana)||!std::isfinite(state.max_mana)||
@@ -53,7 +54,9 @@ public:
     ++next.summons;break;
    case AbilityKind::Count:return false;
   }
-  state=next;event=output;return true;
+  state=next;event=output;
+  if(audio_events){if(kind==AbilityKind::Transform)audio_events->platformer_transform();else audio_events->platformer_ability();}
+  return true;
  }
  bool advance(AbilityState& state,double dt) const {
   if(!std::isfinite(dt)||dt<0||dt>.25||!std::isfinite(state.shield_seconds))return false;
