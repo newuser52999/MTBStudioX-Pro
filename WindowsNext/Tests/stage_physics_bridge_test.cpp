@@ -6,4 +6,10 @@ int main(){using namespace mtb::stage;std::map<uint64_t,PhysicsBodyState> bodies
  if(bridge.select(PhysicsProvider::PhysX,cb)||!bridge.add_body({1,0,0,60,0})||!bridge.set_velocity(1,60,0)||!bridge.advance(1.0/30.0)||steps!=2)return 2;
  PhysicsBodyState state;if(!bridge.read(1,state)||state.x<1.99||state.x>2.01)return 3;
  if(bridge.advance(-1)||bridge.add_body({0,0,0,0,0}))return 4;
+ InteractiveStage contacts;InteractiveObject platform;platform.visual.id=40;platform.visual.bounds={0,10,100,10};platform.kind=ObjectKind::Platform;if(!contacts.add(platform))return 9;
+ InteractiveObject hazard;hazard.visual.id=41;hazard.visual.bounds={0,0,100,100};hazard.kind=ObjectKind::Hazard;if(!contacts.add(hazard)||!contacts.configure_hazard(41,30,0,0))return 10;
+ InteractiveObject door;door.visual.id=42;door.visual.bounds={0,0,100,100};door.kind=ObjectKind::Door;if(!contacts.add(door)||!contacts.configure_door(42,true,7))return 11;
+ if(!bridge.register_character({77,0,0,0,0})||bridge.register_character({77,0,0,0,0})||!bridge.set_character_velocity(77,1,2))return 12;
+ PhysicsBridge::CharacterContact contact;if(!bridge.query_character_contacts(contacts,77,{1,1,5,5},.1,contact)||!contact.blocked_by_door||contact.hazards.size()!=1||contact.hazard_damage<2.99||contact.hazard_damage>3.01)return 13;
+ PhysicsBodyState character;if(!bridge.read_character(77,character)||character.object_id!=77||!bridge.unregister_character(77)||bridge.read_character(77,character))return 14;
  InteractiveStage stage;InteractiveObject pickup;pickup.visual.id=2;pickup.visual.bounds={0,0,4,4};pickup.kind=ObjectKind::Pickup;pickup.vx=30;if(!stage.add(pickup)||!bridge.sync_stage(stage)||!bridge.advance_stage(stage,1.0/60.0))return 5;const auto* moved=stage.find(2);if(!moved||moved->visual.bounds.x<.49||moved->visual.bounds.x>.51)return 6;if(!stage.remove(2)||!bridge.sync_stage(stage)||bodies.count(2))return 7;bridge.reset();if(bridge.provider()!=PhysicsProvider::None||clears!=1)return 8;return 0;}
