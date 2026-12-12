@@ -234,11 +234,17 @@ static void refresh_calibration(HWND w){
 }
 static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  static int scroll_y=0;
- if(m==WM_SIZE){RECT rc{};GetClientRect(w,&rc);SCROLLINFO si{sizeof(si),SIF_RANGE|SIF_PAGE|SIF_POS,0,1600,static_cast<UINT>((std::max)(0L,rc.bottom)),scroll_y,0};SetScrollInfo(w,SB_VERT,&si,TRUE);si.fMask=SIF_POS;GetScrollInfo(w,SB_VERT,&si);if(si.nPos!=scroll_y){ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;}return 0;}
+ if(m==WM_SIZE){RECT rc{};GetClientRect(w,&rc);SCROLLINFO si{sizeof(si),SIF_RANGE|SIF_PAGE|SIF_POS,0,1680,static_cast<UINT>((std::max)(0L,rc.bottom)),scroll_y,0};SetScrollInfo(w,SB_VERT,&si,TRUE);si.fMask=SIF_POS;GetScrollInfo(w,SB_VERT,&si);if(si.nPos!=scroll_y){ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;}return 0;}
  if(m==WM_VSCROLL&&b==0){SCROLLINFO si{sizeof(si),SIF_ALL};if(!GetScrollInfo(w,SB_VERT,&si))return 0;int pos=scroll_y;switch(LOWORD(a)){case SB_LINEUP:pos-=30;break;case SB_LINEDOWN:pos+=30;break;case SB_PAGEUP:pos-=int(si.nPage);break;case SB_PAGEDOWN:pos+=int(si.nPage);break;case SB_THUMBTRACK:case SB_THUMBPOSITION:pos=si.nTrackPos;break;case SB_TOP:pos=0;break;case SB_BOTTOM:pos=si.nMax;break;default:return 0;}si.fMask=SIF_POS;si.nPos=pos;SetScrollInfo(w,SB_VERT,&si,TRUE);GetScrollInfo(w,SB_VERT,&si);ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;return 0;}
  if(m==WM_MOUSEWHEEL){int delta=GET_WHEEL_DELTA_WPARAM(a);for(int i=0;i<std::abs(delta)/WHEEL_DELTA;++i)SendMessageW(w,WM_VSCROLL,delta>0?SB_LINEUP:SB_LINEDOWN,0);return 0;}
 
  if(m==WM_CREATE){
+ CreateWindowW(L"STATIC",L"Layer / depth / X / Y",WS_CHILD|WS_VISIBLE,20,1605,250,20,w,nullptr,nullptr,nullptr);
+ for(unsigned i=0;i<4;++i)CreateWindowW(L"EDIT",i?L"0":L"1",WS_CHILD|WS_VISIBLE|WS_BORDER,20+65*i,1630,60,24,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(189+i)),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Visible",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,285,1630,80,24,w,reinterpret_cast<HMENU>(193),nullptr,nullptr);CheckDlgButton(w,193,BST_CHECKED);
+ CreateWindowW(L"BUTTON",L"Apply layer",WS_CHILD|WS_VISIBLE,370,1630,100,24,w,reinterpret_cast<HMENU>(194),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Remove",WS_CHILD|WS_VISIBLE,475,1630,80,24,w,reinterpret_cast<HMENU>(195),nullptr,nullptr);
+
  for(unsigned i=0;i<7;++i){const wchar_t* labels[]={L"Left",L"Right",L"Up",L"Down",L"Zoom +",L"Zoom -",L"Reset"};CreateWindowW(L"BUTTON",labels[i],WS_CHILD|WS_VISIBLE,20+75*i,1570,70,24,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(182+i)),nullptr,nullptr);}
  CreateWindowW(L"BUTTON",L"Import stage layer",WS_CHILD|WS_VISIBLE,20,1540,220,24,w,reinterpret_cast<HMENU>(180),nullptr,nullptr);
  CreateWindowW(L"EDIT",L"0",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,250,1540,70,24,w,reinterpret_cast<HMENU>(181),nullptr,nullptr);
@@ -541,6 +547,12 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  EnableWindow(GetDlgItem(w,109),TRUE);
  SetWindowTextW(GetDlgItem(w,107),L"Processing...");
  return 0;
+ }
+ if(m==WM_COMMAND&&(LOWORD(a)==194||LOWORD(a)==195)&&HIWORD(a)==BN_CLICKED){
+ BOOL valid=FALSE;unsigned layer=GetDlgItemInt(w,189,&valid,FALSE);if(!valid||!layer||layer>stage_layers)return 0;
+ bool ok=false;if(LOWORD(a)==195)ok=stage_background.remove(14+layer);
+ else{BOOL d=FALSE,x=FALSE,y=FALSE;unsigned depth=GetDlgItemInt(w,190,&d,FALSE);int px=static_cast<int>(GetDlgItemInt(w,191,&x,TRUE)),py=static_cast<int>(GetDlgItemInt(w,192,&y,TRUE));if(d&&x&&y&&depth<=100)ok=stage_background.edit(14+layer,depth/100.0,px,py,IsDlgButtonChecked(w,193)==BST_CHECKED);}
+ if(!ok)MessageBoxW(w,L"Invalid or removed stage layer.",L"Stage",MB_OK|MB_ICONWARNING);return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)>=182&&LOWORD(a)<=188&&HIWORD(a)==BN_CLICKED){
  switch(LOWORD(a)){case 182:stage_camera.x-=32;break;case 183:stage_camera.x+=32;break;case 184:stage_camera.y-=32;break;case 185:stage_camera.y+=32;break;case 186:stage_zoom=(std::min)(8.0,stage_zoom*1.25);break;case 187:stage_zoom=(std::max)(0.1,stage_zoom/1.25);break;case 188:stage_camera={};stage_zoom=1;break;}return 0;
