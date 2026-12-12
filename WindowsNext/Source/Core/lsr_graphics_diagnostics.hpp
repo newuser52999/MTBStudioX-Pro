@@ -42,4 +42,20 @@ inline constexpr DiagnosticReadiness ray_history_readiness(const GraphicsDiagnos
  if(!d.rebuild_commands_each_frame)return DiagnosticReadiness::CommandRebuildRequired;
  return DiagnosticReadiness::Ready;
 }
+inline constexpr const char* diagnostic_readiness_message(DiagnosticReadiness status){
+ switch(status){
+ case DiagnosticReadiness::OptInRequired:return "Enable optional GPU diagnostics.";
+ case DiagnosticReadiness::ToolUnavailable:return "Radeon Raytracing Analyzer not detected.";
+ case DiagnosticReadiness::ApiUnsupported:return "Select a supported DirectX 12 or Vulkan renderer.";
+ case DiagnosticReadiness::RayTracingUnavailable:return "Ray tracing support not confirmed.";
+ case DiagnosticReadiness::CaptureDisabled:return "Capture is disabled.";
+ case DiagnosticReadiness::AccelerationRebuildRequired:return "Acceleration structure rebuild required.";
+ case DiagnosticReadiness::CommandRebuildRequired:return "Command rebuild required.";
+ case DiagnosticReadiness::Ready:return "Ray history capture prerequisites satisfied.";
+ }
+ return "Unknown diagnostic status.";
+}
+inline constexpr const char* ray_history_status_text(const GraphicsDiagnostics& d){
+ return diagnostic_readiness_message(ray_history_readiness(d));
+}
 }
