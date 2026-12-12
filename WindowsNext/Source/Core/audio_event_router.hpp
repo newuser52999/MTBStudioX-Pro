@@ -4,7 +4,7 @@
 #include <cstdint>
 
 namespace mtb::audio {
-enum class SpecialistAudioEngine : std::uint8_t { Fighting, Platformer, SurvivalHorror, SimMake };
+enum class SpecialistAudioEngine : std::uint8_t { Fighting, Platformer, SurvivalHorror, SimMake, Global };
 enum class SoundEvent : std::uint8_t {
  FightingStrike, FightingFinisher, FightingStageHazard,
  PlatformerJump, PlatformerLand, PlatformerCollect,
@@ -32,8 +32,8 @@ class AudioEventRouter {
    case SoundEvent::SimMakeTransit:return {SpecialistAudioEngine::SimMake,AudioBus::Effects,false};
    case SoundEvent::SimMakeConstruction:return {SpecialistAudioEngine::SimMake,AudioBus::Effects,false};
    case SoundEvent::SimMakeAlert:return {SpecialistAudioEngine::SimMake,AudioBus::UI,false};
-   case SoundEvent::UiConfirm:return {SpecialistAudioEngine::Fighting,AudioBus::UI,false};
-   case SoundEvent::UiCancel:return {SpecialistAudioEngine::Fighting,AudioBus::UI,false};
+   case SoundEvent::UiConfirm:return {SpecialistAudioEngine::Global,AudioBus::UI,false};
+   case SoundEvent::UiCancel:return {SpecialistAudioEngine::Global,AudioBus::UI,false};
    default:return {SpecialistAudioEngine::Fighting,AudioBus::Effects,false};
   }
  }
@@ -42,12 +42,12 @@ public:
  void set_mixer(AudioMixer* mixer){mixer_=mixer;}
  bool bind(SpecialistAudioEngine engine,SoundEvent event,AudioClipView clip,float gain=1.0f){
   const auto i=static_cast<std::size_t>(event);
-  if(i>=event_count||definition(event).engine!=engine||!clip.valid()||!std::isfinite(gain)||gain<0||gain>4)return false;
+  if(i>=event_count||(definition(event).engine!=engine&&definition(event).engine!=SpecialistAudioEngine::Global)||!clip.valid()||!std::isfinite(gain)||gain<0||gain>4)return false;
   bindings_[i]={clip,gain,true};return true;
  }
  AudioVoiceHandle trigger(SpecialistAudioEngine engine,SoundEvent event,float gain_scale=1.0f,float pan=0.0f){
   const auto i=static_cast<std::size_t>(event);
-  if(!mixer_||i>=event_count||definition(event).engine!=engine||!bindings_[i].configured||
+  if(!mixer_||i>=event_count||(definition(event).engine!=engine&&definition(event).engine!=SpecialistAudioEngine::Global)||!bindings_[i].configured||
      !std::isfinite(gain_scale)||gain_scale<0||gain_scale>4)return {};
   const auto d=definition(event);const auto& b=bindings_[i];
   return mixer_->play(b.clip,d.bus,b.gain*gain_scale,pan,d.loop);
