@@ -134,8 +134,8 @@ public:
         if (!std::isfinite(seconds) || seconds<0 || seconds>0.25) return false;
         for (auto& vehicle : vehicles_) {
             if (!vehicle.active || seconds==0) continue;
-            double distance=vehicle.max_speed*seconds;
-            while (distance>0 && vehicle.segment+1<vehicle.route.size()) {
+            double remaining_time=seconds;
+            while (remaining_time>0 && vehicle.segment+1<vehicle.route.size()) {
                 const auto from_id=vehicle.route[vehicle.segment];
                 const auto to_id=vehicle.route[vehicle.segment+1];
                 const auto* link=road_between(from_id,to_id);
@@ -145,9 +145,9 @@ public:
                 const double speed=std::min(vehicle.max_speed,link->speed_limit);
                 const double available=link->length-vehicle.segment_distance;
                 if (!finite_positive(available) || !finite_positive(speed)) return false;
-                const double travel=std::min(distance,available);
+                const double travel=std::min(speed*remaining_time,available);
                 vehicle.segment_distance+=travel;
-                distance-=travel;
+                remaining_time-=travel/speed;
                 const double ratio=std::clamp(vehicle.segment_distance/link->length,0.0,1.0);
                 vehicle.x=from->x+(to->x-from->x)*ratio;
                 vehicle.y=from->y+(to->y-from->y)*ratio;
