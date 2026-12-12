@@ -7,6 +7,8 @@ int main(){
  setup.engine=EngineId::Fighting;setup.dimension=WorldDimension::ThreeD;
  setup.physics=mtb::stage::PhysicsProvider::MTBX;setup.online_enabled=true;setup.local_players=4;
  if(!original.create(setup))return 1;
+ mtb::stage::StageConfig stage;stage.camera_x=125.5;stage.camera_y=-42.25;stage.zoom=1.75;stage.layers[0].path=L"Assets/Stages/City skyline.png";stage.layers[0].depth=0.35;stage.layers[0].x=12.0;stage.layers[0].y=-4.0;stage.layers[0].visible=false;
+ if(!original.restore_stage_config(stage))return 17;
  if(!original.add_asset({1,EngineId::Fighting,AssetKind::Character,"Hero One","Assets/Characters/hero one.fbx","sha256:abc",AssetState::Imported}))return 2;
  if(!original.add_asset({2,EngineId::Fighting,AssetKind::Audio,"Theme","Assets/Audio/theme.wav","fnv1a64:1234",AssetState::Imported}))return 3;
  if(!original.audio_bindings().bind({0,0,2,0.75f},original.assets()))return 14;
@@ -19,6 +21,8 @@ int main(){
  if(restored.setup().project_name!=setup.project_name||restored.setup().engine!=setup.engine||
     restored.setup().dimension!=setup.dimension||restored.setup().local_players!=4||
     restored.assets().count(EngineId::Fighting)!=2)return 7;
+ const auto& restored_stage=restored.stage_config();
+ if(restored_stage.camera_x!=125.5||restored_stage.camera_y!=-42.25||restored_stage.zoom!=1.75||restored_stage.layers[0].path!=L"Assets/Stages/City skyline.png"||restored_stage.layers[0].depth!=0.35||restored_stage.layers[0].x!=12.0||restored_stage.layers[0].y!=-4.0||restored_stage.layers[0].visible)return 18;
  if(!restored.assets().find(1)||restored.assets().find(1)->content_hash!="sha256:abc"||
     restored.assets().find(1)->state!=AssetState::Imported)return 8;
  if(!restored.ai().enabled()||!restored.ai().research_enabled()||
