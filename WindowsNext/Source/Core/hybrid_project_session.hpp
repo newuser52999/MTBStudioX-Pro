@@ -3,6 +3,7 @@
 #include "sim_make_asset_browser.hpp"
 #include "stage_config.hpp"
 #include "sim_make_ai_policy.hpp"
+#include "media_timeline.hpp"
 
 namespace mtb::sim_make {
 
@@ -13,6 +14,7 @@ class HybridProjectSession {
  AssetCatalog assets_;
  AudioBindingCatalog audio_bindings_;
  AssetBrowser asset_browser_;
+ MediaTimeline media_timeline_;
  mtb::stage::StageConfig stage_config_{};
  AiPolicy ai_;
  ProjectSetup setup_{};
@@ -27,6 +29,9 @@ public:
  AudioBindingCatalog& audio_bindings(){return audio_bindings_;}
  const AudioBindingCatalog& audio_bindings()const{return audio_bindings_;}
  AssetBrowserPage search_assets(const AssetBrowserQuery& query)const{return asset_browser_.search(assets_,query);}
+ MediaTimeline& media_timeline(){return media_timeline_;}
+ const MediaTimeline& media_timeline()const{return media_timeline_;}
+ bool add_media_clip(const MediaTimelineClip& clip){return open_&&media_timeline_.add(clip,assets_);}
  const mtb::stage::StageConfig& stage_config()const{return stage_config_;}
  bool set_stage_config(const mtb::stage::StageConfig& config,const std::filesystem::path& project_root){
   if(!open_||!mtb::stage::valid_config_assets(config,project_root,assets_,setup_.engine))return false;
