@@ -1,6 +1,8 @@
 #include <windows.h>
 #include "../Core/persistence.hpp"
 #include "../Core/windows_detection.hpp"
+#include "../Core/npu_detection.hpp"
+static mtb::NpuStatus npu_status=mtb::NpuStatus::Unknown;
 #include "../Core/dx12_viewport.hpp"
 static mtb::Dx12Viewport viewport;
 static HWND viewport_window=nullptr;
@@ -56,6 +58,7 @@ static void refresh_status(){
  if(GetProcessMemoryInfo(GetCurrentProcess(),&pm,sizeof(pm)))text+=L" | RAM: "+std::to_wstring(pm.WorkingSetSize/1048576)+L" MiB";
  const double cpu=cpu_monitor.sample();
  if(cpu>=0)text+=L" | CPU: "+std::to_wstring(static_cast<int>(cpu))+L"%";else text+=L" | CPU: unavailable";
+ text+=npu_status==mtb::NpuStatus::Detected?L"\nML adapter detected; NPU runtime unverified":npu_status==mtb::NpuStatus::NotDetected?L"\nNo matching ML adapter detected":L"\nNPU detection unavailable";
  if(status_label)SetWindowTextW(status_label,text.c_str());
 }
 static HWND combo(HWND w,int y,const wchar_t* label,const wchar_t* const* values,int count){
@@ -68,6 +71,7 @@ static HWND combo(HWND w,int y,const wchar_t* label,const wchar_t* const* values
 static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_CREATE){
  hardware=mtb::settings::detect_windows();
+ npu_status=mtb::detect_npu();
  mtb::register_dx12(engines,dx12,hardware.dx12);
  try {auto p=config_path();if(!p.empty()){std::ifstream in(p);mtb::settings::load(in,preferences);}}catch(...){}
  const wchar_t* graphics[]={L"DirectX 12 (requested)",L"Vulkan (not connected)",L"OpenGL (not connected)"};
@@ -88,10 +92,10 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  sample_seconds=startup_intervals[preferences.interval];
  SendMessageW(interval_control,CB_SETCURSEL,preferences.interval,0);
  CreateWindowW(L"BUTTON",L"Export CSV",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,480,170,120,24,w,reinterpret_cast<HMENU>(103),nullptr,nullptr);
- status_label=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,235,580,45,w,nullptr,nullptr,nullptr);
+ status_label=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,225,600,80,w,nullptr,nullptr,nullptr);
  engines.select_graphics(preferences.graphics);
- graph_window=CreateWindowW(L"MTBFrameGraph",L"",WS_CHILD|WS_VISIBLE|WS_BORDER,20,535,580,90,w,nullptr,GetModuleHandleW(nullptr),nullptr);
- viewport_window=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,285,580,240,w,nullptr,nullptr,nullptr);
+ graph_window=CreateWindowW(L"MTBFrameGraph",L"",WS_CHILD|WS_VISIBLE|WS_BORDER,20,565,580,90,w,nullptr,GetModuleHandleW(nullptr),nullptr);
+ viewport_window=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,315,580,240,w,nullptr,nullptr,nullptr);
  if(viewport_window&&dx12.active()&&viewport.start(dx12,viewport_window,580,240))frame_ok=viewport.clear_frame(dx12,monitoring);
  if(frame_ok){sample_start=std::chrono::steady_clock::now();SetTimer(w,1,16,nullptr);}
  refresh_status();
@@ -150,6 +154,6 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR,int show){
  WNDCLASSW c{};c.hInstance=h;c.lpfnWndProc=proc;c.lpszClassName=L"MTBNext";c.hCursor=LoadCursorW(nullptr,IDC_ARROW);c.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_WINDOW+1);
  if(!RegisterClassW(&c))return 1;
  WNDCLASSW graph{};graph.hInstance=h;graph.lpfnWndProc=graph_proc;graph.lpszClassName=L"MTBFrameGraph";if(!RegisterClassW(&graph))return 1;
- HWND w=CreateWindowW(c.lpszClassName,L"MTBStudioX Pro - Configuration Prototype",(WS_OVERLAPPEDWINDOW & ~WS_THICKFRAME & ~WS_MAXIMIZEBOX),CW_USEDEFAULT,CW_USEDEFAULT,660,720,nullptr,nullptr,h,nullptr);
+ HWND w=CreateWindowW(c.lpszClassName,L"MTBStudioX Pro - Configuration Prototype",(WS_OVERLAPPEDWINDOW & ~WS_THICKFRAME & ~WS_MAXIMIZEBOX),CW_USEDEFAULT,CW_USEDEFAULT,660,760,nullptr,nullptr,h,nullptr);
  if(!w)return 2;ShowWindow(w,show);MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}return 0;
 }
