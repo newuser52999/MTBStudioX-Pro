@@ -9,15 +9,16 @@ class ImagePreview {
  VertexBatch batch_;
  bool ready_=false,attempted_=false;
 public:
- bool frame(Dx12Viewport& viewport,Dx12Device& device,const RgbaImage& image,bool monitor){
+ bool frame(Dx12Viewport& viewport,Dx12Device& device,const RgbaImage& image,UINT width,UINT height,bool monitor){
+  if(!width||!height)return false;
   if(ready_)return present_sprites(viewport,device,pipeline_,buffer_,batch_,cache_.textures(),cache_.slots(),monitor);
   if(attempted_||image.pixels.empty())return viewport.clear_frame(device,monitor);
   attempted_=true;
   if(!pipeline_.start(device.device(),DXGI_FORMAT_R8G8B8A8_UNORM)||!cache_.start(device.device(),1))return viewport.clear_frame(device,monitor);
-  double scale=(std::min)(580.0/image.width,240.0/image.height);
+  double scale=(std::min)(double(width)/image.width,double(height)/image.height);
   double w=image.width*scale,h=image.height*scale;
-  RenderSprite sprite{{1,{(580-w)/2,(240-h)/2,w,h},{0,0,image.width,image.height,1,0}},1,0,0,1,1};
-  if(!prepare_batch(build_quads({sprite},580,240),batch_)||!upload_vertices(device.device(),batch_,buffer_))return viewport.clear_frame(device,monitor);
+  RenderSprite sprite{{1,{(width-w)/2,(height-h)/2,w,h},{0,0,image.width,image.height,1,0}},1,0,0,1,1};
+  if(!prepare_batch(build_quads({sprite},width,height),batch_)||!upload_vertices(device.device(),batch_,buffer_))return viewport.clear_frame(device,monitor);
   bool uploaded=false;
   bool ok=viewport.clear_frame(device,monitor,[&](ID3D12GraphicsCommandList* list){
    uploaded=cache_.add(device.device(),list,1,image);
