@@ -1,5 +1,13 @@
 #include <windows.h>
-#include "../Core/settings.hpp"
+#include "../Core/persistence.hpp"
+#include <fstream>
+#include <filesystem>
+#include <shlobj.h>
+static std::filesystem::path config_path(){
+ PWSTR raw=nullptr;
+ if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&raw)))return {};
+ std::filesystem::path p(raw);CoTaskMemFree(raw);return p/L"MTBStudioX"/L"WindowsNext"/L"settings.txt";
+}
 static mtb::settings::Preferences preferences;
 static HWND controls[4]{};
 static HWND combo(HWND w,int y,const wchar_t* label,const wchar_t* const* values,int count){
@@ -11,11 +19,16 @@ static HWND combo(HWND w,int y,const wchar_t* label,const wchar_t* const* values
 }
 static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_CREATE){
+ try {auto p=config_path();if(!p.empty()){std::ifstream in(p);mtb::settings::load(in,preferences);}}catch(...){}
  const wchar_t* graphics[]={L"DirectX 12 (requested)",L"Vulkan (not connected)",L"OpenGL (not connected)"};
  const wchar_t* physics[]={L"MTBX V1 (not connected)",L"MTBX V2 Pro (not connected)",L"MTBX V3 Evolution (not connected)",L"PhysX (not connected)"};
  const wchar_t* compute[]={L"Automatic",L"CPU",L"GPU",L"NPU"};
  const wchar_t* online[]={L"Offline",L"Online optional"};
  controls[0]=combo(w,20,L"Graphics API",graphics,3);controls[1]=combo(w,60,L"Physics provider",physics,4);controls[2]=combo(w,100,L"Compute preference",compute,4);controls[3]=combo(w,140,L"Connectivity",online,2);
+ SendMessageW(controls[0],CB_SETCURSEL,static_cast<int>(preferences.graphics),0);
+ SendMessageW(controls[1],CB_SETCURSEL,static_cast<int>(preferences.physics),0);
+ SendMessageW(controls[2],CB_SETCURSEL,static_cast<int>(preferences.compute),0);
+ SendMessageW(controls[3],CB_SETCURSEL,preferences.online?1:0,0);
  CreateWindowW(L"STATIC",L"Configuration prototype: selections do not activate engines.",WS_CHILD|WS_VISIBLE,20,190,560,40,w,nullptr,nullptr,nullptr);
  return 0;}
  if(m==WM_COMMAND && HIWORD(a)==CBN_SELCHANGE){
@@ -28,7 +41,9 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   if(valid(p))preferences=p;
   return 0;
  }
- if(m==WM_DESTROY){PostQuitMessage(0);return 0;}return DefWindowProcW(w,m,a,b);
+ if(m==WM_DESTROY){
+ try {auto p=config_path();if(!p.empty()){std::filesystem::create_directories(p.parent_path());auto tmp=p;tmp+=L".tmp";std::ofstream out(tmp);bool ok=mtb::settings::save(out,preferences);out.close();if(ok&&out)MoveFileExW(tmp.c_str(),p.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);}}catch(...){}
+ PostQuitMessage(0);return 0;}return DefWindowProcW(w,m,a,b);
 }
 int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR,int show){
  WNDCLASSW c{};c.hInstance=h;c.lpfnWndProc=proc;c.lpszClassName=L"MTBNext";c.hCursor=LoadCursorW(nullptr,IDC_ARROW);c.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_WINDOW+1);
