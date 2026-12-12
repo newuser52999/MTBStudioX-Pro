@@ -11,6 +11,8 @@ static mtb::NpuStatus npu_status=mtb::NpuStatus::Unknown;
 #include "../Core/dx12_upscale_provider.hpp"
 #include "../Core/image_wic.hpp"
 #include "../Core/image_budget.hpp"
+#include "../Core/processing_stats.hpp"
+static mtb::ProcessingStats processing_stats;
 #include <commdlg.h>
 #include <cwchar>
 #include <algorithm>
@@ -296,6 +298,11 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(!discard_resize&&result&&result->ok){
  report=result->actual==mtb::settings::Compute::GPU?L"GPU resize completed.":L"CPU resize completed.";
  report+=L"\nElapsed milliseconds: "+std::to_wstring(result->elapsed_ms);
+ if(preferences.monitoring&&processing_stats.add(result->actual,resized_image.width,resized_image.height,result->elapsed_ms)){
+ const auto& stats=processing_stats.providers[static_cast<unsigned>(result->actual)];
+ report+=L"\nSession provider average MP/s: "+std::to_wstring(stats.throughput());
+ report+=L"\nSession provider jobs: "+std::to_wstring(stats.count);
+ }
  if(result->elapsed_ms>0)report+=L"\nOutput megapixels/second: "+std::to_wstring(double(resized_image.width)*resized_image.height/(1000.0*result->elapsed_ms));
  }
  MessageBoxW(w,report.c_str(),L"MTB LSR",MB_OK);
