@@ -9,10 +9,12 @@ int main(){
  auto file=root/"Projects"/"City Project.mtbx";
  HybridProjectSession first;ProjectSetup a;a.project_name="City Project";a.engine=EngineId::TransportTycoon;
  a.physics=mtb::stage::PhysicsProvider::None;
- if(!first.create(a)||!first.add_asset({11,EngineId::TransportTycoon,AssetKind::Building,"Town Hall","Assets/Town Hall.glb","hash-1",AssetState::Imported})||!first.add_asset({12,EngineId::TransportTycoon,AssetKind::Road,"Main Street","Assets/Roads/main.glb","hash-2",AssetState::Pending}))return 1;
+ if(!first.create(a)||!first.add_asset({11,EngineId::TransportTycoon,AssetKind::Building,"Town Hall","Assets/Town Hall.glb","hash-1",AssetState::Imported})||!first.add_asset({12,EngineId::TransportTycoon,AssetKind::Road,"Main Street","Assets/Roads/main.glb","hash-2",AssetState::Pending})||!first.add_asset({13,EngineId::TransportTycoon,AssetKind::Audio,"Music","Audio/music.wav","hash-3",AssetState::Imported})||!first.add_asset({14,EngineId::TransportTycoon,AssetKind::Background,"Video","Video/intro.mp4","hash-4",AssetState::Imported}))return 1;
+ if(!first.add_media_clip({101,1,14,MediaClipKind::Video,0,500,10000,{} })||!first.add_media_clip({102,2,13,MediaClipKind::Audio,0,0,10000,{}})||!first.add_media_clip({103,3,0,MediaClipKind::Subtitle,1000,0,2500,"Welcome"}))return 16;
+ if(first.add_media_clip({104,2,14,MediaClipKind::Audio,0,0,1000,{}})||first.add_media_clip({105,3,0,MediaClipKind::Subtitle,0,0,1000,{}})||first.add_media_clip({101,1,14,MediaClipKind::Video,0,0,1000,{}}))return 17;
  if(!save_project_file(file,first)||!std::filesystem::exists(file))return 2;
  HybridProjectSession loaded;
- if(!load_project_file(file,loaded)||loaded.setup().project_name!="City Project"||loaded.assets().count(EngineId::TransportTycoon)!=2)return 3;
+ if(!load_project_file(file,loaded)||loaded.setup().project_name!="City Project"||loaded.assets().count(EngineId::TransportTycoon)!=4)return 3;
  AssetBrowserQuery query;query.filter_engine=true;query.engine=EngineId::TransportTycoon;
  query.filter_state=true;query.state=AssetState::Imported;
  query.text="town";
@@ -20,8 +22,9 @@ int main(){
  if(browser_page.total!=1||browser_page.items.size()!=1||browser_page.items[0]->id!=11)return 13;
  query.text="";query.filter_state=false;query.sort=AssetSort::IdDescending;
  browser_page=loaded.search_assets(query);
- if(browser_page.total!=2||browser_page.items[0]->id!=12)return 14;
- if(loaded.search_assets(AssetBrowserQuery{}).total!=2)return 15;
+ if(browser_page.total!=4||browser_page.items[0]->id!=14)return 14;
+ if(loaded.search_assets(AssetBrowserQuery{}).total!=4)return 15;
+ if(loaded.media_timeline().size()!=3||loaded.media_timeline().clips()[0].id!=101||loaded.media_timeline().clips()[2].text!="Welcome"||loaded.media_timeline().find(102)->asset_id!=13)return 18;
  HybridProjectSession second;ProjectSetup b=a;b.project_name="City Project v2";
  if(!second.create(b)||!save_project_file(file,second))return 4;
  auto backup=file;backup+=L".bak1";
