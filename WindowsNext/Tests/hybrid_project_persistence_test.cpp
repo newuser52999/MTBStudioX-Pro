@@ -9,6 +9,8 @@ int main(){
  if(!original.create(setup))return 1;
  mtb::stage::StageConfig stage;stage.camera_x=125.5;stage.camera_y=-42.25;stage.zoom=1.75;stage.layers[0].path=L"Assets/Stages/City skyline.png";stage.layers[0].depth=0.35;stage.layers[0].x=12.0;stage.layers[0].y=-4.0;stage.layers[0].visible=false;
  if(!original.restore_stage_config(stage))return 17;
+ std::vector<mtb::characters::Bone> saved_bones{{"root",-1,{1,2,3},{0,0,0,1},{1,1,1}},{"spine",0,{0,1,0},{0,0.1f,0,0.995f},{1,1,1}},{"head",1,{0,1,0},{0,0,0,1},{1,1,1}}};
+ if(!original.restore_character_skeleton(9001,saved_bones))return 19;
  if(!original.add_asset({1,EngineId::Fighting,AssetKind::Character,"Hero One","Assets/Characters/hero one.fbx","sha256:abc",AssetState::Imported}))return 2;
  if(!original.add_asset({2,EngineId::Fighting,AssetKind::Audio,"Theme","Assets/Audio/theme.wav","fnv1a64:1234",AssetState::Imported}))return 3;
  if(!original.audio_bindings().bind({0,0,2,0.75f},original.assets()))return 14;
@@ -23,6 +25,8 @@ int main(){
     restored.assets().count(EngineId::Fighting)!=2)return 7;
  const auto& restored_stage=restored.stage_config();
  if(restored_stage.camera_x!=125.5||restored_stage.camera_y!=-42.25||restored_stage.zoom!=1.75||restored_stage.layers[0].path!=L"Assets/Stages/City skyline.png"||restored_stage.layers[0].depth!=0.35||restored_stage.layers[0].x!=12.0||restored_stage.layers[0].y!=-4.0||restored_stage.layers[0].visible)return 18;
+ const auto* restored_skeleton=restored.character_skeleton(9001);
+ if(!restored_skeleton||restored_skeleton->size()!=3||restored_skeleton->bones()[0].translation.x!=1.0f||restored_skeleton->bones()[1].name!="spine"||restored_skeleton->bones()[1].rotation.y<0.099f||restored_skeleton->bones()[1].rotation.y>0.101f)return 20;
  if(!restored.assets().find(1)||restored.assets().find(1)->content_hash!="sha256:abc"||
     restored.assets().find(1)->state!=AssetState::Imported)return 8;
  if(!restored.ai().enabled()||!restored.ai().research_enabled()||
