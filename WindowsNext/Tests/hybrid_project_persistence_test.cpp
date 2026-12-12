@@ -8,7 +8,8 @@ int main(){
  setup.physics=mtb::stage::PhysicsProvider::MTBX;setup.online_enabled=true;setup.local_players=4;
  if(!original.create(setup))return 1;
  if(!original.add_asset({1,EngineId::Fighting,AssetKind::Character,"Hero One","Assets/Characters/hero one.fbx","sha256:abc",AssetState::Imported}))return 2;
- if(!original.add_asset({2,EngineId::Fighting,AssetKind::Audio,"Theme","Assets/Audio/theme.wav","",AssetState::Pending}))return 3;
+ if(!original.add_asset({2,EngineId::Fighting,AssetKind::Audio,"Theme","Assets/Audio/theme.wav","fnv1a64:1234",AssetState::Imported}))return 3;
+ if(!original.audio_bindings().bind({0,0,2,0.75f},original.assets()))return 14;
  if(!original.configure_ai(AiProvider::Local,true,false)||!original.ai().set_research_enabled(true)||
     !original.ai().record_source({"https://docs.example.test/api","v2","Engine API reference"}))return 4;
  std::stringstream file;
