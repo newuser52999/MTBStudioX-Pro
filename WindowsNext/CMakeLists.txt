@@ -27,3 +27,8 @@ if(MTB_ENABLE_DXCORE_NPU)
  target_compile_definitions(mtbstudiox_pro PRIVATE MTB_ENABLE_DXCORE_NPU)
  target_link_libraries(mtbstudiox_pro PRIVATE dxcore)
 endif()
+
+if(BUILD_TESTING)
+ add_executable(upscale_selection_test Tests/upscale_selection_test.cpp)
+ add_test(NAME upscale_selection_test COMMAND upscale_selection_test)
+endif()
