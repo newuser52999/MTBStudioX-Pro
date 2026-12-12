@@ -660,6 +660,7 @@ endif()
 if(BUILD_TESTING)
  add_executable(wav_stream_decoder_test Tests/wav_stream_decoder_test.cpp)
  target_compile_features(wav_stream_decoder_test PRIVATE cxx_std_17)
+ target_link_libraries(wav_stream_decoder_test PRIVATE Threads::Threads)
  add_test(NAME wav_stream_decoder_test COMMAND wav_stream_decoder_test)
 endif()
 
