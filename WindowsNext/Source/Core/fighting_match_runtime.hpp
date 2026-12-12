@@ -15,6 +15,7 @@ public:
  bool add_move(unsigned team,Move move){return team>=1&&team<=2&&moves_[team-1].add(move);}
  bool add_command(unsigned team,CommandAction action){return team>=1&&team<=2&&dispatch_.add(team-1,std::move(action));}
  bool select_next(unsigned team,unsigned slot){return roster_.select_next(team,slot);}
+ bool attacking(unsigned team)const{return team>=1&&team<=2&&moves_[team-1].active_move()!=0;}
  const RosterHealth& roster()const{return roster_;}
  bool tick(unsigned team,std::uint64_t frame,const mtb::input::GamepadState& input,const HitboxWorld& world,std::uint64_t attackbox,std::uint64_t opponent_hurtbox,unsigned amount){
  if(team<1||team>2||roster_.round().state()!=RoundState::Fighting||!roster_.active_health(team))return false;
