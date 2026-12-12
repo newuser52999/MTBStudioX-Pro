@@ -658,6 +658,12 @@ if(BUILD_TESTING)
 endif()
 
 if(BUILD_TESTING)
+ add_executable(audio_stream_buffer_test Tests/audio_stream_buffer_test.cpp)
+ target_compile_features(audio_stream_buffer_test PRIVATE cxx_std_17)
+ add_test(NAME audio_stream_buffer_test COMMAND audio_stream_buffer_test)
+endif()
+
+if(BUILD_TESTING)
  add_executable(audio_service_test Tests/audio_service_test.cpp)
  target_compile_features(audio_service_test PRIVATE cxx_std_17)
  add_test(NAME audio_service_test COMMAND audio_service_test)
