@@ -1,0 +1,20 @@
+#include "../Source/Core/audio_mixer.hpp"
+#include <array>
+using namespace mtb::audio;
+int main(){
+ std::array<float,8> clip{{1,0.5f,0.5f,0.25f,0,-0.5f,-0.5f,-0.25f}};
+ AudioMixer mixer;auto h=mixer.play({clip.data(),4,48000,2},AudioBus::Effects,0.5f,0,false);
+ if(!h.valid()||mixer.active_voices()!=1)return 1;
+ std::array<float,8> out{};if(!mixer.mix(out.data(),4,48000,2))return 2;
+ if(out[0]<0.49f||out[0]>0.51f||out[1]<0.24f||out[1]>0.26f)return 3;
+ if(mixer.active_voices()!=0)return 4;
+ if(mixer.stop(h))return 5;
+ if(!mixer.set_bus_gain(AudioBus::Music,0.25f)||mixer.set_bus_gain(AudioBus::Count,1))return 6;
+ auto loop=mixer.play({clip.data(),4,48000,2},AudioBus::Music,1,0,true);
+ if(!loop.valid())return 7;
+ if(!mixer.mix(out.data(),8,48000,2)||mixer.active_voices()!=1)return 8;
+ if(!mixer.stop(loop)||mixer.active_voices()!=0)return 9;
+ if(mixer.play({nullptr,0,48000,2}))return 10;
+ if(!mixer.set_master_gain(0.5f)||mixer.set_master_gain(2.0f))return 11;
+ mixer.stop_all();return 0;
+}
