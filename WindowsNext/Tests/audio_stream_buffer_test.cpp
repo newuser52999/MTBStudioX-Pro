@@ -26,6 +26,7 @@ int main(){
  if(ring.underruns()!=0)return 15;
  AudioStreamBuffer mono(8,1);std::array<float,2> mono_data{{0.4f,0.6f}};
  if(mono.push(mono_data.data(),2)!=2)return 16;
+ mono.finish();
  auto mono_voice=mixer.play_stream(mono,24000);
  if(!mono_voice.valid())return 17;
  std::array<float,4> mono_out{};
