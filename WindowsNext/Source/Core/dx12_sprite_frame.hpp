@@ -9,7 +9,7 @@ inline bool present_sprites(Dx12Viewport& viewport,Dx12Device& device,const Dx12
 }
 // Caller owns buffer and must wait for prior GPU use before replacing it.
 inline bool present_characters(Dx12Viewport& viewport,Dx12Device& device,const Dx12SpritePipeline& pipeline,Dx12SpriteBuffer& buffer,const mtb::scene2d::Scene& scene,const std::vector<CharacterAnimation>& characters,const std::vector<TextureBinding>& bindings,const Dx12SpriteTextures& textures,const std::vector<TextureSlot>& slots,double width,double height,bool monitor=true){
- if(!device.active())return false;
+ if(!device.active()||!viewport.frame_ready())return false;
  VertexBatch batch;
  if(!prepare_character_batch(scene,characters,bindings,width,height,batch))return false;
  if(batch.vertices.empty())return viewport.clear_frame(device,monitor);
