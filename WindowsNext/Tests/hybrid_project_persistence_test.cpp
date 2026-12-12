@@ -25,7 +25,7 @@ int main(){
     restored.ai().sources().size()!=1||restored.ai().sources()[0].version!="v2")return 9;
  const auto* binding=restored.audio_bindings().find(0,0);
  if(!binding||binding->asset_id!=2||binding->gain<0.749f||binding->gain>0.751f)return 15;
- std::stringstream legacy("MTBHYBRID 1\\n\\\"Legacy project\\\" 0 2 1 1 0 1\\n0\\n0 0 0 0 0\\n");
+ std::stringstream legacy("MTBHYBRID 1\n\"Legacy project\" 0 2 1 1 0 1\n0\n0 0 0 0 0\n");
  HybridProjectSession legacy_loaded;
  if(!load_project(legacy,legacy_loaded)||legacy_loaded.setup().project_name!="Legacy project"||
     !legacy_loaded.audio_bindings().records().empty())return 16;
