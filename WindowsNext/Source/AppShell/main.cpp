@@ -4,6 +4,7 @@
 #include "../Core/windows_hid_input.hpp"
 #include "../Core/windows_gamepad.hpp"
 #include "../Core/input_providers.hpp"
+#include "../Core/controller_profiles.hpp"
 #include "../Core/sdl_gamepads.hpp"
 #include "../Core/windows_detection.hpp"
 #include "../Core/npu_detection.hpp"
@@ -173,6 +174,7 @@ static HWND combo(HWND w,int y,const wchar_t* label,const wchar_t* const* values
 static mtb::input::XInputDevices input_devices;
 static HWND input_diagnostics=nullptr;
 static mtb::input::PlayerInputProviders player_providers;
+static mtb::input::ControllerProfiles controller_profiles{};
 #ifdef MTB_ENABLE_SDL3
 static mtb::input::SdlGamepads sdl_devices;
 #endif
@@ -196,7 +198,9 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  HWND c=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,x,1068,135,160,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(128+i)),nullptr,nullptr);
  if(c){for(const wchar_t* name:{L"Automatic",L"XInput",L"SDL",L"Custom HID",L"Disabled"})SendMessageW(c,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name));SendMessageW(c,CB_SETCURSEL,0,0);}
  }
- for(auto& profile:custom_calibration)for(auto& axis:profile)axis={0,2048,4095,0.05,false};
+ for(auto& profile:controller_profiles)for(auto& axis:profile.axes)axis={0,2048,4095,0.05,false};
+ try{auto p=config_path();if(!p.empty()){std::ifstream in(p.parent_path()/L"controllers.cfg");if(in)mtb::input::load_profiles(in,controller_profiles);}}catch(...){}
+ for(unsigned i=0;i<4;++i){custom_calibration[i]=controller_profiles[i].axes;player_providers.select(i,controller_profiles[i].provider);SendDlgItemMessageW(w,128+i,CB_SETCURSEL,static_cast<WPARAM>(controller_profiles[i].provider),0);}
  CreateWindowW(L"BUTTON",L"Custom HID (vendor FF00/1)",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,20,1020,300,24,w,reinterpret_cast<HMENU>(127),nullptr,nullptr);
  input_diagnostics=CreateWindowW(L"STATIC",L"Controllers: scanning",WS_CHILD|WS_VISIBLE,20,995,550,24,w,nullptr,nullptr,nullptr);
  SetTimer(w,3,10,nullptr);
@@ -492,7 +496,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_CLOSE&&resizing){MessageBoxW(w,L"Please wait for processing to finish.",L"MTB LSR",MB_OK);return 0;}
  if(m==WM_COMMAND&&LOWORD(a)>=128&&LOWORD(a)<=131&&HIWORD(a)==CBN_SELCHANGE){
  unsigned player=LOWORD(a)-128;auto choice=SendMessageW(reinterpret_cast<HWND>(b),CB_GETCURSEL,0,0);
- if(choice>=0&&choice<=4){player_providers.select(player,static_cast<mtb::input::InputProvider>(choice));selected_inputs[player]={};}
+ if(choice>=0&&choice<=4){player_providers.select(player,static_cast<mtb::input::InputProvider>(choice));controller_profiles[player].provider=static_cast<mtb::input::InputProvider>(choice);selected_inputs[player]={};}
  return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==127){
@@ -597,6 +601,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  sdl_devices.stop();
 #endif
  KillTimer(w,3);input_diagnostics=nullptr;
+ try{auto p=config_path();if(!p.empty()){std::filesystem::create_directories(p.parent_path());auto dest=p.parent_path()/L"controllers.cfg";auto tmp=dest;tmp+=L".tmp";for(unsigned i=0;i<4;++i)controller_profiles[i].axes=custom_calibration[i];std::ofstream out(tmp);bool ok=mtb::input::save_profiles(out,controller_profiles);out.close();if(ok&&out)MoveFileExW(tmp.c_str(),dest.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);}}catch(...){}
  for(auto& session:custom_sessions)session.disconnect(custom_bridge);custom_bridge.enable(false);
  if(custom_registered){RAWINPUTDEVICE rid{0xff00,1,RIDEV_REMOVE,nullptr};RegisterRawInputDevices(&rid,1,sizeof(rid));}
  KillTimer(w,1);
