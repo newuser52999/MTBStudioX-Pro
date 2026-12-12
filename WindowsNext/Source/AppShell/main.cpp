@@ -179,6 +179,7 @@ static mtb::input::ControllerProfiles controller_profiles{};
 static mtb::input::SdlGamepads sdl_devices;
 #endif
 static std::array<mtb::input::GamepadState,4> selected_inputs{};
+static std::array<mtb::survival::ControlInput,4> mapped_inputs{};
 static mtb::input::HardwareBridge custom_bridge;
 static std::array<mtb::input::HardwareSession,4> custom_sessions{};
 static std::array<HANDLE,4> custom_devices{};
@@ -529,7 +530,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
 #ifdef MTB_ENABLE_SDL3
  sdl_states=sdl_devices.read_all();
 #endif
- for(unsigned i=0;i<4;++i)selected_inputs[i]=player_providers.read(i,{states[i],sdl_states[i],custom_bridge.read(i)});
+ for(unsigned i=0;i<4;++i){selected_inputs[i]=player_providers.read(i,{states[i],sdl_states[i],custom_bridge.read(i)});mtb::input::map_gamepad(selected_inputs[i],controller_profiles[i].mapping,mapped_inputs[i]);}
  static ULONGLONG last_diagnostics=0;
  const auto now=GetTickCount64();
  if(now-last_diagnostics<1000)return 0;
@@ -540,7 +541,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(mtb::input::discover_hid_devices(devices))status+=L" HID: "+std::to_wstring(devices.size());
  else status+=L" HID scan failed";
  if(custom_registered){status+=L" Custom:";for(unsigned i=0;i<4;++i)if(custom_sessions[i].connected())status+=L" P"+std::to_wstring(i+1);}
- status+=L" Active:";for(unsigned i=0;i<4;++i)if(selected_inputs[i].connected)status+=L" P"+std::to_wstring(i+1);
+ status+=L" Active:";for(unsigned i=0;i<4;++i)if(selected_inputs[i].connected){status+=L" P"+std::to_wstring(i+1);if(mapped_inputs[i].attack)status+=L"(attack)";if(mapped_inputs[i].walk)status+=L"(walk)";}
  if(input_diagnostics)SetWindowTextW(input_diagnostics,status.c_str());
  return 0;
  }
