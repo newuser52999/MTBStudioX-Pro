@@ -5,6 +5,7 @@
 #include "../Core/windows_gamepad.hpp"
 #include "../Core/input_providers.hpp"
 #include "../Core/controller_profiles.hpp"
+#include "../Core/fighting_match_runtime.hpp"
 #include "../Core/sdl_gamepads.hpp"
 #include "../Core/windows_detection.hpp"
 #include "../Core/npu_detection.hpp"
@@ -175,6 +176,9 @@ static mtb::input::XInputDevices input_devices;
 static HWND input_diagnostics=nullptr;
 static mtb::input::PlayerInputProviders player_providers;
 static mtb::input::ControllerProfiles controller_profiles{};
+static mtb::fighting::MatchRuntime fighting_preview;
+static bool fighting_preview_active=false;
+static std::uint64_t fighting_preview_frame=0;
 #ifdef MTB_ENABLE_SDL3
 static mtb::input::SdlGamepads sdl_devices;
 #endif
@@ -207,6 +211,8 @@ static void refresh_calibration(HWND w){
 }
 static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_CREATE){
+ CreateWindowW(L"BUTTON",L"Fighting test",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,20,1240,140,24,w,reinterpret_cast<HMENU>(142),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Fighting preview inactive",WS_CHILD|WS_VISIBLE,165,1240,400,24,w,reinterpret_cast<HMENU>(143),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Controller test: waiting",WS_CHILD|WS_VISIBLE,20,1190,550,48,w,reinterpret_cast<HMENU>(141),nullptr,nullptr);
  HWND axis=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,1160,100,160,w,reinterpret_cast<HMENU>(135),nullptr,nullptr);
  for(const wchar_t* n:{L"Left X",L"Left Y",L"Right X",L"Right Y"})SendMessageW(axis,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(n));
@@ -533,6 +539,11 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  return 0;
  }
  if(m==WM_CLOSE&&resizing){MessageBoxW(w,L"Please wait for processing to finish.",L"MTB LSR",MB_OK);return 0;}
+ if(m==WM_COMMAND&&LOWORD(a)==142&&HIWORD(a)==BN_CLICKED){
+ fighting_preview_active=IsDlgButtonChecked(w,142)==BST_CHECKED;
+ if(fighting_preview_active){fighting_preview={};fighting_preview.reset(mtb::fighting::TeamSize::Solo);fighting_preview_frame=0;for(unsigned team=1;team<=2;++team){mtb::fighting::InputCommand c;c.steps.push_back({0x1000,0,1,0,false});fighting_preview.add_command(team,{1,1,c});fighting_preview.add_move(team,{1,20,3,8});}}
+ SetDlgItemTextW(w,143,fighting_preview_active?L"Fighting test ready":L"Fighting preview inactive");return 0;
+ }
  if(m==WM_COMMAND&&LOWORD(a)==135&&HIWORD(a)==CBN_SELCHANGE){refresh_calibration(w);return 0;}
  if(m==WM_COMMAND&&LOWORD(a)==140&&HIWORD(a)==BN_CLICKED){
  auto p=SendDlgItemMessageW(w,132,CB_GETCURSEL,0,0);auto axis=SendDlgItemMessageW(w,135,CB_GETCURSEL,0,0);
@@ -588,6 +599,11 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  sdl_states=sdl_devices.read_all();
 #endif
  for(unsigned i=0;i<4;++i){selected_inputs[i]=player_providers.read(i,{states[i],sdl_states[i],custom_bridge.read(i)});mtb::input::map_gamepad(selected_inputs[i],controller_profiles[i].mapping,mapped_inputs[i]);}
+ if(fighting_preview_active&&fighting_preview.roster().round().state()==mtb::fighting::RoundState::Fighting){
+ mtb::fighting::HitboxWorld world;world.add({1,{0,0,10,10},0,true,true},1,mtb::fighting::HitboxRole::Attack);world.add({2,{0,0,10,10},0,true,true},2,mtb::fighting::HitboxRole::Hurt);world.add({3,{0,0,10,10},0,true,true},2,mtb::fighting::HitboxRole::Attack);world.add({4,{0,0,10,10},0,true,true},1,mtb::fighting::HitboxRole::Hurt);
+ ++fighting_preview_frame;fighting_preview.tick(1,fighting_preview_frame,selected_inputs[0],world,1,2,100);fighting_preview.tick(2,fighting_preview_frame,selected_inputs[1],world,3,4,100);
+ auto h1=fighting_preview.roster().active_health(1),h2=fighting_preview.roster().active_health(2);wchar_t msg[128]{};swprintf_s(msg,L"Test HP: P1 %u / P2 %u",h1?h1->hp:0,h2?h2->hp:0);SetDlgItemTextW(w,143,msg);
+ }
  static ULONGLONG last_test=0;
  const auto test_now=GetTickCount64();
  if(test_now-last_test>=100){
