@@ -59,3 +59,13 @@ directory with the application; verify plugin discovery on each target platform.
 The default remains OFF, so standard Windows builds do not acquire a VLC
 dependency. The adapter is for general media files/URIs, not the real-time
 `AudioBackend` used by gameplay mixing.
+
+## Native FLAC and Ogg Vorbis decoders
+The WindowsNext native codec path now vendors `dr_flac` and `stb_vorbis`
+under `Source/ThirdParty`, with upstream license notices retained in
+`AUDIO_CODEC_LICENSES.txt`. The bounded decoder adapter exposes FLAC and Ogg
+Vorbis as native codecs and routes their decoded float PCM through the common
+audio asset importer. Decoder input is held in memory, output is limited by the
+importer's sample cap, channel layouts are validated, and non-finite samples
+are rejected. MP3 and AAC remain explicitly unsupported; libVLC remains an
+optional general-media provider and is not used for real-time game mixing.
