@@ -16,6 +16,7 @@ int main(){
  settings::Preferences prefs;prefs.graphics=settings::Graphics::Vulkan;prefs.physics=settings::Physics::MTBX2;
  if(!host.configure(prefs)||!settings::valid(host.preferences()))return 6;
  if(host.start_graphics()!=Activation::Active||host.start_renderer()!=Activation::Active)return 7;
+ if(host.change_graphics(settings::Graphics::OpenGL)!=Activation::Busy)return 18;
  if(host.start_physics()!=Activation::Active||!host.physics_running()||!host.running())return 8;
  if(host.start_graphics()!=Activation::Invalid||host.start_renderer()!=Activation::Invalid||
     host.start_physics()!=Activation::Invalid)return 9;
