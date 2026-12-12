@@ -19,6 +19,7 @@
 - `SimMakeRuntime` coordinates city-world movement, scheduled transit dispatch and daily treasury accounting through one frame/day entry point.
 - `HybridProjectSession` composes project/engine selection, engine-scoped asset records and explicit AI/research opt-in; AI and research default OFF.\n- `HybridEngine` is now the single owner used by the Windows app for shared service registries, project session, graphics startup/change and shutdown.
 - `HybridAssetPipeline` is owned by the main `HybridEngine`; it records imports in the active project catalog, runs decoding asynchronously, and commits Imported/Failed state plus the returned content hash when polled. The decoder remains a pluggable callback, so format-specific decoders must be supplied by the relevant asset provider.
+- `hybrid_project_persistence.hpp` provides versioned `MTBHYBRID` project save/load for project setup, specialist-engine selection, asset records and hashes, and AI/research policy/source metadata. Loading validates into a temporary session and only replaces the active project on complete success; the main host blocks project replacement/engine switching while an asset decode is in flight.
 - Local-first/offline is the default; online features remain optional.
 
 ## Status
