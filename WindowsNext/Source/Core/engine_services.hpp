@@ -11,6 +11,8 @@ public:
  Registry& graphics(){return graphics_;}
  Registry& rendering(){return rendering_;}
  Registry& physics(){return physics_;}
+ Activation probe_graphics(settings::Graphics g)const{
+ switch(g){case settings::Graphics::DirectX12:return graphics_.probe(Backend::DirectX12);case settings::Graphics::Vulkan:return graphics_.probe(Backend::Vulkan);case settings::Graphics::OpenGL:return graphics_.probe(Backend::OpenGL);}return Activation::Invalid;}
  Activation select_graphics(settings::Graphics g){
  switch(g){case settings::Graphics::DirectX12:return graphics_.activate(Backend::DirectX12);case settings::Graphics::Vulkan:return graphics_.activate(Backend::Vulkan);case settings::Graphics::OpenGL:return graphics_.activate(Backend::OpenGL);}return Activation::Invalid;}
  Activation select_physics(settings::Physics p){
