@@ -31,6 +31,7 @@ public:
  ~AudioStreamPlayer(){stop();}
  bool start(const std::string& path){
   if(worker_.joinable()||!buffer_.valid()||!decoder_.open(path))return false;
+  if(decoder_.channels()!=buffer_.channels()){decoder_.close();return false;}
   sample_rate_=decoder_.sample_rate();buffer_.reset();stop_requested_.store(false,std::memory_order_release);
   try{worker_=std::thread([this]{run();});}
   catch(...){decoder_.close();sample_rate_=0;return false;}
