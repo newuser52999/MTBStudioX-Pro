@@ -26,7 +26,8 @@ int main(){
  pcm[0]=1.0f;if(!audio.submit(pcm.data(),512)||backend.last_sample<0.69f||backend.last_sample>0.71f)return 11;
  if(audio.configure("missing",format))return 6;
  audio.stop();if(backend.opened||backend.started||audio.status()!=AudioStatus::Stopped)return 7;
- if(audio.start())return 8;
+ if(!audio.start())return 8;
+ audio.stop();if(backend.opened||backend.started)return 12;
  AudioFormat bad;bad.sample_rate=1000;if(audio.configure("default",bad))return 9;
  AudioService absent;if(absent.available()||!absent.devices().empty()||absent.start())return 10;
  return 0;
