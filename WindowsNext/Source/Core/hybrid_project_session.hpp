@@ -4,6 +4,7 @@
 #include "stage_config.hpp"
 #include "stage_editor_runtime_bridge.hpp"
 #include "sim_make_character_model_import.hpp"
+#include "sprite_character_set.hpp"
 #include "sim_make_ai_policy.hpp"
 #include "media_timeline.hpp"
 #include "media_timeline_playback.hpp"
@@ -25,6 +26,7 @@ class HybridProjectSession {
  AudioBindingCatalog audio_bindings_;
  AssetBrowser asset_browser_;
  CharacterModelImport character_import_;
+ std::vector<mtb::sprites::CharacterAnimation> character_animations_;
  MediaTimeline media_timeline_;
  MediaTimelinePlayback media_playback_{&media_timeline_};
  MediaTimelineAudioSync media_audio_sync_;
@@ -86,6 +88,7 @@ public:
   setup_=setup;
   if(!engines_.select(setup.engine))return false;
   assets_=AssetCatalog{};
+  character_animations_.clear();
   audio_bindings_=AudioBindingCatalog{};
   media_timeline_=MediaTimeline{};
   media_playback_.bind(&media_timeline_);
@@ -118,6 +121,10 @@ public:
   return true;
  }
  bool register_character_glb(const std::vector<unsigned char>& bytes,const AssetRecord& record){return open_&&record.engine==setup_.engine&&character_import_.register_glb(bytes,record,assets_);}
+ bool add_character_animation(const mtb::sprites::CharacterAnimation& character){if(!open_||!character.binding.id||!character.binding.atlas||!character.binding.atlas->valid())return false;auto next=character_animations_;next.push_back(character);if(!mtb::sprites::unique_character_ids(next))return false;character_animations_.swap(next);return true;}
+ bool remove_character_animation(std::uint64_t id){if(!open_||!id)return false;auto it=std::find_if(character_animations_.begin(),character_animations_.end(),[id](const auto& item){return item.binding.id==id;});if(it==character_animations_.end())return false;character_animations_.erase(it);return true;}
+ bool update_character_animations(double delta){return open_&&mtb::sprites::update_characters(character_animations_,delta);}
+ const std::vector<mtb::sprites::CharacterAnimation>& character_animations()const{return character_animations_;}
  bool add_asset(const AssetRecord& asset) {
   if(!open_||asset.engine!=setup_.engine)return false;
   return assets_.add(asset);
