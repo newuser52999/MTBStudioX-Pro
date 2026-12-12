@@ -44,6 +44,11 @@ public:
  if(!upload_vertices(device.device(),batch,buffer_))return false;
  return present_sprites(viewport,device,pipeline_,buffer_,batch,cache_.textures(),cache_.slots(),monitor);
  }
+ bool remove_texture(Dx12Viewport& viewport,Dx12Device& device,std::uint64_t id){
+ if(!ready_||!viewport.frame_ready()||!device.active()||!cache_.contains(id))return false;
+ if(!viewport.clear_frame(device,false))return false;
+ return cache_.remove_after_fence(id);
+ }
  // Caller must confirm queue completion or device removal before reset.
  void reset_after_fence(){cache_.reset_after_fence();pipeline_={};buffer_={};ready_=false;}
 };
