@@ -30,15 +30,23 @@ public:
    if(desired.find(item.first)==desired.end())sink.hide(item.first);
   bool ok=true;
   const auto* timeline=playback.timeline();
+  std::unordered_map<std::uint64_t,std::uint64_t> next_active;
   for(const auto& item:desired){
-   if(active_.find(item.first)!=active_.end()&&playback.seek_revision()==last_seek_revision_)continue;
+   const auto found=active_.find(item.first);
+   if(found!=active_.end()&&playback.seek_revision()==last_seek_revision_){
+    next_active.emplace(item);continue;
+   }
    const auto* clip=timeline?timeline->find(item.first):nullptr;
    if(!clip){ok=false;continue;}
    MediaSubtitleCue cue{clip->id,clip->track_id,clip->start_ms,clip->end_ms(),&clip->text};
-   if(!sink.show(cue))ok=false;
+   if(sink.show(cue))next_active.emplace(item);
+   else{
+    ok=false;
+    if(found!=active_.end())next_active.emplace(*found);
+   }
   }
-  active_=std::move(desired);
-  last_seek_revision_=playback.seek_revision();
+  active_=std::move(next_active);
+  if(ok)last_seek_revision_=playback.seek_revision();
   return ok;
  }
  void hide_all(MediaSubtitleSink& sink)noexcept{
