@@ -9,6 +9,8 @@ static mtb::Dx12Device dx12;
 static mtb::EngineServices engines;
 #include <string>
 #include <chrono>
+#include "../Core/frame_history.hpp"
+static mtb::FrameHistory history;
 #include <psapi.h>
 #include "../Core/cpu_monitor.hpp"
 static mtb::CpuMonitor cpu_monitor;
@@ -36,6 +38,7 @@ static void refresh_status(){
  switch(resolve(preferences.compute,hardware)){case Compute::CPU:text+=L"CPU";break;case Compute::GPU:text+=L"GPU detected";break;case Compute::NPU:text+=L"NPU detected";break;default:text+=L"Unavailable";break;}
  text+=frame_ok?L" | DX12 preview presented":dx12.active()?L" | DX12 device only":L" | No active graphics device";
  if(frame_ok){text+=L" | FPS: "+std::to_wstring(static_cast<int>(fps))+L" | Frame ms: "+std::to_wstring(static_cast<int>(frame_ms));}
+ auto stats=history.stats();if(stats.count)text+=L" | Avg ms: "+std::to_wstring(stats.mean_ms);
  if(viewport.gpu_ms()>=0)text+=L" | GPU ms: "+std::to_wstring(viewport.gpu_ms());else text+=L" | GPU timing unavailable";
  DXGI_QUERY_VIDEO_MEMORY_INFO local{},shared{};
  if(dx12.memory(DXGI_MEMORY_SEGMENT_GROUP_LOCAL,local))text+=L"\nLocal GPU: "+std::to_wstring(local.CurrentUsage/1048576)+L"/"+std::to_wstring(local.Budget/1048576)+L" MiB";
@@ -87,6 +90,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   frame_ms=std::chrono::duration<double,std::milli>(end-start).count();
   if(!frame_ok){KillTimer(w,1);refresh_status();return 0;}
   if(!monitoring)return 0;
+  history.add(frame_ms);
   ++frames;double elapsed=std::chrono::duration<double>(end-sample_start).count();
   if(elapsed>=1.0){fps=frames/elapsed;frames=0;sample_start=end;refresh_status();}
   return 0;
@@ -94,7 +98,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_COMMAND&&LOWORD(a)==101&&HIWORD(a)==BN_CLICKED){
  monitoring=IsDlgButtonChecked(w,101)==BST_CHECKED;
  preferences.monitoring=monitoring;
- frames=0;fps=0;sample_start=std::chrono::steady_clock::now();refresh_status();return 0;
+ history.reset();frames=0;fps=0;sample_start=std::chrono::steady_clock::now();refresh_status();return 0;
  }
  if(m==WM_COMMAND && HIWORD(a)==CBN_SELCHANGE){
   using namespace mtb::settings;
