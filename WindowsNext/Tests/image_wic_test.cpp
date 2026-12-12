@@ -1,4 +1,5 @@
 #include "../Source/Core/image_wic.hpp"
+#include <iostream>
 int main(){
  if(FAILED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED)))return 1;
  int result=0;
@@ -16,5 +17,6 @@ int main(){
  if(!result&&(mtb::load_image(factory.Get(),path,dst)||dst.pixels!=src.pixels))result=7;
  }
  }
+ if(result)std::cerr<<"WIC roundtrip failure stage: "<<result<<"\n";
  CoUninitialize();return result;
 }
