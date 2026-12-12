@@ -11,6 +11,7 @@
 #include "../Core/stage_config.hpp"
 #include "../Core/asset_decode_queue.hpp"
 #include <codecvt>
+#include <stdexcept>
 #include <locale>
 #include "../Core/fighting_dynamic_hitboxes.hpp"
 #include "../Core/sdl_gamepads.hpp"
@@ -558,7 +559,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  stage_config.camera_x=stage_camera.x;stage_config.camera_y=stage_camera.y;stage_config.zoom=stage_zoom;
  wchar_t stage_file[32768]=L"stage.mtbStage";OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=w;dialog.lpstrFile=stage_file;dialog.nMaxFile=32768;dialog.lpstrFilter=L"MTB Stage\0*.mtbStage\0All files\0*.*\0";dialog.lpstrDefExt=L"mtbStage";dialog.Flags=OFN_OVERWRITEPROMPT|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST;if(!GetSaveFileNameW(&dialog))return 0;
 
- try{auto p=config_path();if(!p.empty()){std::filesystem::create_directories(p.parent_path());auto dest=std::filesystem::path(stage_file);auto tmp=dest;tmp+=L".tmp";std::wofstream out(tmp);out.imbue(std::locale(std::locale::classic(),new std::codecvt_utf8_utf16<wchar_t>));bool ok=mtb::stage::save_config(out,stage_config);out.close();if(ok&&out&&MoveFileExW(tmp.c_str(),dest.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))return 0;}}catch(...){}
+ try{auto p=config_path();if(!p.empty()){std::filesystem::create_directories(p.parent_path());auto dest=std::filesystem::path(stage_file);auto tmp=dest;tmp+=L".tmp";auto backup=dest;backup+=L".bak";std::wofstream out(tmp);out.imbue(std::locale(std::locale::classic(),new std::codecvt_utf8_utf16<wchar_t>));bool ok=mtb::stage::save_config(out,stage_config);out.close();if(ok&&out){if(std::filesystem::exists(dest)&&!CopyFileW(dest.c_str(),backup.c_str(),FALSE))throw std::runtime_error("stage backup failed");if(MoveFileExW(tmp.c_str(),dest.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))return 0;}}}catch(...){}
  MessageBoxW(w,L"Stage save failed.",L"Stage",MB_OK|MB_ICONWARNING);return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==197&&HIWORD(a)==BN_CLICKED){
@@ -566,6 +567,9 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  wchar_t stage_file[32768]{};OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=w;dialog.lpstrFile=stage_file;dialog.nMaxFile=32768;dialog.lpstrFilter=L"MTB Stage\0*.mtbStage\0All files\0*.*\0";dialog.Flags=OFN_FILEMUSTEXIST|OFN_NOCHANGEDIR;if(!GetOpenFileNameW(&dialog))return 0;
  mtb::stage::StageConfig next;bool loaded=false;
  try{auto p=config_path();if(!p.empty()){std::wifstream in{std::filesystem::path(stage_file)};in.imbue(std::locale(std::locale::classic(),new std::codecvt_utf8_utf16<wchar_t>));loaded=mtb::stage::load_config(in,next);}}catch(...){}
+ if(!loaded&&MessageBoxW(w,L"Stage load failed. Try the previous backup?",L"Stage recovery",MB_YESNO|MB_ICONWARNING)==IDYES){
+ try{auto backup=std::filesystem::path(stage_file);backup+=L".bak";std::wifstream in(backup);in.imbue(std::locale(std::locale::classic(),new std::codecvt_utf8_utf16<wchar_t>));loaded=mtb::stage::load_config(in,next);}catch(...){}
+ }
  if(!loaded){MessageBoxW(w,L"Stage configuration could not be loaded.",L"Stage",MB_OK|MB_ICONWARNING);return 0;}
  unsigned failures=0;
  for(unsigned slot=0;slot<64;++slot){const auto& entry=next.layers[slot];if(entry.path.empty())continue;
