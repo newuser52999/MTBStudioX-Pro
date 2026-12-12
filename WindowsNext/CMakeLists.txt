@@ -155,3 +155,8 @@ if(BUILD_TESTING)
  add_executable(fighting_hitboxes_test Tests/fighting_hitboxes_test.cpp)
  add_test(NAME fighting_hitboxes_test COMMAND fighting_hitboxes_test)
 endif()
+
+if(BUILD_TESTING)
+ add_executable(parallax_rig_test Tests/parallax_rig_test.cpp)
+ add_test(NAME parallax_rig_test COMMAND parallax_rig_test)
+endif()
