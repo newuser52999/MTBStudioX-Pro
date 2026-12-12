@@ -257,3 +257,8 @@ if(BUILD_TESTING AND WIN32)
  target_link_libraries(dx12_image_preview_test PRIVATE d3d12 dxgi d3dcompiler windowscodecs ole32)
  add_test(NAME dx12_image_preview_test COMMAND dx12_image_preview_test)
 endif()
+
+if(BUILD_TESTING)
+ add_executable(parallax_camera_test Tests/parallax_camera_test.cpp)
+ add_test(NAME parallax_camera_test COMMAND parallax_camera_test)
+endif()
