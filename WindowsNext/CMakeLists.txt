@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.21)
+project(MTBStudioXNext LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 17)
+add_executable(mtbstudiox_pro WIN32 Source/AppShell/main.cpp)
+target_compile_definitions(mtbstudiox_pro PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+target_link_libraries(mtbstudiox_pro PRIVATE user32 gdi32)
+set_target_properties(mtbstudiox_pro PROPERTIES OUTPUT_NAME "MTBStudioX Pro")
