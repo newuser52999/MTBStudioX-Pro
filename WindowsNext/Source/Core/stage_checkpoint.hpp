@@ -1,0 +1,30 @@
+#pragma once
+#include "stage_character_health.hpp"
+#include <cmath>
+#include <cstdint>
+#include <unordered_map>
+namespace mtb::stage {
+struct CheckpointState {uint64_t id=0;double x=0,y=0;bool active=false;};
+class StageCheckpointSystem {
+ std::unordered_map<uint64_t,CheckpointState> checkpoints_;
+ uint64_t active_id_=0;
+public:
+ bool add(uint64_t id,double x,double y){
+ if(!id||!std::isfinite(x)||!std::isfinite(y)||checkpoints_.count(id))return false;
+ checkpoints_.emplace(id,CheckpointState{id,x,y,false});return true;
+ }
+ bool activate(uint64_t id){
+ auto i=checkpoints_.find(id);if(i==checkpoints_.end())return false;
+ if(active_id_&&checkpoints_.count(active_id_))checkpoints_[active_id_].active=false;
+ active_id_=id;i->second.active=true;return true;
+ }
+ uint64_t active_id()const{return active_id_;}
+ bool active(CheckpointState& out)const{auto i=checkpoints_.find(active_id_);if(!active_id_||i==checkpoints_.end())return false;out=i->second;return true;}
+ bool respawn(PhysicsBridge& physics,CharacterHealth& health,uint64_t character_id){
+ CheckpointState point;if(!active(point)||!physics.set_character_position(character_id,point.x,point.y)||!physics.set_character_velocity(character_id,0,0))return false;
+ health.reset();return true;
+ }
+ bool remove(uint64_t id){auto i=checkpoints_.find(id);if(i==checkpoints_.end())return false;if(active_id_==id)active_id_=0;checkpoints_.erase(i);return true;}
+ size_t size()const{return checkpoints_.size();}
+};
+}
