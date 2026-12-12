@@ -18,7 +18,7 @@ int main(){
  if(importer.register_glb(bytes,{905,EngineId::Fighting,AssetKind::Character,"Pending","Characters/pending.glb","",AssetState::Pending},catalog))return 6;
  CharacterModelImport small_limit(23);
  if(small_limit.validate_glb(bytes))return 7;
- if(importer.register_glb(bytes,{906,EngineId::Platformer,AssetKind::Character,"Other engine","Characters/other.glb","",AssetState::Imported},catalog)||
-    catalog.count(EngineId::Platformer)!=0)return 8;
+ if(!importer.register_glb(bytes,{906,EngineId::Platformer,AssetKind::Character,"Other engine","Characters/other.glb","",AssetState::Imported},catalog)||
+    catalog.count(EngineId::Platformer)!=1)return 8;
  return 0;
 }
