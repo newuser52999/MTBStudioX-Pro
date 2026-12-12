@@ -22,8 +22,8 @@ class AudioCodecRegistry {
   {AudioCodec::Unknown,"Unknown","",CodecAvailability::Unsupported},
   {AudioCodec::WavPcm,"WAV PCM","wav",CodecAvailability::Available},
   {AudioCodec::WavFloat32,"WAV Float32","wav",CodecAvailability::Available},
-  {AudioCodec::Flac,"FLAC","flac",CodecAvailability::Unsupported},
-  {AudioCodec::OggVorbis,"Ogg Vorbis","ogg;oga",CodecAvailability::Unsupported},
+  {AudioCodec::Flac,"FLAC","flac",CodecAvailability::Available},
+  {AudioCodec::OggVorbis,"Ogg Vorbis","ogg;oga",CodecAvailability::Available},
   {AudioCodec::Mp3,"MP3","mp3",CodecAvailability::Unsupported},
   {AudioCodec::Aac,"AAC","aac;m4a;mp4",CodecAvailability::Unsupported}
  }};
