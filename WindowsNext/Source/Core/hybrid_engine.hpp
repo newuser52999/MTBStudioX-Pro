@@ -27,6 +27,8 @@ class HybridEngine {
  audio::AudioService audio_;
  audio::AudioMixer audio_mixer_;
  audio::AudioEventRouter audio_events_{&audio_mixer_};
+ std::array<audio::DecodedWav,static_cast<std::size_t>(audio::SoundEvent::Count)> audio_assets_{};
+ std::vector<float> audio_render_buffer_;
  settings::Preferences preferences_{};
  bool graphics_started_=false;
  bool renderer_started_=false;
@@ -55,6 +57,32 @@ public:
  audio::AudioService& audio(){return audio_;}
  audio::AudioMixer& audio_mixer(){return audio_mixer_;}
  audio::AudioEventRouter& audio_events(){return audio_events_;}
+ bool load_sound_event(audio::SpecialistAudioEngine engine,audio::SoundEvent event,const std::vector<std::uint8_t>& bytes,float gain=1.0f){
+  const auto index=static_cast<std::size_t>(event);
+  if(index>=audio_assets_.size())return false;
+  audio::DecodedWav decoded;
+  if(!audio::decode_wav(bytes,decoded)||decoded.format.channels>2)return false;
+  audio_assets_[index]=std::move(decoded);
+  const auto& asset=audio_assets_[index];
+  return audio_events_.bind(engine,event,{asset.samples.data(),asset.samples.size()/asset.format.channels,asset.format.sample_rate,asset.format.channels},gain);
+ }
+ audio::AudioVoiceHandle play_sound_event(audio::SpecialistAudioEngine engine,audio::SoundEvent event,float gain=1.0f,float pan=0.0f){
+  return audio_events_.trigger(engine,event,gain,pan);
+ }
+ bool configure_audio_output(const std::string& id,const audio::AudioFormat& format){
+  if(!audio_.configure(id,format))return false;
+  try{audio_render_buffer_.assign(std::size_t(format.frames_per_buffer)*format.channels,0.0f);}
+  catch(...){audio_.stop();audio_render_buffer_.clear();return false;}
+  return true;
+ }
+ bool start_audio(){return audio_.start();}
+ void stop_audio(){audio_.stop();audio_mixer_.stop_all();}
+ bool render_audio_block(){
+  if(audio_.status()!=audio::AudioStatus::Running||audio_render_buffer_.empty())return false;
+  const auto& format=audio_.format();
+  if(!audio_mixer_.mix(audio_render_buffer_.data(),format.frames_per_buffer,format.sample_rate,format.channels))return false;
+  return audio_.submit(audio_render_buffer_.data(),format.frames_per_buffer);
+ }
  bool mix_audio(float* output,std::size_t frames,unsigned sample_rate,unsigned channels){return audio_mixer_.mix(output,frames,sample_rate,channels);}
  const audio::AudioService& audio()const{return audio_;}
  void set_audio_backend(audio::AudioBackend* backend){audio_.set_backend(backend);}
