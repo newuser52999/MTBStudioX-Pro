@@ -375,10 +375,10 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Export CSV",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,480,170,120,24,w,reinterpret_cast<HMENU>(103),nullptr,nullptr);
  status_label=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,250,600,55,w,nullptr,nullptr,nullptr);
  hybrid_engine.set_audio_backend(&wasapi_audio_backend);
-  audio_event_control=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,330,280,220,220,w,reinterpret_cast<HMENU>(172),nullptr,nullptr);
+  audio_event_control=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,330,280,170,220,w,reinterpret_cast<HMENU>(172),nullptr,nullptr);
   for(const wchar_t* event_name:{L"Fighting strike",L"Fighting finisher",L"Fighting stage hazard",L"Platformer jump",L"Platformer land",L"Platformer collect",L"Horror door",L"Horror threat",L"Horror ambience",L"SIM MAKE transit",L"SIM MAKE construction",L"SIM MAKE alert",L"UI confirm",L"UI cancel"})SendMessageW(audio_event_control,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(event_name));
   SendMessageW(audio_event_control,CB_SETCURSEL,0,0);
-  CreateWindowW(L"BUTTON",L"Import WAV sound",WS_CHILD|WS_VISIBLE,560,280,130,24,w,reinterpret_cast<HMENU>(171),nullptr,nullptr);
+  CreateWindowW(L"BUTTON",L"Import WAV sound",WS_CHILD|WS_VISIBLE,510,280,130,24,w,reinterpret_cast<HMENU>(171),nullptr,nullptr);
  audio_device_control=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,280,300,160,w,reinterpret_cast<HMENU>(170),nullptr,nullptr);
  {
   const auto devices=hybrid_engine.audio().devices();
