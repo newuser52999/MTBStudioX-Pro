@@ -4,7 +4,6 @@ on:
   push:
     paths:
       - 'WindowsNext/**'
-      - 'integrations/UpscaleRegistry/**'
       - '.github/workflows/windows-next.yml'
 permissions:
   contents: read
