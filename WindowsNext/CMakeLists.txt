@@ -42,12 +42,12 @@ endif()
 
 if(BUILD_TESTING)
  add_executable(upscale_runtime_test Tests/upscale_runtime_test.cpp)
- add_test(NAME upscale_runtime_test COMMAND upscale_runtime_test parallax_camera_test parallax_rig_test image_fit_test)
+ add_test(NAME upscale_runtime_test COMMAND upscale_runtime_test)
 endif()
 
 # Keep assertion-based regression checks enabled in Release builds.
 if(BUILD_TESTING)
- foreach(t settings_test backend_registry_test engine_services_test upscale_selection_test cpu_upscale_test upscale_runtime_test)
+ foreach(t settings_test backend_registry_test engine_services_test upscale_selection_test cpu_upscale_test upscale_runtime_test parallax_camera_test parallax_rig_test image_fit_test)
   if(MSVC)
    target_compile_options(${t} PRIVATE /UNDEBUG)
   else()
