@@ -32,9 +32,18 @@ public:
   return true;
  }
  bool select_engine(EngineId engine) {
-  if(!open_||!engines_.descriptor(engine))return false;
-  setup_.engine=engine;
-  return engines_.select(engine);
+  if(!open_)return false;
+  const auto* descriptor=engines_.descriptor(engine);
+  if(!descriptor)return false;
+  ProjectSetup candidate=setup_;
+  candidate.engine=engine;
+  if(!descriptor->supports_physics_provider)
+   candidate.physics=mtb::stage::PhysicsProvider::None;
+  else if(candidate.physics==mtb::stage::PhysicsProvider::None)
+   candidate.physics=mtb::stage::PhysicsProvider::MTBX;
+  if(!engines_.validate(candidate)||!engines_.select(engine))return false;
+  setup_=candidate;
+  return true;
  }
  bool add_asset(const AssetRecord& asset) {
   if(!open_||asset.engine!=setup_.engine)return false;
