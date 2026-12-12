@@ -211,6 +211,9 @@ static void refresh_calibration(HWND w){
 }
 static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_CREATE){
+ HWND team_format=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,1270,110,140,w,reinterpret_cast<HMENU>(144),nullptr,nullptr);
+ for(const wchar_t* n:{L"1v1",L"3v3",L"6v6"})SendMessageW(team_format,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(n));SendMessageW(team_format,CB_SETCURSEL,0,0);
+ CreateWindowW(L"BUTTON",L"Auto replacement",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,140,1270,170,24,w,reinterpret_cast<HMENU>(145),nullptr,nullptr);CheckDlgButton(w,145,BST_CHECKED);
  CreateWindowW(L"BUTTON",L"Fighting test",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,20,1240,140,24,w,reinterpret_cast<HMENU>(142),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Fighting preview inactive",WS_CHILD|WS_VISIBLE,165,1240,400,24,w,reinterpret_cast<HMENU>(143),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Controller test: waiting",WS_CHILD|WS_VISIBLE,20,1190,550,48,w,reinterpret_cast<HMENU>(141),nullptr,nullptr);
@@ -541,7 +544,8 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_CLOSE&&resizing){MessageBoxW(w,L"Please wait for processing to finish.",L"MTB LSR",MB_OK);return 0;}
  if(m==WM_COMMAND&&LOWORD(a)==142&&HIWORD(a)==BN_CLICKED){
  fighting_preview_active=IsDlgButtonChecked(w,142)==BST_CHECKED;
- if(fighting_preview_active){fighting_preview={};fighting_preview.reset(mtb::fighting::TeamSize::Solo);fighting_preview_frame=0;for(unsigned team=1;team<=2;++team){mtb::fighting::InputCommand c;c.steps.push_back({0x1000,0,1,0,false});fighting_preview.add_command(team,{1,1,c});fighting_preview.add_move(team,{1,20,3,8});}}
+ if(fighting_preview_active){fighting_preview={};auto format=SendDlgItemMessageW(w,144,CB_GETCURSEL,0,0);fighting_preview.reset(format==2?mtb::fighting::TeamSize::Six:format==1?mtb::fighting::TeamSize::Trio:mtb::fighting::TeamSize::Solo,1000,IsDlgButtonChecked(w,145)==BST_CHECKED);fighting_preview_frame=0;for(unsigned team=1;team<=2;++team){mtb::fighting::InputCommand c;c.steps.push_back({0x1000,0,1,0,false});fighting_preview.add_command(team,{1,1,c});fighting_preview.add_move(team,{1,20,3,8});}}
+ EnableWindow(GetDlgItem(w,144),!fighting_preview_active);EnableWindow(GetDlgItem(w,145),!fighting_preview_active);
  SetDlgItemTextW(w,143,fighting_preview_active?L"Fighting test ready":L"Fighting preview inactive");return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==135&&HIWORD(a)==CBN_SELCHANGE){refresh_calibration(w);return 0;}
