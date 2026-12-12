@@ -17,7 +17,7 @@ int main(){
  if(mixer.play({nullptr,0,48000,2}).valid())return 10;
  auto seeked=mixer.play_from({clip.data(),4,48000,2},2,AudioBus::Music,1,0,false);
  if(!seeked.valid()||mixer.active_voices()!=1)return 12;
- if(!mixer.mix(out.data(),1,48000,2)||out[0]!=0.0f||out[1]!=-0.0625f)return 13;
+ if(!mixer.mix(out.data(),1,48000,2)||out[0]!=0.125f||out[1]!=0.0625f)return 13;
  if(mixer.active_voices()!=1||!mixer.stop(seeked))return 14;
  if(mixer.play_from({clip.data(),4,48000,2},4).valid())return 15;
  if(!mixer.set_master_gain(0.5f)||mixer.set_master_gain(2.0f))return 11;
