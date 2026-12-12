@@ -66,6 +66,7 @@ static std::vector<mtb::sprites::CharacterAnimation> preview_characters;
 static bool character_mode=false;
 static bool character_playing=true;
 static double character_speed=1.0;
+static bool character_loop=true;
 static auto character_tick=std::chrono::steady_clock::now();
 static mtb::Dx12ResizePipeline resize_pipeline;
 static HWND viewport_window=nullptr;
@@ -208,6 +209,8 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  HWND speed_control=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,310,255,110,160,w,reinterpret_cast<HMENU>(119),nullptr,nullptr);
  for(auto label:{L"0.25x",L"0.5x",L"1x",L"2x",L"4x"})SendMessageW(speed_control,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
  SendMessageW(speed_control,CB_SETCURSEL,2,0);
+ CreateWindowW(L"BUTTON",L"Loop",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,435,255,100,25,w,reinterpret_cast<HMENU>(120),nullptr,nullptr);
+ CheckDlgButton(w,120,BST_CHECKED);
  CreateWindowW(L"BUTTON",L"Retry renderer",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,440,285,160,26,w,reinterpret_cast<HMENU>(111),nullptr,nullptr);
  image_preview=CreateWindowW(L"MTBImagePreview",L"",WS_CHILD|WS_VISIBLE|WS_BORDER,20,745,580,180,w,nullptr,GetModuleHandleW(nullptr),nullptr);
  resolution_control=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,705,180,220,w,reinterpret_cast<HMENU>(106),nullptr,nullptr);
@@ -223,6 +226,11 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Import image",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,280,665,150,28,w,reinterpret_cast<HMENU>(105),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Test selected upscaler",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,20,665,240,28,w,reinterpret_cast<HMENU>(104),nullptr,nullptr);
  return 0;}
+ if(m==WM_COMMAND&&LOWORD(a)==120&&HIWORD(a)==BN_CLICKED){
+  character_loop=IsDlgButtonChecked(w,120)==BST_CHECKED;
+  for(auto& c:preview_characters)c.playback.set_loop(character_loop);
+  return 0;
+ }
  if(m==WM_COMMAND&&LOWORD(a)==119&&HIWORD(a)==CBN_SELCHANGE){
   const auto i=SendDlgItemMessageW(w,119,CB_GETCURSEL,0,0);const double speeds[]={0.25,0.5,1.0,2.0,4.0};
   if(i>=0&&i<5){character_speed=speeds[i];for(auto& c:preview_characters)c.playback.set_speed(character_speed);character_tick=std::chrono::steady_clock::now();}return 0;
@@ -243,7 +251,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
    if(!c_ok||!r_ok||!t_ok||!mtb::sprites::grid_atlas(imported_image.width,imported_image.height,columns,rows,duration,preview_atlas)){CheckDlgButton(w,112,BST_UNCHECKED);MessageBoxW(w,L"Enter a valid sprite grid and frame duration. Image dimensions must divide evenly.",L"Character preview",MB_OK);return 0;}
    character_scene={};preview_characters.clear();
    mtb::sprites::AnimationSet set{&preview_atlas,&preview_atlas,&preview_atlas,&preview_atlas};
-   preview_characters.push_back({{1,nullptr,0,0},set});preview_characters.back().playback.set_speed(character_speed);character_playing=true;character_tick=std::chrono::steady_clock::now();
+   preview_characters.push_back({{1,nullptr,0,0},set});preview_characters.back().playback.set_speed(character_speed);preview_characters.back().playback.set_loop(character_loop);character_playing=true;character_tick=std::chrono::steady_clock::now();
    if(character_scene.add({1,{20,20,200.0*preview_atlas.frames[0].width/(std::max)(preview_atlas.frames[0].width,preview_atlas.frames[0].height),200.0*preview_atlas.frames[0].height/(std::max)(preview_atlas.frames[0].width,preview_atlas.frames[0].height)},0.5})&&character_preview.start(dx12,1)&&character_preview.add_texture(viewport,dx12,1,imported_image))character_mode=true;
    else {CheckDlgButton(w,112,BST_UNCHECKED);if(!viewport.frame_ready())frame_ok=false;}
   }
