@@ -185,7 +185,9 @@ static bool custom_registered=false;
 static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_CREATE){
 #ifdef MTB_ENABLE_SDL3
- sdl_devices.start();
+ if(sdl_devices.start()){
+ try {auto p=config_path();if(!p.empty()){std::ifstream mappings(p.parent_path()/L"gamecontrollerdb.txt");if(mappings)sdl_devices.load_mappings(mappings);}}catch(...){}
+ }
 #endif
  for(unsigned i=0;i<4;++i){
  int x=20+140*i;
