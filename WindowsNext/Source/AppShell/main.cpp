@@ -10,6 +10,8 @@ static mtb::EngineServices engines;
 #include <string>
 #include <chrono>
 #include <psapi.h>
+#include "../Core/cpu_monitor.hpp"
+static mtb::CpuMonitor cpu_monitor;
 static unsigned frames=0;
 static auto sample_start=std::chrono::steady_clock::now();
 static double fps=0,frame_ms=0;
@@ -39,6 +41,8 @@ static void refresh_status(){
  if(dx12.memory(DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL,shared))text+=L" | Non-local GPU: "+std::to_wstring(shared.CurrentUsage/1048576)+L" MiB";
  PROCESS_MEMORY_COUNTERS pm{};pm.cb=sizeof(pm);
  if(GetProcessMemoryInfo(GetCurrentProcess(),&pm,sizeof(pm)))text+=L" | RAM: "+std::to_wstring(pm.WorkingSetSize/1048576)+L" MiB";
+ const double cpu=cpu_monitor.sample();
+ if(cpu>=0)text+=L" | CPU: "+std::to_wstring(static_cast<int>(cpu))+L"%";else text+=L" | CPU: unavailable";
  if(status_label)SetWindowTextW(status_label,text.c_str());
 }
 static HWND combo(HWND w,int y,const wchar_t* label,const wchar_t* const* values,int count){
