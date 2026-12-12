@@ -183,6 +183,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  refresh_status();
  CreateWindowW(L"STATIC",L"Graphics selection applies on restart; other engines pending.",WS_CHILD|WS_VISIBLE,20,190,380,35,w,nullptr,nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Ray tracing status",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,410,195,190,26,w,reinterpret_cast<HMENU>(110),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Retry renderer",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,440,285,160,26,w,reinterpret_cast<HMENU>(111),nullptr,nullptr);
  image_preview=CreateWindowW(L"MTBImagePreview",L"",WS_CHILD|WS_VISIBLE|WS_BORDER,20,745,580,180,w,nullptr,GetModuleHandleW(nullptr),nullptr);
  resolution_control=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,705,180,220,w,reinterpret_cast<HMENU>(106),nullptr,nullptr);
  for(auto label:{L"720p",L"1080p",L"1440p",L"4K",L"8K",L"10K",L"12K",L"Custom"})SendMessageW(resolution_control,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
@@ -197,6 +198,25 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Import image",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,280,665,150,28,w,reinterpret_cast<HMENU>(105),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Test selected upscaler",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,20,665,240,28,w,reinterpret_cast<HMENU>(104),nullptr,nullptr);
  return 0;}
+ if(m==WM_COMMAND&&LOWORD(a)==111&&HIWORD(a)==BN_CLICKED){
+ if(resizing){MessageBoxW(w,L"Wait for image processing to finish.",L"Renderer recovery",MB_OK);return 0;}
+ if(dx12.device()&&SUCCEEDED(dx12.health())){
+  MessageBoxW(w,L"Device still healthy. Restart the application if preview has stopped.",L"Renderer recovery",MB_OK);return 0;
+ }
+ KillTimer(w,1);frame_ok=false;
+ viewport.stop();resize_pipeline.stop();
+ if(!engines.graphics().deactivate()){refresh_status();MessageBoxW(w,L"Renderer shutdown failed.",L"Renderer recovery",MB_OK);return 0;}
+ engines.select_graphics(preferences.graphics);
+ if(dx12.active()){
+  start_resize_pipeline();
+  if(viewport_window&&viewport.start(dx12,viewport_window,580,240))frame_ok=viewport.clear_frame(dx12,monitoring);
+ }
+ history.reset();cpu_monitor.reset();frames=0;fps=0;sample_start=std::chrono::steady_clock::now();
+ if(frame_ok)SetTimer(w,1,16,nullptr);
+ refresh_status();if(graph_window)InvalidateRect(graph_window,nullptr,FALSE);
+ MessageBoxW(w,frame_ok?L"Preview restored.":L"Preview unavailable; check renderer selection or restart the application.",L"Renderer recovery",MB_OK);
+ return 0;
+ }
  if(m==WM_COMMAND&&LOWORD(a)==110&&HIWORD(a)==BN_CLICKED){
  mtb::lsr::GraphicsDiagnostics d;
  if(dx12.active()){
