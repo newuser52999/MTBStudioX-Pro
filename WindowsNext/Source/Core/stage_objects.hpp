@@ -20,7 +20,7 @@ public:
  objects_.push_back(o);return true;
  }
  bool remove(uint64_t id){auto i=std::find_if(objects_.begin(),objects_.end(),[id](const auto& o){return o.visual.id==id;});if(i==objects_.end())return false;objects_.erase(i);return true;}
- bool set_enabled(uint64_t id,bool enabled){for(auto& o:objects_)if(o.visual.id==id){o.enabled=enabled;return true;}return false;}
+ bool set_enabled(uint64_t id,bool enabled){for(auto& o:objects_)if(o.visual.id==id){if(enabled&&!o.health)return false;o.enabled=enabled;return true;}return false;}
  bool move(uint64_t id,double x,double y){if(!std::isfinite(x)||!std::isfinite(y))return false;for(auto& o:objects_)if(o.visual.id==id){o.visual.bounds.x=x;o.visual.bounds.y=y;return true;}return false;}
  scene2d::Scene scene()const{scene2d::Scene result;for(const auto& o:objects_)if(o.enabled&&!o.carrier)result.add(o.visual);return result;}
  std::vector<uint64_t> query(const scene2d::Bounds& bounds,ObjectKind kind)const{std::vector<uint64_t> result;for(const auto& o:objects_)if(o.enabled&&!o.carrier&&o.kind==kind&&o.visual.bounds.intersects(bounds))result.push_back(o.visual.id);return result;}
@@ -36,6 +36,18 @@ public:
  if(!std::isfinite(dt)||dt<0||dt>0.25)return false;
  for(const auto& o:objects_)if(o.enabled&&!o.carrier&&o.kind==ObjectKind::Pickup)if(!std::isfinite(o.visual.bounds.x+o.vx*dt)||!std::isfinite(o.visual.bounds.y+o.vy*dt))return false;
  for(auto& o:objects_)if(o.enabled&&!o.carrier&&o.kind==ObjectKind::Pickup){o.visual.bounds.x+=o.vx*dt;o.visual.bounds.y+=o.vy*dt;}return true;
+ }
+ bool damage(uint64_t id,unsigned amount,bool& destroyed){
+ destroyed=false;if(!amount)return false;
+ for(auto& o:objects_)if(o.visual.id==id&&o.enabled&&o.health&&o.kind==ObjectKind::Destructible){
+ if(amount>=o.health){o.health=0;o.enabled=false;destroyed=true;}else o.health-=amount;return true;
+ }return false;
+ }
+ bool impact(uint64_t projectile,uint64_t target,unsigned amount,bool& destroyed){
+ destroyed=false;const auto* p=find(projectile);const auto* t=find(target);
+ if(!p||!t||!p->enabled||p->carrier||p->kind!=ObjectKind::Pickup||(p->vx==0&&p->vy==0)||!p->visual.bounds.intersects(t->visual.bounds))return false;
+ if(!damage(target,amount,destroyed))return false;
+ for(auto& o:objects_)if(o.visual.id==projectile){o.vx=o.vy=0;break;}return true;
  }
  size_t size()const{return objects_.size();}
 };
