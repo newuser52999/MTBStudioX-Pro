@@ -450,6 +450,15 @@ if(BUILD_TESTING)
  add_test(NAME fighting_roster_config_test COMMAND fighting_roster_config_test)
 endif()
 
+if(BUILD_TESTING)
+ find_package(Threads REQUIRED)
+ add_executable(asset_decode_queue_test Tests/asset_decode_queue_test.cpp)
+ target_compile_features(asset_decode_queue_test PRIVATE cxx_std_17)
+ target_link_libraries(asset_decode_queue_test PRIVATE Threads::Threads)
+ add_test(NAME asset_decode_queue_test COMMAND asset_decode_queue_test)
+ set_tests_properties(asset_decode_queue_test PROPERTIES TIMEOUT 15)
+endif()
+
 # Keep assertion-based regression checks enabled in Release builds.
 if(BUILD_TESTING)
  foreach(t settings_test backend_registry_test engine_services_test upscale_selection_test cpu_upscale_test upscale_runtime_test parallax_camera_test parallax_rig_test image_fit_test sprite_animation_controller_test sprite_animation_binding_test sprite_character_set_test)
