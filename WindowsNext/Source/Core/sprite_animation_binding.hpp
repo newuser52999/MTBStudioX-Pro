@@ -15,4 +15,16 @@ inline bool update_character_animation(SpriteBinding& binding,const AnimationSet
  if(!bind_animation_state(binding,set,controller,facing,playback))return false;
  return advance_binding(binding,playback,delta);
 }
+inline bool tick_attack_completion(SpriteBinding& binding,const AnimationSet& set,AnimationController& controller,Playback& playback,bool moving,bool running,unsigned facing,double delta,bool& completed){
+ completed=false;
+ if(!std::isfinite(delta)||delta<0)return false;
+ auto b=binding;auto c=controller;auto p=playback;
+ if(c.attack_active())p.set_loop(false);
+ if(!update_character_animation(b,set,c,p,moving,running,facing,delta))return false;
+ if(c.attack_active()&&!p.playing()){
+  std::uint64_t duration=0;for(const auto& f:b.atlas->frames)if(f.facing==b.facing)duration+=f.duration_ms;
+  if(p.time_ms()>=duration){c.finish_attack(moving,running);p.stop();p.set_loop(true);if(!bind_animation_state(b,set,c,facing,p))return false;p.play();if(!advance_binding(b,p,0))return false;completed=true;}
+ }
+ binding=b;controller=c;playback=p;return true;
+}
 }
