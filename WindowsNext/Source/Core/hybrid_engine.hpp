@@ -3,6 +3,8 @@
 #include "hybrid_project_session.hpp"
 #include "hybrid_asset_pipeline.hpp"
 #include "hybrid_project_persistence.hpp"
+#include "hybrid_project_files.hpp"
+#include <filesystem>
 #include <istream>
 #include <ostream>
 #include <cstdint>
@@ -47,6 +49,15 @@ public:
  bool load_project(std::istream& in) {
   if(asset_imports_.busy())return false;
   return sim_make::load_project(in,project_);
+ }
+ bool save_project_file(const std::filesystem::path& path,unsigned backups=3)const {
+  if(asset_imports_.busy())return false;
+  return sim_make::save_project_file(path,project_,backups);
+ }
+ bool load_project_file(const std::filesystem::path& path,
+                        std::uintmax_t max_bytes=64ull*1024ull*1024ull) {
+  if(asset_imports_.busy())return false;
+  return sim_make::load_project_file(path,project_,max_bytes);
  }
  const settings::Preferences& preferences()const{return preferences_;}
  bool running()const{return graphics_started_;}
