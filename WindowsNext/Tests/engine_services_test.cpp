@@ -1,0 +1,2 @@
+#include "../Source/Core/engine_services.hpp"
+int main(){using namespace mtb;EngineServices e;auto yes=[](){return true;};auto stop=[](){};e.graphics().add(Backend::DirectX12,yes,yes,stop);e.physics().add(Backend::MTBX2,yes,yes,stop);e.rendering().add(Backend::MTBLSR,yes,yes,stop);if(e.select_graphics(settings::Graphics::DirectX12)!=Activation::Active||e.select_physics(settings::Physics::MTBX2)!=Activation::Active||e.select_lsr()!=Activation::Active)return 1;return e.shutdown()?0:2;}
