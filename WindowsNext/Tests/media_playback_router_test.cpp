@@ -27,6 +27,7 @@ int main(){
  vlc.accept=true;vlc.ready=false;
  if(router.select(ProviderKind::LibVlc))return 8;
  if(router.selected()!=ProviderKind::LibVlc)return 9;
+ router.set_fallback_enabled(true);
  r=router.play("fallback.wav");
  if(!r.played||!r.used_fallback||r.provider!=ProviderKind::Native)return 10;
  router.stop();
