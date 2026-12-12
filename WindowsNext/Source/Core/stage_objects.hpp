@@ -8,7 +8,7 @@ struct InteractiveObject {
  unsigned health=100;
  bool enabled=true;
  uint64_t carrier=0;
- double vx=0,vy=0;unsigned impact_damage=25;
+ double vx=0,vy=0,previous_x=0,previous_y=0;unsigned impact_damage=25;
  double start_x=0,start_y=0,end_x=0,end_y=0,speed=0,progress=0;bool returning=false;
  bool locked=false,open=false;uint64_t required_key=0;double door_progress=0,door_speed=2;
  double damage_per_second=0,active_period=0,inactive_period=0,phase=0;bool hazard_enabled=true;
@@ -51,6 +51,17 @@ public:
  }return false;
  }
  bool set_impact_damage(uint64_t id,unsigned damage){if(!damage||damage>100000)return false;for(auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Pickup){o.impact_damage=damage;return true;}return false;}
+ bool swept_impact(uint64_t projectile,uint64_t target,unsigned amount,bool& destroyed){
+ destroyed=false;auto* p=[&]()->InteractiveObject*{for(auto& o:objects_)if(o.visual.id==projectile)return &o;return nullptr;}();const auto* t=find(target);
+ if(!p||!t||!p->enabled||p->carrier||p->kind!=ObjectKind::Pickup||!p->visual.collidable||!t->enabled||!t->visual.collidable||t->kind!=ObjectKind::Destructible||!amount||p->previous_x==p->visual.bounds.x&&p->previous_y==p->visual.bounds.y)return impact(projectile,target,amount,destroyed);
+ const double dx=p->visual.bounds.x-p->previous_x,dy=p->visual.bounds.y-p->previous_y;
+ const double minx=t->visual.bounds.x-p->visual.bounds.width,maxx=t->visual.bounds.x+t->visual.bounds.width;
+ const double miny=t->visual.bounds.y-p->visual.bounds.height,maxy=t->visual.bounds.y+t->visual.bounds.height;
+ double enter=0,leave=1;
+ auto slab=[&](double origin,double delta,double lo,double hi){if(std::abs(delta)<1e-12)return origin>=lo&&origin<=hi;double a=(lo-origin)/delta,b=(hi-origin)/delta;if(a>b)std::swap(a,b);enter=std::max(enter,a);leave=std::min(leave,b);return enter<=leave;};
+ if(!slab(p->previous_x,dx,minx,maxx)||!slab(p->previous_y,dy,miny,maxy)||leave<0||enter>1)return false;
+ if(!damage(target,amount,destroyed))return false;p->vx=p->vy=0;return true;
+ }
  bool impact(uint64_t projectile,uint64_t target,unsigned amount,bool& destroyed){
  destroyed=false;const auto* p=find(projectile);const auto* t=find(target);
  if(!p||!t||!p->enabled||p->carrier||p->kind!=ObjectKind::Pickup||(p->vx==0&&p->vy==0)||!p->visual.bounds.intersects(t->visual.bounds))return false;
@@ -61,7 +72,7 @@ public:
  std::vector<uint64_t> projectiles,targets;
  for(const auto& o:objects_)if(o.enabled&&!o.carrier&&o.kind==ObjectKind::Pickup&&(o.vx!=0||o.vy!=0))projectiles.push_back(o.visual.id);
  for(const auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Destructible&&o.visual.collidable)targets.push_back(o.visual.id);
- unsigned hits=0;for(auto projectile:projectiles)for(auto target:targets){bool destroyed=false;const auto* p=find(projectile);if(!p||p->vx==0&&p->vy==0)break;if(impact(projectile,target,p->impact_damage,destroyed)){++hits;break;}}
+ unsigned hits=0;for(auto projectile:projectiles)for(auto target:targets){bool destroyed=false;const auto* p=find(projectile);if(!p||p->vx==0&&p->vy==0)break;if(swept_impact(projectile,target,p->impact_damage,destroyed)){++hits;break;}}
  return hits;
  }
  bool configure_platform(uint64_t id,double sx,double sy,double ex,double ey,double speed,bool returning){
