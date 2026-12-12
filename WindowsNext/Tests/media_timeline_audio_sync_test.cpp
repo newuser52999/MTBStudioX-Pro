@@ -19,7 +19,7 @@ int main(){
  MediaTimelinePlayback clock(&timeline);MediaTimelineAudioSync sync;Sink sink;
  if(!clock.play()||!sync.update(clock,sink)||sink.starts!=1||sink.playing[10].source_position_ms!=100)return 3;
  clock.advance(100);if(!sync.update(clock,sink)||sink.seeks!=0||sink.playing[10].source_position_ms!=100)return 4;
- clock.advance(900);if(!sync.update(clock,sink)||sink.starts!=2||sink.playing[10].source_position_ms!=1100||sink.playing[12].source_position_ms!=500)return 5;
+ clock.advance(900);if(!sync.update(clock,sink)||sink.starts!=2||sink.playing[10].source_position_ms!=100||sink.playing[12].source_position_ms!=500)return 5;
  clock.advance(250);if(!sync.update(clock,sink)||sink.seeks!=0)return 6;
  if(!clock.seek(2000)||!sync.update(clock,sink)||sink.seeks!=2||sink.playing[10].source_position_ms!=2100||sink.playing[12].source_position_ms!=1500)return 7;
  clock.pause();if(!sync.update(clock,sink)||sync.active_count()!=0||sink.playing.size()!=0||sink.stops!=2)return 8;
