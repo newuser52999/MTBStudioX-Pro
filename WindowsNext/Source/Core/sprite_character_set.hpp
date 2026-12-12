@@ -13,6 +13,22 @@ struct CharacterAnimation {
  unsigned facing=0;
  bool attack_completed=false;
 };
+enum class CharacterAnimationSlot : std::uint8_t { Idle, Walk, Run, Attack };
+inline bool bind_imported_character_animation(const sim_make::AssetCatalog& catalog,
+ sim_make::EngineId engine,std::uint64_t asset_id,CharacterAnimationSlot slot,
+ const Atlas& atlas,AnimationSet& output){
+ const auto* asset=catalog.find(asset_id);
+ if(!asset||asset->engine!=engine||asset->kind!=sim_make::AssetKind::Animation||
+    asset->state!=sim_make::AssetState::Imported||!atlas.valid())return false;
+ switch(slot){
+  case CharacterAnimationSlot::Idle:output.idle=&atlas;break;
+  case CharacterAnimationSlot::Walk:output.walk=&atlas;break;
+  case CharacterAnimationSlot::Run:output.run=&atlas;break;
+  case CharacterAnimationSlot::Attack:output.attack=&atlas;break;
+  default:return false;
+ }
+ return true;
+}
 inline bool bind_imported_character_texture(const sim_make::AssetCatalog& catalog,
  sim_make::EngineId engine,std::uint64_t asset_id,std::uint64_t scene_object_id,
  std::uint64_t texture_id,std::uint32_t width,std::uint32_t height,TextureBinding& output){
