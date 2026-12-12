@@ -9,7 +9,7 @@ int main(){
     !timeline.add({11,2,2,MediaClipKind::Audio,500,0,4500,{}},assets)||
     !timeline.add({12,3,0,MediaClipKind::Subtitle,1000,0,2000,"Hello"},assets))return 2;
  MediaTimelinePlayback clock(&timeline);
- if(clock.play()||clock.duration_ms()!=5000||clock.position_ms()!=0)return 3;
+ if(!clock.play()||clock.duration_ms()!=5000||clock.position_ms()!=0)return 3;
  if(!clock.seek(500)||!clock.play())return 4;
  auto active=clock.active_clips();
  if(active.size()!=2||active[0]->id!=10||active[1]->id!=11)return 5;
