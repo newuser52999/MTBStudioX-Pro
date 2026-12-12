@@ -11,3 +11,8 @@ if(BUILD_TESTING)
  add_executable(settings_test Tests/settings_test.cpp)
  add_test(NAME settings_test COMMAND settings_test)
 endif()
+
+if(BUILD_TESTING)
+ add_executable(backend_registry_test Tests/backend_registry_test.cpp)
+ add_test(NAME backend_registry_test COMMAND backend_registry_test)
+endif()
