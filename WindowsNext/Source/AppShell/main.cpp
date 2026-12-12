@@ -11,7 +11,10 @@ static mtb::NpuStatus npu_status=mtb::NpuStatus::Unknown;
 #include "../Core/dx12_upscale_provider.hpp"
 #include "../Core/image_wic.hpp"
 #include <commdlg.h>
-static mtb::RgbaImage imported_image;
+#include <cwchar>
+static mtb::RgbaImage imported_image, resized_image;
+static HWND resolution_control=nullptr,width_control=nullptr,height_control=nullptr;
+static constexpr unsigned sizes[][2]={{1280,720},{1920,1080},{2560,1440},{3840,2160},{7680,4320},{10240,5760},{11520,6480}};
 static mtb::Dx12Viewport viewport;
 static mtb::Dx12ResizePipeline resize_pipeline;
 static HWND viewport_window=nullptr;
@@ -124,9 +127,38 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(frame_ok){sample_start=std::chrono::steady_clock::now();SetTimer(w,1,16,nullptr);}
  refresh_status();
  CreateWindowW(L"STATIC",L"Graphics selection applies on restart; other engines pending.",WS_CHILD|WS_VISIBLE,20,190,560,40,w,nullptr,nullptr,nullptr);
+ resolution_control=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,705,180,220,w,reinterpret_cast<HMENU>(106),nullptr,nullptr);
+ for(auto label:{L"720p",L"1080p",L"1440p",L"4K",L"8K",L"10K",L"12K",L"Custom"})SendMessageW(resolution_control,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
+ SendMessageW(resolution_control,CB_SETCURSEL,1,0);
+ width_control=CreateWindowW(L"EDIT",L"1920",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,210,705,90,26,w,nullptr,nullptr,nullptr);
+ height_control=CreateWindowW(L"EDIT",L"1080",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,310,705,90,26,w,nullptr,nullptr,nullptr);
+ EnableWindow(width_control,FALSE);EnableWindow(height_control,FALSE);
+ CreateWindowW(L"BUTTON",L"Resize image",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,420,705,180,28,w,reinterpret_cast<HMENU>(107),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Import image",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,280,665,150,28,w,reinterpret_cast<HMENU>(105),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Test selected upscaler",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,20,665,240,28,w,reinterpret_cast<HMENU>(104),nullptr,nullptr);
  return 0;}
+ if(m==WM_COMMAND&&LOWORD(a)==106&&HIWORD(a)==CBN_SELCHANGE){
+ auto i=SendMessageW(resolution_control,CB_GETCURSEL,0,0);
+ EnableWindow(width_control,i==7);EnableWindow(height_control,i==7);
+ if(i>=0&&i<7){SetWindowTextW(width_control,std::to_wstring(sizes[i][0]).c_str());SetWindowTextW(height_control,std::to_wstring(sizes[i][1]).c_str());}
+ return 0;
+ }
+ if(m==WM_COMMAND&&LOWORD(a)==107&&HIWORD(a)==BN_CLICKED){
+ if(imported_image.pixels.empty()){MessageBoxW(w,L"Import an image first.",L"MTB LSR",MB_OK);return 0;}
+ wchar_t atext[32]{},btext[32]{};GetWindowTextW(width_control,atext,32);GetWindowTextW(height_control,btext,32);
+ wchar_t *ae=nullptr,*be=nullptr;auto dw=wcstoul(atext,&ae,10),dh=wcstoul(btext,&be,10);
+ if(!*atext||!*btext||*ae||*be||!dw||!dh||dw>16384||dh>16384){MessageBoxW(w,L"Dimensions must be 1 to 16384.",L"MTB LSR",MB_OK);return 0;}
+ using namespace mtb::settings;
+ auto models=mtb::upscale::dx12_catalogue(dx12,resize_pipeline);
+ mtb::upscale::Request req;req.id="mtb-lsr-native";req.scale=1;
+ auto sel=select_upscaler(models,req,preferences.compute,preferences.compute==Compute::Automatic);
+ Compute actual=Compute::Automatic;
+ mtb::RgbaImage temp;temp.width=dw;temp.height=dh;
+ if(mtb::upscale::execute_dx12_provider(dx12,resize_pipeline,sel,preferences.compute==Compute::Automatic,imported_image.pixels,imported_image.width,imported_image.height,dw,dh,temp.pixels,actual)){
+ resized_image=std::move(temp);MessageBoxW(w,actual==Compute::GPU?L"GPU resize completed.":L"CPU resize completed.",L"MTB LSR",MB_OK);
+ }else MessageBoxW(w,L"Resize failed or provider unavailable.",L"MTB LSR",MB_OK|MB_ICONWARNING);
+ return 0;
+ }
  if(m==WM_COMMAND&&LOWORD(a)==105&&HIWORD(a)==BN_CLICKED){
  wchar_t path[32768]{};
  OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=w;dialog.lpstrFile=path;dialog.nMaxFile=32768;dialog.lpstrFilter=L"Images\0*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff;*.gif\0All files\0*.*\0";dialog.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;
@@ -208,6 +240,6 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR,int show){
  WNDCLASSW c{};c.hInstance=h;c.lpfnWndProc=proc;c.lpszClassName=L"MTBNext";c.hCursor=LoadCursorW(nullptr,IDC_ARROW);c.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_WINDOW+1);
  if(!RegisterClassW(&c))return 1;
  WNDCLASSW graph{};graph.hInstance=h;graph.lpfnWndProc=graph_proc;graph.lpszClassName=L"MTBFrameGraph";if(!RegisterClassW(&graph))return 1;
- HWND w=CreateWindowW(c.lpszClassName,L"MTBStudioX Pro - Configuration Prototype",(WS_OVERLAPPEDWINDOW & ~WS_THICKFRAME & ~WS_MAXIMIZEBOX),CW_USEDEFAULT,CW_USEDEFAULT,660,760,nullptr,nullptr,h,nullptr);
+ HWND w=CreateWindowW(c.lpszClassName,L"MTBStudioX Pro - Configuration Prototype",(WS_OVERLAPPEDWINDOW & ~WS_THICKFRAME & ~WS_MAXIMIZEBOX),CW_USEDEFAULT,CW_USEDEFAULT,660,820,nullptr,nullptr,h,nullptr);
  if(!w)return 2;ShowWindow(w,show);MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}return 0;
 }
