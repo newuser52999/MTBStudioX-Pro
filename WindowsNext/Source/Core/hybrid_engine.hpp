@@ -6,6 +6,7 @@
 #include "hybrid_project_files.hpp"
 #include "hybrid_input_router.hpp"
 #include "audio_service.hpp"
+#include "audio_event_router.hpp"
 #include "wav_decoder.hpp"
 #include <filesystem>
 #include <istream>
@@ -24,6 +25,8 @@ class HybridEngine {
  HybridInputRouter input_router_;
  std::array<PlayerActions,4> routed_inputs_{};
  audio::AudioService audio_;
+ audio::AudioMixer audio_mixer_;
+ audio::AudioEventRouter audio_events_{&audio_mixer_};
  settings::Preferences preferences_{};
  bool graphics_started_=false;
  bool renderer_started_=false;
@@ -50,6 +53,9 @@ public:
  AssetImportPipeline<std::vector<std::uint8_t>>& asset_imports(){return asset_imports_;}
  const std::array<PlayerActions,4>& routed_inputs()const{return routed_inputs_;}
  audio::AudioService& audio(){return audio_;}
+ audio::AudioMixer& audio_mixer(){return audio_mixer_;}
+ audio::AudioEventRouter& audio_events(){return audio_events_;}
+ bool mix_audio(float* output,std::size_t frames,unsigned sample_rate,unsigned channels){return audio_mixer_.mix(output,frames,sample_rate,channels);}
  const audio::AudioService& audio()const{return audio_;}
  void set_audio_backend(audio::AudioBackend* backend){audio_.set_backend(backend);}
  bool decode_audio_asset(const std::vector<std::uint8_t>& bytes,audio::DecodedWav& decoded)const{return audio::decode_wav(bytes,decoded);}
