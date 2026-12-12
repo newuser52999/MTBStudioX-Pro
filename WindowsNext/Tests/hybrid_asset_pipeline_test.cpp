@@ -16,7 +16,7 @@ int main(){
  if(!pipeline.busy()||project.assets().count(setup.engine)!=1)return 3;
  if(pipeline.start(project,{42,sim_make::EngineId::Platformer,sim_make::AssetKind::Character,
     "Wrong engine","Assets/wrong.fbx","",sim_make::AssetState::Pending},[]{return hybrid::DecodedAsset<std::vector<std::uint8_t>>{{0},""};}))return 4;
- hybrid::AssetImportCompletion<int> result;
+ hybrid::AssetImportCompletion<std::vector<std::uint8_t>> result;
  auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
  while(std::chrono::steady_clock::now()<deadline&&!pipeline.poll(result))
   std::this_thread::sleep_for(std::chrono::milliseconds(1));
