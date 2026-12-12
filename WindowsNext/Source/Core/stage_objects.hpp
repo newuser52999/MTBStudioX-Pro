@@ -9,6 +9,7 @@ struct InteractiveObject {
  bool enabled=true;
  uint64_t carrier=0;
  double vx=0,vy=0;
+ double start_x=0,start_y=0,end_x=0,end_y=0,speed=0,progress=0;bool returning=false;
 };
 class InteractiveStage {
  std::vector<InteractiveObject> objects_;
@@ -48,6 +49,16 @@ public:
  if(!p||!t||!p->enabled||p->carrier||p->kind!=ObjectKind::Pickup||(p->vx==0&&p->vy==0)||!p->visual.bounds.intersects(t->visual.bounds))return false;
  if(!damage(target,amount,destroyed))return false;
  for(auto& o:objects_)if(o.visual.id==projectile){o.vx=o.vy=0;break;}return true;
+ }
+ bool configure_platform(uint64_t id,double sx,double sy,double ex,double ey,double speed,bool returning){
+ if(!std::isfinite(sx)||!std::isfinite(sy)||!std::isfinite(ex)||!std::isfinite(ey)||!std::isfinite(speed)||speed<=0||speed>10000)return false;
+ for(auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Platform){o.start_x=sx;o.start_y=sy;o.end_x=ex;o.end_y=ey;o.speed=speed;o.progress=0;o.returning=returning;o.visual.bounds.x=sx;o.visual.bounds.y=sy;return true;}return false;
+ }
+ bool advance_platforms(double dt){
+ if(!std::isfinite(dt)||dt<0||dt>.25)return false;
+ for(const auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Platform&&o.speed>0){double length=std::hypot(o.end_x-o.start_x,o.end_y-o.start_y);if(!std::isfinite(length)||length<=0)return false;}
+ for(auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Platform&&o.speed>0){double length=std::hypot(o.end_x-o.start_x,o.end_y-o.start_y);double delta=o.speed*dt/length;if(o.returning){o.progress+=delta;if(o.progress>2)o.progress=std::fmod(o.progress,2.0);double t=o.progress<=1?o.progress:2-o.progress;o.visual.bounds.x=o.start_x+(o.end_x-o.start_x)*t;o.visual.bounds.y=o.start_y+(o.end_y-o.start_y)*t;}else{o.progress=std::min(1.0,o.progress+delta);o.visual.bounds.x=o.start_x+(o.end_x-o.start_x)*o.progress;o.visual.bounds.y=o.start_y+(o.end_y-o.start_y)*o.progress;}}
+ return true;
  }
  size_t size()const{return objects_.size();}
 };
