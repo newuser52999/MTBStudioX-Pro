@@ -67,6 +67,8 @@ static bool character_mode=false;
 static bool character_playing=true;
 static double character_speed=1.0;
 static bool character_loop=true;
+static unsigned character_facings=1;
+static unsigned selected_character_facing=0;
 static auto character_tick=std::chrono::steady_clock::now();
 static mtb::Dx12ResizePipeline resize_pipeline;
 static HWND viewport_window=nullptr;
@@ -214,6 +216,14 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"<",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,535,255,30,25,w,reinterpret_cast<HMENU>(121),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L">",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,570,255,30,25,w,reinterpret_cast<HMENU>(122),nullptr,nullptr);
  CreateWindowW(L"SCROLLBAR",L"",WS_CHILD|WS_VISIBLE|SBS_HORZ,20,935,215,22,w,reinterpret_cast<HMENU>(124),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Directions",WS_CHILD|WS_VISIBLE,20,965,95,25,w,nullptr,nullptr,nullptr);
+ HWND facing_count=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,115,965,75,130,w,reinterpret_cast<HMENU>(125),nullptr,nullptr);
+ for(auto label:{L"1",L"4",L"8"})SendMessageW(facing_count,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
+ SendMessageW(facing_count,CB_SETCURSEL,0,0);
+ CreateWindowW(L"STATIC",L"Facing",WS_CHILD|WS_VISIBLE,210,965,60,25,w,nullptr,nullptr,nullptr);
+ HWND facing_pick=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,270,965,90,180,w,reinterpret_cast<HMENU>(126),nullptr,nullptr);
+ SendMessageW(facing_pick,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(L"0"));
+ SendMessageW(facing_pick,CB_SETCURSEL,0,0);
  CreateWindowW(L"STATIC",L"Frame: -",WS_CHILD|WS_VISIBLE,245,935,185,26,w,reinterpret_cast<HMENU>(123),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Retry renderer",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,440,285,160,26,w,reinterpret_cast<HMENU>(111),nullptr,nullptr);
  image_preview=CreateWindowW(L"MTBImagePreview",L"",WS_CHILD|WS_VISIBLE|WS_BORDER,20,745,580,180,w,nullptr,GetModuleHandleW(nullptr),nullptr);
@@ -230,9 +240,25 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Import image",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,280,665,150,28,w,reinterpret_cast<HMENU>(105),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Test selected upscaler",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,20,665,240,28,w,reinterpret_cast<HMENU>(104),nullptr,nullptr);
  return 0;}
+ if(m==WM_COMMAND&&LOWORD(a)==125&&HIWORD(a)==CBN_SELCHANGE){
+  const int choice=static_cast<int>(SendDlgItemMessageW(w,125,CB_GETCURSEL,0,0));
+  if(choice<0||choice>2)return 0;
+  if(character_mode){SendDlgItemMessageW(w,125,CB_SETCURSEL,character_facings==1?0:(character_facings==4?1:2),0);MessageBoxW(w,L"Stop character preview to change the sheet layout.",L"Character directions",MB_OK);return 0;}
+  character_facings=choice==0?1u:(choice==1?4u:8u);selected_character_facing=0;
+  HWND facing_pick=GetDlgItem(w,126);SendMessageW(facing_pick,CB_RESETCONTENT,0,0);
+  for(unsigned i=0;i<character_facings;++i){const auto text=std::to_wstring(i);SendMessageW(facing_pick,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(text.c_str()));}
+  SendMessageW(facing_pick,CB_SETCURSEL,0,0);return 0;
+ }
+ if(m==WM_COMMAND&&LOWORD(a)==126&&HIWORD(a)==CBN_SELCHANGE){
+  const int choice=static_cast<int>(SendDlgItemMessageW(w,126,CB_GETCURSEL,0,0));
+  if(choice<0||static_cast<unsigned>(choice)>=character_facings)return 0;
+  selected_character_facing=static_cast<unsigned>(choice);character_tick=std::chrono::steady_clock::now();
+  if(character_mode){for(auto& c:preview_characters){c.facing=selected_character_facing;c.binding.facing=selected_character_facing;c.playback.stop();c.binding.time_ms=0;if(character_playing)c.playback.play();}}
+  return 0;
+ }
  if(m==WM_HSCROLL&&reinterpret_cast<HWND>(b)==GetDlgItem(w,124)){
   if(!character_mode||!preview_atlas.valid())return 0;
-  const int count=static_cast<int>(preview_atlas.frames.size());const auto duration=preview_atlas.frames.front().duration_ms;
+  const int count=static_cast<int>(preview_atlas.frames.size()/character_facings);const auto duration=preview_atlas.frames.front().duration_ms;
   SCROLLINFO info{sizeof(SCROLLINFO),SIF_ALL};GetScrollInfo(GetDlgItem(w,124),SB_CTL,&info);int index=info.nPos;
   switch(LOWORD(a)){case SB_LINELEFT:--index;break;case SB_LINERIGHT:++index;break;case SB_PAGELEFT:index-=10;break;case SB_PAGERIGHT:index+=10;break;case SB_LEFT:index=0;break;case SB_RIGHT:index=count-1;break;case SB_THUMBTRACK:case SB_THUMBPOSITION:index=info.nTrackPos;break;default:return 0;}
   index=(std::max)(0,(std::min)(count-1,index));character_playing=false;
@@ -244,8 +270,8 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   character_playing=false;
   for(auto& c:preview_characters){
    if(!mtb::sprites::bind_animation_state(c.binding,c.animations,c.controller,c.facing,c.playback))continue;
-   const auto count=preview_atlas.frames.size();const auto duration=preview_atlas.frames.front().duration_ms;
-   auto index=preview_atlas.frame_for(0,c.binding.time_ms);if(index>=count)index=0;
+   const auto count=preview_atlas.frames.size()/character_facings;const auto duration=preview_atlas.frames.front().duration_ms;
+   auto frame=preview_atlas.frame_for(c.facing,c.binding.time_ms);auto index=frame<preview_atlas.frames.size()?frame%count:0;
    if(LOWORD(a)==121)index=index?index-1:(character_loop?count-1:0);
    else index=index+1<count?index+1:(character_loop?0:count-1);
    c.playback.pause();c.playback.seek(double(index)*duration,double(count)*duration);c.binding.time_ms=std::uint64_t(index)*duration;
@@ -274,10 +300,10 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
    character_preview.reset_after_fence();
    BOOL c_ok=FALSE,r_ok=FALSE,t_ok=FALSE;
    const UINT columns=GetDlgItemInt(w,113,&c_ok,FALSE),rows=GetDlgItemInt(w,114,&r_ok,FALSE),duration=GetDlgItemInt(w,115,&t_ok,FALSE);
-   if(!c_ok||!r_ok||!t_ok||!mtb::sprites::grid_atlas(imported_image.width,imported_image.height,columns,rows,duration,preview_atlas)){CheckDlgButton(w,112,BST_UNCHECKED);MessageBoxW(w,L"Enter a valid sprite grid and frame duration. Image dimensions must divide evenly.",L"Character preview",MB_OK);return 0;}
+   if(!c_ok||!r_ok||!t_ok||!mtb::sprites::directional_grid_atlas(imported_image.width,imported_image.height,columns,rows,duration,character_facings,preview_atlas)){CheckDlgButton(w,112,BST_UNCHECKED);MessageBoxW(w,L"Enter a valid sprite grid and frame duration. Image dimensions must divide evenly.",L"Character preview",MB_OK);return 0;}
    character_scene={};preview_characters.clear();
    mtb::sprites::AnimationSet set{&preview_atlas,&preview_atlas,&preview_atlas,&preview_atlas};
-   preview_characters.push_back({{1,nullptr,0,0},set});preview_characters.back().playback.set_speed(character_speed);preview_characters.back().playback.set_loop(character_loop);character_playing=true;character_tick=std::chrono::steady_clock::now();
+   preview_characters.push_back({{1,nullptr,selected_character_facing,0},set});preview_characters.back().facing=selected_character_facing;preview_characters.back().playback.set_speed(character_speed);preview_characters.back().playback.set_loop(character_loop);character_playing=true;character_tick=std::chrono::steady_clock::now();
    if(character_scene.add({1,{20,20,200.0*preview_atlas.frames[0].width/(std::max)(preview_atlas.frames[0].width,preview_atlas.frames[0].height),200.0*preview_atlas.frames[0].height/(std::max)(preview_atlas.frames[0].width,preview_atlas.frames[0].height)},0.5})&&character_preview.start(dx12,1)&&character_preview.add_texture(viewport,dx12,1,imported_image))character_mode=true;
    else {CheckDlgButton(w,112,BST_UNCHECKED);if(!viewport.frame_ready())frame_ok=false;}
   }
@@ -440,8 +466,9 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   if(character_mode){frame_ok=mtb::sprites::update_characters(preview_characters,character_playing?animation_delta:0)&&character_preview.frame(viewport,dx12,character_scene,preview_characters,{{1,1,preview_atlas.width,preview_atlas.height}},preview_rect.right,preview_rect.bottom,monitoring);}
   else frame_ok=gpu_preview.frame(viewport,dx12,imported_image,UINT(preview_rect.right),UINT(preview_rect.bottom),monitoring);
   if(character_mode&&frame_ok&&!preview_characters.empty()){
-   const auto index=preview_atlas.frame_for(0,preview_characters.front().binding.time_ms);
-   if(index<preview_atlas.frames.size()){SetScrollRange(GetDlgItem(w,124),SB_CTL,0,static_cast<int>(preview_atlas.frames.size()-1),FALSE);SetScrollPos(GetDlgItem(w,124),SB_CTL,static_cast<int>(index),TRUE);const auto label=L"Frame: "+std::to_wstring(index+1)+L" / "+std::to_wstring(preview_atlas.frames.size());SetDlgItemTextW(w,123,label.c_str());}
+   const auto frame=preview_atlas.frame_for(preview_characters.front().facing,preview_characters.front().binding.time_ms);
+   const auto count=preview_atlas.frames.size()/character_facings;
+   if(frame<preview_atlas.frames.size()){const auto index=frame%count;SetScrollRange(GetDlgItem(w,124),SB_CTL,0,static_cast<int>(count-1),FALSE);SetScrollPos(GetDlgItem(w,124),SB_CTL,static_cast<int>(index),TRUE);const auto label=L"Frame: "+std::to_wstring(index+1)+L" / "+std::to_wstring(count);SetDlgItemTextW(w,123,label.c_str());}
   }else SetDlgItemTextW(w,123,L"Frame: -");
   auto end=std::chrono::steady_clock::now();
   frame_ms=std::chrono::duration<double,std::milli>(end-start).count();
