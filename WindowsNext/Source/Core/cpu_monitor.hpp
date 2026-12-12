@@ -9,9 +9,10 @@ class CpuMonitor {
  bool initialized_=false;
  static ULONGLONG ticks(FILETIME t){ULARGE_INTEGER u{};u.LowPart=t.dwLowDateTime;u.HighPart=t.dwHighDateTime;return u.QuadPart;}
 public:
+ void reset(){previous_={};ticks_=0;initialized_=false;}
  double sample(){
   FILETIME created{},exited{},kernel{},user{};
-  if(!GetProcessTimes(GetCurrentProcess(),&created,&exited,&kernel,&user))return -1;
+  if(!GetProcessTimes(GetCurrentProcess(),&created,&exited,&kernel,&user)){reset();return -1;}
   const auto now=Clock::now();const auto total=ticks(kernel)+ticks(user);
   const DWORD n=GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
   double result=-1;
