@@ -1,0 +1,14 @@
+#pragma once
+#include <array>
+#include <cmath>
+#include <cstddef>
+namespace mtb {
+class FrameHistory {
+ std::array<double,240> values_{};std::size_t next_=0,count_=0;
+public:
+ void reset(){next_=count_=0;}
+ void add(double ms){if(!std::isfinite(ms)||ms<=0)return;values_[next_]=ms;next_=(next_+1)%values_.size();if(count_<values_.size())++count_;}
+ struct Stats{std::size_t count=0;double min_ms=0,max_ms=0,mean_ms=0;};
+ Stats stats()const{Stats s;s.count=count_;if(!count_)return s;s.min_ms=s.max_ms=values_[0];for(std::size_t i=0;i<count_;++i){double v=values_[i];if(v<s.min_ms)s.min_ms=v;if(v>s.max_ms)s.max_ms=v;s.mean_ms+=v;}s.mean_ms/=count_;return s;}
+};
+}
