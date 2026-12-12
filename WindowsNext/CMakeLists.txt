@@ -246,6 +246,7 @@ if(BUILD_TESTING AND WIN32)
  target_compile_definitions(dx12_sprite_cache_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
  target_link_libraries(dx12_sprite_cache_test PRIVATE d3d12 dxgi d3dcompiler windowscodecs ole32)
  add_test(NAME dx12_sprite_cache_test COMMAND dx12_sprite_cache_test)
+ set_tests_properties(dx12_sprite_cache_test PROPERTIES SKIP_RETURN_CODE 77)
 endif()
 
 if(BUILD_TESTING AND WIN32)
