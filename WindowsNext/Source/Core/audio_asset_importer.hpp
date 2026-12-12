@@ -1,6 +1,7 @@
 #pragma once
 #include "audio_codec_registry.hpp"
 #include "wav_decoder.hpp"
+#include "audio_optional_codec_decoder.hpp"
 #include <cstdint>
 #include <limits>
 #include <string>
@@ -55,12 +56,17 @@ public:
   const auto max_bytes=max_samples>(std::numeric_limits<std::size_t>::max()-overhead)/4u
    ?std::numeric_limits<std::size_t>::max():max_samples*4u+overhead;
   if(bytes.size()>max_bytes){result.status=AudioImportStatus::TooLarge;return result;}
-  if(!decode_wav(bytes,result.asset.decoded,max_samples)){
-   result.status=AudioImportStatus::InvalidData;return result;
-  }
+  bool decoded=false;
+  if(codec.codec==AudioCodec::WavPcm||codec.codec==AudioCodec::WavFloat32)
+   decoded=decode_wav(bytes,result.asset.decoded,max_samples);
+  else if(codec.codec==AudioCodec::Flac)
+   decoded=decode_flac(bytes,result.asset.decoded,max_samples);
+  else if(codec.codec==AudioCodec::OggVorbis)
+   decoded=decode_ogg_vorbis(bytes,result.asset.decoded,max_samples);
+  if(!decoded){result.status=AudioImportStatus::InvalidData;return result;}
   auto& meta=result.asset.metadata;
   meta.source_name=source_name;
-  meta.codec=result.asset.decoded.encoding==WavSampleEncoding::Float32?AudioCodec::WavFloat32:AudioCodec::WavPcm;
+  meta.codec=(codec.codec==AudioCodec::WavPcm||codec.codec==AudioCodec::WavFloat32)?(result.asset.decoded.encoding==WavSampleEncoding::Float32?AudioCodec::WavFloat32:AudioCodec::WavPcm):codec.codec;
   meta.sample_rate=result.asset.decoded.format.sample_rate;
   meta.channels=result.asset.decoded.format.channels;
   meta.frame_count=result.asset.decoded.samples.size()/meta.channels;
