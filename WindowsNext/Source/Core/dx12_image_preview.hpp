@@ -16,8 +16,8 @@ public:
   if(attempted_||image.pixels.empty())return viewport.clear_frame(device,monitor);
   attempted_=true;
   if(!pipeline_.start(device.device(),DXGI_FORMAT_R8G8B8A8_UNORM)||!cache_.start(device.device(),1))return viewport.clear_frame(device,monitor);
-  FitResult fit;
-  if(!fit_image(image.width,image.height,width,height,FitMode::contain,fit))return viewport.clear_frame(device,monitor);
+  mtb::images::FitResult fit;
+  if(!mtb::images::fit_image(image.width,image.height,width,height,mtb::images::FitMode::contain,fit))return viewport.clear_frame(device,monitor);
   const auto sx=static_cast<unsigned>(fit.source.u*image.width),sy=static_cast<unsigned>(fit.source.v*image.height);
   const auto sw=static_cast<unsigned>(fit.source.width*image.width),sh=static_cast<unsigned>(fit.source.height*image.height);
   RenderSprite sprite{{1,{fit.destination.x,fit.destination.y,fit.destination.width,fit.destination.height},{sx,sy,sw,sh,1,0}},1,0,0,1,1};
