@@ -120,6 +120,7 @@ public:
  for(const auto& o:stage.objects())if(o.enabled&&!o.carrier&&o.kind==ObjectKind::Pickup&&std::find(stage_body_ids_.begin(),stage_body_ids_.end(),o.visual.id)!=stage_body_ids_.end()){
  PhysicsBodyState state;if(!read(o.visual.id,state)||!stage.move(o.visual.id,state.x,state.y)||!stage.set_motion(o.visual.id,state.vx,state.vy))return false;
  }
+ stage.resolve_projectile_impacts();
  return true;
  }
  void reset(){if(provider_!=PhysicsProvider::None&&callbacks_.clear)try{callbacks_.clear();}catch(...){}provider_=PhysicsProvider::None;callbacks_={};stage_body_ids_.clear();character_body_ids_.clear();accumulator_=0;}
