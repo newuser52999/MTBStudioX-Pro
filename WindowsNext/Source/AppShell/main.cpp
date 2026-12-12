@@ -19,6 +19,7 @@ static mtb::RgbaImage imported_image, resized_image;
 struct ResizeResult {mtb::RgbaImage image;mtb::settings::Compute actual=mtb::settings::Compute::Automatic;bool ok=false;double elapsed_ms=0;};
 static mtb::BackgroundJob<ResizeResult> resize_job;
 static bool resizing=false;
+static void record_resize(unsigned w,unsigned h,mtb::settings::Compute actual,double ms,bool ok);
 static bool discard_resize=false;
 static HWND image_preview=nullptr;
 static mtb::RgbaImage original_thumb,processed_thumb;
@@ -88,6 +89,21 @@ static std::filesystem::path config_path(){
  if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&raw)))return {};
  std::filesystem::path p(raw);CoTaskMemFree(raw);return p/L"MTBStudioX"/L"WindowsNext"/L"settings.txt";
 }
+static void record_resize(unsigned w,unsigned h,mtb::settings::Compute actual,double ms,bool ok){
+ try{
+ auto p=config_path();if(p.empty())return;
+ std::filesystem::create_directories(p.parent_path());p=p.parent_path()/L"image_performance.csv";
+ // Bound the log to approximately 1 MiB; rotate rather than grow indefinitely.
+ if(std::filesystem::exists(p)&&std::filesystem::file_size(p)>1024*1024){
+ auto old=p;old+=L".old";if(!MoveFileExW(p.c_str(),old.c_str(),MOVEFILE_REPLACE_EXISTING))return;
+ }
+ bool header=!std::filesystem::exists(p)||std::filesystem::file_size(p)==0;
+ std::ofstream out(p,std::ios::app);out.imbue(std::locale::classic());
+ if(header)out<<"width,height,provider,elapsed_ms,success\n";
+ out<<w<<','<<h<<','<<(actual==mtb::settings::Compute::GPU?"GPU":actual==mtb::settings::Compute::CPU?"CPU":actual==mtb::settings::Compute::NPU?"NPU":"unknown")<<','<<ms<<','<<ok<<'\n';
+ }catch(...){}
+}
+
 static bool start_resize_pipeline(){
  try{
  std::vector<wchar_t> name(32768);
@@ -275,6 +291,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  EnableWindow(GetDlgItem(w,109),FALSE);
  if(!discard_resize&&result&&result->ok){resized_image=std::move(result->image);make_thumb(resized_image,processed_thumb);InvalidateRect(image_preview,nullptr,TRUE);}
  if(frame_ok){frames=0;sample_start=std::chrono::steady_clock::now();SetTimer(w,1,16,nullptr);}
+ if(result&&!discard_resize&&preferences.monitoring)record_resize(result->image.width,result->image.height,result->actual,result->elapsed_ms,result->ok);
  std::wstring report=discard_resize?L"Processing result discarded.":L"Resize failed.";
  if(!discard_resize&&result&&result->ok){
  report=result->actual==mtb::settings::Compute::GPU?L"GPU resize completed.":L"CPU resize completed.";
