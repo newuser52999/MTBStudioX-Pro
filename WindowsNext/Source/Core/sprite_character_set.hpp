@@ -11,7 +11,7 @@ struct CharacterAnimation {
  unsigned facing=0;
 };
 inline bool update_characters(std::vector<CharacterAnimation>& characters,double delta){
- if(!std::isfinite(delta)||delta<0)return false;
+ if(!std::isfinite(delta)||delta<0||!unique_character_ids(characters))return false;
  for(auto& character:characters){
   if(!update_character_animation(character.binding,character.animations,character.controller,character.playback,character.moving,character.running,character.facing,delta))return false;
  }
