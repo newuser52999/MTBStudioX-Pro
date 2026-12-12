@@ -3,6 +3,7 @@
 #include "sim_make_asset_browser.hpp"
 #include "stage_config.hpp"
 #include "stage_editor_runtime_bridge.hpp"
+#include "sim_make_character_model_import.hpp"
 #include "sim_make_ai_policy.hpp"
 #include "media_timeline.hpp"
 #include "media_timeline_playback.hpp"
@@ -23,6 +24,7 @@ class HybridProjectSession {
  AssetCatalog assets_;
  AudioBindingCatalog audio_bindings_;
  AssetBrowser asset_browser_;
+ CharacterModelImport character_import_;
  MediaTimeline media_timeline_;
  MediaTimelinePlayback media_playback_{&media_timeline_};
  MediaTimelineAudioSync media_audio_sync_;
@@ -115,6 +117,7 @@ public:
   setup_=candidate;
   return true;
  }
+ bool register_character_glb(const std::vector<unsigned char>& bytes,const AssetRecord& record){return open_&&record.engine==setup_.engine&&character_import_.register_glb(bytes,record,assets_);}
  bool add_asset(const AssetRecord& asset) {
   if(!open_||asset.engine!=setup_.engine)return false;
   return assets_.add(asset);
