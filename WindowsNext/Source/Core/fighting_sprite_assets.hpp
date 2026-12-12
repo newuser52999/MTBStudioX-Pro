@@ -32,6 +32,17 @@ inline bool directional_animation_range(const mtb::sprites::Atlas& source,unsign
  }
  if(!next.valid())return false;out=std::move(next);return true;
 }
+struct AnimationRange {unsigned first=0,count=1;};
+class FighterAnimationClips {
+ std::array<mtb::sprites::Atlas,4> clips_{};
+public:
+ bool configure(const mtb::sprites::Atlas& source,const std::array<AnimationRange,4>& ranges){
+ std::array<mtb::sprites::Atlas,4> next;
+ for(unsigned i=0;i<4;++i)if(!directional_animation_range(source,ranges[i].first,ranges[i].count,next[i]))return false;
+ clips_=std::move(next);return true;
+ }
+ mtb::sprites::AnimationSet animations()const{return {&clips_[0],&clips_[1],&clips_[2],&clips_[3]};}
+};
 class FighterSpriteAssets {
  std::array<FighterSpriteAsset,2> assets_{};
 public:
