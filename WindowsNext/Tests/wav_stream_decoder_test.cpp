@@ -34,6 +34,8 @@ int main(){
  if(!mixer.mix(output.data(),2,48000,2)||mixer.active_voices()!=0)return 8;
  if(output[0]<0.74f||output[0]>0.76f||output[1]>-0.74f)return 9;
  decoder.close();
+ AudioStreamPlayer mismatched(2,2,1);
+ if(mismatched.start(path.string()))return 16;
  AudioStreamPlayer player(2,2,2);
  if(!player.start(path.string())||player.sample_rate()!=48000)return 10;
  for(int i=0;i<500&&player.buffer().available_frames()<2;++i)std::this_thread::sleep_for(std::chrono::milliseconds(1));
