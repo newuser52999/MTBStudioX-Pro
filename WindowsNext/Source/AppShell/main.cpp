@@ -7,6 +7,9 @@
 #include "../Core/controller_profiles.hpp"
 #include "../Core/fighting_match_runtime.hpp"
 #include "../Core/fighting_animation_config.hpp"
+#include "../Core/fighting_roster_config.hpp"
+#include <codecvt>
+#include <locale>
 #include "../Core/fighting_dynamic_hitboxes.hpp"
 #include "../Core/sdl_gamepads.hpp"
 #include "../Core/windows_detection.hpp"
@@ -74,6 +77,7 @@ static bool opponent_loaded=false;
 static std::array<mtb::fighting::FighterAnimationClips,2> fighter_clips;
 static std::array<bool,2> fighter_clips_ready{};
 static mtb::fighting::AnimationConfig fighter_config{};
+static mtb::fighting::RosterConfig roster_config{};
 static mtb::scene2d::Scene character_scene;
 static std::vector<mtb::sprites::CharacterAnimation> preview_characters;
 static bool character_mode=false;
@@ -221,11 +225,14 @@ static void refresh_calibration(HWND w){
 }
 static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  static int scroll_y=0;
- if(m==WM_SIZE){RECT rc{};GetClientRect(w,&rc);SCROLLINFO si{sizeof(si),SIF_RANGE|SIF_PAGE|SIF_POS,0,1510,static_cast<UINT>((std::max)(0L,rc.bottom)),scroll_y,0};SetScrollInfo(w,SB_VERT,&si,TRUE);si.fMask=SIF_POS;GetScrollInfo(w,SB_VERT,&si);if(si.nPos!=scroll_y){ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;}return 0;}
+ if(m==WM_SIZE){RECT rc{};GetClientRect(w,&rc);SCROLLINFO si{sizeof(si),SIF_RANGE|SIF_PAGE|SIF_POS,0,1550,static_cast<UINT>((std::max)(0L,rc.bottom)),scroll_y,0};SetScrollInfo(w,SB_VERT,&si,TRUE);si.fMask=SIF_POS;GetScrollInfo(w,SB_VERT,&si);if(si.nPos!=scroll_y){ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;}return 0;}
  if(m==WM_VSCROLL&&b==0){SCROLLINFO si{sizeof(si),SIF_ALL};if(!GetScrollInfo(w,SB_VERT,&si))return 0;int pos=scroll_y;switch(LOWORD(a)){case SB_LINEUP:pos-=30;break;case SB_LINEDOWN:pos+=30;break;case SB_PAGEUP:pos-=int(si.nPage);break;case SB_PAGEDOWN:pos+=int(si.nPage);break;case SB_THUMBTRACK:case SB_THUMBPOSITION:pos=si.nTrackPos;break;case SB_TOP:pos=0;break;case SB_BOTTOM:pos=si.nMax;break;default:return 0;}si.fMask=SIF_POS;si.nPos=pos;SetScrollInfo(w,SB_VERT,&si,TRUE);GetScrollInfo(w,SB_VERT,&si);ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;return 0;}
  if(m==WM_MOUSEWHEEL){int delta=GET_WHEEL_DELTA_WPARAM(a);for(int i=0;i<std::abs(delta)/WHEEL_DELTA;++i)SendMessageW(w,WM_VSCROLL,delta>0?SB_LINEUP:SB_LINEDOWN,0);return 0;}
 
  if(m==WM_CREATE){
+ for(unsigned team=0;team<2;++team)CreateWindowW(L"BUTTON",team?L"Assign P2 roster asset":L"Assign P1 roster asset",WS_CHILD|WS_VISIBLE,20+270*team,1500,250,24,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(178+team)),nullptr,nullptr);
+ try{auto p=config_path();if(!p.empty()){std::wifstream in(p.parent_path()/L"fighter_roster.cfg");in.imbue(std::locale(std::locale::classic(),new std::codecvt_utf8_utf16<wchar_t>));if(in)mtb::fighting::load_roster(in,roster_config);}}catch(...){}
+
  CreateWindowW(L"STATIC",L"Animation ranges: idle / walk / run / attack (first, count)",WS_CHILD|WS_VISIBLE,20,1410,550,20,w,nullptr,nullptr,nullptr);
  for(unsigned team=0;team<2;++team){
  for(unsigned i=0;i<8;++i)CreateWindowW(L"EDIT",i%2?L"1":L"0",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,20+55*i,1435+30*team,50,24,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(160+team*8+i)),nullptr,nullptr);
@@ -520,6 +527,14 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  EnableWindow(GetDlgItem(w,109),TRUE);
  SetWindowTextW(GetDlgItem(w,107),L"Processing...");
  return 0;
+ }
+ if(m==WM_COMMAND&&(LOWORD(a)==178||LOWORD(a)==179)&&HIWORD(a)==BN_CLICKED){
+ unsigned team=LOWORD(a)-178;auto slot=SendDlgItemMessageW(w,146+team,CB_GETCURSEL,0,0);if(slot<0||slot>=6)return 0;
+ wchar_t file[32768]{};OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=w;dialog.lpstrFile=file;dialog.nMaxFile=32768;dialog.Flags=OFN_FILEMUSTEXIST|OFN_NOCHANGEDIR;
+ if(!GetOpenFileNameW(&dialog))return 0;
+ auto next=roster_config;next[team][slot].path=file;
+ try{auto p=config_path();if(!p.empty()){std::filesystem::create_directories(p.parent_path());auto dest=p.parent_path()/L"fighter_roster.cfg";auto tmp=dest;tmp+=L".tmp";std::wofstream out(tmp);out.imbue(std::locale(std::locale::classic(),new std::codecvt_utf8_utf16<wchar_t>));bool ok=mtb::fighting::save_roster(out,next);out.close();if(ok&&out&&MoveFileExW(tmp.c_str(),dest.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){roster_config=std::move(next);return 0;}}}catch(...){}
+ MessageBoxW(w,L"Roster assignment could not be saved.",L"Roster",MB_OK|MB_ICONERROR);return 0;
  }
  if(m==WM_COMMAND&&(LOWORD(a)==176||LOWORD(a)==177)&&HIWORD(a)==BN_CLICKED){
  unsigned team=LOWORD(a)-176;if(!character_mode)return 0;
