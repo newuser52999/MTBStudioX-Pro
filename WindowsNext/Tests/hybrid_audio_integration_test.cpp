@@ -1,5 +1,6 @@
 #include "../Source/Core/hybrid_engine.hpp"
 #include <cstdint>
+#include <filesystem>
 #include <vector>
 using namespace mtb::audio;
 using namespace mtb::hybrid;
@@ -22,15 +23,32 @@ static std::vector<std::uint8_t> wav(){
  tag(b,"data");u32(b,16);for(int i=0;i<8;++i)u16(b,32767);return b;
 }
 int main(){
- FakeOutput output;HybridEngine engine;engine.set_audio_backend(&output);
- mtb::sim_make::ProjectSetup project;project.project_name="Audio integration";project.engine=mtb::sim_make::EngineId::Fighting;
- if(!engine.create_project(project))return 1;
+ std::error_code ec;
+ const auto root=std::filesystem::temp_directory_path()/"mtbstudiox_audio_project_persistence";
+ const auto source_root=root/"source";
+ const auto saved_root=root/"saved";
+ std::filesystem::remove_all(root,ec);
+ FakeOutput output;HybridEngine author;author.set_audio_backend(&output);
+ mtb::sim_make::ProjectSetup project;project.project_name="Persistent audio integration";project.engine=mtb::sim_make::EngineId::Fighting;
+ if(!author.create_project(project))return 1;
+ if(!author.import_sound_event(SpecialistAudioEngine::Fighting,SoundEvent::FightingStrike,wav(),
+    source_root,".assets/audio/1.wav","Test strike",1,0.8f))return 2;
+ if(!std::filesystem::exists(source_root/".assets/audio/1.wav"))return 3;
+ const auto project_file=saved_root/"Persistent Audio.mtbx";
+ if(!author.save_project_file(project_file,2))return 4;
+ if(!std::filesystem::exists(saved_root/".assets/audio/1.wav"))return 5;
+ HybridEngine restored;FakeOutput restored_output;restored.set_audio_backend(&restored_output);
+ if(!restored.load_project_file(project_file))return 6;
+ const auto* binding=restored.project().audio_bindings().find(
+   static_cast<std::uint8_t>(SpecialistAudioEngine::Fighting),
+   static_cast<std::uint8_t>(SoundEvent::FightingStrike));
+ if(!binding||binding->asset_id!=1||binding->gain<0.799f||binding->gain>0.801f)return 7;
  AudioFormat format;format.frames_per_buffer=64;
- if(!engine.configure_audio_output("out",format)||!engine.start_audio())return 2;
- if(!engine.load_sound_event(SpecialistAudioEngine::Fighting,SoundEvent::FightingStrike,wav()))return 3;
- if(!engine.play_sound_event(SpecialistAudioEngine::Fighting,SoundEvent::FightingStrike).valid())return 4;
- if(!engine.render_audio_block()||output.writes!=1||output.first<0.99f)return 5;
- if(engine.audio_mixer().active_voices()!=0)return 6;
- if(!engine.shutdown()||output.opened||output.started)return 7;
+ if(!restored.configure_audio_output("out",format)||!restored.start_audio())return 8;
+ if(!restored.play_sound_event(SpecialistAudioEngine::Fighting,SoundEvent::FightingStrike).valid())return 9;
+ if(!restored.render_audio_block()||restored_output.writes!=1||restored_output.first<0.79f)return 10;
+ if(restored.audio_mixer().active_voices()!=0)return 11;
+ if(!restored.shutdown()||restored_output.opened||restored_output.started)return 12;
+ std::filesystem::remove_all(root,ec);
  return 0;
 }
