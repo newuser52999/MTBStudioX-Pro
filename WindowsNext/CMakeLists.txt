@@ -554,9 +554,9 @@ if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
 endif()
 
 
-# Routine verification: 16 focused checks spanning core, image, stage, asset catalog, asset import, audio and project persistence.
+# Routine verification: 17 focused checks spanning core, image, stage, shared asset catalog, fighting roster, asset import, audio and project persistence.
 if(BUILD_TESTING AND NOT MTB_FULL_TEST_SUITE)
- foreach(test_name settings backend_registry engine_services image_budget hybrid_engine stage_background parallax_rig hybrid_asset_pipeline sim_make_asset_catalog sprite_atlas stage_config stage_package stage_zip hybrid_project_files audio_asset_importer hybrid_audio_integration)
+ foreach(test_name settings backend_registry engine_services image_budget hybrid_engine stage_background parallax_rig hybrid_asset_pipeline sim_make_asset_catalog fighting_roster_assets sprite_atlas stage_config stage_package stage_zip hybrid_project_files audio_asset_importer hybrid_audio_integration)
   if(test_name STREQUAL "audio_asset_importer" OR test_name STREQUAL "hybrid_audio_integration")
    add_executable(${test_name}_test Tests/${test_name}_test.cpp Source/Core/audio_optional_codec_decoder.cpp)
   else()
