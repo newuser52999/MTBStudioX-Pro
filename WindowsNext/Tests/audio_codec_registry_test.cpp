@@ -5,6 +5,8 @@ int main(){
  if(!AudioCodecRegistry::supported(AudioCodec::WavPcm))return 2;
  if(!AudioCodecRegistry::supported(AudioCodec::WavFloat32))return 3;
  if(!AudioCodecRegistry::supported(AudioCodec::Flac))return 4;
+ if(!AudioCodecRegistry::supported(AudioCodec::OggVorbis))return 11;
+ if(!AudioCodecRegistry::supported_extension("oga"))return 12;
  if(AudioCodecRegistry::supported_extension(".WAV")==false)return 5;
  if(AudioCodecRegistry::supported_extension("wav")==false)return 6;
  if(AudioCodecRegistry::supported_extension("mp3"))return 7;
