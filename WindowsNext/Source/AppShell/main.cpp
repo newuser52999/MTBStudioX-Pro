@@ -7,6 +7,7 @@
 #include "../Core/controller_profiles.hpp"
 #include "../Core/fighting_match_runtime.hpp"
 #include "../Core/sim_make_engine_registry.hpp"
+#include "../Core/hybrid_project_session.hpp"
 #include "../Core/fighting_animation_config.hpp"
 #include "../Core/fighting_roster_config.hpp"
 #include "../Core/stage_config.hpp"
@@ -109,6 +110,7 @@ static bool frame_ok=false;
 static mtb::Dx12Device dx12;
 static mtb::EngineServices engines;
 static mtb::sim_make::EngineRegistry sim_make_engines;
+static mtb::sim_make::HybridProjectSession hybrid_project_session;
 static HWND sim_make_engine_control=nullptr;
 #include <string>
 #include <chrono>
@@ -360,6 +362,15 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  sim_make_engine_control=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,145,190,255,160,w,reinterpret_cast<HMENU>(141),nullptr,nullptr);
  for(const wchar_t* name:{L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"SIM MAKE"})SendMessageW(sim_make_engine_control,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name));
  SendMessageW(sim_make_engine_control,CB_SETCURSEL,static_cast<int>(sim_make_engines.selected()),0);
+  mtb::sim_make::ProjectSetup initial_project;
+  initial_project.project_name="Untitled Project";
+  initial_project.engine=sim_make_engines.selected();
+  initial_project.physics=mtb::stage::PhysicsProvider::MTBX;
+  initial_project.online_enabled=preferences.online;
+  if(!hybrid_project_session.create(initial_project)){
+   MessageBoxW(w,L"Hybrid Engine project session could not be initialized.",L"Hybrid Engine",MB_OK|MB_ICONERROR);
+   return -1;
+  }
  CreateWindowW(L"BUTTON",L"Ray tracing status",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,410,195,190,26,w,reinterpret_cast<HMENU>(110),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Character preview",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,20,285,200,26,w,reinterpret_cast<HMENU>(112),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Grid C/R/ms",WS_CHILD|WS_VISIBLE,210,285,85,26,w,nullptr,nullptr,nullptr);
@@ -406,6 +417,12 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   const int choice=static_cast<int>(SendMessageW(reinterpret_cast<HWND>(b),CB_GETCURSEL,0,0));
   if(choice<0||choice>3)return 0;
   const auto engine=static_cast<mtb::sim_make::EngineId>(choice);
+  if(!hybrid_project_session.open()||!hybrid_project_session.select_engine(engine)){
+   const auto previous=static_cast<int>(sim_make_engines.selected());
+   SendMessageW(sim_make_engine_control,CB_SETCURSEL,previous,0);
+   MessageBoxW(w,L"Engine selection could not be applied to the active project.",L"Hybrid Engine",MB_OK|MB_ICONWARNING);
+   return 0;
+  }
   if(!sim_make_engines.select(engine))return 0;
   const wchar_t* names[]={L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"SIM MAKE"};
   const std::wstring title=L"MTBStudioX Pro - Hybrid Engine - "+std::wstring(names[choice]);
