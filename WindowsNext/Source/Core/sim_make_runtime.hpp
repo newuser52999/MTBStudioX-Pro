@@ -1,6 +1,7 @@
 #pragma once
 #include "transport_economy.hpp"
 #include "transport_transit.hpp"
+#include "audio_gameplay_events.hpp"
 #include <cmath>
 #include <cstdint>
 
@@ -14,7 +15,14 @@ class SimMakeRuntime {
  TransitScheduler transit_;
  CityEconomy economy_;
  std::uint64_t day_=0;
+ mtb::audio::GameplayAudioEvents* audio_events_=nullptr;
 public:
+ void set_audio_events(mtb::audio::GameplayAudioEvents* events){audio_events_=events;}
+ void notify_construction(){if(audio_events_)audio_events_->sim_make_construction();}
+ void notify_alert(){if(audio_events_)audio_events_->sim_make_alert();}
+ void notify_station(){if(audio_events_)audio_events_->sim_make_station();}
+ void notify_vehicle(){if(audio_events_)audio_events_->sim_make_vehicle();}
+ void notify_budget_alert(){if(audio_events_)audio_events_->sim_make_budget_alert();}
  TransportWorld& world(){return world_;}
  const TransportWorld& world()const{return world_;}
  TransitScheduler& transit(){return transit_;}
@@ -25,7 +33,9 @@ public:
 
  bool advance_frame(double seconds) {
   if(!std::isfinite(seconds)||seconds<0||seconds>.25)return false;
+  const auto vehicles_before=world_.stats().vehicles;
   if(!transit_.advance(world_,seconds))return false;
+  if(world_.stats().vehicles>vehicles_before&&audio_events_)audio_events_->sim_make_transit();
   return world_.advance(seconds);
  }
  bool close_day(std::uint64_t taxpayers,std::uint64_t employed) {
@@ -33,7 +43,7 @@ public:
   if(taxpayers>stats.population||employed>stats.population||
      day_==UINT64_MAX)return false;
   if(!economy_.advance_day(stats.population,taxpayers,employed))return false;
-  ++day_;return true;
+  ++day_;if(audio_events_)audio_events_->sim_make_milestone();return true;
  }
 };
 } // namespace mtb::transport
