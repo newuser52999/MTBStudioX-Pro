@@ -195,8 +195,28 @@ static void refresh_remap(HWND w,unsigned player){
  SendDlgItemMessageW(w,133+action,CB_SETCURSEL,selected,0);
  }
 }
+static void refresh_calibration(HWND w){
+ auto p=SendDlgItemMessageW(w,132,CB_GETCURSEL,0,0);
+ auto axis=SendDlgItemMessageW(w,135,CB_GETCURSEL,0,0);
+ if(p<0||p>=4||axis<0||axis>=4)return;
+ const auto& c=custom_calibration[p][axis];
+ SetDlgItemInt(w,136,static_cast<UINT>(c.deadzone*100+0.5),FALSE);
+ CheckDlgButton(w,137,c.inverted?BST_CHECKED:BST_UNCHECKED);
+ SetDlgItemInt(w,138,static_cast<UINT>(controller_profiles[p].mapping.trigger_threshold*100+0.5),FALSE);
+ CheckDlgButton(w,139,controller_profiles[p].mapping.invert_y?BST_CHECKED:BST_UNCHECKED);
+}
 static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_CREATE){
+ HWND axis=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,1160,100,160,w,reinterpret_cast<HMENU>(135),nullptr,nullptr);
+ for(const wchar_t* n:{L"Left X",L"Left Y",L"Right X",L"Right Y"})SendMessageW(axis,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(n));
+ SendMessageW(axis,CB_SETCURSEL,0,0);
+ CreateWindowW(L"STATIC",L"Deadzone %",WS_CHILD|WS_VISIBLE,125,1140,100,20,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"5",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,125,1160,70,24,w,reinterpret_cast<HMENU>(136),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Invert axis",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,200,1160,100,24,w,reinterpret_cast<HMENU>(137),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Trigger %",WS_CHILD|WS_VISIBLE,305,1140,100,20,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"50",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,305,1160,65,24,w,reinterpret_cast<HMENU>(138),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Invert look Y",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,375,1160,110,24,w,reinterpret_cast<HMENU>(139),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Apply",WS_CHILD|WS_VISIBLE,490,1160,65,24,w,reinterpret_cast<HMENU>(140),nullptr,nullptr);
  const wchar_t* names[]={L"A / South",L"B / East",L"X / West",L"Y / North",L"LB",L"RB",L"L3",L"R3",L"Start",L"Select",L"D-pad Up",L"D-pad Down",L"D-pad Left",L"D-pad Right"};
  for(unsigned i=0;i<3;++i){
  HWND c=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20+180*i,1120,170,220,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(132+i)),nullptr,nullptr);
@@ -218,7 +238,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  for(auto& profile:controller_profiles)for(auto& axis:profile.axes)axis={0,2048,4095,0.05,false};
  try{auto p=config_path();if(!p.empty()){std::ifstream in(p.parent_path()/L"controllers.cfg");if(in)mtb::input::load_profiles(in,controller_profiles);}}catch(...){}
  for(unsigned i=0;i<4;++i){custom_calibration[i]=controller_profiles[i].axes;player_providers.select(i,controller_profiles[i].provider);SendDlgItemMessageW(w,128+i,CB_SETCURSEL,static_cast<WPARAM>(controller_profiles[i].provider),0);}
- refresh_remap(w,0);
+ refresh_remap(w,0);refresh_calibration(w);
  CreateWindowW(L"BUTTON",L"Custom HID (vendor FF00/1)",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,20,1020,300,24,w,reinterpret_cast<HMENU>(127),nullptr,nullptr);
  input_diagnostics=CreateWindowW(L"STATIC",L"Controllers: scanning",WS_CHILD|WS_VISIBLE,20,995,550,24,w,nullptr,nullptr,nullptr);
  SetTimer(w,3,10,nullptr);
@@ -512,9 +532,19 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  return 0;
  }
  if(m==WM_CLOSE&&resizing){MessageBoxW(w,L"Please wait for processing to finish.",L"MTB LSR",MB_OK);return 0;}
+ if(m==WM_COMMAND&&LOWORD(a)==135&&HIWORD(a)==CBN_SELCHANGE){refresh_calibration(w);return 0;}
+ if(m==WM_COMMAND&&LOWORD(a)==140&&HIWORD(a)==BN_CLICKED){
+ auto p=SendDlgItemMessageW(w,132,CB_GETCURSEL,0,0);auto axis=SendDlgItemMessageW(w,135,CB_GETCURSEL,0,0);
+ BOOL dz_ok=FALSE,tr_ok=FALSE;auto dz=GetDlgItemInt(w,136,&dz_ok,FALSE);auto tr=GetDlgItemInt(w,138,&tr_ok,FALSE);
+ if(p>=0&&p<4&&axis>=0&&axis<4&&dz_ok&&tr_ok&&dz<100&&tr<=100){
+ auto& c=custom_calibration[p][axis];c.deadzone=double(dz)/100;c.inverted=IsDlgButtonChecked(w,137)==BST_CHECKED;
+ controller_profiles[p].axes=custom_calibration[p];controller_profiles[p].mapping.trigger_threshold=double(tr)/100;controller_profiles[p].mapping.invert_y=IsDlgButtonChecked(w,139)==BST_CHECKED;
+ }else MessageBoxW(w,L"Deadzone must be 0-99 and trigger threshold 0-100.",L"Controller calibration",MB_OK);
+ return 0;
+ }
  if(m==WM_COMMAND&&LOWORD(a)>=132&&LOWORD(a)<=134&&HIWORD(a)==CBN_SELCHANGE){
  auto player=SendDlgItemMessageW(w,132,CB_GETCURSEL,0,0);
- if(player>=0&&player<4){if(LOWORD(a)==132)refresh_remap(w,unsigned(player));else{auto choice=SendMessageW(reinterpret_cast<HWND>(b),CB_GETCURSEL,0,0);if(choice>=0&&choice<14){auto& mapping=controller_profiles[player].mapping;if(LOWORD(a)==133)mapping.walk=remap_masks[choice];else mapping.attack=remap_masks[choice];}}}return 0;
+ if(player>=0&&player<4){if(LOWORD(a)==132){refresh_remap(w,unsigned(player));refresh_calibration(w);}else{auto choice=SendMessageW(reinterpret_cast<HWND>(b),CB_GETCURSEL,0,0);if(choice>=0&&choice<14){auto& mapping=controller_profiles[player].mapping;if(LOWORD(a)==133)mapping.walk=remap_masks[choice];else mapping.attack=remap_masks[choice];}}}return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)>=128&&LOWORD(a)<=131&&HIWORD(a)==CBN_SELCHANGE){
  unsigned player=LOWORD(a)-128;auto choice=SendMessageW(reinterpret_cast<HWND>(b),CB_GETCURSEL,0,0);
