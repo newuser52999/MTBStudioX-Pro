@@ -10,5 +10,7 @@ int main(){using namespace mtb::sprites;
  chars[1].moving=true;if(!update_characters(chars,10)||chars[1].binding.atlas!=&walk)return 3;
  chars.push_back(chars[0]);if(unique_character_ids(chars))return 4;
  if(update_characters(chars,-1))return 5;
+ const auto before=chars[0].binding.time_ms;
+ if(update_characters(chars,10)||chars[0].binding.time_ms!=before)return 6;
  return 0;
 }
