@@ -62,7 +62,7 @@ public:
   if(!valid(candidate,assets))return false;
   *it=std::move(candidate);
   std::stable_sort(clips_.begin(),clips_.end(),[](const auto& a,const auto& b){
-   return a.start_ms==b.start_ms?(a.track_id==b.track_id?a.id<b.id:b.track_id<a.track_id):a.start_ms<b.start_ms;
+   return a.start_ms==b.start_ms?(a.track_id==b.track_id?a.id<b.id:a.track_id<b.track_id):a.start_ms<b.start_ms;
   });
   return true;
  }
