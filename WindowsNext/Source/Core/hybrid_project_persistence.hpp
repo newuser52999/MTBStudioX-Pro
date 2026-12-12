@@ -18,7 +18,7 @@ inline bool save_project(std::ostream& out,const HybridProjectSession& session) 
  if(assets.size()>100000||ai.sources().size()>10000||session.media_timeline().size()>10000)return false;
  MediaTimeline timeline_check;
  for(const auto& clip:session.media_timeline().clips())if(!timeline_check.add(clip,session.assets()))return false;
- out<<"MTBHYBRID 5\n"
+ out<<"MTBHYBRID 6\n"
     <<std::quoted(p.project_name)<<' '<<static_cast<unsigned>(p.engine)<<' '
     <<static_cast<unsigned>(p.dimension)<<' '<<static_cast<unsigned>(p.physics)<<' '
     <<p.offline_first<<' '<<p.online_enabled<<' '<<p.local_players<<'\n';
@@ -53,12 +53,27 @@ inline bool save_project(std::ostream& out,const HybridProjectSession& session) 
  for(const auto& entry:skeletons){const auto& bones=entry.second.bones();if(!entry.first||bones.empty()||bones.size()>1024)return false;out<<entry.first<<' '<<bones.size()<<'\n';
   for(const auto& bone:bones)out<<std::quoted(bone.name)<<' '<<bone.parent<<' '<<bone.translation.x<<' '<<bone.translation.y<<' '<<bone.translation.z<<' '<<bone.rotation.x<<' '<<bone.rotation.y<<' '<<bone.rotation.z<<' '<<bone.rotation.w<<' '<<bone.scale.x<<' '<<bone.scale.y<<' '<<bone.scale.z<<'\n';
  }
+ std::unordered_map<std::uint64_t,HybridProjectSession::StoredCharacterAnimation> animation_states=session.stored_character_animations();
+ for(const auto& character:session.character_animations()){
+  if(!character.binding.id)return false;
+  animation_states[character.binding.id]={character.controller.snapshot(),character.playback.state()};
+ }
+ if(animation_states.size()>10000)return false;
+ out<<animation_states.size()<<'\\n'<<std::setprecision(17);
+ for(const auto& entry:animation_states){
+  const auto& controller=entry.second.controller;const auto& playback=entry.second.playback;
+  if(!entry.first||static_cast<unsigned>(controller.state)>static_cast<unsigned>(mtb::sprites::AnimationState::attack)||
+     controller.attack_active!=(controller.state==mtb::sprites::AnimationState::attack)||
+     !std::isfinite(playback.time_ms)||playback.time_ms<0||!std::isfinite(playback.speed)||playback.speed<0||playback.speed>16)return false;
+  out<<entry.first<<' '<<static_cast<unsigned>(controller.state)<<' '<<controller.attack_active<<' '
+     <<playback.time_ms<<' '<<playback.speed<<' '<<playback.playing<<' '<<playback.looping<<'\\n';
+ }
  return static_cast<bool>(out);
 }
 
 inline bool load_project(std::istream& in,HybridProjectSession& destination) {
  std::string magic;unsigned version=0;
- if(!(in>>magic>>version)||magic!="MTBHYBRID"||(version!=1&&version!=2&&version!=3&&version!=4&&version!=5))return false;
+ if(!(in>>magic>>version)||magic!="MTBHYBRID"||(version!=1&&version!=2&&version!=3&&version!=4&&version!=5&&version!=6))return false;
  ProjectSetup setup;unsigned engine=0,dimension=0,physics=0;
  if(!(in>>std::quoted(setup.project_name)>>engine>>dimension>>physics
         >>setup.offline_first>>setup.online_enabled>>setup.local_players))return false;
@@ -131,6 +146,14 @@ inline bool load_project(std::istream& in,HybridProjectSession& destination) {
    std::vector<mtb::characters::Bone> bones; bones.reserve(bone_count);
    for(std::size_t j=0;j<bone_count;++j){mtb::characters::Bone bone;if(!(in>>std::quoted(bone.name)>>bone.parent>>bone.translation.x>>bone.translation.y>>bone.translation.z>>bone.rotation.x>>bone.rotation.y>>bone.rotation.z>>bone.rotation.w>>bone.scale.x>>bone.scale.y>>bone.scale.z))return false;bones.push_back(std::move(bone));}
    if(!candidate.restore_character_skeleton(id,bones))return false;
+  }
+ }
+ if(version>=6){std::size_t animation_count=0;if(!(in>>animation_count)||animation_count>10000)return false;
+  for(std::size_t i=0;i<animation_count;++i){std::uint64_t id=0;unsigned state=0;bool attack=false;mtb::sprites::PlaybackState playback;
+   if(!(in>>id>>state>>attack>>playback.time_ms>>playback.speed>>playback.playing>>playback.looping)||!id||
+      state>static_cast<unsigned>(mtb::sprites::AnimationState::attack))return false;
+   mtb::sprites::AnimationControllerState controller{static_cast<mtb::sprites::AnimationState>(state),attack};
+   if(!candidate.restore_stored_character_animation(id,controller,playback))return false;
   }
  }
  in>>std::ws;if(!in.eof())return false;
