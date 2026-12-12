@@ -713,7 +713,7 @@ if(BUILD_TESTING)
 endif()
 
 if(BUILD_TESTING)
- add_executable(hybrid_audio_integration_test Tests/hybrid_audio_integration_test.cpp)
+ add_executable(hybrid_audio_integration_test Tests/hybrid_audio_integration_test.cpp Source/Core/audio_optional_codec_decoder.cpp)
  target_compile_features(hybrid_audio_integration_test PRIVATE cxx_std_17)
  add_test(NAME hybrid_audio_integration_test COMMAND hybrid_audio_integration_test)
 endif()
