@@ -32,3 +32,8 @@ if(BUILD_TESTING)
  add_executable(upscale_selection_test Tests/upscale_selection_test.cpp)
  add_test(NAME upscale_selection_test COMMAND upscale_selection_test)
 endif()
+
+if(BUILD_TESTING)
+ add_executable(cpu_upscale_test Tests/cpu_upscale_test.cpp)
+ add_test(NAME cpu_upscale_test COMMAND cpu_upscale_test)
+endif()
