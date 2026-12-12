@@ -45,7 +45,9 @@ class HybridProjectSession {
  mtb::stage::StageEditorRuntimeBridge stage_runtime_;
  AiPolicy ai_;
  ProjectSetup setup_{};
+public:
  struct StoredCharacterAnimation { mtb::sprites::AnimationControllerState controller{}; mtb::sprites::PlaybackState playback{}; };
+private:
  std::unordered_map<std::uint64_t,StoredCharacterAnimation> stored_character_animations_;
  bool open_=false;
 public:
