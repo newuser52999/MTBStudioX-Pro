@@ -2,6 +2,9 @@
 #include "engine_services.hpp"
 #include "hybrid_project_session.hpp"
 #include "hybrid_asset_pipeline.hpp"
+#include "hybrid_project_persistence.hpp"
+#include <istream>
+#include <ostream>
 #include <cstdint>
 #include <vector>
 
@@ -37,6 +40,14 @@ public:
  sim_make::HybridProjectSession& project(){return project_;}
  const sim_make::HybridProjectSession& project()const{return project_;}
  AssetImportPipeline<std::vector<std::uint8_t>>& asset_imports(){return asset_imports_;}
+ bool save_project(std::ostream& out)const {
+  if(asset_imports_.busy())return false;
+  return sim_make::save_project(out,project_);
+ }
+ bool load_project(std::istream& in) {
+  if(asset_imports_.busy())return false;
+  return sim_make::load_project(in,project_);
+ }
  const settings::Preferences& preferences()const{return preferences_;}
  bool running()const{return graphics_started_;}
  bool physics_running()const{return physics_started_;}
