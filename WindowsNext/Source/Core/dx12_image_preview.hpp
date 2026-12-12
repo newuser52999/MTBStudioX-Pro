@@ -1,6 +1,7 @@
 #pragma once
 #include "dx12_sprite_cache.hpp"
 #include "dx12_sprite_frame.hpp"
+#include "image_fit.hpp"
 namespace mtb::sprites {
 class ImagePreview {
  Dx12SpriteCache cache_;
@@ -15,9 +16,11 @@ public:
   if(attempted_||image.pixels.empty())return viewport.clear_frame(device,monitor);
   attempted_=true;
   if(!pipeline_.start(device.device(),DXGI_FORMAT_R8G8B8A8_UNORM)||!cache_.start(device.device(),1))return viewport.clear_frame(device,monitor);
-  double scale=(std::min)(double(width)/image.width,double(height)/image.height);
-  double w=image.width*scale,h=image.height*scale;
-  RenderSprite sprite{{1,{(width-w)/2,(height-h)/2,w,h},{0,0,image.width,image.height,1,0}},1,0,0,1,1};
+  FitResult fit;
+  if(!fit_image(image.width,image.height,width,height,FitMode::contain,fit))return viewport.clear_frame(device,monitor);
+  const auto sx=static_cast<unsigned>(fit.source.u*image.width),sy=static_cast<unsigned>(fit.source.v*image.height);
+  const auto sw=static_cast<unsigned>(fit.source.width*image.width),sh=static_cast<unsigned>(fit.source.height*image.height);
+  RenderSprite sprite{{1,{fit.destination.x,fit.destination.y,fit.destination.width,fit.destination.height},{sx,sy,sw,sh,1,0}},1,0,0,1,1};
   if(!prepare_batch(build_quads({sprite},width,height),batch_)||!upload_vertices(device.device(),batch_,buffer_))return viewport.clear_frame(device,monitor);
   bool uploaded=false;
   bool ok=viewport.clear_frame(device,monitor,[&](ID3D12GraphicsCommandList* list){
