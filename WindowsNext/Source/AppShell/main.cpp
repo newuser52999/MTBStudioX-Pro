@@ -211,6 +211,8 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  SendMessageW(speed_control,CB_SETCURSEL,2,0);
  CreateWindowW(L"BUTTON",L"Loop",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,435,255,100,25,w,reinterpret_cast<HMENU>(120),nullptr,nullptr);
  CheckDlgButton(w,120,BST_CHECKED);
+ CreateWindowW(L"BUTTON",L"<",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,535,255,30,25,w,reinterpret_cast<HMENU>(121),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L">",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,570,255,30,25,w,reinterpret_cast<HMENU>(122),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Retry renderer",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,440,285,160,26,w,reinterpret_cast<HMENU>(111),nullptr,nullptr);
  image_preview=CreateWindowW(L"MTBImagePreview",L"",WS_CHILD|WS_VISIBLE|WS_BORDER,20,745,580,180,w,nullptr,GetModuleHandleW(nullptr),nullptr);
  resolution_control=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,705,180,220,w,reinterpret_cast<HMENU>(106),nullptr,nullptr);
@@ -226,6 +228,19 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Import image",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,280,665,150,28,w,reinterpret_cast<HMENU>(105),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Test selected upscaler",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,20,665,240,28,w,reinterpret_cast<HMENU>(104),nullptr,nullptr);
  return 0;}
+ if(m==WM_COMMAND&&(LOWORD(a)==121||LOWORD(a)==122)&&HIWORD(a)==BN_CLICKED){
+  if(!character_mode||!preview_atlas.valid())return 0;
+  character_playing=false;
+  for(auto& c:preview_characters){
+   if(!mtb::sprites::bind_animation_state(c.binding,c.animations,c.controller,c.facing,c.playback))continue;
+   const auto count=preview_atlas.frames.size();const auto duration=preview_atlas.frames.front().duration_ms;
+   auto index=preview_atlas.frame_for(0,c.binding.time_ms);if(index>=count)index=0;
+   if(LOWORD(a)==121)index=index?index-1:(character_loop?count-1:0);
+   else index=index+1<count?index+1:(character_loop?0:count-1);
+   c.playback.pause();c.playback.seek(double(index)*duration,double(count)*duration);c.binding.time_ms=std::uint64_t(index)*duration;
+  }
+  character_tick=std::chrono::steady_clock::now();return 0;
+ }
  if(m==WM_COMMAND&&LOWORD(a)==120&&HIWORD(a)==BN_CLICKED){
   character_loop=IsDlgButtonChecked(w,120)==BST_CHECKED;
   for(auto& c:preview_characters)c.playback.set_loop(character_loop);
