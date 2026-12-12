@@ -11,7 +11,7 @@ int main(){
  if(!sink.start({10,77,100})||sink.active_count()!=1||mixer.active_voices()!=1)return 1;
  float output[2]{};
  if(!mixer.mix(output,1,8000,2)||output[0]!=0.25f||output[1]!=0.25f)return 2;
- if(!sink.seek(10,200)||sink.active_count()!=1||mixer.active_voices()!=1)return 3;
+ if(!sink.seek(10,100)||sink.active_count()!=1||mixer.active_voices()!=1)return 3;
  output[0]=output[1]=0;
  if(!mixer.mix(output,1,8000,2)||output[0]!=0.25f||output[1]!=0.25f)return 4;
  if(sink.seek(99,0)||sink.start({11,99,0}))return 5;
