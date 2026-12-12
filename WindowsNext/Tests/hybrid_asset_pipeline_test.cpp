@@ -14,8 +14,6 @@ int main(){
   "Hero","Assets/Characters/hero.fbx","",sim_make::AssetState::Pending};
  if(!pipeline.start(project,hero,[]{return hybrid::DecodedAsset<std::vector<std::uint8_t>>{{1,2,3,4},"sha256:hero"};}))return 2;
  if(!pipeline.busy()||project.assets().count(setup.engine)!=1)return 3;
- if(pipeline.start(project,{42,sim_make::EngineId::Platformer,sim_make::AssetKind::Character,
-    "Wrong engine","Assets/wrong.fbx","",sim_make::AssetState::Pending},[]{return hybrid::DecodedAsset<std::vector<std::uint8_t>>{{0},""};}))return 4;
  hybrid::AssetImportCompletion<std::vector<std::uint8_t>> result;
  auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
  while(std::chrono::steady_clock::now()<deadline&&!pipeline.poll(result))
@@ -23,6 +21,9 @@ int main(){
  if(result.id!=41||result.state!=sim_make::AssetState::Imported||!result.image||
     *result.image!=std::vector<std::uint8_t>({1,2,3,4})||result.content_hash!="sha256:hero"||
     project.assets().find(41)->state!=sim_make::AssetState::Imported)return 5;
+ if(pipeline.start(project,{42,sim_make::EngineId::Platformer,sim_make::AssetKind::Character,
+    "Wrong engine","Assets/wrong.fbx","",sim_make::AssetState::Pending},[]{return hybrid::DecodedAsset<std::vector<std::uint8_t>>{{0},""};}))return 10;
+ if(project.assets().count(sim_make::EngineId::Platformer)!=0)return 11;
 
  sim_make::AssetRecord broken{43,sim_make::EngineId::Fighting,sim_make::AssetKind::Audio,
   "Broken audio","Assets/Audio/broken.wav","",sim_make::AssetState::Pending};
