@@ -4,6 +4,7 @@
 #include "../Core/npu_detection.hpp"
 static mtb::NpuStatus npu_status=mtb::NpuStatus::Unknown;
 #include "../Core/dx12_viewport.hpp"
+#include "../Core/dx12_image_preview.hpp"
 #include "../Core/dx12_resize_pipeline.hpp"
 #include "../Core/dx12_resize_resources.hpp"
 #include "../Core/dx12_resize_transfer.hpp"
@@ -56,6 +57,7 @@ static LRESULT CALLBACK image_preview_proc(HWND w,UINT m,WPARAM a,LPARAM b){
 static HWND resolution_control=nullptr,width_control=nullptr,height_control=nullptr;
 static constexpr unsigned sizes[][2]={{1280,720},{1920,1080},{2560,1440},{3840,2160},{7680,4320},{10240,5760},{11520,6480}};
 static mtb::Dx12Viewport viewport;
+static mtb::sprites::ImagePreview gpu_preview;
 static mtb::Dx12ResizePipeline resize_pipeline;
 static HWND viewport_window=nullptr;
 static bool frame_ok=false;
@@ -206,7 +208,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   MessageBoxW(w,L"Device still healthy. Restart the application if preview has stopped.",L"Renderer recovery",MB_OK);return 0;
  }
  KillTimer(w,1);frame_ok=false;
- viewport.stop();resize_pipeline.stop();
+ gpu_preview.reset();viewport.stop();resize_pipeline.stop();
  if(!engines.graphics().deactivate()){refresh_status();MessageBoxW(w,L"Renderer shutdown failed.",L"Renderer recovery",MB_OK);return 0;}
  engines.select_graphics(preferences.graphics);
  if(dx12.active()){
@@ -305,7 +307,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  {Microsoft::WRL::ComPtr<IWICImagingFactory> factory;
  if(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory))))ok=mtb::load_image(factory.Get(),path,imported_image);}
  CoUninitialize();
- if(ok){resized_image={};processed_thumb={};make_thumb(imported_image,original_thumb);InvalidateRect(image_preview,nullptr,TRUE);}
+ if(ok){if(frame_ok)gpu_preview.reset();resized_image={};processed_thumb={};make_thumb(imported_image,original_thumb);InvalidateRect(image_preview,nullptr,TRUE);}
  auto msg=ok?L"Imported "+std::to_wstring(imported_image.width)+L" x "+std::to_wstring(imported_image.height):std::wstring(L"Image import failed; previous image preserved.");
  MessageBoxW(w,msg.c_str(),L"Import image",MB_OK|(ok?MB_ICONINFORMATION:MB_ICONERROR));return 0;
  }
@@ -352,7 +354,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   if(resizing)return 0;
   if(IsIconic(w)){frames=0;fps=0;sample_start=std::chrono::steady_clock::now();cpu_monitor.reset();return 0;}
   auto start=std::chrono::steady_clock::now();
-  frame_ok=viewport.clear_frame(dx12,monitoring);
+  frame_ok=gpu_preview.frame(viewport,dx12,imported_image,monitoring);
   auto end=std::chrono::steady_clock::now();
   frame_ms=std::chrono::duration<double,std::milli>(end-start).count();
   if(!frame_ok){KillTimer(w,1);fps=0;frames=0;cpu_monitor.reset();refresh_status();return 0;}
@@ -394,6 +396,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  if(m==WM_DESTROY){
  KillTimer(w,1);
+ if(frame_ok||!dx12.active())gpu_preview.reset();
  viewport.stop();
  resize_pipeline.stop();
  engines.shutdown();
