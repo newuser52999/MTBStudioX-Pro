@@ -1,0 +1,55 @@
+#pragma once
+#include "transport_world.hpp"
+#include <cmath>
+#include <cstdint>
+#include <vector>
+
+namespace mtb::transport {
+struct TransitLine {
+ std::uint64_t id=0,start_node=0,destination_node=0;
+ double departure_interval=0,next_departure=0,max_speed=0;
+ unsigned passenger_capacity=0;
+ bool enabled=true;
+};
+class TransitScheduler {
+ std::vector<TransitLine> lines_;
+ std::uint64_t next_vehicle_id_=1000000000ULL;
+ double elapsed_=0;
+public:
+ const std::vector<TransitLine>& lines()const{return lines_;}
+ double elapsed()const{return elapsed_;}
+ bool add_line(const TransportWorld& world,const TransitLine& line) {
+  if(!line.id||!line.start_node||!line.destination_node||line.start_node==line.destination_node||
+     !std::isfinite(line.departure_interval)||line.departure_interval<=0||
+     !std::isfinite(line.next_departure)||line.next_departure<0||
+     !std::isfinite(line.max_speed)||line.max_speed<=0||!line.passenger_capacity)return false;
+  std::vector<std::uint64_t> route;
+  if(!world.find_route(line.start_node,line.destination_node,route))return false;
+  for(const auto& existing:lines_)if(existing.id==line.id)return false;
+  lines_.push_back(line);return true;
+ }
+ bool set_enabled(std::uint64_t id,bool enabled) {
+  for(auto& line:lines_)if(line.id==id){line.enabled=enabled;return true;}
+  return false;
+ }
+ bool advance(TransportWorld& world,double seconds) {
+  if(!std::isfinite(seconds)||seconds<0||seconds>.25||!std::isfinite(elapsed_+seconds))return false;
+  const double next_elapsed=elapsed_+seconds;
+  auto next_lines=lines_;
+  std::uint64_t next_id=next_vehicle_id_;
+  for(auto& line:next_lines) {
+   if(!line.enabled)continue;
+   unsigned dispatched=0;
+   while(next_elapsed+1e-9>=line.next_departure) {
+    if(++dispatched>16||next_id==UINT64_MAX)return false;
+    std::vector<std::uint64_t> route;
+    if(!world.find_route(line.start_node,line.destination_node,route))return false;
+    if(!world.add_vehicle(next_id++,route,line.max_speed,line.passenger_capacity,0))return false;
+    line.next_departure+=line.departure_interval;
+    if(!std::isfinite(line.next_departure))return false;
+   }
+  }
+  lines_=std::move(next_lines);next_vehicle_id_=next_id;elapsed_=next_elapsed;return true;
+ }
+};
+} // namespace mtb::transport
