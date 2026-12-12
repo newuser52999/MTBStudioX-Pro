@@ -1,4 +1,5 @@
 #pragma once
+#include <cstdint>
 #include <string>
 
 namespace mtb::media {
@@ -54,6 +55,10 @@ public:
   }
   return result;
  }
+ bool pause(){auto* p=provider(selected_);return p&&p->available()&&p->pause();}
+ bool resume(){auto* p=provider(selected_);return p&&p->available()&&p->resume();}
+ bool seek(std::int64_t position_ms){auto* p=provider(selected_);return position_ms>=0&&p&&p->available()&&p->seek(position_ms);}
+ std::int64_t position_ms()const{auto* p=provider(selected_);return p&&p->available()?p->position_ms():-1;}
  void stop()noexcept{
   if(native_)native_->stop();
   if(libvlc_)libvlc_->stop();
