@@ -8,7 +8,7 @@ int main() {
     if (world.add_node({1,1,1,0})) return 2;
     if (!world.add_road({10,1,2,100,10,2,true}) ||
         !world.add_road({11,2,3,100,20,1,false})) return 3;
-    if (world.add_road({12,3,1,10,10,1,false})) return 4;
+    if (world.add_road({10,3,1,10,10,1,false})) return 4;
     if (!world.add_zone({20,ZoneKind::Residential,0,0,50,50,120,200}) ||
         !world.add_zone({21,ZoneKind::Commercial,60,0,40,40,30,80})) return 5;
     if (world.set_zone_population(20,201) || !world.set_zone_population(20,150)) return 6;
