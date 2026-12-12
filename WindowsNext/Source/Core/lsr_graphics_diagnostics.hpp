@@ -1,0 +1,30 @@
+#pragma once
+// MTB LSR renderer diagnostics policy. No external runtime dependencies.
+#include <cstdint>
+namespace mtb::lsr {
+enum class GraphicsApi : std::uint8_t {DirectX12, Vulkan, OpenGL, Metal, Unknown};
+enum class RayTraceSupport : std::uint8_t {Unknown, Unsupported, Supported};
+enum class DiagnosticTool : std::uint8_t {None, RadeonRaytracingAnalyzer};
+struct GraphicsDiagnostics {
+ GraphicsApi api=GraphicsApi::Unknown;
+ RayTraceSupport ray_tracing=RayTraceSupport::Unknown;
+ bool user_opt_in=false;
+ bool rra_installed=false;
+ bool capture_enabled=false;
+ bool rebuild_acceleration_each_frame=false;
+ bool rebuild_commands_each_frame=false;
+};
+inline constexpr bool rra_api_supported(GraphicsApi api){
+ return api==GraphicsApi::DirectX12||api==GraphicsApi::Vulkan;
+}
+inline constexpr bool can_offer_rra(const GraphicsDiagnostics& d){
+ return d.user_opt_in&&d.rra_installed&&rra_api_supported(d.api)&&
+  d.ray_tracing==RayTraceSupport::Supported;
+}
+inline constexpr bool can_capture_bvh(const GraphicsDiagnostics& d){
+ return can_offer_rra(d)&&d.capture_enabled&&d.rebuild_acceleration_each_frame;
+}
+inline constexpr bool can_capture_ray_history(const GraphicsDiagnostics& d){
+ return can_capture_bvh(d)&&d.rebuild_commands_each_frame;
+}
+}
