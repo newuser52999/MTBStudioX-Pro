@@ -1,5 +1,8 @@
 #include "../Source/Core/audio_mixer.hpp"
 #include "../Source/Core/wav_stream_decoder.hpp"
+#include "../Source/Core/audio_stream_player.hpp"
+#include <thread>
+#include <chrono>
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -30,6 +33,19 @@ int main(){
  if(decoder.pump(ring)!=2||!decoder.finished()||!ring.finished())return 7;
  if(!mixer.mix(output.data(),2,48000,2)||mixer.active_voices()!=0)return 8;
  if(output[0]<0.74f||output[0]>0.76f||output[1]>-0.74f)return 9;
- decoder.close();std::error_code ec;std::filesystem::remove(path,ec);
+ decoder.close();
+ AudioStreamPlayer player(2,2,2);
+ if(!player.start(path.string())||player.sample_rate()!=48000)return 10;
+ for(int i=0;i<500&&player.buffer().available_frames()<2;++i)std::this_thread::sleep_for(std::chrono::milliseconds(1));
+ if(player.buffer().available_frames()!=2)return 11;
+ auto streamed=mixer.play_stream(player.buffer(),player.sample_rate());
+ if(!streamed.valid())return 12;
+ if(!mixer.mix(output.data(),2,48000,2))return 13;
+ for(int i=0;i<500&&player.buffer().available_frames()<2&&!player.buffer().finished();++i)
+  std::this_thread::sleep_for(std::chrono::milliseconds(1));
+ if(player.buffer().available_frames()!=2||!player.buffer().finished())return 14;
+ if(!mixer.mix(output.data(),2,48000,2)||mixer.active_voices()!=0)return 15;
+ player.stop();
+ std::error_code ec;std::filesystem::remove(path,ec);
  return 0;
 }
