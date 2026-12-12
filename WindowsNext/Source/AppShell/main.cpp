@@ -5,6 +5,7 @@
 static mtb::NpuStatus npu_status=mtb::NpuStatus::Unknown;
 #include "../Core/dx12_viewport.hpp"
 #include "../Core/dx12_resize_pipeline.hpp"
+#include "../Core/dx12_resize_resources.hpp"
 static mtb::Dx12Viewport viewport;
 static mtb::Dx12ResizePipeline resize_pipeline;
 static HWND viewport_window=nullptr;
