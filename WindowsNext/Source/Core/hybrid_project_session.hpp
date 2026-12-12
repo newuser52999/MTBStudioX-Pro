@@ -15,6 +15,9 @@
 #include "media_timeline_mixer_sink.hpp"
 #include "audio_waveform.hpp"
 #include <memory>
+#include <algorithm>
+#include <cstdint>
+#include <vector>
 
 namespace mtb::sim_make {
 
