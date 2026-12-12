@@ -47,7 +47,7 @@ inline bool decode_wav(const std::vector<std::uint8_t>& bytes,DecodedWav& destin
  if(block_align!=channels*bytes_per_sample||!block_align||data_size%block_align)return false;
  const std::size_t sample_count=data_size/bytes_per_sample;
  if(sample_count>max_samples)return false;
- DecodedWav result;result.format.sample_rate=rate;result.format.channels=channels;
+ DecodedWav result;result.encoding=(encoding==3?WavSampleEncoding::Float32:WavSampleEncoding::Pcm);result.format.sample_rate=rate;result.format.channels=channels;
  result.format.frames_per_buffer=512;result.format.sample_format=SampleFormat::Float32;
  result.samples.resize(sample_count);
  for(std::size_t i=0;i<sample_count;++i){
