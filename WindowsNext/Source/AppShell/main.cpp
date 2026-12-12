@@ -6,6 +6,7 @@
 #include "../Core/input_providers.hpp"
 #include "../Core/controller_profiles.hpp"
 #include "../Core/fighting_match_runtime.hpp"
+#include "../Core/sim_make_engine_registry.hpp"
 #include "../Core/fighting_animation_config.hpp"
 #include "../Core/fighting_roster_config.hpp"
 #include "../Core/stage_config.hpp"
@@ -107,6 +108,8 @@ static HWND viewport_window=nullptr;
 static bool frame_ok=false;
 static mtb::Dx12Device dx12;
 static mtb::EngineServices engines;
+static mtb::sim_make::EngineRegistry sim_make_engines;
+static HWND sim_make_engine_control=nullptr;
 #include <string>
 #include <chrono>
 #include "../Core/frame_history.hpp"
@@ -353,7 +356,10 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(viewport_window&&dx12.active()&&viewport.start(dx12,viewport_window,580,240))frame_ok=viewport.clear_frame(dx12,monitoring);
  if(frame_ok){sample_start=std::chrono::steady_clock::now();SetTimer(w,1,16,nullptr);}
  refresh_status();
- CreateWindowW(L"STATIC",L"Graphics selection applies on restart; other engines pending.",WS_CHILD|WS_VISIBLE,20,190,380,35,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"SIM MAKE Engine",WS_CHILD|WS_VISIBLE,20,190,125,24,w,nullptr,nullptr,nullptr);
+ sim_make_engine_control=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,145,190,255,160,w,reinterpret_cast<HMENU>(141),nullptr,nullptr);
+ for(const wchar_t* name:{L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"Transport Tycoon"})SendMessageW(sim_make_engine_control,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name));
+ SendMessageW(sim_make_engine_control,CB_SETCURSEL,static_cast<int>(sim_make_engines.selected()),0);
  CreateWindowW(L"BUTTON",L"Ray tracing status",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,410,195,190,26,w,reinterpret_cast<HMENU>(110),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Character preview",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,20,285,200,26,w,reinterpret_cast<HMENU>(112),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Grid C/R/ms",WS_CHILD|WS_VISIBLE,210,285,85,26,w,nullptr,nullptr,nullptr);
@@ -396,6 +402,16 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Import image",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,280,665,150,28,w,reinterpret_cast<HMENU>(105),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Test selected upscaler",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,20,665,240,28,w,reinterpret_cast<HMENU>(104),nullptr,nullptr);
  return 0;}
+ if(m==WM_COMMAND&&LOWORD(a)==141&&HIWORD(a)==CBN_SELCHANGE){
+  const int choice=static_cast<int>(SendMessageW(reinterpret_cast<HWND>(b),CB_GETCURSEL,0,0));
+  if(choice<0||choice>3)return 0;
+  const auto engine=static_cast<mtb::sim_make::EngineId>(choice);
+  if(!sim_make_engines.select(engine))return 0;
+  const wchar_t* names[]={L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"Transport Tycoon"};
+  const std::wstring title=L"MTBStudioX Pro - SIM MAKE - "+std::wstring(names[choice]);
+  SetWindowTextW(w,title.c_str());
+  return 0;
+ }
  if(m==WM_COMMAND&&LOWORD(a)==125&&HIWORD(a)==CBN_SELCHANGE){
   const int choice=static_cast<int>(SendDlgItemMessageW(w,125,CB_GETCURSEL,0,0));
   if(choice<0||choice>2)return 0;
