@@ -6,6 +6,7 @@
 #include "../Core/input_providers.hpp"
 #include "../Core/controller_profiles.hpp"
 #include "../Core/fighting_match_runtime.hpp"
+#include "../Core/fighting_dynamic_hitboxes.hpp"
 #include "../Core/sdl_gamepads.hpp"
 #include "../Core/windows_detection.hpp"
 #include "../Core/npu_detection.hpp"
@@ -179,6 +180,7 @@ static mtb::input::ControllerProfiles controller_profiles{};
 static mtb::fighting::MatchRuntime fighting_preview;
 static bool fighting_preview_active=false;
 static std::uint64_t fighting_preview_frame=0;
+static std::array<mtb::scene2d::Bounds,2> fighting_positions{{{100,0,40,100},{500,0,40,100}}};
 #ifdef MTB_ENABLE_SDL3
 static mtb::input::SdlGamepads sdl_devices;
 #endif
@@ -555,7 +557,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  if(m==WM_COMMAND&&LOWORD(a)==142&&HIWORD(a)==BN_CLICKED){
  fighting_preview_active=IsDlgButtonChecked(w,142)==BST_CHECKED;
- if(fighting_preview_active){fighting_preview={};auto format=SendDlgItemMessageW(w,144,CB_GETCURSEL,0,0);fighting_preview.reset(format==2?mtb::fighting::TeamSize::Six:format==1?mtb::fighting::TeamSize::Trio:mtb::fighting::TeamSize::Solo,1000,IsDlgButtonChecked(w,145)==BST_CHECKED);fighting_preview_frame=0;for(unsigned team=1;team<=2;++team){mtb::fighting::InputCommand c;c.steps.push_back({0x1000,0,1,0,false});fighting_preview.add_command(team,{1,1,c});fighting_preview.add_move(team,{1,20,3,8});}}
+ if(fighting_preview_active){fighting_preview={};auto format=SendDlgItemMessageW(w,144,CB_GETCURSEL,0,0);fighting_preview.reset(format==2?mtb::fighting::TeamSize::Six:format==1?mtb::fighting::TeamSize::Trio:mtb::fighting::TeamSize::Solo,1000,IsDlgButtonChecked(w,145)==BST_CHECKED);fighting_preview_frame=0;fighting_positions={{{100,0,40,100},{500,0,40,100}}};for(unsigned team=1;team<=2;++team){mtb::fighting::InputCommand c;c.steps.push_back({0x1000,0,1,0,false});fighting_preview.add_command(team,{1,1,c});fighting_preview.add_move(team,{1,20,3,8});}}
  EnableWindow(GetDlgItem(w,144),!fighting_preview_active);EnableWindow(GetDlgItem(w,145),!fighting_preview_active);
  SetDlgItemTextW(w,143,fighting_preview_active?L"Fighting test ready":L"Fighting preview inactive");return 0;
  }
@@ -615,8 +617,12 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
 #endif
  for(unsigned i=0;i<4;++i){selected_inputs[i]=player_providers.read(i,{states[i],sdl_states[i],custom_bridge.read(i)});mtb::input::map_gamepad(selected_inputs[i],controller_profiles[i].mapping,mapped_inputs[i]);}
  if(fighting_preview_active&&fighting_preview.roster().round().state()==mtb::fighting::RoundState::Fighting){
- mtb::fighting::HitboxWorld world;world.add({1,{0,0,10,10},0,true,true},1,mtb::fighting::HitboxRole::Attack);world.add({2,{0,0,10,10},0,true,true},2,mtb::fighting::HitboxRole::Hurt);world.add({3,{0,0,10,10},0,true,true},2,mtb::fighting::HitboxRole::Attack);world.add({4,{0,0,10,10},0,true,true},1,mtb::fighting::HitboxRole::Hurt);
- ++fighting_preview_frame;fighting_preview.tick(1,fighting_preview_frame,selected_inputs[0],world,1,2,100);fighting_preview.tick(2,fighting_preview_frame,selected_inputs[1],world,3,4,100);
+ mtb::fighting::HitboxWorld world;
+ std::array<mtb::input::GamepadState,2> pads{{selected_inputs[0],selected_inputs[1]}};
+ mtb::fighting::move_fighters(fighting_positions,pads,640,180,0.01);
+ if(mtb::fighting::build_fighter_hitboxes(fighting_positions,60,world)){
+ ++fighting_preview_frame;fighting_preview.tick(1,fighting_preview_frame,pads[0],world,1,4,100);fighting_preview.tick(2,fighting_preview_frame,pads[1],world,3,2,100);
+ }
  auto h1=fighting_preview.roster().active_health(1),h2=fighting_preview.roster().active_health(2);wchar_t msg[128]{};swprintf_s(msg,L"P1 F%u HP %u / P2 F%u HP %u",h1?fighting_preview.roster().round().active(1)+1:0,h1?h1->hp:0,h2?fighting_preview.roster().round().active(2)+1:0,h2?h2->hp:0);SetDlgItemTextW(w,143,msg);
  }
  static ULONGLONG last_test=0;
