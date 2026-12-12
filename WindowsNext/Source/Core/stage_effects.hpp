@@ -30,5 +30,11 @@ public:
  const std::vector<StageEffect>& all()const{return effects_;}
  size_t size()const{return effects_.size();}
  void clear(){effects_.clear();}
+ bool damage_and_emit(InteractiveStage& stage,uint64_t object_id,unsigned amount){
+ const auto* before=stage.find(object_id);if(!before||before->kind!=ObjectKind::Destructible||!before->enabled)return false;
+ InteractiveObject snapshot=*before;bool destroyed=false;if(!stage.damage(object_id,amount,destroyed))return false;
+ if(destroyed&&!emit_destruction(snapshot))return false;return true;
+ }
+
 };
 }
