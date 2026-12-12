@@ -389,7 +389,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   if(selected>=0){
    SendMessageW(audio_device_control,CB_SETCURSEL,selected,0);
    const auto& device=devices[static_cast<std::size_t>(selected)];
-   if(hybrid_engine.audio().configure(device.id,device.preferred)&&hybrid_engine.audio().start())
+   if(hybrid_engine.configure_audio_output(device.id,device.preferred)&&hybrid_engine.start_audio())
     SetWindowTextW(status_label,L"Hybrid Engine ready. Windows audio output connected.");
    else SetWindowTextW(status_label,L"Hybrid Engine ready. Audio output could not be started.");
   }else SetWindowTextW(status_label,L"Hybrid Engine ready. No active audio output device found.");
@@ -1086,7 +1086,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   const int selected=static_cast<int>(SendMessageW(audio_device_control,CB_GETCURSEL,0,0));
   if(selected>=0&&static_cast<std::size_t>(selected)<devices.size()){
    const auto& device=devices[static_cast<std::size_t>(selected)];
-   if(hybrid_engine.audio().configure(device.id,device.preferred)&&hybrid_engine.audio().start())
+   if(hybrid_engine.configure_audio_output(device.id,device.preferred)&&hybrid_engine.start_audio())
     SetWindowTextW(status_label,L"Windows audio output changed successfully.");
    else SetWindowTextW(status_label,L"Could not open selected audio output.");
   }
