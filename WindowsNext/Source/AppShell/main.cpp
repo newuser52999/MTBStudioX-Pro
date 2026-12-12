@@ -199,7 +199,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  for(auto& profile:custom_calibration)for(auto& axis:profile)axis={0,2048,4095,0.05,false};
  CreateWindowW(L"BUTTON",L"Custom HID (vendor FF00/1)",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,20,1020,300,24,w,reinterpret_cast<HMENU>(127),nullptr,nullptr);
  input_diagnostics=CreateWindowW(L"STATIC",L"Controllers: scanning",WS_CHILD|WS_VISIBLE,20,995,550,24,w,nullptr,nullptr,nullptr);
- SetTimer(w,3,1000,nullptr);
+ SetTimer(w,3,10,nullptr);
  hardware=mtb::settings::detect_windows();
  npu_status=mtb::detect_npu();
  mtb::register_dx12(engines,dx12,hardware.dx12);
@@ -526,6 +526,10 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  sdl_states=sdl_devices.read_all();
 #endif
  for(unsigned i=0;i<4;++i)selected_inputs[i]=player_providers.read(i,{states[i],sdl_states[i],custom_bridge.read(i)});
+ static ULONGLONG last_diagnostics=0;
+ const auto now=GetTickCount64();
+ if(now-last_diagnostics<1000)return 0;
+ last_diagnostics=now;
  std::wstring status=L"XInput: ";
  for(unsigned i=0;i<4;++i){status+=L"P"+std::to_wstring(i+1)+(states[i].connected?L" connected  ":L" --  ");}
  std::vector<mtb::input::HidDeviceInfo> devices;
