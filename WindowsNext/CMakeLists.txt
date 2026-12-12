@@ -100,3 +100,8 @@ if(BUILD_TESTING)
  target_link_libraries(background_job_test PRIVATE Threads::Threads)
  add_test(NAME background_job_test COMMAND background_job_test)
 endif()
+
+if(BUILD_TESTING)
+ add_executable(image_budget_test Tests/image_budget_test.cpp)
+ add_test(NAME image_budget_test COMMAND image_budget_test)
+endif()
