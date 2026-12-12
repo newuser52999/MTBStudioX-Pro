@@ -33,6 +33,7 @@ public:
   }
   for(const auto& item:active_)if(desired.find(item.first)==desired.end())sink.close(item.first);
   bool ok=true;
+  std::unordered_map<std::uint64_t,ActiveVideo> next_active;
   for(const auto& item:desired){
    const auto found=active_.find(item.first);
    if(found==active_.end()){
@@ -44,9 +45,9 @@ public:
     if(expected!=item.second&&!sink.seek(item.first,item.second)){ok=false;continue;}
    }
    if(!sink.present(item.first,item.second))ok=false;
+   next_active.emplace(item.first,ActiveVideo{item.second});
   }
-  active_.clear();
-  for(const auto& item:desired)active_.emplace(item.first,ActiveVideo{item.second});
+  active_=std::move(next_active);
   last_timeline_position_ms_=timeline_position;
   return ok;
  }
