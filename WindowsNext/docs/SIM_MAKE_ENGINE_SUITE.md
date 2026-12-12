@@ -14,9 +14,10 @@
 - MTBX is the project-owned physics provider and must remain independently selectable.
 - PhysX and other providers may be selected through adapters; provider selection is separate from compute/GPU backend selection.
 - The host application owns rendering, asset loading, editor UI, saves and packaging. Engine foundations must not claim those integrations until connected and tested.
+- Platformer, survival-horror and fighting character controllers now use the shared `stage::PhysicsBridge` callback contract. The host advances the selected provider once per frame; adapters then resolve stage contacts and synchronize positions/velocities.
 - Shared input/controller profiles, scene/stage objects, asset pipelines, diagnostics and regression testing are reused where appropriate.
 - Local-first/offline is the default; online features remain optional.
 
 ## Status
 
-The first SIM MAKE integration change adds composition/runtime foundations and regression tests. The Windows x64 Release CI run passed all 93 registered tests. Provider-driven character movement, complete game systems, editor workflows and end-to-end playable builds remain in progress.
+The first SIM MAKE integration change added composition/runtime foundations. Follow-up work adds provider-backed fighting/platformer/survival character adapters, platformer ability resources/cooldowns, survival inventory/key items, and transport daily budget accounting. A Windows x64 Release run passed all 93 initial tests. The expanded suite is currently being revalidated in CI; complete game systems, editor workflows, assets, AI, saves and end-to-end playable builds remain in progress.
