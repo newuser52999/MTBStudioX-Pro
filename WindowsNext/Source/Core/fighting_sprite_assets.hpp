@@ -14,6 +14,12 @@ struct FighterSpriteAsset {
  return true;
  }
 };
+// Select a contiguous range from a source atlas, preserving texture coordinates.
+inline bool animation_range(const mtb::sprites::Atlas& source,unsigned first,unsigned count,mtb::sprites::Atlas& out){
+ if(!source.valid()||source.facings!=1||!count||first>=source.frames.size()||count>source.frames.size()-first)return false;
+ auto next=source;next.frames.assign(source.frames.begin()+first,source.frames.begin()+first+count);
+ if(!next.valid())return false;out=std::move(next);return true;
+}
 class FighterSpriteAssets {
  std::array<FighterSpriteAsset,2> assets_{};
 public:
