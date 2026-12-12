@@ -1,15 +1,25 @@
 name: Windows CMake Build
 on:
   workflow_dispatch:
+  push:
+    paths:
+      - 'WindowsNext/**'
+      - '.github/workflows/windows-build.yml'
 jobs:
   build:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - run: cmake -S . -B build -A x64
-      - run: cmake --build build --config Release --parallel 8
+      - name: Configure WindowsNext
+        run: cmake -S WindowsNext -B build-next -A x64 -DBUILD_TESTING=ON
+      - name: Build Release
+        run: cmake --build build-next --config Release --parallel 8
+      - name: Run tests
+        run: ctest --test-dir build-next -C Release --output-on-failure
       - uses: actions/upload-artifact@v4
         with:
-          name: windows-build
-          path: build/**/Release/*.exe
+          name: MTBStudioX-Pro-WindowsNext-x64
+          path: |
+            build-next/Release/MTBStudioX Pro.exe
+            build-next/Release/resize_rgba.cso
           if-no-files-found: error
