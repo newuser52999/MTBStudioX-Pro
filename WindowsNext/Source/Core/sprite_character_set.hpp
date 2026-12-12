@@ -1,7 +1,7 @@
 #pragma once
 #include "sprite_animation_binding.hpp"
 #include <vector>
-#include "sprite_render_commands.hpp"
+#include "sprite_vertex_batch.hpp"
 namespace mtb::sprites {
 struct CharacterAnimation {
  SpriteBinding binding;
@@ -31,5 +31,9 @@ inline std::vector<RenderSprite> character_render_commands(const mtb::scene2d::S
  std::vector<SpriteBinding> bindings;bindings.reserve(characters.size());
  for(const auto& c:characters)bindings.push_back(c.binding);
  return render_commands(build_draw_list(scene,bindings),textures);
+}
+inline bool prepare_character_batch(const mtb::scene2d::Scene& scene,const std::vector<CharacterAnimation>& characters,const std::vector<TextureBinding>& textures,double width,double height,VertexBatch& batch,std::size_t max_vertices=600000){
+ if(!unique_character_ids(characters)||!std::isfinite(width)||!std::isfinite(height)||width<=0||height<=0)return false;
+ return prepare_batch(build_quads(character_render_commands(scene,characters,textures),width,height),batch,max_vertices);
 }
 }
