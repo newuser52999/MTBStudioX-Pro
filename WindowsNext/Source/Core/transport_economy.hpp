@@ -32,8 +32,9 @@ public:
   const double commercial=static_cast<double>(employed)*commercial_income_per_worker_;
   const double services=static_cast<double>(population)*service_cost_per_resident_;
   const double net=tax+commercial-services;
-  if(!std::isfinite(tax)||!std::isfinite(commercial)||!std::isfinite(services)||!std::isfinite(net)||balance_+net<0)return false;
-  DailyLedger next{tax,commercial,services,net,balance_+net,population,taxpayers,employed};
+  const double projected_balance=balance_+net;
+  if(!std::isfinite(tax)||!std::isfinite(commercial)||!std::isfinite(services)||!std::isfinite(net)||!std::isfinite(projected_balance)||projected_balance<0)return false;
+  DailyLedger next{tax,commercial,services,net,projected_balance,population,taxpayers,employed};
   balance_=next.balance;last_=next;return true;
  }
  bool apply_transaction(double amount){
