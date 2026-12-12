@@ -184,7 +184,7 @@ public:
  bool save_project_file(const std::filesystem::path& path,unsigned backups=3)const {
   if(asset_imports_.busy()||path.empty())return false;
   std::error_code ec;
-  const auto target_root=path.parent_path();
+  const auto target_root=path.parent_path().empty()?std::filesystem::current_path():path.parent_path();
   for(const auto& binding:project_.audio_bindings().records()){
    const auto* record=project_.assets().find(binding.asset_id);
    if(!record)return false;
@@ -203,7 +203,8 @@ public:
                         std::uintmax_t max_bytes=64ull*1024ull*1024ull) {
   if(asset_imports_.busy())return false;
   if(!sim_make::load_project_file(path,project_,max_bytes))return false;
-  return restore_audio_bindings(path.parent_path());
+  const auto root=path.parent_path().empty()?std::filesystem::current_path():path.parent_path();
+  return restore_audio_bindings(root);
  }
  const settings::Preferences& preferences()const{return preferences_;}
  bool running()const{return graphics_started_;}
