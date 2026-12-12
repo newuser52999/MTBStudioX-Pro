@@ -1,5 +1,6 @@
 #pragma once
 #include "stage_effects.hpp"
+#include "scene2d.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -20,6 +21,12 @@ public:
  bool advance(double dt){
  if(!std::isfinite(dt)||dt<0||dt>.25)return false;
  for(auto& e:events_){e.cooldown=std::max(0.0,e.cooldown-dt);if(e.active){e.elapsed+=dt;if(e.elapsed>=e.duration){e.active=false;e.cooldown=e.cooldown_duration;}}}return true;
+ }
+ bool activate_overlapping(const scene2d::Bounds& actor,StageEffects& effects){
+ if(!actor.valid()||actor.width<=0||actor.height<=0)return false;
+ bool triggered=false;
+ for(auto& e:events_)if(!e.active&&e.cooldown<=0&&e.x>=actor.x&&e.x<=actor.x+actor.width&&e.y>=actor.y&&e.y<=actor.y+actor.height){if(activate(e.id,effects))triggered=true;}
+ return triggered;
  }
  bool active(uint64_t id)const{for(const auto& e:events_)if(e.id==id)return e.active;return false;}
  bool remove(uint64_t id){auto i=std::find_if(events_.begin(),events_.end(),[id](const auto& e){return e.id==id;});if(i==events_.end()||i->active)return false;events_.erase(i);return true;}
