@@ -1,5 +1,6 @@
 #pragma once
 #include "sprite_animation_binding.hpp"
+#include "sim_make_asset_catalog.hpp"
 #include <vector>
 #include "sprite_vertex_batch.hpp"
 namespace mtb::sprites {
@@ -12,6 +13,15 @@ struct CharacterAnimation {
  unsigned facing=0;
  bool attack_completed=false;
 };
+inline bool bind_imported_character_texture(const sim_make::AssetCatalog& catalog,
+ sim_make::EngineId engine,std::uint64_t asset_id,std::uint64_t scene_object_id,
+ std::uint64_t texture_id,std::uint32_t width,std::uint32_t height,TextureBinding& output){
+ const auto* asset=catalog.find(asset_id);
+ if(!asset||asset->engine!=engine||asset->kind!=sim_make::AssetKind::Character||
+    asset->state!=sim_make::AssetState::Imported||!scene_object_id||!texture_id||!width||!height)return false;
+ output={scene_object_id,texture_id,width,height};
+ return true;
+}
 inline bool unique_character_ids(const std::vector<CharacterAnimation>& characters);
 inline bool update_characters(std::vector<CharacterAnimation>& characters,double delta){
  if(!std::isfinite(delta)||delta<0||!unique_character_ids(characters))return false;
