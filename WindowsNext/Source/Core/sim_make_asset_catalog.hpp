@@ -32,9 +32,9 @@ class AssetCatalog {
   std::string segment;
   for(char c:path) {
    if(c=='/'||c=='\\') { if(segment==".."||segment.empty())return false;segment.clear(); }
-   else segment.push_back(c);
+   else { if(static_cast<unsigned char>(c)<32||c=='<'||c=='>'||c=='\"'||c=='|'||c=='?'||c=='*')return false;segment.push_back(c); }
   }
-  return segment!=".."&&!segment.empty();
+  return segment!=".."&&segment!="."&&!segment.empty();
  }
  static bool valid(const AssetRecord& item) {
   return item.id&&static_cast<unsigned>(item.engine)<engines.size()&&
@@ -48,6 +48,15 @@ public:
  const AssetRecord* find(std::uint64_t id)const {
   for(const auto& item:records_)if(item.id==id)return &item;
   return nullptr;
+ }
+ const AssetRecord* find_by_name(EngineId engine,const std::string& name)const {
+  for(const auto& item:records_)if(item.engine==engine&&item.logical_name==name)return &item;
+  return nullptr;
+ }
+ std::vector<const AssetRecord*> filter(EngineId engine,AssetKind kind,AssetState state)const {
+  std::vector<const AssetRecord*> result;
+  for(const auto& item:records_)if(item.engine==engine&&item.kind==kind&&item.state==state)result.push_back(&item);
+  return result;
  }
  std::size_t count(EngineId engine)const {
   return static_cast<std::size_t>(std::count_if(records_.begin(),records_.end(),[engine](const auto& item){return item.engine==engine;}));
