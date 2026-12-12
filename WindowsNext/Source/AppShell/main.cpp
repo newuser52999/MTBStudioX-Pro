@@ -386,6 +386,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   CreateWindowW(L"BUTTON",L"Create project",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,410,220,190,24,w,reinterpret_cast<HMENU>(159),nullptr,nullptr);
   CreateWindowW(L"BUTTON",L"Save project",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,20,245,140,24,w,reinterpret_cast<HMENU>(160),nullptr,nullptr);
   CreateWindowW(L"BUTTON",L"Load project",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,170,245,140,24,w,reinterpret_cast<HMENU>(161),nullptr,nullptr);
+  CreateWindowW(L"BUTTON",L"Recover autosave",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,320,245,160,24,w,reinterpret_cast<HMENU>(162),nullptr,nullptr);
    CreateWindowW(L"BUTTON",L"Ray tracing status",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,410,195,190,26,w,reinterpret_cast<HMENU>(110),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Character preview",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,20,285,200,26,w,reinterpret_cast<HMENU>(112),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Grid C/R/ms",WS_CHILD|WS_VISIBLE,210,285,85,26,w,nullptr,nullptr,nullptr);
@@ -472,7 +473,30 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
    if(status_label)SetWindowTextW(status_label,L"Project saved. Three rotating backups are maintained.");
    return 0;
   }
-  if(m==WM_COMMAND&&LOWORD(a)==161&&HIWORD(a)==BN_CLICKED){
+  if(m==WM_COMMAND&&LOWORD(a)==162&&HIWORD(a)==BN_CLICKED){
+  if(active_project_file.empty()){
+   MessageBoxW(w,L"Save or load a project first so its autosave location is known.",L"Hybrid Engine",MB_OK|MB_ICONINFORMATION);return 0;
+  }
+  auto recovery=active_project_file;recovery+=L".autosave.mtbx";
+  if(!hybrid_engine.load_project_file(recovery)){
+   MessageBoxW(w,L"No valid recovery checkpoint was found. The current project remains unchanged.",L"Hybrid Engine",MB_OK|MB_ICONWARNING);return 0;
+  }
+  const auto& setup=hybrid_engine.project().setup();
+  sim_make_engines.select(setup.engine);
+  SendMessageW(sim_make_engine_control,CB_SETCURSEL,static_cast<int>(setup.engine),0);
+  if(project_name_control){
+   const int needed=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,setup.project_name.data(),static_cast<int>(setup.project_name.size()),nullptr,0);
+   if(needed>0){std::wstring wide(static_cast<std::size_t>(needed),L'\0');
+    if(MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,setup.project_name.data(),static_cast<int>(setup.project_name.size()),wide.data(),needed)==needed)
+     SetWindowTextW(project_name_control,wide.c_str());
+   }
+  }
+  const wchar_t* names[]={L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"SIM MAKE"};
+  SetWindowTextW(w,(std::wstring(L"MTBStudioX Pro - Hybrid Engine - ")+names[static_cast<unsigned>(setup.engine)]).c_str());
+  if(status_label)SetWindowTextW(status_label,L"Recovery checkpoint restored. Save Project to promote it to the main project file.");
+  return 0;
+ }
+ if(m==WM_COMMAND&&LOWORD(a)==161&&HIWORD(a)==BN_CLICKED){
    wchar_t file[32768]{};
    OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=w;
    dialog.lpstrFile=file;dialog.nMaxFile=32768;
