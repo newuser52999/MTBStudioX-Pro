@@ -265,3 +265,8 @@ if(BUILD_TESTING)
   endif()
  endforeach()
 endif()
+
+if(BUILD_TESTING)
+ add_executable(sprite_facing_test Tests/sprite_facing_test.cpp)
+ add_test(NAME sprite_facing_test COMMAND sprite_facing_test)
+endif()
