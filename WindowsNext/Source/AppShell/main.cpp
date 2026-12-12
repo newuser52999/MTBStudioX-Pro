@@ -829,8 +829,10 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  mtb::RgbaImage image;bool ok=false;HRESULT hr=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
  if(SUCCEEDED(hr)){{Microsoft::WRL::ComPtr<IWICImagingFactory> factory;if(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory))))ok=mtb::load_image(factory.Get(),file,image);}CoUninitialize();}
  unsigned slot=0;while(slot<64&&stage_slots[slot])++slot;if(slot==64)return 0;auto id=15+slot;
- if(ok&&character_preview.add_texture(viewport,dx12,id,image)&&stage_background.add({{id,depth/100.0,0,0,true},id,image.width,image.height})){stage_slots[slot]=true;stage_config.layers[slot]={file,depth/100.0,0,0,true};++stage_layers;}
- else MessageBoxW(w,L"Stage layer import failed.",L"Stage",MB_OK|MB_ICONWARNING);
+ const bool texture_added=ok&&character_preview.add_texture(viewport,dx12,id,image);
+ const bool layer_added=texture_added&&stage_background.add({{id,depth/100.0,0,0,true},id,image.width,image.height});
+ if(layer_added){stage_slots[slot]=true;stage_config.layers[slot]={file,depth/100.0,0,0,true};++stage_layers;}
+ else{if(texture_added)character_preview.remove_texture(viewport,dx12,id);MessageBoxW(w,L"Stage layer import failed; the preview texture was rolled back.",L"Stage",MB_OK|MB_ICONWARNING);}
  return 0;
  }
  if(m==WM_COMMAND&&(LOWORD(a)==178||LOWORD(a)==179)&&HIWORD(a)==BN_CLICKED){
