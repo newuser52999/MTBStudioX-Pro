@@ -130,3 +130,8 @@ if(BUILD_TESTING)
  add_executable(platformer_motion_test Tests/platformer_motion_test.cpp)
  add_test(NAME platformer_motion_test COMMAND platformer_motion_test)
 endif()
+
+if(BUILD_TESTING)
+ add_executable(survival_camera_test Tests/survival_camera_test.cpp)
+ add_test(NAME survival_camera_test COMMAND survival_camera_test)
+endif()
