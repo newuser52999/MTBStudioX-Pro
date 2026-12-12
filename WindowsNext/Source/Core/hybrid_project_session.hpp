@@ -1,0 +1,48 @@
+#pragma once
+#include "sim_make_asset_catalog.hpp"
+#include "sim_make_ai_policy.hpp"
+
+namespace mtb::sim_make {
+
+// Per-project composition point shared by the four engines. AI and research
+// remain disabled until the project owner explicitly opts in.
+class HybridProjectSession {
+ EngineRegistry engines_;
+ AssetCatalog assets_;
+ AiPolicy ai_;
+ ProjectSetup setup_{};
+ bool open_=false;
+public:
+ bool open()const{return open_;}
+ const ProjectSetup& setup()const{return setup_;}
+ EngineRegistry& engines(){return engines_;}
+ const EngineRegistry& engines()const{return engines_;}
+ AssetCatalog& assets(){return assets_;}
+ const AssetCatalog& assets()const{return assets_;}
+ AiPolicy& ai(){return ai_;}
+ const AiPolicy& ai()const{return ai_;}
+
+ bool create(const ProjectSetup& setup) {
+  if(!engines_.validate(setup))return false;
+  setup_=setup;
+  if(!engines_.select(setup.engine))return false;
+  assets_=AssetCatalog{};
+  ai_=AiPolicy{};
+  open_=true;
+  return true;
+ }
+ bool select_engine(EngineId engine) {
+  if(!open_||!engines_.descriptor(engine))return false;
+  setup_.engine=engine;
+  return engines_.select(engine);
+ }
+ bool add_asset(const AssetRecord& asset) {
+  if(!open_||asset.engine!=setup_.engine)return false;
+  return assets_.add(asset);
+ }
+ bool configure_ai(AiProvider provider,bool enabled,bool online) {
+  if(!open_||(!setup_.online_enabled&&online))return false;
+  return ai_.configure(provider,enabled,online);
+ }
+};
+} // namespace mtb::sim_make
