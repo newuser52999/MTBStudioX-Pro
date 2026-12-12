@@ -213,6 +213,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  CheckDlgButton(w,120,BST_CHECKED);
  CreateWindowW(L"BUTTON",L"<",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,535,255,30,25,w,reinterpret_cast<HMENU>(121),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L">",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,570,255,30,25,w,reinterpret_cast<HMENU>(122),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Frame: -",WS_CHILD|WS_VISIBLE,245,935,185,26,w,reinterpret_cast<HMENU>(123),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Retry renderer",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,440,285,160,26,w,reinterpret_cast<HMENU>(111),nullptr,nullptr);
  image_preview=CreateWindowW(L"MTBImagePreview",L"",WS_CHILD|WS_VISIBLE|WS_BORDER,20,745,580,180,w,nullptr,GetModuleHandleW(nullptr),nullptr);
  resolution_control=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,705,180,220,w,reinterpret_cast<HMENU>(106),nullptr,nullptr);
@@ -428,6 +429,10 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   const double animation_delta=(std::min)(250.0,std::chrono::duration<double,std::milli>(start-character_tick).count());character_tick=start;
   if(character_mode){frame_ok=mtb::sprites::update_characters(preview_characters,character_playing?animation_delta:0)&&character_preview.frame(viewport,dx12,character_scene,preview_characters,{{1,1,preview_atlas.width,preview_atlas.height}},preview_rect.right,preview_rect.bottom,monitoring);}
   else frame_ok=gpu_preview.frame(viewport,dx12,imported_image,UINT(preview_rect.right),UINT(preview_rect.bottom),monitoring);
+  if(character_mode&&frame_ok&&!preview_characters.empty()){
+   const auto index=preview_atlas.frame_for(0,preview_characters.front().binding.time_ms);
+   if(index<preview_atlas.frames.size()){const auto label=L"Frame: "+std::to_wstring(index+1)+L" / "+std::to_wstring(preview_atlas.frames.size());SetDlgItemTextW(w,123,label.c_str());}
+  }else SetDlgItemTextW(w,123,L"Frame: -");
   auto end=std::chrono::steady_clock::now();
   frame_ms=std::chrono::duration<double,std::milli>(end-start).count();
   if(!frame_ok){KillTimer(w,1);fps=0;frames=0;cpu_monitor.reset();refresh_status();return 0;}
