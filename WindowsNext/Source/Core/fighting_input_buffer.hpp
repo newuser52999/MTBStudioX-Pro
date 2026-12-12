@@ -45,6 +45,7 @@ public:
   const auto latest=history_.back().frame;
   std::size_t search_end=history_.size();
   std::uint64_t newer_start=0;
+  bool have_newer=false;
   // Match newest sequence step first; allow a partial window before the latest sample.
   for(std::size_t step=command.steps.size();step>0;--step){
    const auto& need=command.steps[step-1];
@@ -53,7 +54,7 @@ public:
     const auto last=end-1;
     const auto& sample=history_[last];
     if(latest-sample.frame>command.max_age)break;
-    if(newer_start&&newer_start>sample.frame&&newer_start-sample.frame>command.max_gap)break;
+    if(have_newer&&newer_start>sample.frame&&newer_start-sample.frame>command.max_gap)break;
     const auto allowed=need.required;
     const auto accepts=[&](std::uint64_t buttons){
      return (buttons&need.required)==need.required &&
@@ -61,7 +62,7 @@ public:
        (!need.exact||(buttons&~allowed)==0);
     };
     if(!accepts(sample.buttons))continue;
-    if(newer_start&&newer_start<=sample.frame)continue;
+    if(have_newer&&newer_start<=sample.frame)continue;
     std::uint64_t start=sample.frame;
     for(std::size_t first=last+1;first>0;--first){
      const auto& prior=history_[first-1];
@@ -69,8 +70,8 @@ public:
      start=prior.frame;
     }
     const auto hold=sample.frame-start+1;
-    if(hold<need.min_hold||(need.max_hold&&hold>need.max_hold))continue;
-    newer_start=start;
+    if(hold<need.min_hold||(need.max_hold&&hold>need.max_hold)||latest-start>command.max_age)continue;
+    newer_start=start;have_newer=true;
     search_end=last+1;
     found=true;break;
    }
