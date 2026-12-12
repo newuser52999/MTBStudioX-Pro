@@ -216,6 +216,11 @@ static void refresh_calibration(HWND w){
  CheckDlgButton(w,139,controller_profiles[p].mapping.invert_y?BST_CHECKED:BST_UNCHECKED);
 }
 static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
+ static int scroll_y=0;
+ if(m==WM_SIZE){RECT rc{};GetClientRect(w,&rc);SCROLLINFO si{sizeof(si),SIF_RANGE|SIF_PAGE|SIF_POS,0,1420,static_cast<UINT>((std::max)(0L,rc.bottom)),scroll_y,0};SetScrollInfo(w,SB_VERT,&si,TRUE);si.fMask=SIF_POS;GetScrollInfo(w,SB_VERT,&si);if(si.nPos!=scroll_y){ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;}return 0;}
+ if(m==WM_VSCROLL&&b==0){SCROLLINFO si{sizeof(si),SIF_ALL};if(!GetScrollInfo(w,SB_VERT,&si))return 0;int pos=scroll_y;switch(LOWORD(a)){case SB_LINEUP:pos-=30;break;case SB_LINEDOWN:pos+=30;break;case SB_PAGEUP:pos-=int(si.nPage);break;case SB_PAGEDOWN:pos+=int(si.nPage);break;case SB_THUMBTRACK:case SB_THUMBPOSITION:pos=si.nTrackPos;break;case SB_TOP:pos=0;break;case SB_BOTTOM:pos=si.nMax;break;default:return 0;}si.fMask=SIF_POS;si.nPos=pos;SetScrollInfo(w,SB_VERT,&si,TRUE);GetScrollInfo(w,SB_VERT,&si);ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;return 0;}
+ if(m==WM_MOUSEWHEEL){int delta=GET_WHEEL_DELTA_WPARAM(a);for(int i=0;i<std::abs(delta)/WHEEL_DELTA;++i)SendMessageW(w,WM_VSCROLL,delta>0?SB_LINEUP:SB_LINEDOWN,0);return 0;}
+
  if(m==WM_CREATE){
  CreateWindowW(L"BUTTON",L"Import P2 sprite",WS_CHILD|WS_VISIBLE,20,1360,180,24,w,reinterpret_cast<HMENU>(152),nullptr,nullptr);
  for(unsigned i=0;i<3;++i)CreateWindowW(L"EDIT",i==2?L"100":L"1",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,210+65*i,1360,60,24,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(153+i)),nullptr,nullptr);
@@ -775,6 +780,6 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR,int show){
  if(!RegisterClassW(&c))return 1;
  WNDCLASSW graph{};graph.hInstance=h;graph.lpfnWndProc=graph_proc;graph.lpszClassName=L"MTBFrameGraph";if(!RegisterClassW(&graph))return 1;
  WNDCLASSW preview{};preview.hInstance=h;preview.lpfnWndProc=image_preview_proc;preview.lpszClassName=L"MTBImagePreview";if(!RegisterClassW(&preview))return 1;
- HWND w=CreateWindowW(c.lpszClassName,L"MTBStudioX Pro - Configuration Prototype",(WS_OVERLAPPEDWINDOW & ~WS_THICKFRAME & ~WS_MAXIMIZEBOX),CW_USEDEFAULT,CW_USEDEFAULT,660,1020,nullptr,nullptr,h,nullptr);
+ HWND w=CreateWindowW(c.lpszClassName,L"MTBStudioX Pro - Configuration Prototype",(WS_OVERLAPPEDWINDOW | WS_VSCROLL),CW_USEDEFAULT,CW_USEDEFAULT,660,1020,nullptr,nullptr,h,nullptr);
  if(!w)return 2;ShowWindow(w,show);MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}return 0;
 }
