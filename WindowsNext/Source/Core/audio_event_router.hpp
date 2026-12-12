@@ -6,10 +6,10 @@
 namespace mtb::audio {
 enum class SpecialistAudioEngine : std::uint8_t { Fighting, Platformer, SurvivalHorror, SimMake, Global };
 enum class SoundEvent : std::uint8_t {
- FightingStrike, FightingFinisher, FightingStageHazard,
- PlatformerJump, PlatformerLand, PlatformerCollect,
- HorrorDoor, HorrorThreat, HorrorAmbience,
- SimMakeTransit, SimMakeConstruction, SimMakeAlert,
+ FightingStrike, FightingFinisher, FightingStageHazard, FightingCombo, FightingBlock, FightingDamage,
+ PlatformerJump, PlatformerLand, PlatformerCollect, PlatformerTransform, PlatformerAbility, PlatformerEnemyHit,
+ HorrorDoor, HorrorThreat, HorrorAmbience, HorrorFootstep, HorrorItemPickup, HorrorPuzzle, HorrorHeartbeat, HorrorEnemyAttack,
+ SimMakeTransit, SimMakeConstruction, SimMakeAlert, SimMakeStation, SimMakeVehicle, SimMakeBudgetAlert, SimMakeMilestone,
  UiConfirm, UiCancel, Count
 };
 struct SoundEventDefinition {SpecialistAudioEngine engine;AudioBus bus;bool loop;};
@@ -20,18 +20,31 @@ class AudioEventRouter {
  AudioMixer* mixer_=nullptr;
  static constexpr SoundEventDefinition definition(SoundEvent e){
   switch(e){
-   case SoundEvent::FightingStrike:return {SpecialistAudioEngine::Fighting,AudioBus::Effects,false};
-   case SoundEvent::FightingFinisher:return {SpecialistAudioEngine::Fighting,AudioBus::Effects,false};
    case SoundEvent::FightingStageHazard:return {SpecialistAudioEngine::Fighting,AudioBus::Ambience,false};
+   case SoundEvent::FightingCombo:return {SpecialistAudioEngine::Fighting,AudioBus::Effects,false};
+   case SoundEvent::FightingBlock:return {SpecialistAudioEngine::Fighting,AudioBus::Effects,false};
+   case SoundEvent::FightingDamage:return {SpecialistAudioEngine::Fighting,AudioBus::Voice,false};
    case SoundEvent::PlatformerJump:return {SpecialistAudioEngine::Platformer,AudioBus::Effects,false};
    case SoundEvent::PlatformerLand:return {SpecialistAudioEngine::Platformer,AudioBus::Effects,false};
    case SoundEvent::PlatformerCollect:return {SpecialistAudioEngine::Platformer,AudioBus::Effects,false};
+   case SoundEvent::PlatformerTransform:return {SpecialistAudioEngine::Platformer,AudioBus::Effects,false};
+   case SoundEvent::PlatformerAbility:return {SpecialistAudioEngine::Platformer,AudioBus::Effects,false};
+   case SoundEvent::PlatformerEnemyHit:return {SpecialistAudioEngine::Platformer,AudioBus::Voice,false};
    case SoundEvent::HorrorDoor:return {SpecialistAudioEngine::SurvivalHorror,AudioBus::Effects,false};
    case SoundEvent::HorrorThreat:return {SpecialistAudioEngine::SurvivalHorror,AudioBus::Voice,false};
    case SoundEvent::HorrorAmbience:return {SpecialistAudioEngine::SurvivalHorror,AudioBus::Ambience,true};
+   case SoundEvent::HorrorFootstep:return {SpecialistAudioEngine::SurvivalHorror,AudioBus::Effects,false};
+   case SoundEvent::HorrorItemPickup:return {SpecialistAudioEngine::SurvivalHorror,AudioBus::Effects,false};
+   case SoundEvent::HorrorPuzzle:return {SpecialistAudioEngine::SurvivalHorror,AudioBus::Effects,false};
+   case SoundEvent::HorrorHeartbeat:return {SpecialistAudioEngine::SurvivalHorror,AudioBus::Ambience,true};
+   case SoundEvent::HorrorEnemyAttack:return {SpecialistAudioEngine::SurvivalHorror,AudioBus::Voice,false};
    case SoundEvent::SimMakeTransit:return {SpecialistAudioEngine::SimMake,AudioBus::Effects,false};
    case SoundEvent::SimMakeConstruction:return {SpecialistAudioEngine::SimMake,AudioBus::Effects,false};
    case SoundEvent::SimMakeAlert:return {SpecialistAudioEngine::SimMake,AudioBus::UI,false};
+   case SoundEvent::SimMakeStation:return {SpecialistAudioEngine::SimMake,AudioBus::Effects,false};
+   case SoundEvent::SimMakeVehicle:return {SpecialistAudioEngine::SimMake,AudioBus::Effects,false};
+   case SoundEvent::SimMakeBudgetAlert:return {SpecialistAudioEngine::SimMake,AudioBus::UI,false};
+   case SoundEvent::SimMakeMilestone:return {SpecialistAudioEngine::SimMake,AudioBus::UI,false};
    case SoundEvent::UiConfirm:return {SpecialistAudioEngine::Global,AudioBus::UI,false};
    case SoundEvent::UiCancel:return {SpecialistAudioEngine::Global,AudioBus::UI,false};
    default:return {SpecialistAudioEngine::Fighting,AudioBus::Effects,false};
