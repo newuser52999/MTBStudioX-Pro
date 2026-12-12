@@ -110,25 +110,57 @@ public:
  bool resolve_character_motion(const InteractiveStage& stage,uint64_t character_id,const scene2d::Bounds& previous,const scene2d::Bounds& desired,double dt,CharacterResolution& result)const{
  if(std::find(character_body_ids_.begin(),character_body_ids_.end(),character_id)==character_body_ids_.end()||!previous.valid()||!desired.valid()||previous.width<=0||previous.height<=0||desired.width<=0||desired.height<=0||!std::isfinite(dt)||dt<0||dt>.25)return false;
  CharacterResolution next;next.bounds=desired;
+ const double dx=desired.x-previous.x,dy=desired.y-previous.y;
+ // Resolve horizontal movement in the direction of travel first. This avoids
+ // choosing the wrong side of a thin wall when the body has crossed it.
  for(const auto& o:stage.objects()){
- if(!o.enabled||o.carrier||!o.visual.collidable||o.kind==ObjectKind::Pickup||o.kind==ObjectKind::Hazard)continue;
- const auto& b=o.visual.bounds;
- const bool solid=o.kind!=ObjectKind::Door||!stage.door_passable(o.visual.id);
- if(!solid)continue;
- if(o.kind==ObjectKind::Platform){
- bool horizontal=next.bounds.x<b.x+b.width&&b.x<next.bounds.x+next.bounds.width;
- bool crossed=previous.y+previous.height<=b.y+1.0&&next.bounds.y+next.bounds.height>=b.y;
- if(horizontal&&crossed&&next.bounds.y+next.bounds.height>b.y){next.bounds.y=b.y-next.bounds.height;next.grounded=true;next.support_platform=o.visual.id;}
- continue;
+  if(!o.enabled||o.carrier||!o.visual.collidable||o.kind==ObjectKind::Pickup||o.kind==ObjectKind::Hazard||o.kind==ObjectKind::Platform)continue;
+  if(o.kind==ObjectKind::Door&&stage.door_passable(o.visual.id))continue;
+  const auto& b=o.visual.bounds;
+  const bool vertical_overlap=next.bounds.y<b.y+b.height&&b.y<next.bounds.y+next.bounds.height;
+  if(!vertical_overlap)continue;
+  if(dx>0&&previous.x+previous.width<=b.x&&next.bounds.x+next.bounds.width>b.x){
+   next.bounds.x=b.x-next.bounds.width;next.hit_right=true;
+  }else if(dx<0&&previous.x>=b.x+b.width&&next.bounds.x<b.x+b.width){
+   next.bounds.x=b.x+b.width;next.hit_left=true;
+  }else if(next.bounds.intersects(b)&&!previous.intersects(b)){
+   const double left=next.bounds.x+next.bounds.width-b.x;
+   const double right=b.x+b.width-next.bounds.x;
+   if(left<=right){next.bounds.x=b.x-next.bounds.width;next.hit_right=true;}
+   else{next.bounds.x=b.x+b.width;next.hit_left=true;}
+  }
  }
- if(!next.bounds.intersects(b))continue;
- const double left=next.bounds.x+next.bounds.width-b.x,right=b.x+b.width-next.bounds.x;
- const double up=next.bounds.y+next.bounds.height-b.y,down=b.y+b.height-next.bounds.y;
- const double dx=std::min(left,right),dy=std::min(up,down);
- if(dx<dy){if(left<right){next.bounds.x=b.x-next.bounds.width;next.hit_right=true;}else{next.bounds.x=b.x+b.width;next.hit_left=true;}}
- else{if(up<down){next.bounds.y=b.y-next.bounds.height;next.grounded=true;next.hit_ceiling=false;}else{next.bounds.y=b.y+b.height;next.hit_ceiling=true;next.grounded=false;}}
+ // Vertical sweep uses the horizontally corrected bounds, so corners slide
+ // along walls and ceilings rather than tunnelling through them.
+ for(const auto& o:stage.objects()){
+  if(!o.enabled||o.carrier||!o.visual.collidable||o.kind==ObjectKind::Pickup||o.kind==ObjectKind::Hazard)continue;
+  const auto& b=o.visual.bounds;
+  if(o.kind==ObjectKind::Platform){
+   const bool horizontal=next.bounds.x<b.x+b.width&&b.x<next.bounds.x+next.bounds.width;
+   const bool crossed=previous.y+previous.height<=b.y+1.0&&next.bounds.y+next.bounds.height>=b.y;
+   if(horizontal&&crossed&&next.bounds.y+next.bounds.height>b.y){
+    next.bounds.y=b.y-next.bounds.height;next.grounded=true;next.support_platform=o.visual.id;
+   }
+   continue;
+  }
+  if(o.kind==ObjectKind::Door&&stage.door_passable(o.visual.id))continue;
+  const bool horizontal=next.bounds.x<b.x+b.width&&b.x<next.bounds.x+next.bounds.width;
+  if(!horizontal)continue;
+  if(dy>0&&previous.y+previous.height<=b.y&&next.bounds.y+next.bounds.height>b.y){
+   next.bounds.y=b.y-next.bounds.height;next.grounded=true;
+  }else if(dy<0&&previous.y>=b.y+b.height&&next.bounds.y<b.y+b.height){
+   next.bounds.y=b.y+b.height;next.hit_ceiling=true;
+  }else if(next.bounds.intersects(b)&&!previous.intersects(b)){
+   const double up=next.bounds.y+next.bounds.height-b.y;
+   const double down=b.y+b.height-next.bounds.y;
+   if(up<=down){next.bounds.y=b.y-next.bounds.height;next.grounded=true;}
+   else{next.bounds.y=b.y+b.height;next.hit_ceiling=true;}
+  }
  }
- for(const auto& o:stage.objects())if(o.enabled&&!o.carrier&&o.kind==ObjectKind::Hazard&&o.visual.collidable&&o.visual.bounds.intersects(next.bounds)){double damage=stage.hazard_damage(o.visual.id,next.bounds,dt);if(damage>0){next.hazards.push_back(o.visual.id);next.hazard_damage+=damage;}}
+ for(const auto& o:stage.objects())if(o.enabled&&!o.carrier&&o.kind==ObjectKind::Hazard&&o.visual.collidable&&o.visual.bounds.intersects(next.bounds)){
+  const double damage=stage.hazard_damage(o.visual.id,next.bounds,dt);
+  if(damage>0){next.hazards.push_back(o.visual.id);next.hazard_damage+=damage;}
+ }
  result=std::move(next);return true;
  }
  // Dynamic pickup synchronization. Callbacks must be backed by the selected
