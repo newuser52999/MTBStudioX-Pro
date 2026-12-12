@@ -407,8 +407,8 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   if(choice<0||choice>3)return 0;
   const auto engine=static_cast<mtb::sim_make::EngineId>(choice);
   if(!sim_make_engines.select(engine))return 0;
-  const wchar_t* names[]={L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"Transport Tycoon"};
-  const std::wstring title=L"MTBStudioX Pro - SIM MAKE - "+std::wstring(names[choice]);
+  const wchar_t* names[]={L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"SIM MAKE"};
+  const std::wstring title=L"MTBStudioX Pro - Hybrid Engine - "+std::wstring(names[choice]);
   SetWindowTextW(w,title.c_str());
   return 0;
  }
