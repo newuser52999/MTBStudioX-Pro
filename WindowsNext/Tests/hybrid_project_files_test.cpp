@@ -26,7 +26,7 @@ int main(){
  if(loaded.search_assets(AssetBrowserQuery{}).total!=4)return 15;
  if(loaded.media_timeline().size()!=3||loaded.media_timeline().clips()[0].id!=101||loaded.media_timeline().clips()[2].text!="Welcome"||loaded.media_timeline().find(102)->asset_id!=13)return 18;
  HybridProjectSession second;ProjectSetup b=a;b.project_name="City Project v2";
- if(!second.create(b)||!save_project_file(file,second))return 4;
+ if(!second.create(b)||!second.media_timeline().clips().empty()||!save_project_file(file,second))return 4;
  auto backup=file;backup+=L".bak1";
  if(!std::filesystem::exists(backup))return 5;
  HybridProjectSession from_backup;
