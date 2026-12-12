@@ -1,4 +1,5 @@
 #pragma once
+#include "audio_stream_buffer.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -19,6 +20,7 @@ class AudioMixer {
  static constexpr std::size_t voice_capacity=64;
  struct Voice {
   AudioClipView clip{};
+  AudioStreamBuffer* stream=nullptr;
   double position=0;
   float gain=1,pan=0;
   AudioBus bus=AudioBus::Effects;
@@ -37,7 +39,7 @@ public:
  AudioVoiceHandle play(AudioClipView clip,AudioBus bus=AudioBus::Effects,float gain=1.0f,float pan=0.0f,bool loop=false){
   if(!clip.valid()||bus_index(bus)>=bus_gain_.size()||!std::isfinite(gain)||gain<0||gain>4||!std::isfinite(pan)||pan< -1||pan>1)return {};
   for(std::size_t i=0;i<voices_.size();++i)if(!voices_[i].active){
-   auto& v=voices_[i];v.clip=clip;v.position=0;v.gain=gain;v.pan=pan;v.bus=bus;v.loop=loop;v.active=true;
+   auto& v=voices_[i];v.clip=clip;v.stream=nullptr;v.position=0;v.gain=gain;v.pan=pan;v.bus=bus;v.loop=loop;v.active=true;
    if(++v.generation==0)++v.generation;
    return {static_cast<std::uint16_t>(i),v.generation};
   }
@@ -46,17 +48,38 @@ public:
  bool stop(AudioVoiceHandle h){
   if(!h.valid()||h.slot>=voices_.size())return false;
   auto& v=voices_[h.slot];if(!v.active||v.generation!=h.generation)return false;
-  v.active=false;v.clip={};return true;
+  v.active=false;v.clip={};v.stream=nullptr;return true;
  }
  bool set_master_gain(float gain){if(!std::isfinite(gain)||gain<0||gain>1)return false;master_gain_=gain;return true;}
  bool set_bus_gain(AudioBus bus,float gain){if(bus_index(bus)>=bus_gain_.size()||!std::isfinite(gain)||gain<0||gain>1)return false;bus_gain_[bus_index(bus)]=gain;return true;}
- void stop_all(){for(auto& v:voices_){v.active=false;v.clip={};}}
+ AudioVoiceHandle play_stream(AudioStreamBuffer& stream,unsigned sample_rate,AudioBus bus=AudioBus::Music,float gain=1.0f,float pan=0.0f){
+  if(!stream.valid()||sample_rate<8000||sample_rate>192000||bus_index(bus)>=bus_gain_.size()||
+     !std::isfinite(gain)||gain<0||gain>4||!std::isfinite(pan)||pan< -1||pan>1)return {};
+  for(std::size_t i=0;i<voices_.size();++i)if(!voices_[i].active){
+   auto& v=voices_[i];v.clip={};v.stream=&stream;v.position=0;v.gain=gain;v.pan=pan;v.bus=bus;v.loop=false;v.active=true;
+   if(++v.generation==0)++v.generation;
+   return {static_cast<std::uint16_t>(i),v.generation};
+  }
+  return {};
+ }
+ void stop_all(){for(auto& v:voices_){v.active=false;v.clip={};v.stream=nullptr;}}
  std::size_t active_voices()const{std::size_t n=0;for(const auto& v:voices_)if(v.active)++n;return n;}
  // Called by the audio render thread. No heap allocation occurs in this method.
  bool mix(float* output,std::size_t frames,unsigned output_rate,unsigned output_channels){
   if(!output||frames==0||output_rate<8000||output_rate>192000||!(output_channels==1||output_channels==2))return false;
   std::fill(output,output+frames*output_channels,0.0f);
   for(auto& v:voices_)if(v.active){
+   if(v.stream){
+    const float base=v.gain*bus_gain_[bus_index(v.bus)]*master_gain_;
+    for(std::size_t frame=0;frame<frames;++frame){
+     float left=0,right=0;const auto state=v.stream->pop_frame(left,right);
+     if(state==StreamRead::End){v.active=false;v.stream=nullptr;break;}
+     if(state==StreamRead::Underflow)continue;
+     if(output_channels==1)output[frame]+=0.5f*(left+right)*base;
+     else{output[frame*2]+=left*base*(v.pan>0?1.0f-v.pan:1.0f);output[frame*2+1]+=right*base*(v.pan<0?1.0f+v.pan:1.0f);}
+    }
+    continue;
+   }
    const double step=double(v.clip.sample_rate)/output_rate;
    const float base=v.gain*bus_gain_[bus_index(v.bus)]*master_gain_;
    for(std::size_t out_frame=0;out_frame<frames;++out_frame){
