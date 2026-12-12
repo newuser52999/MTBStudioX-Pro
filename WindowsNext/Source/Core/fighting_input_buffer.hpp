@@ -53,14 +53,15 @@ public:
     const auto last=end-1;
     const auto& sample=history_[last];
     if(latest-sample.frame>command.max_age)break;
-    if(newer_start&&newer_start-sample.frame>command.max_gap)break;
-    const auto allowed=need.required|need.forbidden;
+    if(newer_start&&newer_start>sample.frame&&newer_start-sample.frame>command.max_gap)break;
+    const auto allowed=need.required;
     const auto accepts=[&](std::uint64_t buttons){
      return (buttons&need.required)==need.required &&
        (buttons&need.forbidden)==0 &&
        (!need.exact||(buttons&~allowed)==0);
     };
     if(!accepts(sample.buttons))continue;
+    if(newer_start&&newer_start<=sample.frame)continue;
     std::uint64_t start=sample.frame;
     for(std::size_t first=last+1;first>0;--first){
      const auto& prior=history_[first-1];
@@ -69,7 +70,6 @@ public:
     }
     const auto hold=sample.frame-start+1;
     if(hold<need.min_hold||(need.max_hold&&hold>need.max_hold))continue;
-    if(newer_start&&newer_start<=sample.frame)continue;
     newer_start=start;
     search_end=last+1;
     found=true;break;
