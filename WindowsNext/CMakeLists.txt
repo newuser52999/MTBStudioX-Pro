@@ -554,9 +554,9 @@ if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
 endif()
 
 
-# Routine verification: 20 focused checks spanning core, image, stage, shared asset catalog, character sprite bindings, fighting roster, speech generation routing, voice playback, asset import, audio and project persistence.
+# Routine verification: 22 focused checks spanning core, image, stage runtime, dialogue/subtitles, shared asset catalog, character sprite bindings, fighting roster, speech generation routing, voice playback, asset import, audio and project persistence.
 if(BUILD_TESTING AND NOT MTB_FULL_TEST_SUITE)
- foreach(test_name settings backend_registry engine_services image_budget hybrid_engine stage_background parallax_rig hybrid_asset_pipeline sim_make_asset_catalog fighting_roster_assets sprite_character_set sprite_atlas stage_config stage_package stage_zip hybrid_project_files audio_asset_importer hybrid_audio_integration voice_line_player speech_generation_service)
+ foreach(test_name settings backend_registry engine_services image_budget hybrid_engine stage_background parallax_rig hybrid_asset_pipeline sim_make_asset_catalog fighting_roster_assets sprite_character_set sprite_atlas stage_config stage_package stage_zip hybrid_project_files audio_asset_importer hybrid_audio_integration voice_line_player speech_generation_service fighting_stage_runtime dialogue_track)
   if(test_name STREQUAL "audio_asset_importer" OR test_name STREQUAL "hybrid_audio_integration" OR test_name STREQUAL "speech_generation_service")
    add_executable(${test_name}_test Tests/${test_name}_test.cpp Source/Core/audio_optional_codec_decoder.cpp)
   else()
