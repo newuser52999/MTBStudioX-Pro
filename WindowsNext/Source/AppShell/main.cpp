@@ -207,6 +207,7 @@ static void refresh_calibration(HWND w){
 }
 static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_CREATE){
+ CreateWindowW(L"STATIC",L"Controller test: waiting",WS_CHILD|WS_VISIBLE,20,1190,550,48,w,reinterpret_cast<HMENU>(141),nullptr,nullptr);
  HWND axis=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,1160,100,160,w,reinterpret_cast<HMENU>(135),nullptr,nullptr);
  for(const wchar_t* n:{L"Left X",L"Left Y",L"Right X",L"Right Y"})SendMessageW(axis,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(n));
  SendMessageW(axis,CB_SETCURSEL,0,0);
@@ -582,6 +583,16 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  sdl_states=sdl_devices.read_all();
 #endif
  for(unsigned i=0;i<4;++i){selected_inputs[i]=player_providers.read(i,{states[i],sdl_states[i],custom_bridge.read(i)});mtb::input::map_gamepad(selected_inputs[i],controller_profiles[i].mapping,mapped_inputs[i]);}
+ static ULONGLONG last_test=0;
+ const auto test_now=GetTickCount64();
+ if(test_now-last_test>=100){
+ last_test=test_now;
+ auto player=SendDlgItemMessageW(w,132,CB_GETCURSEL,0,0);
+ if(player>=0&&player<4){const auto& state=selected_inputs[player];wchar_t report[256]{};
+ if(state.connected)swprintf_s(report,L"P%u  LX %.2f LY %.2f RX %.2f RY %.2f\nLT %.2f RT %.2f Buttons %08X",unsigned(player+1),state.lx,state.ly,state.rx,state.ry,state.lt,state.rt,unsigned(state.buttons));
+ else swprintf_s(report,L"P%u disconnected",unsigned(player+1));
+ SetDlgItemTextW(w,141,report);}
+ }
  static ULONGLONG last_diagnostics=0;
  const auto now=GetTickCount64();
  if(now-last_diagnostics<1000)return 0;
