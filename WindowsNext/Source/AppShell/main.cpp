@@ -932,6 +932,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  sdl_states=sdl_devices.read_all();
 #endif
  for(unsigned i=0;i<4;++i){selected_inputs[i]=player_providers.read(i,{states[i],sdl_states[i],custom_bridge.read(i)});mtb::input::map_gamepad(selected_inputs[i],controller_profiles[i].mapping,mapped_inputs[i]);}
+  hybrid_engine.update_inputs(selected_inputs);
  if(fighting_preview_active&&fighting_preview.roster().round().state()==mtb::fighting::RoundState::Fighting){
  mtb::fighting::HitboxWorld world;
  std::array<mtb::input::GamepadState,2> pads{{selected_inputs[0],selected_inputs[1]}};
