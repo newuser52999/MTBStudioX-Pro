@@ -113,6 +113,7 @@ static mtb::Dx12Device dx12;
 static mtb::hybrid::HybridEngine hybrid_engine;
 static mtb::audio::WindowsWasapiBackend wasapi_audio_backend;
 static HWND audio_device_control=nullptr;
+static HWND audio_event_control=nullptr;
 static mtb::EngineServices& engines=hybrid_engine.services();
 static mtb::sim_make::EngineRegistry sim_make_engines;
 static mtb::sim_make::HybridProjectSession& hybrid_project_session=hybrid_engine.project();
@@ -374,6 +375,10 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Export CSV",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,480,170,120,24,w,reinterpret_cast<HMENU>(103),nullptr,nullptr);
  status_label=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,250,600,55,w,nullptr,nullptr,nullptr);
  hybrid_engine.set_audio_backend(&wasapi_audio_backend);
+  audio_event_control=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,330,280,220,220,w,reinterpret_cast<HMENU>(172),nullptr,nullptr);
+  for(const wchar_t* event_name:{L"Fighting strike",L"Fighting finisher",L"Fighting stage hazard",L"Platformer jump",L"Platformer land",L"Platformer collect",L"Horror door",L"Horror threat",L"Horror ambience",L"SIM MAKE transit",L"SIM MAKE construction",L"SIM MAKE alert",L"UI confirm",L"UI cancel"})SendMessageW(audio_event_control,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(event_name));
+  SendMessageW(audio_event_control,CB_SETCURSEL,0,0);
+  CreateWindowW(L"BUTTON",L"Import WAV sound",WS_CHILD|WS_VISIBLE,560,280,130,24,w,reinterpret_cast<HMENU>(171),nullptr,nullptr);
  audio_device_control=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,280,300,160,w,reinterpret_cast<HMENU>(170),nullptr,nullptr);
  {
   const auto devices=hybrid_engine.audio().devices();
@@ -547,7 +552,30 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
    if(status_label)SetWindowTextW(status_label,L"Project loaded successfully.");
    return 0;
   }
-  if(m==WM_COMMAND&&LOWORD(a)==141&&HIWORD(a)==CBN_SELCHANGE){
+  if(m==WM_COMMAND&&LOWORD(a)==171&&HIWORD(a)==BN_CLICKED){
+  wchar_t file[32768]{};
+  OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=w;dialog.lpstrFile=file;dialog.nMaxFile=32768;
+  dialog.lpstrFilter=L"WAV audio\\0*.wav\\0All files\\0*.*\\0";dialog.lpstrDefExt=L"wav";dialog.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;
+  if(!GetOpenFileNameW(&dialog))return 0;
+  const int selected=static_cast<int>(SendMessageW(audio_event_control,CB_GETCURSEL,0,0));
+  if(selected<0||selected>=static_cast<int>(mtb::audio::SoundEvent::Count))return 0;
+  mtb::audio::SpecialistAudioEngine target=mtb::audio::SpecialistAudioEngine::Fighting;
+  if(selected>=3&&selected<=5)target=mtb::audio::SpecialistAudioEngine::Platformer;
+  else if(selected>=6&&selected<=8)target=mtb::audio::SpecialistAudioEngine::SurvivalHorror;
+  else if(selected>=9&&selected<=11)target=mtb::audio::SpecialistAudioEngine::SimMake;
+  else if(selected>=12)target=mtb::audio::SpecialistAudioEngine::Global;
+  std::ifstream input(std::filesystem::path(file),std::ios::binary|std::ios::ate);
+  if(!input){if(status_label)SetWindowTextW(status_label,L"Could not open WAV file.");return 0;}
+  const auto length=input.tellg();
+  if(length<12||length>static_cast<std::streamoff>(128ull*1024ull*1024ull)){if(status_label)SetWindowTextW(status_label,L"WAV file is empty or exceeds the 128 MiB import limit.");return 0;}
+  std::vector<std::uint8_t> bytes(static_cast<std::size_t>(length));input.seekg(0);
+  if(!input.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(bytes.size()))){if(status_label)SetWindowTextW(status_label,L"Could not read WAV file.");return 0;}
+  if(hybrid_engine.load_sound_event(target,static_cast<mtb::audio::SoundEvent>(selected),bytes)){
+   if(status_label)SetWindowTextW(status_label,L"WAV decoded and bound to the selected sound event.");
+  }else if(status_label)SetWindowTextW(status_label,L"WAV import failed: check PCM format, channel count and event selection.");
+  return 0;
+ }
+ if(m==WM_COMMAND&&LOWORD(a)==141&&HIWORD(a)==CBN_SELCHANGE){
   const int choice=static_cast<int>(SendMessageW(reinterpret_cast<HWND>(b),CB_GETCURSEL,0,0));
   if(choice<0||choice>3)return 0;
   const auto engine=static_cast<mtb::sim_make::EngineId>(choice);
