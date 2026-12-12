@@ -14,6 +14,10 @@ static mtb::NpuStatus npu_status=mtb::NpuStatus::Unknown;
 #include <cwchar>
 #include <algorithm>
 static mtb::RgbaImage imported_image, resized_image;
+#include "../Core/background_job.hpp"
+struct ResizeResult {mtb::RgbaImage image;mtb::settings::Compute actual=mtb::settings::Compute::Automatic;bool ok=false;};
+static mtb::BackgroundJob<ResizeResult> resize_job;
+static bool resizing=false;
 static HWND image_preview=nullptr;
 static mtb::RgbaImage original_thumb,processed_thumb;
 static void make_thumb(const mtb::RgbaImage& src,mtb::RgbaImage& dst){
@@ -207,10 +211,18 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  mtb::upscale::Request req;req.id="mtb-lsr-native";req.scale=1;
  auto sel=select_upscaler(models,req,preferences.compute,preferences.compute==Compute::Automatic);
  Compute actual=Compute::Automatic;
- mtb::RgbaImage temp;temp.width=dw;temp.height=dh;
- if(mtb::upscale::execute_dx12_provider(dx12,resize_pipeline,sel,preferences.compute==Compute::Automatic,imported_image.pixels,imported_image.width,imported_image.height,dw,dh,temp.pixels,actual)){
- resized_image=std::move(temp);make_thumb(resized_image,processed_thumb);InvalidateRect(image_preview,nullptr,TRUE);MessageBoxW(w,actual==Compute::GPU?L"GPU resize completed.":L"CPU resize completed.",L"MTB LSR",MB_OK);
- }else MessageBoxW(w,L"Resize failed or provider unavailable.",L"MTB LSR",MB_OK|MB_ICONWARNING);
+ if(resizing)return 0;
+ const bool fallback=preferences.compute==Compute::Automatic;
+ if(!SetTimer(w,2,50,nullptr))return 0;
+ KillTimer(w,1);
+ resizing=resize_job.start([sel,fallback,dw,dh]{
+ ResizeResult result;result.image.width=dw;result.image.height=dh;
+ result.ok=mtb::upscale::execute_dx12_provider(dx12,resize_pipeline,sel,fallback,imported_image.pixels,imported_image.width,imported_image.height,dw,dh,result.image.pixels,result.actual);
+ return result;
+ });
+ if(!resizing){KillTimer(w,2);if(frame_ok)SetTimer(w,1,16,nullptr);return 0;}
+ for(int id:{104,105,107,108})EnableWindow(GetDlgItem(w,id),FALSE);
+ SetWindowTextW(GetDlgItem(w,107),L"Processing...");
  return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==105&&HIWORD(a)==BN_CLICKED){
@@ -241,6 +253,18 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(ok)result+=L" | elapsed ms: "+std::to_wstring(ms);
  MessageBoxW(w,result.c_str(),L"MTB LSR diagnostic",MB_OK|(ok?MB_ICONINFORMATION:MB_ICONWARNING));return 0;
  }
+ if(m==WM_TIMER&&a==2){
+ std::optional<ResizeResult> result;
+ if(!resize_job.poll(result))return 0;
+ KillTimer(w,2);resizing=false;
+ for(int id:{104,105,107,108})EnableWindow(GetDlgItem(w,id),TRUE);
+ SetWindowTextW(GetDlgItem(w,107),L"Resize image");
+ if(result&&result->ok){resized_image=std::move(result->image);make_thumb(resized_image,processed_thumb);InvalidateRect(image_preview,nullptr,TRUE);}
+ if(frame_ok){frames=0;sample_start=std::chrono::steady_clock::now();SetTimer(w,1,16,nullptr);}
+ MessageBoxW(w,result&&result->ok?(result->actual==mtb::settings::Compute::GPU?L"GPU resize completed.":L"CPU resize completed."):L"Resize failed.",L"MTB LSR",MB_OK);
+ return 0;
+ }
+ if(m==WM_CLOSE&&resizing){MessageBoxW(w,L"Please wait for processing to finish.",L"MTB LSR",MB_OK);return 0;}
  if(m==WM_TIMER&&a==1){
   if(IsIconic(w))return 0;
   auto start=std::chrono::steady_clock::now();
