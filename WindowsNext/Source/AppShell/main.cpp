@@ -124,7 +124,9 @@ static HWND controls[4]{};
 static void refresh_status(){
  using namespace mtb::settings;
  if(!monitoring){if(status_label)SetWindowTextW(status_label,L"Performance monitoring disabled");return;}
- std::wstring text=available(preferences.graphics,hardware)?L"Graphics capability detected":L"Graphics capability unverified";
+ std::wstring text=L"Requested: ";
+ switch(preferences.graphics){case Graphics::DirectX12:text+=L"DX12";break;case Graphics::Vulkan:text+=L"Vulkan";break;case Graphics::OpenGL:text+=L"OpenGL";break;}
+ text+=dx12.active()?L" | Active: DX12":L" | Active: none";
  text+=L" | Compute: ";
  switch(resolve(preferences.compute,hardware)){case Compute::CPU:text+=L"CPU";break;case Compute::GPU:text+=L"GPU detected";break;case Compute::NPU:text+=L"NPU detected";break;default:text+=L"Unavailable";break;}
  text+=frame_ok?L" | DX12 preview presented":dx12.active()?L" | DX12 device only":L" | No active graphics device";
