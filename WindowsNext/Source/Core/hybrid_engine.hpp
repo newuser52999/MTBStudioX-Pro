@@ -1,0 +1,76 @@
+#pragma once
+#include "engine_services.hpp"
+#include "hybrid_project_session.hpp"
+
+namespace mtb::hybrid {
+
+// The single shared engine host. Specialist engines are project modes owned
+// by this runtime; they do not create independent graphics/physics services.
+class HybridEngine {
+ EngineServices services_;
+ sim_make::HybridProjectSession project_;
+ settings::Preferences preferences_{};
+ bool graphics_started_=false;
+ bool renderer_started_=false;
+ bool physics_started_=false;
+
+ static settings::Physics physics_setting(sim_make::ProjectSetup const& setup,
+                                           settings::Physics requested) {
+  if(setup.physics==stage::PhysicsProvider::PhysX)return settings::Physics::PhysX;
+  return requested;
+ }
+public:
+ HybridEngine()=default;
+ HybridEngine(const HybridEngine&)=delete;
+ HybridEngine& operator=(const HybridEngine&)=delete;
+
+ EngineServices& services(){return services_;}
+ const EngineServices& services()const{return services_;}
+ sim_make::HybridProjectSession& project(){return project_;}
+ const sim_make::HybridProjectSession& project()const{return project_;}
+ const settings::Preferences& preferences()const{return preferences_;}
+ bool running()const{return graphics_started_&&renderer_started_;}
+ bool physics_running()const{return physics_started_;}
+
+ bool create_project(const sim_make::ProjectSetup& setup) {
+  if(running())return false;
+  return project_.create(setup);
+ }
+ bool select_specialist_engine(sim_make::EngineId id) {
+  if(!project_.open()||running())return false;
+  return project_.select_engine(id);
+ }
+ bool configure(const settings::Preferences& prefs) {
+  if(running()||!settings::valid(prefs))return false;
+  if(project_.open()&&!prefs.online&&project_.setup().online_enabled)return false;
+  preferences_=prefs;
+  return true;
+ }
+ Activation start_graphics() {
+  if(!project_.open()||graphics_started_)return Activation::Invalid;
+  const auto result=services_.select_graphics(preferences_.graphics);
+  graphics_started_=result==Activation::Active||result==Activation::AlreadyActive;
+  return result;
+ }
+ Activation start_renderer() {
+  if(!graphics_started_||renderer_started_)return Activation::Invalid;
+  const auto result=services_.select_lsr();
+  renderer_started_=result==Activation::Active||result==Activation::AlreadyActive;
+  return result;
+ }
+ Activation start_physics() {
+  if(!project_.open()||physics_started_)return Activation::Invalid;
+  const auto& setup=project_.setup();
+  if(setup.physics==stage::PhysicsProvider::None)return Activation::Unavailable;
+  const auto selected=physics_setting(setup,preferences_.physics);
+  const auto result=services_.select_physics(selected);
+  physics_started_=result==Activation::Active||result==Activation::AlreadyActive;
+  return result;
+ }
+ bool shutdown() {
+  const bool ok=services_.shutdown();
+  graphics_started_=renderer_started_=physics_started_=false;
+  return ok;
+ }
+};
+} // namespace mtb::hybrid
