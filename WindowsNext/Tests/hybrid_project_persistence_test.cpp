@@ -1,0 +1,35 @@
+#include "../Source/Core/hybrid_project_persistence.hpp"
+#include <sstream>
+int main(){
+ using namespace mtb::sim_make;
+ HybridProjectSession original;
+ ProjectSetup setup;setup.project_name="Fighting project with spaces";
+ setup.engine=EngineId::Fighting;setup.dimension=WorldDimension::ThreeD;
+ setup.physics=mtb::stage::PhysicsProvider::MTBX;setup.online_enabled=true;setup.local_players=4;
+ if(!original.create(setup))return 1;
+ if(!original.add_asset({1,EngineId::Fighting,AssetKind::Character,"Hero One","Assets/Characters/hero one.fbx","sha256:abc",AssetState::Imported}))return 2;
+ if(!original.add_asset({2,EngineId::Fighting,AssetKind::Audio,"Theme","Assets/Audio/theme.wav","",AssetState::Pending}))return 3;
+ if(!original.configure_ai(AiProvider::Local,true,false)||!original.ai().set_research_enabled(true)||
+    !original.ai().record_source({"https://docs.example.test/api","v2","Engine API reference"}))return 4;
+ std::stringstream file;
+ if(!save_project(file,original))return 5;
+ HybridProjectSession restored;
+ if(!load_project(file,restored)||!restored.open())return 6;
+ if(restored.setup().project_name!=setup.project_name||restored.setup().engine!=setup.engine||
+    restored.setup().dimension!=setup.dimension||restored.setup().local_players!=4||
+    restored.assets().count(EngineId::Fighting)!=2)return 7;
+ if(!restored.assets().find(1)||restored.assets().find(1)->content_hash!="sha256:abc"||
+    restored.assets().find(1)->state!=AssetState::Imported)return 8;
+ if(!restored.ai().enabled()||!restored.ai().research_enabled()||
+    restored.ai().sources().size()!=1||restored.ai().sources()[0].version!="v2")return 9;
+ HybridProjectSession preserved;
+ ProjectSetup keep;keep.project_name="Keep this";keep.engine=EngineId::Platformer;
+ if(!preserved.create(keep))return 10;
+ std::stringstream corrupt("MTBHYBRID 1\\n\\\"broken\\\" 99 0 0 1 0 1\\n0\\n0 0 0 0 0\\n");
+ if(load_project(corrupt,preserved)||preserved.setup().project_name!="Keep this")return 11;
+ std::stringstream trailing;save_project(trailing,original);trailing<<"unexpected";
+ if(load_project(trailing,preserved)||preserved.setup().project_name!="Keep this")return 12;
+ std::stringstream empty;
+ if(save_project(empty,HybridProjectSession{}))return 13;
+ return 0;
+}
