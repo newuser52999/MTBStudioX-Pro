@@ -134,11 +134,11 @@ static void refresh_status(){
  DXGI_QUERY_VIDEO_MEMORY_INFO local{},shared{};
  if(dx12.memory(DXGI_MEMORY_SEGMENT_GROUP_LOCAL,local))text+=L"\nLocal GPU: "+std::to_wstring(local.CurrentUsage/1048576)+L"/"+std::to_wstring(local.Budget/1048576)+L" MiB";
  else text+=L"\nLocal GPU: unavailable";
- if(dx12.memory(DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL,shared))text+=L" | Non-local GPU: "+std::to_wstring(shared.CurrentUsage/1048576)+L" MiB";
+ if(dx12.memory(DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL,shared))text+=L" | Non-local GPU: "+std::to_wstring(shared.CurrentUsage/1048576)+L"/"+std::to_wstring(shared.Budget/1048576)+L" MiB";
  PROCESS_MEMORY_COUNTERS pm{};pm.cb=sizeof(pm);
- if(GetProcessMemoryInfo(GetCurrentProcess(),&pm,sizeof(pm)))text+=L" | RAM: "+std::to_wstring(pm.WorkingSetSize/1048576)+L" MiB";
+ if(GetProcessMemoryInfo(GetCurrentProcess(),&pm,sizeof(pm)))text+=L" | App RAM: "+std::to_wstring(pm.WorkingSetSize/1048576)+L" MiB";
  const double cpu=cpu_monitor.sample();
- if(cpu>=0)text+=L" | CPU: "+std::to_wstring(static_cast<int>(cpu))+L"%";else text+=L" | CPU: unavailable";
+ if(cpu>=0)text+=L" | App CPU: "+std::to_wstring(static_cast<int>(cpu))+L"%";else text+=L" | App CPU: unavailable";
  text+=npu_status==mtb::NpuStatus::Detected?L"\nML adapter detected; NPU runtime unverified":npu_status==mtb::NpuStatus::NotDetected?L"\nNo matching ML adapter detected":L"\nNPU detection unavailable";
  if(status_label)SetWindowTextW(status_label,text.c_str());
 }
@@ -343,6 +343,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_COMMAND&&LOWORD(a)==101&&HIWORD(a)==BN_CLICKED){
  monitoring=IsDlgButtonChecked(w,101)==BST_CHECKED;
  preferences.monitoring=monitoring;
+ cpu_monitor.reset();
  history.reset();if(graph_window)InvalidateRect(graph_window,nullptr,FALSE);frames=0;fps=0;sample_start=std::chrono::steady_clock::now();refresh_status();return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==103&&HIWORD(a)==BN_CLICKED){
