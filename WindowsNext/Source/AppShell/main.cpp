@@ -576,6 +576,11 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  if(m==WM_INPUT_DEVICE_CHANGE&&a==GIDC_REMOVAL){for(unsigned i=0;i<4;++i)if(custom_devices[i]==reinterpret_cast<HANDLE>(b)){custom_sessions[i].disconnect(custom_bridge);custom_devices[i]=nullptr;}return 0;}
  if(m==WM_TIMER&&a==3){
+ using InputClock=std::chrono::steady_clock;
+ static auto window_start=InputClock::now(),previous=window_start;
+ static unsigned polls=0;static double worst_gap=0;
+ const auto poll_start=InputClock::now();
+ worst_gap=(std::max)(worst_gap,std::chrono::duration<double,std::milli>(poll_start-previous).count());previous=poll_start;++polls;
  for(unsigned i=0;i<4;++i)if(custom_sessions[i].expire(custom_bridge,GetTickCount64()))custom_devices[i]=nullptr;
  auto states=input_devices.read_all();
  std::array<mtb::input::GamepadState,4> sdl_states{};
@@ -593,6 +598,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  else swprintf_s(report,L"P%u disconnected",unsigned(player+1));
  SetDlgItemTextW(w,141,report);}
  }
+ const double processing_ms=std::chrono::duration<double,std::milli>(InputClock::now()-poll_start).count();
  static ULONGLONG last_diagnostics=0;
  const auto now=GetTickCount64();
  if(now-last_diagnostics<1000)return 0;
@@ -604,6 +610,9 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  else status+=L" HID scan failed";
  if(custom_registered){status+=L" Custom:";for(unsigned i=0;i<4;++i)if(custom_sessions[i].connected())status+=L" P"+std::to_wstring(i+1);}
  status+=L" Active:";for(unsigned i=0;i<4;++i)if(selected_inputs[i].connected){status+=L" P"+std::to_wstring(i+1);if(mapped_inputs[i].attack)status+=L"(attack)";if(mapped_inputs[i].walk)status+=L"(walk)";}
+ const double elapsed=std::chrono::duration<double>(poll_start-window_start).count();
+ if(elapsed>0){wchar_t metrics[128]{};swprintf_s(metrics,L" | %.1f Hz / max gap %.1f ms / work %.2f ms",polls/elapsed,worst_gap,processing_ms);status+=metrics;}
+ polls=0;worst_gap=0;window_start=poll_start;
  if(input_diagnostics)SetWindowTextW(input_diagnostics,status.c_str());
  return 0;
  }
