@@ -68,7 +68,8 @@ static constexpr unsigned sizes[][2]={{1280,720},{1920,1080},{2560,1440},{3840,2
 static mtb::Dx12Viewport viewport;
 static mtb::sprites::ImagePreview gpu_preview;
 static mtb::sprites::CharacterPreview character_preview;
-static mtb::sprites::Atlas preview_atlas;
+static mtb::sprites::Atlas preview_atlas, opponent_atlas;
+static bool opponent_loaded=false;
 static mtb::scene2d::Scene character_scene;
 static std::vector<mtb::sprites::CharacterAnimation> preview_characters;
 static bool character_mode=false;
@@ -216,6 +217,7 @@ static void refresh_calibration(HWND w){
 }
 static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_CREATE){
+ CreateWindowW(L"BUTTON",L"Import P2 sprite",WS_CHILD|WS_VISIBLE,20,1360,180,24,w,reinterpret_cast<HMENU>(152),nullptr,nullptr);
  for(unsigned i=0;i<2;++i){HWND bar=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_OWNERDRAW,20+270*i,1330,250,20,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(150+i)),nullptr,nullptr);InvalidateRect(bar,nullptr,TRUE);}
  for(unsigned team=0;team<2;++team){
  HWND c=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20+270*team,1300,130,180,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(146+team)),nullptr,nullptr);
@@ -393,14 +395,14 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   character_mode=false;
   if(IsDlgButtonChecked(w,112)==BST_CHECKED){
    if(!frame_ok||resizing||imported_image.pixels.empty()){CheckDlgButton(w,112,BST_UNCHECKED);return 0;}
-   character_preview.reset_after_fence();
+   opponent_loaded=false;character_preview.reset_after_fence();
    BOOL c_ok=FALSE,r_ok=FALSE,t_ok=FALSE;
    const UINT columns=GetDlgItemInt(w,113,&c_ok,FALSE),rows=GetDlgItemInt(w,114,&r_ok,FALSE),duration=GetDlgItemInt(w,115,&t_ok,FALSE);
    if(!c_ok||!r_ok||!t_ok||!mtb::sprites::directional_grid_atlas(imported_image.width,imported_image.height,columns,rows,duration,character_facings,preview_atlas)){CheckDlgButton(w,112,BST_UNCHECKED);MessageBoxW(w,L"Enter a valid sprite grid and frame duration. Image dimensions must divide evenly.",L"Character preview",MB_OK);return 0;}
    character_scene={};preview_characters.clear();
    mtb::sprites::AnimationSet set{&preview_atlas,&preview_atlas,&preview_atlas,&preview_atlas};
    preview_characters.push_back({{1,nullptr,selected_character_facing,0},set});preview_characters.back().facing=selected_character_facing;preview_characters.back().playback.set_speed(character_speed);preview_characters.back().playback.set_loop(character_loop);character_playing=true;character_tick=std::chrono::steady_clock::now();
-   if(character_scene.add({1,{20,20,200.0*preview_atlas.frames[0].width/(std::max)(preview_atlas.frames[0].width,preview_atlas.frames[0].height),200.0*preview_atlas.frames[0].height/(std::max)(preview_atlas.frames[0].width,preview_atlas.frames[0].height)},0.5})&&character_preview.start(dx12,1)&&character_preview.add_texture(viewport,dx12,1,imported_image))character_mode=true;
+   if(character_scene.add({1,{20,20,200.0*preview_atlas.frames[0].width/(std::max)(preview_atlas.frames[0].width,preview_atlas.frames[0].height),200.0*preview_atlas.frames[0].height/(std::max)(preview_atlas.frames[0].width,preview_atlas.frames[0].height)},0.5})&&character_preview.start(dx12,2)&&character_preview.add_texture(viewport,dx12,1,imported_image))character_mode=true;
    else {CheckDlgButton(w,112,BST_UNCHECKED);if(!viewport.frame_ready())frame_ok=false;}
   }
   return 0;
@@ -411,7 +413,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   MessageBoxW(w,L"Device still healthy. Restart the application if preview has stopped.",L"Renderer recovery",MB_OK);return 0;
  }
  KillTimer(w,1);frame_ok=false;
- character_mode=false;CheckDlgButton(w,112,BST_UNCHECKED);character_preview.reset_after_fence();gpu_preview.reset();viewport.stop();resize_pipeline.stop();
+ character_mode=false;CheckDlgButton(w,112,BST_UNCHECKED);opponent_loaded=false;character_preview.reset_after_fence();gpu_preview.reset();viewport.stop();resize_pipeline.stop();
  if(!engines.graphics().deactivate()){refresh_status();MessageBoxW(w,L"Renderer shutdown failed.",L"Renderer recovery",MB_OK);return 0;}
  engines.select_graphics(preferences.graphics);
  if(dx12.active()){
@@ -500,6 +502,17 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  SetWindowTextW(GetDlgItem(w,107),L"Processing...");
  return 0;
  }
+ if(m==WM_COMMAND&&LOWORD(a)==152&&HIWORD(a)==BN_CLICKED){
+ if(!character_mode||!frame_ok||opponent_loaded){MessageBoxW(w,L"Enable character preview first; restart preview to replace P2.",L"P2 sprite",MB_OK);return 0;}
+ wchar_t file[32768]{};OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=w;dialog.lpstrFile=file;dialog.nMaxFile=32768;dialog.Flags=OFN_FILEMUSTEXIST|OFN_NOCHANGEDIR;
+ if(!GetOpenFileNameW(&dialog))return 0;
+ HRESULT hr=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);if(FAILED(hr))return 0;
+ mtb::RgbaImage image;bool ok=false;
+ {Microsoft::WRL::ComPtr<IWICImagingFactory> factory;if(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory))))ok=mtb::load_image(factory.Get(),file,image);}
+ CoUninitialize();
+ if(ok){mtb::sprites::Atlas atlas;atlas.width=image.width;atlas.height=image.height;atlas.frames.push_back({0,0,image.width,image.height,100,0});if(atlas.valid()&&character_preview.add_texture(viewport,dx12,2,image)){opponent_atlas=std::move(atlas);opponent_loaded=true;fighting_animations.clear();}else ok=false;}
+ if(!ok)MessageBoxW(w,L"P2 texture import failed.",L"P2 sprite",MB_OK|MB_ICONERROR);return 0;
+ }
  if(m==WM_COMMAND&&LOWORD(a)==105&&HIWORD(a)==BN_CLICKED){
  wchar_t path[32768]{};
  OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=w;dialog.lpstrFile=path;dialog.nMaxFile=32768;dialog.lpstrFilter=L"Images\0*.png;*.jpg;*.jpeg;*.bmp;*.tif;*.tiff;*.gif\0All files\0*.*\0";dialog.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;
@@ -510,7 +523,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  {Microsoft::WRL::ComPtr<IWICImagingFactory> factory;
  if(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory))))ok=mtb::load_image(factory.Get(),path,imported_image);}
  CoUninitialize();
- if(ok){character_mode=false;CheckDlgButton(w,112,BST_UNCHECKED);if(frame_ok){character_preview.reset_after_fence();gpu_preview.reset();}resized_image={};processed_thumb={};make_thumb(imported_image,original_thumb);InvalidateRect(image_preview,nullptr,TRUE);}
+ if(ok){character_mode=false;CheckDlgButton(w,112,BST_UNCHECKED);if(frame_ok){opponent_loaded=false;character_preview.reset_after_fence();gpu_preview.reset();}resized_image={};processed_thumb={};make_thumb(imported_image,original_thumb);InvalidateRect(image_preview,nullptr,TRUE);}
  auto msg=ok?L"Imported "+std::to_wstring(imported_image.width)+L" x "+std::to_wstring(imported_image.height):std::wstring(L"Image import failed; previous image preserved.");
  MessageBoxW(w,msg.c_str(),L"Import image",MB_OK|(ok?MB_ICONINFORMATION:MB_ICONERROR));return 0;
  }
@@ -684,11 +697,11 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  for(unsigned i=0;i<2;++i){
  auto p=fighting_positions[i];p.x*=preview_rect.right/640.0;p.width*=preview_rect.right/640.0;p.y=preview_rect.bottom*0.65;p.height=preview_rect.bottom*0.25;
  fighters[i].binding.id=i+1;
- fighters[i].animations=preview_characters.front().animations;
+ fighters[i].animations=(i==1&&opponent_loaded)?mtb::sprites::AnimationSet{&opponent_atlas,&opponent_atlas,&opponent_atlas,&opponent_atlas}:preview_characters.front().animations;
  fighters[i].moving=selected_inputs[i].connected&&std::abs(selected_inputs[i].lx)>0.15;
- fighters[i].facing=character_facings==1?0:(fighting_positions[i].x<fighting_positions[1-i].x?0:character_facings/2);
+ fighters[i].facing=(i==1&&opponent_loaded)||character_facings==1?0:(fighting_positions[i].x<fighting_positions[1-i].x?0:character_facings/2);
  if(fighting_preview.attacking(i+1)){if(!fighters[i].controller.attack_active())fighters[i].controller.begin_attack();}else if(fighters[i].controller.attack_active())fighters[i].controller.finish_attack(fighters[i].moving,false);
- if(fighting_preview.roster().active_health(i+1)){scene.add({i+1,p,0.5,true,true});bindings.push_back({i+1,1,preview_atlas.width,preview_atlas.height});}
+ if(fighting_preview.roster().active_health(i+1)){scene.add({i+1,p,0.5,true,true});bindings.push_back(i==1&&opponent_loaded?mtb::sprites::TextureBinding{i+1,2,opponent_atlas.width,opponent_atlas.height}:mtb::sprites::TextureBinding{i+1,1,preview_atlas.width,preview_atlas.height});}
  }
  frame_ok=mtb::sprites::update_characters(fighters,animation_delta)&&character_preview.frame(viewport,dx12,scene,fighters,bindings,preview_rect.right,preview_rect.bottom,monitoring);
  }
@@ -747,7 +760,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  for(auto& session:custom_sessions)session.disconnect(custom_bridge);custom_bridge.enable(false);
  if(custom_registered){RAWINPUTDEVICE rid{0xff00,1,RIDEV_REMOVE,nullptr};RegisterRawInputDevices(&rid,1,sizeof(rid));}
  KillTimer(w,1);
- if(frame_ok||!dx12.active()){character_preview.reset_after_fence();gpu_preview.reset();}
+ if(frame_ok||!dx12.active()){opponent_loaded=false;character_preview.reset_after_fence();gpu_preview.reset();}
  viewport.stop();
  resize_pipeline.stop();
  engines.shutdown();
