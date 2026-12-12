@@ -7,6 +7,15 @@ int main(){namespace fs=std::filesystem;using namespace mtb::stage;
  struct Cleanup{fs::path p;~Cleanup(){std::error_code ec;fs::remove_all(p,ec);}} cleanup{root};
  auto asset=root/"sky.png";{std::ofstream out(asset);out<<"asset";}
  StageConfig source,result;source.layers[0].path=asset.wstring();source.layers[1].path=asset.wstring();
+ mtb::sim_make::AssetCatalog catalog;
+ if(!catalog.add({501,mtb::sim_make::EngineId::Platformer,mtb::sim_make::AssetKind::Background,"Sky","sky.png","sha256:sky",mtb::sim_make::AssetState::Imported}))return 6;
+ StageConfig catalog_result;
+ if(!package_assets(source,root,root/"catalog_package",catalog,mtb::sim_make::EngineId::Platformer,catalog_result))return 7;
+ if(!fs::exists(root/"catalog_package"/catalog_result.layers[0].path))return 8;
+ auto pending=catalog;
+ if(!pending.set_import_result(501,mtb::sim_make::AssetState::Pending,""))return 9;
+ if(package_assets(source,root,root/"pending_package",pending,mtb::sim_make::EngineId::Platformer,catalog_result)||fs::exists(root/"pending_package"))return 10;
+ if(package_assets(source,root,root/"wrong_engine_package",catalog,mtb::sim_make::EngineId::Fighting,catalog_result)||fs::exists(root/"wrong_engine_package"))return 11;
  if(!package_assets(source,root/"package",result))return 2;
  if(result.layers[0].path==result.layers[1].path||fs::path(result.layers[0].path).is_absolute()||!fs::exists(asset)||!fs::exists(root/"package"/result.layers[0].path))return 3;
  if(package_assets(source,root/"package",result))return 4;
