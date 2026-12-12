@@ -1,0 +1,56 @@
+#pragma once
+// MTBStudioX Pro original, renderer-neutral 2D/2.5D scene objects.
+// No FloatEngine/FNA/XNA dependency or third-party assets.
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <vector>
+namespace mtb::scene2d {
+struct Bounds {
+ double x=0,y=0,width=0,height=0;
+ bool valid()const{return std::isfinite(x)&&std::isfinite(y)&&std::isfinite(width)&&std::isfinite(height)&&width>=0&&height>=0;}
+ bool intersects(const Bounds& b)const{
+  if(!valid()||!b.valid()||width<=0||height<=0||b.width<=0||b.height<=0)return false;
+  return b.x<x+width && x<b.x+b.width && b.y<y+height && y<b.y+b.height;
+ }
+};
+struct Object {
+ std::uint64_t id=0;
+ Bounds bounds{};
+ double layer=0.5;
+ bool visible=true,collidable=true;
+};
+class Scene {
+ std::vector<Object> objects_;
+public:
+ bool add(const Object& o){
+  if(o.id==0||!o.bounds.valid()||!std::isfinite(o.layer)||o.layer<0||o.layer>1||find(o.id))return false;
+  objects_.push_back(o);return true;
+ }
+ const Object* find(std::uint64_t id)const{
+  for(const auto& o:objects_)if(o.id==id)return &o;
+  return nullptr;
+ }
+ bool remove(std::uint64_t id){
+  auto i=std::find_if(objects_.begin(),objects_.end(),[id](const Object& o){return o.id==id;});
+  if(i==objects_.end())return false;
+  objects_.erase(i);return true;
+ }
+ std::vector<std::uint64_t> draw_order()const{
+  std::vector<const Object*> sorted;
+  for(const auto& o:objects_)if(o.visible)sorted.push_back(&o);
+  std::stable_sort(sorted.begin(),sorted.end(),[](const Object* a,const Object* b){return a->layer<b->layer;});
+  std::vector<std::uint64_t> result;
+  for(const auto* o:sorted)result.push_back(o->id);
+  return result;
+ }
+ std::vector<std::uint64_t> overlaps(std::uint64_t id)const{
+  std::vector<std::uint64_t> result;
+  const auto* active=find(id);
+  if(!active||!active->collidable)return result;
+  for(const auto& o:objects_)if(o.id!=id&&o.collidable&&active->bounds.intersects(o.bounds))result.push_back(o.id);
+  return result;
+ }
+ std::size_t size()const{return objects_.size();}
+};
+}
