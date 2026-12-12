@@ -3,8 +3,8 @@
 #include <string>
 #include <vector>
 namespace mtb::geometry {
-enum class Provider { ForMesh3D, Hunyuan3D2, Img2ThreeJS };
-enum class Task { ImageToMesh, MeshTexture, ThreeJSReconstruct };
+enum class Provider { ForMesh3D, Hunyuan3D2, Img2ThreeJS, StableDreamFusion, Unique3D, TripoSG };
+enum class Task { ImageToMesh, MeshTexture, ThreeJSReconstruct, TextToMesh };
 enum class License { Permissive, Restricted, Unknown, ApprovedSpecific };
 enum class Status { Disabled, LicenseDenied, NotInstalled, Unsupported, Ready };
 struct Adapter {
@@ -33,6 +33,13 @@ inline std::vector<Adapter> catalogue() {
  return {{Provider::ForMesh3D,Task::ImageToMesh,License::Unknown,false,false,false,false},
          {Provider::Hunyuan3D2,Task::ImageToMesh,License::Restricted,false,false,false,false},
          {Provider::Hunyuan3D2,Task::MeshTexture,License::Restricted,false,false,false,false},
-         {Provider::Img2ThreeJS,Task::ThreeJSReconstruct,License::Permissive,false,false,false,false}};
+         {Provider::Img2ThreeJS,Task::ThreeJSReconstruct,License::Permissive,false,false,false,false},
+         // Apache-2.0 code; separately licensed diffusion checkpoints and runtime.
+         {Provider::StableDreamFusion,Task::TextToMesh,License::Unknown,false,false,false,false},
+         {Provider::StableDreamFusion,Task::ImageToMesh,License::Unknown,false,false,false,false},
+         // MIT repo; checkpoint and transitive dependency rights remain unverified.
+         {Provider::Unique3D,Task::ImageToMesh,License::Unknown,false,false,false,false},
+         // MIT repo NOTICE lists BRIA and Tencent community-licensed dependencies.
+         {Provider::TripoSG,Task::ImageToMesh,License::Restricted,false,false,false,false}};
 }
 }
