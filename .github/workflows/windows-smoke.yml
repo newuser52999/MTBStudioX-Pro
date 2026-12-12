@@ -1,0 +1,14 @@
+name: Windows smoke verification
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure 12-test smoke suite
+        run: cmake -S WindowsNext -B build-smoke -A x64 -DBUILD_TESTING=ON -DMTB_FULL_TEST_SUITE=OFF
+      - name: Build application and smoke tests
+        run: cmake --build build-smoke --config Release --parallel 8
+      - name: Run smoke tests
+        run: ctest --test-dir build-smoke -C Release --output-on-failure
