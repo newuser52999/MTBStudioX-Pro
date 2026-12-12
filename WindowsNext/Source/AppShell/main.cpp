@@ -555,7 +555,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   if(m==WM_COMMAND&&LOWORD(a)==171&&HIWORD(a)==BN_CLICKED){
   wchar_t file[32768]{};
   OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=w;dialog.lpstrFile=file;dialog.nMaxFile=32768;
-  dialog.lpstrFilter=L"WAV audio\\0*.wav\\0All files\\0*.*\\0";dialog.lpstrDefExt=L"wav";dialog.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;
+  dialog.lpstrFilter=L"WAV audio\0*.wav\0All files\0*.*\0";dialog.lpstrDefExt=L"wav";dialog.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;
   if(!GetOpenFileNameW(&dialog))return 0;
   const int selected=static_cast<int>(SendMessageW(audio_event_control,CB_GETCURSEL,0,0));
   if(selected<0||selected>=static_cast<int>(mtb::audio::SoundEvent::Count))return 0;
