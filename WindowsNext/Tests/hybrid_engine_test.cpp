@@ -21,6 +21,15 @@ int main(){
     host.start_physics()!=Activation::Invalid)return 9;
  if(!host.shutdown()||host.running()||host.physics_running())return 10;
 
+ hybrid::HybridEngine provider_check;
+ provider_check.services().physics().add(Backend::MTBX1,yes,yes,stop);
+ sim_make::ProjectSetup mtbx_project;mtbx_project.project_name="MTBX project";
+ mtbx_project.engine=sim_make::EngineId::Platformer;mtbx_project.physics=stage::PhysicsProvider::MTBX;
+ if(!provider_check.create_project(mtbx_project))return 11;
+ settings::Preferences physx_preference;physx_preference.physics=settings::Physics::PhysX;
+ if(!provider_check.configure(physx_preference)||provider_check.start_physics()!=Activation::Active)return 12;
+ if(!provider_check.shutdown())return 13;
+
  hybrid::HybridEngine sim;
  sim.services().graphics().add(Backend::DirectX12,yes,yes,stop);
  sim.services().rendering().add(Backend::MTBLSR,yes,yes,stop);
@@ -30,6 +39,6 @@ int main(){
  if(sim.start_graphics()!=Activation::Active||sim.start_renderer()!=Activation::Active)return 12;
  if(!sim.shutdown())return 13;
  settings::Preferences invalid;invalid.interval=99;
- if(sim.configure(invalid))return 14;
+ if(sim.configure(invalid))return 17;
  return 0;
 }
