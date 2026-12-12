@@ -335,6 +335,20 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  npu_status=mtb::detect_npu();
  mtb::register_dx12(engines,dx12,hardware.dx12);
  try {auto p=config_path();if(!p.empty()){std::ifstream in(p);mtb::settings::load(in,preferences);}}catch(...){}
+ if(!hybrid_engine.configure(preferences)){
+  MessageBoxW(w,L"Hybrid Engine rejected the saved settings; defaults will be used.",L"Hybrid Engine",MB_OK|MB_ICONWARNING);
+  preferences=mtb::settings::Preferences{};
+  hybrid_engine.configure(preferences);
+ }
+ mtb::sim_make::ProjectSetup initial_project;
+ initial_project.project_name="Untitled Project";
+ initial_project.engine=sim_make_engines.selected();
+ initial_project.physics=mtb::stage::PhysicsProvider::MTBX;
+ initial_project.online_enabled=preferences.online;
+ if(!hybrid_engine.create_project(initial_project)){
+  MessageBoxW(w,L"Hybrid Engine project session could not be initialized.",L"Hybrid Engine",MB_OK|MB_ICONERROR);
+  return -1;
+ }
  const wchar_t* graphics[]={L"DirectX 12 (requested)",L"Vulkan (not connected)",L"OpenGL (not connected)"};
  const wchar_t* physics[]={L"MTBX V1 (not connected)",L"MTBX V2 Pro (not connected)",L"MTBX V3 Evolution (not connected)",L"PhysX (not connected)"};
  const wchar_t* compute[]={L"Automatic",L"CPU",L"GPU",L"NPU"};
@@ -354,7 +368,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  SendMessageW(interval_control,CB_SETCURSEL,preferences.interval,0);
  CreateWindowW(L"BUTTON",L"Export CSV",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,480,170,120,24,w,reinterpret_cast<HMENU>(103),nullptr,nullptr);
  status_label=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,250,600,55,w,nullptr,nullptr,nullptr);
- engines.select_graphics(preferences.graphics);
+ hybrid_engine.start_graphics();
  if(dx12.active())start_resize_pipeline();
  graph_window=CreateWindowW(L"MTBFrameGraph",L"",WS_CHILD|WS_VISIBLE|WS_BORDER,20,565,580,90,w,nullptr,GetModuleHandleW(nullptr),nullptr);
  viewport_window=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,315,580,240,w,nullptr,nullptr,nullptr);
@@ -368,16 +382,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   CreateWindowW(L"STATIC",L"Project name",WS_CHILD|WS_VISIBLE,20,220,120,24,w,nullptr,nullptr,nullptr);
   project_name_control=CreateWindowW(L"EDIT",L"Untitled Project",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,145,220,255,24,w,nullptr,nullptr,nullptr);
   CreateWindowW(L"BUTTON",L"Create project",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,410,220,190,24,w,reinterpret_cast<HMENU>(159),nullptr,nullptr);
-  mtb::sim_make::ProjectSetup initial_project;
-  initial_project.project_name="Untitled Project";
-  initial_project.engine=sim_make_engines.selected();
-  initial_project.physics=mtb::stage::PhysicsProvider::MTBX;
-  initial_project.online_enabled=preferences.online;
-  if(!hybrid_engine.create_project(initial_project)){
-   MessageBoxW(w,L"Hybrid Engine project session could not be initialized.",L"Hybrid Engine",MB_OK|MB_ICONERROR);
-   return -1;
-  }
- CreateWindowW(L"BUTTON",L"Ray tracing status",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,410,195,190,26,w,reinterpret_cast<HMENU>(110),nullptr,nullptr);
+   CreateWindowW(L"BUTTON",L"Ray tracing status",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,410,195,190,26,w,reinterpret_cast<HMENU>(110),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Character preview",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,20,285,200,26,w,reinterpret_cast<HMENU>(112),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Grid C/R/ms",WS_CHILD|WS_VISIBLE,210,285,85,26,w,nullptr,nullptr,nullptr);
  CreateWindowW(L"EDIT",L"1",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,295,285,40,26,w,reinterpret_cast<HMENU>(113),nullptr,nullptr);
@@ -538,8 +543,10 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  KillTimer(w,1);frame_ok=false;
  character_mode=false;CheckDlgButton(w,112,BST_UNCHECKED);opponent_loaded=false;stage_background={};stage_layers=0;stage_slots={};stage_config={};stage_camera={};stage_zoom=1;roster_loaded={};roster_attempted={};++roster_generation;fighter_clips_ready={};character_preview.reset_after_fence();gpu_preview.reset();viewport.stop();resize_pipeline.stop();
- if(!engines.graphics().deactivate()){refresh_status();MessageBoxW(w,L"Renderer shutdown failed.",L"Renderer recovery",MB_OK);return 0;}
- engines.select_graphics(preferences.graphics);
+ const auto activation=hybrid_engine.change_graphics(preferences.graphics);
+ if(activation!=mtb::Activation::Active&&activation!=mtb::Activation::AlreadyActive){
+  refresh_status();MessageBoxW(w,L"Selected graphics API could not be activated.",L"Renderer recovery",MB_OK|MB_ICONWARNING);return 0;
+ }
  if(dx12.active()){
   start_resize_pipeline();
   if(viewport_window&&viewport.start(dx12,viewport_window,580,240))frame_ok=viewport.clear_frame(dx12,monitoring);
@@ -990,7 +997,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(frame_ok||!dx12.active()){opponent_loaded=false;stage_background={};stage_layers=0;stage_slots={};stage_config={};stage_camera={};stage_zoom=1;roster_loaded={};roster_attempted={};++roster_generation;fighter_clips_ready={};character_preview.reset_after_fence();gpu_preview.reset();}
  viewport.stop();
  resize_pipeline.stop();
- engines.shutdown();
+ hybrid_engine.shutdown();
  try {auto p=config_path();if(!p.empty()){std::filesystem::create_directories(p.parent_path());auto tmp=p;tmp+=L".tmp";std::ofstream out(tmp);bool ok=mtb::settings::save(out,preferences);out.close();if(ok&&out)MoveFileExW(tmp.c_str(),p.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);}}catch(...){}
  PostQuitMessage(0);return 0;}return DefWindowProcW(w,m,a,b);
 }
