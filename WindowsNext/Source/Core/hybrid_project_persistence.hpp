@@ -59,14 +59,14 @@ inline bool save_project(std::ostream& out,const HybridProjectSession& session) 
   animation_states[character.binding.id]={character.controller.snapshot(),character.playback.state()};
  }
  if(animation_states.size()>10000)return false;
- out<<animation_states.size()<<'\\n'<<std::setprecision(17);
+ out<<animation_states.size()<<'\n'<<std::setprecision(17);
  for(const auto& entry:animation_states){
   const auto& controller=entry.second.controller;const auto& playback=entry.second.playback;
   if(!entry.first||static_cast<unsigned>(controller.state)>static_cast<unsigned>(mtb::sprites::AnimationState::attack)||
      controller.attack_active!=(controller.state==mtb::sprites::AnimationState::attack)||
      !std::isfinite(playback.time_ms)||playback.time_ms<0||!std::isfinite(playback.speed)||playback.speed<0||playback.speed>16)return false;
   out<<entry.first<<' '<<static_cast<unsigned>(controller.state)<<' '<<controller.attack_active<<' '
-     <<playback.time_ms<<' '<<playback.speed<<' '<<playback.playing<<' '<<playback.looping<<'\\n';
+     <<playback.time_ms<<' '<<playback.speed<<' '<<playback.playing<<' '<<playback.looping<<'\n';
  }
  return static_cast<bool>(out);
 }
