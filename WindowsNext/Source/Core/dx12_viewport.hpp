@@ -1,11 +1,17 @@
 #pragma once
-#include "dx12_device.hpp"
+#include "dx12_fence.hpp"
 #include <dxgi1_4.h>
 #include <array>
 namespace mtb {
 class Dx12Viewport {
  Microsoft::WRL::ComPtr<IDXGISwapChain3> chain_;
  std::array<Microsoft::WRL::ComPtr<ID3D12Resource>,2> buffers_;
+ Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> rtv_;
+ Microsoft::WRL::ComPtr<ID3D12CommandAllocator> allocator_;
+ Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> list_;
+ Dx12Fence fence_;
+ UINT stride_=0;
+ bool failed_=false;
 public:
  bool start(Dx12Device& d,HWND hwnd,UINT width,UINT height){
   if(chain_||!d.active()||!hwnd||!width||!height)return false;
@@ -16,10 +22,32 @@ public:
   if(FAILED(factory->CreateSwapChainForHwnd(d.queue(),hwnd,&desc,nullptr,nullptr,chain.GetAddressOf())))return false;
   if(FAILED(chain.As(&chain_)))return false;
   for(UINT i=0;i<2;++i)if(FAILED(chain_->GetBuffer(i,IID_PPV_ARGS(buffers_[i].GetAddressOf())))){stop();return false;}
-  return true;
+  D3D12_DESCRIPTOR_HEAP_DESC heap{};heap.Type=D3D12_DESCRIPTOR_HEAP_TYPE_RTV;heap.NumDescriptors=2;
+  if(FAILED(d.device()->CreateDescriptorHeap(&heap,IID_PPV_ARGS(rtv_.GetAddressOf())))||
+     FAILED(d.device()->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,IID_PPV_ARGS(allocator_.GetAddressOf())))||
+     FAILED(d.device()->CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,allocator_.Get(),nullptr,IID_PPV_ARGS(list_.GetAddressOf())))||
+     FAILED(list_->Close())||!fence_.start(d)){stop();return false;}
+  stride_=d.device()->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
+  auto handle=rtv_->GetCPUDescriptorHandleForHeapStart();
+  for(auto& b:buffers_){d.device()->CreateRenderTargetView(b.Get(),nullptr,handle);handle.ptr+=stride_;}
+  failed_=false;return true;
+ }
+ bool clear_frame(Dx12Device& d){
+  if(!active()||failed_||!d.active())return false;
+  if(FAILED(allocator_->Reset())||FAILED(list_->Reset(allocator_.Get(),nullptr))){failed_=true;return false;}
+  const UINT i=chain_->GetCurrentBackBufferIndex();
+  D3D12_RESOURCE_BARRIER b{};b.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;b.Transition.pResource=buffers_[i].Get();b.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;b.Transition.StateBefore=D3D12_RESOURCE_STATE_PRESENT;b.Transition.StateAfter=D3D12_RESOURCE_STATE_RENDER_TARGET;
+  list_->ResourceBarrier(1,&b);
+  auto h=rtv_->GetCPUDescriptorHandleForHeapStart();h.ptr+=i*stride_;
+  const float color[]={0.04f,0.07f,0.12f,1.0f};list_->ClearRenderTargetView(h,color,0,nullptr);
+  b.Transition.StateBefore=D3D12_RESOURCE_STATE_RENDER_TARGET;b.Transition.StateAfter=D3D12_RESOURCE_STATE_PRESENT;list_->ResourceBarrier(1,&b);
+  if(FAILED(list_->Close())){failed_=true;return false;}
+  ID3D12CommandList* lists[]={list_.Get()};d.queue()->ExecuteCommandLists(1,lists);
+  const HRESULT hr=present();const bool idle=fence_.wait_idle(d);
+  failed_=FAILED(hr)||!idle;return !failed_;
  }
  // Caller must ensure GPU work has completed before releasing buffers.
- void stop(){for(auto& b:buffers_)b.Reset();chain_.Reset();}
+ void stop(){fence_.stop();list_.Reset();allocator_.Reset();rtv_.Reset();for(auto& b:buffers_)b.Reset();chain_.Reset();}
  bool active()const{return chain_.Get()!=nullptr;}
  HRESULT present(){return chain_?chain_->Present(1,0):E_FAIL;}
 };
