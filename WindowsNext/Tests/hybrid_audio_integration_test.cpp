@@ -33,6 +33,9 @@ int main(){
  if(!author.create_project(project))return 1;
  if(!author.import_sound_event(SpecialistAudioEngine::Fighting,SoundEvent::FightingStrike,wav(),
     source_root,".assets/audio/1.wav","Test strike",1,0.8f))return 2;
+ if(author.import_sound_event(SpecialistAudioEngine::Fighting,SoundEvent::FightingStrike,wav(),
+    source_root,".assets/audio/unsupported.mp3","Unsupported extension",2,0.8f))return 13;
+ if(std::filesystem::exists(source_root/".assets/audio/unsupported.mp3"))return 14;
  if(!std::filesystem::exists(source_root/".assets/audio/1.wav"))return 3;
  const auto project_file=saved_root/"Persistent Audio.mtbx";
  if(!author.save_project_file(project_file,2))return 4;
@@ -49,6 +52,10 @@ int main(){
  if(!restored.render_audio_block()||restored_output.writes!=1||restored_output.first<0.79f)return 10;
  if(restored.audio_mixer().active_voices()!=0)return 11;
  if(!restored.shutdown()||restored_output.opened||restored_output.started)return 12;
+ const auto saved_audio=saved_root/".assets/audio/1.wav";
+ {std::fstream tamper(saved_audio,std::ios::binary|std::ios::in|std::ios::out);if(!tamper)return 15;tamper.seekp(44);char byte=0;tamper.write(&byte,1);tamper.flush();if(!tamper)return 16;}
+ HybridEngine integrity_check;
+ if(integrity_check.load_project_file(project_file))return 17;
  std::filesystem::remove_all(root,ec);
  return 0;
 }
