@@ -27,7 +27,7 @@ class PhysicsBridge {
 public:
  PhysicsProvider provider()const{return provider_;}
  bool select(PhysicsProvider provider,const PhysicsCallbacks& callbacks){
- if(provider==PhysicsProvider::None){if(provider_!=PhysicsProvider::None&&callbacks_.clear)callbacks_.clear();provider_=provider;callbacks_={};accumulator_=0;return true;}
+ if(provider==PhysicsProvider::None){if(provider_!=PhysicsProvider::None&&callbacks_.clear)callbacks_.clear();provider_=provider;callbacks_={};stage_body_ids_.clear();accumulator_=0;return true;}
  if(provider_!=PhysicsProvider::None||!callbacks.complete())return false;
  try{if(!callbacks.ready())return false;}catch(...){return false;}
  provider_=provider;callbacks_=callbacks;accumulator_=0;return true;
