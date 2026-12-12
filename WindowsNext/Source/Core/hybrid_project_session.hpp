@@ -9,6 +9,7 @@ namespace mtb::sim_make {
 class HybridProjectSession {
  EngineRegistry engines_;
  AssetCatalog assets_;
+ AudioBindingCatalog audio_bindings_;
  AiPolicy ai_;
  ProjectSetup setup_{};
  bool open_=false;
@@ -19,6 +20,8 @@ public:
  const EngineRegistry& engines()const{return engines_;}
  AssetCatalog& assets(){return assets_;}
  const AssetCatalog& assets()const{return assets_;}
+ AudioBindingCatalog& audio_bindings(){return audio_bindings_;}
+ const AudioBindingCatalog& audio_bindings()const{return audio_bindings_;}
  AiPolicy& ai(){return ai_;}
  const AiPolicy& ai()const{return ai_;}
 
@@ -27,6 +30,7 @@ public:
   setup_=setup;
   if(!engines_.select(setup.engine))return false;
   assets_=AssetCatalog{};
+  audio_bindings_=AudioBindingCatalog{};
   ai_=AiPolicy{};
   open_=true;
   return true;
