@@ -40,14 +40,17 @@ class AudioMixer {
   return v.clip.samples[frame*v.clip.channels+src_channel];
  }
 public:
- AudioVoiceHandle play(AudioClipView clip,AudioBus bus=AudioBus::Effects,float gain=1.0f,float pan=0.0f,bool loop=false){
-  if(!clip.valid()||bus_index(bus)>=bus_gain_.size()||!std::isfinite(gain)||gain<0||gain>4||!std::isfinite(pan)||pan< -1||pan>1)return {};
+ AudioVoiceHandle play_from(AudioClipView clip,std::size_t start_frame,AudioBus bus=AudioBus::Effects,float gain=1.0f,float pan=0.0f,bool loop=false){
+  if(!clip.valid()||start_frame>=clip.frames||bus_index(bus)>=bus_gain_.size()||!std::isfinite(gain)||gain<0||gain>4||!std::isfinite(pan)||pan< -1||pan>1)return {};
   for(std::size_t i=0;i<voices_.size();++i)if(!voices_[i].active){
-   auto& v=voices_[i];v.clip=clip;v.stream=nullptr;v.position=0;v.gain=gain;v.pan=pan;v.bus=bus;v.loop=loop;v.active=true;
+   auto& v=voices_[i];v.clip=clip;v.stream=nullptr;v.position=static_cast<double>(start_frame);v.gain=gain;v.pan=pan;v.bus=bus;v.loop=loop;v.active=true;
    if(++v.generation==0)++v.generation;
    return {static_cast<std::uint16_t>(i),v.generation};
   }
   return {};
+ }
+ AudioVoiceHandle play(AudioClipView clip,AudioBus bus=AudioBus::Effects,float gain=1.0f,float pan=0.0f,bool loop=false){
+  return play_from(clip,0,bus,gain,pan,loop);
  }
  bool stop(AudioVoiceHandle h){
   if(!h.valid()||h.slot>=voices_.size())return false;
