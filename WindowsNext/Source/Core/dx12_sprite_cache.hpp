@@ -9,21 +9,30 @@ class Dx12SpriteCache {
  std::map<std::uint64_t,TextureUpload> uploads_;
  std::vector<TextureSlot> slots_;
  UINT capacity_=0;
+ std::uint64_t budget_=256ull*1024*1024, used_=0;
 public:
- bool start(ID3D12Device* device,UINT capacity){
+ bool start(ID3D12Device* device,UINT capacity,std::uint64_t budget=256ull*1024*1024){
+  if(!budget)return false;
   if(!textures_.start(device,capacity))return false;
-  capacity_=capacity;return true;
+  capacity_=capacity;budget_=budget;return true;
  }
  bool add(ID3D12Device* device,ID3D12GraphicsCommandList* list,std::uint64_t id,const RgbaImage& image){
   if(!id||!capacity_||uploads_.count(id)||slots_.size()>=capacity_)return false;
+  if(!device||!list||!image.width||!image.height||image.width>16384||image.height>16384)return false;
+  D3D12_RESOURCE_DESC desc{};desc.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;desc.Width=image.width;desc.Height=image.height;desc.DepthOrArraySize=1;desc.MipLevels=1;desc.Format=DXGI_FORMAT_R8G8B8A8_UNORM;desc.SampleDesc.Count=1;
+  const auto allocation=device->GetResourceAllocationInfo(0,1,&desc).SizeInBytes;
+  if(!allocation||allocation>budget_-used_)return false;
   auto& upload=uploads_[id];
   if(!upload_image(device,list,image,upload)){uploads_.erase(id);return false;}
+  used_+=allocation;
   const auto slot=static_cast<UINT>(slots_.size());
   if(!textures_.bind(device,slot,upload.texture.Get()))return false;
   slots_.push_back({id,slot});return true;
  }
  // Call only after the fence covering all pending uploads has completed.
  void release_staging_after_fence(){for(auto& entry:uploads_)entry.second.staging.Reset();}
+ std::uint64_t allocated_texture_bytes()const{return used_;}
+ std::uint64_t budget_bytes()const{return budget_;}
  const Dx12SpriteTextures& textures()const{return textures_;}
  const std::vector<TextureSlot>& slots()const{return slots_;}
  bool contains(std::uint64_t id)const{for(const auto& slot:slots_)if(slot.id==id)return true;return false;}
