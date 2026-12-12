@@ -417,7 +417,34 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Import image",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,280,665,150,28,w,reinterpret_cast<HMENU>(105),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Test selected upscaler",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,20,665,240,28,w,reinterpret_cast<HMENU>(104),nullptr,nullptr);
  return 0;}
- if(m==WM_COMMAND&&LOWORD(a)==141&&HIWORD(a)==CBN_SELCHANGE){
+ if(m==WM_COMMAND&&LOWORD(a)==146&&HIWORD(a)==BN_CLICKED){
+   if(!project_name_control)return 0;
+   wchar_t name[256]{};
+   const int length=GetWindowTextW(project_name_control,name,256);
+   if(length<=0){MessageBoxW(w,L"Enter a project name first.",L"Hybrid Engine",MB_OK|MB_ICONWARNING);return 0;}
+   const int bytes=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,name,length,nullptr,0,nullptr,nullptr);
+   if(bytes<=0){MessageBoxW(w,L"Project name contains unsupported characters.",L"Hybrid Engine",MB_OK|MB_ICONWARNING);return 0;}
+   std::string utf8_name(static_cast<std::size_t>(bytes),'\\0');
+   if(WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,name,length,utf8_name.data(),bytes,nullptr,nullptr)!=bytes)return 0;
+   const int selected=static_cast<int>(SendMessageW(sim_make_engine_control,CB_GETCURSEL,0,0));
+   if(selected<0||selected>3)return 0;
+   mtb::sim_make::ProjectSetup setup;
+   setup.project_name=utf8_name;
+   setup.engine=static_cast<mtb::sim_make::EngineId>(selected);
+   setup.physics=selected==3?mtb::stage::PhysicsProvider::None:mtb::stage::PhysicsProvider::MTBX;
+   setup.online_enabled=preferences.online;
+   if(!hybrid_project_session.create(setup)){
+    MessageBoxW(w,L"Project settings are invalid; the current project remains active.",L"Hybrid Engine",MB_OK|MB_ICONWARNING);
+    return 0;
+   }
+   sim_make_engines.select(setup.engine);
+   const wchar_t* names[]={L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"SIM MAKE"};
+   const std::wstring title=L"MTBStudioX Pro - Hybrid Engine - "+std::wstring(names[selected]);
+   SetWindowTextW(w,title.c_str());
+   SetDlgItemTextW(w,123,L"Project created successfully.");
+   return 0;
+  }
+  if(m==WM_COMMAND&&LOWORD(a)==141&&HIWORD(a)==CBN_SELCHANGE){
   const int choice=static_cast<int>(SendMessageW(reinterpret_cast<HWND>(b),CB_GETCURSEL,0,0));
   if(choice<0||choice>3)return 0;
   const auto engine=static_cast<mtb::sim_make::EngineId>(choice);
@@ -754,7 +781,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  else SetDlgItemTextW(w,143,L"Replacement unavailable");
  return 0;
  }
- if(m==WM_COMMAND&&LOWORD(a)==146&&HIWORD(a)==BN_CLICKED){
+ if(m==WM_COMMAND&&LOWORD(a)==142&&HIWORD(a)==BN_CLICKED){
  fighting_preview_active=IsDlgButtonChecked(w,142)==BST_CHECKED;
  if(fighting_preview_active){fighting_preview={};auto format=SendDlgItemMessageW(w,144,CB_GETCURSEL,0,0);fighting_preview.reset(format==2?mtb::fighting::TeamSize::Six:format==1?mtb::fighting::TeamSize::Trio:mtb::fighting::TeamSize::Solo,1000,IsDlgButtonChecked(w,145)==BST_CHECKED);fighting_animations.clear();fighting_preview_frame=0;fighting_accumulator=0;fighting_clock=std::chrono::steady_clock::now();fighting_positions={{{100,0,40,100},{500,0,40,100}}};for(unsigned team=1;team<=2;++team){mtb::fighting::InputCommand c;c.steps.push_back({0x1000,0,1,0,false});fighting_preview.add_command(team,{1,1,c});fighting_preview.add_move(team,{1,20,3,8});}}
  for(int id=150;id<=151;++id)InvalidateRect(GetDlgItem(w,id),nullptr,FALSE);
