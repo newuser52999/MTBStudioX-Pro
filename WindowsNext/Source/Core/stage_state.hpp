@@ -4,6 +4,7 @@
 #include <istream>
 #include <limits>
 #include <ostream>
+#include <string>
 #include <vector>
 namespace mtb::stage {
 // Versioned, renderer-independent stage runtime persistence. Loading is
