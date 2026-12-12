@@ -1,6 +1,9 @@
 #include <windows.h>
 #include "../Core/persistence.hpp"
 #include "../Core/windows_detection.hpp"
+#include "../Core/dx12_device.hpp"
+static mtb::Dx12Device dx12;
+static mtb::EngineServices engines;
 #include <string>
 static mtb::settings::Capabilities hardware;
 static HWND status_label=nullptr;
@@ -19,7 +22,7 @@ static void refresh_status(){
  std::wstring text=available(preferences.graphics,hardware)?L"Graphics capability detected":L"Graphics capability unverified";
  text+=L" | Compute: ";
  switch(resolve(preferences.compute,hardware)){case Compute::CPU:text+=L"CPU";break;case Compute::GPU:text+=L"GPU detected";break;case Compute::NPU:text+=L"NPU detected";break;default:text+=L"Unavailable";break;}
- text+=L" (engines not active)";
+ text+=dx12.active()?L" | DX12 device active; no renderer":L" | No active graphics device";
  if(status_label)SetWindowTextW(status_label,text.c_str());
 }
 static HWND combo(HWND w,int y,const wchar_t* label,const wchar_t* const* values,int count){
@@ -32,6 +35,7 @@ static HWND combo(HWND w,int y,const wchar_t* label,const wchar_t* const* values
 static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_CREATE){
  hardware=mtb::settings::detect_windows();
+ mtb::register_dx12(engines,dx12,hardware.dx12);
  try {auto p=config_path();if(!p.empty()){std::ifstream in(p);mtb::settings::load(in,preferences);}}catch(...){}
  const wchar_t* graphics[]={L"DirectX 12 (requested)",L"Vulkan (not connected)",L"OpenGL (not connected)"};
  const wchar_t* physics[]={L"MTBX V1 (not connected)",L"MTBX V2 Pro (not connected)",L"MTBX V3 Evolution (not connected)",L"PhysX (not connected)"};
@@ -43,6 +47,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  SendMessageW(controls[2],CB_SETCURSEL,static_cast<int>(preferences.compute),0);
  SendMessageW(controls[3],CB_SETCURSEL,preferences.online?1:0,0);
  status_label=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,235,580,45,w,nullptr,nullptr,nullptr);
+ engines.select_graphics(preferences.graphics);
  refresh_status();
  CreateWindowW(L"STATIC",L"Configuration prototype: selections do not activate engines.",WS_CHILD|WS_VISIBLE,20,190,560,40,w,nullptr,nullptr,nullptr);
  return 0;}
@@ -58,6 +63,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   return 0;
  }
  if(m==WM_DESTROY){
+ engines.shutdown();
  try {auto p=config_path();if(!p.empty()){std::filesystem::create_directories(p.parent_path());auto tmp=p;tmp+=L".tmp";std::ofstream out(tmp);bool ok=mtb::settings::save(out,preferences);out.close();if(ok&&out)MoveFileExW(tmp.c_str(),p.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);}}catch(...){}
  PostQuitMessage(0);return 0;}return DefWindowProcW(w,m,a,b);
 }
