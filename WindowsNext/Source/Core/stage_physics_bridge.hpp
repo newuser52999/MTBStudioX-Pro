@@ -12,6 +12,7 @@ struct PhysicsCallbacks {
  std::function<bool()> ready;
  std::function<bool(const PhysicsBodyState&)> add_body;
  std::function<bool(uint64_t,double,double)> set_velocity;
+ std::function<bool(uint64_t,double,double)> set_position;
  std::function<bool(uint64_t)> remove_body;
  std::function<bool(double)> step;
  std::function<bool(uint64_t,PhysicsBodyState&)> read_body;
@@ -24,11 +25,13 @@ class PhysicsBridge {
  double accumulator_=0;
  std::vector<uint64_t> stage_body_ids_;
  std::vector<uint64_t> character_body_ids_;
+ struct PlatformPassenger {uint64_t character_id=0,platform_id=0;};
+ std::vector<PlatformPassenger> platform_passengers_;
  static constexpr double fixed_step_=1.0/60.0;
 public:
  PhysicsProvider provider()const{return provider_;}
  bool select(PhysicsProvider provider,const PhysicsCallbacks& callbacks){
- if(provider==PhysicsProvider::None){if(provider_!=PhysicsProvider::None&&callbacks_.clear)callbacks_.clear();provider_=provider;callbacks_={};stage_body_ids_.clear();character_body_ids_.clear();accumulator_=0;return true;}
+ if(provider==PhysicsProvider::None){if(provider_!=PhysicsProvider::None&&callbacks_.clear)callbacks_.clear();provider_=provider;callbacks_={};stage_body_ids_.clear();character_body_ids_.clear();platform_passengers_.clear();accumulator_=0;return true;}
  if(provider_!=PhysicsProvider::None||!callbacks.complete())return false;
  try{if(!callbacks.ready())return false;}catch(...){return false;}
  provider_=provider;callbacks_=callbacks;accumulator_=0;return true;
@@ -44,7 +47,41 @@ public:
  }
  bool unregister_character(uint64_t id){
  auto i=std::find(character_body_ids_.begin(),character_body_ids_.end(),id);if(i==character_body_ids_.end())return false;
- if(!callbacks_.remove_body(id))return false;character_body_ids_.erase(i);return true;
+ if(!callbacks_.remove_body(id))return false;character_body_ids_.erase(i);platform_passengers_.erase(std::remove_if(platform_passengers_.begin(),platform_passengers_.end(),[id](const auto& p){return p.character_id==id;}),platform_passengers_.end());return true;
+ }
+ bool attach_character_to_platform(const InteractiveStage& stage,uint64_t character_id,uint64_t platform_id,const scene2d::Bounds& bounds){
+ if(!callbacks_.set_position||std::find(character_body_ids_.begin(),character_body_ids_.end(),character_id)==character_body_ids_.end())return false;
+ if(std::find_if(platform_passengers_.begin(),platform_passengers_.end(),[&](const auto& p){return p.character_id==character_id;})!=platform_passengers_.end())return false;
+ const auto* platform=stage.find(platform_id);if(!platform||!platform->enabled||platform->kind!=ObjectKind::Platform||!bounds.valid()||bounds.width<=0||bounds.height<=0)return false;
+ const auto& b=platform->visual.bounds;
+ bool horizontal=bounds.x< b.x+b.width&&b.x<bounds.x+bounds.width;
+ bool standing=std::abs((bounds.y+bounds.height)-b.y)<=2.0;
+ if(!horizontal||!standing)return false;
+ platform_passengers_.push_back({character_id,platform_id});return true;
+ }
+ bool detach_character_from_platform(uint64_t character_id){
+ auto i=std::find_if(platform_passengers_.begin(),platform_passengers_.end(),[&](const auto& p){return p.character_id==character_id;});
+ if(i==platform_passengers_.end())return false;platform_passengers_.erase(i);return true;
+ }
+ // Advance kinematic platform paths and carry registered passengers by the
+ // exact platform displacement without modifying their velocity.
+ bool advance_platforms_with_passengers(InteractiveStage& stage,double dt){
+ if(!callbacks_.set_position||!std::isfinite(dt)||dt<0||dt>.25)return false;
+ struct Delta{uint64_t id;double x,y;};std::vector<Delta> deltas;
+ for(const auto& passenger:platform_passengers_){
+ const auto* platform=stage.find(passenger.platform_id);if(!platform||!platform->enabled||platform->kind!=ObjectKind::Platform)return false;
+ auto i=std::find_if(deltas.begin(),deltas.end(),[&](const auto& d){return d.id==platform->visual.id;});
+ if(i==deltas.end())deltas.push_back({platform->visual.id,platform->visual.bounds.x,platform->visual.bounds.y});
+ }
+ if(!stage.advance_platforms(dt))return false;
+ for(const auto& passenger:platform_passengers_){
+ const auto* platform=stage.find(passenger.platform_id);auto d=std::find_if(deltas.begin(),deltas.end(),[&](const auto& v){return v.id==passenger.platform_id;});
+ if(!platform||d==deltas.end())return false;
+ PhysicsBodyState state;if(!read_character(passenger.character_id,state))return false;
+ double x=state.x+platform->visual.bounds.x-d->x,y=state.y+platform->visual.bounds.y-d->y;
+ if(!std::isfinite(x)||!std::isfinite(y)||!callbacks_.set_position(passenger.character_id,x,y))return false;
+ }
+ return true;
  }
  bool set_character_velocity(uint64_t id,double vx,double vy){
  if(std::find(character_body_ids_.begin(),character_body_ids_.end(),id)==character_body_ids_.end())return false;return set_velocity(id,vx,vy);
