@@ -10,6 +10,10 @@ class Dx12Viewport {
  Microsoft::WRL::ComPtr<ID3D12CommandAllocator> allocator_;
  Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> list_;
  Dx12Fence fence_;
+ Microsoft::WRL::ComPtr<ID3D12QueryHeap> timestamps_;
+ Microsoft::WRL::ComPtr<ID3D12Resource> readback_;
+ UINT64 frequency_=0;
+ double gpu_ms_=-1;
  UINT stride_=0;
  bool failed_=false;
 public:
@@ -30,24 +34,35 @@ public:
   stride_=d.device()->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
   auto handle=rtv_->GetCPUDescriptorHandleForHeapStart();
   for(auto& b:buffers_){d.device()->CreateRenderTargetView(b.Get(),nullptr,handle);handle.ptr+=stride_;}
-  failed_=false;return true;
+  D3D12_QUERY_HEAP_DESC q{};q.Type=D3D12_QUERY_HEAP_TYPE_TIMESTAMP;q.Count=2;
+  D3D12_HEAP_PROPERTIES hp{};hp.Type=D3D12_HEAP_TYPE_READBACK;hp.CreationNodeMask=1;hp.VisibleNodeMask=1;
+  D3D12_RESOURCE_DESC rd{};rd.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;rd.Width=16;rd.Height=1;rd.DepthOrArraySize=1;rd.MipLevels=1;rd.SampleDesc.Count=1;rd.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+  if(FAILED(d.queue()->GetTimestampFrequency(&frequency_))||!frequency_||
+     FAILED(d.device()->CreateQueryHeap(&q,IID_PPV_ARGS(timestamps_.GetAddressOf())))||
+     FAILED(d.device()->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&rd,D3D12_RESOURCE_STATE_COPY_DEST,nullptr,IID_PPV_ARGS(readback_.GetAddressOf())))){timestamps_.Reset();readback_.Reset();frequency_=0;}
+  gpu_ms_=-1;failed_=false;return true;
  }
  bool clear_frame(Dx12Device& d){
   if(!active()||failed_||!d.active())return false;
   if(FAILED(allocator_->Reset())||FAILED(list_->Reset(allocator_.Get(),nullptr))){failed_=true;return false;}
+  if(timestamps_)list_->EndQuery(timestamps_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0);
   const UINT i=chain_->GetCurrentBackBufferIndex();
   D3D12_RESOURCE_BARRIER b{};b.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;b.Transition.pResource=buffers_[i].Get();b.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;b.Transition.StateBefore=D3D12_RESOURCE_STATE_PRESENT;b.Transition.StateAfter=D3D12_RESOURCE_STATE_RENDER_TARGET;
   list_->ResourceBarrier(1,&b);
   auto h=rtv_->GetCPUDescriptorHandleForHeapStart();h.ptr+=i*stride_;
   const float color[]={0.04f,0.07f,0.12f,1.0f};list_->ClearRenderTargetView(h,color,0,nullptr);
   b.Transition.StateBefore=D3D12_RESOURCE_STATE_RENDER_TARGET;b.Transition.StateAfter=D3D12_RESOURCE_STATE_PRESENT;list_->ResourceBarrier(1,&b);
+  if(timestamps_){list_->EndQuery(timestamps_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);list_->ResolveQueryData(timestamps_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,2,readback_.Get(),0);}
   if(FAILED(list_->Close())){failed_=true;return false;}
   ID3D12CommandList* lists[]={list_.Get()};d.queue()->ExecuteCommandLists(1,lists);
   const HRESULT hr=present();const bool idle=fence_.wait_idle(d);
+  gpu_ms_=-1;
+  if(idle&&readback_&&frequency_){void* raw=nullptr;D3D12_RANGE range{0,16};if(SUCCEEDED(readback_->Map(0,&range,&raw))){const auto* t=static_cast<const UINT64*>(raw);if(t[1]>=t[0])gpu_ms_=1000.0*double(t[1]-t[0])/double(frequency_);D3D12_RANGE written{0,0};readback_->Unmap(0,&written);}}
   failed_=FAILED(hr)||!idle;return !failed_;
  }
  // Caller must ensure GPU work has completed before releasing buffers.
- void stop(){fence_.stop();list_.Reset();allocator_.Reset();rtv_.Reset();for(auto& b:buffers_)b.Reset();chain_.Reset();}
+ double gpu_ms()const{return gpu_ms_;}
+ void stop(){timestamps_.Reset();readback_.Reset();frequency_=0;gpu_ms_=-1;fence_.stop();list_.Reset();allocator_.Reset();rtv_.Reset();for(auto& b:buffers_)b.Reset();chain_.Reset();}
  bool active()const{return chain_.Get()!=nullptr;}
  HRESULT present(){return chain_?chain_->Present(1,0):E_FAIL;}
 };
