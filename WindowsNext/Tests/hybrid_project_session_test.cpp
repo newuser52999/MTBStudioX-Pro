@@ -11,10 +11,15 @@ int main(){
  if(session.configure_ai(AiProvider::Remote,true,true))return 5;
  if(!session.configure_ai(AiProvider::Local,true,false)||!session.ai().enabled())return 6;
  if(!session.ai().set_research_enabled(true)||!session.ai().record_source({"https://docs.example.test","v1","API reference"}))return 7;
- if(!session.select_engine(EngineId::Fighting)||session.engines().selected()!=EngineId::Fighting)return 8;
+ if(!session.select_engine(EngineId::Fighting)||session.engines().selected()!=EngineId::Fighting||
+    session.setup().physics!=mtb::stage::PhysicsProvider::MTBX)return 8;
  if(!session.add_asset({3,EngineId::Fighting,AssetKind::Character,"Fighter","Assets/Fighter.fbx","",AssetState::Pending}))return 9;
- if(session.assets().count(EngineId::TransportTycoon)!=1||session.assets().count(EngineId::Fighting)!=1)return 10;
+ if(!session.select_engine(EngineId::TransportTycoon)||
+    session.setup().physics!=mtb::stage::PhysicsProvider::None)return 10;
+ if(!session.select_engine(EngineId::Fighting)||
+    session.setup().physics!=mtb::stage::PhysicsProvider::MTBX)return 11;
+ if(session.assets().count(EngineId::TransportTycoon)!=1||session.assets().count(EngineId::Fighting)!=1)return 12;
  ProjectSetup bad;bad.project_name="bad";bad.engine=EngineId::TransportTycoon;
- if(session.create(bad))return 11;
+ if(session.create(bad))return 13;
  return 0;
 }
