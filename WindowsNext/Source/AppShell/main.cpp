@@ -15,6 +15,18 @@ static mtb::NpuStatus npu_status=mtb::NpuStatus::Unknown;
 #include <algorithm>
 static mtb::RgbaImage imported_image, resized_image;
 static HWND image_preview=nullptr;
+static mtb::RgbaImage original_thumb,processed_thumb;
+static void make_thumb(const mtb::RgbaImage& src,mtb::RgbaImage& dst){
+ dst={};
+ if(!src.width||!src.height)return;
+ double scale=(std::min)(1.0,(std::min)(512.0/src.width,512.0/src.height));
+ mtb::RgbaImage temp;
+ temp.width=(std::max)(1u,unsigned(src.width*scale));temp.height=(std::max)(1u,unsigned(src.height*scale));
+ if(mtb::upscale::resize_rgba(src.pixels,src.width,src.height,temp.width,temp.height,temp.pixels)){
+ for(std::size_t i=0;i<temp.pixels.size();i+=4)std::swap(temp.pixels[i],temp.pixels[i+2]);
+ dst=std::move(temp);
+ }
+}
 static void paint_image(HDC dc,const RECT& rc,const mtb::RgbaImage& img){
  if(img.pixels.empty())return;
  int w=rc.right-rc.left,h=rc.bottom-rc.top;
@@ -23,14 +35,12 @@ static void paint_image(HDC dc,const RECT& rc,const mtb::RgbaImage& img){
  int dw=(std::max)(1,int(img.width*scale)),dh=(std::max)(1,int(img.height*scale));
  BITMAPINFO info{};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);info.bmiHeader.biWidth=img.width;info.bmiHeader.biHeight=-LONG(img.height);info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;info.bmiHeader.biCompression=BI_RGB;
  try{
- auto bgra=img.pixels;
- for(std::size_t i=0;i<bgra.size();i+=4){std::swap(bgra[i],bgra[i+2]);}
  SetStretchBltMode(dc,HALFTONE);
- StretchDIBits(dc,rc.left+(w-dw)/2,rc.top+(h-dh)/2,dw,dh,0,0,img.width,img.height,bgra.data(),&info,DIB_RGB_COLORS,SRCCOPY);
+ StretchDIBits(dc,rc.left+(w-dw)/2,rc.top+(h-dh)/2,dw,dh,0,0,img.width,img.height,img.pixels.data(),&info,DIB_RGB_COLORS,SRCCOPY);
  }catch(...){}
 }
 static LRESULT CALLBACK image_preview_proc(HWND w,UINT m,WPARAM a,LPARAM b){
- if(m==WM_PAINT){PAINTSTRUCT ps{};auto dc=BeginPaint(w,&ps);RECT rc{};GetClientRect(w,&rc);FillRect(dc,&rc,GetSysColorBrush(COLOR_WINDOW));RECT left=rc,right=rc;left.right=rc.right/2-2;right.left=rc.right/2+2;left.top+=22;right.top+=22;TextOutW(dc,4,2,L"Original",8);TextOutW(dc,right.left,2,L"Processed",9);paint_image(dc,left,imported_image);paint_image(dc,right,resized_image);EndPaint(w,&ps);return 0;}
+ if(m==WM_PAINT){PAINTSTRUCT ps{};auto dc=BeginPaint(w,&ps);RECT rc{};GetClientRect(w,&rc);FillRect(dc,&rc,GetSysColorBrush(COLOR_WINDOW));RECT left=rc,right=rc;left.right=rc.right/2-2;right.left=rc.right/2+2;left.top+=22;right.top+=22;TextOutW(dc,4,2,L"Original",8);TextOutW(dc,right.left,2,L"Processed",9);paint_image(dc,left,original_thumb);paint_image(dc,right,processed_thumb);EndPaint(w,&ps);return 0;}
  return DefWindowProcW(w,m,a,b);
 }
 static HWND resolution_control=nullptr,width_control=nullptr,height_control=nullptr;
@@ -199,7 +209,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  Compute actual=Compute::Automatic;
  mtb::RgbaImage temp;temp.width=dw;temp.height=dh;
  if(mtb::upscale::execute_dx12_provider(dx12,resize_pipeline,sel,preferences.compute==Compute::Automatic,imported_image.pixels,imported_image.width,imported_image.height,dw,dh,temp.pixels,actual)){
- resized_image=std::move(temp);InvalidateRect(image_preview,nullptr,TRUE);MessageBoxW(w,actual==Compute::GPU?L"GPU resize completed.":L"CPU resize completed.",L"MTB LSR",MB_OK);
+ resized_image=std::move(temp);make_thumb(resized_image,processed_thumb);InvalidateRect(image_preview,nullptr,TRUE);MessageBoxW(w,actual==Compute::GPU?L"GPU resize completed.":L"CPU resize completed.",L"MTB LSR",MB_OK);
  }else MessageBoxW(w,L"Resize failed or provider unavailable.",L"MTB LSR",MB_OK|MB_ICONWARNING);
  return 0;
  }
@@ -213,7 +223,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  {Microsoft::WRL::ComPtr<IWICImagingFactory> factory;
  if(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory))))ok=mtb::load_image(factory.Get(),path,imported_image);}
  CoUninitialize();
- if(ok){resized_image={};InvalidateRect(image_preview,nullptr,TRUE);}
+ if(ok){resized_image={};processed_thumb={};make_thumb(imported_image,original_thumb);InvalidateRect(image_preview,nullptr,TRUE);}
  auto msg=ok?L"Imported "+std::to_wstring(imported_image.width)+L" x "+std::to_wstring(imported_image.height):std::wstring(L"Image import failed; previous image preserved.");
  MessageBoxW(w,msg.c_str(),L"Import image",MB_OK|(ok?MB_ICONINFORMATION:MB_ICONERROR));return 0;
  }
