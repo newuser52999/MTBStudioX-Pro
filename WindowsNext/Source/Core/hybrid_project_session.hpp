@@ -51,6 +51,10 @@ public:
  const MediaTimelineImageSync& media_image_sync()const{return media_image_sync_;}
  bool update_media_images(MediaImageSink& sink){return open_&&media_image_sync_.update(media_playback_,sink);}
  bool add_media_clip(const MediaTimelineClip& clip){return open_&&media_timeline_.add(clip,assets_);}
+ bool move_media_clip(std::uint64_t id,std::uint64_t start_ms){return open_&&media_timeline_.move(id,start_ms,assets_);}
+ bool trim_media_clip(std::uint64_t id,std::uint64_t start_ms,std::uint64_t source_in_ms,std::uint64_t duration_ms){return open_&&media_timeline_.trim(id,start_ms,source_in_ms,duration_ms,assets_);}
+ bool split_media_clip(std::uint64_t id,std::uint64_t split_at_ms,std::uint64_t right_clip_id){return open_&&media_timeline_.split(id,split_at_ms,right_clip_id,assets_);}
+ bool remove_media_clip(std::uint64_t id){return open_&&media_timeline_.remove(id);}
  const mtb::stage::StageConfig& stage_config()const{return stage_config_;}
  bool set_stage_config(const mtb::stage::StageConfig& config,const std::filesystem::path& project_root){
   if(!open_||!mtb::stage::valid_config_assets(config,project_root,assets_,setup_.engine))return false;
