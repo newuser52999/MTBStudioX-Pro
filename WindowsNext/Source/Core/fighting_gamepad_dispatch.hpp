@@ -11,6 +11,7 @@ public:
  if(!state.connected){dispatch_[player].clear();return true;}
  return dispatch_[player].tick(frame,fighting_buttons(state),action);
  }
+ void reset_player(unsigned player){if(player<4)dispatch_[player].clear();}
  void reset(){for(auto& d:dispatch_)d.clear();}
 };
 }
