@@ -6,6 +6,15 @@ int main(){
  ProjectSetup setup;setup.project_name="SIM MAKE City";setup.engine=EngineId::TransportTycoon;
  setup.physics=mtb::stage::PhysicsProvider::None;
  if(!session.create(setup)||!session.open()||session.engines().selected()!=EngineId::TransportTycoon)return 2;
+ mtb::sprites::Atlas atlas{16,16,1,{{0,0,16,16,100,0}}};
+ mtb::sprites::CharacterAnimation character;character.binding.id=700;character.binding.atlas=&atlas;
+ if(!session.add_character_animation(character))return 14;
+ std::vector<mtb::characters::Bone> bones{{"root",-1,{0,0,0},{0,0,0,1},{1,1,1}},{"spine",0,{0,1,0},{0,0,0,1},{1,1,1}}};
+ if(!session.set_character_skeleton(700,bones)||!session.has_character_skeleton(700)||!session.set_character_skin(700,{{0,1}}))return 15;
+ auto pose=bones;pose[1].translation.y=1.5f;
+ if(!session.apply_character_pose(700,pose)||session.character_skeleton(700)->bones()[1].translation.y!=1.5f)return 16;
+ pose[1].parent=1;
+ if(session.apply_character_pose(700,pose)||session.character_skeleton(700)->bones()[1].parent!=0)return 17;
  if(!session.add_asset({1,EngineId::TransportTycoon,AssetKind::Building,"Town Hall","Assets/Buildings/townhall.glb","",AssetState::Pending}))return 3;
  if(session.add_asset({2,EngineId::Platformer,AssetKind::Character,"Hero","Assets/Hero.fbx","",AssetState::Pending}))return 4;
  if(session.configure_ai(AiProvider::Remote,true,true))return 5;
