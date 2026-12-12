@@ -18,6 +18,10 @@ class FighterSpriteAssets {
  std::array<FighterSpriteAsset,2> assets_{};
 public:
  bool assign(unsigned team,const FighterSpriteAsset& asset){if(team<1||team>2||!asset.valid())return false;assets_[team-1]=asset;return true;}
+ bool bind(unsigned team,mtb::sprites::AnimationSet& animations,mtb::sprites::TextureBinding& texture)const{
+ const auto* asset=get(team);if(!asset)return false;
+ animations=asset->animations;texture={team,asset->texture,asset->width,asset->height};return true;
+ }
  const FighterSpriteAsset* get(unsigned team)const{return team>=1&&team<=2&&assets_[team-1].valid()?&assets_[team-1]:nullptr;}
 };
 }
