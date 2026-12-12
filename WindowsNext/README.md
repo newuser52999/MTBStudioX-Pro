@@ -1,0 +1,2 @@
+# MTBStudioX Pro WindowsNext
+Independent Win32 configuration prototype. No existing application source replaced. Selections are UI only; no rendering, physics, AI or network backend activated. Build on Windows using cmake -S WindowsNext -B build-next -A x64 then cmake --build build-next --config Release. Native compilation not yet verified. Existing integrations remain separate until adapters are connected. © 2026 MTBSTUDIOX.
