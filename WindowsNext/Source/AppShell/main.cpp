@@ -18,6 +18,7 @@ static mtb::RgbaImage imported_image, resized_image;
 struct ResizeResult {mtb::RgbaImage image;mtb::settings::Compute actual=mtb::settings::Compute::Automatic;bool ok=false;};
 static mtb::BackgroundJob<ResizeResult> resize_job;
 static bool resizing=false;
+static bool discard_resize=false;
 static HWND image_preview=nullptr;
 static mtb::RgbaImage original_thumb,processed_thumb;
 static void make_thumb(const mtb::RgbaImage& src,mtb::RgbaImage& dst){
@@ -169,6 +170,8 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  height_control=CreateWindowW(L"EDIT",L"1080",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,310,705,90,26,w,nullptr,nullptr,nullptr);
  EnableWindow(width_control,FALSE);EnableWindow(height_control,FALSE);
  CreateWindowW(L"BUTTON",L"Resize image",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,420,705,180,28,w,reinterpret_cast<HMENU>(107),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Cancel result",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,440,935,160,26,w,reinterpret_cast<HMENU>(109),nullptr,nullptr);
+ EnableWindow(GetDlgItem(w,109),FALSE);
  CreateWindowW(L"BUTTON",L"Export PNG",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,440,665,160,28,w,reinterpret_cast<HMENU>(108),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Import image",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,280,665,150,28,w,reinterpret_cast<HMENU>(105),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Test selected upscaler",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,20,665,240,28,w,reinterpret_cast<HMENU>(104),nullptr,nullptr);
@@ -201,6 +204,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(i>=0&&i<7){SetWindowTextW(width_control,std::to_wstring(sizes[i][0]).c_str());SetWindowTextW(height_control,std::to_wstring(sizes[i][1]).c_str());}
  return 0;
  }
+ if(m==WM_COMMAND&&LOWORD(a)==109&&HIWORD(a)==BN_CLICKED){if(resizing){discard_resize=true;EnableWindow(GetDlgItem(w,109),FALSE);SetWindowTextW(GetDlgItem(w,107),L"Discarding result...");}return 0;}
  if(m==WM_COMMAND&&LOWORD(a)==107&&HIWORD(a)==BN_CLICKED){
  if(imported_image.pixels.empty()){MessageBoxW(w,L"Import an image first.",L"MTB LSR",MB_OK);return 0;}
  wchar_t atext[32]{},btext[32]{};GetWindowTextW(width_control,atext,32);GetWindowTextW(height_control,btext,32);
@@ -212,6 +216,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  auto sel=select_upscaler(models,req,preferences.compute,preferences.compute==Compute::Automatic);
  Compute actual=Compute::Automatic;
  if(resizing)return 0;
+ discard_resize=false;
  const bool fallback=preferences.compute==Compute::Automatic;
  if(!SetTimer(w,2,50,nullptr))return 0;
  KillTimer(w,1);
@@ -222,6 +227,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  });
  if(!resizing){KillTimer(w,2);if(frame_ok)SetTimer(w,1,16,nullptr);return 0;}
  for(int id:{104,105,107,108})EnableWindow(GetDlgItem(w,id),FALSE);
+ EnableWindow(GetDlgItem(w,109),TRUE);
  SetWindowTextW(GetDlgItem(w,107),L"Processing...");
  return 0;
  }
@@ -259,13 +265,15 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  KillTimer(w,2);resizing=false;
  for(int id:{104,105,107,108})EnableWindow(GetDlgItem(w,id),TRUE);
  SetWindowTextW(GetDlgItem(w,107),L"Resize image");
- if(result&&result->ok){resized_image=std::move(result->image);make_thumb(resized_image,processed_thumb);InvalidateRect(image_preview,nullptr,TRUE);}
+ EnableWindow(GetDlgItem(w,109),FALSE);
+ if(!discard_resize&&result&&result->ok){resized_image=std::move(result->image);make_thumb(resized_image,processed_thumb);InvalidateRect(image_preview,nullptr,TRUE);}
  if(frame_ok){frames=0;sample_start=std::chrono::steady_clock::now();SetTimer(w,1,16,nullptr);}
- MessageBoxW(w,result&&result->ok?(result->actual==mtb::settings::Compute::GPU?L"GPU resize completed.":L"CPU resize completed."):L"Resize failed.",L"MTB LSR",MB_OK);
+ MessageBoxW(w,discard_resize?L"Processing result discarded.":result&&result->ok?(result->actual==mtb::settings::Compute::GPU?L"GPU resize completed.":L"CPU resize completed."):L"Resize failed.",L"MTB LSR",MB_OK);
  return 0;
  }
  if(m==WM_CLOSE&&resizing){MessageBoxW(w,L"Please wait for processing to finish.",L"MTB LSR",MB_OK);return 0;}
  if(m==WM_TIMER&&a==1){
+  if(resizing)return 0;
   if(IsIconic(w))return 0;
   auto start=std::chrono::steady_clock::now();
   frame_ok=viewport.clear_frame(dx12,monitoring);
@@ -320,6 +328,6 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR,int show){
  if(!RegisterClassW(&c))return 1;
  WNDCLASSW graph{};graph.hInstance=h;graph.lpfnWndProc=graph_proc;graph.lpszClassName=L"MTBFrameGraph";if(!RegisterClassW(&graph))return 1;
  WNDCLASSW preview{};preview.hInstance=h;preview.lpfnWndProc=image_preview_proc;preview.lpszClassName=L"MTBImagePreview";if(!RegisterClassW(&preview))return 1;
- HWND w=CreateWindowW(c.lpszClassName,L"MTBStudioX Pro - Configuration Prototype",(WS_OVERLAPPEDWINDOW & ~WS_THICKFRAME & ~WS_MAXIMIZEBOX),CW_USEDEFAULT,CW_USEDEFAULT,660,990,nullptr,nullptr,h,nullptr);
+ HWND w=CreateWindowW(c.lpszClassName,L"MTBStudioX Pro - Configuration Prototype",(WS_OVERLAPPEDWINDOW & ~WS_THICKFRAME & ~WS_MAXIMIZEBOX),CW_USEDEFAULT,CW_USEDEFAULT,660,1020,nullptr,nullptr,h,nullptr);
  if(!w)return 2;ShowWindow(w,show);MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}return 0;
 }
