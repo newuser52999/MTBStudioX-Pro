@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstddef>
 #include <vector>
+#include <utility>
 
 namespace mtb::audio {
 struct WaveformPeak {
