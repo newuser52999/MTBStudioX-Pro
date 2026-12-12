@@ -16,7 +16,7 @@ static mtb::NpuStatus npu_status=mtb::NpuStatus::Unknown;
 #include <algorithm>
 static mtb::RgbaImage imported_image, resized_image;
 #include "../Core/background_job.hpp"
-struct ResizeResult {mtb::RgbaImage image;mtb::settings::Compute actual=mtb::settings::Compute::Automatic;bool ok=false;};
+struct ResizeResult {mtb::RgbaImage image;mtb::settings::Compute actual=mtb::settings::Compute::Automatic;bool ok=false;double elapsed_ms=0;};
 static mtb::BackgroundJob<ResizeResult> resize_job;
 static bool resizing=false;
 static bool discard_resize=false;
@@ -226,8 +226,10 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(!SetTimer(w,2,50,nullptr))return 0;
  KillTimer(w,1);
  resizing=resize_job.start([sel,fallback,dw,dh]{
+ const auto started=std::chrono::steady_clock::now();
  ResizeResult result;result.image.width=dw;result.image.height=dh;
  result.ok=mtb::upscale::execute_dx12_provider(dx12,resize_pipeline,sel,fallback,imported_image.pixels,imported_image.width,imported_image.height,dw,dh,result.image.pixels,result.actual);
+ result.elapsed_ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();
  return result;
  });
  if(!resizing){KillTimer(w,2);if(frame_ok)SetTimer(w,1,16,nullptr);return 0;}
@@ -273,7 +275,13 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  EnableWindow(GetDlgItem(w,109),FALSE);
  if(!discard_resize&&result&&result->ok){resized_image=std::move(result->image);make_thumb(resized_image,processed_thumb);InvalidateRect(image_preview,nullptr,TRUE);}
  if(frame_ok){frames=0;sample_start=std::chrono::steady_clock::now();SetTimer(w,1,16,nullptr);}
- MessageBoxW(w,discard_resize?L"Processing result discarded.":result&&result->ok?(result->actual==mtb::settings::Compute::GPU?L"GPU resize completed.":L"CPU resize completed."):L"Resize failed.",L"MTB LSR",MB_OK);
+ std::wstring report=discard_resize?L"Processing result discarded.":L"Resize failed.";
+ if(!discard_resize&&result&&result->ok){
+ report=result->actual==mtb::settings::Compute::GPU?L"GPU resize completed.":L"CPU resize completed.";
+ report+=L"\nElapsed milliseconds: "+std::to_wstring(result->elapsed_ms);
+ if(result->elapsed_ms>0)report+=L"\nOutput megapixels/second: "+std::to_wstring(double(resized_image.width)*resized_image.height/(1000.0*result->elapsed_ms));
+ }
+ MessageBoxW(w,report.c_str(),L"MTB LSR",MB_OK);
  return 0;
  }
  if(m==WM_CLOSE&&resizing){MessageBoxW(w,L"Please wait for processing to finish.",L"MTB LSR",MB_OK);return 0;}
