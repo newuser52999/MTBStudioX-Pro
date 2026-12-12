@@ -135,3 +135,8 @@ if(BUILD_TESTING)
  add_executable(survival_camera_test Tests/survival_camera_test.cpp)
  add_test(NAME survival_camera_test COMMAND survival_camera_test)
 endif()
+
+if(BUILD_TESTING)
+ add_executable(survival_camera_transition_test Tests/survival_camera_transition_test.cpp)
+ add_test(NAME survival_camera_transition_test COMMAND survival_camera_transition_test)
+endif()
