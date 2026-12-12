@@ -29,15 +29,14 @@ public:
  sim_make::HybridProjectSession& project(){return project_;}
  const sim_make::HybridProjectSession& project()const{return project_;}
  const settings::Preferences& preferences()const{return preferences_;}
- bool running()const{return graphics_started_&&renderer_started_;}
+ bool running()const{return graphics_started_;}
  bool physics_running()const{return physics_started_;}
 
  bool create_project(const sim_make::ProjectSetup& setup) {
-  if(running())return false;
   return project_.create(setup);
  }
  bool select_specialist_engine(sim_make::EngineId id) {
-  if(!project_.open()||running())return false;
+  if(!project_.open())return false;
   return project_.select_engine(id);
  }
  bool configure(const settings::Preferences& prefs) {
@@ -57,6 +56,15 @@ public:
   const auto result=services_.select_lsr();
   renderer_started_=result==Activation::Active||result==Activation::AlreadyActive;
   return result;
+ }
+ Activation change_graphics(settings::Graphics graphics) {
+  if(!project_.open())return Activation::Invalid;
+  if(graphics_started_){
+   if(!services_.graphics().deactivate())return Activation::Failed;
+   graphics_started_=false;
+  }
+  preferences_.graphics=graphics;
+  return start_graphics();
  }
  Activation start_physics() {
   if(!project_.open()||physics_started_)return Activation::Invalid;
