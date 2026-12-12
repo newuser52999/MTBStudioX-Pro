@@ -1,9 +1,10 @@
 #pragma once
 #include "audio_mixer.hpp"
-#include "../../Source/Core/media_timeline_audio_sync.hpp"
+#include "media_timeline_audio_sync.hpp"
 #include <cstdint>
 #include <functional>
 #include <unordered_map>
+#include <utility>
 
 namespace mtb::audio {
 using MediaAudioClipResolver=std::function<bool(std::uint64_t,AudioClipView&)>;
