@@ -180,3 +180,8 @@ if(BUILD_TESTING)
  add_executable(sprite_render_commands_test Tests/sprite_render_commands_test.cpp)
  add_test(NAME sprite_render_commands_test COMMAND sprite_render_commands_test)
 endif()
+
+if(BUILD_TESTING)
+ add_executable(sprite_quad_test Tests/sprite_quad_test.cpp)
+ add_test(NAME sprite_quad_test COMMAND sprite_quad_test)
+endif()
