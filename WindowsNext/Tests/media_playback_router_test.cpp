@@ -3,10 +3,14 @@
 using namespace mtb::media;
 class FakeProvider final:public PlaybackProvider{
 public:
- bool ready=true,accept=true;unsigned plays=0,stops=0;std::string last;
+ bool ready=true,accept=true,paused=false;std::int64_t position=0;unsigned plays=0,stops=0,seeks=0;std::string last;
  bool available()const override{return ready;}
  bool play(const std::string& source,bool)override{++plays;last=source;return accept;}
- void stop()noexcept override{++stops;}
+ void stop()noexcept override{++stops;paused=false;}
+ bool pause()override{paused=true;return true;}
+ bool resume()override{paused=false;return true;}
+ bool seek(std::int64_t value)override{if(value<0)return false;position=value;++seeks;return true;}
+ std::int64_t position_ms()const override{return position;}
 };
 int main(){
  PlaybackRouter router;FakeProvider native,vlc;
@@ -18,6 +22,8 @@ int main(){
  if(!router.select(ProviderKind::LibVlc)||router.selected()!=ProviderKind::LibVlc)return 4;
  r=router.play("https://media.example.test/video.mp4",true);
  if(!r.played||r.provider!=ProviderKind::LibVlc||r.used_fallback||vlc.plays!=1)return 5;
+ if(!router.pause()||!vlc.paused||!router.resume()||vlc.paused)return 13;
+ if(!router.seek(1234)||vlc.seeks!=1||router.position_ms()!=1234||router.seek(-1))return 14;
  vlc.accept=false;
  const auto stops_before_fallback=vlc.stops;
  r=router.play("music.wav");
