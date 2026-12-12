@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <vector>
 using namespace mtb::audio;
+using namespace mtb::hybrid;
 class FakeOutput final:public AudioBackend{
 public:
  unsigned writes=0;float first=0;bool opened=false,started=false;
