@@ -3,6 +3,7 @@
 #include "../Core/windows_hid_discovery.hpp"
 #include "../Core/windows_hid_input.hpp"
 #include "../Core/windows_gamepad.hpp"
+#include "../Core/input_providers.hpp"
 #include "../Core/windows_detection.hpp"
 #include "../Core/npu_detection.hpp"
 static mtb::NpuStatus npu_status=mtb::NpuStatus::Unknown;
@@ -170,6 +171,8 @@ static HWND combo(HWND w,int y,const wchar_t* label,const wchar_t* const* values
 }
 static mtb::input::XInputDevices input_devices;
 static HWND input_diagnostics=nullptr;
+static mtb::input::PlayerInputProviders player_providers;
+static std::array<mtb::input::GamepadState,4> selected_inputs{};
 static mtb::input::HardwareBridge custom_bridge;
 static std::array<mtb::input::HardwareSession,4> custom_sessions{};
 static std::array<HANDLE,4> custom_devices{};
@@ -177,6 +180,13 @@ static std::array<std::array<mtb::input::AxisCalibration,4>,4> custom_calibratio
 static bool custom_registered=false;
 static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_CREATE){
+ for(unsigned i=0;i<4;++i){
+ int x=20+140*i;
+ std::wstring label=L"P"+std::to_wstring(i+1)+L" provider";
+ CreateWindowW(L"STATIC",label.c_str(),WS_CHILD|WS_VISIBLE,x,1048,135,20,w,nullptr,nullptr,nullptr);
+ HWND c=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,x,1068,135,160,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(128+i)),nullptr,nullptr);
+ if(c){for(const wchar_t* name:{L"Automatic",L"XInput",L"SDL (pending)",L"Custom HID",L"Disabled"})SendMessageW(c,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name));SendMessageW(c,CB_SETCURSEL,0,0);}
+ }
  for(auto& profile:custom_calibration)for(auto& axis:profile)axis={0,2048,4095,0.05,false};
  CreateWindowW(L"BUTTON",L"Custom HID (vendor FF00/1)",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,20,1020,300,24,w,reinterpret_cast<HMENU>(127),nullptr,nullptr);
  input_diagnostics=CreateWindowW(L"STATIC",L"Controllers: scanning",WS_CHILD|WS_VISIBLE,20,995,550,24,w,nullptr,nullptr,nullptr);
@@ -471,6 +481,11 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  return 0;
  }
  if(m==WM_CLOSE&&resizing){MessageBoxW(w,L"Please wait for processing to finish.",L"MTB LSR",MB_OK);return 0;}
+ if(m==WM_COMMAND&&LOWORD(a)>=128&&LOWORD(a)<=131&&HIWORD(a)==CBN_SELCHANGE){
+ unsigned player=LOWORD(a)-128;auto choice=SendMessageW(reinterpret_cast<HWND>(b),CB_GETCURSEL,0,0);
+ if(choice>=0&&choice<=4){player_providers.select(player,static_cast<mtb::input::InputProvider>(choice));selected_inputs[player]={};}
+ return 0;
+ }
  if(m==WM_COMMAND&&LOWORD(a)==127){
  bool enable=IsDlgButtonChecked(w,127)==BST_CHECKED;
  RAWINPUTDEVICE rid{0xff00,1,enable?DWORD(RIDEV_DEVNOTIFY):DWORD(RIDEV_REMOVE),enable?w:nullptr};
@@ -497,12 +512,14 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_TIMER&&a==3){
  for(unsigned i=0;i<4;++i)if(custom_sessions[i].expire(custom_bridge,GetTickCount64()))custom_devices[i]=nullptr;
  auto states=input_devices.read_all();
+ for(unsigned i=0;i<4;++i)selected_inputs[i]=player_providers.read(i,{states[i],{},custom_bridge.read(i)});
  std::wstring status=L"XInput: ";
  for(unsigned i=0;i<4;++i){status+=L"P"+std::to_wstring(i+1)+(states[i].connected?L" connected  ":L" --  ");}
  std::vector<mtb::input::HidDeviceInfo> devices;
  if(mtb::input::discover_hid_devices(devices))status+=L" HID: "+std::to_wstring(devices.size());
  else status+=L" HID scan failed";
  if(custom_registered){status+=L" Custom:";for(unsigned i=0;i<4;++i)if(custom_sessions[i].connected())status+=L" P"+std::to_wstring(i+1);}
+ status+=L" Active:";for(unsigned i=0;i<4;++i)if(selected_inputs[i].connected)status+=L" P"+std::to_wstring(i+1);
  if(input_diagnostics)SetWindowTextW(input_diagnostics,status.c_str());
  return 0;
  }
