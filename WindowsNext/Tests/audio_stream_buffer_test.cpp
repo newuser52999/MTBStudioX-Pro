@@ -1,0 +1,35 @@
+#include "../Source/Core/audio_mixer.hpp"
+#include <array>
+using namespace mtb::audio;
+int main(){
+ AudioStreamBuffer ring(4,2);
+ if(!ring.valid()||ring.capacity_frames()!=4)return 1;
+ std::array<float,8> source{{0.25f,-0.25f,0.5f,-0.5f,0.75f,-0.75f,1.5f,-1.5f}};
+ if(ring.push(source.data(),4)!=4||ring.available_frames()!=4||ring.free_frames()!=0)return 2;
+ if(ring.push(source.data(),1)!=0)return 3;
+ AudioMixer mixer;
+ auto h=mixer.play_stream(ring,48000,AudioBus::Music,0.5f);
+ if(!h.valid()||mixer.active_voices()!=1)return 4;
+ std::array<float,8> out{};
+ if(!mixer.mix(out.data(),4,48000,2))return 5;
+ if(out[0]<0.124f||out[0]>0.126f||out[1]>-0.124f||out[1]<-0.126f)return 6;
+ if(mixer.active_voices()!=1||ring.available_frames()!=0)return 7;
+ if(ring.underruns()!=0)return 8;
+ if(!mixer.mix(out.data(),2,48000,2)||ring.underruns()!=2)return 9;
+ if(!mixer.stop(h)||mixer.active_voices()!=0)return 10;
+ ring.reset();if(ring.available_frames()!=0||ring.finished())return 11;
+ if(ring.push(source.data(),4)!=4)return 12;
+ ring.finish();
+ auto final=mixer.play_stream(ring,48000);
+ if(!final.valid())return 13;
+ if(!mixer.mix(out.data(),4,48000,2)||mixer.active_voices()!=0)return 14;
+ if(ring.underruns()!=0)return 15;
+ AudioStreamBuffer mono(8,1);std::array<float,2> mono_data{{0.4f,0.6f}};
+ if(mono.push(mono_data.data(),2)!=2)return 16;
+ auto mono_voice=mixer.play_stream(mono,24000);
+ if(!mono_voice.valid())return 17;
+ std::array<float,4> mono_out{};
+ if(!mixer.mix(mono_out.data(),4,48000,1)||mono_out[0]<0.39f||mono_out[1]<0.39f||mono_out[2]<0.59f)return 18;
+ if(mixer.active_voices()!=0)return 19;
+ return 0;
+}
