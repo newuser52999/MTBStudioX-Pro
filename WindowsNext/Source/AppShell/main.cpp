@@ -675,7 +675,19 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   auto start=std::chrono::steady_clock::now();
   RECT preview_rect{};GetClientRect(viewport_window,&preview_rect);
   const double animation_delta=(std::min)(250.0,std::chrono::duration<double,std::milli>(start-character_tick).count());character_tick=start;
-  if(character_mode){frame_ok=mtb::sprites::update_characters(preview_characters,character_playing?animation_delta:0)&&character_preview.frame(viewport,dx12,character_scene,preview_characters,{{1,1,preview_atlas.width,preview_atlas.height}},preview_rect.right,preview_rect.bottom,monitoring);}
+  if(character_mode&&fighting_preview_active&&!preview_characters.empty()){
+ mtb::scene2d::Scene scene;
+ auto fighters=preview_characters;
+ fighters.resize(2,fighters.front());
+ std::vector<mtb::sprites::TextureBinding> bindings;
+ for(unsigned i=0;i<2;++i){
+ auto p=fighting_positions[i];p.x*=preview_rect.right/640.0;p.width*=preview_rect.right/640.0;p.y=preview_rect.bottom*0.65;p.height=preview_rect.bottom*0.25;
+ fighters[i].binding.id=i+1;
+ if(fighting_preview.roster().active_health(i+1)){scene.add({i+1,p,0.5,true,true});bindings.push_back({i+1,1,preview_atlas.width,preview_atlas.height});}
+ }
+ frame_ok=character_preview.frame(viewport,dx12,scene,fighters,bindings,preview_rect.right,preview_rect.bottom,monitoring);
+ }
+ else if(character_mode){frame_ok=mtb::sprites::update_characters(preview_characters,character_playing?animation_delta:0)&&character_preview.frame(viewport,dx12,character_scene,preview_characters,{{1,1,preview_atlas.width,preview_atlas.height}},preview_rect.right,preview_rect.bottom,monitoring);}
   else frame_ok=gpu_preview.frame(viewport,dx12,imported_image,UINT(preview_rect.right),UINT(preview_rect.bottom),monitoring);
   if(character_mode&&frame_ok&&!preview_characters.empty()){
    const auto frame=preview_atlas.frame_for(preview_characters.front().facing,preview_characters.front().binding.time_ms);
