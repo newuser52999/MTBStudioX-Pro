@@ -76,6 +76,7 @@ public:
     }
     v.position+=step;
    }
+   if(v.active&&!v.loop&&v.position>=double(v.clip.frames)){v.active=false;v.clip={};}
   }
   for(std::size_t i=0;i<frames*output_channels;++i)output[i]=std::max(-1.0f,std::min(1.0f,output[i]));
   return true;
