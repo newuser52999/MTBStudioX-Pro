@@ -6,6 +6,7 @@ static mtb::NpuStatus npu_status=mtb::NpuStatus::Unknown;
 #include "../Core/dx12_viewport.hpp"
 #include "../Core/dx12_resize_pipeline.hpp"
 static mtb::Dx12Viewport viewport;
+static mtb::Dx12ResizePipeline resize_pipeline;
 static HWND viewport_window=nullptr;
 static bool frame_ok=false;
 static mtb::Dx12Device dx12;
@@ -32,12 +33,26 @@ static double fps=0,frame_ms=0;
 static mtb::settings::Capabilities hardware;
 static HWND status_label=nullptr;
 #include <fstream>
+#include <vector>
+#include <iterator>
 #include <filesystem>
 #include <shlobj.h>
 static std::filesystem::path config_path(){
  PWSTR raw=nullptr;
  if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&raw)))return {};
  std::filesystem::path p(raw);CoTaskMemFree(raw);return p/L"MTBStudioX"/L"WindowsNext"/L"settings.txt";
+}
+static bool start_resize_pipeline(){
+ try{
+ std::vector<wchar_t> name(32768);
+ DWORD n=GetModuleFileNameW(nullptr,name.data(),static_cast<DWORD>(name.size()));
+ if(!n||n>=name.size())return false;
+ auto p=std::filesystem::path(std::wstring(name.data(),n)).parent_path()/L"resize_rgba.cso";
+ std::ifstream in(p,std::ios::binary);
+ if(!in)return false;
+ std::vector<char> bytes((std::istreambuf_iterator<char>(in)),{});
+ return resize_pipeline.start(dx12.device(),bytes.data(),bytes.size());
+ }catch(...){return false;}
 }
 static mtb::settings::Preferences preferences;
 static HWND controls[4]{};
@@ -95,6 +110,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Export CSV",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,480,170,120,24,w,reinterpret_cast<HMENU>(103),nullptr,nullptr);
  status_label=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,225,600,80,w,nullptr,nullptr,nullptr);
  engines.select_graphics(preferences.graphics);
+ if(dx12.active())start_resize_pipeline();
  graph_window=CreateWindowW(L"MTBFrameGraph",L"",WS_CHILD|WS_VISIBLE|WS_BORDER,20,565,580,90,w,nullptr,GetModuleHandleW(nullptr),nullptr);
  viewport_window=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,315,580,240,w,nullptr,nullptr,nullptr);
  if(viewport_window&&dx12.active()&&viewport.start(dx12,viewport_window,580,240))frame_ok=viewport.clear_frame(dx12,monitoring);
@@ -147,6 +163,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_DESTROY){
  KillTimer(w,1);
  viewport.stop();
+ resize_pipeline.stop();
  engines.shutdown();
  try {auto p=config_path();if(!p.empty()){std::filesystem::create_directories(p.parent_path());auto tmp=p;tmp+=L".tmp";std::ofstream out(tmp);bool ok=mtb::settings::save(out,preferences);out.close();if(ok&&out)MoveFileExW(tmp.c_str(),p.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);}}catch(...){}
  PostQuitMessage(0);return 0;}return DefWindowProcW(w,m,a,b);
