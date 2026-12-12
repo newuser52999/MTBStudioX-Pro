@@ -15,20 +15,20 @@ inline bool save_project(std::ostream& out,const HybridProjectSession& session) 
  const auto& ai=session.ai();
  const auto& assets=session.assets().records();
  if(assets.size()>100000||ai.sources().size()>10000)return false;
- out<<"MTBHYBRID 1\\n"
+ out<<"MTBHYBRID 1\n"
     <<std::quoted(p.project_name)<<' '<<static_cast<unsigned>(p.engine)<<' '
     <<static_cast<unsigned>(p.dimension)<<' '<<static_cast<unsigned>(p.physics)<<' '
-    <<p.offline_first<<' '<<p.online_enabled<<' '<<p.local_players<<'\\n';
- out<<assets.size()<<'\\n';
+    <<p.offline_first<<' '<<p.online_enabled<<' '<<p.local_players<<'\n';
+ out<<assets.size()<<'\n';
  for(const auto& a:assets)
   out<<a.id<<' '<<static_cast<unsigned>(a.engine)<<' '<<static_cast<unsigned>(a.kind)<<' '
      <<std::quoted(a.logical_name)<<' '<<std::quoted(a.relative_source)<<' '
-     <<std::quoted(a.content_hash)<<' '<<static_cast<unsigned>(a.state)<<'\\n';
+     <<std::quoted(a.content_hash)<<' '<<static_cast<unsigned>(a.state)<<'\n';
  out<<static_cast<unsigned>(ai.provider())<<' '<<ai.enabled()<<' '<<ai.online_enabled()<<' '
-    <<ai.research_enabled()<<' '<<ai.sources().size()<<'\\n';
+    <<ai.research_enabled()<<' '<<ai.sources().size()<<'\n';
  for(const auto& source:ai.sources())
   out<<std::quoted(source.uri)<<' '<<std::quoted(source.version)<<' '
-     <<std::quoted(source.title)<<'\\n';
+     <<std::quoted(source.title)<<'\n';
  return static_cast<bool>(out);
 }
 
