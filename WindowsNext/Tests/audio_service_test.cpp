@@ -1,5 +1,6 @@
 #include "../Source/Core/audio_service.hpp"
 #include <array>
+#include <limits>
 using namespace mtb::audio;
 class FakeAudio final:public AudioBackend{
 public:
@@ -20,7 +21,7 @@ int main(){
  if(!audio.configure("default",format)||!audio.start()||audio.status()!=AudioStatus::Running)return 2;
  std::array<float,1024> pcm{};
  if(!audio.submit(pcm.data(),512)||backend.writes!=1)return 3;
- pcm[0]=0.0f/0.0f;if(audio.submit(pcm.data(),512))return 4;
+ pcm[0]=std::numeric_limits<float>::quiet_NaN();if(audio.submit(pcm.data(),512))return 4;
  if(audio.set_master_gain(-0.1f)||audio.set_master_gain(1.1f)||!audio.set_master_gain(0.7f))return 5;
  if(audio.configure("missing",format))return 6;
  audio.stop();if(backend.opened||backend.started||audio.status()!=AudioStatus::Stopped)return 7;
