@@ -19,7 +19,7 @@ inline void step(Motion& s,const Tuning& t,Input in,double dt){
  if(s.grounded){s.coyote_left=t.coyote_seconds;s.double_jump_available=s.has_double_jump;s.can_dash=true;}
  else s.coyote_left=std::max(0.0,s.coyote_left-dt);
  s.jump_buffer_left=in.jump_pressed?t.jump_buffer_seconds:std::max(0.0,s.jump_buffer_left-dt);
- double dir=std::clamp(in.move,-1.0,1.0);
+ const double dir=std::isfinite(in.move)?std::clamp(in.move,-1.0,1.0):0.0;
  if(in.dash_pressed&&s.can_dash&&s.dash_left<=0&&dir!=0){
   s.can_dash=false;s.dash_left=t.dash_seconds;s.vx=dir*t.dash_speed;s.vy=0;
  }
