@@ -1,0 +1,24 @@
+#pragma once
+#include "sprite_animation_binding.hpp"
+#include <vector>
+namespace mtb::sprites {
+struct CharacterAnimation {
+ SpriteBinding binding;
+ AnimationSet animations;
+ AnimationController controller;
+ Playback playback;
+ bool moving=false,running=false;
+ unsigned facing=0;
+};
+inline bool update_characters(std::vector<CharacterAnimation>& characters,double delta){
+ if(!std::isfinite(delta)||delta<0)return false;
+ for(auto& character:characters){
+  if(!update_character_animation(character.binding,character.animations,character.controller,character.playback,character.moving,character.running,character.facing,delta))return false;
+ }
+ return true;
+}
+inline bool unique_character_ids(const std::vector<CharacterAnimation>& characters){
+ for(std::size_t i=0;i<characters.size();++i)for(std::size_t j=i+1;j<characters.size();++j)if(characters[i].binding.id==characters[j].binding.id)return false;
+ return true;
+}
+}
