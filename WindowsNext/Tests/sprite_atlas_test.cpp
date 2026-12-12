@@ -11,5 +11,7 @@ int main(){
  bad=a;bad.facings=5;if(bad.valid())return 7;
  bad=a;bad.frames[0].facing=4;if(bad.valid())return 8;
  bad=a;bad.width=0;if(bad.valid())return 9;
+ Atlas grid; if(!grid_atlas(64,32,4,2,80,grid)||grid.frames.size()!=8||grid.frames[5].x!=16||grid.frames[5].y!=16||grid.frame_for(0,400)!=5)return 20;
+ if(grid_atlas(63,32,4,2,80,grid)||grid.frames.size()!=8)return 21;
  return 0;
 }
