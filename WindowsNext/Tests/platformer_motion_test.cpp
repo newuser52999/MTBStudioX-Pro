@@ -23,5 +23,7 @@ int main(){
  if(d.vx!=t.dash_speed||d.x<=previous_x)return 8;
  Motion invalid;step(invalid,t,{1,true,true},-1);
  if(invalid.x!=0||invalid.jump_buffer_left!=0)return 9;
+ Motion malformed;step(malformed,t,{std::nan(""),false,false},0.016);
+ if(!std::isfinite(malformed.x)||malformed.vx!=0)return 10;
  return 0;
 }
