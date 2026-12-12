@@ -18,7 +18,7 @@ inline bool save_project(std::ostream& out,const HybridProjectSession& session) 
  if(assets.size()>100000||ai.sources().size()>10000||session.media_timeline().size()>10000)return false;
  MediaTimeline timeline_check;
  for(const auto& clip:session.media_timeline().clips())if(!timeline_check.add(clip,session.assets()))return false;
- out<<"MTBHYBRID 4\n"
+ out<<"MTBHYBRID 5\n"
     <<std::quoted(p.project_name)<<' '<<static_cast<unsigned>(p.engine)<<' '
     <<static_cast<unsigned>(p.dimension)<<' '<<static_cast<unsigned>(p.physics)<<' '
     <<p.offline_first<<' '<<p.online_enabled<<' '<<p.local_players<<'\n';
@@ -48,12 +48,17 @@ inline bool save_project(std::ostream& out,const HybridProjectSession& session) 
  if(!mtb::stage::valid_config(stage))return false;
  out<<std::setprecision(17)<<stage.camera_x<<' '<<stage.camera_y<<' '<<stage.zoom<<'\n';
  for(const auto& layer:stage.layers){const auto path=std::filesystem::path(layer.path).u8string();out<<std::quoted(path)<<' '<<layer.depth<<' '<<layer.x<<' '<<layer.y<<' '<<layer.visible<<'\n';}
+ const auto& skeletons=session.character_skeletons();if(skeletons.size()>10000)return false;
+ out<<skeletons.size()<<'\n';
+ for(const auto& entry:skeletons){const auto& bones=entry.second.bones();if(!entry.first||bones.empty()||bones.size()>1024)return false;out<<entry.first<<' '<<bones.size()<<'\n';
+  for(const auto& bone:bones)out<<std::quoted(bone.name)<<' '<<bone.parent<<' '<<bone.translation.x<<' '<<bone.translation.y<<' '<<bone.translation.z<<' '<<bone.rotation.x<<' '<<bone.rotation.y<<' '<<bone.rotation.z<<' '<<bone.rotation.w<<' '<<bone.scale.x<<' '<<bone.scale.y<<' '<<bone.scale.z<<'\n';
+ }
  return static_cast<bool>(out);
 }
 
 inline bool load_project(std::istream& in,HybridProjectSession& destination) {
  std::string magic;unsigned version=0;
- if(!(in>>magic>>version)||magic!="MTBHYBRID"||(version!=1&&version!=2&&version!=3&&version!=4))return false;
+ if(!(in>>magic>>version)||magic!="MTBHYBRID"||(version!=1&&version!=2&&version!=3&&version!=4&&version!=5))return false;
  ProjectSetup setup;unsigned engine=0,dimension=0,physics=0;
  if(!(in>>std::quoted(setup.project_name)>>engine>>dimension>>physics
         >>setup.offline_first>>setup.online_enabled>>setup.local_players))return false;
@@ -120,6 +125,13 @@ inline bool load_project(std::istream& in,HybridProjectSession& destination) {
    layer.visible=visible!=0;
   }
   if(!candidate.restore_stage_config(stage))return false;
+ }
+ if(version>=5){std::size_t skeleton_count=0;if(!(in>>skeleton_count)||skeleton_count>10000)return false;
+  for(std::size_t i=0;i<skeleton_count;++i){std::uint64_t id=0;std::size_t bone_count=0;if(!(in>>id>>bone_count)||!id||!bone_count||bone_count>1024)return false;
+   std::vector<mtb::characters::Bone> bones; bones.reserve(bone_count);
+   for(std::size_t j=0;j<bone_count;++j){mtb::characters::Bone bone;if(!(in>>std::quoted(bone.name)>>bone.parent>>bone.translation.x>>bone.translation.y>>bone.translation.z>>bone.rotation.x>>bone.rotation.y>>bone.rotation.z>>bone.rotation.w>>bone.scale.x>>bone.scale.y>>bone.scale.z))return false;bones.push_back(std::move(bone));}
+   if(!candidate.restore_character_skeleton(id,bones))return false;
+  }
  }
  in>>std::ws;if(!in.eof())return false;
  destination=std::move(candidate);
