@@ -294,6 +294,11 @@ if(BUILD_TESTING)
  add_test(NAME survival_controls_test COMMAND survival_controls_test)
 endif()
 
+if(BUILD_TESTING)
+ add_executable(survival_character_motion_test Tests/survival_character_motion_test.cpp)
+ add_test(NAME survival_character_motion_test COMMAND survival_character_motion_test)
+endif()
+
 # Keep assertion-based regression checks enabled in Release builds.
 if(BUILD_TESTING)
  foreach(t settings_test backend_registry_test engine_services_test upscale_selection_test cpu_upscale_test upscale_runtime_test parallax_camera_test parallax_rig_test image_fit_test sprite_animation_controller_test sprite_animation_binding_test sprite_character_set_test)
