@@ -376,7 +376,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  status_label=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,250,600,55,w,nullptr,nullptr,nullptr);
  hybrid_engine.set_audio_backend(&wasapi_audio_backend);
   audio_event_control=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,330,280,170,220,w,reinterpret_cast<HMENU>(172),nullptr,nullptr);
-  for(const wchar_t* event_name:{L"Fighting strike",L"Fighting finisher",L"Fighting stage hazard",L"Platformer jump",L"Platformer land",L"Platformer collect",L"Horror door",L"Horror threat",L"Horror ambience",L"SIM MAKE transit",L"SIM MAKE construction",L"SIM MAKE alert",L"UI confirm",L"UI cancel"})SendMessageW(audio_event_control,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(event_name));
+  for(const wchar_t* event_name:{L"Fighting strike",L"Fighting finisher",L"Fighting stage hazard",L"Fighting combo",L"Fighting block",L"Fighting damage",L"Platformer jump",L"Platformer land",L"Platformer collect",L"Platformer transform",L"Platformer ability",L"Platformer enemy hit",L"Horror door",L"Horror threat",L"Horror ambience",L"Horror footstep",L"Horror item pickup",L"Horror puzzle",L"Horror heartbeat",L"Horror enemy attack",L"SIM MAKE transit",L"SIM MAKE construction",L"SIM MAKE alert",L"SIM MAKE station",L"SIM MAKE vehicle",L"SIM MAKE budget alert",L"SIM MAKE milestone",L"UI confirm",L"UI cancel"})SendMessageW(audio_event_control,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(event_name));
   SendMessageW(audio_event_control,CB_SETCURSEL,0,0);
   CreateWindowW(L"BUTTON",L"Import WAV sound",WS_CHILD|WS_VISIBLE,510,280,130,24,w,reinterpret_cast<HMENU>(171),nullptr,nullptr);
  audio_device_control=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,280,300,160,w,reinterpret_cast<HMENU>(170),nullptr,nullptr);
@@ -561,10 +561,10 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   const int selected=static_cast<int>(SendMessageW(audio_event_control,CB_GETCURSEL,0,0));
   if(selected<0||selected>=static_cast<int>(mtb::audio::SoundEvent::Count))return 0;
   mtb::audio::SpecialistAudioEngine target=mtb::audio::SpecialistAudioEngine::Fighting;
-  if(selected>=3&&selected<=5)target=mtb::audio::SpecialistAudioEngine::Platformer;
-  else if(selected>=6&&selected<=8)target=mtb::audio::SpecialistAudioEngine::SurvivalHorror;
-  else if(selected>=9&&selected<=11)target=mtb::audio::SpecialistAudioEngine::SimMake;
-  else if(selected>=12)target=mtb::audio::SpecialistAudioEngine::Global;
+  if(selected>=6&&selected<=11)target=mtb::audio::SpecialistAudioEngine::Platformer;
+  else if(selected>=12&&selected<=19)target=mtb::audio::SpecialistAudioEngine::SurvivalHorror;
+  else if(selected>=20&&selected<=26)target=mtb::audio::SpecialistAudioEngine::SimMake;
+  else if(selected>=27)target=mtb::audio::SpecialistAudioEngine::Global;
   std::ifstream input(std::filesystem::path(file),std::ios::binary|std::ios::ate);
   if(!input){if(status_label)SetWindowTextW(status_label,L"Could not open WAV file.");return 0;}
   const auto length=input.tellg();
