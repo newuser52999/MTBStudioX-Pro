@@ -1,7 +1,10 @@
 #include <windows.h>
 #include "../Core/persistence.hpp"
 #include "../Core/windows_detection.hpp"
-#include "../Core/dx12_device.hpp"
+#include "../Core/dx12_viewport.hpp"
+static mtb::Dx12Viewport viewport;
+static HWND viewport_window=nullptr;
+static bool frame_ok=false;
 static mtb::Dx12Device dx12;
 static mtb::EngineServices engines;
 #include <string>
@@ -22,7 +25,7 @@ static void refresh_status(){
  std::wstring text=available(preferences.graphics,hardware)?L"Graphics capability detected":L"Graphics capability unverified";
  text+=L" | Compute: ";
  switch(resolve(preferences.compute,hardware)){case Compute::CPU:text+=L"CPU";break;case Compute::GPU:text+=L"GPU detected";break;case Compute::NPU:text+=L"NPU detected";break;default:text+=L"Unavailable";break;}
- text+=dx12.active()?L" | DX12 device active; no renderer":L" | No active graphics device";
+ text+=frame_ok?L" | DX12 preview presented":dx12.active()?L" | DX12 device only":L" | No active graphics device";
  if(status_label)SetWindowTextW(status_label,text.c_str());
 }
 static HWND combo(HWND w,int y,const wchar_t* label,const wchar_t* const* values,int count){
@@ -48,8 +51,10 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  SendMessageW(controls[3],CB_SETCURSEL,preferences.online?1:0,0);
  status_label=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,235,580,45,w,nullptr,nullptr,nullptr);
  engines.select_graphics(preferences.graphics);
+ viewport_window=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,285,580,240,w,nullptr,nullptr,nullptr);
+ if(viewport_window&&dx12.active()&&viewport.start(dx12,viewport_window,580,240))frame_ok=viewport.clear_frame(dx12);
  refresh_status();
- CreateWindowW(L"STATIC",L"Configuration prototype: selections do not activate engines.",WS_CHILD|WS_VISIBLE,20,190,560,40,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Graphics selection applies on restart; other engines pending.",WS_CHILD|WS_VISIBLE,20,190,560,40,w,nullptr,nullptr,nullptr);
  return 0;}
  if(m==WM_COMMAND && HIWORD(a)==CBN_SELCHANGE){
   using namespace mtb::settings;
@@ -63,6 +68,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   return 0;
  }
  if(m==WM_DESTROY){
+ viewport.stop();
  engines.shutdown();
  try {auto p=config_path();if(!p.empty()){std::filesystem::create_directories(p.parent_path());auto tmp=p;tmp+=L".tmp";std::ofstream out(tmp);bool ok=mtb::settings::save(out,preferences);out.close();if(ok&&out)MoveFileExW(tmp.c_str(),p.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);}}catch(...){}
  PostQuitMessage(0);return 0;}return DefWindowProcW(w,m,a,b);
@@ -70,6 +76,6 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
 int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR,int show){
  WNDCLASSW c{};c.hInstance=h;c.lpfnWndProc=proc;c.lpszClassName=L"MTBNext";c.hCursor=LoadCursorW(nullptr,IDC_ARROW);c.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_WINDOW+1);
  if(!RegisterClassW(&c))return 1;
- HWND w=CreateWindowW(c.lpszClassName,L"MTBStudioX Pro - Configuration Prototype",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,640,400,nullptr,nullptr,h,nullptr);
+ HWND w=CreateWindowW(c.lpszClassName,L"MTBStudioX Pro - Configuration Prototype",(WS_OVERLAPPEDWINDOW & ~WS_THICKFRAME & ~WS_MAXIMIZEBOX),CW_USEDEFAULT,CW_USEDEFAULT,660,620,nullptr,nullptr,h,nullptr);
  if(!w)return 2;ShowWindow(w,show);MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}return 0;
 }
