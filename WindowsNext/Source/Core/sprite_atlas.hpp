@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <vector>
+#include <utility>
 namespace mtb::sprites {
 struct Frame {
  std::uint32_t x=0,y=0,width=0,height=0;
@@ -37,4 +38,11 @@ struct Atlas {
   return frames.size();
  }
 };
+// Uniform sprite sheet, row-major frames, single facing.
+inline bool grid_atlas(std::uint32_t width,std::uint32_t height,unsigned columns,unsigned rows,std::uint32_t duration,Atlas& output){
+ if(!width||!height||width>16384||height>16384||!columns||!rows||columns>width||rows>height||width%columns||height%rows||!duration||std::uint64_t(columns)*rows>16384)return false;
+ Atlas next{width,height,1,{}};const auto w=width/columns,h=height/rows;
+ for(unsigned y=0;y<rows;++y)for(unsigned x=0;x<columns;++x)next.frames.push_back({x*w,y*h,w,h,duration,0});
+ if(!next.valid())return false;output=std::move(next);return true;
+}
 }
