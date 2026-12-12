@@ -23,5 +23,10 @@ int main(){using namespace mtb::sprites;
  if(!scene.add({1,{0,0,16,16},0.8})||!scene.add({2,{20,0,16,16},0.2}))return 10;
  auto commands=character_render_commands(scene,chars,{{1,11,16,16},{2,22,32,16}});
  if(commands.size()!=2||commands[0].sprite.id!=2||commands[0].texture_id!=22||commands[1].sprite.id!=1||commands[1].texture_id!=11)return 11;
+ VertexBatch batch;
+ const std::vector<TextureBinding> textures{{1,11,16,16},{2,22,32,16}};
+ if(!prepare_character_batch(scene,chars,textures,100,100,batch)||batch.vertices.size()!=12||batch.ranges.size()!=2||batch.ranges[0].texture_id!=22||batch.ranges[1].texture_id!=11)return 12;
+ if(prepare_character_batch(scene,chars,textures,100,100,batch,6)||batch.vertices.size()!=12)return 13;
+ if(prepare_character_batch(scene,chars,textures,0,100,batch)||batch.vertices.size()!=12)return 14;
  return 0;
 }
