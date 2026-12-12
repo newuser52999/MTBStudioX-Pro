@@ -115,6 +115,7 @@ static mtb::sim_make::EngineRegistry sim_make_engines;
 static mtb::sim_make::HybridProjectSession& hybrid_project_session=hybrid_engine.project();
 static HWND sim_make_engine_control=nullptr;
 static HWND project_name_control=nullptr;
+static std::filesystem::path active_project_file;
 #include <string>
 #include <chrono>
 #include "../Core/frame_history.hpp"
@@ -382,6 +383,8 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   CreateWindowW(L"STATIC",L"Project name",WS_CHILD|WS_VISIBLE,20,220,120,24,w,nullptr,nullptr,nullptr);
   project_name_control=CreateWindowW(L"EDIT",L"Untitled Project",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,145,220,255,24,w,nullptr,nullptr,nullptr);
   CreateWindowW(L"BUTTON",L"Create project",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,410,220,190,24,w,reinterpret_cast<HMENU>(159),nullptr,nullptr);
+  CreateWindowW(L"BUTTON",L"Save project",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,20,245,140,24,w,reinterpret_cast<HMENU>(160),nullptr,nullptr);
+  CreateWindowW(L"BUTTON",L"Load project",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,170,245,140,24,w,reinterpret_cast<HMENU>(161),nullptr,nullptr);
    CreateWindowW(L"BUTTON",L"Ray tracing status",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,410,195,190,26,w,reinterpret_cast<HMENU>(110),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Character preview",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,20,285,200,26,w,reinterpret_cast<HMENU>(112),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Grid C/R/ms",WS_CHILD|WS_VISIBLE,210,285,85,26,w,nullptr,nullptr,nullptr);
@@ -449,6 +452,49 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
    const std::wstring title=L"MTBStudioX Pro - Hybrid Engine - "+std::wstring(names[selected]);
    SetWindowTextW(w,title.c_str());
    if(status_label)SetWindowTextW(status_label,L"Project created successfully.");
+   return 0;
+  }
+
+  if(m==WM_COMMAND&&LOWORD(a)==160&&HIWORD(a)==BN_CLICKED){
+   wchar_t file[32768]=L"Project.mtbx";
+   OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=w;
+   dialog.lpstrFile=file;dialog.nMaxFile=32768;
+   dialog.lpstrFilter=L"MTB Hybrid Project (*.mtbx)\\0*.mtbx\\0All files (*.*)\\0*.*\\0";
+   dialog.lpstrDefExt=L"mtbx";dialog.Flags=OFN_OVERWRITEPROMPT|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST;
+   if(!GetSaveFileNameW(&dialog))return 0;
+   std::filesystem::path target(file);
+   if(!hybrid_engine.save_project_file(target,3)){
+    MessageBoxW(w,L"Project save failed. The previous project file was preserved.",L"Hybrid Engine",MB_OK|MB_ICONERROR);return 0;
+   }
+   active_project_file=target;
+   if(status_label)SetWindowTextW(status_label,L"Project saved. Three rotating backups are maintained.");
+   return 0;
+  }
+  if(m==WM_COMMAND&&LOWORD(a)==161&&HIWORD(a)==BN_CLICKED){
+   wchar_t file[32768]{};
+   OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=w;
+   dialog.lpstrFile=file;dialog.nMaxFile=32768;
+   dialog.lpstrFilter=L"MTB Hybrid Project (*.mtbx)\\0*.mtbx\\0All files (*.*)\\0*.*\\0";
+   dialog.Flags=OFN_FILEMUSTEXIST|OFN_NOCHANGEDIR;
+   if(!GetOpenFileNameW(&dialog))return 0;
+   std::filesystem::path source(file);
+   if(!hybrid_engine.load_project_file(source)){
+    MessageBoxW(w,L"Project could not be loaded. The current project remains unchanged.",L"Hybrid Engine",MB_OK|MB_ICONERROR);return 0;
+   }
+   active_project_file=source;
+   const auto& setup=hybrid_engine.project().setup();
+   sim_make_engines.select(setup.engine);
+   SendMessageW(sim_make_engine_control,CB_SETCURSEL,static_cast<int>(setup.engine),0);
+   if(project_name_control){
+    const int needed=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,setup.project_name.data(),static_cast<int>(setup.project_name.size()),nullptr,0);
+    if(needed>0){std::wstring wide(static_cast<std::size_t>(needed),L'\\0');
+     if(MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,setup.project_name.data(),static_cast<int>(setup.project_name.size()),wide.data(),needed)==needed)
+      SetWindowTextW(project_name_control,wide.c_str());
+    }
+   }
+   const wchar_t* names[]={L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"SIM MAKE"};
+   SetWindowTextW(w,(std::wstring(L"MTBStudioX Pro - Hybrid Engine - ")+names[static_cast<unsigned>(setup.engine)]).c_str());
+   if(status_label)SetWindowTextW(status_label,L"Project loaded successfully.");
    return 0;
   }
   if(m==WM_COMMAND&&LOWORD(a)==141&&HIWORD(a)==CBN_SELCHANGE){
