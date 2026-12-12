@@ -39,6 +39,7 @@ public:
  if(!std::isfinite(vx)||!std::isfinite(vy)||std::abs(vx)>10000||std::abs(vy)>10000)return false;
  for(auto& o:objects_)if(o.visual.id==id){o.vx=vx;o.vy=vy;return true;}return false;
  }
+ bool snapshot_motion(){for(auto& o:objects_){o.previous_x=o.visual.bounds.x;o.previous_y=o.visual.bounds.y;}return true;}
  bool advance_pickups(double dt){
  if(!std::isfinite(dt)||dt<0||dt>0.25)return false;
  for(const auto& o:objects_)if(o.enabled&&!o.carrier&&o.kind==ObjectKind::Pickup)if(!std::isfinite(o.visual.bounds.x+o.vx*dt)||!std::isfinite(o.visual.bounds.y+o.vy*dt))return false;
