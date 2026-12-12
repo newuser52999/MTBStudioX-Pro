@@ -150,3 +150,8 @@ if(BUILD_TESTING)
  add_executable(scene2d_test Tests/scene2d_test.cpp)
  add_test(NAME scene2d_test COMMAND scene2d_test)
 endif()
+
+if(BUILD_TESTING)
+ add_executable(fighting_hitboxes_test Tests/fighting_hitboxes_test.cpp)
+ add_test(NAME fighting_hitboxes_test COMMAND fighting_hitboxes_test)
+endif()
