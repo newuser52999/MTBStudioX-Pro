@@ -10,6 +10,7 @@ struct CharacterAnimation {
  bool moving=false,running=false;
  unsigned facing=0;
 };
+inline bool unique_character_ids(const std::vector<CharacterAnimation>& characters);
 inline bool update_characters(std::vector<CharacterAnimation>& characters,double delta){
  if(!std::isfinite(delta)||delta<0||!unique_character_ids(characters))return false;
  for(auto& character:characters){
