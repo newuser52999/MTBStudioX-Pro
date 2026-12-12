@@ -20,5 +20,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: MTBStudioX-Pro-WindowsNext-x64
-          path: build-next/Release/MTBStudioX Pro.exe
+          path: |
+            build-next/Release/MTBStudioX Pro.exe
+            build-next/Release/resize_rgba.cso
           if-no-files-found: error
