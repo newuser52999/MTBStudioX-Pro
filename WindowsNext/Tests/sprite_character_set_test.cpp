@@ -1,0 +1,14 @@
+#include "../Source/Core/sprite_character_set.hpp"
+int main(){using namespace mtb::sprites;
+ Atlas idle{16,16,1,{{0,0,16,16,100,0}}},walk{32,16,1,{{0,0,16,16,50,0},{16,0,16,16,50,0}}};
+ AnimationSet set{&idle,&walk,&walk,&walk};
+ CharacterAnimation a{{1,nullptr,0,0},set},b{{2,nullptr,0,0},set};
+ a.moving=true;b.moving=false;
+ std::vector<CharacterAnimation> chars{a,b};
+ if(!unique_character_ids(chars)||!update_characters(chars,10))return 1;
+ if(chars[0].binding.atlas!=&walk||chars[1].binding.atlas!=&idle)return 2;
+ chars[1].moving=true;if(!update_characters(chars,10)||chars[1].binding.atlas!=&walk)return 3;
+ chars.push_back(chars[0]);if(unique_character_ids(chars))return 4;
+ if(update_characters(chars,-1))return 5;
+ return 0;
+}
