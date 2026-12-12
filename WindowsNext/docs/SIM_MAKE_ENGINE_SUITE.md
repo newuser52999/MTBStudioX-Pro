@@ -1,6 +1,6 @@
-# SIM MAKE — Four Engine Suite
+# Hybrid Engine — Four-Engine Suite
 
-**SIM MAKE** is the collective suite name for the four priority game engines in MTBStudioX Pro. It is a suite label, not a replacement for the identity of each specialist engine.
+**Hybrid Engine** is the collective suite name for the four priority game engines in MTBStudioX Pro. **SIM MAKE** is the new name of engine 4, replacing Transport Tycoon.
 
 ## Engines and build order
 
