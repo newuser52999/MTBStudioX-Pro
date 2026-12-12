@@ -4,10 +4,13 @@
 #include <cstdint>
 #include <limits>
 namespace mtb::sprites {
+struct PlaybackState { double time_ms=0,speed=1; bool playing=false,looping=true; };
 class Playback {
  double time_=0,speed_=1;
  bool playing_=false,loop_=true;
 public:
+ PlaybackState state()const{return {time_,speed_,playing_,loop_};}
+ bool restore(const PlaybackState& value){if(!std::isfinite(value.time_ms)||value.time_ms<0||!std::isfinite(value.speed)||value.speed<0||value.speed>16)return false;time_=value.time_ms;speed_=value.speed;playing_=value.playing;loop_=value.looping;return true;}
  void play(){playing_=true;}
  void pause(){playing_=false;}
  void stop(){playing_=false;time_=0;}
