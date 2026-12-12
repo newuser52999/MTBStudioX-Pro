@@ -559,7 +559,9 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  stage_config.camera_x=stage_camera.x;stage_config.camera_y=stage_camera.y;stage_config.zoom=stage_zoom;
  wchar_t stage_file[32768]=L"stage.mtbStage";OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=w;dialog.lpstrFile=stage_file;dialog.nMaxFile=32768;dialog.lpstrFilter=L"MTB Stage\0*.mtbStage\0All files\0*.*\0";dialog.lpstrDefExt=L"mtbStage";dialog.Flags=OFN_OVERWRITEPROMPT|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST;if(!GetSaveFileNameW(&dialog))return 0;
 
- try{auto p=config_path();if(!p.empty()){std::filesystem::create_directories(p.parent_path());auto dest=std::filesystem::path(stage_file);auto tmp=dest;tmp+=L".tmp";auto backup=dest;backup+=L".bak";std::wofstream out(tmp);out.imbue(std::locale(std::locale::classic(),new std::codecvt_utf8_utf16<wchar_t>));bool ok=mtb::stage::save_config(out,stage_config);out.close();if(ok&&out){if(std::filesystem::exists(dest)&&!CopyFileW(dest.c_str(),backup.c_str(),FALSE))throw std::runtime_error("stage backup failed");if(MoveFileExW(tmp.c_str(),dest.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))return 0;}}}catch(...){}
+ try{auto p=config_path();if(!p.empty()){std::filesystem::create_directories(p.parent_path());auto dest=std::filesystem::path(stage_file);auto tmp=dest;tmp+=L".tmp";auto backup=dest;backup+=L".bak";std::wofstream out(tmp);out.imbue(std::locale(std::locale::classic(),new std::codecvt_utf8_utf16<wchar_t>));auto portable=stage_config;
+ for(auto& layer:portable.layers)if(!layer.path.empty()){auto asset=std::filesystem::path(layer.path);if(asset.is_absolute()){auto relative=asset.lexically_relative(dest.parent_path());if(!relative.empty()&&*relative.begin()!=L"..")layer.path=relative.wstring();}}
+ bool ok=mtb::stage::save_config(out,portable);out.close();if(ok&&out){if(std::filesystem::exists(dest)&&!CopyFileW(dest.c_str(),backup.c_str(),FALSE))throw std::runtime_error("stage backup failed");if(MoveFileExW(tmp.c_str(),dest.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))return 0;}}}catch(...){}
  MessageBoxW(w,L"Stage save failed.",L"Stage",MB_OK|MB_ICONWARNING);return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==197&&HIWORD(a)==BN_CLICKED){
@@ -571,6 +573,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  try{auto backup=std::filesystem::path(stage_file);backup+=L".bak";std::wifstream in(backup);in.imbue(std::locale(std::locale::classic(),new std::codecvt_utf8_utf16<wchar_t>));loaded=mtb::stage::load_config(in,next);}catch(...){}
  }
  if(!loaded){MessageBoxW(w,L"Stage configuration could not be loaded.",L"Stage",MB_OK|MB_ICONWARNING);return 0;}
+ for(auto& layer:next.layers)if(!layer.path.empty()){auto asset=std::filesystem::path(layer.path);if(asset.is_relative())layer.path=(std::filesystem::path(stage_file).parent_path()/asset).lexically_normal().wstring();}
  unsigned failures=0;
  for(unsigned slot=0;slot<64;++slot){const auto& entry=next.layers[slot];if(entry.path.empty())continue;
  mtb::RgbaImage image;bool ok=false;HRESULT hr=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
