@@ -1,0 +1,142 @@
+#pragma once
+#include "audio_service.hpp"
+#ifdef _WIN32
+#include <windows.h>
+#include <mmdeviceapi.h>
+#include <audioclient.h>
+#include <functiondiscoverykeys_devpkey.h>
+#include <propvarutil.h>
+#include <wrl/client.h>
+#include <string>
+#include <vector>
+#include <cstring>
+#include <algorithm>
+
+namespace mtb::audio {
+class WindowsWasapiBackend final:public AudioBackend {
+ using Microsoft::WRL::ComPtr;
+ ComPtr<IMMDeviceEnumerator> enumerator_;
+ ComPtr<IMMDevice> device_;
+ ComPtr<IAudioClient> client_;
+ ComPtr<IAudioRenderClient> render_;
+ AudioFormat format_{};
+ UINT32 buffer_frames_=0;
+ bool started_=false;
+ static std::wstring widen(const std::string& value){
+  if(value.empty())return {};
+  int n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,value.data(),(int)value.size(),nullptr,0);
+  if(n<=0)return {};
+  std::wstring out((std::size_t)n,L'\0');
+  if(MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,value.data(),(int)value.size(),out.data(),n)!=n)return {};
+  return out;
+ }
+ static std::string narrow(const wchar_t* value){
+  if(!value)return {};
+  int n=WideCharToMultiByte(CP_UTF8,0,value,-1,nullptr,0,nullptr,nullptr);
+  if(n<=1)return {};
+  std::string out((std::size_t)n-1,'\0');
+  WideCharToMultiByte(CP_UTF8,0,value,-1,out.data(),n,nullptr,nullptr);
+  return out;
+ }
+ static DWORD channel_mask(unsigned channels){
+  switch(channels){
+   case 1:return SPEAKER_FRONT_CENTER;
+   case 2:return SPEAKER_FRONT_LEFT|SPEAKER_FRONT_RIGHT;
+   case 4:return SPEAKER_FRONT_LEFT|SPEAKER_FRONT_RIGHT|SPEAKER_BACK_LEFT|SPEAKER_BACK_RIGHT;
+   case 6:return KSAUDIO_SPEAKER_5POINT1;
+   case 8:return KSAUDIO_SPEAKER_7POINT1;
+   default:return 0;
+  }
+ }
+ bool ensure_enumerator(){
+  if(enumerator_)return true;
+  HRESULT hr=CoCreateInstance(__uuidof(MMDeviceEnumerator),nullptr,CLSCTX_ALL,
+                              __uuidof(IMMDeviceEnumerator),(void**)enumerator_.ReleaseAndGetAddressOf());
+  return SUCCEEDED(hr);
+ }
+public:
+ std::vector<AudioDevice> enumerate_outputs()override{
+  std::vector<AudioDevice> result;
+  if(!ensure_enumerator())return result;
+  ComPtr<IMMDeviceCollection> collection;
+  if(FAILED(enumerator_->EnumAudioEndpoints(eRender,DEVICE_STATE_ACTIVE,collection.GetAddressOf())))return result;
+  ComPtr<IMMDevice> default_device;
+  enumerator_->GetDefaultAudioEndpoint(eRender,eConsole,default_device.GetAddressOf());
+  LPWSTR default_id=nullptr;
+  if(default_device)default_device->GetId(&default_id);
+  UINT count=0;collection->GetCount(&count);
+  for(UINT i=0;i<count;++i){
+   ComPtr<IMMDevice> dev;
+   if(FAILED(collection->Item(i,dev.GetAddressOf())))continue;
+   LPWSTR id=nullptr;if(FAILED(dev->GetId(&id))||!id)continue;
+   AudioDevice item;item.id=narrow(id);CoTaskMemFree(id);
+   item.is_default=default_id&&item.id==narrow(default_id);
+   ComPtr<IPropertyStore> props;
+   if(SUCCEEDED(dev->OpenPropertyStore(STGM_READ,props.GetAddressOf()))){
+    PROPVARIANT name;PropVariantInit(&name);
+    if(SUCCEEDED(props->GetValue(PKEY_Device_FriendlyName,&name))&&name.vt==VT_LPWSTR)
+     item.name=narrow(name.pwszVal);
+    PropVariantClear(&name);
+   }
+   item.is_output=true;item.preferred=AudioFormat{};
+   result.push_back(std::move(item));
+  }
+  if(default_id)CoTaskMemFree(default_id);
+  return result;
+ }
+ bool open(const std::string& id,const AudioFormat& format)override{
+  close();if(!ensure_enumerator()||!format.valid())return false;
+  const auto wide=widen(id);if(wide.empty())return false;
+  if(FAILED(enumerator_->GetDevice(wide.c_str(),device_.GetAddressOf())))return false;
+  if(FAILED(device_->Activate(__uuidof(IAudioClient),CLSCTX_ALL,nullptr,(void**)client_.GetAddressOf())))return false;
+  WAVEFORMATEXTENSIBLE wave{};
+  wave.Format.wFormatTag=WAVE_FORMAT_EXTENSIBLE;
+  wave.Format.nChannels=(WORD)format.channels;
+  wave.Format.nSamplesPerSec=format.sample_rate;
+  wave.Format.wBitsPerSample=format.sample_format==SampleFormat::Float32?32:16;
+  wave.Format.nBlockAlign=(WORD)(wave.Format.nChannels*wave.Format.wBitsPerSample/8);
+  wave.Format.nAvgBytesPerSec=wave.Format.nSamplesPerSec*wave.Format.nBlockAlign;
+  wave.Format.cbSize=sizeof(WAVEFORMATEXTENSIBLE)-sizeof(WAVEFORMATEX);
+  wave.Samples.wValidBitsPerSample=wave.Format.wBitsPerSample;
+  wave.dwChannelMask=channel_mask(format.channels);
+  wave.SubFormat=format.sample_format==SampleFormat::Float32?KSDATAFORMAT_SUBTYPE_IEEE_FLOAT:KSDATAFORMAT_SUBTYPE_PCM;
+  if(!wave.dwChannelMask)return false;
+  const REFERENCE_TIME duration=10000000LL*format.frames_per_buffer/format.sample_rate*4;
+  if(FAILED(client_->Initialize(AUDCLNT_SHAREMODE_SHARED,0,duration,0,&wave.Format,nullptr)))return false;
+  if(FAILED(client_->GetBufferSize(&buffer_frames_)))return false;
+  if(FAILED(client_->GetService(__uuidof(IAudioRenderClient),(void**)render_.GetAddressOf())))return false;
+  format_=format;return true;
+ }
+ bool start()override{
+  if(!client_||!render_)return false;
+  if(FAILED(client_->Start()))return false;
+  started_=true;return true;
+ }
+ void stop()noexcept override{
+  if(client_&&started_)client_->Stop();
+  started_=false;
+ }
+ void close()noexcept override{
+  stop();render_.Reset();client_.Reset();device_.Reset();buffer_frames_=0;
+ }
+ bool write(const float* samples,std::size_t frames)override{
+  if(!started_||!samples||frames==0||frames>buffer_frames_)return false;
+  UINT32 padding=0;if(FAILED(client_->GetCurrentPadding(&padding)))return false;
+  UINT32 available=buffer_frames_-padding;
+  if(frames>available)return false;
+  BYTE* destination=nullptr;
+  if(FAILED(render_->GetBuffer((UINT32)frames,&destination)))return false;
+  const std::size_t count=frames*format_.channels;
+  if(format_.sample_format==SampleFormat::Float32)std::memcpy(destination,samples,count*sizeof(float));
+  else{
+   auto* out=reinterpret_cast<std::int16_t*>(destination);
+   for(std::size_t i=0;i<count;++i){
+    const float v=std::max(-1.0f,std::min(1.0f,samples[i]));
+    out[i]=(std::int16_t)(v<0?v*32768.0f:v*32767.0f);
+   }
+  }
+  return SUCCEEDED(render_->ReleaseBuffer((UINT32)frames,0));
+ }
+};
+} // namespace mtb::audio
+#endif
