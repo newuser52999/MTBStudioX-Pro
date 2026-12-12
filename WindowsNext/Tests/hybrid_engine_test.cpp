@@ -45,6 +45,30 @@ int main(){
  if(!provider_check.configure(physx_preference)||provider_check.start_physics()!=Activation::Active)return 12;
  if(!provider_check.shutdown())return 13;
 
+ hybrid::HybridEngine graphics_rollback;
+ graphics_rollback.services().graphics().add(Backend::DirectX12,yes,yes,stop);
+ graphics_rollback.services().graphics().add(Backend::Vulkan,yes,[]{return false;},stop);
+ sim_make::ProjectSetup graphics_project;graphics_project.project_name="Graphics rollback";
+ if(!graphics_rollback.create_project(graphics_project)||
+    graphics_rollback.start_graphics()!=Activation::Active)return 26;
+ if(graphics_rollback.change_graphics(settings::Graphics::Vulkan)!=Activation::Failed||
+    graphics_rollback.services().graphics().current()!=Backend::DirectX12||
+    graphics_rollback.preferences().graphics!=settings::Graphics::DirectX12||
+    !graphics_rollback.running())return 27;
+ if(!graphics_rollback.shutdown())return 28;
+
+ hybrid::HybridEngine physics_rollback;
+ physics_rollback.services().physics().add(Backend::MTBX1,yes,yes,stop);
+ physics_rollback.services().physics().add(Backend::MTBX2,yes,[]{return false;},stop);
+ sim_make::ProjectSetup physics_project;physics_project.project_name="Physics rollback";
+ if(!physics_rollback.create_project(physics_project)||
+    physics_rollback.start_physics()!=Activation::Active)return 29;
+ if(physics_rollback.change_physics(settings::Physics::MTBX2)!=Activation::Failed||
+    physics_rollback.services().physics().current()!=Backend::MTBX1||
+    physics_rollback.preferences().physics!=settings::Physics::MTBX1||
+    !physics_rollback.physics_running())return 30;
+ if(!physics_rollback.shutdown())return 31;
+
  hybrid::HybridEngine sim;
  sim.services().graphics().add(Backend::DirectX12,yes,yes,stop);
  sim.services().rendering().add(Backend::MTBLSR,yes,yes,stop);
