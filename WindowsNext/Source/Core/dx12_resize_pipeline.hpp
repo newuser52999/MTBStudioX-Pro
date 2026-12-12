@@ -37,6 +37,21 @@ public:
  }
  ID3D12RootSignature* root()const{return root_.Get();}
  ID3D12PipelineState* pipeline()const{return pipeline_.Get();}
+ bool record(ID3D12GraphicsCommandList* list,ID3D12DescriptorHeap* heap,D3D12_GPU_DESCRIPTOR_HANDLE srv,D3D12_GPU_DESCRIPTOR_HANDLE uav,unsigned w,unsigned h,unsigned dw,unsigned dh)const{
+  if(!list||!heap||!root_||!pipeline_||!srv.ptr||!uav.ptr||!w||!h||!dw||!dh||w>16384||h>16384||dw>16384||dh>16384)return false;
+  auto desc=heap->GetDesc();
+  if(desc.Type!=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV||!(desc.Flags&D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE))return false;
+  ID3D12DescriptorHeap* heaps[]={heap};
+  list->SetDescriptorHeaps(1,heaps);
+  list->SetComputeRootSignature(root_.Get());
+  list->SetPipelineState(pipeline_.Get());
+  list->SetComputeRootDescriptorTable(0,srv);
+  list->SetComputeRootDescriptorTable(1,uav);
+  const unsigned dims[]={w,h,dw,dh};
+  list->SetComputeRoot32BitConstants(2,4,dims,0);
+  list->Dispatch((dw+7)/8,(dh+7)/8,1);
+  return true;
+ }
  void stop(){pipeline_.Reset();root_.Reset();}
 };
 }
