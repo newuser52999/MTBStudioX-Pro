@@ -34,6 +34,10 @@ public:
   if(libvlc_media_player_play(player_)!=0){stop();return false;}
   return true;
  }
+ bool pause()override{if(!player_)return false;libvlc_media_player_set_pause(player_,1);return true;}
+ bool resume()override{if(!player_)return false;libvlc_media_player_set_pause(player_,0);return true;}
+ bool seek(std::int64_t position_ms)override{return player_&&position_ms>=0&&libvlc_media_player_set_time(player_,static_cast<libvlc_time_t>(position_ms))==0;}
+ std::int64_t position_ms()const override{return player_?static_cast<std::int64_t>(libvlc_media_player_get_time(player_)):-1;}
  void stop()noexcept override{
   if(player_){libvlc_media_player_stop(player_);libvlc_media_player_release(player_);player_=nullptr;}
   if(media_){libvlc_media_release(media_);media_=nullptr;}
