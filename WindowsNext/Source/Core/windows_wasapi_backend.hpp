@@ -16,7 +16,7 @@
 
 namespace mtb::audio {
 class WindowsWasapiBackend final:public AudioBackend {
- using Microsoft::WRL::ComPtr;
+ template<class T> using ComPtr=Microsoft::WRL::ComPtr<T>;
  ComPtr<IMMDeviceEnumerator> enumerator_;
  ComPtr<IMMDevice> device_;
  ComPtr<IAudioClient> client_;
