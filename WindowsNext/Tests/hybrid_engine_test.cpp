@@ -1,0 +1,35 @@
+#include "../Source/Core/hybrid_engine.hpp"
+int main(){
+ using namespace mtb;
+ hybrid::HybridEngine host;
+ auto yes=[](){return true;};auto stop=[](){};
+ for(auto b:{Backend::DirectX12,Backend::Vulkan,Backend::OpenGL})
+  if(!host.services().graphics().add(b,yes,yes,stop))return 1;
+ if(!host.services().rendering().add(Backend::MTBLSR,yes,yes,stop))return 2;
+ for(auto b:{Backend::MTBX1,Backend::MTBX2,Backend::MTBX3,Backend::PhysX})
+  if(!host.services().physics().add(b,yes,yes,stop))return 3;
+ sim_make::ProjectSetup setup;setup.project_name="Hybrid Engine project";
+ setup.engine=sim_make::EngineId::Platformer;setup.physics=stage::PhysicsProvider::MTBX;
+ if(!host.create_project(setup)||!host.project().open())return 4;
+ if(!host.select_specialist_engine(sim_make::EngineId::Fighting)||
+    host.project().engines().selected()!=sim_make::EngineId::Fighting)return 5;
+ settings::Preferences prefs;prefs.graphics=settings::Graphics::Vulkan;prefs.physics=settings::Physics::MTBX2;
+ if(!host.configure(prefs)||!settings::valid(host.preferences()))return 6;
+ if(host.start_graphics()!=Activation::Active||host.start_renderer()!=Activation::Active)return 7;
+ if(host.start_physics()!=Activation::Active||!host.physics_running()||!host.running())return 8;
+ if(host.start_graphics()!=Activation::Invalid||host.start_renderer()!=Activation::Invalid||
+    host.start_physics()!=Activation::Invalid)return 9;
+ if(!host.shutdown()||host.running()||host.physics_running())return 10;
+
+ hybrid::HybridEngine sim;
+ sim.services().graphics().add(Backend::DirectX12,yes,yes,stop);
+ sim.services().rendering().add(Backend::MTBLSR,yes,yes,stop);
+ sim_make::ProjectSetup city;city.project_name="City";city.engine=sim_make::EngineId::TransportTycoon;
+ city.physics=stage::PhysicsProvider::None;
+ if(!sim.create_project(city)||sim.start_physics()!=Activation::Unavailable)return 11;
+ if(sim.start_graphics()!=Activation::Active||sim.start_renderer()!=Activation::Active)return 12;
+ if(!sim.shutdown())return 13;
+ settings::Preferences invalid;invalid.interval=99;
+ if(sim.configure(invalid))return 14;
+ return 0;
+}
