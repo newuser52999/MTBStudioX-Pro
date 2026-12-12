@@ -93,6 +93,7 @@ public:
       if(state==StreamRead::Underflow){v.stream_has_frame=false;break;}
      }
     }
+    if(v.active&&v.stream&&v.stream->finished()&&v.stream->available_frames()==0){v.active=false;v.stream=nullptr;}
     continue;
    }
    const double step=double(v.clip.sample_rate)/output_rate;
