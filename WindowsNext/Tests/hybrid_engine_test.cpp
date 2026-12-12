@@ -25,6 +25,13 @@ int main(){
  if(host.start_renderer()!=Activation::Active)return 21;
  if(host.change_graphics(settings::Graphics::OpenGL)!=Activation::Busy)return 22;
  if(host.start_physics()!=Activation::Active||!host.physics_running()||!host.running())return 8;
+ if(host.change_physics(settings::Physics::MTBX3)!=Activation::Active||
+    host.services().physics().current()!=Backend::MTBX3)return 23;
+ if(host.change_physics(settings::Physics::PhysX)!=Activation::Active||
+    host.services().physics().current()!=Backend::PhysX||
+    host.project().setup().physics!=stage::PhysicsProvider::PhysX)return 24;
+ if(host.change_physics(settings::Physics::MTBX2)!=Activation::Active||
+    host.services().physics().current()!=Backend::MTBX2)return 25;
  if(host.start_graphics()!=Activation::Invalid||host.start_renderer()!=Activation::Invalid||
     host.start_physics()!=Activation::Invalid)return 9;
  if(!host.shutdown()||host.running()||host.physics_running())return 10;
@@ -43,7 +50,8 @@ int main(){
  sim.services().rendering().add(Backend::MTBLSR,yes,yes,stop);
  sim_make::ProjectSetup city;city.project_name="City";city.engine=sim_make::EngineId::TransportTycoon;
  city.physics=stage::PhysicsProvider::None;
- if(!sim.create_project(city)||sim.start_physics()!=Activation::Unavailable)return 11;
+ if(!sim.create_project(city)||sim.start_physics()!=Activation::Unavailable||
+    sim.change_physics(settings::Physics::MTBX1)!=Activation::Unavailable)return 11;
  if(sim.start_graphics()!=Activation::Active||sim.start_renderer()!=Activation::Active)return 12;
  if(!sim.shutdown())return 13;
  settings::Preferences invalid;invalid.interval=99;
