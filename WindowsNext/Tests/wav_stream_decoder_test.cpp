@@ -51,5 +51,5 @@ int main(){
  if(!mixer.mix(output.data(),2,48000,2)||mixer.active_voices()!=0)return fail(15);
  player.stop();
  std::error_code ec;std::filesystem::remove(path,ec);
- return fail(0);
+ return 0;
 }
