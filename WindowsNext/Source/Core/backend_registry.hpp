@@ -14,6 +14,13 @@ public:
   if(!valid(b)||!ready||!start||!stop||active==b)return false;
   entries[static_cast<unsigned>(b)]={ready,start,stop};return true;
  }
+ Activation probe(Backend b)const{
+  if(!valid(b))return Activation::Invalid;
+  if(active==b)return Activation::AlreadyActive;
+  const auto& e=entries[static_cast<unsigned>(b)];
+  if(!e.start)return Activation::Unregistered;
+  try{return e.ready()?Activation::Active:Activation::Unavailable;}catch(...){return Activation::Failed;}
+ }
  Activation activate(Backend b){
   if(!valid(b))return Activation::Invalid;
   if(active==b)return Activation::AlreadyActive;
