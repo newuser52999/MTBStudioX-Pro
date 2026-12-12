@@ -25,5 +25,10 @@ int main(){
  invalid={{{down,down,1,0,false}},10,2};if(valid_command(invalid))return 15;
  invalid={{{down,0,4,3,false}},10,2};if(valid_command(invalid))return 16;
  InputBuffer bounded(2);if(!bounded.push(1,down)||!bounded.push(2,down_right)||!bounded.push(3,right|punch)||bounded.size()!=2||bounded.matches(qcf))return 17;
+ InputBuffer zero;InputCommand same{{{down,0,1,0,true},{down,0,1,0,true}},10,2};
+ if(!zero.push(0,down)||zero.matches(same))return 19; // cannot reuse one frame for both steps
+ InputBuffer long_hold;InputCommand tight{{{down,0,1,0,false}},3,1};
+ for(std::uint64_t f=0;f<8;++f)if(!long_hold.push(f,down))return 20;
+ if(long_hold.matches(tight))return 21; // held action began outside permitted age
  return 0;
 }
