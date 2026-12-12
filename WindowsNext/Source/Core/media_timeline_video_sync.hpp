@@ -21,10 +21,12 @@ class MediaTimelineVideoSync {
  struct ActiveVideo {std::uint64_t source_position_ms=0;};
  std::unordered_map<std::uint64_t,ActiveVideo> active_;
  std::uint64_t last_timeline_position_ms_=0;
+ std::uint64_t last_seek_revision_=0;
 public:
  bool update(const MediaTimelinePlayback& playback,MediaVideoSink& sink){
   std::unordered_map<std::uint64_t,std::uint64_t> desired;
   const auto timeline_position=playback.position_ms();
+  const bool discontinuity=playback.seek_revision()!=last_seek_revision_;
   if(playback.playing()){
    for(const auto* clip:playback.active_clips()){
     if(!clip||clip->kind!=MediaClipKind::Video||!clip->asset_id)continue;
@@ -42,18 +44,19 @@ public:
    }else{
     const auto elapsed=timeline_position>=last_timeline_position_ms_?timeline_position-last_timeline_position_ms_:0;
     const auto expected=found->second.source_position_ms+elapsed;
-    if(expected!=item.second&&!sink.seek(item.first,item.second)){ok=false;continue;}
+    if((discontinuity||expected!=item.second)&&!sink.seek(item.first,item.second)){ok=false;continue;}
    }
    if(!sink.present(item.first,item.second))ok=false;
    next_active.emplace(item.first,ActiveVideo{item.second});
   }
   active_=std::move(next_active);
   last_timeline_position_ms_=timeline_position;
+  last_seek_revision_=playback.seek_revision();
   return ok;
  }
  void close_all(MediaVideoSink& sink)noexcept{
   for(const auto& item:active_)sink.close(item.first);
-  active_.clear();last_timeline_position_ms_=0;
+  active_.clear();last_timeline_position_ms_=0;last_seek_revision_=0;
  }
  std::size_t active_count()const{return active_.size();}
 };
