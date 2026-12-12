@@ -63,6 +63,7 @@ public:
   if(index>=audio_assets_.size())return false;
   audio::DecodedWav decoded;
   if(!audio::decode_wav(bytes,decoded)||decoded.format.channels>2)return false;
+  audio_mixer_.stop_all(); // Sound clip views point into the owned decoded asset buffers.
   audio_assets_[index]=std::move(decoded);
   const auto& asset=audio_assets_[index];
   return audio_events_.bind(engine,event,{asset.samples.data(),asset.samples.size()/asset.format.channels,asset.format.sample_rate,asset.format.channels},gain);
