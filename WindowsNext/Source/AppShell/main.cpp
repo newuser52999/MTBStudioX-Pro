@@ -12,7 +12,27 @@ static mtb::NpuStatus npu_status=mtb::NpuStatus::Unknown;
 #include "../Core/image_wic.hpp"
 #include <commdlg.h>
 #include <cwchar>
+#include <algorithm>
 static mtb::RgbaImage imported_image, resized_image;
+static HWND image_preview=nullptr;
+static void paint_image(HDC dc,const RECT& rc,const mtb::RgbaImage& img){
+ if(img.pixels.empty())return;
+ int w=rc.right-rc.left,h=rc.bottom-rc.top;
+ if(w<=0||h<=0)return;
+ double scale=(std::min)(double(w)/img.width,double(h)/img.height);
+ int dw=(std::max)(1,int(img.width*scale)),dh=(std::max)(1,int(img.height*scale));
+ BITMAPINFO info{};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);info.bmiHeader.biWidth=img.width;info.bmiHeader.biHeight=-LONG(img.height);info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;info.bmiHeader.biCompression=BI_RGB;
+ try{
+ auto bgra=img.pixels;
+ for(std::size_t i=0;i<bgra.size();i+=4){std::swap(bgra[i],bgra[i+2]);}
+ SetStretchBltMode(dc,HALFTONE);
+ StretchDIBits(dc,rc.left+(w-dw)/2,rc.top+(h-dh)/2,dw,dh,0,0,img.width,img.height,bgra.data(),&info,DIB_RGB_COLORS,SRCCOPY);
+ }catch(...){}
+}
+static LRESULT CALLBACK image_preview_proc(HWND w,UINT m,WPARAM a,LPARAM b){
+ if(m==WM_PAINT){PAINTSTRUCT ps{};auto dc=BeginPaint(w,&ps);RECT rc{};GetClientRect(w,&rc);FillRect(dc,&rc,GetSysColorBrush(COLOR_WINDOW));RECT left=rc,right=rc;left.right=rc.right/2-2;right.left=rc.right/2+2;left.top+=22;right.top+=22;TextOutW(dc,4,2,L"Original",8);TextOutW(dc,right.left,2,L"Processed",9);paint_image(dc,left,imported_image);paint_image(dc,right,resized_image);EndPaint(w,&ps);return 0;}
+ return DefWindowProcW(w,m,a,b);
+}
 static HWND resolution_control=nullptr,width_control=nullptr,height_control=nullptr;
 static constexpr unsigned sizes[][2]={{1280,720},{1920,1080},{2560,1440},{3840,2160},{7680,4320},{10240,5760},{11520,6480}};
 static mtb::Dx12Viewport viewport;
@@ -127,6 +147,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(frame_ok){sample_start=std::chrono::steady_clock::now();SetTimer(w,1,16,nullptr);}
  refresh_status();
  CreateWindowW(L"STATIC",L"Graphics selection applies on restart; other engines pending.",WS_CHILD|WS_VISIBLE,20,190,560,40,w,nullptr,nullptr,nullptr);
+ image_preview=CreateWindowW(L"MTBImagePreview",L"",WS_CHILD|WS_VISIBLE|WS_BORDER,20,745,580,180,w,nullptr,GetModuleHandleW(nullptr),nullptr);
  resolution_control=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,705,180,220,w,reinterpret_cast<HMENU>(106),nullptr,nullptr);
  for(auto label:{L"720p",L"1080p",L"1440p",L"4K",L"8K",L"10K",L"12K",L"Custom"})SendMessageW(resolution_control,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
  SendMessageW(resolution_control,CB_SETCURSEL,1,0);
@@ -178,7 +199,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  Compute actual=Compute::Automatic;
  mtb::RgbaImage temp;temp.width=dw;temp.height=dh;
  if(mtb::upscale::execute_dx12_provider(dx12,resize_pipeline,sel,preferences.compute==Compute::Automatic,imported_image.pixels,imported_image.width,imported_image.height,dw,dh,temp.pixels,actual)){
- resized_image=std::move(temp);MessageBoxW(w,actual==Compute::GPU?L"GPU resize completed.":L"CPU resize completed.",L"MTB LSR",MB_OK);
+ resized_image=std::move(temp);InvalidateRect(image_preview,nullptr,TRUE);MessageBoxW(w,actual==Compute::GPU?L"GPU resize completed.":L"CPU resize completed.",L"MTB LSR",MB_OK);
  }else MessageBoxW(w,L"Resize failed or provider unavailable.",L"MTB LSR",MB_OK|MB_ICONWARNING);
  return 0;
  }
@@ -192,6 +213,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  {Microsoft::WRL::ComPtr<IWICImagingFactory> factory;
  if(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory))))ok=mtb::load_image(factory.Get(),path,imported_image);}
  CoUninitialize();
+ if(ok){resized_image={};InvalidateRect(image_preview,nullptr,TRUE);}
  auto msg=ok?L"Imported "+std::to_wstring(imported_image.width)+L" x "+std::to_wstring(imported_image.height):std::wstring(L"Image import failed; previous image preserved.");
  MessageBoxW(w,msg.c_str(),L"Import image",MB_OK|(ok?MB_ICONINFORMATION:MB_ICONERROR));return 0;
  }
@@ -263,6 +285,7 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR,int show){
  WNDCLASSW c{};c.hInstance=h;c.lpfnWndProc=proc;c.lpszClassName=L"MTBNext";c.hCursor=LoadCursorW(nullptr,IDC_ARROW);c.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_WINDOW+1);
  if(!RegisterClassW(&c))return 1;
  WNDCLASSW graph{};graph.hInstance=h;graph.lpfnWndProc=graph_proc;graph.lpszClassName=L"MTBFrameGraph";if(!RegisterClassW(&graph))return 1;
- HWND w=CreateWindowW(c.lpszClassName,L"MTBStudioX Pro - Configuration Prototype",(WS_OVERLAPPEDWINDOW & ~WS_THICKFRAME & ~WS_MAXIMIZEBOX),CW_USEDEFAULT,CW_USEDEFAULT,660,820,nullptr,nullptr,h,nullptr);
+ WNDCLASSW preview{};preview.hInstance=h;preview.lpfnWndProc=image_preview_proc;preview.lpszClassName=L"MTBImagePreview";if(!RegisterClassW(&preview))return 1;
+ HWND w=CreateWindowW(c.lpszClassName,L"MTBStudioX Pro - Configuration Prototype",(WS_OVERLAPPEDWINDOW & ~WS_THICKFRAME & ~WS_MAXIMIZEBOX),CW_USEDEFAULT,CW_USEDEFAULT,660,990,nullptr,nullptr,h,nullptr);
  if(!w)return 2;ShowWindow(w,show);MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}return 0;
 }
