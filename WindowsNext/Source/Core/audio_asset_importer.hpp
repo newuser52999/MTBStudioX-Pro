@@ -54,7 +54,7 @@ public:
   }
   const auto overhead=std::size_t(1024u*1024u);
   const auto max_bytes=max_samples>((std::numeric_limits<std::size_t>::max)()-overhead)/4u
-   ?std::numeric_limits<std::size_t>::max():max_samples*4u+overhead;
+   ?(std::numeric_limits<std::size_t>::max)():max_samples*4u+overhead;
   if(bytes.size()>max_bytes){result.status=AudioImportStatus::TooLarge;return result;}
   bool decoded=false;
   if(codec.codec==AudioCodec::WavPcm||codec.codec==AudioCodec::WavFloat32)
