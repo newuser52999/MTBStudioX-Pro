@@ -10,6 +10,8 @@
 #include "audio_gameplay_events.hpp"
 #include "wav_decoder.hpp"
 #include <filesystem>
+#include <fstream>
+#include <limits>
 #include <istream>
 #include <ostream>
 #include <cstdint>
@@ -71,6 +73,73 @@ public:
   const auto& asset=audio_assets_[index];
   return audio_events_.bind(engine,event,{asset.samples.data(),asset.samples.size()/asset.format.channels,asset.format.sample_rate,asset.format.channels},gain);
  }
+ bool import_sound_event(audio::SpecialistAudioEngine engine,audio::SoundEvent event,
+                         const std::vector<std::uint8_t>& bytes,const std::filesystem::path& asset_root,
+                         const std::string& relative_source,const std::string& logical_name,
+                         std::uint64_t asset_id,float gain=1.0f){
+  if(!project_.open()||asset_root.empty()||bytes.empty()||bytes.size()>128ull*1024ull*1024ull||
+     !std::isfinite(gain)||gain<0||gain>4)return false;
+  const auto event_index=static_cast<std::size_t>(event);
+  const auto engine_index=static_cast<std::uint8_t>(engine);
+  if(event_index>=audio_assets_.size()||engine_index>4||
+     (engine_index!=4&&engine_index!=static_cast<std::uint8_t>(project_.setup().engine)))return false;
+  audio::DecodedWav decoded;
+  if(!audio::decode_wav(bytes,decoded)||decoded.format.channels>2)return false;
+  std::uint64_t hash=1469598103934665603ull;
+  for(const auto byte:bytes){hash^=byte;hash*=1099511628211ull;}
+  char hash_text[32]{};
+  std::snprintf(hash_text,sizeof(hash_text),"fnv1a64:%016llx",static_cast<unsigned long long>(hash));
+  sim_make::AssetRecord record{asset_id,project_.setup().engine,sim_make::AssetKind::Audio,
+    logical_name,relative_source,hash_text,sim_make::AssetState::Imported};
+  sim_make::AssetCatalog validator;
+  if(!validator.add(record)||project_.assets().find(asset_id))return false;
+  const auto destination=asset_root/std::filesystem::path(relative_source);
+  std::error_code ec;
+  std::filesystem::create_directories(destination.parent_path(),ec);
+  if(ec)return false;
+  {
+   std::ofstream out(destination,std::ios::binary|std::ios::trunc);
+   if(!out)return false;
+   out.write(reinterpret_cast<const char*>(bytes.data()),static_cast<std::streamsize>(bytes.size()));
+   out.flush();if(!out){out.close();std::filesystem::remove(destination,ec);return false;}
+  }
+  if(!project_.assets().add(record)){std::filesystem::remove(destination,ec);return false;}
+  const sim_make::AudioAssetBinding binding{engine_index,static_cast<std::uint8_t>(event_index),asset_id,gain};
+  if(!project_.audio_bindings().bind(binding,project_.assets())){
+   project_.assets().remove(asset_id);std::filesystem::remove(destination,ec);return false;
+  }
+  audio_mixer_.stop_all();
+  audio_assets_[event_index]=std::move(decoded);
+  const auto& owned=audio_assets_[event_index];
+  if(!audio_events_.bind(engine,event,{owned.samples.data(),owned.samples.size()/owned.format.channels,
+                                      owned.format.sample_rate,owned.format.channels},gain))return false;
+  return true;
+ }
+ bool restore_audio_bindings(const std::filesystem::path& asset_root){
+  if(!project_.open()||asset_root.empty())return false;
+  audio_mixer_.stop_all();audio_events_.clear();audio_assets_={};
+  for(const auto& binding:project_.audio_bindings().records()){
+   const auto* record=project_.assets().find(binding.asset_id);
+   if(!record||record->kind!=sim_make::AssetKind::Audio)return false;
+   const auto path=asset_root/std::filesystem::path(record->relative_source);
+   std::ifstream in(path,std::ios::binary|std::ios::ate);if(!in)return false;
+   const auto length=in.tellg();
+   if(length<12||length>static_cast<std::streamoff>(128ull*1024ull*1024ull))return false;
+   std::vector<std::uint8_t> bytes(static_cast<std::size_t>(length));in.seekg(0);
+   if(!in.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(bytes.size())))return false;
+   audio::DecodedWav decoded;
+   if(!audio::decode_wav(bytes,decoded)||decoded.format.channels>2)return false;
+   const auto index=static_cast<std::size_t>(binding.event);
+   if(index>=audio_assets_.size())return false;
+   audio_assets_[index]=std::move(decoded);
+   const auto& owned=audio_assets_[index];
+   if(!audio_events_.bind(static_cast<audio::SpecialistAudioEngine>(binding.engine),
+      static_cast<audio::SoundEvent>(binding.event),
+      {owned.samples.data(),owned.samples.size()/owned.format.channels,owned.format.sample_rate,owned.format.channels},
+      binding.gain))return false;
+  }
+  return true;
+ }
  audio::AudioVoiceHandle play_sound_event(audio::SpecialistAudioEngine engine,audio::SoundEvent event,float gain=1.0f,float pan=0.0f){
   return audio_events_.trigger(engine,event,gain,pan);
  }
@@ -114,7 +183,8 @@ public:
  bool load_project_file(const std::filesystem::path& path,
                         std::uintmax_t max_bytes=64ull*1024ull*1024ull) {
   if(asset_imports_.busy())return false;
-  return sim_make::load_project_file(path,project_,max_bytes);
+  if(!sim_make::load_project_file(path,project_,max_bytes))return false;
+  return restore_audio_bindings(path.parent_path());
  }
  const settings::Preferences& preferences()const{return preferences_;}
  bool running()const{return graphics_started_;}
