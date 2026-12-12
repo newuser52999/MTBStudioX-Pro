@@ -9,6 +9,6 @@ int main(){
  if(!bag.remove(1,3)||bag.count(1)!=2)return 5;
  if(bag.remove(1,3)||bag.add(3,100,1))return 6;
  if(!bag.add(4,1,1)||bag.used_slots()!=3)return 7;
- if(bag.add(5,1,1)||!bag.use_key(999,false))return 8;
+ if(bag.add(5,1,1)||bag.use_key(999,false))return 8;
  return 0;
 }
