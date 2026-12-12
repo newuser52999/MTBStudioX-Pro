@@ -540,7 +540,6 @@ if(BUILD_TESTING)
  add_test(NAME sprite_animation_binding_test COMMAND sprite_animation_binding_test)
 endif()
 
-)
 if(BUILD_TESTING)
  add_executable(sprite_character_set_test Tests/sprite_character_set_test.cpp)
  add_test(NAME sprite_character_set_test COMMAND sprite_character_set_test)
@@ -555,4 +554,4 @@ if(BUILD_TESTING)
    target_compile_options(${t} PRIVATE -UNDEBUG)
   endif()
  endforeach()
-endif(
+endif()
