@@ -345,6 +345,12 @@ if(BUILD_TESTING)
  add_test(NAME hardware_calibration_test COMMAND hardware_calibration_test)
 endif()
 
+if(BUILD_TESTING AND WIN32)
+ add_executable(windows_hid_discovery_test Tests/windows_hid_discovery_test.cpp)
+ target_link_libraries(windows_hid_discovery_test PRIVATE user32)
+ add_test(NAME windows_hid_discovery_test COMMAND windows_hid_discovery_test)
+endif()
+
 # Keep assertion-based regression checks enabled in Release builds.
 if(BUILD_TESTING)
  foreach(t settings_test backend_registry_test engine_services_test upscale_selection_test cpu_upscale_test upscale_runtime_test parallax_camera_test parallax_rig_test image_fit_test sprite_animation_controller_test sprite_animation_binding_test sprite_character_set_test)
