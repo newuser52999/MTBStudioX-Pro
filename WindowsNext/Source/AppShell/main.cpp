@@ -1,6 +1,7 @@
 #include <windows.h>
 #include "../Core/persistence.hpp"
 #include "../Core/windows_hid_discovery.hpp"
+#include "../Core/windows_hid_input.hpp"
 #include "../Core/windows_gamepad.hpp"
 #include "../Core/windows_detection.hpp"
 #include "../Core/npu_detection.hpp"
@@ -169,8 +170,15 @@ static HWND combo(HWND w,int y,const wchar_t* label,const wchar_t* const* values
 }
 static mtb::input::XInputDevices input_devices;
 static HWND input_diagnostics=nullptr;
+static mtb::input::HardwareBridge custom_bridge;
+static mtb::input::HardwareSession custom_session;
+static HANDLE custom_device=nullptr;
+static std::array<mtb::input::AxisCalibration,4> custom_calibration{};
+static bool custom_registered=false;
 static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_CREATE){
+ for(auto& axis:custom_calibration)axis={0,2048,4095,0.05,false};
+ CreateWindowW(L"BUTTON",L"Custom HID (vendor FF00/1)",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,20,1020,300,24,w,reinterpret_cast<HMENU>(127),nullptr,nullptr);
  input_diagnostics=CreateWindowW(L"STATIC",L"Controllers: scanning",WS_CHILD|WS_VISIBLE,20,995,550,24,w,nullptr,nullptr,nullptr);
  SetTimer(w,3,1000,nullptr);
  hardware=mtb::settings::detect_windows();
@@ -463,13 +471,33 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  return 0;
  }
  if(m==WM_CLOSE&&resizing){MessageBoxW(w,L"Please wait for processing to finish.",L"MTB LSR",MB_OK);return 0;}
+ if(m==WM_COMMAND&&LOWORD(a)==127){
+ bool enable=IsDlgButtonChecked(w,127)==BST_CHECKED;
+ RAWINPUTDEVICE rid{0xff00,1,enable?DWORD(RIDEV_DEVNOTIFY):DWORD(RIDEV_REMOVE),enable?w:nullptr};
+ if(!RegisterRawInputDevices(&rid,1,sizeof(rid))){CheckDlgButton(w,127,custom_registered?BST_CHECKED:BST_UNCHECKED);return 0;}
+ custom_registered=enable;custom_session.disconnect(custom_bridge);custom_device=nullptr;custom_bridge.enable(enable);
+ if(enable){custom_bridge.assign(0,1);custom_session.configure(1,mtb::input::HardwareTransport::USB_HID,1000);}
+ return 0;
+ }
+ if(m==WM_INPUT&&custom_registered){
+ RAWINPUTHEADER header{};UINT size=sizeof(header);
+ if(GetRawInputData(reinterpret_cast<HRAWINPUT>(b),RID_HEADER,&header,&size,sizeof(header))==sizeof(header)&&header.dwType==RIM_TYPEHID){
+ RID_DEVICE_INFO info{};info.cbSize=sizeof(info);UINT bytes=sizeof(info);
+ if(GetRawInputDeviceInfoW(header.hDevice,RIDI_DEVICEINFO,&info,&bytes)!=UINT(-1)&&info.hid.usUsagePage==0xff00&&info.hid.usUsage==1&&(!custom_device||custom_device==header.hDevice)){
+ if(mtb::input::receive_custom_raw_input(reinterpret_cast<HRAWINPUT>(b),header.hDevice,custom_session,custom_bridge,custom_calibration,GetTickCount64()))custom_device=header.hDevice;
+ }}
+ return DefWindowProcW(w,m,a,b);
+ }
+ if(m==WM_INPUT_DEVICE_CHANGE&&a==GIDC_REMOVAL&&reinterpret_cast<HANDLE>(b)==custom_device){custom_session.disconnect(custom_bridge);custom_device=nullptr;return 0;}
  if(m==WM_TIMER&&a==3){
+ if(custom_session.expire(custom_bridge,GetTickCount64()))custom_device=nullptr;
  auto states=input_devices.read_all();
  std::wstring status=L"XInput: ";
  for(unsigned i=0;i<4;++i){status+=L"P"+std::to_wstring(i+1)+(states[i].connected?L" connected  ":L" --  ");}
  std::vector<mtb::input::HidDeviceInfo> devices;
  if(mtb::input::discover_hid_devices(devices))status+=L" HID: "+std::to_wstring(devices.size());
  else status+=L" HID scan failed";
+ if(custom_registered)status+=custom_session.connected()?L" Custom: connected":L" Custom: waiting";
  if(input_diagnostics)SetWindowTextW(input_diagnostics,status.c_str());
  return 0;
  }
@@ -527,6 +555,8 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  if(m==WM_DESTROY){
  KillTimer(w,3);input_diagnostics=nullptr;
+ custom_session.disconnect(custom_bridge);custom_bridge.enable(false);
+ if(custom_registered){RAWINPUTDEVICE rid{0xff00,1,RIDEV_REMOVE,nullptr};RegisterRawInputDevices(&rid,1,sizeof(rid));}
  KillTimer(w,1);
  if(frame_ok||!dx12.active()){character_preview.reset_after_fence();gpu_preview.reset();}
  viewport.stop();
