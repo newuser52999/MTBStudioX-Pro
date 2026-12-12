@@ -42,3 +42,20 @@ security decisions. Import is bounded by a caller-provided decoded-sample limit.
 Unsupported formats are reported explicitly rather than silently routed to a
 different decoder. FLAC, Vorbis, MP3, and AAC remain unavailable in the native
 registry until their decoders are integrated and tested.
+
+## Optional libVLC provider wiring
+The media provider router in `Source/Core/media_playback_router.hpp` keeps
+general media playback provider selection separate from the low-latency game
+audio backend. Native playback remains the default. libVLC can be selected only
+when its provider is compiled and initialized; when enabled, failed or unavailable
+libVLC playback can fall back to the native provider if the project leaves fallback
+enabled.
+
+The concrete adapter in `Source/Core/libvlc_playback_provider.hpp` is compiled
+only when `MTB_ENABLE_LIBVLC` is defined. Configure with
+`-DMTB_ENABLE_LIBVLC=ON` and provide the matching libVLC development headers
+and import library. Package the matching libVLC shared runtime and VLC plugin
+directory with the application; verify plugin discovery on each target platform.
+The default remains OFF, so standard Windows builds do not acquire a VLC
+dependency. The adapter is for general media files/URIs, not the real-time
+`AudioBackend` used by gameplay mixing.
