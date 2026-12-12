@@ -1,0 +1,2 @@
+#include "../Source/Core/fighting_scene.hpp"
+int main(){using namespace mtb::fighting;RosterAssets a;TeamElimination r;r.reset(TeamSize::Trio);a.assign(1,0,10);a.assign(1,1,20);a.assign(2,0,30);FighterScene s;std::array<mtb::scene2d::Bounds,2> p{{{0,0,10,20},{50,0,10,20}}};if(!s.rebuild(a,r,p)||s.scene.size()!=2||s.assets[0]!=10)return 1;r.eliminate(1);if(!s.rebuild(a,r,p)||s.assets[0]!=20||s.scene.find(1)->bounds.x!=0)return 2;return 0;}
