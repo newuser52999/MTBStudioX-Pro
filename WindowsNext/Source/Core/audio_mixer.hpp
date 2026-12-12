@@ -21,6 +21,10 @@ class AudioMixer {
  struct Voice {
   AudioClipView clip{};
   AudioStreamBuffer* stream=nullptr;
+  unsigned stream_rate=48000;
+  double stream_phase=0;
+  float stream_left=0,stream_right=0;
+  bool stream_has_frame=false;
   double position=0;
   float gain=1,pan=0;
   AudioBus bus=AudioBus::Effects;
@@ -56,7 +60,7 @@ public:
   if(!stream.valid()||sample_rate<8000||sample_rate>192000||bus_index(bus)>=bus_gain_.size()||
      !std::isfinite(gain)||gain<0||gain>4||!std::isfinite(pan)||pan< -1||pan>1)return {};
   for(std::size_t i=0;i<voices_.size();++i)if(!voices_[i].active){
-   auto& v=voices_[i];v.clip={};v.stream=&stream;v.position=0;v.gain=gain;v.pan=pan;v.bus=bus;v.loop=false;v.active=true;
+   auto& v=voices_[i];v.clip={};v.stream=&stream;v.stream_rate=sample_rate;v.stream_phase=0;v.stream_has_frame=false;v.position=0;v.gain=gain;v.pan=pan;v.bus=bus;v.loop=false;v.active=true;
    if(++v.generation==0)++v.generation;
    return {static_cast<std::uint16_t>(i),v.generation};
   }
@@ -71,12 +75,23 @@ public:
   for(auto& v:voices_)if(v.active){
    if(v.stream){
     const float base=v.gain*bus_gain_[bus_index(v.bus)]*master_gain_;
+    const double step=double(v.stream_rate)/output_rate;
     for(std::size_t frame=0;frame<frames;++frame){
-     float left=0,right=0;const auto state=v.stream->pop_frame(left,right);
-     if(state==StreamRead::End){v.active=false;v.stream=nullptr;break;}
-     if(state==StreamRead::Underflow)continue;
-     if(output_channels==1)output[frame]+=0.5f*(left+right)*base;
-     else{output[frame*2]+=left*base*(v.pan>0?1.0f-v.pan:1.0f);output[frame*2+1]+=right*base*(v.pan<0?1.0f+v.pan:1.0f);}
+     if(!v.stream_has_frame){
+      const auto state=v.stream->pop_frame(v.stream_left,v.stream_right);
+      if(state==StreamRead::End){v.active=false;v.stream=nullptr;break;}
+      if(state==StreamRead::Underflow)continue;
+      v.stream_has_frame=true;
+     }
+     if(output_channels==1)output[frame]+=0.5f*(v.stream_left+v.stream_right)*base;
+     else{output[frame*2]+=v.stream_left*base*(v.pan>0?1.0f-v.pan:1.0f);output[frame*2+1]+=v.stream_right*base*(v.pan<0?1.0f+v.pan:1.0f);}
+     v.stream_phase+=step;
+     while(v.stream_phase>=1.0&&v.active){
+      v.stream_phase-=1.0;
+      const auto state=v.stream->pop_frame(v.stream_left,v.stream_right);
+      if(state==StreamRead::End){v.active=false;v.stream=nullptr;v.stream_has_frame=false;break;}
+      if(state==StreamRead::Underflow){v.stream_has_frame=false;break;}
+     }
     }
     continue;
    }
