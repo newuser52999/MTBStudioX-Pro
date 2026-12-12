@@ -1,6 +1,7 @@
 #pragma once
 #include "audio_stream_buffer.hpp"
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <fstream>
