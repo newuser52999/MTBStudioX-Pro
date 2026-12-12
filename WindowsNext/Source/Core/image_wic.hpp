@@ -28,8 +28,16 @@ inline bool save_png(IWICImagingFactory* factory,const wchar_t* path,const RgbaI
  Microsoft::WRL::ComPtr<IWICBitmapEncoder> encoder;
  Microsoft::WRL::ComPtr<IWICBitmapFrameEncode> frame;
  if(FAILED(factory->CreateStream(&stream))||FAILED(stream->InitializeFromFilename(path,GENERIC_WRITE))||FAILED(factory->CreateEncoder(GUID_ContainerFormatPng,nullptr,&encoder))||FAILED(encoder->Initialize(stream.Get(),WICBitmapEncoderNoCache))||FAILED(encoder->CreateNewFrame(&frame,nullptr))||FAILED(frame->Initialize(nullptr))||FAILED(frame->SetSize(image.width,image.height)))return false;
- WICPixelFormatGUID format=GUID_WICPixelFormat32bppRGBA;
- if(FAILED(frame->SetPixelFormat(&format))||!IsEqualGUID(format,GUID_WICPixelFormat32bppRGBA))return false;
- return SUCCEEDED(frame->WritePixels(image.height,image.width*4,static_cast<UINT>(image.pixels.size()),const_cast<BYTE*>(image.pixels.data())))&&SUCCEEDED(frame->Commit())&&SUCCEEDED(encoder->Commit());
+ WICPixelFormatGUID format=GUID_WICPixelFormat32bppBGRA;
+ if(FAILED(frame->SetPixelFormat(&format))||!IsEqualGUID(format,GUID_WICPixelFormat32bppBGRA))return false;
+ try{
+ std::vector<BYTE> row(std::size_t(image.width)*4);
+ for(unsigned y=0;y<image.height;++y){
+ const auto* src=image.pixels.data()+std::size_t(y)*image.width*4;
+ for(unsigned x=0;x<image.width;++x){auto i=std::size_t(x)*4;row[i]=src[i+2];row[i+1]=src[i+1];row[i+2]=src[i];row[i+3]=src[i+3];}
+ if(FAILED(frame->WritePixels(1,image.width*4,static_cast<UINT>(row.size()),row.data())))return false;
+ }
+ return SUCCEEDED(frame->Commit())&&SUCCEEDED(encoder->Commit());
+ }catch(...){return false;}
 }
 }
