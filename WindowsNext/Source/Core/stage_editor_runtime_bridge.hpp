@@ -1,6 +1,7 @@
 #pragma once
 #include "stage_background.hpp"
 #include "stage_config.hpp"
+#include "sim_make_asset_catalog.hpp"
 #include <cstdint>
 #include <filesystem>
 #include <vector>
