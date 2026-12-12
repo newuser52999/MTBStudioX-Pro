@@ -1,0 +1,45 @@
+#pragma once
+// Original, self-contained survival horror camera transitions.
+// No proprietary game content, game hooks, injection or external runtime.
+#include <algorithm>
+#include <cmath>
+namespace mtb::survival {
+struct CameraPose {
+ double x=0,y=0,z=0;
+ double yaw=0,pitch=0,fov=70;
+};
+inline bool valid_camera_pose(const CameraPose& p){
+ return std::isfinite(p.x)&&std::isfinite(p.y)&&std::isfinite(p.z)&&
+        std::isfinite(p.yaw)&&std::isfinite(p.pitch)&&std::isfinite(p.fov)&&
+        p.fov>=30&&p.fov<=120;
+}
+class CameraTransition {
+ CameraPose from_{},to_{};
+ double duration_=0,elapsed_=0;
+ bool playing_=false;
+public:
+ bool start(const CameraPose& from,const CameraPose& to,double seconds){
+  if(!valid_camera_pose(from)||!valid_camera_pose(to)||!std::isfinite(seconds)||seconds<0)return false;
+  from_=from;to_=to;duration_=seconds;elapsed_=0;playing_=seconds>0;
+  return true;
+ }
+ bool playing()const{return playing_;}
+ double progress()const{return duration_<=0?1.0:std::clamp(elapsed_/duration_,0.0,1.0);}
+ CameraPose pose()const{
+  const double t=progress(),s=t*t*(3-2*t);
+  const auto lerp=[s](double a,double b){return a+(b-a)*s;};
+  // Shortest-arc yaw avoids a full spin around the -180/180 seam.
+  const double delta=std::remainder(to_.yaw-from_.yaw,360.0);
+  return {lerp(from_.x,to_.x),lerp(from_.y,to_.y),lerp(from_.z,to_.z),
+   from_.yaw+delta*s,lerp(from_.pitch,to_.pitch),lerp(from_.fov,to_.fov)};
+ }
+ bool advance(double seconds){
+  if(!std::isfinite(seconds)||seconds<0)return false;
+  if(!playing_)return true;
+  elapsed_=std::min(duration_,elapsed_+seconds);
+  if(elapsed_>=duration_)playing_=false;
+  return true;
+ }
+ void finish(){elapsed_=duration_;playing_=false;}
+};
+}
