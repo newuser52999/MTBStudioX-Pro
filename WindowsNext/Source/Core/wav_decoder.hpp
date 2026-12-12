@@ -6,8 +6,10 @@
 #include <vector>
 
 namespace mtb::audio {
+enum class WavSampleEncoding : std::uint8_t { Pcm, Float32 };
 struct DecodedWav {
  AudioFormat format{};
+ WavSampleEncoding encoding=WavSampleEncoding::Pcm;
  std::vector<float> samples;
 };
 namespace wav_detail {
