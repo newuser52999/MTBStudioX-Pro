@@ -1,0 +1,10 @@
+# Hunyuan3D-2 optional 3D worker
+
+Source: https://github.com/Tencent-Hunyuan/Hunyuan3D-2
+Reviewed 2026-12-12. **Tencent Hunyuan 3D 2.0 COMMUNITY LICENSE AGREEMENT**, NOT Apache/MIT: geographic exclusions include EU, UK and South Korea, alongside other redistribution/usage/commercial conditions. See the complete [upstream license](https://github.com/Tencent-Hunyuan/Hunyuan3D-2/blob/main/LICENSE) and applicable model/checkpoint terms. This project is **disabled pending specific approval of license, geography, usage and hardware**; no included code/weights or commercial licensing claimed. Source file api_server.py additionally references non-commercial licensing; do not assume uniform permissive rights.
+
+The official README documents 3D generation in two stages: geometry using Hunyuan3D-DiT and material/texture using Hunyuan3D-Paint. It advertises local API startup `python api_server.py --host 0.0.0.0 --port 8080` and POST `/generate` with base64 encoded image and optional texture; bind 127.0.0.1 instead of 0.0.0.0 for local-only use and audit upstream permissive CORS before exposing. The README states approximate 6 GB VRAM for shape-only and 16 GB total including texturing, but real needs vary by model; default worker specifies CUDA and is not an AMD Windows backend. Check model and operating system support before offering this provider.
+
+Integration design: optional provider entry in Character/Stage Generator; image input -> bounded worker job -> generated GLB -> validated staged import -> 3D preview -> AssetDatabase commit. Do not transmit artwork to Tencent services without explicit approval. Keep ForMesh3D available separately. Reject oversized base64 upload and unsafe returned geometry; apply triangle/vertex/material/texture/bounds constraints; require independent creation and review rather than duplicating protected characters. Always record model, checkpoint, input and license provenance.
+
+Status: licence/API reference saved only; real HTTP worker, hardware tests and main Windows AppShell wiring pending.
