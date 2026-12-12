@@ -1,0 +1,51 @@
+#pragma once
+#include "sim_make_asset_catalog.hpp"
+#include <algorithm>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace mtb::sim_make {
+enum class MediaClipKind : std::uint8_t { Video, Audio, Image, Subtitle };
+struct MediaTimelineClip {
+ std::uint64_t id=0,track_id=0,asset_id=0;
+ MediaClipKind kind=MediaClipKind::Video;
+ std::uint64_t start_ms=0,source_in_ms=0,duration_ms=0;
+ std::string text;
+ std::uint64_t end_ms()const{return start_ms+duration_ms;}
+};
+class MediaTimeline {
+ static constexpr std::uint64_t max_duration_ms=24ull*60ull*60ull*1000ull;
+ std::vector<MediaTimelineClip> clips_;
+ bool valid(const MediaTimelineClip& c,const AssetCatalog& assets)const{
+  if(!c.id||!c.track_id||!c.duration_ms||c.duration_ms>max_duration_ms||
+     c.start_ms>max_duration_ms-c.duration_ms||c.source_in_ms>max_duration_ms-c.duration_ms||
+     static_cast<unsigned>(c.kind)>static_cast<unsigned>(MediaClipKind::Subtitle)||
+     c.text.size()>4096)return false;
+  if(c.kind==MediaClipKind::Subtitle)return c.asset_id==0&&!c.text.empty();
+  const auto* asset=assets.find(c.asset_id);
+  if(!asset||asset->state!=AssetState::Imported)return false;
+  if(c.kind==MediaClipKind::Audio&&asset->kind!=AssetKind::Audio)return false;
+  return c.text.empty();
+ }
+public:
+ const std::vector<MediaTimelineClip>& clips()const{return clips_;}
+ std::size_t size()const{return clips_.size();}
+ const MediaTimelineClip* find(std::uint64_t id)const{
+  for(const auto& c:clips_)if(c.id==id)return &c;return nullptr;
+ }
+ bool add(const MediaTimelineClip& clip,const AssetCatalog& assets){
+  if(clips_.size()>=10000||!valid(clip,assets)||find(clip.id))return false;
+  clips_.push_back(clip);
+  std::stable_sort(clips_.begin(),clips_.end(),[](const auto& a,const auto& b){
+   return a.start_ms==b.start_ms?(a.track_id==b.track_id?a.id<b.id:a.track_id<b.track_id):a.start_ms<b.start_ms;
+  });
+  return true;
+ }
+ bool remove(std::uint64_t id){
+  auto it=std::find_if(clips_.begin(),clips_.end(),[id](const auto& c){return c.id==id;});
+  if(it==clips_.end())return false;clips_.erase(it);return true;
+ }
+ void clear(){clips_.clear();}
+};
+} // namespace mtb::sim_make
