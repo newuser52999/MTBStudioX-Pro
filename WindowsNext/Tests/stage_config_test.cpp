@@ -1,4 +1,5 @@
 #include "../Source/Core/stage_config.hpp"
+#include "../Source/Core/hybrid_project_session.hpp"
 #include <sstream>
 #include <fstream>
 #include <chrono>
@@ -15,6 +16,12 @@ int main(){
  mtb::sim_make::AssetCatalog catalog;
  if(!catalog.add({601,mtb::sim_make::EngineId::Platformer,mtb::sim_make::AssetKind::Background,"Sky","sky.png","sha256:sky",mtb::sim_make::AssetState::Imported}))return 5;
  if(!valid_config_assets(stage,root,catalog,mtb::sim_make::EngineId::Platformer))return 6;
+ mtb::sim_make::HybridProjectSession project;
+ mtb::sim_make::ProjectSetup setup;setup.project_name="Stage integration";setup.engine=mtb::sim_make::EngineId::Platformer;
+ if(!project.create(setup)||!project.add_asset({602,mtb::sim_make::EngineId::Platformer,mtb::sim_make::AssetKind::Background,"Sky","sky.png","sha256:sky",mtb::sim_make::AssetState::Imported}))return 11;
+ if(!project.set_stage_config(stage,root)||project.stage_config().layers[0].path!=stage.layers[0].path)return 12;
+ StageConfig rejected=stage;rejected.layers[0].path=(root.parent_path()/"missing.png").wstring();
+ if(project.set_stage_config(rejected,root)||project.stage_config().layers[0].path!=stage.layers[0].path)return 13;
  if(valid_config_assets(stage,root,catalog,mtb::sim_make::EngineId::Fighting))return 7;
  auto pending=catalog;if(!pending.set_import_result(601,mtb::sim_make::AssetState::Pending,""))return 8;
  if(valid_config_assets(stage,root,pending,mtb::sim_make::EngineId::Platformer))return 9;
