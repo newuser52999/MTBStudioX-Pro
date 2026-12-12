@@ -78,7 +78,9 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  CheckDlgButton(w,101,monitoring?BST_CHECKED:BST_UNCHECKED);
  interval_control=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,290,170,180,140,w,reinterpret_cast<HMENU>(102),nullptr,nullptr);
  for(auto label:{L"0.5 seconds",L"1 second",L"2 seconds",L"5 seconds"})SendMessageW(interval_control,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
- SendMessageW(interval_control,CB_SETCURSEL,1,0);
+ const double startup_intervals[]={0.5,1.0,2.0,5.0};
+ sample_seconds=startup_intervals[preferences.interval];
+ SendMessageW(interval_control,CB_SETCURSEL,preferences.interval,0);
  status_label=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,235,580,45,w,nullptr,nullptr,nullptr);
  engines.select_graphics(preferences.graphics);
  viewport_window=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,285,580,240,w,nullptr,nullptr,nullptr);
@@ -108,7 +110,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_COMMAND&&LOWORD(a)==102&&HIWORD(a)==CBN_SELCHANGE){
  const auto i=SendMessageW(interval_control,CB_GETCURSEL,0,0);
  const double intervals[]={0.5,1.0,2.0,5.0};
- if(i>=0&&i<4){sample_seconds=intervals[i];frames=0;sample_start=std::chrono::steady_clock::now();}
+ if(i>=0&&i<4){preferences.interval=static_cast<unsigned>(i);sample_seconds=intervals[i];frames=0;sample_start=std::chrono::steady_clock::now();}
  return 0;
  }
  if(m==WM_COMMAND && HIWORD(a)==CBN_SELCHANGE){
