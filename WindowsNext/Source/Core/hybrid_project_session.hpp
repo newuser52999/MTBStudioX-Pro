@@ -49,6 +49,14 @@ public:
   setup_=candidate;
   return true;
  }
+ bool select_physics_provider(mtb::stage::PhysicsProvider provider) {
+  if(!open_)return false;
+  ProjectSetup candidate=setup_;
+  candidate.physics=provider;
+  if(!engines_.validate(candidate))return false;
+  setup_=candidate;
+  return true;
+ }
  bool add_asset(const AssetRecord& asset) {
   if(!open_||asset.engine!=setup_.engine)return false;
   return assets_.add(asset);
