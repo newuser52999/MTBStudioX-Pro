@@ -314,6 +314,11 @@ if(BUILD_TESTING)
  add_test(NAME input_mapping_test COMMAND input_mapping_test)
 endif()
 
+if(BUILD_TESTING)
+ add_executable(gamepad_mapping_test Tests/gamepad_mapping_test.cpp)
+ add_test(NAME gamepad_mapping_test COMMAND gamepad_mapping_test)
+endif()
+
 # Keep assertion-based regression checks enabled in Release builds.
 if(BUILD_TESTING)
  foreach(t settings_test backend_registry_test engine_services_test upscale_selection_test cpu_upscale_test upscale_runtime_test parallax_camera_test parallax_rig_test image_fit_test sprite_animation_controller_test sprite_animation_binding_test sprite_character_set_test)
