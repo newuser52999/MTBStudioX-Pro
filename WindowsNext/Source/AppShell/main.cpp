@@ -87,6 +87,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  const double startup_intervals[]={0.5,1.0,2.0,5.0};
  sample_seconds=startup_intervals[preferences.interval];
  SendMessageW(interval_control,CB_SETCURSEL,preferences.interval,0);
+ CreateWindowW(L"BUTTON",L"Export CSV",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,480,170,120,24,w,reinterpret_cast<HMENU>(103),nullptr,nullptr);
  status_label=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,235,580,45,w,nullptr,nullptr,nullptr);
  engines.select_graphics(preferences.graphics);
  graph_window=CreateWindowW(L"MTBFrameGraph",L"",WS_CHILD|WS_VISIBLE|WS_BORDER,20,535,580,90,w,nullptr,GetModuleHandleW(nullptr),nullptr);
@@ -113,6 +114,13 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  monitoring=IsDlgButtonChecked(w,101)==BST_CHECKED;
  preferences.monitoring=monitoring;
  history.reset();if(graph_window)InvalidateRect(graph_window,nullptr,FALSE);frames=0;fps=0;sample_start=std::chrono::steady_clock::now();refresh_status();return 0;
+ }
+ if(m==WM_COMMAND&&LOWORD(a)==103&&HIWORD(a)==BN_CLICKED){
+ if(!history.size()){MessageBoxW(w,L"No frame measurements available.",L"Performance export",MB_OK);return 0;}
+ try{auto p=config_path();if(p.empty())throw 1;std::filesystem::create_directories(p.parent_path());p=p.parent_path()/L"performance.csv";
+ if(std::filesystem::exists(p)&&MessageBoxW(w,L"Replace previous performance.csv?",L"Performance export",MB_YESNO)!=IDYES)return 0;
+ std::ofstream out(p);bool ok=history.export_csv(out);out.close();if(!ok||!out)throw 1;MessageBoxW(w,p.c_str(),L"Performance report saved",MB_OK);
+ }catch(...){MessageBoxW(w,L"Could not save performance report.",L"Performance export",MB_OK|MB_ICONERROR);}return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==102&&HIWORD(a)==CBN_SELCHANGE){
  const auto i=SendMessageW(interval_control,CB_GETCURSEL,0,0);
