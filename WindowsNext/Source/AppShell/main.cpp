@@ -64,6 +64,7 @@ static mtb::sprites::Atlas preview_atlas;
 static mtb::scene2d::Scene character_scene;
 static std::vector<mtb::sprites::CharacterAnimation> preview_characters;
 static bool character_mode=false;
+static bool character_playing=true;
 static mtb::Dx12ResizePipeline resize_pipeline;
 static HWND viewport_window=nullptr;
 static bool frame_ok=false;
@@ -198,6 +199,9 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"EDIT",L"1",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,295,285,40,26,w,reinterpret_cast<HMENU>(113),nullptr,nullptr);
  CreateWindowW(L"EDIT",L"1",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,340,285,40,26,w,reinterpret_cast<HMENU>(114),nullptr,nullptr);
  CreateWindowW(L"EDIT",L"100",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,385,285,50,26,w,reinterpret_cast<HMENU>(115),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Play",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,20,255,70,25,w,reinterpret_cast<HMENU>(116),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Pause",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,95,255,70,25,w,reinterpret_cast<HMENU>(117),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Stop",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,170,255,70,25,w,reinterpret_cast<HMENU>(118),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Retry renderer",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,440,285,160,26,w,reinterpret_cast<HMENU>(111),nullptr,nullptr);
  image_preview=CreateWindowW(L"MTBImagePreview",L"",WS_CHILD|WS_VISIBLE|WS_BORDER,20,745,580,180,w,nullptr,GetModuleHandleW(nullptr),nullptr);
  resolution_control=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,705,180,220,w,reinterpret_cast<HMENU>(106),nullptr,nullptr);
@@ -213,6 +217,12 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Import image",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,280,665,150,28,w,reinterpret_cast<HMENU>(105),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Test selected upscaler",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,20,665,240,28,w,reinterpret_cast<HMENU>(104),nullptr,nullptr);
  return 0;}
+ if(m==WM_COMMAND&&LOWORD(a)>=116&&LOWORD(a)<=118&&HIWORD(a)==BN_CLICKED){
+  if(!character_mode)return 0;
+  character_playing=LOWORD(a)==116;
+  for(auto& c:preview_characters){if(LOWORD(a)==116)c.playback.play();else if(LOWORD(a)==117)c.playback.pause();else {c.playback.stop();c.binding.time_ms=0;}}
+  return 0;
+ }
  if(m==WM_COMMAND&&LOWORD(a)==112&&HIWORD(a)==BN_CLICKED){
   character_mode=false;
   if(IsDlgButtonChecked(w,112)==BST_CHECKED){
@@ -223,7 +233,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
    if(!c_ok||!r_ok||!t_ok||!mtb::sprites::grid_atlas(imported_image.width,imported_image.height,columns,rows,duration,preview_atlas)){CheckDlgButton(w,112,BST_UNCHECKED);MessageBoxW(w,L"Enter a valid sprite grid and frame duration. Image dimensions must divide evenly.",L"Character preview",MB_OK);return 0;}
    character_scene={};preview_characters.clear();
    mtb::sprites::AnimationSet set{&preview_atlas,&preview_atlas,&preview_atlas,&preview_atlas};
-   preview_characters.push_back({{1,nullptr,0,0},set});
+   preview_characters.push_back({{1,nullptr,0,0},set});character_playing=true;
    if(character_scene.add({1,{20,20,200.0*preview_atlas.frames[0].width/(std::max)(preview_atlas.frames[0].width,preview_atlas.frames[0].height),200.0*preview_atlas.frames[0].height/(std::max)(preview_atlas.frames[0].width,preview_atlas.frames[0].height)},0.5})&&character_preview.start(dx12,1)&&character_preview.add_texture(viewport,dx12,1,imported_image))character_mode=true;
    else {CheckDlgButton(w,112,BST_UNCHECKED);if(!viewport.frame_ready())frame_ok=false;}
   }
@@ -382,7 +392,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   if(IsIconic(w)){frames=0;fps=0;sample_start=std::chrono::steady_clock::now();cpu_monitor.reset();return 0;}
   auto start=std::chrono::steady_clock::now();
   RECT preview_rect{};GetClientRect(viewport_window,&preview_rect);
-  if(character_mode){frame_ok=mtb::sprites::update_characters(preview_characters,16)&&character_preview.frame(viewport,dx12,character_scene,preview_characters,{{1,1,preview_atlas.width,preview_atlas.height}},preview_rect.right,preview_rect.bottom,monitoring);}
+  if(character_mode){frame_ok=mtb::sprites::update_characters(preview_characters,character_playing?16:0)&&character_preview.frame(viewport,dx12,character_scene,preview_characters,{{1,1,preview_atlas.width,preview_atlas.height}},preview_rect.right,preview_rect.bottom,monitoring);}
   else frame_ok=gpu_preview.frame(viewport,dx12,imported_image,UINT(preview_rect.right),UINT(preview_rect.bottom),monitoring);
   auto end=std::chrono::steady_clock::now();
   frame_ms=std::chrono::duration<double,std::milli>(end-start).count();
