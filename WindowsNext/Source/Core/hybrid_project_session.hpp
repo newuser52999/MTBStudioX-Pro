@@ -2,6 +2,7 @@
 #include "sim_make_asset_catalog.hpp"
 #include "sim_make_asset_browser.hpp"
 #include "stage_config.hpp"
+#include "stage_editor_runtime_bridge.hpp"
 #include "sim_make_ai_policy.hpp"
 #include "media_timeline.hpp"
 #include "media_timeline_playback.hpp"
@@ -29,6 +30,7 @@ class HybridProjectSession {
  MediaTimelineSubtitleSync media_subtitle_sync_;
  MediaTimelineImageSync media_image_sync_;
  mtb::stage::StageConfig stage_config_{};
+ mtb::stage::StageEditorRuntimeBridge stage_runtime_;
  AiPolicy ai_;
  ProjectSetup setup_{};
  bool open_=false;
@@ -66,6 +68,10 @@ public:
  bool split_media_clip(std::uint64_t id,std::uint64_t split_at_ms,std::uint64_t right_clip_id){return open_&&media_timeline_.split(id,split_at_ms,right_clip_id,assets_);}
  bool remove_media_clip(std::uint64_t id){return open_&&media_timeline_.remove(id);}
  const mtb::stage::StageConfig& stage_config()const{return stage_config_;}
+ mtb::stage::StageEditorRuntimeBridge& stage_runtime(){return stage_runtime_;}
+ const mtb::stage::StageEditorRuntimeBridge& stage_runtime()const{return stage_runtime_;}
+ bool load_stage_runtime(const std::filesystem::path& project_root,const std::vector<mtb::stage::StageTextureBinding>& textures){return open_&&stage_runtime_.load(stage_config_,project_root,assets_,setup_.engine,textures);}
+ std::vector<mtb::sprites::RenderSprite> stage_render_commands(mtb::parallax::Position camera,double zoom)const{return open_?stage_runtime_.render_commands(camera,zoom):std::vector<mtb::sprites::RenderSprite>{};}
  bool set_stage_config(const mtb::stage::StageConfig& config,const std::filesystem::path& project_root){
   if(!open_||!mtb::stage::valid_config_assets(config,project_root,assets_,setup_.engine))return false;
   stage_config_=config;return true;
@@ -82,6 +88,7 @@ public:
   media_timeline_=MediaTimeline{};
   media_playback_.bind(&media_timeline_);
   stage_config_=mtb::stage::StageConfig{};
+  stage_runtime_.clear();
   ai_=AiPolicy{};
   open_=true;
   return true;
