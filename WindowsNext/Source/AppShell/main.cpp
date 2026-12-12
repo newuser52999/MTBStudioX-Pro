@@ -9,6 +9,7 @@ static mtb::Dx12Device dx12;
 static mtb::EngineServices engines;
 #include <string>
 #include <chrono>
+#include <psapi.h>
 static unsigned frames=0;
 static auto sample_start=std::chrono::steady_clock::now();
 static double fps=0,frame_ms=0;
@@ -31,6 +32,12 @@ static void refresh_status(){
  switch(resolve(preferences.compute,hardware)){case Compute::CPU:text+=L"CPU";break;case Compute::GPU:text+=L"GPU detected";break;case Compute::NPU:text+=L"NPU detected";break;default:text+=L"Unavailable";break;}
  text+=frame_ok?L" | DX12 preview presented":dx12.active()?L" | DX12 device only":L" | No active graphics device";
  if(frame_ok){text+=L" | FPS: "+std::to_wstring(static_cast<int>(fps))+L" | Frame ms: "+std::to_wstring(static_cast<int>(frame_ms));}
+ DXGI_QUERY_VIDEO_MEMORY_INFO local{},shared{};
+ if(dx12.memory(DXGI_MEMORY_SEGMENT_GROUP_LOCAL,local))text+=L"\nLocal GPU: "+std::to_wstring(local.CurrentUsage/1048576)+L"/"+std::to_wstring(local.Budget/1048576)+L" MiB";
+ else text+=L"\nLocal GPU: unavailable";
+ if(dx12.memory(DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL,shared))text+=L" | Non-local GPU: "+std::to_wstring(shared.CurrentUsage/1048576)+L" MiB";
+ PROCESS_MEMORY_COUNTERS pm{};pm.cb=sizeof(pm);
+ if(GetProcessMemoryInfo(GetCurrentProcess(),&pm,sizeof(pm)))text+=L" | RAM: "+std::to_wstring(pm.WorkingSetSize/1048576)+L" MiB";
  if(status_label)SetWindowTextW(status_label,text.c_str());
 }
 static HWND combo(HWND w,int y,const wchar_t* label,const wchar_t* const* values,int count){
