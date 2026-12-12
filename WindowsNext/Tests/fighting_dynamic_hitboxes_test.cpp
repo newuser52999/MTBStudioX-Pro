@@ -1,0 +1,2 @@
+#include "../Source/Core/fighting_dynamic_hitboxes.hpp"
+int main(){using namespace mtb::fighting;std::array<mtb::scene2d::Bounds,2> p{{{0,0,10,20},{15,0,10,20}}};HitboxWorld w;if(!build_fighter_hitboxes(p,10,w)||w.hurt_targets(1)!=std::vector<std::uint64_t>{4}||w.hurt_targets(3)!=std::vector<std::uint64_t>{2})return 1;p[1].x=50;if(!build_fighter_hitboxes(p,10,w)||!w.hurt_targets(1).empty())return 2;return 0;}
