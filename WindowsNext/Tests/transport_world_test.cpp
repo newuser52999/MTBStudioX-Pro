@@ -18,9 +18,7 @@ int main() {
     if (!world.advance(.25)) return 10;
     const auto& vehicle=world.vehicles().front();
     if (!(vehicle.x>0 && vehicle.x<100) || std::abs(vehicle.y)>1e-9) return 11;
-    if (!world.advance(.25) || !world.advance(.25) || !world.advance(.25) ||
-        !world.advance(.25) || !world.advance(.25) || !world.advance(.25) ||
-        !world.advance(.25) || !world.advance(.25)) return 12;
+    for (unsigned i=0;i<80;++i) if (!world.advance(.25)) return 12;
     const auto stats=world.stats();
     if (stats.nodes!=3 || stats.roads!=2 || stats.vehicles!=1 ||
         stats.population!=180 || stats.passenger_capacity!=40 ||
