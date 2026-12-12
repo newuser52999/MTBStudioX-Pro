@@ -6,6 +6,7 @@
 #include <ostream>
 #include <cmath>
 #include <limits>
+#include <filesystem>
 #include "sim_make_asset_catalog.hpp"
 namespace mtb::stage {
 struct LayerConfig {std::wstring path;double depth=0,x=0,y=0;bool visible=true;};
