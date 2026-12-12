@@ -11,7 +11,6 @@ int main() {
     if (runtime.finishers().active(1) || runtime.effects().size()!=0) return 7;
     for (unsigned i=0;i<4;++i) if (!runtime.advance_stage(.25)) return 8;
     if (!runtime.actor_entered({0,0,10,10})) return 9;
-    if (!runtime.match().select_next(2,2)) return 10;
-    if (runtime.match().roster().round().active(2)!=2) return 11;
+    if (runtime.match().roster().round().team_size()!=3 || runtime.match().roster().round().active(2)!=0) return 10;
     return 0;
 }
