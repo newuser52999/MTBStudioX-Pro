@@ -1,0 +1,77 @@
+#pragma once
+#include "hybrid_project_session.hpp"
+#include <iomanip>
+#include <istream>
+#include <ostream>
+#include <string>
+
+namespace mtb::sim_make {
+
+// Versioned, text-based project persistence. Load is transactional: the
+// destination session is replaced only after every field validates.
+inline bool save_project(std::ostream& out,const HybridProjectSession& session) {
+ if(!session.open())return false;
+ const auto& p=session.setup();
+ const auto& ai=session.ai();
+ const auto& assets=session.assets().records();
+ if(assets.size()>100000||ai.sources().size()>10000)return false;
+ out<<"MTBHYBRID 1\\n"
+    <<std::quoted(p.project_name)<<' '<<static_cast<unsigned>(p.engine)<<' '
+    <<static_cast<unsigned>(p.dimension)<<' '<<static_cast<unsigned>(p.physics)<<' '
+    <<p.offline_first<<' '<<p.online_enabled<<' '<<p.local_players<<'\\n';
+ out<<assets.size()<<'\\n';
+ for(const auto& a:assets)
+  out<<a.id<<' '<<static_cast<unsigned>(a.engine)<<' '<<static_cast<unsigned>(a.kind)<<' '
+     <<std::quoted(a.logical_name)<<' '<<std::quoted(a.relative_source)<<' '
+     <<std::quoted(a.content_hash)<<' '<<static_cast<unsigned>(a.state)<<'\\n';
+ out<<static_cast<unsigned>(ai.provider())<<' '<<ai.enabled()<<' '<<ai.online_enabled()<<' '
+    <<ai.research_enabled()<<' '<<ai.sources().size()<<'\\n';
+ for(const auto& source:ai.sources())
+  out<<std::quoted(source.uri)<<' '<<std::quoted(source.version)<<' '
+     <<std::quoted(source.title)<<'\\n';
+ return static_cast<bool>(out);
+}
+
+inline bool load_project(std::istream& in,HybridProjectSession& destination) {
+ std::string magic;unsigned version=0;
+ if(!(in>>magic>>version)||magic!="MTBHYBRID"||version!=1)return false;
+ ProjectSetup setup;unsigned engine=0,dimension=0,physics=0;
+ if(!(in>>std::quoted(setup.project_name)>>engine>>dimension>>physics
+        >>setup.offline_first>>setup.online_enabled>>setup.local_players))return false;
+ if(engine>static_cast<unsigned>(EngineId::TransportTycoon)||
+    dimension>static_cast<unsigned>(WorldDimension::ThreeD)||
+    physics>static_cast<unsigned>(mtb::stage::PhysicsProvider::External))return false;
+ setup.engine=static_cast<EngineId>(engine);
+ setup.dimension=static_cast<WorldDimension>(dimension);
+ setup.physics=static_cast<mtb::stage::PhysicsProvider>(physics);
+ HybridProjectSession candidate;
+ if(!candidate.create(setup))return false;
+ std::size_t asset_count=0;
+ if(!(in>>asset_count)||asset_count>100000)return false;
+ for(std::size_t i=0;i<asset_count;++i){
+  AssetRecord a;unsigned aengine=0,kind=0,state=0;
+  if(!(in>>a.id>>aengine>>kind>>std::quoted(a.logical_name)
+        >>std::quoted(a.relative_source)>>std::quoted(a.content_hash)>>state))return false;
+  if(aengine>static_cast<unsigned>(EngineId::TransportTycoon)||
+     kind>static_cast<unsigned>(AssetKind::UserInterface)||
+     state>static_cast<unsigned>(AssetState::Failed))return false;
+  a.engine=static_cast<EngineId>(aengine);a.kind=static_cast<AssetKind>(kind);
+  a.state=static_cast<AssetState>(state);
+  if(!candidate.assets().add(a))return false;
+ }
+ unsigned provider=0;bool enabled=false,online=false,research=false;std::size_t source_count=0;
+ if(!(in>>provider>>enabled>>online>>research>>source_count)||
+    provider>static_cast<unsigned>(AiProvider::Remote)||source_count>10000)return false;
+ if(!candidate.configure_ai(static_cast<AiProvider>(provider),enabled,online))return false;
+ if(research&&!candidate.ai().set_research_enabled(true))return false;
+ for(std::size_t i=0;i<source_count;++i){
+  ResearchSource source;
+  if(!(in>>std::quoted(source.uri)>>std::quoted(source.version)>>std::quoted(source.title)))return false;
+  if(!candidate.ai().record_source(source))return false;
+ }
+ in>>std::ws;if(!in.eof())return false;
+ destination=std::move(candidate);
+ return true;
+}
+
+} // namespace mtb::sim_make
