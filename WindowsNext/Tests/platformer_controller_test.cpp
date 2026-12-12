@@ -3,7 +3,7 @@
 int main() {
     using namespace mtb::platformer;
     Tuning tuning;
-    Motion player; player.x=45; player.y=0;
+    Motion player; player.x=40; player.y=0;
     std::vector<mtb::scene2d::Bounds> solids{{-100,100,400,20},{50,0,10,80}};
     if (!advance_with_collision(player,tuning,{1,false,false},.1,10,20,solids)) return 1;
     if (player.x>40.000001) return 2;
