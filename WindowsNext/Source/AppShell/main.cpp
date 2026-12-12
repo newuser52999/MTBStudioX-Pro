@@ -6,6 +6,7 @@
 #include "../Core/input_providers.hpp"
 #include "../Core/controller_profiles.hpp"
 #include "../Core/fighting_match_runtime.hpp"
+#include "../Core/fighting_animation_config.hpp"
 #include "../Core/fighting_dynamic_hitboxes.hpp"
 #include "../Core/sdl_gamepads.hpp"
 #include "../Core/windows_detection.hpp"
@@ -72,6 +73,7 @@ static mtb::sprites::Atlas preview_atlas, opponent_atlas;
 static bool opponent_loaded=false;
 static std::array<mtb::fighting::FighterAnimationClips,2> fighter_clips;
 static std::array<bool,2> fighter_clips_ready{};
+static mtb::fighting::AnimationConfig fighter_config{};
 static mtb::scene2d::Scene character_scene;
 static std::vector<mtb::sprites::CharacterAnimation> preview_characters;
 static bool character_mode=false;
@@ -276,6 +278,8 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  for(auto& profile:controller_profiles)for(auto& axis:profile.axes)axis={0,2048,4095,0.05,false};
  try{auto p=config_path();if(!p.empty()){std::ifstream in(p.parent_path()/L"controllers.cfg");if(in)mtb::input::load_profiles(in,controller_profiles);}}catch(...){}
  for(unsigned i=0;i<4;++i){custom_calibration[i]=controller_profiles[i].axes;player_providers.select(i,controller_profiles[i].provider);SendDlgItemMessageW(w,128+i,CB_SETCURSEL,static_cast<WPARAM>(controller_profiles[i].provider),0);}
+ try{auto p=config_path();if(!p.empty()){std::ifstream in(p.parent_path()/L"fighter_animation.cfg");if(in)mtb::fighting::load_animation_config(in,fighter_config);}}catch(...){}
+ for(unsigned team=0;team<2;++team)for(unsigned i=0;i<4;++i){SetDlgItemInt(w,160+team*8+i*2,fighter_config[team][i].first,FALSE);SetDlgItemInt(w,161+team*8+i*2,fighter_config[team][i].count,FALSE);}
  refresh_remap(w,0);refresh_calibration(w);
  CreateWindowW(L"BUTTON",L"Custom HID (vendor FF00/1)",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,20,1020,300,24,w,reinterpret_cast<HMENU>(127),nullptr,nullptr);
  input_diagnostics=CreateWindowW(L"STATIC",L"Controllers: scanning",WS_CHILD|WS_VISIBLE,20,995,550,24,w,nullptr,nullptr,nullptr);
@@ -522,7 +526,9 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  std::array<mtb::fighting::AnimationRange,4> ranges{};
  for(unsigned i=0;i<4;++i){BOOL a_ok=FALSE,b_ok=FALSE;ranges[i].first=GetDlgItemInt(w,160+team*8+i*2,&a_ok,FALSE);ranges[i].count=GetDlgItemInt(w,161+team*8+i*2,&b_ok,FALSE);if(!a_ok||!b_ok)return 0;}
  const auto& source=team==1&&opponent_loaded?opponent_atlas:preview_atlas;
- if(fighter_clips[team].configure(source,ranges)){fighter_clips_ready[team]=true;fighting_animations.clear();}
+ if(fighter_clips[team].configure(source,ranges)){fighter_clips_ready[team]=true;fighter_config[team]=ranges;fighting_animations.clear();
+ try{auto p=config_path();if(!p.empty()){std::filesystem::create_directories(p.parent_path());auto dest=p.parent_path()/L"fighter_animation.cfg";auto tmp=dest;tmp+=L".tmp";std::ofstream out(tmp);bool ok=mtb::fighting::save_animation_config(out,fighter_config);out.close();if(!ok||!out||!MoveFileExW(tmp.c_str(),dest.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))MessageBoxW(w,L"Animation settings could not be saved.",L"Animation clips",MB_OK|MB_ICONWARNING);}}catch(...){MessageBoxW(w,L"Animation settings could not be saved.",L"Animation clips",MB_OK|MB_ICONWARNING);}
+}
  else MessageBoxW(w,L"Invalid animation range.",L"Animation clips",MB_OK|MB_ICONERROR);
  return 0;
  }
