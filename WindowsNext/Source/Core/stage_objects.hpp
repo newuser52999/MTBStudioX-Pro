@@ -35,6 +35,10 @@ public:
  if(!actor||!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(vx)||!std::isfinite(vy)||std::abs(vx)>10000||std::abs(vy)>10000)return false;
  for(auto& o:objects_)if(o.carrier==actor){o.carrier=0;o.visual.bounds.x=x;o.visual.bounds.y=y;o.vx=vx;o.vy=vy;return true;}return false;
  }
+ bool set_motion(uint64_t id,double vx,double vy){
+ if(!std::isfinite(vx)||!std::isfinite(vy)||std::abs(vx)>10000||std::abs(vy)>10000)return false;
+ for(auto& o:objects_)if(o.visual.id==id){o.vx=vx;o.vy=vy;return true;}return false;
+ }
  bool advance_pickups(double dt){
  if(!std::isfinite(dt)||dt<0||dt>0.25)return false;
  for(const auto& o:objects_)if(o.enabled&&!o.carrier&&o.kind==ObjectKind::Pickup)if(!std::isfinite(o.visual.bounds.x+o.vx*dt)||!std::isfinite(o.visual.bounds.y+o.vy*dt))return false;
