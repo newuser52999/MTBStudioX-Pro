@@ -1,0 +1,20 @@
+#include "../Source/Core/hybrid_project_session.hpp"
+int main(){
+ using namespace mtb::sim_make;
+ HybridProjectSession session;
+ if(session.open()||session.ai().enabled()||session.ai().research_enabled())return 1;
+ ProjectSetup setup;setup.project_name="SIM MAKE City";setup.engine=EngineId::TransportTycoon;
+ setup.physics=mtb::stage::PhysicsProvider::None;
+ if(!session.create(setup)||!session.open()||session.engines().selected()!=EngineId::TransportTycoon)return 2;
+ if(!session.add_asset({1,EngineId::TransportTycoon,AssetKind::Building,"Town Hall","Assets/Buildings/townhall.glb","",AssetState::Pending}))return 3;
+ if(session.add_asset({2,EngineId::Platformer,AssetKind::Character,"Hero","Assets/Hero.fbx","",AssetState::Pending}))return 4;
+ if(session.configure_ai(AiProvider::Remote,true,true))return 5;
+ if(!session.configure_ai(AiProvider::Local,true,false)||!session.ai().enabled())return 6;
+ if(!session.ai().set_research_enabled(true)||!session.ai().record_source({"https://docs.example.test","v1","API reference"}))return 7;
+ if(!session.select_engine(EngineId::Fighting)||session.engines().selected()!=EngineId::Fighting)return 8;
+ if(!session.add_asset({3,EngineId::Fighting,AssetKind::Character,"Fighter","Assets/Fighter.fbx","",AssetState::Pending}))return 9;
+ if(session.assets().count(EngineId::TransportTycoon)!=1||session.assets().count(EngineId::Fighting)!=1)return 10;
+ ProjectSetup bad;bad.project_name="bad";bad.engine=EngineId::TransportTycoon;
+ if(session.create(bad))return 11;
+ return 0;
+}
