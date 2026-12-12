@@ -2,15 +2,15 @@
 #include <vector>
 int main(){
  using namespace mtb::audio;
- std::vector<float> pcm(800,0.25f);
+ std::vector<float> pcm(3200,0.25f);
  AudioMixer mixer;
  MediaTimelineMixerSink sink(mixer,[&](std::uint64_t id,AudioClipView& out){
   if(id!=77)return false;
-  out={pcm.data(),400,1000,2};return true;
+  out={pcm.data(),1600,8000,2};return true;
  });
  if(!sink.start({10,77,100})||sink.active_count()!=1||mixer.active_voices()!=1)return 1;
  float output[2]{};
- if(!mixer.mix(output,1,1000,2)||output[0]!=0.25f||output[1]!=0.25f)return 2;
+ if(!mixer.mix(output,1,8000,2)||output[0]!=0.25f||output[1]!=0.25f)return 2;
  if(!sink.seek(10,200)||sink.active_count()!=1||mixer.active_voices()!=1)return 3;
  output[0]=output[1]=0;
  if(!mixer.mix(output,1,1000,2)||output[0]!=0.25f||output[1]!=0.25f)return 4;
