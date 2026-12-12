@@ -15,8 +15,10 @@ inline bool save_project(std::ostream& out,const HybridProjectSession& session) 
  const auto& p=session.setup();
  const auto& ai=session.ai();
  const auto& assets=session.assets().records();
- if(assets.size()>100000||ai.sources().size()>10000)return false;
- out<<"MTBHYBRID 2\n"
+ if(assets.size()>100000||ai.sources().size()>10000||session.media_timeline().size()>10000)return false;
+ MediaTimeline timeline_check;
+ for(const auto& clip:session.media_timeline().clips())if(!timeline_check.add(clip,session.assets()))return false;
+ out<<"MTBHYBRID 3\n"
     <<std::quoted(p.project_name)<<' '<<static_cast<unsigned>(p.engine)<<' '
     <<static_cast<unsigned>(p.dimension)<<' '<<static_cast<unsigned>(p.physics)<<' '
     <<p.offline_first<<' '<<p.online_enabled<<' '<<p.local_players<<'\n';
@@ -36,12 +38,18 @@ inline bool save_project(std::ostream& out,const HybridProjectSession& session) 
  for(const auto& binding:audio_bindings)
   out<<static_cast<unsigned>(binding.engine)<<' '<<static_cast<unsigned>(binding.event)<<' '
      <<binding.asset_id<<' '<<binding.gain<<'\n';
+ const auto& clips=session.media_timeline().clips();
+ out<<clips.size()<<'\n';
+ for(const auto& clip:clips)
+  out<<clip.id<<' '<<clip.track_id<<' '<<static_cast<unsigned>(clip.kind)<<' '
+     <<clip.asset_id<<' '<<clip.start_ms<<' '<<clip.source_in_ms<<' '
+     <<clip.duration_ms<<' '<<std::quoted(clip.text)<<'\n';
  return static_cast<bool>(out);
 }
 
 inline bool load_project(std::istream& in,HybridProjectSession& destination) {
  std::string magic;unsigned version=0;
- if(!(in>>magic>>version)||magic!="MTBHYBRID"||(version!=1&&version!=2))return false;
+ if(!(in>>magic>>version)||magic!="MTBHYBRID"||(version!=1&&version!=2&&version!=3))return false;
  ProjectSetup setup;unsigned engine=0,dimension=0,physics=0;
  if(!(in>>std::quoted(setup.project_name)>>engine>>dimension>>physics
         >>setup.offline_first>>setup.online_enabled>>setup.local_players))return false;
@@ -85,6 +93,18 @@ inline bool load_project(std::istream& in,HybridProjectSession& destination) {
    binding.engine=static_cast<std::uint8_t>(engine);
    binding.event=static_cast<std::uint8_t>(event);
    if(!candidate.audio_bindings().bind(binding,candidate.assets()))return false;
+  }
+ }
+ if(version>=3){
+  std::size_t clip_count=0;
+  if(!(in>>clip_count)||clip_count>10000)return false;
+  for(std::size_t i=0;i<clip_count;++i){
+   MediaTimelineClip clip;unsigned kind=0;
+   if(!(in>>clip.id>>clip.track_id>>kind>>clip.asset_id>>clip.start_ms>>
+        clip.source_in_ms>>clip.duration_ms>>std::quoted(clip.text))||
+      kind>static_cast<unsigned>(MediaClipKind::Subtitle))return false;
+   clip.kind=static_cast<MediaClipKind>(kind);
+   if(!candidate.add_media_clip(clip))return false;
   }
  }
  in>>std::ws;if(!in.eof())return false;
