@@ -14,10 +14,14 @@ class HybridEngine {
  bool renderer_started_=false;
  bool physics_started_=false;
 
- static settings::Physics physics_setting(sim_make::ProjectSetup const& setup,
-                                           settings::Physics requested) {
-  if(setup.physics==stage::PhysicsProvider::PhysX)return settings::Physics::PhysX;
-  return requested;
+ static bool resolve_physics(sim_make::ProjectSetup const& setup,
+                            settings::Physics requested,settings::Physics& resolved) {
+  if(setup.physics==stage::PhysicsProvider::PhysX){resolved=settings::Physics::PhysX;return true;}
+  if(setup.physics!=stage::PhysicsProvider::MTBX)return false;
+  if(requested==settings::Physics::MTBX1||requested==settings::Physics::MTBX2||
+     requested==settings::Physics::MTBX3)resolved=requested;
+  else resolved=settings::Physics::MTBX1;
+  return true;
  }
 public:
  HybridEngine()=default;
@@ -69,8 +73,8 @@ public:
  Activation start_physics() {
   if(!project_.open()||physics_started_)return Activation::Invalid;
   const auto& setup=project_.setup();
-  if(setup.physics==stage::PhysicsProvider::None)return Activation::Unavailable;
-  const auto selected=physics_setting(setup,preferences_.physics);
+  settings::Physics selected{};
+  if(!resolve_physics(setup,preferences_.physics,selected))return Activation::Unavailable;
   const auto result=services_.select_physics(selected);
   physics_started_=result==Activation::Active||result==Activation::AlreadyActive;
   return result;
