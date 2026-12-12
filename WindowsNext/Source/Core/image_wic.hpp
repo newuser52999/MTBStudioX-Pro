@@ -1,8 +1,12 @@
 #pragma once
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <vector>
+#include <utility>
 #include <cstdint>
 namespace mtb {
 struct RgbaImage {unsigned width=0,height=0;std::vector<std::uint8_t> pixels;};
