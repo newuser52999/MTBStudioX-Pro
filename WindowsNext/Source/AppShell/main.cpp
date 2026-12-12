@@ -130,11 +130,11 @@ static void refresh_status(){
  text+=frame_ok?L" | DX12 preview presented":dx12.active()?L" | DX12 device only":L" | No active graphics device";
  if(frame_ok){text+=L" | FPS: "+std::to_wstring(static_cast<int>(fps))+L" | Frame ms: "+std::to_wstring(static_cast<int>(frame_ms));}
  auto stats=history.stats();if(stats.count){text+=L" | Avg ms: "+std::to_wstring(stats.mean_ms);text+=L" | P95 ms: "+std::to_wstring(history.percentile_ms(95));text+=L" | P99 ms: "+std::to_wstring(history.percentile_ms(99));}
- if(viewport.gpu_ms()>=0)text+=L" | GPU ms: "+std::to_wstring(viewport.gpu_ms());else text+=L" | GPU timing unavailable";
+ if(frame_ok&&dx12.active()&&viewport.gpu_ms()>=0)text+=L" | GPU ms: "+std::to_wstring(viewport.gpu_ms());else text+=L" | GPU timing unavailable";
  DXGI_QUERY_VIDEO_MEMORY_INFO local{},shared{};
- if(dx12.memory(DXGI_MEMORY_SEGMENT_GROUP_LOCAL,local))text+=L"\nLocal GPU: "+std::to_wstring(local.CurrentUsage/1048576)+L"/"+std::to_wstring(local.Budget/1048576)+L" MiB";
+ if(dx12.active()&&dx12.memory(DXGI_MEMORY_SEGMENT_GROUP_LOCAL,local))text+=L"\nLocal GPU: "+std::to_wstring(local.CurrentUsage/1048576)+L"/"+std::to_wstring(local.Budget/1048576)+L" MiB";
  else text+=L"\nLocal GPU: unavailable";
- if(dx12.memory(DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL,shared))text+=L" | Non-local GPU: "+std::to_wstring(shared.CurrentUsage/1048576)+L"/"+std::to_wstring(shared.Budget/1048576)+L" MiB";
+ if(dx12.active()&&dx12.memory(DXGI_MEMORY_SEGMENT_GROUP_NON_LOCAL,shared))text+=L" | Non-local GPU: "+std::to_wstring(shared.CurrentUsage/1048576)+L"/"+std::to_wstring(shared.Budget/1048576)+L" MiB";
  PROCESS_MEMORY_COUNTERS pm{};pm.cb=sizeof(pm);
  if(GetProcessMemoryInfo(GetCurrentProcess(),&pm,sizeof(pm)))text+=L" | App RAM: "+std::to_wstring(pm.WorkingSetSize/1048576)+L" MiB";
  const double cpu=cpu_monitor.sample();
@@ -328,12 +328,12 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_CLOSE&&resizing){MessageBoxW(w,L"Please wait for processing to finish.",L"MTB LSR",MB_OK);return 0;}
  if(m==WM_TIMER&&a==1){
   if(resizing)return 0;
-  if(IsIconic(w))return 0;
+  if(IsIconic(w)){frames=0;fps=0;sample_start=std::chrono::steady_clock::now();cpu_monitor.reset();return 0;}
   auto start=std::chrono::steady_clock::now();
   frame_ok=viewport.clear_frame(dx12,monitoring);
   auto end=std::chrono::steady_clock::now();
   frame_ms=std::chrono::duration<double,std::milli>(end-start).count();
-  if(!frame_ok){KillTimer(w,1);refresh_status();return 0;}
+  if(!frame_ok){KillTimer(w,1);fps=0;frames=0;cpu_monitor.reset();refresh_status();return 0;}
   if(!monitoring)return 0;
   history.add(frame_ms);
   ++frames;double elapsed=std::chrono::duration<double>(end-sample_start).count();
