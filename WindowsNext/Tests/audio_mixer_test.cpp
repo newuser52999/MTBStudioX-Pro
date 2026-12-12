@@ -7,7 +7,7 @@ int main(){
  std::array<float,8> clip{{1,0.5f,0.5f,0.25f,0,-0.5f,-0.5f,-0.25f}};
  AudioMixer mixer;auto h=mixer.play({clip.data(),4,48000,2},AudioBus::Effects,0.5f,0,false);
  if(!h.valid()||mixer.active_voices()!=1)return 1;
- std::array<float,8> out{};if(!mixer.mix(out.data(),4,48000,2))return 2;
+ std::array<float,16> out{};if(!mixer.mix(out.data(),4,48000,2))return 2;
  if(out[0]<0.49f||out[0]>0.51f||out[1]<0.24f||out[1]>0.26f)return 3;
  if(mixer.active_voices()!=0)return 4;
  if(mixer.stop(h))return 5;
