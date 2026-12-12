@@ -12,6 +12,7 @@ static mtb::EngineServices engines;
 #include <psapi.h>
 #include "../Core/cpu_monitor.hpp"
 static mtb::CpuMonitor cpu_monitor;
+static bool monitoring=true;
 static unsigned frames=0;
 static auto sample_start=std::chrono::steady_clock::now();
 static double fps=0,frame_ms=0;
@@ -29,6 +30,7 @@ static mtb::settings::Preferences preferences;
 static HWND controls[4]{};
 static void refresh_status(){
  using namespace mtb::settings;
+ if(!monitoring){if(status_label)SetWindowTextW(status_label,L"Performance monitoring disabled");return;}
  std::wstring text=available(preferences.graphics,hardware)?L"Graphics capability detected":L"Graphics capability unverified";
  text+=L" | Compute: ";
  switch(resolve(preferences.compute,hardware)){case Compute::CPU:text+=L"CPU";break;case Compute::GPU:text+=L"GPU detected";break;case Compute::NPU:text+=L"NPU detected";break;default:text+=L"Unavailable";break;}
@@ -66,6 +68,8 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  SendMessageW(controls[1],CB_SETCURSEL,static_cast<int>(preferences.physics),0);
  SendMessageW(controls[2],CB_SETCURSEL,static_cast<int>(preferences.compute),0);
  SendMessageW(controls[3],CB_SETCURSEL,preferences.online?1:0,0);
+ CreateWindowW(L"BUTTON",L"Performance monitoring",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,20,170,240,24,w,reinterpret_cast<HMENU>(101),nullptr,nullptr);
+ CheckDlgButton(w,101,BST_CHECKED);
  status_label=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,235,580,45,w,nullptr,nullptr,nullptr);
  engines.select_graphics(preferences.graphics);
  viewport_window=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,285,580,240,w,nullptr,nullptr,nullptr);
@@ -81,9 +85,14 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   auto end=std::chrono::steady_clock::now();
   frame_ms=std::chrono::duration<double,std::milli>(end-start).count();
   if(!frame_ok){KillTimer(w,1);refresh_status();return 0;}
+  if(!monitoring)return 0;
   ++frames;double elapsed=std::chrono::duration<double>(end-sample_start).count();
   if(elapsed>=1.0){fps=frames/elapsed;frames=0;sample_start=end;refresh_status();}
   return 0;
+ }
+ if(m==WM_COMMAND&&LOWORD(a)==101&&HIWORD(a)==BN_CLICKED){
+ monitoring=IsDlgButtonChecked(w,101)==BST_CHECKED;
+ frames=0;fps=0;sample_start=std::chrono::steady_clock::now();refresh_status();return 0;
  }
  if(m==WM_COMMAND && HIWORD(a)==CBN_SELCHANGE){
   using namespace mtb::settings;
