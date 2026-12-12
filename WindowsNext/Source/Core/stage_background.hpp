@@ -12,6 +12,10 @@ public:
  auto next=rig_;if(!next.add(layer.transform))return false;
  layers_.push_back(layer);rig_=std::move(next);return true;
  }
+ bool edit(std::uint64_t id,double depth,double x,double y,bool enabled){
+ if(!rig_.edit(id,depth,x,y,enabled))return false;
+ for(auto& layer:layers_)if(layer.transform.id==id){layer.transform={id,depth,x,y,enabled};return true;}return false;
+ }
  bool remove(std::uint64_t id){if(!rig_.remove(id))return false;layers_.erase(std::remove_if(layers_.begin(),layers_.end(),[id](const auto& l){return l.transform.id==id;}),layers_.end());return true;}
  std::vector<mtb::sprites::RenderSprite> commands(mtb::parallax::Position camera,double zoom)const{
  std::vector<mtb::sprites::RenderSprite> out;
