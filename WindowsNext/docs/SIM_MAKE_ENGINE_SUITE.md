@@ -7,7 +7,7 @@
 1. **Fighting / Beat-'em-up** — match and team-elimination runtime, character moves, combat, stage interactions and environmental finishers.
 2. **Platformer / Metroidvania** — movement, collision, traversal, abilities, enemies, puzzles, transformations and world progression.
 3. **Survival Horror** — classic/modern controls, camera policies, collision, inventory, keys, doors, puzzles, hazards and survival systems.
-4. **Transport Tycoon** — city zoning, roads, routing, vehicles, passengers, citizens, public transport, economy and urban simulation.
+4. **SIM MAKE** *(formerly Transport Tycoon)* — city zoning, roads, routing, vehicles, passengers, citizens, public transport, economy and urban simulation.
 
 ## Shared architecture
 
