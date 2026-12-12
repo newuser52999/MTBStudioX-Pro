@@ -1,6 +1,7 @@
 #pragma once
 #include "sim_make_asset_catalog.hpp"
 #include "sim_make_asset_browser.hpp"
+#include "stage_config.hpp"
 #include "sim_make_ai_policy.hpp"
 
 namespace mtb::sim_make {
@@ -12,6 +13,7 @@ class HybridProjectSession {
  AssetCatalog assets_;
  AudioBindingCatalog audio_bindings_;
  AssetBrowser asset_browser_;
+ mtb::stage::StageConfig stage_config_{};
  AiPolicy ai_;
  ProjectSetup setup_{};
  bool open_=false;
@@ -25,6 +27,11 @@ public:
  AudioBindingCatalog& audio_bindings(){return audio_bindings_;}
  const AudioBindingCatalog& audio_bindings()const{return audio_bindings_;}
  AssetBrowserPage search_assets(const AssetBrowserQuery& query)const{return asset_browser_.search(assets_,query);}
+ const mtb::stage::StageConfig& stage_config()const{return stage_config_;}
+ bool set_stage_config(const mtb::stage::StageConfig& config,const std::filesystem::path& project_root){
+  if(!open_||!mtb::stage::valid_config_assets(config,project_root,assets_,setup_.engine))return false;
+  stage_config_=config;return true;
+ }
  AiPolicy& ai(){return ai_;}
  const AiPolicy& ai()const{return ai_;}
 
@@ -34,6 +41,7 @@ public:
   if(!engines_.select(setup.engine))return false;
   assets_=AssetCatalog{};
   audio_bindings_=AudioBindingCatalog{};
+  stage_config_=mtb::stage::StageConfig{};
   ai_=AiPolicy{};
   open_=true;
   return true;
