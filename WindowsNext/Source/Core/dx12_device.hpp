@@ -27,6 +27,8 @@ public:
   }return false;
  }
  void stop(){queue_.Reset();device_.Reset();}
+ ID3D12Device* device()const{return device_.Get();}
+ ID3D12CommandQueue* queue()const{return queue_.Get();}
  bool active()const{return device_.Get()!=nullptr&&queue_.Get()!=nullptr;}
 };
 inline bool register_dx12(EngineServices& services,Dx12Device& device,bool supported){
