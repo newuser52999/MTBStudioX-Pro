@@ -12,6 +12,7 @@ static mtb::NpuStatus npu_status=mtb::NpuStatus::Unknown;
 #include "../Core/image_wic.hpp"
 #include "../Core/image_budget.hpp"
 #include "../Core/processing_stats.hpp"
+#include "../Core/lsr_graphics_diagnostics.hpp"
 static mtb::ProcessingStats processing_stats;
 #include <commdlg.h>
 #include <cwchar>
@@ -180,7 +181,8 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(viewport_window&&dx12.active()&&viewport.start(dx12,viewport_window,580,240))frame_ok=viewport.clear_frame(dx12,monitoring);
  if(frame_ok){sample_start=std::chrono::steady_clock::now();SetTimer(w,1,16,nullptr);}
  refresh_status();
- CreateWindowW(L"STATIC",L"Graphics selection applies on restart; other engines pending.",WS_CHILD|WS_VISIBLE,20,190,560,40,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Graphics selection applies on restart; other engines pending.",WS_CHILD|WS_VISIBLE,20,190,380,35,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Ray tracing status",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,410,195,190,26,w,reinterpret_cast<HMENU>(110),nullptr,nullptr);
  image_preview=CreateWindowW(L"MTBImagePreview",L"",WS_CHILD|WS_VISIBLE|WS_BORDER,20,745,580,180,w,nullptr,GetModuleHandleW(nullptr),nullptr);
  resolution_control=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,705,180,220,w,reinterpret_cast<HMENU>(106),nullptr,nullptr);
  for(auto label:{L"720p",L"1080p",L"1440p",L"4K",L"8K",L"10K",L"12K",L"Custom"})SendMessageW(resolution_control,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
@@ -195,6 +197,21 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Import image",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,280,665,150,28,w,reinterpret_cast<HMENU>(105),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Test selected upscaler",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,20,665,240,28,w,reinterpret_cast<HMENU>(104),nullptr,nullptr);
  return 0;}
+ if(m==WM_COMMAND&&LOWORD(a)==110&&HIWORD(a)==BN_CLICKED){
+ mtb::lsr::GraphicsDiagnostics d;
+ if(dx12.active()){
+  d.api=mtb::lsr::GraphicsApi::DirectX12;
+  D3D12_FEATURE_DATA_D3D12_OPTIONS5 features{};
+  if(SUCCEEDED(dx12.device()->CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS5,&features,sizeof(features))))
+   d.ray_tracing=features.RaytracingTier==D3D12_RAYTRACING_TIER_NOT_SUPPORTED?mtb::lsr::RayTraceSupport::Unsupported:mtb::lsr::RayTraceSupport::Supported;
+ }
+ std::wstring msg=d.api==mtb::lsr::GraphicsApi::DirectX12?L"Active renderer: DirectX 12":L"No supported active renderer";
+ msg+=d.ray_tracing==mtb::lsr::RayTraceSupport::Supported?L"\nDXR supported":d.ray_tracing==mtb::lsr::RayTraceSupport::Unsupported?L"\nDXR unsupported":L"\nRay tracing capability unknown";
+ const char* status=mtb::lsr::ray_history_status_text(d);
+ msg+=L"\n";while(*status)msg+=static_cast<wchar_t>(*status++);
+ msg+=L"\nExternal capture is not connected in this build.";
+ MessageBoxW(w,msg.c_str(),L"MTB LSR ray tracing status",MB_OK|MB_ICONINFORMATION);return 0;
+ }
  if(m==WM_COMMAND&&LOWORD(a)==108&&HIWORD(a)==BN_CLICKED){
  if(resized_image.pixels.empty()){MessageBoxW(w,L"Resize an image first.",L"Export PNG",MB_OK);return 0;}
  wchar_t path[32768]=L"MTB-LSR.png";
