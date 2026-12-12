@@ -31,7 +31,7 @@ class AssetCatalog {
      path.find(':')!=std::string::npos||path.find('\0')!=std::string::npos)return false;
   std::string segment;
   for(char c:path) {
-   if(c=='/'||c=='\\') { if(segment==".."||segment.empty())return false;segment.clear(); }
+   if(c=='/'||c=='\\') { if(segment==".."||segment=="."||segment.empty())return false;segment.clear(); }
    else { if(static_cast<unsigned char>(c)<32||c=='<'||c=='>'||c=='\"'||c=='|'||c=='?'||c=='*')return false;segment.push_back(c); }
   }
   return segment!=".."&&segment!="."&&!segment.empty();
