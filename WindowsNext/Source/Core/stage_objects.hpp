@@ -10,6 +10,7 @@ struct InteractiveObject {
  uint64_t carrier=0;
  double vx=0,vy=0;
  double start_x=0,start_y=0,end_x=0,end_y=0,speed=0,progress=0;bool returning=false;
+ bool locked=false,open=false;uint64_t required_key=0;double door_progress=0,door_speed=2;
 };
 class InteractiveStage {
  std::vector<InteractiveObject> objects_;
@@ -60,6 +61,21 @@ public:
  for(auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Platform&&o.speed>0){double length=std::hypot(o.end_x-o.start_x,o.end_y-o.start_y);double delta=o.speed*dt/length;if(o.returning){o.progress+=delta;if(o.progress>2)o.progress=std::fmod(o.progress,2.0);double t=o.progress<=1?o.progress:2-o.progress;o.visual.bounds.x=o.start_x+(o.end_x-o.start_x)*t;o.visual.bounds.y=o.start_y+(o.end_y-o.start_y)*t;}else{o.progress=std::min(1.0,o.progress+delta);o.visual.bounds.x=o.start_x+(o.end_x-o.start_x)*o.progress;o.visual.bounds.y=o.start_y+(o.end_y-o.start_y)*o.progress;}}
  return true;
  }
+ bool configure_door(uint64_t id,bool locked,uint64_t key,double speed=2){
+ if(!std::isfinite(speed)||speed<=0||speed>10||(locked&&!key))return false;
+ for(auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Door){o.locked=locked;o.required_key=locked?key:0;o.door_speed=speed;o.open=false;o.door_progress=0;return true;}return false;
+ }
+ bool unlock_door(uint64_t id,uint64_t key){
+ for(auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Door&&o.locked&&o.required_key==key){o.locked=false;o.required_key=0;return true;}return false;
+ }
+ bool set_door_open(uint64_t id,bool open){
+ for(auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Door&&!o.locked){o.open=open;return true;}return false;
+ }
+ bool advance_doors(double dt){
+ if(!std::isfinite(dt)||dt<0||dt>.25)return false;
+ for(auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Door){double step=o.door_speed*dt;o.door_progress=o.open?std::min(1.0,o.door_progress+step):std::max(0.0,o.door_progress-step);}return true;
+ }
+ bool door_passable(uint64_t id)const{for(const auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Door)return o.enabled&&!o.locked&&o.door_progress>=.95;return false;}
  size_t size()const{return objects_.size();}
 };
 }
