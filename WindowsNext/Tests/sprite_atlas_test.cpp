@@ -13,5 +13,8 @@ int main(){
  bad=a;bad.width=0;if(bad.valid())return 9;
  Atlas grid; if(!grid_atlas(64,32,4,2,80,grid)||grid.frames.size()!=8||grid.frames[5].x!=16||grid.frames[5].y!=16||grid.frame_for(0,400)!=5)return 20;
  if(grid_atlas(63,32,4,2,80,grid)||grid.frames.size()!=8)return 21;
+ if(!directional_grid_atlas(64,64,4,8,80,8,grid)||grid.facings!=8||grid.frame_for(7,80)!=29||grid.frame_for(7,320)!=28)return 22;
+ if(directional_grid_atlas(64,64,4,2,80,4,grid)||grid.facings!=8)return 23;
+ if(!directional_grid_atlas(64,64,4,8,80,4,grid)||grid.frame_for(3,0)!=24)return 24;
  return 0;
 }
