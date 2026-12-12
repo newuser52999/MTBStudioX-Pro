@@ -143,6 +143,8 @@ public:
  bool set_character_skin(std::uint64_t character_id,const mtb::characters::Skin& skin)const{const auto* skeleton=character_skeleton(character_id);return skeleton&&skeleton->valid_skin(skin);}
  bool apply_character_pose(std::uint64_t character_id,const std::vector<mtb::characters::Bone>& local_pose){if(!open_)return false;auto found=character_skeletons_.find(character_id);return found!=character_skeletons_.end()&&found->second.apply_local_pose(local_pose);}
  bool has_character_skeleton(std::uint64_t character_id)const{return character_skeleton(character_id)!=nullptr;}
+ bool restore_character_skeleton(std::uint64_t character_id,const std::vector<mtb::characters::Bone>& bones){if(!open_||!character_id)return false;mtb::characters::Skeleton candidate;if(!candidate.assign(bones))return false;character_skeletons_[character_id]=std::move(candidate);return true;}
+ const std::unordered_map<std::uint64_t,mtb::characters::Skeleton>& character_skeletons()const{return character_skeletons_;}
  const std::vector<mtb::sprites::CharacterAnimation>& character_animations()const{return character_animations_;}
  bool add_asset(const AssetRecord& asset) {
   if(!open_||asset.engine!=setup_.engine)return false;
