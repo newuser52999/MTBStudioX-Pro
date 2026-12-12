@@ -421,7 +421,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
    character_scene={};preview_characters.clear();
    mtb::sprites::AnimationSet set{&preview_atlas,&preview_atlas,&preview_atlas,&preview_atlas};
    preview_characters.push_back({{1,nullptr,selected_character_facing,0},set});preview_characters.back().facing=selected_character_facing;preview_characters.back().playback.set_speed(character_speed);preview_characters.back().playback.set_loop(character_loop);character_playing=true;character_tick=std::chrono::steady_clock::now();
-   if(character_scene.add({1,{20,20,200.0*preview_atlas.frames[0].width/(std::max)(preview_atlas.frames[0].width,preview_atlas.frames[0].height),200.0*preview_atlas.frames[0].height/(std::max)(preview_atlas.frames[0].width,preview_atlas.frames[0].height)},0.5})&&character_preview.start(dx12,2)&&character_preview.add_texture(viewport,dx12,1,imported_image))character_mode=true;
+   if(character_scene.add({1,{20,20,200.0*preview_atlas.frames[0].width/(std::max)(preview_atlas.frames[0].width,preview_atlas.frames[0].height),200.0*preview_atlas.frames[0].height/(std::max)(preview_atlas.frames[0].width,preview_atlas.frames[0].height)},0.5})&&character_preview.start(dx12,2)&&character_preview.add_texture(viewport,dx12,1,imported_image)){character_mode=true;fighter_clips_ready[0]=fighter_clips[0].configure(preview_atlas,fighter_config[0]);fighter_clips_ready[1]=fighter_clips[1].configure(preview_atlas,fighter_config[1]);fighting_animations.clear();}
    else {CheckDlgButton(w,112,BST_UNCHECKED);if(!viewport.frame_ready())frame_ok=false;}
   }
   return 0;
@@ -540,7 +540,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  mtb::RgbaImage image;bool ok=false;
  {Microsoft::WRL::ComPtr<IWICImagingFactory> factory;if(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory))))ok=mtb::load_image(factory.Get(),file,image);}
  CoUninitialize();
- if(ok){mtb::sprites::Atlas atlas;BOOL c_ok=FALSE,r_ok=FALSE,d_ok=FALSE;auto cols=GetDlgItemInt(w,153,&c_ok,FALSE),rows=GetDlgItemInt(w,154,&r_ok,FALSE),duration=GetDlgItemInt(w,155,&d_ok,FALSE);if(c_ok&&r_ok&&d_ok&&mtb::sprites::grid_atlas(image.width,image.height,cols,rows,duration,atlas)&&character_preview.add_texture(viewport,dx12,2,image)){opponent_atlas=std::move(atlas);opponent_loaded=true;fighter_clips_ready[1]=false;fighting_animations.clear();}else ok=false;}
+ if(ok){mtb::sprites::Atlas atlas;BOOL c_ok=FALSE,r_ok=FALSE,d_ok=FALSE;auto cols=GetDlgItemInt(w,153,&c_ok,FALSE),rows=GetDlgItemInt(w,154,&r_ok,FALSE),duration=GetDlgItemInt(w,155,&d_ok,FALSE);if(c_ok&&r_ok&&d_ok&&mtb::sprites::grid_atlas(image.width,image.height,cols,rows,duration,atlas)&&character_preview.add_texture(viewport,dx12,2,image)){opponent_atlas=std::move(atlas);opponent_loaded=true;fighter_clips_ready[1]=fighter_clips[1].configure(opponent_atlas,fighter_config[1]);fighting_animations.clear();}else ok=false;}
  if(!ok)MessageBoxW(w,L"P2 texture import failed.",L"P2 sprite",MB_OK|MB_ICONERROR);return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==105&&HIWORD(a)==BN_CLICKED){
