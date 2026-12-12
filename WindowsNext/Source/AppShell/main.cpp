@@ -1,5 +1,7 @@
 #include <windows.h>
 #include "../Core/persistence.hpp"
+#include "../Core/windows_hid_discovery.hpp"
+#include "../Core/windows_gamepad.hpp"
 #include "../Core/windows_detection.hpp"
 #include "../Core/npu_detection.hpp"
 static mtb::NpuStatus npu_status=mtb::NpuStatus::Unknown;
@@ -165,8 +167,12 @@ static HWND combo(HWND w,int y,const wchar_t* label,const wchar_t* const* values
  SendMessageW(c,CB_SETCURSEL,0,0);
  return c;
 }
+static mtb::input::XInputDevices input_devices;
+static HWND input_diagnostics=nullptr;
 static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_CREATE){
+ input_diagnostics=CreateWindowW(L"STATIC",L"Controllers: scanning",WS_CHILD|WS_VISIBLE,20,995,550,24,w,nullptr,nullptr,nullptr);
+ SetTimer(w,3,1000,nullptr);
  hardware=mtb::settings::detect_windows();
  npu_status=mtb::detect_npu();
  mtb::register_dx12(engines,dx12,hardware.dx12);
@@ -457,6 +463,16 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  return 0;
  }
  if(m==WM_CLOSE&&resizing){MessageBoxW(w,L"Please wait for processing to finish.",L"MTB LSR",MB_OK);return 0;}
+ if(m==WM_TIMER&&a==3){
+ auto states=input_devices.read_all();
+ std::wstring status=L"XInput: ";
+ for(unsigned i=0;i<4;++i){status+=L"P"+std::to_wstring(i+1)+(states[i].connected?L" connected  ":L" --  ");}
+ std::vector<mtb::input::HidDeviceInfo> devices;
+ if(mtb::input::discover_hid_devices(devices))status+=L" HID: "+std::to_wstring(devices.size());
+ else status+=L" HID scan failed";
+ if(input_diagnostics)SetWindowTextW(input_diagnostics,status.c_str());
+ return 0;
+ }
  if(m==WM_TIMER&&a==1){
   if(resizing){character_tick=std::chrono::steady_clock::now();return 0;}
   if(IsIconic(w)){character_tick=std::chrono::steady_clock::now();frames=0;fps=0;sample_start=std::chrono::steady_clock::now();cpu_monitor.reset();return 0;}
@@ -510,6 +526,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   return 0;
  }
  if(m==WM_DESTROY){
+ KillTimer(w,3);input_diagnostics=nullptr;
  KillTimer(w,1);
  if(frame_ok||!dx12.active()){character_preview.reset_after_fence();gpu_preview.reset();}
  viewport.stop();
