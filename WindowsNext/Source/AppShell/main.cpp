@@ -10,6 +10,7 @@
 #include "../Core/fighting_roster_config.hpp"
 #include "../Core/stage_config.hpp"
 #include "../Core/stage_package.hpp"
+#include "../Core/stage_zip.hpp"
 #include "../Core/asset_decode_queue.hpp"
 #include <codecvt>
 #include <stdexcept>
@@ -244,6 +245,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_MOUSEWHEEL){int delta=GET_WHEEL_DELTA_WPARAM(a);for(int i=0;i<std::abs(delta)/WHEEL_DELTA;++i)SendMessageW(w,WM_VSCROLL,delta>0?SB_LINEUP:SB_LINEDOWN,0);return 0;}
 
  if(m==WM_CREATE){
+ CreateWindowW(L"BUTTON",L"Export stage ZIP",WS_CHILD|WS_VISIBLE,20,1690,220,24,w,reinterpret_cast<HMENU>(199),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Export portable stage",WS_CHILD|WS_VISIBLE,280,1660,220,24,w,reinterpret_cast<HMENU>(198),nullptr,nullptr);
 
  CreateWindowW(L"BUTTON",L"Save stage",WS_CHILD|WS_VISIBLE,20,1660,120,24,w,reinterpret_cast<HMENU>(196),nullptr,nullptr);
@@ -558,13 +560,15 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  SetWindowTextW(GetDlgItem(w,107),L"Processing...");
  return 0;
  }
- if(m==WM_COMMAND&&LOWORD(a)==198&&HIWORD(a)==BN_CLICKED){
+ if(m==WM_COMMAND&&(LOWORD(a)==198||LOWORD(a)==199)&&HIWORD(a)==BN_CLICKED){
+ const bool zip=LOWORD(a)==199;
  wchar_t file[32768]=L"Stage.mtbStage";OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=w;dialog.lpstrFile=file;dialog.nMaxFile=32768;dialog.lpstrDefExt=L"mtbStage";dialog.Flags=OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST;if(!GetSaveFileNameW(&dialog))return 0;
  auto source=stage_config;source.camera_x=stage_camera.x;source.camera_y=stage_camera.y;source.zoom=stage_zoom;
  auto directory=std::filesystem::path(file);directory+=L".package";mtb::stage::StageConfig packaged;
  if(mtb::stage::package_assets(source,directory,packaged)){
  bool saved=false;try{std::wofstream out(directory/std::filesystem::path(file).filename());out.imbue(std::locale(std::locale::classic(),new std::codecvt_utf8_utf16<wchar_t>));saved=mtb::stage::save_config(out,packaged);out.close();saved=saved&&bool(out);}catch(...){}
- if(saved){MessageBoxW(w,directory.c_str(),L"Portable stage exported",MB_OK);return 0;}
+ if(saved&&!zip){MessageBoxW(w,directory.c_str(),L"Portable stage exported",MB_OK);return 0;}
+ if(saved&&zip){auto dest=std::filesystem::path(file);dest.replace_extension(L".zip");auto tmp=dest;tmp+=L".tmp";bool ok=false;try{if(!std::filesystem::exists(dest)&&!std::filesystem::exists(tmp)){std::ofstream archive(tmp,std::ios::binary);ok=mtb::stage::write_stage_zip(directory,archive);archive.close();ok=ok&&bool(archive)&&MoveFileExW(tmp.c_str(),dest.c_str(),MOVEFILE_WRITE_THROUGH);if(!ok){std::error_code ec;std::filesystem::remove(tmp,ec);}}}catch(...){}if(ok){std::error_code ec;std::filesystem::remove_all(directory,ec);MessageBoxW(w,dest.c_str(),L"Stage ZIP exported",MB_OK);return 0;}}
  std::error_code ec;std::filesystem::remove_all(directory,ec);
  }
  MessageBoxW(w,L"Export failed or package already exists.",L"Stage export",MB_OK|MB_ICONWARNING);return 0;
