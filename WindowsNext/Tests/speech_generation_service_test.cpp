@@ -43,5 +43,18 @@ int main(){
  invalid=request;invalid.output_name="speech.mp3";if(service.generate(invalid)||online.calls!=1)return 9;
  FakeSpeech unavailable(SpeechProviderKind::Online,false);service.set_online_provider(&unavailable);
  if(service.generate(request)||unavailable.calls!=0)return 10;
+ class FailingLocal final:public SpeechProvider{
+ public:unsigned calls=0;
+ SpeechProviderKind kind()const override{return SpeechProviderKind::Local;}
+ bool available()const override{return true;}
+ bool synthesize(const SpeechRequest&,std::vector<std::uint8_t>&)override{++calls;return false;}
+ } failing_local;
+ FakeSpeech fallback_online(SpeechProviderKind::Online);
+ SpeechGenerationService fallback;fallback.set_local_provider(&failing_local);fallback.set_online_provider(&fallback_online);
+ fallback.set_routing_mode(SpeechRoutingMode::LocalFirst);
+ if(fallback.generate(request)||failing_local.calls!=1||fallback_online.calls!=0)return 11;
+ fallback.approve_online(true);
+ auto fallback_result=fallback.generate(request);
+ if(!fallback_result||!fallback_result.used_online||failing_local.calls!=2||fallback_online.calls!=1)return 12;
  return 0;
 }
