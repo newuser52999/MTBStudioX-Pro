@@ -8,6 +8,7 @@
 #include "../Core/fighting_match_runtime.hpp"
 #include "../Core/sim_make_engine_registry.hpp"
 #include "../Core/hybrid_project_session.hpp"
+#include "../Core/hybrid_engine.hpp"
 #include "../Core/fighting_animation_config.hpp"
 #include "../Core/fighting_roster_config.hpp"
 #include "../Core/stage_config.hpp"
@@ -108,9 +109,10 @@ static mtb::Dx12ResizePipeline resize_pipeline;
 static HWND viewport_window=nullptr;
 static bool frame_ok=false;
 static mtb::Dx12Device dx12;
-static mtb::EngineServices engines;
+static mtb::hybrid::HybridEngine hybrid_engine;
+static mtb::EngineServices& engines=hybrid_engine.services();
 static mtb::sim_make::EngineRegistry sim_make_engines;
-static mtb::sim_make::HybridProjectSession hybrid_project_session;
+static mtb::sim_make::HybridProjectSession& hybrid_project_session=hybrid_engine.project();
 static HWND sim_make_engine_control=nullptr;
 static HWND project_name_control=nullptr;
 #include <string>
@@ -371,7 +373,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   initial_project.engine=sim_make_engines.selected();
   initial_project.physics=mtb::stage::PhysicsProvider::MTBX;
   initial_project.online_enabled=preferences.online;
-  if(!hybrid_project_session.create(initial_project)){
+  if(!hybrid_engine.create_project(initial_project)){
    MessageBoxW(w,L"Hybrid Engine project session could not be initialized.",L"Hybrid Engine",MB_OK|MB_ICONERROR);
    return -1;
   }
@@ -433,7 +435,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
    setup.engine=static_cast<mtb::sim_make::EngineId>(selected);
    setup.physics=selected==3?mtb::stage::PhysicsProvider::None:mtb::stage::PhysicsProvider::MTBX;
    setup.online_enabled=preferences.online;
-   if(!hybrid_project_session.create(setup)){
+   if(!hybrid_engine.create_project(setup)){
     MessageBoxW(w,L"Project settings are invalid; the current project remains active.",L"Hybrid Engine",MB_OK|MB_ICONWARNING);
     return 0;
    }
@@ -448,7 +450,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   const int choice=static_cast<int>(SendMessageW(reinterpret_cast<HWND>(b),CB_GETCURSEL,0,0));
   if(choice<0||choice>3)return 0;
   const auto engine=static_cast<mtb::sim_make::EngineId>(choice);
-  if(!hybrid_project_session.open()||!hybrid_project_session.select_engine(engine)){
+  if(!hybrid_project_session.open()||!hybrid_engine.select_specialist_engine(engine)){
    const auto previous=static_cast<int>(sim_make_engines.selected());
    SendMessageW(sim_make_engine_control,CB_SETCURSEL,previous,0);
    MessageBoxW(w,L"Engine selection could not be applied to the active project.",L"Hybrid Engine",MB_OK|MB_ICONWARNING);
