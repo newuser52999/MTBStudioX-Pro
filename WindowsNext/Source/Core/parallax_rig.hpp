@@ -1,0 +1,56 @@
+#pragma once
+// Original, offline-first parallax scene configuration for MTBStudioX Pro.
+// Reference ideas only. Does not incorporate PortalInk or parallax-maker source.
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <vector>
+namespace mtb::parallax {
+struct Layer {
+ std::uint64_t id=0;
+ double depth=0;
+ double offset_x=0,offset_y=0;
+ bool enabled=true;
+};
+struct Position {double x=0,y=0;};
+class Rig {
+ std::vector<Layer> layers_;
+public:
+ bool add(Layer layer){
+  if(layer.id==0||!std::isfinite(layer.depth)||layer.depth<0||layer.depth>1||
+     !std::isfinite(layer.offset_x)||!std::isfinite(layer.offset_y))return false;
+  for(const auto& current:layers_)if(current.id==layer.id)return false;
+  layers_.push_back(layer);return true;
+ }
+ bool remove(std::uint64_t id){
+  auto found=std::find_if(layers_.begin(),layers_.end(),[id](const Layer& l){return l.id==id;});
+  if(found==layers_.end())return false;
+  layers_.erase(found);return true;
+ }
+ bool move(std::uint64_t id,double x,double y){
+  if(!std::isfinite(x)||!std::isfinite(y))return false;
+  for(auto& layer:layers_)if(layer.id==id){layer.offset_x=x;layer.offset_y=y;return true;}
+  return false;
+ }
+ std::vector<std::uint64_t> draw_order()const{
+  std::vector<const Layer*> ordered;
+  for(const auto& layer:layers_)if(layer.enabled)ordered.push_back(&layer);
+  std::stable_sort(ordered.begin(),ordered.end(),[](const Layer* a,const Layer* b){return a->depth<b->depth;});
+  std::vector<std::uint64_t> result;result.reserve(ordered.size());
+  for(const auto* layer:ordered)result.push_back(layer->id);
+  return result;
+ }
+ bool project(std::uint64_t id,Position camera,double zoom,Position& result)const{
+  if(!std::isfinite(camera.x)||!std::isfinite(camera.y)||!std::isfinite(zoom)||
+     zoom<=0||zoom>100)return false;
+  for(const auto& layer:layers_)if(layer.id==id&&layer.enabled){
+   // Depth 0 = stationary background; depth 1 = foreground camera tracking.
+   result={zoom*(layer.offset_x-camera.x*layer.depth),
+           zoom*(layer.offset_y-camera.y*layer.depth)};
+   return std::isfinite(result.x)&&std::isfinite(result.y);
+  }
+  return false;
+ }
+ std::size_t size()const{return layers_.size();}
+};
+}
