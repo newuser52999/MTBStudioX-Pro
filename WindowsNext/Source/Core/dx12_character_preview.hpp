@@ -1,6 +1,7 @@
 #pragma once
 #include "dx12_sprite_cache.hpp"
 #include "dx12_sprite_frame.hpp"
+#include "fighting_sprite_assets.hpp"
 namespace mtb::sprites {
 class CharacterPreview {
  Dx12SpriteCache cache_;
@@ -21,6 +22,10 @@ public:
   });
   if(ok)cache_.release_staging_after_fence();
   return ok&&added;
+ }
+ bool add_fighter_texture(Dx12Viewport& viewport,Dx12Device& device,const mtb::fighting::FighterSpriteAsset& asset,const RgbaImage& image){
+ if(!asset.valid()||image.width!=asset.width||image.height!=asset.height)return false;
+ return add_texture(viewport,device,asset.texture,image);
  }
  bool frame(Dx12Viewport& viewport,Dx12Device& device,const mtb::scene2d::Scene& scene,const std::vector<CharacterAnimation>& characters,const std::vector<TextureBinding>& bindings,double width,double height,bool monitor=true){
   if(!ready_)return false;
