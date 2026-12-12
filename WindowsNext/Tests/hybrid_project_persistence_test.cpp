@@ -25,7 +25,7 @@ int main(){
  HybridProjectSession preserved;
  ProjectSetup keep;keep.project_name="Keep this";keep.engine=EngineId::Platformer;
  if(!preserved.create(keep))return 10;
- std::stringstream corrupt("MTBHYBRID 1\\n\\\"broken\\\" 99 0 0 1 0 1\\n0\\n0 0 0 0 0\\n");
+ std::stringstream corrupt("MTBHYBRID 1\n\\\"broken\\\" 99 0 0 1 0 1\n0\n0 0 0 0 0\n");
  if(load_project(corrupt,preserved)||preserved.setup().project_name!="Keep this")return 11;
  std::stringstream trailing;save_project(trailing,original);trailing<<"unexpected";
  if(load_project(trailing,preserved)||preserved.setup().project_name!="Keep this")return 12;
