@@ -45,6 +45,8 @@ class HybridProjectSession {
  mtb::stage::StageEditorRuntimeBridge stage_runtime_;
  AiPolicy ai_;
  ProjectSetup setup_{};
+ struct StoredCharacterAnimation { mtb::sprites::AnimationControllerState controller{}; mtb::sprites::PlaybackState playback{}; };
+ std::unordered_map<std::uint64_t,StoredCharacterAnimation> stored_character_animations_;
  bool open_=false;
 public:
  bool open()const{return open_;}
@@ -101,6 +103,7 @@ public:
   assets_=AssetCatalog{};
   character_animations_.clear();
   character_skeletons_.clear();
+  stored_character_animations_.clear();
   audio_bindings_=AudioBindingCatalog{};
   media_timeline_=MediaTimeline{};
   media_playback_.bind(&media_timeline_);
@@ -133,9 +136,11 @@ public:
   return true;
  }
  bool register_character_glb(const std::vector<unsigned char>& bytes,const AssetRecord& record){return open_&&record.engine==setup_.engine&&character_import_.register_glb(bytes,record,assets_);}
- bool add_character_animation(const mtb::sprites::CharacterAnimation& character){if(!open_||!character.binding.id||!character.binding.atlas||!character.binding.atlas->valid())return false;auto next=character_animations_;next.push_back(character);if(!mtb::sprites::unique_character_ids(next))return false;character_animations_.swap(next);return true;}
- bool remove_character_animation(std::uint64_t id){if(!open_||!id)return false;auto it=std::find_if(character_animations_.begin(),character_animations_.end(),[id](const auto& item){return item.binding.id==id;});if(it==character_animations_.end())return false;character_animations_.erase(it);character_skeletons_.erase(id);return true;}
+ bool add_character_animation(const mtb::sprites::CharacterAnimation& character){if(!open_||!character.binding.id||!character.binding.atlas||!character.binding.atlas->valid())return false;auto next=character_animations_;auto restored=character;const auto saved=stored_character_animations_.find(character.binding.id);if(saved!=stored_character_animations_.end()){if(!restored.controller.restore(saved->second.controller)||!restored.playback.restore(saved->second.playback))return false;}next.push_back(restored);if(!mtb::sprites::unique_character_ids(next))return false;character_animations_.swap(next);stored_character_animations_.erase(character.binding.id);return true;}
+ bool remove_character_animation(std::uint64_t id){if(!open_||!id)return false;auto it=std::find_if(character_animations_.begin(),character_animations_.end(),[id](const auto& item){return item.binding.id==id;});if(it==character_animations_.end())return false;character_animations_.erase(it);character_skeletons_.erase(id);stored_character_animations_.erase(id);return true;}
  bool update_character_animations(double delta){return open_&&mtb::sprites::update_characters(character_animations_,delta);}
+ const std::unordered_map<std::uint64_t,StoredCharacterAnimation>& stored_character_animations()const{return stored_character_animations_;}
+ bool restore_stored_character_animation(std::uint64_t id,const mtb::sprites::AnimationControllerState& controller,const mtb::sprites::PlaybackState& playback){if(!open_||!id)return false;mtb::sprites::AnimationController c;mtb::sprites::Playback p;if(!c.restore(controller)||!p.restore(playback))return false;const auto active=std::find_if(character_animations_.begin(),character_animations_.end(),[id](const auto& item){return item.binding.id==id;});if(active!=character_animations_.end()){active->controller=c;active->playback=p;}else stored_character_animations_[id]={controller,playback};return true;}
  bool snapshot_character_animation(std::uint64_t id,mtb::sprites::AnimationControllerState& controller,mtb::sprites::PlaybackState& playback)const{if(!open_)return false;const auto it=std::find_if(character_animations_.begin(),character_animations_.end(),[id](const auto& item){return item.binding.id==id;});if(it==character_animations_.end())return false;controller=it->controller.snapshot();playback=it->playback.state();return true;}
  bool restore_character_animation(std::uint64_t id,const mtb::sprites::AnimationControllerState& controller,const mtb::sprites::PlaybackState& playback){if(!open_)return false;auto it=std::find_if(character_animations_.begin(),character_animations_.end(),[id](const auto& item){return item.binding.id==id;});if(it==character_animations_.end())return false;auto next_controller=it->controller;auto next_playback=it->playback;if(!next_controller.restore(controller)||!next_playback.restore(playback))return false;it->controller=next_controller;it->playback=next_playback;return true;}
  bool bind_character_animation(std::uint64_t character_id,std::uint64_t asset_id,mtb::sprites::CharacterAnimationSlot slot,const mtb::sprites::Atlas& atlas){if(!open_)return false;auto it=std::find_if(character_animations_.begin(),character_animations_.end(),[character_id](const auto& item){return item.binding.id==character_id;});if(it==character_animations_.end())return false;auto next=it->animations;if(!mtb::sprites::bind_imported_character_animation(assets_,setup_.engine,asset_id,slot,atlas,next))return false;it->animations=next;return true;}
