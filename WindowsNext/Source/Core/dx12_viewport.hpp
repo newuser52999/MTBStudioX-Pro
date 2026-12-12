@@ -70,6 +70,24 @@ public:
   if(monitor&&idle&&readback_&&frequency_){void* raw=nullptr;D3D12_RANGE range{0,16};if(SUCCEEDED(readback_->Map(0,&range,&raw))){const auto* t=static_cast<const UINT64*>(raw);if(t[1]>=t[0])gpu_ms_=1000.0*double(t[1]-t[0])/double(frequency_);D3D12_RANGE written{0,0};readback_->Unmap(0,&written);}}
   failed_=FAILED(hr)||!idle;return !failed_;
  }
+ bool resize(Dx12Device& d,UINT width,UINT height){
+  if(!active()||!d.active())return false;
+  if(!width||!height)return true;
+  const auto current=buffers_[0]?buffers_[0]->GetDesc():D3D12_RESOURCE_DESC{};
+  if(current.Width==width&&current.Height==height)return true;
+  if(!fence_.wait_idle(d)){failed_=true;return false;}
+  for(auto& buffer:buffers_)buffer.Reset();
+  if(FAILED(chain_->ResizeBuffers(2,width,height,DXGI_FORMAT_UNKNOWN,0))){failed_=true;return false;}
+  for(UINT i=0;i<2;++i){
+   if(FAILED(chain_->GetBuffer(i,IID_PPV_ARGS(buffers_[i].GetAddressOf())))){failed_=true;return false;}
+  }
+  auto handle=rtv_->GetCPUDescriptorHandleForHeapStart();
+  for(auto& buffer:buffers_){
+   d.device()->CreateRenderTargetView(buffer.Get(),nullptr,handle);
+   handle.ptr+=stride_;
+  }
+  gpu_ms_=-1;failed_=false;return true;
+ }
  // Caller must ensure GPU work has completed before releasing buffers.
  double gpu_ms()const{return gpu_ms_;}
  void stop(){timestamps_.Reset();readback_.Reset();frequency_=0;gpu_ms_=-1;fence_.stop();list_.Reset();allocator_.Reset();rtv_.Reset();for(auto& b:buffers_)b.Reset();chain_.Reset();}
