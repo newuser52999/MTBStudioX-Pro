@@ -15,6 +15,7 @@
 #include <istream>
 #include <ostream>
 #include <cstdint>
+#include <cstdio>
 #include <vector>
 #include <utility>
 
@@ -34,6 +35,7 @@ class HybridEngine {
  audio::GameplayAudioEvents gameplay_audio_{&audio_events_};
  std::array<audio::DecodedWav,static_cast<std::size_t>(audio::SoundEvent::Count)> audio_assets_{};
  std::vector<float> audio_render_buffer_;
+ std::filesystem::path audio_asset_root_;
  settings::Preferences preferences_{};
  bool graphics_started_=false;
  bool renderer_started_=false;
@@ -113,6 +115,7 @@ public:
   const auto& owned=audio_assets_[event_index];
   if(!audio_events_.bind(engine,event,{owned.samples.data(),owned.samples.size()/owned.format.channels,
                                       owned.format.sample_rate,owned.format.channels},gain))return false;
+  audio_asset_root_=asset_root;
   return true;
  }
  bool restore_audio_bindings(const std::filesystem::path& asset_root){
@@ -138,6 +141,7 @@ public:
       {owned.samples.data(),owned.samples.size()/owned.format.channels,owned.format.sample_rate,owned.format.channels},
       binding.gain))return false;
   }
+  audio_asset_root_=asset_root;
   return true;
  }
  audio::AudioVoiceHandle play_sound_event(audio::SpecialistAudioEngine engine,audio::SoundEvent event,float gain=1.0f,float pan=0.0f){
@@ -173,11 +177,26 @@ public:
   return sim_make::save_project(out,project_);
  }
  bool load_project(std::istream& in) {
-  if(asset_imports_.busy())return false;
-  return sim_make::load_project(in,project_);
+  if(asset_imports_.busy()||!sim_make::load_project(in,project_))return false;
+  audio_mixer_.stop_all();audio_events_.clear();audio_assets_={};audio_asset_root_.clear();
+  return true;
  }
  bool save_project_file(const std::filesystem::path& path,unsigned backups=3)const {
-  if(asset_imports_.busy())return false;
+  if(asset_imports_.busy()||path.empty())return false;
+  std::error_code ec;
+  const auto target_root=path.parent_path();
+  for(const auto& binding:project_.audio_bindings().records()){
+   const auto* record=project_.assets().find(binding.asset_id);
+   if(!record)return false;
+   const auto relative=std::filesystem::path(record->relative_source);
+   const auto target=target_root/relative;
+   const auto source=audio_asset_root_.empty()?target:audio_asset_root_/relative;
+   if(source==target)continue;
+   if(!std::filesystem::exists(source,ec)||ec)return false;
+   std::filesystem::create_directories(target.parent_path(),ec);if(ec)return false;
+   std::filesystem::copy_file(source,target,std::filesystem::copy_options::overwrite_existing,ec);
+   if(ec)return false;
+  }
   return sim_make::save_project_file(path,project_,backups);
  }
  bool load_project_file(const std::filesystem::path& path,
@@ -191,8 +210,9 @@ public:
  bool physics_running()const{return physics_started_;}
 
  bool create_project(const sim_make::ProjectSetup& setup) {
-  if(asset_imports_.busy())return false;
-  return project_.create(setup);
+  if(asset_imports_.busy()||!project_.create(setup))return false;
+  audio_mixer_.stop_all();audio_events_.clear();audio_assets_={};audio_asset_root_.clear();
+  return true;
  }
  bool select_specialist_engine(sim_make::EngineId id) {
   if(!project_.open()||asset_imports_.busy())return false;
