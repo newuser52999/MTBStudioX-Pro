@@ -2,6 +2,7 @@
 #include <chrono>
 #include <thread>
 #include <stdexcept>
+#include <sstream>
 int main(){
  using namespace mtb;
  hybrid::HybridEngine host;
@@ -37,5 +38,12 @@ int main(){
  sim_make::AssetRecord duplicate=hero;
  if(pipeline.start(project,duplicate,[]{return hybrid::DecodedAsset<std::vector<std::uint8_t>>{{9},""};}))return 8;
  if(project.assets().count(setup.engine)!=2)return 9;
+ std::stringstream saved;
+ if(!host.save_project(saved))return 10;
+ hybrid::HybridEngine restored;
+ if(!restored.load_project(saved)||!restored.project().open()||
+    restored.project().assets().count(setup.engine)!=2||
+    restored.project().assets().find(41)->state!=sim_make::AssetState::Imported||
+    restored.project().assets().find(43)->state!=sim_make::AssetState::Failed)return 11;
  return 0;
 }
