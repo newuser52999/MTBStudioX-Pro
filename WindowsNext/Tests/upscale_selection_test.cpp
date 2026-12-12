@@ -1,0 +1,2 @@
+#include "../Source/Core/upscale_selection.hpp"
+int main(){using namespace mtb;using namespace mtb::settings;using namespace mtb::upscale;auto m=catalogue();Request r;r.id="mtb-lsr-native";m[0].installed=m[0].ready=true;auto a=select_upscaler(m,r,Compute::NPU,true);if(a.device!=Compute::CPU||a.result.status!=Status::Ready)return 1;if(select_upscaler(m,r,Compute::NPU,false).result.status!=Status::Incompatible)return 2;return 0;}
