@@ -31,3 +31,14 @@ Integration rules:
   native decoders are actually integrated and tested.
 
 Upstream: https://github.com/videolan/vlc
+
+## Audio asset import
+The built-in importer in `Source/Core/audio_asset_importer.hpp` accepts supported
+WAV assets, decodes them through the native WAV decoder, and records sample rate,
+channel count, frame count, duration, source name, PCM/Float32 encoding, and a
+stable FNV-1a 64-bit content identifier. The identifier is for repeatable asset
+identity and cache lookup only; it is not cryptographic and must not be used for
+security decisions. Import is bounded by a caller-provided decoded-sample limit.
+Unsupported formats are reported explicitly rather than silently routed to a
+different decoder. FLAC, Vorbis, MP3, and AAC remain unavailable in the native
+registry until their decoders are integrated and tested.
