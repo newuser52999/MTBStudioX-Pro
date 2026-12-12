@@ -540,6 +540,12 @@ if(BUILD_TESTING)
  add_test(NAME sprite_animation_binding_test COMMAND sprite_animation_binding_test)
 endif()
 
+)
+if(BUILD_TESTING)
+ add_executable(sprite_character_set_test Tests/sprite_character_set_test.cpp)
+ add_test(NAME sprite_character_set_test COMMAND sprite_character_set_test)
+endif()
+
 # Keep assertion-based regression checks enabled in Release builds.
 if(BUILD_TESTING)
  foreach(t settings_test backend_registry_test engine_services_test upscale_selection_test cpu_upscale_test upscale_runtime_test parallax_camera_test parallax_rig_test image_fit_test sprite_animation_controller_test sprite_animation_binding_test sprite_character_set_test)
@@ -549,8 +555,4 @@ if(BUILD_TESTING)
    target_compile_options(${t} PRIVATE -UNDEBUG)
   endif()
  endforeach()
-endif()
-if(BUILD_TESTING)
- add_executable(sprite_character_set_test Tests/sprite_character_set_test.cpp)
- add_test(NAME sprite_character_set_test COMMAND sprite_character_set_test)
-endif()
+endif(
