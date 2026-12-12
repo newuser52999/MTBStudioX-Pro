@@ -19,8 +19,9 @@ int main(){
  r=router.play("https://media.example.test/video.mp4",true);
  if(!r.played||r.provider!=ProviderKind::LibVlc||r.used_fallback||vlc.plays!=1)return 5;
  vlc.accept=false;
+ const auto stops_before_fallback=vlc.stops;
  r=router.play("music.wav");
- if(!r.played||!r.used_fallback||r.provider!=ProviderKind::Native||native.plays!=2)return 6;
+ if(!r.played||!r.used_fallback||r.provider!=ProviderKind::Native||native.plays!=2||vlc.stops!=stops_before_fallback+1)return 6;
  router.set_fallback_enabled(false);
  r=router.play("broken.wav");
  if(r.played||r.used_fallback||native.plays!=2)return 7;
