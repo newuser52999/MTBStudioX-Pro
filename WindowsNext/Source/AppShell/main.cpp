@@ -5,6 +5,7 @@
 static mtb::NpuStatus npu_status=mtb::NpuStatus::Unknown;
 #include "../Core/dx12_viewport.hpp"
 #include "../Core/dx12_image_preview.hpp"
+#include "../Core/dx12_character_preview.hpp"
 #include "../Core/dx12_resize_pipeline.hpp"
 #include "../Core/dx12_resize_resources.hpp"
 #include "../Core/dx12_resize_transfer.hpp"
@@ -58,6 +59,11 @@ static HWND resolution_control=nullptr,width_control=nullptr,height_control=null
 static constexpr unsigned sizes[][2]={{1280,720},{1920,1080},{2560,1440},{3840,2160},{7680,4320},{10240,5760},{11520,6480}};
 static mtb::Dx12Viewport viewport;
 static mtb::sprites::ImagePreview gpu_preview;
+static mtb::sprites::CharacterPreview character_preview;
+static mtb::sprites::Atlas preview_atlas;
+static mtb::scene2d::Scene character_scene;
+static std::vector<mtb::sprites::CharacterAnimation> preview_characters;
+static bool character_mode=false;
 static mtb::Dx12ResizePipeline resize_pipeline;
 static HWND viewport_window=nullptr;
 static bool frame_ok=false;
@@ -187,6 +193,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  refresh_status();
  CreateWindowW(L"STATIC",L"Graphics selection applies on restart; other engines pending.",WS_CHILD|WS_VISIBLE,20,190,380,35,w,nullptr,nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Ray tracing status",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,410,195,190,26,w,reinterpret_cast<HMENU>(110),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Character preview",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,20,285,200,26,w,reinterpret_cast<HMENU>(112),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Retry renderer",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,440,285,160,26,w,reinterpret_cast<HMENU>(111),nullptr,nullptr);
  image_preview=CreateWindowW(L"MTBImagePreview",L"",WS_CHILD|WS_VISIBLE|WS_BORDER,20,745,580,180,w,nullptr,GetModuleHandleW(nullptr),nullptr);
  resolution_control=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,705,180,220,w,reinterpret_cast<HMENU>(106),nullptr,nullptr);
@@ -202,13 +209,27 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Import image",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,280,665,150,28,w,reinterpret_cast<HMENU>(105),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Test selected upscaler",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,20,665,240,28,w,reinterpret_cast<HMENU>(104),nullptr,nullptr);
  return 0;}
+ if(m==WM_COMMAND&&LOWORD(a)==112&&HIWORD(a)==BN_CLICKED){
+  character_mode=false;
+  if(IsDlgButtonChecked(w,112)==BST_CHECKED){
+   if(!frame_ok||resizing||imported_image.pixels.empty()){CheckDlgButton(w,112,BST_UNCHECKED);return 0;}
+   character_preview.reset_after_fence();
+   preview_atlas={imported_image.width,imported_image.height,1,{{0,0,imported_image.width,imported_image.height,100,0}}};
+   character_scene={};preview_characters.clear();
+   mtb::sprites::AnimationSet set{&preview_atlas,&preview_atlas,&preview_atlas,&preview_atlas};
+   preview_characters.push_back({{1,nullptr,0,0},set});
+   if(character_scene.add({1,{20,20,200,200},0.5})&&character_preview.start(dx12,1)&&character_preview.add_texture(viewport,dx12,1,imported_image))character_mode=true;
+   else {CheckDlgButton(w,112,BST_UNCHECKED);if(!viewport.frame_ready())frame_ok=false;}
+  }
+  return 0;
+ }
  if(m==WM_COMMAND&&LOWORD(a)==111&&HIWORD(a)==BN_CLICKED){
  if(resizing){MessageBoxW(w,L"Wait for image processing to finish.",L"Renderer recovery",MB_OK);return 0;}
  if(dx12.device()&&SUCCEEDED(dx12.health())){
   MessageBoxW(w,L"Device still healthy. Restart the application if preview has stopped.",L"Renderer recovery",MB_OK);return 0;
  }
  KillTimer(w,1);frame_ok=false;
- gpu_preview.reset();viewport.stop();resize_pipeline.stop();
+ character_mode=false;CheckDlgButton(w,112,BST_UNCHECKED);character_preview.reset_after_fence();gpu_preview.reset();viewport.stop();resize_pipeline.stop();
  if(!engines.graphics().deactivate()){refresh_status();MessageBoxW(w,L"Renderer shutdown failed.",L"Renderer recovery",MB_OK);return 0;}
  engines.select_graphics(preferences.graphics);
  if(dx12.active()){
@@ -307,7 +328,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  {Microsoft::WRL::ComPtr<IWICImagingFactory> factory;
  if(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory))))ok=mtb::load_image(factory.Get(),path,imported_image);}
  CoUninitialize();
- if(ok){if(frame_ok)gpu_preview.reset();resized_image={};processed_thumb={};make_thumb(imported_image,original_thumb);InvalidateRect(image_preview,nullptr,TRUE);}
+ if(ok){character_mode=false;CheckDlgButton(w,112,BST_UNCHECKED);if(frame_ok){character_preview.reset_after_fence();gpu_preview.reset();}resized_image={};processed_thumb={};make_thumb(imported_image,original_thumb);InvalidateRect(image_preview,nullptr,TRUE);}
  auto msg=ok?L"Imported "+std::to_wstring(imported_image.width)+L" x "+std::to_wstring(imported_image.height):std::wstring(L"Image import failed; previous image preserved.");
  MessageBoxW(w,msg.c_str(),L"Import image",MB_OK|(ok?MB_ICONINFORMATION:MB_ICONERROR));return 0;
  }
@@ -355,7 +376,8 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
   if(IsIconic(w)){frames=0;fps=0;sample_start=std::chrono::steady_clock::now();cpu_monitor.reset();return 0;}
   auto start=std::chrono::steady_clock::now();
   RECT preview_rect{};GetClientRect(viewport_window,&preview_rect);
-  frame_ok=gpu_preview.frame(viewport,dx12,imported_image,UINT(preview_rect.right),UINT(preview_rect.bottom),monitoring);
+  if(character_mode){frame_ok=mtb::sprites::update_characters(preview_characters,16)&&character_preview.frame(viewport,dx12,character_scene,preview_characters,{{1,1,preview_atlas.width,preview_atlas.height}},preview_rect.right,preview_rect.bottom,monitoring);}
+  else frame_ok=gpu_preview.frame(viewport,dx12,imported_image,UINT(preview_rect.right),UINT(preview_rect.bottom),monitoring);
   auto end=std::chrono::steady_clock::now();
   frame_ms=std::chrono::duration<double,std::milli>(end-start).count();
   if(!frame_ok){KillTimer(w,1);fps=0;frames=0;cpu_monitor.reset();refresh_status();return 0;}
@@ -397,7 +419,7 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  if(m==WM_DESTROY){
  KillTimer(w,1);
- if(frame_ok||!dx12.active())gpu_preview.reset();
+ if(frame_ok||!dx12.active()){character_preview.reset_after_fence();gpu_preview.reset();}
  viewport.stop();
  resize_pipeline.stop();
  engines.shutdown();
