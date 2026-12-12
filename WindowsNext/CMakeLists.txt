@@ -42,7 +42,7 @@ endif()
 
 if(BUILD_TESTING)
  add_executable(upscale_runtime_test Tests/upscale_runtime_test.cpp)
- add_test(NAME upscale_runtime_test COMMAND upscale_runtime_test)
+ add_test(NAME upscale_runtime_test COMMAND upscale_runtime_test parallax_camera_test parallax_rig_test image_fit_test)
 endif()
 
 # Keep assertion-based regression checks enabled in Release builds.
@@ -261,4 +261,8 @@ endif()
 if(BUILD_TESTING)
  add_executable(parallax_camera_test Tests/parallax_camera_test.cpp)
  add_test(NAME parallax_camera_test COMMAND parallax_camera_test)
+ add_executable(parallax_rig_test Tests/parallax_rig_test.cpp)
+ add_test(NAME parallax_rig_test COMMAND parallax_rig_test)
+ add_executable(image_fit_test Tests/image_fit_test.cpp)
+ add_test(NAME image_fit_test COMMAND image_fit_test)
 endif()
