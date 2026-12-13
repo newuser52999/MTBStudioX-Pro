@@ -3,7 +3,10 @@ on:
   workflow_dispatch:
   push:
     branches:
+      - main
       - windows-build-fix
+      - module-integration
+      - '*-development'
     paths:
       - 'WindowsNext/**'
       - '.github/workflows/windows-next.yml'
