@@ -1,5 +1,7 @@
 #ifdef _WIN32
 #include "../Source/Core/windows_timeline_video_sink.hpp"
+#include "../Source/Core/windows_video_preview.hpp"
+#include <chrono>
 #include <iostream>
 static int native_preview_test(){
  using namespace mtb;
@@ -26,6 +28,31 @@ static int native_preview_test(){
  if(!image.pixels.empty()||video.present(10,0))return 56;
  if(!video.open({10,1,750})||!video.present(10,750)||!color(8,1))return 57;
  video.close(10);
+ // The UI may issue a burst of seeks while a previous decode is in flight.
+ media::WindowsVideoPreview worker;
+ media::WindowsVideoPreview::Result result;
+ const auto wait_frame=[&]{
+  const auto limit=std::chrono::steady_clock::now()+std::chrono::seconds(10);
+  while(std::chrono::steady_clock::now()<limit){
+   if(worker.take(result))return true;
+   std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  return false;
+ };
+ if(worker.request("relative.mp4",10,0,0))return 58;
+ for(unsigned i=0;i<100;++i)if(!worker.request(file,10,i,0))return 59;
+ if(!worker.request(file,10,700,1)||!wait_frame()||!result.ok||
+    result.source_ms!=700||result.clip_id!=10)return 60;
+ image=std::move(result.frame);
+ if(!color(8,1))return 61;
+ if(!worker.request(file,10,800,1))return 62;
+ worker.reset();
+ if(worker.take(result))return 63;
+ if(!worker.request(file.parent_path()/"missing.mp4",11,0,2)||
+    !wait_frame()||result.ok||result.clip_id!=11)return 64;
+ if(!worker.request(file,12,100,3)||!wait_frame()||!result.ok||result.clip_id!=12)return 65;
+ image=std::move(result.frame);
+ if(!color(8,0)||!color(56,2))return 66;
  return 0;
 }
 #endif

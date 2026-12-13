@@ -31,3 +31,7 @@ The Windows adapter is in `WindowsNext/Source/Core/windows_timeline_video_sink.h
 - Check pause, backward seek, repeated playback, missing media, project replacement and real audio/video alignment. These viewport checks remain open even if the decoder test passes.
 
 Claude's integrated source through 35b1555 includes editor persistence, a stage play window and timeline audio controls. Pending checks above include interactive Windows validation.
+
+### Single viewport option
+
+For the Windows UI a simpler alternative to managing a worker and a sink is `mtb::media::WindowsVideoPreview` in `windows_video_preview.hpp`. Construct one on demand. It owns a thread and initializes COM and Media Foundation there. On each tick submit the selected active video clip with `request(validated_absolute_path, clip.id, clip.source_in_ms + clock.position_ms() - clip.start_ms, clock.seek_revision())`. Poll `take(result)` on the UI thread. A true return supplies a result. Check `result.ok` before uploading `result.frame`, which owns its RGBA pixels. On a failed result, clear the old frame and tell the user. Call `reset()` on project changes and when leaving preview. Destroy the worker outside window teardown callbacks that need immediate return. Use one approach per viewport to avoid decoding twice.
