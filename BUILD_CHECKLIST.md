@@ -63,3 +63,7 @@ The streaming WAV reader now rejects truncated files and duplicate data chunks. 
 ## Settings and panel integration through 4a6787e
 
 The atomic_file helper reserves a separate staging directory per save. It preserves existing .tmp files for manual recovery and skips occupied staging slots. The new policy supersedes the prior stale-file cleanup expectation. Tests cover overlapping writes and cleanup after errors. Both atomic_file_test and panel_layout_test passed locally with address and undefined behavior sanitizers. The panel arrangement model still needs visible UI verification.
+
+## AudioSR companion
+
+See [AudioSR setup and import](integrations/AudioSR/README.md). The optional launcher produces a separate WAV for Import WAV sound. FFmpeg adapter tests with simulated inference passed, and the C++ decoder accepted a matching PCM16 fixture. Windows setup and real model inference still need verification.
