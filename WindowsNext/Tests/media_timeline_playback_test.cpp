@@ -25,6 +25,8 @@ int main(){
  if(clock.position_ms()!=5000||clock.playing()||!clock.active_clips().empty())return 10;
  if(clock.seek(5001)||clock.position_ms()!=5000)return 11;
  clock.stop();if(clock.position_ms()!=0||clock.playing())return 12;
+ if(!clock.play()||!clock.seek(5000)||clock.playing()||clock.previewing())return 30;
+ if(!clock.seek(0)||!clock.previewing()||clock.playing())return 31;
  clock.bind(nullptr);if(clock.play()||!clock.active_clips().empty())return 13;
  ProjectTimeline source;
  source.clips=timeline;

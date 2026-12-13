@@ -1,4 +1,5 @@
 #ifdef _WIN32
+#include "timeline_av_check.hpp"
 #include "../Source/Core/windows_timeline_video_sink.hpp"
 #include "../Source/Core/windows_video_preview.hpp"
 #include "../Source/AppShell/windows_timeline_media_source.hpp"
@@ -54,6 +55,10 @@ static int native_preview_test(){
  if(!color(8,0)||!color(56,2))return 72;
  viewport.clear();
  if(viewport.showing()||source.seek_video(1,50))return 73;
+ if(!check_timeline_av(viewport,[&](unsigned ms){
+  image=viewport.frame();
+  return viewport.showing_video()&&viewport.drift_ms()==ms%100&&color(8,ms>=500?1:0);
+ }))return 77;
  // The UI may issue a burst of seeks while a previous decode is in flight.
  media::WindowsVideoPreview worker;
  media::WindowsVideoPreview::Result result;

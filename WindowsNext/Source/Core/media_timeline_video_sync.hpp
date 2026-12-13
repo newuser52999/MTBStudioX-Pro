@@ -10,6 +10,7 @@ struct MediaVideoCommand {
 class MediaVideoSink {
 public:
  virtual ~MediaVideoSink()=default;
+ virtual bool supports_paused_preview()const{return false;}
  virtual bool open(const MediaVideoCommand& command)=0;
  virtual bool seek(std::uint64_t clip_id,std::uint64_t source_position_ms)=0;
  // Returning false invalidates this clip until it is closed and reopened.
@@ -27,7 +28,7 @@ public:
   std::unordered_map<std::uint64_t,MediaVideoCommand> desired;
   const auto timeline_position=playback.position_ms();
   const bool discontinuity=playback.seek_revision()!=last_seek_revision_;
-  if(playback.playing()){
+  if((playback.playing()||(playback.previewing()&&sink.supports_paused_preview()))){
    for(const auto* clip:playback.active_clips()){
     if(!clip||clip->kind!=MediaClipKind::Video||!clip->asset_id)continue;
     desired.emplace(clip->id,MediaVideoCommand{clip->id,clip->asset_id,clip->source_in_ms+(timeline_position-clip->start_ms)});

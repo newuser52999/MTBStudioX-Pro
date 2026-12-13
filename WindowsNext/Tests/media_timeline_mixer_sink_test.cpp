@@ -59,5 +59,14 @@ int main(){
  sink.stop_all();
  // An extreme source offset must not wrap around to the first sample.
  if(sink.start({88,77,std::uint64_t{1}<<61})||mixer.active_voices())return 23;
+ // 1 ms at 8 kHz ends after eight frames, even inside a larger output block.
+ if(!sink.start({89,77,100,101}))return 24;
+ float block[32]{};
+ if(!mixer.mix(block,16,8000,2)||mixer.active_voices())return 25;
+ for(unsigned i=0;i<32;++i)if(block[i]!=(i<16?0.25f:0.0f))return 26;
+ sink.stop_all();
+ if(!sink.start({90,77,50,180})||!mixer.mix(block,8,8000,2))return 27;
+ if(sink.behind(90,111)||!sink.behind(90,112)||sink.behind(90,49))return 28;
+ sink.stop_all();
  return 0;
 }

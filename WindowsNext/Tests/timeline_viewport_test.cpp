@@ -1,3 +1,4 @@
+#include "timeline_av_check.hpp"
 #include "../Source/AppShell/timeline_viewport.hpp"
 #include <cassert>
 #include <cstdint>
@@ -58,8 +59,11 @@ int main(){
   return images.update(clock,viewport)&&video_ok;
  };
 
+ assert(check_timeline_av(viewport,[&](unsigned ms){
+  return viewport.showing_video()&&viewport.drift_ms()==ms%40;
+ }));
  // Nothing shows while the clock is stopped.
- assert(update()&&!viewport.showing()&&viewport.revision()==0);
+ assert(update()&&!viewport.showing());
 
  // Playing: the video clip owns the viewport even though a still is active too.
  assert(clock.play()&&update());
@@ -82,6 +86,12 @@ int main(){
  // Between stills nothing shows; the later still then shows on its own.
  assert(clock.seek(2200)&&update()&&!viewport.showing());
  assert(clock.seek(2600)&&update()&&viewport.showing()&&viewport.frame().pixels[0]==3);
+
+ clock.pause();
+ assert(update()&&viewport.showing()&&!viewport.showing_video());
+ assert(clock.seek(300)&&update()&&viewport.showing_video());
+ assert(clock.seek(2600)&&update()&&!viewport.showing_video()&&viewport.showing());
+ assert(clock.play()&&update());
 
  // A still is loaded once while it stays on screen.
  const auto loads=source.image_loads;

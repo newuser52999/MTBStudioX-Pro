@@ -56,6 +56,17 @@ public:
  AudioVoiceHandle play(AudioClipView clip,AudioBus bus=AudioBus::Effects,float gain=1.0f,float pan=0.0f,bool loop=false){
   return play_from(clip,0,bus,gain,pan,loop);
  }
+ // Next source frame, relative to the start of a stream or absolute
+ // for a decoded clip. Read only on the thread that owns mix().
+ bool cursor(AudioVoiceHandle h,std::uint64_t& frames,unsigned& rate)const{
+  if(!h.valid()||h.slot>=voices_.size())return false;
+  const auto& v=voices_[h.slot];
+  if(!v.active||v.generation!=h.generation)return false;
+  rate=v.stream?v.stream_rate:v.clip.sample_rate;
+  frames=v.position;
+  if(v.stream&&v.stream_has_frame)--frames;
+  return true;
+ }
  bool stop(AudioVoiceHandle h){
   if(!h.valid()||h.slot>=voices_.size())return false;
   auto& v=voices_[h.slot];if(!v.active||v.generation!=h.generation)return false;
@@ -96,6 +107,7 @@ public:
       const auto state=v.stream->pop_frame(v.stream_left,v.stream_right);
       if(state==StreamRead::End){v.active=false;v.stream=nullptr;break;}
       if(state==StreamRead::Underflow)break;
+      ++v.position;
       if(v.phase>=output_rate)v.phase-=output_rate;
       else v.stream_has_frame=true;
      }
@@ -110,6 +122,7 @@ public:
       // Consume skipped frames even at the end of an output block.
       while(v.phase>=output_rate && v.stream->available_frames()){
        if(v.stream->pop_frame(v.stream_left,v.stream_right)!=StreamRead::Frame)break;
+       ++v.position;
        v.phase-=output_rate;
       }
      }

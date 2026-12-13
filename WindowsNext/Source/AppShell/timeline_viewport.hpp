@@ -41,6 +41,7 @@ public:
  explicit TimelineViewport(TimelineMediaSource* source=nullptr):source_(source){}
  void set_source(TimelineMediaSource* source){clear();source_=source;}
 
+ bool supports_paused_preview()const override{return true;}
  // Video clips.
  bool open(const sim_make::MediaVideoCommand& command)override{
   if(!source_||!command.clip_id||!command.asset_id||!source_->open_video(command.asset_id))return false;

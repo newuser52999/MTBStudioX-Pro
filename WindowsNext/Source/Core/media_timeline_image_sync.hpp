@@ -10,6 +10,7 @@ struct MediaImageCommand {
 class MediaImageSink {
 public:
  virtual ~MediaImageSink()=default;
+ virtual bool supports_paused_preview()const{return false;}
  virtual bool show(const MediaImageCommand& command)=0;
  virtual void hide(std::uint64_t clip_id)noexcept=0;
 };
@@ -20,7 +21,7 @@ class MediaTimelineImageSync {
 public:
  bool update(const MediaTimelinePlayback& playback,MediaImageSink& sink){
   std::map<std::uint64_t,MediaImageCommand> desired;
-  if(playback.playing()&&playback.timeline()){
+  if((playback.playing()||(playback.previewing()&&sink.supports_paused_preview()))&&playback.timeline()){
    for(const auto* clip:playback.active_clips())
     if(clip&&clip->kind==MediaClipKind::Image&&clip->asset_id)desired.emplace(clip->id,MediaImageCommand{clip->id,clip->asset_id,clip->track_id});
   }

@@ -13,6 +13,7 @@ public:
  virtual ~MediaAudioSink()=default;
  virtual bool start(const MediaAudioCommand& command)=0;
  virtual bool seek(std::uint64_t clip_id,std::uint64_t source_position_ms)=0;
+ virtual bool behind(std::uint64_t,std::uint64_t)const{return false;}
  virtual void stop(std::uint64_t clip_id)noexcept=0;
 };
 // Bridges the shared playhead to an audio backend. It schedules only audio
@@ -47,7 +48,8 @@ public:
    }else{
     const auto elapsed=timeline_position>=last_timeline_position_ms_?timeline_position-last_timeline_position_ms_:0;
     const auto expected=found->second.source_position_ms+elapsed;
-    if((discontinuity||expected!=item.second.source_position_ms)&&!sink.seek(item.first,item.second.source_position_ms)){
+    if((discontinuity||expected!=item.second.source_position_ms||
+        sink.behind(item.first,item.second.source_position_ms))&&!sink.seek(item.first,item.second.source_position_ms)){
      // A failed seek may have destroyed the voice. Restart at the next playhead update.
      sink.stop(item.first);ok=false;
     }else next_active.emplace(item.first,item.second);
