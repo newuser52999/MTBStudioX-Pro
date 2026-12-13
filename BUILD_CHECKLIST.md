@@ -47,3 +47,7 @@ For video import, call `mtb::media::probe_timeline_video(file, info)` on a COM-i
 ## Stage editing and audio verification
 
 The integrated Windows build at bf1b294 passed 149 regression and 52 smoke tests, including video metadata and end-of-stream handling. The audio mixer now applies master bus volume to clips and streams alike. The editor changes through Claude's 8bf2479 add object editing. The expanded hybrid_asset_pipeline_test checks those editor operations through Save As, fallback from a damaged autosave and asset recovery. Verify the actual stage controls on Windows before release.
+
+The integrated build at 9822207 passed 150 Windows regression tests and 53 smoke tests, including pre-play validation after recovery. Claude's next update through 0017fda passed the four focused portable sanitizer tests for engine services, transport economy, fighting input and team elimination before Windows verification.
+
+A local two-thread simulated mixer run at 48 kHz with 480-frame callbacks and the default 16,384-frame queue delivered all 34,560,000 stereo frames over 12 minutes with no underruns. A separate 20-minute run with a 4,096-frame queue and smaller producer writes delivered 57,600,000 frames in order but inserted silence during 12,181 empty frame reads. These runs exercised the buffer and mixer without a hardware audio device.
