@@ -7,6 +7,8 @@
 #include "../Core/controller_profiles.hpp"
 #include "../Core/fighting_stage_runtime.hpp"
 #include "autosave.hpp"
+#include "stage_play_window.hpp"
+#include "timeline_audio.hpp"
 #include "../Core/sim_make_engine_registry.hpp"
 #include "../Core/hybrid_project_session.hpp"
 #include "../Core/hybrid_engine.hpp"
@@ -14,6 +16,7 @@
 #include "../Core/fighting_animation_config.hpp"
 #include "../Core/fighting_roster_config.hpp"
 #include "../Core/stage_config.hpp"
+#include "../Core/stage_editor_document.hpp"
 #include "../Core/stage_package.hpp"
 #include "../Core/stage_zip.hpp"
 #include "../Core/asset_decode_queue.hpp"
@@ -131,6 +134,7 @@ static HWND viewport_window=nullptr;
 static bool frame_ok=false;
 static mtb::Dx12Device dx12;
 static mtb::hybrid::HybridEngine hybrid_engine;
+static mtb::app::TimelineAudio timeline_audio(hybrid_engine.audio_mixer()); // destroyed before the mixer
 static mtb::audio::WindowsWasapiBackend wasapi_audio_backend;
 static HWND audio_device_control=nullptr;
 static HWND audio_event_control=nullptr;
@@ -149,6 +153,48 @@ static bool confirm_recovery_replacement(HWND owner,const wchar_t* action) {
   L"Choose Cancel to keep working or use Save Project first.";
  return MessageBoxW(owner,message.c_str(),L"Replace recovered project?",
                     MB_OKCANCEL|MB_DEFBUTTON2|MB_ICONWARNING)==IDOK;
+}
+static bool load_stage_image(const std::wstring& path,mtb::RgbaImage& image){
+ if(!std::filesystem::path(path).is_absolute())return false;
+ bool ok=false;
+ if(SUCCEEDED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED))){
+  {Microsoft::WRL::ComPtr<IWICImagingFactory> factory;
+   if(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory))))ok=mtb::load_image(factory.Get(),path.c_str(),image);}
+  CoUninitialize();
+ }
+ return ok;
+}
+// The stage view is the set of preview textures for stage_config. Clearing it
+// leaves the stage itself in place.
+static void clear_stage_view(){
+ if(character_mode&&frame_ok)for(unsigned slot=0;slot<64;++slot)if(stage_slots[slot])character_preview.remove_texture(viewport,dx12,15+slot);
+ stage_background={};stage_layers=0;stage_slots={};
+}
+// Loads every layer not yet shown; returns how many could not be shown.
+static unsigned show_stage_view(){
+ if(!character_mode||!frame_ok)return 0;
+ unsigned failures=0;
+ for(unsigned slot=0;slot<64;++slot){
+  const auto& entry=stage_config.layers[slot];
+  if(entry.path.empty()||stage_slots[slot])continue;
+  mtb::RgbaImage image;const auto id=15+slot;
+  const bool added=load_stage_image(entry.path,image)&&character_preview.add_texture(viewport,dx12,id,image);
+  if(added&&stage_background.add({{id,entry.depth,entry.x,entry.y,entry.visible},id,image.width,image.height})){stage_slots[slot]=true;++stage_layers;}
+  else{if(added)character_preview.remove_texture(viewport,dx12,id);++failures;}
+ }
+ return failures;
+}
+static void reset_stage_document(){clear_stage_view();stage_config={};stage_camera={};stage_zoom=1;}
+// Replaces the editor stage with the one in the project that has just loaded.
+static bool adopt_project_stage(){
+ reset_stage_document();
+ const bool resolved=mtb::stage::read_project_stage(hybrid_project_session,active_project_file,stage_config);
+ stage_camera={stage_config.camera_x,stage_config.camera_y};stage_zoom=stage_config.zoom;
+ return show_stage_view()==0&&resolved;
+}
+// Copies the editor stage into the project before it is written beside project_file.
+static bool sync_project_stage(const std::filesystem::path& project_file){
+ return mtb::stage::store_editor_stage(stage_config,stage_camera.x,stage_camera.y,stage_zoom,project_file,hybrid_project_session);
 }
 static bool restore_project_image_preview(){
  if(active_project_file.empty()||!hybrid_project_session.open())return false;
@@ -324,6 +370,25 @@ static void refresh_calibration(HWND w){
  SetDlgItemInt(w,138,static_cast<UINT>(controller_profiles[p].mapping.trigger_threshold*100+0.5),FALSE);
  CheckDlgButton(w,139,controller_profiles[p].mapping.invert_y?BST_CHECKED:BST_UNCHECKED);
 }
+static bool load_timeline_clip(std::uint64_t id,mtb::audio::DecodedWav& decoded){
+ const auto* asset=hybrid_project_session.assets().find(id);
+ if(!asset||asset->kind!=mtb::sim_make::AssetKind::Audio||asset->state!=mtb::sim_make::AssetState::Imported||active_project_file.empty())return false;
+ std::ifstream in(active_project_file.parent_path()/std::filesystem::u8path(asset->relative_source),std::ios::binary|std::ios::ate);
+ if(!in)return false;
+ const auto length=in.tellg();
+ if(length<12||length>static_cast<std::streamoff>(128ull*1024ull*1024ull))return false;
+ std::vector<std::uint8_t> bytes(static_cast<std::size_t>(length));in.seekg(0);
+ if(!in.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(bytes.size())))return false;
+ auto imported=mtb::audio::AudioAssetImporter::import_bytes(asset->relative_source,bytes);
+ if(!imported||imported.asset.metadata.channels>2)return false;
+ decoded=std::move(imported.asset.decoded);return true;
+}
+static void update_timeline_audio(){
+ static bool reported=false;
+ const bool ok=timeline_audio.update(hybrid_project_session.media_timeline(),hybrid_project_session.media_playback(),load_timeline_clip);
+ if(!ok&&!reported&&status_label)SetWindowTextW(status_label,L"Some timeline audio could not be played.");
+ reported=!ok;
+}
 static void refresh_timeline(HWND w){
  const auto& clock=hybrid_project_session.media_playback();
  const auto active=clock.active_clips();
@@ -348,12 +413,12 @@ static void refresh_timeline(HWND w){
 
 static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  static int scroll_y=0;
- if(m==WM_SIZE){RECT rc{};GetClientRect(w,&rc);SCROLLINFO si{sizeof(si),SIF_RANGE|SIF_PAGE|SIF_POS,0,2370,static_cast<UINT>((std::max)(0L,rc.bottom)),scroll_y,0};SetScrollInfo(w,SB_VERT,&si,TRUE);si.fMask=SIF_POS;GetScrollInfo(w,SB_VERT,&si);if(si.nPos!=scroll_y){ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;}return 0;}
+ if(m==WM_SIZE){RECT rc{};GetClientRect(w,&rc);SCROLLINFO si{sizeof(si),SIF_RANGE|SIF_PAGE|SIF_POS,0,2390,static_cast<UINT>((std::max)(0L,rc.bottom)),scroll_y,0};SetScrollInfo(w,SB_VERT,&si,TRUE);si.fMask=SIF_POS;GetScrollInfo(w,SB_VERT,&si);if(si.nPos!=scroll_y){ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;}return 0;}
  if(m==WM_VSCROLL&&b==0){SCROLLINFO si{sizeof(si),SIF_ALL};if(!GetScrollInfo(w,SB_VERT,&si))return 0;int pos=scroll_y;switch(LOWORD(a)){case SB_LINEUP:pos-=30;break;case SB_LINEDOWN:pos+=30;break;case SB_PAGEUP:pos-=int(si.nPage);break;case SB_PAGEDOWN:pos+=int(si.nPage);break;case SB_THUMBTRACK:case SB_THUMBPOSITION:pos=si.nTrackPos;break;case SB_TOP:pos=0;break;case SB_BOTTOM:pos=si.nMax;break;default:return 0;}si.fMask=SIF_POS;si.nPos=pos;SetScrollInfo(w,SB_VERT,&si,TRUE);GetScrollInfo(w,SB_VERT,&si);ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;return 0;}
  if(m==WM_MOUSEWHEEL){int delta=GET_WHEEL_DELTA_WPARAM(a);for(int i=0;i<std::abs(delta)/WHEEL_DELTA;++i)SendMessageW(w,WM_VSCROLL,delta>0?SB_LINEUP:SB_LINEDOWN,0);return 0;}
 
  if(m==WM_CREATE){
- CreateWindowW(L"STATIC",L"Timeline preview (timing and subtitles only)",WS_CHILD|WS_VISIBLE,20,2190,540,22,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Timeline preview (audio, timing and subtitles)",WS_CHILD|WS_VISIBLE,20,2190,540,22,w,nullptr,nullptr,nullptr);
  const auto timeline_button=[w](int id,const wchar_t* label,int x,int width){
   CreateWindowW(L"BUTTON",label,WS_CHILD|WS_VISIBLE|WS_TABSTOP,x,2220,width,26,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),nullptr,nullptr);
  };
@@ -364,6 +429,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  timeline_button(254,L"Seek (ms)",430,130);
  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,2255,540,22,w,reinterpret_cast<HMENU>(255),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,2280,540,65,w,reinterpret_cast<HMENU>(256),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Add selected audio to timeline",WS_CHILD|WS_VISIBLE,20,2350,270,24,w,reinterpret_cast<HMENU>(257),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Remove last timeline clip",WS_CHILD|WS_VISIBLE,300,2350,260,24,w,reinterpret_cast<HMENU>(258),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Shared project asset browser",WS_CHILD|WS_VISIBLE,20,1730,550,22,w,nullptr,nullptr,nullptr);
  CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,20,1755,195,24,w,reinterpret_cast<HMENU>(230),nullptr,nullptr);
  HWND asset_kind_filter=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,225,1755,120,220,w,reinterpret_cast<HMENU>(240),nullptr,nullptr);
@@ -385,6 +452,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Next",WS_CHILD|WS_VISIBLE,120,1940,90,24,w,reinterpret_cast<HMENU>(243),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Search to refresh assets",WS_CHILD|WS_VISIBLE,220,1940,340,24,w,reinterpret_cast<HMENU>(233),nullptr,nullptr);
  asset_thumbnail_window=CreateWindowW(L"MTBImagePreview",L"",WS_CHILD|WS_VISIBLE|WS_BORDER,20,1970,540,105,w,nullptr,GetModuleHandleW(nullptr),nullptr);
+ CreateWindowW(L"BUTTON",L"Play test level",WS_CHILD|WS_VISIBLE,280,1690,220,24,w,reinterpret_cast<HMENU>(260),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Export stage ZIP",WS_CHILD|WS_VISIBLE,20,1690,220,24,w,reinterpret_cast<HMENU>(199),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Export portable stage",WS_CHILD|WS_VISIBLE,280,1660,220,24,w,reinterpret_cast<HMENU>(198),nullptr,nullptr);
 
@@ -637,7 +705,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   unsigned removed=0,skipped=0;
   for(const auto index:selected){
    const auto id=SendMessageW(list,LB_GETITEMDATA,index,0);
-   if(id!=LB_ERR&&hybrid_engine.remove_project_asset(static_cast<std::uint64_t>(id)))++removed;else ++skipped;
+   if(id!=LB_ERR&&(timeline_audio.stop(),hybrid_engine.remove_project_asset(static_cast<std::uint64_t>(id))))++removed;else ++skipped;
   }
   SendMessageW(w,WM_COMMAND,MAKEWPARAM(231,BN_CLICKED),0);
   const auto status=std::to_wstring(removed)+L" deleted; "+std::to_wstring(skipped)+L" skipped (referenced or unavailable).";
@@ -648,6 +716,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   if(index==LB_ERR){SetDlgItemTextW(w,235,L"Select an asset first.");return 0;}
   const auto id=SendMessageW(list,LB_GETITEMDATA,index,0);
   if(id==LB_ERR||MessageBoxW(w,L"Delete this asset and its project file? Audio assets bound to sound events cannot be deleted.",L"Delete project asset",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES)return 0;
+  timeline_audio.stop();
   if(!hybrid_engine.remove_project_asset(static_cast<std::uint64_t>(id))){
    SetDlgItemTextW(w,235,L"Asset not deleted: it may be referenced, pending, or outside the project folder.");return 0;
   }
@@ -803,7 +872,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     return 0;
    }
    sim_make_engines.select(setup.engine);
-   active_project_file.clear();recovered_unsaved=false;refresh_timeline(w);
+   active_project_file.clear();recovered_unsaved=false;refresh_timeline(w);reset_stage_document();timeline_audio.reset();
    const wchar_t* names[]={L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"SIM MAKE"};
    const std::wstring title=L"MTBStudioX Pro - Hybrid Engine - "+std::wstring(names[selected]);
    SetWindowTextW(w,title.c_str());
@@ -819,7 +888,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    dialog.lpstrDefExt=L"mtbx";dialog.Flags=OFN_OVERWRITEPROMPT|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST;
    if(!GetSaveFileNameW(&dialog))return 0;
    std::filesystem::path target(file);
-   if(!hybrid_engine.save_project_file(target,mtb::app::project_backups)){
+   if(!sync_project_stage(target)||!hybrid_engine.save_project_file(target,mtb::app::project_backups)){
     MessageBoxW(w,L"Project save failed. The previous project file was preserved.",L"Hybrid Engine",MB_OK|MB_ICONERROR);return 0;
    }
    active_project_file=target;recovered_unsaved=false;
@@ -841,9 +910,10 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   if(recovery.empty()){
    MessageBoxW(w,L"No valid recovery checkpoint was found. The current project remains unchanged.",L"Hybrid Engine",MB_OK|MB_ICONWARNING);return 0;
   }
-  recovered_unsaved=true;refresh_timeline(w);
+  recovered_unsaved=true;refresh_timeline(w);timeline_audio.reset();
   hybrid_engine.set_project_asset_root(recovery.parent_path());
   const bool preview_restored=restore_project_image_preview();
+  const bool stage_restored=adopt_project_stage();
   const auto& setup=hybrid_engine.project().setup();
   sim_make_engines.select(setup.engine);
   SendMessageW(sim_make_engine_control,CB_SETCURSEL,static_cast<int>(setup.engine),0);
@@ -858,7 +928,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   SetWindowTextW(w,(std::wstring(L"MTBStudioX Pro - Hybrid Engine - ")+names[static_cast<unsigned>(setup.engine)]).c_str());
   if(status_label){
    const auto message=L"Restored "+recovery.filename().wstring()+
-    (preview_restored?L" with image preview.":L" without image preview.")+L" Autosave paused. Use Save Project to keep it.";
+    (preview_restored?L" with image preview.":L" without image preview.")+L" Autosave paused. Use Save Project to keep it."+(stage_restored?L"":L" Some stage images could not be shown.");
    SetWindowTextW(status_label,message.c_str());
   }
   return 0;
@@ -886,10 +956,11 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
      MessageBoxW(w,L"No usable manual backup was found. The current project remains unchanged.",L"Hybrid Engine",MB_OK|MB_ICONERROR);return 0;
     }
    }
-   recovered_unsaved=!restored_backup.empty();refresh_timeline(w);
+   recovered_unsaved=!restored_backup.empty();refresh_timeline(w);timeline_audio.reset();
    active_project_file=source;
    hybrid_engine.set_project_asset_root(source.parent_path());
    const bool preview_restored=restore_project_image_preview();
+  const bool stage_restored=adopt_project_stage();
    const auto& setup=hybrid_engine.project().setup();
    sim_make_engines.select(setup.engine);
    SendMessageW(sim_make_engine_control,CB_SETCURSEL,static_cast<int>(setup.engine),0);
@@ -903,9 +974,10 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    const wchar_t* names[]={L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"SIM MAKE"};
    SetWindowTextW(w,(std::wstring(L"MTBStudioX Pro - Hybrid Engine - ")+names[static_cast<unsigned>(setup.engine)]).c_str());
    if(status_label&&recovered_unsaved){
-    const auto message=L"Restored "+restored_backup.filename().wstring()+L". Autosave paused. Use Save Project to keep it.";
+    const auto message=L"Restored "+restored_backup.filename().wstring()+L". Autosave paused. Use Save Project to keep it."+(stage_restored?L"":L" Some stage images could not be shown.");
     SetWindowTextW(status_label,message.c_str());
-   }else if(status_label)SetWindowTextW(status_label,preview_restored?L"Project loaded. Imported image preview restored.":L"Project loaded. No imported background image was available to preview.");
+   }else if(status_label&&!stage_restored)SetWindowTextW(status_label,L"Project loaded. Some stage images could not be shown; their settings are kept.");
+   else if(status_label)SetWindowTextW(status_label,preview_restored?L"Project loaded. Imported image preview restored.":L"Project loaded. No imported background image was available to preview.");
    return 0;
   }
   if(m==WM_COMMAND&&LOWORD(a)==171&&HIWORD(a)==BN_CLICKED){
@@ -939,6 +1011,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   }
   const auto relative_source=std::string(".assets/audio/")+std::to_string(asset_id)+".wav";
   const auto logical_name=std::string("Audio Event ")+std::to_string(selected);
+  timeline_audio.stop();
   if(hybrid_engine.import_sound_event(target,static_cast<mtb::audio::SoundEvent>(selected),bytes,
       active_project_file.parent_path(),relative_source,logical_name,asset_id)){
    if(status_label)SetWindowTextW(status_label,L"WAV copied into project assets and bound to this sound event. Save the project to keep the assignment.");
@@ -1018,14 +1091,15 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   character_mode=false;
   if(IsDlgButtonChecked(w,112)==BST_CHECKED){
    if(!frame_ok||resizing||imported_image.pixels.empty()){CheckDlgButton(w,112,BST_UNCHECKED);return 0;}
-   opponent_loaded=false;stage_background={};stage_layers=0;stage_slots={};stage_config={};stage_camera={};stage_zoom=1;roster_loaded={};roster_attempted={};++roster_generation;fighter_clips_ready={};character_preview.reset_after_fence();
+   opponent_loaded=false;stage_background={};stage_layers=0;stage_slots={};roster_loaded={};roster_attempted={};++roster_generation;fighter_clips_ready={};character_preview.reset_after_fence();
    BOOL c_ok=FALSE,r_ok=FALSE,t_ok=FALSE;
    const UINT columns=GetDlgItemInt(w,113,&c_ok,FALSE),rows=GetDlgItemInt(w,114,&r_ok,FALSE),duration=GetDlgItemInt(w,115,&t_ok,FALSE);
    if(!c_ok||!r_ok||!t_ok||!mtb::sprites::directional_grid_atlas(imported_image.width,imported_image.height,columns,rows,duration,character_facings,preview_atlas)){CheckDlgButton(w,112,BST_UNCHECKED);MessageBoxW(w,L"Enter a valid sprite grid and frame duration. Image dimensions must divide evenly.",L"Character preview",MB_OK);return 0;}
    character_scene={};preview_characters.clear();
    mtb::sprites::AnimationSet set{&preview_atlas,&preview_atlas,&preview_atlas,&preview_atlas};
    preview_characters.push_back({{1,nullptr,selected_character_facing,0},set});preview_characters.back().facing=selected_character_facing;preview_characters.back().playback.set_speed(character_speed);preview_characters.back().playback.set_loop(character_loop);character_playing=true;character_tick=std::chrono::steady_clock::now();
-   if(character_scene.add({1,{20,20,200.0*preview_atlas.frames[0].width/(std::max)(preview_atlas.frames[0].width,preview_atlas.frames[0].height),200.0*preview_atlas.frames[0].height/(std::max)(preview_atlas.frames[0].width,preview_atlas.frames[0].height)},0.5})&&character_preview.start(dx12,79)&&character_preview.add_texture(viewport,dx12,1,imported_image)){character_mode=true;fighter_clips_ready[0]=fighter_clips[0].configure(preview_atlas,fighter_config[0]);fighter_clips_ready[1]=fighter_clips[1].configure(preview_atlas,fighter_config[1]);fighting_animations.clear();}
+   if(character_scene.add({1,{20,20,200.0*preview_atlas.frames[0].width/(std::max)(preview_atlas.frames[0].width,preview_atlas.frames[0].height),200.0*preview_atlas.frames[0].height/(std::max)(preview_atlas.frames[0].width,preview_atlas.frames[0].height)},0.5})&&character_preview.start(dx12,79)&&character_preview.add_texture(viewport,dx12,1,imported_image)){character_mode=true;fighter_clips_ready[0]=fighter_clips[0].configure(preview_atlas,fighter_config[0]);fighter_clips_ready[1]=fighter_clips[1].configure(preview_atlas,fighter_config[1]);fighting_animations.clear();
+    if(show_stage_view())MessageBoxW(w,L"Some stage images could not be shown. Their settings are kept.",L"Stage",MB_OK|MB_ICONWARNING);}
    else {CheckDlgButton(w,112,BST_UNCHECKED);if(!viewport.frame_ready())frame_ok=false;}
   }
   return 0;
@@ -1036,7 +1110,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   MessageBoxW(w,L"Device still healthy. Restart the application if preview has stopped.",L"Renderer recovery",MB_OK);return 0;
  }
  KillTimer(w,1);frame_ok=false;
- character_mode=false;CheckDlgButton(w,112,BST_UNCHECKED);opponent_loaded=false;stage_background={};stage_layers=0;stage_slots={};stage_config={};stage_camera={};stage_zoom=1;roster_loaded={};roster_attempted={};++roster_generation;fighter_clips_ready={};character_preview.reset_after_fence();gpu_preview.reset();viewport.stop();resize_pipeline.stop();
+ character_mode=false;CheckDlgButton(w,112,BST_UNCHECKED);opponent_loaded=false;stage_background={};stage_layers=0;stage_slots={};roster_loaded={};roster_attempted={};++roster_generation;fighter_clips_ready={};character_preview.reset_after_fence();gpu_preview.reset();viewport.stop();resize_pipeline.stop();
  const auto activation=hybrid_engine.change_graphics(preferences.graphics);
  if(activation!=mtb::Activation::Active&&activation!=mtb::Activation::AlreadyActive){
   refresh_status();MessageBoxW(w,L"Selected graphics API could not be activated.",L"Renderer recovery",MB_OK|MB_ICONWARNING);return 0;
@@ -1150,7 +1224,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  MessageBoxW(w,L"Stage save failed.",L"Stage",MB_OK|MB_ICONWARNING);return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==197&&HIWORD(a)==BN_CLICKED){
- if(!character_mode||!frame_ok||stage_layers){MessageBoxW(w,L"Start an empty character preview before loading a stage.",L"Stage",MB_OK);return 0;}
+ if(!character_mode||!frame_ok){MessageBoxW(w,L"Start a character preview before loading a stage.",L"Stage",MB_OK);return 0;}
+  if(mtb::stage::has_layers(stage_config)&&MessageBoxW(w,L"Replace the current stage?",L"Stage",MB_OKCANCEL|MB_DEFBUTTON2|MB_ICONWARNING)!=IDOK)return 0;
  wchar_t stage_file[32768]{};OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=w;dialog.lpstrFile=stage_file;dialog.nMaxFile=32768;dialog.lpstrFilter=L"MTB Stage\0*.mtbStage\0All files\0*.*\0";dialog.Flags=OFN_FILEMUSTEXIST|OFN_NOCHANGEDIR;if(!GetOpenFileNameW(&dialog))return 0;
  mtb::stage::StageConfig next;bool loaded=false;
  try{auto p=config_path();if(!p.empty()){std::wifstream in{std::filesystem::path(stage_file)};in.imbue(std::locale(std::locale::classic(),new std::codecvt_utf8_utf16<wchar_t>));loaded=mtb::stage::load_config(in,next);}}catch(...){}
@@ -1159,17 +1234,16 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  if(!loaded){MessageBoxW(w,L"Stage configuration could not be loaded.",L"Stage",MB_OK|MB_ICONWARNING);return 0;}
  for(auto& layer:next.layers)if(!layer.path.empty()){auto asset=std::filesystem::path(layer.path);if(asset.is_relative())layer.path=(std::filesystem::path(stage_file).parent_path()/asset).lexically_normal().wstring();}
- unsigned failures=0;
- for(unsigned slot=0;slot<64;++slot){const auto& entry=next.layers[slot];if(entry.path.empty())continue;
- mtb::RgbaImage image;bool ok=false;HRESULT hr=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
- if(SUCCEEDED(hr)){{Microsoft::WRL::ComPtr<IWICImagingFactory> factory;if(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory))))ok=mtb::load_image(factory.Get(),entry.path.c_str(),image);}CoUninitialize();}
- auto id=15+slot;if(ok&&character_preview.add_texture(viewport,dx12,id,image)&&stage_background.add({{id,entry.depth,entry.x,entry.y,entry.visible},id,image.width,image.height})){stage_slots[slot]=true;++stage_layers;stage_config.layers[slot]=entry;}else ++failures;
- }
- stage_camera={next.camera_x,next.camera_y};stage_zoom=next.zoom;
- if(failures)MessageBoxW(w,L"Some stage assets could not be restored.",L"Stage",MB_OK|MB_ICONWARNING);return 0;
- }
+  clear_stage_view();stage_config=next;stage_camera={next.camera_x,next.camera_y};stage_zoom=next.zoom;
+  if(show_stage_view())MessageBoxW(w,L"Some stage assets could not be restored.",L"Stage",MB_OK|MB_ICONWARNING);return 0;
+  }
  if(m==WM_COMMAND&&(LOWORD(a)==194||LOWORD(a)==195)&&HIWORD(a)==BN_CLICKED){
- BOOL valid=FALSE;unsigned layer=GetDlgItemInt(w,189,&valid,FALSE);if(!valid||!layer||layer>64||!stage_slots[layer-1])return 0;
+ BOOL valid=FALSE;unsigned layer=GetDlgItemInt(w,189,&valid,FALSE);if(!valid||!layer||layer>64||stage_config.layers[layer-1].path.empty())return 0;
+  if(!stage_slots[layer-1]){
+   if(LOWORD(a)==195)stage_config.layers[layer-1]={};
+   else MessageBoxW(w,L"Enable character preview to edit this stage layer.",L"Stage",MB_OK|MB_ICONINFORMATION);
+   return 0;
+  }
  bool ok=false;if(LOWORD(a)==195){if(character_preview.remove_texture(viewport,dx12,14+layer)){ok=stage_background.remove(14+layer);if(ok){stage_slots[layer-1]=false;stage_config.layers[layer-1]={};--stage_layers;}}}
  else{BOOL d=FALSE,x=FALSE,y=FALSE;unsigned depth=GetDlgItemInt(w,190,&d,FALSE);int px=static_cast<int>(GetDlgItemInt(w,191,&x,TRUE)),py=static_cast<int>(GetDlgItemInt(w,192,&y,TRUE));if(d&&x&&y&&depth<=100){bool visible=IsDlgButtonChecked(w,193)==BST_CHECKED;ok=stage_background.edit(14+layer,depth/100.0,px,py,visible);if(ok){auto& l=stage_config.layers[layer-1];l.depth=depth/100.0;l.x=px;l.y=py;l.visible=visible;}}}
  if(!ok)MessageBoxW(w,L"Invalid or removed stage layer.",L"Stage",MB_OK|MB_ICONWARNING);return 0;
@@ -1177,13 +1251,17 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_COMMAND&&LOWORD(a)>=182&&LOWORD(a)<=188&&HIWORD(a)==BN_CLICKED){
  switch(LOWORD(a)){case 182:stage_camera.x-=32;break;case 183:stage_camera.x+=32;break;case 184:stage_camera.y-=32;break;case 185:stage_camera.y+=32;break;case 186:stage_zoom=(std::min)(8.0,stage_zoom*1.25);break;case 187:stage_zoom=(std::max)(0.1,stage_zoom/1.25);break;case 188:stage_camera={};stage_zoom=1;break;}return 0;
  }
+ if(m==WM_COMMAND&&LOWORD(a)==260&&HIWORD(a)==BN_CLICKED){
+  if(!mtb::app::stage_play_window::open(GetModuleHandleW(nullptr)))MessageBoxW(w,L"The test level could not be opened.",L"Stage",MB_OK|MB_ICONWARNING);
+  return 0;
+ }
  if(m==WM_COMMAND&&LOWORD(a)==180&&HIWORD(a)==BN_CLICKED){
  if(!character_mode||!frame_ok||stage_layers>=64)return 0;
  BOOL valid_depth=FALSE;unsigned depth=GetDlgItemInt(w,181,&valid_depth,FALSE);if(!valid_depth||depth>100)return 0;
  wchar_t file[32768]{};OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=w;dialog.lpstrFile=file;dialog.nMaxFile=32768;dialog.Flags=OFN_FILEMUSTEXIST|OFN_NOCHANGEDIR;if(!GetOpenFileNameW(&dialog))return 0;
  mtb::RgbaImage image;bool ok=false;HRESULT hr=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
  if(SUCCEEDED(hr)){{Microsoft::WRL::ComPtr<IWICImagingFactory> factory;if(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory))))ok=mtb::load_image(factory.Get(),file,image);}CoUninitialize();}
- unsigned slot=0;while(slot<64&&stage_slots[slot])++slot;if(slot==64)return 0;auto id=15+slot;
+ const unsigned slot=mtb::stage::free_layer_slot(stage_config);if(slot==64)return 0;auto id=15+slot;
  const bool texture_added=ok&&character_preview.add_texture(viewport,dx12,id,image);
  const bool layer_added=texture_added&&stage_background.add({{id,depth/100.0,0,0,true},id,image.width,image.height});
  if(layer_added){stage_slots[slot]=true;stage_config.layers[slot]={file,depth/100.0,0,0,true};++stage_layers;}
@@ -1230,7 +1308,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  {Microsoft::WRL::ComPtr<IWICImagingFactory> factory;
  if(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory))))ok=mtb::load_image(factory.Get(),path,imported_image);}
  CoUninitialize();
- if(ok){character_mode=false;CheckDlgButton(w,112,BST_UNCHECKED);if(frame_ok){opponent_loaded=false;stage_background={};stage_layers=0;stage_slots={};stage_config={};stage_camera={};stage_zoom=1;roster_loaded={};roster_attempted={};++roster_generation;fighter_clips_ready={};character_preview.reset_after_fence();gpu_preview.reset();}resized_image={};processed_thumb={};make_thumb(imported_image,original_thumb);InvalidateRect(image_preview,nullptr,TRUE);}
+ if(ok){character_mode=false;CheckDlgButton(w,112,BST_UNCHECKED);if(frame_ok){opponent_loaded=false;stage_background={};stage_layers=0;stage_slots={};roster_loaded={};roster_attempted={};++roster_generation;fighter_clips_ready={};character_preview.reset_after_fence();gpu_preview.reset();}resized_image={};processed_thumb={};make_thumb(imported_image,original_thumb);InvalidateRect(image_preview,nullptr,TRUE);}
  auto msg=ok?L"Imported "+std::to_wstring(imported_image.width)+L" x "+std::to_wstring(imported_image.height):std::wstring(L"Image import failed; previous image preserved.");
  MessageBoxW(w,msg.c_str(),L"Import image",MB_OK|(ok?MB_ICONINFORMATION:MB_ICONERROR));return 0;
  }
@@ -1367,12 +1445,43 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   }
   timeline_tick=GetTickCount64();
   refresh_timeline(w);
+  update_timeline_audio();
+  return 0;
+ }
+ if(m==WM_COMMAND&&LOWORD(a)==257&&HIWORD(a)==BN_CLICKED){
+  const auto list=GetDlgItem(w,232);
+  int selected=-1;
+  const auto count=SendMessageW(list,LB_GETSELITEMS,1,reinterpret_cast<LPARAM>(&selected));
+  const auto id=count==1?SendMessageW(list,LB_GETITEMDATA,selected,0):LB_ERR;
+  mtb::audio::DecodedWav decoded;
+  if(id==LB_ERR||!load_timeline_clip(static_cast<std::uint64_t>(id),decoded)||!decoded.format.channels||!decoded.format.sample_rate){
+   SetDlgItemTextW(w,235,L"Save the project, then select an imported audio asset.");return 0;
+  }
+  const auto& timeline=hybrid_project_session.media_timeline();
+  mtb::sim_make::MediaTimelineClip clip;
+  clip.id=1;while(timeline.find(clip.id))++clip.id;
+  clip.track_id=1;clip.asset_id=static_cast<std::uint64_t>(id);clip.kind=mtb::sim_make::MediaClipKind::Audio;
+  clip.start_ms=hybrid_project_session.media_playback().duration_ms();
+  clip.duration_ms=(std::max<std::uint64_t>)(1,static_cast<std::uint64_t>(decoded.samples.size()/decoded.format.channels)*1000/decoded.format.sample_rate);
+  SetDlgItemTextW(w,235,hybrid_project_session.add_media_clip(clip)?L"Audio added to the end of the timeline. Save project.":L"The clip could not be added to the timeline.");
+  refresh_timeline(w);
+  return 0;
+ }
+ if(m==WM_COMMAND&&LOWORD(a)==258&&HIWORD(a)==BN_CLICKED){
+  const mtb::sim_make::MediaTimelineClip* last=nullptr;
+  for(const auto& clip:hybrid_project_session.media_timeline().clips())if(!last||clip.end_ms()>=last->end_ms())last=&clip;
+  if(!last){SetDlgItemTextW(w,235,L"The timeline is empty.");return 0;}
+  if(!hybrid_project_session.remove_media_clip(last->id))return 0;
+  auto& clock=hybrid_project_session.media_playback();
+  if(clock.position_ms()>=clock.duration_ms())clock.stop();
+  update_timeline_audio();refresh_timeline(w);
+  SetDlgItemTextW(w,235,L"Last timeline clip removed. Save project.");
   return 0;
  }
  if(m==WM_TIMER&&a==4){
   if(!recovered_unsaved&&!active_project_file.empty()&&hybrid_engine.project().open()){
    const auto recovery=mtb::app::autosave_path(active_project_file);
-   if(!hybrid_engine.save_project_file(recovery,mtb::app::autosave_backups)&&status_label)
+   if((!sync_project_stage(active_project_file)||!hybrid_engine.save_project_file(recovery,mtb::app::autosave_backups))&&status_label)
     SetWindowTextW(status_label,L"Autosave checkpoint failed; the last project file and backups remain intact.");
   }
   return 0;
@@ -1385,6 +1494,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     playhead.advance(now-timeline_tick);
     timeline_tick=now;
     refresh_timeline(w);
+    update_timeline_audio();
    }
   }
   if(hybrid_engine.asset_imports().busy()){
@@ -1397,7 +1507,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
 
   if(hybrid_engine.audio().status()==mtb::audio::AudioStatus::Running &&
      !hybrid_engine.render_audio_block()){
-   hybrid_engine.audio().stop();
+   timeline_audio.stop();hybrid_engine.audio().stop();
    SendMessageW(audio_device_control,CB_SETCURSEL,static_cast<WPARAM>(-1),0);
    SetWindowTextW(status_label,L"Audio output stopped. Select an output device to reconnect.");
   }
@@ -1557,7 +1667,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==170&&HIWORD(a)==CBN_SELCHANGE){
-  hybrid_engine.audio().stop();
+  timeline_audio.stop();hybrid_engine.audio().stop();
   const auto devices=hybrid_engine.audio().devices();
   const int selected=static_cast<int>(SendMessageW(audio_device_control,CB_GETCURSEL,0,0));
   if(selected>=0&&static_cast<std::size_t>(selected)<devices.size()){
@@ -1623,12 +1733,13 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  for(auto& session:custom_sessions)session.disconnect(custom_bridge);custom_bridge.enable(false);
  if(custom_registered){RAWINPUTDEVICE rid{0xff00,1,RIDEV_REMOVE,nullptr};RegisterRawInputDevices(&rid,1,sizeof(rid));}
  KillTimer(w,1);
- if(frame_ok||!dx12.active()){opponent_loaded=false;stage_background={};stage_layers=0;stage_slots={};stage_config={};stage_camera={};stage_zoom=1;roster_loaded={};roster_attempted={};++roster_generation;fighter_clips_ready={};character_preview.reset_after_fence();gpu_preview.reset();}
+ if(frame_ok||!dx12.active()){opponent_loaded=false;stage_background={};stage_layers=0;stage_slots={};roster_loaded={};roster_attempted={};++roster_generation;fighter_clips_ready={};character_preview.reset_after_fence();gpu_preview.reset();}
  viewport.stop();
  resize_pipeline.stop();
- if(!recovered_unsaved&&!active_project_file.empty()&&!hybrid_engine.save_project_file(active_project_file,mtb::app::project_backups))
+ if(!recovered_unsaved&&!active_project_file.empty()&&(!sync_project_stage(active_project_file)||!hybrid_engine.save_project_file(active_project_file,mtb::app::project_backups)))
   MessageBoxW(w,L"Automatic project save failed. The last saved project and backups were left intact.",L"Hybrid Engine",MB_OK|MB_ICONWARNING);
- hybrid_engine.shutdown();
+ timeline_audio.reset();
+  hybrid_engine.shutdown();
  try {auto p=config_path();if(!p.empty()){std::filesystem::create_directories(p.parent_path());auto tmp=p;tmp+=L".tmp";std::ofstream out(tmp);bool ok=mtb::settings::save(out,preferences);out.close();if(ok&&out)MoveFileExW(tmp.c_str(),p.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);}}catch(...){}
  PostQuitMessage(0);return 0;}return DefWindowProcW(w,m,a,b);
 }
