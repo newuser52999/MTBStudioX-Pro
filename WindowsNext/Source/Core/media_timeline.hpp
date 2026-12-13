@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include <utility>
 
 namespace mtb::sim_make {
 enum class MediaClipKind : std::uint8_t { Video, Audio, Image, Subtitle };
@@ -17,6 +18,26 @@ struct MediaTimelineClip {
 class MediaTimeline {
  static constexpr std::uint64_t max_duration_ms=24ull*60ull*60ull*1000ull;
  std::vector<MediaTimelineClip> clips_;
+ static bool earlier(const MediaTimelineClip& a,const MediaTimelineClip& b){
+  if(a.start_ms!=b.start_ms)return a.start_ms<b.start_ms;
+  if(a.track_id!=b.track_id)return a.track_id<b.track_id;
+  return a.id<b.id;
+ }
+ // Saved projects already arrive in playback order. Insert only the new
+ // element instead of sorting all previously loaded clips again.
+ void insert_ordered(MediaTimelineClip clip){
+  if(clips_.empty()||earlier(clips_.back(),clip)){
+   clips_.push_back(std::move(clip));
+   return;
+  }
+  auto slot=std::lower_bound(clips_.begin(),clips_.end(),clip,earlier);
+  clips_.insert(slot,std::move(clip));
+ }
+ void replace(std::vector<MediaTimelineClip>::iterator it,MediaTimelineClip clip){
+  if(it->start_ms==clip.start_ms){*it=std::move(clip);return;}
+  clips_.erase(it);
+  insert_ordered(std::move(clip));
+ }
  bool valid(const MediaTimelineClip& c,const AssetCatalog& assets)const{
   if(!c.id||!c.track_id||!c.duration_ms||c.duration_ms>max_duration_ms||
      c.start_ms>max_duration_ms-c.duration_ms||c.source_in_ms>max_duration_ms-c.duration_ms||
@@ -36,10 +57,7 @@ public:
  }
  bool add(const MediaTimelineClip& clip,const AssetCatalog& assets){
   if(clips_.size()>=10000||!valid(clip,assets)||find(clip.id))return false;
-  clips_.push_back(clip);
-  std::stable_sort(clips_.begin(),clips_.end(),[](const auto& a,const auto& b){
-   return a.start_ms==b.start_ms?(a.track_id==b.track_id?a.id<b.id:a.track_id<b.track_id):a.start_ms<b.start_ms;
-  });
+  insert_ordered(clip);
   return true;
  }
  bool move(std::uint64_t id,std::uint64_t new_start_ms,const AssetCatalog& assets){
@@ -47,10 +65,7 @@ public:
   if(it==clips_.end())return false;
   auto candidate=*it;candidate.start_ms=new_start_ms;
   if(!valid(candidate,assets))return false;
-  *it=std::move(candidate);
-  std::stable_sort(clips_.begin(),clips_.end(),[](const auto& a,const auto& b){
-   return a.start_ms==b.start_ms?(a.track_id==b.track_id?a.id<b.id:a.track_id<b.track_id):a.start_ms<b.start_ms;
-  });
+  replace(it,std::move(candidate));
   return true;
  }
  bool trim(std::uint64_t id,std::uint64_t new_start_ms,std::uint64_t new_source_in_ms,
@@ -60,10 +75,7 @@ public:
   auto candidate=*it;candidate.start_ms=new_start_ms;
   candidate.source_in_ms=new_source_in_ms;candidate.duration_ms=new_duration_ms;
   if(!valid(candidate,assets))return false;
-  *it=std::move(candidate);
-  std::stable_sort(clips_.begin(),clips_.end(),[](const auto& a,const auto& b){
-   return a.start_ms==b.start_ms?(a.track_id==b.track_id?a.id<b.id:a.track_id<b.track_id):a.start_ms<b.start_ms;
-  });
+  replace(it,std::move(candidate));
   return true;
  }
  bool split(std::uint64_t id,std::uint64_t split_at_ms,std::uint64_t right_clip_id,
@@ -77,10 +89,11 @@ public:
   right.id=right_clip_id;right.start_ms=split_at_ms;
   right.source_in_ms+=offset;right.duration_ms-=offset;
   if(!valid(left,assets)||!valid(right,assets))return false;
-  *it=std::move(left);clips_.push_back(std::move(right));
-  std::stable_sort(clips_.begin(),clips_.end(),[](const auto& a,const auto& b){
-   return a.start_ms==b.start_ms?(a.track_id==b.track_id?a.id<b.id:a.track_id<b.track_id):a.start_ms<b.start_ms;
-  });
+  // The right half always sorts after the original. Commit the shorter
+  // duration only after insertion succeeds, using an index across reallocation.
+  const auto index=static_cast<std::size_t>(it-clips_.begin());
+  insert_ordered(std::move(right));
+  clips_[index].duration_ms=offset;
   return true;
  }
  bool remove(std::uint64_t id){
