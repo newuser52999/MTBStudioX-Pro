@@ -2,6 +2,7 @@
 // Original, offline-first parallax scene configuration for MTBStudioX Pro.
 // Reference ideas only. Does not incorporate PortalInk or parallax-maker source.
 #include <algorithm>
+#include <cstddef>
 #include <cmath>
 #include <cstdint>
 #include <vector>
@@ -49,9 +50,10 @@ public:
      zoom<=0||zoom>100)return false;
   for(const auto& layer:layers_)if(layer.id==id&&layer.enabled){
    // Depth 0 = stationary background; depth 1 = foreground camera tracking.
-   result={zoom*(layer.offset_x-camera.x*layer.depth),
+   const Position next={zoom*(layer.offset_x-camera.x*layer.depth),
            zoom*(layer.offset_y-camera.y*layer.depth)};
-   return std::isfinite(result.x)&&std::isfinite(result.y);
+   if(!std::isfinite(next.x)||!std::isfinite(next.y))return false;
+   result=next;return true;
   }
   return false;
  }

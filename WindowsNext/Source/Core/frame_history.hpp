@@ -25,6 +25,6 @@ public:
   return sorted[rank?rank-1:0];
  }
  struct Stats{std::size_t count=0;double min_ms=0,max_ms=0,mean_ms=0;};
- Stats stats()const{Stats s;s.count=count_;if(!count_)return s;s.min_ms=s.max_ms=values_[0];for(std::size_t i=0;i<count_;++i){double v=values_[i];if(v<s.min_ms)s.min_ms=v;if(v>s.max_ms)s.max_ms=v;s.mean_ms+=v;}s.mean_ms/=count_;return s;}
+ Stats stats()const{Stats s;s.count=count_;if(!count_)return s;s.min_ms=s.max_ms=values_[0];for(std::size_t i=0;i<count_;++i){double v=values_[i];if(v<s.min_ms)s.min_ms=v;if(v>s.max_ms)s.max_ms=v;s.mean_ms+=(v-s.mean_ms)/static_cast<double>(i+1);}return s;}
 };
 }

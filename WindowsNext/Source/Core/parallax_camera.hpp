@@ -13,7 +13,7 @@ struct Camera {
   zoom=value;return true;
  }
  bool zoom_at(double value,double anchor_x,double anchor_y,double min=0.1,double max=8.0){
-  if(!std::isfinite(anchor_x)||!std::isfinite(anchor_y)||!std::isfinite(value)||value<min||value>max||!std::isfinite(zoom)||zoom<=0)return false;
+  if(!std::isfinite(anchor_x)||!std::isfinite(anchor_y)||!std::isfinite(value)||!std::isfinite(min)||!std::isfinite(max)||min<=0||max<min||value<min||value>max||!std::isfinite(zoom)||zoom<=0)return false;
   const double ratio=value/zoom;
   const double nx=anchor_x-(anchor_x-x)*ratio,ny=anchor_y-(anchor_y-y)*ratio;
   if(!std::isfinite(nx)||!std::isfinite(ny))return false;

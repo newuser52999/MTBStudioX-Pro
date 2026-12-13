@@ -2,6 +2,8 @@
 #include "audio_mixer.hpp"
 #include <array>
 #include <cstdint>
+#include <cstddef>
+#include <cmath>
 
 namespace mtb::audio {
 enum class SpecialistAudioEngine : std::uint8_t { Fighting, Platformer, SurvivalHorror, SimMake, Global };

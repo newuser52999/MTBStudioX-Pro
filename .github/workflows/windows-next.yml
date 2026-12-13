@@ -2,6 +2,11 @@ name: WindowsNext fast build
 on:
   workflow_dispatch:
   push:
+    branches:
+      - main
+      - windows-build-fix
+      - module-integration
+      - '*-development'
     paths:
       - 'WindowsNext/**'
       - '.github/workflows/windows-next.yml'
@@ -10,16 +15,56 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Configure fast application build
         run: cmake -S WindowsNext -B build-next -A x64 -DBUILD_TESTING=OFF
       - name: Build Release application
         run: cmake --build build-next --config Release --parallel
+      - name: Verify GUI executable launches
+        shell: pwsh
+        run: |
+          $exe = Join-Path $PWD 'build-next/Release/MTBStudioX Pro.exe'
+          if (-not (Test-Path -LiteralPath $exe)) {
+            throw "Expected GUI executable was not generated: $exe"
+          }
+          $app = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 3
+          $app.Refresh()
+          $diagnostics = Join-Path $PWD 'build-next/diagnostics'
+          New-Item -ItemType Directory -Force -Path $diagnostics | Out-Null
+          if ($app.HasExited) {
+            $crash = Join-Path $env:TEMP 'MTBStudioX-crash.txt'
+            if (Test-Path -LiteralPath $crash) {
+              Copy-Item -LiteralPath $crash -Destination $diagnostics
+              Write-Host 'Unhandled Windows exception diagnostic:'
+              Get-Content -LiteralPath $crash | Write-Host
+            }
+            $diagnostic = Join-Path $env:TEMP 'MTBStudioX-startup-error.txt'
+            if (Test-Path -LiteralPath $diagnostic) {
+              Copy-Item -LiteralPath $diagnostic -Destination $diagnostics
+              Write-Host 'Application startup diagnostic:'
+              Get-Content -LiteralPath $diagnostic | Write-Host
+            }
+            throw "GUI process exited during startup (exit code $($app.ExitCode))."
+          }
+          if ($app.MainWindowHandle -eq 0) {
+            Stop-Process -Id $app.Id -Force
+            throw "GUI process started but did not expose a main window."
+          }
+          $null = $app.CloseMainWindow()
+          if (-not $app.WaitForExit(5000)) {
+            Stop-Process -Id $app.Id -Force
+          }
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: MTBStudioX-Pro-WindowsNext-x64
           path: |
             build-next/Release/MTBStudioX Pro.exe
             build-next/Release/resize_rgba.cso
-          if-no-files-found: error
+            build-next/Release/MTBStudioX Pro.map
+            build-next/Release/MTBStudioX Pro.pdb
+            build-next/diagnostics/**
+          if-no-files-found: warn

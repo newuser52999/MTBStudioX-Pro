@@ -10,8 +10,10 @@ struct ProcessingStats {
  bool add(settings::Compute provider,unsigned w,unsigned h,double ms){
  auto i=static_cast<unsigned>(provider);
  if(i==0||i>=providers.size()||!w||!h||!std::isfinite(ms)||ms<=0)return false;
- auto& s=providers[i];if(s.count>=1000000)s={};
- ++s.count;s.milliseconds+=ms;s.megapixels+=double(w)*h/1000000;return true;
+ auto& s=providers[i];auto next=s;if(next.count>=1000000)next={};
+ ++next.count;next.milliseconds+=ms;next.megapixels+=double(w)*h/1000000;
+ if(!std::isfinite(next.milliseconds)||!std::isfinite(next.megapixels))return false;
+ s=next;return true;
  }
 };
 }

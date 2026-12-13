@@ -27,16 +27,17 @@ public:
  double progress()const{return duration_<=0?1.0:std::clamp(elapsed_/duration_,0.0,1.0);}
  CameraPose pose()const{
   const double t=progress(),s=t*t*(3-2*t);
-  const auto lerp=[s](double a,double b){return a+(b-a)*s;};
+  const auto lerp=[s](double a,double b){return a*(1-s)+b*s;};
   // Shortest-arc yaw avoids a full spin around the -180/180 seam.
-  const double delta=std::remainder(to_.yaw-from_.yaw,360.0);
+  const double yaw=std::remainder(from_.yaw,360.0);
+  const double delta=std::remainder(std::remainder(to_.yaw,360.0)-yaw,360.0);
   return {lerp(from_.x,to_.x),lerp(from_.y,to_.y),lerp(from_.z,to_.z),
-   from_.yaw+delta*s,lerp(from_.pitch,to_.pitch),lerp(from_.fov,to_.fov)};
+   yaw+delta*s,lerp(from_.pitch,to_.pitch),lerp(from_.fov,to_.fov)};
  }
  bool advance(double seconds){
   if(!std::isfinite(seconds)||seconds<0)return false;
   if(!playing_)return true;
-  elapsed_=std::min(duration_,elapsed_+seconds);
+  elapsed_=elapsed_+(std::min)(duration_-elapsed_,seconds);
   if(elapsed_>=duration_)playing_=false;
   return true;
  }

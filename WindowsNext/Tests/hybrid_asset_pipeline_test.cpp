@@ -38,12 +38,59 @@ int main(){
  sim_make::AssetRecord duplicate=hero;
  if(pipeline.start(project,duplicate,[]{return hybrid::DecodedAsset<std::vector<std::uint8_t>>{{9},""};}))return 8;
  if(project.assets().count(setup.engine)!=2)return 9;
+ std::array<float,8> dialogue{{1,1,.75f,.75f,.5f,.5f,.25f,.25f}};
+ if(!project.assets().add({44,setup.engine,sim_make::AssetKind::Audio,"Voice line","Audio/voice.wav","sha256:voice",sim_make::AssetState::Imported}))return 12;
+ if(!host.bind_voice_line(44,{dialogue.data(),4,48000,2},.5f))return 13;
+ auto voice=host.play_voice_line();
+ if(!voice.valid()||host.audio_mixer().active_voices()!=1)return 14;
+ std::array<float,8> mixed{};
+ if(!host.mix_audio(mixed.data(),4,48000,2)||mixed[0]<.49f||mixed[0]>.51f)return 15;
+ if(host.audio_mixer().active_voices()!=0)return 16;
+ if(!project.assets().add({45,setup.engine,sim_make::AssetKind::Audio,"Imported dialogue","Assets/voice.wav","",sim_make::AssetState::Imported}))return 17;
+ std::vector<std::uint8_t> wav(48,0);
+ auto put16=[&](std::size_t p,std::uint16_t v){wav[p]=std::uint8_t(v);wav[p+1]=std::uint8_t(v>>8);};
+ auto put32=[&](std::size_t p,std::uint32_t v){for(int i=0;i<4;++i)wav[p+i]=std::uint8_t(v>>(8*i));};
+ wav[0]='R';wav[1]='I';wav[2]='F';wav[3]='F';put32(4,40);
+ wav[8]='W';wav[9]='A';wav[10]='V';wav[11]='E';
+ wav[12]='f';wav[13]='m';wav[14]='t';wav[15]=' ';put32(16,16);
+ put16(20,1);put16(22,1);put32(24,48000);put32(28,96000);put16(32,2);put16(34,16);
+ wav[36]='d';wav[37]='a';wav[38]='t';wav[39]='a';put32(40,4);put16(44,16384);put16(46,8192);
+ if(!host.load_voice_line_asset(45,wav)||host.play_voice_line().valid()==false)return 18;
+ std::array<float,4> dialogue_mix{};
+ if(!host.mix_audio(dialogue_mix.data(),4,48000,1)||dialogue_mix[0]<.49f)return 19;
  std::stringstream saved;
  if(!host.save_project(saved))return 10;
  hybrid::HybridEngine restored;
  if(!restored.load_project(saved)||!restored.project().open()||
-    restored.project().assets().count(setup.engine)!=2||
+    restored.project().assets().count(setup.engine)!=4||
     restored.project().assets().find(41)->state!=sim_make::AssetState::Imported||
-    restored.project().assets().find(43)->state!=sim_make::AssetState::Failed)return 11;
+    restored.project().assets().find(43)->state!=sim_make::AssetState::Failed||
+    !restored.project().assets().find(44))return 11;
+ hybrid::HybridEngine persistence;
+ if(!persistence.create_project(setup))return 20;
+ const auto base=std::filesystem::temp_directory_path()/"mtbx_asset_persistence_test";
+ const auto source_root=base/"source";const auto target_root=base/"target";
+ std::error_code fs_error;std::filesystem::remove_all(base,fs_error);fs_error.clear();
+ std::filesystem::create_directories(source_root/"Assets",fs_error);if(fs_error)return 21;
+ std::filesystem::create_directories(target_root,fs_error);if(fs_error)return 22;
+ const std::vector<std::uint8_t> image_bytes{137,80,78,71,13,10,26,10,1,2,3,4};
+ {std::ofstream image(source_root/"Assets"/"image.png",std::ios::binary);if(!image)return 23;image.write(reinterpret_cast<const char*>(image_bytes.data()),static_cast<std::streamsize>(image_bytes.size()));if(!image)return 24;}
+ std::uint64_t image_hash=14695981039346656037ull;for(auto byte:image_bytes){image_hash^=byte;image_hash*=1099511628211ull;}
+ char image_hash_text[32]{};std::snprintf(image_hash_text,sizeof(image_hash_text),"fnv1a64:%016llx",static_cast<unsigned long long>(image_hash));
+ if(!persistence.project().assets().add({1,setup.engine,sim_make::AssetKind::Background,"Test image","Assets/image.png",image_hash_text,sim_make::AssetState::Imported}))return 25;
+ persistence.set_project_asset_root(source_root);
+ std::uint64_t duplicate_id=0;
+ if(!persistence.duplicate_project_asset(1,"Test image Copy",duplicate_id)||duplicate_id==1||
+    !persistence.project().assets().find(duplicate_id)||
+    persistence.project().assets().find(duplicate_id)->relative_source=="Assets/image.png"||
+    !std::filesystem::exists(source_root/"Assets"/("duplicate_"+std::to_string(duplicate_id)+".png")))return 29;
+ const auto saved_path=target_root/"project.mtbx";
+ if(!persistence.save_project_file(saved_path,0)||!std::filesystem::exists(target_root/"Assets"/"image.png"))return 26;
+ hybrid::HybridEngine reopened;
+ if(!reopened.load_project_file(saved_path)||!reopened.project().assets().find(1)||!reopened.project().assets().find(duplicate_id))return 27;
+ std::ifstream restored_image(target_root/"Assets"/"image.png",std::ios::binary);
+ std::vector<std::uint8_t> restored_bytes((std::istreambuf_iterator<char>(restored_image)),std::istreambuf_iterator<char>());
+ if(restored_bytes!=image_bytes)return 28;
+ std::filesystem::remove_all(base,fs_error);
  return 0;
 }

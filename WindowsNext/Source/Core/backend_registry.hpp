@@ -12,7 +12,9 @@ class Registry {
 public:
  bool add(Backend b,std::function<bool()> ready,std::function<bool()> start,std::function<void()> stop){
   if(!valid(b)||!ready||!start||!stop||active==b)return false;
-  entries[static_cast<unsigned>(b)]={ready,start,stop};return true;
+  auto& entry=entries[static_cast<unsigned>(b)];
+  if(entry.start)return false; // A provider registration is immutable once installed.
+  entry={ready,start,stop};return true;
  }
  Activation probe(Backend b)const{
   if(!valid(b))return Activation::Invalid;

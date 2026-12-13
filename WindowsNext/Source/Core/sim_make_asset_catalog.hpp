@@ -74,6 +74,14 @@ public:
   auto i=std::find_if(records_.begin(),records_.end(),[id](const auto& item){return item.id==id;});
   if(i==records_.end())return false;records_.erase(i);return true;
  }
+ bool rename(std::uint64_t id,const std::string& logical_name,const std::string& relative_source){
+  auto i=std::find_if(records_.begin(),records_.end(),[id](const auto& item){return item.id==id;});
+  if(i==records_.end())return false;
+  AssetRecord candidate=*i;candidate.logical_name=logical_name;candidate.relative_source=relative_source;
+  if(!valid(candidate))return false;
+  for(const auto& other:records_)if(other.id!=id&&other.relative_source==relative_source)return false;
+  *i=std::move(candidate);return true;
+ }
 };
 class AudioBindingCatalog {
  std::vector<AudioAssetBinding> records_;

@@ -1,16 +1,36 @@
 #include "../Source/Core/engine_services.hpp"
-int main(){
- using namespace mtb;
- EngineServices e;auto yes=[](){return true;};auto no=[](){return false;};auto stop=[]{};
- if(e.probe_graphics(settings::Graphics::DirectX12)!=Activation::Unregistered)return 1;
- if(!e.graphics().add(Backend::DirectX12,yes,yes,stop))return 2;
- if(e.probe_graphics(settings::Graphics::DirectX12)!=Activation::Active)return 3;
- if(!e.graphics().add(Backend::Vulkan,no,yes,stop))return 4;
- if(e.probe_graphics(settings::Graphics::Vulkan)!=Activation::Unavailable)return 5;
- if(e.select_graphics(settings::Graphics::DirectX12)!=Activation::Active)return 6;
- if(e.probe_graphics(settings::Graphics::DirectX12)!=Activation::AlreadyActive)return 7;
- if(!e.physics().add(Backend::MTBX2,yes,yes,stop))return 8;
- if(!e.rendering().add(Backend::MTBLSR,yes,yes,stop))return 9;
- if(e.select_physics(settings::Physics::MTBX2)!=Activation::Active||e.select_lsr()!=Activation::Active)return 10;
- return e.shutdown()?0:11;
+
+int main() {
+    using namespace mtb;
+    EngineServices services;
+    int dxStarts=0, dxStops=0, mtbxStarts=0, mtbxStops=0, physxStarts=0;
+    auto yes=[](){return true;};
+    auto no=[](){return false;};
+
+    // Graphics and physics providers are independent registries.
+    if (services.probe_graphics(settings::Graphics::DirectX12)!=Activation::Unregistered) return 1;
+    if (!services.graphics().add(Backend::DirectX12,yes,[&](){++dxStarts;return true;},[&](){++dxStops;})) return 2;
+    if (!services.physics().add(Backend::MTBX1,yes,[&](){++mtbxStarts;return true;},[&](){++mtbxStops;})) return 3;
+    if (!services.physics().add(Backend::PhysX,yes,[&](){++physxStarts;return true;},[]{})) return 4;
+
+    if (services.probe_graphics(settings::Graphics::DirectX12)!=Activation::Active) return 5;
+    if (services.probe_physics(settings::Physics::MTBX1)!=Activation::Active) return 6;
+    if (services.select_graphics(settings::Graphics::DirectX12)!=Activation::Active) return 7;
+    if (services.select_physics(settings::Physics::MTBX1)!=Activation::Active) return 8;
+    if (dxStarts!=1 || mtbxStarts!=1) return 9;
+
+    // A selected provider cannot be silently replaced while active.
+    if (services.select_physics(settings::Physics::PhysX)!=Activation::Busy) return 10;
+    if (services.select_graphics(settings::Graphics::Vulkan)!=Activation::Busy) return 11;
+
+    // Shutdown independently stops both selected services.
+    if (!services.shutdown()) return 12;
+    if (dxStops!=1 || mtbxStops!=1) return 13;
+
+    // After shutdown a different physics provider can be selected explicitly.
+    if (services.select_physics(settings::Physics::PhysX)!=Activation::Active) return 14;
+    if (physxStarts!=1) return 15;
+    if (!services.shutdown()) return 16;
+    if (dxStops!=1 || mtbxStops!=1) return 17;
+    return 0;
 }
