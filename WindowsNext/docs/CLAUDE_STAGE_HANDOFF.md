@@ -83,3 +83,12 @@ active start point (or the first one, or the leftmost surface), opens doors whos
 key has been picked up, activates any start point touched, and has no goal line.
 `Play test level` uses it whenever the open project has objects.
 
+## Window layout
+
+The band between the project buttons and the viewport had five rows of controls
+stacked on top of each other, with the status text underneath them all and the
+WAV import button past the right edge where the scrollbar hid it. Each row now
+has its own line, everything below the band moved down by 150 px to keep the
+viewport clear, and the scroll range grew to match. No two controls overlap and
+nothing reaches past the client area.
+
