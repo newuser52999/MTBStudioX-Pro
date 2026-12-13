@@ -126,7 +126,8 @@ class HybridEngine {
   return true;
  }
  static AssetIntegrityStatus validate_imported_asset_at(
-     const std::filesystem::path& asset_root,const sim_make::AssetRecord& record) {
+     const std::filesystem::path& asset_root,const sim_make::AssetRecord& record,
+     std::uint64_t required_wav_ms) {
   if(asset_root.empty())return AssetIntegrityStatus::MissingFile;
   std::filesystem::path normalized;
   if(!safe_relative_asset_path(record.relative_source,normalized))return AssetIntegrityStatus::UnsafePath;
@@ -141,6 +142,7 @@ class HybridEngine {
    if(!compute_fnv1a64_file(asset_path,actual_hash))return AssetIntegrityStatus::UnreadableFile;
    if(!audio::matches_project_hash(record,actual_hash))return AssetIntegrityStatus::HashMismatch;
   }
+  if(!audio::covers_wav_range(asset_path,required_wav_ms))return AssetIntegrityStatus::UnreadableFile;
   return AssetIntegrityStatus::Valid;
  }
  static bool stage_audio_bindings_for(
@@ -201,11 +203,12 @@ class HybridEngine {
   if(!session.open())return;
   const auto& records=session.assets().records();
   report.total_assets=records.size();
+  const audio::TimelineWavRanges wav_ranges(session.media_timeline());
   std::unordered_set<std::uint64_t> invalid_ids;
   for(const auto& record:records){
    if(record.state!=sim_make::AssetState::Imported)continue;
    ++report.imported_assets;
-   const auto status=validate_imported_asset_at(asset_root,record);
+   const auto status=validate_imported_asset_at(asset_root,record,wav_ranges.required_ms(record));
    if(status==AssetIntegrityStatus::Valid){
     ++report.valid_assets;
    } else {
@@ -228,7 +231,8 @@ class HybridEngine {
    }
   }
  }
- static bool verify_recovery_candidate(const std::filesystem::path& candidate,const sim_make::AssetRecord& record) {
+ static bool verify_recovery_candidate(const std::filesystem::path& candidate,const sim_make::AssetRecord& record,
+                                       std::uint64_t required_wav_ms) {
   std::error_code ec;
   if(!std::filesystem::is_regular_file(candidate,ec)||ec)return false;
   const auto size=std::filesystem::file_size(candidate,ec);
@@ -239,7 +243,7 @@ class HybridEngine {
   }
   if(audio::project_wav(record)){
    audio::WavStreamDecoder decoder;
-   if(!decoder.open(candidate))return false;
+   if(!decoder.open(candidate)||decoder.duration_ms()<required_wav_ms)return false;
    audio::AudioStreamBuffer check(4096,decoder.channels());
    while(!decoder.finished()){
     if(!decoder.pump(check))return false;
@@ -462,6 +466,15 @@ public:
   std::error_code ec;
   const auto target_root=path.parent_path().empty()?std::filesystem::current_path():path.parent_path();
   const auto source_root=project_asset_root_.empty()?target_root:project_asset_root_;
+  // Save As: check all source recordings before copying assets. A failed
+  // range or fingerprint check must not publish a broken project copy.
+  if(source_root!=target_root){
+   const audio::TimelineWavRanges wav_ranges(project_.media_timeline());
+   for(const auto& record:project_.assets().records()){
+    if(record.state!=sim_make::AssetState::Imported||!audio::project_wav(record))continue;
+    if(validate_imported_asset_at(source_root,record,wav_ranges.required_ms(record))!=AssetIntegrityStatus::Valid)return false;
+   }
+  }
   for(const auto& record:project_.assets().records()){
    if(record.state!=sim_make::AssetState::Imported)continue;
    std::filesystem::path normalized;
@@ -473,12 +486,19 @@ public:
    if(std::filesystem::exists(target,ec)&&!ec){
     std::error_code eq_ec;
     if(std::filesystem::equivalent(source,target,eq_ec)&&!eq_ec)continue;
+    if(audio::project_wav(record)){
+     if(!std::filesystem::is_regular_file(std::filesystem::symlink_status(target,ec))||ec||
+        !sim_make::project_file_detail::identical_files(source,target))return false;
+     continue;
+    }
    }
    ec.clear();
    const auto size=std::filesystem::file_size(source,ec);
    if(ec||!audio::project_size_ok(record,source,size))return false;
    std::filesystem::create_directories(target.parent_path(),ec);if(ec)return false;
-   std::filesystem::copy_file(source,target,std::filesystem::copy_options::overwrite_existing,ec);
+   const auto mode=audio::project_wav(record)?std::filesystem::copy_options::none:
+                                            std::filesystem::copy_options::overwrite_existing;
+   std::filesystem::copy_file(source,target,mode,ec);
    if(ec)return false;
   }
   if(!sim_make::save_project_file(path,project_,backups))return false;
@@ -490,9 +510,10 @@ public:
   sim_make::HybridProjectSession candidate;
   if(!sim_make::load_project_file(path,candidate,max_bytes))return false;
   const auto root=(path.parent_path().empty()?std::filesystem::current_path():path.parent_path()).lexically_normal();
+  const audio::TimelineWavRanges wav_ranges(candidate.media_timeline());
   for(const auto& record:candidate.assets().records()){
    if(record.state!=sim_make::AssetState::Imported)continue;
-   if(validate_imported_asset_at(root,record)!=AssetIntegrityStatus::Valid)return false;
+   if(validate_imported_asset_at(root,record,wav_ranges.required_ms(record))!=AssetIntegrityStatus::Valid)return false;
   }
   std::array<audio::DecodedWav,static_cast<std::size_t>(audio::SoundEvent::Count)> staged_assets{};
   std::vector<sim_make::AudioAssetBinding> staged_bindings;
@@ -527,10 +548,11 @@ public:
   report=MissingAssetRecoveryReport{};
   if(!project_.open()||asset_imports_.busy()||project_asset_root_.empty())return false;
   bool recovered_audio=false;
+  const audio::TimelineWavRanges wav_ranges(project_.media_timeline());
   const auto records_snapshot=project_.assets().records();
   for(const auto& record:records_snapshot){
    if(record.state!=sim_make::AssetState::Imported)continue;
-   if(validate_imported_asset_at(project_asset_root_,record)==AssetIntegrityStatus::Valid){
+   if(validate_imported_asset_at(project_asset_root_,record,wav_ranges.required_ms(record))==AssetIntegrityStatus::Valid){
     ++report.already_valid;
     continue;
    }
@@ -550,7 +572,7 @@ public:
      (search_root/normalized.filename()).lexically_normal()
     }};
     for(const auto& candidate:candidates){
-     if(!verify_recovery_candidate(candidate,record))continue;
+     if(!verify_recovery_candidate(candidate,record,wav_ranges.required_ms(record)))continue;
      std::filesystem::create_directories(target.parent_path(),ec);
      if(ec)continue;
      if(std::filesystem::exists(target,ec)&&!ec){
@@ -567,11 +589,17 @@ public:
       sim_make::project_file_detail::remove_staging_file(staging);
       continue;
      }
+     // Check the staged WAV as well. A changed source must not displace
+     // the user's existing recording between validation and publication.
+     if(audio::project_wav(record)&&!verify_recovery_candidate(staging,record,wav_ranges.required_ms(record))){
+      sim_make::project_file_detail::remove_staging_file(staging);
+      continue;
+     }
      if(!sim_make::project_file_detail::replace_file(staging,target)){
       sim_make::project_file_detail::remove_staging_file(staging);
       continue;
      }
-     if(validate_imported_asset_at(project_asset_root_,record)==AssetIntegrityStatus::Valid){
+     if(validate_imported_asset_at(project_asset_root_,record,wav_ranges.required_ms(record))==AssetIntegrityStatus::Valid){
       recovered=true;
       break;
      }
