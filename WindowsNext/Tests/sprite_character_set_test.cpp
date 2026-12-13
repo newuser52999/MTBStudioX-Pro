@@ -30,7 +30,7 @@ int main(){using namespace mtb::sprites;
  if(chars[0].binding.atlas!=&walk||chars[1].binding.atlas!=&idle)return 2;
  auto controller_state=chars[0].controller.snapshot();AnimationController restored_controller;
  if(!restored_controller.restore(controller_state)||restored_controller.state()!=chars[0].controller.state()||restored_controller.attack_active()!=chars[0].controller.attack_active())return 19;
- controller_state.state=static_cast<AnimationState>(255);if(restored_controller.restore(controller_state)||restored_controller.state()!=AnimationState::idle)return 20;
+ const auto valid_state=restored_controller.state();controller_state.state=static_cast<AnimationState>(255);if(restored_controller.restore(controller_state)||restored_controller.state()!=valid_state)return 20;
  controller_state={AnimationState::attack,false};if(restored_controller.restore(controller_state))return 21;
  chars[1].moving=true;if(!update_characters(chars,10)||chars[1].binding.atlas!=&walk)return 3;
  chars.push_back(chars[0]);if(unique_character_ids(chars))return 4;
