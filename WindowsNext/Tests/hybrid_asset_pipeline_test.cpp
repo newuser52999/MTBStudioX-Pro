@@ -46,11 +46,23 @@ int main(){
  std::array<float,8> mixed{};
  if(!host.mix_audio(mixed.data(),4,48000,2)||mixed[0]<.49f||mixed[0]>.51f)return 15;
  if(host.audio_mixer().active_voices()!=0)return 16;
+ if(!project.assets().add({45,setup.engine,sim_make::AssetKind::Audio,"Imported dialogue","Assets/voice.wav","",sim_make::AssetState::Imported}))return 17;
+ std::vector<std::uint8_t> wav(48,0);
+ auto put16=[&](std::size_t p,std::uint16_t v){wav[p]=std::uint8_t(v);wav[p+1]=std::uint8_t(v>>8);};
+ auto put32=[&](std::size_t p,std::uint32_t v){for(int i=0;i<4;++i)wav[p+i]=std::uint8_t(v>>(8*i));};
+ wav[0]='R';wav[1]='I';wav[2]='F';wav[3]='F';put32(4,40);
+ wav[8]='W';wav[9]='A';wav[10]='V';wav[11]='E';
+ wav[12]='f';wav[13]='m';wav[14]='t';wav[15]=' ';put32(16,16);
+ put16(20,1);put16(22,1);put32(24,48000);put32(28,96000);put16(32,2);put16(34,16);
+ wav[36]='d';wav[37]='a';wav[38]='t';wav[39]='a';put32(40,4);put16(44,16384);put16(46,8192);
+ if(!host.load_voice_line_asset(45,wav)||host.play_voice_line().valid()==false)return 18;
+ std::array<float,4> dialogue_mix{};
+ if(!host.mix_audio(dialogue_mix.data(),4,48000,1)||dialogue_mix[0]<.49f)return 19;
  std::stringstream saved;
  if(!host.save_project(saved))return 10;
  hybrid::HybridEngine restored;
  if(!restored.load_project(saved)||!restored.project().open()||
-    restored.project().assets().count(setup.engine)!=3||
+    restored.project().assets().count(setup.engine)!=4||
     restored.project().assets().find(41)->state!=sim_make::AssetState::Imported||
     restored.project().assets().find(43)->state!=sim_make::AssetState::Failed||
     !restored.project().assets().find(44))return 11;
