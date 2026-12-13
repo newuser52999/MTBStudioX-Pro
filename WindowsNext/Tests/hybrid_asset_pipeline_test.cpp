@@ -38,6 +38,14 @@ int main(){
  sim_make::AssetRecord duplicate=hero;
  if(pipeline.start(project,duplicate,[]{return hybrid::DecodedAsset<std::vector<std::uint8_t>>{{9},""};}))return 8;
  if(project.assets().count(setup.engine)!=2)return 9;
+ std::array<float,8> dialogue{{1,1,.75f,.75f,.5f,.5f,.25f,.25f}};
+ if(!project.assets().add({44,setup.engine,sim_make::AssetKind::Audio,"Voice line","Audio/voice.wav","sha256:voice",sim_make::AssetState::Imported}))return 12;
+ if(!host.bind_voice_line(44,{dialogue.data(),4,48000,2},.5f))return 13;
+ auto voice=host.play_voice_line();
+ if(!voice.valid()||host.audio_mixer().active_voices()!=1)return 14;
+ std::array<float,8> mixed{};
+ if(!host.mix_audio(mixed.data(),4,48000,2)||mixed[0]<.49f||mixed[0]>.51f)return 15;
+ if(host.audio_mixer().active_voices()!=0)return 16;
  std::stringstream saved;
  if(!host.save_project(saved))return 10;
  hybrid::HybridEngine restored;
