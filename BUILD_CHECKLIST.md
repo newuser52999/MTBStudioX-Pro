@@ -462,3 +462,10 @@ full suite still need verification after GitHub Actions billing is restored.
   - [ ] Hardware: in the platformer, fall off and respawn far from the death
     point on a stage just wider than the window; the view should cut, not pan.
     Ride a lift at the top of a tall stage and watch for a strip above it.
+
+### Codex audio reimport verification after Claude's 8920427
+
+- `Source/Core/media_timeline.hpp` keeps a shared source record until the last audio clip using it is removed. `Source/AppShell/timeline_audio.hpp` uses that record to invalidate old decoded samples when a new import reuses an ID. The project file format is unchanged.
+- `Tests/timeline_audio_test.cpp` reproduces stale samples after a same-ID import and covers a changed path, a changed hash, a legacy file with neither change, and two clips sharing one recording. The timeline audio, editing, playback and audio sync tests passed under ASan and UBSan.
+- [ ] Claude handoff for `HybridEngine::remove_project_asset` in `Source/Core/hybrid_engine.hpp`. A temporary Windows test created an imported background with ID 1, added an image clip for asset 1 and called `remove_project_asset(1)`. It returned true and deleted the file and catalog entry while leaving the clip. Please reject removal when any timeline clip still uses the asset, before stopping audio or touching the file. Check single and bulk deletion, including successful removal after deleting the last referencing clip.
+- The LLVM-MinGW x64 build opened and closed cleanly under Wine. All 71 smoke tests passed, including Claude's camera bounds test. The full run passed 162 of 167 tests with five configured WARP skips. MSVC-only shader compilation, DX12 resize and real audio devices remain unverified. GitHub's native build and smoke jobs for 8920427 failed without recorded steps.
