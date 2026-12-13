@@ -1,4 +1,5 @@
 #include "../Source/Core/stage_objects.hpp"
+#include <limits>
 int main(){
  using namespace mtb::stage;
  using mtb::scene2d::Bounds;
@@ -9,7 +10,7 @@ int main(){
  if(stage.add(pickup)||stage.find(99))return 2;
  if(stage.query({0,0,3,2},ObjectKind::Pickup).size()!=1)return 3;
  if(!stage.pickup(1,7,{0,0,2,2})||stage.pickup(1,8,{0,0,2,2}))return 4;
- if(!stage.scene().size()==false)return 5;
+ if(stage.scene().size()!=1)return 5;
  if(!stage.release(7,1,0,2,0)||stage.find(1)->carrier!=0)return 6;
  if(!stage.set_motion(1,2,0)||!stage.advance_pickups(0.25))return 7;
  bool destroyed=false;
