@@ -3,9 +3,10 @@
 int main(){
  using namespace mtb::audio;
  std::vector<float> pcm(3200,0.25f);
+ bool available=true;
  AudioMixer mixer;
  MediaTimelineMixerSink sink(mixer,[&](std::uint64_t id,AudioClipView& out){
-  if(id!=77)return false;
+  if(!available||id!=77)return false;
   out={pcm.data(),1600,8000,2};return true;
  });
  if(!sink.start({10,77,100})||sink.active_count()!=1||mixer.active_voices()!=1)return 1;
@@ -18,5 +19,22 @@ int main(){
  sink.stop(10);if(sink.active_count()!=0||mixer.active_voices()!=0)return 6;
  if(!sink.start({12,77,0})||!sink.start({13,77,0})||sink.active_count()!=2)return 7;
  sink.stop_all();if(sink.active_count()!=0||mixer.active_voices()!=0)return 8;
+ // A transient resolver failure during a seek destroys the old mixer voice.
+ using namespace mtb::sim_make;
+ AssetCatalog assets;
+ MediaTimeline timeline;
+ if(!assets.add({77,EngineId::Fighting,AssetKind::Audio,"Music","music.wav","a",AssetState::Imported})||
+    !timeline.add({10,1,77,MediaClipKind::Audio,0,10,180,{}},assets))return 9;
+ MediaTimelinePlayback clock(&timeline);
+ MediaTimelineAudioSync sync;
+ if(!clock.play()||!sync.update(clock,sink))return 10;
+ available=false;
+ if(!clock.seek(50)||sync.update(clock,sink)||mixer.active_voices())return 11;
+ available=true;
+ clock.advance(5);
+ pcm[65*8*2]=0.75f;
+ if(!sync.update(clock,sink)||mixer.active_voices()!=1||sync.active_count()!=1)return 12;
+ if(!mixer.mix(output,1,8000,2)||output[0]!=0.75f)return 13;
+ sync.stop_all(sink);
  return 0;
 }
