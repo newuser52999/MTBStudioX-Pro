@@ -1,6 +1,12 @@
 name: Windows full regression verification
 on:
   workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CFLAGS: /MP
+  CXXFLAGS: /MP
 jobs:
   build:
     runs-on: windows-latest
