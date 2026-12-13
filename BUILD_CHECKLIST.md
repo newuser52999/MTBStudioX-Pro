@@ -446,3 +446,19 @@ full suite still need verification after GitHub Actions billing is restored.
 - `hybrid_audio_integration_test` now prints diagnostics only on failure and keeps the fake backend alive until the engine is destroyed.
 - Local x64 Release cross-build with LLVM-MinGW and Wine 10. The app window opened, responded and closed with exit 0. All 70 smoke tests passed. Of 166 registered full tests, 161 passed and five DX12 sprite tests reported the configured skip code 77 (WARP unavailable). Windows SDK shader compilation and `dx12_resize_test` require the native MSVC build. The cross-build used local SDK header case, link flags, assertion and fixture path settings. The three portable timeline audio, viewport and video sync checks also passed under ASan and UBSan.
 - Claude handoff for the stage camera in `play_camera.hpp`. Check a jump from x=20 to 900 on a 960-wide stage with a 640-wide view. Stage clamping hides a jump longer than the cut distance. Also check a lift raising the world top coordinate from -400 to -370, where easing can briefly leave the camera outside the bounds. Keep the new finite-input guards. Native audio device changes, WARP and hardware presentation still need Windows checks.
+  Done by Claude after merging b1ad2df. Both cases reproduced, then fixed in
+  `Source/AppShell/play_camera.hpp`: a cut is now also triggered when the
+  player's centre moves more than `cut_distance` in one update (before, the
+  20→900 jump became a 320 px pan with the player off screen until the camera
+  caught up), and the lead snaps with that cut. The eased position is held
+  inside the current stage bounds every frame, so the -400→-370 lift no longer
+  shows above the new top (before, y=-398 on the next frame). New
+  `play_camera_bounds_test` (CMake and smoke) covers both, a vertical respawn,
+  the right edge pulling in, a stage shrinking below the view, ordinary
+  running still easing, NaN guards and reset; it fails on the old header.
+  It, play_camera, parallax_camera, stage_camera_transition, survival_camera,
+  stage_play and stage_play_recovery passed under address and undefined
+  behavior sanitizers, plus a Linux CMake Release build with ctest.
+  - [ ] Hardware: in the platformer, fall off and respawn far from the death
+    point on a stage just wider than the window; the view should cut, not pan.
+    Ride a lift at the top of a tall stage and watch for a strip above it.

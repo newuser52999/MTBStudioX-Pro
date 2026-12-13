@@ -20,7 +20,7 @@ struct Tuning {
 };
 
 class FollowCamera {
- double x_=0,y_=0,lead_=0;bool placed_=false;
+ double x_=0,y_=0,lead_=0,player_x_=0,player_y_=0;bool placed_=false;
  static double clamp_axis(double value,double low,double high,double span){
   if(high-low<=span)return low-(span-(high-low))*.5; // a small stage sits in the middle
   return std::clamp(value,low,high-span);
@@ -29,7 +29,7 @@ public:
  double x()const{return x_;}
  double y()const{return y_;}
  bool placed()const{return placed_;}
- void reset(){placed_=false;lead_=0;}
+ void reset(){placed_=false;lead_=0;player_x_=player_y_=0;}
  // Moves toward the player at (px, py) with the given size, facing +1 or -1.
  void update(double px,double py,double pw,double ph,int facing,double dt,
              const View& view,const World& world,const Tuning& t={}){
@@ -51,12 +51,23 @@ public:
   // A bad view, stage size or tuning value leaves the camera where it was
   // rather than turning it into NaN for the rest of the level.
   if(!std::isfinite(want_x)||!std::isfinite(want_y)||!std::isfinite(lead))return;
-  lead_=lead;
-  if(!placed_||std::abs(want_x-x_)>t.cut_distance||std::abs(want_y-y_)>t.cut_distance){
+  // A cut is judged on how far the player moved, not only the camera: on a
+  // stage barely wider than the view, clamping can shrink an 880-pixel
+  // teleport to a 320-pixel pan that leaves the player off screen meanwhile.
+  const bool player_jumped=placed_&&(std::abs(cx-player_x_)>t.cut_distance||std::abs(cy-player_y_)>t.cut_distance);
+  player_x_=cx;player_y_=cy;
+  if(!placed_||player_jumped||std::abs(want_x-x_)>t.cut_distance||std::abs(want_y-y_)>t.cut_distance){
+   lead_=player_jumped?lead_target:lead;
    x_=want_x;y_=want_y;placed_=true;return;
   }
-  const double next_x=x_+(want_x-x_)*(1-std::exp(-t.follow_x*dt));
-  const double next_y=y_+(want_y-y_)*(1-std::exp(-t.follow_y*dt));
+  lead_=lead;
+  double next_x=x_+(want_x-x_)*(1-std::exp(-t.follow_x*dt));
+  double next_y=y_+(want_y-y_)*(1-std::exp(-t.follow_y*dt));
+  // Easing toward a target inside the stage can still pass outside it when the
+  // stage itself shrinks (a lift raising the top edge), so the eased position
+  // is held inside the current bounds as well.
+  next_x=clamp_axis(next_x,world.left,world.right,view.width);
+  next_y=clamp_axis(next_y,world.top,world.bottom,view.height);
   if(std::isfinite(next_x))x_=next_x;
   if(std::isfinite(next_y))y_=next_y;
  }
