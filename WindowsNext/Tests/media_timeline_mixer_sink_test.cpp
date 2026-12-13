@@ -1,3 +1,4 @@
+#include "../Source/Core/media_timeline_audio_preview.hpp"
 #include "../Source/Core/media_timeline_mixer_sink.hpp"
 #include <vector>
 int main(){
@@ -36,5 +37,25 @@ int main(){
  if(!sync.update(clock,sink)||mixer.active_voices()!=1||sync.active_count()!=1)return 12;
  if(!mixer.mix(output,1,8000,2)||output[0]!=0.75f)return 13;
  sync.stop_all(sink);
+ // Preview owns its PCM and must leave unrelated mixer voices alone.
+ {
+  MediaTimelineAudioPreview preview(mixer);
+  DecodedWav clip;
+  clip.format.sample_rate=8000;
+  clip.samples=pcm;
+  if(!preview.add_asset(77,std::move(clip))||!preview.update(clock))return 14;
+  if(!mixer.mix(output,1,8000,2)||output[0]!=0.75f)return 15;
+  DecodedWav duplicate;duplicate.samples=pcm;
+  if(preview.add_asset(77,std::move(duplicate)))return 16;
+  clock.pause();
+  if(!preview.update(clock)||mixer.active_voices())return 17;
+  if(!clock.seek(0)||!clock.play()||!preview.update(clock)||mixer.active_voices()!=1)return 18;
+  if(!sink.start({99,77,0}))return 19;
+  preview.reset();
+  if(mixer.active_voices()!=1||preview.update(clock))return 20;
+  if(!preview.add_asset(77,std::move(duplicate))||!preview.update(clock)||mixer.active_voices()!=2)return 21;
+ }
+ if(mixer.active_voices()!=1)return 22;
+ sink.stop_all();
  return 0;
 }
