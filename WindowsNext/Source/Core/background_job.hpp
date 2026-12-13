@@ -23,7 +23,7 @@ public:
    std::optional<Result> value;
    try{value.emplace(work());}catch(...){}
    std::lock_guard<std::mutex> lock(mutex_);
-   try{result_=std::move(value);}catch(...){result_.reset();}
+   try{if(value)result_.emplace(std::move(*value));}catch(...){result_.reset();}
    running_=false;
   });}catch(...){running_=false;return false;}
   return true;
@@ -31,7 +31,9 @@ public:
  bool poll(std::optional<Result>& out){
   std::lock_guard<std::mutex> lock(mutex_);
   if(running_||!worker_.joinable())return false;
-  worker_.join();out=std::move(result_);result_.reset();return true;
+  worker_.join();out.reset();
+  try{if(result_)out.emplace(std::move(*result_));}catch(...){out.reset();}
+  result_.reset();return true;
  }
 };
 }
