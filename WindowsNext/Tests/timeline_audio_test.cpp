@@ -70,8 +70,14 @@ static void stream_recording(){
  assert(timeline.add({1,1,1,MediaClipKind::Audio,0,0,ms,{}},replacement));
  // The original file still exists. Reusing the ID must not play stale audio.
  assert(clock.play()&&!update()&&!mixer.active_voices());
- clock.stop();
- preview.reset();
+ // Restoring the file and seeking must work without a project reset.
+ fs::rename(file,root/record.relative_source);
+ assert(!update()); // avoid polling the disk on every playback tick
+ assert(clock.seek(0)&&update()&&sample()==0.25f);
+ clock.stop();preview.reset();
+ fs::rename(root/record.relative_source,file);
+ assert(clock.play()&&!update());
+ clock.pause();assert(update());
  fs::rename(file,root/record.relative_source);
  assert(clock.play()&&update()&&sample()==0.25f);
  clock.stop();preview.reset();
