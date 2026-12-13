@@ -542,11 +542,11 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    const auto suggestion=selected->logical_name+" Copy";
    const int needed=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,suggestion.data(),static_cast<int>(suggestion.size()),name,128);
    if(needed<=0||needed>=129){SetDlgItemTextW(w,235,L"Enter a duplicate name.");return 0;}
-   name[needed]=L'\\0';length=needed;
+   name[needed]=L'\0';length=needed;
   }
   const int needed=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,name,length,nullptr,0,nullptr,nullptr);
   if(needed<=0||needed>512){SetDlgItemTextW(w,235,L"Name contains invalid characters.");return 0;}
-  std::string utf8(static_cast<std::size_t>(needed),'\\0');
+  std::string utf8(static_cast<std::size_t>(needed),'\0');
   if(WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,name,length,utf8.data(),needed,nullptr,nullptr)!=needed)return 0;
   std::uint64_t duplicate_id=0;
   if(!hybrid_engine.duplicate_project_asset(static_cast<std::uint64_t>(id),utf8,duplicate_id)){
