@@ -1,10 +1,42 @@
 #include "../Source/AppShell/autosave.hpp"
 #include "../Source/AppShell/stage_object_editor.hpp"
 #include "../Source/Core/hybrid_engine.hpp"
+#include "../Source/AppShell/timeline_mp4.hpp"
 #include <chrono>
 #include <thread>
 #include <stdexcept>
 #include <sstream>
+static int check_video_import(const std::filesystem::path& folder){
+ using namespace mtb;
+ const auto init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
+ if(FAILED(init))return 50;
+ struct Cleanup{~Cleanup(){CoUninitialize();}} cleanup;
+ const auto movie=std::filesystem::path(__FILE__).parent_path()/"fixtures"/"timeline_colors.mp4";
+ const auto project=folder/"video.mtbx";
+ hybrid::HybridEngine engine;
+ sim_make::ProjectSetup setup;setup.project_name="MP4 round trip";
+ setup.engine=sim_make::EngineId::Fighting;
+ if(!engine.create_project(setup)||!engine.save_project_file(project))return 51;
+ auto& session=engine.project();
+ const auto invalid=folder/"invalid.mp4";
+ {std::ofstream out(invalid);out<<"no video";}
+ if(app::import_mp4(session,project,invalid)||!session.assets().records().empty()||
+    !session.media_timeline().clips().empty())return 52;
+ for(const auto& item:std::filesystem::directory_iterator(folder))
+  if(item.path().filename().string().find("MTB-Video-")==0)return 53;
+ if(!app::import_mp4(session,project,movie))return 54;
+ const auto asset=session.assets().records().front();
+ const auto copy=app::timeline_mp4_path(asset,project);
+ if(copy.empty()||copy==movie||!app::append_mp4(session,asset.id,copy))return 55;
+ if(!engine.save_project_file(project)||!engine.load_project_file(project))return 56;
+ const auto& clips=engine.project().media_timeline().clips();
+ if(clips.size()!=2||clips.front().kind!=sim_make::MediaClipKind::Video||
+    clips.front().duration_ms!=1000||clips.back().start_ms!=1000||
+    clips.back().asset_id!=asset.id)return 57;
+ {std::ofstream change(copy,std::ios::app|std::ios::binary);change<<"altered";}
+ if(engine.load_project_file(project)||engine.project().media_timeline().clips().size()!=2)return 58;
+ return 0;
+}
 int main(){
  using namespace mtb;
  hybrid::HybridEngine host;
@@ -194,6 +226,7 @@ int main(){
  if(!clean_reopen.load_project_file(saved_path))return 43;
  if(!stage_matches(clean_reopen.project()))return 48;
 
+ if(const int failure=check_video_import(base))return failure;
  std::filesystem::remove_all(base,fs_error);
  return 0;
 }

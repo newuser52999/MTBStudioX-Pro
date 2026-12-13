@@ -14,7 +14,8 @@
 #include "stage_play_window.hpp"
 #include "timeline_audio.hpp"
 #include "stage_object_editor.hpp"
-#include "timeline_viewport.hpp"
+#include "windows_timeline_media_source.hpp"
+#include "timeline_mp4.hpp"
 #include "../Core/sim_make_engine_registry.hpp"
 #include "../Core/hybrid_project_session.hpp"
 #include "../Core/hybrid_engine.hpp"
@@ -639,9 +640,11 @@ static bool load_timeline_clip(std::uint64_t id,mtb::audio::DecodedWav& decoded)
  if(!imported||imported.asset.metadata.channels>2)return false;
  decoded=std::move(imported.asset.decoded);return true;
 }
-// Decodes the pictures the timeline shows. Video needs a decoder adapter; until
-// one is linked in, video clips report failure and stills still play.
-struct AppMediaSource final:mtb::app::TimelineMediaSource {
+struct AppMediaSource final:mtb::app::WindowsTimelineMediaSource {
+ std::filesystem::path video_path(std::uint64_t id)const override{
+  const auto* asset=hybrid_project_session.assets().find(id);
+  return asset?mtb::app::timeline_mp4_path(*asset,active_project_file):std::filesystem::path{};
+ }
  bool load_image(std::uint64_t asset_id,mtb::RgbaImage& image)override{
   const auto* asset=hybrid_project_session.assets().find(asset_id);
   if(!asset||asset->state!=mtb::sim_make::AssetState::Imported||asset->kind==mtb::sim_make::AssetKind::Audio||active_project_file.empty())return false;
@@ -668,7 +671,7 @@ static void update_timeline_media(){
  const bool image_ok=session.media_image_sync().update(session.media_playback(),timeline_viewport);
  if(!audio_ok&&!audio_reported&&status_label)SetWindowTextW(status_label,L"Some timeline audio could not be played.");
  else if(!(video_ok&&image_ok)&&!picture_reported&&status_label)
-  SetWindowTextW(status_label,L"Some timeline pictures could not be shown. This build has no video decoder.");
+  SetWindowTextW(status_label,L"Some timeline pictures could not be shown. Check the media files and video codec.");
  audio_reported=!audio_ok;picture_reported=!(video_ok&&image_ok);
  // Freeing the last picture is safe here: the viewport waits for the GPU at the
  // end of every frame, so nothing is still reading the texture.
@@ -705,7 +708,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_MOUSEWHEEL){int delta=GET_WHEEL_DELTA_WPARAM(a);for(int i=0;i<std::abs(delta)/WHEEL_DELTA;++i)SendMessageW(w,WM_VSCROLL,delta>0?SB_LINEUP:SB_LINEDOWN,0);return 0;}
 
  if(m==WM_CREATE){
- CreateWindowW(L"STATIC",L"Timeline preview (audio, timing and subtitles)",WS_CHILD|WS_VISIBLE,20,2340,540,22,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Timeline preview (video, audio and subtitles)",WS_CHILD|WS_VISIBLE,20,2340,390,22,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Import MP4",WS_CHILD|WS_VISIBLE|WS_TABSTOP,420,2338,140,25,w,reinterpret_cast<HMENU>(259),nullptr,nullptr);
  const auto timeline_button=[w](int id,const wchar_t* label,int x,int width){
   CreateWindowW(L"BUTTON",label,WS_CHILD|WS_VISIBLE|WS_TABSTOP,x,2370,width,26,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),nullptr,nullptr);
  };
@@ -1921,6 +1925,25 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   update_timeline_media();
   return 0;
  }
+ if(m==WM_COMMAND&&LOWORD(a)==259&&HIWORD(a)==BN_CLICKED){
+  if(active_project_file.empty()||!hybrid_project_session.open()||hybrid_engine.asset_imports().busy()){
+   SetDlgItemTextW(w,255,L"Save the project and finish other imports first.");return 0;
+  }
+  wchar_t video_file[32768]{};
+  OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=w;
+  dialog.lpstrFile=video_file;dialog.nMaxFile=32768;
+  dialog.lpstrFilter=L"MP4 video\0*.mp4\0";
+  dialog.lpstrTitle=L"Add video to timeline (picture only)";
+  dialog.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;
+  if(!GetOpenFileNameW(&dialog))return 0;
+  if(!mtb::app::import_mp4(hybrid_project_session,active_project_file,video_file)){
+   SetDlgItemTextW(w,255,L"Import failed. Use a readable H.264 MP4 up to 128 MiB.");return 0;
+  }
+  SendMessageW(w,WM_COMMAND,MAKEWPARAM(231,BN_CLICKED),0);
+  refresh_timeline(w);
+  SetDlgItemTextW(w,255,L"Video appended without audio. Save project to keep it.");
+  return 0;
+ }
  if(m==WM_COMMAND&&LOWORD(a)==257&&HIWORD(a)==BN_CLICKED){
   const auto list=GetDlgItem(w,232);
   int selected=-1;
@@ -1929,6 +1952,13 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   const auto* asset=id==LB_ERR?nullptr:hybrid_project_session.assets().find(static_cast<std::uint64_t>(id));
   if(!asset||asset->state!=mtb::sim_make::AssetState::Imported||active_project_file.empty()){
    SetDlgItemTextW(w,235,L"Save the project, then select one imported asset.");return 0;
+  }
+  const auto video_path=app_media_source.video_path(asset->id);
+  if(!video_path.empty()){
+   const bool added=mtb::app::append_mp4(hybrid_project_session,asset->id,video_path);
+   refresh_timeline(w);
+   SetDlgItemTextW(w,255,added?L"Video appended. Save project.":L"Could not add the selected video.");
+   return 0;
   }
   const auto& timeline=hybrid_project_session.media_timeline();
   mtb::sim_make::MediaTimelineClip clip;

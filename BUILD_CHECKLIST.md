@@ -79,3 +79,7 @@ See [Windows recovery steps](WindowsNext/docs/PROJECT_RECOVERY.md). Owner author
 ## Local video generation
 
 [Windows video companion](integrations/VideoGeneration/README.md) provides optional Wan generation and separate camera pose export. Synthetic MP4 and pose tests passed. GPU rendering and editor timeline wiring remain open.
+
+## MP4 import and playback
+
+The owner approved only video controls in main.cpp. The Timeline panel accepts local MP4 pictures up to 128 MiB, including preview.mp4 from the Wan companion. Save the project first. Import MP4 appends the decoded duration and adds an Animation record. Save again to persist. The reader is synchronous and larger files may pause the UI. Embedded audio is not imported. The project folder holds a separate copy with an integrity hash. hybrid_asset_pipeline_test exercises the Windows round trip, invalid input cleanup and tamper detection. Hardware presentation and A/V alignment require manual verification.

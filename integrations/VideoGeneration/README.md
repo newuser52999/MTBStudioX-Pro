@@ -15,3 +15,7 @@ Export camera path writes a separate text file with 49 or 81 poses. Use the file
 - These are separate works. No code or weights from the research-only 3D-Aware Video Generation project are included. No models, FFmpeg binaries or third-party packages are redistributed here. Review the respective notices, dependencies, codecs and rights to content before distribution. Apache 2.0 permits commercial use subject to its conditions.
 
 Run python -B test_generate.py with Pillow and FFmpeg. Tests use synthetic frames and check encoding, input limits and pose geometry. Real model inference and external camera rendering need separate GPU verification.
+
+## In the Windows editor
+
+Save a project. In Timeline preview, click Import MP4 and select preview.mp4 from the generated folder. Press Play and save the project again. The editor stores a separate video copy and appends a picture-only clip. To use it again, select the imported Animation asset and click Add selected asset to timeline. The file size limit is 128 MiB.
