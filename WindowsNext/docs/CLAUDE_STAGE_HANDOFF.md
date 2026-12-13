@@ -68,3 +68,18 @@ status bar says the build has no video decoder.
 
 `mtb::RgbaImage` now lives in `Source/Core/rgba_image.hpp`, which `image_wic.hpp`
 includes, so code that only moves pictures around does not pull in Windows headers.
+
+## Stage panels and playing a project's stage
+
+The window now lists the stage layers the project holds (with the ones the preview
+could not show marked) and the stage objects and start points saved with it. The
+object panel adds ground, platforms, pickups, breakables, doors and hazards into
+`stage_objects()` and start points into `stage_checkpoints()`, both of which the
+project file already stores.
+
+`StagePlay::load(objects, checkpoints)` plays such a stage instead of the built-in
+test level: it takes the stage extent from the objects, starts the player at the
+active start point (or the first one, or the leftmost surface), opens doors whose
+key has been picked up, activates any start point touched, and has no goal line.
+`Play test level` uses it whenever the open project has objects.
+

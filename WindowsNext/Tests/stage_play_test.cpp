@@ -28,6 +28,25 @@ static bool jump(StagePlay& game,double direction){
 }
 #define CHECK(n,cond) do{ if(!(cond)){std::printf("stage play check %d failed at x=%.1f y=%.1f\n",n,game.player().x,game.player().y);return n;} }while(0)
 
+// Builds a stage the way the editor saves one into the project.
+static mtb::stage::InteractiveStage editor_stage(){
+    using mtb::stage::InteractiveObject;
+    using mtb::stage::ObjectKind;
+    mtb::stage::InteractiveStage stage;
+    auto piece=[&](std::uint64_t id,ObjectKind kind,double x,double y,double w,double h){
+        InteractiveObject object;
+        object.visual.id=id;object.visual.bounds={x,y,w,h};object.kind=kind;
+        return stage.add(object);
+    };
+    if(!piece(1,ObjectKind::Static,0,300,700,40)||         // ground up to a pit
+       !piece(2,ObjectKind::Static,800,300,400,40)||       // ground past it
+       !piece(3,ObjectKind::Platform,150,240,200,12)||
+       !piece(4,ObjectKind::Pickup,210,214,16,16)||        // the door's key
+       !piece(5,ObjectKind::Door,640,140,20,160)||
+       !stage.configure_door(5,true,4))return {};
+    return stage;
+}
+
 int main(){
     StagePlay game;
     CHECK(1,game.reset());
@@ -64,8 +83,32 @@ int main(){
     // Bad time input is rejected without breaking the level.
     CHECK(21,!game.update(-1,{})&&game.reset()&&!game.won()&&game.coins()==0);
 
+    // A stage built in the editor is played with its own objects.
+    {
+        auto stage=editor_stage();
+        CHECK(24,stage.objects().size()==5);
+        mtb::stage::StageCheckpointSystem points;
+        CHECK(25,points.add(7,20,252)&&points.activate(7));
+        CHECK(26,game.load(stage,points));
+        CHECK(27,frames(game,30)&&game.player().grounded&&game.checkpoint()==7);
+        CHECK(28,game.world_w()>=1200&&!game.won());
+        // Its key sits on its platform, and opens its door.
+        CHECK(29,run_to(game,110)&&jump(game,1)&&game.player().y<240&&game.coins()==1);
+        CHECK(30,run_to(game,600)&&frames(game,60,{1,false,false}));
+        CHECK(31,game.stage().find(5)->open&&!game.stage().find(5)->locked);
+        // The test level's goal line does not apply to a stage from the editor.
+        CHECK(32,frames(game,25,{1,false,false})&&game.player().x>660&&!game.won()&&game.deaths()==0);
+        // Falling into its pit returns the player to its own checkpoint.
+        for(int i=0;i<600&&game.deaths()==0;++i)CHECK(33,game.update(dt,{1,false,false}));
+        CHECK(34,game.deaths()==1&&game.player().x<40&&game.checkpoint()==7);
+        // A stage with no checkpoint starts the player on its leftmost surface.
+        CHECK(35,game.load(stage,{})&&frames(game,30)&&game.player().grounded&&game.player().y<300);
+        // An empty stage is refused, and the test level still loads after it.
+        CHECK(36,!game.load({},{})&&game.reset()&&frames(game,30)&&game.player().grounded);
+    }
+
     // A ledge is passed through from below and landed on from above.
-    CHECK(22,run_to(game,200)&&frames(game,30)&&game.player().grounded&&game.player().y>260);
-    CHECK(23,jump(game,0)&&game.player().y<210&&game.player().y>195&&game.player().grounded);
+    CHECK(37,run_to(game,200)&&frames(game,30)&&game.player().grounded&&game.player().y>260);
+    CHECK(38,jump(game,0)&&game.player().y<210&&game.player().y>195&&game.player().grounded);
     return 0;
 }
