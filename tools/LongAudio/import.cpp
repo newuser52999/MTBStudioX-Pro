@@ -61,6 +61,10 @@ int wmain(int argc,wchar_t** argv){
    else std::cout<<result.project.u8string()<<"\n";
    return 0;
   }
+ }catch(const mtb::app::RecordingSpaceError& error){
+  if(gui)MessageBoxW(nullptr,error.message.c_str(),L"Recording import stopped",MB_OK|MB_ICONWARNING);
+  else std::wcerr<<error.message<<L"\n";
+  return 1;
  }catch(const std::exception& error){std::cerr<<error.what()<<"\n";}
  if(gui)MessageBoxW(nullptr,L"Could not create the project copy. Check free space and file formats. Video sync needs a saved video clip. For extraction the original imported MP4 must have supported mono or stereo audio. Use mono or stereo PCM or float WAV and keep the timeline under 24 hours.",
                      L"Recording import failed",MB_OK|MB_ICONERROR);

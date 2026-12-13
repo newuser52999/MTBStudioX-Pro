@@ -77,6 +77,52 @@ static int check_wav_recovery(const std::filesystem::path& base){
  return 0;
 }
 
+static int check_publish_recovery(const mtb::app::RecordingImport& imported){
+ namespace fs=std::filesystem;
+ using namespace mtb::app;
+ using namespace mtb::app::recording_detail;
+ const auto& project=imported.project;
+ const auto& recording=imported.recording;
+ const auto pending=pending_project(project);
+ const auto staging=project.parent_path()/".mtb-import-test";
+ const auto document=staging/"project.mtbx",audio=staging/recording.filename();
+ fs::create_directory(staging);
+ fs::rename(project,document);
+ fs::rename(recording,audio);
+ // Fail each rename once. Rollback must restore both staged files without
+ // making a broken project visible to the user.
+ for(int fail=1;fail<=3;++fail){
+  int call=0;
+  if(publish(document,audio,project,recording,[&](const fs::path& from,const fs::path& to){
+      return ++call!=fail&&move_new(from,to);
+     })||call<fail||!fs::exists(document)||!fs::exists(audio)||
+     fs::exists(pending)||fs::exists(project)||fs::exists(recording))return 112;
+ }
+ for(const auto& occupied:{project,pending,recording}){
+  {std::ofstream out(occupied);out<<"keep";}
+  if(publish(document,audio,project,recording,move_new)||fs::file_size(occupied)!=4||
+     !fs::exists(document)||!fs::exists(audio))return 113;
+  fs::remove(occupied);
+ }
+ // Simulate an abrupt process stop immediately after the WAV is visible.
+ // The editor must discover and open the verified copy with its media.
+ struct Interrupted{};
+ try{
+  publish(document,audio,project,recording,[&](const fs::path& from,const fs::path& to){
+   if(to==project)throw Interrupted{};
+   return move_new(from,to);
+  });
+  return 114;
+ }catch(const Interrupted&){}
+ auto recovered=std::make_unique<mtb::hybrid::HybridEngine>();
+ const auto copies=recovery_copies(project);
+ if(copies.size()!=1||copies.front().path!=pending||recovery_owner(pending)!=project||
+    !recovered->load_project_file(pending)||recovered->project().media_timeline().size()!=2||
+    !fs::exists(recording)||fs::exists(project))return 115;
+ if(!move_new(pending,project)||!fs::remove(staging))return 116;
+ return 0;
+}
+
 static int check_wav_stream(const std::filesystem::path& folder){
  using namespace mtb;
  namespace fs=std::filesystem;
@@ -117,6 +163,22 @@ static int check_wav_stream(const std::filesystem::path& folder){
  };
  const auto original=read_document();
  if(original.empty()||!app::import_long_wav(saved,saved).project.empty())return 67;
+ // Lose space before copying, during a chunked copy.
+ // Neither failure may change the original or leak staging.
+ auto files=[&](){
+  std::set<fs::path> paths;
+  for(const auto& entry:fs::directory_iterator(folder))paths.insert(entry.path());
+  return paths;
+ };
+ const auto before=files();
+ for(int fail:{1,2}){
+  int calls=0;
+  app::ImportControl low;
+  low.available_bytes=[&](const fs::path&){return ++calls>=fail?0ull:1ull<<32;};
+  try{app::import_long_wav(saved,wav,app::AudioPlacement::Append,&low);return 117;}
+  catch(const app::RecordingSpaceError&){}
+  if(calls!=fail||files()!=before||original!=read_document())return 118;
+ }
  const auto imported=app::import_long_wav(saved,wav);
  if(imported.project.empty()||imported.start_ms!=1500000||imported.duration_ms!=1500000||
     fs::file_size(imported.recording)!=bytes+44||original!=read_document())return 68;
@@ -131,6 +193,7 @@ static int check_wav_stream(const std::filesystem::path& folder){
      !player.update(project.media_timeline(),clock,[](auto,auto&){return false;})||
      player.stream_count()!=1||!copy->mix_audio(&sample,1,48000,1)||sample!=0.25f)return 70;
  }
+ if(int failure=check_publish_recovery(imported))return failure;
  fs::remove(imported.project);
  fs::remove(imported.recording);
  const auto moved=folder/"moved"/"recording.mtbx";
@@ -228,6 +291,16 @@ static int check_video_import(const std::filesystem::path& folder){
  };
  if(!app::import_long_wav(project,{},Placement::ExtractLastVideo,&control).project.empty()||
     !ordered||!cancelled||entries()!=before_cancel)return 109;
+ // Reject an extraction before any PCM is written, and again if the
+ // reserve disappears after writing the short fixture.
+ for(int fail:{1,2}){
+  int calls=0;
+  app::ImportControl low;
+  low.available_bytes=[&](const std::filesystem::path&){return ++calls>=fail?0ull:1ull<<32;};
+  try{app::import_long_wav(project,{},Placement::ExtractLastVideo,&low);return 119;}
+  catch(const app::RecordingSpaceError&){}
+  if(calls!=fail||entries()!=before_cancel)return 120;
+ }
  const auto extracted=app::import_long_wav(project,{},Placement::ExtractLastVideo);
  if(extracted.project.empty()||extracted.start_ms!=2350||extracted.duration_ms!=600)return 84;
  const auto aligned=app::import_long_wav(project,extracted.recording,Placement::AlignLastVideo);

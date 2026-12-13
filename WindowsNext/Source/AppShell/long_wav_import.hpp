@@ -1,5 +1,7 @@
 #pragma once
 #include "recording_placement.hpp"
+#include "recording_space.hpp"
+#include "recording_publish.hpp"
 #include "../Core/hybrid_project_files.hpp"
 #include "../Core/project_wav.hpp"
 #include "timeline_mp4.hpp"
@@ -14,6 +16,7 @@ namespace mtb::app {
 // returning false stops it, and the staging files are removed as on any failure.
 struct ImportControl {
  std::function<bool(double)> progress;
+ AvailableBytes available_bytes;
  bool report(double fraction)const{return !progress||progress(fraction);}
 };
 // Maps one stage's 0..1 onto its share of the whole job.
@@ -80,9 +83,10 @@ inline bool inspect_recording(const std::filesystem::path& file,std::uint64_t& d
 // Copies a recording into staging in chunks so a long one can report progress
 // and stop part way. The destination must not exist yet.
 inline bool copy_recording(const std::filesystem::path& from,const std::filesystem::path& to,
-                           std::uintmax_t bytes,ImportSpan span){
+                           std::uintmax_t bytes,ImportSpan span,RecordingSpace& space){
  std::error_code ec;
  if(std::filesystem::exists(to,ec)||ec)return false;
+ space.check(bytes);
  std::ifstream input(from,std::ios::binary);
  std::ofstream output(to,std::ios::binary);
  if(!input||!output)return false;
@@ -90,6 +94,8 @@ inline bool copy_recording(const std::filesystem::path& from,const std::filesyst
  std::uintmax_t done=0;
  while(input.read(chunk.data(),static_cast<std::streamsize>(chunk.size()))||input.gcount()){
   const auto got=input.gcount();
+  if(static_cast<std::uintmax_t>(got)>bytes-done)return false;
+  space.check(bytes-done);
   if(!output.write(chunk.data(),got))return false;
   done+=static_cast<std::uintmax_t>(got);
   if(!span.report(bytes?double(done)/double(bytes):1))return false;
@@ -147,34 +153,31 @@ inline RecordingImport import_long_wav(const std::filesystem::path& project,cons
  while(session->assets().find(asset))++asset;
  while(session->media_timeline().find(clip))++clip;
  const auto parent=project.parent_path();
+ RecordingSpace space(parent,control?control->available_bytes:AvailableBytes{});
  const auto token=std::to_string(std::chrono::system_clock::now().time_since_epoch().count());
  const auto name="MTB-Recording-"+token+".wav";
  RecordingImport result{parent/project.stem(),parent/name,start,0};
  result.project+=L" - Audio ";
  result.project+=token+".mtbx";
  const auto staging=parent/(".mtb-import-"+token);
- const auto audio_file=staging/"input.wav",document=staging/"project.mtbx";
+ const auto audio_file=staging/name,document=staging/"project.mtbx";
  if(!fs::create_directory(staging,ec))return {};
  struct Cleanup {
   const fs::path& staging;
   const fs::path& audio;
   const fs::path& document;
-  const fs::path& published_audio;
-  bool remove_audio=false;
   ~Cleanup(){
    std::error_code ignored;
-   if(remove_audio)fs::remove(published_audio,ignored);
    fs::remove(audio,ignored);fs::remove(document,ignored);fs::remove(staging,ignored);
   }
- } cleanup{staging,audio_file,document,result.recording};
+ } cleanup{staging,audio_file,document};
  if(extract){
   const ImportSpan extraction{control,0.05,0.3};
   if(!extraction.report(0)||!media::extract_soundtrack(movie,audio_file,source_in+span,
-     [&](double fraction){return extraction.report(fraction);})||!extraction.report(1))return {};
- }else if(control){
-  if(!copy_recording(input,audio_file,bytes,{control,0,0.3}))return {};
- }else if(!fs::copy_file(input,audio_file,fs::copy_options::none,ec)||ec||
-    fs::file_size(audio_file,ec)!=bytes||ec)return {};
+     [&](double fraction){return extraction.report(fraction);},
+     [&](std::uint64_t remaining){space.check(remaining);})||!extraction.report(1))return {};
+ }else if(!copy_recording(input,audio_file,bytes,{control,0,0.3},space))return {};
+ space.check(0);
  std::string hash;
  if(!inspect_recording(audio_file,result.duration_ms,hash,{control,0.3,0.95}))return {};
  if(!span&&!recording_fits(start,result.duration_ms))return {};
@@ -182,15 +185,13 @@ inline RecordingImport import_long_wav(const std::filesystem::path& project,cons
  if(span)result.duration_ms=(std::min)(span,result.duration_ms-source_in);
  // Past this point the job only publishes; it is no longer worth stopping.
  if(!ImportSpan{control,0.95,0.95}.report(0))return {};
+ space.check(0);
  if(!session->add_asset({asset,session->setup().engine,sm::AssetKind::Audio,"Recording "+std::to_string(asset),
                          name,hash,sm::AssetState::Imported})||
     !session->add_media_clip({clip,1,asset,sm::MediaClipKind::Audio,start,source_in,result.duration_ms,{}})||
     !sm::save_project_file(document,*session,0))return {};
- // MoveFileEx without REPLACE_EXISTING cannot overwrite an existing file.
- if(!MoveFileExW(audio_file.c_str(),result.recording.c_str(),MOVEFILE_WRITE_THROUGH))return {};
- cleanup.remove_audio=true;
- if(!MoveFileExW(document.c_str(),result.project.c_str(),MOVEFILE_WRITE_THROUGH))return {};
- cleanup.remove_audio=false;
+ if(!recording_detail::publish(document,audio_file,result.project,result.recording,
+                                recording_detail::move_new))return {};
  return result;
 }
 }
