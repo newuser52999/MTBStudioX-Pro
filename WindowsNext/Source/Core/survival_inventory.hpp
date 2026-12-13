@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <vector>
+#include <utility>
 
 namespace mtb::survival {
 struct InventoryStack { std::uint64_t item_id=0; unsigned count=0,stack_limit=1; bool key=false; };
