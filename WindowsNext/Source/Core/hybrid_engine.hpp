@@ -93,6 +93,26 @@ public:
   return project_.open()?voice_lines_.speak(gain_scale,pan):audio::AudioVoiceHandle{};
  }
  bool stop_voice_line(audio::AudioVoiceHandle handle){return voice_lines_.stop(handle);}
+ bool remove_project_asset(std::uint64_t asset_id){
+  if(!project_.open()||asset_imports_.busy())return false;
+  const auto* asset=project_.assets().find(asset_id);
+  if(!asset||asset->state==sim_make::AssetState::Pending)return false;
+  for(const auto& binding:project_.audio_bindings().records())if(binding.asset_id==asset_id)return false;
+  if(project_asset_root_.empty())return false;
+  const auto relative=std::filesystem::u8path(asset->relative_source);
+  if(relative.empty()||relative.is_absolute())return false;
+  const auto normalized=relative.lexically_normal();
+  for(const auto& part:normalized)if(part==".."||part==".")return false;
+  std::error_code ec;
+  const auto root=std::filesystem::weakly_canonical(project_asset_root_,ec);if(ec)return false;
+  const auto file=std::filesystem::weakly_canonical(root/normalized,ec);if(ec)return false;
+  auto root_it=root.begin(),file_it=file.begin();
+  for(;root_it!=root.end()&&file_it!=file.end()&&*root_it==*file_it;++root_it,++file_it){}
+  if(root_it!=root.end()||file_it==file.end()||!std::filesystem::is_regular_file(file,ec)||ec)return false;
+  if(asset->kind==sim_make::AssetKind::Audio){audio_mixer_.stop_all();voice_lines_.clear();voice_asset_={};}
+  if(!std::filesystem::remove(file,ec)||ec)return false;
+  return project_.assets().remove(asset_id);
+ }
  bool load_sound_event(audio::SpecialistAudioEngine engine,audio::SoundEvent event,const std::vector<std::uint8_t>& bytes,float gain=1.0f){
   const auto index=static_cast<std::size_t>(event);
   if(index>=audio_assets_.size())return false;
