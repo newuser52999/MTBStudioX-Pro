@@ -96,6 +96,7 @@ int main(){
  using stage::ObjectKind;
  namespace edit=app::stage_edit;
  if(!stage::make_project_relative(editor,source_root,portable)||!staged.update_stage_config(portable)||
+    !edit::add_object(objects,1,ObjectKind::Static,{0,60,500,40},0)||
     !edit::add_object(objects,5,ObjectKind::Pickup,{5,10,12,12},0)||
     !edit::add_object(objects,70,ObjectKind::Door,{0,0,10,10},0)||
     !edit::replace_object(objects,70,ObjectKind::Door,{10,20,30,40},5)||
@@ -107,6 +108,7 @@ int main(){
   stage::StageConfig resolved;
   stage::CheckpointState cp;
   const auto& saved=session.stage_objects();
+  if(!edit::check_stage(saved,session.stage_checkpoints()).playable())return false;
   const auto* door=saved.find(70);
   const auto* hazard=saved.find(71);
   const auto* wall=saved.find(72);
