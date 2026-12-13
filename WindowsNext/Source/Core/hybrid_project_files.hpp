@@ -4,7 +4,10 @@
 #include <fstream>
 #include <string>
 #include <system_error>
+#include <algorithm>
 #include <cstdio>
+#include <iomanip>
+#include <sstream>
 #include <utility>
 #include <vector>
 #ifdef _WIN32
@@ -21,6 +24,17 @@ inline std::filesystem::path suffixed_path(const std::filesystem::path& base,con
  result+=suffix;
  return result;
 }
+inline bool is_valid_journal_suffix(const std::string& suffix) {
+ if(suffix==".bak.tmp"||suffix==".bak.evicting")return true;
+ if(suffix.rfind(".bak",0)!=0||suffix.size()<=4)return false;
+ unsigned index=0;
+ for(std::size_t i=4;i<suffix.size();++i){
+  if(suffix[i]<'0'||suffix[i]>'9')return false;
+  index=index*10+static_cast<unsigned>(suffix[i]-'0');
+  if(index>20)return false;
+ }
+ return index>=1&&index<=20;
+}
 inline bool check_regular_file(const std::filesystem::path& path,bool& exists_out) {
  std::error_code ec;
  const bool found=std::filesystem::exists(path,ec);
@@ -31,18 +45,7 @@ inline bool check_regular_file(const std::filesystem::path& path,bool& exists_ou
  exists_out=true;
  return true;
 }
-inline void remove_if_possible(const std::filesystem::path& path) {
- std::error_code ec;
- std::filesystem::remove(path,ec);
-}
-inline void remove_staging_file(const std::filesystem::path& path) {
- std::error_code ec;
- if(!std::filesystem::exists(path,ec)||ec)return;
- std::filesystem::permissions(path,std::filesystem::perms::owner_write,std::filesystem::perm_options::add,ec);
- ec.clear();
- std::filesystem::remove(path,ec);
-}
-inline bool remove_existing_regular_file(const std::filesystem::path& path) {
+inline bool remove_staging_file(const std::filesystem::path& path) {
  bool exists=false;
  if(!check_regular_file(path,exists))return false;
  if(!exists)return true;
@@ -59,8 +62,34 @@ inline bool replace_file(const std::filesystem::path& from,const std::filesystem
  std::error_code ec;std::filesystem::rename(from,to,ec);return !ec;
 #endif
 }
+inline bool write_verified_text_file(const std::filesystem::path& path,const std::string& contents) {
+ if(contents.empty()||!remove_staging_file(path))return false;
+ {
+  std::ofstream out(path,std::ios::binary|std::ios::trunc);
+  if(!out||!out.is_open())return false;
+  out.write(contents.data(),static_cast<std::streamsize>(contents.size()));
+  out.flush();
+  const bool flushed=static_cast<bool>(out);
+  out.close();
+  if(!flushed||out.fail()){
+   remove_staging_file(path);
+   return false;
+  }
+ }
+ std::error_code ec;
+ if(!std::filesystem::is_regular_file(path,ec)||ec){
+  remove_staging_file(path);
+  return false;
+ }
+ const auto file_sz=std::filesystem::file_size(path,ec);
+ if(ec||file_sz!=contents.size()){
+  remove_staging_file(path);
+  return false;
+ }
+ return true;
+}
 inline bool write_verified_temp(const std::filesystem::path& temp,const HybridProjectSession& session) {
- if(!remove_existing_regular_file(temp))return false;
+ if(!remove_staging_file(temp))return false;
  {
   std::ofstream out(temp,std::ios::binary|std::ios::trunc);
   if(!out||!out.is_open())return false;
@@ -90,31 +119,224 @@ inline bool write_verified_temp(const std::filesystem::path& temp,const HybridPr
  return true;
 }
 
+struct BackupMove {
+ std::string from_suffix;
+ std::string to_suffix;
+};
+
+enum class JournalPhase {
+ Rotating,
+ RollbackPending,
+ Committed
+};
+
+inline std::string format_journal(JournalPhase phase,const std::vector<BackupMove>& moves) {
+ std::ostringstream out;
+ const char* phase_name="ROTATING";
+ if(phase==JournalPhase::RollbackPending)phase_name="ROLLBACK_PENDING";
+ else if(phase==JournalPhase::Committed)phase_name="COMMITTED";
+ out<<"MTBBACKUP_JOURNAL 1\n"<<phase_name<<' '<<moves.size()<<'\n';
+ for(const auto& move:moves){
+  out<<std::quoted(move.from_suffix)<<' '<<std::quoted(move.to_suffix)<<'\n';
+ }
+ return out.str();
+}
+
+inline bool write_journal(const std::filesystem::path& journal_path,JournalPhase phase,
+                          const std::vector<BackupMove>& moves) {
+ const auto tmp_journal=suffixed_path(journal_path,".tmp");
+ const std::string payload=format_journal(phase,moves);
+ if(!write_verified_text_file(tmp_journal,payload))return false;
+ if(!replace_file(tmp_journal,journal_path)){
+  remove_staging_file(tmp_journal);
+  return false;
+ }
+ return true;
+}
+
+inline bool read_journal(const std::filesystem::path& journal_path,JournalPhase& phase_out,
+                         std::vector<BackupMove>& moves_out) {
+ bool exists=false;
+ if(!check_regular_file(journal_path,exists)||!exists)return false;
+ std::error_code ec;
+ const auto sz=std::filesystem::file_size(journal_path,ec);
+ if(ec||sz==0||sz>65536)return false;
+ std::ifstream in(journal_path,std::ios::binary);
+ if(!in||!in.is_open())return false;
+ std::string magic,phase_text;
+ unsigned version=0;
+ std::size_t count=0;
+ if(!(in>>magic>>version>>phase_text>>count)||magic!="MTBBACKUP_JOURNAL"||version!=1||count>25)return false;
+ if(phase_text=="ROTATING")phase_out=JournalPhase::Rotating;
+ else if(phase_text=="ROLLBACK_PENDING")phase_out=JournalPhase::RollbackPending;
+ else if(phase_text=="COMMITTED")phase_out=JournalPhase::Committed;
+ else return false;
+ std::vector<BackupMove> parsed;
+ parsed.reserve(count);
+ for(std::size_t i=0;i<count;++i){
+  BackupMove move;
+  if(!(in>>std::quoted(move.from_suffix)>>std::quoted(move.to_suffix)))return false;
+  if(!is_valid_journal_suffix(move.from_suffix)||!is_valid_journal_suffix(move.to_suffix)||
+     move.from_suffix==move.to_suffix)return false;
+  parsed.push_back(std::move(move));
+ }
+ in>>std::ws;
+ if(!in.eof())return false;
+ moves_out=std::move(parsed);
+ return true;
+}
+
+inline bool undo_moves_checked(const std::filesystem::path& target,const std::vector<BackupMove>& executed,
+                               std::vector<BackupMove>& remaining_out) {
+ remaining_out.clear();
+ std::size_t un_reverted=executed.size();
+ while(un_reverted>0){
+  const auto& move=executed[un_reverted-1];
+  const auto from=suffixed_path(target,move.from_suffix);
+  const auto to=suffixed_path(target,move.to_suffix);
+  bool to_exists=false,from_exists=false;
+  if(!check_regular_file(to,to_exists)||!check_regular_file(from,from_exists))break;
+  if(to_exists&&!from_exists){
+   std::error_code ec;
+   std::filesystem::rename(to,from,ec);
+   if(ec)break;
+  } else if(to_exists&&from_exists){
+   break;
+  } else if(!to_exists&&!from_exists&&move.from_suffix!=".bak.tmp"){
+   break;
+  }
+  --un_reverted;
+ }
+ if(un_reverted>0){
+  remaining_out.assign(executed.begin(),executed.begin()+static_cast<std::ptrdiff_t>(un_reverted));
+  return false;
+ }
+ return true;
+}
+
+inline bool recover_evicted_without_journal(const std::filesystem::path& target,unsigned count) {
+ const auto evicted=suffixed_path(target,".bak.evicting");
+ bool evicted_exists=false;
+ if(!check_regular_file(evicted,evicted_exists))return false;
+ if(!evicted_exists)return true;
+ const unsigned scan_limit=(count>0&&count<=20)?count:20u;
+ std::vector<bool> slot_exists(scan_limit+1,false);
+ for(unsigned i=1;i<=scan_limit;++i){
+  bool exists=false;
+  if(!check_regular_file(suffixed_path(target,".bak"+std::to_string(i)),exists))return false;
+  slot_exists[i]=exists;
+ }
+ unsigned gap=0;
+ for(unsigned i=1;i<=scan_limit;++i){
+  if(!slot_exists[i]){gap=i;break;}
+ }
+ if(gap==0){
+  return remove_staging_file(evicted);
+ }
+ unsigned tail=gap;
+ while(tail<scan_limit&&slot_exists[tail+1])++tail;
+ std::vector<BackupMove> recovery_moves;
+ for(unsigned i=gap;i<tail;++i){
+  recovery_moves.push_back({".bak"+std::to_string(i+1),".bak"+std::to_string(i)});
+ }
+ recovery_moves.push_back({".bak.evicting",".bak"+std::to_string(tail)});
+ std::vector<BackupMove> done;
+ for(const auto& move:recovery_moves){
+  std::error_code ec;
+  std::filesystem::rename(suffixed_path(target,move.from_suffix),suffixed_path(target,move.to_suffix),ec);
+  if(ec){
+   std::vector<BackupMove> ignored;
+   undo_moves_checked(target,done,ignored);
+   return false;
+  }
+  done.push_back(move);
+ }
+ return true;
+}
+
+inline bool recover_interrupted_backups(const std::filesystem::path& target,unsigned count) {
+ if(target.empty()||count>20)return false;
+ const auto journal_path=suffixed_path(target,".bak.journal");
+ const auto staged_copy=suffixed_path(target,".bak.tmp");
+ const auto evicted_backup=suffixed_path(target,".bak.evicting");
+ const auto temp_project=suffixed_path(target,".tmp");
+ bool journal_exists=false;
+ if(!check_regular_file(journal_path,journal_exists))return false;
+ if(journal_exists){
+  JournalPhase phase=JournalPhase::Rotating;
+  std::vector<BackupMove> moves;
+  if(!read_journal(journal_path,phase,moves))return false;
+  bool temp_exists=false;
+  if(!check_regular_file(temp_project,temp_exists))return false;
+  if(phase==JournalPhase::Committed||(phase==JournalPhase::Rotating&&!temp_exists)){
+   if(!remove_staging_file(evicted_backup)||!remove_staging_file(staged_copy))return false;
+   return remove_staging_file(journal_path);
+  }
+  std::vector<BackupMove> remaining;
+  if(!undo_moves_checked(target,moves,remaining)){
+   write_journal(journal_path,JournalPhase::RollbackPending,remaining);
+   return false;
+  }
+  if(!remove_staging_file(staged_copy)||!remove_staging_file(temp_project))return false;
+  return remove_staging_file(journal_path);
+ }
+ if(!recover_evicted_without_journal(target,count))return false;
+ return remove_staging_file(staged_copy);
+}
+
 struct BackupRotationTransaction {
  std::filesystem::path target;
  unsigned count=0;
  std::filesystem::path staged_copy;
  std::filesystem::path evicted_backup;
- std::vector<std::pair<std::filesystem::path,std::filesystem::path>> moves;
- bool active=false;
+ std::filesystem::path journal_path;
+ std::vector<BackupMove> executed_moves;
  bool has_staged_copy=false;
  bool has_evicted=false;
+ bool has_journal=false;
+ bool rollback_succeeded=true;
 
- bool move_tracked(const std::filesystem::path& from,const std::filesystem::path& to) {
-  std::error_code ec;
-  std::filesystem::rename(from,to,ec);
-  if(ec)return false;
-  moves.emplace_back(from,to);
+ bool plan_moves(std::vector<BackupMove>& planned) {
+  planned.clear();
+  bool evicted_reserved=false;
+  std::vector<bool> vacated(count+1,false);
+  for(unsigned i=count;i>1;--i){
+   const std::string dst_suffix=".bak"+std::to_string(i);
+   const std::string src_suffix=".bak"+std::to_string(i-1);
+   bool src_exists=false;
+   if(!check_regular_file(suffixed_path(target,src_suffix),src_exists))return false;
+   if(!src_exists)continue;
+   bool dst_exists=false;
+   if(!check_regular_file(suffixed_path(target,dst_suffix),dst_exists))return false;
+   if(dst_exists&&!vacated[i]){
+    if(i!=count||evicted_reserved)return false;
+    planned.push_back({dst_suffix,".bak.evicting"});
+    evicted_reserved=true;
+   }
+   planned.push_back({src_suffix,dst_suffix});
+   vacated[i-1]=true;
+  }
+  bool first_exists=false;
+  if(!check_regular_file(suffixed_path(target,".bak1"),first_exists))return false;
+  if(first_exists&&!vacated[1]){
+   if(count!=1||evicted_reserved)return false;
+   planned.push_back({".bak1",".bak.evicting"});
+  }
+  planned.push_back({".bak.tmp",".bak1"});
   return true;
  }
+
  bool stage_and_rotate() {
+  if(!recover_interrupted_backups(target,count))return false;
   if(!count)return true;
   bool target_exists=false;
   if(!check_regular_file(target,target_exists))return false;
   if(!target_exists)return true;
   staged_copy=suffixed_path(target,".bak.tmp");
   evicted_backup=suffixed_path(target,".bak.evicting");
-  if(!remove_existing_regular_file(staged_copy)||!remove_existing_regular_file(evicted_backup))return false;
+  journal_path=suffixed_path(target,".bak.journal");
+  std::vector<BackupMove> planned;
+  if(!plan_moves(planned))return false;
   std::error_code ec;
   const auto expected_size=std::filesystem::file_size(target,ec);
   if(ec)return false;
@@ -129,63 +351,75 @@ struct BackupRotationTransaction {
    has_staged_copy=false;
    return false;
   }
-  active=true;
-  for(unsigned i=count;i>1;--i){
-   const auto dst=suffixed_path(target,".bak"+std::to_string(i));
-   const auto src=suffixed_path(target,".bak"+std::to_string(i-1));
-   bool src_exists=false;
-   if(!check_regular_file(src,src_exists)){rollback();return false;}
-   if(!src_exists)continue;
-   bool dst_exists=false;
-   if(!check_regular_file(dst,dst_exists)){rollback();return false;}
-   if(dst_exists){
-    if(i!=count||has_evicted){rollback();return false;}
-    if(!move_tracked(dst,evicted_backup)){rollback();return false;}
-    has_evicted=true;
-   }
-   if(!move_tracked(src,dst)){rollback();return false;}
-  }
-  const auto first=suffixed_path(target,".bak1");
-  bool first_exists=false;
-  if(!check_regular_file(first,first_exists)){rollback();return false;}
-  if(first_exists){
-   if(count!=1||has_evicted){rollback();return false;}
-   if(!move_tracked(first,evicted_backup)){rollback();return false;}
-   has_evicted=true;
-  }
-  if(!move_tracked(staged_copy,first)){rollback();return false;}
-  return true;
- }
- void rollback() {
-  for(auto it=moves.rbegin();it!=moves.rend();++it){
-   std::error_code ec;
-   std::filesystem::rename(it->second,it->first,ec);
-  }
-  moves.clear();
-  if(has_staged_copy){
+  if(!write_journal(journal_path,JournalPhase::Rotating,planned)){
    remove_staging_file(staged_copy);
    has_staged_copy=false;
+   return false;
+  }
+  has_journal=true;
+  for(const auto& move:planned){
+   std::filesystem::rename(suffixed_path(target,move.from_suffix),suffixed_path(target,move.to_suffix),ec);
+   if(ec){
+    rollback();
+    return false;
+   }
+   if(move.to_suffix==".bak.evicting")has_evicted=true;
+   executed_moves.push_back(move);
+  }
+  return true;
+ }
+ bool rollback() {
+  std::vector<BackupMove> remaining;
+  rollback_succeeded=undo_moves_checked(target,executed_moves,remaining);
+  if(!rollback_succeeded){
+   if(has_journal&&!remaining.empty()){
+    write_journal(journal_path,JournalPhase::RollbackPending,remaining);
+   }
+   executed_moves=std::move(remaining);
+   return false;
+  }
+  executed_moves.clear();
+  bool cleanup_ok=true;
+  if(has_staged_copy){
+   cleanup_ok=remove_staging_file(staged_copy)&&cleanup_ok;
+   has_staged_copy=false;
+  }
+  if(has_journal){
+   cleanup_ok=remove_staging_file(journal_path)&&cleanup_ok;
+   has_journal=false;
   }
   has_evicted=false;
-  active=false;
+  rollback_succeeded=cleanup_ok;
+  return cleanup_ok;
  }
- void commit() {
-  moves.clear();
+ bool commit() {
+  executed_moves.clear();
   has_staged_copy=false;
-  if(has_evicted){
-   remove_staging_file(evicted_backup);
-   has_evicted=false;
+  bool ok=true;
+  if(has_journal&&has_evicted){
+   write_journal(journal_path,JournalPhase::Committed,{});
   }
-  active=false;
+  if(has_evicted){
+   ok=remove_staging_file(evicted_backup)&&ok;
+   if(ok)has_evicted=false;
+  }
+  if(has_journal&&!has_evicted){
+   ok=remove_staging_file(journal_path)&&ok;
+   if(ok)has_journal=false;
+  }
+  return ok;
  }
 };
 
 inline bool rotate_backups(const std::filesystem::path& target,unsigned count) {
  BackupRotationTransaction tx{target,count};
  if(!tx.stage_and_rotate())return false;
- tx.commit();
- return true;
+ return tx.commit();
 }
+}
+
+inline bool recover_project_backups(const std::filesystem::path& target,unsigned backup_count=3) {
+ return project_file_detail::recover_interrupted_backups(target,backup_count);
 }
 
 inline bool save_project_file(const std::filesystem::path& target,
@@ -199,6 +433,7 @@ inline bool save_project_file(const std::filesystem::path& target,
   std::filesystem::create_directories(parent,ec);
   if(ec)return false;
  }
+ if(!project_file_detail::recover_interrupted_backups(target,backup_count))return false;
  const auto temp=project_file_detail::suffixed_path(target,".tmp");
  if(!project_file_detail::write_verified_temp(temp,session))return false;
  project_file_detail::BackupRotationTransaction backup_tx{target,backup_count};
@@ -207,11 +442,12 @@ inline bool save_project_file(const std::filesystem::path& target,
   return false;
  }
  if(!project_file_detail::replace_file(temp,target)){
-  backup_tx.rollback();
+  const bool rolled_back=backup_tx.rollback();
   project_file_detail::remove_staging_file(temp);
+  (void)rolled_back;
   return false;
  }
- backup_tx.commit();
+ (void)backup_tx.commit();
  return true;
 }
 

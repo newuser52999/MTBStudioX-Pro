@@ -23,9 +23,13 @@ bool no_staging_files(const std::filesystem::path& target) {
  auto tmp=target;tmp+=".tmp";
  auto bak_tmp=target;bak_tmp+=".bak.tmp";
  auto evicted=target;evicted+=".bak.evicting";
+ auto journal=target;journal+=".bak.journal";
+ auto journal_tmp=target;journal_tmp+=".bak.journal.tmp";
  return !std::filesystem::exists(tmp,ec)&&!ec&&
         !std::filesystem::exists(bak_tmp,ec)&&!ec&&
-        !std::filesystem::exists(evicted,ec)&&!ec;
+        !std::filesystem::exists(evicted,ec)&&!ec&&
+        !std::filesystem::exists(journal,ec)&&!ec&&
+        !std::filesystem::exists(journal_tmp,ec)&&!ec;
 }
 }
 
@@ -171,6 +175,102 @@ int main(){
  if(!std::filesystem::remove(sp_b2,ec)||ec)return 56;
  if(!save_project_file(sparse,s5,3)||!no_staging_files(sparse))return 57;
  if(!expect_project_name(sparse,"v5")||!expect_project_name(sp_b1,"v4")||!expect_project_name(sp_b2,"v3")||!expect_project_name(sp_b3,"v1"))return 58;
+
+ // Interrupted backup recovery with a ROTATING journal (crash before replace_file).
+ auto jrot=root/"Projects"/"JournalInterrupted.mtbx";
+ auto jrot_b1=jrot;jrot_b1+=".bak1";
+ auto jrot_b2=jrot;jrot_b2+=".bak2";
+ auto jrot_b3=jrot;jrot_b3+=".bak3";
+ auto jrot_ev=jrot;jrot_ev+=".bak.evicting";
+ auto jrot_tmp=jrot;jrot_tmp+=".tmp";
+ auto jrot_bak_tmp=jrot;jrot_bak_tmp+=".bak.tmp";
+ auto jrot_journal=jrot;jrot_journal+=".bak.journal";
+ if(!save_project_file(jrot,s1,3)||!save_project_file(jrot,s2,3)||!save_project_file(jrot,s3,3)||!save_project_file(jrot,s4,3))return 59;
+ // Simulate interrupted mid-save after moving .bak3->.bak.evicting, .bak2->.bak3, .bak1->.bak2, .bak.tmp->.bak1 while .tmp still exists.
+ std::filesystem::rename(jrot_b3,jrot_ev,ec);if(ec)return 60;
+ std::filesystem::rename(jrot_b2,jrot_b3,ec);if(ec)return 61;
+ std::filesystem::rename(jrot_b1,jrot_b2,ec);if(ec)return 62;
+ std::filesystem::copy_file(jrot,jrot_b1,std::filesystem::copy_options::overwrite_existing,ec);if(ec)return 63;
+ {std::ofstream out(jrot_tmp,std::ios::binary|std::ios::trunc);if(!save_project(out,s5))return 64;}
+ {std::ofstream jout(jrot_journal,std::ios::binary|std::ios::trunc);
+  jout<<"MTBBACKUP_JOURNAL 1\nROTATING 4\n\".bak3\" \".bak.evicting\"\n\".bak2\" \".bak3\"\n\".bak1\" \".bak2\"\n\".bak.tmp\" \".bak1\"\n";
+  if(!jout)return 65;}
+ if(!recover_project_backups(jrot,3)||!no_staging_files(jrot))return 66;
+ if(!expect_project_name(jrot,"v4")||!expect_project_name(jrot_b1,"v3")||!expect_project_name(jrot_b2,"v2")||!expect_project_name(jrot_b3,"v1"))return 67;
+
+ // Interrupted backup recovery with a COMMITTED journal (crash after replace_file succeeded).
+ std::filesystem::copy_file(jrot_b3,jrot_ev,std::filesystem::copy_options::overwrite_existing,ec);if(ec)return 68;
+ std::filesystem::copy_file(jrot,jrot_bak_tmp,std::filesystem::copy_options::overwrite_existing,ec);if(ec)return 69;
+ {std::ofstream jout(jrot_journal,std::ios::binary|std::ios::trunc);jout<<"MTBBACKUP_JOURNAL 1\nCOMMITTED 0\n";if(!jout)return 70;}
+ if(!save_project_file(jrot,s5,3)||!no_staging_files(jrot))return 71;
+ if(!expect_project_name(jrot,"v5")||!expect_project_name(jrot_b1,"v4")||!expect_project_name(jrot_b2,"v3")||!expect_project_name(jrot_b3,"v2"))return 72;
+
+ // Interrupted backup recovery without a journal when .bak.evicting was stranded.
+ auto noj=root/"Projects"/"NoJournalEvicted.mtbx";
+ auto noj_b1=noj;noj_b1+=".bak1";
+ auto noj_b2=noj;noj_b2+=".bak2";
+ auto noj_b3=noj;noj_b3+=".bak3";
+ auto noj_ev=noj;noj_ev+=".bak.evicting";
+ auto noj_bak_tmp=noj;noj_bak_tmp+=".bak.tmp";
+ if(!save_project_file(noj,s1,3)||!save_project_file(noj,s2,3)||!save_project_file(noj,s3,3)||!save_project_file(noj,s4,3))return 73;
+ std::filesystem::rename(noj_b3,noj_ev,ec);if(ec)return 74;
+ std::filesystem::rename(noj_b2,noj_b3,ec);if(ec)return 75;
+ std::filesystem::rename(noj_b1,noj_b2,ec);if(ec)return 76;
+ std::filesystem::copy_file(noj,noj_bak_tmp,std::filesystem::copy_options::overwrite_existing,ec);if(ec)return 77;
+ if(!recover_project_backups(noj,3)||!no_staging_files(noj))return 78;
+ if(!expect_project_name(noj,"v4")||!expect_project_name(noj_b1,"v3")||!expect_project_name(noj_b2,"v2")||!expect_project_name(noj_b3,"v1"))return 79;
+
+ // Single-backup interrupted recovery without journal (missing primary + .bak.evicting stranded).
+ auto noj1=root/"Projects"/"NoJournalSingle.mtbx";
+ auto noj1_b1=noj1;noj1_b1+=".bak1";
+ auto noj1_ev=noj1;noj1_ev+=".bak.evicting";
+ if(!save_project_file(noj1,s1,1)||!save_project_file(noj1,s2,1))return 80;
+ std::filesystem::rename(noj1_b1,noj1_ev,ec);if(ec)return 81;
+ std::filesystem::remove(noj1,ec);if(ec)return 82;
+ if(!save_project_file(noj1,s3,1)||!no_staging_files(noj1))return 83;
+ if(!expect_project_name(noj1,"v3")||!expect_project_name(noj1_b1,"v1"))return 84;
+
+ // Invalid/corrupt journal must fail safely without deleting .bak.evicting or backups.
+ auto badj=root/"Projects"/"BadJournal.mtbx";
+ auto badj_b1=badj;badj_b1+=".bak1";
+ auto badj_ev=badj;badj_ev+=".bak.evicting";
+ auto badj_journal=badj;badj_journal+=".bak.journal";
+ if(!save_project_file(badj,s1,1)||!save_project_file(badj,s2,1))return 85;
+ std::filesystem::copy_file(badj_b1,badj_ev,std::filesystem::copy_options::overwrite_existing,ec);if(ec)return 86;
+ {std::ofstream jout(badj_journal,std::ios::binary|std::ios::trunc);
+  jout<<"MTBBACKUP_JOURNAL 1\nROTATING 1\n\"../escape\" \".bak1\"\n";
+  if(!jout)return 87;}
+ if(recover_project_backups(badj,1)||save_project_file(badj,s3,1))return 88;
+ if(!expect_project_name(badj,"v2")||!expect_project_name(badj_b1,"v1")||!expect_project_name(badj_ev,"v1"))return 89;
+
+#ifdef _WIN32
+ // Rollback error handling: if rollback fails while a backup is locked, ROLLBACK_PENDING journal
+ // persists until the lock clears, and subsequent recovery restores every backup intact.
+ auto rbf=root/"Projects"/"RollbackFailure.mtbx";
+ auto rbf_b1=rbf;rbf_b1+=".bak1";
+ auto rbf_b2=rbf;rbf_b2+=".bak2";
+ auto rbf_b3=rbf;rbf_b3+=".bak3";
+ auto rbf_ev=rbf;rbf_ev+=".bak.evicting";
+ auto rbf_journal=rbf;rbf_journal+=".bak.journal";
+ if(!save_project_file(rbf,s1,3)||!save_project_file(rbf,s2,3)||!save_project_file(rbf,s3,3)||!save_project_file(rbf,s4,3))return 90;
+ project_file_detail::BackupRotationTransaction tx{rbf,3};
+ if(!tx.stage_and_rotate())return 91;
+ HANDLE lock_during_rb=CreateFileW(rbf_b1.c_str(),GENERIC_READ|GENERIC_WRITE,0,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+ if(lock_during_rb==INVALID_HANDLE_VALUE)return 92;
+ const bool rb_ok=tx.rollback();
+ CloseHandle(lock_during_rb);
+ if(rb_ok||tx.rollback_succeeded)return 93;
+ if(!std::filesystem::exists(rbf_journal,ec)||!std::filesystem::exists(rbf_ev,ec))return 94;
+ // While locked, recover_project_backups must also fail cleanly without discarding journal or backups.
+ HANDLE lock_during_rec=CreateFileW(rbf_b1.c_str(),GENERIC_READ|GENERIC_WRITE,0,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+ if(lock_during_rec==INVALID_HANDLE_VALUE)return 95;
+ const bool rec_while_locked=recover_project_backups(rbf,3);
+ CloseHandle(lock_during_rec);
+ if(rec_while_locked||!std::filesystem::exists(rbf_journal,ec)||!std::filesystem::exists(rbf_ev,ec))return 96;
+ // Once unlocked, deferred recovery completes the rollback and preserves all 3 backups.
+ if(!recover_project_backups(rbf,3)||!no_staging_files(rbf))return 97;
+ if(!expect_project_name(rbf,"v4")||!expect_project_name(rbf_b1,"v3")||!expect_project_name(rbf_b2,"v2")||!expect_project_name(rbf_b3,"v1"))return 98;
+#endif
 
  std::filesystem::remove_all(root,ec);
  return 0;
