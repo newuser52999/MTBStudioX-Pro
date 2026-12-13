@@ -32,6 +32,25 @@ warnings on, and the window's control rectangles were compared against each othe
   reports it; `atomic_file_test` covers a failing writer, a failing replace, a
   throwing writer, a stale temporary from an earlier crash and the backup copy.
 
+## The panel window
+
+The design calls for sixteen panels that can be shown, hidden, detached, moved
+between screens and restored on reopening. The arrangement itself now lives in
+`Source/AppShell/panel_layout.hpp`, apart from any window code: visibility,
+docking, detaching, one panel filling the window, saving and reopening, and
+bringing a panel back when the monitor it was on has gone. `panel_layout_test`
+covers all of it, including damaged files and a missing second screen.
+
+Until every panel has a window of its own, each panel is a band of the scrolling
+window (`panel_sections.hpp`): the View menu shows and hides them and closes the
+gaps, "Show all", "Hide all" and "Default layout" rearrange them, and the choice
+is saved beside the other settings and restored next time. Panels from the design
+that have no controls yet are listed but cannot be chosen. The scene panel being
+hidden also pauses the viewport's redraw.
+
+Still to build for the design: docked regions the user can resize, floating panel
+windows on a second monitor, the studio tabs along the top, and the dark theme.
+
 ## Open: finished modules the application never reaches
 
 30 of 165 headers are not reachable from `main.cpp`. Most carry their own tests, so
