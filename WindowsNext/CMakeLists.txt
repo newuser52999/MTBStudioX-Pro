@@ -769,3 +769,11 @@ if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  target_compile_features(media_playback_router_test PRIVATE cxx_std_17)
  add_test(NAME media_playback_router_test COMMAND media_playback_router_test)
 endif()
+
+
+# Windows-only process CPU sampling verification.
+if(WIN32 AND BUILD_TESTING)
+ add_executable(cpu_monitor_test Tests/cpu_monitor_test.cpp)
+ target_compile_features(cpu_monitor_test PRIVATE cxx_std_17)
+ add_test(NAME cpu_monitor_test COMMAND cpu_monitor_test)
+endif()
