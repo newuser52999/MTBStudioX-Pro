@@ -40,6 +40,7 @@ class HybridEngine {
  std::array<audio::DecodedWav,static_cast<std::size_t>(audio::SoundEvent::Count)> audio_assets_{};
  std::vector<float> audio_render_buffer_;
  std::filesystem::path audio_asset_root_;
+ std::filesystem::path project_asset_root_;
  settings::Preferences preferences_{};
  bool graphics_started_=false;
  bool renderer_started_=false;
@@ -65,6 +66,8 @@ public:
  const sim_make::HybridProjectSession& project()const{return project_;}
  AssetImportPipeline<std::vector<std::uint8_t>>& asset_imports(){return asset_imports_;}
  const std::array<PlayerActions,4>& routed_inputs()const{return routed_inputs_;}
+ void set_project_asset_root(const std::filesystem::path& root){if(!root.empty())project_asset_root_=root.lexically_normal();}
+ const std::filesystem::path& project_asset_root()const{return project_asset_root_;}
  audio::AudioService& audio(){return audio_;}
  audio::AudioMixer& audio_mixer(){return audio_mixer_;}
  audio::AudioEventRouter& audio_events(){return audio_events_;}
@@ -213,22 +216,33 @@ public:
   return true;
  }
  bool save_project_file(const std::filesystem::path& path,unsigned backups=3)const {
-  if(asset_imports_.busy()||path.empty())return false;
+  if(asset_imports_.busy()||path.empty()||!project_.open())return false;
   std::error_code ec;
   const auto target_root=path.parent_path().empty()?std::filesystem::current_path():path.parent_path();
-  for(const auto& binding:project_.audio_bindings().records()){
-   const auto* record=project_.assets().find(binding.asset_id);
-   if(!record)return false;
-   const auto relative=std::filesystem::path(record->relative_source);
-   const auto target=target_root/relative;
-   const auto source=audio_asset_root_.empty()?target:audio_asset_root_/relative;
+  const auto source_root=project_asset_root_.empty()?target_root:project_asset_root_;
+  for(const auto& record:project_.assets().records()){
+   if(record.state!=sim_make::AssetState::Imported)continue;
+   const auto relative=std::filesystem::u8path(record.relative_source);
+   if(relative.empty()||relative.is_absolute())return false;
+   const auto normalized=relative.lexically_normal();
+   for(const auto& part:normalized)if(part==".."||part==".")return false;
+   const auto source=(source_root/normalized).lexically_normal();
+   const auto target=(target_root/normalized).lexically_normal();
    if(source==target)continue;
-   if(!std::filesystem::exists(source,ec)||ec)return false;
+   if(!std::filesystem::exists(source,ec)||ec||!std::filesystem::is_regular_file(source,ec)||ec)return false;
+   const auto size=std::filesystem::file_size(source,ec);
+   if(ec||size>128ull*1024ull*1024ull)return false;
    std::filesystem::create_directories(target.parent_path(),ec);if(ec)return false;
-   std::filesystem::copy_file(source,target,std::filesystem::copy_options::overwrite_existing,ec);
+   const auto temporary=target.wstring()+L".mtbx-copy.tmp";
+   std::filesystem::copy_file(source,temporary,std::filesystem::copy_options::overwrite_existing,ec);
    if(ec)return false;
+   std::filesystem::rename(temporary,target,ec);
+   if(ec){std::filesystem::remove(temporary);return false;}
   }
-  return sim_make::save_project_file(path,project_,backups);
+  if(!sim_make::save_project_file(path,project_,backups))return false;
+  project_asset_root_=target_root.lexically_normal();
+  audio_asset_root_=project_asset_root_;
+  return true;
  }
  bool load_project_file(const std::filesystem::path& path,
                         std::uintmax_t max_bytes=64ull*1024ull*1024ull) {
@@ -236,6 +250,27 @@ public:
   if(!sim_make::load_project_file(path,project_,max_bytes))return false;
   voice_lines_.clear();voice_asset_={};
   const auto root=path.parent_path().empty()?std::filesystem::current_path():path.parent_path();
+  project_asset_root_=root.lexically_normal();audio_asset_root_=project_asset_root_;
+  for(const auto& record:project_.assets().records()){
+   if(record.state!=sim_make::AssetState::Imported)continue;
+   const auto relative=std::filesystem::u8path(record.relative_source);
+   if(relative.empty()||relative.is_absolute())return false;
+   const auto normalized=relative.lexically_normal();
+   for(const auto& part:normalized)if(part==".."||part==".")return false;
+   const auto asset_path=(project_asset_root_/normalized).lexically_normal();
+   std::error_code ec;
+   if(!std::filesystem::is_regular_file(asset_path,ec)||ec)return false;
+   const auto size=std::filesystem::file_size(asset_path,ec);
+   if(ec||size>128ull*1024ull*1024ull)return false;
+   if(record.content_hash.rfind("fnv1a64:",0)==0){
+    std::ifstream in(asset_path,std::ios::binary);if(!in)return false;
+    std::uint64_t hash=14695981039346656037ull;char chunk[65536];
+    while(in){in.read(chunk,sizeof(chunk));const auto count=in.gcount();for(std::streamsize i=0;i<count;++i){hash^=static_cast<unsigned char>(chunk[i]);hash*=1099511628211ull;}}
+    if(!in.eof())return false;
+    char expected[32]{};std::snprintf(expected,sizeof(expected),"fnv1a64:%016llx",static_cast<unsigned long long>(hash));
+    if(record.content_hash!=expected)return false;
+   }
+  }
   return restore_audio_bindings(root);
  }
  const settings::Preferences& preferences()const{return preferences_;}
