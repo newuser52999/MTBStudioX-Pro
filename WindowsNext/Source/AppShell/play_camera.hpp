@@ -33,14 +33,13 @@ public:
  // Moves toward the player at (px, py) with the given size, facing +1 or -1.
  void update(double px,double py,double pw,double ph,int facing,double dt,
              const View& view,const World& world,const Tuning& t={}){
-  if(!std::isfinite(px)||!std::isfinite(py)||!std::isfinite(dt))return;
+  if(!std::isfinite(px)||!std::isfinite(py)||!std::isfinite(pw)||!std::isfinite(ph)||!std::isfinite(dt))return;
   dt=std::clamp(dt,0.0,.25);
   const double cx=px+pw*.5,cy=py+ph*.5;
   // The lead eases across when the player turns, rather than swinging.
   const double lead_target=(facing<0?-1:1)*t.look_ahead;
-  if(!placed_)lead_=lead_target;
-  else lead_+=(lead_target-lead_)*(1-std::exp(-3*dt));
-  double want_x=cx+lead_-view.width*.5;
+  const double lead=!placed_?lead_target:lead_+(lead_target-lead_)*(1-std::exp(-3*dt));
+  double want_x=cx+lead-view.width*.5;
   double want_y=y_;
   const double screen_y=cy-y_;
   const double middle=view.height*.55; // a little low: more sky than floor
@@ -49,11 +48,17 @@ public:
   else if(screen_y>middle+t.dead_zone_y)want_y=cy-(middle+t.dead_zone_y);
   want_x=clamp_axis(want_x,world.left,world.right,view.width);
   want_y=clamp_axis(want_y,world.top,world.bottom,view.height);
+  // A bad view, stage size or tuning value leaves the camera where it was
+  // rather than turning it into NaN for the rest of the level.
+  if(!std::isfinite(want_x)||!std::isfinite(want_y)||!std::isfinite(lead))return;
+  lead_=lead;
   if(!placed_||std::abs(want_x-x_)>t.cut_distance||std::abs(want_y-y_)>t.cut_distance){
    x_=want_x;y_=want_y;placed_=true;return;
   }
-  x_+=(want_x-x_)*(1-std::exp(-t.follow_x*dt));
-  y_+=(want_y-y_)*(1-std::exp(-t.follow_y*dt));
+  const double next_x=x_+(want_x-x_)*(1-std::exp(-t.follow_x*dt));
+  const double next_y=y_+(want_y-y_)*(1-std::exp(-t.follow_y*dt));
+  if(std::isfinite(next_x))x_=next_x;
+  if(std::isfinite(next_y))y_=next_y;
  }
 };
 

@@ -193,6 +193,11 @@ inline bool move_object(stage::InteractiveStage& stage,std::uint64_t id,double d
  stage=std::move(rebuilt);
  return true;
 }
+// True when (x, y) already sits on the grid, so snapping would change nothing
+// and should not add an undo step.
+inline bool on_grid(double x,double y,unsigned step){
+ return snap(x,step)==x&&snap(y,step)==y;
+}
 // Places an object's top-left corner on the grid.
 inline bool snap_object(stage::InteractiveStage& stage,std::uint64_t id,unsigned step){
  const auto* existing=stage.find(id);
@@ -262,6 +267,21 @@ public:
   undo_.push_back(std::move(current));
   current=std::move(redo_.back());redo_.pop_back();
   return true;
+ }
+
+ // Undo or redo and hand the result to `apply`, which puts it into the open
+ // project and returns false when it cannot. On failure `current` and both
+ // stacks are put back, so the next undo is still the step the person expects
+ // and redo never "restores" what is already on screen.
+ template<class Apply> bool undo(StageSnapshot& current,Apply&& apply){
+  if(!undo(current))return false;
+  if(apply(static_cast<const StageSnapshot&>(current)))return true;
+  redo(current);return false;
+ }
+ template<class Apply> bool redo(StageSnapshot& current,Apply&& apply){
+  if(!redo(current))return false;
+  if(apply(static_cast<const StageSnapshot&>(current)))return true;
+  undo(current);return false;
  }
  // A different project is open: its history does not apply.
  void clear(){undo_.clear();redo_.clear();}

@@ -298,6 +298,23 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
   syntax check; layout check 180 controls, 0 problems.
   - [ ] Hardware: in Survival Horror, walk and turn with the Xbox d-pad in tank
     and modern controls; hold Start and confirm the level restarts only once.
+  Stage editor and play camera from PR #11 (phone Claude's 553c464 and
+  e1c7d67), edge pass by Claude: Undo/Redo now move the history only when the
+  project accepts the restored stage (`EditHistory::undo/redo(current, apply)`
+  in `Source/AppShell/stage_object_editor.hpp`); before, a refused restore
+  left the history one step ahead of the screen, so the next Undo skipped a
+  step and Redo "restored" what was already shown. Snap on something already
+  on the grid (`on_grid`) and Make start active on the active start point no
+  longer add empty undo steps (main.cpp). `play_camera.hpp` ignores a NaN or
+  infinite player size, view or tuning value instead of turning the camera
+  NaN for the rest of the level. New `stage_edit_history_edge_test` (CMake
+  and smoke) fails on the old headers; it, stage_object_editor and
+  play_camera passed under address and undefined behavior sanitizers and
+  through a Linux CMake Release build. main.cpp passed a MinGW C++17 syntax
+  check; layout check 190 controls, 0 problems.
+  - [ ] Hardware: in the stage editor, nudge, snap, duplicate and set a start
+    point, then Undo and Redo each (buttons and Ctrl+Z / Ctrl+Y); snap twice
+    and confirm the second snap adds no undo step.
 
 ### Combined Windows verification — aed1633
 

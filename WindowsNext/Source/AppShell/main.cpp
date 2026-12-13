@@ -2005,8 +2005,15 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   if(!hybrid_project_session.open())return 0;
   const auto keep=selected_stage_item(w);
   auto current=capture_stage();
-  const bool moved=LOWORD(a)==293?stage_history.undo(current):stage_history.redo(current);
-  if(moved&&!hybrid_project_session.restore_stage_state(current.objects,current.points))
+  // The history only moves when the project takes the restored stage, so a
+  // refused restore leaves both the screen and the next undo step as they were.
+  auto apply=[](const mtb::app::stage_edit::StageSnapshot& s){
+   return hybrid_project_session.restore_stage_state(s.objects,s.points);
+  };
+  const bool undoing=LOWORD(a)==293;
+  const bool available=undoing?stage_history.can_undo():stage_history.can_redo();
+  const bool moved=undoing?stage_history.undo(current,apply):stage_history.redo(current,apply);
+  if(available&&!moved)
    MessageBoxW(w,L"The stage could not be restored.",L"Stage objects",MB_OK|MB_ICONWARNING);
   refresh_stage_objects(w);select_stage_item(w,keep);refresh_stage_history_buttons(w);
   return 0;
@@ -2028,7 +2035,9 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   const auto id=selected_stage_item(w);
   if(id>=0){MessageBoxW(w,L"Select a start point in the list first.",L"Stage objects",MB_OK|MB_ICONINFORMATION);return 0;}
   auto before=capture_stage();
-  if(mtb::app::stage_edit::make_checkpoint_active(hybrid_project_session.stage_checkpoints(),static_cast<std::uint64_t>(-id)))
+  // Already the start: nothing changes, so no empty undo step.
+  const bool already=hybrid_project_session.stage_checkpoints().active_id()==static_cast<std::uint64_t>(-id);
+  if(!already&&mtb::app::stage_edit::make_checkpoint_active(hybrid_project_session.stage_checkpoints(),static_cast<std::uint64_t>(-id)))
    stage_history.record(std::move(before));
   refresh_stage_objects(w);select_stage_item(w,id);refresh_stage_history_buttons(w);
   return 0;
@@ -2042,15 +2051,19 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   switch(LOWORD(a)){case 297:dx=-step;break;case 298:dx=step;break;case 299:dy=-step;break;case 300:dy=step;break;default:break;}
   auto before=capture_stage();
   bool moved=false;
+  const auto snap_step=static_cast<unsigned>(step);
   if(id>0){
    const auto object_id=static_cast<std::uint64_t>(id);
-   moved=LOWORD(a)==302?mtb::app::stage_edit::snap_object(hybrid_project_session.stage_objects(),object_id,static_cast<unsigned>(step))
+   const auto* object=hybrid_project_session.stage_objects().find(object_id);
+   // Snapping something already on the grid changes nothing: no undo step.
+   if(LOWORD(a)==302&&object&&mtb::app::stage_edit::on_grid(object->visual.bounds.x,object->visual.bounds.y,snap_step))moved=false;
+   else moved=LOWORD(a)==302?mtb::app::stage_edit::snap_object(hybrid_project_session.stage_objects(),object_id,snap_step)
     :mtb::app::stage_edit::move_object(hybrid_project_session.stage_objects(),object_id,dx,dy);
   }else{
    for(const auto& point:hybrid_project_session.stage_checkpoints().snapshot())
-    if(point.id==static_cast<std::uint64_t>(-id)){
-     const double x=LOWORD(a)==302?mtb::app::stage_edit::snap(point.x,static_cast<unsigned>(step)):point.x+dx;
-     const double y=LOWORD(a)==302?mtb::app::stage_edit::snap(point.y,static_cast<unsigned>(step)):point.y+dy;
+    if(point.id==static_cast<std::uint64_t>(-id)&&!(LOWORD(a)==302&&mtb::app::stage_edit::on_grid(point.x,point.y,snap_step))){
+     const double x=LOWORD(a)==302?mtb::app::stage_edit::snap(point.x,snap_step):point.x+dx;
+     const double y=LOWORD(a)==302?mtb::app::stage_edit::snap(point.y,snap_step):point.y+dy;
      moved=mtb::app::stage_edit::move_checkpoint(hybrid_project_session.stage_checkpoints(),point.id,x,y);
     }
   }
