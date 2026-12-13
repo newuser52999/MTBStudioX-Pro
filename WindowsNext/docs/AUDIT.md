@@ -92,8 +92,9 @@ further than a sound event on a button press.
 Suggested order, smallest surface first:
 
 1. ~~`platformer_abilities` into play mode~~ — done: shield and heal with mana.
-2. `stage_transition` and `stage_camera_transition` into play mode, so a stage can
-   hand over to another and the camera moves between rooms.
+2. `stage_transition` into play mode — done for respawns: a fall or death fades
+   the stage to black, puts the player back, and fades in. Handing over between
+   stages and `stage_camera_transition` still wait for multi-room stages.
 3. `SurvivalRuntime` behind the Survival Horror engine: it joins input policy,
    camera policy and collision, so it needs a play surface of its own.
 4. `SimMakeRuntime` behind SIM MAKE: one city world, its timetable and treasury,

@@ -1,6 +1,7 @@
 #pragma once
 // The playable stage test level (stage::StagePlay), drawn with GDI in its own window.
 #include <windows.h>
+#pragma comment(lib,"msimg32.lib") // AlphaBlend, for the respawn fade
 #include "../Core/stage_play.hpp"
 #include "../Core/windows_gamepad.hpp"
 #include <chrono>
@@ -102,6 +103,21 @@ inline void draw(HDC dc){
     text(dc,176,9,status);
     text(dc,10,338,L"A/D: move   Space: jump   J: attack   K: shield   L: heal   R: restart");
     if(game.won())text(dc,250,120,L"Level complete!  Press R to play again");
+    // The respawn fade: black over the whole view, as dark as the stage says.
+    const double fade=game.fade();
+    if(fade>0){
+        HDC black=CreateCompatibleDC(dc);
+        HBITMAP pixel=black?CreateCompatibleBitmap(dc,1,1):nullptr;
+        if(black&&pixel){
+            const auto old=SelectObject(black,pixel);
+            RECT one{0,0,1,1};FillRect(black,&one,static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+            BLENDFUNCTION blend{AC_SRC_OVER,0,static_cast<BYTE>(fade>=1?255:fade*255),0};
+            AlphaBlend(dc,0,0,view_width,view_height,black,0,0,1,1,blend);
+            SelectObject(black,old);
+        }
+        if(pixel)DeleteObject(pixel);
+        if(black)DeleteDC(black);
+    }
 }
 
 inline void paint(HWND window){

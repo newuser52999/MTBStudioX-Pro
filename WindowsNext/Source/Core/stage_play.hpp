@@ -5,6 +5,7 @@
 #include "stage_checkpoint.hpp"
 #include "stage_effects.hpp"
 #include "stage_physics_basic.hpp"
+#include "stage_transition.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -132,6 +133,16 @@ public:
     double mana()const{return ability_.mana;}
     double shield_remaining()const{return ability_.shield_seconds;}
     double cooldown(platformer::AbilityKind kind)const{return ability_.cooldowns[static_cast<unsigned>(kind)];}
+    // How dark the screen should be: 0 normally, rising to 1 as the stage fades
+    // out for a respawn and falling back as it fades in.
+    double fade()const{
+        if(!transition_.busy())return 0;
+        const auto& now=transition_.snapshot();
+        if(now.state==TransitionState::Exiting)return now.progress;
+        if(now.state==TransitionState::Loading)return 1;
+        if(now.state==TransitionState::Entering)return 1-now.progress;
+        return 0;
+    }
     unsigned deaths()const{return deaths_;}
     bool has_key()const{return has_key_;}
     bool won()const{return won_;}
@@ -156,6 +167,7 @@ private:
         has_key_=won_=jump_held_=attack_held_=jump_pending_=attack_pending_=false;
         shield_held_=heal_held_=shield_pending_=heal_pending_=false;
         ability_=platformer::AbilityState{};
+        transition_=StageTransitionSystem{};
         facing_=1;
         return physics_.select(PhysicsProvider::External,basic_.callbacks());
     }
@@ -172,6 +184,34 @@ private:
     }
     scene2d::Bounds bounds()const {
         return {character_.motion().x,character_.motion().y,player_width,player_height};
+    }
+    // A fall or a death fades the stage out; the player is put back at the
+    // checkpoint while it is dark, and the stage fades in again around them.
+    bool begin_respawn() {
+        if(transition_.busy())return true;
+        StageTransitionRequest request;
+        request.target_stage=2;request.kind=TransitionKind::FadeThroughBlack;request.duration=respawn_fade;
+        if(transition_.begin(1,request))return true;
+        return respawn(); // the stage can always be put back without the fade
+    }
+    // Runs the fade while one is in progress. Returns true when the step was
+    // spent on it, so the world itself does not move while fading out.
+    bool advance_transition(double dt,bool& ok) {
+        ok=true;
+        if(!transition_.busy())return false;
+        const auto state=transition_.snapshot().state;
+        if(state==TransitionState::Exiting){ok=transition_.advance(dt);return true;}
+        if(state==TransitionState::Loading){
+         const bool placed=respawn();
+         ok=transition_.complete_load(placed)&&placed;
+         return true;
+        }
+        if(state==TransitionState::Entering){
+         ok=transition_.advance(dt);
+         if(ok&&transition_.snapshot().progress>=1)ok=transition_.finish();
+         return false; // the stage runs again while it fades in
+        }
+        return false;
     }
     bool respawn() {
         if(carrier_){physics_.detach_character_from_platform(player_id);carrier_=0;}
@@ -195,6 +235,9 @@ private:
     }
     bool step(double dt,double move) {
         if(won_)return effects_.advance(dt);
+        bool transition_ok=true;
+        if(advance_transition(dt,transition_ok))return transition_ok;
+        if(!transition_ok)return false;
         if(!std::isfinite(move))move=0;
         move=std::clamp(move,-1.0,1.0);
         if(move>0.1)facing_=1;
@@ -218,7 +261,7 @@ private:
         PhysicsBridge::CharacterContact contact;
         if(!physics_.query_character_contacts(stage_,player_id,bounds(),dt,contact))return false;
         if(contact.hazard_damage>0&&ability_.shield_seconds<=0&&!health_.apply_damage(25))return false;
-        if(!health_.alive()||character_.motion().y>world_h_+40)return respawn();
+        if(!health_.alive()||character_.motion().y>world_h_+40)return begin_respawn();
         return true;
     }
     bool use_abilities(double dt) {
@@ -296,6 +339,8 @@ private:
     platformer::AbilitySystem abilities_;
     platformer::AbilityState ability_;
     static constexpr double mana_per_second=8;
+    StageTransitionSystem transition_;
+    static constexpr double respawn_fade=0.3;
 };
 
 } // namespace mtb::stage

@@ -1,4 +1,5 @@
 #include "../Source/Core/stage_play.hpp"
+#include <algorithm>
 #include <cstdio>
 using mtb::stage::StagePlay;
 using mtb::stage::PlayInput;
@@ -159,6 +160,29 @@ int main(){
         // Holding a button casts once; each press casts again once it is ready.
         CHECK(58,frames(game,600)&&frames(game,30,shield)&&game.shield_remaining()>2.4);
         CHECK(59,game.reset()&&game.mana()==100&&game.shield_remaining()==0);
+    }
+
+    // A fall fades the stage out, puts the player back while it is dark, and
+    // fades in again; the world holds still while it goes dark.
+    {
+        CHECK(60,game.reset()&&game.fade()==0);
+        CHECK(61,frames(game,30)&&game.player().grounded); // then walk into the pit, as in check 3
+        double darkest=0,frozen_y=-1;bool held_still=true;int frames_dark=0;
+        unsigned deaths_seen=0;
+        for(int i=0;i<600&&!(game.deaths()==1&&game.fade()==0);++i){
+            const double before=game.player().y;
+            CHECK(62,game.update(dt,{1,false,false}));
+            if(game.fade()>0&&game.deaths()==0){
+                if(frozen_y>=0&&game.player().y!=before)held_still=false;
+                frozen_y=game.player().y;
+            }
+            if(game.fade()>=1)++frames_dark;
+            darkest=(std::max)(darkest,game.fade());
+            deaths_seen=game.deaths();
+        }
+        CHECK(63,darkest>=1&&frames_dark>=1&&held_still);
+        CHECK(64,deaths_seen==1&&game.fade()==0&&game.health().current()==100);
+        CHECK(65,game.player().x<150); // back near the start, already moving as it fades in
     }
 
     // A ledge is passed through from below and landed on from above.
