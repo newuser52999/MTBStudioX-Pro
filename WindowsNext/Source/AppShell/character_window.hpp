@@ -26,6 +26,9 @@ inline constexpr int id_rig=id_morph+int(mtb::character::morph_count);
 inline constexpr int id_library=id_rig+int(mtb::character::rig_count);
 inline constexpr int id_save=id_library+1,id_load=id_library+2,id_reset=id_library+3;
 inline constexpr int id_summary=id_library+4,id_open=id_library+5;
+// What the character wears: a slot, the piece's name and its material.
+inline constexpr int id_slot=id_open+1,id_piece=id_open+2,id_material=id_open+3;
+inline constexpr int id_wear=id_open+4,id_take_off=id_open+5,id_hair=id_open+6; // three colour fields
 
 inline CharacterModel* model=nullptr;              // owned by the application
 inline std::filesystem::path* project_folder=nullptr;
@@ -68,6 +71,9 @@ inline void refresh_values(HWND w){
  unsigned hidden=0;
  for(unsigned i=0;i<part_count;++i)if(!model->part_shown(static_cast<Part>(i)))++hidden;
  if(hidden)summary+=L"      Parts hidden: "+std::to_wstring(hidden);
+ unsigned dressed=0;
+ for(unsigned i=0;i<slot_count;++i)if(!model->worn(static_cast<Slot>(i)).piece.empty())++dressed;
+ summary+=L"      Pieces worn: "+std::to_wstring(dressed);
  SetDlgItemTextW(w,id_summary,summary.c_str());
 }
 inline const wchar_t* morph_name(unsigned i){
@@ -83,6 +89,16 @@ inline const wchar_t* rig_name(unsigned i){
 inline std::filesystem::path library_folder(){
  if(!project_folder||project_folder->empty())return {};
  return *project_folder/L"Characters";
+}
+inline void show_slot(HWND w){
+ if(!model)return;
+ const auto chosen=SendDlgItemMessageW(w,id_slot,CB_GETCURSEL,0,0);
+ if(chosen<0||chosen>=static_cast<LRESULT>(mtb::character::slot_count))return;
+ const auto& worn=model->worn(static_cast<mtb::character::Slot>(chosen));
+ SetDlgItemTextW(w,id_piece,worn.piece.c_str());
+ SendDlgItemMessageW(w,id_material,CB_SETCURSEL,static_cast<WPARAM>(worn.material),0);
+ const auto colour=model->hair_colour();
+ SetDlgItemInt(w,id_hair,colour.r,FALSE);SetDlgItemInt(w,id_hair+1,colour.g,FALSE);SetDlgItemInt(w,id_hair+2,colour.b,FALSE);
 }
 inline std::filesystem::path character_file(){
  const auto folder=library_folder();
@@ -169,6 +185,25 @@ inline LRESULT CALLBACK procedure(HWND w,UINT m,WPARAM a,LPARAM b){
                 reinterpret_cast<HMENU>(static_cast<INT_PTR>(id_load)),nullptr,nullptr);
   CreateWindowW(L"BUTTON",L"Open by name",WS_CHILD|WS_VISIBLE,column_one+190,574,180,26,w,
                 reinterpret_cast<HMENU>(static_cast<INT_PTR>(id_open)),nullptr,nullptr);
+  {
+   const auto slots=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,column_one,606,120,220,w,
+                                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(id_slot)),nullptr,nullptr);
+   for(unsigned i=0;i<slot_count;++i)SendMessageW(slots,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(slot_name(static_cast<Slot>(i))));
+   SendMessageW(slots,CB_SETCURSEL,0,0);
+   CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,column_one+126,606,150,24,w,
+                 reinterpret_cast<HMENU>(static_cast<INT_PTR>(id_piece)),nullptr,nullptr);
+   const auto materials=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,column_one+282,606,100,220,w,
+                                      reinterpret_cast<HMENU>(static_cast<INT_PTR>(id_material)),nullptr,nullptr);
+   for(unsigned i=0;i<material_count;++i)SendMessageW(materials,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(material_name(static_cast<Material>(i))));
+   CreateWindowW(L"BUTTON",L"Wear",WS_CHILD|WS_VISIBLE,column_one,636,90,24,w,
+                 reinterpret_cast<HMENU>(static_cast<INT_PTR>(id_wear)),nullptr,nullptr);
+   CreateWindowW(L"BUTTON",L"Take off",WS_CHILD|WS_VISIBLE,column_one+96,636,90,24,w,
+                 reinterpret_cast<HMENU>(static_cast<INT_PTR>(id_take_off)),nullptr,nullptr);
+   CreateWindowW(L"STATIC",L"Hair RGB",WS_CHILD|WS_VISIBLE,column_one+194,640,64,20,w,nullptr,nullptr,nullptr);
+   for(int c=0;c<3;++c)
+    CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,column_one+262+c*40,636,36,24,w,
+                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(id_hair+c)),nullptr,nullptr);
+  }
   int y=16;
   CreateWindowW(L"STATIC",L"Body type",WS_CHILD|WS_VISIBLE,column_three,y,200,22,w,nullptr,nullptr,nullptr);
   for(unsigned i=0;i<static_cast<unsigned>(BodyType::Count);++i)
@@ -216,6 +251,7 @@ inline LRESULT CALLBACK procedure(HWND w,UINT m,WPARAM a,LPARAM b){
                 reinterpret_cast<HMENU>(static_cast<INT_PTR>(id_summary)),nullptr,nullptr);
   if(model)SetDlgItemTextW(w,id_name,model->name().c_str());
   refresh_library(w);
+  show_slot(w);
   refresh_values(w);
   return 0;
  }
@@ -247,6 +283,15 @@ inline LRESULT CALLBACK procedure(HWND w,UINT m,WPARAM a,LPARAM b){
   refresh_values(w);
   return 0;
  }
+ if(m==WM_COMMAND&&model&&LOWORD(a)==id_slot&&HIWORD(a)==CBN_SELCHANGE){show_slot(w);return 0;}
+ if(m==WM_COMMAND&&model&&LOWORD(a)>=id_hair&&LOWORD(a)<id_hair+3&&HIWORD(a)==EN_KILLFOCUS){
+  BOOL r_ok=FALSE,g_ok=FALSE,b_ok=FALSE;
+  const auto r=GetDlgItemInt(w,id_hair,&r_ok,FALSE),g=GetDlgItemInt(w,id_hair+1,&g_ok,FALSE),b=GetDlgItemInt(w,id_hair+2,&b_ok,FALSE);
+  if(r_ok&&g_ok&&b_ok&&r<256&&g<256&&b<256)
+   model->set_hair_colour({static_cast<std::uint8_t>(r),static_cast<std::uint8_t>(g),static_cast<std::uint8_t>(b)});
+  show_slot(w);
+  return 0;
+ }
  if(m==WM_COMMAND&&HIWORD(a)==BN_CLICKED&&model){
   const int id=LOWORD(a);
   if(id>=id_type&&id<id_name){model->apply_body_type(static_cast<BodyType>(id-id_type));refresh_values(w);return 0;}
@@ -275,10 +320,25 @@ inline LRESULT CALLBACK procedure(HWND w,UINT m,WPARAM a,LPARAM b){
     MessageBoxW(w,L"That name cannot be used; the previous one was kept.",L"Character",MB_OK|MB_ICONINFORMATION);
    save_character(w);return 0;
   }
-  if(id==id_load){load_character(w,true);return 0;}
-  if(id==id_open){load_character(w,false);return 0;}
+  if(id==id_load){load_character(w,true);show_slot(w);return 0;}
+  if(id==id_open){load_character(w,false);show_slot(w);return 0;}
+  if(id==id_wear||id==id_take_off){
+   const auto chosen=SendDlgItemMessageW(w,id_slot,CB_GETCURSEL,0,0);
+   const auto material=SendDlgItemMessageW(w,id_material,CB_GETCURSEL,0,0);
+   if(chosen<0||chosen>=static_cast<LRESULT>(slot_count))return 0;
+   const auto slot=static_cast<Slot>(chosen);
+   if(id==id_take_off)model->take_off(slot);
+   else{
+    wchar_t piece[160]{};
+    GetDlgItemTextW(w,id_piece,piece,160);
+    if(!model->wear(slot,piece,material<0||material>=static_cast<LRESULT>(material_count)?Material::Cloth:static_cast<Material>(material)))
+     MessageBoxW(w,L"That piece cannot be worn: use a name of up to 120 characters on one line.",L"Character",MB_OK|MB_ICONINFORMATION);
+   }
+   show_slot(w);refresh_values(w);return 0;
+  }
   if(id==id_reset){
    model->reset();
+   show_slot(w);
    SetDlgItemTextW(w,id_name,model->name().c_str());
    refresh_values(w);return 0;
   }
