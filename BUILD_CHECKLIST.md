@@ -43,3 +43,7 @@ Codex implemented the four video methods requested by the stage handoff. Claude 
 This base class owns Media Foundation startup and shutdown. The synchronous interface can stall during file opening or long seeks. For asynchronous rendering, the separate WindowsVideoPreview worker above can drive a selected clip. Avoid running both paths for the same video.
 
 For video import, call `mtb::media::probe_timeline_video(file, info)` on a COM-initialized thread with an absolute local path and `mtb::media::VideoMetadata info{}`. On success use info.width, info.height and info.duration_ms. The probe decodes the first frame, so keep it off the UI thread for large files.
+
+## Stage editing and audio verification
+
+The integrated Windows build at bf1b294 passed 149 regression and 52 smoke tests, including video metadata and end-of-stream handling. The audio mixer now applies master bus volume to clips and streams alike. The editor changes through Claude's 8bf2479 add object editing. The expanded hybrid_asset_pipeline_test checks those editor operations through Save As, fallback from a damaged autosave and asset recovery. Verify the actual stage controls on Windows before release.

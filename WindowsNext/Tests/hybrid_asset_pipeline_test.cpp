@@ -1,4 +1,5 @@
 #include "../Source/AppShell/autosave.hpp"
+#include "../Source/AppShell/stage_object_editor.hpp"
 #include "../Source/Core/hybrid_engine.hpp"
 #include <chrono>
 #include <thread>
@@ -89,22 +90,35 @@ int main(){
  stage::StageConfig editor,portable;
  editor.camera_x=24.5;editor.zoom=1.25;
  editor.layers[3]={(source_root/"Assets"/"image.png").wstring(),0.5,12,-8,false};
- stage::InteractiveObject gate;
- gate.visual.id=70;gate.visual.bounds={10,20,30,40};gate.kind=stage::ObjectKind::Door;
- gate.locked=true;gate.required_key=5;
  auto& staged=persistence.project();
+ auto& objects=staged.stage_objects();
+ auto& points=staged.stage_checkpoints();
+ using stage::ObjectKind;
+ namespace edit=app::stage_edit;
  if(!stage::make_project_relative(editor,source_root,portable)||!staged.update_stage_config(portable)||
-    !staged.stage_objects().add(gate)||!staged.stage_checkpoints().add(81,300,-40)||
-    !staged.stage_checkpoints().activate(81))return 44;
+    !edit::add_object(objects,5,ObjectKind::Pickup,{5,10,12,12},0)||
+    !edit::add_object(objects,70,ObjectKind::Door,{0,0,10,10},0)||
+    !edit::replace_object(objects,70,ObjectKind::Door,{10,20,30,40},5)||
+    !edit::add_object(objects,71,ObjectKind::Hazard,{120,20,30,40},17)||
+    !edit::add_object(objects,72,ObjectKind::Destructible,{220,20,30,40},65)||
+    !edit::add_checkpoint(points,80,100,100)||!edit::add_checkpoint(points,81,300,-40)||
+    !edit::remove_checkpoint(points,80))return 44;
  const auto stage_matches=[&](const sim_make::HybridProjectSession& session){
   stage::StageConfig resolved;
   stage::CheckpointState cp;
-  const auto* door=session.stage_objects().find(70);
+  const auto& saved=session.stage_objects();
+  const auto* door=saved.find(70);
+  const auto* hazard=saved.find(71);
+  const auto* wall=saved.find(72);
+  if(!saved.find(5)||saved.find(5)->kind!=ObjectKind::Pickup||
+     !hazard||hazard->kind!=ObjectKind::Hazard||hazard->damage_per_second!=17||
+     !wall||wall->kind!=ObjectKind::Destructible||wall->health!=65||
+     session.stage_checkpoints().size()!=1)return false;
   if(!stage::resolve_project_paths(session.stage_config(),target_root,resolved))return false;
   const auto& layer=resolved.layers[3];
   return resolved.camera_x==24.5&&resolved.zoom==1.25&&!layer.visible&&layer.x==12&&layer.y==-8&&
          std::filesystem::path(layer.path)==target_root/"Assets"/"image.png"&&
-         door&&door->locked&&door->required_key==5&&session.stage_checkpoints().active(cp)&&
+         door&&door->kind==ObjectKind::Door&&door->visual.bounds.x==10&&door->locked&&door->required_key==5&&session.stage_checkpoints().active(cp)&&
          cp.id==81&&cp.y==-40;
  };
  const auto saved_path=target_root/"project.mtbx";
