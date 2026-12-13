@@ -9,6 +9,7 @@
 #include "autosave.hpp"
 #include "stage_play_window.hpp"
 #include "timeline_audio.hpp"
+#include "stage_object_editor.hpp"
 #include "timeline_viewport.hpp"
 #include "../Core/sim_make_engine_registry.hpp"
 #include "../Core/hybrid_project_session.hpp"
@@ -219,10 +220,49 @@ static void refresh_stage_objects(HWND w){
   if(index>=0)SendMessageW(list,LB_SETITEMDATA,static_cast<WPARAM>(index),static_cast<LPARAM>(object.visual.id));
  }
  for(const auto& point:hybrid_project_session.stage_checkpoints().snapshot()){
-  auto text=L"start "+std::to_wstring(point.id)+L"  x "+std::to_wstring(static_cast<int>(point.x))+
-   L"  y "+std::to_wstring(static_cast<int>(point.y));
-  SendMessageW(list,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(text.c_str()));
+  auto text=std::wstring(point.active?L"start (active) ":L"start ")+std::to_wstring(point.id)+
+   L"  x "+std::to_wstring(static_cast<int>(point.x))+L"  y "+std::to_wstring(static_cast<int>(point.y));
+  const auto index=SendMessageW(list,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(text.c_str()));
+  if(index>=0)SendMessageW(list,LB_SETITEMDATA,static_cast<WPARAM>(index),-static_cast<LPARAM>(point.id));
  }
+}
+using scene2d_bounds_t=mtb::scene2d::Bounds;
+// Positive: an object id. Negative: a start point id. Zero: nothing selected.
+static LPARAM selected_stage_item(HWND w){
+ const auto list=GetDlgItem(w,269);
+ const auto index=list?SendMessageW(list,LB_GETCURSEL,0,0):LB_ERR;
+ if(index==LB_ERR)return 0;
+ const auto data=SendMessageW(list,LB_GETITEMDATA,static_cast<WPARAM>(index),0);
+ return data==LB_ERR?0:data;
+}
+static void refresh_object_detail_label(HWND w){
+ const auto selected=SendDlgItemMessageW(w,261,CB_GETCURSEL,0,0);
+ const wchar_t* label=selected>=0&&selected<=static_cast<int>(mtb::stage::ObjectKind::Hazard)
+  ?mtb::app::stage_edit::detail_label(static_cast<mtb::stage::ObjectKind>(selected)):nullptr;
+ SetDlgItemTextW(w,274,label?label:L"This kind has no extra setting");
+ EnableWindow(GetDlgItem(w,273),label!=nullptr);
+}
+// Reads the object fields, reporting what is wrong rather than failing quietly.
+static bool read_stage_object_fields(HWND w,mtb::stage::ObjectKind& kind,scene2d_bounds_t& bounds,unsigned& detail){
+ BOOL x_ok=FALSE,y_ok=FALSE,w_ok=FALSE,h_ok=FALSE,detail_ok=FALSE;
+ const int x=static_cast<int>(GetDlgItemInt(w,262,&x_ok,TRUE)),y=static_cast<int>(GetDlgItemInt(w,263,&y_ok,TRUE));
+ const unsigned width=GetDlgItemInt(w,264,&w_ok,FALSE),height=GetDlgItemInt(w,265,&h_ok,FALSE);
+ const unsigned field=GetDlgItemInt(w,273,&detail_ok,FALSE);
+ const auto selected=SendDlgItemMessageW(w,261,CB_GETCURSEL,0,0);
+ if(selected<0||selected>static_cast<int>(mtb::stage::ObjectKind::Hazard))return false;
+ if(!x_ok||!y_ok||x<-100000||x>100000||y<-100000||y>100000){
+  MessageBoxW(w,L"Enter a position in stage units.",L"Stage objects",MB_OK|MB_ICONINFORMATION);return false;
+ }
+ if(!w_ok||!h_ok||!width||!height||width>100000||height>100000){
+  MessageBoxW(w,L"Enter a width and height above zero.",L"Stage objects",MB_OK|MB_ICONINFORMATION);return false;
+ }
+ kind=static_cast<mtb::stage::ObjectKind>(selected);
+ bounds={double(x),double(y),double(width),double(height)};
+ detail=detail_ok?field:mtb::app::stage_edit::default_detail(kind);
+ if(!detail&&kind==mtb::stage::ObjectKind::Destructible){
+  MessageBoxW(w,L"A breakable needs a strength above zero.",L"Stage objects",MB_OK|MB_ICONINFORMATION);return false;
+ }
+ return true;
 }
 static void reset_stage_document(){clear_stage_view();stage_config={};stage_camera={};stage_zoom=1;}
 // Replaces the editor stage with the one in the project that has just loaded.
@@ -484,7 +524,7 @@ static void refresh_timeline(HWND w){
 
 static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  static int scroll_y=0;
- if(m==WM_SIZE){RECT rc{};GetClientRect(w,&rc);SCROLLINFO si{sizeof(si),SIF_RANGE|SIF_PAGE|SIF_POS,0,2700,static_cast<UINT>((std::max)(0L,rc.bottom)),scroll_y,0};SetScrollInfo(w,SB_VERT,&si,TRUE);si.fMask=SIF_POS;GetScrollInfo(w,SB_VERT,&si);if(si.nPos!=scroll_y){ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;}return 0;}
+ if(m==WM_SIZE){RECT rc{};GetClientRect(w,&rc);SCROLLINFO si{sizeof(si),SIF_RANGE|SIF_PAGE|SIF_POS,0,2860,static_cast<UINT>((std::max)(0L,rc.bottom)),scroll_y,0};SetScrollInfo(w,SB_VERT,&si,TRUE);si.fMask=SIF_POS;GetScrollInfo(w,SB_VERT,&si);if(si.nPos!=scroll_y){ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;}return 0;}
  if(m==WM_VSCROLL&&b==0){SCROLLINFO si{sizeof(si),SIF_ALL};if(!GetScrollInfo(w,SB_VERT,&si))return 0;int pos=scroll_y;switch(LOWORD(a)){case SB_LINEUP:pos-=30;break;case SB_LINEDOWN:pos+=30;break;case SB_PAGEUP:pos-=int(si.nPage);break;case SB_PAGEDOWN:pos+=int(si.nPage);break;case SB_THUMBTRACK:case SB_THUMBPOSITION:pos=si.nTrackPos;break;case SB_TOP:pos=0;break;case SB_BOTTOM:pos=si.nMax;break;default:return 0;}si.fMask=SIF_POS;si.nPos=pos;SetScrollInfo(w,SB_VERT,&si,TRUE);GetScrollInfo(w,SB_VERT,&si);ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;return 0;}
  if(m==WM_MOUSEWHEEL){int delta=GET_WHEEL_DELTA_WPARAM(a);for(int i=0;i<std::abs(delta)/WHEEL_DELTA;++i)SendMessageW(w,WM_VSCROLL,delta>0?SB_LINEUP:SB_LINEDOWN,0);return 0;}
 
@@ -517,6 +557,11 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Add object",WS_CHILD|WS_VISIBLE,20,2565,170,24,w,reinterpret_cast<HMENU>(266),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Remove selected",WS_CHILD|WS_VISIBLE,200,2565,170,24,w,reinterpret_cast<HMENU>(267),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Add start point",WS_CHILD|WS_VISIBLE,380,2565,180,24,w,reinterpret_cast<HMENU>(268),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,20,2700,90,24,w,reinterpret_cast<HMENU>(273),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,120,2704,260,22,w,reinterpret_cast<HMENU>(274),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Save changes to selected",WS_CHILD|WS_VISIBLE,20,2730,220,24,w,reinterpret_cast<HMENU>(271),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Clear whole stage",WS_CHILD|WS_VISIBLE,250,2730,180,24,w,reinterpret_cast<HMENU>(272),nullptr,nullptr);
+ refresh_object_detail_label(w);
  CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|WS_HSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,2595,540,100,w,reinterpret_cast<HMENU>(269),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Shared project asset browser",WS_CHILD|WS_VISIBLE,20,1730,550,22,w,nullptr,nullptr,nullptr);
  CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,20,1755,195,24,w,reinterpret_cast<HMENU>(230),nullptr,nullptr);
@@ -1358,35 +1403,72 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   const unsigned width=GetDlgItemInt(w,264,&w_ok,FALSE),height=GetDlgItemInt(w,265,&h_ok,FALSE);
   if(!x_ok||!y_ok||x<-100000||x>100000||y<-100000||y>100000){MessageBoxW(w,L"Enter a position in stage units.",L"Stage objects",MB_OK|MB_ICONINFORMATION);return 0;}
   if(LOWORD(a)==268){
-   std::uint64_t id=1;
-   for(const auto& point:hybrid_project_session.stage_checkpoints().snapshot())if(point.id>=id)id=point.id+1;
-   const bool first=hybrid_project_session.stage_checkpoints().snapshot().empty();
-   if(!hybrid_project_session.stage_checkpoints().add(id,x,y)||(first&&!hybrid_project_session.stage_checkpoints().activate(id)))
+   auto& points=hybrid_project_session.stage_checkpoints();
+   if(!mtb::app::stage_edit::add_checkpoint(points,mtb::app::stage_edit::next_checkpoint_id(points),x,y))
     MessageBoxW(w,L"The start point could not be added.",L"Stage objects",MB_OK|MB_ICONWARNING);
    refresh_stage_objects(w);
    return 0;
   }
-  if(!w_ok||!h_ok||!width||!height||width>100000||height>100000){MessageBoxW(w,L"Enter a width and height above zero.",L"Stage objects",MB_OK|MB_ICONINFORMATION);return 0;}
-  const auto selected=SendDlgItemMessageW(w,261,CB_GETCURSEL,0,0);
-  if(selected<0||selected>static_cast<int>(mtb::stage::ObjectKind::Hazard))return 0;
+  mtb::stage::ObjectKind kind{};scene2d_bounds_t bounds{};unsigned detail=0;
+  if(!read_stage_object_fields(w,kind,bounds,detail))return 0;
   auto& stage=hybrid_project_session.stage_objects();
-  std::uint64_t id=1;while(stage.find(id))++id;
-  mtb::stage::InteractiveObject object;
-  object.visual.id=id;object.visual.bounds={double(x),double(y),double(width),double(height)};
-  object.kind=static_cast<mtb::stage::ObjectKind>(selected);
-  if(object.kind==mtb::stage::ObjectKind::Destructible)object.health=50;
-  bool added=stage.add(object);
-  if(added&&object.kind==mtb::stage::ObjectKind::Hazard)added=stage.configure_hazard(id,25,0,0);
-  if(!added)MessageBoxW(w,L"The object could not be added.",L"Stage objects",MB_OK|MB_ICONWARNING);
+  if(!mtb::app::stage_edit::add_object(stage,mtb::app::stage_edit::next_object_id(stage),kind,bounds,detail))
+   MessageBoxW(w,L"The object could not be added.",L"Stage objects",MB_OK|MB_ICONWARNING);
+  refresh_stage_objects(w);
+  return 0;
+ }
+
+ if(m==WM_COMMAND&&LOWORD(a)==261&&HIWORD(a)==CBN_SELCHANGE){
+  refresh_object_detail_label(w);
+  return 0;
+ }
+ if(m==WM_COMMAND&&LOWORD(a)==269&&HIWORD(a)==LBN_SELCHANGE){
+  const auto id=selected_stage_item(w);
+  if(id>0){
+   const auto* object=hybrid_project_session.stage_objects().find(static_cast<std::uint64_t>(id));
+   if(object){
+    const auto& box=object->visual.bounds;
+    SendDlgItemMessageW(w,261,CB_SETCURSEL,static_cast<WPARAM>(object->kind),0);
+    SetDlgItemInt(w,262,static_cast<UINT>(static_cast<int>(box.x)),TRUE);
+    SetDlgItemInt(w,263,static_cast<UINT>(static_cast<int>(box.y)),TRUE);
+    SetDlgItemInt(w,264,static_cast<UINT>(box.width),FALSE);
+    SetDlgItemInt(w,265,static_cast<UINT>(box.height),FALSE);
+    SetDlgItemInt(w,273,mtb::app::stage_edit::detail_of(*object),FALSE);
+    refresh_object_detail_label(w);
+   }
+  }else if(id<0){
+   for(const auto& point:hybrid_project_session.stage_checkpoints().snapshot())
+    if(point.id==static_cast<std::uint64_t>(-id)){
+     SetDlgItemInt(w,262,static_cast<UINT>(static_cast<int>(point.x)),TRUE);
+     SetDlgItemInt(w,263,static_cast<UINT>(static_cast<int>(point.y)),TRUE);
+    }
+  }
+  return 0;
+ }
+ if(m==WM_COMMAND&&LOWORD(a)==271&&HIWORD(a)==BN_CLICKED){
+  const auto id=selected_stage_item(w);
+  mtb::stage::ObjectKind kind{};scene2d_bounds_t bounds{};unsigned detail=0;
+  if(id<=0){MessageBoxW(w,L"Select an object in the list first. A start point is moved by removing and adding it.",L"Stage objects",MB_OK|MB_ICONINFORMATION);return 0;}
+  if(!read_stage_object_fields(w,kind,bounds,detail))return 0;
+  if(!mtb::app::stage_edit::replace_object(hybrid_project_session.stage_objects(),static_cast<std::uint64_t>(id),kind,bounds,detail))
+   MessageBoxW(w,L"Those settings were refused; the object was left as it was.",L"Stage objects",MB_OK|MB_ICONWARNING);
+  refresh_stage_objects(w);
+  return 0;
+ }
+ if(m==WM_COMMAND&&LOWORD(a)==272&&HIWORD(a)==BN_CLICKED){
+  if(!hybrid_project_session.open())return 0;
+  if(!hybrid_project_session.stage_objects().objects().empty()||hybrid_project_session.stage_checkpoints().size()){
+   if(MessageBoxW(w,L"Remove every stage object and start point from this project?",L"Stage objects",MB_OKCANCEL|MB_DEFBUTTON2|MB_ICONWARNING)!=IDOK)return 0;
+   hybrid_project_session.restore_stage_state({},{});
+  }
   refresh_stage_objects(w);
   return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==267&&HIWORD(a)==BN_CLICKED){
-  const auto list=GetDlgItem(w,269);
-  const auto index=SendMessageW(list,LB_GETCURSEL,0,0);
-  const auto id=index==LB_ERR?LB_ERR:SendMessageW(list,LB_GETITEMDATA,static_cast<WPARAM>(index),0);
-  if(id==LB_ERR||!id){MessageBoxW(w,L"Select an object to remove. Start points stay until the stage is cleared.",L"Stage objects",MB_OK|MB_ICONINFORMATION);return 0;}
-  hybrid_project_session.stage_objects().remove(static_cast<std::uint64_t>(id));
+  const auto id=selected_stage_item(w);
+  if(!id){MessageBoxW(w,L"Select an object or start point to remove.",L"Stage objects",MB_OK|MB_ICONINFORMATION);return 0;}
+  if(id>0)hybrid_project_session.stage_objects().remove(static_cast<std::uint64_t>(id));
+  else mtb::app::stage_edit::remove_checkpoint(hybrid_project_session.stage_checkpoints(),static_cast<std::uint64_t>(-id));
   refresh_stage_objects(w);
   return 0;
  }

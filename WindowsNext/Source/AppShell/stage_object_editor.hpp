@@ -1,0 +1,86 @@
+#pragma once
+#include "../Core/stage_checkpoint.hpp"
+#include "../Core/stage_objects.hpp"
+#include <cstdint>
+// Editing the interactive stage kept in the project: the parts worth testing
+// without a window. One number carries the kind's own setting, so the editor
+// needs a single extra field: a door's key, a hazard's damage a second, or a
+// breakable's strength.
+namespace mtb::app::stage_edit {
+inline constexpr unsigned default_detail(stage::ObjectKind kind){
+ switch(kind){
+  case stage::ObjectKind::Door:return 0;       // no key: opens on contact
+  case stage::ObjectKind::Hazard:return 25;    // damage a second
+  case stage::ObjectKind::Destructible:return 50;
+  default:return 0;
+ }
+}
+// The field's meaning for this kind, or nullptr when it has none.
+inline const wchar_t* detail_label(stage::ObjectKind kind){
+ switch(kind){
+  case stage::ObjectKind::Door:return L"Key (pickup id, 0 for none)";
+  case stage::ObjectKind::Hazard:return L"Damage a second";
+  case stage::ObjectKind::Destructible:return L"Strength";
+  default:return nullptr;
+ }
+}
+inline unsigned detail_of(const stage::InteractiveObject& object){
+ switch(object.kind){
+  case stage::ObjectKind::Door:return static_cast<unsigned>(object.required_key);
+  case stage::ObjectKind::Hazard:return static_cast<unsigned>(object.damage_per_second);
+  case stage::ObjectKind::Destructible:return object.health;
+  default:return 0;
+ }
+}
+inline std::uint64_t next_object_id(const stage::InteractiveStage& stage){
+ std::uint64_t id=1;while(stage.find(id))++id;return id;
+}
+inline std::uint64_t next_checkpoint_id(const stage::StageCheckpointSystem& points){
+ std::uint64_t id=1;
+ for(const auto& point:points.snapshot())if(point.id>=id)id=point.id+1;
+ return id;
+}
+// Adds one object with its kind's own setting applied.
+inline bool add_object(stage::InteractiveStage& stage,std::uint64_t id,stage::ObjectKind kind,
+                       const scene2d::Bounds& bounds,unsigned detail){
+ if(!id||stage.find(id))return false;
+ stage::InteractiveObject object;
+ object.visual.id=id;object.visual.bounds=bounds;object.kind=kind;
+ if(kind==stage::ObjectKind::Destructible){
+  if(!detail)return false;
+  object.health=detail;
+ }
+ if(!stage.add(object))return false;
+ const bool configured=kind==stage::ObjectKind::Hazard
+   ?stage.configure_hazard(id,detail?detail:1,0,0)
+   :kind==stage::ObjectKind::Door?stage.configure_door(id,detail!=0,detail):true;
+ if(!configured)stage.remove(id);
+ return configured;
+}
+// Replaces an object, keeping its id so a stage can be edited in place. The old
+// object is restored when the new one is rejected.
+inline bool replace_object(stage::InteractiveStage& stage,std::uint64_t id,stage::ObjectKind kind,
+                           const scene2d::Bounds& bounds,unsigned detail){
+ const auto* existing=stage.find(id);
+ if(!existing)return false;
+ const auto previous=*existing;
+ if(!stage.remove(id))return false;
+ if(add_object(stage,id,kind,bounds,detail))return true;
+ stage.add(previous);
+ return false;
+}
+// Removes a start point, keeping one active so a stage still has somewhere to
+// start from.
+inline bool remove_checkpoint(stage::StageCheckpointSystem& points,std::uint64_t id){
+ if(!points.remove(id))return false;
+ if(points.active_id())return true;
+ const auto remaining=points.snapshot();
+ return remaining.empty()||points.activate(remaining.front().id);
+}
+// Adds a start point, making the first one the active one.
+inline bool add_checkpoint(stage::StageCheckpointSystem& points,std::uint64_t id,double x,double y){
+ const bool first=points.snapshot().empty();
+ if(!points.add(id,x,y))return false;
+ return !first||points.activate(id);
+}
+}
