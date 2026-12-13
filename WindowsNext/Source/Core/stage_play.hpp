@@ -255,8 +255,11 @@ private:
         platformer::Input input;
         input.move=move; input.jump_pressed=jump_pending_;
         jump_pending_=false;
-        if(!character_.prepare(physics_,tuning(),input,dt)||!physics_.advance(dt)||
-           !character_.resolve_after_world_step(physics_,stage_,dt))return false;
+        if(!character_.prepare(physics_,tuning(),input,dt))return false;
+        if(!physics_.advance(dt)||!character_.resolve_after_world_step(physics_,stage_,dt)){
+            character_.cancel(physics_);
+            return false;
+        }
 
         if(!ride_platforms())return false;
         if(!stage_.advance_doors(dt)||!stage_.advance_hazards(dt)||

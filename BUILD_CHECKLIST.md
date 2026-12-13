@@ -300,6 +300,25 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
   syntax check; layout check 180 controls, 0 problems.
   - [ ] Hardware: in Survival Horror, walk and turn with the Xbox d-pad in tank
     and modern controls; hold Start and confirm the level restarts only once.
+  Physics character frames (Claude, after 8900e99): in
+  `Source/Core/platformer_physics_character.hpp`, `prepare` now steps a copy
+  of the motion and keeps it only after the provider accepts the velocity
+  (before, a refused or NaN velocity still used up the jump press, coyote time
+  and grounded state, and could leave NaN in the motion). Both platformer and
+  survival `PhysicsCharacter` gained `prepared()` and `cancel()`: when the world
+  step or resolve fails, cancel puts the body back at the last resolved
+  position and frees the next `prepare` (before, the character refused every
+  later prepare until the level was rebuilt). `Source/Core/stage_play.hpp`
+  cancels the frame on a failed step before returning false. New
+  `physics_character_cancel_test` (CMake and smoke) covers a refused jump kept
+  for the next frame, NaN tuning, cancel after a failed step and a failed
+  resolve, a provider refusing the position, cancel after detach, and the
+  survival character; it does not compile against the old headers. It,
+  platformer_physics_character, survival_physics_character, stage_play,
+  stage_play_recovery and platformer_controller passed under address and
+  undefined behavior sanitizers, plus a Linux CMake Release ctest.
+  - [ ] Windows CI: smoke run includes `physics_character_cancel_test` (GitHub
+    jobs have not started since 8920427 because of an account billing block).
   Stage editor and play camera from PR #11 (phone Claude's 553c464 and
   e1c7d67), edge pass by Claude: Undo/Redo now move the history only when the
   project accepts the restored stage (`EditHistory::undo/redo(current, apply)`
