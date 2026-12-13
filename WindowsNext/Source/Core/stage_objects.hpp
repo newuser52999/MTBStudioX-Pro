@@ -30,7 +30,7 @@ public:
  }
  bool remove(std::uint64_t id){auto i=std::find_if(objects_.begin(),objects_.end(),[id](const auto& o){return o.visual.id==id;});if(i==objects_.end())return false;objects_.erase(i);return true;}
  bool set_enabled(std::uint64_t id,bool enabled){for(auto& o:objects_)if(o.visual.id==id){if(enabled&&!o.health)return false;o.enabled=enabled;return true;}return false;}
- bool move(std::uint64_t id,double x,double y){if(!std::isfinite(x)||!std::isfinite(y))return false;for(auto& o:objects_)if(o.visual.id==id){o.visual.bounds.x=x;o.visual.bounds.y=y;return true;}return false;}
+ bool move(std::uint64_t id,double x,double y){if(!std::isfinite(x)||!std::isfinite(y))return false;for(auto& o:objects_)if(o.visual.id==id){auto bounds=o.visual.bounds;bounds.x=x;bounds.y=y;if(!bounds.valid())return false;o.visual.bounds=bounds;return true;}return false;}
  scene2d::Scene scene()const{scene2d::Scene result;for(const auto& o:objects_)if(o.enabled&&!o.carrier)result.add(o.visual);return result;}
  std::vector<std::uint64_t> query(const scene2d::Bounds& bounds,ObjectKind kind)const{std::vector<std::uint64_t> result;for(const auto& o:objects_)if(o.enabled&&!o.carrier&&o.kind==kind&&o.visual.bounds.intersects(bounds))result.push_back(o.visual.id);return result;}
  bool pickup(std::uint64_t id,std::uint64_t actor,const scene2d::Bounds& reach){
@@ -39,7 +39,7 @@ public:
  }
  bool release(std::uint64_t actor,double x,double y,double vx=0,double vy=0){
  if(!actor||!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(vx)||!std::isfinite(vy)||std::abs(vx)>10000||std::abs(vy)>10000)return false;
- for(auto& o:objects_)if(o.carrier==actor){o.carrier=0;o.visual.bounds.x=x;o.visual.bounds.y=y;o.vx=vx;o.vy=vy;return true;}return false;
+ for(auto& o:objects_)if(o.carrier==actor){auto bounds=o.visual.bounds;bounds.x=x;bounds.y=y;if(!bounds.valid())return false;o.carrier=0;o.visual.bounds=bounds;o.vx=vx;o.vy=vy;return true;}return false;
  }
  bool set_motion(std::uint64_t id,double vx,double vy){
  if(!std::isfinite(vx)||!std::isfinite(vy)||std::abs(vx)>10000||std::abs(vy)>10000)return false;
