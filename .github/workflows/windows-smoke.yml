@@ -20,3 +20,24 @@ jobs:
         run: cmake --build build-smoke --config Release --parallel 8 --target stage_objects_test capabilities_test settings_test backend_registry_test engine_services_test image_budget_test hybrid_engine_test stage_background_test parallax_rig_test hybrid_asset_pipeline_test sim_make_asset_catalog_test fighting_roster_assets_test sprite_character_set_test sprite_atlas_test stage_config_test stage_package_test stage_zip_test hybrid_project_files_test audio_asset_importer_test hybrid_audio_integration_test voice_line_player_test speech_generation_service_test fighting_stage_runtime_test dialogue_track_test sim_make_asset_browser_test stage_editor_runtime_bridge_test sim_make_character_model_import_test media_playback_router_test media_timeline_playback_test audio_mixer_test audio_waveform_test media_timeline_audio_sync_test media_timeline_video_sync_test media_timeline_subtitle_sync_test media_timeline_image_sync_test media_timeline_editing_test media_timeline_mixer_sink_test character_skeleton_test hybrid_project_session_test hybrid_project_persistence_test character_skeleton_persistence_test sprite_playback_test character_animation_persistence_test sim_make_ai_policy_test processing_stats_test cpu_monitor_test
       - name: Run smoke tests
         run: ctest --test-dir build-smoke -C Release --output-on-failure
+      - name: Report failing test return codes
+        if: always()
+        shell: pwsh
+        run: |
+          $names = @('stage_objects_test', 'sprite_character_set_test', 'sim_make_ai_policy_test')
+          foreach ($name in $names) {
+            $exe = Join-Path $PWD "build-smoke/Release/$name.exe"
+            if (Test-Path -LiteralPath $exe) {
+              & $exe
+              $code = $LASTEXITCODE
+              Write-Host "$name exit code: $code"
+            } else {
+              Write-Host "$name executable not found"
+            }
+          }
+          $lastTest = Join-Path $PWD 'build-smoke/Testing/Temporary/LastTest.log'
+          if (Test-Path -LiteralPath $lastTest) {
+            Write-Host 'CTest detailed log:'
+            Get-Content -LiteralPath $lastTest | Write-Host
+          }
+
