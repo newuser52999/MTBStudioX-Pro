@@ -271,6 +271,15 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
   plus frame-time limits, holding use, the door keeping the stalker out,
   progress kept after being caught, a finished level and reset; it fails on
   the old header.
+  Platformer play mode, two more fixes in `Source/Core/stage_play.hpp` and
+  `Source/AppShell/stage_play_window.hpp`: after a failed update the play
+  window now calls `StagePlay::recover()`, which restarts the project's own
+  stage (before, it dropped to the built-in test level); and jump, attack,
+  shield or heal pressed while the respawn fade goes dark are dropped (before,
+  a held jump made the player leap the moment they reappeared). New
+  `stage_play_recovery_test` (CMake and smoke) covers both and fails on the old
+  header; `stage_play_test` still passes. No MinGW here, so the window header
+  is checked by the Windows build only.
   - [ ] Hardware: play the Survival Horror level with keyboard and an Xbox pad
     (tank and modern), get caught once, heal at the cellar door, escape.
   - [ ] Hardware: in the platformer test level, shield (K / LB) against a

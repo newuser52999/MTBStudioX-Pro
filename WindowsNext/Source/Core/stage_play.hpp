@@ -126,6 +126,9 @@ public:
     std::vector<CheckpointState> checkpoints()const{return checkpoints_.snapshot();}
     // Plays the same stage again, test level or loaded stage alike.
     bool restart(){return loaded_?load(loaded_objects_,loaded_points_):reset();}
+    // After a failed update: starts the same stage again, and only falls back to
+    // the test level when that stage can no longer be built.
+    bool recover(){return restart()||reset();}
     double world_h()const{return world_h_;}
     unsigned coins()const{return coins_;}
     // The platformer's ability system: mana, a shield that stops hazard damage
@@ -200,6 +203,10 @@ private:
         ok=true;
         if(!transition_.busy())return false;
         const auto state=transition_.snapshot().state;
+        // Presses made while the screen goes dark are dropped, so the player
+        // does not jump, swing or cast the moment they reappear.
+        if(state==TransitionState::Exiting||state==TransitionState::Loading)
+            jump_pending_=attack_pending_=shield_pending_=heal_pending_=false;
         if(state==TransitionState::Exiting){ok=transition_.advance(dt);return true;}
         if(state==TransitionState::Loading){
          const bool placed=respawn();
