@@ -1,5 +1,7 @@
 #pragma once
 #include "audio_mixer.hpp"
+#include "audio_stream_player.hpp"
+#include <memory>
 #include "media_timeline_audio_sync.hpp"
 #include <cstdint>
 #include <functional>
@@ -10,38 +12,78 @@
 namespace mtb::audio {
 using MediaAudioClipResolver=std::function<bool(std::uint64_t,AudioClipView&)>;
 class MediaTimelineMixerSink final:public mtb::sim_make::MediaAudioSink {
- struct ActiveVoice {AudioVoiceHandle handle{};std::uint64_t asset_id=0;};
+ struct ActiveVoice {
+  AudioVoiceHandle handle{};
+  std::uint64_t asset_id=0,end_ms=0;
+  std::unique_ptr<AudioStreamPlayer> player;
+ };
+ struct Recording {std::filesystem::path path;unsigned channels;};
+ std::unordered_map<std::uint64_t,Recording> recordings_;
  AudioMixer* mixer_=nullptr;
  MediaAudioClipResolver resolver_;
  std::unordered_map<std::uint64_t,ActiveVoice> voices_;
  AudioBus bus_=AudioBus::Music;
  float gain_=1.0f;
- bool start_at(std::uint64_t clip_id,std::uint64_t asset_id,std::uint64_t position_ms){
-  if(!mixer_||!resolver_||voices_.find(clip_id)!=voices_.end())return false;
-  AudioClipView view{};
-  if(!resolver_(asset_id,view)||!view.valid())return false;
-  if(position_ms>(std::numeric_limits<std::uint64_t>::max)()/view.sample_rate)return false;
-  const auto frame=static_cast<std::uint64_t>(position_ms)*view.sample_rate/1000u;
-  if(frame>=view.frames)return false;
-  const auto handle=mixer_->play_from(view,static_cast<std::size_t>(frame),bus_,gain_,0.0f,false);
-  if(!handle.valid())return false;
-  voices_.emplace(clip_id,ActiveVoice{handle,asset_id});
-  return true;
+ bool start_at(std::uint64_t clip_id,std::uint64_t asset_id,std::uint64_t position_ms,std::uint64_t end_ms){
+  if(!mixer_||voices_.count(clip_id))return false;
+  ActiveVoice voice;
+  voice.asset_id=asset_id;
+  voice.end_ms=end_ms;
+  const auto file=recordings_.find(asset_id);
+  if(file!=recordings_.end()){
+   // Each overlapping clip needs its own read cursor and SPSC queue.
+   voice.player=std::make_unique<AudioStreamPlayer>(16384,2048,file->second.channels);
+   if(!voice.player->start(file->second.path,position_ms,end_ms))return false;
+  }
+  // Insert the owner before publishing its buffer to the mixer.
+  auto it=voices_.emplace(clip_id,std::move(voice)).first;
+  auto& slot=it->second;
+  if(slot.player){
+   slot.handle=mixer_->play_stream(slot.player->buffer(),slot.player->sample_rate(),bus_,gain_);
+  }else{
+   AudioClipView view{};
+   if(resolver_&&resolver_(asset_id,view)&&view.valid()&&
+      position_ms<=(std::numeric_limits<std::uint64_t>::max)()/view.sample_rate){
+    const auto frame=position_ms*view.sample_rate/1000u;
+    if(frame<view.frames)slot.handle=mixer_->play_from(view,static_cast<std::size_t>(frame),bus_,gain_,0.0f,false);
+   }
+  }
+  if(slot.handle.valid())return true;
+  voices_.erase(it);
+  return false;
  }
 public:
  MediaTimelineMixerSink(AudioMixer& mixer,MediaAudioClipResolver resolver,
                         AudioBus bus=AudioBus::Music,float gain=1.0f)
   :mixer_(&mixer),resolver_(std::move(resolver)),bus_(bus),gain_(gain){}
+ ~MediaTimelineMixerSink()override{stop_all();}
+ bool register_wav(std::uint64_t id,const std::filesystem::path& file){
+  WavStreamDecoder decoder;
+  if(!id||!decoder.open(file))return false;
+  recordings_.insert_or_assign(id,Recording{file,decoder.channels()});
+  return true;
+ }
+ void clear_recordings(){recordings_.clear();}
+ std::size_t stream_count()const{
+  std::size_t count=0;
+  for(const auto& entry:voices_)if(entry.second.player)++count;
+  return count;
+ }
+ bool healthy()const{
+  for(const auto& entry:voices_)if(entry.second.player&&entry.second.player->failed())return false;
+  return true;
+ }
  bool start(const mtb::sim_make::MediaAudioCommand& command)override{
-  return command.clip_id&&command.asset_id&&start_at(command.clip_id,command.asset_id,command.source_position_ms);
+  return command.clip_id&&command.asset_id&&start_at(command.clip_id,command.asset_id,command.source_position_ms,command.source_end_ms);
  }
  bool seek(std::uint64_t clip_id,std::uint64_t source_position_ms)override{
   const auto found=voices_.find(clip_id);
   if(found==voices_.end()||!mixer_)return false;
   const auto asset_id=found->second.asset_id;
+  const auto end_ms=found->second.end_ms;
   mixer_->stop(found->second.handle);
   voices_.erase(found);
-  return start_at(clip_id,asset_id,source_position_ms);
+  return start_at(clip_id,asset_id,source_position_ms,end_ms);
  }
  void stop(std::uint64_t clip_id)noexcept override{
   const auto found=voices_.find(clip_id);

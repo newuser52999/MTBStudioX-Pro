@@ -458,6 +458,10 @@ inline bool recover_project_backups(const std::filesystem::path& target,unsigned
 inline bool save_project_file(const std::filesystem::path& target,
                               const HybridProjectSession& session,unsigned backup_count=3) {
  if(target.empty()||!session.open()||backup_count>20)return false;
+ auto saved=[&](){
+  session.media_timeline().bind_audio_root(target.has_parent_path()?target.parent_path():std::filesystem::path("."));
+  return true;
+ };
  bool target_exists=false;
  std::error_code ec;
  const auto parent=target.parent_path();
@@ -487,7 +491,7 @@ inline bool save_project_file(const std::filesystem::path& target,
   const auto first=project_file_detail::suffixed_path(target,".bak1");
   // Keep the first redundant safety copy, then retain distinct checkpoints.
   if(project_file_detail::identical_files(temp,target)&&project_file_detail::readable_snapshot(first))
-   return project_file_detail::remove_staging_file(temp);
+   return project_file_detail::remove_staging_file(temp)&&saved();
   if(!project_file_detail::readable_snapshot(target)){
    if(!project_file_detail::preserve_snapshot(target)){
     project_file_detail::remove_staging_file(temp);
@@ -508,7 +512,7 @@ inline bool save_project_file(const std::filesystem::path& target,
   return false;
  }
  (void)backup_tx.commit();
- return true;
+ return saved();
 }
 
 inline bool load_project_file(const std::filesystem::path& source,HybridProjectSession& destination,
@@ -521,7 +525,9 @@ inline bool load_project_file(const std::filesystem::path& source,HybridProjectS
  if(ec||size==0||size>max_bytes)return false;
  std::ifstream in(source,std::ios::binary);
  if(!in||!in.is_open())return false;
- return load_project(in,destination);
+ if(!load_project(in,destination))return false;
+ destination.media_timeline().bind_audio_root(source.has_parent_path()?source.parent_path():std::filesystem::path("."));
+ return true;
 }
 
 inline std::vector<std::filesystem::path> collect_project_recovery_candidates(

@@ -11,6 +11,7 @@
 #include "audio_gameplay_events.hpp"
 #include "voice_line_player.hpp"
 #include "wav_decoder.hpp"
+#include "project_wav.hpp"
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -134,11 +135,11 @@ class HybridEngine {
   if(!std::filesystem::is_regular_file(asset_path,ec)||ec)return AssetIntegrityStatus::MissingFile;
   const auto size=std::filesystem::file_size(asset_path,ec);
   if(ec)return AssetIntegrityStatus::UnreadableFile;
-  if(size>128ull*1024ull*1024ull)return AssetIntegrityStatus::OversizedFile;
+  if(!audio::project_size_ok(record,asset_path,size))return AssetIntegrityStatus::OversizedFile;
   if(record.content_hash.rfind("fnv1a64:",0)==0){
    std::string actual_hash;
    if(!compute_fnv1a64_file(asset_path,actual_hash))return AssetIntegrityStatus::UnreadableFile;
-   if(record.content_hash!=actual_hash)return AssetIntegrityStatus::HashMismatch;
+   if(!audio::matches_project_hash(record,actual_hash))return AssetIntegrityStatus::HashMismatch;
   }
   return AssetIntegrityStatus::Valid;
  }
@@ -167,7 +168,7 @@ class HybridEngine {
    char hash_text[32]{};
    std::snprintf(hash_text,sizeof(hash_text),"fnv1a64:%016llx",
      static_cast<unsigned long long>(imported.asset.metadata.content_hash));
-   if(!record->content_hash.empty()&&record->content_hash!=hash_text)return false;
+   if(!record->content_hash.empty()&&!audio::matches_project_hash(*record,hash_text))return false;
    const auto index=static_cast<std::size_t>(binding.event);
    if(index>=staged_assets.size()||static_cast<std::size_t>(binding.engine)>4||
       !std::isfinite(binding.gain)||binding.gain<0||binding.gain>4||
@@ -231,10 +232,20 @@ class HybridEngine {
   std::error_code ec;
   if(!std::filesystem::is_regular_file(candidate,ec)||ec)return false;
   const auto size=std::filesystem::file_size(candidate,ec);
-  if(ec||size>128ull*1024ull*1024ull)return false;
+  if(ec||!audio::project_size_ok(record,candidate,size))return false;
   if(record.content_hash.rfind("fnv1a64:",0)==0){
    std::string actual_hash;
-   if(!compute_fnv1a64_file(candidate,actual_hash)||actual_hash!=record.content_hash)return false;
+   if(!compute_fnv1a64_file(candidate,actual_hash)||!audio::matches_project_hash(record,actual_hash))return false;
+  }
+  if(audio::project_wav(record)){
+   audio::WavStreamDecoder decoder;
+   if(!decoder.open(candidate))return false;
+   audio::AudioStreamBuffer check(4096,decoder.channels());
+   while(!decoder.finished()){
+    if(!decoder.pump(check))return false;
+    check.reset();
+   }
+   return !decoder.failed();
   }
   if(record.kind==sim_make::AssetKind::Audio){
    std::ifstream in(candidate,std::ios::binary|std::ios::ate);
@@ -314,7 +325,7 @@ public:
   if(root_it!=root.end()||source_it==source.end()||!std::filesystem::is_regular_file(source,ec)||ec)return false;
   const auto destination=root/duplicate_rel;
   if(std::filesystem::exists(destination,ec)||ec)return false;
-  const auto size=std::filesystem::file_size(source,ec);if(ec||size>128ull*1024ull*1024ull)return false;
+  const auto size=std::filesystem::file_size(source,ec);if(ec||!audio::project_size_ok(*original,source,size))return false;
   std::filesystem::create_directories(destination.parent_path(),ec);if(ec)return false;
   if(!std::filesystem::copy_file(source,destination,std::filesystem::copy_options::none,ec)||ec)return false;
   sim_make::AssetRecord copy=*original;copy.id=candidate;copy.logical_name=logical_name;
@@ -465,7 +476,7 @@ public:
    }
    ec.clear();
    const auto size=std::filesystem::file_size(source,ec);
-   if(ec||size>128ull*1024ull*1024ull)return false;
+   if(ec||!audio::project_size_ok(record,source,size))return false;
    std::filesystem::create_directories(target.parent_path(),ec);if(ec)return false;
    std::filesystem::copy_file(source,target,std::filesystem::copy_options::overwrite_existing,ec);
    if(ec)return false;

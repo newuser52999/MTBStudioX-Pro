@@ -1,6 +1,8 @@
 #pragma once
 #include "sim_make_asset_catalog.hpp"
 #include <algorithm>
+#include <filesystem>
+#include <unordered_map>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -18,6 +20,10 @@ struct MediaTimelineClip {
 class MediaTimeline {
  static constexpr std::uint64_t max_duration_ms=24ull*60ull*60ull*1000ull;
  std::vector<MediaTimelineClip> clips_;
+ // Runtime locations only. The project format continues to store relative
+ // asset names, and no pointer into an asset catalog survives a session move.
+ mutable std::filesystem::path audio_root_;
+ std::unordered_map<std::uint64_t,std::string> wav_names_;
  static bool earlier(const MediaTimelineClip& a,const MediaTimelineClip& b){
   if(a.start_ms!=b.start_ms)return a.start_ms<b.start_ms;
   if(a.track_id!=b.track_id)return a.track_id<b.track_id;
@@ -50,6 +56,13 @@ class MediaTimeline {
   return c.text.empty();
  }
 public:
+ void bind_audio_root(const std::filesystem::path& root)const{audio_root_=root;}
+ const std::filesystem::path& audio_root()const{return audio_root_;}
+ std::filesystem::path wav_path(std::uint64_t id)const{
+  const auto found=wav_names_.find(id);
+  if(audio_root_.empty()||found==wav_names_.end())return {};
+  return audio_root_/std::filesystem::u8path(found->second);
+ }
  const std::vector<MediaTimelineClip>& clips()const{return clips_;}
  std::size_t size()const{return clips_.size();}
  const MediaTimelineClip* find(std::uint64_t id)const{
@@ -57,6 +70,13 @@ public:
  }
  bool add(const MediaTimelineClip& clip,const AssetCatalog& assets){
   if(clips_.size()>=10000||!valid(clip,assets)||find(clip.id))return false;
+  if(clip.kind==MediaClipKind::Audio){
+   const auto& path=assets.find(clip.asset_id)->relative_source;
+   auto ext=std::filesystem::u8path(path).extension().wstring();
+   for(auto& c:ext)if(c>=L'A'&&c<=L'Z')c+=L'a'-L'A';
+   if(ext==L".wav")wav_names_[clip.asset_id]=path;
+   else wav_names_.erase(clip.asset_id);
+  }
   insert_ordered(clip);
   return true;
  }
@@ -100,6 +120,6 @@ public:
   auto it=std::find_if(clips_.begin(),clips_.end(),[id](const auto& c){return c.id==id;});
   if(it==clips_.end())return false;clips_.erase(it);return true;
  }
- void clear(){clips_.clear();}
+ void clear(){clips_.clear();wav_names_.clear();}
 };
 } // namespace mtb::sim_make

@@ -6,6 +6,52 @@
 #include <thread>
 #include <stdexcept>
 #include <sstream>
+#include "../Source/AppShell/timeline_audio.hpp"
+static int check_wav_stream(const std::filesystem::path& folder){
+ using namespace mtb;
+ namespace fs=std::filesystem;
+ const auto saved=folder/"recording.mtbx";
+ const auto wav=folder/"long.wav";
+ constexpr unsigned bytes=48000*2*1500; // 25 minutes, larger than 128 MiB
+ {
+  std::ofstream out(wav,std::ios::binary);
+  auto le=[&](unsigned v,int n=4){for(int i=0;i<n;++i)out.put(static_cast<char>(v>>(8*i)));};
+  out<<"RIFF";le(36+bytes);out<<"WAVEfmt ";le(16);le(1,2);le(1,2);
+  le(48000);le(96000);le(2,2);le(16,2);out<<"data";le(bytes);
+  out.seekp(44+bytes-96);for(unsigned i=0;i<48;++i)le(8192,2);
+  out.close();if(!out)return 60;
+ }
+ hybrid::HybridEngine engine;
+ sim_make::ProjectSetup setup;setup.project_name="Long recording";
+ setup.engine=sim_make::EngineId::Fighting;
+ if(!engine.create_project(setup))return 61;
+ auto& session=engine.project();
+ if(!session.add_asset({1,setup.engine,sim_make::AssetKind::Audio,"Recording","long.wav","",sim_make::AssetState::Imported})||
+    !session.add_media_clip({1,1,1,sim_make::MediaClipKind::Audio,0,0,1500000,{}}))return 62;
+ if(!engine.save_project_file(saved)||!engine.load_project_file(saved))return 63;
+ app::TimelineAudio preview(engine.audio_mixer());
+ auto check=[&](){
+  auto& clock=session.media_playback();
+  if(!clock.seek(1499999)||!clock.play()||
+     !preview.update(session.media_timeline(),clock,[](auto,auto&){return false;})||
+     preview.stream_count()!=1)return false;
+  float sample=0;
+  const bool ok=engine.mix_audio(&sample,1,48000,1)&&sample==0.25f;
+  preview.reset();clock.stop();
+  return ok;
+ };
+ if(!check())return 64;
+ const auto moved=folder/"moved"/"recording.mtbx";
+ if(!engine.save_project_file(moved)||!fs::remove(wav)||
+    !engine.load_project_file(moved)||!check())return 65;
+ const auto recovery=folder/"recovery";
+ fs::create_directories(recovery);
+ fs::rename(moved.parent_path()/"long.wav",recovery/"long.wav");
+ hybrid::MissingAssetRecoveryReport report;
+ if(!engine.recover_missing_assets({recovery},report)||!report.complete()||!check())return 66;
+ return 0;
+}
+
 static int check_video_import(const std::filesystem::path& folder){
  using namespace mtb;
  const auto init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
@@ -226,6 +272,7 @@ int main(){
  if(!clean_reopen.load_project_file(saved_path))return 43;
  if(!stage_matches(clean_reopen.project()))return 48;
 
+ if(const int failure=check_wav_stream(base))return failure;
  if(const int failure=check_video_import(base))return failure;
  std::filesystem::remove_all(base,fs_error);
  return 0;

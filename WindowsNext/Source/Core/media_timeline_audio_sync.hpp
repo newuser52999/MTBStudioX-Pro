@@ -6,7 +6,7 @@
 
 namespace mtb::sim_make {
 struct MediaAudioCommand {
- std::uint64_t clip_id=0,asset_id=0,source_position_ms=0;
+ std::uint64_t clip_id=0,asset_id=0,source_position_ms=0,source_end_ms=0;
 };
 class MediaAudioSink {
 public:
@@ -29,7 +29,7 @@ public:
   if(playback.playing()){
    for(const auto* clip:playback.active_clips()){
     if(!clip||clip->kind!=MediaClipKind::Audio||!clip->asset_id)continue;
-    desired.emplace(clip->id,MediaAudioCommand{clip->id,clip->asset_id,clip->source_in_ms+(timeline_position-clip->start_ms)});
+    desired.emplace(clip->id,MediaAudioCommand{clip->id,clip->asset_id,clip->source_in_ms+(timeline_position-clip->start_ms),clip->source_in_ms+clip->duration_ms});
    }
   }
   for(const auto& item:active_){
@@ -39,7 +39,8 @@ public:
   std::unordered_map<std::uint64_t,MediaAudioCommand> next_active;
   for(const auto& item:desired){
    auto found=active_.find(item.first);
-   if(found==active_.end()||found->second.asset_id!=item.second.asset_id){
+   if(found==active_.end()||found->second.asset_id!=item.second.asset_id||
+      found->second.source_end_ms!=item.second.source_end_ms){
     if(found!=active_.end())sink.stop(item.first);
     if(!sink.start(item.second)){ok=false;continue;}
     next_active.emplace(item.first,item.second);

@@ -2,7 +2,70 @@
 #include <cassert>
 #include <cmath>
 #include <vector>
+#include "../Source/Core/project_wav.hpp"
+#include <chrono>
+#include <fstream>
+
+static void stream_recording(){
+ using namespace mtb;
+ using namespace mtb::sim_make;
+ namespace fs=std::filesystem;
+ const auto root=fs::temp_directory_path()/("mtb-timeline-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+ assert(fs::create_directory(root));
+ const auto file=root/"long recording.WAV";
+ constexpr unsigned ms=3600000,rate=48000,bytes=ms/1000*rate*2;
+ {
+  // One hour of mono PCM. Sparse seeks let us test a late clip without
+  // allocating an hour of samples in either the test or the loader.
+  std::ofstream out(file,std::ios::binary);
+  auto le=[&](unsigned v,int n=4){for(int i=0;i<n;++i)out.put(static_cast<char>(v>>(8*i)));};
+  out<<"RIFF";le(36+bytes);out<<"WAVEfmt ";le(16);le(1,2);le(1,2);
+  le(rate);le(rate*2);le(2,2);le(16,2);out<<"data";le(bytes);
+  le(8192,2);
+  out.seekp(44+bytes-96000);le(16384,2);
+  out.seekp(44+bytes-192);for(int i=0;i<96;++i)le(4096,2);
+  out.close();assert(out);
+ }
+ audio::WavStreamDecoder decoder;
+ assert(decoder.open(file)&&decoder.duration_ms()==ms&&!decoder.select_ms(ms));
+ assert(!decoder.select_ms(UINT64_MAX)&&!decoder.select_ms(10,10));
+ decoder.close();
+ AssetCatalog assets;
+ AssetRecord record{1,EngineId::Platformer,AssetKind::Audio,"Recording","long recording.WAV","",AssetState::Imported};
+ assert(assets.add(record)&&audio::project_size_ok(record,file,fs::file_size(file)));
+ record.kind=AssetKind::Background;
+ assert(!audio::project_size_ok(record,file,fs::file_size(file)));
+ MediaTimeline timeline;
+ timeline.bind_audio_root(root);
+ assert(timeline.add({1,1,1,MediaClipKind::Audio,0,0,ms,{}},assets));
+ MediaTimelinePlayback clock(&timeline);
+ audio::AudioMixer mixer;
+ app::TimelineAudio preview(mixer);
+ auto update=[&](){return preview.update(timeline,clock,[](auto,auto&){assert(false);return false;});};
+ auto sample=[&](){float out=0;assert(mixer.mix(&out,1,rate,1));return out;};
+ assert(clock.play()&&update()&&preview.stream_count()==1&&sample()==0.25f);
+ assert(clock.seek(ms-1000)&&update()&&sample()==0.5f);
+ clock.pause();assert(update()&&!preview.stream_count()&&sample()==0);
+ assert(clock.play()&&update()&&sample()==0.5f);
+ preview.stop();assert(!mixer.active_voices()&&update()&&sample()==0.5f);
+ // Independent cursors for overlapping references to the same recording.
+ assert(timeline.add({2,2,1,MediaClipKind::Audio,0,ms-1000,1000,{}},assets));
+ assert(clock.seek(0)&&update()&&preview.stream_count()==2&&sample()==0.75f);
+ assert(timeline.remove(2)&&timeline.trim(1,0,ms-2,1,assets));
+ assert(update()&&preview.stream_count()==1);
+ float end[64]{};
+ assert(mixer.mix(end,64,rate,1));
+ for(unsigned i=0;i<64;++i)assert(end[i]==(i<48?0.125f:0.0f));
+ assert(mixer.active_voices()==0);
+ clock.stop();assert(update()&&!preview.stream_count());
+ preview.reset();
+ assert(fs::remove(file));
+ assert(clock.play()&&!update()&&!mixer.active_voices());
+ preview.reset();assert(fs::remove(root));
+}
+
 int main(){
+ stream_recording();
  using namespace mtb::sim_make;
  AssetCatalog assets;
  for(std::uint64_t id:{1,2}){

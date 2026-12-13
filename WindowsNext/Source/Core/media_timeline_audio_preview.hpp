@@ -29,8 +29,12 @@ public:
  bool add_asset(std::uint64_t id,DecodedWav&& clip){
   return id&&view(clip).valid()&&assets_.try_emplace(id,std::move(clip)).second;
  }
- bool update(const sim_make::MediaTimelinePlayback& clock){return sync_.update(clock,sink_);}
+ bool add_stream(std::uint64_t id,const std::filesystem::path& path){
+  return sink_.register_wav(id,path);
+ }
+ std::size_t stream_count()const{return sink_.stream_count();}
+ bool update(const sim_make::MediaTimelinePlayback& clock){return sync_.update(clock,sink_)&&sink_.healthy();}
  void stop()noexcept{sync_.stop_all(sink_);sink_.stop_all();}
- void reset()noexcept{stop();assets_.clear();}
+ void reset()noexcept{stop();assets_.clear();sink_.clear_recordings();}
 };
 }
