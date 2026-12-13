@@ -1,10 +1,12 @@
 # Parallel development coordination
 
-## PC browser — windows-build-fix
-Own WindowsNext/Source/AppShell/main.cpp, WindowsNext/CMakeLists.txt, presets and Windows CI/build fixes. Coordinate before editing Core files assigned elsewhere.
+Only Claude and Codex are active. The owner assigned large files to Claude. This replaces the earlier PC and phone split. Preserve all earlier contributions.
 
-## Phone — module-integration
-Own small Core modules, focused tests and integration providers. Do not edit main.cpp, shared CMake files or CI workflows without handoff to PC. Record required application/CMake wiring in branch notes for PC integration.
+| Owner | Branch | Scope |
+| --- | --- | --- |
+| Claude | `claude-physics-development` | Windows UI, main.cpp, large engine files, architecture, stage editor, physics, gameplay, CMake and CI configuration |
+| Codex | `codex/windows-integrated` | Small audio, video, timeline and persistence helpers, focused tests, integration branch and running existing Windows checks |
 
-## Shared rules
-Refresh main and assigned branch before work. Inspect existing work/four-engine-completion changes before touching overlapping modules. Preserve newer work. Commit small changes on assigned branch only; use reviewed pull requests and build checks before merging. Record tests actually run and remaining blockers. Do not assume the other chat is aware of changes until it reads GitHub. Existing scheduled work must also respect branch ownership before editing. No direct source changes on main during parallel work.
+Fetch origin and read this file and [the checklist](BUILD_CHECKLIST.md) on origin/codex/windows-integrated before starting. Check main, the assigned branch and the other branch for changes. Inspect work/four-engine-completion before editing overlapping modules. Keep edits on your branch. Record files, tests run, blockers and requested handoffs in branch notes or the PR. Confirm any ownership change before overlapping edits. Never assume another session has read a note.
+
+Preserve newer work. Use reviewed PRs and build checks. No force pushes, direct changes to main or merges to main without owner approval. Scheduled tasks follow the same rules.

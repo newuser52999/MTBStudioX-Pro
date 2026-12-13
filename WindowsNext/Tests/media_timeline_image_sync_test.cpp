@@ -26,6 +26,13 @@ int main(){
  if(!clock.play())return 9;
  sink.fail=true;if(sync.update(clock,sink)||sync.active_count()!=0)return 10;
  sink.fail=false;if(!sync.update(clock,sink)||sync.active_count()!=1)return 11;
+ if(!timeline.remove(10)||!timeline.add({10,4,1,MediaClipKind::Image,0,0,2000,{}},assets))return 20;
+ if(!sync.update(clock,sink)||sink.visible.at(10).track_id!=4)return 21;
+ if(!timeline.remove(10)||!timeline.add({10,4,2,MediaClipKind::Image,0,0,2000,{}},assets))return 22;
+ sink.fail=true;
+ if(sync.update(clock,sink)||!sink.visible.empty()||sync.active_count())return 23;
+ sink.fail=false;
+ if(!sync.update(clock,sink)||sink.visible.at(10).asset_id!=2)return 24;
  sync.hide_all(sink);if(sync.active_count()!=0||!sink.visible.empty())return 12;
  return 0;
 }
