@@ -102,8 +102,38 @@ static int check_video_import(const std::filesystem::path& folder){
  if(clips.size()!=2||clips.front().kind!=sim_make::MediaClipKind::Video||
     clips.front().duration_ms!=1000||clips.back().start_ms!=1000||
     clips.back().asset_id!=asset.id)return 57;
+ // A silent video must fail extraction without changing the saved project.
+ using Placement=app::AudioPlacement;
+ if(!app::import_long_wav(project,{},Placement::ExtractLastVideo).project.empty())return 81;
+ // The fixture changes color at 500 ms and has an AAC tone from 500 to 600 ms.
+ if(!app::import_mp4(session,project,movie.parent_path()/"timeline_sound.mp4"))return 82;
+ const auto target=session.media_timeline().clips().back().id;
+ if(!session.trim_media_clip(target,2350,200,600)||!engine.save_project_file(project))return 83;
+ const auto extracted=app::import_long_wav(project,{},Placement::ExtractLastVideo);
+ if(extracted.project.empty()||extracted.start_ms!=2350||extracted.duration_ms!=600)return 84;
+ const auto aligned=app::import_long_wav(project,extracted.recording,Placement::AlignLastVideo);
+ if(aligned.project.empty()||aligned.start_ms!=2350||aligned.duration_ms!=600)return 85;
+ for(const auto* result:{&extracted,&aligned}){
+  auto test=std::make_unique<hybrid::HybridEngine>();
+  if(!test->load_project_file(result->project))return 86;
+  auto& loaded=test->project();
+  auto& clock=loaded.media_playback();
+  app::TimelineAudio sound(test->audio_mixer());
+  if(clock.duration_ms()!=2950||loaded.media_timeline().size()!=4)return 87;
+  auto peak=[&](unsigned position){
+   if(!clock.seek(position)||!clock.play()||
+      !sound.update(loaded.media_timeline(),clock,[](auto,auto&){return false;}))return -1.0f;
+   float block[480]{};
+   if(!test->mix_audio(block,480,48000,1))return -1.0f;
+   float maximum=0;
+   for(auto value:block)maximum=(std::max)(maximum,std::fabs(value));
+   return maximum;
+  };
+  const auto before=peak(2450),during=peak(2700),after=peak(2880);
+  if(before<0||before>0.02f||during<0.2f||after<0||after>0.02f)return 88;
+ }
  {std::ofstream change(copy,std::ios::app|std::ios::binary);change<<"altered";}
- if(engine.load_project_file(project)||engine.project().media_timeline().clips().size()!=2)return 58;
+ if(engine.load_project_file(project)||engine.project().media_timeline().clips().size()!=3)return 58;
  return 0;
 }
 int main(){
