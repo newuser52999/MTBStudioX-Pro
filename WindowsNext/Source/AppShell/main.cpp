@@ -329,9 +329,10 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  for(const wchar_t* label:{L"Name A-Z",L"Name Z-A",L"ID ascending",L"ID descending"})SendMessageW(asset_sort_filter,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
  SendMessageW(asset_sort_filter,CB_SETCURSEL,0,0);
  CreateWindowW(L"BUTTON",L"Search",WS_CHILD|WS_VISIBLE,490,1755,80,24,w,reinterpret_cast<HMENU>(231),nullptr,nullptr);
- CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,1785,540,150,w,reinterpret_cast<HMENU>(232),nullptr,nullptr);
+ CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY|LBS_EXTENDEDSEL,20,1785,540,150,w,reinterpret_cast<HMENU>(232),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Import asset file",WS_CHILD|WS_VISIBLE,20,2090,200,24,w,reinterpret_cast<HMENU>(234),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Delete selected asset",WS_CHILD|WS_VISIBLE,20,2120,200,24,w,reinterpret_cast<HMENU>(236),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Delete selected items",WS_CHILD|WS_VISIBLE,20,2150,200,24,w,reinterpret_cast<HMENU>(244),nullptr,nullptr);
  CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,230,2120,190,24,w,reinterpret_cast<HMENU>(237),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Rename selected",WS_CHILD|WS_VISIBLE,430,2120,130,24,w,reinterpret_cast<HMENU>(238),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Duplicate selected",WS_CHILD|WS_VISIBLE,430,2150,130,24,w,reinterpret_cast<HMENU>(239),nullptr,nullptr);
@@ -580,6 +581,22 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   }
   SendMessageW(w,WM_COMMAND,MAKEWPARAM(231,BN_CLICKED),0);
   SetDlgItemTextW(w,235,L"Asset renamed. Stable ID and file references preserved.");return 0;
+ }
+ if(m==WM_COMMAND&&LOWORD(a)==244&&HIWORD(a)==BN_CLICKED){
+  const auto list=GetDlgItem(w,232);
+  const auto count=SendMessageW(list,LB_GETSELCOUNT,0,0);
+  if(count<=0){SetDlgItemTextW(w,235,L"Select one or more assets first.");return 0;}
+  std::vector<int> selected(static_cast<std::size_t>(count));
+  if(SendMessageW(list,LB_GETSELITEMS,selected.size(),reinterpret_cast<LPARAM>(selected.data()))!=count)return 0;
+  if(MessageBoxW(w,L"Delete all selected assets and their project files? Audio assets bound to sound events will be skipped.",L"Delete selected assets",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES)return 0;
+  unsigned removed=0,skipped=0;
+  for(const auto index:selected){
+   const auto id=SendMessageW(list,LB_GETITEMDATA,index,0);
+   if(id!=LB_ERR&&hybrid_engine.remove_project_asset(static_cast<std::uint64_t>(id)))++removed;else ++skipped;
+  }
+  SendMessageW(w,WM_COMMAND,MAKEWPARAM(231,BN_CLICKED),0);
+  const auto status=std::to_wstring(removed)+L" deleted; "+std::to_wstring(skipped)+L" skipped (referenced or unavailable).";
+  SetDlgItemTextW(w,235,status.c_str());return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==236&&HIWORD(a)==BN_CLICKED){
   const auto list=GetDlgItem(w,232);const auto index=SendMessageW(list,LB_GETCURSEL,0,0);
