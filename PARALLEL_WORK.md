@@ -10,3 +10,7 @@ Only Claude and Codex are active. The owner assigned large files to Claude. This
 Fetch origin and read this file and [the checklist](BUILD_CHECKLIST.md) on origin/codex/windows-integrated before starting. Check main, the assigned branch and the other branch for changes. Inspect work/four-engine-completion before editing overlapping modules. Keep edits on your branch. Record files, tests run, blockers and requested handoffs in branch notes or the PR. Confirm any ownership change before overlapping edits. Never assume another session has read a note.
 
 Preserve newer work. Use reviewed PRs and build checks. No force pushes, direct changes to main or merges to main without owner approval. Scheduled tasks follow the same rules.
+
+## Current file handoff
+
+The application steps in WindowsNext/docs/CLAUDE_STAGE_HANDOFF.md are for Claude under the owner's updated split. Codex integrated the stage data changes through d0650b0 and is checking asset recovery in hybrid_asset_pipeline_test.cpp and implementing a separate video adapter in small Core headers and media_timeline_video_sync_test.cpp. Claude keeps main.cpp, CMake and CI. Check these notes on origin/codex/windows-integrated even if your own branch still has the older PC/phone assignments.
