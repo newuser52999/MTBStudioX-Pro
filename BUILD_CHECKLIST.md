@@ -363,6 +363,26 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
   - [ ] Hardware: in the stage editor, nudge, snap, duplicate and set a start
     point, then Undo and Redo each (buttons and Ctrl+Z / Ctrl+Y); snap twice
     and confirm the second snap adds no undo step.
+  Fighting preview walking (Claude, after dbbf9a2): `move_fighters` in
+  `Source/Core/fighting_movement.hpp` moved both fighters as one step and
+  refused the whole step when they would overlap. So when P1 held toward P2,
+  P2 was frozen too and could not walk away, and P1 stopped one step short of
+  contact. A NaN stick on either pad (even a disconnected one) froze both
+  fighters. Now each fighter moves on its own: a fighter walking into the other
+  stops exactly at contact, the other keeps its move, two fighters walking
+  together share the gap, an overlapping start only allows moves apart, and a
+  fighter in the air may walk over but never past the other. A NaN, infinite
+  or disconnected stick counts as centred; invalid stage size, speed or step
+  still return false and leave positions alone. `fighting_movement_test` check
+  2 now expects contact (x=40) instead of a refused step. New
+  `fighting_movement_contact_test` (CMake foreach and smoke, with
+  `fighting_movement_test` added to smoke) fails on the old header at check 1.
+  Both, plus fighting_stage_runtime, fighting_scene, fighting_dynamic_hitboxes,
+  fighting_match_runtime and gameplay_runtime_audio, passed under address and
+  undefined behavior sanitizers, and a Linux CMake Release ctest. main.cpp is
+  unchanged (it ignores the return value).
+  - [ ] Hardware: open the fighting preview with two pads, hold P1 into P2 and
+    walk P2 away; P2 should move and P1 should stay touching without overlap.
 
 ### Combined Windows verification — aed1633
 
