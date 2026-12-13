@@ -1275,7 +1275,18 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b) noexcept {
  }
 }
 
+static LONG WINAPI mtb_startup_exception_filter(EXCEPTION_POINTERS* info) noexcept {
+ try {
+  const DWORD code=(info&&info->ExceptionRecord)?info->ExceptionRecord->ExceptionCode:0;
+  const void* address=(info&&info->ExceptionRecord)?info->ExceptionRecord->ExceptionAddress:nullptr;
+  std::ofstream log(std::filesystem::temp_directory_path()/L"MTBStudioX-crash.txt",std::ios::app);
+  log<<"unhandled exception code=0x"<<std::hex<<code<<" address="<<address<<"\n";
+ } catch(...) {}
+ return EXCEPTION_EXECUTE_HANDLER;
+}
+
 int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR,int show){
+ SetUnhandledExceptionFilter(mtb_startup_exception_filter);
  const HRESULT com_init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
  if(FAILED(com_init)&&com_init!=RPC_E_CHANGED_MODE)return 1;
  WNDCLASSW c{};c.hInstance=h;c.lpfnWndProc=proc;c.lpszClassName=L"MTBNext";c.hCursor=LoadCursorW(nullptr,IDC_ARROW);c.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_WINDOW+1);
