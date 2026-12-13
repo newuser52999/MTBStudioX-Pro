@@ -30,13 +30,16 @@ inline bool identical_files(const std::filesystem::path& left,const std::filesys
  return a.eof()&&b.eof();
 }
 
-// Keep an unreadable primary outside the good backup chain. Never replace
+// Keep damaged primaries and unpublished writes outside the backup chain. Never replace
 // a previous damaged copy and never remove the original on a copy error.
-inline bool preserve_damaged(const std::filesystem::path& path){
+inline bool preserve_snapshot(const std::filesystem::path& path,bool interrupted=false){
  for(unsigned i=1;i<=20;++i){
-  auto copy=path;
-  copy+=".damaged."+std::to_string(i);
   std::error_code ec;
+  auto copy=path;
+  if(interrupted)copy+=".interrupted."+std::to_string(i)+".mtbx";
+  else copy+=".damaged."+std::to_string(i);
+  if(interrupted&&std::filesystem::is_regular_file(copy,ec)&&identical_files(path,copy))return true;
+  ec.clear();
   if(std::filesystem::copy_file(path,copy,std::filesystem::copy_options::none,ec))
    return identical_files(path,copy);
   if(ec!=std::errc::file_exists)return false;

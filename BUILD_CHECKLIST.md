@@ -71,3 +71,7 @@ See [AudioSR setup and import](integrations/AudioSR/README.md). The optional lau
 ## Character builder and audio comparison
 
 Integrated Claude through edaf8aa. The character model, panel sections and theme tests passed locally under sanitizers. AudioSR now has original and enhanced playback controls in its separate Windows launcher. Simulated controls and adapter tests passed. Windows audio hardware and real inference remain unverified.
+
+## Project recovery
+
+See [Windows recovery steps](WindowsNext/docs/PROJECT_RECOVERY.md). Owner authorized the project recovery dialog only in main.cpp. The save and recovery helpers verify snapshots, protect rotating history, preserve damaged originals and offer missing-file recovery. hybrid_project_files_test covers repeated timers, exclusive writers, failed rotation, interrupted saves and corrupt fallback. Verify the dialog and status line interactively before release.

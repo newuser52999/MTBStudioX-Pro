@@ -476,8 +476,12 @@ inline bool save_project_file(const std::filesystem::path& target,
  if(guard.handle==INVALID_HANDLE_VALUE)return false;
 #endif
  if(!project_file_detail::check_regular_file(target,target_exists))return false;
- if(!project_file_detail::recover_interrupted_backups(target,backup_count))return false;
  const auto temp=project_file_detail::suffixed_path(target,".tmp");
+ // Journal repair may remove a completed write that had not been published.
+ if(project_file_detail::readable_snapshot(temp)&&
+    !project_file_detail::identical_files(temp,target)&&
+    !project_file_detail::preserve_snapshot(temp,true))return false;
+ if(!project_file_detail::recover_interrupted_backups(target,backup_count))return false;
  if(!project_file_detail::write_verified_temp(temp,session))return false;
  if(target_exists&&backup_count){
   const auto first=project_file_detail::suffixed_path(target,".bak1");
@@ -485,7 +489,7 @@ inline bool save_project_file(const std::filesystem::path& target,
   if(project_file_detail::identical_files(temp,target)&&project_file_detail::readable_snapshot(first))
    return project_file_detail::remove_staging_file(temp);
   if(!project_file_detail::readable_snapshot(target)){
-   if(!project_file_detail::preserve_damaged(target)){
+   if(!project_file_detail::preserve_snapshot(target)){
     project_file_detail::remove_staging_file(temp);
     return false;
    }

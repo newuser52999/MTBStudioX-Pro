@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <chrono>
 #include <string>
 
 namespace {
@@ -377,6 +378,32 @@ int main(){
 #endif
  if(!save_project_file(checkpoint,s5,2)||!expect_project_name(slot(".bak1"),"v4")||
     !expect_project_name(slot(".bak2"),"v2"))return 134;
+ // Missing primary, invalid newest copy, valid older autosave and manual backup.
+ auto lost=root/"Projects"/"lost.mtbx";
+ auto checkpoint_path=mtb::app::autosave_path(lost);
+ auto older=checkpoint_path;older+=".bak1";
+ auto last=lost;last+=".bak2";
+ auto temp=lost;temp+=".tmp";
+ if(!save_project_file(last,s1)||!save_project_file(older,s2)||!save_project_file(temp,s4))return 135;
+ {std::ofstream bad(checkpoint_path);bad<<"invalid";}
+ using namespace std::chrono;
+ const auto now=std::filesystem::file_time_type::clock::now();
+ std::filesystem::last_write_time(last,now-hours(4));
+ std::filesystem::last_write_time(older,now-hours(3));
+ std::filesystem::last_write_time(temp,now-hours(2));
+ std::filesystem::last_write_time(checkpoint_path,now-hours(1));
+ const auto available=mtb::app::recovery_copies(lost);
+ if(available.size()!=4||mtb::app::recovery_owner(older)!=lost||
+    mtb::app::recovery_owner(temp)!=lost||mtb::app::recovery_owner(last)!=lost||
+    mtb::app::recovery_owner(lost)!=lost)return 136;
+ if(mtb::app::restore_copy(available,load_checkpoint)!=temp||recovered_session.setup().project_name!="v4")return 137;
+ if(!save_project_file(lost,s5)||!expect_project_name(lost,"v5")||
+    !expect_project_name(root/"Projects"/"lost.mtbx.tmp.interrupted.1.mtbx","v4"))return 138;
+ if(mtb::app::restore_copy(available,load_checkpoint)!=older||recovered_session.setup().project_name!="v2")return 139;
+ std::filesystem::remove(older);
+ if(mtb::app::restore_copy(available,load_checkpoint)!=last||recovered_session.setup().project_name!="v1")return 140;
+ std::filesystem::remove(last);
+ if(!mtb::app::restore_copy(available,load_checkpoint).empty()||recovered_session.setup().project_name!="v1")return 141;
  std::filesystem::remove_all(root,ec);
  return 0;
 }

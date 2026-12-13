@@ -1263,23 +1263,43 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    wchar_t file[32768]{};
    OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=w;
    dialog.lpstrFile=file;dialog.nMaxFile=32768;
-   dialog.lpstrFilter=L"MTB Hybrid Project (*.mtbx)\0*.mtbx\0All files (*.*)\0*.*\0";
-   dialog.Flags=OFN_FILEMUSTEXIST|OFN_NOCHANGEDIR;
+   dialog.lpstrFilter=L"Projects and recovery copies\0*.mtbx;*.mtbx.bak?;*.mtbx.tmp\0All files (*.*)\0*.*\0";
+   dialog.lpstrTitle=L"Open project or recovery copy. For a missing project, type its original filename.";
+   dialog.Flags=OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR|OFN_NOTESTFILECREATE;
    if(!GetOpenFileNameW(&dialog))return 0;
-   std::filesystem::path source(file);
+   const std::filesystem::path selected_file(file);
+   const auto source=mtb::app::recovery_owner(selected_file);
    std::filesystem::path restored_backup;
    if(hybrid_engine.asset_imports().busy()){
     MessageBoxW(w,L"Wait for asset imports to finish before loading a project.",L"Hybrid Engine",MB_OK|MB_ICONINFORMATION);return 0;
    }
    if(!confirm_recovery_replacement(w,L"Load the selected project?"))return 0;
-   if(!hybrid_engine.load_project_file(source)){
-    if(MessageBoxW(w,L"Unable to open this project. Try its three manual backups, newest first? This replaces the current session if successful. Autosave will pause until you save.",
-                   L"Recover project",MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)!=IDYES)return 0;
-    restored_backup=mtb::app::recover_project_backup(source,[](const auto& path){
-     return hybrid_engine.load_project_file(path);
-    });
+   const auto copies=mtb::app::recovery_copies(source);
+   auto try_load=[](const auto& path){return hybrid_engine.load_project_file(path);};
+   if(selected_file!=source){
+    if(try_load(selected_file))restored_backup=selected_file;
+   }else if(!copies.empty()){
+    std::error_code time_error;
+    const auto saved=std::filesystem::last_write_time(source,time_error);
+    if(!time_error&&copies.front().modified>saved){
+     const auto question=L"A newer recovery copy exists: "+copies.front().path.filename().wstring()+
+      L". Open it with autosave paused? Choose No to open the saved project.";
+     const auto choice=MessageBoxW(w,question.c_str(),L"Newer recovery copy",MB_YESNOCANCEL|MB_DEFBUTTON2|MB_ICONQUESTION);
+     if(choice!=IDYES&&choice!=IDNO)return 0;
+     if(choice==IDYES){
+      if(try_load(copies.front().path))restored_backup=copies.front().path;
+      else MessageBoxW(w,L"The newer copy could not be opened. Trying the saved project.",L"Recovery",MB_ICONWARNING);
+     }
+    }
+   }
+   if(restored_backup.empty()&&(selected_file!=source||!try_load(source))){
+    if(!copies.empty()){
+     if(MessageBoxW(w,L"Could not open the selected file. Try autosaves, interrupted saves and backups by modification time, newest first? Autosave will pause until you save.",
+                    L"Recover project",MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)!=IDYES)return 0;
+     restored_backup=mtb::app::restore_copy(copies,try_load);
+    }
     if(restored_backup.empty()){
-     MessageBoxW(w,L"No usable manual backup was found. The current project remains unchanged.",L"Hybrid Engine",MB_OK|MB_ICONERROR);return 0;
+     MessageBoxW(w,L"No usable recovery copy was found. Check project assets and file access. The current project remains unchanged.",L"Hybrid Engine",MB_OK|MB_ICONERROR);return 0;
     }
    }
    recovered_unsaved=!restored_backup.empty();refresh_timeline(w);timeline_audio.reset();timeline_viewport.clear();
