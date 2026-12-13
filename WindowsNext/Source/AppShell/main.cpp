@@ -254,10 +254,14 @@ static void refresh_object_detail_label(HWND w){
  const auto selected=SendDlgItemMessageW(w,261,CB_GETCURSEL,0,0);
  const wchar_t* label=selected>=0&&selected<=static_cast<int>(mtb::stage::ObjectKind::Hazard)
   ?mtb::app::stage_edit::detail_label(static_cast<mtb::stage::ObjectKind>(selected)):nullptr;
- SetDlgItemTextW(w,274,label?label:L"This kind has no extra setting");
+ const bool lift=selected==static_cast<int>(mtb::stage::ObjectKind::Platform);
+ SetDlgItemTextW(w,274,lift?L"Lift speed, then where it goes (x, y)":label?label:L"This kind has no extra setting");
  EnableWindow(GetDlgItem(w,273),label!=nullptr);
+ EnableWindow(GetDlgItem(w,291),lift);EnableWindow(GetDlgItem(w,292),lift);
 }
 // Reads the object fields, reporting what is wrong rather than failing quietly.
+static mtb::app::stage_edit::LiftPath lift_path_field{};
+static bool lift_path_given=false;
 static bool read_stage_object_fields(HWND w,mtb::stage::ObjectKind& kind,scene2d_bounds_t& bounds,unsigned& detail){
  BOOL x_ok=FALSE,y_ok=FALSE,w_ok=FALSE,h_ok=FALSE,detail_ok=FALSE;
  const int x=static_cast<int>(GetDlgItemInt(w,262,&x_ok,TRUE)),y=static_cast<int>(GetDlgItemInt(w,263,&y_ok,TRUE));
@@ -274,6 +278,15 @@ static bool read_stage_object_fields(HWND w,mtb::stage::ObjectKind& kind,scene2d
  kind=static_cast<mtb::stage::ObjectKind>(selected);
  bounds={double(x),double(y),double(width),double(height)};
  detail=detail_ok?field:mtb::app::stage_edit::default_detail(kind);
+ lift_path_given=false;
+ if(kind==mtb::stage::ObjectKind::Platform&&detail){
+  BOOL ex_ok=FALSE,ey_ok=FALSE;
+  const int ex=static_cast<int>(GetDlgItemInt(w,291,&ex_ok,TRUE)),ey=static_cast<int>(GetDlgItemInt(w,292,&ey_ok,TRUE));
+  if(!ex_ok||!ey_ok||ex<-100000||ex>100000||ey<-100000||ey>100000||(ex==x&&ey==y)){
+   MessageBoxW(w,L"A lift needs the place it travels to: enter an x and y different from where it starts, or set its speed to 0.",L"Stage objects",MB_OK|MB_ICONINFORMATION);return false;
+  }
+  lift_path_field={double(ex),double(ey)};lift_path_given=true;
+ }
  if(!detail&&kind==mtb::stage::ObjectKind::Destructible){
   MessageBoxW(w,L"A breakable needs a strength above zero.",L"Stage objects",MB_OK|MB_ICONINFORMATION);return false;
  }
@@ -428,7 +441,10 @@ static mtb::app::ImportJob media_import;
 static mtb::app::LongAudioMode media_import_mode=mtb::app::LongAudioMode::AppendRecording;
 static std::filesystem::path open_without_dialog; // a project the Open handler should load directly
 static std::filesystem::path character_folder;         // where it is saved
-static constexpr int window_full_height=3220; // the scrolling window with every panel shown
+static constexpr int window_full_height=3220;
+// The sixteen animation range fields. They used 160-175, which Save project,
+// Load project, Recover autosave and both audio dropdowns also use.
+static constexpr int animation_field_base=300; // the scrolling window with every panel shown
 static mtb::app::PanelLayout panel_layout;
 static const auto panel_sections=mtb::app::window_sections();
 static std::filesystem::path panel_layout_path(){
@@ -904,6 +920,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Add start point",WS_CHILD|WS_VISIBLE,380,2935,180,24,w,reinterpret_cast<HMENU>(268),nullptr,nullptr);
  CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,20,3070,90,24,w,reinterpret_cast<HMENU>(273),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,120,3074,260,22,w,reinterpret_cast<HMENU>(274),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP,390,3070,80,24,w,reinterpret_cast<HMENU>(291),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP,480,3070,80,24,w,reinterpret_cast<HMENU>(292),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Save changes to selected",WS_CHILD|WS_VISIBLE,20,3100,220,24,w,reinterpret_cast<HMENU>(271),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Clear whole stage",WS_CHILD|WS_VISIBLE,250,3100,180,24,w,reinterpret_cast<HMENU>(272),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,3135,540,40,w,reinterpret_cast<HMENU>(275),nullptr,nullptr);
@@ -953,7 +971,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
 
  CreateWindowW(L"STATIC",L"Animation ranges: idle / walk / run / attack (first, count)",WS_CHILD|WS_VISIBLE,20,1560,550,20,w,nullptr,nullptr,nullptr);
  for(unsigned team=0;team<2;++team){
- for(unsigned i=0;i<8;++i)CreateWindowW(L"EDIT",i%2?L"1":L"0",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,20+55*i,1585+30*team,50,24,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(160+team*8+i)),nullptr,nullptr);
+ for(unsigned i=0;i<8;++i)CreateWindowW(L"EDIT",i%2?L"1":L"0",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,20+55*i,1585+30*team,50,24,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(animation_field_base+team*8+i)),nullptr,nullptr);
  CreateWindowW(L"BUTTON",team?L"Apply P2":L"Apply P1",WS_CHILD|WS_VISIBLE,465,1585+30*team,100,24,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(176+team)),nullptr,nullptr);
  }
  CreateWindowW(L"BUTTON",L"Import P2 sprite",WS_CHILD|WS_VISIBLE,20,1510,180,24,w,reinterpret_cast<HMENU>(152),nullptr,nullptr);
@@ -969,10 +987,10 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  HWND team_format=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,1420,110,140,w,reinterpret_cast<HMENU>(144),nullptr,nullptr);
  for(const wchar_t* n:{L"1v1",L"3v3",L"6v6"})SendMessageW(team_format,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(n));SendMessageW(team_format,CB_SETCURSEL,0,0);
  CreateWindowW(L"BUTTON",L"Auto replacement",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,140,1420,170,24,w,reinterpret_cast<HMENU>(145),nullptr,nullptr);CheckDlgButton(w,145,BST_CHECKED);
- CreateWindowW(L"BUTTON",L"Stage finisher",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,320,1420,180,24,w,reinterpret_cast<HMENU>(153),nullptr,nullptr);CheckDlgButton(w,145,BST_CHECKED);
+ CreateWindowW(L"BUTTON",L"Stage finisher",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,320,1420,180,24,w,reinterpret_cast<HMENU>(289),nullptr,nullptr);CheckDlgButton(w,145,BST_CHECKED);
  CreateWindowW(L"BUTTON",L"Fighting test",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,20,1390,140,24,w,reinterpret_cast<HMENU>(142),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Fighting preview inactive",WS_CHILD|WS_VISIBLE,165,1390,400,24,w,reinterpret_cast<HMENU>(143),nullptr,nullptr);
- CreateWindowW(L"STATIC",L"Controller test: waiting",WS_CHILD|WS_VISIBLE,20,1340,550,48,w,reinterpret_cast<HMENU>(141),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Controller test: waiting",WS_CHILD|WS_VISIBLE,20,1340,550,48,w,reinterpret_cast<HMENU>(290),nullptr,nullptr);
  HWND axis=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,1310,100,160,w,reinterpret_cast<HMENU>(135),nullptr,nullptr);
  for(const wchar_t* n:{L"Left X",L"Left Y",L"Right X",L"Right Y"})SendMessageW(axis,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(n));
  SendMessageW(axis,CB_SETCURSEL,0,0);
@@ -1005,7 +1023,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  try{auto p=config_path();if(!p.empty()){std::ifstream in(p.parent_path()/L"controllers.cfg");if(in)mtb::input::load_profiles(in,controller_profiles);}}catch(...){}
  for(unsigned i=0;i<4;++i){custom_calibration[i]=controller_profiles[i].axes;player_providers.select(i,controller_profiles[i].provider);SendDlgItemMessageW(w,128+i,CB_SETCURSEL,static_cast<WPARAM>(controller_profiles[i].provider),0);}
  try{auto p=config_path();if(!p.empty()){std::ifstream in(p.parent_path()/L"fighter_animation.cfg");if(in)mtb::fighting::load_animation_config(in,fighter_config);}}catch(...){}
- for(unsigned team=0;team<2;++team)for(unsigned i=0;i<4;++i){SetDlgItemInt(w,160+team*8+i*2,fighter_config[team][i].first,FALSE);SetDlgItemInt(w,161+team*8+i*2,fighter_config[team][i].count,FALSE);}
+ for(unsigned team=0;team<2;++team)for(unsigned i=0;i<4;++i){SetDlgItemInt(w,animation_field_base+team*8+i*2,fighter_config[team][i].first,FALSE);SetDlgItemInt(w,animation_field_base+1+team*8+i*2,fighter_config[team][i].count,FALSE);}
  refresh_remap(w,0);refresh_calibration(w);
  CreateWindowW(L"BUTTON",L"Custom HID (vendor FF00/1)",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,20,1170,300,24,w,reinterpret_cast<HMENU>(127),nullptr,nullptr);
  input_diagnostics=CreateWindowW(L"STATIC",L"Controllers: scanning",WS_CHILD|WS_VISIBLE,20,1145,550,24,w,nullptr,nullptr,nullptr);
@@ -1838,7 +1856,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   mtb::stage::ObjectKind kind{};scene2d_bounds_t bounds{};unsigned detail=0;
   if(!read_stage_object_fields(w,kind,bounds,detail))return 0;
   auto& stage=hybrid_project_session.stage_objects();
-  if(!mtb::app::stage_edit::add_object(stage,mtb::app::stage_edit::next_object_id(stage),kind,bounds,detail))
+  if(!mtb::app::stage_edit::add_object(stage,mtb::app::stage_edit::next_object_id(stage),kind,bounds,detail,
+                                       lift_path_given?&lift_path_field:nullptr))
    MessageBoxW(w,L"The object could not be added.",L"Stage objects",MB_OK|MB_ICONWARNING);
   refresh_stage_objects(w);
   return 0;
@@ -1860,6 +1879,10 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     SetDlgItemInt(w,264,static_cast<UINT>(box.width),FALSE);
     SetDlgItemInt(w,265,static_cast<UINT>(box.height),FALSE);
     SetDlgItemInt(w,273,mtb::app::stage_edit::detail_of(*object),FALSE);
+    if(object->kind==mtb::stage::ObjectKind::Platform&&object->speed>0){
+     SetDlgItemInt(w,291,static_cast<UINT>(static_cast<int>(object->end_x)),TRUE);
+     SetDlgItemInt(w,292,static_cast<UINT>(static_cast<int>(object->end_y)),TRUE);
+    }else{SetDlgItemTextW(w,291,L"");SetDlgItemTextW(w,292,L"");}
     refresh_object_detail_label(w);
    }
   }else if(id<0){
@@ -1876,7 +1899,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   mtb::stage::ObjectKind kind{};scene2d_bounds_t bounds{};unsigned detail=0;
   if(id<=0){MessageBoxW(w,L"Select an object in the list first. A start point is moved by removing and adding it.",L"Stage objects",MB_OK|MB_ICONINFORMATION);return 0;}
   if(!read_stage_object_fields(w,kind,bounds,detail))return 0;
-  if(!mtb::app::stage_edit::replace_object(hybrid_project_session.stage_objects(),static_cast<std::uint64_t>(id),kind,bounds,detail))
+  if(!mtb::app::stage_edit::replace_object(hybrid_project_session.stage_objects(),static_cast<std::uint64_t>(id),kind,bounds,detail,
+                                           lift_path_given?&lift_path_field:nullptr))
    MessageBoxW(w,L"Those settings were refused; the object was left as it was.",L"Stage objects",MB_OK|MB_ICONWARNING);
   refresh_stage_objects(w);
   return 0;
@@ -1930,7 +1954,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_COMMAND&&(LOWORD(a)==176||LOWORD(a)==177)&&HIWORD(a)==BN_CLICKED){
  unsigned team=LOWORD(a)-176;if(!character_mode)return 0;
  std::array<mtb::fighting::AnimationRange,4> ranges{};
- for(unsigned i=0;i<4;++i){BOOL a_ok=FALSE,b_ok=FALSE;ranges[i].first=GetDlgItemInt(w,160+team*8+i*2,&a_ok,FALSE);ranges[i].count=GetDlgItemInt(w,161+team*8+i*2,&b_ok,FALSE);if(!a_ok||!b_ok)return 0;}
+ for(unsigned i=0;i<4;++i){BOOL a_ok=FALSE,b_ok=FALSE;ranges[i].first=GetDlgItemInt(w,animation_field_base+team*8+i*2,&a_ok,FALSE);ranges[i].count=GetDlgItemInt(w,animation_field_base+1+team*8+i*2,&b_ok,FALSE);if(!a_ok||!b_ok)return 0;}
  const auto& source=team==1&&opponent_loaded?opponent_atlas:preview_atlas;
  if(fighter_clips[team].configure(source,ranges)){fighter_clips_ready[team]=true;fighter_config[team]=ranges;fighting_animations.clear();
   {
@@ -2034,9 +2058,9 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  if(m==WM_COMMAND&&LOWORD(a)==142&&HIWORD(a)==BN_CLICKED){
  fighting_preview_active=IsDlgButtonChecked(w,142)==BST_CHECKED;
- if(fighting_preview_active){fighting_preview={};auto format=SendDlgItemMessageW(w,144,CB_GETCURSEL,0,0);fighting_preview.reset(format==2?mtb::fighting::TeamSize::Six:format==1?mtb::fighting::TeamSize::Trio:mtb::fighting::TeamSize::Solo,1000,IsDlgButtonChecked(w,145)==BST_CHECKED);fighting_animations.clear();fighting_preview_frame=0;fighting_accumulator=0;fighting_clock=std::chrono::steady_clock::now();fighting_positions={{{100,0,40,100},{500,0,40,100}}};if(IsDlgButtonChecked(w,153)==BST_CHECKED)fighting_preview.add_finisher(mtb::stage::FinisherKind::Lava,320,50,1.2,3);for(unsigned team=1;team<=2;++team){mtb::fighting::InputCommand c;c.steps.push_back({0x1000,0,1,0,false});fighting_preview.match().add_command(team,{1,1,c});fighting_preview.match().add_move(team,{1,20,3,8});}}
+ if(fighting_preview_active){fighting_preview={};auto format=SendDlgItemMessageW(w,144,CB_GETCURSEL,0,0);fighting_preview.reset(format==2?mtb::fighting::TeamSize::Six:format==1?mtb::fighting::TeamSize::Trio:mtb::fighting::TeamSize::Solo,1000,IsDlgButtonChecked(w,145)==BST_CHECKED);fighting_animations.clear();fighting_preview_frame=0;fighting_accumulator=0;fighting_clock=std::chrono::steady_clock::now();fighting_positions={{{100,0,40,100},{500,0,40,100}}};if(IsDlgButtonChecked(w,289)==BST_CHECKED)fighting_preview.add_finisher(mtb::stage::FinisherKind::Lava,320,50,1.2,3);for(unsigned team=1;team<=2;++team){mtb::fighting::InputCommand c;c.steps.push_back({0x1000,0,1,0,false});fighting_preview.match().add_command(team,{1,1,c});fighting_preview.match().add_move(team,{1,20,3,8});}}
  for(int id=150;id<=151;++id)InvalidateRect(GetDlgItem(w,id),nullptr,FALSE);
- EnableWindow(GetDlgItem(w,144),!fighting_preview_active);EnableWindow(GetDlgItem(w,145),!fighting_preview_active);EnableWindow(GetDlgItem(w,153),!fighting_preview_active);
+ EnableWindow(GetDlgItem(w,144),!fighting_preview_active);EnableWindow(GetDlgItem(w,145),!fighting_preview_active);EnableWindow(GetDlgItem(w,289),!fighting_preview_active);
  SetDlgItemTextW(w,143,fighting_preview_active?L"Fighting test ready":L"Fighting preview inactive");return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==135&&HIWORD(a)==CBN_SELCHANGE){refresh_calibration(w);return 0;}
@@ -2325,7 +2349,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(player>=0&&player<4){const auto& state=selected_inputs[player];wchar_t report[256]{};
  if(state.connected)swprintf_s(report,L"P%u  LX %.2f LY %.2f RX %.2f RY %.2f\nLT %.2f RT %.2f Buttons %08X",unsigned(player+1),state.lx,state.ly,state.rx,state.ry,state.lt,state.rt,unsigned(state.buttons));
  else swprintf_s(report,L"P%u disconnected",unsigned(player+1));
- SetDlgItemTextW(w,141,report);}
+ SetDlgItemTextW(w,290,report);}
  }
  const double processing_ms=std::chrono::duration<double,std::milli>(InputClock::now()-poll_start).count();
  static ULONGLONG last_diagnostics=0;
