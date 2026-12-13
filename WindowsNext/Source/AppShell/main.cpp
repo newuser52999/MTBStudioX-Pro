@@ -8,6 +8,7 @@
 #include "../Core/fighting_stage_runtime.hpp"
 #include "autosave.hpp"
 #include "stage_play_window.hpp"
+#include "timeline_audio.hpp"
 #include "../Core/sim_make_engine_registry.hpp"
 #include "../Core/hybrid_project_session.hpp"
 #include "../Core/hybrid_engine.hpp"
@@ -133,6 +134,7 @@ static HWND viewport_window=nullptr;
 static bool frame_ok=false;
 static mtb::Dx12Device dx12;
 static mtb::hybrid::HybridEngine hybrid_engine;
+static mtb::app::TimelineAudio timeline_audio(hybrid_engine.audio_mixer()); // destroyed before the mixer
 static mtb::audio::WindowsWasapiBackend wasapi_audio_backend;
 static HWND audio_device_control=nullptr;
 static HWND audio_event_control=nullptr;
@@ -367,6 +369,25 @@ static void refresh_calibration(HWND w){
  CheckDlgButton(w,137,c.inverted?BST_CHECKED:BST_UNCHECKED);
  SetDlgItemInt(w,138,static_cast<UINT>(controller_profiles[p].mapping.trigger_threshold*100+0.5),FALSE);
  CheckDlgButton(w,139,controller_profiles[p].mapping.invert_y?BST_CHECKED:BST_UNCHECKED);
+}
+static bool load_timeline_clip(std::uint64_t id,mtb::audio::DecodedWav& decoded){
+ const auto* asset=hybrid_project_session.assets().find(id);
+ if(!asset||asset->kind!=mtb::sim_make::AssetKind::Audio||asset->state!=mtb::sim_make::AssetState::Imported||active_project_file.empty())return false;
+ std::ifstream in(active_project_file.parent_path()/std::filesystem::u8path(asset->relative_source),std::ios::binary|std::ios::ate);
+ if(!in)return false;
+ const auto length=in.tellg();
+ if(length<12||length>static_cast<std::streamoff>(128ull*1024ull*1024ull))return false;
+ std::vector<std::uint8_t> bytes(static_cast<std::size_t>(length));in.seekg(0);
+ if(!in.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(bytes.size())))return false;
+ auto imported=mtb::audio::AudioAssetImporter::import_bytes(asset->relative_source,bytes);
+ if(!imported||imported.asset.metadata.channels>2)return false;
+ decoded=std::move(imported.asset.decoded);return true;
+}
+static void update_timeline_audio(){
+ static bool reported=false;
+ const bool ok=timeline_audio.update(hybrid_project_session.media_timeline(),hybrid_project_session.media_playback(),load_timeline_clip);
+ if(!ok&&!reported&&status_label)SetWindowTextW(status_label,L"Some timeline audio could not be played.");
+ reported=!ok;
 }
 static void refresh_timeline(HWND w){
  const auto& clock=hybrid_project_session.media_playback();
@@ -682,7 +703,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   unsigned removed=0,skipped=0;
   for(const auto index:selected){
    const auto id=SendMessageW(list,LB_GETITEMDATA,index,0);
-   if(id!=LB_ERR&&hybrid_engine.remove_project_asset(static_cast<std::uint64_t>(id)))++removed;else ++skipped;
+   if(id!=LB_ERR&&(timeline_audio.stop(),hybrid_engine.remove_project_asset(static_cast<std::uint64_t>(id))))++removed;else ++skipped;
   }
   SendMessageW(w,WM_COMMAND,MAKEWPARAM(231,BN_CLICKED),0);
   const auto status=std::to_wstring(removed)+L" deleted; "+std::to_wstring(skipped)+L" skipped (referenced or unavailable).";
@@ -693,6 +714,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   if(index==LB_ERR){SetDlgItemTextW(w,235,L"Select an asset first.");return 0;}
   const auto id=SendMessageW(list,LB_GETITEMDATA,index,0);
   if(id==LB_ERR||MessageBoxW(w,L"Delete this asset and its project file? Audio assets bound to sound events cannot be deleted.",L"Delete project asset",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES)return 0;
+  timeline_audio.stop();
   if(!hybrid_engine.remove_project_asset(static_cast<std::uint64_t>(id))){
    SetDlgItemTextW(w,235,L"Asset not deleted: it may be referenced, pending, or outside the project folder.");return 0;
   }
@@ -848,7 +870,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     return 0;
    }
    sim_make_engines.select(setup.engine);
-   active_project_file.clear();recovered_unsaved=false;refresh_timeline(w);reset_stage_document();
+   active_project_file.clear();recovered_unsaved=false;refresh_timeline(w);reset_stage_document();timeline_audio.reset();
    const wchar_t* names[]={L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"SIM MAKE"};
    const std::wstring title=L"MTBStudioX Pro - Hybrid Engine - "+std::wstring(names[selected]);
    SetWindowTextW(w,title.c_str());
@@ -886,7 +908,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   if(recovery.empty()){
    MessageBoxW(w,L"No valid recovery checkpoint was found. The current project remains unchanged.",L"Hybrid Engine",MB_OK|MB_ICONWARNING);return 0;
   }
-  recovered_unsaved=true;refresh_timeline(w);
+  recovered_unsaved=true;refresh_timeline(w);timeline_audio.reset();
   hybrid_engine.set_project_asset_root(recovery.parent_path());
   const bool preview_restored=restore_project_image_preview();
   const bool stage_restored=adopt_project_stage();
@@ -932,7 +954,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
      MessageBoxW(w,L"No usable manual backup was found. The current project remains unchanged.",L"Hybrid Engine",MB_OK|MB_ICONERROR);return 0;
     }
    }
-   recovered_unsaved=!restored_backup.empty();refresh_timeline(w);
+   recovered_unsaved=!restored_backup.empty();refresh_timeline(w);timeline_audio.reset();
    active_project_file=source;
    hybrid_engine.set_project_asset_root(source.parent_path());
    const bool preview_restored=restore_project_image_preview();
@@ -987,6 +1009,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   }
   const auto relative_source=std::string(".assets/audio/")+std::to_string(asset_id)+".wav";
   const auto logical_name=std::string("Audio Event ")+std::to_string(selected);
+  timeline_audio.stop();
   if(hybrid_engine.import_sound_event(target,static_cast<mtb::audio::SoundEvent>(selected),bytes,
       active_project_file.parent_path(),relative_source,logical_name,asset_id)){
    if(status_label)SetWindowTextW(status_label,L"WAV copied into project assets and bound to this sound event. Save the project to keep the assignment.");
@@ -1420,6 +1443,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   }
   timeline_tick=GetTickCount64();
   refresh_timeline(w);
+  update_timeline_audio();
   return 0;
  }
  if(m==WM_TIMER&&a==4){
@@ -1438,6 +1462,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     playhead.advance(now-timeline_tick);
     timeline_tick=now;
     refresh_timeline(w);
+    update_timeline_audio();
    }
   }
   if(hybrid_engine.asset_imports().busy()){
@@ -1450,7 +1475,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
 
   if(hybrid_engine.audio().status()==mtb::audio::AudioStatus::Running &&
      !hybrid_engine.render_audio_block()){
-   hybrid_engine.audio().stop();
+   timeline_audio.stop();hybrid_engine.audio().stop();
    SendMessageW(audio_device_control,CB_SETCURSEL,static_cast<WPARAM>(-1),0);
    SetWindowTextW(status_label,L"Audio output stopped. Select an output device to reconnect.");
   }
@@ -1610,7 +1635,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==170&&HIWORD(a)==CBN_SELCHANGE){
-  hybrid_engine.audio().stop();
+  timeline_audio.stop();hybrid_engine.audio().stop();
   const auto devices=hybrid_engine.audio().devices();
   const int selected=static_cast<int>(SendMessageW(audio_device_control,CB_GETCURSEL,0,0));
   if(selected>=0&&static_cast<std::size_t>(selected)<devices.size()){
@@ -1681,7 +1706,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  resize_pipeline.stop();
  if(!recovered_unsaved&&!active_project_file.empty()&&(!sync_project_stage(active_project_file)||!hybrid_engine.save_project_file(active_project_file,mtb::app::project_backups)))
   MessageBoxW(w,L"Automatic project save failed. The last saved project and backups were left intact.",L"Hybrid Engine",MB_OK|MB_ICONWARNING);
- hybrid_engine.shutdown();
+ timeline_audio.reset();
+  hybrid_engine.shutdown();
  try {auto p=config_path();if(!p.empty()){std::filesystem::create_directories(p.parent_path());auto tmp=p;tmp+=L".tmp";std::ofstream out(tmp);bool ok=mtb::settings::save(out,preferences);out.close();if(ok&&out)MoveFileExW(tmp.c_str(),p.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);}}catch(...){}
  PostQuitMessage(0);return 0;}return DefWindowProcW(w,m,a,b);
 }
