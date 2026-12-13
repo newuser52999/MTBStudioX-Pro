@@ -27,5 +27,27 @@ int main(){
  if(valid_config_assets(stage,root,pending,mtb::sim_make::EngineId::Platformer))return 9;
  stage.layers[0].path=(root.parent_path()/"outside_stage_asset.png").wstring();
  if(valid_config_assets(stage,root,catalog,mtb::sim_make::EngineId::Platformer))return 10;
+ // Project-relative layer paths: images inside the project folder become
+ // relative, images outside stay absolute, and resolving restores the full path.
+ StageConfig editor;editor.camera_x=9;
+ editor.layers[0].path=(root/"Stages"/"sky.png").wstring();
+ editor.layers[1].path=(root.parent_path()/"shared_sky.png").wstring();
+ editor.layers[2].path=L"Stages/already.png";
+ editor.layers[3].path=(root/"Stages"/".."/".."/"escaped.png").wstring();
+ StageConfig portable;
+ if(!make_project_relative(editor,root,portable)||portable.layers[0].path!=L"Stages/sky.png"||
+    portable.layers[1].path!=editor.layers[1].path||portable.layers[2].path!=L"Stages/already.png"||
+    portable.layers[3].path!=editor.layers[3].path||portable.camera_x!=9)return 14;
+ StageConfig resolved;
+ if(!resolve_project_paths(portable,root,resolved)||
+    fs::path(resolved.layers[0].path)!=(root/"Stages"/"sky.png").lexically_normal()||
+    fs::path(resolved.layers[2].path)!=(root/"Stages"/"already.png").lexically_normal()||
+    resolved.layers[1].path!=editor.layers[1].path||resolved.camera_x!=9)return 15;
+ StageConfig escaping;escaping.layers[0].path=L"Stages/../../outside.png";
+ StageConfig untouched=resolved;
+ if(resolve_project_paths(escaping,root,untouched)||untouched.layers[0].path!=resolved.layers[0].path)return 16;
+ if(make_project_relative(editor,fs::path("relative_root"),portable)||resolve_project_paths(portable,fs::path(),resolved))return 17;
+ StageConfig invalid=editor;invalid.zoom=0;
+ if(make_project_relative(invalid,root,portable)||resolve_project_paths(invalid,root,resolved))return 18;
  return 0;
 }

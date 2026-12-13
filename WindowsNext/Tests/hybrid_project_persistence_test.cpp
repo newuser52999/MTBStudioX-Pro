@@ -19,8 +19,15 @@ int main(){
  if(!original.audio_bindings().bind({0,0,2,0.75f},original.assets()))return 14;
  if(!original.configure_ai(AiProvider::Local,true,false)||!original.ai().set_research_enabled(true)||
     !original.ai().record_source({"https://docs.example.test/api","v2","Engine API reference"}))return 4;
+ mtb::stage::InteractiveStage stage_objects;
+ mtb::stage::InteractiveObject gate;gate.visual.id=70;gate.visual.bounds={10,20,30,40};gate.kind=mtb::stage::ObjectKind::Door;gate.locked=true;gate.required_key=5;gate.door_progress=0.25;
+ mtb::stage::InteractiveObject spikes;spikes.visual.id=71;spikes.visual.bounds={50,60,70,8};spikes.kind=mtb::stage::ObjectKind::Hazard;spikes.damage_per_second=12.5;
+ mtb::stage::StageCheckpointSystem stage_checkpoints;
+ if(!stage_objects.add(gate)||!stage_objects.add(spikes)||!stage_checkpoints.add(80,1.5,2.5)||!stage_checkpoints.add(81,300,-40)||!stage_checkpoints.activate(81))return 42;
+ if(!original.restore_stage_state(stage_objects,stage_checkpoints))return 43;
  std::stringstream file;
  if(!save_project(file,original))return 5;
+ const std::string saved_text=file.str();
  HybridProjectSession restored;
  if(!load_project(file,restored)||!restored.open())return 6;
  if(restored.setup().project_name!=setup.project_name||restored.setup().engine!=setup.engine||
@@ -28,6 +35,11 @@ int main(){
     restored.assets().count(EngineId::Fighting)!=2)return 7;
  const auto& restored_stage=restored.stage_config();
  if(restored_stage.camera_x!=125.5||restored_stage.camera_y!=-42.25||restored_stage.zoom!=1.75||restored_stage.layers[0].path!=L"Assets/Stages/City skyline.png"||restored_stage.layers[0].depth!=0.35||restored_stage.layers[0].x!=12.0||restored_stage.layers[0].y!=-4.0||restored_stage.layers[0].visible)return 18;
+ const auto* restored_gate=restored.stage_objects().find(70);const auto* restored_spikes=restored.stage_objects().find(71);
+ mtb::stage::CheckpointState restored_checkpoint;
+ if(restored.stage_objects().size()!=2||!restored_gate||!restored_gate->locked||restored_gate->required_key!=5||restored_gate->door_progress!=0.25||
+    !restored_spikes||restored_spikes->kind!=mtb::stage::ObjectKind::Hazard||restored_spikes->damage_per_second!=12.5||
+    restored.stage_checkpoints().size()!=2||!restored.stage_checkpoints().active(restored_checkpoint)||restored_checkpoint.id!=81||restored_checkpoint.y!=-40)return 44;
  const auto* restored_skeleton=restored.character_skeleton(9001);
  if(!restored_skeleton||restored_skeleton->size()!=3||restored_skeleton->bones()[0].translation.x!=1.0f||restored_skeleton->bones()[1].name!="spine"||restored_skeleton->bones()[1].rotation.y<0.099f||restored_skeleton->bones()[1].rotation.y>0.101f)return 20;
  const auto& stored=restored.stored_character_animations();if(stored.size()!=1||stored.find(9001)==stored.end()||stored.at(9001).controller.state!=mtb::sprites::AnimationState::attack||!stored.at(9001).playback.playing||stored.at(9001).playback.time_ms!=37.5||stored.at(9001).playback.speed!=1.25||stored.at(9001).playback.looping)return 22;
@@ -64,8 +76,28 @@ int main(){
  if(loaded_clock.timeline()!=&v3_loaded.media_timeline()||loaded_clock.duration_ms()!=500||
     !loaded_clock.play()||!loaded_clock.seek(125)||loaded_clock.active_clips().size()!=1)return 41;
  std::stringstream v0("MTBHYBRID 0\n\"Bad ver\" 0 2 1 1 0 1\n0\n0 0 0 0 0\n");
- std::stringstream v7("MTBHYBRID 7\n\"Future ver\" 0 2 1 1 0 1\n0\n0 0 0 0 0\n");
- if(load_project(v0,preserved)||load_project(v7,preserved)||preserved.setup().project_name!="Keep this")return 27;
+ std::stringstream v8("MTBHYBRID 8\n\"Future ver\" 0 2 1 1 0 1\n0\n0 0 0 0 0\n");
+ if(load_project(v0,preserved)||load_project(v8,preserved)||preserved.setup().project_name!="Keep this")return 27;
+
+ // Version 6 projects have no stage state block and load with an empty stage.
+ auto v6_text=saved_text;
+ if(v6_text.compare(0,12,"MTBHYBRID 7\n")!=0)return 45;
+ v6_text.replace(0,12,"MTBHYBRID 6\n");
+ const auto state_block=v6_text.rfind("\"MTB_STAGE_STATE_1");
+ if(state_block==std::string::npos)return 46;
+ v6_text.erase(state_block);
+ std::stringstream v6(v6_text);HybridProjectSession v6_loaded;
+ if(!load_project(v6,v6_loaded)||v6_loaded.stage_objects().size()!=0||v6_loaded.stage_checkpoints().size()!=0||v6_loaded.stage_config().zoom!=1.75)return 47;
+ // A damaged stage state block rejects the whole load and keeps the open project.
+ auto damaged_text=saved_text;
+ const auto magic=damaged_text.rfind("MTB_STAGE_STATE_1");
+ if(magic==std::string::npos)return 48;
+ damaged_text.replace(magic,17,"MTB_STAGE_STATE_9");
+ std::stringstream damaged(damaged_text);
+ if(load_project(damaged,preserved)||preserved.setup().project_name!="Keep this")return 49;
+ auto missing_text=saved_text.substr(0,saved_text.rfind("\"MTB_STAGE_STATE_1"));
+ std::stringstream missing(missing_text);
+ if(load_project(missing,preserved)||preserved.setup().project_name!="Keep this")return 50;
 
  // Reject duplicate audio bindings, duplicate skeleton IDs, and duplicate animation IDs.
  std::stringstream dup_bind("MTBHYBRID 2\n\"Dup bind\" 0 2 1 1 0 1\n1\n2 0 4 \"Theme\" \"Audio/theme.wav\" \"h\" 1\n0 0 0 0 0\n2\n0 0 2 0.5\n0 0 2 0.75\n");
