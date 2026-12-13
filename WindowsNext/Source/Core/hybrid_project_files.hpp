@@ -1,5 +1,5 @@
 #pragma once
-#include "hybrid_project_persistence.hpp"
+#include "project_save_checks.hpp"
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -113,7 +113,7 @@ inline bool write_verified_temp(const std::filesystem::path& temp,const HybridPr
   return false;
  }
  const auto temp_size=std::filesystem::file_size(temp,ec);
- if(ec||temp_size==0){
+ if(ec||temp_size==0||!readable_snapshot(temp)){
   remove_staging_file(temp);
   return false;
  }
@@ -379,7 +379,7 @@ struct BackupRotationTransaction {
   }
   has_staged_copy=true;
   const auto copied_size=std::filesystem::file_size(staged_copy,ec);
-  if(ec||copied_size!=expected_size){
+  if(ec||copied_size!=expected_size||!identical_files(target,staged_copy)){
    remove_staging_file(staged_copy);
    has_staged_copy=false;
    return false;
@@ -459,16 +459,39 @@ inline bool save_project_file(const std::filesystem::path& target,
                               const HybridProjectSession& session,unsigned backup_count=3) {
  if(target.empty()||!session.open()||backup_count>20)return false;
  bool target_exists=false;
- if(!project_file_detail::check_regular_file(target,target_exists))return false;
  std::error_code ec;
  const auto parent=target.parent_path();
  if(!parent.empty()){
   std::filesystem::create_directories(parent,ec);
   if(ec)return false;
  }
+#ifdef _WIN32
+ // Only one writer may touch this project's staging file and rotation journal.
+ const auto guard_path=project_file_detail::suffixed_path(target,".saving");
+ struct SaveGuard {
+  HANDLE handle;
+  ~SaveGuard(){if(handle!=INVALID_HANDLE_VALUE)CloseHandle(handle);}
+ } guard{CreateFileW(guard_path.c_str(),GENERIC_WRITE|DELETE,0,nullptr,CREATE_NEW,
+                      FILE_ATTRIBUTE_TEMPORARY|FILE_FLAG_DELETE_ON_CLOSE,nullptr)};
+ if(guard.handle==INVALID_HANDLE_VALUE)return false;
+#endif
+ if(!project_file_detail::check_regular_file(target,target_exists))return false;
  if(!project_file_detail::recover_interrupted_backups(target,backup_count))return false;
  const auto temp=project_file_detail::suffixed_path(target,".tmp");
  if(!project_file_detail::write_verified_temp(temp,session))return false;
+ if(target_exists&&backup_count){
+  const auto first=project_file_detail::suffixed_path(target,".bak1");
+  // Keep the first redundant safety copy, then retain distinct checkpoints.
+  if(project_file_detail::identical_files(temp,target)&&project_file_detail::readable_snapshot(first))
+   return project_file_detail::remove_staging_file(temp);
+  if(!project_file_detail::readable_snapshot(target)){
+   if(!project_file_detail::preserve_damaged(target)){
+    project_file_detail::remove_staging_file(temp);
+    return false;
+   }
+   backup_count=0;
+  }
+ }
  project_file_detail::BackupRotationTransaction backup_tx{target,backup_count};
  if(!backup_tx.stage_and_rotate()){
   project_file_detail::remove_staging_file(temp);

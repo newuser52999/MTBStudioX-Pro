@@ -352,6 +352,31 @@ int main(){
     recovered_session.setup().project_name!="v1"||!expect_project_name(manual,"v4")||
     !expect_project_name(mtb::app::autosave_path(manual),"v5"))return 126;
 
+ // Repeated timer ticks must not evict either distinct recovery point.
+ const auto checkpoint=mtb::app::autosave_path(root/"Projects"/"History.mtbx");
+ auto slot=[&](const std::string& suffix){auto p=checkpoint;p+=suffix;return p;};
+ if(!save_project_file(checkpoint,s1,2)||!save_project_file(checkpoint,s2,2)||
+    !save_project_file(checkpoint,s3,2))return 127;
+ for(int i=0;i<6;++i)if(!save_project_file(checkpoint,s3,2))return 128;
+ auto history_intact=[&](){return expect_project_name(slot(".bak1"),"v2")&&
+     expect_project_name(slot(".bak2"),"v1")&&no_staging_files(checkpoint);};
+ if(!history_intact())return 129;
+ // Preserve both good checkpoints even after multiple corrupt primaries.
+ for(int i=1;i<=2;++i){
+  const auto broken="damaged"+std::to_string(i);
+  {std::ofstream bad(checkpoint,std::ios::binary);bad<<broken;}
+  if(!save_project_file(checkpoint,s4,2)||!expect_project_name(checkpoint,"v4")||!history_intact())return 130;
+  std::ifstream copy(slot(".damaged."+std::to_string(i)));
+  std::string actual;
+  if(!(copy>>actual)||actual!=broken)return 131;
+ }
+#ifdef _WIN32
+ {std::ofstream busy(slot(".saving"));
+  if(!busy||save_project_file(checkpoint,s5,2)||!history_intact()||!expect_project_name(checkpoint,"v4"))return 132;}
+ if(!std::filesystem::remove(slot(".saving")))return 133;
+#endif
+ if(!save_project_file(checkpoint,s5,2)||!expect_project_name(slot(".bak1"),"v4")||
+    !expect_project_name(slot(".bak2"),"v2"))return 134;
  std::filesystem::remove_all(root,ec);
  return 0;
 }
