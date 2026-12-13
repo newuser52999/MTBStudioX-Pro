@@ -1,6 +1,9 @@
 #pragma once
 #include "survival_character_motion.hpp"
 #include "scene2d.hpp"
+#include <algorithm>
+#include <cmath>
+#include <vector>
 namespace mtb::survival {
 // Temporary scene collision adapter; independent of MTBX provider selection.
 inline bool advance_with_collision(const ControlPolicy& policy,const CameraPolicy& camera,const ControlInput& input,double seconds,CharacterPose& pose,double width,double height,const std::vector<mtb::scene2d::Bounds>& solids){
