@@ -11,6 +11,7 @@ class PhysicsCharacter {
     std::uint64_t body_id_=0;
     double width_=1,height_=1;
     double previous_x_=0,previous_y_=0;
+    std::uint64_t support_platform_=0;
     bool registered_=false,prepared_=false;
 public:
     Motion& motion(){return motion_;}
@@ -33,6 +34,8 @@ public:
         if(!physics.set_character_velocity(body_id_,motion_.vx,motion_.vy))return false;
         prepared_=true;return true;
     }
+    // The platform the character is standing on after the last resolve, or 0.
+    std::uint64_t support_platform()const{return support_platform_;}
     bool resolve_after_world_step(mtb::stage::PhysicsBridge& physics,
                                   const mtb::stage::InteractiveStage& stage,double dt) {
         if(!registered_||!prepared_||!std::isfinite(dt)||dt<0||dt>0.25)return false;
@@ -49,6 +52,7 @@ public:
            !physics.set_character_velocity(body_id_,vx,vy))return false;
         motion_.x=collision.bounds.x;motion_.y=collision.bounds.y;
         motion_.vx=vx;motion_.vy=vy;motion_.grounded=collision.grounded;
+        support_platform_=collision.support_platform;
         prepared_=false;return true;
     }
 };

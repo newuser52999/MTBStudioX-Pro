@@ -92,3 +92,14 @@ has its own line, everything below the band moved down by 150 px to keep the
 viewport clear, and the scroll range grew to match. No two controls overlap and
 nothing reaches past the client area.
 
+## Moving platforms in play mode
+
+`StagePlay` now advances platform paths each step and carries the player on the
+platform they are standing on, using the bridge's passenger list. The platform is
+taken from `PhysicsCharacter::support_platform()`, which reports what the last
+collision resolve landed on; stepping or jumping off ends the ride, and so does a
+respawn. `StagePlay::carrier()` reports the platform carrying the player, and the
+play window draws a lift's path behind it. Platform paths are configured with
+`InteractiveStage::configure_platform` and are saved with the project; the window
+has no fields for a path yet.
+

@@ -114,6 +114,8 @@ public:
     const CharacterHealth& health()const{return health_;}
     const platformer::Motion& player()const{return character_.motion();}
     std::uint64_t checkpoint()const{return checkpoints_.active_id();}
+    // The moving platform carrying the player, or 0.
+    std::uint64_t carrier()const{return carrier_;}
     double world_w()const{return world_w_;}
     double goal_x()const{return goal_x_;}
     std::vector<CheckpointState> checkpoints()const{return checkpoints_.snapshot();}
@@ -140,7 +142,7 @@ private:
         effects_.clear();
         character_=platformer::PhysicsCharacter{};
         health_.configure(100,.75);
-        accumulator_=0; coins_=0; deaths_=0;
+        accumulator_=0; coins_=0; deaths_=0; carrier_=0;
         keys_.clear();
         has_key_=won_=jump_held_=attack_held_=jump_pending_=attack_pending_=false;
         facing_=1;
@@ -161,12 +163,23 @@ private:
         return {character_.motion().x,character_.motion().y,player_width,player_height};
     }
     bool respawn() {
+        if(carrier_){physics_.detach_character_from_platform(player_id);carrier_=0;}
         CheckpointState point;
         if(!checkpoints_.active(point)||!checkpoints_.respawn(physics_,health_,player_id))return false;
         character_.motion()=platformer::Motion{};
         character_.motion().x=point.x;
         character_.motion().y=point.y;
         ++deaths_;
+        return true;
+    }
+    // Carries whoever is standing on a moving platform, then stops carrying when
+    // they step off, so a platform's own movement is not read as the character's.
+    bool ride_platforms() {
+        const auto support=character_.support_platform();
+        if(support==carrier_)return true;
+        if(carrier_&&!physics_.detach_character_from_platform(player_id))return false;
+        carrier_=0;
+        if(support&&physics_.attach_character_to_platform(stage_,player_id,support,bounds()))carrier_=support;
         return true;
     }
     bool step(double dt,double move) {
@@ -176,12 +189,15 @@ private:
         if(move>0.1)facing_=1;
         if(move<-0.1)facing_=-1;
 
+        if(!physics_.advance_platforms_with_passengers(stage_,dt))return false;
+
         platformer::Input input;
         input.move=move; input.jump_pressed=jump_pending_;
         jump_pending_=false;
         if(!character_.prepare(physics_,tuning(),input,dt)||!physics_.advance(dt)||
            !character_.resolve_after_world_step(physics_,stage_,dt))return false;
 
+        if(!ride_platforms())return false;
         if(!stage_.advance_doors(dt)||!stage_.advance_hazards(dt)||
            !health_.advance(dt)||!effects_.advance(dt))return false;
         interact();
@@ -239,6 +255,7 @@ private:
     StageCheckpointSystem loaded_points_;
     bool loaded_=false;
     std::vector<std::uint64_t> keys_;
+    std::uint64_t carrier_=0; // the platform carrying the player, or 0
     double accumulator_=0;
     double world_w_=world_width,world_h_=world_height,goal_x_=1200;
     unsigned coins_=0,deaths_=0;
