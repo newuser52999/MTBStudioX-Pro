@@ -84,7 +84,8 @@ static int check_publish_recovery(const mtb::app::RecordingImport& imported){
  const auto& project=imported.project;
  const auto& recording=imported.recording;
  const auto pending=pending_project(project);
- const auto staging=project.parent_path()/".mtb-import-test";
+ const auto token=recording.stem().string().substr(std::string("MTB-Recording-").size());
+ const auto staging=project.parent_path()/(".mtb-import-"+token);
  const auto document=staging/"project.mtbx",audio=staging/recording.filename();
  fs::create_directory(staging);
  fs::rename(project,document);
@@ -119,7 +120,26 @@ static int check_publish_recovery(const mtb::app::RecordingImport& imported){
  if(copies.size()!=1||copies.front().path!=pending||recovery_owner(pending)!=project||
     !recovered->load_project_file(pending)||recovered->project().media_timeline().size()!=2||
     !fs::exists(recording)||fs::exists(project))return 115;
- if(!move_new(pending,project)||!fs::remove(staging))return 116;
+ // Earlier interruption: only the snapshot moved. A damaged recording
+ // must stay in staging and no existing destination may be replaced.
+ if(!move_new(recording,audio))return 116;
+ const auto length=fs::file_size(audio);
+ {std::ofstream out(audio,std::ios::binary|std::ios::app);out<<"x";}
+ auto load=[&](const auto& path){return recovered->load_project_file(path);};
+ if(!restore_copy(copies,load).empty()||fs::exists(recording)||!fs::exists(audio))return 121;
+ fs::resize_file(audio,length);
+ {std::ofstream out(recording);out<<"keep";}
+ if(!restore_copy(copies,load).empty()||fs::file_size(recording)!=4||!fs::exists(audio))return 122;
+ fs::remove(recording);
+ {
+  PublishGuard active(staging);
+  if(!active.held()||!restore_copy(copies,load).empty()||fs::exists(recording)||!fs::exists(audio))return 125;
+ }
+ int tries=0;
+ if(!restore_copy(copies,[&](const auto&){++tries;return false;}).empty()||
+    tries!=2||!fs::exists(audio)||fs::exists(recording))return 123;
+ if(restore_copy(copies,load)!=pending||!fs::exists(recording)||fs::exists(staging)||
+    !move_new(pending,project))return 124;
  return 0;
 }
 

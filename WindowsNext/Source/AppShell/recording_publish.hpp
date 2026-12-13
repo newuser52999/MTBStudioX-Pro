@@ -9,6 +9,20 @@
 namespace mtb::app::recording_detail {
 namespace fs=std::filesystem;
 
+// Serialize publication and recovery for this one import. The OS releases
+// the handle and removes the guard even if the process stops unexpectedly.
+class PublishGuard {
+ HANDLE handle_;
+public:
+ explicit PublishGuard(const fs::path& staging)
+  :handle_(CreateFileW((staging/L".publishing").c_str(),DELETE|GENERIC_WRITE,0,nullptr,
+                       CREATE_NEW,FILE_ATTRIBUTE_TEMPORARY|FILE_FLAG_DELETE_ON_CLOSE,nullptr)){}
+ ~PublishGuard(){if(held())CloseHandle(handle_);}
+ PublishGuard(const PublishGuard&)=delete;
+ PublishGuard& operator=(const PublishGuard&)=delete;
+ bool held()const{return handle_!=INVALID_HANDLE_VALUE;}
+};
+
 inline fs::path pending_project(fs::path project){
  project+=".tmp";
  return sim_make::project_file_detail::interrupted_path(project,1);
@@ -26,6 +40,8 @@ bool publish(const fs::path& document,const fs::path& audio,const fs::path& proj
              const fs::path& recording,Move move){
  std::error_code ec;
  const auto pending=pending_project(project);
+ PublishGuard guard(audio.parent_path());
+ if(!guard.held())return false;
  if(fs::exists(project,ec)||ec||fs::exists(recording,ec)||ec)return false;
  if(!move(document,pending))return false;
  if(!move(audio,recording)){

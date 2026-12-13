@@ -1,3 +1,4 @@
+#include "../Source/AppShell/import_outcome.hpp"
 #include "../Source/Core/soundtrack_plan.hpp"
 #include "../Source/AppShell/media_import_job.hpp"
 #include <cassert>
@@ -156,6 +157,13 @@ int main(){
  assert(wait_for([&]{return !job.busy();}));
  assert(job.take(error,produced)==ImportJob::State::Failed&&
         error.find(L"Not enough free space")==0&&produced.empty());
+
+ const auto kept_video=import_stopped_text(true,false,error);
+ assert(kept_video.details.find(error)!=std::wstring::npos&&
+        kept_video.status.find(L"video stays")!=std::wstring::npos);
+ const auto wav_failure=import_stopped_text(false,false,error);
+ assert(wav_failure.details.find(error)!=std::wstring::npos&&
+        wav_failure.status.find(L"unchanged")!=std::wstring::npos);
 
  // Destroying the window while a job runs stops the job rather than hanging.
  {
