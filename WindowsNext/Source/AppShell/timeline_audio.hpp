@@ -9,7 +9,7 @@ namespace mtb::app {
 // that renders the mixer, and destroy it before the mixer.
 class TimelineAudio {
  mtb::audio::MediaTimelineAudioPreview preview_;
- std::unordered_map<std::uint64_t,std::filesystem::path> attempted_;
+ std::unordered_map<std::uint64_t,sim_make::TimelineAudioSourcePtr> attempted_;
  std::filesystem::path root_;
  std::unordered_set<std::uint64_t> failed_assets_;
  std::uint64_t seek_revision_=0;
@@ -35,7 +35,7 @@ public:
   for(const auto* clip:clips){
    if(clip->kind!=mtb::sim_make::MediaClipKind::Audio)continue;
    const auto old=attempted_.find(clip->asset_id);
-   if(old!=attempted_.end()&&old->second!=timeline.wav_path(clip->asset_id)){
+   if(old!=attempted_.end()&&old->second!=timeline.audio_source(clip->asset_id)){
     preview_.reset();attempted_.clear();failed_assets_.clear();break;
    }
   }
@@ -43,13 +43,15 @@ public:
    if(clip->kind!=mtb::sim_make::MediaClipKind::Audio)continue;
    const auto id=clip->asset_id;
    if(!id||attempted_.count(id))continue;
+   const auto source=timeline.audio_source(id);
+   if(!source)continue;
    const auto wav=timeline.wav_path(id);
    mtb::audio::DecodedWav decoded;
    const bool ready=wav.empty()
     ? load(id,decoded)&&preview_.add_asset(id,std::move(decoded))
     : preview_.add_stream(id,wav);
    if(!ready)failed_assets_.insert(id);
-   attempted_.emplace(id,wav);
+   attempted_.emplace(id,source);
   }
   return preview_.update(clock);
  }

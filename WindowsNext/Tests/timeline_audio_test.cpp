@@ -111,7 +111,60 @@ static void stream_recording(){
  assert(fs::remove(root));
 }
 
+static void reimport_decoded_audio(){
+ using namespace mtb;
+ using namespace mtb::sim_make;
+ MediaTimeline timeline;
+ timeline.bind_audio_root("project");
+ MediaTimelinePlayback clock(&timeline);
+ audio::AudioMixer mixer;
+ app::TimelineAudio preview(mixer);
+ unsigned loads=0;
+ float tone=0.25f;
+ auto update=[&](){
+  return preview.update(timeline,clock,[&](std::uint64_t id,audio::DecodedWav& clip){
+   assert(id==1);
+   ++loads;
+   clip.format.sample_rate=48000;clip.format.channels=1;
+   clip.samples.assign(48000,tone);
+   return true;
+  });
+ };
+ auto sample=[&](){float out=0;assert(mixer.mix(&out,1,48000,1));return out;};
+ auto replace=[&](const char* name,const char* hash){
+  preview.stop();
+  timeline.clear();
+  AssetCatalog assets;
+  assert(assets.add({1,EngineId::Platformer,AssetKind::Audio,"Tone",name,hash,AssetState::Imported}));
+  assert(timeline.add({1,1,1,MediaClipKind::Audio,0,0,1000,{}},assets));
+ };
+ replace("a.mp3","first");
+ assert(clock.play()&&update()&&sample()==tone&&loads==1);
+ // Reusing both IDs must not resurrect decoded samples from the previous file.
+ tone=-0.5f;
+ replace("b.mp3","first");
+ assert(update()&&sample()==tone&&loads==2);
+ tone=0.125f;
+ replace("b.mp3","second");
+ assert(update()&&sample()==tone&&loads==3);
+ assert(update()&&sample()==tone&&loads==3);
+ // Legacy imports may have no hash and can reuse the exact same filename.
+ replace("legacy.mp3","");
+ assert(update()&&sample()==tone&&loads==4);
+ tone=-0.25f;
+ replace("legacy.mp3","");
+ assert(update()&&sample()==tone&&loads==5);
+ // Extra references to a live source keep its cached samples.
+ AssetCatalog same;
+ assert(same.add({1,EngineId::Platformer,AssetKind::Audio,"Tone","legacy.mp3","",AssetState::Imported}));
+ assert(timeline.add({2,1,1,MediaClipKind::Audio,1000,0,1000,{}},same));
+ assert(timeline.remove(1)&&clock.seek(1000));
+ assert(update()&&sample()==tone&&loads==5);
+ assert(timeline.remove(2)&&!timeline.audio_source(1));
+}
+
 int main(){
+ reimport_decoded_audio();
  stream_recording();
  using namespace mtb::sim_make;
  AssetCatalog assets;

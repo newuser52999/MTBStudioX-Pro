@@ -2,6 +2,7 @@
 #include "project_wav_name.hpp"
 #include <algorithm>
 #include <filesystem>
+#include <memory>
 #include <unordered_map>
 #include <cstdint>
 #include <string>
@@ -17,13 +18,21 @@ struct MediaTimelineClip {
  std::string text;
  std::uint64_t end_ms()const{return start_ms+duration_ms;}
 };
+// Runtime snapshot only. A deleted asset ID can be reused by another import.
+struct TimelineAudioSource {
+ std::string relative_source,content_hash;
+ bool wav=false;
+};
+// Sharing one immutable snapshot per live asset lets previews detect even a
+// hashless reimport at the same path, without comparing strings every tick.
+using TimelineAudioSourcePtr=std::shared_ptr<const TimelineAudioSource>;
 class MediaTimeline {
  static constexpr std::uint64_t max_duration_ms=24ull*60ull*60ull*1000ull;
  std::vector<MediaTimelineClip> clips_;
  // Runtime locations only. The project format continues to store relative
  // asset names, and no pointer into an asset catalog survives a session move.
  mutable std::filesystem::path audio_root_;
- std::unordered_map<std::uint64_t,std::string> wav_names_;
+ std::unordered_map<std::uint64_t,TimelineAudioSourcePtr> audio_sources_;
  static bool earlier(const MediaTimelineClip& a,const MediaTimelineClip& b){
   if(a.start_ms!=b.start_ms)return a.start_ms<b.start_ms;
   if(a.track_id!=b.track_id)return a.track_id<b.track_id;
@@ -58,10 +67,14 @@ class MediaTimeline {
 public:
  void bind_audio_root(const std::filesystem::path& root)const{audio_root_=root;}
  const std::filesystem::path& audio_root()const{return audio_root_;}
+ TimelineAudioSourcePtr audio_source(std::uint64_t id)const{
+  const auto found=audio_sources_.find(id);
+  return found==audio_sources_.end()?nullptr:found->second;
+ }
  std::filesystem::path wav_path(std::uint64_t id)const{
-  const auto found=wav_names_.find(id);
-  if(audio_root_.empty()||found==wav_names_.end())return {};
-  return audio_root_/std::filesystem::u8path(found->second);
+  const auto source=audio_source(id);
+  if(audio_root_.empty()||!source||!source->wav)return {};
+  return audio_root_/std::filesystem::u8path(source->relative_source);
  }
  const std::vector<MediaTimelineClip>& clips()const{return clips_;}
  std::size_t size()const{return clips_.size();}
@@ -72,8 +85,10 @@ public:
   if(clips_.size()>=10000||!valid(clip,assets)||find(clip.id))return false;
   if(clip.kind==MediaClipKind::Audio){
    const auto& asset=*assets.find(clip.asset_id);
-   if(audio::project_wav(asset))wav_names_[clip.asset_id]=asset.relative_source;
-   else wav_names_.erase(clip.asset_id);
+   auto& source=audio_sources_[clip.asset_id];
+   if(!source||source->relative_source!=asset.relative_source||source->content_hash!=asset.content_hash)
+    source=std::make_shared<const TimelineAudioSource>(TimelineAudioSource{
+     asset.relative_source,asset.content_hash,audio::project_wav(asset)});
   }
   insert_ordered(clip);
   return true;
@@ -116,8 +131,14 @@ public:
  }
  bool remove(std::uint64_t id){
   auto it=std::find_if(clips_.begin(),clips_.end(),[id](const auto& c){return c.id==id;});
-  if(it==clips_.end())return false;clips_.erase(it);return true;
+  if(it==clips_.end())return false;
+  const auto audio_id=it->kind==MediaClipKind::Audio?it->asset_id:0;
+  clips_.erase(it);
+  if(audio_id&&std::none_of(clips_.begin(),clips_.end(),[audio_id](const auto& clip){
+   return clip.kind==MediaClipKind::Audio&&clip.asset_id==audio_id;
+  }))audio_sources_.erase(audio_id);
+  return true;
  }
- void clear(){clips_.clear();wav_names_.clear();}
+ void clear(){clips_.clear();audio_sources_.clear();}
 };
 } // namespace mtb::sim_make
