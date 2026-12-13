@@ -93,6 +93,36 @@ public:
   return project_.open()?voice_lines_.speak(gain_scale,pan):audio::AudioVoiceHandle{};
  }
  bool stop_voice_line(audio::AudioVoiceHandle handle){return voice_lines_.stop(handle);}
+ bool duplicate_project_asset(std::uint64_t asset_id,const std::string& logical_name,std::uint64_t& new_id){
+  new_id=0;
+  if(!project_.open()||asset_imports_.busy()||project_asset_root_.empty()||logical_name.empty()||logical_name.size()>128)return false;
+  for(unsigned char c:logical_name)if(c<32||c==127)return false;
+  const auto* original=project_.assets().find(asset_id);
+  if(!original||original->state!=sim_make::AssetState::Imported)return false;
+  std::uint64_t candidate=1;
+  for(const auto& item:project_.assets().records())if(item.id>=candidate){if(item.id==std::numeric_limits<std::uint64_t>::max())return false;candidate=item.id+1;}
+  const auto relative=std::filesystem::u8path(original->relative_source);
+  if(relative.empty()||relative.is_absolute())return false;
+  const auto source_rel=relative.lexically_normal();
+  for(const auto& part:source_rel)if(part==".."||part==".")return false;
+  const auto extension=source_rel.extension();
+  const auto duplicate_rel=std::filesystem::path("Assets")/(std::string("duplicate_")+std::to_string(candidate)+extension.string());
+  std::error_code ec;
+  const auto root=std::filesystem::weakly_canonical(project_asset_root_,ec);if(ec)return false;
+  const auto source=std::filesystem::weakly_canonical(root/source_rel,ec);if(ec)return false;
+  auto root_it=root.begin(),source_it=source.begin();
+  for(;root_it!=root.end()&&source_it!=source.end()&&*root_it==*source_it;++root_it,++source_it){}
+  if(root_it!=root.end()||source_it==source.end()||!std::filesystem::is_regular_file(source,ec)||ec)return false;
+  const auto destination=root/duplicate_rel;
+  if(std::filesystem::exists(destination,ec)||ec)return false;
+  const auto size=std::filesystem::file_size(source,ec);if(ec||size>128ull*1024ull*1024ull)return false;
+  std::filesystem::create_directories(destination.parent_path(),ec);if(ec)return false;
+  if(!std::filesystem::copy_file(source,destination,std::filesystem::copy_options::none,ec)||ec)return false;
+  sim_make::AssetRecord copy=*original;copy.id=candidate;copy.logical_name=logical_name;
+  copy.relative_source=duplicate_rel.generic_string();
+  if(!project_.assets().add(copy)){std::filesystem::remove(destination,ec);return false;}
+  new_id=candidate;return true;
+ }
  bool rename_project_asset(std::uint64_t asset_id,const std::string& logical_name){
   if(!project_.open()||asset_imports_.busy()||logical_name.empty()||logical_name.size()>128)return false;
   for(unsigned char c:logical_name)if(c<32||c==127)return false;
