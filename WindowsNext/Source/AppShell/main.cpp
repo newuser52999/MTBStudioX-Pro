@@ -629,6 +629,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     MessageBoxW(w,L"Project save failed. The previous project file was preserved.",L"Hybrid Engine",MB_OK|MB_ICONERROR);return 0;
    }
    active_project_file=target;
+   hybrid_engine.set_project_asset_root(target.parent_path());
    if(status_label)SetWindowTextW(status_label,L"Project saved. Three rotating backups are maintained.");
    return 0;
   }
@@ -640,6 +641,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   if(!hybrid_engine.load_project_file(recovery)){
    MessageBoxW(w,L"No valid recovery checkpoint was found. The current project remains unchanged.",L"Hybrid Engine",MB_OK|MB_ICONWARNING);return 0;
   }
+  hybrid_engine.set_project_asset_root(recovery.parent_path());
   const auto& setup=hybrid_engine.project().setup();
   sim_make_engines.select(setup.engine);
   SendMessageW(sim_make_engine_control,CB_SETCURSEL,static_cast<int>(setup.engine),0);
@@ -667,6 +669,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     MessageBoxW(w,L"Project could not be loaded. The current project remains unchanged.",L"Hybrid Engine",MB_OK|MB_ICONERROR);return 0;
    }
    active_project_file=source;
+   hybrid_engine.set_project_asset_root(source.parent_path());
    const auto& setup=hybrid_engine.project().setup();
    sim_make_engines.select(setup.engine);
    SendMessageW(sim_make_engine_control,CB_SETCURSEL,static_cast<int>(setup.engine),0);
