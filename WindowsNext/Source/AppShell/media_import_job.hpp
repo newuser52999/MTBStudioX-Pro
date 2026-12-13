@@ -2,7 +2,8 @@
 // Long imports run off the window's thread: the window starts one, polls it on
 // a timer for progress, and can stop it. Before a job starts, the common
 // reasons it would fail are checked here so the message can say which one.
-#include "../Core/media_timeline.hpp"
+#include "recording_placement.hpp"
+#include "recording_space.hpp"
 #include "../Core/wav_stream_decoder.hpp"
 #include <atomic>
 #include <filesystem>
@@ -18,13 +19,6 @@ struct ImportCheck {
  std::wstring problem;   // empty when the import can go ahead
  std::uint64_t needed_bytes=0;
 };
-inline std::wstring size_text(std::uintmax_t bytes){
- const double mib=double(bytes)/(1024.0*1024.0);
- wchar_t text[48]{};
- if(mib>=1024.0)swprintf(text,48,L"%.1f GB",mib/1024.0);
- else swprintf(text,48,L"%.0f MB",mib<1?1.0:mib);
- return text;
-}
 // What would stop this import, in the words the window shows. The project
 // must already be saved: the importer works from the file, not the window.
 inline ImportCheck check_long_audio(LongAudioMode mode,const std::filesystem::path& project,
@@ -35,9 +29,9 @@ inline ImportCheck check_long_audio(LongAudioMode mode,const std::filesystem::pa
  std::error_code ec;
  if(project.empty()||!project.is_absolute()||!fs::is_regular_file(project,ec)||ec)
   return {L"Save the project first. Long audio is added to a copy of the saved project."};
+ const auto target=recording_placement(timeline);
  if(mode!=LongAudioMode::AppendRecording){
-  bool video=false;
-  for(const auto& clip:timeline.clips())if(clip.kind==sim_make::MediaClipKind::Video)video=true;
+  const auto* video=target.video;
   if(!video)return {L"Put a video on the timeline first with Import MP4, then save the project."};
  }
  std::uint64_t needed=0;
@@ -55,15 +49,15 @@ inline ImportCheck check_long_audio(LongAudioMode mode,const std::filesystem::pa
    return {L"That WAV cannot be played on the timeline. Use mono or stereo PCM (8, 16, 24 or 32 bit) or 32-bit float, 8 to 192 kHz."};
   if(decoder.channels()<1||decoder.channels()>2)return {L"Only mono and stereo recordings are supported."};
   if(decoder.duration_ms()>86400000)return {L"Recordings longer than 24 hours are not supported."};
+  if(mode==LongAudioMode::AppendRecording&&!recording_fits(target.append_ms,decoder.duration_ms()))
+   return {L"Appending this recording would exceed the 24-hour timeline. Shorten the recording or the timeline first."};
+  if(mode==LongAudioMode::SyncWavToVideo&&decoder.duration_ms()<=target.video->source_in_ms)
+   return {L"The WAV ends before the first usable sample of the last video clip. Choose a longer recording or adjust the last video's trim."};
   needed=bytes;
- }else needed=128ull*1024*1024; // extraction writes up to the length of the video's sound
- // The copy is staged and then published beside the project, so room for it
- // once plus a margin is enough.
- const std::uint64_t margin=64ull*1024*1024;
- if(free_bytes<needed+margin)
-  return {L"Not enough free space beside the project: "+size_text(needed+margin)+L" is needed and "+
-          size_text(free_bytes)+L" is free.",needed+margin};
- return {L"",needed+margin};
+ }
+ // MP4 format negotiation happens on the worker. Only require space for
+ // the project here. The worker then checks the actual PCM range.
+ return {space_problem(free_bytes,needed),needed+project_reserve};
 }
 inline const wchar_t* mode_title(LongAudioMode mode){
  switch(mode){
@@ -115,6 +109,7 @@ public:
      return !stop_.load();
     };
     try{ok=work(report,error,produced);}
+    catch(const RecordingSpaceError& failure){ok=false;error=failure.message;}
     catch(const std::exception&){ok=false;if(error.empty())error=L"The import stopped because of an unexpected error.";}
     catch(...){ok=false;if(error.empty())error=L"The import stopped because of an unexpected error.";}
     {

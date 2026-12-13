@@ -1,3 +1,4 @@
+#include "../Source/Core/soundtrack_plan.hpp"
 #include "../Source/AppShell/media_import_job.hpp"
 #include <cassert>
 #include <chrono>
@@ -60,6 +61,42 @@ int main(){
  for(auto mode:{LongAudioMode::ImportMp4WithAudio,LongAudioMode::SyncWavToVideo,LongAudioMode::AppendRecording})
   assert(std::wstring(mode_title(mode)).size()>10);
 
+ // The last video starts at a trim exactly equal to the WAV length.
+ // The longest clip ends exactly one recording short of the timeline limit.
+ {
+  using namespace mtb::sim_make;
+  AssetCatalog assets;
+  assert(assets.add({1,EngineId::Fighting,AssetKind::Background,"Video","Media/v.mp4","v",AssetState::Imported}));
+  assert(assets.add({2,EngineId::Fighting,AssetKind::Audio,"Audio","Media/a.wav","a",AssetState::Imported}));
+  assert(timeline.add({1,1,1,MediaClipKind::Video,0,0,500,{}},assets));
+  assert(timeline.add({2,1,1,MediaClipKind::Video,500,1000,500,{}},assets));
+  assert(timeline.add({3,2,2,MediaClipKind::Audio,2000,0,86397000,{}},assets));
+  assert(timeline.add({4,2,2,MediaClipKind::Audio,3000,0,500,{}},assets));
+  assert(check(LongAudioMode::SyncWavToVideo,project,good,plenty).find(L"The WAV ends")==0);
+  assert(check(LongAudioMode::ImportMp4WithAudio,project,{},plenty).empty());
+  assert(timeline.trim(2,500,999,500,assets));
+  assert(check(LongAudioMode::SyncWavToVideo,project,good,plenty).empty());
+  assert(check(LongAudioMode::AppendRecording,project,good,plenty).empty());
+  assert(timeline.move(3,2001,assets));
+  assert(check(LongAudioMode::AppendRecording,project,good,plenty).find(L"Appending")==0);
+  assert(!recording_fits(1,~std::uint64_t{0}));
+ }
+
+ // One hour of 48 kHz stereo expands to 691,200,000 PCM bytes. Include
+ // the header and, when needed, one extra AAC packet. Round UP to frames.
+ using mtb::media::plan_soundtrack;
+ const auto hour=plan_soundtrack(3600000,48000,2,true);
+ assert(hour.frames==172800000&&hour.bytes==691200000+44+4096);
+ assert(plan_soundtrack(1,44100,1,false).bytes==44+45*2);
+ assert(!plan_soundtrack(86400000,192000,2,false).bytes);
+ assert(!plan_soundtrack(~std::uint64_t{0},48000,2,true).bytes);
+ assert(!plan_soundtrack(2000,48000,6,false).bytes);
+ assert(!space_problem(project_reserve+hour.bytes-1,hour.bytes).empty());
+ assert(space_problem(project_reserve+hour.bytes,hour.bytes).empty());
+ assert(!space_problem(~std::uintmax_t{0},1).empty());
+ assert(!check(LongAudioMode::ImportMp4WithAudio,project,{},project_reserve-1).empty());
+ assert(check(LongAudioMode::ImportMp4WithAudio,project,{},project_reserve).empty());
+
  // A job reports progress, finishes once, and goes idle.
  ImportJob job;
  std::wstring error;fs::path produced;
@@ -109,6 +146,16 @@ int main(){
  }));
  assert(wait_for([&]{return !job.busy();}));
  assert(job.take(error,produced)==ImportJob::State::Failed&&!error.empty());
+
+ // A low-space refusal must reach the editor as a disk error.
+ assert(job.start([&](const std::function<bool(double)>&,std::wstring&,fs::path&){
+  RecordingSpace space(base,[](const fs::path&){return project_reserve+1;});
+  space.check(hour.bytes);
+  return true;
+ }));
+ assert(wait_for([&]{return !job.busy();}));
+ assert(job.take(error,produced)==ImportJob::State::Failed&&
+        error.find(L"Not enough free space")==0&&produced.empty());
 
  // Destroying the window while a job runs stops the job rather than hanging.
  {

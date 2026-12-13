@@ -1,6 +1,7 @@
 #pragma once
 #ifdef _WIN32
 #include "mp4_audio_timing.hpp"
+#include "soundtrack_plan.hpp"
 #include <mfapi.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>
@@ -25,7 +26,8 @@ namespace mtb::media {
 inline bool extract_soundtrack(const std::filesystem::path& movie,
                                const std::filesystem::path& staging_wav,
                                std::uint64_t end_ms,
-                               const std::function<bool(double)>& progress={}){
+                               const std::function<bool(double)>& progress={},
+                               const std::function<void(std::uint64_t)>& check_space={}){
  using Microsoft::WRL::ComPtr;
  if(!end_ms||end_ms>86400000||!movie.is_absolute()||!staging_wav.is_absolute())return false;
  if(FAILED(MFStartup(MF_VERSION)))return false;
@@ -49,11 +51,8 @@ inline bool extract_soundtrack(const std::filesystem::path& movie,
     FAILED(actual->GetUINT32(MF_MT_AUDIO_NUM_CHANNELS,&channels))||channels<1||channels>2||
     FAILED(actual->GetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE,&bits))||bits!=16||
     FAILED(actual->GetUINT32(MF_MT_AUDIO_BLOCK_ALIGNMENT,&align))||align!=channels*2)return false;
- const auto limit=(end_ms*rate+999)/1000;
- if(limit>(0xffffffffull-36)/align)return false;
- std::ofstream out(staging_wav,std::ios::binary);
- if(!out)return false;
-
+ const auto limit=plan_soundtrack(end_ms,rate,channels,false).frames;
+ if(!limit)return false;
  std::uint64_t written=0;
  Mp4AudioTiming timing;
  const auto delay=timing.leading_silence(movie,rate);
@@ -61,8 +60,12 @@ inline bool extract_soundtrack(const std::filesystem::path& movie,
  // Keep one packet of zeroes before PCM for decoders that remove AAC
  // priming despite a zero media-in edit. When unused, mark it as RIFF
  // padding instead of moving the entire recording.
- const unsigned reserve=timing.samples()&&timing.samples()+delay_frames<limit+1024&&
-   (limit+1024)*align<=0xffffffffull-36?1024*align:0;
+ const auto plan=plan_soundtrack(end_ms,rate,channels,
+    timing.samples()&&timing.samples()+delay_frames<limit+1024);
+ const unsigned reserve=plan.padding;
+ if(check_space)check_space(plan.bytes);
+ std::ofstream out(staging_wav,std::ios::binary);
+ if(!out)return false;
  out.seekp(44+reserve);
  bool eof=false;
  bool first_packet=true;
@@ -95,6 +98,7 @@ inline bool extract_soundtrack(const std::filesystem::path& movie,
    const auto skip=static_cast<std::uint64_t>((std::max)(0LL,static_cast<LONGLONG>(written)-first));
    if(skip<count/align){
     const auto start=static_cast<std::uint64_t>((std::max)(first,static_cast<LONGLONG>(written)));
+    if(check_space)check_space((limit-written)*align);
     // A seek beyond the previous write creates zero-filled PCM silence.
     if(start> written)out.seekp(static_cast<std::streamoff>(44+reserve+start*align));
     const auto frames=(std::min)(limit-start,count/align-skip);
