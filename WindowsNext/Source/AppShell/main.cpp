@@ -516,7 +516,18 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));in.seekg(0);
    if(!in.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(bytes.size())))throw std::runtime_error("Read failed");
    if(ext==L".wav"){mtb::audio::DecodedWav wav;if(!mtb::audio::decode_wav(bytes,wav))throw std::runtime_error("Invalid WAV");}
-   else {const unsigned char signature[]={137,80,78,71,13,10,26,10};if(!std::equal(signature,signature+8,bytes.begin()))throw std::runtime_error("Invalid PNG signature");}
+   else {
+    const unsigned char signature[]={137,80,78,71,13,10,26,10};
+    if(!std::equal(signature,signature+8,bytes.begin()))throw std::runtime_error("Invalid PNG signature");
+    const HRESULT initialized=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+    if(FAILED(initialized))throw std::runtime_error("COM initialization failed");
+    struct ComScope{~ComScope(){CoUninitialize();}} com_scope;
+    Microsoft::WRL::ComPtr<IWICImagingFactory> factory;
+    if(FAILED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory))))throw std::runtime_error("WIC initialization failed");
+    MEMORYSTATUSEX memory{};memory.dwLength=sizeof(memory);
+    mtb::RgbaImage decoded;
+    if(!GlobalMemoryStatusEx(&memory)||!mtb::load_image_bounded(factory.Get(),source.c_str(),memory.ullAvailPhys,bytes.size(),decoded))throw std::runtime_error("PNG decode failed or memory limit exceeded");
+   }
    std::uint64_t hash=14695981039346656037ull;for(auto byte:bytes){hash^=byte;hash*=1099511628211ull;}
    std::filesystem::create_directories(destination.parent_path());
    if(!std::filesystem::copy_file(source,destination,std::filesystem::copy_options::none))throw std::runtime_error("Copy failed");
