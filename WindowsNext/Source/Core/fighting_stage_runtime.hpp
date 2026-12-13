@@ -1,6 +1,8 @@
 #pragma once
 #include "fighting_match_runtime.hpp"
 #include "stage_finishers.hpp"
+#include "sprite_render_commands.hpp"
+#include <vector>
 
 namespace mtb::fighting {
 
@@ -37,5 +39,21 @@ public:
         return true;
     }
 };
+
+// Maps effect particles from the 640-wide arena to preview pixels. top and unit_y
+// place arena y=0 and set the pixel height of one arena unit.
+inline std::vector<mtb::sprites::RenderSprite> effect_sprites(const mtb::stage::StageEffects& effects,
+        std::uint64_t texture,double scale_x,double top,double unit_y,double size) {
+    std::vector<mtb::sprites::RenderSprite> out;
+    out.reserve(effects.size());
+    for (const auto& e : effects.all()) {
+        mtb::sprites::RenderSprite sprite{};
+        sprite.sprite.bounds={e.x*scale_x-size*.5,top+e.y*unit_y-size*.5,size,size};
+        sprite.texture_id=texture;
+        sprite.u1=1; sprite.v1=1;
+        out.push_back(sprite);
+    }
+    return out;
+}
 
 } // namespace mtb::fighting

@@ -379,6 +379,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  HWND team_format=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,1270,110,140,w,reinterpret_cast<HMENU>(144),nullptr,nullptr);
  for(const wchar_t* n:{L"1v1",L"3v3",L"6v6"})SendMessageW(team_format,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(n));SendMessageW(team_format,CB_SETCURSEL,0,0);
  CreateWindowW(L"BUTTON",L"Auto replacement",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,140,1270,170,24,w,reinterpret_cast<HMENU>(145),nullptr,nullptr);CheckDlgButton(w,145,BST_CHECKED);
+ CreateWindowW(L"BUTTON",L"Stage finisher",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,320,1270,180,24,w,reinterpret_cast<HMENU>(153),nullptr,nullptr);CheckDlgButton(w,145,BST_CHECKED);
  CreateWindowW(L"BUTTON",L"Fighting test",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,20,1240,140,24,w,reinterpret_cast<HMENU>(142),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Fighting preview inactive",WS_CHILD|WS_VISIBLE,165,1240,400,24,w,reinterpret_cast<HMENU>(143),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Controller test: waiting",WS_CHILD|WS_VISIBLE,20,1190,550,48,w,reinterpret_cast<HMENU>(141),nullptr,nullptr);
@@ -952,7 +953,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    character_scene={};preview_characters.clear();
    mtb::sprites::AnimationSet set{&preview_atlas,&preview_atlas,&preview_atlas,&preview_atlas};
    preview_characters.push_back({{1,nullptr,selected_character_facing,0},set});preview_characters.back().facing=selected_character_facing;preview_characters.back().playback.set_speed(character_speed);preview_characters.back().playback.set_loop(character_loop);character_playing=true;character_tick=std::chrono::steady_clock::now();
-   if(character_scene.add({1,{20,20,200.0*preview_atlas.frames[0].width/(std::max)(preview_atlas.frames[0].width,preview_atlas.frames[0].height),200.0*preview_atlas.frames[0].height/(std::max)(preview_atlas.frames[0].width,preview_atlas.frames[0].height)},0.5})&&character_preview.start(dx12,78)&&character_preview.add_texture(viewport,dx12,1,imported_image)){character_mode=true;fighter_clips_ready[0]=fighter_clips[0].configure(preview_atlas,fighter_config[0]);fighter_clips_ready[1]=fighter_clips[1].configure(preview_atlas,fighter_config[1]);fighting_animations.clear();}
+   if(character_scene.add({1,{20,20,200.0*preview_atlas.frames[0].width/(std::max)(preview_atlas.frames[0].width,preview_atlas.frames[0].height),200.0*preview_atlas.frames[0].height/(std::max)(preview_atlas.frames[0].width,preview_atlas.frames[0].height)},0.5})&&character_preview.start(dx12,79)&&character_preview.add_texture(viewport,dx12,1,imported_image)){character_mode=true;fighter_clips_ready[0]=fighter_clips[0].configure(preview_atlas,fighter_config[0]);fighter_clips_ready[1]=fighter_clips[1].configure(preview_atlas,fighter_config[1]);fighting_animations.clear();}
    else {CheckDlgButton(w,112,BST_UNCHECKED);if(!viewport.frame_ready())frame_ok=false;}
   }
   return 0;
@@ -1215,9 +1216,9 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  if(m==WM_COMMAND&&LOWORD(a)==142&&HIWORD(a)==BN_CLICKED){
  fighting_preview_active=IsDlgButtonChecked(w,142)==BST_CHECKED;
- if(fighting_preview_active){fighting_preview={};auto format=SendDlgItemMessageW(w,144,CB_GETCURSEL,0,0);fighting_preview.reset(format==2?mtb::fighting::TeamSize::Six:format==1?mtb::fighting::TeamSize::Trio:mtb::fighting::TeamSize::Solo,1000,IsDlgButtonChecked(w,145)==BST_CHECKED);fighting_animations.clear();fighting_preview_frame=0;fighting_accumulator=0;fighting_clock=std::chrono::steady_clock::now();fighting_positions={{{100,0,40,100},{500,0,40,100}}};for(unsigned team=1;team<=2;++team){mtb::fighting::InputCommand c;c.steps.push_back({0x1000,0,1,0,false});fighting_preview.match().add_command(team,{1,1,c});fighting_preview.match().add_move(team,{1,20,3,8});}}
+ if(fighting_preview_active){fighting_preview={};auto format=SendDlgItemMessageW(w,144,CB_GETCURSEL,0,0);fighting_preview.reset(format==2?mtb::fighting::TeamSize::Six:format==1?mtb::fighting::TeamSize::Trio:mtb::fighting::TeamSize::Solo,1000,IsDlgButtonChecked(w,145)==BST_CHECKED);fighting_animations.clear();fighting_preview_frame=0;fighting_accumulator=0;fighting_clock=std::chrono::steady_clock::now();fighting_positions={{{100,0,40,100},{500,0,40,100}}};if(IsDlgButtonChecked(w,153)==BST_CHECKED)fighting_preview.add_finisher(mtb::stage::FinisherKind::Lava,320,50,1.2,3);for(unsigned team=1;team<=2;++team){mtb::fighting::InputCommand c;c.steps.push_back({0x1000,0,1,0,false});fighting_preview.match().add_command(team,{1,1,c});fighting_preview.match().add_move(team,{1,20,3,8});}}
  for(int id=150;id<=151;++id)InvalidateRect(GetDlgItem(w,id),nullptr,FALSE);
- EnableWindow(GetDlgItem(w,144),!fighting_preview_active);EnableWindow(GetDlgItem(w,145),!fighting_preview_active);
+ EnableWindow(GetDlgItem(w,144),!fighting_preview_active);EnableWindow(GetDlgItem(w,145),!fighting_preview_active);EnableWindow(GetDlgItem(w,153),!fighting_preview_active);
  SetDlgItemTextW(w,143,fighting_preview_active?L"Fighting test ready":L"Fighting preview inactive");return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==135&&HIWORD(a)==CBN_SELCHANGE){refresh_calibration(w);return 0;}
@@ -1319,7 +1320,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  ++fighting_preview_frame;fighting_preview.match().tick(1,fighting_preview_frame,pads[0],world,1,4,100);fighting_preview.match().tick(2,fighting_preview_frame,pads[1],world,3,2,100);
  }
  }
- auto h1=fighting_preview.match().roster().active_health(1),h2=fighting_preview.match().roster().active_health(2);wchar_t msg[128]{};swprintf_s(msg,L"P1 F%u HP %u / P2 F%u HP %u",h1?fighting_preview.match().roster().round().active(1)+1:0,h1?h1->hp:0,h2?fighting_preview.match().roster().round().active(2)+1:0,h2?h2->hp:0);SetDlgItemTextW(w,143,msg);for(int id=150;id<=151;++id)InvalidateRect(GetDlgItem(w,id),nullptr,FALSE);
+ auto h1=fighting_preview.match().roster().active_health(1),h2=fighting_preview.match().roster().active_health(2);wchar_t msg[128]{};swprintf_s(msg,L"P1 F%u HP %u / P2 F%u HP %u",h1?fighting_preview.match().roster().round().active(1)+1:0,h1?h1->hp:0,h2?fighting_preview.match().roster().round().active(2)+1:0,h2?h2->hp:0);if(fighting_preview.finishers().active(1))wcscat_s(msg,L" - FINISHER");SetDlgItemTextW(w,143,msg);for(int id=150;id<=151;++id)InvalidateRect(GetDlgItem(w,id),nullptr,FALSE);
  }
  static ULONGLONG last_test=0;
  const auto test_now=GetTickCount64();
@@ -1392,7 +1393,13 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(fighting_preview.match().attacking(i+1)){if(!fighters[i].controller.attack_active())fighters[i].controller.begin_attack();}else if(fighters[i].controller.attack_active())fighters[i].controller.finish_attack(fighters[i].moving,false);
  if(fighting_preview.match().roster().active_health(i+1)){scene.add({i+1,p,0.5,true,true});bindings.push_back(roster_asset?mtb::sprites::TextureBinding{i+1,3+i*6+slot,roster_atlases[i][slot].width,roster_atlases[i][slot].height}:i==1&&opponent_loaded?mtb::sprites::TextureBinding{i+1,2,opponent_atlas.width,opponent_atlas.height}:mtb::sprites::TextureBinding{i+1,1,preview_atlas.width,preview_atlas.height});}
  }
- frame_ok=mtb::sprites::update_characters(fighters,animation_delta)&&character_preview.stage_frame(viewport,dx12,stage_background,stage_camera,stage_zoom,scene,fighters,bindings,preview_rect.right,preview_rect.bottom,monitoring);
+ std::vector<mtb::sprites::RenderSprite> sparks;
+ if(!fighting_preview.effects().all().empty()&&fighting_preview.match().roster().round().state()==mtb::fighting::RoundState::Fighting){
+ constexpr std::uint64_t spark_texture=100;
+ if(!character_preview.has_texture(spark_texture))character_preview.add_texture(viewport,dx12,spark_texture,mtb::RgbaImage{1,1,{255,140,0,255}});
+ if(character_preview.has_texture(spark_texture))sparks=mtb::fighting::effect_sprites(fighting_preview.effects(),spark_texture,preview_rect.right/640.0,preview_rect.bottom*0.65,preview_rect.bottom*0.0025,6.0);
+ }
+ frame_ok=mtb::sprites::update_characters(fighters,animation_delta)&&character_preview.stage_frame(viewport,dx12,stage_background,stage_camera,stage_zoom,scene,fighters,bindings,preview_rect.right,preview_rect.bottom,monitoring,sparks);
  }
  else if(character_mode){frame_ok=mtb::sprites::update_characters(preview_characters,character_playing?animation_delta:0)&&character_preview.frame(viewport,dx12,character_scene,preview_characters,{{1,1,preview_atlas.width,preview_atlas.height}},preview_rect.right,preview_rect.bottom,monitoring);}
   else frame_ok=gpu_preview.frame(viewport,dx12,imported_image,UINT(preview_rect.right),UINT(preview_rect.bottom),monitoring);

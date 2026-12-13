@@ -18,5 +18,9 @@ int main() {
     if (!stepped.step(.01,{0,0,10,10},{20,0,10,10})) return 13;
     if (!stepped.finishers().active(1) || stepped.effects().size()!=16) return 14;
     if (stepped.step(.5,{0,0,10,10},{20,0,10,10})) return 15;
+    const auto sparks=effect_sprites(stepped.effects(),100,2,50,1,6);
+    if (sparks.size()!=stepped.effects().size() || sparks[0].texture_id!=100) return 16;
+    const auto& particle=stepped.effects().all()[0];
+    if (sparks[0].sprite.bounds.x!=particle.x*2-3 || sparks[0].sprite.bounds.y!=50+particle.y-3) return 17;
     return 0;
 }
