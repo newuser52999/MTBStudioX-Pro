@@ -50,8 +50,9 @@ int main(){
  if(!host.save_project(saved))return 10;
  hybrid::HybridEngine restored;
  if(!restored.load_project(saved)||!restored.project().open()||
-    restored.project().assets().count(setup.engine)!=2||
+    restored.project().assets().count(setup.engine)!=3||
     restored.project().assets().find(41)->state!=sim_make::AssetState::Imported||
-    restored.project().assets().find(43)->state!=sim_make::AssetState::Failed)return 11;
+    restored.project().assets().find(43)->state!=sim_make::AssetState::Failed||
+    !restored.project().assets().find(44))return 11;
  return 0;
 }
