@@ -1,0 +1,121 @@
+#include "../Source/AppShell/timeline_viewport.hpp"
+#include <cassert>
+#include <cstdint>
+#include <map>
+
+namespace {
+mtb::RgbaImage picture(unsigned width,unsigned height,std::uint8_t tint){
+ mtb::RgbaImage image;image.width=width;image.height=height;
+ image.pixels.assign(std::size_t(width)*height*4,tint);
+ return image;
+}
+// 25 frames a second, so each frame covers 40 ms.
+struct Source final:mtb::app::TimelineMediaSource {
+ std::map<std::uint64_t,unsigned> open_videos;
+ unsigned image_loads=0,frames=0,seeks=0;
+ bool fail_image=false,fail_open=false,fail_frame=false,fail_seek=false;
+ bool load_image(std::uint64_t asset_id,mtb::RgbaImage& image)override{
+  ++image_loads;
+  if(fail_image)return false;
+  image=picture(32,32,static_cast<std::uint8_t>(asset_id));
+  return true;
+ }
+ bool open_video(std::uint64_t asset_id)override{
+  if(fail_open)return false;
+  ++open_videos[asset_id];return true;
+ }
+ bool seek_video(std::uint64_t asset_id,std::uint64_t)override{++seeks;return !fail_seek&&open_videos.count(asset_id);}
+ bool video_frame(std::uint64_t asset_id,std::uint64_t source_position_ms,mtb::RgbaImage& frame,std::uint64_t& frame_position_ms)override{
+  ++frames;
+  if(fail_frame||!open_videos.count(asset_id))return false;
+  frame_position_ms=source_position_ms/40*40;
+  frame=picture(64,48,static_cast<std::uint8_t>(asset_id));
+  return true;
+ }
+ void close_video(std::uint64_t asset_id)noexcept override{
+  const auto found=open_videos.find(asset_id);
+  if(found!=open_videos.end()&&!--found->second)open_videos.erase(found);
+ }
+};
+}
+
+int main(){
+ using namespace mtb::sim_make;
+ AssetCatalog assets;
+ for(std::uint64_t id:{1,2,3})
+  assert(assets.add({id,EngineId::Platformer,AssetKind::Background,"Asset "+std::to_string(id),"Assets/a"+std::to_string(id)+".png","",AssetState::Imported}));
+ MediaTimeline timeline;
+ assert(timeline.add({10,1,1,MediaClipKind::Video,0,0,1000,""},assets));
+ assert(timeline.add({20,2,2,MediaClipKind::Image,0,0,2000,""},assets));
+ assert(timeline.add({30,3,3,MediaClipKind::Image,2500,0,500,""},assets));
+ MediaTimelinePlayback clock(&timeline);
+ MediaTimelineVideoSync video;
+ MediaTimelineImageSync images;
+ Source source;
+ mtb::app::TimelineViewport viewport(&source);
+ auto update=[&]{
+  const bool video_ok=video.update(clock,viewport);
+  return images.update(clock,viewport)&&video_ok;
+ };
+
+ // Nothing shows while the clock is stopped.
+ assert(update()&&!viewport.showing()&&viewport.revision()==0);
+
+ // Playing: the video clip owns the viewport even though a still is active too.
+ assert(clock.play()&&update());
+ assert(viewport.showing()&&viewport.showing_video()&&viewport.frame().width==64);
+ assert(viewport.drift_ms()==0&&source.open_videos.size()==1);
+ const auto first=viewport.revision();
+
+ // A frame mid-interval keeps the frame that covers it, and reports the lag.
+ assert(clock.seek(500)&&update());
+ assert(viewport.drift_ms()==500-480&&viewport.revision()>first);
+
+ // Seeking inside the clip asks the decoder to seek, not to reopen.
+ assert(source.seeks>0&&source.open_videos.begin()->second==1);
+
+ // Past the video clip the still takes over, with no stale video frame left.
+ assert(clock.seek(1200)&&update());
+ assert(viewport.showing()&&!viewport.showing_video()&&viewport.frame().width==32);
+ assert(source.open_videos.empty()&&viewport.drift_ms()==0);
+
+ // Between stills nothing shows; the later still then shows on its own.
+ assert(clock.seek(2200)&&update()&&!viewport.showing());
+ assert(clock.seek(2600)&&update()&&viewport.showing()&&viewport.frame().pixels[0]==3);
+
+ // A still is loaded once while it stays on screen.
+ const auto loads=source.image_loads;
+ assert(clock.seek(2700)&&update()&&source.image_loads==loads);
+
+ // Two stills at once: the lower clip id wins whichever order they arrive in.
+ assert(timeline.add({25,4,1,MediaClipKind::Image,2500,0,500,""},assets));
+ assert(clock.seek(2800)&&update()&&viewport.frame().pixels[0]==1);
+
+ // A decoder that cannot produce a frame invalidates the clip and is retried.
+ assert(timeline.remove(25)&&clock.seek(100));
+ source.fail_frame=true;
+ assert(!update()&&!viewport.showing_video()&&source.open_videos.empty());
+ source.fail_frame=false;
+ assert(update()&&viewport.showing_video());
+
+ // Without a decoder, stills and the rest of the timeline keep working.
+ struct Stills final:mtb::app::TimelineMediaSource {
+  bool load_image(std::uint64_t,mtb::RgbaImage& image)override{image=picture(16,16,9);return true;}
+ } stills;
+ viewport.set_source(&stills);
+ video.close_all(viewport);images.hide_all(viewport);
+ assert(!viewport.showing());
+ assert(!update()&&viewport.showing()&&!viewport.showing_video()&&viewport.frame().width==16);
+
+ // Replacing the project drops everything and closes the decoder.
+ viewport.set_source(&source);
+ video.close_all(viewport);images.hide_all(viewport);
+ assert(clock.seek(100)&&update()&&viewport.showing_video());
+ viewport.clear();
+ assert(!viewport.showing()&&source.open_videos.empty()&&viewport.frame().pixels.empty());
+
+ // An unopened clip reports failure rather than showing something stale.
+ assert(!viewport.present(10,0)&&!viewport.seek(10,0));
+ source.fail_open=true;
+ assert(!viewport.open({10,1,0}));
+}
