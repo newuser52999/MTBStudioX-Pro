@@ -21,7 +21,11 @@ inline constexpr int id_option=id_part+int(mtb::character::part_count);
 inline constexpr int id_lod=id_option+int(mtb::character::option_count);
 inline constexpr int id_type=id_lod+int(mtb::character::lod_count);
 inline constexpr int id_name=id_type+int(mtb::character::BodyType::Count);
-inline constexpr int id_save=id_name+1,id_load=id_name+2,id_reset=id_name+3,id_summary=id_name+4;
+inline constexpr int id_morph=id_name+1;                            // one per shape that moves
+inline constexpr int id_rig=id_morph+int(mtb::character::morph_count);
+inline constexpr int id_library=id_rig+int(mtb::character::rig_count);
+inline constexpr int id_save=id_library+1,id_load=id_library+2,id_reset=id_library+3;
+inline constexpr int id_summary=id_library+4,id_open=id_library+5;
 
 inline CharacterModel* model=nullptr;              // owned by the application
 inline std::filesystem::path* project_folder=nullptr;
@@ -47,6 +51,12 @@ inline void refresh_values(HWND w){
   SetScrollPos(GetDlgItem(w,id_face+int(i)),SB_CTL,int(std::lround(model->face(static_cast<Face>(i))*100)),TRUE);
   SetDlgItemTextW(w,id_face+int(i)+500,measure_text(model->face(static_cast<Face>(i)),false).c_str());
  }
+ for(unsigned i=0;i<morph_count;++i){
+  SetScrollPos(GetDlgItem(w,id_morph+int(i)),SB_CTL,int(std::lround(model->morph(static_cast<Morph>(i))*100)),TRUE);
+  SetDlgItemTextW(w,id_morph+int(i)+500,measure_text(model->morph(static_cast<Morph>(i)),false).c_str());
+ }
+ for(unsigned i=0;i<rig_count;++i)
+  CheckDlgButton(w,id_rig+int(i),model->rig_step(static_cast<RigStep>(i))?BST_CHECKED:BST_UNCHECKED);
  for(unsigned i=0;i<part_count;++i)
   CheckDlgButton(w,id_part+int(i),model->part_shown(static_cast<Part>(i))?BST_CHECKED:BST_UNCHECKED);
  for(unsigned i=0;i<option_count;++i)
@@ -60,13 +70,45 @@ inline void refresh_values(HWND w){
  if(hidden)summary+=L"      Parts hidden: "+std::to_wstring(hidden);
  SetDlgItemTextW(w,id_summary,summary.c_str());
 }
-inline std::filesystem::path character_file(){
+inline const wchar_t* morph_name(unsigned i){
+ const wchar_t* names[]={L"Smile",L"Frown",L"Blink left",L"Blink right",L"Brow up",L"Brow down",L"Mouth open"};
+ return i<mtb::character::morph_count?names[i]:L"";
+}
+inline const wchar_t* rig_name(unsigned i){
+ const wchar_t* names[]={L"Create rig",L"Auto rig",L"Retarget",L"IK feet and hands",
+                         L"Physics (cloth, hair)",L"Colliders",L"Weight paint"};
+ return i<mtb::character::rig_count?names[i]:L"";
+}
+// Characters live together in the project, one file each.
+inline std::filesystem::path library_folder(){
  if(!project_folder||project_folder->empty())return {};
- return *project_folder/L"Character.mtbChar";
+ return *project_folder/L"Characters";
+}
+inline std::filesystem::path character_file(){
+ const auto folder=library_folder();
+ if(folder.empty()||!model)return {};
+ return folder/(model->name()+L".mtbChar");
+}
+// Lists the characters saved with this project.
+inline void refresh_library(HWND w){
+ const auto list=GetDlgItem(w,id_library);
+ if(!list)return;
+ SendMessageW(list,LB_RESETCONTENT,0,0);
+ const auto folder=library_folder();
+ std::error_code ec;
+ if(folder.empty()||!std::filesystem::is_directory(folder,ec)||ec)return;
+ for(const auto& entry:std::filesystem::directory_iterator(folder,ec)){
+  if(ec)break;
+  if(!entry.is_regular_file(ec)||ec)continue;
+  if(entry.path().extension()!=L".mtbChar")continue;
+  SendMessageW(list,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(entry.path().stem().c_str()));
+ }
 }
 inline void save_character(HWND w){
  const auto path=character_file();
  if(path.empty()){MessageBoxW(w,L"Save the project first so the character has somewhere to live.",L"Character",MB_OK|MB_ICONINFORMATION);return;}
+ std::error_code ec;
+ std::filesystem::create_directories(path.parent_path(),ec);
  const bool saved=mtb::app::save_atomically(path,[&](const std::filesystem::path& temporary){
   std::ofstream out(temporary);
   const bool written=model&&model->save(out);out.close();
@@ -74,13 +116,25 @@ inline void save_character(HWND w){
  },[](const std::filesystem::path& temporary,const std::filesystem::path& target){
   return MoveFileExW(temporary.c_str(),target.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=0;
  });
- MessageBoxW(w,saved?L"Character saved beside the project.":L"The character could not be saved.",
+ if(saved)refresh_library(w);
+ MessageBoxW(w,saved?L"Character saved with the project.":L"The character could not be saved.",
              L"Character",MB_OK|(saved?MB_ICONINFORMATION:MB_ICONWARNING));
 }
-inline void load_character(HWND w){
- const auto path=character_file();
+// Opens the character chosen in the library, or the one that is open by name.
+inline void load_character(HWND w,bool from_library){
+ auto path=character_file();
+ if(from_library){
+  const auto list=GetDlgItem(w,id_library);
+  const auto index=list?SendMessageW(list,LB_GETCURSEL,0,0):LB_ERR;
+  if(index==LB_ERR){MessageBoxW(w,L"Choose a character in the library first.",L"Character",MB_OK|MB_ICONINFORMATION);return;}
+  wchar_t chosen[160]{};
+  if(SendMessageW(list,LB_GETTEXT,static_cast<WPARAM>(index),reinterpret_cast<LPARAM>(chosen))==LB_ERR)return;
+  const auto folder=library_folder();
+  if(folder.empty())return;
+  path=folder/(std::wstring(chosen)+L".mtbChar");
+ }
  std::ifstream in(path);
- if(path.empty()||!in){MessageBoxW(w,L"No saved character was found beside this project.",L"Character",MB_OK|MB_ICONINFORMATION);return;}
+ if(path.empty()||!in){MessageBoxW(w,L"That character could not be opened.",L"Character",MB_OK|MB_ICONINFORMATION);return;}
  if(!model||!CharacterModel::load(in,*model)){
   MessageBoxW(w,L"That character file could not be read; the character you have is unchanged.",L"Character",MB_OK|MB_ICONWARNING);return;
  }
@@ -107,6 +161,14 @@ inline LRESULT CALLBACK procedure(HWND w,UINT m,WPARAM a,LPARAM b){
               [](unsigned i){return body_name(static_cast<Body>(i));});
   create_rows(w,column_two,16,L"Face",id_face,face_count,
               [](unsigned i){return face_name(static_cast<Face>(i));});
+  create_rows(w,column_two,370,L"Shapes that move",id_morph,morph_count,morph_name);
+  CreateWindowW(L"STATIC",L"Character library",WS_CHILD|WS_VISIBLE,column_one,392,300,22,w,nullptr,nullptr,nullptr);
+  CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,
+                column_one,418,370,150,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(id_library)),nullptr,nullptr);
+  CreateWindowW(L"BUTTON",L"Open the one chosen",WS_CHILD|WS_VISIBLE,column_one,574,180,26,w,
+                reinterpret_cast<HMENU>(static_cast<INT_PTR>(id_load)),nullptr,nullptr);
+  CreateWindowW(L"BUTTON",L"Open by name",WS_CHILD|WS_VISIBLE,column_one+190,574,180,26,w,
+                reinterpret_cast<HMENU>(static_cast<INT_PTR>(id_open)),nullptr,nullptr);
   int y=16;
   CreateWindowW(L"STATIC",L"Body type",WS_CHILD|WS_VISIBLE,column_three,y,200,22,w,nullptr,nullptr,nullptr);
   for(unsigned i=0;i<static_cast<unsigned>(BodyType::Count);++i)
@@ -134,6 +196,12 @@ inline LRESULT CALLBACK procedure(HWND w,UINT m,WPARAM a,LPARAM b){
                  column_three+int(i)*84,y+26,80,22,w,
                  reinterpret_cast<HMENU>(static_cast<INT_PTR>(id_lod+int(i))),nullptr,nullptr);
   }
+  const int rig_top=y+60; // under the levels of detail
+  CreateWindowW(L"STATIC",L"Rig",WS_CHILD|WS_VISIBLE,column_three,rig_top,200,22,w,nullptr,nullptr,nullptr);
+  for(unsigned i=0;i<rig_count;++i)
+   CreateWindowW(L"BUTTON",rig_name(i),WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,
+                 column_three+int(i%2)*170,rig_top+26+int(i/2)*24,166,22,w,
+                 reinterpret_cast<HMENU>(static_cast<INT_PTR>(id_rig+int(i))),nullptr,nullptr);
   const int bottom=window_height-96;
   CreateWindowW(L"STATIC",L"Character name",WS_CHILD|WS_VISIBLE,column_one,bottom+4,110,20,w,nullptr,nullptr,nullptr);
   CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,column_one+114,bottom,240,24,w,
@@ -147,6 +215,7 @@ inline LRESULT CALLBACK procedure(HWND w,UINT m,WPARAM a,LPARAM b){
   CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,column_one,bottom+36,window_width-40,22,w,
                 reinterpret_cast<HMENU>(static_cast<INT_PTR>(id_summary)),nullptr,nullptr);
   if(model)SetDlgItemTextW(w,id_name,model->name().c_str());
+  refresh_library(w);
   refresh_values(w);
   return 0;
  }
@@ -154,7 +223,8 @@ inline LRESULT CALLBACK procedure(HWND w,UINT m,WPARAM a,LPARAM b){
   const int id=GetDlgCtrlID(reinterpret_cast<HWND>(b));
   const bool is_body=id>=id_body&&id<id_face;
   const bool is_face=id>=id_face&&id<id_part;
-  if(!is_body&&!is_face)return 0;
+  const bool is_morph=id>=id_morph&&id<id_rig;
+  if(!is_body&&!is_face&&!is_morph)return 0;
   const auto bar=reinterpret_cast<HWND>(b);
   int position=GetScrollPos(bar,SB_CTL);
   switch(LOWORD(a)){
@@ -172,7 +242,8 @@ inline LRESULT CALLBACK procedure(HWND w,UINT m,WPARAM a,LPARAM b){
    const auto which=static_cast<Body>(id-id_body);
    const auto range=body_range(which);
    model->set_body(which,range.low+(range.high-range.low)*position/100.0);
-  }else model->set_face(static_cast<Face>(id-id_face),position/100.0);
+  }else if(is_face)model->set_face(static_cast<Face>(id-id_face),position/100.0);
+  else model->set_morph(static_cast<Morph>(id-id_morph),position/100.0);
   refresh_values(w);
   return 0;
  }
@@ -188,6 +259,10 @@ inline LRESULT CALLBACK procedure(HWND w,UINT m,WPARAM a,LPARAM b){
    model->set_option(static_cast<Option>(id-id_option),IsDlgButtonChecked(w,id)==BST_CHECKED);
    refresh_values(w);return 0;
   }
+  if(id>=id_rig&&id<id_library){
+   model->set_rig_step(static_cast<RigStep>(id-id_rig),IsDlgButtonChecked(w,id)==BST_CHECKED);
+   refresh_values(w);return 0;
+  }
   if(id>=id_lod&&id<id_type){
    const unsigned level=static_cast<unsigned>(id-id_lod);
    if(!model->enable_lod(level,IsDlgButtonChecked(w,id)==BST_CHECKED))
@@ -200,7 +275,8 @@ inline LRESULT CALLBACK procedure(HWND w,UINT m,WPARAM a,LPARAM b){
     MessageBoxW(w,L"That name cannot be used; the previous one was kept.",L"Character",MB_OK|MB_ICONINFORMATION);
    save_character(w);return 0;
   }
-  if(id==id_load){load_character(w);return 0;}
+  if(id==id_load){load_character(w,true);return 0;}
+  if(id==id_open){load_character(w,false);return 0;}
   if(id==id_reset){
    model->reset();
    SetDlgItemTextW(w,id_name,model->name().c_str());

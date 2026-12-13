@@ -64,9 +64,12 @@ builder** beside the character preview. The rows are built from the model's own
 lists, so a measure or option added to the model appears in the window with no
 further work. The character is saved as `Character.mtbChar` beside the project.
 
-Still to come: the library of characters, the 3D preview with its front, side and
-back views, hair, outfit and material pickers, the morph list, the rig panel and
-the animation preview.
+The window also holds the shapes that move, the rigging steps and the project's
+character library: each character is a file in a `Characters` folder beside the
+project, saved under its own name, and any of them can be opened again.
+
+Still to come: the 3D preview with its front, side and back views, hair, outfit
+and material pickers, and the animation preview.
 
 ## Open: finished modules the application never reaches
 
