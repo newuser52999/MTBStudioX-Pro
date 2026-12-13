@@ -14,7 +14,7 @@ class StageCheckpointSystem {
  std::uint64_t active_id_=0;
 public:
  bool add(std::uint64_t id,double x,double y){
- if(!id||!std::isfinite(x)||!std::isfinite(y)||checkpoints_.count(id))return false;
+ if(!id||!std::isfinite(x)||!std::isfinite(y)||checkpoints_.count(id)||checkpoints_.size()>=4096)return false;
  checkpoints_.emplace(id,CheckpointState{id,x,y,false});return true;
  }
  bool activate(std::uint64_t id){
@@ -31,7 +31,8 @@ public:
  bool remove(std::uint64_t id){auto i=checkpoints_.find(id);if(i==checkpoints_.end())return false;if(active_id_==id)active_id_=0;checkpoints_.erase(i);return true;}
  std::vector<CheckpointState> snapshot()const{std::vector<CheckpointState> out;out.reserve(checkpoints_.size());for(const auto& item:checkpoints_)out.push_back(item.second);std::sort(out.begin(),out.end(),[](const auto& a,const auto& b){return a.id<b.id;});return out;}
  bool restore(const std::vector<CheckpointState>& states,std::uint64_t active_id){
- if(states.size()>4096)return false;std::unordered_map<std::uint64_t,CheckpointState> next;
+ if(states.size()>4096)return false;
+ std::unordered_map<std::uint64_t,CheckpointState> next;
  for(auto s:states){s.active=false;if(!s.id||!std::isfinite(s.x)||!std::isfinite(s.y)||!next.emplace(s.id,s).second)return false;}
  if(active_id){auto i=next.find(active_id);if(i==next.end())return false;i->second.active=true;}
  checkpoints_=std::move(next);active_id_=active_id;return true;
