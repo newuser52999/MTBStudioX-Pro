@@ -51,6 +51,7 @@ static HWND image_preview=nullptr;
 static HWND asset_thumbnail_window=nullptr;
 static mtb::RgbaImage asset_browser_thumb;
 static std::size_t asset_browser_offset=0;
+static bool asset_browser_navigating=false;
 static mtb::RgbaImage original_thumb,processed_thumb;
 static void make_thumb(const mtb::RgbaImage& src,mtb::RgbaImage& dst){
  dst={};
@@ -687,9 +688,10 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_COMMAND&&HIWORD(a)==BN_CLICKED&&(LOWORD(a)==242||LOWORD(a)==243)){
   if(LOWORD(a)==242){asset_browser_offset=asset_browser_offset>=100?asset_browser_offset-100:0;}
   else if(asset_browser_offset<=static_cast<std::size_t>(-1)-100)asset_browser_offset+=100;
-  SendMessageW(w,WM_COMMAND,MAKEWPARAM(231,BN_CLICKED),0);return 0;
+  asset_browser_navigating=true;SendMessageW(w,WM_COMMAND,MAKEWPARAM(231,BN_CLICKED),0);asset_browser_navigating=false;return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==231&&HIWORD(a)==BN_CLICKED){
+  if(!asset_browser_navigating)asset_browser_offset=0;
   wchar_t query[256]{};const int length=GetDlgItemTextW(w,230,query,256);
   mtb::sim_make::AssetBrowserQuery filter;filter.limit=100;filter.offset=asset_browser_offset;
   const auto kind_index=SendDlgItemMessageW(w,240,CB_GETCURSEL,0,0);
@@ -713,7 +715,9 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    if(index>=0)SendMessageW(list,LB_SETITEMDATA,index,static_cast<LPARAM>(asset->id));
   }
   const auto summary=page.items.empty()?L"0 assets":std::to_wstring(page.offset+1)+L"-"+std::to_wstring(page.offset+page.items.size())+L" of "+std::to_wstring(page.total)+L" assets";
-  SetDlgItemTextW(w,233,summary.c_str());return 0;
+  SetDlgItemTextW(w,233,summary.c_str());
+  EnableWindow(GetDlgItem(w,242),page.offset>0);
+  EnableWindow(GetDlgItem(w,243),page.has_more());return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==159&&HIWORD(a)==BN_CLICKED){
    if(!project_name_control)return 0;
