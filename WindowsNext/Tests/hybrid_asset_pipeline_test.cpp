@@ -79,10 +79,15 @@ int main(){
  char image_hash_text[32]{};std::snprintf(image_hash_text,sizeof(image_hash_text),"fnv1a64:%016llx",static_cast<unsigned long long>(image_hash));
  if(!persistence.project().assets().add({1,setup.engine,sim_make::AssetKind::Background,"Test image","Assets/image.png",image_hash_text,sim_make::AssetState::Imported}))return 25;
  persistence.set_project_asset_root(source_root);
+ std::uint64_t duplicate_id=0;
+ if(!persistence.duplicate_project_asset(1,"Test image Copy",duplicate_id)||duplicate_id==1||
+    !persistence.project().assets().find(duplicate_id)||
+    persistence.project().assets().find(duplicate_id)->relative_source=="Assets/image.png"||
+    !std::filesystem::exists(source_root/"Assets"/("duplicate_"+std::to_string(duplicate_id)+".png")))return 29;
  const auto saved_path=target_root/"project.mtbx";
  if(!persistence.save_project_file(saved_path,0)||!std::filesystem::exists(target_root/"Assets"/"image.png"))return 26;
  hybrid::HybridEngine reopened;
- if(!reopened.load_project_file(saved_path)||!reopened.project().assets().find(1))return 27;
+ if(!reopened.load_project_file(saved_path)||!reopened.project().assets().find(1)||!reopened.project().assets().find(duplicate_id))return 27;
  std::ifstream restored_image(target_root/"Assets"/"image.png",std::ios::binary);
  std::vector<std::uint8_t> restored_bytes((std::istreambuf_iterator<char>(restored_image)),std::istreambuf_iterator<char>());
  if(restored_bytes!=image_bytes)return 28;
