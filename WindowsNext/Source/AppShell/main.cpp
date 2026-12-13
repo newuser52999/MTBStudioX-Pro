@@ -324,6 +324,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,1785,540,150,w,reinterpret_cast<HMENU>(232),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Import asset file",WS_CHILD|WS_VISIBLE,20,2090,200,24,w,reinterpret_cast<HMENU>(234),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Delete selected asset",WS_CHILD|WS_VISIBLE,20,2120,200,24,w,reinterpret_cast<HMENU>(236),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,230,2120,190,24,w,reinterpret_cast<HMENU>(237),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Rename selected",WS_CHILD|WS_VISIBLE,430,2120,130,24,w,reinterpret_cast<HMENU>(238),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Import a PNG image or WAV audio file",WS_CHILD|WS_VISIBLE,230,2090,330,24,w,reinterpret_cast<HMENU>(235),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Search to refresh assets",WS_CHILD|WS_VISIBLE,20,1940,540,24,w,reinterpret_cast<HMENU>(233),nullptr,nullptr);
  asset_thumbnail_window=CreateWindowW(L"MTBImagePreview",L"",WS_CHILD|WS_VISIBLE|WS_BORDER,20,1970,540,105,w,nullptr,GetModuleHandleW(nullptr),nullptr);
@@ -528,6 +530,22 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Import image",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,280,665,150,28,w,reinterpret_cast<HMENU>(105),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Test selected upscaler",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,20,665,240,28,w,reinterpret_cast<HMENU>(104),nullptr,nullptr);
  return 0;}
+ if(m==WM_COMMAND&&LOWORD(a)==238&&HIWORD(a)==BN_CLICKED){
+  const auto list=GetDlgItem(w,232);const auto index=SendMessageW(list,LB_GETCURSEL,0,0);
+  if(index==LB_ERR){SetDlgItemTextW(w,235,L"Select an asset first.");return 0;}
+  const auto id=SendMessageW(list,LB_GETITEMDATA,index,0);if(id==LB_ERR)return 0;
+  wchar_t name[129]{};const int length=GetDlgItemTextW(w,237,name,129);
+  if(length<=0||length>128){SetDlgItemTextW(w,235,L"Enter a name (1–128 characters).");return 0;}
+  const int needed=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,name,length,nullptr,0,nullptr,nullptr);
+  if(needed<=0||needed>512){SetDlgItemTextW(w,235,L"Name contains invalid characters.");return 0;}
+  std::string utf8(static_cast<std::size_t>(needed),'\\0');
+  if(WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,name,length,utf8.data(),needed,nullptr,nullptr)!=needed||
+     !hybrid_engine.rename_project_asset(static_cast<std::uint64_t>(id),utf8)){
+   SetDlgItemTextW(w,235,L"Rename failed. Check the name and asset state.");return 0;
+  }
+  SendMessageW(w,WM_COMMAND,MAKEWPARAM(231,BN_CLICKED),0);
+  SetDlgItemTextW(w,235,L"Asset renamed. Stable ID and file references preserved.");return 0;
+ }
  if(m==WM_COMMAND&&LOWORD(a)==236&&HIWORD(a)==BN_CLICKED){
   const auto list=GetDlgItem(w,232);const auto index=SendMessageW(list,LB_GETCURSEL,0,0);
   if(index==LB_ERR){SetDlgItemTextW(w,235,L"Select an asset first.");return 0;}
