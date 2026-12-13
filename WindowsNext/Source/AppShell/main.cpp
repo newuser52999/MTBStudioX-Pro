@@ -187,6 +187,43 @@ static unsigned show_stage_view(){
  }
  return failures;
 }
+// The stage panels: what the editor is holding, and what a reopened project got
+// back. A layer the preview could not show still keeps its slot and settings.
+static void refresh_stage_layers(HWND w){
+ const auto list=GetDlgItem(w,270);
+ if(!list)return;
+ SendMessageW(list,LB_RESETCONTENT,0,0);
+ for(unsigned slot=0;slot<64;++slot){
+  const auto& layer=stage_config.layers[slot];
+  if(layer.path.empty())continue;
+  auto text=std::to_wstring(slot+1)+L"  depth "+std::to_wstring(static_cast<int>(layer.depth*100))+
+   L"%  x "+std::to_wstring(static_cast<int>(layer.x))+L"  y "+std::to_wstring(static_cast<int>(layer.y))+
+   L"  "+(layer.visible?L"visible":L"hidden")+(stage_slots[slot]?L"":L"  (not shown)")+
+   L"  "+std::filesystem::path(layer.path).filename().wstring();
+  const auto index=SendMessageW(list,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(text.c_str()));
+  if(index>=0)SendMessageW(list,LB_SETITEMDATA,static_cast<WPARAM>(index),static_cast<LPARAM>(slot+1));
+ }
+}
+static void refresh_stage_objects(HWND w){
+ const auto list=GetDlgItem(w,269);
+ if(!list)return;
+ SendMessageW(list,LB_RESETCONTENT,0,0);
+ if(!hybrid_project_session.open())return;
+ const wchar_t* kinds[]={L"Ground",L"Pickup",L"Breakable",L"Platform",L"Door",L"Hazard"};
+ for(const auto& object:hybrid_project_session.stage_objects().objects()){
+  const auto& box=object.visual.bounds;
+  auto text=std::to_wstring(object.visual.id)+L"  "+kinds[static_cast<unsigned>(object.kind)]+
+   L"  x "+std::to_wstring(static_cast<int>(box.x))+L"  y "+std::to_wstring(static_cast<int>(box.y))+
+   L"  "+std::to_wstring(static_cast<int>(box.width))+L" x "+std::to_wstring(static_cast<int>(box.height));
+  const auto index=SendMessageW(list,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(text.c_str()));
+  if(index>=0)SendMessageW(list,LB_SETITEMDATA,static_cast<WPARAM>(index),static_cast<LPARAM>(object.visual.id));
+ }
+ for(const auto& point:hybrid_project_session.stage_checkpoints().snapshot()){
+  auto text=L"start "+std::to_wstring(point.id)+L"  x "+std::to_wstring(static_cast<int>(point.x))+
+   L"  y "+std::to_wstring(static_cast<int>(point.y));
+  SendMessageW(list,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(text.c_str()));
+ }
+}
 static void reset_stage_document(){clear_stage_view();stage_config={};stage_camera={};stage_zoom=1;}
 // Replaces the editor stage with the one in the project that has just loaded.
 static bool adopt_project_stage(){
@@ -447,7 +484,7 @@ static void refresh_timeline(HWND w){
 
 static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  static int scroll_y=0;
- if(m==WM_SIZE){RECT rc{};GetClientRect(w,&rc);SCROLLINFO si{sizeof(si),SIF_RANGE|SIF_PAGE|SIF_POS,0,2390,static_cast<UINT>((std::max)(0L,rc.bottom)),scroll_y,0};SetScrollInfo(w,SB_VERT,&si,TRUE);si.fMask=SIF_POS;GetScrollInfo(w,SB_VERT,&si);if(si.nPos!=scroll_y){ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;}return 0;}
+ if(m==WM_SIZE){RECT rc{};GetClientRect(w,&rc);SCROLLINFO si{sizeof(si),SIF_RANGE|SIF_PAGE|SIF_POS,0,2700,static_cast<UINT>((std::max)(0L,rc.bottom)),scroll_y,0};SetScrollInfo(w,SB_VERT,&si,TRUE);si.fMask=SIF_POS;GetScrollInfo(w,SB_VERT,&si);if(si.nPos!=scroll_y){ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;}return 0;}
  if(m==WM_VSCROLL&&b==0){SCROLLINFO si{sizeof(si),SIF_ALL};if(!GetScrollInfo(w,SB_VERT,&si))return 0;int pos=scroll_y;switch(LOWORD(a)){case SB_LINEUP:pos-=30;break;case SB_LINEDOWN:pos+=30;break;case SB_PAGEUP:pos-=int(si.nPage);break;case SB_PAGEDOWN:pos+=int(si.nPage);break;case SB_THUMBTRACK:case SB_THUMBPOSITION:pos=si.nTrackPos;break;case SB_TOP:pos=0;break;case SB_BOTTOM:pos=si.nMax;break;default:return 0;}si.fMask=SIF_POS;si.nPos=pos;SetScrollInfo(w,SB_VERT,&si,TRUE);GetScrollInfo(w,SB_VERT,&si);ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;return 0;}
  if(m==WM_MOUSEWHEEL){int delta=GET_WHEEL_DELTA_WPARAM(a);for(int i=0;i<std::abs(delta)/WHEEL_DELTA;++i)SendMessageW(w,WM_VSCROLL,delta>0?SB_LINEUP:SB_LINEDOWN,0);return 0;}
 
@@ -465,6 +502,22 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,2280,540,65,w,reinterpret_cast<HMENU>(256),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Add selected asset to timeline",WS_CHILD|WS_VISIBLE,20,2350,270,24,w,reinterpret_cast<HMENU>(257),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Remove last timeline clip",WS_CHILD|WS_VISIBLE,300,2350,260,24,w,reinterpret_cast<HMENU>(258),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Stage layers in this project",WS_CHILD|WS_VISIBLE,20,2385,540,22,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|WS_HSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,2410,540,90,w,reinterpret_cast<HMENU>(270),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Stage objects: kind, x, y, width, height",WS_CHILD|WS_VISIBLE,20,2510,540,22,w,nullptr,nullptr,nullptr);
+ {
+  const auto kinds=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,2535,120,220,w,reinterpret_cast<HMENU>(261),nullptr,nullptr);
+  for(auto label:{L"Ground",L"Pickup",L"Breakable",L"Platform",L"Door",L"Hazard"})SendMessageW(kinds,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
+  SendMessageW(kinds,CB_SETCURSEL,0,0);
+ }
+ CreateWindowW(L"EDIT",L"0",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP,150,2535,90,24,w,reinterpret_cast<HMENU>(262),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"300",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP,250,2535,90,24,w,reinterpret_cast<HMENU>(263),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"200",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,350,2535,90,24,w,reinterpret_cast<HMENU>(264),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"40",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,450,2535,90,24,w,reinterpret_cast<HMENU>(265),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Add object",WS_CHILD|WS_VISIBLE,20,2565,170,24,w,reinterpret_cast<HMENU>(266),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Remove selected",WS_CHILD|WS_VISIBLE,200,2565,170,24,w,reinterpret_cast<HMENU>(267),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Add start point",WS_CHILD|WS_VISIBLE,380,2565,180,24,w,reinterpret_cast<HMENU>(268),nullptr,nullptr);
+ CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|WS_HSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,2595,540,100,w,reinterpret_cast<HMENU>(269),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Shared project asset browser",WS_CHILD|WS_VISIBLE,20,1730,550,22,w,nullptr,nullptr,nullptr);
  CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,20,1755,195,24,w,reinterpret_cast<HMENU>(230),nullptr,nullptr);
  HWND asset_kind_filter=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,225,1755,120,220,w,reinterpret_cast<HMENU>(240),nullptr,nullptr);
@@ -906,7 +959,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     return 0;
    }
    sim_make_engines.select(setup.engine);
-   active_project_file.clear();recovered_unsaved=false;refresh_timeline(w);reset_stage_document();timeline_audio.reset();timeline_viewport.clear();
+   active_project_file.clear();recovered_unsaved=false;refresh_timeline(w);reset_stage_document();timeline_audio.reset();timeline_viewport.clear();refresh_stage_layers(w);refresh_stage_objects(w);
    const wchar_t* names[]={L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"SIM MAKE"};
    const std::wstring title=L"MTBStudioX Pro - Hybrid Engine - "+std::wstring(names[selected]);
    SetWindowTextW(w,title.c_str());
@@ -948,6 +1001,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   hybrid_engine.set_project_asset_root(recovery.parent_path());
   const bool preview_restored=restore_project_image_preview();
   const bool stage_restored=adopt_project_stage();
+  refresh_stage_layers(w);refresh_stage_objects(w);
   const auto& setup=hybrid_engine.project().setup();
   sim_make_engines.select(setup.engine);
   SendMessageW(sim_make_engine_control,CB_SETCURSEL,static_cast<int>(setup.engine),0);
@@ -995,6 +1049,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    hybrid_engine.set_project_asset_root(source.parent_path());
    const bool preview_restored=restore_project_image_preview();
   const bool stage_restored=adopt_project_stage();
+  refresh_stage_layers(w);refresh_stage_objects(w);
    const auto& setup=hybrid_engine.project().setup();
    sim_make_engines.select(setup.engine);
    SendMessageW(sim_make_engine_control,CB_SETCURSEL,static_cast<int>(setup.engine),0);
@@ -1133,7 +1188,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    mtb::sprites::AnimationSet set{&preview_atlas,&preview_atlas,&preview_atlas,&preview_atlas};
    preview_characters.push_back({{1,nullptr,selected_character_facing,0},set});preview_characters.back().facing=selected_character_facing;preview_characters.back().playback.set_speed(character_speed);preview_characters.back().playback.set_loop(character_loop);character_playing=true;character_tick=std::chrono::steady_clock::now();
    if(character_scene.add({1,{20,20,200.0*preview_atlas.frames[0].width/(std::max)(preview_atlas.frames[0].width,preview_atlas.frames[0].height),200.0*preview_atlas.frames[0].height/(std::max)(preview_atlas.frames[0].width,preview_atlas.frames[0].height)},0.5})&&character_preview.start(dx12,79)&&character_preview.add_texture(viewport,dx12,1,imported_image)){character_mode=true;fighter_clips_ready[0]=fighter_clips[0].configure(preview_atlas,fighter_config[0]);fighter_clips_ready[1]=fighter_clips[1].configure(preview_atlas,fighter_config[1]);fighting_animations.clear();
-    if(show_stage_view())MessageBoxW(w,L"Some stage images could not be shown. Their settings are kept.",L"Stage",MB_OK|MB_ICONWARNING);}
+    if(show_stage_view())MessageBoxW(w,L"Some stage images could not be shown. Their settings are kept.",L"Stage",MB_OK|MB_ICONWARNING);refresh_stage_layers(w);}
    else {CheckDlgButton(w,112,BST_UNCHECKED);if(!viewport.frame_ready())frame_ok=false;}
   }
   return 0;
@@ -1269,7 +1324,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(!loaded){MessageBoxW(w,L"Stage configuration could not be loaded.",L"Stage",MB_OK|MB_ICONWARNING);return 0;}
  for(auto& layer:next.layers)if(!layer.path.empty()){auto asset=std::filesystem::path(layer.path);if(asset.is_relative())layer.path=(std::filesystem::path(stage_file).parent_path()/asset).lexically_normal().wstring();}
   clear_stage_view();stage_config=next;stage_camera={next.camera_x,next.camera_y};stage_zoom=next.zoom;
-  if(show_stage_view())MessageBoxW(w,L"Some stage assets could not be restored.",L"Stage",MB_OK|MB_ICONWARNING);return 0;
+  if(show_stage_view())MessageBoxW(w,L"Some stage assets could not be restored.",L"Stage",MB_OK|MB_ICONWARNING);refresh_stage_layers(w);return 0;
   }
  if(m==WM_COMMAND&&(LOWORD(a)==194||LOWORD(a)==195)&&HIWORD(a)==BN_CLICKED){
  BOOL valid=FALSE;unsigned layer=GetDlgItemInt(w,189,&valid,FALSE);if(!valid||!layer||layer>64||stage_config.layers[layer-1].path.empty())return 0;
@@ -1280,13 +1335,59 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   }
  bool ok=false;if(LOWORD(a)==195){if(character_preview.remove_texture(viewport,dx12,14+layer)){ok=stage_background.remove(14+layer);if(ok){stage_slots[layer-1]=false;stage_config.layers[layer-1]={};--stage_layers;}}}
  else{BOOL d=FALSE,x=FALSE,y=FALSE;unsigned depth=GetDlgItemInt(w,190,&d,FALSE);int px=static_cast<int>(GetDlgItemInt(w,191,&x,TRUE)),py=static_cast<int>(GetDlgItemInt(w,192,&y,TRUE));if(d&&x&&y&&depth<=100){bool visible=IsDlgButtonChecked(w,193)==BST_CHECKED;ok=stage_background.edit(14+layer,depth/100.0,px,py,visible);if(ok){auto& l=stage_config.layers[layer-1];l.depth=depth/100.0;l.x=px;l.y=py;l.visible=visible;}}}
- if(!ok)MessageBoxW(w,L"Invalid or removed stage layer.",L"Stage",MB_OK|MB_ICONWARNING);return 0;
+ refresh_stage_layers(w);
+  if(!ok)MessageBoxW(w,L"Invalid or removed stage layer.",L"Stage",MB_OK|MB_ICONWARNING);return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)>=182&&LOWORD(a)<=188&&HIWORD(a)==BN_CLICKED){
  switch(LOWORD(a)){case 182:stage_camera.x-=32;break;case 183:stage_camera.x+=32;break;case 184:stage_camera.y-=32;break;case 185:stage_camera.y+=32;break;case 186:stage_zoom=(std::min)(8.0,stage_zoom*1.25);break;case 187:stage_zoom=(std::max)(0.1,stage_zoom/1.25);break;case 188:stage_camera={};stage_zoom=1;break;}return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==260&&HIWORD(a)==BN_CLICKED){
-  if(!mtb::app::stage_play_window::open(GetModuleHandleW(nullptr)))MessageBoxW(w,L"The test level could not be opened.",L"Stage",MB_OK|MB_ICONWARNING);
+  // The project's own stage when it has objects, otherwise the test level.
+  const auto& objects=hybrid_project_session.stage_objects();
+  const bool own=hybrid_project_session.open()&&!objects.objects().empty();
+  if(!mtb::app::stage_play_window::open(GetModuleHandleW(nullptr),own?&objects:nullptr,
+      own?&hybrid_project_session.stage_checkpoints():nullptr))
+   MessageBoxW(w,own?L"This stage could not be played. It needs ground to stand on and a start point."
+                   :L"The test level could not be opened.",L"Stage",MB_OK|MB_ICONWARNING);
+  return 0;
+ }
+ if(m==WM_COMMAND&&(LOWORD(a)==266||LOWORD(a)==268)&&HIWORD(a)==BN_CLICKED){
+  if(!hybrid_project_session.open()){MessageBoxW(w,L"Create or open a project first.",L"Stage objects",MB_OK|MB_ICONINFORMATION);return 0;}
+  BOOL x_ok=FALSE,y_ok=FALSE,w_ok=FALSE,h_ok=FALSE;
+  const int x=static_cast<int>(GetDlgItemInt(w,262,&x_ok,TRUE)),y=static_cast<int>(GetDlgItemInt(w,263,&y_ok,TRUE));
+  const unsigned width=GetDlgItemInt(w,264,&w_ok,FALSE),height=GetDlgItemInt(w,265,&h_ok,FALSE);
+  if(!x_ok||!y_ok||x<-100000||x>100000||y<-100000||y>100000){MessageBoxW(w,L"Enter a position in stage units.",L"Stage objects",MB_OK|MB_ICONINFORMATION);return 0;}
+  if(LOWORD(a)==268){
+   std::uint64_t id=1;
+   for(const auto& point:hybrid_project_session.stage_checkpoints().snapshot())if(point.id>=id)id=point.id+1;
+   const bool first=hybrid_project_session.stage_checkpoints().snapshot().empty();
+   if(!hybrid_project_session.stage_checkpoints().add(id,x,y)||(first&&!hybrid_project_session.stage_checkpoints().activate(id)))
+    MessageBoxW(w,L"The start point could not be added.",L"Stage objects",MB_OK|MB_ICONWARNING);
+   refresh_stage_objects(w);
+   return 0;
+  }
+  if(!w_ok||!h_ok||!width||!height||width>100000||height>100000){MessageBoxW(w,L"Enter a width and height above zero.",L"Stage objects",MB_OK|MB_ICONINFORMATION);return 0;}
+  const auto selected=SendDlgItemMessageW(w,261,CB_GETCURSEL,0,0);
+  if(selected<0||selected>static_cast<int>(mtb::stage::ObjectKind::Hazard))return 0;
+  auto& stage=hybrid_project_session.stage_objects();
+  std::uint64_t id=1;while(stage.find(id))++id;
+  mtb::stage::InteractiveObject object;
+  object.visual.id=id;object.visual.bounds={double(x),double(y),double(width),double(height)};
+  object.kind=static_cast<mtb::stage::ObjectKind>(selected);
+  if(object.kind==mtb::stage::ObjectKind::Destructible)object.health=50;
+  bool added=stage.add(object);
+  if(added&&object.kind==mtb::stage::ObjectKind::Hazard)added=stage.configure_hazard(id,25,0,0);
+  if(!added)MessageBoxW(w,L"The object could not be added.",L"Stage objects",MB_OK|MB_ICONWARNING);
+  refresh_stage_objects(w);
+  return 0;
+ }
+ if(m==WM_COMMAND&&LOWORD(a)==267&&HIWORD(a)==BN_CLICKED){
+  const auto list=GetDlgItem(w,269);
+  const auto index=SendMessageW(list,LB_GETCURSEL,0,0);
+  const auto id=index==LB_ERR?LB_ERR:SendMessageW(list,LB_GETITEMDATA,static_cast<WPARAM>(index),0);
+  if(id==LB_ERR||!id){MessageBoxW(w,L"Select an object to remove. Start points stay until the stage is cleared.",L"Stage objects",MB_OK|MB_ICONINFORMATION);return 0;}
+  hybrid_project_session.stage_objects().remove(static_cast<std::uint64_t>(id));
+  refresh_stage_objects(w);
   return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==180&&HIWORD(a)==BN_CLICKED){
@@ -1298,7 +1399,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  const unsigned slot=mtb::stage::free_layer_slot(stage_config);if(slot==64)return 0;auto id=15+slot;
  const bool texture_added=ok&&character_preview.add_texture(viewport,dx12,id,image);
  const bool layer_added=texture_added&&stage_background.add({{id,depth/100.0,0,0,true},id,image.width,image.height});
- if(layer_added){stage_slots[slot]=true;stage_config.layers[slot]={file,depth/100.0,0,0,true};++stage_layers;}
+ if(layer_added){stage_slots[slot]=true;stage_config.layers[slot]={file,depth/100.0,0,0,true};++stage_layers;refresh_stage_layers(w);}
  else{if(texture_added)character_preview.remove_texture(viewport,dx12,id);MessageBoxW(w,L"Stage layer import failed; the preview texture was rolled back.",L"Stage",MB_OK|MB_ICONWARNING);}
  return 0;
  }

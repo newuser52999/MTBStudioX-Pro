@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <utility>
+#include <vector>
 
 namespace mtb::stage {
 
@@ -26,19 +28,15 @@ public:
     StagePlay(const StagePlay&)=delete;
     StagePlay& operator=(const StagePlay&)=delete;
 
+    // The built-in test level.
     bool reset() {
-        physics_.reset();
+        if(!begin())return false;
+        loaded_=false;loaded_objects_=InteractiveStage{};loaded_points_=StageCheckpointSystem{};
+        world_w_=world_width; world_h_=world_height; goal_x_=1200;
         stage_=InteractiveStage{};
         checkpoints_=StageCheckpointSystem{};
         effects_.clear();
-        character_=platformer::PhysicsCharacter{};
-        health_.configure(100,.75);
-        accumulator_=0; coins_=0; deaths_=0;
-        has_key_=won_=jump_held_=attack_held_=jump_pending_=attack_pending_=false;
-        facing_=1;
-        if(!physics_.select(PhysicsProvider::External,basic_.callbacks()))return false;
-
-        bool ok=add(10,ObjectKind::Static,-20,-200,20,600)      // left wall
+        const bool ok=add(10,ObjectKind::Static,-20,-200,20,600)      // left wall
              && add(11,ObjectKind::Static,world_width,-200,20,600)
              && add(12,ObjectKind::Static,0,320,420,40)          // ground, then a pit
              && add(13,ObjectKind::Static,500,320,780,40)
@@ -56,10 +54,44 @@ public:
              && checkpoints_.add(checkpoint_id,540,spawn_y)
              && checkpoints_.add(1,spawn_x,spawn_y)
              && checkpoints_.activate(1);
-        if(!ok)return false;
-        character_.motion().x=spawn_x;
-        character_.motion().y=spawn_y;
-        return character_.attach(physics_,player_id,player_width,player_height);
+        return ok&&place(spawn_x,spawn_y);
+    }
+
+    // Plays a stage built in the editor: its objects and checkpoints, as saved in
+    // the project. The player starts at the active checkpoint, or the first one,
+    // or above the leftmost ground. A stage from the editor has no goal line, so
+    // it is played rather than won.
+    bool load(const InteractiveStage& objects,const StageCheckpointSystem& checkpoints) {
+        if(!begin())return false;
+        loaded_objects_=objects;loaded_points_=checkpoints;loaded_=true;
+        stage_=objects;
+        checkpoints_=checkpoints;
+        goal_x_=0;
+        double right=0,bottom=0;
+        for(const auto& object:stage_.objects()) {
+            if(!object.enabled)continue;
+            right=(std::max)(right,object.visual.bounds.x+object.visual.bounds.width);
+            bottom=(std::max)(bottom,object.visual.bounds.y+object.visual.bounds.height);
+        }
+        if(right<=0||bottom<=0)return false; // nothing to stand on
+        world_w_=(std::max)(world_width,right);
+        world_h_=(std::max)(world_height,bottom);
+        CheckpointState point;
+        if(checkpoints_.active(point))return place(point.x,point.y);
+        const auto points=checkpoints_.snapshot();
+        if(!points.empty()&&checkpoints_.activate(points.front().id))
+            return place(points.front().x,points.front().y);
+        // No checkpoint: stand on the highest surface at the left of the stage.
+        double top=world_h_,x=0;
+        for(const auto& object:stage_.objects()) {
+            const auto& box=object.visual.bounds;
+            if(!object.enabled||!object.visual.collidable)continue;
+            if(object.kind!=ObjectKind::Static&&object.kind!=ObjectKind::Platform)continue;
+            if(box.y>0&&box.y<top&&box.x<world_w_*.5) {top=box.y; x=box.x;}
+        }
+        if(top>=world_h_)return false;
+        return checkpoints_.add(1,x+4,top-player_height)&&checkpoints_.activate(1)&&
+               place(x+4,top-player_height);
     }
 
     // Advances in fixed 60 Hz steps. Long pauses are capped, not replayed.
@@ -82,6 +114,12 @@ public:
     const CharacterHealth& health()const{return health_;}
     const platformer::Motion& player()const{return character_.motion();}
     std::uint64_t checkpoint()const{return checkpoints_.active_id();}
+    double world_w()const{return world_w_;}
+    double goal_x()const{return goal_x_;}
+    std::vector<CheckpointState> checkpoints()const{return checkpoints_.snapshot();}
+    // Plays the same stage again, test level or loaded stage alike.
+    bool restart(){return loaded_?load(loaded_objects_,loaded_points_):reset();}
+    double world_h()const{return world_h_;}
     unsigned coins()const{return coins_;}
     unsigned deaths()const{return deaths_;}
     bool has_key()const{return has_key_;}
@@ -94,6 +132,24 @@ private:
         t.run_speed=200; t.acceleration=1800; t.gravity=1000; t.jump_speed=420;
         t.max_fall_speed=600; t.dash_speed=450;
         return t;
+    }
+    bool begin() {
+        physics_.reset();
+        stage_=InteractiveStage{};
+        checkpoints_=StageCheckpointSystem{};
+        effects_.clear();
+        character_=platformer::PhysicsCharacter{};
+        health_.configure(100,.75);
+        accumulator_=0; coins_=0; deaths_=0;
+        keys_.clear();
+        has_key_=won_=jump_held_=attack_held_=jump_pending_=attack_pending_=false;
+        facing_=1;
+        return physics_.select(PhysicsProvider::External,basic_.callbacks());
+    }
+    bool place(double x,double y) {
+        character_.motion().x=x;
+        character_.motion().y=y;
+        return character_.attach(physics_,player_id,player_width,player_height);
     }
     bool add(std::uint64_t id,ObjectKind kind,double x,double y,double w,double h) {
         InteractiveObject o;
@@ -134,28 +190,36 @@ private:
         PhysicsBridge::CharacterContact contact;
         if(!physics_.query_character_contacts(stage_,player_id,bounds(),dt,contact))return false;
         if(contact.hazard_damage>0&&!health_.apply_damage(25))return false;
-        if(!health_.alive()||character_.motion().y>world_height+40)return respawn();
+        if(!health_.alive()||character_.motion().y>world_h_+40)return respawn();
         return true;
     }
     void interact() {
         const auto body=bounds();
         for(auto id:stage_.query(body,ObjectKind::Pickup)) {
-            if(id==key_id)has_key_=true; else ++coins_;
+            keys_.push_back(id);
+            if(id==key_id)has_key_=true;
+            ++coins_;
             stage_.set_enabled(id,false);
         }
-        CheckpointState middle;
         for(const auto& point:checkpoints_.snapshot())
-            if(point.id==checkpoint_id&&body.intersects({point.x,point.y,player_width,player_height}))
+            if(point.id!=checkpoints_.active_id()&&
+               body.intersects({point.x,point.y,player_width,player_height}))
                 checkpoints_.activate(point.id);
-        const auto* door=stage_.find(door_id);
-        if(has_key_&&door&&door->locked) {
-            const auto& d=door->visual.bounds;
-            if(body.intersects({d.x-8,d.y,d.width+16,d.height})) {
-                stage_.unlock_door(door_id,key_id);
-                stage_.set_door_open(door_id,true);
-            }
+        // A locked door opens once its key has been picked up and the player
+        // reaches it. A door with no key opens on contact.
+        std::vector<std::pair<std::uint64_t,std::uint64_t>> reached; // door, key
+        for(const auto& door:stage_.objects()) {
+            if(door.kind!=ObjectKind::Door||door.open||!door.enabled)continue;
+            const auto& d=door.visual.bounds;
+            if(!body.intersects({d.x-8,d.y,d.width+16,d.height}))continue;
+            if(door.required_key&&std::find(keys_.begin(),keys_.end(),door.required_key)==keys_.end())continue;
+            reached.push_back({door.visual.id,door.required_key});
         }
-        if(body.x>=1200)won_=true;
+        for(const auto& item:reached) {
+            stage_.unlock_door(item.first,item.second);
+            stage_.set_door_open(item.first,true);
+        }
+        if(goal_x_>0&&body.x>=goal_x_)won_=true;
     }
     void attack() {
         const auto body=bounds();
@@ -171,7 +235,12 @@ private:
     CharacterHealth health_;
     StageEffects effects_;
     platformer::PhysicsCharacter character_;
+    InteractiveStage loaded_objects_;
+    StageCheckpointSystem loaded_points_;
+    bool loaded_=false;
+    std::vector<std::uint64_t> keys_;
     double accumulator_=0;
+    double world_w_=world_width,world_h_=world_height,goal_x_=1200;
     unsigned coins_=0,deaths_=0;
     int facing_=1;
     bool has_key_=false,won_=false,jump_held_=false,attack_held_=false,

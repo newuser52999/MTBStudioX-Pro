@@ -29,7 +29,7 @@ inline void text(HDC dc,int x,int y,const wchar_t* value){
 
 inline void draw(HDC dc){
     const double camera=(std::min)((std::max)(game.player().x-view_width*.5,0.0),
-                                   StagePlay::world_width-view_width);
+                                   (std::max)(game.world_w()-view_width,0.0));
     fill(dc,0,0,view_width,view_height,RGB(24,28,44));
     for(const auto& o:game.stage().objects()){
         if(!o.enabled)continue;
@@ -53,12 +53,16 @@ inline void draw(HDC dc){
                 break;
         }
     }
-    // Checkpoint flag and goal post.
-    const bool saved=game.checkpoint()==StagePlay::checkpoint_id;
-    fill(dc,540-camera,276,3,44,RGB(200,200,200));
-    fill(dc,543-camera,276,18,12,saved?RGB(90,210,110):RGB(130,130,140));
-    fill(dc,1212-camera,220,4,100,RGB(240,240,240));
-    fill(dc,1216-camera,220,30,20,RGB(90,210,110));
+    // Checkpoint flags, and the test level's goal post.
+    for(const auto& point:game.checkpoints()) {
+        const bool saved=point.id==game.checkpoint();
+        fill(dc,point.x-camera,point.y+24,3,44,RGB(200,200,200));
+        fill(dc,point.x+3-camera,point.y+24,18,12,saved?RGB(90,210,110):RGB(130,130,140));
+    }
+    if(game.goal_x()>0) {
+        fill(dc,game.goal_x()+12-camera,220,4,100,RGB(240,240,240));
+        fill(dc,game.goal_x()+16-camera,220,30,20,RGB(90,210,110));
+    }
 
     for(const auto& e:game.effects().all())fill(dc,e.x-camera-2,e.y-2,5,5,RGB(255,150,40));
 
@@ -75,7 +79,7 @@ inline void draw(HDC dc){
     SetBkMode(dc,TRANSPARENT);
     SetTextColor(dc,RGB(235,235,245));
     text(dc,176,9,status);
-    text(dc,10,338,L"A/D or arrows: move   Space: jump   J: hit crate   R: restart");
+    text(dc,10,338,L"A/D or arrows: move   Space: jump   J: attack   R: restart");
     if(game.won())text(dc,250,120,L"Level complete!  Press R to play again");
 }
 
@@ -128,7 +132,7 @@ inline void tick(HWND window){
             restart=restart||(pad.buttons&0x0010)!=0; // Start
         }
     }
-    if(restart&&!restart_held)game.reset();
+    if(restart&&!restart_held&&!game.restart())return;
     restart_held=restart;
     if(!game.update(seconds,input))game.reset();
     InvalidateRect(window,nullptr,FALSE);
@@ -146,7 +150,9 @@ inline LRESULT CALLBACK procedure(HWND window,UINT message,WPARAM a,LPARAM b){
 
 // Opens the playable test level, or brings the open one forward. It runs on the
 // caller's message loop.
-inline bool open(HINSTANCE instance){
+// Plays the stage from the project when one is given, otherwise the test level.
+inline bool open(HINSTANCE instance,const mtb::stage::InteractiveStage* objects=nullptr,
+                 const mtb::stage::StageCheckpointSystem* checkpoints=nullptr){
     if(window_handle){ShowWindow(window_handle,SW_RESTORE);SetForegroundWindow(window_handle);return true;}
     static bool registered=false;
     if(!registered){
@@ -158,7 +164,8 @@ inline bool open(HINSTANCE instance){
         if(!RegisterClassW(&type))return false;
         registered=true;
     }
-    if(!game.reset())return false;
+    const bool loaded=objects&&checkpoints&&game.load(*objects,*checkpoints);
+    if(!loaded&&!game.reset())return false;
     RECT size{0,0,view_width*2,view_height*2};
     AdjustWindowRect(&size,WS_OVERLAPPEDWINDOW,FALSE);
     window_handle=CreateWindowExW(0,L"MtbStagePlay",L"MTB Stage Play",WS_OVERLAPPEDWINDOW,
