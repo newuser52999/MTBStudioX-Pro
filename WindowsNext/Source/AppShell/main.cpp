@@ -324,13 +324,46 @@ static void refresh_calibration(HWND w){
  SetDlgItemInt(w,138,static_cast<UINT>(controller_profiles[p].mapping.trigger_threshold*100+0.5),FALSE);
  CheckDlgButton(w,139,controller_profiles[p].mapping.invert_y?BST_CHECKED:BST_UNCHECKED);
 }
+static void refresh_timeline(HWND w){
+ const auto& clock=hybrid_project_session.media_playback();
+ const auto active=clock.active_clips();
+ auto label=std::wstring(clock.playing()?L"Playing  ":L"Stopped / paused  ")+
+  std::to_wstring(clock.position_ms())+L" / "+std::to_wstring(clock.duration_ms())+
+  L" ms     Active clips "+std::to_wstring(active.size());
+ SetDlgItemTextW(w,255,label.c_str());
+ std::wstring captions;
+ for(const auto* clip:active){
+  if(clip->kind!=mtb::sim_make::MediaClipKind::Subtitle)continue;
+  const int length=static_cast<int>(clip->text.size());
+  const int count=MultiByteToWideChar(CP_UTF8,0,clip->text.data(),length,nullptr,0);
+  if(count<=0)continue;
+  if(!captions.empty())captions+=L"\r\n";
+  const auto offset=captions.size();
+  captions.resize(offset+count);
+  MultiByteToWideChar(CP_UTF8,0,clip->text.data(),length,captions.data()+offset,count);
+  if(captions.size()>4096)break;
+ }
+ SetDlgItemTextW(w,256,captions.c_str());
+}
+
 static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  static int scroll_y=0;
- if(m==WM_SIZE){RECT rc{};GetClientRect(w,&rc);SCROLLINFO si{sizeof(si),SIF_RANGE|SIF_PAGE|SIF_POS,0,2160,static_cast<UINT>((std::max)(0L,rc.bottom)),scroll_y,0};SetScrollInfo(w,SB_VERT,&si,TRUE);si.fMask=SIF_POS;GetScrollInfo(w,SB_VERT,&si);if(si.nPos!=scroll_y){ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;}return 0;}
+ if(m==WM_SIZE){RECT rc{};GetClientRect(w,&rc);SCROLLINFO si{sizeof(si),SIF_RANGE|SIF_PAGE|SIF_POS,0,2370,static_cast<UINT>((std::max)(0L,rc.bottom)),scroll_y,0};SetScrollInfo(w,SB_VERT,&si,TRUE);si.fMask=SIF_POS;GetScrollInfo(w,SB_VERT,&si);if(si.nPos!=scroll_y){ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;}return 0;}
  if(m==WM_VSCROLL&&b==0){SCROLLINFO si{sizeof(si),SIF_ALL};if(!GetScrollInfo(w,SB_VERT,&si))return 0;int pos=scroll_y;switch(LOWORD(a)){case SB_LINEUP:pos-=30;break;case SB_LINEDOWN:pos+=30;break;case SB_PAGEUP:pos-=int(si.nPage);break;case SB_PAGEDOWN:pos+=int(si.nPage);break;case SB_THUMBTRACK:case SB_THUMBPOSITION:pos=si.nTrackPos;break;case SB_TOP:pos=0;break;case SB_BOTTOM:pos=si.nMax;break;default:return 0;}si.fMask=SIF_POS;si.nPos=pos;SetScrollInfo(w,SB_VERT,&si,TRUE);GetScrollInfo(w,SB_VERT,&si);ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;return 0;}
  if(m==WM_MOUSEWHEEL){int delta=GET_WHEEL_DELTA_WPARAM(a);for(int i=0;i<std::abs(delta)/WHEEL_DELTA;++i)SendMessageW(w,WM_VSCROLL,delta>0?SB_LINEUP:SB_LINEDOWN,0);return 0;}
 
  if(m==WM_CREATE){
+ CreateWindowW(L"STATIC",L"Timeline preview (timing and subtitles only)",WS_CHILD|WS_VISIBLE,20,2190,540,22,w,nullptr,nullptr,nullptr);
+ const auto timeline_button=[w](int id,const wchar_t* label,int x,int width){
+  CreateWindowW(L"BUTTON",label,WS_CHILD|WS_VISIBLE|WS_TABSTOP,x,2220,width,26,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),nullptr,nullptr);
+ };
+ timeline_button(250,L"Play",20,80);
+ timeline_button(251,L"Pause",105,80);
+ timeline_button(252,L"Stop",190,80);
+ CreateWindowW(L"EDIT",L"0",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,290,2220,130,26,w,reinterpret_cast<HMENU>(253),nullptr,nullptr);
+ timeline_button(254,L"Seek (ms)",430,130);
+ CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,2255,540,22,w,reinterpret_cast<HMENU>(255),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,2280,540,65,w,reinterpret_cast<HMENU>(256),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Shared project asset browser",WS_CHILD|WS_VISIBLE,20,1730,550,22,w,nullptr,nullptr,nullptr);
  CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,20,1755,195,24,w,reinterpret_cast<HMENU>(230),nullptr,nullptr);
  HWND asset_kind_filter=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,225,1755,120,220,w,reinterpret_cast<HMENU>(240),nullptr,nullptr);
@@ -431,7 +464,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Custom HID (vendor FF00/1)",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,20,1020,300,24,w,reinterpret_cast<HMENU>(127),nullptr,nullptr);
  input_diagnostics=CreateWindowW(L"STATIC",L"Controllers: scanning",WS_CHILD|WS_VISIBLE,20,995,550,24,w,nullptr,nullptr,nullptr);
  SetTimer(w,3,10,nullptr);
- SetTimer(w,4,60000,nullptr); // one-minute project recovery checkpoint
+ SetTimer(w,4,60000,nullptr);refresh_timeline(w); // one-minute project recovery checkpoint
  hardware=mtb::settings::detect_windows();
  npu_status=mtb::detect_npu();
  mtb::register_dx12(engines,dx12,hardware.dx12);
@@ -770,7 +803,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     return 0;
    }
    sim_make_engines.select(setup.engine);
-   active_project_file.clear();recovered_unsaved=false;
+   active_project_file.clear();recovered_unsaved=false;refresh_timeline(w);
    const wchar_t* names[]={L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"SIM MAKE"};
    const std::wstring title=L"MTBStudioX Pro - Hybrid Engine - "+std::wstring(names[selected]);
    SetWindowTextW(w,title.c_str());
@@ -808,7 +841,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   if(recovery.empty()){
    MessageBoxW(w,L"No valid recovery checkpoint was found. The current project remains unchanged.",L"Hybrid Engine",MB_OK|MB_ICONWARNING);return 0;
   }
-  recovered_unsaved=true;
+  recovered_unsaved=true;refresh_timeline(w);
   hybrid_engine.set_project_asset_root(recovery.parent_path());
   const bool preview_restored=restore_project_image_preview();
   const auto& setup=hybrid_engine.project().setup();
@@ -853,7 +886,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
      MessageBoxW(w,L"No usable manual backup was found. The current project remains unchanged.",L"Hybrid Engine",MB_OK|MB_ICONERROR);return 0;
     }
    }
-   recovered_unsaved=!restored_backup.empty();
+   recovered_unsaved=!restored_backup.empty();refresh_timeline(w);
    active_project_file=source;
    hybrid_engine.set_project_asset_root(source.parent_path());
    const bool preview_restored=restore_project_image_preview();
@@ -1312,6 +1345,30 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  return DefWindowProcW(w,m,a,b);
  }
  if(m==WM_INPUT_DEVICE_CHANGE&&a==GIDC_REMOVAL){for(unsigned i=0;i<4;++i)if(custom_devices[i]==reinterpret_cast<HANDLE>(b)){custom_sessions[i].disconnect(custom_bridge);custom_devices[i]=nullptr;}return 0;}
+ static ULONGLONG timeline_tick=0;
+ if(m==WM_COMMAND&&HIWORD(a)==BN_CLICKED&&LOWORD(a)>=250&&LOWORD(a)<=254&&LOWORD(a)!=253){
+  auto& clock=hybrid_project_session.media_playback();
+  if(LOWORD(a)==250){
+   if(clock.position_ms()>=clock.duration_ms())clock.stop();
+   if(!clock.play()){
+    SetDlgItemTextW(w,255,L"Open a project containing timeline clips to start preview.");
+    return 0;
+   }
+  }else if(LOWORD(a)==251)clock.pause();
+  else if(LOWORD(a)==252)clock.stop();
+  else{
+   BOOL valid=FALSE;
+   const auto position=GetDlgItemInt(w,253,&valid,FALSE);
+   if(!valid||position>clock.duration_ms()){
+    MessageBoxW(w,L"Enter a time within the timeline in milliseconds.",L"Timeline",MB_OK|MB_ICONINFORMATION);
+    return 0;
+   }
+   clock.seek(position);
+  }
+  timeline_tick=GetTickCount64();
+  refresh_timeline(w);
+  return 0;
+ }
  if(m==WM_TIMER&&a==4){
   if(!recovered_unsaved&&!active_project_file.empty()&&hybrid_engine.project().open()){
    const auto recovery=mtb::app::autosave_path(active_project_file);
@@ -1321,6 +1378,15 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   return 0;
  }
  if(m==WM_TIMER&&a==3){
+  auto& playhead=hybrid_project_session.media_playback();
+  if(playhead.playing()){
+   const auto now=GetTickCount64();
+   if(now-timeline_tick>=33){
+    playhead.advance(now-timeline_tick);
+    timeline_tick=now;
+    refresh_timeline(w);
+   }
+  }
   if(hybrid_engine.asset_imports().busy()){
    mtb::hybrid::AssetImportCompletion<std::vector<std::uint8_t>> result;
    if(hybrid_engine.asset_imports().poll(result)){
