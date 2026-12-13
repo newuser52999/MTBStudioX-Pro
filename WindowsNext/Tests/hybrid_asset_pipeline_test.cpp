@@ -84,8 +84,8 @@ static int check_publish_recovery(const mtb::app::RecordingImport& imported){
  const auto& project=imported.project;
  const auto& recording=imported.recording;
  const auto pending=pending_project(project);
- const auto token=recording.stem().string().substr(std::string("MTB-Recording-").size());
- const auto staging=project.parent_path()/(".mtb-import-"+token);
+ const auto token=recording.stem().wstring().substr(std::wstring(L"MTB-Recording-").size());
+ const auto staging=project.parent_path()/(L".mtb-import-"+token);
  const auto document=staging/"project.mtbx",audio=staging/recording.filename();
  fs::create_directory(staging);
  fs::rename(project,document);
@@ -146,7 +146,7 @@ static int check_publish_recovery(const mtb::app::RecordingImport& imported){
 static int check_wav_stream(const std::filesystem::path& folder){
  using namespace mtb;
  namespace fs=std::filesystem;
- const auto saved=folder/"recording.mtbx";
+ const auto saved=folder/L"\u97f3\u58f0 - recording.mtbx";
  const auto wav=folder/"long.wav";
  constexpr unsigned bytes=48000*2*1500; // 25 minutes, larger than 128 MiB
  {
@@ -244,7 +244,7 @@ static int check_video_import(const std::filesystem::path& folder){
  if(app::import_mp4(session,project,invalid)||!session.assets().records().empty()||
     !session.media_timeline().clips().empty())return 52;
  for(const auto& item:std::filesystem::directory_iterator(folder))
-  if(item.path().filename().string().find("MTB-Video-")==0)return 53;
+  if(item.path().filename().wstring().find(L"MTB-Video-")==0)return 53;
  if(!app::import_mp4(session,project,movie))return 54;
  const auto asset=session.assets().records().front();
  const auto copy=app::timeline_mp4_path(asset,project);
@@ -538,7 +538,9 @@ int main(){
  if(!stage_matches(clean_reopen.project()))return 48;
 
  if(const int failure=check_wav_recovery(base))return failure;
- if(const int failure=check_wav_stream(base))return failure;
+ const auto music_folder=base/L"Mix \u2013 \u00e9tude \u97f3\u697d";
+ std::filesystem::create_directories(music_folder);
+ if(const int failure=check_wav_stream(music_folder))return failure;
  if(const int failure=check_video_import(base))return failure;
  std::filesystem::remove_all(base,fs_error);
  return 0;

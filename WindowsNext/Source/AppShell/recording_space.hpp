@@ -23,8 +23,13 @@ inline std::wstring space_problem(std::uintmax_t available,std::uint64_t audio_b
  if(available==static_cast<std::uintmax_t>(-1))
   return L"Could not check free space beside the project. Check the destination drive.";
  if(available>=project_reserve&&available-project_reserve>=audio_bytes)return {};
- return L"Not enough free space beside the project. Allow "+size_text(audio_bytes+project_reserve)+
-        L" for the audio and project copy. Available space is "+size_text(available)+L".";
+ // Display a rounded-up shortfall so even a one-byte miss has a useful
+ // answer when both sizes round to the same value.
+ constexpr auto mib=1024ull*1024;
+ const auto missing=audio_bytes+project_reserve-available;
+ return L"Not enough free space beside the project. Free at least "+
+        std::to_wstring(1+(missing-1)/mib)+L" MiB more. Available space is "+
+        size_text(available)+L".";
 }
 
 // Send a specific failure through the worker instead of reporting a codec error.
