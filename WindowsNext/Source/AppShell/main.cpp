@@ -1320,7 +1320,6 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  auto models=mtb::upscale::dx12_catalogue(dx12,resize_pipeline);
  mtb::upscale::Request req;req.id="mtb-lsr-native";req.scale=1;
  auto sel=select_upscaler(models,req,preferences.compute,preferences.compute==Compute::Automatic);
- Compute actual=Compute::Automatic;
  if(resizing)return 0;
  MEMORYSTATUSEX memory{};memory.dwLength=sizeof(memory);
  if(!GlobalMemoryStatusEx(&memory)||!mtb::image_budget(imported_image.width,imported_image.height,dw,dh,memory.ullAvailPhys)){
@@ -1418,9 +1417,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  if(m==WM_COMMAND&&(LOWORD(a)==266||LOWORD(a)==268)&&HIWORD(a)==BN_CLICKED){
   if(!hybrid_project_session.open()){MessageBoxW(w,L"Create or open a project first.",L"Stage objects",MB_OK|MB_ICONINFORMATION);return 0;}
-  BOOL x_ok=FALSE,y_ok=FALSE,w_ok=FALSE,h_ok=FALSE;
+  BOOL x_ok=FALSE,y_ok=FALSE;
   const int x=static_cast<int>(GetDlgItemInt(w,262,&x_ok,TRUE)),y=static_cast<int>(GetDlgItemInt(w,263,&y_ok,TRUE));
-  const unsigned width=GetDlgItemInt(w,264,&w_ok,FALSE),height=GetDlgItemInt(w,265,&h_ok,FALSE);
   if(!x_ok||!y_ok||x<-100000||x>100000||y<-100000||y>100000){MessageBoxW(w,L"Enter a position in stage units.",L"Stage objects",MB_OK|MB_ICONINFORMATION);return 0;}
   if(LOWORD(a)==268){
    auto& points=hybrid_project_session.stage_checkpoints();
