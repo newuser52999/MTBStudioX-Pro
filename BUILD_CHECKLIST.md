@@ -9,14 +9,14 @@
 - [x] Connect the timeline audio preview below to main.cpp. Check play, pause, seek, project replacement and output device changes on Windows.
   Done (`3a908d3`, `35b1555`). Buttons add the selected asset to the timeline and remove the last clip. `timeline_audio_test` covers play, pause, seek, device changes and project replacement. The Windows hardware pass is still outstanding.
 - [ ] Present decoded video frames in the viewport and verify seeking and audio alignment with a known media sample.
-  The viewport side is done (`7b803b6`): `Source/AppShell/timeline_viewport.hpp` shows timeline pictures, and still clips play today. **Waiting on the decoder adapter** to implement `TimelineMediaSource`'s `open_video`, `seek_video`, `video_frame` and `close_video`; nothing else in the application needs to change. `drift_ms()` reports timeline time minus the shown frame's time for the alignment check.
+  The viewport and Windows decoder adapter are ready. Claude still needs to connect AppMediaSource in main.cpp using the viewport handoff below and check drift_ms() against real audio playback.
 
 ## Codex — modules and verification
 
 - [x] Integrate the stage physics changes through 068c716 and run the focused physics test.
 - [x] Add a timeline audio preview owner and tests in the existing mixer sink target.
-- [ ] Supply the video decoder adapter and tests separately from viewport work.
-- [ ] Check project recovery and asset validation against the integrated stage changes.
+- [x] Supply the video decoder adapter and tests separately from viewport work.
+- [x] Check project recovery and asset validation against the integrated stage changes.
 - [ ] Verify the release candidate with Windows smoke, full regression and GUI launch checks. Record manual hardware results separately.
 
 ## Timeline audio interface for Claude
@@ -55,3 +55,7 @@ The integrated Windows build at bf1b294 passed 149 regression and 52 smoke tests
 The integrated build at 9822207 passed 150 Windows regression tests and 53 smoke tests, including pre-play validation after recovery. Claude's next update through 0017fda passed the four focused portable sanitizer tests for engine services, transport economy, fighting input and team elimination before Windows verification.
 
 A local two-thread simulated mixer run at 48 kHz with 480-frame callbacks and the default 16,384-frame queue delivered all 34,560,000 stereo frames over 12 minutes with no underruns. A separate 20-minute run with a 4,096-frame queue and smaller producer writes delivered 57,600,000 frames in order but inserted silence during 12,181 empty frame reads. These runs exercised the buffer and mixer without a hardware audio device.
+
+## Media audit after 4fc1cef
+
+The streaming WAV reader now rejects truncated files and duplicate data chunks. Non-finite float samples stop the stream before clamping. The timeline mixer rejects offsets that would wrap back to the beginning. Added regression cases in wav_stream_decoder_test and media_timeline_mixer_sink_test. The smaller stream buffer remains sensitive to producer delays. Check hardware playback with the default queue before changing latency settings.

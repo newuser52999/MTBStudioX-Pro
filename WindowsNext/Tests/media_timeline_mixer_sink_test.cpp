@@ -57,5 +57,7 @@ int main(){
  }
  if(mixer.active_voices()!=1)return 22;
  sink.stop_all();
+ // An extreme source offset must not wrap around to the first sample.
+ if(sink.start({88,77,std::uint64_t{1}<<61})||mixer.active_voices())return 23;
  return 0;
 }

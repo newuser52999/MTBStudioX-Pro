@@ -54,6 +54,32 @@ int main(){
  if(player.buffer().available_frames()!=2||!player.buffer().finished())return fail(14);
  if(!mixer.mix(output.data(),2,48000,2)||mixer.active_voices()!=0)return fail(15);
  player.stop();
+ auto write_fixture=[&](const std::vector<std::uint8_t>& data){
+  std::ofstream out(path,std::ios::binary);
+  out.write(reinterpret_cast<const char*>(data.data()),static_cast<std::streamsize>(data.size()));
+  out.close();
+  return out.good();
+ };
+ auto invalid=bytes;
+ invalid.pop_back();
+ if(!write_fixture(invalid)||decoder.open(path.string()))return fail(17);
+ invalid=bytes;
+ invalid.insert(invalid.end(),bytes.begin()+36,bytes.end());
+ invalid[4]=76;
+ if(!write_fixture(invalid)||decoder.open(path.string()))return fail(18);
+ // Float WAV with a valid first stereo frame and a non-finite second frame.
+ auto floats=bytes;
+ floats[20]=3;floats[29]=220;floats[30]=5;floats[32]=8;floats[34]=32;
+ floats.resize(44);
+ u32(floats,0x40000000);u32(floats,0xc0000000);
+ u32(floats,0x7fc00000);u32(floats,0x7f800000);
+ WavStreamDecoder single(1);
+ ring.reset();
+ if(!write_fixture(floats)||!single.open(path.string())||single.pump(ring)!=1)return fail(19);
+ float left=0,right=0;
+ if(ring.pop_frame(left,right)!=StreamRead::Frame||left!=1||right!=-1)return fail(20);
+ if(single.pump(ring)!=0||!ring.finished()||ring.available_frames())return fail(21);
+ single.close();
  std::error_code ec;std::filesystem::remove(path,ec);
  return 0;
 }

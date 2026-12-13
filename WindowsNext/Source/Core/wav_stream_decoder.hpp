@@ -23,7 +23,7 @@ class WavStreamDecoder {
  static std::uint32_t u32(const std::uint8_t* p){return std::uint32_t(p[0])|(std::uint32_t(p[1])<<8)|(std::uint32_t(p[2])<<16)|(std::uint32_t(p[3])<<24);}
  static bool tag(const std::uint8_t* p,const char* s){return p[0]==s[0]&&p[1]==s[1]&&p[2]==s[2]&&p[3]==s[3];}
  float decode_sample(const std::uint8_t* p)const{
-  if(encoding_==3){float v=0;std::memcpy(&v,p,4);return std::max(-1.0f,std::min(1.0f,v));}
+  if(encoding_==3){float v=0;std::memcpy(&v,p,4);return v;}
   if(bits_==8)return (float(int(p[0])-128))/128.0f;
   if(bits_==16)return float(static_cast<std::int16_t>(u16(p)))/32768.0f;
   if(bits_==24){std::int32_t v=std::int32_t(p[0])|(std::int32_t(p[1])<<8)|(std::int32_t(p[2])<<16);if(v&0x800000)v|=~0xffffff;return float(v)/8388608.0f;}
@@ -35,6 +35,11 @@ public:
   close();file_.open(path,std::ios::binary);if(!file_)return false;
   std::uint8_t header[12]{};if(!file_.read(reinterpret_cast<char*>(header),12)||!tag(header,"RIFF")||!tag(header+8,"WAVE")){close();return false;}
   const std::uint64_t riff_end=std::uint64_t(u32(header+4))+8;
+  // Seeking beyond EOF may succeed. Check physical length before accepting chunks.
+  file_.seekg(0,std::ios::end);
+  const std::streamoff length=file_.tellg();
+  if(length<12||riff_end<12||riff_end>static_cast<std::uint64_t>(length)){close();return false;}
+  file_.seekg(12,std::ios::beg);
   bool have_fmt=false,have_data=false;std::uint64_t data_offset=0;
   while(file_&&static_cast<std::uint64_t>(file_.tellg())+8<=riff_end){
    std::uint8_t chunk[8]{};if(!file_.read(reinterpret_cast<char*>(chunk),8))break;
@@ -49,6 +54,7 @@ public:
     if(encoding_==0xfffe&&size>=40)encoding_=u16(fmt.data()+24);
     have_fmt=true;
    }else if(tag(chunk,"data")){
+    if(have_data){close();return false;}
     data_offset=begin;data_remaining_=size;have_data=true;
    }
    const auto next=begin+size+(size&1u);file_.clear();file_.seekg(static_cast<std::streamoff>(next));

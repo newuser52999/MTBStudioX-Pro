@@ -3,6 +3,7 @@
 #include "media_timeline_audio_sync.hpp"
 #include <cstdint>
 #include <functional>
+#include <limits>
 #include <unordered_map>
 #include <utility>
 
@@ -19,6 +20,7 @@ class MediaTimelineMixerSink final:public mtb::sim_make::MediaAudioSink {
   if(!mixer_||!resolver_||voices_.find(clip_id)!=voices_.end())return false;
   AudioClipView view{};
   if(!resolver_(asset_id,view)||!view.valid())return false;
+  if(position_ms>(std::numeric_limits<std::uint64_t>::max)()/view.sample_rate)return false;
   const auto frame=static_cast<std::uint64_t>(position_ms)*view.sample_rate/1000u;
   if(frame>=view.frames)return false;
   const auto handle=mixer_->play_from(view,static_cast<std::size_t>(frame),bus_,gain_,0.0f,false);
