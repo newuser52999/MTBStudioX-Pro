@@ -139,7 +139,10 @@ public:
   const auto& b=o.visual.bounds;
   if(o.kind==ObjectKind::Platform){
    const bool horizontal=next.bounds.x<b.x+b.width&&b.x<next.bounds.x+next.bounds.width;
-   const bool crossed=previous.y+previous.height<=b.y+1.0&&next.bounds.y+next.bounds.height>=b.y;
+   // Only a body moving down (or level) can land. The tolerance scales with the body
+   // so small-unit levels do not snap a body up from well below the surface.
+   const double tolerance=(std::min)(1.0,previous.height*.05);
+   const bool crossed=dy>=0&&previous.y+previous.height<=b.y+tolerance&&next.bounds.y+next.bounds.height>=b.y;
    if(horizontal&&crossed&&next.bounds.y+next.bounds.height>b.y){
     next.bounds.y=b.y-next.bounds.height;next.grounded=true;next.support_platform=o.visual.id;
    }
