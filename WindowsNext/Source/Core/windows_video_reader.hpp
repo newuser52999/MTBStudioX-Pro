@@ -122,6 +122,16 @@ public:
  std::uint64_t frame_position_ms()const{
   return current_&&current_time_>0?static_cast<std::uint64_t>(current_time_)/10000:0;
  }
+ // First integer millisecond outside the current sample. Use the actual
+ // lookahead timestamp so variable frame rates and fractional ms are safe.
+ std::uint64_t frame_end_ms()const noexcept{
+  if(!current_)return 0;
+  if(!pending_)return ended_?duration_ms_:0;
+  if(pending_time_<=0)return 0;
+  const auto ticks=static_cast<std::uint64_t>(pending_time_);
+  const auto end=ticks/10000+(ticks%10000!=0);
+  return duration_ms_&&end>duration_ms_?duration_ms_:end;
+ }
  bool seek(std::uint64_t ms){
   if(!reader_||ms>86400000||(duration_ms_&&ms>=duration_ms_))return false;
   PROPVARIANT position{};

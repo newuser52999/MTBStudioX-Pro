@@ -22,6 +22,8 @@ public:
  // at, so presentation drift against the shared playhead can be measured.
  virtual bool video_frame(std::uint64_t /*asset_id*/,std::uint64_t /*source_position_ms*/,
                           RgbaImage& /*frame*/,std::uint64_t& /*frame_position_ms*/){return false;}
+ // Exclusive end of the last returned frame. Zero means no known interval.
+ virtual std::uint64_t video_frame_end_ms(std::uint64_t /*asset_id*/)const{return 0;}
  virtual void close_video(std::uint64_t /*asset_id*/)noexcept{}
 };
 
@@ -35,6 +37,7 @@ class TimelineViewport final:public sim_make::MediaVideoSink,public sim_make::Me
  RgbaImage video_frame_,image_frame_;
  std::unordered_map<std::uint64_t,std::uint64_t> video_assets_; // clip to asset
  std::uint64_t video_clip_=0,image_clip_=0,revision_=0,frame_position_ms_=0;
+ std::uint64_t frame_request_ms_=0,frame_end_ms_=0;
  std::int64_t drift_ms_=0;
  static bool usable(const RgbaImage& image){return image.width&&image.height&&!image.pixels.empty();}
 public:
@@ -50,6 +53,7 @@ public:
  }
  bool seek(std::uint64_t clip_id,std::uint64_t source_position_ms)override{
   const auto found=video_assets_.find(clip_id);
+  if(clip_id==video_clip_)frame_end_ms_=0;
   return source_&&found!=video_assets_.end()&&source_->seek_video(found->second,source_position_ms);
  }
  bool present(std::uint64_t clip_id,std::uint64_t source_position_ms)override{
@@ -60,12 +64,18 @@ public:
    RgbaImage discarded;std::uint64_t ignored=0;
    return source_->video_frame(found->second,source_position_ms,discarded,ignored);
   }
-  RgbaImage next;std::uint64_t frame_position_ms=0;
-  if(!source_->video_frame(found->second,source_position_ms,next,frame_position_ms)||!usable(next))return false;
-  video_frame_=std::move(next);video_clip_=clip_id;
-  frame_position_ms_=frame_position_ms;
-  drift_ms_=static_cast<std::int64_t>(source_position_ms)-static_cast<std::int64_t>(frame_position_ms);
-  ++revision_;
+  // Keep the uploaded texture until the playhead leaves this sample.
+  // Snapshot its interval now since another clip can share the decoder.
+  if(video_clip_!=clip_id||source_position_ms<frame_request_ms_||source_position_ms>=frame_end_ms_){
+   RgbaImage next;std::uint64_t frame_position_ms=0;
+   if(!source_->video_frame(found->second,source_position_ms,next,frame_position_ms)||!usable(next))return false;
+   video_frame_=std::move(next);video_clip_=clip_id;
+   frame_position_ms_=frame_position_ms;
+   frame_request_ms_=source_position_ms;
+   frame_end_ms_=source_->video_frame_end_ms(found->second);
+   ++revision_;
+  }
+  drift_ms_=static_cast<std::int64_t>(source_position_ms)-static_cast<std::int64_t>(frame_position_ms_);
   return true;
  }
  void close(std::uint64_t clip_id)noexcept override{
@@ -74,7 +84,7 @@ public:
   if(source_)source_->close_video(found->second);
   video_assets_.erase(found);
   if(video_clip_!=clip_id)return;
-  video_clip_=0;video_frame_={};frame_position_ms_=0;drift_ms_=0;++revision_; // a still may show again
+  video_clip_=0;video_frame_={};frame_position_ms_=frame_request_ms_=frame_end_ms_=0;drift_ms_=0;++revision_; // a still may show again
  }
 
  // Still clips.
@@ -83,12 +93,14 @@ public:
   if(image_clip_&&image_clip_<command.clip_id)return true;
   RgbaImage next;
   if(!source_->load_image(command.asset_id,next)||!usable(next))return false;
-  image_frame_=std::move(next);image_clip_=command.clip_id;++revision_;
+  image_frame_=std::move(next);image_clip_=command.clip_id;
+  if(!video_clip_)++revision_;
   return true;
  }
  void hide(std::uint64_t clip_id)noexcept override{
   if(image_clip_!=clip_id)return;
-  image_clip_=0;image_frame_={};++revision_;
+  image_clip_=0;image_frame_={};
+  if(!video_clip_)++revision_;
  }
 
  // Call when the project or its assets are replaced.
@@ -97,7 +109,7 @@ public:
   video_assets_.clear();
   const bool was_showing=showing();
   video_clip_=image_clip_=0;video_frame_={};image_frame_={};
-  frame_position_ms_=0;drift_ms_=0;
+  frame_position_ms_=frame_request_ms_=frame_end_ms_=0;drift_ms_=0;
   if(was_showing)++revision_;
  }
  bool showing()const{return video_clip_||image_clip_;}

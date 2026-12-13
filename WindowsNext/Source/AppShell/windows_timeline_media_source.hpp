@@ -68,6 +68,10 @@ public:
   stream.previous=ms;
   return true;
  }
+ std::uint64_t video_frame_end_ms(std::uint64_t id)const override{
+  const auto found=streams_.find(id);
+  return found==streams_.end()?0:found->second->reader.frame_end_ms();
+ }
  void close_video(std::uint64_t id)noexcept override{
   const auto found=streams_.find(id);
   if(found==streams_.end())return;

@@ -54,6 +54,12 @@ static int native_preview_test(){
  if(!viewport.present(5,735)||!viewport.showing_video()||viewport.drift_ms()!=35)return 68;
  image=viewport.frame();
  if(!color(8,1))return 69;
+ // Three timer ticks can land in one 100 ms frame. Keep the uploaded
+ // picture but update its drift, then advance exactly at the next sample.
+ const auto first_revision=viewport.revision();
+ if(!viewport.present(5,768)||viewport.drift_ms()!=68||viewport.revision()!=first_revision)return 125;
+ if(!viewport.present(5,799)||viewport.drift_ms()!=99||viewport.revision()!=first_revision)return 126;
+ if(!viewport.present(5,800)||viewport.drift_ms()!=0||viewport.revision()==first_revision)return 127;
  if(!viewport.present(6,125)||!viewport.present(5,825)||viewport.drift_ms()!=25)return 70;
  viewport.close(5);
  if(!viewport.seek(6,100)||!viewport.present(6,125)||viewport.drift_ms()!=25)return 71;
@@ -64,6 +70,10 @@ static int native_preview_test(){
  if(!viewport.seek(6,499)||!viewport.present(6,499)||viewport.drift_ms()!=99)return 123;
  image=viewport.frame();
  if(!color(8,0)||!color(56,2))return 124;
+ if(!viewport.present(6,500)||viewport.drift_ms()!=0)return 128;
+ image=viewport.frame();
+ if(!color(8,1))return 129;
+ if(!viewport.present(6,900)||!viewport.present(6,999)||viewport.present(6,1000))return 130;
  viewport.clear();
  if(viewport.showing()||source.seek_video(1,50))return 73;
  if(!check_timeline_av(viewport,[&](unsigned ms){

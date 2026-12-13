@@ -14,7 +14,8 @@ mtb::RgbaImage picture(unsigned width,unsigned height,std::uint8_t tint){
 struct Source final:mtb::app::TimelineMediaSource {
  std::map<std::uint64_t,unsigned> open_videos;
  unsigned image_loads=0,frames=0,seeks=0;
- std::uint64_t unavailable_video=0;
+ std::uint64_t unavailable_video=0,frame_end=0;
+ std::uint64_t video_frame_end_ms(std::uint64_t)const override{return frame_end;}
  bool fail_image=false,fail_open=false,fail_frame=false,fail_seek=false;
  bool load_image(std::uint64_t asset_id,mtb::RgbaImage& image)override{
   ++image_loads;
@@ -71,13 +72,33 @@ int main(){
  assert(viewport.showing()&&viewport.showing_video()&&viewport.frame().width==64);
  assert(viewport.drift_ms()==0&&source.open_videos.size()==1);
  const auto first=viewport.revision();
+ // A hidden still changing must not trigger another video upload.
+ viewport.hide(20);
+ assert(viewport.revision()==first);
+ assert(viewport.show({20,2,2})&&viewport.revision()==first);
+ assert(viewport.showing_video()&&viewport.frame().pixels[0]==1);
 
  // A frame mid-interval keeps the frame that covers it, and reports the lag.
+ source.frame_end=520;
  assert(clock.seek(500)&&update());
  assert(viewport.drift_ms()==500-480&&viewport.revision()>first);
 
  // Seeking inside the clip asks the decoder to seek, not to reopen.
  assert(source.seeks>0&&source.open_videos.begin()->second==1);
+
+ // Reuse one decoded frame until its exclusive end. A seek within the
+ // same interval must still ask the decoder to refresh the picture.
+ const auto decoded=source.frames;
+ const auto revision=viewport.revision();
+ clock.advance(19);
+ assert(update()&&source.frames==decoded&&viewport.revision()==revision&&viewport.drift_ms()==39);
+ assert(clock.seek(518)&&update()&&source.frames==decoded+1&&viewport.drift_ms()==38);
+ source.frame_end=0;
+ clock.advance(2);
+ assert(update()&&source.frames==decoded+2&&viewport.drift_ms()==0);
+ // Sources that do not supply frame boundaries continue receiving every tick.
+ clock.advance(1);
+ assert(update()&&source.frames==decoded+3&&viewport.drift_ms()==1);
 
  // Past the video clip the still takes over, with no stale video frame left.
  assert(clock.seek(1200)&&update());
