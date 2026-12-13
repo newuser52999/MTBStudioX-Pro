@@ -569,10 +569,10 @@ full suite still need verification after GitHub Actions billing is restored.
 
 ## CI runner
 
-- [ ] GitHub refuses hosted Windows jobs (Actions billing). The three Windows
-  workflows now default to a self-hosted runner on the owner's PC
-  (`runs-on: ${{ vars.WINDOWS_RUNNER || 'self-hosted' }}`). Setup steps in
-  [WindowsNext/docs/SELF_HOSTED_RUNNER.md](WindowsNext/docs/SELF_HOSTED_RUNNER.md).
-  Set the repository variable `WINDOWS_RUNNER=windows-latest` to go back to
-  hosted runners. Done when the runner is online and smoke, fast build and
-  full suite pass on it.
+- [ ] GitHub refused hosted Windows jobs while the repository was private
+  (Actions billing). The owner made the repository public on 2026-12-13, so
+  the three Windows workflows run on GitHub's `windows-latest` machines again
+  (`runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-latest' }}`). Do not use a
+  self-hosted runner while the repository is public. If it goes private again,
+  see [WindowsNext/docs/SELF_HOSTED_RUNNER.md](WindowsNext/docs/SELF_HOSTED_RUNNER.md).
+  Done when fast build, smoke and full suite pass on hosted runners.

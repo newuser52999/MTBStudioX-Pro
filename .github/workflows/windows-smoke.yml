@@ -17,9 +17,10 @@ env:
   CXXFLAGS: /MP
 jobs:
   build:
-    # Your own Windows PC (self-hosted runner) by default. Set the repository
-    # variable WINDOWS_RUNNER to windows-latest to use GitHub's machines again.
-    runs-on: ${{ vars.WINDOWS_RUNNER || 'self-hosted' }}
+    # GitHub's Windows machines (free while the repository is public). Never
+    # point a public repository at a self-hosted runner: pull requests from
+    # strangers would run on that PC. WINDOWS_RUNNER overrides this if set.
+    runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-latest' }}
     steps:
       - uses: actions/checkout@v4
       - name: Configure focused smoke suite
