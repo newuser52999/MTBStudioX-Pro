@@ -237,8 +237,6 @@ public:
    if(ec)return false;
   }
   if(!sim_make::save_project_file(path,project_,backups))return false;
-  project_asset_root_=target_root.lexically_normal();
-  audio_asset_root_=project_asset_root_;
   return true;
  }
  bool load_project_file(const std::filesystem::path& path,
