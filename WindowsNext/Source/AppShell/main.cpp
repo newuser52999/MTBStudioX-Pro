@@ -142,6 +142,14 @@ static HWND project_name_control=nullptr;
 static std::filesystem::path active_project_file;
 // Preserve both the primary and its autosave chain until an explicit save.
 static bool recovered_unsaved=false;
+static bool confirm_recovery_replacement(HWND owner,const wchar_t* action) {
+ if(!recovered_unsaved)return true;
+ const auto message=std::wstring(action)+
+  L"\n\nThis will discard unsaved changes to the recovered project if it succeeds. "
+  L"Choose Cancel to keep working or use Save Project first.";
+ return MessageBoxW(owner,message.c_str(),L"Replace recovered project?",
+                    MB_OKCANCEL|MB_DEFBUTTON2|MB_ICONWARNING)==IDOK;
+}
 static bool restore_project_image_preview(){
  if(active_project_file.empty()||!hybrid_project_session.open())return false;
  MEMORYSTATUSEX memory{};memory.dwLength=sizeof(memory);
@@ -756,6 +764,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    setup.engine=static_cast<mtb::sim_make::EngineId>(selected);
    setup.physics=selected==3?mtb::stage::PhysicsProvider::None:(preferences.physics==mtb::settings::Physics::PhysX?mtb::stage::PhysicsProvider::PhysX:mtb::stage::PhysicsProvider::MTBX);
    setup.online_enabled=preferences.online;
+   if(!confirm_recovery_replacement(w,L"Create a new project?"))return 0;
    if(!hybrid_engine.create_project(setup)){
     MessageBoxW(w,L"Project settings are invalid; the current project remains active.",L"Hybrid Engine",MB_OK|MB_ICONWARNING);
     return 0;
@@ -792,6 +801,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   if(hybrid_engine.asset_imports().busy()){
    MessageBoxW(w,L"Wait for asset imports to finish before recovering an autosave.",L"Hybrid Engine",MB_OK|MB_ICONINFORMATION);return 0;
   }
+  if(!confirm_recovery_replacement(w,L"Recover another autosave?"))return 0;
   const auto recovery=mtb::app::recover_autosave(active_project_file,[](const auto& path){
    return hybrid_engine.load_project_file(path);
   });
@@ -832,6 +842,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    if(hybrid_engine.asset_imports().busy()){
     MessageBoxW(w,L"Wait for asset imports to finish before loading a project.",L"Hybrid Engine",MB_OK|MB_ICONINFORMATION);return 0;
    }
+   if(!confirm_recovery_replacement(w,L"Load the selected project?"))return 0;
    if(!hybrid_engine.load_project_file(source)){
     if(MessageBoxW(w,L"Unable to open this project. Try its three manual backups, newest first? This replaces the current session if successful. Autosave will pause until you save.",
                    L"Recover project",MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)!=IDYES)return 0;
