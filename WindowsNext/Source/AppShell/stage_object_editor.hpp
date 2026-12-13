@@ -112,7 +112,7 @@ inline const wchar_t* problem_text(StageProblem problem){
  switch(problem){
   case StageProblem::NoGround:return L"needs ground or a platform to stand on";
   case StageProblem::NoStartPoint:return L"needs a start point";
-  case StageProblem::StartPointInSolid:return L"has a start point inside solid ground";
+  case StageProblem::StartPointInSolid:return L"has a start point inside ground, a closed door or a breakable";
   case StageProblem::StartPointOffGround:return L"has a start point with nothing below it";
   case StageProblem::DoorKeyMissing:return L"has a door whose key is not a pickup in this stage";
   case StageProblem::ObjectsOverlap:return L"has two solid objects in the same place";
@@ -130,6 +130,15 @@ inline StageCheck check_stage(const stage::InteractiveStage& objects,
  auto solid=[](const stage::InteractiveObject& object){
   return object.enabled&&object.visual.collidable&&
    (object.kind==stage::ObjectKind::Static||object.kind==stage::ObjectKind::Platform);
+ };
+ // What a body cannot walk into: ground, a door that is not open yet and an
+ // unbroken breakable. Collision only pushes a body out of something it moved
+ // into, so a player who starts inside one of these walks straight through it,
+ // past a locked door without its key.
+ auto blocking=[&objects](const stage::InteractiveObject& object){
+  if(!object.enabled||!object.visual.collidable)return false;
+  if(object.kind==stage::ObjectKind::Door)return !objects.door_passable(object.visual.id);
+  return object.kind==stage::ObjectKind::Static||object.kind==stage::ObjectKind::Destructible;
  };
  bool ground=false;
  for(const auto& object:objects.objects())if(solid(object))ground=true;
@@ -157,7 +166,7 @@ inline StageCheck check_stage(const stage::InteractiveStage& objects,
  for(const auto& point:snapshot){
   const auto box=player_box(point.x,point.y,player_width,player_height);
   for(const auto& object:all)
-   if(solid(object)&&object.kind==stage::ObjectKind::Static&&object.visual.bounds.intersects(box))
+   if(blocking(object)&&object.visual.bounds.intersects(box))
     return {StageProblem::StartPointInSolid,point.id,object.visual.id};
   // Something solid within a short fall below the start point.
   const scene2d::Bounds below{point.x,point.y+player_height,player_width,player_height*4};

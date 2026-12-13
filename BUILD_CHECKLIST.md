@@ -383,6 +383,24 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
   unchanged (it ignores the return value).
   - [ ] Hardware: open the fighting preview with two pads, hold P1 into P2 and
     walk P2 away; P2 should move and P1 should stay touching without overlap.
+  Start points inside doors and breakables (Claude, after b0c99de): the
+  stage check before Play (`check_stage` in
+  `Source/AppShell/stage_object_editor.hpp`) only looked for start points inside
+  static ground. Collision only pushes the player out of something they moved
+  into, so a start point overlapping a locked door let the player walk straight
+  past it without the key, and one inside a breakable crate walked through the
+  crate (reproduced in `StagePlay`: x 296 to 686 through both). The check now
+  reports a start point inside ground, a door that is not open or an unbroken,
+  colliding breakable; one-way platforms, pickups and hazards still pass. The
+  message reads "has a start point inside ground, a closed door or a
+  breakable". New `stage_start_point_blocked_test` (CMake foreach and smoke)
+  fails on the old header at checks 1, 2, 3, 11 and 15; it,
+  stage_object_editor, stage_edit_history_edge, stage_play and
+  stage_play_recovery passed under address and undefined behavior sanitizers,
+  plus a Linux CMake Release ctest. main.cpp is unchanged.
+  - [ ] Hardware: in the stage editor, drag a start point onto a locked door,
+    press Play and confirm the message; move it beside the door and confirm
+    the door still blocks until the key is picked up.
 
 ### Combined Windows verification — aed1633
 
