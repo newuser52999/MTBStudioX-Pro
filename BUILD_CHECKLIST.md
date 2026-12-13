@@ -147,3 +147,21 @@ inside the editor, call the extraction or alignment mode from
 `WindowsNext/Source/AppShell/long_wav_import.hpp` on a COM-initialized
 worker after saving. Ask before switching to the returned project copy.
 Check a paused backward seek, resume and output device change on hardware.
+
+## Restored timeline recordings • 527b2ea
+
+If a WAV was unavailable when preview started, restore it to its original
+path and seek or pause and resume. TimelineAudio now retries failed WAV
+registrations at those transport changes. This avoids repeated disk probes
+during normal playback. The project can remain open.
+
+The regression in WindowsNext/Tests/timeline_audio_test.cpp reproduced
+the stale failure before the change to WindowsNext/Source/AppShell/timeline_audio.hpp.
+Five local sanitizer tests passed. Two overlapping clips recovered in
+600 local cycles and 600 Windows executable cycles under Wine. Four
+real-time runs verified 120 click levels before and after recovery.
+
+[Windows launch](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49109920520)
+passed. Follow [smoke](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49109916510)
+and [full regression](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49109916983)
+for the native test results.
