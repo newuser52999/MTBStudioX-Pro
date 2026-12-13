@@ -1,4 +1,5 @@
 #pragma once
+#include "recording_placement.hpp"
 #include "../Core/hybrid_project_files.hpp"
 #include "../Core/project_wav.hpp"
 #include "timeline_mp4.hpp"
@@ -118,15 +119,12 @@ inline RecordingImport import_long_wav(const std::filesystem::path& project,cons
  }
  auto session=std::make_unique<sm::HybridProjectSession>();
  if(!sm::load_project_file(project,*session))return {};
- auto start=session->media_playback().duration_ms();
+ const auto target=recording_placement(session->media_timeline());
+ auto start=target.append_ms;
  std::uint64_t source_in=0,span=0;
  fs::path movie;
  if(placement!=AudioPlacement::Append){
-  // Clips are sorted by timeline position. Use the last video, even if
-  // there are later sound effects or subtitles.
-  const sm::MediaTimelineClip* video=nullptr;
-  for(const auto& item:session->media_timeline().clips())
-   if(item.kind==sm::MediaClipKind::Video)video=&item;
+  const auto* video=target.video;
   if(!video)return {};
   start=video->start_ms;source_in=video->source_in_ms;span=video->duration_ms;
   if(extract){
@@ -137,6 +135,13 @@ inline RecordingImport import_long_wav(const std::filesystem::path& project,cons
    if(movie.empty()||fs::file_size(movie,ec)>128ull*1024*1024||ec||
       !recording_hash(movie,digest,{control,0,0.05})||digest!=record->content_hash)return {};
   }
+ }
+ // The standalone tool bypasses the editor. Check the saved timeline and
+ // WAV header before staging, then validate the actual copy again below.
+ if(!extract){
+  audio::WavStreamDecoder header;
+  if(!header.open(input)||header.duration_ms()<=source_in||
+     !recording_fits(span?0:start,header.duration_ms()))return {};
  }
  std::uint64_t asset=1,clip=1;
  while(session->assets().find(asset))++asset;
@@ -172,6 +177,7 @@ inline RecordingImport import_long_wav(const std::filesystem::path& project,cons
     fs::file_size(audio_file,ec)!=bytes||ec)return {};
  std::string hash;
  if(!inspect_recording(audio_file,result.duration_ms,hash,{control,0.3,0.95}))return {};
+ if(!span&&!recording_fits(start,result.duration_ms))return {};
  if(result.duration_ms<=source_in)return {};
  if(span)result.duration_ms=(std::min)(span,result.duration_ms-source_in);
  // Past this point the job only publishes; it is no longer worth stopping.

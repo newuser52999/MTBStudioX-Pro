@@ -60,6 +60,27 @@ int main(){
  for(auto mode:{LongAudioMode::ImportMp4WithAudio,LongAudioMode::SyncWavToVideo,LongAudioMode::AppendRecording})
   assert(std::wstring(mode_title(mode)).size()>10);
 
+ // The last video starts at a trim exactly equal to the WAV length.
+ // The longest clip ends exactly one recording short of the timeline limit.
+ {
+  using namespace mtb::sim_make;
+  AssetCatalog assets;
+  assert(assets.add({1,EngineId::Fighting,AssetKind::Background,"Video","Media/v.mp4","v",AssetState::Imported}));
+  assert(assets.add({2,EngineId::Fighting,AssetKind::Audio,"Audio","Media/a.wav","a",AssetState::Imported}));
+  assert(timeline.add({1,1,1,MediaClipKind::Video,0,0,500,{}},assets));
+  assert(timeline.add({2,1,1,MediaClipKind::Video,500,1000,500,{}},assets));
+  assert(timeline.add({3,2,2,MediaClipKind::Audio,2000,0,86397000,{}},assets));
+  assert(timeline.add({4,2,2,MediaClipKind::Audio,3000,0,500,{}},assets));
+  assert(check(LongAudioMode::SyncWavToVideo,project,good,plenty).find(L"The WAV ends")==0);
+  assert(check(LongAudioMode::ImportMp4WithAudio,project,{},plenty).empty());
+  assert(timeline.trim(2,500,999,500,assets));
+  assert(check(LongAudioMode::SyncWavToVideo,project,good,plenty).empty());
+  assert(check(LongAudioMode::AppendRecording,project,good,plenty).empty());
+  assert(timeline.move(3,2001,assets));
+  assert(check(LongAudioMode::AppendRecording,project,good,plenty).find(L"Appending")==0);
+  assert(!recording_fits(1,~std::uint64_t{0}));
+ }
+
  // A job reports progress, finishes once, and goes idle.
  ImportJob job;
  std::wstring error;fs::path produced;

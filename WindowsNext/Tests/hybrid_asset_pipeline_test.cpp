@@ -9,6 +9,16 @@
 #include <sstream>
 #include <set>
 #include "../Source/AppShell/timeline_audio.hpp"
+static bool write_test_wav(const std::filesystem::path& path,unsigned frames){
+  namespace fs=std::filesystem;
+  fs::create_directories(path.parent_path());
+  std::ofstream out(path,std::ios::binary);
+  auto le=[&](unsigned v,int n=4){for(int i=0;i<n;++i)out.put(static_cast<char>(v>>(8*i)));};
+  out<<"RIFF";le(36+frames*2);out<<"WAVEfmt ";le(16);le(1,2);le(1,2);
+  le(8000);le(16000);le(2,2);le(16,2);out<<"data";le(frames*2);
+  for(unsigned i=0;i<frames;++i)le(8192,2);
+  out.close();return out.good();
+}
 static int check_wav_recovery(const std::filesystem::path& base){
  namespace fs=std::filesystem;
  using namespace mtb;
@@ -17,16 +27,7 @@ static int check_wav_recovery(const std::filesystem::path& base){
  const auto autosave=app::autosave_path(main);
  const auto good=folder/"full"/"take.wav",shorter=folder/"short"/"take.wav";
  const auto file=folder/"take.wav";
- auto write=[&](const fs::path& path,unsigned frames){
-  fs::create_directories(path.parent_path());
-  std::ofstream out(path,std::ios::binary);
-  auto le=[&](unsigned v,int n=4){for(int i=0;i<n;++i)out.put(static_cast<char>(v>>(8*i)));};
-  out<<"RIFF";le(36+frames*2);out<<"WAVEfmt ";le(16);le(1,2);le(1,2);
-  le(8000);le(16000);le(2,2);le(16,2);out<<"data";le(frames*2);
-  for(unsigned i=0;i<frames;++i)le(8192,2);
-  out.close();return out.good();
- };
- if(!write(good,8000)||!write(shorter,7992)||!write(file,8000))return 93;
+ if(!write_test_wav(good,8000)||!write_test_wav(shorter,7992)||!write_test_wav(file,8000))return 93;
  sim_make::ProjectSetup setup;setup.project_name="Recovery";
  setup.engine=sim_make::EngineId::Fighting;
  auto host=std::make_unique<hybrid::HybridEngine>();
@@ -39,7 +40,7 @@ static int check_wav_recovery(const std::filesystem::path& base){
     !sim_make::save_project_file(autosave,session,2)||
     !session.add_media_clip({2,1,1,sim_make::MediaClipKind::Audio,250,750,250,{}})||
     !sim_make::save_project_file(autosave,session,2)||!host->load_project_file(autosave))return 95;
- if(!write(file,7992))return 96;
+ if(!write_test_wav(file,7992))return 96;
  hybrid::ProjectIntegrityReport integrity;
  if(host->inspect_project_file_integrity(autosave,integrity)||integrity.issues.size()!=1||
     integrity.broken_timeline_clips.empty()||host->load_project_file(autosave))return 97;
@@ -58,15 +59,15 @@ static int check_wav_recovery(const std::filesystem::path& base){
  const auto dest=folder/"destination";
  const auto dest_project=dest/"music.mtbx";
  const auto dest_wav=dest/"take.wav";
- if(!write(dest_wav,8000))return 104;
+ if(!write_test_wav(dest_wav,8000))return 104;
  {std::fstream different(dest_wav,std::ios::binary|std::ios::in|std::ios::out);
   different.seekp(44);different.put('X');}
  if(host->save_project_file(dest_project)||fs::exists(dest_project))return 105;
  {std::ifstream original(dest_wav,std::ios::binary);original.seekg(44);if(original.get()!='X')return 106;}
  // A byte-identical WAV is reusable and needs no extra copy.
- if(!write(dest_wav,8000)||!host->save_project_file(dest_project))return 107;
- if(!write(file,7992)||host->save_project_file(folder/"bad-source"/"music.mtbx")||
-    fs::exists(folder/"bad-source"/"take.wav")||!write(file,8000))return 108;
+ if(!write_test_wav(dest_wav,8000)||!host->save_project_file(dest_project))return 107;
+ if(!write_test_wav(file,7992)||host->save_project_file(folder/"bad-source"/"music.mtbx")||
+    fs::exists(folder/"bad-source"/"take.wav")||!write_test_wav(file,8000))return 108;
  auto& clock=session.media_playback();
  app::TimelineAudio playback(host->audio_mixer());
  float sample=0;
@@ -206,7 +207,16 @@ static int check_video_import(const std::filesystem::path& folder){
   for(const auto& entry:std::filesystem::directory_iterator(folder))paths.insert(entry.path());
   return paths;
  };
+ // A trim at the very end of a WAV leaves no audio. The standalone
+ // importer should refuse it without copying even the first chunk.
+ const auto too_short=folder/"too-short.wav";
+ if(!write_test_wav(too_short,1600))return 110;
  const auto before_cancel=entries();
+ bool copied=false;
+ app::ImportControl probe;
+ probe.progress=[&](double value){if(value>0)copied=true;return true;};
+ if(!app::import_long_wav(project,too_short,Placement::AlignLastVideo,&probe).project.empty()||
+    copied||entries()!=before_cancel)return 111;
  double previous=0;
  bool cancelled=false,ordered=true;
  app::ImportControl control;

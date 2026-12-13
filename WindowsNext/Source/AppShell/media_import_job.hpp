@@ -2,7 +2,7 @@
 // Long imports run off the window's thread: the window starts one, polls it on
 // a timer for progress, and can stop it. Before a job starts, the common
 // reasons it would fail are checked here so the message can say which one.
-#include "../Core/media_timeline.hpp"
+#include "recording_placement.hpp"
 #include "../Core/wav_stream_decoder.hpp"
 #include <atomic>
 #include <filesystem>
@@ -35,9 +35,9 @@ inline ImportCheck check_long_audio(LongAudioMode mode,const std::filesystem::pa
  std::error_code ec;
  if(project.empty()||!project.is_absolute()||!fs::is_regular_file(project,ec)||ec)
   return {L"Save the project first. Long audio is added to a copy of the saved project."};
+ const auto target=recording_placement(timeline);
  if(mode!=LongAudioMode::AppendRecording){
-  bool video=false;
-  for(const auto& clip:timeline.clips())if(clip.kind==sim_make::MediaClipKind::Video)video=true;
+  const auto* video=target.video;
   if(!video)return {L"Put a video on the timeline first with Import MP4, then save the project."};
  }
  std::uint64_t needed=0;
@@ -55,6 +55,10 @@ inline ImportCheck check_long_audio(LongAudioMode mode,const std::filesystem::pa
    return {L"That WAV cannot be played on the timeline. Use mono or stereo PCM (8, 16, 24 or 32 bit) or 32-bit float, 8 to 192 kHz."};
   if(decoder.channels()<1||decoder.channels()>2)return {L"Only mono and stereo recordings are supported."};
   if(decoder.duration_ms()>86400000)return {L"Recordings longer than 24 hours are not supported."};
+  if(mode==LongAudioMode::AppendRecording&&!recording_fits(target.append_ms,decoder.duration_ms()))
+   return {L"Appending this recording would exceed the 24-hour timeline. Shorten the recording or the timeline first."};
+  if(mode==LongAudioMode::SyncWavToVideo&&decoder.duration_ms()<=target.video->source_in_ms)
+   return {L"The WAV ends before the first usable sample of the last video clip. Choose a longer recording or adjust the last video's trim."};
   needed=bytes;
  }else needed=128ull*1024*1024; // extraction writes up to the length of the video's sound
  // The copy is staged and then published beside the project, so room for it
