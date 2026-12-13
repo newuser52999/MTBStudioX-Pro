@@ -1,3 +1,4 @@
+#include "../Source/AppShell/autosave.hpp"
 #include "../Source/Core/hybrid_project_files.hpp"
 #include <filesystem>
 #include <fstream>
@@ -313,6 +314,18 @@ int main(){
  {std::ofstream corrupt_auto(cand_auto,std::ios::binary|std::ios::trunc);corrupt_auto<<"corrupt autosave";}
  if(!load_first_valid_project_file(candidates,recovered_session,&recovered_from)||
     recovered_session.setup().project_name!="v3"||recovered_from!=cand_auto_b1)return 102;
+ // The Recover autosave button must never silently load a manual save.
+ auto load_checkpoint=[&](const auto& path){return load_project_file(path,recovered_session);};
+ if(mtb::app::recover_autosave(cand_base,load_checkpoint)!=cand_auto_b1||
+    recovered_session.setup().project_name!="v3")return 120;
+ auto cand_auto_b2=cand_auto;cand_auto_b2+=".bak2";
+ if(!save_project_file(cand_auto_b2,s5,0))return 121;
+ {std::ofstream bad(cand_auto_b1,std::ios::trunc);bad<<"invalid";}
+ if(mtb::app::recover_autosave(cand_base,load_checkpoint)!=cand_auto_b2||
+    recovered_session.setup().project_name!="v5")return 122;
+ std::filesystem::remove(cand_auto_b2,ec);
+ if(!mtb::app::recover_autosave(cand_base,load_checkpoint).empty()||
+    recovered_session.setup().project_name!="v5")return 123;
  std::filesystem::remove(cand_auto,ec);std::filesystem::remove(cand_auto_b1,ec);ec.clear();
  if(!load_first_valid_project_file(candidates,recovered_session,&recovered_from)||
     recovered_session.setup().project_name!="v2"||recovered_from!=cand_base)return 103;

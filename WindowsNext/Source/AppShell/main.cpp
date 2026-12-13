@@ -6,6 +6,7 @@
 #include "../Core/input_providers.hpp"
 #include "../Core/controller_profiles.hpp"
 #include "../Core/fighting_stage_runtime.hpp"
+#include "autosave.hpp"
 #include "../Core/sim_make_engine_registry.hpp"
 #include "../Core/hybrid_project_session.hpp"
 #include "../Core/hybrid_engine.hpp"
@@ -786,8 +787,13 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   if(active_project_file.empty()){
    MessageBoxW(w,L"Save or load a project first so its autosave location is known.",L"Hybrid Engine",MB_OK|MB_ICONINFORMATION);return 0;
   }
-  auto recovery=active_project_file;recovery+=L".autosave.mtbx";
-  if(!hybrid_engine.load_project_file(recovery)){
+  if(hybrid_engine.asset_imports().busy()){
+   MessageBoxW(w,L"Wait for asset imports to finish before recovering an autosave.",L"Hybrid Engine",MB_OK|MB_ICONINFORMATION);return 0;
+  }
+  const auto recovery=mtb::app::recover_autosave(active_project_file,[](const auto& path){
+   return hybrid_engine.load_project_file(path);
+  });
+  if(recovery.empty()){
    MessageBoxW(w,L"No valid recovery checkpoint was found. The current project remains unchanged.",L"Hybrid Engine",MB_OK|MB_ICONWARNING);return 0;
   }
   hybrid_engine.set_project_asset_root(recovery.parent_path());
@@ -804,7 +810,11 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   }
   const wchar_t* names[]={L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"SIM MAKE"};
   SetWindowTextW(w,(std::wstring(L"MTBStudioX Pro - Hybrid Engine - ")+names[static_cast<unsigned>(setup.engine)]).c_str());
-  if(status_label)SetWindowTextW(status_label,preview_restored?L"Recovery restored with image preview. Save Project to promote it.":L"Recovery restored. No imported background image was available to preview.");
+  if(status_label){
+   const auto message=L"Restored "+recovery.filename().wstring()+
+    (preview_restored?L" with image preview.":L" without image preview.")+L" Use Save Project to keep it.";
+   SetWindowTextW(status_label,message.c_str());
+  }
   return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==161&&HIWORD(a)==BN_CLICKED){
@@ -1265,8 +1275,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_INPUT_DEVICE_CHANGE&&a==GIDC_REMOVAL){for(unsigned i=0;i<4;++i)if(custom_devices[i]==reinterpret_cast<HANDLE>(b)){custom_sessions[i].disconnect(custom_bridge);custom_devices[i]=nullptr;}return 0;}
  if(m==WM_TIMER&&a==4){
   if(!active_project_file.empty()&&hybrid_engine.project().open()){
-   auto recovery=active_project_file;recovery+=L".autosave.mtbx";
-   if(!hybrid_engine.save_project_file(recovery,2)&&status_label)
+   const auto recovery=mtb::app::autosave_path(active_project_file);
+   if(!hybrid_engine.save_project_file(recovery,mtb::app::autosave_backups)&&status_label)
     SetWindowTextW(status_label,L"Autosave checkpoint failed; the last project file and backups remain intact.");
   }
   return 0;
