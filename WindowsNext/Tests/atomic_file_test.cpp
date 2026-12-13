@@ -44,14 +44,29 @@ int main(){
  // A temporary left by an earlier crash does not stop the next save.
  {std::ofstream out(temporary);out<<"stale";}
  assert(mtb::app::save_atomically(target,writer("third"),rename_over));
- assert(read(target)=="third"&&!fs::exists(temporary));
+ assert(read(target)=="third"&&read(temporary)=="stale");
 
  // With a backup, the replaced file is kept.
  auto backup=target;backup+=".bak";
  assert(mtb::app::save_atomically_with_backup(target,writer("fourth"),rename_over));
  assert(read(target)=="fourth"&&read(backup)=="third");
  assert(!mtb::app::save_atomically_with_backup(target,writer("fifth"),[](const fs::path&,const fs::path&){return false;}));
- assert(read(target)=="fourth"&&read(backup)=="fourth"&&!fs::exists(temporary));
+ assert(read(target)=="fourth"&&read(backup)=="fourth"&&read(temporary)=="stale");
+
+ // A previous interrupted save may still be the only recoverable copy.
+ assert(writer("recover me")(temporary));
+ assert(mtb::app::save_atomically(target,writer("new"),rename_over));
+ assert(read(temporary)=="recover me"&&read(target)=="new");
+
+ // Interleaved saves must not write or remove each other's staging file.
+ assert(mtb::app::save_atomically(target,[&](const fs::path& outer){
+  if(!writer("outer")(outer))return false;
+  if(!mtb::app::save_atomically(target,writer("inner"),rename_over))return false;
+  return read(target)=="inner"&&read(outer)=="outer";
+ },rename_over));
+ assert(read(target)=="outer"&&read(temporary)=="recover me");
+ for(const auto& item:fs::directory_iterator(target.parent_path()))
+  assert(item.path()==target||item.path()==temporary||item.path()==backup);
 
  // An empty path is refused rather than writing ".tmp" in the working folder.
  assert(!mtb::app::save_atomically({},writer("x"),rename_over));

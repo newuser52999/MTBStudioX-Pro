@@ -59,3 +59,7 @@ A local two-thread simulated mixer run at 48 kHz with 480-frame callbacks and th
 ## Media audit after 4fc1cef
 
 The streaming WAV reader now rejects truncated files and duplicate data chunks. Non-finite float samples stop the stream before clamping. The timeline mixer rejects offsets that would wrap back to the beginning. Added regression cases in wav_stream_decoder_test and media_timeline_mixer_sink_test. The smaller stream buffer remains sensitive to producer delays. Check hardware playback with the default queue before changing latency settings.
+
+## Settings and panel integration through 4a6787e
+
+The atomic_file helper reserves a separate staging directory per save. It preserves existing .tmp files for manual recovery and skips occupied staging slots. The new policy supersedes the prior stale-file cleanup expectation. Tests cover overlapping writes and cleanup after errors. Both atomic_file_test and panel_layout_test passed locally with address and undefined behavior sanitizers. The panel arrangement model still needs visible UI verification.
