@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <iomanip>
 #include <sstream>
+#include <set>
 #include <utility>
 #include <vector>
 #ifdef _WIN32
@@ -186,6 +187,37 @@ inline bool read_journal(const std::filesystem::path& journal_path,JournalPhase&
  return true;
 }
 
+// The journal precedes the first rename. Each source exists initially and
+// each destination is either empty or vacated by an earlier move. Match the
+// observed slots before undoing anything, including for sparse backup sets.
+inline bool retain_completed_moves(const std::filesystem::path& target,std::vector<BackupMove>& moves) {
+ std::set<std::string> expected,slots,observed;
+ for(const auto& move:moves){
+  if(!expected.insert(move.from_suffix).second)return false;
+  slots.insert(move.from_suffix);
+  slots.insert(move.to_suffix);
+ }
+ for(const auto& suffix:slots){
+  bool exists=false;
+  if(!check_regular_file(suffixed_path(target,suffix),exists))return false;
+  if(exists)observed.insert(suffix);
+ }
+ std::size_t completed=0;
+ bool matched=false;
+ for(std::size_t i=0;;++i){
+  if(expected==observed){
+   if(matched)return false;
+   matched=true;
+   completed=i;
+  }
+  if(i==moves.size())break;
+  if(!expected.erase(moves[i].from_suffix)||!expected.insert(moves[i].to_suffix).second)return false;
+ }
+ if(!matched)return false;
+ moves.resize(completed);
+ return true;
+}
+
 inline bool undo_moves_checked(const std::filesystem::path& target,const std::vector<BackupMove>& executed,
                                std::vector<BackupMove>& remaining_out) {
  remaining_out.clear();
@@ -273,6 +305,7 @@ inline bool recover_interrupted_backups(const std::filesystem::path& target,unsi
    return remove_staging_file(journal_path);
   }
   std::vector<BackupMove> remaining;
+  if(!retain_completed_moves(target,moves))return false;
   if(!undo_moves_checked(target,moves,remaining)){
    write_journal(journal_path,JournalPhase::RollbackPending,remaining);
    return false;

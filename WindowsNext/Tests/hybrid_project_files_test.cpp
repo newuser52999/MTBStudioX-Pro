@@ -176,6 +176,33 @@ int main(){
  if(!save_project_file(sparse,s5,3)||!no_staging_files(sparse))return 57;
  if(!expect_project_name(sparse,"v5")||!expect_project_name(sp_b1,"v4")||!expect_project_name(sp_b2,"v3")||!expect_project_name(sp_b3,"v1"))return 58;
 
+ // Crash after journal publication or any rename, including sparse backup chains.
+ for(bool sparse:{false,true}){
+  for(unsigned completed=0;completed<=(sparse?2u:4u);++completed){
+   auto base=root/"Projects"/((sparse?"Sparse":"Full")+std::to_string(completed)+".mtbx");
+   auto slot=[&](const std::string& suffix){auto path=base;path+=suffix;return path;};
+   if(!save_project_file(base,s1)||!save_project_file(base,s2)||
+      !save_project_file(base,s3)||!save_project_file(base,s4))return 110;
+   if(sparse&&!std::filesystem::remove(slot(".bak2"),ec))return 111;
+   project_file_detail::BackupRotationTransaction rotation{base,3};
+   std::vector<project_file_detail::BackupMove> plan;
+   if(!rotation.plan_moves(plan)||plan.size()!=(sparse?2u:4u))return 112;
+   if(!std::filesystem::copy_file(base,slot(".bak.tmp"),ec)||
+      !std::filesystem::copy_file(base,slot(".tmp"),ec))return 113;
+   if(!project_file_detail::write_journal(slot(".bak.journal"),project_file_detail::JournalPhase::Rotating,plan))return 114;
+   for(unsigned i=0;i<completed;++i){
+    std::filesystem::rename(slot(plan[i].from_suffix),slot(plan[i].to_suffix),ec);
+    if(ec)return 115;
+   }
+   if(!recover_project_backups(base)||!recover_project_backups(base)||!no_staging_files(base))return 116;
+   if(!expect_project_name(base,"v4")||!expect_project_name(slot(".bak1"),"v3")||
+      !expect_project_name(slot(".bak3"),"v1"))return 117;
+   if(sparse?std::filesystem::exists(slot(".bak2")):!expect_project_name(slot(".bak2"),"v2"))return 118;
+   if(!save_project_file(base,s5)||!expect_project_name(base,"v5")||
+      !expect_project_name(slot(".bak1"),"v4")||!no_staging_files(base))return 119;
+  }
+ }
+
  // Interrupted backup recovery with a ROTATING journal (crash before replace_file).
  auto jrot=root/"Projects"/"JournalInterrupted.mtbx";
  auto jrot_b1=jrot;jrot_b1+=".bak1";
