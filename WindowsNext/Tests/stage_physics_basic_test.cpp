@@ -48,6 +48,14 @@ int main(){
     if(!bridge.resolve_character_motion(world,9,{0,7.9,1,2},{0,8.2,1,2},1.0/60.0,r)||!r.grounded||r.bounds.y!=8)return 19;
     if(!bridge.unregister_character(9))return 20;
 
+    // Sinking into a solid floor lands on it; it must not be treated as a wall.
+    stage::InteractiveStage solid;stage::InteractiveObject ground;
+    ground.visual.id=60;ground.visual.bounds={0,10,100,10};
+    if(!solid.add(ground)||!bridge.register_character({9,20,8,0,0}))return 21;
+    if(!bridge.resolve_character_motion(solid,9,{20,8,1,2},{20,8.3,1,2},1.0/60.0,r)||!r.grounded||r.bounds.x!=20||r.bounds.y!=8)return 22;
+    if(!bridge.resolve_character_motion(solid,9,{20,8,1,2},{20.1,8.3,1,2},1.0/60.0,r)||!r.grounded||r.bounds.x!=20.1||r.bounds.y!=8)return 23;
+    if(!bridge.unregister_character(9))return 24;
+
     // The provider rejects duplicates, unknown bodies and bad values.
     auto c=physics.callbacks();
     if(!c.add_body({7,0,0,1,0})||c.add_body({7,0,0,0,0})||c.add_body({0,0,0,0,0}))return 13;

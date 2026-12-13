@@ -119,7 +119,9 @@ public:
   if(!o.enabled||o.carrier||!o.visual.collidable||o.kind==ObjectKind::Pickup||o.kind==ObjectKind::Hazard||o.kind==ObjectKind::Platform)continue;
   if(o.kind==ObjectKind::Door&&stage.door_passable(o.visual.id))continue;
   const auto& b=o.visual.bounds;
-  const bool vertical_overlap=next.bounds.y<b.y+b.height&&b.y<next.bounds.y+next.bounds.height;
+  // Use the previous height: something the body only reaches by moving vertically
+  // is a floor or ceiling for the second pass, not a wall.
+  const bool vertical_overlap=previous.y<b.y+b.height&&b.y<previous.y+previous.height;
   if(!vertical_overlap)continue;
   if(dx>0&&previous.x+previous.width<=b.x&&next.bounds.x+next.bounds.width>b.x){
    next.bounds.x=b.x-next.bounds.width;next.hit_right=true;
