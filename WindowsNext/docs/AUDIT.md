@@ -68,8 +68,12 @@ The window also holds the shapes that move, the rigging steps and the project's
 character library: each character is a file in a `Characters` folder beside the
 project, saved under its own name, and any of them can be opened again.
 
-Still to come: the 3D preview with its front, side and back views, hair, outfit
-and material pickers, and the animation preview.
+It also dresses the character: a slot, a piece and its material, worn or taken
+off, with the hair colour; a full-body outfit replaces separate upper and lower
+pieces and the other way round.
+
+Still to come: the 3D preview with its front, side and back views, picking
+pieces from imported assets rather than by name, and the animation preview.
 
 ## Open: finished modules the application never reaches
 
