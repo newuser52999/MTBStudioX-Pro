@@ -9,6 +9,7 @@
 #include "autosave.hpp"
 #include "stage_play_window.hpp"
 #include "timeline_audio.hpp"
+#include "timeline_viewport.hpp"
 #include "../Core/sim_make_engine_registry.hpp"
 #include "../Core/hybrid_project_session.hpp"
 #include "../Core/hybrid_engine.hpp"
@@ -103,6 +104,8 @@ static HWND resolution_control=nullptr,width_control=nullptr,height_control=null
 static constexpr unsigned sizes[][2]={{1280,720},{1920,1080},{2560,1440},{3840,2160},{7680,4320},{10240,5760},{11520,6480}};
 static mtb::Dx12Viewport viewport;
 static mtb::sprites::ImagePreview gpu_preview;
+static mtb::sprites::ImagePreview timeline_preview; // timeline video and still clips
+static std::uint64_t shown_timeline_revision=0;
 static mtb::sprites::CharacterPreview character_preview;
 static mtb::sprites::Atlas preview_atlas, opponent_atlas;
 static bool opponent_loaded=false;
@@ -383,11 +386,42 @@ static bool load_timeline_clip(std::uint64_t id,mtb::audio::DecodedWav& decoded)
  if(!imported||imported.asset.metadata.channels>2)return false;
  decoded=std::move(imported.asset.decoded);return true;
 }
-static void update_timeline_audio(){
- static bool reported=false;
- const bool ok=timeline_audio.update(hybrid_project_session.media_timeline(),hybrid_project_session.media_playback(),load_timeline_clip);
- if(!ok&&!reported&&status_label)SetWindowTextW(status_label,L"Some timeline audio could not be played.");
- reported=!ok;
+// Decodes the pictures the timeline shows. Video needs a decoder adapter; until
+// one is linked in, video clips report failure and stills still play.
+struct AppMediaSource final:mtb::app::TimelineMediaSource {
+ bool load_image(std::uint64_t asset_id,mtb::RgbaImage& image)override{
+  const auto* asset=hybrid_project_session.assets().find(asset_id);
+  if(!asset||asset->state!=mtb::sim_make::AssetState::Imported||asset->kind==mtb::sim_make::AssetKind::Audio||active_project_file.empty())return false;
+  const auto path=active_project_file.parent_path()/std::filesystem::u8path(asset->relative_source);
+  MEMORYSTATUSEX memory{};memory.dwLength=sizeof(memory);
+  if(!GlobalMemoryStatusEx(&memory))return false;
+  const auto hr=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
+  if(FAILED(hr)&&hr!=RPC_E_CHANGED_MODE)return false;
+  bool ok=false;
+  {Microsoft::WRL::ComPtr<IWICImagingFactory> factory;
+   if(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory))))
+    ok=mtb::load_image_bounded(factory.Get(),path.c_str(),memory.ullAvailPhys,64ull*1024ull*1024ull,image);}
+  if(SUCCEEDED(hr))CoUninitialize();
+  return ok;
+ }
+};
+static AppMediaSource app_media_source;
+static mtb::app::TimelineViewport timeline_viewport(&app_media_source);
+static void update_timeline_media(){
+ static bool audio_reported=false,picture_reported=false;
+ auto& session=hybrid_project_session;
+ const bool audio_ok=timeline_audio.update(session.media_timeline(),session.media_playback(),load_timeline_clip);
+ const bool video_ok=session.media_video_sync().update(session.media_playback(),timeline_viewport);
+ const bool image_ok=session.media_image_sync().update(session.media_playback(),timeline_viewport);
+ if(!audio_ok&&!audio_reported&&status_label)SetWindowTextW(status_label,L"Some timeline audio could not be played.");
+ else if(!(video_ok&&image_ok)&&!picture_reported&&status_label)
+  SetWindowTextW(status_label,L"Some timeline pictures could not be shown. This build has no video decoder.");
+ audio_reported=!audio_ok;picture_reported=!(video_ok&&image_ok);
+ // Freeing the last picture is safe here: the viewport waits for the GPU at the
+ // end of every frame, so nothing is still reading the texture.
+ if(!timeline_viewport.showing()&&shown_timeline_revision!=timeline_viewport.revision()){
+  timeline_preview.reset();shown_timeline_revision=timeline_viewport.revision();
+ }
 }
 static void refresh_timeline(HWND w){
  const auto& clock=hybrid_project_session.media_playback();
@@ -429,7 +463,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  timeline_button(254,L"Seek (ms)",430,130);
  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,2255,540,22,w,reinterpret_cast<HMENU>(255),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,2280,540,65,w,reinterpret_cast<HMENU>(256),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Add selected audio to timeline",WS_CHILD|WS_VISIBLE,20,2350,270,24,w,reinterpret_cast<HMENU>(257),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Add selected asset to timeline",WS_CHILD|WS_VISIBLE,20,2350,270,24,w,reinterpret_cast<HMENU>(257),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Remove last timeline clip",WS_CHILD|WS_VISIBLE,300,2350,260,24,w,reinterpret_cast<HMENU>(258),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Shared project asset browser",WS_CHILD|WS_VISIBLE,20,1730,550,22,w,nullptr,nullptr,nullptr);
  CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,20,1755,195,24,w,reinterpret_cast<HMENU>(230),nullptr,nullptr);
@@ -872,7 +906,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     return 0;
    }
    sim_make_engines.select(setup.engine);
-   active_project_file.clear();recovered_unsaved=false;refresh_timeline(w);reset_stage_document();timeline_audio.reset();
+   active_project_file.clear();recovered_unsaved=false;refresh_timeline(w);reset_stage_document();timeline_audio.reset();timeline_viewport.clear();
    const wchar_t* names[]={L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"SIM MAKE"};
    const std::wstring title=L"MTBStudioX Pro - Hybrid Engine - "+std::wstring(names[selected]);
    SetWindowTextW(w,title.c_str());
@@ -910,7 +944,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   if(recovery.empty()){
    MessageBoxW(w,L"No valid recovery checkpoint was found. The current project remains unchanged.",L"Hybrid Engine",MB_OK|MB_ICONWARNING);return 0;
   }
-  recovered_unsaved=true;refresh_timeline(w);timeline_audio.reset();
+  recovered_unsaved=true;refresh_timeline(w);timeline_audio.reset();timeline_viewport.clear();
   hybrid_engine.set_project_asset_root(recovery.parent_path());
   const bool preview_restored=restore_project_image_preview();
   const bool stage_restored=adopt_project_stage();
@@ -956,7 +990,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
      MessageBoxW(w,L"No usable manual backup was found. The current project remains unchanged.",L"Hybrid Engine",MB_OK|MB_ICONERROR);return 0;
     }
    }
-   recovered_unsaved=!restored_backup.empty();refresh_timeline(w);timeline_audio.reset();
+   recovered_unsaved=!restored_backup.empty();refresh_timeline(w);timeline_audio.reset();timeline_viewport.clear();
    active_project_file=source;
    hybrid_engine.set_project_asset_root(source.parent_path());
    const bool preview_restored=restore_project_image_preview();
@@ -1445,7 +1479,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   }
   timeline_tick=GetTickCount64();
   refresh_timeline(w);
-  update_timeline_audio();
+  update_timeline_media();
   return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==257&&HIWORD(a)==BN_CLICKED){
@@ -1453,17 +1487,31 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   int selected=-1;
   const auto count=SendMessageW(list,LB_GETSELITEMS,1,reinterpret_cast<LPARAM>(&selected));
   const auto id=count==1?SendMessageW(list,LB_GETITEMDATA,selected,0):LB_ERR;
-  mtb::audio::DecodedWav decoded;
-  if(id==LB_ERR||!load_timeline_clip(static_cast<std::uint64_t>(id),decoded)||!decoded.format.channels||!decoded.format.sample_rate){
-   SetDlgItemTextW(w,235,L"Save the project, then select an imported audio asset.");return 0;
+  const auto* asset=id==LB_ERR?nullptr:hybrid_project_session.assets().find(static_cast<std::uint64_t>(id));
+  if(!asset||asset->state!=mtb::sim_make::AssetState::Imported||active_project_file.empty()){
+   SetDlgItemTextW(w,235,L"Save the project, then select one imported asset.");return 0;
   }
   const auto& timeline=hybrid_project_session.media_timeline();
   mtb::sim_make::MediaTimelineClip clip;
   clip.id=1;while(timeline.find(clip.id))++clip.id;
-  clip.track_id=1;clip.asset_id=static_cast<std::uint64_t>(id);clip.kind=mtb::sim_make::MediaClipKind::Audio;
+  clip.asset_id=static_cast<std::uint64_t>(id);
   clip.start_ms=hybrid_project_session.media_playback().duration_ms();
-  clip.duration_ms=(std::max<std::uint64_t>)(1,static_cast<std::uint64_t>(decoded.samples.size()/decoded.format.channels)*1000/decoded.format.sample_rate);
-  SetDlgItemTextW(w,235,hybrid_project_session.add_media_clip(clip)?L"Audio added to the end of the timeline. Save project.":L"The clip could not be added to the timeline.");
+  if(asset->kind==mtb::sim_make::AssetKind::Audio){
+   mtb::audio::DecodedWav decoded;
+   if(!load_timeline_clip(clip.asset_id,decoded)||!decoded.format.channels||!decoded.format.sample_rate){
+    SetDlgItemTextW(w,235,L"That audio asset could not be decoded.");return 0;
+   }
+   clip.track_id=1;clip.kind=mtb::sim_make::MediaClipKind::Audio;
+   clip.duration_ms=(std::max<std::uint64_t>)(1,static_cast<std::uint64_t>(decoded.samples.size()/decoded.format.channels)*1000/decoded.format.sample_rate);
+  }else{
+   // Stills hold the viewport for two seconds each.
+   mtb::RgbaImage preview;
+   if(!app_media_source.load_image(clip.asset_id,preview)){
+    SetDlgItemTextW(w,235,L"That image asset could not be decoded.");return 0;
+   }
+   clip.track_id=2;clip.kind=mtb::sim_make::MediaClipKind::Image;clip.duration_ms=2000;
+  }
+  SetDlgItemTextW(w,235,hybrid_project_session.add_media_clip(clip)?L"Added to the end of the timeline. Save project.":L"The clip could not be added to the timeline.");
   refresh_timeline(w);
   return 0;
  }
@@ -1474,7 +1522,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   if(!hybrid_project_session.remove_media_clip(last->id))return 0;
   auto& clock=hybrid_project_session.media_playback();
   if(clock.position_ms()>=clock.duration_ms())clock.stop();
-  update_timeline_audio();refresh_timeline(w);
+  update_timeline_media();refresh_timeline(w);
   SetDlgItemTextW(w,235,L"Last timeline clip removed. Save project.");
   return 0;
  }
@@ -1494,7 +1542,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     playhead.advance(now-timeline_tick);
     timeline_tick=now;
     refresh_timeline(w);
-    update_timeline_audio();
+    update_timeline_media();
    }
   }
   if(hybrid_engine.asset_imports().busy()){
@@ -1632,6 +1680,10 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  frame_ok=mtb::sprites::update_characters(fighters,animation_delta)&&character_preview.stage_frame(viewport,dx12,stage_background,stage_camera,stage_zoom,scene,fighters,bindings,preview_rect.right,preview_rect.bottom,monitoring,sparks);
  }
  else if(character_mode){frame_ok=mtb::sprites::update_characters(preview_characters,character_playing?animation_delta:0)&&character_preview.frame(viewport,dx12,character_scene,preview_characters,{{1,1,preview_atlas.width,preview_atlas.height}},preview_rect.right,preview_rect.bottom,monitoring);}
+  else if(timeline_viewport.showing()){
+   if(shown_timeline_revision!=timeline_viewport.revision()){timeline_preview.reset();shown_timeline_revision=timeline_viewport.revision();}
+   frame_ok=timeline_preview.frame(viewport,dx12,timeline_viewport.frame(),UINT(preview_rect.right),UINT(preview_rect.bottom),monitoring);
+  }
   else frame_ok=gpu_preview.frame(viewport,dx12,imported_image,UINT(preview_rect.right),UINT(preview_rect.bottom),monitoring);
   if(character_mode&&frame_ok&&!preview_characters.empty()){
    const auto frame=preview_atlas.frame_for(preview_characters.front().facing,preview_characters.front().binding.time_ms);
@@ -1738,7 +1790,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  resize_pipeline.stop();
  if(!recovered_unsaved&&!active_project_file.empty()&&(!sync_project_stage(active_project_file)||!hybrid_engine.save_project_file(active_project_file,mtb::app::project_backups)))
   MessageBoxW(w,L"Automatic project save failed. The last saved project and backups were left intact.",L"Hybrid Engine",MB_OK|MB_ICONWARNING);
- timeline_audio.reset();
+ timeline_audio.reset();timeline_viewport.clear();
   hybrid_engine.shutdown();
  try {auto p=config_path();if(!p.empty()){std::filesystem::create_directories(p.parent_path());auto tmp=p;tmp+=L".tmp";std::ofstream out(tmp);bool ok=mtb::settings::save(out,preferences);out.close();if(ok&&out)MoveFileExW(tmp.c_str(),p.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);}}catch(...){}
  PostQuitMessage(0);return 0;}return DefWindowProcW(w,m,a,b);

@@ -8,8 +8,8 @@
 #include <vector>
 #include <utility>
 #include <cstdint>
+#include "rgba_image.hpp"
 namespace mtb {
-struct RgbaImage {unsigned width=0,height=0;std::vector<std::uint8_t> pixels;};
 inline bool load_image(IWICImagingFactory* factory,const wchar_t* path,RgbaImage& result){
  if(!factory||!path||!*path)return false;
  try{

@@ -50,3 +50,21 @@ Behaviour changes to check by hand on Windows:
 `stage_editor_document_test` saves a project, reopens it, recovers an autosave and moves
 the project folder, checking layer positions, visibility, camera and zoom each time.
 It is registered in CMake and in the smoke workflow.
+
+## Timeline pictures in the viewport
+
+`Source/AppShell/timeline_viewport.hpp` shows timeline video and still clips in the
+viewport. It implements both `MediaVideoSink` and `MediaImageSink`, so a video clip
+takes the viewport over a still and the lowest clip id wins between clips of a kind.
+The renderer redraws when `revision()` changes; `drift_ms()` reports timeline time
+minus the shown frame's own time for alignment checks.
+
+`TimelineMediaSource` is the seam for decoding. The application implements
+`load_image` with WIC. **The video methods are still unimplemented**: a decoder
+adapter should implement `open_video`, `seek_video`, `video_frame` and `close_video`
+on that interface (or a class deriving from it), and the application will present
+its frames without further changes. Until then video clips report failure and the
+status bar says the build has no video decoder.
+
+`mtb::RgbaImage` now lives in `Source/Core/rgba_image.hpp`, which `image_wic.hpp`
+includes, so code that only moves pictures around does not pull in Windows headers.
