@@ -29,6 +29,13 @@ public:
         if (!finishers_.advance(seconds)) return false;
         return effects_.advance(seconds);
     }
+    // One fixed simulation step: age finishers and effects, then trigger on overlap.
+    bool step(double seconds,const mtb::scene2d::Bounds& first,const mtb::scene2d::Bounds& second) {
+        if (!advance_stage(seconds)) return false;
+        actor_entered(first);
+        actor_entered(second);
+        return true;
+    }
 };
 
 } // namespace mtb::fighting

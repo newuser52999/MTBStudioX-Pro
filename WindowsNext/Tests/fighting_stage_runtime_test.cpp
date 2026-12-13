@@ -12,5 +12,11 @@ int main() {
     for (unsigned i=0;i<4;++i) if (!runtime.advance_stage(.25)) return 8;
     if (!runtime.actor_entered({0,0,10,10})) return 9;
     if (runtime.match().roster().round().team_size()!=3 || runtime.match().roster().round().active(2)!=0) return 10;
+    FightingStageRuntime stepped;
+    if (!stepped.step(.01,{0,0,10,10},{20,0,10,10}) || stepped.effects().size()!=0) return 11;
+    if (!stepped.add_finisher(mtb::stage::FinisherKind::Lava,25,5,1,1)) return 12;
+    if (!stepped.step(.01,{0,0,10,10},{20,0,10,10})) return 13;
+    if (!stepped.finishers().active(1) || stepped.effects().size()!=16) return 14;
+    if (stepped.step(.5,{0,0,10,10},{20,0,10,10})) return 15;
     return 0;
 }
