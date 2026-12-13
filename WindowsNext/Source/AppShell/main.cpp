@@ -135,6 +135,34 @@ static mtb::sim_make::HybridProjectSession& hybrid_project_session=hybrid_engine
 static HWND sim_make_engine_control=nullptr;
 static HWND project_name_control=nullptr;
 static std::filesystem::path active_project_file;
+static bool restore_project_image_preview(){
+ if(active_project_file.empty()||!hybrid_project_session.open())return false;
+ MEMORYSTATUSEX memory{};memory.dwLength=sizeof(memory);
+ if(!GlobalMemoryStatusEx(&memory))return false;
+ const auto hr=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
+ if(FAILED(hr)&&hr!=RPC_E_CHANGED_MODE)return false;
+ bool restored=false;
+ {
+  Microsoft::WRL::ComPtr<IWICImagingFactory> factory;
+  if(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory)))){
+   for(const auto& asset:hybrid_project_session.assets().records()){
+    if(asset.state!=mtb::sim_make::AssetState::Imported||asset.kind!=mtb::sim_make::AssetKind::Background)continue;
+    const auto path=active_project_file.parent_path()/std::filesystem::u8path(asset.relative_source);
+    auto ext=path.extension().wstring();
+    std::transform(ext.begin(),ext.end(),ext.begin(),[](wchar_t c){return c>=L'A'&&c<=L'Z'?c+32:c;});
+    if(ext!=L".png"&&ext!=L".jpg"&&ext!=L".jpeg"&&ext!=L".bmp"&&ext!=L".tif"&&ext!=L".tiff")continue;
+    mtb::RgbaImage decoded;
+    if(!mtb::load_image_bounded(factory.Get(),path.c_str(),memory.ullAvailPhys,imported_image.pixels.size()+resized_image.pixels.size(),decoded))continue;
+    imported_image=std::move(decoded);resized_image={};processed_thumb={};make_thumb(imported_image,original_thumb);
+    restored=true;break;
+   }
+  }
+ }
+ if(SUCCEEDED(hr))CoUninitialize();
+ if(restored&&image_preview)InvalidateRect(image_preview,nullptr,TRUE);
+ return restored;
+}
+
 #include <string>
 #include <chrono>
 #include "../Core/frame_history.hpp"
@@ -642,6 +670,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    MessageBoxW(w,L"No valid recovery checkpoint was found. The current project remains unchanged.",L"Hybrid Engine",MB_OK|MB_ICONWARNING);return 0;
   }
   hybrid_engine.set_project_asset_root(recovery.parent_path());
+  const bool preview_restored=restore_project_image_preview();
   const auto& setup=hybrid_engine.project().setup();
   sim_make_engines.select(setup.engine);
   SendMessageW(sim_make_engine_control,CB_SETCURSEL,static_cast<int>(setup.engine),0);
@@ -654,7 +683,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   }
   const wchar_t* names[]={L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"SIM MAKE"};
   SetWindowTextW(w,(std::wstring(L"MTBStudioX Pro - Hybrid Engine - ")+names[static_cast<unsigned>(setup.engine)]).c_str());
-  if(status_label)SetWindowTextW(status_label,L"Recovery checkpoint restored. Save Project to promote it to the main project file.");
+  if(status_label)SetWindowTextW(status_label,preview_restored?L"Recovery restored with image preview. Save Project to promote it.":L"Recovery restored. No imported background image was available to preview.");
   return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==161&&HIWORD(a)==BN_CLICKED){
@@ -670,6 +699,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    }
    active_project_file=source;
    hybrid_engine.set_project_asset_root(source.parent_path());
+   const bool preview_restored=restore_project_image_preview();
    const auto& setup=hybrid_engine.project().setup();
    sim_make_engines.select(setup.engine);
    SendMessageW(sim_make_engine_control,CB_SETCURSEL,static_cast<int>(setup.engine),0);
@@ -682,7 +712,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    }
    const wchar_t* names[]={L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"SIM MAKE"};
    SetWindowTextW(w,(std::wstring(L"MTBStudioX Pro - Hybrid Engine - ")+names[static_cast<unsigned>(setup.engine)]).c_str());
-   if(status_label)SetWindowTextW(status_label,L"Project loaded successfully.");
+   if(status_label)SetWindowTextW(status_label,preview_restored?L"Project loaded. Imported image preview restored.":L"Project loaded. No imported background image was available to preview.");
    return 0;
   }
   if(m==WM_COMMAND&&LOWORD(a)==171&&HIWORD(a)==BN_CLICKED){
