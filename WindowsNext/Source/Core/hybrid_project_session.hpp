@@ -35,8 +35,7 @@ class HybridProjectSession {
  CharacterModelImport character_import_;
  std::vector<mtb::sprites::CharacterAnimation> character_animations_;
  std::unordered_map<std::uint64_t,mtb::characters::Skeleton> character_skeletons_;
- MediaTimeline media_timeline_;
- MediaTimelinePlayback media_playback_{&media_timeline_};
+ ProjectTimeline media_;
  MediaTimelineAudioSync media_audio_sync_;
  MediaTimelineVideoSync media_video_sync_;
  MediaTimelineSubtitleSync media_subtitle_sync_;
@@ -60,31 +59,31 @@ public:
  AudioBindingCatalog& audio_bindings(){return audio_bindings_;}
  const AudioBindingCatalog& audio_bindings()const{return audio_bindings_;}
  AssetBrowserPage search_assets(const AssetBrowserQuery& query)const{return asset_browser_.search(assets_,query);}
- MediaTimeline& media_timeline(){return media_timeline_;}
- const MediaTimeline& media_timeline()const{return media_timeline_;}
- MediaTimelinePlayback& media_playback(){return media_playback_;}
- const MediaTimelinePlayback& media_playback()const{return media_playback_;}
+ MediaTimeline& media_timeline(){return media_.clips;}
+ const MediaTimeline& media_timeline()const{return media_.clips;}
+ MediaTimelinePlayback& media_playback(){return media_.clock;}
+ const MediaTimelinePlayback& media_playback()const{return media_.clock;}
  MediaTimelineAudioSync& media_audio_sync(){return media_audio_sync_;}
  const MediaTimelineAudioSync& media_audio_sync()const{return media_audio_sync_;}
- bool update_media_audio(MediaAudioSink& sink){return open_&&media_audio_sync_.update(media_playback_,sink);}
+ bool update_media_audio(MediaAudioSink& sink){return open_&&media_audio_sync_.update(media_.clock,sink);}
  std::unique_ptr<mtb::audio::MediaTimelineMixerSink> make_media_audio_sink(mtb::audio::AudioMixer& mixer,mtb::audio::MediaAudioClipResolver resolver,mtb::audio::AudioBus bus=mtb::audio::AudioBus::Music,float gain=1.0f){if(!open_)return {};return std::unique_ptr<mtb::audio::MediaTimelineMixerSink>(new mtb::audio::MediaTimelineMixerSink(mixer,std::move(resolver),bus,gain));}
  bool generate_audio_waveform(mtb::audio::AudioClipView clip,std::size_t buckets,std::vector<mtb::audio::WaveformPeak>& output)const{return open_&&mtb::audio::AudioWaveform::generate(clip,buckets,output);}
  bool import_image_preview(IWICImagingFactory* factory,const wchar_t* path,std::uint64_t available_bytes,mtb::RgbaImage& output,std::uint64_t retained_bytes=0)const{if(!open_)return false;mtb::RgbaImage decoded;if(!mtb::load_image_bounded(factory,path,available_bytes,retained_bytes,decoded))return false;output=std::move(decoded);return true;}
  bool export_image_png(IWICImagingFactory* factory,const wchar_t* path,const mtb::RgbaImage& image)const{return open_&&mtb::save_png(factory,path,image);}
  MediaTimelineVideoSync& media_video_sync(){return media_video_sync_;}
  const MediaTimelineVideoSync& media_video_sync()const{return media_video_sync_;}
- bool update_media_video(MediaVideoSink& sink){return open_&&media_video_sync_.update(media_playback_,sink);}
+ bool update_media_video(MediaVideoSink& sink){return open_&&media_video_sync_.update(media_.clock,sink);}
  MediaTimelineSubtitleSync& media_subtitle_sync(){return media_subtitle_sync_;}
  const MediaTimelineSubtitleSync& media_subtitle_sync()const{return media_subtitle_sync_;}
- bool update_media_subtitles(MediaSubtitleSink& sink){return open_&&media_subtitle_sync_.update(media_playback_,sink);}
+ bool update_media_subtitles(MediaSubtitleSink& sink){return open_&&media_subtitle_sync_.update(media_.clock,sink);}
  MediaTimelineImageSync& media_image_sync(){return media_image_sync_;}
  const MediaTimelineImageSync& media_image_sync()const{return media_image_sync_;}
- bool update_media_images(MediaImageSink& sink){return open_&&media_image_sync_.update(media_playback_,sink);}
- bool add_media_clip(const MediaTimelineClip& clip){return open_&&media_timeline_.add(clip,assets_);}
- bool move_media_clip(std::uint64_t id,std::uint64_t start_ms){return open_&&media_timeline_.move(id,start_ms,assets_);}
- bool trim_media_clip(std::uint64_t id,std::uint64_t start_ms,std::uint64_t source_in_ms,std::uint64_t duration_ms){return open_&&media_timeline_.trim(id,start_ms,source_in_ms,duration_ms,assets_);}
- bool split_media_clip(std::uint64_t id,std::uint64_t split_at_ms,std::uint64_t right_clip_id){return open_&&media_timeline_.split(id,split_at_ms,right_clip_id,assets_);}
- bool remove_media_clip(std::uint64_t id){return open_&&media_timeline_.remove(id);}
+ bool update_media_images(MediaImageSink& sink){return open_&&media_image_sync_.update(media_.clock,sink);}
+ bool add_media_clip(const MediaTimelineClip& clip){return open_&&media_.clips.add(clip,assets_);}
+ bool move_media_clip(std::uint64_t id,std::uint64_t start_ms){return open_&&media_.clips.move(id,start_ms,assets_);}
+ bool trim_media_clip(std::uint64_t id,std::uint64_t start_ms,std::uint64_t source_in_ms,std::uint64_t duration_ms){return open_&&media_.clips.trim(id,start_ms,source_in_ms,duration_ms,assets_);}
+ bool split_media_clip(std::uint64_t id,std::uint64_t split_at_ms,std::uint64_t right_clip_id){return open_&&media_.clips.split(id,split_at_ms,right_clip_id,assets_);}
+ bool remove_media_clip(std::uint64_t id){return open_&&media_.clips.remove(id);}
  const mtb::stage::StageConfig& stage_config()const{return stage_config_;}
  bool restore_stage_config(const mtb::stage::StageConfig& config){if(!open_||!mtb::stage::valid_config(config))return false;stage_config_=config;return true;}
  mtb::stage::StageEditorRuntimeBridge& stage_runtime(){return stage_runtime_;}
@@ -107,8 +106,8 @@ public:
   character_skeletons_.clear();
   stored_character_animations_.clear();
   audio_bindings_=AudioBindingCatalog{};
-  media_timeline_=MediaTimeline{};
-  media_playback_.bind(&media_timeline_);
+  media_.clips=MediaTimeline{};
+  media_.clock.bind(&media_.clips);
   stage_config_=mtb::stage::StageConfig{};
   stage_runtime_.clear();
   ai_=AiPolicy{};

@@ -60,6 +60,9 @@ int main(){
  std::stringstream v3("MTBHYBRID 3\n\"V3 project\" 3 0 0 1 0 1\n1\n10 3 2 \"Intro\" \"Video/intro.mp4\" \"h\" 1\n0 0 0 0 0\n0\n1\n100 1 0 10 0 0 500 \"\"\n");
  HybridProjectSession v3_loaded;
  if(!load_project(v3,v3_loaded)||v3_loaded.media_timeline().size()!=1||v3_loaded.media_timeline().clips()[0].id!=100)return 26;
+ auto& loaded_clock=v3_loaded.media_playback();
+ if(loaded_clock.timeline()!=&v3_loaded.media_timeline()||loaded_clock.duration_ms()!=500||
+    !loaded_clock.play()||!loaded_clock.seek(125)||loaded_clock.active_clips().size()!=1)return 41;
  std::stringstream v0("MTBHYBRID 0\n\"Bad ver\" 0 2 1 1 0 1\n0\n0 0 0 0 0\n");
  std::stringstream v7("MTBHYBRID 7\n\"Future ver\" 0 2 1 1 0 1\n0\n0 0 0 0 0\n");
  if(load_project(v0,preserved)||load_project(v7,preserved)||preserved.setup().project_name!="Keep this")return 27;

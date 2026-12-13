@@ -3,11 +3,13 @@
 #include <algorithm>
 #include <cstdint>
 #include <vector>
+#include <utility>
 
 namespace mtb::sim_make {
 // Deterministic millisecond timeline clock. The UI and playback backends can
 // sample one clock so video, audio and subtitles share the same playhead.
 class MediaTimelinePlayback {
+ friend struct ProjectTimeline;
  const MediaTimeline* timeline_=nullptr;
  std::uint64_t position_ms_=0;
  bool playing_=false;
@@ -35,7 +37,7 @@ public:
  void advance(std::uint64_t elapsed_ms){
   if(!playing_||!timeline_)return;
   const auto duration=duration_ms();
-  if(elapsed_ms>=duration-position_ms_){position_ms_=duration;playing_=false;}
+  if(position_ms_>=duration||elapsed_ms>=duration-position_ms_){position_ms_=duration;playing_=false;}
   else position_ms_+=elapsed_ms;
  }
  std::vector<const MediaTimelineClip*> active_clips()const{
@@ -44,6 +46,32 @@ public:
   for(const auto& clip:timeline_->clips())
    if(position_ms_>=clip.start_ms&&position_ms_<clip.end_ms())result.push_back(&clip);
   return result;
+ }
+};
+
+// A project owns both objects. Preserve playhead state across session transfers
+// without retaining the source session's timeline address.
+struct ProjectTimeline {
+ MediaTimeline clips;
+ MediaTimelinePlayback clock{&clips};
+ ProjectTimeline()=default;
+ ProjectTimeline(const ProjectTimeline& other):clips(other.clips),clock(other.clock){clock.timeline_=&clips;}
+ ProjectTimeline(ProjectTimeline&& other) noexcept:clips(std::move(other.clips)),clock(other.clock){
+  clock.timeline_=&clips;
+  other.clock.bind(&other.clips);
+ }
+ ProjectTimeline& operator=(const ProjectTimeline& other){
+  if(this!=&other){clips=other.clips;clock=other.clock;clock.timeline_=&clips;}
+  return *this;
+ }
+ ProjectTimeline& operator=(ProjectTimeline&& other) noexcept{
+  if(this!=&other){
+   clips=std::move(other.clips);
+   clock=other.clock;
+   clock.timeline_=&clips;
+   other.clock.bind(&other.clips);
+  }
+  return *this;
  }
 };
 } // namespace mtb::sim_make
