@@ -37,7 +37,15 @@ inline void draw(HDC dc){
         const double x=b.x-camera;
         switch(o.kind){
             case ObjectKind::Static: fill(dc,x,b.y,b.width,b.height,RGB(92,98,120)); break;
-            case ObjectKind::Platform: fill(dc,x,b.y,b.width,b.height,RGB(150,112,72)); break;
+            case ObjectKind::Platform:
+                // A lift shows the path it travels along.
+                if(o.speed>0){
+                    const double sx=(std::min)(o.start_x,o.end_x)-camera,sy=(std::min)(o.start_y,o.end_y);
+                    const double ex=(std::max)(o.start_x,o.end_x)+b.width-camera,ey=(std::max)(o.start_y,o.end_y)+b.height;
+                    fill(dc,sx,sy+(ey-sy)*.5-1,ex-sx,2,RGB(70,74,92));
+                }
+                fill(dc,x,b.y,b.width,b.height,o.speed>0?RGB(176,132,86):RGB(150,112,72));
+                break;
             case ObjectKind::Destructible: fill(dc,x,b.y,b.width,b.height,o.health<50?RGB(150,90,50):RGB(190,130,60)); break;
             case ObjectKind::Door:{
                 // The door slides up out of the way as it opens.

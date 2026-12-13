@@ -107,8 +107,39 @@ int main(){
         CHECK(36,!game.load({},{})&&game.reset()&&frames(game,30)&&game.player().grounded);
     }
 
+    // A moving platform carries whoever is standing on it.
+    {
+        using mtb::stage::InteractiveObject;
+        using mtb::stage::ObjectKind;
+        mtb::stage::InteractiveStage stage;
+        auto piece=[&](std::uint64_t id,ObjectKind kind,double x,double y,double w,double h){
+            InteractiveObject object;
+            object.visual.id=id;object.visual.bounds={x,y,w,h};object.kind=kind;
+            return stage.add(object);
+        };
+        bool built=piece(1,ObjectKind::Static,0,300,1000,40);
+        built=built&&piece(2,ObjectKind::Platform,200,240,160,12);
+        CHECK(37,built);
+        CHECK(38,stage.configure_platform(2,200,240,600,240,60,true)); // a lift that returns
+        mtb::stage::StageCheckpointSystem points;
+        CHECK(39,points.add(1,210,192)&&points.activate(1)); // standing on the lift
+        CHECK(40,game.load(stage,points)&&frames(game,30));
+        CHECK(41,game.player().grounded&&game.carrier()==2);
+
+        // Standing still, the player travels exactly as far as the lift does.
+        const double boarded=game.player().x,from=game.stage().find(2)->visual.bounds.x;
+        CHECK(42,frames(game,60)&&game.player().grounded&&game.carrier()==2);
+        const double carried=game.player().x-boarded,travelled=game.stage().find(2)->visual.bounds.x-from;
+        CHECK(43,travelled>40&&carried>travelled-1&&carried<travelled+1);
+
+        // Jumping off ends the ride, and the ground below does not move.
+        CHECK(44,jump(game,0)&&game.carrier()==0&&game.player().y>240);
+        const double standing=game.player().x;
+        CHECK(45,frames(game,60)&&game.player().x==standing&&game.carrier()==0);
+    }
+
     // A ledge is passed through from below and landed on from above.
-    CHECK(37,run_to(game,200)&&frames(game,30)&&game.player().grounded&&game.player().y>260);
-    CHECK(38,jump(game,0)&&game.player().y<210&&game.player().y>195&&game.player().grounded);
+    CHECK(46,game.reset()&&run_to(game,200)&&frames(game,30)&&game.player().grounded&&game.player().y>260);
+    CHECK(47,jump(game,0)&&game.player().y<210&&game.player().y>195&&game.player().grounded);
     return 0;
 }

@@ -531,125 +531,125 @@ static void refresh_timeline(HWND w){
 
 static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  static int scroll_y=0;
- if(m==WM_SIZE){RECT rc{};GetClientRect(w,&rc);SCROLLINFO si{sizeof(si),SIF_RANGE|SIF_PAGE|SIF_POS,0,2900,static_cast<UINT>((std::max)(0L,rc.bottom)),scroll_y,0};SetScrollInfo(w,SB_VERT,&si,TRUE);si.fMask=SIF_POS;GetScrollInfo(w,SB_VERT,&si);if(si.nPos!=scroll_y){ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;}return 0;}
+ if(m==WM_SIZE){RECT rc{};GetClientRect(w,&rc);SCROLLINFO si{sizeof(si),SIF_RANGE|SIF_PAGE|SIF_POS,0,3000,static_cast<UINT>((std::max)(0L,rc.bottom)),scroll_y,0};SetScrollInfo(w,SB_VERT,&si,TRUE);si.fMask=SIF_POS;GetScrollInfo(w,SB_VERT,&si);if(si.nPos!=scroll_y){ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;}return 0;}
  if(m==WM_VSCROLL&&b==0){SCROLLINFO si{sizeof(si),SIF_ALL};if(!GetScrollInfo(w,SB_VERT,&si))return 0;int pos=scroll_y;switch(LOWORD(a)){case SB_LINEUP:pos-=30;break;case SB_LINEDOWN:pos+=30;break;case SB_PAGEUP:pos-=int(si.nPage);break;case SB_PAGEDOWN:pos+=int(si.nPage);break;case SB_THUMBTRACK:case SB_THUMBPOSITION:pos=si.nTrackPos;break;case SB_TOP:pos=0;break;case SB_BOTTOM:pos=si.nMax;break;default:return 0;}si.fMask=SIF_POS;si.nPos=pos;SetScrollInfo(w,SB_VERT,&si,TRUE);GetScrollInfo(w,SB_VERT,&si);ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;return 0;}
  if(m==WM_MOUSEWHEEL){int delta=GET_WHEEL_DELTA_WPARAM(a);for(int i=0;i<std::abs(delta)/WHEEL_DELTA;++i)SendMessageW(w,WM_VSCROLL,delta>0?SB_LINEUP:SB_LINEDOWN,0);return 0;}
 
  if(m==WM_CREATE){
- CreateWindowW(L"STATIC",L"Timeline preview (audio, timing and subtitles)",WS_CHILD|WS_VISIBLE,20,2190,540,22,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Timeline preview (audio, timing and subtitles)",WS_CHILD|WS_VISIBLE,20,2340,540,22,w,nullptr,nullptr,nullptr);
  const auto timeline_button=[w](int id,const wchar_t* label,int x,int width){
-  CreateWindowW(L"BUTTON",label,WS_CHILD|WS_VISIBLE|WS_TABSTOP,x,2220,width,26,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),nullptr,nullptr);
+  CreateWindowW(L"BUTTON",label,WS_CHILD|WS_VISIBLE|WS_TABSTOP,x,2370,width,26,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),nullptr,nullptr);
  };
  timeline_button(250,L"Play",20,80);
  timeline_button(251,L"Pause",105,80);
  timeline_button(252,L"Stop",190,80);
- CreateWindowW(L"EDIT",L"0",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,290,2220,130,26,w,reinterpret_cast<HMENU>(253),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"0",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,290,2370,130,26,w,reinterpret_cast<HMENU>(253),nullptr,nullptr);
  timeline_button(254,L"Seek (ms)",430,130);
- CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,2255,540,22,w,reinterpret_cast<HMENU>(255),nullptr,nullptr);
- CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,2280,540,65,w,reinterpret_cast<HMENU>(256),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Add selected asset to timeline",WS_CHILD|WS_VISIBLE,20,2350,270,24,w,reinterpret_cast<HMENU>(257),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Remove last timeline clip",WS_CHILD|WS_VISIBLE,300,2350,260,24,w,reinterpret_cast<HMENU>(258),nullptr,nullptr);
- CreateWindowW(L"STATIC",L"Stage layers in this project",WS_CHILD|WS_VISIBLE,20,2385,540,22,w,nullptr,nullptr,nullptr);
- CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|WS_HSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,2410,540,90,w,reinterpret_cast<HMENU>(270),nullptr,nullptr);
- CreateWindowW(L"STATIC",L"Stage objects: kind, x, y, width, height",WS_CHILD|WS_VISIBLE,20,2510,540,22,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,2405,540,22,w,reinterpret_cast<HMENU>(255),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,2430,540,65,w,reinterpret_cast<HMENU>(256),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Add selected asset to timeline",WS_CHILD|WS_VISIBLE,20,2500,270,24,w,reinterpret_cast<HMENU>(257),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Remove last timeline clip",WS_CHILD|WS_VISIBLE,300,2500,260,24,w,reinterpret_cast<HMENU>(258),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Stage layers in this project",WS_CHILD|WS_VISIBLE,20,2535,540,22,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|WS_HSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,2560,540,90,w,reinterpret_cast<HMENU>(270),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Stage objects: kind, x, y, width, height",WS_CHILD|WS_VISIBLE,20,2660,540,22,w,nullptr,nullptr,nullptr);
  {
-  const auto kinds=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,2535,120,220,w,reinterpret_cast<HMENU>(261),nullptr,nullptr);
+  const auto kinds=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,2685,120,220,w,reinterpret_cast<HMENU>(261),nullptr,nullptr);
   for(auto label:{L"Ground",L"Pickup",L"Breakable",L"Platform",L"Door",L"Hazard"})SendMessageW(kinds,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
   SendMessageW(kinds,CB_SETCURSEL,0,0);
  }
- CreateWindowW(L"EDIT",L"0",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP,150,2535,90,24,w,reinterpret_cast<HMENU>(262),nullptr,nullptr);
- CreateWindowW(L"EDIT",L"300",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP,250,2535,90,24,w,reinterpret_cast<HMENU>(263),nullptr,nullptr);
- CreateWindowW(L"EDIT",L"200",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,350,2535,90,24,w,reinterpret_cast<HMENU>(264),nullptr,nullptr);
- CreateWindowW(L"EDIT",L"40",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,450,2535,90,24,w,reinterpret_cast<HMENU>(265),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Add object",WS_CHILD|WS_VISIBLE,20,2565,170,24,w,reinterpret_cast<HMENU>(266),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Remove selected",WS_CHILD|WS_VISIBLE,200,2565,170,24,w,reinterpret_cast<HMENU>(267),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Add start point",WS_CHILD|WS_VISIBLE,380,2565,180,24,w,reinterpret_cast<HMENU>(268),nullptr,nullptr);
- CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,20,2700,90,24,w,reinterpret_cast<HMENU>(273),nullptr,nullptr);
- CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,120,2704,260,22,w,reinterpret_cast<HMENU>(274),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Save changes to selected",WS_CHILD|WS_VISIBLE,20,2730,220,24,w,reinterpret_cast<HMENU>(271),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Clear whole stage",WS_CHILD|WS_VISIBLE,250,2730,180,24,w,reinterpret_cast<HMENU>(272),nullptr,nullptr);
- CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,2765,540,40,w,reinterpret_cast<HMENU>(275),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"0",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP,150,2685,90,24,w,reinterpret_cast<HMENU>(262),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"300",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP,250,2685,90,24,w,reinterpret_cast<HMENU>(263),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"200",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,350,2685,90,24,w,reinterpret_cast<HMENU>(264),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"40",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,450,2685,90,24,w,reinterpret_cast<HMENU>(265),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Add object",WS_CHILD|WS_VISIBLE,20,2715,170,24,w,reinterpret_cast<HMENU>(266),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Remove selected",WS_CHILD|WS_VISIBLE,200,2715,170,24,w,reinterpret_cast<HMENU>(267),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Add start point",WS_CHILD|WS_VISIBLE,380,2715,180,24,w,reinterpret_cast<HMENU>(268),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,20,2850,90,24,w,reinterpret_cast<HMENU>(273),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,120,2854,260,22,w,reinterpret_cast<HMENU>(274),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Save changes to selected",WS_CHILD|WS_VISIBLE,20,2880,220,24,w,reinterpret_cast<HMENU>(271),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Clear whole stage",WS_CHILD|WS_VISIBLE,250,2880,180,24,w,reinterpret_cast<HMENU>(272),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,2915,540,40,w,reinterpret_cast<HMENU>(275),nullptr,nullptr);
  refresh_object_detail_label(w);
- CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|WS_HSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,2595,540,100,w,reinterpret_cast<HMENU>(269),nullptr,nullptr);
- CreateWindowW(L"STATIC",L"Shared project asset browser",WS_CHILD|WS_VISIBLE,20,1730,550,22,w,nullptr,nullptr,nullptr);
- CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,20,1755,195,24,w,reinterpret_cast<HMENU>(230),nullptr,nullptr);
- HWND asset_kind_filter=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,225,1755,120,220,w,reinterpret_cast<HMENU>(240),nullptr,nullptr);
+ CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|WS_HSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,2745,540,100,w,reinterpret_cast<HMENU>(269),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Shared project asset browser",WS_CHILD|WS_VISIBLE,20,1880,550,22,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,20,1905,195,24,w,reinterpret_cast<HMENU>(230),nullptr,nullptr);
+ HWND asset_kind_filter=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,225,1905,120,220,w,reinterpret_cast<HMENU>(240),nullptr,nullptr);
  for(const wchar_t* label:{L"All types",L"Character",L"Stage",L"Background",L"Animation",L"Audio",L"Effect",L"Tile Set",L"Building",L"Road",L"Vehicle",L"UI"})SendMessageW(asset_kind_filter,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
  SendMessageW(asset_kind_filter,CB_SETCURSEL,0,0);
- HWND asset_sort_filter=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,355,1755,125,160,w,reinterpret_cast<HMENU>(241),nullptr,nullptr);
+ HWND asset_sort_filter=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,355,1905,125,160,w,reinterpret_cast<HMENU>(241),nullptr,nullptr);
  for(const wchar_t* label:{L"Name A-Z",L"Name Z-A",L"ID ascending",L"ID descending"})SendMessageW(asset_sort_filter,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
  SendMessageW(asset_sort_filter,CB_SETCURSEL,0,0);
- CreateWindowW(L"BUTTON",L"Search",WS_CHILD|WS_VISIBLE,490,1755,80,24,w,reinterpret_cast<HMENU>(231),nullptr,nullptr);
- CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY|LBS_EXTENDEDSEL,20,1785,540,150,w,reinterpret_cast<HMENU>(232),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Import asset file",WS_CHILD|WS_VISIBLE,20,2090,200,24,w,reinterpret_cast<HMENU>(234),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Delete selected asset",WS_CHILD|WS_VISIBLE,20,2120,200,24,w,reinterpret_cast<HMENU>(236),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Delete selected items",WS_CHILD|WS_VISIBLE,20,2150,200,24,w,reinterpret_cast<HMENU>(244),nullptr,nullptr);
- CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,230,2120,190,24,w,reinterpret_cast<HMENU>(237),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Rename selected",WS_CHILD|WS_VISIBLE,430,2120,130,24,w,reinterpret_cast<HMENU>(238),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Duplicate selected",WS_CHILD|WS_VISIBLE,430,2150,130,24,w,reinterpret_cast<HMENU>(239),nullptr,nullptr);
- CreateWindowW(L"STATIC",L"Import a PNG image or WAV audio file",WS_CHILD|WS_VISIBLE,230,2090,330,24,w,reinterpret_cast<HMENU>(235),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Previous",WS_CHILD|WS_VISIBLE,20,1940,90,24,w,reinterpret_cast<HMENU>(242),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Next",WS_CHILD|WS_VISIBLE,120,1940,90,24,w,reinterpret_cast<HMENU>(243),nullptr,nullptr);
- CreateWindowW(L"STATIC",L"Search to refresh assets",WS_CHILD|WS_VISIBLE,220,1940,340,24,w,reinterpret_cast<HMENU>(233),nullptr,nullptr);
- asset_thumbnail_window=CreateWindowW(L"MTBImagePreview",L"",WS_CHILD|WS_VISIBLE|WS_BORDER,20,1970,540,105,w,nullptr,GetModuleHandleW(nullptr),nullptr);
- CreateWindowW(L"BUTTON",L"Play test level",WS_CHILD|WS_VISIBLE,280,1690,220,24,w,reinterpret_cast<HMENU>(260),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Export stage ZIP",WS_CHILD|WS_VISIBLE,20,1690,220,24,w,reinterpret_cast<HMENU>(199),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Export portable stage",WS_CHILD|WS_VISIBLE,280,1660,220,24,w,reinterpret_cast<HMENU>(198),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Search",WS_CHILD|WS_VISIBLE,490,1905,80,24,w,reinterpret_cast<HMENU>(231),nullptr,nullptr);
+ CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY|LBS_EXTENDEDSEL,20,1935,540,150,w,reinterpret_cast<HMENU>(232),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Import asset file",WS_CHILD|WS_VISIBLE,20,2240,200,24,w,reinterpret_cast<HMENU>(234),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Delete selected asset",WS_CHILD|WS_VISIBLE,20,2270,200,24,w,reinterpret_cast<HMENU>(236),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Delete selected items",WS_CHILD|WS_VISIBLE,20,2300,200,24,w,reinterpret_cast<HMENU>(244),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,230,2270,190,24,w,reinterpret_cast<HMENU>(237),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Rename selected",WS_CHILD|WS_VISIBLE,430,2270,130,24,w,reinterpret_cast<HMENU>(238),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Duplicate selected",WS_CHILD|WS_VISIBLE,430,2300,130,24,w,reinterpret_cast<HMENU>(239),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Import a PNG image or WAV audio file",WS_CHILD|WS_VISIBLE,230,2240,330,24,w,reinterpret_cast<HMENU>(235),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Previous",WS_CHILD|WS_VISIBLE,20,2090,90,24,w,reinterpret_cast<HMENU>(242),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Next",WS_CHILD|WS_VISIBLE,120,2090,90,24,w,reinterpret_cast<HMENU>(243),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Search to refresh assets",WS_CHILD|WS_VISIBLE,220,2090,340,24,w,reinterpret_cast<HMENU>(233),nullptr,nullptr);
+ asset_thumbnail_window=CreateWindowW(L"MTBImagePreview",L"",WS_CHILD|WS_VISIBLE|WS_BORDER,20,2120,540,105,w,nullptr,GetModuleHandleW(nullptr),nullptr);
+ CreateWindowW(L"BUTTON",L"Play test level",WS_CHILD|WS_VISIBLE,280,1840,220,24,w,reinterpret_cast<HMENU>(260),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Export stage ZIP",WS_CHILD|WS_VISIBLE,20,1840,220,24,w,reinterpret_cast<HMENU>(199),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Export portable stage",WS_CHILD|WS_VISIBLE,280,1810,220,24,w,reinterpret_cast<HMENU>(198),nullptr,nullptr);
 
- CreateWindowW(L"BUTTON",L"Save stage",WS_CHILD|WS_VISIBLE,20,1660,120,24,w,reinterpret_cast<HMENU>(196),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Load stage",WS_CHILD|WS_VISIBLE,150,1660,120,24,w,reinterpret_cast<HMENU>(197),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Save stage",WS_CHILD|WS_VISIBLE,20,1810,120,24,w,reinterpret_cast<HMENU>(196),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Load stage",WS_CHILD|WS_VISIBLE,150,1810,120,24,w,reinterpret_cast<HMENU>(197),nullptr,nullptr);
 
- CreateWindowW(L"STATIC",L"Layer / depth / X / Y",WS_CHILD|WS_VISIBLE,20,1605,250,20,w,nullptr,nullptr,nullptr);
- for(unsigned i=0;i<4;++i)CreateWindowW(L"EDIT",i?L"0":L"1",WS_CHILD|WS_VISIBLE|WS_BORDER,20+65*i,1630,60,24,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(189+i)),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Visible",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,285,1630,80,24,w,reinterpret_cast<HMENU>(193),nullptr,nullptr);CheckDlgButton(w,193,BST_CHECKED);
- CreateWindowW(L"BUTTON",L"Apply layer",WS_CHILD|WS_VISIBLE,370,1630,100,24,w,reinterpret_cast<HMENU>(194),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Remove",WS_CHILD|WS_VISIBLE,475,1630,80,24,w,reinterpret_cast<HMENU>(195),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Layer / depth / X / Y",WS_CHILD|WS_VISIBLE,20,1755,250,20,w,nullptr,nullptr,nullptr);
+ for(unsigned i=0;i<4;++i)CreateWindowW(L"EDIT",i?L"0":L"1",WS_CHILD|WS_VISIBLE|WS_BORDER,20+65*i,1780,60,24,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(189+i)),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Visible",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,285,1780,80,24,w,reinterpret_cast<HMENU>(193),nullptr,nullptr);CheckDlgButton(w,193,BST_CHECKED);
+ CreateWindowW(L"BUTTON",L"Apply layer",WS_CHILD|WS_VISIBLE,370,1780,100,24,w,reinterpret_cast<HMENU>(194),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Remove",WS_CHILD|WS_VISIBLE,475,1780,80,24,w,reinterpret_cast<HMENU>(195),nullptr,nullptr);
 
- for(unsigned i=0;i<7;++i){const wchar_t* labels[]={L"Left",L"Right",L"Up",L"Down",L"Zoom +",L"Zoom -",L"Reset"};CreateWindowW(L"BUTTON",labels[i],WS_CHILD|WS_VISIBLE,20+75*i,1570,70,24,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(182+i)),nullptr,nullptr);}
- CreateWindowW(L"BUTTON",L"Import stage layer",WS_CHILD|WS_VISIBLE,20,1540,220,24,w,reinterpret_cast<HMENU>(180),nullptr,nullptr);
- CreateWindowW(L"EDIT",L"0",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,250,1540,70,24,w,reinterpret_cast<HMENU>(181),nullptr,nullptr);
- CreateWindowW(L"STATIC",L"Depth 0-100",WS_CHILD|WS_VISIBLE,330,1540,150,24,w,nullptr,nullptr,nullptr);
+ for(unsigned i=0;i<7;++i){const wchar_t* labels[]={L"Left",L"Right",L"Up",L"Down",L"Zoom +",L"Zoom -",L"Reset"};CreateWindowW(L"BUTTON",labels[i],WS_CHILD|WS_VISIBLE,20+75*i,1720,70,24,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(182+i)),nullptr,nullptr);}
+ CreateWindowW(L"BUTTON",L"Import stage layer",WS_CHILD|WS_VISIBLE,20,1690,220,24,w,reinterpret_cast<HMENU>(180),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"0",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,250,1690,70,24,w,reinterpret_cast<HMENU>(181),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Depth 0-100",WS_CHILD|WS_VISIBLE,330,1690,150,24,w,nullptr,nullptr,nullptr);
 
- for(unsigned team=0;team<2;++team)CreateWindowW(L"BUTTON",team?L"Assign P2 roster asset":L"Assign P1 roster asset",WS_CHILD|WS_VISIBLE,20+270*team,1500,250,24,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(178+team)),nullptr,nullptr);
+ for(unsigned team=0;team<2;++team)CreateWindowW(L"BUTTON",team?L"Assign P2 roster asset":L"Assign P1 roster asset",WS_CHILD|WS_VISIBLE,20+270*team,1650,250,24,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(178+team)),nullptr,nullptr);
  try{auto p=config_path();if(!p.empty()){std::wifstream in(p.parent_path()/L"fighter_roster.cfg");in.imbue(std::locale(std::locale::classic(),new std::codecvt_utf8_utf16<wchar_t>));if(in)mtb::fighting::load_roster(in,roster_config);}}catch(...){}
 
- CreateWindowW(L"STATIC",L"Animation ranges: idle / walk / run / attack (first, count)",WS_CHILD|WS_VISIBLE,20,1410,550,20,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Animation ranges: idle / walk / run / attack (first, count)",WS_CHILD|WS_VISIBLE,20,1560,550,20,w,nullptr,nullptr,nullptr);
  for(unsigned team=0;team<2;++team){
- for(unsigned i=0;i<8;++i)CreateWindowW(L"EDIT",i%2?L"1":L"0",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,20+55*i,1435+30*team,50,24,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(160+team*8+i)),nullptr,nullptr);
- CreateWindowW(L"BUTTON",team?L"Apply P2":L"Apply P1",WS_CHILD|WS_VISIBLE,465,1435+30*team,100,24,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(176+team)),nullptr,nullptr);
+ for(unsigned i=0;i<8;++i)CreateWindowW(L"EDIT",i%2?L"1":L"0",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,20+55*i,1585+30*team,50,24,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(160+team*8+i)),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",team?L"Apply P2":L"Apply P1",WS_CHILD|WS_VISIBLE,465,1585+30*team,100,24,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(176+team)),nullptr,nullptr);
  }
- CreateWindowW(L"BUTTON",L"Import P2 sprite",WS_CHILD|WS_VISIBLE,20,1360,180,24,w,reinterpret_cast<HMENU>(152),nullptr,nullptr);
- for(unsigned i=0;i<3;++i)CreateWindowW(L"EDIT",i==2?L"100":L"1",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,210+65*i,1360,60,24,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(153+i)),nullptr,nullptr);
- CreateWindowW(L"STATIC",L"P2 columns / rows / ms",WS_CHILD|WS_VISIBLE,210,1385,250,20,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Import P2 sprite",WS_CHILD|WS_VISIBLE,20,1510,180,24,w,reinterpret_cast<HMENU>(152),nullptr,nullptr);
+ for(unsigned i=0;i<3;++i)CreateWindowW(L"EDIT",i==2?L"100":L"1",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,210+65*i,1510,60,24,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(153+i)),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"P2 columns / rows / ms",WS_CHILD|WS_VISIBLE,210,1535,250,20,w,nullptr,nullptr,nullptr);
 
- for(unsigned i=0;i<2;++i){HWND bar=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_OWNERDRAW,20+270*i,1330,250,20,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(150+i)),nullptr,nullptr);InvalidateRect(bar,nullptr,TRUE);}
+ for(unsigned i=0;i<2;++i){HWND bar=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_OWNERDRAW,20+270*i,1480,250,20,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(150+i)),nullptr,nullptr);InvalidateRect(bar,nullptr,TRUE);}
  for(unsigned team=0;team<2;++team){
- HWND c=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20+270*team,1300,130,180,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(146+team)),nullptr,nullptr);
+ HWND c=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20+270*team,1450,130,180,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(146+team)),nullptr,nullptr);
  for(unsigned i=0;i<6;++i){auto name=L"Fighter "+std::to_wstring(i+1);SendMessageW(c,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name.c_str()));}SendMessageW(c,CB_SETCURSEL,0,0);
- CreateWindowW(L"BUTTON",team?L"P2 select":L"P1 select",WS_CHILD|WS_VISIBLE,155+270*team,1300,100,24,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(148+team)),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",team?L"P2 select":L"P1 select",WS_CHILD|WS_VISIBLE,155+270*team,1450,100,24,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(148+team)),nullptr,nullptr);
  }
- HWND team_format=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,1270,110,140,w,reinterpret_cast<HMENU>(144),nullptr,nullptr);
+ HWND team_format=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,1420,110,140,w,reinterpret_cast<HMENU>(144),nullptr,nullptr);
  for(const wchar_t* n:{L"1v1",L"3v3",L"6v6"})SendMessageW(team_format,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(n));SendMessageW(team_format,CB_SETCURSEL,0,0);
- CreateWindowW(L"BUTTON",L"Auto replacement",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,140,1270,170,24,w,reinterpret_cast<HMENU>(145),nullptr,nullptr);CheckDlgButton(w,145,BST_CHECKED);
- CreateWindowW(L"BUTTON",L"Stage finisher",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,320,1270,180,24,w,reinterpret_cast<HMENU>(153),nullptr,nullptr);CheckDlgButton(w,145,BST_CHECKED);
- CreateWindowW(L"BUTTON",L"Fighting test",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,20,1240,140,24,w,reinterpret_cast<HMENU>(142),nullptr,nullptr);
- CreateWindowW(L"STATIC",L"Fighting preview inactive",WS_CHILD|WS_VISIBLE,165,1240,400,24,w,reinterpret_cast<HMENU>(143),nullptr,nullptr);
- CreateWindowW(L"STATIC",L"Controller test: waiting",WS_CHILD|WS_VISIBLE,20,1190,550,48,w,reinterpret_cast<HMENU>(141),nullptr,nullptr);
- HWND axis=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,1160,100,160,w,reinterpret_cast<HMENU>(135),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Auto replacement",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,140,1420,170,24,w,reinterpret_cast<HMENU>(145),nullptr,nullptr);CheckDlgButton(w,145,BST_CHECKED);
+ CreateWindowW(L"BUTTON",L"Stage finisher",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,320,1420,180,24,w,reinterpret_cast<HMENU>(153),nullptr,nullptr);CheckDlgButton(w,145,BST_CHECKED);
+ CreateWindowW(L"BUTTON",L"Fighting test",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,20,1390,140,24,w,reinterpret_cast<HMENU>(142),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Fighting preview inactive",WS_CHILD|WS_VISIBLE,165,1390,400,24,w,reinterpret_cast<HMENU>(143),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Controller test: waiting",WS_CHILD|WS_VISIBLE,20,1340,550,48,w,reinterpret_cast<HMENU>(141),nullptr,nullptr);
+ HWND axis=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,1310,100,160,w,reinterpret_cast<HMENU>(135),nullptr,nullptr);
  for(const wchar_t* n:{L"Left X",L"Left Y",L"Right X",L"Right Y"})SendMessageW(axis,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(n));
  SendMessageW(axis,CB_SETCURSEL,0,0);
- CreateWindowW(L"STATIC",L"Deadzone %",WS_CHILD|WS_VISIBLE,125,1140,100,20,w,nullptr,nullptr,nullptr);
- CreateWindowW(L"EDIT",L"5",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,125,1160,70,24,w,reinterpret_cast<HMENU>(136),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Invert axis",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,200,1160,100,24,w,reinterpret_cast<HMENU>(137),nullptr,nullptr);
- CreateWindowW(L"STATIC",L"Trigger %",WS_CHILD|WS_VISIBLE,305,1140,100,20,w,nullptr,nullptr,nullptr);
- CreateWindowW(L"EDIT",L"50",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,305,1160,65,24,w,reinterpret_cast<HMENU>(138),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Invert look Y",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,375,1160,110,24,w,reinterpret_cast<HMENU>(139),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Apply",WS_CHILD|WS_VISIBLE,490,1160,65,24,w,reinterpret_cast<HMENU>(140),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Deadzone %",WS_CHILD|WS_VISIBLE,125,1296,100,14,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"5",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,125,1310,70,24,w,reinterpret_cast<HMENU>(136),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Invert axis",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,200,1310,100,24,w,reinterpret_cast<HMENU>(137),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Trigger %",WS_CHILD|WS_VISIBLE,305,1296,100,14,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"50",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,305,1310,65,24,w,reinterpret_cast<HMENU>(138),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Invert look Y",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,375,1310,110,24,w,reinterpret_cast<HMENU>(139),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Apply",WS_CHILD|WS_VISIBLE,490,1310,65,24,w,reinterpret_cast<HMENU>(140),nullptr,nullptr);
  const wchar_t* names[]={L"A / South",L"B / East",L"X / West",L"Y / North",L"LB",L"RB",L"L3",L"R3",L"Start",L"Select",L"D-pad Up",L"D-pad Down",L"D-pad Left",L"D-pad Right"};
  for(unsigned i=0;i<3;++i){
- HWND c=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20+180*i,1120,170,220,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(132+i)),nullptr,nullptr);
+ HWND c=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20+180*i,1272,170,220,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(132+i)),nullptr,nullptr);
  if(i==0){for(const wchar_t* p:{L"Player 1",L"Player 2",L"Player 3",L"Player 4"})SendMessageW(c,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(p));SendMessageW(c,CB_SETCURSEL,0,0);}
- else{for(auto name:names)SendMessageW(c,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name));CreateWindowW(L"STATIC",i==1?L"Walk button":L"Attack button",WS_CHILD|WS_VISIBLE,20+180*i,1100,170,20,w,nullptr,nullptr,nullptr);}
+ else{for(auto name:names)SendMessageW(c,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name));CreateWindowW(L"STATIC",i==1?L"Walk button":L"Attack button",WS_CHILD|WS_VISIBLE,20+180*i,1250,170,20,w,nullptr,nullptr,nullptr);}
  }
 #ifdef MTB_ENABLE_SDL3
  if(sdl_devices.start()){
@@ -659,8 +659,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  for(unsigned i=0;i<4;++i){
  int x=20+140*i;
  std::wstring label=L"P"+std::to_wstring(i+1)+L" provider";
- CreateWindowW(L"STATIC",label.c_str(),WS_CHILD|WS_VISIBLE,x,1048,135,20,w,nullptr,nullptr,nullptr);
- HWND c=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,x,1068,135,160,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(128+i)),nullptr,nullptr);
+ CreateWindowW(L"STATIC",label.c_str(),WS_CHILD|WS_VISIBLE,x,1198,135,20,w,nullptr,nullptr,nullptr);
+ HWND c=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,x,1218,135,160,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(128+i)),nullptr,nullptr);
  if(c){for(const wchar_t* name:{L"Automatic",L"XInput",L"SDL",L"Custom HID",L"Disabled"})SendMessageW(c,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name));SendMessageW(c,CB_SETCURSEL,0,0);}
  }
  for(auto& profile:controller_profiles)for(auto& axis:profile.axes)axis={0,2048,4095,0.05,false};
@@ -669,8 +669,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  try{auto p=config_path();if(!p.empty()){std::ifstream in(p.parent_path()/L"fighter_animation.cfg");if(in)mtb::fighting::load_animation_config(in,fighter_config);}}catch(...){}
  for(unsigned team=0;team<2;++team)for(unsigned i=0;i<4;++i){SetDlgItemInt(w,160+team*8+i*2,fighter_config[team][i].first,FALSE);SetDlgItemInt(w,161+team*8+i*2,fighter_config[team][i].count,FALSE);}
  refresh_remap(w,0);refresh_calibration(w);
- CreateWindowW(L"BUTTON",L"Custom HID (vendor FF00/1)",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,20,1020,300,24,w,reinterpret_cast<HMENU>(127),nullptr,nullptr);
- input_diagnostics=CreateWindowW(L"STATIC",L"Controllers: scanning",WS_CHILD|WS_VISIBLE,20,995,550,24,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Custom HID (vendor FF00/1)",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,20,1170,300,24,w,reinterpret_cast<HMENU>(127),nullptr,nullptr);
+ input_diagnostics=CreateWindowW(L"STATIC",L"Controllers: scanning",WS_CHILD|WS_VISIBLE,20,1145,550,24,w,nullptr,nullptr,nullptr);
  SetTimer(w,3,10,nullptr);
  SetTimer(w,4,60000,nullptr);refresh_timeline(w); // one-minute project recovery checkpoint
  hardware=mtb::settings::detect_windows();
@@ -700,22 +700,22 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  SendMessageW(controls[1],CB_SETCURSEL,static_cast<int>(preferences.physics),0);
  SendMessageW(controls[2],CB_SETCURSEL,static_cast<int>(preferences.compute),0);
  SendMessageW(controls[3],CB_SETCURSEL,preferences.online?1:0,0);
- CreateWindowW(L"BUTTON",L"Performance monitoring",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,20,170,240,24,w,reinterpret_cast<HMENU>(101),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Performance monitoring",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,20,166,240,24,w,reinterpret_cast<HMENU>(101),nullptr,nullptr);
  monitoring=preferences.monitoring;
  CheckDlgButton(w,101,monitoring?BST_CHECKED:BST_UNCHECKED);
- interval_control=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,290,170,180,140,w,reinterpret_cast<HMENU>(102),nullptr,nullptr);
+ interval_control=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,290,166,180,140,w,reinterpret_cast<HMENU>(102),nullptr,nullptr);
  for(auto label:{L"0.5 seconds",L"1 second",L"2 seconds",L"5 seconds"})SendMessageW(interval_control,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
  const double startup_intervals[]={0.5,1.0,2.0,5.0};
  sample_seconds=startup_intervals[preferences.interval];
  SendMessageW(interval_control,CB_SETCURSEL,preferences.interval,0);
- CreateWindowW(L"BUTTON",L"Export CSV",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,480,170,120,24,w,reinterpret_cast<HMENU>(103),nullptr,nullptr);
- status_label=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,250,600,55,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Export CSV",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,480,166,120,24,w,reinterpret_cast<HMENU>(103),nullptr,nullptr);
+ status_label=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,395,580,55,w,nullptr,nullptr,nullptr);
  hybrid_engine.set_audio_backend(&wasapi_audio_backend);
-  audio_event_control=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,330,280,170,220,w,reinterpret_cast<HMENU>(172),nullptr,nullptr);
+  audio_event_control=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,330,275,170,220,w,reinterpret_cast<HMENU>(172),nullptr,nullptr);
   for(const wchar_t* event_name:{L"Fighting strike",L"Fighting finisher",L"Fighting stage hazard",L"Fighting combo",L"Fighting block",L"Fighting damage",L"Platformer jump",L"Platformer land",L"Platformer collect",L"Platformer transform",L"Platformer ability",L"Platformer enemy hit",L"Horror door",L"Horror threat",L"Horror ambience",L"Horror footstep",L"Horror item pickup",L"Horror puzzle",L"Horror heartbeat",L"Horror enemy attack",L"SIM MAKE transit",L"SIM MAKE construction",L"SIM MAKE alert",L"SIM MAKE station",L"SIM MAKE vehicle",L"SIM MAKE budget alert",L"SIM MAKE milestone",L"UI confirm",L"UI cancel"})SendMessageW(audio_event_control,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(event_name));
   SendMessageW(audio_event_control,CB_SETCURSEL,0,0);
-  CreateWindowW(L"BUTTON",L"Import WAV sound",WS_CHILD|WS_VISIBLE,510,280,130,24,w,reinterpret_cast<HMENU>(171),nullptr,nullptr);
- audio_device_control=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,280,300,160,w,reinterpret_cast<HMENU>(170),nullptr,nullptr);
+  CreateWindowW(L"BUTTON",L"Import WAV sound",WS_CHILD|WS_VISIBLE,20,305,160,24,w,reinterpret_cast<HMENU>(171),nullptr,nullptr);
+ audio_device_control=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,275,300,160,w,reinterpret_cast<HMENU>(170),nullptr,nullptr);
  {
   const auto devices=hybrid_engine.audio().devices();
   int selected=-1;
@@ -738,8 +738,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  hybrid_engine.start_graphics();
  if(dx12.active())start_resize_pipeline();
- graph_window=CreateWindowW(L"MTBFrameGraph",L"",WS_CHILD|WS_VISIBLE|WS_BORDER,20,565,580,90,w,nullptr,GetModuleHandleW(nullptr),nullptr);
- viewport_window=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,315,580,240,w,nullptr,nullptr,nullptr);
+ graph_window=CreateWindowW(L"MTBFrameGraph",L"",WS_CHILD|WS_VISIBLE|WS_BORDER,20,715,580,90,w,nullptr,GetModuleHandleW(nullptr),nullptr);
+ viewport_window=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,465,580,240,w,nullptr,nullptr,nullptr);
  if(viewport_window&&dx12.active()&&viewport.start(dx12,viewport_window,580,240))frame_ok=viewport.clear_frame(dx12,monitoring);
  if(frame_ok){sample_start=std::chrono::steady_clock::now();SetTimer(w,1,16,nullptr);}
  refresh_status();
@@ -753,47 +753,47 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   CreateWindowW(L"BUTTON",L"Save project",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,20,245,140,24,w,reinterpret_cast<HMENU>(160),nullptr,nullptr);
   CreateWindowW(L"BUTTON",L"Load project",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,170,245,140,24,w,reinterpret_cast<HMENU>(161),nullptr,nullptr);
   CreateWindowW(L"BUTTON",L"Recover autosave",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,320,245,160,24,w,reinterpret_cast<HMENU>(162),nullptr,nullptr);
-   CreateWindowW(L"BUTTON",L"Ray tracing status",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,410,195,190,26,w,reinterpret_cast<HMENU>(110),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Character preview",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,20,285,200,26,w,reinterpret_cast<HMENU>(112),nullptr,nullptr);
- CreateWindowW(L"STATIC",L"Grid C/R/ms",WS_CHILD|WS_VISIBLE,210,285,85,26,w,nullptr,nullptr,nullptr);
- CreateWindowW(L"EDIT",L"1",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,295,285,40,26,w,reinterpret_cast<HMENU>(113),nullptr,nullptr);
- CreateWindowW(L"EDIT",L"1",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,340,285,40,26,w,reinterpret_cast<HMENU>(114),nullptr,nullptr);
- CreateWindowW(L"EDIT",L"100",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,385,285,50,26,w,reinterpret_cast<HMENU>(115),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Play",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,20,255,70,25,w,reinterpret_cast<HMENU>(116),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Pause",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,95,255,70,25,w,reinterpret_cast<HMENU>(117),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Stop",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,170,255,70,25,w,reinterpret_cast<HMENU>(118),nullptr,nullptr);
- CreateWindowW(L"STATIC",L"Speed",WS_CHILD|WS_VISIBLE,250,255,55,25,w,nullptr,nullptr,nullptr);
- HWND speed_control=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,310,255,110,160,w,reinterpret_cast<HMENU>(119),nullptr,nullptr);
+   CreateWindowW(L"BUTTON",L"Ray tracing status",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,410,192,190,26,w,reinterpret_cast<HMENU>(110),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Character preview",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,20,335,200,26,w,reinterpret_cast<HMENU>(112),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Grid C/R/ms",WS_CHILD|WS_VISIBLE,230,335,85,26,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"1",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,320,335,40,26,w,reinterpret_cast<HMENU>(113),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"1",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,365,335,40,26,w,reinterpret_cast<HMENU>(114),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"100",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,410,335,50,26,w,reinterpret_cast<HMENU>(115),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Play",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,20,365,70,25,w,reinterpret_cast<HMENU>(116),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Pause",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,95,365,70,25,w,reinterpret_cast<HMENU>(117),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Stop",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,170,365,70,25,w,reinterpret_cast<HMENU>(118),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Speed",WS_CHILD|WS_VISIBLE,250,365,55,25,w,nullptr,nullptr,nullptr);
+ HWND speed_control=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,310,365,110,160,w,reinterpret_cast<HMENU>(119),nullptr,nullptr);
  for(auto label:{L"0.25x",L"0.5x",L"1x",L"2x",L"4x"})SendMessageW(speed_control,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
  SendMessageW(speed_control,CB_SETCURSEL,2,0);
- CreateWindowW(L"BUTTON",L"Loop",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,435,255,100,25,w,reinterpret_cast<HMENU>(120),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Loop",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,425,365,70,25,w,reinterpret_cast<HMENU>(120),nullptr,nullptr);
  CheckDlgButton(w,120,BST_CHECKED);
- CreateWindowW(L"BUTTON",L"<",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,535,255,30,25,w,reinterpret_cast<HMENU>(121),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L">",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,570,255,30,25,w,reinterpret_cast<HMENU>(122),nullptr,nullptr);
- CreateWindowW(L"SCROLLBAR",L"",WS_CHILD|WS_VISIBLE|SBS_HORZ,20,935,215,22,w,reinterpret_cast<HMENU>(124),nullptr,nullptr);
- CreateWindowW(L"STATIC",L"Directions",WS_CHILD|WS_VISIBLE,20,965,95,25,w,nullptr,nullptr,nullptr);
- HWND facing_count=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,115,965,75,130,w,reinterpret_cast<HMENU>(125),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"<",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,500,365,30,25,w,reinterpret_cast<HMENU>(121),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L">",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,535,365,30,25,w,reinterpret_cast<HMENU>(122),nullptr,nullptr);
+ CreateWindowW(L"SCROLLBAR",L"",WS_CHILD|WS_VISIBLE|SBS_HORZ,20,1085,215,22,w,reinterpret_cast<HMENU>(124),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Directions",WS_CHILD|WS_VISIBLE,20,1115,95,25,w,nullptr,nullptr,nullptr);
+ HWND facing_count=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,115,1115,75,130,w,reinterpret_cast<HMENU>(125),nullptr,nullptr);
  for(auto label:{L"1",L"4",L"8"})SendMessageW(facing_count,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
  SendMessageW(facing_count,CB_SETCURSEL,0,0);
- CreateWindowW(L"STATIC",L"Facing",WS_CHILD|WS_VISIBLE,210,965,60,25,w,nullptr,nullptr,nullptr);
- HWND facing_pick=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,270,965,90,180,w,reinterpret_cast<HMENU>(126),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Facing",WS_CHILD|WS_VISIBLE,210,1115,60,25,w,nullptr,nullptr,nullptr);
+ HWND facing_pick=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,270,1115,90,180,w,reinterpret_cast<HMENU>(126),nullptr,nullptr);
  SendMessageW(facing_pick,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(L"0"));
  SendMessageW(facing_pick,CB_SETCURSEL,0,0);
- CreateWindowW(L"STATIC",L"Frame: -",WS_CHILD|WS_VISIBLE,245,935,185,26,w,reinterpret_cast<HMENU>(123),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Retry renderer",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,440,285,160,26,w,reinterpret_cast<HMENU>(111),nullptr,nullptr);
- image_preview=CreateWindowW(L"MTBImagePreview",L"",WS_CHILD|WS_VISIBLE|WS_BORDER,20,745,580,180,w,nullptr,GetModuleHandleW(nullptr),nullptr);
- resolution_control=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,705,180,220,w,reinterpret_cast<HMENU>(106),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Frame: -",WS_CHILD|WS_VISIBLE,245,1085,185,26,w,reinterpret_cast<HMENU>(123),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Retry renderer",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,190,305,160,26,w,reinterpret_cast<HMENU>(111),nullptr,nullptr);
+ image_preview=CreateWindowW(L"MTBImagePreview",L"",WS_CHILD|WS_VISIBLE|WS_BORDER,20,895,580,180,w,nullptr,GetModuleHandleW(nullptr),nullptr);
+ resolution_control=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,855,180,220,w,reinterpret_cast<HMENU>(106),nullptr,nullptr);
  for(auto label:{L"720p",L"1080p",L"1440p",L"4K",L"8K",L"10K",L"12K",L"Custom"})SendMessageW(resolution_control,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
  SendMessageW(resolution_control,CB_SETCURSEL,1,0);
- width_control=CreateWindowW(L"EDIT",L"1920",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,210,705,90,26,w,nullptr,nullptr,nullptr);
- height_control=CreateWindowW(L"EDIT",L"1080",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,310,705,90,26,w,nullptr,nullptr,nullptr);
+ width_control=CreateWindowW(L"EDIT",L"1920",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,210,855,90,26,w,nullptr,nullptr,nullptr);
+ height_control=CreateWindowW(L"EDIT",L"1080",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,310,855,90,26,w,nullptr,nullptr,nullptr);
  EnableWindow(width_control,FALSE);EnableWindow(height_control,FALSE);
- CreateWindowW(L"BUTTON",L"Resize image",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,420,705,180,28,w,reinterpret_cast<HMENU>(107),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Cancel result",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,440,935,160,26,w,reinterpret_cast<HMENU>(109),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Resize image",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,420,855,180,28,w,reinterpret_cast<HMENU>(107),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Cancel result",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,440,1085,160,26,w,reinterpret_cast<HMENU>(109),nullptr,nullptr);
  EnableWindow(GetDlgItem(w,109),FALSE);
- CreateWindowW(L"BUTTON",L"Export PNG",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,440,665,160,28,w,reinterpret_cast<HMENU>(108),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Import image",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,280,665,150,28,w,reinterpret_cast<HMENU>(105),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Test selected upscaler",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,20,665,240,28,w,reinterpret_cast<HMENU>(104),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Export PNG",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,440,815,160,28,w,reinterpret_cast<HMENU>(108),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Import image",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,280,815,150,28,w,reinterpret_cast<HMENU>(105),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Test selected upscaler",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,20,815,240,28,w,reinterpret_cast<HMENU>(104),nullptr,nullptr);
  return 0;}
  if(m==WM_COMMAND&&LOWORD(a)==239&&HIWORD(a)==BN_CLICKED){
   const auto list=GetDlgItem(w,232);const auto index=SendMessageW(list,LB_GETCURSEL,0,0);
