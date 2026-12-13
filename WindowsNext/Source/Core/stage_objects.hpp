@@ -1,5 +1,11 @@
 #pragma once
 #include "scene2d.hpp"
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <utility>
+#include <vector>
 namespace mtb::stage {
 enum class ObjectKind {Static,Pickup,Destructible,Platform,Door,Hazard};
 struct InteractiveObject {
@@ -7,35 +13,35 @@ struct InteractiveObject {
  ObjectKind kind=ObjectKind::Static;
  unsigned health=100;
  bool enabled=true;
- uint64_t carrier=0;
+ std::uint64_t carrier=0;
  double vx=0,vy=0,previous_x=0,previous_y=0;unsigned impact_damage=25;
  double start_x=0,start_y=0,end_x=0,end_y=0,speed=0,progress=0;bool returning=false;
- bool locked=false,open=false;uint64_t required_key=0;double door_progress=0,door_speed=2;
+ bool locked=false,open=false;std::uint64_t required_key=0;double door_progress=0,door_speed=2;
  double damage_per_second=0,active_period=0,inactive_period=0,phase=0;bool hazard_enabled=true;
 };
 class InteractiveStage {
  std::vector<InteractiveObject> objects_;
 public:
- const InteractiveObject* find(uint64_t id)const{for(const auto& o:objects_)if(o.visual.id==id)return &o;return nullptr;}
+ const InteractiveObject* find(std::uint64_t id)const{for(const auto& o:objects_)if(o.visual.id==id)return &o;return nullptr;}
  bool add(const InteractiveObject& o){
  if(o.carrier||!std::isfinite(o.vx)||!std::isfinite(o.vy)||objects_.size()>=4096||find(o.visual.id)||!o.health||static_cast<unsigned>(o.kind)>static_cast<unsigned>(ObjectKind::Hazard))return false;
  scene2d::Scene validation;if(!validation.add(o.visual)||o.visual.bounds.width<=0||o.visual.bounds.height<=0)return false;
  objects_.push_back(o);return true;
  }
- bool remove(uint64_t id){auto i=std::find_if(objects_.begin(),objects_.end(),[id](const auto& o){return o.visual.id==id;});if(i==objects_.end())return false;objects_.erase(i);return true;}
- bool set_enabled(uint64_t id,bool enabled){for(auto& o:objects_)if(o.visual.id==id){if(enabled&&!o.health)return false;o.enabled=enabled;return true;}return false;}
- bool move(uint64_t id,double x,double y){if(!std::isfinite(x)||!std::isfinite(y))return false;for(auto& o:objects_)if(o.visual.id==id){o.visual.bounds.x=x;o.visual.bounds.y=y;return true;}return false;}
+ bool remove(std::uint64_t id){auto i=std::find_if(objects_.begin(),objects_.end(),[id](const auto& o){return o.visual.id==id;});if(i==objects_.end())return false;objects_.erase(i);return true;}
+ bool set_enabled(std::uint64_t id,bool enabled){for(auto& o:objects_)if(o.visual.id==id){if(enabled&&!o.health)return false;o.enabled=enabled;return true;}return false;}
+ bool move(std::uint64_t id,double x,double y){if(!std::isfinite(x)||!std::isfinite(y))return false;for(auto& o:objects_)if(o.visual.id==id){o.visual.bounds.x=x;o.visual.bounds.y=y;return true;}return false;}
  scene2d::Scene scene()const{scene2d::Scene result;for(const auto& o:objects_)if(o.enabled&&!o.carrier)result.add(o.visual);return result;}
- std::vector<uint64_t> query(const scene2d::Bounds& bounds,ObjectKind kind)const{std::vector<uint64_t> result;for(const auto& o:objects_)if(o.enabled&&!o.carrier&&o.kind==kind&&o.visual.bounds.intersects(bounds))result.push_back(o.visual.id);return result;}
- bool pickup(uint64_t id,uint64_t actor,const scene2d::Bounds& reach){
+ std::vector<std::uint64_t> query(const scene2d::Bounds& bounds,ObjectKind kind)const{std::vector<std::uint64_t> result;for(const auto& o:objects_)if(o.enabled&&!o.carrier&&o.kind==kind&&o.visual.bounds.intersects(bounds))result.push_back(o.visual.id);return result;}
+ bool pickup(std::uint64_t id,std::uint64_t actor,const scene2d::Bounds& reach){
  if(!actor)return false;for(const auto& o:objects_)if(o.carrier==actor)return false;
  for(auto& o:objects_)if(o.visual.id==id&&o.enabled&&!o.carrier&&o.kind==ObjectKind::Pickup&&o.visual.bounds.intersects(reach)){o.carrier=actor;o.vx=o.vy=0;return true;}return false;
  }
- bool release(uint64_t actor,double x,double y,double vx=0,double vy=0){
+ bool release(std::uint64_t actor,double x,double y,double vx=0,double vy=0){
  if(!actor||!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(vx)||!std::isfinite(vy)||std::abs(vx)>10000||std::abs(vy)>10000)return false;
  for(auto& o:objects_)if(o.carrier==actor){o.carrier=0;o.visual.bounds.x=x;o.visual.bounds.y=y;o.vx=vx;o.vy=vy;return true;}return false;
  }
- bool set_motion(uint64_t id,double vx,double vy){
+ bool set_motion(std::uint64_t id,double vx,double vy){
  if(!std::isfinite(vx)||!std::isfinite(vy)||std::abs(vx)>10000||std::abs(vy)>10000)return false;
  for(auto& o:objects_)if(o.visual.id==id){o.vx=vx;o.vy=vy;return true;}return false;
  }
@@ -45,79 +51,79 @@ public:
  for(const auto& o:objects_)if(o.enabled&&!o.carrier&&o.kind==ObjectKind::Pickup)if(!std::isfinite(o.visual.bounds.x+o.vx*dt)||!std::isfinite(o.visual.bounds.y+o.vy*dt))return false;
  for(auto& o:objects_)if(o.enabled&&!o.carrier&&o.kind==ObjectKind::Pickup){o.visual.bounds.x+=o.vx*dt;o.visual.bounds.y+=o.vy*dt;}return true;
  }
- bool damage(uint64_t id,unsigned amount,bool& destroyed){
+ bool damage(std::uint64_t id,unsigned amount,bool& destroyed){
  destroyed=false;if(!amount)return false;
  for(auto& o:objects_)if(o.visual.id==id&&o.enabled&&o.health&&o.kind==ObjectKind::Destructible){
  if(amount>=o.health){o.health=0;o.enabled=false;destroyed=true;}else o.health-=amount;return true;
  }return false;
  }
- bool set_impact_damage(uint64_t id,unsigned damage){if(!damage||damage>100000)return false;for(auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Pickup){o.impact_damage=damage;return true;}return false;}
- bool swept_impact(uint64_t projectile,uint64_t target,unsigned amount,bool& destroyed){
+ bool set_impact_damage(std::uint64_t id,unsigned damage){if(!damage||damage>100000)return false;for(auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Pickup){o.impact_damage=damage;return true;}return false;}
+ bool swept_impact(std::uint64_t projectile,std::uint64_t target,unsigned amount,bool& destroyed){
  destroyed=false;auto* p=[&]()->InteractiveObject*{for(auto& o:objects_)if(o.visual.id==projectile)return &o;return nullptr;}();const auto* t=find(target);
- if(!p||!t||!p->enabled||p->carrier||p->kind!=ObjectKind::Pickup||!p->visual.collidable||!t->enabled||!t->visual.collidable||t->kind!=ObjectKind::Destructible||!amount||p->previous_x==p->visual.bounds.x&&p->previous_y==p->visual.bounds.y)return impact(projectile,target,amount,destroyed);
+ if(!p||!t||!p->enabled||p->carrier||p->kind!=ObjectKind::Pickup||!p->visual.collidable||!t->enabled||!t->visual.collidable||t->kind!=ObjectKind::Destructible||!amount||(p->previous_x==p->visual.bounds.x&&p->previous_y==p->visual.bounds.y))return impact(projectile,target,amount,destroyed);
  const double dx=p->visual.bounds.x-p->previous_x,dy=p->visual.bounds.y-p->previous_y;
  const double minx=t->visual.bounds.x-p->visual.bounds.width,maxx=t->visual.bounds.x+t->visual.bounds.width;
  const double miny=t->visual.bounds.y-p->visual.bounds.height,maxy=t->visual.bounds.y+t->visual.bounds.height;
  double enter=0,leave=1;
- auto slab=[&](double origin,double delta,double lo,double hi){if(std::abs(delta)<1e-12)return origin>=lo&&origin<=hi;double a=(lo-origin)/delta,b=(hi-origin)/delta;if(a>b)std::swap(a,b);enter=std::max(enter,a);leave=std::min(leave,b);return enter<=leave;};
+ auto slab=[&](double origin,double delta,double lo,double hi){if(std::abs(delta)<1e-12)return origin>=lo&&origin<=hi;double a=(lo-origin)/delta,b=(hi-origin)/delta;if(a>b)std::swap(a,b);enter=(std::max)(enter,a);leave=(std::min)(leave,b);return enter<=leave;};
  if(!slab(p->previous_x,dx,minx,maxx)||!slab(p->previous_y,dy,miny,maxy)||leave<0||enter>1)return false;
  if(!damage(target,amount,destroyed))return false;p->vx=p->vy=0;return true;
  }
- bool impact(uint64_t projectile,uint64_t target,unsigned amount,bool& destroyed){
+ bool impact(std::uint64_t projectile,std::uint64_t target,unsigned amount,bool& destroyed){
  destroyed=false;const auto* p=find(projectile);const auto* t=find(target);
  if(!p||!t||!p->enabled||p->carrier||p->kind!=ObjectKind::Pickup||(p->vx==0&&p->vy==0)||!p->visual.bounds.intersects(t->visual.bounds))return false;
  if(!damage(target,amount,destroyed))return false;
  for(auto& o:objects_)if(o.visual.id==projectile){o.vx=o.vy=0;break;}return true;
  }
  unsigned resolve_projectile_impacts(){
- std::vector<uint64_t> projectiles,targets;
+ std::vector<std::uint64_t> projectiles,targets;
  for(const auto& o:objects_)if(o.enabled&&!o.carrier&&o.kind==ObjectKind::Pickup&&(o.vx!=0||o.vy!=0))projectiles.push_back(o.visual.id);
  for(const auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Destructible&&o.visual.collidable)targets.push_back(o.visual.id);
- unsigned hits=0;for(auto projectile:projectiles)for(auto target:targets){bool destroyed=false;const auto* p=find(projectile);if(!p||p->vx==0&&p->vy==0)break;if(swept_impact(projectile,target,p->impact_damage,destroyed)){++hits;break;}}
+ unsigned hits=0;for(auto projectile:projectiles)for(auto target:targets){bool destroyed=false;const auto* p=find(projectile);if(!p||(p->vx==0&&p->vy==0))break;if(swept_impact(projectile,target,p->impact_damage,destroyed)){++hits;break;}}
  return hits;
  }
- bool configure_platform(uint64_t id,double sx,double sy,double ex,double ey,double speed,bool returning){
+ bool configure_platform(std::uint64_t id,double sx,double sy,double ex,double ey,double speed,bool returning){
  if(!std::isfinite(sx)||!std::isfinite(sy)||!std::isfinite(ex)||!std::isfinite(ey)||!std::isfinite(speed)||speed<=0||speed>10000)return false;
  for(auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Platform){o.start_x=sx;o.start_y=sy;o.end_x=ex;o.end_y=ey;o.speed=speed;o.progress=0;o.returning=returning;o.visual.bounds.x=sx;o.visual.bounds.y=sy;return true;}return false;
  }
  bool advance_platforms(double dt){
  if(!std::isfinite(dt)||dt<0||dt>.25)return false;
  for(const auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Platform&&o.speed>0){double length=std::hypot(o.end_x-o.start_x,o.end_y-o.start_y);if(!std::isfinite(length)||length<=0)return false;}
- for(auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Platform&&o.speed>0){double length=std::hypot(o.end_x-o.start_x,o.end_y-o.start_y);double delta=o.speed*dt/length;if(o.returning){o.progress+=delta;if(o.progress>2)o.progress=std::fmod(o.progress,2.0);double t=o.progress<=1?o.progress:2-o.progress;o.visual.bounds.x=o.start_x+(o.end_x-o.start_x)*t;o.visual.bounds.y=o.start_y+(o.end_y-o.start_y)*t;}else{o.progress=std::min(1.0,o.progress+delta);o.visual.bounds.x=o.start_x+(o.end_x-o.start_x)*o.progress;o.visual.bounds.y=o.start_y+(o.end_y-o.start_y)*o.progress;}}
+ for(auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Platform&&o.speed>0){double length=std::hypot(o.end_x-o.start_x,o.end_y-o.start_y);double delta=o.speed*dt/length;if(o.returning){o.progress+=delta;if(o.progress>2)o.progress=std::fmod(o.progress,2.0);double t=o.progress<=1?o.progress:2-o.progress;o.visual.bounds.x=o.start_x+(o.end_x-o.start_x)*t;o.visual.bounds.y=o.start_y+(o.end_y-o.start_y)*t;}else{o.progress=(std::min)(1.0,o.progress+delta);o.visual.bounds.x=o.start_x+(o.end_x-o.start_x)*o.progress;o.visual.bounds.y=o.start_y+(o.end_y-o.start_y)*o.progress;}}
  return true;
  }
- bool configure_door(uint64_t id,bool locked,uint64_t key,double speed=2){
+ bool configure_door(std::uint64_t id,bool locked,std::uint64_t key,double speed=2){
  if(!std::isfinite(speed)||speed<=0||speed>10||(locked&&!key))return false;
  for(auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Door){o.locked=locked;o.required_key=locked?key:0;o.door_speed=speed;o.open=false;o.door_progress=0;return true;}return false;
  }
- bool unlock_door(uint64_t id,uint64_t key){
+ bool unlock_door(std::uint64_t id,std::uint64_t key){
  for(auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Door&&o.locked&&o.required_key==key){o.locked=false;o.required_key=0;return true;}return false;
  }
- bool set_door_open(uint64_t id,bool open){
+ bool set_door_open(std::uint64_t id,bool open){
  for(auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Door&&!o.locked){o.open=open;return true;}return false;
  }
  bool advance_doors(double dt){
  if(!std::isfinite(dt)||dt<0||dt>.25)return false;
- for(auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Door){double step=o.door_speed*dt;o.door_progress=o.open?std::min(1.0,o.door_progress+step):std::max(0.0,o.door_progress-step);}return true;
+ for(auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Door){double step=o.door_speed*dt;o.door_progress=o.open?(std::min)(1.0,o.door_progress+step):(std::max)(0.0,o.door_progress-step);}return true;
  }
- bool door_passable(uint64_t id)const{for(const auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Door)return o.enabled&&!o.locked&&o.door_progress>=.95;return false;}
- bool configure_hazard(uint64_t id,double damage,double active,double inactive,double phase=0){
+ bool door_passable(std::uint64_t id)const{for(const auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Door)return o.enabled&&!o.locked&&o.door_progress>=.95;return false;}
+ bool configure_hazard(std::uint64_t id,double damage,double active,double inactive,double phase=0){
  if(!std::isfinite(damage)||damage<0||damage>100000||!std::isfinite(active)||active<0||active>3600||!std::isfinite(inactive)||inactive<0||inactive>3600||!std::isfinite(phase)||phase<0||phase>3600||((active==0)!=(inactive==0)))return false;
  for(auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Hazard){o.damage_per_second=damage;o.active_period=active;o.inactive_period=inactive;o.phase=phase;o.hazard_enabled=true;return true;}return false;
  }
- bool set_hazard_enabled(uint64_t id,bool enabled){for(auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Hazard){o.hazard_enabled=enabled;return true;}return false;}
+ bool set_hazard_enabled(std::uint64_t id,bool enabled){for(auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Hazard){o.hazard_enabled=enabled;return true;}return false;}
  bool advance_hazards(double dt){
  if(!std::isfinite(dt)||dt<0||dt>.25)return false;
  for(auto& o:objects_)if(o.kind==ObjectKind::Hazard&&o.active_period>0){double cycle=o.active_period+o.inactive_period;o.phase=std::fmod(o.phase+dt,cycle);}return true;
  }
- bool hazard_active(uint64_t id)const{for(const auto& o:objects_)if(o.visual.id==id&&o.enabled&&o.hazard_enabled&&o.kind==ObjectKind::Hazard)return o.active_period==0||o.inactive_period==0||std::fmod(o.phase,o.active_period+o.inactive_period)<o.active_period;return false;}
- double hazard_damage(uint64_t id,const scene2d::Bounds& target,double dt)const{if(!std::isfinite(dt)||dt<0||dt>.25)return 0;for(const auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Hazard&&hazard_active(id)&&o.visual.bounds.intersects(target))return o.damage_per_second*dt;return 0;}
+ bool hazard_active(std::uint64_t id)const{for(const auto& o:objects_)if(o.visual.id==id&&o.enabled&&o.hazard_enabled&&o.kind==ObjectKind::Hazard)return o.active_period==0||o.inactive_period==0||std::fmod(o.phase,o.active_period+o.inactive_period)<o.active_period;return false;}
+ double hazard_damage(std::uint64_t id,const scene2d::Bounds& target,double dt)const{if(!std::isfinite(dt)||dt<0||dt>.25)return 0;for(const auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Hazard&&hazard_active(id)&&o.visual.bounds.intersects(target))return o.damage_per_second*dt;return 0;}
  bool replace_all(const std::vector<InteractiveObject>& items){
  if(items.size()>4096)return false;InteractiveStage validated;
- for(const auto& o:items){auto candidate=o;candidate.carrier=0;if(!validated.add(candidate)||!std::isfinite(o.previous_x)||!std::isfinite(o.previous_y)||!std::isfinite(o.start_x)||!std::isfinite(o.start_y)||!std::isfinite(o.end_x)||!std::isfinite(o.end_y)||!std::isfinite(o.speed)||o.speed<0||!std::isfinite(o.progress)||o.progress<0||o.progress>2||!std::isfinite(o.door_progress)||o.door_progress<0||o.door_progress>1||!std::isfinite(o.door_speed)||o.door_speed<=0||!std::isfinite(o.damage_per_second)||o.damage_per_second<0||!std::isfinite(o.active_period)||o.active_period<0||!std::isfinite(o.inactive_period)||o.inactive_period<0||!std::isfinite(o.phase)||o.phase<0)return false;}
+ for(const auto& o:items){auto candidate=o;candidate.carrier=0;if(!candidate.health&&!candidate.enabled&&candidate.kind==ObjectKind::Destructible)candidate.health=1;if(!validated.add(candidate)||!std::isfinite(o.previous_x)||!std::isfinite(o.previous_y)||!std::isfinite(o.start_x)||!std::isfinite(o.start_y)||!std::isfinite(o.end_x)||!std::isfinite(o.end_y)||!std::isfinite(o.speed)||o.speed<0||!std::isfinite(o.progress)||o.progress<0||o.progress>2||!std::isfinite(o.door_progress)||o.door_progress<0||o.door_progress>1||!std::isfinite(o.door_speed)||o.door_speed<=0||!std::isfinite(o.damage_per_second)||o.damage_per_second<0||!std::isfinite(o.active_period)||o.active_period<0||!std::isfinite(o.inactive_period)||o.inactive_period<0||!std::isfinite(o.phase)||o.phase<0)return false;}
  objects_=items;return true;
  }
  const std::vector<InteractiveObject>& objects()const{return objects_;}
- size_t size()const{return objects_.size();}
+ std::size_t size()const{return objects_.size();}
 };
 }
