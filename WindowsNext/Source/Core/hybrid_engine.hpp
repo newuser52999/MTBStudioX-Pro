@@ -93,6 +93,13 @@ public:
   return project_.open()?voice_lines_.speak(gain_scale,pan):audio::AudioVoiceHandle{};
  }
  bool stop_voice_line(audio::AudioVoiceHandle handle){return voice_lines_.stop(handle);}
+ bool rename_project_asset(std::uint64_t asset_id,const std::string& logical_name){
+  if(!project_.open()||asset_imports_.busy()||logical_name.empty()||logical_name.size()>128)return false;
+  for(unsigned char c:logical_name)if(c<32||c==127)return false;
+  const auto* current=project_.assets().find(asset_id);if(!current||current->state==sim_make::AssetState::Pending)return false;
+  const auto relative=current->relative_source;
+  return project_.assets().rename(asset_id,logical_name,relative);
+ }
  bool remove_project_asset(std::uint64_t asset_id){
   if(!project_.open()||asset_imports_.busy())return false;
   const auto* asset=project_.assets().find(asset_id);
