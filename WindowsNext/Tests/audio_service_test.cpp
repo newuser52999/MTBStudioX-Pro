@@ -12,7 +12,16 @@ public:
  bool start()override{started=true;return true;}
  void stop()noexcept override{started=false;}
  void close()noexcept override{opened=false;}
- bool write(const float* samples,std::size_t)override{++writes;last_sample=samples[0];return true;}
+ std::size_t space=0;
+ bool query_ok=true;
+ std::vector<std::size_t> blocks;
+ std::vector<float> captured;
+ unsigned channels=2;
+ bool writable_frames(std::size_t& frames)override{frames=space;return query_ok;}
+ bool write(const float* samples,std::size_t frames)override{
+  blocks.push_back(frames);
+  captured.insert(captured.end(),samples,samples+frames*channels);
+  ++writes;last_sample=samples[0];return true;}
 };
 int main(){
  FakeAudio backend;AudioService audio(&backend);
@@ -30,5 +39,38 @@ int main(){
  audio.stop();if(backend.opened||backend.started)return 12;
  AudioFormat bad;bad.sample_rate=1000;if(audio.configure("default",bad))return 9;
  AudioService absent;if(absent.available()||!absent.devices().empty()||absent.start())return 10;
+ AudioMixer mixer;
+ std::array<float,300> ramp{};
+ for(unsigned i=0;i<ramp.size();++i)ramp[i]=i/512.0f;
+ for(unsigned channels:{1u,2u,4u,6u,8u}){
+  format.channels=backend.channels=channels;
+  format.frames_per_buffer=64;
+  backend.blocks.clear();backend.captured.clear();
+  if(!audio.set_master_gain(0.5f)||!audio.configure("default",format)||!audio.start())return 13;
+  if(!mixer.play({ramp.data(),150,48000,2}).valid())return 14;
+  backend.space=0;
+  if(!audio.render_available(mixer)||!backend.blocks.empty())return 15;
+  backend.space=13;
+  backend.query_ok=false;
+  if(audio.render_available(mixer)||!backend.blocks.empty())return 16;
+  backend.query_ok=true;
+  if(!audio.render_available(mixer))return 17;
+  backend.space=137;
+  if(!audio.render_available(mixer)||mixer.active_voices()!=0)return 18;
+  if(backend.blocks!=std::vector<std::size_t>{13,64,64,9})return 19;
+  for(unsigned i=0;i<150;++i){
+   const auto* frame=backend.captured.data()+channels*i;
+   if(channels==1){
+    if(frame[0]!=(ramp[2*i]+ramp[2*i+1])*0.25f)return 20;
+   }else{
+    if(frame[0]!=ramp[2*i]*0.5f||frame[1]!=ramp[2*i+1]*0.5f)return 21;
+    for(unsigned c=2;c<channels;++c)if(frame[c]!=0)return 22;
+   }
+  }
+  backend.blocks.clear();
+  backend.space=99999;
+  if(!audio.render_available(mixer)||backend.blocks.size()!=4)return 23;
+  audio.stop();
+ }
  return 0;
 }
