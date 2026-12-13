@@ -1,3 +1,4 @@
+#include "../Source/AppShell/timeline_viewport.hpp"
 #include "../Source/Core/media_timeline_image_sync.hpp"
 #include <map>
 struct Sink final:mtb::sim_make::MediaImageSink{
@@ -34,5 +35,31 @@ int main(){
  sink.fail=false;
  if(!sync.update(clock,sink)||sink.visible.at(10).asset_id!=2)return 24;
  sync.hide_all(sink);if(sync.active_count()!=0||!sink.visible.empty())return 12;
+ // The single-image viewport discards a covered still. Re-present it
+ // when the lower-ID clip ends, even if the covered clip never stopped.
+ struct Source final:mtb::app::TimelineMediaSource {
+  unsigned loads=0;
+  bool fail=false;
+  bool load_image(std::uint64_t id,mtb::RgbaImage& out)override{
+   ++loads;
+   if(fail)return false;
+   out={1,1,{static_cast<std::uint8_t>(id),0,0,255}};
+   return true;
+  }
+ } source;
+ mtb::app::TimelineViewport viewport(&source);
+ if(!timeline.remove(10)||!timeline.add({10,1,1,MediaClipKind::Image,0,0,2000,{}},assets))return 30;
+ if(!clock.seek(1100)||!sync.update(clock,viewport)||!viewport.showing()||
+    viewport.frame().pixels.at(0)!=1)return 31;
+ clock.advance(900);
+ if(!sync.update(clock,viewport)||!viewport.showing()||viewport.frame().pixels.at(0)!=2)return 32;
+ const auto loads=source.loads;
+ if(!sync.update(clock,viewport)||source.loads!=loads)return 33;
+ if(!clock.seek(1500)||!sync.update(clock,viewport)||viewport.frame().pixels.at(0)!=1)return 34;
+ source.fail=true;
+ if(!timeline.remove(10)||sync.update(clock,viewport)||viewport.showing())return 35;
+ source.fail=false;
+ if(!sync.update(clock,viewport)||!viewport.showing()||viewport.frame().pixels.at(0)!=2)return 36;
+ sync.hide_all(viewport);
  return 0;
 }
