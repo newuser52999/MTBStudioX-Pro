@@ -1,6 +1,7 @@
 #ifdef _WIN32
 #include "../Source/Core/windows_timeline_video_sink.hpp"
 #include "../Source/Core/windows_video_preview.hpp"
+#include "../Source/AppShell/windows_timeline_media_source.hpp"
 #include <chrono>
 #include <iostream>
 static int native_preview_test(){
@@ -28,6 +29,27 @@ static int native_preview_test(){
  if(!image.pixels.empty()||video.present(10,0))return 56;
  if(!video.open({10,1,750})||!video.present(10,750)||!color(8,1))return 57;
  video.close(10);
+ // Exercise the same viewport interface used by the Windows app.
+ struct Source final:app::WindowsTimelineMediaSource {
+  std::filesystem::path local;
+  std::filesystem::path video_path(std::uint64_t id)const override{
+   return id==1?local:std::filesystem::path{};
+  }
+  bool load_image(std::uint64_t,RgbaImage&)override{return false;}
+ } source;
+ source.local=file;
+ app::TimelineViewport viewport(&source);
+ if(viewport.open({5,2,0})||!viewport.open({5,1,0})||!viewport.open({6,1,0}))return 67;
+ if(!viewport.present(5,735)||!viewport.showing_video()||viewport.drift_ms()!=35)return 68;
+ image=viewport.frame();
+ if(!color(8,1))return 69;
+ if(!viewport.present(6,125)||!viewport.present(5,825)||viewport.drift_ms()!=25)return 70;
+ viewport.close(5);
+ if(!viewport.seek(6,100)||!viewport.present(6,125)||viewport.drift_ms()!=25)return 71;
+ image=viewport.frame();
+ if(!color(8,0)||!color(56,2))return 72;
+ viewport.clear();
+ if(viewport.showing()||source.seek_video(1,50))return 73;
  // The UI may issue a burst of seeks while a previous decode is in flight.
  media::WindowsVideoPreview worker;
  media::WindowsVideoPreview::Result result;

@@ -21,7 +21,7 @@ class WindowsVideoReader {
  static constexpr DWORD stream=MF_SOURCE_READER_FIRST_VIDEO_STREAM;
  Ptr<IMFSourceReader> reader_;
  Ptr<IMFSample> current_,pending_;
- LONGLONG pending_time_=0;
+ LONGLONG pending_time_=0,current_time_=0;
  bool ended_=false;
  UINT32 width_=0,height_=0;
  LONG stride_=0;
@@ -87,6 +87,10 @@ public:
      FAILED(reader_->SetCurrentMediaType(stream,nullptr,output.Get())))return false;
   return read_format();
  }
+ // Timestamp of the frame returned by the last successful frame_at call.
+ std::uint64_t frame_position_ms()const{
+  return current_&&current_time_>0?static_cast<std::uint64_t>(current_time_)/10000:0;
+ }
  bool seek(std::uint64_t ms){
   if(!reader_||ms>86400000)return false;
   PROPVARIANT position{};
@@ -114,6 +118,7 @@ public:
     if(!pending_&&!ended_)continue;
    }
    if(!pending_||pending_time_>target)return copy_frame(out);
+   current_time_=pending_time_;
    current_.Swap(pending_);pending_.Reset();
   }
   return false;

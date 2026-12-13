@@ -35,3 +35,9 @@ Claude's integrated source through 35b1555 includes editor persistence, a stage 
 ### Single viewport option
 
 For the Windows UI a simpler alternative to managing a worker and a sink is `mtb::media::WindowsVideoPreview` in `windows_video_preview.hpp`. Construct one on demand. It owns a thread and initializes COM and Media Foundation there. On each tick submit the selected active video clip with `request(validated_absolute_path, clip.id, clip.source_in_ms + clock.position_ms() - clip.start_ms, clock.seek_revision())`. Poll `take(result)` on the UI thread. A true return supplies a result. Check `result.ok` before uploading `result.frame`, which owns its RGBA pixels. On a failed result, clear the old frame and tell the user. Call `reset()` on project changes and when leaving preview. Destroy the worker outside window teardown callbacks that need immediate return. Use one approach per viewport to avoid decoding twice.
+
+## Viewport handoff after Claude's 7b803b6
+
+Codex implemented the four video methods requested by the stage handoff. Claude owns the final application connection in main.cpp. For the existing synchronous viewport, include `windows_timeline_media_source.hpp` and derive AppMediaSource from `mtb::app::WindowsTimelineMediaSource`. Keep the existing WIC load_image override. Implement `std::filesystem::path video_path(std::uint64_t id) const override` to resolve a validated, imported local asset under the active project root. Return an empty path on failure. Update the no-decoder message, retain viewport cleanup before COM shutdown and verify two overlapping clips that share one file.
+
+This base class owns Media Foundation startup and shutdown. The synchronous interface can stall during file opening or long seeks. For asynchronous rendering, the separate WindowsVideoPreview worker above can drive a selected clip. Avoid running both paths for the same video.
