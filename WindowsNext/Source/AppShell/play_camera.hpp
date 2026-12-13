@@ -1,0 +1,84 @@
+#pragma once
+// The play window's camera and screen shake: the parts worth testing without a
+// window. The camera leads the player in the direction they face, follows them
+// up and down tall stages, eases rather than jumps, and cuts straight to them
+// after a respawn or anything else that moves them a long way at once.
+#include <algorithm>
+#include <cmath>
+
+namespace mtb::app::play_camera {
+
+struct View { double width=640,height=360; };
+struct World { double left=0,top=0,right=1280,bottom=360; };
+
+struct Tuning {
+ double look_ahead=70;      // pixels shown ahead of the player
+ double follow_x=6;         // how quickly the camera catches up, per second
+ double follow_y=4;
+ double dead_zone_y=50;     // vertical room the player has before the camera moves
+ double cut_distance=400;   // a jump this far is a cut, not a pan
+};
+
+class FollowCamera {
+ double x_=0,y_=0,lead_=0;bool placed_=false;
+ static double clamp_axis(double value,double low,double high,double span){
+  if(high-low<=span)return low-(span-(high-low))*.5; // a small stage sits in the middle
+  return std::clamp(value,low,high-span);
+ }
+public:
+ double x()const{return x_;}
+ double y()const{return y_;}
+ bool placed()const{return placed_;}
+ void reset(){placed_=false;lead_=0;}
+ // Moves toward the player at (px, py) with the given size, facing +1 or -1.
+ void update(double px,double py,double pw,double ph,int facing,double dt,
+             const View& view,const World& world,const Tuning& t={}){
+  if(!std::isfinite(px)||!std::isfinite(py)||!std::isfinite(dt))return;
+  dt=std::clamp(dt,0.0,.25);
+  const double cx=px+pw*.5,cy=py+ph*.5;
+  // The lead eases across when the player turns, rather than swinging.
+  const double lead_target=(facing<0?-1:1)*t.look_ahead;
+  if(!placed_)lead_=lead_target;
+  else lead_+=(lead_target-lead_)*(1-std::exp(-3*dt));
+  double want_x=cx+lead_-view.width*.5;
+  double want_y=y_;
+  const double screen_y=cy-y_;
+  const double middle=view.height*.55; // a little low: more sky than floor
+  if(!placed_)want_y=cy-middle;
+  else if(screen_y<middle-t.dead_zone_y)want_y=cy-(middle-t.dead_zone_y);
+  else if(screen_y>middle+t.dead_zone_y)want_y=cy-(middle+t.dead_zone_y);
+  want_x=clamp_axis(want_x,world.left,world.right,view.width);
+  want_y=clamp_axis(want_y,world.top,world.bottom,view.height);
+  if(!placed_||std::abs(want_x-x_)>t.cut_distance||std::abs(want_y-y_)>t.cut_distance){
+   x_=want_x;y_=want_y;placed_=true;return;
+  }
+  x_+=(want_x-x_)*(1-std::exp(-t.follow_x*dt));
+  y_+=(want_y-y_)*(1-std::exp(-t.follow_y*dt));
+ }
+};
+
+// A short shake when the player is hurt. The offset is deterministic so it can
+// be tested, and it dies away to nothing.
+class Shake {
+ double left_=0,length_=0,strength_=0,time_=0;
+public:
+ void start(double strength,double seconds){
+  if(!(strength>0)||!(seconds>0)||!std::isfinite(strength)||!std::isfinite(seconds))return;
+  if(strength>=strength_*(left_/(length_>0?length_:1))){strength_=strength;length_=seconds;left_=seconds;}
+ }
+ void advance(double dt){
+  if(!std::isfinite(dt)||dt<0)return;
+  time_+=dt;left_=(std::max)(0.0,left_-dt);
+  if(left_<=0)strength_=0;
+ }
+ bool active()const{return left_>0;}
+ double amount()const{return length_>0?strength_*(left_/length_):0;}
+ double offset_x()const{return amount()*std::sin(time_*71.0);}
+ double offset_y()const{return amount()*std::cos(time_*53.0)*.6;}
+};
+
+// Pickups bob gently, each a little out of step with the next.
+inline double bob(double seconds,unsigned long long id){
+ return std::sin(seconds*3.2+double(id%7)*0.9)*3.0;
+}
+}
