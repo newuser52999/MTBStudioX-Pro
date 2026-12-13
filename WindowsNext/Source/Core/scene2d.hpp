@@ -4,11 +4,12 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstddef>
 #include <vector>
 namespace mtb::scene2d {
 struct Bounds {
  double x=0,y=0,width=0,height=0;
- bool valid()const{return std::isfinite(x)&&std::isfinite(y)&&std::isfinite(width)&&std::isfinite(height)&&width>=0&&height>=0;}
+ bool valid()const{return std::isfinite(x)&&std::isfinite(y)&&std::isfinite(width)&&std::isfinite(height)&&width>=0&&height>=0&&std::isfinite(x+width)&&std::isfinite(y+height);}
  bool intersects(const Bounds& b)const{
   if(!valid()||!b.valid()||width<=0||height<=0||b.width<=0||b.height<=0)return false;
   return b.x<x+width && x<b.x+b.width && b.y<y+height && y<b.y+b.height;
