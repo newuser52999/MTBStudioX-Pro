@@ -2,9 +2,9 @@
 #include <map>
 struct Sink final:mtb::sim_make::MediaVideoSink{
  std::map<std::uint64_t,mtb::sim_make::MediaVideoCommand> opened;
- unsigned opens=0,seeks=0,presents=0,closes=0;bool fail_open=false;
+ unsigned opens=0,seeks=0,presents=0,closes=0;bool fail_open=false,fail_seek=false;
  bool open(const mtb::sim_make::MediaVideoCommand& c)override{++opens;if(fail_open)return false;opened[c.clip_id]=c;return true;}
- bool seek(std::uint64_t id,std::uint64_t pos)override{++seeks;auto i=opened.find(id);if(i==opened.end())return false;i->second.source_position_ms=pos;return true;}
+ bool seek(std::uint64_t id,std::uint64_t pos)override{++seeks;if(fail_seek)return false;auto i=opened.find(id);if(i==opened.end())return false;i->second.source_position_ms=pos;return true;}
  bool present(std::uint64_t id,std::uint64_t pos)override{++presents;auto i=opened.find(id);if(i==opened.end())return false;i->second.source_position_ms=pos;return true;}
  void close(std::uint64_t id)noexcept override{++closes;opened.erase(id);}
 };
@@ -28,5 +28,14 @@ int main(){
  sink.fail_open=true;if(sync.update(clock,sink)||sync.active_count()!=0)return 9;
  sink.fail_open=false;if(!sync.update(clock,sink)||sync.active_count()!=1||sink.opens!=4)return 10;
  sync.close_all(sink);if(sync.active_count()!=0||!sink.opened.empty())return 11;
+ if(!sync.update(clock,sink))return 12;
+ sink.fail_seek=true;
+ const auto presented=sink.presents;
+ if(!clock.seek(100)||sync.update(clock,sink)||sink.presents!=presented)return 13;
+ if(!sink.opened.empty()||sync.active_count()!=0||sink.closes!=4)return 14;
+ sink.fail_seek=false;
+ clock.advance(5);
+ if(!sync.update(clock,sink)||sink.opened.at(10).source_position_ms!=355)return 15;
+ sync.close_all(sink);
  return 0;
 }

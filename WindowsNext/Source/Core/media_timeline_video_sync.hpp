@@ -44,7 +44,10 @@ public:
    }else{
     const auto elapsed=timeline_position>=last_timeline_position_ms_?timeline_position-last_timeline_position_ms_:0;
     const auto expected=found->second.source_position_ms+elapsed;
-    if((discontinuity||expected!=item.second)&&!sink.seek(item.first,item.second)){ok=false;continue;}
+    if((discontinuity||expected!=item.second)&&!sink.seek(item.first,item.second)){
+     // Release the old decoder before retrying open on the next update.
+     sink.close(item.first);ok=false;continue;
+    }
    }
    if(!sink.present(item.first,item.second))ok=false;
    next_active.emplace(item.first,ActiveVideo{item.second});
