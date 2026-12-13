@@ -1,3 +1,34 @@
+#ifdef _WIN32
+#include "../Source/Core/windows_timeline_video_sink.hpp"
+#include <iostream>
+static int native_preview_test(){
+ using namespace mtb;
+ const auto file=std::filesystem::path(__FILE__).parent_path()/"fixtures"/"timeline_colors.mp4";
+ RgbaImage image;
+ media::WindowsTimelineVideoSink video(
+  [&](std::uint64_t asset){return asset==1?file:std::filesystem::path{};},
+  [&](std::uint64_t clip,const RgbaImage* frame){
+   if(clip!=10)return false;
+   image=frame?*frame:RgbaImage{};
+   return true;
+  });
+ if(video.open({10,2,0})||!video.open({10,1,0}))return 51;
+ auto color=[&](unsigned row,unsigned channel){
+  if(image.width!=64||image.height!=64||image.pixels.size()!=64*64*4)return false;
+  const auto* p=image.pixels.data()+(row*64+32)*4;
+  return p[channel]>180&&p[(channel+1)%3]<65&&p[(channel+2)%3]<65&&p[3]==255;
+ };
+ if(!video.present(10,0)||!color(8,0)||!color(56,2))return 52;
+ if(!video.present(10,499)||!color(8,0))return 53;
+ if(!video.present(10,500)||!color(8,1)||!color(56,1))return 54;
+ if(!video.seek(10,100)||!video.present(10,100)||!color(8,0))return 55;
+ video.close(10);
+ if(!image.pixels.empty()||video.present(10,0))return 56;
+ if(!video.open({10,1,750})||!video.present(10,750)||!color(8,1))return 57;
+ video.close(10);
+ return 0;
+}
+#endif
 #include "../Source/Core/media_timeline_video_sync.hpp"
 #include <map>
 struct Sink final:mtb::sim_make::MediaVideoSink{
@@ -59,5 +90,13 @@ int main(){
  if(!sync.update(clock,sink)||sync.active_count()!=2||sink.opens!=opens_before+2||
     sink.opened.at(10).source_position_ms!=1380||sink.opened.at(11).source_position_ms!=630)return 27;
  sync.close_all(sink);
+#ifdef _WIN32
+ if(FAILED(CoInitializeEx(nullptr,COINIT_MULTITHREADED)))return 49;
+ if(FAILED(MFStartup(MF_VERSION))){CoUninitialize();return 50;}
+ const auto native_result=native_preview_test();
+ MFShutdown();
+ CoUninitialize();
+ if(native_result){std::cerr<<"Native video check failed "<<native_result<<'\n';return native_result;}
+#endif
  return 0;
 }

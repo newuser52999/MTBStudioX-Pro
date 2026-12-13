@@ -1,0 +1,123 @@
+#pragma once
+#ifdef _WIN32
+#include "image_wic.hpp"
+#include <mfapi.h>
+#include <mfidl.h>
+#include <mfreadwrite.h>
+#include <filesystem>
+#include <limits>
+#ifdef _MSC_VER
+#pragma comment(lib,"mfplat.lib")
+#pragma comment(lib,"mfreadwrite.lib")
+#pragma comment(lib,"mfuuid.lib")
+#pragma comment(lib,"ole32.lib")
+#endif
+
+namespace mtb::media {
+// Synchronous preview for one local video stream. Use on a COM-initialized
+// worker thread. Keep Media Foundation running until all readers are gone.
+class WindowsVideoReader {
+ template<class T> using Ptr=Microsoft::WRL::ComPtr<T>;
+ static constexpr DWORD stream=MF_SOURCE_READER_FIRST_VIDEO_STREAM;
+ Ptr<IMFSourceReader> reader_;
+ Ptr<IMFSample> current_,pending_;
+ LONGLONG pending_time_=0;
+ bool ended_=false;
+ UINT32 width_=0,height_=0;
+ LONG stride_=0;
+
+ bool read_format(){
+  Ptr<IMFMediaType> type;
+  GUID subtype{};
+  if(FAILED(reader_->GetCurrentMediaType(stream,&type))||
+     FAILED(type->GetGUID(MF_MT_SUBTYPE,&subtype))||subtype!=MFVideoFormat_RGB32||
+     FAILED(MFGetAttributeSize(type.Get(),MF_MT_FRAME_SIZE,&width_,&height_))||
+     !width_||!height_||width_>8192||height_>8192||
+     std::uint64_t(width_)*height_>16777216)return false;
+  UINT32 encoded=0;
+  if(SUCCEEDED(type->GetUINT32(MF_MT_DEFAULT_STRIDE,&encoded)))stride_=static_cast<LONG>(encoded);
+  else if(FAILED(MFGetStrideForBitmapInfoHeader(subtype.Data1,width_,&stride_)))return false;
+  return true;
+ }
+ bool copy_frame(RgbaImage& out){
+  Ptr<IMFMediaBuffer> buffer;
+  if(!current_||FAILED(current_->ConvertToContiguousBuffer(&buffer)))return false;
+  const std::size_t row=width_*4u;
+  const auto pitch=static_cast<std::uint64_t>(stride_<0?-static_cast<LONGLONG>(stride_):stride_);
+  if(pitch<row)return false;
+  RgbaImage frame{width_,height_,{}};
+  frame.pixels.resize(row*height_);
+  BYTE* data=nullptr;
+  DWORD length=0;
+  if(FAILED(buffer->Lock(&data,nullptr,&length)))return false;
+  const bool valid=data&&pitch*(height_-1)+row<=length;
+  if(valid){
+   for(UINT32 y=0;y<height_;++y){
+    auto* src=data+pitch*(stride_<0?height_-1-y:y);
+    auto* dst=frame.pixels.data()+row*y;
+    for(UINT32 x=0;x<width_;++x,src+=4,dst+=4){
+     dst[0]=src[2];dst[1]=src[1];dst[2]=src[0];dst[3]=255;
+    }
+   }
+  }
+  buffer->Unlock();
+  if(!valid)return false;
+  out=std::move(frame);
+  return true;
+ }
+public:
+ WindowsVideoReader()=default;
+ WindowsVideoReader(const WindowsVideoReader&)=delete;
+ WindowsVideoReader& operator=(const WindowsVideoReader&)=delete;
+ bool open(const std::filesystem::path& file){
+  std::error_code ec;
+  if(reader_||!file.is_absolute()||!std::filesystem::is_regular_file(file,ec))return false;
+  Ptr<IMFAttributes> settings;
+  Ptr<IMFMediaType> output;
+  Ptr<IMFByteStream> bytes;
+  if(FAILED(MFCreateAttributes(&settings,1))||
+     FAILED(settings->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING,TRUE))||
+     FAILED(MFCreateFile(MF_ACCESSMODE_READ,MF_OPENMODE_FAIL_IF_NOT_EXIST,MF_FILEFLAGS_NONE,file.c_str(),&bytes))||
+     FAILED(MFCreateSourceReaderFromByteStream(bytes.Get(),settings.Get(),&reader_))||
+     FAILED(reader_->SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS,FALSE))||
+     FAILED(reader_->SetStreamSelection(stream,TRUE))||
+     FAILED(MFCreateMediaType(&output))||
+     FAILED(output->SetGUID(MF_MT_MAJOR_TYPE,MFMediaType_Video))||
+     FAILED(output->SetGUID(MF_MT_SUBTYPE,MFVideoFormat_RGB32))||
+     FAILED(reader_->SetCurrentMediaType(stream,nullptr,output.Get())))return false;
+  return read_format();
+ }
+ bool seek(std::uint64_t ms){
+  if(!reader_||ms>86400000)return false;
+  PROPVARIANT position{};
+  position.vt=VT_I8;
+  position.hVal.QuadPart=static_cast<LONGLONG>(ms)*10000;
+  if(FAILED(reader_->SetCurrentPosition(GUID_NULL,position)))return false;
+  current_.Reset();pending_.Reset();ended_=false;
+  return true;
+ }
+ // The playhead advances monotonically between explicit seeks. Keep one
+ // sample of lookahead so a future frame is never shown ahead of its time.
+ bool frame_at(std::uint64_t ms,RgbaImage& out){
+  if(!reader_||ms>86400000)return false;
+  const auto target=static_cast<LONGLONG>(ms)*10000;
+  for(unsigned attempts=0;attempts<512;++attempts){
+   if(!pending_&&!ended_){
+    DWORD flags=0;
+    if(FAILED(reader_->ReadSample(stream,0,nullptr,&flags,&pending_time_,&pending_))||
+       (flags&MF_SOURCE_READERF_ERROR))return false;
+    if(flags&MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED){
+     current_.Reset();
+     if(!read_format())return false;
+    }
+    ended_=(flags&MF_SOURCE_READERF_ENDOFSTREAM)!=0;
+    if(!pending_&&!ended_)continue;
+   }
+   if(!pending_||pending_time_>target)return copy_frame(out);
+   current_.Swap(pending_);pending_.Reset();
+  }
+  return false;
+ }
+};
+}
+#endif
