@@ -44,6 +44,8 @@ int main(){using namespace mtb::sprites;
  if(!update_characters(chars,1)||chars[0].attack_completed)return 8;
  const auto saved=chars[0].binding.time_ms;chars[1].facing=99;
  if(update_characters(chars,10)||chars[0].binding.time_ms!=saved)return 9;
+ // Restore the intentionally invalid facing before exercising render ordering.
+ chars[1].facing=0;
  mtb::scene2d::Scene scene;
  if(!scene.add({1,{0,0,16,16},0.8})||!scene.add({2,{20,0,16,16},0.2}))return 10;
  auto commands=character_render_commands(scene,chars,{{1,11,16,16},{2,22,32,16}});
