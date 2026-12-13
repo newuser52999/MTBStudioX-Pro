@@ -34,6 +34,7 @@ class HybridEngine {
  audio::AudioService audio_;
  audio::AudioMixer audio_mixer_;
  audio::VoiceLinePlayer voice_lines_{&audio_mixer_};
+ audio::DecodedWav voice_asset_{};
  audio::AudioEventRouter audio_events_{&audio_mixer_};
  audio::GameplayAudioEvents gameplay_audio_{&audio_events_};
  std::array<audio::DecodedWav,static_cast<std::size_t>(audio::SoundEvent::Count)> audio_assets_{};
@@ -70,6 +71,20 @@ public:
  audio::GameplayAudioEvents& gameplay_audio(){return gameplay_audio_;}
  bool bind_voice_line(std::uint64_t asset_id,audio::AudioClipView clip,float gain=1.0f){
   return project_.open()&&voice_lines_.bind(project_.assets(),project_.setup().engine,asset_id,clip,gain);
+ }
+ bool load_voice_line_asset(std::uint64_t asset_id,const std::vector<std::uint8_t>& bytes,float gain=1.0f){
+  if(!project_.open()||asset_imports_.busy()||!std::isfinite(gain)||gain<0||gain>4)return false;
+  const auto* record=project_.assets().find(asset_id);
+  if(!record||record->kind!=sim_make::AssetKind::Audio||record->state!=sim_make::AssetState::Imported)return false;
+  auto imported=audio::AudioAssetImporter::import_bytes(record->relative_source,bytes);
+  if(!imported||imported.asset.metadata.channels>2)return false;
+  audio_mixer_.stop_all();voice_asset_=std::move(imported.asset.decoded);
+  const auto& owned=voice_asset_;
+  if(!voice_lines_.bind(project_.assets(),project_.setup().engine,asset_id,
+    {owned.samples.data(),owned.samples.size()/owned.format.channels,owned.format.sample_rate,owned.format.channels},gain)){
+    voice_asset_={};voice_lines_.clear();return false;
+  }
+  return true;
  }
  audio::AudioVoiceHandle play_voice_line(float gain_scale=1.0f,float pan=0.0f)const{
   return project_.open()?voice_lines_.speak(gain_scale,pan):audio::AudioVoiceHandle{};
@@ -193,7 +208,7 @@ public:
  }
  bool load_project(std::istream& in) {
   if(asset_imports_.busy()||!sim_make::load_project(in,project_))return false;
-  voice_lines_.clear();
+  voice_lines_.clear();voice_asset_={};
   audio_mixer_.stop_all();audio_events_.clear();audio_assets_={};audio_asset_root_.clear();
   return true;
  }
@@ -219,7 +234,7 @@ public:
                         std::uintmax_t max_bytes=64ull*1024ull*1024ull) {
   if(asset_imports_.busy())return false;
   if(!sim_make::load_project_file(path,project_,max_bytes))return false;
-  voice_lines_.clear();
+  voice_lines_.clear();voice_asset_={};
   const auto root=path.parent_path().empty()?std::filesystem::current_path():path.parent_path();
   return restore_audio_bindings(root);
  }
