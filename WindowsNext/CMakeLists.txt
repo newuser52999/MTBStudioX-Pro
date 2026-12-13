@@ -7,6 +7,9 @@ target_compile_definitions(mtbstudiox_pro PRIVATE UNICODE _UNICODE NOMINMAX WIN3
 target_link_libraries(mtbstudiox_pro PRIVATE user32 gdi32 shell32 ole32 uuid dxgi d3d12 psapi windowscodecs comdlg32 d3dcompiler)
 target_sources(mtbstudiox_pro PRIVATE Source/Core/audio_optional_codec_decoder.cpp)
 set_target_properties(mtbstudiox_pro PROPERTIES OUTPUT_NAME "MTBStudioX Pro")
+if(MSVC)
+  target_link_options(mtbstudiox_pro PRIVATE /DEBUG /MAP)
+endif()
 endif()
 
 option(MTB_ENABLE_LIBVLC "Enable optional libVLC general-media playback provider" OFF)
