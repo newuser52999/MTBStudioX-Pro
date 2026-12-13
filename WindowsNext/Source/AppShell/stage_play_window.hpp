@@ -175,7 +175,7 @@ inline void tick(HWND window){
     }
     if(restart&&!restart_held&&!game.restart())return;
     restart_held=restart;
-    if(!game.update(seconds,input))game.reset();
+    if(!game.update(seconds,input))game.recover(); // the same stage, not the test level
     InvalidateRect(window,nullptr,FALSE);
 }
 
