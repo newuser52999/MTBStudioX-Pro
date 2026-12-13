@@ -46,4 +46,33 @@ int main(){
  assert(remove_checkpoint(points,2)&&points.active_id()==0&&points.size()==0);
  assert(!remove_checkpoint(points,2));
  assert(add_checkpoint(points,1,0,0)&&points.active_id()==1);
+
+ // Checking a stage before it is played.
+ mtb::stage::InteractiveStage level;
+ mtb::stage::StageCheckpointSystem starts;
+ assert(check_stage(level,starts).problem==StageProblem::NoGround);
+ assert(add_object(level,1,ObjectKind::Static,{0,300,700,40},0));
+ assert(check_stage(level,starts).problem==StageProblem::NoStartPoint);
+ assert(add_checkpoint(starts,1,20,252));
+ assert(check_stage(level,starts).playable());
+
+ // A start point inside the ground, or hanging in the air, is reported.
+ mtb::stage::StageCheckpointSystem sunken;
+ assert(add_checkpoint(sunken,1,20,290));
+ assert(check_stage(level,sunken).problem==StageProblem::StartPointInSolid);
+ mtb::stage::StageCheckpointSystem floating;
+ assert(add_checkpoint(floating,1,20,0));
+ auto air=check_stage(level,floating);
+ assert(air.problem==StageProblem::StartPointOffGround&&air.id==1);
+
+ // A door whose key is not in the stage, and solid objects on top of each other.
+ assert(add_object(level,2,ObjectKind::Door,{640,140,20,160},9));
+ auto keyless=check_stage(level,starts);
+ assert(keyless.problem==StageProblem::DoorKeyMissing&&keyless.id==2&&keyless.other_id==9);
+ assert(add_object(level,9,ObjectKind::Pickup,{300,270,16,16},0));
+ assert(check_stage(level,starts).playable());
+ assert(add_object(level,10,ObjectKind::Platform,{100,310,80,12},0));
+ auto clash=check_stage(level,starts);
+ assert(clash.problem==StageProblem::ObjectsOverlap&&clash.other_id==10);
+ assert(problem_text(StageProblem::None)!=problem_text(StageProblem::NoGround));
 }
