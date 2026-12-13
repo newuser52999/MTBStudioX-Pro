@@ -283,7 +283,7 @@ static void refresh_calibration(HWND w){
 }
 static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  static int scroll_y=0;
- if(m==WM_SIZE){RECT rc{};GetClientRect(w,&rc);SCROLLINFO si{sizeof(si),SIF_RANGE|SIF_PAGE|SIF_POS,0,1975,static_cast<UINT>((std::max)(0L,rc.bottom)),scroll_y,0};SetScrollInfo(w,SB_VERT,&si,TRUE);si.fMask=SIF_POS;GetScrollInfo(w,SB_VERT,&si);if(si.nPos!=scroll_y){ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;}return 0;}
+ if(m==WM_SIZE){RECT rc{};GetClientRect(w,&rc);SCROLLINFO si{sizeof(si),SIF_RANGE|SIF_PAGE|SIF_POS,0,2010,static_cast<UINT>((std::max)(0L,rc.bottom)),scroll_y,0};SetScrollInfo(w,SB_VERT,&si,TRUE);si.fMask=SIF_POS;GetScrollInfo(w,SB_VERT,&si);if(si.nPos!=scroll_y){ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;}return 0;}
  if(m==WM_VSCROLL&&b==0){SCROLLINFO si{sizeof(si),SIF_ALL};if(!GetScrollInfo(w,SB_VERT,&si))return 0;int pos=scroll_y;switch(LOWORD(a)){case SB_LINEUP:pos-=30;break;case SB_LINEDOWN:pos+=30;break;case SB_PAGEUP:pos-=int(si.nPage);break;case SB_PAGEDOWN:pos+=int(si.nPage);break;case SB_THUMBTRACK:case SB_THUMBPOSITION:pos=si.nTrackPos;break;case SB_TOP:pos=0;break;case SB_BOTTOM:pos=si.nMax;break;default:return 0;}si.fMask=SIF_POS;si.nPos=pos;SetScrollInfo(w,SB_VERT,&si,TRUE);GetScrollInfo(w,SB_VERT,&si);ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;return 0;}
  if(m==WM_MOUSEWHEEL){int delta=GET_WHEEL_DELTA_WPARAM(a);for(int i=0;i<std::abs(delta)/WHEEL_DELTA;++i)SendMessageW(w,WM_VSCROLL,delta>0?SB_LINEUP:SB_LINEDOWN,0);return 0;}
 
@@ -292,6 +292,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,20,1755,330,24,w,reinterpret_cast<HMENU>(230),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Search project assets",WS_CHILD|WS_VISIBLE,360,1755,200,24,w,reinterpret_cast<HMENU>(231),nullptr,nullptr);
  CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|LBS_NOINTEGRALHEIGHT,20,1785,540,150,w,reinterpret_cast<HMENU>(232),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Import asset file",WS_CHILD|WS_VISIBLE,20,1970,200,24,w,reinterpret_cast<HMENU>(234),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Import a PNG image or WAV audio file",WS_CHILD|WS_VISIBLE,230,1970,330,24,w,reinterpret_cast<HMENU>(235),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Search to refresh assets",WS_CHILD|WS_VISIBLE,20,1940,540,24,w,reinterpret_cast<HMENU>(233),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Export stage ZIP",WS_CHILD|WS_VISIBLE,20,1690,220,24,w,reinterpret_cast<HMENU>(199),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Export portable stage",WS_CHILD|WS_VISIBLE,280,1660,220,24,w,reinterpret_cast<HMENU>(198),nullptr,nullptr);
@@ -494,6 +496,34 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Import image",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,280,665,150,28,w,reinterpret_cast<HMENU>(105),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Test selected upscaler",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,20,665,240,28,w,reinterpret_cast<HMENU>(104),nullptr,nullptr);
  return 0;}
+ if(m==WM_COMMAND&&LOWORD(a)==234&&HIWORD(a)==BN_CLICKED){
+  if(active_project_file.empty()){SetDlgItemTextW(w,235,L"Save the project first.");return 0;}
+  auto& pipeline=hybrid_engine.asset_imports();
+  if(pipeline.busy()){SetDlgItemTextW(w,235,L"Import already running.");return 0;}
+  std::vector<wchar_t> file(32768,0);OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=w;
+  dialog.lpstrFile=file.data();dialog.nMaxFile=static_cast<DWORD>(file.size());dialog.lpstrFilter=L"PNG or WAV\0*.png;*.wav\0\0";dialog.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;
+  if(!GetOpenFileNameW(&dialog))return 0;
+  const std::filesystem::path source(file.data());auto ext=source.extension().wstring();
+  std::transform(ext.begin(),ext.end(),ext.begin(),[](wchar_t c){return c>=L'A'&&c<=L'Z'?c+32:c;});
+  if(ext!=L".png"&&ext!=L".wav"){SetDlgItemTextW(w,235,L"Unsupported file type.");return 0;}
+  std::uint64_t id=1;while(hybrid_project_session.assets().find(id))++id;
+  const auto relative=std::string("Assets/import_")+std::to_string(id)+(ext==L".png"?".png":".wav");
+  const auto destination=active_project_file.parent_path()/relative;
+  mtb::sim_make::AssetRecord record{id,hybrid_project_session.setup().engine,ext==L".png"?mtb::sim_make::AssetKind::Background:mtb::sim_make::AssetKind::Audio,"Import "+std::to_string(id),relative,"",mtb::sim_make::AssetState::Pending};
+  const bool started=pipeline.start(hybrid_project_session,record,[source,destination,ext](){
+   std::ifstream in(source,std::ios::binary|std::ios::ate);const auto size=in.tellg();
+   if(size<12||size>static_cast<std::streamoff>(128ull*1024*1024))throw std::runtime_error("Invalid asset size");
+   std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));in.seekg(0);
+   if(!in.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(bytes.size())))throw std::runtime_error("Read failed");
+   if(ext==L".wav"){mtb::audio::DecodedWav wav;if(!mtb::audio::decode_wav(bytes,wav))throw std::runtime_error("Invalid WAV");}
+   else {const unsigned char signature[]={137,80,78,71,13,10,26,10};if(!std::equal(signature,signature+8,bytes.begin()))throw std::runtime_error("Invalid PNG signature");}
+   std::uint64_t hash=14695981039346656037ull;for(auto byte:bytes){hash^=byte;hash*=1099511628211ull;}
+   std::filesystem::create_directories(destination.parent_path());
+   if(!std::filesystem::copy_file(source,destination,std::filesystem::copy_options::none))throw std::runtime_error("Copy failed");
+   return mtb::hybrid::DecodedAsset<std::vector<std::uint8_t>>{std::move(bytes),"fnv1a64:"+std::to_string(hash)};
+  });
+  SetDlgItemTextW(w,235,started?L"Import running...":L"Import could not start.");return 0;
+ }
  if(m==WM_COMMAND&&LOWORD(a)==231&&HIWORD(a)==BN_CLICKED){
   wchar_t query[256]{};const int length=GetDlgItemTextW(w,230,query,256);
   mtb::sim_make::AssetBrowserQuery filter;filter.limit=100;
@@ -1043,6 +1073,14 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   return 0;
  }
  if(m==WM_TIMER&&a==3){
+  if(hybrid_engine.asset_imports().busy()){
+   mtb::hybrid::AssetImportCompletion<std::vector<std::uint8_t>> result;
+   if(hybrid_engine.asset_imports().poll(result)){
+    SetDlgItemTextW(w,235,result.state==mtb::sim_make::AssetState::Imported?L"File imported. Save project.":L"Import failed.");
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(231,BN_CLICKED),0);
+   }
+  }
+
   hybrid_engine.render_audio_block();
  using InputClock=std::chrono::steady_clock;
  static auto window_start=InputClock::now(),previous=window_start;
