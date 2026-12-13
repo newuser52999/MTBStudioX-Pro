@@ -20,7 +20,7 @@ public:
   if(static_cast<unsigned>(provider)>static_cast<unsigned>(AiProvider::Remote)||
      (enabled&&provider==AiProvider::None)||(provider==AiProvider::Remote&&enabled&&!online))return false;
   provider_=provider;enabled_=enabled;online_enabled_=online;
-  if(!enabled_||provider_==AiProvider::None)research_enabled_=false;
+  if(!enabled_||provider_==AiProvider::None){research_enabled_=false;sources_.clear();}
   return true;
  }
  bool set_research_enabled(bool enabled) {
