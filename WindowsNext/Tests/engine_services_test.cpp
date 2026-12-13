@@ -21,7 +21,7 @@ int main() {
 
     // A selected provider cannot be silently replaced while active.
     if (services.select_physics(settings::Physics::PhysX)!=Activation::Busy) return 10;
-    if (services.select_graphics(settings::Graphics::Vulkan)!=Activation::Unregistered) return 11;
+    if (services.select_graphics(settings::Graphics::Vulkan)!=Activation::Busy) return 11;
 
     // Shutdown independently stops both selected services.
     if (!services.shutdown()) return 12;
