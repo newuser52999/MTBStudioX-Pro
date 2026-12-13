@@ -7,6 +7,7 @@
 #include <cmath>
 #include <limits>
 #include <filesystem>
+#include <utility>
 #include "sim_make_asset_catalog.hpp"
 namespace mtb::stage {
 struct LayerConfig {std::wstring path;double depth=0,x=0,y=0;bool visible=true;};
@@ -39,6 +40,48 @@ inline bool valid_config_assets(const StageConfig& config,const std::filesystem:
    if(!found)return false;
   }
   return true;
+ }catch(...){return false;}
+}
+// Project files keep layer paths relative to the project folder when the image
+// lives inside it, so the folder can move between machines. Images outside the
+// project folder keep their absolute path instead of being dropped.
+inline bool make_project_relative(const StageConfig& editor,const std::filesystem::path& project_root,StageConfig& result){
+ namespace fs=std::filesystem;
+ if(!valid_config(editor)||project_root.empty()||!project_root.is_absolute())return false;
+ try{
+  const auto root=project_root.lexically_normal();
+  auto next=editor;
+  for(auto& layer:next.layers){
+   if(layer.path.empty())continue;
+   const fs::path path(layer.path);
+   if(!path.is_absolute())continue;
+   const auto relative=path.lexically_normal().lexically_relative(root);
+   if(relative.empty()||relative.is_absolute()||*relative.begin()==fs::path(L".."))continue;
+   layer.path=relative.generic_wstring();
+  }
+  if(!valid_config(next))return false;
+  result=std::move(next);return true;
+ }catch(...){return false;}
+}
+// Turns project-relative layer paths back into absolute paths under the project
+// folder. A relative path that would leave the project folder is rejected.
+inline bool resolve_project_paths(const StageConfig& stored,const std::filesystem::path& project_root,StageConfig& result){
+ namespace fs=std::filesystem;
+ if(!valid_config(stored)||project_root.empty()||!project_root.is_absolute())return false;
+ try{
+  const auto root=project_root.lexically_normal();
+  auto next=stored;
+  for(auto& layer:next.layers){
+   if(layer.path.empty())continue;
+   const fs::path path(layer.path);
+   if(path.is_absolute()||path.has_root_name()||path.has_root_directory())continue;
+   const auto full=(root/path).lexically_normal();
+   const auto check=full.lexically_relative(root);
+   if(check.empty()||check.is_absolute()||*check.begin()==fs::path(L".."))return false;
+   layer.path=full.wstring();
+  }
+  if(!valid_config(next))return false;
+  result=std::move(next);return true;
  }catch(...){return false;}
 }
 inline bool save_config(std::wostream& out,const StageConfig& c){

@@ -29,6 +29,22 @@ int main(){
  if(!session.select_engine(EngineId::Fighting)||
     session.setup().physics!=mtb::stage::PhysicsProvider::MTBX)return 11;
  if(session.assets().count(EngineId::TransportTycoon)!=1||session.assets().count(EngineId::Fighting)!=1)return 12;
+ // The stage editor updates the project's stage directly; images need not be catalog assets.
+ mtb::stage::StageConfig editor_stage;editor_stage.layers[0].path=L"D:/Art/sky.png";editor_stage.zoom=2;
+ if(!session.update_stage_config(editor_stage)||session.stage_config().layers[0].path!=editor_stage.layers[0].path||session.stage_config().zoom!=2)return 14;
+ auto invalid_stage=editor_stage;invalid_stage.zoom=0;
+ if(session.update_stage_config(invalid_stage)||session.stage_config().zoom!=2)return 15;
+ // Interactive stage objects and checkpoints belong to the open project.
+ mtb::stage::InteractiveStage objects;mtb::stage::InteractiveObject door;door.visual.id=40;door.visual.bounds={0,0,10,40};door.kind=mtb::stage::ObjectKind::Door;
+ mtb::stage::StageCheckpointSystem checkpoints;
+ if(!objects.add(door)||!checkpoints.add(7,32,64)||!checkpoints.activate(7))return 16;
+ if(!session.restore_stage_state(objects,checkpoints)||session.stage_objects().size()!=1||session.stage_checkpoints().active_id()!=7)return 17;
+ HybridProjectSession closed;
+ if(closed.update_stage_config(editor_stage)||closed.restore_stage_state(objects,checkpoints))return 18;
+ ProjectSetup fresh;fresh.project_name="Fresh";fresh.engine=EngineId::Platformer;
+ HybridProjectSession reused;
+ if(!reused.create(fresh)||!reused.update_stage_config(editor_stage)||!reused.restore_stage_state(objects,checkpoints))return 19;
+ if(!reused.create(fresh)||reused.stage_objects().size()!=0||reused.stage_checkpoints().size()!=0||!reused.stage_config().layers[0].path.empty())return 20;
  ProjectSetup bad;bad.project_name="bad";bad.engine=EngineId::TransportTycoon;
  if(session.create(bad))return 13;
  return 0;

@@ -3,6 +3,7 @@
 #include "sim_make_asset_browser.hpp"
 #include "stage_config.hpp"
 #include "stage_editor_runtime_bridge.hpp"
+#include "stage_state.hpp"
 #include "sim_make_character_model_import.hpp"
 #include "sprite_character_set.hpp"
 #include "character_skeleton.hpp"
@@ -42,6 +43,8 @@ class HybridProjectSession {
  MediaTimelineImageSync media_image_sync_;
  mtb::stage::StageConfig stage_config_{};
  mtb::stage::StageEditorRuntimeBridge stage_runtime_;
+ mtb::stage::InteractiveStage stage_objects_;
+ mtb::stage::StageCheckpointSystem stage_checkpoints_;
  AiPolicy ai_;
  ProjectSetup setup_{};
 public:
@@ -86,6 +89,19 @@ public:
  bool remove_media_clip(std::uint64_t id){return open_&&media_.clips.remove(id);}
  const mtb::stage::StageConfig& stage_config()const{return stage_config_;}
  bool restore_stage_config(const mtb::stage::StageConfig& config){if(!open_||!mtb::stage::valid_config(config))return false;stage_config_=config;return true;}
+ // Editor-facing update. The stage editor imports layer images straight from
+ // disk, so unlike set_stage_config this does not require catalog assets.
+ bool update_stage_config(const mtb::stage::StageConfig& config){return restore_stage_config(config);}
+ // Interactive stage objects (platforms, doors, hazards, pickups) and
+ // checkpoints are saved with the project so a reopened stage keeps its state.
+ const mtb::stage::InteractiveStage& stage_objects()const{return stage_objects_;}
+ mtb::stage::InteractiveStage& stage_objects(){return stage_objects_;}
+ const mtb::stage::StageCheckpointSystem& stage_checkpoints()const{return stage_checkpoints_;}
+ mtb::stage::StageCheckpointSystem& stage_checkpoints(){return stage_checkpoints_;}
+ bool restore_stage_state(const mtb::stage::InteractiveStage& objects,const mtb::stage::StageCheckpointSystem& checkpoints){
+  if(!open_)return false;
+  stage_objects_=objects;stage_checkpoints_=checkpoints;return true;
+ }
  mtb::stage::StageEditorRuntimeBridge& stage_runtime(){return stage_runtime_;}
  const mtb::stage::StageEditorRuntimeBridge& stage_runtime()const{return stage_runtime_;}
  bool load_stage_runtime(const std::filesystem::path& project_root,const std::vector<mtb::stage::StageTextureBinding>& textures){return open_&&stage_runtime_.load(stage_config_,project_root,assets_,setup_.engine,textures);}
@@ -110,6 +126,8 @@ public:
   media_.clock.bind(&media_.clips);
   stage_config_=mtb::stage::StageConfig{};
   stage_runtime_.clear();
+  stage_objects_=mtb::stage::InteractiveStage{};
+  stage_checkpoints_=mtb::stage::StageCheckpointSystem{};
   ai_=AiPolicy{};
   open_=true;
   return true;

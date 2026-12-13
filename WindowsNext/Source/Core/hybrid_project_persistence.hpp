@@ -1,6 +1,8 @@
 #pragma once
 #include "hybrid_project_session.hpp"
+#include "stage_state.hpp"
 #include <iomanip>
+#include <sstream>
 #include <istream>
 #include <ostream>
 #include <string>
@@ -18,7 +20,7 @@ inline bool save_project(std::ostream& out,const HybridProjectSession& session) 
  if(assets.size()>100000||ai.sources().size()>10000||session.media_timeline().size()>10000)return false;
  MediaTimeline timeline_check;
  for(const auto& clip:session.media_timeline().clips())if(!timeline_check.add(clip,session.assets()))return false;
- out<<"MTBHYBRID 6\n"
+ out<<"MTBHYBRID 7\n"
     <<std::quoted(p.project_name)<<' '<<static_cast<unsigned>(p.engine)<<' '
     <<static_cast<unsigned>(p.dimension)<<' '<<static_cast<unsigned>(p.physics)<<' '
     <<p.offline_first<<' '<<p.online_enabled<<' '<<p.local_players<<'\n';
@@ -68,12 +70,17 @@ inline bool save_project(std::ostream& out,const HybridProjectSession& session) 
   out<<entry.first<<' '<<static_cast<unsigned>(controller.state)<<' '<<controller.attack_active<<' '
      <<playback.time_ms<<' '<<playback.speed<<' '<<playback.playing<<' '<<playback.looping<<'\n';
  }
+ // Version 7: interactive stage objects and checkpoints, stored as one quoted
+ // block in the stage state format so it reuses that format's validation.
+ std::ostringstream stage_state;
+ if(!mtb::stage::save_stage_state(stage_state,session.stage_objects(),session.stage_checkpoints()))return false;
+ out<<std::quoted(stage_state.str())<<'\n';
  return static_cast<bool>(out);
 }
 
 inline bool load_project(std::istream& in,HybridProjectSession& destination) {
  std::string magic;unsigned version=0;
- if(!(in>>magic>>version)||magic!="MTBHYBRID"||(version!=1&&version!=2&&version!=3&&version!=4&&version!=5&&version!=6))return false;
+ if(!(in>>magic>>version)||magic!="MTBHYBRID"||(version<1||version>7))return false;
  ProjectSetup setup;unsigned engine=0,dimension=0,physics=0;
  if(!(in>>std::quoted(setup.project_name)>>engine>>dimension>>physics
         >>setup.offline_first>>setup.online_enabled>>setup.local_players))return false;
@@ -158,6 +165,11 @@ inline bool load_project(std::istream& in,HybridProjectSession& destination) {
    mtb::sprites::AnimationControllerState controller{static_cast<mtb::sprites::AnimationState>(state),attack};
    if(!candidate.restore_stored_character_animation(id,controller,playback))return false;
   }
+ }
+ if(version>=7){std::string text;
+  if(!(in>>std::quoted(text))||text.size()>(64u<<20))return false;
+  std::istringstream state(text);mtb::stage::InteractiveStage objects;mtb::stage::StageCheckpointSystem checkpoints;
+  if(!mtb::stage::load_stage_state(state,objects,checkpoints)||!candidate.restore_stage_state(objects,checkpoints))return false;
  }
  in>>std::ws;if(!in.eof())return false;
  destination=std::move(candidate);
