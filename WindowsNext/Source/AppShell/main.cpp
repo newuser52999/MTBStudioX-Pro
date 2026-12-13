@@ -538,7 +538,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   if(length<=0||length>128){SetDlgItemTextW(w,235,L"Enter a name (1–128 characters).");return 0;}
   const int needed=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,name,length,nullptr,0,nullptr,nullptr);
   if(needed<=0||needed>512){SetDlgItemTextW(w,235,L"Name contains invalid characters.");return 0;}
-  std::string utf8(static_cast<std::size_t>(needed),'\\0');
+  std::string utf8(static_cast<std::size_t>(needed),'\0');
   if(WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,name,length,utf8.data(),needed,nullptr,nullptr)!=needed||
      !hybrid_engine.rename_project_asset(static_cast<std::uint64_t>(id),utf8)){
    SetDlgItemTextW(w,235,L"Rename failed. Check the name and asset state.");return 0;
