@@ -8,6 +8,7 @@
 #include <ostream>
 #include <string>
 #include <vector>
+#include <utility>
 namespace mtb::stage {
 // Versioned, renderer-independent stage runtime persistence. Loading is
 // transactional: malformed input never partially replaces live stage state.
@@ -33,7 +34,8 @@ inline bool load_stage_state(std::istream& in,InteractiveStage& stage,StageCheck
  in>>std::ws;if(!in.eof())return false;
  InteractiveStage next_stage;if(!next_stage.replace_all(objects))return false;
  StageCheckpointSystem next_checkpoints;if(!next_checkpoints.restore(points,active))return false;
- if(!stage.replace_all(objects)||!checkpoints.restore(points,active))return false;
+ stage=std::move(next_stage);
+ checkpoints=std::move(next_checkpoints);
  return true;
 }
 }
