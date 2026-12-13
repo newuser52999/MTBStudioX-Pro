@@ -1,0 +1,21 @@
+name: Hugging Face public dataset probe
+on:
+  push:
+    branches: [integration/huggingface-probe]
+    paths: ['.github/workflows/huggingface-public-probe.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify public dataset metadata
+        run: |
+          curl --fail --silent --show-error --location --max-time 60 https://huggingface.co/api/datasets/mtbstudio1/studio -o dataset.json
+          python -c 'import json; d=json.load(open("dataset.json")); assert d.get("id")== "mtbstudio1/studio"; assert d.get("private") is False; print("Public dataset verified:", d["id"]); print("Files:", [x.get("rfilename") for x in d.get("siblings", [])])'
+      - name: Verify Git read access
+        run: git ls-remote https://huggingface.co/datasets/mtbstudio1/studio HEAD
+        env:
+          GIT_TERMINAL_PROMPT: '0'
