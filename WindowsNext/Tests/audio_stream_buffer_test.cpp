@@ -56,5 +56,28 @@ int main(){
  if(gap.push(ramp.data()+1,3)!=3)return 28;
  gap.finish();
  if(!mixer.mix(&sample,1,48000,1)||sample!=ramp[2]||mixer.active_voices())return 29;
+ // 147 source frames at 44.1 kHz must occupy exactly 160 frames at 48 kHz.
+ AudioStreamBuffer music(512,1);
+ std::array<float,294> pcm{};
+ for(unsigned i=0;i<pcm.size();++i)pcm[i]=float(i)/512;
+ if(music.push(pcm.data(),pcm.size())!=pcm.size())return 30;
+ music.finish();
+ if(!mixer.play_stream(music,44100).valid())return 31;
+ std::array<float,320> rendered{};
+ if(!mixer.mix(rendered.data(),159,48000,1)||
+    !mixer.mix(rendered.data()+159,161,48000,1))return 32;
+ for(unsigned i=0;i<rendered.size();++i)
+  if(rendered[i]!=pcm[i*147/160])return 33;
+ if(mixer.active_voices()||music.underruns())return 34;
+
+ // Halfway through a frame, change output rate without losing the fraction.
+ music.reset();
+ if(music.push(ramp.data(),2)!=2)return 35;
+ music.finish();
+ if(!mixer.play_stream(music,24000).valid())return 36;
+ if(!mixer.mix(&sample,1,48000,1)||sample!=ramp[0])return 37;
+ if(!mixer.mix(rendered.data(),6,96000,1))return 38;
+ for(unsigned i=0;i<6;++i)if(rendered[i]!=ramp[(i+2)/4])return 39;
+ if(mixer.active_voices())return 40;
  return 0;
 }

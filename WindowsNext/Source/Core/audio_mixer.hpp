@@ -23,7 +23,10 @@ class AudioMixer {
   AudioClipView clip{};
   AudioStreamBuffer* stream=nullptr;
   unsigned stream_rate=48000;
-  double stream_phase=0;
+  // One source frame costs stream_output_rate ticks. Integer addition
+  // keeps exact rate boundaries across arbitrarily sized callbacks.
+  std::uint64_t stream_phase=0;
+  unsigned stream_output_rate=0;
   float stream_left=0,stream_right=0;
   bool stream_has_frame=false;
   double position=0;
@@ -64,7 +67,7 @@ public:
   if(!stream.valid()||sample_rate<8000||sample_rate>192000||bus_index(bus)>=bus_gain_.size()||
      !std::isfinite(gain)||gain<0||gain>4||!std::isfinite(pan)||pan< -1||pan>1)return {};
   for(std::size_t i=0;i<voices_.size();++i)if(!voices_[i].active){
-   auto& v=voices_[i];v.clip={};v.stream=&stream;v.stream_rate=sample_rate;v.stream_phase=0;v.stream_has_frame=false;v.position=0;v.gain=gain;v.pan=pan;v.bus=bus;v.loop=false;v.active=true;
+   auto& v=voices_[i];v.clip={};v.stream=&stream;v.stream_rate=sample_rate;v.stream_phase=0;v.stream_output_rate=0;v.stream_has_frame=false;v.position=0;v.gain=gain;v.pan=pan;v.bus=bus;v.loop=false;v.active=true;
    if(++v.generation==0)++v.generation;
    return {static_cast<std::uint16_t>(i),v.generation};
   }
@@ -80,7 +83,11 @@ public:
   for(auto& v:voices_)if(v.active){
    if(v.stream){
     const float base=v.gain*bus_gain_[bus_index(v.bus)]*master_gain_*(v.bus==AudioBus::Master?1.0f:bus_gain_[bus_index(AudioBus::Master)]);
-    const double step=double(v.stream_rate)/output_rate;
+    if(v.stream_output_rate!=output_rate){
+     // Preserve pending skips and round the fractional frame down once.
+     if(v.stream_output_rate)v.stream_phase=v.stream_phase*output_rate/v.stream_output_rate;
+     v.stream_output_rate=output_rate;
+    }
     for(std::size_t frame=0;frame<frames;++frame){
      // Keep a partial frame across callbacks. Skip whole source frames
      // before rendering when downsampling resumed after an underrun.
@@ -88,21 +95,21 @@ public:
       const auto state=v.stream->pop_frame(v.stream_left,v.stream_right);
       if(state==StreamRead::End){v.active=false;v.stream=nullptr;break;}
       if(state==StreamRead::Underflow)break;
-      if(v.stream_phase>=1.0)v.stream_phase-=1.0;
+      if(v.stream_phase>=output_rate)v.stream_phase-=output_rate;
       else v.stream_has_frame=true;
      }
      if(!v.active)break;
      if(!v.stream_has_frame)continue;
      if(output_channels==1)output[frame]+=0.5f*(v.stream_left+v.stream_right)*base;
      else{output[frame*2]+=v.stream_left*base*(v.pan>0?1.0f-v.pan:1.0f);output[frame*2+1]+=v.stream_right*base*(v.pan<0?1.0f+v.pan:1.0f);}
-     v.stream_phase+=step;
-     if(v.stream_phase>=1.0){
-      v.stream_phase-=1.0;
+     v.stream_phase+=v.stream_rate;
+     if(v.stream_phase>=output_rate){
+      v.stream_phase-=output_rate;
       v.stream_has_frame=false;
       // Consume skipped frames even at the end of an output block.
-      while(v.stream_phase>=1.0 && v.stream->available_frames()){
+      while(v.stream_phase>=output_rate && v.stream->available_frames()){
        if(v.stream->pop_frame(v.stream_left,v.stream_right)!=StreamRead::Frame)break;
-       v.stream_phase-=1.0;
+       v.stream_phase-=output_rate;
       }
      }
     }
