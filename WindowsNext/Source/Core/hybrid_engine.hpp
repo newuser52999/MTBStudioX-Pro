@@ -233,11 +233,8 @@ public:
    const auto size=std::filesystem::file_size(source,ec);
    if(ec||size>128ull*1024ull*1024ull)return false;
    std::filesystem::create_directories(target.parent_path(),ec);if(ec)return false;
-   const auto temporary=target.wstring()+L".mtbx-copy.tmp";
-   std::filesystem::copy_file(source,temporary,std::filesystem::copy_options::overwrite_existing,ec);
+   std::filesystem::copy_file(source,target,std::filesystem::copy_options::overwrite_existing,ec);
    if(ec)return false;
-   std::filesystem::rename(temporary,target,ec);
-   if(ec){std::filesystem::remove(temporary);return false;}
   }
   if(!sim_make::save_project_file(path,project_,backups))return false;
   project_asset_root_=target_root.lexically_normal();
