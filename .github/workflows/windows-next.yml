@@ -2,6 +2,8 @@ name: WindowsNext fast build
 on:
   workflow_dispatch:
   push:
+    branches:
+      - windows-build-fix
     paths:
       - 'WindowsNext/**'
       - '.github/workflows/windows-next.yml'
@@ -10,12 +12,34 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Configure fast application build
         run: cmake -S WindowsNext -B build-next -A x64 -DBUILD_TESTING=OFF
       - name: Build Release application
         run: cmake --build build-next --config Release --parallel
+      - name: Verify GUI executable launches
+        shell: pwsh
+        run: |
+          $exe = Join-Path $PWD 'build-next/Release/MTBStudioX Pro.exe'
+          if (-not (Test-Path -LiteralPath $exe)) {
+            throw "Expected GUI executable was not generated: $exe"
+          }
+          $app = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 3
+          $app.Refresh()
+          if ($app.HasExited) {
+            throw "GUI process exited during startup (exit code $($app.ExitCode))."
+          }
+          if ($app.MainWindowHandle -eq 0) {
+            Stop-Process -Id $app.Id -Force
+            throw "GUI process started but did not expose a main window."
+          }
+          $null = $app.CloseMainWindow()
+          if (-not $app.WaitForExit(5000)) {
+            Stop-Process -Id $app.Id -Force
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: MTBStudioX-Pro-WindowsNext-x64
