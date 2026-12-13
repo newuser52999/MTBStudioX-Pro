@@ -474,7 +474,7 @@ static std::filesystem::path character_folder;         // where it is saved
 static constexpr int window_full_height=3220;
 // The sixteen animation range fields. They used 160-175, which Save project,
 // Load project, Recover autosave and both audio dropdowns also use.
-static constexpr int animation_field_base=300; // the scrolling window with every panel shown
+static constexpr int animation_field_base=320; // IDs 320-335 for both teams, clear of stage controls 297-302.
 static mtb::app::PanelLayout panel_layout;
 static const auto panel_sections=mtb::app::window_sections();
 static std::filesystem::path panel_layout_path(){
