@@ -6,6 +6,7 @@
 #include "../Core/input_providers.hpp"
 #include "../Core/controller_profiles.hpp"
 #include "../Core/fighting_stage_runtime.hpp"
+#include "atomic_file.hpp"
 #include "autosave.hpp"
 #include "stage_play_window.hpp"
 #include "timeline_audio.hpp"
@@ -282,6 +283,11 @@ static bool adopt_project_stage(){
 // Copies the editor stage into the project before it is written beside project_file.
 static bool sync_project_stage(const std::filesystem::path& project_file){
  return mtb::stage::store_editor_stage(stage_config,stage_camera.x,stage_camera.y,stage_zoom,project_file,hybrid_project_session);
+}
+// Replacing a file in place, with the write reaching the disk before the old
+// file goes.
+static bool replace_file(const std::filesystem::path& temporary,const std::filesystem::path& target){
+ return MoveFileExW(temporary.c_str(),target.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=0;
 }
 static bool restore_project_image_preview(){
  if(active_project_file.empty()||!hybrid_project_session.open())return false;
@@ -1359,9 +1365,21 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  stage_config.camera_x=stage_camera.x;stage_config.camera_y=stage_camera.y;stage_config.zoom=stage_zoom;
  wchar_t stage_file[32768]=L"stage.mtbStage";OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=w;dialog.lpstrFile=stage_file;dialog.nMaxFile=32768;dialog.lpstrFilter=L"MTB Stage\0*.mtbStage\0All files\0*.*\0";dialog.lpstrDefExt=L"mtbStage";dialog.Flags=OFN_OVERWRITEPROMPT|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST;if(!GetSaveFileNameW(&dialog))return 0;
 
- try{auto p=config_path();if(!p.empty()){std::filesystem::create_directories(p.parent_path());auto dest=std::filesystem::path(stage_file);auto tmp=dest;tmp+=L".tmp";auto backup=dest;backup+=L".bak";std::wofstream out(tmp);out.imbue(std::locale(std::locale::classic(),new std::codecvt_utf8_utf16<wchar_t>));auto portable=stage_config;
- for(auto& layer:portable.layers)if(!layer.path.empty()){auto asset=std::filesystem::path(layer.path);if(asset.is_absolute()){auto relative=asset.lexically_relative(dest.parent_path());if(!relative.empty()&&*relative.begin()!=L"..")layer.path=relative.wstring();}}
- bool ok=mtb::stage::save_config(out,portable);out.close();if(ok&&out){if(std::filesystem::exists(dest)&&!CopyFileW(dest.c_str(),backup.c_str(),FALSE))throw std::runtime_error("stage backup failed");if(MoveFileExW(tmp.c_str(),dest.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))return 0;}}}catch(...){}
+ {
+  const std::filesystem::path dest(stage_file);
+  auto portable=stage_config;
+  for(auto& layer:portable.layers)if(!layer.path.empty()){
+   auto asset=std::filesystem::path(layer.path);
+   if(!asset.is_absolute())continue;
+   auto relative=asset.lexically_relative(dest.parent_path());
+   if(!relative.empty()&&*relative.begin()!=L"..")layer.path=relative.wstring();
+  }
+  if(mtb::app::save_atomically_with_backup(dest,[&](const std::filesystem::path& temporary){
+   std::wofstream out(temporary);out.imbue(std::locale(std::locale::classic(),new std::codecvt_utf8_utf16<wchar_t>));
+   const bool written=mtb::stage::save_config(out,portable);out.close();
+   return written&&bool(out);
+  },replace_file))return 0;
+ }
  MessageBoxW(w,L"Stage save failed.",L"Stage",MB_OK|MB_ICONWARNING);return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==197&&HIWORD(a)==BN_CLICKED){
@@ -1508,7 +1526,15 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  wchar_t file[32768]{};OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=w;dialog.lpstrFile=file;dialog.nMaxFile=32768;dialog.Flags=OFN_FILEMUSTEXIST|OFN_NOCHANGEDIR;
  if(!GetOpenFileNameW(&dialog))return 0;
  auto next=roster_config;next[team][slot].path=file;
- try{auto p=config_path();if(!p.empty()){std::filesystem::create_directories(p.parent_path());auto dest=p.parent_path()/L"fighter_roster.cfg";auto tmp=dest;tmp+=L".tmp";std::wofstream out(tmp);out.imbue(std::locale(std::locale::classic(),new std::codecvt_utf8_utf16<wchar_t>));bool ok=mtb::fighting::save_roster(out,next);out.close();if(ok&&out&&MoveFileExW(tmp.c_str(),dest.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){roster_config=std::move(next);return 0;}}}catch(...){}
+ {
+  const auto p=config_path();
+  const auto saved=!p.empty()&&mtb::app::save_atomically(p.parent_path()/L"fighter_roster.cfg",[&](const std::filesystem::path& temporary){
+   std::wofstream out(temporary);out.imbue(std::locale(std::locale::classic(),new std::codecvt_utf8_utf16<wchar_t>));
+   const bool written=mtb::fighting::save_roster(out,next);out.close();
+   return written&&bool(out);
+  },replace_file);
+  if(saved){roster_config=std::move(next);return 0;}
+ }
  MessageBoxW(w,L"Roster assignment could not be saved.",L"Roster",MB_OK|MB_ICONERROR);return 0;
  }
  if(m==WM_COMMAND&&(LOWORD(a)==176||LOWORD(a)==177)&&HIWORD(a)==BN_CLICKED){
@@ -1517,7 +1543,14 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  for(unsigned i=0;i<4;++i){BOOL a_ok=FALSE,b_ok=FALSE;ranges[i].first=GetDlgItemInt(w,160+team*8+i*2,&a_ok,FALSE);ranges[i].count=GetDlgItemInt(w,161+team*8+i*2,&b_ok,FALSE);if(!a_ok||!b_ok)return 0;}
  const auto& source=team==1&&opponent_loaded?opponent_atlas:preview_atlas;
  if(fighter_clips[team].configure(source,ranges)){fighter_clips_ready[team]=true;fighter_config[team]=ranges;fighting_animations.clear();
- try{auto p=config_path();if(!p.empty()){std::filesystem::create_directories(p.parent_path());auto dest=p.parent_path()/L"fighter_animation.cfg";auto tmp=dest;tmp+=L".tmp";std::ofstream out(tmp);bool ok=mtb::fighting::save_animation_config(out,fighter_config);out.close();if(!ok||!out||!MoveFileExW(tmp.c_str(),dest.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))MessageBoxW(w,L"Animation settings could not be saved.",L"Animation clips",MB_OK|MB_ICONWARNING);}}catch(...){MessageBoxW(w,L"Animation settings could not be saved.",L"Animation clips",MB_OK|MB_ICONWARNING);}
+  {
+   const auto p=config_path();
+   if(p.empty()||!mtb::app::save_atomically(p.parent_path()/L"fighter_animation.cfg",[&](const std::filesystem::path& temporary){
+    std::ofstream out(temporary);
+    const bool written=mtb::fighting::save_animation_config(out,fighter_config);out.close();
+    return written&&bool(out);
+   },replace_file))MessageBoxW(w,L"Animation settings could not be saved.",L"Animation clips",MB_OK|MB_ICONWARNING);
+  }
 }
  else MessageBoxW(w,L"Invalid animation range.",L"Animation clips",MB_OK|MB_ICONERROR);
  return 0;
@@ -1982,7 +2015,15 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  sdl_devices.stop();
 #endif
  KillTimer(w,3);KillTimer(w,4);input_diagnostics=nullptr;
- try{auto p=config_path();if(!p.empty()){std::filesystem::create_directories(p.parent_path());auto dest=p.parent_path()/L"controllers.cfg";auto tmp=dest;tmp+=L".tmp";for(unsigned i=0;i<4;++i)controller_profiles[i].axes=custom_calibration[i];std::ofstream out(tmp);bool ok=mtb::input::save_profiles(out,controller_profiles);out.close();if(ok&&out)MoveFileExW(tmp.c_str(),dest.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);}}catch(...){}
+ {
+  const auto p=config_path();
+  for(unsigned i=0;i<4;++i)controller_profiles[i].axes=custom_calibration[i];
+  if(!p.empty()&&!mtb::app::save_atomically(p.parent_path()/L"controllers.cfg",[&](const std::filesystem::path& temporary){
+   std::ofstream out(temporary);
+   const bool written=mtb::input::save_profiles(out,controller_profiles);out.close();
+   return written&&bool(out);
+  },replace_file))MessageBoxW(w,L"Controller settings could not be saved. The previous settings were left in place.",L"Controllers",MB_OK|MB_ICONWARNING);
+ }
  for(auto& session:custom_sessions)session.disconnect(custom_bridge);custom_bridge.enable(false);
  if(custom_registered){RAWINPUTDEVICE rid{0xff00,1,RIDEV_REMOVE,nullptr};RegisterRawInputDevices(&rid,1,sizeof(rid));}
  KillTimer(w,1);
@@ -1993,7 +2034,14 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   MessageBoxW(w,L"Automatic project save failed. The last saved project and backups were left intact.",L"Hybrid Engine",MB_OK|MB_ICONWARNING);
  timeline_audio.reset();timeline_viewport.clear();
   hybrid_engine.shutdown();
- try {auto p=config_path();if(!p.empty()){std::filesystem::create_directories(p.parent_path());auto tmp=p;tmp+=L".tmp";std::ofstream out(tmp);bool ok=mtb::settings::save(out,preferences);out.close();if(ok&&out)MoveFileExW(tmp.c_str(),p.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);}}catch(...){}
+ {
+  const auto p=config_path();
+  if(!p.empty()&&!mtb::app::save_atomically(p,[&](const std::filesystem::path& temporary){
+   std::ofstream out(temporary);
+   const bool written=mtb::settings::save(out,preferences);out.close();
+   return written&&bool(out);
+  },replace_file))MessageBoxW(w,L"Your settings could not be saved. They are as they were the last time they saved.",L"MTBStudioX Pro",MB_OK|MB_ICONWARNING);
+ }
  PostQuitMessage(0);return 0;}return DefWindowProcW(w,m,a,b);
 }
 static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b) noexcept {
