@@ -319,8 +319,14 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
 
  if(m==WM_CREATE){
  CreateWindowW(L"STATIC",L"Shared project asset browser",WS_CHILD|WS_VISIBLE,20,1730,550,22,w,nullptr,nullptr,nullptr);
- CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,20,1755,330,24,w,reinterpret_cast<HMENU>(230),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Search project assets",WS_CHILD|WS_VISIBLE,360,1755,200,24,w,reinterpret_cast<HMENU>(231),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,20,1755,195,24,w,reinterpret_cast<HMENU>(230),nullptr,nullptr);
+ HWND asset_kind_filter=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,225,1755,120,220,w,reinterpret_cast<HMENU>(240),nullptr,nullptr);
+ for(const wchar_t* label:{L"All types",L"Character",L"Stage",L"Background",L"Animation",L"Audio",L"Effect",L"Tile Set",L"Building",L"Road",L"Vehicle",L"UI"})SendMessageW(asset_kind_filter,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
+ SendMessageW(asset_kind_filter,CB_SETCURSEL,0,0);
+ HWND asset_sort_filter=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,355,1755,125,160,w,reinterpret_cast<HMENU>(241),nullptr,nullptr);
+ for(const wchar_t* label:{L"Name A-Z",L"Name Z-A",L"ID ascending",L"ID descending"})SendMessageW(asset_sort_filter,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
+ SendMessageW(asset_sort_filter,CB_SETCURSEL,0,0);
+ CreateWindowW(L"BUTTON",L"Search",WS_CHILD|WS_VISIBLE,490,1755,80,24,w,reinterpret_cast<HMENU>(231),nullptr,nullptr);
  CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,1785,540,150,w,reinterpret_cast<HMENU>(232),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Import asset file",WS_CHILD|WS_VISIBLE,20,2090,200,24,w,reinterpret_cast<HMENU>(234),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Delete selected asset",WS_CHILD|WS_VISIBLE,20,2120,200,24,w,reinterpret_cast<HMENU>(236),nullptr,nullptr);
@@ -678,6 +684,12 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_COMMAND&&LOWORD(a)==231&&HIWORD(a)==BN_CLICKED){
   wchar_t query[256]{};const int length=GetDlgItemTextW(w,230,query,256);
   mtb::sim_make::AssetBrowserQuery filter;filter.limit=100;
+  const auto kind_index=SendDlgItemMessageW(w,240,CB_GETCURSEL,0,0);
+  if(kind_index>0&&kind_index<=static_cast<LRESULT>(mtb::sim_make::AssetKind::UserInterface)+1){
+   filter.filter_kind=true;filter.kind=static_cast<mtb::sim_make::AssetKind>(kind_index-1);
+  }
+  const auto sort_index=SendDlgItemMessageW(w,241,CB_GETCURSEL,0,0);
+  if(sort_index>=0&&sort_index<=3)filter.sort=static_cast<mtb::sim_make::AssetSort>(sort_index);
   if(length){const int n=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,query,length,nullptr,0,nullptr,nullptr);
    if(n<=0)return 0;filter.text.resize(n);if(WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,query,length,filter.text.data(),n,nullptr,nullptr)!=n)return 0;}
   auto list=GetDlgItem(w,232);SendMessageW(list,LB_RESETCONTENT,0,0);
