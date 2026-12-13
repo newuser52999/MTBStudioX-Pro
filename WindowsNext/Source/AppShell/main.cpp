@@ -413,12 +413,12 @@ static void refresh_timeline(HWND w){
 
 static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  static int scroll_y=0;
- if(m==WM_SIZE){RECT rc{};GetClientRect(w,&rc);SCROLLINFO si{sizeof(si),SIF_RANGE|SIF_PAGE|SIF_POS,0,2370,static_cast<UINT>((std::max)(0L,rc.bottom)),scroll_y,0};SetScrollInfo(w,SB_VERT,&si,TRUE);si.fMask=SIF_POS;GetScrollInfo(w,SB_VERT,&si);if(si.nPos!=scroll_y){ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;}return 0;}
+ if(m==WM_SIZE){RECT rc{};GetClientRect(w,&rc);SCROLLINFO si{sizeof(si),SIF_RANGE|SIF_PAGE|SIF_POS,0,2390,static_cast<UINT>((std::max)(0L,rc.bottom)),scroll_y,0};SetScrollInfo(w,SB_VERT,&si,TRUE);si.fMask=SIF_POS;GetScrollInfo(w,SB_VERT,&si);if(si.nPos!=scroll_y){ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;}return 0;}
  if(m==WM_VSCROLL&&b==0){SCROLLINFO si{sizeof(si),SIF_ALL};if(!GetScrollInfo(w,SB_VERT,&si))return 0;int pos=scroll_y;switch(LOWORD(a)){case SB_LINEUP:pos-=30;break;case SB_LINEDOWN:pos+=30;break;case SB_PAGEUP:pos-=int(si.nPage);break;case SB_PAGEDOWN:pos+=int(si.nPage);break;case SB_THUMBTRACK:case SB_THUMBPOSITION:pos=si.nTrackPos;break;case SB_TOP:pos=0;break;case SB_BOTTOM:pos=si.nMax;break;default:return 0;}si.fMask=SIF_POS;si.nPos=pos;SetScrollInfo(w,SB_VERT,&si,TRUE);GetScrollInfo(w,SB_VERT,&si);ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;return 0;}
  if(m==WM_MOUSEWHEEL){int delta=GET_WHEEL_DELTA_WPARAM(a);for(int i=0;i<std::abs(delta)/WHEEL_DELTA;++i)SendMessageW(w,WM_VSCROLL,delta>0?SB_LINEUP:SB_LINEDOWN,0);return 0;}
 
  if(m==WM_CREATE){
- CreateWindowW(L"STATIC",L"Timeline preview (timing and subtitles only)",WS_CHILD|WS_VISIBLE,20,2190,540,22,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Timeline preview (audio, timing and subtitles)",WS_CHILD|WS_VISIBLE,20,2190,540,22,w,nullptr,nullptr,nullptr);
  const auto timeline_button=[w](int id,const wchar_t* label,int x,int width){
   CreateWindowW(L"BUTTON",label,WS_CHILD|WS_VISIBLE|WS_TABSTOP,x,2220,width,26,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),nullptr,nullptr);
  };
@@ -429,6 +429,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  timeline_button(254,L"Seek (ms)",430,130);
  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,2255,540,22,w,reinterpret_cast<HMENU>(255),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,2280,540,65,w,reinterpret_cast<HMENU>(256),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Add selected audio to timeline",WS_CHILD|WS_VISIBLE,20,2350,270,24,w,reinterpret_cast<HMENU>(257),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Remove last timeline clip",WS_CHILD|WS_VISIBLE,300,2350,260,24,w,reinterpret_cast<HMENU>(258),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Shared project asset browser",WS_CHILD|WS_VISIBLE,20,1730,550,22,w,nullptr,nullptr,nullptr);
  CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,20,1755,195,24,w,reinterpret_cast<HMENU>(230),nullptr,nullptr);
  HWND asset_kind_filter=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,225,1755,120,220,w,reinterpret_cast<HMENU>(240),nullptr,nullptr);
@@ -1444,6 +1446,36 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   timeline_tick=GetTickCount64();
   refresh_timeline(w);
   update_timeline_audio();
+  return 0;
+ }
+ if(m==WM_COMMAND&&LOWORD(a)==257&&HIWORD(a)==BN_CLICKED){
+  const auto list=GetDlgItem(w,232);
+  int selected=-1;
+  const auto count=SendMessageW(list,LB_GETSELITEMS,1,reinterpret_cast<LPARAM>(&selected));
+  const auto id=count==1?SendMessageW(list,LB_GETITEMDATA,selected,0):LB_ERR;
+  mtb::audio::DecodedWav decoded;
+  if(id==LB_ERR||!load_timeline_clip(static_cast<std::uint64_t>(id),decoded)||!decoded.format.channels||!decoded.format.sample_rate){
+   SetDlgItemTextW(w,235,L"Save the project, then select an imported audio asset.");return 0;
+  }
+  const auto& timeline=hybrid_project_session.media_timeline();
+  mtb::sim_make::MediaTimelineClip clip;
+  clip.id=1;while(timeline.find(clip.id))++clip.id;
+  clip.track_id=1;clip.asset_id=static_cast<std::uint64_t>(id);clip.kind=mtb::sim_make::MediaClipKind::Audio;
+  clip.start_ms=hybrid_project_session.media_playback().duration_ms();
+  clip.duration_ms=(std::max<std::uint64_t>)(1,static_cast<std::uint64_t>(decoded.samples.size()/decoded.format.channels)*1000/decoded.format.sample_rate);
+  SetDlgItemTextW(w,235,hybrid_project_session.add_media_clip(clip)?L"Audio added to the end of the timeline. Save project.":L"The clip could not be added to the timeline.");
+  refresh_timeline(w);
+  return 0;
+ }
+ if(m==WM_COMMAND&&LOWORD(a)==258&&HIWORD(a)==BN_CLICKED){
+  const mtb::sim_make::MediaTimelineClip* last=nullptr;
+  for(const auto& clip:hybrid_project_session.media_timeline().clips())if(!last||clip.end_ms()>=last->end_ms())last=&clip;
+  if(!last){SetDlgItemTextW(w,235,L"The timeline is empty.");return 0;}
+  if(!hybrid_project_session.remove_media_clip(last->id))return 0;
+  auto& clock=hybrid_project_session.media_playback();
+  if(clock.position_ms()>=clock.duration_ms())clock.stop();
+  update_timeline_audio();refresh_timeline(w);
+  SetDlgItemTextW(w,235,L"Last timeline clip removed. Save project.");
   return 0;
  }
  if(m==WM_TIMER&&a==4){
