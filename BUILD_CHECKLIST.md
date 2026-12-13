@@ -9,7 +9,7 @@
 - [x] Connect the timeline audio preview below to main.cpp. Check play, pause, seek, project replacement and output device changes on Windows.
   Done (`3a908d3`, `35b1555`). Buttons add the selected asset to the timeline and remove the last clip. `timeline_audio_test` covers play, pause, seek, device changes and project replacement. The Windows hardware pass is still outstanding.
 - [ ] Present decoded video frames in the viewport and verify seeking and audio alignment with a known media sample.
-  The viewport and Windows decoder adapter are ready. Claude still needs to connect AppMediaSource in main.cpp using the viewport handoff below and check drift_ms() against real audio playback.
+  AppMediaSource is connected on the integrated branch. Claude should check presentation and drift_ms() with a matched MP4 and separate WAV on Windows. See the release checks below.
 
 ## Codex — modules and verification
 
@@ -17,7 +17,7 @@
 - [x] Add a timeline audio preview owner and tests in the existing mixer sink target.
 - [x] Supply the video decoder adapter and tests separately from viewport work.
 - [x] Check project recovery and asset validation against the integrated stage changes.
-- [ ] Verify the release candidate with Windows smoke, full regression and GUI launch checks. Record manual hardware results separately.
+- [x] Verify the release candidate with Windows smoke, full regression and GUI launch checks. Record manual hardware results separately.
 
 ## Timeline audio interface for Claude
 
@@ -83,3 +83,23 @@ See [Windows recovery steps](WindowsNext/docs/PROJECT_RECOVERY.md). Owner author
 ## MP4 import and playback
 
 The owner approved only video controls in main.cpp. The Timeline panel accepts local MP4 pictures up to 128 MiB, including preview.mp4 from the Wan companion. Save the project first. Import MP4 appends the decoded duration and adds an Animation record. Save again to persist. The reader is synchronous and larger files may pause the UI. Embedded audio is not imported. The project folder holds a separate copy with an integrity hash. hybrid_asset_pipeline_test exercises the Windows round trip, invalid input cleanup and tamper detection. Hardware presentation and A/V alignment require manual verification.
+
+## Windows release checks for a6e8cd1 (2026-12-13)
+
+All three GitHub Actions jobs tested the same source revision on `codex/windows-integrated`, including Claude through `edaf8aa`.
+
+- [Full regression](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49102616852) passed 155/155.
+- [Smoke](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49102616540) passed 58/58.
+- [GUI launch](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49102620444) passed. The process was alive and had a main window after three seconds. This check does not exercise controls or establish a clean shutdown.
+
+### Long recordings
+
+Saved project WAV clips now stream through TimelineAudio. [LongAudio](tools/LongAudio/README.md) appends a recording to a project copy outside the editor. The built-in picker still has its size limit. The helper is built separately from the Windows app.
+
+The native 48 kHz test played 50 minutes and the Windows harness under Wine played the last 40 minutes of the imported copy without inserted silence. These runs began before the high-rate adjustment. The revised queues passed 60 format cases and 220 additional stereo trials at 192 kHz.
+
+### Pending manual Windows checks and Claude handoff
+
+- [ ] Listen to a long WAV near the beginning and end. Pause, seek, switch output devices and reopen the project. Record the Windows version, output device, sample rate and any gaps.
+- [ ] Align a visible flash in an MP4 with a click in a separate WAV. Check the start, a late seek and resume. Record measured drift and any visible mismatch. Embedded MP4 audio is still separate work.
+- [ ] Claude owns the built-in picker in main.cpp. For long WAVs, use the bounded validation in Source/AppShell/long_wav_import.hpp and avoid decoding the entire file to determine duration. Keep copying and validation off the UI thread. The existing helper writes a new project copy, so prompt before switching projects.
