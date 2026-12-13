@@ -66,5 +66,26 @@ int main(){
     restored.project().assets().find(41)->state!=sim_make::AssetState::Imported||
     restored.project().assets().find(43)->state!=sim_make::AssetState::Failed||
     !restored.project().assets().find(44))return 11;
+ hybrid::HybridEngine persistence;
+ if(!persistence.create_project(setup))return 20;
+ const auto base=std::filesystem::temp_directory_path()/"mtbx_asset_persistence_test";
+ const auto source_root=base/"source";const auto target_root=base/"target";
+ std::error_code fs_error;std::filesystem::remove_all(base,fs_error);fs_error.clear();
+ std::filesystem::create_directories(source_root/"Assets",fs_error);if(fs_error)return 21;
+ std::filesystem::create_directories(target_root,fs_error);if(fs_error)return 22;
+ const std::vector<std::uint8_t> image_bytes{137,80,78,71,13,10,26,10,1,2,3,4};
+ {std::ofstream image(source_root/"Assets"/"image.png",std::ios::binary);if(!image)return 23;image.write(reinterpret_cast<const char*>(image_bytes.data()),static_cast<std::streamsize>(image_bytes.size()));if(!image)return 24;}
+ std::uint64_t image_hash=14695981039346656037ull;for(auto byte:image_bytes){image_hash^=byte;image_hash*=1099511628211ull;}
+ char image_hash_text[32]{};std::snprintf(image_hash_text,sizeof(image_hash_text),"fnv1a64:%016llx",static_cast<unsigned long long>(image_hash));
+ if(!persistence.project().assets().add({1,setup.engine,sim_make::AssetKind::Background,"Test image","Assets/image.png",image_hash_text,sim_make::AssetState::Imported}))return 25;
+ persistence.set_project_asset_root(source_root);
+ const auto saved_path=target_root/"project.mtbx";
+ if(!persistence.save_project_file(saved_path,0)||!std::filesystem::exists(target_root/"Assets"/"image.png"))return 26;
+ hybrid::HybridEngine reopened;
+ if(!reopened.load_project_file(saved_path)||!reopened.project().assets().find(1))return 27;
+ std::ifstream restored_image(target_root/"Assets"/"image.png",std::ios::binary);
+ std::vector<std::uint8_t> restored_bytes((std::istreambuf_iterator<char>(restored_image)),std::istreambuf_iterator<char>());
+ if(restored_bytes!=image_bytes)return 28;
+ std::filesystem::remove_all(base,fs_error);
  return 0;
 }
