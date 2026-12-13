@@ -166,6 +166,13 @@ public:
                          std::uint64_t asset_id,float gain=1.0f){
   if(!project_.open()||asset_root.empty()||bytes.empty()||bytes.size()>128ull*1024ull*1024ull||
      !std::isfinite(gain)||gain<0||gain>4)return false;
+  std::error_code root_error;
+  const auto normalized_asset_root=std::filesystem::absolute(asset_root,root_error).lexically_normal();
+  if(root_error)return false;
+  if(!project_asset_root_.empty()){
+   const auto existing_root=std::filesystem::absolute(project_asset_root_,root_error).lexically_normal();
+   if(root_error||existing_root!=normalized_asset_root)return false;
+  }else project_asset_root_=normalized_asset_root;
   const auto event_index=static_cast<std::size_t>(event);
   const auto engine_index=static_cast<std::uint8_t>(engine);
   if(event_index>=audio_assets_.size()||engine_index>4||
