@@ -6,6 +6,7 @@
 #include "../Core/input_providers.hpp"
 #include "../Core/controller_profiles.hpp"
 #include "../Core/fighting_stage_runtime.hpp"
+#include "theme.hpp"
 #include "panel_sections.hpp"
 #include "atomic_file.hpp"
 #include "autosave.hpp"
@@ -287,6 +288,55 @@ static bool sync_project_stage(const std::filesystem::path& project_file){
 }
 // Replacing a file in place, with the write reaching the disk before the old
 // file goes.
+
+// The window's dark finish. Brushes are made once and live as long as the
+// window; buttons are drawn here because a classic button draws itself grey.
+namespace app_theme {
+inline COLORREF rgb(const mtb::app::theme::Colour& c){return RGB(c.r,c.g,c.b);}
+inline HBRUSH brush(const mtb::app::theme::Colour& c){
+ static std::vector<std::pair<COLORREF,HBRUSH>> made;
+ const auto colour=rgb(c);
+ for(const auto& item:made)if(item.first==colour)return item.second;
+ HBRUSH created=CreateSolidBrush(colour);
+ if(created)made.push_back({colour,created});
+ return created;
+}
+// Gives every push button its own drawing, leaving checkboxes to Windows so
+// they keep toggling themselves.
+inline void own_buttons(const std::vector<HWND>& buttons){
+ for(HWND button:buttons){
+  const auto style=GetWindowLongPtrW(button,GWL_STYLE);
+  const auto type=style&BS_TYPEMASK;
+  if(type!=BS_PUSHBUTTON&&type!=BS_DEFPUSHBUTTON)continue;
+  SetWindowLongPtrW(button,GWL_STYLE,(style&~BS_TYPEMASK)|BS_OWNERDRAW);
+ }
+}
+inline void draw_button(const DRAWITEMSTRUCT& item){
+ using namespace mtb::app::theme;
+ const bool enabled=(item.itemState&ODS_DISABLED)==0;
+ const auto colours=button_colours(enabled,(item.itemState&ODS_SELECTED)!=0,
+                                   false,(item.itemState&ODS_FOCUS)!=0);
+ RECT rc=item.rcItem;
+ if(HBRUSH face=brush(colours.face))FillRect(item.hDC,&rc,face);
+ if(HBRUSH edge=brush(colours.border))FrameRect(item.hDC,&rc,edge);
+ wchar_t label[256]{};
+ GetWindowTextW(item.hwndItem,label,255);
+ SetBkMode(item.hDC,TRANSPARENT);
+ SetTextColor(item.hDC,rgb(colours.label));
+ DrawTextW(item.hDC,label,-1,&rc,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+}
+// Windows 10 and later paint the title bar dark when asked; older ones ignore it.
+inline void dark_title_bar(HWND window){
+ if(HMODULE dwm=LoadLibraryW(L"dwmapi.dll")){
+  using SetAttribute=HRESULT(WINAPI*)(HWND,DWORD,LPCVOID,DWORD);
+  if(auto set=reinterpret_cast<SetAttribute>(GetProcAddress(dwm,"DwmSetWindowAttribute"))){
+   const BOOL on=TRUE;
+   if(FAILED(set(window,20,&on,sizeof(on))))set(window,19,&on,sizeof(on)); // older builds
+  }
+  FreeLibrary(dwm);
+ }
+}
+}
 
 static bool replace_file(const std::filesystem::path& temporary,const std::filesystem::path& target){
  return MoveFileExW(temporary.c_str(),target.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=0;
@@ -792,6 +842,15 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  // The panel manager, as it was left last time, on the screens that are here now.
  build_menu(w);
  snapshot_children(w);
+ {
+  std::vector<HWND> buttons;
+  for(const auto& child:window_children){
+   wchar_t name[32]{};
+   if(GetClassNameW(child.window,name,32)&&!lstrcmpiW(name,L"BUTTON"))buttons.push_back(child.window);
+  }
+  app_theme::own_buttons(buttons);
+ }
+ app_theme::dark_title_bar(w);
  load_panel_layout();
  apply_panel_layout(w,0);
  refresh_menu(w);
@@ -1977,6 +2036,27 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  polls=0;worst_gap=0;window_start=poll_start;
  if(input_diagnostics)SetWindowTextW(input_diagnostics,status.c_str());
  return 0;
+ }
+ if(m==WM_ERASEBKGND){
+  RECT rc{};GetClientRect(w,&rc);
+  if(HBRUSH back=app_theme::brush(mtb::app::theme::window))FillRect(reinterpret_cast<HDC>(a),&rc,back);
+  return 1;
+ }
+ if(m==WM_CTLCOLORSTATIC||m==WM_CTLCOLORBTN){
+  const auto dc=reinterpret_cast<HDC>(a);
+  SetBkColor(dc,app_theme::rgb(mtb::app::theme::window));
+  SetTextColor(dc,app_theme::rgb(mtb::app::theme::text));
+  return reinterpret_cast<LRESULT>(app_theme::brush(mtb::app::theme::window));
+ }
+ if(m==WM_CTLCOLOREDIT||m==WM_CTLCOLORLISTBOX){
+  const auto dc=reinterpret_cast<HDC>(a);
+  SetBkColor(dc,app_theme::rgb(mtb::app::theme::field));
+  SetTextColor(dc,app_theme::rgb(mtb::app::theme::text));
+  return reinterpret_cast<LRESULT>(app_theme::brush(mtb::app::theme::field));
+ }
+ if(m==WM_DRAWITEM){
+  const auto* item=reinterpret_cast<const DRAWITEMSTRUCT*>(b);
+  if(item&&item->CtlType==ODT_BUTTON){app_theme::draw_button(*item);return TRUE;}
  }
  if(m==WM_COMMAND&&b==0&&LOWORD(a)>=panel_menu_base&&LOWORD(a)<=panel_menu_standard){
   const UINT item=LOWORD(a);
