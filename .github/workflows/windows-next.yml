@@ -29,14 +29,18 @@ jobs:
           $app = Start-Process -FilePath $exe -PassThru
           Start-Sleep -Seconds 3
           $app.Refresh()
+          $diagnostics = Join-Path $PWD 'build-next/diagnostics'
+          New-Item -ItemType Directory -Force -Path $diagnostics | Out-Null
           if ($app.HasExited) {
             $crash = Join-Path $env:TEMP 'MTBStudioX-crash.txt'
             if (Test-Path -LiteralPath $crash) {
+              Copy-Item -LiteralPath $crash -Destination $diagnostics
               Write-Host 'Unhandled Windows exception diagnostic:'
               Get-Content -LiteralPath $crash | Write-Host
             }
             $diagnostic = Join-Path $env:TEMP 'MTBStudioX-startup-error.txt'
             if (Test-Path -LiteralPath $diagnostic) {
+              Copy-Item -LiteralPath $diagnostic -Destination $diagnostics
               Write-Host 'Application startup diagnostic:'
               Get-Content -LiteralPath $diagnostic | Write-Host
             }
@@ -51,6 +55,7 @@ jobs:
             Stop-Process -Id $app.Id -Force
           }
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: MTBStudioX-Pro-WindowsNext-x64
           path: |
@@ -58,4 +63,5 @@ jobs:
             build-next/Release/resize_rgba.cso
             build-next/Release/MTBStudioX Pro.map
             build-next/Release/MTBStudioX Pro.pdb
-          if-no-files-found: error
+            build-next/diagnostics/**
+          if-no-files-found: warn
