@@ -20,3 +20,14 @@
 Include WindowsNext/Source/Core/media_timeline_audio_preview.hpp. Construct one mtb::audio::MediaTimelineAudioPreview with hybrid_engine.audio_mixer(). The mixer must outlive the preview. Use the same thread as mixer operations.
 
 Load validated, decoded mono or stereo clips with add_asset(asset_id, std::move(decoded)). Each ID is unique per project. Call update(session.media_playback()) after each transport action and clock advance, before audio rendering. A false result means at least one clip could not start or seek. Report that failure. Call stop() before device changes and reset() before replacing the project or its audio buffers. Destroy the preview before the mixer. This helper handles audio only.
+
+## Timeline video interface for Claude
+
+The Windows adapter is in `WindowsNext/Source/Core/windows_timeline_video_sink.hpp`. The native regression fixture is a silent 64×64 MP4 generated with FFmpeg. It has a red upper half and blue lower half for the first 500 ms, then solid green through 1000 ms. It can be used to check channel order, vertical orientation and seek behavior.
+
+- Initialize COM on a decoder worker and call MFStartup before constructing readers. Shut down MF after all readers have been released. Decoding is synchronous, so keep it off the UI and audio threads.
+- Construct `mtb::media::WindowsTimelineVideoSink` with a resolver that returns an absolute, validated local asset path and a nonthrowing callback accepting a clip ID and a temporary RGBA image pointer. Copy the pixels before returning. A null pointer removes the clip. Do not retain the pointer.
+- Own a MediaTimelineVideoSync on that worker. Pass immutable playback snapshots with a valid timeline through update. Close all readers on project or device replacement. Have the UI consume the latest frame for each active clip.
+- Check pause, backward seek, repeated playback, missing media, project replacement and real audio/video alignment. These viewport checks remain open even if the decoder test passes.
+
+Claude's integrated source through 35b1555 includes editor persistence, a stage play window and timeline audio controls. Pending checks above include interactive Windows validation.
