@@ -36,6 +36,12 @@ int main(){
  sink.fail_seek=false;
  clock.advance(5);
  if(!sync.update(clock,sink)||sink.opened.at(10).source_position_ms!=355)return 15;
+ // A replacement clip can reuse the same ID and source time.
+ const auto previous_starts=sink.opens,previous_stops=sink.closes;
+ if(!timeline.remove(10)||!timeline.add({10,1,2,MediaClipKind::Video,0,250,4000,{}},assets))return 21;
+ if(!sync.update(clock,sink)||sink.opened.at(10).asset_id!=2||
+    sink.opens!=previous_starts+1||sink.closes!=previous_stops+1)return 22;
+ if(!sync.update(clock,sink)||sink.opens!=previous_starts+1)return 23;
  sync.close_all(sink);
  return 0;
 }

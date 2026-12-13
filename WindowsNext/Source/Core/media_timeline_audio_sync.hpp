@@ -18,39 +18,38 @@ public:
 // Bridges the shared playhead to an audio backend. It schedules only audio
 // clips and keeps source time aligned after seeks and timeline jumps.
 class MediaTimelineAudioSync {
- struct ActiveAudio {std::uint64_t source_position_ms=0;};
- std::unordered_map<std::uint64_t,ActiveAudio> active_;
+ std::unordered_map<std::uint64_t,MediaAudioCommand> active_;
  std::uint64_t last_timeline_position_ms_=0;
  std::uint64_t last_seek_revision_=0;
 public:
  bool update(const MediaTimelinePlayback& playback,MediaAudioSink& sink){
-  std::unordered_map<std::uint64_t,std::uint64_t> desired;
+  std::unordered_map<std::uint64_t,MediaAudioCommand> desired;
   const auto timeline_position=playback.position_ms();
   const bool discontinuity=playback.seek_revision()!=last_seek_revision_;
   if(playback.playing()){
    for(const auto* clip:playback.active_clips()){
     if(!clip||clip->kind!=MediaClipKind::Audio||!clip->asset_id)continue;
-    desired.emplace(clip->id,clip->source_in_ms+(playback.position_ms()-clip->start_ms));
+    desired.emplace(clip->id,MediaAudioCommand{clip->id,clip->asset_id,clip->source_in_ms+(timeline_position-clip->start_ms)});
    }
   }
   for(const auto& item:active_){
    if(desired.find(item.first)==desired.end())sink.stop(item.first);
   }
   bool ok=true;
-  std::unordered_map<std::uint64_t,ActiveAudio> next_active;
+  std::unordered_map<std::uint64_t,MediaAudioCommand> next_active;
   for(const auto& item:desired){
    auto found=active_.find(item.first);
-   if(found==active_.end()){
-    const auto* clip=playback.timeline()?playback.timeline()->find(item.first):nullptr;
-    if(!clip||!sink.start({clip->id,clip->asset_id,item.second})){ok=false;continue;}
-    next_active.emplace(item.first,ActiveAudio{item.second});
+   if(found==active_.end()||found->second.asset_id!=item.second.asset_id){
+    if(found!=active_.end())sink.stop(item.first);
+    if(!sink.start(item.second)){ok=false;continue;}
+    next_active.emplace(item.first,item.second);
    }else{
     const auto elapsed=timeline_position>=last_timeline_position_ms_?timeline_position-last_timeline_position_ms_:0;
     const auto expected=found->second.source_position_ms+elapsed;
-    if((discontinuity||expected!=item.second)&&!sink.seek(item.first,item.second)){
+    if((discontinuity||expected!=item.second.source_position_ms)&&!sink.seek(item.first,item.second.source_position_ms)){
      // A failed seek may have destroyed the voice. Restart at the next playhead update.
      sink.stop(item.first);ok=false;
-    }else next_active.emplace(item.first,ActiveAudio{item.second});
+    }else next_active.emplace(item.first,item.second);
    }
   }
   active_=std::move(next_active);

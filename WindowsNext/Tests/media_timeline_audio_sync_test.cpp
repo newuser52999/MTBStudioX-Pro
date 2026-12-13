@@ -33,6 +33,13 @@ int main(){
  sink.fail_seek=false;
  clock.advance(5);
  if(!sync.update(clock,sink)||sink.playing.at(10).source_position_ms!=155)return 14;
+ // A replacement clip can reuse the same ID and source time.
+ if(!assets.add({3,EngineId::Fighting,AssetKind::Audio,"Other","other.wav","b",AssetState::Imported}))return 20;
+ const auto previous_starts=sink.starts,previous_stops=sink.stops;
+ if(!timeline.remove(10)||!timeline.add({10,1,3,MediaClipKind::Audio,0,100,4000,{}},assets))return 21;
+ if(!sync.update(clock,sink)||sink.playing.at(10).asset_id!=3||
+    sink.starts!=previous_starts+1||sink.stops!=previous_stops+1)return 22;
+ if(!sync.update(clock,sink)||sink.starts!=previous_starts+1)return 23;
  sync.stop_all(sink);
  return 0;
 }
