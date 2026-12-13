@@ -508,8 +508,9 @@ for the user steps and [LongAudio](tools/LongAudio/README.md) for the helper.
   address and undefined behavior sanitizers with -DNDEBUG plus -UNDEBUG, with
   the forced include, and with NDEBUG alone (fails as intended); a Linux CMake
   Release configure built and passed it and utf8_text_file_test.
-  - [ ] Windows CI: confirm the next build log has no D9025 lines and the
-    smoke and full suites still pass.
+  - [x] Windows CI: confirm the next build log has no D9025 lines and the
+    smoke and full suites still pass. Done on 0a6e399: no D9025, codecvt or
+    MSVC warning lines in the fast build, smoke or full logs.
 
 ### Codex local video verification
 
@@ -569,10 +570,19 @@ full suite still need verification after GitHub Actions billing is restored.
 
 ## CI runner
 
-- [ ] GitHub refused hosted Windows jobs while the repository was private
+- [x] GitHub refused hosted Windows jobs while the repository was private
   (Actions billing). The owner made the repository public on 2026-12-13, so
   the three Windows workflows run on GitHub's `windows-latest` machines again
   (`runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-latest' }}`). Do not use a
   self-hosted runner while the repository is public. If it goes private again,
   see [WindowsNext/docs/SELF_HOSTED_RUNNER.md](WindowsNext/docs/SELF_HOSTED_RUNNER.md).
   Done when fast build, smoke and full suite pass on hosted runners.
+  Verified on 0a6e399 (2026-12-13), the first native Windows CI since
+  b2b9f06: [fast build](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49180652881)
+  passed; [smoke](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49180652899)
+  passed 79/79; [full suite](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49181085305)
+  passed 175/175, one per WindowsNext test file. This covers all Claude and
+  Codex work through 7ded1bc. x64 artifact `MTBStudioX-Pro-WindowsNext-x64`,
+  sha256 `d0a113ee8d80a0a650eaf60e3cfea8ea569e75daaa40b1d13ed2e8f6a405005e`.
+  Hardware checks above (speakers, file pickers, pads, video drift) still
+  need a Windows PC.
