@@ -30,6 +30,11 @@ jobs:
           Start-Sleep -Seconds 3
           $app.Refresh()
           if ($app.HasExited) {
+            $crash = Join-Path $env:TEMP 'MTBStudioX-crash.txt'
+            if (Test-Path -LiteralPath $crash) {
+              Write-Host 'Unhandled Windows exception diagnostic:'
+              Get-Content -LiteralPath $crash | Write-Host
+            }
             $diagnostic = Join-Path $env:TEMP 'MTBStudioX-startup-error.txt'
             if (Test-Path -LiteralPath $diagnostic) {
               Write-Host 'Application startup diagnostic:'
