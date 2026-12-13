@@ -32,5 +32,29 @@ int main(){
  std::array<float,4> mono_out{};
  if(!mixer.mix(mono_out.data(),4,48000,1)||mono_out[0]<0.39f||mono_out[1]<0.39f||mono_out[2]<0.59f)return 18;
  if(mixer.active_voices()!=0)return 19;
+ // Splitting playback into single-frame callbacks must preserve sample order.
+ const std::array<float,4> ramp{{0.125f,0.25f,0.375f,0.5f}};
+ for(unsigned rate : {48000u,24000u,96000u}){
+  AudioStreamBuffer split(4,1);
+  if(split.push(ramp.data(),4)!=4)return 20;
+  split.finish();
+  if(!mixer.play_stream(split,rate).valid())return 21;
+  const unsigned frames=4*48000/rate;
+  for(unsigned i=0;i<frames;++i){
+   float sample=0;
+   if(!mixer.mix(&sample,1,48000,1)||sample!=ramp[i*rate/48000])return 22;
+   if(mixer.active_voices()!=(i+1<frames?1u:0u))return 23;
+  }
+  if(split.available_frames()||split.underruns())return 24;
+ }
+ // A gap must not discard a pending downsampling skip.
+ AudioStreamBuffer gap(4,1);
+ float sample=0;
+ if(gap.push(ramp.data(),1)!=1||!mixer.play_stream(gap,96000).valid())return 25;
+ if(!mixer.mix(&sample,1,48000,1)||sample!=ramp[0])return 26;
+ if(!mixer.mix(&sample,1,48000,1)||sample!=0||gap.underruns()!=1)return 27;
+ if(gap.push(ramp.data()+1,3)!=3)return 28;
+ gap.finish();
+ if(!mixer.mix(&sample,1,48000,1)||sample!=ramp[2]||mixer.active_voices())return 29;
  return 0;
 }

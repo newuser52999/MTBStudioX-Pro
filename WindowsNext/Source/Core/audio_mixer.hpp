@@ -82,23 +82,31 @@ public:
     const float base=v.gain*bus_gain_[bus_index(v.bus)]*master_gain_*(v.bus==AudioBus::Master?1.0f:bus_gain_[bus_index(AudioBus::Master)]);
     const double step=double(v.stream_rate)/output_rate;
     for(std::size_t frame=0;frame<frames;++frame){
-     if(!v.stream_has_frame){
+     // Keep a partial frame across callbacks. Skip whole source frames
+     // before rendering when downsampling resumed after an underrun.
+     while(!v.stream_has_frame){
       const auto state=v.stream->pop_frame(v.stream_left,v.stream_right);
       if(state==StreamRead::End){v.active=false;v.stream=nullptr;break;}
-      if(state==StreamRead::Underflow)continue;
-      v.stream_has_frame=true;
+      if(state==StreamRead::Underflow)break;
+      if(v.stream_phase>=1.0)v.stream_phase-=1.0;
+      else v.stream_has_frame=true;
      }
+     if(!v.active)break;
+     if(!v.stream_has_frame)continue;
      if(output_channels==1)output[frame]+=0.5f*(v.stream_left+v.stream_right)*base;
      else{output[frame*2]+=v.stream_left*base*(v.pan>0?1.0f-v.pan:1.0f);output[frame*2+1]+=v.stream_right*base*(v.pan<0?1.0f+v.pan:1.0f);}
      v.stream_phase+=step;
-     while(v.stream_phase>=1.0&&v.active&&frame+1<frames){
+     if(v.stream_phase>=1.0){
       v.stream_phase-=1.0;
-      const auto state=v.stream->pop_frame(v.stream_left,v.stream_right);
-      if(state==StreamRead::End){v.active=false;v.stream=nullptr;v.stream_has_frame=false;break;}
-      if(state==StreamRead::Underflow){v.stream_has_frame=false;break;}
+      v.stream_has_frame=false;
+      // Consume skipped frames even at the end of an output block.
+      while(v.stream_phase>=1.0 && v.stream->available_frames()){
+       if(v.stream->pop_frame(v.stream_left,v.stream_right)!=StreamRead::Frame)break;
+       v.stream_phase-=1.0;
+      }
      }
     }
-    if(v.active&&v.stream&&v.stream->finished()&&v.stream->available_frames()==0){v.active=false;v.stream=nullptr;}
+    if(v.active&&!v.stream_has_frame&&v.stream->finished()&&v.stream->available_frames()==0){v.active=false;v.stream=nullptr;}
     continue;
    }
    const double step=double(v.clip.sample_rate)/output_rate;
