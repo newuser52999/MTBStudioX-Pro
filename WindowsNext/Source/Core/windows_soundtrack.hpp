@@ -1,5 +1,6 @@
 #pragma once
 #ifdef _WIN32
+#include "mp4_audio_timing.hpp"
 #include <mfapi.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>
@@ -50,8 +51,20 @@ inline bool extract_soundtrack(const std::filesystem::path& movie,
  if(limit>(0xffffffffull-36)/align)return false;
  std::ofstream out(staging_wav,std::ios::binary);
  if(!out)return false;
- out.seekp(44);
+
  std::uint64_t written=0;
+ Mp4AudioTiming timing;
+ const auto delay=timing.leading_silence(movie,rate);
+ const auto delay_frames=(static_cast<std::uint64_t>(delay)*rate+5000000)/10000000;
+ // Keep one packet of zeroes before PCM for decoders that remove AAC
+ // priming despite a zero media-in edit. When unused, mark it as RIFF
+ // padding instead of moving the entire recording.
+ const unsigned reserve=timing.samples()&&timing.samples()+delay_frames<limit+1024&&
+   (limit+1024)*align<=0xffffffffull-36?1024*align:0;
+ out.seekp(44+reserve);
+ bool eof=false;
+ bool first_packet=true;
+ LONGLONG adjustment=0;
  unsigned empty=0;
  while(written<limit){
   DWORD flags=0;
@@ -61,6 +74,13 @@ inline bool extract_soundtrack(const std::filesystem::path& movie,
      (flags&(MF_SOURCE_READERF_ERROR|MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED)))return false;
   if(sample){
    if(time<-100000000LL||time>864000000000LL)return false;
+   if(first_packet){
+    // An absolute timestamp already includes the edit. Only correct a
+    // decoder that starts this delayed track at zero.
+    if(time==0)adjustment=delay;
+    first_packet=false;
+   }
+   time+=adjustment;
    const auto first=(time*rate+(time<0?-5000000LL:5000000LL))/10000000LL;
    if(first>=static_cast<LONGLONG>(limit))break;
    ComPtr<IMFMediaBuffer> buffer;
@@ -74,7 +94,7 @@ inline bool extract_soundtrack(const std::filesystem::path& movie,
    if(skip<count/align){
     const auto start=static_cast<std::uint64_t>((std::max)(first,static_cast<LONGLONG>(written)));
     // A seek beyond the previous write creates zero-filled PCM silence.
-    if(start> written)out.seekp(static_cast<std::streamoff>(44+start*align));
+    if(start> written)out.seekp(static_cast<std::streamoff>(44+reserve+start*align));
     const auto frames=(std::min)(limit-start,count/align-skip);
     out.write(reinterpret_cast<const char*>(bytes+skip*align),static_cast<std::streamsize>(frames*align));
     if(!out)return false;
@@ -82,17 +102,28 @@ inline bool extract_soundtrack(const std::filesystem::path& movie,
     empty=0;
    }
   }
-  if(flags&MF_SOURCE_READERF_ENDOFSTREAM)break;
+  if(flags&MF_SOURCE_READERF_ENDOFSTREAM){eof=true;break;}
   if(++empty>1024)return false;
  }
  if(!written)return false;
- const auto size=static_cast<std::uint32_t>(written*align);
+ const bool restore=reserve&&eof&&adjustment&&written+1024==delay_frames+timing.samples();
+ const auto padding=restore?0u:reserve;
+ const auto frames=(std::min)(limit,written+(restore?1024u:0u));
+ const auto size=static_cast<std::uint32_t>(frames*align);
  out.seekp(0);
  auto le=[&](std::uint32_t v,unsigned n=4){for(unsigned i=0;i<n;++i)out.put(static_cast<char>(v>>(8*i)));};
- out<<"RIFF";le(size+36);out<<"WAVEfmt ";le(16);le(1,2);le(channels,2);
- le(rate);le(rate*align);le(align,2);le(16,2);out<<"data";le(size);
+ out<<"RIFF";le(size+36+padding);out<<"WAVEfmt ";le(16);le(1,2);le(channels,2);
+ le(rate);le(rate*align);le(align,2);le(16,2);
+ if(padding){out<<"JUNK";le(padding-8);out.seekp(36+padding);}
+ out<<"data";le(size);
  out.close();
- return out.good();
+ if(!out)return false;
+ if(restore&&frames<written+1024){
+  std::error_code ec;
+  std::filesystem::resize_file(staging_wav,44ull+size,ec);
+  if(ec)return false;
+ }
+ return true;
 }
 }
 #endif

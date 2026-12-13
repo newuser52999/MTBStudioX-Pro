@@ -102,6 +102,28 @@ static int check_video_import(const std::filesystem::path& folder){
  if(clips.size()!=2||clips.front().kind!=sim_make::MediaClipKind::Video||
     clips.front().duration_ms!=1000||clips.back().start_ms!=1000||
     clips.back().asset_id!=asset.id)return 57;
+ // A delayed AAC track must not be silently rebased to time zero.
+ const auto delayed=movie.parent_path()/"timeline_delay.mp4";
+ media::Mp4AudioTiming timing;
+ if(timing.leading_silence(delayed,48000)!=2530000||timing.samples()!=31744||
+    timing.leading_silence(movie,48000)||timing.samples()||
+    timing.leading_silence(invalid,48000))return 89;
+ const auto wav=folder/"delayed.wav";
+ if(!media::extract_soundtrack(delayed,wav,1000))return 90;
+ {
+  audio::WavStreamDecoder decoder;
+  if(!decoder.open(wav))return 91;
+  auto peak=[&](unsigned position){
+   audio::AudioStreamBuffer buffer(512,decoder.channels());
+   if(!decoder.select_ms(position,position+10)||!decoder.pump(buffer))return -1.0f;
+   float left=0,right=0,maximum=0;
+   while(buffer.pop_frame(left,right)==audio::StreamRead::Frame)
+    maximum=(std::max)(maximum,std::fabs(left));
+   return maximum;
+  };
+  const auto early=peak(340),tone=peak(610);
+  if(early<0||early>0.02f||tone<0.2f)return 92;
+ }
  // A silent video must fail extraction without changing the saved project.
  using Placement=app::AudioPlacement;
  if(!app::import_long_wav(project,{},Placement::ExtractLastVideo).project.empty())return 81;
