@@ -84,7 +84,7 @@ See [Windows recovery steps](WindowsNext/docs/PROJECT_RECOVERY.md). Owner author
 
 ## MP4 import and playback
 
-The owner approved only video controls in main.cpp. The Timeline panel accepts local MP4 pictures up to 128 MiB, including preview.mp4 from the Wan companion. Save the project first. Import MP4 appends the decoded duration and adds an Animation record. Save again to persist. The reader is synchronous and larger files may pause the UI. The built-in picker imports picture only. The separate LongAudio helper can extract the soundtrack after saving. The project folder holds a separate copy with an integrity hash. hybrid_asset_pipeline_test exercises the Windows round trip, invalid input cleanup and tamper detection. Hardware presentation and A/V alignment require manual verification.
+The owner approved only video controls in main.cpp. The Timeline panel accepts local MP4 pictures up to 128 MiB, including preview.mp4 from the Wan companion. Save the project first. Import MP4 appends the decoded duration and adds an Animation record. Save again to persist. The reader is synchronous and larger files may pause the UI. The original MP4 command imports picture only. Use **Import MP4 with audio** for sound. The project folder holds a separate copy with an integrity hash. hybrid_asset_pipeline_test exercises the Windows round trip, invalid input cleanup and tamper detection. Hardware presentation and A/V alignment require manual verification.
 
 ## Windows release checks for a6e8cd1 (2026-12-13)
 
@@ -96,7 +96,7 @@ All three GitHub Actions jobs tested the same source revision on `codex/windows-
 
 ### Long recordings
 
-Saved project WAV clips now stream through TimelineAudio. [LongAudio](tools/LongAudio/README.md) appends a recording to a project copy outside the editor. The built-in picker still has its size limit. The helper is built separately from the Windows app.
+Saved project WAV clips stream through TimelineAudio. Use the dedicated timeline buttons for long audio or the separate [LongAudio](tools/LongAudio/README.md) helper. The general asset picker retains its size limit.
 
 The native 48 kHz test played 50 minutes and the Windows harness under Wine played the last 40 minutes of the imported copy without inserted silence. These runs began before the high-rate adjustment. The revised queues passed 60 format cases and 220 additional stereo trials at 192 kHz.
 
@@ -104,7 +104,7 @@ The native 48 kHz test played 50 minutes and the Windows harness under Wine play
 
 - [ ] Listen to a long WAV near the beginning and end. Pause, seek, switch output devices and reopen the project. Record the Windows version, output device, sample rate and any gaps.
 - [ ] Align a visible flash in an MP4 with a click in a separate WAV. Check the start, a late seek and resume. Record measured drift and any visible mismatch. Check embedded audio using the LongAudio helper as well.
-- [ ] Claude owns the built-in picker in main.cpp. For long WAVs, use the bounded validation in Source/AppShell/long_wav_import.hpp and avoid decoding the entire file to determine duration. Keep copying and validation off the UI thread. The existing helper writes a new project copy, so prompt before switching projects.
+- [x] Claude connected long audio import, WAV alignment and MP4 sound extraction to the editor in 5ac7cb3. The worker creates a project copy and asks before switching.
 
 
 ## Audio and video sync • 2567293
@@ -140,13 +140,11 @@ rely on the decoder timestamps.
   impulse positions checked. The GUI picker and physical sound/display
   output still need a Windows device pass.
 
-### Claude handoff
+### Editor integration
 
-Keep the editor's existing picture-only import available. To offer sound
-inside the editor, call the extraction or alignment mode from
-`WindowsNext/Source/AppShell/long_wav_import.hpp` on a COM-initialized
-worker after saving. Ask before switching to the returned project copy.
-Check a paused backward seek, resume and output device change on hardware.
+Integrated through Claude's 7cf3c28. See the release checks below.
+The built-in audio commands now use a COM-initialized worker. Still
+check a paused backward seek, resume and output device change on hardware.
 
 ## Restored timeline recordings • 527b2ea
 
@@ -165,3 +163,38 @@ real-time runs verified 120 click levels before and after recovery.
 passed. Follow [smoke](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49109916510)
 and [full regression](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49109916983)
 for the native test results.
+
+## Windows integration • c497b89 • December 13, 2026
+
+[Application download](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49112481711/artifacts/16676270336)
+and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
+
+- [Full Windows suite](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49112481711) passed 157/157, including the project file, timeline edit, media job and hybrid asset tests.
+- [Windows smoke](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49112482325) passed 60/60 and [GUI startup](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49112484458) passed. The layout script checked 180 controls.
+- The recovery dialog and autosave command can find numbered interrupted
+  checkpoints. A local Windows executable under Wine ran 900 simulated
+  interrupted-save cycles. An independent sanitizer test checked 500
+  timestamp orderings with all 48 recovery paths.
+- Timeline WAV range checks now cover the furthest required source
+  position across clips. Tested rejection of a legacy WAV one millisecond
+  too short, recovery from a valid alternate and refusal to overwrite
+  different WAV bytes at the Save As destination.
+- The importer reports decoded frame counts and polls cancellation during
+  MP4 hashing and audio decoding. Eighteen cancellation cases under Wine
+  left no extra files. A combined test imported embedded audio and an
+  external WAV, trimmed, moved and split clips, then restored four edits
+  per project after an interrupted save. All 100 audio pulses matched.
+  Wine reported a video negotiation warning. Native Windows separately
+  passed the decoded video fixture tests.
+
+### Next handoff
+
+- Claude: the UI currently says nothing changed after cancellation or
+  failure. The editor saves the project before the audio worker runs.
+  For MP4 imports the added picture may already be in that save.
+  Clarify that cancellation applies to the audio copy only.
+- Hardware: verify the file pickers, visual playback, speaker output and
+  cancellation messaging on a Windows PC. The GUI launch check only
+  establishes that a main window appeared.
+- Gameplay work after 7cf3c28, including 0151a41, is outside this tested
+  integration revision. Run a separate verification pass before release.
