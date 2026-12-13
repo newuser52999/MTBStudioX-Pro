@@ -32,8 +32,9 @@
 #include "../Core/stage_editor_document.hpp"
 #include "../Core/stage_package.hpp"
 #include "../Core/stage_zip.hpp"
+#include "../Core/utf8_text_file.hpp"
+#include <sstream>
 #include "../Core/asset_decode_queue.hpp"
-#include <codecvt>
 #include <stdexcept>
 #include <locale>
 #include "../Core/fighting_dynamic_hitboxes.hpp"
@@ -979,7 +980,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"STATIC",L"Depth 0-100",WS_CHILD|WS_VISIBLE,330,1690,150,24,w,nullptr,nullptr,nullptr);
 
  for(unsigned team=0;team<2;++team)CreateWindowW(L"BUTTON",team?L"Assign P2 roster asset":L"Assign P1 roster asset",WS_CHILD|WS_VISIBLE,20+270*team,1650,250,24,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(178+team)),nullptr,nullptr);
- try{auto p=config_path();if(!p.empty()){std::wifstream in(p.parent_path()/L"fighter_roster.cfg");in.imbue(std::locale(std::locale::classic(),new std::codecvt_utf8_utf16<wchar_t>));if(in)mtb::fighting::load_roster(in,roster_config);}}catch(...){}
+ try{auto p=config_path();if(!p.empty()){std::wstring text;if(mtb::text::read_utf8_file(p.parent_path()/L"fighter_roster.cfg",text)){std::wistringstream in(text);mtb::fighting::load_roster(in,roster_config);}}}catch(...){}
 
  CreateWindowW(L"STATIC",L"Animation ranges: idle / walk / run / attack (first, count)",WS_CHILD|WS_VISIBLE,20,1560,550,20,w,nullptr,nullptr,nullptr);
  for(unsigned team=0;team<2;++team){
@@ -1768,7 +1769,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  auto source=stage_config;source.camera_x=stage_camera.x;source.camera_y=stage_camera.y;source.zoom=stage_zoom;
  auto directory=std::filesystem::path(file);directory+=L".package";mtb::stage::StageConfig packaged;
  if(mtb::stage::package_assets(source,directory,packaged)){
- bool saved=false;try{std::wofstream out(directory/std::filesystem::path(file).filename());out.imbue(std::locale(std::locale::classic(),new std::codecvt_utf8_utf16<wchar_t>));saved=mtb::stage::save_config(out,packaged);out.close();saved=saved&&bool(out);}catch(...){}
+ bool saved=false;try{std::wostringstream out;saved=mtb::stage::save_config(out,packaged)&&mtb::text::write_utf8_file(directory/std::filesystem::path(file).filename(),out.str());}catch(...){}
  if(saved&&!zip){MessageBoxW(w,directory.c_str(),L"Portable stage exported",MB_OK);return 0;}
  if(saved&&zip){auto dest=std::filesystem::path(file);dest.replace_extension(L".zip");auto tmp=dest;tmp+=L".tmp";bool ok=false;try{if(!std::filesystem::exists(dest)&&!std::filesystem::exists(tmp)){std::ofstream archive(tmp,std::ios::binary);ok=mtb::stage::write_stage_zip(directory,archive);archive.close();ok=ok&&bool(archive)&&MoveFileExW(tmp.c_str(),dest.c_str(),MOVEFILE_WRITE_THROUGH);if(!ok){std::error_code ec;std::filesystem::remove(tmp,ec);}}}catch(...){}if(ok){std::error_code ec;std::filesystem::remove_all(directory,ec);MessageBoxW(w,dest.c_str(),L"Stage ZIP exported",MB_OK);return 0;}}
  std::error_code ec;std::filesystem::remove_all(directory,ec);
@@ -1789,9 +1790,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    if(!relative.empty()&&*relative.begin()!=L"..")layer.path=relative.wstring();
   }
   if(mtb::app::save_atomically_with_backup(dest,[&](const std::filesystem::path& temporary){
-   std::wofstream out(temporary);out.imbue(std::locale(std::locale::classic(),new std::codecvt_utf8_utf16<wchar_t>));
-   const bool written=mtb::stage::save_config(out,portable);out.close();
-   return written&&bool(out);
+   std::wostringstream out;
+   return mtb::stage::save_config(out,portable)&&mtb::text::write_utf8_file(temporary,out.str());
   },replace_file))return 0;
  }
  MessageBoxW(w,L"Stage save failed.",L"Stage",MB_OK|MB_ICONWARNING);return 0;
@@ -1801,9 +1801,9 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   if(mtb::stage::has_layers(stage_config)&&MessageBoxW(w,L"Replace the current stage?",L"Stage",MB_OKCANCEL|MB_DEFBUTTON2|MB_ICONWARNING)!=IDOK)return 0;
  wchar_t stage_file[32768]{};OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=w;dialog.lpstrFile=stage_file;dialog.nMaxFile=32768;dialog.lpstrFilter=L"MTB Stage\0*.mtbStage\0All files\0*.*\0";dialog.Flags=OFN_FILEMUSTEXIST|OFN_NOCHANGEDIR;if(!GetOpenFileNameW(&dialog))return 0;
  mtb::stage::StageConfig next;bool loaded=false;
- try{auto p=config_path();if(!p.empty()){std::wifstream in{std::filesystem::path(stage_file)};in.imbue(std::locale(std::locale::classic(),new std::codecvt_utf8_utf16<wchar_t>));loaded=mtb::stage::load_config(in,next);}}catch(...){}
+ try{auto p=config_path();if(!p.empty()){std::wstring text;if(mtb::text::read_utf8_file(std::filesystem::path(stage_file),text)){std::wistringstream in(text);loaded=mtb::stage::load_config(in,next);}}}catch(...){}
  if(!loaded&&MessageBoxW(w,L"Stage load failed. Try the previous backup?",L"Stage recovery",MB_YESNO|MB_ICONWARNING)==IDYES){
- try{auto backup=std::filesystem::path(stage_file);backup+=L".bak";std::wifstream in(backup);in.imbue(std::locale(std::locale::classic(),new std::codecvt_utf8_utf16<wchar_t>));loaded=mtb::stage::load_config(in,next);}catch(...){}
+ try{auto backup=std::filesystem::path(stage_file);backup+=L".bak";std::wstring text;if(mtb::text::read_utf8_file(backup,text)){std::wistringstream in(text);loaded=mtb::stage::load_config(in,next);}}catch(...){}
  }
  if(!loaded){MessageBoxW(w,L"Stage configuration could not be loaded.",L"Stage",MB_OK|MB_ICONWARNING);return 0;}
  for(auto& layer:next.layers)if(!layer.path.empty()){auto asset=std::filesystem::path(layer.path);if(asset.is_relative())layer.path=(std::filesystem::path(stage_file).parent_path()/asset).lexically_normal().wstring();}
@@ -1962,9 +1962,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  {
   const auto p=config_path();
   const auto saved=!p.empty()&&mtb::app::save_atomically(p.parent_path()/L"fighter_roster.cfg",[&](const std::filesystem::path& temporary){
-   std::wofstream out(temporary);out.imbue(std::locale(std::locale::classic(),new std::codecvt_utf8_utf16<wchar_t>));
-   const bool written=mtb::fighting::save_roster(out,next);out.close();
-   return written&&bool(out);
+   std::wostringstream out;
+   return mtb::fighting::save_roster(out,next)&&mtb::text::write_utf8_file(temporary,out.str());
   },replace_file);
   if(saved){roster_config=std::move(next);return 0;}
  }

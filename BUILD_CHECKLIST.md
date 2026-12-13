@@ -379,3 +379,18 @@ for the user steps and [LongAudio](tools/LongAudio/README.md) for the helper.
   and its compiled compute shader. The diagnostic symbols stay in the fast build.
 - The new recovery conversion warning was resolved. The build still reports
   the existing test assertion flag override and deprecated codecvt conversion.
+  Claude removed the codecvt warning. `main.cpp` no longer uses
+  `std::codecvt_utf8_utf16` (deprecated in C++17, removed in C++26). Stage
+  load/save/export, the stage backup fallback and the fighter roster now read
+  and write through `Source/Core/utf8_text_file.hpp`. Reading drops a UTF-8 BOM,
+  so a `.mtbStage` saved in Notepad loads. Invalid bytes become U+FFFD instead
+  of failing the whole file. Writing emits no BOM, so saved files keep the same bytes as before.
+  New `utf8_text_file_test` (CMake and smoke) covers 1–4 byte text, surrogate
+  pairs, BOM, truncated/overlong/surrogate/out-of-range bytes, and stage and
+  roster round-trips with Unicode paths. It and stage_package passed under
+  address and undefined behavior sanitizers (stage_config_test needs
+  windows.h, so Windows CI only). main.cpp passed a
+  MinGW C++17 syntax check; layout check 180 controls, 0 problems.
+  - [ ] Windows: confirm the MSVC build log no longer shows the codecvt
+    warning, then save, reopen and export a stage whose image path has
+    non-ASCII characters, and assign a roster sprite from such a folder.
