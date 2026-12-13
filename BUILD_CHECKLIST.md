@@ -13,6 +13,8 @@
 
 ## Codex — modules and verification
 
+- [x] Check audio, video and paused seeking in the Windows timeline. See the 2567293 results below for automated coverage and hardware limits.
+
 - [x] Integrate the stage physics changes through 068c716 and run the focused physics test.
 - [x] Add a timeline audio preview owner and tests in the existing mixer sink target.
 - [x] Supply the video decoder adapter and tests separately from viewport work.
@@ -82,7 +84,7 @@ See [Windows recovery steps](WindowsNext/docs/PROJECT_RECOVERY.md). Owner author
 
 ## MP4 import and playback
 
-The owner approved only video controls in main.cpp. The Timeline panel accepts local MP4 pictures up to 128 MiB, including preview.mp4 from the Wan companion. Save the project first. Import MP4 appends the decoded duration and adds an Animation record. Save again to persist. The reader is synchronous and larger files may pause the UI. Embedded audio is not imported. The project folder holds a separate copy with an integrity hash. hybrid_asset_pipeline_test exercises the Windows round trip, invalid input cleanup and tamper detection. Hardware presentation and A/V alignment require manual verification.
+The owner approved only video controls in main.cpp. The Timeline panel accepts local MP4 pictures up to 128 MiB, including preview.mp4 from the Wan companion. Save the project first. Import MP4 appends the decoded duration and adds an Animation record. Save again to persist. The reader is synchronous and larger files may pause the UI. The built-in picker imports picture only. The separate LongAudio helper can extract the soundtrack after saving. The project folder holds a separate copy with an integrity hash. hybrid_asset_pipeline_test exercises the Windows round trip, invalid input cleanup and tamper detection. Hardware presentation and A/V alignment require manual verification.
 
 ## Windows release checks for a6e8cd1 (2026-12-13)
 
@@ -101,5 +103,47 @@ The native 48 kHz test played 50 minutes and the Windows harness under Wine play
 ### Pending manual Windows checks and Claude handoff
 
 - [ ] Listen to a long WAV near the beginning and end. Pause, seek, switch output devices and reopen the project. Record the Windows version, output device, sample rate and any gaps.
-- [ ] Align a visible flash in an MP4 with a click in a separate WAV. Check the start, a late seek and resume. Record measured drift and any visible mismatch. Embedded MP4 audio is still separate work.
+- [ ] Align a visible flash in an MP4 with a click in a separate WAV. Check the start, a late seek and resume. Record measured drift and any visible mismatch. Check embedded audio using the LongAudio helper as well.
 - [ ] Claude owns the built-in picker in main.cpp. For long WAVs, use the bounded validation in Source/AppShell/long_wav_import.hpp and avoid decoding the entire file to determine duration. Keep copying and validation off the UI thread. The existing helper writes a new project copy, so prompt before switching projects.
+
+
+## Audio and video sync • 2567293
+
+The viewport retains a paused frame, updates on paused seeks and clears
+on Stop. TimelineAudio checks the mixer cursor as the shared clock advances.
+A voice more than 60 ms behind is repositioned on the next update after it
+has rendered. The mixer cursor measures source consumption. It cannot
+measure speaker latency. Likewise, viewport drift measures the age of the
+decoded frame relative to the playhead, not the physical display delay.
+
+[LongAudio](tools/LongAudio/README.md) now extracts the last imported
+MP4's first audio track or aligns a full external WAV. The helper creates
+a project copy, preserves the source trim and avoids playing past the video
+end. It also retains the existing append mode. The MP4 reader handles a
+leading empty edit followed by one normal media edit. Other edit layouts
+rely on the decoder timestamps.
+
+### Checks on the integration branch
+
+- [Windows full regression](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49107862897) passed 155/155. [Smoke](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49107863027) passed 58/58. [GUI launch](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49107866358) passed.
+- The native video test compared decoded color changes to WAV impulses
+  across pause, seek and a simulated render stall. The asset pipeline
+  test checked extraction, delayed AAC, external WAV alignment, project
+  reopening and silent MP4 rejection.
+- Two local timed runs used real WAV playback in the mixer with synthetic
+  video timestamps. The 35-minute run at 48 kHz and 25 fps started before
+  the later importer and trim changes. The 10-minute run resampled
+  44.1 kHz to 48 kHz with 60 fps timing. Both passed sample checks
+  through 88 simulated stalls, 43 pause/resume cycles and 29 seeks total.
+- The standalone Windows helper ran under Wine in all three command-line
+  modes. Five projects reopened through HybridEngine, with 236 audio
+  impulse positions checked. The GUI picker and physical sound/display
+  output still need a Windows device pass.
+
+### Claude handoff
+
+Keep the editor's existing picture-only import available. To offer sound
+inside the editor, call the extraction or alignment mode from
+`WindowsNext/Source/AppShell/long_wav_import.hpp` on a COM-initialized
+worker after saving. Ask before switching to the returned project copy.
+Check a paused backward seek, resume and output device change on hardware.
