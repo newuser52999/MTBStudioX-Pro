@@ -9,6 +9,8 @@
 #include "character_window.hpp"
 #include "theme.hpp"
 #include "panel_sections.hpp"
+#include "media_import_job.hpp"
+#include "long_wav_import.hpp"
 #include "atomic_file.hpp"
 #include "autosave.hpp"
 #include "stage_play_window.hpp"
@@ -420,7 +422,12 @@ static std::filesystem::path config_path(){
 // The panel manager: which of the window's panels are shown. Each panel is a
 // band of the window for now; hiding one closes its gap.
 static mtb::character::CharacterModel character_model; // the builder edits this
+// Long audio and video imports run on their own thread; the window polls them.
+static mtb::app::ImportJob media_import;
+static mtb::app::LongAudioMode media_import_mode=mtb::app::LongAudioMode::AppendRecording;
+static std::filesystem::path open_without_dialog; // a project the Open handler should load directly
 static std::filesystem::path character_folder;         // where it is saved
+static constexpr int window_full_height=3060; // the scrolling window with every panel shown
 static mtb::app::PanelLayout panel_layout;
 static const auto panel_sections=mtb::app::window_sections();
 static std::filesystem::path panel_layout_path(){
@@ -455,7 +462,7 @@ static void apply_panel_layout(HWND w,int scroll_y){
                         child.width,child.height,SWP_NOZORDER|SWP_NOACTIVATE);
  }
  RECT rc{};GetClientRect(w,&rc);
- const int height=mtb::app::placed_height(placements,3000);
+ const int height=mtb::app::placed_height(placements,window_full_height);
  SCROLLINFO si{sizeof(si),SIF_RANGE|SIF_PAGE,0,height,static_cast<UINT>((std::max)(0L,rc.bottom)),0,0};
  SetScrollInfo(w,SB_VERT,&si,TRUE);
  InvalidateRect(w,nullptr,TRUE);
@@ -679,6 +686,122 @@ static void update_timeline_media(){
   timeline_preview.reset();shown_timeline_revision=timeline_viewport.revision();
  }
 }
+static void refresh_timeline(HWND w);
+// Saves the open project where it already lives, the way Save Project does.
+static bool save_open_project(HWND w){
+ if(active_project_file.empty())return false;
+ if(!sync_project_stage(active_project_file)||!hybrid_engine.save_project_file(active_project_file,mtb::app::project_backups)){
+  MessageBoxW(w,L"Project save failed. The previous project file was preserved.",L"Hybrid Engine",MB_OK|MB_ICONERROR);
+  return false;
+ }
+ recovered_unsaved=false;
+ return true;
+}
+static std::filesystem::path choose_file(HWND w,const wchar_t* title,const wchar_t* filter){
+ std::vector<wchar_t> file(32768,0);
+ OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=w;
+ dialog.lpstrFile=file.data();dialog.nMaxFile=static_cast<DWORD>(file.size());
+ dialog.lpstrFilter=filter;dialog.lpstrTitle=title;
+ dialog.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;
+ return GetOpenFileNameW(&dialog)?std::filesystem::path(file.data()):std::filesystem::path{};
+}
+static std::uintmax_t free_space_beside(const std::filesystem::path& file){
+ std::error_code ec;
+ const auto info=std::filesystem::space(file.parent_path(),ec);
+ return ec?0:info.available;
+}
+static void show_import_progress(HWND w){
+ if(!media_import.busy())return;
+ const int done=media_import.permille();
+ const wchar_t* stage=done<300?(media_import_mode==mtb::app::LongAudioMode::ImportMp4WithAudio?L"Reading the video's sound":L"Copying the recording")
+                    :done<950?L"Checking every sample":L"Saving the project copy";
+ wchar_t text[160]{};
+ swprintf(text,160,media_import.cancelling()?L"Stopping the import...":L"%ls: %d%%",stage,done/10);
+ SetDlgItemTextW(w,280,text);
+}
+// Runs one of the three long audio imports on its own thread, after checking
+// everything that would make it fail.
+static void start_long_audio(HWND w,mtb::app::LongAudioMode mode){
+ using mtb::app::LongAudioMode;
+ if(media_import.busy()){SetDlgItemTextW(w,280,L"An import is already running.");return;}
+ if(active_project_file.empty()||!hybrid_project_session.open()){
+  MessageBoxW(w,L"Save the project first. Long audio is added to a copy of the saved project.",mtb::app::mode_title(mode),MB_OK|MB_ICONINFORMATION);return;
+ }
+ if(hybrid_engine.asset_imports().busy()){SetDlgItemTextW(w,280,L"Wait for the asset import to finish.");return;}
+ std::filesystem::path recording;
+ if(mode==LongAudioMode::ImportMp4WithAudio){
+  const auto video=choose_file(w,L"Import an MP4 with its sound",L"MP4 video\0*.mp4\0");
+  if(video.empty())return;
+  if(MessageBoxW(w,L"The video is added to this project and the project is saved. Its sound is then added to a new copy of the project, which you can open when it is ready.",
+                 mtb::app::mode_title(mode),MB_OKCANCEL|MB_ICONINFORMATION)!=IDOK)return;
+  if(!mtb::app::import_mp4(hybrid_project_session,active_project_file,video)){
+   SetDlgItemTextW(w,280,L"The video could not be imported. Use a readable H.264 MP4 up to 128 MB.");return;
+  }
+  SendMessageW(w,WM_COMMAND,MAKEWPARAM(231,BN_CLICKED),0);
+  refresh_timeline(w);
+ }else{
+  recording=choose_file(w,mode==LongAudioMode::SyncWavToVideo?L"Choose the full-length WAV recorded with the video":L"Choose a WAV recording to append",
+                        L"WAV audio\0*.wav\0All files\0*.*\0");
+  if(recording.empty())return;
+ }
+ // Check before saving or copying anything.
+ const auto check=mtb::app::check_long_audio(mode,active_project_file,hybrid_project_session.media_timeline(),
+                                             recording,free_space_beside(active_project_file));
+ if(!check.problem.empty()){MessageBoxW(w,check.problem.c_str(),mtb::app::mode_title(mode),MB_OK|MB_ICONINFORMATION);return;}
+ if(mode!=LongAudioMode::ImportMp4WithAudio&&
+    MessageBoxW(w,L"The project is saved, then the recording is added to a new copy of it beside the original. You can open the copy when it is ready.",
+                mtb::app::mode_title(mode),MB_OKCANCEL|MB_ICONINFORMATION)!=IDOK)return;
+ if(!save_open_project(w))return;
+ const auto project=active_project_file;
+ const auto placement=mode==LongAudioMode::AppendRecording?mtb::app::AudioPlacement::Append:
+                      mode==LongAudioMode::SyncWavToVideo?mtb::app::AudioPlacement::AlignLastVideo:
+                      mtb::app::AudioPlacement::ExtractLastVideo;
+ media_import_mode=mode;
+ const bool started=media_import.start([project,recording,placement,mode](const std::function<bool(double)>& report,
+                                                                       std::wstring& error,std::filesystem::path& produced){
+  const auto com=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+  struct ComScope{HRESULT hr;~ComScope(){if(SUCCEEDED(hr))CoUninitialize();}} scope{com};
+  mtb::app::ImportControl control;control.progress=report;
+  const auto result=mtb::app::import_long_wav(project,recording,placement,&control);
+  if(result.project.empty()){
+   error=mode==mtb::app::LongAudioMode::ImportMp4WithAudio
+    ?L"The video's sound could not be read. Windows needs to decode its first audio track to mono or stereo; if it is silent or unusual, use Sync external WAV to video instead."
+    :L"The recording could not be added. Check that the WAV is mono or stereo PCM or float and that the timeline stays under 24 hours.";
+   return false;
+  }
+  produced=result.project;
+  return true;
+ });
+ if(!started){SetDlgItemTextW(w,280,L"The import could not start.");return;}
+ EnableWindow(GetDlgItem(w,281),TRUE);
+ for(int id:{277,278,279})EnableWindow(GetDlgItem(w,id),FALSE);
+ SetTimer(w,7,150,nullptr);
+ show_import_progress(w);
+}
+// Called on the timer: shows progress, and the outcome once the job stops.
+static void poll_long_audio(HWND w){
+ show_import_progress(w);
+ std::wstring error;std::filesystem::path produced;
+ const auto state=media_import.take(error,produced);
+ if(state==mtb::app::ImportJob::State::Running||state==mtb::app::ImportJob::State::Idle)return;
+ KillTimer(w,7);
+ EnableWindow(GetDlgItem(w,281),FALSE);
+ for(int id:{277,278,279})EnableWindow(GetDlgItem(w,id),TRUE);
+ if(state==mtb::app::ImportJob::State::Cancelled){SetDlgItemTextW(w,280,L"Import cancelled. Nothing was changed.");return;}
+ if(state==mtb::app::ImportJob::State::Failed){
+  SetDlgItemTextW(w,280,L"Import failed. Nothing was changed.");
+  MessageBoxW(w,error.empty()?L"The import failed. Nothing was changed.":error.c_str(),mtb::app::mode_title(media_import_mode),MB_OK|MB_ICONWARNING);
+  return;
+ }
+ const auto done=L"Ready: "+produced.filename().wstring();
+ SetDlgItemTextW(w,280,done.c_str());
+ const auto question=L"The recording was added to a new copy of the project:\n"+produced.wstring()+
+  L"\n\nOpen it now? Your current project stays as it was saved.";
+ if(MessageBoxW(w,question.c_str(),mtb::app::mode_title(media_import_mode),MB_YESNO|MB_ICONQUESTION)==IDYES){
+  open_without_dialog=produced;
+  SendMessageW(w,WM_COMMAND,MAKEWPARAM(161,BN_CLICKED),0);
+ }
+}
 static void refresh_timeline(HWND w){
  const auto& clock=hybrid_project_session.media_playback();
  const auto active=clock.active_clips();
@@ -703,7 +826,7 @@ static void refresh_timeline(HWND w){
 
 static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  static int scroll_y=0;
- if(m==WM_SIZE){RECT rc{};GetClientRect(w,&rc);SCROLLINFO si{sizeof(si),SIF_RANGE|SIF_PAGE|SIF_POS,0,mtb::app::placed_height(mtb::app::place_sections(panel_layout,panel_sections),3000),static_cast<UINT>((std::max)(0L,rc.bottom)),scroll_y,0};SetScrollInfo(w,SB_VERT,&si,TRUE);si.fMask=SIF_POS;GetScrollInfo(w,SB_VERT,&si);if(si.nPos!=scroll_y){ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;}return 0;}
+ if(m==WM_SIZE){RECT rc{};GetClientRect(w,&rc);SCROLLINFO si{sizeof(si),SIF_RANGE|SIF_PAGE|SIF_POS,0,mtb::app::placed_height(mtb::app::place_sections(panel_layout,panel_sections),window_full_height),static_cast<UINT>((std::max)(0L,rc.bottom)),scroll_y,0};SetScrollInfo(w,SB_VERT,&si,TRUE);si.fMask=SIF_POS;GetScrollInfo(w,SB_VERT,&si);if(si.nPos!=scroll_y){ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;}return 0;}
  if(m==WM_VSCROLL&&b==0){SCROLLINFO si{sizeof(si),SIF_ALL};if(!GetScrollInfo(w,SB_VERT,&si))return 0;int pos=scroll_y;switch(LOWORD(a)){case SB_LINEUP:pos-=30;break;case SB_LINEDOWN:pos+=30;break;case SB_PAGEUP:pos-=int(si.nPage);break;case SB_PAGEDOWN:pos+=int(si.nPage);break;case SB_THUMBTRACK:case SB_THUMBPOSITION:pos=si.nTrackPos;break;case SB_TOP:pos=0;break;case SB_BOTTOM:pos=si.nMax;break;default:return 0;}si.fMask=SIF_POS;si.nPos=pos;SetScrollInfo(w,SB_VERT,&si,TRUE);GetScrollInfo(w,SB_VERT,&si);ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;return 0;}
  if(m==WM_MOUSEWHEEL){int delta=GET_WHEEL_DELTA_WPARAM(a);for(int i=0;i<std::abs(delta)/WHEEL_DELTA;++i)SendMessageW(w,WM_VSCROLL,delta>0?SB_LINEUP:SB_LINEDOWN,0);return 0;}
 
@@ -722,28 +845,33 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,2430,540,65,w,reinterpret_cast<HMENU>(256),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Add selected asset to timeline",WS_CHILD|WS_VISIBLE,20,2500,270,24,w,reinterpret_cast<HMENU>(257),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Remove last timeline clip",WS_CHILD|WS_VISIBLE,300,2500,260,24,w,reinterpret_cast<HMENU>(258),nullptr,nullptr);
- CreateWindowW(L"STATIC",L"Stage layers in this project",WS_CHILD|WS_VISIBLE,20,2535,540,22,w,nullptr,nullptr,nullptr);
- CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|WS_HSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,2560,540,90,w,reinterpret_cast<HMENU>(270),nullptr,nullptr);
- CreateWindowW(L"STATIC",L"Stage objects: kind, x, y, width, height",WS_CHILD|WS_VISIBLE,20,2660,540,22,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Import MP4 with audio",WS_CHILD|WS_VISIBLE,20,2530,180,24,w,reinterpret_cast<HMENU>(277),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Sync external WAV to video",WS_CHILD|WS_VISIBLE,206,2530,186,24,w,reinterpret_cast<HMENU>(278),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Append long recording",WS_CHILD|WS_VISIBLE,398,2530,162,24,w,reinterpret_cast<HMENU>(279),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Long recordings stream from disk; there is no size limit beyond the WAV format's own.",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,2560,420,24,w,reinterpret_cast<HMENU>(280),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Cancel import",WS_CHILD|WS_VISIBLE|WS_DISABLED,450,2558,110,24,w,reinterpret_cast<HMENU>(281),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Stage layers in this project",WS_CHILD|WS_VISIBLE,20,2595,540,22,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|WS_HSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,2620,540,90,w,reinterpret_cast<HMENU>(270),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Stage objects: kind, x, y, width, height",WS_CHILD|WS_VISIBLE,20,2720,540,22,w,nullptr,nullptr,nullptr);
  {
-  const auto kinds=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,2685,120,220,w,reinterpret_cast<HMENU>(261),nullptr,nullptr);
+  const auto kinds=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,2745,120,220,w,reinterpret_cast<HMENU>(261),nullptr,nullptr);
   for(auto label:{L"Ground",L"Pickup",L"Breakable",L"Platform",L"Door",L"Hazard"})SendMessageW(kinds,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
   SendMessageW(kinds,CB_SETCURSEL,0,0);
  }
- CreateWindowW(L"EDIT",L"0",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP,150,2685,90,24,w,reinterpret_cast<HMENU>(262),nullptr,nullptr);
- CreateWindowW(L"EDIT",L"300",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP,250,2685,90,24,w,reinterpret_cast<HMENU>(263),nullptr,nullptr);
- CreateWindowW(L"EDIT",L"200",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,350,2685,90,24,w,reinterpret_cast<HMENU>(264),nullptr,nullptr);
- CreateWindowW(L"EDIT",L"40",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,450,2685,90,24,w,reinterpret_cast<HMENU>(265),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Add object",WS_CHILD|WS_VISIBLE,20,2715,170,24,w,reinterpret_cast<HMENU>(266),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Remove selected",WS_CHILD|WS_VISIBLE,200,2715,170,24,w,reinterpret_cast<HMENU>(267),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Add start point",WS_CHILD|WS_VISIBLE,380,2715,180,24,w,reinterpret_cast<HMENU>(268),nullptr,nullptr);
- CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,20,2850,90,24,w,reinterpret_cast<HMENU>(273),nullptr,nullptr);
- CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,120,2854,260,22,w,reinterpret_cast<HMENU>(274),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Save changes to selected",WS_CHILD|WS_VISIBLE,20,2880,220,24,w,reinterpret_cast<HMENU>(271),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Clear whole stage",WS_CHILD|WS_VISIBLE,250,2880,180,24,w,reinterpret_cast<HMENU>(272),nullptr,nullptr);
- CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,2915,540,40,w,reinterpret_cast<HMENU>(275),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"0",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP,150,2745,90,24,w,reinterpret_cast<HMENU>(262),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"300",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP,250,2745,90,24,w,reinterpret_cast<HMENU>(263),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"200",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,350,2745,90,24,w,reinterpret_cast<HMENU>(264),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"40",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,450,2745,90,24,w,reinterpret_cast<HMENU>(265),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Add object",WS_CHILD|WS_VISIBLE,20,2775,170,24,w,reinterpret_cast<HMENU>(266),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Remove selected",WS_CHILD|WS_VISIBLE,200,2775,170,24,w,reinterpret_cast<HMENU>(267),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Add start point",WS_CHILD|WS_VISIBLE,380,2775,180,24,w,reinterpret_cast<HMENU>(268),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,20,2910,90,24,w,reinterpret_cast<HMENU>(273),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,120,2914,260,22,w,reinterpret_cast<HMENU>(274),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Save changes to selected",WS_CHILD|WS_VISIBLE,20,2940,220,24,w,reinterpret_cast<HMENU>(271),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Clear whole stage",WS_CHILD|WS_VISIBLE,250,2940,180,24,w,reinterpret_cast<HMENU>(272),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,2975,540,40,w,reinterpret_cast<HMENU>(275),nullptr,nullptr);
  refresh_object_detail_label(w);
- CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|WS_HSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,2745,540,100,w,reinterpret_cast<HMENU>(269),nullptr,nullptr);
+ CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|WS_HSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,2805,540,100,w,reinterpret_cast<HMENU>(269),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Shared project asset browser",WS_CHILD|WS_VISIBLE,20,1880,550,22,w,nullptr,nullptr,nullptr);
  CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,20,1905,195,24,w,reinterpret_cast<HMENU>(230),nullptr,nullptr);
  HWND asset_kind_filter=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,225,1905,120,220,w,reinterpret_cast<HMENU>(240),nullptr,nullptr);
@@ -943,7 +1071,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   CreateWindowW(L"BUTTON",L"Recover autosave",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,320,245,160,24,w,reinterpret_cast<HMENU>(162),nullptr,nullptr);
    CreateWindowW(L"BUTTON",L"Ray tracing status",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,410,192,190,26,w,reinterpret_cast<HMENU>(110),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Character preview",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,20,335,200,26,w,reinterpret_cast<HMENU>(112),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Character builder",WS_CHILD|WS_VISIBLE,470,335,180,26,w,reinterpret_cast<HMENU>(276),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Character builder",WS_CHILD|WS_VISIBLE,470,335,130,26,w,reinterpret_cast<HMENU>(276),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Grid C/R/ms",WS_CHILD|WS_VISIBLE,230,335,85,26,w,nullptr,nullptr,nullptr);
  CreateWindowW(L"EDIT",L"1",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,320,335,40,26,w,reinterpret_cast<HMENU>(113),nullptr,nullptr);
  CreateWindowW(L"EDIT",L"1",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,365,335,40,26,w,reinterpret_cast<HMENU>(114),nullptr,nullptr);
@@ -1121,12 +1249,24 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   const auto destination=active_project_file.parent_path()/relative;
   mtb::sim_make::AssetRecord record{id,hybrid_project_session.setup().engine,ext==L".png"?mtb::sim_make::AssetKind::Background:mtb::sim_make::AssetKind::Audio,"Import "+std::to_string(id),relative,"",mtb::sim_make::AssetState::Pending};
   const bool started=pipeline.start(hybrid_project_session,record,[source,destination,ext](){
+   if(ext==L".wav"){
+    // Long recordings stream on the timeline, so the only limits are the WAV
+    // format's own and 24 hours. Every sample is still checked.
+    std::error_code ec;
+    const auto size=std::filesystem::file_size(source,ec);
+    if(ec||size<44||size>0xffffffffull+8)throw std::runtime_error("Invalid WAV size");
+    std::uint64_t duration=0;std::string hash;
+    if(!mtb::app::inspect_recording(source,duration,hash))throw std::runtime_error("Invalid WAV");
+    std::filesystem::create_directories(destination.parent_path());
+    if(!std::filesystem::copy_file(source,destination,std::filesystem::copy_options::none))throw std::runtime_error("Copy failed");
+    if(std::filesystem::file_size(destination,ec)!=size||ec)throw std::runtime_error("Copy incomplete");
+    return mtb::hybrid::DecodedAsset<std::vector<std::uint8_t>>{{},hash};
+   }
    std::ifstream in(source,std::ios::binary|std::ios::ate);const auto size=in.tellg();
    if(size<12||size>static_cast<std::streamoff>(128ull*1024*1024))throw std::runtime_error("Invalid asset size");
    std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));in.seekg(0);
    if(!in.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(bytes.size())))throw std::runtime_error("Read failed");
-   if(ext==L".wav"){mtb::audio::DecodedWav wav;if(!mtb::audio::decode_wav(bytes,wav))throw std::runtime_error("Invalid WAV");}
-   else {
+   {
     const unsigned char signature[]={137,80,78,71,13,10,26,10};
     if(!std::equal(signature,signature+8,bytes.begin()))throw std::runtime_error("Invalid PNG signature");
     const HRESULT initialized=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
@@ -1270,7 +1410,11 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    dialog.lpstrFilter=L"Projects and recovery copies\0*.mtbx;*.mtbx.bak?;*.mtbx.tmp\0All files (*.*)\0*.*\0";
    dialog.lpstrTitle=L"Open project or recovery copy. For a missing project, type its original filename.";
    dialog.Flags=OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR|OFN_NOTESTFILECREATE;
-   if(!GetOpenFileNameW(&dialog))return 0;
+   if(!open_without_dialog.empty()){
+    const auto known=open_without_dialog.wstring();open_without_dialog.clear();
+    if(known.size()>=32768)return 0;
+    std::copy(known.begin(),known.end(),file);file[known.size()]=L'\0';
+   }else if(!GetOpenFileNameW(&dialog))return 0;
    const std::filesystem::path selected_file(file);
    const auto source=mtb::app::recovery_owner(selected_file);
    std::filesystem::path restored_backup;
@@ -1925,6 +2069,16 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   update_timeline_media();
   return 0;
  }
+ if(m==WM_COMMAND&&HIWORD(a)==BN_CLICKED&&LOWORD(a)>=277&&LOWORD(a)<=279){
+  start_long_audio(w,LOWORD(a)==277?mtb::app::LongAudioMode::ImportMp4WithAudio:
+                     LOWORD(a)==278?mtb::app::LongAudioMode::SyncWavToVideo:mtb::app::LongAudioMode::AppendRecording);
+  return 0;
+ }
+ if(m==WM_COMMAND&&LOWORD(a)==281&&HIWORD(a)==BN_CLICKED){
+  if(media_import.busy()){media_import.cancel();show_import_progress(w);}
+  return 0;
+ }
+ if(m==WM_TIMER&&a==7){poll_long_audio(w);return 0;}
  if(m==WM_COMMAND&&LOWORD(a)==259&&HIWORD(a)==BN_CLICKED){
   if(active_project_file.empty()||!hybrid_project_session.open()||hybrid_engine.asset_imports().busy()){
    SetDlgItemTextW(w,255,L"Save the project and finish other imports first.");return 0;
@@ -1966,12 +2120,22 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   clip.asset_id=static_cast<std::uint64_t>(id);
   clip.start_ms=hybrid_project_session.media_playback().duration_ms();
   if(asset->kind==mtb::sim_make::AssetKind::Audio){
-   mtb::audio::DecodedWav decoded;
-   if(!load_timeline_clip(clip.asset_id,decoded)||!decoded.format.channels||!decoded.format.sample_rate){
-    SetDlgItemTextW(w,235,L"That audio asset could not be decoded.");return 0;
-   }
    clip.track_id=1;clip.kind=mtb::sim_make::MediaClipKind::Audio;
-   clip.duration_ms=(std::max<std::uint64_t>)(1,static_cast<std::uint64_t>(decoded.samples.size()/decoded.format.channels)*1000/decoded.format.sample_rate);
+   if(mtb::audio::project_wav(*asset)){
+    // A WAV's length is in its header; a long recording is never decoded here.
+    mtb::audio::WavStreamDecoder header;
+    if(!header.open(active_project_file.parent_path()/std::filesystem::u8path(asset->relative_source))||
+       !header.duration_ms()||header.channels()>2){
+     SetDlgItemTextW(w,235,L"That WAV could not be read. Use mono or stereo PCM or float.");return 0;
+    }
+    clip.duration_ms=header.duration_ms();
+   }else{
+    mtb::audio::DecodedWav decoded;
+    if(!load_timeline_clip(clip.asset_id,decoded)||!decoded.format.channels||!decoded.format.sample_rate){
+     SetDlgItemTextW(w,235,L"That audio asset could not be decoded.");return 0;
+    }
+    clip.duration_ms=(std::max<std::uint64_t>)(1,static_cast<std::uint64_t>(decoded.samples.size()/decoded.format.channels)*1000/decoded.format.sample_rate);
+   }
   }else{
    // Stills hold the viewport for two seconds each.
    mtb::RgbaImage preview;
