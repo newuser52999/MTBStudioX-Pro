@@ -1,0 +1,84 @@
+# Code audit — Windows application and engine modules
+
+Scope: Claude's areas (application interface, large engine files, stage editor,
+gameplay, physics, connecting finished modules to the interface). Findings in
+Codex's areas are listed at the end, untouched, for Codex to judge.
+
+Method: every header's reachability from `Source/AppShell/main.cpp` was computed,
+the whole tree was searched for unfinished markers, every portable test was built
+with `-Wall -Wextra` and run, the application was cross-compiled for Windows with
+warnings on, and the window's control rectangles were compared against each other.
+
+## Fixed in this pass
+
+- **Controls overlapping.** Five rows of controls sat on top of each other between
+  the project buttons and the viewport, the status text behind them, and one button
+  past the right edge under the scrollbar. Each row now has its own line.
+  Verified by comparing all 181 control rectangles: no overlaps, nothing clipped.
+- **Moving platforms stood still.** `StagePlay` never advanced platform paths and
+  never used the bridge's passenger list, so a configured lift did not move and
+  nobody standing on one was carried.
+- **A broken `#include`.** `transport_economy_test.cpp` held a literal `\n` inside
+  an include line, so `<limits>` was never included.
+- **`InputBuffer`'s only constructor was `explicit` with a default argument**, so
+  every array of buffers in the fighting input router was ill-formed enough to warn.
+- **An untested failure path.** `engine_services_test` registered a provider that
+  reports itself unavailable and never checked it.
+- **Settings saves could lose data quietly.** Preferences, controller profiles, the
+  fighter roster, animation ranges and `.mtbStage` files each wrote a temporary and
+  replaced the target with every failure swallowed: nothing told the user, and a
+  failed replace left a stray `.tmp` behind. They now go through
+  `Source/AppShell/atomic_file.hpp`, which removes the temporary on any failure and
+  reports it; `atomic_file_test` covers a failing writer, a failing replace, a
+  throwing writer, a stale temporary from an earlier crash and the backup copy.
+
+## Open: finished modules the application never reaches
+
+30 of 165 headers are not reachable from `main.cpp`. Most carry their own tests, so
+they are built and verified but unused. The application offers four engines in its
+Hybrid Engine dropdown; only Fighting has a surface, and the three others reach no
+further than a sound event on a button press.
+
+| Engine | Unused modules |
+| --- | --- |
+| Survival Horror | `survival_runtime`, `survival_camera`, `survival_camera_transition`, `survival_character_motion`, `survival_collision`, `survival_inventory`, `survival_motion_providers`, `survival_physics_character` |
+| SIM MAKE | `sim_make_runtime`, `transport_world`, `transport_transit`, `transport_economy` |
+| Platformer | `platformer_controller`, `platformer_abilities` |
+| Fighting | `fighting_physics_runtime` |
+| Stage and camera | `stage_transition`, `stage_camera_transition`, `parallax_camera` |
+| Input | `input_mapping`, `button_gestures`, `sprite_facing` |
+| Rendering | `lsr_path_reference`, `lsr_render_features`, `dx12_runtime` |
+| Media and audio (Codex) | `audio_stream_player`, `wav_stream_decoder`, `dialogue_track`, `speech_generation_service`, `media_playback_router`, `libvlc_playback_provider` |
+
+Suggested order, smallest surface first:
+
+1. `platformer_abilities` into play mode: the attack button casts, with cooldown
+   and mana on the HUD. Play mode already runs the platformer character.
+2. `stage_transition` and `stage_camera_transition` into play mode, so a stage can
+   hand over to another and the camera moves between rooms.
+3. `SurvivalRuntime` behind the Survival Horror engine: it joins input policy,
+   camera policy and collision, so it needs a play surface of its own.
+4. `SimMakeRuntime` behind SIM MAKE: one city world, its timetable and treasury,
+   advanced per frame, with the figures shown in a panel.
+5. `fighting_physics_runtime` beside the existing fighting preview.
+
+## Open: smaller findings
+
+- The graphics and physics dropdowns list providers as "(not connected)": Vulkan,
+  OpenGL, MTBX V1/V2/V3 and PhysX are all labels with no backend registered.
+- "External capture is not connected in this build."
+- The timeline panel has no way to move, trim or split a clip; the application can
+  only add one and remove the last, though `MediaTimeline` supports all of it.
+- A stage object's platform path (start, end, speed) can be saved and played but
+  cannot be entered in the window.
+- `-Wmisleading-indentation` fires 16 times across the stage and physics headers
+  from statements sharing a line with an `if` or `for`. Cosmetic, left alone.
+
+## For Codex
+
+- `wav_stream_decoder` and `audio_stream_player` are unused by the application,
+  though streaming is what the timeline preview would need for long clips.
+- `media_playback_router` and `libvlc_playback_provider` are unused; the video
+  decoder adapter has not landed, so `TimelineViewport`'s video methods are never
+  called.
+- `speech_generation_service` and `dialogue_track` are unused.
