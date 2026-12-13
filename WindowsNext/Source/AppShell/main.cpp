@@ -764,7 +764,11 @@ static void start_long_audio(HWND w,mtb::app::LongAudioMode mode){
  // Check before saving or copying anything.
  const auto check=mtb::app::check_long_audio(mode,active_project_file,hybrid_project_session.media_timeline(),
                                              recording,free_space_beside(active_project_file));
- if(!check.problem.empty()){MessageBoxW(w,check.problem.c_str(),mtb::app::mode_title(mode),MB_OK|MB_ICONINFORMATION);return;}
+ if(!check.problem.empty()){
+  // The video was already added for the MP4 mode; say so, so it is not a surprise.
+  const auto message=check.problem+(mode==LongAudioMode::ImportMp4WithAudio?L"\n\nThe video itself was added to the timeline; save the project to keep it.":L"");
+  MessageBoxW(w,message.c_str(),mtb::app::mode_title(mode),MB_OK|MB_ICONINFORMATION);return;
+ }
  if(mode!=LongAudioMode::ImportMp4WithAudio&&
     MessageBoxW(w,L"The project is saved, then the recording is added to a new copy of it beside the original. You can open the copy when it is ready.",
                 mtb::app::mode_title(mode),MB_OKCANCEL|MB_ICONINFORMATION)!=IDOK)return;
