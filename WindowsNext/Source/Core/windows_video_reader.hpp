@@ -19,6 +19,20 @@ struct VideoMetadata {
  std::uint64_t duration_ms=0;
 };
 
+namespace video_detail {
+// RGB32 stride is in bytes. Some converters retain the source's one-byte
+// luma stride after conversion. Only accept that case for an exactly packed
+// output buffer. The caller still uses the original sign for orientation.
+inline std::uint64_t rgb32_pitch(UINT32 width,UINT32 height,LONG stride,DWORD length){
+ const auto pitch=static_cast<std::uint64_t>(stride<0?-static_cast<LONGLONG>(stride):stride);
+ const auto row=std::uint64_t(width)*4;
+ if(!width||!height||row>length)return 0;
+ if(pitch==width&&row*height==length)return row;
+ if(pitch<row||pitch*(height-1)>length-row)return 0;
+ return pitch;
+}
+}
+
 // Synchronous preview for one local video stream. Use on a COM-initialized
 // worker thread. Keep Media Foundation running until all readers are gone.
 class WindowsVideoReader {
@@ -49,14 +63,13 @@ class WindowsVideoReader {
   Ptr<IMFMediaBuffer> buffer;
   if(!current_||FAILED(current_->ConvertToContiguousBuffer(&buffer)))return false;
   const std::size_t row=width_*4u;
-  const auto pitch=static_cast<std::uint64_t>(stride_<0?-static_cast<LONGLONG>(stride_):stride_);
-  if(pitch<row)return false;
   RgbaImage frame{width_,height_,{}};
   frame.pixels.resize(row*height_);
   BYTE* data=nullptr;
   DWORD length=0;
   if(FAILED(buffer->Lock(&data,nullptr,&length)))return false;
-  const bool valid=data&&pitch*(height_-1)+row<=length;
+  const auto pitch=video_detail::rgb32_pitch(width_,height_,stride_,length);
+  const bool valid=data&&pitch!=0;
   if(valid){
    for(UINT32 y=0;y<height_;++y){
     auto* src=data+pitch*(stride_<0?height_-1-y:y);
@@ -113,7 +126,12 @@ public:
   if(!reader_||ms>86400000||(duration_ms_&&ms>=duration_ms_))return false;
   PROPVARIANT position{};
   position.vt=VT_I8;
-  position.hVal.QuadPart=static_cast<LONGLONG>(ms)*10000;
+  // Some source readers clip the first sample timestamp to the seek
+  // position. Decode a short lead-in so frame_at can report the original
+  // frame time instead of incorrectly reporting zero presentation drift.
+  constexpr std::uint64_t preroll_ms=250;
+  const auto start=ms>preroll_ms?ms-preroll_ms:0;
+  position.hVal.QuadPart=static_cast<LONGLONG>(start)*10000;
   if(FAILED(reader_->SetCurrentPosition(GUID_NULL,position)))return false;
   current_.Reset();pending_.Reset();ended_=false;
   return true;

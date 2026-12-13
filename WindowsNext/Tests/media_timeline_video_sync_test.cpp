@@ -7,6 +7,12 @@
 #include <iostream>
 static int native_preview_test(){
  using namespace mtb;
+ using media::video_detail::rgb32_pitch;
+ if(rgb32_pitch(64,64,64,16384)!=256||rgb32_pitch(64,64,-64,16384)!=256||
+    rgb32_pitch(64,64,272,17408)!=272||rgb32_pitch(64,64,-256,16384)!=256)return 120;
+ if(rgb32_pitch(64,64,64,16383)||rgb32_pitch(64,64,64,16385)||
+    rgb32_pitch(64,64,128,16384)||rgb32_pitch(64,64,256,16383)||
+    rgb32_pitch(64,64,0,16384)||rgb32_pitch(64,0,256,16384))return 121;
  const auto file=std::filesystem::path(__FILE__).parent_path()/"fixtures"/"timeline_colors.mp4";
  media::VideoMetadata info;
  if(!media::probe_timeline_video(file,info)||info.width!=64||info.height!=64||info.duration_ms!=1000)return 74;
@@ -53,6 +59,11 @@ static int native_preview_test(){
  if(!viewport.seek(6,100)||!viewport.present(6,125)||viewport.drift_ms()!=25)return 71;
  image=viewport.frame();
  if(!color(8,0)||!color(56,2))return 72;
+ // A seek between frames must preserve the frame's timestamp and color.
+ if(!viewport.seek(6,735)||!viewport.present(6,735)||viewport.drift_ms()!=35)return 122;
+ if(!viewport.seek(6,499)||!viewport.present(6,499)||viewport.drift_ms()!=99)return 123;
+ image=viewport.frame();
+ if(!color(8,0)||!color(56,2))return 124;
  viewport.clear();
  if(viewport.showing()||source.seek_video(1,50))return 73;
  if(!check_timeline_av(viewport,[&](unsigned ms){
