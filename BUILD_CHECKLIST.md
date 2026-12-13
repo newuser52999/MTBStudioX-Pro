@@ -10,6 +10,7 @@
   Done (`3a908d3`, `35b1555`). Buttons add the selected asset to the timeline and remove the last clip. `timeline_audio_test` covers play, pause, seek, device changes and project replacement. The Windows hardware pass is still outstanding.
 - [ ] Present decoded video frames in the viewport and verify seeking and audio alignment with a known media sample.
   AppMediaSource is connected on the integrated branch. Claude should check presentation and drift_ms() with a matched MP4 and separate WAV on Windows. See the release checks below.
+  Claude added a drift readout for this check: while video plays, the status panel shows "A/V drift" with the current value, range and frame count, and counts frames outside the BT.1359 limits (sound ahead by over 45 ms or behind by over 125 ms). It restarts on each seek. Record those numbers in the hardware pass. Logic in `Source/AppShell/av_drift_monitor.hpp`, covered by `av_drift_monitor_test` (CMake and smoke). Needs performance monitoring on.
 
 ## Codex — modules and verification
 

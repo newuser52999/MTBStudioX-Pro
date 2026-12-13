@@ -11,6 +11,7 @@
 #include "panel_sections.hpp"
 #include "media_import_job.hpp"
 #include "import_outcome.hpp"
+#include "av_drift_monitor.hpp"
 #include "timeline_edit.hpp"
 #include "long_wav_import.hpp"
 #include "atomic_file.hpp"
@@ -582,6 +583,7 @@ static bool start_resize_pipeline(){
 }
 static mtb::settings::Preferences preferences;
 static HWND controls[4]{};
+static mtb::app::AvDriftMonitor av_drift;
 static void refresh_status(){
  using namespace mtb::settings;
  if(!monitoring){if(status_label)SetWindowTextW(status_label,L"Performance monitoring disabled");return;}
@@ -603,6 +605,7 @@ static void refresh_status(){
  const double cpu=cpu_monitor.sample();
  if(cpu>=0)text+=L" | App CPU: "+std::to_wstring(static_cast<int>(cpu))+L"%";else text+=L" | App CPU: unavailable";
  text+=npu_status==mtb::NpuStatus::Detected?L"\nML adapter detected; NPU runtime unverified":npu_status==mtb::NpuStatus::NotDetected?L"\nNo matching ML adapter detected":L"\nNPU detection unavailable";
+ if(av_drift.active())text+=L"\n"+av_drift.text();
  if(status_label)SetWindowTextW(status_label,text.c_str());
 }
 static HWND combo(HWND w,int y,const wchar_t* label,const wchar_t* const* values,int count){
@@ -695,6 +698,7 @@ static void update_timeline_media(){
  const bool audio_ok=timeline_audio.update(session.media_timeline(),session.media_playback(),load_timeline_clip);
  const bool video_ok=session.media_video_sync().update(session.media_playback(),timeline_viewport);
  const bool image_ok=session.media_image_sync().update(session.media_playback(),timeline_viewport);
+ av_drift.observe(timeline_viewport.showing_video(),timeline_viewport.drift_ms(),timeline_viewport.revision(),session.media_playback().seek_revision());
  if(!audio_ok&&!audio_reported&&status_label)SetWindowTextW(status_label,L"Some timeline audio could not be played.");
  else if(!(video_ok&&image_ok)&&!picture_reported&&status_label)
   SetWindowTextW(status_label,L"Some timeline pictures could not be shown. Check the media files and video codec.");
