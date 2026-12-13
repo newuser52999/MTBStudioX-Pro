@@ -21,6 +21,7 @@ inline const wchar_t* detail_label(stage::ObjectKind kind){
   case stage::ObjectKind::Door:return L"Key (pickup id, 0 for none)";
   case stage::ObjectKind::Hazard:return L"Damage a second";
   case stage::ObjectKind::Destructible:return L"Strength";
+  case stage::ObjectKind::Platform:return L"Lift speed (0 stays put)";
   default:return nullptr;
  }
 }
@@ -29,6 +30,7 @@ inline unsigned detail_of(const stage::InteractiveObject& object){
   case stage::ObjectKind::Door:return static_cast<unsigned>(object.required_key);
   case stage::ObjectKind::Hazard:return static_cast<unsigned>(object.damage_per_second);
   case stage::ObjectKind::Destructible:return object.health;
+  case stage::ObjectKind::Platform:return static_cast<unsigned>(object.speed+0.5);
   default:return 0;
  }
 }
@@ -40,9 +42,12 @@ inline std::uint64_t next_checkpoint_id(const stage::StageCheckpointSystem& poin
  for(const auto& point:points.snapshot())if(point.id>=id)id=point.id+1;
  return id;
 }
-// Adds one object with its kind's own setting applied.
+// Where a lift travels to from where it is placed; it returns along the same path.
+struct LiftPath { double end_x=0,end_y=0; };
+// Adds one object with its kind's own setting applied. A platform with a speed
+// becomes a lift between its place and `path`.
 inline bool add_object(stage::InteractiveStage& stage,std::uint64_t id,stage::ObjectKind kind,
-                       const scene2d::Bounds& bounds,unsigned detail){
+                       const scene2d::Bounds& bounds,unsigned detail,const LiftPath* path=nullptr){
  if(!id||stage.find(id))return false;
  stage::InteractiveObject object;
  object.visual.id=id;object.visual.bounds=bounds;object.kind=kind;
@@ -51,21 +56,26 @@ inline bool add_object(stage::InteractiveStage& stage,std::uint64_t id,stage::Ob
   object.health=detail;
  }
  if(!stage.add(object))return false;
- const bool configured=kind==stage::ObjectKind::Hazard
-   ?stage.configure_hazard(id,detail?detail:1,0,0)
-   :kind==stage::ObjectKind::Door?stage.configure_door(id,detail!=0,detail):true;
+ bool configured=true;
+ if(kind==stage::ObjectKind::Hazard)configured=stage.configure_hazard(id,detail?detail:1,0,0);
+ else if(kind==stage::ObjectKind::Door)configured=stage.configure_door(id,detail!=0,detail);
+ else if(kind==stage::ObjectKind::Platform&&detail){
+  // A lift needs somewhere to go other than where it is.
+  configured=path&&(path->end_x!=bounds.x||path->end_y!=bounds.y)&&
+             stage.configure_platform(id,bounds.x,bounds.y,path->end_x,path->end_y,detail,true);
+ }
  if(!configured)stage.remove(id);
  return configured;
 }
 // Replaces an object, keeping its id so a stage can be edited in place. The old
 // object is restored when the new one is rejected.
 inline bool replace_object(stage::InteractiveStage& stage,std::uint64_t id,stage::ObjectKind kind,
-                           const scene2d::Bounds& bounds,unsigned detail){
+                           const scene2d::Bounds& bounds,unsigned detail,const LiftPath* path=nullptr){
  const auto* existing=stage.find(id);
  if(!existing)return false;
  const auto previous=*existing;
  if(!stage.remove(id))return false;
- if(add_object(stage,id,kind,bounds,detail))return true;
+ if(add_object(stage,id,kind,bounds,detail,path))return true;
  stage.add(previous);
  return false;
 }

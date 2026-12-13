@@ -47,6 +47,27 @@ int main(){
  assert(!remove_checkpoint(points,2));
  assert(add_checkpoint(points,1,0,0)&&points.active_id()==1);
 
+ // A platform with a speed becomes a lift to the given end, and back.
+ {
+  mtb::stage::InteractiveStage lifts;
+  const LiftPath up{100,100};
+  assert(add_object(lifts,1,ObjectKind::Platform,{100,300,80,12},0));          // stays put
+  assert(lifts.find(1)->speed==0&&detail_of(*lifts.find(1))==0);
+  assert(add_object(lifts,2,ObjectKind::Platform,{100,300,80,12},40,&up));
+  assert(lifts.find(2)->speed==40&&lifts.find(2)->end_y==100&&lifts.find(2)->returning);
+  assert(detail_of(*lifts.find(2))==40&&detail_label(ObjectKind::Platform));
+  assert(!add_object(lifts,3,ObjectKind::Platform,{100,300,80,12},40));          // nowhere to go
+  const LiftPath nowhere{100,300};
+  assert(!add_object(lifts,3,ObjectKind::Platform,{100,300,80,12},40,&nowhere)); // already there
+  assert(!lifts.find(3));
+  // Editing a lift keeps it a lift with the new path, or leaves it as it was.
+  const LiftPath across{400,300};
+  assert(replace_object(lifts,2,ObjectKind::Platform,{100,300,80,12},60,&across));
+  assert(lifts.find(2)->speed==60&&lifts.find(2)->end_x==400);
+  assert(!replace_object(lifts,2,ObjectKind::Platform,{100,300,80,12},60));
+  assert(lifts.find(2)->speed==60&&lifts.find(2)->end_x==400);
+ }
+
  // Checking a stage before it is played.
  mtb::stage::InteractiveStage level;
  mtb::stage::StageCheckpointSystem starts;
