@@ -694,8 +694,9 @@ if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
- add_executable(hybrid_asset_pipeline_test Tests/hybrid_asset_pipeline_test.cpp Source/Core/audio_optional_codec_decoder.cpp)
+ add_executable(hybrid_asset_pipeline_test Tests/hybrid_asset_pipeline_test.cpp)
  target_compile_features(hybrid_asset_pipeline_test PRIVATE cxx_std_17)
+ target_link_libraries(hybrid_asset_pipeline_test PRIVATE mtbstudiox_pro)
  add_test(NAME hybrid_asset_pipeline_test COMMAND hybrid_asset_pipeline_test)
 endif()
 
