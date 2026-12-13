@@ -75,3 +75,7 @@ Integrated Claude through edaf8aa. The character model, panel sections and theme
 ## Project recovery
 
 See [Windows recovery steps](WindowsNext/docs/PROJECT_RECOVERY.md). Owner authorized the project recovery dialog only in main.cpp. The save and recovery helpers verify snapshots, protect rotating history, preserve damaged originals and offer missing-file recovery. hybrid_project_files_test covers repeated timers, exclusive writers, failed rotation, interrupted saves and corrupt fallback. Verify the dialog and status line interactively before release.
+
+## Local video generation
+
+[Windows video companion](integrations/VideoGeneration/README.md) provides optional Wan generation and separate camera pose export. Synthetic MP4 and pose tests passed. GPU rendering and editor timeline wiring remain open.
