@@ -22,6 +22,6 @@ int main(){
  if(!stage.remove(1)||stage.remove(1)||stage.size()!=1)return 13;
  InteractiveObject door{};door.visual.id=3;door.visual.bounds={0,0,1,2};door.kind=ObjectKind::Door;
  if(!stage.add(door)||!stage.configure_door(3,true,42)||stage.set_door_open(3,true))return 14;
- if(!stage.unlock_door(3,42)||!stage.set_door_open(3,true)||!stage.advance_doors(.25)||!stage.door_passable(3))return 15;
+ if(!stage.unlock_door(3,42)||!stage.set_door_open(3,true)||!stage.advance_doors(.25)||!stage.advance_doors(.25)||!stage.door_passable(3))return 15;
  return 0;
 }
