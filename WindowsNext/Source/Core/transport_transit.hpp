@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdint>
 #include <vector>
+#include <utility>
 
 namespace mtb::transport {
 struct TransitLine {
