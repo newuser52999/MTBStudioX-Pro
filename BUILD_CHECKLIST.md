@@ -407,3 +407,17 @@ for the user steps and [LongAudio](tools/LongAudio/README.md) for the helper.
   Release configure built and passed it and utf8_text_file_test.
   - [ ] Windows CI: confirm the next build log has no D9025 lines and the
     smoke and full suites still pass.
+
+### Codex local video verification
+
+The integration branch includes the PR #11 stage controls through f968746.
+The RGB32 reader accepts a pixel-width stride only for an exactly packed
+buffer and keeps the original row orientation. A short seek lead-in
+preserves the original frame time on the 100 ms fixture. Checks at 499 ms
+and 735 ms cover both sides of the color transition.
+
+All 69 Windows smoke targets passed with exit codes read from child
+processes under Wine, including media_timeline_video_sync_test and
+hybrid_asset_pipeline_test. The x64 application cross-linked with
+LLVM-MinGW and local Windows library flags. Native Windows CI and the
+full suite still need verification after GitHub Actions billing is restored.
