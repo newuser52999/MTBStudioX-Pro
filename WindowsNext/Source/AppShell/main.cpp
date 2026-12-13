@@ -264,6 +264,32 @@ static void refresh_object_detail_label(HWND w){
 }
 // Reads the object fields, reporting what is wrong rather than failing quietly.
 static mtb::app::stage_edit::LiftPath lift_path_field{};
+// Undo and redo for stage objects and start points in the open project.
+static mtb::app::stage_edit::EditHistory stage_history;
+static mtb::app::stage_edit::StageSnapshot capture_stage(){
+ return {hybrid_project_session.stage_objects(),hybrid_project_session.stage_checkpoints()};
+}
+// Selects the list row carrying this item (object id, or negative start point id).
+static void select_stage_item(HWND w,LPARAM item){
+ const auto list=GetDlgItem(w,269);
+ if(!list||!item)return;
+ const auto count=SendMessageW(list,LB_GETCOUNT,0,0);
+ for(LRESULT i=0;i<count;++i)
+  if(SendMessageW(list,LB_GETITEMDATA,static_cast<WPARAM>(i),0)==item){
+   SendMessageW(list,LB_SETCURSEL,static_cast<WPARAM>(i),0);
+   SendMessageW(w,WM_COMMAND,MAKEWPARAM(269,LBN_SELCHANGE),reinterpret_cast<LPARAM>(list));
+   return;
+  }
+}
+static void refresh_stage_history_buttons(HWND w){
+ EnableWindow(GetDlgItem(w,293),stage_history.can_undo());
+ EnableWindow(GetDlgItem(w,294),stage_history.can_redo());
+}
+// Grid step for nudging and snapping; 1 when the field is empty or invalid.
+static unsigned stage_grid_step(HWND w){
+ BOOL ok=FALSE;const unsigned step=GetDlgItemInt(w,301,&ok,FALSE);
+ return ok&&step>=1&&step<=1000?step:1;
+}
 static bool lift_path_given=false;
 static bool read_stage_object_fields(HWND w,mtb::stage::ObjectKind& kind,scene2d_bounds_t& bounds,unsigned& detail){
  BOOL x_ok=FALSE,y_ok=FALSE,w_ok=FALSE,h_ok=FALSE,detail_ok=FALSE;
@@ -295,7 +321,7 @@ static bool read_stage_object_fields(HWND w,mtb::stage::ObjectKind& kind,scene2d
  }
  return true;
 }
-static void reset_stage_document(){clear_stage_view();stage_config={};stage_camera={};stage_zoom=1;}
+static void reset_stage_document(){stage_history.clear();clear_stage_view();stage_config={};stage_camera={};stage_zoom=1;}
 // Replaces the editor stage with the one in the project that has just loaded.
 static bool adopt_project_stage(){
  reset_stage_document();
@@ -937,6 +963,18 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Save changes to selected",WS_CHILD|WS_VISIBLE,20,3100,220,24,w,reinterpret_cast<HMENU>(271),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Clear whole stage",WS_CHILD|WS_VISIBLE,250,3100,180,24,w,reinterpret_cast<HMENU>(272),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,3135,540,40,w,reinterpret_cast<HMENU>(275),nullptr,nullptr);
+ // Editing controls: undo (Ctrl+Z), redo (Ctrl+Y), duplicate (Ctrl+D), the
+ // active start point, nudging by the grid step and snapping to it.
+ CreateWindowW(L"BUTTON",L"Undo",WS_CHILD|WS_VISIBLE|WS_DISABLED,20,3184,55,24,w,reinterpret_cast<HMENU>(293),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Redo",WS_CHILD|WS_VISIBLE|WS_DISABLED,80,3184,55,24,w,reinterpret_cast<HMENU>(294),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Duplicate",WS_CHILD|WS_VISIBLE,140,3184,80,24,w,reinterpret_cast<HMENU>(295),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Make start active",WS_CHILD|WS_VISIBLE,225,3184,120,24,w,reinterpret_cast<HMENU>(296),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"<",WS_CHILD|WS_VISIBLE,350,3184,26,24,w,reinterpret_cast<HMENU>(297),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L">",WS_CHILD|WS_VISIBLE,378,3184,26,24,w,reinterpret_cast<HMENU>(298),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"^",WS_CHILD|WS_VISIBLE,406,3184,26,24,w,reinterpret_cast<HMENU>(299),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"v",WS_CHILD|WS_VISIBLE,434,3184,26,24,w,reinterpret_cast<HMENU>(300),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"16",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,465,3184,40,24,w,reinterpret_cast<HMENU>(301),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Snap",WS_CHILD|WS_VISIBLE,508,3184,52,24,w,reinterpret_cast<HMENU>(302),nullptr,nullptr);
  refresh_object_detail_label(w);
  CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|WS_HSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,2965,540,100,w,reinterpret_cast<HMENU>(269),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Shared project asset browser",WS_CHILD|WS_VISIBLE,20,1880,550,22,w,nullptr,nullptr,nullptr);
@@ -1866,19 +1904,25 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   const int x=static_cast<int>(GetDlgItemInt(w,262,&x_ok,TRUE)),y=static_cast<int>(GetDlgItemInt(w,263,&y_ok,TRUE));
   if(!x_ok||!y_ok||x<-100000||x>100000||y<-100000||y>100000){MessageBoxW(w,L"Enter a position in stage units.",L"Stage objects",MB_OK|MB_ICONINFORMATION);return 0;}
   if(LOWORD(a)==268){
+   auto before=capture_stage();
    auto& points=hybrid_project_session.stage_checkpoints();
-   if(!mtb::app::stage_edit::add_checkpoint(points,mtb::app::stage_edit::next_checkpoint_id(points),x,y))
+   const auto point_id=mtb::app::stage_edit::next_checkpoint_id(points);
+   if(!mtb::app::stage_edit::add_checkpoint(points,point_id,x,y))
     MessageBoxW(w,L"The start point could not be added.",L"Stage objects",MB_OK|MB_ICONWARNING);
-   refresh_stage_objects(w);
+   else stage_history.record(std::move(before));
+   refresh_stage_objects(w);select_stage_item(w,-static_cast<LPARAM>(point_id));refresh_stage_history_buttons(w);
    return 0;
   }
   mtb::stage::ObjectKind kind{};scene2d_bounds_t bounds{};unsigned detail=0;
   if(!read_stage_object_fields(w,kind,bounds,detail))return 0;
+  auto before=capture_stage();
   auto& stage=hybrid_project_session.stage_objects();
-  if(!mtb::app::stage_edit::add_object(stage,mtb::app::stage_edit::next_object_id(stage),kind,bounds,detail,
+  const auto object_id=mtb::app::stage_edit::next_object_id(stage);
+  if(!mtb::app::stage_edit::add_object(stage,object_id,kind,bounds,detail,
                                        lift_path_given?&lift_path_field:nullptr))
    MessageBoxW(w,L"The object could not be added.",L"Stage objects",MB_OK|MB_ICONWARNING);
-  refresh_stage_objects(w);
+  else stage_history.record(std::move(before));
+  refresh_stage_objects(w);select_stage_item(w,static_cast<LPARAM>(object_id));refresh_stage_history_buttons(w);
   return 0;
  }
 
@@ -1916,29 +1960,102 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_COMMAND&&LOWORD(a)==271&&HIWORD(a)==BN_CLICKED){
   const auto id=selected_stage_item(w);
   mtb::stage::ObjectKind kind{};scene2d_bounds_t bounds{};unsigned detail=0;
-  if(id<=0){MessageBoxW(w,L"Select an object in the list first. A start point is moved by removing and adding it.",L"Stage objects",MB_OK|MB_ICONINFORMATION);return 0;}
+  if(!id){MessageBoxW(w,L"Select an object or start point in the list first.",L"Stage objects",MB_OK|MB_ICONINFORMATION);return 0;}
+  auto before=capture_stage();
+  if(id<0){
+   BOOL x_ok=FALSE,y_ok=FALSE;
+   const int x=static_cast<int>(GetDlgItemInt(w,262,&x_ok,TRUE)),y=static_cast<int>(GetDlgItemInt(w,263,&y_ok,TRUE));
+   if(!x_ok||!y_ok||!mtb::app::stage_edit::move_checkpoint(hybrid_project_session.stage_checkpoints(),static_cast<std::uint64_t>(-id),x,y)){
+    MessageBoxW(w,L"Enter a position in stage units for the start point.",L"Stage objects",MB_OK|MB_ICONINFORMATION);return 0;
+   }
+   stage_history.record(std::move(before));
+   refresh_stage_objects(w);select_stage_item(w,id);refresh_stage_history_buttons(w);
+   return 0;
+  }
   if(!read_stage_object_fields(w,kind,bounds,detail))return 0;
   if(!mtb::app::stage_edit::replace_object(hybrid_project_session.stage_objects(),static_cast<std::uint64_t>(id),kind,bounds,detail,
                                            lift_path_given?&lift_path_field:nullptr))
    MessageBoxW(w,L"Those settings were refused; the object was left as it was.",L"Stage objects",MB_OK|MB_ICONWARNING);
-  refresh_stage_objects(w);
+  else stage_history.record(std::move(before));
+  refresh_stage_objects(w);select_stage_item(w,id);refresh_stage_history_buttons(w);
   return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==272&&HIWORD(a)==BN_CLICKED){
   if(!hybrid_project_session.open())return 0;
   if(!hybrid_project_session.stage_objects().objects().empty()||hybrid_project_session.stage_checkpoints().size()){
-   if(MessageBoxW(w,L"Remove every stage object and start point from this project?",L"Stage objects",MB_OKCANCEL|MB_DEFBUTTON2|MB_ICONWARNING)!=IDOK)return 0;
-   hybrid_project_session.restore_stage_state({},{});
+   if(MessageBoxW(w,L"Remove every stage object and start point from this project? Undo brings them back.",L"Stage objects",MB_OKCANCEL|MB_DEFBUTTON2|MB_ICONWARNING)!=IDOK)return 0;
+   auto before=capture_stage();
+   if(hybrid_project_session.restore_stage_state({},{}))stage_history.record(std::move(before));
   }
-  refresh_stage_objects(w);
+  refresh_stage_objects(w);refresh_stage_history_buttons(w);
   return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==267&&HIWORD(a)==BN_CLICKED){
   const auto id=selected_stage_item(w);
   if(!id){MessageBoxW(w,L"Select an object or start point to remove.",L"Stage objects",MB_OK|MB_ICONINFORMATION);return 0;}
-  if(id>0)hybrid_project_session.stage_objects().remove(static_cast<std::uint64_t>(id));
-  else mtb::app::stage_edit::remove_checkpoint(hybrid_project_session.stage_checkpoints(),static_cast<std::uint64_t>(-id));
-  refresh_stage_objects(w);
+  auto before=capture_stage();
+  const bool removed=id>0?hybrid_project_session.stage_objects().remove(static_cast<std::uint64_t>(id))
+   :mtb::app::stage_edit::remove_checkpoint(hybrid_project_session.stage_checkpoints(),static_cast<std::uint64_t>(-id));
+  if(removed)stage_history.record(std::move(before));
+  refresh_stage_objects(w);refresh_stage_history_buttons(w);
+  return 0;
+ }
+ // Undo and redo restore the whole stage as it was.
+ if(m==WM_COMMAND&&(LOWORD(a)==293||LOWORD(a)==294)&&HIWORD(a)==BN_CLICKED){
+  if(!hybrid_project_session.open())return 0;
+  const auto keep=selected_stage_item(w);
+  auto current=capture_stage();
+  const bool moved=LOWORD(a)==293?stage_history.undo(current):stage_history.redo(current);
+  if(moved&&!hybrid_project_session.restore_stage_state(current.objects,current.points))
+   MessageBoxW(w,L"The stage could not be restored.",L"Stage objects",MB_OK|MB_ICONWARNING);
+  refresh_stage_objects(w);select_stage_item(w,keep);refresh_stage_history_buttons(w);
+  return 0;
+ }
+ // Duplicate the selected object one grid step to the right.
+ if(m==WM_COMMAND&&LOWORD(a)==295&&HIWORD(a)==BN_CLICKED){
+  const auto id=selected_stage_item(w);
+  if(id<=0){MessageBoxW(w,L"Select an object to duplicate.",L"Stage objects",MB_OK|MB_ICONINFORMATION);return 0;}
+  auto before=capture_stage();
+  const auto* object=hybrid_project_session.stage_objects().find(static_cast<std::uint64_t>(id));
+  const double dx=object?(std::max)(double(stage_grid_step(w)),object->visual.bounds.width):0;
+  const auto copy=mtb::app::stage_edit::duplicate_object(hybrid_project_session.stage_objects(),static_cast<std::uint64_t>(id),dx,0);
+  if(!copy){MessageBoxW(w,L"The object could not be duplicated.",L"Stage objects",MB_OK|MB_ICONWARNING);return 0;}
+  stage_history.record(std::move(before));
+  refresh_stage_objects(w);select_stage_item(w,static_cast<LPARAM>(copy));refresh_stage_history_buttons(w);
+  return 0;
+ }
+ if(m==WM_COMMAND&&LOWORD(a)==296&&HIWORD(a)==BN_CLICKED){
+  const auto id=selected_stage_item(w);
+  if(id>=0){MessageBoxW(w,L"Select a start point in the list first.",L"Stage objects",MB_OK|MB_ICONINFORMATION);return 0;}
+  auto before=capture_stage();
+  if(mtb::app::stage_edit::make_checkpoint_active(hybrid_project_session.stage_checkpoints(),static_cast<std::uint64_t>(-id)))
+   stage_history.record(std::move(before));
+  refresh_stage_objects(w);select_stage_item(w,id);refresh_stage_history_buttons(w);
+  return 0;
+ }
+ // Nudge by one grid step, or snap to the grid.
+ if(m==WM_COMMAND&&LOWORD(a)>=297&&LOWORD(a)<=302&&LOWORD(a)!=301&&HIWORD(a)==BN_CLICKED){
+  const auto id=selected_stage_item(w);
+  if(!id){MessageBoxW(w,L"Select an object or start point to move.",L"Stage objects",MB_OK|MB_ICONINFORMATION);return 0;}
+  const double step=stage_grid_step(w);
+  double dx=0,dy=0;
+  switch(LOWORD(a)){case 297:dx=-step;break;case 298:dx=step;break;case 299:dy=-step;break;case 300:dy=step;break;default:break;}
+  auto before=capture_stage();
+  bool moved=false;
+  if(id>0){
+   const auto object_id=static_cast<std::uint64_t>(id);
+   moved=LOWORD(a)==302?mtb::app::stage_edit::snap_object(hybrid_project_session.stage_objects(),object_id,static_cast<unsigned>(step))
+    :mtb::app::stage_edit::move_object(hybrid_project_session.stage_objects(),object_id,dx,dy);
+  }else{
+   for(const auto& point:hybrid_project_session.stage_checkpoints().snapshot())
+    if(point.id==static_cast<std::uint64_t>(-id)){
+     const double x=LOWORD(a)==302?mtb::app::stage_edit::snap(point.x,static_cast<unsigned>(step)):point.x+dx;
+     const double y=LOWORD(a)==302?mtb::app::stage_edit::snap(point.y,static_cast<unsigned>(step)):point.y+dy;
+     moved=mtb::app::stage_edit::move_checkpoint(hybrid_project_session.stage_checkpoints(),point.id,x,y);
+    }
+  }
+  if(moved)stage_history.record(std::move(before));
+  refresh_stage_objects(w);select_stage_item(w,id);refresh_stage_history_buttons(w);
   return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==180&&HIWORD(a)==BN_CLICKED){
@@ -2656,5 +2773,12 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR,int show){
  WNDCLASSW graph{};graph.hInstance=h;graph.lpfnWndProc=graph_proc;graph.lpszClassName=L"MTBFrameGraph";if(!RegisterClassW(&graph))return 1;
  WNDCLASSW preview{};preview.hInstance=h;preview.lpfnWndProc=image_preview_proc;preview.lpszClassName=L"MTBImagePreview";if(!RegisterClassW(&preview))return 1;
  HWND w=CreateWindowW(c.lpszClassName,L"MTBStudioX Pro - Configuration Prototype",(WS_OVERLAPPEDWINDOW | WS_VSCROLL),CW_USEDEFAULT,CW_USEDEFAULT,660,1020,nullptr,nullptr,h,nullptr);
- if(!w){if(SUCCEEDED(com_init))CoUninitialize();return 2;}ShowWindow(w,show);MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}if(SUCCEEDED(com_init))CoUninitialize();return 0;
+ if(!w){if(SUCCEEDED(com_init))CoUninitialize();return 2;}ShowWindow(w,show);MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){
+  if(msg.message==WM_KEYDOWN&&(GetKeyState(VK_CONTROL)&0x8000)&&(msg.hwnd==w||IsChild(w,msg.hwnd))){
+   wchar_t cls[16]{};GetClassNameW(msg.hwnd,cls,16);
+   const bool in_text=_wcsicmp(cls,L"Edit")==0;
+   const int id=msg.wParam=='Z'?293:msg.wParam=='Y'?294:msg.wParam=='D'?295:0;
+   if(id&&!in_text&&IsWindowEnabled(GetDlgItem(w,id))){SendMessageW(w,WM_COMMAND,MAKEWPARAM(id,BN_CLICKED),0);continue;}
+  }
+  TranslateMessage(&msg);DispatchMessageW(&msg);}if(SUCCEEDED(com_init))CoUninitialize();return 0;
 }

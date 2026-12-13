@@ -96,4 +96,61 @@ int main(){
  auto clash=check_stage(level,starts);
  assert(clash.problem==StageProblem::ObjectsOverlap&&clash.other_id==10);
  assert(problem_text(StageProblem::None)!=problem_text(StageProblem::NoGround));
+
+ // ---- Editing controls ----
+ {
+  assert(snap(37,16)==32&&snap(40,16)==48&&snap(-9,16)==-16&&snap(13,0)==13&&snap(13,1)==13);
+  mtb::stage::InteractiveStage s;
+  assert(add_object(s,1,ObjectKind::Static,{0,300,400,40},0));
+  assert(add_object(s,2,ObjectKind::Hazard,{200,280,60,16},40));
+  assert(add_object(s,3,ObjectKind::Static,{500,300,100,40},0));
+  // Moving keeps the kind's setting and the list order.
+  assert(move_object(s,2,10,-5));
+  assert(s.find(2)->visual.bounds.x==210&&s.find(2)->visual.bounds.y==275&&s.find(2)->damage_per_second==40);
+  assert(s.objects()[0].visual.id==1&&s.objects()[1].visual.id==2&&s.objects()[2].visual.id==3);
+  assert(!move_object(s,99,1,1));
+  assert(!move_object(s,2,200000,0)&&s.find(2)->visual.bounds.x==210); // refused, unchanged
+  assert(snap_object(s,2,16)&&s.find(2)->visual.bounds.x==208&&s.find(2)->visual.bounds.y==272);
+  // A lift carries its path when moved.
+  LiftPath path{100,100};
+  assert(add_object(s,4,ObjectKind::Platform,{0,100,80,16},3,&path));
+  assert(move_object(s,4,50,0));
+  assert(s.find(4)->start_x==50&&s.find(4)->end_x==150&&s.find(4)->end_y==100&&s.find(4)->speed==3);
+  // Duplicating copies every setting under a new id.
+  const auto copy=duplicate_object(s,2,32,0);
+  assert(copy==5&&s.find(5)->kind==ObjectKind::Hazard&&s.find(5)->damage_per_second==40);
+  assert(s.find(5)->visual.bounds.x==240&&s.find(2)->visual.bounds.x==208);
+  assert(!duplicate_object(s,99,0,0));
+
+  // Start points move and switch which one is active.
+  mtb::stage::StageCheckpointSystem points;
+  assert(add_checkpoint(points,1,10,250)&&add_checkpoint(points,2,500,250));
+  assert(points.active_id()==1);
+  assert(move_checkpoint(points,2,520,240)&&points.active_id()==1);
+  assert(points.snapshot()[1].x==520&&points.snapshot()[1].y==240);
+  assert(!move_checkpoint(points,7,0,0));
+  assert(make_checkpoint_active(points,2)&&points.active_id()==2);
+  assert(move_checkpoint(points,2,530,240)&&points.active_id()==2);
+
+  // Undo and redo walk back and forth; a new change drops the redo steps.
+  EditHistory history(2);
+  StageSnapshot current{s,points};
+  assert(!history.can_undo()&&!history.undo(current));
+  history.record(current);
+  current.objects.remove(5);
+  history.record(current);
+  current.objects.remove(4);
+  assert(!current.objects.find(4)&&!current.objects.find(5));
+  assert(history.undo(current)&&current.objects.find(4)&&!current.objects.find(5));
+  assert(history.undo(current)&&current.objects.find(5));
+  assert(!history.undo(current));
+  assert(history.redo(current)&&!current.objects.find(5)&&current.objects.find(4));
+  history.record(current);current.objects.remove(1);
+  assert(!history.can_redo());
+  // The limit drops the oldest step.
+  history.record(current);history.record(current);
+  assert(history.undo_count()==2);
+  history.clear();
+  assert(!history.can_undo()&&!history.can_redo());
+ }
 }

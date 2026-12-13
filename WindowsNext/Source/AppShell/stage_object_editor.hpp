@@ -1,7 +1,11 @@
 #pragma once
 #include "../Core/stage_checkpoint.hpp"
 #include "../Core/stage_objects.hpp"
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <deque>
+#include <utility>
 // Editing the interactive stage kept in the project: the parts worth testing
 // without a window. One number carries the kind's own setting, so the editor
 // needs a single extra field: a door's key, a hazard's damage a second, or a
@@ -163,4 +167,103 @@ inline StageCheck check_stage(const stage::InteractiveStage& objects,
  }
  return {};
 }
+// ---- Editing controls: move, duplicate, grid snap, start points, undo ----
+
+// Rounds a stage coordinate to the nearest grid line. A step of 0 or 1 leaves
+// whole numbers alone, so the grid can be switched off.
+inline double snap(double value,unsigned step){
+ if(step<=1||!std::isfinite(value))return value;
+ return std::round(value/step)*step;
+}
+// Moves an object by (dx, dy), carrying a lift's path with it. Every other
+// setting (key, damage, strength, speed) is kept. The object is left as it was
+// when the move is refused.
+inline bool move_object(stage::InteractiveStage& stage,std::uint64_t id,double dx,double dy){
+ const auto* existing=stage.find(id);
+ if(!existing||!std::isfinite(dx)||!std::isfinite(dy))return false;
+ if(std::abs(existing->visual.bounds.x+dx)>100000||std::abs(existing->visual.bounds.y+dy)>100000)return false;
+ auto moved=*existing;
+ moved.visual.bounds.x+=dx;moved.visual.bounds.y+=dy;
+ moved.previous_x+=dx;moved.previous_y+=dy;
+ moved.start_x+=dx;moved.start_y+=dy;moved.end_x+=dx;moved.end_y+=dy;
+ // Rebuilt in the same order, so the editor's list keeps its place.
+ stage::InteractiveStage rebuilt;
+ for(const auto& object:stage.objects())
+  if(!rebuilt.add(object.visual.id==id?moved:object))return false;
+ stage=std::move(rebuilt);
+ return true;
+}
+// Places an object's top-left corner on the grid.
+inline bool snap_object(stage::InteractiveStage& stage,std::uint64_t id,unsigned step){
+ const auto* existing=stage.find(id);
+ if(!existing)return false;
+ const auto& box=existing->visual.bounds;
+ return move_object(stage,id,snap(box.x,step)-box.x,snap(box.y,step)-box.y);
+}
+// Copies an object beside the original with every setting, returning the new
+// id (0 when refused). A copied pickup gets its own id, so doors keyed to the
+// original still need the original.
+inline std::uint64_t duplicate_object(stage::InteractiveStage& stage,std::uint64_t id,double dx,double dy){
+ const auto* existing=stage.find(id);
+ if(!existing||!std::isfinite(dx)||!std::isfinite(dy))return 0;
+ auto copy=*existing;
+ const auto new_id=next_object_id(stage);
+ copy.visual.id=new_id;
+ if(!stage.add(copy))return 0;
+ if(dx==0&&dy==0)return new_id;
+ if(move_object(stage,new_id,dx,dy))return new_id;
+ stage.remove(new_id);
+ return 0;
+}
+// Moves a start point, keeping whether it is the active one.
+inline bool move_checkpoint(stage::StageCheckpointSystem& points,std::uint64_t id,double x,double y){
+ if(!std::isfinite(x)||!std::isfinite(y)||std::abs(x)>100000||std::abs(y)>100000)return false;
+ auto states=points.snapshot();
+ bool found=false;
+ for(auto& point:states)if(point.id==id){point.x=x;point.y=y;found=true;}
+ return found&&points.restore(states,points.active_id());
+}
+// Makes this start point the one a play test begins from.
+inline bool make_checkpoint_active(stage::StageCheckpointSystem& points,std::uint64_t id){
+ return points.activate(id);
+}
+
+// Undo and redo for the stage editor. Call record() with the stage as it was
+// just before a change that succeeded. Snapshots are whole copies: a stage
+// holds at most a few thousand small objects, so this stays cheap and cannot
+// drift out of step with the objects' own rules.
+struct StageSnapshot {
+ stage::InteractiveStage objects;
+ stage::StageCheckpointSystem points;
+};
+class EditHistory {
+ std::deque<StageSnapshot> undo_,redo_;
+ std::size_t limit_;
+public:
+ explicit EditHistory(std::size_t limit=64):limit_(limit?limit:1){}
+ void record(StageSnapshot before){
+  undo_.push_back(std::move(before));
+  if(undo_.size()>limit_)undo_.pop_front();
+  redo_.clear();
+ }
+ bool can_undo()const{return !undo_.empty();}
+ bool can_redo()const{return !redo_.empty();}
+ std::size_t undo_count()const{return undo_.size();}
+ std::size_t redo_count()const{return redo_.size();}
+ // Swaps `current` for the previous state; false when there is none.
+ bool undo(StageSnapshot& current){
+  if(undo_.empty())return false;
+  redo_.push_back(std::move(current));
+  current=std::move(undo_.back());undo_.pop_back();
+  return true;
+ }
+ bool redo(StageSnapshot& current){
+  if(redo_.empty())return false;
+  undo_.push_back(std::move(current));
+  current=std::move(redo_.back());redo_.pop_back();
+  return true;
+ }
+ // A different project is open: its history does not apply.
+ void clear(){undo_.clear();redo_.clear();}
+};
 }
