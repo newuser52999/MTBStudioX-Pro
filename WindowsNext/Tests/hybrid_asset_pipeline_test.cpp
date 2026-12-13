@@ -1,3 +1,4 @@
+#include "../Source/AppShell/autosave.hpp"
 #include "../Source/Core/hybrid_engine.hpp"
 #include <chrono>
 #include <thread>
@@ -84,10 +85,39 @@ int main(){
     !persistence.project().assets().find(duplicate_id)||
     persistence.project().assets().find(duplicate_id)->relative_source=="Assets/image.png"||
     !std::filesystem::exists(source_root/"Assets"/("duplicate_"+std::to_string(duplicate_id)+".png")))return 29;
+ // Stage state must follow the project through Save As and asset recovery.
+ stage::StageConfig editor,portable;
+ editor.camera_x=24.5;editor.zoom=1.25;
+ editor.layers[3]={(source_root/"Assets"/"image.png").wstring(),0.5,12,-8,false};
+ stage::InteractiveObject gate;
+ gate.visual.id=70;gate.visual.bounds={10,20,30,40};gate.kind=stage::ObjectKind::Door;
+ gate.locked=true;gate.required_key=5;
+ auto& staged=persistence.project();
+ if(!stage::make_project_relative(editor,source_root,portable)||!staged.update_stage_config(portable)||
+    !staged.stage_objects().add(gate)||!staged.stage_checkpoints().add(81,300,-40)||
+    !staged.stage_checkpoints().activate(81))return 44;
+ const auto stage_matches=[&](const sim_make::HybridProjectSession& session){
+  stage::StageConfig resolved;
+  stage::CheckpointState cp;
+  const auto* door=session.stage_objects().find(70);
+  if(!stage::resolve_project_paths(session.stage_config(),target_root,resolved))return false;
+  const auto& layer=resolved.layers[3];
+  return resolved.camera_x==24.5&&resolved.zoom==1.25&&!layer.visible&&layer.x==12&&layer.y==-8&&
+         std::filesystem::path(layer.path)==target_root/"Assets"/"image.png"&&
+         door&&door->locked&&door->required_key==5&&session.stage_checkpoints().active(cp)&&
+         cp.id==81&&cp.y==-40;
+ };
  const auto saved_path=target_root/"project.mtbx";
  if(!persistence.save_project_file(saved_path,0)||!std::filesystem::exists(target_root/"Assets"/"image.png"))return 26;
  hybrid::HybridEngine reopened;
  if(!reopened.load_project_file(saved_path)||!reopened.project().assets().find(1)||!reopened.project().assets().find(duplicate_id))return 27;
+ if(!stage_matches(reopened.project()))return 45;
+ const auto autosave=app::autosave_path(saved_path);
+ if(!reopened.save_project_file(autosave,2)||!reopened.save_project_file(autosave,2))return 46;
+ {std::ofstream damaged(autosave,std::ios::trunc);damaged<<"incomplete";}
+ auto expected_backup=autosave;expected_backup+=".bak1";
+ if(app::recover_autosave(saved_path,[&](const auto& candidate){return reopened.load_project_file(candidate);})!=expected_backup||
+    !stage_matches(reopened.project()))return 47;
  std::ifstream restored_image(target_root/"Assets"/"image.png",std::ios::binary);
  std::vector<std::uint8_t> restored_bytes((std::istreambuf_iterator<char>(restored_image)),std::istreambuf_iterator<char>());
  restored_image.close();
@@ -146,6 +176,7 @@ int main(){
     !recovery_host.save_project_file(saved_path,0))return 42;
  hybrid::HybridEngine clean_reopen;
  if(!clean_reopen.load_project_file(saved_path))return 43;
+ if(!stage_matches(clean_reopen.project()))return 48;
 
  std::filesystem::remove_all(base,fs_error);
  return 0;
