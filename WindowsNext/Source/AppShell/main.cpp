@@ -72,10 +72,25 @@ static void paint_image(HDC dc,const RECT& rc,const mtb::RgbaImage& img){
  StretchDIBits(dc,rc.left+(w-dw)/2,rc.top+(h-dh)/2,dw,dh,0,0,img.width,img.height,img.pixels.data(),&info,DIB_RGB_COLORS,SRCCOPY);
  }catch(...){}
 }
-static LRESULT CALLBACK image_preview_proc(HWND w,UINT m,WPARAM a,LPARAM b){
+static LRESULT CALLBACK image_preview_proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_PAINT){PAINTSTRUCT ps{};auto dc=BeginPaint(w,&ps);RECT rc{};GetClientRect(w,&rc);FillRect(dc,&rc,GetSysColorBrush(COLOR_WINDOW));RECT left=rc,right=rc;left.right=rc.right/2-2;right.left=rc.right/2+2;left.top+=22;right.top+=22;TextOutW(dc,4,2,L"Original",8);TextOutW(dc,right.left,2,L"Processed",9);paint_image(dc,left,original_thumb);paint_image(dc,right,processed_thumb);EndPaint(w,&ps);return 0;}
  return DefWindowProcW(w,m,a,b);
 }
+static LRESULT CALLBACK image_preview_proc(HWND w,UINT m,WPARAM a,LPARAM b) noexcept {
+ try { return image_preview_proc_impl(w,m,a,b); }
+ catch(const std::exception& e) {
+  OutputDebugStringA("image_preview_proc exception: ");OutputDebugStringA(e.what());OutputDebugStringA("\n");
+  try { std::ofstream log(std::filesystem::temp_directory_path()/L"MTBStudioX-startup-error.txt",std::ios::app);log<<"image_preview_proc message="<<m<<" exception="<<e.what()<<"\n"; } catch(...) {}
+  if(m==WM_CREATE)return -1;
+  PostQuitMessage(1);return 0;
+ } catch(...) {
+  OutputDebugStringA("image_preview_proc: unknown exception\n");
+  try { std::ofstream log(std::filesystem::temp_directory_path()/L"MTBStudioX-startup-error.txt",std::ios::app);log<<"image_preview_proc message="<<m<<" unknown exception\n"; } catch(...) {}
+  if(m==WM_CREATE)return -1;
+  PostQuitMessage(1);return 0;
+ }
+}
+
 static HWND resolution_control=nullptr,width_control=nullptr,height_control=nullptr;
 static constexpr unsigned sizes[][2]={{1280,720},{1920,1080},{2560,1440},{3840,2160},{7680,4320},{10240,5760},{11520,6480}};
 static mtb::Dx12Viewport viewport;
@@ -125,11 +140,26 @@ static std::filesystem::path active_project_file;
 #include "../Core/frame_history.hpp"
 static mtb::FrameHistory history;
 static HWND graph_window=nullptr;
-static LRESULT CALLBACK graph_proc(HWND w,UINT m,WPARAM a,LPARAM b){
+static LRESULT CALLBACK graph_proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_PAINT){PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);RECT rc{};GetClientRect(w,&rc);FillRect(dc,&rc,GetSysColorBrush(COLOR_WINDOW));
  auto st=history.stats();if(st.count>1&&st.max_ms>0){double scale=st.max_ms>16.67?st.max_ms:16.67;HPEN pen=CreatePen(PS_SOLID,1,RGB(40,120,200));if(pen){auto old=SelectObject(dc,pen);for(std::size_t i=0;i<st.count;++i){int x=int(i*double(rc.right-1)/(st.count-1));int y=rc.bottom-1-int(history.at(i)/scale*(rc.bottom-1));if(i==0)MoveToEx(dc,x,y,nullptr);else LineTo(dc,x,y);}SelectObject(dc,old);DeleteObject(pen);}}
  EndPaint(w,&ps);return 0;}return DefWindowProcW(w,m,a,b);
 }
+static LRESULT CALLBACK graph_proc(HWND w,UINT m,WPARAM a,LPARAM b) noexcept {
+ try { return graph_proc_impl(w,m,a,b); }
+ catch(const std::exception& e) {
+  OutputDebugStringA("graph_proc exception: ");OutputDebugStringA(e.what());OutputDebugStringA("\n");
+  try { std::ofstream log(std::filesystem::temp_directory_path()/L"MTBStudioX-startup-error.txt",std::ios::app);log<<"graph_proc message="<<m<<" exception="<<e.what()<<"\n"; } catch(...) {}
+  if(m==WM_CREATE)return -1;
+  PostQuitMessage(1);return 0;
+ } catch(...) {
+  OutputDebugStringA("graph_proc: unknown exception\n");
+  try { std::ofstream log(std::filesystem::temp_directory_path()/L"MTBStudioX-startup-error.txt",std::ios::app);log<<"graph_proc message="<<m<<" unknown exception\n"; } catch(...) {}
+  if(m==WM_CREATE)return -1;
+  PostQuitMessage(1);return 0;
+ }
+}
+
 #include <psapi.h>
 #include "../Core/cpu_monitor.hpp"
 static mtb::CpuMonitor cpu_monitor;
