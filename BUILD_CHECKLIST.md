@@ -394,3 +394,16 @@ for the user steps and [LongAudio](tools/LongAudio/README.md) for the helper.
   - [ ] Windows: confirm the MSVC build log no longer shows the codecvt
     warning, then save, reopen and export a stage whose image path has
     non-ASCII characters, and assign a roster sprite from such a folder.
+  Claude checked the fast build and smoke logs for b2b9f06: no codecvt
+  warning remains. The only warning left was D9025 ("overriding '/DNDEBUG'
+  with '/UNDEBUG'"), printed 146 times. CMake now calls `mtb_keep_asserts()`
+  for every test: on MSVC it force-includes `Tests/keep_asserts.hpp` (which
+  undefines NDEBUG) instead of passing /UNDEBUG; other compilers keep
+  -UNDEBUG. New `assert_enabled_test` (CMake and smoke) fails if NDEBUG is
+  still defined or assert() does not evaluate its condition, so a Release
+  build can never compile the regression checks out silently. Ran it under
+  address and undefined behavior sanitizers with -DNDEBUG plus -UNDEBUG, with
+  the forced include, and with NDEBUG alone (fails as intended); a Linux CMake
+  Release configure built and passed it and utf8_text_file_test.
+  - [ ] Windows CI: confirm the next build log has no D9025 lines and the
+    smoke and full suites still pass.

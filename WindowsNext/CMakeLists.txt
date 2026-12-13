@@ -32,6 +32,19 @@ endif()
 
 include(CTest)
 
+# Regression tests use assert() and must keep it in Release. MSVC prints
+# warning D9025 once per test when /UNDEBUG overrides CMake's /DNDEBUG, so on
+# MSVC force-include Tests/keep_asserts.hpp, which undefines NDEBUG first.
+# assert_enabled_test fails if this stops working.
+set(MTB_KEEP_ASSERTS_HEADER "${CMAKE_CURRENT_SOURCE_DIR}/Tests/keep_asserts.hpp")
+function(mtb_keep_asserts target)
+ if(MSVC)
+  target_compile_options(${target} PRIVATE "/FI${MTB_KEEP_ASSERTS_HEADER}")
+ else()
+  target_compile_options(${target} PRIVATE -UNDEBUG)
+ endif()
+endfunction()
+
 # Full regression is opt-in; routine development uses a focused smoke suite.
 option(MTB_FULL_TEST_SUITE "Build every MTBStudioX regression test" OFF)
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
@@ -576,11 +589,7 @@ endif()
 # Keep assertion-based regression checks enabled in Release builds.
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  foreach(t settings_test backend_registry_test engine_services_test upscale_selection_test cpu_upscale_test upscale_runtime_test parallax_camera_test parallax_rig_test image_fit_test sprite_animation_controller_test sprite_animation_binding_test sprite_character_set_test)
-  if(MSVC)
-   target_compile_options(${t} PRIVATE /UNDEBUG)
-  else()
-   target_compile_options(${t} PRIVATE -UNDEBUG)
-  endif()
+  mtb_keep_asserts(${t})
  endforeach()
 endif()
 
@@ -779,7 +788,7 @@ endif()
 # Register the focused checks in both configurations. Full builds already
 # define some targets above with their own sources and link dependencies.
 if(BUILD_TESTING)
- foreach(test_name utf8_text_file play_input_map survival_play survival_play_edge stage_play_recovery timeline_edit media_import_job import_outcome av_drift_monitor character_model theme panel_sections panel_layout atomic_file stage_object_editor timeline_viewport timeline_audio stage_play stage_editor_document stage_physics_basic capabilities stage_objects settings backend_registry engine_services image_budget hybrid_engine stage_background parallax_rig hybrid_asset_pipeline sim_make_asset_catalog fighting_roster_assets sprite_character_set sprite_atlas stage_config stage_package stage_zip hybrid_project_files audio_asset_importer hybrid_audio_integration voice_line_player speech_generation_service fighting_stage_runtime dialogue_track sim_make_asset_browser stage_editor_runtime_bridge sim_make_character_model_import media_playback_router media_timeline_playback audio_mixer audio_waveform media_timeline_audio_sync media_timeline_video_sync media_timeline_subtitle_sync media_timeline_image_sync media_timeline_editing media_timeline_mixer_sink character_skeleton hybrid_project_session hybrid_project_persistence character_skeleton_persistence sprite_playback character_animation_persistence sim_make_ai_policy processing_stats)
+ foreach(test_name assert_enabled utf8_text_file play_input_map survival_play survival_play_edge stage_play_recovery timeline_edit media_import_job import_outcome av_drift_monitor character_model theme panel_sections panel_layout atomic_file stage_object_editor timeline_viewport timeline_audio stage_play stage_editor_document stage_physics_basic capabilities stage_objects settings backend_registry engine_services image_budget hybrid_engine stage_background parallax_rig hybrid_asset_pipeline sim_make_asset_catalog fighting_roster_assets sprite_character_set sprite_atlas stage_config stage_package stage_zip hybrid_project_files audio_asset_importer hybrid_audio_integration voice_line_player speech_generation_service fighting_stage_runtime dialogue_track sim_make_asset_browser stage_editor_runtime_bridge sim_make_character_model_import media_playback_router media_timeline_playback audio_mixer audio_waveform media_timeline_audio_sync media_timeline_video_sync media_timeline_subtitle_sync media_timeline_image_sync media_timeline_editing media_timeline_mixer_sink character_skeleton hybrid_project_session hybrid_project_persistence character_skeleton_persistence sprite_playback character_animation_persistence sim_make_ai_policy processing_stats)
   if(TARGET ${test_name}_test)
    continue()
   endif()
@@ -790,11 +799,7 @@ if(BUILD_TESTING)
   endif()
   target_compile_features(${test_name}_test PRIVATE cxx_std_17)
   add_test(NAME ${test_name}_test COMMAND ${test_name}_test)
-  if(MSVC)
-   target_compile_options(${test_name}_test PRIVATE /UNDEBUG)
-  else()
-   target_compile_options(${test_name}_test PRIVATE -UNDEBUG)
-  endif()
+  mtb_keep_asserts(${test_name}_test)
  endforeach()
 endif()
 
@@ -806,6 +811,6 @@ if(WIN32 AND MSVC AND BUILD_TESTING AND MTB_FULL_TEST_SUITE)
   if(NOT TARGET ${test_target} OR NOT TEST ${test_target})
    message(FATAL_ERROR "Missing Windows regression registration for ${source}")
   endif()
-  target_compile_options(${test_target} PRIVATE /UNDEBUG)
+  mtb_keep_asserts(${test_target})
  endforeach()
 endif()
