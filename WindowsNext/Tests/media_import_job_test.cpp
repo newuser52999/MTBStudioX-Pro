@@ -1,0 +1,122 @@
+#include "../Source/AppShell/media_import_job.hpp"
+#include <cassert>
+#include <chrono>
+#include <cstring>
+#include <fstream>
+#include <thread>
+#include <vector>
+namespace fs=std::filesystem;
+namespace {
+void write_wav(const fs::path& path,unsigned channels,unsigned rate,unsigned frames,unsigned bits=16){
+ std::ofstream out(path,std::ios::binary);
+ auto u32=[&](std::uint32_t v){out.write(reinterpret_cast<const char*>(&v),4);};
+ auto u16=[&](std::uint16_t v){out.write(reinterpret_cast<const char*>(&v),2);};
+ const std::uint32_t block=channels*bits/8,data=frames*block;
+ out.write("RIFF",4);u32(36+data);out.write("WAVE",4);
+ out.write("fmt ",4);u32(16);u16(1);u16(static_cast<std::uint16_t>(channels));u32(rate);
+ u32(rate*block);u16(static_cast<std::uint16_t>(block));u16(static_cast<std::uint16_t>(bits));
+ out.write("data",4);u32(data);
+ std::vector<char> silence(data,0);out.write(silence.data(),static_cast<std::streamsize>(silence.size()));
+}
+template<class Predicate> bool wait_for(Predicate done){
+ for(int i=0;i<500;++i){if(done())return true;std::this_thread::sleep_for(std::chrono::milliseconds(10));}
+ return false;
+}
+}
+int main(){
+ using namespace mtb::app;
+ const auto base=fs::temp_directory_path()/"mtb_media_import_job_test";
+ fs::remove_all(base);fs::create_directories(base);
+ const auto project=base/"Demo.mtbx";
+ {std::ofstream(project)<<"saved";}
+ const auto good=base/"take.wav",surround=base/"surround.wav",text=base/"notes.wav",empty=base/"empty.wav";
+ write_wav(good,2,48000,48000);
+ write_wav(surround,6,48000,4800);
+ {std::ofstream(text)<<"this is not a riff file at all, but it is long enough to look like one";}
+ {std::ofstream(empty)<<"";}
+ mtb::sim_make::MediaTimeline timeline;
+ const std::uintmax_t plenty=100ull*1024*1024*1024;
+
+ // Each reason an import would fail is named before anything is copied.
+ auto check=[&](LongAudioMode mode,const fs::path& project_file,const fs::path& wav,std::uintmax_t free){
+  return check_long_audio(mode,project_file,timeline,wav,free).problem;
+ };
+ assert(check(LongAudioMode::AppendRecording,{},good,plenty).find(L"Save the project")==0);
+ assert(check(LongAudioMode::AppendRecording,base/"missing.mtbx",good,plenty).find(L"Save the project")==0);
+ assert(check(LongAudioMode::AppendRecording,project,{},plenty).find(L"Choose a WAV")==0);
+ assert(check(LongAudioMode::AppendRecording,project,base/"take.mp3",plenty).find(L"Choose a WAV")==0);
+ assert(check(LongAudioMode::AppendRecording,project,empty,plenty).find(L"empty")!=std::wstring::npos);
+ assert(check(LongAudioMode::AppendRecording,project,text,plenty).find(L"cannot be played")!=std::wstring::npos);
+ assert(!check(LongAudioMode::AppendRecording,project,surround,plenty).empty());
+ assert(check(LongAudioMode::AppendRecording,project,good,plenty).empty());
+ // Video modes need a video on the timeline.
+ assert(check(LongAudioMode::SyncWavToVideo,project,good,plenty).find(L"Put a video")==0);
+ assert(check(LongAudioMode::ImportMp4WithAudio,project,{},plenty).find(L"Put a video")==0);
+ // Not enough room says how much is needed and how much there is.
+ const auto tight=check(LongAudioMode::AppendRecording,project,good,10*1024*1024);
+ assert(tight.find(L"Not enough free space")==0&&tight.find(L"MB")!=std::wstring::npos);
+ assert(check_long_audio(LongAudioMode::AppendRecording,project,timeline,good,plenty).needed_bytes>fs::file_size(good));
+ assert(size_text(3ull*1024*1024*1024)==L"3.0 GB"&&size_text(5ull*1024*1024)==L"5 MB");
+ for(auto mode:{LongAudioMode::ImportMp4WithAudio,LongAudioMode::SyncWavToVideo,LongAudioMode::AppendRecording})
+  assert(std::wstring(mode_title(mode)).size()>10);
+
+ // A job reports progress, finishes once, and goes idle.
+ ImportJob job;
+ std::wstring error;fs::path produced;
+ assert(job.take(error,produced)==ImportJob::State::Idle);
+ std::atomic<bool> release{false};
+ assert(job.start([&](const std::function<bool(double)>& report,std::wstring&,fs::path& out){
+  report(0.25);
+  while(!release)std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  report(0.75);
+  out=base/"Demo - Audio 1.mtbx";
+  return true;
+ }));
+ assert(wait_for([&]{return job.permille()==250;}));
+ assert(job.busy()&&job.take(error,produced)==ImportJob::State::Running);
+ // A second job cannot start while one runs.
+ assert(!job.start([](const std::function<bool(double)>&,std::wstring&,fs::path&){return true;}));
+ release=true;
+ assert(wait_for([&]{return !job.busy();}));
+ assert(job.take(error,produced)==ImportJob::State::Finished&&produced.filename()==L"Demo - Audio 1.mtbx");
+ assert(job.permille()==1000);
+ assert(job.take(error,produced)==ImportJob::State::Idle);
+
+ // Cancelling stops the work at its next progress report.
+ std::atomic<int> reports{0};
+ assert(job.start([&](const std::function<bool(double)>& report,std::wstring&,fs::path&){
+  for(int i=0;i<100000;++i){
+   ++reports;
+   if(!report(i/100000.0))return false;
+   std::this_thread::sleep_for(std::chrono::microseconds(200));
+  }
+  return true;
+ }));
+ assert(wait_for([&]{return reports>5;}));
+ job.cancel();
+ assert(job.cancelling()||!job.busy());
+ assert(wait_for([&]{return !job.busy();}));
+ assert(job.take(error,produced)==ImportJob::State::Cancelled&&reports<100000);
+
+ // A failure carries the job's own message; an exception becomes a message too.
+ assert(job.start([](const std::function<bool(double)>&,std::wstring& message,fs::path&){
+  message=L"The video has no sound track Windows can read.";return false;
+ }));
+ assert(wait_for([&]{return !job.busy();}));
+ assert(job.take(error,produced)==ImportJob::State::Failed&&error.find(L"no sound track")!=std::wstring::npos);
+ assert(job.start([](const std::function<bool(double)>&,std::wstring&,fs::path&)->bool{
+  throw std::runtime_error("disk");
+ }));
+ assert(wait_for([&]{return !job.busy();}));
+ assert(job.take(error,produced)==ImportJob::State::Failed&&!error.empty());
+
+ // Destroying the window while a job runs stops the job rather than hanging.
+ {
+  ImportJob closing;
+  assert(closing.start([](const std::function<bool(double)>& report,std::wstring&,fs::path&){
+   while(report(0.5))std::this_thread::sleep_for(std::chrono::milliseconds(1));
+   return false;
+  }));
+ }
+ fs::remove_all(base);
+}

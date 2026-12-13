@@ -24,12 +24,17 @@ enum class Part : unsigned {
 enum class RigStep : unsigned { CreateRig,AutoRig,Retarget,IkFeetHands,PhysicsClothHair,Colliders,WeightPaint,Count };
 enum class Option : unsigned { RealtimeCloth,HairPhysics,BodyCollision,SelfCollision,WindEffect,Count };
 enum class BodyType : unsigned { Slim,Athletic,Curvy,Muscular,Large,Count };
+// What the character wears, and what each piece is made of.
+enum class Slot : unsigned { Hair,Upper,Lower,FullBody,Shoes,Gloves,Cape,Accessories,Count };
+enum class Material : unsigned { Skin,Hair,Cloth,Fabric,Leather,Metal,Armour,Custom,Count };
 inline constexpr unsigned body_count=static_cast<unsigned>(Body::Count);
 inline constexpr unsigned face_count=static_cast<unsigned>(Face::Count);
 inline constexpr unsigned morph_count=static_cast<unsigned>(Morph::Count);
 inline constexpr unsigned part_count=static_cast<unsigned>(Part::Count);
 inline constexpr unsigned rig_count=static_cast<unsigned>(RigStep::Count);
 inline constexpr unsigned option_count=static_cast<unsigned>(Option::Count);
+inline constexpr unsigned slot_count=static_cast<unsigned>(Slot::Count);
+inline constexpr unsigned material_count=static_cast<unsigned>(Material::Count);
 inline constexpr unsigned lod_count=4;
 
 struct Range { double low=0,high=1,standard=0.5; };
@@ -71,6 +76,29 @@ inline const wchar_t* part_name(Part which){
  }
  return L"";
 }
+inline const wchar_t* slot_name(Slot slot){
+ switch(slot){
+  case Slot::Hair:return L"Hair";case Slot::Upper:return L"Upper body";
+  case Slot::Lower:return L"Lower body";case Slot::FullBody:return L"Full body";
+  case Slot::Shoes:return L"Shoes";case Slot::Gloves:return L"Gloves";
+  case Slot::Cape:return L"Cape";case Slot::Accessories:return L"Accessories";
+  case Slot::Count:break;
+ }
+ return L"";
+}
+inline const wchar_t* material_name(Material material){
+ switch(material){
+  case Material::Skin:return L"Skin";case Material::Hair:return L"Hair";
+  case Material::Cloth:return L"Cloth";case Material::Fabric:return L"Fabric";
+  case Material::Leather:return L"Leather";case Material::Metal:return L"Metal";
+  case Material::Armour:return L"Armour";case Material::Custom:return L"Custom";
+  case Material::Count:break;
+ }
+ return L"";
+}
+// What a slot is wearing: nothing, or a named piece with a material.
+struct Worn { std::wstring piece; Material material=Material::Cloth; };
+struct Colour { std::uint8_t r=120,g=80,b=50; };
 inline const wchar_t* body_type_name(BodyType type){
  switch(type){
   case BodyType::Slim:return L"Slim";case BodyType::Athletic:return L"Athletic";
@@ -92,6 +120,8 @@ class CharacterModel {
  std::array<bool,rig_count> rig_{};
  std::array<bool,option_count> options_{};
  std::array<bool,lod_count> lods_{};
+ std::array<Worn,slot_count> worn_{};
+ Colour hair_colour_{};
  BodyType type_=BodyType::Athletic;
  static double clamp(double value,const Range& range){
   if(!std::isfinite(value))return range.standard;
@@ -106,6 +136,9 @@ public:
   rig_={true,true,false,true,true,false,false};
   options_={true,true,true,false,false};
   lods_.fill(true);
+  for(auto& slot:worn_)slot=Worn{};
+  worn_[static_cast<unsigned>(Slot::Hair)].material=Material::Hair;
+  hair_colour_=Colour{};
   type_=BodyType::Athletic;
   apply_body_type(BodyType::Athletic);
  }
@@ -178,6 +211,30 @@ public:
   if(level==0&&!on)return false; // the full-detail model is always kept
   lods_[level]=on;return true;
  }
+ const Worn& worn(Slot slot)const{return worn_[static_cast<unsigned>(slot)];}
+ // Dressing a slot. A full-body outfit replaces the upper and lower pieces, and
+ // either of those takes the full-body one off, so the character is never
+ // wearing two things in the same place.
+ bool wear(Slot slot,const std::wstring& piece,Material material){
+  const auto index=static_cast<unsigned>(slot);
+  if(index>=slot_count||static_cast<unsigned>(material)>=material_count)return false;
+  if(piece.size()>120||piece.find_first_of(L"\r\n\t")!=std::wstring::npos)return false;
+  worn_[index]={piece,material};
+  if(piece.empty())return true;
+  const auto full=static_cast<unsigned>(Slot::FullBody);
+  if(slot==Slot::FullBody){
+   worn_[static_cast<unsigned>(Slot::Upper)].piece.clear();
+   worn_[static_cast<unsigned>(Slot::Lower)].piece.clear();
+  }else if(slot==Slot::Upper||slot==Slot::Lower)worn_[full].piece.clear();
+  return true;
+ }
+ bool take_off(Slot slot){
+  const auto index=static_cast<unsigned>(slot);
+  if(index>=slot_count)return false;
+  worn_[index].piece.clear();return true;
+ }
+ Colour hair_colour()const{return hair_colour_;}
+ void set_hair_colour(Colour colour){hair_colour_=colour;}
  BodyType body_type()const{return type_;}
  // A starting point for the build; every measure can still be moved afterwards.
  bool apply_body_type(BodyType type){
@@ -236,7 +293,7 @@ inline bool read_wide(std::istream& in,std::wstring& text,std::size_t limit){
 }
 inline bool CharacterModel::save(std::ostream& out)const{
  out<<format<<' '<<body_count<<' '<<face_count<<' '<<morph_count<<' '<<part_count<<' '
-    <<rig_count<<' '<<option_count<<' '<<lod_count<<' '<<static_cast<unsigned>(type_)<<'\n';
+    <<rig_count<<' '<<option_count<<' '<<lod_count<<' '<<static_cast<unsigned>(type_)<<' '<<slot_count<<'\n';
  if(!detail::write_wide(out,name_))return false;
  out<<' '<<tags_.size();
  for(const auto& tag:tags_){out<<' ';if(!detail::write_wide(out,tag))return false;}
@@ -249,13 +306,19 @@ inline bool CharacterModel::save(std::ostream& out)const{
  for(auto step:rig_)out<<int(step)<<' ';
  for(auto on:options_)out<<int(on)<<' ';
  for(auto level:lods_)out<<int(level)<<' ';
- out<<'\n';
+ out<<'\n'<<unsigned(hair_colour_.r)<<' '<<unsigned(hair_colour_.g)<<' '<<unsigned(hair_colour_.b)<<'\n';
+ for(const auto& slot:worn_){
+  out<<static_cast<unsigned>(slot.material)<<' ';
+  if(!detail::write_wide(out,slot.piece))return false;
+  out<<'\n';
+ }
  return bool(out);
 }
 inline bool CharacterModel::load(std::istream& in,CharacterModel& result){
  std::string magic;
- unsigned bodies=0,faces=0,morphs=0,parts=0,rigs=0,options=0,lods=0,type=0;
- if(!(in>>magic>>bodies>>faces>>morphs>>parts>>rigs>>options>>lods>>type))return false;
+ unsigned bodies=0,faces=0,morphs=0,parts=0,rigs=0,options=0,lods=0,type=0,slots=0;
+ if(!(in>>magic>>bodies>>faces>>morphs>>parts>>rigs>>options>>lods>>type>>slots))return false;
+ if(slots!=slot_count)return false;
  if(magic!=format||bodies!=body_count||faces!=face_count||morphs!=morph_count||
     parts!=part_count||rigs!=rig_count||options!=option_count||lods!=lod_count||
     type>=static_cast<unsigned>(BodyType::Count))return false;
@@ -290,6 +353,15 @@ inline bool CharacterModel::load(std::istream& in,CharacterModel& result){
  };
  if(!flags(next.parts_)||!flags(next.rig_)||!flags(next.options_)||!flags(next.lods_))return false;
  if(!next.lods_[0])return false; // the full-detail model is always kept
+ unsigned red=0,green=0,blue=0;
+ if(!(in>>red>>green>>blue)||red>255||green>255||blue>255)return false;
+ next.hair_colour_={static_cast<std::uint8_t>(red),static_cast<std::uint8_t>(green),static_cast<std::uint8_t>(blue)};
+ for(unsigned i=0;i<slot_count;++i){
+  unsigned material=0;std::wstring piece;
+  if(!(in>>material)||material>=material_count)return false;
+  if(!detail::read_wide(in,piece,120))return false;
+  next.worn_[i]={piece,static_cast<Material>(material)};
+ }
  next.type_=static_cast<BodyType>(type);
  result=next;return true;
 }

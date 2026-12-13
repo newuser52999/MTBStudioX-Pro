@@ -24,8 +24,8 @@ inline std::vector<PanelSection> window_sections(){
   {PanelId::VoiceGenerator,1410,1680},
   {PanelId::StageGenerator,1680,1870},
   {PanelId::AssetBrowser,1870,2330},
-  {PanelId::Timeline,2330,2530},
-  {PanelId::Diagnostics,2530,3000},
+  {PanelId::Timeline,2330,2590},
+  {PanelId::Diagnostics,2590,3060},
  };
 }
 // How far each band moves up once the hidden ones are taken out, and whether it
