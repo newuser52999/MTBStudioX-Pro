@@ -291,7 +291,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"STATIC",L"Shared project asset browser",WS_CHILD|WS_VISIBLE,20,1730,550,22,w,nullptr,nullptr,nullptr);
  CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,20,1755,330,24,w,reinterpret_cast<HMENU>(230),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Search project assets",WS_CHILD|WS_VISIBLE,360,1755,200,24,w,reinterpret_cast<HMENU>(231),nullptr,nullptr);
- CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|LBS_NOINTEGRALHEIGHT,20,1785,540,150,w,reinterpret_cast<HMENU>(232),nullptr,nullptr);
+ CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,1785,540,150,w,reinterpret_cast<HMENU>(232),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Import asset file",WS_CHILD|WS_VISIBLE,20,1970,200,24,w,reinterpret_cast<HMENU>(234),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Import a PNG image or WAV audio file",WS_CHILD|WS_VISIBLE,230,1970,330,24,w,reinterpret_cast<HMENU>(235),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Search to refresh assets",WS_CHILD|WS_VISIBLE,20,1940,540,24,w,reinterpret_cast<HMENU>(233),nullptr,nullptr);
@@ -496,6 +496,27 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Import image",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,280,665,150,28,w,reinterpret_cast<HMENU>(105),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Test selected upscaler",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,20,665,240,28,w,reinterpret_cast<HMENU>(104),nullptr,nullptr);
  return 0;}
+ if(m==WM_COMMAND&&LOWORD(a)==232&&HIWORD(a)==LBN_DBLCLK){
+  if(active_project_file.empty()||resizing||character_mode){SetDlgItemTextW(w,235,L"Save project and exit character preview or processing first.");return 0;}
+  const auto list=GetDlgItem(w,232);const auto index=SendMessageW(list,LB_GETCURSEL,0,0);if(index==LB_ERR)return 0;
+  const auto id=SendMessageW(list,LB_GETITEMDATA,index,0);if(id==LB_ERR)return 0;
+  const auto* asset=hybrid_project_session.assets().find(static_cast<std::uint64_t>(id));
+  if(!asset||asset->state!=mtb::sim_make::AssetState::Imported||asset->kind==mtb::sim_make::AssetKind::Audio)return 0;
+  const auto path=active_project_file.parent_path()/std::filesystem::u8path(asset->relative_source);
+  MEMORYSTATUSEX memory{};memory.dwLength=sizeof(memory);
+  mtb::RgbaImage decoded;
+  const auto hr=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
+  if(FAILED(hr)&&hr!=RPC_E_CHANGED_MODE)return 0;
+  bool ok=false;
+  {Microsoft::WRL::ComPtr<IWICImagingFactory> factory;
+   if(GlobalMemoryStatusEx(&memory)&&SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory))))
+    ok=mtb::load_image_bounded(factory.Get(),path.c_str(),memory.ullAvailPhys,imported_image.pixels.size()+resized_image.pixels.size(),decoded);}
+  if(SUCCEEDED(hr))CoUninitialize();
+  if(!ok){SetDlgItemTextW(w,235,L"Preview decode failed; previous image retained.");return 0;}
+  imported_image=std::move(decoded);resized_image={};processed_thumb={};make_thumb(imported_image,original_thumb);
+  InvalidateRect(image_preview,nullptr,TRUE);
+  SetDlgItemTextW(w,235,L"Image loaded into editor preview.");return 0;
+ }
  if(m==WM_COMMAND&&LOWORD(a)==234&&HIWORD(a)==BN_CLICKED){
   if(active_project_file.empty()){SetDlgItemTextW(w,235,L"Save the project first.");return 0;}
   auto& pipeline=hybrid_engine.asset_imports();
@@ -549,7 +570,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    if(n>0){std::wstring wide(n,L' ');if(MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,name.data(),static_cast<int>(name.size()),wide.data(),n)==n)row+=wide;}
    else row+=L"(invalid UTF-8 name)";
    row+=asset->state==mtb::sim_make::AssetState::Imported?L" | Imported":asset->state==mtb::sim_make::AssetState::Pending?L" | Pending":L" | Failed";
-   SendMessageW(list,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(row.c_str()));
+   const auto index=SendMessageW(list,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(row.c_str()));
+   if(index>=0)SendMessageW(list,LB_SETITEMDATA,index,static_cast<LPARAM>(asset->id));
   }
   const auto summary=std::to_wstring(page.items.size())+L" shown / "+std::to_wstring(page.total)+L" matching assets";
   SetDlgItemTextW(w,233,summary.c_str());return 0;
