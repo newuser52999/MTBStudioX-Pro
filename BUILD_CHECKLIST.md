@@ -67,3 +67,7 @@ The atomic_file helper reserves a separate staging directory per save. It preser
 ## AudioSR companion
 
 See [AudioSR setup and import](integrations/AudioSR/README.md). The optional launcher produces a separate WAV for Import WAV sound. FFmpeg adapter tests with simulated inference passed, and the C++ decoder accepted a matching PCM16 fixture. Windows setup and real model inference still need verification.
+
+## Character builder and audio comparison
+
+Integrated Claude through edaf8aa. The character model, panel sections and theme tests passed locally under sanitizers. AudioSR now has original and enhanced playback controls in its separate Windows launcher. Simulated controls and adapter tests passed. Windows audio hardware and real inference remain unverified.

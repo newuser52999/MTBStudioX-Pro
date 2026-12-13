@@ -3,7 +3,8 @@ import tempfile
 import unittest
 import wave
 from pathlib import Path
-from enhance import render
+from unittest.mock import MagicMock, patch, call
+from enhance import render, preview
 
 
 class AudioSRTest(unittest.TestCase):
@@ -36,6 +37,26 @@ class AudioSRTest(unittest.TestCase):
         with self.assertRaises(FileExistsError):
             render(self.src, "speech", "cpu", fake)
         self.assertTrue(result.exists())
+
+    def test_preview_controls(self):
+        sound, tk = MagicMock(), MagicMock()
+        sound.SND_FILENAME, sound.SND_ASYNC, sound.SND_NODEFAULT = 1, 2, 4
+        actions = {}
+        def button(parent, text, command):
+            actions[text] = command
+            return MagicMock()
+        tk.ttk.Button.side_effect = button
+        def exercise():
+            actions["Play original"]()
+            actions["Play enhanced"]()
+            actions["Stop"]()
+        tk.Tk.return_value.mainloop.side_effect = exercise
+        enhanced = self.src.with_name("enhanced.wav")
+        with patch.dict("sys.modules", {"winsound": sound, "tkinter": tk}):
+            preview(self.src, enhanced)
+        self.assertEqual(sound.PlaySound.call_args_list,
+                         [call(str(self.src), 7), call(str(enhanced), 7),
+                          call(None, 0), call(None, 0)])
 
     def test_failure(self):
         def bad(cmd, **kw):

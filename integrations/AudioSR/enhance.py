@@ -66,6 +66,45 @@ def render(source, model, device, run=subprocess.run):
     return target
 
 
+def preview(original, enhanced):
+    import winsound
+    from tkinter import Tk, messagebox, ttk
+
+    window = Tk()
+    window.title("MTBStudioX Pro | AudioSR")
+    panel = ttk.Frame(window, padding=18)
+    panel.pack(fill="both", expand=True)
+    ttk.Label(panel, text="Compare sound", font=("Segoe UI", 14)).pack(anchor="w")
+    ttk.Label(panel, text=enhanced.name, wraplength=450).pack(anchor="w", pady=8)
+    buttons = ttk.Frame(panel)
+    buttons.pack(anchor="w")
+
+    def play(path):
+        try:
+            flags = winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT
+            winsound.PlaySound(str(path), flags)
+        except (RuntimeError, OSError) as exc:
+            messagebox.showerror("Playback failed", str(exc), parent=window)
+
+    def stop():
+        winsound.PlaySound(None, 0)
+
+    def reveal():
+        subprocess.Popen(["explorer.exe", "/select,", str(enhanced)])
+
+    ttk.Button(buttons, text="Play original", command=lambda: play(original)).pack(side="left")
+    ttk.Button(buttons, text="Play enhanced", command=lambda: play(enhanced)).pack(side="left", padx=6)
+    ttk.Button(buttons, text="Stop", command=stop).pack(side="left")
+    ttk.Separator(panel).pack(fill="x", pady=14)
+    ttk.Label(panel, wraplength=450, text="Save your project, select a sound event, then choose "
+              "Import WAV sound and select the enhanced file.").pack(anchor="w")
+    ttk.Button(panel, text="Show enhanced WAV in folder", command=reveal).pack(anchor="w", pady=8)
+    try:
+        window.mainloop()
+    finally:
+        stop()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("wav", nargs="?")
@@ -92,7 +131,7 @@ def main():
     target = render(args.wav, args.model, args.device)
     print("Save the project, select an audio event and choose Import WAV sound:", target)
     if interactive and sys.platform == "win32":
-        subprocess.run(["explorer.exe", "/select,", str(target)])
+        preview(Path(args.wav).resolve(), target)
 
 
 if __name__ == "__main__":
