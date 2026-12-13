@@ -285,5 +285,15 @@ cover exact boundaries and verify that the worker leaves no staged files.
   extraction leaves the saved video intact. Replace the two generic
   "Nothing was changed" status messages for this mode. Test cancel after
   progress starts, then reopen the original project and check for one video.
+  Done by Claude after merging c4b61a4. `poll_long_audio` now takes its
+  wording from `Source/AppShell/import_outcome.hpp`. For Import MP4 with audio,
+  cancel and failure say the video stays saved in the project without sound and
+  that no copy was made. Failure also points to Sync external WAV to video and
+  Remove clip. The WAV modes say the saved project is unchanged and no copy was
+  made. `import_outcome_test` covers both modes and is registered in CMake and
+  smoke. It passed locally under address and undefined behavior sanitizers, and
+  main.cpp passed a MinGW syntax check.
+  - [ ] Hardware: cancel an MP4 sound import after progress starts, reopen the
+    original project and confirm it holds one video and the status line matches.
 - Codex follow-up: replace the fixed MP4 free-space estimate with a check
   based on decoded format and source range, accounting for sparse audio.

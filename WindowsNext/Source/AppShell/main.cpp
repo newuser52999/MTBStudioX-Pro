@@ -10,6 +10,7 @@
 #include "theme.hpp"
 #include "panel_sections.hpp"
 #include "media_import_job.hpp"
+#include "import_outcome.hpp"
 #include "timeline_edit.hpp"
 #include "long_wav_import.hpp"
 #include "atomic_file.hpp"
@@ -809,10 +810,12 @@ static void poll_long_audio(HWND w){
  KillTimer(w,7);
  EnableWindow(GetDlgItem(w,281),FALSE);
  for(int id:{277,278,279})EnableWindow(GetDlgItem(w,id),TRUE);
- if(state==mtb::app::ImportJob::State::Cancelled){SetDlgItemTextW(w,280,L"Import cancelled. Nothing was changed.");return;}
- if(state==mtb::app::ImportJob::State::Failed){
-  SetDlgItemTextW(w,280,L"Import failed. Nothing was changed.");
-  MessageBoxW(w,error.empty()?L"The import failed. Nothing was changed.":error.c_str(),mtb::app::mode_title(media_import_mode),MB_OK|MB_ICONWARNING);
+ if(state==mtb::app::ImportJob::State::Cancelled||state==mtb::app::ImportJob::State::Failed){
+  // Import MP4 with audio saved the video before the worker ran; say it is still there.
+  const bool cancelled=state==mtb::app::ImportJob::State::Cancelled;
+  const auto text=mtb::app::import_stopped_text(media_import_mode==mtb::app::LongAudioMode::ImportMp4WithAudio,cancelled,error);
+  SetDlgItemTextW(w,280,text.status.c_str());
+  if(!cancelled)MessageBoxW(w,text.details.c_str(),mtb::app::mode_title(media_import_mode),MB_OK|MB_ICONWARNING);
   return;
  }
  const auto done=L"Ready: "+produced.filename().wstring();
