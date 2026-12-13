@@ -501,8 +501,20 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   const auto list=GetDlgItem(w,232);const auto index=SendMessageW(list,LB_GETCURSEL,0,0);if(index==LB_ERR)return 0;
   const auto id=SendMessageW(list,LB_GETITEMDATA,index,0);if(id==LB_ERR)return 0;
   const auto* asset=hybrid_project_session.assets().find(static_cast<std::uint64_t>(id));
-  if(!asset||asset->state!=mtb::sim_make::AssetState::Imported||asset->kind==mtb::sim_make::AssetKind::Audio)return 0;
+  if(!asset||asset->state!=mtb::sim_make::AssetState::Imported)return 0;
   const auto path=active_project_file.parent_path()/std::filesystem::u8path(asset->relative_source);
+  if(asset->kind==mtb::sim_make::AssetKind::Audio){
+   std::ifstream in(path,std::ios::binary|std::ios::ate);if(!in){SetDlgItemTextW(w,235,L"Audio asset file not found.");return 0;}
+   const auto length=in.tellg();if(length<12||length>static_cast<std::streamoff>(128ull*1024ull*1024ull)){SetDlgItemTextW(w,235,L"Audio asset size invalid.");return 0;}
+   std::vector<std::uint8_t> bytes(static_cast<std::size_t>(length));in.seekg(0);
+   if(!in.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(bytes.size()))||
+      !hybrid_engine.load_voice_line_asset(static_cast<std::uint64_t>(id),bytes)){
+    SetDlgItemTextW(w,235,L"Audio decode failed; previous voice line preserved.");return 0;
+   }
+   const auto voice=hybrid_engine.play_voice_line();
+   SetDlgItemTextW(w,235,voice.valid()?L"Voice line loaded and playing.":L"Voice line loaded; playback could not start.");
+   return 0;
+  }
   MEMORYSTATUSEX memory{};memory.dwLength=sizeof(memory);
   mtb::RgbaImage decoded;
   const auto hr=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
