@@ -83,4 +83,74 @@ inline bool add_checkpoint(stage::StageCheckpointSystem& points,std::uint64_t id
  if(!points.add(id,x,y))return false;
  return !first||points.activate(id);
 }
+
+// What is wrong with a stage, in the order a person would fix it. A stage with
+// no problems can be played.
+enum class StageProblem {
+ None,NoGround,NoStartPoint,StartPointInSolid,StartPointOffGround,DoorKeyMissing,ObjectsOverlap
+};
+struct StageCheck {
+ StageProblem problem=StageProblem::None;
+ std::uint64_t id=0,other_id=0; // the objects or start point involved
+ bool playable()const{return problem==StageProblem::None;}
+};
+inline const wchar_t* problem_text(StageProblem problem){
+ switch(problem){
+  case StageProblem::NoGround:return L"needs ground or a platform to stand on";
+  case StageProblem::NoStartPoint:return L"needs a start point";
+  case StageProblem::StartPointInSolid:return L"has a start point inside solid ground";
+  case StageProblem::StartPointOffGround:return L"has a start point with nothing below it";
+  case StageProblem::DoorKeyMissing:return L"has a door whose key is not a pickup in this stage";
+  case StageProblem::ObjectsOverlap:return L"has two solid objects in the same place";
+  case StageProblem::None:return L"is ready to play";
+ }
+ return L"is ready to play";
+}
+// Player-sized box standing on a surface, used to judge start points.
+inline scene2d::Bounds player_box(double x,double y,double width=24,double height=48){
+ return {x,y,width,height};
+}
+inline StageCheck check_stage(const stage::InteractiveStage& objects,
+                              const stage::StageCheckpointSystem& points,
+                              double player_width=24,double player_height=48){
+ auto solid=[](const stage::InteractiveObject& object){
+  return object.enabled&&object.visual.collidable&&
+   (object.kind==stage::ObjectKind::Static||object.kind==stage::ObjectKind::Platform);
+ };
+ bool ground=false;
+ for(const auto& object:objects.objects())if(solid(object))ground=true;
+ if(!ground)return {StageProblem::NoGround};
+
+ // Two solid objects in the same place make collision ambiguous.
+ const auto& all=objects.objects();
+ for(std::size_t i=0;i<all.size();++i)for(std::size_t j=i+1;j<all.size();++j){
+  if(!solid(all[i])||!solid(all[j]))continue;
+  if(all[i].visual.bounds.intersects(all[j].visual.bounds))
+   return {StageProblem::ObjectsOverlap,all[i].visual.id,all[j].visual.id};
+ }
+
+ // A locked door needs a pickup carrying its key somewhere in the stage.
+ for(const auto& door:all){
+  if(door.kind!=stage::ObjectKind::Door||!door.required_key)continue;
+  bool keyed=false;
+  for(const auto& pickup:all)
+   if(pickup.kind==stage::ObjectKind::Pickup&&pickup.visual.id==door.required_key)keyed=true;
+  if(!keyed)return {StageProblem::DoorKeyMissing,door.visual.id,door.required_key};
+ }
+
+ const auto snapshot=points.snapshot();
+ if(snapshot.empty())return {StageProblem::NoStartPoint};
+ for(const auto& point:snapshot){
+  const auto box=player_box(point.x,point.y,player_width,player_height);
+  for(const auto& object:all)
+   if(solid(object)&&object.kind==stage::ObjectKind::Static&&object.visual.bounds.intersects(box))
+    return {StageProblem::StartPointInSolid,point.id,object.visual.id};
+  // Something solid within a short fall below the start point.
+  const scene2d::Bounds below{point.x,point.y+player_height,player_width,player_height*4};
+  bool supported=false;
+  for(const auto& object:all)if(solid(object)&&object.visual.bounds.intersects(below))supported=true;
+  if(!supported)return {StageProblem::StartPointOffGround,point.id};
+ }
+ return {};
+}
 }

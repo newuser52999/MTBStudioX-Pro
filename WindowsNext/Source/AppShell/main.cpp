@@ -219,6 +219,13 @@ static void refresh_stage_objects(HWND w){
   const auto index=SendMessageW(list,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(text.c_str()));
   if(index>=0)SendMessageW(list,LB_SETITEMDATA,static_cast<WPARAM>(index),static_cast<LPARAM>(object.visual.id));
  }
+ const auto check=mtb::app::stage_edit::check_stage(hybrid_project_session.stage_objects(),
+      hybrid_project_session.stage_checkpoints(),mtb::stage::StagePlay::player_width,mtb::stage::StagePlay::player_height);
+ auto summary=std::to_wstring(hybrid_project_session.stage_objects().objects().size())+L" objects, "+
+  std::to_wstring(hybrid_project_session.stage_checkpoints().size())+L" start points. This stage "+
+  mtb::app::stage_edit::problem_text(check.problem);
+ if(check.id)summary+=L" (object "+std::to_wstring(check.id)+(check.other_id?L" and "+std::to_wstring(check.other_id):L"")+L")";
+ SetDlgItemTextW(w,275,(summary+L".").c_str());
  for(const auto& point:hybrid_project_session.stage_checkpoints().snapshot()){
   auto text=std::wstring(point.active?L"start (active) ":L"start ")+std::to_wstring(point.id)+
    L"  x "+std::to_wstring(static_cast<int>(point.x))+L"  y "+std::to_wstring(static_cast<int>(point.y));
@@ -524,7 +531,7 @@ static void refresh_timeline(HWND w){
 
 static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  static int scroll_y=0;
- if(m==WM_SIZE){RECT rc{};GetClientRect(w,&rc);SCROLLINFO si{sizeof(si),SIF_RANGE|SIF_PAGE|SIF_POS,0,2860,static_cast<UINT>((std::max)(0L,rc.bottom)),scroll_y,0};SetScrollInfo(w,SB_VERT,&si,TRUE);si.fMask=SIF_POS;GetScrollInfo(w,SB_VERT,&si);if(si.nPos!=scroll_y){ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;}return 0;}
+ if(m==WM_SIZE){RECT rc{};GetClientRect(w,&rc);SCROLLINFO si{sizeof(si),SIF_RANGE|SIF_PAGE|SIF_POS,0,2900,static_cast<UINT>((std::max)(0L,rc.bottom)),scroll_y,0};SetScrollInfo(w,SB_VERT,&si,TRUE);si.fMask=SIF_POS;GetScrollInfo(w,SB_VERT,&si);if(si.nPos!=scroll_y){ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;}return 0;}
  if(m==WM_VSCROLL&&b==0){SCROLLINFO si{sizeof(si),SIF_ALL};if(!GetScrollInfo(w,SB_VERT,&si))return 0;int pos=scroll_y;switch(LOWORD(a)){case SB_LINEUP:pos-=30;break;case SB_LINEDOWN:pos+=30;break;case SB_PAGEUP:pos-=int(si.nPage);break;case SB_PAGEDOWN:pos+=int(si.nPage);break;case SB_THUMBTRACK:case SB_THUMBPOSITION:pos=si.nTrackPos;break;case SB_TOP:pos=0;break;case SB_BOTTOM:pos=si.nMax;break;default:return 0;}si.fMask=SIF_POS;si.nPos=pos;SetScrollInfo(w,SB_VERT,&si,TRUE);GetScrollInfo(w,SB_VERT,&si);ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;return 0;}
  if(m==WM_MOUSEWHEEL){int delta=GET_WHEEL_DELTA_WPARAM(a);for(int i=0;i<std::abs(delta)/WHEEL_DELTA;++i)SendMessageW(w,WM_VSCROLL,delta>0?SB_LINEUP:SB_LINEDOWN,0);return 0;}
 
@@ -561,6 +568,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,120,2704,260,22,w,reinterpret_cast<HMENU>(274),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Save changes to selected",WS_CHILD|WS_VISIBLE,20,2730,220,24,w,reinterpret_cast<HMENU>(271),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Clear whole stage",WS_CHILD|WS_VISIBLE,250,2730,180,24,w,reinterpret_cast<HMENU>(272),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,2765,540,40,w,reinterpret_cast<HMENU>(275),nullptr,nullptr);
  refresh_object_detail_label(w);
  CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|WS_HSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,2595,540,100,w,reinterpret_cast<HMENU>(269),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Shared project asset browser",WS_CHILD|WS_VISIBLE,20,1730,550,22,w,nullptr,nullptr,nullptr);
@@ -1390,6 +1398,18 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   // The project's own stage when it has objects, otherwise the test level.
   const auto& objects=hybrid_project_session.stage_objects();
   const bool own=hybrid_project_session.open()&&!objects.objects().empty();
+  if(own){
+   const auto ready=mtb::app::stage_edit::check_stage(objects,hybrid_project_session.stage_checkpoints(),
+     mtb::stage::StagePlay::player_width,mtb::stage::StagePlay::player_height);
+   if(!ready.playable()){
+    const auto message=std::wstring(L"This stage ")+mtb::app::stage_edit::problem_text(ready.problem)+
+     L". Play the test level instead?";
+    if(MessageBoxW(w,message.c_str(),L"Stage",MB_OKCANCEL|MB_ICONINFORMATION)!=IDOK)return 0;
+    if(!mtb::app::stage_play_window::open(GetModuleHandleW(nullptr)))
+     MessageBoxW(w,L"The test level could not be opened.",L"Stage",MB_OK|MB_ICONWARNING);
+    return 0;
+   }
+  }
   if(!mtb::app::stage_play_window::open(GetModuleHandleW(nullptr),own?&objects:nullptr,
       own?&hybrid_project_session.stage_checkpoints():nullptr))
    MessageBoxW(w,own?L"This stage could not be played. It needs ground to stand on and a start point."
