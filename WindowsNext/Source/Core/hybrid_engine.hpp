@@ -9,6 +9,7 @@
 #include "audio_asset_importer.hpp"
 #include "audio_event_router.hpp"
 #include "audio_gameplay_events.hpp"
+#include "voice_line_player.hpp"
 #include "wav_decoder.hpp"
 #include <filesystem>
 #include <fstream>
@@ -32,6 +33,7 @@ class HybridEngine {
  std::array<PlayerActions,4> routed_inputs_{};
  audio::AudioService audio_;
  audio::AudioMixer audio_mixer_;
+ audio::VoiceLinePlayer voice_lines_{&audio_mixer_};
  audio::AudioEventRouter audio_events_{&audio_mixer_};
  audio::GameplayAudioEvents gameplay_audio_{&audio_events_};
  std::array<audio::DecodedWav,static_cast<std::size_t>(audio::SoundEvent::Count)> audio_assets_{};
@@ -66,6 +68,13 @@ public:
  audio::AudioMixer& audio_mixer(){return audio_mixer_;}
  audio::AudioEventRouter& audio_events(){return audio_events_;}
  audio::GameplayAudioEvents& gameplay_audio(){return gameplay_audio_;}
+ bool bind_voice_line(std::uint64_t asset_id,audio::AudioClipView clip,float gain=1.0f){
+  return project_.open()&&voice_lines_.bind(project_.assets(),project_.setup().engine,asset_id,clip,gain);
+ }
+ audio::AudioVoiceHandle play_voice_line(float gain_scale=1.0f,float pan=0.0f)const{
+  return project_.open()?voice_lines_.speak(gain_scale,pan):audio::AudioVoiceHandle{};
+ }
+ bool stop_voice_line(audio::AudioVoiceHandle handle){return voice_lines_.stop(handle);}
  bool load_sound_event(audio::SpecialistAudioEngine engine,audio::SoundEvent event,const std::vector<std::uint8_t>& bytes,float gain=1.0f){
   const auto index=static_cast<std::size_t>(event);
   if(index>=audio_assets_.size())return false;
@@ -184,6 +193,7 @@ public:
  }
  bool load_project(std::istream& in) {
   if(asset_imports_.busy()||!sim_make::load_project(in,project_))return false;
+  voice_lines_.clear();
   audio_mixer_.stop_all();audio_events_.clear();audio_assets_={};audio_asset_root_.clear();
   return true;
  }
@@ -209,6 +219,7 @@ public:
                         std::uintmax_t max_bytes=64ull*1024ull*1024ull) {
   if(asset_imports_.busy())return false;
   if(!sim_make::load_project_file(path,project_,max_bytes))return false;
+  voice_lines_.clear();
   const auto root=path.parent_path().empty()?std::filesystem::current_path():path.parent_path();
   return restore_audio_bindings(root);
  }
@@ -218,12 +229,14 @@ public:
 
  bool create_project(const sim_make::ProjectSetup& setup) {
   if(asset_imports_.busy()||!project_.create(setup))return false;
+  voice_lines_.clear();
   audio_mixer_.stop_all();audio_events_.clear();audio_assets_={};audio_asset_root_.clear();
   return true;
  }
  bool select_specialist_engine(sim_make::EngineId id) {
   if(!project_.open()||asset_imports_.busy())return false;
-  return project_.select_engine(id);
+  if(!project_.select_engine(id))return false;
+  voice_lines_.clear();return true;
  }
  bool configure(const settings::Preferences& prefs) {
   if(running()||!settings::valid(prefs))return false;
