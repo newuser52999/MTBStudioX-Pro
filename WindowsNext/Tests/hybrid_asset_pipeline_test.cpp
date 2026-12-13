@@ -7,6 +7,7 @@
 #include <thread>
 #include <stdexcept>
 #include <sstream>
+#include <set>
 #include "../Source/AppShell/timeline_audio.hpp"
 static int check_wav_recovery(const std::filesystem::path& base){
  namespace fs=std::filesystem;
@@ -198,6 +199,25 @@ static int check_video_import(const std::filesystem::path& folder){
  if(!app::import_mp4(session,project,movie.parent_path()/"timeline_sound.mp4"))return 82;
  const auto target=session.media_timeline().clips().back().id;
  if(!session.trim_media_clip(target,2350,200,600)||!engine.save_project_file(project))return 83;
+ // The editor must be able to cancel during decoding, before publishing
+ // either file. A later retry should see the original saved project.
+ auto entries=[&](){
+  std::set<std::filesystem::path> paths;
+  for(const auto& entry:std::filesystem::directory_iterator(folder))paths.insert(entry.path());
+  return paths;
+ };
+ const auto before_cancel=entries();
+ double previous=0;
+ bool cancelled=false,ordered=true;
+ app::ImportControl control;
+ control.progress=[&](double progress){
+  if(progress<previous||progress>1)ordered=false;
+  previous=progress;
+  if(progress>0.05&&progress<0.3)cancelled=true;
+  return !cancelled;
+ };
+ if(!app::import_long_wav(project,{},Placement::ExtractLastVideo,&control).project.empty()||
+    !ordered||!cancelled||entries()!=before_cancel)return 109;
  const auto extracted=app::import_long_wav(project,{},Placement::ExtractLastVideo);
  if(extracted.project.empty()||extracted.start_ms!=2350||extracted.duration_ms!=600)return 84;
  const auto aligned=app::import_long_wav(project,extracted.recording,Placement::AlignLastVideo);

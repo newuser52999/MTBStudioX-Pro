@@ -64,10 +64,13 @@ inline bool inspect_recording(const std::filesystem::path& file,std::uint64_t& d
  const ImportSpan hashing{span.control,decoding.to,span.to};
  audio::AudioStreamBuffer block(4096,decoder.channels());
  std::uint64_t pumped=0;
+ unsigned blocks=0;
  while(!decoder.finished()){
-  if(!decoder.pump(block))return false;
+  const auto decoded=decoder.pump(block);
+  if(!decoded)return false;
+  pumped+=decoded;
   block.reset();
-  if(++pumped%64==0&&!decoding.report(frames>0?double(pumped)*4096.0/frames:0))return false;
+  if(++blocks%64==0&&!decoding.report(frames>0?double(pumped)/frames:0))return false;
  }
  if(decoder.failed())return false;
  decoder.close();
@@ -106,6 +109,7 @@ inline RecordingImport import_long_wav(const std::filesystem::path& project,cons
  std::error_code ec;
  if(!project.is_absolute())return {};
  const bool extract=placement==AudioPlacement::ExtractLastVideo;
+ if(control&&!control->report(0))return {};
  std::uintmax_t bytes=0;
  if(!extract){
   if(!input.is_absolute()||!fs::is_regular_file(input,ec)||ec)return {};
@@ -131,7 +135,7 @@ inline RecordingImport import_long_wav(const std::filesystem::path& project,cons
    movie=timeline_mp4_path(*record,project);
    std::string digest;
    if(movie.empty()||fs::file_size(movie,ec)>128ull*1024*1024||ec||
-      !recording_hash(movie,digest)||digest!=record->content_hash)return {};
+      !recording_hash(movie,digest,{control,0,0.05})||digest!=record->content_hash)return {};
   }
  }
  std::uint64_t asset=1,clip=1;
@@ -159,9 +163,9 @@ inline RecordingImport import_long_wav(const std::filesystem::path& project,cons
   }
  } cleanup{staging,audio_file,document,result.recording};
  if(extract){
-  if(!ImportSpan{control,0,0}.report(0))return {};
-  if(!media::extract_soundtrack(movie,audio_file,source_in+span))return {};
-  if(!ImportSpan{control,0.3,0.3}.report(0))return {};
+  const ImportSpan extraction{control,0.05,0.3};
+  if(!extraction.report(0)||!media::extract_soundtrack(movie,audio_file,source_in+span,
+     [&](double fraction){return extraction.report(fraction);})||!extraction.report(1))return {};
  }else if(control){
   if(!copy_recording(input,audio_file,bytes,{control,0,0.3}))return {};
  }else if(!fs::copy_file(input,audio_file,fs::copy_options::none,ec)||ec||
