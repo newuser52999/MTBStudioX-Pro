@@ -48,6 +48,8 @@ static bool resizing=false;
 static void record_resize(unsigned w,unsigned h,mtb::settings::Compute actual,double ms,bool ok);
 static bool discard_resize=false;
 static HWND image_preview=nullptr;
+static HWND asset_thumbnail_window=nullptr;
+static mtb::RgbaImage asset_browser_thumb;
 static mtb::RgbaImage original_thumb,processed_thumb;
 static void make_thumb(const mtb::RgbaImage& src,mtb::RgbaImage& dst){
  dst={};
@@ -73,7 +75,7 @@ static void paint_image(HDC dc,const RECT& rc,const mtb::RgbaImage& img){
  }catch(...){}
 }
 static LRESULT CALLBACK image_preview_proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
- if(m==WM_PAINT){PAINTSTRUCT ps{};auto dc=BeginPaint(w,&ps);RECT rc{};GetClientRect(w,&rc);FillRect(dc,&rc,GetSysColorBrush(COLOR_WINDOW));RECT left=rc,right=rc;left.right=rc.right/2-2;right.left=rc.right/2+2;left.top+=22;right.top+=22;TextOutW(dc,4,2,L"Original",8);TextOutW(dc,right.left,2,L"Processed",9);paint_image(dc,left,original_thumb);paint_image(dc,right,processed_thumb);EndPaint(w,&ps);return 0;}
+ if(m==WM_PAINT){PAINTSTRUCT ps{};auto dc=BeginPaint(w,&ps);RECT rc{};GetClientRect(w,&rc);FillRect(dc,&rc,GetSysColorBrush(COLOR_WINDOW));if(w==asset_thumbnail_window){TextOutW(dc,4,2,L"Selected asset thumbnail",24);paint_image(dc,rc,asset_browser_thumb);}else{RECT left=rc,right=rc;left.right=rc.right/2-2;right.left=rc.right/2+2;left.top+=22;right.top+=22;TextOutW(dc,4,2,L"Original",8);TextOutW(dc,right.left,2,L"Processed",9);paint_image(dc,left,original_thumb);paint_image(dc,right,processed_thumb);}EndPaint(w,&ps);return 0;}
  return DefWindowProcW(w,m,a,b);
 }
 static LRESULT CALLBACK image_preview_proc(HWND w,UINT m,WPARAM a,LPARAM b) noexcept {
@@ -311,7 +313,7 @@ static void refresh_calibration(HWND w){
 }
 static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  static int scroll_y=0;
- if(m==WM_SIZE){RECT rc{};GetClientRect(w,&rc);SCROLLINFO si{sizeof(si),SIF_RANGE|SIF_PAGE|SIF_POS,0,2010,static_cast<UINT>((std::max)(0L,rc.bottom)),scroll_y,0};SetScrollInfo(w,SB_VERT,&si,TRUE);si.fMask=SIF_POS;GetScrollInfo(w,SB_VERT,&si);if(si.nPos!=scroll_y){ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;}return 0;}
+ if(m==WM_SIZE){RECT rc{};GetClientRect(w,&rc);SCROLLINFO si{sizeof(si),SIF_RANGE|SIF_PAGE|SIF_POS,0,2130,static_cast<UINT>((std::max)(0L,rc.bottom)),scroll_y,0};SetScrollInfo(w,SB_VERT,&si,TRUE);si.fMask=SIF_POS;GetScrollInfo(w,SB_VERT,&si);if(si.nPos!=scroll_y){ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;}return 0;}
  if(m==WM_VSCROLL&&b==0){SCROLLINFO si{sizeof(si),SIF_ALL};if(!GetScrollInfo(w,SB_VERT,&si))return 0;int pos=scroll_y;switch(LOWORD(a)){case SB_LINEUP:pos-=30;break;case SB_LINEDOWN:pos+=30;break;case SB_PAGEUP:pos-=int(si.nPage);break;case SB_PAGEDOWN:pos+=int(si.nPage);break;case SB_THUMBTRACK:case SB_THUMBPOSITION:pos=si.nTrackPos;break;case SB_TOP:pos=0;break;case SB_BOTTOM:pos=si.nMax;break;default:return 0;}si.fMask=SIF_POS;si.nPos=pos;SetScrollInfo(w,SB_VERT,&si,TRUE);GetScrollInfo(w,SB_VERT,&si);ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;return 0;}
  if(m==WM_MOUSEWHEEL){int delta=GET_WHEEL_DELTA_WPARAM(a);for(int i=0;i<std::abs(delta)/WHEEL_DELTA;++i)SendMessageW(w,WM_VSCROLL,delta>0?SB_LINEUP:SB_LINEDOWN,0);return 0;}
 
@@ -320,9 +322,10 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,20,1755,330,24,w,reinterpret_cast<HMENU>(230),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Search project assets",WS_CHILD|WS_VISIBLE,360,1755,200,24,w,reinterpret_cast<HMENU>(231),nullptr,nullptr);
  CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,1785,540,150,w,reinterpret_cast<HMENU>(232),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Import asset file",WS_CHILD|WS_VISIBLE,20,1970,200,24,w,reinterpret_cast<HMENU>(234),nullptr,nullptr);
- CreateWindowW(L"STATIC",L"Import a PNG image or WAV audio file",WS_CHILD|WS_VISIBLE,230,1970,330,24,w,reinterpret_cast<HMENU>(235),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Import asset file",WS_CHILD|WS_VISIBLE,20,2090,200,24,w,reinterpret_cast<HMENU>(234),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Import a PNG image or WAV audio file",WS_CHILD|WS_VISIBLE,230,2090,330,24,w,reinterpret_cast<HMENU>(235),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Search to refresh assets",WS_CHILD|WS_VISIBLE,20,1940,540,24,w,reinterpret_cast<HMENU>(233),nullptr,nullptr);
+ asset_thumbnail_window=CreateWindowW(L"MTBImagePreview",L"",WS_CHILD|WS_VISIBLE|WS_BORDER,20,1970,540,105,w,nullptr,GetModuleHandleW(nullptr),nullptr);
  CreateWindowW(L"BUTTON",L"Export stage ZIP",WS_CHILD|WS_VISIBLE,20,1690,220,24,w,reinterpret_cast<HMENU>(199),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Export portable stage",WS_CHILD|WS_VISIBLE,280,1660,220,24,w,reinterpret_cast<HMENU>(198),nullptr,nullptr);
 
@@ -524,6 +527,27 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Import image",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,280,665,150,28,w,reinterpret_cast<HMENU>(105),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Test selected upscaler",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,20,665,240,28,w,reinterpret_cast<HMENU>(104),nullptr,nullptr);
  return 0;}
+ if(m==WM_COMMAND&&LOWORD(a)==232&&HIWORD(a)==LBN_SELCHANGE){
+  const auto list=GetDlgItem(w,232);const auto index=SendMessageW(list,LB_GETCURSEL,0,0);
+  asset_browser_thumb={};
+  if(index!=LB_ERR){
+   const auto id=SendMessageW(list,LB_GETITEMDATA,index,0);
+   const auto* asset=id==LB_ERR?nullptr:hybrid_project_session.assets().find(static_cast<std::uint64_t>(id));
+   if(asset&&asset->state==mtb::sim_make::AssetState::Imported&&asset->kind!=mtb::sim_make::AssetKind::Audio&&!active_project_file.empty()){
+    const auto path=active_project_file.parent_path()/std::filesystem::u8path(asset->relative_source);
+    MEMORYSTATUSEX memory{};memory.dwLength=sizeof(memory);mtb::RgbaImage decoded;
+    const auto hr=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
+    if((SUCCEEDED(hr)||hr==RPC_E_CHANGED_MODE)&&GlobalMemoryStatusEx(&memory)){
+     {Microsoft::WRL::ComPtr<IWICImagingFactory> factory;
+      if(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory)))&&
+       mtb::load_image_bounded(factory.Get(),path.c_str(),memory.ullAvailPhys,64ull*1024ull*1024ull,decoded))make_thumb(decoded,asset_browser_thumb);}
+     if(SUCCEEDED(hr))CoUninitialize();
+    }
+   }
+  }
+  if(asset_thumbnail_window)InvalidateRect(asset_thumbnail_window,nullptr,TRUE);
+  return 0;
+ }
  if(m==WM_COMMAND&&LOWORD(a)==232&&HIWORD(a)==LBN_DBLCLK){
   if(active_project_file.empty()||resizing||character_mode){SetDlgItemTextW(w,235,L"Save project and exit character preview or processing first.");return 0;}
   const auto list=GetDlgItem(w,232);const auto index=SendMessageW(list,LB_GETCURSEL,0,0);if(index==LB_ERR)return 0;
