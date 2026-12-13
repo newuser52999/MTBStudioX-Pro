@@ -33,7 +33,11 @@ static void stream_recording(){
  AssetCatalog assets;
  AssetRecord record{1,EngineId::Platformer,AssetKind::Audio,"Recording","long recording.WAV","",AssetState::Imported};
  assert(assets.add(record)&&audio::project_size_ok(record,file,fs::file_size(file)));
+ record.content_hash="fnv1a64:123456789";
+ assert(audio::matches_project_hash(record,"fnv1a64:00000000075bcd15"));
+ assert(!audio::matches_project_hash(record,"fnv1a64:00000000075bcd16"));
  record.kind=AssetKind::Background;
+ assert(!audio::matches_project_hash(record,"fnv1a64:00000000075bcd15"));
  assert(!audio::project_size_ok(record,file,fs::file_size(file)));
  MediaTimeline timeline;
  timeline.bind_audio_root(root);
@@ -58,8 +62,20 @@ static void stream_recording(){
  for(unsigned i=0;i<64;++i)assert(end[i]==(i<48?0.125f:0.0f));
  assert(mixer.active_voices()==0);
  clock.stop();assert(update()&&!preview.stream_count());
+ AssetCatalog replacement;
+ record.kind=AssetKind::Audio;
+ record.relative_source="renamed.WaV";
+ assert(replacement.add(record));
+ timeline.clear();
+ assert(timeline.add({1,1,1,MediaClipKind::Audio,0,0,ms,{}},replacement));
+ // The original file still exists. Reusing the ID must not play stale audio.
+ assert(clock.play()&&!update()&&!mixer.active_voices());
+ clock.stop();
  preview.reset();
- assert(fs::remove(file));
+ fs::rename(file,root/record.relative_source);
+ assert(clock.play()&&update()&&sample()==0.25f);
+ clock.stop();preview.reset();
+ assert(fs::remove(root/record.relative_source));
  assert(clock.play()&&!update()&&!mixer.active_voices());
  preview.reset();assert(fs::remove(root));
 }

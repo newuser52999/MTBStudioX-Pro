@@ -49,7 +49,7 @@ int main(){
  auto streamed=mixer.play_stream(player.buffer(),player.sample_rate());
  if(!streamed.valid())return fail(12);
  if(!mixer.mix(output.data(),2,48000,2))return fail(13);
- for(int i=0;i<500&&player.buffer().available_frames()<2&&!player.buffer().finished();++i)
+ for(int i=0;i<500&&!player.buffer().finished();++i)
   std::this_thread::sleep_for(std::chrono::milliseconds(1));
  if(player.buffer().available_frames()!=2||!player.buffer().finished())return fail(14);
  if(!mixer.mix(output.data(),2,48000,2)||mixer.active_voices()!=0)return fail(15);

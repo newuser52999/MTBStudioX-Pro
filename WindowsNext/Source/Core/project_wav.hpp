@@ -1,16 +1,9 @@
 #pragma once
-#include "sim_make_asset_catalog.hpp"
+#include "project_wav_name.hpp"
 #include "wav_stream_decoder.hpp"
 #include <charconv>
 
 namespace mtb::audio {
-inline bool project_wav(const sim_make::AssetRecord& record){
- const auto& name=record.relative_source;
- if(record.kind!=sim_make::AssetKind::Audio||name.size()<4)return false;
- const auto* ext=name.data()+name.size()-4;
- return ext[0]=='.'&&(ext[1]=='w'||ext[1]=='W')&&(ext[2]=='a'||ext[2]=='A')&&(ext[3]=='v'||ext[3]=='V');
-}
-
 // Only a file the bounded decoder can actually play is eligible for the
 // larger RIFF limit. Event banks retain their existing in-memory size cap.
 inline bool project_size_ok(const sim_make::AssetRecord& record,

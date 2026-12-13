@@ -1,5 +1,5 @@
 #pragma once
-#include "sim_make_asset_catalog.hpp"
+#include "project_wav_name.hpp"
 #include <algorithm>
 #include <filesystem>
 #include <unordered_map>
@@ -71,10 +71,8 @@ public:
  bool add(const MediaTimelineClip& clip,const AssetCatalog& assets){
   if(clips_.size()>=10000||!valid(clip,assets)||find(clip.id))return false;
   if(clip.kind==MediaClipKind::Audio){
-   const auto& path=assets.find(clip.asset_id)->relative_source;
-   auto ext=std::filesystem::u8path(path).extension().wstring();
-   for(auto& c:ext)if(c>=L'A'&&c<=L'Z')c+=L'a'-L'A';
-   if(ext==L".wav")wav_names_[clip.asset_id]=path;
+   const auto& asset=*assets.find(clip.asset_id);
+   if(audio::project_wav(asset))wav_names_[clip.asset_id]=asset.relative_source;
    else wav_names_.erase(clip.asset_id);
   }
   insert_ordered(clip);

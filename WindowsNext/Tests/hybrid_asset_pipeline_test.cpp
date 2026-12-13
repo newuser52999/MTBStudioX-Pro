@@ -1,3 +1,4 @@
+#include "../Source/AppShell/long_wav_import.hpp"
 #include "../Source/AppShell/autosave.hpp"
 #include "../Source/AppShell/stage_object_editor.hpp"
 #include "../Source/Core/hybrid_engine.hpp"
@@ -41,6 +42,28 @@ static int check_wav_stream(const std::filesystem::path& folder){
   return ok;
  };
  if(!check())return 64;
+ auto read_document=[&](){
+  std::ifstream in(saved,std::ios::binary);
+  return std::string(std::istreambuf_iterator<char>(in),{});
+ };
+ const auto original=read_document();
+ if(original.empty()||!app::import_long_wav(saved,saved).project.empty())return 67;
+ const auto imported=app::import_long_wav(saved,wav);
+ if(imported.project.empty()||imported.start_ms!=1500000||imported.duration_ms!=1500000||
+    fs::file_size(imported.recording)!=bytes+44||original!=read_document())return 68;
+ {
+  auto copy=std::make_unique<hybrid::HybridEngine>();
+  if(!copy->load_project_file(imported.project))return 69;
+  auto& project=copy->project();
+  auto& clock=project.media_playback();
+  app::TimelineAudio player(copy->audio_mixer());
+  float sample=0;
+  if(project.media_timeline().size()!=2||!clock.seek(2999999)||!clock.play()||
+     !player.update(project.media_timeline(),clock,[](auto,auto&){return false;})||
+     player.stream_count()!=1||!copy->mix_audio(&sample,1,48000,1)||sample!=0.25f)return 70;
+ }
+ fs::remove(imported.project);
+ fs::remove(imported.recording);
  const auto moved=folder/"moved"/"recording.mtbx";
  if(!engine.save_project_file(moved)||!fs::remove(wav)||
     !engine.load_project_file(moved)||!check())return 65;

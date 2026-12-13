@@ -1,14 +1,14 @@
 #pragma once
 #include "../Core/media_timeline.hpp"
 #include "../Core/media_timeline_audio_preview.hpp"
-#include <unordered_set>
+#include <unordered_map>
 
 namespace mtb::app {
 // Feeds the timeline audio preview with the project's clips. Use it on the thread
 // that renders the mixer, and destroy it before the mixer.
 class TimelineAudio {
  mtb::audio::MediaTimelineAudioPreview preview_;
- std::unordered_set<std::uint64_t> loaded_,failed_;
+ std::unordered_map<std::uint64_t,std::filesystem::path> attempted_;
  std::filesystem::path root_;
 public:
  explicit TimelineAudio(mtb::audio::AudioMixer& mixer):preview_(mixer){}
@@ -17,15 +17,26 @@ public:
  template<class Loader>
  bool update(const mtb::sim_make::MediaTimeline& timeline,const mtb::sim_make::MediaTimelinePlayback& clock,Loader load){
   if(root_!=timeline.audio_root()){reset();root_=timeline.audio_root();}
-  if(clock.playing())for(const auto* clip:clock.active_clips()){
+  if(!clock.playing())return preview_.update(clock);
+  const auto clips=clock.active_clips();
+  // A delete/reimport can reuse an asset ID within the same project.
+  // Invalidate before starting any voices so overlapping clips restart together.
+  for(const auto* clip:clips){
+   if(clip->kind!=mtb::sim_make::MediaClipKind::Audio)continue;
+   const auto old=attempted_.find(clip->asset_id);
+   if(old!=attempted_.end()&&old->second!=timeline.wav_path(clip->asset_id)){
+    preview_.reset();attempted_.clear();break;
+   }
+  }
+  for(const auto* clip:clips){
    if(clip->kind!=mtb::sim_make::MediaClipKind::Audio)continue;
    const auto id=clip->asset_id;
-   if(!id||loaded_.count(id)||failed_.count(id))continue;
+   if(!id||attempted_.count(id))continue;
    const auto wav=timeline.wav_path(id);
    mtb::audio::DecodedWav decoded;
-   const bool ok=wav.empty()?(load(id,decoded)&&preview_.add_asset(id,std::move(decoded)))
-                            :preview_.add_stream(id,wav);
-   (ok?loaded_:failed_).insert(id);
+   if(!wav.empty())preview_.add_stream(id,wav);
+   else if(load(id,decoded))preview_.add_asset(id,std::move(decoded));
+   attempted_.emplace(id,wav);
   }
   return preview_.update(clock);
  }
@@ -34,6 +45,6 @@ public:
  // output device change or anything else that stops the mixer's voices.
  void stop()noexcept{preview_.stop();}
  // Call when the project is replaced.
- void reset()noexcept{preview_.reset();loaded_.clear();failed_.clear();root_.clear();}
+ void reset()noexcept{preview_.reset();attempted_.clear();root_.clear();}
 };
 }
