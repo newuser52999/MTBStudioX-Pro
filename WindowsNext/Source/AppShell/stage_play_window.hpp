@@ -81,13 +81,26 @@ inline void draw(HDC dc){
     // Health bar and status.
     fill(dc,10,10,154,14,RGB(60,60,70));
     fill(dc,12,12,1.5*game.health().current(),10,RGB(60,190,90));
+    // Mana under the health bar, and a ring of light while the shield is up.
+    fill(dc,10,26,154,8,RGB(40,44,70));
+    fill(dc,12,27,1.5*game.mana(),6,RGB(90,140,240));
+    if(game.shield_remaining()>0){
+        const auto& q=game.player();
+        HBRUSH none=static_cast<HBRUSH>(GetStockObject(NULL_BRUSH));
+        HPEN ring=CreatePen(PS_SOLID,2,RGB(120,200,255));
+        if(ring){
+            const auto old_pen=SelectObject(dc,ring);const auto old_brush=SelectObject(dc,none);
+            Ellipse(dc,int(q.x-camera)-10,int(q.y)-8,int(q.x-camera)+StagePlay::player_width+10,int(q.y)+StagePlay::player_height+8);
+            SelectObject(dc,old_brush);SelectObject(dc,old_pen);DeleteObject(ring);
+        }
+    }
     wchar_t status[96]{};
     std::swprintf(status,96,L"Coins %u   Key %ls   Falls/deaths %u",game.coins(),
                   game.has_key()?L"yes":L"no",game.deaths());
     SetBkMode(dc,TRANSPARENT);
     SetTextColor(dc,RGB(235,235,245));
     text(dc,176,9,status);
-    text(dc,10,338,L"A/D or arrows: move   Space: jump   J: attack   R: restart");
+    text(dc,10,338,L"A/D: move   Space: jump   J: attack   K: shield   L: heal   R: restart");
     if(game.won())text(dc,250,120,L"Level complete!  Press R to play again");
 }
 
@@ -129,6 +142,8 @@ inline void tick(HWND window){
         input.move=(key('D')||key(VK_RIGHT)?1.0:0.0)-(key('A')||key(VK_LEFT)?1.0:0.0);
         input.jump=key(VK_SPACE)||key('W')||key(VK_UP);
         input.attack=key('J');
+        input.shield=key('K');
+        input.heal=key('L');
         restart=key('R');
         const auto pad=gamepads.read(0);
         if(pad.connected){
@@ -137,6 +152,8 @@ inline void tick(HWND window){
             if(pad.buttons&0x0008)input.move=1;       // d-pad right
             input.jump=input.jump||(pad.buttons&0x1000)!=0;   // A
             input.attack=input.attack||(pad.buttons&0x4000)!=0; // X
+            input.shield=input.shield||(pad.buttons&0x0100)!=0; // left shoulder
+            input.heal=input.heal||(pad.buttons&0x0200)!=0;     // right shoulder
             restart=restart||(pad.buttons&0x0010)!=0; // Start
         }
     }

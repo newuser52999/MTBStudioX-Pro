@@ -138,6 +138,29 @@ int main(){
         CHECK(45,frames(game,60)&&game.player().x==standing&&game.carrier()==0);
     }
 
+    // Abilities: a shield keeps the spikes from hurting, mana pays for it and
+    // comes back, and a heal restores health once per cooldown.
+    {
+        using mtb::platformer::AbilityKind;
+        const PlayInput shield{0,false,false,true,false},heal{0,false,false,false,true};
+        CHECK(48,game.reset()&&run_to(game,110)&&jump(game,1)&&jump(game,1)&&run_to(game,336));
+        CHECK(49,run_to(game,366)&&jump(game,1)&&run_to(game,545)&&run_to(game,600)&&jump(game,1));
+        CHECK(50,game.health().current()==100&&game.mana()==100);
+        CHECK(51,frames(game,1,shield)&&game.shield_remaining()>2.5&&game.mana()<100);
+        CHECK(52,run_to(game,665)&&frames(game,20)&&game.health().current()==100);   // spikes, shielded
+        CHECK(53,run_to(game,720)&&frames(game,200)&&game.shield_remaining()==0);
+        const double rested=game.mana();
+        CHECK(54,rested>90);                                                           // mana came back
+        CHECK(55,run_to(game,665)&&run_to(game,720)&&game.health().current()<100);     // no shield now
+        const double hurt=game.health().current();
+        CHECK(56,frames(game,1,heal)&&game.health().current()>hurt&&game.cooldown(AbilityKind::Heal)>0);
+        const double healed=game.health().current();
+        CHECK(57,frames(game,2)&&frames(game,1,heal)&&game.health().current()==healed); // cooling down
+        // Holding a button casts once; each press casts again once it is ready.
+        CHECK(58,frames(game,600)&&frames(game,30,shield)&&game.shield_remaining()>2.4);
+        CHECK(59,game.reset()&&game.mana()==100&&game.shield_remaining()==0);
+    }
+
     // A ledge is passed through from below and landed on from above.
     CHECK(46,game.reset()&&run_to(game,200)&&frames(game,30)&&game.player().grounded&&game.player().y>260);
     CHECK(47,jump(game,0)&&game.player().y<210&&game.player().y>195&&game.player().grounded);

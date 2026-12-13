@@ -104,7 +104,8 @@ The native 48 kHz test played 50 minutes and the Windows harness under Wine play
 
 - [ ] Listen to a long WAV near the beginning and end. Pause, seek, switch output devices and reopen the project. Record the Windows version, output device, sample rate and any gaps.
 - [ ] Align a visible flash in an MP4 with a click in a separate WAV. Check the start, a late seek and resume. Record measured drift and any visible mismatch. Check embedded audio using the LongAudio helper as well.
-- [ ] Claude owns the built-in picker in main.cpp. For long WAVs, use the bounded validation in Source/AppShell/long_wav_import.hpp and avoid decoding the entire file to determine duration. Keep copying and validation off the UI thread. The existing helper writes a new project copy, so prompt before switching projects.
+- [x] Claude owns the built-in picker in main.cpp. For long WAVs, use the bounded validation in Source/AppShell/long_wav_import.hpp and avoid decoding the entire file to determine duration. Keep copying and validation off the UI thread. The existing helper writes a new project copy, so prompt before switching projects.
+  Done on `claude-physics-development` (`5ac7cb3`). See "Editor import and timeline editing" below.
 
 
 ## Audio and video sync • 2567293
@@ -165,3 +166,62 @@ real-time runs verified 120 click levels before and after recovery.
 passed. Follow [smoke](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49109916510)
 and [full regression](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49109916983)
 for the native test results.
+
+## Editor import and timeline editing • Claude
+
+The long audio importer now runs inside the editor. Beside the timeline are
+**Import MP4 with audio**, **Sync external WAV to video** and **Append long
+recording**, each calling `import_long_wav` on its own thread
+(`Source/AppShell/media_import_job.hpp`). Before anything is saved or copied the
+window checks for a saved project, a video on the timeline for the two video
+modes, a playable mono or stereo WAV under 24 hours and enough free space, and
+names the problem it finds. Progress shows beside a **Cancel import** button;
+cancelling removes the staging files as any failure does. When the copy is
+ready the window offers to open it, through the ordinary Open path with its
+recovery checks.
+
+The built-in picker validates WAVs a chunk at a time with `inspect_recording`
+and copies them without holding them in memory, so project WAVs are no longer
+limited to 128 MiB. Adding a WAV to the timeline reads its length from the
+header. Sound events and voice lines keep their in-memory limit.
+
+The timeline has a scrub bar, a clip list, and **Split here**, **Move here**,
+**Trim start**, **Trim end** and **Remove clip** at the playhead
+(`Source/AppShell/timeline_edit.hpp`).
+
+### Shared edit for Codex to review
+
+`Source/AppShell/long_wav_import.hpp` gained an optional `ImportControl*` on
+`import_long_wav` and optional progress spans on `inspect_recording` and
+`recording_hash`. With no control passed, behaviour is unchanged, including the
+original `copy_file` path. With one, the recording is copied in 1 MiB chunks so
+it can report and stop. Please check this against your streaming tests.
+
+### Also fixed
+
+- Eight controls shared command ids: the animation range fields used 160-175
+  with Save project, Load project, Recover autosave and both audio dropdowns;
+  Stage finisher shared 153 with the P2 sprite columns field, so it never turned
+  on; the controller test text shared 141 with the engine dropdown.
+  `WindowsNext/tools/check_window_layout.py` now reports overlaps, clipped
+  controls and shared ids.
+- Platforms given a speed in the stage editor become lifts with a path.
+- Play mode uses the platformer ability system: K or the left shoulder raises a
+  shield that stops hazard damage, L or the right shoulder heals, and mana
+  refills over time.
+
+### Tests
+
+`media_import_job_test`, `timeline_edit_test`, and new cases in
+`stage_object_editor_test` and `stage_play_test`, all registered in CMake and
+the smoke workflow. Portable tests pass on Linux; Windows runs are linked from
+the pull request.
+
+### Still to check by hand on Windows
+
+- [ ] Import an MP4 with sound through **Import MP4 with audio**, cancel once
+  part way, then let it finish and open the copy.
+- [ ] Append a WAV over 128 MiB with the built-in picker and play it from the
+  timeline.
+- [ ] Split, trim and move a clip while listening; drag the scrub bar.
+

@@ -91,8 +91,7 @@ further than a sound event on a button press.
 
 Suggested order, smallest surface first:
 
-1. `platformer_abilities` into play mode: the attack button casts, with cooldown
-   and mana on the HUD. Play mode already runs the platformer character.
+1. ~~`platformer_abilities` into play mode~~ — done: shield and heal with mana.
 2. `stage_transition` and `stage_camera_transition` into play mode, so a stage can
    hand over to another and the camera moves between rooms.
 3. `SurvivalRuntime` behind the Survival Horror engine: it joins input policy,
@@ -106,10 +105,6 @@ Suggested order, smallest surface first:
 - The graphics and physics dropdowns list providers as "(not connected)": Vulkan,
   OpenGL, MTBX V1/V2/V3 and PhysX are all labels with no backend registered.
 - "External capture is not connected in this build."
-- The timeline panel has no way to move, trim or split a clip; the application can
-  only add one and remove the last, though `MediaTimeline` supports all of it.
-- A stage object's platform path (start, end, speed) can be saved and played but
-  cannot be entered in the window.
 - `-Wmisleading-indentation` fires 16 times across the stage and physics headers
   from statements sharing a line with an `if` or `for`. Cosmetic, left alone.
 

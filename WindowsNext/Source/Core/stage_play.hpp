@@ -1,4 +1,5 @@
 #pragma once
+#include "platformer_abilities.hpp"
 #include "platformer_physics_character.hpp"
 #include "stage_character_health.hpp"
 #include "stage_checkpoint.hpp"
@@ -12,7 +13,7 @@
 
 namespace mtb::stage {
 
-struct PlayInput { double move=0; bool jump=false, attack=false; }; // held state
+struct PlayInput { double move=0; bool jump=false, attack=false, shield=false, heal=false; }; // held state
 
 // A small playable level built from the stage modules. Renderer independent.
 // World units are pixels of a 640x360 view; y points down.
@@ -99,7 +100,10 @@ public:
         if(!std::isfinite(seconds)||seconds<0)return false;
         if(input.jump&&!jump_held_)jump_pending_=true;
         if(input.attack&&!attack_held_)attack_pending_=true;
+        if(input.shield&&!shield_held_)shield_pending_=true;
+        if(input.heal&&!heal_held_)heal_pending_=true;
         jump_held_=input.jump; attack_held_=input.attack;
+        shield_held_=input.shield; heal_held_=input.heal;
         accumulator_+=(std::min)(seconds,.1);
         const double dt=1.0/60.0;
         while(accumulator_>=dt) {
@@ -123,6 +127,11 @@ public:
     bool restart(){return loaded_?load(loaded_objects_,loaded_points_):reset();}
     double world_h()const{return world_h_;}
     unsigned coins()const{return coins_;}
+    // The platformer's ability system: mana, a shield that stops hazard damage
+    // and a heal, each with its own cooldown.
+    double mana()const{return ability_.mana;}
+    double shield_remaining()const{return ability_.shield_seconds;}
+    double cooldown(platformer::AbilityKind kind)const{return ability_.cooldowns[static_cast<unsigned>(kind)];}
     unsigned deaths()const{return deaths_;}
     bool has_key()const{return has_key_;}
     bool won()const{return won_;}
@@ -145,6 +154,8 @@ private:
         accumulator_=0; coins_=0; deaths_=0; carrier_=0;
         keys_.clear();
         has_key_=won_=jump_held_=attack_held_=jump_pending_=attack_pending_=false;
+        shield_held_=heal_held_=shield_pending_=heal_pending_=false;
+        ability_=platformer::AbilityState{};
         facing_=1;
         return physics_.select(PhysicsProvider::External,basic_.callbacks());
     }
@@ -202,11 +213,30 @@ private:
            !health_.advance(dt)||!effects_.advance(dt))return false;
         interact();
         if(attack_pending_){attack_pending_=false;attack();}
+        if(!use_abilities(dt))return false;
 
         PhysicsBridge::CharacterContact contact;
         if(!physics_.query_character_contacts(stage_,player_id,bounds(),dt,contact))return false;
-        if(contact.hazard_damage>0&&!health_.apply_damage(25))return false;
+        if(contact.hazard_damage>0&&ability_.shield_seconds<=0&&!health_.apply_damage(25))return false;
         if(!health_.alive()||character_.motion().y>world_h_+40)return respawn();
+        return true;
+    }
+    bool use_abilities(double dt) {
+        if(!abilities_.advance(ability_,dt))return false;
+        ability_.mana=(std::min)(ability_.max_mana,ability_.mana+mana_per_second*dt);
+        platformer::AbilityEvent event;
+        if(shield_pending_){
+            shield_pending_=false;
+            abilities_.cast(ability_,platformer::AbilityKind::Shield,bounds().x,bounds().y,event);
+        }
+        if(heal_pending_){
+            heal_pending_=false;
+            // The ability system keeps its own copy of health; the stage's is the one that counts.
+            ability_.health=(std::min)(ability_.max_health,(std::max)(0.0,health_.current()));
+            const double before=ability_.health;
+            if(abilities_.cast(ability_,platformer::AbilityKind::Heal,bounds().x,bounds().y,event)&&
+               !health_.apply_healing(ability_.health-before))return false;
+        }
         return true;
     }
     void interact() {
@@ -262,6 +292,10 @@ private:
     int facing_=1;
     bool has_key_=false,won_=false,jump_held_=false,attack_held_=false,
          jump_pending_=false,attack_pending_=false;
+    bool shield_held_=false,heal_held_=false,shield_pending_=false,heal_pending_=false;
+    platformer::AbilitySystem abilities_;
+    platformer::AbilityState ability_;
+    static constexpr double mana_per_second=8;
 };
 
 } // namespace mtb::stage
