@@ -12,6 +12,7 @@ public:
  virtual ~MediaVideoSink()=default;
  virtual bool open(const MediaVideoCommand& command)=0;
  virtual bool seek(std::uint64_t clip_id,std::uint64_t source_position_ms)=0;
+ // Returning false invalidates this clip until it is closed and reopened.
  virtual bool present(std::uint64_t clip_id,std::uint64_t source_position_ms)=0;
  virtual void close(std::uint64_t clip_id)noexcept=0;
 };
@@ -48,7 +49,11 @@ public:
      sink.close(item.first);ok=false;continue;
     }
    }
-   if(!sink.present(item.first,item.second.source_position_ms))ok=false;
+   if(!sink.present(item.first,item.second.source_position_ms)){
+    sink.close(item.first);
+    ok=false;
+    continue;
+   }
    next_active.emplace(item.first,item.second);
   }
   active_=std::move(next_active);

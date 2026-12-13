@@ -2,10 +2,11 @@
 #include <map>
 struct Sink final:mtb::sim_make::MediaVideoSink{
  std::map<std::uint64_t,mtb::sim_make::MediaVideoCommand> opened;
+ std::uint64_t fail_present_id=0;
  unsigned opens=0,seeks=0,presents=0,closes=0;bool fail_open=false,fail_seek=false;
  bool open(const mtb::sim_make::MediaVideoCommand& c)override{++opens;if(fail_open)return false;opened[c.clip_id]=c;return true;}
  bool seek(std::uint64_t id,std::uint64_t pos)override{++seeks;if(fail_seek)return false;auto i=opened.find(id);if(i==opened.end())return false;i->second.source_position_ms=pos;return true;}
- bool present(std::uint64_t id,std::uint64_t pos)override{++presents;auto i=opened.find(id);if(i==opened.end())return false;i->second.source_position_ms=pos;return true;}
+ bool present(std::uint64_t id,std::uint64_t pos)override{++presents;if(id==fail_present_id)return false;auto i=opened.find(id);if(i==opened.end())return false;i->second.source_position_ms=pos;return true;}
  void close(std::uint64_t id)noexcept override{++closes;opened.erase(id);}
 };
 int main(){
@@ -42,6 +43,21 @@ int main(){
  if(!sync.update(clock,sink)||sink.opened.at(10).asset_id!=2||
     sink.opens!=previous_starts+1||sink.closes!=previous_stops+1)return 22;
  if(!sync.update(clock,sink)||sink.opens!=previous_starts+1)return 23;
+ // A broken decoder must not interrupt another clip on the same asset.
+ if(!clock.seek(1100)||!sync.update(clock,sink)||sync.active_count()!=2)return 24;
+ const auto opens_before=sink.opens,closes_before=sink.closes;
+ sink.fail_present_id=10;
+ clock.advance(10);
+ if(sync.update(clock,sink)||sync.active_count()!=1||sink.opened.count(10)||
+    sink.closes!=closes_before+1||sink.opened.at(11).source_position_ms!=610)return 25;
+ // Failure on the first frame after reopening must also release the decoder.
+ clock.advance(10);
+ if(sync.update(clock,sink)||sync.active_count()!=1||sink.opens!=opens_before+1||
+    sink.closes!=closes_before+2||sink.opened.at(11).source_position_ms!=620)return 26;
+ sink.fail_present_id=0;
+ clock.advance(10);
+ if(!sync.update(clock,sink)||sync.active_count()!=2||sink.opens!=opens_before+2||
+    sink.opened.at(10).source_position_ms!=1380||sink.opened.at(11).source_position_ms!=630)return 27;
  sync.close_all(sink);
  return 0;
 }
