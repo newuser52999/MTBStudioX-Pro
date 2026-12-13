@@ -3,6 +3,7 @@
 #include <windows.h>
 #pragma comment(lib,"msimg32.lib") // AlphaBlend, for the respawn fade
 #include "../Core/stage_play.hpp"
+#include "../Core/play_input_map.hpp"
 #include "../Core/windows_gamepad.hpp"
 #include <chrono>
 #include <cmath>
@@ -152,27 +153,10 @@ inline void tick(HWND window){
     const auto now=std::chrono::steady_clock::now();
     const double seconds=std::chrono::duration<double>(now-last_tick).count();
     last_tick=now;
-    mtb::stage::PlayInput input;
-    bool restart=false;
-    if(GetForegroundWindow()==window){
-        input.move=(key('D')||key(VK_RIGHT)?1.0:0.0)-(key('A')||key(VK_LEFT)?1.0:0.0);
-        input.jump=key(VK_SPACE)||key('W')||key(VK_UP);
-        input.attack=key('J');
-        input.shield=key('K');
-        input.heal=key('L');
-        restart=key('R');
-        const auto pad=gamepads.read(0);
-        if(pad.connected){
-            if(std::abs(pad.lx)>.25)input.move=pad.lx;
-            if(pad.buttons&0x0004)input.move=-1;      // d-pad left
-            if(pad.buttons&0x0008)input.move=1;       // d-pad right
-            input.jump=input.jump||(pad.buttons&0x1000)!=0;   // A
-            input.attack=input.attack||(pad.buttons&0x4000)!=0; // X
-            input.shield=input.shield||(pad.buttons&0x0100)!=0; // left shoulder
-            input.heal=input.heal||(pad.buttons&0x0200)!=0;     // right shoulder
-            restart=restart||(pad.buttons&0x0010)!=0; // Start
-        }
-    }
+    mtb::play_input::PlatformerFrame frame;
+    if(GetForegroundWindow()==window)frame=mtb::play_input::platformer(key,gamepads.read(0));
+    const auto& input=frame.input;
+    const bool restart=frame.restart;
     if(restart&&!restart_held&&!game.restart())return;
     restart_held=restart;
     if(!game.update(seconds,input))game.recover(); // the same stage, not the test level

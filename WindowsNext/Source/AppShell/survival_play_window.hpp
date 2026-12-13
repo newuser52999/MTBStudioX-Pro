@@ -3,6 +3,7 @@
 // drawn with GDI in its own window.
 #include <windows.h>
 #include "../Core/survival_play.hpp"
+#include "../Core/play_input_map.hpp"
 #include "../Core/windows_gamepad.hpp"
 #include <chrono>
 #include <cmath>
@@ -16,7 +17,7 @@ inline constexpr int view_width=int(SurvivalPlay::world_w*scale),view_height=int
 inline SurvivalPlay game;
 inline mtb::input::XInputDevices gamepads;
 inline std::chrono::steady_clock::time_point last_tick;
-inline bool restart_held=false;
+inline mtb::play_input::Edge restart;
 inline HWND window_handle=nullptr;
 
 // World metres to view pixels; north is up.
@@ -117,27 +118,10 @@ inline void tick(HWND window){
  const auto now=std::chrono::steady_clock::now();
  const double seconds=std::chrono::duration<double>(now-last_tick).count();
  last_tick=now;
- mtb::survival::SurvivalInput input;
- bool restart=false;
- if(GetForegroundWindow()==window){
-  input.move_y=(key('W')||key(VK_UP)?1.0:0.0)-(key('S')||key(VK_DOWN)?1.0:0.0);
-  input.move_x=(key('D')||key(VK_RIGHT)?1.0:0.0)-(key('A')||key(VK_LEFT)?1.0:0.0);
-  input.walk=key(VK_SHIFT);
-  input.use=key('E');
-  input.swap_controls=key(VK_TAB);
-  restart=key('R');
-  const auto pad=gamepads.read(0);
-  if(pad.connected){
-   if(std::abs(pad.lx)>.2)input.move_x=pad.lx;
-   if(std::abs(pad.ly)>.2)input.move_y=pad.ly;
-   input.use=input.use||(pad.buttons&0x1000)!=0;            // A
-   input.walk=input.walk||(pad.buttons&0x2000)!=0;          // B
-   input.swap_controls=input.swap_controls||(pad.buttons&0x8000)!=0; // Y
-   restart=restart||(pad.buttons&0x0010)!=0;                // Start
-  }
- }
- if(restart&&!restart_held)game.reset();
- restart_held=restart;
+ mtb::play_input::SurvivalFrame frame;
+ if(GetForegroundWindow()==window)frame=mtb::play_input::survival(key,gamepads.read(0));
+ const auto& input=frame.input;
+ if(restart.pressed(frame.restart))game.reset();
  if(!game.update(seconds,input))game.reset();
  InvalidateRect(window,nullptr,FALSE);
 }

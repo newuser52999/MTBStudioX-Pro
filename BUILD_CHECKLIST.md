@@ -284,6 +284,20 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
     (tank and modern), get caught once, heal at the cellar door, escape.
   - [ ] Hardware: in the platformer test level, shield (K / LB) against a
     hazard, heal (L / RB), and fall off to see the respawn fade.
+  Play window input: both play windows now map keyboard and Xbox pad through
+  `Source/Core/play_input_map.hpp` (no `<windows.h>`), so the mapping is tested
+  on any platform. Changes: the d-pad now moves the player in Survival Horror
+  (before, it did nothing there; up/down walk, left/right turn or strafe); a NaN,
+  infinite or out-of-range stick counts as centred or is clamped, so the
+  keyboard keeps working; pressing d-pad left and right together no longer
+  forces right. New `play_input_map_test` (CMake and smoke) covers dead zones,
+  bad sticks, d-pad, a disconnected pad, restart on the press edge, and both
+  levels moving from mapped input. It, stage_play, stage_play_recovery,
+  survival_play and survival_play_edge passed under address and undefined
+  behavior sanitizers. Both window headers and main.cpp passed a MinGW
+  syntax check; layout check 180 controls, 0 problems.
+  - [ ] Hardware: in Survival Horror, walk and turn with the Xbox d-pad in tank
+    and modern controls; hold Start and confirm the level restarts only once.
 
 ### Combined Windows verification — aed1633
 
