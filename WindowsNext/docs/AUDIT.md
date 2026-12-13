@@ -51,6 +51,23 @@ hidden also pauses the viewport's redraw.
 Still to build for the design: docked regions the user can resize, floating panel
 windows on a second monitor, the studio tabs along the top, and the dark theme.
 
+## The character builder
+
+`Source/Core/character_model.hpp` holds what a character is: its build (height in
+metres and twelve measures), face, morphs, the parts that are shown, rigging
+steps, levels of detail, simulation options, name and tags, with the rules that
+hold between them. `character_model_test` covers those rules, the round trip and
+damaged files.
+
+`Source/AppShell/character_window.hpp` is its window, opened by **Character
+builder** beside the character preview. The rows are built from the model's own
+lists, so a measure or option added to the model appears in the window with no
+further work. The character is saved as `Character.mtbChar` beside the project.
+
+Still to come: the library of characters, the 3D preview with its front, side and
+back views, hair, outfit and material pickers, the morph list, the rig panel and
+the animation preview.
+
 ## Open: finished modules the application never reaches
 
 30 of 165 headers are not reachable from `main.cpp`. Most carry their own tests, so

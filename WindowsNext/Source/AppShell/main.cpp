@@ -6,6 +6,7 @@
 #include "../Core/input_providers.hpp"
 #include "../Core/controller_profiles.hpp"
 #include "../Core/fighting_stage_runtime.hpp"
+#include "character_window.hpp"
 #include "theme.hpp"
 #include "panel_sections.hpp"
 #include "atomic_file.hpp"
@@ -417,6 +418,8 @@ static std::filesystem::path config_path(){
 }
 // The panel manager: which of the window's panels are shown. Each panel is a
 // band of the window for now; hiding one closes its gap.
+static mtb::character::CharacterModel character_model; // the builder edits this
+static std::filesystem::path character_folder;         // where it is saved
 static mtb::app::PanelLayout panel_layout;
 static const auto panel_sections=mtb::app::window_sections();
 static std::filesystem::path panel_layout_path(){
@@ -936,6 +939,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   CreateWindowW(L"BUTTON",L"Recover autosave",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,320,245,160,24,w,reinterpret_cast<HMENU>(162),nullptr,nullptr);
    CreateWindowW(L"BUTTON",L"Ray tracing status",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,410,192,190,26,w,reinterpret_cast<HMENU>(110),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Character preview",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,20,335,200,26,w,reinterpret_cast<HMENU>(112),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Character builder",WS_CHILD|WS_VISIBLE,470,335,180,26,w,reinterpret_cast<HMENU>(276),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Grid C/R/ms",WS_CHILD|WS_VISIBLE,230,335,85,26,w,nullptr,nullptr,nullptr);
  CreateWindowW(L"EDIT",L"1",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,320,335,40,26,w,reinterpret_cast<HMENU>(113),nullptr,nullptr);
  CreateWindowW(L"EDIT",L"1",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,365,335,40,26,w,reinterpret_cast<HMENU>(114),nullptr,nullptr);
@@ -1585,6 +1589,12 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  if(m==WM_COMMAND&&LOWORD(a)>=182&&LOWORD(a)<=188&&HIWORD(a)==BN_CLICKED){
  switch(LOWORD(a)){case 182:stage_camera.x-=32;break;case 183:stage_camera.x+=32;break;case 184:stage_camera.y-=32;break;case 185:stage_camera.y+=32;break;case 186:stage_zoom=(std::min)(8.0,stage_zoom*1.25);break;case 187:stage_zoom=(std::max)(0.1,stage_zoom/1.25);break;case 188:stage_camera={};stage_zoom=1;break;}return 0;
+ }
+ if(m==WM_COMMAND&&LOWORD(a)==276&&HIWORD(a)==BN_CLICKED){
+  character_folder=active_project_file.empty()?std::filesystem::path{}:active_project_file.parent_path();
+  if(!mtb::app::character_window::open(GetModuleHandleW(nullptr),character_model,character_folder))
+   MessageBoxW(w,L"The character builder could not be opened.",L"Character",MB_OK|MB_ICONWARNING);
+  return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==260&&HIWORD(a)==BN_CLICKED){
   // The project's own stage when it has objects, otherwise the test level.
