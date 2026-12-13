@@ -334,5 +334,63 @@ cover exact boundaries and verify that the worker leaves no staged files.
   main.cpp passed a MinGW syntax check.
   - [ ] Hardware: cancel an MP4 sound import after progress starts, reopen the
     original project and confirm it holds one video and the status line matches.
-- Codex follow-up: replace the fixed MP4 free-space estimate with a check
-  based on decoded format and source range, accounting for sparse audio.
+- [x] Codex replaced the fixed MP4 free-space estimate and connected
+  interrupted recording recovery. See the verification notes below.
+
+## Recording import and recovery — Windows integration
+
+Codex changes c4b61a4, b7fbdf9 and a103dbc are included in 7e29de6.
+The editor and standalone tool now share the chunked WAV copy routine.
+See [recording recovery](WindowsNext/docs/PROJECT_RECOVERY.md#if-recording-import-stops-unexpectedly)
+for the user steps and [LongAudio](tools/LongAudio/README.md) for the helper.
+
+- Core sound extraction uses the decoded rate and channels, the clip's
+  source endpoint, the RIFF size limit and optional decoder padding.
+  The 128 MiB limit on input MP4 assets is separate and unchanged.
+- AppShell checks available space before output, during long writes and
+  before saving. The dedicated import error reaches the status dialog.
+  A preflight estimate can exceed actual output if audio ends early.
+- The publication guard prevents a second importer or a recovery attempt
+  from taking the staged WAV during publication. The editor's recovery
+  fallback verifies the generated name, WAV range and fingerprint.
+  Incomplete imports without a verified snapshot require a fresh attempt.
+- Regressions in media_import_job_test and hybrid_asset_pipeline_test
+  exercise low space, rename failures, collisions, Unicode paths, corrupt
+  staged audio, live writer exclusion and rollback after a failed load.
+- Additional local checks under Wine included 18 cancellations and nine
+  forced stops covering all three file moves in each import mode. All nine
+  recovered both clips. In a generated one-hour 48 kHz stereo test,
+  the source hashes stayed unchanged. Recovery, save and reopen preserved
+  60 timed tones and 120 silent positions over 180 out-of-order mixer seeks.
+  Simulated disk pressure stopped extraction at four checkpoints without
+  leaving new files. These checks cover process interruption, not device
+  failure or physical power loss.
+- The Wine video decoder could not open the test fixture. Use native
+  Windows CI for the full video pipeline. Hardware speakers, file pickers
+  and cancellation on an interactive Windows desktop still need a manual check.
+
+### Verified Windows package — 7e29de6
+
+- [Full suite](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49121111240) passed all 162 tests. Every WindowsNext test source was represented.
+- [Smoke suite](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49121110520) passed 65/65. [Fast build and GUI launch](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49120841601) passed on the same commit.
+- [Download the x64 build](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49121111240/artifacts/16679801194).
+  The downloaded ZIP matched SHA-256 `238f201e5cb945a90e04f1649ba480c0cb62acda1923460de918723bee60d638`.
+  Extract both files together. The release contains the x64 GUI executable
+  and its compiled compute shader. The diagnostic symbols stay in the fast build.
+- The new recovery conversion warning was resolved. The build still reports
+  the existing test assertion flag override and deprecated codecvt conversion.
+  Claude removed the codecvt warning. `main.cpp` no longer uses
+  `std::codecvt_utf8_utf16` (deprecated in C++17, removed in C++26). Stage
+  load/save/export, the stage backup fallback and the fighter roster now read
+  and write through `Source/Core/utf8_text_file.hpp`. Reading drops a UTF-8 BOM,
+  so a `.mtbStage` saved in Notepad loads. Invalid bytes become U+FFFD instead
+  of failing the whole file. Writing emits no BOM, so saved files keep the same bytes as before.
+  New `utf8_text_file_test` (CMake and smoke) covers 1–4 byte text, surrogate
+  pairs, BOM, truncated/overlong/surrogate/out-of-range bytes, and stage and
+  roster round-trips with Unicode paths. It and stage_package passed under
+  address and undefined behavior sanitizers (stage_config_test needs
+  windows.h, so Windows CI only). main.cpp passed a
+  MinGW C++17 syntax check; layout check 180 controls, 0 problems.
+  - [ ] Windows: confirm the MSVC build log no longer shows the codecvt
+    warning, then save, reopen and export a stage whose image path has
+    non-ASCII characters, and assign a roster sprite from such a folder.
