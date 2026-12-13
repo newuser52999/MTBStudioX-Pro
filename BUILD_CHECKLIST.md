@@ -207,6 +207,8 @@ it can report and stop. Please check this against your streaming tests.
 - Play mode uses the platformer ability system: K or the left shoulder raises a
   shield that stops hazard damage, L or the right shoulder heals, and mana
   refills over time.
+- A fall or death in play mode fades the stage to black through
+  `StageTransitionSystem`, puts the player back while it is dark and fades in.
 
 ### Tests
 
