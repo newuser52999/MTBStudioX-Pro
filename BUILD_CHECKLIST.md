@@ -300,6 +300,20 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
   syntax check; layout check 180 controls, 0 problems.
   - [ ] Hardware: in Survival Horror, walk and turn with the Xbox d-pad in tank
     and modern controls; hold Start and confirm the level restarts only once.
+  Character builder wardrobe (fd68d60, after 7cf3c28), load pass by Claude:
+  `Source/Core/character_model.hpp` now saves measures with all 17 digits and
+  restores the caller's stream precision (before, reopening rounded e.g. a
+  height of 1.7234567891 to 1.72346, so each save and reopen drifted). Opening a
+  file now refuses what the builder never writes: a full-body outfit together
+  with an upper or lower piece, a piece name with a tab or line break, rig steps
+  on without Create rig, cloth or hair physics without the cloth and hair rig
+  step, a character code wider than `wchar_t` (would have been cut to 16 bits on
+  Windows) and unpaired UTF-16 surrogates; Windows surrogate pairs still load.
+  New `character_model_load_edge_test` (CMake and smoke) fails on the old
+  header; it and `character_model_test` passed under address and undefined
+  behavior sanitizers and a Linux CMake Release ctest.
+  - [ ] Hardware: in the character builder, set a height with many decimals,
+    dress a full-body outfit, save, open by name and confirm nothing moved.
   Physics character frames (Claude, after 8900e99): in
   `Source/Core/platformer_physics_character.hpp`, `prepare` now steps a copy
   of the motion and keeps it only after the provider accepts the velocity
