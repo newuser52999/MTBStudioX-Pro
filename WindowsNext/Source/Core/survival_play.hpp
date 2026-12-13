@@ -87,8 +87,13 @@ public:
   return place_start();
  }
  // Fixed 60 Hz steps; a button press is acted on once.
- bool update(double seconds,const SurvivalInput& input){
+ // A stick axis that reads as NaN or infinity (a glitching pad) counts as
+ // centred, so one bad reading does not end the level.
+ bool update(double seconds,const SurvivalInput& raw){
   if(!std::isfinite(seconds)||seconds<0)return false;
+  SurvivalInput input=raw;
+  if(!std::isfinite(input.move_x))input.move_x=0;
+  if(!std::isfinite(input.move_y))input.move_y=0;
   const bool use=input.use&&!use_held_,swap=input.swap_controls&&!swap_held_;
   use_held_=input.use;swap_held_=input.swap_controls;
   if(swap){
@@ -126,15 +131,13 @@ public:
  void use_nearby(){
   const auto me=body();
   const scene2d::Bounds reach{me.x-0.6,me.y-0.6,me.width+1.2,me.height+1.2};
-  if(!door_open_&&reach.intersects(door_)){
-   if(inventory_.use_key(key_id)){door_open_=true;runtime_.notify_door();say("The cellar door opens.");}
-   else say("Locked. There must be a key somewhere.");
-   return;
-  }
+  const bool at_door=!door_open_&&reach.intersects(door_);
+  if(at_door&&inventory_.use_key(key_id)){door_open_=true;runtime_.notify_door();say("The cellar door opens.");return;}
+  // Without the key, a hurt player at the door still gets to heal.
   if(health_<100&&inventory_.count(medkit_id)&&inventory_.remove(medkit_id,1)){
    health_=(std::min)(100.0,health_+50);say("You patch yourself up.");return;
   }
-  say("Nothing to use here.");
+  say(at_door?"Locked. There must be a key somewhere.":"Nothing to use here.");
  }
  const CharacterPose& player()const{return runtime_.player();}
  const Inventory& inventory()const{return inventory_;}

@@ -260,6 +260,21 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
   establishes that a main window appeared.
 - Gameplay work after 7cf3c28, including 0151a41, is outside this tested
   integration revision. Run a separate verification pass before release.
+  Claude verification pass (Linux, sanitizers): stage_play, survival_play,
+  platformer_abilities, platformer_controller, survival_runtime,
+  survival_inventory, survival_controls, stage_character_health and
+  character_model tests pass. Two Survival Horror fixes in
+  `Source/Core/survival_play.hpp`: a NaN or infinite stick reading now counts
+  as centred (before, update failed and the window restarted the level), and a
+  hurt player at the locked door can use a medkit (before, "Locked" blocked
+  healing there). New `survival_play_edge_test` (CMake and smoke) covers both,
+  plus frame-time limits, holding use, the door keeping the stalker out,
+  progress kept after being caught, a finished level and reset; it fails on
+  the old header.
+  - [ ] Hardware: play the Survival Horror level with keyboard and an Xbox pad
+    (tank and modern), get caught once, heal at the cellar door, escape.
+  - [ ] Hardware: in the platformer test level, shield (K / LB) against a
+    hazard, heal (L / RB), and fall off to see the respawn fade.
 
 ### Combined Windows verification — aed1633
 
