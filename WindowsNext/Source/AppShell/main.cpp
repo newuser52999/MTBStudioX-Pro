@@ -50,6 +50,7 @@ static bool discard_resize=false;
 static HWND image_preview=nullptr;
 static HWND asset_thumbnail_window=nullptr;
 static mtb::RgbaImage asset_browser_thumb;
+static std::size_t asset_browser_offset=0;
 static mtb::RgbaImage original_thumb,processed_thumb;
 static void make_thumb(const mtb::RgbaImage& src,mtb::RgbaImage& dst){
  dst={};
@@ -334,7 +335,9 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Rename selected",WS_CHILD|WS_VISIBLE,430,2120,130,24,w,reinterpret_cast<HMENU>(238),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Duplicate selected",WS_CHILD|WS_VISIBLE,430,2150,130,24,w,reinterpret_cast<HMENU>(239),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Import a PNG image or WAV audio file",WS_CHILD|WS_VISIBLE,230,2090,330,24,w,reinterpret_cast<HMENU>(235),nullptr,nullptr);
- CreateWindowW(L"STATIC",L"Search to refresh assets",WS_CHILD|WS_VISIBLE,20,1940,540,24,w,reinterpret_cast<HMENU>(233),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Previous",WS_CHILD|WS_VISIBLE,20,1940,90,24,w,reinterpret_cast<HMENU>(242),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Next",WS_CHILD|WS_VISIBLE,120,1940,90,24,w,reinterpret_cast<HMENU>(243),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Search to refresh assets",WS_CHILD|WS_VISIBLE,220,1940,340,24,w,reinterpret_cast<HMENU>(233),nullptr,nullptr);
  asset_thumbnail_window=CreateWindowW(L"MTBImagePreview",L"",WS_CHILD|WS_VISIBLE|WS_BORDER,20,1970,540,105,w,nullptr,GetModuleHandleW(nullptr),nullptr);
  CreateWindowW(L"BUTTON",L"Export stage ZIP",WS_CHILD|WS_VISIBLE,20,1690,220,24,w,reinterpret_cast<HMENU>(199),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Export portable stage",WS_CHILD|WS_VISIBLE,280,1660,220,24,w,reinterpret_cast<HMENU>(198),nullptr,nullptr);
@@ -681,9 +684,14 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   });
   SetDlgItemTextW(w,235,started?L"Import running...":L"Import could not start.");return 0;
  }
+ if(m==WM_COMMAND&&HIWORD(a)==BN_CLICKED&&(LOWORD(a)==242||LOWORD(a)==243)){
+  if(LOWORD(a)==242){asset_browser_offset=asset_browser_offset>=100?asset_browser_offset-100:0;}
+  else if(asset_browser_offset<=static_cast<std::size_t>(-1)-100)asset_browser_offset+=100;
+  SendMessageW(w,WM_COMMAND,MAKEWPARAM(231,BN_CLICKED),0);return 0;
+ }
  if(m==WM_COMMAND&&LOWORD(a)==231&&HIWORD(a)==BN_CLICKED){
   wchar_t query[256]{};const int length=GetDlgItemTextW(w,230,query,256);
-  mtb::sim_make::AssetBrowserQuery filter;filter.limit=100;
+  mtb::sim_make::AssetBrowserQuery filter;filter.limit=100;filter.offset=asset_browser_offset;
   const auto kind_index=SendDlgItemMessageW(w,240,CB_GETCURSEL,0,0);
   if(kind_index>0&&kind_index<=static_cast<LRESULT>(mtb::sim_make::AssetKind::UserInterface)+1){
    filter.filter_kind=true;filter.kind=static_cast<mtb::sim_make::AssetKind>(kind_index-1);
@@ -704,7 +712,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    const auto index=SendMessageW(list,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(row.c_str()));
    if(index>=0)SendMessageW(list,LB_SETITEMDATA,index,static_cast<LPARAM>(asset->id));
   }
-  const auto summary=std::to_wstring(page.items.size())+L" shown / "+std::to_wstring(page.total)+L" matching assets";
+  const auto summary=page.items.empty()?L"0 assets":std::to_wstring(page.offset+1)+L"-"+std::to_wstring(page.offset+page.items.size())+L" of "+std::to_wstring(page.total)+L" assets";
   SetDlgItemTextW(w,233,summary.c_str());return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==159&&HIWORD(a)==BN_CLICKED){
