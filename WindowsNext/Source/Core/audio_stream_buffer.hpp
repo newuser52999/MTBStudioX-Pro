@@ -29,8 +29,9 @@ public:
  unsigned channels()const{return channels_;}
  std::size_t capacity_frames()const{return valid()?samples_.size()/channels_:0;}
  std::size_t available_frames()const{
-  const auto w=write_.load(std::memory_order_acquire),r=read_.load(std::memory_order_acquire);
-  return static_cast<std::size_t>((w-r)/channels_);
+  if(!valid())return 0;
+  const auto r=read_.load(std::memory_order_acquire),w=write_.load(std::memory_order_acquire);
+  return (std::min)(capacity_frames(),static_cast<std::size_t>((w-r)/channels_));
  }
  std::size_t free_frames()const{return capacity_frames()-available_frames();}
  // Single producer only. Pushes complete frames and never allocates.
