@@ -17,7 +17,7 @@ class MediaTimelineMixerSink final:public mtb::sim_make::MediaAudioSink {
   std::uint64_t asset_id=0,end_ms=0;
   std::unique_ptr<AudioStreamPlayer> player;
  };
- struct Recording {std::filesystem::path path;unsigned channels;};
+ struct Recording {std::filesystem::path path;unsigned channels,rate;};
  std::unordered_map<std::uint64_t,Recording> recordings_;
  AudioMixer* mixer_=nullptr;
  MediaAudioClipResolver resolver_;
@@ -32,7 +32,10 @@ class MediaTimelineMixerSink final:public mtb::sim_make::MediaAudioSink {
   const auto file=recordings_.find(asset_id);
   if(file!=recordings_.end()){
    // Each overlapping clip needs its own read cursor and SPSC queue.
-   voice.player=std::make_unique<AudioStreamPlayer>(16384,2048,file->second.channels);
+   // Keep at least 341 ms queued and prime at least 42 ms even at
+   // 192 kHz. Capacity stays bounded independently of recording length.
+   const auto scale=file->second.rate>96000?4u:file->second.rate>48000?2u:1u;
+   voice.player=std::make_unique<AudioStreamPlayer>(16384u*scale,2048u*scale,file->second.channels);
    if(!voice.player->start(file->second.path,position_ms,end_ms))return false;
   }
   // Insert the owner before publishing its buffer to the mixer.
@@ -60,7 +63,7 @@ public:
  bool register_wav(std::uint64_t id,const std::filesystem::path& file){
   WavStreamDecoder decoder;
   if(!id||!decoder.open(file))return false;
-  recordings_.insert_or_assign(id,Recording{file,decoder.channels()});
+  recordings_.insert_or_assign(id,Recording{file,decoder.channels(),decoder.sample_rate()});
   return true;
  }
  void clear_recordings(){recordings_.clear();}

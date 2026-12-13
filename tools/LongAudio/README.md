@@ -30,7 +30,7 @@ its asset or clip limit, or the recording is invalid.
   32-bit float. Standard RIFF size limits apply. No RF64 or compressed WAV.
   Total timeline length must fit 24 hours.
 * Validation and copying scan the file in blocks. During playback, each
-  active WAV clip has its own 16,384-frame queue and read cursor. Long
+  active WAV clip has its own 16,384 to 65,536 frame queue and read cursor. Long
   recordings can still take time to hash when opening or saving projects.
 * This helper appends a timeline clip. Sound-event banks, compressed formats,
   and the built-in asset picker retain their existing limits.

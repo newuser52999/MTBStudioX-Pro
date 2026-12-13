@@ -77,7 +77,32 @@ static void stream_recording(){
  clock.stop();preview.reset();
  assert(fs::remove(root/record.relative_source));
  assert(clock.play()&&!update()&&!mixer.active_voices());
- preview.reset();assert(fs::remove(root));
+ clock.stop();preview.reset();
+ // At 192 kHz a 2048-frame output callback needs 8192 source frames
+ // immediately, even if the background worker has not been scheduled yet.
+ constexpr unsigned fast_rate=192000,fast_bytes=fast_rate*2;
+ {
+  std::ofstream out(root/record.relative_source,std::ios::binary);
+  auto le=[&](unsigned v,int n=4){for(int i=0;i<n;++i)out.put(static_cast<char>(v>>(8*i)));};
+  out<<"RIFF";le(36+fast_bytes);out<<"WAVEfmt ";le(16);le(1,2);le(2,2);
+  le(fast_rate);le(fast_bytes);le(2,2);le(8,2);out<<"data";le(fast_bytes);
+  for(unsigned i=0;i<fast_rate;++i){out.put(static_cast<char>(192+i%32));out.put(64);}
+  out.close();assert(out);
+ }
+ timeline.clear();
+ assert(timeline.add({1,1,1,MediaClipKind::Audio,0,0,1000,{}},replacement));
+ assert(clock.play());
+ for(unsigned ms_offset:{0u,431u,900u,13u}){
+  assert(clock.seek(ms_offset)&&update());
+  float block[4096]{};
+  assert(mixer.mix(block,2048,48000,2));
+  for(unsigned i=0;i<2048;++i){
+   assert(block[2*i]==(64+(4*i)%32)/128.0f);
+   assert(block[2*i+1]==-0.5f);
+  }
+ }
+ preview.reset();assert(fs::remove(root/record.relative_source));
+ assert(fs::remove(root));
 }
 
 int main(){
