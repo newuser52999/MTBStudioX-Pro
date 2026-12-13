@@ -272,6 +272,31 @@ int main(){
  if(!expect_project_name(rbf,"v4")||!expect_project_name(rbf_b1,"v3")||!expect_project_name(rbf_b2,"v2")||!expect_project_name(rbf_b3,"v1"))return 98;
 #endif
 
+ // Crash/autosave recovery candidate selection: prefer newest valid autosave, fall back to autosave backups, then primary/backups.
+ auto cand_base=root/"Projects"/"RecoveryCandidates.mtbx";
+ auto cand_auto=cand_base;cand_auto+=".autosave.mtbx";
+ auto cand_auto_b1=cand_auto;cand_auto_b1+=".bak1";
+ if(!save_project_file(cand_base,s1,2)||!save_project_file(cand_base,s2,2))return 99;
+ if(!save_project_file(cand_auto,s3,2)||!save_project_file(cand_auto,s4,2))return 100;
+ auto candidates=collect_project_recovery_candidates(cand_base,2,true);
+ HybridProjectSession recovered_session;
+ std::filesystem::path recovered_from;
+ if(!load_first_valid_project_file(candidates,recovered_session,&recovered_from)||
+    recovered_session.setup().project_name!="v4"||recovered_from!=cand_auto)return 101;
+ {std::ofstream corrupt_auto(cand_auto,std::ios::binary|std::ios::trunc);corrupt_auto<<"corrupt autosave";}
+ if(!load_first_valid_project_file(candidates,recovered_session,&recovered_from)||
+    recovered_session.setup().project_name!="v3"||recovered_from!=cand_auto_b1)return 102;
+ std::filesystem::remove(cand_auto,ec);std::filesystem::remove(cand_auto_b1,ec);ec.clear();
+ if(!load_first_valid_project_file(candidates,recovered_session,&recovered_from)||
+    recovered_session.setup().project_name!="v2"||recovered_from!=cand_base)return 103;
+ {std::ofstream corrupt_primary(cand_base,std::ios::binary|std::ios::trunc);corrupt_primary<<"bad";}
+ auto cand_b1=cand_base;cand_b1+=".bak1";
+ if(!load_first_valid_project_file(candidates,recovered_session,&recovered_from)||
+    recovered_session.setup().project_name!="v1"||recovered_from!=cand_b1)return 104;
+ std::filesystem::remove(cand_b1,ec);ec.clear();
+ if(load_first_valid_project_file(candidates,recovered_session,&recovered_from)||
+    recovered_session.setup().project_name!="v1"||!recovered_from.empty())return 105;
+
  std::filesystem::remove_all(root,ec);
  return 0;
 }

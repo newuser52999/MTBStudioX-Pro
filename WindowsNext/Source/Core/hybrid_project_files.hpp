@@ -464,4 +464,38 @@ inline bool load_project_file(const std::filesystem::path& source,HybridProjectS
  return load_project(in,destination);
 }
 
+inline std::vector<std::filesystem::path> collect_project_recovery_candidates(
+    const std::filesystem::path& primary,unsigned max_backups=3,bool include_autosave=true) {
+ std::vector<std::filesystem::path> candidates;
+ if(primary.empty()||max_backups>20)return candidates;
+ if(include_autosave){
+  const auto autosave=project_file_detail::suffixed_path(primary,".autosave.mtbx");
+  candidates.push_back(autosave);
+  for(unsigned i=1;i<=max_backups;++i){
+   candidates.push_back(project_file_detail::suffixed_path(autosave,".bak"+std::to_string(i)));
+  }
+ }
+ candidates.push_back(primary);
+ for(unsigned i=1;i<=max_backups;++i){
+  candidates.push_back(project_file_detail::suffixed_path(primary,".bak"+std::to_string(i)));
+ }
+ return candidates;
+}
+
+inline bool load_first_valid_project_file(
+    const std::vector<std::filesystem::path>& candidates,HybridProjectSession& destination,
+    std::filesystem::path* loaded_path_out=nullptr,std::uintmax_t max_bytes=64ull*1024ull*1024ull) {
+ if(loaded_path_out)loaded_path_out->clear();
+ if(candidates.empty()||!max_bytes)return false;
+ for(const auto& candidate:candidates){
+  HybridProjectSession staged;
+  if(load_project_file(candidate,staged,max_bytes)){
+   destination=std::move(staged);
+   if(loaded_path_out)*loaded_path_out=candidate;
+   return true;
+  }
+ }
+ return false;
+}
+
 } // namespace mtb::sim_make
