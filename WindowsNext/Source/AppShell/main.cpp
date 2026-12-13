@@ -1264,11 +1264,12 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   if(count<=0){SetDlgItemTextW(w,235,L"Select one or more assets first.");return 0;}
   std::vector<int> selected(static_cast<std::size_t>(count));
   if(SendMessageW(list,LB_GETSELITEMS,selected.size(),reinterpret_cast<LPARAM>(selected.data()))!=count)return 0;
-  if(MessageBoxW(w,L"Delete all selected assets and their project files? Audio assets bound to sound events will be skipped.",L"Delete selected assets",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES)return 0;
+  if(MessageBoxW(w,L"Delete all selected assets and their project files? Assets used by timeline clips or bound to sound events will be skipped.",L"Delete selected assets",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES)return 0;
   unsigned removed=0,skipped=0;
   for(const auto index:selected){
    const auto id=SendMessageW(list,LB_GETITEMDATA,index,0);
-   if(id!=LB_ERR&&(timeline_audio.stop(),hybrid_engine.remove_project_asset(static_cast<std::uint64_t>(id))))++removed;else ++skipped;
+   if(id==LB_ERR||hybrid_engine.project_asset_in_use(static_cast<std::uint64_t>(id))){++skipped;continue;}
+   if(timeline_audio.stop(),hybrid_engine.remove_project_asset(static_cast<std::uint64_t>(id)))++removed;else ++skipped;
   }
   SendMessageW(w,WM_COMMAND,MAKEWPARAM(231,BN_CLICKED),0);
   const auto status=std::to_wstring(removed)+L" deleted; "+std::to_wstring(skipped)+L" skipped (referenced or unavailable).";
@@ -1278,7 +1279,11 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   const auto list=GetDlgItem(w,232);const auto index=SendMessageW(list,LB_GETCURSEL,0,0);
   if(index==LB_ERR){SetDlgItemTextW(w,235,L"Select an asset first.");return 0;}
   const auto id=SendMessageW(list,LB_GETITEMDATA,index,0);
-  if(id==LB_ERR||MessageBoxW(w,L"Delete this asset and its project file? Audio assets bound to sound events cannot be deleted.",L"Delete project asset",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES)return 0;
+  if(id==LB_ERR)return 0;
+  if(hybrid_engine.project_asset_in_use(static_cast<std::uint64_t>(id))){
+   SetDlgItemTextW(w,235,L"Asset not deleted: remove the timeline clips or sound-event bindings that use it first.");return 0;
+  }
+  if(MessageBoxW(w,L"Delete this asset and its project file? Assets used by timeline clips or bound to sound events cannot be deleted.",L"Delete project asset",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES)return 0;
   timeline_audio.stop();
   if(!hybrid_engine.remove_project_asset(static_cast<std::uint64_t>(id))){
    SetDlgItemTextW(w,235,L"Asset not deleted: it may be referenced, pending, or outside the project folder.");return 0;

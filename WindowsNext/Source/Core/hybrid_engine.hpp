@@ -344,11 +344,18 @@ public:
   const auto relative=current->relative_source;
   return project_.assets().rename(asset_id,logical_name,relative);
  }
+ // True while a sound-event binding or any timeline clip still names the
+ // asset. Callers check this before stopping playback for a deletion.
+ bool project_asset_in_use(std::uint64_t asset_id)const{
+  return project_.open()&&asset_has_dependents(project_,asset_id);
+ }
  bool remove_project_asset(std::uint64_t asset_id){
   if(!project_.open()||asset_imports_.busy())return false;
   const auto* asset=project_.assets().find(asset_id);
   if(!asset||asset->state==sim_make::AssetState::Pending)return false;
-  for(const auto& binding:project_.audio_bindings().records())if(binding.asset_id==asset_id)return false;
+  // Reject before stopping audio or touching the file: a clip left pointing
+  // at a deleted asset makes the next save fail its integrity check.
+  if(asset_has_dependents(project_,asset_id))return false;
   if(project_asset_root_.empty())return false;
   const auto relative=std::filesystem::u8path(asset->relative_source);
   if(relative.empty()||relative.is_absolute())return false;
