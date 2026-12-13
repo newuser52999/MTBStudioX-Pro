@@ -7,6 +7,7 @@
 #include "../Core/controller_profiles.hpp"
 #include "../Core/fighting_stage_runtime.hpp"
 #include "autosave.hpp"
+#include "stage_play_window.hpp"
 #include "../Core/sim_make_engine_registry.hpp"
 #include "../Core/hybrid_project_session.hpp"
 #include "../Core/hybrid_engine.hpp"
@@ -428,6 +429,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Next",WS_CHILD|WS_VISIBLE,120,1940,90,24,w,reinterpret_cast<HMENU>(243),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Search to refresh assets",WS_CHILD|WS_VISIBLE,220,1940,340,24,w,reinterpret_cast<HMENU>(233),nullptr,nullptr);
  asset_thumbnail_window=CreateWindowW(L"MTBImagePreview",L"",WS_CHILD|WS_VISIBLE|WS_BORDER,20,1970,540,105,w,nullptr,GetModuleHandleW(nullptr),nullptr);
+ CreateWindowW(L"BUTTON",L"Play test level",WS_CHILD|WS_VISIBLE,280,1690,220,24,w,reinterpret_cast<HMENU>(260),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Export stage ZIP",WS_CHILD|WS_VISIBLE,20,1690,220,24,w,reinterpret_cast<HMENU>(199),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Export portable stage",WS_CHILD|WS_VISIBLE,280,1660,220,24,w,reinterpret_cast<HMENU>(198),nullptr,nullptr);
 
@@ -1223,6 +1225,10 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  if(m==WM_COMMAND&&LOWORD(a)>=182&&LOWORD(a)<=188&&HIWORD(a)==BN_CLICKED){
  switch(LOWORD(a)){case 182:stage_camera.x-=32;break;case 183:stage_camera.x+=32;break;case 184:stage_camera.y-=32;break;case 185:stage_camera.y+=32;break;case 186:stage_zoom=(std::min)(8.0,stage_zoom*1.25);break;case 187:stage_zoom=(std::max)(0.1,stage_zoom/1.25);break;case 188:stage_camera={};stage_zoom=1;break;}return 0;
+ }
+ if(m==WM_COMMAND&&LOWORD(a)==260&&HIWORD(a)==BN_CLICKED){
+  if(!mtb::app::stage_play_window::open(GetModuleHandleW(nullptr)))MessageBoxW(w,L"The test level could not be opened.",L"Stage",MB_OK|MB_ICONWARNING);
+  return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==180&&HIWORD(a)==BN_CLICKED){
  if(!character_mode||!frame_ok||stage_layers>=64)return 0;
