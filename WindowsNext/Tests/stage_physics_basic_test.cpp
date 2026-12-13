@@ -1,0 +1,50 @@
+#include "../Source/Core/stage_physics_basic.hpp"
+#include "../Source/Core/platformer_physics_character.hpp"
+#include <cmath>
+using namespace mtb;
+
+// One 60 Hz frame: controller, world step, then collision response.
+static bool frame(platformer::PhysicsCharacter& player,stage::PhysicsBridge& bridge,
+                  const stage::InteractiveStage& world,platformer::Input input){
+    const double dt=1.0/60.0;
+    return player.prepare(bridge,platformer::Tuning{},input,dt)&&bridge.advance(dt)&&
+           player.resolve_after_world_step(bridge,world,dt);
+}
+
+int main(){
+    stage::BasicPhysics physics;stage::PhysicsBridge bridge;
+    if(!bridge.select(stage::PhysicsProvider::External,physics.callbacks()))return 1;
+
+    stage::InteractiveStage world;
+    stage::InteractiveObject floor;floor.visual.id=50;floor.visual.bounds={-100,10,200,10};
+    floor.kind=stage::ObjectKind::Platform;
+    stage::InteractiveObject wall;wall.visual.id=51;wall.visual.bounds={5,0,2,10};
+    if(!world.add(floor)||!world.add(wall))return 2;
+
+    platformer::PhysicsCharacter player;player.motion().y=2;
+    if(!player.attach(bridge,101,1,2)||physics.size()!=1)return 3;
+
+    // Falls under the controller's gravity and comes to rest on the floor.
+    for(int i=0;i<120;++i)if(!frame(player,bridge,world,{}))return 4;
+    if(!player.motion().grounded||std::abs(player.motion().y-8)>1e-6)return 5;
+
+    // Walks right and stops at the wall.
+    for(int i=0;i<120;++i)if(!frame(player,bridge,world,{1,false,false}))return 6;
+    if(std::abs(player.motion().x-4)>1e-6||player.motion().vx!=0)return 7;
+
+    // Jumps, leaves the floor and lands again.
+    if(!frame(player,bridge,world,{0,true,false}))return 8;
+    if(player.motion().grounded||player.motion().y>=8)return 9;
+    for(int i=0;i<120;++i)if(!frame(player,bridge,world,{}))return 10;
+    if(!player.motion().grounded||std::abs(player.motion().y-8)>1e-6)return 11;
+
+    if(!player.detach(bridge)||physics.size()!=0)return 12;
+
+    // The provider rejects duplicates, unknown bodies and bad values.
+    auto c=physics.callbacks();
+    if(!c.add_body({7,0,0,1,0})||c.add_body({7,0,0,0,0})||c.add_body({0,0,0,0,0}))return 13;
+    if(c.set_velocity(8,0,0)||c.set_position(7,std::nan(""),0)||c.step(-1)||c.remove_body(8))return 14;
+    bridge.reset();
+    if(physics.size()!=0)return 15;
+    return 0;
+}
