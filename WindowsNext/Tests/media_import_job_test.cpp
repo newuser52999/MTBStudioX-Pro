@@ -92,8 +92,9 @@ int main(){
  assert(!plan_soundtrack(86400000,192000,2,false).bytes);
  assert(!plan_soundtrack(~std::uint64_t{0},48000,2,true).bytes);
  assert(!plan_soundtrack(2000,48000,6,false).bytes);
- assert(!space_problem(project_reserve+hour.bytes-1,hour.bytes).empty());
+ assert(space_problem(project_reserve+hour.bytes-1,hour.bytes).find(L"1 MiB more")!=std::wstring::npos);
  assert(space_problem(project_reserve+hour.bytes,hour.bytes).empty());
+ assert(space_problem(192ull*1024*1024,hour.bytes).find(L"532 MiB more")!=std::wstring::npos);
  assert(!space_problem(~std::uintmax_t{0},1).empty());
  assert(!check(LongAudioMode::ImportMp4WithAudio,project,{},project_reserve-1).empty());
  assert(check(LongAudioMode::ImportMp4WithAudio,project,{},project_reserve).empty());

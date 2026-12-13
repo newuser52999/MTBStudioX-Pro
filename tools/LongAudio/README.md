@@ -66,3 +66,11 @@ From the repository root in an x64 Visual Studio developer command prompt
 The Windows hybrid_asset_pipeline_test covers extraction, alignment,
 reopening and mixed audio. The media_timeline_video_sync_test checks
 audio impulses against decoded color changes.
+
+## Interrupted jobs and space
+
+The standalone importer and editor use the same space checks and publication
+steps. The helper reports insufficient space in its dialog or on standard
+error and returns 1. A recording import never replaces a project or WAV
+with the same output name. If the helper stops during publication, use
+[the Windows editor recovery steps](../../WindowsNext/docs/PROJECT_RECOVERY.md#if-recording-import-stops-unexpectedly).

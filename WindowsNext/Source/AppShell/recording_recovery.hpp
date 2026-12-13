@@ -40,7 +40,7 @@ bool restore_recording(const fs::path& pending,const fs::path& project,Loader& l
  if(token.empty()||token.size()>20||token.find_first_not_of(L"0123456789")!=std::wstring::npos)return false;
  const auto parent=project.parent_path();
  const auto staging=parent/(L".mtb-import-"+token);
- const auto name="MTB-Recording-"+std::string(token.begin(),token.end())+".wav";
+ const fs::path name=L"MTB-Recording-"+token+L".wav";
  const auto staged=staging/name,destination=parent/name;
  std::error_code ec;
  if(fs::exists(project,ec)||ec||fs::exists(destination,ec)||ec||
@@ -48,7 +48,7 @@ bool restore_recording(const fs::path& pending,const fs::path& project,Loader& l
 
  {
   PublishGuard guard(staging);
-  if(!guard.held()||!matches_snapshot(pending,staged,name))return false;
+  if(!guard.held()||!matches_snapshot(pending,staged,name.u8string()))return false;
   if(!move_new(staged,destination))return false;
   // Keep the snapshot available for Save As. Roll back if a different
   // asset prevents the complete project from loading.
