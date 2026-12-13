@@ -86,8 +86,9 @@ public:
     if(v.phase_rate)v.phase=v.phase*output_rate/v.phase_rate;
     v.phase_rate=output_rate;
    }
+   const float master_bus=v.bus==AudioBus::Master?1.0f:bus_gain_[bus_index(AudioBus::Master)];
+   const float base=v.gain*bus_gain_[bus_index(v.bus)]*master_gain_*master_bus;
    if(v.stream){
-    const float base=v.gain*bus_gain_[bus_index(v.bus)]*master_gain_*(v.bus==AudioBus::Master?1.0f:bus_gain_[bus_index(AudioBus::Master)]);
     for(std::size_t frame=0;frame<frames;++frame){
      // Keep a partial frame across callbacks. Skip whole source frames
      // before rendering when downsampling resumed after an underrun.
@@ -116,7 +117,6 @@ public:
     if(v.active&&!v.stream_has_frame&&v.stream->finished()&&v.stream->available_frames()==0){v.active=false;v.stream=nullptr;}
     continue;
    }
-   const float base=v.gain*bus_gain_[bus_index(v.bus)]*master_gain_;
    for(std::size_t out_frame=0;out_frame<frames;++out_frame){
     const auto src=v.position;
     const auto next=src+1<v.clip.frames ? src+1 : (v.loop ? 0 : src);

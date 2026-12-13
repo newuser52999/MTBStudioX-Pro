@@ -37,5 +37,18 @@ int main(){
  if(!clips.play({pair+1,1,8000,1}).valid())return 19;
  if(!clips.mix(out.data(),5,48000,1)||clips.active_voices()!=1)return 20;
  if(!clips.mix(out.data(),2,48000,1)||out[0]!=1||out[1]!=0||clips.active_voices())return 21;
+ // A clip and a stream must pass through the same bus gains exactly once.
+ if(!clips.set_master_gain(0.5f)||!clips.set_bus_gain(AudioBus::Master,0.25f)||
+    !clips.set_bus_gain(AudioBus::Music,0.5f))return 22;
+ for(auto bus:{AudioBus::Music,AudioBus::Master}){
+  const float expected=bus==AudioBus::Master?0.125f:0.0625f;
+  if(!clips.play({pair+1,1,48000,1},bus).valid()||
+     !clips.mix(out.data(),1,48000,1)||out[0]!=expected)return 23;
+  AudioStreamBuffer stream(2,1);
+  if(stream.push(pair+1,1)!=1)return 24;
+  stream.finish();
+  if(!clips.play_stream(stream,48000,bus).valid()||
+     !clips.mix(out.data(),1,48000,1)||out[0]!=expected||clips.active_voices())return 25;
+ }
  return 0;
 }
