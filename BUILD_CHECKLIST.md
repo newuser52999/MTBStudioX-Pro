@@ -566,3 +566,13 @@ full suite still need verification after GitHub Actions billing is restored.
 - `Source/Core/windows_video_reader.hpp` exposes the next sample boundary through `Source/AppShell/windows_timeline_media_source.hpp`. `Source/AppShell/timeline_viewport.hpp` now reuses the displayed frame inside that interval, updates its drift, and avoids invalidating the visible video when a hidden still changes. Explicit seeks still refresh the picture.
 - `media_timeline_video_sync_test` previously failed at check 125. The MP4 fixture now keeps one viewport revision at 735, 768 and 799 ms and advances at 800 ms. `timeline_viewport_test` covers decoder calls, hidden stills, seeking and sources without boundary information. Both tests, image sync and drift monitoring passed portable ASan and UBSan checks.
 - The x64 LLVM-MinGW build opened, responded and closed with exit 0 under Wine. All 72 smoke tests passed. Of 168 full tests, 163 passed and five DirectX sprite tests skipped with code 77. The MSVC-only resize shader was outside this build. GitHub's native jobs for 8f2f070 failed with no recorded steps.
+
+## CI runner
+
+- [ ] GitHub refuses hosted Windows jobs (Actions billing). The three Windows
+  workflows now default to a self-hosted runner on the owner's PC
+  (`runs-on: ${{ vars.WINDOWS_RUNNER || 'self-hosted' }}`). Setup steps in
+  [WindowsNext/docs/SELF_HOSTED_RUNNER.md](WindowsNext/docs/SELF_HOSTED_RUNNER.md).
+  Set the repository variable `WINDOWS_RUNNER=windows-latest` to go back to
+  hosted runners. Done when the runner is online and smoke, fast build and
+  full suite pass on it.

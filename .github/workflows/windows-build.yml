@@ -9,7 +9,9 @@ env:
   CXXFLAGS: /MP
 jobs:
   build:
-    runs-on: windows-latest
+    # Your own Windows PC (self-hosted runner) by default. Set the repository
+    # variable WINDOWS_RUNNER to windows-latest to use GitHub's machines again.
+    runs-on: ${{ vars.WINDOWS_RUNNER || 'self-hosted' }}
     steps:
       - uses: actions/checkout@v4
       - name: Configure WindowsNext
