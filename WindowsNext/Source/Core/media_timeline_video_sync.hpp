@@ -1,6 +1,7 @@
 #pragma once
 #include "media_timeline_playback.hpp"
 #include <cstdint>
+#include <map>
 #include <unordered_map>
 
 namespace mtb::sim_make {
@@ -25,7 +26,9 @@ class MediaTimelineVideoSync {
  std::uint64_t last_seek_revision_=0;
 public:
  bool update(const MediaTimelinePlayback& playback,MediaVideoSink& sink){
-  std::unordered_map<std::uint64_t,MediaVideoCommand> desired;
+  // Present the lowest clip ID first. If it fails, closing it frees the
+  // viewport before the next overlapping clip presents its frame.
+  std::map<std::uint64_t,MediaVideoCommand> desired;
   const auto timeline_position=playback.position_ms();
   const bool discontinuity=playback.seek_revision()!=last_seek_revision_;
   if((playback.playing()||(playback.previewing()&&sink.supports_paused_preview()))){

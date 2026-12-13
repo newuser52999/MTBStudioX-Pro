@@ -14,6 +14,7 @@ mtb::RgbaImage picture(unsigned width,unsigned height,std::uint8_t tint){
 struct Source final:mtb::app::TimelineMediaSource {
  std::map<std::uint64_t,unsigned> open_videos;
  unsigned image_loads=0,frames=0,seeks=0;
+ std::uint64_t unavailable_video=0;
  bool fail_image=false,fail_open=false,fail_frame=false,fail_seek=false;
  bool load_image(std::uint64_t asset_id,mtb::RgbaImage& image)override{
   ++image_loads;
@@ -28,7 +29,7 @@ struct Source final:mtb::app::TimelineMediaSource {
  bool seek_video(std::uint64_t asset_id,std::uint64_t)override{++seeks;return !fail_seek&&open_videos.count(asset_id);}
  bool video_frame(std::uint64_t asset_id,std::uint64_t source_position_ms,mtb::RgbaImage& frame,std::uint64_t& frame_position_ms)override{
   ++frames;
-  if(fail_frame||!open_videos.count(asset_id))return false;
+  if(fail_frame||asset_id==unavailable_video||!open_videos.count(asset_id))return false;
   frame_position_ms=source_position_ms/40*40;
   frame=picture(64,48,static_cast<std::uint8_t>(asset_id));
   return true;
@@ -107,6 +108,16 @@ int main(){
  assert(!update()&&!viewport.showing_video()&&source.open_videos.empty());
  source.fail_frame=false;
  assert(update()&&viewport.showing_video());
+
+ // If the foreground decoder fails, show the other video on this same tick.
+ assert(timeline.add({11,4,3,MediaClipKind::Video,0,0,1000,""},assets));
+ assert(update()&&viewport.frame().pixels[0]==1);
+ source.unavailable_video=1;
+ clock.advance(16);
+ assert(!update()&&viewport.showing_video()&&viewport.frame().pixels[0]==3);
+ source.unavailable_video=0;
+ assert(update()&&viewport.frame().pixels[0]==1);
+ assert(timeline.remove(11)&&update());
 
  // Without a decoder, stills and the rest of the timeline keep working.
  struct Stills final:mtb::app::TimelineMediaSource {

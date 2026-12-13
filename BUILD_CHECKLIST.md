@@ -438,3 +438,11 @@ processes under Wine, including media_timeline_video_sync_test and
 hybrid_asset_pipeline_test. The x64 application cross-linked with
 LLVM-MinGW and local Windows library flags. Native Windows CI and the
 full suite still need verification after GitHub Actions billing is restored.
+
+### Codex timeline integration on Claude's f8c912d
+
+- In `Source/AppShell/timeline_audio.hpp`, failed whole-file decodes retry on seek, resume or output restart. Repeated ticks still avoid loading the same missing file. Covered by `timeline_audio_test`.
+- In `Source/Core/media_timeline_video_sync.hpp`, overlapping video clips present in priority order so the next clip can display immediately when the first decoder fails. Covered by `timeline_viewport_test`.
+- `hybrid_audio_integration_test` now prints diagnostics only on failure and keeps the fake backend alive until the engine is destroyed.
+- Local x64 Release cross-build with LLVM-MinGW and Wine 10. The app window opened, responded and closed with exit 0. All 70 smoke tests passed. Of 166 registered full tests, 161 passed and five DX12 sprite tests reported the configured skip code 77 (WARP unavailable). Windows SDK shader compilation and `dx12_resize_test` require the native MSVC build. The cross-build used local SDK header case, link flags, assertion and fixture path settings. The three portable timeline audio, viewport and video sync checks also passed under ASan and UBSan.
+- Claude handoff for the stage camera in `play_camera.hpp`. Check a jump from x=20 to 900 on a 960-wide stage with a 640-wide view. Stage clamping hides a jump longer than the cut distance. Also check a lift raising the world top coordinate from -400 to -370, where easing can briefly leave the camera outside the bounds. Keep the new finite-input guards. Native audio device changes, WARP and hardware presentation still need Windows checks.

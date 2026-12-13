@@ -11,13 +11,13 @@ class TimelineAudio {
  mtb::audio::MediaTimelineAudioPreview preview_;
  std::unordered_map<std::uint64_t,std::filesystem::path> attempted_;
  std::filesystem::path root_;
- std::unordered_set<std::uint64_t> missing_wavs_;
+ std::unordered_set<std::uint64_t> failed_assets_;
  std::uint64_t seek_revision_=0;
- // Retry unavailable recordings at transport boundaries, without dropping
+ // Retry failed streams and decodes at transport boundaries, without dropping
  // healthy streams or probing the filesystem on each timer tick.
  void retry_missing()noexcept{
-  for(auto id:missing_wavs_)attempted_.erase(id);
-  missing_wavs_.clear();
+  for(auto id:failed_assets_)attempted_.erase(id);
+  failed_assets_.clear();
  }
 public:
  explicit TimelineAudio(mtb::audio::AudioMixer& mixer):preview_(mixer){}
@@ -36,7 +36,7 @@ public:
    if(clip->kind!=mtb::sim_make::MediaClipKind::Audio)continue;
    const auto old=attempted_.find(clip->asset_id);
    if(old!=attempted_.end()&&old->second!=timeline.wav_path(clip->asset_id)){
-    preview_.reset();attempted_.clear();missing_wavs_.clear();break;
+    preview_.reset();attempted_.clear();failed_assets_.clear();break;
    }
   }
   for(const auto* clip:clips){
@@ -45,10 +45,10 @@ public:
    if(!id||attempted_.count(id))continue;
    const auto wav=timeline.wav_path(id);
    mtb::audio::DecodedWav decoded;
-   if(!wav.empty()){
-    if(!preview_.add_stream(id,wav))missing_wavs_.insert(id);
-   }
-   else if(load(id,decoded))preview_.add_asset(id,std::move(decoded));
+   const bool ready=wav.empty()
+    ? load(id,decoded)&&preview_.add_asset(id,std::move(decoded))
+    : preview_.add_stream(id,wav);
+   if(!ready)failed_assets_.insert(id);
    attempted_.emplace(id,wav);
   }
   return preview_.update(clock);
@@ -58,6 +58,6 @@ public:
  // output device change or anything else that stops the mixer's voices.
  void stop()noexcept{preview_.stop();retry_missing();}
  // Call when the project is replaced.
- void reset()noexcept{preview_.reset();attempted_.clear();missing_wavs_.clear();root_.clear();}
+ void reset()noexcept{preview_.reset();attempted_.clear();failed_assets_.clear();root_.clear();}
 };
 }

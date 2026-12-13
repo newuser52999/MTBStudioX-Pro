@@ -125,10 +125,11 @@ int main(){
 
  mtb::audio::AudioMixer mixer;
  unsigned loads=0;
- bool fail=false;
+ bool fail=false,empty=false;
  auto load=[&](std::uint64_t id,mtb::audio::DecodedWav& clip){
   ++loads;
   if(fail)return false;
+  if(empty)return true;
   assert(id==1);
   clip.format.sample_rate=48000;clip.format.channels=1;
   clip.samples.assign(48000*2,0.5f);
@@ -155,13 +156,22 @@ int main(){
   // stop() silences until the next update, as around an output device change.
   audio.stop();assert(!audible());
   assert(audio.update(timeline,clock,load)&&audible()&&loads==1);
-  // A replaced project decodes its own assets; a failed load is reported, not retried.
+  // A replaced project decodes its own assets; a failure is cached until a transport change.
   audio.reset();assert(!audible());
   fail=true;
   assert(!audio.update(timeline,clock,load)&&loads==2);
   assert(!audio.update(timeline,clock,load)&&loads==2&&!audible());
-  fail=false;audio.reset();
-  assert(audio.update(timeline,clock,load)&&loads==3&&audible());
+  fail=false;
+  assert(clock.seek(2150)&&audio.update(timeline,clock,load)&&loads==3&&audible());
+  // A decoder that returns no usable samples must also be retried on resume.
+  audio.reset();
+  empty=true;
+  assert(!audio.update(timeline,clock,load)&&loads==4&&!audible());
+  assert(!audio.update(timeline,clock,load)&&loads==4);
+  clock.pause();
+  assert(audio.update(timeline,clock,load)&&loads==4);
+  empty=false;
+  assert(clock.play()&&audio.update(timeline,clock,load)&&loads==5&&audible());
  }
  assert(!audible()); // destroying the preview releases its voices
 }
