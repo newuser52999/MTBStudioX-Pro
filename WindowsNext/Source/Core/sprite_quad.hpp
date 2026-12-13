@@ -1,6 +1,10 @@
 #pragma once
 #include "sprite_render_commands.hpp"
 #include <array>
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <vector>
 #include <limits>
 namespace mtb::sprites {
 struct Vertex {float x,y,u,v;};

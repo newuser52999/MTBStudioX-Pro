@@ -36,7 +36,8 @@ public:
      state.mana<0||state.max_mana<0||state.mana>state.max_mana||
      !std::isfinite(state.x)||!std::isfinite(state.y)||
      !std::isfinite(target_x)||!std::isfinite(target_y)||
-     state.cooldowns[i]>0||state.mana<specs_[i].mana_cost)return false;
+     !std::isfinite(state.cooldowns[i])||state.cooldowns[i]!=0||
+     !std::isfinite(state.shield_seconds)||state.shield_seconds<0||state.mana<specs_[i].mana_cost)return false;
   AbilityState next=state;
   AbilityEvent output{kind,target_x,target_y,specs_[i].power,specs_[i].duration,0};
   next.mana-=specs_[i].mana_cost;
@@ -59,8 +60,9 @@ public:
   return true;
  }
  bool advance(AbilityState& state,double dt) const {
-  if(!std::isfinite(dt)||dt<0||dt>.25||!std::isfinite(state.shield_seconds))return false;
-  for(auto& cooldown:state.cooldowns){if(!std::isfinite(cooldown)||cooldown<0)return false;cooldown=std::max(0.0,cooldown-dt);}
+  if(!std::isfinite(dt)||dt<0||dt>.25||!std::isfinite(state.shield_seconds)||state.shield_seconds<0)return false;
+  for(const auto cooldown:state.cooldowns)if(!std::isfinite(cooldown)||cooldown<0)return false;
+  for(auto& cooldown:state.cooldowns)cooldown=std::max(0.0,cooldown-dt);
   state.shield_seconds=std::max(0.0,state.shield_seconds-dt);return true;
  }
 };

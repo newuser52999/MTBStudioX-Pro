@@ -16,7 +16,9 @@ public:
  }
  bool poll(std::uint64_t& id,std::optional<Image>& image){
  if(!busy()||job_.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return false;
- id=id_;image=job_.get();id_=0;return true;
+ id=id_;id_=0;image.reset();
+ try{auto value=job_.get();if(value)image.emplace(std::move(*value));}catch(...){image.reset();}
+ return true;
  }
 };
 }

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 
 namespace mtb::audio {
 enum class AudioBus : std::uint8_t { Master, Music, Effects, Voice, Ambience, UI, Count };
@@ -13,7 +14,7 @@ struct AudioClipView {
  std::size_t frames=0;
  unsigned sample_rate=48000;
  unsigned channels=2;
- bool valid()const{return samples&&frames>0&&sample_rate>=8000&&sample_rate<=192000&&(channels==1||channels==2);}
+ bool valid()const{return samples&&frames>0&&sample_rate>=8000&&sample_rate<=192000&&(channels==1||channels==2)&&frames<=(std::numeric_limits<std::size_t>::max)()/channels;}
 };
 struct AudioVoiceHandle {std::uint16_t slot=0xffff;std::uint32_t generation=0;bool valid()const{return slot!=0xffff&&generation!=0;}};
 class AudioMixer {
@@ -74,10 +75,11 @@ public:
  // Called by the audio render thread. No heap allocation occurs in this method.
  bool mix(float* output,std::size_t frames,unsigned output_rate,unsigned output_channels){
   if(!output||frames==0||output_rate<8000||output_rate>192000||!(output_channels==1||output_channels==2))return false;
+  if(frames>(std::numeric_limits<std::size_t>::max)()/output_channels)return false;
   std::fill(output,output+frames*output_channels,0.0f);
   for(auto& v:voices_)if(v.active){
    if(v.stream){
-    const float base=v.gain*bus_gain_[bus_index(v.bus)]*master_gain_;
+    const float base=v.gain*bus_gain_[bus_index(v.bus)]*master_gain_*(v.bus==AudioBus::Master?1.0f:bus_gain_[bus_index(AudioBus::Master)]);
     const double step=double(v.stream_rate)/output_rate;
     for(std::size_t frame=0;frame<frames;++frame){
      if(!v.stream_has_frame){
@@ -104,7 +106,7 @@ public:
    for(std::size_t out_frame=0;out_frame<frames;++out_frame){
     std::size_t src=static_cast<std::size_t>(v.position);
     if(src>=v.clip.frames){if(v.loop){v.position=std::fmod(v.position,double(v.clip.frames));src=static_cast<std::size_t>(v.position);}else{v.active=false;v.clip={};break;}}
-    const std::size_t next=std::min(src+1,v.clip.frames-1);
+    const std::size_t next=(std::min)(src+1,v.clip.frames-1);
     const float frac=static_cast<float>(v.position-src);
     const float left=sample(v,src,0)+(sample(v,next,0)-sample(v,src,0))*frac;
     float right=left;
@@ -120,7 +122,7 @@ public:
    }
    if(v.active&&!v.loop&&v.position>=double(v.clip.frames)){v.active=false;v.clip={};}
   }
-  for(std::size_t i=0;i<frames*output_channels;++i)output[i]=std::max(-1.0f,std::min(1.0f,output[i]));
+  for(std::size_t i=0;i<frames*output_channels;++i)output[i]=(std::max)(-1.0f,(std::min)(1.0f,output[i]));
   return true;
  }
 };

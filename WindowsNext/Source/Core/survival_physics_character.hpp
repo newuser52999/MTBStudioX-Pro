@@ -1,6 +1,9 @@
 #pragma once
 #include "survival_character_motion.hpp"
 #include "stage_physics_bridge.hpp"
+#include "scene2d.hpp"
+#include <cmath>
+#include <cstdint>
 
 namespace mtb::survival {
 
@@ -18,6 +21,7 @@ public:
     bool attach(mtb::stage::PhysicsBridge& physics,std::uint64_t id,
                 double width,double height) {
         if(registered_||!id||!std::isfinite(width)||!std::isfinite(height)||width<=0||height<=0)return false;
+        if(!mtb::scene2d::Bounds{pose_.x,pose_.y,width,height}.valid())return false;
         if(!physics.register_character({id,pose_.x,pose_.y,0,0}))return false;
         body_id_=id;width_=width;height_=height;registered_=true;prepared_=false;return true;
     }
@@ -28,12 +32,14 @@ public:
     bool prepare(mtb::stage::PhysicsBridge& physics,const ControlPolicy& controls,
                  const CameraPolicy& camera,const ControlInput& input,double dt) {
         if(!registered_||prepared_||!std::isfinite(dt)||dt<=0||dt>0.25)return false;
+        if(!mtb::scene2d::Bounds{pose_.x,pose_.y,width_,height_}.valid())return false;
         previous_x_=pose_.x;previous_y_=pose_.y;
         CharacterPose predicted=pose_;
         if(!advance_character(controls,camera,input,dt,predicted))return false;
+        if(!mtb::scene2d::Bounds{predicted.x,predicted.y,width_,height_}.valid())return false;
         const double vx=(predicted.x-pose_.x)/dt;
         const double vy=(predicted.y-pose_.y)/dt;
-        if(!physics.set_character_velocity(body_id_,vx,vy))return false;
+        if(!std::isfinite(vx)||!std::isfinite(vy)||!physics.set_character_velocity(body_id_,vx,vy))return false;
         pose_.heading=predicted.heading;
         pose_.camera_yaw=predicted.camera_yaw;
         pose_.camera_pitch=predicted.camera_pitch;

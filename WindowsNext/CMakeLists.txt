@@ -794,3 +794,11 @@ if(WIN32 AND BUILD_TESTING)
  target_compile_features(npu_detection_test PRIVATE cxx_std_17)
  add_test(NAME npu_detection_test COMMAND npu_detection_test)
 endif()
+
+
+# Windows NPU detection API smoke verification (hardware presence is optional).
+if(WIN32 AND BUILD_TESTING)
+ add_executable(npu_detection_test Tests/npu_detection_test.cpp)
+ target_compile_features(npu_detection_test PRIVATE cxx_std_17)
+ add_test(NAME npu_detection_test COMMAND npu_detection_test)
+endif()

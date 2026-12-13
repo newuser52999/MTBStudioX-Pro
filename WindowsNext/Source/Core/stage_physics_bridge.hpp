@@ -5,17 +5,18 @@
 #include <cstdint>
 #include <algorithm>
 #include <vector>
+#include <utility>
 namespace mtb::stage {
 enum class PhysicsProvider {None,MTBX,PhysX,External};
-struct PhysicsBodyState {uint64_t object_id=0;double x=0,y=0,vx=0,vy=0;};
+struct PhysicsBodyState {std::uint64_t object_id=0;double x=0,y=0,vx=0,vy=0;};
 struct PhysicsCallbacks {
  std::function<bool()> ready;
  std::function<bool(const PhysicsBodyState&)> add_body;
- std::function<bool(uint64_t,double,double)> set_velocity;
- std::function<bool(uint64_t,double,double)> set_position;
- std::function<bool(uint64_t)> remove_body;
+ std::function<bool(std::uint64_t,double,double)> set_velocity;
+ std::function<bool(std::uint64_t,double,double)> set_position;
+ std::function<bool(std::uint64_t)> remove_body;
  std::function<bool(double)> step;
- std::function<bool(uint64_t,PhysicsBodyState&)> read_body;
+ std::function<bool(std::uint64_t,PhysicsBodyState&)> read_body;
  std::function<void()> clear;
  bool complete()const{return ready&&add_body&&set_velocity&&remove_body&&step&&read_body&&clear;}
 };
@@ -23,9 +24,9 @@ class PhysicsBridge {
  PhysicsProvider provider_=PhysicsProvider::None;
  PhysicsCallbacks callbacks_{};
  double accumulator_=0;
- std::vector<uint64_t> stage_body_ids_;
- std::vector<uint64_t> character_body_ids_;
- struct PlatformPassenger {uint64_t character_id=0,platform_id=0;};
+ std::vector<std::uint64_t> stage_body_ids_;
+ std::vector<std::uint64_t> character_body_ids_;
+ struct PlatformPassenger {std::uint64_t character_id=0,platform_id=0;};
  std::vector<PlatformPassenger> platform_passengers_;
  static constexpr double fixed_step_=1.0/60.0;
 public:
@@ -37,19 +38,20 @@ public:
  provider_=provider;callbacks_=callbacks;accumulator_=0;return true;
  }
  bool add_body(const PhysicsBodyState& body){if(provider_==PhysicsProvider::None||!body.object_id||!std::isfinite(body.x)||!std::isfinite(body.y)||!std::isfinite(body.vx)||!std::isfinite(body.vy))return false;try{return callbacks_.add_body(body);}catch(...){return false;}}
- bool set_velocity(uint64_t id,double x,double y){if(provider_==PhysicsProvider::None||!id||!std::isfinite(x)||!std::isfinite(y))return false;try{return callbacks_.set_velocity(id,x,y);}catch(...){return false;}}
+ bool set_velocity(std::uint64_t id,double x,double y){if(provider_==PhysicsProvider::None||!id||!std::isfinite(x)||!std::isfinite(y))return false;try{return callbacks_.set_velocity(id,x,y);}catch(...){return false;}}
  bool advance(double dt){if(provider_==PhysicsProvider::None||!std::isfinite(dt)||dt<0||dt>.25)return false;accumulator_+=dt;unsigned steps=0;while(accumulator_>=fixed_step_&&steps<15){try{if(!callbacks_.step(fixed_step_))return false;}catch(...){return false;}accumulator_-=fixed_step_;++steps;}return accumulator_<fixed_step_;}
- bool read(uint64_t id,PhysicsBodyState& state)const{if(provider_==PhysicsProvider::None||!id)return false;try{return callbacks_.read_body(id,state)&&state.object_id==id&&std::isfinite(state.x)&&std::isfinite(state.y)&&std::isfinite(state.vx)&&std::isfinite(state.vy);}catch(...){return false;}}
- struct CharacterContact {uint64_t object_id=0;bool grounded=false,blocked_by_door=false;double hazard_damage=0;std::vector<uint64_t> hazards;};
+ bool read(std::uint64_t id,PhysicsBodyState& state)const{if(provider_==PhysicsProvider::None||!id)return false;try{PhysicsBodyState next;if(!callbacks_.read_body(id,next)||next.object_id!=id||!std::isfinite(next.x)||!std::isfinite(next.y)||!std::isfinite(next.vx)||!std::isfinite(next.vy))return false;state=next;return true;}catch(...){return false;}}
+ struct CharacterContact {std::uint64_t object_id=0;bool grounded=false,blocked_by_door=false;double hazard_damage=0;std::vector<std::uint64_t> hazards;};
  bool register_character(const PhysicsBodyState& body){
  if(provider_==PhysicsProvider::None||!body.object_id||std::find(character_body_ids_.begin(),character_body_ids_.end(),body.object_id)!=character_body_ids_.end()||std::find(stage_body_ids_.begin(),stage_body_ids_.end(),body.object_id)!=stage_body_ids_.end())return false;
  if(!add_body(body))return false;character_body_ids_.push_back(body.object_id);return true;
  }
- bool unregister_character(uint64_t id){
+ bool unregister_character(std::uint64_t id){
  auto i=std::find(character_body_ids_.begin(),character_body_ids_.end(),id);if(i==character_body_ids_.end())return false;
- if(!callbacks_.remove_body(id))return false;character_body_ids_.erase(i);platform_passengers_.erase(std::remove_if(platform_passengers_.begin(),platform_passengers_.end(),[id](const auto& p){return p.character_id==id;}),platform_passengers_.end());return true;
+ try{if(!callbacks_.remove_body(id))return false;}catch(...){return false;}
+ character_body_ids_.erase(i);platform_passengers_.erase(std::remove_if(platform_passengers_.begin(),platform_passengers_.end(),[id](const auto& p){return p.character_id==id;}),platform_passengers_.end());return true;
  }
- bool attach_character_to_platform(const InteractiveStage& stage,uint64_t character_id,uint64_t platform_id,const scene2d::Bounds& bounds){
+ bool attach_character_to_platform(const InteractiveStage& stage,std::uint64_t character_id,std::uint64_t platform_id,const scene2d::Bounds& bounds){
  if(!callbacks_.set_position||std::find(character_body_ids_.begin(),character_body_ids_.end(),character_id)==character_body_ids_.end())return false;
  if(std::find_if(platform_passengers_.begin(),platform_passengers_.end(),[&](const auto& p){return p.character_id==character_id;})!=platform_passengers_.end())return false;
  const auto* platform=stage.find(platform_id);if(!platform||!platform->enabled||platform->kind!=ObjectKind::Platform||!bounds.valid()||bounds.width<=0||bounds.height<=0)return false;
@@ -59,7 +61,7 @@ public:
  if(!horizontal||!standing)return false;
  platform_passengers_.push_back({character_id,platform_id});return true;
  }
- bool detach_character_from_platform(uint64_t character_id){
+ bool detach_character_from_platform(std::uint64_t character_id){
  auto i=std::find_if(platform_passengers_.begin(),platform_passengers_.end(),[&](const auto& p){return p.character_id==character_id;});
  if(i==platform_passengers_.end())return false;platform_passengers_.erase(i);return true;
  }
@@ -67,7 +69,7 @@ public:
  // exact platform displacement without modifying their velocity.
  bool advance_platforms_with_passengers(InteractiveStage& stage,double dt){
  if(!callbacks_.set_position||!std::isfinite(dt)||dt<0||dt>.25)return false;
- struct Delta{uint64_t id;double x,y;};std::vector<Delta> deltas;
+ struct Delta{std::uint64_t id;double x,y;};std::vector<Delta> deltas;
  for(const auto& passenger:platform_passengers_){
  const auto* platform=stage.find(passenger.platform_id);if(!platform||!platform->enabled||platform->kind!=ObjectKind::Platform)return false;
  auto i=std::find_if(deltas.begin(),deltas.end(),[&](const auto& d){return d.id==platform->visual.id;});
@@ -83,31 +85,31 @@ public:
  }
  return true;
  }
- bool set_character_velocity(uint64_t id,double vx,double vy){
+ bool set_character_velocity(std::uint64_t id,double vx,double vy){
  if(std::find(character_body_ids_.begin(),character_body_ids_.end(),id)==character_body_ids_.end())return false;return set_velocity(id,vx,vy);
  }
- bool set_character_position(uint64_t id,double x,double y){if(!callbacks_.set_position||std::find(character_body_ids_.begin(),character_body_ids_.end(),id)==character_body_ids_.end()||!std::isfinite(x)||!std::isfinite(y))return false;try{return callbacks_.set_position(id,x,y);}catch(...){return false;}}
- bool read_character(uint64_t id,PhysicsBodyState& state)const{
+ bool set_character_position(std::uint64_t id,double x,double y){if(!callbacks_.set_position||std::find(character_body_ids_.begin(),character_body_ids_.end(),id)==character_body_ids_.end()||!std::isfinite(x)||!std::isfinite(y))return false;try{return callbacks_.set_position(id,x,y);}catch(...){return false;}}
+ bool read_character(std::uint64_t id,PhysicsBodyState& state)const{
  if(std::find(character_body_ids_.begin(),character_body_ids_.end(),id)==character_body_ids_.end())return false;return read(id,state);
  }
  // Query contacts after the selected physics provider has stepped. Character
  // bounds are supplied by the game character controller in stage coordinates.
- bool query_character_contacts(const InteractiveStage& stage,uint64_t character_id,const scene2d::Bounds& bounds,double dt,CharacterContact& result)const{
+ bool query_character_contacts(const InteractiveStage& stage,std::uint64_t character_id,const scene2d::Bounds& bounds,double dt,CharacterContact& result)const{
  if(std::find(character_body_ids_.begin(),character_body_ids_.end(),character_id)==character_body_ids_.end()||!bounds.valid()||bounds.width<=0||bounds.height<=0||!std::isfinite(dt)||dt<0||dt>.25)return false;
  CharacterContact next;next.object_id=character_id;
  for(const auto& o:stage.objects()){
  if(!o.enabled||o.carrier||!o.visual.collidable||!o.visual.bounds.intersects(bounds))continue;
- if(o.kind==ObjectKind::Platform&&bounds.y+bounds.height<=o.visual.bounds.y+std::max(1.0,o.visual.bounds.height*.25))next.grounded=true;
+ if(o.kind==ObjectKind::Platform&&bounds.y+bounds.height<=o.visual.bounds.y+(std::max)(1.0,o.visual.bounds.height*.25))next.grounded=true;
  if(o.kind==ObjectKind::Door&&!stage.door_passable(o.visual.id))next.blocked_by_door=true;
  if(o.kind==ObjectKind::Hazard){double damage=stage.hazard_damage(o.visual.id,bounds,dt);if(damage>0){next.hazards.push_back(o.visual.id);next.hazard_damage+=damage;}}
  }
  result=std::move(next);return true;
  }
- struct CharacterResolution {scene2d::Bounds bounds{};bool hit_left=false,hit_right=false,hit_ceiling=false,grounded=false;uint64_t support_platform=0;double hazard_damage=0;std::vector<uint64_t> hazards;};
+ struct CharacterResolution {scene2d::Bounds bounds{};bool hit_left=false,hit_right=false,hit_ceiling=false,grounded=false;std::uint64_t support_platform=0;double hazard_damage=0;std::vector<std::uint64_t> hazards;};
  // Axis-separated AABB response for stage geometry. The character controller
  // supplies previous and desired bounds; the selected provider remains the
  // authority for body simulation and velocity.
- bool resolve_character_motion(const InteractiveStage& stage,uint64_t character_id,const scene2d::Bounds& previous,const scene2d::Bounds& desired,double dt,CharacterResolution& result)const{
+ bool resolve_character_motion(const InteractiveStage& stage,std::uint64_t character_id,const scene2d::Bounds& previous,const scene2d::Bounds& desired,double dt,CharacterResolution& result)const{
  if(std::find(character_body_ids_.begin(),character_body_ids_.end(),character_id)==character_body_ids_.end()||!previous.valid()||!desired.valid()||previous.width<=0||previous.height<=0||desired.width<=0||desired.height<=0||!std::isfinite(dt)||dt<0||dt>.25)return false;
  CharacterResolution next;next.bounds=desired;
  const double dx=desired.x-previous.x,dy=desired.y-previous.y;
@@ -167,7 +169,7 @@ public:
  // engine runtime; this adapter does not emulate or implement MTBX itself.
  bool sync_stage(InteractiveStage& stage){
  if(provider_==PhysicsProvider::None)return false;
- std::vector<uint64_t> current;
+ std::vector<std::uint64_t> current;
  try{
  for(const auto& o:stage.objects()){
  if(!o.enabled||o.carrier||o.kind!=ObjectKind::Pickup)continue;

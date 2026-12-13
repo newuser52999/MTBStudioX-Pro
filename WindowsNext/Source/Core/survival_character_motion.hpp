@@ -1,6 +1,8 @@
 #pragma once
 #include "survival_controls.hpp"
 #include "survival_camera.hpp"
+#include <algorithm>
+#include <cmath>
 namespace mtb::survival {
 struct CharacterPose { double x=0,y=0,heading=0,camera_yaw=0,camera_pitch=0; };
 inline bool advance_character(const ControlPolicy& policy,const CameraPolicy& camera,const ControlInput& input,double seconds,CharacterPose& pose){
@@ -16,7 +18,7 @@ inline bool advance_character(const ControlPolicy& policy,const CameraPolicy& ca
  if(camera.mode()==CameraMode::Follow||camera.mode()==CameraMode::FirstPerson){
  next.camera_yaw=std::remainder(pose.camera_yaw+out.look_x*120*dt,360.0);
  next.camera_pitch=std::clamp(pose.camera_pitch+out.look_y*90*dt,-85.0,85.0);}
- if(!std::isfinite(next.x)||!std::isfinite(next.y))return false;
+ if(!std::isfinite(next.x)||!std::isfinite(next.y)||!std::isfinite(next.heading)||!std::isfinite(next.camera_yaw)||!std::isfinite(next.camera_pitch))return false;
  pose=next;return true;
 }
 }

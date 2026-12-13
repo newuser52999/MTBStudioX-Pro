@@ -1,5 +1,10 @@
 #pragma once
 #include "sprite_quad.hpp"
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <utility>
+#include <vector>
 namespace mtb::sprites {
 struct DrawRange {std::uint64_t texture_id;std::uint32_t first,count;};
 struct VertexBatch {std::vector<Vertex> vertices;std::vector<DrawRange> ranges;};
