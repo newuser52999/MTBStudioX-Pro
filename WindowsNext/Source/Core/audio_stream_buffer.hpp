@@ -15,13 +15,16 @@ class AudioStreamBuffer {
  alignas(64) std::atomic<std::uint64_t> read_{0};
  std::atomic<bool> finished_{false};
  std::atomic<std::uint64_t> underruns_{0};
- static std::size_t capacity_for(std::size_t requested){
-  std::size_t n=2;while(n<requested&&n<=((std::size_t(-1))>>1))n<<=1;return n;
+ static std::size_t capacity_for(std::size_t requested,unsigned channels){
+  if(channels<1||channels>2)return 0;
+  const auto limit=std::vector<float>{}.max_size()/channels;
+  if(limit<2||requested>limit)return 0;
+  std::size_t n=2;while(n<requested){if(n>limit/2)return 0;n<<=1;}return n;
  }
 public:
  explicit AudioStreamBuffer(std::size_t capacity_frames=16384,unsigned channels=2)
-  :samples_(capacity_for(std::max<std::size_t>(capacity_frames,2))*std::max(1u,channels),0.0f),
-   mask_(capacity_for(std::max<std::size_t>(capacity_frames,2))-1),
+  :samples_(capacity_for(capacity_frames,channels)*channels,0.0f),
+   mask_(samples_.empty()?0:samples_.size()/channels-1),
    channels_(channels>=1&&channels<=2?channels:0){}
  AudioStreamBuffer(const AudioStreamBuffer&)=delete;
  AudioStreamBuffer& operator=(const AudioStreamBuffer&)=delete;
