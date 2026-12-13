@@ -492,6 +492,12 @@ if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
+ add_executable(stage_objects_test Tests/stage_objects_test.cpp)
+ target_compile_features(stage_objects_test PRIVATE cxx_std_17)
+ add_test(NAME stage_objects_test COMMAND stage_objects_test)
+endif()
+
+if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(stage_config_test Tests/stage_config_test.cpp)
  target_compile_features(stage_config_test PRIVATE cxx_std_17)
  add_test(NAME stage_config_test COMMAND stage_config_test)
@@ -566,7 +572,7 @@ endif()
 
 # Routine verification: 41 focused checks spanning core, image, stage runtime, dialogue/subtitles, shared asset catalog, character sprite bindings, fighting roster, speech generation routing, voice playback, asset import, audio and project persistence.
 if(BUILD_TESTING AND NOT MTB_FULL_TEST_SUITE)
- foreach(test_name capabilities settings backend_registry engine_services image_budget hybrid_engine stage_background parallax_rig hybrid_asset_pipeline sim_make_asset_catalog fighting_roster_assets sprite_character_set sprite_atlas stage_config stage_package stage_zip hybrid_project_files audio_asset_importer hybrid_audio_integration voice_line_player speech_generation_service fighting_stage_runtime dialogue_track sim_make_asset_browser stage_editor_runtime_bridge sim_make_character_model_import media_playback_router media_timeline_playback audio_mixer audio_waveform media_timeline_audio_sync media_timeline_video_sync media_timeline_subtitle_sync media_timeline_image_sync media_timeline_editing media_timeline_mixer_sink character_skeleton hybrid_project_session hybrid_project_persistence character_skeleton_persistence sprite_playback character_animation_persistence sim_make_ai_policy processing_stats)
+ foreach(test_name capabilities stage_objects settings backend_registry engine_services image_budget hybrid_engine stage_background parallax_rig hybrid_asset_pipeline sim_make_asset_catalog fighting_roster_assets sprite_character_set sprite_atlas stage_config stage_package stage_zip hybrid_project_files audio_asset_importer hybrid_audio_integration voice_line_player speech_generation_service fighting_stage_runtime dialogue_track sim_make_asset_browser stage_editor_runtime_bridge sim_make_character_model_import media_playback_router media_timeline_playback audio_mixer audio_waveform media_timeline_audio_sync media_timeline_video_sync media_timeline_subtitle_sync media_timeline_image_sync media_timeline_editing media_timeline_mixer_sink character_skeleton hybrid_project_session hybrid_project_persistence character_skeleton_persistence sprite_playback character_animation_persistence sim_make_ai_policy processing_stats)
   if(test_name STREQUAL "audio_asset_importer" OR test_name STREQUAL "hybrid_audio_integration" OR test_name STREQUAL "speech_generation_service")
    add_executable(${test_name}_test Tests/${test_name}_test.cpp Source/Core/audio_optional_codec_decoder.cpp)
   else()
