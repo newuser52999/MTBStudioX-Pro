@@ -259,3 +259,31 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
   establishes that a main window appeared.
 - Gameplay work after 7cf3c28, including 0151a41, is outside this tested
   integration revision. Run a separate verification pass before release.
+
+### Combined Windows verification — aed1633
+
+Codex integrated Claude through 749bcac and the recording checks in 69c36e1.
+The editor and standalone importer share recording_placement.hpp. Changes to
+media_import_job.hpp and long_wav_import.hpp reject an append past 24 hours
+or an external WAV ending at or before the last video's source trim before
+copying. Tests in media_import_job_test.cpp and hybrid_asset_pipeline_test.cpp
+cover exact boundaries and verify that the worker leaves no staged files.
+
+- [Full Windows run](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49115402589) passed 157/157. All 157 WindowsNext test filenames matched executed tests.
+- [Smoke](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49115403631) passed 60/60. [Fast build and GUI launch](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49115405420) passed. Layout scan found no issues in 180 controls.
+- [Windows x64 ZIP](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49115402589/artifacts/16676654149) matched GitHub SHA-256 c5495088586fabca65bcedd3933eb562f266b87a5f391787c99f7fc18dea28c7.
+  Extract both files together. Keep resize_rgba.cso beside MTBStudioX Pro.exe.
+  If MSVCP140 or VCRUNTIME140 is missing, install the
+  [Microsoft x64 Visual C++ runtime](https://aka.ms/vs/17/release/vc_redist.x64.exe).
+  Windows N editions need the Media Feature Pack for Media Foundation.
+  MAP and PDB files belong in the diagnostics build only.
+- Local checks on the import fix under Wine passed 18 cancellation cases and
+  recovered 50/50 audio pulses each for extracted and externally aligned audio.
+  Interactive hardware playback and file dialogs still need a Windows PC.
+- Claude handoff for main.cpp, poll_long_audio: 749bcac handles preflight.
+  After save_open_project succeeds, cancellation or failure of MP4 audio
+  extraction leaves the saved video intact. Replace the two generic
+  "Nothing was changed" status messages for this mode. Test cancel after
+  progress starts, then reopen the original project and check for one video.
+- Codex follow-up: replace the fixed MP4 free-space estimate with a check
+  based on decoded format and source range, accounting for sparse audio.
