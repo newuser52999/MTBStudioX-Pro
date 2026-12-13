@@ -30,6 +30,11 @@ jobs:
           Start-Sleep -Seconds 3
           $app.Refresh()
           if ($app.HasExited) {
+            $diagnostic = Join-Path $env:TEMP 'MTBStudioX-startup-error.txt'
+            if (Test-Path -LiteralPath $diagnostic) {
+              Write-Host 'Application startup diagnostic:'
+              Get-Content -LiteralPath $diagnostic | Write-Host
+            }
             throw "GUI process exited during startup (exit code $($app.ExitCode))."
           }
           if ($app.MainWindowHandle -eq 0) {
