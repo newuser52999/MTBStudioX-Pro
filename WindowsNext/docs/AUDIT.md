@@ -32,6 +32,45 @@ warnings on, and the window's control rectangles were compared against each othe
   reports it; `atomic_file_test` covers a failing writer, a failing replace, a
   throwing writer, a stale temporary from an earlier crash and the backup copy.
 
+## The panel window
+
+The design calls for sixteen panels that can be shown, hidden, detached, moved
+between screens and restored on reopening. The arrangement itself now lives in
+`Source/AppShell/panel_layout.hpp`, apart from any window code: visibility,
+docking, detaching, one panel filling the window, saving and reopening, and
+bringing a panel back when the monitor it was on has gone. `panel_layout_test`
+covers all of it, including damaged files and a missing second screen.
+
+Until every panel has a window of its own, each panel is a band of the scrolling
+window (`panel_sections.hpp`): the View menu shows and hides them and closes the
+gaps, "Show all", "Hide all" and "Default layout" rearrange them, and the choice
+is saved beside the other settings and restored next time. Panels from the design
+that have no controls yet are listed but cannot be chosen. The scene panel being
+hidden also pauses the viewport's redraw.
+
+Still to build for the design: docked regions the user can resize, floating panel
+windows on a second monitor, the studio tabs along the top, and the dark theme.
+
+## The character builder
+
+`Source/Core/character_model.hpp` holds what a character is: its build (height in
+metres and twelve measures), face, morphs, the parts that are shown, rigging
+steps, levels of detail, simulation options, name and tags, with the rules that
+hold between them. `character_model_test` covers those rules, the round trip and
+damaged files.
+
+`Source/AppShell/character_window.hpp` is its window, opened by **Character
+builder** beside the character preview. The rows are built from the model's own
+lists, so a measure or option added to the model appears in the window with no
+further work. The character is saved as `Character.mtbChar` beside the project.
+
+The window also holds the shapes that move, the rigging steps and the project's
+character library: each character is a file in a `Characters` folder beside the
+project, saved under its own name, and any of them can be opened again.
+
+Still to come: the 3D preview with its front, side and back views, hair, outfit
+and material pickers, and the animation preview.
+
 ## Open: finished modules the application never reaches
 
 30 of 165 headers are not reachable from `main.cpp`. Most carry their own tests, so

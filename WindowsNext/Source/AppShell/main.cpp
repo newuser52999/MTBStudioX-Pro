@@ -6,6 +6,9 @@
 #include "../Core/input_providers.hpp"
 #include "../Core/controller_profiles.hpp"
 #include "../Core/fighting_stage_runtime.hpp"
+#include "character_window.hpp"
+#include "theme.hpp"
+#include "panel_sections.hpp"
 #include "atomic_file.hpp"
 #include "autosave.hpp"
 #include "stage_play_window.hpp"
@@ -286,6 +289,56 @@ static bool sync_project_stage(const std::filesystem::path& project_file){
 }
 // Replacing a file in place, with the write reaching the disk before the old
 // file goes.
+
+// The window's dark finish. Brushes are made once and live as long as the
+// window; buttons are drawn here because a classic button draws itself grey.
+namespace app_theme {
+inline COLORREF rgb(const mtb::app::theme::Colour& c){return RGB(c.r,c.g,c.b);}
+inline HBRUSH brush(const mtb::app::theme::Colour& c){
+ static std::vector<std::pair<COLORREF,HBRUSH>> made;
+ const auto colour=rgb(c);
+ for(const auto& item:made)if(item.first==colour)return item.second;
+ HBRUSH created=CreateSolidBrush(colour);
+ if(created)made.push_back({colour,created});
+ return created;
+}
+// Gives every push button its own drawing, leaving checkboxes to Windows so
+// they keep toggling themselves.
+inline void own_buttons(const std::vector<HWND>& buttons){
+ for(HWND button:buttons){
+  const auto style=GetWindowLongPtrW(button,GWL_STYLE);
+  const auto type=style&BS_TYPEMASK;
+  if(type!=BS_PUSHBUTTON&&type!=BS_DEFPUSHBUTTON)continue;
+  SetWindowLongPtrW(button,GWL_STYLE,(style&~BS_TYPEMASK)|BS_OWNERDRAW);
+ }
+}
+inline void draw_button(const DRAWITEMSTRUCT& item){
+ using namespace mtb::app::theme;
+ const bool enabled=(item.itemState&ODS_DISABLED)==0;
+ const auto colours=button_colours(enabled,(item.itemState&ODS_SELECTED)!=0,
+                                   false,(item.itemState&ODS_FOCUS)!=0);
+ RECT rc=item.rcItem;
+ if(HBRUSH face=brush(colours.face))FillRect(item.hDC,&rc,face);
+ if(HBRUSH edge=brush(colours.border))FrameRect(item.hDC,&rc,edge);
+ wchar_t label[256]{};
+ GetWindowTextW(item.hwndItem,label,255);
+ SetBkMode(item.hDC,TRANSPARENT);
+ SetTextColor(item.hDC,rgb(colours.label));
+ DrawTextW(item.hDC,label,-1,&rc,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+}
+// Windows 10 and later paint the title bar dark when asked; older ones ignore it.
+inline void dark_title_bar(HWND window){
+ if(HMODULE dwm=LoadLibraryW(L"dwmapi.dll")){
+  using SetAttribute=HRESULT(WINAPI*)(HWND,DWORD,LPCVOID,DWORD);
+  if(auto set=reinterpret_cast<SetAttribute>(GetProcAddress(dwm,"DwmSetWindowAttribute"))){
+   const BOOL on=TRUE;
+   if(FAILED(set(window,20,&on,sizeof(on))))set(window,19,&on,sizeof(on)); // older builds
+  }
+  FreeLibrary(dwm);
+ }
+}
+}
+
 static bool replace_file(const std::filesystem::path& temporary,const std::filesystem::path& target){
  return MoveFileExW(temporary.c_str(),target.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=0;
 }
@@ -362,6 +415,116 @@ static std::filesystem::path config_path(){
  PWSTR raw=nullptr;
  if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&raw)))return {};
  std::filesystem::path p(raw);CoTaskMemFree(raw);return p/L"MTBStudioX"/L"WindowsNext"/L"settings.txt";
+}
+// The panel manager: which of the window's panels are shown. Each panel is a
+// band of the window for now; hiding one closes its gap.
+static mtb::character::CharacterModel character_model; // the builder edits this
+static std::filesystem::path character_folder;         // where it is saved
+static mtb::app::PanelLayout panel_layout;
+static const auto panel_sections=mtb::app::window_sections();
+static std::filesystem::path panel_layout_path(){
+ const auto p=config_path();
+ return p.empty()?std::filesystem::path{}:p.parent_path()/L"panels.cfg";
+}
+// Every control as the window first laid it out, so panels can be taken out and
+// put back without the window forgetting where anything belongs.
+struct ChildPlacement { HWND window=nullptr;int x=0,y=0,width=0,height=0; };
+static std::vector<ChildPlacement> window_children;
+static void snapshot_children(HWND w){
+ window_children.clear();
+ EnumChildWindows(w,[](HWND child,LPARAM state)->BOOL{
+  auto* list=reinterpret_cast<std::vector<ChildPlacement>*>(state);
+  RECT rc{};
+  if(!GetWindowRect(child,&rc))return TRUE;
+  POINT corner{rc.left,rc.top};
+  if(!ScreenToClient(GetParent(child),&corner))return TRUE;
+  list->push_back({child,corner.x,corner.y,rc.right-rc.left,rc.bottom-rc.top});
+  return TRUE;
+ },reinterpret_cast<LPARAM>(&window_children));
+}
+// Shows the panels the manager has on, and closes the gaps left by the rest.
+static void apply_panel_layout(HWND w,int scroll_y){
+ const auto placements=mtb::app::place_sections(panel_layout,panel_sections);
+ for(const auto& child:window_children){
+  if(!IsWindow(child.window))continue;
+  const auto* section=mtb::app::section_for(placements,child.y);
+  const bool shown=!section||section->visible;
+  ShowWindow(child.window,shown?SW_SHOWNA:SW_HIDE);
+  if(shown)SetWindowPos(child.window,nullptr,child.x,child.y+(section?section->offset:0)-scroll_y,
+                        child.width,child.height,SWP_NOZORDER|SWP_NOACTIVATE);
+ }
+ RECT rc{};GetClientRect(w,&rc);
+ const int height=mtb::app::placed_height(placements,3000);
+ SCROLLINFO si{sizeof(si),SIF_RANGE|SIF_PAGE,0,height,static_cast<UINT>((std::max)(0L,rc.bottom)),0,0};
+ SetScrollInfo(w,SB_VERT,&si,TRUE);
+ InvalidateRect(w,nullptr,TRUE);
+}
+static void save_panel_layout(){
+ const auto path=panel_layout_path();
+ if(path.empty())return;
+ mtb::app::save_atomically(path,[](const std::filesystem::path& temporary){
+  std::ofstream out(temporary);
+  const bool written=panel_layout.save(out);out.close();
+  return written&&bool(out);
+ },replace_file);
+}
+// The screens as Windows reports them, so a panel remembered on a monitor that
+// has gone comes back onto one that is here.
+static std::vector<mtb::app::Screen> current_screens(){
+ std::vector<mtb::app::Screen> screens;
+ EnumDisplayMonitors(nullptr,nullptr,[](HMONITOR monitor,HDC,LPRECT,LPARAM state)->BOOL{
+  MONITORINFO info{};info.cbSize=sizeof(info);
+  if(!GetMonitorInfoW(monitor,&info))return TRUE;
+  const auto& work=info.rcWork;
+  reinterpret_cast<std::vector<mtb::app::Screen>*>(state)->push_back(
+   {{work.left,work.top,work.right-work.left,work.bottom-work.top},(info.dwFlags&MONITORINFOF_PRIMARY)!=0});
+  return TRUE;
+ },reinterpret_cast<LPARAM>(&screens));
+ return screens;
+}
+static void load_panel_layout(){
+ const auto path=panel_layout_path();
+ if(path.empty())return;
+ std::ifstream in(path);
+ if(in)mtb::app::PanelLayout::load(in,panel_layout);
+ panel_layout.fit_to_screens(current_screens());
+}
+
+// The View menu is the panel manager: every panel, whether it is on, and the
+// three arrangements. Panels that have no controls in the window yet are listed
+// but cannot be chosen.
+static constexpr UINT panel_menu_base=400;
+static constexpr UINT panel_menu_show_all=panel_menu_base+mtb::app::panel_count;
+static constexpr UINT panel_menu_hide_all=panel_menu_show_all+1;
+static constexpr UINT panel_menu_standard=panel_menu_show_all+2;
+static bool panel_has_section(mtb::app::PanelId id){
+ for(const auto& section:panel_sections)if(section.id==id)return true;
+ return false;
+}
+static void build_menu(HWND w){
+ HMENU bar=CreateMenu(),view=CreatePopupMenu();
+ if(!bar||!view){if(bar)DestroyMenu(bar);if(view)DestroyMenu(view);return;}
+ for(unsigned i=0;i<mtb::app::panel_count;++i){
+  const auto id=static_cast<mtb::app::PanelId>(i);
+  std::wstring label=mtb::app::panel_title(id);
+  if(!panel_has_section(id))label+=L"  (no panel yet)";
+  AppendMenuW(view,MF_STRING|(panel_has_section(id)?0u:MF_GRAYED),panel_menu_base+i,label.c_str());
+ }
+ AppendMenuW(view,MF_SEPARATOR,0,nullptr);
+ AppendMenuW(view,MF_STRING,panel_menu_show_all,L"Show all panels");
+ AppendMenuW(view,MF_STRING,panel_menu_hide_all,L"Hide all panels");
+ AppendMenuW(view,MF_STRING,panel_menu_standard,L"Default layout");
+ AppendMenuW(bar,MF_POPUP,reinterpret_cast<UINT_PTR>(view),L"&View");
+ if(!SetMenu(w,bar))DestroyMenu(bar);
+}
+static void refresh_menu(HWND w){
+ HMENU bar=GetMenu(w);
+ if(!bar)return;
+ for(unsigned i=0;i<mtb::app::panel_count;++i){
+  const auto id=static_cast<mtb::app::PanelId>(i);
+  CheckMenuItem(bar,panel_menu_base+i,MF_BYCOMMAND|(panel_layout.visible(id)?MF_CHECKED:MF_UNCHECKED));
+ }
+ DrawMenuBar(w);
 }
 static void record_resize(unsigned w,unsigned h,mtb::settings::Compute actual,double ms,bool ok){
  try{
@@ -537,7 +700,7 @@ static void refresh_timeline(HWND w){
 
 static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  static int scroll_y=0;
- if(m==WM_SIZE){RECT rc{};GetClientRect(w,&rc);SCROLLINFO si{sizeof(si),SIF_RANGE|SIF_PAGE|SIF_POS,0,3000,static_cast<UINT>((std::max)(0L,rc.bottom)),scroll_y,0};SetScrollInfo(w,SB_VERT,&si,TRUE);si.fMask=SIF_POS;GetScrollInfo(w,SB_VERT,&si);if(si.nPos!=scroll_y){ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;}return 0;}
+ if(m==WM_SIZE){RECT rc{};GetClientRect(w,&rc);SCROLLINFO si{sizeof(si),SIF_RANGE|SIF_PAGE|SIF_POS,0,mtb::app::placed_height(mtb::app::place_sections(panel_layout,panel_sections),3000),static_cast<UINT>((std::max)(0L,rc.bottom)),scroll_y,0};SetScrollInfo(w,SB_VERT,&si,TRUE);si.fMask=SIF_POS;GetScrollInfo(w,SB_VERT,&si);if(si.nPos!=scroll_y){ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;}return 0;}
  if(m==WM_VSCROLL&&b==0){SCROLLINFO si{sizeof(si),SIF_ALL};if(!GetScrollInfo(w,SB_VERT,&si))return 0;int pos=scroll_y;switch(LOWORD(a)){case SB_LINEUP:pos-=30;break;case SB_LINEDOWN:pos+=30;break;case SB_PAGEUP:pos-=int(si.nPage);break;case SB_PAGEDOWN:pos+=int(si.nPage);break;case SB_THUMBTRACK:case SB_THUMBPOSITION:pos=si.nTrackPos;break;case SB_TOP:pos=0;break;case SB_BOTTOM:pos=si.nMax;break;default:return 0;}si.fMask=SIF_POS;si.nPos=pos;SetScrollInfo(w,SB_VERT,&si,TRUE);GetScrollInfo(w,SB_VERT,&si);ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;return 0;}
  if(m==WM_MOUSEWHEEL){int delta=GET_WHEEL_DELTA_WPARAM(a);for(int i=0;i<std::abs(delta)/WHEEL_DELTA;++i)SendMessageW(w,WM_VSCROLL,delta>0?SB_LINEUP:SB_LINEDOWN,0);return 0;}
 
@@ -679,6 +842,21 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  input_diagnostics=CreateWindowW(L"STATIC",L"Controllers: scanning",WS_CHILD|WS_VISIBLE,20,1145,550,24,w,nullptr,nullptr,nullptr);
  SetTimer(w,3,10,nullptr);
  SetTimer(w,4,60000,nullptr);refresh_timeline(w); // one-minute project recovery checkpoint
+ // The panel manager, as it was left last time, on the screens that are here now.
+ build_menu(w);
+ snapshot_children(w);
+ {
+  std::vector<HWND> buttons;
+  for(const auto& child:window_children){
+   wchar_t name[32]{};
+   if(GetClassNameW(child.window,name,32)&&!lstrcmpiW(name,L"BUTTON"))buttons.push_back(child.window);
+  }
+  app_theme::own_buttons(buttons);
+ }
+ app_theme::dark_title_bar(w);
+ load_panel_layout();
+ apply_panel_layout(w,0);
+ refresh_menu(w);
  hardware=mtb::settings::detect_windows();
  npu_status=mtb::detect_npu();
  mtb::register_dx12(engines,dx12,hardware.dx12);
@@ -761,6 +939,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   CreateWindowW(L"BUTTON",L"Recover autosave",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,320,245,160,24,w,reinterpret_cast<HMENU>(162),nullptr,nullptr);
    CreateWindowW(L"BUTTON",L"Ray tracing status",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,410,192,190,26,w,reinterpret_cast<HMENU>(110),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Character preview",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,20,335,200,26,w,reinterpret_cast<HMENU>(112),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Character builder",WS_CHILD|WS_VISIBLE,470,335,180,26,w,reinterpret_cast<HMENU>(276),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Grid C/R/ms",WS_CHILD|WS_VISIBLE,230,335,85,26,w,nullptr,nullptr,nullptr);
  CreateWindowW(L"EDIT",L"1",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,320,335,40,26,w,reinterpret_cast<HMENU>(113),nullptr,nullptr);
  CreateWindowW(L"EDIT",L"1",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,365,335,40,26,w,reinterpret_cast<HMENU>(114),nullptr,nullptr);
@@ -1411,6 +1590,12 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_COMMAND&&LOWORD(a)>=182&&LOWORD(a)<=188&&HIWORD(a)==BN_CLICKED){
  switch(LOWORD(a)){case 182:stage_camera.x-=32;break;case 183:stage_camera.x+=32;break;case 184:stage_camera.y-=32;break;case 185:stage_camera.y+=32;break;case 186:stage_zoom=(std::min)(8.0,stage_zoom*1.25);break;case 187:stage_zoom=(std::max)(0.1,stage_zoom/1.25);break;case 188:stage_camera={};stage_zoom=1;break;}return 0;
  }
+ if(m==WM_COMMAND&&LOWORD(a)==276&&HIWORD(a)==BN_CLICKED){
+  character_folder=active_project_file.empty()?std::filesystem::path{}:active_project_file.parent_path();
+  if(!mtb::app::character_window::open(GetModuleHandleW(nullptr),character_model,character_folder))
+   MessageBoxW(w,L"The character builder could not be opened.",L"Character",MB_OK|MB_ICONWARNING);
+  return 0;
+ }
  if(m==WM_COMMAND&&LOWORD(a)==260&&HIWORD(a)==BN_CLICKED){
   // The project's own stage when it has objects, otherwise the test level.
   const auto& objects=hybrid_project_session.stage_objects();
@@ -1862,7 +2047,44 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(input_diagnostics)SetWindowTextW(input_diagnostics,status.c_str());
  return 0;
  }
+ if(m==WM_ERASEBKGND){
+  RECT rc{};GetClientRect(w,&rc);
+  if(HBRUSH back=app_theme::brush(mtb::app::theme::window))FillRect(reinterpret_cast<HDC>(a),&rc,back);
+  return 1;
+ }
+ if(m==WM_CTLCOLORSTATIC||m==WM_CTLCOLORBTN){
+  const auto dc=reinterpret_cast<HDC>(a);
+  SetBkColor(dc,app_theme::rgb(mtb::app::theme::window));
+  SetTextColor(dc,app_theme::rgb(mtb::app::theme::text));
+  return reinterpret_cast<LRESULT>(app_theme::brush(mtb::app::theme::window));
+ }
+ if(m==WM_CTLCOLOREDIT||m==WM_CTLCOLORLISTBOX){
+  const auto dc=reinterpret_cast<HDC>(a);
+  SetBkColor(dc,app_theme::rgb(mtb::app::theme::field));
+  SetTextColor(dc,app_theme::rgb(mtb::app::theme::text));
+  return reinterpret_cast<LRESULT>(app_theme::brush(mtb::app::theme::field));
+ }
+ if(m==WM_DRAWITEM){
+  const auto* item=reinterpret_cast<const DRAWITEMSTRUCT*>(b);
+  if(item&&item->CtlType==ODT_BUTTON){app_theme::draw_button(*item);return TRUE;}
+ }
+ if(m==WM_COMMAND&&b==0&&LOWORD(a)>=panel_menu_base&&LOWORD(a)<=panel_menu_standard){
+  const UINT item=LOWORD(a);
+  if(item==panel_menu_show_all)panel_layout.show_all();
+  else if(item==panel_menu_hide_all)panel_layout.hide_all();
+  else if(item==panel_menu_standard)panel_layout=mtb::app::PanelLayout::standard();
+  else{
+   const auto id=static_cast<mtb::app::PanelId>(item-panel_menu_base);
+   panel_layout.set_visible(id,!panel_layout.visible(id));
+  }
+  scroll_y=0;SetScrollPos(w,SB_VERT,0,TRUE);
+  apply_panel_layout(w,scroll_y);
+  refresh_menu(w);
+  save_panel_layout();
+  return 0;
+ }
  if(m==WM_TIMER&&a==1){
+  if(viewport_window&&!IsWindowVisible(viewport_window))return 0; // the scene panel is hidden
   if(resizing){character_tick=std::chrono::steady_clock::now();return 0;}
   if(IsIconic(w)){character_tick=std::chrono::steady_clock::now();frames=0;fps=0;sample_start=std::chrono::steady_clock::now();cpu_monitor.reset();return 0;}
   auto start=std::chrono::steady_clock::now();
