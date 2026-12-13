@@ -37,6 +37,7 @@ public:
   if(!std::isfinite(seconds)||seconds<0||seconds>.25||!std::isfinite(elapsed_+seconds))return false;
   const double next_elapsed=elapsed_+seconds;
   auto next_lines=lines_;
+  TransportWorld next_world=world;
   std::uint64_t next_id=next_vehicle_id_;
   for(auto& line:next_lines) {
    if(!line.enabled)continue;
@@ -45,12 +46,12 @@ public:
     if(++dispatched>16||next_id==UINT64_MAX)return false;
     std::vector<std::uint64_t> route;
     if(!world.find_route(line.start_node,line.destination_node,route))return false;
-    if(!world.add_vehicle(next_id++,route,line.max_speed,line.passenger_capacity,0))return false;
+    if(!next_world.add_vehicle(next_id++,route,line.max_speed,line.passenger_capacity,0))return false;
     line.next_departure+=line.departure_interval;
     if(!std::isfinite(line.next_departure))return false;
    }
   }
-  lines_=std::move(next_lines);next_vehicle_id_=next_id;elapsed_=next_elapsed;return true;
+  world=std::move(next_world);lines_=std::move(next_lines);next_vehicle_id_=next_id;elapsed_=next_elapsed;return true;
  }
 };
 } // namespace mtb::transport
