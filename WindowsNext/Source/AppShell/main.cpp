@@ -10,6 +10,7 @@
 #include "theme.hpp"
 #include "panel_sections.hpp"
 #include "media_import_job.hpp"
+#include "timeline_edit.hpp"
 #include "long_wav_import.hpp"
 #include "atomic_file.hpp"
 #include "autosave.hpp"
@@ -427,7 +428,7 @@ static mtb::app::ImportJob media_import;
 static mtb::app::LongAudioMode media_import_mode=mtb::app::LongAudioMode::AppendRecording;
 static std::filesystem::path open_without_dialog; // a project the Open handler should load directly
 static std::filesystem::path character_folder;         // where it is saved
-static constexpr int window_full_height=3060; // the scrolling window with every panel shown
+static constexpr int window_full_height=3220; // the scrolling window with every panel shown
 static mtb::app::PanelLayout panel_layout;
 static const auto panel_sections=mtb::app::window_sections();
 static std::filesystem::path panel_layout_path(){
@@ -822,6 +823,35 @@ static void refresh_timeline(HWND w){
   if(captions.size()>4096)break;
  }
  SetDlgItemTextW(w,256,captions.c_str());
+ // The scrub bar tracks the playhead.
+ if(const auto bar=GetDlgItem(w,288)){
+  const auto length=clock.duration_ms();
+  SetScrollRange(bar,SB_CTL,0,length>0x7fffffffull?0x7fffffff:static_cast<int>(length),FALSE);
+  SetScrollPos(bar,SB_CTL,static_cast<int>((std::min)(clock.position_ms(),std::uint64_t(0x7fffffff))),TRUE);
+ }
+ // The clip list is rebuilt only when the clips change, keeping the selection.
+ static std::uint64_t shown_signature=~0ull;
+ std::uint64_t signature=14695981039346656037ull;
+ const auto& clips=hybrid_project_session.media_timeline().clips();
+ for(const auto& clip:clips)for(auto part:{clip.id,clip.start_ms,clip.duration_ms,clip.source_in_ms}){signature^=part;signature*=1099511628211ull;}
+ signature^=clips.size();
+ if(signature==shown_signature)return;
+ shown_signature=signature;
+ const auto list=GetDlgItem(w,282);
+ if(!list)return;
+ const auto selected=SendMessageW(list,LB_GETCURSEL,0,0);
+ const auto keep=selected==LB_ERR?LB_ERR:SendMessageW(list,LB_GETITEMDATA,static_cast<WPARAM>(selected),0);
+ SendMessageW(list,WM_SETREDRAW,FALSE,0);
+ SendMessageW(list,LB_RESETCONTENT,0,0);
+ for(const auto& clip:clips){
+  const auto text=mtb::app::timeline_edit::describe(clip);
+  const auto index=SendMessageW(list,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(text.c_str()));
+  if(index<0)continue;
+  SendMessageW(list,LB_SETITEMDATA,static_cast<WPARAM>(index),static_cast<LPARAM>(clip.id));
+  if(keep!=LB_ERR&&static_cast<std::uint64_t>(keep)==clip.id)SendMessageW(list,LB_SETCURSEL,static_cast<WPARAM>(index),0);
+ }
+ SendMessageW(list,WM_SETREDRAW,TRUE,0);
+ InvalidateRect(list,nullptr,TRUE);
 }
 
 static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
@@ -850,28 +880,35 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Append long recording",WS_CHILD|WS_VISIBLE,398,2530,162,24,w,reinterpret_cast<HMENU>(279),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Long recordings stream from disk; there is no size limit beyond the WAV format's own.",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,2560,420,24,w,reinterpret_cast<HMENU>(280),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Cancel import",WS_CHILD|WS_VISIBLE|WS_DISABLED,450,2558,110,24,w,reinterpret_cast<HMENU>(281),nullptr,nullptr);
- CreateWindowW(L"STATIC",L"Stage layers in this project",WS_CHILD|WS_VISIBLE,20,2595,540,22,w,nullptr,nullptr,nullptr);
- CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|WS_HSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,2620,540,90,w,reinterpret_cast<HMENU>(270),nullptr,nullptr);
- CreateWindowW(L"STATIC",L"Stage objects: kind, x, y, width, height",WS_CHILD|WS_VISIBLE,20,2720,540,22,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"SCROLLBAR",L"",WS_CHILD|WS_VISIBLE|SBS_HORZ,20,2590,540,18,w,reinterpret_cast<HMENU>(288),nullptr,nullptr);
+ CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,2614,540,92,w,reinterpret_cast<HMENU>(282),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Split here",WS_CHILD|WS_VISIBLE,20,2712,100,24,w,reinterpret_cast<HMENU>(283),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Move here",WS_CHILD|WS_VISIBLE,125,2712,100,24,w,reinterpret_cast<HMENU>(284),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Trim start",WS_CHILD|WS_VISIBLE,230,2712,105,24,w,reinterpret_cast<HMENU>(285),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Trim end",WS_CHILD|WS_VISIBLE,340,2712,100,24,w,reinterpret_cast<HMENU>(286),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Remove clip",WS_CHILD|WS_VISIBLE,445,2712,115,24,w,reinterpret_cast<HMENU>(287),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Stage layers in this project",WS_CHILD|WS_VISIBLE,20,2755,540,22,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|WS_HSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,2780,540,90,w,reinterpret_cast<HMENU>(270),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Stage objects: kind, x, y, width, height",WS_CHILD|WS_VISIBLE,20,2880,540,22,w,nullptr,nullptr,nullptr);
  {
-  const auto kinds=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,2745,120,220,w,reinterpret_cast<HMENU>(261),nullptr,nullptr);
+  const auto kinds=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,2905,120,220,w,reinterpret_cast<HMENU>(261),nullptr,nullptr);
   for(auto label:{L"Ground",L"Pickup",L"Breakable",L"Platform",L"Door",L"Hazard"})SendMessageW(kinds,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
   SendMessageW(kinds,CB_SETCURSEL,0,0);
  }
- CreateWindowW(L"EDIT",L"0",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP,150,2745,90,24,w,reinterpret_cast<HMENU>(262),nullptr,nullptr);
- CreateWindowW(L"EDIT",L"300",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP,250,2745,90,24,w,reinterpret_cast<HMENU>(263),nullptr,nullptr);
- CreateWindowW(L"EDIT",L"200",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,350,2745,90,24,w,reinterpret_cast<HMENU>(264),nullptr,nullptr);
- CreateWindowW(L"EDIT",L"40",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,450,2745,90,24,w,reinterpret_cast<HMENU>(265),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Add object",WS_CHILD|WS_VISIBLE,20,2775,170,24,w,reinterpret_cast<HMENU>(266),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Remove selected",WS_CHILD|WS_VISIBLE,200,2775,170,24,w,reinterpret_cast<HMENU>(267),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Add start point",WS_CHILD|WS_VISIBLE,380,2775,180,24,w,reinterpret_cast<HMENU>(268),nullptr,nullptr);
- CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,20,2910,90,24,w,reinterpret_cast<HMENU>(273),nullptr,nullptr);
- CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,120,2914,260,22,w,reinterpret_cast<HMENU>(274),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Save changes to selected",WS_CHILD|WS_VISIBLE,20,2940,220,24,w,reinterpret_cast<HMENU>(271),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Clear whole stage",WS_CHILD|WS_VISIBLE,250,2940,180,24,w,reinterpret_cast<HMENU>(272),nullptr,nullptr);
- CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,2975,540,40,w,reinterpret_cast<HMENU>(275),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"0",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP,150,2905,90,24,w,reinterpret_cast<HMENU>(262),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"300",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP,250,2905,90,24,w,reinterpret_cast<HMENU>(263),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"200",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,350,2905,90,24,w,reinterpret_cast<HMENU>(264),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"40",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,450,2905,90,24,w,reinterpret_cast<HMENU>(265),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Add object",WS_CHILD|WS_VISIBLE,20,2935,170,24,w,reinterpret_cast<HMENU>(266),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Remove selected",WS_CHILD|WS_VISIBLE,200,2935,170,24,w,reinterpret_cast<HMENU>(267),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Add start point",WS_CHILD|WS_VISIBLE,380,2935,180,24,w,reinterpret_cast<HMENU>(268),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,20,3070,90,24,w,reinterpret_cast<HMENU>(273),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,120,3074,260,22,w,reinterpret_cast<HMENU>(274),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Save changes to selected",WS_CHILD|WS_VISIBLE,20,3100,220,24,w,reinterpret_cast<HMENU>(271),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Clear whole stage",WS_CHILD|WS_VISIBLE,250,3100,180,24,w,reinterpret_cast<HMENU>(272),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,3135,540,40,w,reinterpret_cast<HMENU>(275),nullptr,nullptr);
  refresh_object_detail_label(w);
- CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|WS_HSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,2805,540,100,w,reinterpret_cast<HMENU>(269),nullptr,nullptr);
+ CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|WS_HSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,2965,540,100,w,reinterpret_cast<HMENU>(269),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Shared project asset browser",WS_CHILD|WS_VISIBLE,20,1880,550,22,w,nullptr,nullptr,nullptr);
  CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,20,1905,195,24,w,reinterpret_cast<HMENU>(230),nullptr,nullptr);
  HWND asset_kind_filter=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,225,1905,120,220,w,reinterpret_cast<HMENU>(240),nullptr,nullptr);
@@ -2079,6 +2116,53 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   return 0;
  }
  if(m==WM_TIMER&&a==7){poll_long_audio(w);return 0;}
+ if(m==WM_HSCROLL&&b&&reinterpret_cast<HWND>(b)==GetDlgItem(w,288)){
+  auto& clock=hybrid_project_session.media_playback();
+  const auto bar=reinterpret_cast<HWND>(b);
+  SCROLLINFO info{};info.cbSize=sizeof(info);info.fMask=SIF_ALL;
+  if(!GetScrollInfo(bar,SB_CTL,&info))return 0;
+  long long position=info.nPos;
+  const long long step=(std::max)(1LL,static_cast<long long>(info.nMax)/50);
+  switch(LOWORD(a)){
+   case SB_LINELEFT:position-=1000;break;case SB_LINERIGHT:position+=1000;break;
+   case SB_PAGELEFT:position-=step;break;case SB_PAGERIGHT:position+=step;break;
+   case SB_THUMBTRACK:case SB_THUMBPOSITION:position=info.nTrackPos;break;
+   case SB_LEFT:position=0;break;case SB_RIGHT:position=info.nMax;break;
+   default:return 0;
+  }
+  position=(std::max)(0LL,(std::min)(position,static_cast<long long>(info.nMax)));
+  if(clock.duration_ms()&&clock.seek(static_cast<std::uint64_t>(position))){
+   timeline_tick=GetTickCount64();
+   refresh_timeline(w);update_timeline_media();
+  }
+  return 0;
+ }
+ if(m==WM_COMMAND&&HIWORD(a)==BN_CLICKED&&LOWORD(a)>=283&&LOWORD(a)<=287){
+  using mtb::app::timeline_edit::Edit;
+  const Edit edits[]={Edit::Split,Edit::MoveHere,Edit::TrimStart,Edit::TrimEnd,Edit::Remove};
+  const auto edit=edits[LOWORD(a)-283];
+  const auto list=GetDlgItem(w,282);
+  const auto index=list?SendMessageW(list,LB_GETCURSEL,0,0):LB_ERR;
+  const auto id=index==LB_ERR?0:SendMessageW(list,LB_GETITEMDATA,static_cast<WPARAM>(index),0);
+  auto& clock=hybrid_project_session.media_playback();
+  // Edits are made with the timeline paused, then the sound starts again from
+  // the edited clips.
+  const bool was_playing=clock.playing();
+  if(was_playing)clock.pause();
+  std::wstring why;
+  if(!mtb::app::timeline_edit::apply(hybrid_project_session,edit,id==LB_ERR?0:static_cast<std::uint64_t>(id),clock.position_ms(),why)){
+   SetDlgItemTextW(w,255,why.c_str());
+   if(was_playing)clock.play();
+   return 0;
+  }
+  timeline_audio.stop();
+  if(clock.position_ms()>clock.duration_ms())clock.stop();
+  else if(was_playing)clock.play();
+  refresh_timeline(w);update_timeline_media();
+  const auto done=std::wstring(mtb::app::timeline_edit::edit_name(edit))+L" done. Save the project to keep it.";
+  SetDlgItemTextW(w,255,done.c_str());
+  return 0;
+ }
  if(m==WM_COMMAND&&LOWORD(a)==259&&HIWORD(a)==BN_CLICKED){
   if(active_project_file.empty()||!hybrid_project_session.open()||hybrid_engine.asset_imports().busy()){
    SetDlgItemTextW(w,255,L"Save the project and finish other imports first.");return 0;
