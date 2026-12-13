@@ -267,10 +267,10 @@ inline void tick(HWND window){
     const auto now=std::chrono::steady_clock::now();
     const double seconds=std::chrono::duration<double>(now-last_tick).count();
     last_tick=now;
-    mtb::play_input::PlatformerFrame frame;
-    if(GetForegroundWindow()==window)frame=mtb::play_input::platformer(key,gamepads.read(0));
-    const auto& input=frame.input;
-    const bool restart=frame.restart;
+    mtb::play_input::PlatformerFrame input_frame;
+    if(GetForegroundWindow()==window)input_frame=mtb::play_input::platformer(key,gamepads.read(0));
+    const auto& input=input_frame.input;
+    const bool restart=input_frame.restart;
     const bool restarting=restart&&!restart_held;
     if(restarting&&!game.restart())return;
     restart_held=restart;
