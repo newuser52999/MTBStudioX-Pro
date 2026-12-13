@@ -124,6 +124,7 @@ public:
         std::unordered_map<std::uint64_t,std::vector<std::pair<std::uint64_t,double>>> graph;
         for (const auto& link:roads_) {
             const double cost=link.length/link.speed_limit;
+            if (!std::isfinite(cost)) continue;
             graph[link.from].push_back({link.to,cost});
             if (link.bidirectional) graph[link.to].push_back({link.from,cost});
         }
@@ -142,6 +143,7 @@ public:
             if (adjacent==graph.end()) continue;
             for (const auto& edge:adjacent->second) {
                 const double candidate=current.first+edge.second;
+                if (!std::isfinite(candidate)) continue;
                 const auto old=distance.find(edge.first);
                 if (old==distance.end() || candidate<old->second) {
                     distance[edge.first]=candidate;
@@ -199,8 +201,8 @@ public:
                 vehicle.segment_distance+=travel;
                 remaining_time-=travel/speed;
                 const double ratio=std::clamp(vehicle.segment_distance/link->length,0.0,1.0);
-                vehicle.x=from->x+(to->x-from->x)*ratio;
-                vehicle.y=from->y+(to->y-from->y)*ratio;
+                vehicle.x=from->x*(1.0-ratio)+to->x*ratio;
+                vehicle.y=from->y*(1.0-ratio)+to->y*ratio;
                 if (vehicle.segment_distance>=link->length) {
                     ++vehicle.segment;
                     vehicle.segment_distance=0;
