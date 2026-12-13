@@ -117,8 +117,8 @@ int main(){
   return !loaded&&kept.name()==L"Kept";
  };
  assert(refuses(""));
- assert(refuses("MTB_CHARACTER_9 13 11 7 13 7 5 4 0\n"));
- assert(refuses("MTB_CHARACTER_1 2 11 7 13 7 5 4 0\n"));
+ assert(refuses("MTB_CHARACTER_9 13 11 7 13 7 5 4 0 8\n"));
+ assert(refuses("MTB_CHARACTER_1 2 11 7 13 7 5 4 0 8\n"));
  {
   auto text=out.str();
   text.resize(text.size()/3);
@@ -131,7 +131,7 @@ int main(){
   assert(odd.save(saved));
   auto text=saved.str();
   const auto head=text.find('\n');
-  assert(refuses(std::string("MTB_CHARACTER_1 13 11 7 13 7 5 4 99")+text.substr(head)));
+  assert(refuses(std::string("MTB_CHARACTER_1 13 11 7 13 7 5 4 99 8")+text.substr(head)));
   const auto numbers=text.find('\n',text.find('\n',head+1)+1);
   (void)numbers;
  }
@@ -145,6 +145,38 @@ int main(){
   assert(last!=std::string::npos);
   text.replace(last,8,"0 1 1 1 ");
   assert(refuses(text));
+ }
+
+ // Clothing: a full-body outfit and separate upper and lower pieces never sit
+ // on the character together, and each piece keeps its own material.
+ {
+  CharacterModel dressed;
+  assert(dressed.wear(Slot::Upper,L"Leather vest",Material::Leather));
+  assert(dressed.wear(Slot::Lower,L"Travel trousers",Material::Fabric));
+  assert(dressed.wear(Slot::FullBody,L"Plate armour",Material::Armour));
+  assert(dressed.worn(Slot::Upper).piece.empty()&&dressed.worn(Slot::Lower).piece.empty());
+  assert(dressed.worn(Slot::FullBody).material==Material::Armour);
+  assert(dressed.wear(Slot::Upper,L"Linen shirt",Material::Cloth));
+  assert(dressed.worn(Slot::FullBody).piece.empty()&&dressed.worn(Slot::Upper).piece==L"Linen shirt");
+  // Gloves and a cape do not disturb anything else.
+  assert(dressed.wear(Slot::Cape,L"Red cape",Material::Fabric)&&dressed.wear(Slot::Gloves,L"Gauntlets",Material::Metal));
+  assert(dressed.worn(Slot::Upper).piece==L"Linen shirt");
+  assert(dressed.take_off(Slot::Cape)&&dressed.worn(Slot::Cape).piece.empty());
+  assert(!dressed.wear(Slot::Count,L"x",Material::Cloth)&&!dressed.wear(Slot::Cape,L"x",Material::Count));
+  assert(!dressed.wear(Slot::Cape,L"two\nlines",Material::Cloth));
+  for(unsigned i=0;i<slot_count;++i)assert(std::wstring(slot_name(static_cast<Slot>(i))).size()>2);
+  for(unsigned i=0;i<material_count;++i)assert(std::wstring(material_name(static_cast<Material>(i))).size()>2);
+  dressed.set_hair_colour({200,40,30});
+  assert(dressed.wear(Slot::Hair,L"Long braid",Material::Hair));
+  // All of it survives a save.
+  std::ostringstream saved;
+  assert(dressed.save(saved));
+  CharacterModel back;
+  std::istringstream read(saved.str());
+  assert(CharacterModel::load(read,back));
+  assert(back.worn(Slot::Upper).piece==L"Linen shirt"&&back.worn(Slot::Gloves).material==Material::Metal);
+  assert(back.worn(Slot::Hair).piece==L"Long braid"&&back.hair_colour().r==200&&back.hair_colour().b==30);
+  assert(back.worn(Slot::Cape).piece.empty());
  }
 
  // Starting over gives a whole character again.
