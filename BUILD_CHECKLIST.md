@@ -286,6 +286,19 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
     (tank and modern), get caught once, heal at the cellar door, escape.
   - [ ] Hardware: in the platformer test level, shield (K / LB) against a
     hazard, heal (L / RB), and fall off to see the respawn fade.
+  Platformer heal at full health (Claude, after 063ab38): in
+  `Source/Core/stage_play.hpp`, a heal pressed at full health is now dropped
+  without casting (before, it spent 20 mana and started the 6 s heal cooldown
+  while restoring nothing, so a player who tapped heal early could not heal
+  when actually hurt). The press is not kept for later; the shield is
+  unchanged. New `stage_play_heal_test` (CMake and smoke) covers the test
+  level and a project stage, a held and repeated press, the shield still
+  casting, and a heal working once hurt; it fails on the old header (check 2:
+  mana 80, cooldown 6). It, stage_play, stage_play_recovery and
+  physics_character_cancel passed under address and undefined behavior
+  sanitizers, plus a Linux CMake Release ctest.
+  - [ ] Hardware: in the platformer, press heal (L / RB) at full health and
+    confirm the mana bar does not drop; then get hurt and heal.
   Play window input: both play windows now map keyboard and Xbox pad through
   `Source/Core/play_input_map.hpp` (no `<windows.h>`), so the mapping is tested
   on any platform. Changes: the d-pad now moves the player in Survival Horror

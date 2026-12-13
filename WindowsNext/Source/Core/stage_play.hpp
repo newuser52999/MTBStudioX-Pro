@@ -284,6 +284,9 @@ private:
         }
         if(heal_pending_){
             heal_pending_=false;
+            // At full health a heal would restore nothing, so it keeps its mana
+            // and cooldown for when the player is actually hurt.
+            if(health_.current()>=health_.maximum())return true;
             // The ability system keeps its own copy of health; the stage's is the one that counts.
             ability_.health=(std::min)(ability_.max_health,(std::max)(0.0,health_.current()));
             const double before=ability_.health;
