@@ -251,7 +251,7 @@ static void refresh_calibration(HWND w){
  SetDlgItemInt(w,138,static_cast<UINT>(controller_profiles[p].mapping.trigger_threshold*100+0.5),FALSE);
  CheckDlgButton(w,139,controller_profiles[p].mapping.invert_y?BST_CHECKED:BST_UNCHECKED);
 }
-static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
+static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  static int scroll_y=0;
  if(m==WM_SIZE){RECT rc{};GetClientRect(w,&rc);SCROLLINFO si{sizeof(si),SIF_RANGE|SIF_PAGE|SIF_POS,0,1720,static_cast<UINT>((std::max)(0L,rc.bottom)),scroll_y,0};SetScrollInfo(w,SB_VERT,&si,TRUE);si.fMask=SIF_POS;GetScrollInfo(w,SB_VERT,&si);if(si.nPos!=scroll_y){ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;}return 0;}
  if(m==WM_VSCROLL&&b==0){SCROLLINFO si{sizeof(si),SIF_ALL};if(!GetScrollInfo(w,SB_VERT,&si))return 0;int pos=scroll_y;switch(LOWORD(a)){case SB_LINEUP:pos-=30;break;case SB_LINEDOWN:pos+=30;break;case SB_PAGEUP:pos-=int(si.nPage);break;case SB_PAGEDOWN:pos+=int(si.nPage);break;case SB_THUMBTRACK:case SB_THUMBPOSITION:pos=si.nTrackPos;break;case SB_TOP:pos=0;break;case SB_BOTTOM:pos=si.nMax;break;default:return 0;}si.fMask=SIF_POS;si.nPos=pos;SetScrollInfo(w,SB_VERT,&si,TRUE);GetScrollInfo(w,SB_VERT,&si);ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;return 0;}
@@ -1215,6 +1215,36 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b){
  try {auto p=config_path();if(!p.empty()){std::filesystem::create_directories(p.parent_path());auto tmp=p;tmp+=L".tmp";std::ofstream out(tmp);bool ok=mtb::settings::save(out,preferences);out.close();if(ok&&out)MoveFileExW(tmp.c_str(),p.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);}}catch(...){}
  PostQuitMessage(0);return 0;}return DefWindowProcW(w,m,a,b);
 }
+static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b) noexcept {
+ try {
+  return proc_impl(w,m,a,b);
+ } catch(const std::exception& e) {
+  OutputDebugStringA("MTBStudioX Pro window callback exception: ");
+  OutputDebugStringA(e.what());
+  OutputDebugStringA("\n");
+  try {
+   auto path=std::filesystem::temp_directory_path()/L"MTBStudioX-startup-error.txt";
+   std::ofstream log(path,std::ios::app);
+   log<<"window-message="<<m<<" exception="<<e.what()<<"\n";
+  } catch(...) {}
+  if(m==WM_CREATE)return -1;
+  MessageBoxW(w,L"An internal error occurred in the MTBStudioX Pro window callback. A diagnostic was saved in the temporary folder.",L"MTBStudioX Pro",MB_OK|MB_ICONERROR);
+  PostQuitMessage(1);
+  return 0;
+ } catch(...) {
+  OutputDebugStringA("MTBStudioX Pro window callback: unknown exception\n");
+  try {
+   auto path=std::filesystem::temp_directory_path()/L"MTBStudioX-startup-error.txt";
+   std::ofstream log(path,std::ios::app);
+   log<<"window-message="<<m<<" unknown exception\n";
+  } catch(...) {}
+  if(m==WM_CREATE)return -1;
+  MessageBoxW(w,L"An unknown internal error occurred in MTBStudioX Pro. A diagnostic was saved in the temporary folder.",L"MTBStudioX Pro",MB_OK|MB_ICONERROR);
+  PostQuitMessage(1);
+  return 0;
+ }
+}
+
 int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR,int show){
  const HRESULT com_init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
  if(FAILED(com_init)&&com_init!=RPC_E_CHANGED_MODE)return 1;
