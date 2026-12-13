@@ -1,6 +1,8 @@
 # MTBStudioX Pro • Audio and video import
 
-Use the Windows x64 helper with the streaming build on
+The Windows editor includes **Import MP4 with audio**, **Sync external WAV to video** and **Append long recording**. These save the editor project before processing its audio. The MP4 command adds the video to that saved project first. Cancelling audio processing stops the new audio copy and leaves the saved video in place.
+
+Alternatively use the standalone Windows x64 helper with the streaming build on
 `codex/windows-integrated`. It creates a new project and a WAV beside
 your original. Existing audio stays in the mix. Use the original project
 for another attempt to avoid doubling a soundtrack.
@@ -51,8 +53,9 @@ limits and input formats if the import fails.
   No RF64 or compressed WAV. The timeline must fit 24 hours.
 * During playback, each active WAV clip has a queue of 16,384 to 65,536
   frames. Hashing on open or save still takes time.
-* This helper works outside the editor. The built-in picker still has
-  its original limits. The editor's MP4 import alone adds pictures only.
+* The standalone helper works outside the editor. The original picture-only
+  MP4 command remains available. Use the dedicated long recording control
+  instead of the general asset picker for large WAV files.
 
 ## Build from source
 

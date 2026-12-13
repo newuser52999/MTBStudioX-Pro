@@ -1,5 +1,6 @@
 #pragma once
 #include "hybrid_project_persistence.hpp"
+#include "project_snapshot_names.hpp"
 #include <filesystem>
 #include <fstream>
 #include <memory>
@@ -33,10 +34,10 @@ inline bool identical_files(const std::filesystem::path& left,const std::filesys
 // Keep damaged primaries and unpublished writes outside the backup chain. Never replace
 // a previous damaged copy and never remove the original on a copy error.
 inline bool preserve_snapshot(const std::filesystem::path& path,bool interrupted=false){
- for(unsigned i=1;i<=20;++i){
+ for(unsigned i=1;i<=preserved_slots;++i){
   std::error_code ec;
   auto copy=path;
-  if(interrupted)copy+=".interrupted."+std::to_string(i)+".mtbx";
+  if(interrupted)copy=interrupted_path(path,i);
   else copy+=".damaged."+std::to_string(i);
   if(interrupted&&std::filesystem::is_regular_file(copy,ec)&&identical_files(path,copy))return true;
   ec.clear();

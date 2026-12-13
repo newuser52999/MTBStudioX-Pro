@@ -534,17 +534,28 @@ inline std::vector<std::filesystem::path> collect_project_recovery_candidates(
     const std::filesystem::path& primary,unsigned max_backups=3,bool include_autosave=true) {
  std::vector<std::filesystem::path> candidates;
  if(primary.empty()||max_backups>20)return candidates;
+ // Keep the existing primary/backup preference. Add complete interrupted
+ // writes as fallbacks within their respective autosave or manual chain.
+ auto add_interrupted=[&](const auto& path){
+  project_file_detail::visit_interrupted(path,[&](const auto& copy){
+   std::error_code ec;
+   if(std::filesystem::is_regular_file(std::filesystem::symlink_status(copy,ec))&&!ec)
+    candidates.push_back(copy);
+  });
+ };
  if(include_autosave){
   const auto autosave=project_file_detail::suffixed_path(primary,".autosave.mtbx");
   candidates.push_back(autosave);
   for(unsigned i=1;i<=max_backups;++i){
    candidates.push_back(project_file_detail::suffixed_path(autosave,".bak"+std::to_string(i)));
   }
+  add_interrupted(autosave);
  }
  candidates.push_back(primary);
  for(unsigned i=1;i<=max_backups;++i){
   candidates.push_back(project_file_detail::suffixed_path(primary,".bak"+std::to_string(i)));
  }
+ add_interrupted(primary);
  return candidates;
 }
 

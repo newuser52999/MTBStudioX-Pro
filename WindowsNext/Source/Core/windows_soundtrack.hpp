@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 
 #ifdef _MSC_VER
 #pragma comment(lib,"mfplat.lib")
@@ -23,7 +24,8 @@ namespace mtb::media {
 // and negative pre-roll. Never collect the entire soundtrack in memory.
 inline bool extract_soundtrack(const std::filesystem::path& movie,
                                const std::filesystem::path& staging_wav,
-                               std::uint64_t end_ms){
+                               std::uint64_t end_ms,
+                               const std::function<bool(double)>& progress={}){
  using Microsoft::WRL::ComPtr;
  if(!end_ms||end_ms>86400000||!movie.is_absolute()||!staging_wav.is_absolute())return false;
  if(FAILED(MFStartup(MF_VERSION)))return false;
@@ -102,6 +104,9 @@ inline bool extract_soundtrack(const std::filesystem::path& movie,
     empty=0;
    }
   }
+  // Report only after releasing the sample buffer. Stop at a packet
+  // boundary so cancellation does not have to wait for the full movie.
+  if(progress&&!progress(double(written)/double(limit)))return false;
   if(flags&MF_SOURCE_READERF_ENDOFSTREAM){eof=true;break;}
   if(++empty>1024)return false;
  }

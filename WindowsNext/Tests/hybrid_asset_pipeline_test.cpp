@@ -7,7 +7,75 @@
 #include <thread>
 #include <stdexcept>
 #include <sstream>
+#include <set>
 #include "../Source/AppShell/timeline_audio.hpp"
+static int check_wav_recovery(const std::filesystem::path& base){
+ namespace fs=std::filesystem;
+ using namespace mtb;
+ const auto folder=base/"wav-check";
+ const auto main=folder/"music.mtbx";
+ const auto autosave=app::autosave_path(main);
+ const auto good=folder/"full"/"take.wav",shorter=folder/"short"/"take.wav";
+ const auto file=folder/"take.wav";
+ auto write=[&](const fs::path& path,unsigned frames){
+  fs::create_directories(path.parent_path());
+  std::ofstream out(path,std::ios::binary);
+  auto le=[&](unsigned v,int n=4){for(int i=0;i<n;++i)out.put(static_cast<char>(v>>(8*i)));};
+  out<<"RIFF";le(36+frames*2);out<<"WAVEfmt ";le(16);le(1,2);le(1,2);
+  le(8000);le(16000);le(2,2);le(16,2);out<<"data";le(frames*2);
+  for(unsigned i=0;i<frames;++i)le(8192,2);
+  out.close();return out.good();
+ };
+ if(!write(good,8000)||!write(shorter,7992)||!write(file,8000))return 93;
+ sim_make::ProjectSetup setup;setup.project_name="Recovery";
+ setup.engine=sim_make::EngineId::Fighting;
+ auto host=std::make_unique<hybrid::HybridEngine>();
+ if(!host->create_project(setup))return 94;
+ auto& session=host->project();
+ // Legacy records can have no hash. Both clips need the same file,
+ // but only the second uses its last millisecond.
+ if(!session.add_asset({1,setup.engine,sim_make::AssetKind::Audio,"Recording","take.wav","",sim_make::AssetState::Imported})||
+    !session.add_media_clip({1,1,1,sim_make::MediaClipKind::Audio,0,0,250,{}})||
+    !sim_make::save_project_file(autosave,session,2)||
+    !session.add_media_clip({2,1,1,sim_make::MediaClipKind::Audio,250,750,250,{}})||
+    !sim_make::save_project_file(autosave,session,2)||!host->load_project_file(autosave))return 95;
+ if(!write(file,7992))return 96;
+ hybrid::ProjectIntegrityReport integrity;
+ if(host->inspect_project_file_integrity(autosave,integrity)||integrity.issues.size()!=1||
+    integrity.broken_timeline_clips.empty()||host->load_project_file(autosave))return 97;
+ if(session.media_timeline().size()!=2)return 98;
+ auto alternate=std::make_unique<hybrid::HybridEngine>();
+ auto recovered=app::recover_autosave(main,[&](const auto& p){return alternate->load_project_file(p);});
+ auto backup=autosave;backup+=".bak1";
+ if(recovered!=backup||alternate->project().media_timeline().size()!=1)return 99;
+ {std::ofstream damaged(file,std::ios::binary);damaged<<"broken";}
+ if(alternate->load_project_file(backup)||alternate->project().media_timeline().size()!=1)return 100;
+ hybrid::MissingAssetRecoveryReport report;
+ if(host->recover_missing_assets({shorter.parent_path()},report)||report.complete()||fs::file_size(file)!=6)return 101;
+ if(!host->recover_missing_assets({shorter.parent_path(),good.parent_path()},report)||
+    !report.complete()||fs::file_size(file)!=fs::file_size(good)||!host->load_project_file(autosave))return 102;
+ // Save As must not overwrite a different recording in the destination.
+ const auto dest=folder/"destination";
+ const auto dest_project=dest/"music.mtbx";
+ const auto dest_wav=dest/"take.wav";
+ if(!write(dest_wav,8000))return 104;
+ {std::fstream different(dest_wav,std::ios::binary|std::ios::in|std::ios::out);
+  different.seekp(44);different.put('X');}
+ if(host->save_project_file(dest_project)||fs::exists(dest_project))return 105;
+ {std::ifstream original(dest_wav,std::ios::binary);original.seekg(44);if(original.get()!='X')return 106;}
+ // A byte-identical WAV is reusable and needs no extra copy.
+ if(!write(dest_wav,8000)||!host->save_project_file(dest_project))return 107;
+ if(!write(file,7992)||host->save_project_file(folder/"bad-source"/"music.mtbx")||
+    fs::exists(folder/"bad-source"/"take.wav")||!write(file,8000))return 108;
+ auto& clock=session.media_playback();
+ app::TimelineAudio playback(host->audio_mixer());
+ float sample=0;
+ if(!clock.seek(499)||!clock.play()||
+    !playback.update(session.media_timeline(),clock,[](auto,auto&){return false;})||
+    !host->mix_audio(&sample,1,8000,1)||sample!=0.25f)return 103;
+ return 0;
+}
+
 static int check_wav_stream(const std::filesystem::path& folder){
  using namespace mtb;
  namespace fs=std::filesystem;
@@ -131,6 +199,25 @@ static int check_video_import(const std::filesystem::path& folder){
  if(!app::import_mp4(session,project,movie.parent_path()/"timeline_sound.mp4"))return 82;
  const auto target=session.media_timeline().clips().back().id;
  if(!session.trim_media_clip(target,2350,200,600)||!engine.save_project_file(project))return 83;
+ // The editor must be able to cancel during decoding, before publishing
+ // either file. A later retry should see the original saved project.
+ auto entries=[&](){
+  std::set<std::filesystem::path> paths;
+  for(const auto& entry:std::filesystem::directory_iterator(folder))paths.insert(entry.path());
+  return paths;
+ };
+ const auto before_cancel=entries();
+ double previous=0;
+ bool cancelled=false,ordered=true;
+ app::ImportControl control;
+ control.progress=[&](double progress){
+  if(progress<previous||progress>1)ordered=false;
+  previous=progress;
+  if(progress>0.05&&progress<0.3)cancelled=true;
+  return !cancelled;
+ };
+ if(!app::import_long_wav(project,{},Placement::ExtractLastVideo,&control).project.empty()||
+    !ordered||!cancelled||entries()!=before_cancel)return 109;
  const auto extracted=app::import_long_wav(project,{},Placement::ExtractLastVideo);
  if(extracted.project.empty()||extracted.start_ms!=2350||extracted.duration_ms!=600)return 84;
  const auto aligned=app::import_long_wav(project,extracted.recording,Placement::AlignLastVideo);
@@ -347,6 +434,7 @@ int main(){
  if(!clean_reopen.load_project_file(saved_path))return 43;
  if(!stage_matches(clean_reopen.project()))return 48;
 
+ if(const int failure=check_wav_recovery(base))return failure;
  if(const int failure=check_wav_stream(base))return failure;
  if(const int failure=check_video_import(base))return failure;
  std::filesystem::remove_all(base,fs_error);

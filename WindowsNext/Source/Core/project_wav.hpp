@@ -2,8 +2,35 @@
 #include "project_wav_name.hpp"
 #include "wav_stream_decoder.hpp"
 #include <charconv>
+#include "media_timeline.hpp"
+#include <unordered_map>
 
 namespace mtb::audio {
+// A recording can appear in multiple trimmed clips. Validate against the
+// furthest required source position, independent of its timeline placement.
+// Older projects may have no hash, so a matching filename alone is insufficient.
+class TimelineWavRanges {
+ std::unordered_map<std::uint64_t,std::uint64_t> ends_;
+public:
+ explicit TimelineWavRanges(const sim_make::MediaTimeline& timeline){
+  for(const auto& clip:timeline.clips()){
+   if(clip.kind!=sim_make::MediaClipKind::Audio)continue;
+   auto& end=ends_[clip.asset_id];
+   end=(std::max)(end,clip.source_in_ms+clip.duration_ms);
+  }
+ }
+ std::uint64_t required_ms(const sim_make::AssetRecord& record)const{
+  if(!project_wav(record))return 0;
+  const auto it=ends_.find(record.id);
+  return it==ends_.end()?0:it->second;
+ }
+};
+inline bool covers_wav_range(const std::filesystem::path& path,std::uint64_t required_ms){
+ if(!required_ms)return true;
+ WavStreamDecoder decoder;
+ return decoder.open(path)&&decoder.duration_ms()>=required_ms;
+}
+
 // Only a file the bounded decoder can actually play is eligible for the
 // larger RIFF limit. Event banks retain their existing in-memory size cap.
 inline bool project_size_ok(const sim_make::AssetRecord& record,

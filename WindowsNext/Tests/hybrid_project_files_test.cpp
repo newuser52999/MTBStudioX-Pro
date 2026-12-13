@@ -404,6 +404,41 @@ int main(){
  if(mtb::app::restore_copy(available,load_checkpoint)!=last||recovered_session.setup().project_name!="v1")return 140;
  std::filesystem::remove(last);
  if(!mtb::app::restore_copy(available,load_checkpoint).empty()||recovered_session.setup().project_name!="v1")return 141;
+ // The next save moved a complete .tmp out of the rotation. The dialog
+ // must still find it even if the project and all regular backups vanish.
+ const auto rescued=root/"Projects"/"lost.mtbx.tmp.interrupted.1.mtbx";
+ std::filesystem::remove(lost);
+ if(mtb::app::recovery_owner(rescued)!=lost||
+    mtb::app::restore_copy(mtb::app::recovery_copies(lost),load_checkpoint)!=rescued||
+    recovered_session.setup().project_name!="v4")return 142;
+ const auto saved_auto=root/"Projects"/"lost.mtbx.autosave.mtbx.tmp.interrupted.20.mtbx";
+ if(!save_project_file(saved_auto,s3,0))return 143;
+ std::filesystem::last_write_time(saved_auto,now-hours(5));
+ std::filesystem::last_write_time(rescued,now-hours(2));
+ if(mtb::app::recovery_owner(saved_auto)!=lost||
+    mtb::app::recover_autosave(lost,load_checkpoint)!=saved_auto||
+    recovered_session.setup().project_name!="v3")return 144;
+ // An interrupted autosave is not a manual backup. Corrupt copies cannot
+ // replace the active session or block older valid checkpoints.
+ {std::ofstream bad(rescued);bad<<"bad";}
+ if(!mtb::app::recover_project_backup(lost,load_checkpoint).empty()||
+    mtb::app::restore_copy(mtb::app::recovery_copies(lost),load_checkpoint)!=saved_auto)return 145;
+ for(const auto* suffix:{".tmp.interrupted.0.mtbx",".tmp.interrupted.21.mtbx",
+                         ".tmp.interrupted.01.mtbx",".interrupted.1.mtbx"}){
+  auto unrelated=lost;unrelated+=suffix;
+  if(mtb::app::recovery_owner(unrelated)!=unrelated)return 146;
+ }
+ auto partial=checkpoint_path;partial+=".tmp";
+ if(!save_project_file(partial,s5,0)||mtb::app::recover_autosave(lost,load_checkpoint)!=partial||
+    recovered_session.setup().project_name!="v5")return 147;
+
+ if(load_first_valid_project_file(collect_project_recovery_candidates(lost,3,false),
+                                  recovered_session,&recovered_from))return 148;
+ if(!load_first_valid_project_file(collect_project_recovery_candidates(lost,3,true),
+                                   recovered_session,&recovered_from)||recovered_from!=partial)return 149;
+ const auto named=root/std::filesystem::u8path(u8"Music.\u97f3\u697d.mtbx");
+ auto direct=named;direct+=".AUTOSAVE.MTBX.TMP.INTERRUPTED.15.MTBX";
+ if(mtb::app::recovery_owner(direct)!=named)return 150;
  std::filesystem::remove_all(root,ec);
  return 0;
 }
