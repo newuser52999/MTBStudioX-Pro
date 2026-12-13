@@ -15,6 +15,7 @@
 #include "atomic_file.hpp"
 #include "autosave.hpp"
 #include "stage_play_window.hpp"
+#include "survival_play_window.hpp"
 #include "timeline_audio.hpp"
 #include "stage_object_editor.hpp"
 #include "windows_timeline_media_source.hpp"
@@ -1821,6 +1822,13 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   character_folder=active_project_file.empty()?std::filesystem::path{}:active_project_file.parent_path();
   if(!mtb::app::character_window::open(GetModuleHandleW(nullptr),character_model,character_folder))
    MessageBoxW(w,L"The character builder could not be opened.",L"Character",MB_OK|MB_ICONWARNING);
+  return 0;
+ }
+ if(m==WM_COMMAND&&LOWORD(a)==260&&HIWORD(a)==BN_CLICKED&&
+    SendMessageW(sim_make_engine_control,CB_GETCURSEL,0,0)==static_cast<LRESULT>(mtb::sim_make::EngineId::SurvivalHorror)){
+  // The Survival Horror engine has its own test level.
+  if(!mtb::app::survival_play_window::open(GetModuleHandleW(nullptr)))
+   MessageBoxW(w,L"The Survival Horror test level could not be opened.",L"Survival Horror",MB_OK|MB_ICONWARNING);
   return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==260&&HIWORD(a)==BN_CLICKED){

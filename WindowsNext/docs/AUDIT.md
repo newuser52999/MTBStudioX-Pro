@@ -99,8 +99,10 @@ Suggested order, smallest surface first:
 2. `stage_transition` into play mode — done for respawns: a fall or death fades
    the stage to black, puts the player back, and fades in. Handing over between
    stages and `stage_camera_transition` still wait for multi-room stages.
-3. `SurvivalRuntime` behind the Survival Horror engine: it joins input policy,
-   camera policy and collision, so it needs a play surface of its own.
+3. ~~`SurvivalRuntime` behind the Survival Horror engine~~ — done: with Survival
+   Horror chosen, **Play test level** opens a top-down house on the engine's own
+   runtime, with tank or modern controls, the inventory, a locked door and its
+   key, a medkit, a stalker and a way out (`survival_play.hpp`).
 4. `SimMakeRuntime` behind SIM MAKE: one city world, its timetable and treasury,
    advanced per frame, with the figures shown in a panel.
 5. `fighting_physics_runtime` beside the existing fighting preview.
