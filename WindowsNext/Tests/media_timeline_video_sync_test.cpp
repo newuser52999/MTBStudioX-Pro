@@ -7,6 +7,9 @@
 static int native_preview_test(){
  using namespace mtb;
  const auto file=std::filesystem::path(__FILE__).parent_path()/"fixtures"/"timeline_colors.mp4";
+ media::VideoMetadata info;
+ if(!media::probe_timeline_video(file,info)||info.width!=64||info.height!=64||info.duration_ms!=1000)return 74;
+ if(media::probe_timeline_video(file.parent_path()/"missing.mp4",info)||info.duration_ms!=1000)return 75;
  RgbaImage image;
  media::WindowsTimelineVideoSink video(
   [&](std::uint64_t asset){return asset==1?file:std::filesystem::path{};},
@@ -25,6 +28,7 @@ static int native_preview_test(){
  if(!video.present(10,499)||!color(8,0))return 53;
  if(!video.present(10,500)||!color(8,1)||!color(56,1))return 54;
  if(!video.seek(10,100)||!video.present(10,100)||!color(8,0))return 55;
+ if(!video.present(10,999)||!color(8,1)||video.present(10,1000)||video.seek(10,1000))return 76;
  video.close(10);
  if(!image.pixels.empty()||video.present(10,0))return 56;
  if(!video.open({10,1,750})||!video.present(10,750)||!color(8,1))return 57;

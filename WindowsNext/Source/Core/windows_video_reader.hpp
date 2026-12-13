@@ -5,7 +5,7 @@
 #include <mfidl.h>
 #include <mfreadwrite.h>
 #include <filesystem>
-#include <limits>
+#include <cstdint>
 #ifdef _MSC_VER
 #pragma comment(lib,"mfplat.lib")
 #pragma comment(lib,"mfreadwrite.lib")
@@ -14,6 +14,11 @@
 #endif
 
 namespace mtb::media {
+struct VideoMetadata {
+ unsigned width=0,height=0;
+ std::uint64_t duration_ms=0;
+};
+
 // Synchronous preview for one local video stream. Use on a COM-initialized
 // worker thread. Keep Media Foundation running until all readers are gone.
 class WindowsVideoReader {
@@ -25,6 +30,7 @@ class WindowsVideoReader {
  bool ended_=false;
  UINT32 width_=0,height_=0;
  LONG stride_=0;
+ std::uint64_t duration_ms_=0;
 
  bool read_format(){
   Ptr<IMFMediaType> type;
@@ -85,14 +91,26 @@ public:
      FAILED(output->SetGUID(MF_MT_MAJOR_TYPE,MFMediaType_Video))||
      FAILED(output->SetGUID(MF_MT_SUBTYPE,MFVideoFormat_RGB32))||
      FAILED(reader_->SetCurrentMediaType(stream,nullptr,output.Get())))return false;
-  return read_format();
+  if(!read_format())return false;
+  PROPVARIANT duration{};
+  if(SUCCEEDED(reader_->GetPresentationAttribute(MF_SOURCE_READER_MEDIASOURCE,MF_PD_DURATION,&duration))
+     &&duration.vt==VT_UI8){
+   // The source reports 100 ns ticks. Round up to keep a partial final ms.
+   const auto ticks=duration.uhVal.QuadPart;
+   duration_ms_=ticks/10000+(ticks%10000!=0);
+  }
+  PropVariantClear(&duration);
+  return true;
+ }
+ VideoMetadata metadata()const noexcept{
+  return {width_,height_,duration_ms_};
  }
  // Timestamp of the frame returned by the last successful frame_at call.
  std::uint64_t frame_position_ms()const{
   return current_&&current_time_>0?static_cast<std::uint64_t>(current_time_)/10000:0;
  }
  bool seek(std::uint64_t ms){
-  if(!reader_||ms>86400000)return false;
+  if(!reader_||ms>86400000||(duration_ms_&&ms>=duration_ms_))return false;
   PROPVARIANT position{};
   position.vt=VT_I8;
   position.hVal.QuadPart=static_cast<LONGLONG>(ms)*10000;
@@ -103,7 +121,7 @@ public:
  // The playhead advances monotonically between explicit seeks. Keep one
  // sample of lookahead so a future frame is never shown ahead of its time.
  bool frame_at(std::uint64_t ms,RgbaImage& out){
-  if(!reader_||ms>86400000)return false;
+  if(!reader_||ms>86400000||(duration_ms_&&ms>=duration_ms_))return false;
   const auto target=static_cast<LONGLONG>(ms)*10000;
   for(unsigned attempts=0;attempts<512;++attempts){
    if(!pending_&&!ended_){
@@ -124,5 +142,20 @@ public:
   return false;
  }
 };
+
+// Called from a COM-initialized thread. Only finite clips that fit the
+// timeline can be added. Leave the caller's metadata untouched on failure.
+inline bool probe_timeline_video(const std::filesystem::path& file,VideoMetadata& result){
+ if(!file.is_absolute()||FAILED(MFStartup(MF_VERSION)))return false;
+ struct Runtime {~Runtime(){MFShutdown();}} runtime;
+ WindowsVideoReader reader;
+ if(!reader.open(file))return false;
+ const auto metadata=reader.metadata();
+ if(!metadata.duration_ms||metadata.duration_ms>86400000)return false;
+ RgbaImage first;
+ if(!reader.frame_at(0,first))return false;
+ result=metadata;
+ return true;
+}
 }
 #endif
