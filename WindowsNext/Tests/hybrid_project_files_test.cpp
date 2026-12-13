@@ -337,6 +337,21 @@ int main(){
  if(load_first_valid_project_file(candidates,recovered_session,&recovered_from)||
     recovered_session.setup().project_name!="v1"||!recovered_from.empty())return 105;
 
+ // Manual backup recovery stays separate from the autosave chain.
+ auto manual=root/"Projects"/"Manual.mtbx";
+ if(!save_project_file(manual,s1)||!save_project_file(manual,s2)||
+    !save_project_file(manual,s3)||!save_project_file(manual,s4)||
+    !save_project_file(mtb::app::autosave_path(manual),s5))return 124;
+ for(unsigned i=1;i<=mtb::app::project_backups;++i){
+  auto expected=manual;expected+=".bak"+std::to_string(i);
+  if(mtb::app::recover_project_backup(manual,load_checkpoint)!=expected||
+     recovered_session.setup().project_name!="v"+std::to_string(4-i))return 125;
+  std::ofstream bad(expected,std::ios::trunc);bad<<"invalid";
+ }
+ if(!mtb::app::recover_project_backup(manual,load_checkpoint).empty()||
+    recovered_session.setup().project_name!="v1"||!expect_project_name(manual,"v4")||
+    !expect_project_name(mtb::app::autosave_path(manual),"v5"))return 126;
+
  std::filesystem::remove_all(root,ec);
  return 0;
 }

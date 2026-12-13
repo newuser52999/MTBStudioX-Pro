@@ -3,6 +3,7 @@
 #include <string>
 
 namespace mtb::app {
+inline constexpr unsigned project_backups=3;
 inline constexpr unsigned autosave_backups=2;
 
 inline std::filesystem::path autosave_path(std::filesystem::path project) {
@@ -11,6 +12,17 @@ inline std::filesystem::path autosave_path(std::filesystem::path project) {
 }
 
 // The loader must leave the current session intact on failure.
+template<class Loader>
+std::filesystem::path recover_project_backup(const std::filesystem::path& project,Loader load) {
+ if(project.empty())return {};
+ for(unsigned i=1;i<=project_backups;++i){
+  auto backup=project;
+  backup+=".bak"+std::to_string(i);
+  if(load(backup))return backup;
+ }
+ return {};
+}
+
 template<class Loader>
 std::filesystem::path recover_autosave(const std::filesystem::path& project,Loader load) {
  if(project.empty())return {};

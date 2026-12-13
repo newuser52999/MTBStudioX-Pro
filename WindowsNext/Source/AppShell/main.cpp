@@ -140,6 +140,8 @@ static mtb::sim_make::HybridProjectSession& hybrid_project_session=hybrid_engine
 static HWND sim_make_engine_control=nullptr;
 static HWND project_name_control=nullptr;
 static std::filesystem::path active_project_file;
+// Preserve both the primary and its autosave chain until an explicit save.
+static bool recovered_unsaved=false;
 static bool restore_project_image_preview(){
  if(active_project_file.empty()||!hybrid_project_session.open())return false;
  MEMORYSTATUSEX memory{};memory.dwLength=sizeof(memory);
@@ -759,7 +761,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     return 0;
    }
    sim_make_engines.select(setup.engine);
-   active_project_file.clear();
+   active_project_file.clear();recovered_unsaved=false;
    const wchar_t* names[]={L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"SIM MAKE"};
    const std::wstring title=L"MTBStudioX Pro - Hybrid Engine - "+std::wstring(names[selected]);
    SetWindowTextW(w,title.c_str());
@@ -775,10 +777,10 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    dialog.lpstrDefExt=L"mtbx";dialog.Flags=OFN_OVERWRITEPROMPT|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST;
    if(!GetSaveFileNameW(&dialog))return 0;
    std::filesystem::path target(file);
-   if(!hybrid_engine.save_project_file(target,3)){
+   if(!hybrid_engine.save_project_file(target,mtb::app::project_backups)){
     MessageBoxW(w,L"Project save failed. The previous project file was preserved.",L"Hybrid Engine",MB_OK|MB_ICONERROR);return 0;
    }
-   active_project_file=target;
+   active_project_file=target;recovered_unsaved=false;
    hybrid_engine.set_project_asset_root(target.parent_path());
    if(status_label)SetWindowTextW(status_label,L"Project saved. Three rotating backups are maintained.");
    return 0;
@@ -796,6 +798,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   if(recovery.empty()){
    MessageBoxW(w,L"No valid recovery checkpoint was found. The current project remains unchanged.",L"Hybrid Engine",MB_OK|MB_ICONWARNING);return 0;
   }
+  recovered_unsaved=true;
   hybrid_engine.set_project_asset_root(recovery.parent_path());
   const bool preview_restored=restore_project_image_preview();
   const auto& setup=hybrid_engine.project().setup();
@@ -812,7 +815,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   SetWindowTextW(w,(std::wstring(L"MTBStudioX Pro - Hybrid Engine - ")+names[static_cast<unsigned>(setup.engine)]).c_str());
   if(status_label){
    const auto message=L"Restored "+recovery.filename().wstring()+
-    (preview_restored?L" with image preview.":L" without image preview.")+L" Use Save Project to keep it.";
+    (preview_restored?L" with image preview.":L" without image preview.")+L" Autosave paused. Use Save Project to keep it.";
    SetWindowTextW(status_label,message.c_str());
   }
   return 0;
@@ -825,9 +828,21 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    dialog.Flags=OFN_FILEMUSTEXIST|OFN_NOCHANGEDIR;
    if(!GetOpenFileNameW(&dialog))return 0;
    std::filesystem::path source(file);
-   if(!hybrid_engine.load_project_file(source)){
-    MessageBoxW(w,L"Project could not be loaded. The current project remains unchanged.",L"Hybrid Engine",MB_OK|MB_ICONERROR);return 0;
+   std::filesystem::path restored_backup;
+   if(hybrid_engine.asset_imports().busy()){
+    MessageBoxW(w,L"Wait for asset imports to finish before loading a project.",L"Hybrid Engine",MB_OK|MB_ICONINFORMATION);return 0;
    }
+   if(!hybrid_engine.load_project_file(source)){
+    if(MessageBoxW(w,L"Unable to open this project. Try its three manual backups, newest first? This replaces the current session if successful. Autosave will pause until you save.",
+                   L"Recover project",MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)!=IDYES)return 0;
+    restored_backup=mtb::app::recover_project_backup(source,[](const auto& path){
+     return hybrid_engine.load_project_file(path);
+    });
+    if(restored_backup.empty()){
+     MessageBoxW(w,L"No usable manual backup was found. The current project remains unchanged.",L"Hybrid Engine",MB_OK|MB_ICONERROR);return 0;
+    }
+   }
+   recovered_unsaved=!restored_backup.empty();
    active_project_file=source;
    hybrid_engine.set_project_asset_root(source.parent_path());
    const bool preview_restored=restore_project_image_preview();
@@ -843,7 +858,10 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    }
    const wchar_t* names[]={L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"SIM MAKE"};
    SetWindowTextW(w,(std::wstring(L"MTBStudioX Pro - Hybrid Engine - ")+names[static_cast<unsigned>(setup.engine)]).c_str());
-   if(status_label)SetWindowTextW(status_label,preview_restored?L"Project loaded. Imported image preview restored.":L"Project loaded. No imported background image was available to preview.");
+   if(status_label&&recovered_unsaved){
+    const auto message=L"Restored "+restored_backup.filename().wstring()+L". Autosave paused. Use Save Project to keep it.";
+    SetWindowTextW(status_label,message.c_str());
+   }else if(status_label)SetWindowTextW(status_label,preview_restored?L"Project loaded. Imported image preview restored.":L"Project loaded. No imported background image was available to preview.");
    return 0;
   }
   if(m==WM_COMMAND&&LOWORD(a)==171&&HIWORD(a)==BN_CLICKED){
@@ -1211,6 +1229,16 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  return 0;
  }
  if(m==WM_CLOSE&&resizing){MessageBoxW(w,L"Please wait for processing to finish.",L"MTB LSR",MB_OK);return 0;}
+ if(m==WM_CLOSE&&recovered_unsaved){
+  const auto choice=MessageBoxW(w,L"Save the recovered project before closing? Choosing No discards any unsaved changes.",
+                                L"Recovered project",MB_YESNOCANCEL|MB_DEFBUTTON3|MB_ICONWARNING);
+  if(choice==IDYES){
+   SendMessageW(w,WM_COMMAND,MAKEWPARAM(160,BN_CLICKED),0);
+   if(recovered_unsaved)return 0;
+   // The explicit save already rotated backups. Avoid another save on destroy.
+   active_project_file.clear();
+  }else if(choice!=IDNO)return 0;
+ }
  if(m==WM_DRAWITEM&&(a==150||a==151)){
  auto* d=reinterpret_cast<DRAWITEMSTRUCT*>(b);if(!d)return FALSE;
  auto h=fighting_preview_active?fighting_preview.match().roster().active_health(unsigned(a-149)):nullptr;
@@ -1274,7 +1302,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  if(m==WM_INPUT_DEVICE_CHANGE&&a==GIDC_REMOVAL){for(unsigned i=0;i<4;++i)if(custom_devices[i]==reinterpret_cast<HANDLE>(b)){custom_sessions[i].disconnect(custom_bridge);custom_devices[i]=nullptr;}return 0;}
  if(m==WM_TIMER&&a==4){
-  if(!active_project_file.empty()&&hybrid_engine.project().open()){
+  if(!recovered_unsaved&&!active_project_file.empty()&&hybrid_engine.project().open()){
    const auto recovery=mtb::app::autosave_path(active_project_file);
    if(!hybrid_engine.save_project_file(recovery,mtb::app::autosave_backups)&&status_label)
     SetWindowTextW(status_label,L"Autosave checkpoint failed; the last project file and backups remain intact.");
@@ -1521,7 +1549,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(frame_ok||!dx12.active()){opponent_loaded=false;stage_background={};stage_layers=0;stage_slots={};stage_config={};stage_camera={};stage_zoom=1;roster_loaded={};roster_attempted={};++roster_generation;fighter_clips_ready={};character_preview.reset_after_fence();gpu_preview.reset();}
  viewport.stop();
  resize_pipeline.stop();
- if(!active_project_file.empty()&&!hybrid_engine.save_project_file(active_project_file,3))
+ if(!recovered_unsaved&&!active_project_file.empty()&&!hybrid_engine.save_project_file(active_project_file,mtb::app::project_backups))
   MessageBoxW(w,L"Automatic project save failed. The last saved project and backups were left intact.",L"Hybrid Engine",MB_OK|MB_ICONWARNING);
  hybrid_engine.shutdown();
  try {auto p=config_path();if(!p.empty()){std::filesystem::create_directories(p.parent_path());auto tmp=p;tmp+=L".tmp";std::ofstream out(tmp);bool ok=mtb::settings::save(out,preferences);out.close();if(ok&&out)MoveFileExW(tmp.c_str(),p.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);}}catch(...){}
