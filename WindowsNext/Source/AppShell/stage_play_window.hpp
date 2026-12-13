@@ -96,7 +96,6 @@ inline void follow_player(double seconds){
 inline void draw(HDC dc){
     const auto& p=game.player();
     if(!camera.placed())follow_player(0);
-    const auto& p=game.player();
     const double cx=camera.x()+shake.offset_x(),cy=camera.y()+shake.offset_y();
 
     backdrop(dc,cx,cy);
