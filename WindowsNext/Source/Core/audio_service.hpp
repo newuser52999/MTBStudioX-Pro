@@ -1,4 +1,5 @@
 #pragma once
+#include "audio_mixer.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -34,6 +35,8 @@ public:
  virtual bool start()=0;
  virtual void stop() noexcept=0;
  virtual void close() noexcept=0;
+ // Backends without queue information request one block per tick.
+ virtual bool writable_frames(std::size_t& frames){(void)frames;return true;}
  virtual bool write(const float* interleaved,std::size_t frames)=0;
 };
 enum class AudioStatus : std::uint8_t { Unavailable, Stopped, Running, Failed };
@@ -81,6 +84,33 @@ public:
   if(!backend_->open(device_id_,format_)){status_=AudioStatus::Failed;return false;}
   if(!backend_->start()){backend_->close();status_=AudioStatus::Failed;return false;}
   status_=AudioStatus::Running;return true;
+ }
+ // Snapshot queue space once. Never advance the mixer for a full device.
+ bool render_available(AudioMixer& mixer){
+  if(status_!=AudioStatus::Running||!backend_)return false;
+  const std::size_t block=format_.frames_per_buffer;
+  std::size_t remaining=block;
+  if(!backend_->writable_frames(remaining))return false;
+  // WASAPI requests four blocks. Bound work on the window thread.
+  remaining=(std::min)(remaining,4*block);
+  const auto channels=format_.channels;
+  while(remaining){
+   const auto frames=(std::min)(remaining,block);
+   auto* pcm=submit_buffer_.data();
+   if(!mixer.mix(pcm,frames,format_.sample_rate,channels==1?1:2))return false;
+   if(channels>2){
+    // Expand backwards in place to front left/right with silent surrounds.
+    for(auto i=frames;i-->0;){
+     const float left=pcm[2*i],right=pcm[2*i+1];
+     auto* dst=pcm+i*channels;
+     dst[0]=left;dst[1]=right;
+     std::fill(dst+2,dst+channels,0.0f);
+    }
+   }
+   if(!submit(pcm,frames))return false;
+   remaining-=frames;
+  }
+  return true;
  }
  bool submit(const float* samples,std::size_t frames){
   if(status_!=AudioStatus::Running||!backend_||!samples||frames==0||frames>format_.frames_per_buffer)return false;

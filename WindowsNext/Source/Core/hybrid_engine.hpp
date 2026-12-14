@@ -38,7 +38,6 @@ class HybridEngine {
  audio::AudioEventRouter audio_events_{&audio_mixer_};
  audio::GameplayAudioEvents gameplay_audio_{&audio_events_};
  std::array<audio::DecodedWav,static_cast<std::size_t>(audio::SoundEvent::Count)> audio_assets_{};
- std::vector<float> audio_render_buffer_;
  std::filesystem::path audio_asset_root_;
  std::filesystem::path project_asset_root_;
  settings::Preferences preferences_{};
@@ -245,19 +244,11 @@ public:
   return audio_events_.trigger(engine,event,gain,pan);
  }
  bool configure_audio_output(const std::string& id,const audio::AudioFormat& format){
-  if(!audio_.configure(id,format))return false;
-  try{audio_render_buffer_.assign(std::size_t(format.frames_per_buffer)*format.channels,0.0f);}
-  catch(...){audio_.stop();audio_render_buffer_.clear();return false;}
-  return true;
+  return audio_.configure(id,format);
  }
  bool start_audio(){return audio_.start();}
  void stop_audio(){audio_.stop();audio_mixer_.stop_all();}
- bool render_audio_block(){
-  if(audio_.status()!=audio::AudioStatus::Running||audio_render_buffer_.empty())return false;
-  const auto& format=audio_.format();
-  if(!audio_mixer_.mix(audio_render_buffer_.data(),format.frames_per_buffer,format.sample_rate,format.channels))return false;
-  return audio_.submit(audio_render_buffer_.data(),format.frames_per_buffer);
- }
+ bool render_audio_block(){return audio_.render_available(audio_mixer_);}
  bool mix_audio(float* output,std::size_t frames,unsigned sample_rate,unsigned channels){return audio_mixer_.mix(output,frames,sample_rate,channels);}
  const audio::AudioService& audio()const{return audio_;}
  void set_audio_backend(audio::AudioBackend* backend){audio_.set_backend(backend);}

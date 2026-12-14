@@ -1279,7 +1279,12 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    }
   }
 
-  hybrid_engine.render_audio_block();
+  if(hybrid_engine.audio().status()==mtb::audio::AudioStatus::Running &&
+     !hybrid_engine.render_audio_block()){
+   hybrid_engine.audio().stop();
+   SendMessageW(audio_device_control,CB_SETCURSEL,static_cast<WPARAM>(-1),0);
+   SetWindowTextW(status_label,L"Audio output stopped. Select an output device to reconnect.");
+  }
  using InputClock=std::chrono::steady_clock;
  static auto window_start=InputClock::now(),previous=window_start;
  static unsigned polls=0;static double worst_gap=0;

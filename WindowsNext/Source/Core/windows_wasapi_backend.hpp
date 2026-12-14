@@ -104,7 +104,7 @@ public:
   wave.SubFormat=format.sample_format==SampleFormat::Float32?KSDATAFORMAT_SUBTYPE_IEEE_FLOAT:KSDATAFORMAT_SUBTYPE_PCM;
   if(!wave.dwChannelMask)return false;
   const REFERENCE_TIME duration=10000000LL*format.frames_per_buffer/format.sample_rate*4;
-  if(FAILED(client_->Initialize(AUDCLNT_SHAREMODE_SHARED,0,duration,0,&wave.Format,nullptr)))return false;
+  if(FAILED(client_->Initialize(AUDCLNT_SHAREMODE_SHARED,AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM|AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,duration,0,&wave.Format,nullptr)))return false;
   if(FAILED(client_->GetBufferSize(&buffer_frames_)))return false;
   if(FAILED(client_->GetService(__uuidof(IAudioRenderClient),(void**)render_.GetAddressOf())))return false;
   format_=format;return true;
@@ -121,11 +121,15 @@ public:
  void close()noexcept override{
   stop();render_.Reset();client_.Reset();device_.Reset();buffer_frames_=0;
  }
+ bool writable_frames(std::size_t& frames)override{
+  UINT32 padding=0;
+  if(!started_||FAILED(client_->GetCurrentPadding(&padding))||padding>buffer_frames_)return false;
+  frames=buffer_frames_-padding;
+  return true;
+ }
  bool write(const float* samples,std::size_t frames)override{
-  if(!started_||!samples||frames==0||frames>buffer_frames_)return false;
-  UINT32 padding=0;if(FAILED(client_->GetCurrentPadding(&padding)))return false;
-  UINT32 available=buffer_frames_-padding;
-  if(frames>available)return false;
+  std::size_t available=0;
+  if(!samples||!frames||!writable_frames(available)||frames>available)return false;
   BYTE* destination=nullptr;
   if(FAILED(render_->GetBuffer((UINT32)frames,&destination)))return false;
   const std::size_t count=frames*format_.channels;
