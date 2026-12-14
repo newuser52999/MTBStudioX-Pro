@@ -35,6 +35,12 @@ which ships in every published build's `docs/` folder.
   Claude added a drift readout for this check: while video plays, the status panel shows "A/V drift" with the current value, range and frame count, and counts frames outside the BT.1359 limits (sound ahead by over 45 ms or behind by over 125 ms). It restarts on each seek. Record those numbers in the hardware pass. Logic in `Source/AppShell/av_drift_monitor.hpp`, covered by `av_drift_monitor_test` (CMake and smoke). Needs performance monitoring on.
   Two overlapping clips from one file (handoff after 7b803b6), by Claude after merging Codex's 7ded1bc: `WindowsTimelineMediaSource` gives both clips one reader, and the hidden clip decoded in step every tick, so the reader was pulled between two source positions and seeked twice per tick (118 seeks in one second at 60 Hz). `Source/AppShell/timeline_viewport.hpp` now parks a hidden clip when a lower clip id uses the same asset; a parked clip seeks once before it next decodes (on takeover, or when the clip driving the reader ends). Hidden clips from other files still decode in step. Codex's frame reuse is unchanged. New `timeline_viewport_shared_decoder_test` (CMake and smoke) models the shared forward-only reader: no seeks while both clips play, one seek and the right source position (5000 + elapsed) at takeover, a strict decoder that never seeks on its own, two hidden clips sharing a file behind a third, timeline seeks and clear(). It fails on the old header. It, timeline_viewport, media_timeline_video_sync, media_timeline_image_sync and av_drift_monitor passed under address and undefined behavior sanitizers and a Linux CMake Release ctest. No MinGW in this sandbox, so `windows_timeline_media_source.hpp` was not compiled here.
   - [ ] Windows: put two overlapping clips from one MP4 on the timeline (for example a split clip with the second half moved under the first). Play through the overlap and the handover; the picture should not stutter and the second clip should start on its own frame.
+    Decoder side checked on Windows CI at f9f697d: `timeline_viewport_windows_video_test`
+    plays two clips sharing one Media Foundation reader through the app's
+    source; over the overlap the view keeps the first clip's picture with at
+    most two real seeks (before the parking fix, about two per tick), and at
+    the handover the second clip shows its own frame (smoke 92/92). Still
+    for a PC: watching it on screen.
 
 ## Codex — modules and verification
 
@@ -927,11 +933,12 @@ full suite still need verification after GitHub Actions billing is restored.
   at 622523f (manifest check passed, full suite 187/187, app launched,
   window self-test and clean shutdown passed in the fast build); published
   as `v2026.12.14.108-622523f` with `docs/HARDWARE_CHECKS.md`.
-- [ ] Crash folder kept small (Claude, app shell): at start-up the app keeps
+- [x] Crash folder kept small (Claude, app shell): at start-up the app keeps
   only the newest 20 crashes (report and dump together) in
   `%LOCALAPPDATA%\MTBStudioX Pro\crashes`, deleting only files named like its
   own `crash-<UTC time>-...txt/.dmp`. Logic in `crash::crash_files_to_prune`
   (`Source/AppShell/crash_report.hpp`); the folder lookup is shared with the
   crash handler. New `crash_prune_test` (CMake and smoke) passed under
   sanitizers with the other crash and self-test tests; main.cpp MinGW syntax
-  check passed.
+  check passed. Windows: smoke 92/92 and fast build at f9f697d (launch, window
+  self-test and clean shutdown all passed with the start-up prune in place).
