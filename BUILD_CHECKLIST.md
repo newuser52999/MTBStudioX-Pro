@@ -32,6 +32,8 @@ which ships in every published build's `docs/` folder.
   preview, play across the change, seek back while playing, clear at the
   end). Passed in smoke at 1146d35 (1.95 s, 91/91). Left for a PC: the
   picture on screen and alignment with real audio output.
+  Through the UI too (ff9f0f6): the window self-test adds the fixture with the
+  real button and plays it; the viewport shows video and the playhead moves.
   Claude added a drift readout for this check: while video plays, the status panel shows "A/V drift" with the current value, range and frame count, and counts frames outside the BT.1359 limits (sound ahead by over 45 ms or behind by over 125 ms). It restarts on each seek. Record those numbers in the hardware pass. Logic in `Source/AppShell/av_drift_monitor.hpp`, covered by `av_drift_monitor_test` (CMake and smoke). Needs performance monitoring on.
   Two overlapping clips from one file (handoff after 7b803b6), by Claude after merging Codex's 7ded1bc: `WindowsTimelineMediaSource` gives both clips one reader, and the hidden clip decoded in step every tick, so the reader was pulled between two source positions and seeked twice per tick (118 seeks in one second at 60 Hz). `Source/AppShell/timeline_viewport.hpp` now parks a hidden clip when a lower clip id uses the same asset; a parked clip seeks once before it next decodes (on takeover, or when the clip driving the reader ends). Hidden clips from other files still decode in step. Codex's frame reuse is unchanged. New `timeline_viewport_shared_decoder_test` (CMake and smoke) models the shared forward-only reader: no seeks while both clips play, one seek and the right source position (5000 + elapsed) at takeover, a strict decoder that never seeks on its own, two hidden clips sharing a file behind a third, timeline seeks and clear(). It fails on the old header. It, timeline_viewport, media_timeline_video_sync, media_timeline_image_sync and av_drift_monitor passed under address and undefined behavior sanitizers and a Linux CMake Release ctest. No MinGW in this sandbox, so `windows_timeline_media_source.hpp` was not compiled here.
   - [ ] Windows: put two overlapping clips from one MP4 on the timeline (for example a split clip with the second half moved under the first). Play through the overlap and the handover; the picture should not stutter and the second clip should start on its own frame.
@@ -957,6 +959,11 @@ full suite still need verification after GitHub Actions billing is restored.
   checkpoint is taken, the ground is nudged again, and Recover Autosave
   brings back the checkpoint's position; Save Project then clears the
   recovered state so closing asks nothing: 22 steps, all ok on Windows.
+  At ff9f0f6 the timeline joins: with `MTB_SELF_TEST_MP4` (CI sets it to
+  the colour fixture), the self-test adds the MP4 through "Add video to
+  timeline" (new `video_without_dialog`), presses Play, and a tick later
+  requires the viewport to show video and the playhead to have moved, then
+  Stop: 25 steps, all ok on Windows. This also runs on every published build.
 - [x] Long file paths (Claude, packaging): new
   `Source/AppShell/app.manifest` (long-path awareness only; no DPI or visual
   style changes) is merged into the EXE by the MSVC linker, so project and
