@@ -22,6 +22,9 @@ int main(){
  std::array<float,8> output{};
  if(!mixer.mix(output.data(),4,48000,2)||output[0]<.24f||output[0]>.26f||mixer.active_voices()!=0)return 6;
  auto h2=voice.speak();if(!h2.valid()||!voice.stop(h2)||voice.stop(h2))return 7;
+ VoiceLinePlayer max_gain(&mixer);
+ if(!max_gain.bind(catalog,mtb::sim_make::EngineId::Fighting,201,clip,4.0f)||
+    max_gain.speak(2.0f).valid()||!max_gain.speak(1.0f).valid())return 10;
  voice.clear();if(voice.bound()||voice.asset_id()!=0||voice.speak().valid())return 8;
  voice.set_mixer(nullptr);if(voice.speak().valid())return 9;
  return 0;
