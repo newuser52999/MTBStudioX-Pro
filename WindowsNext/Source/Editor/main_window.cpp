@@ -731,11 +731,13 @@ void MainWindow::set_fullscreen(bool on){
   showFullScreen();
  }else if(QSettings().value("window/was_maximized",true).toBool())showMaximized();
  else showNormal();
- sync_window_state();
+ sync_window_state(on);
 }
 
-void MainWindow::sync_window_state(){
- const bool full=isFullScreen();
+void MainWindow::sync_window_state(int requested){
+ // The platform may apply the state change later; use the requested mode
+ // now and the real one when changeEvent reports it.
+ const bool full=requested>=0?requested!=0:isFullScreen();
  if(fullscreen_action_){const QSignalBlocker b(fullscreen_action_);fullscreen_action_->setChecked(full);}
  if(escape_)escape_->setEnabled(full);
  if(window_buttons_)window_buttons_->setVisible(full);
@@ -752,7 +754,7 @@ void MainWindow::show_initial(){
  if(s.value("window/fullscreen").toBool())showFullScreen();
  else if(isMaximized())showMaximized();
  else show();
- sync_window_state();
+ sync_window_state(s.value("window/fullscreen").toBool()?1:-1);
 }
 
 void MainWindow::load_code_panel(){
@@ -887,10 +889,13 @@ int MainWindow::run_self_test(const QString& folder){
   update_status();
   step("status bar shows the project engine",st_engine_->text().contains(QStringLiteral("Platformer")));
   fullscreen_action_->trigger();QApplication::processEvents();
-  const bool full=windowState().testFlag(Qt::WindowFullScreen)&&fullscreen_action_->isChecked()&&escape_->isEnabled()&&!window_buttons_->isHidden();
+  const QString on=QStringLiteral("%1%2%3%4").arg(windowState().testFlag(Qt::WindowFullScreen)).arg(fullscreen_action_->isChecked())
+   .arg(escape_->isEnabled()).arg(!window_buttons_->isHidden());
   set_fullscreen(false);QApplication::processEvents();
-  step("full screen on (F11) shows header window buttons, and off again",
-   full&&!windowState().testFlag(Qt::WindowFullScreen)&&!fullscreen_action_->isChecked()&&!escape_->isEnabled()&&window_buttons_->isHidden());
+  const QString off=QStringLiteral("%1%2%3%4").arg(!windowState().testFlag(Qt::WindowFullScreen)).arg(!fullscreen_action_->isChecked())
+   .arg(!escape_->isEnabled()).arg(window_buttons_->isHidden());
+  step(QStringLiteral("full screen on (F11) shows header window buttons, and off again [state/action/esc/buttons on %1 off %2]").arg(on,off),
+   on==QStringLiteral("1111")&&off==QStringLiteral("1111"));
   showNormal();resize(1600,940);QApplication::processEvents();
   diagnostics_dock_->raise();
   select_studio(int(Studio::Stage));

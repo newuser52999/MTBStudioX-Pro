@@ -66,7 +66,7 @@ private:
  void set_all_panels(bool visible);
  void repair_ui();
  void set_fullscreen(bool on);
- void sync_window_state();
+ void sync_window_state(int requested=-1);   // -1: read the window's real state
  std::vector<QDockWidget*> docks()const;
  std::vector<QToolBar*> rows()const;
 
