@@ -2386,6 +2386,16 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     ok=mtb::app::stage_play_window::window_handle&&points.size()==1&&points.front().x==20;  // ours, not the test level
     break;}
    case Step::CloseProjectStage:ok=close_window(mtb::app::stage_play_window::window_handle);break;
+   // The Play button follows the project's engine: Survival Horror opens its
+   // own level, not the platformer.
+   case Step::PlaySurvivalProject:
+    SendMessageW(sim_make_engine_control,CB_SETCURSEL,static_cast<int>(mtb::sim_make::EngineId::SurvivalHorror),0);
+    if(project_name_control)SetWindowTextW(project_name_control,L"Self-test survival");
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(159,BN_CLICKED),0);
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(260,BN_CLICKED),0);
+    ok=hybrid_project_session.open()&&mtb::app::survival_play_window::window_handle&&!mtb::app::stage_play_window::window_handle;
+    break;
+   case Step::CloseSurvivalProject:ok=close_window(mtb::app::survival_play_window::window_handle);break;
    case Step::CloseMainWindow:
     KillTimer(w,90);
     window_self_test_runner.record(true);

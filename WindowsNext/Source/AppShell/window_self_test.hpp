@@ -21,7 +21,7 @@ enum class Step { OpenStagePlay,CloseStagePlay,OpenSurvivalPlay,CloseSurvivalPla
                   OpenCharacterBuilder,CloseCharacterBuilder,
                   StartFightingPreview,StopFightingPreview,
                   CreateProject,AddGround,AddStartPoint,UndoRedo,EditGround,PlayProjectStage,CloseProjectStage,
-                  CloseMainWindow,Finished };
+                  PlaySurvivalProject,CloseSurvivalProject,CloseMainWindow,Finished };
 
 inline const char* name(Step step){
  switch(step){
@@ -40,6 +40,8 @@ inline const char* name(Step step){
   case Step::EditGround:return "nudge, snap, duplicate and undo the ground";
   case Step::PlayProjectStage:return "play the project's own stage";
   case Step::CloseProjectStage:return "close the project stage";
+  case Step::PlaySurvivalProject:return "Play in a Survival Horror project opens its level";
+  case Step::CloseSurvivalProject:return "close the Survival Horror level";
   case Step::CloseMainWindow:return "close main window";
   case Step::Finished:return "finished";
  }
