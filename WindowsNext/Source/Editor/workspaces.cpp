@@ -1,6 +1,8 @@
 #include "workspaces.hpp"
 #include "editor_views.hpp"
 #include "prompt_interpreter.hpp"
+#include "glb_mesh.hpp"
+#include <QTabWidget>
 
 #include <QApplication>
 #include <QCheckBox>
@@ -79,6 +81,7 @@ QString tmp_dir(){return QDir::temp().absoluteFilePath("MTBStudioX-editor-selfte
 // ======================================================= Character Studio
 class CharacterWorkspace final : public Workspace {
  QLineEdit* name_;QComboBox* type_;QSpinBox* seed_;QSlider* variation_;CharacterView* view_;
+ QTabWidget* views_;ModelView* model_;QComboBox* models_;GlbMesh mesh_;QString shown_model_;
  std::vector<QSlider*> body_,face_;
  bool updating_=false;
  static int to_slider(double v,character::Range r){return int(std::lround((v-r.low)/(r.high-r.low)*1000));}
@@ -134,7 +137,21 @@ public:
    doc_->apply(tr("Rename character"),[&]{return doc_->character().set_name(text.toStdWString());});
   });
   view_=new CharacterView;
-  split->addWidget(left);split->addWidget(view_);split->setStretchFactor(1,1);
+  // 3D model tab: imported .glb character models (validated by Core).
+  auto* model_page=new QWidget;auto* ml=new QVBoxLayout(model_page);ml->setContentsMargins(0,0,0,0);
+  auto* mrow=new QHBoxLayout;
+  models_=new QComboBox;
+  mrow->addWidget(new QLabel(tr("Model")));mrow->addWidget(models_,1);
+  mrow->addWidget(button(tr("Import .glb..."),this,[this]{
+   const QString f=QFileDialog::getOpenFileName(this,tr("Import character model"),{},tr("glTF binary (*.glb)"));
+   std::uint64_t id=0;
+   if(!f.isEmpty()&&doc_->import_asset(f,AssetKind::Character,&id)){refresh();models_->setCurrentIndex(models_->findData(QVariant::fromValue<qulonglong>(id)));}
+  }));
+  model_=new ModelView;
+  ml->addLayout(mrow);ml->addWidget(model_,1);
+  connect(models_,QOverload<int>::of(&QComboBox::currentIndexChanged),this,[this]{load_model();});
+  views_=new QTabWidget;views_->addTab(view_,tr("Body preview"));views_->addTab(model_page,tr("3D model"));
+  split->addWidget(left);split->addWidget(views_);split->setStretchFactor(1,1);
   auto* layout=new QVBoxLayout(this);layout->setContentsMargins(0,0,0,0);layout->addWidget(split);
  }
  void commit(unsigned i,bool body,int v,const QString& label){
@@ -153,7 +170,26 @@ public:
   if(!character::generate_character(request,next))return false;
   return doc_->apply(tr("Generate character"),[&]{doc_->character()=next;return true;});
  }
+ void load_model(){
+  const auto* r=doc_->session().assets().find(models_->currentData().toULongLong());
+  if(!r){shown_model_.clear();model_->clear(tr("Import a .glb character model to see it here."));return;}
+  const QString path=doc_->absolute_asset_path(*r);
+  if(path==shown_model_)return;
+  QString error;
+  if(!read_glb_mesh_file(path,mesh_,&error)){shown_model_.clear();model_->clear(error);return;}
+  shown_model_=path;model_->set_mesh(&mesh_,QString::fromStdString(r->logical_name));
+ }
  void refresh()override{
+  {
+   const auto keep=models_->currentData();
+   const QSignalBlocker block(models_);
+   models_->clear();
+   for(const auto& r:doc_->session().assets().records())
+    if(r.kind==AssetKind::Character&&QString::fromStdString(r.relative_source).endsWith(".glb",Qt::CaseInsensitive))
+     models_->addItem(QString::fromStdString(r.logical_name),QVariant::fromValue<qulonglong>(r.id));
+   models_->setCurrentIndex(std::max(0,models_->findData(keep)));
+  }
+  load_model();
   updating_=true;
   const auto& m=doc_->character();
   if(!name_->hasFocus())name_->setText(QString::fromStdWString(m.name()));
@@ -179,8 +215,26 @@ public:
   const bool undone=std::abs(doc_->character().body(character::Body::Height)-h)<1e-9;
   doc_->undo_stack()->redo();
   const bool redone=std::abs(doc_->character().body(character::Body::Height)-2.0)<0.01;
-  log+=QStringLiteral("Character: generate ok, slider %1, undo %2, redo %3\n").arg(set).arg(undone).arg(redone);
-  return set&&undone&&redone;
+  // 3D model: a generated box imports through Core's GLB check and draws;
+  // a damaged copy is refused by Core and by the reader.
+  QDir().mkpath(tmp_dir());
+  const QString glb=QDir(tmp_dir()).absoluteFilePath("box_character.glb"),bad=QDir(tmp_dir()).absoluteFilePath("broken_character.glb");
+  QByteArray box=make_box_glb(0.5f,1.8f,0.3f);
+  {QFile f(glb);f.open(QIODevice::WriteOnly);f.write(box);}
+  {QFile f(bad);f.open(QIODevice::WriteOnly);f.write(box.left(box.size()-40));}
+  std::uint64_t id=0;
+  const bool imported=doc_->import_asset(glb,AssetKind::Character,&id);
+  const bool refused=!doc_->import_asset(bad,AssetKind::Character);
+  GlbMesh probe;const bool reader_refuses=!read_glb_mesh(box.left(box.size()-40),probe);
+  refresh();
+  models_->setCurrentIndex(models_->findData(QVariant::fromValue<qulonglong>(id)));
+  views_->setCurrentIndex(1);
+  model_->grab();   // paints once
+  const int drawn=model_->drawn_triangles();
+  views_->setCurrentIndex(0);
+  log+=QStringLiteral("Character: generate ok, slider %1, undo %2, redo %3; 3D model import %4, %5 of 12 triangles drawn, damaged file refused %6/%7\n")
+   .arg(set).arg(undone).arg(redone).arg(imported?"ok":"FAILED").arg(drawn).arg(refused).arg(reader_refuses);
+  return set&&undone&&redone&&imported&&refused&&reader_refuses&&drawn>0&&drawn<=12;
  }
 };
 

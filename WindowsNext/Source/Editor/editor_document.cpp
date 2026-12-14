@@ -225,7 +225,11 @@ bool EditorDocument::import_asset(const QString& source,sim_make::AssetKind kind
  record.relative_source=relative.toStdString();
  record.content_hash=QCryptographicHash::hash(bytes,QCryptographicHash::Sha256).toHex().toStdString();
  record.state=sim_make::AssetState::Imported;
- const bool ok=apply(tr("Import %1").arg(info.fileName()),[&]{return session_.add_asset(record);});
+ // Character models go through Core's GLB 2.0 validation (CharacterModelImport).
+ const bool glb=kind==sim_make::AssetKind::Character&&info.suffix().compare("glb",Qt::CaseInsensitive)==0;
+ if(glb&&!relative.endsWith(".glb")){QFile::remove(root.absoluteFilePath(relative));return fail(tr("Rename %1 so it ends in .glb.").arg(info.fileName()));}
+ const std::vector<unsigned char> glb_bytes=glb?std::vector<unsigned char>(bytes.begin(),bytes.end()):std::vector<unsigned char>{};
+ const bool ok=apply(tr("Import %1").arg(info.fileName()),[&]{return glb?session_.register_character_glb(glb_bytes,record):session_.add_asset(record);});
  if(!ok){QFile::remove(root.absoluteFilePath(relative));return false;}
  if(id_out)*id_out=record.id;
  return true;

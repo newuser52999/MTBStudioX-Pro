@@ -1,4 +1,7 @@
 #include "editor_views.hpp"
+#include "glb_mesh.hpp"
+#include <QMatrix4x4>
+#include <QWheelEvent>
 #include <QFileInfo>
 #include <QMouseEvent>
 #include <QPainter>
@@ -113,6 +116,68 @@ void CharacterView::paintEvent(QPaintEvent*){
  p.drawText(QRectF(8,8,width()-16,20),Qt::AlignLeft,QString::fromStdWString(model_.name()));
  p.drawText(QRectF(8,8,width()-16,20),Qt::AlignRight,QStringLiteral("%1 m").arg(b(Body::Height),0,'f',2));
 }
+
+// ---------------------------------------------------------------- Model
+ModelView::ModelView(QWidget* parent):QWidget(parent){
+ setMinimumSize(240,320);setAttribute(Qt::WA_OpaquePaintEvent);
+ message_=tr("Import a .glb character model to see it here.");
+}
+
+void ModelView::clear(const QString& message){tris_.clear();caption_.clear();message_=message;drawn_=0;update();}
+
+void ModelView::set_mesh(const GlbMesh* mesh,const QString& caption){
+ tris_.clear();caption_=caption;message_.clear();
+ if(!mesh||mesh->empty()){clear(tr("This model has no triangles to show."));return;}
+ // Centre and scale to a unit box; keep at most ~120k triangles for a
+ // responsive software preview (every Nth triangle beyond that).
+ const QVector3D centre=(mesh->min+mesh->max)/2;
+ const QVector3D size=mesh->max-mesh->min;
+ const float scale=1.0f/std::max({size.x(),size.y(),size.z(),1e-6f});
+ const std::size_t total=mesh->triangles(),step=std::max<std::size_t>(1,(total+119999)/120000);
+ tris_.reserve((total/step+1)*3);
+ for(std::size_t t=0;t<total;t+=step)for(int k=0;k<3;++k)tris_.push_back((mesh->positions[mesh->indices[t*3+k]]-centre)*scale);
+ caption_=QStringLiteral("%1  -  %2 triangles%3").arg(caption).arg(total).arg(step>1?tr(" (preview shows 1 in %1)").arg(step):QString());
+ update();
+}
+
+void ModelView::paintEvent(QPaintEvent*){
+ QPainter p(this);
+ QLinearGradient bg(0,0,0,height());bg.setColorAt(0,QColor(34,38,50));bg.setColorAt(1,QColor(14,16,22));
+ p.fillRect(rect(),bg);
+ drawn_=0;
+ if(tris_.empty()){p.setPen(QColor(200,205,215));p.drawText(rect().adjusted(12,12,-12,-12),Qt::AlignCenter|Qt::TextWordWrap,message_);return;}
+ QMatrix4x4 view;view.translate(0,0,-distance_);view.rotate(pitch_,1,0,0);view.rotate(yaw_,0,1,0);
+ const float focal=0.9f*std::min(width(),height());
+ const QPointF centre(width()/2.0,height()/2.0);
+ const QVector3D light=QVector3D(-0.4f,0.6f,0.7f).normalized();
+ struct Face{float depth;QPointF pts[3];int shade;};
+ std::vector<Face> faces;faces.reserve(tris_.size()/3);
+ for(std::size_t i=0;i+2<tris_.size();i+=3){
+  const QVector3D a=view.map(tris_[i]),b=view.map(tris_[i+1]),c=view.map(tris_[i+2]);
+  if(a.z()>-0.05f||b.z()>-0.05f||c.z()>-0.05f)continue;          // behind the camera
+  QVector3D n=QVector3D::crossProduct(b-a,c-a);
+  const float len=n.length();if(len<=0)continue;n/=len;
+  const float lit=0.25f+0.75f*std::abs(QVector3D::dotProduct(n,light));   // two-sided
+  Face f;f.depth=(a.z()+b.z()+c.z())/3;f.shade=int(255*lit);
+  const QVector3D v[3]={a,b,c};
+  for(int k=0;k<3;++k)f.pts[k]=centre+QPointF(v[k].x()/-v[k].z()*focal,-v[k].y()/-v[k].z()*focal);
+  faces.push_back(f);
+ }
+ std::sort(faces.begin(),faces.end(),[](const Face& x,const Face& y){return x.depth<y.depth;});   // far first
+ p.setPen(Qt::NoPen);
+ for(const auto& f:faces){p.setBrush(QColor(f.shade*170/255+20,f.shade*185/255+20,f.shade*215/255+25));p.drawPolygon(f.pts,3);}
+ drawn_=int(faces.size());
+ p.setPen(QColor(200,205,215));
+ p.drawText(QRectF(8,6,width()-16,18),Qt::AlignLeft,caption_);
+ p.drawText(QRectF(8,height()-22,width()-16,18),Qt::AlignLeft,tr("Drag to orbit, wheel to zoom, double-click to reset"));
+}
+void ModelView::mousePressEvent(QMouseEvent* e){last_=e->position();}
+void ModelView::mouseMoveEvent(QMouseEvent* e){
+ const QPointF d=e->position()-last_;last_=e->position();
+ yaw_+=float(d.x())*0.5f;pitch_=std::clamp(pitch_+float(d.y())*0.5f,-89.0f,89.0f);update();
+}
+void ModelView::mouseDoubleClickEvent(QMouseEvent*){yaw_=30;pitch_=-15;distance_=2.6f;update();}
+void ModelView::wheelEvent(QWheelEvent* e){distance_=std::clamp(distance_*(e->angleDelta().y()>0?0.9f:1.1f),1.2f,12.0f);update();}
 
 // ---------------------------------------------------------------- Stage
 StageView::StageView(QWidget* parent):QWidget(parent){setMinimumSize(320,180);setAttribute(Qt::WA_OpaquePaintEvent);}

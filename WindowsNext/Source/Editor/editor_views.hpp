@@ -7,11 +7,13 @@
 #include "../Core/stage_objects.hpp"
 #include "../Core/stage_config.hpp"
 #include <QImage>
+#include <QVector3D>
 #include <QWidget>
 #include <memory>
 #include <vector>
 
 namespace mtb::editor {
+struct GlbMesh;
 
 class CharacterView : public QWidget {
  Q_OBJECT
@@ -23,6 +25,30 @@ protected:
  void paintEvent(QPaintEvent*)override;
 private:
  character::CharacterModel model_;
+};
+
+// Orbitable, flat-shaded preview of a triangle mesh (imported .glb). Drag to
+// orbit, wheel to zoom, double-click to reset. Painted only on change.
+class ModelView : public QWidget {
+ Q_OBJECT
+public:
+ explicit ModelView(QWidget* parent=nullptr);
+ void set_mesh(const GlbMesh* mesh,const QString& caption);
+ void clear(const QString& message);
+ int drawn_triangles()const{return drawn_;}
+ QSize sizeHint()const override{return {360,520};}
+protected:
+ void paintEvent(QPaintEvent*)override;
+ void mousePressEvent(QMouseEvent*)override;
+ void mouseMoveEvent(QMouseEvent*)override;
+ void mouseDoubleClickEvent(QMouseEvent*)override;
+ void wheelEvent(QWheelEvent*)override;
+private:
+ std::vector<QVector3D> tris_;   // 3 points per triangle, centred and unit-scaled
+ QString caption_,message_;
+ float yaw_=30,pitch_=-15,distance_=2.6f;
+ QPointF last_;
+ int drawn_=0;
 };
 
 class StageView : public QWidget {
