@@ -163,6 +163,10 @@ static mtb::audio::WindowsWasapiBackend wasapi_audio_backend;
 static bool window_self_test_active=false;
 static mtb::app::window_self_test::Runner window_self_test_runner;
 static std::uint64_t window_self_test_fighting_start=0;
+// Where the self-test saves its project; removed again when the app exits.
+static std::filesystem::path window_self_test_folder(){
+ return std::filesystem::temp_directory_path()/L"MTBStudioX self-test \u00DCn\u00EFcode \u6D4B\u8BD5";
+}
 static HWND audio_device_control=nullptr;
 static HWND audio_event_control=nullptr;
 static mtb::EngineServices& engines=hybrid_engine.services();
@@ -481,6 +485,8 @@ static mtb::character::CharacterModel character_model; // the builder edits this
 static mtb::app::ImportJob media_import;
 static mtb::app::LongAudioMode media_import_mode=mtb::app::LongAudioMode::AppendRecording;
 static std::filesystem::path open_without_dialog; // a project the Open handler should load directly
+// Like open_without_dialog, for Save Project (used by --window-self-test).
+static std::filesystem::path save_without_dialog;
 static std::filesystem::path character_folder;         // where it is saved
 static constexpr int window_full_height=3220;
 // The sixteen animation range fields. They used 160-175, which Save project,
@@ -1479,7 +1485,11 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    dialog.lpstrFile=file;dialog.nMaxFile=32768;
    dialog.lpstrFilter=L"MTB Hybrid Project (*.mtbx)\0*.mtbx\0All files (*.*)\0*.*\0";
    dialog.lpstrDefExt=L"mtbx";dialog.Flags=OFN_OVERWRITEPROMPT|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST;
-   if(!GetSaveFileNameW(&dialog))return 0;
+   if(!save_without_dialog.empty()){
+    const auto known=save_without_dialog.wstring();save_without_dialog.clear();
+    if(known.size()>=32768)return 0;
+    std::copy(known.begin(),known.end(),file);file[known.size()]=L'\0';
+   }else if(!GetSaveFileNameW(&dialog))return 0;
    std::filesystem::path target(file);
    if(!sync_project_stage(target)||!hybrid_engine.save_project_file(target,mtb::app::project_backups)){
     MessageBoxW(w,L"Project save failed. The previous project file was preserved.",L"Hybrid Engine",MB_OK|MB_ICONERROR);return 0;
@@ -2380,6 +2390,16 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     ok=ok&&hybrid_project_session.stage_objects().objects().size()==1&&
        hybrid_project_session.stage_objects().objects().front().visual.bounds.x==16;
     break;}
+   // Save through the Save Project button to a temporary folder whose name
+   // has spaces and non-English characters.
+   case Step::SaveProject:{
+    std::error_code error;
+    std::filesystem::remove_all(window_self_test_folder(),error);
+    std::filesystem::create_directories(window_self_test_folder(),error);
+    save_without_dialog=window_self_test_folder()/L"Self-test stage.mtbx";
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(160,BN_CLICKED),0);
+    ok=active_project_file==window_self_test_folder()/L"Self-test stage.mtbx"&&std::filesystem::is_regular_file(active_project_file,error);
+    break;}
    case Step::PlayProjectStage:{
     SendMessageW(w,WM_COMMAND,MAKEWPARAM(260,BN_CLICKED),0);
     const auto& points=mtb::app::stage_play_window::game.checkpoints();
@@ -2396,6 +2416,16 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     ok=hybrid_project_session.open()&&mtb::app::survival_play_window::window_handle&&!mtb::app::stage_play_window::window_handle;
     break;
    case Step::CloseSurvivalProject:ok=close_window(mtb::app::survival_play_window::window_handle);break;
+   // Reopen the saved stage through the Open Project button.
+   case Step::ReopenProject:
+    open_without_dialog=window_self_test_folder()/L"Self-test stage.mtbx";
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(161,BN_CLICKED),0);
+    ok=hybrid_project_session.open()&&
+       hybrid_engine.project().setup().engine==mtb::sim_make::EngineId::Platformer&&
+       hybrid_project_session.stage_objects().objects().size()==1&&
+       hybrid_project_session.stage_objects().objects().front().visual.bounds.x==16&&
+       hybrid_project_session.stage_checkpoints().size()==1;
+    break;
    case Step::CloseMainWindow:
     KillTimer(w,90);
     window_self_test_runner.record(true);
@@ -3006,5 +3036,6 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR command_line,int show){
  // be unloaded (the audio enumerator crashed on exit that way).
  wasapi_audio_backend.close();
  if(SUCCEEDED(com_init))CoUninitialize();
+ if(window_self_test_active){std::error_code error;std::filesystem::remove_all(window_self_test_folder(),error);}
  return window_self_test_active?window_self_test_runner.exit_code():0;
 }

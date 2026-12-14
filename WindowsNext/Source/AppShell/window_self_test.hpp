@@ -4,7 +4,9 @@
 // character builder), lets it run, closes it, runs the fighting preview's
 // match for a moment (it must advance), then builds a small stage in a new,
 // never-saved platformer project through the editor's own fields and buttons
-// (ground, start point, undo/redo), plays it, and closes the main window.
+// (ground, start point, undo/redo, edits), saves it, plays it, checks Play
+// in a Survival Horror project, reopens the saved stage, and closes the main
+// window.
 // The exit code is 0 only if every step worked, so CI can check that these
 // windows open and shut down cleanly on real Windows. main.cpp performs the
 // steps from a timer; this header holds the order and the bookkeeping, free
@@ -20,8 +22,8 @@ inline constexpr unsigned tick_ms=750;     // each step waits this long
 enum class Step { OpenStagePlay,CloseStagePlay,OpenSurvivalPlay,CloseSurvivalPlay,
                   OpenCharacterBuilder,CloseCharacterBuilder,
                   StartFightingPreview,StopFightingPreview,
-                  CreateProject,AddGround,AddStartPoint,UndoRedo,EditGround,PlayProjectStage,CloseProjectStage,
-                  PlaySurvivalProject,CloseSurvivalProject,CloseMainWindow,Finished };
+                  CreateProject,AddGround,AddStartPoint,UndoRedo,EditGround,SaveProject,PlayProjectStage,CloseProjectStage,
+                  PlaySurvivalProject,CloseSurvivalProject,ReopenProject,CloseMainWindow,Finished };
 
 inline const char* name(Step step){
  switch(step){
@@ -38,10 +40,12 @@ inline const char* name(Step step){
   case Step::AddStartPoint:return "add a start point";
   case Step::UndoRedo:return "undo and redo the start point";
   case Step::EditGround:return "nudge, snap, duplicate and undo the ground";
+  case Step::SaveProject:return "save the project (non-English folder name)";
   case Step::PlayProjectStage:return "play the project's own stage";
   case Step::CloseProjectStage:return "close the project stage";
   case Step::PlaySurvivalProject:return "Play in a Survival Horror project opens its level";
   case Step::CloseSurvivalProject:return "close the Survival Horror level";
+  case Step::ReopenProject:return "reopen the saved project (stage intact)";
   case Step::CloseMainWindow:return "close main window";
   case Step::Finished:return "finished";
  }
