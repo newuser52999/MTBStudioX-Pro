@@ -32,5 +32,7 @@ class Pill : public QLabel {
 public:
  explicit Pill(QWidget* parent=nullptr):QLabel(parent){setObjectName("Pill");setFixedHeight(26);setAlignment(Qt::AlignCenter);}
  void set(const QString& text,const char* state,const QString& tooltip={});
+ // Pills may be squeezed (clipped) so the header never forces a wide window.
+ QSize minimumSizeHint()const override{return {24,26};}
 };
 }

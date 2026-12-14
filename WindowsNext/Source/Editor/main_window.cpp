@@ -34,6 +34,7 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QScreen>
+#include <QScrollArea>
 #include <QWindow>
 #include <QShortcut>
 #include <QSettings>
@@ -93,7 +94,11 @@ MainWindow::MainWindow(QWidget* parent):QMainWindow(parent){
  build_header();
  build_rows();
  build_home();
- wizard_=new ProjectWizard;pages_->addWidget(wizard_);
+ wizard_=new ProjectWizard;
+ {
+  auto* scroll=new QScrollArea;scroll->setWidgetResizable(true);scroll->setFrameShape(QFrame::NoFrame);
+  scroll->setWidget(wizard_);scroll->setMinimumSize(200,120);pages_->addWidget(scroll);
+ }
  build_studio();
  build_docks();
  build_menus();
@@ -144,6 +149,7 @@ void MainWindow::build_header(){
  for(auto* p:{lsr_pill_,physics_pill_,engine_pill_})l->addWidget(p);
  l->addStretch(1);
  project_label_=new QLabel;project_label_->setObjectName("HeaderProject");
+ project_label_->setMinimumWidth(1);title->setMinimumWidth(1);
  l->addWidget(project_label_);
  // Window buttons for full screen, where Windows hides the title bar.
  window_buttons_=new QWidget;window_buttons_->setObjectName("WindowButtons");
@@ -221,7 +227,9 @@ void MainWindow::build_home(){
  connect(recent_,&QListWidget::itemActivated,this,[this](QListWidgetItem* item){
   if(maybe_save())open_project(item->data(Qt::UserRole).toString());
  });
- pages_->addWidget(home);
+ auto* home_scroll=new QScrollArea;home_scroll->setWidgetResizable(true);home_scroll->setFrameShape(QFrame::NoFrame);
+ home_scroll->setWidget(home);home_scroll->setMinimumSize(200,120);
+ pages_->addWidget(home_scroll);
  refresh_recent();
 }
 
@@ -286,7 +294,9 @@ void MainWindow::build_docks(){
  pl->addLayout(lr);
  pl->addStretch();
  pm->setMinimumWidth(220);
- panels_dock_=make(tr("Panel Manager"),"PanelManagerDock",pm,Qt::RightDockWidgetArea);
+ auto* pm_scroll=new QScrollArea;pm_scroll->setWidgetResizable(true);pm_scroll->setFrameShape(QFrame::NoFrame);
+ pm_scroll->setWidget(pm);pm_scroll->setMinimumHeight(80);
+ panels_dock_=make(tr("Panel Manager"),"PanelManagerDock",pm_scroll,Qt::RightDockWidgetArea);
 
  // Shared Asset Database (right, below Panel Manager)
  auto* assets=new QWidget;auto* al=new QVBoxLayout(assets);
@@ -465,8 +475,12 @@ Workspace* MainWindow::workspace(int index){
  if(index<0||index>=studio_count)return nullptr;
  if(!workspaces_[index]){
   auto* w=create_workspace(Studio(index),&doc_,nullptr);
+  // Each workspace scrolls rather than forcing a minimum window size, so the
+  // editor fits small and highly scaled screens (and can go full screen there).
+  auto* scroll=new QScrollArea;scroll->setWidgetResizable(true);scroll->setFrameShape(QFrame::NoFrame);
+  scroll->setWidget(w);scroll->setMinimumSize(200,120);
   auto* old=studio_stack_->widget(index);
-  studio_stack_->insertWidget(index,w);studio_stack_->removeWidget(old);old->deleteLater();
+  studio_stack_->insertWidget(index,scroll);studio_stack_->removeWidget(old);old->deleteLater();
   workspaces_[index]=w;
  }
  return workspaces_[index];
@@ -487,8 +501,8 @@ void MainWindow::mark_group(int group){
 void MainWindow::select_studio(int index){
  if(index<0||index>=studio_count)index=0;
  if(pages_->currentIndex()!=StudioPage&&doc_.is_open())show_page(StudioPage);
- auto* w=workspace(index);
- studio_stack_->setCurrentWidget(w);
+ workspace(index);
+ studio_stack_->setCurrentIndex(index);
  studio_buttons_->button(index)->setChecked(true);
  QSettings().setValue("studio/last",index);
  // Keep the current studio if it contains this workspace, else the first that does.
@@ -855,7 +869,7 @@ int MainWindow::run_self_test(const QString& folder){
   select_studio(i);
   QApplication::processEvents();
   QString detail;
-  const bool passed=workspaces_[i]&&studio_stack_->currentWidget()==workspaces_[i]&&workspaces_[i]->self_test(detail);
+  const bool passed=workspaces_[i]&&studio_stack_->currentIndex()==i&&workspaces_[i]->self_test(detail);
   report+=detail;
   step(QStringLiteral("workspace %1 %2").arg(i+1).arg(studio_name(Studio(i))),passed);
   shot(QStringLiteral("%1 %2").arg(i+1,2,10,QChar('0')).arg(studio_name(Studio(i))));
@@ -863,7 +877,7 @@ int MainWindow::run_self_test(const QString& folder){
  {
   // 3. Shell: studio row, explorer, panel manager, diagnostics, status
   select_group(3);   // Movie Studio
-  step("studio row opens Movie Studio",studio_stack_->currentWidget()==workspaces_[int(Studio::Movie)]&&group_buttons_->checkedId()==3
+  step("studio row opens Movie Studio",studio_stack_->currentIndex()==int(Studio::Movie)&&group_buttons_->checkedId()==3
    &&studio_buttons_->button(int(Studio::Voice))->property("member").toBool());
   select_group(6);   // Code Studio panel
   step("studio row shows Code Studio panel",code_dock_->isVisible());
@@ -892,6 +906,18 @@ int MainWindow::run_self_test(const QString& folder){
   step(QStringLiteral("diagnostics: %1").arg(diagnostics_dock_->windowTitle()),no_errors&&diagnostics_->count()>=4);
   update_status();
   step("status bar shows the project engine",st_engine_->text().contains(QStringLiteral("Platformer")));
+  // Must fit a 1024x768 screen (taskbar included) so it can maximise and
+  // go full screen on small or highly scaled displays.
+  const QSize min_size=layout()->totalMinimumSize();
+  {
+   QStringList parts;
+   for(auto* d:docks())if(d->isVisible())parts<<QStringLiteral("%1 %2x%3").arg(d->objectName()).arg(d->minimumSizeHint().width()).arg(d->minimumSizeHint().height());
+   for(auto* b:{header_bar_,studio_bar_,workspace_bar_})parts<<QStringLiteral("%1 %2x%3").arg(b->objectName()).arg(b->minimumSizeHint().width()).arg(b->minimumSizeHint().height());
+   parts<<QStringLiteral("central %1x%2").arg(centralWidget()->minimumSizeHint().width()).arg(centralWidget()->minimumSizeHint().height());
+   report+=QStringLiteral("  minimum sizes: %1\n").arg(parts.join(QStringLiteral(", ")));
+  }
+  step(QStringLiteral("window fits small screens (minimum %1x%2)").arg(min_size.width()).arg(min_size.height()),
+   min_size.width()<=1000&&min_size.height()<=700);
   auto wait_for=[&](bool full){
    QElapsedTimer t;t.start();
    while(windowState().testFlag(Qt::WindowFullScreen)!=full&&t.elapsed()<3000)QApplication::processEvents(QEventLoop::AllEvents,50);
