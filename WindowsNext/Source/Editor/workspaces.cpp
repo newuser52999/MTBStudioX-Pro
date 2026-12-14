@@ -969,6 +969,20 @@ public:
   return ok;
  }
  void refresh()override{}
+ bool self_test(QString& log)override{
+  // Clone the stage from the copy saved on disk (24 generated segments)
+  // over the edited one, then undo back to the edited stage.
+  sim_make::HybridProjectSession saved;
+  if(!sim_make::load_project_file(to_path(doc_->path()),saved)){log+="Clone: saved project unreadable\n";return false;}
+  const auto before=doc_->session().stage_objects().size();
+  source_->setText(doc_->path());
+  stage_->setChecked(true);character_->setChecked(false);timeline_->setChecked(false);assets_->setChecked(false);
+  const bool cloned=clone()&&doc_->session().stage_objects().size()==saved.stage_objects().size();
+  doc_->undo_stack()->undo();
+  const bool undone=doc_->session().stage_objects().size()==before;
+  log+=QStringLiteral("Clone: stage %1 (%2 -> %3 objects), undo %4\n").arg(cloned?"ok":"FAILED").arg(before).arg(saved.stage_objects().size()).arg(undone?"ok":"FAILED");
+  return cloned&&undone&&before!=saved.stage_objects().size();
+ }
 };
 
 // ======================================================= Build Studio
@@ -1043,8 +1057,16 @@ public:
  }
  bool self_test(QString& log_out)override{
   const bool ok=export_package()&&QFileInfo::exists(QDir(last_export_).absoluteFilePath("manifest.json"));
-  log_out+=QStringLiteral("Build: export %1 (%2)\n").arg(ok?"ok":"FAILED",last_export_);
-  return ok;
+  // With the native runtime beside the editor (the packaged build), the
+  // portable runtime folder must contain it next to the project.
+  QString portable=QStringLiteral("skipped (no native runtime beside the editor)");
+  bool portable_ok=true;
+  if(!native_runtime().isEmpty()){
+   portable_ok=build_portable()&&QFileInfo::exists(QDir(last_export_).absoluteFilePath(QFileInfo(native_runtime()).fileName()));
+   portable=portable_ok?QStringLiteral("ok"):QStringLiteral("FAILED");
+  }
+  log_out+=QStringLiteral("Build: export %1 (%2), portable runtime %3\n").arg(ok?"ok":"FAILED",last_export_,portable);
+  return ok&&portable_ok;
  }
 };
 }
