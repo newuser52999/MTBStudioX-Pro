@@ -727,3 +727,13 @@ full suite still need verification after GitHub Actions billing is restored.
   on 72f0f6c: the EXE reported FileVersion and ProductVersion 2026.12.14.98
   with its commit, the full suite passed 181/181, and the build was published
   and verified in `builds/claude-physics-development/v2026.12.14.98-72f0f6c/`.
+- [x] No Visual C++ Redistributable needed (Claude, packaging): CMake option
+  `MTB_STATIC_RUNTIME` (ON) links the MSVC runtime into `MTBStudioX Pro.exe`
+  only; tests keep the DLL runtime. The full-regression workflow checks the
+  EXE's imports with dumpbin. Run
+  [49193482388](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49193482388)
+  on 08af33a: imports USER32, GDI32, SHELL32, ole32, dxgi, d3d12, COMDLG32,
+  D3DCOMPILER_47, KERNEL32, MFPlat, MFReadWrite and MSIMG32 only (all ship
+  with Windows 10/11; Media Foundation needs the Media Feature Pack on N
+  editions); full suite 181/181; published as `v2026.12.14.99-08af33a` with
+  a `README.txt` in the ZIP.
