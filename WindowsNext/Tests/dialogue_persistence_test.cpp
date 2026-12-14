@@ -77,6 +77,8 @@ int main(){
   "1\n5 0 100 0 \"No locale\" \"\"\n",                 // empty locale
   "2\n5 0 100 0 \"Only one\" \"en\"\n",                // count says two
   "1\n5 0 100 0 \"Unclosed \"en\"\n",                  // broken quoting
+  "1\n5 0 100 0 \"Text\" \"en us\"\n",               // space in the locale
+  "1\n5 0 100 0 \"Text\" \"<en>\"\n",                 // not a language code
   "1\n5 -3 100 0 \"Negative\" \"en\"\n",               // negative time
   "10001\n",                                           // over the limit
   "x\n",                                               // not a number
@@ -91,6 +93,11 @@ int main(){
  assert(!loads(with_dialogue(text,"1\n5 0 100 0 \""+std::string(4097,'a')+"\" \"en\"\n"),keep));
  assert(loads(with_dialogue(text,"1\n5 0 100 0 \""+std::string(4096,'a')+"\" \"en\"\n"),keep));
  assert(keep.dialogue().size()==1&&keep.dialogue().cues()[0].text.size()==4096);
+
+ // A line whose language code cannot be saved back is refused on save too.
+ {HybridProjectSession odd;assert(odd.create(setup_named("Odd locale")));
+  assert(odd.dialogue().add({1,0,100,"Hi","en us",0}));
+  std::stringstream sink;assert(!save_project(sink,odd));}
 
  // 5. Starting a new project clears the lines; a closed session does not save.
  assert(restored.create(setup_named("Fresh")));

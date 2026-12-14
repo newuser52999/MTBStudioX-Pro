@@ -11,7 +11,7 @@ int main(){
 
  // 1. Add: ids count up, lines stay in time order, empty locale means "en".
  assert(add(track,{L"4000",L"6500",L"",L"Later line"},id,why)&&id==1&&why.empty());
- assert(add(track,{L" 1000 ",L"2500",L"fr-CA",L"  Café 日本  "},id,why)&&id==2);
+ assert(add(track,{L" 1000 ",L"2500",L"fr-CA",L"  Caf\u00e9 \u65e5\u672c  "},id,why)&&id==2);
  assert(track.size()==2&&track.cues()[0].id==2&&track.cues()[1].id==1);
  assert(track.cues()[1].locale=="en");
  assert(track.cues()[0].text=="Caf\xC3\xA9 \xE6\x97\xA5\xE6\x9C\xAC");   // trimmed, stored as UTF-8
@@ -33,7 +33,7 @@ int main(){
   {{L"0",L"100",std::wstring(33,L'a'),L"x"},L"Language"},
   {{L"0",L"100",L"en",L"   "},L"text"},
   {{L"0",L"100",L"en",std::wstring(4097,L'a')},L"too long"},
-  {{L"0",L"100",L"en",std::wstring(1366,L'日')},L"too long"},   // 4098 UTF-8 bytes
+  {{L"0",L"100",L"en",std::wstring(1366,L'\u65e5')},L"too long"},   // 4098 UTF-8 bytes
  };
  for(const auto& b:bad){
   why.clear();id=99;

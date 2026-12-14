@@ -11,6 +11,14 @@
 namespace mtb::sim_make {
 
 inline constexpr std::size_t kMaxDialogueCues=10000;
+// Language codes such as en, fr-CA or zh_Hant: letters, digits, '-' and '_'.
+// Also stops a missing closing quote on the text from being read as a locale.
+inline bool valid_dialogue_locale(const std::string& locale){
+ if(locale.empty()||locale.size()>32)return false;
+ for(char c:locale)
+  if(!((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='-'||c=='_'))return false;
+ return true;
+}
 
 // Versioned, text-based project persistence. Load is transactional: the
 // destination session is replaced only after every field validates.
@@ -81,9 +89,11 @@ inline bool save_project(std::ostream& out,const HybridProjectSession& session) 
  const auto& cues=session.dialogue().cues();
  if(cues.size()>kMaxDialogueCues)return false;
  out<<cues.size()<<'\n';
- for(const auto& cue:cues)
+ for(const auto& cue:cues){
+  if(!valid_dialogue_locale(cue.locale))return false;
   out<<cue.id<<' '<<cue.start_ms<<' '<<cue.end_ms<<' '<<cue.voice_asset_id<<' '
      <<std::quoted(cue.text)<<' '<<std::quoted(cue.locale)<<'\n';
+ }
  return static_cast<bool>(out);
 }
 
@@ -185,7 +195,7 @@ inline bool load_project(std::istream& in,HybridProjectSession& destination) {
   for(std::size_t i=0;i<cue_count;++i){mtb::audio::DialogueCue cue;
    if(!(in>>cue.id>>cue.start_ms>>cue.end_ms>>cue.voice_asset_id>>std::quoted(cue.text)>>std::quoted(cue.locale)))return false;
    // add() refuses a zero or repeated id, empty or over-long text, and bad timing.
-   if(!candidate.dialogue().add(std::move(cue)))return false;
+   if(!valid_dialogue_locale(cue.locale)||!candidate.dialogue().add(std::move(cue)))return false;
   }
  }
  in>>std::ws;if(!in.eof())return false;
