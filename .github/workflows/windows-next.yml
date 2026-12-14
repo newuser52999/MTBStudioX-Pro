@@ -11,6 +11,13 @@ on:
     paths:
       - 'WindowsNext/**'
       - '.github/workflows/windows-next.yml'
+  pull_request:
+    branches:
+      - codex/windows-integrated
+      - main
+    paths:
+      - 'WindowsNext/**'
+      - '.github/workflows/windows-next.yml'
 permissions:
   contents: read
 concurrency:

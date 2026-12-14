@@ -31,3 +31,12 @@ integration branch and existing Windows checks (PARALLEL_WORK.md).
   "Not detected" or "Unknown" with the reason. Backends come from
   `to_capabilities()`, never from assumptions.
 - New first-party code is C++20 (`docs/CPP20.md`); use the `utf8_path.hpp` helpers.
+- **Voice Generator (ChatGPT, C++20):** drafts on `codex/voice-provider-handover`
+  are review-only. Claude adds no CMake, CI or AppShell references to the new
+  voice headers until they and their dependencies are on GitHub and compile;
+  the existing `speech_generation_service.hpp` and the Windows speech provider
+  stay as they are. Preview check (outside the build, 2026-12-15):
+  `voice_catalogue.hpp` passes `g++ -std=c++20 -Wall -Wextra -Wpedantic -fsyntax-only`.
+- **Integration target:** Claude's work reaches `codex/windows-integrated` by
+  reviewed pull request; the Windows smoke, fast build and Qt editor workflows
+  run on pull requests into it and into `main`, and on pushes to it.

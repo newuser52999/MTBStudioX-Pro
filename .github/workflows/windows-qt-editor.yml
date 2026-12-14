@@ -8,6 +8,15 @@ on:
   push:
     branches:
       - claude-physics-development
+      - codex/windows-integrated
+    paths:
+      - 'WindowsNext/Source/**'
+      - 'WindowsNext/CMakeLists.txt'
+      - '.github/workflows/windows-qt-editor.yml'
+  pull_request:
+    branches:
+      - codex/windows-integrated
+      - main
     paths:
       - 'WindowsNext/Source/**'
       - 'WindowsNext/CMakeLists.txt'

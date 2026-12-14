@@ -7,6 +7,15 @@ on:
       - 'WindowsNext/Tests/**'
       - 'WindowsNext/CMakeLists.txt'
       - '.github/workflows/windows-smoke.yml'
+  pull_request:
+    branches:
+      - codex/windows-integrated
+      - main
+    paths:
+      - 'WindowsNext/Source/**'
+      - 'WindowsNext/Tests/**'
+      - 'WindowsNext/CMakeLists.txt'
+      - '.github/workflows/windows-smoke.yml'
 permissions:
   contents: read
 concurrency:
