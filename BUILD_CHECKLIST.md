@@ -416,6 +416,19 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
   C++17 syntax check passed.
   - [ ] Hardware: play the Survival Horror level to the exit; movement and
     wall sliding should feel unchanged.
+  Fighting preview knockback on the MTBX physics bridge, by Claude: a fighter
+  who takes a hit now slides away from the attacker (320 units/s, friction
+  stops it within about 45 units), stopping at the arena edges and never
+  passing the other fighter. New `Source/Core/fighting_knockback.hpp` drives
+  the previously unused `fighting_physics_runtime.hpp` (new `place()` so the
+  bridge starts from where walking left each fighter). main.cpp detects a hit
+  as the opponent's HP dropping during `MatchRuntime::tick`; walking stays
+  with `move_fighters`. New `fighting_knockback_test` (CMake and smoke); it,
+  fighting_physics_runtime, fighting_movement and fighting_movement_contact
+  passed under sanitizers; main.cpp MinGW C++17 syntax check passed; layout
+  190 controls, 0 problems.
+  - [ ] Hardware: in the fighting preview land hits near the middle and near
+    a wall; the hit fighter should slide back briefly and never pass through.
   - [ ] Stage editor zoom (open, Claude): Zoom in/out scales about the view's
     top-left corner, so the stage slides away while zooming. The projection
     in `Source/Core/parallax_rig.hpp` is `zoom*(offset - camera*depth)`, so

@@ -36,6 +36,15 @@ public:
            !physics.unregister_character(fighters_[team-1].object_id))return false;
         registered_[team-1]=false;fighters_[team-1]={};return true;
     }
+    // Moves a fighter's body to where the host put it (walking is done by the
+    // host), keeping its velocity, so the next world step starts from there.
+    bool place(mtb::stage::PhysicsBridge& physics,unsigned team,const scene2d::Bounds& bounds) {
+        if(team<1||team>2||!registered_[team-1]||!bounds.valid()||bounds.width<=0||bounds.height<=0)return false;
+        auto& fighter=fighters_[team-1];
+        if(!physics.set_character_position(fighter.object_id,bounds.x,bounds.y)||
+           !physics.set_character_velocity(fighter.object_id,fighter.vx,fighter.vy))return false;
+        fighter.bounds=bounds;return true;
+    }
     bool apply_hit_reaction(mtb::stage::PhysicsBridge& physics,unsigned team,
                             double impulse_x,double impulse_y) {
         if(team<1||team>2||!registered_[team-1]||

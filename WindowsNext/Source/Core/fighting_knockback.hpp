@@ -1,0 +1,92 @@
+#pragma once
+// Hit knockback for the fighting preview, on the shared MTBX physics bridge.
+// A fighter who takes a hit slides away from the attacker; friction slows the
+// slide and the arena's edges stop it. Walking stays with move_fighters (no
+// passing the other fighter); this only adds the slide on top, through
+// FightingPhysicsRuntime. MatchRuntime still decides hits, health and rounds.
+#include "fighting_physics_runtime.hpp"
+#include "stage_physics_basic.hpp"
+#include "stage_objects.hpp"
+#include <algorithm>
+#include <array>
+#include <cmath>
+
+namespace mtb::fighting {
+
+class FightingKnockback {
+ mtb::stage::BasicPhysics basic_;
+ mtb::stage::PhysicsBridge physics_;
+ FightingPhysicsRuntime bodies_;
+ mtb::stage::InteractiveStage arena_;
+ std::array<double,2> speed_{{0,0}};
+ double width_=0;
+ bool ready_=false;
+public:
+ static constexpr double default_speed=320;  // arena units a second, at the hit
+ static constexpr double friction=7;         // the slide dies away within a third of a second
+ static constexpr double rest=5;              // below this the fighter stops
+ FightingKnockback()=default;
+ FightingKnockback(const FightingKnockback&)=delete;           // the bridge calls into basic_
+ FightingKnockback& operator=(const FightingKnockback&)=delete;
+
+ // Starts a round: both fighters at `p`, in an arena `arena_width` wide.
+ bool reset(const std::array<scene2d::Bounds,2>& p,double arena_width){
+  ready_=false;physics_.reset();bodies_=FightingPhysicsRuntime{};arena_=mtb::stage::InteractiveStage{};speed_={{0,0}};
+  if(!std::isfinite(arena_width)||arena_width<=0||arena_width>100000)return false;
+  if(!physics_.select(mtb::stage::PhysicsProvider::External,basic_.callbacks()))return false;
+  // Walls just outside each edge, far taller than any fighter.
+  mtb::stage::InteractiveObject wall;wall.kind=mtb::stage::ObjectKind::Static;
+  wall.visual.id=1;wall.visual.bounds={-1000,-100000,1000,200000};
+  if(!arena_.add(wall))return false;
+  wall.visual.id=2;wall.visual.bounds={arena_width,-100000,1000,200000};
+  if(!arena_.add(wall))return false;
+  for(unsigned team=1;team<=2;++team)if(!bodies_.attach(physics_,team,100+team,p[team-1]))return false;
+  width_=arena_width;ready_=true;return true;
+ }
+ bool ready()const{return ready_;}
+ // `team` was hit by a fighter standing at `attacker_x`: it slides away.
+ bool hit(unsigned team,double attacker_x,double speed=default_speed){
+  if(!ready_||team<1||team>2||!std::isfinite(attacker_x)||!std::isfinite(speed)||speed<0||speed>10000)return false;
+  const auto* body=bodies_.fighter(team);
+  if(!body)return false;
+  const double centre=body->bounds.x+body->bounds.width*.5;
+  const double away=centre>=attacker_x?1:-1;
+  speed_[team-1]=away*speed;
+  return bodies_.apply_hit_reaction(physics_,team,speed_[team-1],0);
+ }
+ double slide_speed(unsigned team)const{return team>=1&&team<=2?speed_[team-1]:0;}
+ bool sliding()const{return speed_[0]!=0||speed_[1]!=0;}
+ // One step after walking: `p` holds where walking put the fighters and gets
+ // the slide added. Fighters keep their walking y. Returns false on bad input
+ // or a physics failure, leaving `p` as walking left it.
+ bool step(std::array<scene2d::Bounds,2>& p,double dt){
+  if(!ready_||!std::isfinite(dt)||dt<0||dt>.25)return false;
+  if(!sliding())return true;                 // nothing to do: walking alone
+  for(unsigned team=1;team<=2;++team){
+   const auto& b=p[team-1];
+   if(!b.valid()||b.width<=0||b.height<=0||b.width>width_)return false;
+   if(!bodies_.apply_hit_reaction(physics_,team,speed_[team-1],0)||!bodies_.place(physics_,team,b))return false;
+  }
+  if(!physics_.advance(dt))return false;
+  auto next=p;
+  for(unsigned team=1;team<=2;++team){
+   if(!bodies_.resolve_after_world_step(physics_,arena_,team,dt))return false;
+   const auto* body=bodies_.fighter(team);
+   next[team-1].x=std::clamp(body->bounds.x,0.0,width_-p[team-1].width);
+   double v=body->vx*std::exp(-friction*dt);  // a wall already zeroed it
+   if(std::abs(v)<rest)v=0;
+   speed_[team-1]=v;
+  }
+  // The slide never pushes one fighter through the other: whoever slid into
+  // the other stops at contact and loses the rest of the slide.
+  const unsigned l=p[0].x<=p[1].x?0:1,r=1-l;
+  if(next[r].x-next[l].x<p[l].width){
+   if(next[l].x!=p[l].x){next[l].x=std::min(next[l].x,next[r].x-p[l].width);speed_[l]=0;}
+   if(next[r].x-next[l].x<p[l].width&&next[r].x!=p[r].x){next[r].x=next[l].x+p[l].width;speed_[r]=0;}
+   if(next[r].x-next[l].x<p[l].width){next[l].x=p[l].x;next[r].x=p[r].x;speed_={{0,0}};}
+  }
+  p=next;return true;
+ }
+};
+
+} // namespace mtb::fighting

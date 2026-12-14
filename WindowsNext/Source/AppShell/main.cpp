@@ -6,6 +6,7 @@
 #include "../Core/input_providers.hpp"
 #include "../Core/controller_profiles.hpp"
 #include "../Core/fighting_stage_runtime.hpp"
+#include "../Core/fighting_knockback.hpp"
 #include "character_window.hpp"
 #include "theme.hpp"
 #include "panel_sections.hpp"
@@ -654,6 +655,8 @@ static std::uint64_t fighting_preview_frame=0;
 static double fighting_accumulator=0;
 static std::chrono::steady_clock::time_point fighting_clock{};
 static std::array<mtb::scene2d::Bounds,2> fighting_positions{{{100,0,40,100},{500,0,40,100}}};
+// A fighter who takes a hit slides away, through the MTBX physics bridge.
+static mtb::fighting::FightingKnockback fighting_knockback;
 #ifdef MTB_ENABLE_SDL3
 static mtb::input::SdlGamepads sdl_devices;
 #endif
@@ -2212,7 +2215,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  if(m==WM_COMMAND&&LOWORD(a)==142&&HIWORD(a)==BN_CLICKED){
  fighting_preview_active=IsDlgButtonChecked(w,142)==BST_CHECKED;
- if(fighting_preview_active){fighting_preview={};auto format=SendDlgItemMessageW(w,144,CB_GETCURSEL,0,0);fighting_preview.reset(format==2?mtb::fighting::TeamSize::Six:format==1?mtb::fighting::TeamSize::Trio:mtb::fighting::TeamSize::Solo,1000,IsDlgButtonChecked(w,145)==BST_CHECKED);fighting_animations.clear();fighting_preview_frame=0;fighting_accumulator=0;fighting_clock=std::chrono::steady_clock::now();fighting_positions={{{100,0,40,100},{500,0,40,100}}};if(IsDlgButtonChecked(w,289)==BST_CHECKED)fighting_preview.add_finisher(mtb::stage::FinisherKind::Lava,320,50,1.2,3);for(unsigned team=1;team<=2;++team){mtb::fighting::InputCommand c;c.steps.push_back({0x1000,0,1,0,false});fighting_preview.match().add_command(team,{1,1,c});fighting_preview.match().add_move(team,{1,20,3,8});}}
+ if(fighting_preview_active){fighting_preview={};auto format=SendDlgItemMessageW(w,144,CB_GETCURSEL,0,0);fighting_preview.reset(format==2?mtb::fighting::TeamSize::Six:format==1?mtb::fighting::TeamSize::Trio:mtb::fighting::TeamSize::Solo,1000,IsDlgButtonChecked(w,145)==BST_CHECKED);fighting_animations.clear();fighting_preview_frame=0;fighting_accumulator=0;fighting_clock=std::chrono::steady_clock::now();fighting_positions={{{100,0,40,100},{500,0,40,100}}};fighting_knockback.reset(fighting_positions,640);if(IsDlgButtonChecked(w,289)==BST_CHECKED)fighting_preview.add_finisher(mtb::stage::FinisherKind::Lava,320,50,1.2,3);for(unsigned team=1;team<=2;++team){mtb::fighting::InputCommand c;c.steps.push_back({0x1000,0,1,0,false});fighting_preview.match().add_command(team,{1,1,c});fighting_preview.match().add_move(team,{1,20,3,8});}}
  for(int id=150;id<=151;++id)InvalidateRect(GetDlgItem(w,id),nullptr,FALSE);
  EnableWindow(GetDlgItem(w,144),!fighting_preview_active);EnableWindow(GetDlgItem(w,145),!fighting_preview_active);EnableWindow(GetDlgItem(w,289),!fighting_preview_active);
  SetDlgItemTextW(w,143,fighting_preview_active?L"Fighting test ready":L"Fighting preview inactive");return 0;
@@ -2488,9 +2491,18 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  fighting_accumulator+=std::clamp(std::chrono::duration<double>(now-fighting_clock).count(),0.0,0.08);fighting_clock=now;
  for(unsigned steps=0;steps<8&&fighting_accumulator>=0.01&&fighting_preview.match().roster().round().state()==mtb::fighting::RoundState::Fighting;++steps){
  fighting_accumulator-=0.01;
- mtb::fighting::move_fighters(fighting_positions,pads,640,180,0.01);fighting_preview.step(0.01,fighting_positions[0],fighting_positions[1]);
+ mtb::fighting::move_fighters(fighting_positions,pads,640,180,0.01);
+ // Knockback slides on top of walking; a refused step starts it over from here.
+ if(!fighting_knockback.ready()||!fighting_knockback.step(fighting_positions,0.01))fighting_knockback.reset(fighting_positions,640);
+ fighting_preview.step(0.01,fighting_positions[0],fighting_positions[1]);
  if(mtb::fighting::build_fighter_hitboxes(fighting_positions,60,world)){
- ++fighting_preview_frame;fighting_preview.match().tick(1,fighting_preview_frame,pads[0],world,1,4,100);fighting_preview.match().tick(2,fighting_preview_frame,pads[1],world,3,2,100);
+ auto hp_of=[](unsigned team){auto h=fighting_preview.match().roster().active_health(team);return h?h->hp:0u;};
+ auto centre=[](unsigned i){return fighting_positions[i].x+fighting_positions[i].width*.5;};
+ ++fighting_preview_frame;
+ const unsigned before2=hp_of(2);fighting_preview.match().tick(1,fighting_preview_frame,pads[0],world,1,4,100);
+ if(hp_of(2)<before2)fighting_knockback.hit(2,centre(0));
+ const unsigned before1=hp_of(1);fighting_preview.match().tick(2,fighting_preview_frame,pads[1],world,3,2,100);
+ if(hp_of(1)<before1)fighting_knockback.hit(1,centre(1));
  }
  }
  auto h1=fighting_preview.match().roster().active_health(1),h2=fighting_preview.match().roster().active_health(2);wchar_t msg[128]{};swprintf_s(msg,L"P1 F%u HP %u / P2 F%u HP %u",h1?fighting_preview.match().roster().round().active(1)+1:0,h1?h1->hp:0,h2?fighting_preview.match().roster().round().active(2)+1:0,h2?h2->hp:0);if(fighting_preview.finishers().active(1))wcscat_s(msg,L" - FINISHER");SetDlgItemTextW(w,143,msg);for(int id=150;id<=151;++id)InvalidateRect(GetDlgItem(w,id),nullptr,FALSE);
