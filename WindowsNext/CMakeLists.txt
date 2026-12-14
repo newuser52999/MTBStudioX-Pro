@@ -28,6 +28,13 @@ target_sources(mtbstudiox_pro PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/version.rc")
 if(MSVC)
   target_link_options(mtbstudiox_pro PRIVATE /DEBUG /MAP /STACK:8388608)
 endif()
+# Link the C++ runtime into the application, so the download runs on a PC
+# without the Visual C++ Redistributable (no "MSVCP140.dll is missing").
+# Only the application: tests keep the default DLL runtime.
+option(MTB_STATIC_RUNTIME "Link the MSVC runtime statically into MTBStudioX Pro.exe" ON)
+if(MSVC AND MTB_STATIC_RUNTIME)
+  set_property(TARGET mtbstudiox_pro PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
 endif()
 
 option(MTB_ENABLE_LIBVLC "Enable optional libVLC general-media playback provider" OFF)

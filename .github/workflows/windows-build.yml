@@ -43,6 +43,16 @@ jobs:
           $info = (Get-Item "build-next/Release/MTBStudioX Pro.exe").VersionInfo
           "FileVersion $($info.FileVersion), ProductVersion $($info.ProductVersion), $($info.Comments)"
           if ($info.FileVersion -ne '${{ steps.version.outputs.version }}' -or $info.ProductName -ne 'MTBStudioX Pro') { throw 'The executable does not carry the build version.' }
+      - name: Check the executable needs no Visual C++ runtime DLLs
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $dumpbin = & $vswhere -latest -products * -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
+          if (-not $dumpbin) { throw 'dumpbin.exe not found' }
+          $deps = & $dumpbin /nologo /dependents "build-next/Release/MTBStudioX Pro.exe" | Where-Object { $_ -match '^\s+\S+\.dll\s*$' } | ForEach-Object { $_.Trim() }
+          "Imports: $($deps -join ', ')"
+          $runtime = $deps | Where-Object { $_ -match '^(msvcp|vcruntime|concrt|ucrtbased|api-ms-win-crt-)' }
+          if ($runtime) { throw "Still needs runtime DLLs: $($runtime -join ', ')" }
       - name: Run tests
         shell: pwsh
         run: |
@@ -102,7 +112,24 @@ jobs:
           export BUILD_VERSION="$version"
           out="publish"
           mkdir -p "$out/docs"
-          (cd artifact/app && zip -q -9 "../../$out/MTBStudioX-Pro-WindowsNext-x64.zip" "MTBStudioX Pro.exe" resize_rgba.cso)
+          cat > artifact/app/README.txt <<README
+          MTBStudioX Pro ${BUILD_VERSION}
+          Branch ${GITHUB_REF_NAME}, commit ${GITHUB_SHA}
+
+          Run "MTBStudioX Pro.exe". Keep resize_rgba.cso in the same folder.
+
+          Needs Windows 10 or 11 (64-bit) and a DirectX 12 graphics card.
+          The Visual C++ runtime is built in; nothing else to install.
+          Windows N editions need the Media Feature Pack for video and audio.
+
+          This build passed the full Windows regression suite before it was
+          published. REPORT.md and manifest.json beside this ZIP list the
+          test results and file checksums.
+
+          Copyright 2026 MTBSTUDIOX. All rights reserved.
+          README
+          sed -i 's/^          //' artifact/app/README.txt
+          (cd artifact/app && zip -q -9 "../../$out/MTBStudioX-Pro-WindowsNext-x64.zip" "MTBStudioX Pro.exe" resize_rgba.cso README.txt)
           git archive --format=zip -9 -o "$out/source.zip" "$GITHUB_SHA"
           cp artifact/tests/ctest-results.xml artifact/tests/ctest-log.txt "$out/"
           cp BUILD_CHECKLIST.md PARALLEL_WORK.md "$out/docs/"
@@ -133,8 +160,8 @@ jobs:
           - Full regression suite: {tests - failures - skipped} passed, {failures} failed, {skipped} skipped, of {tests}
 
           Published only because every test passed. Extract the ZIP and keep
-          `resize_rgba.cso` beside `MTBStudioX Pro.exe`. If MSVCP140 or
-          VCRUNTIME140 is missing, install the Microsoft x64 Visual C++ runtime.
+          `resize_rgba.cso` beside `MTBStudioX Pro.exe`. The Visual C++ runtime
+          is linked in, so nothing else needs installing.
           Hardware checks (speakers, file pickers, pads, video drift) are listed
           in `docs/BUILD_CHECKLIST.md` and are not covered by this run.
 
