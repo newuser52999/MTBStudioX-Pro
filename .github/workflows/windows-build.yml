@@ -43,6 +43,18 @@ jobs:
           $info = (Get-Item "build-next/Release/MTBStudioX Pro.exe").VersionInfo
           "FileVersion $($info.FileVersion), ProductVersion $($info.ProductVersion), $($info.Comments)"
           if ($info.FileVersion -ne '${{ steps.version.outputs.version }}' -or $info.ProductName -ne 'MTBStudioX Pro') { throw 'The executable does not carry the build version.' }
+      - name: Check the embedded manifest declares long-path support
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $kits = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\mt.exe" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $kits) { throw 'mt.exe not found' }
+          $manifest = Join-Path $env:RUNNER_TEMP 'mtbstudiox.manifest'
+          & $kits.FullName -nologo "-inputresource:build-next/Release/MTBStudioX Pro.exe;#1" "-out:$manifest"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not read the embedded manifest.' }
+          $text = Get-Content -Raw -LiteralPath $manifest
+          if ($text -notmatch 'longPathAware>\s*true') { Write-Host $text; throw 'longPathAware is missing from the manifest.' }
+          'Manifest: longPathAware true'
       - name: Check the executable's DLL imports (no C++ runtime, Media Foundation delay-loaded)
         shell: pwsh
         run: |
