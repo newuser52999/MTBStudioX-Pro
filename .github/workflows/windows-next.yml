@@ -109,6 +109,9 @@ jobs:
           Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
           # The timeline steps play this fixture through the app's own buttons.
           $env:MTB_SELF_TEST_MP4 = (Resolve-Path 'WindowsNext/Tests/fixtures/timeline_colors.mp4').Path
+          # Screenshots of every studio page, kept with the build diagnostics.
+          $env:MTB_SELF_TEST_SCREENSHOTS = Join-Path $PWD 'build-next/diagnostics/screens'
+          New-Item -ItemType Directory -Force -Path $env:MTB_SELF_TEST_SCREENSHOTS | Out-Null
           $app = Start-Process -FilePath $exe -ArgumentList '--window-self-test' -PassThru
           $null = $app.Handle
           if (-not $app.WaitForExit(60000)) { Stop-Process -Id $app.Id -Force; throw 'The window self-test did not finish within 60 seconds.' }

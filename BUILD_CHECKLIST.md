@@ -1073,3 +1073,22 @@ full suite still need verification after GitHub Actions billing is restored.
   button, played with PlaySound. Next: keep the spoken line in the project
   as an audio asset and link it to the line (`voice_asset_id`).
   - [ ] Hardware: pick two different voices and speak a line with each.
+
+## Studio GUI (owner's concepts, gui-preview branch)
+
+- [ ] Studio layout (Claude, app shell): the main window now follows the
+  owner's GUI concepts in `docs/gui-preview` on the gui-preview branch: a
+  workspace list on the left (Dashboard plus one page per panel), one page
+  at a time in the middle under the settings header, and an inspector on the
+  right (page, project, engine, file, stage objects, timeline clips, dialogue
+  lines, build version; refreshed each second). The Dashboard shows a tile
+  per studio page with a line on what it holds. Default window
+  1186 x 900; the inspector drops out when the window is too narrow. Every
+  panel's controls are unchanged, only placed per page; the classic single
+  scrolling window stays under View > Studio layout (unticked). Geometry and
+  page logic in new `Source/AppShell/studio_layout.hpp`, tested by new
+  `studio_layout_test` (CMake and smoke). Window self-test step "studio
+  layout: every workspace page shows its own panel" clicks every page and,
+  with `MTB_SELF_TEST_SCREENSHOTS`, saves a screenshot of each (the fast
+  build keeps them in its diagnostics artifact). Layout check 203 controls,
+  0 problems; main.cpp MinGW syntax check passed.

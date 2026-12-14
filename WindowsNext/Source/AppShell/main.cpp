@@ -26,6 +26,7 @@
 #include "crash_report.hpp"
 #include "build_info.hpp"
 #include "window_self_test.hpp"
+#include "studio_layout.hpp"
 #include "../Core/sprite_facing.hpp"
 #include "survival_play_window.hpp"
 #include "timeline_audio.hpp"
@@ -520,8 +521,56 @@ static void snapshot_children(HWND w){
   return TRUE;
  },reinterpret_cast<LPARAM>(&window_children));
 }
+// ---- Studio layout (owner's GUI concepts): workspace list | page | inspector ----
+static bool studio_mode=true;                    // View > Studio layout; off = classic single page
+static mtb::app::studio::Page studio_page{};     // Dashboard first
+static int studio_scroll=0;
+static std::vector<HWND> studio_nav,studio_tiles;
+static HWND studio_brand=nullptr,studio_workspace_label=nullptr,studio_inspector_label=nullptr,studio_inspector=nullptr;
+static constexpr int studio_nav_base=4000,studio_tile_base=4100,studio_inspector_id=4200;
+static bool is_studio_static(HWND h){return h&&(h==studio_brand||h==studio_workspace_label||h==studio_inspector_label||h==studio_inspector);}
+static std::wstring studio_inspector_text();     // defined once the project state is known
+static void apply_studio_layout(HWND w){
+ namespace studio=mtb::app::studio;
+ RECT rc{};GetClientRect(w,&rc);
+ const auto f=studio::frame(rc.right,rc.bottom);
+ const int height=studio::content_height(studio_page,panel_sections,f);
+ studio_scroll=(std::max)(0,(std::min)(studio_scroll,(std::max)(0,height-static_cast<int>(rc.bottom))));
+ HDWP batch=BeginDeferWindowPos(static_cast<int>(window_children.size()+studio_nav.size()+studio_tiles.size()+4));
+ auto put=[&](HWND h,bool shown,int x,int y,int width,int height_){
+  if(!h||!IsWindow(h))return;
+  if(batch)batch=DeferWindowPos(batch,h,nullptr,x,y,width,height_,SWP_NOZORDER|SWP_NOACTIVATE|(shown?SWP_SHOWWINDOW:SWP_HIDEWINDOW));
+  else SetWindowPos(h,nullptr,x,y,width,height_,SWP_NOZORDER|SWP_NOACTIVATE|(shown?SWP_SHOWWINDOW:SWP_HIDEWINDOW));
+ };
+ for(const auto& child:window_children){
+  const auto* section=studio::section_of(panel_sections,child.y);
+  const auto at=studio::place(child.x,child.y,section,studio_page,f,studio_scroll);
+  put(child.window,at.visible,at.x,at.y,child.width,child.height);
+ }
+ put(studio_brand,true,16,12,f.nav.width-24,28);
+ put(studio_workspace_label,true,16,36,f.nav.width-24,18);
+ for(std::size_t i=0;i<studio_nav.size();++i){const auto r=studio::nav_item(i);put(studio_nav[i],true,r.x,r.y,r.width,r.height);}
+ for(std::size_t i=0;i<studio_tiles.size();++i){const auto r=studio::tile(f,i,studio_scroll);put(studio_tiles[i],studio_page.dashboard,r.x,r.y,r.width,r.height);}
+ const bool inspector=f.inspector.width>0;
+ put(studio_inspector_label,inspector,f.inspector.x+16,16,f.inspector.width-32,20);
+ put(studio_inspector,inspector,f.inspector.x+16,44,f.inspector.width-32,(std::max)(0,f.inspector.height-60));
+ if(batch)EndDeferWindowPos(batch);
+ SCROLLINFO si{sizeof(si),SIF_RANGE|SIF_PAGE|SIF_POS,0,height,static_cast<UINT>((std::max)(0L,rc.bottom)),studio_scroll,0};
+ SetScrollInfo(w,SB_VERT,&si,TRUE);
+ if(studio_inspector)SetWindowTextW(studio_inspector,studio_inspector_text().c_str());
+ for(HWND nav:studio_nav)InvalidateRect(nav,nullptr,FALSE);
+ InvalidateRect(w,nullptr,TRUE);
+}
+static void refresh_menu(HWND w);
+static void show_studio_page(HWND w,const mtb::app::studio::Page& page){
+ studio_page=page;studio_scroll=0;apply_studio_layout(w);refresh_menu(w);
+}
 // Shows the panels the manager has on, and closes the gaps left by the rest.
 static void apply_panel_layout(HWND w,int scroll_y){
+ if(studio_mode){apply_studio_layout(w);return;}
+ for(HWND h:studio_nav)ShowWindow(h,SW_HIDE);
+ for(HWND h:studio_tiles)ShowWindow(h,SW_HIDE);
+ for(HWND h:{studio_brand,studio_workspace_label,studio_inspector_label,studio_inspector})if(h)ShowWindow(h,SW_HIDE);
  const auto placements=mtb::app::place_sections(panel_layout,panel_sections);
  for(const auto& child:window_children){
   if(!IsWindow(child.window))continue;
@@ -575,6 +624,7 @@ static constexpr UINT panel_menu_base=400;
 static constexpr UINT panel_menu_show_all=panel_menu_base+mtb::app::panel_count;
 static constexpr UINT panel_menu_hide_all=panel_menu_show_all+1;
 static constexpr UINT panel_menu_standard=panel_menu_show_all+2;
+static constexpr UINT panel_menu_studio=panel_menu_show_all+3;
 static bool panel_has_section(mtb::app::PanelId id){
  for(const auto& section:panel_sections)if(section.id==id)return true;
  return false;
@@ -592,6 +642,8 @@ static void build_menu(HWND w){
  AppendMenuW(view,MF_STRING,panel_menu_show_all,L"Show all panels");
  AppendMenuW(view,MF_STRING,panel_menu_hide_all,L"Hide all panels");
  AppendMenuW(view,MF_STRING,panel_menu_standard,L"Default layout");
+ AppendMenuW(view,MF_SEPARATOR,0,nullptr);
+ AppendMenuW(view,MF_STRING,panel_menu_studio,L"Studio layout (workspace, page, inspector)");
  AppendMenuW(bar,MF_POPUP,reinterpret_cast<UINT_PTR>(view),L"&View");
  if(!SetMenu(w,bar))DestroyMenu(bar);
 }
@@ -600,8 +652,10 @@ static void refresh_menu(HWND w){
  if(!bar)return;
  for(unsigned i=0;i<mtb::app::panel_count;++i){
   const auto id=static_cast<mtb::app::PanelId>(i);
-  CheckMenuItem(bar,panel_menu_base+i,MF_BYCOMMAND|(panel_layout.visible(id)?MF_CHECKED:MF_UNCHECKED));
+  const bool checked=studio_mode?(!studio_page.dashboard&&studio_page.panel==id):panel_layout.visible(id);
+  CheckMenuItem(bar,panel_menu_base+i,MF_BYCOMMAND|(checked?MF_CHECKED:MF_UNCHECKED));
  }
+ CheckMenuItem(bar,panel_menu_studio,MF_BYCOMMAND|(studio_mode?MF_CHECKED:MF_UNCHECKED));
  DrawMenuBar(w);
 }
 static void record_resize(unsigned w,unsigned h,mtb::settings::Compute actual,double ms,bool ok){
@@ -985,8 +1039,33 @@ static void refresh_timeline(HWND w){
  InvalidateRect(list,nullptr,TRUE);
 }
 
+static std::wstring studio_inspector_text(){
+ std::wstring out=L"Page\n  "+std::wstring(mtb::app::studio::page_title(studio_page))+L"\n\n";
+ out+=L"Project\n";
+ if(hybrid_project_session.open()){
+  const auto& setup=hybrid_engine.project().setup();
+  const wchar_t* engines[]={L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"SIM MAKE"};
+  out+=L"  "+mtb::text::utf8_to_wide(setup.project_name)+L"\n  "+engines[static_cast<unsigned>(setup.engine)%4]+L"\n";
+  out+=active_project_file.empty()?L"  Not saved yet\n":L"  "+active_project_file.filename().wstring()+L"\n";
+  if(recovered_unsaved)out+=L"  Recovered, unsaved\n";
+  out+=L"  Stage objects: "+std::to_wstring(hybrid_project_session.stage_objects().objects().size())+L"\n";
+  out+=L"  Timeline clips: "+std::to_wstring(hybrid_project_session.media_timeline().clips().size())+L"\n";
+  out+=L"  Dialogue lines: "+std::to_wstring(hybrid_project_session.dialogue().size())+L"\n";
+ }else out+=L"  No project open\n";
+ out+=L"\nBuild\n  "+mtb::app::build_info::version_label()+L"\n\nLocal-first: nothing leaves this PC unless you choose to.";
+ return out;
+}
 static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  static int scroll_y=0;
+ if(studio_mode&&m==WM_SIZE){apply_studio_layout(w);return 0;}
+ if(studio_mode&&m==WM_VSCROLL&&b==0){
+  SCROLLINFO si{sizeof(si),SIF_ALL};if(!GetScrollInfo(w,SB_VERT,&si))return 0;
+  int pos=studio_scroll;
+  switch(LOWORD(a)){case SB_LINEUP:pos-=40;break;case SB_LINEDOWN:pos+=40;break;case SB_PAGEUP:pos-=int(si.nPage);break;case SB_PAGEDOWN:pos+=int(si.nPage);break;
+   case SB_THUMBTRACK:case SB_THUMBPOSITION:pos=si.nTrackPos;break;case SB_TOP:pos=0;break;case SB_BOTTOM:pos=si.nMax;break;default:return 0;}
+  if(pos!=studio_scroll){studio_scroll=pos;apply_studio_layout(w);}
+  return 0;
+ }
  if(m==WM_SIZE){RECT rc{};GetClientRect(w,&rc);SCROLLINFO si{sizeof(si),SIF_RANGE|SIF_PAGE|SIF_POS,0,mtb::app::placed_height(mtb::app::place_sections(panel_layout,panel_sections),window_full_height),static_cast<UINT>((std::max)(0L,rc.bottom)),scroll_y,0};SetScrollInfo(w,SB_VERT,&si,TRUE);si.fMask=SIF_POS;GetScrollInfo(w,SB_VERT,&si);if(si.nPos!=scroll_y){ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;}return 0;}
  if(m==WM_VSCROLL&&b==0){SCROLLINFO si{sizeof(si),SIF_ALL};if(!GetScrollInfo(w,SB_VERT,&si))return 0;int pos=scroll_y;switch(LOWORD(a)){case SB_LINEUP:pos-=30;break;case SB_LINEDOWN:pos+=30;break;case SB_PAGEUP:pos-=int(si.nPage);break;case SB_PAGEDOWN:pos+=int(si.nPage);break;case SB_THUMBTRACK:case SB_THUMBPOSITION:pos=si.nTrackPos;break;case SB_TOP:pos=0;break;case SB_BOTTOM:pos=si.nMax;break;default:return 0;}si.fMask=SIF_POS;si.nPos=pos;SetScrollInfo(w,SB_VERT,&si,TRUE);GetScrollInfo(w,SB_VERT,&si);ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;return 0;}
  if(m==WM_MOUSEWHEEL){int delta=GET_WHEEL_DELTA_WPARAM(a);for(int i=0;i<std::abs(delta)/WHEEL_DELTA;++i)SendMessageW(w,WM_VSCROLL,delta>0?SB_LINEUP:SB_LINEDOWN,0);return 0;}
@@ -1193,6 +1272,26 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   app_theme::own_buttons(buttons);
  }
  app_theme::dark_title_bar(w);
+ // Studio layout controls, created after the snapshot so they are placed by
+ // the studio layout rather than as classic controls.
+ {
+  const auto pages=mtb::app::studio::pages(panel_sections);
+  int unplaced=0;   // apply_studio_layout places these for the window's size
+  studio_brand=CreateWindowW(L"STATIC",L"MTBStudioX Pro",WS_CHILD|SS_NOPREFIX,unplaced,unplaced,unplaced,unplaced,w,nullptr,nullptr,nullptr);
+  studio_workspace_label=CreateWindowW(L"STATIC",L"WORKSPACE",WS_CHILD|SS_NOPREFIX,unplaced,unplaced,unplaced,unplaced,w,nullptr,nullptr,nullptr);
+  for(std::size_t i=0;i<pages.size();++i)
+   studio_nav.push_back(CreateWindowW(L"BUTTON",mtb::app::studio::page_title(pages[i]),WS_CHILD|BS_OWNERDRAW,unplaced,unplaced,unplaced,unplaced,w,
+     reinterpret_cast<HMENU>(static_cast<INT_PTR>(studio_nav_base+i)),nullptr,nullptr));
+  for(std::size_t i=1;i<pages.size();++i)
+   studio_tiles.push_back(CreateWindowW(L"BUTTON",mtb::app::studio::page_title(pages[i]),WS_CHILD|BS_OWNERDRAW,unplaced,unplaced,unplaced,unplaced,w,
+     reinterpret_cast<HMENU>(static_cast<INT_PTR>(studio_tile_base+i-1)),nullptr,nullptr));
+  studio_inspector_label=CreateWindowW(L"STATIC",L"INSPECTOR",WS_CHILD|SS_NOPREFIX,unplaced,unplaced,unplaced,unplaced,w,nullptr,nullptr,nullptr);
+  studio_inspector=CreateWindowW(L"STATIC",L"",WS_CHILD|SS_NOPREFIX|SS_LEFT,unplaced,unplaced,unplaced,unplaced,w,
+     reinterpret_cast<HMENU>(static_cast<INT_PTR>(studio_inspector_id)),nullptr,nullptr);
+  if(HFONT font=reinterpret_cast<HFONT>(SendMessageW(w,WM_GETFONT,0,0))){
+   for(HWND h:studio_nav)SendMessageW(h,WM_SETFONT,reinterpret_cast<WPARAM>(font),FALSE);
+  }
+ }
  load_panel_layout();
  apply_panel_layout(w,0);
  refresh_menu(w);
@@ -2416,6 +2515,50 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    case Step::CloseSurvivalPlay:ok=close_window(mtb::app::survival_play_window::window_handle);break;
    case Step::OpenCharacterBuilder:ok=mtb::app::character_window::open(instance,character_model,character_folder);break;
    case Step::CloseCharacterBuilder:ok=close_window(mtb::app::character_window::window_handle);break;
+   // Every workspace page through the list: its own band shows, others and
+   // the tiles do not. With MTB_SELF_TEST_SCREENSHOTS set, each page is
+   // saved as a BMP there (CI keeps them with the build).
+   case Step::StudioPages:{
+    if(!studio_mode){window_self_test_runner.note("classic layout: skipped");ok=true;break;}
+    wchar_t folder[32768]{};
+    const DWORD length=GetEnvironmentVariableW(L"MTB_SELF_TEST_SCREENSHOTS",folder,32768);
+    const bool shots=length&&length<32768;
+    const auto pages=mtb::app::studio::pages(panel_sections);
+    ok=pages.size()==studio_nav.size();
+    unsigned saved=0;
+    for(std::size_t i=0;ok&&i<pages.size();++i){
+     SendMessageW(w,WM_COMMAND,MAKEWPARAM(static_cast<WORD>(studio_nav_base+i),BN_CLICKED),reinterpret_cast<LPARAM>(studio_nav[i]));
+     ok=studio_page==pages[i]&&IsWindowVisible(studio_nav[i]);
+     for(std::size_t t=0;ok&&t<studio_tiles.size();++t)ok=IsWindowVisible(studio_tiles[t])==(pages[i].dashboard?TRUE:FALSE);
+     // One known control per page where there is one: the dialogue list.
+     if(ok)ok=(IsWindowVisible(GetDlgItem(w,303))!=FALSE)==(!pages[i].dashboard&&pages[i].panel==mtb::app::PanelId::TextEditor);
+     if(ok&&shots){
+      RedrawWindow(w,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
+      RECT rc{};GetClientRect(w,&rc);
+      HDC screen=GetDC(w);HDC mem=CreateCompatibleDC(screen);
+      BITMAPINFO info{};info.bmiHeader.biSize=sizeof(info.bmiHeader);info.bmiHeader.biWidth=rc.right;info.bmiHeader.biHeight=rc.bottom;
+      info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=24;info.bmiHeader.biCompression=BI_RGB;
+      void* bits=nullptr;HBITMAP bmp=CreateDIBSection(screen,&info,DIB_RGB_COLORS,&bits,nullptr,0);
+      if(bmp&&bits){
+       HGDIOBJ old_bmp=SelectObject(mem,bmp);
+       PrintWindow(w,mem,PW_CLIENTONLY|PW_RENDERFULLCONTENT);
+       SelectObject(mem,old_bmp);
+       const DWORD stride=((static_cast<DWORD>(rc.right)*3+3)&~3u),size=stride*static_cast<DWORD>(rc.bottom);
+       BITMAPFILEHEADER head{};head.bfType=0x4D42;head.bfOffBits=sizeof(head)+sizeof(info.bmiHeader);head.bfSize=head.bfOffBits+size;
+       wchar_t name[64]{};swprintf_s(name,L"page-%02u.bmp",static_cast<unsigned>(i));
+       std::ofstream out(std::filesystem::path(folder)/name,std::ios::binary);
+       out.write(reinterpret_cast<const char*>(&head),sizeof(head));
+       out.write(reinterpret_cast<const char*>(&info.bmiHeader),sizeof(info.bmiHeader));
+       out.write(static_cast<const char*>(bits),size);
+       if(out)++saved;
+      }
+      if(bmp)DeleteObject(bmp);
+      DeleteDC(mem);ReleaseDC(w,screen);
+     }
+    }
+    window_self_test_runner.note(std::to_string(pages.size())+" pages"+(shots?", "+std::to_string(saved)+" screenshots":""));
+    show_studio_page(w,{});                                          // back to the Dashboard
+    break;}
    // The fighting preview's match runs on the 10 ms input timer: tick its
    // box as a click would, then check frames advanced before unticking.
    case Step::StartFightingPreview:
@@ -2825,6 +2968,15 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   }
   return 0;
  }
+ if(m==WM_TIMER&&a==3&&studio_mode&&studio_inspector){
+  // The inspector follows the project about once a second.
+  static unsigned ticks=0;
+  if(++ticks>=100){
+   ticks=0;
+   const auto text=studio_inspector_text();
+   if(text!=control_text(w,studio_inspector_id))SetWindowTextW(studio_inspector,text.c_str());
+  }
+ }
  if(m==WM_TIMER&&a==3){
   auto& playhead=hybrid_project_session.media_playback();
   if(playhead.playing()){
@@ -2931,7 +3083,24 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_ERASEBKGND){
   RECT rc{};GetClientRect(w,&rc);
   if(HBRUSH back=app_theme::brush(mtb::app::theme::window))FillRect(reinterpret_cast<HDC>(a),&rc,back);
+  if(studio_mode){
+   const auto f=mtb::app::studio::frame(rc.right,rc.bottom);
+   const auto dc=reinterpret_cast<HDC>(a);
+   for(const auto& r:{f.nav,f.inspector}){
+    if(r.width<=0)continue;
+    RECT box{r.x,r.y,r.x+r.width,r.y+r.height};
+    if(HBRUSH panel=app_theme::brush(mtb::app::theme::panel))FillRect(dc,&box,panel);
+    if(HBRUSH edge=app_theme::brush(mtb::app::theme::line))FrameRect(dc,&box,edge);
+   }
+  }
   return 1;
+ }
+ if(m==WM_CTLCOLORSTATIC&&studio_mode&&is_studio_static(reinterpret_cast<HWND>(b))){
+  const auto dc=reinterpret_cast<HDC>(a);const auto h=reinterpret_cast<HWND>(b);
+  SetBkColor(dc,app_theme::rgb(mtb::app::theme::panel));
+  const bool heading=h==studio_brand||h==studio_workspace_label||h==studio_inspector_label;
+  SetTextColor(dc,app_theme::rgb(heading?mtb::app::theme::accent:mtb::app::theme::text));
+  return reinterpret_cast<LRESULT>(app_theme::brush(mtb::app::theme::panel));
  }
  if(m==WM_CTLCOLORSTATIC||m==WM_CTLCOLORBTN){
   const auto dc=reinterpret_cast<HDC>(a);
@@ -2947,7 +3116,54 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  if(m==WM_DRAWITEM){
   const auto* item=reinterpret_cast<const DRAWITEMSTRUCT*>(b);
+  // Workspace list: the open page in cyan. Studio tiles: title and a note.
+  if(item&&item->CtlType==ODT_BUTTON&&item->CtlID>=studio_nav_base&&item->CtlID<studio_nav_base+studio_nav.size()){
+   using namespace mtb::app::theme;
+   const auto pages=mtb::app::studio::pages(panel_sections);
+   const bool open=pages[item->CtlID-studio_nav_base]==studio_page;
+   RECT rc=item->rcItem;
+   const bool down=(item->itemState&ODS_SELECTED)!=0;
+   if(HBRUSH face=app_theme::brush(open?Colour{24,40,66}:down?pressed:Colour{22,31,56}))FillRect(item->hDC,&rc,face);
+   if(HBRUSH edge=app_theme::brush(open?accent:line))FrameRect(item->hDC,&rc,edge);
+   wchar_t label[128]{};GetWindowTextW(item->hwndItem,label,127);
+   SetBkMode(item->hDC,TRANSPARENT);SetTextColor(item->hDC,app_theme::rgb(open?accent:text));
+   RECT inner=rc;inner.left+=12;
+   DrawTextW(item->hDC,label,-1,&inner,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+   return TRUE;
+  }
+  if(item&&item->CtlType==ODT_BUTTON&&item->CtlID>=studio_tile_base&&item->CtlID<studio_tile_base+studio_tiles.size()){
+   using namespace mtb::app::theme;
+   const auto& section=panel_sections[item->CtlID-studio_tile_base];
+   RECT rc=item->rcItem;
+   const bool down=(item->itemState&ODS_SELECTED)!=0;
+   if(HBRUSH face=app_theme::brush(down?pressed:Colour{22,31,56}))FillRect(item->hDC,&rc,face);
+   if(HBRUSH edge=app_theme::brush(down?accent:line))FrameRect(item->hDC,&rc,edge);
+   SetBkMode(item->hDC,TRANSPARENT);
+   RECT title=rc;title.left+=16;title.top+=14;title.bottom=title.top+26;
+   SetTextColor(item->hDC,app_theme::rgb(text));
+   DrawTextW(item->hDC,mtb::app::panel_title(section.id),-1,&title,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS);
+   RECT note=rc;note.left+=16;note.top+=42;note.bottom=note.top+20;note.right-=12;
+   SetTextColor(item->hDC,app_theme::rgb(accent));
+   DrawTextW(item->hDC,mtb::app::studio::tile_note(section.id),-1,&note,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS);
+   return TRUE;
+  }
   if(item&&item->CtlType==ODT_BUTTON){app_theme::draw_button(*item);return TRUE;}
+ }
+ if(m==WM_COMMAND&&HIWORD(a)==BN_CLICKED&&LOWORD(a)>=studio_nav_base&&LOWORD(a)<studio_nav_base+studio_nav.size()){
+  show_studio_page(w,mtb::app::studio::pages(panel_sections)[LOWORD(a)-studio_nav_base]);return 0;
+ }
+ if(m==WM_COMMAND&&HIWORD(a)==BN_CLICKED&&LOWORD(a)>=studio_tile_base&&LOWORD(a)<studio_tile_base+studio_tiles.size()){
+  show_studio_page(w,{false,panel_sections[LOWORD(a)-studio_tile_base].id});return 0;
+ }
+ if(m==WM_COMMAND&&b==0&&LOWORD(a)==panel_menu_studio){
+  studio_mode=!studio_mode;
+  scroll_y=0;SetScrollPos(w,SB_VERT,0,TRUE);
+  apply_panel_layout(w,0);refresh_menu(w);return 0;
+ }
+ if(m==WM_COMMAND&&b==0&&studio_mode&&LOWORD(a)>=panel_menu_base&&LOWORD(a)<panel_menu_base+mtb::app::panel_count){
+  const auto id=static_cast<mtb::app::PanelId>(LOWORD(a)-panel_menu_base);
+  if(panel_has_section(id))show_studio_page(w,{false,id});
+  return 0;
  }
  if(m==WM_COMMAND&&b==0&&LOWORD(a)>=panel_menu_base&&LOWORD(a)<=panel_menu_standard){
   const UINT item=LOWORD(a);
@@ -3272,7 +3488,8 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR command_line,int show){
  if(!RegisterClassW(&c))return 1;
  WNDCLASSW graph{};graph.hInstance=h;graph.lpfnWndProc=graph_proc;graph.lpszClassName=L"MTBFrameGraph";if(!RegisterClassW(&graph))return 1;
  WNDCLASSW preview{};preview.hInstance=h;preview.lpfnWndProc=image_preview_proc;preview.lpszClassName=L"MTBImagePreview";if(!RegisterClassW(&preview))return 1;
- HWND w=CreateWindowW(c.lpszClassName,mtb::app::build_info::window_title(L"Configuration Prototype").c_str(),(WS_OVERLAPPEDWINDOW | WS_VSCROLL),CW_USEDEFAULT,CW_USEDEFAULT,660,1020,nullptr,nullptr,h,nullptr);
+ HWND w=CreateWindowW(c.lpszClassName,mtb::app::build_info::window_title(L"Configuration Prototype").c_str(),(WS_OVERLAPPEDWINDOW | WS_VSCROLL),CW_USEDEFAULT,CW_USEDEFAULT,
+   studio_mode?mtb::app::studio::default_window_width:660,studio_mode?mtb::app::studio::default_window_height:1020,nullptr,nullptr,h,nullptr);
  if(!w){if(SUCCEEDED(com_init))CoUninitialize();return 2;}ShowWindow(w,show);
  if(window_self_test_active&&!SetTimer(w,90,mtb::app::window_self_test::tick_ms,nullptr)){DestroyWindow(w);if(SUCCEEDED(com_init))CoUninitialize();return 3;}MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){
   if(msg.message==WM_KEYDOWN&&(GetKeyState(VK_CONTROL)&0x8000)&&(msg.hwnd==w||IsChild(w,msg.hwnd))){

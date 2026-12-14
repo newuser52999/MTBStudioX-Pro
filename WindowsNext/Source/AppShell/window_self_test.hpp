@@ -20,7 +20,7 @@ inline constexpr const wchar_t* flag=L"--window-self-test";
 inline constexpr unsigned tick_ms=750;     // each step waits this long
 
 enum class Step { OpenStagePlay,CloseStagePlay,OpenSurvivalPlay,CloseSurvivalPlay,
-                  OpenCharacterBuilder,CloseCharacterBuilder,
+                  OpenCharacterBuilder,CloseCharacterBuilder,StudioPages,
                   StartFightingPreview,StopFightingPreview,
                   CreateProject,AddGround,AddStartPoint,UndoRedo,EditGround,EditDialogue,SpeakDialogue,SaveProject,PlayProjectStage,CloseProjectStage,
                   PlaySurvivalProject,CloseSurvivalProject,ReopenProject,RecoverAutosave,
@@ -35,6 +35,7 @@ inline const char* name(Step step){
   case Step::CloseSurvivalPlay:return "close Survival Horror play window";
   case Step::OpenCharacterBuilder:return "open character builder";
   case Step::CloseCharacterBuilder:return "close character builder";
+  case Step::StudioPages:return "studio layout: every workspace page shows its own panel";
   case Step::StartFightingPreview:return "start fighting preview";
   case Step::StopFightingPreview:return "stop fighting preview (match advanced)";
   case Step::CreateProject:return "create a platformer project";
