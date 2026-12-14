@@ -875,3 +875,8 @@ full suite still need verification after GitHub Actions billing is restored.
   the enumerator, and `wWinMain` closes the backend before `CoUninitialize`.
   The crash report, crash-report CI capture and map lookup all worked as
   designed on this real crash.
+- [x] Crash triage tool (Claude): `WindowsNext/tools/resolve_crash.py
+  <crash-....txt> "<MTBStudioX Pro.map>"` prints the function behind a crash
+  report's module+offset, using the linker map from the same build (fast
+  build artifact). Checked on the real shutdown crash above: it names
+  `??__Fwasapi_audio_backend@@YAXXZ + 0x78 (main.obj)`.
