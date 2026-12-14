@@ -102,8 +102,8 @@ ProjectWizard::ProjectWizard(QWidget* parent):QWidget(parent){
   summary_->setText(QString::fromUtf8(f.note));
  });
  connect(back,&QPushButton::clicked,this,&ProjectWizard::cancelled);
- connect(create,&QPushButton::clicked,this,[this]{remember();emit create_requested(spec());});
- emit framework_->idClicked(framework_->checkedId());
+ connect(create,&QPushButton::clicked,this,[this]{remember();Q_EMIT create_requested(spec());});
+ Q_EMIT framework_->idClicked(framework_->checkedId());
  update_input_page();
 }
 

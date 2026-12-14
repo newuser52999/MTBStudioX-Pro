@@ -389,7 +389,7 @@ int MainWindow::run_self_test(const QString& folder){
  resize(1400,880);QApplication::processEvents();
  QDir().mkpath(root.absoluteFilePath("screens"));
  grab().save(root.absoluteFilePath("screens/00 Project wizard.png"));
- emit wizard_->create_requested(wizard_->spec());
+ Q_EMIT wizard_->create_requested(wizard_->spec());
  step("wizard creates project",doc_.is_open()&&pages_->currentIndex()==StudioPage&&QFileInfo::exists(doc_.path()));
  if(!doc_.is_open()){report+=doc_.last_error()+"\n";goto done;}
  step("prompt generated character and stage",doc_.character().name()==L"Rex"&&doc_.session().stage_objects().size()==24);

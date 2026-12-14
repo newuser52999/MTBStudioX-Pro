@@ -170,9 +170,9 @@ void StageView::mousePressEvent(QMouseEvent* e){
  const QPointF w=inv.map(e->position());
  for(auto it=objects_.rbegin();it!=objects_.rend();++it){
   const auto& b=it->visual.bounds;
-  if(QRectF(b.x,b.y,b.width,b.height).contains(w)){selected_=it->visual.id;update();emit object_clicked(selected_);return;}
+  if(QRectF(b.x,b.y,b.width,b.height).contains(w)){selected_=it->visual.id;update();Q_EMIT object_clicked(selected_);return;}
  }
- selected_=0;update();emit object_clicked(0);
+ selected_=0;update();Q_EMIT object_clicked(0);
 }
 
 // ---------------------------------------------------------------- Timeline
@@ -228,13 +228,13 @@ void TimelineView::mousePressEvent(QMouseEvent* e){
  for(auto it=items_.rbegin();it!=items_.rend();++it){
   if(item_rect(*it).adjusted(-2,-2,2,2).contains(pos)){
    selected_=dragging_=it->id;drag_start_=it->start;drag_offset_=to_time(pos.x())-it->start;
-   update();emit item_selected(selected_);return;
+   update();Q_EMIT item_selected(selected_);return;
   }
  }
- if(pos.x()>=header_){scrubbing_=true;playhead_=to_time(pos.x());update();emit playhead_moved(playhead_);}
+ if(pos.x()>=header_){scrubbing_=true;playhead_=to_time(pos.x());update();Q_EMIT playhead_moved(playhead_);}
 }
 void TimelineView::mouseMoveEvent(QMouseEvent* e){
- if(scrubbing_){playhead_=to_time(e->position().x());update();emit playhead_moved(playhead_);return;}
+ if(scrubbing_){playhead_=to_time(e->position().x());update();Q_EMIT playhead_moved(playhead_);return;}
  if(!dragging_)return;
  for(auto& item:items_)if(item.id==dragging_){item.start=std::max(0.0,to_time(e->position().x())-drag_offset_);break;}
  update();
@@ -243,7 +243,7 @@ void TimelineView::mouseReleaseEvent(QMouseEvent*){
  scrubbing_=false;
  if(!dragging_)return;
  const auto id=dragging_;dragging_=0;
- for(const auto& item:items_)if(item.id==id&&std::abs(item.start-drag_start_)>1e-6)emit item_moved(id,item.start);
+ for(const auto& item:items_)if(item.id==id&&std::abs(item.start-drag_start_)>1e-6)Q_EMIT item_moved(id,item.start);
 }
 
 // ---------------------------------------------------------------- Texture
@@ -323,16 +323,16 @@ bool NativeViewport::start_native(){
  if(!device||!native_->viewport.start(native_->device,hwnd,w,h)){
   native_->viewport.stop();native_->device.stop();
   setAttribute(Qt::WA_PaintOnScreen,false);
-  status_=tr("DX12 unavailable; using QPainter preview");emit status_changed(status_);update();
+  status_=tr("DX12 unavailable; using QPainter preview");Q_EMIT status_changed(status_);update();
   return false;
  }
  native_->active=true;
  status_=tr("DX12 swap chain on editor window (%1 adapter)").arg(adapter);
- emit status_changed(status_);update();
+ Q_EMIT status_changed(status_);update();
  return true;
 #else
  status_=tr("Native DX12 bridge is Windows-only; using QPainter preview");
- emit status_changed(status_);
+ Q_EMIT status_changed(status_);
  return false;
 #endif
 }
@@ -343,7 +343,7 @@ void NativeViewport::stop_native(){
  native_->preview.reset_after_fence();native_->preview_ready=false;native_->textures.clear();native_->background={};native_->synced.clear();
  native_->viewport.stop();native_->device.stop();native_->active=false;
  setAttribute(Qt::WA_PaintOnScreen,false);
- status_=tr("QPainter preview");emit status_changed(status_);
+ status_=tr("QPainter preview");Q_EMIT status_changed(status_);
 #endif
 }
 
@@ -415,7 +415,7 @@ bool NativeViewport::render_native_frame(){
  const double ms=n.viewport.gpu_ms();
  const QString s=ok?tr("DX12: %1 layers, %2 objects%3").arg(n.background.size()).arg(overlay.size()).arg(ms>=0?tr(", %1 ms GPU").arg(ms,0,'f',3):QString())
                    :tr("DX12 frame failed");
- if(s!=status_){status_=s;emit status_changed(status_);}
+ if(s!=status_){status_=s;Q_EMIT status_changed(status_);}
  return ok;
 #else
  return false;

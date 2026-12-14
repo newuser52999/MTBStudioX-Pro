@@ -15,7 +15,7 @@ public:
  NewProjectSpec spec()const;
  void set_spec(const NewProjectSpec& spec);  // used by the self-test
  void reset_name();
-signals:
+Q_SIGNALS:
  void create_requested(const NewProjectSpec& spec);
  void cancelled();
 private:

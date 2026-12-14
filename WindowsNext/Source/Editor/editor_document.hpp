@@ -108,7 +108,7 @@ public:
  QByteArray snapshot()const;
  bool restore(const QByteArray& data);
 
-signals:
+Q_SIGNALS:
  void changed();
  void opened();
  void closed();
@@ -121,7 +121,7 @@ private:
  bool read_editor_state(const QString& project_file);
  QJsonObject state_with_character()const;
  bool load_state(const QJsonObject& object);
- bool fail(const QString& text){error_=text;emit message(text);return false;}
+ bool fail(const QString& text){error_=text;Q_EMIT message(text);return false;}
 
  sim_make::HybridProjectSession session_;
  character::CharacterModel character_;

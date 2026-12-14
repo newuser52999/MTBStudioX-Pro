@@ -32,7 +32,7 @@ public:
  void set_stage(const stage::InteractiveStage& objects,const stage::StageConfig& config);
  void set_selected(std::uint64_t id){selected_=id;update();}
  QSize sizeHint()const override{return {640,320};}
-signals:
+Q_SIGNALS:
  void object_clicked(std::uint64_t id);
 protected:
  void paintEvent(QPaintEvent*)override;
@@ -57,7 +57,7 @@ public:
  std::uint64_t selected()const{return selected_;}
  QSize sizeHint()const override{return {640,200};}
  QString unit=QStringLiteral("s");
-signals:
+Q_SIGNALS:
  void item_selected(std::uint64_t id);
  void item_moved(std::uint64_t id,double new_start);
  void playhead_moved(double t);
@@ -115,7 +115,7 @@ public:
  void stop_native();
  QPaintEngine* paintEngine()const override;
  QSize sizeHint()const override{return {640,360};}
-signals:
+Q_SIGNALS:
  void status_changed(const QString& status);
 protected:
  void paintEvent(QPaintEvent*)override;

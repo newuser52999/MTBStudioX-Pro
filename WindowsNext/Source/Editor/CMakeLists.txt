@@ -19,6 +19,8 @@ set_target_properties(mtbstudiox_editor PROPERTIES
  AUTOMOC ON AUTORCC ON
  WIN32_EXECUTABLE ON)
 target_link_libraries(mtbstudiox_editor PRIVATE Qt6::Widgets)
+# Core uses names such as "slots"; keep Qt's keyword macros out of the way.
+target_compile_definitions(mtbstudiox_editor PRIVATE QT_NO_KEYWORDS)
 
 if(NOT DEFINED MTB_BUILD_VERSION)
  set(MTB_BUILD_VERSION "0.0.0.0")

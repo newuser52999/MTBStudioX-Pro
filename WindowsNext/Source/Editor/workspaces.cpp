@@ -399,7 +399,7 @@ public:
  }
  bool finish(bool ok,const stage::InteractiveStage& next){
   generate_->setEnabled(true);
-  if(!ok){emit doc_->message(tr("Stage generation rejected these settings."));return false;}
+  if(!ok){Q_EMIT doc_->message(tr("Stage generation rejected these settings."));return false;}
   return doc_->apply(tr("Generate stage"),[&]{return doc_->session().restore_stage_state(next,stage::StageCheckpointSystem{});});
  }
  bool generate(bool async,const stage::StageGenerationRequest* given=nullptr){

@@ -78,7 +78,7 @@ const char* studio_name(Studio s){const auto i=static_cast<unsigned>(s);return i
 
 EditorDocument::EditorDocument(QObject* parent):QObject(parent){
  undo_.setUndoLimit(200);
- connect(&undo_,&QUndoStack::cleanChanged,this,[this](bool clean){if(clean&&dirty_){dirty_=false;emit changed();}});
+ connect(&undo_,&QUndoStack::cleanChanged,this,[this](bool clean){if(clean&&dirty_){dirty_=false;Q_EMIT changed();}});
 }
 
 QString EditorDocument::folder()const{return path_.isEmpty()?QString():QFileInfo(path_).absolutePath();}
@@ -90,7 +90,7 @@ Framework EditorDocument::framework()const{
 
 void EditorDocument::touch(){
  if(restoring_)return;
- dirty_=true;emit changed();
+ dirty_=true;Q_EMIT changed();
 }
 
 bool EditorDocument::apply(const QString& label,const std::function<bool()>& change){
@@ -154,7 +154,7 @@ bool EditorDocument::restore(const QByteArray& data){
  session_=std::move(next);
  if(!path_.isEmpty())session_.media_timeline().bind_audio_root(to_path(folder()));
  if(!restoring_){dirty_=true;}
- emit changed();return true;
+ Q_EMIT changed();return true;
 }
 
 std::vector<MotionKey> EditorDocument::motion_keys()const{
@@ -298,8 +298,8 @@ bool EditorDocument::create(const NewProjectSpec& spec){
   return fail(tr("The project could not be created: %1").arg(reason));
  }
  undo_.clear();undo_.setClean();dirty_=false;
- emit opened();emit changed();
- emit message(detail.isEmpty()?tr("Created %1").arg(file):tr("Created %1 (%2)").arg(file,detail));
+ Q_EMIT opened();Q_EMIT changed();
+ Q_EMIT message(detail.isEmpty()?tr("Created %1").arg(file):tr("Created %1 (%2)").arg(file,detail));
  return true;
 }
 
@@ -351,7 +351,7 @@ bool EditorDocument::save(){
  const auto autosave_file=path_+".autosave.mtbx";
  QFile::remove(autosave_file);QFile::remove(editor_state_path(autosave_file));
  undo_.setClean();dirty_=false;
- emit changed();emit message(tr("Saved %1").arg(path_));
+ Q_EMIT changed();Q_EMIT message(tr("Saved %1").arg(path_));
  return true;
 }
 
@@ -395,12 +395,12 @@ bool EditorDocument::open(const QString& file,bool prefer_newer_autosave){
  path_=absolute;
  if(!read_editor_state(loaded_from)&&!read_editor_state(absolute)){
   state_=QJsonObject{};character_=character::CharacterModel{};
-  emit message(tr("The editor state for %1 was unreadable; character and layout were reset.").arg(QFileInfo(absolute).fileName()));
+  Q_EMIT message(tr("The editor state for %1 was unreadable; character and layout were reset.").arg(QFileInfo(absolute).fileName()));
  }
  undo_.clear();
  dirty_=loaded_from!=absolute;  // recovered content still needs a manual save
- emit opened();emit changed();
- emit message(loaded_from==absolute?tr("Opened %1").arg(absolute):tr("Recovered %1 from %2. Save to keep it.").arg(QFileInfo(absolute).fileName(),QFileInfo(loaded_from).fileName()));
+ Q_EMIT opened();Q_EMIT changed();
+ Q_EMIT message(loaded_from==absolute?tr("Opened %1").arg(absolute):tr("Recovered %1 from %2. Save to keep it.").arg(QFileInfo(absolute).fileName(),QFileInfo(loaded_from).fileName()));
  return true;
 }
 
@@ -410,7 +410,7 @@ void EditorDocument::close(){
  character_=character::CharacterModel{};
  state_=QJsonObject{};
  path_.clear();undo_.clear();dirty_=false;
- if(was_open)emit closed();
+ if(was_open)Q_EMIT closed();
 }
 
 bool EditorDocument::export_package(QString* out_folder){
@@ -461,7 +461,7 @@ bool EditorDocument::export_package(QString* out_folder){
  QSaveFile m(target.absoluteFilePath("manifest.json"));
  if(!m.open(QIODevice::WriteOnly)||m.write(QJsonDocument(manifest).toJson())<0||!m.commit())return fail(tr("Writing the export manifest failed."));
  if(out_folder)*out_folder=target.absolutePath();
- emit message(tr("Exported to %1").arg(target.absolutePath()));
+ Q_EMIT message(tr("Exported to %1").arg(target.absolutePath()));
  return true;
 }
 
