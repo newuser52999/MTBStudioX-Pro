@@ -982,6 +982,9 @@ full suite still need verification after GitHub Actions billing is restored.
   timeline" (new `video_without_dialog`), presses Play, and a tick later
   requires the viewport to show video and the playhead to have moved, then
   Stop: 25 steps, all ok on Windows. This also runs on every published build.
+  Then (fb7d8bb) it seeks to 500 ms with the Seek button, splits the clip,
+  selects the new half in the clip list, removes it, and requires the first
+  half to still preview video at 100 ms: 26 steps, all ok on Windows.
 - [x] Long file paths (Claude, packaging): new
   `Source/AppShell/app.manifest` (long-path awareness only; no DPI or visual
   style changes) is merged into the EXE by the MSVC linker, so project and

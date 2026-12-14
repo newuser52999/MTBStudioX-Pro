@@ -39,7 +39,10 @@ checks), an MP4 with sound, and a WAV file over 128 MB.
   project and confirm it holds one video and the status line matches.
 - [ ] Append the WAV over 128 MB with the built-in file picker and play it
   from the timeline.
-- [ ] Split, trim and move a clip while listening; drag the scrub bar.
+- [ ] Split, trim and move a clip while listening, and drag the scrub bar:
+  the sound should follow without clicks or gaps. (The buttons themselves,
+  adding an MP4, Play and Stop, and the picture changing are checked
+  automatically.)
 - [ ] Try to delete an asset that a timeline clip uses (one, then several
   selected): it should be skipped and the timeline audio keeps playing.
 
