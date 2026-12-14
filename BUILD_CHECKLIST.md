@@ -1036,7 +1036,7 @@ full suite still need verification after GitHub Actions billing is restored.
   [49222204321](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49222204321):
   all self-test steps passed, full suite 188/188, published as
   `v2026.12.14.111-a5e39f0`.
-- [ ] Published download tested as a user gets it (Claude, CI): new
+- [x] Published download tested as a user gets it (Claude, CI): new
   `test-download` job in the full-regression workflow, on a fresh Windows
   machine after publishing: downloads `manifest.json` and the x64 ZIP from
   the build's own Hugging Face folder, checks version, commit and SHA-256,
@@ -1047,3 +1047,7 @@ full suite still need verification after GitHub Actions billing is restored.
   EXE is x64 GUI, FileVersion 2026.12.14.114 with its commit, imports no
   C++ runtime DLLs, delay-loads MFPlat/MFReadWrite, has longPathAware; it is
   not code-signed, so SmartScreen warns on first run.
+  First run [49232477936](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49232477936):
+  downloaded `MTBStudioX-Pro-2026.12.14.115-x64.zip` from Hugging Face,
+  SHA-256 matched, all 27 self-test steps ok on the downloaded copy, crash
+  report and minidump written; full suite passed before publishing.
