@@ -90,6 +90,14 @@ int main(){
  if(!write_fixture(extended)||!decoder.open(path))return fail(22);
  decoder.close();extended[59]^=1;
  if(!write_fixture(extended)||decoder.open(path))return fail(23);
+ // An odd-sized trailing chunk must include its RIFF padding byte.
+ auto unpadded=bytes;
+ tag(unpadded,"JUNK");u32(unpadded,1);unpadded.push_back(0);
+ unpadded[4]=61;
+ if(!write_fixture(unpadded)||decoder.open(path))return fail(26);
+ unpadded.push_back(0);unpadded[4]=62;
+ if(!write_fixture(unpadded)||!decoder.open(path))return fail(27);
+ decoder.close();
  std::error_code ec;std::filesystem::remove(path,ec);
  return 0;
 }

@@ -63,7 +63,9 @@ public:
     if(have_data){close();return false;}
     data_offset=begin;data_remaining_=size;have_data=true;
    }
-   const auto next=begin+size+(size&1u);file_.clear();file_.seekg(static_cast<std::streamoff>(next));
+   const auto next=begin+size+(size&1u);
+   if(next>riff_end){close();return false;}
+   file_.clear();file_.seekg(static_cast<std::streamoff>(next));
   }
   if(!have_fmt||!have_data||!(channels_==1||channels_==2)||sample_rate_<8000||sample_rate_>192000||
      !((encoding_==1&&(bits_==8||bits_==16||bits_==24||bits_==32))||(encoding_==3&&bits_==32))||
