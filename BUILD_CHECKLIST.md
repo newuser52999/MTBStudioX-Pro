@@ -935,6 +935,12 @@ full suite still need verification after GitHub Actions billing is restored.
   Extended at 85468b0 with two steps that tick the fighting preview box,
   check the match advanced on the 10 ms input timer (walking, knockback and
   facing run there) and untick it: all 9 steps ok on Windows, exit code 0.
+  Extended at 8b4c1fe: create a never-saved platformer project, add ground
+  and a start point through the stage editor's own fields and buttons, undo
+  and redo the start point, play the project's own stage (its checkpoint,
+  not the test level) and close it: all 15 steps ok on Windows, exit code 0,
+  clean shutdown. The editor's buttons are now exercised on every push; the
+  hardware checks still cover how it feels with mouse, keyboard and pad.
 - [x] Long file paths (Claude, packaging): new
   `Source/AppShell/app.manifest` (long-path awareness only; no DPI or visual
   style changes) is merged into the EXE by the MSVC linker, so project and
