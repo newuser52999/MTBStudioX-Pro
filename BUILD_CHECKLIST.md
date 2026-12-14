@@ -1062,6 +1062,12 @@ full suite still need verification after GitHub Actions billing is restored.
   22.05 kHz 16-bit mono WAV, never parses the text as markup, refuses an
   unknown voice instead of substituting one. It plugs into
   `SpeechGenerationService` as the local provider (LocalOnly). New
-  `windows_speech_provider_test` (Windows only; CMake and smoke). Next: a
-  "Speak line" button in the dialogue panel that generates the selected
-  line's voice and imports it as the line's voice asset.
+  `windows_speech_provider_test` (Windows only; CMake and smoke) passed on
+  Windows at a1cea8c (1.45 s). Dialogue panel: new voice list (313, Windows
+  default plus every installed voice) and "Speak selected line" (314), which
+  speaks the selected line and plays it as a preview (PlaySound, async);
+  the status line gives its length. Window self-test step "speak a dialogue
+  line with a Windows voice" (skipped where no voices are installed).
+  Layout 203 controls, 0 problems. Next: keep the spoken line in the project
+  as an audio asset and link it to the line (`voice_asset_id`).
+  - [ ] Hardware: pick two different voices and speak a line with each.

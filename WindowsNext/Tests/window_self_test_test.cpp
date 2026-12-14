@@ -17,7 +17,7 @@ int main(){
  const Step order[]={Step::OpenStagePlay,Step::CloseStagePlay,Step::OpenSurvivalPlay,Step::CloseSurvivalPlay,
                      Step::OpenCharacterBuilder,Step::CloseCharacterBuilder,
                      Step::StartFightingPreview,Step::StopFightingPreview,
-                     Step::CreateProject,Step::AddGround,Step::AddStartPoint,Step::UndoRedo,Step::EditGround,Step::EditDialogue,Step::SaveProject,
+                     Step::CreateProject,Step::AddGround,Step::AddStartPoint,Step::UndoRedo,Step::EditGround,Step::EditDialogue,Step::SpeakDialogue,Step::SaveProject,
                      Step::PlayProjectStage,Step::CloseProjectStage,
                      Step::PlaySurvivalProject,Step::CloseSurvivalProject,Step::ReopenProject,
                      Step::RecoverAutosave,
@@ -34,7 +34,7 @@ int main(){
  one.record(false);                                    // survival failed to open
  assert(one.current()==Step::CloseSurvivalPlay);
  one.record(false);                                    // so its close finds nothing
- for(int i=0;i<23;++i)one.record(true);
+ for(int i=0;i<24;++i)one.record(true);
  assert(one.finished()&&one.failures()==2&&one.exit_code()==3);
  const auto log=one.log();
  assert(log.find("FAILED open Survival Horror play window")!=std::string::npos);

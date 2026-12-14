@@ -13,6 +13,8 @@
 #include "theme.hpp"
 #include "panel_sections.hpp"
 #include "dialogue_edit.hpp"
+#include "windows_speech_provider.hpp"
+#include <mmsystem.h>
 #include "media_import_job.hpp"
 #include "import_outcome.hpp"
 #include "av_drift_monitor.hpp"
@@ -492,7 +494,7 @@ static std::filesystem::path save_without_dialog;
 // Likewise for Add video to timeline.
 static std::filesystem::path video_without_dialog;
 static std::filesystem::path character_folder;         // where it is saved
-static constexpr int window_full_height=3460;
+static constexpr int window_full_height=3490;
 // The sixteen animation range fields. They used 160-175, which Save project,
 // Load project, Recover autosave and both audio dropdowns also use.
 static constexpr int animation_field_base=320; // IDs 320-335 for both teams, clear of stage controls 297-302.
@@ -893,6 +895,12 @@ static std::wstring control_text(HWND w,int id){
  text.resize(copied>0?static_cast<std::size_t>(copied):0);
  return text;
 }
+// Voice Generator preview: token ids for the voice list (313); index 0 is
+// Windows' default voice. The last spoken WAV stays alive while it plays.
+static std::vector<std::wstring> windows_voice_ids;
+static std::vector<std::uint8_t> spoken_preview;
+static mtb::audio::WindowsSpeechProvider windows_speech;
+static void stop_spoken_preview(){PlaySoundW(nullptr,nullptr,0);}
 static mtb::app::dialogue_edit::Fields dialogue_fields(HWND w){
  return {control_text(w,304),control_text(w,305),control_text(w,306),control_text(w,307)};
 }
@@ -1044,7 +1052,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"v",WS_CHILD|WS_VISIBLE,434,3184,26,24,w,reinterpret_cast<HMENU>(300),nullptr,nullptr);
  CreateWindowW(L"EDIT",L"16",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,465,3184,40,24,w,reinterpret_cast<HMENU>(301),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Snap",WS_CHILD|WS_VISIBLE,508,3184,52,24,w,reinterpret_cast<HMENU>(302),nullptr,nullptr);
- // Text and dialogue band (3220-3460).
+ // Text and dialogue band (3220-3490).
  CreateWindowW(L"STATIC",L"Dialogue lines: start ms, end ms, language, text",WS_CHILD|WS_VISIBLE,20,3230,540,22,w,nullptr,nullptr,nullptr);
  CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|WS_HSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,3255,540,100,w,reinterpret_cast<HMENU>(303),nullptr,nullptr);
  CreateWindowW(L"EDIT",L"0",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,20,3362,80,24,w,reinterpret_cast<HMENU>(304),nullptr,nullptr);
@@ -1056,7 +1064,19 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Change selected",WS_CHILD|WS_VISIBLE|WS_TABSTOP,125,3392,130,24,w,reinterpret_cast<HMENU>(309),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Remove selected",WS_CHILD|WS_VISIBLE|WS_TABSTOP,260,3392,130,24,w,reinterpret_cast<HMENU>(310),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Start at playhead",WS_CHILD|WS_VISIBLE|WS_TABSTOP,395,3392,165,24,w,reinterpret_cast<HMENU>(311),nullptr,nullptr);
- CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,3422,540,30,w,reinterpret_cast<HMENU>(312),nullptr,nullptr);
+ // Voice Generator, free and offline: the voices built into Windows.
+ {
+  HWND voice_list=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|CBS_DROPDOWNLIST|WS_VSCROLL,20,3422,330,200,w,reinterpret_cast<HMENU>(313),nullptr,nullptr);
+  SendMessageW(voice_list,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(L"Windows default voice"));
+  windows_voice_ids={L"default"};
+  for(const auto& voice:mtb::audio::WindowsSpeechProvider::voices()){
+   SendMessageW(voice_list,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(voice.name.c_str()));
+   windows_voice_ids.push_back(voice.id);
+  }
+  SendMessageW(voice_list,CB_SETCURSEL,0,0);
+  CreateWindowW(L"BUTTON",L"Speak selected line",WS_CHILD|WS_VISIBLE|WS_TABSTOP,355,3422,205,24,w,reinterpret_cast<HMENU>(314),nullptr,nullptr);
+ }
+ CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,3452,540,30,w,reinterpret_cast<HMENU>(312),nullptr,nullptr);
  refresh_object_detail_label(w);
  CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|WS_HSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,2965,540,100,w,reinterpret_cast<HMENU>(269),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Shared project asset browser",WS_CHILD|WS_VISIBLE,20,1880,550,22,w,nullptr,nullptr,nullptr);
@@ -2477,6 +2497,16 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     ok=ok&&track.size()==1&&track.cues().front().id==1&&track.cues().front().end_ms==3000&&
        mtb::text::utf8_to_wide(track.cues().front().text)==self_test_dialogue_text;
     break;}
+   // Speak the remaining line with Windows' default voice (skipped when the
+   // machine has no voices).
+   case Step::SpeakDialogue:{
+    if(mtb::audio::WindowsSpeechProvider::voices().empty()){ok=true;break;}
+    refresh_dialogue(w,1);
+    SendDlgItemMessageW(w,313,CB_SETCURSEL,0,0);
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(314,BN_CLICKED),0);
+    ok=control_text(w,312).rfind(L"Spoke line 1 (",0)==0;
+    stop_spoken_preview();
+    break;}
    // Save through the Save Project button to a temporary folder whose name
    // has spaces and non-English characters.
    case Step::SaveProject:{
@@ -2634,6 +2664,30 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_COMMAND&&LOWORD(a)==303&&HIWORD(a)==LBN_SELCHANGE){
   if(const auto* cue=hybrid_project_session.dialogue().find(selected_dialogue_id(w)))
    show_dialogue_fields(w,mtb::app::dialogue_edit::fields_of(*cue));
+  return 0;
+ }
+ // Speak the selected dialogue line with the chosen Windows voice (free,
+ // offline) and play it as a preview.
+ if(m==WM_COMMAND&&HIWORD(a)==BN_CLICKED&&LOWORD(a)==314){
+  const auto id=selected_dialogue_id(w);
+  const auto* cue=id?hybrid_project_session.dialogue().find(id):nullptr;
+  if(!cue){SetDlgItemTextW(w,312,L"Select a dialogue line to speak.");return 0;}
+  const auto choice=SendDlgItemMessageW(w,313,CB_GETCURSEL,0,0);
+  const std::wstring voice=choice>=0&&static_cast<std::size_t>(choice)<windows_voice_ids.size()?windows_voice_ids[static_cast<std::size_t>(choice)]:L"default";
+  std::vector<std::uint8_t> wav;
+  const auto spoken=windows_speech.synthesize({cue->text,cue->locale,mtb::text::wide_to_utf8(voice),"line.wav"},wav)?
+   mtb::audio::AudioAssetImporter::import_bytes("line.wav",wav):mtb::audio::AudioImportResult{};
+  if(!spoken){
+   SetDlgItemTextW(w,312,windows_voice_ids.size()>1?L"That voice could not speak this line.":L"No Windows voices are installed (Settings > Time & language > Speech).");
+   return 0;
+  }
+  stop_spoken_preview();
+  spoken_preview=std::move(wav);
+  const bool playing=PlaySoundW(reinterpret_cast<LPCWSTR>(spoken_preview.data()),nullptr,SND_MEMORY|SND_ASYNC|SND_NODEFAULT)!=FALSE;
+  wchar_t text[160]{};
+  swprintf_s(text,L"Spoke line %llu (%.1f s)%s",static_cast<unsigned long long>(id),
+             spoken.asset.metadata.duration_seconds,playing?L".":L"; no sound device to play it on.");
+  SetDlgItemTextW(w,312,text);
   return 0;
  }
  if(m==WM_COMMAND&&HIWORD(a)==BN_CLICKED&&LOWORD(a)>=308&&LOWORD(a)<=311){
@@ -3059,6 +3113,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   return 0;
  }
  if(m==WM_DESTROY){
+ stop_spoken_preview();
 #ifdef MTB_ENABLE_SDL3
  sdl_devices.stop();
 #endif
