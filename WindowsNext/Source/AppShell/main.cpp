@@ -163,6 +163,7 @@ static mtb::audio::WindowsWasapiBackend wasapi_audio_backend;
 static bool window_self_test_active=false;
 static mtb::app::window_self_test::Runner window_self_test_runner;
 static std::uint64_t window_self_test_fighting_start=0;
+static bool window_self_test_video=false;
 // Where the self-test saves its project; removed again when the app exits.
 static std::filesystem::path window_self_test_folder(){
  return std::filesystem::temp_directory_path()/L"MTBStudioX self-test \u00DCn\u00EFcode \u6D4B\u8BD5";
@@ -487,6 +488,8 @@ static mtb::app::LongAudioMode media_import_mode=mtb::app::LongAudioMode::Append
 static std::filesystem::path open_without_dialog; // a project the Open handler should load directly
 // Like open_without_dialog, for Save Project (used by --window-self-test).
 static std::filesystem::path save_without_dialog;
+// Likewise for Add video to timeline.
+static std::filesystem::path video_without_dialog;
 static std::filesystem::path character_folder;         // where it is saved
 static constexpr int window_full_height=3220;
 // The sixteen animation range fields. They used 160-175, which Save project,
@@ -2443,6 +2446,31 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     break;}
    // Saving the recovered project clears the recovered state, so closing
    // the window needs no question.
+   // Timeline video, when MTB_SELF_TEST_MP4 names an MP4 (CI passes the test
+   // fixture); without it these steps pass as skipped.
+   case Step::AddTimelineVideo:{
+    wchar_t movie[32768]{};
+    const DWORD length=GetEnvironmentVariableW(L"MTB_SELF_TEST_MP4",movie,32768);
+    if(!length||length>=32768){window_self_test_video=false;ok=true;break;}
+    window_self_test_video=true;
+    const auto before=hybrid_project_session.media_timeline().clips().size();
+    video_without_dialog=std::filesystem::path(movie);
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(259,BN_CLICKED),0);
+    ok=hybrid_project_session.media_timeline().clips().size()==before+1;
+    break;}
+   case Step::PlayTimeline:
+    if(!window_self_test_video){ok=true;break;}
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(252,BN_CLICKED),0);   // from the start
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(250,BN_CLICKED),0);
+    ok=hybrid_project_session.media_playback().playing();
+    break;
+   case Step::CheckTimelineVideo:{
+    if(!window_self_test_video){ok=true;break;}
+    const auto& clock=hybrid_project_session.media_playback();
+    ok=clock.position_ms()>0&&timeline_viewport.showing_video()&&timeline_viewport.frame().width>0;
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(252,BN_CLICKED),0);
+    ok=ok&&!hybrid_project_session.media_playback().playing();
+    break;}
    case Step::SaveRecovered:
     save_without_dialog=window_self_test_folder()/L"Self-test stage.mtbx";
     SendMessageW(w,WM_COMMAND,MAKEWPARAM(160,BN_CLICKED),0);
@@ -2519,7 +2547,11 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   dialog.lpstrFilter=L"MP4 video\0*.mp4\0";
   dialog.lpstrTitle=L"Add video to timeline (picture only)";
   dialog.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;
-  if(!GetOpenFileNameW(&dialog))return 0;
+  if(!video_without_dialog.empty()){
+   const auto known=video_without_dialog.wstring();video_without_dialog.clear();
+   if(known.size()>=32768)return 0;
+   std::copy(known.begin(),known.end(),video_file);video_file[known.size()]=L'\0';
+  }else if(!GetOpenFileNameW(&dialog))return 0;
   if(!mtb::app::import_mp4(hybrid_project_session,active_project_file,video_file)){
    SetDlgItemTextW(w,255,L"Import failed. Use a readable H.264 MP4 up to 128 MiB.");return 0;
   }
