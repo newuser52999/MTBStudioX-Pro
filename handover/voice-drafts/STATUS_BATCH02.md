@@ -1,0 +1,7 @@
+# Voice Batch 02 — owner handover
+
+Owner requested pause of Batch 03 (modules 16–25). Revised Batch 01/02 headers were reviewed in chat, not compiled or integrated. Earlier Batch 02 ZIP was reported tested against earlier dependencies, not these revisions. Catalogue is archived separately. Remaining source uploads pending.
+
+Reviewed: voice_parameters.hpp, voice_dialogue_generation.hpp, voice_audio_validation.hpp, voice_generation_queue.hpp, voice_asset_cache.hpp, voice_provider_binding.hpp, voice_generation_worker.hpp, voice_generation_cancellation.hpp, voice_generation_status.hpp, voice_silence_processor.hpp, voice_generation_coordinator.hpp, voice_batch02_tests.cpp.
+
+Required repairs: constrain capability bool conversions to noexcept or remove noexcept; provider binding must derive online identity from selected provider and enforce approval in actual service; worker must not silently discard a popped job on cancellation (handler records job identity and cancellation); cancellation reset requires exclusive access; cache keys must include project/provider/model version/voice/text/locale/parameters; 64 MiB limit counts payload only; queue tracks pending IDs only; WAV strict PCM16 mono/stereo; silence operates on raw interleaved PCM, not WAV. Dialogue provider ID and locale extension proposed, not applied. Preserve existing interfaces and Claude-owned Windows provider/AppShell/CMake/CI. No production wiring or Windows test claimed. No main merge.
