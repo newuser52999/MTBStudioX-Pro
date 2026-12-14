@@ -309,6 +309,9 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
   step, including "add, change and remove dialogue lines" and "reopen the
   saved project (stage and dialogue intact)". The first smoke run (e4a195d)
   caught a damaged-file case accepting `en"` as a language; fixed in 9e4ba60.
+  Full regression [49230855663](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49230855663)
+  at 4d5c3e1: 191/191, window self-test all steps passed; published as
+  `v2026.12.14.114-4d5c3e1` (includes the stage zoom fix).
   - [ ] Hardware: see `HARDWARE_CHECKS.md` section 5, Text and dialogue panel.
 
 - Claude: the UI currently says nothing changed after cancellation or
