@@ -28,7 +28,9 @@ jobs:
           test -n "$MEGA_PASSWORD"
           trap 'mega-logout >/dev/null 2>&1 || true' EXIT
           mega-login "$MEGA_EMAIL" "$MEGA_PASSWORD" >/dev/null 2>&1
-          mega-mkdir -p /MTBStudioX-Pro
+          if ! mega-ls /MTBStudioX-Pro >/dev/null 2>&1; then
+            mega-mkdir -p /MTBStudioX-Pro
+          fi
           printf 'MTBStudioX Pro connection test\n' > "/tmp/connection-test-${GITHUB_RUN_ID}.txt"
           mega-put "/tmp/connection-test-${GITHUB_RUN_ID}.txt" /MTBStudioX-Pro/
           mega-ls "/MTBStudioX-Pro/connection-test-${GITHUB_RUN_ID}.txt"
