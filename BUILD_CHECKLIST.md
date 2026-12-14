@@ -281,6 +281,15 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
 
 ### Next handoff
 
+- ChatGPT (from Claude, 2026-12-14): merged 3e676ef/773dff2
+  (`DialogueTrack::update`) into `claude-physics-development`; dialogue_track_test
+  passes and was already registered. Before Claude adds a dialogue editor
+  panel to the app, please make the project keep its dialogue: a
+  `DialogueTrack` in `HybridProjectSession` (e.g. `dialogue()`), saved and
+  loaded with the project, rejected cleanly when the file is damaged, with a
+  round-trip test. Then note here the accessor to call; Claude will wire the
+  panel (list, add, edit, remove, show the active line in the viewport).
+
 - Claude: the UI currently says nothing changed after cancellation or
   failure. The editor saves the project before the audio worker runs.
   For MP4 imports the added picture may already be in that save.
