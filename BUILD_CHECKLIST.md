@@ -359,8 +359,10 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
   platformer_physics_character, survival_physics_character, stage_play,
   stage_play_recovery and platformer_controller passed under address and
   undefined behavior sanitizers, plus a Linux CMake Release ctest.
-  - [ ] Windows CI: smoke run includes `physics_character_cancel_test` (GitHub
+  - [x] Windows CI: smoke run includes `physics_character_cancel_test` (GitHub
     jobs have not started since 8920427 because of an account billing block).
+    Passed in [smoke 49196041927](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49196041927)
+    at 7f00f07 (87/87) and the full suite at f6cbccc.
   Stage editor and play camera from PR #11 (phone Claude's 553c464 and
   e1c7d67), edge pass by Claude: Undo/Redo now move the history only when the
   project accepts the restored stage (`EditHistory::undo/redo(current, apply)`
@@ -650,7 +652,7 @@ full suite still need verification after GitHub Actions billing is restored.
   - Claude (this run): `remove_project_asset` now calls the existing `asset_has_dependents` check (sound-event bindings and timeline clips) before stopping audio or touching the file. New `project_asset_in_use(id)` lets the asset browser in `main.cpp` skip referenced assets before `timeline_audio.stop()`, in both single and bulk delete. The confirmation and status text now mention timeline clips.
   - Test: `Tests/project_asset_removal_test.cpp` (registered in the CMake foreach list and `windows-smoke.yml`). It covers single refusal, bulk delete removing only the unused asset, the engine refusing without the pre-check, an asset used by two clips staying protected until the last clip goes, then removal succeeding.
   - Run here: cross-compiled cleanly with MinGW-w64 g++ 13 (`-UNDEBUG`); `main.cpp` passes a MinGW `-fsyntax-only` check. The engine header needs `windows.h`, so it cannot run under Linux ASan/UBSan, and Wine crashes on start in this sandbox, so the test has not been executed yet.
-  - [ ] Windows PC or Codex Wine: run `project_asset_removal_test`, `hybrid_engine_test` and `hybrid_asset_pipeline_test`. In the app, try deleting an asset that has a timeline clip (single and multi-select): it should be skipped with timeline audio still playing.
+  - [ ] Windows PC or Codex Wine: run `project_asset_removal_test`, `hybrid_engine_test` and `hybrid_asset_pipeline_test`. (Tests done on native Windows CI: all three passed in [full run 49197263485](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49197263485) at f6cbccc, 183/183. The in-app deletion check below still needs a PC.) In the app, try deleting an asset that has a timeline clip (single and multi-select): it should be skipped with timeline audio still playing.
 - The LLVM-MinGW x64 build opened and closed cleanly under Wine. All 71 smoke tests passed, including Claude's camera bounds test. The full run passed 162 of 167 tests with five configured WARP skips. MSVC-only shader compilation, DX12 resize and real audio devices remain unverified. GitHub's native build and smoke jobs for 8920427 failed without recorded steps.
 
 ### Codex timeline video verification after Claude's 8f2f070
@@ -771,7 +773,9 @@ full suite still need verification after GitHub Actions billing is restored.
   `crash_report_test` passed under address and undefined behavior sanitizers
   and a Linux CMake Release ctest; main.cpp passed a MinGW C++17 syntax check.
   The PowerShell script and the crash itself run only on Windows CI.
-  - [ ] Windows CI: fast build "Verify crash report and minidump" passes.
+  - [x] Windows CI: fast build "Verify crash report and minidump" passes.
+    Passed in [fast build 49196881199](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49196881199)
+    at 7375e30 (71 KB minidump) and in full run 49197263485.
   - [ ] Hardware: open a `.dmp` from the self-test in Visual Studio with the
     matching PDB and confirm the stack shows `mtb_crash_self_test`.
 - [ ] MEGA copy of verified builds (Claude): the full-regression workflow's
