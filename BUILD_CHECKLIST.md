@@ -820,3 +820,10 @@ full suite still need verification after GitHub Actions billing is restored.
   dump from a tester can be read against the PDB of the same version. The
   user download is unchanged. Dry run of the assemble step passed locally.
   Published in run 49198059852 (7 files incl. the symbols ZIP).
+- [ ] Release notes per published build (Claude, publishing): the publish
+  job reads the previous verified build's commit from Hugging Face
+  `latest/<branch>/manifest.json`, writes `CHANGES.txt` (commits since then,
+  merges left out; the last 30 when there is no earlier build or its commit
+  is not in this history) and adds a "Changes since <version>" section to
+  REPORT.md. CHANGES.txt is checksummed in manifest.json and scanned like
+  every other file. Dry runs of all three cases passed locally.

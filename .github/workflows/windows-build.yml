@@ -106,6 +106,8 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # history back to the previous published build
       - uses: actions/download-artifact@v4
         with:
           name: MTBStudioX-Pro-WindowsNext-x64
@@ -118,6 +120,18 @@ jobs:
         with:
           name: MTBStudioX-Pro-symbols
           path: artifact/symbols
+      # What changed since this branch's previous verified build: its commit
+      # comes from the manifest currently in latest/<branch>/ (public read).
+      - name: Find the previous published build
+        run: |
+          set -eu
+          branch="${GITHUB_REF_NAME//\//-}"
+          url="https://huggingface.co/datasets/mtbstudio1/studio/resolve/main/latest/$branch/manifest.json"
+          if curl --fail --silent --location --max-time 30 "$url" -o previous-manifest.json; then
+            python3 -c "import json;m=json.load(open('previous-manifest.json'));print('PREVIOUS_COMMIT='+m['commit']);print('PREVIOUS_VERSION='+m['version'])" >> "$GITHUB_ENV"
+          else
+            echo "No previous build published for $branch"
+          fi
       - name: Assemble the release folder
         run: |
           set -eu
@@ -152,6 +166,18 @@ jobs:
           git archive --format=zip -9 -o "$out/source.zip" "$GITHUB_SHA"
           cp artifact/tests/ctest-results.xml artifact/tests/ctest-log.txt "$out/"
           cp BUILD_CHECKLIST.md PARALLEL_WORK.md "$out/docs/"
+          # Commits since the previous verified build (newest first), or the
+          # last 30 if there is none or its commit is not in this history.
+          prev="${PREVIOUS_COMMIT:-}"
+          if [[ "$prev" =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "$prev" "$GITHUB_SHA" 2>/dev/null; then
+            git log --no-merges --format='- %h %s' "$prev..$GITHUB_SHA" > "$out/CHANGES.txt"
+            echo "CHANGES_SINCE=${PREVIOUS_VERSION:-} (${prev:0:7})" >> "$GITHUB_ENV"
+            export CHANGES_SINCE="${PREVIOUS_VERSION:-} (${prev:0:7})"
+          else
+            git log --no-merges -30 --format='- %h %s' "$GITHUB_SHA" > "$out/CHANGES.txt"
+            export CHANGES_SINCE=""
+          fi
+          [ -s "$out/CHANGES.txt" ] || echo "- No new commits" > "$out/CHANGES.txt"
           cp WindowsNext/docs/MODULE_STATUS.md "$out/docs/" 2>/dev/null || true
           python3 - "$out" <<'PY'
           import os, sys, hashlib, datetime, xml.etree.ElementTree as ET
@@ -165,7 +191,10 @@ jobs:
               with open(p, "rb") as f:
                   for chunk in iter(lambda: f.read(1 << 20), b""): h.update(chunk)
               return h.hexdigest()
-          files = ["MTBStudioX-Pro-WindowsNext-x64.zip", "MTBStudioX-Pro-symbols.zip", "source.zip", "ctest-results.xml", "ctest-log.txt"]
+          files = ["MTBStudioX-Pro-WindowsNext-x64.zip", "MTBStudioX-Pro-symbols.zip", "source.zip", "ctest-results.xml", "ctest-log.txt", "CHANGES.txt"]
+          since = os.environ.get("CHANGES_SINCE", "")
+          changes = open(os.path.join(out, "CHANGES.txt")).read().strip()
+          heading = f"Changes since {since}" if since else "Recent changes (no earlier published build to compare)"
           stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
           rows = "\n".join(f"| `{f}` | {os.path.getsize(os.path.join(out, f)):,} | `{sha(os.path.join(out, f))}` |" for f in files)
           e = os.environ
@@ -185,6 +214,12 @@ jobs:
           (`%LOCALAPPDATA%\\MTBStudioX Pro\\crashes`) from this exact build.
           Hardware checks (speakers, file pickers, pads, video drift) are listed
           in `docs/BUILD_CHECKLIST.md` and are not covered by this run.
+
+          ## {heading}
+
+          {changes}
+
+          ## Files
 
           | File | Bytes | SHA-256 |
           | --- | ---: | --- |
