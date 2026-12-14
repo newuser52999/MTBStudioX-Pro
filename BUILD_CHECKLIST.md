@@ -946,6 +946,11 @@ full suite still need verification after GitHub Actions billing is restored.
   each result: 16 steps, all ok on Windows. At c4549e1 the Play button is
   checked to follow the project's engine (a Survival Horror project opens its
   own level, not the platformer): 18 steps, all ok on Windows.
+  At 0bae3fc the self-test also saves the stage it built through Save
+  Project into a temp folder with spaces and non-English characters (new
+  `save_without_dialog`, like the existing `open_without_dialog`), and later
+  reopens it through Open Project, checking engine, ground position and start
+  point: 20 steps, all ok on Windows; the folder is removed on exit.
 - [x] Long file paths (Claude, packaging): new
   `Source/AppShell/app.manifest` (long-path awareness only; no DPI or visual
   style changes) is merged into the EXE by the MSVC linker, so project and
