@@ -82,6 +82,7 @@ WIC stub that is not in the repository).
 | b8abea7 build with `QT_NO_KEYWORDS` | 49267731458 | pass |
 | 7ef5aa3 compact panels, startup time in report | 49268487777 | pass (smoke 49268487724, fast build 49268486985 pass) |
 | 8105e88 `--startup-check` timing | 49269457790 | pass |
+| f84c82e self-test clones a stage with undo, builds the portable runtime | 49270291790 | pass (smoke 49270291803, fast build 49270291759 pass) |
 
 Measured on the runner: the self-test passes from the portable folder (offscreen
 and on the real desktop) and from the installed copy. On the desktop the DX12
