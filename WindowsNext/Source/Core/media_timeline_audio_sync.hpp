@@ -48,7 +48,8 @@ public:
     const auto elapsed=timeline_position>=last_timeline_position_ms_?timeline_position-last_timeline_position_ms_:0;
     const auto expected=found->second.source_position_ms+elapsed;
     if((discontinuity||expected!=item.second)&&!sink.seek(item.first,item.second)){
-     ok=false;next_active.emplace(item.first,found->second);
+     // A failed seek may have destroyed the voice. Restart at the next playhead update.
+     sink.stop(item.first);ok=false;
     }else next_active.emplace(item.first,ActiveAudio{item.second});
    }
   }
