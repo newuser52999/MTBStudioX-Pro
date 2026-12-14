@@ -27,7 +27,7 @@ public:
  }
  AudioVoiceHandle speak(float gain_scale=1.0f,float pan=0.0f)const{
   if(!mixer_||!bound()||!std::isfinite(gain_scale)||gain_scale<0.0f||gain_scale>4.0f||
-     !std::isfinite(pan)||pan< -1.0f||pan>1.0f)return {};
+     !std::isfinite(pan)||pan< -1.0f||pan>1.0f||gain_*gain_scale>4.0f)return {};
   return mixer_->play(clip_,AudioBus::Voice,gain_*gain_scale,pan,false);
  }
  bool stop(AudioVoiceHandle handle){return mixer_&&mixer_->stop(handle);}

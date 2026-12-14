@@ -1,5 +1,6 @@
 #include "../Source/Core/audio_mixer.hpp"
 #include <array>
+#include <limits>
 using namespace mtb::audio;
 int main(){
  AudioStreamBuffer ring(4,2);
@@ -79,5 +80,11 @@ int main(){
  if(!mixer.mix(rendered.data(),6,96000,1))return 38;
  for(unsigned i=0;i<6;++i)if(rendered[i]!=ramp[(i+2)/4])return 39;
  if(mixer.active_voices())return 40;
+ AudioStreamBuffer invalid(4,2);
+ const float bad[]={std::numeric_limits<float>::quiet_NaN(),std::numeric_limits<float>::infinity(),-std::numeric_limits<float>::infinity(),0.25f};
+ if(invalid.push(bad,2)!=2)return 41;
+ float l=1,r=1;
+ if(invalid.pop_frame(l,r)!=StreamRead::Frame||l!=0||r!=0)return 42;
+ if(invalid.pop_frame(l,r)!=StreamRead::Frame||l!=0||r!=0.25f)return 43;
  return 0;
 }

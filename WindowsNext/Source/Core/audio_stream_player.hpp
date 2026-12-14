@@ -49,6 +49,7 @@ public:
   stop_requested_.store(true,std::memory_order_release);
   if(worker_.joinable())worker_.join();
   decoder_.close();running_.store(false,std::memory_order_release);
+  buffer_.finish();
  }
  bool failed()const{return failed_.load(std::memory_order_acquire);}
  bool running()const{return running_.load(std::memory_order_acquire);}

@@ -33,5 +33,10 @@ int main(){
  if(sync.update(clock,sink)||sink.visible.count(10)||sync.active_count()!=1)return 23;
  sink.fail=false;
  if(!sync.update(clock,sink)||sink.visible.at(10)!="Edited"||sink.shows!=before+3)return 24;
+ clock.pause();
+ if(!sync.update(clock,sink)||sink.visible.size()!=2)return 25;
+ if(!clock.seek(600)||!sync.update(clock,sink)||sink.visible.size()!=1||!sink.visible.count(10))return 26;
+ clock.stop();
+ if(!sync.update(clock,sink)||!sink.visible.empty())return 27;
  return 0;
 }

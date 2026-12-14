@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -44,7 +45,8 @@ public:
   const auto count=std::min(frames,capacity_frames()-static_cast<std::size_t>((w-r)/channels_));
   for(std::size_t f=0;f<count;++f)for(unsigned c=0;c<channels_;++c){
    const auto slot=static_cast<std::size_t>((w/channels_+f)&mask_)*channels_+c;
-   samples_[slot]=std::max(-1.0f,std::min(1.0f,input[f*channels_+c]));
+   const float value=input[f*channels_+c];
+   samples_[slot]=std::isfinite(value)?(std::max)(-1.0f,(std::min)(1.0f,value)):0.0f;
   }
   write_.store(w+count*channels_,std::memory_order_release);return count;
  }

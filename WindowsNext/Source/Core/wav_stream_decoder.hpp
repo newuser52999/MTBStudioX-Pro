@@ -52,13 +52,20 @@ public:
     if(!file_.read(reinterpret_cast<char*>(fmt.data()),static_cast<std::streamsize>(fmt.size()))){close();return false;}
     encoding_=u16(fmt.data());channels_=u16(fmt.data()+2);sample_rate_=u32(fmt.data()+4);
     block_align_=u16(fmt.data()+12);bits_=u16(fmt.data()+14);
-    if(encoding_==0xfffe&&size>=40)encoding_=u16(fmt.data()+24);
+    if(encoding_==0xfffe){
+     static constexpr std::uint8_t guid_tail[]={0,0,0,0,0x10,0,0x80,0,0,0xaa,0,0x38,0x9b,0x71};
+     if(size<40||u16(fmt.data()+16)<22||std::uint64_t(u16(fmt.data()+16))+18>size||
+        std::memcmp(fmt.data()+26,guid_tail,sizeof(guid_tail))!=0){close();return false;}
+     encoding_=u16(fmt.data()+24);
+    }
     have_fmt=true;
    }else if(tag(chunk,"data")){
     if(have_data){close();return false;}
     data_offset=begin;data_remaining_=size;have_data=true;
    }
-   const auto next=begin+size+(size&1u);file_.clear();file_.seekg(static_cast<std::streamoff>(next));
+   const auto next=begin+size+(size&1u);
+   if(next>riff_end){close();return false;}
+   file_.clear();file_.seekg(static_cast<std::streamoff>(next));
   }
   if(!have_fmt||!have_data||!(channels_==1||channels_==2)||sample_rate_<8000||sample_rate_>192000||
      !((encoding_==1&&(bits_==8||bits_==16||bits_==24||bits_==32))||(encoding_==3&&bits_==32))||

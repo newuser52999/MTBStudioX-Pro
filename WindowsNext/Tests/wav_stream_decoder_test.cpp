@@ -54,6 +54,9 @@ int main(){
  if(player.buffer().available_frames()!=2||!player.buffer().finished())return fail(14);
  if(!mixer.mix(output.data(),2,48000,2)||mixer.active_voices()!=0)return fail(15);
  player.stop();
+ if(!player.start(path)||player.buffer().finished())return fail(24);
+ player.stop();
+ if(!player.buffer().finished()||player.running())return fail(25);
  auto write_fixture=[&](const std::vector<std::uint8_t>& data){
   std::ofstream out(path,std::ios::binary);
   out.write(reinterpret_cast<const char*>(data.data()),static_cast<std::streamsize>(data.size()));
@@ -80,6 +83,21 @@ int main(){
  if(ring.pop_frame(left,right)!=StreamRead::Frame||left!=1||right!=-1)return fail(20);
  if(single.pump(ring)!=0||!ring.finished()||ring.available_frames())return fail(21);
  single.close();
+ auto extended=bytes;
+ extended[4]=76;extended[16]=40;extended[20]=0xfe;extended[21]=0xff;
+ const std::uint8_t extension[]={22,0,16,0,3,0,0,0,1,0,0,0,0,0,0x10,0,0x80,0,0,0xaa,0,0x38,0x9b,0x71};
+ extended.insert(extended.begin()+36,extension,extension+24);
+ if(!write_fixture(extended)||!decoder.open(path))return fail(22);
+ decoder.close();extended[59]^=1;
+ if(!write_fixture(extended)||decoder.open(path))return fail(23);
+ // An odd-sized trailing chunk must include its RIFF padding byte.
+ auto unpadded=bytes;
+ tag(unpadded,"JUNK");u32(unpadded,1);unpadded.push_back(0);
+ unpadded[4]=61;
+ if(!write_fixture(unpadded)||decoder.open(path))return fail(26);
+ unpadded.push_back(0);unpadded[4]=62;
+ if(!write_fixture(unpadded)||!decoder.open(path))return fail(27);
+ decoder.close();
  std::error_code ec;std::filesystem::remove(path,ec);
  return 0;
 }
