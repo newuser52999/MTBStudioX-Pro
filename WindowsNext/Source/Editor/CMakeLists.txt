@@ -18,6 +18,7 @@ add_executable(mtbstudiox_editor
  timeline_player.cpp timeline_player.hpp
  rig.cpp rig.hpp
  system_panel.cpp system_panel.hpp
+ play_test.cpp play_test.hpp
  ../Core/audio_optional_codec_decoder.cpp
  prompt_interpreter.hpp build_stamp.hpp
  resources/editor.qrc)

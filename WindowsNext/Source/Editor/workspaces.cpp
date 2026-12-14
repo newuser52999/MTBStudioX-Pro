@@ -1,5 +1,6 @@
 #include "workspaces.hpp"
 #include "editor_views.hpp"
+#include "play_test.hpp"
 #include "prompt_interpreter.hpp"
 #include "glb_mesh.hpp"
 #include "zip_writer.hpp"
@@ -515,6 +516,7 @@ class StageWorkspace final : public Workspace {
  QComboBox* preset_;QSpinBox* seed_;QSpinBox* segments_;QDoubleSpinBox* width_;QDoubleSpinBox* ground_;
  StageView* view_;QTableWidget* table_;QPushButton* generate_;
  NativeViewport* native_;QStackedWidget* views_;QCheckBox* dx12_;
+ PlayTestView* play_;QPushButton* play_button_;
 public:
  StageWorkspace(EditorDocument* doc,QWidget* parent):Workspace(doc,Studio::Stage,parent){
   auto* layout=new QHBoxLayout(this);
@@ -558,12 +560,19 @@ public:
   // pipeline on the editor's window); the painter view stays the default
   // because it supports clicking objects.
   native_=new NativeViewport;
-  views_=new QStackedWidget;views_->addWidget(view_);views_->addWidget(native_);
+  play_=new PlayTestView;
+  views_=new QStackedWidget;views_->addWidget(view_);views_->addWidget(native_);views_->addWidget(play_);
+  connect(play_,&PlayTestView::stop_requested,this,[this]{set_playing(false);});
+  connect(play_,&PlayTestView::status_changed,doc_,&EditorDocument::message);
   dx12_=new QCheckBox(tr("DX12 view (Core renderer)"));
   dx12_->setToolTip(tr("Draw this stage with the native DX12 sprite pipeline. Click selection works in the normal view."));
   connect(dx12_,&QCheckBox::toggled,this,[this](bool on){set_native(on);});
   connect(native_,&NativeViewport::status_changed,doc_,&EditorDocument::render_status);
   side->addWidget(dx12_);
+  play_button_=button(tr("▶ Play test"),this,[this]{set_playing(!play_->running());});
+  play_button_->setObjectName("BuildButton");
+  play_button_->setToolTip(tr("Play this stage with the MTBX physics bridge (Esc stops)"));
+  side->addWidget(play_button_);
   auto* panel=new QWidget;panel->setLayout(side);panel->setFixedWidth(340);
   layout->addWidget(panel);layout->addWidget(views_,1);
   connect(view_,&StageView::object_clicked,this,[this](std::uint64_t id){
@@ -589,7 +598,23 @@ public:
   native_->stop_native();views_->setCurrentWidget(view_);
   return true;
  }
- void hideEvent(QHideEvent* e)override{if(dx12_->isChecked()){const QSignalBlocker b(dx12_);dx12_->setChecked(false);set_native(false);}Workspace::hideEvent(e);}
+ bool set_playing(bool on){
+  if(!on){
+   play_->stop();views_->setCurrentWidget(dx12_->isChecked()?static_cast<QWidget*>(native_):view_);
+   play_button_->setText(tr("▶ Play test"));dx12_->setEnabled(true);
+   return true;
+  }
+  if(dx12_->isChecked()){const QSignalBlocker b(dx12_);dx12_->setChecked(false);set_native(false);}
+  QString why;
+  if(!play_->start(doc_->session().stage_objects(),doc_->session().stage_checkpoints(),why)){
+   Q_EMIT doc_->message(why);
+   return false;
+  }
+  views_->setCurrentWidget(play_);play_->setFocus();
+  play_button_->setText(tr("■ Stop play test"));dx12_->setEnabled(false);
+  return true;
+ }
+ void hideEvent(QHideEvent* e)override{if(play_->running())set_playing(false);if(dx12_->isChecked()){const QSignalBlocker b(dx12_);dx12_->setChecked(false);set_native(false);}Workspace::hideEvent(e);}
  std::uint64_t view_selected()const{
   const auto rows=table_->selectionModel()->selectedRows();
   return rows.isEmpty()?0:table_->item(rows.first().row(),0)->text().toULongLong();
@@ -668,7 +693,35 @@ public:
   dx12_->setChecked(false);
   log+=QStringLiteral("Stage: generate %1 (%2 objects), add platform %3, DX12 view %4 (%5)\n").arg(generated?"ok":"FAILED").arg(count)
    .arg(added?"ok":"FAILED").arg(native?(drawn?"drew":"FAILED"):(drawn?"fell back":"FAILED")).arg(detail);
-  return generated&&count==32&&added&&drawn&&views_->currentWidget()==view_;
+  // Play test: the generated stage runs through the MTBX physics bridge.
+  // Stepped by hand so the result does not depend on timer speed.
+  const bool started=set_playing(true);
+  play_->stop();   // keep the view, drive it manually
+  bool played=false;QString play_log=QStringLiteral("not started");
+  if(started){
+   const auto& g=play_->game();
+   stage::PlayInput idle;
+   for(int i=0;i<180;++i)play_->advance(1.0/60,idle);              // 3 s standing
+   const bool landed=g.player().grounded&&g.deaths()==0;
+   const double x0=g.player().x;
+   stage::PlayInput run;run.move=1;
+   for(int i=0;i<90;++i)play_->advance(1.0/60,run);                 // 1.5 s right
+   const double x1=g.player().x;
+   stage::PlayInput hop;hop.jump=true;
+   play_->advance(1.0/60,hop);for(int i=0;i<6;++i)play_->advance(1.0/60,idle);
+   const bool jumped=!g.player().grounded&&g.player().vy<0;
+   for(int i=0;i<120;++i)play_->advance(1.0/60,idle);
+   const bool relanded=g.player().grounded;
+   play_->restart();
+   const bool reset=std::abs(g.player().x-x0)<64;
+   const bool drawn_play=!play_->grab().isNull();
+   played=landed&&x1>x0+100&&jumped&&relanded&&reset&&drawn_play;
+   play_log=QStringLiteral("landed %1, ran %2 px, jump %3, re-landed %4, restart %5, falls %6")
+    .arg(landed?"yes":"NO").arg(x1-x0,0,'f',0).arg(jumped?"yes":"NO").arg(relanded?"yes":"NO").arg(reset?"ok":"FAILED").arg(g.deaths());
+  }
+  set_playing(false);
+  log+=QStringLiteral("Stage: play test (MTBX bridge) %1 - %2\n").arg(played?"ok":"FAILED",play_log);
+  return generated&&count==32&&added&&drawn&&played&&views_->currentWidget()==view_;
  }
 };
 

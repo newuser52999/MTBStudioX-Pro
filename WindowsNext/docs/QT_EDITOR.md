@@ -174,3 +174,14 @@ workspace).
   `handle_prompt` to the matching workspace; no Core changes are needed.
 - Not yet published to Hugging Face: the full-regression workflow publishes
   only the native runtime. Adding the editor there needs the owner's approval.
+
+## Stage Studio play test (MTBX physics)
+**▶ Play test** plays the project's own stage inside Stage Studio with Core's
+`stage::StagePlay`; the player moves through the MTBX `PhysicsBridge` with its
+basic provider, exactly as the native Stage Play window does. The editor only
+draws it (QPainter) and reads input: A/D or arrows move, Space jumps, J attack,
+K shield, L heal, R restart, Esc stops. The stage is checked first with the
+native app's `check_stage`; a stage with no start point is still played
+(StagePlay stands the player on the leftmost ground). A failed step restarts
+the stage, as in the native window. The self-test plays the generated stage:
+lands, runs, jumps, lands again and restarts with no falls.
