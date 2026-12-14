@@ -52,7 +52,8 @@ int main(int argc,char** argv){
  const qint64 app_ms=since_start.elapsed();
  mtb::editor::MainWindow window;
  const qint64 built_ms=since_start.elapsed();
- window.show();
+ if(parser.isSet(self_test)||parser.isSet(startup_check))window.show();
+ else window.show_initial();
  if(parser.isSet(startup_check)){
   // Measured once the event loop has painted the first frame.
   QTimer::singleShot(0,&window,[&]{

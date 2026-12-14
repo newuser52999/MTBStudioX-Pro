@@ -34,6 +34,7 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QScreen>
+#include <QShortcut>
 #include <QSettings>
 #include <QStackedWidget>
 #include <QStatusBar>
@@ -143,6 +144,18 @@ void MainWindow::build_header(){
  l->addStretch(1);
  project_label_=new QLabel;project_label_->setObjectName("HeaderProject");
  l->addWidget(project_label_);
+ // Window buttons for full screen, where Windows hides the title bar.
+ window_buttons_=new QWidget;window_buttons_->setObjectName("WindowButtons");
+ auto* wb=new QHBoxLayout(window_buttons_);wb->setContentsMargins(8,0,0,0);wb->setSpacing(2);
+ auto win_button=[&](const QString& text,const QString& tip,const char* name,auto f){
+  auto* b=new QToolButton;b->setText(text);b->setToolTip(tip);b->setObjectName(name);b->setAutoRaise(true);
+  connect(b,&QToolButton::clicked,this,f);wb->addWidget(b);return b;
+ };
+ win_button(QStringLiteral("\u2013"),tr("Minimise"),"WindowButton",[this]{showMinimized();});
+ win_button(QStringLiteral("\u2750"),tr("Exit full screen (F11 or Esc)"),"WindowButton",[this]{set_fullscreen(false);});
+ win_button(QStringLiteral("\u2715"),tr("Close"),"CloseButton",[this]{close();});
+ window_buttons_->hide();
+ l->addWidget(window_buttons_);
  header_bar_->addWidget(w);
  addToolBar(Qt::TopToolBarArea,header_bar_);
  addToolBarBreak();
@@ -393,6 +406,16 @@ void MainWindow::build_menus(){
  view->addAction(tr("Show all panels"),this,[this]{set_all_panels(true);});
  view->addAction(tr("&Reset layout"),this,[this]{if(pages_->currentIndex()==StudioPage)restoreState(default_state_,1);else studio_state_=default_state_;});
  view->addAction(tr("Repair UI"),this,&MainWindow::repair_ui);
+ view->addSeparator();
+ fullscreen_action_=view->addAction(tr("&Full screen"));
+ fullscreen_action_->setCheckable(true);
+ fullscreen_action_->setShortcuts({QKeySequence(Qt::Key_F11),QKeySequence::FullScreen});
+ fullscreen_action_->setShortcutContext(Qt::ApplicationShortcut);
+ addAction(fullscreen_action_);   // works even when the menu bar is hidden
+ connect(fullscreen_action_,&QAction::triggered,this,&MainWindow::set_fullscreen);
+ // Esc leaves full screen; enabled only then, so Esc keeps working in fields and dialogs.
+ escape_=new QShortcut(QKeySequence(Qt::Key_Escape),this,[this]{set_fullscreen(false);});
+ escape_->setEnabled(false);
  auto* studios=menuBar()->addMenu(tr("&Studios"));
  for(int g=0;g<int(groups().size());++g)studios->addAction(glyph_icon(groups()[g].icon),tr(groups()[g].name),this,[this,g]{if(doc_.is_open())select_group(g);});
  auto* ws=menuBar()->addMenu(tr("&Workspace"));
@@ -701,6 +724,37 @@ void MainWindow::repair_ui(){
  log(tr("UI repaired: all panels docked, visible and on screen."));
 }
 
+void MainWindow::set_fullscreen(bool on){
+ if(on==isFullScreen())return;
+ if(on){
+  QSettings().setValue("window/was_maximized",isMaximized());
+  showFullScreen();
+ }else if(QSettings().value("window/was_maximized",true).toBool())showMaximized();
+ else showNormal();
+ sync_window_state();
+}
+
+void MainWindow::sync_window_state(){
+ const bool full=isFullScreen();
+ if(fullscreen_action_){const QSignalBlocker b(fullscreen_action_);fullscreen_action_->setChecked(full);}
+ if(escape_)escape_->setEnabled(full);
+ if(window_buttons_)window_buttons_->setVisible(full);
+}
+
+void MainWindow::changeEvent(QEvent* e){
+ QMainWindow::changeEvent(e);
+ if(e->type()==QEvent::WindowStateChange)sync_window_state();
+}
+
+void MainWindow::show_initial(){
+ QSettings s;
+ if(!s.contains("window/geometry")){showMaximized();return;}   // first run
+ if(s.value("window/fullscreen").toBool())showFullScreen();
+ else if(isMaximized())showMaximized();
+ else show();
+ sync_window_state();
+}
+
 void MainWindow::load_code_panel(){
  if(code_dock_->isVisible()||self_test_)code_->setPlainText(doc_.project_text());
 }
@@ -728,6 +782,7 @@ void MainWindow::log(const QString& text){
 // ------------------------------------------------------------ layout persistence
 void MainWindow::save_layout(){
  QSettings s;s.setValue("window/geometry",saveGeometry());
+ s.setValue("window/fullscreen",isFullScreen());
  s.setValue("window/state2",pages_->currentIndex()==StudioPage?saveState(1):studio_state_);
 }
 void MainWindow::restore_layout(){
@@ -831,6 +886,12 @@ int MainWindow::run_self_test(const QString& folder){
   step(QStringLiteral("diagnostics: %1").arg(diagnostics_dock_->windowTitle()),no_errors&&diagnostics_->count()>=4);
   update_status();
   step("status bar shows the project engine",st_engine_->text().contains(QStringLiteral("Platformer")));
+  fullscreen_action_->trigger();QApplication::processEvents();
+  const bool full=windowState().testFlag(Qt::WindowFullScreen)&&fullscreen_action_->isChecked()&&escape_->isEnabled()&&!window_buttons_->isHidden();
+  set_fullscreen(false);QApplication::processEvents();
+  step("full screen on (F11) shows header window buttons, and off again",
+   full&&!windowState().testFlag(Qt::WindowFullScreen)&&!fullscreen_action_->isChecked()&&!escape_->isEnabled()&&window_buttons_->isHidden());
+  showNormal();resize(1600,940);QApplication::processEvents();
   diagnostics_dock_->raise();
   select_studio(int(Studio::Stage));
   shot(QStringLiteral("11 Shell"));

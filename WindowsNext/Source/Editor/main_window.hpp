@@ -6,7 +6,7 @@
 #include <array>
 #include <vector>
 
-class QButtonGroup;class QStackedWidget;class QDockWidget;class QListWidget;class QPlainTextEdit;class QPushButton;
+class QAction;class QShortcut;class QButtonGroup;class QStackedWidget;class QDockWidget;class QListWidget;class QPlainTextEdit;class QPushButton;
 class QTreeWidget;class QLineEdit;class QComboBox;class QLabel;class QCheckBox;class QToolBar;class QToolButton;class QTableWidget;
 
 namespace mtb::editor {
@@ -22,11 +22,15 @@ public:
  explicit MainWindow(QWidget* parent=nullptr);
  EditorDocument* document(){return &doc_;}
  bool open_project(const QString& file);
+ // First run opens maximised like other Windows programs; later runs restore
+ // the saved size, position, maximised or full-screen state.
+ void show_initial();
  // Headless end-to-end check used by CI: wizard -> project -> every
  // workspace -> shell panels -> save -> reopen -> export -> clone.
  int run_self_test(const QString& folder);
 protected:
  void closeEvent(QCloseEvent*)override;
+ void changeEvent(QEvent*)override;
  void showEvent(QShowEvent*)override;
 private:
  enum Page { HomePage, WizardPage, StudioPage };
@@ -61,6 +65,8 @@ private:
  void restore_layout();
  void set_all_panels(bool visible);
  void repair_ui();
+ void set_fullscreen(bool on);
+ void sync_window_state();
  std::vector<QDockWidget*> docks()const;
  std::vector<QToolBar*> rows()const;
 
@@ -92,6 +98,9 @@ private:
  QLabel* st_project_=nullptr;QLabel* st_engine_=nullptr;QLabel* st_physics_=nullptr;QLabel* st_render_=nullptr;
  QLabel* st_local_=nullptr;QLabel* st_size_=nullptr;QLabel* st_free_=nullptr;
  QString render_status_;
+ QAction* fullscreen_action_=nullptr;
+ QShortcut* escape_=nullptr;
+ QWidget* window_buttons_=nullptr;   // header min / restore / close, shown in full screen
  QTimer autosave_;
  QByteArray default_state_;
  QByteArray studio_state_;  // dock layout while a studio page is shown
