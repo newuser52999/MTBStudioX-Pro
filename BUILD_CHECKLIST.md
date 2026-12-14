@@ -1073,6 +1073,15 @@ full suite still need verification after GitHub Actions billing is restored.
   button, played with PlaySound. Next: keep the spoken line in the project
   as an audio asset and link it to the line (`voice_asset_id`).
   - [ ] Hardware: pick two different voices and speak a line with each.
+  Kept in the project (Claude): "Speak selected line" now also stores the
+  take, when the project has been saved, as an audio asset under the
+  project's `Assets/voice_line_<line>_<asset>.wav` (hash written the way
+  project loading checks it) and links the line's `voice_asset_id` to it;
+  all or nothing, never overwrites a file, a new take relinks and keeps the
+  old file. New `Source/AppShell/dialogue_voice.hpp` and
+  `dialogue_voice_test` (Windows: refusals leave nothing, keep, relink,
+  existing file refused, voice line player accepts it, save and reopen with
+  asset checks).
 
 ## Studio GUI (owner's concepts, gui-preview branch)
 

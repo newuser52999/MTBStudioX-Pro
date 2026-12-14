@@ -14,6 +14,7 @@
 #include "panel_sections.hpp"
 #include "dialogue_edit.hpp"
 #include "windows_speech_provider.hpp"
+#include "dialogue_voice.hpp"
 #include <mmsystem.h>
 #include "media_import_job.hpp"
 #include "import_outcome.hpp"
@@ -2827,12 +2828,17 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    SetDlgItemTextW(w,312,windows_voice_ids.size()>1?L"That voice could not speak this line.":L"No Windows voices are installed (Settings > Time & language > Speech).");
    return 0;
   }
+  // Keep the take in the saved project and link it to the line.
+  std::uint64_t kept=0;std::wstring why;
+  const bool keep_ok=mtb::app::dialogue_voice::keep(hybrid_project_session,active_project_file,id,wav,kept,why);
+  if(keep_ok)refresh_dialogue(w,static_cast<LPARAM>(id));
   stop_spoken_preview();
   spoken_preview=std::move(wav);
   const bool playing=PlaySoundW(reinterpret_cast<LPCWSTR>(spoken_preview.data()),nullptr,SND_MEMORY|SND_ASYNC|SND_NODEFAULT)!=FALSE;
-  wchar_t text[160]{};
-  swprintf_s(text,L"Spoke line %llu (%.1f s)%s",static_cast<unsigned long long>(id),
-             spoken.asset.metadata.duration_seconds,playing?L".":L"; no sound device to play it on.");
+  wchar_t text[320]{};
+  swprintf_s(text,L"Spoke line %llu (%.1f s)%s %s",static_cast<unsigned long long>(id),
+             spoken.asset.metadata.duration_seconds,playing?L".":L"; no sound device to play it on.",
+             keep_ok?(L"Kept in the project as voice asset "+std::to_wstring(kept)+L"; save to keep it.").c_str():why.c_str());
   SetDlgItemTextW(w,312,text);
   return 0;
  }
