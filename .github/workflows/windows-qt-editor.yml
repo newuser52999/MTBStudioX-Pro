@@ -89,6 +89,20 @@ jobs:
       - name: Editor self-test (real Windows desktop, DX12 bridge)
         shell: pwsh
         run: pwsh -NoProfile -File WindowsNext/tools/run_editor_self_test.ps1 -Exe (Join-Path '${{ steps.package.outputs.app }}' 'MTBStudioX Editor.exe') -Folder (Join-Path $env:RUNNER_TEMP "editor windows $([char]0x6D4B)$([char]0x8BD5)") -Platform windows
+      # Build Studio's ZIP must open with Windows' own extractor, and the
+      # Release build inside it must contain the native runtime.
+      - name: Check the Build Studio ZIP with Expand-Archive
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem -LiteralPath $env:RUNNER_TEMP -Recurse -Filter '*-win64.zip' | Select-Object -First 1
+          if (-not $zip) { throw 'Build Studio wrote no ZIP' }
+          $out = Join-Path $env:RUNNER_TEMP 'zip-check'
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath $out -Force
+          $manifest = Get-ChildItem -LiteralPath $out -Recurse -Filter 'manifest.json' | Select-Object -First 1
+          $runtime = Get-ChildItem -LiteralPath $out -Recurse -Filter 'MTBStudioX Pro.exe' | Select-Object -First 1
+          if (-not $manifest) { throw 'manifest.json missing from the ZIP' }
+          if (-not $runtime) { throw 'The Release ZIP has no native runtime' }
+          "$($zip.Name): $((Get-ChildItem -LiteralPath $out -Recurse -File).Count) files, runtime $($runtime.Length) bytes, extracted with Expand-Archive"
       # First-frame time on the real desktop: three launches (cold, then
       # warm caches) and one with the GDI font database for comparison.
       - name: Startup time

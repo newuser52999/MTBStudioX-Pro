@@ -41,6 +41,16 @@ Owner-approved 2026-12-14 (see `CLAUDE_QT_GUI_HANDOFF.md` on
   Core's GLB validation and render in an orbitable shaded preview
   (`glb_mesh.cpp`, bounds-checked reader).
 
+## Build Studio
+One "Build Project" button runs save -> check (missing asset or layer files
+stop the build unless allowed) -> export -> add the native runtime (Release)
+-> write a ZIP (or leave a folder) -> verify (Core reloads the exported
+project; the ZIP's directory and manifest CRC match). Each step shows done,
+skipped or failed with a progress bar. Windows x64 is the only target;
+Linux, Steam Deck, Xbox, PlayStation, Switch and Android are listed as
+planned and cannot be selected. `zip_writer.cpp` writes standard ZIPs
+(deflate, no ZIP64), checked in CI with Windows' Expand-Archive.
+
 ## Flow
 Home (recent projects) -> project wizard -> studio dashboard with the ten
 workspaces in the required order: Character, Asset, Texture, Stage, World,

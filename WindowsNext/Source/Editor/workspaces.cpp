@@ -2,6 +2,9 @@
 #include "editor_views.hpp"
 #include "prompt_interpreter.hpp"
 #include "glb_mesh.hpp"
+#include "zip_writer.hpp"
+#include <QDate>
+#include <QProgressBar>
 #include <QTabWidget>
 
 #include <QApplication>
@@ -1041,30 +1044,62 @@ public:
 };
 
 // ======================================================= Build Studio
+// One-click build pipeline: save -> check -> export -> add runtime -> ZIP ->
+// verify. Only Windows x64 is buildable today; other targets are listed as
+// planned and cannot be selected.
 class BuildWorkspace final : public Workspace {
- QListWidget* checks_;QPlainTextEdit* log_;QString last_export_;
+ enum Step { Save, Check, Export, Runtime, Zip, Verify, StepCount };
+ enum State { Pending, Running, Done, Skipped, Failed };
+ QComboBox* type_;QComboBox* package_;QCheckBox* stop_on_problems_;QCheckBox* open_when_done_;
+ QPushButton* build_;QProgressBar* progress_;QListWidget* steps_;QListWidget* checks_;QPlainTextEdit* log_;
+ QString last_export_,last_zip_;
+ bool building_=false;
 public:
  BuildWorkspace(EditorDocument* doc,QWidget* parent):Workspace(doc,Studio::Build,parent){
-  auto* layout=new QVBoxLayout(this);
-  layout->addWidget(heading(tr("Build Studio"),this));
-  checks_=new QListWidget;checks_->setMaximumHeight(170);
-  layout->addWidget(checks_);
+  auto* layout=new QHBoxLayout(this);
+  auto* side=new QVBoxLayout;
+  side->addWidget(heading(tr("Project / Build & Export"),this));
+  auto* targets=new QGroupBox(tr("Target platforms"));auto* tl=new QVBoxLayout(targets);
+  auto* windows=new QCheckBox(tr("Windows x64"));windows->setChecked(true);windows->setEnabled(false);
+  windows->setToolTip(tr("Native DX12 runtime; the only target that can be built today"));
+  tl->addWidget(windows);
+  for(const char* planned:{"Linux","Steam Deck","Xbox","PlayStation","Nintendo Switch","Android"}){
+   auto* c=new QCheckBox(tr("%1 (planned)").arg(tr(planned)));c->setEnabled(false);
+   c->setToolTip(tr("No runtime for this platform exists yet"));tl->addWidget(c);
+  }
+  side->addWidget(targets);
+  auto* form=new QFormLayout;
+  type_=new QComboBox;type_->addItem(tr("Release: game + native runtime"));type_->addItem(tr("Project package only"));
+  package_=new QComboBox;package_->addItem(tr("ZIP archive"));package_->addItem(tr("Folder"));
+  form->addRow(tr("Build type"),type_);form->addRow(tr("Package"),package_);
+  side->addLayout(form);
+  stop_on_problems_=new QCheckBox(tr("Stop if checks find problems"));stop_on_problems_->setChecked(true);
+  open_when_done_=new QCheckBox(tr("Open the output folder when done"));
+  side->addWidget(stop_on_problems_);side->addWidget(open_when_done_);
+  build_=button(tr("Build Project"),this,[this]{build();});
+  build_->setObjectName("BuildButton");build_->setMinimumHeight(38);
+  side->addWidget(build_);
+  progress_=new QProgressBar;progress_->setRange(0,StepCount);progress_->setValue(0);progress_->setTextVisible(false);
+  side->addWidget(progress_);
   auto* row=new QHBoxLayout;
-  row->addWidget(button(tr("Save"),this,[this]{doc_->save();refresh();}));
-  row->addWidget(button(tr("Export package"),this,[this]{export_package();}));
-  row->addWidget(button(tr("Build portable runtime"),this,[this]{build_portable();}));
-  row->addWidget(button(tr("Launch native runtime"),this,[this]{
-   const QString exe=native_runtime();
-   if(exe.isEmpty()){log(tr("MTBStudioX Pro.exe was not found next to the editor."));return;}
-   // Save first so the runtime opens exactly what is on screen.
-   if(doc_->dirty()&&!doc_->save()){log(tr("Save failed; not launching."));return;}
-   const QStringList args=doc_->path().isEmpty()?QStringList():QStringList{QDir::toNativeSeparators(doc_->path())};
-   log(QProcess::startDetached(exe,args,QFileInfo(exe).absolutePath())?tr("Started %1 with %2").arg(exe,doc_->name()):tr("Could not start %1").arg(exe));
+  row->addWidget(button(tr("Launch runtime"),this,[this]{launch();}));
+  row->addWidget(button(tr("Open output"),this,[this]{
+   const QString f=last_export_.isEmpty()?QDir(doc_->folder()).absoluteFilePath("Export"):QFileInfo(last_export_).absolutePath();
+   if(!doc_->folder().isEmpty())QDesktopServices::openUrl(QUrl::fromLocalFile(f));
   }));
-  row->addWidget(button(tr("Open export folder"),this,[this]{if(!last_export_.isEmpty())QDesktopServices::openUrl(QUrl::fromLocalFile(last_export_));}));
-  row->addStretch();
-  layout->addLayout(row);
-  log_=new QPlainTextEdit;log_->setReadOnly(true);layout->addWidget(log_,1);
+  side->addLayout(row);
+  side->addStretch();
+  auto* panel=new QWidget;panel->setLayout(side);panel->setFixedWidth(330);
+  auto* right=new QVBoxLayout;
+  auto* steps_title=new QLabel(tr("Build steps"));steps_title->setObjectName("SectionLabel");
+  steps_=new QListWidget;steps_->setMaximumHeight(160);
+  auto* checks_title=new QLabel(tr("Project checks"));checks_title->setObjectName("SectionLabel");
+  checks_=new QListWidget;checks_->setMaximumHeight(150);
+  log_=new QPlainTextEdit;log_->setReadOnly(true);
+  right->addWidget(steps_title);right->addWidget(steps_);right->addWidget(checks_title);right->addWidget(checks_);
+  right->addWidget(log_,1);
+  layout->addWidget(panel);layout->addLayout(right,1);
+  reset_steps();
  }
  static QString native_runtime(){
   const QDir dir(QCoreApplication::applicationDirPath());
@@ -1073,55 +1108,163 @@ public:
   return {};
  }
  void log(const QString& text){log_->appendPlainText(text);}
- bool export_package(){
-  QApplication::setOverrideCursor(Qt::WaitCursor);
-  const bool ok=doc_->export_package(&last_export_);
-  QApplication::restoreOverrideCursor();
-  log(ok?tr("Exported: %1").arg(last_export_):tr("Export failed: %1").arg(doc_->last_error()));
-  refresh();return ok;
+ static QString step_name(int s){
+  static const char* names[]={"Save project","Check project","Export package","Add native runtime","Write ZIP archive","Verify output"};
+  return QObject::tr(names[s]);
  }
- bool build_portable(){
-  if(!export_package())return false;
-  const QString exe=native_runtime();
-  if(exe.isEmpty()){log(tr("Portable runtime: MTBStudioX Pro.exe is not next to the editor, so only the project package was written."));return true;}
-  const QDir from(QFileInfo(exe).absolutePath());const QDir to(last_export_);
-  bool ok=true;
-  for(const auto& name:{QFileInfo(exe).fileName(),QStringLiteral("resize_rgba.cso")}){
-   if(!QFileInfo::exists(from.absoluteFilePath(name)))continue;
-   QFile::remove(to.absoluteFilePath(name));
-   ok=QFile::copy(from.absoluteFilePath(name),to.absoluteFilePath(name))&&ok;
+ void reset_steps(){
+  steps_->clear();
+  for(int i=0;i<StepCount;++i)new QListWidgetItem(QStringLiteral("○  ")+step_name(i),steps_);
+  progress_->setValue(0);
+ }
+ void set_step(int s,State state,const QString& detail={}){
+  static const char* marks[]={"○","◐","✓","–","✗"};
+  static const QColor colors[]={QColor(150,158,200),QColor(167,139,250),QColor(74,222,128),QColor(150,158,200),QColor(248,113,113)};
+  auto* item=steps_->item(s);
+  item->setText(QStringLiteral("%1  %2%3").arg(QString::fromUtf8(marks[state]),step_name(s),detail.isEmpty()?QString():QStringLiteral(" - ")+detail));
+  item->setForeground(colors[state]);
+  if(state==Done||state==Skipped)progress_->setValue(s+1);
+  QApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+ }
+ // Problems that make an export unusable (missing files) versus notes.
+ QStringList problems()const{
+  QStringList out;
+  for(const auto& r:doc_->session().assets().records())
+   if(!QFileInfo::exists(doc_->absolute_asset_path(r)))out<<tr("Asset file missing: %1").arg(QString::fromStdString(r.relative_source));
+  const auto& layers=doc_->session().stage_config().layers;
+  for(std::size_t i=0;i<layers.size();++i)if(!layers[i].path.empty()&&!QFileInfo::exists(QString::fromStdWString(layers[i].path)))
+   out<<tr("Stage layer %1 image missing").arg(i);
+  return out;
+ }
+ bool build(){
+  if(building_||!doc_->is_open())return false;
+  building_=true;build_->setEnabled(false);reset_steps();log_->clear();last_zip_.clear();
+  const bool release=type_->currentIndex()==0,zip=package_->currentIndex()==0;
+  QApplication::setOverrideCursor(Qt::WaitCursor);
+  auto finish=[&](bool ok,const QString& summary){
+   QApplication::restoreOverrideCursor();
+   building_=false;build_->setEnabled(true);refresh();
+   log(summary);
+   if(ok&&open_when_done_->isChecked())QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(zip?last_zip_:last_export_).absolutePath()));
+   return ok;
+  };
+  log(tr("Building %1 for Windows x64 (%2, %3)").arg(doc_->name(),type_->currentText(),package_->currentText()));
+  // 1. Save
+  set_step(Save,Running);
+  if(doc_->dirty()&&!doc_->save()){set_step(Save,Failed,doc_->last_error());return finish(false,tr("Build failed: the project could not be saved."));}
+  set_step(Save,Done);
+  // 2. Check
+  set_step(Check,Running);
+  const auto found=problems();
+  for(const auto& p:found)log(QStringLiteral("  ✗ ")+p);
+  if(!found.isEmpty()&&stop_on_problems_->isChecked()){set_step(Check,Failed,tr("%1 problems").arg(found.size()));return finish(false,tr("Build stopped: fix the problems above or untick \"Stop if checks find problems\"."));}
+  set_step(Check,Done,found.isEmpty()?tr("no problems"):tr("%1 problems ignored").arg(found.size()));
+  // 3. Export
+  set_step(Export,Running);
+  if(!doc_->export_package(&last_export_)){set_step(Export,Failed,doc_->last_error());return finish(false,tr("Build failed: %1").arg(doc_->last_error()));}
+  set_step(Export,Done,QDir::toNativeSeparators(last_export_));
+  // 4. Runtime
+  if(!release)set_step(Runtime,Skipped,tr("project package only"));
+  else{
+   set_step(Runtime,Running);
+   const QString exe=native_runtime();
+   if(exe.isEmpty())set_step(Runtime,Skipped,tr("MTBStudioX Pro.exe is not beside the editor (development build)"));
+   else{
+    const QDir from(QFileInfo(exe).absolutePath()),to(last_export_);
+    bool ok=true;
+    for(const auto& name:{QFileInfo(exe).fileName(),QStringLiteral("resize_rgba.cso")}){
+     if(!QFileInfo::exists(from.absoluteFilePath(name)))continue;
+     QFile::remove(to.absoluteFilePath(name));
+     ok=QFile::copy(from.absoluteFilePath(name),to.absoluteFilePath(name))&&ok;
+    }
+    if(!ok){set_step(Runtime,Failed,tr("copy failed"));return finish(false,tr("Build failed: the native runtime could not be copied."));}
+    set_step(Runtime,Done,QFileInfo(exe).fileName());
+   }
   }
-  log(ok?tr("Portable runtime written to %1").arg(last_export_):tr("Copying the native runtime failed."));
-  return ok;
+  // 5. ZIP
+  if(!zip)set_step(Zip,Skipped,tr("folder output"));
+  else{
+   set_step(Zip,Running);
+   last_zip_=QDir(QFileInfo(last_export_).absolutePath()).absoluteFilePath(
+    QStringLiteral("%1-%2-win64.zip").arg(QFileInfo(last_export_).fileName(),QDate::currentDate().toString("yyyyMMdd")));
+   QString error;
+   const bool ok=write_zip(last_export_,last_zip_,&error,[this](int done,int total){
+    steps_->item(Zip)->setText(QStringLiteral("◐  %1 - %2/%3 files").arg(step_name(Zip)).arg(done).arg(total));
+    QApplication::processEvents(QEventLoop::ExcludeUserInputEvents);return true;
+   });
+   if(!ok){set_step(Zip,Failed,error);return finish(false,tr("Build failed: %1").arg(error));}
+   set_step(Zip,Done,QStringLiteral("%1 (%2 KB)").arg(QFileInfo(last_zip_).fileName()).arg(QFileInfo(last_zip_).size()/1024));
+  }
+  // 6. Verify: Core reloads the exported project; the ZIP lists it intact.
+  set_step(Verify,Running);
+  const QString project=QDir(last_export_).absoluteFilePath(doc_->name()+".mtbx");
+  sim_make::HybridProjectSession reloaded;
+  if(!sim_make::load_project_file(to_path(project),reloaded)||reloaded.stage_objects().size()!=doc_->session().stage_objects().size()){
+   set_step(Verify,Failed,tr("exported project does not reload"));return finish(false,tr("Build failed: the exported project did not reload in Core."));
+  }
+  if(zip){
+   QList<ZipEntryInfo> entries;QString error;
+   const QString prefix=QFileInfo(last_export_).fileName()+"/";
+   QFile manifest(QDir(last_export_).absoluteFilePath("manifest.json"));manifest.open(QIODevice::ReadOnly);
+   const quint32 manifest_crc=crc32(manifest.readAll());
+   bool has_project=false,manifest_ok=false;
+   if(read_zip_directory(last_zip_,entries,&error))for(const auto& e:entries){
+    if(e.name==prefix+doc_->name()+".mtbx")has_project=true;
+    if(e.name==prefix+"manifest.json")manifest_ok=e.crc==manifest_crc;
+   }
+   if(!has_project||!manifest_ok){set_step(Verify,Failed,error.isEmpty()?tr("ZIP contents do not match"):error);return finish(false,tr("Build failed: the ZIP did not verify."));}
+   set_step(Verify,Done,tr("%1 files in ZIP, project reloads").arg(entries.size()));
+  }else set_step(Verify,Done,tr("project reloads"));
+  return finish(true,tr("Build succeeded: %1").arg(QDir::toNativeSeparators(zip?last_zip_:last_export_)));
+ }
+ void launch(){
+  const QString exe=native_runtime();
+  if(exe.isEmpty()){log(tr("MTBStudioX Pro.exe was not found next to the editor."));return;}
+  // Save first so the runtime opens exactly what is on screen.
+  if(doc_->dirty()&&!doc_->save()){log(tr("Save failed; not launching."));return;}
+  const QStringList args=doc_->path().isEmpty()?QStringList():QStringList{QDir::toNativeSeparators(doc_->path())};
+  log(QProcess::startDetached(exe,args,QFileInfo(exe).absolutePath())?tr("Started %1 with %2").arg(exe,doc_->name()):tr("Could not start %1").arg(exe));
  }
  void refresh()override{
   checks_->clear();
   const auto& s=doc_->session();
   auto check=[&](bool ok,const QString& text){
    auto* item=new QListWidgetItem((ok?QStringLiteral("✓  "):QStringLiteral("✗  "))+text,checks_);
-   item->setForeground(ok?QColor(120,210,140):QColor(235,120,110));
+   item->setForeground(ok?QColor(74,222,128):QColor(248,113,113));
   };
-  check(!doc_->path().isEmpty()&&!doc_->dirty(),doc_->dirty()?tr("Project has unsaved changes"):tr("Project saved"));
-  int missing=0;for(const auto& r:s.assets().records())if(!QFileInfo::exists(doc_->absolute_asset_path(r)))++missing;
-  check(missing==0,tr("%1 assets, %2 missing on disk").arg(s.assets().records().size()).arg(missing));
-  const auto fw=doc_->framework();
-  check(fw==Framework::Movie||s.stage_objects().size()>0,tr("%1 stage objects").arg(s.stage_objects().size()));
+  check(!doc_->path().isEmpty()&&!doc_->dirty(),doc_->dirty()?tr("Unsaved changes (saved automatically when you build)"):tr("Project saved"));
+  const auto found=problems();
+  check(found.isEmpty(),found.isEmpty()?tr("%1 assets, all files present").arg(s.assets().records().size()):tr("%1 missing files").arg(found.size()));
+  check(doc_->framework()==Framework::Movie||s.stage_objects().size()>0,tr("%1 stage objects").arg(s.stage_objects().size()));
   check(true,tr("Character: %1").arg(QString::fromStdWString(doc_->character().name())));
   check(true,tr("%1 timeline clips, %2 dialogue lines").arg(s.media_timeline().clips().size()).arg(s.dialogue().size()));
-  check(!native_runtime().isEmpty(),native_runtime().isEmpty()?tr("Native runtime not bundled with this editor"):tr("Native runtime found"));
+  check(!native_runtime().isEmpty(),native_runtime().isEmpty()?tr("Native runtime not beside this editor (Release builds omit it)"):tr("Native runtime found"));
  }
  bool self_test(QString& log_out)override{
-  const bool ok=export_package()&&QFileInfo::exists(QDir(last_export_).absoluteFilePath("manifest.json"));
-  // With the native runtime beside the editor (the packaged build), the
-  // portable runtime folder must contain it next to the project.
-  QString portable=QStringLiteral("skipped (no native runtime beside the editor)");
-  bool portable_ok=true;
-  if(!native_runtime().isEmpty()){
-   portable_ok=build_portable()&&QFileInfo::exists(QDir(last_export_).absoluteFilePath(QFileInfo(native_runtime()).fileName()));
-   portable=portable_ok?QStringLiteral("ok"):QStringLiteral("FAILED");
+  // Release + ZIP: every step must end done (runtime may be skipped in a
+  // development build), and the ZIP must verify.
+  type_->setCurrentIndex(0);package_->setCurrentIndex(0);
+  const bool ok=build();
+  QStringList states;for(int i=0;i<StepCount;++i)states<<steps_->item(i)->text().left(1);
+  const bool runtime_needed=!native_runtime().isEmpty();
+  const bool runtime_ok=!runtime_needed||QFileInfo::exists(QDir(last_export_).absoluteFilePath(QFileInfo(native_runtime()).fileName()));
+  QList<ZipEntryInfo> entries;const bool zip_ok=read_zip_directory(last_zip_,entries)&&!entries.isEmpty();
+  // Folder output and a forced failure (a missing asset file) behave too.
+  package_->setCurrentIndex(1);
+  const bool folder_ok=build()&&steps_->item(Zip)->text().startsWith(QStringLiteral("–"));
+  bool stopped=false;
+  if(!doc_->session().assets().records().empty()){
+   const auto& r=doc_->session().assets().records().front();
+   const QString f=doc_->absolute_asset_path(r),moved=f+".moved";
+   QFile::rename(f,moved);
+   stopped=!build()&&steps_->item(Check)->text().startsWith(QStringLiteral("✗"));
+   QFile::rename(moved,f);
   }
-  log_out+=QStringLiteral("Build: export %1 (%2), portable runtime %3\n").arg(ok?"ok":"FAILED",last_export_,portable);
-  return ok&&portable_ok;
+  package_->setCurrentIndex(0);
+  log_out+=QStringLiteral("Build: pipeline [%1] %2, %3 files in ZIP, runtime %4, folder build %5, missing file stops build %6\n")
+   .arg(states.join(' '),ok?"ok":"FAILED").arg(entries.size()).arg(runtime_needed?(runtime_ok?"included":"MISSING"):"skipped (development build)")
+   .arg(folder_ok?"ok":"FAILED").arg(stopped?"yes":"NO");
+  return ok&&runtime_ok&&zip_ok&&folder_ok&&stopped;
  }
 };
 }

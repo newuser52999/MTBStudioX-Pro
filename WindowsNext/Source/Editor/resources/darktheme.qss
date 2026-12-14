@@ -91,3 +91,9 @@ QWidget#WindowButtons { background: transparent; }
 QToolButton#WindowButton, QToolButton#CloseButton { color: #dfe5ff; font-size: 12pt; padding: 2px 12px; border: none; border-radius: 4px; background: transparent; }
 QToolButton#WindowButton:hover { background: #1f2760; }
 QToolButton#CloseButton:hover { background: #c42b1c; color: #ffffff; }
+QPushButton#BuildButton { background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 #22a85a, stop:1 #15803d); border: 1px solid #4ade80; color: #ffffff; font-size: 11pt; font-weight: 700; }
+QPushButton#BuildButton:hover { background: qlineargradient(x1:0,y1:0,x2:0,y2:1, stop:0 #2fc56c, stop:1 #16a34a); }
+QPushButton#BuildButton:disabled { background: #1d3a2a; color: #8fbfa0; border-color: #2f6b45; }
+QProgressBar { background: #0a0e24; border: 1px solid #252e68; border-radius: 4px; height: 8px; }
+QProgressBar::chunk { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #22c55e, stop:1 #4ade80); border-radius: 3px; }
+QCheckBox:disabled { color: #5a6190; }
