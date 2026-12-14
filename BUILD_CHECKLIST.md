@@ -866,3 +866,12 @@ full suite still need verification after GitHub Actions billing is restored.
   fails if, after closing the main window, the app does not exit within
   10 seconds, exits with a non-zero code, or writes a crash report
   (checks shutdown order such as viewport cleanup before COM shutdown).
+  It found a real crash: closing the app ended in an access violation
+  (0xC0000005) at `MTBStudioX Pro.exe+0x2A0F48`, which the linker map of that
+  build resolves to the exit-time destructor of the global
+  `wasapi_audio_backend`: its `IMMDeviceEnumerator` was released after
+  `CoUninitialize`. Fix: `WindowsWasapiBackend::close()` (Core audio helper,
+  one line, a build repair; `open()` recreates the enumerator) also releases
+  the enumerator, and `wWinMain` closes the backend before `CoUninitialize`.
+  The crash report, crash-report CI capture and map lookup all worked as
+  designed on this real crash.

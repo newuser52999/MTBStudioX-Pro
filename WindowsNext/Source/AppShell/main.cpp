@@ -2868,5 +2868,10 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR command_line,int show){
    const int id=msg.wParam=='Z'?293:msg.wParam=='Y'?294:msg.wParam=='D'?295:0;
    if(id&&!in_text&&IsWindowEnabled(GetDlgItem(w,id))){SendMessageW(w,WM_COMMAND,MAKEWPARAM(id,BN_CLICKED),0);continue;}
   }
-  TranslateMessage(&msg);DispatchMessageW(&msg);}if(SUCCEEDED(com_init))CoUninitialize();return 0;
+  TranslateMessage(&msg);DispatchMessageW(&msg);}
+ // Release COM objects held by globals while COM is still initialized; their
+ // destructors run after CoUninitialize, when the DLLs behind them may already
+ // be unloaded (the audio enumerator crashed on exit that way).
+ wasapi_audio_backend.close();
+ if(SUCCEEDED(com_init))CoUninitialize();return 0;
 }
