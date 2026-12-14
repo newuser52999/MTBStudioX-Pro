@@ -28,9 +28,11 @@ try {
 } finally {
   $env:LOCALAPPDATA = $savedLocal
 }
-$code = [uint32]([int64]$app.ExitCode -band 0xFFFFFFFF)
+# Windows reports NTSTATUS exit codes as signed 32-bit numbers:
+# 0xC0000005 arrives as -1073741819. Format the same int as hex to show it.
+$code = [int]$app.ExitCode
 "Exit code 0x{0:X8}" -f $code
-if ($code -ne 0xC0000005) { throw ("Expected exit code 0xC0000005 (access violation), got 0x{0:X8}." -f $code) }
+if ($code -ne -1073741819) { throw ("Expected exit code 0xC0000005 (access violation), got 0x{0:X8}." -f $code) }
 
 $folder = Join-Path $root 'MTBStudioX Pro\crashes'
 if (-not (Test-Path -LiteralPath $folder)) { throw "No crash folder was created at $folder." }
