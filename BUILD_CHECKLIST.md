@@ -932,6 +932,9 @@ full suite still need verification after GitHub Actions billing is restored.
   main.cpp MinGW syntax check passed; layout 190 controls, 0 problems.
   Windows: fast build [49202710596](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49202710596)
   at 67500ab, all 7 steps ok, exit code 0, no crash report.
+  Extended at 85468b0 with two steps that tick the fighting preview box,
+  check the match advanced on the 10 ms input timer (walking, knockback and
+  facing run there) and untick it: all 9 steps ok on Windows, exit code 0.
 - [x] Long file paths (Claude, packaging): new
   `Source/AppShell/app.manifest` (long-path awareness only; no DPI or visual
   style changes) is merged into the EXE by the MSVC linker, so project and
