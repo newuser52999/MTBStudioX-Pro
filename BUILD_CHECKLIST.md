@@ -859,3 +859,7 @@ full suite still need verification after GitHub Actions billing is restored.
   (a build repair); please keep the guard if you rework them.
   - [ ] Hardware: on a Windows N PC without the Media Feature Pack, the app
     starts and video import reports that it is unavailable.
+- [ ] Clean shutdown check (Claude, CI): the fast build's GUI launch now
+  fails if, after closing the main window, the app does not exit within
+  10 seconds, exits with a non-zero code, or writes a crash report
+  (checks shutdown order such as viewport cleanup before COM shutdown).
