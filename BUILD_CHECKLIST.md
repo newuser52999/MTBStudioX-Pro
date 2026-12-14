@@ -827,3 +827,8 @@ full suite still need verification after GitHub Actions billing is restored.
   is not in this history) and adds a "Changes since <version>" section to
   REPORT.md. CHANGES.txt is checksummed in manifest.json and scanned like
   every other file. Dry runs of all three cases passed locally.
+- [x] Fast build for ChatGPT's branches (Claude, CI): `windows-next.yml` now
+  also runs on pushes to `codex/**`, so Codex changes get the Windows compile,
+  test-registration check, GUI launch (from a non-English folder) and crash
+  self-test. GitHub uses the workflow file of the pushed branch, so this
+  applies once `codex/windows-integrated` merges `claude-physics-development`.
