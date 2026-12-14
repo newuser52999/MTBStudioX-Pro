@@ -13,6 +13,7 @@ add_executable(mtbstudiox_editor
  workspaces.cpp workspaces.hpp
  editor_views.cpp editor_views.hpp
  glb_mesh.cpp glb_mesh.hpp
+ shell_widgets.cpp shell_widgets.hpp
  prompt_interpreter.hpp build_stamp.hpp
  resources/editor.qrc)
 set_target_properties(mtbstudiox_editor PROPERTIES

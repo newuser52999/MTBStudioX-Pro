@@ -348,6 +348,27 @@ bool EditorDocument::clone_from(const QString& source_file,bool stage,bool chara
  return true;
 }
 
+bool EditorDocument::restore_backup(const QString& file){
+ return apply(tr("Restore %1").arg(QFileInfo(file).fileName()),[&]{
+  sim_make::HybridProjectSession next;
+  if(!sim_make::load_project_file(to_path(file),next))return false;
+  session_=std::move(next);
+  if(!path_.isEmpty())session_.media_timeline().bind_audio_root(to_path(folder()));
+  return true;
+ });
+}
+
+QStringList EditorDocument::recovery_files()const{
+ QStringList out;
+ if(path_.isEmpty())return out;
+ if(QFileInfo::exists(path_))out<<path_;
+ for(const auto& p:sim_make::collect_project_recovery_candidates(to_path(path_),3,true)){
+  const QString f=from_path(p);
+  if(!out.contains(f)&&QFileInfo::exists(f))out<<f;
+ }
+ return out;
+}
+
 bool EditorDocument::save(){
  if(!is_open()||path_.isEmpty())return fail(tr("There is no project to save."));
  if(!sim_make::save_project_file(to_path(path_),session_,3))return fail(tr("Saving %1 failed. The previous version and its backups are unchanged.").arg(path_));

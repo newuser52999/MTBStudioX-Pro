@@ -14,6 +14,33 @@ Owner-approved 2026-12-14 (see `CLAUDE_QT_GUI_HANDOFF.md` on
   choices (framework, creation mode, input, recent projects) are all here and
   wired to real project creation.
 
+## Shell (matches the owner's mockups, with real data only)
+- Header: logo, title, editor version, and status pills for MTB LSR (DX12
+  idle or live, from the World Studio viewport), MTBX Physics (the project's
+  physics provider) and Hybrid Engine (Core + the number of Core engines).
+- Row 1, studios: Home, Game Studio, 3D Asset Studio, Animation Studio, Movie
+  Studio, Audio Studio, Clone Mode, Code Studio, AI Workspace and a green
+  Build / Export. Each opens a workspace or a shared panel.
+- Row 2: the ten workspaces in the required order; the current studio's
+  workspaces are underlined.
+- Left: Project Explorer (project, the 4 engines with the active one marked
+  and switchable, the ten workspaces, data and storage counts).
+- Right: Panel Manager (show/hide checkboxes, Hide All, Show All, Reset Layout,
+  Repair UI, named saved layouts) above the shared AssetDatabase.
+- Bottom tabs: AI Prompt Workspace, Code Studio, Output / Build Log,
+  Diagnostics (live error and warning count), Backups / Recovery (restore any
+  backup or autosave into the project, undoable).
+- Status bar: project, engine, physics, renderer, Local-First, project size,
+  free disk space.
+- Icons come from the icon font built into Windows (Segoe Fluent Icons or
+  Segoe MDL2 Assets), so no icon files ship.
+- Not shown, because nothing real backs them yet: FPS, polygon and VRAM
+  counters, Racing, Simulation, Text & Document Studio, console platforms,
+  Vulkan, ray tracing.
+- Character Studio has a 3D model tab: `.glb` characters import through
+  Core's GLB validation and render in an orbitable shaded preview
+  (`glb_mesh.cpp`, bounds-checked reader).
+
 ## Flow
 Home (recent projects) -> project wizard -> studio dashboard with the ten
 workspaces in the required order: Character, Asset, Texture, Stage, World,

@@ -104,6 +104,11 @@ public:
  bool clone_from(const QString& source_file,bool stage,bool character,bool timeline,bool assets);
  QString absolute_asset_path(const sim_make::AssetRecord& record)const;
 
+ // Replaces the project content with a backup or autosave copy (undoable).
+ bool restore_backup(const QString& file);
+ // Project file, its Core backups (.bak1..3) and autosave that exist on disk.
+ QStringList recovery_files()const;
+
  // Whole-document snapshot used by undo/redo.
  QByteArray snapshot()const;
  bool restore(const QByteArray& data);
@@ -113,6 +118,7 @@ Q_SIGNALS:
  void opened();
  void closed();
  void message(const QString& text);
+ void render_status(const QString& text);   // native viewport state, for the shell
 
 private:
  void touch();

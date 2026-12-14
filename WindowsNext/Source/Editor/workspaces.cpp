@@ -561,6 +561,7 @@ public:
   auto* panel=new QWidget;panel->setLayout(side);panel->setFixedWidth(360);
   layout->addWidget(panel);layout->addLayout(right,1);
   connect(viewport_,&NativeViewport::status_changed,status_,&QLabel::setText);
+  connect(viewport_,&NativeViewport::status_changed,doc_,&EditorDocument::render_status);
   connect(engine_,QOverload<int>::of(&QComboBox::activated),this,[this]{
    const auto id=sim_make::EngineId(engine_->currentData().toInt());
    doc_->apply(tr("Change engine"),[&]{return doc_->session().select_engine(id);});
