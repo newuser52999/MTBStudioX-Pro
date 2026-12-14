@@ -24,7 +24,14 @@ which ships in every published build's `docs/` folder.
   unknown asset refused, two clips sharing one file, and close clearing the
   view. Still needs a PC: the picture on screen and real audio alignment.
   Passed on Windows in [smoke 1074345](https://github.com/newuser52999/MTBStudioX-Pro/actions/workflows/windows-smoke.yml)
-  (91/91; the test decoded the real file in 0.52 s).
+  (91/91; the test decoded the real file in 0.52 s). Extended at 1146d35
+  to the whole flow minus the file picker and screen: create a project in a
+  folder with non-English characters, `import_mp4`, resolve through
+  `timeline_mp4_path` as `AppMediaSource` does, and let the project's own
+  playback clock drive the viewport through `media_video_sync` (paused
+  preview, play across the change, seek back while playing, clear at the
+  end). Passed in smoke at 1146d35 (1.95 s, 91/91). Left for a PC: the
+  picture on screen and alignment with real audio output.
   Claude added a drift readout for this check: while video plays, the status panel shows "A/V drift" with the current value, range and frame count, and counts frames outside the BT.1359 limits (sound ahead by over 45 ms or behind by over 125 ms). It restarts on each seek. Record those numbers in the hardware pass. Logic in `Source/AppShell/av_drift_monitor.hpp`, covered by `av_drift_monitor_test` (CMake and smoke). Needs performance monitoring on.
   Two overlapping clips from one file (handoff after 7b803b6), by Claude after merging Codex's 7ded1bc: `WindowsTimelineMediaSource` gives both clips one reader, and the hidden clip decoded in step every tick, so the reader was pulled between two source positions and seeked twice per tick (118 seeks in one second at 60 Hz). `Source/AppShell/timeline_viewport.hpp` now parks a hidden clip when a lower clip id uses the same asset; a parked clip seeks once before it next decodes (on takeover, or when the clip driving the reader ends). Hidden clips from other files still decode in step. Codex's frame reuse is unchanged. New `timeline_viewport_shared_decoder_test` (CMake and smoke) models the shared forward-only reader: no seeks while both clips play, one seek and the right source position (5000 + elapsed) at takeover, a strict decoder that never seeks on its own, two hidden clips sharing a file behind a third, timeline seeks and clear(). It fails on the old header. It, timeline_viewport, media_timeline_video_sync, media_timeline_image_sync and av_drift_monitor passed under address and undefined behavior sanitizers and a Linux CMake Release ctest. No MinGW in this sandbox, so `windows_timeline_media_source.hpp` was not compiled here.
   - [ ] Windows: put two overlapping clips from one MP4 on the timeline (for example a split clip with the second half moved under the first). Play through the overlap and the handover; the picture should not stutter and the second clip should start on its own frame.
