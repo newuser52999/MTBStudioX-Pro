@@ -10,6 +10,8 @@
 
 namespace mtb::sim_make {
 
+inline constexpr std::size_t kMaxDialogueCues=10000;
+
 // Versioned, text-based project persistence. Load is transactional: the
 // destination session is replaced only after every field validates.
 inline bool save_project(std::ostream& out,const HybridProjectSession& session) {
@@ -20,7 +22,7 @@ inline bool save_project(std::ostream& out,const HybridProjectSession& session) 
  if(assets.size()>100000||ai.sources().size()>10000||session.media_timeline().size()>10000)return false;
  MediaTimeline timeline_check;
  for(const auto& clip:session.media_timeline().clips())if(!timeline_check.add(clip,session.assets()))return false;
- out<<"MTBHYBRID 7\n"
+ out<<"MTBHYBRID 8\n"
     <<std::quoted(p.project_name)<<' '<<static_cast<unsigned>(p.engine)<<' '
     <<static_cast<unsigned>(p.dimension)<<' '<<static_cast<unsigned>(p.physics)<<' '
     <<p.offline_first<<' '<<p.online_enabled<<' '<<p.local_players<<'\n';
@@ -75,12 +77,19 @@ inline bool save_project(std::ostream& out,const HybridProjectSession& session) 
  std::ostringstream stage_state;
  if(!mtb::stage::save_stage_state(stage_state,session.stage_objects(),session.stage_checkpoints()))return false;
  out<<std::quoted(stage_state.str())<<'\n';
+ // Version 8: dialogue lines.
+ const auto& cues=session.dialogue().cues();
+ if(cues.size()>kMaxDialogueCues)return false;
+ out<<cues.size()<<'\n';
+ for(const auto& cue:cues)
+  out<<cue.id<<' '<<cue.start_ms<<' '<<cue.end_ms<<' '<<cue.voice_asset_id<<' '
+     <<std::quoted(cue.text)<<' '<<std::quoted(cue.locale)<<'\n';
  return static_cast<bool>(out);
 }
 
 inline bool load_project(std::istream& in,HybridProjectSession& destination) {
  std::string magic;unsigned version=0;
- if(!(in>>magic>>version)||magic!="MTBHYBRID"||(version<1||version>7))return false;
+ if(!(in>>magic>>version)||magic!="MTBHYBRID"||(version<1||version>8))return false;
  ProjectSetup setup;unsigned engine=0,dimension=0,physics=0;
  if(!(in>>std::quoted(setup.project_name)>>engine>>dimension>>physics
         >>setup.offline_first>>setup.online_enabled>>setup.local_players))return false;
@@ -170,6 +179,14 @@ inline bool load_project(std::istream& in,HybridProjectSession& destination) {
   if(!(in>>std::quoted(text))||text.size()>(64u<<20))return false;
   std::istringstream state(text);mtb::stage::InteractiveStage objects;mtb::stage::StageCheckpointSystem checkpoints;
   if(!mtb::stage::load_stage_state(state,objects,checkpoints)||!candidate.restore_stage_state(objects,checkpoints))return false;
+ }
+ if(version>=8){std::size_t cue_count=0;
+  if(!(in>>cue_count)||cue_count>kMaxDialogueCues)return false;
+  for(std::size_t i=0;i<cue_count;++i){mtb::audio::DialogueCue cue;
+   if(!(in>>cue.id>>cue.start_ms>>cue.end_ms>>cue.voice_asset_id>>std::quoted(cue.text)>>std::quoted(cue.locale)))return false;
+   // add() refuses a zero or repeated id, empty or over-long text, and bad timing.
+   if(!candidate.dialogue().add(std::move(cue)))return false;
+  }
  }
  in>>std::ws;if(!in.eof())return false;
  destination=std::move(candidate);
