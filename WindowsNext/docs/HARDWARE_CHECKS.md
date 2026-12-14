@@ -86,6 +86,9 @@ Open **Play test level** (or play a project stage).
 - [ ] Save, reopen and export a stage whose image comes from a folder with
   non-English characters in its name, and assign a roster sprite from such a
   folder.
+- [ ] Zoom in and out several times on a stage with a backdrop and a
+  foreground layer: whatever is in the middle of the view stays in the middle
+  (before, the stage slid towards the bottom right). Reset view puts it back.
 - [ ] Character builder: set a height with many decimals, dress a full-body
   outfit, save, open it by name: nothing moved.
 

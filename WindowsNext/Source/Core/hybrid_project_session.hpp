@@ -105,7 +105,7 @@ public:
  mtb::stage::StageEditorRuntimeBridge& stage_runtime(){return stage_runtime_;}
  const mtb::stage::StageEditorRuntimeBridge& stage_runtime()const{return stage_runtime_;}
  bool load_stage_runtime(const std::filesystem::path& project_root,const std::vector<mtb::stage::StageTextureBinding>& textures){return open_&&stage_runtime_.load(stage_config_,project_root,assets_,setup_.engine,textures);}
- std::vector<mtb::sprites::RenderSprite> stage_render_commands(mtb::parallax::Position camera,double zoom)const{return open_?stage_runtime_.render_commands(camera,zoom):std::vector<mtb::sprites::RenderSprite>{};}
+ std::vector<mtb::sprites::RenderSprite> stage_render_commands(mtb::parallax::Position camera,double zoom,mtb::parallax::Position pivot={})const{return open_?stage_runtime_.render_commands(camera,zoom,pivot):std::vector<mtb::sprites::RenderSprite>{};}
  bool set_stage_config(const mtb::stage::StageConfig& config,const std::filesystem::path& project_root){
   if(!open_||!mtb::stage::valid_config_assets(config,project_root,assets_,setup_.engine))return false;
   stage_config_=config;return true;

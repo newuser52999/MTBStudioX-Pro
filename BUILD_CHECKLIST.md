@@ -472,13 +472,31 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
   190 controls, 0 problems.
   - [ ] Hardware: in the fighting preview land hits near the middle and near
     a wall; the hit fighter should slide back briefly and never pass through.
-  - [ ] Stage editor zoom (open, Claude): Zoom in/out scales about the view's
+  - [x] Stage editor zoom (open, Claude): Zoom in/out scales about the view's
     top-left corner, so the stage slides away while zooming. The projection
     in `Source/Core/parallax_rig.hpp` is `zoom*(offset - camera*depth)`, so
     moving the camera can only re-centre depth-1 layers; depth-0 backdrops
     still scale from the corner. A proper fix changes how saved stages are
     drawn and needs the owner's agreement first. `parallax_camera.hpp` is
     unused and its `zoom_at` assumes a different projection.
+    Fixed by Claude with the owner's approval (2026-12-14): `Rig::project`
+    in `parallax_rig.hpp` takes an optional pivot, the screen point that stays
+    fixed while zooming: `pivot + zoom*(offset - camera*depth - pivot)`. The
+    default pivot {0,0} is the old formula, so other callers and saved
+    files are unchanged. `stage_background.hpp`,
+    `stage_editor_runtime_bridge.hpp` and `hybrid_project_session.hpp` pass
+    it through, and `dx12_character_preview.hpp`'s `stage_frame` uses the
+    view centre. What changes for saved stages: at zoom 1 they draw exactly
+    as before; a stage saved at another zoom now opens scaled about the
+    centre instead of the top-left corner. Nothing in the file format
+    changed. New `stage_zoom_anchor_test` (CMake foreach and smoke) checks
+    the centre stays put at every zoom and depth, zoom 1 and the default
+    pivot are unchanged, a backdrop grows outward evenly, and a non-finite
+    pivot is refused; `stage_editor_runtime_bridge_test` now also checks the
+    pivot passes through. Both, with parallax_rig and stage_background,
+    passed under address and undefined behavior sanitizers.
+    - [ ] Hardware: zoom in and out on a stage; the middle of the view stays
+      in the middle (in `HARDWARE_CHECKS.md` section 5).
   Fighting preview walking (Claude, after dbbf9a2): `move_fighters` in
   `Source/Core/fighting_movement.hpp` moved both fighters as one step and
   refused the whole step when they would overlap. So when P1 held toward P2,
