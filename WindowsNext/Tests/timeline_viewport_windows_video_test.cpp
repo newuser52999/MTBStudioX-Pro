@@ -23,6 +23,11 @@ struct FixtureSource final:mtb::app::WindowsTimelineMediaSource {
   return {};
  }
  bool load_image(std::uint64_t,mtb::RgbaImage&)override{return false;}
+ // Counts real decoder seeks, to catch the shared-reader tug of war.
+ unsigned seeks=0;
+ bool seek_video(std::uint64_t id,std::uint64_t ms)override{
+  ++seeks;return WindowsTimelineMediaSource::seek_video(id,ms);
+ }
 };
 
 // The application's AppMediaSource: resolve a project asset to its imported
@@ -82,6 +87,27 @@ int main(){
   assert(top_colour(viewport.frame())=='R');
   viewport.close(1);
   assert(viewport.seek(2,800)&&viewport.present(2,800)&&top_colour(viewport.frame())=='G');
+
+  // Overlap and handover with one shared file, as after splitting a clip and
+  // moving its second half under the first: clip 3 plays source 0..600,
+  // clip 4 plays source 500..1000 starting 100 ms before clip 3 ends. During
+  // the overlap the view keeps clip 3's picture without the decoder being
+  // pulled back and forth; at the handover clip 4 shows its own frame.
+  viewport.close(2);
+  assert(!viewport.showing());
+  assert(viewport.open({3,colors_asset,0})&&viewport.open({4,colors_asset,500}));
+  source.seeks=0;
+  for(std::uint64_t t=0;t<600;t+=17){                 // 60 Hz ticks
+   assert(viewport.present(3,t));
+   if(t>=500)assert(viewport.present(4,500+(t-500)));  // overlap: clip 4 is parked on the shared reader
+   assert(top_colour(viewport.frame())==(t<500?'R':'G'));
+  }
+  assert(source.seeks<=2);                            // before the fix: about two per tick
+  viewport.close(3);                                  // handover
+  assert(viewport.seek(4,600)&&viewport.present(4,600));
+  assert(viewport.showing_video()&&top_colour(viewport.frame())=='G');
+  assert(std::llabs(viewport.drift_ms())<100);
+  viewport.close(4);
 
   // Closing the last clip clears the view.
   viewport.close(2);
