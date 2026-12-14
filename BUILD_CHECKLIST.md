@@ -927,3 +927,11 @@ full suite still need verification after GitHub Actions billing is restored.
   at 622523f (manifest check passed, full suite 187/187, app launched,
   window self-test and clean shutdown passed in the fast build); published
   as `v2026.12.14.108-622523f` with `docs/HARDWARE_CHECKS.md`.
+- [ ] Crash folder kept small (Claude, app shell): at start-up the app keeps
+  only the newest 20 crashes (report and dump together) in
+  `%LOCALAPPDATA%\MTBStudioX Pro\crashes`, deleting only files named like its
+  own `crash-<UTC time>-...txt/.dmp`. Logic in `crash::crash_files_to_prune`
+  (`Source/AppShell/crash_report.hpp`); the folder lookup is shared with the
+  crash handler. New `crash_prune_test` (CMake and smoke) passed under
+  sanitizers with the other crash and self-test tests; main.cpp MinGW syntax
+  check passed.

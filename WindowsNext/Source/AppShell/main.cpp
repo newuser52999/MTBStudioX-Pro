@@ -2826,6 +2826,30 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b) noexcept {
  }
 }
 
+// Where crash reports go: %LOCALAPPDATA%\MTBStudioX Pro\crashes, or a temp
+// folder when LOCALAPPDATA is unavailable.
+static std::filesystem::path crash_folder(){
+ wchar_t local[MAX_PATH]{};
+ const DWORD length=GetEnvironmentVariableW(L"LOCALAPPDATA",local,MAX_PATH);
+ if(length&&length<MAX_PATH)return std::filesystem::path(local)/L"MTBStudioX Pro"/L"crashes";
+ return std::filesystem::temp_directory_path()/L"MTBStudioX Pro crashes";
+}
+// At start-up, keep only the newest 20 crashes (report and dump each).
+static void prune_crash_folder()noexcept{
+ try{
+  const auto folder=crash_folder();
+  std::error_code error;
+  if(!std::filesystem::is_directory(folder,error))return;
+  std::vector<std::string> names;
+  for(const auto& entry:std::filesystem::directory_iterator(folder,error)){
+   if(!entry.is_regular_file(error))continue;
+   try{names.push_back(entry.path().filename().string());}catch(...){}
+  }
+  for(const auto& name:mtb::app::crash::crash_files_to_prune(names,20))
+   std::filesystem::remove(folder/name,error);
+ }catch(...){}
+}
+
 // On a crash: a readable report (version, commit, exception, module+offset)
 // and a minidump, both in %LOCALAPPDATA%\MTBStudioX Pro\crashes (or the temp
 // folder), named alike. The old one-line temp log still gets a line, pointing
@@ -2854,11 +2878,7 @@ static LONG WINAPI mtb_startup_exception_filter(EXCEPTION_POINTERS* info) noexce
     try{facts.module=std::filesystem::path(path).filename().string();}catch(...){facts.module="(module name not ASCII)";}
    }
   }
-  std::filesystem::path folder;
-  wchar_t local[MAX_PATH]{};
-  const DWORD length=GetEnvironmentVariableW(L"LOCALAPPDATA",local,MAX_PATH);
-  if(length&&length<MAX_PATH)folder=std::filesystem::path(local)/L"MTBStudioX Pro"/L"crashes";
-  else folder=std::filesystem::temp_directory_path()/L"MTBStudioX Pro crashes";
+  const std::filesystem::path folder=crash_folder();
   std::error_code error;std::filesystem::create_directories(folder,error);
   const std::string stem=mtb::app::crash::file_stem(facts);
   const auto text_path=folder/(stem+".txt");
@@ -2891,6 +2911,7 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR command_line,int show){
  SetUnhandledExceptionFilter(mtb_startup_exception_filter);
  if(mtb::app::crash::wants_self_test(command_line))mtb_crash_self_test();
  window_self_test_active=mtb::app::crash::has_flag(command_line,mtb::app::window_self_test::flag);
+ prune_crash_folder();
  const HRESULT com_init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
  if(FAILED(com_init)&&com_init!=RPC_E_CHANGED_MODE)return 1;
  WNDCLASSW c{};c.hInstance=h;c.lpfnWndProc=proc;c.lpszClassName=L"MTBNext";c.hCursor=LoadCursorW(nullptr,IDC_ARROW);c.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_WINDOW+1);

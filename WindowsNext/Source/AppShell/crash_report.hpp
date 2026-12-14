@@ -6,7 +6,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <cwchar>
+#include <algorithm>
 #include <string>
+#include <vector>
 
 #ifndef MTB_BUILD_VERSION_TEXT
 #define MTB_BUILD_VERSION_TEXT "0.0.0.0"
@@ -115,5 +117,40 @@ inline bool has_flag(const wchar_t* command_line,const wchar_t* flag_text){
  }
 }
 inline bool wants_self_test(const wchar_t* command_line){return has_flag(command_line,self_test_flag);}
+
+// Which crash files to delete so only the newest `keep` crashes remain.
+// `names` are file names in the crashes folder; only "crash-<14 digits>-..."
+// .txt/.dmp files count, grouped by stem (report and dump go together), and
+// the time in the name orders them, so the folder's other files are left
+// alone. Returns the names to delete.
+inline std::vector<std::string> crash_files_to_prune(const std::vector<std::string>& names,std::size_t keep){
+ auto stem_of=[](const std::string& n)->std::string{
+  if(n.size()<6+15+4||n.compare(0,6,"crash-")!=0)return {};
+  for(std::size_t i=6;i<6+15;++i){
+   const char c=n[i];
+   if(i==6+8){if(c!='-')return {};}
+   else if(c<'0'||c>'9')return {};
+  }
+  const auto dot=n.rfind('.');
+  if(dot==std::string::npos)return {};
+  const std::string ext=n.substr(dot);
+  if(ext!=".txt"&&ext!=".dmp")return {};
+  return n.substr(0,dot);
+ };
+ std::vector<std::string> stems;
+ for(const auto& n:names){const auto s=stem_of(n);if(!s.empty())stems.push_back(s);}
+ std::sort(stems.begin(),stems.end());
+ stems.erase(std::unique(stems.begin(),stems.end()),stems.end());
+ std::vector<std::string> out;
+ if(stems.size()<=keep)return out;
+ const std::size_t drop=stems.size()-keep;   // oldest first, by the time in the name
+ for(const auto& n:names){
+  const auto s=stem_of(n);
+  if(s.empty())continue;
+  if(std::lower_bound(stems.begin(),stems.begin()+drop,s)!=stems.begin()+drop&&
+     *std::lower_bound(stems.begin(),stems.begin()+drop,s)==s)out.push_back(n);
+ }
+ return out;
+}
 
 } // namespace mtb::app::crash
