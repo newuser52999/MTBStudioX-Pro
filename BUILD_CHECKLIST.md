@@ -391,6 +391,13 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
   passed a MinGW C++17 syntax check; layout 190 controls, 0 problems.
   - [ ] Hardware: in each play window press Esc, then reopen and hold Back on
     an Xbox pad; confirm a short tap of Back keeps playing.
+  - [ ] Stage editor zoom (open, Claude): Zoom in/out scales about the view's
+    top-left corner, so the stage slides away while zooming. The projection
+    in `Source/Core/parallax_rig.hpp` is `zoom*(offset - camera*depth)`, so
+    moving the camera can only re-centre depth-1 layers; depth-0 backdrops
+    still scale from the corner. A proper fix changes how saved stages are
+    drawn and needs the owner's agreement first. `parallax_camera.hpp` is
+    unused and its `zoom_at` assumes a different projection.
   Fighting preview walking (Claude, after dbbf9a2): `move_fighters` in
   `Source/Core/fighting_movement.hpp` moved both fighters as one step and
   refused the whole step when they would overlap. So when P1 held toward P2,
