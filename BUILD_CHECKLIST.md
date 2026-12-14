@@ -631,3 +631,7 @@ full suite still need verification after GitHub Actions billing is restored.
   sha256 `d0a113ee8d80a0a650eaf60e3cfea8ea569e75daaa40b1d13ed2e8f6a405005e`.
   Hardware checks above (speakers, file pickers, pads, video drift) still
   need a Windows PC.
+  Claude batch through 6719580 (play window exit, fighter facing, module
+  status): [smoke](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49186254306)
+  82/82 and [full suite](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49186788098)
+  178/178 (one per test file) passed with no MSVC warnings.
