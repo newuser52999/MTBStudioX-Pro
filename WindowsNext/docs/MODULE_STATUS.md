@@ -1,0 +1,27 @@
+# Unwired module status
+
+Headers in `Source/` that the application (`Source/AppShell/main.cpp` and the
+headers it includes) does not use yet. Each one still compiles and runs in its
+own test in the full Windows suite. **Do not delete one without checking this
+table and asking its owner.** Claude keeps this list on
+`claude-physics-development`; update the row when you wire a module.
+
+Last checked: 2026-12-14 (Claude, from `cbabba6`).
+
+| Module (`Source/...`) | Status | What wiring needs |
+| --- | --- | --- |
+| `Core/button_gestures.hpp` | **Wired** in `0aaf5ae` | Play windows close on Esc or a held pad Back, through `play_input::ExitGesture`. |
+| `Core/sprite_facing.hpp` | **Wired** in `a67564d` | Fighting preview turns fighters through `face_toward`. |
+| `Core/input_mapping.hpp` | Superseded for now | `Core/play_input_map.hpp` maps keyboard and pad for both play windows. Keep for a future key-rebinding screen: its `Mapping::bind` is the only rebindable keyboard map. |
+| `Core/parallax_camera.hpp` | Not usable as is | Its `zoom_at` assumes `screen = (world - x) * zoom`, but `Core/parallax_rig.hpp` projects `zoom * (offset - camera * depth)`. Stage editor zoom anchoring is an open checklist item that needs the owner's agreement first. |
+| `Core/dialogue_track.hpp` | Awaiting a feature | Voice-line cues with locale and voice asset. The timeline's subtitles use `media_timeline_subtitle_sync.hpp` instead. Wire when the Voice Generator gets a dialogue editor; needs project persistence first. |
+| `Core/speech_generation_service.hpp` | Awaiting a feature | Provider boundary for local or online speech, with approval required before anything goes online. No provider is bundled, so this is the Voice Generator's entry point once one is chosen. |
+| `Core/stage_camera_transition.hpp` | Awaiting a feature | Pairs `stage_transition.hpp` (used by `stage_play.hpp`) with a 3D `survival::CameraPose` move. The platformer play window is 2D with `AppShell/play_camera.hpp`, so this fits a 3D survival or cinematic mode, not the current windows. |
+| `Core/platformer_controller.hpp` | Superseded | `Core/stage_play.hpp` uses `platformer_physics_character.hpp` with the `PhysicsBridge` basic provider. Keep as the plain AABB reference implementation. |
+| `Core/survival_physics_character.hpp` | Awaiting provider selection | Provider-backed survival character (prepare, then the shared `PhysicsBridge::advance`, then resolve). Survival play still moves through `SurvivalRuntime`. Wire when survival mode gets the same provider selection as the platformer. |
+| `Core/fighting_physics_runtime.hpp` | Awaiting provider selection | Physics-provider adapter for fighters and hit impulses. The fighting preview uses `fighting_stage_runtime.hpp`, where `MatchRuntime` stays in charge. Same prerequisite as above. |
+| `Core/sim_make_runtime.hpp` | Awaiting a feature | SIM MAKE frame root (city, transit, treasury). There is no SIM MAKE window yet. |
+| `Core/lsr_render_features.hpp`, `Core/lsr_path_reference.hpp` | Awaiting a feature | MTB LSR capability contract and a CPU path-tracing reference. No LSR render mode is exposed in the UI yet. |
+| `Core/dx12_runtime.hpp` | Awaiting a feature | Engine-services wrapper for DX12. The app drives DX12 through `dx12_*` viewport classes directly. No test. |
+| `Core/libvlc_playback_provider.hpp` | Optional, not built in | libVLC playback provider for `media_playback_router.hpp`. It needs libVLC, which the build doesn't bundle. No test. |
+| `Core/windows_video_preview.hpp`, `Core/windows_timeline_video_sink.hpp` | Alternative path, Codex | Asynchronous video worker. The app uses the synchronous `WindowsTimelineMediaSource`, and the checklist says not to run both for one video. Switch only if long seeks freeze the window on real hardware. |

@@ -17,3 +17,10 @@ The application steps in WindowsNext/docs/CLAUDE_STAGE_HANDOFF.md are for Claude
 
 ## Phone Claude — claude-phone/* branches (added 2026-12-13)
 Owns CI speed and build-time fixes in `.github/workflows/` only, on its own `claude-phone/...` branches, delivered by pull request into `claude-physics-development`. Does not edit `WindowsNext/` source, CMake files or the Codex branch. The PC Claude session keeps `claude-physics-development`; Codex keeps `codex/windows-integrated`.
+
+## Unwired modules (added 2026-12-14)
+Before deleting or rewriting a header the app does not use, check
+[WindowsNext/docs/MODULE_STATUS.md](WindowsNext/docs/MODULE_STATUS.md). It
+records which are superseded, which wait for a feature, and who owns them.
+Gemini, if active, works on its own branch (`gemini-development`) and should
+agree a scope here before editing files listed for Claude or Codex.
