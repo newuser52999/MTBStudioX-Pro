@@ -4,6 +4,7 @@
 #include <mfapi.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>
+#include "media_foundation_runtime.hpp"
 #include <filesystem>
 #include <cstdint>
 #ifdef _MSC_VER
@@ -90,7 +91,7 @@ public:
  WindowsVideoReader& operator=(const WindowsVideoReader&)=delete;
  bool open(const std::filesystem::path& file){
   std::error_code ec;
-  if(reader_||!file.is_absolute()||!std::filesystem::is_regular_file(file,ec))return false;
+  if(reader_||!file.is_absolute()||!std::filesystem::is_regular_file(file,ec)||!media_foundation_available())return false;
   Ptr<IMFAttributes> settings;
   Ptr<IMFMediaType> output;
   Ptr<IMFByteStream> bytes;
@@ -174,7 +175,7 @@ public:
 // Called from a COM-initialized thread. Only finite clips that fit the
 // timeline can be added. Leave the caller's metadata untouched on failure.
 inline bool probe_timeline_video(const std::filesystem::path& file,VideoMetadata& result){
- if(!file.is_absolute()||FAILED(MFStartup(MF_VERSION)))return false;
+ if(!file.is_absolute()||!media_foundation_available()||FAILED(MFStartup(MF_VERSION)))return false;
  struct Runtime {~Runtime(){MFShutdown();}} runtime;
  WindowsVideoReader reader;
  if(!reader.open(file))return false;

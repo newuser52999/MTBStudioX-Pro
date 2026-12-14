@@ -33,7 +33,7 @@ private:
 
  void run(){
   const HRESULT com=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
-  const bool started=SUCCEEDED(com)&&SUCCEEDED(MFStartup(MF_VERSION));
+  const bool started=SUCCEEDED(com)&&mtb::media::media_foundation_available()&&SUCCEEDED(MFStartup(MF_VERSION));
   std::unique_ptr<WindowsVideoReader> reader;
   std::uint64_t loaded=0,previous=0;
   for(;;){

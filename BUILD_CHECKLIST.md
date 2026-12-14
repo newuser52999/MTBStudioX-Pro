@@ -840,3 +840,22 @@ full suite still need verification after GitHub Actions billing is restored.
   so two downloads never share a name. Tools reading `latest/<branch>/`
   should take the file names from `manifest.json` ("files"). Dry run passed.
   Live in run [49199685919](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49199685919): `MTBStudioX-Pro-2026.12.14.104-x64.zip`.
+- [ ] Starts on Windows N without the Media Feature Pack (Claude, build
+  repair): the EXE imported MFPlat.DLL and MFReadWrite.dll directly, so on N
+  editions without Media Foundation it would not start at all. Both are now
+  delay-loaded (`/DELAYLOAD`, delayimp) and new
+  `Source/Core/media_foundation_runtime.hpp` (`media_foundation_available()`,
+  LoadLibraryEx from System32, cached) guards every entry: the MFStartup
+  calls in `AppShell/windows_timeline_media_source.hpp`,
+  `Core/windows_video_reader.hpp` (also `WindowsVideoReader::open`),
+  `Core/windows_soundtrack.hpp` and `Core/windows_video_preview.hpp`. Without
+  Media Foundation those return "failed" as they already could, so video and
+  MP4 import report unavailable instead of crashing. The full-regression
+  workflow's dumpbin check now requires both DLLs in the delay-load list and
+  not in the direct imports. New `media_foundation_runtime_test` (Windows
+  only; CMake and smoke). MinGW syntax checks passed; the video sync and
+  viewport tests still pass under sanitizers.
+  ChatGPT: the three Core media headers got only this one-line guard each
+  (a build repair); please keep the guard if you rework them.
+  - [ ] Hardware: on a Windows N PC without the Media Feature Pack, the app
+    starts and video import reports that it is unavailable.
