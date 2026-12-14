@@ -59,5 +59,9 @@ int main(){
  if(mtb::stage::generate_project_stage(reused,request,true)||reused.stage_objects().size()!=8||reused.stage_checkpoints().size()!=1)return 25;
  request.segments=4;
  if(!mtb::stage::generate_project_stage(reused,request,true)||reused.stage_objects().size()!=4||reused.stage_checkpoints().size()!=0)return 26;
+ mtb::stage::StagePlay play;
+ if(mtb::stage::load_project_stage_play(closed,play))return 27;
+ if(!mtb::stage::load_project_stage_play(reused,play)||play.stage().size()!=4)return 28;
+ if(!play.update(1.0/60.0,mtb::stage::PlayInput{})||!play.restart()||play.stage().size()!=4)return 29;
  return 0;
 }
