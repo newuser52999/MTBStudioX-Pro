@@ -27,7 +27,7 @@ class MediaTimelineSubtitleSync {
 public:
  bool update(const MediaTimelinePlayback& playback,MediaSubtitleSink& sink){
   std::unordered_map<std::uint64_t,const MediaTimelineClip*> desired;
-  if(playback.playing()){
+  if(playback.previewing()){
    for(const auto* clip:playback.active_clips())
     if(clip&&clip->kind==MediaClipKind::Subtitle)desired.emplace(clip->id,clip);
   }
