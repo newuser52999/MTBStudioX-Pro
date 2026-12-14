@@ -141,6 +141,15 @@ WIC stub that is not in the repository).
 | f84c82e self-test clones a stage with undo, builds the portable runtime | 49270291790 | pass (smoke 49270291803, fast build 49270291759 pass) |
 | 1da7480 3D model viewport for .glb characters | with d36e21e | pass |
 | d36e21e neon shell from the owner's mockups | 49288602702 | pass, 36 self-test checks; first frame 0.1 s warm (smoke 49288602615, fast build 49288602646 pass) |
+| 46aacd6..0ff3698 full screen, header window buttons, window fits small screens (min 1215x918 -> ~600x540) | 49302855435 | pass after fixes; 46aacd6/86e3d62/2c1f048/f57f2ed failed the new full-screen check on the 1024x768 CI desktop, which found the minimum-size bug |
+| 0b2c963 icon-only rows on narrow windows | 49304151177 | pass |
+| 8283cf9, f6634ba one-click Build Project pipeline, ZIP writer | 49307480021 | pass; ZIP extracted with Expand-Archive |
+| b8b9c82 Movie Studio audio via Core clock/mixer/WASAPI | 49310500124 | pass; CI has no sound device, mixed signal checked |
+| abdb4ba Rig / Skeleton tab | 49312486525 | pass |
+| 0b4625a DX12 view in Stage Studio | 49313533296 | pass; DX12 drew on the desktop run |
+| 77f5979 bone keys in Motion Studio, blank channel fix | 49315484324 | **fail**: packaging timed out downloading licence text from gnu.org |
+| d0254ec licence texts shipped with the source | 49317181896 | pass |
+| 344be13 merge of codex/windows-integrated (Core audio fixes) | 49318851605 | pass (smoke 49318851625, fast build 49318851597) |
 
 Measured on the runner: the self-test passes from the portable folder (offscreen
 and on the real desktop) and from the installed copy. On the desktop the DX12
