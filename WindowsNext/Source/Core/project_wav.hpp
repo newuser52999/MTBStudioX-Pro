@@ -1,7 +1,10 @@
 #pragma once
 #include "project_wav_name.hpp"
 #include "wav_stream_decoder.hpp"
+#include <algorithm>
 #include <charconv>
+#include <cstdint>
+#include <limits>
 #include "media_timeline.hpp"
 #include <unordered_map>
 
@@ -12,11 +15,31 @@ namespace mtb::audio {
 class TimelineWavRanges {
  std::unordered_map<std::uint64_t,std::uint64_t> ends_;
 public:
- explicit TimelineWavRanges(const sim_make::MediaTimeline& timeline){
-  for(const auto& clip:timeline.clips()){
-   if(clip.kind!=sim_make::MediaClipKind::Audio)continue;
-   auto& end=ends_[clip.asset_id];
-   end=(std::max)(end,clip.source_in_ms+clip.duration_ms);
+ explicit TimelineWavRanges(const sim_make::MediaTimeline& timeline)
+ {
+  constexpr std::uint64_t limit =
+      (std::numeric_limits<std::uint64_t>::max)();
+
+  for (const auto& clip : timeline.clips()) {
+   if (clip.kind != sim_make::MediaClipKind::Audio ||
+       clip.asset_id == 0 ||
+       clip.duration_ms == 0) {
+    continue;
+   }
+
+   if (clip.source_in_ms > limit - clip.duration_ms) {
+    continue;
+   }
+
+   const std::uint64_t end =
+       clip.source_in_ms + clip.duration_ms;
+
+   const auto [it, inserted] =
+       ends_.try_emplace(clip.asset_id, end);
+
+   if (!inserted) {
+    it->second = (std::max)(it->second, end);
+   }
   }
  }
  std::uint64_t required_ms(const sim_make::AssetRecord& record)const{
