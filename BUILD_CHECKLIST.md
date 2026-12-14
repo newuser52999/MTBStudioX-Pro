@@ -943,7 +943,9 @@ full suite still need verification after GitHub Actions billing is restored.
   hardware checks still cover how it feels with mouse, keyboard and pad.
   At 57fe43b one more step selects the ground, nudges it one 16-unit grid
   step, snaps (no change), duplicates it and undoes the duplicate, checking
-  each result: 16 steps, all ok on Windows.
+  each result: 16 steps, all ok on Windows. At c4549e1 the Play button is
+  checked to follow the project's engine (a Survival Horror project opens its
+  own level, not the platformer): 18 steps, all ok on Windows.
 - [x] Long file paths (Claude, packaging): new
   `Source/AppShell/app.manifest` (long-path awareness only; no DPI or visual
   style changes) is merged into the EXE by the MSVC linker, so project and
