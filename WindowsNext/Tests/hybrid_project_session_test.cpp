@@ -1,4 +1,5 @@
 #include "../Source/Core/hybrid_project_session.hpp"
+#include "../Source/Core/stage_generation_session.hpp"
 int main(){
  using namespace mtb::sim_make;
  HybridProjectSession session;
@@ -47,5 +48,16 @@ int main(){
  if(!reused.create(fresh)||reused.stage_objects().size()!=0||reused.stage_checkpoints().size()!=0||!reused.stage_config().layers[0].path.empty())return 20;
  ProjectSetup bad;bad.project_name="bad";bad.engine=EngineId::TransportTycoon;
  if(session.create(bad))return 13;
+ // Generated terrain must not overwrite project data without permission.
+ mtb::stage::StageGenerationRequest request;request.segments=8;
+ if(mtb::stage::generate_project_stage(closed,request))return 21;
+ if(!mtb::stage::generate_project_stage(reused,request)||reused.stage_objects().size()!=8)return 22;
+ if(!reused.stage_checkpoints().add(9,32,64))return 23;
+ request.segments=4;
+ if(mtb::stage::generate_project_stage(reused,request)||reused.stage_objects().size()!=8||reused.stage_checkpoints().size()!=1)return 24;
+ request.segments=0;
+ if(mtb::stage::generate_project_stage(reused,request,true)||reused.stage_objects().size()!=8||reused.stage_checkpoints().size()!=1)return 25;
+ request.segments=4;
+ if(!mtb::stage::generate_project_stage(reused,request,true)||reused.stage_objects().size()!=4||reused.stage_checkpoints().size()!=0)return 26;
  return 0;
 }
