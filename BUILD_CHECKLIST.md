@@ -294,6 +294,8 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
   failure. The editor saves the project before the audio worker runs.
   For MP4 imports the added picture may already be in that save.
   Clarify that cancellation applies to the audio copy only.
+  Done: see "Recording import and recovery" below (`import_outcome.hpp`,
+  `import_outcome_test`). Only the hardware check remains.
 - Hardware: verify the file pickers, visual playback, speaker output and
   cancellation messaging on a Windows PC. The GUI launch check only
   establishes that a main window appeared.
