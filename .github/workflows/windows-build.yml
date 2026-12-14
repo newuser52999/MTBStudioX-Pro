@@ -416,3 +416,59 @@ jobs:
           done
           if [ "$missing" != 0 ]; then echo "MEGA lists:"; echo "$remote"; exit 1; fi
           echo "Verified $(ls -p publish | grep -vc /) files in MEGA $dest"
+
+  # Downloads the build just published, on a fresh Windows machine that never
+  # built it, exactly as a person would: checksums from manifest.json, extract
+  # to a folder with spaces and non-English characters, then the scripted
+  # self-test and the crash check on the downloaded copy.
+  test-download:
+    needs: [build, publish-huggingface]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            WindowsNext/tools
+            WindowsNext/Tests/fixtures
+      - name: Download the published build and check its checksums
+        shell: pwsh
+        run: |
+          $version = '${{ needs.build.outputs.version }}'
+          $branch = '${{ github.ref_name }}' -replace '/', '-'
+          $base = "https://huggingface.co/datasets/mtbstudio1/studio/resolve/main/builds/$branch/v$version-$($env:GITHUB_SHA.Substring(0,7))"
+          $dir = Join-Path $env:RUNNER_TEMP 'download'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $manifest = Join-Path $dir 'manifest.json'
+          Invoke-WebRequest -Uri "$base/manifest.json" -OutFile $manifest -MaximumRetryCount 5 -RetryIntervalSec 10
+          $m = Get-Content -Raw -LiteralPath $manifest | ConvertFrom-Json
+          if ($m.version -ne $version -or $m.commit -ne $env:GITHUB_SHA) { throw "manifest.json is for $($m.version) / $($m.commit)" }
+          $zip = "MTBStudioX-Pro-$version-x64.zip"
+          $file = Join-Path $dir $zip
+          Invoke-WebRequest -Uri "$base/$zip" -OutFile $file -MaximumRetryCount 5 -RetryIntervalSec 10
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLowerInvariant()
+          if ($hash -ne $m.files.$zip.sha256) { throw "SHA-256 mismatch for $zip" }
+          "Downloaded $zip ($((Get-Item $file).Length) bytes), SHA-256 matches manifest.json"
+          $target = Join-Path $env:RUNNER_TEMP "Downloads $([char]0x00DC)n$([char]0x00EF)code $([char]0x6D4B)$([char]0x8BD5)\MTBStudioX Pro $version"
+          Expand-Archive -LiteralPath $file -DestinationPath $target
+          "APP_DIR=$target" >> $env:GITHUB_ENV
+      - name: Run the downloaded copy (--window-self-test)
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:APP_DIR 'MTBStudioX Pro.exe'
+          $info = (Get-Item -LiteralPath $exe).VersionInfo
+          if ($info.FileVersion -ne '${{ needs.build.outputs.version }}') { throw "Downloaded EXE reports $($info.FileVersion)" }
+          $env:MTB_SELF_TEST_MP4 = (Resolve-Path 'WindowsNext/Tests/fixtures/timeline_colors.mp4').Path
+          $log = Join-Path $env:TEMP 'MTBStudioX-window-self-test.txt'
+          Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
+          $app = Start-Process -FilePath $exe -ArgumentList '--window-self-test' -PassThru
+          $null = $app.Handle
+          if (-not $app.WaitForExit(90000)) { Stop-Process -Id $app.Id -Force; throw 'The downloaded copy did not finish its self-test within 90 seconds.' }
+          $app.WaitForExit()
+          if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log | Write-Host }
+          Write-Host "Exit code: '$($app.ExitCode)'"
+          if ($app.ExitCode -ne 0) { throw "The downloaded copy's self-test exited with $($app.ExitCode)." }
+      - name: Crash report check on the downloaded copy
+        shell: pwsh
+        run: |
+          & ./WindowsNext/tools/check_crash_self_test.ps1 -Exe (Join-Path $env:APP_DIR 'MTBStudioX Pro.exe') -Version '${{ needs.build.outputs.version }}'

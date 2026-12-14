@@ -1036,3 +1036,14 @@ full suite still need verification after GitHub Actions billing is restored.
   [49222204321](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49222204321):
   all self-test steps passed, full suite 188/188, published as
   `v2026.12.14.111-a5e39f0`.
+- [ ] Published download tested as a user gets it (Claude, CI): new
+  `test-download` job in the full-regression workflow, on a fresh Windows
+  machine after publishing: downloads `manifest.json` and the x64 ZIP from
+  the build's own Hugging Face folder, checks version, commit and SHA-256,
+  extracts to a folder with spaces and non-English characters, checks the
+  EXE's version, runs the full `--window-self-test` (with the timeline MP4)
+  and the crash-report check on the downloaded copy. Checked by hand from
+  Linux on `v2026.12.14.114-4d5c3e1`: all 6 files match manifest.json; the
+  EXE is x64 GUI, FileVersion 2026.12.14.114 with its commit, imports no
+  C++ runtime DLLs, delay-loads MFPlat/MFReadWrite, has longPathAware; it is
+  not code-signed, so SmartScreen warns on first run.
