@@ -1,0 +1,3 @@
+# Voice Generator handover
+
+C++20 review-only drafts. Catalogue archived from the owner's 687-line revised upload. Exact locale ranking improvement proposed but not applied. Modules 01–02 speech routing and filename validation and revised parameters, dialogue, WAV validation and queue are not yet archived on this branch. Do not treat these as integrated or tested. Preserve existing speech_generation_service.hpp and Claude's Windows speech provider, AppShell, CMake and CI ownership. Pending provider binding, cache, worker, cancellation, status, silence processing and coordinator. Local-first; online and paid operations require explicit approval. Compile and test before integration. No main merge authorized.
