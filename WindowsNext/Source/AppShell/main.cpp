@@ -2500,11 +2500,14 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    // Speak the remaining line with Windows' default voice (skipped when the
    // machine has no voices).
    case Step::SpeakDialogue:{
-    if(mtb::audio::WindowsSpeechProvider::voices().empty()){ok=true;break;}
+    const auto voices=mtb::audio::WindowsSpeechProvider::voices();
+    window_self_test_runner.note(std::to_string(voices.size())+" Windows voice(s)"+(voices.empty()?": skipped":""));
+    if(voices.empty()){ok=true;break;}
     refresh_dialogue(w,1);
     SendDlgItemMessageW(w,313,CB_SETCURSEL,0,0);
     SendMessageW(w,WM_COMMAND,MAKEWPARAM(314,BN_CLICKED),0);
     ok=control_text(w,312).rfind(L"Spoke line 1 (",0)==0;
+    window_self_test_runner.note(mtb::text::wide_to_utf8(control_text(w,312)));
     stop_spoken_preview();
     break;}
    // Save through the Save Project button to a temporary folder whose name
@@ -2568,7 +2571,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    case Step::AddTimelineVideo:{
     wchar_t movie[32768]{};
     const DWORD length=GetEnvironmentVariableW(L"MTB_SELF_TEST_MP4",movie,32768);
-    if(!length||length>=32768){window_self_test_video=false;ok=true;break;}
+    if(!length||length>=32768){window_self_test_video=false;window_self_test_runner.note("MTB_SELF_TEST_MP4 not set: timeline steps skipped");ok=true;break;}
     window_self_test_video=true;
     const auto before=hybrid_project_session.media_timeline().clips().size();
     video_without_dialog=std::filesystem::path(movie);

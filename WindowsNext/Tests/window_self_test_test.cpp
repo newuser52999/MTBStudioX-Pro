@@ -40,6 +40,8 @@ int main(){
  assert(log.find("FAILED open Survival Horror play window")!=std::string::npos);
  assert(log.find("ok    open character builder")!=std::string::npos);
  assert(log.find("Result: 2 step(s) failed")!=std::string::npos);
+ Runner noted;noted.note("2 voices");noted.record(true);
+ assert(noted.log().find("       2 voices\nok    open platformer play window")!=std::string::npos&&noted.failures()==0);
  assert(std::string(name(Step::Finished))=="finished");
  assert(std::string(name(Step::StopFightingPreview)).find("advanced")!=std::string::npos);
  return 0;

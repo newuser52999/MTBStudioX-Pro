@@ -79,6 +79,8 @@ public:
   if(!ok)++failures_;
   step_=static_cast<Step>(static_cast<int>(step_)+1);
  }
+ // A line in the log under the current step, e.g. what was found or skipped.
+ void note(const std::string& text){log_.push_back("       "+text);}
  // 0 when every step worked; 3 otherwise (1 and 2 are startup failures).
  int exit_code()const{return failures_?3:0;}
  std::string log()const{
