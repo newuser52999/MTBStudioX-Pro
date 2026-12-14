@@ -494,7 +494,9 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
     pivot are unchanged, a backdrop grows outward evenly, and a non-finite
     pivot is refused; `stage_editor_runtime_bridge_test` now also checks the
     pivot passes through. Both, with parallax_rig and stage_background,
-    passed under address and undefined behavior sanitizers.
+    passed under address and undefined behavior sanitizers. Windows: smoke
+    [49224007748](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49224007748)
+    93/93 and fast build passed at ca9ed14.
     - [ ] Hardware: zoom in and out on a stage; the middle of the view stays
       in the middle (in `HARDWARE_CHECKS.md` section 5).
   Fighting preview walking (Claude, after dbbf9a2): `move_fighters` in
