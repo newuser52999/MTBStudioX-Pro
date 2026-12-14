@@ -20,12 +20,29 @@ jobs:
     # point a public repository at a self-hosted runner: pull requests from
     # strangers would run on that PC. WINDOWS_RUNNER overrides this if set.
     runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-latest' }}
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+      # Build version: UTC date plus this workflow's run number. It only goes
+      # up and never repeats, whichever branch or assistant built it.
+      - name: Choose the build version
+        id: version
+        shell: pwsh
+        run: |
+          $v = (Get-Date).ToUniversalTime().ToString('yyyy.M.d') + ".$env:GITHUB_RUN_NUMBER"
+          "version=$v" >> $env:GITHUB_OUTPUT
+          "Build version $v"
       - name: Configure WindowsNext
-        run: cmake -S WindowsNext -B build-next -A x64 -DBUILD_TESTING=ON -DMTB_FULL_TEST_SUITE=ON
+        run: cmake -S WindowsNext -B build-next -A x64 -DBUILD_TESTING=ON -DMTB_FULL_TEST_SUITE=ON "-DMTB_BUILD_VERSION=${{ steps.version.outputs.version }}" "-DMTB_BUILD_COMMIT=${{ github.sha }}"
       - name: Build full regression suite and application
         run: cmake --build build-next --config Release --parallel 8
+      - name: Check the version stamped into the executable
+        shell: pwsh
+        run: |
+          $info = (Get-Item "build-next/Release/MTBStudioX Pro.exe").VersionInfo
+          "FileVersion $($info.FileVersion), ProductVersion $($info.ProductVersion), $($info.Comments)"
+          if ($info.FileVersion -ne '${{ steps.version.outputs.version }}' -or $info.ProductName -ne 'MTBStudioX Pro') { throw 'The executable does not carry the build version.' }
       - name: Run tests
         shell: pwsh
         run: |
@@ -79,9 +96,9 @@ jobs:
           branch="${GITHUB_REF_NAME//\//-}"
           short="${GITHUB_SHA:0:7}"
           stamp="$(date -u +%Y%m%d-%H%M)"
-          # Build version: UTC date plus this workflow's run number. It only
-          # goes up and never repeats, whichever branch or assistant built it.
-          version="$(date -u +%Y.%m.%d).${GITHUB_RUN_NUMBER}"
+          # The same version the build job stamped into the executable.
+          version="${{ needs.build.outputs.version }}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "No build version from the build job"; exit 1; }
           export BUILD_VERSION="$version"
           out="publish"
           mkdir -p "$out/docs"

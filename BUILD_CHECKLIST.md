@@ -712,3 +712,14 @@ full suite still need verification after GitHub Actions billing is restored.
   and every ZIP member is scanned for the HF_TOKEN value and for token or
   private-key shapes; any hit stops the upload and names only the file.
   `gemini-development` can now publish too, into its own branch folder.
+
+- [ ] Build version in the executable (Claude, packaging): new
+  `Source/AppShell/version.rc.in` gives `MTBStudioX Pro.exe` a Windows
+  VERSIONINFO (Properties > Details: product, version, commit, copyright).
+  CMake options `MTB_BUILD_VERSION` (four numbers, each up to 65535; local
+  builds stay 0.0.0.0) and `MTB_BUILD_COMMIT` are validated at configure
+  time. The full-regression workflow picks `YYYY.M.D.<run number>`, passes it
+  to CMake, checks the built EXE's FileVersion matches, and hands the same
+  version to the Hugging Face publish job. Checked locally: CMake accepts and
+  rejects the right values, and MinGW windres compiles the generated file.
+  Done when a full-regression run passes the EXE version check.
