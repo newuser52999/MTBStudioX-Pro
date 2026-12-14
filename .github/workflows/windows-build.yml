@@ -71,6 +71,14 @@ jobs:
             build-next/Release/MTBStudioX Pro.exe
             build-next/Release/resize_rgba.cso
           if-no-files-found: error
+      # Debug symbols for reading crash dumps from this exact build. Published
+      # as a separate ZIP; never inside the download players use.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MTBStudioX-Pro-symbols
+          path: |
+            build-next/Release/MTBStudioX Pro.pdb
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -106,6 +114,10 @@ jobs:
         with:
           name: test-results
           path: artifact/tests
+      - uses: actions/download-artifact@v4
+        with:
+          name: MTBStudioX-Pro-symbols
+          path: artifact/symbols
       - name: Assemble the release folder
         run: |
           set -eu
@@ -136,6 +148,7 @@ jobs:
           README
           sed -i 's/^          //' artifact/app/README.txt
           (cd artifact/app && zip -q -9 "../../$out/MTBStudioX-Pro-WindowsNext-x64.zip" "MTBStudioX Pro.exe" resize_rgba.cso README.txt)
+          (cd artifact/symbols && zip -q -9 "../../$out/MTBStudioX-Pro-symbols.zip" "MTBStudioX Pro.pdb")
           git archive --format=zip -9 -o "$out/source.zip" "$GITHUB_SHA"
           cp artifact/tests/ctest-results.xml artifact/tests/ctest-log.txt "$out/"
           cp BUILD_CHECKLIST.md PARALLEL_WORK.md "$out/docs/"
@@ -152,7 +165,7 @@ jobs:
               with open(p, "rb") as f:
                   for chunk in iter(lambda: f.read(1 << 20), b""): h.update(chunk)
               return h.hexdigest()
-          files = ["MTBStudioX-Pro-WindowsNext-x64.zip", "source.zip", "ctest-results.xml", "ctest-log.txt"]
+          files = ["MTBStudioX-Pro-WindowsNext-x64.zip", "MTBStudioX-Pro-symbols.zip", "source.zip", "ctest-results.xml", "ctest-log.txt"]
           stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
           rows = "\n".join(f"| `{f}` | {os.path.getsize(os.path.join(out, f)):,} | `{sha(os.path.join(out, f))}` |" for f in files)
           e = os.environ
@@ -168,6 +181,8 @@ jobs:
           Published only because every test passed. Extract the ZIP and keep
           `resize_rgba.cso` beside `MTBStudioX Pro.exe`. The Visual C++ runtime
           is linked in, so nothing else needs installing.
+          `MTBStudioX-Pro-symbols.zip` holds the PDB for reading crash dumps
+          (`%LOCALAPPDATA%\\MTBStudioX Pro\\crashes`) from this exact build.
           Hardware checks (speakers, file pickers, pads, video drift) are listed
           in `docs/BUILD_CHECKLIST.md` and are not covered by this run.
 

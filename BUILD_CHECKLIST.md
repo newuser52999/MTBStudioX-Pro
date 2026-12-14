@@ -796,3 +796,9 @@ full suite still need verification after GitHub Actions billing is restored.
   `Source/AppShell/build_info.hpp`. The fast build's launch check now also
   requires that title. New `build_info_test` (CMake and smoke) passed under
   sanitizers; main.cpp MinGW C++17 syntax check passed.
+- [ ] Debug symbols published with each verified build (Claude, packaging):
+  the full-regression build job saves `MTBStudioX Pro.pdb`; the publish job
+  adds `MTBStudioX-Pro-symbols.zip` (with checksum in REPORT.md and
+  manifest.json) beside the user ZIP on Hugging Face and MEGA, so a crash
+  dump from a tester can be read against the PDB of the same version. The
+  user download is unchanged. Dry run of the assemble step passed locally.
