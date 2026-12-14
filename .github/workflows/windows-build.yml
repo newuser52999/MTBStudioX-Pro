@@ -311,8 +311,9 @@ jobs:
           mega-login "$MEGA_EMAIL" "$MEGA_PASSWORD" >/dev/null 2>&1
           if mega-ls "$dest" >/dev/null 2>&1; then echo "Refusing to overwrite $dest"; exit 1; fi
           mega-mkdir -p "$dest/docs"
-          for f in publish/*; do [ -f "$f" ] && mega-put -q "$f" "$dest/"; done
-          for f in publish/docs/*; do [ -f "$f" ] && mega-put -q "$f" "$dest/docs/"; done
+          # mega-put without -q: -q only queues the transfer and returns at once.
+          for f in publish/*; do [ -f "$f" ] || continue; mega-put "$f" "$dest/" >/dev/null; done
+          for f in publish/docs/*; do [ -f "$f" ] || continue; mega-put "$f" "$dest/docs/" >/dev/null; done
           # Check every file arrived.
           remote="$(mega-ls "$dest")"
           missing=0
@@ -321,5 +322,5 @@ jobs:
             name="$(basename "$f")"
             grep -qxF "$name" <<<"$remote" || { echo "Missing on MEGA: $name"; missing=1; }
           done
-          [ "$missing" = 0 ]
+          if [ "$missing" != 0 ]; then echo "MEGA lists:"; echo "$remote"; exit 1; fi
           echo "Verified $(ls -p publish | grep -vc /) files in MEGA $dest"
