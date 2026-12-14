@@ -10,12 +10,15 @@
 #include <QFile>
 #include <QSettings>
 #include <QStyleFactory>
+#include <QElapsedTimer>
+#include <QTextStream>
 #include <QTimer>
 #ifdef _WIN32
 #include <objbase.h>
 #endif
 
 int main(int argc,char** argv){
+ QElapsedTimer since_start;since_start.start();
 #ifdef _WIN32
  // COM for the UI thread (SAPI voice list, file dialogs) on every Qt
  // platform; Qt's own OleInitialize then simply reuses this apartment.
@@ -32,6 +35,8 @@ int main(int argc,char** argv){
  parser.addHelpOption();parser.addVersionOption();
  QCommandLineOption self_test(QStringLiteral("self-test"),QStringLiteral("Run the end-to-end editor check in <folder> and exit."),QStringLiteral("folder"));
  parser.addOption(self_test);
+ QCommandLineOption startup_check(QStringLiteral("startup-check"),QStringLiteral("Print the time until the first window is painted, then exit."));
+ parser.addOption(startup_check);
  parser.addPositionalArgument(QStringLiteral("project"),QStringLiteral("Project (.mtbx) to open."));
  parser.process(app);
 
@@ -44,8 +49,18 @@ int main(int argc,char** argv){
  QFile theme(QStringLiteral(":/editor/darktheme.qss"));
  if(theme.open(QIODevice::ReadOnly))app.setStyleSheet(QString::fromUtf8(theme.readAll()));
 
+ const qint64 app_ms=since_start.elapsed();
  mtb::editor::MainWindow window;
+ const qint64 built_ms=since_start.elapsed();
  window.show();
+ if(parser.isSet(startup_check)){
+  // Measured once the event loop has painted the first frame.
+  QTimer::singleShot(0,&window,[&]{
+   QTextStream(stdout)<<QStringLiteral("Startup: QApplication %1 ms, window built %2 ms, first frame %3 ms\n").arg(app_ms).arg(built_ms).arg(since_start.elapsed());
+   app.exit(0);
+  });
+  return app.exec();
+ }
  if(parser.isSet(self_test)){
   int code=1;
   QTimer::singleShot(0,&window,[&]{code=window.run_self_test(parser.value(self_test));window.close();app.exit(code);});

@@ -89,6 +89,19 @@ jobs:
       - name: Editor self-test (real Windows desktop, DX12 bridge)
         shell: pwsh
         run: pwsh -NoProfile -File WindowsNext/tools/run_editor_self_test.ps1 -Exe (Join-Path '${{ steps.package.outputs.app }}' 'MTBStudioX Editor.exe') -Folder (Join-Path $env:RUNNER_TEMP "editor windows $([char]0x6D4B)$([char]0x8BD5)") -Platform windows
+      # First-frame time on the real desktop: three launches (cold, then
+      # warm caches) and one with the GDI font database for comparison.
+      - name: Startup time
+        shell: pwsh
+        run: |
+          $exe = Join-Path '${{ steps.package.outputs.app }}' 'MTBStudioX Editor.exe'
+          Remove-Item Env:QT_QPA_PLATFORM -ErrorAction SilentlyContinue
+          $runs = @(@('--startup-check'), @('--startup-check'), @('--startup-check'), @('--startup-check','-platform','windows:nodirectwrite'))
+          foreach ($args in $runs) {
+            $out = Join-Path $env:RUNNER_TEMP 'startup.txt'
+            $p = Start-Process -FilePath $exe -ArgumentList $args -RedirectStandardOutput $out -Wait -PassThru
+            "$($args -join ' '): $((Get-Content -LiteralPath $out -Raw).Trim()) (exit $($p.ExitCode))"
+          }
       - name: Zip portable package
         shell: pwsh
         run: Compress-Archive -Path '${{ steps.package.outputs.app }}' -DestinationPath 'dist/MTBStudioX-Pro-Editor-${{ steps.version.outputs.version }}-x64-portable.zip'
