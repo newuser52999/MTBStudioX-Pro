@@ -18,7 +18,10 @@ static std::vector<std::uint8_t> wav(){
  std::vector<std::uint8_t>b;tag(b,"RIFF");u32(b,52);tag(b,"WAVE");tag(b,"fmt ");u32(b,16);
  u16(b,1);u16(b,2);u32(b,48000);u32(b,192000);u16(b,4);u16(b,16);
  tag(b,"data");u32(b,16);
- for(int i=0;i<4;++i){u16(b,static_cast<unsigned>(static_cast<std::int16_t>((i+1)*8192)));u16(b,static_cast<unsigned>(static_cast<std::int16_t>(-(i+1)*8192)));}
+ for(int sample : {8192,16384,24576,-32768}){
+  u16(b,static_cast<unsigned>(sample));
+  u16(b,static_cast<unsigned>(sample==-32768?sample:-sample));
+ }
  return b;
 }
 int main(){
@@ -31,10 +34,11 @@ int main(){
  AudioMixer mixer;auto voice=mixer.play_stream(ring,decoder.sample_rate());
  if(!voice.valid())return fail(5);
  std::array<float,4> output{};
- if(!mixer.mix(output.data(),2,48000,2)||output[0]<0.24f||output[0]>0.26f||output[1]>-0.24f)return fail(6);
+ if(!mixer.mix(output.data(),2,48000,2)||
+    output!=std::array<float,4>{{0.25f,-0.25f,0.5f,-0.5f}})return fail(6);
  if(decoder.pump(ring)!=2||!decoder.finished()||!ring.finished())return fail(7);
  if(!mixer.mix(output.data(),2,48000,2)||mixer.active_voices()!=0)return fail(8);
- if(output[0]<0.49f||output[0]>0.51f||output[1]>-0.49f||output[1]<-0.51f)return fail(9);
+ if(output!=std::array<float,4>{{0.75f,-0.75f,-1.0f,-1.0f}})return fail(9);
  decoder.close();
  AudioStreamPlayer mismatched(2,2,1);
  if(mismatched.start(path.string()))return fail(16);
