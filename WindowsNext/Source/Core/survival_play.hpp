@@ -4,10 +4,12 @@
 // health pickup, a stalker that hunts the player, and a way out. World units
 // are metres; +y is north.
 #include "survival_runtime.hpp"
+#include "survival_bridge_motion.hpp"
 #include "survival_inventory.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 namespace mtb::survival {
@@ -20,7 +22,13 @@ public:
  struct Item { std::uint64_t id; scene2d::Bounds bounds; bool taken; };
  struct Stalker { double x,y; double speed=1.6,sight=5.0,damage=34; };
 private:
+ // Movement runs through the shared MTBX physics bridge (provider MTBX1). It
+ // lives on the heap because the runtime keeps a callback into it, so moving
+ // a SurvivalPlay never leaves that callback pointing at the old place.
+ std::unique_ptr<BridgeMotion> bridge_=std::make_unique<BridgeMotion>();
  SurvivalRuntime runtime_;
+ bool bridge_installed_=false;
+ unsigned physics_fallbacks_=0;
  Inventory inventory_{6};
  std::vector<scene2d::Bounds> walls_;
  scene2d::Bounds door_{},exit_{};
@@ -66,8 +74,9 @@ private:
   if(!blocked(stalker_.x,stalker_.y+dy))stalker_.y+=dy;
  }
 public:
- SurvivalPlay(){reset();}
+ SurvivalPlay(){bridge_installed_=bridge_->install(runtime_.motion_providers());reset();}
  bool reset(){
+  if(bridge_installed_)runtime_.motion_providers().select(PhysicsProvider::MTBX1);
   walls_.clear();items_.clear();inventory_=Inventory{6};
   door_open_=won_=use_held_=swap_held_=false;
   health_=100;accumulator_=0;deaths_=0;message_="";message_time_=0;
@@ -111,7 +120,14 @@ public:
   if(won_)return true;
   ControlInput controls;
   controls.move_x=input.move_x;controls.move_y=input.move_y;controls.walk=input.walk;
-  if(!runtime_.advance(controls,dt,size,size,solids()))return false;
+  if(!runtime_.advance(controls,dt,size,size,solids())){
+   // The physics bridge refused this step: finish it with the built-in scene
+   // motion and stay on that for the rest of the level, rather than restarting.
+   auto& motion=runtime_.motion_providers();
+   if(motion.selected()==PhysicsProvider::SceneFallback||!motion.select(PhysicsProvider::SceneFallback))return false;
+   if(!runtime_.advance(controls,dt,size,size,solids()))return false;
+   ++physics_fallbacks_;
+  }
   for(auto& item:items_){
    if(item.taken||!body().intersects(item.bounds))continue;
    if(item.id==key_id&&inventory_.add(key_id,1,1,true)){item.taken=true;runtime_.notify_item_pickup();say("Picked up the cellar key.");}
@@ -151,6 +167,12 @@ public:
  double health()const{return health_;}
  unsigned deaths()const{return deaths_;}
  ControlStyle style()const{return style_;}
+ // Which motion provider moves the player: MTBX1 (the physics bridge) unless
+ // it failed, then SceneFallback. physics_fallbacks() counts those switches.
+ PhysicsProvider physics()const{return runtime_.motion_providers().selected();}
+ unsigned physics_fallbacks()const{return physics_fallbacks_;}
+ // For tests and tools: the provider table (add a provider, select one).
+ MotionProviders& motion_providers(){return runtime_.motion_providers();}
  const char* message()const{return message_time_>0?message_:"";}
  // For tests: put the player somewhere directly.
  void teleport(double x,double y){runtime_.player().x=x;runtime_.player().y=y;}

@@ -401,6 +401,21 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
   passed under sanitizers; main.cpp MinGW C++17 syntax check passed.
   - [ ] Hardware: in the fighting preview walk one fighter through the other
     with a pad and confirm each turns once as they cross.
+  Survival Horror on the MTBX physics bridge, by Claude: the player now moves
+  through the shared `PhysicsBridge` with its basic provider (survival motion
+  provider MTBX1), the same path platformer play uses, by wiring the
+  previously unused `Source/Core/survival_physics_character.hpp` through the
+  new `Source/Core/survival_bridge_motion.hpp`. `survival_play.hpp` installs it
+  by default. If the bridge refuses a step, that step finishes on the built-in
+  scene motion and the level carries on (before, any failed step restarted the
+  level); reset returns to the bridge. On the real level both providers
+  walked identical paths over 2,000 scripted frames (zero divergence). New
+  `survival_bridge_motion_test` (CMake and smoke); it, survival_play,
+  survival_play_edge, play_input_map, survival_motion_providers,
+  stage_physics_basic and stage_play passed under sanitizers; main.cpp MinGW
+  C++17 syntax check passed.
+  - [ ] Hardware: play the Survival Horror level to the exit; movement and
+    wall sliding should feel unchanged.
   - [ ] Stage editor zoom (open, Claude): Zoom in/out scales about the view's
     top-left corner, so the stage slides away while zooming. The projection
     in `Source/Core/parallax_rig.hpp` is `zoom*(offset - camera*depth)`, so
