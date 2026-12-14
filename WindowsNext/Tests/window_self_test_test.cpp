@@ -21,7 +21,7 @@ int main(){
                      Step::PlayProjectStage,Step::CloseProjectStage,
                      Step::PlaySurvivalProject,Step::CloseSurvivalProject,Step::ReopenProject,
                      Step::RecoverAutosave,
-                     Step::AddTimelineVideo,Step::PlayTimeline,Step::CheckTimelineVideo,
+                     Step::AddTimelineVideo,Step::PlayTimeline,Step::CheckTimelineVideo,Step::EditTimeline,
                      Step::SaveRecovered,Step::CloseMainWindow};
  for(Step s:order){assert(all.current()==s&&!all.finished());all.record(true);}
  assert(all.finished()&&all.failures()==0&&all.exit_code()==0);
@@ -34,7 +34,7 @@ int main(){
  one.record(false);                                    // survival failed to open
  assert(one.current()==Step::CloseSurvivalPlay);
  one.record(false);                                    // so its close finds nothing
- for(int i=0;i<21;++i)one.record(true);
+ for(int i=0;i<22;++i)one.record(true);
  assert(one.finished()&&one.failures()==2&&one.exit_code()==3);
  const auto log=one.log();
  assert(log.find("FAILED open Survival Horror play window")!=std::string::npos);

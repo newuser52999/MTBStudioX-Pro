@@ -2471,6 +2471,33 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     SendMessageW(w,WM_COMMAND,MAKEWPARAM(252,BN_CLICKED),0);
     ok=ok&&!hybrid_project_session.media_playback().playing();
     break;}
+   // Timeline edit buttons: seek to 500 ms, Split, select the new second
+   // half and Remove it; the first half must still preview video when paused.
+   case Step::EditTimeline:{
+    if(!window_self_test_video){ok=true;break;}
+    auto& timeline=hybrid_project_session.media_timeline();
+    const auto before=timeline.clips().size();
+    std::vector<std::uint64_t> ids_before;for(const auto& clip:timeline.clips())ids_before.push_back(clip.id);
+    SetDlgItemInt(w,253,500,FALSE);SendMessageW(w,WM_COMMAND,MAKEWPARAM(254,BN_CLICKED),0);   // seek
+    const auto list=GetDlgItem(w,282);
+    auto select_clip=[&](std::uint64_t id){
+     const auto count=SendMessageW(list,LB_GETCOUNT,0,0);
+     for(LRESULT i=0;i<count;++i)
+      if(static_cast<std::uint64_t>(SendMessageW(list,LB_GETITEMDATA,static_cast<WPARAM>(i),0))==id){SendMessageW(list,LB_SETCURSEL,static_cast<WPARAM>(i),0);return true;}
+     return false;
+    };
+    if(!list||ids_before.empty()||!select_clip(ids_before.back()))break;
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(283,BN_CLICKED),0);                                // Split
+    if(timeline.clips().size()!=before+1)break;
+    std::uint64_t added=0;
+    for(const auto& clip:timeline.clips())
+     if(std::find(ids_before.begin(),ids_before.end(),clip.id)==ids_before.end())added=clip.id;
+    if(!added||!select_clip(added))break;
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(287,BN_CLICKED),0);                                // Remove
+    if(timeline.clips().size()!=before)break;
+    SetDlgItemInt(w,253,100,FALSE);SendMessageW(w,WM_COMMAND,MAKEWPARAM(254,BN_CLICKED),0);
+    ok=timeline_viewport.showing_video()&&timeline_viewport.frame().width>0;
+    break;}
    case Step::SaveRecovered:
     save_without_dialog=window_self_test_folder()/L"Self-test stage.mtbx";
     SendMessageW(w,WM_COMMAND,MAKEWPARAM(160,BN_CLICKED),0);
