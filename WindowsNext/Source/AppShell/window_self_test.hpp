@@ -2,7 +2,9 @@
 // "--window-self-test": after the main window appears, MTBStudioX Pro opens
 // each separate window in turn (platformer play, Survival Horror play,
 // character builder), lets it run, closes it, runs the fighting preview's
-// match for a moment (it must advance), then closes the main window.
+// match for a moment (it must advance), then builds a small stage in a new,
+// never-saved platformer project through the editor's own fields and buttons
+// (ground, start point, undo/redo), plays it, and closes the main window.
 // The exit code is 0 only if every step worked, so CI can check that these
 // windows open and shut down cleanly on real Windows. main.cpp performs the
 // steps from a timer; this header holds the order and the bookkeeping, free
@@ -17,7 +19,9 @@ inline constexpr unsigned tick_ms=750;     // each step waits this long
 
 enum class Step { OpenStagePlay,CloseStagePlay,OpenSurvivalPlay,CloseSurvivalPlay,
                   OpenCharacterBuilder,CloseCharacterBuilder,
-                  StartFightingPreview,StopFightingPreview,CloseMainWindow,Finished };
+                  StartFightingPreview,StopFightingPreview,
+                  CreateProject,AddGround,AddStartPoint,UndoRedo,PlayProjectStage,CloseProjectStage,
+                  CloseMainWindow,Finished };
 
 inline const char* name(Step step){
  switch(step){
@@ -29,6 +33,12 @@ inline const char* name(Step step){
   case Step::CloseCharacterBuilder:return "close character builder";
   case Step::StartFightingPreview:return "start fighting preview";
   case Step::StopFightingPreview:return "stop fighting preview (match advanced)";
+  case Step::CreateProject:return "create a platformer project";
+  case Step::AddGround:return "add ground in the stage editor";
+  case Step::AddStartPoint:return "add a start point";
+  case Step::UndoRedo:return "undo and redo the start point";
+  case Step::PlayProjectStage:return "play the project's own stage";
+  case Step::CloseProjectStage:return "close the project stage";
   case Step::CloseMainWindow:return "close main window";
   case Step::Finished:return "finished";
  }

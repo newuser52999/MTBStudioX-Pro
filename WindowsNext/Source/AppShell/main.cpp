@@ -2336,6 +2336,38 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     CheckDlgButton(w,142,BST_UNCHECKED);
     SendMessageW(w,WM_COMMAND,MAKEWPARAM(142,BN_CLICKED),reinterpret_cast<LPARAM>(GetDlgItem(w,142)));
     ok=ok&&!fighting_preview_active;break;
+   // A small stage built through the editor's own fields and buttons, in a
+   // new project that is never saved (no project file, so nothing is written).
+   case Step::CreateProject:
+    SendMessageW(sim_make_engine_control,CB_SETCURSEL,static_cast<int>(mtb::sim_make::EngineId::Platformer),0);
+    if(project_name_control)SetWindowTextW(project_name_control,L"Self-test stage");
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(159,BN_CLICKED),0);
+    ok=hybrid_project_session.open()&&active_project_file.empty()&&hybrid_project_session.stage_objects().objects().empty();
+    break;
+   case Step::AddGround:
+    SendDlgItemMessageW(w,261,CB_SETCURSEL,static_cast<WPARAM>(mtb::stage::ObjectKind::Static),0);
+    SetDlgItemInt(w,262,0,TRUE);SetDlgItemInt(w,263,300,TRUE);SetDlgItemInt(w,264,700,FALSE);SetDlgItemInt(w,265,40,FALSE);
+    SetDlgItemTextW(w,273,L"");
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(266,BN_CLICKED),0);
+    ok=hybrid_project_session.stage_objects().objects().size()==1;
+    break;
+   case Step::AddStartPoint:
+    SetDlgItemInt(w,262,20,TRUE);SetDlgItemInt(w,263,252,TRUE);
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(268,BN_CLICKED),0);
+    ok=hybrid_project_session.stage_checkpoints().size()==1&&hybrid_project_session.stage_checkpoints().active_id()!=0;
+    break;
+   case Step::UndoRedo:
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(293,BN_CLICKED),0);
+    ok=hybrid_project_session.stage_checkpoints().size()==0&&hybrid_project_session.stage_objects().objects().size()==1;
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(294,BN_CLICKED),0);
+    ok=ok&&hybrid_project_session.stage_checkpoints().size()==1;
+    break;
+   case Step::PlayProjectStage:{
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(260,BN_CLICKED),0);
+    const auto& points=mtb::app::stage_play_window::game.checkpoints();
+    ok=mtb::app::stage_play_window::window_handle&&points.size()==1&&points.front().x==20;  // ours, not the test level
+    break;}
+   case Step::CloseProjectStage:ok=close_window(mtb::app::stage_play_window::window_handle);break;
    case Step::CloseMainWindow:
     KillTimer(w,90);
     window_self_test_runner.record(true);
