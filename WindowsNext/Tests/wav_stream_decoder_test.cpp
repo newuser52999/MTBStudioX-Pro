@@ -80,6 +80,13 @@ int main(){
  if(ring.pop_frame(left,right)!=StreamRead::Frame||left!=1||right!=-1)return fail(20);
  if(single.pump(ring)!=0||!ring.finished()||ring.available_frames())return fail(21);
  single.close();
+ auto extended=bytes;
+ extended[4]=76;extended[16]=40;extended[20]=0xfe;extended[21]=0xff;
+ const std::uint8_t extension[]={22,0,16,0,3,0,0,0,1,0,0,0,0,0,0x10,0,0x80,0,0,0xaa,0,0x38,0x9b,0x71};
+ extended.insert(extended.begin()+36,extension,extension+24);
+ if(!write_fixture(extended)||!decoder.open(path))return fail(22);
+ decoder.close();extended[59]^=1;
+ if(!write_fixture(extended)||decoder.open(path))return fail(23);
  std::error_code ec;std::filesystem::remove(path,ec);
  return 0;
 }
