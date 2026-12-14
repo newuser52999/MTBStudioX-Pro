@@ -974,3 +974,8 @@ full suite still need verification after GitHub Actions billing is restored.
   sanitizers with the other crash and self-test tests; main.cpp MinGW syntax
   check passed. Windows: smoke 92/92 and fast build at f9f697d (launch, window
   self-test and clean shutdown all passed with the start-up prune in place).
+- [ ] Published builds pass the scripted run (Claude, CI): the full-regression
+  workflow now runs `--window-self-test` on the very executable it then
+  publishes (after the full suite, before the upload jobs), so a build on
+  Hugging Face and MEGA has itself opened every window, built, saved,
+  reopened and recovered a stage, and shut down cleanly.

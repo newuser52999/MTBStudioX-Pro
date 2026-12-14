@@ -87,6 +87,29 @@ jobs:
         run: |
           ctest --test-dir build-next -C Release --output-on-failure --output-junit "${{ github.workspace }}/ctest-results.xml" 2>&1 | Tee-Object -FilePath ctest-log.txt
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # The executable that will be published goes through the same scripted
+      # run and crash check as the fast build, so the download itself was
+      # exercised, not only a twin built elsewhere.
+      # Opens and closes every separate window (platformer play, Survival
+      # Horror play, character builder), then the main window; exit code 0
+      # only if each step worked, and no crash report may appear.
+      - name: Open and close every window (--window-self-test)
+        shell: pwsh
+        run: |
+          $exe = Join-Path $PWD 'build-next/Release/MTBStudioX Pro.exe'
+          $log = Join-Path $env:TEMP 'MTBStudioX-window-self-test.txt'
+          Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
+          $app = Start-Process -FilePath $exe -ArgumentList '--window-self-test' -PassThru
+          $null = $app.Handle
+          if (-not $app.WaitForExit(60000)) { Stop-Process -Id $app.Id -Force; throw 'The window self-test did not finish within 60 seconds.' }
+          $app.WaitForExit()
+          if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log | Write-Host } else { Write-Host 'No self-test log was written.' }
+          $crashes = Join-Path $env:LOCALAPPDATA 'MTBStudioX Pro\crashes'
+          $new = if (Test-Path -LiteralPath $crashes) { Get-ChildItem -LiteralPath $crashes -Filter '*.txt' | Where-Object { $_.LastWriteTime -ge $app.StartTime } } else { @() }
+          foreach ($file in $new) { Get-Content -LiteralPath $file.FullName | Write-Host }
+          Write-Host "Exit code: '$($app.ExitCode)'"
+          if ($app.ExitCode -ne 0) { throw "The window self-test exited with code $($app.ExitCode)." }
+          if ($new) { throw 'A crash report was written during the window self-test.' }
       - uses: actions/upload-artifact@v4
         with:
           name: MTBStudioX-Pro-WindowsNext-x64
