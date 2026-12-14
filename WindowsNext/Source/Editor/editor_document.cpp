@@ -302,6 +302,7 @@ bool EditorDocument::create(const NewProjectSpec& spec){
   return fail(tr("The project could not be created: %1").arg(reason));
  }
  undo_.clear();undo_.setClean();dirty_=false;
+ session_.media_timeline().bind_audio_root(to_path(folder()));
  Q_EMIT opened();Q_EMIT changed();
  Q_EMIT message(detail.isEmpty()?tr("Created %1").arg(file):tr("Created %1 (%2)").arg(file,detail));
  return true;
@@ -383,7 +384,7 @@ bool EditorDocument::save(){
 bool EditorDocument::save_as(const QString& file){
  const QString previous=path_;
  path_=QFileInfo(file).absoluteFilePath();
- if(save())return true;
+ if(save()){session_.media_timeline().bind_audio_root(to_path(folder()));return true;}
  path_=previous;return false;
 }
 
@@ -424,6 +425,7 @@ bool EditorDocument::open(const QString& file,bool prefer_newer_autosave){
  }
  undo_.clear();
  dirty_=loaded_from!=absolute;  // recovered content still needs a manual save
+ session_.media_timeline().bind_audio_root(to_path(folder()));
  Q_EMIT opened();Q_EMIT changed();
  Q_EMIT message(loaded_from==absolute?tr("Opened %1").arg(absolute):tr("Recovered %1 from %2. Save to keep it.").arg(QFileInfo(absolute).fileName(),QFileInfo(loaded_from).fileName()));
  return true;

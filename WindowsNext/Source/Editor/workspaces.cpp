@@ -3,6 +3,7 @@
 #include "prompt_interpreter.hpp"
 #include "glb_mesh.hpp"
 #include "zip_writer.hpp"
+#include "timeline_player.hpp"
 #include <QDate>
 #include <QProgressBar>
 #include <QTabWidget>
@@ -737,11 +738,12 @@ public:
 
 // ======================================================= Movie Studio
 class MovieWorkspace final : public Workspace {
- TimelineView* timeline_;QLineEdit* text_;QDoubleSpinBox* duration_;QComboBox* asset_;QLabel* subtitle_;QPushButton* play_;QTimer timer_;
+ TimelineView* timeline_;QLineEdit* text_;QDoubleSpinBox* duration_;QComboBox* asset_;QLabel* subtitle_;QPushButton* play_;QLabel* playback_;
+ TimelinePlayer player_;
  static QStringList tracks(){return {QObject::tr("Video"),QObject::tr("Audio"),QObject::tr("Image"),QObject::tr("Subtitles")};}
  std::uint64_t next_clip_id()const{std::uint64_t id=0;for(const auto& c:doc_->session().media_timeline().clips())id=std::max(id,c.id);return id+1;}
 public:
- MovieWorkspace(EditorDocument* doc,QWidget* parent):Workspace(doc,Studio::Movie,parent){
+ MovieWorkspace(EditorDocument* doc,QWidget* parent):Workspace(doc,Studio::Movie,parent),player_(doc){
   auto* layout=new QVBoxLayout(this);
   layout->addWidget(heading(tr("Movie Studio"),this));
   subtitle_=new QLabel;subtitle_->setObjectName("SubtitlePreview");subtitle_->setAlignment(Qt::AlignCenter);subtitle_->setMinimumHeight(140);
@@ -759,18 +761,28 @@ public:
    const auto id=timeline_->selected();if(!id)return;
    doc_->apply(tr("Remove clip"),[&]{return doc_->session().remove_media_clip(id);});
   }));
-  play_=button(tr("Play"),this,[this]{if(timer_.isActive()){timer_.stop();play_->setText(tr("Play"));}else{timer_.start();play_->setText(tr("Stop"));}});
+  play_=button(tr("Play"),this,[this]{
+   if(player_.playing()){player_.pause();play_->setText(tr("Play"));}
+   else if(player_.play(timeline_->playhead()))play_->setText(tr("Pause"));
+  });
   bar->addWidget(play_);
+  bar->addWidget(button(tr("Stop"),this,[this]{player_.stop();play_->setText(tr("Play"));timeline_->set_playhead(0);show_subtitle();}));
   layout->addLayout(bar);
+  playback_=new QLabel(tr("Playback uses Core's timeline clock and mixer; audio clips (WAV, FLAC, Ogg) play through Windows' default output."));
+  playback_->setObjectName("Muted");
+  layout->addWidget(playback_);
   timeline_=new TimelineView;layout->addWidget(timeline_,1);
-  timer_.setInterval(40);
-  connect(&timer_,&QTimer::timeout,this,[this]{timeline_->set_playhead(timeline_->playhead()+0.04);show_subtitle();});
+  connect(&player_,&TimelinePlayer::position_changed,this,[this](double t){timeline_->set_playhead(t);show_subtitle();});
+  connect(&player_,&TimelinePlayer::finished,this,[this]{play_->setText(tr("Play"));});
+  connect(&player_,&TimelinePlayer::status,playback_,&QLabel::setText);
+  // Editing the timeline while it plays: stop, so voices never outlive their clips.
+  connect(doc_,&EditorDocument::changed,this,[this]{if(player_.playing()){player_.stop();play_->setText(tr("Play"));}});
   connect(timeline_,&TimelineView::playhead_moved,this,[this]{show_subtitle();});
   connect(timeline_,&TimelineView::item_moved,this,[this](std::uint64_t id,double start){
    doc_->apply(tr("Move clip"),[&]{return doc_->session().move_media_clip(id,std::uint64_t(std::llround(start*1000)));});
   });
  }
- void hideEvent(QHideEvent* e)override{timer_.stop();play_->setText(tr("Play"));Workspace::hideEvent(e);}
+ void hideEvent(QHideEvent* e)override{player_.pause();play_->setText(tr("Play"));Workspace::hideEvent(e);}
  bool add_subtitle(const QString& text,double start,double duration){
   if(text.trimmed().isEmpty())return false;
   sim_make::MediaTimelineClip c;
@@ -825,8 +837,42 @@ public:
   timeline_->set_selected(next_clip_id()-1);timeline_->set_playhead(1);
   const bool split_ok=split();
   const auto clips=doc_->session().media_timeline().clips().size();
-  log+=QStringLiteral("Movie: subtitle %1, split %2, %3 clips\n").arg(added?"ok":"FAILED").arg(split_ok?"ok":"FAILED").arg(clips);
-  return added&&split_ok&&clips>=2;
+  // Audio: a generated 1 s, 440 Hz WAV plays from the timeline through
+  // Core's clock, sync and mixer (to the device if there is one).
+  QDir().mkpath(tmp_dir());
+  const QString wav=QDir(tmp_dir()).absoluteFilePath("tone_440.wav");
+  {
+   const int rate=48000,frames=rate;
+   QByteArray pcm;pcm.reserve(frames*2);
+   for(int i=0;i<frames;++i){const qint16 v=qint16(12000*std::sin(2*3.14159265358979*440*i/rate));pcm.append(char(v&0xFF));pcm.append(char((v>>8)&0xFF));}
+   QByteArray h;
+   auto u32=[&](quint32 v){for(int k=0;k<4;++k)h.append(char((v>>(8*k))&0xFF));};
+   auto u16=[&](quint16 v){h.append(char(v&0xFF));h.append(char(v>>8));};
+   h.append("RIFF");u32(36+pcm.size());h.append("WAVEfmt ");u32(16);u16(1);u16(1);u32(rate);u32(rate*2);u16(2);u16(16);h.append("data");u32(pcm.size());
+   QFile f(wav);f.open(QIODevice::WriteOnly);f.write(h+pcm);
+  }
+  std::uint64_t audio_id=0;
+  bool audio_ok=doc_->import_asset(wav,AssetKind::Audio,&audio_id);
+  refresh();
+  if(audio_ok){
+   asset_->setCurrentIndex(asset_->findData(QVariant::fromValue<qulonglong>(audio_id)));
+   timeline_->set_playhead(0);duration_->setValue(1);
+   audio_ok=add_asset_clip();
+  }
+  bool played=false;double reached=0;float peak=-1;std::size_t streams=0;
+  if(audio_ok&&player_.play(0)){
+   QElapsedTimer t;t.start();
+   while(t.elapsed()<400){QApplication::processEvents(QEventLoop::AllEvents,10);QThread::msleep(5);
+    if(!player_.output_running()&&peak<=0.01f)peak=std::max(peak,player_.offline_peak(480));}
+   reached=player_.position_s();streams=player_.streams();
+   player_.stop();
+   played=reached>=0.2&&player_.audio_ok()&&(player_.output_running()||peak>0.01f);
+  }
+  log+=QStringLiteral("Movie: subtitle %1, split %2, %3 clips; audio clip %4, played to %5 s, %6 stream(s), output %7%8\n")
+   .arg(added?"ok":"FAILED").arg(split_ok?"ok":"FAILED").arg(clips).arg(audio_ok?"ok":"FAILED").arg(reached,0,'f',2).arg(streams)
+   .arg(player_.output_running()?player_.output_name():QStringLiteral("none (%1)").arg(player_.output_name()))
+   .arg(player_.output_running()?QString():QStringLiteral(", offline mix peak %1").arg(peak,0,'f',3));
+  return added&&split_ok&&clips>=2&&audio_ok&&played;
  }
 };
 
