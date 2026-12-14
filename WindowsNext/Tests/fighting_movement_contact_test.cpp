@@ -70,5 +70,10 @@ int main(){
  p={{{300,0,40,100},{260,0,40,100}}};
  if(!move_fighters(p,pads(-1,1),640,180,0.1)||p[0].x!=300||p[1].x!=260)return 25;
  if(!move_fighters(p,pads(1,1),640,100,0.1)||!near(p[0].x,310)||!near(p[1].x,270))return 26;
+ // 16. Stopping at contact must not overlap by one rounding step. Before, the
+ //     gap was checked as a difference (57.66-17.66 >= 40) while
+ //     Bounds::intersects adds (17.66+40 > 57.66), so the fighters overlapped.
+ p={{{17.6,0,40,100},{17.6+40.06,0,40,100}}};
+ if(!move_fighters(p,pads(1,0),640,180,0.01)||p[0].intersects(p[1])||p[0].x<17.6||p[1].x!=17.6+40.06)return 27;
  return 0;
 }

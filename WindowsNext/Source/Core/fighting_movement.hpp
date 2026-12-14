@@ -26,18 +26,22 @@ inline bool move_fighters(std::array<mtb::scene2d::Bounds,2>& p,const std::array
  const unsigned l=cur[0]<cur[1]?0:1,r=1-l;
  const bool stacked=p[l].y<p[r].y+p[r].height&&p[r].y<p[l].y+p[l].height&&p[l].height>0&&p[r].height>0;
  const double need=stacked?p[l].width:0; // gap from the left fighter's x to the right fighter's x
+ // Overlap is tested as x+width>other.x, the same sum Bounds::intersects uses:
+ // a difference of exactly `need` can still overlap by one rounding step.
+ // With need=0 (one fighter in the air) it stops them passing each other.
+ auto overlaps=[need](double left,double right){return left+need>right;};
  double nl=want[l],nr=want[r];
- if(cur[r]-cur[l]<need){
+ if(overlaps(cur[l],cur[r])){
   // Already overlapping (an old position): only moves apart are allowed.
   nl=std::min(nl,cur[l]);nr=std::max(nr,cur[r]);
- }else if(nr-nl<need){
+ }else if(overlaps(nl,nr)){
   // Both moves together close too far: shrink the inward parts until they touch.
   const double in_l=std::max(0.0,nl-cur[l]),in_r=std::max(0.0,cur[r]-nr);
   const double deficit=need-(nr-nl),inward=in_l+in_r;
   const double keep=inward>0?std::clamp((inward-deficit)/inward,0.0,1.0):0;
   if(in_l>0)nl=cur[l]+in_l*keep;
   if(in_r>0)nr=cur[r]-in_r*keep;
-  if(nr-nl<need){ // rounding: put the inward movers back where they were
+  if(overlaps(nl,nr)){ // rounding: put the inward movers back where they were
    if(in_l>0)nl=cur[l];
    if(in_r>0)nr=cur[r];
   }
