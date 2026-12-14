@@ -1,5 +1,6 @@
 #pragma once
 #include "hybrid_project_session.hpp"
+#include "utf8_path.hpp"
 #include "stage_state.hpp"
 #include <iomanip>
 #include <sstream>
@@ -59,7 +60,7 @@ inline bool save_project(std::ostream& out,const HybridProjectSession& session) 
  const auto& stage=session.stage_config();
  if(!mtb::stage::valid_config(stage))return false;
  out<<std::setprecision(17)<<stage.camera_x<<' '<<stage.camera_y<<' '<<stage.zoom<<'\n';
- for(const auto& layer:stage.layers){const auto path=std::filesystem::path(layer.path).u8string();out<<std::quoted(path)<<' '<<layer.depth<<' '<<layer.x<<' '<<layer.y<<' '<<layer.visible<<'\n';}
+ for(const auto& layer:stage.layers){const auto path=mtb::path_utf8(std::filesystem::path(layer.path));out<<std::quoted(path)<<' '<<layer.depth<<' '<<layer.x<<' '<<layer.y<<' '<<layer.visible<<'\n';}
  const auto& skeletons=session.character_skeletons();if(skeletons.size()>10000)return false;
  out<<skeletons.size()<<'\n';
  for(const auto& entry:skeletons){const auto& bones=entry.second.bones();if(!entry.first||bones.empty()||bones.size()>1024)return false;out<<entry.first<<' '<<bones.size()<<'\n';
@@ -163,7 +164,7 @@ inline bool load_project(std::istream& in,HybridProjectSession& destination) {
   if(!(in>>stage.camera_x>>stage.camera_y>>stage.zoom))return false;
   for(auto& layer:stage.layers){std::string path;int visible=0;
    if(!(in>>std::quoted(path)>>layer.depth>>layer.x>>layer.y>>visible)||(visible!=0&&visible!=1))return false;
-   try{layer.path=std::filesystem::u8path(path).wstring();}catch(...){return false;}
+   try{layer.path=mtb::utf8_path(path).wstring();}catch(...){return false;}
    layer.visible=visible!=0;
   }
   if(!candidate.restore_stage_config(stage))return false;

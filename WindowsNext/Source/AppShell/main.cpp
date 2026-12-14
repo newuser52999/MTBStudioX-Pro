@@ -1,4 +1,5 @@
 #include <windows.h>
+#include "../Core/utf8_path.hpp"
 #include <shellapi.h>
 #include <dbghelp.h>
 #include <cstdlib>
@@ -423,7 +424,7 @@ static bool restore_project_image_preview(){
   if(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory)))){
    for(const auto& asset:hybrid_project_session.assets().records()){
     if(asset.state!=mtb::sim_make::AssetState::Imported||asset.kind!=mtb::sim_make::AssetKind::Background)continue;
-    const auto path=active_project_file.parent_path()/std::filesystem::u8path(asset.relative_source);
+    const auto path=active_project_file.parent_path()/mtb::utf8_path(asset.relative_source);
     auto ext=path.extension().wstring();
     std::transform(ext.begin(),ext.end(),ext.begin(),[](wchar_t c){return c>=L'A'&&c<=L'Z'?c+32:c;});
     if(ext!=L".png"&&ext!=L".jpg"&&ext!=L".jpeg"&&ext!=L".bmp"&&ext!=L".tif"&&ext!=L".tiff")continue;
@@ -767,7 +768,7 @@ static void refresh_calibration(HWND w){
 static bool load_timeline_clip(std::uint64_t id,mtb::audio::DecodedWav& decoded){
  const auto* asset=hybrid_project_session.assets().find(id);
  if(!asset||asset->kind!=mtb::sim_make::AssetKind::Audio||asset->state!=mtb::sim_make::AssetState::Imported||active_project_file.empty())return false;
- std::ifstream in(active_project_file.parent_path()/std::filesystem::u8path(asset->relative_source),std::ios::binary|std::ios::ate);
+ std::ifstream in(active_project_file.parent_path()/mtb::utf8_path(asset->relative_source),std::ios::binary|std::ios::ate);
  if(!in)return false;
  const auto length=in.tellg();
  if(length<12||length>static_cast<std::streamoff>(128ull*1024ull*1024ull))return false;
@@ -785,7 +786,7 @@ struct AppMediaSource final:mtb::app::WindowsTimelineMediaSource {
  bool load_image(std::uint64_t asset_id,mtb::RgbaImage& image)override{
   const auto* asset=hybrid_project_session.assets().find(asset_id);
   if(!asset||asset->state!=mtb::sim_make::AssetState::Imported||asset->kind==mtb::sim_make::AssetKind::Audio||active_project_file.empty())return false;
-  const auto path=active_project_file.parent_path()/std::filesystem::u8path(asset->relative_source);
+  const auto path=active_project_file.parent_path()/mtb::utf8_path(asset->relative_source);
   MEMORYSTATUSEX memory{};memory.dwLength=sizeof(memory);
   if(!GlobalMemoryStatusEx(&memory))return false;
   const auto hr=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
@@ -1500,7 +1501,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    const auto id=SendMessageW(list,LB_GETITEMDATA,index,0);
    const auto* asset=id==LB_ERR?nullptr:hybrid_project_session.assets().find(static_cast<std::uint64_t>(id));
    if(asset&&asset->state==mtb::sim_make::AssetState::Imported&&asset->kind!=mtb::sim_make::AssetKind::Audio&&!active_project_file.empty()){
-    const auto path=active_project_file.parent_path()/std::filesystem::u8path(asset->relative_source);
+    const auto path=active_project_file.parent_path()/mtb::utf8_path(asset->relative_source);
     MEMORYSTATUSEX memory{};memory.dwLength=sizeof(memory);mtb::RgbaImage decoded;
     const auto hr=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
     if((SUCCEEDED(hr)||hr==RPC_E_CHANGED_MODE)&&GlobalMemoryStatusEx(&memory)){
@@ -1520,7 +1521,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   const auto id=SendMessageW(list,LB_GETITEMDATA,index,0);if(id==LB_ERR)return 0;
   const auto* asset=hybrid_project_session.assets().find(static_cast<std::uint64_t>(id));
   if(!asset||asset->state!=mtb::sim_make::AssetState::Imported)return 0;
-  const auto path=active_project_file.parent_path()/std::filesystem::u8path(asset->relative_source);
+  const auto path=active_project_file.parent_path()/mtb::utf8_path(asset->relative_source);
   if(asset->kind==mtb::sim_make::AssetKind::Audio){
    std::ifstream in(path,std::ios::binary|std::ios::ate);if(!in){SetDlgItemTextW(w,235,L"Audio asset file not found.");return 0;}
    const auto length=in.tellg();if(length<12||length>static_cast<std::streamoff>(128ull*1024ull*1024ull)){SetDlgItemTextW(w,235,L"Audio asset size invalid.");return 0;}
@@ -2932,7 +2933,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    if(mtb::audio::project_wav(*asset)){
     // A WAV's length is in its header; a long recording is never decoded here.
     mtb::audio::WavStreamDecoder header;
-    if(!header.open(active_project_file.parent_path()/std::filesystem::u8path(asset->relative_source))||
+    if(!header.open(active_project_file.parent_path()/mtb::utf8_path(asset->relative_source))||
        !header.duration_ms()||header.channels()>2){
      SetDlgItemTextW(w,235,L"That WAV could not be read. Use mono or stereo PCM or float.");return 0;
     }

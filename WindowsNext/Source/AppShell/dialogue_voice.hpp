@@ -5,6 +5,7 @@
 // failed step leaves no file, no asset and no link behind. Free of
 // <windows.h> so it can be tested anywhere.
 #include "../Core/hybrid_project_session.hpp"
+#include "../Core/utf8_path.hpp"
 #include "../Core/audio_asset_importer.hpp"
 #include <cstdint>
 #include <cstdio>
@@ -38,7 +39,7 @@ inline bool keep(sim_make::HybridProjectSession& session,const std::filesystem::
  std::uint64_t id=1;
  while(session.assets().find(id))++id;
  const std::string relative="Assets/voice_line_"+std::to_string(cue_id)+"_"+std::to_string(id)+".wav";
- const fs::path destination=project_file.parent_path()/fs::u8path(relative);
+ const fs::path destination=project_file.parent_path()/mtb::utf8_path(relative);
  std::error_code ec;
  if(fs::exists(destination,ec)){why=L"A voice file with that name already exists; nothing was replaced.";return false;}
  fs::create_directories(destination.parent_path(),ec);

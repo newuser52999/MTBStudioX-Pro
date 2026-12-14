@@ -1,5 +1,6 @@
 #pragma once
 #include "project_wav_name.hpp"
+#include "utf8_path.hpp"
 #include <algorithm>
 #include <filesystem>
 #include <memory>
@@ -74,7 +75,7 @@ public:
  std::filesystem::path wav_path(std::uint64_t id)const{
   const auto source=audio_source(id);
   if(audio_root_.empty()||!source||!source->wav)return {};
-  return audio_root_/std::filesystem::u8path(source->relative_source);
+  return audio_root_/mtb::utf8_path(source->relative_source);
  }
  const std::vector<MediaTimelineClip>& clips()const{return clips_;}
  std::size_t size()const{return clips_.size();}

@@ -1,5 +1,6 @@
 #pragma once
 #include <filesystem>
+#include "utf8_path.hpp"
 #include <fstream>
 #include <vector>
 #include <cstdint>
@@ -16,7 +17,7 @@ inline bool write_stage_zip(const std::filesystem::path& directory,std::ostream&
  if(!fs::is_directory(directory))return false;
  for(const auto& f:fs::recursive_directory_iterator(directory)){
  if(f.is_symlink())return false;if(!f.is_regular_file())continue;
- auto name=f.path().lexically_relative(directory).generic_u8string();
+ auto name=mtb::path_generic_utf8(f.path().lexically_relative(directory));
  auto size=f.file_size();if(name.empty()||name.size()>65535||size>0xffffffffull||entries.size()>=65535||pos+30+name.size()+size>0xffffffffull)return false;
  std::ifstream in(f.path(),std::ios::binary);if(!in)return false;
  uint32_t crc=0xffffffffu;char buffer[65536];uint64_t count=0;

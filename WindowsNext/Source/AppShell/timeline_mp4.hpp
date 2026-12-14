@@ -1,5 +1,6 @@
 #pragma once
 #include "../Core/hybrid_project_session.hpp"
+#include "../Core/utf8_path.hpp"
 #include "../Core/windows_video_reader.hpp"
 #include <fstream>
 #include <cstdio>
@@ -15,7 +16,7 @@ inline std::filesystem::path timeline_mp4_path(const sim_make::AssetRecord& asse
  const auto& name=asset.relative_source;
  if(name.rfind("MTB-Video-",0)!=0||name.find_first_of("/\\:")!=std::string::npos||
     name.find('\0')!=std::string::npos||name.size()<14||name.substr(name.size()-4)!=".mp4")return {};
- auto path=project.parent_path()/fs::u8path(name);
+ auto path=project.parent_path()/mtb::utf8_path(name);
  std::error_code ec;
  if(!fs::is_regular_file(fs::symlink_status(path,ec))||ec)return {};
  return path;

@@ -2,6 +2,7 @@
 // file, asset record and link, all or nothing, and it survives save and load.
 #ifdef _WIN32
 #include "../Source/AppShell/dialogue_voice.hpp"
+#include "../Source/Core/utf8_path.hpp"
 #include "../Source/Core/hybrid_engine.hpp"
 #include <cassert>
 #include <cmath>
@@ -46,7 +47,7 @@ int main(){
   const auto* record=session.assets().find(asset);
   assert(record&&record->kind==sim_make::AssetKind::Audio&&record->state==sim_make::AssetState::Imported);
   assert(record->relative_source.rfind("Assets/voice_line_1_",0)==0);
-  assert(fs::file_size(folder/fs::u8path(record->relative_source))==speech.size());
+  assert(fs::file_size(folder/mtb::utf8_path(record->relative_source))==speech.size());
   assert(record->content_hash==app::dialogue_voice::fnv1a64_text(speech));
   assert(session.dialogue().find(1)->voice_asset_id==asset);
   // Speaking again adds a new take and relinks; the old file stays.
