@@ -910,9 +910,13 @@ full suite still need verification after GitHub Actions billing is restored.
   main.cpp MinGW syntax check passed; layout 190 controls, 0 problems.
   Windows: fast build [49202710596](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49202710596)
   at 67500ab, all 7 steps ok, exit code 0, no crash report.
-- [ ] Long file paths (Claude, packaging): new
+- [x] Long file paths (Claude, packaging): new
   `Source/AppShell/app.manifest` (long-path awareness only; no DPI or visual
   style changes) is merged into the EXE by the MSVC linker, so project and
   asset paths over 260 characters work where Windows' LongPathsEnabled is on.
   The full-regression workflow extracts the embedded manifest with mt.exe and
-  requires `longPathAware` true.
+  requires `longPathAware` true. Verified in run
+  [49204015173](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49204015173)
+  at 622523f (manifest check passed, full suite 187/187, app launched,
+  window self-test and clean shutdown passed in the fast build); published
+  as `v2026.12.14.108-622523f` with `docs/HARDWARE_CHECKS.md`.
