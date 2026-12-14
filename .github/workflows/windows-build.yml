@@ -161,8 +161,8 @@ jobs:
           Copyright 2026 MTBSTUDIOX. All rights reserved.
           README
           sed -i 's/^          //' artifact/app/README.txt
-          (cd artifact/app && zip -q -9 "../../$out/MTBStudioX-Pro-WindowsNext-x64.zip" "MTBStudioX Pro.exe" resize_rgba.cso README.txt)
-          (cd artifact/symbols && zip -q -9 "../../$out/MTBStudioX-Pro-symbols.zip" "MTBStudioX Pro.pdb")
+          (cd artifact/app && zip -q -9 "../../$out/MTBStudioX-Pro-$version-x64.zip" "MTBStudioX Pro.exe" resize_rgba.cso README.txt)
+          (cd artifact/symbols && zip -q -9 "../../$out/MTBStudioX-Pro-$version-symbols.zip" "MTBStudioX Pro.pdb")
           git archive --format=zip -9 -o "$out/source.zip" "$GITHUB_SHA"
           cp artifact/tests/ctest-results.xml artifact/tests/ctest-log.txt "$out/"
           cp BUILD_CHECKLIST.md PARALLEL_WORK.md "$out/docs/"
@@ -191,7 +191,9 @@ jobs:
               with open(p, "rb") as f:
                   for chunk in iter(lambda: f.read(1 << 20), b""): h.update(chunk)
               return h.hexdigest()
-          files = ["MTBStudioX-Pro-WindowsNext-x64.zip", "MTBStudioX-Pro-symbols.zip", "source.zip", "ctest-results.xml", "ctest-log.txt", "CHANGES.txt"]
+          app_zip = f"MTBStudioX-Pro-{os.environ['BUILD_VERSION']}-x64.zip"
+          symbols_zip = f"MTBStudioX-Pro-{os.environ['BUILD_VERSION']}-symbols.zip"
+          files = [app_zip, symbols_zip, "source.zip", "ctest-results.xml", "ctest-log.txt", "CHANGES.txt"]
           since = os.environ.get("CHANGES_SINCE", "")
           changes = open(os.path.join(out, "CHANGES.txt")).read().strip()
           heading = f"Changes since {since}" if since else "Recent changes (no earlier published build to compare)"
@@ -207,10 +209,10 @@ jobs:
           - Built and tested: {datetime.datetime.now(datetime.timezone.utc):%Y-%m-%d %H:%M} UTC on GitHub's windows-latest runner ([run]({run}))
           - Full regression suite: {tests - failures - skipped} passed, {failures} failed, {skipped} skipped, of {tests}
 
-          Published only because every test passed. Extract the ZIP and keep
+          Published only because every test passed. Download `{app_zip}`, extract it and keep
           `resize_rgba.cso` beside `MTBStudioX Pro.exe`. The Visual C++ runtime
           is linked in, so nothing else needs installing.
-          `MTBStudioX-Pro-symbols.zip` holds the PDB for reading crash dumps
+          `{symbols_zip}` holds the PDB for reading crash dumps
           (`%LOCALAPPDATA%\\MTBStudioX Pro\\crashes`) from this exact build.
           Hardware checks (speakers, file pickers, pads, video drift) are listed
           in `docs/BUILD_CHECKLIST.md` and are not covered by this run.

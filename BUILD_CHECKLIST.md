@@ -835,3 +835,7 @@ full suite still need verification after GitHub Actions billing is restored.
   test-registration check, GUI launch (from a non-English folder) and crash
   self-test. GitHub uses the workflow file of the pushed branch, so this
   applies once `codex/windows-integrated` merges `claude-physics-development`.
+- [ ] Versioned download names (Claude, packaging): published files are now
+  `MTBStudioX-Pro-<version>-x64.zip` and `MTBStudioX-Pro-<version>-symbols.zip`,
+  so two downloads never share a name. Tools reading `latest/<branch>/`
+  should take the file names from `manifest.json` ("files"). Dry run passed.
