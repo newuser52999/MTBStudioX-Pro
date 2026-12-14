@@ -68,3 +68,41 @@ only if every step passed. `.github/workflows/windows-qt-editor.yml` runs it
 from the packaged portable folder (offscreen and on the real desktop), then
 builds the Inno Setup installer, installs it per-user, runs the self-test on
 the installed copy and uninstalls.
+
+## Verification record (2026-12-14, branch `claude-physics-development`)
+Qt 6.9.0 `win64_msvc2022_64` on GitHub `windows-latest`; locally also built
+and self-tested on Linux with Qt 6.4.2 (Core compiled against a throwaway
+WIC stub that is not in the repository).
+
+| Commit | Windows Qt editor run | Result |
+| --- | --- | --- |
+| 84efe0c editor, CI, installer | 49265440082 | pass (fast build 49265439720 pass) |
+| fc2e3c6 COM init, real voice in self-test, runtime `.mtbx` argument | superseded by the next push | runs cancelled |
+| a7bfc44 DX12 stage drawing | 49266500242 | **fail**: Qt `slots` macro broke Core `dx12_sprite_*.hpp`; smoke 49266500263 and fast build pass |
+| b8abea7 build with `QT_NO_KEYWORDS` | 49267731458 | pass |
+| 7ef5aa3 compact panels, startup time in report | 49268487777 | pass (smoke 49268487724, fast build 49268486985 pass) |
+| 8105e88 `--startup-check` timing | 49269457790 | pass |
+
+Measured on the runner: the self-test passes from the portable folder (offscreen
+and on the real desktop) and from the installed copy. On the desktop the DX12
+bridge draws 1 layer and 33 objects in about 2 ms of GPU time, and Voice Studio
+speaks a line with a built-in Windows voice into a 92 KB WAV. The first frame
+appears about 0.6 s after launch on a cold machine and about 0.13 s after that.
+The very first Qt launch on a fresh machine also builds the Windows font cache
+(about 3 s once). The portable folder is 32.9 MB with 20 files: Qt Core, Gui,
+Svg and Widgets as DLLs, the app-local VC runtime, both executables, the
+shader, the notices and the licence texts.
+
+Artifacts per run: `MTBStudioX-Pro-Editor-x64` (portable zip and per-user
+installer) and `editor-self-test-report` (reports and a screenshot of every
+workspace).
+
+## Coordination
+- Copilot: no Copilot GUI branch or ZIP exists in the repository. If one
+  appears, compare it with `Source/Editor/` before merging; this target stays
+  Claude-owned under PARALLEL_WORK.md.
+- Codex: the editor only reads Core through its public headers. New Core
+  generators can be offered in the Prompt Workspace by adding a
+  `handle_prompt` to the matching workspace; no Core changes are needed.
+- Not yet published to Hugging Face: the full-regression workflow publishes
+  only the native runtime. Adding the editor there needs the owner's approval.
