@@ -19,7 +19,7 @@ def checked_file(argument, suffix):
     folder the tool is run from, and under the size limit, is read."""
     base = os.path.realpath(os.getcwd())
     path = os.path.realpath(argument)
-    if os.path.commonpath([base, path]) != base:
+    if not path.startswith(base + os.sep):
         raise SystemExit(f"{argument}: run this tool from a folder that contains the file")
     if not path.lower().endswith(suffix) or not os.path.isfile(path):
         raise SystemExit(f"{argument}: expected an existing {suffix} file")
@@ -50,7 +50,11 @@ def map_symbol(line):
 def load_map(path):
     base = None
     symbols = []
-    with open(checked_file(path, ".map"), encoding="latin-1") as f:
+    base_dir = os.path.realpath(os.getcwd())
+    map_path = os.path.realpath(checked_file(path, ".map"))
+    if not map_path.startswith(base_dir + os.sep):
+        raise SystemExit("The map file must be inside the current folder")
+    with open(map_path, encoding="latin-1") as f:
         for line in f:
             m = re.search(r"Preferred load address is ([0-9a-fA-F]+)", line)
             if m:
@@ -79,7 +83,11 @@ def main(argv):
     if len(argv) != 3:
         print(__doc__.strip())
         return 2
-    with open(checked_file(argv[1], ".txt"), encoding="utf-8", errors="replace") as f:
+    base_dir = os.path.realpath(os.getcwd())
+    report_path = os.path.realpath(checked_file(argv[1], ".txt"))
+    if not report_path.startswith(base_dir + os.sep):
+        raise SystemExit("The crash report must be inside the current folder")
+    with open(report_path, encoding="utf-8", errors="replace") as f:
         report = f.read(MAX_BYTES)
     m = re.search(r"Location: ([^+\r\n]+)\+0x([0-9A-Fa-f]+)", report)
     if not m:
