@@ -2426,6 +2426,28 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
        hybrid_project_session.stage_objects().objects().front().visual.bounds.x==16&&
        hybrid_project_session.stage_checkpoints().size()==1;
     break;
+   // Autosave recovery: a checkpoint with the ground nudged to x=32, a later
+   // unsaved nudge to x=48, then Recover Autosave must bring back x=32.
+   case Step::RecoverAutosave:{
+    const auto& objects=hybrid_project_session.stage_objects();
+    if(objects.objects().size()!=1)break;
+    const auto ground=static_cast<LPARAM>(objects.objects().front().visual.id);
+    SetDlgItemInt(w,301,16,FALSE);
+    select_stage_item(w,ground);SendMessageW(w,WM_COMMAND,MAKEWPARAM(298,BN_CLICKED),0);
+    SendMessageW(w,WM_TIMER,4,0);                                    // the one-minute checkpoint, now
+    select_stage_item(w,ground);SendMessageW(w,WM_COMMAND,MAKEWPARAM(298,BN_CLICKED),0);
+    const bool moved=hybrid_project_session.stage_objects().objects().front().visual.bounds.x==48;
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(162,BN_CLICKED),0);
+    const auto& after=hybrid_project_session.stage_objects().objects();
+    ok=moved&&recovered_unsaved&&after.size()==1&&after.front().visual.bounds.x==32;
+    break;}
+   // Saving the recovered project clears the recovered state, so closing
+   // the window needs no question.
+   case Step::SaveRecovered:
+    save_without_dialog=window_self_test_folder()/L"Self-test stage.mtbx";
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(160,BN_CLICKED),0);
+    ok=!recovered_unsaved&&active_project_file==window_self_test_folder()/L"Self-test stage.mtbx";
+    break;
    case Step::CloseMainWindow:
     KillTimer(w,90);
     window_self_test_runner.record(true);
