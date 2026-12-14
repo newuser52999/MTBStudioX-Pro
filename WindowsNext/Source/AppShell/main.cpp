@@ -1,4 +1,5 @@
 #include <windows.h>
+#include <dbghelp.h>
 #include "../Core/persistence.hpp"
 #include "../Core/windows_hid_discovery.hpp"
 #include "../Core/windows_hid_input.hpp"
@@ -18,6 +19,7 @@
 #include "atomic_file.hpp"
 #include "autosave.hpp"
 #include "stage_play_window.hpp"
+#include "crash_report.hpp"
 #include "../Core/sprite_facing.hpp"
 #include "survival_play_window.hpp"
 #include "timeline_audio.hpp"
@@ -2786,12 +2788,54 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b) noexcept {
  }
 }
 
+// On a crash: a readable report (version, commit, exception, module+offset)
+// and a minidump, both in %LOCALAPPDATA%\MTBStudioX Pro\crashes (or the temp
+// folder), named alike. The old one-line temp log still gets a line, pointing
+// at the report.
 static LONG WINAPI mtb_startup_exception_filter(EXCEPTION_POINTERS* info) noexcept {
  try {
-  const DWORD code=(info&&info->ExceptionRecord)?info->ExceptionRecord->ExceptionCode:0;
-  const void* address=(info&&info->ExceptionRecord)?info->ExceptionRecord->ExceptionAddress:nullptr;
+  mtb::app::crash::Facts facts;
+  SYSTEMTIME now{};GetSystemTime(&now);
+  facts.year=now.wYear;facts.month=now.wMonth;facts.day=now.wDay;facts.hour=now.wHour;facts.minute=now.wMinute;facts.second=now.wSecond;
+  facts.thread_id=GetCurrentThreadId();
+  if(info&&info->ExceptionRecord){
+   const auto* record=info->ExceptionRecord;
+   facts.code=record->ExceptionCode;
+   facts.address=reinterpret_cast<std::uintptr_t>(record->ExceptionAddress);
+   if(record->ExceptionCode==EXCEPTION_ACCESS_VIOLATION&&record->NumberParameters>=2){
+    facts.access_kind=static_cast<int>(record->ExceptionInformation[0]);
+    facts.access_address=record->ExceptionInformation[1];
+   }
+  }
+  HMODULE module=nullptr;
+  if(facts.address&&GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                       reinterpret_cast<LPCWSTR>(facts.address),&module)&&module){
+   facts.module_base=reinterpret_cast<std::uintptr_t>(module);
+   wchar_t path[MAX_PATH]{};
+   if(GetModuleFileNameW(module,path,MAX_PATH)){
+    try{facts.module=std::filesystem::path(path).filename().string();}catch(...){facts.module="(module name not ASCII)";}
+   }
+  }
+  std::filesystem::path folder;
+  wchar_t local[MAX_PATH]{};
+  const DWORD length=GetEnvironmentVariableW(L"LOCALAPPDATA",local,MAX_PATH);
+  if(length&&length<MAX_PATH)folder=std::filesystem::path(local)/L"MTBStudioX Pro"/L"crashes";
+  else folder=std::filesystem::temp_directory_path()/L"MTBStudioX Pro crashes";
+  std::error_code error;std::filesystem::create_directories(folder,error);
+  const std::string stem=mtb::app::crash::file_stem(facts);
+  const auto text_path=folder/(stem+".txt");
+  const auto dump_path=folder/(stem+".dmp");
+  {std::ofstream text(text_path,std::ios::binary);text<<mtb::app::crash::report(facts);}
+  const HANDLE dump=CreateFileW(dump_path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
+  if(dump!=INVALID_HANDLE_VALUE){
+   MINIDUMP_EXCEPTION_INFORMATION exception{GetCurrentThreadId(),info,FALSE};
+   MiniDumpWriteDump(GetCurrentProcess(),GetCurrentProcessId(),dump,
+                     static_cast<MINIDUMP_TYPE>(MiniDumpNormal|MiniDumpWithThreadInfo|MiniDumpWithUnloadedModules),
+                     info?&exception:nullptr,nullptr,nullptr);
+   CloseHandle(dump);
+  }
   std::ofstream log(std::filesystem::temp_directory_path()/L"MTBStudioX-crash.txt",std::ios::app);
-  log<<"unhandled exception code=0x"<<std::hex<<code<<" address="<<address<<"\n";
+  log<<"unhandled exception code=0x"<<std::hex<<facts.code<<" report: "<<text_path.string()<<"\n";
  } catch(...) {}
  return EXCEPTION_EXECUTE_HANDLER;
 }

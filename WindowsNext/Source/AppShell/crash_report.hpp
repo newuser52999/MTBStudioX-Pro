@@ -1,0 +1,90 @@
+#pragma once
+// What MTBStudioX Pro writes when it crashes, kept free of <windows.h> so it
+// can be tested anywhere. main.cpp's exception filter gathers the facts (code,
+// faulting module and its load address) and writes this text beside a
+// minidump in %LOCALAPPDATA%\MTBStudioX Pro\crashes.
+#include <cstdint>
+#include <cstdio>
+#include <string>
+
+#ifndef MTB_BUILD_VERSION_TEXT
+#define MTB_BUILD_VERSION_TEXT "0.0.0.0"
+#endif
+#ifndef MTB_BUILD_COMMIT_TEXT
+#define MTB_BUILD_COMMIT_TEXT "development"
+#endif
+
+namespace mtb::app::crash {
+
+struct Facts {
+ std::uint32_t code=0;                 // EXCEPTION_RECORD::ExceptionCode
+ std::uint64_t address=0;              // where it happened
+ std::uint64_t module_base=0;          // 0 when the address is in no module
+ std::string module;                   // file name only, e.g. "MTBStudioX Pro.exe"
+ std::uint64_t access_address=0;       // for access violations: the address touched
+ int access_kind=-1;                   // 0 read, 1 write, 8 execute, -1 unknown
+ std::uint32_t thread_id=0;
+ // UTC time
+ int year=0,month=0,day=0,hour=0,minute=0,second=0;
+};
+
+inline const char* code_name(std::uint32_t code){
+ switch(code){
+  case 0xC0000005u:return "access violation";
+  case 0xC00000FDu:return "stack overflow";
+  case 0xC0000094u:return "integer divide by zero";
+  case 0xC000008Eu:return "floating-point divide by zero";
+  case 0xC000001Du:return "illegal instruction";
+  case 0xC0000409u:return "stack buffer overrun (fast fail)";
+  case 0xC0000374u:return "heap corruption";
+  case 0xE06D7363u:return "unhandled C++ exception";
+  case 0x80000003u:return "breakpoint";
+  default:return "unknown exception";
+ }
+}
+
+inline std::string hex(std::uint64_t value,int digits=0){
+ char text[32];
+ if(digits>0)std::snprintf(text,sizeof text,"0x%0*llX",digits,static_cast<unsigned long long>(value));
+ else std::snprintf(text,sizeof text,"0x%llX",static_cast<unsigned long long>(value));
+ return text;
+}
+
+// File name stem shared by the report and the dump, e.g.
+// "crash-20261214-014233-2026.12.14.99". Only characters safe in Windows
+// file names; anything else in the version becomes '_'.
+inline std::string file_stem(const Facts& f,const char* version=MTB_BUILD_VERSION_TEXT){
+ char time[32];
+ std::snprintf(time,sizeof time,"%04d%02d%02d-%02d%02d%02d",f.year,f.month,f.day,f.hour,f.minute,f.second);
+ std::string v=version?version:"";
+ for(char& c:v)if(!((c>='0'&&c<='9')||(c>='A'&&c<='Z')||(c>='a'&&c<='z')||c=='.'||c=='-'))c='_';
+ if(v.empty())v="unknown";
+ return "crash-"+std::string(time)+"-"+v;
+}
+
+// The text report. "module+offset" is what a developer looks up against the
+// PDB of the same build version.
+inline std::string report(const Facts& f,const char* version=MTB_BUILD_VERSION_TEXT,
+                          const char* commit=MTB_BUILD_COMMIT_TEXT){
+ std::string out="MTBStudioX Pro crash report\n";
+ out+="Version: "+std::string(version?version:"unknown")+"\n";
+ out+="Commit: "+std::string(commit?commit:"unknown")+"\n";
+ char time[48];
+ std::snprintf(time,sizeof time,"%04d-%02d-%02d %02d:%02d:%02d UTC",f.year,f.month,f.day,f.hour,f.minute,f.second);
+ out+="Time: "+std::string(time)+"\n";
+ out+="Exception: "+hex(f.code,8)+" ("+code_name(f.code)+")\n";
+ if(f.module_base&&f.address>=f.module_base&&!f.module.empty())
+  out+="Location: "+f.module+"+"+hex(f.address-f.module_base)+"\n";
+ else
+  out+="Location: "+hex(f.address,16)+" (not inside a loaded module)\n";
+ if(f.code==0xC0000005u&&f.access_kind>=0){
+  const char* kind=f.access_kind==0?"reading":f.access_kind==1?"writing":f.access_kind==8?"executing":"touching";
+  out+="Access: "+std::string(kind)+" "+hex(f.access_address,16)+"\n";
+ }
+ if(f.thread_id)out+="Thread: "+std::to_string(f.thread_id)+"\n";
+ out+="\nPlease send this file and the .dmp file with the same name to the\n";
+ out+="MTBStudioX Pro developers, with what you were doing when it closed.\n";
+ return out;
+}
+
+} // namespace mtb::app::crash
