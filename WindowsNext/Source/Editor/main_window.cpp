@@ -34,6 +34,7 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QScreen>
+#include <QWindow>
 #include <QShortcut>
 #include <QSettings>
 #include <QStackedWidget>
@@ -897,6 +898,13 @@ int MainWindow::run_self_test(const QString& folder){
    QApplication::processEvents();
   };
   fullscreen_action_->trigger();wait_for(true);
+  {
+   const QRect sg=screen()?screen()->geometry():QRect();
+   report+=QStringLiteral("  full screen detail: state 0x%1, handle visibility %2, window %3x%4+%5+%6, screen %7x%8, native %9\n")
+    .arg(int(windowState()),0,16).arg(windowHandle()?int(windowHandle()->visibility()):-1)
+    .arg(geometry().width()).arg(geometry().height()).arg(geometry().x()).arg(geometry().y())
+    .arg(sg.width()).arg(sg.height()).arg(QGuiApplication::platformName());
+  }
   const QString on=QStringLiteral("%1%2%3%4").arg(windowState().testFlag(Qt::WindowFullScreen)).arg(fullscreen_action_->isChecked())
    .arg(escape_->isEnabled()).arg(!window_buttons_->isHidden());
   set_fullscreen(false);wait_for(false);
