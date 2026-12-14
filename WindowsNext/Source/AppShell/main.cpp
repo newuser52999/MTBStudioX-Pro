@@ -1,4 +1,5 @@
 #include <windows.h>
+#include "../Core/cpp20_check.hpp"
 #include "../Core/utf8_path.hpp"
 #include <shellapi.h>
 #include <dbghelp.h>

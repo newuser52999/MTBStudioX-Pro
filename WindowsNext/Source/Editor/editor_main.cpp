@@ -4,6 +4,7 @@
 //   MTBStudioX Editor.exe [project.mtbx]
 //   MTBStudioX Editor.exe --self-test <folder>   (CI: headless end-to-end check)
 #include "main_window.hpp"
+#include "../Core/cpp20_check.hpp"
 #include "build_stamp.hpp"
 #include <QApplication>
 #include <QCommandLineParser>
