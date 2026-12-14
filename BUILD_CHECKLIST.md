@@ -685,7 +685,7 @@ full suite still need verification after GitHub Actions billing is restored.
 
 ## Hugging Face distribution
 
-- [ ] Verified builds go to the dataset
+- [x] Verified builds go to the dataset
   [mtbstudio1/studio](https://huggingface.co/datasets/mtbstudio1/studio).
   `.github/workflows/windows-build.yml` (full regression, run by hand) now has
   a `publish-huggingface` job. It runs only after every Windows test passed,
@@ -713,7 +713,7 @@ full suite still need verification after GitHub Actions billing is restored.
   private-key shapes; any hit stops the upload and names only the file.
   `gemini-development` can now publish too, into its own branch folder.
 
-- [ ] Build version in the executable (Claude, packaging): new
+- [x] Build version in the executable (Claude, packaging): new
   `Source/AppShell/version.rc.in` gives `MTBStudioX Pro.exe` a Windows
   VERSIONINFO (Properties > Details: product, version, commit, copyright).
   CMake options `MTB_BUILD_VERSION` (four numbers, each up to 65535; local
@@ -723,3 +723,7 @@ full suite still need verification after GitHub Actions billing is restored.
   version to the Hugging Face publish job. Checked locally: CMake accepts and
   rejects the right values, and MinGW windres compiles the generated file.
   Done when a full-regression run passes the EXE version check.
+  Verified in run [49192263164](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49192263164)
+  on 72f0f6c: the EXE reported FileVersion and ProductVersion 2026.12.14.98
+  with its commit, the full suite passed 181/181, and the build was published
+  and verified in `builds/claude-physics-development/v2026.12.14.98-72f0f6c/`.
