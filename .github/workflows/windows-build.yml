@@ -292,6 +292,12 @@ jobs:
           api.upload_folder(folder_path="publish", path_in_repo=os.environ["LATEST"],
                             delete_patterns=["*"],
                             commit_message=f"Latest verified build for {branch}: {sha}", **repo)
+          # The dataset's description page, only if there is none yet, so a
+          # card the owner writes is never replaced.
+          if not api.file_exists(filename="README.md", **repo):
+              api.upload_file(path_or_fileobj="tools/huggingface/dataset-card.md", path_in_repo="README.md",
+                              commit_message="Add dataset card describing the build layout", **repo)
+              print("Added the dataset card (README.md)")
           # Check what actually arrived, with sizes.
           expected = {f: os.path.getsize(os.path.join("publish", f)) for f in os.listdir("publish") if os.path.isfile(os.path.join("publish", f))}
           for base in (os.environ["DEST"], os.environ["LATEST"]):
