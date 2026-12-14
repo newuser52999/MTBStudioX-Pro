@@ -63,7 +63,6 @@ public:
  }
  bool add(const AssetRecord& item) {
   if(!valid(item)||find(item.id)||records_.size()>=100000)return false;
-  for(const auto& other:records_)if(other.relative_source==item.relative_source)return false;
   records_.push_back(item);return true;
  }
  bool set_import_result(std::uint64_t id,AssetState state,const std::string& content_hash) {
