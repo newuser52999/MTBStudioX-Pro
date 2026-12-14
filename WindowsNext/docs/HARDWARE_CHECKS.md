@@ -1,9 +1,14 @@
 # Hands-on checks on a Windows PC
 
-Everything else is checked automatically on GitHub's Windows machines before
-a build is published: about 190 regression tests, start-up from a folder with
-non-English characters, opening and closing every window, a clean shutdown,
-and crash reports. What those machines cannot do is listed here: real
+Everything else is checked automatically on GitHub's Windows machines on
+every change: about 190 regression tests, start-up from a folder with
+non-English characters, a clean shutdown, crash reports, and a scripted run
+through the app itself (`--window-self-test`): every play window and the
+character builder open and close, the fighting match runs, a stage is built
+with the editor's buttons (ground, start point, nudge, snap, duplicate,
+undo, redo), saved and reopened in a non-English folder, played, and
+recovered from an autosave. Video decoding and seeking through the app's own
+code are tested with a real MP4. What those machines cannot do is listed here: real
 speakers, real file pickers, game pads, and judging what is on screen.
 
 Use the newest verified build from
@@ -72,9 +77,9 @@ Open **Play test level** (or play a project stage).
 
 ## 5. Stage editor and character builder (about 10 minutes)
 
-- [ ] Nudge, snap, duplicate and set a start point; Undo and Redo each with
-  the buttons and with Ctrl+Z / Ctrl+Y. Snap twice: the second adds no undo
-  step.
+- [ ] Undo and Redo with the keyboard, Ctrl+Z / Ctrl+Y (the buttons are
+  checked automatically), including while a text box has focus (there they
+  should edit the text instead). Ctrl+D duplicates.
 - [ ] Drag a start point onto a locked door and press Play: a message
   explains the problem. Move it beside the door: the door still blocks until
   the key is picked up.
