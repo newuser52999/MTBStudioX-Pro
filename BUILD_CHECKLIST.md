@@ -782,13 +782,19 @@ full suite still need verification after GitHub Actions billing is restored.
     the signed exit code to UInt32; fixed in 7375e30.)
   - [ ] Hardware: open a `.dmp` from the self-test in Visual Studio with the
     matching PDB and confirm the stack shows `mtb_crash_self_test`.
-- [ ] MEGA copy of verified builds (Claude): the full-regression workflow's
+- [x] MEGA copy of verified builds (Claude): the full-regression workflow's
   new `publish-mega` job (after `publish-huggingface`) uploads the same
   scanned release folder to `/MTBStudioX-Pro/builds/<branch>/v<version>-<sha>/`
   in the owner's MEGA account with MEGAcmd and the `MEGA_EMAIL` /
   `MEGA_PASSWORD` secrets (never printed; logs out on exit, as in the owner's
   `mega-connection-test.yml`). Refuses to overwrite an existing folder and
   checks every file name arrived. Done when a full-regression run shows it.
+  First attempt failed: `mega-put -q` only queues; fixed in 68f8334. Run
+  [49198059852](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49198059852):
+  full suite 184/184, 7 files verified on Hugging Face and in MEGA
+  `/MTBStudioX-Pro/builds/claude-physics-development/v2026.12.14.102-68f8334`.
+  (The public MEGA link the owner shared points to a different, empty
+  folder `mtbstudiox`.)
 - [x] Test registration check (Claude, CMake/CI): new
   `WindowsNext/tools/check_test_registration.py` fails when a
   `Tests/*_test.cpp` file has no CMake target, a registered name has no file,
@@ -798,15 +804,19 @@ full suite still need verification after GitHub Actions billing is restored.
   planted unregistered file was caught. ChatGPT/Gemini: run
   `python WindowsNext/tools/check_test_registration.py` before handing over
   new tests.
-- [ ] Build version in the window title (Claude, app shell): the main window
+- [x] Build version in the window title (Claude, app shell): the main window
   title is now "MTBStudioX Pro <version> - ..." ("development build" for a
   local 0.0.0.0 build) at startup and after choosing an engine, through new
   `Source/AppShell/build_info.hpp`. The fast build's launch check now also
   requires that title. New `build_info_test` (CMake and smoke) passed under
-  sanitizers; main.cpp MinGW C++17 syntax check passed.
-- [ ] Debug symbols published with each verified build (Claude, packaging):
+  sanitizers; main.cpp MinGW C++17 syntax check passed. Windows: smoke
+  88/88 at 9f9e55c; fast build 49198177057 at 5a74037 launched the app from
+  `build-next\MTBStudioX Ünïcode 测试` (spaces and non-English characters)
+  with title "MTBStudioX Pro development build - Configuration Prototype".
+- [x] Debug symbols published with each verified build (Claude, packaging):
   the full-regression build job saves `MTBStudioX Pro.pdb`; the publish job
   adds `MTBStudioX-Pro-symbols.zip` (with checksum in REPORT.md and
   manifest.json) beside the user ZIP on Hugging Face and MEGA, so a crash
   dump from a tester can be read against the PDB of the same version. The
   user download is unchanged. Dry run of the assemble step passed locally.
+  Published in run 49198059852 (7 files incl. the symbols ZIP).
