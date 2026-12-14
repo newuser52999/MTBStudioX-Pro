@@ -41,6 +41,20 @@ Owner-approved 2026-12-14 (see `CLAUDE_QT_GUI_HANDOFF.md` on
   Core's GLB validation and render in an orbitable shaded preview
   (`glb_mesh.cpp`, bounds-checked reader).
 
+## Movie Studio playback
+Play/Pause/Stop drive the project's Core `MediaTimelinePlayback` clock;
+audio clips go through `app::TimelineAudio` and Core's `AudioMixer` (the
+native runtime's path: WAV streamed, FLAC/Ogg decoded) to the default
+Windows output via `AudioService` + `WindowsWasapiBackend`. Without a device
+it plays silently and says so. CI runners have no sound device, so speaker
+output is only checked on a real PC; the self-test checks the mixed signal.
+
+## Rig / Skeleton
+Character Studio builds a 19-bone humanoid from the body parameters and
+poses bones with X/Y/Z rotation. Rigs and poses are accepted only if Core's
+`characters::Skeleton` accepts them; they are stored with the editor's
+character (Core's session skeletons belong to sprite-animated characters).
+
 ## Build Studio
 One "Build Project" button runs save -> check (missing asset or layer files
 stop the build unless allowed) -> export -> add the native runtime (Release)
@@ -88,7 +102,8 @@ replace it behind `PromptPlan`.
 - The DX12 bridge creates the swap chain on the editor widget and presents
   frames; drawing the stage sprites through `CharacterPreview::stage_frame`
   is the next step. Previews currently use QPainter.
-- Motion keys animate character parameters, not skeletal animation.
+- Motion keys animate character parameters; the Rig / Skeleton tab poses
+  bones but poses are not yet keyed on the Motion timeline.
 
 ## Native runtime hand-off
 "Launch native runtime" saves, then starts `MTBStudioX Pro.exe "<project>.mtbx"`;

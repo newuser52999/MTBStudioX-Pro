@@ -4,6 +4,8 @@
 #include "glb_mesh.hpp"
 #include "zip_writer.hpp"
 #include "timeline_player.hpp"
+#include "rig.hpp"
+#include <QTreeWidget>
 #include <QDate>
 #include <QProgressBar>
 #include <QTabWidget>
@@ -86,6 +88,8 @@ QString tmp_dir(){return QDir::temp().absoluteFilePath("MTBStudioX-editor-selfte
 class CharacterWorkspace final : public Workspace {
  QLineEdit* name_;QComboBox* type_;QSpinBox* seed_;QSlider* variation_;CharacterView* view_;
  QTabWidget* views_;ModelView* model_;QComboBox* models_;GlbMesh mesh_;QString shown_model_;
+ // Rig / Skeleton tab
+ RigView* rig_view_;QTreeWidget* bones_;std::array<QSlider*,3> rot_{};std::array<QLabel*,3> rot_label_{};Bones rig_;int bone_=-1;
  std::vector<QSlider*> body_,face_;
  bool updating_=false;
  static int to_slider(double v,character::Range r){return int(std::lround((v-r.low)/(r.high-r.low)*1000));}
@@ -154,7 +158,36 @@ public:
   model_=new ModelView;
   ml->addLayout(mrow);ml->addWidget(model_,1);
   connect(models_,QOverload<int>::of(&QComboBox::currentIndexChanged),this,[this]{load_model();});
-  views_=new QTabWidget;views_->addTab(view_,tr("Body preview"));views_->addTab(model_page,tr("3D model"));
+  // Rig / Skeleton tab: bones validated by Core's Skeleton.
+  auto* rig_page=new QWidget;auto* rl=new QHBoxLayout(rig_page);rl->setContentsMargins(0,0,0,0);
+  auto* rig_side=new QVBoxLayout;
+  auto* rig_buttons=new QHBoxLayout;
+  rig_buttons->addWidget(button(tr("Build rig from body"),this,[this]{build_rig();}));
+  rig_buttons->addWidget(button(tr("Reset pose"),this,[this]{reset_pose();}));
+  rig_side->addLayout(rig_buttons);
+  bones_=new QTreeWidget;bones_->setHeaderHidden(true);bones_->setMinimumWidth(170);
+  rig_side->addWidget(bones_,1);
+  auto* rot_form=new QFormLayout;
+  for(int a=0;a<3;++a){
+   rot_[a]=new QSlider(Qt::Horizontal);rot_[a]->setRange(-180,180);
+   rot_label_[a]=new QLabel(QStringLiteral("0\u00B0"));rot_label_[a]->setMinimumWidth(40);
+   auto* row=new QHBoxLayout;row->addWidget(rot_[a],1);row->addWidget(rot_label_[a]);
+   rot_form->addRow(QStringLiteral("Rotate %1").arg(QChar('X'+a)),row);
+   connect(rot_[a],&QSlider::valueChanged,this,[this,a](int v){
+    rot_label_[a]->setText(QStringLiteral("%1\u00B0").arg(v));
+    if(updating_||bone_<0)return;
+    Bones preview=rig_;preview[std::size_t(bone_)].rotation=rotation_from_degrees(float(rot_[0]->value()),float(rot_[1]->value()),float(rot_[2]->value()));
+    show_rig(preview);
+    if(!rot_[a]->isSliderDown())pose_bone();
+   });
+   connect(rot_[a],&QSlider::sliderReleased,this,[this]{pose_bone();});
+  }
+  rig_side->addLayout(rot_form);
+  rig_view_=new RigView;
+  rl->addLayout(rig_side);rl->addWidget(rig_view_,1);
+  connect(bones_,&QTreeWidget::currentItemChanged,this,[this](QTreeWidgetItem* item){select_bone(item?item->data(0,Qt::UserRole).toInt():-1);});
+  connect(rig_view_,&RigView::bone_clicked,this,[this](int i){select_bone(i);});
+  views_=new QTabWidget;views_->addTab(view_,tr("Body preview"));views_->addTab(model_page,tr("3D model"));views_->addTab(rig_page,tr("Rig / Skeleton"));
   split->addWidget(left);split->addWidget(views_);split->setStretchFactor(1,1);
   auto* layout=new QVBoxLayout(this);layout->setContentsMargins(0,0,0,0);layout->addWidget(split);
  }
@@ -174,6 +207,62 @@ public:
   if(!character::generate_character(request,next))return false;
   return doc_->apply(tr("Generate character"),[&]{doc_->character()=next;return true;});
  }
+ // ---- rig
+ void show_rig(const Bones& bones){
+  std::vector<int> parents;QStringList names;
+  for(const auto& b:bones){parents.push_back(b.parent);names<<QString::fromStdString(b.name);}
+  rig_view_->set_rig(joint_positions(bones),parents,names,bone_);
+ }
+ bool set_rig(const QString& label,const Bones& bones,bool pose_only){
+  // Core decides: a new rig must assign, a pose must keep names and parents.
+  return doc_->apply(label,[&]{
+   characters::Skeleton check;
+   if(pose_only){if(!check.assign(rig_)||!check.apply_local_pose(bones))return false;}
+   else if(!check.assign(bones))return false;
+   doc_->state().insert("rig",rig_to_json(bones));return true;
+  });
+ }
+ bool build_rig(){bone_=-1;return set_rig(tr("Build rig"),humanoid_rig(doc_->character()),false);}
+ bool reset_pose(){
+  if(rig_.empty())return false;
+  Bones pose=rig_;for(auto& b:pose)b.rotation={};
+  return set_rig(tr("Reset pose"),pose,true);
+ }
+ bool pose_bone(){
+  if(bone_<0||std::size_t(bone_)>=rig_.size())return false;
+  Bones pose=rig_;
+  pose[std::size_t(bone_)].rotation=rotation_from_degrees(float(rot_[0]->value()),float(rot_[1]->value()),float(rot_[2]->value()));
+  return set_rig(tr("Pose %1").arg(QString::fromStdString(pose[std::size_t(bone_)].name)),pose,true);
+ }
+ void select_bone(int index){
+  if(index==bone_)return;
+  bone_=index;
+  updating_=true;
+  const QVector3D d=index>=0&&std::size_t(index)<rig_.size()?degrees_from_rotation(rig_[std::size_t(index)].rotation):QVector3D();
+  for(int a=0;a<3;++a){rot_[a]->setValue(int(std::lround(d[a])));rot_label_[a]->setText(QStringLiteral("%1\u00B0").arg(rot_[a]->value()));rot_[a]->setEnabled(index>=0);}
+  updating_=false;
+  for(QTreeWidgetItemIterator it(bones_);*it;++it)if((*it)->data(0,Qt::UserRole).toInt()==index){const QSignalBlocker b(bones_);bones_->setCurrentItem(*it);}
+  show_rig(rig_);
+ }
+ void refresh_rig(){
+  Bones loaded;
+  rig_=rig_from_json(doc_->state().value("rig").toArray(),loaded)?loaded:Bones{};
+  if(bone_>=int(rig_.size()))bone_=-1;
+  {
+   const QSignalBlocker b(bones_);
+   bones_->clear();
+   std::vector<QTreeWidgetItem*> items;
+   for(std::size_t i=0;i<rig_.size();++i){
+    auto* parent=rig_[i].parent>=0?items[std::size_t(rig_[i].parent)]:nullptr;
+    auto* item=parent?new QTreeWidgetItem(parent):new QTreeWidgetItem(bones_);
+    item->setText(0,QString::fromStdString(rig_[i].name));item->setData(0,Qt::UserRole,int(i));
+    items.push_back(item);
+   }
+   bones_->expandAll();
+  }
+  const int keep=bone_;bone_=-2;select_bone(keep);
+ }
+
  void load_model(){
   const auto* r=doc_->session().assets().find(models_->currentData().toULongLong());
   if(!r){shown_model_.clear();model_->clear(tr("Import a .glb character model to see it here."));return;}
@@ -194,6 +283,7 @@ public:
    models_->setCurrentIndex(std::max(0,models_->findData(keep)));
   }
   load_model();
+  refresh_rig();
   updating_=true;
   const auto& m=doc_->character();
   if(!name_->hasFocus())name_->setText(QString::fromStdWString(m.name()));
@@ -236,6 +326,31 @@ public:
   model_->grab();   // paints once
   const int drawn=model_->drawn_triangles();
   views_->setCurrentIndex(0);
+  // Rig: built from the body, posed (hand moves), undo restores, and Core
+  // refuses a pose that changes the hierarchy.
+  views_->setCurrentIndex(2);
+  const bool rigged=build_rig()&&rig_.size()==19;
+  int arm=-1,hand=-1;for(std::size_t i=0;i<rig_.size();++i){if(rig_[i].name=="upper_arm_l")arm=int(i);if(rig_[i].name=="hand_l")hand=int(i);}
+  const QVector3D hand_rest=hand>=0?joint_positions(rig_)[std::size_t(hand)]:QVector3D();
+  select_bone(arm);rot_[2]->setValue(60);
+  const QVector3D hand_posed=hand>=0?joint_positions(rig_)[std::size_t(hand)]:QVector3D();
+  const bool posed=(hand_posed-hand_rest).length()>0.05f;
+  doc_->undo_stack()->undo();
+  const bool pose_undone=hand>=0&&(joint_positions(rig_)[std::size_t(hand)]-hand_rest).length()<1e-4f;
+  Bones bad_pose=rig_;if(!bad_pose.empty())bad_pose.back().parent=0;
+  const bool bad_refused=!set_rig(QStringLiteral("bad pose"),bad_pose,true);
+  {
+   // Leave a visible pose for the screenshot (bent arm and knee), then undo.
+   select_bone(arm);rot_[2]->setValue(70);
+   int knee=-1;for(std::size_t i=0;i<rig_.size();++i)if(rig_[i].name=="lower_leg_r")knee=int(i);
+   select_bone(knee);rot_[0]->setValue(-50);
+   views_->grab().save(QDir(tmp_dir()).absoluteFilePath("rig.png"));
+   doc_->undo_stack()->undo();doc_->undo_stack()->undo();
+  }
+  views_->setCurrentIndex(0);
+  log+=QStringLiteral("Character: rig %1 (%2 bones), pose moves hand %3 m, undo %4, hierarchy change refused by Core %5\n")
+   .arg(rigged?"ok":"FAILED").arg(rig_.size()).arg((hand_posed-hand_rest).length(),0,'f',2).arg(pose_undone?"ok":"FAILED").arg(bad_refused?"yes":"NO");
+  if(!(rigged&&posed&&pose_undone&&bad_refused))return false;
   log+=QStringLiteral("Character: generate ok, slider %1, undo %2, redo %3; 3D model import %4, %5 of 12 triangles drawn, damaged file refused %6/%7\n")
    .arg(set).arg(undone).arg(redone).arg(imported?"ok":"FAILED").arg(drawn).arg(refused).arg(reader_refuses);
   return set&&undone&&redone&&imported&&refused&&reader_refuses&&drawn>0&&drawn<=12;

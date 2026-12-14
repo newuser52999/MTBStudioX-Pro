@@ -179,6 +179,59 @@ void ModelView::mouseMoveEvent(QMouseEvent* e){
 void ModelView::mouseDoubleClickEvent(QMouseEvent*){yaw_=30;pitch_=-15;distance_=2.6f;update();}
 void ModelView::wheelEvent(QWheelEvent* e){distance_=std::clamp(distance_*(e->angleDelta().y()>0?0.9f:1.1f),1.2f,12.0f);update();}
 
+// ---------------------------------------------------------------- Rig
+RigView::RigView(QWidget* parent):QWidget(parent){setMinimumSize(240,320);setAttribute(Qt::WA_OpaquePaintEvent);}
+void RigView::set_rig(const std::vector<QVector3D>& joints,const std::vector<int>& parents,const QStringList& names,int selected){
+ joints_=joints;parents_=parents;names_=names;selected_=selected;update();
+}
+QPointF RigView::project(const QVector3D& p)const{
+ float top=0;for(const auto& j:joints_)top=std::max(top,j.y());
+ const float h=std::max(top*1.1f,0.5f);
+ const double scale=(height()-60)/double(h);
+ QMatrix4x4 r;r.rotate(yaw_,0,1,0);
+ const QVector3D v=r.map(p);
+ return {width()/2.0+v.x()*scale,height()-30-v.y()*scale};
+}
+void RigView::paintEvent(QPaintEvent*){
+ QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
+ QLinearGradient bg(0,0,0,height());bg.setColorAt(0,QColor(26,22,58));bg.setColorAt(1,QColor(10,12,30));
+ p.fillRect(rect(),bg);
+ p.setPen(QColor(255,255,255,20));
+ for(int x=0;x<width();x+=40)p.drawLine(x,0,x,height());
+ for(int y=0;y<height();y+=40)p.drawLine(0,y,width(),y);
+ if(joints_.empty()){p.setPen(QColor(200,205,215));p.drawText(rect(),Qt::AlignCenter,tr("No rig yet. Build one from the body."));return;}
+ for(std::size_t i=0;i<joints_.size();++i){
+  const int parent=i<parents_.size()?parents_[i]:-1;
+  if(parent<0)continue;
+  const bool hot=parent==selected_;   // the segments the selected bone moves
+  p.setPen(QPen(hot?QColor(250,204,21):QColor(56,189,248),hot?5:3,Qt::SolidLine,Qt::RoundCap));
+  p.drawLine(project(joints_[std::size_t(parent)]),project(joints_[i]));
+ }
+ for(std::size_t i=0;i<joints_.size();++i){
+  const bool hot=int(i)==selected_;
+  p.setPen(QPen(QColor(10,12,30),1.5));p.setBrush(hot?QColor(250,204,21):QColor(167,139,250));
+  p.drawEllipse(project(joints_[i]),hot?6.0:4.5,hot?6.0:4.5);
+ }
+ p.setPen(QColor(220,225,240));
+ if(selected_>=0&&selected_<names_.size())p.drawText(QRectF(8,6,width()-16,18),Qt::AlignLeft,names_[selected_]);
+ p.drawText(QRectF(8,height()-22,width()-16,18),Qt::AlignLeft,tr("%1 bones  -  drag to turn, click a joint").arg(joints_.size()));
+}
+void RigView::mousePressEvent(QMouseEvent* e){press_=last_=e->position();dragged_=false;}
+void RigView::mouseMoveEvent(QMouseEvent* e){
+ const QPointF d=e->position()-last_;last_=e->position();
+ if((e->position()-press_).manhattanLength()>4)dragged_=true;
+ yaw_+=float(d.x())*0.6f;update();
+}
+void RigView::mouseReleaseEvent(QMouseEvent* e){
+ if(dragged_)return;
+ int best=-1;double dist=14;
+ for(std::size_t i=0;i<joints_.size();++i){
+  const double d=QLineF(project(joints_[i]),e->position()).length();
+  if(d<dist){dist=d;best=int(i);}
+ }
+ if(best>=0){selected_=best;update();Q_EMIT bone_clicked(best);}
+}
+
 // ---------------------------------------------------------------- Stage
 StageView::StageView(QWidget* parent):QWidget(parent){setMinimumSize(320,180);setAttribute(Qt::WA_OpaquePaintEvent);}
 

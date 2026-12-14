@@ -51,6 +51,27 @@ private:
  int drawn_=0;
 };
 
+// Skeleton view: bones as lines, joints as dots. Drag to turn, click a joint
+// to select its bone.
+class RigView : public QWidget {
+ Q_OBJECT
+public:
+ explicit RigView(QWidget* parent=nullptr);
+ void set_rig(const std::vector<QVector3D>& joints,const std::vector<int>& parents,const QStringList& names,int selected);
+ QSize sizeHint()const override{return {360,520};}
+Q_SIGNALS:
+ void bone_clicked(int index);
+protected:
+ void paintEvent(QPaintEvent*)override;
+ void mousePressEvent(QMouseEvent*)override;
+ void mouseMoveEvent(QMouseEvent*)override;
+ void mouseReleaseEvent(QMouseEvent*)override;
+private:
+ QPointF project(const QVector3D& p)const;
+ std::vector<QVector3D> joints_;std::vector<int> parents_;QStringList names_;
+ int selected_=-1;float yaw_=20;QPointF press_,last_;bool dragged_=false;
+};
+
 class StageView : public QWidget {
  Q_OBJECT
 public:
