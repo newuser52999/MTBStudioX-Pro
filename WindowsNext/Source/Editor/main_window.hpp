@@ -10,7 +10,7 @@ class QAction;class QShortcut;class QButtonGroup;class QStackedWidget;class QDoc
 class QTreeWidget;class QLineEdit;class QComboBox;class QLabel;class QCheckBox;class QToolBar;class QToolButton;class QTableWidget;
 
 namespace mtb::editor {
-class ProjectWizard;class Workspace;class Pill;
+class ProjectWizard;class Workspace;class Pill;class SystemPanel;
 
 // Studio groups on the top menu row. Each opens one of the ten workspaces
 // (second row) or a shared panel; the workspaces keep their required order.
@@ -91,6 +91,7 @@ private:
  QDockWidget* explorer_dock_=nullptr;QDockWidget* panels_dock_=nullptr;QDockWidget* asset_dock_=nullptr;
  QDockWidget* prompt_dock_=nullptr;QDockWidget* code_dock_=nullptr;QDockWidget* log_dock_=nullptr;
  QDockWidget* diagnostics_dock_=nullptr;QDockWidget* backups_dock_=nullptr;
+ QDockWidget* system_dock_=nullptr;SystemPanel* system_panel_=nullptr;QLabel* hardware_label_=nullptr;
  QTreeWidget* explorer_=nullptr;
  QTreeWidget* asset_tree_=nullptr;QLineEdit* asset_filter_=nullptr;
  QComboBox* prompt_target_=nullptr;QPlainTextEdit* prompt_=nullptr;QListWidget* prompt_history_=nullptr;

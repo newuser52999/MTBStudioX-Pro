@@ -1,6 +1,7 @@
 #include "main_window.hpp"
 #include "project_wizard.hpp"
 #include "shell_widgets.hpp"
+#include "system_panel.hpp"
 #include "workspaces.hpp"
 #include "build_stamp.hpp"
 
@@ -148,6 +149,8 @@ void MainWindow::build_header(){
  lsr_pill_=new Pill;physics_pill_=new Pill;engine_pill_=new Pill;
  for(auto* p:{lsr_pill_,physics_pill_,engine_pill_})l->addWidget(p);
  l->addStretch(1);
+ hardware_label_=new QLabel;hardware_label_->setObjectName("HeaderHardware");hardware_label_->setMinimumWidth(1);
+ l->addWidget(hardware_label_);
  project_label_=new QLabel;project_label_->setObjectName("HeaderProject");
  project_label_->setMinimumWidth(1);title->setMinimumWidth(1);
  l->addWidget(project_label_);
@@ -261,6 +264,20 @@ void MainWindow::build_docks(){
  });
  explorer_dock_=make(tr("Project Explorer"),"ExplorerDock",explorer_,Qt::LeftDockWidgetArea);
  explorer_->setMinimumWidth(190);   // stays readable on 1280-px-wide screens
+
+ // System information (left, below the explorer)
+ system_panel_=new SystemPanel;
+ {
+  auto* scroll=new QScrollArea;scroll->setWidgetResizable(true);scroll->setFrameShape(QFrame::NoFrame);
+  scroll->setWidget(system_panel_);scroll->setMinimumHeight(80);
+  system_dock_=make(tr("System"),"SystemDock",scroll,Qt::LeftDockWidgetArea);
+  splitDockWidget(explorer_dock_,system_dock_,Qt::Vertical);
+ }
+ connect(system_panel_,&SystemPanel::detected,this,[this]{
+  hardware_label_->setText(QStringLiteral("<span style='color:#aeb8e6'>%1</span>").arg(system_panel_->summary().toHtmlEscaped()));
+  hardware_label_->setToolTip(tr("Detected on this PC. Only detected hardware is used."));
+  log(tr("Hardware: %1").arg(system_panel_->summary()));
+ });
 
  // Panel Manager (right)
  auto* pm=new QWidget;auto* pl=new QVBoxLayout(pm);
@@ -382,7 +399,7 @@ void MainWindow::build_docks(){
 }
 
 std::vector<QDockWidget*> MainWindow::docks()const{
- return {explorer_dock_,panels_dock_,asset_dock_,prompt_dock_,code_dock_,log_dock_,diagnostics_dock_,backups_dock_};
+ return {explorer_dock_,system_dock_,panels_dock_,asset_dock_,prompt_dock_,code_dock_,log_dock_,diagnostics_dock_,backups_dock_};
 }
 std::vector<QToolBar*> MainWindow::rows()const{return {studio_bar_,workspace_bar_};}
 
@@ -844,7 +861,7 @@ void MainWindow::restore_layout(){
 }
 void MainWindow::showEvent(QShowEvent* e){
  QMainWindow::showEvent(e);
- if(layout_sized_){if(startup_ms_<0)startup_ms_=startup_clock_.elapsed();return;}
+ if(layout_sized_){if(startup_ms_<0)startup_ms_=startup_clock_.elapsed();QTimer::singleShot(200,system_panel_,&SystemPanel::start_detection);return;}
  layout_sized_=true;
  // First run: workspace first, panels compact. Saved layouts override this.
  // Docks only take sizes once laid out, so size them while visible.
@@ -853,6 +870,7 @@ void MainWindow::showEvent(QShowEvent* e){
  layout()->activate();
  resizeDocks({explorer_dock_,panels_dock_},{230,250},Qt::Horizontal);
  resizeDocks({panels_dock_,asset_dock_},{300,300},Qt::Vertical);
+ resizeDocks({explorer_dock_,system_dock_},{320,360},Qt::Vertical);
  resizeDocks({prompt_dock_},{180},Qt::Vertical);
  layout()->activate();
  default_state_=saveState(1);
@@ -862,6 +880,7 @@ void MainWindow::showEvent(QShowEvent* e){
   for(auto* r:rows())r->hide();
  }
  if(startup_ms_<0)startup_ms_=startup_clock_.elapsed();
+ QTimer::singleShot(200,system_panel_,&SystemPanel::start_detection);
 }
 void MainWindow::closeEvent(QCloseEvent* e){
  if(!self_test_&&!maybe_save()){e->ignore();return;}
@@ -939,6 +958,25 @@ int MainWindow::run_self_test(const QString& folder){
   step(QStringLiteral("diagnostics: %1").arg(diagnostics_dock_->windowTitle()),no_errors&&diagnostics_->count()>=4);
   update_status();
   step("status bar shows the project engine",st_engine_->text().contains(QStringLiteral("Platformer")));
+  {
+   // Hardware: detected off the UI thread; only detected capabilities shown.
+   system_panel_->start_detection();
+   QElapsedTimer t;t.start();
+   while(!system_panel_->ready()&&t.elapsed()<20000)QApplication::processEvents(QEventLoop::AllEvents,50);
+   const auto& hw=system_panel_->info();
+   const auto caps=system::to_capabilities(hw);
+   report+=QStringLiteral("  hardware: %1\n").arg(system_panel_->summary());
+   for(const auto& g:hw.gpus)report+=QStringLiteral("  adapter: %1%2, DX12 %3 %4, VRAM %5\n").arg(QString::fromStdString(g.name),g.software?QStringLiteral(" (software)"):QString())
+    .arg(g.dx12?"yes":"no").arg(QString::fromStdString(g.feature_level),QString::fromStdString(system::format_bytes(g.dedicated_vram)));
+   report+=QStringLiteral("  NPU: %1 %2\n").arg(QString::fromLatin1(system::detection_name(hw.npu)),QString::fromStdString(hw.npu_note));
+   bool gpus_ok=true;
+#ifdef _WIN32
+   gpus_ok=!hw.gpus.empty();
+#endif
+   step(QStringLiteral("system panel detects hardware in %1 ms").arg(t.elapsed()),
+    system_panel_->ready()&&hw.logical_cores>=1&&hw.total_ram>0&&gpus_ok&&caps.npu==(hw.npu==system::Detection::Detected)
+    &&!hardware_label_->text().isEmpty());
+  }
   // Must fit a 1024x768 screen (taskbar included) so it can maximise and
   // go full screen on small or highly scaled displays.
   const QSize min_size=layout()->totalMinimumSize();

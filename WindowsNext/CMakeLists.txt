@@ -823,6 +823,13 @@ if(WIN32 AND BUILD_TESTING)
  add_executable(npu_detection_test Tests/npu_detection_test.cpp)
  target_compile_features(npu_detection_test PRIVATE cxx_std_20)
  add_test(NAME npu_detection_test COMMAND npu_detection_test)
+ # Capability-based hardware detection (CPU, RAM, adapters, VRAM, NPU via DXCore at run time).
+ add_executable(system_info_test Tests/system_info_test.cpp)
+ target_compile_features(system_info_test PRIVATE cxx_std_20)
+ target_compile_definitions(system_info_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+ target_link_libraries(system_info_test PRIVATE dxgi d3d12)
+ mtb_keep_asserts(system_info_test)
+ add_test(NAME system_info_test COMMAND system_info_test)
 endif()
 
 # Register the focused checks in both configurations. Full builds already
