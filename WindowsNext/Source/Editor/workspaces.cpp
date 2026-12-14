@@ -37,6 +37,7 @@
 #include <QSlider>
 #include <QSpinBox>
 #include <QSplitter>
+#include <QStackedWidget>
 #include <QTableWidget>
 #include <QThread>
 #include <QThreadPool>
@@ -513,6 +514,7 @@ public:
 class StageWorkspace final : public Workspace {
  QComboBox* preset_;QSpinBox* seed_;QSpinBox* segments_;QDoubleSpinBox* width_;QDoubleSpinBox* ground_;
  StageView* view_;QTableWidget* table_;QPushButton* generate_;
+ NativeViewport* native_;QStackedWidget* views_;QCheckBox* dx12_;
 public:
  StageWorkspace(EditorDocument* doc,QWidget* parent):Workspace(doc,Studio::Stage,parent){
   auto* layout=new QHBoxLayout(this);
@@ -552,14 +554,42 @@ public:
   table_->verticalHeader()->hide();table_->horizontalHeader()->setStretchLastSection(true);
   side->addWidget(table_,1);
   view_=new StageView;
+  // DX12 view: the same native viewport as World Studio (Core sprite
+  // pipeline on the editor's window); the painter view stays the default
+  // because it supports clicking objects.
+  native_=new NativeViewport;
+  views_=new QStackedWidget;views_->addWidget(view_);views_->addWidget(native_);
+  dx12_=new QCheckBox(tr("DX12 view (Core renderer)"));
+  dx12_->setToolTip(tr("Draw this stage with the native DX12 sprite pipeline. Click selection works in the normal view."));
+  connect(dx12_,&QCheckBox::toggled,this,[this](bool on){set_native(on);});
+  connect(native_,&NativeViewport::status_changed,doc_,&EditorDocument::render_status);
+  side->addWidget(dx12_);
   auto* panel=new QWidget;panel->setLayout(side);panel->setFixedWidth(340);
-  layout->addWidget(panel);layout->addWidget(view_,1);
+  layout->addWidget(panel);layout->addWidget(views_,1);
   connect(view_,&StageView::object_clicked,this,[this](std::uint64_t id){
    for(int r=0;r<table_->rowCount();++r)if(table_->item(r,0)->text().toULongLong()==id){table_->selectRow(r);return;}
    table_->clearSelection();
   });
   connect(table_,&QTableWidget::itemSelectionChanged,this,[this]{view_->set_selected(view_selected());});
  }
+ bool set_native(bool on){
+  if(on){
+   views_->setCurrentWidget(native_);
+   native_->set_stage(doc_->session().stage_objects(),doc_->session().stage_config());
+   if(!native_->start_native()){
+    // No DX12 here: fall back to the painter view and say why.
+    const QSignalBlocker b(dx12_);dx12_->setChecked(false);
+    views_->setCurrentWidget(view_);
+    Q_EMIT doc_->message(tr("DX12 view unavailable: %1").arg(native_->status()));
+    return false;
+   }
+   native_->update();
+   return true;
+  }
+  native_->stop_native();views_->setCurrentWidget(view_);
+  return true;
+ }
+ void hideEvent(QHideEvent* e)override{if(dx12_->isChecked()){const QSignalBlocker b(dx12_);dx12_->setChecked(false);set_native(false);}Workspace::hideEvent(e);}
  std::uint64_t view_selected()const{
   const auto rows=table_->selectionModel()->selectedRows();
   return rows.isEmpty()?0:table_->item(rows.first().row(),0)->text().toULongLong();
@@ -603,6 +633,7 @@ public:
  void refresh()override{
   const auto& s=doc_->session();
   view_->set_stage(s.stage_objects(),s.stage_config());
+  native_->set_stage(s.stage_objects(),s.stage_config());
   const auto keep=view_selected();
   table_->setRowCount(0);
   static const char* kinds[]={"Static","Pickup","Destructible","Platform","Door","Hazard"};
@@ -627,8 +658,17 @@ public:
   const auto count=doc_->session().stage_objects().size();
   add_object(stage::ObjectKind::Platform);
   const bool added=doc_->session().stage_objects().size()==count+1;
-  log+=QStringLiteral("Stage: generate %1 (%2 objects), add platform %3\n").arg(generated?"ok":"FAILED").arg(count).arg(added?"ok":"FAILED");
-  return generated&&count==32&&added;
+  // DX12 view: where DX12 starts it must draw this stage; elsewhere the
+  // toggle must fall back cleanly to the painter view.
+  refresh();
+  dx12_->setChecked(true);
+  const bool native=native_->native_active();
+  const bool drawn=native?native_->render_native_frame():views_->currentWidget()==view_&&!dx12_->isChecked();
+  const QString detail=native_->status();
+  dx12_->setChecked(false);
+  log+=QStringLiteral("Stage: generate %1 (%2 objects), add platform %3, DX12 view %4 (%5)\n").arg(generated?"ok":"FAILED").arg(count)
+   .arg(added?"ok":"FAILED").arg(native?(drawn?"drew":"FAILED"):(drawn?"fell back":"FAILED")).arg(detail);
+  return generated&&count==32&&added&&drawn&&views_->currentWidget()==view_;
  }
 };
 
