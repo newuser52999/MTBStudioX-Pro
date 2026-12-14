@@ -30,7 +30,11 @@ public:
   lines_.push_back(line);return true;
  }
  bool set_enabled(std::uint64_t id,bool enabled) {
-  for(auto& line:lines_)if(line.id==id){line.enabled=enabled;return true;}
+  for(auto& line:lines_)if(line.id==id){
+   // Resume at the current simulation time rather than replaying missed service.
+   if(enabled&&!line.enabled&&line.next_departure<elapsed_)line.next_departure=elapsed_;
+   line.enabled=enabled;return true;
+  }
   return false;
  }
  bool advance(TransportWorld& world,double seconds) {
