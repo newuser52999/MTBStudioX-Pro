@@ -725,7 +725,10 @@ void MainWindow::repair_ui(){
 }
 
 void MainWindow::set_fullscreen(bool on){
- if(on==isFullScreen())return;
+ // Track the requested mode: Windows may apply the change a moment later,
+ // and a second F11 before then must still be honoured.
+ if(on==fullscreen_requested_&&on==isFullScreen())return;
+ fullscreen_requested_=on;
  if(on){
   QSettings().setValue("window/was_maximized",isMaximized());
   showFullScreen();
@@ -745,7 +748,7 @@ void MainWindow::sync_window_state(int requested){
 
 void MainWindow::changeEvent(QEvent* e){
  QMainWindow::changeEvent(e);
- if(e->type()==QEvent::WindowStateChange)sync_window_state();
+ if(e->type()==QEvent::WindowStateChange){fullscreen_requested_=isFullScreen();sync_window_state();}
 }
 
 void MainWindow::show_initial(){
@@ -888,10 +891,15 @@ int MainWindow::run_self_test(const QString& folder){
   step(QStringLiteral("diagnostics: %1").arg(diagnostics_dock_->windowTitle()),no_errors&&diagnostics_->count()>=4);
   update_status();
   step("status bar shows the project engine",st_engine_->text().contains(QStringLiteral("Platformer")));
-  fullscreen_action_->trigger();QApplication::processEvents();
+  auto wait_for=[&](bool full){
+   QElapsedTimer t;t.start();
+   while(windowState().testFlag(Qt::WindowFullScreen)!=full&&t.elapsed()<3000)QApplication::processEvents(QEventLoop::AllEvents,50);
+   QApplication::processEvents();
+  };
+  fullscreen_action_->trigger();wait_for(true);
   const QString on=QStringLiteral("%1%2%3%4").arg(windowState().testFlag(Qt::WindowFullScreen)).arg(fullscreen_action_->isChecked())
    .arg(escape_->isEnabled()).arg(!window_buttons_->isHidden());
-  set_fullscreen(false);QApplication::processEvents();
+  set_fullscreen(false);wait_for(false);
   const QString off=QStringLiteral("%1%2%3%4").arg(!windowState().testFlag(Qt::WindowFullScreen)).arg(!fullscreen_action_->isChecked())
    .arg(!escape_->isEnabled()).arg(window_buttons_->isHidden());
   step(QStringLiteral("full screen on (F11) shows header window buttons, and off again [state/action/esc/buttons on %1 off %2]").arg(on,off),

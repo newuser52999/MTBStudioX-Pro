@@ -100,7 +100,8 @@ private:
  QString render_status_;
  QAction* fullscreen_action_=nullptr;
  QShortcut* escape_=nullptr;
- QWidget* window_buttons_=nullptr;   // header min / restore / close, shown in full screen
+ QWidget* window_buttons_=nullptr;
+ bool fullscreen_requested_=false;   // header min / restore / close, shown in full screen
  QTimer autosave_;
  QByteArray default_state_;
  QByteArray studio_state_;  // dock layout while a studio page is shown
