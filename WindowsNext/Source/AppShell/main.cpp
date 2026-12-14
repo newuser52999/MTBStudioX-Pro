@@ -21,6 +21,7 @@
 #include "autosave.hpp"
 #include "stage_play_window.hpp"
 #include "crash_report.hpp"
+#include "build_info.hpp"
 #include "../Core/sprite_facing.hpp"
 #include "survival_play_window.hpp"
 #include "timeline_audio.hpp"
@@ -1461,7 +1462,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    sim_make_engines.select(setup.engine);
    active_project_file.clear();recovered_unsaved=false;refresh_timeline(w);reset_stage_document();timeline_audio.reset();timeline_viewport.clear();refresh_stage_layers(w);refresh_stage_objects(w);
    const wchar_t* names[]={L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"SIM MAKE"};
-   const std::wstring title=L"MTBStudioX Pro - Hybrid Engine - "+std::wstring(names[selected]);
+   const std::wstring title=mtb::app::build_info::window_title(L"Hybrid Engine - "+std::wstring(names[selected]));
    SetWindowTextW(w,title.c_str());
    if(status_label)SetWindowTextW(status_label,L"Project created successfully.");
    return 0;
@@ -1513,7 +1514,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    }
   }
   const wchar_t* names[]={L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"SIM MAKE"};
-  SetWindowTextW(w,(std::wstring(L"MTBStudioX Pro - Hybrid Engine - ")+names[static_cast<unsigned>(setup.engine)]).c_str());
+  SetWindowTextW(w,mtb::app::build_info::window_title(L"Hybrid Engine - "+std::wstring(names[static_cast<unsigned>(setup.engine)])).c_str());
   if(status_label){
    const auto message=L"Restored "+recovery.filename().wstring()+
     (preview_restored?L" with image preview.":L" without image preview.")+L" Autosave paused. Use Save Project to keep it."+(stage_restored?L"":L" Some stage images could not be shown.");
@@ -1585,7 +1586,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     }
    }
    const wchar_t* names[]={L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"SIM MAKE"};
-   SetWindowTextW(w,(std::wstring(L"MTBStudioX Pro - Hybrid Engine - ")+names[static_cast<unsigned>(setup.engine)]).c_str());
+   SetWindowTextW(w,mtb::app::build_info::window_title(L"Hybrid Engine - "+std::wstring(names[static_cast<unsigned>(setup.engine)])).c_str());
    if(status_label&&recovered_unsaved){
     const auto message=L"Restored "+restored_backup.filename().wstring()+L". Autosave paused. Use Save Project to keep it."+(stage_restored?L"":L" Some stage images could not be shown.");
     SetWindowTextW(status_label,message.c_str());
@@ -1643,7 +1644,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   }
   if(!sim_make_engines.select(engine))return 0;
   const wchar_t* names[]={L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"SIM MAKE"};
-  const std::wstring title=L"MTBStudioX Pro - Hybrid Engine - "+std::wstring(names[choice]);
+  const std::wstring title=mtb::app::build_info::window_title(L"Hybrid Engine - "+std::wstring(names[choice]));
   SetWindowTextW(w,title.c_str());
   return 0;
  }
@@ -2859,7 +2860,7 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR command_line,int show){
  if(!RegisterClassW(&c))return 1;
  WNDCLASSW graph{};graph.hInstance=h;graph.lpfnWndProc=graph_proc;graph.lpszClassName=L"MTBFrameGraph";if(!RegisterClassW(&graph))return 1;
  WNDCLASSW preview{};preview.hInstance=h;preview.lpfnWndProc=image_preview_proc;preview.lpszClassName=L"MTBImagePreview";if(!RegisterClassW(&preview))return 1;
- HWND w=CreateWindowW(c.lpszClassName,L"MTBStudioX Pro - Configuration Prototype",(WS_OVERLAPPEDWINDOW | WS_VSCROLL),CW_USEDEFAULT,CW_USEDEFAULT,660,1020,nullptr,nullptr,h,nullptr);
+ HWND w=CreateWindowW(c.lpszClassName,mtb::app::build_info::window_title(L"Configuration Prototype").c_str(),(WS_OVERLAPPEDWINDOW | WS_VSCROLL),CW_USEDEFAULT,CW_USEDEFAULT,660,1020,nullptr,nullptr,h,nullptr);
  if(!w){if(SUCCEEDED(com_init))CoUninitialize();return 2;}ShowWindow(w,show);MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){
   if(msg.message==WM_KEYDOWN&&(GetKeyState(VK_CONTROL)&0x8000)&&(msg.hwnd==w||IsChild(w,msg.hwnd))){
    wchar_t cls[16]{};GetClassNameW(msg.hwnd,cls,16);

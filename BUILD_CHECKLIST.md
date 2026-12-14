@@ -790,3 +790,9 @@ full suite still need verification after GitHub Actions billing is restored.
   planted unregistered file was caught. ChatGPT/Gemini: run
   `python WindowsNext/tools/check_test_registration.py` before handing over
   new tests.
+- [ ] Build version in the window title (Claude, app shell): the main window
+  title is now "MTBStudioX Pro <version> - ..." ("development build" for a
+  local 0.0.0.0 build) at startup and after choosing an engine, through new
+  `Source/AppShell/build_info.hpp`. The fast build's launch check now also
+  requires that title. New `build_info_test` (CMake and smoke) passed under
+  sanitizers; main.cpp MinGW C++17 syntax check passed.

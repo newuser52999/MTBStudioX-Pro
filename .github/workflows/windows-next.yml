@@ -64,6 +64,12 @@ jobs:
             Stop-Process -Id $app.Id -Force
             throw "GUI process started but did not expose a main window."
           }
+          $app.Refresh()
+          if ($app.MainWindowTitle -notlike 'MTBStudioX Pro development build - *') {
+            Stop-Process -Id $app.Id -Force
+            throw "Unexpected main window title: '$($app.MainWindowTitle)'"
+          }
+          Write-Host "Main window title: $($app.MainWindowTitle)"
           $null = $app.CloseMainWindow()
           if (-not $app.WaitForExit(5000)) {
             Stop-Process -Id $app.Id -Force
