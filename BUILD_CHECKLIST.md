@@ -781,3 +781,12 @@ full suite still need verification after GitHub Actions billing is restored.
   `MEGA_PASSWORD` secrets (never printed; logs out on exit, as in the owner's
   `mega-connection-test.yml`). Refuses to overwrite an existing folder and
   checks every file name arrived. Done when a full-regression run shows it.
+- [x] Test registration check (Claude, CMake/CI): new
+  `WindowsNext/tools/check_test_registration.py` fails when a
+  `Tests/*_test.cpp` file has no CMake target, a registered name has no file,
+  a name is listed twice in `foreach(test_name ...)`, or `windows-smoke.yml`
+  builds a target CMake does not define. The fast build runs it first on
+  every push. Locally: 183 files registered, 87 smoke targets defined; a
+  planted unregistered file was caught. ChatGPT/Gemini: run
+  `python WindowsNext/tools/check_test_registration.py` before handing over
+  new tests.
