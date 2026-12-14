@@ -54,6 +54,9 @@ int main(){
  if(player.buffer().available_frames()!=2||!player.buffer().finished())return fail(14);
  if(!mixer.mix(output.data(),2,48000,2)||mixer.active_voices()!=0)return fail(15);
  player.stop();
+ if(!player.start(path)||player.buffer().finished())return fail(24);
+ player.stop();
+ if(!player.buffer().finished()||player.running())return fail(25);
  auto write_fixture=[&](const std::vector<std::uint8_t>& data){
   std::ofstream out(path,std::ios::binary);
   out.write(reinterpret_cast<const char*>(data.data()),static_cast<std::streamsize>(data.size()));
