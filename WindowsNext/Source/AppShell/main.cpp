@@ -162,6 +162,7 @@ static mtb::audio::WindowsWasapiBackend wasapi_audio_backend;
 // --window-self-test (see window_self_test.hpp): timer 90 steps through it.
 static bool window_self_test_active=false;
 static mtb::app::window_self_test::Runner window_self_test_runner;
+static std::uint64_t window_self_test_fighting_start=0;
 static HWND audio_device_control=nullptr;
 static HWND audio_event_control=nullptr;
 static mtb::EngineServices& engines=hybrid_engine.services();
@@ -2323,6 +2324,18 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    case Step::CloseSurvivalPlay:ok=close_window(mtb::app::survival_play_window::window_handle);break;
    case Step::OpenCharacterBuilder:ok=mtb::app::character_window::open(instance,character_model,character_folder);break;
    case Step::CloseCharacterBuilder:ok=close_window(mtb::app::character_window::window_handle);break;
+   // The fighting preview's match runs on the 10 ms input timer: tick its
+   // box as a click would, then check frames advanced before unticking.
+   case Step::StartFightingPreview:
+    CheckDlgButton(w,142,BST_CHECKED);
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(142,BN_CLICKED),reinterpret_cast<LPARAM>(GetDlgItem(w,142)));
+    window_self_test_fighting_start=fighting_preview_frame;
+    ok=fighting_preview_active;break;
+   case Step::StopFightingPreview:
+    ok=fighting_preview_active&&fighting_preview_frame>window_self_test_fighting_start;
+    CheckDlgButton(w,142,BST_UNCHECKED);
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(142,BN_CLICKED),reinterpret_cast<LPARAM>(GetDlgItem(w,142)));
+    ok=ok&&!fighting_preview_active;break;
    case Step::CloseMainWindow:
     KillTimer(w,90);
     window_self_test_runner.record(true);

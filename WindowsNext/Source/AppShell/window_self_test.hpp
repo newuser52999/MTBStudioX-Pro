@@ -1,7 +1,8 @@
 #pragma once
 // "--window-self-test": after the main window appears, MTBStudioX Pro opens
 // each separate window in turn (platformer play, Survival Horror play,
-// character builder), lets it run, closes it, then closes the main window.
+// character builder), lets it run, closes it, runs the fighting preview's
+// match for a moment (it must advance), then closes the main window.
 // The exit code is 0 only if every step worked, so CI can check that these
 // windows open and shut down cleanly on real Windows. main.cpp performs the
 // steps from a timer; this header holds the order and the bookkeeping, free
@@ -15,7 +16,8 @@ inline constexpr const wchar_t* flag=L"--window-self-test";
 inline constexpr unsigned tick_ms=750;     // each step waits this long
 
 enum class Step { OpenStagePlay,CloseStagePlay,OpenSurvivalPlay,CloseSurvivalPlay,
-                  OpenCharacterBuilder,CloseCharacterBuilder,CloseMainWindow,Finished };
+                  OpenCharacterBuilder,CloseCharacterBuilder,
+                  StartFightingPreview,StopFightingPreview,CloseMainWindow,Finished };
 
 inline const char* name(Step step){
  switch(step){
@@ -25,6 +27,8 @@ inline const char* name(Step step){
   case Step::CloseSurvivalPlay:return "close Survival Horror play window";
   case Step::OpenCharacterBuilder:return "open character builder";
   case Step::CloseCharacterBuilder:return "close character builder";
+  case Step::StartFightingPreview:return "start fighting preview";
+  case Step::StopFightingPreview:return "stop fighting preview (match advanced)";
   case Step::CloseMainWindow:return "close main window";
   case Step::Finished:return "finished";
  }
