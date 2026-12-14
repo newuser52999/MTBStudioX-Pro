@@ -12,6 +12,7 @@
 #include "character_window.hpp"
 #include "theme.hpp"
 #include "panel_sections.hpp"
+#include "dialogue_edit.hpp"
 #include "media_import_job.hpp"
 #include "import_outcome.hpp"
 #include "av_drift_monitor.hpp"
@@ -491,7 +492,7 @@ static std::filesystem::path save_without_dialog;
 // Likewise for Add video to timeline.
 static std::filesystem::path video_without_dialog;
 static std::filesystem::path character_folder;         // where it is saved
-static constexpr int window_full_height=3220;
+static constexpr int window_full_height=3460;
 // The sixteen animation range fields. They used 160-175, which Save project,
 // Load project, Recover autosave and both audio dropdowns also use.
 static constexpr int animation_field_base=320; // IDs 320-335 for both teams, clear of stage controls 297-302.
@@ -880,6 +881,48 @@ static void poll_long_audio(HWND w){
   SendMessageW(w,WM_COMMAND,MAKEWPARAM(161,BN_CLICKED),0);
  }
 }
+// Dialogue band (Text and dialogue panel): list 303, boxes 304-307, buttons
+// 308-311, summary 312. Lines are saved with the project.
+static std::wstring control_text(HWND w,int id){
+ const auto control=GetDlgItem(w,id);
+ if(!control)return {};
+ const int length=GetWindowTextLengthW(control);
+ if(length<=0)return {};
+ std::wstring text(static_cast<std::size_t>(length)+1,L'\0');
+ const int copied=GetWindowTextW(control,text.data(),length+1);
+ text.resize(copied>0?static_cast<std::size_t>(copied):0);
+ return text;
+}
+static mtb::app::dialogue_edit::Fields dialogue_fields(HWND w){
+ return {control_text(w,304),control_text(w,305),control_text(w,306),control_text(w,307)};
+}
+static void show_dialogue_fields(HWND w,const mtb::app::dialogue_edit::Fields& fields){
+ SetDlgItemTextW(w,304,fields.start_ms.c_str());SetDlgItemTextW(w,305,fields.end_ms.c_str());
+ SetDlgItemTextW(w,306,fields.locale.c_str());SetDlgItemTextW(w,307,fields.text.c_str());
+}
+static std::uint64_t selected_dialogue_id(HWND w){
+ const auto list=GetDlgItem(w,303);
+ const auto index=list?SendMessageW(list,LB_GETCURSEL,0,0):LB_ERR;
+ if(index==LB_ERR)return 0;
+ const auto data=SendMessageW(list,LB_GETITEMDATA,static_cast<WPARAM>(index),0);
+ return data==LB_ERR?0:static_cast<std::uint64_t>(data);
+}
+static constexpr const wchar_t* self_test_dialogue_text=L"Bonjour \u2014 caf\u00e9 \u65e5\u672c \"quoted\"";
+static void refresh_dialogue(HWND w,std::uint64_t select_id=0){
+ const auto list=GetDlgItem(w,303);
+ if(!list)return;
+ SendMessageW(list,LB_RESETCONTENT,0,0);
+ if(!hybrid_project_session.open()){SetDlgItemTextW(w,312,L"");return;}
+ const auto& track=hybrid_project_session.dialogue();
+ for(const auto& cue:track.cues()){
+  const auto row=mtb::app::dialogue_edit::row(cue);
+  const auto index=SendMessageW(list,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(row.c_str()));
+  if(index<0)continue;
+  SendMessageW(list,LB_SETITEMDATA,static_cast<WPARAM>(index),static_cast<LPARAM>(cue.id));
+  if(cue.id==select_id)SendMessageW(list,LB_SETCURSEL,static_cast<WPARAM>(index),0);
+ }
+ SetDlgItemTextW(w,312,mtb::app::dialogue_edit::summary(track).c_str());
+}
 static void refresh_timeline(HWND w){
  const auto& clock=hybrid_project_session.media_playback();
  const auto active=clock.active_clips();
@@ -899,6 +942,9 @@ static void refresh_timeline(HWND w){
   MultiByteToWideChar(CP_UTF8,0,clip->text.data(),length,captions.data()+offset,count);
   if(captions.size()>4096)break;
  }
+ // Dialogue lines under the playhead show with the subtitles.
+ const auto spoken=mtb::app::dialogue_edit::now_text(hybrid_project_session.dialogue(),clock.position_ms());
+ if(!spoken.empty()&&captions.size()<4096)captions+=(captions.empty()?L"":L"\r\n")+spoken;
  SetDlgItemTextW(w,256,captions.c_str());
  // The scrub bar tracks the playhead.
  if(const auto bar=GetDlgItem(w,288)){
@@ -998,6 +1044,19 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"v",WS_CHILD|WS_VISIBLE,434,3184,26,24,w,reinterpret_cast<HMENU>(300),nullptr,nullptr);
  CreateWindowW(L"EDIT",L"16",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,465,3184,40,24,w,reinterpret_cast<HMENU>(301),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Snap",WS_CHILD|WS_VISIBLE,508,3184,52,24,w,reinterpret_cast<HMENU>(302),nullptr,nullptr);
+ // Text and dialogue band (3220-3460).
+ CreateWindowW(L"STATIC",L"Dialogue lines: start ms, end ms, language, text",WS_CHILD|WS_VISIBLE,20,3230,540,22,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|WS_HSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,3255,540,100,w,reinterpret_cast<HMENU>(303),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"0",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,20,3362,80,24,w,reinterpret_cast<HMENU>(304),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"2000",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,105,3362,80,24,w,reinterpret_cast<HMENU>(305),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"en",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP,190,3362,60,24,w,reinterpret_cast<HMENU>(306),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_AUTOHSCROLL,255,3362,305,24,w,reinterpret_cast<HMENU>(307),nullptr,nullptr);
+ SendDlgItemMessageW(w,307,EM_SETLIMITTEXT,4096,0);
+ CreateWindowW(L"BUTTON",L"Add line",WS_CHILD|WS_VISIBLE|WS_TABSTOP,20,3392,100,24,w,reinterpret_cast<HMENU>(308),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Change selected",WS_CHILD|WS_VISIBLE|WS_TABSTOP,125,3392,130,24,w,reinterpret_cast<HMENU>(309),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Remove selected",WS_CHILD|WS_VISIBLE|WS_TABSTOP,260,3392,130,24,w,reinterpret_cast<HMENU>(310),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Start at playhead",WS_CHILD|WS_VISIBLE|WS_TABSTOP,395,3392,165,24,w,reinterpret_cast<HMENU>(311),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,3422,540,30,w,reinterpret_cast<HMENU>(312),nullptr,nullptr);
  refresh_object_detail_label(w);
  CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|WS_HSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,2965,540,100,w,reinterpret_cast<HMENU>(269),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Shared project asset browser",WS_CHILD|WS_VISIBLE,20,1880,550,22,w,nullptr,nullptr,nullptr);
@@ -1474,7 +1533,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     return 0;
    }
    sim_make_engines.select(setup.engine);
-   active_project_file.clear();recovered_unsaved=false;refresh_timeline(w);reset_stage_document();timeline_audio.reset();timeline_viewport.clear();refresh_stage_layers(w);refresh_stage_objects(w);
+   active_project_file.clear();recovered_unsaved=false;refresh_timeline(w);reset_stage_document();timeline_audio.reset();timeline_viewport.clear();refresh_stage_layers(w);refresh_stage_objects(w);refresh_dialogue(w);
    const wchar_t* names[]={L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"SIM MAKE"};
    const std::wstring title=mtb::app::build_info::window_title(L"Hybrid Engine - "+std::wstring(names[selected]));
    SetWindowTextW(w,title.c_str());
@@ -1520,7 +1579,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   hybrid_engine.set_project_asset_root(recovery.parent_path());
   const bool preview_restored=restore_project_image_preview();
   const bool stage_restored=adopt_project_stage();
-  refresh_stage_layers(w);refresh_stage_objects(w);
+  refresh_stage_layers(w);refresh_stage_objects(w);refresh_dialogue(w);
   const auto& setup=hybrid_engine.project().setup();
   sim_make_engines.select(setup.engine);
   SendMessageW(sim_make_engine_control,CB_SETCURSEL,static_cast<int>(setup.engine),0);
@@ -1592,7 +1651,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    hybrid_engine.set_project_asset_root(source.parent_path());
    const bool preview_restored=restore_project_image_preview();
   const bool stage_restored=adopt_project_stage();
-  refresh_stage_layers(w);refresh_stage_objects(w);
+  refresh_stage_layers(w);refresh_stage_objects(w);refresh_dialogue(w);
    const auto& setup=hybrid_engine.project().setup();
    sim_make_engines.select(setup.engine);
    SendMessageW(sim_make_engine_control,CB_SETCURSEL,static_cast<int>(setup.engine),0);
@@ -2393,6 +2452,31 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     ok=ok&&hybrid_project_session.stage_objects().objects().size()==1&&
        hybrid_project_session.stage_objects().objects().front().visual.bounds.x==16;
     break;}
+   // Dialogue panel through its buttons: add two lines (one with non-English
+   // text, one placed at the playhead), refuse a backwards line, change the
+   // first, remove the second. ReopenProject checks the result was saved.
+   case Step::EditDialogue:{
+    const auto& track=hybrid_project_session.dialogue();
+    if(track.size()!=0)break;
+    const auto click=[w](int id){SendMessageW(w,WM_COMMAND,MAKEWPARAM(id,BN_CLICKED),0);};
+    show_dialogue_fields(w,{L"400",L"2500",L"fr-CA",self_test_dialogue_text});
+    click(308);                                                      // Add line
+    ok=track.size()==1&&track.cues().front().locale=="fr-CA";
+    show_dialogue_fields(w,{L"",L"",L"en",L"Second line"});
+    click(311);                                                      // Start at playhead
+    ok=ok&&control_text(w,304)==std::to_wstring(hybrid_project_session.media_playback().position_ms());
+    click(308);
+    ok=ok&&track.size()==2;
+    const auto first=track.find(1);
+    show_dialogue_fields(w,{L"3000",L"400",L"fr-CA",self_test_dialogue_text});
+    refresh_dialogue(w,1);click(309);                                // backwards: refused
+    ok=ok&&first&&track.find(1)->end_ms==2500&&control_text(w,312).find(L"after start")!=std::wstring::npos;
+    show_dialogue_fields(w,{L"400",L"3000",L"fr-CA",self_test_dialogue_text});
+    refresh_dialogue(w,1);click(309);                                // Change selected
+    refresh_dialogue(w,2);click(310);                                // Remove selected
+    ok=ok&&track.size()==1&&track.cues().front().id==1&&track.cues().front().end_ms==3000&&
+       mtb::text::utf8_to_wide(track.cues().front().text)==self_test_dialogue_text;
+    break;}
    // Save through the Save Project button to a temporary folder whose name
    // has spaces and non-English characters.
    case Step::SaveProject:{
@@ -2427,7 +2511,10 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
        hybrid_engine.project().setup().engine==mtb::sim_make::EngineId::Platformer&&
        hybrid_project_session.stage_objects().objects().size()==1&&
        hybrid_project_session.stage_objects().objects().front().visual.bounds.x==16&&
-       hybrid_project_session.stage_checkpoints().size()==1;
+       hybrid_project_session.stage_checkpoints().size()==1&&
+       hybrid_project_session.dialogue().size()==1&&
+       hybrid_project_session.dialogue().cues().front().end_ms==3000&&
+       mtb::text::utf8_to_wide(hybrid_project_session.dialogue().cues().front().text)==self_test_dialogue_text;
     break;
    // Autosave recovery: a checkpoint with the ground nudged to x=32, a later
    // unsaved nudge to x=48, then Recover Autosave must bring back x=32.
@@ -2470,6 +2557,12 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     ok=clock.position_ms()>0&&timeline_viewport.showing_video()&&timeline_viewport.frame().width>0;
     SendMessageW(w,WM_COMMAND,MAKEWPARAM(252,BN_CLICKED),0);
     ok=ok&&!hybrid_project_session.media_playback().playing();
+    // The project's dialogue line (400-3000 ms) shows with the subtitles once
+    // the playhead is inside it, and not before.
+    ok=ok&&control_text(w,256).find(self_test_dialogue_text)==std::wstring::npos;
+    SetDlgItemInt(w,253,600,FALSE);SendMessageW(w,WM_COMMAND,MAKEWPARAM(254,BN_CLICKED),0);   // seek
+    ok=ok&&hybrid_project_session.media_playback().position_ms()==600&&
+       control_text(w,256).find(self_test_dialogue_text)!=std::wstring::npos;
     break;}
    // Timeline edit buttons: seek to 500 ms, Split, select the new second
    // half and Remove it; the first half must still preview video when paused.
@@ -2536,6 +2629,25 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    timeline_tick=GetTickCount64();
    refresh_timeline(w);update_timeline_media();
   }
+  return 0;
+ }
+ if(m==WM_COMMAND&&LOWORD(a)==303&&HIWORD(a)==LBN_SELCHANGE){
+  if(const auto* cue=hybrid_project_session.dialogue().find(selected_dialogue_id(w)))
+   show_dialogue_fields(w,mtb::app::dialogue_edit::fields_of(*cue));
+  return 0;
+ }
+ if(m==WM_COMMAND&&HIWORD(a)==BN_CLICKED&&LOWORD(a)>=308&&LOWORD(a)<=311){
+  if(!hybrid_project_session.open()){SetDlgItemTextW(w,312,L"Create or open a project first.");return 0;}
+  auto& track=hybrid_project_session.dialogue();
+  std::wstring why;std::uint64_t keep=selected_dialogue_id(w);bool ok=true;
+  switch(LOWORD(a)){
+   case 308:{std::uint64_t id=0;ok=mtb::app::dialogue_edit::add(track,dialogue_fields(w),id,why);if(ok)keep=id;break;}
+   case 309:ok=mtb::app::dialogue_edit::update(track,keep,dialogue_fields(w),why);break;
+   case 310:ok=mtb::app::dialogue_edit::remove(track,keep,why);if(ok)keep=0;break;
+   case 311:show_dialogue_fields(w,mtb::app::dialogue_edit::at_playhead(hybrid_project_session.media_playback().position_ms(),dialogue_fields(w)));return 0;
+  }
+  if(!ok){SetDlgItemTextW(w,312,why.c_str());return 0;}
+  refresh_dialogue(w,keep);refresh_timeline(w);
   return 0;
  }
  if(m==WM_COMMAND&&HIWORD(a)==BN_CLICKED&&LOWORD(a)>=283&&LOWORD(a)<=287){

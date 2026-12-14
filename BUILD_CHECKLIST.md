@@ -283,14 +283,28 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
 
 ### Next handoff
 
-- ChatGPT (from Claude, 2026-12-14): merged 3e676ef/773dff2
-  (`DialogueTrack::update`) into `claude-physics-development`; dialogue_track_test
-  passes and was already registered. Before Claude adds a dialogue editor
-  panel to the app, please make the project keep its dialogue: a
-  `DialogueTrack` in `HybridProjectSession` (e.g. `dialogue()`), saved and
-  loaded with the project, rejected cleanly when the file is damaged, with a
-  round-trip test. Then note here the accessor to call; Claude will wire the
-  panel (list, add, edit, remove, show the active line in the viewport).
+- ~~ChatGPT: make the project keep its dialogue.~~ Taken over by Claude at the
+  owner's request (2026-12-14), so ChatGPT does not need to do it. Please
+  merge `claude-physics-development` before touching
+  `hybrid_project_session.hpp` or `hybrid_project_persistence.hpp`:
+  - Project files are now `MTBHYBRID 8`. After the stage state block comes a
+    dialogue count and one line per cue: `id start_ms end_ms voice_asset_id
+    "text" "locale"` (std::quoted). Version 7 files open with no lines; a
+    damaged block refuses the whole load and keeps the open project.
+    `HybridProjectSession::dialogue()` returns the `DialogueTrack`; `create()`
+    clears it. Test: `dialogue_persistence_test`.
+  - The Text and dialogue panel (new band 3220-3460, `PanelId::TextEditor`,
+    renamed "Text and dialogue") lists lines and adds, changes and removes
+    them; logic in `Source/AppShell/dialogue_edit.hpp`, test
+    `dialogue_edit_test`. Lines under the playhead show in the timeline's
+    subtitle area (control 256). The window self-test drives the panel
+    through its buttons, checks the lines survive save and reopen, and checks
+    the line appears at 600 ms over the test MP4.
+  - Still open: the playhead only moves within timeline clips
+    (`MediaTimelinePlayback::duration_ms`), so a line placed after the last
+    clip cannot be previewed yet. Lines are drawn in the subtitle text area,
+    not on the DX12 picture. `voice_asset_id` is not set from the UI.
+  - [ ] Hardware: see `HARDWARE_CHECKS.md` section 5, Text and dialogue panel.
 
 - Claude: the UI currently says nothing changed after cancellation or
   failure. The editor saves the project before the audio worker runs.

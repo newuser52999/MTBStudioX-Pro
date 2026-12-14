@@ -22,7 +22,7 @@ inline constexpr unsigned tick_ms=750;     // each step waits this long
 enum class Step { OpenStagePlay,CloseStagePlay,OpenSurvivalPlay,CloseSurvivalPlay,
                   OpenCharacterBuilder,CloseCharacterBuilder,
                   StartFightingPreview,StopFightingPreview,
-                  CreateProject,AddGround,AddStartPoint,UndoRedo,EditGround,SaveProject,PlayProjectStage,CloseProjectStage,
+                  CreateProject,AddGround,AddStartPoint,UndoRedo,EditGround,EditDialogue,SaveProject,PlayProjectStage,CloseProjectStage,
                   PlaySurvivalProject,CloseSurvivalProject,ReopenProject,RecoverAutosave,
                   AddTimelineVideo,PlayTimeline,CheckTimelineVideo,EditTimeline,SaveRecovered,
                   CloseMainWindow,Finished };
@@ -42,12 +42,13 @@ inline const char* name(Step step){
   case Step::AddStartPoint:return "add a start point";
   case Step::UndoRedo:return "undo and redo the start point";
   case Step::EditGround:return "nudge, snap, duplicate and undo the ground";
+  case Step::EditDialogue:return "add, change and remove dialogue lines";
   case Step::SaveProject:return "save the project (non-English folder name)";
   case Step::PlayProjectStage:return "play the project's own stage";
   case Step::CloseProjectStage:return "close the project stage";
   case Step::PlaySurvivalProject:return "Play in a Survival Horror project opens its level";
   case Step::CloseSurvivalProject:return "close the Survival Horror level";
-  case Step::ReopenProject:return "reopen the saved project (stage intact)";
+  case Step::ReopenProject:return "reopen the saved project (stage and dialogue intact)";
   case Step::RecoverAutosave:return "recover the autosave checkpoint";
   case Step::AddTimelineVideo:return "add an MP4 to the timeline (MTB_SELF_TEST_MP4)";
   case Step::PlayTimeline:return "play the timeline";
