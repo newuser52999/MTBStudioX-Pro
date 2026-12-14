@@ -17,6 +17,7 @@
 #include "atomic_file.hpp"
 #include "autosave.hpp"
 #include "stage_play_window.hpp"
+#include "../Core/sprite_facing.hpp"
 #include "survival_play_window.hpp"
 #include "timeline_audio.hpp"
 #include "stage_object_editor.hpp"
@@ -2597,8 +2598,10 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(roster_asset){auto* atlas=&roster_atlases[i][slot];fighters[i].animations={atlas,atlas,atlas,atlas};}
 
  fighters[i].moving=selected_inputs[i].connected&&std::abs(selected_inputs[i].lx)>0.15;
- fighters[i].facing=(i==1&&opponent_loaded)||character_facings==1?0:(fighting_positions[i].x<fighting_positions[1-i].x?0:character_facings/2);
- if(roster_asset){auto count=roster_atlases[i][slot].facings;fighters[i].facing=fighting_positions[i].x<fighting_positions[1-i].x?0:count/2;}
+ // Face the other fighter; when they stand on the same spot each keeps its facing.
+ const double own_x=fighting_positions[i].x,other_x=fighting_positions[1-i].x;
+ fighters[i].facing=(i==1&&opponent_loaded)?0:mtb::sprites::face_toward(own_x,other_x,character_facings,fighters[i].facing);
+ if(roster_asset)fighters[i].facing=mtb::sprites::face_toward(own_x,other_x,roster_atlases[i][slot].facings,fighters[i].facing);
  if(fighting_preview.match().attacking(i+1)){if(!fighters[i].controller.attack_active())fighters[i].controller.begin_attack();}else if(fighters[i].controller.attack_active())fighters[i].controller.finish_attack(fighters[i].moving,false);
  if(fighting_preview.match().roster().active_health(i+1)){scene.add({i+1,p,0.5,true,true});bindings.push_back(roster_asset?mtb::sprites::TextureBinding{i+1,3+i*6+slot,roster_atlases[i][slot].width,roster_atlases[i][slot].height}:i==1&&opponent_loaded?mtb::sprites::TextureBinding{i+1,2,opponent_atlas.width,opponent_atlas.height}:mtb::sprites::TextureBinding{i+1,1,preview_atlas.width,preview_atlas.height});}
  }

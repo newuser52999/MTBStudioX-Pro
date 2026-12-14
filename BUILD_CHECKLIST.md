@@ -391,6 +391,16 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
   passed a MinGW C++17 syntax check; layout 190 controls, 0 problems.
   - [ ] Hardware: in each play window press Esc, then reopen and hold Back on
     an Xbox pad; confirm a short tap of Back keeps playing.
+  Fighting preview facing, by Claude: fighters chose east or west by hand
+  (`x < other.x ? 0 : facings/2`), so two fighters on the same spot both
+  turned west. main.cpp now uses `sprite_facing::face_toward`, a new helper in
+  the previously unused `Source/Core/sprite_facing.hpp` (wired for the first
+  time): east/west for any facing count, including two-way atlases, and the
+  current facing is kept when level or when a position is not a number.
+  New `sprite_face_toward_test` (CMake and smoke) and `sprite_facing_test`
+  passed under sanitizers; main.cpp MinGW C++17 syntax check passed.
+  - [ ] Hardware: in the fighting preview walk one fighter through the other
+    with a pad and confirm each turns once as they cross.
   - [ ] Stage editor zoom (open, Claude): Zoom in/out scales about the view's
     top-left corner, so the stage slides away while zooming. The projection
     in `Source/Core/parallax_rig.hpp` is `zoom*(offset - camera*depth)`, so
