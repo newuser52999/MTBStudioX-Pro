@@ -12,5 +12,10 @@ int main(){
  if(!schedule.set_enabled(10,false)||!schedule.advance(world,.25)||world.vehicles().size()!=2)return 6;
  if(!schedule.set_enabled(10,true)||!schedule.advance(world,.25)||world.vehicles().size()!=3)return 7;
  if(schedule.advance(world,-.1)||schedule.advance(world,.3))return 8;
+ if(!schedule.set_enabled(10,false))return 9;
+ for(int i=0;i<80;++i)if(!schedule.advance(world,.25))return 10;
+ const auto before=world.vehicles().size();
+ if(!schedule.set_enabled(10,true)||!schedule.advance(world,.25))return 11;
+ if(world.vehicles().size()!=before+1)return 12;
  return 0;
 }
