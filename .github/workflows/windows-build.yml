@@ -250,3 +250,61 @@ jobs:
               print(f"Verified {len(expected)} files in {base}")
           print("https://huggingface.co/datasets/mtbstudio1/studio/tree/main/" + os.environ["DEST"])
           PY
+      # The exact files that passed the credential scan and went to Hugging
+      # Face, for the MEGA copy below.
+      - name: Keep the published files for MEGA
+        run: echo "${DEST#builds/}" > publish/.destination
+      - uses: actions/upload-artifact@v4
+        with:
+          name: published-release
+          path: publish
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 3
+
+  # Copies the same verified, scanned release to the owner's MEGA account,
+  # under /MTBStudioX-Pro/builds/<branch>/v<version>-<sha>/. Never overwrites.
+  publish-mega:
+    needs: publish-huggingface
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: mega-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: published-release
+          path: publish
+      - name: Install MEGAcmd
+        run: |
+          curl --fail --silent --show-error --location https://mega.nz/linux/repo/xUbuntu_24.04/amd64/megacmd-xUbuntu_24.04_amd64.deb -o /tmp/megacmd.deb
+          sudo apt-get update
+          sudo apt-get install -y /tmp/megacmd.deb
+      - name: Upload to MEGA
+        env:
+          MEGA_EMAIL: ${{ secrets.MEGA_EMAIL }}
+          MEGA_PASSWORD: ${{ secrets.MEGA_PASSWORD }}
+        run: |
+          set -eu
+          test -n "$MEGA_EMAIL" && test -n "$MEGA_PASSWORD"
+          relative="$(cat publish/.destination)"
+          [[ "$relative" =~ ^[A-Za-z0-9._-]+/v[0-9.]+-[0-9a-f]{7}$ ]] || { echo "Unexpected destination"; exit 1; }
+          rm publish/.destination
+          dest="/MTBStudioX-Pro/builds/$relative"
+          trap 'mega-logout >/dev/null 2>&1 || true' EXIT
+          mega-login "$MEGA_EMAIL" "$MEGA_PASSWORD" >/dev/null 2>&1
+          if mega-ls "$dest" >/dev/null 2>&1; then echo "Refusing to overwrite $dest"; exit 1; fi
+          mega-mkdir -p "$dest/docs"
+          for f in publish/*; do [ -f "$f" ] && mega-put -q "$f" "$dest/"; done
+          for f in publish/docs/*; do [ -f "$f" ] && mega-put -q "$f" "$dest/docs/"; done
+          # Check every file arrived.
+          remote="$(mega-ls "$dest")"
+          missing=0
+          for f in publish/*; do
+            [ -f "$f" ] || continue
+            name="$(basename "$f")"
+            grep -qxF "$name" <<<"$remote" || { echo "Missing on MEGA: $name"; missing=1; }
+          done
+          [ "$missing" = 0 ]
+          echo "Verified $(ls -p publish | grep -vc /) files in MEGA $dest"

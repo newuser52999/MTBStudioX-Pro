@@ -774,3 +774,10 @@ full suite still need verification after GitHub Actions billing is restored.
   - [ ] Windows CI: fast build "Verify crash report and minidump" passes.
   - [ ] Hardware: open a `.dmp` from the self-test in Visual Studio with the
     matching PDB and confirm the stack shows `mtb_crash_self_test`.
+- [ ] MEGA copy of verified builds (Claude): the full-regression workflow's
+  new `publish-mega` job (after `publish-huggingface`) uploads the same
+  scanned release folder to `/MTBStudioX-Pro/builds/<branch>/v<version>-<sha>/`
+  in the owner's MEGA account with MEGAcmd and the `MEGA_EMAIL` /
+  `MEGA_PASSWORD` secrets (never printed; logs out on exit, as in the owner's
+  `mega-connection-test.yml`). Refuses to overwrite an existing folder and
+  checks every file name arrived. Done when a full-regression run shows it.
