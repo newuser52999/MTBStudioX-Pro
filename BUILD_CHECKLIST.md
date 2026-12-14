@@ -951,6 +951,10 @@ full suite still need verification after GitHub Actions billing is restored.
   `save_without_dialog`, like the existing `open_without_dialog`), and later
   reopens it through Open Project, checking engine, ground position and start
   point: 20 steps, all ok on Windows; the folder is removed on exit.
+  At a268c6b: after reopening, the ground is nudged, the one-minute recovery
+  checkpoint is taken, the ground is nudged again, and Recover Autosave
+  brings back the checkpoint's position; Save Project then clears the
+  recovered state so closing asks nothing: 22 steps, all ok on Windows.
 - [x] Long file paths (Claude, packaging): new
   `Source/AppShell/app.manifest` (long-path awareness only; no DPI or visual
   style changes) is merged into the EXE by the MSVC linker, so project and
