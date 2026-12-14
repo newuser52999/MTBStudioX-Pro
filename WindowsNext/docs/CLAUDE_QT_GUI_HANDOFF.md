@@ -1,0 +1,15 @@
+# Claude / Copilot GUI integration handoff
+
+Owner approved 2026-12-14: Qt 6 editor, native independent C++ core and standalone runtimes, fast startup, free commercial-use-compatible dependencies, offline first. Preserve existing native build until Qt frontend is verified. Claude owns AppShell, CMake, CI, packaging; coordinate Copilot GUI work with Claude. Codex owns Core and focused tests. No direct main changes.
+
+## Prototype supplied in chat (not verified in repository)
+C++20, Qt 6 Widgets, Qt 6.9.0 MSVC x64 path C:/Qt/6.9.0/msvc2022_64. MainWindow.h/.cpp, main.cpp, CMakeLists.txt, resources/darktheme.qss. MainWindow creates project name input, framework radio choices Fighting, Platformer, Survival Horror, Racing, SIM MAKE, Movie, Simulation; creation modes Manual, AI Assisted, Hybrid; inputs Prompt, TXT, Image, Model, Clone; Create Project and recent projects list. Prototype lacks actual project creation connections, persistent selection and navigation. Do not claim GUI finished until verified. Locate Copilot source branch or ZIP first.
+
+## Required UI
+Main window -> project wizard -> studio dashboard. Exact primary workspace order: Character Studio, Asset Studio, Texture Studio, Stage Studio, World Studio, Motion Studio, Movie Studio, Voice Studio, Clone Mode, Build Studio. Shared Asset Database, universal Prompt Workspace, editable copy/paste code panel, dockable and hide/restore panels via checkboxes, tabs, persistent layouts. Character body/face controls and model viewport; stage/world generation and preview; timeline for motion/movie; local voice; build/export. Shared project state, undo/redo, recovery. Separate studio, engine, creation mode and input selections. Use QButtonGroup, QMainWindow, QDockWidget, QStackedWidget, QPlainTextEdit, QSettings, QThreadPool and QProcess as appropriate. Embed QSS via Qt resources. Lazy workspace initialization; background tasks off UI thread; native rendering bridge. Qt separate optional target; preserve native runtime and existing CMake targets. Dynamic LGPL-compatible Qt modules only, comply with notices/source/replacement obligations. No paid APIs or noncommercial-only dependencies.
+
+## Sources and verification
+See UPSTREAM_SOURCE_REGISTRY.md (faa62d1): Qt, GLM, SDL, FidelityFX SDK, Vulkan Samples, Assimp, miniaudio, Kokoro all accessible; not installed or integrated by registry. Review pinned licenses and avoid duplicates. Latest observed native Windows fast build 49239961186 and smoke 49239961259 passed on Claude 9df10cd; Codex smoke 49241642301 passed on e019c45; stage-recovery smoke 49244524282 passed on e82d5e5. Qt files not found in Claude tree at 9df10cd. These results do not verify Qt.
+
+## Requested Claude action
+Locate actual GUI source, coordinate ownership with Copilot, register optional editor target, connect existing Core services rather than duplicate them, build and launch Windows x64, test wizard -> project -> workspace -> save/reopen -> export, verify installer and portable package, record exact commits and failures. Preserve existing native build and coordinate Core handoffs. No new GUI source or build tests performed by this handoff.
