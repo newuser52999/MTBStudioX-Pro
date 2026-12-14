@@ -55,3 +55,8 @@ Hand-offs and rules under this split:
   workflow's `publish-huggingface` job, each in its own
   `builds/<branch>/v<version>-<sha>/` folder. The owner's
   `huggingface-sync.yml` on `main` stays as it is.
+
+## Voice Generator: free providers only (owner, 2026-12-14)
+Use only free voice providers (Windows built-in voices, Kokoro, Piper). Do not
+add paid or API-key services such as ElevenLabs, Azure or OpenAI. See
+[WindowsNext/docs/VOICE_PROVIDERS.md](WindowsNext/docs/VOICE_PROVIDERS.md).

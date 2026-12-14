@@ -1051,3 +1051,17 @@ full suite still need verification after GitHub Actions billing is restored.
   downloaded `MTBStudioX-Pro-2026.12.14.115-x64.zip` from Hugging Face,
   SHA-256 matched, all 27 self-test steps ok on the downloaded copy, crash
   report and minidump written; full suite passed before publishing.
+
+## Voice Generator (free providers only)
+
+- [ ] Windows built-in voices (Claude): owner's rule recorded in
+  `WindowsNext/docs/VOICE_PROVIDERS.md` and PARALLEL_WORK.md: free providers
+  only (Windows voices, Kokoro, Piper); no paid or API-key services. New
+  `Source/AppShell/windows_speech_provider.hpp` (SAPI 5, offline): lists the
+  installed voices, speaks a line with the default or a chosen voice to a
+  22.05 kHz 16-bit mono WAV, never parses the text as markup, refuses an
+  unknown voice instead of substituting one. It plugs into
+  `SpeechGenerationService` as the local provider (LocalOnly). New
+  `windows_speech_provider_test` (Windows only; CMake and smoke). Next: a
+  "Speak line" button in the dialogue panel that generates the selected
+  line's voice and imports it as the line's voice asset.
