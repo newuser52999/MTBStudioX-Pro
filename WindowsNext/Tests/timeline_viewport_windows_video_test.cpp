@@ -5,6 +5,8 @@
 // Windows only; elsewhere it passes without doing anything.
 #ifdef _WIN32
 #include "../Source/AppShell/windows_timeline_media_source.hpp"
+#include "../Source/AppShell/timeline_mp4.hpp"
+#include "../Source/Core/hybrid_engine.hpp"
 #include <cassert>
 #include <cstdint>
 #include <cstdlib>
@@ -19,6 +21,18 @@ struct FixtureSource final:mtb::app::WindowsTimelineMediaSource {
   if(id==colors_asset)return fixture;
   if(id==missing_asset)return fixture.parent_path()/"no-such-file.mp4";
   return {};
+ }
+ bool load_image(std::uint64_t,mtb::RgbaImage&)override{return false;}
+};
+
+// The application's AppMediaSource: resolve a project asset to its imported
+// copy through timeline_mp4_path, exactly as main.cpp does.
+struct ProjectSource final:mtb::app::WindowsTimelineMediaSource {
+ const mtb::sim_make::HybridProjectSession* session=nullptr;
+ std::filesystem::path project;
+ std::filesystem::path video_path(std::uint64_t id)const override{
+  const auto* asset=session?session->assets().find(id):nullptr;
+  return asset?mtb::app::timeline_mp4_path(*asset,project):std::filesystem::path{};
  }
  bool load_image(std::uint64_t,mtb::RgbaImage&)override{return false;}
 };
@@ -72,6 +86,43 @@ int main(){
   // Closing the last clip clears the view.
   viewport.close(2);
   assert(!viewport.showing());
+ }
+ // End to end: import the MP4 into a saved project, then let the project's
+ // own timeline clock drive the viewport through media_video_sync, as the
+ // application's frame loop does.
+ {
+  namespace fs=std::filesystem;
+  const auto folder=fs::temp_directory_path()/L"mtb video path \u6D4B\u8BD5";
+  std::error_code ec;fs::remove_all(folder,ec);fs::create_directories(folder);
+  const auto project=folder/"video.mtbx";
+  const auto movie=fs::path(__FILE__).parent_path()/"fixtures"/"timeline_colors.mp4";
+  {
+   mtb::hybrid::HybridEngine engine;
+   mtb::sim_make::ProjectSetup setup;setup.project_name="Video path";
+   assert(engine.create_project(setup)&&engine.save_project_file(project));
+   auto& session=engine.project();
+   assert(mtb::app::import_mp4(session,project,movie));
+   assert(session.media_timeline().clips().size()==1);
+   ProjectSource source;source.session=&session;source.project=project;
+   const auto asset=session.assets().records().front().id;
+   assert(source.video_path(asset).parent_path()==folder);   // the project's own copy, not the fixture
+   mtb::app::TimelineViewport viewport(&source);
+   auto& clock=session.media_playback();
+   auto step=[&]{return session.media_video_sync().update(clock,viewport);};
+   // Paused preview at 100 ms, then play across the 500 ms change.
+   assert(clock.seek(100)&&step()&&viewport.showing_video()&&top_colour(viewport.frame())=='R');
+   assert(clock.play());
+   for(int i=0;i<16;++i){clock.advance(40);assert(step());}        // to 740 ms
+   assert(clock.position_ms()==740&&top_colour(viewport.frame())=='G');
+   assert(std::llabs(viewport.drift_ms())<100);
+   // Seek back while playing: red again.
+   assert(clock.seek(250)&&step()&&top_colour(viewport.frame())=='R');
+   // Past the end the clip closes and the view clears.
+   clock.advance(2000);assert(step());
+   assert(!clock.playing()&&!viewport.showing_video());
+   viewport.clear();
+  }
+  fs::remove_all(folder,ec);
  }
  CoUninitialize();
  return 0;
