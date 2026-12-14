@@ -22,6 +22,7 @@
 #include "stage_play_window.hpp"
 #include "crash_report.hpp"
 #include "build_info.hpp"
+#include "window_self_test.hpp"
 #include "../Core/sprite_facing.hpp"
 #include "survival_play_window.hpp"
 #include "timeline_audio.hpp"
@@ -158,6 +159,9 @@ static mtb::Dx12Device dx12;
 static mtb::hybrid::HybridEngine hybrid_engine;
 static mtb::app::TimelineAudio timeline_audio(hybrid_engine.audio_mixer()); // destroyed before the mixer
 static mtb::audio::WindowsWasapiBackend wasapi_audio_backend;
+// --window-self-test (see window_self_test.hpp): timer 90 steps through it.
+static bool window_self_test_active=false;
+static mtb::app::window_self_test::Runner window_self_test_runner;
 static HWND audio_device_control=nullptr;
 static HWND audio_event_control=nullptr;
 static mtb::EngineServices& engines=hybrid_engine.services();
@@ -2301,6 +2305,38 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   return 0;
  }
  if(m==WM_TIMER&&a==7){poll_long_audio(w);return 0;}
+ if(m==WM_TIMER&&a==90){
+  using mtb::app::window_self_test::Step;
+  // Closes a separate window and checks it really went (its WM_DESTROY
+  // clears the handle).
+  auto close_window=[](HWND& handle){
+   if(!handle||!IsWindow(handle))return false;
+   DestroyWindow(handle);
+   return handle==nullptr;
+  };
+  bool ok=false;
+  const HINSTANCE instance=GetModuleHandleW(nullptr);
+  switch(window_self_test_runner.current()){
+   case Step::OpenStagePlay:ok=mtb::app::stage_play_window::open(instance);break;
+   case Step::CloseStagePlay:ok=close_window(mtb::app::stage_play_window::window_handle);break;
+   case Step::OpenSurvivalPlay:ok=mtb::app::survival_play_window::open(instance);break;
+   case Step::CloseSurvivalPlay:ok=close_window(mtb::app::survival_play_window::window_handle);break;
+   case Step::OpenCharacterBuilder:ok=mtb::app::character_window::open(instance,character_model,character_folder);break;
+   case Step::CloseCharacterBuilder:ok=close_window(mtb::app::character_window::window_handle);break;
+   case Step::CloseMainWindow:
+    KillTimer(w,90);
+    window_self_test_runner.record(true);
+    try{
+     std::ofstream log(std::filesystem::temp_directory_path()/L"MTBStudioX-window-self-test.txt",std::ios::binary);
+     log<<window_self_test_runner.log();
+    }catch(...){}
+    PostMessageW(w,WM_CLOSE,0,0);
+    return 0;
+   case Step::Finished:KillTimer(w,90);return 0;
+  }
+  window_self_test_runner.record(ok);
+  return 0;
+ }
  if(m==WM_HSCROLL&&b&&reinterpret_cast<HWND>(b)==GetDlgItem(w,288)){
   auto& clock=hybrid_project_session.media_playback();
   const auto bar=reinterpret_cast<HWND>(b);
@@ -2854,6 +2890,7 @@ static LONG WINAPI mtb_startup_exception_filter(EXCEPTION_POINTERS* info) noexce
 int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR command_line,int show){
  SetUnhandledExceptionFilter(mtb_startup_exception_filter);
  if(mtb::app::crash::wants_self_test(command_line))mtb_crash_self_test();
+ window_self_test_active=mtb::app::crash::has_flag(command_line,mtb::app::window_self_test::flag);
  const HRESULT com_init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
  if(FAILED(com_init)&&com_init!=RPC_E_CHANGED_MODE)return 1;
  WNDCLASSW c{};c.hInstance=h;c.lpfnWndProc=proc;c.lpszClassName=L"MTBNext";c.hCursor=LoadCursorW(nullptr,IDC_ARROW);c.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_WINDOW+1);
@@ -2861,7 +2898,8 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR command_line,int show){
  WNDCLASSW graph{};graph.hInstance=h;graph.lpfnWndProc=graph_proc;graph.lpszClassName=L"MTBFrameGraph";if(!RegisterClassW(&graph))return 1;
  WNDCLASSW preview{};preview.hInstance=h;preview.lpfnWndProc=image_preview_proc;preview.lpszClassName=L"MTBImagePreview";if(!RegisterClassW(&preview))return 1;
  HWND w=CreateWindowW(c.lpszClassName,mtb::app::build_info::window_title(L"Configuration Prototype").c_str(),(WS_OVERLAPPEDWINDOW | WS_VSCROLL),CW_USEDEFAULT,CW_USEDEFAULT,660,1020,nullptr,nullptr,h,nullptr);
- if(!w){if(SUCCEEDED(com_init))CoUninitialize();return 2;}ShowWindow(w,show);MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){
+ if(!w){if(SUCCEEDED(com_init))CoUninitialize();return 2;}ShowWindow(w,show);
+ if(window_self_test_active&&!SetTimer(w,90,mtb::app::window_self_test::tick_ms,nullptr)){DestroyWindow(w);if(SUCCEEDED(com_init))CoUninitialize();return 3;}MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){
   if(msg.message==WM_KEYDOWN&&(GetKeyState(VK_CONTROL)&0x8000)&&(msg.hwnd==w||IsChild(w,msg.hwnd))){
    wchar_t cls[16]{};GetClassNameW(msg.hwnd,cls,16);
    const bool in_text=_wcsicmp(cls,L"Edit")==0;
@@ -2873,5 +2911,6 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR command_line,int show){
  // destructors run after CoUninitialize, when the DLLs behind them may already
  // be unloaded (the audio enumerator crashed on exit that way).
  wasapi_audio_backend.close();
- if(SUCCEEDED(com_init))CoUninitialize();return 0;
+ if(SUCCEEDED(com_init))CoUninitialize();
+ return window_self_test_active?window_self_test_runner.exit_code():0;
 }

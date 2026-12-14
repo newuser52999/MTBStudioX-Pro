@@ -96,9 +96,10 @@ inline std::string report(const Facts& f,const char* version=MTB_BUILD_VERSION_T
 // argument itself are allowed. A null or empty command line is a normal start.
 inline constexpr const wchar_t* self_test_flag=L"--crash-self-test";
 
-inline bool wants_self_test(const wchar_t* command_line){
- if(!command_line)return false;
- const std::wstring flag=self_test_flag;
+// True when `flag` is one whole argument of the command line (see above).
+inline bool has_flag(const wchar_t* command_line,const wchar_t* flag_text){
+ if(!command_line||!flag_text||!*flag_text)return false;
+ const std::wstring flag=flag_text;
  const wchar_t* p=command_line;
  for(;;){
   while(*p==L' '||*p==L'\t'||*p==L'\r'||*p==L'\n')++p;
@@ -113,5 +114,6 @@ inline bool wants_self_test(const wchar_t* command_line){
   if(argument==flag)return true;
  }
 }
+inline bool wants_self_test(const wchar_t* command_line){return has_flag(command_line,self_test_flag);}
 
 } // namespace mtb::app::crash

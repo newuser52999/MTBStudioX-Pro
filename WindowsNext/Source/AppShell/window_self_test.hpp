@@ -1,0 +1,61 @@
+#pragma once
+// "--window-self-test": after the main window appears, MTBStudioX Pro opens
+// each separate window in turn (platformer play, Survival Horror play,
+// character builder), lets it run, closes it, then closes the main window.
+// The exit code is 0 only if every step worked, so CI can check that these
+// windows open and shut down cleanly on real Windows. main.cpp performs the
+// steps from a timer; this header holds the order and the bookkeeping, free
+// of <windows.h> so it can be tested anywhere.
+#include <string>
+#include <vector>
+
+namespace mtb::app::window_self_test {
+
+inline constexpr const wchar_t* flag=L"--window-self-test";
+inline constexpr unsigned tick_ms=750;     // each step waits this long
+
+enum class Step { OpenStagePlay,CloseStagePlay,OpenSurvivalPlay,CloseSurvivalPlay,
+                  OpenCharacterBuilder,CloseCharacterBuilder,CloseMainWindow,Finished };
+
+inline const char* name(Step step){
+ switch(step){
+  case Step::OpenStagePlay:return "open platformer play window";
+  case Step::CloseStagePlay:return "close platformer play window";
+  case Step::OpenSurvivalPlay:return "open Survival Horror play window";
+  case Step::CloseSurvivalPlay:return "close Survival Horror play window";
+  case Step::OpenCharacterBuilder:return "open character builder";
+  case Step::CloseCharacterBuilder:return "close character builder";
+  case Step::CloseMainWindow:return "close main window";
+  case Step::Finished:return "finished";
+ }
+ return "unknown";
+}
+
+class Runner {
+ Step step_=Step::OpenStagePlay;
+ unsigned failures_=0;
+ std::vector<std::string> log_;
+public:
+ Step current()const{return step_;}
+ bool finished()const{return step_==Step::Finished;}
+ unsigned failures()const{return failures_;}
+ // Records how the current step went and moves to the next one. A failed
+ // open still goes on to its close step, which then finds nothing to close
+ // and fails too; every window is tried either way.
+ void record(bool ok){
+  if(finished())return;
+  log_.push_back(std::string(ok?"ok    ":"FAILED ")+name(step_));
+  if(!ok)++failures_;
+  step_=static_cast<Step>(static_cast<int>(step_)+1);
+ }
+ // 0 when every step worked; 3 otherwise (1 and 2 are startup failures).
+ int exit_code()const{return failures_?3:0;}
+ std::string log()const{
+  std::string out="MTBStudioX Pro window self-test\n";
+  for(const auto& line:log_)out+=line+"\n";
+  out+=failures_?"Result: "+std::to_string(failures_)+" step(s) failed\n":"Result: all steps passed\n";
+  return out;
+ }
+};
+
+} // namespace mtb::app::window_self_test

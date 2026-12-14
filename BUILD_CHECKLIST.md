@@ -882,3 +882,14 @@ full suite still need verification after GitHub Actions billing is restored.
   report's module+offset, using the linker map from the same build (fast
   build artifact). Checked on the real shutdown crash above: it names
   `??__Fwasapi_audio_backend@@YAXXZ + 0x78 (main.obj)`.
+- [ ] Window self-test (Claude, app shell + CI): `MTBStudioX Pro.exe
+  --window-self-test` opens the platformer play window, the Survival Horror
+  play window and the character builder in turn (about 0.75 s each), closes
+  each (checking its handle is cleared on WM_DESTROY), closes the main window
+  and exits 0, or 3 if a step failed; the step log goes to
+  `%TEMP%\MTBStudioX-window-self-test.txt`. The fast build runs it and fails
+  on a non-zero exit, a timeout or any crash report. Step order and
+  bookkeeping in new `Source/AppShell/window_self_test.hpp`; `crash::has_flag`
+  now parses both self-test flags. New `window_self_test_test` (CMake and
+  smoke); it, crash_self_test_flag and crash_report passed under sanitizers;
+  main.cpp MinGW syntax check passed; layout 190 controls, 0 problems.
