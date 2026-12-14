@@ -25,12 +25,13 @@ class PlaybackRouter {
  PlaybackProvider* libvlc_=nullptr;
  ProviderKind selected_=ProviderKind::Native;
  bool fallback_enabled_=true;
+ PlaybackProvider* active_=nullptr;
  PlaybackProvider* provider(ProviderKind kind)const{
   return kind==ProviderKind::LibVlc?libvlc_:native_;
  }
 public:
- void set_native_provider(PlaybackProvider* value){if(native_!=value&&selected_==ProviderKind::Native)stop();native_=value;}
- void set_libvlc_provider(PlaybackProvider* value){if(libvlc_!=value&&selected_==ProviderKind::LibVlc)stop();libvlc_=value;}
+ void set_native_provider(PlaybackProvider* value){if(native_!=value&&(selected_==ProviderKind::Native||(active_&&active_==native_)))stop();native_=value;}
+ void set_libvlc_provider(PlaybackProvider* value){if(libvlc_!=value&&(selected_==ProviderKind::LibVlc||(active_&&active_==libvlc_)))stop();libvlc_=value;}
  bool select(ProviderKind kind){
   auto* candidate=provider(kind);
   if(!candidate||!candidate->available())return false;
@@ -43,23 +44,28 @@ public:
  PlaybackResult play(const std::string& source,bool is_uri=false){
   PlaybackResult result;result.provider=selected_;
   if(source.empty())return result;
+  if(active_&&active_!=provider(selected_))active_->stop();
+  active_=nullptr;
   auto* selected=provider(selected_);
   if(selected&&selected->available()){
-   if(selected->play(source,is_uri)){result.played=true;return result;}
+   if(selected->play(source,is_uri)){active_=selected;result.played=true;return result;}
    // A provider may have partially opened a stream before reporting failure.
    // Stop it before starting fallback to avoid overlapping playback.
    selected->stop();
   }
-  if(selected_!=ProviderKind::Native&&fallback_enabled_&&native_&&native_->available()&&native_->play(source,is_uri)){
-   result.provider=ProviderKind::Native;result.played=true;result.used_fallback=true;
+  if(selected_!=ProviderKind::Native&&fallback_enabled_&&native_&&native_->available()){
+   if(native_->play(source,is_uri)){
+    active_=native_;result.provider=ProviderKind::Native;result.played=true;result.used_fallback=true;
+   }else native_->stop();
   }
   return result;
  }
- bool pause(){auto* p=provider(selected_);return p&&p->available()&&p->pause();}
- bool resume(){auto* p=provider(selected_);return p&&p->available()&&p->resume();}
- bool seek(std::int64_t position_ms){auto* p=provider(selected_);return position_ms>=0&&p&&p->available()&&p->seek(position_ms);}
- std::int64_t position_ms()const{auto* p=provider(selected_);return p&&p->available()?p->position_ms():-1;}
+ bool pause(){auto* p=active_;return p&&p->available()&&p->pause();}
+ bool resume(){auto* p=active_;return p&&p->available()&&p->resume();}
+ bool seek(std::int64_t position_ms){auto* p=active_;return position_ms>=0&&p&&p->available()&&p->seek(position_ms);}
+ std::int64_t position_ms()const{auto* p=active_;return p&&p->available()?p->position_ms():-1;}
  void stop()noexcept{
+  active_=nullptr;
   if(native_)native_->stop();
   if(libvlc_)libvlc_->stop();
  }
