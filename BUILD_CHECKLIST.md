@@ -840,7 +840,7 @@ full suite still need verification after GitHub Actions billing is restored.
   so two downloads never share a name. Tools reading `latest/<branch>/`
   should take the file names from `manifest.json` ("files"). Dry run passed.
   Live in run [49199685919](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49199685919): `MTBStudioX-Pro-2026.12.14.104-x64.zip`.
-- [ ] Starts on Windows N without the Media Feature Pack (Claude, build
+- [x] Starts on Windows N without the Media Feature Pack (Claude, build
   repair): the EXE imported MFPlat.DLL and MFReadWrite.dll directly, so on N
   editions without Media Foundation it would not start at all. Both are now
   delay-loaded (`/DELAYLOAD`, delayimp) and new
@@ -857,6 +857,9 @@ full suite still need verification after GitHub Actions billing is restored.
   viewport tests still pass under sanitizers.
   ChatGPT: the three Core media headers got only this one-line guard each
   (a build repair); please keep the guard if you rework them.
+  Verified in run [49200885509](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49200885509)
+  at 4b2e2f1: delay-loaded MFPlat.DLL and MFReadWrite.dll, direct imports
+  without them; full suite 185/185; published as `v2026.12.14.106-4b2e2f1`.
   - [ ] Hardware: on a Windows N PC without the Media Feature Pack, the app
     starts and video import reports that it is unavailable.
 - [ ] Clean shutdown check (Claude, CI): the fast build's GUI launch now
