@@ -236,6 +236,7 @@ void MainWindow::build_docks(){
   else if(kind=="folder"&&doc_.is_open())QDesktopServices::openUrl(QUrl::fromLocalFile(doc_.folder()));
  });
  explorer_dock_=make(tr("Project Explorer"),"ExplorerDock",explorer_,Qt::LeftDockWidgetArea);
+ explorer_->setMinimumWidth(190);   // stays readable on 1280-px-wide screens
 
  // Panel Manager (right)
  auto* pm=new QWidget;auto* pl=new QVBoxLayout(pm);
@@ -270,6 +271,7 @@ void MainWindow::build_docks(){
  mk(tr("Delete"),[this]{QSettings().remove("layouts/"+saved_layouts_->currentText());refresh_saved_layouts();});
  pl->addLayout(lr);
  pl->addStretch();
+ pm->setMinimumWidth(220);
  panels_dock_=make(tr("Panel Manager"),"PanelManagerDock",pm,Qt::RightDockWidgetArea);
 
  // Shared Asset Database (right, below Panel Manager)

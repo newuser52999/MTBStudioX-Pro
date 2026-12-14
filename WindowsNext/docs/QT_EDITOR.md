@@ -110,6 +110,8 @@ WIC stub that is not in the repository).
 | 7ef5aa3 compact panels, startup time in report | 49268487777 | pass (smoke 49268487724, fast build 49268486985 pass) |
 | 8105e88 `--startup-check` timing | 49269457790 | pass |
 | f84c82e self-test clones a stage with undo, builds the portable runtime | 49270291790 | pass (smoke 49270291803, fast build 49270291759 pass) |
+| 1da7480 3D model viewport for .glb characters | with d36e21e | pass |
+| d36e21e neon shell from the owner's mockups | 49288602702 | pass, 36 self-test checks; first frame 0.1 s warm (smoke 49288602615, fast build 49288602646 pass) |
 
 Measured on the runner: the self-test passes from the portable folder (offscreen
 and on the real desktop) and from the installed copy. On the desktop the DX12
