@@ -700,3 +700,15 @@ full suite still need verification after GitHub Actions billing is restored.
   results show a failure or no tests. Untick "publish" when starting the run
   to skip the upload. The owner's `huggingface-sync.yml` connection test on
   `main` is unchanged.
+  Approved by the owner 2026-12-14. First live run
+  [49190736927](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49190736927)
+  on 48e7f31: full suite 181/181, then 5 files verified in
+  `builds/claude-physics-development/20261214-0123-48e7f31/` and `latest/`.
+  Follow-up: each build is versioned `YYYY.MM.DD.<run number>` and goes to
+  `builds/<branch>/v<version>-<sha>/`, which is never overwritten (the job
+  refuses if it exists); only the branch's own `latest/` is replaced.
+  `manifest.json` gives product, version, branch, commit, UTC time, run,
+  test counts and each file's bytes and SHA-256. Before uploading, every file
+  and every ZIP member is scanned for the HF_TOKEN value and for token or
+  private-key shapes; any hit stops the upload and names only the file.
+  `gemini-development` can now publish too, into its own branch folder.
