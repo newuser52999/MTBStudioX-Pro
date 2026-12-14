@@ -31,6 +31,7 @@ public:
 protected:
  void closeEvent(QCloseEvent*)override;
  void changeEvent(QEvent*)override;
+ void resizeEvent(QResizeEvent*)override;
  void showEvent(QShowEvent*)override;
 private:
  enum Page { HomePage, WizardPage, StudioPage };
@@ -66,7 +67,9 @@ private:
  void set_all_panels(bool visible);
  void repair_ui();
  void set_fullscreen(bool on);
- void sync_window_state(int requested=-1);   // -1: read the window's real state
+ void sync_window_state(int requested=-1);
+ // Narrow windows: rows switch to icon-only buttons (names stay as tooltips).
+ void fit_rows();   // -1: read the window's real state
  std::vector<QDockWidget*> docks()const;
  std::vector<QToolBar*> rows()const;
 

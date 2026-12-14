@@ -186,6 +186,7 @@ void MainWindow::build_rows(){
   studio_bar_->addWidget(b);
  }
  connect(group_buttons_,&QButtonGroup::idClicked,this,&MainWindow::select_group);
+ connect(group_buttons_,&QButtonGroup::idToggled,this,[this](int,bool on){if(on)fit_rows();});
  addToolBar(Qt::TopToolBarArea,studio_bar_);
  addToolBarBreak();
 
@@ -199,6 +200,7 @@ void MainWindow::build_rows(){
   studio_buttons_->addButton(b,i);workspace_bar_->addWidget(b);
  }
  connect(studio_buttons_,&QButtonGroup::idClicked,this,&MainWindow::select_studio);
+ connect(studio_buttons_,&QButtonGroup::idToggled,this,[this](int,bool on){if(on)fit_rows();});
  addToolBar(Qt::TopToolBarArea,workspace_bar_);
 }
 
@@ -761,6 +763,27 @@ void MainWindow::sync_window_state(int requested){
  if(window_buttons_)window_buttons_->setVisible(full);
 }
 
+void MainWindow::resizeEvent(QResizeEvent* e){
+ QMainWindow::resizeEvent(e);
+ fit_rows();
+}
+
+void MainWindow::fit_rows(){
+ if(!studio_bar_||!glyph_font_available())return;   // without the icon font, keep text
+ for(auto* bar:{studio_bar_,workspace_bar_}){
+  const auto buttons=bar->findChildren<QToolButton*>(QString(),Qt::FindDirectChildrenOnly);
+  auto set=[&](Qt::ToolButtonStyle style){for(auto* b:buttons)if(b->objectName()!="qt_toolbar_ext_button")b->setToolButtonStyle(style);};
+  set(Qt::ToolButtonTextBesideIcon);
+  bar->layout()->invalidate();
+  if(bar->sizeHint().width()>width()){
+   // Keep text on the current and Build buttons; everything else icon-only.
+   for(auto* b:buttons)if(b->objectName()!="qt_toolbar_ext_button"&&!b->isChecked()&&b->objectName()!="BuildTab")b->setToolButtonStyle(Qt::ToolButtonIconOnly);
+   bar->layout()->invalidate();
+   if(bar->sizeHint().width()>width())set(Qt::ToolButtonIconOnly);
+  }
+ }
+}
+
 void MainWindow::changeEvent(QEvent* e){
  QMainWindow::changeEvent(e);
  if(e->type()==QEvent::WindowStateChange){fullscreen_requested_=isFullScreen();sync_window_state();}
@@ -918,6 +941,17 @@ int MainWindow::run_self_test(const QString& folder){
   }
   step(QStringLiteral("window fits small screens (minimum %1x%2)").arg(min_size.width()).arg(min_size.height()),
    min_size.width()<=1000&&min_size.height()<=700);
+  {
+   // At 1024 px wide every studio button, Build / Export included, stays on the row.
+   showNormal();resize(1024,700);QApplication::processEvents();
+   auto* build=group_buttons_->button(int(groups().size())-1);
+   bool all_visible=true;for(auto* b:group_buttons_->buttons())all_visible=all_visible&&b->isVisible()&&b->geometry().right()<=studio_bar_->width();
+   const bool icons=glyph_font_available();
+   step(QStringLiteral("1024-px window keeps Build / Export on the studio row (%1)").arg(icons?QStringLiteral("icon-only when needed"):QStringLiteral("no icon font here; check skipped")),
+    !icons||(all_visible&&build->isVisible()));
+   shot(QStringLiteral("12 Narrow window"));
+   resize(1600,940);QApplication::processEvents();
+  }
   auto wait_for=[&](bool full){
    QElapsedTimer t;t.start();
    while(windowState().testFlag(Qt::WindowFullScreen)!=full&&t.elapsed()<3000)QApplication::processEvents(QEventLoop::AllEvents,50);
