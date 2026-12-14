@@ -41,7 +41,8 @@ class AudioMixer {
  static constexpr std::size_t bus_index(AudioBus b){return static_cast<std::size_t>(b);}
  static float sample(const Voice& v,std::size_t frame,unsigned channel){
   const unsigned src_channel=v.clip.channels==1?0:channel;
-  return v.clip.samples[frame*v.clip.channels+src_channel];
+  const float value=v.clip.samples[frame*v.clip.channels+src_channel];
+  return std::isfinite(value)?(std::max)(-1.0f,(std::min)(1.0f,value)):0.0f;
  }
 public:
  AudioVoiceHandle play_from(AudioClipView clip,std::size_t start_frame,AudioBus bus=AudioBus::Effects,float gain=1.0f,float pan=0.0f,bool loop=false){

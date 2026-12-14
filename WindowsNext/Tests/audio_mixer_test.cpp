@@ -2,6 +2,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 using namespace mtb::audio;
 int main(){
  std::array<float,8> clip{{1,0.5f,0.5f,0.25f,0,-0.5f,-0.5f,-0.25f}};
@@ -50,5 +51,10 @@ int main(){
   if(!clips.play_stream(stream,48000,bus).valid()||
      !clips.mix(out.data(),1,48000,1)||out[0]!=expected||clips.active_voices())return 25;
  }
+ AudioMixer safe;
+ const float bad[]={std::numeric_limits<float>::quiet_NaN(),std::numeric_limits<float>::infinity(),-std::numeric_limits<float>::infinity(),0.25f};
+ const float good[]={0.25f,0.25f,0.25f,0.25f};
+ if(!safe.play({bad,4,48000,1}).valid()||!safe.play({good,4,48000,1}).valid())return 26;
+ if(!safe.mix(out.data(),4,48000,1)||out[0]!=0.25f||out[1]!=0.25f||out[2]!=0.25f||out[3]!=0.5f)return 27;
  return 0;
 }
