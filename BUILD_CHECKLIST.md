@@ -862,7 +862,7 @@ full suite still need verification after GitHub Actions billing is restored.
   without them; full suite 185/185; published as `v2026.12.14.106-4b2e2f1`.
   - [ ] Hardware: on a Windows N PC without the Media Feature Pack, the app
     starts and video import reports that it is unavailable.
-- [ ] Clean shutdown check (Claude, CI): the fast build's GUI launch now
+- [x] Clean shutdown check (Claude, CI): the fast build's GUI launch now
   fails if, after closing the main window, the app does not exit within
   10 seconds, exits with a non-zero code, or writes a crash report
   (checks shutdown order such as viewport cleanup before COM shutdown).
@@ -874,7 +874,9 @@ full suite still need verification after GitHub Actions billing is restored.
   one line, a build repair; `open()` recreates the enumerator) also releases
   the enumerator, and `wWinMain` closes the backend before `CoUninitialize`.
   The crash report, crash-report CI capture and map lookup all worked as
-  designed on this real crash.
+  designed on this real crash. Verified fixed in fast build
+  [49202338420](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49202338420)
+  at df22678: "Exit code after closing: '0'", no crash report.
 - [x] Crash triage tool (Claude): `WindowsNext/tools/resolve_crash.py
   <crash-....txt> "<MTBStudioX Pro.map>"` prints the function behind a crash
   report's module+offset, using the linker map from the same build (fast
