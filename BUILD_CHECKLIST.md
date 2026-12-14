@@ -682,3 +682,21 @@ full suite still need verification after GitHub Actions billing is restored.
   status): [smoke](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49186254306)
   82/82 and [full suite](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49186788098)
   178/178 (one per test file) passed with no MSVC warnings.
+
+## Hugging Face distribution
+
+- [ ] Verified builds go to the dataset
+  [mtbstudio1/studio](https://huggingface.co/datasets/mtbstudio1/studio).
+  `.github/workflows/windows-build.yml` (full regression, run by hand) now has
+  a `publish-huggingface` job. It runs only after every Windows test passed,
+  only in this repository and only for `claude-physics-development` or
+  `codex/windows-integrated`, using the `HF_TOKEN` secret (never printed).
+  It uploads the x64 ZIP, `source.zip` (`git archive` of the commit),
+  `ctest-results.xml`, `ctest-log.txt`, `REPORT.md` (commit, run link, pass
+  counts, SHA-256s) and `docs/` (this checklist, PARALLEL_WORK.md,
+  MODULE_STATUS.md) to `builds/<branch>/<UTC time>-<sha>/`, and replaces
+  `latest/<branch>/`. It then lists both folders on Hugging Face and fails if
+  any file is missing or the wrong size. It refuses to publish if the JUnit
+  results show a failure or no tests. Untick "publish" when starting the run
+  to skip the upload. The owner's `huggingface-sync.yml` connection test on
+  `main` is unchanged.

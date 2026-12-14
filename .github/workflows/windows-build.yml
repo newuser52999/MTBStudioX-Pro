@@ -1,9 +1,16 @@
 name: Windows full regression verification
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Upload the verified build to the Hugging Face dataset (mtbstudio1/studio)
+        type: boolean
+        default: true
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+permissions:
+  contents: read
 env:
   CFLAGS: /MP
   CXXFLAGS: /MP
@@ -20,7 +27,10 @@ jobs:
       - name: Build full regression suite and application
         run: cmake --build build-next --config Release --parallel 8
       - name: Run tests
-        run: ctest --test-dir build-next -C Release --output-on-failure
+        shell: pwsh
+        run: |
+          ctest --test-dir build-next -C Release --output-on-failure --output-junit "${{ github.workspace }}/ctest-results.xml" 2>&1 | Tee-Object -FilePath ctest-log.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         with:
           name: MTBStudioX-Pro-WindowsNext-x64
@@ -28,3 +38,117 @@ jobs:
             build-next/Release/MTBStudioX Pro.exe
             build-next/Release/resize_rgba.cso
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results
+          path: |
+            ctest-results.xml
+            ctest-log.txt
+          if-no-files-found: warn
+
+  # Publishes a build only after every Windows test above passed. Runs on
+  # GitHub's Linux machines with the HF_TOKEN repository secret. Forks never
+  # get the secret, and only the development branches named here publish.
+  publish-huggingface:
+    needs: build
+    if: >-
+      success() &&
+      github.repository == 'newuser52999/MTBStudioX-Pro' &&
+      inputs.publish != false &&
+      (github.ref == 'refs/heads/claude-physics-development' ||
+       github.ref == 'refs/heads/codex/windows-integrated')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: huggingface-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: MTBStudioX-Pro-WindowsNext-x64
+          path: artifact/app
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-results
+          path: artifact/tests
+      - name: Assemble the release folder
+        run: |
+          set -eu
+          branch="${GITHUB_REF_NAME//\//-}"
+          short="${GITHUB_SHA:0:7}"
+          stamp="$(date -u +%Y%m%d-%H%M)"
+          out="publish"
+          mkdir -p "$out/docs"
+          (cd artifact/app && zip -q -9 "../../$out/MTBStudioX-Pro-WindowsNext-x64.zip" "MTBStudioX Pro.exe" resize_rgba.cso)
+          git archive --format=zip -9 -o "$out/source.zip" "$GITHUB_SHA"
+          cp artifact/tests/ctest-results.xml artifact/tests/ctest-log.txt "$out/"
+          cp BUILD_CHECKLIST.md PARALLEL_WORK.md "$out/docs/"
+          cp WindowsNext/docs/MODULE_STATUS.md "$out/docs/" 2>/dev/null || true
+          python3 - "$out" <<'PY'
+          import os, sys, hashlib, datetime, xml.etree.ElementTree as ET
+          out = sys.argv[1]
+          root = ET.parse(os.path.join(out, "ctest-results.xml")).getroot()
+          suite = root if root.tag == "testsuite" else root.find("testsuite")
+          tests = int(suite.get("tests", 0)); failures = int(suite.get("failures", 0))
+          skipped = int(suite.get("skipped", 0) or suite.get("disabled", 0) or 0)
+          def sha(p):
+              h = hashlib.sha256()
+              with open(p, "rb") as f:
+                  for chunk in iter(lambda: f.read(1 << 20), b""): h.update(chunk)
+              return h.hexdigest()
+          files = ["MTBStudioX-Pro-WindowsNext-x64.zip", "source.zip", "ctest-results.xml", "ctest-log.txt"]
+          rows = "\n".join(f"| `{f}` | {os.path.getsize(os.path.join(out, f)):,} | `{sha(os.path.join(out, f))}` |" for f in files)
+          e = os.environ
+          run = f"{e['GITHUB_SERVER_URL']}/{e['GITHUB_REPOSITORY']}/actions/runs/{e['GITHUB_RUN_ID']}"
+          report = f"""# MTBStudioX Pro verified Windows build
+
+          - Branch: `{e['GITHUB_REF_NAME']}`
+          - Commit: [`{e['GITHUB_SHA'][:7]}`]({e['GITHUB_SERVER_URL']}/{e['GITHUB_REPOSITORY']}/commit/{e['GITHUB_SHA']})
+          - Built and tested: {datetime.datetime.now(datetime.timezone.utc):%Y-%m-%d %H:%M} UTC on GitHub's windows-latest runner ([run]({run}))
+          - Full regression suite: {tests - failures - skipped} passed, {failures} failed, {skipped} skipped, of {tests}
+
+          Published only because every test passed. Extract the ZIP and keep
+          `resize_rgba.cso` beside `MTBStudioX Pro.exe`. If MSVCP140 or
+          VCRUNTIME140 is missing, install the Microsoft x64 Visual C++ runtime.
+          Hardware checks (speakers, file pickers, pads, video drift) are listed
+          in `docs/BUILD_CHECKLIST.md` and are not covered by this run.
+
+          | File | Bytes | SHA-256 |
+          | --- | ---: | --- |
+          {rows}
+          """
+          open(os.path.join(out, "REPORT.md"), "w").write(report + "\n")
+          if failures or tests == 0:
+              sys.exit("Refusing to publish: the test results do not show a full pass.")
+          print(report)
+          PY
+          echo "DEST=builds/$branch/$stamp-$short" >> "$GITHUB_ENV"
+          echo "LATEST=latest/$branch" >> "$GITHUB_ENV"
+      - name: Upload to Hugging Face
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          set -eu
+          pip install --quiet "huggingface_hub>=0.24,<2"
+          python3 - <<'PY'
+          import os
+          from huggingface_hub import HfApi
+          api = HfApi(token=os.environ["HF_TOKEN"])
+          repo = dict(repo_id="mtbstudio1/studio", repo_type="dataset")
+          sha = os.environ["GITHUB_SHA"][:7]; branch = os.environ["GITHUB_REF_NAME"]
+          api.upload_folder(folder_path="publish", path_in_repo=os.environ["DEST"],
+                            commit_message=f"Verified Windows build {branch} {sha}", **repo)
+          api.upload_folder(folder_path="publish", path_in_repo=os.environ["LATEST"],
+                            delete_patterns=["*"],
+                            commit_message=f"Latest verified build for {branch}: {sha}", **repo)
+          # Check what actually arrived, with sizes.
+          expected = {f: os.path.getsize(os.path.join("publish", f)) for f in os.listdir("publish") if os.path.isfile(os.path.join("publish", f))}
+          for base in (os.environ["DEST"], os.environ["LATEST"]):
+              remote = {p.path.split("/")[-1]: p.size for p in api.list_repo_tree(path_in_repo=base, recursive=True, **repo) if hasattr(p, "size") and p.path.count("/") == base.count("/") + 1}
+              missing = [f for f, n in expected.items() if remote.get(f) != n]
+              if missing:
+                  raise SystemExit(f"Upload check failed in {base}: {missing}")
+              print(f"Verified {len(expected)} files in {base}")
+          print("https://huggingface.co/datasets/mtbstudio1/studio/tree/main/" + os.environ["DEST"])
+          PY
