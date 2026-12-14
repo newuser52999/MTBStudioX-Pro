@@ -774,8 +774,12 @@ full suite still need verification after GitHub Actions billing is restored.
   and a Linux CMake Release ctest; main.cpp passed a MinGW C++17 syntax check.
   The PowerShell script and the crash itself run only on Windows CI.
   - [x] Windows CI: fast build "Verify crash report and minidump" passes.
-    Passed in [fast build 49196881199](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49196881199)
-    at 7375e30 (71 KB minidump) and in full run 49197263485.
+    [Fast build](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49196881199)
+    on 7375e30: exit 0xC0000005, `MTBStudioX Pro.exe+0xFF602`, 71 KB dump.
+    [Full regression](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49197263485)
+    on f6cbccc: report carried version 2026.12.14.101, then 183/183 tests.
+    (The first fast build, 7f00f07, crashed correctly but the script cast
+    the signed exit code to UInt32; fixed in 7375e30.)
   - [ ] Hardware: open a `.dmp` from the self-test in Visual Studio with the
     matching PDB and confirm the stack shows `mtb_crash_self_test`.
 - [ ] MEGA copy of verified builds (Claude): the full-regression workflow's
