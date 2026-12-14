@@ -190,6 +190,7 @@ jobs:
           fi
           [ -s "$out/CHANGES.txt" ] || echo "- No new commits" > "$out/CHANGES.txt"
           cp WindowsNext/docs/MODULE_STATUS.md "$out/docs/" 2>/dev/null || true
+          cp WindowsNext/docs/HARDWARE_CHECKS.md "$out/docs/"
           python3 - "$out" <<'PY'
           import os, sys, hashlib, datetime, xml.etree.ElementTree as ET
           out = sys.argv[1]
@@ -225,8 +226,8 @@ jobs:
           is linked in, so nothing else needs installing.
           `{symbols_zip}` holds the PDB for reading crash dumps
           (`%LOCALAPPDATA%\\MTBStudioX Pro\\crashes`) from this exact build.
-          Hardware checks (speakers, file pickers, pads, video drift) are listed
-          in `docs/BUILD_CHECKLIST.md` and are not covered by this run.
+          Hands-on checks on a Windows PC (speakers, file pickers, pads, video
+          drift) are not covered by this run: see `docs/HARDWARE_CHECKS.md`.
 
           ## {heading}
 

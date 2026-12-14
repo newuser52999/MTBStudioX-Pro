@@ -43,6 +43,6 @@ Each build folder contains:
 - `CHANGES.txt`, `ctest-results.xml`, `ctest-log.txt`, `docs/`.
 
 Hardware checks (speakers, file pickers, game pads, video timing) are not
-covered by the automated run; see `docs/BUILD_CHECKLIST.md` in a build folder.
+covered by the automated run; see `docs/HARDWARE_CHECKS.md` in a build folder.
 
 Copyright 2026 MTBSTUDIOX. All rights reserved.

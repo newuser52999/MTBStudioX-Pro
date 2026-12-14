@@ -2,6 +2,11 @@
 
 ## Claude — Windows application
 
+All hands-on checks that need a Windows PC (speakers, file pickers, game
+pads, what is on screen) are gathered, step by step and grouped by area, in
+[WindowsNext/docs/HARDWARE_CHECKS.md](WindowsNext/docs/HARDWARE_CHECKS.md),
+which ships in every published build's `docs/` folder.
+
 - [x] First connect stage editor state to project saving and loading. Verify layer positions, visibility, camera and zoom after reopening a project and after recovery.
   Done on `claude-physics-development` (`ea2ca93`). `stage_editor_document_test` reopens a project, recovers an autosave and moves the project folder. Not yet tried by hand on Windows.
 - [x] Connect the basic physics provider to playable stage mode. Test landing, jumping through platforms from below and wall collision.
