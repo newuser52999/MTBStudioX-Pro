@@ -851,3 +851,11 @@ if(WIN32 AND MSVC AND BUILD_TESTING AND MTB_FULL_TEST_SUITE)
   mtb_keep_asserts(${test_target})
  endforeach()
 endif()
+
+# Optional Qt 6 editor (owner-approved 2026-12-14, see
+# docs/CLAUDE_QT_GUI_HANDOFF.md). A separate executable over the same Core
+# headers; OFF by default so the native runtime and all tests are unchanged.
+option(MTB_BUILD_QT_EDITOR "Build the optional Qt 6 editor (MTBStudioX Editor.exe)" OFF)
+if(MTB_BUILD_QT_EDITOR)
+ add_subdirectory(Source/Editor)
+endif()

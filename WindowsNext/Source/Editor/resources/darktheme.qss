@@ -1,0 +1,43 @@
+/* MTBStudioX Pro Editor dark theme (embedded via editor.qrc). */
+QWidget { background: #171a21; color: #d9dde6; font-size: 10pt; }
+QMainWindow::separator { background: #232733; width: 4px; height: 4px; }
+QLabel#Title { font-size: 22pt; font-weight: 600; color: #ffffff; padding: 6px 0; }
+QLabel#Heading { font-size: 13pt; font-weight: 600; color: #ffffff; padding: 2px 0 6px 0; }
+QLabel#Muted { color: #7d8496; }
+QLabel#ProjectLabel { padding: 10px 8px; color: #ffffff; }
+QLabel#SubtitlePreview { background: #000000; color: #ffffff; font-size: 16pt; border-radius: 4px; }
+QWidget#StudioNav { background: #11131a; min-width: 170px; max-width: 200px; }
+QWidget#StudioNav QToolButton { text-align: left; padding: 9px 12px; border: none; border-left: 3px solid transparent; background: transparent; color: #aeb4c2; }
+QWidget#StudioNav QToolButton:hover { background: #1c2029; color: #ffffff; }
+QWidget#StudioNav QToolButton:checked { background: #222838; color: #ffffff; border-left: 3px solid #4f8cff; }
+QPushButton { background: #262b37; border: 1px solid #343a4a; border-radius: 4px; padding: 5px 12px; }
+QPushButton:hover { background: #2e3443; border-color: #4f8cff; }
+QPushButton:pressed { background: #1f2430; }
+QPushButton:disabled { color: #5e6475; border-color: #2a2f3b; }
+QPushButton#Primary { background: #3b6fe0; border-color: #4f8cff; color: #ffffff; font-weight: 600; }
+QPushButton#Primary:hover { background: #4a7cf0; }
+QLineEdit, QPlainTextEdit, QSpinBox, QDoubleSpinBox, QComboBox, QListWidget, QTreeWidget, QTableWidget {
+  background: #10131a; border: 1px solid #2c3140; border-radius: 3px; selection-background-color: #3b6fe0; padding: 2px; }
+QPlainTextEdit#Code { font-family: "Cascadia Mono", "Consolas", monospace; font-size: 9pt; }
+QHeaderView::section { background: #1d212b; color: #aeb4c2; border: none; border-right: 1px solid #2c3140; padding: 4px; }
+QGroupBox { border: 1px solid #2c3140; border-radius: 4px; margin-top: 14px; padding-top: 6px; }
+QGroupBox::title { subcontrol-origin: margin; left: 8px; padding: 0 4px; color: #aeb4c2; }
+QDockWidget { titlebar-close-icon: none; }
+QDockWidget::title { background: #1d212b; padding: 5px 8px; }
+QTabBar::tab { background: #1d212b; padding: 5px 12px; border: none; }
+QTabBar::tab:selected { background: #262b37; color: #ffffff; border-bottom: 2px solid #4f8cff; }
+QToolBar { background: #171a21; border: none; spacing: 6px; }
+QMenuBar, QMenu { background: #1a1d25; }
+QMenu::item:selected, QMenuBar::item:selected { background: #2e3443; }
+QSlider::groove:horizontal { height: 4px; background: #2c3140; border-radius: 2px; }
+QSlider::handle:horizontal { width: 12px; margin: -5px 0; background: #4f8cff; border-radius: 6px; }
+QStatusBar { background: #11131a; color: #8f96a8; }
+QScrollBar:vertical { background: #11131a; width: 10px; }
+QScrollBar::handle:vertical { background: #2e3443; border-radius: 4px; min-height: 24px; }
+QScrollBar::add-line, QScrollBar::sub-line { height: 0; width: 0; }
+QRadioButton::indicator, QCheckBox::indicator { width: 13px; height: 13px; border: 1px solid #5a6275; background: #10131a; }
+QRadioButton::indicator { border-radius: 7px; }
+QCheckBox::indicator { border-radius: 3px; }
+QRadioButton::indicator:checked { background: #4f8cff; border: 3px solid #10131a; outline: none; }
+QCheckBox::indicator:checked { background: #4f8cff; border-color: #4f8cff; }
+QRadioButton:disabled { color: #5e6475; }

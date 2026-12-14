@@ -1,0 +1,49 @@
+// MTBStudioX Pro Editor: Qt 6 Widgets front end over the native C++ Core.
+// The native runtime (MTBStudioX Pro.exe) is a separate program and does not
+// depend on Qt.
+//   MTBStudioX Editor.exe [project.mtbx]
+//   MTBStudioX Editor.exe --self-test <folder>   (CI: headless end-to-end check)
+#include "main_window.hpp"
+#include "build_stamp.hpp"
+#include <QApplication>
+#include <QCommandLineParser>
+#include <QFile>
+#include <QSettings>
+#include <QStyleFactory>
+#include <QTimer>
+
+int main(int argc,char** argv){
+ QApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
+ QApplication app(argc,argv);
+ QApplication::setOrganizationName(QStringLiteral("MTBStudioX"));
+ QApplication::setApplicationName(QStringLiteral("MTBStudioX Pro Editor"));
+ QApplication::setApplicationVersion(QStringLiteral(MTBX_EDITOR_VERSION));
+ QCommandLineParser parser;
+ parser.setApplicationDescription(QStringLiteral("MTBStudioX Pro Editor"));
+ parser.addHelpOption();parser.addVersionOption();
+ QCommandLineOption self_test(QStringLiteral("self-test"),QStringLiteral("Run the end-to-end editor check in <folder> and exit."),QStringLiteral("folder"));
+ parser.addOption(self_test);
+ parser.addPositionalArgument(QStringLiteral("project"),QStringLiteral("Project (.mtbx) to open."));
+ parser.process(app);
+
+ if(parser.isSet(self_test)){
+  // Keep the self-test away from the user's real settings and recent list.
+  QSettings::setDefaultFormat(QSettings::IniFormat);
+  QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,parser.value(self_test)+QStringLiteral("/settings"));
+ }
+ app.setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
+ QFile theme(QStringLiteral(":/editor/darktheme.qss"));
+ if(theme.open(QIODevice::ReadOnly))app.setStyleSheet(QString::fromUtf8(theme.readAll()));
+
+ mtb::editor::MainWindow window;
+ window.show();
+ if(parser.isSet(self_test)){
+  int code=1;
+  QTimer::singleShot(0,&window,[&]{code=window.run_self_test(parser.value(self_test));window.close();app.exit(code);});
+  const int result=app.exec();
+  return result==0?code:result;
+ }
+ const auto args=parser.positionalArguments();
+ if(!args.isEmpty())window.open_project(args.first());
+ return app.exec();
+}
