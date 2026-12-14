@@ -1068,6 +1068,8 @@ full suite still need verification after GitHub Actions billing is restored.
   speaks the selected line and plays it as a preview (PlaySound, async);
   the status line gives its length. Window self-test step "speak a dialogue
   line with a Windows voice" (skipped where no voices are installed).
-  Layout 203 controls, 0 problems. Next: keep the spoken line in the project
+  Layout 203 controls, 0 problems. Verified on Windows (fast build at
+  6f213e0): "2 Windows voice(s)", "Spoke line 1 (2.4 s)." through the panel's
+  button, played with PlaySound. Next: keep the spoken line in the project
   as an audio asset and link it to the line (`voice_asset_id`).
   - [ ] Hardware: pick two different voices and speak a line with each.
