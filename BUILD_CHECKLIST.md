@@ -1076,8 +1076,10 @@ full suite still need verification after GitHub Actions billing is restored.
 
 ## Studio GUI (owner's concepts, gui-preview branch)
 
-- [ ] Studio layout (Claude, app shell): the main window now follows the
-  owner's GUI concepts in `docs/gui-preview` on the gui-preview branch: a
+- [ ] Studio layout (Claude, app shell), ON HOLD: the owner said these are the
+  wrong reference images, so the layout is off by default (classic window as
+  before) and only reachable from View > Studio layout until the right GUI
+  designs are shared. It was built from `docs/gui-preview` on the gui-preview branch: a
   workspace list on the left (Dashboard plus one page per panel), one page
   at a time in the middle under the settings header, and an inspector on the
   right (page, project, engine, file, stage objects, timeline clips, dialogue

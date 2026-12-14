@@ -522,7 +522,7 @@ static void snapshot_children(HWND w){
  },reinterpret_cast<LPARAM>(&window_children));
 }
 // ---- Studio layout (owner's GUI concepts): workspace list | page | inspector ----
-static bool studio_mode=true;                    // View > Studio layout; off = classic single page
+static bool studio_mode=false;                   // View > Studio layout; off by default until the owner's designs are confirmed
 static mtb::app::studio::Page studio_page{};     // Dashboard first
 static int studio_scroll=0;
 static std::vector<HWND> studio_nav,studio_tiles;
