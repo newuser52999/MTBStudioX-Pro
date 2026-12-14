@@ -510,9 +510,15 @@ void MainWindow::select_studio(int index){
  // Keep the current studio if it contains this workspace, else the first that does.
  const auto& list=groups();
  auto contains=[&](int g){const auto& m=list[g].workspaces;return std::find(m.begin(),m.end(),index)!=m.end();};
- if(current_group_<0||!contains(current_group_)){
-  for(int g=0;g<int(list.size());++g)if(contains(g)){mark_group(g);return;}
- }else mark_group(current_group_);
+ // Which studio button to light up for this workspace, in order:
+ // 1. a studio that is only this workspace (Build / Export, Audio, Clone Mode);
+ // 2. the current studio, if it contains the workspace;
+ // 3. the studio whose entry point it is (Stage -> Game Studio);
+ // 4. the first studio that contains it.
+ for(int g=0;g<int(list.size());++g)if(list[g].workspaces==std::vector<int>{index}){mark_group(g);return;}
+ if(current_group_>=0&&contains(current_group_)){mark_group(current_group_);return;}
+ for(int g=0;g<int(list.size());++g)if(!list[g].workspaces.empty()&&list[g].workspaces.front()==index){mark_group(g);return;}
+ for(int g=0;g<int(list.size());++g)if(contains(g)){mark_group(g);return;}
 }
 
 void MainWindow::select_group(int group){
@@ -902,6 +908,10 @@ int MainWindow::run_self_test(const QString& folder){
   select_group(3);   // Movie Studio
   step("studio row opens Movie Studio",studio_stack_->currentIndex()==int(Studio::Movie)&&group_buttons_->checkedId()==3
    &&studio_buttons_->button(int(Studio::Voice))->property("member").toBool());
+  select_group(0);select_studio(int(Studio::Build));
+  step("Build Studio selects the Build / Export studio button",group_buttons_->checkedId()==int(groups().size())-1);
+  select_studio(int(Studio::Stage));
+  step("Stage Studio selects Game Studio",group_buttons_->checkedId()==0);
   select_group(6);   // Code Studio panel
   step("studio row shows Code Studio panel",code_dock_->isVisible());
   refresh_explorer();

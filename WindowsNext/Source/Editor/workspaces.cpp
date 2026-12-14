@@ -1157,8 +1157,8 @@ public:
   set_step(Check,Running);
   const auto found=problems();
   for(const auto& p:found)log(QStringLiteral("  ✗ ")+p);
-  if(!found.isEmpty()&&stop_on_problems_->isChecked()){set_step(Check,Failed,tr("%1 problems").arg(found.size()));return finish(false,tr("Build stopped: fix the problems above or untick \"Stop if checks find problems\"."));}
-  set_step(Check,Done,found.isEmpty()?tr("no problems"):tr("%1 problems ignored").arg(found.size()));
+  if(!found.isEmpty()&&stop_on_problems_->isChecked()){set_step(Check,Failed,found.size()==1?tr("1 problem"):tr("%1 problems").arg(found.size()));return finish(false,tr("Build stopped: fix the problems above or untick \"Stop if checks find problems\"."));}
+  set_step(Check,Done,found.isEmpty()?tr("no problems"):found.size()==1?tr("1 problem ignored"):tr("%1 problems ignored").arg(found.size()));
   // 3. Export
   set_step(Export,Running);
   if(!doc_->export_package(&last_export_)){set_step(Export,Failed,doc_->last_error());return finish(false,tr("Build failed: %1").arg(doc_->last_error()));}
@@ -1234,7 +1234,7 @@ public:
   };
   check(!doc_->path().isEmpty()&&!doc_->dirty(),doc_->dirty()?tr("Unsaved changes (saved automatically when you build)"):tr("Project saved"));
   const auto found=problems();
-  check(found.isEmpty(),found.isEmpty()?tr("%1 assets, all files present").arg(s.assets().records().size()):tr("%1 missing files").arg(found.size()));
+  check(found.isEmpty(),found.isEmpty()?tr("%1 assets, all files present").arg(s.assets().records().size()):found.size()==1?tr("1 missing file"):tr("%1 missing files").arg(found.size()));
   check(doc_->framework()==Framework::Movie||s.stage_objects().size()>0,tr("%1 stage objects").arg(s.stage_objects().size()));
   check(true,tr("Character: %1").arg(QString::fromStdWString(doc_->character().name())));
   check(true,tr("%1 timeline clips, %2 dialogue lines").arg(s.media_timeline().clips().size()).arg(s.dialogue().size()));
@@ -1261,10 +1261,11 @@ public:
    QFile::rename(moved,f);
   }
   package_->setCurrentIndex(0);
+  const bool rebuilt=build();   // leave the studio showing a successful build
   log_out+=QStringLiteral("Build: pipeline [%1] %2, %3 files in ZIP, runtime %4, folder build %5, missing file stops build %6\n")
    .arg(states.join(' '),ok?"ok":"FAILED").arg(entries.size()).arg(runtime_needed?(runtime_ok?"included":"MISSING"):"skipped (development build)")
    .arg(folder_ok?"ok":"FAILED").arg(stopped?"yes":"NO");
-  return ok&&runtime_ok&&zip_ok&&folder_ok&&stopped;
+  return ok&&runtime_ok&&zip_ok&&folder_ok&&stopped&&rebuilt;
  }
 };
 }
