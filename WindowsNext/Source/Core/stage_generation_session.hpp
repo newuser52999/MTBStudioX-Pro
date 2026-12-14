@@ -8,7 +8,7 @@ namespace mtb::stage {
 inline bool generate_project_stage(sim_make::HybridProjectSession& session,
  const StageGenerationRequest& request,bool replace_existing=false){
  if(!session.open())return false;
- if(!replace_existing&&session.stage_objects().size()!=0)return false;
+ if(!replace_existing&&(session.stage_objects().size()!=0||session.stage_checkpoints().size()!=0))return false;
  InteractiveStage next;
  if(!generate_stage(request,next))return false;
  return session.restore_stage_state(next,StageCheckpointSystem{});
