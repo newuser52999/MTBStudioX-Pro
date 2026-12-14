@@ -20,7 +20,7 @@ inline constexpr unsigned tick_ms=750;     // each step waits this long
 enum class Step { OpenStagePlay,CloseStagePlay,OpenSurvivalPlay,CloseSurvivalPlay,
                   OpenCharacterBuilder,CloseCharacterBuilder,
                   StartFightingPreview,StopFightingPreview,
-                  CreateProject,AddGround,AddStartPoint,UndoRedo,PlayProjectStage,CloseProjectStage,
+                  CreateProject,AddGround,AddStartPoint,UndoRedo,EditGround,PlayProjectStage,CloseProjectStage,
                   CloseMainWindow,Finished };
 
 inline const char* name(Step step){
@@ -37,6 +37,7 @@ inline const char* name(Step step){
   case Step::AddGround:return "add ground in the stage editor";
   case Step::AddStartPoint:return "add a start point";
   case Step::UndoRedo:return "undo and redo the start point";
+  case Step::EditGround:return "nudge, snap, duplicate and undo the ground";
   case Step::PlayProjectStage:return "play the project's own stage";
   case Step::CloseProjectStage:return "close the project stage";
   case Step::CloseMainWindow:return "close main window";

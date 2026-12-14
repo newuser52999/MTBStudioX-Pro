@@ -2362,6 +2362,24 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     SendMessageW(w,WM_COMMAND,MAKEWPARAM(294,BN_CLICKED),0);
     ok=ok&&hybrid_project_session.stage_checkpoints().size()==1;
     break;
+   case Step::EditGround:{
+    auto& objects=hybrid_project_session.stage_objects();
+    if(objects.objects().size()!=1)break;
+    const auto ground=objects.objects().front().visual.id;
+    select_stage_item(w,static_cast<LPARAM>(ground));
+    SetDlgItemInt(w,301,16,FALSE);                                   // grid step
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(298,BN_CLICKED),0);         // nudge right one step
+    const auto* moved=objects.find(ground);
+    ok=moved&&moved->visual.bounds.x==16;
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(302,BN_CLICKED),0);         // snap: already on the grid
+    ok=ok&&objects.find(ground)&&objects.find(ground)->visual.bounds.x==16;
+    select_stage_item(w,static_cast<LPARAM>(ground));
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(295,BN_CLICKED),0);         // duplicate beside it
+    ok=ok&&objects.objects().size()==2;
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(293,BN_CLICKED),0);         // undo the duplicate
+    ok=ok&&hybrid_project_session.stage_objects().objects().size()==1&&
+       hybrid_project_session.stage_objects().objects().front().visual.bounds.x==16;
+    break;}
    case Step::PlayProjectStage:{
     SendMessageW(w,WM_COMMAND,MAKEWPARAM(260,BN_CLICKED),0);
     const auto& points=mtb::app::stage_play_window::game.checkpoints();
