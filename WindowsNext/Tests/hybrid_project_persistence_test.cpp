@@ -1,4 +1,5 @@
 #include "../Source/Core/hybrid_project_persistence.hpp"
+#include "../Source/Core/stage_generation_session.hpp"
 #include <sstream>
 int main(){
  using namespace mtb::sim_make;
@@ -110,5 +111,15 @@ int main(){
  for(int l=0;l<64;++l)dup_anim<<"\"\" 0 0 0 1\n";
  dup_anim<<"0\n2\n9001 0 0 0 1 0 1\n9001 1 0 0 1 0 1\n";
  if(load_project(dup_anim,preserved)||preserved.setup().project_name!="Keep this")return 30;
+ // Generated terrain must survive project serialization without geometry changes.
+ mtb::stage::StageGenerationRequest generated;generated.preset=mtb::stage::GenerationPreset::Hills;generated.segments=24;
+ if(!mtb::stage::generate_project_stage(original,generated,true))return 51;
+ std::stringstream terrain_file;
+ HybridProjectSession terrain_loaded;
+ if(!save_project(terrain_file,original)||!load_project(terrain_file,terrain_loaded)||terrain_loaded.stage_objects().size()!=24||terrain_loaded.stage_checkpoints().size()!=0)return 52;
+ for(unsigned i=1;i<=24;++i){
+  const auto* a=original.stage_objects().find(i);const auto* b=terrain_loaded.stage_objects().find(i);
+  if(!a||!b||a->visual.bounds.x!=b->visual.bounds.x||a->visual.bounds.y!=b->visual.bounds.y||a->visual.bounds.width!=b->visual.bounds.width||a->visual.bounds.height!=b->visual.bounds.height||a->kind!=b->kind)return 53;
+ }
  return 0;
 }
