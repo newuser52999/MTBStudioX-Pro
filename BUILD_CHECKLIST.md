@@ -820,13 +820,16 @@ full suite still need verification after GitHub Actions billing is restored.
   dump from a tester can be read against the PDB of the same version. The
   user download is unchanged. Dry run of the assemble step passed locally.
   Published in run 49198059852 (7 files incl. the symbols ZIP).
-- [ ] Release notes per published build (Claude, publishing): the publish
+- [x] Release notes per published build (Claude, publishing): the publish
   job reads the previous verified build's commit from Hugging Face
   `latest/<branch>/manifest.json`, writes `CHANGES.txt` (commits since then,
   merges left out; the last 30 when there is no earlier build or its commit
   is not in this history) and adds a "Changes since <version>" section to
   REPORT.md. CHANGES.txt is checksummed in manifest.json and scanned like
-  every other file. Dry runs of all three cases passed locally.
+  every other file. Dry runs of all three cases passed locally. Verified in
+  run [49198967403](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49198967403):
+  `v2026.12.14.103-636705b` REPORT.md lists "Changes since 2026.12.14.102
+  (68f8334)"; full suite 184/184; Hugging Face and MEGA uploads verified.
 - [x] Fast build for ChatGPT's branches (Claude, CI): `windows-next.yml` now
   also runs on pushes to `codex/**`, so Codex changes get the Windows compile,
   test-registration check, GUI launch (from a non-English folder) and crash
