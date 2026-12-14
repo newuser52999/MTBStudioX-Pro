@@ -7,22 +7,58 @@ Use the .map file from the same build version as the report (the fast build
 artifact has it; the PDB in the symbols ZIP serves Visual Studio and WinDbg).
 Prints the decorated symbol, the offset into it and the object file.
 """
+import os
 import re
 import sys
+
+MAX_BYTES = 256 * 1024 * 1024
+
+
+def checked_file(argument, suffix):
+    """Only an existing regular file with the expected suffix, inside the
+    folder the tool is run from, and under the size limit, is read."""
+    base = os.path.realpath(os.getcwd())
+    path = os.path.realpath(argument)
+    if os.path.commonpath([base, path]) != base:
+        raise SystemExit(f"{argument}: run this tool from a folder that contains the file")
+    if not path.lower().endswith(suffix) or not os.path.isfile(path):
+        raise SystemExit(f"{argument}: expected an existing {suffix} file")
+    if os.path.getsize(path) > MAX_BYTES:
+        raise SystemExit(f"{argument}: larger than {MAX_BYTES // (1024 * 1024)} MB")
+    return path
+
+
+def map_symbol(line):
+    """Parses '0001:00000000  name  0000000140001000 f i  object.obj' without regexes."""
+    parts = line.split()
+    if len(parts) < 4:
+        return None
+    segment = parts[0].split(":")
+    hexdigits = set("0123456789abcdefABCDEF")
+    if len(segment) != 2 or len(segment[0]) != 4 or len(segment[1]) != 8 or not set(segment[0] + segment[1]) <= hexdigits:
+        return None
+    if len(parts[2]) != 16 or not set(parts[2]) <= hexdigits:
+        return None
+    rest = parts[3:]
+    while rest and rest[0] in ("f", "i"):
+        rest = rest[1:]
+    if not rest:
+        return None
+    return int(parts[2], 16), parts[1], " ".join(rest)
 
 
 def load_map(path):
     base = None
     symbols = []
-    with open(path, encoding="latin-1") as f:
+    with open(checked_file(path, ".map"), encoding="latin-1") as f:
         for line in f:
             m = re.search(r"Preferred load address is ([0-9a-fA-F]+)", line)
             if m:
                 base = int(m.group(1), 16)
                 continue
-            m = re.match(r"\s*[0-9a-fA-F]{4}:[0-9a-fA-F]{8}\s+(\S+)\s+([0-9a-fA-F]{16})\s+[fi ]*\s*(\S.*)$", line)
-            if m:
-                symbols.append((int(m.group(2), 16), m.group(1), m.group(3).strip()))
+            symbol = map_symbol(line)
+            if symbol:
+                symbols.append(symbol)
     symbols.sort()
     return base, symbols
 
@@ -43,8 +79,9 @@ def main(argv):
     if len(argv) != 3:
         print(__doc__.strip())
         return 2
-    report = open(argv[1], encoding="utf-8", errors="replace").read()
-    m = re.search(r"Location: (.+)\+0x([0-9A-Fa-f]+)", report)
+    with open(checked_file(argv[1], ".txt"), encoding="utf-8", errors="replace") as f:
+        report = f.read(MAX_BYTES)
+    m = re.search(r"Location: ([^+\r\n]+)\+0x([0-9A-Fa-f]+)", report)
     if not m:
         print("The report has no module+offset location (the address was outside a loaded module).")
         return 1
@@ -59,7 +96,7 @@ def main(argv):
         return 1
     name, into, obj = found
     for key in ("Version", "Exception"):
-        k = re.search(rf"{key}: (.+)", report)
+        k = re.search(rf"{key}: ([^\r\n]+)", report)
         if k:
             print(f"{key}: {k.group(1)}")
     print(f"{module}+{offset:#x} = {name} + {into:#x}  ({obj})")

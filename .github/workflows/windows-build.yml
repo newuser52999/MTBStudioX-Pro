@@ -175,7 +175,7 @@ jobs:
           set -eu
           branch="${GITHUB_REF_NAME//\//-}"
           url="https://huggingface.co/datasets/mtbstudio1/studio/resolve/main/latest/$branch/manifest.json"
-          if curl --fail --silent --location --max-time 30 "$url" -o previous-manifest.json; then
+          if curl --proto =https --tlsv1.2 --fail --silent --location --max-time 30 "$url" -o previous-manifest.json; then
             python3 -c "import json;m=json.load(open('previous-manifest.json'));print('PREVIOUS_COMMIT='+m['commit']);print('PREVIOUS_VERSION='+m['version'])" >> "$GITHUB_ENV"
           else
             echo "No previous build published for $branch"
@@ -297,7 +297,7 @@ jobs:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           set -eu
-          pip install --quiet "huggingface_hub>=0.24,<2"
+          pip install --quiet --only-binary :all: "huggingface_hub>=0.24,<2"
           python3 - <<'PY'
           import os
           from huggingface_hub import HfApi
@@ -385,7 +385,7 @@ jobs:
           path: publish
       - name: Install MEGAcmd
         run: |
-          curl --fail --silent --show-error --location https://mega.nz/linux/repo/xUbuntu_24.04/amd64/megacmd-xUbuntu_24.04_amd64.deb -o /tmp/megacmd.deb
+          curl --proto =https --tlsv1.2 --fail --silent --show-error --location https://mega.nz/linux/repo/xUbuntu_24.04/amd64/megacmd-xUbuntu_24.04_amd64.deb -o /tmp/megacmd.deb
           sudo apt-get update
           sudo apt-get install -y /tmp/megacmd.deb
       - name: Upload to MEGA

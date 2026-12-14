@@ -21,9 +21,10 @@ smoke = (repo / ".github/workflows/windows-smoke.yml").read_text(encoding="utf-8
 files = {p.name[:-len("_test.cpp")] for p in (here / "Tests").glob("*_test.cpp")}
 
 registered = []
-for name in re.findall(r"add_executable\(\s*([A-Za-z0-9_]+)_test\b", cmake):
-    registered.append(name)
-for body in re.findall(r"foreach\(\s*test_name\s+([^)]*)\)", cmake):
+for target in re.findall(r"add_executable\(\s*(\w+)", cmake):
+    if target.endswith("_test"):
+        registered.append(target[:-len("_test")])
+for body in re.findall(r"foreach\(\s*test_name\b([^)]*)\)", cmake):
     registered.extend(body.split())
 counts = {}
 for name in registered:
@@ -38,7 +39,7 @@ for name in sorted(set(counts) - files):
 # add_executable plus a foreach entry is guarded by if(TARGET ...), so only
 # the same name twice in foreach lists is a real duplicate.
 foreach_names = []
-for body in re.findall(r"foreach\(\s*test_name\s+([^)]*)\)", cmake):
+for body in re.findall(r"foreach\(\s*test_name\b([^)]*)\)", cmake):
     foreach_names.extend(body.split())
 for name in sorted({n for n in foreach_names if foreach_names.count(n) > 1}):
     problems.append(f"'{name}' appears {foreach_names.count(name)} times in foreach(test_name ...) lists")

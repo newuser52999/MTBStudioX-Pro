@@ -37,7 +37,8 @@ jobs:
           "Build version $v"
       # Qt 6 for MSVC 2022 x64 (LGPL, dynamically linked). Cached between runs.
       - name: Install Qt ${{ env.QT_VERSION }}
-        uses: jurplel/install-qt-action@v4
+        # Pinned to an exact commit (v4.5.0) so a moved tag cannot change what runs.
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
         with:
           version: ${{ env.QT_VERSION }}
           host: windows
