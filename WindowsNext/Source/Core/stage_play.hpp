@@ -297,10 +297,14 @@ private:
     }
     void interact() {
         const auto body=bounds();
+        // A pickup that some locked door asks for is a key; any other pickup is
+        // a coin. Decided before doors unlock, since unlocking clears the door's
+        // key. (Before, a key also counted as a coin, and only the test level's
+        // key id showed "Key yes", so a project stage's own key never did.)
         for(auto id:stage_.query(body,ObjectKind::Pickup)) {
             keys_.push_back(id);
-            if(id==key_id)has_key_=true;
-            ++coins_;
+            if(opens_a_door(id))has_key_=true;
+            else ++coins_;
             stage_.set_enabled(id,false);
         }
         for(const auto& point:checkpoints_.snapshot())
@@ -322,6 +326,11 @@ private:
             stage_.set_door_open(item.first,true);
         }
         if(goal_x_>0&&body.x>=goal_x_)won_=true;
+    }
+    bool opens_a_door(std::uint64_t pickup)const{
+        for(const auto& door:stage_.objects())
+            if(door.kind==ObjectKind::Door&&door.locked&&door.required_key==pickup)return true;
+        return false;
     }
     void attack() {
         const auto body=bounds();

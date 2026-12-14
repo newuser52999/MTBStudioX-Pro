@@ -299,6 +299,21 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
   sanitizers, plus a Linux CMake Release ctest.
   - [ ] Hardware: in the platformer, press heal (L / RB) at full health and
     confirm the mana bar does not drop; then get hurt and heal.
+  Platformer keys and coins (Claude, after 280791b): in
+  `Source/Core/stage_play.hpp`, a pickup that a locked door asks for is now a
+  key and every other pickup a coin. Before, a key also counted as a coin
+  ("Coins" went up by one for the key), and only the test level's key id 30
+  set "Key yes", so a project stage's own door key never showed on the HUD
+  while a coin that happened to have id 30 did. The choice is made before the
+  door unlocks (unlocking clears the door's key). New
+  `stage_play_pickup_test` (CMake and smoke) covers a coin with id 30, a
+  project key, a pickup named by an unlocked door, one key for two doors and
+  restart; it fails on the old header (check 3). `stage_play_test` check 29
+  now expects the editor stage's key as a key, not a coin. It, stage_play,
+  stage_play_recovery and stage_play_heal passed under address and undefined
+  behavior sanitizers, plus a Linux CMake Release ctest.
+  - [ ] Hardware: in a project stage with a locked door, pick up its key and
+    confirm the HUD shows "Key yes" without adding a coin.
   Play window input: both play windows now map keyboard and Xbox pad through
   `Source/Core/play_input_map.hpp` (no `<windows.h>`), so the mapping is tested
   on any platform. Changes: the d-pad now moves the player in Survival Horror
