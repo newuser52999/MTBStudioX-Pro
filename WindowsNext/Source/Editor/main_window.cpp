@@ -277,6 +277,7 @@ void MainWindow::build_docks(){
   hardware_label_->setText(QStringLiteral("<span style='color:#aeb8e6'>%1</span>").arg(system_panel_->summary().toHtmlEscaped()));
   hardware_label_->setToolTip(tr("Detected on this PC. Only detected hardware is used."));
   log(tr("Hardware: %1").arg(system_panel_->summary()));
+  update_status();
  });
 
  // Panel Manager (right)
@@ -595,8 +596,19 @@ void MainWindow::update_status(){
  const int engines=int(std::size(sim_make::engines));
  engine_pill_->set(tr("✓ Hybrid Engine (Core + %1 engines)").arg(engines),"ok",tr("Fighting, Platformer, Survival Horror and SIM MAKE engines from Core"));
  const bool dx_active=render_status_.startsWith(QStringLiteral("DX12:"));
- lsr_pill_->set(dx_active?tr("MTB LSR • DX12 live"):tr("MTB LSR • DX12"),dx_active?"ok":"info",
-  render_status_.isEmpty()?tr("Start the native view in World Studio to draw with DX12"):render_status_);
+ if(dx_active||!system_panel_||!system_panel_->ready()){
+  lsr_pill_->set(dx_active?tr("MTB LSR • DX12 live"):tr("MTB LSR • DX12"),dx_active?"ok":"info",
+   render_status_.isEmpty()?tr("Start the native view in World Studio to draw with DX12"):render_status_);
+ }else{
+  // Say what the detected hardware can actually do.
+  const auto& hw=system_panel_->info();
+  if(system::to_capabilities(hw).dx12)
+   lsr_pill_->set(tr("MTB LSR • DX12"),"info",tr("DX12 graphics card detected. Start the native view in World or Stage Studio."));
+  else if(system::software_dx12_only(hw))
+   lsr_pill_->set(tr("MTB LSR • DX12 (software)"),"warn",tr("No DX12 graphics card detected; DX12 runs in software (slow). The 2D views are unaffected."));
+  else
+   lsr_pill_->set(tr("MTB LSR • no DX12"),"off",tr("No DX12 adapter detected; the 2D views are used."));
+ }
  if(!doc_.is_open()){
   physics_pill_->set(tr("MTBX Physics"),"off",tr("Open a project to see its physics provider"));
   st_project_->setText(tr("No project"));st_engine_->clear();st_physics_->clear();st_size_->clear();st_free_->clear();
@@ -976,6 +988,12 @@ int MainWindow::run_self_test(const QString& folder){
    step(QStringLiteral("system panel detects hardware in %1 ms").arg(t.elapsed()),
     system_panel_->ready()&&hw.logical_cores>=1&&hw.total_ram>0&&gpus_ok&&caps.npu==(hw.npu==system::Detection::Detected)
     &&!hardware_label_->text().isEmpty());
+   update_status();
+   const QString pill=lsr_pill_->text();
+   const bool pill_ok=caps.dx12?!pill.contains(QStringLiteral("software"))&&!pill.contains(QStringLiteral("no DX12"))
+    :system::software_dx12_only(hw)?pill.contains(QStringLiteral("software")):pill.contains(QStringLiteral("no DX12"));
+   report+=QStringLiteral("  renderer pill: %1\n").arg(pill);
+   step("renderer pill matches detected DX12 hardware",pill_ok);
   }
   // Must fit a 1024x768 screen (taskbar included) so it can maximise and
   // go full screen on small or highly scaled displays.

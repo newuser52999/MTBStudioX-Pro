@@ -22,12 +22,14 @@ int main(){
   GpuInfo warp;warp.software=true;warp.dx12=true;fake.gpus.push_back(warp);
   auto c=to_capabilities(fake);
   assert(c.cpu&&!c.gpu&&!c.dx12&&!c.npu);           // software adapters do not count as a GPU
+  assert(software_dx12_only(fake));
+  assert(is_basic_render_driver(0x1414,0x8c)&&!is_basic_render_driver(0x10DE,0x8c));
   fake.npu=Detection::Unknown;
   assert(!to_capabilities(fake).npu);              // unknown is never treated as present
   fake.npu=Detection::Detected;
   GpuInfo gpu;gpu.dx12=true;fake.gpus.push_back(gpu);
   c=to_capabilities(fake);
-  assert(c.gpu&&c.dx12&&c.npu);
+  assert(c.gpu&&c.dx12&&c.npu&&!software_dx12_only(fake));
  }
 #if defined(_WIN32)&&defined(MTB_SYSTEM_INFO_HAS_DXCORE)
  // Our GUID constants must equal the Windows SDK's.
@@ -37,6 +39,7 @@ int main(){
 
  // Live detection on this machine.
  auto info=detect_system();
+ for(const auto& g:info.gpus)if(is_basic_render_driver(g.vendor_id,g.device_id))assert(g.software);   // never counted as a GPU
  assert(info.logical_cores>=1);
  assert(info.total_ram>0&&info.available_ram<=info.total_ram);
  assert(info.physical_cores==0||info.physical_cores<=info.logical_cores);

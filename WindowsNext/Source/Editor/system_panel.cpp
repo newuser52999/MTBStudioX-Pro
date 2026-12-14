@@ -1,4 +1,5 @@
 #include "system_panel.hpp"
+#include <algorithm>
 #ifdef _WIN32
 #include "../Core/cpu_monitor.hpp"
 #endif
@@ -65,7 +66,8 @@ QString SystemPanel::summary()const{
  if(!ready_)return {};
  QStringList parts;
  parts<<(info_.cpu_name.empty()?tr("CPU"):QString::fromStdString(info_.cpu_name));
- for(const auto& g:info_.gpus)if(!g.software){parts<<QString::fromStdString(g.name);break;}
+ const auto gpu=std::find_if(info_.gpus.begin(),info_.gpus.end(),[](const auto& g){return !g.software;});
+ parts<<(gpu!=info_.gpus.end()?QString::fromStdString(gpu->name):tr("No hardware GPU"));
  parts<<tr("NPU: %1").arg(QString::fromLatin1(detection_name(info_.npu)));
  return parts.join(QStringLiteral(" • "));
 }

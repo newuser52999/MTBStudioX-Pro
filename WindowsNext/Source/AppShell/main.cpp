@@ -1301,6 +1301,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  refresh_menu(w);
  hardware=mtb::settings::detect_windows();
  npu_status=mtb::detect_npu();
+ hardware.npu=npu_status==mtb::NpuStatus::Detected;   // NPU compute only when Windows reports one
  mtb::register_dx12(engines,dx12,hardware.dx12);
  try {auto p=config_path();if(!p.empty()){std::ifstream in(p);mtb::settings::load(in,preferences);}}catch(...){}
  if(!hybrid_engine.configure(preferences)){

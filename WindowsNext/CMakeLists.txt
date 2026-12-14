@@ -107,11 +107,7 @@ if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_test(NAME engine_services_test COMMAND engine_services_test)
 endif()
 
-option(MTB_ENABLE_DXCORE_NPU "Enable experimental DXCore ML adapter detection with compatible SDK" OFF)
-if(WIN32 AND MTB_ENABLE_DXCORE_NPU)
- target_compile_definitions(mtbstudiox_pro PRIVATE MTB_ENABLE_DXCORE_NPU)
- target_link_libraries(mtbstudiox_pro PRIVATE dxcore)
-endif()
+# NPU detection loads dxcore.dll at run time (Core/system_info.hpp); no option or import library needed.
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(upscale_selection_test Tests/upscale_selection_test.cpp)
@@ -822,6 +818,9 @@ if(WIN32 AND BUILD_TESTING)
  add_test(NAME cpu_monitor_test COMMAND cpu_monitor_test)
  add_executable(npu_detection_test Tests/npu_detection_test.cpp)
  target_compile_features(npu_detection_test PRIVATE cxx_std_20)
+ target_compile_definitions(npu_detection_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+ target_link_libraries(npu_detection_test PRIVATE dxgi d3d12)
+ mtb_keep_asserts(npu_detection_test)
  add_test(NAME npu_detection_test COMMAND npu_detection_test)
  # Capability-based hardware detection (CPU, RAM, adapters, VRAM, NPU via DXCore at run time).
  add_executable(system_info_test Tests/system_info_test.cpp)

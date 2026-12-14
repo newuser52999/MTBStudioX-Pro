@@ -96,6 +96,15 @@ inline std::string format_bytes(std::uint64_t bytes){
  return buffer;
 }
 
+// Microsoft Basic Render Driver (WARP): Windows can list it without the
+// software flag (seen on GitHub runners), so identify it by its documented IDs.
+inline bool is_basic_render_driver(std::uint32_t vendor,std::uint32_t device){return vendor==0x1414&&device==0x8c;}
+// True when DX12 can run only through a software adapter.
+inline bool software_dx12_only(const SystemInfo& info){
+ bool soft=false;
+ for(const auto& g:info.gpus){if(g.dx12&&!g.software)return false;if(g.dx12&&g.software)soft=true;}
+ return soft;
+}
 // Capabilities for backend selection: only what was actually detected.
 inline settings::Capabilities to_capabilities(const SystemInfo& info){
  settings::Capabilities c;
@@ -211,7 +220,7 @@ inline void detect_gpus(SystemInfo& info){
   g.name=narrow(desc.Description);
   g.vendor_id=desc.VendorId;g.device_id=desc.DeviceId;g.luid=luid_value(desc.AdapterLuid);
   g.dedicated_vram=desc.DedicatedVideoMemory;g.shared_memory=desc.SharedSystemMemory;
-  g.software=(desc.Flags&DXGI_ADAPTER_FLAG_SOFTWARE)!=0;
+  g.software=(desc.Flags&DXGI_ADAPTER_FLAG_SOFTWARE)!=0||is_basic_render_driver(desc.VendorId,desc.DeviceId);
   LARGE_INTEGER umd{};
   if(SUCCEEDED(adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice),&umd))){
    char text[48];
@@ -311,6 +320,13 @@ inline bool refresh_usage(SystemInfo& info){
  return info.total_ram>0;
 }
 
+// NPU only (cheap: no GPU or CPU scan). Detected only when Windows lists a
+// hardware ML adapter without graphics; never assumed.
+inline Detection detect_npu(std::string* note=nullptr){
+ SystemInfo info;detail::detect_npus(info);
+ if(note)*note=info.npu_note;
+ return info.npu;
+}
 inline SystemInfo detect_system(){
  SystemInfo info;
  detail::detect_cpu(info);
@@ -330,6 +346,7 @@ inline void detect_memory(SystemInfo& info){
 }
 }
 inline bool refresh_usage(SystemInfo& info){detail::detect_memory(info);return info.total_ram>0;}
+inline Detection detect_npu(std::string* note=nullptr){if(note)*note="NPU detection uses DXCore and is Windows-only.";return Detection::Unknown;}
 inline SystemInfo detect_system(){
  SystemInfo info;
  detail::detect_cpu(info);
