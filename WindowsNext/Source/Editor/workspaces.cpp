@@ -561,7 +561,7 @@ public:
    layers_->setItem(row,3,new QTableWidgetItem(QString::number(layers[i].x)));
    layers_->setItem(row,4,new QTableWidgetItem(QString::number(layers[i].y)));
   }
-  viewport_->set_layers(s.stage_config());
+  viewport_->set_stage(s.stage_objects(),s.stage_config());
   updating_=false;
  }
  bool self_test(QString& log)override{
@@ -569,10 +569,14 @@ public:
   const bool cam=doc_->apply(tr("Move camera"),[&]{auto c=doc_->session().stage_config();c.zoom=zoom_->value();return doc_->session().update_stage_config(c);})
    &&std::abs(doc_->session().stage_config().zoom-1.5)<1e-9;
   const bool rejected=!doc_->apply(tr("Bad zoom"),[&]{auto c=doc_->session().stage_config();c.zoom=99;return doc_->session().update_stage_config(c);});
+  refresh();
   const bool native=viewport_->start_native();
-  log+=QStringLiteral("World: camera %1, invalid zoom rejected %2, native viewport: %3\n").arg(cam?"ok":"FAILED").arg(rejected).arg(native?viewport_->status():QStringLiteral("fallback (%1)").arg(viewport_->status()));
+  // When DX12 starts, a frame with the project's layers and objects must draw.
+  const bool drawn=!native||viewport_->render_native_frame();
+  log+=QStringLiteral("World: camera %1, invalid zoom rejected %2, native viewport: %3\n").arg(cam?"ok":"FAILED").arg(rejected)
+   .arg(native?QStringLiteral("%1 (%2 layer textures)").arg(viewport_->status()).arg(viewport_->native_textures()):QStringLiteral("fallback (%1)").arg(viewport_->status()));
   viewport_->stop_native();
-  return cam&&rejected;
+  return cam&&rejected&&drawn;
  }
 };
 

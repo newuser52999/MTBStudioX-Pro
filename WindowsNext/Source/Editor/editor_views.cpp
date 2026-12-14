@@ -5,10 +5,13 @@
 #include <QPainterPath>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 #ifdef _WIN32
+#include "../Core/dx12_character_preview.hpp"
 #include "../Core/dx12_device.hpp"
 #include "../Core/dx12_viewport.hpp"
+#include <map>
 #endif
 
 namespace mtb::editor {
@@ -266,9 +269,32 @@ struct NativeViewport::Native {
 #ifdef _WIN32
  Dx12Device device;
  Dx12Viewport viewport;
+ sprites::CharacterPreview preview;
+ stage::Background background;
+ std::vector<std::uint64_t> textures;   // ids currently in the preview cache
+ QString synced;                        // layer key the background was built from
+ bool preview_ready=false;
 #endif
  bool active=false;
 };
+
+#ifdef _WIN32
+namespace {
+// Qt decodes the image (no WIC needed); Core receives tightly packed RGBA.
+bool to_rgba(const QString& path,RgbaImage& out){
+ QImage image(path);
+ if(image.isNull())return false;
+ if(image.width()>4096||image.height()>4096)image=image.scaled(4096,4096,Qt::KeepAspectRatio,Qt::SmoothTransformation);
+ image=image.convertToFormat(QImage::Format_RGBA8888);
+ out.width=unsigned(image.width());out.height=unsigned(image.height());
+ out.pixels.resize(std::size_t(out.width)*out.height*4);
+ for(unsigned y=0;y<out.height;++y)std::memcpy(out.pixels.data()+std::size_t(y)*out.width*4,image.constScanLine(int(y)),std::size_t(out.width)*4);
+ return true;
+}
+constexpr std::uint64_t kind_texture_base=1;   // 6 solid colours for object kinds
+constexpr std::uint64_t layer_texture_base=100;
+}
+#endif
 
 NativeViewport::NativeViewport(QWidget* parent):QWidget(parent),native_(new Native){
  setMinimumSize(320,180);
@@ -314,17 +340,86 @@ bool NativeViewport::start_native(){
 void NativeViewport::stop_native(){
 #ifdef _WIN32
  if(!native_||!native_->active)return;
+ native_->preview.reset_after_fence();native_->preview_ready=false;native_->textures.clear();native_->background={};native_->synced.clear();
  native_->viewport.stop();native_->device.stop();native_->active=false;
  setAttribute(Qt::WA_PaintOnScreen,false);
  status_=tr("QPainter preview");emit status_changed(status_);
 #endif
 }
 
-void NativeViewport::set_layers(const stage::StageConfig& config){
+void NativeViewport::set_stage(const stage::InteractiveStage& objects,const stage::StageConfig& config){
+ config_=config;objects_=objects.objects();
  layers_.clear();
  for(const auto& l:config.layers)if(!l.path.empty())
   layers_<<QStringLiteral("%1|%2").arg(QString::fromStdWString(l.path)).arg(l.depth);
  update();
+}
+
+int NativeViewport::native_textures()const{
+#ifdef _WIN32
+ return native_?int(native_->textures.size()):0;
+#else
+ return 0;
+#endif
+}
+
+bool NativeViewport::render_native_frame(){
+#ifdef _WIN32
+ if(!native_active())return false;
+ auto& n=*native_;
+ if(!n.preview_ready){
+  n.preview_ready=n.preview.start(n.device,80);
+  if(!n.preview_ready)return false;
+  static const QColor kinds[]={QColor(96,140,80),QColor(230,200,60),QColor(170,110,70),QColor(90,160,210),QColor(150,120,200),QColor(220,70,60)};
+  for(std::uint64_t k=0;k<6;++k){
+   RgbaImage solid;solid.width=solid.height=4;solid.pixels.resize(64);
+   for(int i=0;i<16;++i){solid.pixels[i*4]=std::uint8_t(kinds[k].red());solid.pixels[i*4+1]=std::uint8_t(kinds[k].green());solid.pixels[i*4+2]=std::uint8_t(kinds[k].blue());solid.pixels[i*4+3]=255;}
+   if(!n.preview.add_texture(n.viewport,n.device,kind_texture_base+k,solid))return false;
+  }
+ }
+ // Rebuild the background only when the layer list changed.
+ QString key;
+ for(std::size_t i=0;i<config_.layers.size();++i){const auto& l=config_.layers[i];if(!l.path.empty())key+=QStringLiteral("%1|%2|%3|%4|%5|%6\n").arg(i).arg(QString::fromStdWString(l.path)).arg(l.depth).arg(l.x).arg(l.y).arg(l.visible);}
+ if(key!=n.synced){
+  for(auto id:n.textures)n.preview.remove_texture(n.viewport,n.device,id);
+  n.textures.clear();n.background={};
+  for(std::size_t i=0;i<config_.layers.size();++i){
+   const auto& l=config_.layers[i];if(l.path.empty())continue;
+   RgbaImage image;const auto id=layer_texture_base+i;
+   if(!to_rgba(QString::fromStdWString(l.path),image))continue;
+   if(!n.preview.add_texture(n.viewport,n.device,id,image))continue;
+   n.textures.push_back(id);
+   n.background.add({{id,l.depth,l.x,l.y,l.visible},id,image.width,image.height});
+  }
+  n.synced=key;
+ }
+ // Stage objects fit to the view, drawn over the parallax background.
+ std::vector<sprites::RenderSprite> overlay;
+ if(!objects_.empty()){
+  QRectF r;
+  for(const auto& o:objects_)r=r.united(QRectF(o.visual.bounds.x,o.visual.bounds.y,o.visual.bounds.width,o.visual.bounds.height));
+  r.adjust(-32,-r.height()*0.6-64,32,32);
+  const double dpr=devicePixelRatioF(),w=width()*dpr,h=height()*dpr;
+  const double scale=std::min((w-20)/r.width(),(h-20)/r.height());
+  const double ox=10+(w-20-r.width()*scale)/2-r.x()*scale,oy=10+(h-20-r.height()*scale)/2-r.y()*scale;
+  for(const auto& o:objects_){
+   if(!o.enabled)continue;
+   const auto& b=o.visual.bounds;
+   sprites::DrawSprite sprite{o.visual.id,{ox+b.x*scale,oy+b.y*scale,b.width*scale,b.height*scale},{0,0,4,4,0,0}};
+   overlay.push_back({sprite,kind_texture_base+std::min<unsigned>(unsigned(o.kind),5),0,0,1,1});
+  }
+ }
+ const double dpr=devicePixelRatioF();
+ const bool ok=n.preview.stage_frame(n.viewport,n.device,n.background,{config_.camera_x,config_.camera_y},config_.zoom,
+  scene2d::Scene{},{},{},width()*dpr,height()*dpr,true,overlay);
+ const double ms=n.viewport.gpu_ms();
+ const QString s=ok?tr("DX12: %1 layers, %2 objects%3").arg(n.background.size()).arg(overlay.size()).arg(ms>=0?tr(", %1 ms GPU").arg(ms,0,'f',3):QString())
+                   :tr("DX12 frame failed");
+ if(s!=status_){status_=s;emit status_changed(status_);}
+ return ok;
+#else
+ return false;
+#endif
 }
 
 void NativeViewport::resizeEvent(QResizeEvent* e){
@@ -340,9 +435,7 @@ void NativeViewport::resizeEvent(QResizeEvent* e){
 void NativeViewport::paintEvent(QPaintEvent*){
 #ifdef _WIN32
  if(native_->active){
-  if(!native_->viewport.clear_frame(native_->device,true)){stop_native();update();return;}
-  const double ms=native_->viewport.gpu_ms();
-  if(ms>=0){const QString s=tr("DX12 frame %1 ms GPU").arg(ms,0,'f',3);if(s!=status_){status_=s;emit status_changed(status_);}}
+  if(!render_native_frame()){stop_native();update();}
   return;
  }
 #endif

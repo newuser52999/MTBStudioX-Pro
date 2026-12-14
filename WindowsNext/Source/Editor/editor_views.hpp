@@ -106,7 +106,11 @@ public:
  bool native_active()const;
  QString status()const{return status_;}
  void set_clear_color(const QColor& c){clear_=c;update();}
- void set_layers(const stage::StageConfig& config);
+ // Stage to draw: background layers at the project camera, objects on top.
+ void set_stage(const stage::InteractiveStage& objects,const stage::StageConfig& config);
+ // Self-test hook: draws one frame now; true if the native path presented it.
+ bool render_native_frame();
+ int native_textures()const;
  bool start_native();
  void stop_native();
  QPaintEngine* paintEngine()const override;
@@ -121,6 +125,8 @@ private:
  std::unique_ptr<Native> native_;
  QColor clear_{24,28,36};
  QStringList layers_;
+ stage::StageConfig config_{};
+ std::vector<stage::InteractiveObject> objects_;
  QString status_;
 };
 

@@ -33,7 +33,7 @@ target_compile_definitions(mtbstudiox_editor PRIVATE
 if(WIN32)
  target_compile_definitions(mtbstudiox_editor PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
  # Core helpers the editor calls: DX12 viewport bridge, SAPI voices, PlaySound.
- target_link_libraries(mtbstudiox_editor PRIVATE d3d12 dxgi ole32 sapi winmm windowscodecs)
+ target_link_libraries(mtbstudiox_editor PRIVATE d3d12 dxgi d3dcompiler ole32 sapi winmm windowscodecs)
 endif()
 if(MSVC)
  target_compile_options(mtbstudiox_editor PRIVATE /W3 /utf-8 /permissive-)
