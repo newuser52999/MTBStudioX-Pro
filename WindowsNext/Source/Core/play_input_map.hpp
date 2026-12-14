@@ -10,6 +10,7 @@
 //  - A stick reading that is not a finite number counts as centred, so the
 //    keyboard keeps working and nothing NaN reaches the game.
 //  - Stick values are clamped to [-1, 1].
+#include "button_gestures.hpp"
 #include "gamepad_mapping.hpp"
 #include "stage_play.hpp"
 #include "survival_play.hpp"
@@ -21,12 +22,12 @@ namespace mtb::play_input {
 
 // Windows virtual-key codes used by the play windows (same values as winuser.h).
 namespace vk {
-inline constexpr int tab=0x09,shift=0x10,space=0x20,left=0x25,up=0x26,right=0x27,down=0x28;
+inline constexpr int tab=0x09,escape=0x1B,shift=0x10,space=0x20,left=0x25,up=0x26,right=0x27,down=0x28;
 }
 // XINPUT_GAMEPAD_* button bits.
 namespace pad_button {
 inline constexpr std::uint32_t dpad_up=0x0001,dpad_down=0x0002,dpad_left=0x0004,dpad_right=0x0008,
-    start=0x0010,left_shoulder=0x0100,right_shoulder=0x0200,a=0x1000,b=0x2000,x=0x4000,y=0x8000;
+    start=0x0010,back=0x0020,left_shoulder=0x0100,right_shoulder=0x0200,a=0x1000,b=0x2000,x=0x4000,y=0x8000;
 }
 inline constexpr double platformer_dead_zone=.25,survival_dead_zone=.2;
 
@@ -45,6 +46,30 @@ inline int dpad_axis(std::uint32_t buttons,std::uint32_t negative,std::uint32_t 
 struct Edge {
     bool held=false;
     bool pressed(bool now){const bool rising=now&&!held;held=now;return rising;}
+};
+
+// Closing a play window without the mouse: a press of Esc, or holding the pad's
+// Back (View) button for half a second. A quick tap of Back does nothing, so a
+// player reaching for Start does not lose the level. Feed it every tick, with
+// nothing held while the window is in the background.
+class ExitGesture {
+    mtb::input::ButtonGestures pad_;
+    Edge escape_;
+public:
+    ExitGesture(){pad_.set_hold_threshold(500);}
+    template<class KeyDown>
+    bool update(KeyDown&& down,const mtb::input::GamepadState& pad,std::uint64_t now_ms){
+        const bool esc=escape_.pressed(down(vk::escape));
+        bool held=false;
+        pad_.update(0,pad.connected?(pad.buttons&pad_button::back):0u,now_ms,
+            [&](const mtb::input::ButtonEvent& e){
+                if(e.gesture==mtb::input::ButtonGesture::LongHold&&e.button==pad_button::back)held=true;
+            });
+        return esc||held;
+    }
+    // A window opened again: an Esc still held from before must be let go and
+    // pressed again before it closes anything.
+    void reset(){pad_.reset(0);escape_=Edge{};escape_.held=true;}
 };
 
 struct PlatformerFrame { mtb::stage::PlayInput input; bool restart=false; };

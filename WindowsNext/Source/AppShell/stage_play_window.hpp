@@ -20,6 +20,7 @@ inline StagePlay game;
 inline mtb::input::XInputDevices gamepads;
 inline std::chrono::steady_clock::time_point last_tick;
 inline bool restart_held=false;
+inline mtb::play_input::ExitGesture exit_gesture; // Esc, or hold Back on the pad
 inline HWND window_handle=nullptr;
 inline play_camera::FollowCamera camera;
 inline play_camera::Shake shake;
@@ -206,7 +207,7 @@ inline void draw(HDC dc){
     SetTextColor(dc,RGB(235,235,245));
     text(dc,172,15,status);
     SetTextColor(dc,RGB(170,170,190));
-    text(dc,10,338,L"A/D: move   Space: jump   J: attack   K: shield   L: heal   R: restart");
+    text(dc,10,338,L"A/D: move   Space: jump   J: attack   K: shield   L: heal   R: restart   Esc: close");
     if(game.won()){
         fill(dc,170,108,300,40,RGB(16,18,30));
         SetTextColor(dc,RGB(120,240,150));
@@ -268,7 +269,11 @@ inline void tick(HWND window){
     const double seconds=std::chrono::duration<double>(now-last_tick).count();
     last_tick=now;
     mtb::play_input::PlatformerFrame input_frame;
-    if(GetForegroundWindow()==window)input_frame=mtb::play_input::platformer(key,gamepads.read(0));
+    mtb::input::GamepadState pad{};
+    const bool front=GetForegroundWindow()==window;
+    if(front){pad=gamepads.read(0);input_frame=mtb::play_input::platformer(key,pad);}
+    const auto now_ms=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count());
+    if(exit_gesture.update([&](int code){return front&&key(code);},pad,now_ms)){DestroyWindow(window);return;}
     const auto& input=input_frame.input;
     const bool restart=input_frame.restart;
     const bool restarting=restart&&!restart_held;
@@ -320,6 +325,7 @@ inline bool open(HINSTANCE instance,const mtb::stage::InteractiveStage* objects=
         CW_USEDEFAULT,CW_USEDEFAULT,size.right-size.left,size.bottom-size.top,nullptr,nullptr,instance,nullptr);
     if(!window_handle)return false;
     last_tick=std::chrono::steady_clock::now();
+    exit_gesture.reset();
     camera.reset();last_health=-1;hurt_flash=0;
     if(!SetTimer(window_handle,1,15,nullptr)){DestroyWindow(window_handle);return false;}
     ShowWindow(window_handle,SW_SHOW);

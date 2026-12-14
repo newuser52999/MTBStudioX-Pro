@@ -378,6 +378,19 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
   - [ ] Hardware: in the stage editor, nudge, snap, duplicate and set a start
     point, then Undo and Redo each (buttons and Ctrl+Z / Ctrl+Y); snap twice
     and confirm the second snap adds no undo step.
+  Play window exit, by Claude: neither play window could be closed without the
+  mouse. Both now close on Esc, or when the pad's Back (View) button is held
+  for half a second; a quick tap does nothing. This wires the previously
+  unused `Source/Core/button_gestures.hpp` through a new
+  `play_input::ExitGesture` in `Source/Core/play_input_map.hpp`; the
+  windows `stage_play_window.hpp` and `survival_play_window.hpp` call it each
+  tick and show "Esc: close" in the help line. An Esc still held when a
+  window reopens must be released first. New `play_exit_gesture_test` (CMake
+  and smoke) passed under address and undefined behavior sanitizers with
+  play_input_map, button_gestures, stage_play and survival_play; main.cpp
+  passed a MinGW C++17 syntax check; layout 190 controls, 0 problems.
+  - [ ] Hardware: in each play window press Esc, then reopen and hold Back on
+    an Xbox pad; confirm a short tap of Back keeps playing.
   Fighting preview walking (Claude, after dbbf9a2): `move_fighters` in
   `Source/Core/fighting_movement.hpp` moved both fighters as one step and
   refused the whole step when they would overlap. So when P1 held toward P2,
