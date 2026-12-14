@@ -441,6 +441,7 @@ public:
    for(int c=0;c<cells.size();++c)table_->setItem(row,c,new QTableWidgetItem(cells[c]));
    if(o.visual.id==keep)table_->selectRow(row);
   }
+  table_->resizeColumnsToContents();
  }
  QString handle_prompt(const QString& text)override{
   const auto plan=interpret_prompt(text,doc_->framework());

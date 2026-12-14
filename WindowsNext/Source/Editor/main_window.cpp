@@ -11,6 +11,7 @@
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QDateTime>
+#include <QLayout>
 #include <QDir>
 #include <QDockWidget>
 #include <QFile>
@@ -38,6 +39,7 @@
 namespace mtb::editor {
 
 MainWindow::MainWindow(QWidget* parent):QMainWindow(parent){
+ startup_clock_.start();
  setObjectName("MainWindow");
  setDockOptions(AnimatedDocks|AllowNestedDocks|AllowTabbedDocks);
  pages_=new QStackedWidget;setCentralWidget(pages_);
@@ -353,18 +355,23 @@ void MainWindow::restore_layout(){
 }
 void MainWindow::showEvent(QShowEvent* e){
  QMainWindow::showEvent(e);
- if(layout_sized_)return;
+ if(layout_sized_){if(startup_ms_<0)startup_ms_=startup_clock_.elapsed();return;}
  layout_sized_=true;
  // First run: workspace first, panels compact. Saved layouts override this.
+ // Docks only take sizes once laid out, so size them while visible.
  for(auto* d:{asset_dock_,prompt_dock_,code_dock_,log_dock_})d->show();
+ panels_bar_->show();
+ layout()->activate();
  resizeDocks({asset_dock_},{260},Qt::Horizontal);
  resizeDocks({prompt_dock_},{170},Qt::Vertical);
+ layout()->activate();
  default_state_=saveState(1);
+ studio_state_=default_state_;
  if(pages_->currentIndex()!=StudioPage){
-  studio_state_=default_state_;
   for(auto* d:{asset_dock_,prompt_dock_,code_dock_,log_dock_})d->hide();
   panels_bar_->hide();
  }
+ if(startup_ms_<0)startup_ms_=startup_clock_.elapsed();
 }
 void MainWindow::closeEvent(QCloseEvent* e){
  if(!self_test_&&!maybe_save()){e->ignore();return;}
@@ -422,6 +429,7 @@ int MainWindow::run_self_test(const QString& folder){
   doc_.undo_stack()->redo();
   step("undo/redo stack",undone&&doc_.project_text()==before&&doc_.undo_stack()->count()>5);
 
+  step(QStringLiteral("compact default panels (prompt %1 px)").arg(prompt_dock_->height()),prompt_dock_->height()<=260);
   // 5. Panels hide/restore and layout persistence
   code_dock_->hide();
   const QByteArray hidden=saveState(1);
@@ -469,6 +477,7 @@ int MainWindow::run_self_test(const QString& folder){
  }
 done:
  report=QStringLiteral("MTBStudioX Pro Editor self-test %1 (%2) Qt %3\n").arg(MTBX_EDITOR_VERSION,MTBX_EDITOR_COMMIT,qVersion())+report
+  +QStringLiteral("Startup: main window shown %1 ms after it was created\n").arg(startup_ms_)
   +QStringLiteral("RESULT %1\n").arg(ok?"PASS":"FAIL");
  QFile f(QDir(folder).absoluteFilePath("editor-self-test.txt"));
  if(f.open(QIODevice::WriteOnly|QIODevice::Text))f.write(report.toUtf8());

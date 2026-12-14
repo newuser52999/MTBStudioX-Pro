@@ -1,6 +1,7 @@
 #pragma once
 #include "editor_document.hpp"
 #include <QMainWindow>
+#include <QElapsedTimer>
 #include <QTimer>
 #include <array>
 
@@ -62,5 +63,7 @@ private:
  QByteArray studio_state_;  // dock layout while a studio page is shown
  bool layout_sized_=false;
  bool self_test_=false;
+ QElapsedTimer startup_clock_;
+ qint64 startup_ms_=-1;
 };
 }
