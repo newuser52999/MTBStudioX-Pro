@@ -941,6 +941,9 @@ full suite still need verification after GitHub Actions billing is restored.
   not the test level) and close it: all 15 steps ok on Windows, exit code 0,
   clean shutdown. The editor's buttons are now exercised on every push; the
   hardware checks still cover how it feels with mouse, keyboard and pad.
+  At 57fe43b one more step selects the ground, nudges it one 16-unit grid
+  step, snaps (no change), duplicates it and undoes the duplicate, checking
+  each result: 16 steps, all ok on Windows.
 - [x] Long file paths (Claude, packaging): new
   `Source/AppShell/app.manifest` (long-path awareness only; no DPI or visual
   style changes) is merged into the EXE by the MSVC linker, so project and
