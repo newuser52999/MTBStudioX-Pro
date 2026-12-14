@@ -36,10 +36,17 @@ jobs:
       - name: Verify GUI executable launches
         shell: pwsh
         run: |
-          $exe = Join-Path $PWD 'build-next/Release/MTBStudioX Pro.exe'
-          if (-not (Test-Path -LiteralPath $exe)) {
-            throw "Expected GUI executable was not generated: $exe"
+          $built = Join-Path $PWD 'build-next/Release/MTBStudioX Pro.exe'
+          if (-not (Test-Path -LiteralPath $built)) {
+            throw "Expected GUI executable was not generated: $built"
           }
+          # Launch from a folder with spaces and non-English characters, as
+          # a user's download folder may be, with the shader beside it.
+          $portable = Join-Path $PWD "build-next/MTBStudioX $([char]0x00DC)n$([char]0x00EF)code $([char]0x6D4B)$([char]0x8BD5)"
+          New-Item -ItemType Directory -Force -Path $portable | Out-Null
+          Copy-Item -LiteralPath $built, (Join-Path $PWD 'build-next/Release/resize_rgba.cso') -Destination $portable
+          $exe = Join-Path $portable 'MTBStudioX Pro.exe'
+          Write-Host "Launching from: $portable"
           $app = Start-Process -FilePath $exe -PassThru
           Start-Sleep -Seconds 3
           $app.Refresh()
