@@ -11,8 +11,17 @@
 #include <QSettings>
 #include <QStyleFactory>
 #include <QTimer>
+#ifdef _WIN32
+#include <objbase.h>
+#endif
 
 int main(int argc,char** argv){
+#ifdef _WIN32
+ // COM for the UI thread (SAPI voice list, file dialogs) on every Qt
+ // platform; Qt's own OleInitialize then simply reuses this apartment.
+ const HRESULT com=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
+ struct ComScope{HRESULT hr;~ComScope(){if(SUCCEEDED(hr))CoUninitialize();}} com_scope{com};
+#endif
  QApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
  QApplication app(argc,argv);
  QApplication::setOrganizationName(QStringLiteral("MTBStudioX"));

@@ -30,6 +30,7 @@
 #include <QSpinBox>
 #include <QSplitter>
 #include <QTableWidget>
+#include <QThread>
 #include <QThreadPool>
 #include <QTimer>
 #include <QUrl>
@@ -882,8 +883,30 @@ public:
  bool self_test(QString& log)override{
   const bool ok=add_line(tr("Welcome to the studio."),0,2.5);
   refresh();
-  log+=QStringLiteral("Voice: line %1, %2 local voices\n").arg(ok?"ok":"FAILED").arg(voice_->count()-1);
-  return ok;
+  const int voices=voice_->count()-1;
+  QString spoken=QStringLiteral("skipped (no local voice)");
+  bool voiced=true;
+#ifdef _WIN32
+  if(voices>0){
+   // Speak the line with a real Windows voice and check the WAV became a
+   // project asset attached to the line.
+   table_->selectRow(table_->rowCount()-1);
+   const auto id=selected();
+   voiced=generate_selected();
+   for(int i=0;voiced&&i<300;++i){
+    QApplication::processEvents(QEventLoop::AllEvents,50);
+    const auto* c=cue(id);
+    if(c&&c->voice_asset_id)break;
+    QThread::msleep(20);
+   }
+   const auto* c=cue(id);
+   const auto* asset=c?doc_->session().assets().find(c->voice_asset_id):nullptr;
+   voiced=asset&&asset->kind==AssetKind::Audio&&QFileInfo(doc_->absolute_asset_path(*asset)).size()>44;
+   spoken=voiced?QStringLiteral("WAV %1 bytes").arg(QFileInfo(doc_->absolute_asset_path(*asset)).size()):QStringLiteral("FAILED: %1").arg(status_->text());
+  }
+#endif
+  log+=QStringLiteral("Voice: line %1, %2 local voices, speech %3\n").arg(ok?"ok":"FAILED").arg(voices).arg(spoken);
+  return ok&&voiced;
  }
 };
 
@@ -959,7 +982,10 @@ public:
   row->addWidget(button(tr("Launch native runtime"),this,[this]{
    const QString exe=native_runtime();
    if(exe.isEmpty()){log(tr("MTBStudioX Pro.exe was not found next to the editor."));return;}
-   log(QProcess::startDetached(exe,{},QFileInfo(exe).absolutePath())?tr("Started %1").arg(exe):tr("Could not start %1").arg(exe));
+   // Save first so the runtime opens exactly what is on screen.
+   if(doc_->dirty()&&!doc_->save()){log(tr("Save failed; not launching."));return;}
+   const QStringList args=doc_->path().isEmpty()?QStringList():QStringList{QDir::toNativeSeparators(doc_->path())};
+   log(QProcess::startDetached(exe,args,QFileInfo(exe).absolutePath())?tr("Started %1 with %2").arg(exe,doc_->name()):tr("Could not start %1").arg(exe));
   }));
   row->addWidget(button(tr("Open export folder"),this,[this]{if(!last_export_.isEmpty())QDesktopServices::openUrl(QUrl::fromLocalFile(last_export_));}));
   row->addStretch();

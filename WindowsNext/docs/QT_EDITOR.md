@@ -52,8 +52,11 @@ replace it behind `PromptPlan`.
   frames; drawing the stage sprites through `CharacterPreview::stage_frame`
   is the next step. Previews currently use QPainter.
 - Motion keys animate character parameters, not skeletal animation.
-- The native runtime has no "open this project" command-line argument yet, so
-  "Launch native runtime" starts it without a project.
+
+## Native runtime hand-off
+"Launch native runtime" saves, then starts `MTBStudioX Pro.exe "<project>.mtbx"`;
+the runtime now opens a `.mtbx` given on its command line through its normal
+Open handler (`main.cpp`, command 161).
 
 ## Verification
 `MTBStudioX Editor.exe --self-test <folder>` runs wizard -> project -> every

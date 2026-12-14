@@ -1,4 +1,5 @@
 #include <windows.h>
+#include <shellapi.h>
 #include <dbghelp.h>
 #include <cstdlib>
 #include "../Core/persistence.hpp"
@@ -3497,6 +3498,20 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR command_line,int show){
  HWND w=CreateWindowW(c.lpszClassName,mtb::app::build_info::window_title(L"Configuration Prototype").c_str(),(WS_OVERLAPPEDWINDOW | WS_VSCROLL),CW_USEDEFAULT,CW_USEDEFAULT,
    studio_mode?mtb::app::studio::default_window_width:660,studio_mode?mtb::app::studio::default_window_height:1020,nullptr,nullptr,h,nullptr);
  if(!w){if(SUCCEEDED(com_init))CoUninitialize();return 2;}ShowWindow(w,show);
+ // A .mtbx project on the command line opens through the normal Open
+ // handler (161). The Qt editor's "Launch native runtime" passes one.
+ if(!window_self_test_active){
+  int argc=0;LPWSTR* argv=CommandLineToArgvW(GetCommandLineW(),&argc);
+  if(argv){
+   for(int i=1;i<argc;++i){
+    const std::filesystem::path project(argv[i]);std::error_code error;
+    if(_wcsicmp(project.extension().c_str(),L".mtbx")==0&&std::filesystem::is_regular_file(project,error)){
+     open_without_dialog=project;PostMessageW(w,WM_COMMAND,MAKEWPARAM(161,BN_CLICKED),0);break;
+    }
+   }
+   LocalFree(argv);
+  }
+ }
  if(window_self_test_active&&!SetTimer(w,90,mtb::app::window_self_test::tick_ms,nullptr)){DestroyWindow(w);if(SUCCEEDED(com_init))CoUninitialize();return 3;}MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){
   if(msg.message==WM_KEYDOWN&&(GetKeyState(VK_CONTROL)&0x8000)&&(msg.hwnd==w||IsChild(w,msg.hwnd))){
    wchar_t cls[16]{};GetClassNameW(msg.hwnd,cls,16);
