@@ -304,6 +304,11 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
     (`MediaTimelinePlayback::duration_ms`), so a line placed after the last
     clip cannot be previewed yet. Lines are drawn in the subtitle text area,
     not on the DX12 picture. `voice_asset_id` is not set from the UI.
+  Verified on Windows at 9e4ba60: smoke 95/95 (dialogue_edit,
+  dialogue_persistence) and the fast build's window self-test passed every
+  step, including "add, change and remove dialogue lines" and "reopen the
+  saved project (stage and dialogue intact)". The first smoke run (e4a195d)
+  caught a damaged-file case accepting `en"` as a language; fixed in 9e4ba60.
   - [ ] Hardware: see `HARDWARE_CHECKS.md` section 5, Text and dialogue panel.
 
 - Claude: the UI currently says nothing changed after cancellation or
