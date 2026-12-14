@@ -797,14 +797,30 @@ public:
 
 // ======================================================= Motion Studio
 class MotionWorkspace final : public Workspace {
- QComboBox* param_;QDoubleSpinBox* length_;TimelineView* timeline_;CharacterView* view_;QPushButton* play_;QTimer timer_;
+ // Channels: body and face parameters, then (when a rig exists) one channel
+ // per bone axis, keyed in degrees: id = bone_channel_base + bone*3 + axis.
+ static constexpr int bone_channel_base=1000;
+ QComboBox* param_;QDoubleSpinBox* length_;TimelineView* timeline_;CharacterView* view_;RigView* rig_view_;QTabWidget* previews_;
+ QPushButton* play_;QTimer timer_;
  std::vector<MotionKey> keys_;
+ Bones rig_;
  static int param_count(){return int(character::body_count+character::face_count);}
- static QString param_name(int p){
+ static bool is_bone(int p){return p>=bone_channel_base;}
+ QString param_name(int p)const{
+  if(is_bone(p)){
+   const int bone=(p-bone_channel_base)/3,axis=(p-bone_channel_base)%3;
+   const QString name=bone<int(rig_.size())?QString::fromStdString(rig_[std::size_t(bone)].name):tr("bone %1").arg(bone);
+   return QStringLiteral("%1 %2°").arg(name).arg(QChar('X'+axis));
+  }
   return p<int(character::body_count)?QString::fromWCharArray(character::body_name(character::Body(p)))
                                     :QString::fromWCharArray(character::face_name(character::Face(p-int(character::body_count))));
  }
- double value_of(const character::CharacterModel& m,int p)const{
+ double value_of(int p)const{
+  if(is_bone(p)){
+   const int bone=(p-bone_channel_base)/3,axis=(p-bone_channel_base)%3;
+   return bone<int(rig_.size())?double(degrees_from_rotation(rig_[std::size_t(bone)].rotation)[axis]):0.0;
+  }
+  const auto& m=doc_->character();
   return p<int(character::body_count)?m.body(character::Body(p)):m.face(character::Face(p-int(character::body_count)));
  }
 public:
@@ -812,12 +828,12 @@ public:
   auto* layout=new QVBoxLayout(this);
   layout->addWidget(heading(tr("Motion Studio"),this));
   auto* bar=new QHBoxLayout;
-  param_=new QComboBox;for(int p=0;p<param_count();++p)param_->addItem(param_name(p),p);
+  param_=new QComboBox;param_->setMinimumWidth(180);
   length_=new QDoubleSpinBox;length_->setRange(0.5,600);length_->setValue(5);length_->setSuffix(" s");
   play_=button(tr("Play"),this,[this]{if(timer_.isActive()){timer_.stop();play_->setText(tr("Play"));}else{timer_.start();play_->setText(tr("Stop"));}});
-  bar->addWidget(new QLabel(tr("Parameter")));bar->addWidget(param_);
+  bar->addWidget(new QLabel(tr("Channel")));bar->addWidget(param_);
   bar->addWidget(button(tr("Key current value at playhead"),this,[this]{
-   add_key(param_->currentData().toInt(),timeline_->playhead(),value_of(doc_->character(),param_->currentData().toInt()));
+   const int p=param_->currentData().toInt();add_key(p,timeline_->playhead(),value_of(p));
   }));
   bar->addWidget(button(tr("Delete key"),this,[this]{
    const auto id=timeline_->selected();if(!id||id>keys_.size())return;
@@ -826,9 +842,12 @@ public:
   }));
   bar->addStretch();bar->addWidget(new QLabel(tr("Length")));bar->addWidget(length_);bar->addWidget(play_);
   layout->addLayout(bar);
+  auto* hint=new QLabel(tr("Pose bones in Character Studio > Rig / Skeleton, then key their rotation channels here."));
+  hint->setObjectName("Muted");layout->addWidget(hint);
   auto* split=new QSplitter(Qt::Vertical);
-  view_=new CharacterView;timeline_=new TimelineView;
-  split->addWidget(view_);split->addWidget(timeline_);split->setStretchFactor(0,2);
+  view_=new CharacterView;rig_view_=new RigView;timeline_=new TimelineView;
+  previews_=new QTabWidget;previews_->addTab(view_,tr("Body"));previews_->addTab(rig_view_,tr("Skeleton"));
+  split->addWidget(previews_);split->addWidget(timeline_);split->setStretchFactor(0,2);
   layout->addWidget(split,1);
   timer_.setInterval(33);
   connect(&timer_,&QTimer::timeout,this,[this]{
@@ -850,11 +869,11 @@ public:
   next.push_back({p,t,v});
   return doc_->apply(tr("Add key"),[&]{doc_->set_motion_keys(next);return true;});
  }
- // Linear interpolation between keys; parameters without keys keep the model value.
- character::CharacterModel evaluate(double t)const{
-  auto m=doc_->character();
+ // Linear interpolation per channel; channels without keys keep their value.
+ std::map<int,double> channels_at(double t)const{
   std::map<int,std::vector<MotionKey>> by_param;
   for(const auto& k:keys_)by_param[k.param].push_back(k);
+  std::map<int,double> out;
   for(auto& [p,list]:by_param){
    std::sort(list.begin(),list.end(),[](const auto& a,const auto& b){return a.time_s<b.time_s;});
    double v=list.front().value;
@@ -863,19 +882,63 @@ public:
     const auto& a=list[i-1];const auto& b=list[i];
     v=t<=a.time_s?a.value:a.value+(b.value-a.value)*(t-a.time_s)/(b.time_s-a.time_s);break;
    }
+   out[p]=v;
+  }
+  return out;
+ }
+ character::CharacterModel evaluate(double t)const{
+  auto m=doc_->character();
+  for(const auto& [p,v]:channels_at(t)){
+   if(is_bone(p))continue;
    if(p<int(character::body_count))m.set_body(character::Body(p),v);else m.set_face(character::Face(p-int(character::body_count)),v);
   }
   return m;
  }
- void preview(double t){view_->set_model(evaluate(t));}
+ // Pose at time t, accepted only if Core's Skeleton accepts it.
+ Bones evaluate_pose(double t)const{
+  if(rig_.empty())return {};
+  std::vector<QVector3D> degrees;for(const auto& b:rig_)degrees.push_back(degrees_from_rotation(b.rotation));
+  bool keyed=false;
+  for(const auto& [p,v]:channels_at(t)){
+   if(!is_bone(p))continue;
+   const int bone=(p-bone_channel_base)/3,axis=(p-bone_channel_base)%3;
+   if(bone<int(rig_.size())){degrees[std::size_t(bone)][axis]=float(v);keyed=true;}
+  }
+  if(!keyed)return rig_;
+  Bones pose=rig_;
+  for(std::size_t i=0;i<pose.size();++i)pose[i].rotation=rotation_from_degrees(degrees[i].x(),degrees[i].y(),degrees[i].z());
+  characters::Skeleton check;
+  return check.assign(rig_)&&check.apply_local_pose(pose)?pose:rig_;
+ }
+ void preview(double t){
+  view_->set_model(evaluate(t));
+  const Bones pose=evaluate_pose(t);
+  std::vector<int> parents;QStringList names;
+  for(const auto& b:pose){parents.push_back(b.parent);names<<QString::fromStdString(b.name);}
+  rig_view_->set_rig(joint_positions(pose),parents,names,-1);
+ }
  void refresh()override{
+  Bones loaded;
+  rig_=rig_from_json(doc_->state().value("rig").toArray(),loaded)?loaded:Bones{};
+  {
+   const auto keep=param_->currentData();
+   const QSignalBlocker b(param_);
+   param_->clear();
+   for(int p=0;p<param_count();++p)param_->addItem(param_name(p),p);
+   if(!rig_.empty())param_->insertSeparator(param_->count());
+   for(int bone=0;bone<int(rig_.size());++bone)for(int a=0;a<3;++a){const int p=bone_channel_base+bone*3+a;param_->addItem(param_name(p),p);}
+   // An empty value would match the separator, so only look up a real channel.
+   const int found=keep.isValid()?param_->findData(keep):-1;
+   param_->setCurrentIndex(found>=0?found:0);
+  }
   keys_=doc_->motion_keys();
   QStringList tracks;std::map<int,int> row;
   for(const auto& k:keys_)if(!row.count(k.param)){row[k.param]=int(tracks.size());tracks<<param_name(k.param);}
   if(tracks.isEmpty())tracks<<tr("(no keys yet)");
   std::vector<TimelineItem> items;double end=length_->value();
   for(std::size_t i=0;i<keys_.size();++i){
-   items.push_back({i+1,row[keys_[i].param],keys_[i].time_s,0,QString::number(keys_[i].value,'f',2),QColor(240,180,60)});
+   const bool bone=is_bone(keys_[i].param);
+   items.push_back({i+1,row[keys_[i].param],keys_[i].time_s,0,QString::number(keys_[i].value,'f',bone?0:2),bone?QColor(56,189,248):QColor(240,180,60)});
    end=std::max(end,keys_[i].time_s);
   }
   timeline_->set_tracks(tracks,items,end);
@@ -886,8 +949,23 @@ public:
   const bool keyed=add_key(h,0,1.6)&&add_key(h,1,2.0);
   refresh();
   const double mid=evaluate(0.5).body(character::Body::Height);
-  log+=QStringLiteral("Motion: keys %1, height at 0.5 s = %2\n").arg(keyed?"ok":"FAILED").arg(mid,0,'f',3);
-  return keyed&&std::abs(mid-1.8)<1e-6;
+  // Skeletal keys: swing the left upper arm 0 -> 90 degrees about Z.
+  bool bone_ok=false;double arm_mid=0;
+  int arm=-1;for(std::size_t i=0;i<rig_.size();++i)if(rig_[i].name=="upper_arm_l")arm=int(i);
+  if(arm>=0){
+   const int p=bone_channel_base+arm*3+2;
+   bone_ok=add_key(p,0,0)&&add_key(p,1,90);
+   refresh();
+   arm_mid=degrees_from_rotation(evaluate_pose(0.5)[std::size_t(arm)].rotation).z();
+   bone_ok=bone_ok&&std::abs(arm_mid-45)<0.5;
+   previews_->setCurrentIndex(1);timeline_->set_playhead(0.5);preview(0.5);
+  }
+  refresh();
+  const bool channel_shown=!param_->currentText().isEmpty();
+  log+=QStringLiteral("Motion: keys %1, height at 0.5 s = %2; bone keys %3, upper_arm_l Z at 0.5 s = %4°; channel list %5 items, showing '%6'\n")
+   .arg(keyed?"ok":"FAILED").arg(mid,0,'f',3).arg(arm<0?"no rig":bone_ok?"ok":"FAILED").arg(arm_mid,0,'f',1)
+   .arg(param_->count()).arg(param_->currentText());
+  return keyed&&std::abs(mid-1.8)<1e-6&&arm>=0&&bone_ok&&channel_shown;
  }
 };
 
