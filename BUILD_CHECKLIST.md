@@ -456,6 +456,25 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
   unchanged (it ignores the return value).
   - [ ] Hardware: open the fighting preview with two pads, hold P1 into P2 and
     walk P2 away; P2 should move and P1 should stay touching without overlap.
+  Fighting preview soak (Claude, after 49ec712): new
+  `fighting_preview_soak_test` (CMake foreach and smoke) runs main.cpp's
+  fighting preview step (move_fighters, FightingStageRuntime::step,
+  build_fighter_hitboxes, MatchRuntime::tick for both teams) for 24 seeded
+  matches across Solo, Trio and Six, automatic and manual replacement, with
+  and without the lava finisher, on random pads including NaN, infinite,
+  out-of-range and disconnected sticks. It found one bug: `move_fighters` in
+  `Source/Core/fighting_movement.hpp` checked the contact gap as a difference
+  (`right-left<width`) while `Bounds::intersects` adds (`left+width>right`),
+  so stopping at contact could leave the fighters overlapping by one rounding
+  step (seed 14: x 8.95283 and 48.95283, difference 39.999999999999996), which
+  the hurtboxes and finisher overlap then saw. The gap is now tested with the
+  same sum. `fighting_movement_contact_test` check 16 reproduces it (fails on
+  the old header at check 16 / exit 27; the soak fails at exit 4). Both, plus
+  fighting_movement, fighting_stage_runtime, fighting_scene,
+  fighting_dynamic_hitboxes, fighting_match_runtime and gameplay_runtime_audio,
+  passed under address and undefined behavior sanitizers, and a Linux CMake
+  Release ctest. main.cpp is unchanged. Nothing new needs a Windows PC beyond
+  the pad check above.
   Start points inside doors and breakables (Claude, after b0c99de): the
   stage check before Play (`check_stage` in
   `Source/AppShell/stage_object_editor.hpp`) only looked for start points inside
