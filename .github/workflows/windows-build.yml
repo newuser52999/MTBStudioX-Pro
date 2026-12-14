@@ -53,6 +53,12 @@ jobs:
           "Imports: $($deps -join ', ')"
           $runtime = $deps | Where-Object { $_ -match '^(msvcp|vcruntime|concrt|ucrtbased|api-ms-win-crt-)' }
           if ($runtime) { throw "Still needs runtime DLLs: $($runtime -join ', ')" }
+      # Crashes on purpose (--crash-self-test) and checks the report names
+      # this build's version and the minidump is valid. Files stay in
+      # RUNNER_TEMP, never in the release folder.
+      - name: Check crash reports on a deliberate crash
+        shell: pwsh
+        run: pwsh -NoProfile -File WindowsNext/tools/check_crash_self_test.ps1 -Exe 'build-next/Release/MTBStudioX Pro.exe' -Version '${{ steps.version.outputs.version }}'
       - name: Run tests
         shell: pwsh
         run: |

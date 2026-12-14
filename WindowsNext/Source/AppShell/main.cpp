@@ -1,5 +1,6 @@
 #include <windows.h>
 #include <dbghelp.h>
+#include <cstdlib>
 #include "../Core/persistence.hpp"
 #include "../Core/windows_hid_discovery.hpp"
 #include "../Core/windows_hid_input.hpp"
@@ -2840,8 +2841,18 @@ static LONG WINAPI mtb_startup_exception_filter(EXCEPTION_POINTERS* info) noexce
  return EXCEPTION_EXECUTE_HANDLER;
 }
 
-int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR,int show){
+// --crash-self-test: a real access violation inside this executable, so the
+// report shows "MTBStudioX Pro.exe+offset" exactly as a tester's crash would.
+// The pointer is volatile so the compiler cannot drop or move the write.
+[[noreturn]] static void mtb_crash_self_test(){
+ int* volatile target=nullptr;
+ *target=0x4D5442;
+ std::abort();
+}
+
+int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR command_line,int show){
  SetUnhandledExceptionFilter(mtb_startup_exception_filter);
+ if(mtb::app::crash::wants_self_test(command_line))mtb_crash_self_test();
  const HRESULT com_init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
  if(FAILED(com_init)&&com_init!=RPC_E_CHANGED_MODE)return 1;
  WNDCLASSW c{};c.hInstance=h;c.lpfnWndProc=proc;c.lpszClassName=L"MTBNext";c.hCursor=LoadCursorW(nullptr,IDC_ARROW);c.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_WINDOW+1);

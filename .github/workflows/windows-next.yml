@@ -66,6 +66,11 @@ jobs:
           if (-not $app.WaitForExit(5000)) {
             Stop-Process -Id $app.Id -Force
           }
+      # Crashes on purpose (--crash-self-test) and checks the report and
+      # minidump appear. Local builds carry version 0.0.0.0.
+      - name: Verify crash report and minidump
+        shell: pwsh
+        run: pwsh -NoProfile -File WindowsNext/tools/check_crash_self_test.ps1 -Exe 'build-next/Release/MTBStudioX Pro.exe' -Version '0.0.0.0' -Keep 'build-next/diagnostics/crash-self-test'
       - uses: actions/upload-artifact@v4
         if: always()
         with:

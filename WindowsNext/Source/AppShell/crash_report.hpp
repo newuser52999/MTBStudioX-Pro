@@ -5,6 +5,7 @@
 // minidump in %LOCALAPPDATA%\MTBStudioX Pro\crashes.
 #include <cstdint>
 #include <cstdio>
+#include <cwchar>
 #include <string>
 
 #ifndef MTB_BUILD_VERSION_TEXT
@@ -85,6 +86,32 @@ inline std::string report(const Facts& f,const char* version=MTB_BUILD_VERSION_T
  out+="\nPlease send this file and the .dmp file with the same name to the\n";
  out+="MTBStudioX Pro developers, with what you were doing when it closed.\n";
  return out;
+}
+
+// "--crash-self-test" on the command line makes the app crash on purpose,
+// right after the crash handler is installed and before any window opens, so
+// CI (and a tester) can check that the report and the minidump really appear.
+// The flag must be a whole argument: "--crash-self-test2", "x--crash-self-test"
+// or the text inside a longer quoted argument do not count. Quotes around the
+// argument itself are allowed. A null or empty command line is a normal start.
+inline constexpr const wchar_t* self_test_flag=L"--crash-self-test";
+
+inline bool wants_self_test(const wchar_t* command_line){
+ if(!command_line)return false;
+ const std::wstring flag=self_test_flag;
+ const wchar_t* p=command_line;
+ for(;;){
+  while(*p==L' '||*p==L'\t'||*p==L'\r'||*p==L'\n')++p;
+  if(!*p)return false;
+  std::wstring argument;
+  bool quoted=false;
+  for(;*p;++p){
+   if(*p==L'"'){quoted=!quoted;continue;}
+   if(!quoted&&(*p==L' '||*p==L'\t'||*p==L'\r'||*p==L'\n'))break;
+   argument+=*p;
+  }
+  if(argument==flag)return true;
+ }
 }
 
 } // namespace mtb::app::crash

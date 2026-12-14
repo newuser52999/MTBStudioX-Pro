@@ -753,3 +753,24 @@ full suite still need verification after GitHub Actions billing is restored.
   - [ ] Hardware: no deliberate crash path exists; when a tester hits one,
     check the two files appear and the .dmp opens in Visual Studio with the
     PDB from the same build version.
+  Deliberate crash path (Claude): `MTBStudioX Pro.exe --crash-self-test`
+  now crashes on purpose with a real access violation inside the EXE, right
+  after the crash handler is installed and before any window opens. Only the
+  exact whole argument counts (`wants_self_test` in
+  `Source/AppShell/crash_report.hpp`); near misses, other casing, `=1` or the
+  text inside a quoted path start normally. New
+  `WindowsNext/tools/check_crash_self_test.ps1` runs it with LOCALAPPDATA in a
+  temporary folder and requires exit code 0xC0000005, exactly one `.txt` and
+  one `.dmp` with the same `crash-<time>-<version>` name, the report lines
+  Version (this build's), access violation, `MTBStudioX Pro.exe+0x...`,
+  writing 0x0 and Thread, and a dump starting `MDMP`. The fast build runs it
+  on every push (version 0.0.0.0, files kept in the diagnostics artifact) and
+  the full-regression workflow runs it before the tests with the stamped
+  version (files never reach the release folder). New
+  `crash_self_test_flag_test` (CMake foreach and smoke) and
+  `crash_report_test` passed under address and undefined behavior sanitizers
+  and a Linux CMake Release ctest; main.cpp passed a MinGW C++17 syntax check.
+  The PowerShell script and the crash itself run only on Windows CI.
+  - [ ] Windows CI: fast build "Verify crash report and minidump" passes.
+  - [ ] Hardware: open a `.dmp` from the self-test in Visual Studio with the
+    matching PDB and confirm the stack shows `mtb_crash_self_test`.
