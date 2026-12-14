@@ -737,7 +737,7 @@ full suite still need verification after GitHub Actions billing is restored.
   with Windows 10/11; Media Foundation needs the Media Feature Pack on N
   editions); full suite 181/181; published as `v2026.12.14.99-08af33a` with
   a `README.txt` in the ZIP.
-- [ ] Crash reports testers can send (Claude, app shell): on a crash,
+- [x] Crash reports testers can send (Claude, app shell): on a crash,
   `MTBStudioX Pro.exe` now writes `crash-<UTC time>-<version>.txt` (version,
   commit, exception name, faulting module+offset, access address, thread)
   and a minidump with the same name to `%LOCALAPPDATA%\MTBStudioX Pro\crashes`
@@ -745,7 +745,11 @@ full suite still need verification after GitHub Actions billing is restored.
   the report. Text and names come from new `Source/AppShell/crash_report.hpp`;
   CMake passes the build version and commit in and links dbghelp. New
   `crash_report_test` (CMake and smoke) passed under sanitizers; main.cpp
-  passed a MinGW C++17 syntax check.
+  passed a MinGW C++17 syntax check. Verified on Windows at 0e571d9: smoke
+  86/86, full suite
+  [182/182](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49194256256),
+  EXE 2026.12.14.100 now imports dbghelp.dll (ships with Windows) and still
+  no runtime DLLs; published as `v2026.12.14.100-0e571d9`.
   - [ ] Hardware: no deliberate crash path exists; when a tester hits one,
     check the two files appear and the .dmp opens in Visual Studio with the
     PDB from the same build version.
