@@ -32,6 +32,7 @@ public:
   std::unordered_map<std::uint64_t,MediaAudioCommand> desired;
   const auto timeline_position=playback.position_ms();
   const bool discontinuity=playback.seek_revision()!=last_seek_revision_;
+  bool ok=true;
   if(playback.playing()){
    for(const auto* clip:playback.active_clips()){
     if(!clip||clip->kind!=MediaClipKind::Audio||!clip->asset_id)continue;
@@ -44,7 +45,6 @@ public:
   for(const auto& item:active_){
    if(desired.find(item.first)==desired.end())sink.stop(item.first);
   }
-  bool ok=true;
   std::unordered_map<std::uint64_t,MediaAudioCommand> next_active;
   for(const auto& item:desired){
    auto found=active_.find(item.first);
@@ -55,8 +55,9 @@ public:
     next_active.emplace(item.first,item.second);
    }else{
     const auto elapsed=timeline_position>=last_timeline_position_ms_?timeline_position-last_timeline_position_ms_:0;
-    const auto expected=found->second.source_position_ms+elapsed;
-    if((discontinuity||expected!=item.second.source_position_ms||
+    std::uint64_t expected=0U;
+    const bool expected_valid=add_checked(found->second.source_position_ms,elapsed,expected);
+    if((discontinuity||!expected_valid||expected!=item.second.source_position_ms||
         sink.behind(item.first,item.second.source_position_ms))&&!sink.seek(item.first,item.second.source_position_ms)){
      // A failed seek may have destroyed the voice. Restart at the next playhead update.
      sink.stop(item.first);ok=false;
