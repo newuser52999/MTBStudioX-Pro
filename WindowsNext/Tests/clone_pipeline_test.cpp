@@ -2,6 +2,7 @@
 #include <chrono>
 #include <filesystem>
 #include <string>
+#include <fstream>
 
 using namespace mtb::clone;
 int main() {
@@ -22,6 +23,14 @@ int main() {
     const auto rejected = ClonePipeline(CloneFolderLayout(root)).run(
         {{"../escape.obj", 4U, true, false}}, reader);
     if (rejected.error != PipelineError::ImportRejected) return 4;
+    const auto input_root = root / "input";
+    std::filesystem::create_directories(input_root / "models", ec);
+    if (ec) return 5;
+    { std::ofstream out(input_root / "models/from_disk.obj", std::ios::binary); out << "disk"; }
+    const auto disk_result = ClonePipeline(CloneFolderLayout(root / "disk_project"))
+        .run_from_directory(input_root);
+    if (!disk_result || disk_result.staged_files != 1U ||
+        disk_result.published_files != 1U) return 6;
     std::filesystem::remove_all(root, ec);
     return ec ? 5 : 0;
 }
