@@ -152,11 +152,12 @@ public:
             return std::nullopt;
         }
 
-        next_subscription_id_ = saturating_add(next_subscription_id_, 1U);
-        if (next_subscription_id_ == 0U) {
-            next_subscription_id_ = 1U;
+        // Never recycle a subscription identity within this dispatcher.
+        // Exhaustion must reject new subscriptions instead of aliasing an ID.
+        if (next_subscription_id_ == (std::numeric_limits<EventSubscriptionId>::max)()) {
+            return std::nullopt;
         }
-        const EventSubscriptionId id = next_subscription_id_;
+        const EventSubscriptionId id = ++next_subscription_id_;
 
         auto entry = std::make_shared<SubscriptionEntry>();
         entry->id = id;
@@ -445,7 +446,7 @@ public:
         by_id_.clear();
         by_event_.clear();
         deferred_events_.clear();
-        next_subscription_id_ = 0U;
+        // Keep issued identities retired even across reset().
         total_events_published_ = 0U;
         total_events_deferred_ = 0U;
         total_deliveries_ = 0U;
