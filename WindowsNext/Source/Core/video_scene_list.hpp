@@ -114,6 +114,38 @@ public:
         return false;
     }
 
+    bool trim_source(std::uint64_t id, std::uint64_t source_start_ms,
+                     std::uint64_t source_end_ms)
+    {
+        if (source_start_ms >= source_end_ms ||
+            source_end_ms > max_duration_ms) return false;
+        for (auto it = scenes_.begin(); it != scenes_.end(); ++it) {
+            if (it->id != id) continue;
+            auto candidate = *it;
+            candidate.source_start_ms = source_start_ms;
+            candidate.source_end_ms = source_end_ms;
+            if (!valid(candidate)) return false;
+            *it = std::move(candidate);
+            return true;
+        }
+        return false;
+    }
+
+    bool duplicate(std::uint64_t source_id, std::uint64_t new_id,
+                   std::uint64_t timeline_start_ms)
+    {
+        if (!new_id || find(new_id) || scenes_.size() >= max_scenes)
+            return false;
+        const auto* original = find(source_id);
+        if (!original) return false;
+        auto copy = *original;
+        copy.id = new_id;
+        copy.timeline_start_ms = timeline_start_ms;
+        if (!valid(copy)) return false;
+        insert_ordered(std::move(copy));
+        return true;
+    }
+
     bool set_thumbnail(std::uint64_t id, const std::string& relative_path)
     {
         if (!safe_thumbnail_path(relative_path)) return false;
