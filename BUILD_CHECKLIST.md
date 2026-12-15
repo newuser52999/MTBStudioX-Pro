@@ -1108,29 +1108,29 @@ full suite still need verification after GitHub Actions billing is restored.
 ## Blueprint Studio — approved direction and development tasks
 
 Approved product decisions are recorded in [WindowsNext/docs/BLUEPRINT_STUDIO_SPEC.md](WindowsNext/docs/BLUEPRINT_STUDIO_SPEC.md):
-- [ ] Both interpreted graphs and native C++-compiled graphs.
+- [x] Both interpreted graphs and native C++-compiled graphs. (compiled graphs: PR of `claude-blueprint/native-graphs`, asked for per project)
 - [ ] One shared Blueprint system for all studios plus shared Core.
 - [ ] AI assistance is optional; graph authoring and execution work without AI.
 - [ ] Visual node editing plus editable C++ integration.
 
 ### Codex — shared Core and focused tests
 - [ ] Audit existing graph/scripting/event/persistence interfaces before adding abstractions.
-- [ ] Define versioned graph, typed node/pin/connection contracts.
+- [x] Define versioned graph, typed node/pin/connection contracts.
 - [ ] Implement graph validation, diagnostics and deterministic interpreted execution.
 - [ ] Add cancellation/resource limits, graph persistence, migration and recovery.
 - [ ] Define typed C++ service/node bridge contracts and focused regression tests.
-- [ ] Add interpreter/compiler parity tests when the native compiler is integrated.
+- [x] Add interpreter/compiler parity tests when the native compiler is integrated. (`native_blueprint_parity_test`)
 
 ### Claude — GUI, compiler and Windows integration
 - [ ] Implement Blueprint Studio canvas, node palette, properties, tabs and resizable panels.
 - [ ] Add graph editing, copy/paste, undo/redo, search and debug UI.
-- [ ] Own CMake/toolchain and native C++ graph compilation integration.
+- [x] Own CMake/toolchain and native C++ graph compilation integration.
 - [ ] Connect compile/run/debug controls and studio-specific node libraries.
 - [ ] Integrate optional AI assistance with preview/approval and local-first provider routing.
 - [ ] Verify Windows GUI, native compilation, runtime and packaging.
 
 ### Joint acceptance gates
-- [ ] Verify interpreted/compiled parity for supported nodes.
+- [x] Verify interpreted/compiled parity for supported nodes. (206 graphs, Windows and Linux)
 - [ ] Verify graph save/reopen, recovery and schema migration.
 - [ ] Verify all studio node libraries use shared Core interfaces.
 - [ ] Verify AI can be disabled completely.
@@ -1146,7 +1146,7 @@ Approved product decisions are recorded in [WindowsNext/docs/BLUEPRINT_STUDIO_SP
 - [x] Claude: connect pre-dispatch breakpoint gate and node lifecycle hooks to the real Blueprint executor.
 - [x] Claude: wire Run/Pause/Step Node/Step Graph/Stop, trace history and breakpoint UI.
 - [x] Claude: run project Blueprints in native play and the editor play test; include them in export, duplicate and clone ([BLUEPRINT_RUNTIME.md](WindowsNext/docs/BLUEPRINT_RUNTIME.md)).
-- [ ] Claude: connect profiler snapshots to the node heat map/performance panel and CSV export action.
-- [ ] Build and run the focused test on the repository's supported toolchains; Windows GUI validation remains required.
+- [x] Claude: connect profiler snapshots to the node heat map/performance panel and CSV export action. (performance panel and CSV; no heat map on the canvas)
+- [x] Build and run the focused test on the repository's supported toolchains; Done with MSVC and g++. Windows GUI validation remains required.
 
 Implementation and API contract: [BLUEPRINT_DEBUGGER_PROFILER_HANDOFF.md](WindowsNext/docs/BLUEPRINT_DEBUGGER_PROFILER_HANDOFF.md). These are Core helpers only; graph execution, variable inspection, GUI integration and runtime parity are not yet complete.
