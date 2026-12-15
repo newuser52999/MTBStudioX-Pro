@@ -18,10 +18,12 @@ int main(){
  const auto bytes=wav();{std::ofstream f(layout.source_data()/"voice.wav",std::ios::binary);f.write(reinterpret_cast<const char*>(bytes.data()),static_cast<std::streamsize>(bytes.size()));if(!f)return 2;}
  {std::ofstream f(layout.source_data()/"bad.mp3",std::ios::binary);f<<"not audio";}
  mtb::sim_make::HybridProjectSession session;mtb::sim_make::ProjectSetup setup;setup.project_name="Clone audio";if(!session.create(setup))return 3;
- std::uint64_t id=0;if(!CloneAudioAssetImporter::register_audio(session,layout,"Voice","voice.wav",1024,id)||id!=1)return 4;
+ std::uint64_t id=0;std::vector<mtb::audio::WaveformPeak> waveform;if(!CloneAudioAssetImporter::register_audio(session,layout,"Voice","voice.wav",1024,id,&waveform,4U)||id!=1)return 4;
+ if(waveform.size()!=4U||waveform[0].maximum<=0.0f||waveform[0].minimum>=0.0f||waveform[0].rms<=0.0f)return 12;
  const auto* asset=session.assets().find(id);if(!asset||asset->kind!=mtb::sim_make::AssetKind::Audio||asset->state!=mtb::sim_make::AssetState::Imported||asset->content_hash.empty())return 5;
  std::uint64_t rejected=99;if(CloneAudioAssetImporter::register_audio(session,layout,"Duplicate","voice.wav",1024,rejected)||rejected!=0)return 6;
  if(CloneAudioAssetImporter::register_audio(session,layout,"Bad","bad.mp3",1024,rejected))return 7;
+ std::vector<mtb::audio::WaveformPeak> invalid_waveform(1U);if(CloneAudioAssetImporter::register_audio(session,layout,"No waveform","voice.wav",1024,rejected,&invalid_waveform,0U)||!invalid_waveform.empty())return 13;
  if(CloneAudioAssetImporter::register_audio(session,layout,"Escape","../voice.wav",1024,rejected))return 8;
  if(CloneAudioAssetImporter::register_audio(session,layout,"Too large","voice.wav",1,rejected))return 9;
  if(session.assets().records().size()!=1U)return 10;
