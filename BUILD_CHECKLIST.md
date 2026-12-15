@@ -513,3 +513,16 @@ Approved product decisions are recorded in [WindowsNext/docs/BLUEPRINT_STUDIO_SP
 - [ ] Verify AI can be disabled completely.
 - [ ] Run focused tests, full regression, Windows x64 build and manual GUI checks.
 - [ ] Record commits and test evidence before marking tasks complete.
+
+
+## Blueprint debugger and profiler — Core implementation added
+
+- [x] Add bounded debugger event history, graph/node breakpoints, run/pause/step/stop state and execution hooks in `blueprint_debugger.hpp`.
+- [x] Add thread-safe per-node timing, calls/failures, min/max/mean/EMA, slow-node summaries and CSV export in `blueprint_profiler.hpp`.
+- [x] Add focused regression source and register `blueprint_debugger_profiler_test` in the full CTest suite.
+- [ ] Claude: connect pre-dispatch breakpoint gate and node lifecycle hooks to the real Blueprint executor.
+- [ ] Claude: wire Run/Pause/Step Node/Step Graph/Stop, trace history and breakpoint UI.
+- [ ] Claude: connect profiler snapshots to the node heat map/performance panel and CSV export action.
+- [ ] Build and run the focused test on the repository's supported toolchains; Windows GUI validation remains required.
+
+Implementation and API contract: [BLUEPRINT_DEBUGGER_PROFILER_HANDOFF.md](WindowsNext/docs/BLUEPRINT_DEBUGGER_PROFILER_HANDOFF.md). These are Core helpers only; graph execution, variable inspection, GUI integration and runtime parity are not yet complete.
