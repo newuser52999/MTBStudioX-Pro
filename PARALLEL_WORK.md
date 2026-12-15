@@ -205,3 +205,14 @@ This is UI-independent geometry for the AppShell renderer, not a rendered GUI. T
 **Claude handoff required:** register `video_scene_timeline_layout_test` and `video_scene_timeline_editor_test` in `WindowsNext/CMakeLists.txt`; compile and run both plus the Windows x64 app. Codex has not compiled or executed these tests.
 
 Commits: `2faa1d43174a23dbebf7e6b4ce04b2e5036798c3`, `241a80020a01697261078570d2819274e42a2ba3`.
+
+
+## Clone Mode scene preview transport handoff — 2026-12-15
+
+Codex added `WindowsNext/Source/Core/video_scene_preview_controller.hpp` and `WindowsNext/Tests/video_scene_preview_controller_test.cpp`, and exposed a preview-controller factory from `HybridProjectSession`.
+
+The controller selects scenes, seeks within the selected source in/out range, seeks by normalized fraction, navigates previous/next scene, and emits a decoder-neutral request containing scene ID, source video asset ID and source timestamp. It never mutates persisted scene in/out or timeline values. If the selected scene is removed externally, the next request safely clears the stale selection. The AppShell video backend still owns decoder opening, frame presentation and rendering.
+
+**Claude handoff required:** register `video_scene_preview_controller_test` in `WindowsNext/CMakeLists.txt`; compile/run it with the timeline editor/layout tests. AppShell should consume preview requests, resolve the source asset through `HybridProjectSession::resolve_video_source`, and forward the asset path and timestamp to its existing MP4 preview backend. The visible preview panel, thumbnail strip, property controls and autosave remain AppShell work. Codex has not compiled or executed the new test.
+
+Commit: `b726f43784d5f0d08c333a4814d4d92d05c0dd89`, `c6d9694cfa8fd01e1f0cf16ba5d4e6ecf7d17a71`, `f2a599f988d64091c7f0e046def40a8cc32cd31e`.
