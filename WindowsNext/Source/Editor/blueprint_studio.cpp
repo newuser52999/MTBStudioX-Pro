@@ -230,7 +230,7 @@ void BlueprintCanvas::paintEvent(QPaintEvent*)
    p.drawPath(wire_from_.output?bezier(s,wire_end_):bezier(wire_end_,s));}
  }
  // Nodes
- QFont small=font();small.setPointSizeF(8.5);
+ QFont pin_font=font();pin_font.setPointSizeF(8.5);
  for(const auto& n:doc_.nodes){
   const auto* i=info(n.type_id);const QRectF r=node_rect(n);
   QColor outline(60,70,120);double width_pen=1.2;
@@ -243,7 +243,7 @@ void BlueprintCanvas::paintEvent(QPaintEvent*)
   p.setPen(Qt::white);p.setFont(font());
   p.drawText(QRectF(r.left()+10,r.top(),r.width()-30,header_h),Qt::AlignVCenter,i?tr(i->name):tr("Unknown %1").arg(n.type_id));
   if(layout_.breakpoints.count(n.id)){p.setBrush(QColor(239,68,68));p.setPen(Qt::white);p.drawEllipse(QPointF(r.right()-12,r.top()+header_h/2),5,5);}
-  p.setFont(small);
+  p.setFont(pin_font);
   for(const auto& pin:n.pins){
    const QPointF at=pin_pos(n,pin.id);const bool input=pin.direction==PinDirection::Input;
    p.setPen(QPen(pin_colour(pin.type),1.5));p.setBrush(pin.type==PinType::Execution?pin_colour(pin.type):QColor(20,24,48));
