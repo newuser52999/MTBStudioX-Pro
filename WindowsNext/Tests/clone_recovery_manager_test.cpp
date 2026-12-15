@@ -13,7 +13,7 @@ int main(){
  {std::ofstream f(seq/"frames.txt");f<<"MTB_FRAME_SEQUENCE 1\nFPS 2\nCOUNT 2\n0 0/2\n1 1/2\n";if(!f)return 3;}
  const auto vfr=layout.working_data()/"Frames"/"vfr";std::filesystem::create_directories(vfr,ec);if(ec)return 16;
  if(!make_jpeg(vfr/"frame_00000000.jpg")||!make_jpeg(vfr/"frame_00000001.jpg"))return 17;
- {std::ofstream f(vfr/"frames.txt");f<<"MTB_FRAME_SEQUENCE 2\\nFPS 2\\nCOUNT 2\\n0 0\\n1 500\\n";}
+ {std::ofstream f(vfr/"frames.txt");f<<"MTB_FRAME_SEQUENCE 2\nFPS 2\nCOUNT 2\n0 0\n1 500\n";}
  const auto broken=layout.working_data()/"Frames"/"broken";std::filesystem::create_directories(broken,ec);if(ec)return 4;
  {std::ofstream f(broken/"frames.txt");f<<"MTB_FRAME_SEQUENCE 1\nFPS 2\nCOUNT 2\n0 0/2\n1 1/2\n";}
  if(!make_jpeg(broken/"frame_00000000.jpg"))return 5;
