@@ -12,26 +12,28 @@ int main()
     BlueprintRuntimeExecutor executor(registry, hooks, options);
 
     executor.pause(42U, 7U);
-    const DebugSnapshot paused = hooks.debug_snapshot(42U);
+    const DebuggerSnapshot paused = hooks.debugger().snapshot();
     if (paused.graph_id != 42U ||
         paused.current_node != 7U ||
-        paused.mode != DebugRunMode::Paused ||
-        !paused.pause_all_nodes) {
+        paused.mode != DebugRunMode::Paused) {
         return 1;
     }
 
     executor.resume(42U);
-    const DebugSnapshot resumed = hooks.debug_snapshot(42U);
+    const DebuggerSnapshot resumed = hooks.debugger().snapshot();
     if (resumed.graph_id != 42U ||
-        resumed.mode != DebugRunMode::Running ||
-        resumed.pause_all_nodes) {
+        resumed.mode != DebugRunMode::Running) {
         return 2;
     }
 
     executor.stop(42U);
-    const DebugSnapshot stopped = hooks.debug_snapshot(42U);
-    if (stopped.mode != DebugRunMode::Stopped ||
-        !stopped.pause_all_nodes) {
+    const DebuggerSnapshot stopped = hooks.debugger().snapshot();
+    const auto events = hooks.debugger().events_for_graph(42U);
+    if (stopped.graph_id != 42U ||
+        stopped.mode != DebugRunMode::Paused ||
+        stopped.current_node != 0U ||
+        events.empty() ||
+        events.back().kind != DebugEventKind::GraphStopped) {
         return 3;
     }
 
