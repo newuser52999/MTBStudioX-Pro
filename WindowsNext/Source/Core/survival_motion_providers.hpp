@@ -14,7 +14,7 @@ class MotionProviders {
  static bool valid(PhysicsProvider p){return static_cast<unsigned>(p)<5;}
 public:
  MotionProviders(){solvers_[0]=advance_with_collision;}
- bool add(PhysicsProvider p,Solver solver){if(!valid(p)||p==PhysicsProvider::SceneFallback||!solver||p==selected_)return false;solvers_[static_cast<unsigned>(p)]=std::move(solver);return true;}
+ bool add(PhysicsProvider p,Solver solver){\n  if(!valid(p)||p==PhysicsProvider::SceneFallback||!solver||p==selected_)return false;\n  auto& slot=solvers_[static_cast<unsigned>(p)];\n  if(slot)return false; // Provider registration is single-assignment; use an explicit replacement API if ever required.\n  slot=std::move(solver);\n  return true;\n }
  bool select(PhysicsProvider p){if(!valid(p)||!solvers_[static_cast<unsigned>(p)])return false;selected_=p;return true;}
  PhysicsProvider selected()const{return selected_;}
  bool advance(const ControlPolicy& c,const CameraPolicy& camera,const ControlInput& input,double dt,CharacterPose& pose,double w,double h,const std::vector<mtb::scene2d::Bounds>& solids)const{
