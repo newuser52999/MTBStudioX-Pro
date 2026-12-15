@@ -2,6 +2,7 @@
 #include "editor_views.hpp"
 #include "play_test.hpp"
 #include "blueprint_studio.hpp"
+#include "blueprint_files.hpp"
 #include "prompt_interpreter.hpp"
 #include "glb_mesh.hpp"
 #include "zip_writer.hpp"
@@ -599,6 +600,13 @@ public:
   native_->stop_native();views_->setCurrentWidget(view_);
   return true;
  }
+ // The project folder whose Blueprints the play test runs, with the newest edits written.
+ std::filesystem::path blueprint_run_folder(){
+  if(doc_->path().isEmpty())return {};
+  Q_EMIT doc_->flush_requested();
+  upgrade_blueprint_values(doc_->folder());
+  return to_path(doc_->folder());
+ }
  bool set_playing(bool on){
   if(!on){
    play_->stop();views_->setCurrentWidget(dx12_->isChecked()?static_cast<QWidget*>(native_):view_);
@@ -607,7 +615,7 @@ public:
   }
   if(dx12_->isChecked()){const QSignalBlocker b(dx12_);dx12_->setChecked(false);set_native(false);}
   QString why;
-  if(!play_->start(doc_->session().stage_objects(),doc_->session().stage_checkpoints(),why)){
+  if(!play_->start(doc_->session().stage_objects(),doc_->session().stage_checkpoints(),why,blueprint_run_folder())){
    Q_EMIT doc_->message(why);
    return false;
   }
@@ -1308,7 +1316,7 @@ public:
 
 // ======================================================= Clone Mode
 class CloneWorkspace final : public Workspace {
- QLineEdit* source_;QCheckBox* stage_;QCheckBox* character_;QCheckBox* timeline_;QCheckBox* assets_;QLabel* status_;
+ QLineEdit* source_;QCheckBox* stage_;QCheckBox* character_;QCheckBox* timeline_;QCheckBox* assets_;QCheckBox* blueprints_;QLabel* status_;
 public:
  CloneWorkspace(EditorDocument* doc,QWidget* parent):Workspace(doc,Studio::Clone,parent){
   auto* layout=new QVBoxLayout(this);
@@ -1326,7 +1334,8 @@ public:
   character_=new QCheckBox(tr("Character and motion keys"));character_->setChecked(true);
   timeline_=new QCheckBox(tr("Movie timeline and dialogue"));timeline_->setChecked(true);
   assets_=new QCheckBox(tr("Asset catalog and files"));assets_->setChecked(true);
-  for(auto* c:{stage_,character_,timeline_,assets_})layout->addWidget(c);
+  blueprints_=new QCheckBox(tr("Blueprint graphs"));blueprints_->setChecked(true);
+  for(auto* c:{stage_,character_,timeline_,assets_,blueprints_})layout->addWidget(c);
   auto* actions=new QHBoxLayout;
   actions->addWidget(button(tr("Clone into this project"),this,[this]{clone();}));
   actions->addWidget(button(tr("Duplicate this project as..."),this,[this]{
@@ -1354,7 +1363,7 @@ public:
   const QString f=source_->text().trimmed();
   if(f.isEmpty()){status_->setText(tr("Choose a source project."));return false;}
   const bool ok=doc_->apply(tr("Clone from %1").arg(QFileInfo(f).fileName()),[&]{
-   return doc_->clone_from(f,stage_->isChecked(),character_->isChecked(),timeline_->isChecked(),assets_->isChecked());
+   return doc_->clone_from(f,stage_->isChecked(),character_->isChecked(),timeline_->isChecked(),assets_->isChecked(),blueprints_->isChecked());
   });
   status_->setText(ok?tr("Cloned from %1").arg(f):doc_->last_error());
   return ok;
@@ -1367,7 +1376,7 @@ public:
   if(!sim_make::load_project_file(to_path(doc_->path()),saved)){log+="Clone: saved project unreadable\n";return false;}
   const auto before=doc_->session().stage_objects().size();
   source_->setText(doc_->path());
-  stage_->setChecked(true);character_->setChecked(false);timeline_->setChecked(false);assets_->setChecked(false);
+  stage_->setChecked(true);character_->setChecked(false);timeline_->setChecked(false);assets_->setChecked(false);blueprints_->setChecked(false);
   const bool cloned=clone()&&doc_->session().stage_objects().size()==saved.stage_objects().size();
   doc_->undo_stack()->undo();
   const bool undone=doc_->session().stage_objects().size()==before;

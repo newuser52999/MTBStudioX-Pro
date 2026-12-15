@@ -1,11 +1,12 @@
 #pragma once
 // Blueprint Studio (Stage 1): graph canvas, node palette and run/debug
-// controls over Core blueprint_executor.hpp. Graphs are saved in the project's
-// Blueprints folder with Core's graph serialization; canvas positions and node
-// values live in a side file (<graph>.mtbbp.layout.json) because the Core
-// GraphDocument has no node properties yet.
+// controls over Core blueprint_executor.hpp, with the node library the native
+// runtime uses (AppShell/blueprint_node_library.hpp). Graphs are saved in the
+// project's Blueprints folder with Core's graph serialization; node values and
+// canvas positions live in side files (see blueprint_files.hpp) because the
+// Core GraphDocument has no node properties yet.
 #include "workspaces.hpp"
-#include "../Core/blueprint_executor.hpp"
+#include "../AppShell/blueprint_node_library.hpp"
 #include <QPointF>
 #include <QWidget>
 #include <map>
@@ -19,10 +20,8 @@ struct BlueprintLayout {
  std::set<blueprint::NodeId> breakpoints;
 };
 
-// Node types offered by the editor palette (application library, Stage 1).
-namespace bp_types {
-enum : std::uint32_t { OnStart=1, OnTick, Print, Integer, Add, Multiply, Greater, Branch, Sequence, Counter, Last=Counter };
-}
+// Node types offered by the editor palette: the library shared with the runtime.
+namespace bp_types = app::blueprint_nodes;
 
 class BlueprintCanvas : public QWidget {
  Q_OBJECT
@@ -31,6 +30,9 @@ public:
  blueprint::NodeId add_node(std::uint32_t type,QPointF at);
  bool connect_pins(blueprint::NodeId from,blueprint::PinId out,blueprint::NodeId to,blueprint::PinId in);
  void remove_node(blueprint::NodeId id);
+ // A copy of the node (type, value and data wires into it) beside the original.
+ blueprint::NodeId duplicate_node(blueprint::NodeId id);
+ void select(blueprint::NodeId id){selected_=id;update();}
  void set_run_marks(blueprint::NodeId paused,blueprint::NodeId failed);
  QPointF view_centre()const;
  // Zoom and pan so every node is visible (zoom never above 100%).
@@ -39,7 +41,10 @@ public:
 Q_SIGNALS:
  void edited();                                  // graph or layout changed
  void breakpoint_toggled(blueprint::NodeId node,bool on);
+ void undo_requested();
+ void redo_requested();
 protected:
+ bool event(QEvent*)override;
  void paintEvent(QPaintEvent*)override;
  void mousePressEvent(QMouseEvent*)override;
  void mouseMoveEvent(QMouseEvent*)override;

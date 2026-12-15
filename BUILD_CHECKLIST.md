@@ -1143,8 +1143,9 @@ Approved product decisions are recorded in [WindowsNext/docs/BLUEPRINT_STUDIO_SP
 - [x] Add bounded debugger event history, graph/node breakpoints, run/pause/step/stop state and execution hooks in `blueprint_debugger.hpp`.
 - [x] Add thread-safe per-node timing, calls/failures, min/max/mean/EMA, slow-node summaries and CSV export in `blueprint_profiler.hpp`.
 - [x] Add focused regression source and register `blueprint_debugger_profiler_test` in the full CTest suite.
-- [ ] Claude: connect pre-dispatch breakpoint gate and node lifecycle hooks to the real Blueprint executor.
-- [ ] Claude: wire Run/Pause/Step Node/Step Graph/Stop, trace history and breakpoint UI.
+- [x] Claude: connect pre-dispatch breakpoint gate and node lifecycle hooks to the real Blueprint executor.
+- [x] Claude: wire Run/Pause/Step Node/Step Graph/Stop, trace history and breakpoint UI.
+- [x] Claude: run project Blueprints in native play and the editor play test; include them in export, duplicate and clone ([BLUEPRINT_RUNTIME.md](WindowsNext/docs/BLUEPRINT_RUNTIME.md)).
 - [ ] Claude: connect profiler snapshots to the node heat map/performance panel and CSV export action.
 - [ ] Build and run the focused test on the repository's supported toolchains; Windows GUI validation remains required.
 

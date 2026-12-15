@@ -890,13 +890,14 @@ endif()
 
 # Blueprint Studio shared Core regressions (Codex, 2026-12-15): debugger and
 # profiler, execution hooks, versioned graph document, graph serialization;
-# Stage 1 executor (Claude).
+# Stage 1 executor and the project runtime the native app plays (Claude).
 # Portable C++20 headers, so they build with any test configuration and run
 # in the Windows smoke workflow as well as blueprint-cxx20.yml.
 if(BUILD_TESTING)
  find_package(Threads REQUIRED)
  foreach(test_name blueprint_debugger_profiler blueprint_execution_hooks
-                   blueprint_graph_document blueprint_graph_serialization blueprint_executor)
+                   blueprint_graph_document blueprint_graph_serialization blueprint_executor
+                   blueprint_project_runtime)
   add_executable(${test_name}_test Tests/${test_name}_test.cpp)
   target_compile_features(${test_name}_test PRIVATE cxx_std_20)
   target_link_libraries(${test_name}_test PRIVATE Threads::Threads)
@@ -924,4 +925,26 @@ if(BUILD_TESTING)
  if(TARGET blueprint_profiler_tests)
   set_tests_properties(blueprint_profiler_tests PROPERTIES DISABLED ON)
  endif()
+ # Blueprint Core suites that arrive later (issue #14 reports eight whose
+ # sources are not in the repository yet) are built and run as soon as their
+ # Tests/blueprint_*_test.cpp or *_tests.cpp file is committed; no edit here is
+ # needed. Nothing is registered for a suite whose file is missing.
+ file(GLOB blueprint_suites CONFIGURE_DEPENDS Tests/blueprint_*_test.cpp Tests/blueprint_*_tests.cpp)
+ set(blueprint_targets)
+ foreach(source IN LISTS blueprint_suites)
+  get_filename_component(suite "${source}" NAME_WE)
+  if(NOT TARGET ${suite})
+   message(STATUS "Blueprint suite found: ${suite}")
+   add_executable(${suite} "${source}")
+   target_compile_features(${suite} PRIVATE cxx_std_20)
+   target_include_directories(${suite} PRIVATE Source/Core)
+   target_link_libraries(${suite} PRIVATE Threads::Threads)
+   mtb_keep_asserts(${suite})
+   add_test(NAME ${suite} COMMAND ${suite})
+   set_tests_properties(${suite} PROPERTIES TIMEOUT 60)
+  endif()
+  list(APPEND blueprint_targets ${suite})
+ endforeach()
+ # Builds every Blueprint suite, present and future (used by the CI workflows).
+ add_custom_target(mtb_blueprint_tests DEPENDS ${blueprint_targets})
 endif()

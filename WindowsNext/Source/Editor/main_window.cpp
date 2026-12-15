@@ -1,4 +1,8 @@
 #include "main_window.hpp"
+#include "blueprint_files.hpp"
+#include "blueprint_studio.hpp"
+#include "../AppShell/blueprint_project_runtime.hpp"
+#include <sstream>
 #include "project_wizard.hpp"
 #include "shell_widgets.hpp"
 #include "system_panel.hpp"
@@ -1100,12 +1104,40 @@ int MainWindow::run_self_test(const QString& folder){
   sim_make::HybridProjectSession exported;
   step("exported project loads in Core",sim_make::load_project_file(to_path(QDir(out).absoluteFilePath(doc_.name()+".mtbx")),exported)&&
    exported.stage_objects().size()==doc_.session().stage_objects().size());
+  {
+   app::blueprint_runtime::ProjectBlueprints packaged;
+   packaged.start(to_path(out));
+   step("exported Blueprints run from the package",packaged.problems().empty()&&!packaged.output().empty()&&packaged.output().back()=="SelfTest: 5");
+  }
 
   // 8. Clone input creates a second project from the first
   const auto objects=doc_.session().stage_objects().size();
   doc_.close();
   NewProjectSpec clone=spec;clone.name="SelfTest Clone";clone.mode=CreationMode::Manual;clone.input=InputSource::Clone;clone.input_path=file;
   step("clone project",doc_.create(clone)&&doc_.session().stage_objects().size()==objects&&doc_.session().assets().records().size()>0);
+  {
+   // Two projects with a graph of the same name: an edit made after switching
+   // must stay in the open project. Blueprint Studio still has the first
+   // project's "SelfTest" graph on screen when the clone opens.
+   const QString first=blueprint_folder(QFileInfo(file).absolutePath())+"/SelfTest.mtbbp",second=blueprint_folder(doc_.folder())+"/SelfTest.mtbbp",
+    main_graph=blueprint_folder(doc_.folder())+"/Main.mtbbp";
+   step("cloned project has the Blueprints",QFileInfo::exists(second)&&QFileInfo::exists(second+".values"));
+   auto read=[](const QString& path){QFile f(path);return f.open(QIODevice::ReadOnly)?f.readAll():QByteArray();};
+   const QByteArray before_first=read(first);
+   // Make the second project's graph clearly different: no nodes.
+   blueprint::GraphDocument empty_graph;empty_graph.id=1;
+   {std::ostringstream text;(void)blueprint::save_graph_document(text,empty_graph);QFile f(second);f.open(QIODevice::WriteOnly|QIODevice::Truncate);f.write(text.str().c_str());}
+   for(auto* w:workspaces_)if(w)w->mark_stale();
+   select_studio(int(Studio::World));select_studio(int(Studio::Blueprint));QApplication::processEvents();
+   auto* canvas=workspaces_[int(Studio::Blueprint)]->findChild<BlueprintCanvas*>();
+   if(canvas)canvas->add_node(bp_types::OnTick,{0,0});
+   doc_.save();   // writes the waiting Blueprint edit
+   // The edit is in the open project's own first graph, and nowhere else.
+   auto nodes_in=[&](const QString& path){blueprint::GraphDocument g;std::istringstream in(read(path).toStdString());
+    return blueprint::load_graph_document(in,g)?int(g.nodes.size()):-1;};
+   step(QStringLiteral("switching projects keeps their Blueprints apart (Main %1, SelfTest %2 nodes)").arg(nodes_in(main_graph)).arg(nodes_in(second)),
+    canvas&&nodes_in(main_graph)==1&&nodes_in(second)==0&&read(first)==before_first&&!before_first.isEmpty());
+  }
   // 9. Planned frameworks are refused, not faked
   NewProjectSpec racing=spec;racing.name="Racing";racing.framework=Framework::Racing;
   step("planned framework refused",!doc_.create(racing));

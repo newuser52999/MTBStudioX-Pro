@@ -20,6 +20,7 @@ add_executable(mtbstudiox_editor
  system_panel.cpp system_panel.hpp
  play_test.cpp play_test.hpp
  blueprint_studio.cpp blueprint_studio.hpp
+ blueprint_files.cpp blueprint_files.hpp
  ../Core/audio_optional_codec_decoder.cpp
  prompt_interpreter.hpp build_stamp.hpp
  resources/editor.qrc)
