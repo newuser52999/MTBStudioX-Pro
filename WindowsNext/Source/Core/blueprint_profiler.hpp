@@ -25,7 +25,17 @@ public:
  static constexpr double default_ema_alpha=0.20;
  explicit BlueprintProfiler(double alpha=default_ema_alpha):alpha_(std::isfinite(alpha)?std::max(0.01,std::min(1.0,alpha)):default_ema_alpha){}
  BlueprintProfiler(const BlueprintProfiler&)=delete;BlueprintProfiler& operator=(const BlueprintProfiler&)=delete;
- bool record(GraphId g,NodeId n,double ms,bool failed=false){if(!g||!n||!std::isfinite(ms)||ms<0)return false;std::lock_guard<std::mutex> l(mutex_);auto& p=profiles_[Key{g,n}];if(!p.calls){p.graph_id=g;p.node_id=n;p.min_ms=p.max_ms=p.mean_ms=p.ema_ms=ms;}else{p.min_ms=std::min(p.min_ms,ms);p.max_ms=std::max(p.max_ms,ms);p.mean_ms+=(ms-p.mean_ms)/static_cast<double>(p.calls+1U);p.ema_ms=alpha_*ms+(1.0-alpha_)*p.ema_ms;}++p.calls;if(failed)++p.failures;p.last_ms=ms;p.total_ms+=ms;return std::isfinite(p.total_ms);}
+ bool record(GraphId g,NodeId n,double ms,bool failed=false){
+  if(!g||!n||!std::isfinite(ms)||ms<0)return false;
+  try{
+   std::lock_guard<std::mutex> l(mutex_);
+   auto& p=profiles_[Key{g,n}];
+   if(p.calls==UINT64_MAX||!std::isfinite(p.total_ms+ms))return false;
+   if(!p.calls){p.graph_id=g;p.node_id=n;p.min_ms=p.max_ms=p.mean_ms=p.ema_ms=ms;}
+   else{p.min_ms=std::min(p.min_ms,ms);p.max_ms=std::max(p.max_ms,ms);p.mean_ms+=(ms-p.mean_ms)/static_cast<double>(p.calls+1U);p.ema_ms=alpha_*ms+(1.0-alpha_)*p.ema_ms;}
+   ++p.calls;if(failed)++p.failures;p.last_ms=ms;p.total_ms+=ms;return true;
+  }catch(...){return false;}
+ }
  class Scope final {
  public:
   Scope(BlueprintProfiler& p,GraphId g,NodeId n)noexcept:owner_(&p),graph_(g),node_(n),start_(Clock::now()){}
