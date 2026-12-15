@@ -1,0 +1,31 @@
+#include "../Source/Core/blueprint_debugger.hpp"
+#include "../Source/Core/blueprint_profiler.hpp"
+#include <chrono>
+#include <limits>
+#include <sstream>
+#include <thread>
+int main(){using namespace mtb::blueprint;
+ BlueprintDebugger dbg(3U);
+ if(!dbg.add_breakpoint(1,10)||dbg.add_breakpoint(1,10)||dbg.add_breakpoint(0,10)||!dbg.has_breakpoint(1,10))return 1;
+ if(!dbg.should_break_before(1,10)||dbg.should_break_before(1,11))return 2;
+ dbg.on_node_started(1,10,100,7);auto state=dbg.snapshot();
+ if(state.mode!=DebugRunMode::Paused||state.current_node!=10||state.retained_events!=2)return 3;
+ if(!dbg.remove_breakpoint(1,10)||dbg.has_breakpoint(1,10))return 4;
+ dbg.step_node(1);dbg.on_node_started(1,11);dbg.on_node_finished(1,11);
+ if(dbg.snapshot().mode!=DebugRunMode::Paused)return 5;
+ dbg.mark_resumed(1);dbg.on_node_finished(1,12,true);state=dbg.snapshot();
+ if(state.mode!=DebugRunMode::Running||state.retained_events!=3||!state.dropped_events)return 6;
+ auto events=dbg.events_for(1);
+ if(events.size()!=3||events[0].sequence>=events[1].sequence||events[2].kind!=DebugEventKind::NodeFailed||!events[2].has_error)return 7;
+ dbg.pause(2,20);if(!dbg.should_break_before(2,99)||dbg.should_break_before(1,99))return 8;
+ BlueprintProfiler profiler(0.5);
+ if(!profiler.record(1,10,2)||!profiler.record(1,10,4,true)||profiler.record(1,10,std::numeric_limits<double>::quiet_NaN())||profiler.record(0,10,1)||profiler.record(1,0,1)||profiler.record(1,11,-1))return 9;
+ NodeProfile p;if(!profiler.find(1,10,p)||p.calls!=2||p.failures!=1||p.total_ms!=6||p.min_ms!=2||p.max_ms!=4||p.mean_ms!=3||p.ema_ms!=3||p.failure_rate_percent()!=50)return 10;
+ bool failed=false;{auto scope=profiler.measure(1,12,failed);std::this_thread::sleep_for(std::chrono::milliseconds(1));failed=true;}
+ if(!profiler.find(1,12,p)||p.calls!=1||p.failures!=1)return 11;
+ auto summary=profiler.summary(1);if(summary.node_count!=2||summary.total_calls!=3||summary.total_failures!=2||summary.slowest_node.node_id!=10)return 12;
+ auto sorted=profiler.snapshot(1);if(sorted.size()!=2||sorted.front().node_id!=10)return 13;
+ std::ostringstream csv;if(!profiler.export_csv(csv,1)||csv.str().find("graph_id,node_id,calls")!=0||csv.str().find("1,10,2,1")==std::string::npos)return 14;
+ profiler.reset(1);if(!profiler.snapshot(1).empty()||profiler.snapshot().empty())return 15;
+ profiler.reset();if(!profiler.snapshot().empty())return 16;
+ return 0;}
