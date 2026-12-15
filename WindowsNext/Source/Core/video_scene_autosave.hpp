@@ -104,12 +104,12 @@ public:
         std::ostringstream scene_data;
         if (!save_video_scenes(scene_data, scenes)) return false;
         std::ostringstream encoded;
-        encoded << "MTBVIDEO_RECOVERY 1\\n"
+        encoded << "MTBVIDEO_RECOVERY 1\n"
                 << workspace.selected_scene_id << ' '
                 << workspace.timeline_scroll_ms << ' '
                 << workspace.preview_position_ms << ' '
-                << workspace.timeline_zoom << '\\n'
-                << std::quoted(scene_data.str()) << '\\n';
+                << workspace.timeline_zoom << '\n'
+                << std::quoted(scene_data.str()) << '\n';
         if (!encoded) return false;
         const auto data = encoded.str();
         if (data.size() > max_snapshot_bytes) return false;
@@ -254,14 +254,15 @@ inline bool poll_video_scene_autosave(
     VideoSceneTimelineEditor& editor,
     VideoSceneAutosaveDebouncer& debounce,
     const VideoSceneRecoveryStore& recovery,
-    VideoSceneAutosaveDebouncer::TimePoint now)
+    VideoSceneAutosaveDebouncer::TimePoint now,
+    const VideoSceneWorkspaceState& workspace = {})
 {
     if (!editor.is_dirty()) {
         debounce.saved();
         return false;
     }
     if (!debounce.due(now)) return false;
-    if (!recovery.save(editor.scenes())) return false;
+    if (!recovery.save(editor.scenes(), workspace)) return false;
     editor.mark_saved();
     debounce.saved();
     return true;
