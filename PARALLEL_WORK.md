@@ -146,3 +146,14 @@ Codex integrated the editable video scene list into the shared project session a
 **Claude handoff required:** add/confirm CMake registration for `video_scene_persistence_test` and update the existing `hybrid_project_persistence_test` target (source changed). Run focused tests and Windows x64 smoke build. Codex has not compiled or executed these changes. The serializer stores thumbnail paths; reopening and validating actual thumbnail files against the project root, automatic thumbnail regeneration, and Clone Mode GUI wiring remain outstanding.
 
 Commits: `739e38492c1a5361c55ae00514f06b5f1f9060f2`, `3c3c8aa0d513257674a066155570aa11b8169db1`, `2ce95887c52cd6c9a1fc19e5906f24534a6000c3`.
+
+
+## Clone Mode thumbnail recovery validation — 2026-12-15
+
+Codex added `WindowsVideoSceneThumbnailStore::validate_thumbnails(VideoSceneList&)` in `WindowsNext/Source/Core/windows_video_scene_thumbnail_store.hpp`. It checks each persisted project-relative thumbnail reference on reopen: canonicalizes the path and verifies it remains under the project root, requires a regular file, opens it through WIC, confirms PNG container format and checks decoded frame dimensions against the configured thumbnail bound. Missing, invalid, out-of-root, non-PNG or oversized thumbnails have only their stale thumbnail reference cleared; scene IDs, source asset references, source timestamps, names and timeline positions remain unchanged. The method returns counts for valid, missing, invalid and cleared references.
+
+Extended the existing Windows `image_wic_test` to cover a valid PNG, missing file, corrupt/non-PNG file and stale-reference cleanup. CMake ownership remains with Claude; the existing WIC test target is reused.
+
+**Claude handoff required:** run `image_wic_test` on Windows and confirm the new WIC decoder validation compiles and passes. The project-loading caller still needs to invoke `validate_thumbnails` after restoring a session and before presenting the Clone Mode scene list. Thumbnail regeneration from the original source video is not implemented by this change. Codex has not compiled or executed the Windows test.
+
+Commits: `03fc9d18190e5f7e7df2765184f13bec8d8f9df6`, `f08c5a4c644ddc9b5a38497361dd55d32ecfebc3`.
