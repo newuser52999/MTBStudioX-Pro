@@ -168,3 +168,16 @@ Codex added `AssetKind::Video` (appended to preserve existing enum values) and u
 **Claude handoff required:** register `video_source_asset_resolver_test` in `WindowsNext/CMakeLists.txt` and run it in the Windows x64 suite. Confirm project persistence round-trip for the new Video enum value (the deserializer bound was updated). The reconnect flow is explicit; automatic media search by content hash is not implemented because this module does not calculate or verify hashes. Scene-to-video asset existence validation and UI reconnect prompts remain follow-up wiring. Codex has not compiled or executed these changes.
 
 Commits: `5deffad2ee02dbb008ecaee5facdccc724931894`, `c57a498236dc6b57cfef81f75475169b19df2ef8`, `a12df2dfe28f8345a5fb26df1218f33db8226db8`, `a226e51a282dac27970d48f47f346faf91f40b76`, `ae5a0d393b06a224dd3d2c4aee067281506feb8a`, `13bfd2163112ef56f46eac2eccbfb948bba5724d`.
+
+
+## Clone Mode scene-to-video validation handoff — 2026-12-15
+
+Codex added `WindowsNext/Source/Core/video_scene_asset_binding.hpp` and `WindowsNext/Tests/video_scene_asset_binding_test.cpp`. The validator checks each scene's source asset exists, is the dedicated Video kind, is in Imported state, resolves to an existing file within the project root, and has a readable nonzero source duration supplied by the media backend. It rejects scenes whose source end timestamp exceeds that duration. It reports per-scene issues without mutating scene metadata or guessing a duration.
+
+The source resolver now explicitly refuses Pending/Failed video assets for both resolve and reconnect operations (`AssetNotImported` status). `HybridProjectSession` exposes a templated validation entry point so the real video decoder can provide duration without coupling the core to a particular codec library.
+
+The focused test covers valid binding, out-of-duration scene, missing file, pending import, wrong asset kind, and unavailable duration.
+
+**Claude handoff required:** register `video_scene_asset_binding_test` in `WindowsNext/CMakeLists.txt` and run it. Connect the duration callback to the actual media metadata/decoder service; this change deliberately does not pretend to read MP4 duration itself. The resolver and validator changes have not been compiled or executed by Codex. UI error display and thumbnail regeneration after reconnection remain outstanding.
+
+Commits: `7aa4f6445e4d5ea42e8acf4cdd4291db7e6021a3`, `5803cdd04b7b70348ee441ad15f7802fb2a26214`, `2b0cd1a649ae4b51fe47944446332e0f079229fd`, `0cfb12c2ee92eb8bbff4742f885b4ac88d152fde`, `831733bf96c222b8a16da19d78b6ff795e768c91`.
