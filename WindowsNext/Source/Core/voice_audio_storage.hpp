@@ -141,6 +141,7 @@ public:
             std::uint32_t byte_rate = 0U;
 
             bool format_found = false;
+            std::shared_ptr<VoiceAudioBuffer> audio;
 
             while (remaining >= 8U) {
                 std::array<char, 4> tag{};
@@ -200,7 +201,7 @@ public:
                     format_found = true;
                 }
                 else if (name == "data") {
-                    if (!format_found ||
+                    if (!format_found || audio ||
                         size == 0U ||
                         size % alignment != 0U) {
                         return {InvalidHeader, nullptr};
@@ -217,7 +218,7 @@ public:
                             CapacityExceeded, nullptr};
                     }
 
-                    auto audio =
+                    audio =
                         std::make_shared<VoiceAudioBuffer>();
 
                     audio->sample_rate = rate;
@@ -272,7 +273,9 @@ public:
                         return {InvalidAudio, nullptr};
                     }
 
-                    return {None, std::move(audio)};
+                    // Validate the rest of the declared RIFF container before
+                    // returning decoded audio. A complete PCM chunk alone
+                    // does not prove the enclosing file is complete.
                 }
                 else {
                     if (!skip(input, size)) {
@@ -289,7 +292,10 @@ public:
                     static_cast<std::uint32_t>(padded);
             }
 
-            return {InvalidHeader, nullptr};
+            if (remaining != 0U || !audio) {
+                return {InvalidHeader, nullptr};
+            }
+            return {None, std::move(audio)};
         }
         catch (const std::bad_alloc&) {
             return {AllocationFailed, nullptr};
