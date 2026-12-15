@@ -19,12 +19,15 @@ class VideoSceneTimelineEditor final {
     std::uint64_t selected_scene_id_ = 0U;
     std::vector<VideoSceneList> undo_;
     std::vector<VideoSceneList> redo_;
+    std::uint64_t revision_ = 0U;
+    std::uint64_t saved_revision_ = 0U;
 
     void remember()
     {
         undo_.push_back(*scenes_);
         if (undo_.size() > history_limit) undo_.erase(undo_.begin());
         redo_.clear();
+        ++revision_;
     }
 
     void repair_selection()
@@ -45,6 +48,9 @@ public:
     bool can_undo() const noexcept { return !undo_.empty(); }
     bool can_redo() const noexcept { return !redo_.empty(); }
     std::size_t undo_depth() const noexcept { return undo_.size(); }
+    std::uint64_t revision() const noexcept { return revision_; }
+    bool is_dirty() const noexcept { return revision_ != saved_revision_; }
+    void mark_saved() noexcept { saved_revision_ = revision_; }
 
     bool select(std::uint64_t id) noexcept
     {
@@ -142,6 +148,7 @@ public:
         redo_.push_back(*scenes_);
         *scenes_ = std::move(undo_.back());
         undo_.pop_back();
+        ++revision_;
         repair_selection();
         return true;
     }
@@ -153,6 +160,7 @@ public:
         if (undo_.size() > history_limit) undo_.erase(undo_.begin());
         *scenes_ = std::move(redo_.back());
         redo_.pop_back();
+        ++revision_;
         repair_selection();
         return true;
     }
