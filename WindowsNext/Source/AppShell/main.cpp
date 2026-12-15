@@ -821,7 +821,10 @@ static LRESULT CALLBACK timeline_canvas_proc_impl(HWND w,UINT m,WPARAM a,LPARAM 
   const bool changed=a=='Z'?clone_timeline_history.undo(hybrid_project_session.media_timeline(),hybrid_project_session.assets()):clone_timeline_history.redo(hybrid_project_session.media_timeline(),hybrid_project_session.assets());
   if(changed){refresh_timeline(GetParent(w));InvalidateRect(w,nullptr,FALSE);}return 0;
  }
- if(m==WM_CAPTURECHANGED){clone_timeline_drag.cancel();return 0;}
+ if(m==WM_CAPTURECHANGED){
+  if(clone_timeline_drag.active())clone_timeline_history.record(clone_timeline_drag_before,hybrid_project_session.media_timeline().clips());
+  clone_timeline_drag_before.clear();clone_timeline_drag.cancel();return 0;
+ }
  return DefWindowProcW(w,m,a,b);
 }
 static LRESULT CALLBACK timeline_canvas_proc(HWND w,UINT m,WPARAM a,LPARAM b){return timeline_canvas_proc_impl(w,m,a,b);}
