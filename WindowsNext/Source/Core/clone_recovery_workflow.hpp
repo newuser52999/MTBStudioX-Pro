@@ -1,5 +1,6 @@
 #pragma once
 #include "clone_recovery_manager.hpp"
+#include "clone_frame_sequence_store.hpp"
 #include <algorithm>
 #include <utility>
 #include <cstddef>
@@ -42,6 +43,22 @@ public:
   RecoveryDecision decision{relative,action,found->reusable_frames};
   if(it==decisions_.end())decisions_.push_back(std::move(decision));else *it=std::move(decision);
   return true;
+ }
+ FrameStoreResult resume_frames(const std::filesystem::path& relative,
+   std::uint32_t frames_per_second,
+   const std::vector<FfmpegVideoProvider::ExtractedVideoFrame>& frames) {
+  if(!scanned_)return {FrameStoreError::InvalidInput,{},0U};
+  const auto decision=std::find_if(decisions_.begin(),decisions_.end(),
+   [&](const RecoveryDecision& item){return item.finding_path==relative&&item.action==RecoveryAction::ResumeStaging;});
+  if(decision==decisions_.end()||decision->expected_reusable_frames==0U||
+     frames.size()<decision->expected_reusable_frames)return {FrameStoreError::InvalidInput,{},0U};
+  const auto sequence_id=relative.filename().string();
+  const std::string suffix=".staging";
+  if(sequence_id.size()<=suffix.size()||sequence_id.substr(sequence_id.size()-suffix.size())!=suffix)
+   return {FrameStoreError::InvalidInput,{},0U};
+  const auto id=sequence_id.substr(0,sequence_id.size()-suffix.size());
+  if(frames.size()>10000U)return {FrameStoreError::InvalidInput,{},0U};
+  return CloneFrameSequenceStore::resume(layout_,id,frames_per_second,frames);
  }
  bool save_review_report(const std::string& filename="recovery_review.txt")const noexcept{
   if(!scanned_||filename.empty()||
