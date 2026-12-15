@@ -310,9 +310,15 @@ public:
             };
         }
 
-        const std::uint64_t effective_tick_cap = (std::min)(
-            options_.max_nodes_per_tick,
-            context.options().max_steps_per_tick);
+        // A zero context step limit means "unlimited" in
+        // BlueprintExecutionContext::consume_step_budget. Preserve that
+        // contract here and enforce only the flow controller's own cap.
+        const std::uint64_t context_tick_cap =
+            context.options().max_steps_per_tick;
+        const std::uint64_t effective_tick_cap =
+            context_tick_cap == 0U
+                ? options_.max_nodes_per_tick
+                : (std::min)(options_.max_nodes_per_tick, context_tick_cap);
         if (steps_in_tick >= effective_tick_cap) {
             std::scoped_lock lock(mutex_);
             total_budget_limit_hits_ =
