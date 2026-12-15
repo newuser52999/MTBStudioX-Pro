@@ -141,6 +141,8 @@ public:
         auto copy = *original;
         copy.id = new_id;
         copy.timeline_start_ms = timeline_start_ms;
+        // A duplicate must not share a deletable thumbnail file with its source.
+        copy.thumbnail_relative_path.clear();
         if (!valid(copy)) return false;
         insert_ordered(std::move(copy));
         return true;
