@@ -7,6 +7,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <exception>
 #include <functional>
 #include <thread>
 #include <utility>
@@ -24,22 +25,37 @@ public:
             : owner_(&owner),
               graph_(graph),
               node_(node),
+              uncaught_exceptions_(std::uncaught_exceptions()),
               profiler_scope_(
                   owner.profiler_,
                   graph,
                   node,
                   failed_)
         {
-            owner_->debugger_.on_node_started(
-                graph_, node_, timestamp_ns(), thread_tag());
+            try {
+                owner_->debugger_.on_node_started(
+                    graph_, node_, timestamp_ns(), thread_tag());
+            }
+            catch (...) {
+                // Instrumentation must not abort node execution.
+            }
         }
 
         ~NodeScope() noexcept
         {
+            if (std::uncaught_exceptions() > uncaught_exceptions_) {
+                failed_ = true;
+            }
+
             if (owner_ != nullptr) {
-                owner_->debugger_.on_node_finished(
-                    graph_, node_, failed_,
-                    timestamp_ns(), thread_tag());
+                try {
+                    owner_->debugger_.on_node_finished(
+                        graph_, node_, failed_,
+                        timestamp_ns(), thread_tag());
+                }
+                catch (...) {
+                    // Destruction and exception unwinding must remain noexcept.
+                }
             }
         }
 
@@ -71,6 +87,7 @@ public:
         BlueprintExecutionHooks* owner_;
         GraphId graph_;
         NodeId node_;
+        int uncaught_exceptions_ = 0;
         bool failed_ = false;
         BlueprintProfiler::Scope profiler_scope_;
     };
