@@ -30,7 +30,7 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          $names = @('stage_objects_test', 'sprite_character_set_test', 'sim_make_ai_policy_test')
+          $names = @('stage_objects_test', 'sprite_character_set_test', 'sim_make_ai_policy_test', 'blueprint_profiler_tests')
           foreach ($name in $names) {
             $exe = Join-Path $PWD "build-smoke/Release/$name.exe"
             if (Test-Path -LiteralPath $exe) {
