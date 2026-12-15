@@ -45,7 +45,7 @@ public:
    auto a=base.begin(),b=destination.begin();
    for(;a!=base.end();++a,++b)if(b==destination.end()||*a!=*b){result.error=FrameStoreError::DirectoryFailed;return result;}
    std::error_code ec;
-   std::filesystem::create_directories(base,ec);if(ec){result.error=FrameStoreError::DirectoryFailed;return result;}
+   std::filesystem::create_directories(base/"Frames",ec);if(ec){result.error=FrameStoreError::DirectoryFailed;return result;}
    if(std::filesystem::exists(destination,ec)||ec){result.error=FrameStoreError::DestinationExists;return result;}
    const auto staging=base/(sequence_id+".staging");
    if(std::filesystem::exists(staging,ec)||ec){result.error=FrameStoreError::DestinationExists;return result;}
