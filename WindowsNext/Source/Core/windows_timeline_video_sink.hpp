@@ -2,6 +2,7 @@
 #ifdef _WIN32
 #include "media_timeline_video_sync.hpp"
 #include "windows_video_reader.hpp"
+#include "project_video_asset_resolver.hpp"
 #include <functional>
 #include <memory>
 
@@ -17,6 +18,7 @@ class WindowsTimelineVideoSink final:public sim_make::MediaVideoSink {
 public:
  WindowsTimelineVideoSink(Resolve resolve,Present present)
   :resolve_(std::move(resolve)),present_(std::move(present)){}
+ bool supports_paused_preview()const override{return true;}
  bool open(const sim_make::MediaVideoCommand& command)override{
   if(!resolve_||!present_||!command.clip_id||!command.asset_id||readers_.count(command.clip_id))return false;
   auto reader=std::make_unique<WindowsVideoReader>();
