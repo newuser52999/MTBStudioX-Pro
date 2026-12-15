@@ -21,7 +21,10 @@ int main() {
     if (!runtime.add_finisher(mtb::stage::FinisherKind::Ice, 2, 2, 1, 0))
         return 14;
     if (!runtime.actor_entered({0,0,10,10})) return 15;
-    if (!runtime.reset(TeamSize::Solo, 150, true)) return 16;
+    if (runtime.reset(static_cast<TeamSize>(2U), 150, true)) return 16;
+    if (!runtime.finishers().active(2U) || runtime.effects().size() != 16U)
+        return 17;
+    if (!runtime.reset(TeamSize::Solo, 150, true)) return 18;
     if (runtime.finishers().size() != 0U || runtime.effects().size() != 0U)
         return 17;
     return 0;
