@@ -113,7 +113,8 @@ static int native_preview_test(){
 struct Sink final:mtb::sim_make::MediaVideoSink{
  std::map<std::uint64_t,mtb::sim_make::MediaVideoCommand> opened;
  std::uint64_t fail_present_id=0;
- unsigned opens=0,seeks=0,presents=0,closes=0;bool fail_open=false,fail_seek=false;
+ unsigned opens=0,seeks=0,presents=0,closes=0;bool fail_open=false,fail_seek=false,paused_preview=false;
+ bool supports_paused_preview()const override{return paused_preview;}
  bool open(const mtb::sim_make::MediaVideoCommand& c)override{++opens;if(fail_open)return false;opened[c.clip_id]=c;return true;}
  bool seek(std::uint64_t id,std::uint64_t pos)override{++seeks;if(fail_seek)return false;auto i=opened.find(id);if(i==opened.end())return false;i->second.source_position_ms=pos;return true;}
  bool present(std::uint64_t id,std::uint64_t pos)override{++presents;if(id==fail_present_id)return false;auto i=opened.find(id);if(i==opened.end())return false;i->second.source_position_ms=pos;return true;}
@@ -169,6 +170,15 @@ int main(){
  if(!sync.update(clock,sink)||sync.active_count()!=2||sink.opens!=opens_before+2||
     sink.opened.at(10).source_position_ms!=1380||sink.opened.at(11).source_position_ms!=630)return 27;
  sync.close_all(sink);
+ // The Windows sink supports paused preview, so a positioned paused playhead
+ // can still show the selected frame without starting audio playback.
+ if(!clock.seek(2000))return 28;
+ sink.paused_preview=true;
+ if(!sync.update(clock,sink)||sync.active_count()!=2||sink.opened.size()!=2)return 29;
+ clock.pause();
+ if(!sync.update(clock,sink)||sync.active_count()!=2)return 30;
+ sync.close_all(sink);
+ sink.paused_preview=false;
 #ifdef _WIN32
  if(FAILED(CoInitializeEx(nullptr,COINIT_MULTITHREADED)))return 49;
  if(FAILED(MFStartup(MF_VERSION))){CoUninitialize();return 50;}
