@@ -259,7 +259,7 @@ public:
                 should_cleanup_temporary_sources(), true};
     }
 
-    [[nodiscard]] static constexpr std::size_t maximum_prompt_bytes = 16U * 1024U;
+    static constexpr std::size_t maximum_prompt_bytes = 16U * 1024U;
 
 private:
     [[nodiscard]] static bool valid_mode(ProcessingMode mode) noexcept
