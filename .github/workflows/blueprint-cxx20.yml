@@ -3,14 +3,17 @@ on:
   push:
     branches:
       - codex/windows-integrated
+      - 'claude-blueprint/**'
     paths:
       - 'WindowsNext/Source/Core/blueprint_*.hpp'
-      - 'WindowsNext/Tests/blueprint_*_test.cpp'
+      - 'WindowsNext/Source/AppShell/blueprint_*.hpp'
+      - 'WindowsNext/Tests/blueprint_*.cpp'
       - '.github/workflows/blueprint-cxx20.yml'
   pull_request:
     paths:
       - 'WindowsNext/Source/Core/blueprint_*.hpp'
-      - 'WindowsNext/Tests/blueprint_*_test.cpp'
+      - 'WindowsNext/Source/AppShell/blueprint_*.hpp'
+      - 'WindowsNext/Tests/blueprint_*.cpp'
       - '.github/workflows/blueprint-cxx20.yml'
   workflow_dispatch:
 
@@ -24,43 +27,30 @@ jobs:
       - uses: actions/checkout@v4
       - name: Show compiler
         run: g++ --version
-      - name: Build debugger and profiler regression
+      # Every suite is built and run even when an earlier one fails, so one
+      # defect cannot hide the rest. New Tests/blueprint_*_test(s).cpp files are
+      # picked up automatically. The job fails if any suite fails.
+      - name: Build and run every Blueprint suite
         run: |
-          g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -pthread \
-            WindowsNext/Tests/blueprint_debugger_profiler_test.cpp \
-            -o blueprint_debugger_profiler_test
-      - name: Run debugger and profiler regression
-        run: ./blueprint_debugger_profiler_test
-      - name: Build execution hooks regression
-        run: |
-          g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -pthread \
-            WindowsNext/Tests/blueprint_execution_hooks_test.cpp \
-            -o blueprint_execution_hooks_test
-      - name: Run execution hooks regression
-        run: ./blueprint_execution_hooks_test
-      - name: Build graph document regression
-        run: |
-          g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic \
-            WindowsNext/Tests/blueprint_graph_document_test.cpp \
-            -o blueprint_graph_document_test
-      - name: Run graph document regression
-        run: ./blueprint_graph_document_test
-      - name: Build graph serialization regression
-        run: |
-          g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic \
-            WindowsNext/Tests/blueprint_graph_serialization_test.cpp \
-            -o blueprint_graph_serialization_test
-      - name: Run graph serialization regression
-        run: ./blueprint_graph_serialization_test
-      - name: Build Stage 1 executor regression (with sanitizers)
-        run: |
-          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -Werror -pthread \
-            -fsanitize=address,undefined -fno-sanitize-recover=all \
-            WindowsNext/Tests/blueprint_executor_test.cpp \
-            -o blueprint_executor_test
-      - name: Run Stage 1 executor regression
-        run: ./blueprint_executor_test
+          failed=0
+          { echo '| Suite | Build (strict warnings) | Run | With ASan and UBSan |'; echo '| --- | --- | --- | --- |'; } >> "$GITHUB_STEP_SUMMARY"
+          for source in WindowsNext/Tests/blueprint_*_test.cpp WindowsNext/Tests/blueprint_*_tests.cpp; do
+            [ -f "$source" ] || continue
+            name=$(basename "$source" .cpp)
+            build=ok; run=-; checked=-
+            g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -pthread -I WindowsNext/Source/Core "$source" -o "$name" || build=FAILED
+            if [ "$build" = ok ]; then
+              run=ok; timeout 120 "./$name" || run="FAILED ($?)"
+              checked=ok
+              g++ -std=c++20 -O1 -g -pthread -fsanitize=address,undefined -fno-sanitize-recover=all -I WindowsNext/Source/Core "$source" -o "$name.san" && timeout 240 "./$name.san" > /dev/null || checked="FAILED ($?)"
+            fi
+            echo "| $name | $build | $run | $checked |" >> "$GITHUB_STEP_SUMMARY"
+            echo "$name: build $build, run $run, sanitizers $checked"
+            case "$build$run$checked" in *FAILED*) failed=1; echo "::error title=$name::build $build, run $run, sanitizers $checked";; esac
+          done
+          exit $failed
       - name: Executor regression under ThreadSanitizer
+        if: always()
         run: |
           g++ -std=c++20 -O1 -g -pthread -fsanitize=thread \
             WindowsNext/Tests/blueprint_executor_test.cpp -o blueprint_executor_tsan

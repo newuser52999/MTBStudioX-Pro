@@ -180,6 +180,24 @@ static mtb::app::window_self_test::Runner window_self_test_runner;
 static std::uint64_t window_self_test_fighting_start=0;
 static bool window_self_test_video=false;
 // Where the self-test saves its project; removed again when the app exits.
+// Self-test graph: On Start -> Print(2 + 3), On Tick -> Counter -> Print(count).
+static bool write_self_test_blueprint(const std::filesystem::path& project){
+ namespace nodes=mtb::app::blueprint_nodes;namespace rt=mtb::app::blueprint_runtime;
+ mtb::blueprint::GraphDocument g;g.id=1;
+ std::uint64_t id=0;
+ for(const auto type:{nodes::OnStart,nodes::Integer,nodes::Integer,nodes::Add,nodes::Print,nodes::OnTick,nodes::Counter,nodes::Print}){
+  mtb::blueprint::GraphNode n;n.id=++id;n.type_id=type;
+  for(const auto& p:nodes::info(type)->pins)n.pins.push_back({p.id,p.dir,p.type,p.required});
+  g.nodes.push_back(std::move(n));
+ }
+ g.connections={{{1,1},{5,1}},{{2,1},{4,1}},{{3,1},{4,2}},{{4,3},{5,3}},{{6,1},{7,1}},{{7,2},{8,1}},{{7,3},{8,3}}};
+ std::error_code error;
+ const auto folder=project/rt::folder_name;
+ std::filesystem::create_directories(folder,error);
+ std::ofstream graph(folder/L"Self-test.mtbbp",std::ios::binary),values(folder/L"Self-test.mtbbp.values",std::ios::binary);
+ return mtb::blueprint::save_graph_document(graph,g)&&rt::save_values(values,{{2,2},{3,3}});
+}
+
 static std::filesystem::path window_self_test_folder(){
  return std::filesystem::temp_directory_path()/L"MTBStudioX self-test \u00DCn\u00EFcode \u6D4B\u8BD5";
 }
@@ -2154,7 +2172,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    }
   }
   if(!mtb::app::stage_play_window::open(GetModuleHandleW(nullptr),own?&objects:nullptr,
-      own?&hybrid_project_session.stage_checkpoints():nullptr))
+      own?&hybrid_project_session.stage_checkpoints():nullptr,
+      own&&!active_project_file.empty()?active_project_file.parent_path():std::filesystem::path{}))
    MessageBoxW(w,own?L"This stage could not be played. It needs ground to stand on and a start point."
                    :L"The test level could not be opened.",L"Stage",MB_OK|MB_ICONWARNING);
   return 0;
@@ -2714,13 +2733,23 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     save_without_dialog=window_self_test_folder()/L"Self-test stage.mtbx";
     SendMessageW(w,WM_COMMAND,MAKEWPARAM(160,BN_CLICKED),0);
     ok=active_project_file==window_self_test_folder()/L"Self-test stage.mtbx"&&std::filesystem::is_regular_file(active_project_file,error);
+    ok=write_self_test_blueprint(window_self_test_folder())&&ok;
     break;}
    case Step::PlayProjectStage:{
     SendMessageW(w,WM_COMMAND,MAKEWPARAM(260,BN_CLICKED),0);
     const auto& points=mtb::app::stage_play_window::game.checkpoints();
     ok=mtb::app::stage_play_window::window_handle&&points.size()==1&&points.front().x==20;  // ours, not the test level
+    // The project's Blueprint ran its On Start: Print(2 + 3).
+    const auto& blueprints=mtb::app::stage_play_window::blueprints;
+    const bool ran=blueprints.graph_count()==1&&blueprints.problems().empty()&&!blueprints.output().empty()&&blueprints.output().front()=="Self-test: 5";
+    window_self_test_runner.note("Blueprint: "+mtb::app::blueprint_runtime::status_line(blueprints)+(ran?"":" (FAILED)"));
+    ok=ok&&ran;
     break;}
-   case Step::CloseProjectStage:ok=close_window(mtb::app::stage_play_window::window_handle);break;
+   // A repaint every frame while it ran must not have stopped the graph.
+   case Step::CloseProjectStage:
+    ok=mtb::app::stage_play_window::blueprints.problems().empty()&&mtb::app::stage_play_window::blueprints.printed()>1;
+    ok=close_window(mtb::app::stage_play_window::window_handle)&&ok&&!mtb::app::stage_play_window::blueprints.running();
+    break;
    // The Play button follows the project's engine: Survival Horror opens its
    // own level, not the platformer.
    case Step::PlaySurvivalProject:

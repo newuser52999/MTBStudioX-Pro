@@ -8,6 +8,7 @@ on:
   push:
     branches:
       - claude-physics-development
+      - 'claude-blueprint/**'
       - codex/windows-integrated
     paths:
       - 'WindowsNext/Source/**'

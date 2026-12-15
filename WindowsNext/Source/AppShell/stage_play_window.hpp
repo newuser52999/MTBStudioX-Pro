@@ -6,6 +6,8 @@
 #include "../Core/play_input_map.hpp"
 #include "../Core/windows_gamepad.hpp"
 #include "play_camera.hpp"
+#include "blueprint_project_runtime.hpp"
+#include "../Core/utf8_text_file.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -25,6 +27,7 @@ inline HWND window_handle=nullptr;
 inline play_camera::FollowCamera camera;
 inline play_camera::Shake shake;
 inline double play_seconds=0,hurt_flash=0,last_health=-1;
+inline blueprint_runtime::ProjectBlueprints blueprints; // the project's own graphs; idle in the test level
 
 inline void fill(HDC dc,double x,double y,double w,double h,COLORREF color){
     RECT r{LONG(std::lround(x)),LONG(std::lround(y)),LONG(std::lround(x+w)),LONG(std::lround(y+h))};
@@ -208,6 +211,14 @@ inline void draw(HDC dc){
     text(dc,172,15,status);
     SetTextColor(dc,RGB(170,170,190));
     text(dc,10,338,L"A/D: move   Space: jump   J: attack   K: shield   L: heal   R: restart   Esc: close");
+    // What the project's Blueprints last printed, or the newest problem (red).
+    if(const auto line=blueprint_runtime::status_line(blueprints);!line.empty()){
+        auto shown=mtb::text::utf8_to_wide(line);
+        if(shown.size()>80){shown.resize(79);shown+=L'\u2026';}
+        fill(dc,6,314,628,20,RGB(16,18,30));
+        SetTextColor(dc,blueprints.problems().empty()?RGB(190,205,255):RGB(255,140,130));
+        text(dc,10,316,shown.c_str());
+    }
     if(game.won()){
         fill(dc,170,108,300,40,RGB(16,18,30));
         SetTextColor(dc,RGB(120,240,150));
@@ -279,8 +290,9 @@ inline void tick(HWND window){
     const bool restarting=restart&&!restart_held;
     if(restarting&&!game.restart())return;
     restart_held=restart;
-    if(restarting){camera.reset();last_health=-1;}
+    if(restarting){camera.reset();last_health=-1;if(blueprints.running())blueprints.restart();}
     if(!game.update(seconds,input)){game.recover();camera.reset();last_health=-1;} // the same stage, not the test level
+    blueprints.tick();
     // Feel: a shake and a red edge when hurt, time for things that bob and pulse.
     const double frame=std::clamp(seconds,0.0,.25);
     play_seconds+=frame;follow_player(frame);
@@ -296,7 +308,7 @@ inline LRESULT CALLBACK procedure(HWND window,UINT message,WPARAM a,LPARAM b){
         case WM_TIMER: tick(window); return 0;
         case WM_PAINT: paint(window); return 0;
         case WM_ERASEBKGND: return 1;
-        case WM_DESTROY: KillTimer(window,1); window_handle=nullptr; return 0;
+        case WM_DESTROY: KillTimer(window,1); window_handle=nullptr; blueprints.stop(); return 0;
     }
     return DefWindowProcW(window,message,a,b);
 }
@@ -304,8 +316,10 @@ inline LRESULT CALLBACK procedure(HWND window,UINT message,WPARAM a,LPARAM b){
 // Opens the playable test level, or brings the open one forward. It runs on the
 // caller's message loop.
 // Plays the stage from the project when one is given, otherwise the test level.
+// The project's Blueprints (project_folder/Blueprints) run with its own stage only.
 inline bool open(HINSTANCE instance,const mtb::stage::InteractiveStage* objects=nullptr,
-                 const mtb::stage::StageCheckpointSystem* checkpoints=nullptr){
+                 const mtb::stage::StageCheckpointSystem* checkpoints=nullptr,
+                 const std::filesystem::path& project_folder={}){
     if(window_handle){ShowWindow(window_handle,SW_RESTORE);SetForegroundWindow(window_handle);return true;}
     static bool registered=false;
     if(!registered){
@@ -328,6 +342,7 @@ inline bool open(HINSTANCE instance,const mtb::stage::InteractiveStage* objects=
     exit_gesture.reset();
     camera.reset();last_health=-1;hurt_flash=0;
     if(!SetTimer(window_handle,1,15,nullptr)){DestroyWindow(window_handle);return false;}
+    if(loaded&&!project_folder.empty())blueprints.start(project_folder);
     ShowWindow(window_handle,SW_SHOW);
     return true;
 }
