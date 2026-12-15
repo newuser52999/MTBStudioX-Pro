@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdlib>
+#include <stdexcept>
 
 int main()
 {
@@ -70,6 +71,33 @@ int main()
 
     hooks.stop(graph);
     if (hooks.debugger().snapshot().mode != DebugRunMode::Paused) {
+        return EXIT_FAILURE;
+    }
+
+    // Exceptions escaping a node scope must be recorded as node failures.
+    constexpr GraphId throwing_graph = 43U;
+    constexpr NodeId throwing_node = 8U;
+    try {
+        auto execution = hooks.begin_node(throwing_graph, throwing_node);
+        throw std::runtime_error("expected node failure");
+    }
+    catch (const std::runtime_error&) {
+    }
+
+    const auto throwing_events =
+        hooks.debugger().events_for(throwing_graph);
+    if (throwing_events.size() != 2U ||
+        throwing_events[0].kind != DebugEventKind::NodeStarted ||
+        throwing_events[1].kind != DebugEventKind::NodeFailed ||
+        !throwing_events[1].has_error) {
+        return EXIT_FAILURE;
+    }
+
+    NodeProfile throwing_profile;
+    if (!hooks.profiler().find(
+            throwing_graph, throwing_node, throwing_profile) ||
+        throwing_profile.calls != 1U ||
+        throwing_profile.failures != 1U) {
         return EXIT_FAILURE;
     }
 
