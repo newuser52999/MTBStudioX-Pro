@@ -1,6 +1,7 @@
 #pragma once
 #include "media_timeline.hpp"
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <limits>
 #include <optional>
