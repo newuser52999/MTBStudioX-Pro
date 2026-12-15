@@ -55,6 +55,12 @@ static mtb::NpuStatus npu_status=mtb::NpuStatus::Unknown;
 #include "../Core/processing_stats.hpp"
 #include "../Core/lsr_graphics_diagnostics.hpp"
 #include "../Core/speech_generation_service.hpp"
+#include "../Core/kokoro_async_synthesis_job.hpp"
+#include <commctrl.h>
+#include <memory>
+static std::shared_ptr<mtb::audio::kokoro::KokoroWorkerProcess> kokoro_worker;
+static mtb::audio::kokoro::KokoroAsyncSynthesisJob kokoro_async_job;
+static std::vector<std::uint8_t> kokoro_last_wav;
 static mtb::ProcessingStats processing_stats;
 #include <commdlg.h>
 #include <cwchar>
@@ -995,6 +1001,14 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  SendMessageW(voice_speed,TBM_SETRANGE,TRUE,MAKELONG(50,200));SendMessageW(voice_speed,TBM_SETPOS,TRUE,100);
  CreateWindowW(L"BUTTON",L"Generate speech",WS_CHILD|WS_VISIBLE|WS_TABSTOP|WS_DISABLED,310,3400,145,28,w,reinterpret_cast<HMENU>(514),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Local Kokoro provider is not yet configured. Generation is disabled; no online fallback is used.",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,3440,540,38,w,reinterpret_cast<HMENU>(515),nullptr,nullptr);
+ wchar_t python_path[32768]{},worker_path[32768]{};
+ const DWORD python_len=GetEnvironmentVariableW(L"MTBSTUDIOX_PYTHON",python_path,32768);
+ const DWORD worker_len=GetEnvironmentVariableW(L"MTBSTUDIOX_KOKORO_WORKER",worker_path,32768);
+ if(python_len>0&&python_len<32768&&worker_len>0&&worker_len<32768){
+  kokoro_worker=std::make_shared<mtb::audio::kokoro::KokoroWorkerProcess>(python_path,worker_path);
+  EnableWindow(GetDlgItem(w,514),TRUE);
+  SetDlgItemTextW(w,515,L"Local worker configured. Generate runs in the background; output preview/save integration is next.");
+ }
  refresh_object_detail_label(w);
  CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|WS_HSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,2965,540,100,w,reinterpret_cast<HMENU>(269),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Shared project asset browser",WS_CHILD|WS_VISIBLE,20,1880,550,22,w,nullptr,nullptr,nullptr);
@@ -1238,8 +1252,25 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Test selected upscaler",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,20,815,240,28,w,reinterpret_cast<HMENU>(104),nullptr,nullptr);
  return 0;}
  if(m==WM_COMMAND&&LOWORD(a)==514&&HIWORD(a)==BN_CLICKED){
-  SetDlgItemTextW(w,515,L"Speech generation unavailable: configure the local Kokoro worker and provider before enabling synthesis. No cloud service will be used.");
-  return 0;
+  if(!kokoro_worker){SetDlgItemTextW(w,515,L"Set MTBSTUDIOX_PYTHON and MTBSTUDIOX_KOKORO_WORKER to local file paths.");return 0;}
+  wchar_t text[100001]{};const int chars=GetDlgItemTextW(w,510,text,100001);
+  if(chars<=0||chars>100000){SetDlgItemTextW(w,515,L"Enter text (1–100000 characters).");return 0;}
+  const int bytes=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,text,chars,nullptr,0,nullptr,nullptr);
+  if(bytes<=0){SetDlgItemTextW(w,515,L"Text contains invalid Unicode.");return 0;}
+  mtb::audio::kokoro::KokoroSynthesisRequest request;
+  request.text.resize(static_cast<std::size_t>(bytes));
+  if(WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,text,chars,request.text.data(),bytes,nullptr,nullptr)!=bytes){SetDlgItemTextW(w,515,L"Text conversion failed.");return 0;}
+  const int lang=static_cast<int>(SendMessageW(GetDlgItem(w,511),CB_GETCURSEL,0,0));
+  request.language=lang==1?"b":lang==2?"a":"a";
+  const int voice=static_cast<int>(SendMessageW(GetDlgItem(w,512),CB_GETCURSEL,0,0));
+  const char* voices[]={"af_heart","af_bella","am_adam","bf_emma","bm_george"};
+  if(voice<0||voice>=5){SetDlgItemTextW(w,515,L"Select a voice.");return 0;}
+  request.voice=voices[voice];
+  request.speed=static_cast<float>(SendMessageW(GetDlgItem(w,513),TBM_GETPOS,0,0))/100.0F;
+  request.relative_output_path="Audio/generated.wav";
+  if(!kokoro_async_job.start(kokoro_worker,std::move(request))){SetDlgItemTextW(w,515,L"A speech job is already running or the request is invalid.");return 0;}
+  EnableWindow(GetDlgItem(w,514),FALSE);SetDlgItemTextW(w,515,L"Generating speech locally...");
+  SetTimer(w,514,200,nullptr);return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==239&&HIWORD(a)==BN_CLICKED){
   const auto list=GetDlgItem(w,232);const auto index=SendMessageW(list,LB_GETCURSEL,0,0);
@@ -2183,6 +2214,15 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  std::wstring result=ok?(actual==Compute::GPU?L"GPU resize succeeded":L"CPU resize succeeded"):L"Selected provider unavailable or execution failed";
  if(ok)result+=L" | elapsed ms: "+std::to_wstring(ms);
  MessageBoxW(w,result.c_str(),L"MTB LSR diagnostic",MB_OK|(ok?MB_ICONINFORMATION:MB_ICONWARNING));return 0;
+ }
+ if(m==WM_TIMER&&a==514){
+  const auto state=kokoro_async_job.poll();
+  if(state==mtb::audio::kokoro::AsyncSynthesisState::Running)return 0;
+  KillTimer(w,514);EnableWindow(GetDlgItem(w,514),TRUE);
+  auto result=kokoro_async_job.take_result();
+  if(result){kokoro_last_wav=std::move(result.wav_bytes);SetDlgItemTextW(w,515,L"Speech generated. WAV is ready; project save and audio preview are the next integration step.");}
+  else SetDlgItemTextW(w,515,L"Local speech generation failed. Check worker.log and local Kokoro installation.");
+  return 0;
  }
  if(m==WM_TIMER&&a==2){
  std::optional<ResizeResult> result;
