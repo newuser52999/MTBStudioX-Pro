@@ -8,15 +8,22 @@ int main()
         !scenes.add({2,77,1000,2000,1000,"Dialogue",""})) return 1;
 
     VideoSceneTimelineEditor editor(scenes);
+    if (editor.is_dirty() || editor.revision()!=0U) return 28;
+    editor.mark_saved();
+    if (editor.is_dirty()) return 29;
     if (!editor.select(1) || editor.selected_scene_id() != 1 ||
         !editor.selected_scene() || editor.select(999)) return 2;
 
     // Scene properties are editable and participate in undo/redo.
     if (!editor.rename_scene(1,"Opening revised") ||
-        scenes.find(1)->name!="Opening revised") return 19;
+        scenes.find(1)->name!="Opening revised" ||
+        !editor.is_dirty() || editor.revision()!=1U) return 19;
+    editor.mark_saved();
+    if (editor.is_dirty()) return 30;
     if (editor.rename_scene(1,"") ||
         editor.rename_scene(1,"Opening revised")) return 20;
-    if (!editor.undo() || scenes.find(1)->name!="Opening") return 21;
+    if (!editor.undo() || scenes.find(1)->name!="Opening" ||
+        !editor.is_dirty()) return 21;
     if (!editor.redo() || scenes.find(1)->name!="Opening revised") return 22;
     if (!editor.set_scene_thumbnail(1,"Thumbnails/scene_1.png") ||
         scenes.find(1)->thumbnail_relative_path!="Thumbnails/scene_1.png")
