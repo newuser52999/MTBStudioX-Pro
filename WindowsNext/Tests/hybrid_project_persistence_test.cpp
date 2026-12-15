@@ -7,6 +7,12 @@ int main(){
  setup.engine=EngineId::Fighting;setup.dimension=WorldDimension::ThreeD;
  setup.physics=mtb::stage::PhysicsProvider::MTBX;setup.online_enabled=true;setup.local_players=4;
  if(!original.create(setup))return 1;
+ mtb::media::EditableVideoScene clone_scene;
+ clone_scene.id=501;clone_scene.source_video_asset_id=1;
+ clone_scene.source_start_ms=100;clone_scene.source_end_ms=900;
+ clone_scene.timeline_start_ms=250;clone_scene.name="Clone scene one";
+ clone_scene.thumbnail_relative_path="Thumbnails/VideoScenes/scene_501.png";
+ if(!original.video_scenes().add(clone_scene))return 51;
  mtb::stage::StageConfig stage;stage.camera_x=125.5;stage.camera_y=-42.25;stage.zoom=1.75;stage.layers[0].path=L"Assets/Stages/City skyline.png";stage.layers[0].depth=0.35;stage.layers[0].x=12.0;stage.layers[0].y=-4.0;stage.layers[0].visible=false;
  if(!original.restore_stage_config(stage))return 17;
  std::vector<mtb::characters::Bone> saved_bones{{"root",-1,{1,2,3},{0,0,0,1},{1,1,1}},{"spine",0,{0,1,0},{0,0.1f,0,0.995f},{1,1,1}},{"head",1,{0,1,0},{0,0,0,1},{1,1,1}}};
@@ -30,6 +36,12 @@ int main(){
  const std::string saved_text=file.str();
  HybridProjectSession restored;
  if(!load_project(file,restored)||!restored.open())return 6;
+ const auto* restored_clone_scene=restored.video_scenes().find(501);
+ if(!restored_clone_scene||restored.video_scenes().scenes().size()!=1||
+    restored_clone_scene->source_video_asset_id!=1||
+    restored_clone_scene->source_start_ms!=100||restored_clone_scene->source_end_ms!=900||
+    restored_clone_scene->timeline_start_ms!=250||restored_clone_scene->name!="Clone scene one"||
+    restored_clone_scene->thumbnail_relative_path!="Thumbnails/VideoScenes/scene_501.png")return 52;
  if(restored.setup().project_name!=setup.project_name||restored.setup().engine!=setup.engine||
     restored.setup().dimension!=setup.dimension||restored.setup().local_players!=4||
     restored.assets().count(EngineId::Fighting)!=2)return 7;
@@ -76,14 +88,21 @@ int main(){
  if(loaded_clock.timeline()!=&v3_loaded.media_timeline()||loaded_clock.duration_ms()!=500||
     !loaded_clock.play()||!loaded_clock.seek(125)||loaded_clock.active_clips().size()!=1)return 41;
  std::stringstream v0("MTBHYBRID 0\n\"Bad ver\" 0 2 1 1 0 1\n0\n0 0 0 0 0\n");
- std::stringstream v8("MTBHYBRID 8\n\"Future ver\" 0 2 1 1 0 1\n0\n0 0 0 0 0\n");
- if(load_project(v0,preserved)||load_project(v8,preserved)||preserved.setup().project_name!="Keep this")return 27;
+ std::stringstream v9("MTBHYBRID 9\\n\\"Future ver\\" 0 2 1 1 0 1\\n0\\n0 0 0 0 0\\n");
+ if(load_project(v0,preserved)||load_project(v9,preserved)||preserved.setup().project_name!="Keep this")return 27;
 
  // Version 6 projects have no stage state block and load with an empty stage.
- auto v6_text=saved_text;
- if(v6_text.compare(0,12,"MTBHYBRID 7\n")!=0)return 45;
- v6_text.replace(0,12,"MTBHYBRID 6\n");
- const auto state_block=v6_text.rfind("\"MTB_STAGE_STATE_1");
+ auto v7_text=saved_text;
+ if(v7_text.compare(0,12,"MTBHYBRID 8\\n")!=0)return 45;
+ v7_text.replace(0,12,"MTBHYBRID 7\\n");
+ const auto scene_block=v7_text.rfind("\\\"MTBVIDEO_SCENES 1");
+ if(scene_block==std::string::npos)return 53;
+ v7_text.erase(scene_block);
+ std::stringstream v7(v7_text);HybridProjectSession v7_loaded;
+ if(!load_project(v7,v7_loaded)||!v7_loaded.video_scenes().scenes().empty())return 54;
+ auto v6_text=v7_text;
+ v6_text.replace(0,12,"MTBHYBRID 6\\n");
+ const auto state_block=v6_text.rfind("\\\"MTB_STAGE_STATE_1");
  if(state_block==std::string::npos)return 46;
  v6_text.erase(state_block);
  std::stringstream v6(v6_text);HybridProjectSession v6_loaded;
