@@ -12,5 +12,14 @@ int main() {
     for (unsigned i=0;i<4;++i) if (!runtime.advance_stage(.25)) return 8;
     if (!runtime.actor_entered({0,0,10,10})) return 9;
     if (runtime.match().roster().round().team_size()!=3 || runtime.match().roster().round().active(2)!=0) return 10;
+    // Reset must discard prior-stage hazards, effects, and their identifiers.
+    if (!runtime.reset(TeamSize::Solo, 500, false)) return 11;
+    if (runtime.finishers().size() != 0U || runtime.effects().size() != 0U) return 12;
+    if (!runtime.add_finisher(mtb::stage::FinisherKind::Lava,1,1,1,0)) return 13;
+    if (!runtime.actor_entered({0,0,2,2}) || !runtime.finishers().active(1)) return 14;
+    if (!runtime.reset(TeamSize::Trio,100,false)) return 15;
+    if (runtime.finishers().size() != 0U || runtime.effects().size() != 0U) return 16;
+    if (!runtime.add_finisher(mtb::stage::FinisherKind::Ice,1,1,1,0) ||
+        !runtime.actor_entered({0,0,2,2}) || !runtime.finishers().active(1)) return 17;
     return 0;
 }
