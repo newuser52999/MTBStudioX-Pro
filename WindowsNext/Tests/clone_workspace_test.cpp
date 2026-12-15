@@ -103,5 +103,17 @@ int main()
     model_options.prompt = "test";
     assert(missing_model.configure(model_options) == WorkspaceError::InvalidMode);
 
+    // Prompt limits must hold in both configuration and subsequent edits.
+    CloneWorkspace bounded;
+    CloneOptions bounded_options;
+    bounded_options.processing.mode = ProcessingMode::LocalNoAI;
+    bounded_options.prompt.assign(CloneWorkspace::maximum_prompt_bytes, 'x');
+    if (bounded.configure(bounded_options) != WorkspaceError::None) return 1;
+    bounded_options.prompt.push_back('x');
+    if (bounded.configure(bounded_options) != WorkspaceError::MissingPrompt) return 2;
+    if (bounded.options().prompt.size() != CloneWorkspace::maximum_prompt_bytes) return 3;
+    if (bounded.set_prompt(bounded_options.prompt) != WorkspaceError::MissingPrompt) return 4;
+    if (bounded.options().prompt.size() != CloneWorkspace::maximum_prompt_bytes) return 5;
+
     return 0;
 }
