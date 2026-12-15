@@ -68,7 +68,7 @@ public:
     if(ec){result.error=FrameStoreError::WriteFailed;return result;}
     const auto name=entry.path().filename().string();
     if(name=="frames.txt"||name=="frames.txt.staging"){result.error=FrameStoreError::DestinationExists;return result;}
-    if(name.size()!=17U||name.substr(0,6)!="frame_"||name.substr(14)!=".jpg"){result.error=FrameStoreError::InvalidInput;return result;}
+    if(name.size()!=18U||name.substr(0,6)!="frame_"||name.substr(14)!=".jpg"){result.error=FrameStoreError::InvalidInput;return result;}
     const auto status=entry.symlink_status(ec);
     if(ec||std::filesystem::is_symlink(status)||!std::filesystem::is_regular_file(status)){result.error=FrameStoreError::InvalidInput;return result;}
     const auto digits=name.substr(6,8);
