@@ -54,8 +54,11 @@ private:
   const auto found=sequences_.find(asset_id);
   if(found==sequences_.end()||!presenter_)return false;
   const auto& sequence=found->second;
-  const auto index=std::min<std::uint64_t>(
-    (source_ms*sequence.fps)/1000U,sequence.count-1U);
+  // Clamp before multiplication so arbitrary playhead positions cannot wrap.
+  const auto sequence_duration_ms=
+    (sequence.count*1000U+sequence.fps-1U)/sequence.fps;
+  const auto index=source_ms>=sequence_duration_ms?sequence.count-1U:
+    (source_ms*sequence.fps)/1000U;
   char name[32]{};std::snprintf(name,sizeof(name),"frame_%08llu.jpg",
     static_cast<unsigned long long>(index));
   const auto path=working_data_/"Frames"/sequence.id/name;
