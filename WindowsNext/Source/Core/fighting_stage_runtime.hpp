@@ -12,8 +12,10 @@ class FightingStageRuntime {
     mtb::stage::StageEffects effects_;
 public:
     bool reset(TeamSize size,unsigned hp=1000,bool automatic=true) {
+        if (!match_.reset(size,hp,automatic)) return false;
+        finishers_.clear();
         effects_.clear();
-        return match_.reset(size,hp,automatic);
+        return true;
     }
     MatchRuntime& match() { return match_; }
     mtb::stage::StageFinishers& finishers() { return finishers_; }

@@ -18,6 +18,7 @@ public:
  bool activate(uint64_t id,StageEffects& effects){
  for(auto& e:events_)if(e.id==id&&!e.active&&e.cooldown<=0){EffectKind effect=EffectKind::Energy;switch(e.kind){case FinisherKind::Acid:effect=EffectKind::Acid;break;case FinisherKind::Ice:effect=EffectKind::Ice;break;case FinisherKind::Lava:effect=EffectKind::Fire;break;case FinisherKind::Machinery:effect=EffectKind::Sparks;break;case FinisherKind::Creature:effect=EffectKind::Debris;break;case FinisherKind::Energy:effect=EffectKind::Energy;break;}if(!effects.burst(effect,e.id,e.x,e.y,16,120,e.duration))return false;e.active=true;e.elapsed=0;e.cooldown_duration=e.cooldown_duration;return true;}return false;
  }
+ void clear(){events_.clear();next_id_=1;}
  bool advance(double dt){
  if(!std::isfinite(dt)||dt<0||dt>.25)return false;
  for(auto& e:events_){e.cooldown=std::max(0.0,e.cooldown-dt);if(e.active){e.elapsed+=dt;if(e.elapsed>=e.duration){e.active=false;e.cooldown=e.cooldown_duration;}}}return true;
