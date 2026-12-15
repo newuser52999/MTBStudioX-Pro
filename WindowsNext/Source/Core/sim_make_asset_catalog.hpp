@@ -7,7 +7,8 @@
 #include <vector>
 
 namespace mtb::sim_make {
-enum class AssetKind : std::uint8_t { Character, Stage, Background, Animation, Audio, Effect, TileSet, Building, Road, Vehicle, UserInterface };
+// Append new kinds only: persisted numeric values for existing assets stay stable.
+enum class AssetKind : std::uint8_t { Character, Stage, Background, Animation, Audio, Effect, TileSet, Building, Road, Vehicle, UserInterface, Image, Video, FrameSequence };
 enum class AssetState : std::uint8_t { Pending, Imported, Failed };
 struct AssetRecord {
  std::uint64_t id=0;
@@ -38,7 +39,7 @@ class AssetCatalog {
  }
  static bool valid(const AssetRecord& item) {
   return item.id&&static_cast<unsigned>(item.engine)<engines.size()&&
-   static_cast<unsigned>(item.kind)<=static_cast<unsigned>(AssetKind::UserInterface)&&
+   static_cast<unsigned>(item.kind)<=static_cast<unsigned>(AssetKind::FrameSequence)&&
    static_cast<unsigned>(item.state)<=static_cast<unsigned>(AssetState::Failed)&&
    !item.logical_name.empty()&&item.logical_name.size()<=128&&
    safe_relative_path(item.relative_source)&&item.content_hash.size()<=128;
@@ -64,6 +65,11 @@ public:
  bool add(const AssetRecord& item) {
   if(!valid(item)||find(item.id)||records_.size()>=100000)return false;
   records_.push_back(item);return true;
+ }
+ bool set_kind_for_legacy_migration(std::uint64_t id,AssetKind kind) {
+  if(static_cast<unsigned>(kind)>static_cast<unsigned>(AssetKind::FrameSequence))return false;
+  for(auto& item:records_)if(item.id==id){item.kind=kind;return true;}
+  return false;
  }
  bool set_import_result(std::uint64_t id,AssetState state,const std::string& content_hash) {
   if(static_cast<unsigned>(state)>static_cast<unsigned>(AssetState::Failed)||content_hash.size()>128)return false;

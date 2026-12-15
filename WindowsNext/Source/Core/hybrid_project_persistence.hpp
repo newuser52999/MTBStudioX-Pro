@@ -20,7 +20,7 @@ inline bool save_project(std::ostream& out,const HybridProjectSession& session) 
  if(assets.size()>100000||ai.sources().size()>10000||session.media_timeline().size()>10000)return false;
  MediaTimeline timeline_check;
  for(const auto& clip:session.media_timeline().clips())if(!timeline_check.add(clip,session.assets()))return false;
- out<<"MTBHYBRID 7\n"
+ out<<"MTBHYBRID 8\n"
     <<std::quoted(p.project_name)<<' '<<static_cast<unsigned>(p.engine)<<' '
     <<static_cast<unsigned>(p.dimension)<<' '<<static_cast<unsigned>(p.physics)<<' '
     <<p.offline_first<<' '<<p.online_enabled<<' '<<p.local_players<<'\n';
@@ -80,7 +80,7 @@ inline bool save_project(std::ostream& out,const HybridProjectSession& session) 
 
 inline bool load_project(std::istream& in,HybridProjectSession& destination) {
  std::string magic;unsigned version=0;
- if(!(in>>magic>>version)||magic!="MTBHYBRID"||(version<1||version>7))return false;
+ if(!(in>>magic>>version)||magic!="MTBHYBRID"||(version<1||version>8))return false;
  ProjectSetup setup;unsigned engine=0,dimension=0,physics=0;
  if(!(in>>std::quoted(setup.project_name)>>engine>>dimension>>physics
         >>setup.offline_first>>setup.online_enabled>>setup.local_players))return false;
@@ -99,7 +99,7 @@ inline bool load_project(std::istream& in,HybridProjectSession& destination) {
   if(!(in>>a.id>>aengine>>kind>>std::quoted(a.logical_name)
         >>std::quoted(a.relative_source)>>std::quoted(a.content_hash)>>state))return false;
   if(aengine>static_cast<unsigned>(EngineId::TransportTycoon)||
-     kind>static_cast<unsigned>(AssetKind::UserInterface)||
+     kind>(version>=8?static_cast<unsigned>(AssetKind::FrameSequence):static_cast<unsigned>(AssetKind::UserInterface))||
      state>static_cast<unsigned>(AssetState::Failed))return false;
   a.engine=static_cast<EngineId>(aengine);a.kind=static_cast<AssetKind>(kind);
   a.state=static_cast<AssetState>(state);
@@ -136,6 +136,16 @@ inline bool load_project(std::istream& in,HybridProjectSession& destination) {
         clip.source_in_ms>>clip.duration_ms>>std::quoted(clip.text))||
       kind>static_cast<unsigned>(MediaClipKind::Subtitle))return false;
    clip.kind=static_cast<MediaClipKind>(kind);
+   // v1-v7 projects predate explicit video/image asset kinds. Migrate only
+   // assets referenced by a typed media clip; leave unrelated legacy records.
+   if(version<8&&clip.kind!=MediaClipKind::Subtitle){
+    const auto* legacy=candidate.assets().find(clip.asset_id);
+    if(legacy&&legacy->state==AssetState::Imported){
+     const auto expected=clip.kind==MediaClipKind::Video?AssetKind::Video:
+       (clip.kind==MediaClipKind::Image?AssetKind::Image:AssetKind::Audio);
+     if(legacy->kind!=expected&&!candidate.assets().set_kind_for_legacy_migration(clip.asset_id,expected))return false;
+    }
+   }
    if(!candidate.add_media_clip(clip))return false;
   }
  }

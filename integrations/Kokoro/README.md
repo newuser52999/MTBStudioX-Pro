@@ -17,5 +17,10 @@ Kokoro is an open-weight text-to-speech inference library for spoken dialogue, v
 ## Practical architecture
 An isolated Python worker can import `from kokoro import KPipeline`, initialize by language, generate segments with requested voice and speed, and write WAV at 24000 Hz. A C++ app communicates with the worker via a local process/IPC and validates artifacts before project import. Explicit local model setup may require network during installation; day-to-day rendering should stay offline when dependencies and weights are cached.
 
+## Worker status
+- `kokoro_worker.py` implements a one-request JSON stdin/stdout worker; it requires preinstalled local dependencies and writes bounded PCM-16 WAV into a caller-provided staging directory.
+- `test_kokoro_worker.py` covers invalid text, path traversal and invalid speed without requiring Kokoro inference.
+- No package install, model download, AppShell process launch, AssetDatabase import or live synthesis is performed by this worker commit.
+
 ## Status
 The source/licence/API reviewed and the optional provider contract registered. No Kokoro package or weights vendored, no live audio generated, no native AppShell wiring. This document alone does not change the main build.

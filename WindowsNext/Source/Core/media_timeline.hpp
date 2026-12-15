@@ -61,8 +61,7 @@ class MediaTimeline {
   if(c.kind==MediaClipKind::Subtitle)return c.asset_id==0&&!c.text.empty();
   const auto* asset=assets.find(c.asset_id);
   if(!asset||asset->state!=AssetState::Imported)return false;
-  if(c.kind==MediaClipKind::Audio&&asset->kind!=AssetKind::Audio)return false;
-  return c.text.empty();
+  if(c.kind==MediaClipKind::Audio&&asset->kind!=AssetKind::Audio)return false;\n  if(c.kind==MediaClipKind::Video&&asset->kind!=AssetKind::Video)return false;\n  if(c.kind==MediaClipKind::Image&&asset->kind!=AssetKind::Image&&asset->kind!=AssetKind::FrameSequence)return false;\n  return c.text.empty();
  }
 public:
  void bind_audio_root(const std::filesystem::path& root)const{audio_root_=root;}
