@@ -868,3 +868,20 @@ option(MTB_BUILD_QT_EDITOR "Build the optional Qt 6 editor (MTBStudioX Editor.ex
 if(MTB_BUILD_QT_EDITOR)
  add_subdirectory(Source/Editor)
 endif()
+
+# Blueprint Studio shared Core regressions (Codex, 2026-12-15): debugger and
+# profiler, execution hooks, versioned graph document, graph serialization.
+# Portable C++20 headers, so they build with any test configuration and run
+# in the Windows smoke workflow as well as blueprint-cxx20.yml.
+if(BUILD_TESTING)
+ find_package(Threads REQUIRED)
+ foreach(test_name blueprint_debugger_profiler blueprint_execution_hooks
+                   blueprint_graph_document blueprint_graph_serialization)
+  add_executable(${test_name}_test Tests/${test_name}_test.cpp)
+  target_compile_features(${test_name}_test PRIVATE cxx_std_20)
+  target_link_libraries(${test_name}_test PRIVATE Threads::Threads)
+  mtb_keep_asserts(${test_name}_test)
+  add_test(NAME ${test_name}_test COMMAND ${test_name}_test)
+  set_tests_properties(${test_name}_test PROPERTIES TIMEOUT 30)
+ endforeach()
+endif()
