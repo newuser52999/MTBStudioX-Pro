@@ -846,6 +846,12 @@ if(BUILD_TESTING AND NOT TARGET clone_video_output_validator_test)
  add_test(NAME clone_video_output_validator_test COMMAND clone_video_output_validator_test)
 endif()
 
+if(BUILD_TESTING AND NOT TARGET clone_ffmpeg_video_provider_test)
+ add_executable(clone_ffmpeg_video_provider_test Tests/clone_ffmpeg_video_provider_test.cpp)
+ target_compile_features(clone_ffmpeg_video_provider_test PRIVATE cxx_std_20)
+ add_test(NAME clone_ffmpeg_video_provider_test COMMAND clone_ffmpeg_video_provider_test)
+endif()
+
 if(BUILD_TESTING AND NOT TARGET clone_filesystem_source_reader_test)
  add_executable(clone_filesystem_source_reader_test Tests/clone_filesystem_source_reader_test.cpp)
  target_compile_features(clone_filesystem_source_reader_test PRIVATE cxx_std_20)
