@@ -102,5 +102,25 @@ int main()
         return 10;
     }
 
+    // A project Assets symlink must not let generated voice files escape
+    // into a directory outside the project. Skip only when the host refuses
+    // to create directory symlinks (for example, unprivileged Windows).
+    const auto linked_project = root / "linked-project";
+    const auto outside_assets = root / "outside-assets";
+    fs::create_directories(linked_project);
+    fs::create_directories(outside_assets);
+    std::error_code symlink_error;
+    fs::create_directory_symlink(outside_assets,
+                                 linked_project / "Assets",
+                                 symlink_error);
+    if (!symlink_error) {
+        if (VoiceAssetStore::save(linked_project, 503U, "Escaping",
+                                  EngineId::Fighting, audio, catalog) ||
+            catalog.find(503U) != nullptr ||
+            fs::exists(outside_assets / "Audio/Voice/voice_503.wav")) {
+            return 11;
+        }
+    }
+
     return 0;
 }
