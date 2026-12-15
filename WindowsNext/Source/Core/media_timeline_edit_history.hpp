@@ -26,7 +26,10 @@ public:
  bool execute(MediaTimeline& timeline,const AssetCatalog& assets,const std::function<bool()>& edit){
   if(!edit)return false;
   const auto before=timeline.clips();
-  if(!edit())return false;
+  if(!edit()){
+   if(!same(before,timeline.clips()))timeline.replace_all(before,assets);
+   return false;
+  }
   if(same(before,timeline.clips()))return true;
   push_undo(before);redo_.clear();return true;
  }
