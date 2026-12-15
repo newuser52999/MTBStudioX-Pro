@@ -6,6 +6,11 @@
 #include <limits>
 #include <sstream>
 #include <thread>
+#include <type_traits>
+#include <utility>
+
+static_assert(noexcept(std::declval<mtb::blueprint::BlueprintProfiler::Scope&>().~Scope()));
+static_assert(std::is_nothrow_move_constructible_v<mtb::blueprint::BlueprintProfiler::Scope>);
 int main(){using namespace mtb::blueprint;
  BlueprintDebugger dbg(3U);
  if(!dbg.add_breakpoint(1,10)||dbg.add_breakpoint(1,10)||dbg.add_breakpoint(0,10)||!dbg.has_breakpoint(1,10))return 1;
@@ -28,6 +33,8 @@ int main(){using namespace mtb::blueprint;
  NodeProfile p;if(!profiler.find(1,10,p)||p.calls!=2||p.failures!=1||p.total_ms!=6||p.min_ms!=2||p.max_ms!=4||p.mean_ms!=3||p.ema_ms!=3||p.failure_rate_percent()!=50)return 10;
  bool failed=false;{auto scope=profiler.measure(1,12,failed);std::this_thread::sleep_for(std::chrono::milliseconds(1));failed=true;}
  if(!profiler.find(1,12,p)||p.calls!=1||p.failures!=1)return 11;
+ auto original_scope=profiler.measure(1,13);{auto moved_scope=std::move(original_scope);}
+ if(!profiler.find(1,13,p)||p.calls!=1||p.failures!=0)return 22;
  auto summary=profiler.summary(1);if(summary.node_count!=4||summary.total_calls!=5||summary.total_failures!=3||summary.slowest_node.node_id!=10)return 12;
  auto sorted=profiler.snapshot(1);if(sorted.size()!=4||sorted.front().node_id!=10)return 13;
  std::ostringstream csv;if(!profiler.export_csv(csv,1)||csv.str().find("graph_id,node_id,calls")!=0||csv.str().find("1,10,2,1")==std::string::npos)return 14;
