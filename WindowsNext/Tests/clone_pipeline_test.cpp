@@ -25,8 +25,10 @@ int main() {
     if (!providers.register_provider(MediaProcessorKind::Video,
         [](const MediaProcessRequest&, std::span<const std::byte> input,
            std::vector<std::byte>& output) {
-            output.assign(input.begin(), input.end());
-            output.push_back(std::byte{'!'});
+            (void)input;
+            output = {std::byte{0},std::byte{0},std::byte{0},std::byte{12},
+                std::byte{'f'},std::byte{'t'},std::byte{'y'},std::byte{'p'},
+                std::byte{'i'},std::byte{'s'},std::byte{'o'},std::byte{'m'}};
             return true;
         })) return 9;
     const auto result = ClonePipeline(CloneFolderLayout(root)).run(candidates, reader, {}, &providers);
@@ -36,7 +38,7 @@ int main() {
         std::filesystem::file_size(output, ec) != 4U || ec) return 3;
     const auto video_output = root / "CloneMode" / "NewClone" / "video" / "clip.mp4";
     if (!std::filesystem::is_regular_file(video_output) ||
-        std::filesystem::file_size(video_output, ec) != 5U || ec) return 10;
+        std::filesystem::file_size(video_output, ec) != 12U || ec) return 10;
     const auto rejected = ClonePipeline(CloneFolderLayout(root)).run(
         {{"../escape.obj", 4U, true, false}}, reader);
     if (rejected.error != PipelineError::ImportRejected) return 4;
