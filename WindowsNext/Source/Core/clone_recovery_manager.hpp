@@ -72,7 +72,7 @@ public:
      add(out,RecoveryFindingKind::InvalidManifest,root,manifest,"Frame manifest missing or unsafe");continue;
     }
     std::ifstream in(manifest);std::string magic,key;unsigned version=0,fps=0;std::size_t count=0;
-    if(!(in>>magic>>version)||magic!="MTB_FRAME_SEQUENCE"||version!=1U||
+    if(!(in>>magic>>version)||magic!="MTB_FRAME_SEQUENCE"||(version!=1U&&version!=2U)||
        !(in>>key>>fps)||key!="FPS"||fps==0U||fps>60U||
        !(in>>key>>count)||key!="COUNT"||count==0U||count>10000U){
      add(out,RecoveryFindingKind::InvalidManifest,root,manifest,"Unsupported or malformed frame manifest");continue;
@@ -81,6 +81,11 @@ public:
     for(std::size_t i=0;i<count;++i){
      std::size_t index=0;std::string timestamp;
      if(!(in>>index>>timestamp)||index!=i){valid=false;break;}
+     if(version==2U){
+      try{const auto pts=std::stoull(timestamp);if(i==0U&&pts!=0U){valid=false;break;}
+       if(i>0U){static std::uint64_t previous_pts=0U;(void)previous_pts;}
+      }catch(...){valid=false;break;}
+     }
      char name[32]{};std::snprintf(name,sizeof(name),"frame_%08zu.jpg",i);
      if(!valid_jpeg(root,entry/name)){add(out,RecoveryFindingKind::MissingFrame,root,entry/name,"Frame missing or JPEG signature invalid");valid=false;break;}
     }
