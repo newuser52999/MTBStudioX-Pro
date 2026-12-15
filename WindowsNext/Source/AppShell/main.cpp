@@ -25,6 +25,7 @@
 #include "../Core/sim_make_engine_registry.hpp"
 #include "../Core/hybrid_project_session.hpp"
 #include "../Core/hybrid_engine.hpp"
+#include "../Core/media_timeline_viewport.hpp"
 #include "../Core/windows_wasapi_backend.hpp"
 #include "../Core/fighting_animation_config.hpp"
 #include "../Core/fighting_roster_config.hpp"
@@ -729,6 +730,43 @@ struct AppMediaSource final:mtb::app::WindowsTimelineMediaSource {
 };
 static AppMediaSource app_media_source;
 static mtb::app::TimelineViewport timeline_viewport(&app_media_source);
+static HWND timeline_canvas=nullptr;
+static mtb::sim_make::MediaTimelineViewport clone_timeline_viewport;
+static LRESULT CALLBACK timeline_canvas_proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
+ if(m==WM_PAINT){
+  PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);RECT rc{};GetClientRect(w,&rc);
+  FillRect(dc,&rc,GetSysColorBrush(COLOR_WINDOW));
+  const auto& clips=hybrid_project_session.media_timeline().clips();
+  clone_timeline_viewport.configure(double((std::max)(1L,rc.right)),100.0,0U);
+  HPEN grid=CreatePen(PS_SOLID,1,RGB(225,228,232));HGDIOBJ old=SelectObject(dc,grid);
+  for(int x=0;x<rc.right;x+=100){MoveToEx(dc,x,18,nullptr);LineTo(dc,x,rc.bottom);wchar_t label[24]{};wsprintfW(label,L"%d s",x/100);TextOutW(dc,x+2,2,label,lstrlenW(label));}
+  SelectObject(dc,old);DeleteObject(grid);
+  const auto list=GetDlgItem(GetParent(w),282);const auto index=list?SendMessageW(list,LB_GETCURSEL,0,0):LB_ERR;
+  const auto selected=index==LB_ERR?0ULL:static_cast<std::uint64_t>(SendMessageW(list,LB_GETITEMDATA,static_cast<WPARAM>(index),0));
+  for(const auto& clip:clips){
+   const auto rect=clone_timeline_viewport.clip_rect(clip);if(!rect)continue;
+   const int lane=clip.kind==mtb::sim_make::MediaClipKind::Audio?0:clip.kind==mtb::sim_make::MediaClipKind::Video?1:2;
+   RECT box{static_cast<LONG>(rect->left),22+lane*34,static_cast<LONG>((std::max)(rect->left+4.0,rect->right)),50+lane*34};
+   if(box.right<0||box.left>rc.right)continue;
+   const COLORREF color=selected==clip.id?RGB(45,105,190):lane==0?RGB(70,145,105):lane==1?RGB(70,125,180):RGB(155,120,65);
+   HBRUSH brush=CreateSolidBrush(color);FillRect(dc,&box,brush);DeleteObject(brush);
+   SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(255,255,255));
+   const auto label=std::to_wstring(clip.id);DrawTextW(dc,label.c_str(),static_cast<int>(label.size()),&box,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+  }
+  EndPaint(w,&ps);return 0;
+ }
+ if(m==WM_LBUTTONDOWN){
+  const int x=GET_X_LPARAM(b);const int y=GET_Y_LPARAM(b);const int lane=(y>=22&&y<50)?0:(y>=56&&y<84)?1:(y>=90&&y<118)?2:-1;
+  if(lane>=0){const auto& clips=hybrid_project_session.media_timeline().clips();for(const auto& clip:clips){
+   const int target=clip.kind==mtb::sim_make::MediaClipKind::Audio?0:clip.kind==mtb::sim_make::MediaClipKind::Video?1:2;
+   if(target!=lane)continue;const auto hit=clone_timeline_viewport.hit_test(clip,double(x),0.0);
+   if(hit.part!=mtb::sim_make::TimelineHitPart::None){const auto list=GetDlgItem(GetParent(w),282);if(list){const auto count=SendMessageW(list,LB_GETCOUNT,0,0);for(LRESULT i=0;i<count;++i)if(static_cast<std::uint64_t>(SendMessageW(list,LB_GETITEMDATA,static_cast<WPARAM>(i),0))==clip.id){SendMessageW(list,LB_SETCURSEL,static_cast<WPARAM>(i),0);break;}}InvalidateRect(w,nullptr,FALSE);break;}
+  }}
+  return 0;
+ }
+ return DefWindowProcW(w,m,a,b);
+}
+static LRESULT CALLBACK timeline_canvas_proc(HWND w,UINT m,WPARAM a,LPARAM b){return timeline_canvas_proc_impl(w,m,a,b);}
 static void update_timeline_media(){
  static bool audio_reported=false,picture_reported=false;
  auto& session=hybrid_project_session;
@@ -917,6 +955,7 @@ static void refresh_timeline(HWND w){
  }
  SendMessageW(list,WM_SETREDRAW,TRUE,0);
  InvalidateRect(list,nullptr,TRUE);
+ if(timeline_canvas)InvalidateRect(timeline_canvas,nullptr,FALSE);
 }
 
 static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
@@ -926,6 +965,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_MOUSEWHEEL){int delta=GET_WHEEL_DELTA_WPARAM(a);for(int i=0;i<std::abs(delta)/WHEEL_DELTA;++i)SendMessageW(w,WM_VSCROLL,delta>0?SB_LINEUP:SB_LINEDOWN,0);return 0;}
 
  if(m==WM_CREATE){
+ timeline_canvas=CreateWindowW(L"MTBTimelineCanvas",L"",WS_CHILD|WS_VISIBLE|WS_BORDER,20,2712,540,132,w,reinterpret_cast<HMENU>(296),GetModuleHandleW(nullptr),nullptr);
  CreateWindowW(L"STATIC",L"Timeline preview (video, audio and subtitles)",WS_CHILD|WS_VISIBLE,20,2340,390,22,w,nullptr,nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Import MP4",WS_CHILD|WS_VISIBLE|WS_TABSTOP,420,2338,140,25,w,reinterpret_cast<HMENU>(259),nullptr,nullptr);
  const auto timeline_button=[w](int id,const wchar_t* label,int x,int width){
@@ -2889,6 +2929,7 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR,int show){
  if(!RegisterClassW(&c))return 1;
  WNDCLASSW graph{};graph.hInstance=h;graph.lpfnWndProc=graph_proc;graph.lpszClassName=L"MTBFrameGraph";if(!RegisterClassW(&graph))return 1;
  WNDCLASSW preview{};preview.hInstance=h;preview.lpfnWndProc=image_preview_proc;preview.lpszClassName=L"MTBImagePreview";if(!RegisterClassW(&preview))return 1;
+ WNDCLASSW timeline{};timeline.hInstance=h;timeline.lpfnWndProc=timeline_canvas_proc;timeline.lpszClassName=L"MTBTimelineCanvas";timeline.hCursor=LoadCursorW(nullptr,IDC_HAND);timeline.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_WINDOW+1);if(!RegisterClassW(&timeline))return 1;
  HWND w=CreateWindowW(c.lpszClassName,L"MTBStudioX Pro - Configuration Prototype",(WS_OVERLAPPEDWINDOW | WS_VSCROLL),CW_USEDEFAULT,CW_USEDEFAULT,660,1020,nullptr,nullptr,h,nullptr);
  if(!w){if(SUCCEEDED(com_init))CoUninitialize();return 2;}ShowWindow(w,show);MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){
   if(msg.message==WM_KEYDOWN&&(GetKeyState(VK_CONTROL)&0x8000)&&(msg.hwnd==w||IsChild(w,msg.hwnd))){
