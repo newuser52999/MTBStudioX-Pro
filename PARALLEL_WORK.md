@@ -96,3 +96,12 @@ Codex added `WindowsNext/Source/Core/video_frame_sequence_extractor.hpp`, the Wi
 The portable focused test covers successful timestamp sampling, frame-count and byte-budget limits, oversized frames, malformed RGBA buffers, decoder failure, output callback failure and invalid options.
 
 **Claude handoff required:** register `video_frame_sequence_extractor_test` in `WindowsNext/CMakeLists.txt`, run it in the focused test suite, and compile the Windows-only adapter as part of the Windows x64 build. Verify a real local MP4 fixture through the adapter on Windows before marking native extraction passed. Codex has not compiled or executed these changes. Commits: `df2697ea3aa2113154fc9285e290dbda3371cea5`, `c111d9cbb50bc8751a7309dfdd64eeaa81200110`, `20db58e0bf4e3c5d72fd24d6de31e54736da0ea9`, `1ede42d7d936c554f34f7b1f83a2179c3a7ac5cd`.
+
+
+## Video scene analysis handoff — 2026-12-15
+
+Codex added `WindowsNext/Source/Core/video_scene_change_detector.hpp`, `WindowsNext/Source/Core/video_scene_analysis_pipeline.hpp`, and `WindowsNext/Tests/video_scene_change_detector_test.cpp`. The detector computes normalized per-channel RGB histograms from bounded RGBA frames and reports candidate scene-cut timestamps when histogram distance crosses a configurable threshold and minimum scene spacing is satisfied. It rejects malformed image buffers, non-monotonic timestamps and invalid options, and caps analyzed frames. The pipeline composes this detector with the existing bounded frame sequence extractor and forwards each sampled frame to a caller-owned thumbnail consumer; it does not invent thumbnail persistence or retain the entire video in memory.
+
+The test covers a hard cut, minimum scene spacing, a same-bin low-change frame, malformed pixel data, duplicate timestamps, frame caps, invalid histogram settings and end-to-end pipeline sampling/thumbnail callbacks.
+
+**Claude handoff required:** register `video_scene_change_detector_test` in `WindowsNext/CMakeLists.txt`; compile/run it and verify Windows frame extraction using a real media fixture. Thumbnail file persistence and GUI scene-list integration remain separate work. Codex has not compiled or executed these changes. Commits: `33093b8245d8ca1745991030891ba1267b1ab410`, `89c3e863af328d1f9ad3faa63ac38a7da5ac6a2f`, `6b615ac2b9530aaee41ca7411c6ccfad2045005d`, `b518ee92496f9dce75293fb7e10c0afa888d94d3`, `53bf2bc86ba84feda23fe594cf10320c75327a34`.
