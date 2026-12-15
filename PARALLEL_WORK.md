@@ -105,3 +105,12 @@ Codex added `WindowsNext/Source/Core/video_scene_change_detector.hpp`, `WindowsN
 The test covers a hard cut, minimum scene spacing, a same-bin low-change frame, malformed pixel data, duplicate timestamps, frame caps, invalid histogram settings and end-to-end pipeline sampling/thumbnail callbacks.
 
 **Claude handoff required:** register `video_scene_change_detector_test` in `WindowsNext/CMakeLists.txt`; compile/run it and verify Windows frame extraction using a real media fixture. Thumbnail file persistence and GUI scene-list integration remain separate work. Codex has not compiled or executed these changes. Commits: `33093b8245d8ca1745991030891ba1267b1ab410`, `89c3e863af328d1f9ad3faa63ac38a7da5ac6a2f`, `6b615ac2b9530aaee41ca7411c6ccfad2045005d`, `b518ee92496f9dce75293fb7e10c0afa888d94d3`, `53bf2bc86ba84feda23fe594cf10320c75327a34`.
+
+
+## Editable video scene list handoff — 2026-12-15
+
+Codex added `WindowsNext/Source/Core/video_scene_list.hpp` and `WindowsNext/Tests/video_scene_list_test.cpp`. The list builds ordered editable scene records from a completed scene-analysis result and source video asset ID. Each record retains source in/out timestamps separately from its editable timeline start, has a stable deterministic ID within the source/cut ordering, and supports rename, timeline move/reorder, thumbnail relative-path assignment, lookup and removal. Thumbnail paths are constrained to safe project-relative paths. Invalid or incomplete analysis is rejected without replacing the existing list.
+
+The test covers cut-to-scene conversion, source timestamp preservation, rename, safe/unsafe thumbnail paths, timeline reordering, duration limits, removal, and invalid analysis preserving existing records.
+
+**Claude handoff required:** register `video_scene_list_test` in `WindowsNext/CMakeLists.txt` and run it. PNG thumbnail file generation, durable project serialization, and GUI scene-list integration remain outstanding; this change only stores the safe relative thumbnail reference. Codex has not compiled or executed the test. Commits: `b4510cfce538644ddef63b2cdf668423aae9fe65`, `a2b776855454dbae1e1e3c5b1bff3d2e04bf080c`.
