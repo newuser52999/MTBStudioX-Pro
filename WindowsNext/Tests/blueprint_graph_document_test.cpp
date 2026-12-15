@@ -74,13 +74,20 @@ int main()
                     GraphDiagnosticCode::DuplicateConnection));
 
     invalid = graph;
+    invalid.nodes[0].pins[0].type = static_cast<PinType>(255U);
+    assert(has_code(validate_graph(invalid),
+                    GraphDiagnosticCode::InvalidPinDefinition));
+
+    invalid = graph;
     invalid.id = 0U;
     assert(has_code(validate_graph(invalid),
                     GraphDiagnosticCode::InvalidGraphId));
 
     GraphValidationLimits limits;
     limits.max_nodes = 1U;
-    assert(!validate_graph(graph, limits).valid());
+    const auto limited = validate_graph(graph, limits);
+    assert(!limited.valid());
+    assert(has_code(limited, GraphDiagnosticCode::GraphLimitExceeded));
 
     // Validation must not mutate the source document.
     assert(graph.nodes.size() == 2U);
