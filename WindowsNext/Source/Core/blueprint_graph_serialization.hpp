@@ -58,15 +58,15 @@ inline bool read_token(
     std::size_t max_bytes)
 {
     token.clear();
-    char ch = '\\0';
+    char ch = '\0';
 
     while (input.get(ch)) {
         if (consumed >= max_bytes) {
             return false;
         }
         ++consumed;
-        if (ch != ' ' && ch != '\\t' && ch != '\\n' &&
-            ch != '\\r' && ch != '\\f' && ch != '\\v') {
+        if (ch != ' ' && ch != '\t' && ch != '\n' &&
+            ch != '\r' && ch != '\f' && ch != '\v') {
             token.push_back(ch);
             break;
         }
@@ -81,8 +81,8 @@ inline bool read_token(
             return false;
         }
         ++consumed;
-        if (ch == ' ' || ch == '\\t' || ch == '\\n' ||
-            ch == '\\r' || ch == '\\f' || ch == '\\v') {
+        if (ch == ' ' || ch == '\t' || ch == '\n' ||
+            ch == '\r' || ch == '\f' || ch == '\v') {
             return true;
         }
         token.push_back(ch);
