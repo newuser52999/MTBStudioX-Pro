@@ -44,14 +44,17 @@ public:
    const auto staging=base/(sequence_id+".staging");
    const auto destination=base/"Frames"/sequence_id;
    std::error_code ec;
-   if(!std::filesystem::is_directory(staging,ec)||ec||
+   const auto staging_status=std::filesystem::symlink_status(staging,ec);
+   if(ec||std::filesystem::is_symlink(staging_status)||!std::filesystem::is_directory(staging_status)||
       std::filesystem::exists(destination,ec)||ec){result.error=FrameStoreError::DestinationExists;return result;}
+   // Refuse unknown entries, links, manifests, and non-contiguous frame names.
    std::size_t existing=0U;
    for(;existing<frames.size();++existing){
     char name[32]{};std::snprintf(name,sizeof(name),"frame_%08zu.jpg",existing);
     const auto file=staging/name;
-    if(!std::filesystem::exists(file,ec)){if(ec){result.error=FrameStoreError::WriteFailed;return result;}break;}
-    if(ec||!std::filesystem::is_regular_file(file,ec)||ec){result.error=FrameStoreError::InvalidInput;return result;}
+    const auto file_status=std::filesystem::symlink_status(file,ec);
+    if(ec==std::errc::no_such_file_or_directory){ec.clear();break;}
+    if(ec||std::filesystem::is_symlink(file_status)||!std::filesystem::is_regular_file(file_status)){result.error=FrameStoreError::InvalidInput;return result;}
     std::ifstream in(file,std::ios::binary);
     const auto& expected=frames[existing].jpeg_bytes;
     std::vector<char> actual(expected.size());
@@ -61,6 +64,19 @@ public:
      result.error=FrameStoreError::InvalidInput;return result;
     }
    }
+   for(const auto& entry:std::filesystem::directory_iterator(staging,ec)){
+    if(ec){result.error=FrameStoreError::WriteFailed;return result;}
+    const auto name=entry.path().filename().string();
+    if(name=="frames.txt"||name=="frames.txt.staging"){result.error=FrameStoreError::DestinationExists;return result;}
+    if(name.size()!=17U||name.substr(0,6)!="frame_"||name.substr(14)!=".jpg"){result.error=FrameStoreError::InvalidInput;return result;}
+    const auto status=entry.symlink_status(ec);
+    if(ec||std::filesystem::is_symlink(status)||!std::filesystem::is_regular_file(status)){result.error=FrameStoreError::InvalidInput;return result;}
+    const auto digits=name.substr(6,8);
+    if(!std::all_of(digits.begin(),digits.end(),[](char c){return c>='0'&&c<='9';})){result.error=FrameStoreError::InvalidInput;return result;}
+    const auto index=static_cast<std::size_t>(std::stoul(digits));
+    if(index>=existing){result.error=FrameStoreError::InvalidInput;return result;}
+   }
+   if(ec){result.error=FrameStoreError::WriteFailed;return result;}
    for(std::size_t i=existing;i<frames.size();++i){
     char name[32]{};std::snprintf(name,sizeof(name),"frame_%08zu.jpg",i);
     std::ofstream out(staging/name,std::ios::binary|std::ios::out);
