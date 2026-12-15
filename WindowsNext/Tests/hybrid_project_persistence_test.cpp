@@ -38,7 +38,7 @@ int main(){
  if(!load_project(file,restored)||!restored.open())return 6;
  if(restored.setup().project_name!=setup.project_name||restored.setup().engine!=setup.engine||
     restored.setup().dimension!=setup.dimension||restored.setup().local_players!=4||
-    restored.assets().count(EngineId::Fighting)!=2)return 7;
+    restored.assets().count(EngineId::Fighting)!=5)return 7;
  const auto& restored_stage=restored.stage_config();
  if(restored_stage.camera_x!=125.5||restored_stage.camera_y!=-42.25||restored_stage.zoom!=1.75||restored_stage.layers[0].path!=L"Assets/Stages/City skyline.png"||restored_stage.layers[0].depth!=0.35||restored_stage.layers[0].x!=12.0||restored_stage.layers[0].y!=-4.0||restored_stage.layers[0].visible)return 18;
  const auto* restored_gate=restored.stage_objects().find(70);const auto* restored_spikes=restored.stage_objects().find(71);
@@ -85,7 +85,7 @@ int main(){
     !loaded_clock.play()||!loaded_clock.seek(125)||loaded_clock.active_clips().size()!=1)return 41;
  std::stringstream v0("MTBHYBRID 0\n\"Bad ver\" 0 2 1 1 0 1\n0\n0 0 0 0 0\n");
  std::stringstream v8("MTBHYBRID 8\n\"Future ver\" 0 2 1 1 0 1\n0\n0 0 0 0 0\n");
- if(load_project(v0,preserved)||load_project(v8,preserved)||preserved.setup().project_name!="Keep this")return 27;
+ if(load_project(v0,preserved)||load_project(v9,preserved)||preserved.setup().project_name!="Keep this")return 27;
 
  // Version 6 projects have no stage state block and load with an empty stage.
  auto v6_text=saved_text;
