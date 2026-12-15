@@ -71,6 +71,8 @@ enum class GraphDiagnosticCode : std::uint8_t {
     InvalidNodeType,
     InvalidPinId,
     DuplicatePinId,
+    InvalidPinDefinition,
+    GraphLimitExceeded,
     InvalidConnectionEndpoint,
     WrongConnectionDirection,
     IncompatiblePinTypes,
@@ -152,7 +154,7 @@ inline const GraphPin* find_pin(
     }
     if (graph.nodes.size() > limits.max_nodes ||
         graph.connections.size() > limits.max_connections) {
-        add(GraphDiagnosticCode::InvalidNodeType);
+        add(GraphDiagnosticCode::GraphLimitExceeded);
         return result;
     }
 
@@ -183,6 +185,17 @@ inline const GraphPin* find_pin(
             }
             else if (!pin_ids.insert(pin.id).second) {
                 add(GraphDiagnosticCode::DuplicatePinId, node.id, pin.id);
+            }
+
+            const bool valid_direction =
+                pin.direction == PinDirection::Input ||
+                pin.direction == PinDirection::Output;
+            const bool valid_type =
+                pin.type >= PinType::Execution &&
+                pin.type <= PinType::Any;
+            if (!valid_direction || !valid_type) {
+                add(GraphDiagnosticCode::InvalidPinDefinition,
+                    node.id, pin.id);
             }
         }
     }
