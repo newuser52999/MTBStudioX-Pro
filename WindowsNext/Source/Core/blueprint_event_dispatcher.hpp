@@ -247,22 +247,37 @@ public:
     }
 
     EventDispatchReport publish(
-        const BlueprintRuntimeEvent& event,
+        const BlueprintRuntimeEvent& incoming,
         BlueprintExecutionQueue* queue = nullptr,
         BlueprintGraphScheduler* scheduler = nullptr)
     {
         EventDispatchReport report;
-        if (!valid_event(event)) {
+        if (!valid_event(incoming)) {
             report.status = EventDispatchStatus::InvalidEvent;
             return report;
         }
 
-        if (event.event_depth > options_.max_event_cascade_depth) {
+        // A callback cannot restart a synchronous cascade by supplying zero.
+        // Widen before incrementing to avoid wraparound at UINT32_MAX.
+        std::uint64_t depth = incoming.event_depth;
+        if (active_depth_ != nullptr) {
+            depth = (std::max)(depth, std::uint64_t{*active_depth_} + 1U);
+        }
+        if (depth > options_.max_event_cascade_depth) {
             std::scoped_lock lock(mutex_);
             total_depth_blocked_ = saturating_add(total_depth_blocked_, 1U);
             report.status = EventDispatchStatus::DepthLimitExceeded;
             return report;
         }
+
+        const auto effective_depth = static_cast<std::uint32_t>(depth);
+        std::optional<BlueprintRuntimeEvent> normalized;
+        if (effective_depth != incoming.event_depth) {
+            normalized.emplace(incoming);
+            normalized->event_depth = effective_depth;
+        }
+        const BlueprintRuntimeEvent& event = normalized ? *normalized : incoming;
+        const CascadeScope cascade(effective_depth);
 
         std::vector<std::shared_ptr<SubscriptionEntry>> matches;
         {
@@ -476,6 +491,25 @@ public:
     }
 
 private:
+    // A thread-local scope follows synchronous calls, including calls between
+    // dispatchers, without sharing depth between independent worker threads.
+    inline static thread_local const std::uint32_t* active_depth_ = nullptr;
+
+    class CascadeScope final {
+    public:
+        explicit CascadeScope(std::uint32_t depth) noexcept
+            : previous_(active_depth_), depth_(depth)
+        {
+            active_depth_ = &depth_;
+        }
+        ~CascadeScope() noexcept { active_depth_ = previous_; }
+        CascadeScope(const CascadeScope&) = delete;
+        CascadeScope& operator=(const CascadeScope&) = delete;
+    private:
+        const std::uint32_t* previous_;
+        const std::uint32_t depth_;
+    };
+
     struct SubscriptionEntry {
         EventSubscriptionId id = 0;
         EventSubscriptionSpec spec{};
