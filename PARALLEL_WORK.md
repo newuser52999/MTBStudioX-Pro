@@ -216,3 +216,14 @@ The controller selects scenes, seeks within the selected source in/out range, se
 **Claude handoff required:** register `video_scene_preview_controller_test` in `WindowsNext/CMakeLists.txt`; compile/run it with the timeline editor/layout tests. AppShell should consume preview requests, resolve the source asset through `HybridProjectSession::resolve_video_source`, and forward the asset path and timestamp to its existing MP4 preview backend. The visible preview panel, thumbnail strip, property controls and autosave remain AppShell work. Codex has not compiled or executed the new test.
 
 Commit: `b726f43784d5f0d08c333a4814d4d92d05c0dd89`, `c6d9694cfa8fd01e1f0cf16ba5d4e6ecf7d17a71`, `f2a599f988d64091c7f0e046def40a8cc32cd31e`.
+
+
+## Clone Mode scene properties and autosave-dirty tracking — 2026-12-15
+
+Codex extended `VideoSceneTimelineEditor` with property-panel operations: rename scene, set thumbnail reference and clear thumbnail reference. These use candidate copies so invalid changes do not mutate the scene list, and all accepted edits participate in undo/redo. The editor now tracks a monotonically increasing revision, exposes `is_dirty()`, and provides `mark_saved()` for the persistence owner to acknowledge a successful save. Undo/redo also increment the revision, so reverting content still correctly triggers a save.
+
+Updated `video_scene_timeline_editor_test.cpp` to cover rename validation, thumbnail path validation, thumbnail undo/redo, and dirty revision acknowledgement.
+
+**Claude handoff required:** register/update `video_scene_timeline_editor_test` in `WindowsNext/CMakeLists.txt`, run it and the other Clone Mode tests. AppShell property panel should call these editor methods; invoke project save/debounce when `is_dirty()` is true, and call `mark_saved()` only after persistence succeeds. Do not mark clean on a failed save. This is still model-level integration, not a rendered GUI. Codex has not compiled or executed the test.
+
+Commits: `c23789ddd747cc35be39b1b4a7a18c8318186a56`, `27e1101abb938c9e68222bd4d08f273021176d53`, `b027e7b5f6a83371569e388a0260e7f38522587d`, `b0e1d684fa0c4867343a17e7d9c0ed0d35029c1e`.
