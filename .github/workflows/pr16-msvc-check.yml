@@ -1,0 +1,19 @@
+name: PR 16 recovered Blueprint sources (MSVC)
+# Verification only, not for merging: PR 16's base has no Blueprint CMake
+# entries, so its Windows smoke run builds none of these files.
+on:
+  push:
+    branches: ['claude-blueprint/pr16-msvc-check']
+permissions:
+  contents: read
+jobs:
+  msvc:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run each suite, then compile each header alone
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat" >nul
+          python WindowsNext\tools\pr16_msvc_check.py
