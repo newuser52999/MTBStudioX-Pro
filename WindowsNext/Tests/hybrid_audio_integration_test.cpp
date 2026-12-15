@@ -58,5 +58,5 @@ int main(){
  HybridEngine integrity_check;
  if(integrity_check.load_project_file(project_file)){std::fprintf(stderr,"hybrid_audio_integration_test failed at check %d\\n",17);return 17;}
  std::filesystem::remove_all(root,ec);
- {std::fprintf(stderr,"hybrid_audio_integration_test failed at check %d\\n",0);return 0;}
+ return 0;
 }
