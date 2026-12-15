@@ -870,6 +870,12 @@ if(BUILD_TESTING AND NOT TARGET clone_streaming_media_processor_test)
  add_test(NAME clone_streaming_media_processor_test COMMAND clone_streaming_media_processor_test)
 endif()
 
+if(BUILD_TESTING AND NOT TARGET clone_filesystem_stream_reader_test)
+ add_executable(clone_filesystem_stream_reader_test Tests/clone_filesystem_stream_reader_test.cpp)
+ target_compile_features(clone_filesystem_stream_reader_test PRIVATE cxx_std_20)
+ add_test(NAME clone_filesystem_stream_reader_test COMMAND clone_filesystem_stream_reader_test)
+endif()
+
 # Blueprint Studio shared Core debugger/profiler regression coverage.
 
 if(NOT TARGET blueprint_profiler_tests)
