@@ -157,6 +157,7 @@ struct NodeDispatchOutcome {
     std::vector<RuntimeValue> outputs{};
     std::vector<NodeId> next_nodes{};
     std::string error_message{};
+    bool explicit_routing = false;
 
     [[nodiscard]] static NodeDispatchOutcome ok(
         std::vector<RuntimeValue> out = {},
