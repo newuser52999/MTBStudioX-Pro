@@ -157,3 +157,14 @@ Extended the existing Windows `image_wic_test` to cover a valid PNG, missing fil
 **Claude handoff required:** run `image_wic_test` on Windows and confirm the new WIC decoder validation compiles and passes. The project-loading caller still needs to invoke `validate_thumbnails` after restoring a session and before presenting the Clone Mode scene list. Thumbnail regeneration from the original source video is not implemented by this change. Codex has not compiled or executed the Windows test.
 
 Commits: `03fc9d18190e5f7e7df2765184f13bec8d8f9df6`, `f08c5a4c644ddc9b5a38497361dd55d32ecfebc3`.
+
+
+## Clone Mode source-video asset recovery handoff — 2026-12-15
+
+Codex added `AssetKind::Video` (appended to preserve existing enum values) and updated catalog/project deserialization validation to accept it. Added `WindowsNext/Source/Core/video_source_asset_resolver.hpp` with a project-root-scoped resolver that validates catalog type, resolves relative paths, canonicalizes files, rejects path traversal/symlink escapes and non-regular files, and reports missing source media without mutating the catalog. Explicit reconnect accepts only an existing absolute file inside the project root and updates only the asset's relative path; the asset ID, logical name and existing content hash remain intact. No hash is invented.
+
+`HybridProjectSession` now exposes resolve/reconnect helpers, and tests were added in `video_source_asset_resolver_test.cpp` plus video-kind coverage in `sim_make_asset_catalog_test.cpp`. The resolver test covers valid lookup, missing media, explicit relocation, wrong asset kind, invalid reconnect paths, and symlink escape where the host supports symlink creation.
+
+**Claude handoff required:** register `video_source_asset_resolver_test` in `WindowsNext/CMakeLists.txt` and run it in the Windows x64 suite. Confirm project persistence round-trip for the new Video enum value (the deserializer bound was updated). The reconnect flow is explicit; automatic media search by content hash is not implemented because this module does not calculate or verify hashes. Scene-to-video asset existence validation and UI reconnect prompts remain follow-up wiring. Codex has not compiled or executed these changes.
+
+Commits: `5deffad2ee02dbb008ecaee5facdccc724931894`, `c57a498236dc6b57cfef81f75475169b19df2ef8`, `a12df2dfe28f8345a5fb26df1218f33db8226db8`, `a226e51a282dac27970d48f47f346faf91f40b76`, `ae5a0d393b06a224dd3d2c4aee067281506feb8a`, `13bfd2163112ef56f46eac2eccbfb948bba5724d`.
