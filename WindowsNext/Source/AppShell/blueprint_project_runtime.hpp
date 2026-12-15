@@ -10,6 +10,7 @@
 //   MTBBPVAL 1 <count>
 //   <node id> <value>      (count lines)
 #include "blueprint_node_library.hpp"
+#include "native_blueprint_library.hpp"
 #include "../Core/blueprint_graph_serialization.hpp"
 #include "../Core/utf8_path.hpp"
 #include <algorithm>
@@ -23,8 +24,11 @@
 #include <locale>
 #include <map>
 #include <memory>
+#include <optional>
 #include <ostream>
+#include <sstream>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
@@ -63,6 +67,71 @@ inline bool load_values(std::istream& in,NodeValues& values){
  return true;
 }
 
+// ---- Compiled graphs: <project>/Blueprints/Native/<class>.<key><.dll>
+inline constexpr const char* native_folder_name="Native";
+// Raise when the generator's output for the same graph changes meaning.
+inline constexpr int generator_revision=1;
+
+// A C++ identifier from any graph name; different names give different ones.
+inline std::string class_name(std::string_view name){
+ static constexpr char hex[]="0123456789abcdef";
+ std::string out=name.empty()?"Graph_":"Graph";   // no "__", which C++ reserves
+ for(const char ch:name){
+  const auto c=static_cast<unsigned char>(ch);
+  if((c>='0'&&c<='9')||(c>='A'&&c<='Z')||(c>='a'&&c<='z'))out+=ch;
+  else{out+='_';out+=hex[c>>4U];out+=hex[c&15U];}
+ }
+ return out;
+}
+// Identifies exactly one graph with its values, so a library built before the
+// last edit is simply not found and the graph is interpreted.
+inline std::string graph_key(const bp::GraphDocument& graph,const NodeValues& values){
+ std::ostringstream text;text.imbue(std::locale::classic());
+ text<<generator_revision<<' '<<blueprint_native::library_version<<'\n';
+ if(!bp::save_graph_document(text,graph))return {};
+ save_values(text,values);
+ return native_trust::sha256(text.str()).substr(0,32);
+}
+inline std::filesystem::path library_path(const std::filesystem::path& project,std::string_view graph,const std::string& key){
+ return project/folder_name/native_folder_name/utf8_path(class_name(graph)+"."+key+native_blueprint::library_suffix);
+}
+
+struct GraphFile { std::string name; bp::GraphDocument graph; NodeValues values; bool values_ok=false; };
+// Reads a graph and its values; nothing when the graph itself is unreadable.
+inline std::optional<GraphFile> read_graph_file(const std::filesystem::path& file){
+ GraphFile out;out.name=path_utf8(file.stem());
+ std::ifstream in(file,std::ios::binary);
+ if(!in||!bp::load_graph_document(in,out.graph))return std::nullopt;
+ auto path=file;path+=values_suffix;
+ std::ifstream values(path,std::ios::binary);
+ out.values_ok=values&&load_values(values,out.values);
+ return out;
+}
+inline std::vector<std::filesystem::path> graph_files(const std::filesystem::path& project,bool* complete=nullptr){
+ std::vector<std::filesystem::path> files;std::error_code error;
+ for(std::filesystem::directory_iterator it(project/folder_name,error),end;!error&&it!=end;it.increment(error)){
+  std::error_code type_error;
+  if(it->path().extension()==graph_extension&&it->is_regular_file(type_error))files.push_back(it->path());
+ }
+ if(complete)*complete=!error;
+ std::sort(files.begin(),files.end());
+ return files;
+}
+// SHA-256 of every compiled graph that Play would use. Only reads the files.
+inline std::vector<std::string> compiled_digests(const std::filesystem::path& project){
+ std::vector<std::string> out;
+ auto files=graph_files(project);if(files.size()>max_graphs)files.resize(max_graphs);
+ for(const auto& file:files){
+  const auto g=read_graph_file(file);if(!g)continue;
+  const auto path=library_path(project,g->name,graph_key(g->graph,g->values));
+  std::error_code error;const auto size=std::filesystem::file_size(path,error);
+  if(error||!size||size>native_blueprint::max_library_bytes)continue;
+  std::ifstream in(path,std::ios::binary);std::string bytes(static_cast<std::size_t>(size),'\0');
+  if(in.read(bytes.data(),static_cast<std::streamsize>(bytes.size())))out.push_back(native_trust::sha256(bytes));
+ }
+ return out;
+}
+
 // What the graphs asked the player to do this frame.
 struct Commands { bool jump=false,moves=false; int move=0; };
 // The game and timeline the graphs run beside. Leave a function empty when
@@ -70,6 +139,9 @@ struct Commands { bool jump=false,moves=false; int move=0; };
 struct Services {
  std::function<bool(blueprint_native::GameState&)> game;
  std::function<bool(blueprint_native::MovieInfo&)> movie;
+ // Says whether a compiled graph with this SHA-256 may be loaded. Empty means
+ // never: compiled files are then not even opened.
+ std::function<bool(const std::string&)> allow_native;
 };
 
 struct Problem { std::string graph; bp::NodeId node=0; std::string text; };
@@ -89,13 +161,9 @@ public:
   std::error_code error;
   const auto folder=folder_/folder_name;
   if(!std::filesystem::is_directory(folder,error))return 0;
-  std::vector<std::filesystem::path> files;
-  for(std::filesystem::directory_iterator it(folder,error),end;!error&&it!=end;it.increment(error)){
-   std::error_code type_error;
-   if(it->path().extension()==graph_extension&&it->is_regular_file(type_error))files.push_back(it->path());
-  }
-  if(error)report("Blueprints",0,"the folder could not be read completely");
-  std::sort(files.begin(),files.end());
+  bool complete=true;
+  auto files=graph_files(folder_,&complete);
+  if(!complete)report("Blueprints",0,"the folder could not be read completely");
   if(files.size()>max_graphs){
    report("Blueprints",0,"only the first "+std::to_string(max_graphs)+" graphs run");
    files.resize(max_graphs);
@@ -113,6 +181,10 @@ public:
 
  [[nodiscard]] bool running()const{return !graphs_.empty();}
  [[nodiscard]] std::size_t graph_count()const{return graphs_.size();}
+ // How many of them run as compiled code.
+ [[nodiscard]] std::size_t compiled_count()const{return static_cast<std::size_t>(std::count_if(graphs_.begin(),graphs_.end(),[](const Graph& g){return bool(g.compiled);}));}
+ // Why an existing compiled file was not used; the graph is interpreted then.
+ [[nodiscard]] const std::vector<Problem>& notes()const{return notes_;}
  // Newest last; at most max_output_lines.
  [[nodiscard]] const std::deque<std::string>& output()const{return output_;}
  [[nodiscard]] const std::vector<Problem>& problems()const{return problems_;}
@@ -120,42 +192,52 @@ public:
  [[nodiscard]] std::uint64_t printed()const{return printed_;}
 
 private:
- struct Graph { std::string name; bp::GraphId id=0; std::vector<bp::NodeId> starts,ticks; NodeValues values; std::map<bp::NodeId,std::int64_t> counters; bool faulted=false; };
+ // The program as a compiled graph sees it.
+ struct NativeHost final : blueprint_native::Host {
+  ProjectBlueprints& owner;std::string name;
+  NativeHost(ProjectBlueprints& o,std::string n):owner(o),name(std::move(n)){}
+  void print(std::string_view t)override{owner.print(name,std::string(t));}
+  bool game(blueprint_native::GameState& s)override{return owner.services_.game&&owner.services_.game(s);}
+  bool movie(blueprint_native::MovieInfo& m)override{return owner.services_.movie&&owner.services_.movie(m);}
+  bool jump()override{return owner.ask_jump();}
+  bool move(std::int64_t d)override{return owner.ask_move(d);}
+ };
+ struct Graph { std::unique_ptr<NativeHost> host; std::unique_ptr<native_blueprint::Library> compiled; std::string name; bp::GraphId id=0; std::vector<bp::NodeId> starts,ticks; NodeValues values; std::map<bp::NodeId,std::int64_t> counters; bool faulted=false; };
  struct Engine {
   bp::NodeRegistry registry;
   bp::BlueprintExecutionHooks hooks{256U};
   bp::GraphExecutor executor;
   explicit Engine(ProjectBlueprints& owner):executor(registry,hooks,limits()){
    blueprint_nodes::register_nodes(registry,{
-    [&owner](bp::GraphId g,bp::NodeId,const bp::Value& v){owner.print(g,v);},
+    [&owner](bp::GraphId g,bp::NodeId,const bp::Value& v){owner.print(owner.at(g).name,blueprint_nodes::value_text(v));},
     [&owner](bp::GraphId g,bp::NodeId n){const auto& values=owner.at(g).values;const auto it=values.find(n);return it==values.end()?std::int64_t{0}:it->second;},
     [&owner](bp::GraphId g,bp::NodeId n){return ++owner.at(g).counters[n];},
     [&owner](blueprint_native::GameState& s){return owner.services_.game&&owner.services_.game(s);},
     [&owner](blueprint_native::MovieInfo& m){return owner.services_.movie&&owner.services_.movie(m);},
-    [&owner]{if(!owner.services_.game)return false;owner.commands_.jump=true;return true;},
-    [&owner](std::int64_t d){if(!owner.services_.game)return false;owner.commands_.moves=true;owner.commands_.move=d>0?1:d<0?-1:0;return true;}});
+    [&owner]{return owner.ask_jump();},
+    [&owner](std::int64_t d){return owner.ask_move(d);}});
    hooks.profiler().set_enabled(false);   // play, not debugging
   }
   // Tighter than the editor's: this runs inside the game's frame.
   static bp::ExecutionLimits limits(){bp::ExecutionLimits l;l.max_nodes_per_tick=20000U;l.max_pending=20000U;return l;}
  };
 
- void clear(){engine_.reset();graphs_.clear();output_.clear();problems_.clear();printed_=0;commands_={};}
+ void clear(){engine_.reset();graphs_.clear();output_.clear();problems_.clear();notes_.clear();printed_=0;commands_={};}
+ bool ask_jump(){if(!services_.game)return false;commands_.jump=true;return true;}
+ bool ask_move(std::int64_t d){if(!services_.game)return false;commands_.moves=true;commands_.move=d>0?1:d<0?-1:0;return true;}
  Graph& at(bp::GraphId id){return graphs_.at(static_cast<std::size_t>(id-1));}
  void report(std::string graph,bp::NodeId node,std::string text){problems_.push_back({std::move(graph),node,std::move(text)});}
- void print(bp::GraphId g,const bp::Value& v){
+ void print(const std::string& graph,const std::string& text){
   ++printed_;
-  output_.push_back(at(g).name+": "+blueprint_nodes::value_text(v));
+  output_.push_back(graph+": "+text);
   if(output_.size()>max_output_lines)output_.pop_front();
  }
 
  void load(const std::filesystem::path& file){
   Graph g;g.name=path_utf8(file.stem());
-  bp::GraphDocument doc;
-  {
-   std::ifstream in(file,std::ios::binary);
-   if(!in||!bp::load_graph_document(in,doc)){report(g.name,0,"the file could not be read");return;}
-  }
+  auto read=read_graph_file(file);
+  if(!read){report(g.name,0,"the file could not be read");return;}
+  auto& doc=read->graph;
   bool needs_values=false;
   for(const auto& n:doc.nodes){
    if(!blueprint_nodes::info(n.type_id)){report(g.name,n.id,"unknown node type "+std::to_string(n.type_id));return;}
@@ -166,21 +248,35 @@ private:
   }
   if(g.starts.empty()&&g.ticks.empty())return;   // nothing can start it
   if(needs_values){
-   auto path=file;path+=values_suffix;
-   std::ifstream in(path,std::ios::binary);
    // Never run with made-up zeros: say what to do instead.
-   if(!in||!load_values(in,g.values)){report(g.name,0,"its node values are missing; open and save it in Blueprint Studio");return;}
+   if(!read->values_ok){report(g.name,0,"its node values are missing; open and save it in Blueprint Studio");return;}
   }
+  const auto key=services_.allow_native?graph_key(doc,read->values):std::string();
+  g.values=std::move(read->values);
   // Copied graph files can share an id, so each gets its own here.
   g.id=doc.id=graphs_.size()+1;
   const auto result=engine_->executor.load(doc);
   if(!result.ok()){report(g.name,result.node,result.problem==bp::LoadProblem::RequiredInputUnconnected?"a required input is not connected":"the graph is not valid");return;}
+  // The interpreter accepted it, so it can always stand in for the library.
+  if(!key.empty()){
+   const auto path=library_path(folder_,g.name,key);std::error_code missing;
+   if(std::filesystem::exists(path,missing)){
+    std::string why;const auto l=Engine::limits();
+    g.host=std::make_unique<NativeHost>(*this,g.name);
+    g.compiled=native_blueprint::Library::load(path,key,services_.allow_native,*g.host,{l.max_nodes_per_tick,l.max_pending},why);
+    if(!g.compiled)notes_.push_back({g.name,0,why});
+   }
+  }
   graphs_.push_back(std::move(g));
  }
 
  void step(bool starting){
   for(auto& g:graphs_){
    if(g.faulted)continue;
+   if(g.compiled){
+    if(!(starting?g.compiled->start():g.compiled->tick())){g.faulted=true;auto e=g.compiled->error();report(g.name,e.node,std::move(e.text));}
+    continue;
+   }
    for(const auto node:starting?g.starts:g.ticks)engine_->executor.trigger(g.id,node);
    if(engine_->executor.tick(g.id)==bp::TickResult::Faulted){
     g.faulted=true;
@@ -196,7 +292,7 @@ private:
  std::vector<Graph> graphs_;
  std::unique_ptr<Engine> engine_;
  std::deque<std::string> output_;
- std::vector<Problem> problems_;
+ std::vector<Problem> problems_,notes_;
  std::uint64_t printed_=0;
 };
 

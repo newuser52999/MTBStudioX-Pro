@@ -8,6 +8,7 @@
 #include <initializer_list>
 #include <iterator>
 #include <limits>
+#include <new>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -108,4 +109,64 @@ private:
  Error error_;
 };
 
+// ---- A compiled graph as a library. Only plain C types cross the boundary:
+// the program and the library may use different C++ runtimes. Change
+// library_version whenever anything below, GameState or MovieInfo changes.
+inline constexpr std::uint32_t library_version=1;
+struct HostTable {
+ void* program;
+ void(*print)(void*,const char*,std::size_t)noexcept;
+ int(*game)(void*,GameState*)noexcept;
+ int(*movie)(void*,MovieInfo*)noexcept;
+ int(*jump)(void*)noexcept;
+ int(*move)(void*,std::int64_t)noexcept;
+};
+using VersionFunction=std::uint32_t(*)()noexcept;
+using KeyFunction=const char*(*)()noexcept;
+using CreateFunction=void*(*)(const HostTable*,std::uint64_t,std::uint64_t)noexcept;
+using RunFunction=int(*)(void*)noexcept;
+using ErrorFunction=void(*)(void*,std::uint64_t*,char*,std::size_t)noexcept;
+using DestroyFunction=void(*)(void*)noexcept;
+
+// Used by the library itself: the program, seen through the table.
+class TableHost final : public Host {
+ HostTable t_;
+public:
+ explicit TableHost(const HostTable& t):t_(t){}
+ void print(std::string_view s)override{t_.print(t_.program,s.data(),s.size());}
+ bool game(GameState& s)override{return t_.game(t_.program,&s)!=0;}
+ bool movie(MovieInfo& m)override{return t_.movie(t_.program,&m)!=0;}
+ bool jump()override{return t_.jump(t_.program)!=0;}
+ bool move(std::int64_t d)override{return t_.move(t_.program,d)!=0;}
+};
+template<class G> struct Instance {
+ TableHost host;G graph;bool broken=false;
+ Instance(const HostTable& t,Limits l):host(t),graph(host,l){}
+ template<class F> int run(F&& f)noexcept{if(broken)return 0;try{return f()?1:0;}catch(...){broken=true;return 0;}}
+};
+
 } // namespace mtb::blueprint_native
+
+#if defined(_WIN32)
+#define MTB_BLUEPRINT_EXPORT extern "C" __declspec(dllexport)
+#else
+#define MTB_BLUEPRINT_EXPORT extern "C" __attribute__((visibility("default")))
+#endif
+// At the end of every generated file; exports only when building a library.
+#ifdef MTB_BLUEPRINT_LIBRARY
+#define MTB_BLUEPRINT_LIBRARY_EXPORTS(G,KEY) \
+MTB_BLUEPRINT_EXPORT std::uint32_t mtb_blueprint_version()noexcept{return mtb::blueprint_native::library_version;} \
+MTB_BLUEPRINT_EXPORT const char* mtb_blueprint_key()noexcept{return KEY;} \
+MTB_BLUEPRINT_EXPORT void* mtb_blueprint_create(const mtb::blueprint_native::HostTable* t,std::uint64_t nodes,std::uint64_t pending)noexcept{ \
+ try{return new mtb::blueprint_native::Instance<G>(*t,{static_cast<std::size_t>(nodes),static_cast<std::size_t>(pending)});}catch(...){return nullptr;}} \
+MTB_BLUEPRINT_EXPORT int mtb_blueprint_start(void* p)noexcept{auto& i=*static_cast<mtb::blueprint_native::Instance<G>*>(p);return i.run([&]{return i.graph.start();});} \
+MTB_BLUEPRINT_EXPORT int mtb_blueprint_tick(void* p)noexcept{auto& i=*static_cast<mtb::blueprint_native::Instance<G>*>(p);return i.run([&]{return i.graph.tick();});} \
+MTB_BLUEPRINT_EXPORT void mtb_blueprint_error(void* p,std::uint64_t* node,char* text,std::size_t size)noexcept{ \
+ auto& i=*static_cast<mtb::blueprint_native::Instance<G>*>(p); \
+ const std::string_view e=i.broken?std::string_view("the compiled graph failed"):std::string_view(i.graph.error().text); \
+ *node=i.graph.error().node;if(!size)return; \
+ const auto n=(std::min)(e.size(),size-1);std::copy_n(e.data(),n,text);text[n]='\0';} \
+MTB_BLUEPRINT_EXPORT void mtb_blueprint_destroy(void* p)noexcept{delete static_cast<mtb::blueprint_native::Instance<G>*>(p);}
+#else
+#define MTB_BLUEPRINT_LIBRARY_EXPORTS(G,KEY)
+#endif

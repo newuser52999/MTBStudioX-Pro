@@ -900,7 +900,7 @@ if(BUILD_TESTING)
                    blueprint_project_runtime stage_blueprint_play)
   add_executable(${test_name}_test Tests/${test_name}_test.cpp)
   target_compile_features(${test_name}_test PRIVATE cxx_std_20)
-  target_link_libraries(${test_name}_test PRIVATE Threads::Threads)
+  target_link_libraries(${test_name}_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
   mtb_keep_asserts(${test_name}_test)
   add_test(NAME ${test_name}_test COMMAND ${test_name}_test)
   set_tests_properties(${test_name}_test PROPERTIES TIMEOUT 30)
@@ -912,8 +912,8 @@ if(BUILD_TESTING)
  target_link_libraries(native_blueprint_generate PRIVATE Threads::Threads)
  set(native_blueprint_dir "${CMAKE_CURRENT_BINARY_DIR}/native_blueprints")
  file(MAKE_DIRECTORY "${native_blueprint_dir}")
- add_custom_command(OUTPUT "${native_blueprint_dir}/native_blueprint_generated.inc"
-  COMMAND native_blueprint_generate "${native_blueprint_dir}/native_blueprint_generated.inc"
+ add_custom_command(OUTPUT "${native_blueprint_dir}/native_blueprint_generated.inc" "${native_blueprint_dir}/sample/sample.cpp"
+  COMMAND native_blueprint_generate "${native_blueprint_dir}/native_blueprint_generated.inc" "${native_blueprint_dir}/sample"
   DEPENDS native_blueprint_generate VERBATIM)
  add_executable(native_blueprint_parity_test Tests/native_blueprint_parity_test.cpp
   "${native_blueprint_dir}/native_blueprint_generated.inc")
@@ -926,12 +926,28 @@ if(BUILD_TESTING)
  mtb_keep_asserts(native_blueprint_parity_test)
  add_test(NAME native_blueprint_parity_test COMMAND native_blueprint_parity_test)
  set_tests_properties(native_blueprint_parity_test PROPERTIES TIMEOUT 120)
+ # One of those graphs as a library, loaded the way the native app loads it.
+ add_custom_target(native_blueprint_sources DEPENDS "${native_blueprint_dir}/native_blueprint_generated.inc")
+ add_dependencies(native_blueprint_parity_test native_blueprint_sources)
+ add_library(native_blueprint_sample MODULE "${native_blueprint_dir}/sample/sample.cpp")
+ add_dependencies(native_blueprint_sample native_blueprint_sources)
+ target_compile_features(native_blueprint_sample PRIVATE cxx_std_20)
+ target_compile_definitions(native_blueprint_sample PRIVATE MTB_BLUEPRINT_LIBRARY)
+ target_include_directories(native_blueprint_sample PRIVATE Source/AppShell)
+ add_executable(native_blueprint_library_test Tests/native_blueprint_library_test.cpp)
+ target_compile_features(native_blueprint_library_test PRIVATE cxx_std_20)
+ target_link_libraries(native_blueprint_library_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+ add_dependencies(native_blueprint_library_test native_blueprint_sample)
+ mtb_keep_asserts(native_blueprint_library_test)
+ add_test(NAME native_blueprint_library_test COMMAND native_blueprint_library_test
+  $<TARGET_FILE:native_blueprint_sample> "${native_blueprint_dir}/sample")
+ set_tests_properties(native_blueprint_library_test PROPERTIES TIMEOUT 60)
  # Blueprint Core suites that arrive later (issue #14 reports eight whose
  # sources are not in the repository yet) are built and run as soon as their
  # Tests/blueprint_*_test.cpp or *_tests.cpp file is committed; no edit here is
  # needed. Nothing is registered for a suite whose file is missing.
  file(GLOB blueprint_suites CONFIGURE_DEPENDS Tests/blueprint_*_test.cpp Tests/blueprint_*_tests.cpp)
- set(blueprint_targets native_blueprint_parity_test stage_blueprint_play_test)
+ set(blueprint_targets native_blueprint_parity_test native_blueprint_library_test stage_blueprint_play_test)
  foreach(source IN LISTS blueprint_suites)
   get_filename_component(suite "${source}" NAME_WE)
   if(NOT TARGET ${suite})
