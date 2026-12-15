@@ -1,5 +1,6 @@
 #pragma once
 #include "clone_streaming_media_processor.hpp"
+#include "clone_filesystem_stream_reader.hpp"
 #include "clone_working_file_store.hpp"
 #include "clone_source_importer.hpp"
 #include <algorithm>
