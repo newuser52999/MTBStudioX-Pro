@@ -882,6 +882,12 @@ if(BUILD_TESTING AND NOT TARGET clone_streaming_file_job_test)
  add_test(NAME clone_streaming_file_job_test COMMAND clone_streaming_file_job_test)
 endif()
 
+if(BUILD_TESTING AND NOT TARGET kokoro_provider_contract_test)
+ add_executable(kokoro_provider_contract_test Tests/kokoro_provider_contract_test.cpp)
+ target_compile_features(kokoro_provider_contract_test PRIVATE cxx_std_20)
+ add_test(NAME kokoro_provider_contract_test COMMAND kokoro_provider_contract_test)
+endif()
+
 # Blueprint Studio shared Core debugger/profiler regression coverage.
 
 if(NOT TARGET blueprint_profiler_tests)
