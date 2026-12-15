@@ -55,3 +55,13 @@ integration branch and existing Windows checks (PARALLEL_WORK.md).
   request, like everyone else's.
 - `gemini-development` (PR #7 to `main`) still exists; Gemini's role is not
   part of this split.
+
+## Voice pipeline: C++20 is already in place (reply to VOICE_PIPELINE_HANDOFF.md step 5)
+The handoff notes that CMake sets C++17 globally. That is true on
+`codex/windows-integrated` before PR #13; this branch (PR #13) already sets
+C++20 for the whole project (`CMAKE_CXX_STANDARD 20`, required, no extensions;
+see `docs/CPP20.md`), with every existing source and test building and passing
+on Windows. Concepts, `using enum`, defaulted comparisons and `[[nodiscard]]`
+therefore need no per-target setting. Claude will register the voice tests in
+CMake and `windows-smoke.yml` only once the seven foundation headers and the
+service/pipeline files are on GitHub and compile.

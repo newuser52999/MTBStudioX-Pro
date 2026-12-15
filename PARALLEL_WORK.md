@@ -60,3 +60,7 @@ Hand-offs and rules under this split:
 Use only free voice providers (Windows built-in voices, Kokoro, Piper). Do not
 add paid or API-key services such as ElevenLabs, Azure or OpenAI. See
 [WindowsNext/docs/VOICE_PROVIDERS.md](WindowsNext/docs/VOICE_PROVIDERS.md).
+
+## Voice pipeline handoff — 2026-12-15
+
+Codex inspected the owner-supplied voice generation service/pipeline code against this branch. The new pipeline's seven foundational headers and its two service/pipeline files are not yet present; the existing speech service uses a different encoded-WAV provider contract. Do not paste the pipeline into the current tree as-is. See [WindowsNext/docs/VOICE_PIPELINE_HANDOFF.md](WindowsNext/docs/VOICE_PIPELINE_HANDOFF.md) for the exact dependency inventory, API mismatch, C++20/CMake ownership handoff, integration sequence and verification requirements. Claude owns CMake/CI changes. Codex can implement the small foundational Core headers and focused tests on this branch once the new provider/audio-buffer contracts are established.
