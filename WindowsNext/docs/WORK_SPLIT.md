@@ -111,3 +111,10 @@ editor keeps them in a side file (`<graph>.mtbbp.layout.json`) with canvas
 positions and breakpoints. A versioned `properties` field on `GraphNode`
 (typed values, serialized and validated by Core) would let values travel with
 the graph; the editor will switch to it when it exists.
+
+## Blueprint wiring and issue #14 (Claude, 2026-12-15)
+Native play, the editor's play test, export and cloning now run and carry the
+project's Blueprints. Eight of the eleven suites in issue #14 have no source on
+GitHub, and two of the other three fail at the committed version. The table,
+the delivery steps and one open decision (two executors) are in
+[BLUEPRINT_RUNTIME.md](BLUEPRINT_RUNTIME.md).
