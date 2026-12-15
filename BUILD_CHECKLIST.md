@@ -480,3 +480,36 @@ full suite still need verification after GitHub Actions billing is restored.
 - `Source/Core/windows_video_reader.hpp` exposes the next sample boundary through `Source/AppShell/windows_timeline_media_source.hpp`. `Source/AppShell/timeline_viewport.hpp` now reuses the displayed frame inside that interval, updates its drift, and avoids invalidating the visible video when a hidden still changes. Explicit seeks still refresh the picture.
 - `media_timeline_video_sync_test` previously failed at check 125. The MP4 fixture now keeps one viewport revision at 735, 768 and 799 ms and advances at 800 ms. `timeline_viewport_test` covers decoder calls, hidden stills, seeking and sources without boundary information. Both tests, image sync and drift monitoring passed portable ASan and UBSan checks.
 - The x64 LLVM-MinGW build opened, responded and closed with exit 0 under Wine. All 72 smoke tests passed. Of 168 full tests, 163 passed and five DirectX sprite tests skipped with code 77. The MSVC-only resize shader was outside this build. GitHub's native jobs for 8f2f070 failed with no recorded steps.
+
+
+## Blueprint Studio — approved direction and development tasks
+
+Approved product decisions are recorded in [WindowsNext/docs/BLUEPRINT_STUDIO_SPEC.md](WindowsNext/docs/BLUEPRINT_STUDIO_SPEC.md):
+- [ ] Both interpreted graphs and native C++-compiled graphs.
+- [ ] One shared Blueprint system for all studios plus shared Core.
+- [ ] AI assistance is optional; graph authoring and execution work without AI.
+- [ ] Visual node editing plus editable C++ integration.
+
+### Codex — shared Core and focused tests
+- [ ] Audit existing graph/scripting/event/persistence interfaces before adding abstractions.
+- [ ] Define versioned graph, typed node/pin/connection contracts.
+- [ ] Implement graph validation, diagnostics and deterministic interpreted execution.
+- [ ] Add cancellation/resource limits, graph persistence, migration and recovery.
+- [ ] Define typed C++ service/node bridge contracts and focused regression tests.
+- [ ] Add interpreter/compiler parity tests when the native compiler is integrated.
+
+### Claude — GUI, compiler and Windows integration
+- [ ] Implement Blueprint Studio canvas, node palette, properties, tabs and resizable panels.
+- [ ] Add graph editing, copy/paste, undo/redo, search and debug UI.
+- [ ] Own CMake/toolchain and native C++ graph compilation integration.
+- [ ] Connect compile/run/debug controls and studio-specific node libraries.
+- [ ] Integrate optional AI assistance with preview/approval and local-first provider routing.
+- [ ] Verify Windows GUI, native compilation, runtime and packaging.
+
+### Joint acceptance gates
+- [ ] Verify interpreted/compiled parity for supported nodes.
+- [ ] Verify graph save/reopen, recovery and schema migration.
+- [ ] Verify all studio node libraries use shared Core interfaces.
+- [ ] Verify AI can be disabled completely.
+- [ ] Run focused tests, full regression, Windows x64 build and manual GUI checks.
+- [ ] Record commits and test evidence before marking tasks complete.
