@@ -6,6 +6,13 @@ int main(){
  MediaTimelineEditHistory history(2U);
  if(history.execute(timeline,assets,[&]{timeline.move(7,9000,assets);return false;}))return 21;
  if(timeline.find(7)->start_ms!=1000U||history.undo_count()!=0U)return 22;
+ const auto gesture_before=timeline.clips();
+ if(!timeline.move(7,1500,assets))return 23;
+ if(!history.record(gesture_before,timeline.clips())||history.undo_count()!=1U)return 24;
+ if(!history.undo(timeline,assets)||timeline.find(7)->start_ms!=1000U)return 25;
+ if(!history.redo(timeline,assets)||timeline.find(7)->start_ms!=1500U)return 26;
+ if(history.record(timeline.clips(),timeline.clips()))return 27;
+ history.clear();
  if(!history.execute(timeline,assets,[&]{return timeline.move(7,2000,assets);}))return 2;
  if(timeline.find(7)->start_ms!=2000U||history.undo_count()!=1U)return 3;
  if(!history.undo(timeline,assets)||timeline.find(7)->start_ms!=1000U||history.redo_count()!=1U)return 4;
