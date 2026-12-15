@@ -43,7 +43,18 @@ public:
    case TimelineCommand::Redo:{const bool ok=history_.redo(timeline_,assets_);if(ok)selection_.clear();return ok;}
    case TimelineCommand::PlayPause:return callbacks_.play_pause&&callbacks_.play_pause();
    case TimelineCommand::Stop:return callbacks_.stop&&callbacks_.stop();
-   case TimelineCommand::SplitAtPlayhead:return callbacks_.split_at_playhead&&callbacks_.split_at_playhead();
+   case TimelineCommand::SplitAtPlayhead:{
+    if(selection_.size()!=1U)return callbacks_.split_at_playhead&&callbacks_.split_at_playhead();
+    const auto source_id=selection_.ids().front();
+    std::uint64_t new_id=1U;
+    for(const auto& clip:timeline_.clips()){
+     if(clip.id==(std::numeric_limits<std::uint64_t>::max)())return false;
+     new_id=(std::max)(new_id,clip.id+1U);
+    }
+    const bool ok=history_.execute(timeline_,assets_,[&]{return timeline_.split(source_id,playhead_ms,new_id,assets_);});
+    if(ok){selection_.clear();selection_.select(source_id,timeline_,true);selection_.select(new_id,timeline_,true);}
+    return ok;
+   }
    case TimelineCommand::SelectAll:
     selection_.clear();for(const auto& clip:timeline_.clips())if(!selection_.select(clip.id,timeline_,true))return false;return !selection_.ids().empty();
    case TimelineCommand::ZoomIn:return callbacks_.zoom_in&&callbacks_.zoom_in();
