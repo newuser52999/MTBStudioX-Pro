@@ -138,6 +138,12 @@ public:
   }))audio_sources_.erase(audio_id);
   return true;
  }
+ bool replace_all(const std::vector<MediaTimelineClip>& replacement,const AssetCatalog& assets){
+  if(replacement.size()>10000U)return false;
+  MediaTimeline candidate;candidate.audio_root_=audio_root_;
+  for(const auto& clip:replacement)if(!candidate.add(clip,assets))return false;
+  clips_.swap(candidate.clips_);audio_sources_.swap(candidate.audio_sources_);return true;
+ }
  void clear(){clips_.clear();audio_sources_.clear();}
 };
 } // namespace mtb::sim_make
