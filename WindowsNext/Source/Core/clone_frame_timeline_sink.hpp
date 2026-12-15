@@ -1,7 +1,10 @@
 #pragma once
 #include "clone_frame_sequence_store.hpp"
 #include "media_timeline_video_sync.hpp"
+#include <algorithm>
 #include <cstdint>
+#include <cstdio>
+#include <system_error>
 #include <filesystem>
 #include <functional>
 #include <string>
