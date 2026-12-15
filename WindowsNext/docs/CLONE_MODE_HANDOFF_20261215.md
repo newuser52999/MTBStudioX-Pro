@@ -41,3 +41,7 @@ Previous GUI integration commits on this branch include:
 - `548266c3ce4df48a92b0cf5f029bc7df25a8c0c3` zoom/scroll
 - `c8d379d0740e88f6b11c14bc0823b0cbb3a61557` undo/redo integration
 - `e0642f9f5caeb911b45041db8ce0b91f7526f9e8` PCM waveform rendering
+
+## CI failure found and corrected — 2026-12-15
+
+Windows smoke run #1153 failed during CMake configure, before C++ compilation. The cause was a stale `media_timeline_split_dispatch` entry in the focused-test foreach list, which made CMake look for nonexistent `Tests/media_timeline_split_dispatch_test.cpp`. The actual dispatcher test is `Tests/media_timeline_command_dispatcher_test.cpp` and already has its own target entry. Removed the stale CMake token in commit `d812ae423ed15df847d36138124f49b50cd2897e`. The follow-up Windows smoke run must still complete before claiming the configure/build is fixed.
