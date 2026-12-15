@@ -2,7 +2,7 @@
 #include "../Source/Core/windows_video_scene_thumbnail_store.hpp"
 
 #include <iostream>
-#include <filesystem>
+#include <filesystem>\n#include <fstream>
 
 int main()
 {
@@ -46,6 +46,26 @@ int main()
    if(!result&&(!mtb::load_image(factory.Get(),thumbnail.wstring().c_str(),decoded)||
        decoded.width!=64||decoded.height!=32))result=13;
    if(!result&&store.save(scene,large,scenes))result=14;
+   // Project reopen validation keeps a valid PNG and clears missing/corrupt refs.
+   mtb::media::EditableVideoScene missing=scene;
+   missing.id=78;missing.name="Missing thumbnail";
+   if(!result&&(!scenes.add(missing)||
+       !scenes.set_thumbnail(78,"Thumbnails/VideoScenes/missing.png")))result=17;
+   mtb::media::EditableVideoScene corrupt=scene;
+   corrupt.id=79;corrupt.name="Corrupt thumbnail";
+   if(!result&&(!scenes.add(corrupt)||
+       !scenes.set_thumbnail(79,"Thumbnails/VideoScenes/corrupt.png")))result=18;
+   const auto corrupt_path=project/L"Thumbnails"/L"VideoScenes"/L"corrupt.png";
+   if(!result){std::ofstream broken(corrupt_path,std::ios::binary);
+       broken<<"not a PNG";if(!broken)result=19;}
+   if(!result){
+       const auto report=store.validate_thumbnails(scenes);
+       if(report.valid!=1||report.missing!=1||report.invalid!=1||
+          report.cleared_references!=2||
+          !scenes.find(77)||scenes.find(77)->thumbnail_relative_path.empty()||
+          !scenes.find(78)->thumbnail_relative_path.empty()||
+          !scenes.find(79)->thumbnail_relative_path.empty())result=20;
+   }
    if(!result&&!store.remove(scene,scenes))result=15;
    if(!result&&(!scenes.find(77)->thumbnail_relative_path.empty()||
        std::filesystem::exists(thumbnail)))result=16;
