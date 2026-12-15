@@ -1,5 +1,7 @@
 #pragma once
 #include "clone_output_publisher.hpp"
+#include "clone_filesystem_source_reader.hpp"
+#include "clone_source_scanner.hpp"
 #include "clone_processing_router.hpp"
 #include "clone_staging_budget.hpp"
 #include "clone_working_file_store.hpp"
@@ -155,6 +157,28 @@ public:
             return result;
         }
         return result;
+    }
+
+
+    // One-call filesystem entry point. The user-selected source root is the
+    // authorization boundary; scanning and reading enforce the same import policy.
+    [[nodiscard]] PipelineResult run_from_directory(
+        const std::filesystem::path& source_root,
+        const ImportPolicy& import_policy = {}) const
+    {
+        const auto scan = CloneSourceScanner{}.scan(source_root, import_policy);
+        if (!scan) {
+            PipelineResult result;
+            result.error = PipelineError::ImportRejected;
+            result.import_error = scan.error;
+            return result;
+        }
+        const FilesystemCloneSourceReader reader(source_root, import_policy.max_file_bytes);
+        return run(scan.candidates,
+            [&reader](const ImportCandidate& candidate,
+                      std::vector<std::byte>& bytes) {
+                return reader(candidate, bytes);
+            }, import_policy);
     }
 
 private:
