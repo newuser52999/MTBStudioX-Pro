@@ -8,6 +8,8 @@ int main(){
  if(missing.register_with(registry))return 2;
  std::vector<std::byte> output;
  std::vector<FfmpegVideoProvider::ExtractedVideoFrame> frames(1U);
+ frames[0].frame_index=3U;frames[0].presentation_timestamp_ms=150U;
+ if(frames[0].frame_index!=3U||frames[0].presentation_timestamp_ms!=150U)return 10;
  const std::vector<std::byte> sample(32U);
  if(missing.extract_frames(sample,0U,10U,1024U,frames)||!frames.empty())return 6;
  if(missing.extract_frames(sample,1U,0U,1024U,frames)||!frames.empty())return 7;
