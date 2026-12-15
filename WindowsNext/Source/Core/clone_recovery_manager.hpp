@@ -9,7 +9,7 @@
 #include <vector>
 namespace mtb::clone {
 enum class RecoveryFindingKind { IncompleteFrameStaging, InvalidFrameSequence, MissingFrame, InvalidManifest, UnsafeEntry };
-struct RecoveryFinding { RecoveryFindingKind kind{}; std::filesystem::path relative_path; std::string detail; };
+struct RecoveryFinding { RecoveryFindingKind kind{}; std::filesystem::path relative_path; std::string detail; std::size_t reusable_frames=0U; };
 struct RecoveryScanResult {
  bool completed=false;
  std::vector<RecoveryFinding> findings;
@@ -39,8 +39,8 @@ class CloneRecoveryManager final {
  }
  static void add(RecoveryScanResult& out,RecoveryFindingKind kind,
                  const std::filesystem::path& root,const std::filesystem::path& path,
-                 const std::string& detail){
-  out.findings.push_back({kind,path.lexically_relative(root),detail});
+                 const std::string& detail,std::size_t reusable=0U){
+  out.findings.push_back({kind,path.lexically_relative(root),detail,reusable});
  }
 public:
  static RecoveryScanResult scan(const CloneFolderLayout& layout) noexcept {
@@ -56,8 +56,15 @@ public:
     if(std::filesystem::is_symlink(status)){
      add(out,RecoveryFindingKind::UnsafeEntry,root,entry,"Symbolic link not followed");it.disable_recursion_pending();continue;
     }
-    if(entry.extension()==".staging"){
-     add(out,RecoveryFindingKind::IncompleteFrameStaging,root,entry,"Interrupted staging directory; original data preserved");continue;
+    if(entry.extension()==".staging"&&std::filesystem::is_directory(status)){
+     std::size_t reusable=0U;
+     for(;reusable<10000U;++reusable){
+      char name[32]{};std::snprintf(name,sizeof(name),"frame_%08zu.jpg",reusable);
+      if(!valid_jpeg(root,entry/name))break;
+     }
+     add(out,RecoveryFindingKind::IncompleteFrameStaging,root,entry,
+         "Interrupted staging directory; valid contiguous frames available for manual resume review",reusable);
+     it.disable_recursion_pending();continue;
     }
     if(!std::filesystem::is_directory(status))continue;
     const auto manifest=entry/"frames.txt";
@@ -97,7 +104,7 @@ public:
    if(std::filesystem::exists(staging,ec)||ec)return false;
    {std::ofstream out(staging,std::ios::out|std::ios::trunc);if(!out)return false;
     out<<"MTB_CLONE_RECOVERY 1\nVALID_SEQUENCES "<<scan.valid_sequences<<"\nFINDINGS "<<scan.findings.size()<<"\n";
-    for(const auto& f:scan.findings)out<<static_cast<unsigned>(f.kind)<<' '<<f.relative_path.generic_string()<<' '<<f.detail<<"\n";
+    for(const auto& f:scan.findings)out<<static_cast<unsigned>(f.kind)<<' '<<f.relative_path.generic_string()<<' '<<f.reusable_frames<<' '<<f.detail<<"\n";
     out.flush();if(!out){std::filesystem::remove(staging,ec);return false;}}
    std::filesystem::rename(staging,target,ec);if(ec){std::filesystem::remove(staging,ec);return false;}return true;
   }catch(...){return false;}
