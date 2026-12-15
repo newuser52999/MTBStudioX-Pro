@@ -1,0 +1,37 @@
+# Blueprint execution hooks — Claude handoff
+
+Date: 2026-12-15
+Branch: `codex/windows-integrated`
+Scope: review and integration handoff only. No application executor or CMake implementation was changed by this handoff.
+
+## Existing files verified on this branch
+
+- `WindowsNext/Source/Core/blueprint_execution_hooks.hpp` — present (blob `214d533109b6751e6a7bee9a27397bb814743476`). It already wraps `BlueprintDebugger` and `BlueprintProfiler`, records node start/finish events, detects escaping exceptions with `std::uncaught_exceptions()`, exposes `mark_failed()`, breakpoint query, pause/resume, step-node, step-graph and stop operations.
+- `WindowsNext/Source/Core/blueprint_debugger.hpp` — present. C++20, bounded event history, breakpoints, run modes and snapshots.
+- `WindowsNext/Source/Core/blueprint_profiler.hpp` — present. C++20, `Scope(BlueprintProfiler&, GraphId, NodeId, bool&)`, `default_ema_alpha = 0.20`, `default_max_profiles = 65'536`, record/batch/snapshot/CSV APIs.
+- `WindowsNext/Tests/blueprint_execution_hooks_test.cpp` — present (singular `_test`, not `_tests`). Covers failed scopes, event ordering, profile counts, breakpoints, resume, node/graph stepping, stop state and exception detection.
+- `WindowsNext/Tests/blueprint_debugger_profiler_test.cpp` — present. Covers bounded debugger events, breakpoint/run modes, batch profiling, statistics, scope failure, CSV export and reset.
+- `WindowsNext/CMakeLists.txt` — already registers `blueprint_debugger_profiler_test` and `blueprint_execution_hooks_test` once each; the execution-hooks test target explicitly requests C++20. Do not add a duplicate target. Existing application global C++ standard is C++17; preserve it unless the owner approves a change.
+
+## Profiler review findings
+
+The assumed `BlueprintProfiler::Scope` constructor and default constants exist. Before calling the profiler production-hardened, review these points:
+
+1. Make the scope destructor explicitly `noexcept` and contain any exception from `record()` so instrumentation cannot terminate the host application during stack unwinding.
+2. Guard `NodeProfile::failures` and `dropped_samples_` increments against unsigned overflow.
+3. Consider whether aggregate summary totals need overflow handling.
+4. Keep the `failed` reference lifetime valid. In the current hooks adapter, `failed_` is declared before `profiler_scope_`, so reverse member destruction destroys the profiler scope first; preserve that ordering.
+
+## Integration boundary
+
+This is a debugger/profiler instrumentation adapter, not the Blueprint execution engine. The graph executor must call `before_node(graph,node)` before dispatch and must honor `true` by pausing dispatch; it must create a `NodeScope` around each actual node invocation and call `graph_tick_finished(graph)` after a graph tick. Do not imply that pause/step controls work end-to-end until an executor consumes these hooks.
+
+The owner supplied a partial diff proposing `NodeExecutionStatus`; its name function was only a placeholder and no complete API or tests accompanied it. Do not merge that fragment as-is. Add a status enum only if the Stage 1 executor has a concrete return contract requiring it.
+
+## Claude actions requested
+
+1. Keep ownership of the large Blueprint execution engine, application UI, CMake and CI as defined in `PARALLEL_WORK.md`.
+2. Review the existing hooks and profiler findings above; avoid duplicating existing test targets.
+3. Implement Stage 1 Blueprint execution engine integration: graph/node dispatch, hook invocation, pause/breakpoint honoring, step semantics, error propagation and per-tick completion.
+4. Add focused tests for actual executor behavior (not only the instrumentation wrapper), including nested scopes and multiple graph IDs.
+5. Run the focused CMake build and CTest target(s), then report exact commands and results. No tests are claimed as run by this handoff.
