@@ -888,6 +888,12 @@ if(BUILD_TESTING AND NOT TARGET kokoro_provider_contract_test)
  add_test(NAME kokoro_provider_contract_test COMMAND kokoro_provider_contract_test)
 endif()
 
+if(BUILD_TESTING AND NOT TARGET kokoro_speech_provider_test)
+ add_executable(kokoro_speech_provider_test Tests/kokoro_speech_provider_test.cpp)
+ target_compile_features(kokoro_speech_provider_test PRIVATE cxx_std_20)
+ add_test(NAME kokoro_speech_provider_test COMMAND kokoro_speech_provider_test)
+endif()
+
 # Blueprint Studio shared Core debugger/profiler regression coverage.
 
 if(NOT TARGET blueprint_profiler_tests)
