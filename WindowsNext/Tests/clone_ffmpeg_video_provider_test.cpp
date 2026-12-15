@@ -7,6 +7,11 @@ int main(){
  CloneMediaProcessorRegistry registry;
  if(missing.register_with(registry))return 2;
  std::vector<std::byte> output;
+ std::vector<FfmpegVideoProvider::ExtractedVideoFrame> frames(1U);
+ const std::vector<std::byte> sample(32U);
+ if(missing.extract_frames(sample,0U,10U,1024U,frames)||!frames.empty())return 6;
+ if(missing.extract_frames(sample,1U,0U,1024U,frames)||!frames.empty())return 7;
+ if(missing.extract_frames(sample,1U,10U,0U,frames)||!frames.empty())return 8;
  const MediaProcessRequest request{MediaProcessorKind::Video,"clip.mp4"};
  const std::vector<std::byte> input(32U);
  if(missing.transform(request,input,output)||!output.empty())return 3;
