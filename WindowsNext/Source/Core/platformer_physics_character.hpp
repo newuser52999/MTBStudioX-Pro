@@ -26,11 +26,16 @@ public:
         registered_=false;prepared_=false;body_id_=0;return true;
     }
     bool prepare(mtb::stage::PhysicsBridge& physics,const Tuning& tuning,Input input,double dt) {
-        if(!registered_||prepared_||!std::isfinite(dt)||dt<=0||dt>0.1)return false;
+        if(!registered_||prepared_||!std::isfinite(dt)||dt<=0||dt>0.1||
+           !valid_tuning(tuning)||!valid_motion(motion_))return false;
+        const Motion original=motion_;
         previous_x_=motion_.x;previous_y_=motion_.y;
         step(motion_,tuning,input,dt);
         motion_.x=previous_x_;motion_.y=previous_y_;
-        if(!physics.set_character_velocity(body_id_,motion_.vx,motion_.vy))return false;
+        if(!physics.set_character_velocity(body_id_,motion_.vx,motion_.vy)) {
+            motion_=original;
+            return false;
+        }
         prepared_=true;return true;
     }
     bool resolve_after_world_step(mtb::stage::PhysicsBridge& physics,
