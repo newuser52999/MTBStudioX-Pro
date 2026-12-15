@@ -495,6 +495,7 @@ public:
                     : std::span<const RuntimeValue>{};
 
                 const bool follow_static =
+                    !dispatch_res.outcome.explicit_routing &&
                     dispatch_res.outcome.next_nodes.empty();
                 const auto sched_summary = scheduler_.on_node_completed(
                     graph_id,
