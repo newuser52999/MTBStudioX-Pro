@@ -10,6 +10,7 @@
 #include <unordered_map>
 #include "sim_make_ai_policy.hpp"
 #include "media_timeline.hpp"
+#include "video_scene_list.hpp"
 #include "media_timeline_playback.hpp"
 #include "media_timeline_video_sync.hpp"
 #include "media_timeline_subtitle_sync.hpp"
@@ -37,6 +38,7 @@ class HybridProjectSession {
  std::vector<mtb::sprites::CharacterAnimation> character_animations_;
  std::unordered_map<std::uint64_t,mtb::characters::Skeleton> character_skeletons_;
  ProjectTimeline media_;
+ mtb::media::VideoSceneList video_scenes_;
  MediaTimelineAudioSync media_audio_sync_;
  MediaTimelineVideoSync media_video_sync_;
  MediaTimelineSubtitleSync media_subtitle_sync_;
@@ -62,6 +64,8 @@ public:
  AudioBindingCatalog& audio_bindings(){return audio_bindings_;}
  const AudioBindingCatalog& audio_bindings()const{return audio_bindings_;}
  AssetBrowserPage search_assets(const AssetBrowserQuery& query)const{return asset_browser_.search(assets_,query);}
+ mtb::media::VideoSceneList& video_scenes(){return video_scenes_;}
+ const mtb::media::VideoSceneList& video_scenes()const{return video_scenes_;}
  MediaTimeline& media_timeline(){return media_.clips;}
  const MediaTimeline& media_timeline()const{return media_.clips;}
  MediaTimelinePlayback& media_playback(){return media_.clock;}
@@ -123,6 +127,7 @@ public:
   stored_character_animations_.clear();
   audio_bindings_=AudioBindingCatalog{};
   media_.clips=MediaTimeline{};
+  video_scenes_.clear();
   media_.clock.bind(&media_.clips);
   stage_config_=mtb::stage::StageConfig{};
   stage_runtime_.clear();
