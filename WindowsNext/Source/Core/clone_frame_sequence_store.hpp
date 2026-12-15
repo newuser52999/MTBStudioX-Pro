@@ -21,6 +21,10 @@ struct FrameStoreResult {
 // Never overwrites an existing sequence. Timestamps are represented by
 // frame_index / frames_per_second; this is a constant-rate extraction timeline.
 class CloneFrameSequenceStore final {
+ static std::uint64_t timestamp_for(const std::vector<FfmpegVideoProvider::ExtractedVideoFrame>& frames,std::size_t index,std::uint32_t fps){
+  bool supplied=false;for(const auto& frame:frames)if(frame.presentation_timestamp_ms!=0U){supplied=true;break;}
+  return supplied?frames[index].presentation_timestamp_ms:(static_cast<std::uint64_t>(index)*1000U)/fps;
+ }
 public:
  static FrameStoreResult resume(const CloneFolderLayout& layout,
    const std::string& sequence_id,std::uint32_t frames_per_second,
@@ -90,7 +94,7 @@ public:
    {std::ofstream manifest(manifest_path,std::ios::out|std::ios::trunc);
     if(!manifest){result.error=FrameStoreError::WriteFailed;return result;}
     manifest<<"MTB_FRAME_SEQUENCE 2\nFPS "<<frames_per_second<<"\nCOUNT "<<frames.size()<<"\n";
-    for(const auto& frame:frames)manifest<<frame.frame_index<<' '<<frame.presentation_timestamp_ms<<"\n";
+    for(const auto& frame:frames)manifest<<frame.frame_index<<' '<<timestamp_for(frames,static_cast<std::size_t>(frame.frame_index),frames_per_second)<<"\n";
     manifest.flush();if(!manifest){result.error=FrameStoreError::WriteFailed;return result;}}
    std::filesystem::create_directories(destination.parent_path(),ec);
    if(ec){result.error=FrameStoreError::DirectoryFailed;return result;}
