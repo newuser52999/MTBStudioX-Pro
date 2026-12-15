@@ -8,7 +8,7 @@ Status: shared Core implementation committed on `codex/windows-integrated`; appl
 - `WindowsNext/Source/Core/blueprint_profiler.hpp`
 - `WindowsNext/Tests/blueprint_debugger_profiler_test.cpp`
 
-Both headers are C++17-compatible and header-only. The existing WindowsNext CMake project currently declares C++17; do not assume a C++20 standard change is part of this work.
+Both headers now require C++20 and are header-only. They use `std::span`, `std::ranges::sort` and C++20 concepts. The application-wide CMake standard remains C++17 to avoid silently changing unrelated targets; the focused debugger/profiler regression target explicitly requests `cxx_std_20`. Any application target that includes these headers must also be compiled as C++20.
 
 ## Debugger integration contract
 
@@ -56,7 +56,7 @@ Instrumentation should be optional/configurable for release performance. Avoid l
 
 ## Build and verification
 
-A CTest target named `blueprint_debugger_profiler_test` has been registered under `MTB_FULL_TEST_SUITE`. Configure with `-DMTB_FULL_TEST_SUITE=ON`, build that target, then run:
+A CTest target named `blueprint_debugger_profiler_test` has been registered under `MTB_FULL_TEST_SUITE` and explicitly compiles as C++20. The test also covers the `std::span` batch APIs. Configure with `-DMTB_FULL_TEST_SUITE=ON`, build that target, then run:
 
 ```sh
 ctest --test-dir <build-dir> -R blueprint_debugger_profiler_test --output-on-failure
