@@ -105,6 +105,9 @@ class CloneWorkspace final {
 public:
     [[nodiscard]] WorkspaceError configure(CloneOptions options)
     {
+        if (options.prompt.size() > maximum_prompt_bytes) {
+            return set_error(WorkspaceError::MissingPrompt);
+        }
         if (!valid_mode(options.processing.mode)) {
             return set_error(WorkspaceError::InvalidMode);
         }
