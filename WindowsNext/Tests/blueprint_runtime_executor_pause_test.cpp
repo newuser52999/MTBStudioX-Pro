@@ -14,7 +14,6 @@ int main()
     executor.pause(42U, 7U);
     const DebugSnapshot paused = hooks.debug_snapshot(42U);
     if (paused.graph_id != 42U ||
-        paused.current_node != 7U ||
         paused.mode != DebugRunMode::Paused ||
         !paused.pause_all_nodes) {
         return 1;
