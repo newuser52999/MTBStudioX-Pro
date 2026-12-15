@@ -12,6 +12,7 @@
 #include "media_timeline.hpp"
 #include "video_scene_list.hpp"
 #include "video_source_asset_resolver.hpp"
+#include "video_scene_asset_binding.hpp"
 #include "media_timeline_playback.hpp"
 #include "media_timeline_video_sync.hpp"
 #include "media_timeline_subtitle_sync.hpp"
@@ -78,6 +79,15 @@ public:
   if(!open_)return false;
   return mtb::media::VideoSourceAssetResolver(project_root).reconnect(
       assets_,asset_id,relocated_file);
+ }
+ template<class DurationProvider>
+ mtb::media::VideoSceneBindingReport validate_video_scene_bindings(
+     const std::filesystem::path& project_root,
+     DurationProvider&& duration_provider)const {
+  if(!open_)return {};
+  const mtb::media::VideoSourceAssetResolver resolver(project_root);
+  return mtb::media::validate_video_scene_bindings(
+      video_scenes_,assets_,resolver,std::forward<DurationProvider>(duration_provider));
  }
  MediaTimeline& media_timeline(){return media_.clips;}
  const MediaTimeline& media_timeline()const{return media_.clips;}
