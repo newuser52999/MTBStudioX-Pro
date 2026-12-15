@@ -77,13 +77,13 @@ public:
        !(in>>key>>count)||key!="COUNT"||count==0U||count>10000U){
      add(out,RecoveryFindingKind::InvalidManifest,root,manifest,"Unsupported or malformed frame manifest");continue;
     }
-    bool valid=true;
+    bool valid=true;std::uint64_t previous_pts=0U;
     for(std::size_t i=0;i<count;++i){
      std::size_t index=0;std::string timestamp;
      if(!(in>>index>>timestamp)||index!=i){valid=false;break;}
      if(version==2U){
       try{const auto pts=std::stoull(timestamp);if(i==0U&&pts!=0U){valid=false;break;}
-       if(i>0U){static std::uint64_t previous_pts=0U;(void)previous_pts;}
+       if(i>0U&&pts<=previous_pts){valid=false;break;}previous_pts=pts;
       }catch(...){valid=false;break;}
      }
      char name[32]{};std::snprintf(name,sizeof(name),"frame_%08zu.jpg",i);
