@@ -1,0 +1,40 @@
+name: Blueprint C++20 regression
+on:
+  push:
+    branches:
+      - codex/windows-integrated
+    paths:
+      - 'WindowsNext/Source/Core/blueprint_*.hpp'
+      - 'WindowsNext/Tests/blueprint_*_test.cpp'
+      - '.github/workflows/blueprint-cxx20.yml'
+  pull_request:
+    paths:
+      - 'WindowsNext/Source/Core/blueprint_*.hpp'
+      - 'WindowsNext/Tests/blueprint_*_test.cpp'
+      - '.github/workflows/blueprint-cxx20.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  blueprint-cxx20:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show compiler
+        run: g++ --version
+      - name: Build debugger and profiler regression
+        run: |
+          g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -pthread \
+            WindowsNext/Tests/blueprint_debugger_profiler_test.cpp \
+            -o blueprint_debugger_profiler_test
+      - name: Run debugger and profiler regression
+        run: ./blueprint_debugger_profiler_test
+      - name: Build execution hooks regression
+        run: |
+          g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -pthread \
+            WindowsNext/Tests/blueprint_execution_hooks_test.cpp \
+            -o blueprint_execution_hooks_test
+      - name: Run execution hooks regression
+        run: ./blueprint_execution_hooks_test
