@@ -198,11 +198,13 @@ public:
         }
     }
 
-    void pause(const GraphId graph_id, const NodeId = 0U)
+    void pause(const GraphId graph_id, const NodeId node_id = 0U)
     {
-        // Route through the hooks facade so timestamps, thread identity and
-        // debugger state transitions stay consistent with resume/step/stop.
-        hooks_.pause(graph_id);
+        hooks_.debugger().pause(
+            graph_id,
+            node_id,
+            BlueprintExecutionHooks::timestamp_ns(),
+            BlueprintExecutionHooks::thread_tag());
     }
 
     void resume(const GraphId graph_id)
