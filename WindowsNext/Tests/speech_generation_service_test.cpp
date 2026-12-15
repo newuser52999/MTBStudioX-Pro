@@ -1,4 +1,7 @@
 #include "../Source/Core/speech_generation_service.hpp"
+#include "../Source/Core/voice_generation_workflow.hpp"
+#include <stdexcept>
+#include <chrono>
 using namespace mtb::audio;
 static void tag(std::vector<std::uint8_t>& b,const char* s){for(int i=0;i<4;++i)b.push_back(static_cast<std::uint8_t>(s[i]));}
 static void u16(std::vector<std::uint8_t>& b,unsigned v){b.push_back(v&255);b.push_back((v>>8)&255);}
@@ -45,7 +48,7 @@ int main(){
  invalid=request;invalid.output_name="folder\\\\speech.wav";if(service.generate(invalid)||online.calls!=1)return 14;
  invalid=request;invalid.output_name="C:escape.wav";if(service.generate(invalid)||online.calls!=1)return 15;
  service.set_routing_mode(static_cast<SpeechRoutingMode>(255));
- if(service.generate(request)||unavailable.calls!=0)return 16;
+ if(service.generate(request)||online.calls!=1)return 16;
  service.set_routing_mode(SpeechRoutingMode::OnlineApproved);
  FakeSpeech unavailable(SpeechProviderKind::Online,false);service.set_online_provider(&unavailable);
  if(service.generate(request)||unavailable.calls!=0)return 10;
@@ -79,5 +82,16 @@ int main(){
  exception_safe.set_online_provider(&approved_after_throw);
  auto after_throw=exception_safe.generate(request);
  if(!after_throw||!after_throw.used_online||approved_after_throw.calls!=1)return 18;
+ namespace fs = std::filesystem;
+ const auto root=fs::temp_directory_path()/("mtb_voice_workflow_"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+ if(!fs::create_directory(root))return 19;
+ struct Cleanup { fs::path p; ~Cleanup(){std::error_code ec;fs::remove_all(p,ec);} } cleanup{root};
+ mtb::sim_make::AssetCatalog catalog;
+ service.set_local_provider(&local);
+ service.set_routing_mode(SpeechRoutingMode::LocalOnly);
+ auto saved=generate_voice_asset(service,request,root,501,"Narrator",mtb::sim_make::EngineId::Fighting,catalog);
+ if(!saved.saved||saved.asset_id!=501||saved.used_online||!catalog.find(501))return 20;
+ auto calls=local.calls;
+ if(generate_voice_asset(service,request,root,501,"Duplicate",mtb::sim_make::EngineId::Fighting,catalog).saved||local.calls!=calls)return 21;
  return 0;
 }
