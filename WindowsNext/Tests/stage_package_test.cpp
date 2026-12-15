@@ -19,6 +19,8 @@ int main(){namespace fs=std::filesystem;using namespace mtb::stage;
  if(!package_assets(source,root/"package",result))return 2;
  if(result.layers[0].path==result.layers[1].path||fs::path(result.layers[0].path).is_absolute()||!fs::exists(asset)||!fs::exists(root/"package"/result.layers[0].path))return 3;
  if(package_assets(source,root/"package",result))return 4;
+ const auto committed_result_path=result.layers[0].path;
  source.layers[2].path=(root/"missing.png").wstring();
- if(package_assets(source,root/"failed",result)||fs::exists(root/"failed")||result.layers[0].path.empty())return 5;
+ if(package_assets(source,root/"failed",result)||fs::exists(root/"failed")||
+    result.layers[0].path!=committed_result_path)return 5;
  return 0;}
