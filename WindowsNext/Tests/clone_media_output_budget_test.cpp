@@ -12,7 +12,7 @@ int main() {
     if (budget.end() != MediaBudgetError::None || received != 5U) return 3;
     if (budget.begin("voice/out.wav", 17U) != MediaBudgetError::FileLimitExceeded) return 4;
 
-    MediaOutputBudget total(16U, 6U);
+    MediaOutputBudget total(6U, 6U);
     if (total.begin("a.bin", 4U) != MediaBudgetError::None) return 5;
     if (total.write(std::span<const std::byte>(larger.data(), 4U), sink) != MediaBudgetError::None) return 6;
     if (total.end() != MediaBudgetError::None) return 7;
