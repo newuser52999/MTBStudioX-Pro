@@ -82,7 +82,16 @@ public:
  public:
   Scope(BlueprintProfiler& p,GraphId g,NodeId n)noexcept:owner_(&p),graph_(g),node_(n),start_(Clock::now()){}
   Scope(BlueprintProfiler& p,GraphId g,NodeId n,bool& failed)noexcept:Scope(p,g,n){failed_=&failed;}
-  ~Scope(){if(owner_){const double ms=std::chrono::duration<double,std::milli>(Clock::now()-start_).count();(void)owner_->record(graph_,node_,ms,failed_&&*failed_);}}
+  ~Scope() noexcept {
+  if(!owner_)return;
+  try{
+   const double ms=std::chrono::duration<double,std::milli>(Clock::now()-start_).count();
+   (void)owner_->record(graph_,node_,ms,failed_&&*failed_);
+  }catch(...){
+   // Profiling is observational: instrumentation must never terminate
+   // graph execution, including while another exception is unwinding.
+  }
+ }
   Scope(const Scope&)=delete;Scope& operator=(const Scope&)=delete;
   Scope(Scope&& o)noexcept:owner_(o.owner_),graph_(o.graph_),node_(o.node_),start_(o.start_),failed_(o.failed_){o.owner_=nullptr;}
   Scope& operator=(Scope&&)=delete;
