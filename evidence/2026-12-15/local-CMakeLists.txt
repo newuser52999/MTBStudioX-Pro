@@ -1,0 +1,1780 @@
+cmake_minimum_required(VERSION 3.20)
+
+# Match the static MSVC CRT used by the supplied PhysX vc143.mt binaries.
+# This is set before project() so every target receives a consistent runtime.
+if(WIN32)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
+project(MTBStudioXPro VERSION 1.12.95 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+include_directories(Source/WorldDynamics/include Source/StageGenerator/include)
+
+find_package(Threads REQUIRED)
+
+enable_testing()
+
+# Keep assert-based test checks active even in Release configurations.
+if(MSVC)
+    add_compile_options(/UNDEBUG)
+else()
+    add_compile_options(-UNDEBUG)
+endif()
+
+# Geometry-derived first-pass MTB fork/rear-shock spring and damping setup.
+add_executable(mtbstudiox_pro_bike_geometry_spec_tests
+    Source/PhysicsCore/tests/bike_geometry_spec_tests.cpp)
+target_include_directories(mtbstudiox_pro_bike_geometry_spec_tests PRIVATE
+    Source/PhysicsCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_bike_geometry_spec_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_bike_geometry_spec_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME physics_bike_geometry_suspension_setup
+    COMMAND mtbstudiox_pro_bike_geometry_spec_tests)
+
+add_executable(mtbstudiox_pro_module_registry_tests
+    Source/UniversalIntegration/tests/module_registry_tests.cpp)
+target_include_directories(mtbstudiox_pro_module_registry_tests PRIVATE
+    Source/UniversalIntegration/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_module_registry_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_module_registry_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME universal_module_registry COMMAND mtbstudiox_pro_module_registry_tests)
+
+add_executable(mtbstudiox_pro_prompt_request_tests
+    Source/PromptWorkspace/tests/prompt_request_tests.cpp)
+target_include_directories(mtbstudiox_pro_prompt_request_tests PRIVATE
+    Source/PromptWorkspace/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_prompt_request_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_prompt_request_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME prompt_request_lifecycle COMMAND mtbstudiox_pro_prompt_request_tests)
+
+add_executable(mtbstudiox_pro_stage_generator_workspace_tests
+    Source/StageGenerator/src/stage_generator_workspace.cpp
+    Source/StageGenerator/tests/stage_generator_workspace_tests.cpp)
+target_include_directories(mtbstudiox_pro_stage_generator_workspace_tests PRIVATE
+    Source/StageGenerator/include Source/PromptWorkspace/include Source/AssetPipeline/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_stage_generator_workspace_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_stage_generator_workspace_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME stage_generator_workspace_settings COMMAND mtbstudiox_pro_stage_generator_workspace_tests)
+
+add_executable(mtbstudiox_pro_stage_generator_session_tests
+    Source/StageGenerator/src/stage_generator_workspace.cpp
+    Source/StageGenerator/src/stage_generator_session.cpp
+    Source/StageGenerator/tests/stage_generator_session_tests.cpp)
+target_include_directories(mtbstudiox_pro_stage_generator_session_tests PRIVATE
+    Source/StageGenerator/include Source/PromptWorkspace/include
+    Source/AssetPipeline/include Source/EditorCore/include Source/EngineCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_stage_generator_session_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_stage_generator_session_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME stage_generator_preview_accept_import COMMAND mtbstudiox_pro_stage_generator_session_tests)
+
+# Convert generated heightmaps and paths into a continuous ball-playable terrain corridor.
+add_executable(mtbstudiox_pro_character_generator_tests
+    Source/CharacterGenerator/src/character_generator_session.cpp
+    Source/CharacterGenerator/src/character_standard_image_decoder.cpp
+    Source/CharacterGenerator/tests/character_generator_session_tests.cpp)
+target_include_directories(mtbstudiox_pro_character_generator_tests PRIVATE
+    Source/CharacterGenerator/include Source/PromptWorkspace/include
+    Source/EngineCore/include Source/EditorCore/include Source/AssetPipeline/include
+    Source/RenderCore/include)
+find_package(PNG QUIET)
+if(PNG_FOUND)
+    target_link_libraries(mtbstudiox_pro_character_generator_tests PRIVATE PNG::PNG)
+    target_compile_definitions(mtbstudiox_pro_character_generator_tests PRIVATE MTB_CHARACTER_HAS_PNG=1)
+endif()
+find_package(JPEG QUIET)
+if(JPEG_FOUND)
+    target_link_libraries(mtbstudiox_pro_character_generator_tests PRIVATE JPEG::JPEG)
+    target_compile_definitions(mtbstudiox_pro_character_generator_tests PRIVATE MTB_CHARACTER_HAS_JPEG=1)
+endif()
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_character_generator_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_character_generator_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME character_generator_runtime_asset_import
+    COMMAND mtbstudiox_pro_character_generator_tests)
+
+add_executable(mtbstudiox_pro_stage_terrain_builder_tests
+    Source/StageGenerator/src/stage_terrain_builder.cpp
+    Source/StageGenerator/tests/stage_terrain_builder_tests.cpp)
+target_include_directories(mtbstudiox_pro_stage_terrain_builder_tests PRIVATE
+    Source/StageGenerator/include Source/WorldDynamics/include Source/PhysicsCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_stage_terrain_builder_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_stage_terrain_builder_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME stage_generator_heightmap_and_track_conversion
+    COMMAND mtbstudiox_pro_stage_terrain_builder_tests)
+
+add_executable(mtbstudiox_pro_asset_generation_tests
+    Source/PromptWorkspace/src/asset_generation.cpp
+    Source/PromptWorkspace/tests/asset_generation_tests.cpp)
+target_include_directories(mtbstudiox_pro_asset_generation_tests PRIVATE
+    Source/PromptWorkspace/include Source/AssetPipeline/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_asset_generation_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_asset_generation_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME prompt_asset_generation_approval_and_registration
+    COMMAND mtbstudiox_pro_asset_generation_tests)
+
+add_executable(mtbstudiox_pro_asset_registry_tests
+    Source/AssetPipeline/tests/asset_registry_tests.cpp)
+target_include_directories(mtbstudiox_pro_asset_registry_tests PRIVATE
+    Source/AssetPipeline/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_asset_registry_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_asset_registry_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME asset_registry_validation COMMAND mtbstudiox_pro_asset_registry_tests)
+
+add_executable(mtbstudiox_pro_media_project_tests
+    Source/MediaPipeline/tests/media_project_tests.cpp)
+target_include_directories(mtbstudiox_pro_media_project_tests PRIVATE
+    Source/MediaPipeline/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_media_project_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_media_project_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME media_project_clone_validation COMMAND mtbstudiox_pro_media_project_tests)
+
+add_executable(mtbstudiox_pro_physics_world_tests
+    Source/PhysicsCore/tests/physics_world_tests.cpp)
+target_include_directories(mtbstudiox_pro_physics_world_tests PRIVATE
+    Source/PhysicsCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_physics_world_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_physics_world_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME physics_world_v3_candidate COMMAND mtbstudiox_pro_physics_world_tests)
+
+add_executable(mtbstudiox_pro_contact_solver_tests
+    Source/PhysicsCore/tests/contact_solver_tests.cpp)
+target_include_directories(mtbstudiox_pro_contact_solver_tests PRIVATE
+    Source/PhysicsCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_contact_solver_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_contact_solver_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME physics_contact_solver_v3_candidate COMMAND mtbstudiox_pro_contact_solver_tests)
+
+add_executable(mtbstudiox_pro_angular_contact_tests
+    Source/PhysicsCore/tests/angular_contact_solver_tests.cpp)
+target_include_directories(mtbstudiox_pro_angular_contact_tests PRIVATE
+    Source/PhysicsCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_angular_contact_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_angular_contact_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME physics_angular_contact_v3_candidate COMMAND mtbstudiox_pro_angular_contact_tests)
+
+# MTBStudioX Pro desktop application shell (native Win32 on Windows,
+# diagnostic shell on other platforms so the shared model remains testable).
+if(WIN32)
+    add_executable(mtbstudiox_pro WIN32 Source/AppShell/src/main.cpp)
+    target_link_libraries(mtbstudiox_pro PRIVATE user32 gdi32 comdlg32 comctl32 winmm)
+    target_compile_definitions(mtbstudiox_pro PRIVATE NOMINMAX UNICODE _UNICODE _WIN32_WINNT=0x0A00)
+else()
+    add_executable(mtbstudiox_pro Source/AppShell/src/main.cpp)
+endif()
+target_sources(mtbstudiox_pro PRIVATE
+    Source/StageGenerator/src/stage_temple_runtime.cpp
+    # Character Generator session runtime, shared by the desktop application.
+    Source/StageGenerator/src/stage_generator_session.cpp
+    Source/StageGenerator/src/stage_generator_workspace.cpp
+    Source/CharacterGenerator/src/character_generator_session.cpp
+    Source/CharacterGenerator/src/character_standard_image_decoder.cpp
+    Source/PromptWorkspace/src/asset_generation.cpp
+    Source/PromptWorkspace/src/local_process_generation_adapter.cpp
+    Source/VoiceGenerator/src/local_tts_provider_manager.cpp
+    Source/VoiceGenerator/src/local_tts_adapter.cpp
+)
+target_link_libraries(mtbstudiox_pro PRIVATE Threads::Threads)
+target_include_directories(mtbstudiox_pro PRIVATE Source/CharacterGenerator/include Source/AssetPipeline/include)
+target_compile_definitions(mtbstudiox_pro PRIVATE MTB_APP_VERSION="${PROJECT_VERSION}")
+if(MINGW)
+    target_link_options(mtbstudiox_pro PRIVATE -municode)
+endif()
+target_include_directories(mtbstudiox_pro PRIVATE Source/AppShell/include Source/PromptWorkspace/include Source/ProjectManager/include Source/Gameplay/include Source/PhysicsCore/include Source/RenderCore/include Source/Compute/include Source/EditorCore/include Source/EngineCore/include Source/VoiceGenerator/include Source/StageGenerator/include)
+
+add_executable(mtbstudiox_pro_app_model_tests
+    Source/AppShell/tests/application_model_tests.cpp)
+target_include_directories(mtbstudiox_pro_app_model_tests PRIVATE
+    Source/AppShell/include)
+add_test(NAME application_shell_model COMMAND mtbstudiox_pro_app_model_tests)
+
+# Project creation, manifest validation and recent-project discovery.
+add_executable(mtbstudiox_pro_project_manager_tests
+    Source/ProjectManager/tests/project_manager_tests.cpp)
+target_include_directories(mtbstudiox_pro_project_manager_tests PRIVATE
+    Source/ProjectManager/include Source/WorldDynamics/include Source/PhysicsCore/include Source/VoiceGenerator/include Source/PromptWorkspace/include Source/StageGenerator/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_project_manager_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_project_manager_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME project_manager_templates_and_compatibility COMMAND mtbstudiox_pro_project_manager_tests)
+
+# v0.14 extends the existing project manager lifecycle test with template coverage.
+
+
+
+# Persistent desktop workspace state (active workspace and last project).
+add_executable(mtbstudiox_pro_workspace_state_tests
+    Source/AppShell/tests/workspace_state_tests.cpp)
+target_include_directories(mtbstudiox_pro_workspace_state_tests PRIVATE
+    Source/AppShell/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_workspace_state_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_workspace_state_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME workspace_state_persistence COMMAND mtbstudiox_pro_workspace_state_tests)
+
+# End-to-end application workflow: project creation/opening and persisted workspace state.
+add_executable(mtbstudiox_pro_application_controller_tests
+    Source/AppShell/tests/application_controller_tests.cpp
+    Source/StageGenerator/src/stage_temple_runtime.cpp)
+target_include_directories(mtbstudiox_pro_application_controller_tests PRIVATE
+    Source/AppShell/include Source/PromptWorkspace/include Source/ProjectManager/include Source/WorldDynamics/include Source/PhysicsCore/include Source/EngineCore/include Source/Gameplay/include Source/VoiceGenerator/include Source/StageGenerator/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_application_controller_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_application_controller_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME application_project_workflow COMMAND mtbstudiox_pro_application_controller_tests)
+
+# EditorCore: safe project explorer and multi-document session foundation.
+add_executable(mtbstudiox_pro_editor_core_tests
+    Source/EditorCore/tests/editor_session_tests.cpp)
+target_include_directories(mtbstudiox_pro_editor_core_tests PRIVATE Source/EditorCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_editor_core_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_editor_core_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME editor_document_session_and_project_explorer COMMAND mtbstudiox_pro_editor_core_tests)
+
+# EditorCore scene document, stable object identity, hierarchy and selection model.
+add_executable(mtbstudiox_pro_scene_document_tests
+    Source/EditorCore/tests/scene_document_tests.cpp)
+target_include_directories(mtbstudiox_pro_scene_document_tests PRIVATE Source/EditorCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_scene_document_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_scene_document_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME editor_scene_document_hierarchy_and_selection COMMAND mtbstudiox_pro_scene_document_tests)
+
+# Transactional snapshot-backed undo/redo for scene editing operations.
+add_executable(mtbstudiox_pro_scene_command_history_tests
+    Source/EditorCore/tests/scene_command_history_tests.cpp)
+target_include_directories(mtbstudiox_pro_scene_command_history_tests PRIVATE Source/EditorCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_scene_command_history_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_scene_command_history_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME editor_scene_command_history_undo_redo COMMAND mtbstudiox_pro_scene_command_history_tests)
+
+# Versioned, validated scene persistence with transactional load/save.
+add_executable(mtbstudiox_pro_scene_serializer_tests
+    Source/EditorCore/tests/scene_serializer_tests.cpp)
+target_include_directories(mtbstudiox_pro_scene_serializer_tests PRIVATE Source/EditorCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_scene_serializer_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_scene_serializer_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME editor_scene_serialization_roundtrip_and_validation COMMAND mtbstudiox_pro_scene_serializer_tests)
+
+# Human-readable recursive scene hierarchy output for the editor and diagnostics.
+add_executable(mtbstudiox_pro_scene_tree_printer_tests
+    Source/EditorCore/tests/scene_tree_printer_tests.cpp)
+target_include_directories(mtbstudiox_pro_scene_tree_printer_tests PRIVATE Source/EditorCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_scene_tree_printer_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_scene_tree_printer_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME editor_scene_tree_printer COMMAND mtbstudiox_pro_scene_tree_printer_tests)
+
+# Rigid-body motion integration and temporal-upscaling frame contract.
+add_executable(mtbstudiox_pro_rigid_body_tests
+    Source/PhysicsCore/tests/rigid_body_tests.cpp)
+target_include_directories(mtbstudiox_pro_rigid_body_tests PRIVATE Source/PhysicsCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_rigid_body_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_rigid_body_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME physics_rigid_body_force_integration COMMAND mtbstudiox_pro_rigid_body_tests)
+
+add_executable(mtbstudiox_pro_temporal_upscale_tests
+    Source/RenderCore/tests/temporal_upscale_tests.cpp)
+target_include_directories(mtbstudiox_pro_temporal_upscale_tests PRIVATE Source/RenderCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_temporal_upscale_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_temporal_upscale_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME temporal_upscale_frame_contract COMMAND mtbstudiox_pro_temporal_upscale_tests)
+
+# Fixed-step simulation / variable-rate render synchronization and transform history.
+add_executable(mtbstudiox_pro_physics_render_sync_tests
+    Source/RenderCore/tests/physics_render_sync_tests.cpp)
+target_include_directories(mtbstudiox_pro_physics_render_sync_tests PRIVATE Source/RenderCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_physics_render_sync_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_physics_render_sync_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME fixed_step_render_interpolation_and_motion_history COMMAND mtbstudiox_pro_physics_render_sync_tests)
+
+# v0.21: CPU-reference motion-vector contract and particle reactive-mask logic.
+add_executable(mtbstudiox_pro_motion_vector_tests
+    Source/RenderCore/tests/motion_vectors_tests.cpp)
+target_include_directories(mtbstudiox_pro_motion_vector_tests PRIVATE
+    Source/RenderCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_motion_vector_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_motion_vector_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME object_motion_vectors_and_particle_reactivity COMMAND mtbstudiox_pro_motion_vector_tests)
+
+# v0.22: fence-safe frame-resource ring and temporal-history invalidation model.
+add_executable(mtbstudiox_pro_frame_resource_tests
+    Source/RenderCore/tests/frame_resources_tests.cpp)
+target_include_directories(mtbstudiox_pro_frame_resource_tests PRIVATE
+    Source/RenderCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_frame_resource_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_frame_resource_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME fence_safe_frame_resources_and_temporal_history COMMAND mtbstudiox_pro_frame_resource_tests)
+
+# v0.23: FidelityFX temporal contracts and SDK-neutral physics transform bridge.
+add_executable(mtbstudiox_pro_fidelityfx_temporal_tests
+    Source/RenderCore/tests/fidelityfx_temporal_tests.cpp)
+target_include_directories(mtbstudiox_pro_fidelityfx_temporal_tests PRIVATE
+    Source/RenderCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_fidelityfx_temporal_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_fidelityfx_temporal_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME fidelityfx_temporal_contracts_and_physics_bridge COMMAND mtbstudiox_pro_fidelityfx_temporal_tests)
+
+# v0.24: bounded skeletal previous/current palette history and explicit FSR version selection.
+add_executable(mtbstudiox_pro_skinned_motion_history_tests
+    Source/RenderCore/tests/skinned_motion_history_tests.cpp)
+target_include_directories(mtbstudiox_pro_skinned_motion_history_tests PRIVATE
+    Source/RenderCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_skinned_motion_history_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_skinned_motion_history_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME skinned_motion_history_and_fsr_version_selection
+    COMMAND mtbstudiox_pro_skinned_motion_history_tests)
+
+include(cmake/MTBOptionalBackends.cmake)
+
+# v0.25: shared Vulkan/D3D12/Jolt/temporal-render integration contracts.
+add_executable(mtbstudiox_pro_hybrid_backend_contract_tests
+    Source/RenderCore/tests/hybrid_backend_contracts_tests.cpp)
+target_include_directories(mtbstudiox_pro_hybrid_backend_contract_tests PRIVATE
+    Source/RenderCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_hybrid_backend_contract_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_hybrid_backend_contract_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME hybrid_backend_projection_resources_vehicle_and_reactivity
+    COMMAND mtbstudiox_pro_hybrid_backend_contract_tests)
+
+# v0.26: parallel recording lifecycle, fence-gated GPU timing, dynamic resolution,
+# and CPU/GPU instanced motion-data layout contract.
+add_executable(mtbstudiox_pro_render_scaling_parallel_tests
+    Source/RenderCore/tests/render_scaling_and_parallel_tests.cpp)
+target_include_directories(mtbstudiox_pro_render_scaling_parallel_tests PRIVATE
+    Source/RenderCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_render_scaling_parallel_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_render_scaling_parallel_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME parallel_recording_gpu_timing_dynamic_resolution_and_instance_contract
+    COMMAND mtbstudiox_pro_render_scaling_parallel_tests)
+
+# v0.27: independent direct/compute fence timelines and async-upscale frame ownership.
+add_executable(mtbstudiox_pro_async_compute_tests
+    Source/RenderCore/tests/async_compute_tests.cpp)
+target_include_directories(mtbstudiox_pro_async_compute_tests PRIVATE
+    Source/RenderCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_async_compute_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_async_compute_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME async_compute_fence_timelines_and_frame_ownership
+    COMMAND mtbstudiox_pro_async_compute_tests)
+
+# v0.28: Vulkan image layout, access-scope and queue-family transition planning.
+add_executable(mtbstudiox_pro_vulkan_image_sync_tests
+    Source/RenderCore/tests/vulkan_image_sync_tests.cpp)
+target_include_directories(mtbstudiox_pro_vulkan_image_sync_tests PRIVATE
+    Source/RenderCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_vulkan_image_sync_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_vulkan_image_sync_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME vulkan_image_layout_access_and_queue_ownership_contracts
+    COMMAND mtbstudiox_pro_vulkan_image_sync_tests)
+
+# v0.29: explicit release/signal/wait/acquire transaction for exclusive Vulkan queue transfers.
+add_executable(mtbstudiox_pro_vulkan_queue_transfer_tests
+    Source/RenderCore/tests/vulkan_queue_transfer_tests.cpp)
+target_include_directories(mtbstudiox_pro_vulkan_queue_transfer_tests PRIVATE
+    Source/RenderCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_vulkan_queue_transfer_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_vulkan_queue_transfer_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME vulkan_exclusive_queue_transfer_transaction
+    COMMAND mtbstudiox_pro_vulkan_queue_transfer_tests)
+
+
+# v0.30: optional native Vulkan 1.3 barrier adapter. Portable core remains buildable
+# without a Vulkan SDK; native adapter is compiled only when the SDK is present.
+option(MTBSTUDIOX_ENABLE_VULKAN_NATIVE "Build the optional Vulkan 1.3 native adapter" ON)
+add_executable(mtbstudiox_pro_vulkan_barrier_adapter_plan_tests
+    Source/RenderCore/tests/vulkan_native_adapter_presence_tests.cpp)
+target_include_directories(mtbstudiox_pro_vulkan_barrier_adapter_plan_tests PRIVATE
+    Source/RenderCore/include Source/RenderCore/native/vulkan)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_vulkan_barrier_adapter_plan_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_vulkan_barrier_adapter_plan_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME vulkan_barrier_adapter_plan_inputs
+    COMMAND mtbstudiox_pro_vulkan_barrier_adapter_plan_tests)
+
+if(MTBSTUDIOX_ENABLE_VULKAN_NATIVE)
+    find_package(Vulkan 1.3 QUIET)
+    if(Vulkan_FOUND)
+        target_link_libraries(mtbstudiox_pro_vulkan_barrier_adapter_plan_tests PRIVATE Vulkan::Vulkan)
+        target_compile_definitions(mtbstudiox_pro_vulkan_barrier_adapter_plan_tests PRIVATE
+            MTBSTUDIOX_ENABLE_VULKAN_NATIVE=1)
+        message(STATUS "MTBStudioX: Vulkan 1.3 SDK found; native adapter header will be compiled")
+    else()
+        message(STATUS "MTBStudioX: Vulkan 1.3 SDK not found; native adapter header omitted, portable contracts remain enabled")
+    endif()
+endif()
+
+
+# v0.31: deterministic temporal-upscaler jitter, motion-vector conventions,
+# camera depth validation and aligned render-resolution helpers.
+add_executable(mtbstudiox_pro_temporal_upscale_jitter_tests
+    Source/RenderCore/tests/temporal_upscale_jitter_tests.cpp)
+target_include_directories(mtbstudiox_pro_temporal_upscale_jitter_tests PRIVATE
+    Source/RenderCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_temporal_upscale_jitter_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_temporal_upscale_jitter_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME temporal_upscale_jitter_motion_and_camera_contracts
+    COMMAND mtbstudiox_pro_temporal_upscale_jitter_tests)
+
+# v0.32: backend-neutral temporal-upscaling frame coordinator.
+add_executable(mtbstudiox_pro_temporal_upscale_coordinator_tests
+    Source/RenderCore/tests/temporal_upscale_coordinator_tests.cpp)
+target_include_directories(mtbstudiox_pro_temporal_upscale_coordinator_tests PRIVATE
+    Source/RenderCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_temporal_upscale_coordinator_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_temporal_upscale_coordinator_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME temporal_upscale_frame_coordinator
+    COMMAND mtbstudiox_pro_temporal_upscale_coordinator_tests)
+
+
+# v0.33: fence-safe temporal resource and descriptor-generation lifetime model.
+add_executable(mtbstudiox_pro_temporal_resource_lifecycle_tests
+    Source/RenderCore/tests/temporal_resource_lifecycle_tests.cpp)
+target_include_directories(mtbstudiox_pro_temporal_resource_lifecycle_tests PRIVATE
+    Source/RenderCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_temporal_resource_lifecycle_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_temporal_resource_lifecycle_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME temporal_resource_dual_queue_lifetime COMMAND mtbstudiox_pro_temporal_resource_lifecycle_tests)
+
+
+# v0.34: fence-safe temporal history ring and resize/invalidation lifecycle.
+add_executable(mtbstudiox_pro_temporal_history_buffer_manager_tests
+    Source/RenderCore/tests/temporal_history_buffer_manager_tests.cpp)
+target_include_directories(mtbstudiox_pro_temporal_history_buffer_manager_tests PRIVATE
+    Source/RenderCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_temporal_history_buffer_manager_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_temporal_history_buffer_manager_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME temporal_history_buffer_ring_lifecycle
+    COMMAND mtbstudiox_pro_temporal_history_buffer_manager_tests)
+
+# v0.35: backend-independent CPU/HIP/D3D12 workload selection and transfer-cost model.
+add_executable(mtbstudiox_pro_hybrid_workload_coordinator_tests
+    Source/HybridCore/tests/hybrid_workload_coordinator_tests.cpp)
+target_include_directories(mtbstudiox_pro_hybrid_workload_coordinator_tests PRIVATE
+    Source/HybridCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_hybrid_workload_coordinator_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_hybrid_workload_coordinator_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME hybrid_workload_coordinator COMMAND mtbstudiox_pro_hybrid_workload_coordinator_tests)
+
+# Playable MTB ride simulation kernel (backend-neutral; 60 Hz frame / 12 kHz substeps).
+add_executable(mtbstudiox_pro_ride_simulation_tests
+    Source/Gameplay/tests/ride_simulation_tests.cpp)
+target_include_directories(mtbstudiox_pro_ride_simulation_tests PRIVATE
+    Source/Gameplay/include Source/PhysicsCore/include Source/RenderCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_ride_simulation_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_ride_simulation_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME playable_ride_simulation COMMAND mtbstudiox_pro_ride_simulation_tests)
+
+
+# Backend-neutral 3D ride viewport scene packet and smoothed follow camera.
+add_executable(mtbstudiox_pro_ride_viewport_tests
+    Source/Gameplay/tests/ride_viewport_tests.cpp)
+target_include_directories(mtbstudiox_pro_ride_viewport_tests PRIVATE
+    Source/Gameplay/include Source/PhysicsCore/include Source/RenderCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_ride_viewport_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_ride_viewport_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME ride_viewport_scene_and_follow_camera COMMAND mtbstudiox_pro_ride_viewport_tests)
+
+# Backend-neutral MTB controls and robotics Jacobian utility. Platform input
+# adapters feed snapshots; these headers do not depend on GLFW or PhysX.
+add_executable(mtbstudiox_pro_vehicle_control_tests
+    Source/Gameplay/tests/vehicle_control_tests.cpp)
+target_include_directories(mtbstudiox_pro_vehicle_control_tests PRIVATE
+    Source/Gameplay/include Source/PhysicsCore/include Source/RenderCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_vehicle_control_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_vehicle_control_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME mtb_vehicle_input_and_control COMMAND mtbstudiox_pro_vehicle_control_tests)
+
+add_executable(mtbstudiox_pro_jacobian_ik_tests
+    Source/PhysicsCore/tests/jacobian_ik_tests.cpp)
+target_include_directories(mtbstudiox_pro_jacobian_ik_tests PRIVATE
+    Source/PhysicsCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_jacobian_ik_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_jacobian_ik_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME robotics_jacobian_transpose_ik COMMAND mtbstudiox_pro_jacobian_ik_tests)
+
+# Backend-neutral GLTF node-name conventions for automatic joint binding.
+add_executable(mtbstudiox_pro_joint_binding_tags_tests
+    Source/PhysicsCore/tests/joint_binding_tags_tests.cpp)
+target_include_directories(mtbstudiox_pro_joint_binding_tags_tests PRIVATE
+    Source/PhysicsCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_joint_binding_tags_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_joint_binding_tags_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME physics_joint_binding_tag_parser COMMAND mtbstudiox_pro_joint_binding_tags_tests)
+
+# Optional NVIDIA PhysX adapter. Disabled by default so the project remains
+# buildable on machines without the proprietary/externally supplied PhysX SDK.
+option(MTB_ENABLE_PHYSX "Build the optional NVIDIA PhysX backend" OFF)
+set(MTB_PHYSX_ROOT "" CACHE PATH "Root directory of an NVIDIA PhysX SDK installation")
+set(MTB_PHYSX_LIBRARIES "" CACHE STRING "PhysX libraries required by this platform/configuration")
+set(MTB_PHYSX_PVD_LIBRARY "PhysXPvdSDK_static_64" CACHE STRING "PhysX PVD library (set to the SDK-specific name or empty to omit PVD support)")
+if(MTB_ENABLE_PHYSX)
+    find_path(MTB_PHYSX_INCLUDE_DIR PxPhysicsAPI.h
+        HINTS "${MTB_PHYSX_ROOT}/include" "${MTB_PHYSX_ROOT}/physx/include"
+        REQUIRED)
+    if(NOT MTB_PHYSX_LIBRARIES)
+        message(FATAL_ERROR "Set MTB_PHYSX_LIBRARIES to the PhysX SDK libraries for your platform/configuration")
+    endif()
+    add_library(mtbstudiox_physx_backend STATIC
+        Source/PhysicsCore/physx/src/physx_backend.cpp
+        Source/PhysicsCore/physx/src/mtb_rig.cpp)
+    target_include_directories(mtbstudiox_physx_backend PUBLIC
+        Source/PhysicsCore/physx/include Source/PhysicsCore/include
+        Source/EditorCore/include "${MTB_PHYSX_INCLUDE_DIR}")
+    target_compile_definitions(mtbstudiox_physx_backend PUBLIC MTB_ENABLE_PHYSX=1)
+    target_link_libraries(mtbstudiox_physx_backend PUBLIC ${MTB_PHYSX_LIBRARIES})
+    if(MTB_PHYSX_PVD_LIBRARY)
+        target_link_libraries(mtbstudiox_physx_backend PUBLIC ${MTB_PHYSX_PVD_LIBRARY})
+        target_compile_definitions(mtbstudiox_physx_backend PUBLIC MTB_PHYSX_PVD_AVAILABLE=1)
+    endif()
+    if(MSVC)
+        target_compile_options(mtbstudiox_physx_backend PRIVATE /W4 /permissive-)
+    else()
+        target_compile_options(mtbstudiox_physx_backend PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+endif()
+
+# Optional OpenGL 4.5 ride viewport backend. Independent of PhysX and the CPU fallback.
+option(MTB_ENABLE_OPENGL_RIDE_RENDERER "Build the optional OpenGL 4.5 ride viewport renderer" OFF)
+if(MTB_ENABLE_OPENGL_RIDE_RENDERER)
+    find_package(OpenGL REQUIRED)
+    find_package(glad CONFIG REQUIRED)
+    find_package(glm CONFIG REQUIRED)
+    add_library(mtbstudiox_ride_opengl_renderer STATIC
+        Source/RenderCore/native/opengl/ride_opengl_renderer.cpp
+        Source/RenderCore/native/opengl/ball_opengl_renderer.cpp
+        Source/RenderCore/native/opengl/temple_opengl_renderer.cpp)
+    target_include_directories(mtbstudiox_ride_opengl_renderer PUBLIC
+        Source/Gameplay/include Source/PhysicsCore/include Source/RenderCore/include Source/StageGenerator/include
+        Source/RenderCore/native/opengl)
+    target_link_libraries(mtbstudiox_ride_opengl_renderer PUBLIC OpenGL::GL glm::glm)
+    if(TARGET glad::glad)
+        target_link_libraries(mtbstudiox_ride_opengl_renderer PUBLIC glad::glad)
+    elseif(TARGET glad)
+        target_link_libraries(mtbstudiox_ride_opengl_renderer PUBLIC glad)
+    else()
+        message(FATAL_ERROR "The GLAD package must export glad::glad or glad")
+    endif()
+    target_compile_definitions(mtbstudiox_ride_opengl_renderer PUBLIC MTB_ENABLE_OPENGL_RIDE_RENDERER=1)
+    if(WIN32)
+        target_sources(mtbstudiox_pro PRIVATE Source/AppShell/src/wgl_ride_viewport.cpp)
+                target_link_libraries(mtbstudiox_pro PRIVATE mtbstudiox_ride_opengl_renderer opengl32 gdi32)
+        target_compile_definitions(mtbstudiox_pro PRIVATE
+            MTB_ENABLE_OPENGL_RIDE_RENDERER=1
+            MTB_RIDE_SHADER_DIRECTORY="${CMAKE_CURRENT_SOURCE_DIR}/Source/RenderCore/shaders/glsl")
+    else()
+        message(STATUS "OpenGL ride renderer library enabled; WGL window integration is Windows-only")
+    endif()
+    if(MSVC)
+        target_compile_options(mtbstudiox_ride_opengl_renderer PRIVATE /W4 /permissive-)
+    else()
+        target_compile_options(mtbstudiox_ride_opengl_renderer PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+endif()
+
+# Optional procedural trail renderer. Requires the PhysX backend plus GLAD/GLM.
+option(MTB_ENABLE_OPENGL_TRAIL "Build the optional OpenGL + PhysX trail integration" OFF)
+if(MTB_ENABLE_OPENGL_TRAIL)
+    if(NOT MTB_ENABLE_PHYSX)
+        message(FATAL_ERROR "MTB_ENABLE_OPENGL_TRAIL requires MTB_ENABLE_PHYSX=ON")
+    endif()
+    find_package(OpenGL REQUIRED)
+    find_package(glad CONFIG REQUIRED)
+    find_package(glm CONFIG REQUIRED)
+    add_library(mtbstudiox_trail_integration INTERFACE)
+    target_include_directories(mtbstudiox_trail_integration INTERFACE
+        Source/RenderCore/include)
+    target_link_libraries(mtbstudiox_trail_integration INTERFACE
+        mtbstudiox_physx_backend OpenGL::GL glm::glm)
+    if(TARGET glad::glad)
+        target_link_libraries(mtbstudiox_trail_integration INTERFACE glad::glad)
+    elseif(TARGET glad)
+        target_link_libraries(mtbstudiox_trail_integration INTERFACE glad)
+    else()
+        message(FATAL_ERROR "The GLAD package must export glad::glad or glad")
+    endif()
+endif()
+
+# Optional Dear ImGui telemetry headers. Applications must also compile/link
+# imgui_impl_glfw.cpp and imgui_impl_opengl3.cpp from their ImGui distribution.
+option(MTB_ENABLE_IMGUI_TELEMETRY "Expose the optional Dear ImGui telemetry integration" OFF)
+if(MTB_ENABLE_IMGUI_TELEMETRY)
+    if(NOT MTB_ENABLE_PHYSX)
+        message(FATAL_ERROR "MTB_ENABLE_IMGUI_TELEMETRY requires MTB_ENABLE_PHYSX=ON")
+    endif()
+    find_package(OpenGL REQUIRED)
+    find_package(glfw3 CONFIG REQUIRED)
+    find_package(imgui CONFIG REQUIRED)
+    add_library(mtbstudiox_telemetry_integration INTERFACE)
+    target_include_directories(mtbstudiox_telemetry_integration INTERFACE
+        Source/EditorCore/include)
+    target_link_libraries(mtbstudiox_telemetry_integration INTERFACE
+        mtbstudiox_physx_backend OpenGL::GL imgui::imgui)
+    if(TARGET glfw)
+        target_link_libraries(mtbstudiox_telemetry_integration INTERFACE glfw)
+    elseif(TARGET glfw3::glfw)
+        target_link_libraries(mtbstudiox_telemetry_integration INTERFACE glfw3::glfw)
+    else()
+        message(FATAL_ERROR "The GLFW package must export glfw or glfw3::glfw")
+    endif()
+endif()
+
+# Ship the GLSL mesh vertex stage beside the application/build outputs.
+set(MTB_GLSL_SHADER_DIR "${CMAKE_CURRENT_BINARY_DIR}/assets/shaders/glsl")
+file(MAKE_DIRECTORY "${MTB_GLSL_SHADER_DIR}")
+configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/Source/RenderCore/shaders/glsl/mesh.vert"
+    "${MTB_GLSL_SHADER_DIR}/mesh.vert"
+    COPYONLY)
+configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/Source/RenderCore/shaders/glsl/mesh.frag"
+    "${MTB_GLSL_SHADER_DIR}/mesh.frag"
+    COPYONLY)
+add_custom_target(mtbstudiox_pro_shaders
+    DEPENDS
+        "${MTB_GLSL_SHADER_DIR}/mesh.vert"
+        "${MTB_GLSL_SHADER_DIR}/mesh.frag")
+add_dependencies(mtbstudiox_pro mtbstudiox_pro_shaders)
+
+# Portable CPU raster backend for the 3D ride viewport scene packet.
+add_executable(mtbstudiox_pro_ride_software_renderer_tests
+    Source/RenderCore/tests/ride_software_renderer_tests.cpp)
+target_include_directories(mtbstudiox_pro_ride_software_renderer_tests PRIVATE
+    Source/Gameplay/include Source/RenderCore/include Source/PhysicsCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_ride_software_renderer_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_ride_software_renderer_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME render_cpu_3d_ride_viewport COMMAND mtbstudiox_pro_ride_software_renderer_tests)
+
+# Persistent sparse contact-driven terrain deformation (CPU authoritative path).
+add_executable(mtbstudiox_pro_contact_terrain_tests
+    Source/WorldDynamics/tests/contact_terrain_tests.cpp)
+target_include_directories(mtbstudiox_pro_contact_terrain_tests PRIVATE
+    Source/WorldDynamics/include Source/PhysicsCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_contact_terrain_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_contact_terrain_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME world_dynamics_contact_terrain COMMAND mtbstudiox_pro_contact_terrain_tests)
+
+
+# Transactional persistence for authored terrain, contact deformation, and material paint.
+add_executable(mtbstudiox_pro_terrain_project_state_tests
+    Source/WorldDynamics/tests/terrain_project_state_tests.cpp)
+target_include_directories(mtbstudiox_pro_terrain_project_state_tests PRIVATE
+    Source/WorldDynamics/include Source/PhysicsCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_terrain_project_state_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_terrain_project_state_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME world_dynamics_terrain_project_state COMMAND mtbstudiox_pro_terrain_project_state_tests)
+
+# v0.60 shared media runtime: secure WAV/PNG metadata probing and deterministic timeline clock.
+add_executable(mtbstudiox_pro_media_runtime_tests
+    Source/MediaPipeline/tests/media_runtime_tests.cpp)
+target_include_directories(mtbstudiox_pro_media_runtime_tests PRIVATE
+    Source/MediaPipeline/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_media_runtime_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_media_runtime_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME media_runtime_probe_and_playback_clock
+    COMMAND mtbstudiox_pro_media_runtime_tests)
+
+
+# Provider-neutral project-scoped image upscaling jobs. The MediaPipeline
+# remains independent of OpenCV/ONNX Runtime and can be exercised with CPU fakes.
+add_executable(mtbstudiox_pro_image_upscale_pipeline_tests
+    Source/MediaPipeline/src/image_upscale_pipeline.cpp
+    Source/MediaPipeline/src/image_upscale_asset_job.cpp
+    Source/MediaPipeline/tests/image_upscale_pipeline_tests.cpp)
+target_include_directories(mtbstudiox_pro_image_upscale_pipeline_tests PRIVATE
+    Source/MediaPipeline/include
+    Source/AssetPipeline/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_image_upscale_pipeline_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_image_upscale_pipeline_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME media_project_scoped_image_upscale_pipeline
+    COMMAND mtbstudiox_pro_image_upscale_pipeline_tests)
+
+
+# v0.61 shared media-player transport/controller contract (codec backend is pluggable).
+add_executable(mtbstudiox_pro_media_player_tests
+    Source/MediaPlayer/tests/media_player_tests.cpp)
+target_include_directories(mtbstudiox_pro_media_player_tests PRIVATE
+    Source/MediaPlayer/include
+    Source/MediaPipeline/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_media_player_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_media_player_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME media_player_transport COMMAND mtbstudiox_pro_media_player_tests)
+
+# Persistent hybrid compute scheduler: runtime-confirmed GPU selection, EWMA cost history and CPU failover.
+add_executable(mtbstudiox_pro_hybrid_scheduler_tests
+    Source/Compute/tests/mtb_hybrid_tests.cpp)
+target_include_directories(mtbstudiox_pro_hybrid_scheduler_tests PRIVATE
+    Source/Compute/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_hybrid_scheduler_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_hybrid_scheduler_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME compute_hybrid_scheduler_and_cpu_failover
+    COMMAND mtbstudiox_pro_hybrid_scheduler_tests)
+
+# Generic bike-independent broadphase and sphere narrowphase contact generation.
+add_executable(mtbstudiox_pro_collision_pipeline_tests
+    Source/PhysicsCore/tests/collision_pipeline_tests.cpp)
+target_include_directories(mtbstudiox_pro_collision_pipeline_tests PRIVATE
+    Source/PhysicsCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_collision_pipeline_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_collision_pipeline_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME physics_generic_collision_pipeline COMMAND mtbstudiox_pro_collision_pipeline_tests)
+
+# One authoritative fixed-step accumulator for the generic physics world.
+add_executable(mtbstudiox_pro_physics_step_coordinator_tests
+    Source/PhysicsCore/tests/physics_step_coordinator_tests.cpp)
+target_include_directories(mtbstudiox_pro_physics_step_coordinator_tests PRIVATE
+    Source/PhysicsCore/include Source/Compute/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_physics_step_coordinator_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_physics_step_coordinator_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME physics_single_fixed_step_owner
+    COMMAND mtbstudiox_pro_physics_step_coordinator_tests)
+
+# Bike-independent playable rigid-ball physics prototype.
+add_executable(mtbstudiox_pro_ball_simulation_tests
+    Source/PhysicsCore/tests/ball_simulation_tests.cpp)
+target_include_directories(mtbstudiox_pro_ball_simulation_tests PRIVATE
+    Source/PhysicsCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_ball_simulation_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_ball_simulation_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME physics_playable_ball_simulation
+    COMMAND mtbstudiox_pro_ball_simulation_tests)
+
+# v0.66: platform-neutral ball preview input, snapshot and fixed-clock runtime adapter.
+add_executable(mtbstudiox_pro_ball_preview_runtime_tests
+    Source/PhysicsCore/tests/ball_preview_runtime_tests.cpp)
+target_include_directories(mtbstudiox_pro_ball_preview_runtime_tests PRIVATE
+    Source/PhysicsCore/include Source/Compute/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_ball_preview_runtime_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_ball_preview_runtime_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME physics_ball_preview_runtime COMMAND mtbstudiox_pro_ball_preview_runtime_tests)
+
+# v1.8.5: Native ball preview and workspace session share one BallPreviewRuntime instance.
+# v1.8.2: WinMM output adapter drives the v1.8.1 ball PCM synthesizer.
+# v1.8.1: deterministic device-independent ball rolling/skid/impact PCM synthesis.
+add_executable(mtbstudiox_pro_ball_audio_synthesizer_tests
+    Source/PhysicsCore/tests/ball_audio_synthesizer_tests.cpp)
+target_include_directories(mtbstudiox_pro_ball_audio_synthesizer_tests PRIVATE
+    Source/PhysicsCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_ball_audio_synthesizer_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_ball_audio_synthesizer_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME physics_ball_audio_synthesizer COMMAND mtbstudiox_pro_ball_audio_synthesizer_tests)
+
+# v1.4.4: accepted generated courses configure the live ball runtime, terrain and follow camera.
+add_executable(mtbstudiox_pro_ball_course_preview_session_tests
+    Source/PhysicsCore/tests/ball_course_preview_session_tests.cpp)
+target_include_directories(mtbstudiox_pro_ball_course_preview_session_tests PRIVATE
+    Source/PhysicsCore/include Source/Compute/include Source/WorldDynamics/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_ball_course_preview_session_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_ball_course_preview_session_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME physics_generated_course_ball_preview_integration
+    COMMAND mtbstudiox_pro_ball_course_preview_session_tests)
+
+# v0.67: backend-neutral 3D ball scene packet (sphere mesh, ground, ramp, follow camera).
+add_executable(mtbstudiox_pro_ball_preview_scene_tests
+    Source/RenderCore/tests/ball_preview_scene_tests.cpp)
+target_include_directories(mtbstudiox_pro_ball_preview_scene_tests PRIVATE
+    Source/RenderCore/include Source/PhysicsCore/include Source/Compute/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_ball_preview_scene_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_ball_preview_scene_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME render_ball_preview_scene COMMAND mtbstudiox_pro_ball_preview_scene_tests)
+
+# v1.12.65: backend-neutral water surface geometry and splash transition events.
+add_executable(mtbstudiox_pro_water_surface_tests
+    Source/RenderCore/tests/water_surface_tests.cpp)
+target_include_directories(mtbstudiox_pro_water_surface_tests PRIVATE
+    Source/RenderCore/include Source/StageGenerator/include Source/PhysicsCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_water_surface_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_water_surface_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME render_water_surface_and_splash_events COMMAND mtbstudiox_pro_water_surface_tests)
+
+# v0.71: CPU-first Compute resources and integrated BallPrototypeSim pipeline.
+# v0.72: versioned, transactional WorldDynamics ContactTerrain persistence.
+# v0.73: ProjectManager and AppShell save/restore active project terrain.
+add_executable(mtbstudiox_pro_compute_resource_tests
+    Source/Compute/tests/compute_resource_tests.cpp)
+target_include_directories(mtbstudiox_pro_compute_resource_tests PRIVATE
+    Source/Compute/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_compute_resource_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_compute_resource_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME compute_cpu_resource_dispatch COMMAND mtbstudiox_pro_compute_resource_tests)
+
+# v0.79: shared hierarchy/viewport/inspector interaction controller.
+add_executable(mtbstudiox_pro_editor_controller_tests
+    Source/EditorCore/tests/editor_controller_tests.cpp)
+target_include_directories(mtbstudiox_pro_editor_controller_tests PRIVATE Source/EditorCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_editor_controller_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_editor_controller_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME editor_hierarchy_viewport_inspector_controller COMMAND mtbstudiox_pro_editor_controller_tests)
+
+
+# v0.80 scene viewport projection, picking and transform-gizmo interaction math.
+add_executable(mtbstudiox_pro_scene_viewport_tests
+    Source/EditorCore/tests/scene_viewport_tests.cpp)
+target_include_directories(mtbstudiox_pro_scene_viewport_tests PRIVATE Source/EditorCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_scene_viewport_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_scene_viewport_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME editor_scene_viewport_projection_picking_gizmo COMMAND mtbstudiox_pro_scene_viewport_tests)
+
+# v0.81 scene hierarchy to renderer submission packet and selection gizmo data.
+add_executable(mtbstudiox_pro_scene_editor_render_packet_tests
+    Source/RenderCore/tests/scene_editor_render_packet_tests.cpp)
+target_include_directories(mtbstudiox_pro_scene_editor_render_packet_tests PRIVATE
+    Source/EditorCore/include Source/RenderCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_scene_editor_render_packet_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_scene_editor_render_packet_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME render_scene_editor_packet_hierarchy_gizmo COMMAND mtbstudiox_pro_scene_editor_render_packet_tests)
+
+# v0.82 CPU scene viewport rasterization: grid, proxy meshes, selection and gizmo axes.
+add_executable(mtbstudiox_pro_scene_editor_software_renderer_tests
+    Source/RenderCore/tests/scene_editor_software_renderer_tests.cpp)
+target_include_directories(mtbstudiox_pro_scene_editor_software_renderer_tests PRIVATE
+    Source/EditorCore/include Source/RenderCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_scene_editor_software_renderer_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_scene_editor_software_renderer_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME render_scene_editor_software_viewport COMMAND mtbstudiox_pro_scene_editor_software_renderer_tests)
+
+
+# v0.83 top-down BGRA DIB conversion for native Win32 viewport presentation.
+add_executable(mtbstudiox_pro_scene_viewport_dib_tests
+    Source/RenderCore/tests/scene_viewport_dib_tests.cpp)
+target_include_directories(mtbstudiox_pro_scene_viewport_dib_tests PRIVATE Source/RenderCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_scene_viewport_dib_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_scene_viewport_dib_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME render_scene_viewport_win32_dib_conversion COMMAND mtbstudiox_pro_scene_viewport_dib_tests)
+
+
+# v0.87 perspective viewport camera projection, ray generation and navigation math.
+add_executable(mtbstudiox_pro_perspective_viewport_tests
+    Source/EditorCore/tests/perspective_viewport_tests.cpp)
+target_include_directories(mtbstudiox_pro_perspective_viewport_tests PRIVATE Source/EditorCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_perspective_viewport_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_perspective_viewport_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME editor_perspective_viewport_camera_math COMMAND mtbstudiox_pro_perspective_viewport_tests)
+
+add_executable(mtbstudiox_pro_scene_editor_3d_renderer_tests
+    Source/RenderCore/tests/scene_editor_3d_renderer_tests.cpp)
+target_include_directories(mtbstudiox_pro_scene_editor_3d_renderer_tests PRIVATE Source/EditorCore/include Source/RenderCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_scene_editor_3d_renderer_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_scene_editor_3d_renderer_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME render_scene_editor_3d_software_renderer COMMAND mtbstudiox_pro_scene_editor_3d_renderer_tests)
+
+# Authored heightfield terrain: bilinear sampling, surface normals and safe persistence.
+add_executable(mtbstudiox_pro_heightfield_terrain_tests
+    Source/WorldDynamics/tests/heightfield_terrain_tests.cpp)
+target_include_directories(mtbstudiox_pro_heightfield_terrain_tests PRIVATE
+    Source/WorldDynamics/include Source/PhysicsCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_heightfield_terrain_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_heightfield_terrain_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME world_dynamics_authored_heightfield COMMAND mtbstudiox_pro_heightfield_terrain_tests)
+
+
+# CPU-only SIMD conversion helpers can be validated without OpenCV or ONNX Runtime.
+add_executable(mtbstudiox_pro_npu_conversion_tests
+    Source/NpuUpscaler/tests/simd_convert_tests.cpp)
+target_include_directories(mtbstudiox_pro_npu_conversion_tests PRIVATE
+    Source/NpuUpscaler/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_npu_conversion_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_npu_conversion_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME npu_cpu_pixel_conversion_helpers
+    COMMAND mtbstudiox_pro_npu_conversion_tests)
+
+# Optional Ryzen AI / XDNA 2 NPU image-upscaling backend. This is deliberately
+# excluded from the default application build and has no effect on PhysicsCore.
+option(MTB_ENABLE_NPU "Build the optional ONNX Runtime + VitisAI image upscaler" OFF)
+option(MTB_NPU_ENABLE_VITISAI "Compile against an ONNX Runtime build exposing VitisAI EP" OFF)
+set(MTB_ONNXRUNTIME_ROOT "" CACHE PATH "ONNX Runtime installation root")
+if(MTB_ENABLE_NPU)
+    find_package(OpenCV REQUIRED COMPONENTS core imgproc imgcodecs)
+    find_path(MTB_ONNXRUNTIME_INCLUDE_DIR onnxruntime_cxx_api.h
+        HINTS "${MTB_ONNXRUNTIME_ROOT}/include" "${MTB_ONNXRUNTIME_ROOT}/include/onnxruntime/core/session"
+        REQUIRED)
+    find_library(MTB_ONNXRUNTIME_LIBRARY NAMES onnxruntime
+        HINTS "${MTB_ONNXRUNTIME_ROOT}/lib" "${MTB_ONNXRUNTIME_ROOT}/lib64"
+        REQUIRED)
+
+    add_library(mtbstudiox_npu_upscaler STATIC
+        Source/NpuUpscaler/src/npu_upscaler.cpp
+        Source/NpuUpscaler/src/npu_media_upscale_backend.cpp)
+    target_include_directories(mtbstudiox_npu_upscaler PUBLIC
+        Source/NpuUpscaler/include Source/MediaPipeline/include
+        "${OpenCV_INCLUDE_DIRS}" "${MTB_ONNXRUNTIME_INCLUDE_DIR}")
+    target_link_libraries(mtbstudiox_npu_upscaler PUBLIC
+        ${OpenCV_LIBS} "${MTB_ONNXRUNTIME_LIBRARY}")
+    target_compile_definitions(mtbstudiox_npu_upscaler PRIVATE
+        MTB_NPU_HAS_VITISAI=$<BOOL:${MTB_NPU_ENABLE_VITISAI}>)
+
+    add_executable(mtbstudiox_npu_upscale_cli
+        Source/NpuUpscaler/src/npu_upscale_cli.cpp)
+    target_link_libraries(mtbstudiox_npu_upscale_cli PRIVATE mtbstudiox_npu_upscaler)
+
+    if(MSVC)
+        target_compile_options(mtbstudiox_npu_upscaler PRIVATE /W4 /permissive-)
+    else()
+        target_compile_options(mtbstudiox_npu_upscaler PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+endif()
+
+# v1.4.5: backend-neutral Scene Editor / playable ball viewport handoff.
+add_executable(mtbstudiox_pro_ball_play_workspace_tests
+    Source/AppShell/tests/ball_play_workspace_tests.cpp)
+target_include_directories(mtbstudiox_pro_ball_play_workspace_tests PRIVATE
+    Source/AppShell/include Source/PhysicsCore/include Source/RenderCore/include
+    Source/WorldDynamics/include Source/Compute/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_ball_play_workspace_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_ball_play_workspace_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME app_ball_play_workspace_viewport_handoff
+    COMMAND mtbstudiox_pro_ball_play_workspace_tests)
+
+# v1.4.6: native Scene Editor ball-play keyboard shortcuts and HUD guidance.
+
+# v1.4.7: generated-course marker data in the playable viewport frame.
+
+# EngineCore runtime lifecycle, asset streaming queue, chunk persistence and hybrid SoA views.
+add_executable(mtbstudiox_pro_engine_core_tests
+    Source/EngineCore/tests/engine_core_tests.cpp)
+target_include_directories(mtbstudiox_pro_engine_core_tests PRIVATE Source/EngineCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_engine_core_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_engine_core_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME engine_core_runtime_asset_save_and_hybrid COMMAND mtbstudiox_pro_engine_core_tests)
+
+# v1.4.9: EngineCore project runtime is booted/shut down with the AppShell project lifecycle.
+
+# v1.5.0: optional project-scoped gameplay systems (quests, inventory, NPC,
+# predictive world-cell planning and input reconciliation).
+add_executable(mtbstudiox_pro_gameplay_systems_tests
+    Source/Gameplay/tests/gameplay_systems_tests.cpp)
+target_include_directories(mtbstudiox_pro_gameplay_systems_tests PRIVATE
+    Source/Gameplay/include Source/EngineCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_gameplay_systems_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_gameplay_systems_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME gameplay_quest_inventory_npc_streaming_prediction
+    COMMAND mtbstudiox_pro_gameplay_systems_tests)
+
+# v1.8.9: BallPlayWorkspace also owns trick scoring and landing-event feedback.
+
+# v1.9.0: explicit, request-scoped provider routing; Hybrid is local-first and
+# cannot silently fall back to paid online generation.
+add_executable(mtbstudiox_pro_provider_routing_tests
+    Source/PromptWorkspace/tests/provider_routing_tests.cpp)
+target_include_directories(mtbstudiox_pro_provider_routing_tests PRIVATE
+    Source/PromptWorkspace/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_provider_routing_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_provider_routing_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME prompt_provider_routing_and_paid_approval
+    COMMAND mtbstudiox_pro_provider_routing_tests)
+
+# v1.9.1: one context-aware Prompt Workspace contract shared by all studio
+# surfaces, including Clone Mode; paid online approval remains request-scoped.
+add_executable(mtbstudiox_pro_shared_prompt_workspace_tests
+    Source/PromptWorkspace/tests/shared_prompt_workspace_tests.cpp)
+target_include_directories(mtbstudiox_pro_shared_prompt_workspace_tests PRIVATE
+    Source/PromptWorkspace/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_shared_prompt_workspace_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_shared_prompt_workspace_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME shared_prompt_workspace_all_studios_and_request_scoped_approval
+    COMMAND mtbstudiox_pro_shared_prompt_workspace_tests)
+
+# v1.9.3: Explicit provider adapter execution boundary; no silent cross-provider retry.
+add_executable(mtbstudiox_pro_provider_executor_tests
+    Source/PromptWorkspace/tests/provider_executor_tests.cpp)
+target_include_directories(mtbstudiox_pro_provider_executor_tests PRIVATE
+    Source/PromptWorkspace/include)
+add_test(NAME mtbstudiox_pro_provider_executor_tests
+    COMMAND mtbstudiox_pro_provider_executor_tests)
+
+# UI-toolkit-independent controller for the shared Prompt Workspace tab.
+add_executable(mtbstudiox_pro_prompt_workspace_panel_tests
+    Source/PromptWorkspace/tests/prompt_workspace_panel_tests.cpp)
+target_include_directories(mtbstudiox_pro_prompt_workspace_panel_tests PRIVATE
+    Source/PromptWorkspace/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_prompt_workspace_panel_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_prompt_workspace_panel_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME prompt_workspace_panel_controller
+    COMMAND mtbstudiox_pro_prompt_workspace_panel_tests)
+
+# v1.9.6: shared provider-policy router for Stage, Character and Voice generation.
+add_executable(mtbstudiox_pro_studio_generation_router_tests
+    Source/PromptWorkspace/tests/studio_generation_router_tests.cpp)
+target_include_directories(mtbstudiox_pro_studio_generation_router_tests PRIVATE
+    Source/PromptWorkspace/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_studio_generation_router_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_studio_generation_router_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME prompt_studio_generation_routing_and_approval
+    COMMAND mtbstudiox_pro_studio_generation_router_tests)
+
+
+# v1.9.7: concrete local model-runner adapter (direct process execution, no shell).
+add_executable(mtbstudiox_pro_local_process_generation_adapter_tests
+    Source/PromptWorkspace/tests/local_process_generation_adapter_tests.cpp
+    Source/PromptWorkspace/src/local_process_generation_adapter.cpp)
+target_include_directories(mtbstudiox_pro_local_process_generation_adapter_tests PRIVATE
+    Source/PromptWorkspace/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_local_process_generation_adapter_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_local_process_generation_adapter_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME prompt_local_process_generation_adapter
+    COMMAND mtbstudiox_pro_local_process_generation_adapter_tests)
+
+
+
+# v1.11.3: asynchronous voice-generation task lifecycle and truthful progress.
+add_executable(mtbstudiox_pro_voice_generation_task_tests
+    Source/VoiceGenerator/tests/voice_generation_task_tests.cpp)
+target_include_directories(mtbstudiox_pro_voice_generation_task_tests PRIVATE
+    Source/VoiceGenerator/include Source/PromptWorkspace/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_voice_generation_task_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_voice_generation_task_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME voice_async_generation_task_lifecycle
+    COMMAND mtbstudiox_pro_voice_generation_task_tests)
+
+# v1.9.8: reviewed Voice Generator workflow on the shared provider router.
+add_executable(mtbstudiox_pro_project_voice_asset_resolver_tests
+    Source/VoiceGenerator/tests/project_voice_asset_resolver_tests.cpp)
+target_include_directories(mtbstudiox_pro_project_voice_asset_resolver_tests PRIVATE
+    Source/VoiceGenerator/include Source/PromptWorkspace/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_project_voice_asset_resolver_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_project_voice_asset_resolver_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME voice_project_asset_resolution_and_containment
+    COMMAND mtbstudiox_pro_project_voice_asset_resolver_tests)
+
+add_executable(mtbstudiox_pro_voice_generator_tests
+    Source/VoiceGenerator/tests/voice_generator_tests.cpp)
+target_include_directories(mtbstudiox_pro_voice_generator_tests PRIVATE
+    Source/VoiceGenerator/include Source/PromptWorkspace/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_voice_generator_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_voice_generator_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME voice_generator_review_routing_and_artifact_validation
+    COMMAND mtbstudiox_pro_voice_generator_tests)
+
+# v1.9.9: concrete local TTS process adapter with RIFF/WAVE artifact validation.
+add_executable(mtbstudiox_pro_local_tts_adapter_tests
+    Source/VoiceGenerator/src/local_tts_adapter.cpp
+    Source/PromptWorkspace/src/local_process_generation_adapter.cpp
+    Source/VoiceGenerator/tests/local_tts_adapter_tests.cpp)
+target_include_directories(mtbstudiox_pro_local_tts_adapter_tests PRIVATE
+    Source/VoiceGenerator/include Source/PromptWorkspace/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_local_tts_adapter_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_local_tts_adapter_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME voice_local_tts_process_and_wave_validation
+    COMMAND mtbstudiox_pro_local_tts_adapter_tests)
+
+
+# v1.10.0: backend-neutral Voice Studio profiles and audio preview controller.
+add_executable(mtbstudiox_pro_voice_studio_model_tests
+    Source/VoiceGenerator/tests/voice_studio_model_tests.cpp)
+target_include_directories(mtbstudiox_pro_voice_studio_model_tests PRIVATE
+    Source/VoiceGenerator/include Source/PromptWorkspace/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_voice_studio_model_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_voice_studio_model_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME voice_studio_profiles_and_audio_preview_model
+    COMMAND mtbstudiox_pro_voice_studio_model_tests)
+
+add_executable(mtbstudiox_pro_voice_profile_store_tests
+    Source/VoiceGenerator/tests/voice_profile_store_tests.cpp)
+target_include_directories(mtbstudiox_pro_voice_profile_store_tests PRIVATE
+    Source/VoiceGenerator/include Source/PromptWorkspace/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_voice_profile_store_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_voice_profile_store_tests PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+add_test(NAME voice_profile_project_persistence
+    COMMAND mtbstudiox_pro_voice_profile_store_tests)
+
+# v1.10.3: strict PCM WAVE inspection, duration/seek metadata and waveform peaks.
+add_executable(mtbstudiox_pro_wave_audio_asset_tests
+    Source/VoiceGenerator/tests/wave_audio_asset_tests.cpp)
+target_include_directories(mtbstudiox_pro_wave_audio_asset_tests PRIVATE
+    Source/VoiceGenerator/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_wave_audio_asset_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_wave_audio_asset_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME voice_pcm_wave_asset_and_waveform COMMAND mtbstudiox_pro_wave_audio_asset_tests)
+
+
+# v1.10.4: concrete Windows WinMM voice WAV preview backend (platform guarded).
+add_executable(mtbstudiox_pro_winmm_voice_preview_tests
+    Source/VoiceGenerator/tests/winmm_audio_preview_backend_tests.cpp)
+target_include_directories(mtbstudiox_pro_winmm_voice_preview_tests PRIVATE
+    Source/VoiceGenerator/include Source/PromptWorkspace/include)
+if(WIN32)
+    target_link_libraries(mtbstudiox_pro_winmm_voice_preview_tests PRIVATE winmm)
+endif()
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_winmm_voice_preview_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_winmm_voice_preview_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME voice_winmm_preview_backend_platform_guard COMMAND mtbstudiox_pro_winmm_voice_preview_tests)
+
+
+# v1.10.5: completion-aware Voice Studio preview transport and WinMM error reporting.
+
+# v1.10.6: native Voice Studio WAV preview controls and waveform visualization.
+
+
+# v1.10.8: project-scoped local TTS provider discovery/configuration and
+# generation-to-preview workflow integration.
+add_executable(mtbstudiox_pro_local_tts_provider_manager_tests
+    Source/VoiceGenerator/src/local_tts_provider_manager.cpp
+    Source/VoiceGenerator/src/local_tts_adapter.cpp
+    Source/PromptWorkspace/src/local_process_generation_adapter.cpp
+    Source/VoiceGenerator/tests/local_tts_provider_manager_tests.cpp)
+target_include_directories(mtbstudiox_pro_local_tts_provider_manager_tests PRIVATE
+    Source/VoiceGenerator/include Source/PromptWorkspace/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_local_tts_provider_manager_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_local_tts_provider_manager_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME voice_local_tts_provider_discovery_and_project_configuration
+    COMMAND mtbstudiox_pro_local_tts_provider_manager_tests)
+
+
+# v1.10.9: native Voice Studio local-provider controls and reviewed generation handoff.
+
+# v1.11.4: cancellable local child-process execution with output cleanup.
+
+# Conservative grid-based shallow-water generation and flow simulation.
+add_executable(mtbstudiox_pro_stage_water_builder_tests
+    Source/StageGenerator/src/stage_water_builder.cpp
+    Source/StageGenerator/tests/stage_water_builder_tests.cpp)
+target_include_directories(mtbstudiox_pro_stage_water_builder_tests PRIVATE
+    Source/StageGenerator/include
+    Source/PhysicsCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_stage_water_builder_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_stage_water_builder_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME stage_generator_water_flow_conservation
+    COMMAND mtbstudiox_pro_stage_water_builder_tests)
+
+# River, stream, lake, pond, ocean and waterfall receiving-pool stamping.
+add_executable(mtbstudiox_pro_stage_water_features_tests
+    Source/StageGenerator/src/stage_water_builder.cpp
+    Source/StageGenerator/src/stage_water_features.cpp
+    Source/StageGenerator/tests/stage_water_features_tests.cpp)
+target_include_directories(mtbstudiox_pro_stage_water_features_tests PRIVATE
+    Source/StageGenerator/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_stage_water_features_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_stage_water_features_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME stage_generator_water_feature_geometry
+    COMMAND mtbstudiox_pro_stage_water_features_tests)
+
+
+# v1.12.8: automatic obstacle-crossing endpoint planning with bank setback.
+add_executable(mtbstudiox_pro_stage_bridge_builder_tests
+    Source/StageGenerator/src/stage_bridge_builder.cpp
+    Source/StageGenerator/tests/stage_bridge_builder_tests.cpp)
+target_include_directories(mtbstudiox_pro_stage_bridge_builder_tests PRIVATE
+    Source/StageGenerator/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_stage_bridge_builder_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_stage_bridge_builder_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME stage_generator_bridge_mesh_and_collision
+    COMMAND mtbstudiox_pro_stage_bridge_builder_tests)
+
+
+# v1.12.13: direct temple placement sampling from the authored heightfield.
+add_executable(mtbstudiox_pro_stage_temple_builder_tests
+    Source/StageGenerator/src/stage_temple_builder.cpp
+    Source/StageGenerator/src/stage_temple_runtime.cpp
+    Source/StageGenerator/tests/stage_temple_builder_tests.cpp)
+target_include_directories(mtbstudiox_pro_stage_temple_builder_tests PRIVATE
+    Source/StageGenerator/include Source/WorldDynamics/include Source/PhysicsCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_stage_temple_builder_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_stage_temple_builder_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME stage_generator_temple_geometry_and_collision
+    COMMAND mtbstudiox_pro_stage_temple_builder_tests)
+
+# v1.12.26: Timed Temple spike extension events and collision-safe activation.
+add_executable(mtbstudiox_pro_temple_physics_adapter_tests
+    Source/StageGenerator/src/stage_temple_builder.cpp
+    Source/StageGenerator/src/stage_temple_runtime.cpp
+    Source/PhysicsCore/tests/temple_physics_adapter_tests.cpp)
+target_include_directories(mtbstudiox_pro_temple_physics_adapter_tests PRIVATE
+    Source/StageGenerator/include Source/PhysicsCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_temple_physics_adapter_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_temple_physics_adapter_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME temple_physics_adapter_registration_and_events
+    COMMAND mtbstudiox_pro_temple_physics_adapter_tests)
+
+# v1.12.18: transactional project-file persistence for TempleRuntime snapshots.
+# v1.12.19: AppShell project switching/shutdown persistence and gameplay proximity event bridge.
+# v1.12.21: Temple physics/animation/navigation interaction event requests.
+# v1.12.22: ordered, retry-safe dispatch to engine interaction adapters.
+# v1.12.25: Temple interactive collision section registration and trap retraction tests.
+add_executable(mtbstudiox_pro_stage_temple_project_persistence_tests
+    Source/StageGenerator/src/stage_temple_runtime.cpp
+    Source/StageGenerator/tests/stage_temple_project_persistence_tests.cpp)
+target_include_directories(mtbstudiox_pro_stage_temple_project_persistence_tests PRIVATE
+    Source/StageGenerator/include Source/ProjectManager/include Source/WorldDynamics/include
+    Source/PhysicsCore/include Source/VoiceGenerator/include Source/PromptWorkspace/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_stage_temple_project_persistence_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_stage_temple_project_persistence_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME stage_generator_temple_project_state_persistence
+    COMMAND mtbstudiox_pro_stage_temple_project_persistence_tests)
+
+# v1.12.21: Temple physics/animation/navigation interaction event requests.
+# v1.12.22: ordered, retry-safe dispatch to engine interaction adapters.
+# v1.12.25: Temple interactive collision section registration and trap retraction tests.
+
+# v1.12.27-v1.12.28: renderer-neutral Temple animation presentation bridge and door/gate pose tests.
+add_executable(mtbstudiox_pro_temple_animation_presentation_tests
+    Source/StageGenerator/src/stage_temple_runtime.cpp
+    Source/RenderCore/tests/temple_animation_presentation_tests.cpp)
+target_include_directories(mtbstudiox_pro_temple_animation_presentation_tests PRIVATE
+    Source/RenderCore/include Source/StageGenerator/include Source/PhysicsCore/include Source/WorldDynamics/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_temple_animation_presentation_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_temple_animation_presentation_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME temple_animation_presentation COMMAND mtbstudiox_pro_temple_animation_presentation_tests)
+
+# v1.12.29: renderer-neutral Temple scene packet with dynamic feature geometry.
+add_executable(mtbstudiox_pro_temple_render_scene_tests
+    Source/RenderCore/tests/temple_render_scene_tests.cpp)
+target_include_directories(mtbstudiox_pro_temple_render_scene_tests PRIVATE
+    Source/RenderCore/include Source/StageGenerator/include Source/PhysicsCore/include Source/WorldDynamics/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_temple_render_scene_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_temple_render_scene_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME temple_render_scene COMMAND mtbstudiox_pro_temple_render_scene_tests)
+
+# Stage Generator -> renderer-neutral Temple viewport pipeline and camera bounds.
+add_executable(mtbstudiox_pro_temple_viewport_pipeline_tests
+    Source/RenderCore/tests/temple_viewport_pipeline_tests.cpp)
+target_include_directories(mtbstudiox_pro_temple_viewport_pipeline_tests PRIVATE
+    Source/RenderCore/include Source/StageGenerator/include Source/WorldDynamics/include
+    Source/PhysicsCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_temple_viewport_pipeline_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_temple_viewport_pipeline_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME temple_stage_to_viewport_pipeline
+    COMMAND mtbstudiox_pro_temple_viewport_pipeline_tests)
+
+# v1.12.39: transactional, versioned playable-course project archive.
+add_executable(mtbstudiox_pro_ball_play_project_archive_tests
+    Source/AppShell/tests/ball_play_project_archive_tests.cpp)
+target_include_directories(mtbstudiox_pro_ball_play_project_archive_tests PRIVATE
+    Source/AppShell/include Source/PhysicsCore/include Source/WorldDynamics/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_ball_play_project_archive_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_ball_play_project_archive_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME app_ball_play_project_archive COMMAND mtbstudiox_pro_ball_play_project_archive_tests)
+
+add_executable(mtbstudiox_pro_ball_play_project_store_tests
+    Source/AppShell/tests/ball_play_project_store_tests.cpp)
+target_include_directories(mtbstudiox_pro_ball_play_project_store_tests PRIVATE
+    Source/AppShell/include Source/ProjectManager/include Source/WorldDynamics/include
+    Source/PhysicsCore/include Source/StageGenerator/include Source/VoiceGenerator/include Source/PromptWorkspace/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_ball_play_project_store_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_ball_play_project_store_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME app_ball_play_project_store COMMAND mtbstudiox_pro_ball_play_project_store_tests)
+
+# v1.12.45: saved playable-course browser/index and selection validation.
+add_executable(mtbstudiox_pro_ball_play_project_browser_tests
+    Source/AppShell/tests/ball_play_project_browser_tests.cpp)
+target_include_directories(mtbstudiox_pro_ball_play_project_browser_tests PRIVATE
+    Source/AppShell/include Source/ProjectManager/include Source/WorldDynamics/include
+    Source/PhysicsCore/include Source/StageGenerator/include Source/VoiceGenerator/include Source/PromptWorkspace/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_ball_play_project_browser_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_ball_play_project_browser_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME app_ball_play_project_browser COMMAND mtbstudiox_pro_ball_play_project_browser_tests)
+
+# v1.12.50: failure-safe project-switch transaction orchestration.
+add_executable(mtbstudiox_pro_ball_play_project_switch_tests
+    Source/AppShell/tests/ball_play_project_switch_tests.cpp)
+target_include_directories(mtbstudiox_pro_ball_play_project_switch_tests PRIVATE
+    Source/AppShell/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_ball_play_project_switch_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_ball_play_project_switch_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME app_ball_play_project_switch_transaction COMMAND mtbstudiox_pro_ball_play_project_switch_tests)
+
+
+# v1.12.52: transactional Stage Generator -> playable-course archive handoff.
+add_executable(mtbstudiox_pro_ball_play_stage_generator_handoff_tests
+    Source/AppShell/tests/ball_play_stage_generator_handoff_tests.cpp
+    Source/StageGenerator/src/stage_terrain_builder.cpp
+    Source/StageGenerator/src/stage_water_builder.cpp
+    Source/StageGenerator/src/stage_water_features.cpp)
+target_include_directories(mtbstudiox_pro_ball_play_stage_generator_handoff_tests PRIVATE
+    Source/AppShell/include Source/StageGenerator/include Source/WorldDynamics/include
+    Source/PhysicsCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_ball_play_stage_generator_handoff_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_ball_play_stage_generator_handoff_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME app_ball_play_stage_generator_handoff
+    COMMAND mtbstudiox_pro_ball_play_stage_generator_handoff_tests)
+
+# v1.12.56: terrain relief scaling and deterministic landform injection
+# are exercised through the same portable handoff used by the native preview.
+
+# v1.12.73: generated waterfall curtain geometry and spray emitter anchors.
+add_executable(mtbstudiox_pro_stage_waterfall_builder_tests
+    Source/StageGenerator/tests/stage_waterfall_builder_tests.cpp)
+target_include_directories(mtbstudiox_pro_stage_waterfall_builder_tests PRIVATE
+    Source/StageGenerator/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_stage_waterfall_builder_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_stage_waterfall_builder_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME stage_generator_waterfall_geometry
+    COMMAND mtbstudiox_pro_stage_waterfall_builder_tests)
+
+# v1.12.74: Stage Generator waterfall mesh-to-emitter presentation bridge.
+add_executable(mtbstudiox_pro_stage_waterfall_presentation_tests
+    Source/StageGenerator/tests/stage_waterfall_presentation_tests.cpp)
+target_include_directories(mtbstudiox_pro_stage_waterfall_presentation_tests PRIVATE
+    Source/StageGenerator/include Source/RenderCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_stage_waterfall_presentation_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_stage_waterfall_presentation_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME stage_generator_waterfall_presentation
+    COMMAND mtbstudiox_pro_stage_waterfall_presentation_tests)
+
+# v1.12.78: configurable follow-camera controls exposed through the playable workspace.
+# v1.12.77: generated world -> project archive -> reopened playable ball runtime.
+add_executable(mtbstudiox_pro_ball_play_end_to_end_project_tests
+    Source/AppShell/tests/ball_play_end_to_end_project_tests.cpp
+    Source/StageGenerator/src/stage_terrain_builder.cpp
+    Source/StageGenerator/src/stage_water_builder.cpp
+    Source/StageGenerator/src/stage_water_features.cpp)
+target_include_directories(mtbstudiox_pro_ball_play_end_to_end_project_tests PRIVATE
+    Source/AppShell/include Source/ProjectManager/include Source/StageGenerator/include
+    Source/WorldDynamics/include Source/PhysicsCore/include Source/RenderCore/include
+    Source/VoiceGenerator/include Source/PromptWorkspace/include
+    Source/Compute/include Source/EngineCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_ball_play_end_to_end_project_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_ball_play_end_to_end_project_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME app_ball_play_generated_save_reopen_play
+    COMMAND mtbstudiox_pro_ball_play_end_to_end_project_tests)
+
+# v1.12.76: persist configurable waterfall settings and restore presentation on project load.
+# v1.12.75: connect generated coastal waterfalls to the native ball viewport.
+
+# v1.12.86 Scene Editor GPU resource cache: bounded LRU with fence-aware retirement.
+add_executable(mtbstudiox_pro_scene_editor_gpu_resource_cache_tests
+    Source/RenderCore/tests/scene_editor_gpu_resource_cache_tests.cpp)
+target_include_directories(mtbstudiox_pro_scene_editor_gpu_resource_cache_tests PRIVATE Source/RenderCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_scene_editor_gpu_resource_cache_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_scene_editor_gpu_resource_cache_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME render_scene_editor_gpu_resource_cache COMMAND mtbstudiox_pro_scene_editor_gpu_resource_cache_tests)
+
+# v1.12.87: asset-ID/content-revision keys and targeted fence-safe cache invalidation.
+
+
+# v1.12.88: bounded background preview decoding with stale-request suppression.
+add_executable(mtbstudiox_pro_scene_editor_async_preview_queue_tests
+    Source/RenderCore/tests/scene_editor_async_preview_queue_tests.cpp)
+target_include_directories(mtbstudiox_pro_scene_editor_async_preview_queue_tests PRIVATE
+    Source/RenderCore/include)
+target_link_libraries(mtbstudiox_pro_scene_editor_async_preview_queue_tests PRIVATE Threads::Threads)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_scene_editor_async_preview_queue_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_scene_editor_async_preview_queue_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME render_scene_editor_async_preview_queue
+    COMMAND mtbstudiox_pro_scene_editor_async_preview_queue_tests)
+
+# v1.12.95: EditorCore forwards project and asset lifecycle events to the async preview queue.
+add_executable(mtbstudiox_pro_scene_preview_lifecycle_tests
+    Source/EditorCore/tests/scene_preview_lifecycle_tests.cpp)
+target_include_directories(mtbstudiox_pro_scene_preview_lifecycle_tests PRIVATE
+    Source/EditorCore/include Source/RenderCore/include)
+target_link_libraries(mtbstudiox_pro_scene_preview_lifecycle_tests PRIVATE Threads::Threads)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_scene_preview_lifecycle_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_scene_preview_lifecycle_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME editor_scene_preview_lifecycle COMMAND mtbstudiox_pro_scene_preview_lifecycle_tests)
+# v1.12.98: accepted Voice Generator takes enter the shared project catalog
+# and the EngineCore runtime streaming registry with a character dependency.
+add_executable(mtbstudiox_pro_voice_asset_runtime_bridge_tests
+    Source/VoiceGenerator/tests/voice_asset_runtime_bridge_tests.cpp)
+target_include_directories(mtbstudiox_pro_voice_asset_runtime_bridge_tests PRIVATE
+    Source/VoiceGenerator/include Source/AssetPipeline/include Source/EngineCore/include)
+if(MSVC)
+    target_compile_options(mtbstudiox_pro_voice_asset_runtime_bridge_tests PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(mtbstudiox_pro_voice_asset_runtime_bridge_tests PRIVATE
+        -Wall -Wextra -Wpedantic -Wconversion -Wshadow)
+endif()
+add_test(NAME voice_asset_shared_catalog_and_runtime_handoff
+    COMMAND mtbstudiox_pro_voice_asset_runtime_bridge_tests)

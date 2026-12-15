@@ -1,0 +1,5 @@
+﻿MSBuild version 18.13.1-1.26561.2+ed0dd0e9b for .NET Framework
+
+cl : command line  warning D9025: overriding '/DNDEBUG' with '/UNDEBUG' [C:\MTBStudioX-FULL\build-win\mtbstudiox_pro.vcxproj]
+  main.cpp
+  mtbstudiox_pro.vcxproj -> C:\MTBStudioX-FULL\build-win\Release\mtbstudiox_pro.exe
