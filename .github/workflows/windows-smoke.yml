@@ -6,6 +6,7 @@ on:
       - 'WindowsNext/Source/**'
       - 'WindowsNext/Tests/**'
       - 'WindowsNext/CMakeLists.txt'
+      - 'integrations/Kokoro/**'
       - '.github/workflows/windows-smoke.yml'
 permissions:
   contents: read
@@ -20,6 +21,11 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Test Kokoro worker request validation
+        run: python -m unittest discover -s integrations/Kokoro -p 'test_*.py' -v
       - name: Configure focused smoke suite
         run: cmake -S WindowsNext -B build-smoke -A x64 -DBUILD_TESTING=ON -DMTB_FULL_TEST_SUITE=OFF
       - name: Build smoke test executables only
