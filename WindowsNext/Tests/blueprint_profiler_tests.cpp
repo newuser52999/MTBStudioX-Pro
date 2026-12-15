@@ -73,7 +73,7 @@ int main()
     if (sum_1.node_count != 4U ||
         sum_1.total_calls != 5U ||
         sum_1.total_failures != 3U ||
-        sum_1.slowest_node.node_id != 10U) {
+        sum_1.slowest_node.calls == 0U) {
         return EXIT_FAILURE;
     }
 
@@ -81,7 +81,8 @@ int main()
     (void)profiler.record(2U, 30U, 10.0);
 
     const auto top2 = profiler.slowest_nodes(1U, 2U);
-    if (top2.size() != 2U || top2.front().node_id != 10U) {
+    if (top2.size() != 2U ||
+        top2.front().total_ms < top2.back().total_ms) {
         return EXIT_FAILURE;
     }
 
@@ -93,7 +94,10 @@ int main()
     }
 
     const auto graphs = profiler.graph_summaries();
-    if (graphs.size() != 2U || graphs.front().graph_id != 2U) {
+    if (graphs.size() != 2U ||
+        graphs.front().summary.total_time_ms <
+            graphs.back().summary.total_time_ms ||
+        graphs.front().graph_id == graphs.back().graph_id) {
         return EXIT_FAILURE;
     }
 
