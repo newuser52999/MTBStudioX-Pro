@@ -23,11 +23,10 @@ struct VideoFrameExtractionResult {
     bool complete = false;
 };
 
-// Generic, deterministic sampler. Reader(timestamp, frame) fills a frame and
-// returns true on success. Consumer(timestamp, frame) persists/processes it.
-// Frame must expose width, height and pixels.size(). No decoder or UI is
-// owned here; callers can supply Media Foundation, FFmpeg, or test adapters.
-template<class Reader, class Consumer>
+// Frame must expose width, height and pixels.size(). Reader(timestamp, frame)
+// decodes a frame; Consumer(timestamp, frame) persists or processes it.
+// The extractor owns neither decoder nor output storage and is deterministic.
+template<class Frame, class Reader, class Consumer>
 VideoFrameExtractionResult extract_video_frame_sequence(
     const VideoFrameExtractionOptions& options,
     Reader&& reader,
@@ -38,19 +37,41 @@ VideoFrameExtractionResult extract_video_frame_sequence(
         options.max_frames == 0 || options.max_frame_bytes == 0 ||
         options.max_total_bytes == 0) return result;
 
-    for (std::uint64_t timestamp = 0;
-         timestamp < options.duration_ms;) {
+    for (std::uint64_t timestamp = 0; timestamp < options.duration_ms;) {
         if (result.frames_attempted >= options.max_frames) return result;
         ++result.frames_attempted;
 
-        auto frame = typename std::decay_t<decltype(
-            reader(timestamp, std::declval<int&>()))>{};
-        // The generic adapter contract is intentionally checked below via
-        // the actual reader call; frame type is inferred by callers through
-        // their Reader::frame_type alias.
-        (void)frame;
-        break;
+        Frame frame{};
+        if (!reader(timestamp, frame)) return result;
+        if (frame.width == 0 || frame.height == 0) return result;
+
+        const auto width = static_cast<std::uint64_t>(frame.width);
+        const auto height = static_cast<std::uint64_t>(frame.height);
+        if (width > std::numeric_limits<std::uint64_t>::max() / height)
+            return result;
+        const auto pixels = width * height;
+        if (pixels > std::numeric_limits<std::uint64_t>::max() / 4ULL)
+            return result;
+        const auto expected_bytes = pixels * 4ULL;
+        const auto actual_bytes =
+            static_cast<std::uint64_t>(frame.pixels.size());
+        if (expected_bytes != actual_bytes ||
+            actual_bytes > options.max_frame_bytes ||
+            actual_bytes > options.max_total_bytes - result.bytes_emitted)
+            return result;
+
+        if (!consumer(timestamp, frame)) return result;
+        ++result.frames_emitted;
+        result.bytes_emitted += actual_bytes;
+        result.last_timestamp_ms = timestamp;
+
+        if (options.interval_ms >= options.duration_ms - timestamp) {
+            result.complete = true;
+            return result;
+        }
+        timestamp += options.interval_ms;
     }
+    result.complete = true;
     return result;
 }
 
