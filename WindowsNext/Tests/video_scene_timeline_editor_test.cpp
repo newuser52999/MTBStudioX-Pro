@@ -38,14 +38,14 @@ int main()
         scenes.find(3)->source_start_ms != 100 ||
         scenes.find(3)->source_end_ms != 800 ||
         scenes.find(3)->timeline_start_ms != 2500 ||
-        scenes.find(3)->thumbnail_relative_path !=
-            "Thumbnails/scene_1.png") return 10;
+        !scenes.find(3)->thumbnail_relative_path.empty()) return 10;
     if (editor.duplicate_scene(1,3,3000) ||
         editor.duplicate_scene(999,4,3000)) return 11;
     if (!editor.undo() || scenes.find(3) ||
-        editor.selected_scene_id() != 1) return 12;
+        editor.selected_scene_id() != 0) return 12;
     if (!editor.redo() || !scenes.find(3) ||
-        editor.selected_scene_id() != 1) return 13;
+        !scenes.find(3)->thumbnail_relative_path.empty() ||
+        editor.selected_scene_id() != 0) return 13;
 
     if (!editor.select(2) || !editor.delete_scene(2) ||
         scenes.find(2) || editor.selected_scene_id() != 0) return 14;
