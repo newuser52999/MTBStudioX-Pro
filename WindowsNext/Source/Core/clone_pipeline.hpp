@@ -117,7 +117,9 @@ public:
                     CloneMediaProcessorRegistry::processor_kind(file_kind),
                     candidate.relative_path};
                 const auto media_result = media_processors->process(media_request, bytes);
-                if (!media_result) {
+                if (!media_result || media_result.output.size() != bytes.size()) {
+                    // Current bounded staging plan is based on imported byte sizes.
+                    // Variable-size transcodes require a separately budgeted output plan.
                     result.error = PipelineError::ProcessingRejected;
                     return result;
                 }
