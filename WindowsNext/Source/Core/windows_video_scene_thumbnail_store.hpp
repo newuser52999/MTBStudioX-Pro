@@ -71,6 +71,13 @@ class WindowsVideoSceneThumbnailStore final {
     }
 
 public:
+    struct ValidationReport {
+        std::size_t valid = 0;
+        std::size_t missing = 0;
+        std::size_t invalid = 0;
+        std::size_t cleared_references = 0;
+    };
+
     WindowsVideoSceneThumbnailStore(
         const std::filesystem::path& project_root,
         IWICImagingFactory* factory,
@@ -140,6 +147,66 @@ public:
             fs::remove(temporary, ignored);
             return false;
         }
+    }
+
+    // Validate persisted thumbnail references when a project is reopened.
+    // Missing, non-PNG, oversized, or out-of-project files have their stale
+    // reference cleared; scene source/timeline metadata is left untouched.
+    ValidationReport validate_thumbnails(VideoSceneList& scene_list) const
+    {
+        ValidationReport report;
+        if (!ready()) return report;
+        namespace fs = std::filesystem;
+        for (const auto& scene : scene_list.scenes()) {
+            if (scene.thumbnail_relative_path.empty()) continue;
+            bool valid_file = false;
+            try {
+                const fs::path relative =
+                    fs::u8path(scene.thumbnail_relative_path);
+                if (relative.is_absolute()) {
+                    ++report.invalid;
+                } else {
+                    const auto candidate = root_ / relative;
+                    if (!fs::exists(candidate)) {
+                        ++report.missing;
+                    } else {
+                        const auto canonical_file = fs::canonical(candidate);
+                        if (!within_root(canonical_file, root_) ||
+                            !fs::is_regular_file(canonical_file)) {
+                            ++report.invalid;
+                        } else {
+                            Microsoft::WRL::ComPtr<IWICBitmapDecoder> decoder;
+                            Microsoft::WRL::ComPtr<IWICBitmapFrameDecode> frame;
+                            GUID container{};
+                            UINT width = 0, height = 0;
+                            if (SUCCEEDED(factory_->CreateDecoderFromFilename(
+                                    canonical_file.wstring().c_str(), nullptr,
+                                    GENERIC_READ, WICDecodeMetadataCacheOnDemand,
+                                    &decoder)) &&
+                                SUCCEEDED(decoder->GetContainerFormat(&container)) &&
+                                IsEqualGUID(container, GUID_ContainerFormatPng) &&
+                                SUCCEEDED(decoder->GetFrame(0, &frame)) &&
+                                SUCCEEDED(frame->GetSize(&width, &height)) &&
+                                width > 0U && height > 0U &&
+                                width <= max_dimension_ &&
+                                height <= max_dimension_) {
+                                valid_file = true;
+                            } else {
+                                ++report.invalid;
+                            }
+                        }
+                    }
+                }
+            } catch (...) {
+                ++report.invalid;
+            }
+            if (valid_file) {
+                ++report.valid;
+            } else if (scene_list.clear_thumbnail(scene.id)) {
+                ++report.cleared_references;
+            }
+        }
+        return report;
     }
 
     bool remove(const EditableVideoScene& scene,
