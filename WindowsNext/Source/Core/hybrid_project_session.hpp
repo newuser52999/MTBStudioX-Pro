@@ -11,6 +11,7 @@
 #include "sim_make_ai_policy.hpp"
 #include "media_timeline.hpp"
 #include "video_scene_list.hpp"
+#include "video_source_asset_resolver.hpp"
 #include "media_timeline_playback.hpp"
 #include "media_timeline_video_sync.hpp"
 #include "media_timeline_subtitle_sync.hpp"
@@ -66,6 +67,18 @@ public:
  AssetBrowserPage search_assets(const AssetBrowserQuery& query)const{return asset_browser_.search(assets_,query);}
  mtb::media::VideoSceneList& video_scenes(){return video_scenes_;}
  const mtb::media::VideoSceneList& video_scenes()const{return video_scenes_;}
+ mtb::media::VideoSourceResolution resolve_video_source(
+     const std::filesystem::path& project_root,std::uint64_t asset_id)const {
+  if(!open_)return {};
+  return mtb::media::VideoSourceAssetResolver(project_root).resolve(assets_,asset_id);
+ }
+ bool reconnect_video_source(const std::filesystem::path& project_root,
+                             std::uint64_t asset_id,
+                             const std::filesystem::path& relocated_file) {
+  if(!open_)return false;
+  return mtb::media::VideoSourceAssetResolver(project_root).reconnect(
+      assets_,asset_id,relocated_file);
+ }
  MediaTimeline& media_timeline(){return media_.clips;}
  const MediaTimeline& media_timeline()const{return media_.clips;}
  MediaTimelinePlayback& media_playback(){return media_.clock;}
