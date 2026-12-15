@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_set>
+#include <set>
 #include <utility>
 #include <vector>
 
@@ -91,6 +92,7 @@ public:
         result.files.reserve(candidates.size());
         std::unordered_set<std::string> seen;
         seen.reserve(candidates.size());
+        std::set<std::string> ordered_paths;
 
         for (const auto& candidate : candidates) {
             if (policy.require_authorisation && !candidate.user_authorised) {
@@ -127,13 +129,24 @@ public:
             }
 
             const auto key = comparison_key(candidate.relative_path);
-            if (!seen.insert(key).second) {
+            const auto next = ordered_paths.lower_bound(key + "/");
+            bool conflict = next != ordered_paths.end() &&
+                            next->starts_with(key + "/");
+            for (auto pos = key.find('/'); pos != std::string::npos;
+                 pos = key.find('/', pos + 1U)) {
+                if (seen.contains(key.substr(0, pos))) {
+                    conflict = true;
+                    break;
+                }
+            }
+            if (conflict || !seen.insert(key).second) {
                 result.error = ImportError::DuplicatePath;
                 result.files.clear();
                 result.total_bytes = 0U;
                 return result;
             }
 
+            ordered_paths.insert(key);
             result.total_bytes += candidate.size_bytes;
             result.files.push_back(
                 {candidate.relative_path, classify(candidate.relative_path),
@@ -168,7 +181,7 @@ public:
                 if (segment == "..") {
                     return ImportError::TraversalPath;
                 }
-                if (segment.empty() || segment == ".") {
+                if (invalid_segment(segment)) {
                     return ImportError::InvalidPathCharacter;
                 }
                 segment.clear();
@@ -179,7 +192,7 @@ public:
         if (segment == "..") {
             return ImportError::TraversalPath;
         }
-        if (segment.empty() || segment == ".") {
+        if (invalid_segment(segment)) {
             return ImportError::InvalidPathCharacter;
         }
         return ImportError::None;
@@ -237,6 +250,28 @@ public:
     }
 
 private:
+    [[nodiscard]] static bool invalid_segment(std::string_view segment)
+    {
+        if (segment.empty() || segment.size() > 255U ||
+            segment.back() == '.' || segment.back() == ' ') {
+            return true;
+        }
+        auto stem = segment.substr(0, segment.find('.'));
+        while (!stem.empty() && stem.back() == ' ') {
+            stem.remove_suffix(1U);
+        }
+        std::string name;
+        for (const char ch : stem) {
+            name.push_back(static_cast<char>(
+                std::toupper(static_cast<unsigned char>(ch))));
+        }
+        return name == "CON" || name == "PRN" || name == "AUX" ||
+               name == "NUL" || name == "CONIN$" || name == "CONOUT$" ||
+               (name.size() == 4U &&
+                (name.starts_with("COM") || name.starts_with("LPT")) &&
+                name[3] >= '0' && name[3] <= '9');
+    }
+
     [[nodiscard]] static bool is_one_of(
         const std::string& value,
         std::initializer_list<std::string_view> choices) noexcept
