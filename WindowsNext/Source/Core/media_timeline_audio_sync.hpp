@@ -1,6 +1,7 @@
 #pragma once
 #include "media_timeline_playback.hpp"
 #include <cstdint>
+#include <limits>
 #include <unordered_map>
 #include <vector>
 
@@ -22,6 +23,10 @@ class MediaTimelineAudioSync {
  std::unordered_map<std::uint64_t,MediaAudioCommand> active_;
  std::uint64_t last_timeline_position_ms_=0;
  std::uint64_t last_seek_revision_=0;
+ static bool add_checked(std::uint64_t a,std::uint64_t b,std::uint64_t& out){
+  if(b>(std::numeric_limits<std::uint64_t>::max)()-a)return false;
+  out=a+b;return true;
+ }
 public:
  bool update(const MediaTimelinePlayback& playback,MediaAudioSink& sink){
   std::unordered_map<std::uint64_t,MediaAudioCommand> desired;
@@ -30,7 +35,10 @@ public:
   if(playback.playing()){
    for(const auto* clip:playback.active_clips()){
     if(!clip||clip->kind!=MediaClipKind::Audio||!clip->asset_id)continue;
-    desired.emplace(clip->id,MediaAudioCommand{clip->id,clip->asset_id,clip->source_in_ms+(timeline_position-clip->start_ms),clip->source_in_ms+clip->duration_ms});
+    std::uint64_t source_position=0U,source_end=0U;
+    if(!add_checked(clip->source_in_ms,timeline_position-clip->start_ms,source_position)||
+       !add_checked(clip->source_in_ms,clip->duration_ms,source_end)){ok=false;continue;}
+    desired.emplace(clip->id,MediaAudioCommand{clip->id,clip->asset_id,source_position,source_end});
    }
   }
   for(const auto& item:active_){
