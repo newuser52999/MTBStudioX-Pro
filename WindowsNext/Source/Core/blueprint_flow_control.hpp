@@ -1232,7 +1232,37 @@ private:
                 .to_dispatch_outcome();
         });
 
-    return switch_ok == NodeRegistryError::None &&
+    auto while_ok = registry.register_or_replace(
+        NodeDescriptor{
+            "core.while_loop", "WhileLoop", StudioDomain::Core,
+            NodeKind::Loop,
+            {{"condition", RuntimeValueKind::Null, true},
+             {"body_node", RuntimeValueKind::Uint64, true},
+             {"completed_node", RuntimeValueKind::Uint64, true},
+             {"break", RuntimeValueKind::Bool, false}},
+            {{"iteration", RuntimeValueKind::Uint64, true}}, true, 4U
+        },
+        [&controller](const NodeInvocation& inv) -> NodeDispatchOutcome {
+            if (inv.inputs.size() < 3U || inv.inputs.size() > 4U) {
+                return NodeDispatchOutcome::fail("core.while_loop invalid input count");
+            }
+            const auto body = inv.inputs[1].as_uint64();
+            const auto done = inv.inputs[2].as_uint64();
+            if (!body || !done || *body == 0U || *done == 0U) {
+                return NodeDispatchOutcome::fail("core.while_loop invalid targets");
+            }
+            WhileLoopSpec spec;
+            spec.body_node = *body;
+            spec.completed_node = *done;
+            const auto signal = inv.inputs.size() == 4U &&
+                BlueprintFlowController::is_truthy(inv.inputs[3])
+                ? LoopControlSignal::Break : LoopControlSignal::Continue;
+            return controller.step_while_loop(inv.graph_id, inv.node_id,
+                spec, inv.inputs[0], signal).to_dispatch_outcome();
+        });
+
+    return while_ok == NodeRegistryError::None &&
+        switch_ok == NodeRegistryError::None &&
         branch_ok == NodeRegistryError::None &&
         seq_ok == NodeRegistryError::None &&
         do_once_ok == NodeRegistryError::None &&
