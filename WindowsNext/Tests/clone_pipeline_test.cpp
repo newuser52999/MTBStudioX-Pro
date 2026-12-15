@@ -15,7 +15,14 @@ int main() {
         out = {std::byte{'t'}, std::byte{'e'}, std::byte{'s'}, std::byte{'t'}};
         return true;
     };
-    const auto result = ClonePipeline(CloneFolderLayout(root)).run(candidates, reader);
+    CloneMediaProcessorRegistry providers;
+    if (!providers.register_provider(MediaProcessorKind::ThreeDModel,
+        [](const MediaProcessRequest&, std::span<const std::byte> input,
+           std::vector<std::byte>& output) {
+            output.assign(input.begin(), input.end());
+            return true;
+        })) return 8;
+    const auto result = ClonePipeline(CloneFolderLayout(root)).run(candidates, reader, {}, &providers);
     if (!result || result.staged_files != 1U || result.published_files != 1U) return 2;
     const auto output = root / "CloneMode" / "NewClone" / "models" / "hero.obj";
     if (!std::filesystem::is_regular_file(output) ||
@@ -28,7 +35,7 @@ int main() {
     if (ec) return 5;
     { std::ofstream out(input_root / "models/from_disk.obj", std::ios::binary); out << "disk"; }
     const auto disk_result = ClonePipeline(CloneFolderLayout(root / "disk_project"))
-        .run_from_directory(input_root);
+        .run_from_directory(input_root, {}, &providers);
     if (!disk_result || disk_result.staged_files != 1U ||
         disk_result.published_files != 1U) return 6;
     std::filesystem::remove_all(root, ec);
