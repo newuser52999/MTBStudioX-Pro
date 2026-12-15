@@ -1,8 +1,12 @@
 #include "../Source/Core/clone_streaming_media_processor.hpp"
+#include "../Source/Core/clone_working_file_store.hpp"
 #include <algorithm>
 #include <array>
 #include <cstring>
 #include <vector>
+#include <chrono>
+#include <filesystem>
+#include <string>
 
 using namespace mtb::clone;
 int main() {
@@ -55,5 +59,45 @@ int main() {
     };
     StreamingMediaRequest oversized{{MediaProcessorKind::Video, "video/b.mp4"}, 0U, 5U, 4U};
     if (limited.process(oversized, empty_reader, discard) != StreamingMediaError::OutputLimitFailed) return 5;
+    const auto suffix = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+    const auto root = std::filesystem::temp_directory_path() / ("mtb_stream_store_" + suffix);
+    std::error_code ec;
+    if (!std::filesystem::create_directory(root, ec) || ec) return 6;
+    const CloneFolderLayout layout(root);
+    const CloneWorkingFileStore store(layout);
+    StreamingMediaProcessor file_processor(1024U, 1024U);
+    if (!file_processor.register_provider(MediaProcessorKind::Audio,
+        [](const StreamingMediaRequest& req, const MediaChunkReadFn& read,
+           const MediaChunkWriteFn& write) {
+            std::vector<std::byte> chunk(req.chunk_bytes);
+            std::size_t count = 0U;
+            while (true) {
+                if (!read(chunk, count)) return false;
+                if (count == 0U) break;
+                if (!write(std::span<const std::byte>(chunk.data(), count))) return false;
+            }
+            return true;
+        })) return 7;
+    const std::array<std::byte, 4> file_input{{std::byte{'w'},std::byte{'a'},std::byte{'v'},std::byte{'e'}}};
+    std::size_t file_offset = 0U;
+    const auto file_reader = [&](std::span<std::byte> target, std::size_t& count) {
+        count = std::min(target.size(), file_input.size() - file_offset);
+        if (count) std::memcpy(target.data(), file_input.data() + file_offset, count);
+        file_offset += count;
+        return true;
+    };
+    const auto store_error = store.write_stream("audio/out.wav", 4U,
+        [&](const auto& sink) {
+            const auto stream_request = StreamingMediaRequest{
+                {MediaProcessorKind::Audio, "audio/out.wav"}, 4U, 4U, 2U};
+            return file_processor.process(stream_request, file_reader, sink) ==
+                StreamingMediaError::None;
+        });
+    if (store_error != StageFileError::None) return 8;
+    const auto stored = layout.working_data() / "audio/out.wav";
+    if (!std::filesystem::is_regular_file(stored) ||
+        std::filesystem::file_size(stored, ec) != 4U || ec) return 9;
+    std::filesystem::remove_all(root, ec);
+    if (ec) return 10;
     return 0;
 }
