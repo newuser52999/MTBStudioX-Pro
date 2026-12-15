@@ -14,7 +14,8 @@ PlayTestView::PlayTestView(QWidget* parent):QWidget(parent){
  connect(&timer_,&QTimer::timeout,this,&PlayTestView::tick);
 }
 
-bool PlayTestView::start(const stage::InteractiveStage& objects,const stage::StageCheckpointSystem& points,QString& why){
+bool PlayTestView::start(const stage::InteractiveStage& objects,const stage::StageCheckpointSystem& points,QString& why,
+                        const std::filesystem::path& project_folder){
  stop();
  using app::stage_edit::StageProblem;
  const auto check=app::stage_edit::check_stage(objects,points,stage::StagePlay::player_width,stage::StagePlay::player_height);
@@ -25,6 +26,7 @@ bool PlayTestView::start(const stage::InteractiveStage& objects,const stage::Sta
  }
  if(!game_.load(objects,points)){why=tr("This stage could not be played. It needs ground to stand on.");return false;}
  input_={};left_=right_=false;failures_=0;camera_x_=0;
+ blueprints_.start(project_folder);
  clock_.start();timer_.start(16);
  setFocus(Qt::OtherFocusReason);
  Q_EMIT status_changed(tr("Play test: A/D or arrows move, Space jumps, J attack, K shield, L heal, R restart, Esc stops."));
@@ -34,9 +36,10 @@ bool PlayTestView::start(const stage::InteractiveStage& objects,const stage::Sta
 
 void PlayTestView::stop(){timer_.stop();left_=right_=false;input_={};}
 
-bool PlayTestView::restart(){failures_=0;const bool ok=game_.restart();update();return ok;}
+bool PlayTestView::restart(){failures_=0;const bool ok=game_.restart();if(ok)blueprints_.restart();update();return ok;}
 
 bool PlayTestView::advance(double seconds,const stage::PlayInput& input){
+ blueprints_.tick();
  if(game_.update(seconds,input))return true;
  // Same policy as the native window: a failed step restarts this stage.
  ++failures_;
@@ -120,6 +123,12 @@ void PlayTestView::paintEvent(QPaintEvent*){
  p.setPen(QColor(225,230,255));p.drawText(QRectF(16,8,width()-32,26),Qt::AlignVCenter|Qt::AlignLeft,hud);
  p.setPen(QColor(160,170,220));
  p.drawText(QRectF(16,8,width()-32,26),Qt::AlignVCenter|Qt::AlignRight,tr("Physics: MTBX bridge (basic)"));
+ if(const auto line=app::blueprint_runtime::status_line(blueprints_);!line.empty()){
+  const QRectF box(8,38,width()-16,24);
+  p.fillRect(box,QColor(8,10,26,190));
+  p.setPen(blueprints_.problems().empty()?QColor(190,205,255):QColor(255,140,130));
+  p.drawText(box.adjusted(8,0,-8,0),Qt::AlignVCenter|Qt::AlignLeft,fontMetrics().elidedText(QString::fromStdString(line),Qt::ElideRight,width()-32));
+ }
  if(!hasFocus()&&running()){
   p.setPen(QColor(251,191,36));
   p.drawText(rect().adjusted(0,0,0,-12),Qt::AlignHCenter|Qt::AlignBottom,tr("Click here to control the player"));
