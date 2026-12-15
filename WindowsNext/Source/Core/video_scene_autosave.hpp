@@ -4,6 +4,7 @@
 #include "video_scene_timeline_editor.hpp"
 
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -49,6 +50,22 @@ public:
     std::chrono::milliseconds delay() const noexcept { return delay_; }
 };
 
+struct VideoSceneWorkspaceState {
+    std::uint64_t selected_scene_id = 0U;
+    std::uint64_t timeline_scroll_ms = 0U;
+    std::uint64_t preview_position_ms = 0U;
+    double timeline_zoom = 1.0;
+
+    bool valid(const VideoSceneList& scenes) const noexcept
+    {
+        return std::isfinite(timeline_zoom) && timeline_zoom >= 0.05 &&
+            timeline_zoom <= 16.0 &&
+            timeline_scroll_ms <= 86400000U &&
+            preview_position_ms <= 86400000U &&
+            (selected_scene_id == 0U || scenes.find(selected_scene_id));
+    }
+};
+
 class VideoSceneRecoveryStore final {
     std::filesystem::path root_;
     static constexpr std::uintmax_t max_snapshot_bytes = 8U * 1024U * 1024U;
@@ -80,11 +97,20 @@ public:
     std::filesystem::path snapshot_path() const
     { return root_ / "Recovery" / "video_scenes.autosave"; }
 
-    bool save(const VideoSceneList& scenes) const
+    bool save(const VideoSceneList& scenes,
+              const VideoSceneWorkspaceState& workspace = {}) const
     {
-        if (!ready()) return false;
+        if (!ready() || !workspace.valid(scenes)) return false;
+        std::ostringstream scene_data;
+        if (!save_video_scenes(scene_data, scenes)) return false;
         std::ostringstream encoded;
-        if (!save_video_scenes(encoded, scenes)) return false;
+        encoded << "MTBVIDEO_RECOVERY 1\\n"
+                << workspace.selected_scene_id << ' '
+                << workspace.timeline_scroll_ms << ' '
+                << workspace.preview_position_ms << ' '
+                << workspace.timeline_zoom << '\\n'
+                << std::quoted(scene_data.str()) << '\\n';
+        if (!encoded) return false;
         const auto data = encoded.str();
         if (data.size() > max_snapshot_bytes) return false;
 
@@ -144,7 +170,8 @@ public:
         }
     }
 
-    bool restore(VideoSceneList& destination) const
+    bool restore(VideoSceneList& destination,
+                 VideoSceneWorkspaceState* restored_workspace = nullptr) const
     {
         if (!ready()) return false;
         namespace fs = std::filesystem;
@@ -164,8 +191,30 @@ public:
                 std::ifstream input(canonical_file, std::ios::binary);
                 if (!input) continue;
                 VideoSceneList candidate;
-                if (!load_video_scenes(input, candidate)) continue;
+                VideoSceneWorkspaceState workspace;
+                std::string magic;
+                unsigned version = 0U;
+                if (!(input >> magic)) continue;
+                if (magic == "MTBVIDEO_RECOVERY") {
+                    if (!(input >> version) || version != 1U ||
+                        !(input >> workspace.selected_scene_id
+                               >> workspace.timeline_scroll_ms
+                               >> workspace.preview_position_ms
+                               >> workspace.timeline_zoom)) continue;
+                    std::string scene_text;
+                    if (!(input >> std::quoted(scene_text))) continue;
+                    input >> std::ws;
+                    if (!input.eof()) continue;
+                    std::istringstream scene_input(scene_text);
+                    if (!load_video_scenes(scene_input, candidate) ||
+                        !workspace.valid(candidate)) continue;
+                } else {
+                    input.clear();
+                    input.seekg(0);
+                    if (!load_video_scenes(input, candidate)) continue;
+                }
                 destination = std::move(candidate);
+                if (restored_workspace) *restored_workspace = workspace;
                 return true;
             } catch (...) {
                 // Try the previous committed snapshot after a corrupt primary.
