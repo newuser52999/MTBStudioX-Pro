@@ -40,3 +40,18 @@ integration branch and existing Windows checks (PARALLEL_WORK.md).
 - **Integration target:** Claude's work reaches `codex/windows-integrated` by
   reviewed pull request; the Windows smoke, fast build and Qt editor workflows
   run on pull requests into it and into `main`, and on pushes to it.
+
+## Grok: independent review (owner decision, 2026-12-15)
+- Grok does independent code review, defect discovery and suggestions; it does
+  not own modules. Claude keeps the Windows GUI, CMake, CI and packaging;
+  ChatGPT/Codex keeps Core modules, integration, regression tests and repairs.
+- As of 2026-12-15 there is no Grok branch, commit or pull request on GitHub.
+  Grok's findings reach the code through the owner of the affected file: a
+  GUI/CMake/CI/packaging finding is fixed by Claude, a Core finding by Codex,
+  each as a normal commit with the finding cited, and nothing is merged
+  without the existing build and regression checks.
+- If Grok later pushes code, it goes on its own branch (for example
+  `grok-review`) and into `codex/windows-integrated` only by reviewed pull
+  request, like everyone else's.
+- `gemini-development` (PR #7 to `main`) still exists; Gemini's role is not
+  part of this split.
