@@ -20,8 +20,12 @@ public:
         const auto stem = name.substr(0, name.find('.'));
         return stem == "license" || stem == "licence" || stem == "copying" ||
                stem == "notice" || stem == "copyright" ||
-               stem == "third_party_notices" || stem == "third-party-notices";
+               stem == "third_party_notices" || stem == "third-party-notices" || stem == "attribution" ||
+               stem.starts_with("license-") || stem.starts_with("licence-") ||
+               stem.starts_with("notice-");
     }
+    // Automatic background retention; no user licensing prompt is needed.
+    // A false result must block export rather than silently discard a notice.
     [[nodiscard]] bool add_notice(const std::filesystem::path& path, std::string_view content)
     {
         if (!is_licence_document_path(path) || content.empty() ||
