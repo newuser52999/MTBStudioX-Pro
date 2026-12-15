@@ -38,3 +38,10 @@ jobs:
             -o blueprint_execution_hooks_test
       - name: Run execution hooks regression
         run: ./blueprint_execution_hooks_test
+      - name: Build graph document regression
+        run: |
+          g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic \
+            WindowsNext/Tests/blueprint_graph_document_test.cpp \
+            -o blueprint_graph_document_test
+      - name: Run graph document regression
+        run: ./blueprint_graph_document_test
