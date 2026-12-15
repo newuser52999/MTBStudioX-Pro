@@ -22,6 +22,10 @@ class MediaTimelineEditHistory final {
   if(undo_.size()>limit_)undo_.erase(undo_.begin());
  }
 public:
+ bool record(const std::vector<MediaTimelineClip>& before,const std::vector<MediaTimelineClip>& after){
+  if(same(before,after))return false;
+  push_undo(before);redo_.clear();return true;
+ }
  explicit MediaTimelineEditHistory(std::size_t limit=100U):limit_(limit){}
  bool execute(MediaTimeline& timeline,const AssetCatalog& assets,const std::function<bool()>& edit){
   if(!edit)return false;
