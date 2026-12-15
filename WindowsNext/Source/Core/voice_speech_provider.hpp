@@ -43,6 +43,22 @@ speech_provider_kind_name(
     return "Unknown";
 }
 
+[[nodiscard]] constexpr bool is_local_speech_provider_kind(
+    SpeechProviderKind kind) noexcept
+{
+    using enum SpeechProviderKind;
+    switch (kind) {
+        case LocalCPU:
+        case LocalGPU:
+        case LocalNPU:
+        case OperatingSystem:
+            return true;
+        case Online:
+            return false;
+    }
+    return false;
+}
+
 enum class SpeechError : std::uint8_t {
     None,
     InvalidText,
@@ -251,12 +267,14 @@ public:
     }
 
     [[nodiscard]] bool available() const noexcept {
-        return capabilities().available;
+        const auto caps = capabilities();
+        return caps.available &&
+               (is_local_speech_provider_kind(caps.kind) ||
+                caps.kind == SpeechProviderKind::Online);
     }
 
     [[nodiscard]] bool local() const noexcept {
-        return capabilities().kind !=
-               SpeechProviderKind::Online;
+        return is_local_speech_provider_kind(capabilities().kind);
     }
 
     [[nodiscard]] SpeechError validate(
@@ -266,7 +284,11 @@ public:
 
         const auto caps = capabilities();
 
-        if (!caps.available) {
+        // Unknown capability kinds must not bypass the online approval
+        // gate by being implicitly classified as local.
+        if (!caps.available ||
+            (!is_local_speech_provider_kind(caps.kind) &&
+             caps.kind != SpeechProviderKind::Online)) {
             return ProviderUnavailable;
         }
 
