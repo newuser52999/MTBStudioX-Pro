@@ -29,8 +29,11 @@ int main(){using namespace mtb::blueprint;
  bool failed=false;{auto scope=profiler.measure(1,12,failed);std::this_thread::sleep_for(std::chrono::milliseconds(1));failed=true;}
  if(!profiler.find(1,12,p)||p.calls!=1||p.failures!=1)return 11;
  auto summary=profiler.summary(1);if(summary.node_count!=4||summary.total_calls!=5||summary.total_failures!=3||summary.slowest_node.node_id!=10)return 12;
- auto sorted=profiler.snapshot(1);if(sorted.size()!=2||sorted.front().node_id!=10)return 13;
+ auto sorted=profiler.snapshot(1);if(sorted.size()!=4||sorted.front().node_id!=10)return 13;
  std::ostringstream csv;if(!profiler.export_csv(csv,1)||csv.str().find("graph_id,node_id,calls")!=0||csv.str().find("1,10,2,1")==std::string::npos)return 14;
  profiler.reset(1);if(!profiler.snapshot(1).empty()||profiler.snapshot().empty())return 15;
- profiler.reset();if(!profiler.snapshot().empty())return 16;
+ profiler.reset();if(!profiler.snapshot().empty()||profiler.dropped_samples()!=0U)return 16;
+ BlueprintProfiler bounded(0.2,1U);
+ if(!bounded.record(7,1,1.0)||bounded.record(7,2,2.0)||bounded.dropped_samples()!=1U||bounded.snapshot().size()!=1U)return 19;
+ if(!bounded.record(7,1,3.0)||bounded.dropped_samples()!=1U)return 20;
  return 0;}
