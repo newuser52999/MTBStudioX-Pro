@@ -329,10 +329,6 @@ public:
         }
 
         if (!resuming_existing_tick) {
-            if (options_.clear_frame_transients_on_new_tick) {
-                context_.clear_variables(
-                    VariableScope::FrameTransient, graph_id);
-            }
             const ContextError context_begin = context_.begin_tick(graph_id);
             if (context_begin != ContextError::None) {
                 result.status = context_begin == ContextError::Cancelled
@@ -342,6 +338,12 @@ public:
                     ? "Execution context tick limit exceeded"
                     : "Execution context could not begin tick";
                 return result;
+            }
+
+            // Only clear frame variables after the context accepts the tick.
+            if (options_.clear_frame_transients_on_new_tick) {
+                context_.clear_variables(
+                    VariableScope::FrameTransient, graph_id);
             }
 
             const TickScheduleSummary sched_init =
