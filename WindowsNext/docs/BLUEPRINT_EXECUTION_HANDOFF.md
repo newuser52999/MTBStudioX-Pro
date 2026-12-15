@@ -68,3 +68,14 @@ The first C++20 workflow compiled `blueprint_debugger_profiler_test.cpp` success
 ## CI verification update — 2026-12-15
 
 The corrected regression suite passed on commit `585890c9e4602c09656c0196453c7c9decadb3f0`. GitHub Actions run `49438569336` completed successfully: debugger/profiler compile and test passed, execution-hooks compile and test passed, graph-document compile and test passed, and graph-serialization compile and test passed. The separate Windows smoke workflow `49438569285` was still in progress at the time of this update. This confirms the focused Ubuntu/GCC C++20 regression workflow, not yet the Windows application build.
+## Node execution adapter follow-up — 2026-12-15
+
+Codex added a small execution adapter layer and expanded the existing focused test file:
+
+- `WindowsNext/Source/Core/blueprint_execution_hooks.hpp`: adds `NodeExecutionStatus` (`Executed`, `PausedAtBreak`, `NodeFailed`), a constexpr status-name helper, and templated `execute_node(graph,node,callable)`. It checks breakpoints before invoking the callable, treats a `bool` callback returning false as failure, supports void/non-bool callbacks, catches callback exceptions at the node boundary, and records node outcomes through the existing RAII scope.
+- `WindowsNext/Tests/blueprint_execution_hooks_test.cpp`: extends the already registered test with success, void callback, false return, exception containment, breakpoint non-dispatch and profiler accounting cases. No duplicate CMake target was added.
+- Commits: profiler extension `b5a129985e4917f3bb6728cab09f83278969fdab`; execution adapter `c1b7bef7564edb2d35af823206a56cf84e1a447f`; expanded profiler regression source `6db782f7a9cbfcce894443bdfeaf1d4cea3bc52d`; execution adapter regression `78e17933855f2437cae2e7794317faa3fe796519`.
+
+Verification status: GitHub files were fetched after updates. The workflow lookup returned no run for the latest test commit, so compilation and CTest are NOT verified. The prior Windows smoke run `49440374851` remained pending when checked. Claude should run the existing `blueprint_execution_hooks_test` and `blueprint_profiler_tests` targets where available, then run their focused CTest cases. Note: the CMake file already registers `blueprint_execution_hooks_test` and `blueprint_profiler_tests`; preserve the existing registrations and resolve any API/test mismatch rather than adding duplicate targets.
+
+Integration limitation: `execute_node` is a convenience wrapper for one callable. It does not implement a full graph scheduler, graph traversal, nested graph semantics, cancellation, or multi-node StepGraph dispatch. Stage 1 executor integration remains with Claude under the ownership table.
