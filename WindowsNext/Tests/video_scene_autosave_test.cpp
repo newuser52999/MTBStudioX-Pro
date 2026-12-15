@@ -78,6 +78,9 @@ int main()
     invalid_workspace=workspace;
     invalid_workspace.timeline_zoom=100.0;
     if (recovery.save(scenes,invalid_workspace)) return 16;
+    invalid_workspace=workspace;
+    invalid_workspace.preview_position_ms=2000U;
+    if (recovery.save(scenes,invalid_workspace)) return 17;
 
     if (!recovery.remove_snapshot() || fs::exists(snapshot)) return 14;
     fs::remove_all(root,ec);
