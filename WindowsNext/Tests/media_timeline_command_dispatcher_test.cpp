@@ -17,6 +17,6 @@ int main(){
  if(!commands.dispatch(TimelineCommand::DeleteSelection)||timeline.size()!=4U||selection.size()!=0U)return 9;
  if(!commands.dispatch(TimelineCommand::PlayPause)||!commands.dispatch(TimelineCommand::ZoomIn)||!commands.dispatch(TimelineCommand::SplitAtPlayhead)||play!=1||zoom!=1||split!=1)return 10;
  if(commands.dispatch(TimelineCommand::Stop))return 11;
- if(!commands.handle_key({46,false,false,false})||timeline.size()!=4U)return 12;
+ if(!selection.select(1,timeline)||!commands.handle_key({46,false,false,false})||timeline.size()!=3U)return 12;
  return 0;
 }
