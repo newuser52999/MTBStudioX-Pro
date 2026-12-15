@@ -2,7 +2,7 @@
 #include "stage_objects.hpp"
 #include <algorithm>
 #include <cmath>
-#include <cstdint>
+#include <cstdint>\n#include <limits>
 #include <vector>
 namespace mtb::stage {
 enum class EffectKind {Debris,Smoke,Sparks,Fire,Acid,Ice,Energy};
@@ -31,9 +31,25 @@ public:
  size_t size()const{return effects_.size();}
  void clear(){effects_.clear();}
  bool damage_and_emit(InteractiveStage& stage,uint64_t object_id,unsigned amount){
- const auto* before=stage.find(object_id);if(!before||before->kind!=ObjectKind::Destructible||!before->enabled)return false;
- InteractiveObject snapshot=*before;bool destroyed=false;if(!stage.damage(object_id,amount,destroyed))return false;
- if(destroyed&&!emit_destruction(snapshot))return false;return true;
+ const auto* before=stage.find(object_id);
+ if(!before||before->kind!=ObjectKind::Destructible||!before->enabled||!before->health||!amount)return false;
+ const InteractiveObject snapshot=*before;
+ const bool will_destroy=amount>=snapshot.health;
+ if(will_destroy){
+  constexpr size_t debris_count=12;
+  const double x=snapshot.visual.bounds.x+snapshot.visual.bounds.width*.5;
+  const double y=snapshot.visual.bounds.y+snapshot.visual.bounds.height*.5;
+  if(effects_.size()+debris_count>capacity_||
+     next_id_==0||next_id_>(std::numeric_limits<uint64_t>::max)()-debris_count||
+     !std::isfinite(x)||!std::isfinite(y))return false;
+  // Allocate before mutating the stage so allocation failure cannot leave a
+  // destroyed object without its required destruction effects.
+  effects_.reserve(effects_.size()+debris_count);
+ }
+ bool destroyed=false;
+ if(!stage.damage(object_id,amount,destroyed))return false;
+ if(destroyed&&!emit_destruction(snapshot))return false;
+ return true;
  }
 
 };
