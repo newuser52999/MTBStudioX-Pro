@@ -176,7 +176,9 @@ struct FlowRoutingDecision {
                     ? std::string(flow_decision_status_name(status))
                     : reason);
         }
-        return NodeDispatchOutcome::ok(outputs, next_nodes);
+        auto outcome = NodeDispatchOutcome::ok(outputs, next_nodes);
+        outcome.explicit_routing = true;
+        return outcome;
     }
 };
 
