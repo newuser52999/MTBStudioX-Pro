@@ -2,7 +2,8 @@
 #include "stage_objects.hpp"
 #include <algorithm>
 #include <cmath>
-#include <cstdint>\n#include <limits>
+#include <cstdint>
+#include <limits>
 #include <vector>
 namespace mtb::stage {
 enum class EffectKind {Debris,Smoke,Sparks,Fire,Acid,Ice,Energy};
