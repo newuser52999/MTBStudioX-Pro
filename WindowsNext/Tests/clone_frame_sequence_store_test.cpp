@@ -8,13 +8,17 @@ int main(){
  CloneFolderLayout layout(root);
  std::vector<FfmpegVideoProvider::ExtractedVideoFrame> frames(2U);
  for(std::size_t i=0;i<frames.size();++i){
-  frames[i].frame_index=i;
+  frames[i].frame_index=i;frames[i].presentation_timestamp_ms=i*500U;
   frames[i].jpeg_bytes={std::byte{0xFF},std::byte{0xD8},std::byte{0xFF},std::byte{0xD9}};
  }
  const auto saved=CloneFrameSequenceStore::write(layout,"sequence_a",2U,frames);
  if(!saved||saved.frame_count!=2U)return 1;
  if(!std::filesystem::is_regular_file(layout.working_data()/saved.relative_directory/"frame_00000001.jpg"))return 2;
  if(!std::filesystem::is_regular_file(layout.working_data()/saved.relative_directory/"frames.txt"))return 3;
+ {std::ifstream manifest(layout.working_data()/saved.relative_directory/"frames.txt");std::string magic;unsigned version=0;std::uint64_t fps=0,count=0,index=0,pts=0;
+  if(!(manifest>>magic>>version)||magic!="MTB_FRAME_SEQUENCE"||version!=2U||
+     !(manifest>>magic>>fps)||magic!="FPS"||!(manifest>>magic>>count)||magic!="COUNT"||count!=2U||
+     !(manifest>>index>>pts)||index!=0U||pts!=0U||!(manifest>>index>>pts)||index!=1U||pts!=500U)return 16;}
  const auto duplicate=CloneFrameSequenceStore::write(layout,"sequence_a",2U,frames);
  if(duplicate.error!=FrameStoreError::DestinationExists)return 4;
  auto invalid=frames;invalid[1].frame_index=7U;
