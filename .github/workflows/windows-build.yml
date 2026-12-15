@@ -297,7 +297,7 @@ jobs:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
           set -eu
-          pip install --quiet --only-binary :all: "huggingface_hub>=0.24,<2"
+          pip install --quiet --require-hashes --only-binary :all: -r .github/requirements/huggingface-upload.txt
           python3 - <<'PY'
           import os
           from huggingface_hub import HfApi
