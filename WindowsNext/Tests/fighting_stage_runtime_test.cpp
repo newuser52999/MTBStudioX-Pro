@@ -12,5 +12,17 @@ int main() {
     for (unsigned i=0;i<4;++i) if (!runtime.advance_stage(.25)) return 8;
     if (!runtime.actor_entered({0,0,10,10})) return 9;
     if (runtime.match().roster().round().team_size()!=3 || runtime.match().roster().round().active(2)!=0) return 10;
+
+    // A new match must not inherit stage-local finishers or lingering effects.
+    if (!runtime.reset(TeamSize::Duo, 150, true)) return 11;
+    if (runtime.finishers().size() != 0U || runtime.effects().size() != 0U)
+        return 12;
+    if (runtime.actor_entered({0,0,10,10})) return 13;
+    if (!runtime.add_finisher(mtb::stage::FinisherKind::Ice, 2, 2, 1, 0))
+        return 14;
+    if (!runtime.actor_entered({0,0,10,10})) return 15;
+    if (!runtime.reset(TeamSize::Duo, 150, true)) return 16;
+    if (runtime.finishers().size() != 0U || runtime.effects().size() != 0U)
+        return 17;
     return 0;
 }
