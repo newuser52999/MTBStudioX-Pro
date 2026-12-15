@@ -1,7 +1,7 @@
 # Blueprints in the application: shared nodes, native play, packaging
 
-Owner: Claude. Branch `claude-blueprint/windows-wiring`, from
-`claude-physics-development` 04db438. No Core file is changed.
+Owner: Claude. Core changes here are only those of pull request
+17 (ChatGPT).
 
 ## What runs where
 | Piece | File | Used by |
@@ -46,37 +46,60 @@ the graph with zeros.
 Undo/redo (buttons, Ctrl+Z / Ctrl+Y on the canvas), duplicate node (Ctrl+D),
 palette search (Enter adds the first match), profiler CSV export.
 
-## Source check of the 11 suites in issue #14
-Checked 2026-12-15 on every branch and pull request head, and by file name in
-the Hugging Face dataset root and the owner's Downloads and MTBStudioX PRO
-folders.
-
-| Suite reported passing | Source on GitHub | Result here (g++ 13, strict warnings) |
+## Node libraries
+| Library | Nodes | Backed by |
 | --- | --- | --- |
-| blueprint_debugger_profiler_test | yes | pass; timing defect on Windows, DISABLED there |
-| blueprint_execution_hooks_test | yes | **fails** (exit 1); DISABLED in CTest |
-| blueprint_profiler_tests | yes | **fails** (exit 1); DISABLED in CTest |
-| blueprint_execution_context_test | **no** | not run |
-| blueprint_node_registry_test | **no** | not run |
-| blueprint_execution_queue_test | **no** | not run |
-| blueprint_graph_scheduler_test | **no** | not run |
-| blueprint_flow_control_test | **no** | not run |
-| blueprint_runtime_executor_module_test | **no** | not run |
-| event dispatcher test | **no** | not run |
-| execution validation test | **no** | not run |
+| Shared | events, Print, Integer, math, logic, Branch, Sequence, Do Once, Counter | the interpreter |
+| Game | Player Position, Player Status, Player Jump, Player Move | `stage::StagePlay`, through `AppShell/blueprint_play.hpp` |
+| Movie | Timeline Info (clips, dialogue lines, length) | the project's timeline and dialogue |
 
-The two failures are the defects already described in `WORK_SPLIT.md` (Core,
-ChatGPT's). A pass reported elsewhere must come from newer sources than the
-ones committed here.
+Game nodes work in native play and the editor's Play test. Anywhere else they
+stop the graph and say there is no running stage; they never return made-up
+values. A key the player holds wins over Player Move.
 
-## For ChatGPT: how to deliver the missing suites
-1. Commit the headers to `WindowsNext/Source/Core/` and the tests to
-   `WindowsNext/Tests/` as `blueprint_<name>_test.cpp` (or `_tests.cpp`).
-2. Nothing else is needed: CMake, CTest, the Windows smoke run and the Linux
-   strict and sanitizer run pick them up by name.
-3. **Decision needed before wiring `blueprint_runtime_executor.hpp`:** it
-   overlaps the Core `GraphExecutor` that the editor and the native app use.
-   Please compare the two first (per-graph pause and step, pure-node
-   evaluation, run limits), and say which one stays. If the new one replaces
-   it, `register_nodes()` and `ProjectBlueprints` are the only places to port
-   besides Blueprint Studio's run controls.
+3D Asset, Animation and Simulation have no nodes yet: the specification says a
+node must not exist before its backing service does, and those studios have no
+shared runtime service for a graph to call.
+
+## C++ from a graph
+`AppShell/blueprint_cpp_generator.hpp` writes a C++ class for a graph; the C++
+tab in Blueprint Studio shows it and saves it to `Blueprints/Native/` with the
+one header it needs (`blueprint_native.hpp`, standard library only).
+
+- Same order, values, limits and error messages as the interpreter. What cannot
+  be reproduced exactly (a value that depends on itself, a chain over 256
+  nodes, an execution wire into a value pin) is refused, naming the node.
+- `native_blueprint_parity_test` compares both on 206 graphs, with and without
+  a game, frame by frame. CMake generates and compiles that C++ in the same run.
+- **Not done:** the editor does not run a compiler, and the native app does not
+  load compiled graphs. Loading one means running a project's native code, and
+  the specification forbids doing that just by opening a project, so it needs
+  the owner's decision first.
+
+## Graph tabs
+Opening a graph adds a tab; each tab keeps its own undo history. Only the graph
+on screen runs, so switching tabs stops a run. Closing a tab keeps the file.
+
+## Core sources from pull requests 16 and 17 (checked 2026-12-15)
+| Pull request | Linux (g++ 13, strict, ASan and UBSan) | Windows (MSVC, /W4 /WX) |
+| --- | --- | --- |
+| 17, debugger and profiler repairs | all 7 suites pass | all pass in the Windows smoke run |
+| 16, recovered sources, at f87f18a | its 7 tests pass | its 7 tests pass; 10 of 11 headers compile |
+
+- **Pull request 17 is included in this branch.** It fixes the shared run mode
+  in `BlueprintDebugger`, so the three suites that were DISABLED run again.
+- **Pull request 16 is not included.** Its debugger, profiler and hooks replace
+  the ones here with a different interface, and nothing uses its other headers.
+- **Defect in pull request 16:** `blueprint_runtime_executor.hpp` line 203 calls
+  `hooks_.pause(graph, node)`, but the hooks header in the same pull request
+  takes only the graph. It does not compile with either compiler. Calling
+  `hooks_.debugger().pause(graph_id, node_id)` there makes it compile with g++.
+- The Windows smoke runs on pull request 16 are green but build no Blueprint
+  file: its base, `module-integration`, has no Blueprint entries in CMake. The
+  real check is the branch `claude-blueprint/pr16-msvc-check` (not for merging).
+- Still no source for six tests: execution context, node registry, flow control,
+  runtime executor, event dispatcher, execution validation.
+
+The interpreter stays Core's `GraphExecutor` (owner decision, 2026-12-15).
+New `Tests/blueprint_<name>_test.cpp` files are built and run without any
+CMake or CI edit.
