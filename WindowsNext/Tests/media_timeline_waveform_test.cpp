@@ -1,5 +1,6 @@
 #include "../Source/Core/media_timeline_waveform.hpp"
 #include <cmath>
+#include <limits>
 #include <vector>
 using namespace mtb::audio;
 int main(){
