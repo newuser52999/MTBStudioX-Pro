@@ -34,6 +34,27 @@ int main()
     assert(!workspace.may_delete_originals());
     assert(workspace.snapshot().originals_preserved);
     assert(workspace.snapshot().source_count == 2U);
+    assert(workspace.snapshot().temporary_cleanup_pending);
+    CloneProjectMetadata metadata;
+    metadata.project_id = "project-001";
+    metadata.project_name = "New MTB Project";
+    assert(metadata.native_format == "mtb");
+    assert(metadata.format_version == 1U);
+
+    CloneWorkspace notice_failure;
+    CloneOptions notice_options;
+    notice_options.processing.mode = ProcessingMode::LocalNoAI;
+    assert(notice_failure.configure(notice_options) == WorkspaceError::None);
+    assert(notice_failure.add_source(
+        {"notice-1", "licensed-pack.zip", "archive", true, true}) ==
+        WorkspaceError::None);
+    assert(notice_failure.mark_analysed() == WorkspaceError::None);
+    assert(notice_failure.mark_planned() == WorkspaceError::None);
+    assert(notice_failure.begin_transform() == WorkspaceError::None);
+    assert(notice_failure.begin_validation() == WorkspaceError::None);
+    assert(notice_failure.complete_validation(true, false) ==
+           WorkspaceError::ValidationFailed);
+    assert(!notice_failure.should_cleanup_temporary_sources());
 
     CloneWorkspace online;
     CloneOptions online_options;
