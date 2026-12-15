@@ -181,3 +181,16 @@ The focused test covers valid binding, out-of-duration scene, missing file, pend
 **Claude handoff required:** register `video_scene_asset_binding_test` in `WindowsNext/CMakeLists.txt` and run it. Connect the duration callback to the actual media metadata/decoder service; this change deliberately does not pretend to read MP4 duration itself. The resolver and validator changes have not been compiled or executed by Codex. UI error display and thumbnail regeneration after reconnection remain outstanding.
 
 Commits: `7aa4f6445e4d5ea42e8acf4cdd4291db7e6021a3`, `5803cdd04b7b70348ee441ad15f7802fb2a26214`, `2b0cd1a649ae4b51fe47944446332e0f079229fd`, `0cfb12c2ee92eb8bbff4742f885b4ac88d152fde`, `831733bf96c222b8a16da19d78b6ff795e768c91`.
+
+
+## Clone Mode editable scene timeline model handoff — 2026-12-15
+
+Codex added `WindowsNext/Source/Core/video_scene_timeline_editor.hpp` and `WindowsNext/Tests/video_scene_timeline_editor_test.cpp`, then exposed a timeline-editor factory from `HybridProjectSession`. The editor operates directly on the session's persisted `VideoSceneList`, so timeline edits use the existing project save format.
+
+Supported operations: select scene, move/reorder on timeline, trim source in/out independently of timeline position, duplicate with a new ID and timeline position, delete, undo and redo. History is bounded to 100 snapshots. Invalid edits are rejected before mutation. Duplicate scenes intentionally clear the old thumbnail reference so two scenes cannot accidentally share a file that deleting one would remove.
+
+Tests cover selection, timeline movement, source trim, duplicate/delete, undo/redo, invalid IDs and independent thumbnail references.
+
+**Claude handoff required:** register `video_scene_timeline_editor_test` in `WindowsNext/CMakeLists.txt` and run it; build the Windows x64 app. This is the timeline editing model, not the rendered GUI: drag/drop hit-testing, thumbnail-strip rendering, preview surface, autosave debounce and visual undo/redo controls remain to be wired by the AppShell owner. Codex has not compiled or executed this test.
+
+Commits: `af454494a1df201f140d633692276d2981e3f115`, `b3bc5b2f5fd5cd423adc8e182b27c1762efd828f`, `9c4be1a39705e334ec89da575bc9ed0f334cd1d8`, `edd570f53006aee97b3e254641d646f23e8f2a40`, `fff400a61f48064a2c88e2ba62d5e1aec8191c69`, `96f4acfda25bf587ae9abac77237c144c1554f1c`.
