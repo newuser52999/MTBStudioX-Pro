@@ -1,6 +1,7 @@
 #pragma once
 #include "clone_folder_layout.hpp"
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -49,11 +50,11 @@ public:
    std::error_code ec;
    if(!std::filesystem::exists(root,ec)){out.completed=!ec;return out;}
    if(ec||!std::filesystem::is_directory(root,ec)||ec)return out;
-   for(std::filesystem::directory_iterator it(root,ec),end;!ec&&it!=end;it.increment(ec)){
+   for(std::filesystem::recursive_directory_iterator it(root,std::filesystem::directory_options::none,ec),end;!ec&&it!=end;it.increment(ec)){
     const auto entry=it->path();
     const auto status=it->symlink_status(ec);if(ec)break;
     if(std::filesystem::is_symlink(status)){
-     add(out,RecoveryFindingKind::UnsafeEntry,root,entry,"Symbolic link not followed");continue;
+     add(out,RecoveryFindingKind::UnsafeEntry,root,entry,"Symbolic link not followed");it.disable_recursion_pending();continue;
     }
     if(entry.extension()==".staging"){
      add(out,RecoveryFindingKind::IncompleteFrameStaging,root,entry,"Interrupted staging directory; original data preserved");continue;
