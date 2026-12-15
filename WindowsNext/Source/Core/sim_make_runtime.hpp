@@ -33,10 +33,18 @@ public:
 
  bool advance_frame(double seconds) {
   if(!std::isfinite(seconds)||seconds<0||seconds>.25)return false;
-  const auto vehicles_before=world_.stats().vehicles;
-  if(!transit_.advance(world_,seconds))return false;
-  if(world_.stats().vehicles>vehicles_before&&audio_events_)audio_events_->sim_make_transit();
-  return world_.advance(seconds);
+  // Advance copies first: a failure in either subsystem must not leave
+  // transit departures committed while vehicle movement remains unadvanced.
+  TransportWorld next_world=world_;
+  TransitScheduler next_transit=transit_;
+  const auto vehicles_before=next_world.stats().vehicles;
+  if(!next_transit.advance(next_world,seconds))return false;
+  if(!next_world.advance(seconds))return false;
+  const bool dispatched=next_world.stats().vehicles>vehicles_before;
+  world_=std::move(next_world);
+  transit_=std::move(next_transit);
+  if(dispatched&&audio_events_)audio_events_->sim_make_transit();
+  return true;
  }
  bool close_day(std::uint64_t taxpayers,std::uint64_t employed) {
   const auto stats=world_.stats();
