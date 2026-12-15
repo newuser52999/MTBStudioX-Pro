@@ -114,3 +114,12 @@ Codex added `WindowsNext/Source/Core/video_scene_list.hpp` and `WindowsNext/Test
 The test covers cut-to-scene conversion, source timestamp preservation, rename, safe/unsafe thumbnail paths, timeline reordering, duration limits, removal, and invalid analysis preserving existing records.
 
 **Claude handoff required:** register `video_scene_list_test` in `WindowsNext/CMakeLists.txt` and run it. PNG thumbnail file generation, durable project serialization, and GUI scene-list integration remain outstanding; this change only stores the safe relative thumbnail reference. Codex has not compiled or executed the test. Commits: `b4510cfce538644ddef63b2cdf668423aae9fe65`, `a2b776855454dbae1e1e3c5b1bff3d2e04bf080c`.
+
+
+## Windows scene thumbnail persistence handoff — 2026-12-15
+
+Codex added `WindowsNext/Source/Core/windows_video_scene_thumbnail_store.hpp`. It uses the existing WIC PNG encoder, downsizes RGBA frames to a configurable maximum dimension (default 512; accepted range 1–2048), writes to `Thumbnails/VideoScenes/scene_<id>.png` under the project, verifies the canonical destination remains inside the project root, atomically renames a temporary PNG into place, refuses to overwrite an existing thumbnail, and records a project-relative path in the matching `VideoSceneList` record. It also supports deleting the thumbnail and clearing the scene's reference.
+
+Extended the existing Windows `image_wic_test` source (already registered under the full test suite) to exercise a 128x64 frame downsampled to 64x32, PNG round-trip, duplicate-write rejection and deletion/reference cleanup. No CMake change was made because Claude owns CMake/CI and the existing WIC test target is reused.
+
+**Claude handoff required:** run `image_wic_test` on Windows with `MTB_FULL_TEST_SUITE=ON`, confirm PNG round-trip and file lifecycle, and compile the new header in the Windows x64 target. Codex has not run Windows compilation or tests. Commits: `d8ff5db51144613d92e10752410b3b4471fea6ba`, `1a2902c84fa7cb8716ac4092ba298ef487d7ebb3`, `1a731efa4bda7abafbb61607e249f58ee703f2b3`, `a95223a093318275a39e26cf15db078ab07739d8`.
