@@ -22,6 +22,10 @@ int main()
         return 2;
     }
 
+    if (executor.context().set_transient_variable(
+            77U, "pending", RuntimeValue(std::uint64_t{123U})) != ContextError::None) {
+        return 6;
+    }
     const auto before = executor.snapshot();
     const GraphTickResult second = executor.execute_graph_tick(77U);
     const auto after = executor.snapshot();
@@ -42,5 +46,12 @@ int main()
         return 5;
     }
 
+    // A rejected tick must not erase state belonging to its caller.
+    const auto preserved = executor.context().get_transient_variable(77U, "pending");
+    if (!preserved || *preserved != RuntimeValue(std::uint64_t{123U})) {
+        return 7;
+    }
+
     return 0;
 }
+
