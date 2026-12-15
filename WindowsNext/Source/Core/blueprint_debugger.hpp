@@ -1,15 +1,19 @@
 #pragma once
-// Shared Core support for the Blueprint Studio debugger. C++17, header-only.
+// Shared Core support for the Blueprint Studio debugger. C++20, header-only.
 // The graph executor must honor pause/step state and call these hooks.
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <algorithm>
 #include <deque>
 #include <mutex>
+#include <span>
 #include <unordered_set>
 #include <vector>
 namespace mtb::blueprint {
 using GraphId=std::uint64_t; using NodeId=std::uint64_t;
 using ExecutionSequence=std::uint64_t;
+static_assert(std::unsigned_integral<GraphId> && std::unsigned_integral<NodeId>);
 enum class DebugEventKind:std::uint8_t { NodeStarted,NodeCompleted,NodeFailed,BreakpointReached,GraphPaused,GraphResumed,GraphStopped };
 enum class DebugRunMode:std::uint8_t { Running,Paused,StepNode,StepGraph };
 struct DebugEvent { ExecutionSequence sequence=0; GraphId graph_id=0; NodeId node_id=0; DebugEventKind kind=DebugEventKind::NodeStarted; std::uint64_t timestamp_ns=0; std::uint32_t thread_tag=0; bool has_error=false; };
@@ -33,6 +37,14 @@ public:
  void on_node_finished(GraphId g,NodeId n,bool failed=false,std::uint64_t ns=0U,std::uint32_t thread=0U){std::lock_guard<std::mutex> l(mutex_);graph_id_=g;current_node_=n;append({0,g,n,failed?DebugEventKind::NodeFailed:DebugEventKind::NodeCompleted,ns,thread,failed});if(mode_==DebugRunMode::StepNode)mode_=DebugRunMode::Paused;}
  void on_graph_tick_finished(GraphId g){std::lock_guard<std::mutex> l(mutex_);if(graph_id_==g&&mode_==DebugRunMode::StepGraph)mode_=DebugRunMode::Paused;}
  void mark_resumed(GraphId g){std::lock_guard<std::mutex> l(mutex_);graph_id_=g;mode_=DebugRunMode::Running;append({0,g,current_node_,DebugEventKind::GraphResumed,0,0,false});}
+ // Copies the newest events into caller-owned storage without allocating.
+ std::size_t copy_events(std::span<DebugEvent> destination)const{
+  std::lock_guard<std::mutex> l(mutex_);
+  const auto count=std::min(destination.size(),events_.size());
+  auto it=events_.end()-static_cast<std::ptrdiff_t>(count);
+  for(std::size_t i=0;i<count;++i,++it)destination[i]=*it;
+  return count;
+ }
  std::vector<DebugEvent> events()const{std::lock_guard<std::mutex> l(mutex_);return {events_.begin(),events_.end()};}
  std::vector<DebugEvent> events_for(GraphId g)const{std::lock_guard<std::mutex> l(mutex_);std::vector<DebugEvent> out;for(const auto& e:events_)if(e.graph_id==g)out.push_back(e);return out;}
  DebuggerSnapshot snapshot()const{std::lock_guard<std::mutex> l(mutex_);return {mode_,graph_id_,current_node_,next_sequence_-1U,breakpoints_.size(),events_.size(),dropped_events_};}
