@@ -227,3 +227,20 @@ Updated `video_scene_timeline_editor_test.cpp` to cover rename validation, thumb
 **Claude handoff required:** register/update `video_scene_timeline_editor_test` in `WindowsNext/CMakeLists.txt`, run it and the other Clone Mode tests. AppShell property panel should call these editor methods; invoke project save/debounce when `is_dirty()` is true, and call `mark_saved()` only after persistence succeeds. Do not mark clean on a failed save. This is still model-level integration, not a rendered GUI. Codex has not compiled or executed the test.
 
 Commits: `c23789ddd747cc35be39b1b4a7a18c8318186a56`, `27e1101abb938c9e68222bd4d08f273021176d53`, `b027e7b5f6a83371569e388a0260e7f38522587d`, `b0e1d684fa0c4867343a17e7d9c0ed0d35029c1e`.
+
+
+## Clone Mode debounced autosave and recovery snapshots — 2026-12-15
+
+Codex added `WindowsNext/Source/Core/video_scene_autosave.hpp` and `WindowsNext/Tests/video_scene_autosave_test.cpp`.
+
+- `VideoSceneAutosaveDebouncer` provides a clock-injected 1.2-second default debounce without creating a worker thread or timer.
+- `request_video_scene_autosave` schedules a save only when the timeline editor is dirty.
+- `VideoSceneRecoveryStore` writes a bounded (8 MiB) versioned scene snapshot beneath `Recovery/video_scenes.autosave`, using a temporary file and rename, retaining the previous committed snapshot as `.bak`.
+- Restore validates the primary snapshot and falls back to the previous committed backup when the primary is missing, corrupt or invalid. Loading is transactional and leaves the destination unchanged if neither snapshot can be restored.
+- `poll_video_scene_autosave` marks the editor saved and clears the debounce only after the recovery snapshot has been committed successfully.
+
+The focused test covers debounce timing, scene persistence, backup creation, corrupt-primary fallback, invalid snapshot rejection and snapshot cleanup.
+
+**Claude handoff required:** register `video_scene_autosave_test` in `WindowsNext/CMakeLists.txt`, compile and run it on Windows x64. AppShell must call `request_video_scene_autosave` after editor mutations and `poll_video_scene_autosave` from its UI/event loop; connect recovery restore during Clone Mode project open. This snapshot currently protects the editable scene list, not the entire hybrid project file. Codex has not compiled or executed this test.
+
+Commits: `14461333ae9e7e2245caedbf682f0b66c3bfeade`, `210d24035ae01964f1e0a8abfc6bb9eb63b39f8a`, `2a0b88fed82d043fee1756e0810e5724a0bfe589`, `8744f2c82c341405b6a437daf00eea8a70d76fc8`, `75b8057469e332cb855d3869f4ba79e0540c657c`, `da75b770e8e7b3c86a3bfb5269df12740c39c43d`.
