@@ -13,6 +13,7 @@ int main()
         return 1;
     }
 
+    audio.channels = 2U;
     audio.samples = {0.0f, -1.0f, 0.5f, 1.0f};
     if (!audio.valid() || audio.byte_size() != 4U * sizeof(float) ||
         std::abs(audio.duration_seconds() -
