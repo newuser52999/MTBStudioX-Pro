@@ -17,3 +17,7 @@ The application steps in WindowsNext/docs/CLAUDE_STAGE_HANDOFF.md are for Claude
 
 ## Phone Claude — claude-phone/* branches (added 2026-12-13)
 Owns CI speed and build-time fixes in `.github/workflows/` only, on its own `claude-phone/...` branches, delivered by pull request into `claude-physics-development`. Does not edit `WindowsNext/` source, CMake files or the Codex branch. The PC Claude session keeps `claude-physics-development`; Codex keeps `codex/windows-integrated`.
+
+## Voice pipeline handoff — 2026-12-15
+
+Codex inspected the owner-supplied voice generation service/pipeline code against this branch. The new pipeline's seven foundational headers and its two service/pipeline files are not yet present; the existing speech service uses a different encoded-WAV provider contract. Do not paste the pipeline into the current tree as-is. See [WindowsNext/docs/VOICE_PIPELINE_HANDOFF.md](WindowsNext/docs/VOICE_PIPELINE_HANDOFF.md) for the exact dependency inventory, API mismatch, C++20/CMake ownership handoff, integration sequence and verification requirements. Claude owns CMake/CI changes. Codex can implement the small foundational Core headers and focused tests on this branch once the new provider/audio-buffer contracts are established.
