@@ -22,6 +22,24 @@ int main(){
  std::array<float,8> output{};
  if(!mixer.mix(output.data(),4,48000,2)||output[0]<.24f||output[0]>.26f||mixer.active_voices()!=0)return 6;
  auto h2=voice.speak();if(!h2.valid()||!voice.stop(h2)||voice.stop(h2))return 7;
+ // Owned PCM remains alive after the caller releases its reference.
+ auto owned=std::make_shared<VoiceAudioBuffer>();
+ owned->sample_rate=48000;
+ owned->channels=2;
+ owned->samples={0.5f,0.5f,0.25f,0.25f};
+ std::weak_ptr<const VoiceAudioBuffer> lifetime=owned;
+ VoiceLinePlayer owned_voice(&mixer);
+ if(!owned_voice.bind(catalog,mtb::sim_make::EngineId::Fighting,201,owned,1.0f))return 11;
+ owned.reset();
+ if(lifetime.expired()||!owned_voice.bound())return 12;
+ auto owned_handle=owned_voice.speak();
+ if(!owned_handle.valid())return 13;
+ std::array<float,4> owned_output{};
+ if(!mixer.mix(owned_output.data(),2,48000,2)||
+    owned_output[0]<0.49f||owned_output[0]>0.51f||
+    mixer.active_voices()!=0)return 14;
+ owned_voice.clear();
+ if(!lifetime.expired()||owned_voice.bound())return 15;
  VoiceLinePlayer max_gain(&mixer);
  if(!max_gain.bind(catalog,mtb::sim_make::EngineId::Fighting,201,clip,4.0f)||
     max_gain.speak(2.0f).valid()||!max_gain.speak(1.0f).valid())return 10;
