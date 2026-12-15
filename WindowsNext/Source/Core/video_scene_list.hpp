@@ -126,6 +126,17 @@ public:
         return false;
     }
 
+    bool clear_thumbnail(std::uint64_t id)
+    {
+        for (auto& scene : scenes_) {
+            if (scene.id == id) {
+                scene.thumbnail_relative_path.clear();
+                return true;
+            }
+        }
+        return false;
+    }
+
     bool remove(std::uint64_t id)
     {
         const auto it = std::find_if(
