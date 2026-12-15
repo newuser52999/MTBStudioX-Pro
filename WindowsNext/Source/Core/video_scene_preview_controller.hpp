@@ -57,6 +57,16 @@ public:
         return true;
     }
 
+    bool restore(std::uint64_t scene_id,
+                 std::uint64_t source_position_ms) noexcept
+    {
+        if (!select(scene_id)) return false;
+        if (seek_source(source_position_ms)) return true;
+        selected_scene_id_ = 0U;
+        source_position_ms_ = 0U;
+        return false;
+    }
+
     bool seek_source(std::uint64_t source_position_ms) noexcept
     {
         const auto* scene = selected();
