@@ -244,3 +244,16 @@ The focused test covers debounce timing, scene persistence, backup creation, cor
 **Claude handoff required:** register `video_scene_autosave_test` in `WindowsNext/CMakeLists.txt`, compile and run it on Windows x64. AppShell must call `request_video_scene_autosave` after editor mutations and `poll_video_scene_autosave` from its UI/event loop; connect recovery restore during Clone Mode project open. This snapshot currently protects the editable scene list, not the entire hybrid project file. Codex has not compiled or executed this test.
 
 Commits: `14461333ae9e7e2245caedbf682f0b66c3bfeade`, `210d24035ae01964f1e0a8abfc6bb9eb63b39f8a`, `2a0b88fed82d043fee1756e0810e5724a0bfe589`, `8744f2c82c341405b6a437daf00eea8a70d76fc8`, `75b8057469e332cb855d3869f4ba79e0540c657c`, `da75b770e8e7b3c86a3bfb5269df12740c39c43d`.
+
+
+## Clone Mode workspace-state recovery and project-session access — 2026-12-15
+
+Codex extended `video_scene_autosave.hpp` with `VideoSceneWorkspaceState` and versioned `MTBVIDEO_RECOVERY 1` snapshots. Recovery now persists the selected scene ID, timeline horizontal scroll position, preview source timestamp and timeline zoom alongside the serialized scene list. Values are range-checked; the selected scene must exist in the recovered scene list. Invalid workspace metadata rejects the snapshot transactionally and recovery continues to the previous backup. Legacy `MTBVIDEO_SCENES 1` autosave snapshots remain readable with default workspace state.
+
+`poll_video_scene_autosave` now accepts an optional workspace state and writes it with scene changes. `HybridProjectSession` exposes a recovery-store factory and `restore_video_scene_recovery` helper, allowing AppShell to restore scene data and workspace state during project opening.
+
+Updated `video_scene_autosave_test.cpp` to verify selected scene, scroll position, preview position and zoom round-trip, plus rejection of invalid selected-scene IDs and zoom values.
+
+**Claude handoff required:** register `video_scene_autosave_test` in `WindowsNext/CMakeLists.txt`; compile/run the autosave and timeline tests on Windows x64. AppShell still needs to capture and pass live workspace state to `poll_video_scene_autosave`, restore the returned state into timeline selection/viewport and preview controller on project open, and offer a recovery prompt/choice before replacing a session's current scene list. The project-session helper is available, but AppShell invocation is not yet verified. Codex has not compiled or executed the tests.
+
+Commits: `8f446ef498f3a7f1339a9fdf9a758b788321ac9d`, `f7aed5ac6d64f27d04b9f6d1dd5903cf171c16e6`, `dcf0e254a3a81e9e417653bd681eaba698061ec9`, `0eb0d913938370deec6411d5737db01a33c39a44`.
