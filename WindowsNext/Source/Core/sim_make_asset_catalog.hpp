@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cmath>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace mtb::sim_make {
@@ -63,16 +64,30 @@ public:
  }
  bool add(const AssetRecord& item) {
   if(!valid(item)||find(item.id)||records_.size()>=100000)return false;
-  records_.push_back(item);return true;
+  // Restore legacy persisted records without reviving an invalid digest.
+  AssetRecord candidate=item;
+  if(candidate.state==AssetState::Failed)candidate.content_hash.clear();
+  records_.push_back(std::move(candidate));
+  return true;
  }
  bool set_import_result(std::uint64_t id,AssetState state,const std::string& content_hash) {
-  if(static_cast<unsigned>(state)>static_cast<unsigned>(AssetState::Failed)||content_hash.size()>128)return false;
-  for(auto& item:records_)if(item.id==id){item.state=state;if(!content_hash.empty())item.content_hash=content_hash;return true;}
+  if(static_cast<unsigned>(state)>static_cast<unsigned>(AssetState::Failed)||
+     content_hash.size()>128)return false;
+  // A failed decode invalidates any previously stored digest. Do not leave a
+  // stale successful-import hash attached to an asset now marked Failed.
+  for(auto& item:records_)if(item.id==id){
+   item.state=state;
+   if(state==AssetState::Failed)item.content_hash.clear();
+   else if(!content_hash.empty())item.content_hash=content_hash;
+   return true;
+  }
   return false;
  }
  bool remove(std::uint64_t id) {
   auto i=std::find_if(records_.begin(),records_.end(),[id](const auto& item){return item.id==id;});
-  if(i==records_.end())return false;records_.erase(i);return true;
+  if(i==records_.end())return false;
+  records_.erase(i);
+  return true;
  }
  bool rename(std::uint64_t id,const std::string& logical_name,const std::string& relative_source){
   auto i=std::find_if(records_.begin(),records_.end(),[id](const auto& item){return item.id==id;});
@@ -94,7 +109,9 @@ public:
  bool bind(const AudioAssetBinding& value,const AssetCatalog& assets);
  bool remove(std::uint8_t engine,std::uint8_t event){
   auto i=std::find_if(records_.begin(),records_.end(),[&](const auto& v){return v.engine==engine&&v.event==event;});
-  if(i==records_.end())return false;records_.erase(i);return true;
+  if(i==records_.end())return false;
+  records_.erase(i);
+  return true;
  }
 };
 
