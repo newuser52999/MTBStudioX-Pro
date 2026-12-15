@@ -38,7 +38,7 @@ public:
     explicit StreamingMediaProcessor(
         std::uint64_t max_file_bytes,
         std::uint64_t max_total_bytes) noexcept
-        : budget_(max_file_bytes, max_total_bytes) {}
+        : budget_(max_file_bytes, max_total_bytes), max_input_file_bytes_(max_file_bytes) {}
 
     [[nodiscard]] bool register_provider(
         MediaProcessorKind kind, StreamingMediaTransformFn provider)
@@ -53,7 +53,8 @@ public:
         const MediaChunkWriteFn& destination)
     {
         if (!source || !destination || request.media.relative_path.empty() ||
-            request.chunk_bytes == 0U || request.chunk_bytes > 4U * 1024U * 1024U)
+            request.chunk_bytes == 0U || request.chunk_bytes > 4U * 1024U * 1024U ||
+            request.input_size > max_input_file_bytes_ || request.output_size > max_input_file_bytes_)
             return StreamingMediaError::InvalidRequest;
         const auto found = providers_.find(request.media.kind);
         if (found == providers_.end()) return StreamingMediaError::ProviderMissing;
@@ -65,7 +66,6 @@ public:
         std::uint64_t output_written = 0U;
         bool read_failed = false;
         bool write_failed = false;
-        std::vector<std::byte> buffer(request.chunk_bytes);
 
         const MediaChunkReadFn bounded_read =
             [&](std::span<std::byte> target, std::size_t& count) {
@@ -131,6 +131,7 @@ private:
         }
     };
     MediaOutputBudget budget_;
+    std::uint64_t max_input_file_bytes_;
     std::unordered_map<MediaProcessorKind, StreamingMediaTransformFn, EnumHash> providers_;
 };
 
