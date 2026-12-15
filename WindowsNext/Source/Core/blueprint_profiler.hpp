@@ -9,6 +9,7 @@
 #include <iomanip>
 #include <locale>
 #include <mutex>
+#include <limits>
 #include <ostream>
 #include <ranges>
 #include <span>
@@ -42,19 +43,19 @@ public:
   auto it=profiles_.find(key);
   if(it==profiles_.end()){
    if(max_profiles_==0U||profiles_.size()>=max_profiles_){
-    ++dropped_samples_;
+    increment_dropped_locked();
     return false;
    }
    try{
     it=profiles_.try_emplace(key).first;
    }catch(...){
-    ++dropped_samples_;
+    increment_dropped_locked();
     return false;
    }
   }
   auto& p=it->second;
   if(p.calls==UINT64_MAX||!std::isfinite(p.total_ms+ms)){
-   ++dropped_samples_;
+   increment_dropped_locked();
    return false;
   }
   if(!p.calls){
@@ -101,13 +102,36 @@ public:
  Scope measure(GraphId g,NodeId n,bool& failed)noexcept{return Scope(*this,g,n,failed);}
  bool find(GraphId g,NodeId n,NodeProfile& out)const{std::lock_guard<std::mutex> l(mutex_);auto i=profiles_.find(Key{g,n});if(i==profiles_.end())return false;out=i->second;return true;}
  std::vector<NodeProfile> snapshot(GraphId g=0)const{std::lock_guard<std::mutex> l(mutex_);std::vector<NodeProfile> out;out.reserve(profiles_.size());for(const auto& x:profiles_)if(!g||x.first.graph==g)out.push_back(x.second);std::ranges::sort(out,[](const NodeProfile&a,const NodeProfile&b){if(a.total_ms!=b.total_ms)return a.total_ms>b.total_ms;if(a.graph_id!=b.graph_id)return a.graph_id<b.graph_id;return a.node_id<b.node_id;});return out;}
- ProfilerSummary summary(GraphId g=0)const{auto list=snapshot(g);ProfilerSummary s;s.node_count=list.size();for(const auto&p:list){s.total_calls+=p.calls;s.total_failures+=p.failures;s.total_time_ms+=p.total_ms;if(p.calls&&(s.slowest_node.calls==0||p.total_ms>s.slowest_node.total_ms))s.slowest_node=p;}return s;}
+ ProfilerSummary summary(GraphId g=0)const{
+  const auto list=snapshot(g);
+  ProfilerSummary s;
+  s.node_count=list.size();
+  for(const auto& p:list){
+   s.total_calls=saturating_add(s.total_calls,p.calls);
+   s.total_failures=saturating_add(s.total_failures,p.failures);
+   const double combined=s.total_time_ms+p.total_ms;
+   s.total_time_ms=std::isfinite(combined)
+    ? combined : (std::numeric_limits<double>::max)();
+   if(p.calls&&(s.slowest_node.calls==0U||
+      p.total_ms>s.slowest_node.total_ms))s.slowest_node=p;
+  }
+  return s;
+ }
  bool export_csv(std::ostream& out,GraphId g=0)const{auto list=snapshot(g);out.imbue(std::locale::classic());out<<"graph_id,node_id,calls,failures,total_ms,average_ms,min_ms,max_ms,mean_ms,ema_ms,last_ms,failure_rate_percent\n"<<std::setprecision(12);for(const auto&p:list)out<<p.graph_id<<','<<p.node_id<<','<<p.calls<<','<<p.failures<<','<<p.total_ms<<','<<p.average_ms()<<','<<p.min_ms<<','<<p.max_ms<<','<<p.mean_ms<<','<<p.ema_ms<<','<<p.last_ms<<','<<p.failure_rate_percent()<<'\n';return static_cast<bool>(out);}
  void reset(GraphId g=0){std::lock_guard<std::mutex> l(mutex_);if(!g){profiles_.clear();dropped_samples_=0U;return;}for(auto i=profiles_.begin();i!=profiles_.end();)if(i->first.graph==g)i=profiles_.erase(i);else ++i;}
  double ema_alpha()const noexcept{return alpha_;}
  std::size_t max_profiles()const noexcept{return max_profiles_;}
  std::size_t dropped_samples()const{std::lock_guard<std::mutex> lock(mutex_);return dropped_samples_;}
 private:
+ static constexpr std::uint64_t saturating_add(
+  std::uint64_t a,std::uint64_t b)noexcept{
+  return b>(std::numeric_limits<std::uint64_t>::max)()-a
+   ? (std::numeric_limits<std::uint64_t>::max)() : a+b;
+ }
+ void increment_dropped_locked()noexcept{
+  if(dropped_samples_!=(std::numeric_limits<std::size_t>::max)())
+   ++dropped_samples_;
+ }
  struct Key{GraphId graph;NodeId node;bool operator==(const Key&o)const noexcept{return graph==o.graph&&node==o.node;}};
  struct Hash{std::size_t operator()(const Key&k)const noexcept{const auto a=static_cast<std::size_t>(k.graph),b=static_cast<std::size_t>(k.node);return a^(b+static_cast<std::size_t>(0x9e3779b9U)+(a<<6U)+(a>>2U));}};
  double alpha_;std::size_t max_profiles_;mutable std::mutex mutex_;std::unordered_map<Key,NodeProfile,Hash> profiles_;std::size_t dropped_samples_=0U;
