@@ -26,6 +26,7 @@
 #include "../Core/hybrid_project_session.hpp"
 #include "../Core/hybrid_engine.hpp"
 #include "../Core/media_timeline_viewport.hpp"
+#include "../Core/media_timeline_drag_controller.hpp"
 #include "../Core/windows_wasapi_backend.hpp"
 #include "../Core/fighting_animation_config.hpp"
 #include "../Core/fighting_roster_config.hpp"
@@ -732,6 +733,7 @@ static AppMediaSource app_media_source;
 static mtb::app::TimelineViewport timeline_viewport(&app_media_source);
 static HWND timeline_canvas=nullptr;
 static mtb::sim_make::MediaTimelineViewport clone_timeline_viewport;
+static mtb::sim_make::MediaTimelineDragController clone_timeline_drag;
 static LRESULT CALLBACK timeline_canvas_proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_PAINT){
   PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);RECT rc{};GetClientRect(w,&rc);
@@ -759,13 +761,34 @@ static LRESULT CALLBACK timeline_canvas_proc_impl(HWND w,UINT m,WPARAM a,LPARAM 
  }
  if(m==WM_LBUTTONDOWN){
   const int x=GET_X_LPARAM(b);const int y=GET_Y_LPARAM(b);const int lane=(y>=22&&y<50)?0:(y>=56&&y<84)?1:(y>=90&&y<118)?2:-1;
-  if(lane>=0){const auto& clips=hybrid_project_session.media_timeline().clips();for(const auto& clip:clips){
-   const int target=clip.kind==mtb::sim_make::MediaClipKind::Audio?0:clip.kind==mtb::sim_make::MediaClipKind::Video?1:2;
-   if(target!=lane)continue;const auto hit=clone_timeline_viewport.hit_test(clip,double(x),0.0);
-   if(hit.part!=mtb::sim_make::TimelineHitPart::None){const auto list=GetDlgItem(GetParent(w),282);if(list){const auto count=SendMessageW(list,LB_GETCOUNT,0,0);for(LRESULT i=0;i<count;++i)if(static_cast<std::uint64_t>(SendMessageW(list,LB_GETITEMDATA,static_cast<WPARAM>(i),0))==clip.id){SendMessageW(list,LB_SETCURSEL,static_cast<WPARAM>(i),0);break;}}InvalidateRect(w,nullptr,FALSE);break;}
-  }}
+  clone_timeline_drag.cancel();
+  if(lane>=0){
+   const auto& clips=hybrid_project_session.media_timeline().clips();
+   for(const auto& clip:clips){
+    const int target=clip.kind==mtb::sim_make::MediaClipKind::Audio?0:clip.kind==mtb::sim_make::MediaClipKind::Video?1:2;
+    if(target!=lane)continue;
+    const auto hit=clone_timeline_viewport.hit_test(clip,double(x),6.0);
+    if(hit.part==mtb::sim_make::TimelineHitPart::None)continue;
+    const auto list=GetDlgItem(GetParent(w),282);
+    if(list){const auto count=SendMessageW(list,LB_GETCOUNT,0,0);for(LRESULT i=0;i<count;++i)if(static_cast<std::uint64_t>(SendMessageW(list,LB_GETITEMDATA,static_cast<WPARAM>(i),0))==clip.id){SendMessageW(list,LB_SETCURSEL,static_cast<WPARAM>(i),0);break;}}
+    RECT rc{};GetClientRect(w,&rc);clone_timeline_viewport.configure(double((std::max)(1L,rc.right)),100.0,0U);
+    if(clone_timeline_drag.begin(clone_timeline_viewport,clip,double(x),100U))SetCapture(w);
+    InvalidateRect(w,nullptr,FALSE);break;
+   }
+  }
   return 0;
  }
+ if(m==WM_MOUSEMOVE&&GetCapture()==w&&clone_timeline_drag.active()){
+  RECT rc{};GetClientRect(w,&rc);clone_timeline_viewport.configure(double((std::max)(1L,rc.right)),100.0,0U);
+  if(clone_timeline_drag.update(clone_timeline_viewport,double(GET_X_LPARAM(b)),hybrid_project_session.media_timeline(),hybrid_project_session.assets())){
+   refresh_timeline(GetParent(w));InvalidateRect(w,nullptr,FALSE);
+  }
+  return 0;
+ }
+ if(m==WM_LBUTTONUP&&GetCapture()==w){
+  clone_timeline_drag.cancel();ReleaseCapture();refresh_timeline(GetParent(w));InvalidateRect(w,nullptr,FALSE);return 0;
+ }
+ if(m==WM_CAPTURECHANGED){clone_timeline_drag.cancel();return 0;}
  return DefWindowProcW(w,m,a,b);
 }
 static LRESULT CALLBACK timeline_canvas_proc(HWND w,UINT m,WPARAM a,LPARAM b){return timeline_canvas_proc_impl(w,m,a,b);}
