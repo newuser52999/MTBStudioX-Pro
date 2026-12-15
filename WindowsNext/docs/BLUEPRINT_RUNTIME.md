@@ -83,8 +83,8 @@ on screen runs, so switching tabs stops a run. Closing a tab keeps the file.
 ## Core sources from pull requests 16 and 17 (checked 2026-12-15)
 | Pull request | Linux (g++ 13, strict, ASan and UBSan) | Windows (MSVC, /W4 /WX) |
 | --- | --- | --- |
-| 17, debugger and profiler repairs | all 7 suites pass | see the runs on this branch |
-| 16, recovered sources | its 5 tests pass | its 5 tests pass; 10 of 11 headers compile |
+| 17, debugger and profiler repairs | all 7 suites pass | all pass in the Windows smoke run |
+| 16, recovered sources, at f87f18a | its 7 tests pass | its 7 tests pass; 10 of 11 headers compile |
 
 - **Pull request 17 is included in this branch.** It fixes the shared run mode
   in `BlueprintDebugger`, so the three suites that were DISABLED run again.
@@ -92,7 +92,8 @@ on screen runs, so switching tabs stops a run. Closing a tab keeps the file.
   the ones here with a different interface, and nothing uses its other headers.
 - **Defect in pull request 16:** `blueprint_runtime_executor.hpp` line 203 calls
   `hooks_.pause(graph, node)`, but the hooks header in the same pull request
-  takes only the graph. It does not compile with either compiler.
+  takes only the graph. It does not compile with either compiler. Calling
+  `hooks_.debugger().pause(graph_id, node_id)` there makes it compile with g++.
 - The Windows smoke runs on pull request 16 are green but build no Blueprint
   file: its base, `module-integration`, has no Blueprint entries in CMake. The
   real check is the branch `claude-blueprint/pr16-msvc-check` (not for merging).
