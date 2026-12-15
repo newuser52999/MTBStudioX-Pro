@@ -817,6 +817,21 @@ endif()
 
 # Blueprint Studio shared Core debugger/profiler regression coverage.
 
+if(NOT TARGET blueprint_profiler_tests)
+    add_executable(blueprint_profiler_tests
+        Tests/blueprint_profiler_tests.cpp
+    )
+    target_compile_features(blueprint_profiler_tests PRIVATE cxx_std_20)
+    target_include_directories(blueprint_profiler_tests PRIVATE Source/Core)
+    if(MSVC)
+        target_compile_options(blueprint_profiler_tests PRIVATE /W4 /WX /permissive-)
+    else()
+        target_compile_options(blueprint_profiler_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -pthread)
+    endif()
+    add_test(NAME blueprint_profiler_tests COMMAND blueprint_profiler_tests)
+endif()
+
+
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(blueprint_debugger_profiler_test Tests/blueprint_debugger_profiler_test.cpp)
  target_compile_features(blueprint_debugger_profiler_test PRIVATE cxx_std_20)
