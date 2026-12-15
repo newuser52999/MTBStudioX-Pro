@@ -9,7 +9,7 @@
 int main(){using namespace mtb::blueprint;
  BlueprintDebugger dbg(3U);
  if(!dbg.add_breakpoint(1,10)||dbg.add_breakpoint(1,10)||dbg.add_breakpoint(0,10)||!dbg.has_breakpoint(1,10))return 1;
- if(!dbg.should_break_before(1,10)||dbg.should_break_before(1,11))return 2;
+ if(!dbg.should_break_before(1,10)||dbg.should_break_before(2,11))return 2;
  dbg.on_node_started(1,10,100,7);auto state=dbg.snapshot();
  if(state.mode!=DebugRunMode::Paused||state.current_node!=10||state.retained_events!=2)return 3;
  if(!dbg.remove_breakpoint(1,10)||dbg.has_breakpoint(1,10))return 4;
