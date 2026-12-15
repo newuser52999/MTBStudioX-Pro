@@ -741,6 +741,34 @@ static std::uint64_t clone_timeline_scroll_ms=0U;
 static mtb::sim_make::MediaTimelineDragController clone_timeline_drag;
 static mtb::sim_make::MediaTimelineEditHistory clone_timeline_history;
 static std::unordered_map<std::uint64_t,std::vector<mtb::audio::TimelineWaveformBucket>> clone_timeline_waveforms;
+static std::unordered_map<std::uint64_t,std::vector<mtb::RgbaImage>> clone_timeline_video_thumbnails;
+static bool load_clone_video_thumbnails(const mtb::sim_make::MediaTimelineClip& clip,std::vector<mtb::RgbaImage>& output){
+ if(clip.kind!=mtb::sim_make::MediaClipKind::Video||!clip.asset_id||active_project_file.empty())return false;
+ const auto path=app_media_source.video_path(clip.asset_id);if(path.empty())return false;
+ const auto com=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
+ if(FAILED(com)&&com!=RPC_E_CHANGED_MODE)return false;
+ if(FAILED(MFStartup(MF_VERSION))){if(SUCCEEDED(com))CoUninitialize();return false;}
+ bool ok=false;
+ {
+  mtb::media::WindowsVideoReader reader;
+  std::vector<mtb::RgbaImage> frames;
+  if(reader.open(path)){
+   for(unsigned i=0;i<3;++i){
+    const auto offset=clip.duration_ms?clip.duration_ms*i/3U:0U;
+    if(clip.source_in_ms>(std::numeric_limits<std::uint64_t>::max)()-offset)break;
+    const auto timestamp=clip.source_in_ms+offset;
+    if(!reader.seek(timestamp))break;
+    mtb::RgbaImage frame,thumb;
+    if(!reader.frame_at(timestamp,frame))break;
+    make_thumb(frame,thumb);if(thumb.pixels.empty())break;
+    frames.push_back(std::move(thumb));
+   }
+  }
+  if(!frames.empty()){output=std::move(frames);ok=true;}
+ }
+ MFShutdown();if(SUCCEEDED(com))CoUninitialize();return ok;
+}
+
 static std::vector<mtb::sim_make::MediaTimelineClip> clone_timeline_drag_before;
 static LRESULT CALLBACK timeline_canvas_proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_PAINT){
@@ -760,6 +788,24 @@ static LRESULT CALLBACK timeline_canvas_proc_impl(HWND w,UINT m,WPARAM a,LPARAM 
    if(box.right<0||box.left>rc.right)continue;
    const COLORREF color=selected==clip.id?RGB(45,105,190):lane==0?RGB(70,145,105):lane==1?RGB(70,125,180):RGB(155,120,65);
    HBRUSH brush=CreateSolidBrush(color);FillRect(dc,&box,brush);DeleteObject(brush);
+   if(clip.kind==mtb::sim_make::MediaClipKind::Video&&clip.asset_id){
+    auto thumbs=clone_timeline_video_thumbnails.find(clip.id);
+    if(thumbs==clone_timeline_video_thumbnails.end()){
+     std::vector<mtb::RgbaImage> frames;
+     if(load_clone_video_thumbnails(clip,frames))thumbs=clone_timeline_video_thumbnails.emplace(clip.id,std::move(frames)).first;
+    }
+    if(thumbs!=clone_timeline_video_thumbnails.end()&&!thumbs->second.empty()){
+     const int width=(std::max)(1,box.right-box.left);
+     for(std::size_t i=0;i<thumbs->second.size();++i){
+      RECT thumb_box{box.left+static_cast<LONG>(i*static_cast<std::size_t>(width)/thumbs->second.size()),box.top,
+       box.left+static_cast<LONG>((i+1U)*static_cast<std::size_t>(width)/thumbs->second.size()),box.bottom};
+      if(thumb_box.right>thumb_box.left)paint_image(dc,thumb_box,thumbs->second[i]);
+     }
+     HPEN border=CreatePen(PS_SOLID,1,RGB(220,235,250));HGDIOBJ previous=SelectObject(dc,border);
+     MoveToEx(dc,box.left,box.top,nullptr);LineTo(dc,box.right,box.top);LineTo(dc,box.right,box.bottom);LineTo(dc,box.left,box.bottom);LineTo(dc,box.left,box.top);
+     SelectObject(dc,previous);DeleteObject(border);
+    }
+   }
    if(clip.kind==mtb::sim_make::MediaClipKind::Audio&&clip.asset_id){
     auto cached=clone_timeline_waveforms.find(clip.id);
     if(cached==clone_timeline_waveforms.end()){
@@ -845,15 +891,15 @@ static LRESULT CALLBACK timeline_canvas_proc_impl(HWND w,UINT m,WPARAM a,LPARAM 
  if(m==WM_LBUTTONUP&&GetCapture()==w){
   clone_timeline_drag.cancel();
   clone_timeline_history.record(clone_timeline_drag_before,hybrid_project_session.media_timeline().clips());
-  clone_timeline_drag_before.clear();clone_timeline_waveforms.clear();ReleaseCapture();refresh_timeline(GetParent(w));InvalidateRect(w,nullptr,FALSE);return 0;
+  clone_timeline_drag_before.clear();clone_timeline_waveforms.clear();clone_timeline_video_thumbnails.clear();ReleaseCapture();refresh_timeline(GetParent(w));InvalidateRect(w,nullptr,FALSE);return 0;
  }
  if(m==WM_KEYDOWN&&(a=='Z'||a=='Y')&&(GetKeyState(VK_CONTROL)&0x8000)){
   const bool changed=a=='Z'?clone_timeline_history.undo(hybrid_project_session.media_timeline(),hybrid_project_session.assets()):clone_timeline_history.redo(hybrid_project_session.media_timeline(),hybrid_project_session.assets());
-  if(changed){clone_timeline_waveforms.clear();refresh_timeline(GetParent(w));InvalidateRect(w,nullptr,FALSE);}return 0;
+  if(changed){clone_timeline_waveforms.clear();clone_timeline_video_thumbnails.clear();refresh_timeline(GetParent(w));InvalidateRect(w,nullptr,FALSE);}return 0;
  }
  if(m==WM_CAPTURECHANGED){
   if(clone_timeline_drag.active())clone_timeline_history.record(clone_timeline_drag_before,hybrid_project_session.media_timeline().clips());
-  clone_timeline_drag_before.clear();clone_timeline_waveforms.clear();clone_timeline_drag.cancel();return 0;
+  clone_timeline_drag_before.clear();clone_timeline_waveforms.clear();clone_timeline_video_thumbnails.clear();clone_timeline_drag.cancel();return 0;
  }
  return DefWindowProcW(w,m,a,b);
 }
@@ -2522,7 +2568,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  if(m==WM_COMMAND&&HIWORD(a)==BN_CLICKED&&(LOWORD(a)==264||LOWORD(a)==265)){
   const bool changed=LOWORD(a)==264?clone_timeline_history.undo(hybrid_project_session.media_timeline(),hybrid_project_session.assets()):clone_timeline_history.redo(hybrid_project_session.media_timeline(),hybrid_project_session.assets());
-  if(changed){clone_timeline_waveforms.clear();refresh_timeline(w);update_timeline_media();InvalidateRect(timeline_canvas,nullptr,FALSE);}
+  if(changed){clone_timeline_waveforms.clear();clone_timeline_video_thumbnails.clear();refresh_timeline(w);update_timeline_media();InvalidateRect(timeline_canvas,nullptr,FALSE);}
   SetDlgItemTextW(w,255,changed?(LOWORD(a)==264?L"Timeline edit undone. Save the project to keep it.":L"Timeline edit redone. Save the project to keep it."):L"No timeline edit available in that history direction.");
   return 0;
  }
