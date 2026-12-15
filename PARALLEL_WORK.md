@@ -123,3 +123,12 @@ Codex added `WindowsNext/Source/Core/windows_video_scene_thumbnail_store.hpp`. I
 Extended the existing Windows `image_wic_test` source (already registered under the full test suite) to exercise a 128x64 frame downsampled to 64x32, PNG round-trip, duplicate-write rejection and deletion/reference cleanup. No CMake change was made because Claude owns CMake/CI and the existing WIC test target is reused.
 
 **Claude handoff required:** run `image_wic_test` on Windows with `MTB_FULL_TEST_SUITE=ON`, confirm PNG round-trip and file lifecycle, and compile the new header in the Windows x64 target. Codex has not run Windows compilation or tests. Commits: `d8ff5db51144613d92e10752410b3b4471fea6ba`, `1a2902c84fa7cb8716ac4092ba298ef487d7ebb3`, `1a731efa4bda7abafbb61607e249f58ee703f2b3`, `a95223a093318275a39e26cf15db078ab07739d8`.
+
+
+## Video scene-list persistence handoff — 2026-12-15
+
+Codex added `WindowsNext/Source/Core/video_scene_persistence.hpp` and `WindowsNext/Tests/video_scene_persistence_test.cpp`. The versioned `MTBVIDEO_SCENES 1` stream format saves each scene's ID, source video asset ID, source in/out timestamps, timeline start, editable name and project-relative thumbnail path. Loading is transactional: it builds a candidate list and replaces the destination only after every record validates and the input has no trailing data. It enforces a 10,000-scene cap and reuses `VideoSceneList::add` validation for IDs, durations, names and safe thumbnail paths.
+
+The focused test covers round-trip persistence, timestamp/name/thumbnail restoration, truncated input, duplicate IDs, traversal paths, unknown versions and trailing data. This is a stream serializer only; writing it into the project directory and integrating it into `HybridProjectSession::save_project/load_project` remain outstanding.
+
+**Claude handoff required:** register `video_scene_persistence_test` in `WindowsNext/CMakeLists.txt`, run the focused test and Windows x64 smoke build. Codex has not compiled or executed it. Commits: `73887740c078e923b27b95dfbbb6734e70400176`, `ef70833f5fcfe7756c96fc5add03e21898ddf62f`.
