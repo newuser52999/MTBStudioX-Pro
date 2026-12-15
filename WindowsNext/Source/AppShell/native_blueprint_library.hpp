@@ -74,7 +74,11 @@ class Library {
 #ifdef _WIN32
   // Its own imports come from Windows only, never from the project folder.
   const auto full=std::filesystem::absolute(file);
+  // Without this, Windows shows its own "Bad Image" window for a damaged file
+  // and waits for a click; the caller reports the problem instead.
+  DWORD before=0;const BOOL quiet=SetThreadErrorMode(SEM_FAILCRITICALERRORS|SEM_NOOPENFILEERRORBOX,&before);
   out->module_=LoadLibraryExW(full.c_str(),nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
+  if(quiet)SetThreadErrorMode(before,nullptr);
 #else
   out->module_=dlopen(std::filesystem::absolute(file).c_str(),RTLD_NOW|RTLD_LOCAL);
 #endif

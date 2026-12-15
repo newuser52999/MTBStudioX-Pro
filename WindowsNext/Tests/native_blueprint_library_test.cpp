@@ -22,6 +22,7 @@ static void write(const fs::path& p,const std::string& s){std::ofstream(p,std::i
 
 int main(int argc,char** argv){
  if(argc!=3)return 2;
+ std::setvbuf(stdout,nullptr,_IONBF,0);   // a hang still shows how far it got
  const fs::path library=argv[1],sample=argv[2];
  // Published SHA-256 vectors, across the padding boundaries.
  CHECK(trust::sha256("")=="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
@@ -60,6 +61,7 @@ int main(int argc,char** argv){
   if(r.problems)r.error=rt::status_line(b);
   return r;};
 
+ std::puts("interpreted, refused, approved");
  // Never asked unless the program offers it; not used when refused.
  const auto interpreted=play(false);
  CHECK(interpreted.compiled==0&&interpreted.notes==0&&asked==0&&interpreted.output.size()>20&&interpreted.problems==0);
@@ -73,6 +75,7 @@ int main(int argc,char** argv){
  {rt::ProjectBlueprints b;b.start(project,services(true));b.tick();CHECK(b.restart()==1&&b.compiled_count()==1);b.stop();CHECK(!b.running());}
  CHECK(fs::exists(target));
 
+ std::puts("errors across the boundary");
  // An error inside the library is reported like the interpreter's.
  {
   std::int64_t budget=0;
@@ -84,6 +87,7 @@ int main(int argc,char** argv){
   CHECK(b.problems().size()==1);
  }
 
+ std::puts("changed, damaged and outdated files");
  // A changed file has another SHA-256, so the approval does not cover it.
  fs::remove(target);write(target,bytes_of(library)+"x");
  CHECK(play(true).compiled==0&&play(true).output==interpreted.output);
@@ -97,6 +101,7 @@ int main(int argc,char** argv){
  fs::copy_file(library,rt::library_path(project,"sample",rt::graph_key(graph->graph,values)));
  {rt::ProjectBlueprints b;b.start(project,services(true));CHECK(b.compiled_count()==0&&b.notes().size()==1&&b.notes()[0].text.find("another graph")!=std::string::npos);}
 
+ std::puts("approvals");
  // Approvals: one file in one project, remembered, never inside the project.
  {
   const auto file=root/"settings"/"approved.txt";const std::string a(64,'a'),b(64,'b');
