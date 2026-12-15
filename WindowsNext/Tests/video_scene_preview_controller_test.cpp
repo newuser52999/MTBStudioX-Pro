@@ -13,6 +13,10 @@ int main()
     VideoScenePreviewController preview(scenes);
     if (preview.request().valid || preview.select(999)) return 2;
     if (!preview.select(1) || preview.source_position_ms()!=1000) return 3;
+    if (!preview.restore(2,2500) || preview.selected_scene_id()!=2 ||
+        preview.source_position_ms()!=2500 || preview.restore(2,3500) ||
+        preview.selected_scene_id()!=0) return 14;
+    if (!preview.select(1) || preview.source_position_ms()!=1000) return 15;
 
     auto request=preview.request();
     if (!request.valid || request.scene_id!=1 ||
