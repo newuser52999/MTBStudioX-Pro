@@ -2,6 +2,20 @@
 #include "../Source/Core/dialogue_playback_controller.hpp"
 #include <array>
 using namespace mtb::audio;
+class TestDialogueAudioSource final : public DialogueAudioSource {
+public:
+    std::size_t loads = 0;
+    std::shared_ptr<const VoiceAudioBuffer> load_voice(
+        std::uint64_t id) override {
+        ++loads;
+        if (id != 201U) return {};
+        auto audio = std::make_shared<VoiceAudioBuffer>();
+        audio->sample_rate = 48000U;
+        audio->channels = 1U;
+        audio->samples = {0.4f, 0.4f, 0.4f, 0.4f};
+        return audio;
+    }
+};
 int main(){
  std::array<float,8> pcm{{1,1,.75f,.75f,.5f,.5f,.25f,.25f}};
  mtb::sim_make::AssetCatalog catalog;
@@ -55,6 +69,23 @@ int main(){
  preview.reset();
  if(!preview_handle.valid()||!mixer.mix(owned_output.data(),2,48000,2)||
     owned_output[0]<0.24f||owned_output[0]>0.26f||mixer.active_voices()!=0)return 19;
+ DialogueTrack scheduled_track;
+ if(!scheduled_track.add({77,100,300,"Timeline line","en",201}))return 20;
+ TestDialogueAudioSource dialogue_source;
+ DialoguePlaybackController controller(mixer,catalog,mtb::sim_make::EngineId::Fighting,dialogue_source);
+ controller.update(scheduled_track,99);
+ if(controller.scheduled_count()!=0||dialogue_source.loads!=0)return 21;
+ controller.update(scheduled_track,100);
+ if(controller.scheduled_count()!=1||dialogue_source.loads!=1||mixer.active_voices()!=1)return 22;
+ controller.update(scheduled_track,150);
+ if(controller.scheduled_count()!=1||dialogue_source.loads!=1||mixer.active_voices()!=1)return 23;
+ controller.update(scheduled_track,300);
+ if(controller.scheduled_count()!=0||mixer.active_voices()!=0)return 24;
+ // Backward seeking resets schedule state and allows the cue to play again.
+ controller.update(scheduled_track,150);
+ if(controller.scheduled_count()!=1||dialogue_source.loads!=2||mixer.active_voices()!=1)return 25;
+ controller.stop_all();
+ if(controller.scheduled_count()!=0||mixer.active_voices()!=0)return 26;
  VoiceLinePlayer max_gain(&mixer);
  if(!max_gain.bind(catalog,mtb::sim_make::EngineId::Fighting,201,clip,4.0f)||
     max_gain.speak(2.0f).valid()||!max_gain.speak(1.0f).valid())return 10;
