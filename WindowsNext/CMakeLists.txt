@@ -815,6 +815,13 @@ if(WIN32 AND MSVC AND BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  endforeach()
 endif()
 
+# Clone Mode filesystem folder creation regression.
+if(BUILD_TESTING AND NOT TARGET clone_folder_manager_test)
+ add_executable(clone_folder_manager_test Tests/clone_folder_manager_test.cpp)
+ target_compile_features(clone_folder_manager_test PRIVATE cxx_std_20)
+ add_test(NAME clone_folder_manager_test COMMAND clone_folder_manager_test)
+endif()
+
 # Blueprint Studio shared Core debugger/profiler regression coverage.
 
 if(NOT TARGET blueprint_profiler_tests)
