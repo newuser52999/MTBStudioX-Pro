@@ -48,3 +48,13 @@ Codex made a separate profiler reliability change after the initial handoff:
 Commits: profiler fix `cbd5fe5e61adce62e3956e61b9c8d62f2d3211da`; test `a82df7de7ceb3d3d9895213dfd5036bfc88721b1`.
 
 Verification status: files were fetched back from GitHub after the writes. No Actions run was returned for the test commit and no local compiler/build environment was invoked, so compilation and CTest remain unverified. Claude should run `cmake --build <build-dir> --target blueprint_debugger_profiler_test` and `ctest --test-dir <build-dir> -R blueprint_debugger_profiler_test --output-on-failure` on the coordinated integration branch.
+
+
+## Profiler aggregate-counter hardening — 2026-12-15
+
+A further follow-up was committed:
+
+- `blueprint_profiler.hpp`: dropped-sample increments now saturate at `size_t` maximum instead of wrapping. Summary call/failure totals use saturating 64-bit addition, and summary total elapsed time clamps to the largest finite double if aggregation would overflow.
+- `blueprint_debugger_profiler_test.cpp`: added a cross-graph summary assertion to verify aggregation includes each graph exactly once.
+- Commits: implementation `9793bcc1d8a42083c19c8aab706cd8b7810a04fe`; regression test `ea45d7067c2535ae39d0c86992aeab741f80cbb1`.
+- GitHub Actions run `49438410926` (Blueprint C++20 regression) was observed in progress; the profiler build step had started and the test step had not yet run at the time of this note. Do not mark passed until the run completes successfully.
