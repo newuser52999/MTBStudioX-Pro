@@ -176,7 +176,9 @@ struct FlowRoutingDecision {
                     ? std::string(flow_decision_status_name(status))
                     : reason);
         }
-        return NodeDispatchOutcome::ok(outputs, next_nodes);
+        auto outcome = NodeDispatchOutcome::ok(outputs, next_nodes);
+        outcome.explicit_routing = true;
+        return outcome;
     }
 };
 
@@ -1205,7 +1207,92 @@ private:
                 inv.graph_id, inv.node_id, spec, sig).to_dispatch_outcome();
         });
 
-    return branch_ok == NodeRegistryError::None &&
+    // Variadic inputs: selector, default target, then (case, target) pairs.
+    auto switch_ok = registry.register_or_replace(
+        NodeDescriptor{
+            "core.switch", "Switch", StudioDomain::Core,
+            NodeKind::Branch, {}, {}, true, 4U
+        },
+        [&controller](const NodeInvocation& inv) -> NodeDispatchOutcome {
+            if (inv.inputs.size() < 2U || inv.inputs.size() % 2U != 0U) {
+                return NodeDispatchOutcome::fail("core.switch requires selector, default and case/target pairs");
+            }
+            const auto fallback = inv.inputs[1].as_uint64();
+            if (!fallback || *fallback == 0U) {
+                return NodeDispatchOutcome::fail("core.switch requires a nonzero default target");
+            }
+            SwitchSpec spec;
+            spec.default_node = *fallback;
+            for (std::size_t i = 2U; i < inv.inputs.size(); i += 2U) {
+                const auto target = inv.inputs[i + 1U].as_uint64();
+                if (!target || *target == 0U) {
+                    return NodeDispatchOutcome::fail("core.switch invalid case target");
+                }
+                spec.cases.push_back({inv.inputs[i], *target});
+            }
+            return controller.evaluate_switch(spec, inv.inputs[0])
+                .to_dispatch_outcome();
+        });
+
+    auto while_ok = registry.register_or_replace(
+        NodeDescriptor{
+            "core.while_loop", "WhileLoop", StudioDomain::Core,
+            NodeKind::Loop,
+            {{"condition", RuntimeValueKind::Null, true},
+             {"body_node", RuntimeValueKind::Uint64, true},
+             {"completed_node", RuntimeValueKind::Uint64, true},
+             {"break", RuntimeValueKind::Bool, false}},
+            {{"iteration", RuntimeValueKind::Uint64, true}}, true, 4U
+        },
+        [&controller](const NodeInvocation& inv) -> NodeDispatchOutcome {
+            if (inv.inputs.size() < 3U || inv.inputs.size() > 4U) {
+                return NodeDispatchOutcome::fail("core.while_loop invalid input count");
+            }
+            const auto body = inv.inputs[1].as_uint64();
+            const auto done = inv.inputs[2].as_uint64();
+            if (!body || !done || *body == 0U || *done == 0U) {
+                return NodeDispatchOutcome::fail("core.while_loop invalid targets");
+            }
+            WhileLoopSpec spec;
+            spec.body_node = *body;
+            spec.completed_node = *done;
+            const auto signal = inv.inputs.size() == 4U &&
+                BlueprintFlowController::is_truthy(inv.inputs[3])
+                ? LoopControlSignal::Break : LoopControlSignal::Continue;
+            return controller.step_while_loop(inv.graph_id, inv.node_id,
+                spec, inv.inputs[0], signal).to_dispatch_outcome();
+        });
+
+    auto gate_ok = registry.register_or_replace(
+        NodeDescriptor{
+            "core.gate", "Gate", StudioDomain::Core,
+            NodeKind::Branch,
+            {{"mode", RuntimeValueKind::Uint64, true},
+             {"exit_node", RuntimeValueKind::Uint64, true},
+             {"initially_open", RuntimeValueKind::Bool, false}},
+            {{"open", RuntimeValueKind::Bool, true}}, true, 4U
+        },
+        [&controller](const NodeInvocation& inv) -> NodeDispatchOutcome {
+            if (inv.inputs.size() < 2U || inv.inputs.size() > 3U) {
+                return NodeDispatchOutcome::fail("core.gate invalid input count");
+            }
+            const auto mode = inv.inputs[0].as_uint64();
+            const auto target = inv.inputs[1].as_uint64();
+            if (!mode || *mode > static_cast<std::uint64_t>(GateMode::Toggle) ||
+                !target || *target == 0U) {
+                return NodeDispatchOutcome::fail("core.gate invalid mode or target");
+            }
+            const bool initially_open = inv.inputs.size() == 3U &&
+                BlueprintFlowController::is_truthy(inv.inputs[2]);
+            return controller.step_gate(inv.graph_id, inv.node_id,
+                static_cast<GateMode>(*mode), *target, initially_open)
+                .to_dispatch_outcome();
+        });
+
+    return gate_ok == NodeRegistryError::None &&
+        while_ok == NodeRegistryError::None &&
+        switch_ok == NodeRegistryError::None &&
+        branch_ok == NodeRegistryError::None &&
         seq_ok == NodeRegistryError::None &&
         do_once_ok == NodeRegistryError::None &&
         flip_ok == NodeRegistryError::None &&

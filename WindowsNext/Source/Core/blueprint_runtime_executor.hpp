@@ -232,6 +232,7 @@ public:
         paused_tasks_.erase(graph_id);
         tick_in_progress_.erase(graph_id);
         tick_numbers_.erase(graph_id);
+        tick_executed_nodes_.erase(graph_id);
         erase_graph_outputs_locked(graph_id);
     }
 
@@ -249,6 +250,7 @@ public:
         paused_tasks_.erase(graph_id);
         tick_in_progress_.erase(graph_id);
         tick_numbers_.erase(graph_id);
+        tick_executed_nodes_.erase(graph_id);
         erase_graph_outputs_locked(graph_id);
     }
 
@@ -304,6 +306,7 @@ public:
 
         bool resuming_existing_tick = false;
         std::uint64_t active_tick_number = 0U;
+        std::uint64_t executed_this_tick = 0U;
         {
             std::scoped_lock lock(executor_mutex_);
             const auto tip_it = tick_in_progress_.find(graph_id);
@@ -311,6 +314,7 @@ public:
                 tip_it != tick_in_progress_.end() && tip_it->second;
             if (resuming_existing_tick) {
                 active_tick_number = tick_numbers_[graph_id];
+                executed_this_tick = tick_executed_nodes_[graph_id];
             }
         }
 
@@ -327,6 +331,7 @@ public:
             std::scoped_lock lock(executor_mutex_);
             tick_in_progress_[graph_id] = true;
             tick_numbers_[graph_id] = active_tick_number;
+            tick_executed_nodes_[graph_id] = 0U;
             erase_graph_outputs_locked(graph_id);
             total_ticks_executed_ =
                 saturating_add(total_ticks_executed_, 1U);
@@ -378,7 +383,7 @@ public:
             const FlowRoutingDecision budget = flow_.check_execution_budget(
                 context_,
                 task.depth,
-                static_cast<std::uint64_t>(result.nodes_executed));
+                executed_this_tick);
             if (!budget.allowed) {
                 (void)context_.set_node_state(
                     graph_id,
@@ -467,6 +472,11 @@ public:
             if (exec_status == NodeExecutionStatus::Executed) {
                 ++result.nodes_executed;
                 increment_nodes_executed();
+                executed_this_tick = saturating_add(executed_this_tick, 1U);
+                {
+                    std::scoped_lock lock(executor_mutex_);
+                    tick_executed_nodes_[graph_id] = executed_this_tick;
+                }
                 (void)context_.set_node_state(
                     graph_id,
                     task.node_id,
@@ -485,6 +495,7 @@ public:
                     : std::span<const RuntimeValue>{};
 
                 const bool follow_static =
+                    !dispatch_res.outcome.explicit_routing &&
                     dispatch_res.outcome.next_nodes.empty();
                 const auto sched_summary = scheduler_.on_node_completed(
                     graph_id,
@@ -755,6 +766,7 @@ private:
         context_.end_tick();
         std::scoped_lock lock(executor_mutex_);
         tick_in_progress_[graph_id] = false;
+        tick_executed_nodes_.erase(graph_id);
         paused_tasks_.erase(graph_id);
     }
 
@@ -764,6 +776,7 @@ private:
         context_.end_tick();
         std::scoped_lock lock(executor_mutex_);
         tick_in_progress_[graph_id] = false;
+        tick_executed_nodes_.erase(graph_id);
         paused_tasks_.erase(graph_id);
     }
 
@@ -842,6 +855,7 @@ private:
     std::unordered_map<GraphId, std::deque<QueuedNodeTask>> paused_tasks_{};
     std::unordered_map<GraphId, bool> tick_in_progress_{};
     std::unordered_map<GraphId, std::uint64_t> tick_numbers_{};
+    std::unordered_map<GraphId, std::uint64_t> tick_executed_nodes_{};
     std::unordered_map<OutputKey, std::vector<RuntimeValue>, OutputKeyHash>
         tick_outputs_{};
     std::uint64_t total_ticks_executed_ = 0U;
