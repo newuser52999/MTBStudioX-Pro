@@ -14,7 +14,8 @@ static std::vector<std::uint8_t> mono_wav(){
 int main(){
  bool called=false;
  KokoroSpeechProvider disabled([&](const KokoroSynthesisRequest&,std::vector<std::uint8_t>&){called=true;return true;});
- if(disabled.available()||disabled.synthesize({},*new std::vector<std::uint8_t>())||called)return 1;
+ std::vector<std::uint8_t> disabled_output;
+ if(disabled.available()||disabled.synthesize({},disabled_output)||called)return 1;
  KokoroSpeechProvider provider([&](const KokoroSynthesisRequest& request,std::vector<std::uint8_t>& out){
   called=request.text=="Hello"&&request.language=="a"&&request.voice=="af_heart"&&request.speed==1.0F;
   out=mono_wav();return true;
