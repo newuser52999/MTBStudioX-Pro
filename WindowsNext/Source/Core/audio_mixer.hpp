@@ -91,14 +91,14 @@ public:
      if(output_channels==1)output[frame]+=0.5f*(v.stream_left+v.stream_right)*base;
      else{output[frame*2]+=v.stream_left*base*(v.pan>0?1.0f-v.pan:1.0f);output[frame*2+1]+=v.stream_right*base*(v.pan<0?1.0f+v.pan:1.0f);}
      v.stream_phase+=step;
-     while(v.stream_phase>=1.0&&v.active&&frame+1<frames){
+     while(v.stream_phase>=1.0&&v.active){
       v.stream_phase-=1.0;
       const auto state=v.stream->pop_frame(v.stream_left,v.stream_right);
       if(state==StreamRead::End){v.active=false;v.stream=nullptr;v.stream_has_frame=false;break;}
       if(state==StreamRead::Underflow){v.stream_has_frame=false;break;}
      }
     }
-    if(v.active&&v.stream&&v.stream->finished()&&v.stream->available_frames()==0){v.active=false;v.stream=nullptr;}
+    if(v.active&&v.stream&&v.stream->finished()&&v.stream->available_frames()==0&&!v.stream_has_frame){v.active=false;v.stream=nullptr;}
     continue;
    }
    const double step=double(v.clip.sample_rate)/output_rate;
