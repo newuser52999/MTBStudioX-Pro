@@ -65,6 +65,7 @@ public:
         options.processing = CloneProcessingRouter::local_first_default_policy();
         options.cleanup_temporary_sources = false;
         options.prompt = "Local deterministic Clone Mode processing";
+        const ProcessingPolicy processing_policy = options.processing;
         CloneWorkspace workspace;
         if (workspace.configure(std::move(options)) != WorkspaceError::None) {
             result.error = PipelineError::WorkspaceRejected;
@@ -109,7 +110,7 @@ public:
             request.relative_path = candidate.relative_path;
             request.source_bytes = candidate.size_bytes;
             const auto processed = CloneProcessingRouter{}.execute_task(
-                options.processing, request);
+                processing_policy, request);
             if (!processed.succeeded) {
                 result.error = PipelineError::ProcessingRejected;
                 return result;
