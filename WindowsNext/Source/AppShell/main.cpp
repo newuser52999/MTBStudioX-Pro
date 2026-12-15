@@ -734,15 +734,17 @@ static mtb::app::TimelineViewport timeline_viewport(&app_media_source);
 static void refresh_timeline(HWND w);
 static HWND timeline_canvas=nullptr;
 static mtb::sim_make::MediaTimelineViewport clone_timeline_viewport;
+static double clone_timeline_zoom=100.0;
+static std::uint64_t clone_timeline_scroll_ms=0U;
 static mtb::sim_make::MediaTimelineDragController clone_timeline_drag;
 static LRESULT CALLBACK timeline_canvas_proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_PAINT){
   PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);RECT rc{};GetClientRect(w,&rc);
   FillRect(dc,&rc,GetSysColorBrush(COLOR_WINDOW));
   const auto& clips=hybrid_project_session.media_timeline().clips();
-  clone_timeline_viewport.configure(double((std::max)(1L,rc.right)),100.0,0U);
+  clone_timeline_viewport.configure(double((std::max)(1L,rc.right)),clone_timeline_zoom,clone_timeline_scroll_ms);
   HPEN grid=CreatePen(PS_SOLID,1,RGB(225,228,232));HGDIOBJ old=SelectObject(dc,grid);
-  for(int x=0;x<rc.right;x+=100){MoveToEx(dc,x,18,nullptr);LineTo(dc,x,rc.bottom);wchar_t label[24]{};wsprintfW(label,L"%d s",x/100);TextOutW(dc,x+2,2,label,lstrlenW(label));}
+  for(int x=0;x<rc.right;x+=100){MoveToEx(dc,x,18,nullptr);LineTo(dc,x,rc.bottom);const auto time=clone_timeline_viewport.pixel_to_time(double(x));wchar_t label[32]{};if(time)wsprintfW(label,L"%llu s",static_cast<unsigned long long>(*time/1000U));TextOutW(dc,x+2,2,label,lstrlenW(label));}
   SelectObject(dc,old);DeleteObject(grid);
   const auto list=GetDlgItem(GetParent(w),282);const auto index=list?SendMessageW(list,LB_GETCURSEL,0,0):LB_ERR;
   const auto selected=index==LB_ERR?0ULL:static_cast<std::uint64_t>(SendMessageW(list,LB_GETITEMDATA,static_cast<WPARAM>(index),0));
@@ -772,7 +774,7 @@ static LRESULT CALLBACK timeline_canvas_proc_impl(HWND w,UINT m,WPARAM a,LPARAM 
     if(hit.part==mtb::sim_make::TimelineHitPart::None)continue;
     const auto list=GetDlgItem(GetParent(w),282);
     if(list){const auto count=SendMessageW(list,LB_GETCOUNT,0,0);for(LRESULT i=0;i<count;++i)if(static_cast<std::uint64_t>(SendMessageW(list,LB_GETITEMDATA,static_cast<WPARAM>(i),0))==clip.id){SendMessageW(list,LB_SETCURSEL,static_cast<WPARAM>(i),0);break;}}
-    RECT rc{};GetClientRect(w,&rc);clone_timeline_viewport.configure(double((std::max)(1L,rc.right)),100.0,0U);
+    RECT rc{};GetClientRect(w,&rc);clone_timeline_viewport.configure(double((std::max)(1L,rc.right)),clone_timeline_zoom,clone_timeline_scroll_ms);
     if(clone_timeline_drag.begin(clone_timeline_viewport,clip,double(x),100U))SetCapture(w);
     InvalidateRect(w,nullptr,FALSE);break;
    }
@@ -780,7 +782,7 @@ static LRESULT CALLBACK timeline_canvas_proc_impl(HWND w,UINT m,WPARAM a,LPARAM 
   return 0;
  }
  if(m==WM_MOUSEMOVE&&GetCapture()==w&&clone_timeline_drag.active()){
-  RECT rc{};GetClientRect(w,&rc);clone_timeline_viewport.configure(double((std::max)(1L,rc.right)),100.0,0U);
+  RECT rc{};GetClientRect(w,&rc);clone_timeline_viewport.configure(double((std::max)(1L,rc.right)),clone_timeline_zoom,clone_timeline_scroll_ms);
   if(clone_timeline_drag.update(clone_timeline_viewport,double(GET_X_LPARAM(b)),hybrid_project_session.media_timeline(),hybrid_project_session.assets())){
    refresh_timeline(GetParent(w));InvalidateRect(w,nullptr,FALSE);
   }
@@ -1002,6 +1004,10 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  timeline_button(252,L"Stop",190,80);
  CreateWindowW(L"EDIT",L"0",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,290,2370,130,26,w,reinterpret_cast<HMENU>(253),nullptr,nullptr);
  timeline_button(254,L"Seek (ms)",430,130);
+ timeline_button(260,L"Zoom -",20,78);
+ timeline_button(261,L"Zoom +",103,78);
+ timeline_button(262,L"Scroll <",186,88);
+ timeline_button(263,L"Scroll >",279,88);
  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,2405,540,22,w,reinterpret_cast<HMENU>(255),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,2430,540,65,w,reinterpret_cast<HMENU>(256),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Add selected asset to timeline",WS_CHILD|WS_VISIBLE,20,2500,270,24,w,reinterpret_cast<HMENU>(257),nullptr,nullptr);
@@ -2448,6 +2454,21 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   refresh_timeline(w);
   update_timeline_media();
   return 0;
+ }
+ if(m==WM_COMMAND&&HIWORD(a)==BN_CLICKED&&LOWORD(a)>=260&&LOWORD(a)<=263){
+  RECT rc{};if(timeline_canvas)GetClientRect(timeline_canvas,&rc);
+  clone_timeline_viewport.configure(double((std::max)(1L,rc.right)),clone_timeline_zoom,clone_timeline_scroll_ms);
+  if(LOWORD(a)==260||LOWORD(a)==261){
+   const double next=clone_timeline_zoom*(LOWORD(a)==261?1.25:0.8);
+   clone_timeline_zoom=(std::max)(1.0,(std::min)(10000.0,next));
+   clone_timeline_viewport.set_zoom(clone_timeline_zoom);
+  }else{
+   const std::uint64_t step=static_cast<std::uint64_t>(10000.0*100.0/clone_timeline_zoom);
+   if(LOWORD(a)==262)clone_timeline_scroll_ms=clone_timeline_scroll_ms>step?clone_timeline_scroll_ms-step:0U;
+   else if(step<=(std::numeric_limits<std::uint64_t>::max)()-clone_timeline_scroll_ms)clone_timeline_scroll_ms+=step;
+   clone_timeline_viewport.scroll_to(clone_timeline_scroll_ms);
+  }
+  InvalidateRect(timeline_canvas,nullptr,FALSE);return 0;
  }
  if(m==WM_COMMAND&&HIWORD(a)==BN_CLICKED&&LOWORD(a)>=277&&LOWORD(a)<=279){
   start_long_audio(w,LOWORD(a)==277?mtb::app::LongAudioMode::ImportMp4WithAudio:
