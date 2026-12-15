@@ -1,5 +1,6 @@
 #pragma once
 #include "clone_output_publisher.hpp"
+#include "clone_video_output_validator.hpp"
 #include "clone_filesystem_source_reader.hpp"
 #include "clone_media_processor_registry.hpp"
 #include "clone_media_output_budget.hpp"
@@ -125,6 +126,12 @@ public:
                     return result;
                 }
                 bytes = media_result.output;
+                if (file_kind == ImportedFileKind::Video &&
+                    CloneVideoOutputValidator::validate(candidate.relative_path, bytes) !=
+                        VideoValidationError::None) {
+                    result.error = PipelineError::ProcessingRejected;
+                    return result;
+                }
             }
             const auto component = component_for(file_kind);
             ProcessingTaskRequest request;
