@@ -111,7 +111,7 @@ public:
             fs::create_directories(directory);
             const auto canonical_directory = fs::canonical(directory);
             if (!within_root(canonical_directory, root_)) return false;
-            if (fs::exists(destination)) return false;
+            if (fs::exists(destination) || fs::exists(temporary)) return false;
             if (!mtb::save_png(factory_, temporary.wstring().c_str(),
                                thumbnail)) {
                 std::error_code ignored;
@@ -154,7 +154,7 @@ public:
             if (!within_root(file, root_) || !fs::is_regular_file(file))
                 return false;
             if (!fs::remove(file)) return false;
-            return scene_list.set_thumbnail(scene.id, "") == false;
+            return scene_list.clear_thumbnail(scene.id);
         } catch (...) {
             return false;
         }
