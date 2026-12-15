@@ -86,3 +86,15 @@ Executor integration contract:
 5. Connect debugger UI commands to `pause`, `resume`, `step_node`, `step_graph`, and `stop`. Read snapshots/events and profiler snapshots for display.
 
 The adapter and its focused test are committed. Repository tree inspection found no existing Blueprint graph executor implementation to patch directly. Therefore, do not claim the runtime or GUI is fully wired until the actual executor and Blueprint UI files are identified and connected by the application owner. The project-wide CMake language standard remains C++17; both Blueprint test targets explicitly request C++20. Any production target including these headers must also opt into C++20.
+
+
+## Versioned graph document foundation
+
+Added `Source/Core/blueprint_graph_document.hpp` as the first runtime-independent graph data contract.
+
+- Defines a versioned `GraphDocument`, graph/node/pin identifiers, typed pins, and directed connections.
+- Provides deterministic structural validation for schema version, identifiers, duplicate nodes/pins/connections, endpoint existence, direction, pin type compatibility, and configurable document-size limits.
+- Validation is read-only and returns structured diagnostics; it does not execute nodes, infer missing nodes, or mutate imported graph data.
+- Added `Tests/blueprint_graph_document_test.cpp` and a focused C++20 CI step.
+- This is a foundational contract only. Serialization, node registry resolution, required-pin semantics, cycle policy, and executor integration remain separate tasks and must be agreed with the application owner before wiring.
+
