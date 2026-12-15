@@ -828,6 +828,12 @@ if(BUILD_TESTING AND NOT TARGET clone_working_file_store_test)
  add_test(NAME clone_working_file_store_test COMMAND clone_working_file_store_test)
 endif()
 
+if(BUILD_TESTING AND NOT TARGET clone_output_publisher_test)
+ add_executable(clone_output_publisher_test Tests/clone_output_publisher_test.cpp)
+ target_compile_features(clone_output_publisher_test PRIVATE cxx_std_20)
+ add_test(NAME clone_output_publisher_test COMMAND clone_output_publisher_test)
+endif()
+
 # Blueprint Studio shared Core debugger/profiler regression coverage.
 
 if(NOT TARGET blueprint_profiler_tests)
