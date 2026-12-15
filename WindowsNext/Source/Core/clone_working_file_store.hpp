@@ -7,6 +7,15 @@
 #include <span>
 #include <string>
 #include <system_error>
+#include <functional>
+#include <cstdint>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace mtb::clone {
 
@@ -75,6 +84,92 @@ public:
                 std::filesystem::remove(temporary, ec);
                 return StageFileError::DestinationExists;
             }
+            std::filesystem::rename(temporary, destination, ec);
+            if (ec) {
+                std::filesystem::remove(temporary, ec);
+                return StageFileError::PublishFailed;
+            }
+            return StageFileError::None;
+        } catch (...) {
+            return StageFileError::WriteFailed;
+        }
+    }
+
+    // Stream into a private partial file and publish only after the producer
+    // completes and the exact declared byte count has been written.
+    [[nodiscard]] StageFileError write_stream(
+        std::string_view relative_path,
+        std::uint64_t expected_size,
+        const std::function<bool(const std::function<bool(std::span<const std::byte>)>&)>& producer)
+        const noexcept
+    {
+        if (CloneSourceImporter::validate_relative_path(relative_path) != ImportError::None)
+            return StageFileError::InvalidPath;
+        if (!producer) return StageFileError::WriteFailed;
+        try {
+            if (CloneFolderManager(layout_).ensure_created() != FolderCreateError::None)
+                return StageFileError::FolderSetupFailed;
+            const auto destination = (layout_.working_data() /
+                std::filesystem::path(relative_path)).lexically_normal();
+            if (!is_within(layout_.working_data(), destination))
+                return StageFileError::InvalidPath;
+            std::error_code ec;
+            std::filesystem::create_directories(destination.parent_path(), ec);
+            if (ec || !safe_directory_chain(layout_.working_data(), destination.parent_path()))
+                return StageFileError::LinkOrReparsePoint;
+
+            const auto status = std::filesystem::symlink_status(destination, ec);
+            if (!ec && std::filesystem::exists(status))
+                return StageFileError::DestinationExists;
+            if (ec && ec != std::errc::no_such_file_or_directory)
+                return StageFileError::WriteFailed;
+
+            auto temporary = destination;
+            temporary += ".mtb-stream-partial";
+            ec.clear();
+            const auto temp_status = std::filesystem::symlink_status(temporary, ec);
+            if ((!ec && std::filesystem::exists(temp_status)) ||
+                (ec && ec != std::errc::no_such_file_or_directory))
+                return StageFileError::DestinationExists;
+
+            std::ofstream output(temporary, std::ios::binary | std::ios::out);
+            if (!output) return StageFileError::WriteFailed;
+            std::uint64_t written = 0U;
+            bool sink_failed = false;
+            const auto sink = [&](std::span<const std::byte> chunk) {
+                if (sink_failed || chunk.size() > expected_size - written) {
+                    sink_failed = true;
+                    return false;
+                }
+                if (!chunk.empty())
+                    output.write(reinterpret_cast<const char*>(chunk.data()),
+                                 static_cast<std::streamsize>(chunk.size()));
+                if (!output) {
+                    sink_failed = true;
+                    return false;
+                }
+                written += static_cast<std::uint64_t>(chunk.size());
+                return true;
+            };
+            bool produced = false;
+            try { produced = producer(sink); } catch (...) { produced = false; }
+            output.flush();
+            const bool output_ok = static_cast<bool>(output);
+            output.close();
+            if (!produced || sink_failed || !output_ok || written != expected_size) {
+                std::filesystem::remove(temporary, ec);
+                return written != expected_size ? StageFileError::SizeMismatch
+                                                : StageFileError::WriteFailed;
+            }
+
+            ec.clear();
+            const auto final_status = std::filesystem::symlink_status(destination, ec);
+            if ((!ec && std::filesystem::exists(final_status)) ||
+                (ec && ec != std::errc::no_such_file_or_directory)) {
+                std::filesystem::remove(temporary, ec);
+                return StageFileError::DestinationExists;
+            }
+            ec.clear();
             std::filesystem::rename(temporary, destination, ec);
             if (ec) {
                 std::filesystem::remove(temporary, ec);
