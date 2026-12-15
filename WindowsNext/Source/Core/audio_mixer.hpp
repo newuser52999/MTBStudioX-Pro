@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <memory>
 
 namespace mtb::audio {
 enum class AudioBus : std::uint8_t { Master, Music, Effects, Voice, Ambience, UI, Count };
@@ -21,6 +22,7 @@ class AudioMixer {
  static constexpr std::size_t voice_capacity=64;
  struct Voice {
   AudioClipView clip{};
+  std::shared_ptr<const void> owner{};
   AudioStreamBuffer* stream=nullptr;
   unsigned stream_rate=48000;
   // One source frame costs phase_rate ticks. Integer addition
@@ -57,6 +59,18 @@ public:
  AudioVoiceHandle play(AudioClipView clip,AudioBus bus=AudioBus::Effects,float gain=1.0f,float pan=0.0f,bool loop=false){
   return play_from(clip,0,bus,gain,pan,loop);
  }
+ // Retain immutable decoded storage for the full lifetime of the mixer voice.
+ // This is the safe path for temporary dialogue/voice assets.
+ AudioVoiceHandle play_owned(AudioClipView clip,
+                             std::shared_ptr<const void> owner,
+                             AudioBus bus=AudioBus::Effects,
+                             float gain=1.0f,float pan=0.0f,bool loop=false){
+  if(!owner||!clip.valid())return {};
+  auto handle=play(clip,bus,gain,pan,loop);
+  if(!handle.valid())return {};
+  voices_[handle.slot].owner=std::move(owner);
+  return handle;
+ }
  // Next source frame, relative to the start of a stream or absolute
  // for a decoded clip. Read only on the thread that owns mix().
  bool cursor(AudioVoiceHandle h,std::uint64_t& frames,unsigned& rate)const{
@@ -71,7 +85,7 @@ public:
  bool stop(AudioVoiceHandle h){
   if(!h.valid()||h.slot>=voices_.size())return false;
   auto& v=voices_[h.slot];if(!v.active||v.generation!=h.generation)return false;
-  v.active=false;v.clip={};v.stream=nullptr;return true;
+  v.active=false;v.clip={};v.owner.reset();v.stream=nullptr;return true;
  }
  bool set_master_gain(float gain){if(!std::isfinite(gain)||gain<0||gain>1)return false;master_gain_=gain;return true;}
  bool set_bus_gain(AudioBus bus,float gain){if(bus_index(bus)>=bus_gain_.size()||!std::isfinite(gain)||gain<0||gain>1)return false;bus_gain_[bus_index(bus)]=gain;return true;}
@@ -85,7 +99,7 @@ public:
   }
   return {};
  }
- void stop_all(){for(auto& v:voices_){v.active=false;v.clip={};v.stream=nullptr;}}
+ void stop_all(){for(auto& v:voices_){v.active=false;v.clip={};v.owner.reset();v.stream=nullptr;}}
  std::size_t active_voices()const{std::size_t n=0;for(const auto& v:voices_)if(v.active)++n;return n;}
  // Called by the audio render thread. No heap allocation occurs in this method.
  bool mix(float* output,std::size_t frames,unsigned output_rate,unsigned output_channels){
@@ -152,7 +166,7 @@ public:
      const auto remaining=v.clip.frames-src;
      if(advance<remaining)v.position+=advance;
      else if(v.loop)v.position=(advance-remaining)%v.clip.frames;
-     else{v.active=false;v.clip={};break;}
+     else{v.active=false;v.clip={};v.owner.reset();break;}
     }
    }
   }
