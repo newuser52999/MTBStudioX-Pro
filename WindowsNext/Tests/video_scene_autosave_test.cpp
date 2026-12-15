@@ -54,8 +54,9 @@ int main()
     { std::ofstream bad(snapshot,std::ios::binary|std::ios::trunc);
       bad << "corrupt snapshot"; }
     const auto previous_count=restored.scenes().size();
-    if (recovery.restore(restored) || restored.scenes().size()!=previous_count ||
-        restored.find(1)->name!="Opening revised") return 11;
+    if (!recovery.restore(restored) || restored.scenes().size()!=previous_count ||
+        restored.find(1)->name!="Opening revised" ||
+        restored.find(2)->name!="Dialogue") return 11;
 
     // Failed persistence must not mark the editor clean.
     VideoSceneList invalid;
