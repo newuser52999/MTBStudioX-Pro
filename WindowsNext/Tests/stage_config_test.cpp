@@ -49,5 +49,26 @@ int main(){
  if(make_project_relative(editor,fs::path("relative_root"),portable)||resolve_project_paths(portable,fs::path(),resolved))return 17;
  StageConfig invalid=editor;invalid.zoom=0;
  if(make_project_relative(invalid,root,portable)||resolve_project_paths(invalid,root,resolved))return 18;
+
+ // A project-relative symlink must not be allowed to resolve outside the
+ // project root. Some Windows environments do not grant symlink privileges;
+ // run this security regression whenever the filesystem permits creation.
+ const auto outside_target=root.parent_path()/"mtb_stage_outside_target.txt";
+ const auto outside_link=root/"linked_outside.txt";
+ {std::ofstream out(outside_target);out<<"outside";}
+ std::error_code symlink_error;
+ fs::create_symlink(outside_target,outside_link,symlink_error);
+ if(!symlink_error){
+  StageConfig linked;linked.layers[0].path=L"linked_outside.txt";
+  StageConfig preserved=resolved;
+  if(resolve_project_paths(linked,root,preserved)||
+     preserved.layers[0].path!=resolved.layers[0].path)return 19;
+
+  StageConfig absolute_link;absolute_link.layers[0].path=outside_link.wstring();
+  StageConfig portable_link;
+  if(!make_project_relative(absolute_link,root,portable_link)||
+     portable_link.layers[0].path!=absolute_link.layers[0].path)return 20;
+ }
+ {std::error_code ec;fs::remove(outside_target,ec);}
  return 0;
 }
