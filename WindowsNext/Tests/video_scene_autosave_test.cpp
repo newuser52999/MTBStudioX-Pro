@@ -28,7 +28,7 @@ int main()
     const auto start = VideoSceneAutosaveDebouncer::TimePoint{};
     if (!editor.rename_scene(1,"Opening revised") || !editor.is_dirty())
         return 4;
-    debounce.request_save(start);
+    request_video_scene_autosave(editor,debounce,start);
     if (poll_video_scene_autosave(editor,debounce,recovery,
             start+std::chrono::milliseconds(499)) ||
         !editor.is_dirty() || !debounce.pending()) return 5;
@@ -43,7 +43,7 @@ int main()
 
     // A second committed snapshot retains a previous backup.
     if (!editor.rename_scene(2,"Dialogue revised")) return 8;
-    debounce.request_save(start+std::chrono::seconds(2));
+    request_video_scene_autosave(editor,debounce,start+std::chrono::seconds(2));
     if (!poll_video_scene_autosave(editor,debounce,recovery,
             start+std::chrono::milliseconds(2500))) return 9;
     if (!recovery.restore(restored) ||
