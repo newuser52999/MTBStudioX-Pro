@@ -12,6 +12,11 @@ int main(){
     !city.add_zone({11,ZoneKind::Commercial,20,0,10,10,20,50}))return 3;
  if(!sim.transit().add_line(city,{7,1,3,.5,0,15,40,true}))return 4;
  if(!sim.advance_frame(.25)||city.vehicles().size()!=1)return 5;
+ if(city.vehicles()[0].x<=0.0)return 14; // Newly dispatched vehicle receives this frame's movement step.
+ const double before_invalid_x=city.vehicles()[0].x;
+ const double before_invalid_elapsed=sim.transit().elapsed();
+ if(sim.advance_frame(.3)||city.vehicles()[0].x!=before_invalid_x||
+    sim.transit().elapsed()!=before_invalid_elapsed)return 15;
  if(!sim.advance_frame(.25)||city.vehicles().size()!=2)return 6;
  if(!city.set_passengers(city.vehicles()[0].id,25))return 7;
  if(!sim.economy().set_tax_rate(.2)||!sim.economy().set_rates(10,2,1))return 8;
