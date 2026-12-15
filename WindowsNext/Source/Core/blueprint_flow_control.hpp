@@ -1205,7 +1205,35 @@ private:
                 inv.graph_id, inv.node_id, spec, sig).to_dispatch_outcome();
         });
 
-    return branch_ok == NodeRegistryError::None &&
+    // Variadic inputs: selector, default target, then (case, target) pairs.
+    auto switch_ok = registry.register_or_replace(
+        NodeDescriptor{
+            "core.switch", "Switch", StudioDomain::Core,
+            NodeKind::Branch, {}, {}, true, 4U
+        },
+        [&controller](const NodeInvocation& inv) -> NodeDispatchOutcome {
+            if (inv.inputs.size() < 2U || inv.inputs.size() % 2U != 0U) {
+                return NodeDispatchOutcome::fail("core.switch requires selector, default and case/target pairs");
+            }
+            const auto fallback = inv.inputs[1].as_uint64();
+            if (!fallback || *fallback == 0U) {
+                return NodeDispatchOutcome::fail("core.switch requires a nonzero default target");
+            }
+            SwitchSpec spec;
+            spec.default_node = *fallback;
+            for (std::size_t i = 2U; i < inv.inputs.size(); i += 2U) {
+                const auto target = inv.inputs[i + 1U].as_uint64();
+                if (!target || *target == 0U) {
+                    return NodeDispatchOutcome::fail("core.switch invalid case target");
+                }
+                spec.cases.push_back({inv.inputs[i], *target});
+            }
+            return controller.evaluate_switch(spec, inv.inputs[0])
+                .to_dispatch_outcome();
+        });
+
+    return switch_ok == NodeRegistryError::None &&
+        branch_ok == NodeRegistryError::None &&
         seq_ok == NodeRegistryError::None &&
         do_once_ok == NodeRegistryError::None &&
         flip_ok == NodeRegistryError::None &&
