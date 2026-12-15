@@ -1,5 +1,7 @@
 #pragma once
 #include "clone_recovery_manager.hpp"
+#include <algorithm>
+#include <utility>
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
