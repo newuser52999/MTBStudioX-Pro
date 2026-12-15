@@ -7,7 +7,8 @@
 #include <vector>
 
 namespace mtb::sim_make {
-// Append new kinds only: persisted numeric values for existing assets stay stable.\nenum class AssetKind : std::uint8_t { Character, Stage, Background, Animation, Audio, Effect, TileSet, Building, Road, Vehicle, UserInterface, Image, Video, FrameSequence };
+// Append new kinds only: persisted numeric values for existing assets stay stable.
+enum class AssetKind : std::uint8_t { Character, Stage, Background, Animation, Audio, Effect, TileSet, Building, Road, Vehicle, UserInterface, Image, Video, FrameSequence };
 enum class AssetState : std::uint8_t { Pending, Imported, Failed };
 struct AssetRecord {
  std::uint64_t id=0;
