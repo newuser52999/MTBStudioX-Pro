@@ -14,5 +14,20 @@ int main(){
  if(invalid_timeout.available())return 4;
  FfmpegVideoProvider too_small("ffmpeg.exe",1000U,8U);
  if(too_small.available())return 5;
+ // The registered callable owns a provider copy, not the original object's lifetime.
+#ifdef _WIN32
+ wchar_t system_dir[MAX_PATH]{};
+ const UINT system_len=GetSystemDirectoryW(system_dir,MAX_PATH);
+ if(system_len==0U||system_len>=MAX_PATH)return 6;
+ std::filesystem::path harmless_file=std::filesystem::path(system_dir)/L"kernel32.dll";
+ CloneMediaProcessorRegistry owned_registry;
+ {
+  FfmpegVideoProvider temporary(harmless_file,1000U,1024U);
+  if(!temporary.available()||!temporary.register_with(owned_registry))return 7;
+ }
+ if(!owned_registry.has_provider(MediaProcessorKind::Video))return 8;
+ const auto after_lifetime=owned_registry.process(request,input);
+ if(after_lifetime.error!=MediaProcessError::ProviderFailed||!after_lifetime.output.empty())return 9;
+#endif
  return 0;
 }
