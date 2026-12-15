@@ -58,3 +58,8 @@ A further follow-up was committed:
 - `blueprint_debugger_profiler_test.cpp`: added a cross-graph summary assertion to verify aggregation includes each graph exactly once.
 - Commits: implementation `9793bcc1d8a42083c19c8aab706cd8b7810a04fe`; regression test `ea45d7067c2535ae39d0c86992aeab741f80cbb1`.
 - GitHub Actions run `49438410926` (Blueprint C++20 regression) was observed in progress; the profiler build step had started and the test step had not yet run at the time of this note. Do not mark passed until the run completes successfully.
+
+
+## Regression expectation correction — 2026-12-15
+
+The first C++20 workflow compiled `blueprint_debugger_profiler_test.cpp` successfully but its test executable returned code 12 at the graph-1 summary assertion. Log review showed the assertion had omitted the two node profiles inserted by the initial batch sample. Corrected expected graph-1 totals to 5 nodes / 6 calls / 3 failures, and all-graph totals (after adding graph 2) to 6 nodes / 7 calls / 3 failures. Test correction commit: `fc4b866afdd8e2bcdf99d0da1521774e696925ac`. A new workflow run was not yet visible when this note was written; do not claim the corrected test passes until CI confirms it.
