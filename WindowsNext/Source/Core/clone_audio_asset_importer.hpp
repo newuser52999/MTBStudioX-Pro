@@ -2,6 +2,7 @@
 #include "clone_folder_layout.hpp"
 #include "hybrid_project_session.hpp"
 #include "audio_asset_importer.hpp"
+#include "audio_waveform.hpp"
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -35,7 +36,8 @@ class CloneAudioAssetImporter final {
 public:
  static bool register_audio(sim_make::HybridProjectSession& session,const CloneFolderLayout& layout,
    const std::string& logical_name,const std::filesystem::path& source_relative,
-   std::uint64_t maximum_bytes,std::uint64_t& registered_id){
+   std::uint64_t maximum_bytes,std::uint64_t& registered_id,
+   std::vector<mtb::audio::WaveformPeak>* waveform=nullptr,std::size_t waveform_buckets=512U){
   registered_id=0;
   if(!session.open()||logical_name.empty()||logical_name.size()>128U||source_relative.empty()||
      source_relative.is_absolute()||maximum_bytes==0U)return false;
@@ -51,6 +53,13 @@ public:
   if(!read_bounded(source,maximum_bytes,bytes))return false;
   const auto imported=mtb::audio::AudioAssetImporter::import_bytes(source.filename().string(),bytes);
   if(!imported)return false;
+  std::vector<mtb::audio::WaveformPeak> waveform_candidate;
+  if(waveform){
+   const auto& decoded=imported.asset.decoded;
+   const auto frames=decoded.format.channels?decoded.samples.size()/decoded.format.channels:0U;
+   const mtb::audio::AudioClipView view{decoded.samples.data(),frames,decoded.format.sample_rate,decoded.format.channels};
+   if(waveform_buckets==0U||!mtb::audio::AudioWaveform::generate(view,std::min(waveform_buckets,frames),waveform_candidate))return false;
+  }
   const auto relative_project=(std::filesystem::path("CloneMode")/"SourceData"/relative).generic_string();
   if(relative_project.size()>512U)return false;
   std::uint64_t next=1U;
@@ -64,7 +73,7 @@ public:
   record.relative_source=relative_project;record.content_hash=hash.str();
   record.state=sim_make::AssetState::Imported;
   if(!session.add_asset(record))return false;
-  registered_id=next;return true;
+  registered_id=next;if(waveform)waveform->swap(waveform_candidate);return true;
  }
 };
 } // namespace mtb::clone
