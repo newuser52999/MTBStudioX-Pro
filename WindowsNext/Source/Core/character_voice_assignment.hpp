@@ -6,8 +6,11 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <iomanip>
 #include <istream>
+#include <limits>
 #include <ostream>
+#include <utility>
 #include <vector>
 
 namespace mtb::character {
@@ -112,7 +115,9 @@ public:
             return false;
         }
 
-        out << "MTB_CHARACTER_VOICES_1 " << assignments_.size() << '\n';
+        out << std::setprecision(
+                   std::numeric_limits<float>::max_digits10)
+            << "MTB_CHARACTER_VOICES_1 " << assignments_.size() << '\n';
         for (const auto& assignment : assignments_) {
             if (assignment.character_asset_id == 0U ||
                 assignment.voice_asset_id == 0U ||
