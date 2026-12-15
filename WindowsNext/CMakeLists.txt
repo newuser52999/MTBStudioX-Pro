@@ -822,6 +822,12 @@ if(BUILD_TESTING AND NOT TARGET clone_folder_manager_test)
  add_test(NAME clone_folder_manager_test COMMAND clone_folder_manager_test)
 endif()
 
+if(BUILD_TESTING AND NOT TARGET clone_working_file_store_test)
+ add_executable(clone_working_file_store_test Tests/clone_working_file_store_test.cpp)
+ target_compile_features(clone_working_file_store_test PRIVATE cxx_std_20)
+ add_test(NAME clone_working_file_store_test COMMAND clone_working_file_store_test)
+endif()
+
 # Blueprint Studio shared Core debugger/profiler regression coverage.
 
 if(NOT TARGET blueprint_profiler_tests)
