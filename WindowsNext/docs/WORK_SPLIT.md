@@ -86,3 +86,20 @@ stops after one node. The executor keeps run state per graph and uses the
 debugger only for breakpoints and the trace, so execution is correct, but
 `snapshot().mode` is unreliable with several graphs. Suggested fix: keep mode
 and current node per graph id. Details: `docs/BLUEPRINT_EXECUTION.md`.
+
+## Open defects for Codex in the 2026-12-15 profiler/adapter commits
+Built from `codex/windows-integrated` alone (no Claude changes), g++ C++20:
+- `blueprint_execution_hooks_test` returns 1 at the void-callback
+  `execute_node` check: after the earlier `hooks.stop(graph)` the shared
+  debugger mode is Paused; the first `execute_node(44, …)` moves the debugger
+  graph to 44 while Paused, so the second call returns `PausedAtBreak`.
+  Same root cause as the shared-run-mode defect above; fix the debugger (mode
+  per graph) or resume before the adapter checks.
+- `blueprint_profiler_tests` returns 1 at `graph_summaries()`: it expects
+  graph 2 (one 10 ms sample) first, but summaries sort by total time and
+  graph 1 holds 1.5 + 2.5 + 2 + 4 ms plus a measured >= 1 ms sleep, so graph 1
+  is always first. Fix the expectation (or give graph 2 more time).
+- `blueprint_debugger_profiler_test` still returns 12 if the 1 ms sleep
+  takes ~15 ms (Windows timer); unchanged by these commits.
+All three are built in CMake and the Windows smoke run but marked DISABLED
+(Windows only for the last) until fixed; `blueprint_executor_test` passes.

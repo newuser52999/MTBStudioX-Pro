@@ -6,13 +6,34 @@
 #include "blueprint_profiler.hpp"
 
 #include <chrono>
+#include <concepts>
 #include <cstdint>
 #include <exception>
 #include <functional>
+#include <string_view>
 #include <thread>
+#include <type_traits>
 #include <utility>
 
 namespace mtb::blueprint {
+
+enum class NodeExecutionStatus : std::uint8_t {
+    Executed,
+    PausedAtBreak,
+    NodeFailed
+};
+
+[[nodiscard]] constexpr std::string_view
+node_execution_status_name(NodeExecutionStatus status) noexcept
+{
+    using enum NodeExecutionStatus;
+    switch (status) {
+        case Executed: return "Executed";
+        case PausedAtBreak: return "PausedAtBreak";
+        case NodeFailed: return "NodeFailed";
+    }
+    return "Unknown";
+}
 
 class BlueprintExecutionHooks final {
 public:
@@ -117,6 +138,38 @@ public:
         GraphId graph, NodeId node) noexcept
     {
         return NodeScope(*this, graph, node);
+    }
+
+    template<class Callable>
+        requires std::invocable<Callable>
+    [[nodiscard]] NodeExecutionStatus execute_node(
+        GraphId graph,
+        NodeId node,
+        Callable&& callable)
+    {
+        if (before_node(graph, node)) {
+            return NodeExecutionStatus::PausedAtBreak;
+        }
+
+        auto scope = begin_node(graph, node);
+        try {
+            if constexpr (std::same_as<
+                    std::invoke_result_t<Callable>, bool>) {
+                if (!std::invoke(std::forward<Callable>(callable))) {
+                    scope.mark_failed();
+                }
+            }
+            else {
+                (void)std::invoke(std::forward<Callable>(callable));
+            }
+        }
+        catch (...) {
+            scope.mark_failed();
+        }
+
+        return scope.failed()
+            ? NodeExecutionStatus::NodeFailed
+            : NodeExecutionStatus::Executed;
     }
 
     void graph_tick_finished(GraphId graph)

@@ -101,5 +101,75 @@ int main()
         return EXIT_FAILURE;
     }
 
+
+    // execute_node: successful bool and void callbacks are executed once.
+    constexpr GraphId adapter_graph = 44U;
+    constexpr NodeId adapter_node = 9U;
+    int invocation_count = 0;
+    const auto success = hooks.execute_node(
+        adapter_graph, adapter_node, [&]() -> bool {
+            ++invocation_count;
+            return true;
+        });
+    if (success != NodeExecutionStatus::Executed ||
+        invocation_count != 1) {
+        return EXIT_FAILURE;
+    }
+
+    const auto void_success = hooks.execute_node(
+        adapter_graph, 10U, [&]() {
+            ++invocation_count;
+        });
+    if (void_success != NodeExecutionStatus::Executed ||
+        invocation_count != 2) {
+        return EXIT_FAILURE;
+    }
+
+    // A false result is a node failure and still produces one profile.
+    const auto false_result = hooks.execute_node(
+        adapter_graph, 11U, []() -> bool { return false; });
+    if (false_result != NodeExecutionStatus::NodeFailed) {
+        return EXIT_FAILURE;
+    }
+
+    // Exceptions are contained at the node boundary and reported as failure.
+    const auto exception_result = hooks.execute_node(
+        adapter_graph, 12U, []() {
+            throw std::runtime_error("expected callback failure");
+        });
+    if (exception_result != NodeExecutionStatus::NodeFailed) {
+        return EXIT_FAILURE;
+    }
+
+    // A breakpoint prevents callback invocation and reports the pause.
+    constexpr NodeId breakpoint_node = 13U;
+    if (!hooks.debugger().add_breakpoint(adapter_graph, breakpoint_node)) {
+        return EXIT_FAILURE;
+    }
+    bool breakpoint_callback_ran = false;
+    const auto paused = hooks.execute_node(
+        adapter_graph, breakpoint_node, [&]() {
+            breakpoint_callback_ran = true;
+        });
+    if (paused != NodeExecutionStatus::PausedAtBreak ||
+        breakpoint_callback_ran) {
+        return EXIT_FAILURE;
+    }
+    hooks.resume(adapter_graph);
+
+    // Failed and successful executions must be represented in profiler data.
+    NodeProfile adapter_profile;
+    if (!hooks.profiler().find(adapter_graph, 11U, adapter_profile) ||
+        adapter_profile.calls != 1U ||
+        adapter_profile.failures != 1U ||
+        !hooks.profiler().find(adapter_graph, 12U, adapter_profile) ||
+        adapter_profile.calls != 1U ||
+        adapter_profile.failures != 1U ||
+        !hooks.profiler().find(adapter_graph, adapter_node, adapter_profile) ||
+        adapter_profile.calls != 1U ||
+        adapter_profile.failures != 0U) {
+        return EXIT_FAILURE;
+    }
+
     return EXIT_SUCCESS;
 }
