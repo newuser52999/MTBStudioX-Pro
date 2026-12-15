@@ -13,7 +13,7 @@ using namespace mtb::blueprint;
 
 int main()
 {
-    BlueprintProfiler profiler(0.5, 2U);
+    BlueprintProfiler profiler(0.5, 8U);
 
     // Reject invalid identifiers and timings without creating profiles.
     if (profiler.record(0U, 1U, 1.0) ||
@@ -94,8 +94,11 @@ int main()
     }
 
     // Capacity is bounded and rejected new profiles are counted.
-    if (profiler.record(3U, 30U, 1.0) ||
-        profiler.dropped_samples() != 1U) {
+    BlueprintProfiler limited(0.5, 2U);
+    if (!limited.record(3U, 30U, 1.0) ||
+        !limited.record(3U, 31U, 1.0) ||
+        limited.record(3U, 32U, 1.0) ||
+        limited.dropped_samples() != 1U) {
         return 8;
     }
 
