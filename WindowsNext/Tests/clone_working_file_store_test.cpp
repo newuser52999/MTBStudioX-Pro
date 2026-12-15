@@ -3,6 +3,7 @@
 #include <chrono>
 #include <filesystem>
 #include <string>
+#include <array>
 
 using namespace mtb::clone;
 int main() {
@@ -19,6 +20,21 @@ int main() {
     if (store.write("short.bin", bytes, 4U) != StageFileError::SizeMismatch) return 5;
     const auto target = layout.working_data() / "nested/data.bin";
     if (!std::filesystem::exists(target) || std::filesystem::file_size(target, ec) != 3U || ec) return 6;
+    const std::array<std::byte, 2> first{{std::byte{'a'}, std::byte{'b'}}};
+    const std::array<std::byte, 3> second{{std::byte{'c'}, std::byte{'d'}, std::byte{'e'}}};
+    const auto streamed = store.write_stream("nested/stream.bin", 5U,
+        [&](const auto& sink) {
+            return sink(first) && sink(second);
+        });
+    if (streamed != StageFileError::None) return 7;
+    const auto stream_path = layout.working_data() / "nested/stream.bin";
+    if (!std::filesystem::is_regular_file(stream_path) ||
+        std::filesystem::file_size(stream_path, ec) != 5U || ec) return 8;
+    if (store.write_stream("nested/stream.bin", 5U,
+        [&](const auto& sink) { return sink(first); }) != StageFileError::DestinationExists) return 9;
+    if (store.write_stream("nested/incomplete.bin", 5U,
+        [&](const auto& sink) { return sink(first); }) != StageFileError::SizeMismatch) return 10;
+    if (std::filesystem::exists(layout.working_data() / "nested/incomplete.bin")) return 11;
     std::filesystem::remove_all(root, ec);
     return ec ? 7 : 0;
 }
