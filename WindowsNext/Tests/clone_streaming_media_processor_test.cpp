@@ -120,5 +120,31 @@ int main() {
         {MediaProcessorKind::Audio, "audio/short.wav"}, 2U, 0U, 2U};
     if (short_input.process(missing_bytes, empty_reader, discard) !=
         StreamingMediaError::Incomplete) return 14;
+
+    // A failed transform must not poison later requests on the same processor.
+    StreamingMediaProcessor reusable(16U, 32U);
+    if (!reusable.register_provider(MediaProcessorKind::Video,
+        [](const StreamingMediaRequest& req, const MediaChunkReadFn& read,
+           const MediaChunkWriteFn& write) {
+            if (req.media.relative_path == "video/fail.mp4") return false;
+            std::array<std::byte, 8> data{};
+            std::size_t count = 0U;
+            if (!read(data, count) || count != 3U) return false;
+            return write(std::span<const std::byte>(data.data(), count));
+        })) return 15;
+    const std::array<std::byte, 3> retry_input{{std::byte{'o'},std::byte{'k'},std::byte{'!'}}};
+    std::size_t retry_offset = 0U;
+    const auto retry_reader = [&](std::span<std::byte> target, std::size_t& count) {
+        count = std::min(target.size(), retry_input.size() - retry_offset);
+        if (count) std::memcpy(target.data(), retry_input.data() + retry_offset, count);
+        retry_offset += count;
+        return true;
+    };
+    const auto retry_writer = [](std::span<const std::byte>) { return true; };
+    StreamingMediaRequest failed_request{{MediaProcessorKind::Video,"video/fail.mp4"},0U,0U,4U};
+    if (reusable.process(failed_request, retry_reader, retry_writer) != StreamingMediaError::ProviderFailed) return 16;
+    retry_offset = 0U;
+    StreamingMediaRequest valid_request{{MediaProcessorKind::Video,"video/retry.mp4"},3U,3U,4U};
+    if (reusable.process(valid_request, retry_reader, retry_writer) != StreamingMediaError::None) return 17;
     return 0;
 }
