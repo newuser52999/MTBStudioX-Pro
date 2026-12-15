@@ -3,6 +3,7 @@
 #include "hybrid_project_session.hpp"
 #include <array>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -61,7 +62,6 @@ public:
   const auto size=std::filesystem::file_size(source,ec);
   if(ec||size==0U||size>maximum_bytes)return false;
   std::string hash;if(!hash_file(source,hash,maximum_bytes))return false;
-  const auto project_root=layout.working_data().parent_path().parent_path().parent_path();
   const auto relative_project=(std::filesystem::path("CloneMode")/"SourceData"/rel).generic_string();
   if(relative_project.size()>512U)return false;
   std::uint64_t next=1U;
