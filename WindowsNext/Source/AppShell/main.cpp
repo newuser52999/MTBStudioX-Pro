@@ -778,13 +778,12 @@ static LRESULT CALLBACK timeline_canvas_proc_impl(HWND w,UINT m,WPARAM a,LPARAM 
     if(cached!=clone_timeline_waveforms.end()&&!cached->second.empty()){
      HPEN wave=CreatePen(PS_SOLID,1,RGB(225,245,230));HGDIOBJ previous=SelectObject(dc,wave);
      const double mid=(box.top+box.bottom)/2.0,scale=(box.bottom-box.top)*0.44;
-     for(const auto& peak:cached->second){
-      const auto left=clone_timeline_viewport.time_to_pixel(peak.timeline_start_ms);
-      const auto right=clone_timeline_viewport.time_to_pixel(peak.timeline_end_ms);
-      if(!left||!right||*right<box.left||*left>box.right)continue;
-      const int x=static_cast<int>((std::max)(double(box.left),(std::min)(double(box.right),(*left+*right)*0.5)));
-      MoveToEx(dc,x,static_cast<int>(mid-peak.maximum*scale),nullptr);
-      LineTo(dc,x,static_cast<int>(mid-peak.minimum*scale));
+     for(std::size_t i=0;i<cached->second.size();++i){
+      const auto& peak=cached->second[i];
+      const int x=box.left+static_cast<int>((static_cast<std::uint64_t>(i)*static_cast<std::uint64_t>(box.right-box.left))/cached->second.size());
+      if(x<box.left||x>box.right)continue;
+      MoveToEx(dc,x,static_cast<int>(mid-peak.peak.maximum*scale),nullptr);
+      LineTo(dc,x,static_cast<int>(mid-peak.peak.minimum*scale));
      }
      SelectObject(dc,previous);DeleteObject(wave);
     }
@@ -846,15 +845,15 @@ static LRESULT CALLBACK timeline_canvas_proc_impl(HWND w,UINT m,WPARAM a,LPARAM 
  if(m==WM_LBUTTONUP&&GetCapture()==w){
   clone_timeline_drag.cancel();
   clone_timeline_history.record(clone_timeline_drag_before,hybrid_project_session.media_timeline().clips());
-  clone_timeline_drag_before.clear();ReleaseCapture();refresh_timeline(GetParent(w));InvalidateRect(w,nullptr,FALSE);return 0;
+  clone_timeline_drag_before.clear();clone_timeline_waveforms.clear();ReleaseCapture();refresh_timeline(GetParent(w));InvalidateRect(w,nullptr,FALSE);return 0;
  }
  if(m==WM_KEYDOWN&&(a=='Z'||a=='Y')&&(GetKeyState(VK_CONTROL)&0x8000)){
   const bool changed=a=='Z'?clone_timeline_history.undo(hybrid_project_session.media_timeline(),hybrid_project_session.assets()):clone_timeline_history.redo(hybrid_project_session.media_timeline(),hybrid_project_session.assets());
-  if(changed){refresh_timeline(GetParent(w));InvalidateRect(w,nullptr,FALSE);}return 0;
+  if(changed){clone_timeline_waveforms.clear();refresh_timeline(GetParent(w));InvalidateRect(w,nullptr,FALSE);}return 0;
  }
  if(m==WM_CAPTURECHANGED){
   if(clone_timeline_drag.active())clone_timeline_history.record(clone_timeline_drag_before,hybrid_project_session.media_timeline().clips());
-  clone_timeline_drag_before.clear();clone_timeline_drag.cancel();return 0;
+  clone_timeline_drag_before.clear();clone_timeline_waveforms.clear();clone_timeline_drag.cancel();return 0;
  }
  return DefWindowProcW(w,m,a,b);
 }
@@ -2523,7 +2522,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  if(m==WM_COMMAND&&HIWORD(a)==BN_CLICKED&&(LOWORD(a)==264||LOWORD(a)==265)){
   const bool changed=LOWORD(a)==264?clone_timeline_history.undo(hybrid_project_session.media_timeline(),hybrid_project_session.assets()):clone_timeline_history.redo(hybrid_project_session.media_timeline(),hybrid_project_session.assets());
-  if(changed){refresh_timeline(w);update_timeline_media();InvalidateRect(timeline_canvas,nullptr,FALSE);}
+  if(changed){clone_timeline_waveforms.clear();refresh_timeline(w);update_timeline_media();InvalidateRect(timeline_canvas,nullptr,FALSE);}
   SetDlgItemTextW(w,255,changed?(LOWORD(a)==264?L"Timeline edit undone. Save the project to keep it.":L"Timeline edit redone. Save the project to keep it."):L"No timeline edit available in that history direction.");
   return 0;
  }
