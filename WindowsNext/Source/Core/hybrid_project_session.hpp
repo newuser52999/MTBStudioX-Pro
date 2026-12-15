@@ -13,6 +13,7 @@
 #include "video_scene_list.hpp"
 #include "video_source_asset_resolver.hpp"
 #include "video_scene_asset_binding.hpp"
+#include "video_scene_timeline_editor.hpp"
 #include "media_timeline_playback.hpp"
 #include "media_timeline_video_sync.hpp"
 #include "media_timeline_subtitle_sync.hpp"
@@ -69,6 +70,12 @@ public:
  AssetBrowserPage search_assets(const AssetBrowserQuery& query)const{return asset_browser_.search(assets_,query);}
  mtb::media::VideoSceneList& video_scenes(){return video_scenes_;}
  const mtb::media::VideoSceneList& video_scenes()const{return video_scenes_;}
+ std::unique_ptr<mtb::media::VideoSceneTimelineEditor>
+ make_video_scene_timeline_editor(){
+  if(!open_)return {};
+  return std::unique_ptr<mtb::media::VideoSceneTimelineEditor>(
+      new mtb::media::VideoSceneTimelineEditor(video_scenes_));
+ }
  mtb::media::VideoSourceResolution resolve_video_source(
      const std::filesystem::path& project_root,std::uint64_t asset_id)const {
   if(!open_)return {};
