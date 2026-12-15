@@ -731,6 +731,7 @@ struct AppMediaSource final:mtb::app::WindowsTimelineMediaSource {
 };
 static AppMediaSource app_media_source;
 static mtb::app::TimelineViewport timeline_viewport(&app_media_source);
+static void refresh_timeline(HWND w);
 static HWND timeline_canvas=nullptr;
 static mtb::sim_make::MediaTimelineViewport clone_timeline_viewport;
 static mtb::sim_make::MediaTimelineDragController clone_timeline_drag;
