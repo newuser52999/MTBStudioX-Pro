@@ -846,6 +846,12 @@ if(BUILD_TESTING AND NOT TARGET clone_filesystem_source_reader_test)
  add_test(NAME clone_filesystem_source_reader_test COMMAND clone_filesystem_source_reader_test)
 endif()
 
+if(BUILD_TESTING AND NOT TARGET clone_source_scanner_test)
+ add_executable(clone_source_scanner_test Tests/clone_source_scanner_test.cpp)
+ target_compile_features(clone_source_scanner_test PRIVATE cxx_std_20)
+ add_test(NAME clone_source_scanner_test COMMAND clone_source_scanner_test)
+endif()
+
 # Blueprint Studio shared Core debugger/profiler regression coverage.
 
 if(NOT TARGET blueprint_profiler_tests)
