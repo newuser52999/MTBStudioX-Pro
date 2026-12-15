@@ -1,4 +1,5 @@
 #include "../Source/Core/video_scene_change_detector.hpp"
+#include "../Source/Core/video_scene_analysis_pipeline.hpp"
 
 #include <cstdint>
 
@@ -73,6 +74,30 @@ int main()
     invalid.histogram_bins_per_channel = 33;
     VideoSceneChangeDetector rejected(invalid);
     if (rejected.add_frame(0, dark) || rejected.finish().complete) return 10;
+
+    VideoFrameExtractionOptions extraction;
+    extraction.duration_ms = 2000;
+    extraction.interval_ms = 1000;
+    extraction.max_frames = 4;
+    extraction.max_frame_bytes = 1024;
+    extraction.max_total_bytes = 4096;
+    std::uint64_t thumbnail_count = 0;
+    const auto pipeline = analyze_video_scenes(
+        extraction, options,
+        [&dark, &bright](std::uint64_t time, mtb::RgbaImage& frame) {
+            frame = time == 0 ? dark : bright;
+            return true;
+        },
+        [&thumbnail_count](std::uint64_t, const mtb::RgbaImage&) {
+            ++thumbnail_count;
+            return true;
+        });
+    if (!pipeline.extraction.complete ||
+        !pipeline.analysis.complete ||
+        pipeline.extraction.frames_emitted != 2 ||
+        pipeline.analysis.boundaries.size() != 1 ||
+        pipeline.analysis.boundaries[0].timestamp_ms != 1000 ||
+        thumbnail_count != 2) return 11;
 
     return 0;
 }
