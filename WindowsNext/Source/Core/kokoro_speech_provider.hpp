@@ -1,6 +1,7 @@
 #pragma once
 #include "speech_generation_service.hpp"
 #include "kokoro_provider_contract.hpp"
+#include "kokoro_worker_process.hpp"
 #include <functional>
 #include <utility>
 
@@ -11,6 +12,14 @@ public:
  using Worker = std::function<bool(const KokoroSynthesisRequest&, std::vector<std::uint8_t>&)>;
  explicit KokoroSpeechProvider(Worker worker, bool enabled=false)
   : worker_(std::move(worker)), enabled_(enabled) {}
+ explicit KokoroSpeechProvider(const KokoroWorkerProcess& process, bool enabled=false)
+  : worker_([&process](const KokoroSynthesisRequest& request,
+                       std::vector<std::uint8_t>& output) {
+      const auto result = process.synthesize(request);
+      if (!result) return false;
+      output = result.wav_bytes;
+      return true;
+    }), enabled_(enabled) {}
  SpeechProviderKind kind() const override { return SpeechProviderKind::Local; }
  bool available() const override { return enabled_ && static_cast<bool>(worker_); }
  bool synthesize(const SpeechRequest& request, std::vector<std::uint8_t>& output) override {
