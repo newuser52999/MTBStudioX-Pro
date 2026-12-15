@@ -51,6 +51,7 @@
 #include "../Core/utf8_text_file.hpp"
 #include <sstream>
 #include "../Core/asset_decode_queue.hpp"
+#include <set>
 #include <stdexcept>
 #include <locale>
 #include "../Core/fighting_dynamic_hitboxes.hpp"
@@ -512,6 +513,32 @@ static std::filesystem::path config_path(){
  PWSTR raw=nullptr;
  if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&raw)))return {};
  std::filesystem::path p(raw);CoTaskMemFree(raw);return p/L"MTBStudioX"/L"WindowsNext"/L"settings.txt";
+}
+// Compiled Blueprints are the project's own native code, so playing a project
+// that has some asks first. The answer covers exactly these files in exactly
+// this project folder; opening a project never asks and never loads anything.
+static std::function<bool(const std::string&)> compiled_blueprint_permission(HWND w){
+ namespace trust=mtb::app::native_trust;
+ if(active_project_file.empty())return {};
+ static trust::Store store([]()->std::filesystem::path{
+  wchar_t* raw=nullptr;std::filesystem::path folder;
+  if(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&raw)))folder=std::filesystem::path(raw)/L"MTBStudioX Pro"/L"approved compiled Blueprints.txt";
+  CoTaskMemFree(raw);return folder;}());
+ static std::set<std::string> declined;   // not asked again until the app restarts
+ const auto project=active_project_file.parent_path();
+ const auto found=mtb::app::blueprint_runtime::compiled_digests(project);
+ if(found.empty())return {};
+ std::vector<std::string> ask;
+ for(const auto& d:found)if(!store.approved(project,d)&&!declined.count(d+mtb::path_utf8(project)))ask.push_back(d);
+ if(!ask.empty()&&!window_self_test_active){
+  const auto text=L"This project contains "+std::to_wstring(ask.size())+(ask.size()==1?L" compiled Blueprint":L" compiled Blueprints")+
+   L" that you have not approved on this PC.\n\n"+project.wstring()+
+   L"\n\nCompiled Blueprints are programs. They can do anything on this PC that you can. Choose Yes only if you built them or trust whoever did."
+   L"\n\nUse them? If you choose No, the stage still plays, with the same Blueprints run by the app itself.";
+  if(MessageBoxW(w,text.c_str(),L"Compiled Blueprints",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)==IDYES)(void)store.approve(project,ask);
+  else for(const auto& d:ask)declined.insert(d+mtb::path_utf8(project));
+ }
+ return [project](const std::string& digest){return store.approved(project,digest);};
 }
 // The panel manager: which of the window's panels are shown. Each panel is a
 // band of the window for now; hiding one closes its gap.
@@ -2175,7 +2202,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   if(!mtb::app::stage_play_window::open(GetModuleHandleW(nullptr),own?&objects:nullptr,
       own?&hybrid_project_session.stage_checkpoints():nullptr,
       own&&!active_project_file.empty()?active_project_file.parent_path():std::filesystem::path{},
-      mtb::app::blueprint_play::read_movie(hybrid_project_session)))
+      mtb::app::blueprint_play::read_movie(hybrid_project_session),own?compiled_blueprint_permission(w):nullptr))
    MessageBoxW(w,own?L"This stage could not be played. It needs ground to stand on and a start point."
                    :L"The test level could not be opened.",L"Stage",MB_OK|MB_ICONWARNING);
   return 0;

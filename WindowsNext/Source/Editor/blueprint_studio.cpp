@@ -5,8 +5,11 @@
 #include "../AppShell/blueprint_cpp_generator.hpp"
 #include "../AppShell/blueprint_play.hpp"
 #include "blueprint_files.hpp"
+#include "native_build.hpp"
 #include <QComboBox>
 #include <QContextMenuEvent>
+#include <QElapsedTimer>
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
@@ -358,7 +361,7 @@ class BlueprintWorkspace final : public Workspace {
  // Open graphs. Each tab keeps its undo history while another is shown.
  struct Session{std::vector<Snapshot> history;std::size_t at=0;};
  std::map<QString,Session> sessions_;
- QTabBar* tabs_;QPlainTextEdit* cpp_;QPushButton* save_cpp_;
+ QTabBar* tabs_;QPlainTextEdit* cpp_;QPushButton* save_cpp_;QPushButton* build_cpp_;QLabel* build_state_;NativeBuilder builder_;
  QLineEdit* search_;QPushButton *undo_,*redo_;
  BlueprintCanvas* canvas_;QComboBox* graphs_;QListWidget* palette_;QLabel* state_;
  QPlainTextEdit* output_;QListWidget* trace_;QTableWidget* profile_;
@@ -408,7 +411,11 @@ public:
   cpp_->setPlaceholderText(tr("The C++ for this graph. It does exactly what Run does, or the reason it cannot is shown here."));
   auto* cpp_row=new QHBoxLayout;auto* make_cpp=new QPushButton(tr("Generate C++"));save_cpp_=new QPushButton(tr("Save to project"));save_cpp_->setEnabled(false);
   cpp_row->addWidget(make_cpp);cpp_row->addWidget(save_cpp_);cpp_row->addStretch();
-  cpp_box->addLayout(cpp_row);cpp_box->addWidget(cpp_);
+  build_cpp_=new QPushButton(tr("Build for play"));build_cpp_->setToolTip(tr("Compile this graph with Visual Studio's C++ tools. The app asks before it uses the result."));
+  build_state_=new QLabel;build_state_->setWordWrap(true);
+  cpp_box->addLayout(cpp_row);cpp_box->addWidget(build_cpp_);cpp_box->addWidget(build_state_);
+  connect(build_cpp_,&QPushButton::clicked,this,[this]{build_native();});
+cpp_box->addWidget(cpp_);
   tabs->addTab(cpp_page,tr("C++"));
   connect(make_cpp,&QPushButton::clicked,this,[this]{generate_cpp();});
   connect(save_cpp_,&QPushButton::clicked,this,[this]{
@@ -536,7 +543,32 @@ private:
   for(const auto& node:graph_.nodes)if(const auto v=layout_.values.find(node.id);v!=layout_.values.end())values[node.id]=std::int64_t(v->second);
   return values;
  }
- void clear_cpp(){cpp_->clear();save_cpp_->setEnabled(false);}
+ void clear_cpp(){cpp_->clear();save_cpp_->setEnabled(false);if(!builder_.busy())build_state_->clear();}
+ // Compiles the graph into <project>/Blueprints/Native/. Nothing is loaded here:
+ // the editor always interprets, and the native app asks before using it.
+ bool build_native(){
+  if(builder_.busy()||!generate_cpp()||!save()||graph_folder_.isEmpty())return false;
+  QFile header(QStringLiteral(":/editor/blueprint_native.hpp"));
+  const QDir native(QDir(graph_folder_).filePath(QStringLiteral("Native")));
+  if(!header.open(QIODevice::ReadOnly)||!native.mkpath(QStringLiteral("."))){build_state_->setText(tr("Not built: the project folder could not be written."));return false;}
+  const auto project=to_path(QFileInfo(graph_folder_).path());
+  const QString library=from_path(app::blueprint_runtime::library_path(project,name_.toStdString(),app::blueprint_runtime::graph_key(graph_,node_values())));
+  const QString prefix=QString::fromStdString(app::blueprint_runtime::class_name(name_.toStdString()))+QStringLiteral(".");
+  build_cpp_->setEnabled(false);build_state_->setText(tr("Compiling %1...").arg(name_));
+  builder_.build(cpp_->toPlainText().toUtf8(),header.readAll(),library,[this,library,prefix,graph=name_](const QString& error,const QString& output){
+   build_cpp_->setEnabled(true);
+   if(!error.isEmpty()){
+    build_state_->setText(tr("%1 was not built: %2. Play uses the graph itself.").arg(graph,error));
+    if(!output.trimmed().isEmpty())output_->appendPlainText(output.trimmed());
+    return;
+   }
+   // Libraries of earlier versions of this graph are never used again.
+   const QFileInfo made(library);QDir dir=made.dir();
+   for(const auto& old:dir.entryList({prefix+QStringLiteral("*")+QString::fromLatin1(app::native_blueprint::library_suffix)},QDir::Files))if(old!=made.fileName())dir.remove(old);
+   build_state_->setText(tr("%1 is compiled (%2 KB). The app asks before it uses it. After an edit, build again; until then Play uses the graph itself.").arg(graph).arg(made.size()/1024));
+  });
+  return true;
+ }
  bool generate_cpp(){
   if(!loaded())return false;
   const auto r=app::blueprint_cpp::generate(graph_,node_values(),name_.toStdString());
@@ -833,6 +865,23 @@ bool BlueprintWorkspace::self_test(QString& log)
  // C++ for the graph, saved with the header it includes.
  const QString cpp=save_cpp();
  const bool generated=QFileInfo(cpp).size()>400&&QFileInfo::exists(QFileInfo(cpp).dir().filePath(QStringLiteral("blueprint_native.hpp")));
+ // Compile it with this PC's own tools and run the result as the app would,
+ // once approved. Skipped, and said so, where there are no C++ tools.
+ QString native=QStringLiteral("skipped (no C++ tools)");bool native_ok=true;
+ if(!NativeBuilder::tools().isEmpty()){
+  QElapsedTimer t;t.start();
+  native_ok=build_native();
+  while(builder_.busy()&&t.elapsed()<200000)QCoreApplication::processEvents(QEventLoop::AllEvents,50);
+  const auto project=to_path(doc_->folder());
+  const auto digests=app::blueprint_runtime::compiled_digests(project);
+  app::blueprint_runtime::ProjectBlueprints refused,approved;
+  refused.start(project,{{},{},[](const std::string&){return false;}});
+  approved.start(project,{{},{},[&](const std::string& d){return !digests.empty()&&d==digests.front();}});
+  native_ok=native_ok&&digests.size()==1&&refused.compiled_count()==0&&approved.compiled_count()==1&&
+   refused.output()==approved.output()&&!approved.output().empty()&&approved.output().back()=="SelfTest: 5";
+  native=QStringLiteral("%1 in %2 ms").arg(native_ok?"ok":"FAILED").arg(t.elapsed());
+  if(!native_ok)log+=build_state_->text()+"\n"+output_->toPlainText()+"\n";
+ }
  QFile::remove(graph_path(QStringLiteral("SelfTest Two")));QFile::remove(graph_path(QStringLiteral("SelfTest Two"))+QStringLiteral(".values"));QFile::remove(graph_path(QStringLiteral("SelfTest Two"))+QStringLiteral(".layout.json"));
  {const QSignalBlocker block(graphs_);graphs_->removeItem(graphs_->findText(QStringLiteral("SelfTest Two")));}
  save();
@@ -840,8 +889,8 @@ bool BlueprintWorkspace::self_test(QString& log)
  const bool drawn=!canvas_->grab().isNull();
  log+=QStringLiteral("Blueprint: wire %1, run prints 5 %2, breakpoint holds %3, step node %4, trace/profiler %5, missing input refused %6, save/reopen %7, undo/redo/duplicate %8, search/CSV %9")
   .arg(wired?"ok":"FAILED",ran?"ok":"FAILED",held?"ok":"FAILED",stepped?"ok":"FAILED",profiled?"ok":"FAILED",refused?"ok":"FAILED",(saved_ok&&reopened)?"ok":"FAILED",(duplicated&&undone&&redone)?"ok":"FAILED",tools?"ok":"FAILED");
- log+=QStringLiteral(", native runtime prints the same %1, tabs %2, Movie node %3, Game node without a stage %4, C++ saved %5\n").arg(same?"ok":"FAILED",tabbed?"ok":"FAILED",movie?"ok":"FAILED",explained?"ok":"FAILED",generated?"ok":"FAILED");
- return wired&&ran&&held&&stepped&&profiled&&refused&&saved_ok&&reopened&&duplicated&&undone&&redone&&tools&&same&&tabbed&&explained&&generated&&drawn;
+ log+=QStringLiteral(", native runtime prints the same %1, tabs %2, Movie node %3, Game node without a stage %4, C++ saved %5, compiled and loaded %6\n").arg(same?"ok":"FAILED",tabbed?"ok":"FAILED",movie?"ok":"FAILED",explained?"ok":"FAILED",generated?"ok":"FAILED",native);
+ return wired&&ran&&held&&stepped&&profiled&&refused&&saved_ok&&reopened&&duplicated&&undone&&redone&&tools&&same&&tabbed&&explained&&generated&&native_ok&&drawn;
 }
 
 Workspace* create_blueprint_workspace(EditorDocument* doc,QWidget* parent){return new BlueprintWorkspace(doc,parent);}

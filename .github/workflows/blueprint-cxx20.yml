@@ -54,9 +54,15 @@ jobs:
         run: |
           flags="-std=c++20 -O1 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -pthread"
           g++ $flags WindowsNext/Tests/native_blueprint_generate.cpp -o native_blueprint_generate
-          ./native_blueprint_generate native_blueprint_generated.inc
+          ./native_blueprint_generate native_blueprint_generated.inc sample
           g++ $flags -I WindowsNext/Source/AppShell -I . WindowsNext/Tests/native_blueprint_parity_test.cpp -o native_blueprint_parity_test
           ./native_blueprint_parity_test
+      - name: Compiled graph as a library (with sanitizers)
+        if: always()
+        run: |
+          g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Werror -shared -fPIC -DMTB_BLUEPRINT_LIBRARY -I WindowsNext/Source/AppShell sample/sample.cpp -o sample.so
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -fsanitize=address,undefined -fno-sanitize-recover=all WindowsNext/Tests/native_blueprint_library_test.cpp -o native_blueprint_library_test
+          ./native_blueprint_library_test ./sample.so sample
       - name: Executor regression under ThreadSanitizer
         if: always()
         run: |

@@ -12,6 +12,8 @@
 #include <chrono>
 #include <cmath>
 #include <cwchar>
+#include <functional>
+#include <string>
 
 namespace mtb::app::stage_play_window {
 using mtb::stage::ObjectKind;
@@ -321,7 +323,8 @@ inline LRESULT CALLBACK procedure(HWND window,UINT message,WPARAM a,LPARAM b){
 // The project's Blueprints (project_folder/Blueprints) run with its own stage only.
 inline bool open(HINSTANCE instance,const mtb::stage::InteractiveStage* objects=nullptr,
                  const mtb::stage::StageCheckpointSystem* checkpoints=nullptr,
-                 const std::filesystem::path& project_folder={},const blueprint_native::MovieInfo& movie={}){
+                 const std::filesystem::path& project_folder={},const blueprint_native::MovieInfo& movie={},
+                 std::function<bool(const std::string&)> allow_native={}){
     if(window_handle){ShowWindow(window_handle,SW_RESTORE);SetForegroundWindow(window_handle);return true;}
     static bool registered=false;
     if(!registered){
@@ -347,7 +350,9 @@ inline bool open(HINSTANCE instance,const mtb::stage::InteractiveStage* objects=
     blueprint_driver.reset();
     if(loaded&&!project_folder.empty())blueprints.start(project_folder,{
         [](blueprint_native::GameState& s){s=blueprint_play::read(game);return true;},
-        [movie](blueprint_native::MovieInfo& m){m=movie;return true;}});
+        [movie](blueprint_native::MovieInfo& m){m=movie;return true;},std::move(allow_native)});
+    if(const auto compiled=blueprints.compiled_count())
+        SetWindowTextW(window_handle,(L"MTB Stage Play - "+std::to_wstring(compiled)+(compiled==1?L" compiled Blueprint":L" compiled Blueprints")).c_str());
     ShowWindow(window_handle,SW_SHOW);
     return true;
 }

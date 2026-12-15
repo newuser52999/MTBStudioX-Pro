@@ -28,17 +28,7 @@ struct Result {
  [[nodiscard]] bool ok()const{return problem.empty();}
 };
 
-// A C++ identifier from any graph name; different names give different ones.
-inline std::string identifier(std::string_view name){
- static constexpr char hex[]="0123456789abcdef";
- std::string out=name.empty()?"Graph_":"Graph";   // no "__", which C++ reserves
- for(const char ch:name){
-  const auto c=static_cast<unsigned char>(ch);
-  if((c>='0'&&c<='9')||(c>='A'&&c<='Z')||(c>='a'&&c<='z'))out+=ch;
-  else{out+='_';out+=hex[c>>4U];out+=hex[c&15U];}
- }
- return out;
-}
+inline std::string identifier(std::string_view name){return blueprint_runtime::class_name(name);}
 
 namespace cpp_detail {
 class Writer {
@@ -220,7 +210,8 @@ public:
    " bool tick()override{return run({"+ticks+"});}\n"
    "private:\n"+members_+functions_+
    " bool dispatch(std::uint64_t node)override{\n  switch(node){\n"+cases_+"  default:return fail(node,\"unknown node\");\n  }\n }\n};\n}\n"
-   "std::unique_ptr<Graph> make_"+c+"(Host& host,Limits limits){return std::make_unique<"+c+">(host,limits);}\n}\n";
+   "std::unique_ptr<Graph> make_"+c+"(Host& host,Limits limits){return std::make_unique<"+c+">(host,limits);}\n}\n"
+   "MTB_BLUEPRINT_LIBRARY_EXPORTS(mtb::blueprint_native::generated::"+c+",\""+blueprint_runtime::graph_key(g_,values_)+"\")\n";
   return std::move(result_);
  }
 };
