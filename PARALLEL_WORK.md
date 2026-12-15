@@ -43,3 +43,10 @@ Codex added `WindowsNext/Source/Core/voice_asset_store.hpp` and focused test sou
 Codex added `WindowsNext/Source/Core/character_voice_assignment.hpp` and `WindowsNext/Tests/character_voice_assignment_test.cpp`. The helper keeps character-to-voice relationships separate from the serialized character geometry model, stores character and voice asset IDs plus pitch/speed/volume settings, and validates both records against the shared AssetCatalog (imported Character and Audio assets, matching engine). It supports reassignment, shared voice assets, removal, and transactional load: malformed, truncated, duplicate or wrong-engine input leaves the existing assignment set unchanged. Float serialization uses max_digits10 to preserve settings accurately.
 
 **Claude handoff required:** register `character_voice_assignment_test` in `WindowsNext/CMakeLists.txt`, run the focused target and Windows x64 smoke build, and report actual results. Claude owns CMake/CI. Codex has not executed the test or changed CMake. Commits: `47457632dd1826af0d80fb733935b819f6437589`, `47ca14cc8e52f38043453743506a8cee0dbde82a`, `4984f2d523d43b7c9c320e84934c955ae4dbc676`.
+
+
+## Dialogue-to-character voice handoff — 2026-12-15
+
+Codex added `WindowsNext/Source/Core/dialogue_voice_binding.hpp` and `WindowsNext/Tests/dialogue_voice_binding_test.cpp`. The resolver looks up a speaker's character asset ID in `CharacterVoiceAssignments`, revalidates both Character and Audio records against the current AssetCatalog and engine, and returns the assigned voice asset ID plus pitch/speed/volume settings. `attach_dialogue_voice` applies the voice ID to an existing `DialogueCue` without changing its text, locale or timing; failed resolution leaves both cue and output binding unchanged.
+
+**Claude handoff required:** register `dialogue_voice_binding_test` in `WindowsNext/CMakeLists.txt`, run the focused test and Windows x64 smoke build. Claude owns CMake/CI. Codex has not run this test or claimed end-to-end speech playback. Commits: `399694fb3610b8522b618c278f2dac3184e9f640`, `da246c58d6861929efe8cf0780f36fee66a1f0d1`.
