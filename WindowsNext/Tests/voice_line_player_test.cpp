@@ -1,4 +1,5 @@
 #include "../Source/Core/voice_line_player.hpp"
+#include "../Source/Core/dialogue_playback_controller.hpp"
 #include <array>
 using namespace mtb::audio;
 int main(){
@@ -43,6 +44,17 @@ int main(){
     owned_output[0]<0.49f||owned_output[0]>0.51f||
     mixer.active_voices()!=0)return 15;
  if(!lifetime.expired())return 16;
+ DialogueTrack track;
+ if(!track.add({1,0,1000,"Preview","en",201}))return 17;
+ auto preview=std::make_shared<VoiceAudioBuffer>();
+ preview->sample_rate=48000;
+ preview->channels=1;
+ preview->samples={0.5f,0.5f};
+ if(preview_dialogue_cue(track,99,catalog,mtb::sim_make::EngineId::Fighting,preview,mixer).valid())return 18;
+ auto preview_handle=preview_dialogue_cue(track,1,catalog,mtb::sim_make::EngineId::Fighting,preview,mixer);
+ preview.reset();
+ if(!preview_handle.valid()||!mixer.mix(owned_output.data(),2,48000,2)||
+    owned_output[0]<0.24f||owned_output[0]>0.26f||mixer.active_voices()!=0)return 19;
  VoiceLinePlayer max_gain(&mixer);
  if(!max_gain.bind(catalog,mtb::sim_make::EngineId::Fighting,201,clip,4.0f)||
     max_gain.speak(2.0f).valid()||!max_gain.speak(1.0f).valid())return 10;
