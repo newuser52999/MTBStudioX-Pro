@@ -1125,8 +1125,8 @@ int MainWindow::run_self_test(const QString& folder){
    auto read=[](const QString& path){QFile f(path);return f.open(QIODevice::ReadOnly)?f.readAll():QByteArray();};
    const QByteArray before_first=read(first);
    // Make the second project's graph clearly different: no nodes.
-   blueprint::GraphDocument small;small.id=1;
-   {std::ostringstream text;(void)blueprint::save_graph_document(text,small);QFile f(second);f.open(QIODevice::WriteOnly|QIODevice::Truncate);f.write(text.str().c_str());}
+   blueprint::GraphDocument empty_graph;empty_graph.id=1;
+   {std::ostringstream text;(void)blueprint::save_graph_document(text,empty_graph);QFile f(second);f.open(QIODevice::WriteOnly|QIODevice::Truncate);f.write(text.str().c_str());}
    for(auto* w:workspaces_)if(w)w->mark_stale();
    select_studio(int(Studio::World));select_studio(int(Studio::Blueprint));QApplication::processEvents();
    auto* canvas=workspaces_[int(Studio::Blueprint)]->findChild<BlueprintCanvas*>();
