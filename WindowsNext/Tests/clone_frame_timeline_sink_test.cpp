@@ -1,6 +1,7 @@
 #include "../Source/Core/clone_frame_timeline_sink.hpp"
 #include <filesystem>
 #include <fstream>
+#include <limits>
 using namespace mtb::clone;
 int main(){
  const auto root=std::filesystem::temp_directory_path()/"mtb_clone_timeline_sink_test";
@@ -13,6 +14,7 @@ int main(){
  if(!sink.open({7U,42U,0U}))return 4;
  if(!sink.present(7U,0U)||got!=0U)return 5;
  if(!sink.seek(7U,1000U)||got!=2U)return 6;
+ if(!sink.seek(7U,(std::numeric_limits<std::uint64_t>::max)())||got!=2U)return 10;
  sink.close(7U);if(sink.present(7U,0U))return 7;
  if(sink.register_sequence(0U,"bad",2U,3U))return 8;
  std::filesystem::remove_all(root,ec);return ec?9:0;
