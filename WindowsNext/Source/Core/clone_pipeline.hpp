@@ -1,6 +1,7 @@
 #pragma once
 #include "clone_output_publisher.hpp"
 #include "clone_filesystem_source_reader.hpp"
+#include "clone_media_processor_registry.hpp"
 #include "clone_source_scanner.hpp"
 #include "clone_processing_router.hpp"
 #include "clone_staging_budget.hpp"
@@ -45,7 +46,8 @@ public:
     [[nodiscard]] PipelineResult run(
         const std::vector<ImportCandidate>& candidates,
         const CloneSourceReadFn& read_source,
-        const ImportPolicy& import_policy = {}) const
+        const ImportPolicy& import_policy = {},
+        const CloneMediaProcessorRegistry* media_processors = nullptr) const
     {
         PipelineResult result;
         const ImportPlan plan = CloneSourceImporter::plan(candidates, import_policy);
@@ -105,8 +107,23 @@ public:
                 return result;
             }
 
-            const auto component = component_for(
-                CloneSourceImporter::classify(candidate.relative_path));
+            const auto file_kind = CloneSourceImporter::classify(candidate.relative_path);
+            if (CloneMediaProcessorRegistry::requires_provider(file_kind)) {
+                if (media_processors == nullptr) {
+                    result.error = PipelineError::ProcessingRejected;
+                    return result;
+                }
+                const MediaProcessRequest media_request{
+                    CloneMediaProcessorRegistry::processor_kind(file_kind),
+                    candidate.relative_path};
+                const auto media_result = media_processors->process(media_request, bytes);
+                if (!media_result) {
+                    result.error = PipelineError::ProcessingRejected;
+                    return result;
+                }
+                bytes = media_result.output;
+            }
+            const auto component = component_for(file_kind);
             ProcessingTaskRequest request;
             request.component = component;
             request.relative_path = candidate.relative_path;
@@ -164,7 +181,8 @@ public:
     // authorization boundary; scanning and reading enforce the same import policy.
     [[nodiscard]] PipelineResult run_from_directory(
         const std::filesystem::path& source_root,
-        const ImportPolicy& import_policy = {}) const
+        const ImportPolicy& import_policy = {},
+        const CloneMediaProcessorRegistry* media_processors = nullptr) const
     {
         const auto scan = CloneSourceScanner{}.scan(source_root, import_policy);
         if (!scan) {
@@ -178,7 +196,7 @@ public:
             [&reader](const ImportCandidate& candidate,
                       std::vector<std::byte>& bytes) {
                 return reader(candidate, bytes);
-            }, import_policy);
+            }, import_policy, media_processors);
     }
 
 private:
