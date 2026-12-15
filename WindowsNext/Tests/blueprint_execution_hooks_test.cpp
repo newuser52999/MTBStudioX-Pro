@@ -45,6 +45,9 @@ int main()
         return EXIT_FAILURE;
     }
 
+    if (!hooks.debugger().remove_breakpoint(graph, node)) {
+        return EXIT_FAILURE;
+    }
     hooks.resume(graph);
     if (hooks.before_node(graph, node)) {
         return EXIT_FAILURE;
