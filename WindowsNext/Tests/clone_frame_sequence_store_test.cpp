@@ -1,5 +1,6 @@
 #include "../Source/Core/clone_frame_sequence_store.hpp"
 #include <filesystem>
+#include <fstream>
 using namespace mtb::clone;
 int main(){
  const auto root=std::filesystem::temp_directory_path()/"mtb_clone_frame_store_test";
@@ -19,5 +20,20 @@ int main(){
  auto invalid=frames;invalid[1].frame_index=7U;
  if(CloneFrameSequenceStore::write(layout,"sequence_b",2U,invalid).error!=FrameStoreError::InvalidInput)return 5;
  if(CloneFrameSequenceStore::write(layout,"../escape",2U,frames).error!=FrameStoreError::InvalidInput)return 6;
+ // Resume only accepts a byte-identical contiguous prefix from the staged extraction.
+ const auto interrupted=layout.working_data()/"sequence_resume.staging";
+ std::filesystem::create_directories(interrupted,ec);if(ec)return 8;
+ {std::ofstream f(interrupted/"frame_00000000.jpg",std::ios::binary);
+  const auto& b=frames[0].jpeg_bytes;f.write(reinterpret_cast<const char*>(b.data()),static_cast<std::streamsize>(b.size()));if(!f)return 9;}
+ const auto resumed=CloneFrameSequenceStore::resume(layout,"sequence_resume",2U,frames);
+ if(!resumed||resumed.frame_count!=2U)return 10;
+ if(!std::filesystem::is_regular_file(layout.working_data()/resumed.relative_directory/"frames.txt"))return 11;
+ const auto duplicate_resume=CloneFrameSequenceStore::resume(layout,"sequence_resume",2U,frames);
+ if(duplicate_resume.error!=FrameStoreError::DestinationExists)return 12;
+ const auto mismatch=layout.working_data()/"sequence_mismatch.staging";
+ std::filesystem::create_directories(mismatch,ec);if(ec)return 13;
+ {std::ofstream f(mismatch/"frame_00000000.jpg",std::ios::binary);const char b[]="bad!";f.write(b,4);}
+ if(CloneFrameSequenceStore::resume(layout,"sequence_mismatch",2U,frames).error!=FrameStoreError::InvalidInput)return 14;
+ if(!std::filesystem::is_directory(mismatch))return 15;
  std::filesystem::remove_all(root,ec);return ec?7:0;
 }
