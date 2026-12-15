@@ -5,6 +5,7 @@
 #include "voice_audio_buffer.hpp"
 
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
