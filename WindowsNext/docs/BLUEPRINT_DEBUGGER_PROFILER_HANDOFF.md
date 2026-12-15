@@ -1,0 +1,74 @@
+# Blueprint debugger and profiler — integration handoff
+
+Status: shared Core implementation committed on `codex/windows-integrated`; application/graph-executor wiring and test execution remain pending.
+
+## New implementation files
+
+- `WindowsNext/Source/Core/blueprint_debugger.hpp`
+- `WindowsNext/Source/Core/blueprint_profiler.hpp`
+- `WindowsNext/Tests/blueprint_debugger_profiler_test.cpp`
+
+Both headers are C++17-compatible and header-only. The existing WindowsNext CMake project currently declares C++17; do not assume a C++20 standard change is part of this work.
+
+## Debugger integration contract
+
+Include `blueprint_debugger.hpp` and create one `mtb::blueprint::BlueprintDebugger` owned by the Blueprint execution session.
+
+- Before dispatching a node, call `should_break_before(graph_id, node_id)`. If true, do not execute the node until the UI resumes the session.
+- Call `on_node_started(graph_id, node_id, timestamp_ns, thread_tag)` when execution actually begins.
+- Call `on_node_finished(graph_id, node_id, failed, timestamp_ns, thread_tag)` after execution, including failure paths.
+- For frame/tick-based graphs, call `on_graph_tick_finished(graph_id)`; this is the boundary that completes StepGraph.
+- Bind Run/Pause/Step Node/Step Graph/Stop UI actions to the matching control methods.
+- Read `snapshot()` for the current state and `events()` or `events_for(graph_id)` for the bounded trace history.
+- Breakpoint identity is the graph/node pair. Event history is bounded; `dropped_events` exposes overwritten older events.
+
+The debugger does not itself own or suspend worker threads. The executor must cooperatively stop at the pre-dispatch gate and avoid blocking UI threads.
+
+## Profiler integration contract
+
+Include `blueprint_profiler.hpp` and create one `mtb::blueprint::BlueprintProfiler` per debug/profiling session.
+
+Wrap node execution with:
+
+```cpp
+auto timing = profiler.measure(graph_id, node_id);
+// execute node body here
+```
+
+For an error flag:
+
+```cpp
+bool failed = false;
+{
+    auto timing = profiler.measure(graph_id, node_id, failed);
+    // execute node; set failed = true on failure
+}
+```
+
+Or record a known duration with `record(graph_id, node_id, elapsed_ms, failed)`.
+
+- `snapshot(graph_id)` returns node profiles sorted by descending total time.
+- `summary(graph_id)` returns node count, call/failure totals, total node time and slowest node.
+- `export_csv(stream, graph_id)` exports a profile report.
+- `reset(graph_id)` clears one graph; `reset()` clears all profiles.
+
+Instrumentation should be optional/configurable for release performance. Avoid logging every node execution to the UI thread; take snapshots at a controlled refresh rate.
+
+## Build and verification
+
+A CTest target named `blueprint_debugger_profiler_test` has been registered under `MTB_FULL_TEST_SUITE`. Configure with `-DMTB_FULL_TEST_SUITE=ON`, build that target, then run:
+
+```sh
+ctest --test-dir <build-dir> -R blueprint_debugger_profiler_test --output-on-failure
+```
+
+This repository integration has not yet been built or tested in this environment. Claude owns CMake/Windows GUI wiring. Please record actual compiler and test output before marking it passed.
+
+## Remaining work
+
+1. Connect the execution hooks to the real Blueprint graph executor.
+2. Connect GUI controls, breakpoint gutter/context menu, call stack and variable inspection.
+3. Add graph variable snapshots and safe watch expressions; these require the graph runtime's actual value model.
+4. Add profiler display, per-node heat map, frame/tick aggregation and CSV export action.
+5. Run the focused CTest target and Windows GUI smoke test.
+6. Add interpreter/native-compiled execution parity tests when both runtimes exist.
