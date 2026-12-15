@@ -53,7 +53,9 @@ public:
  void approve_online(bool approved){online_approved_=approved;}
  bool online_approved()const{return online_approved_;}
  SpeechSynthesisResult generate(const SpeechRequest& request)const{
-  if(!valid_request(request))return {};
+  if(!valid_request(request)||
+     (mode_!=SpeechRoutingMode::LocalOnly&&mode_!=SpeechRoutingMode::LocalFirst&&
+      mode_!=SpeechRoutingMode::OnlineApproved))return {};
   if(mode_==SpeechRoutingMode::LocalOnly){
    if(!local_||!local_->available()||local_->kind()!=SpeechProviderKind::Local)return {};
    return run(*local_,request);
