@@ -27,6 +27,7 @@
 #include "../Core/hybrid_engine.hpp"
 #include "../Core/media_timeline_viewport.hpp"
 #include "../Core/media_timeline_drag_controller.hpp"
+#include "../Core/media_timeline_edit_history.hpp"
 #include "../Core/windows_wasapi_backend.hpp"
 #include "../Core/fighting_animation_config.hpp"
 #include "../Core/fighting_roster_config.hpp"
@@ -737,6 +738,8 @@ static mtb::sim_make::MediaTimelineViewport clone_timeline_viewport;
 static double clone_timeline_zoom=100.0;
 static std::uint64_t clone_timeline_scroll_ms=0U;
 static mtb::sim_make::MediaTimelineDragController clone_timeline_drag;
+static mtb::sim_make::MediaTimelineEditHistory clone_timeline_history;
+static std::vector<mtb::sim_make::MediaTimelineClip> clone_timeline_drag_before;
 static LRESULT CALLBACK timeline_canvas_proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_PAINT){
   PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);RECT rc{};GetClientRect(w,&rc);
@@ -796,7 +799,7 @@ static LRESULT CALLBACK timeline_canvas_proc_impl(HWND w,UINT m,WPARAM a,LPARAM 
     const auto list=GetDlgItem(GetParent(w),282);
     if(list){const auto count=SendMessageW(list,LB_GETCOUNT,0,0);for(LRESULT i=0;i<count;++i)if(static_cast<std::uint64_t>(SendMessageW(list,LB_GETITEMDATA,static_cast<WPARAM>(i),0))==clip.id){SendMessageW(list,LB_SETCURSEL,static_cast<WPARAM>(i),0);break;}}
     RECT rc{};GetClientRect(w,&rc);clone_timeline_viewport.configure(double((std::max)(1L,rc.right)),clone_timeline_zoom,clone_timeline_scroll_ms);
-    if(clone_timeline_drag.begin(clone_timeline_viewport,clip,double(x),100U))SetCapture(w);
+    if(clone_timeline_drag.begin(clone_timeline_viewport,clip,double(x),100U)){clone_timeline_drag_before=hybrid_project_session.media_timeline().clips();SetCapture(w);SetFocus(w);}
     InvalidateRect(w,nullptr,FALSE);break;
    }
   }
@@ -810,7 +813,13 @@ static LRESULT CALLBACK timeline_canvas_proc_impl(HWND w,UINT m,WPARAM a,LPARAM 
   return 0;
  }
  if(m==WM_LBUTTONUP&&GetCapture()==w){
-  clone_timeline_drag.cancel();ReleaseCapture();refresh_timeline(GetParent(w));InvalidateRect(w,nullptr,FALSE);return 0;
+  clone_timeline_drag.cancel();
+  clone_timeline_history.record(clone_timeline_drag_before,hybrid_project_session.media_timeline().clips());
+  clone_timeline_drag_before.clear();ReleaseCapture();refresh_timeline(GetParent(w));InvalidateRect(w,nullptr,FALSE);return 0;
+ }
+ if(m==WM_KEYDOWN&&(a=='Z'||a=='Y')&&(GetKeyState(VK_CONTROL)&0x8000)){
+  const bool changed=a=='Z'?clone_timeline_history.undo(hybrid_project_session.media_timeline(),hybrid_project_session.assets()):clone_timeline_history.redo(hybrid_project_session.media_timeline(),hybrid_project_session.assets());
+  if(changed){refresh_timeline(GetParent(w));InvalidateRect(w,nullptr,FALSE);}return 0;
  }
  if(m==WM_CAPTURECHANGED){clone_timeline_drag.cancel();return 0;}
  return DefWindowProcW(w,m,a,b);
@@ -1029,6 +1038,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Zoom +",WS_CHILD|WS_VISIBLE|WS_TABSTOP,103,2680,78,26,w,reinterpret_cast<HMENU>(261),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Scroll <",WS_CHILD|WS_VISIBLE|WS_TABSTOP,186,2680,88,26,w,reinterpret_cast<HMENU>(262),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Scroll >",WS_CHILD|WS_VISIBLE|WS_TABSTOP,279,2680,88,26,w,reinterpret_cast<HMENU>(263),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Undo",WS_CHILD|WS_VISIBLE|WS_TABSTOP,372,2680,78,26,w,reinterpret_cast<HMENU>(264),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Redo",WS_CHILD|WS_VISIBLE|WS_TABSTOP,455,2680,78,26,w,reinterpret_cast<HMENU>(265),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,2405,540,22,w,reinterpret_cast<HMENU>(255),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,2430,540,65,w,reinterpret_cast<HMENU>(256),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Add selected asset to timeline",WS_CHILD|WS_VISIBLE,20,2500,270,24,w,reinterpret_cast<HMENU>(257),nullptr,nullptr);
@@ -2474,6 +2485,12 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   timeline_tick=GetTickCount64();
   refresh_timeline(w);
   update_timeline_media();
+  return 0;
+ }
+ if(m==WM_COMMAND&&HIWORD(a)==BN_CLICKED&&(LOWORD(a)==264||LOWORD(a)==265)){
+  const bool changed=LOWORD(a)==264?clone_timeline_history.undo(hybrid_project_session.media_timeline(),hybrid_project_session.assets()):clone_timeline_history.redo(hybrid_project_session.media_timeline(),hybrid_project_session.assets());
+  if(changed){refresh_timeline(w);update_timeline_media();InvalidateRect(timeline_canvas,nullptr,FALSE);}
+  SetDlgItemTextW(w,255,changed?(LOWORD(a)==264?L"Timeline edit undone. Save the project to keep it.":L"Timeline edit redone. Save the project to keep it."):L"No timeline edit available in that history direction.");
   return 0;
  }
  if(m==WM_COMMAND&&HIWORD(a)==BN_CLICKED&&LOWORD(a)>=260&&LOWORD(a)<=263){
