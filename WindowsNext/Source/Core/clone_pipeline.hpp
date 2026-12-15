@@ -2,6 +2,7 @@
 #include "clone_output_publisher.hpp"
 #include "clone_filesystem_source_reader.hpp"
 #include "clone_media_processor_registry.hpp"
+#include "clone_media_output_budget.hpp"
 #include "clone_source_scanner.hpp"
 #include "clone_processing_router.hpp"
 #include "clone_staging_budget.hpp"
@@ -94,7 +95,9 @@ public:
             return result;
         }
 
-        StagingBudget budget(plan);
+        MediaOutputBudget budget(import_policy.max_file_bytes, import_policy.max_total_bytes);
+        std::vector<std::pair<std::string, std::uint64_t>> staged_outputs;
+        staged_outputs.reserve(plan.files.size());
         CloneWorkingFileStore store(layout_);
         CloneOutputPublisher publisher(layout_);
 
@@ -117,9 +120,7 @@ public:
                     CloneMediaProcessorRegistry::processor_kind(file_kind),
                     candidate.relative_path};
                 const auto media_result = media_processors->process(media_request, bytes);
-                if (!media_result || media_result.output.size() != bytes.size()) {
-                    // Current bounded staging plan is based on imported byte sizes.
-                    // Variable-size transcodes require a separately budgeted output plan.
+                if (!media_result) {
                     result.error = PipelineError::ProcessingRejected;
                     return result;
                 }
@@ -137,9 +138,9 @@ public:
                 return result;
             }
 
-            if (budget.begin(candidate.relative_path) != StageError::None) {
+            const auto output_size = static_cast<std::uint64_t>(bytes.size());
+            if (budget.begin(candidate.relative_path, output_size) != MediaBudgetError::None) {
                 result.error = PipelineError::StagingRejected;
-                result.stage_error = StageError::InvalidEntry;
                 return result;
             }
             const auto sink = [&](std::span<const std::byte> chunk) {
@@ -147,24 +148,23 @@ public:
                     static_cast<std::uint64_t>(bytes.size())) == StageFileError::None;
             };
             const auto write_error = budget.write(bytes, sink);
-            if (write_error != StageError::None ||
-                budget.end() != StageError::None) {
+            if (write_error != MediaBudgetError::None ||
+                budget.end() != MediaBudgetError::None) {
                 result.error = PipelineError::StagingRejected;
-                result.stage_error = write_error != StageError::None
-                    ? write_error : StageError::SizeMismatch;
                 return result;
             }
+            staged_outputs.emplace_back(candidate.relative_path, output_size);
             ++result.staged_files;
         }
 
-        if (budget.finish() != StageError::None ||
+        if (budget.finish() != MediaBudgetError::None ||
             workspace.begin_validation() != WorkspaceError::None) {
             result.error = PipelineError::StagingRejected;
             result.stage_error = StageError::Incomplete;
             return result;
         }
-        for (const auto& file : plan.files) {
-            const auto published = publisher.publish(file.relative_path, file.size_bytes);
+        for (const auto& file : staged_outputs) {
+            const auto published = publisher.publish(file.first, file.second);
             if (published != PublishError::None) {
                 result.error = PipelineError::PublishRejected;
                 return result;
