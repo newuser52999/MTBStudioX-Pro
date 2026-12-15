@@ -124,7 +124,9 @@ public:
           owned_flow_(std::make_unique<BlueprintFlowController>(
               options_.flow_options)),
           owned_hooks_(std::make_unique<BlueprintExecutionHooks>(
-              options_.profiler_options, options_.max_debug_events)),
+              options_.max_debug_events,
+              options_.profiler_options.ema_alpha,
+              options_.profiler_options.max_profiles)),
           context_(*owned_context_),
           registry_(*owned_registry_),
           queue_(*owned_queue_),
