@@ -1,0 +1,25 @@
+#include "../Source/Core/media_timeline_drag_controller.hpp"
+using namespace mtb::sim_make;
+int main(){
+ AssetCatalog assets;MediaTimeline timeline;
+ if(!timeline.add({7,1,0,MediaClipKind::Subtitle,1000,0,4000,"caption"},assets))return 1;
+ MediaTimelineViewport view;if(!view.configure(1000.0,100.0,0U))return 2;
+ MediaTimelineDragController drag;
+ if(!drag.begin(view,*timeline.find(7),250.0,100U))return 3;
+ if(!drag.update(view,350.0,timeline,assets)||timeline.find(7)->start_ms!=2000U)return 4;
+ drag.cancel();if(drag.active())return 5;
+ if(!drag.begin(view,*timeline.find(7),200.0,100U))return 6;
+ if(!drag.update(view,250.0,timeline,assets))return 7;
+ const auto* trimmed=timeline.find(7);
+ if(!trimmed||trimmed->start_ms!=2500U||trimmed->source_in_ms!=500U||trimmed->duration_ms!=3500U)return 8;
+ drag.cancel();
+ if(!drag.begin(view,*timeline.find(7),590.0,100U))return 9;
+ if(!drag.update(view,640.0,timeline,assets))return 10;
+ const auto* right=timeline.find(7);
+ if(!right||right->start_ms!=2500U||right->duration_ms!=4000U)return 11;
+ drag.cancel();
+ if(drag.update(view,700.0,timeline,assets))return 12;
+ if(drag.begin(view,*timeline.find(7),-1.0,100U))return 13;
+ if(drag.begin(view,*timeline.find(7),300.0,0U))return 14;
+ return 0;
+}
