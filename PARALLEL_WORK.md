@@ -194,3 +194,14 @@ Tests cover selection, timeline movement, source trim, duplicate/delete, undo/re
 **Claude handoff required:** register `video_scene_timeline_editor_test` in `WindowsNext/CMakeLists.txt` and run it; build the Windows x64 app. This is the timeline editing model, not the rendered GUI: drag/drop hit-testing, thumbnail-strip rendering, preview surface, autosave debounce and visual undo/redo controls remain to be wired by the AppShell owner. Codex has not compiled or executed this test.
 
 Commits: `af454494a1df201f140d633692276d2981e3f115`, `b3bc5b2f5fd5cd423adc8e182b27c1762efd828f`, `9c4be1a39705e334ec89da575bc9ed0f334cd1d8`, `edd570f53006aee97b3e254641d646f23e8f2a40`, `fff400a61f48064a2c88e2ba62d5e1aec8191c69`, `96f4acfda25bf587ae9abac77237c144c1554f1c`.
+
+
+## Clone Mode timeline layout geometry handoff — 2026-12-15
+
+Codex added `WindowsNext/Source/Core/video_scene_timeline_layout.hpp` and `WindowsNext/Tests/video_scene_timeline_layout_test.cpp`. The layout helper maps source-scene duration and timeline start into viewport rectangles using configurable origin, horizontal scroll, pixels-per-second, row height and gap. It also provides x-to-time and time-to-x conversion and reverse-order rectangle hit testing. Non-finite or out-of-range viewport settings are rejected; hit testing rejects non-finite pointer coordinates.
+
+This is UI-independent geometry for the AppShell renderer, not a rendered GUI. The AppShell owner still needs to draw thumbnail strips, labels, selection outlines and drag handles, route pointer events to `VideoSceneTimelineEditor`, and connect the preview surface.
+
+**Claude handoff required:** register `video_scene_timeline_layout_test` and `video_scene_timeline_editor_test` in `WindowsNext/CMakeLists.txt`; compile and run both plus the Windows x64 app. Codex has not compiled or executed these tests.
+
+Commits: `2faa1d43174a23dbebf7e6b4ce04b2e5036798c3`, `241a80020a01697261078570d2819274e42a2ba3`.
