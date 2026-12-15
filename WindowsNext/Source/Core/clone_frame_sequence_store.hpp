@@ -2,6 +2,7 @@
 #include "clone_ffmpeg_video_provider.hpp"
 #include "clone_folder_layout.hpp"
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <string>
