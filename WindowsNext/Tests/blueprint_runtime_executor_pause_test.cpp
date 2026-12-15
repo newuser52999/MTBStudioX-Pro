@@ -28,7 +28,7 @@ int main()
 
     executor.stop(42U);
     const DebuggerSnapshot stopped = hooks.debugger().snapshot();
-    const auto events = hooks.debugger().events_for_graph(42U);
+    const auto events = hooks.debugger().events_for(42U);
     if (stopped.graph_id != 42U ||
         stopped.mode != DebugRunMode::Paused ||
         stopped.current_node != 0U ||
@@ -37,5 +37,14 @@ int main()
         return 3;
     }
 
+    // Resetting some other graph must not resume the graph just stopped.
+    executor.reset_graph_runtime_state(99U);
+    if (hooks.debugger().snapshot().graph_id != 42U ||
+        hooks.debugger().snapshot().mode != DebugRunMode::Paused) return 4;
+
+    executor.reset_graph_runtime_state(42U);
+    if (hooks.debugger().snapshot().mode != DebugRunMode::Running) return 5;
+
     return 0;
 }
+
