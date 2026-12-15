@@ -148,23 +148,30 @@ public:
     {
         if (!ready()) return false;
         namespace fs = std::filesystem;
-        const auto file = snapshot_path();
-        try {
-            if (!fs::exists(file)) return false;
-            const auto canonical_file = fs::canonical(file);
-            if (!within_root(canonical_file, root_) ||
-                !fs::is_regular_file(canonical_file) ||
-                fs::file_size(canonical_file) > max_snapshot_bytes)
-                return false;
-            std::ifstream input(canonical_file, std::ios::binary);
-            if (!input) return false;
-            VideoSceneList candidate;
-            if (!load_video_scenes(input, candidate)) return false;
-            destination = std::move(candidate);
-            return true;
-        } catch (...) {
-            return false;
+        const auto directory = root_ / "Recovery";
+        const fs::path candidates[] = {
+            directory / "video_scenes.autosave",
+            directory / "video_scenes.autosave.bak"
+        };
+        for (const auto& file : candidates) {
+            try {
+                if (!fs::exists(file)) continue;
+                const auto canonical_file = fs::canonical(file);
+                if (!within_root(canonical_file, root_) ||
+                    !fs::is_regular_file(canonical_file) ||
+                    fs::file_size(canonical_file) > max_snapshot_bytes)
+                    continue;
+                std::ifstream input(canonical_file, std::ios::binary);
+                if (!input) continue;
+                VideoSceneList candidate;
+                if (!load_video_scenes(input, candidate)) continue;
+                destination = std::move(candidate);
+                return true;
+            } catch (...) {
+                // Try the previous committed snapshot after a corrupt primary.
+            }
         }
+        return false;
     }
 
     bool remove_snapshot() const
