@@ -15,6 +15,7 @@
 #include "video_scene_asset_binding.hpp"
 #include "video_scene_timeline_editor.hpp"
 #include "video_scene_preview_controller.hpp"
+#include "video_scene_autosave.hpp"
 #include "media_timeline_playback.hpp"
 #include "media_timeline_video_sync.hpp"
 #include "media_timeline_subtitle_sync.hpp"
@@ -82,6 +83,22 @@ public:
   if(!open_)return {};
   return std::unique_ptr<mtb::media::VideoScenePreviewController>(
       new mtb::media::VideoScenePreviewController(video_scenes_));
+ }
+ std::unique_ptr<mtb::media::VideoSceneRecoveryStore>
+ make_video_scene_recovery_store(
+     const std::filesystem::path& project_root)const{
+  if(!open_)return {};
+  std::unique_ptr<mtb::media::VideoSceneRecoveryStore> store(
+      new mtb::media::VideoSceneRecoveryStore(project_root));
+  if(!store->ready())return {};
+  return store;
+ }
+ bool restore_video_scene_recovery(
+     const std::filesystem::path& project_root,
+     mtb::media::VideoSceneWorkspaceState* workspace=nullptr){
+  if(!open_)return false;
+  mtb::media::VideoSceneRecoveryStore store(project_root);
+  return store.restore(video_scenes_,workspace);
  }
  mtb::media::VideoSourceResolution resolve_video_source(
      const std::filesystem::path& project_root,std::uint64_t asset_id)const {
