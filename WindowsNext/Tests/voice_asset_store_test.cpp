@@ -62,7 +62,7 @@ int main()
     std::vector<std::uint8_t> bytes(
         (std::istreambuf_iterator<char>(input)),
         std::istreambuf_iterator<char>());
-    if (!input.eof() || bytes.size() != 60U) {
+    if (!input || bytes.size() != 60U) {
         return 5;
     }
 
