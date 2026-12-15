@@ -257,3 +257,10 @@ Updated `video_scene_autosave_test.cpp` to verify selected scene, scroll positio
 **Claude handoff required:** register `video_scene_autosave_test` in `WindowsNext/CMakeLists.txt`; compile/run the autosave and timeline tests on Windows x64. AppShell still needs to capture and pass live workspace state to `poll_video_scene_autosave`, restore the returned state into timeline selection/viewport and preview controller on project open, and offer a recovery prompt/choice before replacing a session's current scene list. The project-session helper is available, but AppShell invocation is not yet verified. Codex has not compiled or executed the tests.
 
 Commits: `8f446ef498f3a7f1339a9fdf9a758b788321ac9d`, `f7aed5ac6d64f27d04b9f6d1dd5903cf171c16e6`, `dcf0e254a3a81e9e417653bd681eaba698061ec9`, `0eb0d913938370deec6411d5737db01a33c39a44`.
+
+
+### Follow-up — preview restoration validation
+
+Added `VideoScenePreviewController::restore(scene_id, source_position_ms)` so the AppShell can restore the saved preview playhead only when the timestamp falls inside the selected scene's source in/out range. Invalid restoration clears the partial selection rather than leaving the preview controller in a misleading state. `VideoSceneWorkspaceState::valid` now rejects preview timestamps outside the selected scene and requires a zero preview timestamp when no scene is selected. Added regression cases to the preview-controller and autosave tests.
+
+Commits: `ae22b915f7d87509f60bef960d3867ae9b8e8a58`, `627a4a6e0ff47472ff535e2027b62202815c387d`, `4e90687f0bbb4df832e2eabdd4496c8cd09ff539`, `7895838356c71181f08a9da8810bfdf5da32cb87`.
