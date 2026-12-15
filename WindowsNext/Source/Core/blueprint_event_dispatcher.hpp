@@ -303,8 +303,7 @@ public:
                     : sub->spec.priority_override;
 
                 bool queued_ok = false;
-                if (scheduler != nullptr &&
-                    scheduler->has_graph(sub->spec.target_graph_id))
+                if (scheduler != nullptr)
                 {
                     const auto sres = scheduler->schedule_node(
                         sub->spec.target_graph_id,
