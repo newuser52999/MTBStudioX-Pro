@@ -864,6 +864,12 @@ if(BUILD_TESTING AND NOT TARGET clone_frame_sequence_store_test)
  add_test(NAME clone_frame_sequence_store_test COMMAND clone_frame_sequence_store_test)
 endif()
 
+if(BUILD_TESTING AND NOT TARGET clone_frame_timeline_sink_test)
+ add_executable(clone_frame_timeline_sink_test Tests/clone_frame_timeline_sink_test.cpp)
+ target_compile_features(clone_frame_timeline_sink_test PRIVATE cxx_std_20)
+ add_test(NAME clone_frame_timeline_sink_test COMMAND clone_frame_timeline_sink_test)
+endif()
+
 if(BUILD_TESTING AND NOT TARGET clone_filesystem_source_reader_test)
  add_executable(clone_filesystem_source_reader_test Tests/clone_filesystem_source_reader_test.cpp)
  target_compile_features(clone_filesystem_source_reader_test PRIVATE cxx_std_20)
