@@ -76,8 +76,8 @@ public:
  [[nodiscard]] bool register_with(CloneMediaProcessorRegistry& registry) const {
   if(!available())return false;
   return registry.register_provider(MediaProcessorKind::Video,
-   [this](const MediaProcessRequest& request,std::span<const std::byte> input,std::vector<std::byte>& output){
-    return transform(request,input,output);
+   [provider = *this](const MediaProcessRequest& request,std::span<const std::byte> input,std::vector<std::byte>& output){
+    return provider.transform(request,input,output);
    });
  }
 private:
