@@ -50,7 +50,7 @@ public:
  AudioVoiceHandle play_from(AudioClipView clip,std::size_t start_frame,AudioBus bus=AudioBus::Effects,float gain=1.0f,float pan=0.0f,bool loop=false){
   if(!clip.valid()||start_frame>=clip.frames||bus_index(bus)>=bus_gain_.size()||!std::isfinite(gain)||gain<0||gain>4||!std::isfinite(pan)||pan< -1||pan>1)return {};
   for(std::size_t i=0;i<voices_.size();++i)if(!voices_[i].active){
-   auto& v=voices_[i];v.clip=clip;v.stream=nullptr;v.position=start_frame;v.phase=0;v.phase_rate=0;v.gain=gain;v.pan=pan;v.bus=bus;v.loop=loop;v.active=true;
+   auto& v=voices_[i];v.owner.reset();v.clip=clip;v.stream=nullptr;v.position=start_frame;v.phase=0;v.phase_rate=0;v.gain=gain;v.pan=pan;v.bus=bus;v.loop=loop;v.active=true;
    if(++v.generation==0)++v.generation;
    return {static_cast<std::uint16_t>(i),v.generation};
   }
@@ -93,7 +93,7 @@ public:
   if(!stream.valid()||sample_rate<8000||sample_rate>192000||bus_index(bus)>=bus_gain_.size()||
      !std::isfinite(gain)||gain<0||gain>4||!std::isfinite(pan)||pan< -1||pan>1)return {};
   for(std::size_t i=0;i<voices_.size();++i)if(!voices_[i].active){
-   auto& v=voices_[i];v.clip={};v.stream=&stream;v.stream_rate=sample_rate;v.phase=0;v.phase_rate=0;v.stream_has_frame=false;v.position=0;v.gain=gain;v.pan=pan;v.bus=bus;v.loop=false;v.active=true;
+   auto& v=voices_[i];v.owner.reset();v.clip={};v.stream=&stream;v.stream_rate=sample_rate;v.phase=0;v.phase_rate=0;v.stream_has_frame=false;v.position=0;v.gain=gain;v.pan=pan;v.bus=bus;v.loop=false;v.active=true;
    if(++v.generation==0)++v.generation;
    return {static_cast<std::uint16_t>(i),v.generation};
   }
