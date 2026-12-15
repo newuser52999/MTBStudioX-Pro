@@ -615,7 +615,7 @@ public:
   }
   if(dx12_->isChecked()){const QSignalBlocker b(dx12_);dx12_->setChecked(false);set_native(false);}
   QString why;
-  if(!play_->start(doc_->session().stage_objects(),doc_->session().stage_checkpoints(),why,blueprint_run_folder())){
+  if(!play_->start(doc_->session().stage_objects(),doc_->session().stage_checkpoints(),why,blueprint_run_folder(),app::blueprint_play::read_movie(doc_->session()))){
    Q_EMIT doc_->message(why);
    return false;
   }

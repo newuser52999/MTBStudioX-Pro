@@ -185,12 +185,13 @@ static bool write_self_test_blueprint(const std::filesystem::path& project){
  namespace nodes=mtb::app::blueprint_nodes;namespace rt=mtb::app::blueprint_runtime;
  mtb::blueprint::GraphDocument g;g.id=1;
  std::uint64_t id=0;
- for(const auto type:{nodes::OnStart,nodes::Integer,nodes::Integer,nodes::Add,nodes::Print,nodes::OnTick,nodes::Counter,nodes::Print}){
+ for(const auto type:{nodes::OnStart,nodes::Integer,nodes::Integer,nodes::Add,nodes::Print,nodes::OnTick,nodes::Counter,nodes::Print,
+                      nodes::PlayerPosition,nodes::Print}){
   mtb::blueprint::GraphNode n;n.id=++id;n.type_id=type;
   for(const auto& p:nodes::info(type)->pins)n.pins.push_back({p.id,p.dir,p.type,p.required});
   g.nodes.push_back(std::move(n));
  }
- g.connections={{{1,1},{5,1}},{{2,1},{4,1}},{{3,1},{4,2}},{{4,3},{5,3}},{{6,1},{7,1}},{{7,2},{8,1}},{{7,3},{8,3}}};
+ g.connections={{{1,1},{5,1}},{{2,1},{4,1}},{{3,1},{4,2}},{{4,3},{5,3}},{{6,1},{7,1}},{{7,2},{8,1}},{{7,3},{8,3}},{{8,2},{10,1}},{{9,1},{10,3}}};   // the last prints the player's x from the real stage
  std::error_code error;
  const auto folder=project/rt::folder_name;
  std::filesystem::create_directories(folder,error);
@@ -2173,7 +2174,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   }
   if(!mtb::app::stage_play_window::open(GetModuleHandleW(nullptr),own?&objects:nullptr,
       own?&hybrid_project_session.stage_checkpoints():nullptr,
-      own&&!active_project_file.empty()?active_project_file.parent_path():std::filesystem::path{}))
+      own&&!active_project_file.empty()?active_project_file.parent_path():std::filesystem::path{},
+      mtb::app::blueprint_play::read_movie(hybrid_project_session)))
    MessageBoxW(w,own?L"This stage could not be played. It needs ground to stand on and a start point."
                    :L"The test level could not be opened.",L"Stage",MB_OK|MB_ICONWARNING);
   return 0;

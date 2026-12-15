@@ -6,7 +6,7 @@
 #include "../Core/play_input_map.hpp"
 #include "../Core/windows_gamepad.hpp"
 #include "play_camera.hpp"
-#include "blueprint_project_runtime.hpp"
+#include "blueprint_play.hpp"
 #include "../Core/utf8_text_file.hpp"
 #include <algorithm>
 #include <chrono>
@@ -27,6 +27,7 @@ inline HWND window_handle=nullptr;
 inline play_camera::FollowCamera camera;
 inline play_camera::Shake shake;
 inline double play_seconds=0,hurt_flash=0,last_health=-1;
+inline blueprint_play::Driver blueprint_driver;
 inline blueprint_runtime::ProjectBlueprints blueprints; // the project's own graphs; idle in the test level
 
 inline void fill(HDC dc,double x,double y,double w,double h,COLORREF color){
@@ -290,9 +291,10 @@ inline void tick(HWND window){
     const bool restarting=restart&&!restart_held;
     if(restarting&&!game.restart())return;
     restart_held=restart;
-    if(restarting){camera.reset();last_health=-1;if(blueprints.running())blueprints.restart();}
-    if(!game.update(seconds,input)){game.recover();camera.reset();last_health=-1;} // the same stage, not the test level
+    if(restarting){camera.reset();last_health=-1;blueprint_driver.reset();if(blueprints.running())blueprints.restart();}
+    // The graphs see this frame's stage first, then move the player with it.
     blueprints.tick();
+    if(!game.update(seconds,blueprint_driver.apply(input,blueprints.take_commands()))){game.recover();camera.reset();last_health=-1;} // the same stage, not the test level
     // Feel: a shake and a red edge when hurt, time for things that bob and pulse.
     const double frame=std::clamp(seconds,0.0,.25);
     play_seconds+=frame;follow_player(frame);
@@ -319,7 +321,7 @@ inline LRESULT CALLBACK procedure(HWND window,UINT message,WPARAM a,LPARAM b){
 // The project's Blueprints (project_folder/Blueprints) run with its own stage only.
 inline bool open(HINSTANCE instance,const mtb::stage::InteractiveStage* objects=nullptr,
                  const mtb::stage::StageCheckpointSystem* checkpoints=nullptr,
-                 const std::filesystem::path& project_folder={}){
+                 const std::filesystem::path& project_folder={},const blueprint_native::MovieInfo& movie={}){
     if(window_handle){ShowWindow(window_handle,SW_RESTORE);SetForegroundWindow(window_handle);return true;}
     static bool registered=false;
     if(!registered){
@@ -342,7 +344,10 @@ inline bool open(HINSTANCE instance,const mtb::stage::InteractiveStage* objects=
     exit_gesture.reset();
     camera.reset();last_health=-1;hurt_flash=0;
     if(!SetTimer(window_handle,1,15,nullptr)){DestroyWindow(window_handle);return false;}
-    if(loaded&&!project_folder.empty())blueprints.start(project_folder);
+    blueprint_driver.reset();
+    if(loaded&&!project_folder.empty())blueprints.start(project_folder,{
+        [](blueprint_native::GameState& s){s=blueprint_play::read(game);return true;},
+        [movie](blueprint_native::MovieInfo& m){m=movie;return true;}});
     ShowWindow(window_handle,SW_SHOW);
     return true;
 }

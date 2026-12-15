@@ -7,13 +7,13 @@ on:
     paths:
       - 'WindowsNext/Source/Core/blueprint_*.hpp'
       - 'WindowsNext/Source/AppShell/blueprint_*.hpp'
-      - 'WindowsNext/Tests/blueprint_*.cpp'
+      - 'WindowsNext/Tests/*blueprint_*'
       - '.github/workflows/blueprint-cxx20.yml'
   pull_request:
     paths:
       - 'WindowsNext/Source/Core/blueprint_*.hpp'
       - 'WindowsNext/Source/AppShell/blueprint_*.hpp'
-      - 'WindowsNext/Tests/blueprint_*.cpp'
+      - 'WindowsNext/Tests/*blueprint_*'
       - '.github/workflows/blueprint-cxx20.yml'
   workflow_dispatch:
 
@@ -49,6 +49,14 @@ jobs:
             case "$build$run$checked" in *FAILED*) failed=1; echo "::error title=$name::build $build, run $run, sanitizers $checked";; esac
           done
           exit $failed
+      - name: Generated C++ matches the interpreter
+        if: always()
+        run: |
+          flags="-std=c++20 -O1 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -pthread"
+          g++ $flags WindowsNext/Tests/native_blueprint_generate.cpp -o native_blueprint_generate
+          ./native_blueprint_generate native_blueprint_generated.inc
+          g++ $flags -I WindowsNext/Source/AppShell -I . WindowsNext/Tests/native_blueprint_parity_test.cpp -o native_blueprint_parity_test
+          ./native_blueprint_parity_test
       - name: Executor regression under ThreadSanitizer
         if: always()
         run: |

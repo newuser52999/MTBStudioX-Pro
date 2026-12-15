@@ -15,7 +15,7 @@ PlayTestView::PlayTestView(QWidget* parent):QWidget(parent){
 }
 
 bool PlayTestView::start(const stage::InteractiveStage& objects,const stage::StageCheckpointSystem& points,QString& why,
-                        const std::filesystem::path& project_folder){
+                        const std::filesystem::path& project_folder,const blueprint_native::MovieInfo& movie){
  stop();
  using app::stage_edit::StageProblem;
  const auto check=app::stage_edit::check_stage(objects,points,stage::StagePlay::player_width,stage::StagePlay::player_height);
@@ -26,7 +26,9 @@ bool PlayTestView::start(const stage::InteractiveStage& objects,const stage::Sta
  }
  if(!game_.load(objects,points)){why=tr("This stage could not be played. It needs ground to stand on.");return false;}
  input_={};left_=right_=false;failures_=0;camera_x_=0;
- blueprints_.start(project_folder);
+ driver_.reset();
+ blueprints_.start(project_folder,{[this](blueprint_native::GameState& s){s=app::blueprint_play::read(game_);return true;},
+  [movie](blueprint_native::MovieInfo& m){m=movie;return true;}});
  clock_.start();timer_.start(16);
  setFocus(Qt::OtherFocusReason);
  Q_EMIT status_changed(tr("Play test: A/D or arrows move, Space jumps, J attack, K shield, L heal, R restart, Esc stops."));
@@ -36,11 +38,11 @@ bool PlayTestView::start(const stage::InteractiveStage& objects,const stage::Sta
 
 void PlayTestView::stop(){timer_.stop();left_=right_=false;input_={};}
 
-bool PlayTestView::restart(){failures_=0;const bool ok=game_.restart();if(ok)blueprints_.restart();update();return ok;}
+bool PlayTestView::restart(){failures_=0;const bool ok=game_.restart();if(ok){driver_.reset();blueprints_.restart();}update();return ok;}
 
 bool PlayTestView::advance(double seconds,const stage::PlayInput& input){
  blueprints_.tick();
- if(game_.update(seconds,input))return true;
+ if(game_.update(seconds,driver_.apply(input,blueprints_.take_commands())))return true;
  // Same policy as the native window: a failed step restarts this stage.
  ++failures_;
  return game_.recover();

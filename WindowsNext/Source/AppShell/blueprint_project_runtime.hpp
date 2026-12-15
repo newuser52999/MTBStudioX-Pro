@@ -18,6 +18,7 @@
 #include <deque>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <istream>
 #include <locale>
 #include <map>
@@ -62,14 +63,23 @@ inline bool load_values(std::istream& in,NodeValues& values){
  return true;
 }
 
+// What the graphs asked the player to do this frame.
+struct Commands { bool jump=false,moves=false; int move=0; };
+// The game and timeline the graphs run beside. Leave a function empty when
+// there is none; nodes that need it then report that.
+struct Services {
+ std::function<bool(blueprint_native::GameState&)> game;
+ std::function<bool(blueprint_native::MovieInfo&)> movie;
+};
+
 struct Problem { std::string graph; bp::NodeId node=0; std::string text; };
 
 class ProjectBlueprints {
 public:
  // Loads every graph of the project (a folder without Blueprints is fine and
  // runs nothing) and triggers On Start. Returns how many graphs are running.
- std::size_t start(const std::filesystem::path& project_folder){
-  folder_=project_folder;
+ std::size_t start(const std::filesystem::path& project_folder,Services services={}){
+  folder_=project_folder;services_=std::move(services);
   return restart();
  }
  // Reloads from disk and starts again with fresh counters.
@@ -97,7 +107,9 @@ public:
  }
  // One frame: fires every On Tick node and runs what is pending.
  void tick(){step(false);}
- void stop(){clear();folder_.clear();}
+ void stop(){clear();folder_.clear();services_={};}
+ // What Player Jump and Player Move asked for since the last call.
+ Commands take_commands(){return std::exchange(commands_,{});}
 
  [[nodiscard]] bool running()const{return !graphs_.empty();}
  [[nodiscard]] std::size_t graph_count()const{return graphs_.size();}
@@ -117,14 +129,18 @@ private:
    blueprint_nodes::register_nodes(registry,{
     [&owner](bp::GraphId g,bp::NodeId,const bp::Value& v){owner.print(g,v);},
     [&owner](bp::GraphId g,bp::NodeId n){const auto& values=owner.at(g).values;const auto it=values.find(n);return it==values.end()?std::int64_t{0}:it->second;},
-    [&owner](bp::GraphId g,bp::NodeId n){return ++owner.at(g).counters[n];}});
+    [&owner](bp::GraphId g,bp::NodeId n){return ++owner.at(g).counters[n];},
+    [&owner](blueprint_native::GameState& s){return owner.services_.game&&owner.services_.game(s);},
+    [&owner](blueprint_native::MovieInfo& m){return owner.services_.movie&&owner.services_.movie(m);},
+    [&owner]{if(!owner.services_.game)return false;owner.commands_.jump=true;return true;},
+    [&owner](std::int64_t d){if(!owner.services_.game)return false;owner.commands_.moves=true;owner.commands_.move=d>0?1:d<0?-1:0;return true;}});
    hooks.profiler().set_enabled(false);   // play, not debugging
   }
   // Tighter than the editor's: this runs inside the game's frame.
   static bp::ExecutionLimits limits(){bp::ExecutionLimits l;l.max_nodes_per_tick=20000U;l.max_pending=20000U;return l;}
  };
 
- void clear(){engine_.reset();graphs_.clear();output_.clear();problems_.clear();printed_=0;}
+ void clear(){engine_.reset();graphs_.clear();output_.clear();problems_.clear();printed_=0;commands_={};}
  Graph& at(bp::GraphId id){return graphs_.at(static_cast<std::size_t>(id-1));}
  void report(std::string graph,bp::NodeId node,std::string text){problems_.push_back({std::move(graph),node,std::move(text)});}
  void print(bp::GraphId g,const bp::Value& v){
@@ -175,6 +191,8 @@ private:
  }
 
  std::filesystem::path folder_;
+ Services services_;
+ Commands commands_;
  std::vector<Graph> graphs_;
  std::unique_ptr<Engine> engine_;
  std::deque<std::string> output_;

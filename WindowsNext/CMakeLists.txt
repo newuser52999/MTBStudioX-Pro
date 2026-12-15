@@ -897,7 +897,7 @@ if(BUILD_TESTING)
  find_package(Threads REQUIRED)
  foreach(test_name blueprint_debugger_profiler blueprint_execution_hooks
                    blueprint_graph_document blueprint_graph_serialization blueprint_executor
-                   blueprint_project_runtime)
+                   blueprint_project_runtime stage_blueprint_play)
   add_executable(${test_name}_test Tests/${test_name}_test.cpp)
   target_compile_features(${test_name}_test PRIVATE cxx_std_20)
   target_link_libraries(${test_name}_test PRIVATE Threads::Threads)
@@ -905,32 +905,33 @@ if(BUILD_TESTING)
   add_test(NAME ${test_name}_test COMMAND ${test_name}_test)
   set_tests_properties(${test_name}_test PROPERTIES TIMEOUT 30)
  endforeach()
- # Known test defect (reported to Codex 2026-12-15, CI run 49434616961):
- # node 12 is timed around sleep_for(1 ms), which Windows often rounds up to
- # ~15 ms, so node 12 becomes the slowest and the test returns 12. Shown as
- # "Not Run (Disabled)" on Windows until the test is fixed; still built here
- # and still run on Linux by blueprint-cxx20.yml. Remove this when fixed.
- if(WIN32)
-  set_tests_properties(blueprint_debugger_profiler_test PROPERTIES DISABLED ON)
+ # Generated C++ against the interpreter: a small tool writes the C++ for every
+ # graph in Tests/native_blueprint_graphs.hpp, and the test compiles and runs it.
+ add_executable(native_blueprint_generate Tests/native_blueprint_generate.cpp)
+ target_compile_features(native_blueprint_generate PRIVATE cxx_std_20)
+ target_link_libraries(native_blueprint_generate PRIVATE Threads::Threads)
+ set(native_blueprint_dir "${CMAKE_CURRENT_BINARY_DIR}/native_blueprints")
+ file(MAKE_DIRECTORY "${native_blueprint_dir}")
+ add_custom_command(OUTPUT "${native_blueprint_dir}/native_blueprint_generated.inc"
+  COMMAND native_blueprint_generate "${native_blueprint_dir}/native_blueprint_generated.inc"
+  DEPENDS native_blueprint_generate VERBATIM)
+ add_executable(native_blueprint_parity_test Tests/native_blueprint_parity_test.cpp
+  "${native_blueprint_dir}/native_blueprint_generated.inc")
+ target_compile_features(native_blueprint_parity_test PRIVATE cxx_std_20)
+ target_include_directories(native_blueprint_parity_test PRIVATE Source/AppShell "${native_blueprint_dir}")
+ target_link_libraries(native_blueprint_parity_test PRIVATE Threads::Threads)
+ if(MSVC)
+  target_compile_options(native_blueprint_parity_test PRIVATE /bigobj)
  endif()
- # Known test defects in Codex's 2026-12-15 updates (unverified by Codex;
- # reproduced on codex/windows-integrated alone; details in WORK_SPLIT.md).
- # Still built (MSVC /W4 /WX for the profiler suite), shown as
- # "Not Run (Disabled)" until fixed. Remove when fixed.
- #  - blueprint_execution_hooks_test line ~121: after hooks.stop(), the shared
- #    debugger run mode pauses the next graph (BlueprintDebugger defect).
- #  - blueprint_profiler_tests line ~97: expects graph 2 (10 ms) first, but
- #    graph 1 totals >= 11 ms, so graph 1 always sorts first.
- set_tests_properties(blueprint_execution_hooks_test PROPERTIES DISABLED ON)
- if(TARGET blueprint_profiler_tests)
-  set_tests_properties(blueprint_profiler_tests PROPERTIES DISABLED ON)
- endif()
+ mtb_keep_asserts(native_blueprint_parity_test)
+ add_test(NAME native_blueprint_parity_test COMMAND native_blueprint_parity_test)
+ set_tests_properties(native_blueprint_parity_test PROPERTIES TIMEOUT 120)
  # Blueprint Core suites that arrive later (issue #14 reports eight whose
  # sources are not in the repository yet) are built and run as soon as their
  # Tests/blueprint_*_test.cpp or *_tests.cpp file is committed; no edit here is
  # needed. Nothing is registered for a suite whose file is missing.
  file(GLOB blueprint_suites CONFIGURE_DEPENDS Tests/blueprint_*_test.cpp Tests/blueprint_*_tests.cpp)
- set(blueprint_targets)
+ set(blueprint_targets native_blueprint_parity_test stage_blueprint_play_test)
  foreach(source IN LISTS blueprint_suites)
   get_filename_component(suite "${source}" NAME_WE)
   if(NOT TARGET ${suite})
