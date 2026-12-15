@@ -277,14 +277,17 @@ public:
             return summary;
         }
 
-        if (advance_delayed) {
-            summary.delayed_woken_count = queue.advance_tick(graph_id);
-        }
-
         std::scoped_lock lock(mutex_);
         const auto git = graphs_.find(graph_id);
         if (git == graphs_.end()) {
             return summary;
+        }
+
+        // Only an accepted graph tick can advance its delayed queue entries.
+        // Hold the scheduler lock through the existing scheduler-to-queue call
+        // so registration cannot change between validation and advancement.
+        if (advance_delayed) {
+            summary.delayed_woken_count = queue.advance_tick(graph_id);
         }
 
         auto& graph = git->second;
