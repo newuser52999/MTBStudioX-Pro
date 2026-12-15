@@ -98,3 +98,18 @@ Added `Source/Core/blueprint_graph_document.hpp` as the first runtime-independen
 - Added `Tests/blueprint_graph_document_test.cpp` and a focused C++20 CI step.
 - This is a foundational contract only. Serialization, node registry resolution, required-pin semantics, cycle policy, and executor integration remain separate tasks and must be agreed with the application owner before wiring.
 
+
+
+## Graph document serialization
+
+Added `Source/Core/blueprint_graph_serialization.hpp` and its focused regression test.
+
+- Defines a versioned `MTBBP` text format for the current GraphDocument schema.
+- Saves graph IDs, node type IDs, pin IDs/directions/types/required flags, and directed connections.
+- Loads into a temporary candidate and only replaces the caller's document after complete parsing, trailing-data checks, and structural validation.
+- Applies configurable node, connection, per-node pin, and serialized-input byte limits before accepting the document.
+- Rejects negative/malformed numeric tokens, unsupported format versions, invalid enum values, invalid boolean values, malformed graphs and trailing tokens.
+- The format is deliberately a data-contract serializer, not yet the final project-file container or a schema migration system. Future schema versions require explicit migration handlers rather than silent reinterpretation.
+
+Verification: the Blueprint C++20 workflow passed all four focused executables on GCC 15.2.0 with `-Wall -Wextra -Wpedantic`: debugger/profiler, execution hooks, graph document validation, and graph serialization. A first serialization run exposed incorrectly escaped whitespace character literals; this was corrected and the subsequent workflow passed.
+
