@@ -22,7 +22,7 @@ int main(){
                      Step::PlaySurvivalProject,Step::CloseSurvivalProject,Step::ReopenProject,
                      Step::RecoverAutosave,
                      Step::AddTimelineVideo,Step::PlayTimeline,Step::CheckTimelineVideo,Step::EditTimeline,
-                     Step::SaveRecovered,Step::CloseMainWindow};
+                     Step::SaveRecovered,Step::CheckHardware,Step::CloseMainWindow};
  for(Step s:order){assert(all.current()==s&&!all.finished());all.record(true);}
  assert(all.finished()&&all.failures()==0&&all.exit_code()==0);
  all.record(false);                                    // nothing after the end
@@ -34,7 +34,7 @@ int main(){
  one.record(false);                                    // survival failed to open
  assert(one.current()==Step::CloseSurvivalPlay);
  one.record(false);                                    // so its close finds nothing
- for(int i=0;i<25;++i)one.record(true);
+ while(!one.finished())one.record(true);                 // the rest pass
  assert(one.finished()&&one.failures()==2&&one.exit_code()==3);
  const auto log=one.log();
  assert(log.find("FAILED open Survival Horror play window")!=std::string::npos);
@@ -43,6 +43,7 @@ int main(){
  Runner noted;noted.note("2 voices");noted.record(true);
  assert(noted.log().find("       2 voices\nok    open platformer play window")!=std::string::npos&&noted.failures()==0);
  assert(std::string(name(Step::Finished))=="finished");
+ assert(std::string(name(Step::CheckHardware)).find("NPU")!=std::string::npos);
  assert(std::string(name(Step::StopFightingPreview)).find("advanced")!=std::string::npos);
  return 0;
 }

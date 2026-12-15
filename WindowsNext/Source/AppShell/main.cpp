@@ -2,6 +2,7 @@
 #include "../Core/cpp20_check.hpp"
 #include "../Core/utf8_path.hpp"
 #include <shellapi.h>
+#include <future>
 #include <dbghelp.h>
 #include <cstdlib>
 #include "../Core/persistence.hpp"
@@ -57,6 +58,12 @@
 #include "../Core/windows_detection.hpp"
 #include "../Core/npu_detection.hpp"
 static mtb::NpuStatus npu_status=mtb::NpuStatus::Unknown;
+// Full hardware detection (system_info.hpp) runs once on a worker thread at
+// startup; refresh_status() picks the result up. Only detected hardware counts.
+static std::future<mtb::system::SystemInfo> hardware_detection;
+static mtb::system::SystemInfo system_info;
+static bool hardware_ready=false;
+static std::wstring hardware_line;
 #include "../Core/dx12_viewport.hpp"
 #include "../Core/dx12_image_preview.hpp"
 #include "../Core/dx12_character_preview.hpp"
@@ -692,9 +699,47 @@ static bool start_resize_pipeline(){
 static mtb::settings::Preferences preferences;
 static HWND controls[4]{};
 static mtb::app::AvDriftMonitor av_drift;
+static std::wstring widen_utf8(const std::string& value){
+ if(value.empty())return {};
+ const int n=MultiByteToWideChar(CP_UTF8,0,value.data(),int(value.size()),nullptr,0);
+ std::wstring out(n>0?size_t(n):0,L'\0');
+ if(n>0)MultiByteToWideChar(CP_UTF8,0,value.data(),int(value.size()),out.data(),n);
+ return out;
+}
+static std::wstring describe_hardware(const mtb::system::SystemInfo& i){
+ using namespace mtb::system;
+ std::wstring line=L"Hardware: "+(i.cpu_name.empty()?std::wstring(L"CPU"):widen_utf8(i.cpu_name));
+ line+=L" ("+(i.physical_cores?std::to_wstring(i.physical_cores)+L" cores / ":std::wstring())+std::to_wstring(i.logical_cores)+L" threads";
+ if(i.avx512)line+=L", AVX-512";else if(i.avx2)line+=L", AVX2";
+ line+=L") | RAM "+widen_utf8(format_bytes(i.total_ram));
+ const auto gpu=std::find_if(i.gpus.begin(),i.gpus.end(),[](const GpuInfo& g){return !g.software;});
+ if(gpu!=i.gpus.end()){
+  line+=L" | GPU: "+widen_utf8(gpu->name)+L", "+widen_utf8(format_bytes(gpu->dedicated_vram))+L" VRAM";
+  if(gpu->dx12)line+=L", DX12 "+widen_utf8(gpu->feature_level);
+ }else line+=software_dx12_only(i)?L" | GPU: none (DX12 in software only)":L" | GPU: none";
+ line+=L" | NPU: ";
+ if(i.npu==Detection::Detected)line+=L"detected"+(i.npus.empty()?std::wstring():L" ("+widen_utf8(i.npus.front().name)+L")");
+ else line+=std::wstring(i.npu==Detection::NotDetected?L"not detected":L"unknown")+(i.npu_note.empty()?std::wstring():L" - "+widen_utf8(i.npu_note));
+ return line;
+}
+// Applies the background detection once it has finished.
+static void collect_hardware(){
+ if(hardware_ready||!hardware_detection.valid()||
+    hardware_detection.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return;
+ try{system_info=hardware_detection.get();}catch(...){system_info={};}
+ hardware_ready=true;
+ hardware.npu=system_info.npu==mtb::system::Detection::Detected;   // never assumed
+ npu_status=hardware.npu?mtb::NpuStatus::Detected:
+  system_info.npu==mtb::system::Detection::NotDetected?mtb::NpuStatus::NotDetected:mtb::NpuStatus::Unknown;
+ hardware_line=describe_hardware(system_info);
+}
 static void refresh_status(){
  using namespace mtb::settings;
- if(!monitoring){if(status_label)SetWindowTextW(status_label,L"Performance monitoring disabled");return;}
+ collect_hardware();
+ if(!monitoring){
+  if(status_label)SetWindowTextW(status_label,(std::wstring(L"Performance monitoring disabled")+(hardware_line.empty()?L"":L"\n")+hardware_line).c_str());
+  return;
+ }
  std::wstring text=L"Requested: ";
  switch(preferences.graphics){case Graphics::DirectX12:text+=L"DX12";break;case Graphics::Vulkan:text+=L"Vulkan";break;case Graphics::OpenGL:text+=L"OpenGL";break;}
  text+=dx12.active()?L" | Active: DX12":L" | Active: none";
@@ -712,7 +757,8 @@ static void refresh_status(){
  if(GetProcessMemoryInfo(GetCurrentProcess(),&pm,sizeof(pm)))text+=L" | App RAM: "+std::to_wstring(pm.WorkingSetSize/1048576)+L" MiB";
  const double cpu=cpu_monitor.sample();
  if(cpu>=0)text+=L" | App CPU: "+std::to_wstring(static_cast<int>(cpu))+L"%";else text+=L" | App CPU: unavailable";
- text+=npu_status==mtb::NpuStatus::Detected?L"\nML adapter detected; NPU runtime unverified":npu_status==mtb::NpuStatus::NotDetected?L"\nNo matching ML adapter detected":L"\nNPU detection unavailable";
+ text+=L"\n"+(hardware_ready?hardware_line:std::wstring(L"Hardware: detecting..."));
+ if(npu_status==mtb::NpuStatus::Detected)text+=L" (NPU runtime unverified)";
  if(av_drift.active())text+=L"\n"+av_drift.text();
  if(status_label)SetWindowTextW(status_label,text.c_str());
 }
@@ -1300,8 +1346,9 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  apply_panel_layout(w,0);
  refresh_menu(w);
  hardware=mtb::settings::detect_windows();
- npu_status=mtb::detect_npu();
- hardware.npu=npu_status==mtb::NpuStatus::Detected;   // NPU compute only when Windows reports one
+ // CPU, RAM, adapters and NPU are detected off the UI thread; the NPU
+ // capability is set from that result in collect_hardware().
+ hardware_detection=std::async(std::launch::async,[]{return mtb::system::detect_system();});
  mtb::register_dx12(engines,dx12,hardware.dx12);
  try {auto p=config_path();if(!p.empty()){std::ifstream in(p);mtb::settings::load(in,preferences);}}catch(...){}
  if(!hybrid_engine.configure(preferences)){
@@ -2777,6 +2824,18 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     SendMessageW(w,WM_COMMAND,MAKEWPARAM(160,BN_CLICKED),0);
     ok=!recovered_unsaved&&active_project_file==window_self_test_folder()/L"Self-test stage.mtbx";
     break;
+   case Step::CheckHardware:{
+    // Background detection must finish; the NPU capability must match what
+    // Windows reported, and the status text must show the hardware line.
+    if(hardware_detection.valid())hardware_detection.wait_for(std::chrono::seconds(15));
+    collect_hardware();refresh_status();
+    std::wstring shown;
+    if(status_label){shown.resize(size_t(GetWindowTextLengthW(status_label))+1);shown.resize(size_t(GetWindowTextW(status_label,shown.data(),int(shown.size()))));}
+    ok=hardware_ready&&system_info.logical_cores>=1&&system_info.total_ram>0&&
+       hardware.npu==(system_info.npu==mtb::system::Detection::Detected)&&
+       hardware_line.find(L"NPU: ")!=std::wstring::npos&&shown.find(L"Hardware: ")!=std::wstring::npos;
+    window_self_test_runner.note(mtb::text::wide_to_utf8(hardware_line));
+    break;}
    case Step::CloseMainWindow:
     KillTimer(w,90);
     window_self_test_runner.record(true);

@@ -25,7 +25,7 @@ enum class Step { OpenStagePlay,CloseStagePlay,OpenSurvivalPlay,CloseSurvivalPla
                   CreateProject,AddGround,AddStartPoint,UndoRedo,EditGround,EditDialogue,SpeakDialogue,SaveProject,PlayProjectStage,CloseProjectStage,
                   PlaySurvivalProject,CloseSurvivalProject,ReopenProject,RecoverAutosave,
                   AddTimelineVideo,PlayTimeline,CheckTimelineVideo,EditTimeline,SaveRecovered,
-                  CloseMainWindow,Finished };
+                  CheckHardware,CloseMainWindow,Finished };
 
 inline const char* name(Step step){
  switch(step){
@@ -57,6 +57,7 @@ inline const char* name(Step step){
   case Step::CheckTimelineVideo:return "timeline video shows and the playhead moves; stop";
   case Step::EditTimeline:return "seek, split and remove a timeline clip";
   case Step::SaveRecovered:return "save the recovered project";
+  case Step::CheckHardware:return "hardware detected and shown (NPU only if Windows reports one)";
   case Step::CloseMainWindow:return "close main window";
   case Step::Finished:return "finished";
  }
