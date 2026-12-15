@@ -63,3 +63,8 @@ A further follow-up was committed:
 ## Regression expectation correction — 2026-12-15
 
 The first C++20 workflow compiled `blueprint_debugger_profiler_test.cpp` successfully but its test executable returned code 12 at the graph-1 summary assertion. Log review showed the assertion had omitted the two node profiles inserted by the initial batch sample. Corrected expected graph-1 totals to 5 nodes / 6 calls / 3 failures, and all-graph totals (after adding graph 2) to 6 nodes / 7 calls / 3 failures. Test correction commit: `fc4b866afdd8e2bcdf99d0da1521774e696925ac`. A new workflow run was not yet visible when this note was written; do not claim the corrected test passes until CI confirms it.
+
+
+## CI verification update — 2026-12-15
+
+The corrected regression suite passed on commit `585890c9e4602c09656c0196453c7c9decadb3f0`. GitHub Actions run `49438569336` completed successfully: debugger/profiler compile and test passed, execution-hooks compile and test passed, graph-document compile and test passed, and graph-serialization compile and test passed. The separate Windows smoke workflow `49438569285` was still in progress at the time of this update. This confirms the focused Ubuntu/GCC C++20 regression workflow, not yet the Windows application build.
