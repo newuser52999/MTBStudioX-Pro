@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -49,6 +50,41 @@ public:
     {
         if (!scenes_->find(id)) return false;
         selected_scene_id_ = id;
+        return true;
+    }
+
+    bool rename_scene(std::uint64_t id, const std::string& name)
+    {
+        const auto* before = scenes_->find(id);
+        if (!before || before->name == name) return false;
+        VideoSceneList candidate = *scenes_;
+        if (!candidate.rename(id, name)) return false;
+        remember();
+        *scenes_ = std::move(candidate);
+        return true;
+    }
+
+    bool set_scene_thumbnail(std::uint64_t id,
+                             const std::string& relative_path)
+    {
+        const auto* before = scenes_->find(id);
+        if (!before || before->thumbnail_relative_path == relative_path)
+            return false;
+        VideoSceneList candidate = *scenes_;
+        if (!candidate.set_thumbnail(id, relative_path)) return false;
+        remember();
+        *scenes_ = std::move(candidate);
+        return true;
+    }
+
+    bool clear_scene_thumbnail(std::uint64_t id)
+    {
+        const auto* before = scenes_->find(id);
+        if (!before || before->thumbnail_relative_path.empty()) return false;
+        VideoSceneList candidate = *scenes_;
+        if (!candidate.clear_thumbnail(id)) return false;
+        remember();
+        *scenes_ = std::move(candidate);
         return true;
     }
 
