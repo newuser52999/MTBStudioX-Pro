@@ -12,8 +12,12 @@ class FightingStageRuntime {
     mtb::stage::StageEffects effects_;
 public:
     bool reset(TeamSize size,unsigned hp=1000,bool automatic=true) {
+        // Preserve the current stage if the requested match configuration is
+        // invalid. Clear stage-local state only after the match reset succeeds.
+        if (!match_.reset(size,hp,automatic)) return false;
+        finishers_.clear();
         effects_.clear();
-        return match_.reset(size,hp,automatic);
+        return true;
     }
     MatchRuntime& match() { return match_; }
     mtb::stage::StageFinishers& finishers() { return finishers_; }
