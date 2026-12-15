@@ -41,7 +41,7 @@ const FrameworkInfo frameworks[]={
  {Framework::Simulation,"Simulation",false,sim_make::EngineId::TransportTycoon,"Planned: general simulation engine not in Core yet"},
 };
 const char* studios[]={"Character Studio","Asset Studio","Texture Studio","Stage Studio","World Studio",
- "Motion Studio","Movie Studio","Voice Studio","Clone Mode","Build Studio"};
+ "Motion Studio","Movie Studio","Voice Studio","Clone Mode","Build Studio","Blueprint Studio"};
 const char* kind_folder(sim_make::AssetKind k){
  static const char* names[]={"Characters","Stages","Backgrounds","Animations","Audio","Effects","TileSets","Buildings","Roads","Vehicles","UserInterface"};
  const auto i=static_cast<unsigned>(k);return i<11?names[i]:"Other";
@@ -74,7 +74,7 @@ const char* input_source_name(InputSource s){
  switch(s){case InputSource::Prompt:return "Prompt";case InputSource::Text:return "TXT";case InputSource::Image:return "Image";
   case InputSource::Model:return "Model";case InputSource::Clone:return "Clone";default:return "Prompt";}
 }
-const char* studio_name(Studio s){const auto i=static_cast<unsigned>(s);return i<10?studios[i]:"";}
+const char* studio_name(Studio s){const auto i=static_cast<unsigned>(s);return i<unsigned(studio_count)?studios[i]:"";}
 
 EditorDocument::EditorDocument(QObject* parent):QObject(parent){
  undo_.setUndoLimit(200);

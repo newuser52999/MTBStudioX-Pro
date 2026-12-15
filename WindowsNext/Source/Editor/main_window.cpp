@@ -56,10 +56,10 @@ namespace {
 enum Panel { NoPanel, CodePanel, PromptPanel };
 const std::vector<StudioGroup>& groups(){
  static const std::vector<StudioGroup> list={
-  {"Game Studio",glyph::game,{3,4,0,9},NoPanel},
-  {"3D Asset Studio",glyph::cube,{1,2,0},NoPanel},
-  {"Animation Studio",glyph::motion,{5,0},NoPanel},
-  {"Movie Studio",glyph::movie,{6,7},NoPanel},
+  {"Game Studio",glyph::game,{3,4,0,10,9},NoPanel},
+  {"3D Asset Studio",glyph::cube,{1,2,0,10},NoPanel},
+  {"Animation Studio",glyph::motion,{5,0,10},NoPanel},
+  {"Movie Studio",glyph::movie,{6,7,10},NoPanel},
   {"Audio Studio",glyph::audio,{7},NoPanel},
   {"Clone Mode",glyph::clone,{8},NoPanel},
   {"Code Studio",glyph::code,{},CodePanel},
@@ -69,7 +69,7 @@ const std::vector<StudioGroup>& groups(){
  return list;
 }
 const char16_t studio_icons[studio_count]={glyph::character,glyph::assets,glyph::texture,glyph::stage,glyph::world,
- glyph::motion,glyph::movie,glyph::voice,glyph::clone,glyph::build};
+ glyph::motion,glyph::movie,glyph::voice,glyph::clone,glyph::build,glyph::blueprint};
 QString human_size(qint64 bytes){
  if(bytes<0)return QStringLiteral("-");
  static const char* units[]={"B","KB","MB","GB","TB"};

@@ -185,3 +185,24 @@ native app's `check_stage`; a stage with no start point is still played
 (StagePlay stands the player on the leftmost ground). A failed step restarts
 the stage, as in the native window. The self-test plays the generated stage:
 lands, runs, jumps, lands again and restarts with no falls.
+
+## Blueprint Studio (Stage 1)
+An 11th studio, listed in the Game, 3D Asset, Animation and Movie groups
+(shared by all studios, per BLUEPRINT_STUDIO_SPEC.md). It edits and runs
+graphs with Core `blueprint_executor.hpp`:
+- **Canvas:** drag nodes, drag from pin to pin to wire (type-checked; a data
+  input or exec output keeps one wire), wheel zoom, middle/Alt or background
+  drag to pan, Delete removes, right-click a node for breakpoint / value /
+  delete, right-click an input to disconnect. Execution wires white, data
+  wires coloured by type; held node outlined yellow, failed node red.
+- **Palette (editor library, Stage 1):** On Start, On Tick, Print, Integer,
+  Add, Multiply, Greater Than, Branch, Sequence, Counter.
+- **Run / Pause / Resume / Step node / Step graph / Stop** drive the executor;
+  On Tick graphs run at ~30 ticks/s. Output, Trace (Core debugger events) and
+  Profiler (Core profiler per node) tabs.
+- **Saved in the project:** `Blueprints/<name>.mtbbp` (Core graph
+  serialization) plus `<name>.mtbbp.layout.json` for positions, Integer values
+  and breakpoints, because Core `GraphDocument` has no node properties yet.
+- Self-test: builds On Start → Print(Add(2, 3)), runs it (prints 5), holds at a
+  breakpoint, steps, checks trace/profiler, refuses a missing required input
+  with a clear message, saves and reopens.

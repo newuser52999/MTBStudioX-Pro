@@ -1,6 +1,7 @@
 #include "workspaces.hpp"
 #include "editor_views.hpp"
 #include "play_test.hpp"
+#include "blueprint_studio.hpp"
 #include "prompt_interpreter.hpp"
 #include "glb_mesh.hpp"
 #include "zip_writer.hpp"
@@ -1614,6 +1615,7 @@ Workspace* create_workspace(Studio studio,EditorDocument* doc,QWidget* parent){
   case Studio::Voice:return new VoiceWorkspace(doc,parent);
   case Studio::Clone:return new CloneWorkspace(doc,parent);
   case Studio::Build:return new BuildWorkspace(doc,parent);
+  case Studio::Blueprint:return create_blueprint_workspace(doc,parent);
   default:return nullptr;
  }
 }

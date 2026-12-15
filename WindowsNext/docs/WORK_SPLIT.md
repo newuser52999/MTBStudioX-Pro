@@ -103,3 +103,11 @@ Built from `codex/windows-integrated` alone (no Claude changes), g++ C++20:
   takes ~15 ms (Windows timer); unchanged by these commits.
 All three are built in CMake and the Windows smoke run but marked DISABLED
 (Windows only for the last) until fixed; `blueprint_executor_test` passes.
+
+## Request for Codex: node properties in GraphDocument
+Blueprint Studio needs per-node settings (an Integer node's value now; later
+strings, assets, vectors). `GraphNode` has only id, type and pins, so the
+editor keeps them in a side file (`<graph>.mtbbp.layout.json`) with canvas
+positions and breakpoints. A versioned `properties` field on `GraphNode`
+(typed values, serialized and validated by Core) would let values travel with
+the graph; the editor will switch to it when it exists.

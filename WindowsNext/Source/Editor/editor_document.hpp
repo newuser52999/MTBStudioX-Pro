@@ -37,7 +37,7 @@ const char* creation_mode_name(CreationMode m);
 const char* input_source_name(InputSource s);
 
 // Workspaces in the owner's required order. Index = position in the dashboard.
-enum class Studio { Character, Asset, Texture, Stage, World, Motion, Movie, Voice, Clone, Build, Count };
+enum class Studio { Character, Asset, Texture, Stage, World, Motion, Movie, Voice, Clone, Build, Blueprint, Count };
 inline constexpr int studio_count=static_cast<int>(Studio::Count);
 const char* studio_name(Studio s);
 
