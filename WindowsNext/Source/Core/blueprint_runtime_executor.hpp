@@ -327,10 +327,20 @@ public:
                 context_.clear_variables(
                     VariableScope::FrameTransient, graph_id);
             }
+            const ContextError context_begin = context_.begin_tick(graph_id);
+            if (context_begin != ContextError::None) {
+                result.status = context_begin == ContextError::Cancelled
+                    ? TickExecutionStatus::Cancelled
+                    : TickExecutionStatus::BudgetExceeded;
+                result.stop_reason = context_begin == ContextError::TickLimitExceeded
+                    ? "Execution context tick limit exceeded"
+                    : "Execution context could not begin tick";
+                return result;
+            }
+
             const TickScheduleSummary sched_init =
                 scheduler_.begin_tick(graph_id, queue_, true);
             active_tick_number = sched_init.tick_number;
-            (void)context_.begin_tick(graph_id);
 
             std::scoped_lock lock(executor_mutex_);
             tick_in_progress_[graph_id] = true;
