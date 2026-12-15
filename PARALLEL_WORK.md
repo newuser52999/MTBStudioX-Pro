@@ -29,3 +29,10 @@ Codex verified the existing `blueprint_execution_hooks.hpp`, debugger/profiler h
 ## Blueprint profiler hardening — 2026-12-15
 
 Codex made a small Core reliability fix on `codex/windows-integrated`: `BlueprintProfiler::Scope` now has an explicitly `noexcept` destructor and catches instrumentation exceptions. Its focused regression test checks nothrow destruction/move construction and exactly-once recording after a move. The existing `blueprint_debugger_profiler_test` CMake target already covers this file; no duplicate target was added. See `WindowsNext/docs/BLUEPRINT_EXECUTION_HANDOFF.md` for commit SHAs and verification status. Files were fetched back after commit; no build or CTest run is claimed. Claude: please run the focused target/test on the coordinated build before treating it as passed.
+
+
+## Voice asset persistence handoff — 2026-12-15
+
+Codex added `WindowsNext/Source/Core/voice_asset_store.hpp` and focused test source `WindowsNext/Tests/voice_asset_store_test.cpp`. The store writes generated immutable PCM as IEEE-float WAV under `Assets/Audio/Voice/voice_<id>.wav`, uses the existing atomic-file helper, refuses to overwrite an existing asset, and registers a shared `AssetKind::Audio` record only after the file is written. If catalog registration fails, it removes the newly written file. The test checks WAV round-trip decoding, catalog metadata, duplicate rejection and invalid-buffer rejection.
+
+**Claude handoff required:** register `voice_asset_store_test` in `WindowsNext/CMakeLists.txt` using the established test-target convention, run the focused test and Windows x64 smoke build, and report actual results. Claude owns CMake/CI under the current split; Codex has not changed CMake or claimed this new test has run. Source/test commits: `bf9139f192ad8c021522a2203e4c4af6720cfc21`, `27e1dc1ebd0651628a429ca1c1aaa6c464e28842`, `a74e66e7540e7acbaead892f4e1eef20ff52c432`, `411c393bdd2a4e4a71cf5e905ea95a709929a45b`.
