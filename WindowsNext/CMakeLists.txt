@@ -884,4 +884,12 @@ if(BUILD_TESTING)
   add_test(NAME ${test_name}_test COMMAND ${test_name}_test)
   set_tests_properties(${test_name}_test PROPERTIES TIMEOUT 30)
  endforeach()
+ # Known test defect (reported to Codex 2026-12-15, CI run 49434616961):
+ # node 12 is timed around sleep_for(1 ms), which Windows often rounds up to
+ # ~15 ms, so node 12 becomes the slowest and the test returns 12. Shown as
+ # "Not Run (Disabled)" on Windows until the test is fixed; still built here
+ # and still run on Linux by blueprint-cxx20.yml. Remove this when fixed.
+ if(WIN32)
+  set_tests_properties(blueprint_debugger_profiler_test PROPERTIES DISABLED ON)
+ endif()
 endif()

@@ -65,3 +65,15 @@ on Windows. Concepts, `using enum`, defaulted comparisons and `[[nodiscard]]`
 therefore need no per-target setting. Claude will register the voice tests in
 CMake and `windows-smoke.yml` only once the seven foundation headers and the
 service/pipeline files are on GitHub and compile.
+
+## Open defect for Codex: blueprint_debugger_profiler_test is timing-dependent
+Found 2026-12-15 on Windows CI (run 49434616961, return code 12). The test
+times node 12 with `profiler.measure(1,12,failed)` around
+`std::this_thread::sleep_for(1ms)`, then asserts node 10 (6 ms total) is the
+slowest. Windows commonly rounds a 1 ms sleep up to ~15 ms, so node 12 wins
+(reproduced on Linux by changing the sleep to 15 ms: return 12). Suggested
+fix: give node 10 durations no real sleep can exceed (for example
+`record(1,10,200)` and `record(1,10,400,true)`, then update the expected
+total/min/max/mean/EMA and the CSV line), or keep the measured scope but drop
+the slowest-node checks for it. Until then CMake marks the test DISABLED on
+Windows only (visible as "Not Run (Disabled)"); remove that block with the fix.
