@@ -41,6 +41,12 @@ int main(){
  auto invalid=request;invalid.text.clear();if(service.generate(invalid)||online.calls!=1)return 7;
  invalid=request;invalid.voice_id.clear();if(service.generate(invalid)||online.calls!=1)return 8;
  invalid=request;invalid.output_name="speech.mp3";if(service.generate(invalid)||online.calls!=1)return 9;
+ invalid=request;invalid.output_name="../escape.wav";if(service.generate(invalid)||online.calls!=1)return 13;
+ invalid=request;invalid.output_name="folder\\\\speech.wav";if(service.generate(invalid)||online.calls!=1)return 14;
+ invalid=request;invalid.output_name="C:escape.wav";if(service.generate(invalid)||online.calls!=1)return 15;
+ service.set_routing_mode(static_cast<SpeechRoutingMode>(255));
+ if(service.generate(request)||unavailable.calls!=0)return 16;
+ service.set_routing_mode(SpeechRoutingMode::OnlineApproved);
  FakeSpeech unavailable(SpeechProviderKind::Online,false);service.set_online_provider(&unavailable);
  if(service.generate(request)||unavailable.calls!=0)return 10;
  class FailingLocal final:public SpeechProvider{
@@ -56,5 +62,22 @@ int main(){
  fallback.approve_online(true);
  auto fallback_result=fallback.generate(request);
  if(!fallback_result||!fallback_result.used_online||failing_local.calls!=2||fallback_online.calls!=1)return 12;
+ class ThrowingLocal final:public SpeechProvider{
+ public:
+ SpeechProviderKind kind()const override{return SpeechProviderKind::Local;}
+ bool available()const override{return true;}
+ bool synthesize(const SpeechRequest&,std::vector<std::uint8_t>&)override{throw std::runtime_error("provider failure");}
+ } throwing_local;
+ FakeSpeech never_online(SpeechProviderKind::Online);
+ SpeechGenerationService exception_safe;
+ exception_safe.set_local_provider(&throwing_local);
+ exception_safe.set_online_provider(&never_online);
+ exception_safe.set_routing_mode(SpeechRoutingMode::LocalFirst);
+ if(exception_safe.generate(request)||never_online.calls!=0)return 17;
+ exception_safe.approve_online(true);
+ FakeSpeech approved_after_throw(SpeechProviderKind::Online);
+ exception_safe.set_online_provider(&approved_after_throw);
+ auto after_throw=exception_safe.generate(request);
+ if(!after_throw||!after_throw.used_online||approved_after_throw.calls!=1)return 18;
  return 0;
 }
