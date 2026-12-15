@@ -819,6 +819,7 @@ endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(blueprint_debugger_profiler_test Tests/blueprint_debugger_profiler_test.cpp)
+ target_compile_features(blueprint_debugger_profiler_test PRIVATE cxx_std_20)
  add_test(NAME blueprint_debugger_profiler_test COMMAND blueprint_debugger_profiler_test)
  set_tests_properties(blueprint_debugger_profiler_test PROPERTIES TIMEOUT 30)
 endif()
