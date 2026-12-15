@@ -12,6 +12,7 @@ enum class VideoSourceStatus {
     Resolved,
     Missing,
     InvalidAsset,
+    AssetNotImported,
     InvalidPath,
     OutsideProject,
     NotRegularFile
@@ -109,6 +110,10 @@ public:
             result.status = VideoSourceStatus::InvalidAsset;
             return result;
         }
+        if (asset->state != mtb::sim_make::AssetState::Imported) {
+            result.status = VideoSourceStatus::AssetNotImported;
+            return result;
+        }
         resolve_relative(asset->relative_source, result);
         return result;
     }
@@ -122,7 +127,8 @@ public:
         if (!ready() || relocated_file.empty() ||
             !relocated_file.is_absolute()) return false;
         const auto* asset = assets.find(asset_id);
-        if (!asset || asset->kind != mtb::sim_make::AssetKind::Video)
+        if (!asset || asset->kind != mtb::sim_make::AssetKind::Video ||
+            asset->state != mtb::sim_make::AssetState::Imported)
             return false;
         try {
             const auto canonical = std::filesystem::canonical(relocated_file);
