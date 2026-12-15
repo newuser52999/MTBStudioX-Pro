@@ -54,7 +54,10 @@ NodeRegistry registry()
         return NodeStatus::Ok;
     });
     add(Add, "Add", [](NodeContext& c) {
-        c.set_output(3, c.input_as<std::int64_t>(1, 0) + c.input_as<std::int64_t>(2, 0));
+        // Read in a fixed order (operands of + have no defined order).
+        const std::int64_t a = c.input_as<std::int64_t>(1, 0);
+        const std::int64_t b = c.input_as<std::int64_t>(2, 0);
+        c.set_output(3, a + b);
         return NodeStatus::Ok;
     });
     add(Const, "Const", [](NodeContext& c) { c.set_output(1, std::int64_t(c.node() * 10)); return NodeStatus::Ok; });
