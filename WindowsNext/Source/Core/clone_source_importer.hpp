@@ -4,6 +4,7 @@
 #include <cctype>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -143,7 +144,7 @@ public:
     }
 
     [[nodiscard]] static ImportError validate_relative_path(
-        std::string_view path) noexcept
+        std::string_view path)
     {
         if (path.empty()) {
             return ImportError::EmptyPath;
@@ -185,7 +186,7 @@ public:
     }
 
     [[nodiscard]] static ImportedFileKind classify(
-        std::string_view path) noexcept
+        std::string_view path)
     {
         const auto separator = path.find_last_of("/\\");
         const auto dot = path.find_last_of('.');
