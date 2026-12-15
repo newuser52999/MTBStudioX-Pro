@@ -31,6 +31,7 @@ int main(){using namespace mtb::blueprint;
  auto summary=profiler.summary(1);if(summary.node_count!=4||summary.total_calls!=5||summary.total_failures!=3||summary.slowest_node.node_id!=10)return 12;
  auto sorted=profiler.snapshot(1);if(sorted.size()!=4||sorted.front().node_id!=10)return 13;
  std::ostringstream csv;if(!profiler.export_csv(csv,1)||csv.str().find("graph_id,node_id,calls")!=0||csv.str().find("1,10,2,1")==std::string::npos)return 14;
+ if(!profiler.record(2,1,0.5))return 21;
  profiler.reset(1);if(!profiler.snapshot(1).empty()||profiler.snapshot().empty())return 15;
  profiler.reset();if(!profiler.snapshot().empty()||profiler.dropped_samples()!=0U)return 16;
  BlueprintProfiler bounded(0.2,1U);
