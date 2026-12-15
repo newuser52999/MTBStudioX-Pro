@@ -62,7 +62,13 @@ struct VideoSceneWorkspaceState {
             timeline_zoom <= 16.0 &&
             timeline_scroll_ms <= 86400000U &&
             preview_position_ms <= 86400000U &&
-            (selected_scene_id == 0U || scenes.find(selected_scene_id));
+            (selected_scene_id == 0U
+                ? preview_position_ms == 0U
+                : (scenes.find(selected_scene_id) &&
+                   preview_position_ms >=
+                       scenes.find(selected_scene_id)->source_start_ms &&
+                   preview_position_ms <
+                       scenes.find(selected_scene_id)->source_end_ms));
     }
 };
 
