@@ -900,6 +900,12 @@ if(BUILD_TESTING AND NOT TARGET kokoro_worker_process_test)
  add_test(NAME kokoro_worker_process_test COMMAND kokoro_worker_process_test)
 endif()
 
+if(BUILD_TESTING AND NOT TARGET generated_audio_asset_commit_test)
+ add_executable(generated_audio_asset_commit_test Tests/generated_audio_asset_commit_test.cpp)
+ target_compile_features(generated_audio_asset_commit_test PRIVATE cxx_std_20)
+ add_test(NAME generated_audio_asset_commit_test COMMAND generated_audio_asset_commit_test)
+endif()
+
 # Blueprint Studio shared Core debugger/profiler regression coverage.
 
 if(NOT TARGET blueprint_profiler_tests)
