@@ -22,10 +22,10 @@ int main() {
         return 14;
     if (!runtime.actor_entered({0,0,10,10})) return 15;
     if (runtime.reset(static_cast<TeamSize>(2U), 150, true)) return 16;
-    if (!runtime.finishers().active(2U) || runtime.effects().size() != 16U)
+    if (!runtime.finishers().active(1U) || runtime.effects().size() != 16U)
         return 17;
     if (!runtime.reset(TeamSize::Solo, 150, true)) return 18;
     if (runtime.finishers().size() != 0U || runtime.effects().size() != 0U)
-        return 17;
+        return 19;
     return 0;
 }
