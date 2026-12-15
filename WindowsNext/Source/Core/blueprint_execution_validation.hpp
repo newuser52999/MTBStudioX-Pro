@@ -399,18 +399,6 @@ public:
                 "Graph ID must be non-zero");
         }
 
-        if (graph.nodes.empty()) {
-            add_issue(
-                report,
-                ValidationSeverity::Warning,
-                ValidationCode::EmptyGraph,
-                0U,
-                0U,
-                "Graph contains no nodes");
-            finalize_report(report);
-            return report;
-        }
-
         if (graph.nodes.size() > options_.max_nodes) {
             add_issue(
                 report,
@@ -428,6 +416,24 @@ public:
                 0U,
                 0U,
                 "Graph edge count exceeds configured validation limit");
+        }
+
+        if (graph.nodes.size() > options_.max_nodes ||
+            graph.edges.size() > options_.max_edges) {
+            finalize_report(report);
+            return report;
+        }
+
+        if (graph.nodes.empty()) {
+            add_issue(
+                report,
+                ValidationSeverity::Warning,
+                ValidationCode::EmptyGraph,
+                0U,
+                0U,
+                "Graph contains no nodes");
+            finalize_report(report);
+            return report;
         }
 
         std::unordered_map<NodeId, const ScheduledNodeSpec*> node_map;
