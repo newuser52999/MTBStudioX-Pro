@@ -24,7 +24,7 @@ template<class Image> struct AssetImportCompletion {
 // result back to that same project-wide catalog when polled.
 template<class Image> class AssetImportPipeline {
  assets::DecodeQueue<DecodedAsset<Image>> queue_;
- sim_make::HybridProjectSession* project_=nullptr;
+ sim_make::HybridProjectSession* project_=nullptr;\n std::uint64_t project_generation_=0;
 public:
  bool busy()const{return queue_.busy();}
 
