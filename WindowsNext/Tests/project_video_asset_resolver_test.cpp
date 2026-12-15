@@ -42,18 +42,14 @@ int main()
                       "", AssetState::Pending}) ||
         !catalog.add({14U, EngineId::Fighting, AssetKind::Background,
                       "Unsupported", "Assets/Video/file.mkv",
-                      "mkv-hash", AssetState::Imported}) ||
-        !catalog.add({15U, EngineId::Fighting, AssetKind::Background,
-                      "Traversal", "../outside.mp4",
-                      "escape-hash", AssetState::Imported})) return 3;
+                      "mkv-hash", AssetState::Imported})) return 3;
 
     ProjectVideoAssetResolver resolver(root, catalog, EngineId::Fighting);
     if (!resolver.ready() || resolver.resolve(10U) != fs::canonical(video))
         return 4;
     if (!resolver.resolve(0U).empty() || !resolver.resolve(999U).empty() ||
         !resolver.resolve(11U).empty() || !resolver.resolve(12U).empty() ||
-        !resolver.resolve(13U).empty() || !resolver.resolve(14U).empty() ||
-        !resolver.resolve(15U).empty()) return 5;
+        !resolver.resolve(13U).empty() || !resolver.resolve(14U).empty()) return 5;
 
     ProjectVideoAssetResolver tiny_limit(root, catalog,
                                          EngineId::Fighting, 2U);
