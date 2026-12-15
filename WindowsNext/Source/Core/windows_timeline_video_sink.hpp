@@ -18,6 +18,9 @@ class WindowsTimelineVideoSink final:public sim_make::MediaVideoSink {
 public:
  WindowsTimelineVideoSink(Resolve resolve,Present present)
   :resolve_(std::move(resolve)),present_(std::move(present)){}
+ WindowsTimelineVideoSink(ProjectVideoAssetResolver resolver,Present present)
+  :resolve_([resolver=std::move(resolver)](std::uint64_t id){return resolver.resolve(id);}),
+   present_(std::move(present)){}
  bool supports_paused_preview()const override{return true;}
  bool open(const sim_make::MediaVideoCommand& command)override{
   if(!resolve_||!present_||!command.clip_id||!command.asset_id||readers_.count(command.clip_id))return false;
