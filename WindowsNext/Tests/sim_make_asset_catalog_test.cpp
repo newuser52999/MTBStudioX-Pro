@@ -37,6 +37,10 @@ int main(){
     !catalog.find(1)->content_hash.empty())return 13;
  if(!catalog.set_import_result(1,AssetState::Imported,"sha256:recovered")||
     catalog.find(1)->content_hash!="sha256:recovered")return 14;
+ // Persisted failed records may contain a legacy digest. Never expose it.
+ if(!catalog.add({12,EngineId::Platformer,AssetKind::Stage,"Failed stage","Assets/Stages/failed.stage","sha256:legacy",AssetState::Failed})||
+    catalog.find(12)->state!=AssetState::Failed||
+    !catalog.find(12)->content_hash.empty())return 15;
  if(!catalog.remove(3)||catalog.remove(3)||catalog.count(EngineId::TransportTycoon)!=0)return 6;
  if(catalog.add({4,EngineId::Platformer,AssetKind::Audio,"Bad","/root/file.wav","",AssetState::Pending})||
     catalog.add({5,EngineId::Platformer,AssetKind::Audio,"Bad","C:\\file.wav","",AssetState::Pending}))return 7;
