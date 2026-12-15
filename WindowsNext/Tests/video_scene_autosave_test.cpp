@@ -24,6 +24,11 @@ int main()
     VideoSceneAutosaveDebouncer debounce(std::chrono::milliseconds(500));
     VideoSceneRecoveryStore recovery(root);
     if (!recovery.ready()) return 3;
+    VideoSceneWorkspaceState workspace;
+    workspace.selected_scene_id = 1U;
+    workspace.timeline_scroll_ms = 1250U;
+    workspace.preview_position_ms = 750U;
+    workspace.timeline_zoom = 2.5;
 
     const auto start = VideoSceneAutosaveDebouncer::TimePoint{};
     if (!editor.rename_scene(1,"Opening revised") || !editor.is_dirty())
@@ -33,19 +38,24 @@ int main()
             start+std::chrono::milliseconds(499)) ||
         !editor.is_dirty() || !debounce.pending()) return 5;
     if (!poll_video_scene_autosave(editor,debounce,recovery,
-            start+std::chrono::milliseconds(500)) ||
+            start+std::chrono::milliseconds(500),workspace) ||
         editor.is_dirty() || debounce.pending()) return 6;
 
     VideoSceneList restored;
-    if (!recovery.restore(restored) || restored.scenes().size()!=2 ||
+    VideoSceneWorkspaceState restored_workspace;
+    if (!recovery.restore(restored,&restored_workspace) || restored.scenes().size()!=2 ||
         restored.find(1)->name!="Opening revised" ||
-        restored.find(2)->source_start_ms!=1000) return 7;
+        restored.find(2)->source_start_ms!=1000 ||
+        restored_workspace.selected_scene_id!=1U ||
+        restored_workspace.timeline_scroll_ms!=1250U ||
+        restored_workspace.preview_position_ms!=750U ||
+        restored_workspace.timeline_zoom!=2.5) return 7;
 
     // A second committed snapshot retains a previous backup.
     if (!editor.rename_scene(2,"Dialogue revised")) return 8;
     request_video_scene_autosave(editor,debounce,start+std::chrono::seconds(2));
     if (!poll_video_scene_autosave(editor,debounce,recovery,
-            start+std::chrono::milliseconds(2500))) return 9;
+            start+std::chrono::milliseconds(2500),workspace)) return 9;
     if (!recovery.restore(restored) ||
         restored.find(2)->name!="Dialogue revised") return 10;
 
@@ -61,7 +71,13 @@ int main()
     // Failed persistence must not mark the editor clean.
     VideoSceneList invalid;
     if (invalid.add({3,88,0,0,0,"Bad",""})) return 12;
-    if (recovery.save(invalid)) return 13;
+    if (recovery.save(invalid,workspace)) return 13;
+    auto invalid_workspace=workspace;
+    invalid_workspace.selected_scene_id=999999U;
+    if (recovery.save(scenes,invalid_workspace)) return 15;
+    invalid_workspace=workspace;
+    invalid_workspace.timeline_zoom=100.0;
+    if (recovery.save(scenes,invalid_workspace)) return 16;
 
     if (!recovery.remove_snapshot() || fs::exists(snapshot)) return 14;
     fs::remove_all(root,ec);
