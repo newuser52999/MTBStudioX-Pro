@@ -45,3 +45,10 @@ jobs:
             -o blueprint_graph_document_test
       - name: Run graph document regression
         run: ./blueprint_graph_document_test
+      - name: Build graph serialization regression
+        run: |
+          g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic \
+            WindowsNext/Tests/blueprint_graph_serialization_test.cpp \
+            -o blueprint_graph_serialization_test
+      - name: Run graph serialization regression
+        run: ./blueprint_graph_serialization_test
