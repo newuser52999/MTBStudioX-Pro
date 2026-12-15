@@ -767,7 +767,8 @@ static LRESULT CALLBACK timeline_canvas_proc_impl(HWND w,UINT m,WPARAM a,LPARAM 
   clone_timeline_viewport.configure(double((std::max)(1L,rc.right)),clone_timeline_zoom,clone_timeline_scroll_ms);
   const int delta=GET_WHEEL_DELTA_WPARAM(a);
   if(GET_KEYSTATE_WPARAM(a)&MK_CONTROL){
-   const double x=static_cast<double>(GET_X_LPARAM(b));
+   POINT cursor{GET_X_LPARAM(b),GET_Y_LPARAM(b)};ScreenToClient(w,&cursor);
+   const double x=static_cast<double>(cursor.x);
    const auto anchor_time=clone_timeline_viewport.pixel_to_time((std::max)(0.0,(std::min)(double(rc.right),x)));
    clone_timeline_zoom=(std::max)(1.0,(std::min)(10000.0,clone_timeline_zoom*(delta>0?1.2:1.0/1.2)));
    clone_timeline_viewport.set_zoom(clone_timeline_zoom);
