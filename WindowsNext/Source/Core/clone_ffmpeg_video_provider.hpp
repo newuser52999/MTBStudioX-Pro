@@ -49,18 +49,31 @@ public:
     if(!f){std::filesystem::remove_all(job,ec);return false;}}
    HANDLE hlog=CreateFileW(log.c_str(),GENERIC_WRITE,FILE_SHARE_READ,nullptr,CREATE_NEW,FILE_ATTRIBUTE_TEMPORARY,nullptr);
    if(hlog==INVALID_HANDLE_VALUE){std::filesystem::remove_all(job,ec);return false;}
+   HANDLE hnull=CreateFileW(L"NUL",GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+   if(hnull==INVALID_HANDLE_VALUE){CloseHandle(hlog);std::filesystem::remove_all(job,ec);return false;}
+   HANDLE job_object=CreateJobObjectW(nullptr,nullptr);
+   if(job_object==nullptr){CloseHandle(hnull);CloseHandle(hlog);std::filesystem::remove_all(job,ec);return false;}
+   JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+   limits.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+   if(!SetInformationJobObject(job_object,JobObjectExtendedLimitInformation,&limits,sizeof(limits))){
+    CloseHandle(job_object);CloseHandle(hnull);CloseHandle(hlog);std::filesystem::remove_all(job,ec);return false;
+   }
    const auto q=[](const std::wstring& v){return L"\""+v+L"\"";};
    std::wstring cmd=q(executable_.wstring())+L" -nostdin -hide_banner -loglevel error -y -i "+q(in.wstring())+
-    L" -map 0:v:0 -map 0:a? -c:v libx264 -preset veryfast -crf 20 -c:a aac -b:a 192k -movflags +faststart "+q(out.wstring());
-   STARTUPINFOW si{};si.cb=sizeof(si);si.dwFlags=STARTF_USESTDHANDLES;si.hStdOutput=hlog;si.hStdError=hlog;si.hStdInput=GetStdHandle(STD_INPUT_HANDLE);
+    L" -map 0:v:0 -map 0:a? -map_metadata 0 -map_chapters 0 -fps_mode passthrough -c:v libx264 -preset veryfast -crf 20 -c:a aac -b:a 192k -movflags +faststart "+q(out.wstring());
+   STARTUPINFOW si{};si.cb=sizeof(si);si.dwFlags=STARTF_USESTDHANDLES;si.hStdOutput=hlog;si.hStdError=hlog;si.hStdInput=hnull;
    PROCESS_INFORMATION pi{};
    const BOOL ok=CreateProcessW(executable_.c_str(),cmd.data(),nullptr,nullptr,TRUE,CREATE_NO_WINDOW,nullptr,job.c_str(),&si,&pi);
-   CloseHandle(hlog);
-   if(!ok){std::filesystem::remove_all(job,ec);return false;}
+   CloseHandle(hnull);CloseHandle(hlog);
+   if(!ok){CloseHandle(job_object);std::filesystem::remove_all(job,ec);return false;}
+   if(!AssignProcessToJobObject(job_object,pi.hProcess)){
+    TerminateProcess(pi.hProcess,3U);WaitForSingleObject(pi.hProcess,5000U);
+    CloseHandle(pi.hThread);CloseHandle(pi.hProcess);CloseHandle(job_object);std::filesystem::remove_all(job,ec);return false;
+   }
    const DWORD wait=WaitForSingleObject(pi.hProcess,timeout_ms_);
    DWORD code=1U;if(wait==WAIT_TIMEOUT){TerminateProcess(pi.hProcess,2U);WaitForSingleObject(pi.hProcess,5000U);}
    else if(wait==WAIT_OBJECT_0)GetExitCodeProcess(pi.hProcess,&code);
-   CloseHandle(pi.hThread);CloseHandle(pi.hProcess);
+   CloseHandle(pi.hThread);CloseHandle(pi.hProcess);CloseHandle(job_object);
    if(wait!=WAIT_OBJECT_0||code!=0U||!std::filesystem::is_regular_file(out,ec)||ec){std::filesystem::remove_all(job,ec);return false;}
    const auto size=std::filesystem::file_size(out,ec);
    if(ec||size<12U||size>max_output_bytes_){std::filesystem::remove_all(job,ec);return false;}
