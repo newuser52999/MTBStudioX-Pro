@@ -54,6 +54,7 @@ static mtb::NpuStatus npu_status=mtb::NpuStatus::Unknown;
 #include "../Core/image_budget.hpp"
 #include "../Core/processing_stats.hpp"
 #include "../Core/lsr_graphics_diagnostics.hpp"
+#include "../Core/speech_generation_service.hpp"
 static mtb::ProcessingStats processing_stats;
 #include <commdlg.h>
 #include <cwchar>
@@ -976,6 +977,24 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"v",WS_CHILD|WS_VISIBLE,434,3184,26,24,w,reinterpret_cast<HMENU>(300),nullptr,nullptr);
  CreateWindowW(L"EDIT",L"16",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,465,3184,40,24,w,reinterpret_cast<HMENU>(301),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Snap",WS_CHILD|WS_VISIBLE,508,3184,52,24,w,reinterpret_cast<HMENU>(302),nullptr,nullptr);
+ // Voice Generator workspace. Generation remains safely unavailable until a local
+ // provider is configured; these controls are the real editable request surface.
+ CreateWindowW(L"STATIC",L"Voice Generator — local speech synthesis",WS_CHILD|WS_VISIBLE,20,3220,540,22,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Text",WS_CHILD|WS_VISIBLE,20,3248,55,22,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_MULTILINE|ES_AUTOVSCROLL|WS_VSCROLL,20,3272,540,92,w,reinterpret_cast<HMENU>(510),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Language",WS_CHILD|WS_VISIBLE,20,3372,75,22,w,nullptr,nullptr,nullptr);
+ HWND voice_language=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|CBS_DROPDOWNLIST,100,3368,130,180,w,reinterpret_cast<HMENU>(511),nullptr,nullptr);
+ for(const wchar_t* item:{L"English (US)",L"English (UK)",L"English (Australia)"})SendMessageW(voice_language,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(item));
+ SendMessageW(voice_language,CB_SETCURSEL,0,0);
+ CreateWindowW(L"STATIC",L"Voice",WS_CHILD|WS_VISIBLE,245,3372,45,22,w,nullptr,nullptr,nullptr);
+ HWND voice_choice=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|CBS_DROPDOWNLIST,295,3368,150,180,w,reinterpret_cast<HMENU>(512),nullptr,nullptr);
+ for(const wchar_t* item:{L"af_heart",L"af_bella",L"am_adam",L"bf_emma",L"bm_george"})SendMessageW(voice_choice,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(item));
+ SendMessageW(voice_choice,CB_SETCURSEL,0,0);
+ CreateWindowW(L"STATIC",L"Speed",WS_CHILD|WS_VISIBLE,20,3405,50,22,w,nullptr,nullptr,nullptr);
+ HWND voice_speed=CreateWindowW(TRACKBAR_CLASSW,L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|TBS_AUTOTICKS,75,3398,220,32,w,reinterpret_cast<HMENU>(513),nullptr,nullptr);
+ SendMessageW(voice_speed,TBM_SETRANGE,TRUE,MAKELONG(50,200));SendMessageW(voice_speed,TBM_SETPOS,TRUE,100);
+ CreateWindowW(L"BUTTON",L"Generate speech",WS_CHILD|WS_VISIBLE|WS_TABSTOP|WS_DISABLED,310,3400,145,28,w,reinterpret_cast<HMENU>(514),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Local Kokoro provider is not yet configured. Generation is disabled; no online fallback is used.",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,3440,540,38,w,reinterpret_cast<HMENU>(515),nullptr,nullptr);
  refresh_object_detail_label(w);
  CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|WS_HSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,2965,540,100,w,reinterpret_cast<HMENU>(269),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Shared project asset browser",WS_CHILD|WS_VISIBLE,20,1880,550,22,w,nullptr,nullptr,nullptr);
@@ -1218,6 +1237,10 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Import image",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,280,815,150,28,w,reinterpret_cast<HMENU>(105),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Test selected upscaler",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,20,815,240,28,w,reinterpret_cast<HMENU>(104),nullptr,nullptr);
  return 0;}
+ if(m==WM_COMMAND&&LOWORD(a)==514&&HIWORD(a)==BN_CLICKED){
+  SetDlgItemTextW(w,515,L"Speech generation unavailable: configure the local Kokoro worker and provider before enabling synthesis. No cloud service will be used.");
+  return 0;
+ }
  if(m==WM_COMMAND&&LOWORD(a)==239&&HIWORD(a)==BN_CLICKED){
   const auto list=GetDlgItem(w,232);const auto index=SendMessageW(list,LB_GETCURSEL,0,0);
   if(index==LB_ERR){SetDlgItemTextW(w,235,L"Select an asset first.");return 0;}
