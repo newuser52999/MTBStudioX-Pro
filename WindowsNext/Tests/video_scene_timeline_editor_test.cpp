@@ -11,6 +11,25 @@ int main()
     if (!editor.select(1) || editor.selected_scene_id() != 1 ||
         !editor.selected_scene() || editor.select(999)) return 2;
 
+    // Scene properties are editable and participate in undo/redo.
+    if (!editor.rename_scene(1,"Opening revised") ||
+        scenes.find(1)->name!="Opening revised") return 19;
+    if (editor.rename_scene(1,"") ||
+        editor.rename_scene(1,"Opening revised")) return 20;
+    if (!editor.undo() || scenes.find(1)->name!="Opening") return 21;
+    if (!editor.redo() || scenes.find(1)->name!="Opening revised") return 22;
+    if (!editor.set_scene_thumbnail(1,"Thumbnails/scene_1.png") ||
+        scenes.find(1)->thumbnail_relative_path!="Thumbnails/scene_1.png")
+        return 23;
+    if (editor.set_scene_thumbnail(1,"../outside.png")) return 24;
+    if (!editor.clear_scene_thumbnail(1) ||
+        !scenes.find(1)->thumbnail_relative_path.empty()) return 25;
+    if (!editor.undo() ||
+        scenes.find(1)->thumbnail_relative_path!="Thumbnails/scene_1.png")
+        return 26;
+    if (!editor.redo() ||
+        !scenes.find(1)->thumbnail_relative_path.empty()) return 27;
+
     if (!editor.move_scene(2,0) ||
         scenes.find(2)->timeline_start_ms != 0 ||
         scenes.find(2)->source_start_ms != 1000 ||
