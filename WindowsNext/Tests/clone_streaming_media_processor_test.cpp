@@ -99,5 +99,26 @@ int main() {
         std::filesystem::file_size(stored, ec) != 4U || ec) return 9;
     std::filesystem::remove_all(root, ec);
     if (ec) return 10;
+    StreamingMediaProcessor input_limited(4U, 8U);
+    if (!input_limited.register_provider(MediaProcessorKind::Video,
+        [](const StreamingMediaRequest&, const MediaChunkReadFn&,
+           const MediaChunkWriteFn&) { return true; })) return 11;
+    StreamingMediaRequest too_much_input{
+        {MediaProcessorKind::Video, "video/large.mp4"}, 5U, 0U, 2U};
+    if (input_limited.process(too_much_input, empty_reader, discard) !=
+        StreamingMediaError::InvalidRequest) return 12;
+
+    StreamingMediaProcessor short_input(8U, 8U);
+    if (!short_input.register_provider(MediaProcessorKind::Audio,
+        [](const StreamingMediaRequest&, const MediaChunkReadFn& read,
+           const MediaChunkWriteFn&) {
+            std::array<std::byte, 2> part{};
+            std::size_t count = 0U;
+            return read(part, count) && count == 0U;
+        })) return 13;
+    StreamingMediaRequest missing_bytes{
+        {MediaProcessorKind::Audio, "audio/short.wav"}, 2U, 0U, 2U};
+    if (short_input.process(missing_bytes, empty_reader, discard) !=
+        StreamingMediaError::Incomplete) return 14;
     return 0;
 }
