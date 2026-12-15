@@ -26,6 +26,16 @@ public:
  bool selected(std::uint64_t id) const { return has(id); }
  const std::vector<std::uint64_t>& ids() const noexcept { return ids_; }
  std::size_t size() const noexcept { return ids_.size(); }
+ bool trim_end_by(MediaTimeline& timeline,const AssetCatalog& assets,std::int64_t delta) const {
+  if(ids_.empty()||delta==0) return false;
+  auto candidate=timeline.clips();
+  for(auto& c:candidate) if(has(c.id)) {
+   if(delta<0) { auto n=static_cast<std::uint64_t>(-(delta+1))+1U; if(n>=c.duration_ms)return false; c.duration_ms-=n; }
+   else { auto n=static_cast<std::uint64_t>(delta); if(n>(std::numeric_limits<std::uint64_t>::max)()-c.duration_ms)return false; c.duration_ms+=n; }
+  }
+  for(auto id:ids_) if(!timeline.find(id)) return false;
+  return timeline.replace_all(candidate,assets);
+ }
  bool move_by(MediaTimeline& timeline,const AssetCatalog& assets,std::int64_t delta) const {
   if(ids_.empty()||delta==0) return false;
   auto candidate=timeline.clips();
