@@ -87,7 +87,7 @@ public:
 #endif
  }
  struct ExtractedVideoFrame {
-  std::uint64_t presentation_timestamp=0U;
+  std::uint64_t frame_index=0U;
   std::vector<std::byte> jpeg_bytes;
  };
  [[nodiscard]] bool extract_frames(std::span<const std::byte> input,
@@ -120,7 +120,7 @@ public:
    const auto q=[](const std::wstring& v){return L"\""+v+L"\"";};
    std::wstring cmd=q(executable_.wstring())+L" -nostdin -hide_banner -loglevel error -y -i "+q(in.wstring())+
     L" -map 0:v:0 -vf fps="+std::to_wstring(frames_per_second)+L" -frames:v "+std::to_wstring(maximum_frames)+
-    L" -frame_pts 1 -c:v mjpeg -q:v 3 "+q(pattern.wstring());
+    L" -c:v mjpeg -q:v 3 "+q(pattern.wstring());
    STARTUPINFOW si{};si.cb=sizeof(si);si.dwFlags=STARTF_USESTDHANDLES;si.hStdOutput=hlog;si.hStdError=hlog;si.hStdInput=hnull;
    PROCESS_INFORMATION pi{};const BOOL ok=CreateProcessW(executable_.c_str(),cmd.data(),nullptr,nullptr,TRUE,CREATE_NO_WINDOW,nullptr,job.c_str(),&si,&pi);
    CloseHandle(hnull);CloseHandle(hlog);
@@ -134,13 +134,13 @@ public:
    CloseHandle(pi.hThread);CloseHandle(pi.hProcess);CloseHandle(job_object);
    if(wait!=WAIT_OBJECT_0||code!=0U){std::filesystem::remove_all(job,ec);return false;}
    std::vector<ExtractedVideoFrame> candidate;std::uint64_t total=0U;
-   for(std::uint32_t index=0U;index<maximum_frames;++index){
+   for(std::uint32_t index=1U;index<=maximum_frames;++index){
     const auto file=job/(L"frame_"+[&](){wchar_t b[16]{};swprintf_s(b,L"%08u",index);return std::wstring(b);}()+L".jpg");
     if(!std::filesystem::exists(file,ec)){if(ec){std::filesystem::remove_all(job,ec);return false;}break;}
     const auto size=std::filesystem::file_size(file,ec);
     if(ec||size<4U||size>maximum_total_bytes-total){std::filesystem::remove_all(job,ec);return false;}
     std::ifstream f(file,std::ios::binary);if(!f){std::filesystem::remove_all(job,ec);return false;}
-    ExtractedVideoFrame frame;frame.jpeg_bytes.resize(static_cast<std::size_t>(size));
+    ExtractedVideoFrame frame;frame.frame_index=static_cast<std::uint64_t>(index-1U);frame.jpeg_bytes.resize(static_cast<std::size_t>(size));
     f.read(reinterpret_cast<char*>(frame.jpeg_bytes.data()),static_cast<std::streamsize>(size));
     if(!f||f.peek()!=std::char_traits<char>::eof()||
        frame.jpeg_bytes[0]!=std::byte{0xFF}||frame.jpeg_bytes[1]!=std::byte{0xD8}||
