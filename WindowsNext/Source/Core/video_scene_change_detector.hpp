@@ -7,6 +7,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 namespace mtb::media {
@@ -35,6 +36,7 @@ class VideoSceneChangeDetector final {
     Histogram previous_{};
     bool has_previous_ = false;
     std::uint64_t previous_timestamp_ms_ = 0;
+    std::uint64_t last_boundary_ms_ = 0;
     VideoSceneAnalysisResult result_;
 
     bool valid_frame(const RgbaImage& frame) const noexcept
@@ -115,9 +117,10 @@ public:
         if (has_previous_) {
             const auto change = distance(previous_, current);
             if (change >= options_.scene_change_threshold &&
-                timestamp_ms - previous_timestamp_ms_ >=
+                timestamp_ms - last_boundary_ms_ >=
                     options_.minimum_scene_duration_ms) {
                 result_.boundaries.push_back({timestamp_ms, change});
+                last_boundary_ms_ = timestamp_ms;
             }
         }
 
@@ -139,6 +142,7 @@ public:
         previous_ = {};
         has_previous_ = false;
         previous_timestamp_ms_ = 0;
+        last_boundary_ms_ = 0;
         result_ = {};
     }
 };
