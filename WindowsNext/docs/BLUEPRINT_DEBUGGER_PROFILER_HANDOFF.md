@@ -72,3 +72,17 @@ This repository integration has not yet been built or tested in this environment
 4. Add profiler display, per-node heat map, frame/tick aggregation and CSV export action.
 5. Run the focused CTest target and Windows GUI smoke test.
 6. Add interpreter/native-compiled execution parity tests when both runtimes exist.
+
+## C++20 execution instrumentation adapter
+
+Added `Source/Core/blueprint_execution_hooks.hpp` as a shared-Core adapter. It composes the debugger and profiler without imposing a graph representation or owning the executor. Added `Tests/blueprint_execution_hooks_test.cpp` and registered it as a C++20 CTest target under `MTB_FULL_TEST_SUITE`.
+
+Executor integration contract:
+
+1. Before dispatching a node, call `hooks.before_node(graph_id, node_id)`. A true result means the executor must stop dispatching and enter its own paused/wait state; this adapter does not block an execution thread.
+2. Immediately around actual node execution, create `auto scope = hooks.begin_node(graph_id, node_id)`.
+3. Call `scope.mark_failed()` when node execution fails. Scope destruction records the terminal debugger event and timing sample.
+4. Call `hooks.graph_tick_finished(graph_id)` after a graph tick to complete Step Graph behavior.
+5. Connect debugger UI commands to `pause`, `resume`, `step_node`, `step_graph`, and `stop`. Read snapshots/events and profiler snapshots for display.
+
+The adapter and its focused test are committed. Repository tree inspection found no existing Blueprint graph executor implementation to patch directly. Therefore, do not claim the runtime or GUI is fully wired until the actual executor and Blueprint UI files are identified and connected by the application owner. The project-wide CMake language standard remains C++17; both Blueprint test targets explicitly request C++20. Any production target including these headers must also opt into C++20.
