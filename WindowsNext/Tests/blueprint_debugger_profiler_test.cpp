@@ -26,6 +26,16 @@ int main(){using namespace mtb::blueprint;
  auto events=dbg.events_for(1);
  if(events.size()!=3||events[0].sequence>=events[1].sequence||events[2].kind!=DebugEventKind::NodeFailed||!events[2].has_error)return 7;
  dbg.pause(2,20);if(!dbg.should_break_before(2,99)||dbg.should_break_before(1,99))return 8;
+ // A paused graph must not interrupt a different running graph.
+ dbg.on_node_started(1,77);
+ if(dbg.should_break_before(1,78)||!dbg.should_break_before(2,78)||
+    dbg.snapshot(1).mode!=DebugRunMode::Running||
+    dbg.snapshot(2).mode!=DebugRunMode::Paused)return 24;
+ dbg.step_node(2);
+ dbg.on_node_started(1,79);dbg.on_node_finished(1,79);
+ if(dbg.snapshot(2).mode!=DebugRunMode::StepNode)return 25;
+ dbg.on_node_finished(2,20);
+ if(dbg.snapshot(2).mode!=DebugRunMode::Paused)return 26;
  BlueprintProfiler profiler(0.5);
  const std::array<NodeTimingSample,2> batch{{{1,20,1.5,false},{1,21,2.5,true}}};
  if(profiler.record_batch(std::span<const NodeTimingSample>{batch})!=2)return 18;
