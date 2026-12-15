@@ -106,7 +106,7 @@ inline bool load_project(std::istream& in,HybridProjectSession& destination) {
   if(!(in>>a.id>>aengine>>kind>>std::quoted(a.logical_name)
         >>std::quoted(a.relative_source)>>std::quoted(a.content_hash)>>state))return false;
   if(aengine>static_cast<unsigned>(EngineId::TransportTycoon)||
-     kind>static_cast<unsigned>(AssetKind::UserInterface)||
+     kind>static_cast<unsigned>(AssetKind::Video)||
      state>static_cast<unsigned>(AssetState::Failed))return false;
   a.engine=static_cast<EngineId>(aengine);a.kind=static_cast<AssetKind>(kind);
   a.state=static_cast<AssetState>(state);
