@@ -27,11 +27,22 @@ public:
     }
     bool prepare(mtb::stage::PhysicsBridge& physics,const Tuning& tuning,Input input,double dt) {
         if(!registered_||prepared_||!std::isfinite(dt)||dt<=0||dt>0.1)return false;
-        previous_x_=motion_.x;previous_y_=motion_.y;
-        step(motion_,tuning,input,dt);
-        motion_.x=previous_x_;motion_.y=previous_y_;
-        if(!physics.set_character_velocity(body_id_,motion_.vx,motion_.vy))return false;
-        prepared_=true;return true;
+        const double start_x=motion_.x;
+        const double start_y=motion_.y;
+        Motion candidate=motion_;
+        step(candidate,tuning,input,dt);
+        // The provider is authoritative for position. Keep the candidate's
+        // timers/velocity locally, but do not publish them until the provider
+        // accepts the velocity update.
+        candidate.x=start_x;
+        candidate.y=start_y;
+        if(!physics.set_character_velocity(body_id_,candidate.vx,candidate.vy))
+            return false;
+        previous_x_=start_x;
+        previous_y_=start_y;
+        motion_=candidate;
+        prepared_=true;
+        return true;
     }
     bool resolve_after_world_step(mtb::stage::PhysicsBridge& physics,
                                   const mtb::stage::InteractiveStage& stage,double dt) {
