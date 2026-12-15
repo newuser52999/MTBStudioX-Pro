@@ -2,6 +2,7 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <vector>
 using namespace mtb::clone;
 int main(){
  const auto root=std::filesystem::temp_directory_path()/"mtb_clone_timeline_sink_test";
@@ -17,5 +18,12 @@ int main(){
  if(!sink.seek(7U,(std::numeric_limits<std::uint64_t>::max)())||got!=2U)return 10;
  sink.close(7U);if(sink.present(7U,0U))return 7;
  if(sink.register_sequence(0U,"bad",2U,3U))return 8;
+ const std::vector<std::uint64_t> pts{0U,100U,700U};
+ if(!sink.register_sequence(43U,"seq",2U,pts))return 11;
+ if(!sink.open({8U,43U,0U}))return 12;
+ if(!sink.seek(8U,500U)||got!=1U||got_timestamp!=100U)return 13;
+ if(!sink.seek(8U,800U)||got!=2U||got_timestamp!=700U)return 14;
+ if(sink.register_sequence(44U,"seq",2U,std::vector<std::uint64_t>{0U,100U,100U}))return 15;
+ if(sink.register_sequence(45U,"seq",2U,std::vector<std::uint64_t>{1U,100U}))return 16;
  std::filesystem::remove_all(root,ec);return ec?9:0;
 }
