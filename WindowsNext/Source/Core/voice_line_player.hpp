@@ -85,6 +85,11 @@ public:
             gain_ * gain_scale > 4.0f) {
             return {};
         }
+        if (owned_audio_) {
+            return mixer_->play_owned(
+                clip_, std::static_pointer_cast<const void>(owned_audio_),
+                AudioBus::Voice, gain_ * gain_scale, pan, false);
+        }
         return mixer_->play(clip_, AudioBus::Voice, gain_ * gain_scale,
                             pan, false);
     }
