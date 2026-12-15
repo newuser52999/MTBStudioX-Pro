@@ -38,7 +38,8 @@ public:
     explicit StreamingMediaProcessor(
         std::uint64_t max_file_bytes,
         std::uint64_t max_total_bytes) noexcept
-        : budget_(max_file_bytes, max_total_bytes), max_input_file_bytes_(max_file_bytes) {}
+        : max_file_bytes_(max_file_bytes), max_total_bytes_(max_total_bytes),
+          max_input_file_bytes_(max_file_bytes) {}
 
     [[nodiscard]] bool register_provider(
         MediaProcessorKind kind, StreamingMediaTransformFn provider)
@@ -52,13 +53,14 @@ public:
         const MediaChunkReadFn& source,
         const MediaChunkWriteFn& destination)
     {
+        MediaOutputBudget budget(max_file_bytes_, max_total_bytes_);
         if (!source || !destination || request.media.relative_path.empty() ||
             request.chunk_bytes == 0U || request.chunk_bytes > 4U * 1024U * 1024U ||
             request.input_size > max_input_file_bytes_ || request.output_size > max_input_file_bytes_)
             return StreamingMediaError::InvalidRequest;
         const auto found = providers_.find(request.media.kind);
         if (found == providers_.end()) return StreamingMediaError::ProviderMissing;
-        if (budget_.begin(request.media.relative_path, request.output_size) !=
+        if (budget.begin(request.media.relative_path, request.output_size) !=
             MediaBudgetError::None)
             return StreamingMediaError::OutputLimitFailed;
 
@@ -95,7 +97,7 @@ public:
                     write_failed = true;
                     return false;
                 }
-                const auto error = budget_.write(chunk, [&](std::span<const std::byte> data) {
+                const auto error = budget.write(chunk, [&](std::span<const std::byte> data) {
                     try { return destination(data); }
                     catch (...) { return false; }
                 });
@@ -118,8 +120,8 @@ public:
         if (!provider_ok) return StreamingMediaError::ProviderFailed;
         if (input_read != request.input_size || output_written != request.output_size)
             return StreamingMediaError::Incomplete;
-        if (budget_.end() != MediaBudgetError::None ||
-            budget_.finish() != MediaBudgetError::None)
+        if (budget.end() != MediaBudgetError::None ||
+            budget.finish() != MediaBudgetError::None)
             return StreamingMediaError::OutputLimitFailed;
         return StreamingMediaError::None;
     }
@@ -130,7 +132,8 @@ private:
             return static_cast<std::size_t>(value);
         }
     };
-    MediaOutputBudget budget_;
+    std::uint64_t max_file_bytes_;
+    std::uint64_t max_total_bytes_;
     std::uint64_t max_input_file_bytes_;
     std::unordered_map<MediaProcessorKind, StreamingMediaTransformFn, EnumHash> providers_;
 };
