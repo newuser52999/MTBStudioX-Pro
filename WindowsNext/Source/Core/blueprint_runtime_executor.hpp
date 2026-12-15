@@ -250,7 +250,7 @@ public:
         (void)scheduler_.cancel_tick(graph_id, queue_);
         flow_.clear_graph(graph_id);
         context_.clear_graph_state(graph_id);
-        hooks_.debugger().clear_graph_state(graph_id);
+        reset_debugger_for_graph(hooks_.debugger(), graph_id);
 
         std::scoped_lock lock(executor_mutex_);
         paused_tasks_.erase(graph_id);
@@ -769,14 +769,38 @@ private:
         paused_tasks_[graph_id].push_front(std::move(task));
     }
 
+    template<class Debugger>
+    static void reset_debugger_for_graph(Debugger& debugger, GraphId graph_id)
+    {
+        if constexpr (requires { debugger.clear_graph_state(graph_id); }) {
+            debugger.clear_graph_state(graph_id);
+        } else if constexpr (requires { debugger.snapshot(graph_id); }) {
+            // The legacy debugger cannot erase individual graph history.
+            // Restore run mode without touching other graphs or breakpoints.
+            if (debugger.snapshot(graph_id).mode != DebugRunMode::Running) {
+                debugger.resume(graph_id);
+            }
+        } else if (debugger.snapshot().graph_id == graph_id) {
+            debugger.resume(graph_id);
+        }
+    }
+
+    template<class Debugger>
+    [[nodiscard]] static DebuggerSnapshot debugger_snapshot_for(
+        const Debugger& debugger, const GraphId graph_id)
+    {
+        if constexpr (requires { debugger.snapshot(graph_id); }) {
+            return debugger.snapshot(graph_id);
+        } else {
+            auto snapshot = debugger.snapshot();
+            return snapshot.graph_id == graph_id ? snapshot : DebuggerSnapshot{};
+        }
+    }
+
     [[nodiscard]] DebuggerSnapshot debug_snapshot_for(
         const GraphId graph_id) const
     {
-        auto snapshot = hooks_.debugger().snapshot();
-        if (snapshot.graph_id != graph_id) {
-            return DebuggerSnapshot{};
-        }
-        return snapshot;
+        return debugger_snapshot_for(hooks_.debugger(), graph_id);
     }
 
     [[nodiscard]] bool is_stopped_graph(const GraphId graph_id) const
