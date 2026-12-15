@@ -56,16 +56,19 @@ int main()
         return EXIT_FAILURE;
     }
 
+    // Keep wall-clock timing independent of deterministic ranking checks.
+    BlueprintProfiler scope_profiler(0.5);
     bool failed = false;
     {
-        auto scope = profiler.measure(1U, 12U, failed);
+        auto scope = scope_profiler.measure(1U, 12U, failed);
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
         failed = true;
     }
 
-    if (!profiler.find(1U, 12U, p) ||
+    if (!scope_profiler.find(1U, 12U, p) ||
         p.calls != 1U ||
-        p.failures != 1U) {
+        p.failures != 1U ||
+        !profiler.record(1U, 12U, 1.0, true)) {
         return EXIT_FAILURE;
     }
 
