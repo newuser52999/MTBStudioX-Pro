@@ -1263,7 +1263,34 @@ private:
                 spec, inv.inputs[0], signal).to_dispatch_outcome();
         });
 
-    return while_ok == NodeRegistryError::None &&
+    auto gate_ok = registry.register_or_replace(
+        NodeDescriptor{
+            "core.gate", "Gate", StudioDomain::Core,
+            NodeKind::Branch,
+            {{"mode", RuntimeValueKind::Uint64, true},
+             {"exit_node", RuntimeValueKind::Uint64, true},
+             {"initially_open", RuntimeValueKind::Bool, false}},
+            {{"open", RuntimeValueKind::Bool, true}}, true, 4U
+        },
+        [&controller](const NodeInvocation& inv) -> NodeDispatchOutcome {
+            if (inv.inputs.size() < 2U || inv.inputs.size() > 3U) {
+                return NodeDispatchOutcome::fail("core.gate invalid input count");
+            }
+            const auto mode = inv.inputs[0].as_uint64();
+            const auto target = inv.inputs[1].as_uint64();
+            if (!mode || *mode > static_cast<std::uint64_t>(GateMode::Toggle) ||
+                !target || *target == 0U) {
+                return NodeDispatchOutcome::fail("core.gate invalid mode or target");
+            }
+            const bool initially_open = inv.inputs.size() == 3U &&
+                BlueprintFlowController::is_truthy(inv.inputs[2]);
+            return controller.step_gate(inv.graph_id, inv.node_id,
+                static_cast<GateMode>(*mode), *target, initially_open)
+                .to_dispatch_outcome();
+        });
+
+    return gate_ok == NodeRegistryError::None &&
+        while_ok == NodeRegistryError::None &&
         switch_ok == NodeRegistryError::None &&
         branch_ok == NodeRegistryError::None &&
         seq_ok == NodeRegistryError::None &&
