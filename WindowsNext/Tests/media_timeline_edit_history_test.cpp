@@ -4,6 +4,8 @@ int main(){
  AssetCatalog assets;MediaTimeline timeline;
  if(!timeline.add({7,1,0,MediaClipKind::Subtitle,1000,0,4000,"caption"},assets))return 1;
  MediaTimelineEditHistory history(2U);
+ if(history.execute(timeline,assets,[&]{timeline.move(7,9000,assets);return false;}))return 21;
+ if(timeline.find(7)->start_ms!=1000U||history.undo_count()!=0U)return 22;
  if(!history.execute(timeline,assets,[&]{return timeline.move(7,2000,assets);}))return 2;
  if(timeline.find(7)->start_ms!=2000U||history.undo_count()!=1U)return 3;
  if(!history.undo(timeline,assets)||timeline.find(7)->start_ms!=1000U||history.redo_count()!=1U)return 4;
