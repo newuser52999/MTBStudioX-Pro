@@ -34,12 +34,15 @@ int main(){
  if(lifetime.expired()||!owned_voice.bound())return 12;
  auto owned_handle=owned_voice.speak();
  if(!owned_handle.valid())return 13;
+ // Clearing/rebinding the editor-side player must not invalidate samples
+ // already queued in the real-time mixer.
+ owned_voice.clear();
+ if(lifetime.expired()||owned_voice.bound())return 14;
  std::array<float,4> owned_output{};
  if(!mixer.mix(owned_output.data(),2,48000,2)||
     owned_output[0]<0.49f||owned_output[0]>0.51f||
-    mixer.active_voices()!=0)return 14;
- owned_voice.clear();
- if(!lifetime.expired()||owned_voice.bound())return 15;
+    mixer.active_voices()!=0)return 15;
+ if(!lifetime.expired())return 16;
  VoiceLinePlayer max_gain(&mixer);
  if(!max_gain.bind(catalog,mtb::sim_make::EngineId::Fighting,201,clip,4.0f)||
     max_gain.speak(2.0f).valid()||!max_gain.speak(1.0f).valid())return 10;
