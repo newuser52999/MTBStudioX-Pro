@@ -51,6 +51,46 @@ struct GraphSerializationResult {
 
 namespace serialization_detail {
 
+inline bool read_token(
+    std::istream& input,
+    std::string& token,
+    std::size_t& consumed,
+    std::size_t max_bytes)
+{
+    token.clear();
+    char ch = '\\0';
+
+    while (input.get(ch)) {
+        if (consumed >= max_bytes) {
+            return false;
+        }
+        ++consumed;
+        if (ch != ' ' && ch != '\\t' && ch != '\\n' &&
+            ch != '\\r' && ch != '\\f' && ch != '\\v') {
+            token.push_back(ch);
+            break;
+        }
+    }
+
+    if (token.empty()) {
+        return false;
+    }
+
+    while (input.get(ch)) {
+        if (consumed >= max_bytes) {
+            return false;
+        }
+        ++consumed;
+        if (ch == ' ' || ch == '\\t' || ch == '\\n' ||
+            ch == '\\r' || ch == '\\f' || ch == '\\v') {
+            return true;
+        }
+        token.push_back(ch);
+    }
+
+    return input.eof() && !token.empty();
+}
+
 template<typename UInt>
 [[nodiscard]] bool read_unsigned(
     std::istream& input,
@@ -60,15 +100,9 @@ template<typename UInt>
 {
     static_assert(std::is_unsigned_v<UInt>);
     std::string token;
-    if (!(input >> token)) {
+    if (!read_token(input, token, consumed, max_bytes)) {
         return false;
     }
-
-    if (token.empty() ||
-        token.size() > max_bytes - (consumed < max_bytes ? consumed : max_bytes)) {
-        return false;
-    }
-    consumed += token.size();
 
     UInt parsed{};
     const auto result = std::from_chars(
@@ -156,10 +190,10 @@ inline bool read_separator(
 
     std::size_t consumed = 0U;
     std::string magic;
-    if (!(input >> magic)) {
+    if (!serialization_detail::read_token(
+            input, magic, consumed, limits.max_input_bytes)) {
         return {GraphSerializationError::IoFailure};
     }
-    consumed += magic.size();
     if (magic != graph_document_format_magic) {
         return {GraphSerializationError::InvalidHeader};
     }
@@ -265,12 +299,13 @@ inline bool read_separator(
         candidate.connections.push_back(connection);
     }
 
-    input >> std::ws;
-    if (!input.eof()) {
+    std::string trailing;
+    if (serialization_detail::read_token(
+            input, trailing, consumed, limits.max_input_bytes)) {
         return {GraphSerializationError::TrailingData};
     }
-    if (!input && !input.eof()) {
-        return {GraphSerializationError::IoFailure};
+    if (!input.eof()) {
+        return {GraphSerializationError::LimitExceeded};
     }
 
     if (!validate_graph(candidate, limits.validation).valid()) {
