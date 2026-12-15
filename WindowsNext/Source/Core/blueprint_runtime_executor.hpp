@@ -419,6 +419,22 @@ public:
                 break;
             }
 
+            // Check the breakpoint once, before charging an execution step or
+            // moving inputs. A parked node has not executed.
+            if (hooks_.before_node(graph_id, task.node_id)) {
+                const NodeId parked_node_id = task.node_id;
+                push_paused_task_front(graph_id, std::move(task));
+                result.status = TickExecutionStatus::Paused;
+                result.paused_at_node_id =
+                    debug_snapshot_for(graph_id).current_node;
+                if (result.paused_at_node_id == 0U) {
+                    result.paused_at_node_id = parked_node_id;
+                }
+                result.stop_reason = "Breakpoint or pause reached";
+                record_pause();
+                break;
+            }
+
             if (context_.consume_step_budget(1U) != ContextError::None) {
                 finish_aborted_tick(graph_id);
                 result.status = TickExecutionStatus::BudgetExceeded;
@@ -443,32 +459,27 @@ public:
                 task.sequence);
 
             NodeDispatchResult dispatch_res;
-            const NodeExecutionStatus exec_status = hooks_.execute_node(
-                graph_id,
-                task.node_id,
-                [&]() -> bool {
+            NodeExecutionStatus exec_status = NodeExecutionStatus::NodeFailed;
+            {
+                // The breakpoint check above is already complete. Keep the
+                // existing hook scope for debugger events and profiling.
+                auto execution = hooks_.begin_node(graph_id, task.node_id);
+                try {
                     dispatch_res = registry_.dispatch(
                         task.node_type_id,
                         graph_id,
                         task.node_id,
                         context_,
                         exec_inputs);
-                    return static_cast<bool>(dispatch_res);
-                });
-
-            if (exec_status == NodeExecutionStatus::PausedAtBreak) {
-                const NodeId parked_node_id = task.node_id;
-                task.inputs = std::move(exec_inputs);
-                push_paused_task_front(graph_id, std::move(task));
-                result.status = TickExecutionStatus::Paused;
-                result.paused_at_node_id =
-                    debug_snapshot_for(graph_id).current_node;
-                if (result.paused_at_node_id == 0U) {
-                    result.paused_at_node_id = parked_node_id;
+                    if (!dispatch_res) {
+                        execution.mark_failed();
+                    }
+                } catch (...) {
+                    execution.mark_failed();
                 }
-                result.stop_reason = "Breakpoint or pause reached";
-                record_pause();
-                break;
+                exec_status = execution.failed()
+                    ? NodeExecutionStatus::NodeFailed
+                    : NodeExecutionStatus::Executed;
             }
 
             NodeExecutionRecord rec;
