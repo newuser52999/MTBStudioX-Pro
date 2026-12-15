@@ -71,10 +71,34 @@ one header it needs (`blueprint_native.hpp`, standard library only).
   nodes, an execution wire into a value pin) is refused, naming the node.
 - `native_blueprint_parity_test` compares both on 206 graphs, with and without
   a game, frame by frame. CMake generates and compiles that C++ in the same run.
-- **Not done:** the editor does not run a compiler, and the native app does not
-  load compiled graphs. Loading one means running a project's native code, and
-  the specification forbids doing that just by opening a project, so it needs
-  the owner's decision first.
+
+## Compiled graphs (owner's go-ahead, 2026-12-15)
+**Build for play** in the C++ tab compiles the graph with the Visual Studio C++
+tools already on the PC, into `Blueprints/Native/<class>.<key>.dll`. The native
+app can then run that instead of interpreting the graph. Compiled graphs are
+native code, so:
+
+- Opening a project never loads, runs or asks about them. Only **Play** does,
+  and only after the owner chooses Yes. No is the default, and the stage then
+  plays with interpreted graphs.
+- An approval covers one exact file (SHA-256) in one project folder. It is kept
+  in `%LOCALAPPDATA%\MTBStudioX Pro\approved compiled Blueprints.txt`, never in
+  the project. A changed, replaced or copied file asks again.
+- The file is held open against changes, hashed, compared with the approval and
+  only then loaded. Before that, none of its code runs. Its own imports resolve
+  from Windows only, never from the project folder.
+- The key in the file name comes from the graph and its values. After an edit
+  the old file no longer matches, and the graph is interpreted until it is
+  built again.
+- The library boundary is plain C, so the app and the library may use different
+  C++ runtimes. Errors are reported as the interpreter reports them.
+- The editor always interprets, so breakpoints and the profiler keep working.
+- Export, Build Studio ZIP, duplicate and clone leave compiled files out. Those
+  copies run interpreted.
+
+An approved library is **not** sandboxed: it can do whatever the app can. The
+prompt says so. Code: `native_blueprint_trust.hpp`, `native_blueprint_library.hpp`
+(AppShell) and `native_build.*` (Editor).
 
 ## Graph tabs
 Opening a graph adds a tab; each tab keeps its own undo history. Only the graph
