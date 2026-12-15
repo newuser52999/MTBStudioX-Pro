@@ -20,20 +20,29 @@ public:
   original_=clip;pointer_start_ms_=*time;part_=hit.part;active_=true;return true;
  }
  bool update(const MediaTimelineViewport& view,double pointer_x,MediaTimeline& timeline,const AssetCatalog& assets){
-  if(!active_)return false;const auto time=view.pixel_to_time(pointer_x);if(!time)return false;
-  const auto delta=*time>=pointer_start_ms_?static_cast<std::int64_t>(*time-pointer_start_ms_):-static_cast<std::int64_t>(pointer_start_ms_-*time);
+  if(!active_)return false;
+  const auto time=view.pixel_to_time(pointer_x);if(!time)return false;
   const auto shifted=[&](std::uint64_t value)->std::optional<std::uint64_t>{
-   if(delta<0&&static_cast<std::uint64_t>(-delta)>value)return std::nullopt;
-   if(delta>0&&static_cast<std::uint64_t>(delta)>(std::numeric_limits<std::uint64_t>::max)()-value)return std::nullopt;
-   return snap_grid_.snap(delta<0?value-static_cast<std::uint64_t>(-delta):value+static_cast<std::uint64_t>(delta));
+   std::uint64_t target=value;
+   if(*time<pointer_start_ms_){const auto delta=pointer_start_ms_-*time;if(delta>value)return std::nullopt;target=value-delta;}
+   else{const auto delta=*time-pointer_start_ms_;if(delta>(std::numeric_limits<std::uint64_t>::max)()-value)return std::nullopt;target=value+delta;}
+   return snap_grid_.snap(target);
   };
-  if(part_==TimelineHitPart::Body){const auto start=shifted(original_.start_ms);return start&&timeline.move(original_.id,*start,assets);}
-  if(part_==TimelineHitPart::LeftEdge){const auto start=shifted(original_.start_ms);if(!start||*start>=original_.end_ms())return false;
-   const auto offset=*start-original_.start_ms;
-   if(offset> (std::numeric_limits<std::uint64_t>::max)()-original_.source_in_ms)return false;
-   return timeline.trim(original_.id,*start,original_.source_in_ms+offset,original_.duration_ms-offset,assets);}
-  if(part_==TimelineHitPart::RightEdge){const auto end=shifted(original_.end_ms());if(!end||*end<=original_.start_ms)return false;
-   return timeline.trim(original_.id,original_.start_ms,original_.source_in_ms,*end-original_.start_ms,assets);}
+  if(part_==TimelineHitPart::Body){
+   const auto start=shifted(original_.start_ms);
+   return start&&timeline.move(original_.id,*start,assets);
+  }
+  if(part_==TimelineHitPart::LeftEdge){
+   const auto start=shifted(original_.start_ms);if(!start||*start>=original_.end_ms())return false;
+   std::uint64_t source_in=original_.source_in_ms;
+   if(*start>=original_.start_ms){const auto trim=*start-original_.start_ms;if(trim>source_in)return false;source_in-=trim;}
+   else{const auto extend=original_.start_ms-*start;if(extend>(std::numeric_limits<std::uint64_t>::max)()-source_in)return false;source_in+=extend;}
+   return timeline.trim(original_.id,*start,source_in,original_.end_ms()-*start,assets);
+  }
+  if(part_==TimelineHitPart::RightEdge){
+   const auto end=shifted(original_.end_ms());if(!end||*end<=original_.start_ms)return false;
+   return timeline.trim(original_.id,original_.start_ms,original_.source_in_ms,*end-original_.start_ms,assets);
+  }
   return false;
  }
  void cancel()noexcept{active_=false;part_=TimelineHitPart::None;}
