@@ -13,8 +13,8 @@ int main(){
  const auto* trimmed=timeline.find(7);
  if(!trimmed||trimmed->start_ms!=2500U||trimmed->source_in_ms!=500U||trimmed->duration_ms!=3500U)return 8;
  drag.cancel();
- if(!drag.begin(view,*timeline.find(7),590.0,100U))return 9;
- if(!drag.update(view,640.0,timeline,assets))return 10;
+ if(!drag.begin(view,*timeline.find(7),596.0,100U))return 9;
+ if(!drag.update(view,646.0,timeline,assets))return 10;
  const auto* right=timeline.find(7);
  if(!right||right->start_ms!=2500U||right->duration_ms!=4000U)return 11;
  drag.cancel();
