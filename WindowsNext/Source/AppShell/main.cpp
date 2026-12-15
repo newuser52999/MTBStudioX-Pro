@@ -56,6 +56,9 @@ static mtb::NpuStatus npu_status=mtb::NpuStatus::Unknown;
 #include "../Core/lsr_graphics_diagnostics.hpp"
 #include "../Core/speech_generation_service.hpp"
 #include "../Core/kokoro_async_synthesis_job.hpp"
+#include "../Core/generated_audio_asset_commit.hpp"
+#include <mmsystem.h>
+#pragma comment(lib, "winmm.lib")
 #include <commctrl.h>
 #include <memory>
 static std::shared_ptr<mtb::audio::kokoro::KokoroWorkerProcess> kokoro_worker;
@@ -1001,6 +1004,9 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  SendMessageW(voice_speed,TBM_SETRANGE,TRUE,MAKELONG(50,200));SendMessageW(voice_speed,TBM_SETPOS,TRUE,100);
  CreateWindowW(L"BUTTON",L"Generate speech",WS_CHILD|WS_VISIBLE|WS_TABSTOP|WS_DISABLED,310,3400,145,28,w,reinterpret_cast<HMENU>(514),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Local Kokoro provider is not yet configured. Generation is disabled; no online fallback is used.",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,3440,540,38,w,reinterpret_cast<HMENU>(515),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Preview WAV",WS_CHILD|WS_VISIBLE|WS_TABSTOP|WS_DISABLED,20,3482,110,26,w,reinterpret_cast<HMENU>(516),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Stop preview",WS_CHILD|WS_VISIBLE|WS_TABSTOP,140,3482,105,26,w,reinterpret_cast<HMENU>(518),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Save to project",WS_CHILD|WS_VISIBLE|WS_TABSTOP|WS_DISABLED,255,3482,125,26,w,reinterpret_cast<HMENU>(517),nullptr,nullptr);
  wchar_t python_path[32768]{},worker_path[32768]{};
  const DWORD python_len=GetEnvironmentVariableW(L"MTBSTUDIOX_PYTHON",python_path,32768);
  const DWORD worker_len=GetEnvironmentVariableW(L"MTBSTUDIOX_KOKORO_WORKER",worker_path,32768);
@@ -1251,6 +1257,30 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Import image",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,280,815,150,28,w,reinterpret_cast<HMENU>(105),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Test selected upscaler",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,20,815,240,28,w,reinterpret_cast<HMENU>(104),nullptr,nullptr);
  return 0;}
+ if(m==WM_COMMAND&&LOWORD(a)==516&&HIWORD(a)==BN_CLICKED){
+  if(kokoro_last_wav.empty()){SetDlgItemTextW(w,515,L"No generated WAV is available.");return 0;}
+  if(!PlaySoundW(reinterpret_cast<LPCWSTR>(kokoro_last_wav.data()),nullptr,SND_MEMORY|SND_ASYNC|SND_NODEFAULT))
+   SetDlgItemTextW(w,515,L"WAV preview could not start.");
+  else SetDlgItemTextW(w,515,L"Playing generated WAV preview.");
+  return 0;
+ }
+ if(m==WM_COMMAND&&LOWORD(a)==518&&HIWORD(a)==BN_CLICKED){
+  PlaySoundW(nullptr,nullptr,0);SetDlgItemTextW(w,515,L"Audio preview stopped.");return 0;
+ }
+ if(m==WM_COMMAND&&LOWORD(a)==517&&HIWORD(a)==BN_CLICKED){
+  if(kokoro_last_wav.empty()){SetDlgItemTextW(w,515,L"Generate speech before saving.");return 0;}
+  if(active_project_file.empty()||!hybrid_project_session.open()){
+   SetDlgItemTextW(w,515,L"Save or open a project before saving generated audio.");return 0;
+  }
+  const auto saved=mtb::audio::GeneratedAudioAssetCommit::commit(
+    hybrid_project_session,active_project_file.parent_path(),"Generated voice",kokoro_last_wav);
+  if(!saved){SetDlgItemTextW(w,515,L"Generated audio could not be added to the project AssetCatalog.");return 0;}
+  if(!save_open_project(w)){
+   SetDlgItemTextW(w,515,L"Audio asset was added, but project persistence failed. Retry Save Project.");return 0;
+  }
+  SetDlgItemTextW(w,515,saved.reused_existing?L"Existing identical audio reused and project saved.":L"Generated WAV saved to project Assets/Audio and project saved.");
+  SendMessageW(w,WM_COMMAND,MAKEWPARAM(231,BN_CLICKED),0);return 0;
+ }
  if(m==WM_COMMAND&&LOWORD(a)==514&&HIWORD(a)==BN_CLICKED){
   if(!kokoro_worker){SetDlgItemTextW(w,515,L"Set MTBSTUDIOX_PYTHON and MTBSTUDIOX_KOKORO_WORKER to local file paths.");return 0;}
   wchar_t text[100001]{};const int chars=GetDlgItemTextW(w,510,text,100001);
@@ -2220,8 +2250,14 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   if(state==mtb::audio::kokoro::AsyncSynthesisState::Running)return 0;
   KillTimer(w,514);EnableWindow(GetDlgItem(w,514),TRUE);
   auto result=kokoro_async_job.take_result();
-  if(result){kokoro_last_wav=std::move(result.wav_bytes);SetDlgItemTextW(w,515,L"Speech generated. WAV is ready; project save and audio preview are the next integration step.");}
-  else SetDlgItemTextW(w,515,L"Local speech generation failed. Check worker.log and local Kokoro installation.");
+  if(result){
+   PlaySoundW(nullptr,nullptr,0);kokoro_last_wav=std::move(result.wav_bytes);
+   EnableWindow(GetDlgItem(w,516),TRUE);EnableWindow(GetDlgItem(w,517),TRUE);
+   SetDlgItemTextW(w,515,L"Speech generated. Preview it or save it to the active project.");
+  }else{
+   EnableWindow(GetDlgItem(w,516),FALSE);EnableWindow(GetDlgItem(w,517),FALSE);
+   SetDlgItemTextW(w,515,L"Local speech generation failed. Check worker.log and local Kokoro installation.");
+  }
   return 0;
  }
  if(m==WM_TIMER&&a==2){
@@ -2248,6 +2284,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  MessageBoxW(w,report.c_str(),L"MTB LSR",MB_OK);
  return 0;
  }
+ if(m==WM_CLOSE){PlaySoundW(nullptr,nullptr,0);}
  if(m==WM_CLOSE&&resizing){MessageBoxW(w,L"Please wait for processing to finish.",L"MTB LSR",MB_OK);return 0;}
  if(m==WM_CLOSE&&recovered_unsaved){
   const auto choice=MessageBoxW(w,L"Save the recovered project before closing? Choosing No discards any unsaved changes.",
