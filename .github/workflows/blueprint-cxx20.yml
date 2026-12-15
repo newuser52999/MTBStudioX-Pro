@@ -52,3 +52,16 @@ jobs:
             -o blueprint_graph_serialization_test
       - name: Run graph serialization regression
         run: ./blueprint_graph_serialization_test
+      - name: Build Stage 1 executor regression (with sanitizers)
+        run: |
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -Werror -pthread \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            WindowsNext/Tests/blueprint_executor_test.cpp \
+            -o blueprint_executor_test
+      - name: Run Stage 1 executor regression
+        run: ./blueprint_executor_test
+      - name: Executor regression under ThreadSanitizer
+        run: |
+          g++ -std=c++20 -O1 -g -pthread -fsanitize=thread \
+            WindowsNext/Tests/blueprint_executor_test.cpp -o blueprint_executor_tsan
+          ./blueprint_executor_tsan

@@ -77,3 +77,12 @@ fix: give node 10 durations no real sleep can exceed (for example
 total/min/max/mean/EMA and the CSV line), or keep the measured scope but drop
 the slowest-node checks for it. Until then CMake marks the test DISABLED on
 Windows only (visible as "Not Run (Disabled)"); remove that block with the fix.
+
+## Open defect for Codex: BlueprintDebugger run mode is shared by all graphs
+Found 2026-12-15 while building the Stage 1 executor. After `pause(A)`, a node
+of graph B (`on_node_started(B)`) moves the debugger's graph to B while the
+mode stays Paused, so `should_break_before(B, next)` returns true: graph B
+stops after one node. The executor keeps run state per graph and uses the
+debugger only for breakpoints and the trace, so execution is correct, but
+`snapshot().mode` is unreliable with several graphs. Suggested fix: keep mode
+and current node per graph id. Details: `docs/BLUEPRINT_EXECUTION.md`.
