@@ -132,3 +132,17 @@ Codex added `WindowsNext/Source/Core/video_scene_persistence.hpp` and `WindowsNe
 The focused test covers round-trip persistence, timestamp/name/thumbnail restoration, truncated input, duplicate IDs, traversal paths, unknown versions and trailing data. This is a stream serializer only; writing it into the project directory and integrating it into `HybridProjectSession::save_project/load_project` remain outstanding.
 
 **Claude handoff required:** register `video_scene_persistence_test` in `WindowsNext/CMakeLists.txt`, run the focused test and Windows x64 smoke build. Codex has not compiled or executed it. Commits: `73887740c078e923b27b95dfbbb6734e70400176`, `ef70833f5fcfe7756c96fc5add03e21898ddf62f`.
+
+
+## Clone Mode project-session integration — 2026-12-15
+
+Codex integrated the editable video scene list into the shared project session and project persistence format.
+
+- `HybridProjectSession` now owns a `mtb::media::VideoSceneList`, exposes const/non-const accessors, and clears it when a new project session is created.
+- Project save format advanced from `MTBHYBRID 7` to `MTBHYBRID 8`. Version 8 appends a bounded (8 MiB) quoted `MTBVIDEO_SCENES 1` payload containing scene IDs, source video asset IDs, source in/out timestamps, timeline starts, names and project-relative thumbnail references.
+- Loading accepts legacy versions 1–7 unchanged. Version 8 scene data is parsed into a candidate list and committed only after all records validate; the existing candidate-session transaction ensures a bad scene block cannot partially replace the destination project.
+- Updated `hybrid_project_persistence_test.cpp` to check scene round-trip and preserve version 7 and version 6 compatibility.
+
+**Claude handoff required:** add/confirm CMake registration for `video_scene_persistence_test` and update the existing `hybrid_project_persistence_test` target (source changed). Run focused tests and Windows x64 smoke build. Codex has not compiled or executed these changes. The serializer stores thumbnail paths; reopening and validating actual thumbnail files against the project root, automatic thumbnail regeneration, and Clone Mode GUI wiring remain outstanding.
+
+Commits: `739e38492c1a5361c55ae00514f06b5f1f9060f2`, `3c3c8aa0d513257674a066155570aa11b8169db1`, `2ce95887c52cd6c9a1fc19e5906f24534a6000c3`.
