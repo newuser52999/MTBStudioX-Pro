@@ -753,6 +753,8 @@ static LRESULT CALLBACK timeline_canvas_proc_impl(HWND w,UINT m,WPARAM a,LPARAM 
    SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(255,255,255));
    const auto label=std::to_wstring(clip.id);DrawTextW(dc,label.c_str(),static_cast<int>(label.size()),&box,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
   }
+  const auto playhead=clone_timeline_viewport.time_to_pixel(hybrid_project_session.media_playback().position_ms());
+  if(playhead&&*playhead>=0.0&&*playhead<rc.right){HPEN marker=CreatePen(PS_SOLID,2,RGB(210,55,55));HGDIOBJ previous=SelectObject(dc,marker);MoveToEx(dc,static_cast<int>(*playhead),18,nullptr);LineTo(dc,static_cast<int>(*playhead),rc.bottom);SelectObject(dc,previous);DeleteObject(marker);}
   EndPaint(w,&ps);return 0;
  }
  if(m==WM_LBUTTONDOWN){
