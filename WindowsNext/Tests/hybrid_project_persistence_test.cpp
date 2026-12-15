@@ -84,12 +84,12 @@ int main(){
  if(loaded_clock.timeline()!=&v3_loaded.media_timeline()||loaded_clock.duration_ms()!=500||
     !loaded_clock.play()||!loaded_clock.seek(125)||loaded_clock.active_clips().size()!=1)return 41;
  std::stringstream v0("MTBHYBRID 0\n\"Bad ver\" 0 2 1 1 0 1\n0\n0 0 0 0 0\n");
- std::stringstream v8("MTBHYBRID 8\n\"Future ver\" 0 2 1 1 0 1\n0\n0 0 0 0 0\n");
+ std::stringstream v9("MTBHYBRID 9\n\"Future ver\" 0 2 1 1 0 1\n0\n0 0 0 0 0\n");
  if(load_project(v0,preserved)||load_project(v9,preserved)||preserved.setup().project_name!="Keep this")return 27;
 
  // Version 6 projects have no stage state block and load with an empty stage.
  auto v6_text=saved_text;
- if(v6_text.compare(0,12,"MTBHYBRID 7\n")!=0)return 45;
+ if(v6_text.compare(0,12,"MTBHYBRID 8\n")!=0)return 45;
  v6_text.replace(0,12,"MTBHYBRID 6\n");
  const auto state_block=v6_text.rfind("\"MTB_STAGE_STATE_1");
  if(state_block==std::string::npos)return 46;
