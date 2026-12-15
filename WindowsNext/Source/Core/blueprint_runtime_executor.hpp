@@ -200,7 +200,11 @@ public:
 
     void pause(const GraphId graph_id, const NodeId node_id = 0U)
     {
-        hooks_.pause(graph_id, node_id);
+        hooks_.debugger().pause(
+            graph_id,
+            node_id,
+            BlueprintExecutionHooks::timestamp_ns(),
+            BlueprintExecutionHooks::thread_tag());
     }
 
     void resume(const GraphId graph_id)
