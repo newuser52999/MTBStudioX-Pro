@@ -16,6 +16,7 @@ public:
                       std::vector<TimelineWaveformBucket>& output){
   if(clip.kind!=mtb::sim_make::MediaClipKind::Audio||!clip.asset_id||
      !source.valid()||!source.sample_rate||!bucket_count||
+     clip.start_ms>(std::numeric_limits<std::uint64_t>::max)()-clip.duration_ms||
      bucket_count>1000000U)return false;
   if(clip.source_in_ms>(std::numeric_limits<std::uint64_t>::max)()/source.sample_rate||
      clip.duration_ms>(std::numeric_limits<std::uint64_t>::max)()/source.sample_rate)return false;
