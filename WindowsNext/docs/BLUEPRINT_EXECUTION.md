@@ -58,7 +58,10 @@ Limits (`ExecutionLimits`) turn runaway graphs into faults instead of hangs:
 nodes per tick (endless exec loops), pure evaluation depth and data cycles,
 pending queue size.
 
-## Known issue in the shared debugger (reported to Codex)
+## Shared debugger run mode (fixed by pull request 17)
+The debugger now keeps a mode per graph (`snapshot(graph)`). What follows is why
+the executor keeps its own run state as well.
+
 `BlueprintDebugger` keeps one run mode for all graphs. After `pause(A)`, a
 node of graph B calls `on_node_started(B)`, which moves the debugger's graph to
 B while its mode is still Paused, so `should_break_before(B, next)` returns

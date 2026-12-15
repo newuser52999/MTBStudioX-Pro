@@ -2,6 +2,8 @@
 #include "editor_document.hpp"
 #include "../Core/blueprint_graph_serialization.hpp"
 #include "../AppShell/blueprint_project_runtime.hpp"
+#include "../AppShell/blueprint_cpp_generator.hpp"
+#include "../AppShell/blueprint_play.hpp"
 #include "blueprint_files.hpp"
 #include <QComboBox>
 #include <QContextMenuEvent>
@@ -26,6 +28,7 @@
 #include <QPushButton>
 #include <QSaveFile>
 #include <QSplitter>
+#include <QTabBar>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTimer>
@@ -48,6 +51,8 @@ QColor category_colour(const NodeInfo& n)
  const QString c=QString::fromLatin1(n.category);
  if(c==QStringLiteral("Events"))return QColor(176,52,72);
  if(c==QStringLiteral("Flow"))return QColor(70,90,170);
+ if(c==QStringLiteral("Game"))return QColor(30,115,60);
+ if(c==QStringLiteral("Movie"))return QColor(130,60,150);
  if(c==QStringLiteral("Output"))return QColor(150,110,40);
  return QColor(40,130,110);
 }
@@ -350,6 +355,10 @@ class BlueprintWorkspace final : public Workspace {
  struct Snapshot{GraphDocument graph;BlueprintLayout layout;};
  std::vector<Snapshot> history_;std::size_t at_=0;  // history_[at_] is what is on screen
  static constexpr std::size_t max_history=100;
+ // Open graphs. Each tab keeps its undo history while another is shown.
+ struct Session{std::vector<Snapshot> history;std::size_t at=0;};
+ std::map<QString,Session> sessions_;
+ QTabBar* tabs_;QPlainTextEdit* cpp_;QPushButton* save_cpp_;
  QLineEdit* search_;QPushButton *undo_,*redo_;
  BlueprintCanvas* canvas_;QComboBox* graphs_;QListWidget* palette_;QLabel* state_;
  QPlainTextEdit* output_;QListWidget* trace_;QTableWidget* profile_;
@@ -376,10 +385,12 @@ public:
   bar->addStretch(1);
   root->addLayout(bar);
   state_=new QLabel;state_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);root->addWidget(state_);
+  tabs_=new QTabBar;tabs_->setDrawBase(false);tabs_->setTabsClosable(true);tabs_->setMovable(true);tabs_->setExpanding(false);tabs_->setUsesScrollButtons(true);tabs_->setElideMode(Qt::ElideRight);
+  root->addWidget(tabs_);
   auto* split=new QSplitter(Qt::Horizontal);
-  auto* left=new QWidget;auto* left_box=new QVBoxLayout(left);left_box->setContentsMargins(0,0,0,0);left->setMaximumWidth(170);
+  auto* left=new QWidget;auto* left_box=new QVBoxLayout(left);left_box->setContentsMargins(0,0,0,0);left->setMaximumWidth(210);
   search_=new QLineEdit;search_->setPlaceholderText(tr("Search nodes"));search_->setClearButtonEnabled(true);left_box->addWidget(search_);
-  palette_=new QListWidget;left_box->addWidget(palette_);
+  palette_=new QListWidget;palette_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);left_box->addWidget(palette_);
   for(const auto& n:library()){auto* item=new QListWidgetItem(QStringLiteral("%1  ·  %2").arg(tr(n.name),tr(n.category)));item->setData(Qt::UserRole,int(n.type));palette_->addItem(item);}
   palette_->setToolTip(tr("Double-click to add a node"));
   canvas_=new BlueprintCanvas(graph_,layout_);
@@ -392,13 +403,25 @@ public:
   profiler_box->addWidget(profile_);
   auto* csv=new QPushButton(tr("Export CSV..."));profiler_box->addWidget(csv);
   tabs->addTab(output_,tr("Output"));tabs->addTab(trace_,tr("Trace"));tabs->addTab(profiler_page,tr("Profiler"));
+  auto* cpp_page=new QWidget;auto* cpp_box=new QVBoxLayout(cpp_page);cpp_box->setContentsMargins(0,0,0,0);
+  cpp_=new QPlainTextEdit;cpp_->setReadOnly(true);cpp_->setLineWrapMode(QPlainTextEdit::NoWrap);
+  cpp_->setPlaceholderText(tr("The C++ for this graph. It does exactly what Run does, or the reason it cannot is shown here."));
+  auto* cpp_row=new QHBoxLayout;auto* make_cpp=new QPushButton(tr("Generate C++"));save_cpp_=new QPushButton(tr("Save to project"));save_cpp_->setEnabled(false);
+  cpp_row->addWidget(make_cpp);cpp_row->addWidget(save_cpp_);cpp_row->addStretch();
+  cpp_box->addLayout(cpp_row);cpp_box->addWidget(cpp_);
+  tabs->addTab(cpp_page,tr("C++"));
+  connect(make_cpp,&QPushButton::clicked,this,[this]{generate_cpp();});
+  connect(save_cpp_,&QPushButton::clicked,this,[this]{
+   const QString f=save_cpp();Q_EMIT doc_->message(f.isEmpty()?tr("The C++ could not be saved"):tr("C++ written to %1").arg(QDir::toNativeSeparators(f)));});
+  connect(tabs_,&QTabBar::currentChanged,this,[this](int i){if(i>=0&&tabs_->tabText(i)!=name_)show_tab(tabs_->tabText(i));});
+  connect(tabs_,&QTabBar::tabCloseRequested,this,[this](int i){close_tab(i);});
   split->addWidget(left);split->addWidget(canvas_);split->addWidget(tabs);
-  split->setStretchFactor(1,1);split->setSizes({150,700,280});
+  split->setStretchFactor(1,1);split->setSizes({200,650,280});
   root->addWidget(split,1);
 
   connect(palette_,&QListWidget::itemDoubleClicked,this,[this](QListWidgetItem* it){
    if(!loaded())return;canvas_->add_node(std::uint32_t(it->data(Qt::UserRole).toInt()),canvas_->view_centre());});
-  connect(canvas_,&BlueprintCanvas::edited,this,[this]{record();save_timer_.start();update_state();});
+  connect(canvas_,&BlueprintCanvas::edited,this,[this]{record();clear_cpp();save_timer_.start();update_state();});
   connect(canvas_,&BlueprintCanvas::undo_requested,this,[this]{step_history(-1);});
   connect(canvas_,&BlueprintCanvas::redo_requested,this,[this]{step_history(1);});
   connect(undo_,&QPushButton::clicked,this,[this]{step_history(-1);});
@@ -459,7 +482,9 @@ private:
   app::blueprint_nodes::register_nodes(registry_,{
    [this](GraphId,NodeId,const Value& v){output_->appendPlainText(value_text(v));},
    [this](GraphId,NodeId n){const auto it=layout_.values.find(n);return it==layout_.values.end()?std::int64_t{0}:std::int64_t(it->second);},
-   [this](GraphId,NodeId n){return ++counters_[n];}});
+   [this](GraphId,NodeId n){return ++counters_[n];},
+   {},   // Game nodes need a stage: Stage Studio's Play test or the native app
+   [this](blueprint_native::MovieInfo& m){m=app::blueprint_play::read_movie(doc_->session());return true;},{},{}});
  }
  void filter_palette(const QString& text){
   for(int r=0;r<palette_->count();++r)palette_->item(r)->setHidden(!palette_->item(r)->text().contains(text.trimmed(),Qt::CaseInsensitive));
@@ -482,11 +507,61 @@ private:
   if(history_.size()>max_history)history_.erase(history_.begin());
   at_=history_.size()-1;
  }
+ // ---- tabs. The tab text is the graph's name; only the shown graph runs.
+ int tab_of(const QString& n)const{for(int i=0;i<tabs_->count();++i)if(tabs_->tabText(i)==n)return i;return -1;}
+ void mark_tab(){
+  const QSignalBlocker b(tabs_);
+  int i=tab_of(name_);if(i<0)i=tabs_->addTab(name_);
+  tabs_->setCurrentIndex(i);
+ }
+ void stash(){if(loaded()&&tab_of(name_)>=0)sessions_[name_]={history_,at_};}
+ bool show_tab(const QString& n){
+  const bool ok=open_graph(n);
+  if(ok){const QSignalBlocker b(graphs_);graphs_->setCurrentText(n);}
+  else if(const int bad=tab_of(n);bad>=0){const QSignalBlocker b(tabs_);tabs_->removeTab(bad);tabs_->setCurrentIndex(tab_of(name_));}
+  return ok;
+ }
+ // Closing a tab only puts the graph away; its file stays in the project.
+ void close_tab(int i){
+  if(i<0||i>=tabs_->count()||tabs_->count()==1)return;
+  const QString n=tabs_->tabText(i);
+  if(n==name_){const QString other=tabs_->tabText(i?i-1:1);if(!show_tab(other))return;}
+  {const QSignalBlocker b(tabs_);const int at=tab_of(n);if(at>=0)tabs_->removeTab(at);tabs_->setCurrentIndex(tab_of(name_));}
+  sessions_.erase(n);
+ }
+
+ // ---- C++. Text only: nothing is compiled or run by generating it.
+ app::blueprint_runtime::NodeValues node_values()const{
+  app::blueprint_runtime::NodeValues values;
+  for(const auto& node:graph_.nodes)if(const auto v=layout_.values.find(node.id);v!=layout_.values.end())values[node.id]=std::int64_t(v->second);
+  return values;
+ }
+ void clear_cpp(){cpp_->clear();save_cpp_->setEnabled(false);}
+ bool generate_cpp(){
+  if(!loaded())return false;
+  const auto r=app::blueprint_cpp::generate(graph_,node_values(),name_.toStdString());
+  save_cpp_->setEnabled(r.ok());
+  cpp_->setPlainText(r.ok()?QString::fromStdString(r.source):tr("No C++: %1%2.").arg(QString::fromStdString(r.problem),r.node?tr(" (node %1)").arg(r.node):QString()));
+  canvas_->set_run_marks(0,r.node);
+  return r.ok();
+ }
+ // Writes <project>/Blueprints/Native/<class>.cpp with the header it needs.
+ QString save_cpp(){
+  if(!generate_cpp()||graph_folder_.isEmpty())return {};
+  const QDir dir(QDir(graph_folder_).filePath(QStringLiteral("Native")));
+  if(!dir.mkpath(QStringLiteral(".")))return {};
+  auto write=[](const QString& file,const QByteArray& bytes){QSaveFile f(file);return f.open(QIODevice::WriteOnly)&&f.write(bytes)==bytes.size()&&f.commit();};
+  QFile header(QStringLiteral(":/editor/blueprint_native.hpp"));
+  if(!header.open(QIODevice::ReadOnly)||!write(dir.filePath(QStringLiteral("blueprint_native.hpp")),header.readAll()))return {};
+  const QString file=dir.filePath(QString::fromStdString(app::blueprint_cpp::identifier(name_.toStdString()))+QStringLiteral(".cpp"));
+  return write(file,cpp_->toPlainText().toUtf8())?file:QString();
+ }
+
  bool step_history(int by){
   if(history_.empty()||(by<0&&at_==0)||(by>0&&at_+1>=history_.size()))return false;
   at_=by<0?at_-1:at_+1;
   graph_=history_[at_].graph;layout_=history_[at_].layout;
-  canvas_->select(0);
+  canvas_->select(0);clear_cpp();
   hooks_.debugger().clear_breakpoints();
   for(const auto id:layout_.breakpoints)hooks_.debugger().add_breakpoint(graph_.id,id);
   save_timer_.start();update_state();
@@ -500,18 +575,25 @@ private:
   save_timer_.stop();
   reset_run();
   name_.clear();graph_={};layout_={};graph_folder_.clear();history_.clear();at_=0;
-  output_->clear();canvas_->select(0);
+  sessions_.clear();{const QSignalBlocker b(tabs_);while(tabs_->count())tabs_->removeTab(0);}
+  output_->clear();clear_cpp();canvas_->select(0);
  }
  void new_graph(const QString& n){
-  save();
+  // A name in use opens that graph; it is never replaced by an empty one.
+  if(!folder().isEmpty()&&QFileInfo::exists(graph_path(n))){show_tab(n);return;}
+  save();stash();
   GraphId id=1;
   for(int i=0;i<graphs_->count();++i){GraphDocument g;if(read_graph(graph_path(graphs_->itemText(i)),g))id=std::max(id,g.id+1);}
   graph_={};graph_.id=id;layout_={};name_=n;graph_folder_=folder();
-  reset_history();save();
+  reset_history();save();mark_tab();clear_cpp();
   const QSignalBlocker b(graphs_);
   if(graphs_->findText(n)<0)graphs_->addItem(n);
   graphs_->setCurrentText(n);
   reset_run();canvas_->update();update_state();
+ }
+ static bool same(const Snapshot& a,const Snapshot& b){
+  std::ostringstream x,y;
+  return save_graph_document(x,a.graph)&&save_graph_document(y,b.graph)&&x.str()==y.str()&&a.layout.values==b.layout.values;
  }
  static bool read_graph(const QString& path,GraphDocument& g){
   QFile f(path);if(!f.open(QIODevice::ReadOnly))return false;
@@ -519,7 +601,7 @@ private:
   return bool(load_graph_document(in,g));
  }
  bool open_graph(const QString& n){
-  save();
+  save();stash();
   upgrade_blueprint_values(doc_->folder());
   GraphDocument g;
   if(!read_graph(graph_path(n),g)){Q_EMIT doc_->message(tr("Blueprint %1 could not be read").arg(n));return false;}
@@ -545,7 +627,14 @@ private:
   }
   // Nodes without a saved position get a simple column layout.
   double y=0;for(const auto& node:graph_.nodes)if(!layout_.positions.count(node.id)){layout_.positions[node.id]=QPointF(0,y);y+=120;}
-  reset_history();reset_run();canvas_->select(0);canvas_->fit();update_state();
+  reset_history();
+  // Bring back the undo history if the file is still what this tab last showed.
+  if(const auto it=sessions_.find(n);it!=sessions_.end()){
+   if(!it->second.history.empty()&&same(it->second.history[it->second.at],history_[0])){history_=std::move(it->second.history);at_=it->second.at;}
+   sessions_.erase(it);
+  }
+  mark_tab();clear_cpp();
+  reset_run();canvas_->select(0);canvas_->fit();update_state();
   return true;
  }
  bool save(){
@@ -557,9 +646,7 @@ private:
   if(!save_graph_document(out,graph_)){Q_EMIT doc_->message(tr("Blueprint %1 is not valid and was not saved").arg(name_));return false;}
   // Values before the graph, so a graph is never newer than its values.
   {
-   app::blueprint_runtime::NodeValues values;
-   for(const auto& node:graph_.nodes)if(const auto v=layout_.values.find(node.id);v!=layout_.values.end())values[node.id]=std::int64_t(v->second);
-   std::ostringstream text;app::blueprint_runtime::save_values(text,values);
+   std::ostringstream text;app::blueprint_runtime::save_values(text,node_values());
    const auto data=text.str();
    QSaveFile vf(file+QStringLiteral(".values"));
    if(!vf.open(QIODevice::WriteOnly)||vf.write(data.data(),qint64(data.size()))!=qint64(data.size())||!vf.commit())return false;
@@ -724,12 +811,37 @@ bool BlueprintWorkspace::self_test(QString& log)
  save();
  runtime.start(to_path(doc_->folder()));
  const bool same=runtime.problems().empty()&&!runtime.output().empty()&&runtime.output().back()=="SelfTest: 5";
+ // Tabs: another graph opens beside this one, and coming back keeps undo.
+ canvas_->duplicate_node(a);
+ const auto edited_size=graph_.nodes.size();
+ new_graph(QStringLiteral("SelfTest Two"));
+ const NodeId info_node=canvas_->add_node(bp_types::TimelineInfo,{0,120}),go=canvas_->add_node(bp_types::OnStart,{0,0}),show=canvas_->add_node(bp_types::Print,{240,0});
+ canvas_->connect_pins(go,1,show,1);canvas_->connect_pins(info_node,1,show,3);
+ output_->clear();
+ const bool movie=run()&&output_->toPlainText().contains(QStringLiteral("\n%1").arg(doc_->session().media_timeline().clips().size()));
+ tabs_->setCurrentIndex(tab_of(QStringLiteral("SelfTest")));
+ const bool back=name_==QStringLiteral("SelfTest")&&graph_.nodes.size()==edited_size&&step_history(-1)&&graph_.nodes.size()==edited_size-1;
+ new_graph(QStringLiteral("SelfTest Two"));   // a name in use opens the graph
+ const bool not_replaced=graph_.nodes.size()==3;
+ close_tab(tab_of(QStringLiteral("SelfTest Two")));
+ const bool tabbed=movie&&back&&not_replaced&&name_==QStringLiteral("SelfTest")&&tab_of(QStringLiteral("SelfTest Two"))<0&&QFileInfo::exists(graph_path(QStringLiteral("SelfTest Two")));
+ // Game nodes explain themselves when there is no stage.
+ const NodeId jump=canvas_->add_node(bp_types::PlayerJump,{440,160});canvas_->connect_pins(start,1,jump,1);
+ output_->clear();
+ const bool explained=run()&&output_->toPlainText().contains(QStringLiteral("no running stage"));
+ step_history(-1);step_history(-1);
+ // C++ for the graph, saved with the header it includes.
+ const QString cpp=save_cpp();
+ const bool generated=QFileInfo(cpp).size()>400&&QFileInfo::exists(QFileInfo(cpp).dir().filePath(QStringLiteral("blueprint_native.hpp")));
+ QFile::remove(graph_path(QStringLiteral("SelfTest Two")));QFile::remove(graph_path(QStringLiteral("SelfTest Two"))+QStringLiteral(".values"));QFile::remove(graph_path(QStringLiteral("SelfTest Two"))+QStringLiteral(".layout.json"));
+ {const QSignalBlocker block(graphs_);graphs_->removeItem(graphs_->findText(QStringLiteral("SelfTest Two")));}
+ save();
  canvas_->fit();
  const bool drawn=!canvas_->grab().isNull();
  log+=QStringLiteral("Blueprint: wire %1, run prints 5 %2, breakpoint holds %3, step node %4, trace/profiler %5, missing input refused %6, save/reopen %7, undo/redo/duplicate %8, search/CSV %9")
   .arg(wired?"ok":"FAILED",ran?"ok":"FAILED",held?"ok":"FAILED",stepped?"ok":"FAILED",profiled?"ok":"FAILED",refused?"ok":"FAILED",(saved_ok&&reopened)?"ok":"FAILED",(duplicated&&undone&&redone)?"ok":"FAILED",tools?"ok":"FAILED");
- log+=QStringLiteral(", native runtime prints the same %1\n").arg(same?"ok":"FAILED");
- return wired&&ran&&held&&stepped&&profiled&&refused&&saved_ok&&reopened&&duplicated&&undone&&redone&&tools&&same&&drawn;
+ log+=QStringLiteral(", native runtime prints the same %1, tabs %2, Movie node %3, Game node without a stage %4, C++ saved %5\n").arg(same?"ok":"FAILED",tabbed?"ok":"FAILED",movie?"ok":"FAILED",explained?"ok":"FAILED",generated?"ok":"FAILED");
+ return wired&&ran&&held&&stepped&&profiled&&refused&&saved_ok&&reopened&&duplicated&&undone&&redone&&tools&&same&&tabbed&&explained&&generated&&drawn;
 }
 
 Workspace* create_blueprint_workspace(EditorDocument* doc,QWidget* parent){return new BlueprintWorkspace(doc,parent);}

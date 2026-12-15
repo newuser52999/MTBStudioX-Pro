@@ -2,5 +2,6 @@
 <RCC version="1.0">
   <qresource prefix="/editor">
     <file>darktheme.qss</file>
+    <file alias="blueprint_native.hpp">../../AppShell/blueprint_native.hpp</file>
   </qresource>
 </RCC>
