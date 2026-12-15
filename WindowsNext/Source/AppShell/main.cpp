@@ -28,6 +28,7 @@
 #include "../Core/media_timeline_viewport.hpp"
 #include "../Core/media_timeline_drag_controller.hpp"
 #include "../Core/media_timeline_edit_history.hpp"
+#include "../Core/media_timeline_waveform.hpp"
 #include "../Core/windows_wasapi_backend.hpp"
 #include "../Core/fighting_animation_config.hpp"
 #include "../Core/fighting_roster_config.hpp"
@@ -739,6 +740,7 @@ static double clone_timeline_zoom=100.0;
 static std::uint64_t clone_timeline_scroll_ms=0U;
 static mtb::sim_make::MediaTimelineDragController clone_timeline_drag;
 static mtb::sim_make::MediaTimelineEditHistory clone_timeline_history;
+static std::unordered_map<std::uint64_t,std::vector<mtb::audio::TimelineWaveformBucket>> clone_timeline_waveforms;
 static std::vector<mtb::sim_make::MediaTimelineClip> clone_timeline_drag_before;
 static LRESULT CALLBACK timeline_canvas_proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_PAINT){
@@ -758,6 +760,35 @@ static LRESULT CALLBACK timeline_canvas_proc_impl(HWND w,UINT m,WPARAM a,LPARAM 
    if(box.right<0||box.left>rc.right)continue;
    const COLORREF color=selected==clip.id?RGB(45,105,190):lane==0?RGB(70,145,105):lane==1?RGB(70,125,180):RGB(155,120,65);
    HBRUSH brush=CreateSolidBrush(color);FillRect(dc,&box,brush);DeleteObject(brush);
+   if(clip.kind==mtb::sim_make::MediaClipKind::Audio&&clip.asset_id){
+    auto cached=clone_timeline_waveforms.find(clip.id);
+    if(cached==clone_timeline_waveforms.end()){
+     mtb::audio::DecodedWav decoded;
+     if(load_timeline_clip(clip.asset_id,decoded)){
+      const auto channels=decoded.format.channels;
+      if(channels==1U||channels==2U){
+       mtb::audio::AudioClipView source{decoded.samples.data(),decoded.samples.size()/channels,decoded.format.sample_rate,channels};
+       std::vector<mtb::audio::TimelineWaveformBucket> peaks;
+       const auto width=static_cast<std::size_t>((std::max)(1L,box.right-box.left));
+       if(mtb::audio::MediaTimelineWaveform::generate(clip,source,(std::min)(width,2048U),peaks))
+        cached=clone_timeline_waveforms.emplace(clip.id,std::move(peaks)).first;
+      }
+     }
+    }
+    if(cached!=clone_timeline_waveforms.end()&&!cached->second.empty()){
+     HPEN wave=CreatePen(PS_SOLID,1,RGB(225,245,230));HGDIOBJ previous=SelectObject(dc,wave);
+     const double mid=(box.top+box.bottom)/2.0,scale=(box.bottom-box.top)*0.44;
+     for(const auto& peak:cached->second){
+      const auto left=clone_timeline_viewport.time_to_pixel(peak.timeline_start_ms);
+      const auto right=clone_timeline_viewport.time_to_pixel(peak.timeline_end_ms);
+      if(!left||!right||*right<box.left||*left>box.right)continue;
+      const int x=static_cast<int>((std::max)(double(box.left),(std::min)(double(box.right),(*left+*right)*0.5)));
+      MoveToEx(dc,x,static_cast<int>(mid-peak.maximum*scale),nullptr);
+      LineTo(dc,x,static_cast<int>(mid-peak.minimum*scale));
+     }
+     SelectObject(dc,previous);DeleteObject(wave);
+    }
+   }
    SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(255,255,255));
    const auto label=std::to_wstring(clip.id);DrawTextW(dc,label.c_str(),static_cast<int>(label.size()),&box,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
   }
