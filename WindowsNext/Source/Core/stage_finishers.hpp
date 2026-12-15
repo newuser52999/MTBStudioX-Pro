@@ -30,7 +30,8 @@ public:
  }
  bool active(uint64_t id)const{for(const auto& e:events_)if(e.id==id)return e.active;return false;}
  bool remove(uint64_t id){auto i=std::find_if(events_.begin(),events_.end(),[id](const auto& e){return e.id==id;});if(i==events_.end()||i->active)return false;events_.erase(i);return true;}
- void clear(){events_.clear();next_id_=1;}\n const std::vector<FinisherEvent>& all()const{return events_;}
+ void clear(){events_.clear();next_id_=1;}
+ const std::vector<FinisherEvent>& all()const{return events_;}
  size_t size()const{return events_.size();}
 };
 }
