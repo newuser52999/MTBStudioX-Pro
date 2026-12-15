@@ -13,6 +13,8 @@ int main(){
     catalog.add({7,EngineId::Platformer,AssetKind::Stage,"Bad dot segment","Assets/./outside.stage","",AssetState::Pending})||
     catalog.add({8,EngineId::Platformer,AssetKind::Stage,"Bad win path","Assets/bad?.stage","",AssetState::Pending}))return 2;
  if(!catalog.add({3,EngineId::TransportTycoon,AssetKind::Vehicle,"Bus","Assets/Vehicles/bus.glb","",AssetState::Pending}))return 3;
+ if(!catalog.add({12,EngineId::Platformer,AssetKind::Video,"Source video","Media/source.mp4","sha256:video",AssetState::Imported})||
+    catalog.find(12)->kind!=AssetKind::Video)return 13;
  if(!catalog.add({9,EngineId::Fighting,AssetKind::Audio,"Pending strike","Assets/Audio/strike.wav","",AssetState::Pending})||
     !catalog.add({10,EngineId::Fighting,AssetKind::Audio,"Strike","Assets/Audio/strike.wav","sha256:audio",AssetState::Imported})||
     !catalog.add({11,EngineId::Platformer,AssetKind::Audio,"Jump","Assets/Audio/jump.wav","sha256:jump",AssetState::Imported}))return 10;
