@@ -88,6 +88,7 @@ public:
  }
  struct ExtractedVideoFrame {
   std::uint64_t frame_index=0U;
+  std::uint64_t presentation_timestamp_ms=0U;
   std::vector<std::byte> jpeg_bytes;
  };
  [[nodiscard]] bool extract_frames(std::span<const std::byte> input,
@@ -146,7 +147,8 @@ public:
        frame.jpeg_bytes[0]!=std::byte{0xFF}||frame.jpeg_bytes[1]!=std::byte{0xD8}||
        frame.jpeg_bytes[size-2U]!=std::byte{0xFF}||frame.jpeg_bytes[size-1U]!=std::byte{0xD9}){
       std::filesystem::remove_all(job,ec);return false;}
-    frame.presentation_timestamp=index;total+=size;candidate.push_back(std::move(frame));
+    frame.presentation_timestamp_ms=(static_cast<std::uint64_t>(index-1U)*1000U)/frames_per_second;
+    total+=size;candidate.push_back(std::move(frame));
    }
    if(candidate.empty()){std::filesystem::remove_all(job,ec);return false;}
    frames.swap(candidate);std::filesystem::remove_all(job,ec);return true;
