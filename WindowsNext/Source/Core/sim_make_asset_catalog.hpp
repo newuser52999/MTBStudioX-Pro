@@ -66,6 +66,11 @@ public:
   if(!valid(item)||find(item.id)||records_.size()>=100000)return false;
   records_.push_back(item);return true;
  }
+ bool set_kind_for_legacy_migration(std::uint64_t id,AssetKind kind) {
+  if(static_cast<unsigned>(kind)>static_cast<unsigned>(AssetKind::FrameSequence))return false;
+  for(auto& item:records_)if(item.id==id){item.kind=kind;return true;}
+  return false;
+ }
  bool set_import_result(std::uint64_t id,AssetState state,const std::string& content_hash) {
   if(static_cast<unsigned>(state)>static_cast<unsigned>(AssetState::Failed)||content_hash.size()>128)return false;
   for(auto& item:records_)if(item.id==id){item.state=state;if(!content_hash.empty())item.content_hash=content_hash;return true;}
