@@ -39,6 +39,7 @@ public:
    std::uint64_t maximum_bytes,std::uint64_t& registered_id,
    std::vector<mtb::audio::WaveformPeak>* waveform=nullptr,std::size_t waveform_buckets=512U){
   registered_id=0;
+  if(waveform)waveform->clear();
   if(!session.open()||logical_name.empty()||logical_name.size()>128U||source_relative.empty()||
      source_relative.is_absolute()||maximum_bytes==0U)return false;
   const auto root=layout.source_data().lexically_normal();
