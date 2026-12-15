@@ -35,3 +35,16 @@ The owner supplied a partial diff proposing `NodeExecutionStatus`; its name func
 3. Implement Stage 1 Blueprint execution engine integration: graph/node dispatch, hook invocation, pause/breakpoint honoring, step semantics, error propagation and per-tick completion.
 4. Add focused tests for actual executor behavior (not only the instrumentation wrapper), including nested scopes and multiple graph IDs.
 5. Run the focused CMake build and CTest target(s), then report exact commands and results. No tests are claimed as run by this handoff.
+
+
+## Follow-up Core hardening — 2026-12-15
+
+Codex made a separate profiler reliability change after the initial handoff:
+
+- `WindowsNext/Source/Core/blueprint_profiler.hpp`: `BlueprintProfiler::Scope::~Scope()` is now explicitly `noexcept`; it catches all exceptions around elapsed-time calculation and recording. Profiling remains observational and cannot propagate an instrumentation exception through graph-node destruction or stack unwinding.
+- `WindowsNext/Tests/blueprint_debugger_profiler_test.cpp`: added compile-time checks for the nothrow destructor and nothrow move construction, plus a runtime check that moving a scope records exactly one sample.
+- Existing CMake target `blueprint_debugger_profiler_test` already registers this test under `BUILD_TESTING AND MTB_FULL_TEST_SUITE`, with C++20. No CMake edit was needed.
+
+Commits: profiler fix `cbd5fe5e61adce62e3956e61b9c8d62f2d3211da`; test `a82df7de7ceb3d3d9895213dfd5036bfc88721b1`.
+
+Verification status: files were fetched back from GitHub after the writes. No Actions run was returned for the test commit and no local compiler/build environment was invoked, so compilation and CTest remain unverified. Claude should run `cmake --build <build-dir> --target blueprint_debugger_profiler_test` and `ctest --test-dir <build-dir> -R blueprint_debugger_profiler_test --output-on-failure` on the coordinated integration branch.
