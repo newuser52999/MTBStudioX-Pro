@@ -84,7 +84,11 @@ public:
     explicit VoiceGenerationQueue(
         Provider& provider)
         : service_(provider),
-          worker_([this] { run(); })
+          worker_([this] {
+              active_worker_ = this;
+              run();
+              active_worker_ = nullptr;
+          })
     {
     }
 
@@ -338,9 +342,16 @@ public:
         work_condition_.notify_all();
         completion_condition_.notify_all();
 
-        if (worker_.joinable() &&
-            worker_.get_id() !=
-                std::this_thread::get_id()) {
+        // A provider running on this queue can request shutdown, but
+        // must not join itself or wait on an external caller's join lock.
+        if (active_worker_ == this) {
+            return;
+        }
+
+        // std::thread::join and joinable are not safe to call concurrently
+        // on the same thread object. Do not hold the job mutex while joining.
+        std::lock_guard join_lock(join_mutex_);
+        if (worker_.joinable()) {
             worker_.join();
         }
     }
@@ -454,6 +465,9 @@ private:
 
     VoiceJobId next_id_ = 1U;
     bool stopping_ = false;
+
+    inline static thread_local const VoiceGenerationQueue* active_worker_ = nullptr;
+    std::mutex join_mutex_;
 
     // Must be constructed after all shared state.
     std::thread worker_;
