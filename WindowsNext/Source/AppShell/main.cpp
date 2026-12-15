@@ -762,6 +762,26 @@ static LRESULT CALLBACK timeline_canvas_proc_impl(HWND w,UINT m,WPARAM a,LPARAM 
   if(playhead&&*playhead>=0.0&&*playhead<rc.right){HPEN marker=CreatePen(PS_SOLID,2,RGB(210,55,55));HGDIOBJ previous=SelectObject(dc,marker);MoveToEx(dc,static_cast<int>(*playhead),18,nullptr);LineTo(dc,static_cast<int>(*playhead),rc.bottom);SelectObject(dc,previous);DeleteObject(marker);}
   EndPaint(w,&ps);return 0;
  }
+ if(m==WM_MOUSEWHEEL&&(GET_KEYSTATE_WPARAM(a)&(MK_CONTROL|MK_SHIFT))){
+  RECT rc{};GetClientRect(w,&rc);
+  clone_timeline_viewport.configure(double((std::max)(1L,rc.right)),clone_timeline_zoom,clone_timeline_scroll_ms);
+  const int delta=GET_WHEEL_DELTA_WPARAM(a);
+  if(GET_KEYSTATE_WPARAM(a)&MK_CONTROL){
+   const double x=static_cast<double>(GET_X_LPARAM(b));
+   const auto anchor_time=clone_timeline_viewport.pixel_to_time((std::max)(0.0,(std::min)(double(rc.right),x)));
+   clone_timeline_zoom=(std::max)(1.0,(std::min)(10000.0,clone_timeline_zoom*(delta>0?1.2:1.0/1.2)));
+   clone_timeline_viewport.set_zoom(clone_timeline_zoom);
+   if(anchor_time){const long double offset=static_cast<long double>((std::max)(0.0,(std::min)(double(rc.right),x)))*1000.0L/clone_timeline_zoom;
+    const auto shift=static_cast<std::uint64_t>(offset);
+    clone_timeline_scroll_ms=*anchor_time>shift?*anchor_time-shift:0U;clone_timeline_viewport.scroll_to(clone_timeline_scroll_ms);}
+  }else{
+   const std::uint64_t step=static_cast<std::uint64_t>(10000.0*100.0/clone_timeline_zoom);
+   if(delta>0)clone_timeline_scroll_ms=clone_timeline_scroll_ms>step?clone_timeline_scroll_ms-step:0U;
+   else if(step<=(std::numeric_limits<std::uint64_t>::max)()-clone_timeline_scroll_ms)clone_timeline_scroll_ms+=step;
+   clone_timeline_viewport.scroll_to(clone_timeline_scroll_ms);
+  }
+  InvalidateRect(w,nullptr,FALSE);return 0;
+ }
  if(m==WM_LBUTTONDOWN){
   const int x=GET_X_LPARAM(b);const int y=GET_Y_LPARAM(b);const int lane=(y>=22&&y<50)?0:(y>=56&&y<84)?1:(y>=90&&y<118)?2:-1;
   clone_timeline_drag.cancel();
@@ -1004,10 +1024,10 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  timeline_button(252,L"Stop",190,80);
  CreateWindowW(L"EDIT",L"0",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,290,2370,130,26,w,reinterpret_cast<HMENU>(253),nullptr,nullptr);
  timeline_button(254,L"Seek (ms)",430,130);
- timeline_button(260,L"Zoom -",20,78);
- timeline_button(261,L"Zoom +",103,78);
- timeline_button(262,L"Scroll <",186,88);
- timeline_button(263,L"Scroll >",279,88);
+ CreateWindowW(L"BUTTON",L"Zoom -",WS_CHILD|WS_VISIBLE|WS_TABSTOP,20,2680,78,26,w,reinterpret_cast<HMENU>(260),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Zoom +",WS_CHILD|WS_VISIBLE|WS_TABSTOP,103,2680,78,26,w,reinterpret_cast<HMENU>(261),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Scroll <",WS_CHILD|WS_VISIBLE|WS_TABSTOP,186,2680,88,26,w,reinterpret_cast<HMENU>(262),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Scroll >",WS_CHILD|WS_VISIBLE|WS_TABSTOP,279,2680,88,26,w,reinterpret_cast<HMENU>(263),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,2405,540,22,w,reinterpret_cast<HMENU>(255),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,2430,540,65,w,reinterpret_cast<HMENU>(256),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Add selected asset to timeline",WS_CHILD|WS_VISIBLE,20,2500,270,24,w,reinterpret_cast<HMENU>(257),nullptr,nullptr);
