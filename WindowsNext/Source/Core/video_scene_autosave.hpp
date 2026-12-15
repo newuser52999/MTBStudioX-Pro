@@ -193,6 +193,14 @@ public:
 
 // Call after editor mutations. mark_saved() and debounce.saved() are invoked
 // only after the recovery snapshot has been successfully committed.
+inline void request_video_scene_autosave(
+    const VideoSceneTimelineEditor& editor,
+    VideoSceneAutosaveDebouncer& debounce,
+    VideoSceneAutosaveDebouncer::TimePoint now) noexcept
+{
+    if (editor.is_dirty()) debounce.request_save(now);
+}
+
 inline bool poll_video_scene_autosave(
     VideoSceneTimelineEditor& editor,
     VideoSceneAutosaveDebouncer& debounce,
