@@ -814,3 +814,11 @@ if(WIN32 AND MSVC AND BUILD_TESTING AND MTB_FULL_TEST_SUITE)
   mtb_keep_asserts(${test_target})
  endforeach()
 endif()
+
+# Blueprint Studio shared Core debugger/profiler regression coverage.
+
+if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
+ add_executable(blueprint_debugger_profiler_test Tests/blueprint_debugger_profiler_test.cpp)
+ add_test(NAME blueprint_debugger_profiler_test COMMAND blueprint_debugger_profiler_test)
+ set_tests_properties(blueprint_debugger_profiler_test PROPERTIES TIMEOUT 30)
+endif()
