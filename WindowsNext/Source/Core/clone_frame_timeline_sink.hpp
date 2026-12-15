@@ -16,7 +16,7 @@ namespace mtb::clone {
 class CloneFrameTimelineSink final : public sim_make::MediaVideoSink {
 public:
  using FramePresenter=std::function<bool(std::uint64_t,const std::filesystem::path&,
-                                         std::uint64_t,std::uint64_t)>;
+                                         std::uint64_t,std::uint64_t,std::uint32_t)>;
  CloneFrameTimelineSink(std::filesystem::path working_data,FramePresenter presenter)
   : working_data_(std::move(working_data)),presenter_(std::move(presenter)){}
  bool register_sequence(std::uint64_t asset_id,std::string sequence_id,
@@ -64,7 +64,8 @@ private:
   const auto path=working_data_/"Frames"/sequence.id/name;
   std::error_code ec;
   if(!std::filesystem::is_regular_file(path,ec)||ec)return false;
-  return presenter_(clip_id,path,index,sequence.fps);
+  const auto presentation_timestamp_ms=(index*1000U)/sequence.fps;
+  return presenter_(clip_id,path,index,presentation_timestamp_ms,sequence.fps);
  }
 };
 } // namespace mtb::clone
