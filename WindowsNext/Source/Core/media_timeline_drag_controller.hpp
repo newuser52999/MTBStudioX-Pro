@@ -2,6 +2,7 @@
 #include "media_timeline_viewport.hpp"
 #include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <optional>
 namespace mtb::sim_make {
 class MediaTimelineDragController final {
