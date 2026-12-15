@@ -2,6 +2,7 @@
 
 #include "sim_make_asset_catalog.hpp"
 
+#include <cctype>
 #include <filesystem>
 #include <string>
 #include <system_error>
