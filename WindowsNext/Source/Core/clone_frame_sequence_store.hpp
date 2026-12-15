@@ -89,8 +89,8 @@ public:
    if(std::filesystem::exists(manifest_path,ec)||ec){result.error=FrameStoreError::DestinationExists;return result;}
    {std::ofstream manifest(manifest_path,std::ios::out|std::ios::trunc);
     if(!manifest){result.error=FrameStoreError::WriteFailed;return result;}
-    manifest<<"MTB_FRAME_SEQUENCE 1\nFPS "<<frames_per_second<<"\nCOUNT "<<frames.size()<<"\n";
-    for(const auto& frame:frames)manifest<<frame.frame_index<<' '<<frame.frame_index<<'/'<<frames_per_second<<"\n";
+    manifest<<"MTB_FRAME_SEQUENCE 2\nFPS "<<frames_per_second<<"\nCOUNT "<<frames.size()<<"\n";
+    for(const auto& frame:frames)manifest<<frame.frame_index<<' '<<frame.presentation_timestamp_ms<<"\n";
     manifest.flush();if(!manifest){result.error=FrameStoreError::WriteFailed;return result;}}
    std::filesystem::create_directories(destination.parent_path(),ec);
    if(ec){result.error=FrameStoreError::DirectoryFailed;return result;}
@@ -141,8 +141,8 @@ public:
    if(ok){
     std::ofstream manifest(staging/"frames.txt",std::ios::out|std::ios::trunc);
     if(!manifest)ok=false;
-    else {manifest<<"MTB_FRAME_SEQUENCE 1\nFPS "<<frames_per_second<<"\nCOUNT "<<frames.size()<<"\n";
-     for(const auto& frame:frames)manifest<<frame.frame_index<<' '<<frame.frame_index<<'/'<<frames_per_second<<"\n";
+    else {manifest<<"MTB_FRAME_SEQUENCE 2\nFPS "<<frames_per_second<<"\nCOUNT "<<frames.size()<<"\n";
+     for(const auto& frame:frames)manifest<<frame.frame_index<<' '<<frame.presentation_timestamp_ms<<"\n";
      manifest.flush();if(!manifest)ok=false;}
    }
    if(!ok){std::filesystem::remove_all(staging,ec);result.error=FrameStoreError::WriteFailed;return result;}
