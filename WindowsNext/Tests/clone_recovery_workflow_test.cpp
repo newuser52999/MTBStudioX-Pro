@@ -14,5 +14,10 @@ int main(){
  if(!workflow.save_review_report())return 6;
  if(workflow.save_review_report())return 7;
  if(!std::filesystem::is_directory(stage)||!std::filesystem::is_regular_file(stage/"frame_00000000.jpg"))return 8;
+ std::vector<FfmpegVideoProvider::ExtractedVideoFrame> frames(2U);
+ for(std::size_t i=0;i<frames.size();++i){frames[i].frame_index=i;frames[i].jpeg_bytes={std::byte{0xff},std::byte{0xd8},std::byte{0xff},std::byte{0xd9}};}
+ const auto resumed=workflow.resume_frames(path,2U,frames);
+ if(!resumed||resumed.frame_count!=2U)return 10;
+ if(std::filesystem::exists(stage)||!std::filesystem::is_regular_file(layout.working_data()/resumed.relative_directory/"frames.txt"))return 11;
  std::filesystem::remove_all(root,ec);return ec?9:0;
 }
