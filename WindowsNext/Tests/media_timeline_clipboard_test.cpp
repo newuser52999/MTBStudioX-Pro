@@ -1,5 +1,6 @@
 #include "../Source/Core/media_timeline_clipboard.hpp"
 #include "../Source/Core/media_timeline_edit_history.hpp"
+#include <limits>
 using namespace mtb::sim_make;
 int main(){
  AssetCatalog assets;MediaTimeline timeline;
