@@ -17,6 +17,12 @@ int main(){
  if(!original.add_asset({1,EngineId::Fighting,AssetKind::Character,"Hero One","Assets/Characters/hero one.fbx","sha256:abc",AssetState::Imported}))return 2;
  if(!original.add_asset({2,EngineId::Fighting,AssetKind::Audio,"Theme","Assets/Audio/theme.wav","fnv1a64:1234",AssetState::Imported}))return 3;
  if(!original.audio_bindings().bind({0,0,2,0.75f},original.assets()))return 14;
+ if(!original.add_asset({3,EngineId::Fighting,AssetKind::Video,"Intro video","Assets/Video/intro.mp4","sha256:video",AssetState::Imported})||
+    !original.add_asset({4,EngineId::Fighting,AssetKind::Image,"Poster","Assets/Images/poster.png","sha256:image",AssetState::Imported})||
+    !original.add_asset({5,EngineId::Fighting,AssetKind::FrameSequence,"Intro frames","WorkingData/Frames/intro","sha256:frames",AssetState::Imported}))return 51;
+ if(!original.add_media_clip({301,1,3,MediaClipKind::Video,0,0,1000,{}})||
+    !original.add_media_clip({302,2,4,MediaClipKind::Image,1000,0,1000,{}})||
+    !original.add_media_clip({303,2,5,MediaClipKind::Image,2000,0,1000,{}}))return 52;
  if(!original.configure_ai(AiProvider::Local,true,false)||!original.ai().set_research_enabled(true)||
     !original.ai().record_source({"https://docs.example.test/api","v2","Engine API reference"}))return 4;
  mtb::stage::InteractiveStage stage_objects;
@@ -47,6 +53,8 @@ int main(){
  mtb::sprites::AnimationControllerState rebound_controller;mtb::sprites::PlaybackState rebound_playback;if(!restored.snapshot_character_animation(9001,rebound_controller,rebound_playback)||rebound_controller.state!=mtb::sprites::AnimationState::attack||!rebound_playback.playing||rebound_playback.time_ms!=37.5||rebound_playback.speed!=1.25||rebound_playback.looping)return 24;
  if(!restored.assets().find(1)||restored.assets().find(1)->content_hash!="sha256:abc"||
     restored.assets().find(1)->state!=AssetState::Imported)return 8;
+ if(restored.assets().find(3)->kind!=AssetKind::Video||restored.assets().find(4)->kind!=AssetKind::Image||
+    restored.assets().find(5)->kind!=AssetKind::FrameSequence||restored.media_timeline().size()!=3)return 53;
  if(!restored.ai().enabled()||!restored.ai().research_enabled()||
     restored.ai().sources().size()!=1||restored.ai().sources()[0].version!="v2")return 9;
  const auto* binding=restored.audio_bindings().find(0,0);
