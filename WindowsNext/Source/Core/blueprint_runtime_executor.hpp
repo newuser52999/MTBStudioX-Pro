@@ -19,6 +19,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -200,16 +201,14 @@ public:
 
     void pause(const GraphId graph_id, const NodeId node_id = 0U)
     {
-        hooks_.debugger().pause(
-            graph_id,
-            node_id,
-            BlueprintExecutionHooks::timestamp_ns(),
-            BlueprintExecutionHooks::thread_tag());
+        hooks_.pause(graph_id, node_id);
     }
 
     void resume(const GraphId graph_id)
     {
         hooks_.resume(graph_id);
+        std::scoped_lock lock(executor_mutex_);
+        stopped_graphs_.erase(graph_id);
     }
 
     void step_node(const GraphId graph_id)
@@ -238,6 +237,7 @@ public:
         tick_numbers_.erase(graph_id);
         tick_executed_nodes_.erase(graph_id);
         erase_graph_outputs_locked(graph_id);
+        stopped_graphs_.insert(graph_id);
     }
 
     void reset_graph_runtime_state(const GraphId graph_id)
@@ -256,6 +256,7 @@ public:
         tick_numbers_.erase(graph_id);
         tick_executed_nodes_.erase(graph_id);
         erase_graph_outputs_locked(graph_id);
+        stopped_graphs_.erase(graph_id);
     }
 
     [[nodiscard]] bool has_pending_work(const GraphId graph_id) const
@@ -292,14 +293,17 @@ public:
             return result;
         }
 
-        const DebugSnapshot initial_debug = hooks_.debug_snapshot(graph_id);
-        if (initial_debug.mode == DebugRunMode::Stopped) {
-            result.status = TickExecutionStatus::Stopped;
-            result.stop_reason = "Debugger is stopped";
-            return result;
+        {
+            std::scoped_lock lock(executor_mutex_);
+            if (stopped_graphs_.contains(graph_id)) {
+                result.status = TickExecutionStatus::Stopped;
+                result.stop_reason = "Graph execution was stopped";
+                return result;
+            }
         }
-        if (initial_debug.mode == DebugRunMode::Paused ||
-            initial_debug.pause_all_nodes)
+
+        const DebuggerSnapshot initial_debug = debug_snapshot_for(graph_id);
+        if (initial_debug.mode == DebugRunMode::Paused)
         {
             result.status = TickExecutionStatus::Paused;
             result.paused_at_node_id = initial_debug.current_node;
@@ -352,8 +356,6 @@ public:
         }
         result.tick_number = active_tick_number;
 
-        auto tick_scope = hooks_.begin_graph_tick(graph_id);
-
         for (;;) {
             if (context_.is_cancelled()) {
                 finish_aborted_tick(graph_id);
@@ -362,15 +364,14 @@ public:
                 break;
             }
 
-            const DebugSnapshot pre_snap = hooks_.debug_snapshot(graph_id);
-            if (pre_snap.mode == DebugRunMode::Stopped) {
+            const DebuggerSnapshot pre_snap = debug_snapshot_for(graph_id);
+            if (is_stopped_graph(graph_id)) {
                 finish_aborted_tick(graph_id);
                 result.status = TickExecutionStatus::Stopped;
                 result.stop_reason = "Execution stopped by debugger";
                 break;
             }
-            if (pre_snap.mode == DebugRunMode::Paused ||
-                pre_snap.pause_all_nodes)
+            if (pre_snap.mode == DebugRunMode::Paused)
             {
                 result.status = TickExecutionStatus::Paused;
                 result.paused_at_node_id = pre_snap.current_node;
@@ -439,7 +440,6 @@ public:
 
             NodeDispatchResult dispatch_res;
             const NodeExecutionStatus exec_status = hooks_.execute_node(
-                tick_scope,
                 graph_id,
                 task.node_id,
                 [&]() -> bool {
@@ -452,25 +452,18 @@ public:
                     return static_cast<bool>(dispatch_res);
                 });
 
-            if (exec_status == NodeExecutionStatus::Paused) {
+            if (exec_status == NodeExecutionStatus::PausedAtBreak) {
                 const NodeId parked_node_id = task.node_id;
                 task.inputs = std::move(exec_inputs);
                 push_paused_task_front(graph_id, std::move(task));
                 result.status = TickExecutionStatus::Paused;
                 result.paused_at_node_id =
-                    hooks_.debug_snapshot(graph_id).current_node;
+                    debug_snapshot_for(graph_id).current_node;
                 if (result.paused_at_node_id == 0U) {
                     result.paused_at_node_id = parked_node_id;
                 }
                 result.stop_reason = "Breakpoint or pause reached";
                 record_pause();
-                break;
-            }
-
-            if (exec_status == NodeExecutionStatus::Stopped) {
-                finish_aborted_tick(graph_id);
-                result.status = TickExecutionStatus::Stopped;
-                result.stop_reason = "Stopped during node execution";
                 break;
             }
 
@@ -556,15 +549,14 @@ public:
                 result.trace.push_back(std::move(rec));
             }
 
-            const DebugSnapshot post_snap = hooks_.debug_snapshot(graph_id);
-            if (post_snap.mode == DebugRunMode::Stopped) {
+            const DebuggerSnapshot post_snap = debug_snapshot_for(graph_id);
+            if (is_stopped_graph(graph_id)) {
                 finish_aborted_tick(graph_id);
                 result.status = TickExecutionStatus::Stopped;
                 result.stop_reason = "Stopped after node execution";
                 break;
             }
-            if (post_snap.mode == DebugRunMode::Paused ||
-                post_snap.pause_all_nodes)
+            if (post_snap.mode == DebugRunMode::Paused)
             {
                 if (pending_count_for(graph_id) == 0U) {
                     finish_completed_tick(graph_id);
@@ -775,9 +767,26 @@ private:
         paused_tasks_[graph_id].push_front(std::move(task));
     }
 
+    [[nodiscard]] DebuggerSnapshot debug_snapshot_for(
+        const GraphId graph_id) const
+    {
+        auto snapshot = hooks_.debugger().snapshot();
+        if (snapshot.graph_id != graph_id) {
+            return DebuggerSnapshot{};
+        }
+        return snapshot;
+    }
+
+    [[nodiscard]] bool is_stopped_graph(const GraphId graph_id) const
+    {
+        std::scoped_lock lock(executor_mutex_);
+        return stopped_graphs_.contains(graph_id);
+    }
+
     void finish_completed_tick(const GraphId graph_id)
     {
         context_.end_tick();
+        hooks_.graph_tick_finished(graph_id);
         std::scoped_lock lock(executor_mutex_);
         tick_in_progress_[graph_id] = false;
         tick_executed_nodes_.erase(graph_id);
@@ -872,6 +881,7 @@ private:
     std::unordered_map<GraphId, std::uint64_t> tick_executed_nodes_{};
     std::unordered_map<OutputKey, std::vector<RuntimeValue>, OutputKeyHash>
         tick_outputs_{};
+    std::unordered_set<GraphId> stopped_graphs_{};
     std::uint64_t total_ticks_executed_ = 0U;
     std::uint64_t total_nodes_executed_ = 0U;
     std::uint64_t total_nodes_failed_ = 0U;
