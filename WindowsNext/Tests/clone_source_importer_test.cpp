@@ -1,5 +1,6 @@
 #include "../Source/Core/clone_source_importer.hpp"
 
+#include <algorithm>
 #include <cassert>
 #include <cstdint>
 #include <vector>
@@ -46,6 +47,23 @@ int main()
            ImportError::InvalidPathCharacter);
     assert(CloneSourceImporter::validate_relative_path("assets/model?.glb") ==
            ImportError::InvalidPathCharacter);
+
+    for (const auto* invalid : {"NUL.txt", "assets/COM1.bin",
+                                "assets/dir. /model.glb", "assets/file. ",
+                                "assets/PRN", "assets/LPT9.txt"}) {
+        assert(CloneSourceImporter::validate_relative_path(invalid) ==
+               ImportError::InvalidPathCharacter);
+    }
+    const std::vector<ImportCandidate> conflict{
+        {"assets/model", 1U, true, false},
+        {"ASSETS/model/mesh.glb", 2U, true, false}};
+    const auto rejected = CloneSourceImporter::plan(conflict);
+    assert(rejected.error == ImportError::DuplicatePath);
+    assert(rejected.files.empty() && rejected.total_bytes == 0U);
+    auto reverse = conflict;
+    std::reverse(reverse.begin(), reverse.end());
+    assert(CloneSourceImporter::plan(reverse).error ==
+           ImportError::DuplicatePath);
 
     auto duplicate = files;
     duplicate.push_back({"GAME\\SRC\\MAIN.CPP", 1U, true, false});
