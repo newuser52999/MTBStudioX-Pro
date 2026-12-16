@@ -578,15 +578,26 @@ public:
         auto temporary = path;
         temporary += ".tmp";
 
-        if (fs::exists(path, ec)) {
-            return AlreadyExists;
-        }
+        // Check directory entries, not their targets. A dangling symlink
+        // still occupies the name and must never be followed or replaced.
+        const auto occupied = [&ec](const fs::path& entry) {
+            const auto status = fs::symlink_status(entry, ec);
+            if (ec == std::errc::no_such_file_or_directory) {
+                ec.clear();
+                return false;
+            }
+            return status.type() != fs::file_type::not_found;
+        };
 
+        const bool final_occupied = occupied(path);
         if (ec) {
             return WriteFailed;
         }
+        if (final_occupied) {
+            return AlreadyExists;
+        }
 
-        if (fs::exists(temporary, ec) || ec) {
+        if (occupied(temporary) || ec) {
             return WriteFailed;
         }
 
