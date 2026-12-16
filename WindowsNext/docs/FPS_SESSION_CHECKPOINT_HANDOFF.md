@@ -1,0 +1,10 @@
+# FPS session checkpoint bundle (2026-12-16)
+
+Refresh 5 module 13, based on #58 82c4be4f2ef8201dbdbdd05db886e7abd1de8f87. Reuses existing mission/player codecs and trusted atomic file helper unchanged.
+
+Versioned bounded envelope records one mission payload and 1–16 player records, checksum, exact lengths and consistent checkpoint/mission IDs. Maximum 6245 bytes; the 16-slot cap is a Core design bound, not verified online or platform capacity. Exact roster match by stable player ID and per-player rules revision, independent of array ordering. Decode does not change configured mission. Restore stages mission and all player components before committing; failed participant validation leaves all live components unchanged. Host must capture and restore at one authoritative simulation boundary, provide side-effect-free world/catalog validators, validate identity/authenticate data, restart network epoch after rollback and supply a trusted project-contained path and proper replacement callback. No concurrent writer or power-loss guarantee.
+
+Linux GCC 14.2.0 strict C++17 and C++20 -O2 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror compile/run passed; C++20 ASan/UBSan passed (leak detection disabled). Test checks reversed player order, reject one participant without changing any player or mission, count/duplicate/checkpoint/revision rejection, every truncated length and one-bit mutation at each byte of 722-byte sample, checksum-repaired invalid roster count, max 64 objectives and 16 players, real file roundtrip/failed replacement/oversize rejection. No Windows execution.
+Reproduce: g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror WindowsNext/Tests/fps_session_checkpoint_file_test.cpp -o /tmp/fps_session_checkpoint_file_test && /tmp/fps_session_checkpoint_file_test
+
+Claude: register test, connect authoritative local/remote roster and runtime, native Windows atomic replacement, world/media/AI/velocity/orientation persistence and host checkpoint coordination. This is not a complete playable save system or online/split-screen networking implementation. Protected files and main unchanged.
