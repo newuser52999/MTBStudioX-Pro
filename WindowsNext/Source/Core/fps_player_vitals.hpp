@@ -66,6 +66,29 @@ public:
         rules_=rules; reset_life(); return true;
     }
 
+    // Restore a trusted saved snapshot under the already configured rules.
+    // Reject impossible state combinations before changing the live player.
+    [[nodiscard]] bool restore_snapshot(const VitalsSnapshot& candidate) noexcept {
+        if (!std::isfinite(candidate.health) || !std::isfinite(candidate.shield) ||
+            candidate.health < 0.0 || candidate.health > rules_.maximum_health ||
+            candidate.shield < 0.0 || candidate.shield > rules_.maximum_shield ||
+            candidate.recharge_wait_ms > rules_.shield_recharge_delay_ms ||
+            candidate.respawn_wait_ms > rules_.respawn_delay_ms ||
+            candidate.protection_ms > rules_.spawn_protection_ms ||
+            (rules_.maximum_shield == 0.0 && candidate.recharge_wait_ms != 0U))
+            return false;
+        if (candidate.eliminated) {
+            if (candidate.health != 0.0 || candidate.shield != 0.0 ||
+                candidate.recharge_wait_ms != 0U || candidate.protection_ms != 0U)
+                return false;
+        } else if (candidate.health <= 0.0 || candidate.respawn_wait_ms != 0U ||
+                   (candidate.protection_ms != 0U && candidate.recharge_wait_ms != 0U)) {
+            return false;
+        }
+        state_=candidate;
+        return true;
+    }
+
     // Positive, finite abstract hit amount. Shield absorbs first. Returns only
     // the actual points removed, excluding any excess beyond remaining health.
     [[nodiscard]] VitalHitResult apply_hit(double amount) noexcept {
