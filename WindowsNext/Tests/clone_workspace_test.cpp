@@ -1,11 +1,22 @@
 #include "../Source/Core/clone_workspace.hpp"
+#include "../Source/Core/clone_display_name.hpp"
+#include "../Source/Core/clone_folder_layout.hpp"
+
+#include <string_view>
 
 #include <cassert>
 
 using namespace mtb::clone;
 
+static_assert(std::string_view(studio_display_name) == "Studio ReCreate");
+static_assert(std::wstring_view(studio_display_name_wide) == L"Studio ReCreate");
+
 int main()
 {
+    const CloneFolderLayout layout(std::filesystem::current_path());
+    if (layout.source_data().parent_path().filename() != "CloneMode" ||
+        layout.new_clone().filename() != "NewClone") return 6;
+
     CloneWorkspace workspace;
     CloneOptions options;
     options.scope = CloneScope::WholeProject;
