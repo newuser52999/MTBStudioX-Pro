@@ -33,5 +33,14 @@ int main(){
  if(!catalog.remove(3)||catalog.remove(3)||catalog.count(EngineId::TransportTycoon)!=0)return 6;
  if(catalog.add({4,EngineId::Platformer,AssetKind::Audio,"Bad","/root/file.wav","",AssetState::Pending})||
     catalog.add({5,EngineId::Platformer,AssetKind::Audio,"Bad","C:\\file.wav","",AssetState::Pending}))return 7;
+ // Studio Recreate imports must obey the same portable path rules as the catalog.
+ const char* invalid_paths[]={"Assets/folder./hero.fbx","Assets/folder /hero.fbx","Assets/hero.fbx.",
+                              "Assets/hero.fbx ","Assets/NUL.txt","Assets/COM1/hero.fbx"};
+ for(const auto* path:invalid_paths) {
+  if(catalog.add({100,EngineId::Fighting,AssetKind::Character,"Unsafe",path,"",AssetState::Pending}))return 13;
+  if(catalog.rename(1,"Unsafe",path))return 14;
+  if(catalog.find(1)->relative_source!="Assets/Characters/hero.fbx")return 15;
+ }
+ if(!catalog.add({101,EngineId::Fighting,AssetKind::Character,"Unicode","Assets/\xE6\xA8\xA1\xE5\x9E\x8B.fbx","",AssetState::Pending}))return 16;
  return 0;
 }
