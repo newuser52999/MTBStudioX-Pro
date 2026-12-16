@@ -70,7 +70,7 @@ int main(){
  HybridProjectSession preserved;
  ProjectSetup keep;keep.project_name="Keep this";keep.engine=EngineId::Platformer;
  if(!preserved.create(keep))return 10;
- std::stringstream corrupt("MTBHYBRID 1\n\\\"broken\\\" 99 0 0 1 0 1\n0\n0 0 0 0 0\n");
+ std::stringstream corrupt("MTBHYBRID 1\n\"broken\" 99 0 0 1 0 1\n0\n0 0 0 0 0\n");
  if(load_project(corrupt,preserved)||preserved.setup().project_name!="Keep this")return 11;
  std::stringstream trailing;save_project(trailing,original);trailing<<"unexpected";
  if(load_project(trailing,preserved)||preserved.setup().project_name!="Keep this")return 12;
@@ -88,21 +88,23 @@ int main(){
  if(loaded_clock.timeline()!=&v3_loaded.media_timeline()||loaded_clock.duration_ms()!=500||
     !loaded_clock.play()||!loaded_clock.seek(125)||loaded_clock.active_clips().size()!=1)return 41;
  std::stringstream v0("MTBHYBRID 0\n\"Bad ver\" 0 2 1 1 0 1\n0\n0 0 0 0 0\n");
- std::stringstream v9("MTBHYBRID 9\\n\\"Future ver\\" 0 2 1 1 0 1\\n0\\n0 0 0 0 0\\n");
+ std::stringstream v9("MTBHYBRID 9\n\"Future ver\" 0 2 1 1 0 1\n0\n0 0 0 0 0\n");
  if(load_project(v0,preserved)||load_project(v9,preserved)||preserved.setup().project_name!="Keep this")return 27;
 
- // Version 6 projects have no stage state block and load with an empty stage.
+ // Version 7 preserves stage state but has no video scenes; version 6 has neither.
  auto v7_text=saved_text;
- if(v7_text.compare(0,12,"MTBHYBRID 8\\n")!=0)return 45;
- v7_text.replace(0,12,"MTBHYBRID 7\\n");
- const auto scene_block=v7_text.rfind("\\\"MTBVIDEO_SCENES 1");
+ if(v7_text.compare(0,12,"MTBHYBRID 8\n")!=0)return 45;
+ v7_text.replace(0,12,"MTBHYBRID 7\n");
+ const auto scene_block=v7_text.rfind("\"MTBVIDEO_SCENES 1");
  if(scene_block==std::string::npos)return 53;
  v7_text.erase(scene_block);
  std::stringstream v7(v7_text);HybridProjectSession v7_loaded;
- if(!load_project(v7,v7_loaded)||!v7_loaded.video_scenes().scenes().empty())return 54;
+ if(!load_project(v7,v7_loaded)||!v7_loaded.video_scenes().scenes().empty()||
+    v7_loaded.stage_objects().size()!=2||v7_loaded.stage_checkpoints().size()!=2||
+    v7_loaded.stage_checkpoints().active_id()!=81)return 54;
  auto v6_text=v7_text;
- v6_text.replace(0,12,"MTBHYBRID 6\\n");
- const auto state_block=v6_text.rfind("\\\"MTB_STAGE_STATE_1");
+ v6_text.replace(0,12,"MTBHYBRID 6\n");
+ const auto state_block=v6_text.rfind("\"MTB_STAGE_STATE_1");
  if(state_block==std::string::npos)return 46;
  v6_text.erase(state_block);
  std::stringstream v6(v6_text);HybridProjectSession v6_loaded;
