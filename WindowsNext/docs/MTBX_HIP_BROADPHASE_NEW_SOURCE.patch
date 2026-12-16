@@ -1,0 +1,487 @@
+diff --git a/WindowsNext/Source/Core/mtbx_hip_broadphase.hpp b/WindowsNext/Source/Core/mtbx_hip_broadphase.hpp
+new file mode 100644
+index 0000000..c5dc1bb
+--- /dev/null
++++ b/WindowsNext/Source/Core/mtbx_hip_broadphase.hpp
+@@ -0,0 +1,62 @@
++#pragma once
++
++#include "mtb_hip_compute_provider.hpp"
++#include <cstddef>
++#include <cstdint>
++#include <vector>
++
++namespace mtb::mtbx {
++
++// Stable POD payload for the optional HIP kernel. Indices refer to the
++// immutable input array for this simulation step, not persistent body IDs.
++struct BroadphaseAabb { float min[3]; float max[3]; };
++struct BroadphasePair {
++    std::uint32_t first, second;
++    friend bool operator==(const BroadphasePair& a,const BroadphasePair& b) noexcept {
++        return a.first==b.first && a.second==b.second;
++    }
++};
++struct BroadphaseLimits {
++    std::size_t max_candidates{1u<<20};
++    std::size_t max_pairs{1u<<18};
++};
++inline constexpr std::size_t broadphase_hard_candidate_limit=1u<<22;
++enum class BroadphaseError {
++    None, NotInitialized, InvalidLimits, InvalidBounds, CandidateCapacity,
++    PairCapacity, ComputeFailed, InvalidKernelOutput, AllocationFailed
++};
++struct BroadphaseRun {
++    BroadphaseError error{BroadphaseError::None};
++    // Successful physics publication only; None on failure/empty workload.
++    hip::ComputeBackend backend{hip::ComputeBackend::None};
++    bool rejected_device_output{false};
++    [[nodiscard]] explicit operator bool() const noexcept { return error==BroadphaseError::None; }
++};
++
++// Computes n*(n-1)/2 without overflow. Leaves count untouched on failure.
++[[nodiscard]] bool checked_broadphase_candidates(std::size_t n,std::size_t& count) noexcept;
++
++// Serialized access, matching the owning compute provider. Native callback
++// must implement the documented flag ABI; null callback never claims HIP.
++class HipBroadphase {
++public:
++    explicit HipBroadphase(hip::DeviceComputeKernel kernel={});
++    [[nodiscard]] hip::Result<void> initialize(const hip::ComputeConfig&);
++    [[nodiscard]] hip::Result<void> initialize_simulated(
++        const hip::ComputeConfig&,std::shared_ptr<hip::DeviceTransport>);
++    void shutdown() noexcept;
++    [[nodiscard]] hip::ComputeTelemetry compute_telemetry() const { return compute_.telemetry(); }
++    // Deterministic lexicographic pairs, inclusive touching bounds.
++    // On ANY error destination remains unchanged, including capacity overflow.
++    [[nodiscard]] BroadphaseRun find_pairs(const std::vector<BroadphaseAabb>&,
++        const BroadphaseLimits&,std::vector<BroadphasePair>& destination);
++private:
++    hip::MtbHipComputeProvider compute_;
++    bool allow_cpu_fallback_{false};
++};
++
++// Defined in mtbx_hip_broadphase_native.hip (optional, not linked on CPU).
++// Output is exactly one byte per ordered i<j candidate: 1 = disjoint,
++// 2 = overlapping. 0 or other values are rejected. All bytes must be written.
++[[nodiscard]] hip::DeviceComputeKernel make_native_broadphase_kernel();
++} // namespace mtb::mtbx
+diff --git a/WindowsNext/Source/Core/mtbx_hip_broadphase.cpp b/WindowsNext/Source/Core/mtbx_hip_broadphase.cpp
+new file mode 100644
+index 0000000..68964ea
+--- /dev/null
++++ b/WindowsNext/Source/Core/mtbx_hip_broadphase.cpp
+@@ -0,0 +1,119 @@
++#include "mtbx_hip_broadphase.hpp"
++#include <algorithm>
++#include <cmath>
++#include <cstring>
++#include <limits>
++#include <new>
++#include <stdexcept>
++#include <type_traits>
++
++namespace mtb::mtbx {
++static_assert(std::is_trivially_copyable_v<BroadphaseAabb>);
++static_assert(sizeof(float)==4 && std::numeric_limits<float>::is_iec559);
++static_assert(sizeof(BroadphaseAabb)==6*sizeof(float));
++static_assert(sizeof(BroadphasePair)==2*sizeof(std::uint32_t));
++
++bool checked_broadphase_candidates(std::size_t n,std::size_t& count) noexcept {
++    if(n<2) { count=0; return true; }
++    auto a=n,b=n-1;
++    if((a%2u)==0) a/=2; else b/=2;
++    if(a>(std::numeric_limits<std::size_t>::max)()/b) return false;
++    count=a*b;
++    return true;
++}
++namespace {
++bool valid(const BroadphaseAabb& a) noexcept {
++    for(std::size_t k=0;k<3;++k)
++        if(!std::isfinite(a.min[k]) || !std::isfinite(a.max[k]) || a.min[k]>a.max[k]) return false;
++    return true;
++}
++bool overlaps(const BroadphaseAabb& a,const BroadphaseAabb& b) noexcept {
++    for(std::size_t k=0;k<3;++k)
++        if(a.max[k]<b.min[k] || b.max[k]<a.min[k]) return false;
++    return true;
++}
++bool cpu_flags(const std::uint8_t* in,std::size_t in_n,std::uint8_t* out,std::size_t out_n) noexcept {
++    if(!in || !out || in_n%sizeof(BroadphaseAabb)!=0) return false;
++    const auto n=in_n/sizeof(BroadphaseAabb);
++    std::size_t count=0;
++    if(!checked_broadphase_candidates(n,count) || count!=out_n ||
++       count>broadphase_hard_candidate_limit) return false;
++    std::size_t slot=0;
++    for(std::size_t i=0;i<n;++i) {
++        BroadphaseAabb a{};
++        std::memcpy(&a,in+i*sizeof(a),sizeof(a));
++        for(std::size_t j=i+1;j<n;++j) {
++            BroadphaseAabb b{};
++            std::memcpy(&b,in+j*sizeof(b),sizeof(b));
++            out[slot++]=overlaps(a,b)?std::uint8_t{2}:std::uint8_t{1};
++        }
++    }
++    return slot==count;
++}
++bool valid_flags(const std::vector<std::uint8_t>& flags) noexcept {
++    return std::all_of(flags.begin(),flags.end(),[](auto f){return f==1 || f==2;});
++}
++}
++HipBroadphase::HipBroadphase(hip::DeviceComputeKernel kernel)
++    :compute_(cpu_flags,std::move(kernel)) {}
++hip::Result<void> HipBroadphase::initialize(const hip::ComputeConfig& cfg) {
++    auto r=compute_.initialize(cfg);
++    if(r) allow_cpu_fallback_=cfg.allow_cpu_fallback;
++    return r;
++}
++hip::Result<void> HipBroadphase::initialize_simulated(const hip::ComputeConfig& cfg,
++        std::shared_ptr<hip::DeviceTransport> transport) {
++    auto r=compute_.initialize_simulated(cfg,std::move(transport));
++    if(r) allow_cpu_fallback_=cfg.allow_cpu_fallback;
++    return r;
++}
++void HipBroadphase::shutdown() noexcept {
++    compute_.shutdown();
++    allow_cpu_fallback_=false;
++}
++BroadphaseRun HipBroadphase::find_pairs(const std::vector<BroadphaseAabb>& bounds,
++        const BroadphaseLimits& limits,std::vector<BroadphasePair>& destination) {
++    if(!compute_.is_initialized()) return {BroadphaseError::NotInitialized};
++    if(limits.max_candidates>broadphase_hard_candidate_limit ||
++       limits.max_pairs>limits.max_candidates) return {BroadphaseError::InvalidLimits};
++    const auto n=bounds.size();
++    std::size_t count=0;
++    if(n>(std::numeric_limits<std::uint32_t>::max)() ||
++       n>(std::numeric_limits<std::size_t>::max)()/sizeof(BroadphaseAabb) ||
++       !checked_broadphase_candidates(n,count) || count>limits.max_candidates)
++        return {BroadphaseError::CandidateCapacity};
++    if(!std::all_of(bounds.begin(),bounds.end(),valid)) return {BroadphaseError::InvalidBounds};
++    if(count==0) { destination.clear(); return {}; }
++    bool rejected=false;
++    try {
++        std::vector<std::uint8_t> flags(count);
++        const auto* input=reinterpret_cast<const std::uint8_t*>(bounds.data());
++        const auto in_n=n*sizeof(BroadphaseAabb);
++        const auto result=compute_.execute_or_fallback(input,in_n,flags.data(),flags.size());
++        if(!result) return {BroadphaseError::ComputeFailed};
++        auto backend=compute_.telemetry().last_execution_backend;
++        if(!valid_flags(flags)) {
++            rejected=true;
++            if(!allow_cpu_fallback_ || !cpu_flags(input,in_n,flags.data(),flags.size()))
++                return {BroadphaseError::InvalidKernelOutput,hip::ComputeBackend::None,true};
++            backend=hip::ComputeBackend::CpuFallback;
++        }
++        const auto total=static_cast<std::size_t>(std::count(flags.begin(),flags.end(),std::uint8_t{2}));
++        if(total>limits.max_pairs)
++            return {BroadphaseError::PairCapacity,hip::ComputeBackend::None,rejected};
++        std::vector<BroadphasePair> candidate;
++        candidate.reserve(total);
++        std::size_t slot=0;
++        for(std::size_t i=0;i<n;++i)
++            for(std::size_t j=i+1;j<n;++j)
++                if(flags[slot++]==2)
++                    candidate.push_back({static_cast<std::uint32_t>(i),static_cast<std::uint32_t>(j)});
++        destination.swap(candidate);
++        return {BroadphaseError::None,backend,rejected};
++    } catch(const std::bad_alloc&) {
++        return {BroadphaseError::AllocationFailed,hip::ComputeBackend::None,rejected};
++    } catch(const std::length_error&) {
++        return {BroadphaseError::AllocationFailed,hip::ComputeBackend::None,rejected};
++    }
++}
++} // namespace mtb::mtbx
+diff --git a/WindowsNext/Source/Core/mtbx_hip_broadphase_native.hip b/WindowsNext/Source/Core/mtbx_hip_broadphase_native.hip
+new file mode 100644
+index 0000000..098d1ed
+--- /dev/null
++++ b/WindowsNext/Source/Core/mtbx_hip_broadphase_native.hip
+@@ -0,0 +1,38 @@
++#include <hip/hip_runtime.h>
++#include "mtbx_hip_broadphase.hpp"
++
++namespace mtb::mtbx {
++namespace {
++// A work item owns one row of the triangular pair matrix. Each writes
++// disjoint bytes; no atomics, wave ballots, shared counters or barriers.
++// The host hard cap ensures all products below fit size_t on 32/64-bit.
++__global__ void aabb_flags(const BroadphaseAabb* bounds,std::size_t n,std::uint8_t* out) {
++    const auto i=static_cast<std::size_t>(blockIdx.x)*blockDim.x+threadIdx.x;
++    if(i>=n-1) return;
++    auto slot=i*(2*n-i-1)/2;
++    const auto a=bounds[i];
++    for(auto j=i+1;j<n;++j) {
++        const auto b=bounds[j];
++        bool overlap=true;
++        for(int k=0;k<3;++k)
++            if(a.max[k]<b.min[k] || b.max[k]<a.min[k]) overlap=false;
++        out[slot++]=overlap?std::uint8_t{2}:std::uint8_t{1};
++    }
++}
++}
++hip::DeviceComputeKernel make_native_broadphase_kernel() {
++    return [](const void* in,std::size_t in_n,void* out,std::size_t out_n,void* stream) -> int {
++        if(!in || !out || !stream || in_n%sizeof(BroadphaseAabb)!=0) return -1;
++        const auto n=in_n/sizeof(BroadphaseAabb);
++        std::size_t expected=0;
++        if(n<2 || !checked_broadphase_candidates(n,expected) ||
++           expected!=out_n || expected>broadphase_hard_candidate_limit) return -1;
++        constexpr unsigned threads=128;
++        const auto blocks=static_cast<unsigned>((n-1+threads-1)/threads);
++        hipLaunchKernelGGL(aabb_flags,dim3(blocks),dim3(threads),0,
++            static_cast<hipStream_t>(stream),static_cast<const BroadphaseAabb*>(in),
++            n,static_cast<std::uint8_t*>(out));
++        return static_cast<int>(hipGetLastError());
++    };
++}
++} // namespace mtb::mtbx
+diff --git a/WindowsNext/Tests/mtbx_hip_broadphase_test.cpp b/WindowsNext/Tests/mtbx_hip_broadphase_test.cpp
+new file mode 100644
+index 0000000..f1c7095
+--- /dev/null
++++ b/WindowsNext/Tests/mtbx_hip_broadphase_test.cpp
+@@ -0,0 +1,209 @@
++#include "../Source/Core/mtbx_hip_broadphase.hpp"
++#include <cmath>
++#include <cstring>
++#include <iostream>
++#include <limits>
++#include <new>
++#include <random>
++
++namespace {
++using namespace mtb::mtbx;
++using namespace mtb::hip;
++unsigned checks=0, failures=0;
++void check(bool ok,const char* what,int line) {
++    ++checks;
++    if(!ok) { ++failures; std::cerr<<line<<": "<<what<<'\n'; }
++}
++#define CHECK(...) check(static_cast<bool>((__VA_ARGS__)),#__VA_ARGS__,__LINE__)
++BroadphaseAabb box(float x,float y=0,float z=0,float width=1) {
++    return {{x,y,z},{x+width,y+width,z+width}};
++}
++std::vector<BroadphasePair> oracle(const std::vector<BroadphaseAabb>& a) {
++    std::vector<BroadphasePair> out;
++    for(std::size_t i=0;i<a.size();++i)
++        for(std::size_t j=i+1;j<a.size();++j)
++            if(a[i].min[0]<=a[j].max[0] && a[j].min[0]<=a[i].max[0] &&
++               a[i].min[1]<=a[j].max[1] && a[j].min[1]<=a[i].max[1] &&
++               a[i].min[2]<=a[j].max[2] && a[j].min[2]<=a[i].max[2])
++                out.push_back({static_cast<std::uint32_t>(i),static_cast<std::uint32_t>(j)});
++    return out;
++}
++// Simulates independent wave-sized blocks executing rows in reverse order.
++// No HIP execution or wave/hardware compatibility is inferred.
++DeviceComputeKernel mock_kernel(unsigned wave) {
++    return [wave](const void* in,std::size_t in_n,void* out,std::size_t out_n,void*) {
++        auto* dst=static_cast<std::uint8_t*>(out);
++        auto* src=static_cast<const std::uint8_t*>(in);
++        const auto n=in_n/sizeof(BroadphaseAabb);
++        for(std::size_t block=(n+wave-1)/wave;block>0;--block)
++            for(unsigned lane=0;lane<wave;++lane) {
++                const auto i=(block-1)*wave+lane;
++                if(i>=n-1) continue;
++                auto index=i*(2*n-i-1)/2;
++                BroadphaseAabb a{};
++                std::memcpy(&a,src+i*sizeof(a),sizeof(a));
++                for(auto j=i+1;j<n;++j) {
++                    if(index>=out_n) return -1;
++                    BroadphaseAabb b{};
++                    std::memcpy(&b,src+j*sizeof(b),sizeof(b));
++                    bool overlap=true;
++                    for(int k=0;k<3;++k)
++                        if(a.min[k]>b.max[k] || b.min[k]>a.max[k]) overlap=false;
++                    dst[index++]=overlap?std::uint8_t{2}:std::uint8_t{1};
++                }
++            }
++        return 0;
++    };
++}
++enum class Fault {None,Alloc,Upload,Launch,Download,Release,NoWrite,BadFlag};
++class Mock final : public DeviceTransport {
++public:
++    Fault fault{Fault::None};
++    unsigned allocations=0, releases=0, launches=0;
++    int allocate(std::size_t n,void*& p) noexcept override {
++        if(fault==Fault::Alloc) return 11;
++        p=new(std::nothrow) std::uint8_t[n];
++        if(!p) return 12;
++        ++allocations; return 0;
++    }
++    int release(void* p) noexcept override {
++        delete[] static_cast<std::uint8_t*>(p); ++releases;
++        return fault==Fault::Release?13:0;
++    }
++    int upload(void* a,const void* b,std::size_t n) noexcept override {
++        if(fault==Fault::Upload) return 14;
++        std::memcpy(a,b,n); return 0;
++    }
++    int download(void* a,const void* b,std::size_t n) noexcept override {
++        if(fault==Fault::Download) { std::memcpy(a,b,n/2); return 15; }
++        std::memcpy(a,b,n); return 0;
++    }
++    int execute(const DeviceComputeKernel& kernel,const void* in,std::size_t n,
++            void* out,std::size_t m) noexcept override {
++        ++launches;
++        if(fault==Fault::NoWrite) return 0;
++        const auto r=kernel(in,n,out,m,nullptr);
++        if(fault==Fault::Launch) return 16;
++        if(fault==Fault::BadFlag) static_cast<std::uint8_t*>(out)[m-1]=99;
++        return r;
++    }
++};
++void boundaries() {
++    std::size_t count=99;
++    CHECK(checked_broadphase_candidates(0,count) && count==0);
++    CHECK(checked_broadphase_candidates(1,count) && count==0);
++    CHECK(checked_broadphase_candidates(2,count) && count==1);
++    CHECK(checked_broadphase_candidates(65,count) && count==2080);
++    count=123;
++    CHECK(!checked_broadphase_candidates((std::numeric_limits<std::size_t>::max)(),count));
++    CHECK(count==123);
++    HipBroadphase bp;
++    const std::vector<BroadphasePair> sentinel{{91,92}};
++    auto out=sentinel;
++    CHECK(bp.find_pairs({}, {},out).error==BroadphaseError::NotInitialized);
++    CHECK(out==sentinel);
++    ComputeConfig cfg{}; cfg.prefer_hip=false;
++    CHECK(bp.initialize(cfg));
++    CHECK(bp.find_pairs({}, {},out));
++    CHECK(out.empty());
++    CHECK(bp.compute_telemetry().cpu_fallback_operations==0);
++    out=sentinel;
++    CHECK(bp.find_pairs({box(0)}, {},out) && out.empty());
++    const std::vector<BroadphaseAabb> a{box(0),box(1),box(0,0,2),box(0,0,0,0)};
++    auto result=bp.find_pairs(a,{},out);
++    CHECK(result && result.backend==ComputeBackend::CpuFallback);
++    CHECK(out==oracle(a));
++    CHECK(out==std::vector<BroadphasePair>({{0,1},{0,3}}));
++    out=sentinel;
++    CHECK(bp.find_pairs(a,{5,5},out).error==BroadphaseError::CandidateCapacity);
++    CHECK(out==sentinel);
++    CHECK(bp.find_pairs(a,{6,1},out).error==BroadphaseError::PairCapacity);
++    CHECK(out==sentinel);
++    CHECK(bp.find_pairs(a,{6,2},out) && out==oracle(a));
++    CHECK(bp.find_pairs({box(0),box(10)},{1,0},out) && out.empty());
++    out=sentinel;
++    CHECK(bp.find_pairs(a,{1,2},out).error==BroadphaseError::InvalidLimits);
++    CHECK(bp.find_pairs(a,{broadphase_hard_candidate_limit+1,1},out).error==BroadphaseError::InvalidLimits);
++    CHECK(out==sentinel);
++    auto bad=a; bad[0].min[1]=2;
++    CHECK(bp.find_pairs(bad,{},out).error==BroadphaseError::InvalidBounds);
++    bad=a; bad[2].max[0]=std::numeric_limits<float>::quiet_NaN();
++    CHECK(bp.find_pairs(bad,{},out).error==BroadphaseError::InvalidBounds);
++    bad=a; bad[0].min[0]=-std::numeric_limits<float>::infinity();
++    CHECK(bp.find_pairs(bad,{},out).error==BroadphaseError::InvalidBounds);
++    CHECK(out==sentinel);
++    CHECK(bp.find_pairs(std::vector<BroadphaseAabb>(3000,box(0)),
++        {broadphase_hard_candidate_limit,1},out).error==BroadphaseError::CandidateCapacity);
++    CHECK(out==sentinel);
++    bp.shutdown();
++    CHECK(bp.find_pairs(a,{},out).error==BroadphaseError::NotInitialized);
++    CHECK(out==sentinel);
++}
++void simulate() {
++    const std::vector<BroadphaseAabb> a{box(0),box(0),box(10),box(0,1,0)};
++    const std::vector<BroadphasePair> sentinel{{91,92}};
++    for(bool fallback:{false,true}) {
++        for(Fault f:{Fault::None,Fault::Alloc,Fault::Upload,Fault::Launch,Fault::Download,
++                     Fault::Release,Fault::NoWrite,Fault::BadFlag}) {
++            auto mock=std::make_shared<Mock>(); mock->fault=f;
++            HipBroadphase bp(mock_kernel(32));
++            ComputeConfig cfg{}; cfg.allow_cpu_fallback=fallback;
++            CHECK(bp.initialize_simulated(cfg,mock));
++            auto out=sentinel;
++            const auto r=bp.find_pairs(a,{},out);
++            const auto t=bp.compute_telemetry();
++            CHECK(t.gpu_operations==0);
++            CHECK(mock->allocations==mock->releases);
++            if(f==Fault::None) {
++                CHECK(r && r.backend==ComputeBackend::SimulatedDevice && !r.rejected_device_output);
++                CHECK(out==oracle(a));
++            } else if(fallback) {
++                CHECK(r && r.backend==ComputeBackend::CpuFallback);
++                CHECK(out==oracle(a));
++                CHECK(r.rejected_device_output==(f==Fault::NoWrite || f==Fault::BadFlag));
++            } else {
++                CHECK(!r && r.backend==ComputeBackend::None);
++                CHECK(out==sentinel);
++                CHECK(r.error==((f==Fault::NoWrite||f==Fault::BadFlag)?
++                    BroadphaseError::InvalidKernelOutput:BroadphaseError::ComputeFailed));
++            }
++            if(f!=Fault::Release) CHECK(t.allocated_bytes==0);
++            else CHECK(t.release_failures==2 && t.allocated_bytes>0);
++        }
++    }
++    HipBroadphase no_kernel;
++    auto m=std::make_shared<Mock>();
++    ComputeConfig cfg{}; cfg.allow_cpu_fallback=false;
++    CHECK(no_kernel.initialize_simulated(cfg,m));
++    auto out=sentinel;
++    CHECK(no_kernel.find_pairs(a,{},out).error==BroadphaseError::ComputeFailed && out==sentinel);
++    CHECK(m->launches==0);
++}
++void parity() {
++    std::mt19937 rng(7147);
++    std::uniform_int_distribution<int> coord(-8,8);
++    ComputeConfig cfg{}; cfg.allow_cpu_fallback=false;
++    for(unsigned wave:{32u,64u}) {
++        HipBroadphase bp(mock_kernel(wave));
++        CHECK(bp.initialize_simulated(cfg,std::make_shared<Mock>()));
++        for(std::size_t n:{2u,3u,31u,32u,33u,63u,64u,65u,127u,128u,129u,257u}) {
++            for(int trial=0;trial<12;++trial) {
++                std::vector<BroadphaseAabb> a;
++                for(std::size_t i=0;i<n;++i)
++                    a.push_back(box(static_cast<float>(coord(rng)),static_cast<float>(coord(rng)),
++                        static_cast<float>(coord(rng)),static_cast<float>(i%4)));
++                std::vector<BroadphasePair> out;
++                auto r=bp.find_pairs(a,{},out);
++                CHECK(r && r.backend==ComputeBackend::SimulatedDevice);
++                CHECK(out==oracle(a));
++                CHECK(bp.compute_telemetry().gpu_operations==0);
++            }
++        }
++    }
++}
++}
++int main() {
++    boundaries(); simulate(); parity();
++    std::cout<<checks-failures<<"/"<<checks<<" checks passed (CPU and simulated transports only)\n";
++    return failures==0?0:1;
++}
+diff --git a/WindowsNext/Tests/mtbx_hip_broadphase_native_smoke.hip b/WindowsNext/Tests/mtbx_hip_broadphase_native_smoke.hip
+new file mode 100644
+index 0000000..68544b6
+--- /dev/null
++++ b/WindowsNext/Tests/mtbx_hip_broadphase_native_smoke.hip
+@@ -0,0 +1,29 @@
++// Native-only test: refuses CPU or simulated device success.
++#include "../Source/Core/mtbx_hip_broadphase.hpp"
++#include <iostream>
++int main() {
++    using namespace mtb::mtbx;
++    using namespace mtb::hip;
++    HipBroadphase gpu(make_native_broadphase_kernel()),cpu;
++    ComputeConfig device{}; device.allow_cpu_fallback=false;
++    ComputeConfig host{}; host.prefer_hip=false;
++    if(!gpu.initialize(device) || !cpu.initialize(host)) return 1;
++    for(std::size_t n:{31u,32u,33u,63u,64u,65u,127u,128u,129u,257u}) {
++        std::vector<BroadphaseAabb> a;
++        for(std::size_t i=0;i<n;++i) {
++            const auto x=static_cast<float>(i%17);
++            const auto y=static_cast<float>((i/17)%3);
++            a.push_back({{x,y,0},{x+1,y+1,1}});
++        }
++        std::vector<BroadphasePair> g,c;
++        const auto gr=gpu.find_pairs(a,{},g);
++        const auto cr=cpu.find_pairs(a,{},c);
++        if(!gr || !cr || gr.backend!=ComputeBackend::HipDevice ||
++           cr.backend!=ComputeBackend::CpuFallback || g!=c || g.empty()) return 2;
++    }
++    const auto t=gpu.compute_telemetry();
++    if(!t.hip_sdk_compiled || t.gpu_operations!=10 || t.cpu_fallback_operations ||
++       t.simulated_operations || t.allocated_bytes || t.release_failures) return 3;
++    std::cout<<"Native HIP broadphase parity passed on "<<t.active_arch_name<<'\n';
++    return 0;
++}
