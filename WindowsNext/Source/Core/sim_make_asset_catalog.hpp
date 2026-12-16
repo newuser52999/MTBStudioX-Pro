@@ -1,10 +1,12 @@
 #pragma once
 #include "sim_make_engine_registry.hpp"
+#include "clone_source_importer.hpp"
 #include <algorithm>
 #include <cstdint>
 #include <cmath>
 #include <string>
 #include <vector>
+#include <utility>
 
 namespace mtb::sim_make {
 // Append new kinds only: persisted numeric values for existing assets stay stable.
@@ -28,14 +30,10 @@ struct AudioAssetBinding {
 class AssetCatalog {
  std::vector<AssetRecord> records_;
  static bool safe_relative_path(const std::string& path) {
-  if(path.empty()||path.size()>512||path.front()=='/'||path.front()=='\\'||
-     path.find(':')!=std::string::npos||path.find('\0')!=std::string::npos)return false;
-  std::string segment;
-  for(char c:path) {
-   if(c=='/'||c=='\\') { if(segment==".."||segment=="."||segment.empty())return false;segment.clear(); }
-   else { if(static_cast<unsigned char>(c)<32||c=='<'||c=='>'||c=='\"'||c=='|'||c=='?'||c=='*')return false;segment.push_back(c); }
-  }
-  return segment!=".."&&segment!="."&&!segment.empty();
+  // Keep catalog registration/rename aligned with Studio Recreate import
+  // validation, including Windows alias/device names and traversal segments.
+  return path.size()<=512 &&
+   mtb::clone::CloneSourceImporter::validate_relative_path(path)==mtb::clone::ImportError::None;
  }
  static bool valid(const AssetRecord& item) {
   return item.id&&static_cast<unsigned>(item.engine)<engines.size()&&
@@ -78,7 +76,8 @@ public:
  }
  bool remove(std::uint64_t id) {
   auto i=std::find_if(records_.begin(),records_.end(),[id](const auto& item){return item.id==id;});
-  if(i==records_.end())return false;records_.erase(i);return true;
+  if(i==records_.end())return false;
+  records_.erase(i);return true;
  }
  bool rename(std::uint64_t id,const std::string& logical_name,const std::string& relative_source){
   auto i=std::find_if(records_.begin(),records_.end(),[id](const auto& item){return item.id==id;});
@@ -100,7 +99,8 @@ public:
  bool bind(const AudioAssetBinding& value,const AssetCatalog& assets);
  bool remove(std::uint8_t engine,std::uint8_t event){
   auto i=std::find_if(records_.begin(),records_.end(),[&](const auto& v){return v.engine==engine&&v.event==event;});
-  if(i==records_.end())return false;records_.erase(i);return true;
+  if(i==records_.end())return false;
+  records_.erase(i);return true;
  }
 };
 
