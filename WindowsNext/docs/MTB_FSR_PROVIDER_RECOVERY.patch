@@ -1,0 +1,726 @@
+diff --git a/WindowsNext/Source/Core/mtb_fsr_provider.hpp b/WindowsNext/Source/Core/mtb_fsr_provider.hpp
+new file mode 100644
+index 0000000..5df1542
+--- /dev/null
++++ b/WindowsNext/Source/Core/mtb_fsr_provider.hpp
+@@ -0,0 +1,254 @@
++#pragma once
++
++#include <cstdint>
++#include <cstddef>
++#include <functional>
++#include <optional>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <variant>
++#include <vector>
++
++#if defined(_WIN32)
++#ifndef WIN32_LEAN_AND_MEAN
++#define WIN32_LEAN_AND_MEAN
++#endif
++#ifndef NOMINMAX
++#define NOMINMAX
++#endif
++#include <d3d12.h>
++#include <wrl/client.h>
++#define MTB_FSR_HAS_WIN32_D3D12 1
++#else
++#define MTB_FSR_HAS_WIN32_D3D12 0
++#endif
++
++namespace mtb::lsr {
++
++// Requested target, not proof that the official SDK is available.
++inline constexpr std::uint32_t kVendorIdAmd = 0x1002;
++inline constexpr std::uint32_t kTargetFsrMajor = 4;
++inline constexpr std::uint32_t kTargetFsrMinor = 1;
++inline constexpr std::uint32_t kTargetFsrPatch = 2;
++inline constexpr std::uint32_t kTargetFsrSdkBundleMajor = 2;
++inline constexpr std::uint32_t kTargetFsrSdkBundleMinor = 4;
++
++enum class LsrErrorCode : std::uint32_t {
++    None = 0, InvalidArgument, InvalidState, NullDeviceOrQueue,
++    NullResource, UnsupportedResolution, SdkNotAvailable,
++    InitializationFailed, DispatchFailed
++};
++
++struct LsrError {
++    LsrErrorCode code{LsrErrorCode::None};
++    long hresult{0};
++    std::string message{};
++    [[nodiscard]] bool ok() const noexcept { return code == LsrErrorCode::None; }
++};
++
++// One stable C++17/C++20 interface; never select std::expected by header
++// presence. The same result representation is used in every language mode.
++template<class T>
++class Result {
++public:
++    static Result make_value(T value) {
++        return Result(std::in_place_index<0>, std::move(value));
++    }
++    static Result make_error(LsrError error) {
++        return Result(std::in_place_index<1>, std::move(error));
++    }
++    [[nodiscard]] bool has_value() const noexcept { return data_.index() == 0; }
++    [[nodiscard]] explicit operator bool() const noexcept { return has_value(); }
++    [[nodiscard]] T& value() & { return std::get<0>(data_); }
++    [[nodiscard]] const T& value() const& { return std::get<0>(data_); }
++    [[nodiscard]] T&& value() && { return std::get<0>(std::move(data_)); }
++    [[nodiscard]] const LsrError& error() const& { return std::get<1>(data_); }
++private:
++    template<std::size_t I, class U>
++    explicit Result(std::in_place_index_t<I> tag, U&& v)
++        : data_(tag, std::forward<U>(v)) {}
++    std::variant<T, LsrError> data_;
++};
++
++template<>
++class Result<void> {
++public:
++    Result() = default;
++    static Result make_value() { return {}; }
++    static Result make_error(LsrError error) {
++        Result result;
++        result.error_ = std::move(error);
++        return result;
++    }
++    [[nodiscard]] bool has_value() const noexcept { return !error_.has_value(); }
++    [[nodiscard]] explicit operator bool() const noexcept { return has_value(); }
++    [[nodiscard]] const LsrError& error() const& { return error_.value(); }
++private:
++    std::optional<LsrError> error_{};
++};
++
++enum class GpuCategory : std::uint8_t {
++    Unknown = 0, AmdDiscrete, AmdIntegrated, NonAmdOrSoftware
++};
++enum class ActiveUpscaleBackend : std::uint8_t {
++    None = 0, Fsr4_1_2_Ml, FsrEarlierAnalyticalFallback, CpuUpscaleFallback
++};
++enum class QualityMode : std::uint8_t {
++    Native = 0, Quality, Balanced, Performance, UltraPerformance
++};
++
++struct Resolution2D {
++    std::uint32_t width{0};
++    std::uint32_t height{0};
++    [[nodiscard]] constexpr bool valid() const noexcept { return width && height; }
++    [[nodiscard]] constexpr bool operator==(const Resolution2D& rhs) const noexcept {
++        return width == rhs.width && height == rhs.height;
++    }
++    [[nodiscard]] constexpr bool operator!=(const Resolution2D& rhs) const noexcept {
++        return !(*this == rhs);
++    }
++};
++struct JitterOffset { float x{0.0f}; float y{0.0f}; };
++
++struct AdapterProfile {
++    std::wstring description{};
++    std::uint32_t vendor_id{0};
++    std::uint32_t device_id{0};
++    std::uint64_t dedicated_vram_bytes{0};
++    std::uint64_t shared_system_ram_bytes{0};
++    bool is_software{false};
++    bool supports_shader_model_6_6{false};
++    bool supports_fp8_or_int8_ml{false};
++    // Populate only after verified architecture query. No VRAM-size heuristic.
++    std::optional<bool> is_uma{};
++};
++
++struct CompatibilityReport {
++    GpuCategory gpu_category{GpuCategory::Unknown};
++    ActiveUpscaleBackend recommended_backend{ActiveUpscaleBackend::None};
++    bool fsr_4_1_2_eligible{false};
++    bool uses_optimized_igpu_model{false};
++    bool sdk_headers_compiled{false};
++    std::vector<QualityMode> supported_modes{};
++    std::string rationale{};
++};
++
++struct ProviderConfig {
++    Resolution2D max_render_resolution{2560, 1440};
++    Resolution2D output_resolution{3840, 2160};
++    QualityMode quality_mode{QualityMode::Quality};
++    bool allow_dynamic_resolution{true};
++    bool inverted_depth{true};
++    bool hdr_input_linear{true};
++    bool enable_earlier_fsr_fallback{true};
++    bool enable_cpu_fallback{true};
++    float sharpness{0.25f};
++};
++
++struct FrameResources {
++#if MTB_FSR_HAS_WIN32_D3D12
++    ID3D12GraphicsCommandList* command_list{nullptr};
++    ID3D12Resource* unresolved_color{nullptr};
++    ID3D12Resource* depth_buffer{nullptr};
++    ID3D12Resource* motion_vectors{nullptr};
++    ID3D12Resource* output_color{nullptr};
++    ID3D12Resource* reactive_mask{nullptr};
++    ID3D12Resource* transparency_mask{nullptr};
++    ID3D12Resource* exposure_texture{nullptr};
++#else
++    void* command_list{nullptr};
++    void* unresolved_color{nullptr};
++    void* depth_buffer{nullptr};
++    void* motion_vectors{nullptr};
++    void* output_color{nullptr};
++    void* reactive_mask{nullptr};
++    void* transparency_mask{nullptr};
++    void* exposure_texture{nullptr};
++#endif
++};
++struct FrameDispatchParams {
++    Resolution2D render_resolution{};
++    Resolution2D output_resolution{};
++    JitterOffset jitter{};
++    float exposure_value{1.0f};
++    float delta_time_ms{16.666f};
++    bool reset_temporal_history{false};
++    FrameResources resources{};
++};
++struct ProviderTelemetry {
++    ActiveUpscaleBackend active_backend{ActiveUpscaleBackend::None};
++    QualityMode active_mode{QualityMode::Quality};
++    Resolution2D current_render_resolution{};
++    Resolution2D current_output_resolution{};
++    std::uint64_t dispatch_count{0};
++    std::uint64_t temporal_resets{0};
++    std::uint64_t resize_events{0};
++    bool sdk_runtime_bound{false};
++};
++
++// Host owns real CPU buffers/readback/upload and must return success only
++// after producing output. No default no-op; no opaque GPU pointer dereference.
++using CpuUpscaleHook = std::function<Result<void>(
++    const ProviderConfig&, const FrameDispatchParams&)>;
++
++[[nodiscard]] CompatibilityReport evaluate_lsr_compatibility(
++    const AdapterProfile& profile, bool allow_earlier_fsr_fallback = true,
++    bool allow_cpu_fallback = true);
++[[nodiscard]] float quality_scale_factor(QualityMode mode) noexcept;
++[[nodiscard]] Resolution2D compute_render_resolution(
++    Resolution2D output_res, QualityMode mode) noexcept;
++
++// Single render-thread owner; callbacks must not reenter or move the provider.
++class MtbLsrProProvider {
++public:
++    MtbLsrProProvider() noexcept = default;
++    explicit MtbLsrProProvider(CpuUpscaleHook hook);
++    ~MtbLsrProProvider() = default;
++    MtbLsrProProvider(const MtbLsrProProvider&) = delete;
++    MtbLsrProProvider& operator=(const MtbLsrProProvider&) = delete;
++    MtbLsrProProvider(MtbLsrProProvider&& other) noexcept;
++    MtbLsrProProvider& operator=(MtbLsrProProvider&& other) noexcept;
++
++#if MTB_FSR_HAS_WIN32_D3D12
++    [[nodiscard]] Result<void> initialize(ID3D12Device* device,
++        ID3D12CommandQueue* graphics_queue, const AdapterProfile& profile,
++        const ProviderConfig& config);
++#endif
++    [[nodiscard]] Result<void> initialize_with_profile(
++        const AdapterProfile& profile, const ProviderConfig& config);
++    [[nodiscard]] Result<void> set_quality_mode(QualityMode mode);
++    [[nodiscard]] Result<void> resize_output(Resolution2D output, Resolution2D max_render);
++    void request_temporal_reset() noexcept;
++    [[nodiscard]] Result<void> dispatch(const FrameDispatchParams& params);
++    void shutdown() noexcept;
++
++    [[nodiscard]] bool initialized() const noexcept { return initialized_; }
++    [[nodiscard]] ActiveUpscaleBackend active_backend() const noexcept {
++        return telemetry_.active_backend;
++    }
++    [[nodiscard]] const ProviderTelemetry& telemetry() const noexcept { return telemetry_; }
++    [[nodiscard]] const CompatibilityReport& compatibility() const noexcept {
++        return compatibility_;
++    }
++private:
++    [[nodiscard]] static Result<void> validate_config(const ProviderConfig& cfg);
++    [[nodiscard]] Result<void> validate_dispatch(const FrameDispatchParams& params) const;
++    bool initialized_{false};
++    bool pending_temporal_reset_{false};
++    ProviderConfig config_{};
++    CompatibilityReport compatibility_{};
++    ProviderTelemetry telemetry_{};
++    CpuUpscaleHook cpu_fallback_hook_{};
++#if MTB_FSR_HAS_WIN32_D3D12
++    Microsoft::WRL::ComPtr<ID3D12Device> device_{};
++    Microsoft::WRL::ComPtr<ID3D12CommandQueue> graphics_queue_{};
++#endif
++};
++
++[[nodiscard]] std::string_view to_string(QualityMode mode) noexcept;
++[[nodiscard]] std::string_view to_string(ActiveUpscaleBackend backend) noexcept;
++[[nodiscard]] std::string_view to_string(GpuCategory category) noexcept;
++[[nodiscard]] std::string_view to_string(LsrErrorCode code) noexcept;
++
++} // namespace mtb::lsr
+diff --git a/WindowsNext/Source/Core/mtb_fsr_provider.cpp b/WindowsNext/Source/Core/mtb_fsr_provider.cpp
+new file mode 100644
+index 0000000..dd17695
+--- /dev/null
++++ b/WindowsNext/Source/Core/mtb_fsr_provider.cpp
+@@ -0,0 +1,289 @@
++#include "mtb_fsr_provider.hpp"
++
++#include <algorithm>
++#include <cmath>
++#include <exception>
++#include <utility>
++
++namespace mtb::lsr {
++namespace {
++Result<void> fail(LsrErrorCode code, std::string message) {
++    return Result<void>::make_error({code, 0, std::move(message)});
++}
++
++constexpr bool fits(Resolution2D small, Resolution2D large) noexcept {
++    return small.width <= large.width && small.height <= large.height;
++}
++
++struct Scale { std::uint32_t numerator; std::uint32_t denominator; };
++
++constexpr Scale scale_for(QualityMode mode) noexcept {
++    switch (mode) {
++        case QualityMode::Native: return {1, 1};
++        case QualityMode::Quality: return {3, 2};
++        case QualityMode::Balanced: return {17, 10};
++        case QualityMode::Performance: return {2, 1};
++        case QualityMode::UltraPerformance: return {3, 1};
++        default: return {0, 1};
++    }
++}
++
++// Exact integer rounding, including UINT32_MAX (float rounding could overflow).
++std::uint32_t scale_dimension(std::uint32_t dimension, Scale scale) noexcept {
++    const auto value = (static_cast<std::uint64_t>(dimension) * scale.denominator
++        + scale.numerator / 2u) / scale.numerator;
++    return static_cast<std::uint32_t>(std::max<std::uint64_t>(1, value));
++}
++} // namespace
++
++CompatibilityReport evaluate_lsr_compatibility(const AdapterProfile& profile,
++    bool allow_earlier_fsr_fallback, bool allow_cpu_fallback) {
++    CompatibilityReport report{};
++    if (profile.is_software || (profile.vendor_id != 0 && profile.vendor_id != kVendorIdAmd)) {
++        report.gpu_category = GpuCategory::NonAmdOrSoftware;
++    } else if (profile.vendor_id == kVendorIdAmd && profile.is_uma.has_value()) {
++        report.gpu_category = *profile.is_uma ? GpuCategory::AmdIntegrated : GpuCategory::AmdDiscrete;
++    }
++    // The supplied SDK functions were explicit stubs. Neither shader/ML flags
++    // nor a compile macro can substitute for a working runtime binding.
++    if (allow_cpu_fallback) {
++        report.recommended_backend = ActiveUpscaleBackend::CpuUpscaleFallback;
++        report.supported_modes = {QualityMode::Native, QualityMode::Quality,
++            QualityMode::Balanced, QualityMode::Performance, QualityMode::UltraPerformance};
++        report.rationale = "No verified FSR runtime binding; CPU fallback requires a host callback.";
++    } else {
++        report.rationale = allow_earlier_fsr_fallback
++            ? "No verified FSR runtime binding, including earlier FSR; CPU fallback disabled."
++            : "No verified FSR runtime binding; fallbacks disabled.";
++    }
++    return report;
++}
++
++float quality_scale_factor(QualityMode mode) noexcept {
++    const auto scale = scale_for(mode);
++    return static_cast<float>(scale.numerator) / static_cast<float>(scale.denominator);
++}
++
++Resolution2D compute_render_resolution(Resolution2D out, QualityMode mode) noexcept {
++    const auto scale = scale_for(mode);
++    if (!out.valid() || !scale.numerator) { return {}; }
++    return {scale_dimension(out.width, scale), scale_dimension(out.height, scale)};
++}
++
++MtbLsrProProvider::MtbLsrProProvider(CpuUpscaleHook hook)
++    : cpu_fallback_hook_(std::move(hook)) {}
++
++MtbLsrProProvider::MtbLsrProProvider(MtbLsrProProvider&& other) noexcept {
++    *this = std::move(other);
++}
++MtbLsrProProvider& MtbLsrProProvider::operator=(MtbLsrProProvider&& other) noexcept {
++    if (this != &other) {
++        shutdown();
++        initialized_ = other.initialized_;
++        pending_temporal_reset_ = other.pending_temporal_reset_;
++        config_ = other.config_;
++        compatibility_ = std::move(other.compatibility_);
++        telemetry_ = other.telemetry_;
++        cpu_fallback_hook_ = std::move(other.cpu_fallback_hook_);
++#if MTB_FSR_HAS_WIN32_D3D12
++        device_ = std::move(other.device_);
++        graphics_queue_ = std::move(other.graphics_queue_);
++#endif
++        other.shutdown();
++    }
++    return *this;
++}
++
++#if MTB_FSR_HAS_WIN32_D3D12
++Result<void> MtbLsrProProvider::initialize(ID3D12Device* device,
++    ID3D12CommandQueue* graphics_queue, const AdapterProfile& profile,
++    const ProviderConfig& config) {
++    if (!device || !graphics_queue) {
++        return fail(LsrErrorCode::NullDeviceOrQueue, "Device and queue are required.");
++    }
++    // Take references before successful reinitialization may release old ones.
++    Microsoft::WRL::ComPtr<ID3D12Device> new_device(device);
++    Microsoft::WRL::ComPtr<ID3D12CommandQueue> new_queue(graphics_queue);
++    auto result = initialize_with_profile(profile, config);
++    if (result) {
++        device_ = std::move(new_device);
++        graphics_queue_ = std::move(new_queue);
++    }
++    return result;
++}
++#endif
++
++Result<void> MtbLsrProProvider::validate_config(const ProviderConfig& cfg) {
++    const auto preset = compute_render_resolution(cfg.output_resolution, cfg.quality_mode);
++    if (!scale_for(cfg.quality_mode).numerator)
++        return fail(LsrErrorCode::InvalidArgument, "Unknown quality mode.");
++    if (!preset.valid() || !cfg.max_render_resolution.valid() ||
++        !fits(cfg.max_render_resolution, cfg.output_resolution) ||
++        !fits(preset, cfg.max_render_resolution)) {
++        return fail(LsrErrorCode::UnsupportedResolution, "Invalid output, preset or maximum render dimensions.");
++    }
++    if (!std::isfinite(cfg.sharpness) || cfg.sharpness < 0.0f || cfg.sharpness > 1.0f)
++        return fail(LsrErrorCode::InvalidArgument, "Sharpness must be finite and in [0,1].");
++    return {};
++}
++
++Result<void> MtbLsrProProvider::initialize_with_profile(
++    const AdapterProfile& profile, const ProviderConfig& config) {
++    if (auto valid = validate_config(config); !valid) return valid;
++    auto compatibility = evaluate_lsr_compatibility(profile,
++        config.enable_earlier_fsr_fallback, config.enable_cpu_fallback);
++    if (compatibility.recommended_backend != ActiveUpscaleBackend::CpuUpscaleFallback)
++        return fail(LsrErrorCode::SdkNotAvailable, "Verified FSR SDK dispatch is not implemented.");
++    if (!cpu_fallback_hook_)
++        return fail(LsrErrorCode::InitializationFailed, "No CPU upscaling callback; no backend can produce output.");
++    // Commit only after all validation; previous active state survives failures.
++    shutdown();
++    config_ = config;
++    compatibility_ = std::move(compatibility);
++    telemetry_.active_backend = ActiveUpscaleBackend::CpuUpscaleFallback;
++    telemetry_.active_mode = config.quality_mode;
++    telemetry_.current_output_resolution = config.output_resolution;
++    telemetry_.current_render_resolution = compute_render_resolution(config.output_resolution, config.quality_mode);
++    initialized_ = true;
++    pending_temporal_reset_ = true;
++    return {};
++}
++
++Result<void> MtbLsrProProvider::set_quality_mode(QualityMode mode) {
++    if (!initialized_) return fail(LsrErrorCode::InvalidState, "Provider is not initialized.");
++    auto proposed = config_;
++    proposed.quality_mode = mode;
++    if (auto valid = validate_config(proposed); !valid) return valid;
++    if (mode == config_.quality_mode) return {};
++    config_ = proposed;
++    telemetry_.active_mode = mode;
++    telemetry_.current_render_resolution = compute_render_resolution(config_.output_resolution, mode);
++    pending_temporal_reset_ = true;
++    return {};
++}
++
++Result<void> MtbLsrProProvider::resize_output(Resolution2D output, Resolution2D max_render) {
++    if (!initialized_) return fail(LsrErrorCode::InvalidState, "Provider is not initialized.");
++    auto proposed = config_;
++    proposed.output_resolution = output;
++    proposed.max_render_resolution = max_render;
++    if (auto valid = validate_config(proposed); !valid) return valid;
++    if (output == config_.output_resolution && max_render == config_.max_render_resolution) return {};
++    config_ = proposed;
++    telemetry_.current_output_resolution = output;
++    telemetry_.current_render_resolution = compute_render_resolution(output, config_.quality_mode);
++    ++telemetry_.resize_events;
++    pending_temporal_reset_ = true;
++    return {};
++}
++
++void MtbLsrProProvider::request_temporal_reset() noexcept {
++    if (initialized_) pending_temporal_reset_ = true;
++}
++
++Result<void> MtbLsrProProvider::validate_dispatch(const FrameDispatchParams& params) const {
++    if (!initialized_) return fail(LsrErrorCode::InvalidState, "Provider is not initialized.");
++    if (!params.render_resolution.valid() || params.output_resolution != config_.output_resolution ||
++        !fits(params.render_resolution, config_.max_render_resolution) ||
++        !fits(params.render_resolution, config_.output_resolution) ||
++        (!config_.allow_dynamic_resolution && params.render_resolution !=
++            compute_render_resolution(config_.output_resolution, config_.quality_mode))) {
++        return fail(LsrErrorCode::UnsupportedResolution, "Dispatch dimensions exceed configured constraints.");
++    }
++    if (!std::isfinite(params.jitter.x) || !std::isfinite(params.jitter.y) ||
++        !std::isfinite(params.exposure_value) || params.exposure_value <= 0.0f ||
++        !std::isfinite(params.delta_time_ms) || params.delta_time_ms < 0.0f)
++        return fail(LsrErrorCode::InvalidArgument, "Invalid jitter, exposure or delta time.");
++    return {};
++}
++
++Result<void> MtbLsrProProvider::dispatch(const FrameDispatchParams& params) {
++    if (auto valid = validate_dispatch(params); !valid) return valid;
++    if (telemetry_.active_backend != ActiveUpscaleBackend::CpuUpscaleFallback)
++        return fail(LsrErrorCode::SdkNotAvailable, "No verified FSR SDK dispatch.");
++    if (!cpu_fallback_hook_)
++        return fail(LsrErrorCode::DispatchFailed, "No CPU upscaling callback.");
++
++    auto forwarded = params;
++    forwarded.reset_temporal_history = pending_temporal_reset_ ||
++        params.reset_temporal_history ||
++        params.render_resolution != telemetry_.current_render_resolution;
++    // Keep reset pending if callback fails, including caller-requested resets.
++    pending_temporal_reset_ = forwarded.reset_temporal_history;
++    Result<void> result;
++    try {
++        result = cpu_fallback_hook_(config_, forwarded);
++    } catch (const std::exception& e) {
++        return fail(LsrErrorCode::DispatchFailed, e.what());
++    } catch (...) {
++        return fail(LsrErrorCode::DispatchFailed, "CPU callback threw.");
++    }
++    if (!result) return result;
++    if (forwarded.reset_temporal_history) ++telemetry_.temporal_resets;
++    pending_temporal_reset_ = false;
++    telemetry_.current_render_resolution = params.render_resolution;
++    telemetry_.current_output_resolution = params.output_resolution;
++    ++telemetry_.dispatch_count;
++    return {};
++}
++
++void MtbLsrProProvider::shutdown() noexcept {
++    initialized_ = false;
++    pending_temporal_reset_ = false;
++    telemetry_ = {};
++    compatibility_.gpu_category = GpuCategory::Unknown;
++    compatibility_.recommended_backend = ActiveUpscaleBackend::None;
++    compatibility_.fsr_4_1_2_eligible = false;
++    compatibility_.uses_optimized_igpu_model = false;
++    compatibility_.sdk_headers_compiled = false;
++    compatibility_.supported_modes.clear();
++    compatibility_.rationale.clear();
++#if MTB_FSR_HAS_WIN32_D3D12
++    graphics_queue_.Reset();
++    device_.Reset();
++#endif
++}
++
++std::string_view to_string(QualityMode mode) noexcept {
++    switch (mode) {
++        case QualityMode::Native: return "Native (1.0x)";
++        case QualityMode::Quality: return "Quality (1.5x)";
++        case QualityMode::Balanced: return "Balanced (1.7x)";
++        case QualityMode::Performance: return "Performance (2.0x)";
++        case QualityMode::UltraPerformance: return "Ultra Performance (3.0x)";
++        default: return "Unknown";
++    }
++}
++std::string_view to_string(ActiveUpscaleBackend backend) noexcept {
++    switch (backend) {
++        case ActiveUpscaleBackend::Fsr4_1_2_Ml: return "FSR 4.1.2 ML";
++        case ActiveUpscaleBackend::FsrEarlierAnalyticalFallback: return "FSR Earlier Analytical Fallback";
++        case ActiveUpscaleBackend::CpuUpscaleFallback: return "CPU Upscale Fallback";
++        case ActiveUpscaleBackend::None: return "None";
++        default: return "Unknown";
++    }
++}
++std::string_view to_string(GpuCategory category) noexcept {
++    switch (category) {
++        case GpuCategory::AmdDiscrete: return "AMD Discrete";
++        case GpuCategory::AmdIntegrated: return "AMD Integrated";
++        case GpuCategory::NonAmdOrSoftware: return "Non-AMD or Software";
++        case GpuCategory::Unknown: return "Unknown";
++        default: return "Unknown";
++    }
++}
++std::string_view to_string(LsrErrorCode code) noexcept {
++    switch (code) {
++        case LsrErrorCode::None: return "None";
++        case LsrErrorCode::InvalidArgument: return "InvalidArgument";
++        case LsrErrorCode::InvalidState: return "InvalidState";
++        case LsrErrorCode::NullDeviceOrQueue: return "NullDeviceOrQueue";
++        case LsrErrorCode::NullResource: return "NullResource";
++        case LsrErrorCode::UnsupportedResolution: return "UnsupportedResolution";
++        case LsrErrorCode::SdkNotAvailable: return "SdkNotAvailable";
++        case LsrErrorCode::InitializationFailed: return "InitializationFailed";
++        case LsrErrorCode::DispatchFailed: return "DispatchFailed";
++        default: return "Unknown";
++    }
++}
++} // namespace mtb::lsr
+diff --git a/WindowsNext/Tests/mtb_fsr_provider_test.cpp b/WindowsNext/Tests/mtb_fsr_provider_test.cpp
+new file mode 100644
+index 0000000..2454dfb
+--- /dev/null
++++ b/WindowsNext/Tests/mtb_fsr_provider_test.cpp
+@@ -0,0 +1,165 @@
++#include "../Source/Core/mtb_fsr_provider.hpp"
++
++#include <array>
++#include <cstdlib>
++#include <iostream>
++#include <limits>
++#include <stdexcept>
++#include <utility>
++
++using namespace mtb::lsr;
++
++int main() {
++    int failures = 0;
++    int checks = 0;
++    const auto check = [&](bool condition, const char* name) {
++        ++checks;
++        std::cout << (condition ? "[PASS] " : "[FAIL] ") << name << '\n';
++        if (!condition) ++failures;
++    };
++    const auto failed_with = [](const Result<void>& r, LsrErrorCode code) {
++        return !r && r.error().code == code;
++    };
++
++    const auto sample = Result<int>::make_value(17);
++    check(sample && sample.value() == 17, "generic Result value");
++    const auto error = Result<int>::make_error({LsrErrorCode::InvalidArgument, 0, "bad"});
++    check(!error && error.error().code == LsrErrorCode::InvalidArgument, "generic Result error");
++
++    AdapterProfile amd{};
++    amd.vendor_id = kVendorIdAmd;
++    amd.dedicated_vram_bytes = 2ULL * 1024 * 1024 * 1024;
++    amd.shared_system_ram_bytes = 32ULL * 1024 * 1024 * 1024;
++    amd.is_uma = true;
++    amd.supports_shader_model_6_6 = true;
++    amd.supports_fp8_or_int8_ml = true;
++    const auto cap = evaluate_lsr_compatibility(amd);
++    check(cap.gpu_category == GpuCategory::AmdIntegrated &&
++          !cap.fsr_4_1_2_eligible && !cap.uses_optimized_igpu_model &&
++          !cap.sdk_headers_compiled &&
++          cap.recommended_backend == ActiveUpscaleBackend::CpuUpscaleFallback,
++          "UMA from explicit probe; mock ML flags cannot activate FSR");
++    amd.is_uma.reset();
++    check(evaluate_lsr_compatibility(amd).gpu_category == GpuCategory::Unknown,
++          "unverified UMA remains unknown");
++    amd.is_uma = false;
++    check(evaluate_lsr_compatibility(amd).gpu_category == GpuCategory::AmdDiscrete,
++          "verified non-UMA classification");
++    check(evaluate_lsr_compatibility(amd, true, false).recommended_backend ==
++          ActiveUpscaleBackend::None, "earlier FSR cannot be selected without binding");
++    amd.is_software = true;
++    check(evaluate_lsr_compatibility(amd).gpu_category == GpuCategory::NonAmdOrSoftware,
++          "software overrides AMD vendor flags");
++    amd.is_software = false;
++    amd.vendor_id = 0x10DE;
++    check(evaluate_lsr_compatibility(amd).recommended_backend ==
++          ActiveUpscaleBackend::CpuUpscaleFallback, "generic GPU can use host CPU path");
++
++    const Resolution2D fourk{3840,2160};
++    check(compute_render_resolution(fourk, QualityMode::Native) == fourk, "Native");
++    check(compute_render_resolution(fourk, QualityMode::Quality) == Resolution2D{2560,1440}, "Quality");
++    check(compute_render_resolution(fourk, QualityMode::Balanced) == Resolution2D{2259,1271}, "Balanced");
++    check(compute_render_resolution(fourk, QualityMode::Performance) == Resolution2D{1920,1080}, "Performance");
++    check(compute_render_resolution(fourk, QualityMode::UltraPerformance) == Resolution2D{1280,720}, "Ultra");
++    const auto max = std::numeric_limits<std::uint32_t>::max();
++    check(compute_render_resolution({max,max}, QualityMode::Native) == Resolution2D{max,max},
++          "UINT32_MAX native round-trip without overflow");
++    check(!compute_render_resolution(fourk, static_cast<QualityMode>(99)).valid(), "invalid quality enum");
++    check(!compute_render_resolution({0,1}, QualityMode::Quality).valid(), "zero dimension");
++
++    ProviderConfig cfg{};
++    cfg.output_resolution = {4,4};
++    cfg.max_render_resolution = {4,4};
++    cfg.quality_mode = QualityMode::Performance;
++
++    MtbLsrProProvider no_hook;
++    check(failed_with(no_hook.initialize_with_profile(amd, cfg), LsrErrorCode::InitializationFailed) &&
++          no_hook.active_backend() == ActiveUpscaleBackend::None, "no callback cannot initialize");
++    auto gpu_only = cfg;
++    gpu_only.enable_cpu_fallback = false;
++    check(failed_with(no_hook.initialize_with_profile(amd, gpu_only), LsrErrorCode::SdkNotAvailable),
++          "GPU-only request returns explicit unavailable error");
++
++    const std::array<unsigned,4> input{10,20,30,40};
++    std::array<unsigned,16> output{};
++    const std::array<unsigned,16> expected{10,10,20,20,10,10,20,20,30,30,40,40,30,30,40,40};
++    bool reject = false;
++    bool throw_on_dispatch = false;
++    bool saw_reset = false;
++    int calls = 0;
++    // Test-only real small-image processor. Production should adapt existing
++    // cpu_upscale.hpp rather than copy a second resize implementation.
++    MtbLsrProProvider provider([&](const ProviderConfig&, const FrameDispatchParams& frame) -> Result<void> {
++        ++calls;
++        saw_reset = frame.reset_temporal_history;
++        if (throw_on_dispatch) throw std::runtime_error("callback failure");
++        if (reject || frame.render_resolution != Resolution2D{2,2} ||
++            frame.output_resolution != Resolution2D{4,4}) {
++            return Result<void>::make_error({LsrErrorCode::DispatchFailed,0,"test callback rejected"});
++        }
++        for (std::size_t y=0; y<4; ++y)
++            for (std::size_t x=0; x<4; ++x)
++                output[y*4+x] = input[(y/2)*2+x/2];
++        return {};
++    });
++    FrameDispatchParams frame{};
++    frame.render_resolution = {2,2};
++    frame.output_resolution = {4,4};
++    check(failed_with(provider.dispatch(frame), LsrErrorCode::InvalidState), "dispatch before init");
++    check(provider.initialize_with_profile(amd,cfg).has_value() &&
++          provider.active_backend() == ActiveUpscaleBackend::CpuUpscaleFallback &&
++          !provider.telemetry().sdk_runtime_bound, "real callback selected; no SDK binding claim");
++    reject = true;
++    check(failed_with(provider.dispatch(frame), LsrErrorCode::DispatchFailed) &&
++          saw_reset && provider.telemetry().dispatch_count == 0 &&
++          provider.telemetry().temporal_resets == 0, "failed initial dispatch retains reset and counters");
++    reject = false;
++    check(provider.dispatch(frame).has_value() && output == expected && saw_reset &&
++          provider.telemetry().dispatch_count == 1 && provider.telemetry().temporal_resets == 1,
++          "retry produces exact image and commits initial reset");
++    check(provider.dispatch(frame).has_value() && !saw_reset &&
++          provider.telemetry().dispatch_count == 2, "unchanged frame does not reset");
++    frame.reset_temporal_history = true;
++    throw_on_dispatch = true;
++    check(failed_with(provider.dispatch(frame), LsrErrorCode::DispatchFailed) &&
++          provider.telemetry().dispatch_count == 2, "callback exception converted to error");
++    throw_on_dispatch = false;
++    frame.reset_temporal_history = false;
++    check(provider.dispatch(frame).has_value() && saw_reset &&
++          provider.telemetry().temporal_resets == 2, "caller reset survives callback exception");
++    const int previous_calls = calls;
++    frame.render_resolution = {5,2};
++    check(failed_with(provider.dispatch(frame), LsrErrorCode::UnsupportedResolution) &&
++          calls == previous_calls, "oversized dispatch rejected before callback");
++    frame.render_resolution = {2,2};
++    frame.exposure_value = std::numeric_limits<float>::quiet_NaN();
++    check(failed_with(provider.dispatch(frame), LsrErrorCode::InvalidArgument) &&
++          calls == previous_calls, "nonfinite frame rejected before callback");
++    frame.exposure_value = 1;
++    check(failed_with(provider.resize_output({4,4},{1,1}), LsrErrorCode::UnsupportedResolution) &&
++          provider.telemetry().resize_events == 0, "resize failure preserves state");
++    check(failed_with(provider.set_quality_mode(static_cast<QualityMode>(99)), LsrErrorCode::InvalidArgument) &&
++          provider.telemetry().active_mode == QualityMode::Performance, "invalid mode preserves state");
++    check(failed_with(provider.initialize_with_profile(amd,gpu_only), LsrErrorCode::SdkNotAvailable) &&
++          provider.initialized() && provider.telemetry().dispatch_count == 3,
++          "failed reinitialization preserves active provider");
++    check(provider.resize_output({4,4},{3,3}).has_value() &&
++          provider.telemetry().resize_events == 1, "valid resize counted");
++    check(failed_with(provider.set_quality_mode(QualityMode::Native), LsrErrorCode::UnsupportedResolution),
++          "mode cannot exceed max render");
++    provider.request_temporal_reset();
++    check(provider.dispatch(frame).has_value() && saw_reset && output == expected, "resize and explicit reset forwarded");
++    MtbLsrProProvider moved(std::move(provider));
++    check(!provider.initialized() && provider.active_backend() == ActiveUpscaleBackend::None &&
++          moved.initialized() && moved.dispatch(frame).has_value(), "move transfers active callback");
++    cfg.allow_dynamic_resolution = false;
++    check(moved.initialize_with_profile(amd,cfg).has_value(), "static preset initialization");
++    frame.render_resolution = {3,3};
++    check(failed_with(moved.dispatch(frame),LsrErrorCode::UnsupportedResolution),
++          "static mode rejects different render dimensions");
++    moved.shutdown();
++    check(!moved.initialized() && moved.active_backend() == ActiveUpscaleBackend::None &&
++          !moved.telemetry().sdk_runtime_bound, "shutdown clears active backend and telemetry");
++    std::cout << checks - failures << "/" << checks << " checks passed\n";
++    return failures ? EXIT_FAILURE : EXIT_SUCCESS;
++}
