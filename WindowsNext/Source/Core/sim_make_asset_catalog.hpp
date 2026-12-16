@@ -72,7 +72,9 @@ public:
  }
  bool remove(std::uint64_t id) {
   auto i=std::find_if(records_.begin(),records_.end(),[id](const auto& item){return item.id==id;});
-  if(i==records_.end())return false;records_.erase(i);return true;
+  if(i==records_.end())return false;
+  records_.erase(i);
+  return true;
  }
  bool rename(std::uint64_t id,const std::string& logical_name,const std::string& relative_source){
   auto i=std::find_if(records_.begin(),records_.end(),[id](const auto& item){return item.id==id;});
@@ -94,7 +96,9 @@ public:
  bool bind(const AudioAssetBinding& value,const AssetCatalog& assets);
  bool remove(std::uint8_t engine,std::uint8_t event){
   auto i=std::find_if(records_.begin(),records_.end(),[&](const auto& v){return v.engine==engine&&v.event==event;});
-  if(i==records_.end())return false;records_.erase(i);return true;
+  if(i==records_.end())return false;
+  records_.erase(i);
+  return true;
  }
 };
 
