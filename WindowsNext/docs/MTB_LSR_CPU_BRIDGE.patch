@@ -1,0 +1,332 @@
+diff --git a/WindowsNext/Source/Core/mtb_lsr_cpu_bridge.hpp b/WindowsNext/Source/Core/mtb_lsr_cpu_bridge.hpp
+new file mode 100644
+index 0000000..f47f5ea
+--- /dev/null
++++ b/WindowsNext/Source/Core/mtb_lsr_cpu_bridge.hpp
+@@ -0,0 +1,141 @@
++#pragma once
++
++#include "cpu_upscale.hpp"
++#include "mtb_fsr_provider.hpp"
++
++#include <cstddef>
++#include <cstdint>
++#include <string>
++#include <utility>
++#include <vector>
++
++namespace mtb::lsr {
++
++// Host-owned, tightly packed SDR RGBA8 frames. Existing cpu_upscale.hpp
++// does byte-domain bilinear resampling: no HDR, temporal reconstruction,
++// tone mapping, sharpening, GPU readback/upload or SDK execution.
++// Single render-thread owner; no external callbacks or persistent frame pointers.
++class CpuRgba8Bridge final {
++public:
++    using Pixels = std::vector<std::uint8_t>;
++
++    // Cap logical input plus replacement output bytes, not total process
++    // memory (old destination capacity and resize scratch are additional).
++    static constexpr std::uint64_t default_frame_byte_budget = 256ULL * 1024ULL * 1024ULL;
++    static constexpr std::uint32_t max_dimension = 16384u; // existing resize_rgba contract
++
++    explicit CpuRgba8Bridge(std::uint64_t frame_byte_budget = default_frame_byte_budget)
++        : frame_byte_budget_(frame_byte_budget),
++          provider_([this](const ProviderConfig&, const FrameDispatchParams& frame) {
++              return execute(frame);
++          }) {}
++
++    CpuRgba8Bridge(const CpuRgba8Bridge&) = delete;
++    CpuRgba8Bridge& operator=(const CpuRgba8Bridge&) = delete;
++    CpuRgba8Bridge(CpuRgba8Bridge&&) = delete;
++    CpuRgba8Bridge& operator=(CpuRgba8Bridge&&) = delete;
++
++    [[nodiscard]] Result<void> initialize(const AdapterProfile& profile, const ProviderConfig& config) {
++        if (config.hdr_input_linear || config.sharpness != 0.0f) {
++            return fail(LsrErrorCode::InvalidArgument,
++                        "CPU RGBA8 bridge requires SDR input and zero sharpening.");
++        }
++        if (auto valid = validate_budget(config.max_render_resolution, config.output_resolution); !valid)
++            return valid;
++        return provider_.initialize_with_profile(profile, config);
++    }
++
++    [[nodiscard]] Result<void> set_quality_mode(QualityMode mode) {
++        return provider_.set_quality_mode(mode);
++    }
++
++    [[nodiscard]] Result<void> resize_output(Resolution2D output, Resolution2D max_render) {
++        if (!provider_.initialized())
++            return fail(LsrErrorCode::InvalidState, "CPU bridge is not initialized.");
++        if (auto valid = validate_budget(max_render, output); !valid) return valid;
++        return provider_.resize_output(output, max_render);
++    }
++
++    void request_temporal_reset() noexcept { provider_.request_temporal_reset(); }
++
++    // Source and destination may be the same vector. On success the
++    // destination is replaced; on a rejected frame or resize failure it is
++    // unchanged. Pointers to input and output exist only during this call.
++    [[nodiscard]] Result<void> dispatch(const FrameDispatchParams& frame,
++                                        const Pixels& src, Pixels& dst) {
++        if (bound_ != nullptr)
++            return fail(LsrErrorCode::InvalidState, "CPU bridge dispatch is already active.");
++        if (!provider_.initialized())
++            return fail(LsrErrorCode::InvalidState, "CPU bridge is not initialized.");
++        BoundFrame current{src, dst};
++        bound_ = &current;
++        const ClearBinding clear{bound_};
++        return provider_.dispatch(frame);
++    }
++
++    void shutdown() noexcept { provider_.shutdown(); }
++    [[nodiscard]] bool initialized() const noexcept { return provider_.initialized(); }
++    [[nodiscard]] const ProviderTelemetry& telemetry() const noexcept { return provider_.telemetry(); }
++    [[nodiscard]] const CompatibilityReport& compatibility() const noexcept { return provider_.compatibility(); }
++
++private:
++    struct BoundFrame { const Pixels& source; Pixels& destination; };
++    struct ClearBinding {
++        BoundFrame*& slot;
++        ~ClearBinding() { slot = nullptr; }
++    };
++
++    [[nodiscard]] static Result<void> fail(LsrErrorCode code, std::string message) {
++        return Result<void>::make_error({code, 0, std::move(message)});
++    }
++
++    [[nodiscard]] static constexpr bool valid_size(Resolution2D size) noexcept {
++        return size.valid() && size.width <= max_dimension && size.height <= max_dimension;
++    }
++
++    // Called only after valid_size(): bounded by 16384^2 * 4.
++    [[nodiscard]] static constexpr std::uint64_t rgba_bytes(Resolution2D size) noexcept {
++        return static_cast<std::uint64_t>(size.width) * size.height * 4u;
++    }
++
++    [[nodiscard]] Result<void> validate_budget(Resolution2D input, Resolution2D output) const {
++        if (!valid_size(input) || !valid_size(output))
++            return fail(LsrErrorCode::UnsupportedResolution, "RGBA8 dimensions must be within 1..16384.");
++        const auto source_bytes = rgba_bytes(input);
++        const auto output_bytes = rgba_bytes(output);
++        if (source_bytes > frame_byte_budget_ || output_bytes > frame_byte_budget_ - source_bytes)
++            return fail(LsrErrorCode::UnsupportedResolution, "CPU frame exceeds the configured byte budget.");
++        return {};
++    }
++
++    [[nodiscard]] Result<void> execute(const FrameDispatchParams& frame) {
++        if (!bound_)
++            return fail(LsrErrorCode::InvalidState, "No host CPU frame is bound.");
++        const auto& gpu = frame.resources;
++        if (gpu.command_list || gpu.unresolved_color || gpu.depth_buffer || gpu.motion_vectors ||
++            gpu.output_color || gpu.reactive_mask || gpu.transparency_mask || gpu.exposure_texture)
++            return fail(LsrErrorCode::InvalidArgument, "CPU bridge cannot consume or write GPU resources.");
++        if (frame.jitter.x != 0.0f || frame.jitter.y != 0.0f || frame.exposure_value != 1.0f)
++            return fail(LsrErrorCode::InvalidArgument, "CPU spatial bridge requires unjittered, pre-exposed input.");
++        if (auto valid = validate_budget(frame.render_resolution, frame.output_resolution); !valid)
++            return valid;
++        if (bound_->source.size() != rgba_bytes(frame.render_resolution))
++            return fail(LsrErrorCode::InvalidArgument, "Source must be tightly packed RGBA8 with exact byte count.");
++
++        // resize_rgba allocates a temporary and swaps on success, including for
++        // src == dst; on false it leaves the caller's destination untouched.
++        if (!mtb::upscale::resize_rgba(bound_->source,
++                                      frame.render_resolution.width, frame.render_resolution.height,
++                                      frame.output_resolution.width, frame.output_resolution.height,
++                                      bound_->destination)) {
++            return fail(LsrErrorCode::DispatchFailed, "Existing CPU RGBA resizer failed.");
++        }
++        return {};
++    }
++
++    const std::uint64_t frame_byte_budget_;
++    BoundFrame* bound_{nullptr};
++    MtbLsrProProvider provider_;
++};
++
++} // namespace mtb::lsr
+diff --git a/WindowsNext/Tests/mtb_lsr_cpu_bridge_test.cpp b/WindowsNext/Tests/mtb_lsr_cpu_bridge_test.cpp
+new file mode 100644
+index 0000000..2c87419
+--- /dev/null
++++ b/WindowsNext/Tests/mtb_lsr_cpu_bridge_test.cpp
+@@ -0,0 +1,179 @@
++#include "../Source/Core/mtb_lsr_cpu_bridge.hpp"
++
++#include <array>
++#include <cstdlib>
++#include <iostream>
++#include <limits>
++#include <type_traits>
++#include <vector>
++
++using namespace mtb::lsr;
++
++static_assert(!std::is_copy_constructible<CpuRgba8Bridge>::value, "bound callback must not be copied");
++static_assert(!std::is_move_constructible<CpuRgba8Bridge>::value, "bound callback must not be moved");
++
++int main() {
++    int failed = 0;
++    int count = 0;
++    const auto check = [&](bool ok, const char* name) {
++        ++count;
++        if (!ok) ++failed;
++        std::cout << (ok ? "[PASS] " : "[FAIL] ") << name << '\n';
++    };
++    const auto error = [](const Result<void>& r, LsrErrorCode code) {
++        return !r && r.error().code == code;
++    };
++
++    AdapterProfile profile{};
++    profile.vendor_id = kVendorIdAmd;
++    profile.is_uma = true;
++    profile.supports_shader_model_6_6 = true;
++    profile.supports_fp8_or_int8_ml = true;
++
++    ProviderConfig cfg{};
++    cfg.output_resolution = {4,4};
++    cfg.max_render_resolution = {2,2};
++    cfg.quality_mode = QualityMode::Performance;
++    cfg.hdr_input_linear = false;
++    cfg.sharpness = 0.0f;
++
++    FrameDispatchParams frame{};
++    frame.render_resolution = {2,2};
++    frame.output_resolution = {4,4};
++    const CpuRgba8Bridge::Pixels input{0,192,17,0, 64,128,17,64,
++                                      128,64,17,128, 192,0,17,192};
++    const std::array<std::uint8_t,16> expected_red{
++        0,16,48,64, 32,48,80,96, 96,112,144,160, 128,144,176,192};
++    CpuRgba8Bridge::Pixels expected;
++    for (const auto red : expected_red) {
++        expected.push_back(red);
++        expected.push_back(static_cast<std::uint8_t>(192u-red));
++        expected.push_back(17);
++        expected.push_back(red);
++    }
++    CpuRgba8Bridge::Pixels output{7,8,9};
++    const auto sentinel = output;
++    CpuRgba8Bridge bridge(80); // 2x2 input (16) + 4x4 output (64)
++    check(error(bridge.dispatch(frame,input,output),LsrErrorCode::InvalidState) &&
++          output == sentinel,"dispatch before init preserves output");
++
++    auto bad = cfg;
++    bad.hdr_input_linear = true;
++    check(error(bridge.initialize(profile,bad),LsrErrorCode::InvalidArgument),
++          "HDR input rejected");
++    bad = cfg;
++    bad.sharpness = 0.25f;
++    check(error(bridge.initialize(profile,bad),LsrErrorCode::InvalidArgument),
++          "unsupported sharpening rejected");
++    bad = cfg;
++    bad.sharpness = std::numeric_limits<float>::quiet_NaN();
++    check(error(bridge.initialize(profile,bad),LsrErrorCode::InvalidArgument),
++          "nonfinite sharpening rejected");
++    bad = cfg;
++    bad.enable_cpu_fallback = false;
++    check(error(bridge.initialize(profile,bad),LsrErrorCode::SdkNotAvailable),
++          "GPU-only configuration explicitly unsupported");
++    CpuRgba8Bridge insufficient(79);
++    check(error(insufficient.initialize(profile,cfg),LsrErrorCode::UnsupportedResolution),
++          "combined frame budget enforced before init");
++    CpuRgba8Bridge zero_budget(0);
++    check(error(zero_budget.initialize(profile,cfg),LsrErrorCode::UnsupportedResolution),
++          "zero frame budget rejected");
++
++    check(bridge.initialize(profile,cfg).has_value() &&
++          bridge.telemetry().active_backend == ActiveUpscaleBackend::CpuUpscaleFallback &&
++          !bridge.telemetry().sdk_runtime_bound && !bridge.compatibility().fsr_4_1_2_eligible,
++          "CPU backend active without claiming FSR GPU SDK");
++    auto invalid_bytes = input;
++    invalid_bytes.pop_back();
++    check(error(bridge.dispatch(frame,invalid_bytes,output),LsrErrorCode::InvalidArgument) &&
++          output == sentinel && bridge.telemetry().dispatch_count == 0 &&
++          bridge.telemetry().temporal_resets == 0,"short input rejected transactionally");
++    invalid_bytes = input;
++    invalid_bytes.push_back(1);
++    check(error(bridge.dispatch(frame,invalid_bytes,output),LsrErrorCode::InvalidArgument) &&
++          output == sentinel,"oversized input rejected");
++    frame.jitter.x = 0.125f;
++    check(error(bridge.dispatch(frame,input,output),LsrErrorCode::InvalidArgument) &&
++          output == sentinel,"jitter rejected");
++    frame.jitter.x = 0;
++    frame.exposure_value = 2;
++    check(error(bridge.dispatch(frame,input,output),LsrErrorCode::InvalidArgument) &&
++          output == sentinel,"non-neutral exposure rejected");
++    frame.exposure_value = 1;
++    int marker=0;
++#if MTB_FSR_HAS_WIN32_D3D12
++    frame.resources.output_color = reinterpret_cast<ID3D12Resource*>(&marker);
++#else
++    frame.resources.output_color = &marker;
++#endif
++    check(error(bridge.dispatch(frame,input,output),LsrErrorCode::InvalidArgument) &&
++          output == sentinel,"GPU output handle is never treated as CPU pixels");
++    frame.resources.output_color = nullptr;
++    check(bridge.dispatch(frame,input,output).has_value() && output == expected &&
++          bridge.telemetry().dispatch_count == 1 && bridge.telemetry().temporal_resets == 1,
++          "real RGBA bilinear output and alpha match independent expected image");
++    auto in_place = input;
++    check(bridge.dispatch(frame,in_place,in_place).has_value() && in_place == expected &&
++          bridge.telemetry().dispatch_count == 2,"in-place resizing via existing CPU implementation");
++
++    auto bad_frame = frame;
++    bad_frame.render_resolution = {3,2};
++    check(error(bridge.dispatch(bad_frame,input,output),LsrErrorCode::UnsupportedResolution) &&
++          output == expected && bridge.telemetry().dispatch_count == 2,
++          "frame exceeds configured render dimensions");
++    bad_frame = frame;
++    bad_frame.output_resolution = {16385,4};
++    check(error(bridge.dispatch(bad_frame,input,output),LsrErrorCode::UnsupportedResolution) &&
++          output == expected,"mismatched output dimensions rejected");
++    check(error(bridge.resize_output({5,5},{2,2}),LsrErrorCode::UnsupportedResolution) &&
++          bridge.telemetry().resize_events == 0,"resize cannot exceed byte cap");
++    check(error(bridge.set_quality_mode(QualityMode::Native),LsrErrorCode::UnsupportedResolution) &&
++          bridge.telemetry().active_mode == QualityMode::Performance,"quality cannot exceed max render");
++    bad = cfg;
++    bad.output_resolution = {16385,4};
++    check(error(bridge.initialize(profile,bad),LsrErrorCode::UnsupportedResolution) &&
++          bridge.initialized() && bridge.telemetry().dispatch_count == 2,"oversized reinit preserves prior state");
++    const CpuRgba8Bridge::Pixels solid{23,47,99,127};
++    frame.render_resolution = {1,1};
++    const CpuRgba8Bridge::Pixels constant = [] {
++        CpuRgba8Bridge::Pixels result;
++        for (int i=0;i<16;++i) result.insert(result.end(),{23,47,99,127});
++        return result;
++    }();
++    check(bridge.dispatch(frame,solid,output).has_value() && output == constant &&
++          bridge.telemetry().dispatch_count == 3 && bridge.telemetry().temporal_resets == 2,
++          "dynamic smaller source resizes real pixels and resets route telemetry");
++    bridge.request_temporal_reset();
++    check(bridge.dispatch(frame,solid,output).has_value() && output == constant &&
++          bridge.telemetry().temporal_resets == 3,"explicit reset retained in provider telemetry");
++    check(bridge.resize_output({3,3},{2,2}).has_value() &&
++          bridge.telemetry().resize_events == 1, "valid output resize");
++    check(bridge.set_quality_mode(QualityMode::Quality).has_value() &&
++          bridge.telemetry().active_mode == QualityMode::Quality, "valid new quality mode");
++    frame.render_resolution = {2,2};
++    frame.output_resolution = {3,3};
++    check(bridge.dispatch(frame,input,output).has_value() && output.size() == 36 &&
++          output[16] == 96 && output[17] == 96 && output[18] == 17 && output[19] == 96,
++          "resized output has exact center RGBA");
++    const auto final_output = output;
++    bridge.shutdown();
++    check(!bridge.initialized() && bridge.telemetry().active_backend == ActiveUpscaleBackend::None &&
++          error(bridge.dispatch(frame,input,output),LsrErrorCode::InvalidState) && output == final_output,
++          "shutdown leaves output unchanged");
++
++    CpuRgba8Bridge native;
++    cfg.quality_mode = QualityMode::Native;
++    cfg.output_resolution = {2,2};
++    cfg.max_render_resolution = {2,2};
++    cfg.allow_dynamic_resolution = false;
++    frame.render_resolution = {2,2};
++    frame.output_resolution = {2,2};
++    check(native.initialize(profile,cfg).has_value() && native.dispatch(frame,input,output).has_value() &&
++          output == input,"native spatial copy produces exact pixels");
++    frame.render_resolution = {1,1};
++    check(error(native.dispatch(frame,solid,output),LsrErrorCode::UnsupportedResolution) &&
++          output == input,"static native mode rejects smaller render input");
++    std::cout << count-failed << "/" << count << " checks passed\n";
++    return failed ? EXIT_FAILURE : EXIT_SUCCESS;
++}
