@@ -668,8 +668,21 @@ public:
             return {InvalidPath, nullptr};
         }
 
+        const auto path = asset_path(id);
+        std::error_code ec;
+        const auto status = std::filesystem::symlink_status(path, ec);
+        if (ec || status.type() == std::filesystem::file_type::not_found) {
+            return {ReadFailed, nullptr};
+        }
+        // Generated assets are regular local files, never aliases or special
+        // files. The project owner supplies a trusted directory and serializes
+        // access; this check does not protect against concurrent path swaps.
+        if (!std::filesystem::is_regular_file(status)) {
+            return {InvalidPath, nullptr};
+        }
+
         std::ifstream input(
-            asset_path(id), std::ios::binary);
+            path, std::ios::binary);
 
         if (!input) {
             return {ReadFailed, nullptr};
@@ -710,9 +723,8 @@ public:
 
         std::error_code ec;
 
-        return std::filesystem::is_regular_file(
-                   asset_path(id), ec) &&
-               !ec;
+        const auto status = std::filesystem::symlink_status(asset_path(id), ec);
+        return !ec && std::filesystem::is_regular_file(status);
     }
 
 private:
