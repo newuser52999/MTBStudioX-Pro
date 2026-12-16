@@ -1,0 +1,18 @@
+g++ (Debian 14.2.0-19) 14.2.0
++ for std in c++17 c++20
++ g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror WindowsNext/Source/Core/mtb_hip_compute_provider.cpp WindowsNext/Source/Core/mtbx_hip_broadphase.cpp WindowsNext/Tests/mtbx_hip_broadphase_test.cpp -o build/broadphase-c++17
++ ./build/broadphase-c++17
+1012/1012 checks passed (CPU and simulated transports only)
++ for std in c++17 c++20
++ g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror WindowsNext/Source/Core/mtb_hip_compute_provider.cpp WindowsNext/Source/Core/mtbx_hip_broadphase.cpp WindowsNext/Tests/mtbx_hip_broadphase_test.cpp -o build/broadphase-c++20
++ ./build/broadphase-c++20
+1012/1012 checks passed (CPU and simulated transports only)
++ g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -fsanitize=address,undefined -fno-omit-frame-pointer WindowsNext/Source/Core/mtb_hip_compute_provider.cpp WindowsNext/Source/Core/mtbx_hip_broadphase.cpp WindowsNext/Tests/mtbx_hip_broadphase_test.cpp -o build/broadphase-san
++ ASAN_OPTIONS=detect_leaks=0
++ ./build/broadphase-san
+1012/1012 checks passed (CPU and simulated transports only)
+Source patch clean apply and byte-identical round trip: PASS
+Baseline PR #72 provider test blob 702bda9e803accd8e4f1faefa12125c96d62b38f verified via git hash-object.
+Strict GCC C++17 -O2: PASS: 78 HIP provider checks (CPU / simulated device)
+Strict GCC C++20 -O2: PASS: 78 HIP provider checks (CPU / simulated device)
+Native HIP / MSVC: NOT EXECUTED (hipcc and Windows unavailable).
