@@ -6,6 +6,7 @@
 #include <cmath>
 #include <string>
 #include <vector>
+#include <unordered_set>
 #include <utility>
 
 namespace mtb::sim_make {
@@ -63,6 +64,29 @@ public:
  bool add(const AssetRecord& item) {
   if(!valid(item)||find(item.id)||records_.size()>=100000)return false;
   records_.push_back(item);return true;
+ }
+ // Atomically register a metadata batch on the owning project thread.
+ // Duplicate paths/hashes are permitted, as with add(); IDs must be unique.
+ // No disk I/O or asset decoding is performed here. Existing record pointers
+ // remain valid on failure; a successful batch may invalidate them.
+ [[nodiscard]] bool add_batch(const std::vector<AssetRecord>& items) {
+  constexpr std::size_t limit=100000;
+  if(items.empty())return true;
+  if(records_.size()>limit || items.size()>limit-records_.size())return false;
+  try {
+   std::unordered_set<std::uint64_t> ids;
+   ids.reserve(records_.size()+items.size());
+   for(const auto& record:records_)if(!ids.insert(record.id).second)return false;
+   for(const auto& record:items)
+    if(!valid(record)||!ids.insert(record.id).second)return false;
+   // Prepare a complete replacement before publishing; even allocation or
+   // record-copy exceptions leave the existing catalog unchanged.
+   auto candidate=records_;
+   candidate.reserve(records_.size()+items.size());
+   candidate.insert(candidate.end(),items.begin(),items.end());
+   records_.swap(candidate);
+   return true;
+  } catch(...) { return false; }
  }
  bool set_kind_for_legacy_migration(std::uint64_t id,AssetKind kind) {
   if(static_cast<unsigned>(kind)>static_cast<unsigned>(AssetKind::FrameSequence))return false;
