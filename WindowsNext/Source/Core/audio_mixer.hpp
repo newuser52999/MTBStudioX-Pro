@@ -148,7 +148,7 @@ public:
    for(std::size_t out_frame=0;out_frame<frames;++out_frame){
     const auto src=v.position;
     const auto next=src+1<v.clip.frames ? src+1 : (v.loop ? 0 : src);
-    const float frac=static_cast<float>(v.phase)/output_rate;
+    const float frac=static_cast<float>(v.phase)/static_cast<float>(output_rate);
     const float left=sample(v,src,0)+(sample(v,next,0)-sample(v,src,0))*frac;
     float right=left;
     if(v.clip.channels==2)right=sample(v,src,1)+(sample(v,next,1)-sample(v,src,1))*frac;
