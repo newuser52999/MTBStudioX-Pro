@@ -37,7 +37,8 @@ public:
   }
   return false;
  }
- bool advance(TransportWorld& world,double seconds) {
+private:
+ bool advance_transaction(TransportWorld& world,double seconds,bool move_vehicles) {
   if(!std::isfinite(seconds)||seconds<0||seconds>.25||!std::isfinite(elapsed_+seconds))return false;
   const double next_elapsed=elapsed_+seconds;
   auto next_lines=lines_;
@@ -56,7 +57,15 @@ public:
     if(!std::isfinite(line.next_departure))return false;
    }
   }
+  if(move_vehicles&&!next_world.advance(seconds))return false;
   world=std::move(next_world);lines_=std::move(next_lines);next_vehicle_id_=next_id;elapsed_=next_elapsed;return true;
+ }
+public:
+ bool advance(TransportWorld& world,double seconds) {
+  return advance_transaction(world,seconds,false);
+ }
+ bool advance_frame(TransportWorld& world,double seconds) {
+  return advance_transaction(world,seconds,true);
  }
 };
 } // namespace mtb::transport
