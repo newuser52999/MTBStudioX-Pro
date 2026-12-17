@@ -107,6 +107,19 @@ int main(){
         }
         CHECK(21,passed);
     }
+    {
+        // A project file can hold a lift whose path ends where it starts. It
+        // stands still with its rider, and the rest of the stage plays on.
+        const double speed=60;
+        InteractiveStage stage;StageCheckpointSystem points;StagePlay game;
+        CHECK(24,piece(stage,lift_id,ObjectKind::Platform,30,800,100,12)&&
+                 stage.configure_platform(lift_id,30,800,30,800,speed,true)&&
+                 piece(stage,floor_id,ObjectKind::Platform,300,800,100,12)&&
+                 stage.configure_platform(floor_id,300,800,500,800,speed,true)&&
+                 points.add(1,40,752)&&points.activate(1)&&game.load(stage,points));
+        for(int i=0;i<60;++i)CHECK(25,game.update(dt,{}));
+        CHECK(26,riding(game)&&lift_top(game)==800&&game.stage().find(floor_id)->visual.bounds.x>350);
+    }
     std::puts("stage play lift: ok");
     return 0;
 }

@@ -684,12 +684,6 @@ if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
- add_executable(transport_transit_test Tests/transport_transit_test.cpp)
- target_compile_features(transport_transit_test PRIVATE cxx_std_20)
- add_test(NAME transport_transit_test COMMAND transport_transit_test)
-endif()
-
-if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(sim_make_engine_registry_test Tests/sim_make_engine_registry_test.cpp)
  target_compile_features(sim_make_engine_registry_test PRIVATE cxx_std_20)
  add_test(NAME sim_make_engine_registry_test COMMAND sim_make_engine_registry_test)
@@ -699,12 +693,6 @@ if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(sim_make_ai_policy_test Tests/sim_make_ai_policy_test.cpp)
  target_compile_features(sim_make_ai_policy_test PRIVATE cxx_std_20)
  add_test(NAME sim_make_ai_policy_test COMMAND sim_make_ai_policy_test)
-endif()
-
-if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
- add_executable(sim_make_runtime_test Tests/sim_make_runtime_test.cpp)
- target_compile_features(sim_make_runtime_test PRIVATE cxx_std_20)
- add_test(NAME sim_make_runtime_test COMMAND sim_make_runtime_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
@@ -904,6 +892,7 @@ if(BUILD_TESTING)
    sim_make_asset_browser
    sim_make_asset_catalog
    sim_make_character_model_import
+   sim_make_runtime
    speech_generation_service
    sprite_atlas
    sprite_character_set
@@ -939,6 +928,7 @@ if(BUILD_TESTING)
    timeline_viewport
    timeline_viewport_shared_decoder
    timeline_viewport_windows_video
+   transport_transit
    utf8_text_file
    video_frame_sequence_extractor
    video_scene_asset_binding

@@ -1140,6 +1140,50 @@ full suite still need verification after GitHub Actions billing is restored.
     pass. The six that need Windows headers run in CI.
   - [ ] Windows PC: the lift line in `HARDWARE_CHECKS.md` section 2.
 
+- [x] A saved lift whose path ends where it starts stopped the whole stage: every
+  step failed and the play window restarted it without end. The editor refuses
+  such a lift, but a project file can hold one. It now stands still
+  (`stage_objects.hpp`); new case in `stage_play_lift_test`, which fails on the
+  old code. Linux ASan/UBSan, C++17 and C++20.
+
+### SIM MAKE: PR 91 and the single-transaction branch (Claude, 2026-12-17)
+- [x] Reviewed and merged `codex/sim-make-single-transaction-20261217` (9e8b8fc),
+  which contains PR 91 (0e2e6fc). One staged copy of the city now covers
+  departures and movement, and a route is planned once per line per frame.
+  - Their red CI was the old `VoiceLinePlayer::bind` compile error, fixed here
+    since; their own tests had therefore never run on those commits.
+  - Old and new code gave identical results over 80,000 random frames in 400
+    cities, 2,453 of them refused.
+  - Speed, g++ -O2, median of 15 runs: 100 lines and 450 vehicles 1.37 to
+    1.15 ms a frame; heavy departures (3,900 vehicles) 62 to 26 ms.
+  - The case it protects against, movement failing after a departure, cannot be
+    reached through today's public API, so no test shows it. The new tests also
+    pass on the old code; they guard behaviour, not a fixed bug.
+  - `sim_make_runtime_test` gains PR 33's checks and a refused frame that must
+    change nothing. It and `transport_transit_test` now run in the smoke build.
+  - Do not merge PR 33 (`sim-make-frame-atomicity`): replaced by this, and its old
+    copy of `transport_transit.hpp` would undo the fix for resuming a line.
+- [ ] Codex, `transport_world.hpp`: (1) most of the frame goes on `road_between`,
+  which searches every road for every vehicle; an index would help far more than
+  the copy. (2) Arrived vehicles are never removed. At 100,000 no line can
+  depart and `advance_frame` fails from then on.
+
+### Owner's master handoff, sections 1 to 18 (Claude, 2026-12-17)
+- [x] Read with issue 14 and the six-stream handoff. Requirements stay in
+  `CLAUDE_MASTER_RECOVERY_20261218.md` on `codex/claude-master-recovery-20261218`;
+  PR 92's `INTEGRATION_20261218.md` records what is built and what is not wired.
+- Searched the sources of the PR 92 reconcile branch (e05e5b4) for required items.
+  Nothing found under these names, so recover the owner's originals first:
+  - [ ] MUIIM, the universal input manager. Today: `play_input_map.hpp`,
+    `input_mapping.hpp` and `windows_gamepad.hpp`.
+  - [ ] MUNMM, the networking and multiplayer manager: no networking code.
+  - [ ] The universal testing lab.
+  - [ ] AAA Racing: the editor lists it as planned; no engine in Core.
+  - [ ] AAA FPS: modules only; no registry entry or playable level.
+  - [ ] MTBX cloth, soft body and vehicle physics.
+- [ ] The feature-by-feature audit the handoff asks for (approved or proposed,
+  source, status, toggle, tests) has not been done. This was a name search only.
+
 ### Survival Horror stalker sight (Claude, 2026-12-17)
 - [x] Fixed in `Source/Core/survival_play.hpp`: the stalker noticed the player by
   distance alone, so it reacted through walls and the closed cellar door. It now

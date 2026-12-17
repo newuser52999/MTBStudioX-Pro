@@ -33,10 +33,12 @@ public:
 
  bool advance_frame(double seconds) {
   if(!std::isfinite(seconds)||seconds<0||seconds>.25)return false;
-  const auto vehicles_before=world_.stats().vehicles;
-  if(!transit_.advance(world_,seconds))return false;
-  if(world_.stats().vehicles>vehicles_before&&audio_events_)audio_events_->sim_make_transit();
-  return world_.advance(seconds);
+  // Transit owns the single staged world and commits only after movement succeeds.
+  const auto vehicles_before=world_.vehicles().size();
+  if(!transit_.advance_frame(world_,seconds))return false;
+  const bool dispatched=world_.vehicles().size()>vehicles_before;
+  if(dispatched&&audio_events_)audio_events_->sim_make_transit();
+  return true;
  }
  bool close_day(std::uint64_t taxpayers,std::uint64_t employed) {
   const auto stats=world_.stats();
