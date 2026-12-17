@@ -1,0 +1,67 @@
+MTBStudioX Pro — ONNX CPU adapter validation, 2026-12-17 Perth
+Base: draft PR #86 head 28183ff2433603f4fca33ae30a06012e60f5247f.
+Inherited header blob: 8be0ea92c73bbfc6f56bebdcb4ec333331d393b8.
+Compiler: g++ (Debian 14.2.0-19) 14.2.0; Linux x86-64.
+SDK: ONNX Runtime API v21 from microsoft/onnxruntime tag v1.21.0.
+Exact Git header blobs verified after download (temporary SDK, not committed):
+  onnxruntime_c_api.h b2f3d95e00a88a348b4590fb16ff153cdfa10a29
+  onnxruntime_cxx_api.h 123ef9890100354ebbc2a97c515a9a2ecdc9e440
+  onnxruntime_cxx_inline.h 3aeb9412f350edd616c4d14369cc9f5ea2f57ee5
+  onnxruntime_float16.h 408d3ccfb2416ccac13c0a66c041bbb7b4b0417c
+Actual preinstalled library: /usr/lib/x86_64-linux-gnu/libonnxruntime.so.1.21.0
+SHA256: 1661477b666ea4c6a0f3bc96fad7d88f81ec5c83b94d668d0916ed3bf4e89994
+Ort::GetVersionString(): 1.21.0.
+Ort::GetAvailableProviders(): DnnlExecutionProvider, XnnpackExecutionProvider, CPUExecutionProvider.
+The adapter does NOT append any accelerator or non-default CPU EP.
+ldd confirms libonnxruntime.so.1.21, libonnx.so.1 and libonnx_proto.so.1.
+
+Focused live build commands (the sdk/ directory above is temporary official headers):
+g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -isystem sdk -DMTB_ENABLE_ONNX_CPU=1 -IWindowsNext/Source/Core WindowsNext/Source/Core/mtb_onnx_cpu_npu_adapter.cpp WindowsNext/Tests/mtb_onnx_cpu_npu_adapter_tests.cpp /usr/lib/x86_64-linux-gnu/libonnxruntime.so.1.21.0 -pthread -o build/real17
+build/real17 build/fixtures17
+Real ONNX Runtime CPU tests: 146/146 checks passed; exit=0.
+
+g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -isystem sdk -DMTB_ENABLE_ONNX_CPU=1 -IWindowsNext/Source/Core WindowsNext/Source/Core/mtb_onnx_cpu_npu_adapter.cpp WindowsNext/Tests/mtb_onnx_cpu_npu_adapter_tests.cpp /usr/lib/x86_64-linux-gnu/libonnxruntime.so.1.21.0 -pthread -o build/real20
+build/real20 build/fixtures20
+Real ONNX Runtime CPU tests: 146/146 checks passed; exit=0.
+
+g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -isystem sdk -DMTB_ENABLE_ONNX_CPU=1 -IWindowsNext/Source/Core WindowsNext/Source/Core/mtb_onnx_cpu_npu_adapter.cpp WindowsNext/Tests/mtb_onnx_cpu_npu_adapter_tests.cpp /usr/lib/x86_64-linux-gnu/libonnxruntime.so.1.21.0 -pthread -o build/realSan
+ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 build/realSan build/fixturesSan
+Real ONNX Runtime CPU tests: 146/146 checks passed; exit=0.
+No ASan/UBSan failure reported in instrumented adapter/test source.
+Precompiled ONNX Runtime library was not rebuilt with instrumentation.
+
+SDK disabled, no SDK headers or library linked:
+g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -IWindowsNext/Source/Core WindowsNext/Source/Core/mtb_onnx_cpu_npu_adapter.cpp WindowsNext/Tests/mtb_onnx_cpu_npu_adapter_tests.cpp -pthread -o build/disabled17
+build/disabled17 build/fixturesDisabled17
+Disabled SDK fallback tests (no inference): 42/42 checks passed; exit=0.
+Same command with -std=c++20 and outputs disabled20/fixturesDisabled20:
+Disabled SDK fallback tests (no inference): 42/42 checks passed; exit=0.
+
+Inherited PR #86 test unchanged, strict GCC C++17/C++20 and C++20 ASan/UBSan
+(with leak detection disabled): NPU tensor inference portable: 240/240 checks
+passed each; all exits zero. This inherited test uses simulated NPU/GPU reports.
+
+Known runtime diagnostics:
+Each live test process emits 567 "Schema error: Trying to register schema ..."
+duplicate registrations from the host-distributed ORT/ONNX stack. Proven outside
+adapter using standalone probe linked to the identical library:
+  #include <onnxruntime_cxx_api.h>
+  #include <iostream>
+  int main(int argc,char** argv) {
+    if(argc!=2) return 2;
+    std::cout << Ort::GetVersionString() << '\n';
+    Ort::Env env(ORT_LOGGING_LEVEL_WARNING,"probe");
+    Ort::SessionOptions opts;
+    opts.SetIntraOpNumThreads(1);
+    Ort::Session s(env,argv[1],opts);
+    std::cout << "inputs: " << s.GetInputCount() << ", outputs: " << s.GetOutputCount() << '\n';
+  }
+Compiled with g++ -std=c++17 -isystem sdk build/runtime_probe.cpp /usr/lib/x86_64-linux-gnu/libonnxruntime.so.1.21.0 -o build/runtime_probe
+Probe output 1.21.0, inputs: 1, outputs: 1, exit zero, 567 duplicate-schema diagnostics.
+Also reported expected runtime shape mismatch on intentional negative test
+(dynamic model requests output {3,2} for input {2,2}); correct rollback verified.
+System dependency diagnostic requires clean supported ORT distribution before release.
+
+git diff --check and git apply --check passed; reconstructed source hpp/cpp/test
+all cmp byte-identical. Windows/MSVC, ORT 1.32, Ryzen AI hardware, graphics,
+NPU execution and full application build were not tested.
