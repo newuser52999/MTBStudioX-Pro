@@ -124,12 +124,12 @@ NodeId BlueprintCanvas::add_node(std::uint32_t type,QPointF at)
 
 bool BlueprintCanvas::connect_pins(NodeId from,PinId out,NodeId to,PinId in)
 {
- const auto* a=detail::find_node(doc_,from);const auto* b=detail::find_node(doc_,to);
+ const auto* a=blueprint::detail::find_node(doc_,from);const auto* b=blueprint::detail::find_node(doc_,to);
  if(!a||!b||from==to)return false;
- const auto* pa=detail::find_pin(*a,out);const auto* pb=detail::find_pin(*b,in);
+ const auto* pa=blueprint::detail::find_pin(*a,out);const auto* pb=blueprint::detail::find_pin(*b,in);
  if(!pa||!pb||pa->direction!=PinDirection::Output||pb->direction!=PinDirection::Input)return false;
  if((pa->type==PinType::Execution)!=(pb->type==PinType::Execution))return false;
- if(!detail::compatible(pa->type,pb->type))return false;
+ if(!blueprint::detail::compatible(pa->type,pb->type))return false;
  auto& c=doc_.connections;
  // A data input has one source; an exec output has one target (replace).
  c.erase(std::remove_if(c.begin(),c.end(),[&](const GraphConnection& w){
@@ -216,15 +216,15 @@ void BlueprintCanvas::paintEvent(QPaintEvent*)
  p.translate(pan_);p.scale(zoom_,zoom_);
  // Wires
  for(const auto& c:doc_.connections){
-  const auto* a=detail::find_node(doc_,c.from.node_id);const auto* b=detail::find_node(doc_,c.to.node_id);
+  const auto* a=blueprint::detail::find_node(doc_,c.from.node_id);const auto* b=blueprint::detail::find_node(doc_,c.to.node_id);
   if(!a||!b)continue;
-  const auto* pin=detail::find_pin(*a,c.from.pin_id);
+  const auto* pin=blueprint::detail::find_pin(*a,c.from.pin_id);
   const bool exec=pin&&pin->type==PinType::Execution;
   p.setPen(QPen(pin?pin_colour(pin->type):Qt::gray,exec?3.0:2.0));p.setBrush(Qt::NoBrush);
   p.drawPath(bezier(pin_pos(*a,c.from.pin_id),pin_pos(*b,c.to.pin_id)));
  }
  if(drag_==Drag::Wire){
-  const auto* a=detail::find_node(doc_,wire_from_.node);
+  const auto* a=blueprint::detail::find_node(doc_,wire_from_.node);
   if(a){p.setPen(QPen(QColor(251,191,36),2,Qt::DashLine));
    const QPointF s=pin_pos(*a,wire_from_.pin);
    p.drawPath(wire_from_.output?bezier(s,wire_end_):bezier(wire_end_,s));}
@@ -313,7 +313,7 @@ void BlueprintCanvas::contextMenuEvent(QContextMenuEvent* e)
  }
  const NodeId id=node_at(w);if(!id)return;
  selected_=id;update();
- const auto* n=detail::find_node(doc_,id);
+ const auto* n=blueprint::detail::find_node(doc_,id);
  QMenu m(this);
  const bool has=layout_.breakpoints.count(id)!=0;
  auto* bp=m.addAction(has?tr("Remove breakpoint"):tr("Add breakpoint"));
@@ -559,7 +559,7 @@ private:
   profile_->setRowCount(int(profiles.size()));
   for(int r=0;r<int(profiles.size());++r){
    const auto& p=profiles[std::size_t(r)];
-   const auto* n=detail::find_node(graph_,p.node_id);
+   const auto* n=blueprint::detail::find_node(graph_,p.node_id);
    const auto* i=n?info(n->type_id):nullptr;
    const QStringList cells={QStringLiteral("%1 %2").arg(p.node_id).arg(i?tr(i->name):QString()),QString::number(p.calls),QString::number(p.failures),
     QString::number(p.mean_ms,'f',4),QString::number(p.max_ms,'f',4)};
