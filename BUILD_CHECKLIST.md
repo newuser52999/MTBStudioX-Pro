@@ -1105,6 +1105,23 @@ full suite still need verification after GitHub Actions billing is restored.
   0 problems; main.cpp MinGW syntax check passed.
 
 
+### Hazard damage in play mode (Claude, 2026-12-17)
+- [x] Fixed in `Source/Core/stage_play.hpp`: the stage editor's "Damage a
+  second" setting was ignored in play; every hazard took 25 health per hit.
+  A hit now takes the set rate times the 0.75 s pause between hits, and
+  overlapping hazards add up. A hazard left at the default 25 therefore takes
+  18.75 per hit instead of 25, the built-in test level's spikes included.
+  - New `stage_play_hazard_test` (CMake and smoke list); it failed before the
+    fix. Run on Linux with ASan/UBSan, C++17 and C++20, together with the
+    stage_play, heal, pickup, recovery, play_input_map, stage_generation,
+    stage_object_editor and window_self_test suites: all pass.
+  - [ ] Windows PC: in the stage editor give two hazards 5 and 100 damage a
+    second, play the stage and check the weak one costs about 4 health a touch
+    and the strong one about 75.
+- [ ] Survival Horror, not changed: the stalker notices the player by distance
+  alone, so it also reacts through walls and the closed cellar door
+  (`move_stalker` in `Source/Core/survival_play.hpp`). Claude, next item.
+
 ## Blueprint Studio — approved direction and development tasks
 
 Approved product decisions are recorded in [WindowsNext/docs/BLUEPRINT_STUDIO_SPEC.md](WindowsNext/docs/BLUEPRINT_STUDIO_SPEC.md):
