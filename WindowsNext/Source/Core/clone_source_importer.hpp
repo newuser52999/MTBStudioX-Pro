@@ -1,4 +1,7 @@
+// Copyright © 2026 MTBSTUDIOX.
 #pragma once
+
+// C++17 compatibility: this header is included by sim_make_asset_catalog.hpp.
 
 #include <algorithm>
 #include <cctype>
@@ -129,12 +132,13 @@ public:
             }
 
             const auto key = comparison_key(candidate.relative_path);
-            const auto next = ordered_paths.lower_bound(key + "/");
+            const std::string directory_prefix = key + "/";
+            const auto next = ordered_paths.lower_bound(directory_prefix);
             bool conflict = next != ordered_paths.end() &&
-                            next->starts_with(key + "/");
+                            has_prefix(*next, directory_prefix);
             for (auto pos = key.find('/'); pos != std::string::npos;
                  pos = key.find('/', pos + 1U)) {
-                if (seen.contains(key.substr(0, pos))) {
+                if (seen.find(key.substr(0, pos)) != seen.end()) {
                     conflict = true;
                     break;
                 }
@@ -268,8 +272,15 @@ private:
         return name == "CON" || name == "PRN" || name == "AUX" ||
                name == "NUL" || name == "CONIN$" || name == "CONOUT$" ||
                (name.size() == 4U &&
-                (name.starts_with("COM") || name.starts_with("LPT")) &&
+                (has_prefix(name, "COM") || has_prefix(name, "LPT")) &&
                 name[3] >= '0' && name[3] <= '9');
+    }
+
+    [[nodiscard]] static bool has_prefix(std::string_view value,
+                                         std::string_view prefix) noexcept
+    {
+        return value.size() >= prefix.size() &&
+               value.compare(0U, prefix.size(), prefix) == 0;
     }
 
     [[nodiscard]] static bool is_one_of(
