@@ -48,7 +48,12 @@ jobs:
         if: always()
         shell: pwsh
         run: |
-          $names = @('stage_objects_test', 'sprite_character_set_test', 'sim_make_ai_policy_test', 'blueprint_profiler_tests')
+          # CTest hides return codes, and these tests report the failing check in theirs.
+          $failed = Join-Path $PWD 'build-smoke/Testing/Temporary/LastTestsFailed.log'
+          $names = @()
+          if (Test-Path -LiteralPath $failed) {
+            $names = Get-Content -LiteralPath $failed | ForEach-Object { ($_ -split ':', 2)[1] }
+          }
           foreach ($name in $names) {
             $exe = Join-Path $PWD "build-smoke/Release/$name.exe"
             if (Test-Path -LiteralPath $exe) {

@@ -188,7 +188,9 @@ inline bool resolve_project_paths(
             if (!detail::path_is_within(full, root)) {
                 return false;
             }
-            layer.path = full.wstring();
+            // Checked through links and short names above, but handed back as
+            // the caller spells the project folder.
+            layer.path = (project_root / path).lexically_normal().wstring();
         }
 
         if (!valid_config(next)) {
