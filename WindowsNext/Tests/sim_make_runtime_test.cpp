@@ -38,5 +38,20 @@ int main(){
     sim.transit().lines()[1].next_departure!=next)return 17;
  for(std::size_t i=0;i<parked.size();++i)
   if(city.vehicles()[i].x!=parked[i].x||city.vehicles()[i].segment_distance!=parked[i].segment_distance)return 18;
+ // Buses that have arrived leave the map the frame after, so a busy line never
+ // fills it. A vehicle added by hand (5) is left where it stopped.
+ {
+  SimMakeRuntime busy;auto& town=busy.world();
+  if(!town.add_node({1,0,0,0})||!town.add_node({2,10,0,0})||!town.add_road({1,1,2,10,20,1,false})||
+     !town.add_vehicle(5,{1,2},20,4)||!busy.transit().add_line(town,{1,1,2,.25,0,20,40,true}))return 19;
+  bool seen_at_stop=false;
+  for(int i=0;i<2000;++i){
+   if(!busy.advance_frame(.25))return 20;
+   if(town.vehicles().size()>6)return 21;                  // four departures a second, half a second's drive
+   for(const auto& bus:town.vehicles())if(bus.id!=5&&!bus.active&&bus.x==10)seen_at_stop=true;
+  }
+  if(busy.transit().departures()<2000||!seen_at_stop)return 22;
+  if(town.vehicles().front().id!=5||town.vehicles().front().active)return 23;
+ }
  return 0;
 }

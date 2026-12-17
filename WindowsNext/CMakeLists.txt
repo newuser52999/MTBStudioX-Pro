@@ -630,12 +630,6 @@ if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
- add_executable(transport_world_test Tests/transport_world_test.cpp)
- target_compile_features(transport_world_test PRIVATE cxx_std_20)
- add_test(NAME transport_world_test COMMAND transport_world_test)
-endif()
-
-if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(platformer_controller_test Tests/platformer_controller_test.cpp)
  target_compile_features(platformer_controller_test PRIVATE cxx_std_20)
  add_test(NAME platformer_controller_test COMMAND platformer_controller_test)
@@ -929,6 +923,7 @@ if(BUILD_TESTING)
    timeline_viewport_shared_decoder
    timeline_viewport_windows_video
    transport_transit
+   transport_world
    utf8_text_file
    video_frame_sequence_extractor
    video_scene_asset_binding

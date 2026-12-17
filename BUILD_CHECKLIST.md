@@ -1163,10 +1163,19 @@ full suite still need verification after GitHub Actions billing is restored.
     change nothing. It and `transport_transit_test` now run in the smoke build.
   - Do not merge PR 33 (`sim-make-frame-atomicity`): replaced by this, and its old
     copy of `transport_transit.hpp` would undo the fix for resuming a line.
-- [ ] Codex, `transport_world.hpp`: (1) most of the frame goes on `road_between`,
-  which searches every road for every vehicle; an index would help far more than
-  the copy. (2) Arrived vehicles are never removed. At 100,000 no line can
-  depart and `advance_frame` fails from then on.
+- [x] Two problems found in that review, fixed in `transport_world.hpp` and
+  `transport_transit.hpp` (Claude):
+  - Every moving vehicle searched every road each frame. Roads and stops are now
+    looked up in sorted lists. Moving the vehicles of 100 lines on 2,000 stops
+    takes 0.06 ms instead of 0.79; the whole frame 0.68 ms instead of 1.17.
+  - Vehicles that had arrived stayed for ever. At 100,000 no line could depart
+    and the city stopped for good. A scheduled vehicle now leaves the map the
+    frame after it arrives; vehicles added by hand stay. A test city with very
+    heavy traffic stopped after 133 frames before; now it ran all 12,000.
+  - Same moving vehicles, timetables and refused roads as before over 120,000
+    random frames. New cases in `transport_world_test` and
+    `sim_make_runtime_test`; five suites with ASan/UBSan, C++17 and C++20.
+  - Next cost, for Codex: `find_route` rebuilds its road graph for each departure.
 
 ### Owner's master handoff, sections 1 to 18 (Claude, 2026-12-17)
 - [x] Read with issue 14 and the six-stream handoff. Requirements stay in

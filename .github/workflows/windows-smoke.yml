@@ -152,6 +152,7 @@ jobs:
           timeline_viewport_test
           timeline_viewport_windows_video_test
           transport_transit_test
+          transport_world_test
           utf8_text_file_test
           video_frame_sequence_extractor_test
           video_scene_asset_binding_test

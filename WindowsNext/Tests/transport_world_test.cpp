@@ -27,5 +27,21 @@ int main() {
         stats.population!=180 || stats.passenger_capacity!=40 ||
         stats.passengers!=25 || stats.active_vehicles!=0) return 13;
     if (world.advance(-.1) || world.advance(.3)) return 14;
+    // Roads are found whatever order they were added in, and one-way stays one-way.
+    TransportWorld grid;
+    for (std::uint64_t id : {40,7,23,11,5}) if (!grid.add_node({id,double(id),0,0})) return 15;
+    if (grid.add_node({23,0,0,0})) return 16;
+    if (!grid.add_road({1,40,7,10,10,1,true}) || !grid.add_road({2,5,23,10,10,1,false}) ||
+        !grid.add_road({3,23,11,10,10,1,true}) || !grid.add_road({4,23,5,20,10,1,false})) return 17;
+    if (grid.add_road({5,7,40,10,10,1,false}) || grid.add_road({6,5,23,9,10,1,false}) ||
+        grid.add_road({7,11,23,10,10,1,true}) || grid.add_road({1,5,7,10,10,1,true})) return 18;
+    if (!grid.add_vehicle(1,{5,23,11,23,5},10,1) || !grid.add_vehicle(2,{7,40,7},10,1) ||
+        grid.add_vehicle(3,{5,11},10,1) || grid.add_vehicle(3,{7,5},10,1)) return 19;
+    TransportWorld copy=grid; // the index goes with a copy
+    for (unsigned i=0;i<40;++i) if (!copy.advance(.25)) return 20;
+    if (copy.vehicles()[0].active || copy.vehicles()[0].x!=5 || copy.vehicles()[1].x!=7 ||
+        !grid.vehicles()[0].active) return 21;
+    copy.remove_arrived(2,3);
+    if (copy.vehicles().size()!=1 || copy.vehicles()[0].id!=1) return 22;
     return 0;
 }

@@ -14,11 +14,14 @@ struct TransitLine {
 };
 class TransitScheduler {
  std::vector<TransitLine> lines_;
- std::uint64_t next_vehicle_id_=1000000000ULL;
+ static constexpr std::uint64_t first_vehicle_id_=1000000000ULL;
+ std::uint64_t next_vehicle_id_=first_vehicle_id_;
  double elapsed_=0;
 public:
  const std::vector<TransitLine>& lines()const{return lines_;}
  double elapsed()const{return elapsed_;}
+ // Vehicles sent out so far, those that have arrived and gone included.
+ std::uint64_t departures()const{return next_vehicle_id_-first_vehicle_id_;}
  bool add_line(const TransportWorld& world,const TransitLine& line) {
   if(!line.id||!line.start_node||!line.destination_node||line.start_node==line.destination_node||
      !std::isfinite(line.departure_interval)||line.departure_interval<=0||
@@ -44,6 +47,9 @@ private:
   auto next_lines=lines_;
   TransportWorld next_world=world;
   std::uint64_t next_id=next_vehicle_id_;
+  // A vehicle that arrived in an earlier frame has been seen at its stop. Kept
+  // for good, they would reach the vehicle limit and stop every line.
+  next_world.remove_arrived(first_vehicle_id_,next_id);
   for(auto& line:next_lines) {
    if(!line.enabled)continue;
    unsigned dispatched=0;
