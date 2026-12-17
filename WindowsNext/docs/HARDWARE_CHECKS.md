@@ -58,6 +58,13 @@ Open **Play test level** (or play a project stage).
 - [ ] Fall off and respawn far away on a stage slightly wider than the
   window: the view cuts rather than pans. Ride a lift at the top of a tall
   stage and look for a strip above it.
+- [ ] In the stage editor give a platform a path straight up at speed 200 and
+  stand on it: it carries you all the way up and down without shaking. Put
+  ground across its path: you stop underneath, the lift goes on, you drop off.
+- [ ] Give a project stage a lift over a pit and put the active start point on
+  it. Ride away, jump off and die: after the fade the lift is under you again.
+- [ ] In the Qt editor, build a new stage with a floor and a ceiling and run
+  its play test: you start on the floor, not on top of the ceiling.
 - [ ] Press Esc: the window closes. Reopen it, tap Back on the controller
   (keeps playing), then hold Back for half a second (closes).
 

@@ -630,12 +630,6 @@ if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
- add_executable(transport_world_test Tests/transport_world_test.cpp)
- target_compile_features(transport_world_test PRIVATE cxx_std_20)
- add_test(NAME transport_world_test COMMAND transport_world_test)
-endif()
-
-if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(platformer_controller_test Tests/platformer_controller_test.cpp)
  target_compile_features(platformer_controller_test PRIVATE cxx_std_20)
  add_test(NAME platformer_controller_test COMMAND platformer_controller_test)
@@ -684,12 +678,6 @@ if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
- add_executable(transport_transit_test Tests/transport_transit_test.cpp)
- target_compile_features(transport_transit_test PRIVATE cxx_std_20)
- add_test(NAME transport_transit_test COMMAND transport_transit_test)
-endif()
-
-if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(sim_make_engine_registry_test Tests/sim_make_engine_registry_test.cpp)
  target_compile_features(sim_make_engine_registry_test PRIVATE cxx_std_20)
  add_test(NAME sim_make_engine_registry_test COMMAND sim_make_engine_registry_test)
@@ -699,12 +687,6 @@ if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(sim_make_ai_policy_test Tests/sim_make_ai_policy_test.cpp)
  target_compile_features(sim_make_ai_policy_test PRIVATE cxx_std_20)
  add_test(NAME sim_make_ai_policy_test COMMAND sim_make_ai_policy_test)
-endif()
-
-if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
- add_executable(sim_make_runtime_test Tests/sim_make_runtime_test.cpp)
- target_compile_features(sim_make_runtime_test PRIVATE cxx_std_20)
- add_test(NAME sim_make_runtime_test COMMAND sim_make_runtime_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
@@ -941,6 +923,7 @@ if(BUILD_TESTING)
    sim_make_asset_browser
    sim_make_asset_catalog
    sim_make_character_model_import
+   sim_make_runtime
    speech_generation_service
    sprite_atlas
    sprite_character_set
@@ -959,8 +942,10 @@ if(BUILD_TESTING)
    stage_play
    stage_play_hazard
    stage_play_heal
+   stage_play_lift
    stage_play_pickup
    stage_play_recovery
+   stage_play_start
    stage_start_point_blocked
    stage_zip
    stage_zoom_anchor
@@ -975,6 +960,8 @@ if(BUILD_TESTING)
    timeline_viewport
    timeline_viewport_shared_decoder
    timeline_viewport_windows_video
+   transport_transit
+   transport_world
    utf8_text_file
    video_frame_sequence_extractor
    video_scene_asset_binding

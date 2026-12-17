@@ -94,10 +94,16 @@ public:
  for(auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Platform){o.start_x=sx;o.start_y=sy;o.end_x=ex;o.end_y=ey;o.speed=speed;o.progress=0;o.returning=returning;o.visual.bounds.x=sx;o.visual.bounds.y=sy;return true;}
  return false;
  }
+ // Puts a moving platform back to where `saved`, an earlier copy of it, was.
+ bool reset_platform(const InteractiveObject& saved){
+ if(saved.kind!=ObjectKind::Platform||!std::isfinite(saved.progress)||saved.progress<0||saved.progress>2)return false;
+ for(auto& o:objects_)if(o.visual.id==saved.visual.id&&o.kind==ObjectKind::Platform)return move(saved.visual.id,saved.visual.bounds.x,saved.visual.bounds.y)&&((o.progress=saved.progress),true);
+ return false;
+ }
  bool advance_platforms(double dt){
  if(!std::isfinite(dt)||dt<0||dt>.25)return false;
- for(const auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Platform&&o.speed>0){double length=std::hypot(o.end_x-o.start_x,o.end_y-o.start_y);if(!std::isfinite(length)||length<=0)return false;}
- for(auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Platform&&o.speed>0){double length=std::hypot(o.end_x-o.start_x,o.end_y-o.start_y);double delta=o.speed*dt/length;if(o.returning){o.progress+=delta;if(o.progress>2)o.progress=std::fmod(o.progress,2.0);double t=o.progress<=1?o.progress:2-o.progress;o.visual.bounds.x=o.start_x+(o.end_x-o.start_x)*t;o.visual.bounds.y=o.start_y+(o.end_y-o.start_y)*t;}else{o.progress=(std::min)(1.0,o.progress+delta);o.visual.bounds.x=o.start_x+(o.end_x-o.start_x)*o.progress;o.visual.bounds.y=o.start_y+(o.end_y-o.start_y)*o.progress;}}
+ for(const auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Platform&&o.speed>0){double length=std::hypot(o.end_x-o.start_x,o.end_y-o.start_y);if(!std::isfinite(length))return false;}
+ for(auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Platform&&o.speed>0){double length=std::hypot(o.end_x-o.start_x,o.end_y-o.start_y);if(length<=0)continue;/* nowhere to go: it stays put */double delta=o.speed*dt/length;if(o.returning){o.progress+=delta;if(o.progress>2)o.progress=std::fmod(o.progress,2.0);double t=o.progress<=1?o.progress:2-o.progress;o.visual.bounds.x=o.start_x+(o.end_x-o.start_x)*t;o.visual.bounds.y=o.start_y+(o.end_y-o.start_y)*t;}else{o.progress=(std::min)(1.0,o.progress+delta);o.visual.bounds.x=o.start_x+(o.end_x-o.start_x)*o.progress;o.visual.bounds.y=o.start_y+(o.end_y-o.start_y)*o.progress;}}
  return true;
  }
  bool configure_door(std::uint64_t id,bool locked,std::uint64_t key,double speed=2){

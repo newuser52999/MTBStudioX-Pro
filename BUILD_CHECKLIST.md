@@ -1137,6 +1137,104 @@ full suite still need verification after GitHub Actions billing is restored.
   Windows speech only about 6 seconds. It now waits up to 60 seconds, ends at
   once on a reported failure, and logs how long speech took.
 
+### Start points and respawning in play mode (Claude, 2026-12-17)
+- [x] Fixed in `Source/Core/stage_play.hpp`, three faults that left the player
+  dying over and over, or the stage unplayable:
+  - A start point with its feet inside a one-way platform passed the editor's
+    check, then dropped the player through it on every respawn. The same
+    happened half a pixel into solid ground, which the editors refuse but a
+    generated stage or project file can hold. The player now stands on top.
+  - Lifts stayed where they were after a death, so a start point on a lift came
+    back over empty air. Lifts now return to their place in the stage during the
+    fade (`reset_platform` in `stage_objects.hpp`). This also brings back a lift
+    that only goes one way; the editor does not make those, a file can.
+  - With no start point, as in every stage built in the Qt editor (it has no
+    control for adding one yet; Claude's next item), play began on top of the
+    ceiling, in spikes, or was refused when the ground was on the right or at
+    y 0 and above. It now begins on the leftmost ground with room for the
+    player, passing over ceilings, ledges and tall walls, and uses a lift only
+    when nothing else will do. Stages wholly above y 0 or left of x 0 load too.
+    (The first version, 96654fe, chose the lowest ground and could start a
+    generated Hills stage in a dip half way along.)
+  - The Qt editor's self-test now hops when a step blocks its run, since play
+    begins at the left end and not on the highest ground. The same sequence,
+    run on Linux without Qt, passes on 1,200 generated stages.
+  - New `stage_play_start_test` (CMake and smoke list); the old code fails it in
+    all three parts. Run on Linux with ASan/UBSan, C++17 and C++20, with the 66
+    other stage, platformer, survival, fighting and play tests that build there:
+    all pass. Three that need Windows headers run in CI.
+  - [ ] Windows PC: the lift and Qt play test lines in `HARDWARE_CHECKS.md` section 2.
+
+### Lifts going up in play mode (Claude, 2026-12-17)
+- [x] Fixed in `Source/Core/stage_physics_bridge.hpp`, two defects found by
+  riding lifts at different speeds in a test:
+  - A lift going up at 60 px a second or faster (40 still held) lost its rider, who fell
+    through it; the same when dropping onto one. From 20 px a second the
+    rider kept coming loose from it. Landing is now judged against how far the
+    platform itself went up in that step.
+  - A slow lift pushed its rider through a solid ceiling. The ceiling now holds
+    the rider and the lift, a one-way platform, goes on without them.
+  - New `stage_play_lift_test` (CMake and smoke list): eight speeds from 10 to
+    1000 px a second, landing, jumping off, ceilings, a tight fit under a
+    ceiling, and jumping up through a lift. The old code fails it.
+  - Run on Linux with ASan/UBSan, C++17 and C++20, and the
+    stage, platformer, survival, fighting and play suites that build there: all
+    pass. The six that need Windows headers run in CI.
+  - [ ] Windows PC: the lift line in `HARDWARE_CHECKS.md` section 2.
+
+- [x] A saved lift whose path ends where it starts stopped the whole stage: every
+  step failed and the play window restarted it without end. The editor refuses
+  such a lift, but a project file can hold one. It now stands still
+  (`stage_objects.hpp`); new case in `stage_play_lift_test`, which fails on the
+  old code. Linux ASan/UBSan, C++17 and C++20.
+
+### SIM MAKE: PR 91 and the single-transaction branch (Claude, 2026-12-17)
+- [x] Reviewed and merged `codex/sim-make-single-transaction-20261217` (9e8b8fc),
+  which contains PR 91 (0e2e6fc). One staged copy of the city now covers
+  departures and movement, and a route is planned once per line per frame.
+  - Their red CI was the old `VoiceLinePlayer::bind` compile error, fixed here
+    since; their own tests had therefore never run on those commits.
+  - Old and new code gave identical results over 80,000 random frames in 400
+    cities, 2,453 of them refused.
+  - Speed, g++ -O2, median of 15 runs: 100 lines and 450 vehicles 1.37 to
+    1.15 ms a frame; heavy departures (3,900 vehicles) 62 to 26 ms.
+  - The case it protects against, movement failing after a departure, cannot be
+    reached through today's public API, so no test shows it. The new tests also
+    pass on the old code; they guard behaviour, not a fixed bug.
+  - `sim_make_runtime_test` gains PR 33's checks and a refused frame that must
+    change nothing. It and `transport_transit_test` now run in the smoke build.
+  - Do not merge PR 33 (`sim-make-frame-atomicity`): replaced by this, and its old
+    copy of `transport_transit.hpp` would undo the fix for resuming a line.
+- [x] Two problems found in that review, fixed in `transport_world.hpp` and
+  `transport_transit.hpp` (Claude):
+  - Every moving vehicle searched every road each frame. Roads and stops are now
+    looked up in sorted lists. Moving the vehicles of 100 lines on 2,000 stops
+    takes 0.06 ms instead of 0.79; the whole frame 0.68 ms instead of 1.17.
+  - Vehicles that had arrived stayed for ever. At 100,000 no line could depart
+    and the city stopped for good. A scheduled vehicle now leaves the map the
+    frame after it arrives; vehicles added by hand stay. A test city with very
+    heavy traffic stopped after 133 frames before; now it ran all 12,000.
+  - Same moving vehicles, timetables and refused roads as before over 120,000
+    random frames. New cases in `transport_world_test` and
+    `sim_make_runtime_test`; five suites with ASan/UBSan, C++17 and C++20.
+  - Next cost, for Codex: `find_route` rebuilds its road graph for each departure.
+
+### Owner's master handoff, sections 1 to 18 (Claude, 2026-12-17)
+- [x] Read with issue 14 and the six-stream handoff. Requirements stay in
+  `CLAUDE_MASTER_RECOVERY_20261218.md` on `codex/claude-master-recovery-20261218`;
+  PR 92's `INTEGRATION_20261218.md` records what is built and what is not wired.
+- Searched the sources of the PR 92 reconcile branch (e05e5b4) for required items.
+  Nothing found under these names, so recover the owner's originals first:
+  - [ ] MUIIM, the universal input manager. Today: `play_input_map.hpp`,
+    `input_mapping.hpp` and `windows_gamepad.hpp`.
+  - [ ] MUNMM, the networking and multiplayer manager: no networking code.
+  - [ ] The universal testing lab.
+  - [ ] AAA Racing: the editor lists it as planned; no engine in Core.
+  - [ ] AAA FPS: modules only; no registry entry or playable level.
+  - [ ] MTBX cloth, soft body and vehicle physics.
+- [ ] The feature-by-feature audit the handoff asks for (approved or proposed,
+  source, status, toggle, tests) has not been done. This was a name search only.
+
 ### Survival Horror stalker sight (Claude, 2026-12-17)
 - [x] Fixed in `Source/Core/survival_play.hpp`: the stalker noticed the player by
   distance alone, so it reacted through walls and the closed cellar door. It now

@@ -28,18 +28,31 @@ class PhysicsBridge {
  std::vector<std::uint64_t> character_body_ids_;
  struct PlatformPassenger {std::uint64_t character_id=0,platform_id=0;};
  std::vector<PlatformPassenger> platform_passengers_;
+ // How far each platform went up in the platform step before this world step,
+ // and where its top is now. Dropped when a world step has no platform step.
+ struct PlatformRise {std::uint64_t id=0;double top=0,rise=0;};
+ std::vector<PlatformRise> platform_rises_;
+ bool platform_rises_fresh_=false;
+ double platform_rise(const InteractiveObject& platform)const{
+ for(const auto& r:platform_rises_)if(r.id==platform.visual.id)return r.top==platform.visual.bounds.y?r.rise:0;
+ return 0;
+ }
+ static bool blocks(const InteractiveStage& stage,const InteractiveObject& o){
+ if(!o.enabled||o.carrier||!o.visual.collidable||o.kind==ObjectKind::Pickup||o.kind==ObjectKind::Hazard||o.kind==ObjectKind::Platform)return false;
+ return o.kind!=ObjectKind::Door||!stage.door_passable(o.visual.id);
+ }
  static constexpr double fixed_step_=1.0/60.0;
 public:
  PhysicsProvider provider()const{return provider_;}
  bool select(PhysicsProvider provider,const PhysicsCallbacks& callbacks){
- if(provider==PhysicsProvider::None){if(provider_!=PhysicsProvider::None&&callbacks_.clear)callbacks_.clear();provider_=provider;callbacks_={};stage_body_ids_.clear();character_body_ids_.clear();platform_passengers_.clear();accumulator_=0;return true;}
+ if(provider==PhysicsProvider::None){if(provider_!=PhysicsProvider::None&&callbacks_.clear)callbacks_.clear();provider_=provider;callbacks_={};stage_body_ids_.clear();character_body_ids_.clear();platform_passengers_.clear();platform_rises_.clear();platform_rises_fresh_=false;accumulator_=0;return true;}
  if(provider_!=PhysicsProvider::None||!callbacks.complete())return false;
  try{if(!callbacks.ready())return false;}catch(...){return false;}
  provider_=provider;callbacks_=callbacks;accumulator_=0;return true;
  }
  bool add_body(const PhysicsBodyState& body){if(provider_==PhysicsProvider::None||!body.object_id||!std::isfinite(body.x)||!std::isfinite(body.y)||!std::isfinite(body.vx)||!std::isfinite(body.vy))return false;try{return callbacks_.add_body(body);}catch(...){return false;}}
  bool set_velocity(std::uint64_t id,double x,double y){if(provider_==PhysicsProvider::None||!id||!std::isfinite(x)||!std::isfinite(y))return false;try{return callbacks_.set_velocity(id,x,y);}catch(...){return false;}}
- bool advance(double dt){if(provider_==PhysicsProvider::None||!std::isfinite(dt)||dt<0||dt>.25)return false;accumulator_+=dt;unsigned steps=0;while(accumulator_>=fixed_step_&&steps<15){try{if(!callbacks_.step(fixed_step_))return false;}catch(...){return false;}accumulator_-=fixed_step_;++steps;}return accumulator_<fixed_step_;}
+ bool advance(double dt){if(provider_==PhysicsProvider::None||!std::isfinite(dt)||dt<0||dt>.25)return false;if(!platform_rises_fresh_)platform_rises_.clear();platform_rises_fresh_=false;accumulator_+=dt;unsigned steps=0;while(accumulator_>=fixed_step_&&steps<15){try{if(!callbacks_.step(fixed_step_))return false;}catch(...){return false;}accumulator_-=fixed_step_;++steps;}return accumulator_<fixed_step_;}
  bool read(std::uint64_t id,PhysicsBodyState& state)const{if(provider_==PhysicsProvider::None||!id)return false;try{PhysicsBodyState next;if(!callbacks_.read_body(id,next)||next.object_id!=id||!std::isfinite(next.x)||!std::isfinite(next.y)||!std::isfinite(next.vx)||!std::isfinite(next.vy))return false;state=next;return true;}catch(...){return false;}}
  struct CharacterContact {std::uint64_t object_id=0;bool grounded=false,blocked_by_door=false;double hazard_damage=0;std::vector<std::uint64_t> hazards;};
  bool register_character(const PhysicsBodyState& body){
@@ -77,7 +90,11 @@ public:
  auto i=std::find_if(deltas.begin(),deltas.end(),[&](const auto& d){return d.id==platform->visual.id;});
  if(i==deltas.end())deltas.push_back({platform->visual.id,platform->visual.bounds.x,platform->visual.bounds.y});
  }
+ std::vector<PlatformRise> rises;
+ for(const auto& o:stage.objects())if(o.enabled&&o.kind==ObjectKind::Platform&&o.speed>0)rises.push_back({o.visual.id,o.visual.bounds.y,0});
  if(!stage.advance_platforms(dt))return false;
+ for(auto& r:rises)if(const auto* platform=stage.find(r.id)){r.rise=(std::max)(0.0,r.top-platform->visual.bounds.y);r.top=platform->visual.bounds.y;}
+ platform_rises_=std::move(rises);platform_rises_fresh_=true;
  for(const auto& passenger:platform_passengers_){
  const auto* platform=stage.find(passenger.platform_id);auto d=std::find_if(deltas.begin(),deltas.end(),[&](const auto& v){return v.id==passenger.platform_id;});
  if(!platform||d==deltas.end())return false;
@@ -120,8 +137,7 @@ public:
  // Resolve horizontal movement in the direction of travel first. This avoids
  // choosing the wrong side of a thin wall when the body has crossed it.
  for(const auto& o:stage.objects()){
-  if(!o.enabled||o.carrier||!o.visual.collidable||o.kind==ObjectKind::Pickup||o.kind==ObjectKind::Hazard||o.kind==ObjectKind::Platform)continue;
-  if(o.kind==ObjectKind::Door&&stage.door_passable(o.visual.id))continue;
+  if(!blocks(stage,o))continue;
   const auto& b=o.visual.bounds;
   // Use the previous height: something the body only reaches by moving vertically
   // is a floor or ceiling for the second pass, not a wall.
@@ -141,20 +157,8 @@ public:
  // Vertical sweep uses the horizontally corrected bounds, so corners slide
  // along walls and ceilings rather than tunnelling through them.
  for(const auto& o:stage.objects()){
-  if(!o.enabled||o.carrier||!o.visual.collidable||o.kind==ObjectKind::Pickup||o.kind==ObjectKind::Hazard)continue;
+  if(!blocks(stage,o))continue;
   const auto& b=o.visual.bounds;
-  if(o.kind==ObjectKind::Platform){
-   const bool horizontal=next.bounds.x<b.x+b.width&&b.x<next.bounds.x+next.bounds.width;
-   // Only a body moving down (or level) can land. The tolerance scales with the body
-   // so small-unit levels do not snap a body up from well below the surface.
-   const double tolerance=(std::min)(1.0,previous.height*.05);
-   const bool crossed=dy>=0&&previous.y+previous.height<=b.y+tolerance&&next.bounds.y+next.bounds.height>=b.y;
-   if(horizontal&&crossed&&next.bounds.y+next.bounds.height>b.y){
-    next.bounds.y=b.y-next.bounds.height;next.grounded=true;next.support_platform=o.visual.id;
-   }
-   continue;
-  }
-  if(o.kind==ObjectKind::Door&&stage.door_passable(o.visual.id))continue;
   const bool horizontal=next.bounds.x<b.x+b.width&&b.x<next.bounds.x+next.bounds.width;
   if(!horizontal)continue;
   if(dy>0&&previous.y+previous.height<=b.y&&next.bounds.y+next.bounds.height>b.y){
@@ -167,6 +171,31 @@ public:
    if(up<=down){next.bounds.y=b.y-next.bounds.height;next.grounded=true;}
    else{next.bounds.y=b.y+b.height;next.hit_ceiling=true;}
   }
+ }
+ // One-way platforms last, so a lift cannot undo a ceiling found above.
+ for(const auto& o:stage.objects()){
+  if(!o.enabled||o.carrier||!o.visual.collidable||o.kind!=ObjectKind::Platform)continue;
+  const auto& b=o.visual.bounds;
+  const bool horizontal=next.bounds.x<b.x+b.width&&b.x<next.bounds.x+next.bounds.width;
+  // Only a body moving down (or level) can land, judged against the platform:
+  // one that went up this step also catches a body it has just passed. The
+  // tolerance scales with the body so small-unit levels do not snap a body up
+  // from well below the surface.
+  const double rise=platform_rise(o),tolerance=(std::min)(1.0,previous.height*.05);
+  const bool crossed=dy+rise>=0&&previous.y+previous.height<=b.y+rise+tolerance&&next.bounds.y+next.bounds.height>=b.y;
+  if(!horizontal||!crossed||next.bounds.y+next.bounds.height<=b.y)continue;
+  auto landed=next.bounds;landed.y=b.y-landed.height;
+  // Something solid overhead holds the body, and the platform goes on without
+  // it. A fit that is only tight by rounding still counts as room.
+  bool held=false;
+  if(rise>0)for(const auto& s:stage.objects()){
+   const auto& box=s.visual.bounds;const double underside=box.y+box.height;
+   if(!blocks(stage,s)||landed.x>=box.x+box.width||box.x>=landed.x+landed.width||previous.y<underside||landed.y>=underside)continue;
+   if(landed.y<underside-1e-6){held=true;break;}
+   landed.y=underside;
+  }
+  if(held)continue;
+  next.bounds=landed;next.grounded=true;next.support_platform=o.visual.id;
  }
  for(const auto& o:stage.objects())if(o.enabled&&!o.carrier&&o.kind==ObjectKind::Hazard&&o.visual.collidable&&o.visual.bounds.intersects(next.bounds)){
   const double damage=stage.hazard_damage(o.visual.id,next.bounds,dt);
@@ -205,6 +234,6 @@ public:
  stage.resolve_projectile_impacts();
  return true;
  }
- void reset(){if(provider_!=PhysicsProvider::None&&callbacks_.clear)try{callbacks_.clear();}catch(...){}provider_=PhysicsProvider::None;callbacks_={};stage_body_ids_.clear();character_body_ids_.clear();platform_passengers_.clear();accumulator_=0;}
+ void reset(){if(provider_!=PhysicsProvider::None&&callbacks_.clear)try{callbacks_.clear();}catch(...){}provider_=PhysicsProvider::None;callbacks_={};stage_body_ids_.clear();character_body_ids_.clear();platform_passengers_.clear();platform_rises_.clear();platform_rises_fresh_=false;accumulator_=0;}
 };
 }

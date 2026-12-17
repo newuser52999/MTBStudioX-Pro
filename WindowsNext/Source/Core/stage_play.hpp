@@ -61,8 +61,8 @@ public:
 
     // Plays a stage built in the editor: its objects and checkpoints, as saved in
     // the project. The player starts at the active checkpoint, or the first one,
-    // or above the leftmost ground. A stage from the editor has no goal line, so
-    // it is played rather than won.
+    // or on the leftmost ground with room. A stage from the editor has no
+    // goal line, so it is played rather than won.
     bool load(const InteractiveStage& objects,const StageCheckpointSystem& checkpoints) {
         if(!begin())return false;
         loaded_objects_=objects;loaded_points_=checkpoints;loaded_=true;
@@ -70,30 +70,23 @@ public:
         checkpoints_=checkpoints;
         goal_x_=0;
         double right=0,bottom=0;
+        bool any=false;
         for(const auto& object:stage_.objects()) {
             if(!object.enabled)continue;
+            any=true;
             right=(std::max)(right,object.visual.bounds.x+object.visual.bounds.width);
             bottom=(std::max)(bottom,object.visual.bounds.y+object.visual.bounds.height);
         }
-        if(right<=0||bottom<=0)return false; // nothing to stand on
+        if(!any)return false; // nothing to stand on
         world_w_=(std::max)(world_width,right);
         world_h_=(std::max)(world_height,bottom);
         CheckpointState point;
-        if(checkpoints_.active(point))return place(point.x,point.y);
+        if(checkpoints_.active(point))return place_at(point);
         const auto points=checkpoints_.snapshot();
         if(!points.empty()&&checkpoints_.activate(points.front().id))
-            return place(points.front().x,points.front().y);
-        // No checkpoint: stand on the highest surface at the left of the stage.
-        double top=world_h_,x=0;
-        for(const auto& object:stage_.objects()) {
-            const auto& box=object.visual.bounds;
-            if(!object.enabled||!object.visual.collidable)continue;
-            if(object.kind!=ObjectKind::Static&&object.kind!=ObjectKind::Platform)continue;
-            if(box.y>0&&box.y<top&&box.x<world_w_*.5) {top=box.y; x=box.x;}
-        }
-        if(top>=world_h_)return false;
-        return checkpoints_.add(1,x+4,top-player_height)&&checkpoints_.activate(1)&&
-               place(x+4,top-player_height);
+            return place_at(points.front());
+        if(!find_start(point))return false;
+        return checkpoints_.add(1,point.x,point.y)&&checkpoints_.activate(1)&&place_at(point);
     }
 
     // Advances in fixed 60 Hz steps. Long pauses are capped, not replayed.
@@ -179,6 +172,81 @@ private:
         character_.motion().y=y;
         return character_.attach(physics_,player_id,player_width,player_height);
     }
+    bool place_at(const CheckpointState& point) {
+        double x=point.x,y=point.y;
+        settle(x,y);
+        return place(x,y);
+    }
+    static bool moves(const InteractiveObject& o){return o.kind==ObjectKind::Platform&&o.speed>0;}
+    bool blocks(const InteractiveObject& o)const {
+        if(!o.enabled||!o.visual.collidable)return false;
+        if(o.kind==ObjectKind::Door)return !stage_.door_passable(o.visual.id);
+        return o.kind==ObjectKind::Static||o.kind==ObjectKind::Destructible;
+    }
+    // Room for the player at this spot, and no hazard.
+    bool free_spot(double x,double y)const {
+        const scene2d::Bounds box{x,y,player_width,player_height};
+        for(const auto& o:stage_.objects())
+            if(o.visual.bounds.intersects(box)&&
+               (blocks(o)||(o.enabled&&o.visual.collidable&&o.kind==ObjectKind::Hazard)))return false;
+        return true;
+    }
+    // A start point sunk into ground, or with its feet inside a platform, stands
+    // on top of it. Collision only stops a body that comes from outside, so
+    // without this the player drops through, dies and comes back to the same
+    // spot for ever. Left alone when something solid is in the way above.
+    void settle(double x,double& y)const {
+        const scene2d::Bounds from{x,y,player_width,player_height};
+        const double feet=y+player_height;
+        auto to=from;
+        for(const auto& o:stage_.objects()) {
+            const auto& b=o.visual.bounds;
+            if(!o.enabled||!o.visual.collidable||b.y<=y||!b.intersects(from))continue;
+            if(o.kind==ObjectKind::Static||(o.kind==ObjectKind::Platform&&feet<=b.y+b.height))
+                to.y=(std::min)(to.y,b.y-player_height);
+        }
+        for(const auto& o:stage_.objects())
+            if(blocks(o)&&o.visual.bounds.intersects(to)&&!o.visual.bounds.intersects(from))return;
+        y=to.y;
+    }
+    // For a stage with no start point: the leftmost ground with room for the
+    // player. Ground with more ground underneath is a ceiling or a ledge, and a
+    // narrow piece with a long drop beside it is a wall; neither is a place to
+    // start while there is something lower. A lift is used only as a last resort.
+    bool find_start(CheckpointState& out)const {
+        struct Spot {scene2d::Bounds on;double x;};
+        const double too_high=100; // more than a jump, so there is no way back up
+        for(const bool lifts:{false,true}) {
+            std::vector<Spot> spots;
+            for(const auto& o:stage_.objects()) {
+                const auto& b=o.visual.bounds;
+                if(!o.enabled||!o.visual.collidable||moves(o)!=lifts)continue;
+                if(o.kind!=ObjectKind::Static&&o.kind!=ObjectKind::Platform)continue;
+                // Try along the surface, at most 256 places however wide it is.
+                const double last=b.x+(std::max)(4.0,b.width-player_width);
+                const double stride=(std::max)(player_width*.5,(last-b.x)/256);
+                for(double x=b.x+4;x<=last;x+=stride)
+                    if(free_spot(x,b.y-player_height)){spots.push_back({b,x});break;}
+            }
+            const Spot* best=nullptr;
+            for(const auto& spot:spots) {
+                if(best&&spot.x>=best->x)continue;
+                const auto& b=spot.on;
+                bool passed_over=false;
+                for(const auto& other:spots) {
+                    const auto& low=other.on;
+                    if(low.y<=b.y)continue;
+                    const bool under=low.x<b.x+b.width&&b.x<low.x+low.width;
+                    const bool beside=low.x<=b.x+b.width+player_width&&b.x<=low.x+low.width+player_width;
+                    const bool wall=b.width<=64&&b.height>b.width&&low.y-b.y>too_high;
+                    if(under||(wall&&beside)){passed_over=true;break;}
+                }
+                if(!passed_over)best=&spot;
+            }
+            if(best){out.x=best->x;out.y=best->on.y-player_height;return true;}
+        }
+        return false;
+    }
     bool add(std::uint64_t id,ObjectKind kind,double x,double y,double w,double h) {
         InteractiveObject o;
         o.visual.id=id; o.visual.bounds={x,y,w,h}; o.kind=kind;
@@ -222,8 +290,15 @@ private:
     }
     bool respawn() {
         if(carrier_){physics_.detach_character_from_platform(player_id);carrier_=0;}
+        // Lifts go back to where the stage has them, as at the start: a start
+        // point on a lift has it underneath again, and a lift that only goes one
+        // way has not left for good.
+        for(const auto& saved:loaded_objects_.objects())
+            if(moves(saved)&&!stage_.reset_platform(saved))return false;
         CheckpointState point;
         if(!checkpoints_.active(point)||!checkpoints_.respawn(physics_,health_,player_id))return false;
+        settle(point.x,point.y);
+        if(!physics_.set_character_position(player_id,point.x,point.y))return false;
         character_.motion()=platformer::Motion{};
         character_.motion().x=point.x;
         character_.motion().y=point.y;
