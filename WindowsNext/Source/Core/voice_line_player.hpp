@@ -5,6 +5,8 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <type_traits>
+#include <utility>
 
 namespace mtb::audio {
 // Plays imported character dialogue/voice assets through the shared mixer.
@@ -53,11 +55,18 @@ public:
 
     // Preferred overload: retain immutable PCM ownership for as long as the
     // player is bound, preventing the mixer from reading a destroyed vector.
+    // Constrain a deduced argument so a braced clip cannot also initialize
+    // the owning overload (MSVC C2668). Keep C++17 support for WindowsNext.
+    // Real shared_ptr<const VoiceAudioBuffer>, mutable shared_ptr and nullptr
+    // remain convertible to the owning parameter.
+    template <typename Audio,
+              std::enable_if_t<std::is_convertible_v<Audio&&,
+                  std::shared_ptr<const VoiceAudioBuffer>>, int> = 0>
     bool bind(const sim_make::AssetCatalog& catalog, sim_make::EngineId engine,
-              std::uint64_t asset_id,
-              std::shared_ptr<const VoiceAudioBuffer> audio,
-              float gain = 1.0f)
+              std::uint64_t asset_id, Audio&& audio_in, float gain = 1.0f)
     {
+        std::shared_ptr<const VoiceAudioBuffer> audio =
+            std::forward<Audio>(audio_in);
         if (!valid_catalog_binding(catalog, engine, asset_id, gain) ||
             !audio || !audio->valid()) {
             return false;
