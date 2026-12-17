@@ -1,5 +1,6 @@
 #include "../Source/Core/media_timeline_audio_sync.hpp"
 #include <map>
+#include <limits>
 struct Sink final:mtb::sim_make::MediaAudioSink{
  std::map<std::uint64_t,mtb::sim_make::MediaAudioCommand> playing;
  unsigned starts=0,seeks=0,stops=0;bool fail_start=false,fail_seek=false;
@@ -41,5 +42,13 @@ int main(){
     sink.starts!=previous_starts+1||sink.stops!=previous_stops+1)return 22;
  if(!sync.update(clock,sink)||sink.starts!=previous_starts+1)return 23;
  sync.stop_all(sink);
+ // Invalid source-time arithmetic must fail closed without starting a voice.
+ MediaTimeline overflow_timeline;
+ if(!overflow_timeline.add({90,1,1,MediaClipKind::Audio,0,
+    (std::numeric_limits<std::uint64_t>::max)()-5U,10U,{}},assets))return 30;
+ MediaTimelinePlayback overflow_clock(&overflow_timeline);
+ MediaTimelineAudioSync overflow_sync;Sink overflow_sink;
+ if(!overflow_clock.play()||overflow_sync.update(overflow_clock,overflow_sink)||
+    overflow_sink.starts!=0U||overflow_sync.active_count()!=0U)return 31;
  return 0;
 }

@@ -35,5 +35,37 @@ int main(){
  if(!catalog.remove(3)||catalog.remove(3)||catalog.count(EngineId::TransportTycoon)!=0)return 6;
  if(catalog.add({4,EngineId::Platformer,AssetKind::Audio,"Bad","/root/file.wav","",AssetState::Pending})||
     catalog.add({5,EngineId::Platformer,AssetKind::Audio,"Bad","C:\\file.wav","",AssetState::Pending}))return 7;
+ // Studio Recreate imports must obey the same portable path rules as the catalog.
+ const char* invalid_paths[]={"Assets/folder./hero.fbx","Assets/folder /hero.fbx","Assets/hero.fbx.",
+                              "Assets/hero.fbx ","Assets/NUL.txt","Assets/COM1/hero.fbx"};
+ for(const auto* path:invalid_paths) {
+  if(catalog.add({100,EngineId::Fighting,AssetKind::Character,"Unsafe",path,"",AssetState::Pending}))return 13;
+  if(catalog.rename(1,"Unsafe",path))return 14;
+  if(catalog.find(1)->relative_source!="Assets/Characters/hero.fbx")return 15;
+ }
+ if(!catalog.add({101,EngineId::Fighting,AssetKind::Character,"Unicode","Assets/\xE6\xA8\xA1\xE5\x9E\x8B.fbx","",AssetState::Pending}))return 16;
+ // Atomic batch import validates all records before publishing any.
+ const auto count_before=catalog.records().size();
+ const auto* existing=catalog.find(1);
+ AssetRecord first{102,EngineId::Fighting,AssetKind::Character,"Batch A","Assets/a.fbx","h",AssetState::Imported};
+ AssetRecord second{103,EngineId::Platformer,AssetKind::Character,"Batch B","Assets/b.fbx","h",AssetState::Imported};
+ AssetRecord invalid=second;invalid.relative_source="../escape.fbx";
+ if(catalog.add_batch({first,invalid})||catalog.records().size()!=count_before||
+    catalog.find(102)||catalog.find(1)!=existing)return 17;
+ if(catalog.add_batch({first,first})||catalog.find(102)||catalog.find(1)!=existing)return 18;
+ if(catalog.add_batch({first,character})||catalog.find(102)||catalog.find(1)!=existing)return 19;
+ if(!catalog.add_batch({})||catalog.find(1)!=existing)return 20;
+ if(!catalog.add_batch({first,second})||catalog.records().size()!=count_before+2||
+    !catalog.find(102)||!catalog.find(103)||catalog.records().back().id!=103)return 21;
+ // Capacity limit: a large valid batch fills the existing catalog without
+ // quadratic repeated lookups. Over-limit batch must not change it.
+ AssetCatalog full;
+ std::vector<AssetRecord> many(100000,first);
+ for(std::size_t i=0;i<many.size();++i)many[i].id=static_cast<std::uint64_t>(i)+1;
+ if(!full.add_batch(many)||full.records().size()!=many.size())return 22;
+ first.id=100001;
+ if(full.add_batch({first})||full.find(first.id)||full.records().size()!=many.size())return 23;
+ // A partially overlapping input must not alter the source container.
+ if(full.add_batch(full.records())||full.records().size()!=many.size())return 24;
  return 0;
 }

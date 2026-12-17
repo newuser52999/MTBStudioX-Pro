@@ -25,6 +25,10 @@
 #include "../Core/sim_make_engine_registry.hpp"
 #include "../Core/hybrid_project_session.hpp"
 #include "../Core/hybrid_engine.hpp"
+#include "../Core/media_timeline_viewport.hpp"
+#include "../Core/media_timeline_drag_controller.hpp"
+#include "../Core/media_timeline_edit_history.hpp"
+#include "../Core/media_timeline_waveform.hpp"
 #include "../Core/windows_wasapi_backend.hpp"
 #include "../Core/fighting_animation_config.hpp"
 #include "../Core/fighting_roster_config.hpp"
@@ -54,6 +58,16 @@ static mtb::NpuStatus npu_status=mtb::NpuStatus::Unknown;
 #include "../Core/image_budget.hpp"
 #include "../Core/processing_stats.hpp"
 #include "../Core/lsr_graphics_diagnostics.hpp"
+#include "../Core/speech_generation_service.hpp"
+#include "../Core/kokoro_async_synthesis_job.hpp"
+#include "../Core/generated_audio_asset_commit.hpp"
+#include <mmsystem.h>
+#pragma comment(lib, "winmm.lib")
+#include <commctrl.h>
+#include <memory>
+static std::shared_ptr<mtb::audio::kokoro::KokoroWorkerProcess> kokoro_worker;
+static mtb::audio::kokoro::KokoroAsyncSynthesisJob kokoro_async_job;
+static std::vector<std::uint8_t> kokoro_last_wav;
 static mtb::ProcessingStats processing_stats;
 #include <commdlg.h>
 #include <cwchar>
@@ -719,6 +733,177 @@ struct AppMediaSource final:mtb::app::WindowsTimelineMediaSource {
 };
 static AppMediaSource app_media_source;
 static mtb::app::TimelineViewport timeline_viewport(&app_media_source);
+static void refresh_timeline(HWND w);
+static HWND timeline_canvas=nullptr;
+static mtb::sim_make::MediaTimelineViewport clone_timeline_viewport;
+static double clone_timeline_zoom=100.0;
+static std::uint64_t clone_timeline_scroll_ms=0U;
+static mtb::sim_make::MediaTimelineDragController clone_timeline_drag;
+static mtb::sim_make::MediaTimelineEditHistory clone_timeline_history;
+static std::unordered_map<std::uint64_t,std::vector<mtb::audio::TimelineWaveformBucket>> clone_timeline_waveforms;
+static std::unordered_map<std::uint64_t,std::vector<mtb::RgbaImage>> clone_timeline_video_thumbnails;
+static bool load_clone_video_thumbnails(const mtb::sim_make::MediaTimelineClip& clip,std::vector<mtb::RgbaImage>& output){
+ if(clip.kind!=mtb::sim_make::MediaClipKind::Video||!clip.asset_id||active_project_file.empty())return false;
+ const auto path=app_media_source.video_path(clip.asset_id);if(path.empty())return false;
+ const auto com=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
+ if(FAILED(com)&&com!=RPC_E_CHANGED_MODE)return false;
+ if(FAILED(MFStartup(MF_VERSION))){if(SUCCEEDED(com))CoUninitialize();return false;}
+ bool ok=false;
+ {
+  mtb::media::WindowsVideoReader reader;
+  std::vector<mtb::RgbaImage> frames;
+  if(reader.open(path)){
+   for(unsigned i=0;i<3;++i){
+    const auto offset=clip.duration_ms?clip.duration_ms*i/3U:0U;
+    if(clip.source_in_ms>(std::numeric_limits<std::uint64_t>::max)()-offset)break;
+    const auto timestamp=clip.source_in_ms+offset;
+    if(!reader.seek(timestamp))break;
+    mtb::RgbaImage frame,thumb;
+    if(!reader.frame_at(timestamp,frame))break;
+    make_thumb(frame,thumb);if(thumb.pixels.empty())break;
+    frames.push_back(std::move(thumb));
+   }
+  }
+  if(!frames.empty()){output=std::move(frames);ok=true;}
+ }
+ MFShutdown();if(SUCCEEDED(com))CoUninitialize();return ok;
+}
+
+static std::vector<mtb::sim_make::MediaTimelineClip> clone_timeline_drag_before;
+static LRESULT CALLBACK timeline_canvas_proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
+ if(m==WM_PAINT){
+  PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);RECT rc{};GetClientRect(w,&rc);
+  FillRect(dc,&rc,GetSysColorBrush(COLOR_WINDOW));
+  const auto& clips=hybrid_project_session.media_timeline().clips();
+  clone_timeline_viewport.configure(double((std::max)(1L,rc.right)),clone_timeline_zoom,clone_timeline_scroll_ms);
+  HPEN grid=CreatePen(PS_SOLID,1,RGB(225,228,232));HGDIOBJ old=SelectObject(dc,grid);
+  for(int x=0;x<rc.right;x+=100){MoveToEx(dc,x,18,nullptr);LineTo(dc,x,rc.bottom);const auto time=clone_timeline_viewport.pixel_to_time(double(x));wchar_t label[32]{};if(time)wsprintfW(label,L"%llu s",static_cast<unsigned long long>(*time/1000U));TextOutW(dc,x+2,2,label,lstrlenW(label));}
+  SelectObject(dc,old);DeleteObject(grid);
+  const auto list=GetDlgItem(GetParent(w),282);const auto index=list?SendMessageW(list,LB_GETCURSEL,0,0):LB_ERR;
+  const auto selected=index==LB_ERR?0ULL:static_cast<std::uint64_t>(SendMessageW(list,LB_GETITEMDATA,static_cast<WPARAM>(index),0));
+  for(const auto& clip:clips){
+   const auto rect=clone_timeline_viewport.clip_rect(clip);if(!rect)continue;
+   const int lane=clip.kind==mtb::sim_make::MediaClipKind::Audio?0:clip.kind==mtb::sim_make::MediaClipKind::Video?1:2;
+   RECT box{static_cast<LONG>(rect->left),22+lane*34,static_cast<LONG>((std::max)(rect->left+4.0,rect->right)),50+lane*34};
+   if(box.right<0||box.left>rc.right)continue;
+   const COLORREF color=selected==clip.id?RGB(45,105,190):lane==0?RGB(70,145,105):lane==1?RGB(70,125,180):RGB(155,120,65);
+   HBRUSH brush=CreateSolidBrush(color);FillRect(dc,&box,brush);DeleteObject(brush);
+   if(clip.kind==mtb::sim_make::MediaClipKind::Video&&clip.asset_id){
+    auto thumbs=clone_timeline_video_thumbnails.find(clip.id);
+    if(thumbs==clone_timeline_video_thumbnails.end()){
+     std::vector<mtb::RgbaImage> frames;
+     if(load_clone_video_thumbnails(clip,frames))thumbs=clone_timeline_video_thumbnails.emplace(clip.id,std::move(frames)).first;
+    }
+    if(thumbs!=clone_timeline_video_thumbnails.end()&&!thumbs->second.empty()){
+     const int width=(std::max)(1,box.right-box.left);
+     for(std::size_t i=0;i<thumbs->second.size();++i){
+      RECT thumb_box{box.left+static_cast<LONG>(i*static_cast<std::size_t>(width)/thumbs->second.size()),box.top,
+       box.left+static_cast<LONG>((i+1U)*static_cast<std::size_t>(width)/thumbs->second.size()),box.bottom};
+      if(thumb_box.right>thumb_box.left)paint_image(dc,thumb_box,thumbs->second[i]);
+     }
+     HPEN border=CreatePen(PS_SOLID,1,RGB(220,235,250));HGDIOBJ previous=SelectObject(dc,border);
+     MoveToEx(dc,box.left,box.top,nullptr);LineTo(dc,box.right,box.top);LineTo(dc,box.right,box.bottom);LineTo(dc,box.left,box.bottom);LineTo(dc,box.left,box.top);
+     SelectObject(dc,previous);DeleteObject(border);
+    }
+   }
+   if(clip.kind==mtb::sim_make::MediaClipKind::Audio&&clip.asset_id){
+    auto cached=clone_timeline_waveforms.find(clip.id);
+    if(cached==clone_timeline_waveforms.end()){
+     mtb::audio::DecodedWav decoded;
+     if(load_timeline_clip(clip.asset_id,decoded)){
+      const auto channels=decoded.format.channels;
+      if(channels==1U||channels==2U){
+       mtb::audio::AudioClipView source{decoded.samples.data(),decoded.samples.size()/channels,decoded.format.sample_rate,channels};
+       std::vector<mtb::audio::TimelineWaveformBucket> peaks;
+       const auto width=static_cast<std::size_t>((std::max)(1L,box.right-box.left));
+       if(mtb::audio::MediaTimelineWaveform::generate(clip,source,(std::min)(width,2048U),peaks))
+        cached=clone_timeline_waveforms.emplace(clip.id,std::move(peaks)).first;
+      }
+     }
+    }
+    if(cached!=clone_timeline_waveforms.end()&&!cached->second.empty()){
+     HPEN wave=CreatePen(PS_SOLID,1,RGB(225,245,230));HGDIOBJ previous=SelectObject(dc,wave);
+     const double mid=(box.top+box.bottom)/2.0,scale=(box.bottom-box.top)*0.44;
+     for(std::size_t i=0;i<cached->second.size();++i){
+      const auto& peak=cached->second[i];
+      const int x=box.left+static_cast<int>((static_cast<std::uint64_t>(i)*static_cast<std::uint64_t>(box.right-box.left))/cached->second.size());
+      if(x<box.left||x>box.right)continue;
+      MoveToEx(dc,x,static_cast<int>(mid-peak.peak.maximum*scale),nullptr);
+      LineTo(dc,x,static_cast<int>(mid-peak.peak.minimum*scale));
+     }
+     SelectObject(dc,previous);DeleteObject(wave);
+    }
+   }
+   SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(255,255,255));
+   const auto label=std::to_wstring(clip.id);DrawTextW(dc,label.c_str(),static_cast<int>(label.size()),&box,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+  }
+  const auto playhead=clone_timeline_viewport.time_to_pixel(hybrid_project_session.media_playback().position_ms());
+  if(playhead&&*playhead>=0.0&&*playhead<rc.right){HPEN marker=CreatePen(PS_SOLID,2,RGB(210,55,55));HGDIOBJ previous=SelectObject(dc,marker);MoveToEx(dc,static_cast<int>(*playhead),18,nullptr);LineTo(dc,static_cast<int>(*playhead),rc.bottom);SelectObject(dc,previous);DeleteObject(marker);}
+  EndPaint(w,&ps);return 0;
+ }
+ if(m==WM_MOUSEWHEEL&&(GET_KEYSTATE_WPARAM(a)&(MK_CONTROL|MK_SHIFT))){
+  RECT rc{};GetClientRect(w,&rc);
+  clone_timeline_viewport.configure(double((std::max)(1L,rc.right)),clone_timeline_zoom,clone_timeline_scroll_ms);
+  const int delta=GET_WHEEL_DELTA_WPARAM(a);
+  if(GET_KEYSTATE_WPARAM(a)&MK_CONTROL){
+   POINT cursor{GET_X_LPARAM(b),GET_Y_LPARAM(b)};ScreenToClient(w,&cursor);
+   const double x=static_cast<double>(cursor.x);
+   const auto anchor_time=clone_timeline_viewport.pixel_to_time((std::max)(0.0,(std::min)(double(rc.right),x)));
+   clone_timeline_zoom=(std::max)(1.0,(std::min)(10000.0,clone_timeline_zoom*(delta>0?1.2:1.0/1.2)));
+   clone_timeline_viewport.set_zoom(clone_timeline_zoom);
+   if(anchor_time){const long double offset=static_cast<long double>((std::max)(0.0,(std::min)(double(rc.right),x)))*1000.0L/clone_timeline_zoom;
+    const auto shift=static_cast<std::uint64_t>(offset);
+    clone_timeline_scroll_ms=*anchor_time>shift?*anchor_time-shift:0U;clone_timeline_viewport.scroll_to(clone_timeline_scroll_ms);}
+  }else{
+   const std::uint64_t step=static_cast<std::uint64_t>(10000.0*100.0/clone_timeline_zoom);
+   if(delta>0)clone_timeline_scroll_ms=clone_timeline_scroll_ms>step?clone_timeline_scroll_ms-step:0U;
+   else if(step<=(std::numeric_limits<std::uint64_t>::max)()-clone_timeline_scroll_ms)clone_timeline_scroll_ms+=step;
+   clone_timeline_viewport.scroll_to(clone_timeline_scroll_ms);
+  }
+  InvalidateRect(w,nullptr,FALSE);return 0;
+ }
+ if(m==WM_LBUTTONDOWN){
+  const int x=GET_X_LPARAM(b);const int y=GET_Y_LPARAM(b);const int lane=(y>=22&&y<50)?0:(y>=56&&y<84)?1:(y>=90&&y<118)?2:-1;
+  clone_timeline_drag.cancel();
+  if(lane>=0){
+   const auto& clips=hybrid_project_session.media_timeline().clips();
+   for(const auto& clip:clips){
+    const int target=clip.kind==mtb::sim_make::MediaClipKind::Audio?0:clip.kind==mtb::sim_make::MediaClipKind::Video?1:2;
+    if(target!=lane)continue;
+    const auto hit=clone_timeline_viewport.hit_test(clip,double(x),6.0);
+    if(hit.part==mtb::sim_make::TimelineHitPart::None)continue;
+    const auto list=GetDlgItem(GetParent(w),282);
+    if(list){const auto count=SendMessageW(list,LB_GETCOUNT,0,0);for(LRESULT i=0;i<count;++i)if(static_cast<std::uint64_t>(SendMessageW(list,LB_GETITEMDATA,static_cast<WPARAM>(i),0))==clip.id){SendMessageW(list,LB_SETCURSEL,static_cast<WPARAM>(i),0);break;}}
+    RECT rc{};GetClientRect(w,&rc);clone_timeline_viewport.configure(double((std::max)(1L,rc.right)),clone_timeline_zoom,clone_timeline_scroll_ms);
+    if(clone_timeline_drag.begin(clone_timeline_viewport,clip,double(x),100U)){clone_timeline_drag_before=hybrid_project_session.media_timeline().clips();SetCapture(w);SetFocus(w);}
+    InvalidateRect(w,nullptr,FALSE);break;
+   }
+  }
+  return 0;
+ }
+ if(m==WM_MOUSEMOVE&&GetCapture()==w&&clone_timeline_drag.active()){
+  RECT rc{};GetClientRect(w,&rc);clone_timeline_viewport.configure(double((std::max)(1L,rc.right)),clone_timeline_zoom,clone_timeline_scroll_ms);
+  if(clone_timeline_drag.update(clone_timeline_viewport,double(GET_X_LPARAM(b)),hybrid_project_session.media_timeline(),hybrid_project_session.assets())){
+   refresh_timeline(GetParent(w));InvalidateRect(w,nullptr,FALSE);
+  }
+  return 0;
+ }
+ if(m==WM_LBUTTONUP&&GetCapture()==w){
+  clone_timeline_drag.cancel();
+  clone_timeline_history.record(clone_timeline_drag_before,hybrid_project_session.media_timeline().clips());
+  clone_timeline_drag_before.clear();clone_timeline_waveforms.clear();clone_timeline_video_thumbnails.clear();ReleaseCapture();refresh_timeline(GetParent(w));InvalidateRect(w,nullptr,FALSE);return 0;
+ }
+ if(m==WM_KEYDOWN&&(a=='Z'||a=='Y')&&(GetKeyState(VK_CONTROL)&0x8000)){
+  const bool changed=a=='Z'?clone_timeline_history.undo(hybrid_project_session.media_timeline(),hybrid_project_session.assets()):clone_timeline_history.redo(hybrid_project_session.media_timeline(),hybrid_project_session.assets());
+  if(changed){clone_timeline_waveforms.clear();clone_timeline_video_thumbnails.clear();refresh_timeline(GetParent(w));InvalidateRect(w,nullptr,FALSE);}return 0;
+ }
+ if(m==WM_CAPTURECHANGED){
+  if(clone_timeline_drag.active())clone_timeline_history.record(clone_timeline_drag_before,hybrid_project_session.media_timeline().clips());
+  clone_timeline_drag_before.clear();clone_timeline_waveforms.clear();clone_timeline_video_thumbnails.clear();clone_timeline_drag.cancel();return 0;
+ }
+ return DefWindowProcW(w,m,a,b);
+}
+static LRESULT CALLBACK timeline_canvas_proc(HWND w,UINT m,WPARAM a,LPARAM b){return timeline_canvas_proc_impl(w,m,a,b);}
 static void update_timeline_media(){
  static bool audio_reported=false,picture_reported=false;
  auto& session=hybrid_project_session;
@@ -907,6 +1092,7 @@ static void refresh_timeline(HWND w){
  }
  SendMessageW(list,WM_SETREDRAW,TRUE,0);
  InvalidateRect(list,nullptr,TRUE);
+ if(timeline_canvas)InvalidateRect(timeline_canvas,nullptr,FALSE);
 }
 
 static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
@@ -916,6 +1102,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_MOUSEWHEEL){int delta=GET_WHEEL_DELTA_WPARAM(a);for(int i=0;i<std::abs(delta)/WHEEL_DELTA;++i)SendMessageW(w,WM_VSCROLL,delta>0?SB_LINEUP:SB_LINEDOWN,0);return 0;}
 
  if(m==WM_CREATE){
+ timeline_canvas=CreateWindowW(L"MTBTimelineCanvas",L"",WS_CHILD|WS_VISIBLE|WS_BORDER,20,2712,540,132,w,reinterpret_cast<HMENU>(296),GetModuleHandleW(nullptr),nullptr);
  CreateWindowW(L"STATIC",L"Timeline preview (video, audio and subtitles)",WS_CHILD|WS_VISIBLE,20,2340,390,22,w,nullptr,nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Import MP4",WS_CHILD|WS_VISIBLE|WS_TABSTOP,420,2338,140,25,w,reinterpret_cast<HMENU>(259),nullptr,nullptr);
  const auto timeline_button=[w](int id,const wchar_t* label,int x,int width){
@@ -926,6 +1113,12 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  timeline_button(252,L"Stop",190,80);
  CreateWindowW(L"EDIT",L"0",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,290,2370,130,26,w,reinterpret_cast<HMENU>(253),nullptr,nullptr);
  timeline_button(254,L"Seek (ms)",430,130);
+ CreateWindowW(L"BUTTON",L"Zoom -",WS_CHILD|WS_VISIBLE|WS_TABSTOP,20,2680,78,26,w,reinterpret_cast<HMENU>(260),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Zoom +",WS_CHILD|WS_VISIBLE|WS_TABSTOP,103,2680,78,26,w,reinterpret_cast<HMENU>(261),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Scroll <",WS_CHILD|WS_VISIBLE|WS_TABSTOP,186,2680,88,26,w,reinterpret_cast<HMENU>(262),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Scroll >",WS_CHILD|WS_VISIBLE|WS_TABSTOP,279,2680,88,26,w,reinterpret_cast<HMENU>(263),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Undo",WS_CHILD|WS_VISIBLE|WS_TABSTOP,372,2680,78,26,w,reinterpret_cast<HMENU>(264),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Redo",WS_CHILD|WS_VISIBLE|WS_TABSTOP,455,2680,78,26,w,reinterpret_cast<HMENU>(265),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,2405,540,22,w,reinterpret_cast<HMENU>(255),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,2430,540,65,w,reinterpret_cast<HMENU>(256),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Add selected asset to timeline",WS_CHILD|WS_VISIBLE,20,2500,270,24,w,reinterpret_cast<HMENU>(257),nullptr,nullptr);
@@ -976,6 +1169,35 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"v",WS_CHILD|WS_VISIBLE,434,3184,26,24,w,reinterpret_cast<HMENU>(300),nullptr,nullptr);
  CreateWindowW(L"EDIT",L"16",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,465,3184,40,24,w,reinterpret_cast<HMENU>(301),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Snap",WS_CHILD|WS_VISIBLE,508,3184,52,24,w,reinterpret_cast<HMENU>(302),nullptr,nullptr);
+ // Voice Generator workspace. Generation remains safely unavailable until a local
+ // provider is configured; these controls are the real editable request surface.
+ CreateWindowW(L"STATIC",L"Voice Generator — local speech synthesis",WS_CHILD|WS_VISIBLE,20,3220,540,22,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Text",WS_CHILD|WS_VISIBLE,20,3248,55,22,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_MULTILINE|ES_AUTOVSCROLL|WS_VSCROLL,20,3272,540,92,w,reinterpret_cast<HMENU>(510),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Language",WS_CHILD|WS_VISIBLE,20,3372,75,22,w,nullptr,nullptr,nullptr);
+ HWND voice_language=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|CBS_DROPDOWNLIST,100,3368,130,180,w,reinterpret_cast<HMENU>(511),nullptr,nullptr);
+ for(const wchar_t* item:{L"English (US)",L"English (UK)",L"English (Australia)"})SendMessageW(voice_language,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(item));
+ SendMessageW(voice_language,CB_SETCURSEL,0,0);
+ CreateWindowW(L"STATIC",L"Voice",WS_CHILD|WS_VISIBLE,245,3372,45,22,w,nullptr,nullptr,nullptr);
+ HWND voice_choice=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|CBS_DROPDOWNLIST,295,3368,150,180,w,reinterpret_cast<HMENU>(512),nullptr,nullptr);
+ for(const wchar_t* item:{L"af_heart",L"af_bella",L"am_adam",L"bf_emma",L"bm_george"})SendMessageW(voice_choice,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(item));
+ SendMessageW(voice_choice,CB_SETCURSEL,0,0);
+ CreateWindowW(L"STATIC",L"Speed",WS_CHILD|WS_VISIBLE,20,3405,50,22,w,nullptr,nullptr,nullptr);
+ HWND voice_speed=CreateWindowW(TRACKBAR_CLASSW,L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|TBS_AUTOTICKS,75,3398,220,32,w,reinterpret_cast<HMENU>(513),nullptr,nullptr);
+ SendMessageW(voice_speed,TBM_SETRANGE,TRUE,MAKELONG(50,200));SendMessageW(voice_speed,TBM_SETPOS,TRUE,100);
+ CreateWindowW(L"BUTTON",L"Generate speech",WS_CHILD|WS_VISIBLE|WS_TABSTOP|WS_DISABLED,310,3400,145,28,w,reinterpret_cast<HMENU>(514),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Local Kokoro provider is not yet configured. Generation is disabled; no online fallback is used.",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,3440,540,38,w,reinterpret_cast<HMENU>(515),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Preview WAV",WS_CHILD|WS_VISIBLE|WS_TABSTOP|WS_DISABLED,20,3482,110,26,w,reinterpret_cast<HMENU>(516),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Stop preview",WS_CHILD|WS_VISIBLE|WS_TABSTOP,140,3482,105,26,w,reinterpret_cast<HMENU>(518),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Save to project",WS_CHILD|WS_VISIBLE|WS_TABSTOP|WS_DISABLED,255,3482,125,26,w,reinterpret_cast<HMENU>(517),nullptr,nullptr);
+ wchar_t python_path[32768]{},worker_path[32768]{};
+ const DWORD python_len=GetEnvironmentVariableW(L"MTBSTUDIOX_PYTHON",python_path,32768);
+ const DWORD worker_len=GetEnvironmentVariableW(L"MTBSTUDIOX_KOKORO_WORKER",worker_path,32768);
+ if(python_len>0&&python_len<32768&&worker_len>0&&worker_len<32768){
+  kokoro_worker=std::make_shared<mtb::audio::kokoro::KokoroWorkerProcess>(python_path,worker_path);
+  EnableWindow(GetDlgItem(w,514),TRUE);
+  SetDlgItemTextW(w,515,L"Local worker configured. Generate runs in the background; output preview/save integration is next.");
+ }
  refresh_object_detail_label(w);
  CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|WS_HSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,2965,540,100,w,reinterpret_cast<HMENU>(269),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Shared project asset browser",WS_CHILD|WS_VISIBLE,20,1880,550,22,w,nullptr,nullptr,nullptr);
@@ -1218,6 +1440,51 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Import image",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,280,815,150,28,w,reinterpret_cast<HMENU>(105),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Test selected upscaler",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,20,815,240,28,w,reinterpret_cast<HMENU>(104),nullptr,nullptr);
  return 0;}
+ if(m==WM_COMMAND&&LOWORD(a)==516&&HIWORD(a)==BN_CLICKED){
+  if(kokoro_last_wav.empty()){SetDlgItemTextW(w,515,L"No generated WAV is available.");return 0;}
+  if(!PlaySoundW(reinterpret_cast<LPCWSTR>(kokoro_last_wav.data()),nullptr,SND_MEMORY|SND_ASYNC|SND_NODEFAULT))
+   SetDlgItemTextW(w,515,L"WAV preview could not start.");
+  else SetDlgItemTextW(w,515,L"Playing generated WAV preview.");
+  return 0;
+ }
+ if(m==WM_COMMAND&&LOWORD(a)==518&&HIWORD(a)==BN_CLICKED){
+  PlaySoundW(nullptr,nullptr,0);SetDlgItemTextW(w,515,L"Audio preview stopped.");return 0;
+ }
+ if(m==WM_COMMAND&&LOWORD(a)==517&&HIWORD(a)==BN_CLICKED){
+  if(kokoro_last_wav.empty()){SetDlgItemTextW(w,515,L"Generate speech before saving.");return 0;}
+  if(active_project_file.empty()||!hybrid_project_session.open()){
+   SetDlgItemTextW(w,515,L"Save or open a project before saving generated audio.");return 0;
+  }
+  const auto saved=mtb::audio::GeneratedAudioAssetCommit::commit(
+    hybrid_project_session,active_project_file.parent_path(),"Generated voice",kokoro_last_wav);
+  if(!saved){SetDlgItemTextW(w,515,L"Generated audio could not be added to the project AssetCatalog.");return 0;}
+  if(!save_open_project(w)){
+   SetDlgItemTextW(w,515,L"Audio asset was added, but project persistence failed. Retry Save Project.");return 0;
+  }
+  SetDlgItemTextW(w,515,saved.reused_existing?L"Existing identical audio reused and project saved.":L"Generated WAV saved to project Assets/Audio and project saved.");
+  SendMessageW(w,WM_COMMAND,MAKEWPARAM(231,BN_CLICKED),0);return 0;
+ }
+ if(m==WM_COMMAND&&LOWORD(a)==514&&HIWORD(a)==BN_CLICKED){
+  if(!kokoro_worker){SetDlgItemTextW(w,515,L"Set MTBSTUDIOX_PYTHON and MTBSTUDIOX_KOKORO_WORKER to local file paths.");return 0;}
+  wchar_t text[100001]{};const int chars=GetDlgItemTextW(w,510,text,100001);
+  if(chars<=0||chars>100000){SetDlgItemTextW(w,515,L"Enter text (1–100000 characters).");return 0;}
+  const int bytes=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,text,chars,nullptr,0,nullptr,nullptr);
+  if(bytes<=0){SetDlgItemTextW(w,515,L"Text contains invalid Unicode.");return 0;}
+  mtb::audio::kokoro::KokoroSynthesisRequest request;
+  request.text.resize(static_cast<std::size_t>(bytes));
+  if(WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,text,chars,request.text.data(),bytes,nullptr,nullptr)!=bytes){SetDlgItemTextW(w,515,L"Text conversion failed.");return 0;}
+  const int lang=static_cast<int>(SendMessageW(GetDlgItem(w,511),CB_GETCURSEL,0,0));
+  request.language=lang==1?"b":lang==2?"a":"a";
+  const int voice=static_cast<int>(SendMessageW(GetDlgItem(w,512),CB_GETCURSEL,0,0));
+  const char* voices[]={"af_heart","af_bella","am_adam","bf_emma","bm_george"};
+  if(voice<0||voice>=5){SetDlgItemTextW(w,515,L"Select a voice.");return 0;}
+  request.voice=voices[voice];
+  request.speed=static_cast<float>(SendMessageW(GetDlgItem(w,513),TBM_GETPOS,0,0))/100.0F;
+  request.relative_output_path="Audio/generated.wav";
+  if(!kokoro_async_job.start(kokoro_worker,std::move(request))){SetDlgItemTextW(w,515,L"A speech job is already running or the request is invalid.");return 0;}
+  EnableWindow(GetDlgItem(w,514),FALSE);SetDlgItemTextW(w,515,L"Generating speech locally...");
+  SetTimer(w,514,200,nullptr);return 0;
+ }
  if(m==WM_COMMAND&&LOWORD(a)==239&&HIWORD(a)==BN_CLICKED){
   const auto list=GetDlgItem(w,232);const auto index=SendMessageW(list,LB_GETCURSEL,0,0);
   if(index==LB_ERR){SetDlgItemTextW(w,235,L"Select an asset first.");return 0;}
@@ -2161,6 +2428,21 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(ok)result+=L" | elapsed ms: "+std::to_wstring(ms);
  MessageBoxW(w,result.c_str(),L"MTB LSR diagnostic",MB_OK|(ok?MB_ICONINFORMATION:MB_ICONWARNING));return 0;
  }
+ if(m==WM_TIMER&&a==514){
+  const auto state=kokoro_async_job.poll();
+  if(state==mtb::audio::kokoro::AsyncSynthesisState::Running)return 0;
+  KillTimer(w,514);EnableWindow(GetDlgItem(w,514),TRUE);
+  auto result=kokoro_async_job.take_result();
+  if(result){
+   PlaySoundW(nullptr,nullptr,0);kokoro_last_wav=std::move(result.wav_bytes);
+   EnableWindow(GetDlgItem(w,516),TRUE);EnableWindow(GetDlgItem(w,517),TRUE);
+   SetDlgItemTextW(w,515,L"Speech generated. Preview it or save it to the active project.");
+  }else{
+   EnableWindow(GetDlgItem(w,516),FALSE);EnableWindow(GetDlgItem(w,517),FALSE);
+   SetDlgItemTextW(w,515,L"Local speech generation failed. Check worker.log and local Kokoro installation.");
+  }
+  return 0;
+ }
  if(m==WM_TIMER&&a==2){
  std::optional<ResizeResult> result;
  if(!resize_job.poll(result))return 0;
@@ -2185,6 +2467,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  MessageBoxW(w,report.c_str(),L"MTB LSR",MB_OK);
  return 0;
  }
+ if(m==WM_CLOSE){PlaySoundW(nullptr,nullptr,0);}
  if(m==WM_CLOSE&&resizing){MessageBoxW(w,L"Please wait for processing to finish.",L"MTB LSR",MB_OK);return 0;}
  if(m==WM_CLOSE&&recovered_unsaved){
   const auto choice=MessageBoxW(w,L"Save the recovered project before closing? Choosing No discards any unsaved changes.",
@@ -2282,6 +2565,27 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   refresh_timeline(w);
   update_timeline_media();
   return 0;
+ }
+ if(m==WM_COMMAND&&HIWORD(a)==BN_CLICKED&&(LOWORD(a)==264||LOWORD(a)==265)){
+  const bool changed=LOWORD(a)==264?clone_timeline_history.undo(hybrid_project_session.media_timeline(),hybrid_project_session.assets()):clone_timeline_history.redo(hybrid_project_session.media_timeline(),hybrid_project_session.assets());
+  if(changed){clone_timeline_waveforms.clear();clone_timeline_video_thumbnails.clear();refresh_timeline(w);update_timeline_media();InvalidateRect(timeline_canvas,nullptr,FALSE);}
+  SetDlgItemTextW(w,255,changed?(LOWORD(a)==264?L"Timeline edit undone. Save the project to keep it.":L"Timeline edit redone. Save the project to keep it."):L"No timeline edit available in that history direction.");
+  return 0;
+ }
+ if(m==WM_COMMAND&&HIWORD(a)==BN_CLICKED&&LOWORD(a)>=260&&LOWORD(a)<=263){
+  RECT rc{};if(timeline_canvas)GetClientRect(timeline_canvas,&rc);
+  clone_timeline_viewport.configure(double((std::max)(1L,rc.right)),clone_timeline_zoom,clone_timeline_scroll_ms);
+  if(LOWORD(a)==260||LOWORD(a)==261){
+   const double next=clone_timeline_zoom*(LOWORD(a)==261?1.25:0.8);
+   clone_timeline_zoom=(std::max)(1.0,(std::min)(10000.0,next));
+   clone_timeline_viewport.set_zoom(clone_timeline_zoom);
+  }else{
+   const std::uint64_t step=static_cast<std::uint64_t>(10000.0*100.0/clone_timeline_zoom);
+   if(LOWORD(a)==262)clone_timeline_scroll_ms=clone_timeline_scroll_ms>step?clone_timeline_scroll_ms-step:0U;
+   else if(step<=(std::numeric_limits<std::uint64_t>::max)()-clone_timeline_scroll_ms)clone_timeline_scroll_ms+=step;
+   clone_timeline_viewport.scroll_to(clone_timeline_scroll_ms);
+  }
+  InvalidateRect(timeline_canvas,nullptr,FALSE);return 0;
  }
  if(m==WM_COMMAND&&HIWORD(a)==BN_CLICKED&&LOWORD(a)>=277&&LOWORD(a)<=279){
   start_long_audio(w,LOWORD(a)==277?mtb::app::LongAudioMode::ImportMp4WithAudio:
@@ -2789,6 +3093,7 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR,int show){
  if(!RegisterClassW(&c))return 1;
  WNDCLASSW graph{};graph.hInstance=h;graph.lpfnWndProc=graph_proc;graph.lpszClassName=L"MTBFrameGraph";if(!RegisterClassW(&graph))return 1;
  WNDCLASSW preview{};preview.hInstance=h;preview.lpfnWndProc=image_preview_proc;preview.lpszClassName=L"MTBImagePreview";if(!RegisterClassW(&preview))return 1;
+ WNDCLASSW timeline{};timeline.hInstance=h;timeline.lpfnWndProc=timeline_canvas_proc;timeline.lpszClassName=L"MTBTimelineCanvas";timeline.hCursor=LoadCursorW(nullptr,IDC_HAND);timeline.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_WINDOW+1);if(!RegisterClassW(&timeline))return 1;
  HWND w=CreateWindowW(c.lpszClassName,L"MTBStudioX Pro - Configuration Prototype",(WS_OVERLAPPEDWINDOW | WS_VSCROLL),CW_USEDEFAULT,CW_USEDEFAULT,660,1020,nullptr,nullptr,h,nullptr);
  if(!w){if(SUCCEEDED(com_init))CoUninitialize();return 2;}ShowWindow(w,show);MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){
   if(msg.message==WM_KEYDOWN&&(GetKeyState(VK_CONTROL)&0x8000)&&(msg.hwnd==w||IsChild(w,msg.hwnd))){

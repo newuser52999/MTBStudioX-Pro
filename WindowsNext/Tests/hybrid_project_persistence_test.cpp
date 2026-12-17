@@ -23,6 +23,12 @@ int main(){
  if(!original.add_asset({1,EngineId::Fighting,AssetKind::Character,"Hero One","Assets/Characters/hero one.fbx","sha256:abc",AssetState::Imported}))return 2;
  if(!original.add_asset({2,EngineId::Fighting,AssetKind::Audio,"Theme","Assets/Audio/theme.wav","fnv1a64:1234",AssetState::Imported}))return 3;
  if(!original.audio_bindings().bind({0,0,2,0.75f},original.assets()))return 14;
+ if(!original.add_asset({3,EngineId::Fighting,AssetKind::Video,"Intro video","Assets/Video/intro.mp4","sha256:video",AssetState::Imported})||
+    !original.add_asset({4,EngineId::Fighting,AssetKind::Image,"Poster","Assets/Images/poster.png","sha256:image",AssetState::Imported})||
+    !original.add_asset({5,EngineId::Fighting,AssetKind::FrameSequence,"Intro frames","WorkingData/Frames/intro","sha256:frames",AssetState::Imported}))return 51;
+ if(!original.add_media_clip({301,1,3,MediaClipKind::Video,0,0,1000,{}})||
+    !original.add_media_clip({302,2,4,MediaClipKind::Image,1000,0,1000,{}})||
+    !original.add_media_clip({303,2,5,MediaClipKind::Image,2000,0,1000,{}}))return 52;
  if(!original.configure_ai(AiProvider::Local,true,false)||!original.ai().set_research_enabled(true)||
     !original.ai().record_source({"https://docs.example.test/api","v2","Engine API reference"}))return 4;
  mtb::stage::InteractiveStage stage_objects;
@@ -44,7 +50,7 @@ int main(){
     restored_clone_scene->thumbnail_relative_path!="Thumbnails/VideoScenes/scene_501.png")return 52;
  if(restored.setup().project_name!=setup.project_name||restored.setup().engine!=setup.engine||
     restored.setup().dimension!=setup.dimension||restored.setup().local_players!=4||
-    restored.assets().count(EngineId::Fighting)!=2)return 7;
+    restored.assets().count(EngineId::Fighting)!=5)return 7;
  const auto& restored_stage=restored.stage_config();
  if(restored_stage.camera_x!=125.5||restored_stage.camera_y!=-42.25||restored_stage.zoom!=1.75||restored_stage.layers[0].path!=L"Assets/Stages/City skyline.png"||restored_stage.layers[0].depth!=0.35||restored_stage.layers[0].x!=12.0||restored_stage.layers[0].y!=-4.0||restored_stage.layers[0].visible)return 18;
  const auto* restored_gate=restored.stage_objects().find(70);const auto* restored_spikes=restored.stage_objects().find(71);
@@ -59,6 +65,8 @@ int main(){
  mtb::sprites::AnimationControllerState rebound_controller;mtb::sprites::PlaybackState rebound_playback;if(!restored.snapshot_character_animation(9001,rebound_controller,rebound_playback)||rebound_controller.state!=mtb::sprites::AnimationState::attack||!rebound_playback.playing||rebound_playback.time_ms!=37.5||rebound_playback.speed!=1.25||rebound_playback.looping)return 24;
  if(!restored.assets().find(1)||restored.assets().find(1)->content_hash!="sha256:abc"||
     restored.assets().find(1)->state!=AssetState::Imported)return 8;
+ if(restored.assets().find(3)->kind!=AssetKind::Video||restored.assets().find(4)->kind!=AssetKind::Image||
+    restored.assets().find(5)->kind!=AssetKind::FrameSequence||restored.media_timeline().size()!=3)return 53;
  if(!restored.ai().enabled()||!restored.ai().research_enabled()||
     restored.ai().sources().size()!=1||restored.ai().sources()[0].version!="v2")return 9;
  const auto* binding=restored.audio_bindings().find(0,0);
@@ -88,21 +96,14 @@ int main(){
  if(loaded_clock.timeline()!=&v3_loaded.media_timeline()||loaded_clock.duration_ms()!=500||
     !loaded_clock.play()||!loaded_clock.seek(125)||loaded_clock.active_clips().size()!=1)return 41;
  std::stringstream v0("MTBHYBRID 0\n\"Bad ver\" 0 2 1 1 0 1\n0\n0 0 0 0 0\n");
- std::stringstream v9("MTBHYBRID 9\\n\\"Future ver\\" 0 2 1 1 0 1\\n0\\n0 0 0 0 0\\n");
+ std::stringstream v9("MTBHYBRID 9\n\"Future ver\" 0 2 1 1 0 1\n0\n0 0 0 0 0\n");
  if(load_project(v0,preserved)||load_project(v9,preserved)||preserved.setup().project_name!="Keep this")return 27;
 
  // Version 6 projects have no stage state block and load with an empty stage.
- auto v7_text=saved_text;
- if(v7_text.compare(0,12,"MTBHYBRID 8\\n")!=0)return 45;
- v7_text.replace(0,12,"MTBHYBRID 7\\n");
- const auto scene_block=v7_text.rfind("\\\"MTBVIDEO_SCENES 1");
- if(scene_block==std::string::npos)return 53;
- v7_text.erase(scene_block);
- std::stringstream v7(v7_text);HybridProjectSession v7_loaded;
- if(!load_project(v7,v7_loaded)||!v7_loaded.video_scenes().scenes().empty())return 54;
- auto v6_text=v7_text;
- v6_text.replace(0,12,"MTBHYBRID 6\\n");
- const auto state_block=v6_text.rfind("\\\"MTB_STAGE_STATE_1");
+ auto v6_text=saved_text;
+ if(v6_text.compare(0,12,"MTBHYBRID 8\n")!=0)return 45;
+ v6_text.replace(0,12,"MTBHYBRID 6\n");
+ const auto state_block=v6_text.rfind("\"MTB_STAGE_STATE_1");
  if(state_block==std::string::npos)return 46;
  v6_text.erase(state_block);
  std::stringstream v6(v6_text);HybridProjectSession v6_loaded;

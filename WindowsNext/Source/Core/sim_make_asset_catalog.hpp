@@ -1,13 +1,17 @@
 #pragma once
 #include "sim_make_engine_registry.hpp"
+#include "clone_source_importer.hpp"
 #include <algorithm>
 #include <cstdint>
 #include <cmath>
 #include <string>
 #include <vector>
+#include <unordered_set>
+#include <utility>
 
 namespace mtb::sim_make {
-enum class AssetKind : std::uint8_t { Character, Stage, Background, Animation, Audio, Effect, TileSet, Building, Road, Vehicle, UserInterface, Video };
+// Append new kinds only: persisted numeric values for existing assets stay stable.
+enum class AssetKind : std::uint8_t { Character, Stage, Background, Animation, Audio, Effect, TileSet, Building, Road, Vehicle, UserInterface, Image, Video, FrameSequence };
 enum class AssetState : std::uint8_t { Pending, Imported, Failed };
 struct AssetRecord {
  std::uint64_t id=0;
@@ -27,18 +31,14 @@ struct AudioAssetBinding {
 class AssetCatalog {
  std::vector<AssetRecord> records_;
  static bool safe_relative_path(const std::string& path) {
-  if(path.empty()||path.size()>512||path.front()=='/'||path.front()=='\\'||
-     path.find(':')!=std::string::npos||path.find('\0')!=std::string::npos)return false;
-  std::string segment;
-  for(char c:path) {
-   if(c=='/'||c=='\\') { if(segment==".."||segment=="."||segment.empty())return false;segment.clear(); }
-   else { if(static_cast<unsigned char>(c)<32||c=='<'||c=='>'||c=='\"'||c=='|'||c=='?'||c=='*')return false;segment.push_back(c); }
-  }
-  return segment!=".."&&segment!="."&&!segment.empty();
+  // Keep catalog registration/rename aligned with Studio Recreate import
+  // validation, including Windows alias/device names and traversal segments.
+  return path.size()<=512 &&
+   mtb::clone::CloneSourceImporter::validate_relative_path(path)==mtb::clone::ImportError::None;
  }
  static bool valid(const AssetRecord& item) {
   return item.id&&static_cast<unsigned>(item.engine)<engines.size()&&
-   static_cast<unsigned>(item.kind)<=static_cast<unsigned>(AssetKind::Video)&&
+   static_cast<unsigned>(item.kind)<=static_cast<unsigned>(AssetKind::FrameSequence)&&
    static_cast<unsigned>(item.state)<=static_cast<unsigned>(AssetState::Failed)&&
    !item.logical_name.empty()&&item.logical_name.size()<=128&&
    safe_relative_path(item.relative_source)&&item.content_hash.size()<=128;
@@ -65,6 +65,34 @@ public:
   if(!valid(item)||find(item.id)||records_.size()>=100000)return false;
   records_.push_back(item);return true;
  }
+ // Atomically register a metadata batch on the owning project thread.
+ // Duplicate paths/hashes are permitted, as with add(); IDs must be unique.
+ // No disk I/O or asset decoding is performed here. Existing record pointers
+ // remain valid on failure; a successful batch may invalidate them.
+ [[nodiscard]] bool add_batch(const std::vector<AssetRecord>& items) {
+  constexpr std::size_t limit=100000;
+  if(items.empty())return true;
+  if(records_.size()>limit || items.size()>limit-records_.size())return false;
+  try {
+   std::unordered_set<std::uint64_t> ids;
+   ids.reserve(records_.size()+items.size());
+   for(const auto& record:records_)if(!ids.insert(record.id).second)return false;
+   for(const auto& record:items)
+    if(!valid(record)||!ids.insert(record.id).second)return false;
+   // Prepare a complete replacement before publishing; even allocation or
+   // record-copy exceptions leave the existing catalog unchanged.
+   auto candidate=records_;
+   candidate.reserve(records_.size()+items.size());
+   candidate.insert(candidate.end(),items.begin(),items.end());
+   records_.swap(candidate);
+   return true;
+  } catch(...) { return false; }
+ }
+ bool set_kind_for_legacy_migration(std::uint64_t id,AssetKind kind) {
+  if(static_cast<unsigned>(kind)>static_cast<unsigned>(AssetKind::FrameSequence))return false;
+  for(auto& item:records_)if(item.id==id){item.kind=kind;return true;}
+  return false;
+ }
  bool set_import_result(std::uint64_t id,AssetState state,const std::string& content_hash) {
   if(static_cast<unsigned>(state)>static_cast<unsigned>(AssetState::Failed)||content_hash.size()>128)return false;
   for(auto& item:records_)if(item.id==id){item.state=state;if(!content_hash.empty())item.content_hash=content_hash;return true;}
@@ -72,7 +100,8 @@ public:
  }
  bool remove(std::uint64_t id) {
   auto i=std::find_if(records_.begin(),records_.end(),[id](const auto& item){return item.id==id;});
-  if(i==records_.end())return false;records_.erase(i);return true;
+  if(i==records_.end())return false;
+  records_.erase(i);return true;
  }
  bool rename(std::uint64_t id,const std::string& logical_name,const std::string& relative_source){
   auto i=std::find_if(records_.begin(),records_.end(),[id](const auto& item){return item.id==id;});
@@ -94,7 +123,8 @@ public:
  bool bind(const AudioAssetBinding& value,const AssetCatalog& assets);
  bool remove(std::uint8_t engine,std::uint8_t event){
   auto i=std::find_if(records_.begin(),records_.end(),[&](const auto& v){return v.engine==engine&&v.event==event;});
-  if(i==records_.end())return false;records_.erase(i);return true;
+  if(i==records_.end())return false;
+  records_.erase(i);return true;
  }
 };
 
