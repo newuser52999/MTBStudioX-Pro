@@ -14,12 +14,15 @@ inline bool advance_with_collision(Motion& motion,const Tuning& tuning,Input inp
                                     double width,double height,
                                     const std::vector<mtb::scene2d::Bounds>& solids,mtb::audio::GameplayAudioEvents* audio_events=nullptr) {
     if (!std::isfinite(width)||!std::isfinite(height)||width<=0||height<=0||
-        !std::isfinite(motion.x)||!std::isfinite(motion.y)) return false;
+        !std::isfinite(dt)||dt<=0||dt>0.1||
+        !valid_tuning(tuning)||!valid_motion(motion)) return false;
     for (const auto& solid:solids) if (!solid.valid()) return false;
 
+    const Motion original=motion;
     const bool was_grounded=motion.grounded;
     const double old_x=motion.x, old_y=motion.y;
     step(motion,tuning,input,dt);
+    if (!valid_motion(motion)) { motion=original; return false; }
     const double dx=motion.x-old_x, dy=motion.y-old_y;
     double allowed_x=dx;
     for (const auto& solid:solids) {
@@ -48,6 +51,7 @@ inline bool advance_with_collision(Motion& motion,const Tuning& tuning,Input inp
     motion.y=old_y+allowed_y;
     if (std::abs(allowed_y-dy)>1e-9) motion.vy=0;
     motion.grounded=grounded;
+    if (!valid_motion(motion)) { motion=original; return false; }
     if(!was_grounded&&grounded&&audio_events)audio_events->platformer_land();
     return true;
 }

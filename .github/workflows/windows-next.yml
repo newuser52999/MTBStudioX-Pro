@@ -7,6 +7,7 @@ on:
       - windows-build-fix
       - module-integration
       - '*-development'
+      - 'claude-blueprint/**'
       - 'codex/**'           # ChatGPT/Codex branches (takes effect once they merge this file)
     paths:
       - 'WindowsNext/**'

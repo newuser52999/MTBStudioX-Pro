@@ -85,7 +85,7 @@ PlatformerFrame platformer(KeyDown&& down,const mtb::input::GamepadState& pad){
     f.restart=down('R');
     if(pad.connected){
         if(const double s=stick(pad.lx,platformer_dead_zone);s!=0)in.move=s;
-        if(const int d=dpad_axis(pad.buttons,pad_button::dpad_left,pad_button::dpad_right);d!=0)in.move=d;
+        if(pad.buttons&(pad_button::dpad_left|pad_button::dpad_right))in.move=dpad_axis(pad.buttons,pad_button::dpad_left,pad_button::dpad_right);
         in.jump=in.jump||(pad.buttons&pad_button::a)!=0;
         in.attack=in.attack||(pad.buttons&pad_button::x)!=0;
         in.shield=in.shield||(pad.buttons&pad_button::left_shoulder)!=0;
@@ -110,8 +110,8 @@ SurvivalFrame survival(KeyDown&& down,const mtb::input::GamepadState& pad){
         if(const double s=stick(pad.lx,survival_dead_zone);s!=0)in.move_x=s;
         if(const double s=stick(pad.ly,survival_dead_zone);s!=0)in.move_y=s;
         // The d-pad moves too: up/down walk, left/right turn (tank) or strafe (modern).
-        if(const int d=dpad_axis(pad.buttons,pad_button::dpad_left,pad_button::dpad_right);d!=0)in.move_x=d;
-        if(const int d=dpad_axis(pad.buttons,pad_button::dpad_down,pad_button::dpad_up);d!=0)in.move_y=d;
+        if(pad.buttons&(pad_button::dpad_left|pad_button::dpad_right))in.move_x=dpad_axis(pad.buttons,pad_button::dpad_left,pad_button::dpad_right);
+        if(pad.buttons&(pad_button::dpad_down|pad_button::dpad_up))in.move_y=dpad_axis(pad.buttons,pad_button::dpad_down,pad_button::dpad_up);
         in.use=in.use||(pad.buttons&pad_button::a)!=0;
         in.walk=in.walk||(pad.buttons&pad_button::b)!=0;
         in.swap_controls=in.swap_controls||(pad.buttons&pad_button::y)!=0;

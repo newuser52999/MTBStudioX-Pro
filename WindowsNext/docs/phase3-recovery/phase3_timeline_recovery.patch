@@ -1,0 +1,209 @@
+diff --git a/WindowsNext/CMakeLists.txt b/WindowsNext/CMakeLists.txt
+index 59cea64..3300df2 100644
+--- a/WindowsNext/CMakeLists.txt
++++ b/WindowsNext/CMakeLists.txt
+@@ -788,7 +788,7 @@ endif()
+ # Register the focused checks in both configurations. Full builds already
+ # define some targets above with their own sources and link dependencies.
+ if(BUILD_TESTING)
+- foreach(test_name assert_enabled play_camera_bounds project_asset_removal project_asset_removal stage_edit_history_edge utf8_text_file play_input_map survival_play survival_play_edge stage_play_recovery timeline_edit media_import_job import_outcome av_drift_monitor character_model theme panel_sections panel_layout atomic_file stage_object_editor play_camera timeline_viewport timeline_audio stage_play stage_editor_document stage_physics_basic capabilities stage_objects settings backend_registry engine_services image_budget hybrid_engine stage_background parallax_rig hybrid_asset_pipeline sim_make_asset_catalog fighting_roster_assets sprite_character_set sprite_atlas stage_config stage_package stage_zip hybrid_project_files audio_asset_importer hybrid_audio_integration voice_line_player speech_generation_service fighting_stage_runtime dialogue_track sim_make_asset_browser stage_editor_runtime_bridge sim_make_character_model_import media_playback_router media_timeline_playback audio_mixer audio_waveform media_timeline_audio_sync media_timeline_video_sync media_timeline_av_sync media_timeline_transport media_timeline_waveform media_timeline_viewport media_timeline_drag_controller media_timeline_edit_history media_timeline_selection media_timeline_clipboard media_timeline_shortcuts media_timeline_command_dispatcher media_timeline_snap_grid media_timeline_subtitle_sync media_timeline_image_sync media_timeline_editing media_timeline_mixer_sink media_timeline_asset_kind clone_media_asset_importer clone_audio_asset_importer clone_recovery_manager clone_recovery_workflow character_skeleton hybrid_project_session hybrid_project_persistence character_skeleton_persistence sprite_playback character_animation_persistence sim_make_ai_policy processing_stats)
++ foreach(test_name assert_enabled play_camera_bounds project_asset_removal stage_edit_history_edge utf8_text_file play_input_map survival_play survival_play_edge stage_play_recovery timeline_edit media_import_job import_outcome av_drift_monitor character_model theme panel_sections panel_layout atomic_file stage_object_editor play_camera timeline_viewport timeline_audio stage_play stage_editor_document stage_physics_basic capabilities stage_objects settings backend_registry engine_services image_budget hybrid_engine stage_background parallax_rig hybrid_asset_pipeline sim_make_asset_catalog fighting_roster_assets sprite_character_set sprite_atlas stage_config stage_package stage_zip hybrid_project_files audio_asset_importer hybrid_audio_integration voice_line_player speech_generation_service fighting_stage_runtime dialogue_track sim_make_asset_browser stage_editor_runtime_bridge sim_make_character_model_import media_playback_router media_timeline_playback audio_mixer audio_waveform media_timeline_audio_sync media_timeline_video_sync media_timeline_av_sync media_timeline_transport media_timeline_waveform media_timeline_viewport media_timeline_drag_controller media_timeline_edit_history media_timeline_selection media_timeline_clipboard media_timeline_shortcuts media_timeline_command_dispatcher media_timeline_snap_grid media_timeline_subtitle_sync media_timeline_image_sync media_timeline_editing media_timeline_mixer_sink media_timeline_asset_kind clone_source_importer clone_source_importer_boundary clone_media_asset_importer clone_audio_asset_importer clone_recovery_manager clone_recovery_workflow character_skeleton hybrid_project_session hybrid_project_persistence character_skeleton_persistence sprite_playback character_animation_persistence sim_make_ai_policy processing_stats)
+   if(TARGET ${test_name}_test)
+    continue()
+   endif()
+diff --git a/WindowsNext/Source/Core/clone_source_importer.hpp b/WindowsNext/Source/Core/clone_source_importer.hpp
+index 131e3b3..af9d49d 100644
+--- a/WindowsNext/Source/Core/clone_source_importer.hpp
++++ b/WindowsNext/Source/Core/clone_source_importer.hpp
+@@ -1,5 +1,8 @@
++// Copyright © 2026 MTBSTUDIOX.
+ #pragma once
+ 
++// C++17 compatibility: this header is included by sim_make_asset_catalog.hpp.
++
+ #include <algorithm>
+ #include <cctype>
+ #include <cstddef>
+@@ -129,12 +132,13 @@ public:
+             }
+ 
+             const auto key = comparison_key(candidate.relative_path);
+-            const auto next = ordered_paths.lower_bound(key + "/");
++            const std::string directory_prefix = key + "/";
++            const auto next = ordered_paths.lower_bound(directory_prefix);
+             bool conflict = next != ordered_paths.end() &&
+-                            next->starts_with(key + "/");
++                            has_prefix(*next, directory_prefix);
+             for (auto pos = key.find('/'); pos != std::string::npos;
+                  pos = key.find('/', pos + 1U)) {
+-                if (seen.contains(key.substr(0, pos))) {
++                if (seen.find(key.substr(0, pos)) != seen.end()) {
+                     conflict = true;
+                     break;
+                 }
+@@ -268,10 +272,17 @@ private:
+         return name == "CON" || name == "PRN" || name == "AUX" ||
+                name == "NUL" || name == "CONIN$" || name == "CONOUT$" ||
+                (name.size() == 4U &&
+-                (name.starts_with("COM") || name.starts_with("LPT")) &&
++                (has_prefix(name, "COM") || has_prefix(name, "LPT")) &&
+                 name[3] >= '0' && name[3] <= '9');
+     }
+ 
++    [[nodiscard]] static bool has_prefix(std::string_view value,
++                                         std::string_view prefix) noexcept
++    {
++        return value.size() >= prefix.size() &&
++               value.compare(0U, prefix.size(), prefix) == 0;
++    }
++
+     [[nodiscard]] static bool is_one_of(
+         const std::string& value,
+         std::initializer_list<std::string_view> choices) noexcept
+diff --git a/WindowsNext/Source/Core/media_timeline.hpp b/WindowsNext/Source/Core/media_timeline.hpp
+index 36ab5f4..c2f9811 100644
+--- a/WindowsNext/Source/Core/media_timeline.hpp
++++ b/WindowsNext/Source/Core/media_timeline.hpp
+@@ -61,7 +61,10 @@ class MediaTimeline {
+   if(c.kind==MediaClipKind::Subtitle)return c.asset_id==0&&!c.text.empty();
+   const auto* asset=assets.find(c.asset_id);
+   if(!asset||asset->state!=AssetState::Imported)return false;
+-  if(c.kind==MediaClipKind::Audio&&asset->kind!=AssetKind::Audio)return false;\n  if(c.kind==MediaClipKind::Video&&asset->kind!=AssetKind::Video)return false;\n  if(c.kind==MediaClipKind::Image&&asset->kind!=AssetKind::Image&&asset->kind!=AssetKind::FrameSequence)return false;\n  return c.text.empty();
++  if(c.kind==MediaClipKind::Audio&&asset->kind!=AssetKind::Audio)return false;
++  if(c.kind==MediaClipKind::Video&&asset->kind!=AssetKind::Video)return false;
++  if(c.kind==MediaClipKind::Image&&asset->kind!=AssetKind::Image&&asset->kind!=AssetKind::FrameSequence)return false;
++  return c.text.empty();
+  }
+ public:
+  void bind_audio_root(const std::filesystem::path& root)const{audio_root_=root;}
+diff --git a/WindowsNext/Source/Core/media_timeline_drag_controller.hpp b/WindowsNext/Source/Core/media_timeline_drag_controller.hpp
+index 2a31f2c..d474667 100644
+--- a/WindowsNext/Source/Core/media_timeline_drag_controller.hpp
++++ b/WindowsNext/Source/Core/media_timeline_drag_controller.hpp
+@@ -35,8 +35,8 @@ public:
+   if(part_==TimelineHitPart::LeftEdge){
+    const auto start=shifted(original_.start_ms);if(!start||*start>=original_.end_ms())return false;
+    std::uint64_t source_in=original_.source_in_ms;
+-   if(*start>=original_.start_ms){const auto trim=*start-original_.start_ms;if(trim>source_in)return false;source_in-=trim;}
+-   else{const auto extend=original_.start_ms-*start;if(extend>(std::numeric_limits<std::uint64_t>::max)()-source_in)return false;source_in+=extend;}
++   if(*start>=original_.start_ms){const auto trim=*start-original_.start_ms;if(trim>(std::numeric_limits<std::uint64_t>::max)()-source_in)return false;source_in+=trim;}
++   else{const auto extend=original_.start_ms-*start;if(extend>source_in)return false;source_in-=extend;}
+    return timeline.trim(original_.id,*start,source_in,original_.end_ms()-*start,assets);
+   }
+   if(part_==TimelineHitPart::RightEdge){
+diff --git a/WindowsNext/Tests/clone_source_importer_boundary_test.cpp b/WindowsNext/Tests/clone_source_importer_boundary_test.cpp
+new file mode 100644
+index 0000000..8b1ed72
+--- /dev/null
++++ b/WindowsNext/Tests/clone_source_importer_boundary_test.cpp
+@@ -0,0 +1,36 @@
++// Copyright © 2026 MTBSTUDIOX.
++// Reconstructed from the owner-supplied C++17 compatibility regression.
++#include "../Source/Core/clone_source_importer.hpp"
++#include <cstdio>
++#include <string>
++#include <vector>
++using namespace mtb::clone;
++int main(){
++ int failures=0;
++ const auto check=[&](bool ok,const char* name){if(!ok){std::fprintf(stderr,"%s\n",name);++failures;}};
++ const auto file=[](const char* path){return ImportCandidate{path,1U,true,false};};
++ const auto pair=[&](const char* a,const char* b,ImportError expected){
++  for(const auto& paths: {std::vector<ImportCandidate>{file(a),file(b)},std::vector<ImportCandidate>{file(b),file(a)}}){
++   const auto r=CloneSourceImporter::plan(paths);
++   check(r.error==expected,a);
++   if(expected!=ImportError::None)check(r.files.empty()&&r.total_bytes==0U,"transaction rollback");
++  }
++ };
++ pair("assets/model","assets/model2/mesh.glb",ImportError::None);
++ pair("assets/model","assets/model.glb",ImportError::None);
++ pair("a/b","a/b/c",ImportError::DuplicatePath);
++ pair("a/b","a/b/c/d/e",ImportError::DuplicatePath);
++ pair("A/B","a/b/c",ImportError::DuplicatePath);
++ pair("a\\b","a/b/c",ImportError::DuplicatePath);
++ pair("a/b","a/b",ImportError::DuplicatePath);
++ for(char d='0';d<='9';++d){
++  for(const auto& prefix:{"COM","LPT","com","lpt"}){
++   const auto name=std::string(prefix)+d;
++   check(CloneSourceImporter::validate_relative_path(name)==ImportError::InvalidPathCharacter,"device name");
++   check(CloneSourceImporter::validate_relative_path("dir/"+name+".txt")==ImportError::InvalidPathCharacter,"nested device");
++  }
++ }
++ for(const auto* name:{"COM","COM10","COMA","COMX1","LPT","LPT10","LPTA","COM1x","xCOM1","assets/COM-1.txt","assets/LPT_1"})
++  check(CloneSourceImporter::validate_relative_path(name)==ImportError::None,name);
++ return failures?1:0;
++}
+diff --git a/WindowsNext/Tests/media_timeline_clipboard_test.cpp b/WindowsNext/Tests/media_timeline_clipboard_test.cpp
+index 0776b92..fced380 100644
+--- a/WindowsNext/Tests/media_timeline_clipboard_test.cpp
++++ b/WindowsNext/Tests/media_timeline_clipboard_test.cpp
+@@ -23,6 +23,9 @@ int main(){
+  if(!clipboard.paste(timeline,assets,8000U)||timeline.size()!=6U)return 12;
+  if(clipboard.paste(timeline,assets,(std::numeric_limits<std::uint64_t>::max)()))return 13;
+  clipboard.clear();if(!clipboard.empty()||clipboard.size()!=0U)return 14;
+- if(clipboard.copy(timeline,selection))return 15;
++ // Clearing the clipboard does not clear the independently owned selection.
++ if(!clipboard.copy(timeline,selection)||clipboard.size()!=2U)return 15;
++ selection.clear();clipboard.clear();
++ if(clipboard.copy(timeline,selection)||!clipboard.empty())return 16;
+  return 0;
+ }
+\ No newline at end of file
+diff --git a/WindowsNext/Tests/media_timeline_command_dispatcher_test.cpp b/WindowsNext/Tests/media_timeline_command_dispatcher_test.cpp
+index 6f611b2..f607d18 100644
+--- a/WindowsNext/Tests/media_timeline_command_dispatcher_test.cpp
++++ b/WindowsNext/Tests/media_timeline_command_dispatcher_test.cpp
+@@ -11,8 +11,11 @@ int main(){
+  if(!commands.handle_key({'A',true,false,false})||selection.size()!=2U)return 3;
+  if(!commands.handle_key({'C',true,false,false})||clipboard.size()!=2U)return 4;
+  if(!commands.handle_key({'V',true,false,false},5000U)||timeline.size()!=4U||selection.size()!=2U)return 5;
+- if(!commands.dispatch(TimelineCommand::Undo)||timeline.size()!=2U)return 6;
+- if(!commands.dispatch(TimelineCommand::Redo)||timeline.size()!=4U)return 7;
++ const auto pasted_ids=selection.ids();
++ if(!commands.dispatch(TimelineCommand::Undo)||timeline.size()!=2U||selection.size()!=0U)return 6;
++ if(!commands.dispatch(TimelineCommand::Redo)||timeline.size()!=4U||selection.size()!=0U)return 7;
++ if(commands.dispatch(TimelineCommand::Duplicate)||timeline.size()!=4U)return 18;
++ for(auto id:pasted_ids)if(!selection.select(id,timeline,true))return 19;
+  if(!commands.dispatch(TimelineCommand::Duplicate)||timeline.size()!=6U||selection.size()!=2U)return 8;
+  if(!commands.dispatch(TimelineCommand::DeleteSelection)||timeline.size()!=4U||selection.size()!=0U)return 9;
+  if(!commands.dispatch(TimelineCommand::PlayPause)||!commands.dispatch(TimelineCommand::ZoomIn)||!commands.dispatch(TimelineCommand::SplitAtPlayhead)||play!=1||zoom!=1||split!=1)return 10;
+diff --git a/WindowsNext/Tests/media_timeline_drag_controller_test.cpp b/WindowsNext/Tests/media_timeline_drag_controller_test.cpp
+index e6f3a2e..7e7f2f1 100644
+--- a/WindowsNext/Tests/media_timeline_drag_controller_test.cpp
++++ b/WindowsNext/Tests/media_timeline_drag_controller_test.cpp
+@@ -16,12 +16,17 @@ int main(){
+  if(!drag.begin(view,*timeline.find(7),250.0,100U))return 15;
+  if(!drag.update(view,200.0,timeline,assets))return 16;
+  const auto* extended=timeline.find(7);
+- if(!extended||extended->start_ms!=2000U||extended->source_in_ms!=1000U||extended->duration_ms!=4000U)return 17;
++ if(!extended||extended->start_ms!=2000U||extended->source_in_ms!=0U||extended->duration_ms!=4000U)return 17;
++ // Extending before the beginning of the source must fail without mutation.
++ drag.cancel();
++ if(!drag.begin(view,*timeline.find(7),200.0,100U))return 18;
++ if(drag.update(view,190.0,timeline,assets))return 19;
++ if(timeline.find(7)->start_ms!=2000U||timeline.find(7)->source_in_ms!=0U||timeline.find(7)->duration_ms!=4000U)return 20;
+  drag.cancel();
+  if(!drag.begin(view,*timeline.find(7),596.0,100U))return 9;
+  if(!drag.update(view,646.0,timeline,assets))return 10;
+  const auto* right=timeline.find(7);
+- if(!right||right->start_ms!=2500U||right->duration_ms!=4000U)return 11;
++ if(!right||right->start_ms!=2000U||right->duration_ms!=4500U||right->source_in_ms!=0U)return 11;
+  drag.cancel();
+  if(drag.update(view,700.0,timeline,assets))return 12;
+  if(drag.begin(view,*timeline.find(7),-1.0,100U))return 13;
+diff --git a/WindowsNext/Tests/media_timeline_edit_history_test.cpp b/WindowsNext/Tests/media_timeline_edit_history_test.cpp
+index 309693a..d330253 100644
+--- a/WindowsNext/Tests/media_timeline_edit_history_test.cpp
++++ b/WindowsNext/Tests/media_timeline_edit_history_test.cpp
+@@ -13,9 +13,10 @@ int main(){
+  if(!history.redo(timeline,assets)||timeline.find(7)->start_ms!=1500U)return 26;
+  if(history.record(timeline.clips(),timeline.clips()))return 27;
+  history.clear();
++ if(timeline.find(7)->start_ms!=1500U||history.undo_count()!=0U||history.redo_count()!=0U)return 28;
+  if(!history.execute(timeline,assets,[&]{return timeline.move(7,2000,assets);}))return 2;
+  if(timeline.find(7)->start_ms!=2000U||history.undo_count()!=1U)return 3;
+- if(!history.undo(timeline,assets)||timeline.find(7)->start_ms!=1000U||history.redo_count()!=1U)return 4;
++ if(!history.undo(timeline,assets)||timeline.find(7)->start_ms!=1500U||history.redo_count()!=1U)return 4;
+  if(!history.redo(timeline,assets)||timeline.find(7)->start_ms!=2000U)return 5;
+  if(!history.execute(timeline,assets,[&]{return timeline.trim(7,2500,500,3500,assets);}))return 6;
+  if(!history.undo(timeline,assets)||timeline.find(7)->start_ms!=2000U||timeline.find(7)->source_in_ms!=0U)return 7;

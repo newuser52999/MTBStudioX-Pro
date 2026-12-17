@@ -2,6 +2,10 @@
 
 MTBStudioX Pro is the creative application. Hybrid Engine is the shared main runtime; the four selectable specialist engines are Fighting, Platformer/Metroidvania, Survival Horror, and SIM MAKE.
 
+## Studio ReCreate
+
+Studio ReCreate is the public name of the formerly named Clone Mode feature, under development for authorised project and asset transformation. The branding change does not alter existing project formats, internal identifiers, workspace directories, permissions or licensing requirements. Native Windows UI wiring and verification are pending.
+
 ## Windows build profiles
 
 Run from Visual Studio 2022 Developer PowerShell or a shell with CMake and the Windows SDK available.

@@ -843,6 +843,23 @@ if(BUILD_TESTING)
    audio_waveform
    av_drift_monitor
    backend_registry
+   blueprint_event_cascade
+   blueprint_event_scheduler_safety
+   blueprint_event_subscription_identity
+   blueprint_execution_context
+   blueprint_execution_context_regression
+   blueprint_execution_queue
+   blueprint_execution_validation_capacity
+   blueprint_flow_budget_unlimited
+   blueprint_flow_control_switch_loop_gate
+   blueprint_flow_registration
+   blueprint_graph_scheduler
+   blueprint_node_registry
+   blueprint_node_registry_regression
+   blueprint_runtime_breakpoint_budget
+   blueprint_runtime_executor_pause
+   blueprint_runtime_executor_tick_limit
+   blueprint_scheduler_unknown_graph
    build_info
    capabilities
    character_animation_persistence
@@ -852,6 +869,14 @@ if(BUILD_TESTING)
    character_skeleton
    character_skeleton_persistence
    character_voice_assignment
+   clone_audio_asset_importer
+   clone_media_asset_importer
+   clone_recovery_manager
+   clone_recovery_workflow
+   clone_source_importer
+   clone_source_importer_boundary
+   clone_staging_budget
+   clone_workspace
    crash_prune
    crash_report
    crash_self_test_flag
@@ -879,13 +904,25 @@ if(BUILD_TESTING)
    media_foundation_runtime
    media_import_job
    media_playback_router
+   media_timeline_asset_kind
    media_timeline_audio_sync
+   media_timeline_av_sync
+   media_timeline_clipboard
+   media_timeline_command_dispatcher
+   media_timeline_drag_controller
+   media_timeline_edit_history
    media_timeline_editing
    media_timeline_image_sync
    media_timeline_mixer_sink
    media_timeline_playback
+   media_timeline_selection
+   media_timeline_shortcuts
+   media_timeline_snap_grid
    media_timeline_subtitle_sync
+   media_timeline_transport
    media_timeline_video_sync
+   media_timeline_viewport
+   media_timeline_waveform
    panel_layout
    panel_sections
    parallax_rig
@@ -959,7 +996,7 @@ if(BUILD_TESTING)
   if(TARGET ${test_name}_test)
    continue()
   endif()
-  if(test_name STREQUAL "audio_asset_importer" OR test_name STREQUAL "hybrid_audio_integration" OR test_name STREQUAL "speech_generation_service" OR test_name STREQUAL "hybrid_asset_pipeline" OR test_name STREQUAL "timeline_viewport_windows_video" OR test_name STREQUAL "windows_speech_provider" OR test_name STREQUAL "dialogue_voice" OR test_name STREQUAL "project_wav_dialogue_audio_source" OR test_name STREQUAL "dialogue_voice_generation_workflow")
+  if(test_name STREQUAL "audio_asset_importer" OR test_name STREQUAL "hybrid_audio_integration" OR test_name STREQUAL "speech_generation_service" OR test_name STREQUAL "hybrid_asset_pipeline" OR test_name STREQUAL "timeline_viewport_windows_video" OR test_name STREQUAL "windows_speech_provider" OR test_name STREQUAL "dialogue_voice" OR test_name STREQUAL "project_wav_dialogue_audio_source" OR test_name STREQUAL "dialogue_voice_generation_workflow" OR test_name STREQUAL "clone_audio_asset_importer")
    add_executable(${test_name}_test Tests/${test_name}_test.cpp Source/Core/audio_optional_codec_decoder.cpp)
   else()
    add_executable(${test_name}_test Tests/${test_name}_test.cpp)
@@ -970,18 +1007,6 @@ if(BUILD_TESTING)
  endforeach()
 endif()
 
-# Keep the Windows Release inventory complete when new test files arrive.
-if(WIN32 AND MSVC AND BUILD_TESTING AND MTB_FULL_TEST_SUITE)
- file(GLOB regression_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/*_test.cpp")
- foreach(source IN LISTS regression_sources)
-  get_filename_component(test_target "${source}" NAME_WE)
-  if(NOT TARGET ${test_target} OR NOT TEST ${test_target})
-   message(FATAL_ERROR "Missing Windows regression registration for ${source}")
-  endif()
-  mtb_keep_asserts(${test_target})
- endforeach()
-endif()
-
 # Optional Qt 6 editor (owner-approved 2026-12-14, see
 # docs/CLAUDE_QT_GUI_HANDOFF.md). A separate executable over the same Core
 # headers; OFF by default so the native runtime and all tests are unchanged.
@@ -989,6 +1014,135 @@ option(MTB_BUILD_QT_EDITOR "Build the optional Qt 6 editor (MTBStudioX Editor.ex
 if(MTB_BUILD_QT_EDITOR)
  add_subdirectory(Source/Editor)
 endif()
+
+# Clone Mode filesystem folder creation regression.
+if(BUILD_TESTING AND NOT TARGET clone_folder_manager_test)
+ add_executable(clone_folder_manager_test Tests/clone_folder_manager_test.cpp)
+ target_compile_features(clone_folder_manager_test PRIVATE cxx_std_20)
+ add_test(NAME clone_folder_manager_test COMMAND clone_folder_manager_test)
+endif()
+
+if(BUILD_TESTING AND NOT TARGET clone_working_file_store_test)
+ add_executable(clone_working_file_store_test Tests/clone_working_file_store_test.cpp)
+ target_compile_features(clone_working_file_store_test PRIVATE cxx_std_20)
+ add_test(NAME clone_working_file_store_test COMMAND clone_working_file_store_test)
+endif()
+
+if(BUILD_TESTING AND NOT TARGET clone_output_publisher_test)
+ add_executable(clone_output_publisher_test Tests/clone_output_publisher_test.cpp)
+ target_compile_features(clone_output_publisher_test PRIVATE cxx_std_20)
+ add_test(NAME clone_output_publisher_test COMMAND clone_output_publisher_test)
+endif()
+
+if(BUILD_TESTING AND NOT TARGET clone_pipeline_test)
+ add_executable(clone_pipeline_test Tests/clone_pipeline_test.cpp)
+ target_compile_features(clone_pipeline_test PRIVATE cxx_std_20)
+ add_test(NAME clone_pipeline_test COMMAND clone_pipeline_test)
+endif()
+
+if(BUILD_TESTING AND NOT TARGET clone_video_output_validator_test)
+ add_executable(clone_video_output_validator_test Tests/clone_video_output_validator_test.cpp)
+ target_compile_features(clone_video_output_validator_test PRIVATE cxx_std_20)
+ add_test(NAME clone_video_output_validator_test COMMAND clone_video_output_validator_test)
+endif()
+
+if(BUILD_TESTING AND NOT TARGET clone_ffmpeg_video_provider_test)
+ add_executable(clone_ffmpeg_video_provider_test Tests/clone_ffmpeg_video_provider_test.cpp)
+ target_compile_features(clone_ffmpeg_video_provider_test PRIVATE cxx_std_20)
+ add_test(NAME clone_ffmpeg_video_provider_test COMMAND clone_ffmpeg_video_provider_test)
+endif()
+
+if(BUILD_TESTING AND NOT TARGET clone_ffmpeg_pipeline_test)
+ add_executable(clone_ffmpeg_pipeline_test Tests/clone_ffmpeg_pipeline_test.cpp)
+ target_compile_features(clone_ffmpeg_pipeline_test PRIVATE cxx_std_20)
+ add_test(NAME clone_ffmpeg_pipeline_test COMMAND clone_ffmpeg_pipeline_test)
+endif()
+
+if(BUILD_TESTING AND NOT TARGET clone_frame_sequence_store_test)
+ add_executable(clone_frame_sequence_store_test Tests/clone_frame_sequence_store_test.cpp)
+ target_compile_features(clone_frame_sequence_store_test PRIVATE cxx_std_20)
+ add_test(NAME clone_frame_sequence_store_test COMMAND clone_frame_sequence_store_test)
+endif()
+
+if(BUILD_TESTING AND NOT TARGET clone_frame_timeline_sink_test)
+ add_executable(clone_frame_timeline_sink_test Tests/clone_frame_timeline_sink_test.cpp)
+ target_compile_features(clone_frame_timeline_sink_test PRIVATE cxx_std_20)
+ add_test(NAME clone_frame_timeline_sink_test COMMAND clone_frame_timeline_sink_test)
+endif()
+
+if(BUILD_TESTING AND NOT TARGET clone_filesystem_source_reader_test)
+ add_executable(clone_filesystem_source_reader_test Tests/clone_filesystem_source_reader_test.cpp)
+ target_compile_features(clone_filesystem_source_reader_test PRIVATE cxx_std_20)
+ add_test(NAME clone_filesystem_source_reader_test COMMAND clone_filesystem_source_reader_test)
+endif()
+
+if(BUILD_TESTING AND NOT TARGET clone_source_scanner_test)
+ add_executable(clone_source_scanner_test Tests/clone_source_scanner_test.cpp)
+ target_compile_features(clone_source_scanner_test PRIVATE cxx_std_20)
+ add_test(NAME clone_source_scanner_test COMMAND clone_source_scanner_test)
+endif()
+
+if(BUILD_TESTING AND NOT TARGET clone_media_processor_registry_test)
+ add_executable(clone_media_processor_registry_test Tests/clone_media_processor_registry_test.cpp)
+ target_compile_features(clone_media_processor_registry_test PRIVATE cxx_std_20)
+ add_test(NAME clone_media_processor_registry_test COMMAND clone_media_processor_registry_test)
+endif()
+
+if(BUILD_TESTING AND NOT TARGET clone_media_output_budget_test)
+ add_executable(clone_media_output_budget_test Tests/clone_media_output_budget_test.cpp)
+ target_compile_features(clone_media_output_budget_test PRIVATE cxx_std_20)
+ add_test(NAME clone_media_output_budget_test COMMAND clone_media_output_budget_test)
+endif()
+
+if(BUILD_TESTING AND NOT TARGET clone_streaming_media_processor_test)
+ add_executable(clone_streaming_media_processor_test Tests/clone_streaming_media_processor_test.cpp)
+ target_compile_features(clone_streaming_media_processor_test PRIVATE cxx_std_20)
+ add_test(NAME clone_streaming_media_processor_test COMMAND clone_streaming_media_processor_test)
+endif()
+
+if(BUILD_TESTING AND NOT TARGET clone_filesystem_stream_reader_test)
+ add_executable(clone_filesystem_stream_reader_test Tests/clone_filesystem_stream_reader_test.cpp)
+ target_compile_features(clone_filesystem_stream_reader_test PRIVATE cxx_std_20)
+ add_test(NAME clone_filesystem_stream_reader_test COMMAND clone_filesystem_stream_reader_test)
+endif()
+
+if(BUILD_TESTING AND NOT TARGET clone_streaming_file_job_test)
+ add_executable(clone_streaming_file_job_test Tests/clone_streaming_file_job_test.cpp)
+ target_compile_features(clone_streaming_file_job_test PRIVATE cxx_std_20)
+ add_test(NAME clone_streaming_file_job_test COMMAND clone_streaming_file_job_test)
+endif()
+
+if(BUILD_TESTING AND NOT TARGET kokoro_provider_contract_test)
+ add_executable(kokoro_provider_contract_test Tests/kokoro_provider_contract_test.cpp)
+ target_compile_features(kokoro_provider_contract_test PRIVATE cxx_std_20)
+ add_test(NAME kokoro_provider_contract_test COMMAND kokoro_provider_contract_test)
+endif()
+
+if(BUILD_TESTING AND NOT TARGET kokoro_speech_provider_test)
+ add_executable(kokoro_speech_provider_test Tests/kokoro_speech_provider_test.cpp Source/Core/audio_optional_codec_decoder.cpp)
+ target_compile_features(kokoro_speech_provider_test PRIVATE cxx_std_20)
+ add_test(NAME kokoro_speech_provider_test COMMAND kokoro_speech_provider_test)
+endif()
+
+if(BUILD_TESTING AND NOT TARGET kokoro_worker_process_test)
+ add_executable(kokoro_worker_process_test Tests/kokoro_worker_process_test.cpp Source/Core/audio_optional_codec_decoder.cpp)
+ target_compile_features(kokoro_worker_process_test PRIVATE cxx_std_20)
+ add_test(NAME kokoro_worker_process_test COMMAND kokoro_worker_process_test)
+endif()
+
+if(BUILD_TESTING AND NOT TARGET generated_audio_asset_commit_test)
+ add_executable(generated_audio_asset_commit_test Tests/generated_audio_asset_commit_test.cpp Source/Core/audio_optional_codec_decoder.cpp)
+ target_compile_features(generated_audio_asset_commit_test PRIVATE cxx_std_20)
+ add_test(NAME generated_audio_asset_commit_test COMMAND generated_audio_asset_commit_test)
+endif()
+
+if(BUILD_TESTING AND NOT TARGET kokoro_async_synthesis_job_test)
+ add_executable(kokoro_async_synthesis_job_test Tests/kokoro_async_synthesis_job_test.cpp)
+ target_compile_features(kokoro_async_synthesis_job_test PRIVATE cxx_std_20)
+ add_test(NAME kokoro_async_synthesis_job_test COMMAND kokoro_async_synthesis_job_test)
+endif()
+
+# Blueprint Studio shared Core debugger/profiler regression coverage.
 
 # Codex's focused profiler suite (2026-12-15), kept as Codex wrote it (strict
 # warnings as errors); built with any BUILD_TESTING configuration.
@@ -1011,18 +1165,211 @@ endif()
 
 # Blueprint Studio shared Core regressions (Codex, 2026-12-15): debugger and
 # profiler, execution hooks, versioned graph document, graph serialization;
-# Stage 1 executor (Claude).
+# Stage 1 executor and the project runtime the native app plays (Claude).
 # Portable C++20 headers, so they build with any test configuration and run
 # in the Windows smoke workflow as well as blueprint-cxx20.yml.
 if(BUILD_TESTING)
  find_package(Threads REQUIRED)
  foreach(test_name blueprint_debugger_profiler blueprint_execution_hooks
-                   blueprint_graph_document blueprint_graph_serialization blueprint_executor)
+                   blueprint_graph_document blueprint_graph_serialization blueprint_executor
+                   blueprint_project_runtime stage_blueprint_play)
   add_executable(${test_name}_test Tests/${test_name}_test.cpp)
   target_compile_features(${test_name}_test PRIVATE cxx_std_20)
-  target_link_libraries(${test_name}_test PRIVATE Threads::Threads)
+  target_link_libraries(${test_name}_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
   mtb_keep_asserts(${test_name}_test)
   add_test(NAME ${test_name}_test COMMAND ${test_name}_test)
   set_tests_properties(${test_name}_test PROPERTIES TIMEOUT 30)
  endforeach()
+ # Generated C++ against the interpreter: a small tool writes the C++ for every
+ # graph in Tests/native_blueprint_graphs.hpp, and the test compiles and runs it.
+ add_executable(native_blueprint_generate Tests/native_blueprint_generate.cpp)
+ target_compile_features(native_blueprint_generate PRIVATE cxx_std_20)
+ target_link_libraries(native_blueprint_generate PRIVATE Threads::Threads)
+ set(native_blueprint_dir "${CMAKE_CURRENT_BINARY_DIR}/native_blueprints")
+ file(MAKE_DIRECTORY "${native_blueprint_dir}")
+ add_custom_command(OUTPUT "${native_blueprint_dir}/native_blueprint_generated.inc" "${native_blueprint_dir}/sample/sample.cpp"
+  COMMAND native_blueprint_generate "${native_blueprint_dir}/native_blueprint_generated.inc" "${native_blueprint_dir}/sample"
+  DEPENDS native_blueprint_generate VERBATIM)
+ add_executable(native_blueprint_parity_test Tests/native_blueprint_parity_test.cpp
+  "${native_blueprint_dir}/native_blueprint_generated.inc")
+ target_compile_features(native_blueprint_parity_test PRIVATE cxx_std_20)
+ target_include_directories(native_blueprint_parity_test PRIVATE Source/AppShell "${native_blueprint_dir}")
+ target_link_libraries(native_blueprint_parity_test PRIVATE Threads::Threads)
+ if(MSVC)
+  target_compile_options(native_blueprint_parity_test PRIVATE /bigobj)
+ endif()
+ mtb_keep_asserts(native_blueprint_parity_test)
+ add_test(NAME native_blueprint_parity_test COMMAND native_blueprint_parity_test)
+ set_tests_properties(native_blueprint_parity_test PROPERTIES TIMEOUT 120)
+ # One of those graphs as a library, loaded the way the native app loads it.
+ add_custom_target(native_blueprint_sources DEPENDS "${native_blueprint_dir}/native_blueprint_generated.inc")
+ add_dependencies(native_blueprint_parity_test native_blueprint_sources)
+ add_library(native_blueprint_sample MODULE "${native_blueprint_dir}/sample/sample.cpp")
+ add_dependencies(native_blueprint_sample native_blueprint_sources)
+ target_compile_features(native_blueprint_sample PRIVATE cxx_std_20)
+ target_compile_definitions(native_blueprint_sample PRIVATE MTB_BLUEPRINT_LIBRARY)
+ target_include_directories(native_blueprint_sample PRIVATE Source/AppShell)
+ add_executable(native_blueprint_library_test Tests/native_blueprint_library_test.cpp)
+ target_compile_features(native_blueprint_library_test PRIVATE cxx_std_20)
+ target_link_libraries(native_blueprint_library_test PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+ add_dependencies(native_blueprint_library_test native_blueprint_sample)
+ mtb_keep_asserts(native_blueprint_library_test)
+ add_test(NAME native_blueprint_library_test COMMAND native_blueprint_library_test
+  $<TARGET_FILE:native_blueprint_sample> "${native_blueprint_dir}/sample")
+ set_tests_properties(native_blueprint_library_test PROPERTIES TIMEOUT 60)
+ # Blueprint Core suites that arrive later (issue #14 reports eight whose
+ # sources are not in the repository yet) are built and run as soon as their
+ # Tests/blueprint_*_test.cpp or *_tests.cpp file is committed; no edit here is
+ # needed. Nothing is registered for a suite whose file is missing.
+ file(GLOB blueprint_suites CONFIGURE_DEPENDS Tests/blueprint_*_test.cpp Tests/blueprint_*_tests.cpp)
+ set(blueprint_targets native_blueprint_parity_test native_blueprint_library_test stage_blueprint_play_test)
+ foreach(source IN LISTS blueprint_suites)
+  get_filename_component(suite "${source}" NAME_WE)
+  if(NOT TARGET ${suite})
+   message(STATUS "Blueprint suite found: ${suite}")
+   add_executable(${suite} "${source}")
+   target_compile_features(${suite} PRIVATE cxx_std_20)
+   target_include_directories(${suite} PRIVATE Source/Core)
+   target_link_libraries(${suite} PRIVATE Threads::Threads)
+   mtb_keep_asserts(${suite})
+   add_test(NAME ${suite} COMMAND ${suite})
+   set_tests_properties(${suite} PROPERTIES TIMEOUT 60)
+  endif()
+  list(APPEND blueprint_targets ${suite})
+ endforeach()
+ # Builds every Blueprint suite, present and future (used by the CI workflows).
+ add_custom_target(mtb_blueprint_tests DEPENDS ${blueprint_targets})
+endif()
+
+# Optional AMD and Ryzen AI providers. Without their SDKs each one reports that
+# it is unavailable and its caller uses the CPU route; none pretends to run.
+add_library(mtb_accelerators STATIC
+ Source/Core/mtb_fsr_provider.cpp
+ Source/Core/mtb_hip_compute_provider.cpp
+ Source/Core/mtb_mtbx_hip_physics.cpp
+ Source/Core/mtb_onnx_cpu_npu_adapter.cpp
+ Source/Core/mtb_onnx_artifact_verifier.cpp
+ Source/Core/mtb_ryzen_ai_provider_preflight.cpp)
+target_include_directories(mtb_accelerators PUBLIC Source/Core)
+target_compile_features(mtb_accelerators PUBLIC cxx_std_20)
+if(WIN32)
+ target_link_libraries(mtb_accelerators PUBLIC d3d12 dxgi bcrypt)
+ # Model files are checked with the hashing built into Windows.
+ target_compile_definitions(mtb_accelerators PUBLIC MTB_ENABLE_MODEL_SHA256=1)
+endif()
+# Point these at an installed SDK to build the real providers.
+set(MTB_ONNXRUNTIME_ROOT "" CACHE PATH "ONNX Runtime SDK folder (include/ and lib/)")
+if(MTB_ONNXRUNTIME_ROOT)
+ find_path(MTB_ONNX_INCLUDE onnxruntime_cxx_api.h REQUIRED NO_DEFAULT_PATH
+  PATHS "${MTB_ONNXRUNTIME_ROOT}/include" "${MTB_ONNXRUNTIME_ROOT}/include/onnxruntime")
+ find_library(MTB_ONNX_LIBRARY onnxruntime REQUIRED NO_DEFAULT_PATH PATHS "${MTB_ONNXRUNTIME_ROOT}/lib")
+ target_include_directories(mtb_accelerators SYSTEM PUBLIC "${MTB_ONNX_INCLUDE}")
+ target_link_libraries(mtb_accelerators PUBLIC "${MTB_ONNX_LIBRARY}")
+ target_compile_definitions(mtb_accelerators PUBLIC MTB_ENABLE_ONNX_CPU=1)
+endif()
+
+if(BUILD_TESTING)
+ foreach(test_name
+   audio_stream_finished_upsample
+   fps_camera_clearance
+   fps_campaign_checkpoint_codec
+   fps_campaign_checkpoint_file
+   fps_campaign_progress
+   fps_equipment_inventory
+   fps_local_input_router
+   fps_movement_provider
+   fps_npc_behavior
+   fps_player_checkpoint_file
+   fps_player_checkpoint
+   fps_player_controller
+   fps_player_vitals
+   fps_runtime_checkpoint_file
+   fps_runtime_session_checkpoint
+   fps_session_checkpoint_file
+   fps_split_screen_roster
+   fps_viewport_scale_policy
+   mtb_gpu_memory_pressure
+   mtb_npu_tensor_inference
+   mtb_quality_governor
+   mtb_raytracing_capabilities
+   mtb_uma_memory_manager
+   platformer_physics_prepare_transaction
+   stage_effects_atomic_damage
+   voice_dialogue_asset_restore
+   voice_dialogue_document_codec
+   voice_dialogue_document
+   voice_dialogue_project_stream
+   voice_dialogue_transport
+   voice_generation_cache_boundary
+   voice_generation_queue_shutdown
+   voice_persistent_asset_paths
+   voice_pipeline_foundations
+   voice_provider_kind_validation
+   voice_wav_riff_boundary)
+  add_executable(${test_name}_test Tests/${test_name}_test.cpp)
+  target_include_directories(${test_name}_test PRIVATE Source/Core)
+  target_link_libraries(${test_name}_test PRIVATE Threads::Threads)
+  add_test(NAME ${test_name}_test COMMAND ${test_name}_test)
+  mtb_keep_asserts(${test_name}_test)
+ endforeach()
+ foreach(test_name
+   hybrid_asset_pipeline_generation)
+  add_executable(${test_name}_test Tests/${test_name}_test.cpp Source/Core/audio_optional_codec_decoder.cpp)
+  add_test(NAME ${test_name}_test COMMAND ${test_name}_test)
+  mtb_keep_asserts(${test_name}_test)
+ endforeach()
+ foreach(test_name
+   mtb_fsr_provider
+   mtb_lsr_cpu_bridge
+   mtb_hip_compute_provider
+   mtb_hip_uma_budget
+   mtb_mtbx_hip_frame_step
+   mtb_mtbx_hip_physics)
+  add_executable(${test_name}_test Tests/${test_name}_test.cpp)
+  target_link_libraries(${test_name}_test PRIVATE mtb_accelerators Threads::Threads)
+  # They write small models and files into a folder of their own.
+  set(fixture_dir "${CMAKE_CURRENT_BINARY_DIR}/fixtures/${test_name}_test")
+  file(MAKE_DIRECTORY "${fixture_dir}")
+  add_test(NAME ${test_name}_test COMMAND ${test_name}_test "${fixture_dir}")
+  mtb_keep_asserts(${test_name}_test)
+ endforeach()
+ foreach(suite_name
+   mtb_onnx_artifact_verifier_tests
+   mtb_onnx_cpu_npu_adapter_tests
+   mtb_ryzen_ai_provider_preflight_tests)
+  add_executable(${suite_name} Tests/${suite_name}.cpp)
+  target_link_libraries(${suite_name} PRIVATE mtb_accelerators Threads::Threads)
+  # They write small models and files into a folder of their own.
+  set(fixture_dir "${CMAKE_CURRENT_BINARY_DIR}/fixtures/${suite_name}")
+  file(MAKE_DIRECTORY "${fixture_dir}")
+  add_test(NAME ${suite_name} COMMAND ${suite_name} "${fixture_dir}")
+  mtb_keep_asserts(${suite_name})
+ endforeach()
+ # 77: the machine does not allow creating symbolic links.
+ set_tests_properties(voice_persistent_asset_paths_test PROPERTIES SKIP_RETURN_CODE 77)
+endif()
+
+# Keep the Windows Release inventory complete when new test files arrive.
+if(WIN32 AND MSVC AND BUILD_TESTING AND MTB_FULL_TEST_SUITE)
+ file(GLOB regression_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/*_test.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/Tests/*_tests.cpp")
+ foreach(source IN LISTS regression_sources)
+  get_filename_component(test_target "${source}" NAME_WE)
+  if(NOT TARGET ${test_target} OR NOT TEST ${test_target})
+   message(FATAL_ERROR "Missing Windows regression registration for ${source}")
+  endif()
+  mtb_keep_asserts(${test_target})
+ endforeach()
+endif()
+
+# Everything CTest will run, found from the registrations themselves. Building
+# this target means no registered test can be reported as "Not Run".
+if(BUILD_TESTING)
+ get_property(registered_tests DIRECTORY PROPERTY TESTS)
+ set(registered_targets)
+ foreach(registered_name IN LISTS registered_tests)
+  if(TARGET ${registered_name})
+   list(APPEND registered_targets ${registered_name})
+  endif()
+ endforeach()
+ add_custom_target(mtb_all_tests DEPENDS ${registered_targets})
 endif()

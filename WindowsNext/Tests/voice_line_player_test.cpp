@@ -30,7 +30,8 @@ int main(){
  if(voice.bind(catalog,mtb::sim_make::EngineId::Fighting,202,clip)||
     voice.bind(catalog,mtb::sim_make::EngineId::Fighting,203,clip)||
     voice.bind(catalog,mtb::sim_make::EngineId::Fighting,204,clip)||
-    voice.bind(catalog,mtb::sim_make::EngineId::Fighting,201,{},1)||
+    voice.bind(catalog,mtb::sim_make::EngineId::Fighting,201,AudioClipView{},1)||
+    voice.bind(catalog,mtb::sim_make::EngineId::Fighting,201,std::shared_ptr<const VoiceAudioBuffer>{},1)||
     voice.bind(catalog,mtb::sim_make::EngineId::Fighting,201,clip,5))return 3;
  if(mixer.set_bus_gain(AudioBus::Voice,.5f)==false)return 4;
  auto h=voice.speak(1,0);
@@ -54,9 +55,10 @@ int main(){
  // already queued in the real-time mixer.
  owned_voice.clear();
  if(lifetime.expired()||owned_voice.bound())return 14;
+ // The Voice bus remains at 0.5; owned PCM must respect that gain.
  std::array<float,4> owned_output{};
  if(!mixer.mix(owned_output.data(),2,48000,2)||
-    owned_output[0]<0.24f||owned_output[0]>0.26f||   // 0.5 sample * 0.5 Voice bus
+    owned_output[0]<0.24f||owned_output[0]>0.26f||
     mixer.active_voices()!=0)return 15;
  if(!lifetime.expired())return 16;
  DialogueTrack track;

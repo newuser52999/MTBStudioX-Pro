@@ -38,6 +38,14 @@ public:
  void on_node_finished(GraphId g,NodeId n,bool failed=false,std::uint64_t ns=0U,std::uint32_t thread=0U){std::lock_guard<std::mutex> l(mutex_);auto& st=states_[g];st.current_node=n;if(st.mode==DebugRunMode::StepNode)st.mode=DebugRunMode::Paused;graph_id_=g;current_node_=n;mode_=st.mode;append({0,g,n,failed?DebugEventKind::NodeFailed:DebugEventKind::NodeCompleted,ns,thread,failed});}
  void on_graph_tick_finished(GraphId g){std::lock_guard<std::mutex> l(mutex_);const auto it=states_.find(g);if(it!=states_.end()&&it->second.mode==DebugRunMode::StepGraph){it->second.mode=DebugRunMode::Paused;if(graph_id_==g)mode_=it->second.mode;}}
  void mark_resumed(GraphId g){std::lock_guard<std::mutex> l(mutex_);auto& st=states_[g];st.mode=DebugRunMode::Running;graph_id_=g;current_node_=st.current_node;mode_=st.mode;append({0,g,current_node_,DebugEventKind::GraphResumed,0,0,false});}
+ // Discard transient graph controls without deleting user breakpoints or history.
+ // The executor calls this only when graph execution has been quiesced.
+ void clear_graph_state(GraphId g){
+  if(!g)return;
+  std::lock_guard<std::mutex> l(mutex_);
+  states_.erase(g);
+  if(graph_id_==g){graph_id_=0;current_node_=0;mode_=DebugRunMode::Running;}
+ }
  // Copies the newest events into caller-owned storage without allocating.
  std::size_t copy_events(std::span<DebugEvent> destination)const{
   std::lock_guard<std::mutex> l(mutex_);

@@ -29,7 +29,7 @@ bool check_timeline_av(mtb::app::TimelineViewport& viewport,CheckFrame check_fra
  AssetCatalog assets;
  MediaTimeline tl;
  tl.bind_audio_root(root);
- if(!assets.add({1,EngineId::Fighting,AssetKind::Background,"Colors","colors.mp4","",AssetState::Imported})||
+ if(!assets.add({1,EngineId::Fighting,AssetKind::Video,"Colors","colors.mp4","",AssetState::Imported})||
     !assets.add({2,EngineId::Fighting,AssetKind::Audio,"Pulses","pulses.wav","",AssetState::Imported})||
     !tl.add({1,1,1,MediaClipKind::Video,0,0,1000,{}},assets)||
     !tl.add({2,2,2,MediaClipKind::Audio,0,0,1000,{}},assets))return false;

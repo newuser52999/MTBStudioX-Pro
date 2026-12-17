@@ -1,5 +1,19 @@
 # Windows build checklist
 
+## Integration of all open work (2026-12-18)
+
+Record: [WindowsNext/docs/INTEGRATION_20261218.md](WindowsNext/docs/INTEGRATION_20261218.md).
+
+- [x] Phase 3, Clone, voice, FPS, AMD, NPU, SIM MAKE and Blueprint branches reconciled on one branch (PR 92).
+- [x] `blueprint_profiler_tests` and every other registered test is built by the smoke workflow.
+- [x] One project file format, version 9; the three version 8 layouts still open.
+- [x] Installer and portable package built, installed and self-tested by the Qt editor workflow.
+- [ ] Choose one Blueprint runtime and connect the Codex scheduler and events to it.
+- [ ] Add the FPS Engine to the engine registry with a playable level.
+- [ ] Add a Racing engine.
+- [ ] Connect the AMD, NPU and voice pipeline modules to the app.
+- [ ] Run real NPU, HIP and FSR on the Ryzen AI 470 HX.
+
 ## Claude — Windows application
 
 All hands-on checks that need a Windows PC (speakers, file pickers, game
@@ -1141,29 +1155,29 @@ full suite still need verification after GitHub Actions billing is restored.
 ## Blueprint Studio — approved direction and development tasks
 
 Approved product decisions are recorded in [WindowsNext/docs/BLUEPRINT_STUDIO_SPEC.md](WindowsNext/docs/BLUEPRINT_STUDIO_SPEC.md):
-- [ ] Both interpreted graphs and native C++-compiled graphs.
+- [x] Both interpreted graphs and native C++-compiled graphs. (compiled graphs: PR of `claude-blueprint/native-graphs`, asked for per project)
 - [ ] One shared Blueprint system for all studios plus shared Core.
 - [ ] AI assistance is optional; graph authoring and execution work without AI.
 - [ ] Visual node editing plus editable C++ integration.
 
 ### Codex — shared Core and focused tests
 - [ ] Audit existing graph/scripting/event/persistence interfaces before adding abstractions.
-- [ ] Define versioned graph, typed node/pin/connection contracts.
+- [x] Define versioned graph, typed node/pin/connection contracts.
 - [ ] Implement graph validation, diagnostics and deterministic interpreted execution.
 - [ ] Add cancellation/resource limits, graph persistence, migration and recovery.
 - [ ] Define typed C++ service/node bridge contracts and focused regression tests.
-- [ ] Add interpreter/compiler parity tests when the native compiler is integrated.
+- [x] Add interpreter/compiler parity tests when the native compiler is integrated. (`native_blueprint_parity_test`)
 
 ### Claude — GUI, compiler and Windows integration
 - [ ] Implement Blueprint Studio canvas, node palette, properties, tabs and resizable panels.
 - [ ] Add graph editing, copy/paste, undo/redo, search and debug UI.
-- [ ] Own CMake/toolchain and native C++ graph compilation integration.
+- [x] Own CMake/toolchain and native C++ graph compilation integration.
 - [ ] Connect compile/run/debug controls and studio-specific node libraries.
 - [ ] Integrate optional AI assistance with preview/approval and local-first provider routing.
 - [ ] Verify Windows GUI, native compilation, runtime and packaging.
 
 ### Joint acceptance gates
-- [ ] Verify interpreted/compiled parity for supported nodes.
+- [x] Verify interpreted/compiled parity for supported nodes. (206 graphs, Windows and Linux)
 - [ ] Verify graph save/reopen, recovery and schema migration.
 - [ ] Verify all studio node libraries use shared Core interfaces.
 - [ ] Verify AI can be disabled completely.
@@ -1176,10 +1190,11 @@ Approved product decisions are recorded in [WindowsNext/docs/BLUEPRINT_STUDIO_SP
 - [x] Add bounded debugger event history, graph/node breakpoints, run/pause/step/stop state and execution hooks in `blueprint_debugger.hpp`.
 - [x] Add thread-safe per-node timing, calls/failures, min/max/mean/EMA, slow-node summaries and CSV export in `blueprint_profiler.hpp`.
 - [x] Add focused regression source and register `blueprint_debugger_profiler_test` in the full CTest suite.
-- [ ] Claude: connect pre-dispatch breakpoint gate and node lifecycle hooks to the real Blueprint executor.
-- [ ] Claude: wire Run/Pause/Step Node/Step Graph/Stop, trace history and breakpoint UI.
-- [ ] Claude: connect profiler snapshots to the node heat map/performance panel and CSV export action.
-- [ ] Build and run the focused test on the repository's supported toolchains; Windows GUI validation remains required.
+- [x] Claude: connect pre-dispatch breakpoint gate and node lifecycle hooks to the real Blueprint executor.
+- [x] Claude: wire Run/Pause/Step Node/Step Graph/Stop, trace history and breakpoint UI.
+- [x] Claude: run project Blueprints in native play and the editor play test; include them in export, duplicate and clone ([BLUEPRINT_RUNTIME.md](WindowsNext/docs/BLUEPRINT_RUNTIME.md)).
+- [x] Claude: connect profiler snapshots to the node heat map/performance panel and CSV export action. (performance panel and CSV; no heat map on the canvas)
+- [x] Build and run the focused test on the repository's supported toolchains; Done with MSVC and g++. Windows GUI validation remains required.
 
 Implementation and API contract: [BLUEPRINT_DEBUGGER_PROFILER_HANDOFF.md](WindowsNext/docs/BLUEPRINT_DEBUGGER_PROFILER_HANDOFF.md). These are Core helpers only; graph execution, variable inspection, GUI integration and runtime parity are not yet complete.
 

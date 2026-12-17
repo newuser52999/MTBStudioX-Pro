@@ -1,0 +1,32 @@
+name: Hugging Face Connection Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  connection-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install Hugging Face
+        run: pip install huggingface_hub
+
+      - name: Test upload
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          python - <<'PY'
+          from huggingface_hub import HfApi
+          import os
+
+          api = HfApi(token=os.environ["HF_TOKEN"])
+          api.upload_file(
+              path_or_fileobj=b"MTBStudioX Pro connection successful.",
+              path_in_repo="connection-test.txt",
+              repo_id="mtbstudio1/studio",
+              repo_type="dataset"
+          )
+          print("Upload successful")
+          PY

@@ -37,7 +37,8 @@ public:
   }
   return false;
  }
- bool advance(TransportWorld& world,double seconds) {
+private:
+ bool advance_transaction(TransportWorld& world,double seconds,bool move_vehicles) {
   if(!std::isfinite(seconds)||seconds<0||seconds>.25||!std::isfinite(elapsed_+seconds))return false;
   const double next_elapsed=elapsed_+seconds;
   auto next_lines=lines_;
@@ -46,16 +47,25 @@ public:
   for(auto& line:next_lines) {
    if(!line.enabled)continue;
    unsigned dispatched=0;
+   std::vector<std::uint64_t> route;
    while(next_elapsed+1e-9>=line.next_departure) {
     if(++dispatched>16||next_id==UINT64_MAX)return false;
-    std::vector<std::uint64_t> route;
-    if(!world.find_route(line.start_node,line.destination_node,route))return false;
+    // Road topology is unchanged during this staged dispatch batch.
+    if(dispatched==1&&!world.find_route(line.start_node,line.destination_node,route))return false;
     if(!next_world.add_vehicle(next_id++,route,line.max_speed,line.passenger_capacity,0))return false;
     line.next_departure+=line.departure_interval;
     if(!std::isfinite(line.next_departure))return false;
    }
   }
+  if(move_vehicles&&!next_world.advance(seconds))return false;
   world=std::move(next_world);lines_=std::move(next_lines);next_vehicle_id_=next_id;elapsed_=next_elapsed;return true;
+ }
+public:
+ bool advance(TransportWorld& world,double seconds) {
+  return advance_transaction(world,seconds,false);
+ }
+ bool advance_frame(TransportWorld& world,double seconds) {
+  return advance_transaction(world,seconds,true);
  }
 };
 } // namespace mtb::transport

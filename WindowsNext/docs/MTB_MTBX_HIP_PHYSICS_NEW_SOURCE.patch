@@ -1,0 +1,744 @@
+diff --git a/WindowsNext/Source/Core/mtb_mtbx_hip_physics.hpp b/WindowsNext/Source/Core/mtb_mtbx_hip_physics.hpp
+new file mode 100644
+index 0000000..33f3ef5
+--- /dev/null
++++ b/WindowsNext/Source/Core/mtb_mtbx_hip_physics.hpp
+@@ -0,0 +1,131 @@
++#pragma once
++
++#include <cstddef>
++#include <cstdint>
++#include <memory>
++#include <string>
++#include <utility>
++#include <variant>
++#include <vector>
++
++namespace mtb::physics::hip_adapter {
++
++inline constexpr std::uint32_t kRecommendedBlockThreads=256u;
++enum class PhysicsExecutionPath : std::uint8_t { None, HipGfx1150, HipGenericAmd, CpuReferenceFallback, SimulatedDevice };
++enum class WavefrontMode : std::uint32_t { Unknown=0, Wave32=32, Wave64=64 };
++enum class PhysicsErrorCode : std::uint32_t {
++    None, InvalidArgument, InvalidState, InvalidStepParameters, HipUnavailable,
++    DeviceFailure, CapacityExceeded, AllocationFailed, InvalidOutput
++};
++struct PhysicsError { PhysicsErrorCode code{PhysicsErrorCode::None}; std::string message{}; int native_code{0}; };
++template<class T> class Result {
++public:
++    static Result make_value(T value) { Result r; r.storage_.template emplace<T>(std::move(value)); return r; }
++    static Result make_error(PhysicsError e) { Result r; r.error_=std::move(e); return r; }
++    [[nodiscard]] bool has_value() const noexcept { return std::holds_alternative<T>(storage_); }
++    [[nodiscard]] explicit operator bool() const noexcept { return has_value(); }
++    [[nodiscard]] T& value() & { return std::get<T>(storage_); }
++    [[nodiscard]] const T& value() const& { return std::get<T>(storage_); }
++    [[nodiscard]] T&& value() && { return std::move(std::get<T>(storage_)); }
++    [[nodiscard]] const PhysicsError& error() const noexcept { return error_; }
++private:
++    std::variant<std::monostate,T> storage_{};
++    PhysicsError error_{};
++};
++template<> class Result<void> {
++public:
++    static Result make_value() { Result r; r.ok_=true; return r; }
++    static Result make_error(PhysicsError e) { Result r; r.error_=std::move(e); return r; }
++    [[nodiscard]] bool has_value() const noexcept { return ok_; }
++    [[nodiscard]] explicit operator bool() const noexcept { return ok_; }
++    [[nodiscard]] const PhysicsError& error() const noexcept { return error_; }
++private:
++    bool ok_{false};
++    PhysicsError error_{};
++};
++
++struct Vec3f { float x{0},y{0},z{0}; [[nodiscard]] bool finite() const noexcept; };
++struct ParticleState { Vec3f position{},velocity{}; float inverse_mass{1},radius{0.25f}; };
++struct Aabb3f { Vec3f min_pt{},max_pt{}; };
++struct BroadPhasePair {
++    std::uint32_t body_a{0},body_b{0};
++    [[nodiscard]] constexpr bool operator==(const BroadPhasePair& b) const noexcept {
++        return body_a==b.body_a && body_b==b.body_b;
++    }
++};
++struct IntegrationParams { float dt_sec{1.0f/60.0f}; Vec3f gravity{0,-9.81f,0}; float linear_damping{0.995f}; };
++struct PhysicsLimits {
++    std::uint32_t max_particles{1024u*1024u};
++    std::uint32_t max_candidate_pairs{8u*1024u*1024u}; // bounds O(n^2) work
++    std::uint32_t max_output_pairs{1024u*1024u};       // bounds output memory
++};
++struct AdapterConfig {
++    int preferred_device_index{0};
++    bool prefer_hip{true},allow_cpu_fallback{true},require_gfx1150{false};
++    PhysicsLimits limits{};
++};
++struct WavefrontCompatibilityReport {
++    WavefrontMode hardware_wave_mode{WavefrontMode::Unknown};
++    std::uint32_t block_threads{kRecommendedBlockThreads};
++    bool wave32_compatible{false},wave64_compatible{false};
++};
++[[nodiscard]] constexpr WavefrontCompatibilityReport evaluate_wavefront_compatibility(
++    int reported_warp_size,std::uint32_t block_threads=kRecommendedBlockThreads) noexcept {
++    return {reported_warp_size==32?WavefrontMode::Wave32:
++        reported_warp_size==64?WavefrontMode::Wave64:WavefrontMode::Unknown,
++        block_threads,block_threads>0 && block_threads<=1024 && block_threads%32==0,
++        block_threads>0 && block_threads<=1024 && block_threads%64==0};
++}
++struct PhysicsAdapterTelemetry {
++    bool initialized{false},hip_sdk_compiled{false};
++    PhysicsExecutionPath active_path{PhysicsExecutionPath::None}; // available device route
++    PhysicsExecutionPath last_execution_path{PhysicsExecutionPath::None}; // completed nonempty workload
++    int device_index{-1};
++    std::string device_name{},gcn_arch_name{};
++    WavefrontCompatibilityReport wavefront{};
++    std::uint64_t integration_steps{0},broadphase_queries{0},cpu_fallback_steps{0},
++        hip_operations{0},simulated_operations{0},device_failures{0};
++};
++
++[[nodiscard]] Result<void> integrate_particles_cpu_reference(
++    std::vector<ParticleState>&,const IntegrationParams&,const PhysicsLimits& limits={});
++[[nodiscard]] Result<std::vector<BroadPhasePair>> broadphase_collide_cpu_reference(
++    const std::vector<Aabb3f>&,const PhysicsLimits& limits={});
++
++// Executor must not mutate input, retain references, or publish state itself.
++// It must complete its work before returning. Explicit simulation never
++// counts as real HIP hardware. The adapter checks candidate output before commit.
++class PhysicsDeviceExecutor {
++public:
++    virtual ~PhysicsDeviceExecutor()=default;
++    virtual Result<std::vector<ParticleState>> integrate(
++        const std::vector<ParticleState>&,const IntegrationParams&)=0;
++    virtual Result<std::vector<BroadPhasePair>> broadphase(
++        const std::vector<Aabb3f>&,std::uint32_t output_cap)=0;
++};
++
++class MtbxHipPhysicsAdapter {
++public:
++    MtbxHipPhysicsAdapter()=default;
++    MtbxHipPhysicsAdapter(const MtbxHipPhysicsAdapter&)=delete;
++    MtbxHipPhysicsAdapter& operator=(const MtbxHipPhysicsAdapter&)=delete;
++    [[nodiscard]] Result<void> initialize(const AdapterConfig&);
++    [[nodiscard]] Result<void> initialize_simulated(const AdapterConfig&,std::unique_ptr<PhysicsDeviceExecutor>);
++    void shutdown() noexcept;
++    [[nodiscard]] Result<void> step_particles(std::vector<ParticleState>&,const IntegrationParams&);
++    [[nodiscard]] Result<std::vector<BroadPhasePair>> detect_broadphase_pairs(const std::vector<Aabb3f>&);
++    [[nodiscard]] bool is_initialized() const noexcept { return telemetry_.initialized; }
++    [[nodiscard]] const PhysicsAdapterTelemetry& telemetry() const noexcept { return telemetry_; }
++private:
++    void record_success(PhysicsExecutionPath,bool integration) noexcept;
++    AdapterConfig config_{};
++    PhysicsAdapterTelemetry telemetry_{};
++    std::unique_ptr<PhysicsDeviceExecutor> device_{};
++};
++
++#if defined(MTB_HAS_HIP_RUNTIME)
++// Implemented in mtb_mtbx_hip_physics_native.hip, linked only by HIP-enabled builds.
++[[nodiscard]] Result<std::unique_ptr<PhysicsDeviceExecutor>> make_native_physics_executor(
++    const AdapterConfig&,PhysicsAdapterTelemetry&);
++#endif
++} // namespace mtb::physics::hip_adapter
+diff --git a/WindowsNext/Source/Core/mtb_mtbx_hip_physics.cpp b/WindowsNext/Source/Core/mtb_mtbx_hip_physics.cpp
+new file mode 100644
+index 0000000..092f33f
+--- /dev/null
++++ b/WindowsNext/Source/Core/mtb_mtbx_hip_physics.cpp
+@@ -0,0 +1,212 @@
++#include "mtb_mtbx_hip_physics.hpp"
++
++#include <algorithm>
++#include <cmath>
++#include <limits>
++#include <new>
++#include <stdexcept>
++
++namespace mtb::physics::hip_adapter {
++namespace {
++template<class T> Result<T> fail(PhysicsErrorCode c,const char* m) { return Result<T>::make_error({c,m,0}); }
++constexpr bool sdk_compiled=
++#if defined(MTB_HAS_HIP_RUNTIME)
++ true;
++#else
++ false;
++#endif
++void inc(std::uint64_t& n) noexcept { if(n!=(std::numeric_limits<std::uint64_t>::max)()) ++n; }
++// Explicit hard ceilings keep a malformed configuration from disabling
++// bounded allocation/work guarantees; values are policy, not hardware limits.
++bool valid_limits(const PhysicsLimits& l) noexcept {
++    return l.max_particles>0 && l.max_particles<=4u*1024u*1024u &&
++        l.max_candidate_pairs>0 && l.max_candidate_pairs<=32u*1024u*1024u &&
++        l.max_output_pairs>0 && l.max_output_pairs<=4u*1024u*1024u;
++}
++bool valid_config(const AdapterConfig& c) noexcept {
++    return c.preferred_device_index>=0 && valid_limits(c.limits);
++}
++bool valid_params(const IntegrationParams& p) noexcept {
++    return std::isfinite(p.dt_sec) && p.dt_sec>0 && p.gravity.finite() &&
++        std::isfinite(p.linear_damping) && p.linear_damping>=0 && p.linear_damping<=1;
++}
++bool valid_particle(const ParticleState& p) noexcept {
++    return p.position.finite() && p.velocity.finite() &&
++        std::isfinite(p.inverse_mass) && p.inverse_mass>=0 &&
++        std::isfinite(p.radius) && p.radius>=0;
++}
++bool same_vec(Vec3f a,Vec3f b) noexcept { return a.x==b.x && a.y==b.y && a.z==b.z; }
++bool valid_box(const Aabb3f& b) noexcept {
++    return b.min_pt.finite() && b.max_pt.finite() &&
++        b.min_pt.x<=b.max_pt.x && b.min_pt.y<=b.max_pt.y && b.min_pt.z<=b.max_pt.z;
++}
++bool overlap(const Aabb3f& a,const Aabb3f& b) noexcept {
++    return a.min_pt.x<=b.max_pt.x && a.max_pt.x>=b.min_pt.x &&
++        a.min_pt.y<=b.max_pt.y && a.max_pt.y>=b.min_pt.y &&
++        a.min_pt.z<=b.max_pt.z && a.max_pt.z>=b.min_pt.z;
++}
++bool ordered(const BroadPhasePair& a,const BroadPhasePair& b) noexcept {
++    return a.body_a<b.body_a || (a.body_a==b.body_a && a.body_b<b.body_b);
++}
++Result<void> validate_particles(const std::vector<ParticleState>& particles,const IntegrationParams& params,
++                                const PhysicsLimits& limits) {
++    if(!valid_limits(limits)) return fail<void>(PhysicsErrorCode::InvalidArgument,"Invalid physics limits.");
++    if(!valid_params(params)) return fail<void>(PhysicsErrorCode::InvalidStepParameters,"Invalid integration parameters.");
++    if(particles.size()>limits.max_particles) return fail<void>(PhysicsErrorCode::CapacityExceeded,"Particle limit exceeded.");
++    for(const auto& p:particles)
++        if(!valid_particle(p)) return fail<void>(PhysicsErrorCode::InvalidArgument,"Invalid particle.");
++    return Result<void>::make_value();
++}
++Result<std::uint32_t> pair_capacity(const std::vector<Aabb3f>& bounds,const PhysicsLimits& limits) {
++    if(!valid_limits(limits)) return fail<std::uint32_t>(PhysicsErrorCode::InvalidArgument,"Invalid physics limits.");
++    if(bounds.size()>limits.max_particles) return fail<std::uint32_t>(PhysicsErrorCode::CapacityExceeded,"Body limit exceeded.");
++    const auto n=static_cast<std::uint64_t>(bounds.size());
++    const auto candidates=n<2?0u:n*(n-1u)/2u;
++    if(candidates>limits.max_candidate_pairs) return fail<std::uint32_t>(PhysicsErrorCode::CapacityExceeded,"Broadphase comparison budget exceeded.");
++    for(const auto& b:bounds)
++        if(!valid_box(b)) return fail<std::uint32_t>(PhysicsErrorCode::InvalidArgument,"Invalid AABB.");
++    return Result<std::uint32_t>::make_value(static_cast<std::uint32_t>((std::min)(candidates,static_cast<std::uint64_t>(limits.max_output_pairs))));
++}
++bool valid_integration_output(const std::vector<ParticleState>& original,const std::vector<ParticleState>& result) noexcept {
++    if(original.size()!=result.size()) return false;
++    for(std::size_t i=0;i<original.size();++i) {
++        const auto& a=original[i]; const auto& b=result[i];
++        if(!valid_particle(b) || a.inverse_mass!=b.inverse_mass || a.radius!=b.radius) return false;
++        if(a.inverse_mass==0 && (!same_vec(a.position,b.position) || !same_vec(a.velocity,b.velocity))) return false;
++    }
++    return true;
++}
++bool validate_and_sort_pairs(const std::vector<Aabb3f>& boxes,std::vector<BroadPhasePair>& pairs,std::uint32_t cap) noexcept {
++    if(pairs.size()>cap) return false;
++    for(const auto p:pairs)
++        if(p.body_a>=p.body_b || p.body_b>=boxes.size() || !overlap(boxes[p.body_a],boxes[p.body_b])) return false;
++    std::sort(pairs.begin(),pairs.end(),ordered);
++    return std::adjacent_find(pairs.begin(),pairs.end())==pairs.end();
++}
++}
++bool Vec3f::finite() const noexcept { return std::isfinite(x)&&std::isfinite(y)&&std::isfinite(z); }
++
++Result<void> integrate_particles_cpu_reference(std::vector<ParticleState>& particles,const IntegrationParams& params,
++                                               const PhysicsLimits& limits) {
++    const auto valid=validate_particles(particles,params,limits);
++    if(!valid) return valid;
++    try {
++        auto next=particles;
++        for(auto& p:next) {
++            if(p.inverse_mass==0) continue;
++            p.velocity.x=(p.velocity.x+params.gravity.x*params.dt_sec)*params.linear_damping;
++            p.velocity.y=(p.velocity.y+params.gravity.y*params.dt_sec)*params.linear_damping;
++            p.velocity.z=(p.velocity.z+params.gravity.z*params.dt_sec)*params.linear_damping;
++            p.position.x+=p.velocity.x*params.dt_sec;
++            p.position.y+=p.velocity.y*params.dt_sec;
++            p.position.z+=p.velocity.z*params.dt_sec;
++        }
++        if(!valid_integration_output(particles,next)) return fail<void>(PhysicsErrorCode::InvalidOutput,"Integration produced invalid values.");
++        particles.swap(next);
++        return Result<void>::make_value();
++    } catch(const std::bad_alloc&) { return fail<void>(PhysicsErrorCode::AllocationFailed,"Particle staging allocation failed."); }
++}
++Result<std::vector<BroadPhasePair>> broadphase_collide_cpu_reference(const std::vector<Aabb3f>& boxes,const PhysicsLimits& limits) {
++    const auto cap=pair_capacity(boxes,limits);
++    if(!cap) return Result<std::vector<BroadPhasePair>>::make_error(cap.error());
++    try {
++        std::vector<BroadPhasePair> pairs;
++        const auto n=static_cast<std::uint32_t>(boxes.size());
++        for(std::uint32_t i=0;i<n;++i)
++            for(std::uint32_t j=i+1;j<n;++j)
++                if(overlap(boxes[i],boxes[j])) {
++                    if(pairs.size()>=cap.value())
++                        return fail<std::vector<BroadPhasePair>>(PhysicsErrorCode::CapacityExceeded,"Broadphase output limit exceeded.");
++                    pairs.push_back({i,j});
++                }
++        return Result<std::vector<BroadPhasePair>>::make_value(std::move(pairs));
++    } catch(const std::bad_alloc&) { return fail<std::vector<BroadPhasePair>>(PhysicsErrorCode::AllocationFailed,"Broadphase allocation failed."); }
++}
++Result<void> MtbxHipPhysicsAdapter::initialize(const AdapterConfig& cfg) {
++    if(is_initialized()) return fail<void>(PhysicsErrorCode::InvalidState,"Shutdown before reinitialization.");
++    if(!valid_config(cfg)) return fail<void>(PhysicsErrorCode::InvalidArgument,"Invalid adapter settings.");
++    telemetry_={}; telemetry_.hip_sdk_compiled=sdk_compiled;
++#if defined(MTB_HAS_HIP_RUNTIME)
++    if(cfg.prefer_hip) {
++        auto native=make_native_physics_executor(cfg,telemetry_);
++        if(native) {
++            device_=std::move(native).value(); config_=cfg; telemetry_.initialized=true;
++            return Result<void>::make_value();
++        }
++        if(!cfg.allow_cpu_fallback) return Result<void>::make_error(native.error());
++        telemetry_={}; telemetry_.hip_sdk_compiled=sdk_compiled;
++    }
++#endif
++    if(!cfg.allow_cpu_fallback) return fail<void>(PhysicsErrorCode::HipUnavailable,"No permitted physics route.");
++    config_=cfg; telemetry_.active_path=PhysicsExecutionPath::CpuReferenceFallback;
++    telemetry_.device_name="CPU reference"; telemetry_.initialized=true;
++    return Result<void>::make_value();
++}
++Result<void> MtbxHipPhysicsAdapter::initialize_simulated(const AdapterConfig& cfg,std::unique_ptr<PhysicsDeviceExecutor> device) {
++    if(is_initialized()) return fail<void>(PhysicsErrorCode::InvalidState,"Shutdown before reinitialization.");
++    if(!valid_config(cfg) || !device) return fail<void>(PhysicsErrorCode::InvalidArgument,"Invalid simulated route.");
++    config_=cfg; telemetry_={}; telemetry_.hip_sdk_compiled=sdk_compiled; device_=std::move(device);
++    telemetry_.active_path=PhysicsExecutionPath::SimulatedDevice;
++    telemetry_.device_name="Simulated physics executor"; telemetry_.initialized=true;
++    return Result<void>::make_value();
++}
++void MtbxHipPhysicsAdapter::shutdown() noexcept { device_.reset(); telemetry_={}; }
++void MtbxHipPhysicsAdapter::record_success(PhysicsExecutionPath path,bool integration) noexcept {
++    telemetry_.last_execution_path=path;
++    if(integration) inc(telemetry_.integration_steps); else inc(telemetry_.broadphase_queries);
++    if(path==PhysicsExecutionPath::CpuReferenceFallback) inc(telemetry_.cpu_fallback_steps);
++    else if(path==PhysicsExecutionPath::SimulatedDevice) inc(telemetry_.simulated_operations);
++    else if(path==PhysicsExecutionPath::HipGfx1150 || path==PhysicsExecutionPath::HipGenericAmd) inc(telemetry_.hip_operations);
++}
++Result<void> MtbxHipPhysicsAdapter::step_particles(std::vector<ParticleState>& particles,const IntegrationParams& params) {
++    if(!is_initialized()) return fail<void>(PhysicsErrorCode::InvalidState,"Adapter not initialized.");
++    telemetry_.last_execution_path=PhysicsExecutionPath::None;
++    const auto valid=validate_particles(particles,params,config_.limits);
++    if(!valid) return valid;
++    if(particles.empty()) return Result<void>::make_value();
++    if(device_) {
++        try {
++            auto candidate=device_->integrate(particles,params);
++            if(candidate && valid_integration_output(particles,candidate.value())) {
++                particles.swap(candidate.value()); record_success(telemetry_.active_path,true); return Result<void>::make_value();
++            }
++            inc(telemetry_.device_failures);
++            if(!config_.allow_cpu_fallback)
++                return candidate?fail<void>(PhysicsErrorCode::InvalidOutput,"Invalid device particle output."):
++                    Result<void>::make_error(candidate.error());
++        } catch(...) {
++            inc(telemetry_.device_failures);
++            if(!config_.allow_cpu_fallback) return fail<void>(PhysicsErrorCode::DeviceFailure,"Device integration threw.");
++        }
++    }
++    auto r=integrate_particles_cpu_reference(particles,params,config_.limits);
++    if(r) record_success(PhysicsExecutionPath::CpuReferenceFallback,true);
++    return r;
++}
++Result<std::vector<BroadPhasePair>> MtbxHipPhysicsAdapter::detect_broadphase_pairs(const std::vector<Aabb3f>& bounds) {
++    using R=Result<std::vector<BroadPhasePair>>;
++    if(!is_initialized()) return fail<std::vector<BroadPhasePair>>(PhysicsErrorCode::InvalidState,"Adapter not initialized.");
++    telemetry_.last_execution_path=PhysicsExecutionPath::None;
++    const auto cap=pair_capacity(bounds,config_.limits);
++    if(!cap) return R::make_error(cap.error());
++    if(bounds.size()<2) return R::make_value({});
++    if(device_) {
++        try {
++            auto candidate=device_->broadphase(bounds,cap.value());
++            if(candidate && validate_and_sort_pairs(bounds,candidate.value(),cap.value())) {
++                record_success(telemetry_.active_path,false); return candidate;
++            }
++            inc(telemetry_.device_failures);
++            if(!config_.allow_cpu_fallback)
++                return candidate?fail<std::vector<BroadPhasePair>>(PhysicsErrorCode::InvalidOutput,"Invalid device pair output."):
++                    R::make_error(candidate.error());
++        } catch(...) {
++            inc(telemetry_.device_failures);
++            if(!config_.allow_cpu_fallback) return fail<std::vector<BroadPhasePair>>(PhysicsErrorCode::DeviceFailure,"Device broadphase threw.");
++        }
++    }
++    auto r=broadphase_collide_cpu_reference(bounds,config_.limits);
++    if(r) record_success(PhysicsExecutionPath::CpuReferenceFallback,false);
++    return r;
++}
++} // namespace mtb::physics::hip_adapter
+diff --git a/WindowsNext/Source/Core/mtb_mtbx_hip_physics_native.hip b/WindowsNext/Source/Core/mtb_mtbx_hip_physics_native.hip
+new file mode 100644
+index 0000000..2b252d2
+--- /dev/null
++++ b/WindowsNext/Source/Core/mtb_mtbx_hip_physics_native.hip
+@@ -0,0 +1,139 @@
++// Compile with a compatible HIP compiler, link the #72 native HIP provider.
++#include "mtb_mtbx_hip_physics.hpp"
++#include "mtb_hip_compute_provider.hpp"
++#include <hip/hip_runtime.h>
++
++#include <algorithm>
++#include <cstring>
++#include <type_traits>
++
++namespace mtb::physics::hip_adapter {
++namespace {
++static_assert(std::is_trivially_copyable_v<ParticleState>);
++static_assert(std::is_trivially_copyable_v<Aabb3f>);
++static_assert(std::is_trivially_copyable_v<BroadPhasePair>);
++static_assert(std::is_same_v<std::uint32_t,unsigned int>);
++static_assert(sizeof(BroadPhasePair)==2*sizeof(std::uint32_t));
++static_assert(alignof(BroadPhasePair)<=alignof(std::uint32_t));
++
++// Grid-stride indexing, no warp masks, lane-dependent assumptions or shuffles.
++// 256 threads is divisible by both hardware wave sizes; actual occupancy
++// depends on hardware, kernel and launch size.
++__global__ void integrate_kernel(const ParticleState* in,ParticleState* out,std::uint32_t n,IntegrationParams p) {
++    const auto stride=static_cast<std::uint64_t>(blockDim.x)*gridDim.x;
++    for(auto i=static_cast<std::uint64_t>(blockIdx.x)*blockDim.x+threadIdx.x;i<n;i+=stride) {
++        auto v=in[i];
++        if(v.inverse_mass>0) {
++            v.velocity.x=(v.velocity.x+p.gravity.x*p.dt_sec)*p.linear_damping;
++            v.velocity.y=(v.velocity.y+p.gravity.y*p.dt_sec)*p.linear_damping;
++            v.velocity.z=(v.velocity.z+p.gravity.z*p.dt_sec)*p.linear_damping;
++            v.position.x+=v.velocity.x*p.dt_sec;
++            v.position.y+=v.velocity.y*p.dt_sec;
++            v.position.z+=v.velocity.z*p.dt_sec;
++        }
++        out[i]=v;
++    }
++}
++__global__ void pairs_kernel(const Aabb3f* boxes,std::uint32_t n,std::uint32_t cap,
++                             std::uint32_t* count,BroadPhasePair* out) {
++    const auto stride=static_cast<std::uint64_t>(blockDim.x)*gridDim.x;
++    for(auto i=static_cast<std::uint64_t>(blockIdx.x)*blockDim.x+threadIdx.x;i<n;i+=stride) {
++        const auto a=boxes[i];
++        for(auto j=i+1;j<n;++j) {
++            const auto b=boxes[j];
++            if(a.min_pt.x<=b.max_pt.x && a.max_pt.x>=b.min_pt.x &&
++               a.min_pt.y<=b.max_pt.y && a.max_pt.y>=b.min_pt.y &&
++               a.min_pt.z<=b.max_pt.z && a.max_pt.z>=b.min_pt.z) {
++                const auto slot=atomicAdd(count,1u); // bounded host candidate count <= 32 Mi
++                if(slot<cap) out[slot]={static_cast<std::uint32_t>(i),static_cast<std::uint32_t>(j)};
++            }
++        }
++    }
++}
++unsigned blocks_for(std::uint32_t count) noexcept {
++    return (std::min)(65535u,(count-1u)/kRecommendedBlockThreads+1u);
++}
++template<class T> Result<T> translate(const mtb::hip::HipError& e) {
++    return Result<T>::make_error({PhysicsErrorCode::DeviceFailure,e.message,e.native_code});
++}
++class NativeExecutor final : public PhysicsDeviceExecutor {
++public:
++    NativeExecutor():provider_({},[this](const void* in,std::size_t in_n,void* out,std::size_t out_n,void* stream) {
++        const auto hip_stream=static_cast<hipStream_t>(stream);
++        if(!count_) return -1;
++        if(integration_) {
++            if(in_n!=static_cast<std::size_t>(count_)*sizeof(ParticleState) || out_n!=in_n) return -1;
++            hipLaunchKernelGGL(integrate_kernel,dim3(blocks_for(count_)),dim3(kRecommendedBlockThreads),0,hip_stream,
++                static_cast<const ParticleState*>(in),static_cast<ParticleState*>(out),count_,params_);
++        } else {
++            if(in_n!=static_cast<std::size_t>(count_)*sizeof(Aabb3f) ||
++               out_n!=sizeof(std::uint32_t)+static_cast<std::size_t>(cap_)*sizeof(BroadPhasePair)) return -1;
++            auto* bytes=static_cast<std::uint8_t*>(out);
++            // Byte layout: uint32 count, then capped pairs; provider zeroes output.
++            hipLaunchKernelGGL(pairs_kernel,dim3(blocks_for(count_)),dim3(kRecommendedBlockThreads),0,hip_stream,
++                static_cast<const Aabb3f*>(in),count_,cap_,reinterpret_cast<std::uint32_t*>(bytes),
++                reinterpret_cast<BroadPhasePair*>(bytes+sizeof(std::uint32_t)));
++        }
++        return static_cast<int>(hipGetLastError());
++    }) {}
++    Result<void> open(const AdapterConfig& config,PhysicsAdapterTelemetry& t) {
++        mtb::hip::ComputeConfig c{};
++        c.preferred_device_index=config.preferred_device_index;
++        c.require_gfx1150_match=config.require_gfx1150;
++        c.allow_cpu_fallback=false;
++        const auto r=provider_.initialize(c);
++        if(!r) return translate<void>(r.error());
++        const auto info=provider_.telemetry();
++        hipDeviceProp_t props{};
++        const auto e=hipGetDeviceProperties(&props,info.active_device_index);
++        if(e!=hipSuccess) return Result<void>::make_error({PhysicsErrorCode::HipUnavailable,"Device properties unavailable.",static_cast<int>(e)});
++        if(props.warpSize!=32 && props.warpSize!=64)
++            return Result<void>::make_error({PhysicsErrorCode::HipUnavailable,"Unsupported reported wave size.",0});
++        if(props.maxThreadsPerBlock<static_cast<int>(kRecommendedBlockThreads))
++            return Result<void>::make_error({PhysicsErrorCode::HipUnavailable,"Device block capacity too small.",0});
++        const auto architecture=info.active_arch_name.substr(0,info.active_arch_name.find(':'));
++        t.active_path=architecture=="gfx1150"?PhysicsExecutionPath::HipGfx1150:PhysicsExecutionPath::HipGenericAmd;
++        t.device_index=info.active_device_index; t.device_name=info.active_device_name;
++        t.gcn_arch_name=info.active_arch_name; t.wavefront=evaluate_wavefront_compatibility(props.warpSize);
++        return Result<void>::make_value();
++    }
++    Result<std::vector<ParticleState>> integrate(const std::vector<ParticleState>& particles,const IntegrationParams& params) override {
++        integration_=true; params_=params; count_=static_cast<std::uint32_t>(particles.size());
++        std::vector<ParticleState> out(particles.size());
++        const auto bytes=particles.size()*sizeof(ParticleState);
++        const auto r=provider_.execute_or_fallback(reinterpret_cast<const std::uint8_t*>(particles.data()),bytes,
++                                                  reinterpret_cast<std::uint8_t*>(out.data()),bytes);
++        if(!r) return translate<std::vector<ParticleState>>(r.error());
++        return Result<std::vector<ParticleState>>::make_value(std::move(out));
++    }
++    Result<std::vector<BroadPhasePair>> broadphase(const std::vector<Aabb3f>& boxes,std::uint32_t cap) override {
++        integration_=false; count_=static_cast<std::uint32_t>(boxes.size()); cap_=cap;
++        std::vector<std::uint8_t> raw(sizeof(std::uint32_t)+static_cast<std::size_t>(cap)*sizeof(BroadPhasePair));
++        const auto r=provider_.execute_or_fallback(reinterpret_cast<const std::uint8_t*>(boxes.data()),boxes.size()*sizeof(Aabb3f),
++                                                  raw.data(),raw.size());
++        if(!r) return translate<std::vector<BroadPhasePair>>(r.error());
++        std::uint32_t actual=0;
++        std::memcpy(&actual,raw.data(),sizeof(actual));
++        if(actual>cap) return Result<std::vector<BroadPhasePair>>::make_error({PhysicsErrorCode::CapacityExceeded,"Device pair capacity exceeded.",0});
++        std::vector<BroadPhasePair> out(actual);
++        if(actual) std::memcpy(out.data(),raw.data()+sizeof(actual),out.size()*sizeof(BroadPhasePair));
++        return Result<std::vector<BroadPhasePair>>::make_value(std::move(out));
++    }
++private:
++    bool integration_{true};
++    std::uint32_t count_{0},cap_{0};
++    IntegrationParams params_{};
++    mtb::hip::MtbHipComputeProvider provider_;
++};
++}
++Result<std::unique_ptr<PhysicsDeviceExecutor>> make_native_physics_executor(const AdapterConfig& config,PhysicsAdapterTelemetry& telemetry) {
++    try {
++        auto device=std::make_unique<NativeExecutor>();
++        const auto r=device->open(config,telemetry);
++        if(!r) return Result<std::unique_ptr<PhysicsDeviceExecutor>>::make_error(r.error());
++        return Result<std::unique_ptr<PhysicsDeviceExecutor>>::make_value(std::move(device));
++    } catch(...) {
++        return Result<std::unique_ptr<PhysicsDeviceExecutor>>::make_error({PhysicsErrorCode::DeviceFailure,"Native physics initialization failed.",0});
++    }
++}
++} // namespace mtb::physics::hip_adapter
+diff --git a/WindowsNext/Tests/mtb_mtbx_hip_physics_test.cpp b/WindowsNext/Tests/mtb_mtbx_hip_physics_test.cpp
+new file mode 100644
+index 0000000..205c7f2
+--- /dev/null
++++ b/WindowsNext/Tests/mtb_mtbx_hip_physics_test.cpp
+@@ -0,0 +1,162 @@
++#include "../Source/Core/mtb_mtbx_hip_physics.hpp"
++#include <algorithm>
++#include <cmath>
++#include <cstdlib>
++#include <iostream>
++#include <limits>
++#include <stdexcept>
++
++using namespace mtb::physics::hip_adapter;
++namespace {
++unsigned checks=0;
++void check(bool c,const char* e,int line) { ++checks; if(!c) { std::cerr<<"FAIL "<<line<<": "<<e<<'\n'; std::exit(1); } }
++#define CHECK(x) check(static_cast<bool>(x),#x,__LINE__)
++template<class T> bool err(const Result<T>& r,PhysicsErrorCode c) { return !r && r.error().code==c; }
++bool eq(Vec3f a,Vec3f b) { return a.x==b.x && a.y==b.y && a.z==b.z; }
++bool same(const std::vector<ParticleState>& a,const std::vector<ParticleState>& b) {
++    if(a.size()!=b.size()) return false;
++    for(std::size_t i=0;i<a.size();++i)
++        if(!eq(a[i].position,b[i].position)||!eq(a[i].velocity,b[i].velocity)||a[i].radius!=b[i].radius||a[i].inverse_mass!=b[i].inverse_mass) return false;
++    return true;
++}
++std::vector<ParticleState> particles() {
++    return {{{0,10,0},{2,0,0},1,0.25f},{{5,20,1},{0,1,0},0,0.5f}};
++}
++std::vector<Aabb3f> boxes() {
++    return {{{0,0,0},{2,2,2}},{{1,1,1},{3,3,3}},{{2,2,2},{4,4,4}},{{10,10,10},{11,11,11}}};
++}
++struct Simulated final:PhysicsDeviceExecutor {
++    enum class Mode { Normal, Failure, Throw, BadParticle, MoveStatic, BadPair, DuplicatePair, OverCap };
++    Mode mode{Mode::Normal};
++    unsigned integrates=0,queries=0;
++    Result<std::vector<ParticleState>> integrate(const std::vector<ParticleState>& in,const IntegrationParams& params) override {
++        ++integrates;
++        if(mode==Mode::Throw) throw std::runtime_error("simulated failure");
++        if(mode==Mode::Failure) return Result<std::vector<ParticleState>>::make_error({PhysicsErrorCode::DeviceFailure,"simulated",3});
++        auto out=in;
++        const auto r=integrate_particles_cpu_reference(out,params);
++        if(!r) return Result<std::vector<ParticleState>>::make_error(r.error());
++        if(mode==Mode::BadParticle) out[0].position.x=std::numeric_limits<float>::infinity();
++        if(mode==Mode::MoveStatic) out[1].position.y+=1;
++        return Result<std::vector<ParticleState>>::make_value(std::move(out));
++    }
++    Result<std::vector<BroadPhasePair>> broadphase(const std::vector<Aabb3f>& in,std::uint32_t cap) override {
++        ++queries;
++        if(mode==Mode::Throw) throw std::runtime_error("simulated failure");
++        if(mode==Mode::Failure) return Result<std::vector<BroadPhasePair>>::make_error({PhysicsErrorCode::DeviceFailure,"simulated",3});
++        PhysicsLimits l{}; l.max_output_pairs=cap;
++        auto r=broadphase_collide_cpu_reference(in,l);
++        if(!r) return r;
++        auto& p=r.value(); std::reverse(p.begin(),p.end());
++        if(mode==Mode::BadPair) p[0]={0,3};
++        if(mode==Mode::DuplicatePair) p[1]=p[0];
++        if(mode==Mode::OverCap) p.resize(static_cast<std::size_t>(cap)+1u,{0,1});
++        return r;
++    }
++};
++void wave_and_validation() {
++    const auto w32=evaluate_wavefront_compatibility(32);
++    const auto w64=evaluate_wavefront_compatibility(64);
++    CHECK(w32.hardware_wave_mode==WavefrontMode::Wave32 && w32.wave32_compatible && w32.wave64_compatible);
++    CHECK(w64.hardware_wave_mode==WavefrontMode::Wave64 && w64.wave32_compatible && w64.wave64_compatible);
++    const auto odd=evaluate_wavefront_compatibility(32,96);
++    CHECK(odd.wave32_compatible && !odd.wave64_compatible);
++    CHECK(!evaluate_wavefront_compatibility(64,0).wave64_compatible);
++    CHECK(!evaluate_wavefront_compatibility(64,2048).wave64_compatible);
++    CHECK(evaluate_wavefront_compatibility(0).hardware_wave_mode==WavefrontMode::Unknown);
++    auto p=particles(); const auto original=p;
++    p[1].radius=-1;
++    CHECK(err(integrate_particles_cpu_reference(p,{}),PhysicsErrorCode::InvalidArgument));
++    CHECK(eq(p[0].position,original[0].position) && eq(p[0].velocity,original[0].velocity));
++    p=original;
++    IntegrationParams bad{}; bad.dt_sec=0;
++    CHECK(err(integrate_particles_cpu_reference(p,bad),PhysicsErrorCode::InvalidStepParameters) && same(p,original));
++    bad.dt_sec=std::numeric_limits<float>::max();
++    bad.gravity={0,std::numeric_limits<float>::max(),0};
++    CHECK(err(integrate_particles_cpu_reference(p,bad),PhysicsErrorCode::InvalidOutput) && same(p,original));
++    PhysicsLimits limits{}; limits.max_particles=1;
++    CHECK(err(integrate_particles_cpu_reference(p,{},limits),PhysicsErrorCode::CapacityExceeded));
++    auto b=boxes(); b[3].min_pt.x=12;
++    CHECK(err(broadphase_collide_cpu_reference(b),PhysicsErrorCode::InvalidArgument));
++    limits={}; limits.max_candidate_pairs=5;
++    CHECK(err(broadphase_collide_cpu_reference(boxes(),limits),PhysicsErrorCode::CapacityExceeded));
++    limits={}; limits.max_output_pairs=2;
++    CHECK(err(broadphase_collide_cpu_reference(boxes(),limits),PhysicsErrorCode::CapacityExceeded));
++    limits.max_output_pairs=3;
++    const auto exact=broadphase_collide_cpu_reference(boxes(),limits);
++    CHECK(exact && exact.value().size()==3);
++    CHECK((exact.value()[0]==BroadPhasePair{0,1} && exact.value()[1]==BroadPhasePair{0,2} && exact.value()[2]==BroadPhasePair{1,2}));
++    const std::vector<Aabb3f> disjoint{{{0,0,0},{1,1,1}},{{2,2,2},{3,3,3}}};
++    CHECK(broadphase_collide_cpu_reference(disjoint).value().empty());
++}
++void cpu_and_mock() {
++    MtbxHipPhysicsAdapter a;
++    auto p=particles();
++    CHECK(err(a.step_particles(p,{}),PhysicsErrorCode::InvalidState));
++    AdapterConfig cfg{}; cfg.prefer_hip=false;
++    CHECK(a.initialize(cfg));
++    CHECK(a.telemetry().active_path==PhysicsExecutionPath::CpuReferenceFallback);
++    CHECK(a.telemetry().wavefront.hardware_wave_mode==WavefrontMode::Unknown);
++    IntegrationParams params{}; params.dt_sec=0.05f; params.gravity={0,-10,0}; params.linear_damping=1;
++    CHECK(a.step_particles(p,params));
++    CHECK(std::fabs(p[0].position.x-0.1f)<1e-5f && std::fabs(p[0].position.y-9.975f)<1e-5f);
++    CHECK(eq(p[1].position,particles()[1].position) && eq(p[1].velocity,particles()[1].velocity));
++    CHECK(a.telemetry().last_execution_path==PhysicsExecutionPath::CpuReferenceFallback);
++    CHECK(a.telemetry().integration_steps==1 && a.telemetry().cpu_fallback_steps==1);
++    CHECK(a.detect_broadphase_pairs(boxes()).value().size()==3);
++    CHECK(a.telemetry().broadphase_queries==1 && a.telemetry().hip_operations==0);
++    std::vector<ParticleState> empty;
++    CHECK(a.step_particles(empty,params) && a.telemetry().last_execution_path==PhysicsExecutionPath::None);
++    CHECK(a.telemetry().integration_steps==1);
++    a.shutdown();
++    auto mock=std::make_unique<Simulated>(); auto* m=mock.get();
++    CHECK(a.initialize_simulated({},std::move(mock)));
++    auto expected=particles(); CHECK(integrate_particles_cpu_reference(expected,params));
++    p=particles(); CHECK(a.step_particles(p,params) && same(p,expected));
++    const auto sorted=a.detect_broadphase_pairs(boxes());
++    CHECK(sorted && sorted.value()==broadphase_collide_cpu_reference(boxes()).value());
++    CHECK(a.telemetry().simulated_operations==2 && a.telemetry().hip_operations==0);
++    for(const auto mode:{Simulated::Mode::Failure,Simulated::Mode::Throw,Simulated::Mode::BadParticle,Simulated::Mode::MoveStatic}) {
++        m->mode=mode; p=particles();
++        CHECK(a.step_particles(p,params) && same(p,expected)); // exactly one tick
++        CHECK(a.telemetry().last_execution_path==PhysicsExecutionPath::CpuReferenceFallback);
++    }
++    for(const auto mode:{Simulated::Mode::Failure,Simulated::Mode::Throw,Simulated::Mode::BadPair,Simulated::Mode::DuplicatePair,Simulated::Mode::OverCap}) {
++        m->mode=mode; const auto result=a.detect_broadphase_pairs(boxes());
++        CHECK(result && result.value()==sorted.value());
++        CHECK(a.telemetry().last_execution_path==PhysicsExecutionPath::CpuReferenceFallback);
++    }
++    CHECK(a.telemetry().device_failures==9 && a.telemetry().cpu_fallback_steps==9);
++    CHECK(a.telemetry().active_path==PhysicsExecutionPath::SimulatedDevice && a.telemetry().hip_operations==0);
++    const auto before=m->integrates; p[0].inverse_mass=-1;
++    CHECK(err(a.step_particles(p,params),PhysicsErrorCode::InvalidArgument) && m->integrates==before);
++}
++void strict_and_capacity() {
++    MtbxHipPhysicsAdapter a;
++    AdapterConfig cfg{}; cfg.allow_cpu_fallback=false;
++#if !defined(MTB_HAS_HIP_RUNTIME)
++    CHECK(err(a.initialize(cfg),PhysicsErrorCode::HipUnavailable));
++#endif
++    auto mock=std::make_unique<Simulated>(); auto* m=mock.get();
++    cfg.limits.max_output_pairs=2;
++    CHECK(a.initialize_simulated(cfg,std::move(mock)));
++    auto p=particles(); const auto original=p;
++    m->mode=Simulated::Mode::BadParticle;
++    CHECK(err(a.step_particles(p,{}),PhysicsErrorCode::InvalidOutput) && same(p,original));
++    m->mode=Simulated::Mode::Failure;
++    auto fail=a.step_particles(p,{});
++    CHECK(err(fail,PhysicsErrorCode::DeviceFailure) && fail.error().native_code==3 && same(p,original));
++    CHECK(a.telemetry().last_execution_path==PhysicsExecutionPath::None);
++    m->mode=Simulated::Mode::Normal;
++    CHECK(err(a.detect_broadphase_pairs(boxes()),PhysicsErrorCode::CapacityExceeded));
++    CHECK(a.telemetry().broadphase_queries==0 && a.telemetry().integration_steps==0);
++    CHECK(a.telemetry().cpu_fallback_steps==0);
++    a.shutdown();
++    cfg={}; cfg.limits.max_candidate_pairs=2;
++    auto mock2=std::make_unique<Simulated>(); auto* m2=mock2.get();
++    CHECK(a.initialize_simulated(cfg,std::move(mock2)));
++    CHECK(err(a.detect_broadphase_pairs(boxes()),PhysicsErrorCode::CapacityExceeded));
++    CHECK(m2->queries==0);
++}
++}
++int main() { wave_and_validation(); cpu_and_mock(); strict_and_capacity(); std::cout<<"PASS: "<<checks<<" MTBX physics checks (CPU/simulated)\n"; }
+diff --git a/WindowsNext/Tests/mtb_mtbx_hip_physics_native_smoke.cpp b/WindowsNext/Tests/mtb_mtbx_hip_physics_native_smoke.cpp
+new file mode 100644
+index 0000000..1ba2253
+--- /dev/null
++++ b/WindowsNext/Tests/mtb_mtbx_hip_physics_native_smoke.cpp
+@@ -0,0 +1,70 @@
++// Native acceptance gate: run separately on Wave32 and Wave64 AMD hardware.
++// No CPU or simulated fallback is permitted.
++#include "../Source/Core/mtb_mtbx_hip_physics.hpp"
++#include <cmath>
++#include <cstdlib>
++#include <iostream>
++#include <string_view>
++#include <vector>
++
++using namespace mtb::physics::hip_adapter;
++namespace {
++void require(bool okay,const char* what) {
++    if(!okay) { std::cerr<<"FAIL: "<<what<<'\n'; std::exit(1); }
++}
++bool near(float a,float b) { return std::fabs(a-b)<=1e-5f*(1.0f+std::fabs(b)); }
++bool near(Vec3f a,Vec3f b) { return near(a.x,b.x)&&near(a.y,b.y)&&near(a.z,b.z); }
++}
++int main(int argc,char** argv) {
++    AdapterConfig cfg{};
++    cfg.allow_cpu_fallback=false;
++    WavefrontMode expected=WavefrontMode::Unknown;
++    for(int i=1;i<argc;++i) {
++        const std::string_view arg(argv[i]);
++        if(arg=="--gfx1150") cfg.require_gfx1150=true;
++        else if(arg=="--wave32") expected=WavefrontMode::Wave32;
++        else if(arg=="--wave64") expected=WavefrontMode::Wave64;
++        else require(false,"unknown argument");
++    }
++    cfg.limits.max_output_pairs=8;
++    MtbxHipPhysicsAdapter adapter;
++    const auto init=adapter.initialize(cfg);
++    if(!init) { std::cerr<<init.error().message<<'\n'; return 2; }
++    const auto& t=adapter.telemetry();
++    require(t.hip_sdk_compiled,"native HIP build");
++    require(t.active_path==PhysicsExecutionPath::HipGfx1150 || t.active_path==PhysicsExecutionPath::HipGenericAmd,"real device route");
++    require(t.wavefront.hardware_wave_mode!=WavefrontMode::Unknown,"reported hardware wave size");
++    require(expected==WavefrontMode::Unknown || t.wavefront.hardware_wave_mode==expected,"expected hardware wave size");
++    require(!cfg.require_gfx1150 || t.active_path==PhysicsExecutionPath::HipGfx1150,"gfx1150 route");
++
++    // Partial final workgroup, mixed static and dynamic particles.
++    std::vector<ParticleState> actual(257);
++    for(std::size_t i=0;i<actual.size();++i) {
++        actual[i].position={static_cast<float>(i),10,0};
++        actual[i].velocity={2,0,-1};
++        if(i%7==0) actual[i].inverse_mass=0;
++    }
++    auto ref=actual;
++    IntegrationParams params{};
++    require(integrate_particles_cpu_reference(ref,params).has_value(),"CPU reference");
++    require(adapter.step_particles(actual,params).has_value(),"native particle step");
++    for(std::size_t i=0;i<actual.size();++i)
++        require(near(actual[i].position,ref[i].position) && near(actual[i].velocity,ref[i].velocity),"particle parity");
++    require(t.hip_operations==1 && t.last_execution_path==t.active_path,"native integration telemetry");
++
++    std::vector<Aabb3f> boxes{
++        {{0,0,0},{2,2,2}},{{1,1,1},{3,3,3}},{{2,2,2},{4,4,4}},{{10,10,10},{11,11,11}}
++    };
++    const auto gpu=adapter.detect_broadphase_pairs(boxes);
++    const auto cpu=broadphase_collide_cpu_reference(boxes,cfg.limits);
++    require(gpu && cpu && gpu.value()==cpu.value() && gpu.value().size()==3,"ordered broadphase parity");
++    require(t.hip_operations==2,"native broadphase telemetry");
++    // Dense overlaps exceed output capacity. No truncation is permitted.
++    const std::vector<Aabb3f> dense(16,{{0,0,0},{1,1,1}});
++    const auto exceeded=adapter.detect_broadphase_pairs(dense);
++    require(!exceeded && exceeded.error().code==PhysicsErrorCode::CapacityExceeded,"native capacity overflow");
++    require(t.last_execution_path==PhysicsExecutionPath::None && t.hip_operations==2 &&
++            t.cpu_fallback_steps==0 && t.simulated_operations==0,"failure and fallback telemetry");
++    std::cout<<"PASS: native MTBX parity and overflow on "<<t.device_name<<" ("<<t.gcn_arch_name
++             <<", wave "<<static_cast<unsigned>(t.wavefront.hardware_wave_mode)<<")\n";
++}

@@ -14,19 +14,18 @@ integration branch and existing Windows checks (PARALLEL_WORK.md).
 | Focused module tests | Installer and packaging |
 
 ## Project files: version 9 (owner approved, 2026-12-17)
-Two builds had saved different "MTBHYBRID 8" files: `claude-physics-development`
-ended them with dialogue lines, `codex/windows-integrated` with video scenes.
-- Version 9 saves both: the dialogue lines, then the quoted `MTBVIDEO_SCENES`
-  block. Every save now writes version 9.
-- Both kinds of version 8 file open. The first character after the stage state
-  tells them apart: a quote means video scenes, a digit means dialogue.
-- Builds from before this merge cannot open version 9 files.
-- Asset kinds are saved by number: Image 11, Video 12, FrameSequence 13, the same
-  as pull request 92, so its files open here and ours open there. The old
-  video-scene build used 11 for Video; such version 8 files are converted.
+`claude-integration/phase3-blueprint-20261218` (PR 92) uses the order proposed
+here: version 9 writes the dialogue lines, then the quoted video scenes.
+There were three version 8 files, not two. All still open; the loader tells
+them apart by what follows the stage state:
+- a count: dialogue lines (`claude-physics-development`)
+- a quote: video scenes (`codex/windows-integrated`), where asset kind 11
+  means Video. It is renumbered on load.
+- nothing: the Clone and Phase 3 branches, where kind 11 means Image.
+`hybrid_project_persistence_test` loads one of each.
 
-For Codex: please branch new work from a commit that contains this merge. The
-next change to the project file is version 10, agreed here first.
+Asset kinds are saved by number: Image 11, Video 12, FrameSequence 13. Never
+renumber them. The next change to the project file is version 10, agreed here first.
 
 ## Boundaries where the split meets
 - **AI Prompt Workspace:** the dock and its wiring (`Source/Editor/main_window.cpp`)
@@ -92,3 +91,7 @@ editor keeps them in a side file (`<graph>.mtbbp.layout.json`) with canvas
 positions and breakpoints. A versioned `properties` field on `GraphNode`
 (typed values, serialized and validated by Core) would let values travel with
 the graph; the editor will switch to it when it exists.
+
+## Blueprint wiring and issue #14 (Claude, 2026-12-15)
+Native play, node libraries, C++ generation, graph tabs, packaging, and the
+check of pull requests 16 and 17: [BLUEPRINT_RUNTIME.md](BLUEPRINT_RUNTIME.md).
