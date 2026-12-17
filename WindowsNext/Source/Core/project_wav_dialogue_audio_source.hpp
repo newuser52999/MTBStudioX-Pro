@@ -1,6 +1,7 @@
 #pragma once
 
 #include "path_within.hpp"
+#include "utf8_path.hpp"
 #include "audio_asset_importer.hpp"
 #include "dialogue_playback_controller.hpp"
 #include "sim_make_asset_catalog.hpp"
@@ -99,7 +100,7 @@ public:
             }
 
             const auto imported = AudioAssetImporter::import_bytes(
-                canonical.filename().string(), bytes, max_samples_);
+                mtb::path_utf8(canonical.filename()), bytes, max_samples_);
             if (!imported ||
                 imported.asset.decoded.format.channels > 2U ||
                 imported.asset.decoded.format.channels == 0U) {

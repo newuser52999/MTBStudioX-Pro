@@ -1210,6 +1210,15 @@ Implementation and API contract: [BLUEPRINT_DEBUGGER_PROFILER_HANDOFF.md](Window
     with both kinds of version 8 file.
   - [ ] Windows PC: open a project saved by an older build, save it, close and
     reopen it; dialogue lines and scenes are still there.
+- [x] Two regressions from the merge, found by the first Windows run and review:
+  - `stage_config.hpp`: a project opened through a short name, mapped drive or
+    linked folder got layer paths under a different folder name. Paths now stay
+    under the folder that was opened; the link escape check is kept.
+  - `stage_package.hpp`: exporting a stage failed for image names outside the
+    Windows codepage (for example Japanese). Names stay wide again, and the
+    catalog lookups in the stage and video code compare UTF-8.
+  - New cases in `stage_config_test` (fails on the old code) and
+    `stage_package_test`.
 - [x] Removed duplicated code; no feature was removed. A scan of the 271 source
   files found 0.57% repeated lines.
   - `Core/path_within.hpp` replaces seven copies of the "is this file inside the

@@ -84,8 +84,8 @@ inline bool package_assets(
                 }
 
                 const auto relative =
-                    fs::path("Assets") /
-                    (std::to_string(index) + "_" + filename.string());
+                    fs::path(L"Assets") /
+                    (std::to_wstring(index) + L"_" + filename.wstring());   // wide: any language
                 const auto destination = directory / relative;
 
                 // copy_file with no overwrite option is deliberate. If a

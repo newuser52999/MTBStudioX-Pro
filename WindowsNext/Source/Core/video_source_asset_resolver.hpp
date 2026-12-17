@@ -2,6 +2,7 @@
 
 #include "path_within.hpp"
 #include "sim_make_asset_catalog.hpp"
+#include "utf8_path.hpp"
 
 #include <filesystem>
 #include <string>
@@ -60,8 +61,8 @@ class VideoSourceAssetResolver final {
             }
             result.status = VideoSourceStatus::Resolved;
             result.absolute_path = canonical;
-            result.relative_path = std::filesystem::relative(
-                canonical, project_root_).generic_string();
+            result.relative_path = mtb::path_generic_utf8(
+                std::filesystem::relative(canonical, project_root_));
             return true;
         } catch (const std::filesystem::filesystem_error&) {
             result.status = VideoSourceStatus::InvalidPath;
@@ -125,8 +126,8 @@ public:
             const auto canonical = std::filesystem::canonical(relocated_file);
             if (!path_is_within(canonical, project_root_) ||
                 !std::filesystem::is_regular_file(canonical)) return false;
-            const auto relative = std::filesystem::relative(
-                canonical, project_root_).generic_string();
+            const auto relative = mtb::path_generic_utf8(
+                std::filesystem::relative(canonical, project_root_));
             return assets.rename(asset_id, asset->logical_name, relative);
         } catch (...) {
             return false;

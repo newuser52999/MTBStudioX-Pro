@@ -31,7 +31,7 @@ public:
    for(std::size_t i=0;i<config.layers.size();++i){
     const auto& layer=config.layers[i];if(layer.path.empty()||!layer.visible)continue;
     const auto full=fs::weakly_canonical(fs::path(layer.path));
-    const auto relative=full.lexically_relative(root).generic_string();
+    const auto relative=mtb::path_generic_utf8(full.lexically_relative(root));
     const sim_make::AssetRecord* record=nullptr;
     for(const auto& item:catalog.records()){
      if(item.engine==engine&&item.relative_source==relative&&
