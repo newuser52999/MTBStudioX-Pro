@@ -11,8 +11,8 @@ Result<void> fail(LsrErrorCode code, std::string message) {
     return Result<void>::make_error({code, 0, std::move(message)});
 }
 
-constexpr bool fits(Resolution2D small, Resolution2D large) noexcept {
-    return small.width <= large.width && small.height <= large.height;
+constexpr bool fits(Resolution2D inner, Resolution2D outer) noexcept {
+    return inner.width <= outer.width && inner.height <= outer.height;
 }
 
 struct Scale { std::uint32_t numerator; std::uint32_t denominator; };

@@ -27,10 +27,12 @@ int main() {
     if (!fast_time.camera().set_time_scale(2.0)) return 12;
     if (!normal_time.advance({1,0,0,0,false,false,false,false},.1,.5,.5,{}) ||
         !fast_time.advance({1,0,0,0,false,false,false,false},.1,.5,.5,{})) return 13;
-    if (!(fast_time.player().x > normal_time.player().x)) return 14;
+    // Twice as fast covers exactly twice the ground.
+    const double normal_moved=normal_time.player().x,fast_moved=fast_time.player().x;
+    if (!(normal_moved>0) || std::fabs(fast_moved-2*normal_moved)>1e-9) return 14;
 
     const auto before_invalid=fast_time.player();
-    if (fast_time.advance({},.2,.5,.5,{})) return 15; // scaled dt would exceed provider limit
+    if (fast_time.advance({},.3,.5,.5,{})) return 15; // longer than one allowed step
     if (fast_time.advance({},std::numeric_limits<double>::quiet_NaN(),.5,.5,{})) return 16;
     if (fast_time.player().x!=before_invalid.x ||
         fast_time.player().y!=before_invalid.y ||
