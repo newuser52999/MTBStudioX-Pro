@@ -144,6 +144,19 @@ void duplicates_section() {
     CHECK(count(forced, "duplicate.exact") >= 1);
     for (const auto& f : forced.findings.items()) CHECK(f.file != "Source/Core/unique.cpp");
 
+    // A long table of near-identical one-liners matches itself shifted by a
+    // row; that is a pattern, never stronger than Advisory.
+    {
+        SourceSet table;
+        std::string t = "struct Events {\n";
+        for (int i = 0; i < 40; ++i)
+            t += "  int event_" + std::to_string(i) + "(float gain = 1, float pan = 0) { return emit(Engine::A, Sound::S" +
+                 std::to_string(i) + ", gain, pan); }\n";
+        table.add_text("Source/Core/events.hpp", t + "};\n");
+        const auto tr = duplicates::run(LexedSet::build(table), opt);
+        for (const auto& f : tr.findings.items()) CHECK(f.severity == Severity::Advisory);
+    }
+
     // Cancellation stops cleanly.
     CancelToken cancel;
     cancel.cancel();

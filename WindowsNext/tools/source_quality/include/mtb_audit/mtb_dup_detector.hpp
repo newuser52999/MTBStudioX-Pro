@@ -201,7 +201,10 @@ inline SectionResult run(const LexedSet& lexed, const Options& opt = {}, const C
         Finding f;
         f.section = "duplicates";
         f.rule = p.exact ? "duplicate.exact" : "duplicate.renamed";
-        f.severity = p.a.tokens >= 400 ? Severity::Warning : Severity::Advisory;
+        // A match that overlaps itself in one file is a repeating pattern (a
+        // table of one-line wrappers), not a copied block: Advisory.
+        const bool self_overlap = p.a.file == p.b.file && p.b_first_line <= p.a_last_line + 1;
+        f.severity = p.a.tokens >= 400 && !self_overlap ? Severity::Warning : Severity::Advisory;
         f.confidence = Confidence::Verified;   // compared token by token
         f.file = set[p.b.file].path;
         f.line = p.b_first_line;
