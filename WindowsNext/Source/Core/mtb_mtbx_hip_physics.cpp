@@ -57,15 +57,20 @@ Result<void> validate_particles(const std::vector<ParticleState>& particles,cons
         if(!valid_particle(p)) return fail<void>(PhysicsErrorCode::InvalidArgument,"Invalid particle.");
     return Result<void>::make_value();
 }
-Result<std::uint32_t> pair_capacity(const std::vector<Aabb3f>& bounds,const PhysicsLimits& limits) {
+Result<std::uint32_t> pair_capacity_count(std::size_t count,const PhysicsLimits& limits) {
     if(!valid_limits(limits)) return fail<std::uint32_t>(PhysicsErrorCode::InvalidArgument,"Invalid physics limits.");
-    if(bounds.size()>limits.max_particles) return fail<std::uint32_t>(PhysicsErrorCode::CapacityExceeded,"Body limit exceeded.");
-    const auto n=static_cast<std::uint64_t>(bounds.size());
+    if(count>limits.max_particles) return fail<std::uint32_t>(PhysicsErrorCode::CapacityExceeded,"Body limit exceeded.");
+    const auto n=static_cast<std::uint64_t>(count);
     const auto candidates=n<2?0u:n*(n-1u)/2u;
     if(candidates>limits.max_candidate_pairs) return fail<std::uint32_t>(PhysicsErrorCode::CapacityExceeded,"Broadphase comparison budget exceeded.");
+    return Result<std::uint32_t>::make_value(static_cast<std::uint32_t>((std::min)(candidates,static_cast<std::uint64_t>(limits.max_output_pairs))));
+}
+Result<std::uint32_t> pair_capacity(const std::vector<Aabb3f>& bounds,const PhysicsLimits& limits) {
+    const auto cap=pair_capacity_count(bounds.size(),limits);
+    if(!cap) return cap;
     for(const auto& b:bounds)
         if(!valid_box(b)) return fail<std::uint32_t>(PhysicsErrorCode::InvalidArgument,"Invalid AABB.");
-    return Result<std::uint32_t>::make_value(static_cast<std::uint32_t>((std::min)(candidates,static_cast<std::uint64_t>(limits.max_output_pairs))));
+    return cap;
 }
 bool valid_integration_output(const std::vector<ParticleState>& original,const std::vector<ParticleState>& result) noexcept {
     if(original.size()!=result.size()) return false;
@@ -208,5 +213,87 @@ Result<std::vector<BroadPhasePair>> MtbxHipPhysicsAdapter::detect_broadphase_pai
     auto r=broadphase_collide_cpu_reference(bounds,config_.limits);
     if(r) record_success(PhysicsExecutionPath::CpuReferenceFallback,false);
     return r;
+}
+Result<PhysicsFrameStepReport> MtbxHipPhysicsAdapter::step_frame(
+        std::vector<ParticleState>& particles,const IntegrationParams& params,
+        std::vector<BroadPhasePair>& pairs) {
+    using R=Result<PhysicsFrameStepReport>;
+    if(!is_initialized()) return fail<PhysicsFrameStepReport>(PhysicsErrorCode::InvalidState,"Adapter not initialized.");
+    telemetry_.last_execution_path=PhysicsExecutionPath::None;
+    const auto valid=validate_particles(particles,params,config_.limits);
+    if(!valid) return R::make_error(valid.error());
+    // Bound quadratic work before allocation or any integration dispatch.
+    const auto cap=pair_capacity_count(particles.size(),config_.limits);
+    if(!cap) return R::make_error(cap.error());
+    if(particles.empty()) { pairs.clear(); return R::make_value({}); }
+
+    bool integrated=false;
+    const auto rollback=[&]() noexcept {
+        telemetry_.last_execution_path=PhysicsExecutionPath::None;
+        if(integrated) {
+            inc(telemetry_.rolled_back_frame_steps);
+            integrated=false;
+        }
+    };
+    try {
+        auto next=particles;
+        std::vector<Aabb3f> bounds(next.size());
+        const auto advanced=step_particles(next,params);
+        if(!advanced) return R::make_error(advanced.error());
+        integrated=true;
+        const auto integration_path=telemetry_.last_execution_path;
+        for(std::size_t i=0;i<next.size();++i) {
+            const auto& p=next[i];
+            // Promote arithmetic before narrowing and reject out-of-range
+            // endpoints. In particular, avoid float overflow from a finite
+            // center plus a finite (but very large) radius.
+            constexpr auto limit=static_cast<double>((std::numeric_limits<float>::max)());
+            const auto endpoint=[&](float center,bool upper,float& value) noexcept {
+                const auto r=static_cast<double>(p.radius);
+                const auto x=static_cast<double>(center)+(upper?r:-r);
+                if(!std::isfinite(x) || x < -limit || x > limit) return false;
+                // Round outward when nearest rounding reduces a bound;
+                // this preserves conservative discrete sphere coverage.
+                auto rounded=static_cast<float>(x);
+                // A tiny positive radius can also disappear in double
+                // addition at a very large center. Expand in that case.
+                const bool lost_radius=r>0 && x==static_cast<double>(center);
+                const bool lost_outward_center=x==(upper?r:-r) && (upper?center>0:center<0);
+                if(upper && (static_cast<double>(rounded)<x || lost_radius || lost_outward_center))
+                    rounded=std::nextafter(rounded,(std::numeric_limits<float>::infinity)());
+                if(!upper && (static_cast<double>(rounded)>x || lost_radius || lost_outward_center))
+                    rounded=std::nextafter(rounded,-(std::numeric_limits<float>::infinity)());
+                if(!std::isfinite(rounded)) return false;
+                value=rounded;
+                return true;
+            };
+            auto& b=bounds[i];
+            if(!endpoint(p.position.x,false,b.min_pt.x) || !endpoint(p.position.y,false,b.min_pt.y) ||
+               !endpoint(p.position.z,false,b.min_pt.z) || !endpoint(p.position.x,true,b.max_pt.x) ||
+               !endpoint(p.position.y,true,b.max_pt.y) || !endpoint(p.position.z,true,b.max_pt.z)) {
+                rollback();
+                return fail<PhysicsFrameStepReport>(PhysicsErrorCode::InvalidOutput,"Post-step particle bounds exceed finite float range.");
+            }
+        }
+        auto candidate=detect_broadphase_pairs(bounds);
+        if(!candidate) {
+            rollback();
+            return R::make_error(candidate.error());
+        }
+        const auto broadphase_path=telemetry_.last_execution_path;
+        // Both standard-allocator vector swaps are nonthrowing. Serialize
+        // access at the owning simulation boundary, as for the adapter.
+        auto report=R::make_value({integration_path,broadphase_path});
+        particles.swap(next);
+        pairs.swap(candidate.value());
+        inc(telemetry_.committed_frame_steps);
+        return report;
+    } catch(const std::bad_alloc&) {
+        rollback();
+        return fail<PhysicsFrameStepReport>(PhysicsErrorCode::AllocationFailed,"Frame staging allocation failed.");
+    } catch(const std::length_error&) {
+        rollback();
+        return fail<PhysicsFrameStepReport>(PhysicsErrorCode::AllocationFailed,"Frame staging size exceeded.");
+    }
 }
 } // namespace mtb::physics::hip_adapter
