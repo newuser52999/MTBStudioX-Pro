@@ -1118,6 +1118,10 @@ full suite still need verification after GitHub Actions billing is restored.
   - [ ] Windows PC: in the stage editor give two hazards 5 and 100 damage a
     second, play the stage and check the weak one costs about 4 health a touch
     and the strong one about 75.
+- [x] Editor self-test (`Source/Editor/workspaces.cpp`): on e66789a the Qt editor
+  check failed once in Voice Studio and passed on its twin run. The test gave
+  Windows speech only about 6 seconds. It now waits up to 60 seconds, ends at
+  once on a reported failure, and logs how long speech took.
 - [ ] Survival Horror, not changed: the stalker notices the player by distance
   alone, so it also reacts through walls and the closed cellar door
   (`move_stalker` in `Source/Core/survival_play.hpp`). Claude, next item.

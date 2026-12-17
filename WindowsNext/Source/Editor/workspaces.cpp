@@ -1289,16 +1289,22 @@ public:
    table_->selectRow(table_->rowCount()-1);
    const auto id=selected();
    voiced=generate_selected();
-   for(int i=0;voiced&&i<300;++i){
+   // The first use of Windows speech can take many seconds on a busy machine,
+   // so wait on the clock; a reported failure ends the wait at once.
+   const QString busy=tr("Generating...");
+   QElapsedTimer waited;waited.start();
+   while(voiced&&waited.elapsed()<60000&&status_->text()==busy){
     QApplication::processEvents(QEventLoop::AllEvents,50);
     const auto* c=cue(id);
     if(c&&c->voice_asset_id)break;
     QThread::msleep(20);
    }
+   const auto took=waited.elapsed();
    const auto* c=cue(id);
    const auto* asset=c?doc_->session().assets().find(c->voice_asset_id):nullptr;
    voiced=asset&&asset->kind==AssetKind::Audio&&QFileInfo(doc_->absolute_asset_path(*asset)).size()>44;
    spoken=voiced?QStringLiteral("WAV %1 bytes").arg(QFileInfo(doc_->absolute_asset_path(*asset)).size()):QStringLiteral("FAILED: %1").arg(status_->text());
+   spoken+=QStringLiteral(" after %1 ms").arg(took);
   }
 #endif
   log+=QStringLiteral("Voice: line %1, %2 local voices, speech %3\n").arg(ok?"ok":"FAILED").arg(voices).arg(spoken);
