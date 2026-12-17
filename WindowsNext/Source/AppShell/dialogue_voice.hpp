@@ -4,6 +4,7 @@
 // checks it), and the line's voice_asset_id points at it. All or nothing: a
 // failed step leaves no file, no asset and no link behind. Free of
 // <windows.h> so it can be tested anywhere.
+#include "../Core/mtb_fnv1a.hpp"
 #include "../Core/hybrid_project_session.hpp"
 #include "../Core/utf8_path.hpp"
 #include "../Core/audio_asset_importer.hpp"
@@ -17,11 +18,7 @@
 namespace mtb::app::dialogue_voice {
 
 inline std::string fnv1a64_text(const std::vector<std::uint8_t>& bytes){
- std::uint64_t hash=14695981039346656037ull;
- for(const auto byte:bytes){hash^=byte;hash*=1099511628211ull;}
- char text[32]{};
- std::snprintf(text,sizeof text,"fnv1a64:%016llx",static_cast<unsigned long long>(hash));
- return text;
+ return hash::fnv1a64_text(hash::fnv1a64(bytes));
 }
 
 // `project_file` is the saved project (its folder holds Assets/). On success

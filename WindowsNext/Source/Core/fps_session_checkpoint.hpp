@@ -1,4 +1,5 @@
 #pragma once
+#include "mtb_fnv1a.hpp"
 #include "fps_campaign_checkpoint_codec.hpp"
 #include "fps_player_checkpoint_codec.hpp"
 
@@ -38,9 +39,7 @@ inline void put(EncodedSessionCheckpoint& data,std::uint64_t value,unsigned coun
 }
 [[nodiscard]] inline std::uint64_t checksum(const EncodedSessionCheckpoint& data,
                                              std::size_t length) noexcept {
-    std::uint64_t hash=14695981039346656037ULL;
-    for(std::size_t i=0;i<length;++i){hash^=data.bytes[i];hash*=1099511628211ULL;}
-    return hash;
+    return hash::fnv1a64(std::span<const std::uint8_t>(data.bytes.data(),length));
 }
 [[nodiscard]] inline bool matches(const PlayerCheckpoint& p,const MissionCheckpoint& mission) noexcept {
     return p.identity.valid()&&p.mission_id==mission.mission_id&&

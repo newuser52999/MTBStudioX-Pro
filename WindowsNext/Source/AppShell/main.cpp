@@ -1960,7 +1960,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     mtb::RgbaImage decoded;
     if(!GlobalMemoryStatusEx(&memory)||!mtb::load_image_bounded(factory.Get(),source.c_str(),memory.ullAvailPhys,bytes.size(),decoded))throw std::runtime_error("PNG decode failed or memory limit exceeded");
    }
-   std::uint64_t hash=14695981039346656037ull;for(auto byte:bytes){hash^=byte;hash*=1099511628211ull;}
+   // Decimal, unlike the other importers: catalogs already store it this way (project_wav.hpp reads both).
+   const std::uint64_t hash=mtb::hash::fnv1a64(bytes);
    std::filesystem::create_directories(destination.parent_path());
    if(!std::filesystem::copy_file(source,destination,std::filesystem::copy_options::none))throw std::runtime_error("Copy failed");
    return mtb::hybrid::DecodedAsset<std::vector<std::uint8_t>>{std::move(bytes),"fnv1a64:"+std::to_string(hash)};

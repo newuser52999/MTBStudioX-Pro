@@ -1,4 +1,5 @@
 #pragma once
+#include "mtb_fnv1a.hpp"
 #include "fps_player_checkpoint.hpp"
 #include <cstring>
 #include <limits>
@@ -43,11 +44,7 @@ inline void put_double(EncodedPlayerCheckpoint& data,std::size_t& pos,double x) 
     return value;
 }
 [[nodiscard]] inline std::uint64_t checksum(const EncodedPlayerCheckpoint& data) noexcept {
-    std::uint64_t hash=14695981039346656037ULL;
-    for(std::size_t i=0;i<data.bytes.size()-8U;++i){
-        hash^=data.bytes[i];hash*=1099511628211ULL;
-    }
-    return hash;
+    return hash::fnv1a64(std::span<const std::uint8_t>(data.bytes.data(),data.bytes.size()-8U));
 }
 // Structural checks use the broadest supported rule limits. The configured
 // host rules, world bounds, identity and catalog must still be checked by

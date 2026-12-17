@@ -1,5 +1,6 @@
 #pragma once
 
+#include "mtb_fnv1a.hpp"
 #include "path_within.hpp"
 #include "../AppShell/atomic_file.hpp"
 #include "sim_make_asset_catalog.hpp"
@@ -37,21 +38,16 @@ class VoiceAssetStore final {
     static std::string content_hash(const VoiceAudioBuffer& audio)
     {
         // FNV-1a is a deterministic catalog fingerprint, not a security hash.
-        std::uint64_t hash = 14695981039346656037ULL;
+        mtb::hash::Fnv1a64 hash;
         for (const float sample : audio.samples) {
             std::uint32_t bits = 0;
             static_assert(sizeof(bits) == sizeof(sample),
                           "float32 WAV requires 32-bit float");
             std::memcpy(&bits, &sample, sizeof(bits));
-            for (unsigned shift = 0; shift < 32U; shift += 8U) {
-                hash ^= static_cast<std::uint8_t>(bits >> shift);
-                hash *= 1099511628211ULL;
-            }
+            for (unsigned shift = 0; shift < 32U; shift += 8U)
+                hash.add(static_cast<std::uint8_t>(bits >> shift));
         }
-        std::ostringstream result;
-        result << "fnv1a64:" << std::hex << std::setw(16)
-               << std::setfill('0') << hash;
-        return result.str();
+        return mtb::hash::fnv1a64_text(hash.value());
     }
 
     static bool write_float_wav(const std::filesystem::path& path,

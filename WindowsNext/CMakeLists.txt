@@ -940,6 +940,7 @@ if(BUILD_TESTING)
    stage_package
    stage_physics_basic
    stage_play
+   mtb_fnv1a
    stage_play_hazard
    stage_play_heal
    stage_play_lift
