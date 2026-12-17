@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <utility>
 #include <vector>
 
 namespace mtb::survival {
@@ -20,7 +21,11 @@ public:
  static constexpr double world_w=20,world_h=12;
  static constexpr std::uint64_t key_id=1,medkit_id=2;
  struct Item { std::uint64_t id; scene2d::Bounds bounds; bool taken; };
- struct Stalker { double x,y; double speed=1.6,sight=5.0,damage=34; };
+ struct Stalker {
+  double x,y; double speed=1.6,sight=5.0,damage=34;
+  bool chasing=false; double seen_x=0,seen_y=0,lost_time=0;  // where it last saw the player, and how long ago
+ };
+ static constexpr double give_up=6.0;              // seconds it searches without seeing the player
 private:
  // Movement runs through the shared MTBX physics bridge (provider MTBX1). It
  // lives on the heap because the runtime keeps a callback into it, so moving
@@ -57,23 +62,55 @@ private:
  static double distance(const scene2d::Bounds& a,const scene2d::Bounds& b){
   return std::hypot(a.x+a.width/2-b.x-b.width/2,a.y+a.height/2-b.y-b.height/2);
  }
- // The stalker walks straight at the player once it can see them, sliding
- // along walls like the player does, and keeps to its corner otherwise.
- void move_stalker(double dt){
+ // Whether the stalker can see the player: in range, with a clear line to the
+ // middle or any corner of them. Walls and the closed door block the view.
+ bool sees_player(const std::vector<scene2d::Bounds>& blockers)const{
   const auto me=body();
-  const scene2d::Bounds them{stalker_.x,stalker_.y,size,size};
-  const double gap=distance(me,them);
-  if(gap>stalker_.sight||gap<0.01)return;
-  const double dx=(me.x-them.x)/gap*stalker_.speed*dt,dy=(me.y-them.y)/gap*stalker_.speed*dt;
+  if(distance(me,{stalker_.x,stalker_.y,size,size})>stalker_.sight)return false;
+  const double ex=stalker_.x+size/2,ey=stalker_.y+size/2;
+  const double inset=0.05,far_side=size-inset;
+  const double points[5][2]={{size/2,size/2},{inset,inset},{far_side,inset},{inset,far_side},{far_side,far_side}};
+  for(const auto& point:points){
+   const double px=me.x+point[0],py=me.y+point[1];
+   if(std::none_of(blockers.begin(),blockers.end(),[&](const scene2d::Bounds& b){return crosses(ex,ey,px,py,b);}))return true;
+  }
+  return false;
+ }
+ // The stalker walks straight at the player while it can see them, sliding
+ // along walls like the player does. When they slip out of sight it goes to
+ // where it last saw them, then waits there. Until it sees them it stays put.
+ void move_stalker(double dt){
+  const auto blockers=solids();
+  if(sees_player(blockers)){
+   stalker_.chasing=true;stalker_.lost_time=0;
+   stalker_.seen_x=runtime_.player().x;stalker_.seen_y=runtime_.player().y;
+  }else if(stalker_.chasing&&(stalker_.lost_time+=dt)>give_up)stalker_.chasing=false;
+  if(!stalker_.chasing)return;
+  const double to_x=stalker_.seen_x-stalker_.x,to_y=stalker_.seen_y-stalker_.y,gap=std::hypot(to_x,to_y);
+  if(gap<0.01)return;
+  const double pace=(std::min)(stalker_.speed*dt,gap),dx=to_x/gap*pace,dy=to_y/gap*pace;
   const auto blocked=[&](double x,double y){
    const scene2d::Bounds next{x,y,size,size};
-   for(const auto& wall:solids())if(next.intersects(wall))return true;
+   for(const auto& wall:blockers)if(next.intersects(wall))return true;
    return false;
   };
   if(!blocked(stalker_.x+dx,stalker_.y))stalker_.x+=dx;
   if(!blocked(stalker_.x,stalker_.y+dy))stalker_.y+=dy;
  }
 public:
+ // Whether the straight line from a to b touches the box, edges included, so
+ // two boxes that meet leave no gap to see through.
+ static bool crosses(double ax,double ay,double bx,double by,const scene2d::Bounds& box){
+  double enter=0,leave=1;
+  const auto clip=[&](double from,double delta,double low,double high){
+   if(delta==0)return from>=low&&from<=high;
+   double t0=(low-from)/delta,t1=(high-from)/delta;
+   if(t0>t1)std::swap(t0,t1);
+   enter=(std::max)(enter,t0);leave=(std::min)(leave,t1);
+   return enter<=leave;
+  };
+  return clip(ax,bx-ax,box.x,box.x+box.width)&&clip(ay,by-ay,box.y,box.y+box.height);
+ }
  SurvivalPlay(){bridge_installed_=bridge_->install(runtime_.motion_providers());reset();}
  bool reset(){
   if(bridge_installed_)runtime_.motion_providers().select(PhysicsProvider::MTBX1);
