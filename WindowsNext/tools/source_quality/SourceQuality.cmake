@@ -58,11 +58,18 @@ foreach(shipping mtbstudiox_pro mtbstudiox_editor)
    endif()
   endforeach()
   if(BUILD_TESTING)
+   # Plain paths, not $<TARGET_FILE:...>: CTest would treat that as a build
+   # dependency and refuse to start the test in builds that only make the tests.
+   get_target_property(shipping_name ${shipping} OUTPUT_NAME)
+   if(NOT shipping_name)
+    set(shipping_name ${shipping})
+   endif()
+   get_target_property(shipping_dir ${shipping} BINARY_DIR)
    add_test(NAME mtb_source_quality_runtime_isolation_${shipping}
-    COMMAND "${CMAKE_COMMAND}" -DBINARY=$<TARGET_FILE:${shipping}>
+    COMMAND "${CMAKE_COMMAND}" "-DSEARCH_DIR=${shipping_dir}" "-DCONFIG=$<CONFIG>"
+     "-DNAME=${shipping_name}${CMAKE_EXECUTABLE_SUFFIX}"
      -P "${MTB_SOURCE_QUALITY_DIR}/check_runtime_isolation.cmake")
-   # Builds that only make the tests (mtb_all_tests) report this as skipped.
-   set_tests_properties(mtb_source_quality_runtime_isolation_${shipping} PROPERTIES SKIP_REGULAR_EXPRESSION "Binary not found")
+   set_tests_properties(mtb_source_quality_runtime_isolation_${shipping} PROPERTIES SKIP_REGULAR_EXPRESSION "Binary not built")
   endif()
  endif()
 endforeach()
