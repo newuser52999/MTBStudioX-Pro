@@ -5,6 +5,7 @@
 #include "../Core/stage_play.hpp"
 #include "../Core/play_input_map.hpp"
 #include "../Core/windows_gamepad.hpp"
+#include "play_window_view.hpp"
 #include "play_camera.hpp"
 #include <algorithm>
 #include <chrono>
@@ -236,33 +237,8 @@ inline void draw(HDC dc){
     }
 }
 
-inline void paint(HWND window){
-    PAINTSTRUCT ps{};
-    HDC target=BeginPaint(window,&ps);
-    RECT client{};
-    GetClientRect(window,&client);
-    HDC buffer=CreateCompatibleDC(target);
-    HBITMAP bitmap=buffer?CreateCompatibleBitmap(target,view_width,view_height):nullptr;
-    if(bitmap){
-        HGDIOBJ previous=SelectObject(buffer,bitmap);
-        draw(buffer);
-        const double scale=(std::min)(double(client.right)/view_width,double(client.bottom)/view_height);
-        const int w=static_cast<int>(view_width*scale),h=static_cast<int>(view_height*scale);
-        const int x=(client.right-w)/2,y=(client.bottom-h)/2;
-        HBRUSH black=static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
-        RECT bars[4]={{0,0,client.right,y},{0,y+h,client.right,client.bottom},
-                      {0,y,x,y+h},{x+w,y,client.right,y+h}};
-        for(const auto& bar:bars)FillRect(target,&bar,black);
-        SetStretchBltMode(target,COLORONCOLOR);
-        StretchBlt(target,x,y,w,h,buffer,0,0,view_width,view_height,SRCCOPY);
-        SelectObject(buffer,previous);
-        DeleteObject(bitmap);
-    }
-    if(buffer)DeleteDC(buffer);
-    EndPaint(window,&ps);
-}
-
-inline bool key(int code){return (GetAsyncKeyState(code)&0x8000)!=0;}
+inline void paint(HWND window){play_window::paint_scaled(window,view_width,view_height,draw);}
+using play_window::key;
 
 inline void tick(HWND window){
     const auto now=std::chrono::steady_clock::now();

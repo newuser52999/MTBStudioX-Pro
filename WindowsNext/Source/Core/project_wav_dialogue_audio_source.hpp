@@ -1,5 +1,6 @@
 #pragma once
 
+#include "path_within.hpp"
 #include "audio_asset_importer.hpp"
 #include "dialogue_playback_controller.hpp"
 #include "sim_make_asset_catalog.hpp"
@@ -22,16 +23,6 @@ class ProjectWavDialogueAudioSource final : public DialogueAudioSource {
     const sim_make::AssetCatalog* catalog_ = nullptr;
     sim_make::EngineId engine_ = sim_make::EngineId::Fighting;
     std::size_t max_samples_ = VoiceAudioBuffer::max_samples;
-
-    static bool within_root(const std::filesystem::path& candidate,
-                            const std::filesystem::path& root)
-    {
-        const auto relative = candidate.lexically_relative(root);
-        if (relative.empty() || relative.is_absolute()) return false;
-        const auto first = relative.begin();
-        return first != relative.end() &&
-               *first != std::filesystem::path("..");
-    }
 
 public:
     ProjectWavDialogueAudioSource(
@@ -81,7 +72,7 @@ public:
 
             const auto candidate = root_ / relative;
             const auto canonical = fs::canonical(candidate);
-            if (!within_root(canonical, root_) ||
+            if (!path_is_within(canonical, root_) ||
                 !fs::is_regular_file(canonical) ||
                 canonical.extension() != ".wav") {
                 return {};

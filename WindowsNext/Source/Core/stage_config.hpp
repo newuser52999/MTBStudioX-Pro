@@ -8,6 +8,7 @@
 #include <limits>
 #include <filesystem>
 #include <utility>
+#include "path_within.hpp"
 #include "sim_make_asset_catalog.hpp"
 
 namespace mtb::stage {
@@ -44,25 +45,6 @@ inline bool valid_config(const StageConfig& config)
     return true;
 }
 
-namespace detail {
-
-// Compare canonical paths rather than only lexical paths. This prevents a
-// project-relative path from escaping through a symlink located inside the
-// project directory.
-inline bool path_is_within(const std::filesystem::path& candidate,
-                           const std::filesystem::path& root)
-{
-    const auto relative = candidate.lexically_relative(root);
-    if (relative.empty() || relative.is_absolute()) {
-        return false;
-    }
-
-    const auto first = relative.begin();
-    return first != relative.end() && *first != std::filesystem::path("..");
-}
-
-} // namespace detail
-
 inline bool valid_config_assets(
     const StageConfig& config,
     const std::filesystem::path& project_root,
@@ -82,7 +64,7 @@ inline bool valid_config_assets(
             }
 
             const auto full = fs::weakly_canonical(fs::path(layer.path));
-            if (!detail::path_is_within(full, root) ||
+            if (!path_is_within(full, root) ||
                 !fs::is_regular_file(full)) {
                 return false;
             }
@@ -137,7 +119,7 @@ inline bool make_project_relative(
             }
 
             const auto full = fs::weakly_canonical(path);
-            if (!detail::path_is_within(full, root)) {
+            if (!path_is_within(full, root)) {
                 // Preserve external paths as absolute paths. In particular,
                 // do not turn an in-project symlink to an external target into
                 // a portable project-relative reference.
@@ -185,7 +167,7 @@ inline bool resolve_project_paths(
             }
 
             const auto full = fs::weakly_canonical(root / path);
-            if (!detail::path_is_within(full, root)) {
+            if (!path_is_within(full, root)) {
                 return false;
             }
             layer.path = full.wstring();

@@ -1210,3 +1210,19 @@ Implementation and API contract: [BLUEPRINT_DEBUGGER_PROFILER_HANDOFF.md](Window
     with both kinds of version 8 file.
   - [ ] Windows PC: open a project saved by an older build, save it, close and
     reopen it; dialogue lines and scenes are still there.
+- [x] Removed duplicated code; no feature was removed. A scan of the 271 source
+  files found 0.57% repeated lines.
+  - `Core/path_within.hpp` replaces seven copies of the "is this file inside the
+    project" check. The copies accepted `Assets/../../file` unless the caller
+    had already resolved it; the shared one refuses it. New `path_within_test`.
+  - `AppShell/play_window_view.hpp` holds the window scaling and key code that the
+    platformer and Survival Horror play windows each had.
+  - `image_wic.hpp`: the plain and memory-limited loaders share one decoder.
+  - Deleted `Core/dx12_runtime.hpp`: never included, and `Dx12Device` with
+    `register_dx12()` in `dx12_device.hpp` does the same and more.
+  - The CMake and smoke test lists have one name per line, in alphabetical order.
+    The single long lines had caused a conflict in almost every merge.
+  - Tests run: smoke suite with MinGW under Wine, `image_wic_test`, and
+    `path_within_test` with ASan/UBSan.
+  - [ ] Windows PC: resize both play windows; the picture keeps its shape with
+    black bars, and Esc closes the window.

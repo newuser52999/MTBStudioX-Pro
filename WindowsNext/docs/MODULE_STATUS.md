@@ -22,6 +22,5 @@ Last checked: 2026-12-14 (Claude, from `cbabba6`).
 | `Core/fighting_physics_runtime.hpp` | **Wired** (fighting knockback commit) | The fighting preview's hit knockback runs on the MTBX physics bridge through the new `Core/fighting_knockback.hpp`, with a new `place()` added to the adapter. Walking stays with `fighting_movement.hpp`, and `MatchRuntime` still decides hits and health. |
 | `Core/sim_make_runtime.hpp` | Awaiting a feature | SIM MAKE frame root (city, transit, treasury). There is no SIM MAKE window yet. |
 | `Core/lsr_render_features.hpp`, `Core/lsr_path_reference.hpp` | Awaiting a feature | MTB LSR capability contract and a CPU path-tracing reference. No LSR render mode is exposed in the UI yet. |
-| `Core/dx12_runtime.hpp` | Awaiting a feature | Engine-services wrapper for DX12. The app drives DX12 through `dx12_*` viewport classes directly. No test. |
 | `Core/libvlc_playback_provider.hpp` | Optional, not built in | libVLC playback provider for `media_playback_router.hpp`. It needs libVLC, which the build doesn't bundle. No test. |
 | `Core/windows_video_preview.hpp`, `Core/windows_timeline_video_sink.hpp` | Alternative path, Codex | Asynchronous video worker. The app uses the synchronous `WindowsTimelineMediaSource`, and the checklist says not to run both for one video. Switch only if long seeks freeze the window on real hardware. |

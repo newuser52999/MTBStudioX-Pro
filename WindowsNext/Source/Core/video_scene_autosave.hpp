@@ -1,5 +1,6 @@
 #pragma once
 
+#include "path_within.hpp"
 #include "video_scene_persistence.hpp"
 #include "video_scene_timeline_editor.hpp"
 
@@ -76,16 +77,6 @@ class VideoSceneRecoveryStore final {
     std::filesystem::path root_;
     static constexpr std::uintmax_t max_snapshot_bytes = 8U * 1024U * 1024U;
 
-    static bool within_root(const std::filesystem::path& file,
-                            const std::filesystem::path& root)
-    {
-        const auto relative = file.lexically_relative(root);
-        if (relative.empty() || relative.is_absolute()) return false;
-        const auto first = relative.begin();
-        return first != relative.end() &&
-            *first != std::filesystem::path("..");
-    }
-
 public:
     explicit VideoSceneRecoveryStore(const std::filesystem::path& project_root)
     {
@@ -128,7 +119,7 @@ public:
         try {
             fs::create_directories(directory);
             const auto canonical_directory = fs::canonical(directory);
-            if (!within_root(canonical_directory, root_) ||
+            if (!path_is_within(canonical_directory, root_) ||
                 fs::exists(temporary)) return false;
 
             {
@@ -190,7 +181,7 @@ public:
             try {
                 if (!fs::exists(file)) continue;
                 const auto canonical_file = fs::canonical(file);
-                if (!within_root(canonical_file, root_) ||
+                if (!path_is_within(canonical_file, root_) ||
                     !fs::is_regular_file(canonical_file) ||
                     fs::file_size(canonical_file) > max_snapshot_bytes)
                     continue;
@@ -237,7 +228,7 @@ public:
             const auto file = snapshot_path();
             if (!fs::exists(file)) return true;
             const auto canonical_file = fs::canonical(file);
-            if (!within_root(canonical_file, root_) ||
+            if (!path_is_within(canonical_file, root_) ||
                 !fs::is_regular_file(canonical_file)) return false;
             return fs::remove(canonical_file);
         } catch (...) {

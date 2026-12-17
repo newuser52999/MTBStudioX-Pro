@@ -1,5 +1,6 @@
 #pragma once
 
+#include "path_within.hpp"
 #include "sim_make_asset_catalog.hpp"
 
 #include <filesystem>
@@ -29,16 +30,6 @@ struct VideoSourceResolution {
 class VideoSourceAssetResolver final {
     std::filesystem::path project_root_;
 
-    static bool is_within(const std::filesystem::path& file,
-                          const std::filesystem::path& root)
-    {
-        const auto relative = file.lexically_relative(root);
-        if (relative.empty() || relative.is_absolute()) return false;
-        const auto first = relative.begin();
-        return first != relative.end() &&
-               *first != std::filesystem::path("..");
-    }
-
     bool resolve_relative(const std::string& relative,
                           VideoSourceResolution& result) const
     {
@@ -59,7 +50,7 @@ class VideoSourceAssetResolver final {
                 return false;
             }
             const auto canonical = std::filesystem::canonical(candidate);
-            if (!is_within(canonical, project_root_)) {
+            if (!path_is_within(canonical, project_root_)) {
                 result.status = VideoSourceStatus::OutsideProject;
                 return false;
             }
@@ -132,7 +123,7 @@ public:
             return false;
         try {
             const auto canonical = std::filesystem::canonical(relocated_file);
-            if (!is_within(canonical, project_root_) ||
+            if (!path_is_within(canonical, project_root_) ||
                 !std::filesystem::is_regular_file(canonical)) return false;
             const auto relative = std::filesystem::relative(
                 canonical, project_root_).generic_string();

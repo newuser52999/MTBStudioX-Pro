@@ -5,6 +5,7 @@
 #include "../Core/survival_play.hpp"
 #include "../Core/play_input_map.hpp"
 #include "../Core/windows_gamepad.hpp"
+#include "play_window_view.hpp"
 #include <chrono>
 #include <cmath>
 #include <cwchar>
@@ -93,28 +94,8 @@ inline void draw(HDC dc){
  if(!said.empty())text(dc,250,12,std::wstring(said.begin(),said.end()),RGB(240,220,160));
  if(game.won())text(dc,300,200,L"You escaped.  Press R to play again",RGB(120,230,150));
 }
-inline void paint(HWND window){
- PAINTSTRUCT ps{};
- HDC target=BeginPaint(window,&ps);
- RECT client{};GetClientRect(window,&client);
- HDC buffer=CreateCompatibleDC(target);
- HBITMAP bitmap=buffer?CreateCompatibleBitmap(target,view_width,view_height):nullptr;
- if(bitmap){
-  const auto previous=SelectObject(buffer,bitmap);
-  draw(buffer);
-  const double fit=(std::min)(double(client.right)/view_width,double(client.bottom)/view_height);
-  const int w=int(view_width*fit),h=int(view_height*fit),x=(client.right-w)/2,y=(client.bottom-h)/2;
-  HBRUSH black=static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
-  RECT bars[4]={{0,0,client.right,y},{0,y+h,client.right,client.bottom},{0,y,x,y+h},{x+w,y,client.right,y+h}};
-  for(const auto& b:bars)FillRect(target,&b,black);
-  SetStretchBltMode(target,COLORONCOLOR);
-  StretchBlt(target,x,y,w,h,buffer,0,0,view_width,view_height,SRCCOPY);
-  SelectObject(buffer,previous);DeleteObject(bitmap);
- }
- if(buffer)DeleteDC(buffer);
- EndPaint(window,&ps);
-}
-inline bool key(int code){return (GetAsyncKeyState(code)&0x8000)!=0;}
+inline void paint(HWND window){play_window::paint_scaled(window,view_width,view_height,draw);}
+using play_window::key;
 inline void tick(HWND window){
  const auto now=std::chrono::steady_clock::now();
  const double seconds=std::chrono::duration<double>(now-last_tick).count();

@@ -45,7 +45,8 @@ for name in sorted({n for n in foreach_names if foreach_names.count(n) > 1}):
     problems.append(f"'{name}' appears {foreach_names.count(name)} times in foreach(test_name ...) lists")
 
 smoke_targets = set()
-for line in re.findall(r"--target\s+([^\n]+)", smoke):
+# The targets follow --target on one line or on lines of their own.
+for line in re.findall(r"--target((?:\s+\w+)+)", smoke):
     smoke_targets.update(t[:-len("_test")] for t in line.split() if t.endswith("_test"))
 for name in sorted(smoke_targets - set(counts)):
     problems.append(f"windows-smoke.yml builds {name}_test, which CMake does not define")
