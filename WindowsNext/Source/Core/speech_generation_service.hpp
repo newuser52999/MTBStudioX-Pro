@@ -68,6 +68,19 @@ class SpeechGenerationService {
                valid_output_name(request.output_name);
     }
 
+    // A failing discovery probe makes only that provider unavailable.
+    // LocalFirst may still try the explicitly approved online route.
+    static bool ready(SpeechProvider* provider,
+                      SpeechProviderKind expected_kind) noexcept
+    {
+        try {
+            return provider && provider->available() &&
+                   provider->kind() == expected_kind;
+        } catch (...) {
+            return false;
+        }
+    }
+
     SpeechSynthesisResult run(SpeechProvider& provider,
                               const SpeechRequest& request,
                               SpeechProviderKind expected_kind) const noexcept
@@ -109,22 +122,20 @@ public:
 
     SpeechSynthesisResult generate(const SpeechRequest& request) const noexcept
     {
-        if (!valid_request(request)) {
-            return {};
-        }
-
         try {
+            if (!valid_request(request)) {
+                return {};
+            }
+
             if (mode_ == SpeechRoutingMode::LocalOnly) {
-                if (!local_ || !local_->available() ||
-                    local_->kind() != SpeechProviderKind::Local) {
+                if (!ready(local_, SpeechProviderKind::Local)) {
                     return {};
                 }
                 return run(*local_, request, SpeechProviderKind::Local);
             }
 
             if (mode_ == SpeechRoutingMode::LocalFirst) {
-                if (local_ && local_->available() &&
-                    local_->kind() == SpeechProviderKind::Local) {
+                if (ready(local_, SpeechProviderKind::Local)) {
                     auto local_result =
                         run(*local_, request, SpeechProviderKind::Local);
                     if (local_result) {
@@ -139,8 +150,8 @@ public:
 
             // Online generation, including LocalFirst fallback, always
             // requires explicit user approval.
-            if (!online_approved_ || !online_ || !online_->available() ||
-                online_->kind() != SpeechProviderKind::Online) {
+            if (!online_approved_ ||
+                !ready(online_, SpeechProviderKind::Online)) {
                 return {};
             }
 
