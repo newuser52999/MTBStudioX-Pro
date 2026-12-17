@@ -1,5 +1,6 @@
 #pragma once
 #include "recording_io.hpp"
+#include "../Core/utf8_path.hpp"
 #include "recording_publish.hpp"
 #include "../Core/hybrid_project_files.hpp"
 #include "../Core/project_wav.hpp"
@@ -48,7 +49,7 @@ bool restore_recording(const fs::path& pending,const fs::path& project,Loader& l
 
  {
   PublishGuard guard(staging);
-  if(!guard.held()||!matches_snapshot(pending,staged,name.u8string()))return false;
+  if(!guard.held()||!matches_snapshot(pending,staged,mtb::path_utf8(name)))return false;
   if(!move_new(staged,destination))return false;
   // Keep the snapshot available for Save As. Roll back if a different
   // asset prevents the complete project from loading.

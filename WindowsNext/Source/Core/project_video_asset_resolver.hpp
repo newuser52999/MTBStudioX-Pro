@@ -1,5 +1,6 @@
 #pragma once
 
+#include "path_within.hpp"
 #include "sim_make_asset_catalog.hpp"
 
 #include <cctype>
@@ -16,16 +17,6 @@ class ProjectVideoAssetResolver final {
     const sim_make::AssetCatalog* catalog_ = nullptr;
     sim_make::EngineId engine_ = sim_make::EngineId::Fighting;
     std::uintmax_t max_file_bytes_ = 20ULL * 1024ULL * 1024ULL * 1024ULL;
-
-    static bool within_root(const std::filesystem::path& file,
-                            const std::filesystem::path& root)
-    {
-        const auto relative = file.lexically_relative(root);
-        if (relative.empty() || relative.is_absolute()) return false;
-        const auto first = relative.begin();
-        return first != relative.end() &&
-               *first != std::filesystem::path("..");
-    }
 
     static bool supported_extension(const std::filesystem::path& path)
     {
@@ -69,7 +60,8 @@ public:
         if (!ready() || asset_id == 0U) return {};
         const auto* asset = catalog_->find(asset_id);
         if (!asset || asset->engine != engine_ ||
-            asset->kind != sim_make::AssetKind::Background ||
+            (asset->kind != sim_make::AssetKind::Background &&
+             !sim_make::holds_video(asset->kind)) ||
             asset->state != sim_make::AssetState::Imported ||
             asset->relative_source.empty()) return {};
         try {
@@ -78,7 +70,7 @@ public:
                 relative.has_root_directory() ||
                 !supported_extension(relative)) return {};
             const auto canonical = fs::canonical(root_ / relative);
-            if (!within_root(canonical, root_) ||
+            if (!path_is_within(canonical, root_) ||
                 !fs::is_regular_file(canonical)) return {};
             const auto size = fs::file_size(canonical);
             if (size == 0U || size > max_file_bytes_) return {};

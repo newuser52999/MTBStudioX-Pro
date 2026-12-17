@@ -5,6 +5,7 @@
 #include "../Core/survival_play.hpp"
 #include "../Core/play_input_map.hpp"
 #include "../Core/windows_gamepad.hpp"
+#include "play_window_view.hpp"
 #include <chrono>
 #include <cmath>
 #include <cwchar>
@@ -18,6 +19,7 @@ inline SurvivalPlay game;
 inline mtb::input::XInputDevices gamepads;
 inline std::chrono::steady_clock::time_point last_tick;
 inline mtb::play_input::Edge restart;
+inline mtb::play_input::ExitGesture exit_gesture; // Esc, or hold Back on the pad
 inline HWND window_handle=nullptr;
 
 // World metres to view pixels; north is up.
@@ -87,39 +89,23 @@ inline void draw(HDC dc){
  if(held==L"Inventory: ")held+=L"empty";
  text(dc,176,hud+2,held);
  text(dc,520,hud+2,game.style()==mtb::survival::ControlStyle::ClassicTank?L"Controls: tank (Tab)":L"Controls: modern (Tab)");
- text(dc,10,hud+20,L"W/S or up/down: move   A/D: turn   Shift: walk   E: use   R: restart",RGB(150,166,190));
+ text(dc,10,hud+20,L"W/S or up/down: move   A/D: turn   Shift: walk   E: use   R: restart   Esc: close",RGB(150,166,190));
  const std::string said=game.message();
  if(!said.empty())text(dc,250,12,std::wstring(said.begin(),said.end()),RGB(240,220,160));
  if(game.won())text(dc,300,200,L"You escaped.  Press R to play again",RGB(120,230,150));
 }
-inline void paint(HWND window){
- PAINTSTRUCT ps{};
- HDC target=BeginPaint(window,&ps);
- RECT client{};GetClientRect(window,&client);
- HDC buffer=CreateCompatibleDC(target);
- HBITMAP bitmap=buffer?CreateCompatibleBitmap(target,view_width,view_height):nullptr;
- if(bitmap){
-  const auto previous=SelectObject(buffer,bitmap);
-  draw(buffer);
-  const double fit=(std::min)(double(client.right)/view_width,double(client.bottom)/view_height);
-  const int w=int(view_width*fit),h=int(view_height*fit),x=(client.right-w)/2,y=(client.bottom-h)/2;
-  HBRUSH black=static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
-  RECT bars[4]={{0,0,client.right,y},{0,y+h,client.right,client.bottom},{0,y,x,y+h},{x+w,y,client.right,y+h}};
-  for(const auto& b:bars)FillRect(target,&b,black);
-  SetStretchBltMode(target,COLORONCOLOR);
-  StretchBlt(target,x,y,w,h,buffer,0,0,view_width,view_height,SRCCOPY);
-  SelectObject(buffer,previous);DeleteObject(bitmap);
- }
- if(buffer)DeleteDC(buffer);
- EndPaint(window,&ps);
-}
-inline bool key(int code){return (GetAsyncKeyState(code)&0x8000)!=0;}
+inline void paint(HWND window){play_window::paint_scaled(window,view_width,view_height,draw);}
+using play_window::key;
 inline void tick(HWND window){
  const auto now=std::chrono::steady_clock::now();
  const double seconds=std::chrono::duration<double>(now-last_tick).count();
  last_tick=now;
  mtb::play_input::SurvivalFrame frame;
- if(GetForegroundWindow()==window)frame=mtb::play_input::survival(key,gamepads.read(0));
+ mtb::input::GamepadState pad{};
+ const bool front=GetForegroundWindow()==window;
+ if(front){pad=gamepads.read(0);frame=mtb::play_input::survival(key,pad);}
+ const auto now_ms=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count());
+ if(exit_gesture.update([&](int code){return front&&key(code);},pad,now_ms)){DestroyWindow(window);return;}
  const auto& input=frame.input;
  if(restart.pressed(frame.restart))game.reset();
  if(!game.update(seconds,input))game.reset();
@@ -152,6 +138,7 @@ inline bool open(HINSTANCE instance){
   CW_USEDEFAULT,CW_USEDEFAULT,size.right-size.left,size.bottom-size.top,nullptr,nullptr,instance,nullptr);
  if(!window_handle)return false;
  last_tick=std::chrono::steady_clock::now();
+ exit_gesture.reset();
  if(!SetTimer(window_handle,1,15,nullptr)){DestroyWindow(window_handle);return false;}
  ShowWindow(window_handle,SW_SHOW);
  return true;

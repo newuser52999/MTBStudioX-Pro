@@ -23,10 +23,11 @@ public:
  layers_.erase(found);return true;
  }
  std::size_t size()const{return layers_.size();}
- std::vector<mtb::sprites::RenderSprite> commands(mtb::parallax::Position camera,double zoom)const{
+ // pivot: screen point kept fixed while zooming (see Rig::project).
+ std::vector<mtb::sprites::RenderSprite> commands(mtb::parallax::Position camera,double zoom,mtb::parallax::Position pivot={})const{
  std::vector<mtb::sprites::RenderSprite> out;
  for(auto id:rig_.draw_order())for(const auto& layer:layers_)if(layer.transform.id==id){
- mtb::parallax::Position p;if(!rig_.project(id,camera,zoom,p))break;
+ mtb::parallax::Position p;if(!rig_.project(id,camera,zoom,p,pivot))break;
  mtb::sprites::DrawSprite sprite{id,{p.x,p.y,layer.width*zoom,layer.height*zoom},{0,0,layer.width,layer.height,1,0}};
  out.push_back({sprite,layer.texture,0,0,1,1});break;
  }return out;

@@ -1,6 +1,25 @@
 # Windows build checklist
 
+## Integration of all open work (2026-12-18)
+
+Record: [WindowsNext/docs/INTEGRATION_20261218.md](WindowsNext/docs/INTEGRATION_20261218.md).
+
+- [x] Phase 3, Clone, voice, FPS, AMD, NPU, SIM MAKE and Blueprint branches reconciled on one branch (PR 92).
+- [x] `blueprint_profiler_tests` and every other registered test is built by the smoke workflow.
+- [x] One project file format, version 9; the three version 8 layouts still open.
+- [x] Installer and portable package built, installed and self-tested by the Qt editor workflow.
+- [ ] Choose one Blueprint runtime and connect the Codex scheduler and events to it.
+- [ ] Add the FPS Engine to the engine registry with a playable level.
+- [ ] Add a Racing engine.
+- [ ] Connect the AMD, NPU and voice pipeline modules to the app.
+- [ ] Run real NPU, HIP and FSR on the Ryzen AI 470 HX.
+
 ## Claude — Windows application
+
+All hands-on checks that need a Windows PC (speakers, file pickers, game
+pads, what is on screen) are gathered, step by step and grouped by area, in
+[WindowsNext/docs/HARDWARE_CHECKS.md](WindowsNext/docs/HARDWARE_CHECKS.md),
+which ships in every published build's `docs/` folder.
 
 - [x] First connect stage editor state to project saving and loading. Verify layer positions, visibility, camera and zoom after reopening a project and after recovery.
   Done on `claude-physics-development` (`ea2ca93`). `stage_editor_document_test` reopens a project, recovers an autosave and moves the project folder. Not yet tried by hand on Windows.
@@ -10,7 +29,34 @@
   Done (`3a908d3`, `35b1555`). Buttons add the selected asset to the timeline and remove the last clip. `timeline_audio_test` covers play, pause, seek, device changes and project replacement. The Windows hardware pass is still outstanding.
 - [ ] Present decoded video frames in the viewport and verify seeking and audio alignment with a known media sample.
   AppMediaSource is connected on the integrated branch. Claude should check presentation and drift_ms() with a matched MP4 and separate WAV on Windows. See the release checks below.
+  Claude, application video path on Windows: new
+  `timeline_viewport_windows_video_test` (Windows only; CMake and smoke) drives
+  the app's own `WindowsTimelineMediaSource` (Media Foundation) into
+  `TimelineViewport` with `Tests/fixtures/timeline_colors.mp4`, exactly as
+  `AppMediaSource` does minus the DX12 draw: red at 100 ms, green at 735 ms,
+  drift under 100 ms, backward and forward seeks, a missing file and an
+  unknown asset refused, two clips sharing one file, and close clearing the
+  view. Still needs a PC: the picture on screen and real audio alignment.
+  Passed on Windows in [smoke 1074345](https://github.com/newuser52999/MTBStudioX-Pro/actions/workflows/windows-smoke.yml)
+  (91/91; the test decoded the real file in 0.52 s). Extended at 1146d35
+  to the whole flow minus the file picker and screen: create a project in a
+  folder with non-English characters, `import_mp4`, resolve through
+  `timeline_mp4_path` as `AppMediaSource` does, and let the project's own
+  playback clock drive the viewport through `media_video_sync` (paused
+  preview, play across the change, seek back while playing, clear at the
+  end). Passed in smoke at 1146d35 (1.95 s, 91/91). Left for a PC: the
+  picture on screen and alignment with real audio output.
+  Through the UI too (ff9f0f6): the window self-test adds the fixture with the
+  real button and plays it; the viewport shows video and the playhead moves.
   Claude added a drift readout for this check: while video plays, the status panel shows "A/V drift" with the current value, range and frame count, and counts frames outside the BT.1359 limits (sound ahead by over 45 ms or behind by over 125 ms). It restarts on each seek. Record those numbers in the hardware pass. Logic in `Source/AppShell/av_drift_monitor.hpp`, covered by `av_drift_monitor_test` (CMake and smoke). Needs performance monitoring on.
+  Two overlapping clips from one file (handoff after 7b803b6), by Claude after merging Codex's 7ded1bc: `WindowsTimelineMediaSource` gives both clips one reader, and the hidden clip decoded in step every tick, so the reader was pulled between two source positions and seeked twice per tick (118 seeks in one second at 60 Hz). `Source/AppShell/timeline_viewport.hpp` now parks a hidden clip when a lower clip id uses the same asset; a parked clip seeks once before it next decodes (on takeover, or when the clip driving the reader ends). Hidden clips from other files still decode in step. Codex's frame reuse is unchanged. New `timeline_viewport_shared_decoder_test` (CMake and smoke) models the shared forward-only reader: no seeks while both clips play, one seek and the right source position (5000 + elapsed) at takeover, a strict decoder that never seeks on its own, two hidden clips sharing a file behind a third, timeline seeks and clear(). It fails on the old header. It, timeline_viewport, media_timeline_video_sync, media_timeline_image_sync and av_drift_monitor passed under address and undefined behavior sanitizers and a Linux CMake Release ctest. No MinGW in this sandbox, so `windows_timeline_media_source.hpp` was not compiled here.
+  - [ ] Windows: put two overlapping clips from one MP4 on the timeline (for example a split clip with the second half moved under the first). Play through the overlap and the handover; the picture should not stutter and the second clip should start on its own frame.
+    Decoder side checked on Windows CI at f9f697d: `timeline_viewport_windows_video_test`
+    plays two clips sharing one Media Foundation reader through the app's
+    source; over the overlap the view keeps the first clip's picture with at
+    most two real seeks (before the parking fix, about two per tick), and at
+    the handover the second clip shows its own frame (smoke 92/92). Still
+    for a PC: watching it on screen.
 
 ## Codex — modules and verification
 
@@ -251,10 +297,43 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
 
 ### Next handoff
 
+- ~~ChatGPT: make the project keep its dialogue.~~ Taken over by Claude at the
+  owner's request (2026-12-14), so ChatGPT does not need to do it. Please
+  merge `claude-physics-development` before touching
+  `hybrid_project_session.hpp` or `hybrid_project_persistence.hpp`:
+  - Project files are now `MTBHYBRID 8`. After the stage state block comes a
+    dialogue count and one line per cue: `id start_ms end_ms voice_asset_id
+    "text" "locale"` (std::quoted). Version 7 files open with no lines; a
+    damaged block refuses the whole load and keeps the open project.
+    `HybridProjectSession::dialogue()` returns the `DialogueTrack`; `create()`
+    clears it. Test: `dialogue_persistence_test`.
+  - The Text and dialogue panel (new band 3220-3460, `PanelId::TextEditor`,
+    renamed "Text and dialogue") lists lines and adds, changes and removes
+    them; logic in `Source/AppShell/dialogue_edit.hpp`, test
+    `dialogue_edit_test`. Lines under the playhead show in the timeline's
+    subtitle area (control 256). The window self-test drives the panel
+    through its buttons, checks the lines survive save and reopen, and checks
+    the line appears at 600 ms over the test MP4.
+  - Still open: the playhead only moves within timeline clips
+    (`MediaTimelinePlayback::duration_ms`), so a line placed after the last
+    clip cannot be previewed yet. Lines are drawn in the subtitle text area,
+    not on the DX12 picture. `voice_asset_id` is not set from the UI.
+  Verified on Windows at 9e4ba60: smoke 95/95 (dialogue_edit,
+  dialogue_persistence) and the fast build's window self-test passed every
+  step, including "add, change and remove dialogue lines" and "reopen the
+  saved project (stage and dialogue intact)". The first smoke run (e4a195d)
+  caught a damaged-file case accepting `en"` as a language; fixed in 9e4ba60.
+  Full regression [49230855663](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49230855663)
+  at 4d5c3e1: 191/191, window self-test all steps passed; published as
+  `v2026.12.14.114-4d5c3e1` (includes the stage zoom fix).
+  - [ ] Hardware: see `HARDWARE_CHECKS.md` section 5, Text and dialogue panel.
+
 - Claude: the UI currently says nothing changed after cancellation or
   failure. The editor saves the project before the audio worker runs.
   For MP4 imports the added picture may already be in that save.
   Clarify that cancellation applies to the audio copy only.
+  Done: see "Recording import and recovery" below (`import_outcome.hpp`,
+  `import_outcome_test`). Only the hardware check remains.
 - Hardware: verify the file pickers, visual playback, speaker output and
   cancellation messaging on a Windows PC. The GUI launch check only
   establishes that a main window appeared.
@@ -284,6 +363,34 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
     (tank and modern), get caught once, heal at the cellar door, escape.
   - [ ] Hardware: in the platformer test level, shield (K / LB) against a
     hazard, heal (L / RB), and fall off to see the respawn fade.
+  Platformer heal at full health (Claude, after 063ab38): in
+  `Source/Core/stage_play.hpp`, a heal pressed at full health is now dropped
+  without casting (before, it spent 20 mana and started the 6 s heal cooldown
+  while restoring nothing, so a player who tapped heal early could not heal
+  when actually hurt). The press is not kept for later; the shield is
+  unchanged. New `stage_play_heal_test` (CMake and smoke) covers the test
+  level and a project stage, a held and repeated press, the shield still
+  casting, and a heal working once hurt; it fails on the old header (check 2:
+  mana 80, cooldown 6). It, stage_play, stage_play_recovery and
+  physics_character_cancel passed under address and undefined behavior
+  sanitizers, plus a Linux CMake Release ctest.
+  - [ ] Hardware: in the platformer, press heal (L / RB) at full health and
+    confirm the mana bar does not drop; then get hurt and heal.
+  Platformer keys and coins (Claude, after 280791b): in
+  `Source/Core/stage_play.hpp`, a pickup that a locked door asks for is now a
+  key and every other pickup a coin. Before, a key also counted as a coin
+  ("Coins" went up by one for the key), and only the test level's key id 30
+  set "Key yes", so a project stage's own door key never showed on the HUD
+  while a coin that happened to have id 30 did. The choice is made before the
+  door unlocks (unlocking clears the door's key). New
+  `stage_play_pickup_test` (CMake and smoke) covers a coin with id 30, a
+  project key, a pickup named by an unlocked door, one key for two doors and
+  restart; it fails on the old header (check 3). `stage_play_test` check 29
+  now expects the editor stage's key as a key, not a coin. It, stage_play,
+  stage_play_recovery and stage_play_heal passed under address and undefined
+  behavior sanitizers, plus a Linux CMake Release ctest.
+  - [ ] Hardware: in a project stage with a locked door, pick up its key and
+    confirm the HUD shows "Key yes" without adding a coin.
   Play window input: both play windows now map keyboard and Xbox pad through
   `Source/Core/play_input_map.hpp` (no `<windows.h>`), so the mapping is tested
   on any platform. Changes: the d-pad now moves the player in Survival Horror
@@ -298,6 +405,41 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
   syntax check; layout check 180 controls, 0 problems.
   - [ ] Hardware: in Survival Horror, walk and turn with the Xbox d-pad in tank
     and modern controls; hold Start and confirm the level restarts only once.
+  Character builder wardrobe (fd68d60, after 7cf3c28), load pass by Claude:
+  `Source/Core/character_model.hpp` now saves measures with all 17 digits and
+  restores the caller's stream precision (before, reopening rounded e.g. a
+  height of 1.7234567891 to 1.72346, so each save and reopen drifted). Opening a
+  file now refuses what the builder never writes: a full-body outfit together
+  with an upper or lower piece, a piece name with a tab or line break, rig steps
+  on without Create rig, cloth or hair physics without the cloth and hair rig
+  step, a character code wider than `wchar_t` (would have been cut to 16 bits on
+  Windows) and unpaired UTF-16 surrogates; Windows surrogate pairs still load.
+  New `character_model_load_edge_test` (CMake and smoke) fails on the old
+  header; it and `character_model_test` passed under address and undefined
+  behavior sanitizers and a Linux CMake Release ctest.
+  - [ ] Hardware: in the character builder, set a height with many decimals,
+    dress a full-body outfit, save, open by name and confirm nothing moved.
+  Physics character frames (Claude, after 8900e99): in
+  `Source/Core/platformer_physics_character.hpp`, `prepare` now steps a copy
+  of the motion and keeps it only after the provider accepts the velocity
+  (before, a refused or NaN velocity still used up the jump press, coyote time
+  and grounded state, and could leave NaN in the motion). Both platformer and
+  survival `PhysicsCharacter` gained `prepared()` and `cancel()`: when the world
+  step or resolve fails, cancel puts the body back at the last resolved
+  position and frees the next `prepare` (before, the character refused every
+  later prepare until the level was rebuilt). `Source/Core/stage_play.hpp`
+  cancels the frame on a failed step before returning false. New
+  `physics_character_cancel_test` (CMake and smoke) covers a refused jump kept
+  for the next frame, NaN tuning, cancel after a failed step and a failed
+  resolve, a provider refusing the position, cancel after detach, and the
+  survival character; it does not compile against the old headers. It,
+  platformer_physics_character, survival_physics_character, stage_play,
+  stage_play_recovery and platformer_controller passed under address and
+  undefined behavior sanitizers, plus a Linux CMake Release ctest.
+  - [x] Windows CI: smoke run includes `physics_character_cancel_test` (GitHub
+    jobs have not started since 8920427 because of an account billing block).
+    Passed in [smoke 49196041927](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49196041927)
+    at 7f00f07 (87/87) and the full suite at f6cbccc.
   Stage editor and play camera from PR #11 (phone Claude's 553c464 and
   e1c7d67), edge pass by Claude: Undo/Redo now move the history only when the
   project accepts the restored stage (`EditHistory::undo/redo(current, apply)`
@@ -315,6 +457,141 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
   - [ ] Hardware: in the stage editor, nudge, snap, duplicate and set a start
     point, then Undo and Redo each (buttons and Ctrl+Z / Ctrl+Y); snap twice
     and confirm the second snap adds no undo step.
+  Play window exit, by Claude: neither play window could be closed without the
+  mouse. Both now close on Esc, or when the pad's Back (View) button is held
+  for half a second; a quick tap does nothing. This wires the previously
+  unused `Source/Core/button_gestures.hpp` through a new
+  `play_input::ExitGesture` in `Source/Core/play_input_map.hpp`; the
+  windows `stage_play_window.hpp` and `survival_play_window.hpp` call it each
+  tick and show "Esc: close" in the help line. An Esc still held when a
+  window reopens must be released first. New `play_exit_gesture_test` (CMake
+  and smoke) passed under address and undefined behavior sanitizers with
+  play_input_map, button_gestures, stage_play and survival_play; main.cpp
+  passed a MinGW C++17 syntax check; layout 190 controls, 0 problems.
+  - [ ] Hardware: in each play window press Esc, then reopen and hold Back on
+    an Xbox pad; confirm a short tap of Back keeps playing.
+  Fighting preview facing, by Claude: fighters chose east or west by hand
+  (`x < other.x ? 0 : facings/2`), so two fighters on the same spot both
+  turned west. main.cpp now uses `sprite_facing::face_toward`, a new helper in
+  the previously unused `Source/Core/sprite_facing.hpp` (wired for the first
+  time): east/west for any facing count, including two-way atlases, and the
+  current facing is kept when level or when a position is not a number.
+  New `sprite_face_toward_test` (CMake and smoke) and `sprite_facing_test`
+  passed under sanitizers; main.cpp MinGW C++17 syntax check passed.
+  - [ ] Hardware: in the fighting preview walk one fighter through the other
+    with a pad and confirm each turns once as they cross.
+  Survival Horror on the MTBX physics bridge, by Claude: the player now moves
+  through the shared `PhysicsBridge` with its basic provider (survival motion
+  provider MTBX1), the same path platformer play uses, by wiring the
+  previously unused `Source/Core/survival_physics_character.hpp` through the
+  new `Source/Core/survival_bridge_motion.hpp`. `survival_play.hpp` installs it
+  by default. If the bridge refuses a step, that step finishes on the built-in
+  scene motion and the level carries on (before, any failed step restarted the
+  level); reset returns to the bridge. On the real level both providers
+  walked identical paths over 2,000 scripted frames (zero divergence). New
+  `survival_bridge_motion_test` (CMake and smoke); it, survival_play,
+  survival_play_edge, play_input_map, survival_motion_providers,
+  stage_physics_basic and stage_play passed under sanitizers; main.cpp MinGW
+  C++17 syntax check passed.
+  - [ ] Hardware: play the Survival Horror level to the exit; movement and
+    wall sliding should feel unchanged.
+  Fighting preview knockback on the MTBX physics bridge, by Claude: a fighter
+  who takes a hit now slides away from the attacker (320 units/s, friction
+  stops it within about 45 units), stopping at the arena edges and never
+  passing the other fighter. New `Source/Core/fighting_knockback.hpp` drives
+  the previously unused `fighting_physics_runtime.hpp` (new `place()` so the
+  bridge starts from where walking left each fighter). main.cpp detects a hit
+  as the opponent's HP dropping during `MatchRuntime::tick`; walking stays
+  with `move_fighters`. New `fighting_knockback_test` (CMake and smoke); it,
+  fighting_physics_runtime, fighting_movement and fighting_movement_contact
+  passed under sanitizers; main.cpp MinGW C++17 syntax check passed; layout
+  190 controls, 0 problems.
+  - [ ] Hardware: in the fighting preview land hits near the middle and near
+    a wall; the hit fighter should slide back briefly and never pass through.
+  - [x] Stage editor zoom (open, Claude): Zoom in/out scales about the view's
+    top-left corner, so the stage slides away while zooming. The projection
+    in `Source/Core/parallax_rig.hpp` is `zoom*(offset - camera*depth)`, so
+    moving the camera can only re-centre depth-1 layers; depth-0 backdrops
+    still scale from the corner. A proper fix changes how saved stages are
+    drawn and needs the owner's agreement first. `parallax_camera.hpp` is
+    unused and its `zoom_at` assumes a different projection.
+    Fixed by Claude with the owner's approval (2026-12-14): `Rig::project`
+    in `parallax_rig.hpp` takes an optional pivot, the screen point that stays
+    fixed while zooming: `pivot + zoom*(offset - camera*depth - pivot)`. The
+    default pivot {0,0} is the old formula, so other callers and saved
+    files are unchanged. `stage_background.hpp`,
+    `stage_editor_runtime_bridge.hpp` and `hybrid_project_session.hpp` pass
+    it through, and `dx12_character_preview.hpp`'s `stage_frame` uses the
+    view centre. What changes for saved stages: at zoom 1 they draw exactly
+    as before; a stage saved at another zoom now opens scaled about the
+    centre instead of the top-left corner. Nothing in the file format
+    changed. New `stage_zoom_anchor_test` (CMake foreach and smoke) checks
+    the centre stays put at every zoom and depth, zoom 1 and the default
+    pivot are unchanged, a backdrop grows outward evenly, and a non-finite
+    pivot is refused; `stage_editor_runtime_bridge_test` now also checks the
+    pivot passes through. Both, with parallax_rig and stage_background,
+    passed under address and undefined behavior sanitizers. Windows: smoke
+    [49224007748](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49224007748)
+    93/93 and fast build passed at ca9ed14.
+    - [ ] Hardware: zoom in and out on a stage; the middle of the view stays
+      in the middle (in `HARDWARE_CHECKS.md` section 5).
+  Fighting preview walking (Claude, after dbbf9a2): `move_fighters` in
+  `Source/Core/fighting_movement.hpp` moved both fighters as one step and
+  refused the whole step when they would overlap. So when P1 held toward P2,
+  P2 was frozen too and could not walk away, and P1 stopped one step short of
+  contact. A NaN stick on either pad (even a disconnected one) froze both
+  fighters. Now each fighter moves on its own: a fighter walking into the other
+  stops exactly at contact, the other keeps its move, two fighters walking
+  together share the gap, an overlapping start only allows moves apart, and a
+  fighter in the air may walk over but never past the other. A NaN, infinite
+  or disconnected stick counts as centred; invalid stage size, speed or step
+  still return false and leave positions alone. `fighting_movement_test` check
+  2 now expects contact (x=40) instead of a refused step. New
+  `fighting_movement_contact_test` (CMake foreach and smoke, with
+  `fighting_movement_test` added to smoke) fails on the old header at check 1.
+  Both, plus fighting_stage_runtime, fighting_scene, fighting_dynamic_hitboxes,
+  fighting_match_runtime and gameplay_runtime_audio, passed under address and
+  undefined behavior sanitizers, and a Linux CMake Release ctest. main.cpp is
+  unchanged (it ignores the return value).
+  - [ ] Hardware: open the fighting preview with two pads, hold P1 into P2 and
+    walk P2 away; P2 should move and P1 should stay touching without overlap.
+  Fighting preview soak (Claude, after 49ec712): new
+  `fighting_preview_soak_test` (CMake foreach and smoke) runs main.cpp's
+  fighting preview step (move_fighters, FightingStageRuntime::step,
+  build_fighter_hitboxes, MatchRuntime::tick for both teams) for 24 seeded
+  matches across Solo, Trio and Six, automatic and manual replacement, with
+  and without the lava finisher, on random pads including NaN, infinite,
+  out-of-range and disconnected sticks. It found one bug: `move_fighters` in
+  `Source/Core/fighting_movement.hpp` checked the contact gap as a difference
+  (`right-left<width`) while `Bounds::intersects` adds (`left+width>right`),
+  so stopping at contact could leave the fighters overlapping by one rounding
+  step (seed 14: x 8.95283 and 48.95283, difference 39.999999999999996), which
+  the hurtboxes and finisher overlap then saw. The gap is now tested with the
+  same sum. `fighting_movement_contact_test` check 16 reproduces it (fails on
+  the old header at check 16 / exit 27; the soak fails at exit 4). Both, plus
+  fighting_movement, fighting_stage_runtime, fighting_scene,
+  fighting_dynamic_hitboxes, fighting_match_runtime and gameplay_runtime_audio,
+  passed under address and undefined behavior sanitizers, and a Linux CMake
+  Release ctest. main.cpp is unchanged. Nothing new needs a Windows PC beyond
+  the pad check above.
+  Start points inside doors and breakables (Claude, after b0c99de): the
+  stage check before Play (`check_stage` in
+  `Source/AppShell/stage_object_editor.hpp`) only looked for start points inside
+  static ground. Collision only pushes the player out of something they moved
+  into, so a start point overlapping a locked door let the player walk straight
+  past it without the key, and one inside a breakable crate walked through the
+  crate (reproduced in `StagePlay`: x 296 to 686 through both). The check now
+  reports a start point inside ground, a door that is not open or an unbroken,
+  colliding breakable; one-way platforms, pickups and hazards still pass. The
+  message reads "has a start point inside ground, a closed door or a
+  breakable". New `stage_start_point_blocked_test` (CMake foreach and smoke)
+  fails on the old header at checks 1, 2, 3, 11 and 15; it,
+  stage_object_editor, stage_edit_history_edge, stage_play and
+  stage_play_recovery passed under address and undefined behavior sanitizers,
+  plus a Linux CMake Release ctest. main.cpp is unchanged.
+  - [ ] Hardware: in the stage editor, drag a start point onto a locked door,
+    press Play and confirm the message; move it beside the door and confirm
+    the door still blocks until the key is picked up.
 
 ### Combined Windows verification — aed1633
 
@@ -422,8 +699,9 @@ for the user steps and [LongAudio](tools/LongAudio/README.md) for the helper.
   address and undefined behavior sanitizers with -DNDEBUG plus -UNDEBUG, with
   the forced include, and with NDEBUG alone (fails as intended); a Linux CMake
   Release configure built and passed it and utf8_text_file_test.
-  - [ ] Windows CI: confirm the next build log has no D9025 lines and the
-    smoke and full suites still pass.
+  - [x] Windows CI: confirm the next build log has no D9025 lines and the
+    smoke and full suites still pass. Done on 0a6e399: no D9025, codecvt or
+    MSVC warning lines in the fast build, smoke or full logs.
 
 ### Codex local video verification
 
@@ -471,7 +749,7 @@ full suite still need verification after GitHub Actions billing is restored.
   - Claude (this run): `remove_project_asset` now calls the existing `asset_has_dependents` check (sound-event bindings and timeline clips) before stopping audio or touching the file. New `project_asset_in_use(id)` lets the asset browser in `main.cpp` skip referenced assets before `timeline_audio.stop()`, in both single and bulk delete. The confirmation and status text now mention timeline clips.
   - Test: `Tests/project_asset_removal_test.cpp` (registered in the CMake foreach list and `windows-smoke.yml`). It covers single refusal, bulk delete removing only the unused asset, the engine refusing without the pre-check, an asset used by two clips staying protected until the last clip goes, then removal succeeding.
   - Run here: cross-compiled cleanly with MinGW-w64 g++ 13 (`-UNDEBUG`); `main.cpp` passes a MinGW `-fsyntax-only` check. The engine header needs `windows.h`, so it cannot run under Linux ASan/UBSan, and Wine crashes on start in this sandbox, so the test has not been executed yet.
-  - [ ] Windows PC or Codex Wine: run `project_asset_removal_test`, `hybrid_engine_test` and `hybrid_asset_pipeline_test`. In the app, try deleting an asset that has a timeline clip (single and multi-select): it should be skipped with timeline audio still playing.
+  - [ ] Windows PC or Codex Wine: run `project_asset_removal_test`, `hybrid_engine_test` and `hybrid_asset_pipeline_test`. (Tests done on native Windows CI: all three passed in [full run 49197263485](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49197263485) at f6cbccc, 183/183. The in-app deletion check below still needs a PC.) In the app, try deleting an asset that has a timeline clip (single and multi-select): it should be skipped with timeline audio still playing.
 - The LLVM-MinGW x64 build opened and closed cleanly under Wine. All 71 smoke tests passed, including Claude's camera bounds test. The full run passed 162 of 167 tests with five configured WARP skips. MSVC-only shader compilation, DX12 resize and real audio devices remain unverified. GitHub's native build and smoke jobs for 8920427 failed without recorded steps.
 
 ### Codex timeline video verification after Claude's 8f2f070
@@ -481,33 +759,523 @@ full suite still need verification after GitHub Actions billing is restored.
 - `media_timeline_video_sync_test` previously failed at check 125. The MP4 fixture now keeps one viewport revision at 735, 768 and 799 ms and advances at 800 ms. `timeline_viewport_test` covers decoder calls, hidden stills, seeking and sources without boundary information. Both tests, image sync and drift monitoring passed portable ASan and UBSan checks.
 - The x64 LLVM-MinGW build opened, responded and closed with exit 0 under Wine. All 72 smoke tests passed. Of 168 full tests, 163 passed and five DirectX sprite tests skipped with code 77. The MSVC-only resize shader was outside this build. GitHub's native jobs for 8f2f070 failed with no recorded steps.
 
+## CI runner
+
+- [x] GitHub refused hosted Windows jobs while the repository was private
+  (Actions billing). The owner made the repository public on 2026-12-13, so
+  the three Windows workflows run on GitHub's `windows-latest` machines again
+  (`runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-latest' }}`). Do not use a
+  self-hosted runner while the repository is public. If it goes private again,
+  see [WindowsNext/docs/SELF_HOSTED_RUNNER.md](WindowsNext/docs/SELF_HOSTED_RUNNER.md).
+  Done when fast build, smoke and full suite pass on hosted runners.
+  Verified on 0a6e399 (2026-12-13), the first native Windows CI since
+  b2b9f06: [fast build](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49180652881)
+  passed; [smoke](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49180652899)
+  passed 79/79; [full suite](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49181085305)
+  passed 175/175, one per WindowsNext test file. This covers all Claude and
+  Codex work through 7ded1bc. x64 artifact `MTBStudioX-Pro-WindowsNext-x64`,
+  sha256 `d0a113ee8d80a0a650eaf60e3cfea8ea569e75daaa40b1d13ed2e8f6a405005e`.
+  Hardware checks above (speakers, file pickers, pads, video drift) still
+  need a Windows PC.
+  Claude batch through 6719580 (play window exit, fighter facing, module
+  status): [smoke](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49186254306)
+  82/82 and [full suite](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49186788098)
+  178/178 (one per test file) passed with no MSVC warnings.
+
+## Hugging Face distribution
+
+- [x] Verified builds go to the dataset
+  [mtbstudio1/studio](https://huggingface.co/datasets/mtbstudio1/studio).
+  `.github/workflows/windows-build.yml` (full regression, run by hand) now has
+  a `publish-huggingface` job. It runs only after every Windows test passed,
+  only in this repository and only for `claude-physics-development` or
+  `codex/windows-integrated`, using the `HF_TOKEN` secret (never printed).
+  It uploads the x64 ZIP, `source.zip` (`git archive` of the commit),
+  `ctest-results.xml`, `ctest-log.txt`, `REPORT.md` (commit, run link, pass
+  counts, SHA-256s) and `docs/` (this checklist, PARALLEL_WORK.md,
+  MODULE_STATUS.md) to `builds/<branch>/<UTC time>-<sha>/`, and replaces
+  `latest/<branch>/`. It then lists both folders on Hugging Face and fails if
+  any file is missing or the wrong size. It refuses to publish if the JUnit
+  results show a failure or no tests. Untick "publish" when starting the run
+  to skip the upload. The owner's `huggingface-sync.yml` connection test on
+  `main` is unchanged.
+  Approved by the owner 2026-12-14. First live run
+  [49190736927](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49190736927)
+  on 48e7f31: full suite 181/181, then 5 files verified in
+  `builds/claude-physics-development/20261214-0123-48e7f31/` and `latest/`.
+  Follow-up: each build is versioned `YYYY.MM.DD.<run number>` and goes to
+  `builds/<branch>/v<version>-<sha>/`, which is never overwritten (the job
+  refuses if it exists); only the branch's own `latest/` is replaced.
+  `manifest.json` gives product, version, branch, commit, UTC time, run,
+  test counts and each file's bytes and SHA-256. Before uploading, every file
+  and every ZIP member is scanned for the HF_TOKEN value and for token or
+  private-key shapes; any hit stops the upload and names only the file.
+  `gemini-development` can now publish too, into its own branch folder.
+
+- [x] Build version in the executable (Claude, packaging): new
+  `Source/AppShell/version.rc.in` gives `MTBStudioX Pro.exe` a Windows
+  VERSIONINFO (Properties > Details: product, version, commit, copyright).
+  CMake options `MTB_BUILD_VERSION` (four numbers, each up to 65535; local
+  builds stay 0.0.0.0) and `MTB_BUILD_COMMIT` are validated at configure
+  time. The full-regression workflow picks `YYYY.M.D.<run number>`, passes it
+  to CMake, checks the built EXE's FileVersion matches, and hands the same
+  version to the Hugging Face publish job. Checked locally: CMake accepts and
+  rejects the right values, and MinGW windres compiles the generated file.
+  Done when a full-regression run passes the EXE version check.
+  Verified in run [49192263164](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49192263164)
+  on 72f0f6c: the EXE reported FileVersion and ProductVersion 2026.12.14.98
+  with its commit, the full suite passed 181/181, and the build was published
+  and verified in `builds/claude-physics-development/v2026.12.14.98-72f0f6c/`.
+- [x] No Visual C++ Redistributable needed (Claude, packaging): CMake option
+  `MTB_STATIC_RUNTIME` (ON) links the MSVC runtime into `MTBStudioX Pro.exe`
+  only; tests keep the DLL runtime. The full-regression workflow checks the
+  EXE's imports with dumpbin. Run
+  [49193482388](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49193482388)
+  on 08af33a: imports USER32, GDI32, SHELL32, ole32, dxgi, d3d12, COMDLG32,
+  D3DCOMPILER_47, KERNEL32, MFPlat, MFReadWrite and MSIMG32 only (all ship
+  with Windows 10/11; Media Foundation needs the Media Feature Pack on N
+  editions); full suite 181/181; published as `v2026.12.14.99-08af33a` with
+  a `README.txt` in the ZIP.
+- [x] Crash reports testers can send (Claude, app shell): on a crash,
+  `MTBStudioX Pro.exe` now writes `crash-<UTC time>-<version>.txt` (version,
+  commit, exception name, faulting module+offset, access address, thread)
+  and a minidump with the same name to `%LOCALAPPDATA%\MTBStudioX Pro\crashes`
+  (temp folder if that is unavailable). The old temp log line now points at
+  the report. Text and names come from new `Source/AppShell/crash_report.hpp`;
+  CMake passes the build version and commit in and links dbghelp. New
+  `crash_report_test` (CMake and smoke) passed under sanitizers; main.cpp
+  passed a MinGW C++17 syntax check. Verified on Windows at 0e571d9: smoke
+  86/86, full suite
+  [182/182](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49194256256),
+  EXE 2026.12.14.100 now imports dbghelp.dll (ships with Windows) and still
+  no runtime DLLs; published as `v2026.12.14.100-0e571d9`.
+  - [ ] Hardware: no deliberate crash path exists; when a tester hits one,
+    check the two files appear and the .dmp opens in Visual Studio with the
+    PDB from the same build version.
+  Deliberate crash path (Claude): `MTBStudioX Pro.exe --crash-self-test`
+  now crashes on purpose with a real access violation inside the EXE, right
+  after the crash handler is installed and before any window opens. Only the
+  exact whole argument counts (`wants_self_test` in
+  `Source/AppShell/crash_report.hpp`); near misses, other casing, `=1` or the
+  text inside a quoted path start normally. New
+  `WindowsNext/tools/check_crash_self_test.ps1` runs it with LOCALAPPDATA in a
+  temporary folder and requires exit code 0xC0000005, exactly one `.txt` and
+  one `.dmp` with the same `crash-<time>-<version>` name, the report lines
+  Version (this build's), access violation, `MTBStudioX Pro.exe+0x...`,
+  writing 0x0 and Thread, and a dump starting `MDMP`. The fast build runs it
+  on every push (version 0.0.0.0, files kept in the diagnostics artifact) and
+  the full-regression workflow runs it before the tests with the stamped
+  version (files never reach the release folder). New
+  `crash_self_test_flag_test` (CMake foreach and smoke) and
+  `crash_report_test` passed under address and undefined behavior sanitizers
+  and a Linux CMake Release ctest; main.cpp passed a MinGW C++17 syntax check.
+  The PowerShell script and the crash itself run only on Windows CI.
+  - [x] Windows CI: fast build "Verify crash report and minidump" passes.
+    [Fast build](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49196881199)
+    on 7375e30: exit 0xC0000005, `MTBStudioX Pro.exe+0xFF602`, 71 KB dump.
+    [Full regression](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49197263485)
+    on f6cbccc: report carried version 2026.12.14.101, then 183/183 tests.
+    (The first fast build, 7f00f07, crashed correctly but the script cast
+    the signed exit code to UInt32; fixed in 7375e30.)
+  - [ ] Hardware: open a `.dmp` from the self-test in Visual Studio with the
+    matching PDB and confirm the stack shows `mtb_crash_self_test`.
+- [x] MEGA copy of verified builds (Claude): the full-regression workflow's
+  new `publish-mega` job (after `publish-huggingface`) uploads the same
+  scanned release folder to `/MTBStudioX-Pro/builds/<branch>/v<version>-<sha>/`
+  in the owner's MEGA account with MEGAcmd and the `MEGA_EMAIL` /
+  `MEGA_PASSWORD` secrets (never printed; logs out on exit, as in the owner's
+  `mega-connection-test.yml`). Refuses to overwrite an existing folder and
+  checks every file name arrived. Done when a full-regression run shows it.
+  First attempt failed: `mega-put -q` only queues; fixed in 68f8334. Run
+  [49198059852](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49198059852):
+  full suite 184/184, 7 files verified on Hugging Face and in MEGA
+  `/MTBStudioX-Pro/builds/claude-physics-development/v2026.12.14.102-68f8334`.
+  (The public MEGA link the owner shared points to a different, empty
+  folder `mtbstudiox`.)
+- [x] Test registration check (Claude, CMake/CI): new
+  `WindowsNext/tools/check_test_registration.py` fails when a
+  `Tests/*_test.cpp` file has no CMake target, a registered name has no file,
+  a name is listed twice in `foreach(test_name ...)`, or `windows-smoke.yml`
+  builds a target CMake does not define. The fast build runs it first on
+  every push. Locally: 183 files registered, 87 smoke targets defined; a
+  planted unregistered file was caught. ChatGPT/Gemini: run
+  `python WindowsNext/tools/check_test_registration.py` before handing over
+  new tests.
+- [x] Build version in the window title (Claude, app shell): the main window
+  title is now "MTBStudioX Pro <version> - ..." ("development build" for a
+  local 0.0.0.0 build) at startup and after choosing an engine, through new
+  `Source/AppShell/build_info.hpp`. The fast build's launch check now also
+  requires that title. New `build_info_test` (CMake and smoke) passed under
+  sanitizers; main.cpp MinGW C++17 syntax check passed. Windows: smoke
+  88/88 at 9f9e55c; fast build 49198177057 at 5a74037 launched the app from
+  `build-next\MTBStudioX Ünïcode 测试` (spaces and non-English characters)
+  with title "MTBStudioX Pro development build - Configuration Prototype".
+- [x] Debug symbols published with each verified build (Claude, packaging):
+  the full-regression build job saves `MTBStudioX Pro.pdb`; the publish job
+  adds `MTBStudioX-Pro-symbols.zip` (with checksum in REPORT.md and
+  manifest.json) beside the user ZIP on Hugging Face and MEGA, so a crash
+  dump from a tester can be read against the PDB of the same version. The
+  user download is unchanged. Dry run of the assemble step passed locally.
+  Published in run 49198059852 (7 files incl. the symbols ZIP).
+- [x] Release notes per published build (Claude, publishing): the publish
+  job reads the previous verified build's commit from Hugging Face
+  `latest/<branch>/manifest.json`, writes `CHANGES.txt` (commits since then,
+  merges left out; the last 30 when there is no earlier build or its commit
+  is not in this history) and adds a "Changes since <version>" section to
+  REPORT.md. CHANGES.txt is checksummed in manifest.json and scanned like
+  every other file. Dry runs of all three cases passed locally. Verified in
+  run [49198967403](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49198967403):
+  `v2026.12.14.103-636705b` REPORT.md lists "Changes since 2026.12.14.102
+  (68f8334)"; full suite 184/184; Hugging Face and MEGA uploads verified.
+- [x] Fast build for ChatGPT's branches (Claude, CI): `windows-next.yml` now
+  also runs on pushes to `codex/**`, so Codex changes get the Windows compile,
+  test-registration check, GUI launch (from a non-English folder) and crash
+  self-test. GitHub uses the workflow file of the pushed branch, so this
+  applies once `codex/windows-integrated` merges `claude-physics-development`.
+- [x] Versioned download names (Claude, packaging): published files are now
+  `MTBStudioX-Pro-<version>-x64.zip` and `MTBStudioX-Pro-<version>-symbols.zip`,
+  so two downloads never share a name. Tools reading `latest/<branch>/`
+  should take the file names from `manifest.json` ("files"). Dry run passed.
+  Live in run [49199685919](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49199685919): `MTBStudioX-Pro-2026.12.14.104-x64.zip`.
+- [x] Starts on Windows N without the Media Feature Pack (Claude, build
+  repair): the EXE imported MFPlat.DLL and MFReadWrite.dll directly, so on N
+  editions without Media Foundation it would not start at all. Both are now
+  delay-loaded (`/DELAYLOAD`, delayimp) and new
+  `Source/Core/media_foundation_runtime.hpp` (`media_foundation_available()`,
+  LoadLibraryEx from System32, cached) guards every entry: the MFStartup
+  calls in `AppShell/windows_timeline_media_source.hpp`,
+  `Core/windows_video_reader.hpp` (also `WindowsVideoReader::open`),
+  `Core/windows_soundtrack.hpp` and `Core/windows_video_preview.hpp`. Without
+  Media Foundation those return "failed" as they already could, so video and
+  MP4 import report unavailable instead of crashing. The full-regression
+  workflow's dumpbin check now requires both DLLs in the delay-load list and
+  not in the direct imports. New `media_foundation_runtime_test` (Windows
+  only; CMake and smoke). MinGW syntax checks passed; the video sync and
+  viewport tests still pass under sanitizers.
+  ChatGPT: the three Core media headers got only this one-line guard each
+  (a build repair); please keep the guard if you rework them.
+  Verified in run [49200885509](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49200885509)
+  at 4b2e2f1: delay-loaded MFPlat.DLL and MFReadWrite.dll, direct imports
+  without them; full suite 185/185; published as `v2026.12.14.106-4b2e2f1`.
+  - [ ] Hardware: on a Windows N PC without the Media Feature Pack, the app
+    starts and video import reports that it is unavailable.
+- [x] Clean shutdown check (Claude, CI): the fast build's GUI launch now
+  fails if, after closing the main window, the app does not exit within
+  10 seconds, exits with a non-zero code, or writes a crash report
+  (checks shutdown order such as viewport cleanup before COM shutdown).
+  It found a real crash: closing the app ended in an access violation
+  (0xC0000005) at `MTBStudioX Pro.exe+0x2A0F48`, which the linker map of that
+  build resolves to the exit-time destructor of the global
+  `wasapi_audio_backend`: its `IMMDeviceEnumerator` was released after
+  `CoUninitialize`. Fix: `WindowsWasapiBackend::close()` (Core audio helper,
+  one line, a build repair; `open()` recreates the enumerator) also releases
+  the enumerator, and `wWinMain` closes the backend before `CoUninitialize`.
+  The crash report, crash-report CI capture and map lookup all worked as
+  designed on this real crash. Verified fixed in fast build
+  [49202338420](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49202338420)
+  at df22678: "Exit code after closing: '0'", no crash report.
+- [x] Crash triage tool (Claude): `WindowsNext/tools/resolve_crash.py
+  <crash-....txt> "<MTBStudioX Pro.map>"` prints the function behind a crash
+  report's module+offset, using the linker map from the same build (fast
+  build artifact). Checked on the real shutdown crash above: it names
+  `??__Fwasapi_audio_backend@@YAXXZ + 0x78 (main.obj)`.
+- [x] Window self-test (Claude, app shell + CI): `MTBStudioX Pro.exe
+  --window-self-test` opens the platformer play window, the Survival Horror
+  play window and the character builder in turn (about 0.75 s each), closes
+  each (checking its handle is cleared on WM_DESTROY), closes the main window
+  and exits 0, or 3 if a step failed; the step log goes to
+  `%TEMP%\MTBStudioX-window-self-test.txt`. The fast build runs it and fails
+  on a non-zero exit, a timeout or any crash report. Step order and
+  bookkeeping in new `Source/AppShell/window_self_test.hpp`; `crash::has_flag`
+  now parses both self-test flags. New `window_self_test_test` (CMake and
+  smoke); it, crash_self_test_flag and crash_report passed under sanitizers;
+  main.cpp MinGW syntax check passed; layout 190 controls, 0 problems.
+  Windows: fast build [49202710596](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49202710596)
+  at 67500ab, all 7 steps ok, exit code 0, no crash report.
+  Extended at 85468b0 with two steps that tick the fighting preview box,
+  check the match advanced on the 10 ms input timer (walking, knockback and
+  facing run there) and untick it: all 9 steps ok on Windows, exit code 0.
+  Extended at 8b4c1fe: create a never-saved platformer project, add ground
+  and a start point through the stage editor's own fields and buttons, undo
+  and redo the start point, play the project's own stage (its checkpoint,
+  not the test level) and close it: all 15 steps ok on Windows, exit code 0,
+  clean shutdown. The editor's buttons are now exercised on every push; the
+  hardware checks still cover how it feels with mouse, keyboard and pad.
+  At 57fe43b one more step selects the ground, nudges it one 16-unit grid
+  step, snaps (no change), duplicates it and undoes the duplicate, checking
+  each result: 16 steps, all ok on Windows. At c4549e1 the Play button is
+  checked to follow the project's engine (a Survival Horror project opens its
+  own level, not the platformer): 18 steps, all ok on Windows.
+  At 0bae3fc the self-test also saves the stage it built through Save
+  Project into a temp folder with spaces and non-English characters (new
+  `save_without_dialog`, like the existing `open_without_dialog`), and later
+  reopens it through Open Project, checking engine, ground position and start
+  point: 20 steps, all ok on Windows; the folder is removed on exit.
+  At a268c6b: after reopening, the ground is nudged, the one-minute recovery
+  checkpoint is taken, the ground is nudged again, and Recover Autosave
+  brings back the checkpoint's position; Save Project then clears the
+  recovered state so closing asks nothing: 22 steps, all ok on Windows.
+  At ff9f0f6 the timeline joins: with `MTB_SELF_TEST_MP4` (CI sets it to
+  the colour fixture), the self-test adds the MP4 through "Add video to
+  timeline" (new `video_without_dialog`), presses Play, and a tick later
+  requires the viewport to show video and the playhead to have moved, then
+  Stop: 25 steps, all ok on Windows. This also runs on every published build.
+  Then (fb7d8bb) it seeks to 500 ms with the Seek button, splits the clip,
+  selects the new half in the clip list, removes it, and requires the first
+  half to still preview video at 100 ms: 26 steps, all ok on Windows.
+- [x] Long file paths (Claude, packaging): new
+  `Source/AppShell/app.manifest` (long-path awareness only; no DPI or visual
+  style changes) is merged into the EXE by the MSVC linker, so project and
+  asset paths over 260 characters work where Windows' LongPathsEnabled is on.
+  The full-regression workflow extracts the embedded manifest with mt.exe and
+  requires `longPathAware` true. Verified in run
+  [49204015173](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49204015173)
+  at 622523f (manifest check passed, full suite 187/187, app launched,
+  window self-test and clean shutdown passed in the fast build); published
+  as `v2026.12.14.108-622523f` with `docs/HARDWARE_CHECKS.md`.
+- [x] Crash folder kept small (Claude, app shell): at start-up the app keeps
+  only the newest 20 crashes (report and dump together) in
+  `%LOCALAPPDATA%\MTBStudioX Pro\crashes`, deleting only files named like its
+  own `crash-<UTC time>-...txt/.dmp`. Logic in `crash::crash_files_to_prune`
+  (`Source/AppShell/crash_report.hpp`); the folder lookup is shared with the
+  crash handler. New `crash_prune_test` (CMake and smoke) passed under
+  sanitizers with the other crash and self-test tests; main.cpp MinGW syntax
+  check passed. Windows: smoke 92/92 and fast build at f9f697d (launch, window
+  self-test and clean shutdown all passed with the start-up prune in place).
+- [x] Published builds pass the scripted run (Claude, CI): the full-regression
+  workflow now runs `--window-self-test` on the very executable it then
+  publishes (after the full suite, before the upload jobs), so a build on
+  Hugging Face and MEGA has itself opened every window, built, saved,
+  reopened and recovered a stage, and shut down cleanly. First run
+  [49222204321](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49222204321):
+  all self-test steps passed, full suite 188/188, published as
+  `v2026.12.14.111-a5e39f0`.
+- [x] Published download tested as a user gets it (Claude, CI): new
+  `test-download` job in the full-regression workflow, on a fresh Windows
+  machine after publishing: downloads `manifest.json` and the x64 ZIP from
+  the build's own Hugging Face folder, checks version, commit and SHA-256,
+  extracts to a folder with spaces and non-English characters, checks the
+  EXE's version, runs the full `--window-self-test` (with the timeline MP4)
+  and the crash-report check on the downloaded copy. Checked by hand from
+  Linux on `v2026.12.14.114-4d5c3e1`: all 6 files match manifest.json; the
+  EXE is x64 GUI, FileVersion 2026.12.14.114 with its commit, imports no
+  C++ runtime DLLs, delay-loads MFPlat/MFReadWrite, has longPathAware; it is
+  not code-signed, so SmartScreen warns on first run.
+  First run [49232477936](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/49232477936):
+  downloaded `MTBStudioX-Pro-2026.12.14.115-x64.zip` from Hugging Face,
+  SHA-256 matched, all 27 self-test steps ok on the downloaded copy, crash
+  report and minidump written; full suite passed before publishing.
+
+## Voice Generator (free providers only)
+
+- [ ] Windows built-in voices (Claude): owner's rule recorded in
+  `WindowsNext/docs/VOICE_PROVIDERS.md` and PARALLEL_WORK.md: free providers
+  only (Windows voices, Kokoro, Piper); no paid or API-key services. New
+  `Source/AppShell/windows_speech_provider.hpp` (SAPI 5, offline): lists the
+  installed voices, speaks a line with the default or a chosen voice to a
+  22.05 kHz 16-bit mono WAV, never parses the text as markup, refuses an
+  unknown voice instead of substituting one. It plugs into
+  `SpeechGenerationService` as the local provider (LocalOnly). New
+  `windows_speech_provider_test` (Windows only; CMake and smoke) passed on
+  Windows at a1cea8c (1.45 s). Dialogue panel: new voice list (313, Windows
+  default plus every installed voice) and "Speak selected line" (314), which
+  speaks the selected line and plays it as a preview (PlaySound, async);
+  the status line gives its length. Window self-test step "speak a dialogue
+  line with a Windows voice" (skipped where no voices are installed).
+  Layout 203 controls, 0 problems. Verified on Windows (fast build at
+  6f213e0): "2 Windows voice(s)", "Spoke line 1 (2.4 s)." through the panel's
+  button, played with PlaySound. Next: keep the spoken line in the project
+  as an audio asset and link it to the line (`voice_asset_id`).
+  - [ ] Hardware: pick two different voices and speak a line with each.
+  Kept in the project (Claude): "Speak selected line" now also stores the
+  take, when the project has been saved, as an audio asset under the
+  project's `Assets/voice_line_<line>_<asset>.wav` (hash written the way
+  project loading checks it) and links the line's `voice_asset_id` to it;
+  all or nothing, never overwrites a file, a new take relinks and keeps the
+  old file. New `Source/AppShell/dialogue_voice.hpp` and
+  `dialogue_voice_test` (Windows: refusals leave nothing, keep, relink,
+  existing file refused, voice line player accepts it, save and reopen with
+  asset checks).
+
+## Studio GUI (owner's concepts, gui-preview branch)
+
+- [ ] Studio layout (Claude, app shell), ON HOLD: the owner said these are the
+  wrong reference images, so the layout is off by default (classic window as
+  before) and only reachable from View > Studio layout until the right GUI
+  designs are shared. It was built from `docs/gui-preview` on the gui-preview branch: a
+  workspace list on the left (Dashboard plus one page per panel), one page
+  at a time in the middle under the settings header, and an inspector on the
+  right (page, project, engine, file, stage objects, timeline clips, dialogue
+  lines, build version; refreshed each second). The Dashboard shows a tile
+  per studio page with a line on what it holds. Default window
+  1186 x 900; the inspector drops out when the window is too narrow. Every
+  panel's controls are unchanged, only placed per page; the classic single
+  scrolling window stays under View > Studio layout (unticked). Geometry and
+  page logic in new `Source/AppShell/studio_layout.hpp`, tested by new
+  `studio_layout_test` (CMake and smoke). Window self-test step "studio
+  layout: every workspace page shows its own panel" clicks every page and,
+  with `MTB_SELF_TEST_SCREENSHOTS`, saves a screenshot of each (the fast
+  build keeps them in its diagnostics artifact). Layout check 203 controls,
+  0 problems; main.cpp MinGW syntax check passed.
+
+
+### Hazard damage in play mode (Claude, 2026-12-17)
+- [x] Fixed in `Source/Core/stage_play.hpp`: the stage editor's "Damage a
+  second" setting was ignored in play; every hazard took 25 health per hit.
+  A hit now takes the set rate times the 0.75 s pause between hits, and
+  overlapping hazards add up. A hazard left at the default 25 therefore takes
+  18.75 per hit instead of 25, the built-in test level's spikes included.
+  - New `stage_play_hazard_test` (CMake and smoke list); it failed before the
+    fix. Run on Linux with ASan/UBSan, C++17 and C++20, together with the
+    stage_play, heal, pickup, recovery, play_input_map, stage_generation,
+    stage_object_editor and window_self_test suites: all pass.
+  - [ ] Windows PC: in the stage editor give two hazards 5 and 100 damage a
+    second, play the stage and check the weak one costs about 4 health a touch
+    and the strong one about 75.
+- [x] Editor self-test (`Source/Editor/workspaces.cpp`): on e66789a the Qt editor
+  check failed once in Voice Studio and passed on its twin run. The test gave
+  Windows speech only about 6 seconds. It now waits up to 60 seconds, ends at
+  once on a reported failure, and logs how long speech took.
+
+### Start points and respawning in play mode (Claude, 2026-12-17)
+- [x] Fixed in `Source/Core/stage_play.hpp`, three faults that left the player
+  dying over and over, or the stage unplayable:
+  - A start point with its feet inside a one-way platform passed the editor's
+    check, then dropped the player through it on every respawn. The same
+    happened half a pixel into solid ground, which the editors refuse but a
+    generated stage or project file can hold. The player now stands on top.
+  - Lifts stayed where they were after a death, so a start point on a lift came
+    back over empty air. Lifts now return to their place in the stage during the
+    fade (`reset_platform` in `stage_objects.hpp`). This also brings back a lift
+    that only goes one way; the editor does not make those, a file can.
+  - With no start point, as in every stage built in the Qt editor (it has no
+    control for adding one yet; Claude's next item), play began on top of the
+    ceiling, in spikes, or was refused when the ground was on the right or at
+    y 0 and above. It now begins on the leftmost ground with room for the
+    player, passing over ceilings, ledges and tall walls, and uses a lift only
+    when nothing else will do. Stages wholly above y 0 or left of x 0 load too.
+    (The first version, 96654fe, chose the lowest ground and could start a
+    generated Hills stage in a dip half way along.)
+  - The Qt editor's self-test now hops when a step blocks its run, since play
+    begins at the left end and not on the highest ground. The same sequence,
+    run on Linux without Qt, passes on 1,200 generated stages.
+  - New `stage_play_start_test` (CMake and smoke list); the old code fails it in
+    all three parts. Run on Linux with ASan/UBSan, C++17 and C++20, with the 66
+    other stage, platformer, survival, fighting and play tests that build there:
+    all pass. Three that need Windows headers run in CI.
+  - [ ] Windows PC: the lift and Qt play test lines in `HARDWARE_CHECKS.md` section 2.
+
+### Lifts going up in play mode (Claude, 2026-12-17)
+- [x] Fixed in `Source/Core/stage_physics_bridge.hpp`, two defects found by
+  riding lifts at different speeds in a test:
+  - A lift going up at 60 px a second or faster (40 still held) lost its rider, who fell
+    through it; the same when dropping onto one. From 20 px a second the
+    rider kept coming loose from it. Landing is now judged against how far the
+    platform itself went up in that step.
+  - A slow lift pushed its rider through a solid ceiling. The ceiling now holds
+    the rider and the lift, a one-way platform, goes on without them.
+  - New `stage_play_lift_test` (CMake and smoke list): eight speeds from 10 to
+    1000 px a second, landing, jumping off, ceilings, a tight fit under a
+    ceiling, and jumping up through a lift. The old code fails it.
+  - Run on Linux with ASan/UBSan, C++17 and C++20, and the
+    stage, platformer, survival, fighting and play suites that build there: all
+    pass. The six that need Windows headers run in CI.
+  - [ ] Windows PC: the lift line in `HARDWARE_CHECKS.md` section 2.
+
+- [x] A saved lift whose path ends where it starts stopped the whole stage: every
+  step failed and the play window restarted it without end. The editor refuses
+  such a lift, but a project file can hold one. It now stands still
+  (`stage_objects.hpp`); new case in `stage_play_lift_test`, which fails on the
+  old code. Linux ASan/UBSan, C++17 and C++20.
+
+### SIM MAKE: PR 91 and the single-transaction branch (Claude, 2026-12-17)
+- [x] Reviewed and merged `codex/sim-make-single-transaction-20261217` (9e8b8fc),
+  which contains PR 91 (0e2e6fc). One staged copy of the city now covers
+  departures and movement, and a route is planned once per line per frame.
+  - Their red CI was the old `VoiceLinePlayer::bind` compile error, fixed here
+    since; their own tests had therefore never run on those commits.
+  - Old and new code gave identical results over 80,000 random frames in 400
+    cities, 2,453 of them refused.
+  - Speed, g++ -O2, median of 15 runs: 100 lines and 450 vehicles 1.37 to
+    1.15 ms a frame; heavy departures (3,900 vehicles) 62 to 26 ms.
+  - The case it protects against, movement failing after a departure, cannot be
+    reached through today's public API, so no test shows it. The new tests also
+    pass on the old code; they guard behaviour, not a fixed bug.
+  - `sim_make_runtime_test` gains PR 33's checks and a refused frame that must
+    change nothing. It and `transport_transit_test` now run in the smoke build.
+  - Do not merge PR 33 (`sim-make-frame-atomicity`): replaced by this, and its old
+    copy of `transport_transit.hpp` would undo the fix for resuming a line.
+- [x] Two problems found in that review, fixed in `transport_world.hpp` and
+  `transport_transit.hpp` (Claude):
+  - Every moving vehicle searched every road each frame. Roads and stops are now
+    looked up in sorted lists. Moving the vehicles of 100 lines on 2,000 stops
+    takes 0.06 ms instead of 0.79; the whole frame 0.68 ms instead of 1.17.
+  - Vehicles that had arrived stayed for ever. At 100,000 no line could depart
+    and the city stopped for good. A scheduled vehicle now leaves the map the
+    frame after it arrives; vehicles added by hand stay. A test city with very
+    heavy traffic stopped after 133 frames before; now it ran all 12,000.
+  - Same moving vehicles, timetables and refused roads as before over 120,000
+    random frames. New cases in `transport_world_test` and
+    `sim_make_runtime_test`; five suites with ASan/UBSan, C++17 and C++20.
+  - Next cost, for Codex: `find_route` rebuilds its road graph for each departure.
+
+### Owner's master handoff, sections 1 to 18 (Claude, 2026-12-17)
+- [x] Read with issue 14 and the six-stream handoff. Requirements stay in
+  `CLAUDE_MASTER_RECOVERY_20261218.md` on `codex/claude-master-recovery-20261218`;
+  PR 92's `INTEGRATION_20261218.md` records what is built and what is not wired.
+- Searched the sources of the PR 92 reconcile branch (e05e5b4) for required items.
+  Nothing found under these names, so recover the owner's originals first:
+  - [ ] MUIIM, the universal input manager. Today: `play_input_map.hpp`,
+    `input_mapping.hpp` and `windows_gamepad.hpp`.
+  - [ ] MUNMM, the networking and multiplayer manager: no networking code.
+  - [ ] The universal testing lab.
+  - [ ] AAA Racing: the editor lists it as planned; no engine in Core.
+  - [ ] AAA FPS: modules only; no registry entry or playable level.
+  - [ ] MTBX cloth, soft body and vehicle physics.
+- [ ] The feature-by-feature audit the handoff asks for (approved or proposed,
+  source, status, toggle, tests) has not been done. This was a name search only.
+
+### Survival Horror stalker sight (Claude, 2026-12-17)
+- [x] Fixed in `Source/Core/survival_play.hpp`: the stalker noticed the player by
+  distance alone, so it reacted through walls and the closed cellar door. It now
+  needs a clear line to the player within its 5 m range; walls, the bookcase and
+  the closed door block it. When the player slips out of sight it walks to where
+  it last saw them and waits there, giving up after 6 seconds.
+  - New `survival_stalker_sight_test` (CMake and smoke list). The old code fails
+    it both at the wall and at the closed door. Run on Linux with ASan/UBSan,
+    C++17 and C++20, with survival_play, survival_play_edge,
+    survival_bridge_motion, survival_runtime, survival_motion_providers,
+    play_input_map and window_self_test: all pass.
+  - [ ] Windows PC: see `HARDWARE_CHECKS.md` section 3, stalker line. Also judge
+    whether the level is still tense enough; range, speed and the 6 seconds are
+    single numbers in `survival_play.hpp`.
 
 ## Blueprint Studio — approved direction and development tasks
 
 Approved product decisions are recorded in [WindowsNext/docs/BLUEPRINT_STUDIO_SPEC.md](WindowsNext/docs/BLUEPRINT_STUDIO_SPEC.md):
-- [ ] Both interpreted graphs and native C++-compiled graphs.
+- [x] Both interpreted graphs and native C++-compiled graphs. (compiled graphs: PR of `claude-blueprint/native-graphs`, asked for per project)
 - [ ] One shared Blueprint system for all studios plus shared Core.
 - [ ] AI assistance is optional; graph authoring and execution work without AI.
 - [ ] Visual node editing plus editable C++ integration.
 
 ### Codex — shared Core and focused tests
 - [ ] Audit existing graph/scripting/event/persistence interfaces before adding abstractions.
-- [ ] Define versioned graph, typed node/pin/connection contracts.
+- [x] Define versioned graph, typed node/pin/connection contracts.
 - [ ] Implement graph validation, diagnostics and deterministic interpreted execution.
 - [ ] Add cancellation/resource limits, graph persistence, migration and recovery.
 - [ ] Define typed C++ service/node bridge contracts and focused regression tests.
-- [ ] Add interpreter/compiler parity tests when the native compiler is integrated.
+- [x] Add interpreter/compiler parity tests when the native compiler is integrated. (`native_blueprint_parity_test`)
 
 ### Claude — GUI, compiler and Windows integration
 - [ ] Implement Blueprint Studio canvas, node palette, properties, tabs and resizable panels.
 - [ ] Add graph editing, copy/paste, undo/redo, search and debug UI.
-- [ ] Own CMake/toolchain and native C++ graph compilation integration.
+- [x] Own CMake/toolchain and native C++ graph compilation integration.
 - [ ] Connect compile/run/debug controls and studio-specific node libraries.
 - [ ] Integrate optional AI assistance with preview/approval and local-first provider routing.
 - [ ] Verify Windows GUI, native compilation, runtime and packaging.
 
 ### Joint acceptance gates
-- [ ] Verify interpreted/compiled parity for supported nodes.
+- [x] Verify interpreted/compiled parity for supported nodes. (206 graphs, Windows and Linux)
 - [ ] Verify graph save/reopen, recovery and schema migration.
 - [ ] Verify all studio node libraries use shared Core interfaces.
 - [ ] Verify AI can be disabled completely.
@@ -520,9 +1288,65 @@ Approved product decisions are recorded in [WindowsNext/docs/BLUEPRINT_STUDIO_SP
 - [x] Add bounded debugger event history, graph/node breakpoints, run/pause/step/stop state and execution hooks in `blueprint_debugger.hpp`.
 - [x] Add thread-safe per-node timing, calls/failures, min/max/mean/EMA, slow-node summaries and CSV export in `blueprint_profiler.hpp`.
 - [x] Add focused regression source and register `blueprint_debugger_profiler_test` in the full CTest suite.
-- [ ] Claude: connect pre-dispatch breakpoint gate and node lifecycle hooks to the real Blueprint executor.
-- [ ] Claude: wire Run/Pause/Step Node/Step Graph/Stop, trace history and breakpoint UI.
-- [ ] Claude: connect profiler snapshots to the node heat map/performance panel and CSV export action.
-- [ ] Build and run the focused test on the repository's supported toolchains; Windows GUI validation remains required.
+- [x] Claude: connect pre-dispatch breakpoint gate and node lifecycle hooks to the real Blueprint executor.
+- [x] Claude: wire Run/Pause/Step Node/Step Graph/Stop, trace history and breakpoint UI.
+- [x] Claude: run project Blueprints in native play and the editor play test; include them in export, duplicate and clone ([BLUEPRINT_RUNTIME.md](WindowsNext/docs/BLUEPRINT_RUNTIME.md)).
+- [x] Claude: connect profiler snapshots to the node heat map/performance panel and CSV export action. (performance panel and CSV; no heat map on the canvas)
+- [x] Build and run the focused test on the repository's supported toolchains; Done with MSVC and g++. Windows GUI validation remains required.
 
 Implementation and API contract: [BLUEPRINT_DEBUGGER_PROFILER_HANDOFF.md](WindowsNext/docs/BLUEPRINT_DEBUGGER_PROFILER_HANDOFF.md). These are Core helpers only; graph execution, variable inspection, GUI integration and runtime parity are not yet complete.
+
+### Breakpoints after Stop, reload and Step (Claude, 2026-12-17)
+- [x] Took Codex's four commits from PR 17: run mode per graph in
+  `blueprint_debugger.hpp`, and profiler tests that do not depend on timer speed.
+  The three Blueprint tests switched off in CMake run again.
+- [x] Fixed in `Source/Core/blueprint_executor.hpp`: after Stop, a fault or a
+  reload, the next breakpoint held the graph but was missing from the trace; and
+  after stepping on to a node with a breakpoint, the next Step ran nothing.
+  Both reproduced first in `blueprint_executor_test` (groups 12 and 13).
+  - Tests run on Linux (g++ C++20, strict warnings, ASan/UBSan and TSan): all six
+    Blueprint suites pass, also through CMake and CTest.
+  - [ ] Windows PC, Blueprint Studio: set a breakpoint, Run, Stop, Run; the trace
+    lists "breakpoint" both times. Step on to a node with a breakpoint, then Step
+    again; that node runs.
+- [x] Merged `codex/windows-integrated` (ac29402, 138 commits) and settled the
+  project file format as version 9; see [WORK_SPLIT.md](WindowsNext/docs/WORK_SPLIT.md).
+  - Registered Codex's 18 waiting voice, dialogue and video scene tests in CMake
+    and the smoke list.
+  - Build fixes: Codex's PR 66 for the ambiguous `VoiceLinePlayer::bind` call, and
+    missing `character::` names in `dialogue_voice_generation_workflow`.
+  - Test fixes: `voice_line_player_test` now expects 0.25 (0.5 sample at 0.5 bus
+    volume), and `video_scene_timeline_editor_test` expects the three earlier
+    edits to stay in the undo history.
+  - Tests run: the new suites on Linux with ASan/UBSan; the smoke suite built
+    with MinGW and run under Wine, including `hybrid_project_persistence_test`
+    with both kinds of version 8 file.
+  - [ ] Windows PC: open a project saved by an older build, save it, close and
+    reopen it; dialogue lines and scenes are still there.
+- [x] Two regressions from the merge, found by the first Windows run and review:
+  - `stage_config.hpp`: a project opened through a short name, mapped drive or
+    linked folder got layer paths under a different folder name. Paths now stay
+    under the folder that was opened; the link escape check is kept. Failed at
+    91feb3a in stage_config, stage_editor_document and hybrid_asset_pipeline; also
+    fixed in 163f83b and in PR 92 (f731231). One version is kept.
+  - `stage_package.hpp`: exporting a stage failed for image names outside the
+    Windows codepage (for example Japanese). Names stay wide again, and the
+    catalog lookups in the stage and video code compare UTF-8.
+  - New cases in `stage_config_test` (fails on the old code) and
+    `stage_package_test`.
+- [x] Removed duplicated code; no feature was removed. A scan of the 271 source
+  files found 0.57% repeated lines.
+  - `Core/path_within.hpp` replaces seven copies of the "is this file inside the
+    project" check. The copies accepted `Assets/../../file` unless the caller
+    had already resolved it; the shared one refuses it. New `path_within_test`.
+  - `AppShell/play_window_view.hpp` holds the window scaling and key code that the
+    platformer and Survival Horror play windows each had.
+  - `image_wic.hpp`: the plain and memory-limited loaders share one decoder.
+  - Deleted `Core/dx12_runtime.hpp`: never included, and `Dx12Device` with
+    `register_dx12()` in `dx12_device.hpp` does the same and more.
+  - The CMake and smoke test lists have one name per line, in alphabetical order.
+    The single long lines had caused a conflict in almost every merge.
+  - Tests run: smoke suite with MinGW under Wine, `image_wic_test`, and
+    `path_within_test` with ASan/UBSan.
+  - [ ] Windows PC: resize both play windows; the picture keeps its shape with
+    black bars, and Esc closes the window.

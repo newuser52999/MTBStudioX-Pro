@@ -25,6 +25,10 @@ int main(){
  if(bridge.load(config,root,pending,mtb::sim_make::EngineId::Platformer,textures)||
     bridge.render_commands({0,0},1).size()!=2)return 7;
  if(bridge.load(config,root,catalog,mtb::sim_make::EngineId::Fighting,textures))return 8;
+ // Zoom about a pivot (the view centre): layer 0 at (10,20), zoom 2, pivot (100,50).
+ auto pivoted=bridge.render_commands({0,0},2,{100,50});
+ if(pivoted.size()!=2||pivoted[0].sprite.bounds.x!=100+2*(10-100)||pivoted[0].sprite.bounds.y!=50+2*(20-50)||
+    pivoted[0].sprite.bounds.width!=512)return 10;
  bridge.clear();if(bridge.ready()||!bridge.render_commands({0,0},1).empty())return 9;
  return 0;
 }

@@ -7,6 +7,7 @@
 #include "sim_make_character_model_import.hpp"
 #include "sprite_character_set.hpp"
 #include "character_skeleton.hpp"
+#include "dialogue_track.hpp"
 #include <unordered_map>
 #include "sim_make_ai_policy.hpp"
 #include "media_timeline.hpp"
@@ -23,9 +24,13 @@
 #include "media_timeline_audio_sync.hpp"
 #include "media_timeline_mixer_sink.hpp"
 #include "audio_waveform.hpp"
+#ifdef _WIN32
 #include "image_wic.hpp"
+#endif
 #include "image_budget.hpp"
+#include <atomic>
 #include <memory>
+#include <limits>
 #include <algorithm>
 #include <cstdint>
 #include <vector>
@@ -53,6 +58,7 @@ class HybridProjectSession {
  mtb::stage::StageEditorRuntimeBridge stage_runtime_;
  mtb::stage::InteractiveStage stage_objects_;
  mtb::stage::StageCheckpointSystem stage_checkpoints_;
+ mtb::audio::DialogueTrack dialogue_;
  AiPolicy ai_;
  ProjectSetup setup_{};
 public:
@@ -60,8 +66,12 @@ public:
 private:
  std::unordered_map<std::uint64_t,StoredCharacterAnimation> stored_character_animations_;
  bool open_=false;
+ std::uint64_t generation_=0;
+ static std::uint64_t next_generation(){static std::atomic<std::uint64_t> last{0};return ++last;}
 public:
  bool open()const{return open_;}
+ // Different for every project created or loaded, even in the same session object.
+ std::uint64_t generation()const{return generation_;}
  const ProjectSetup& setup()const{return setup_;}
  EngineRegistry& engines(){return engines_;}
  const EngineRegistry& engines()const{return engines_;}
@@ -130,8 +140,10 @@ public:
  bool update_media_audio(MediaAudioSink& sink){return open_&&media_audio_sync_.update(media_.clock,sink);}
  std::unique_ptr<mtb::audio::MediaTimelineMixerSink> make_media_audio_sink(mtb::audio::AudioMixer& mixer,mtb::audio::MediaAudioClipResolver resolver,mtb::audio::AudioBus bus=mtb::audio::AudioBus::Music,float gain=1.0f){if(!open_)return {};return std::unique_ptr<mtb::audio::MediaTimelineMixerSink>(new mtb::audio::MediaTimelineMixerSink(mixer,std::move(resolver),bus,gain));}
  bool generate_audio_waveform(mtb::audio::AudioClipView clip,std::size_t buckets,std::vector<mtb::audio::WaveformPeak>& output)const{return open_&&mtb::audio::AudioWaveform::generate(clip,buckets,output);}
+#ifdef _WIN32
  bool import_image_preview(IWICImagingFactory* factory,const wchar_t* path,std::uint64_t available_bytes,mtb::RgbaImage& output,std::uint64_t retained_bytes=0)const{if(!open_)return false;mtb::RgbaImage decoded;if(!mtb::load_image_bounded(factory,path,available_bytes,retained_bytes,decoded))return false;output=std::move(decoded);return true;}
  bool export_image_png(IWICImagingFactory* factory,const wchar_t* path,const mtb::RgbaImage& image)const{return open_&&mtb::save_png(factory,path,image);}
+#endif
  MediaTimelineVideoSync& media_video_sync(){return media_video_sync_;}
  const MediaTimelineVideoSync& media_video_sync()const{return media_video_sync_;}
  bool update_media_video(MediaVideoSink& sink){return open_&&media_video_sync_.update(media_.clock,sink);}
@@ -161,10 +173,14 @@ public:
   if(!open_)return false;
   stage_objects_=objects;stage_checkpoints_=checkpoints;return true;
  }
+ // Dialogue lines (text, timing, locale, optional voice asset), saved with
+ // the project from file version 8 (with video scenes: version 9).
+ const mtb::audio::DialogueTrack& dialogue()const{return dialogue_;}
+ mtb::audio::DialogueTrack& dialogue(){return dialogue_;}
  mtb::stage::StageEditorRuntimeBridge& stage_runtime(){return stage_runtime_;}
  const mtb::stage::StageEditorRuntimeBridge& stage_runtime()const{return stage_runtime_;}
  bool load_stage_runtime(const std::filesystem::path& project_root,const std::vector<mtb::stage::StageTextureBinding>& textures){return open_&&stage_runtime_.load(stage_config_,project_root,assets_,setup_.engine,textures);}
- std::vector<mtb::sprites::RenderSprite> stage_render_commands(mtb::parallax::Position camera,double zoom)const{return open_?stage_runtime_.render_commands(camera,zoom):std::vector<mtb::sprites::RenderSprite>{};}
+ std::vector<mtb::sprites::RenderSprite> stage_render_commands(mtb::parallax::Position camera,double zoom,mtb::parallax::Position pivot={})const{return open_?stage_runtime_.render_commands(camera,zoom,pivot):std::vector<mtb::sprites::RenderSprite>{};}
  bool set_stage_config(const mtb::stage::StageConfig& config,const std::filesystem::path& project_root){
   if(!open_||!mtb::stage::valid_config_assets(config,project_root,assets_,setup_.engine))return false;
   stage_config_=config;return true;
@@ -176,6 +192,7 @@ public:
   if(!engines_.validate(setup))return false;
   setup_=setup;
   if(!engines_.select(setup.engine))return false;
+  generation_=next_generation();
   assets_=AssetCatalog{};
   character_animations_.clear();
   character_skeletons_.clear();
@@ -188,6 +205,7 @@ public:
   stage_runtime_.clear();
   stage_objects_=mtb::stage::InteractiveStage{};
   stage_checkpoints_=mtb::stage::StageCheckpointSystem{};
+  dialogue_.clear();
   ai_=AiPolicy{};
   open_=true;
   return true;

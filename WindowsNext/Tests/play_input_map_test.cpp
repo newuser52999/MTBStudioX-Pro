@@ -49,9 +49,9 @@ int main(){
     CHECK(9,pi::platformer(Keys{'A'},pad(nan)).input.move==-1);
     CHECK(10,pi::platformer(Keys{},pad(nan)).input.move==0);
     CHECK(11,pi::platformer(Keys{},pad(-inf)).input.move==0);
-    // D-pad beats the stick; both sides at once cancel and leave the stick.
+    // D-pad beats the stick; both sides at once override the stick with neutral.
     CHECK(12,pi::platformer(Keys{},pad(-.9,0,pi::pad_button::dpad_right)).input.move==1);
-    CHECK(13,pi::platformer(Keys{},pad(-.9,0,pi::pad_button::dpad_left|pi::pad_button::dpad_right)).input.move==-.9);
+    CHECK(13,pi::platformer(Keys{},pad(-.9,0,pi::pad_button::dpad_left|pi::pad_button::dpad_right)).input.move==0);
     p=pi::platformer(Keys{},pad(0,0,pi::pad_button::a|pi::pad_button::x|pi::pad_button::left_shoulder|pi::pad_button::right_shoulder|pi::pad_button::start));
     CHECK(14,p.input.jump&&p.input.attack&&p.input.shield&&p.input.heal&&p.restart);
 
@@ -101,6 +101,12 @@ int main(){
         CHECK(30,platformer.update(1.0/60,f.input));
     }
     CHECK(31,platformer.player().x>x0+1);
+
+    CHECK(32,pi::platformer(Keys{'D'},pad(0,0,pi::pad_button::dpad_left|pi::pad_button::dpad_right)).input.move==0);
+    s=pi::survival(Keys{'W','D'},pad(.8,.8,pi::pad_button::dpad_left|pi::pad_button::dpad_right|pi::pad_button::dpad_up|pi::pad_button::dpad_down));
+    CHECK(33,s.input.move_x==0&&s.input.move_y==0);
+    s=pi::survival(Keys{},pad(.8,.8,pi::pad_button::dpad_left|pi::pad_button::dpad_right));
+    CHECK(34,s.input.move_x==0&&s.input.move_y==.8);
 
     std::printf("play input map test passed\n");
     return 0;

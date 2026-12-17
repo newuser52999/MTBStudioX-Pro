@@ -33,6 +33,12 @@ int main(){
  // Interpolate across the loop seam just like any adjacent samples.
  if(out[0]!=0||out[1]!=0.5f||out[2]!=1||out[3]!=0.5f||out[4]!=0)return 17;
  if(!clips.stop(repeat))return 18;
+ // Switching output rates must preserve the current fractional clip position.
+ auto rate_change=clips.play({pair,2,24000,1},AudioBus::Effects,1,0,true);
+ if(!rate_change.valid()||!clips.mix(out.data(),1,48000,1)||out[0]!=0.0f)return 28;
+ if(!clips.mix(out.data(),4,96000,1)||out[0]!=0.5f||out[1]!=0.75f||
+    out[2]!=1.0f||out[3]!=0.75f||!clips.stop(rate_change))return 29;
+
 
  // A single 8 kHz frame lasts exactly six output frames at 48 kHz.
  if(!clips.play({pair+1,1,8000,1}).valid())return 19;

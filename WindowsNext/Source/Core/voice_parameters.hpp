@@ -2,6 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#ifdef __cpp_concepts
+#include <concepts>
+#endif
 
 namespace mtb::audio {
 
@@ -32,6 +35,16 @@ struct VoiceParameters final {
                volume <= maximum_volume;
     }
 
+    // False when a changed control is one the speech provider cannot apply.
+    template <class Capabilities>
+    [[nodiscard]] bool supported_by(const Capabilities& capabilities) const noexcept
+    {
+        return valid() &&
+               (pitch_semitones == 0.0f || capabilities.supports_pitch) &&
+               (speed == 1.0f || capabilities.supports_speed) &&
+               (volume == 1.0f || capabilities.supports_volume);
+    }
+
     // Non-finite values are rejected rather than silently converted.
     [[nodiscard]] bool clamp_to_supported_range() noexcept
     {
@@ -57,5 +70,15 @@ struct VoiceParameters final {
         volume = 1.0f;
     }
 };
+
+#ifdef __cpp_concepts
+template <typename Capabilities>
+concept VoiceParameterCapabilities =
+    requires(const Capabilities& capabilities) {
+        { capabilities.supports_pitch } -> std::convertible_to<bool>;
+        { capabilities.supports_speed } -> std::convertible_to<bool>;
+        { capabilities.supports_volume } -> std::convertible_to<bool>;
+    };
+#endif
 
 } // namespace mtb::audio

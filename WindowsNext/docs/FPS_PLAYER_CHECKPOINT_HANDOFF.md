@@ -1,0 +1,13 @@
+# FPS Engine player checkpoint foundation (2026-12-16)
+
+Refresh 5 module 11, based on #56 c0ba3ff450997ecdfb71a1754f7c02c1ba9b5dd8. Integrated #50 9dab199a7d423c343cb1244d4bff75babb11dbab and #51 12859102ab1dda328cd38c0b7293dd3a72e132ba via a three-parent merge 6608e8ac209d30799913c9152b14519349d5a22c. Compare verified six disjoint additions only, exact original blob SHAs checked. No prior branch edits; subsequent small vitals restore extension and new checkpoint helper/test/doc only.
+
+## Delivered
+Typed in-memory capture and transactional single-player recovery against expected stable player ID, player rules revision, mission ID/revision and checkpoint ID. Saves position, health/shield and timers, eliminated state, eight optional inventory slots and selected slot. Uses existing vitals and inventory types; reconstructs inventory through validated equip/select. Rejects invalid numbers, inconsistent vital timers/elimination, invalid resource counts, duplicate items, wrong identities and unavailable selections without mutating destinations. Host callbacks validate world position and item catalog; absolute position cap is +/-1e9 in game-defined world units. Caller supplies trusted mission snapshot, rules, identity and side-effect-free callbacks. Host must coordinate matching per-player and mission snapshots at the same simulation boundary.
+
+## Verification
+Linux GCC 14.2.0 strict C++17 and C++20 -O2 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror builds and executions exit 0 for fps_player_checkpoint_test, fps_player_vitals_test and fps_equipment_inventory_test (six runs). C++20 ASan/UBSan checkpoint test exit 0 with ASAN_OPTIONS=detect_leaks=0. Focused tests verify roundtrip, empty inventory, eliminated player and timer/respawn restoration, rejected identity/revision/position/NaN/invalid counters/duplicate items and selection. Existing tests rerun against extended vitals. Campaign progress header matches #56.
+Reproduce: g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror WindowsNext/Tests/fps_player_checkpoint_test.cpp -o /tmp/fps_player_checkpoint_test && /tmp/fps_player_checkpoint_test
+
+## Remaining
+In-memory only: no new binary codec, disk bundle, velocity/orientation/world/AI/media state, atomic multi-player restore, asset catalog or host transport binding. Existing mission codec still unchanged and does not serialize player state. Claude: review stacked PRs and integrated dependency history rather than duplicating changes; register tests in CMake, wire host authoritative player and catalog policies, add separate versioned player codec and whole-session transactional bundle, Windows MSVC/CTest/playable checks. No main/Claude-owned files edited.

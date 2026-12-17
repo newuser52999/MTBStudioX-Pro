@@ -10,6 +10,7 @@
 //  - A stick reading that is not a finite number counts as centred, so the
 //    keyboard keeps working and nothing NaN reaches the game.
 //  - Stick values are clamped to [-1, 1].
+#include "button_gestures.hpp"
 #include "gamepad_mapping.hpp"
 #include "stage_play.hpp"
 #include "survival_play.hpp"
@@ -21,12 +22,12 @@ namespace mtb::play_input {
 
 // Windows virtual-key codes used by the play windows (same values as winuser.h).
 namespace vk {
-inline constexpr int tab=0x09,shift=0x10,space=0x20,left=0x25,up=0x26,right=0x27,down=0x28;
+inline constexpr int tab=0x09,escape=0x1B,shift=0x10,space=0x20,left=0x25,up=0x26,right=0x27,down=0x28;
 }
 // XINPUT_GAMEPAD_* button bits.
 namespace pad_button {
 inline constexpr std::uint32_t dpad_up=0x0001,dpad_down=0x0002,dpad_left=0x0004,dpad_right=0x0008,
-    start=0x0010,left_shoulder=0x0100,right_shoulder=0x0200,a=0x1000,b=0x2000,x=0x4000,y=0x8000;
+    start=0x0010,back=0x0020,left_shoulder=0x0100,right_shoulder=0x0200,a=0x1000,b=0x2000,x=0x4000,y=0x8000;
 }
 inline constexpr double platformer_dead_zone=.25,survival_dead_zone=.2;
 
@@ -47,6 +48,30 @@ struct Edge {
     bool pressed(bool now){const bool rising=now&&!held;held=now;return rising;}
 };
 
+// Closing a play window without the mouse: a press of Esc, or holding the pad's
+// Back (View) button for half a second. A quick tap of Back does nothing, so a
+// player reaching for Start does not lose the level. Feed it every tick, with
+// nothing held while the window is in the background.
+class ExitGesture {
+    mtb::input::ButtonGestures pad_;
+    Edge escape_;
+public:
+    ExitGesture(){pad_.set_hold_threshold(500);}
+    template<class KeyDown>
+    bool update(KeyDown&& down,const mtb::input::GamepadState& pad,std::uint64_t now_ms){
+        const bool esc=escape_.pressed(down(vk::escape));
+        bool held=false;
+        pad_.update(0,pad.connected?(pad.buttons&pad_button::back):0u,now_ms,
+            [&](const mtb::input::ButtonEvent& e){
+                if(e.gesture==mtb::input::ButtonGesture::LongHold&&e.button==pad_button::back)held=true;
+            });
+        return esc||held;
+    }
+    // A window opened again: an Esc still held from before must be let go and
+    // pressed again before it closes anything.
+    void reset(){pad_.reset(0);escape_=Edge{};escape_.held=true;}
+};
+
 struct PlatformerFrame { mtb::stage::PlayInput input; bool restart=false; };
 template<class KeyDown>
 PlatformerFrame platformer(KeyDown&& down,const mtb::input::GamepadState& pad){
@@ -60,7 +85,7 @@ PlatformerFrame platformer(KeyDown&& down,const mtb::input::GamepadState& pad){
     f.restart=down('R');
     if(pad.connected){
         if(const double s=stick(pad.lx,platformer_dead_zone);s!=0)in.move=s;
-        if(const int d=dpad_axis(pad.buttons,pad_button::dpad_left,pad_button::dpad_right);d!=0)in.move=d;
+        if(pad.buttons&(pad_button::dpad_left|pad_button::dpad_right))in.move=dpad_axis(pad.buttons,pad_button::dpad_left,pad_button::dpad_right);
         in.jump=in.jump||(pad.buttons&pad_button::a)!=0;
         in.attack=in.attack||(pad.buttons&pad_button::x)!=0;
         in.shield=in.shield||(pad.buttons&pad_button::left_shoulder)!=0;
@@ -85,8 +110,8 @@ SurvivalFrame survival(KeyDown&& down,const mtb::input::GamepadState& pad){
         if(const double s=stick(pad.lx,survival_dead_zone);s!=0)in.move_x=s;
         if(const double s=stick(pad.ly,survival_dead_zone);s!=0)in.move_y=s;
         // The d-pad moves too: up/down walk, left/right turn (tank) or strafe (modern).
-        if(const int d=dpad_axis(pad.buttons,pad_button::dpad_left,pad_button::dpad_right);d!=0)in.move_x=d;
-        if(const int d=dpad_axis(pad.buttons,pad_button::dpad_down,pad_button::dpad_up);d!=0)in.move_y=d;
+        if(pad.buttons&(pad_button::dpad_left|pad_button::dpad_right))in.move_x=dpad_axis(pad.buttons,pad_button::dpad_left,pad_button::dpad_right);
+        if(pad.buttons&(pad_button::dpad_down|pad_button::dpad_up))in.move_y=dpad_axis(pad.buttons,pad_button::dpad_down,pad_button::dpad_up);
         in.use=in.use||(pad.buttons&pad_button::a)!=0;
         in.walk=in.walk||(pad.buttons&pad_button::b)!=0;
         in.swap_controls=in.swap_controls||(pad.buttons&pad_button::y)!=0;

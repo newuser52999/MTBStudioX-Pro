@@ -27,12 +27,28 @@ public:
         registered_=false;prepared_=false;body_id_=0;return true;
     }
     bool prepare(mtb::stage::PhysicsBridge& physics,const Tuning& tuning,Input input,double dt) {
-        if(!registered_||prepared_||!std::isfinite(dt)||dt<=0||dt>0.1)return false;
+        if(!registered_||prepared_||!std::isfinite(dt)||dt<=0||dt>0.1||
+           !valid_tuning(tuning)||!valid_motion(motion_))return false;
+        // Step a copy so a rejected frame leaves jump buffer, coyote time,
+        // dash and grounded state untouched (before, a failed velocity write
+        // consumed the jump and could leave NaN velocity behind).
+        Motion next=motion_;
+        step(next,tuning,input,dt);
+        if(!std::isfinite(next.vx)||!std::isfinite(next.vy)||
+           !physics.set_character_velocity(body_id_,next.vx,next.vy))return false;
         previous_x_=motion_.x;previous_y_=motion_.y;
-        step(motion_,tuning,input,dt);
-        motion_.x=previous_x_;motion_.y=previous_y_;
-        if(!physics.set_character_velocity(body_id_,motion_.vx,motion_.vy))return false;
-        prepared_=true;return true;
+        next.x=previous_x_;next.y=previous_y_;
+        motion_=next;prepared_=true;return true;
+    }
+    bool prepared()const{return prepared_;}
+    // Ends a prepared frame whose world step or resolve failed, so the next
+    // prepare can run. The provider body goes back to the last resolved
+    // position. Returns false if nothing was prepared or the provider refused
+    // the position; the frame is ended either way.
+    bool cancel(mtb::stage::PhysicsBridge& physics) {
+        if(!registered_||!prepared_)return false;
+        prepared_=false;
+        return physics.set_character_position(body_id_,previous_x_,previous_y_);
     }
     // The platform the character is standing on after the last resolve, or 0.
     std::uint64_t support_platform()const{return support_platform_;}

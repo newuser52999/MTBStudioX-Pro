@@ -1,4 +1,5 @@
 #include <map>
+#include <limits>
 #include "../Source/Core/stage_physics_bridge.hpp"
 struct FakePhysics {
  std::map<std::uint64_t,mtb::stage::PhysicsBodyState> bodies;
@@ -26,6 +27,11 @@ int main(){
  stage::InteractiveStage world;stage::InteractiveObject floor;
  floor.visual.id=50;floor.visual.bounds={-100,10,200,10};floor.kind=stage::ObjectKind::Platform;
  if(!world.add(floor))return 3;
+ platformer::Tuning invalid_tuning;invalid_tuning.gravity=std::numeric_limits<double>::quiet_NaN();
+ const auto before_invalid=player.motion();
+ if(player.prepare(bridge,invalid_tuning,platformer::Input{1,false,false},.1))return 9;
+ if(player.motion().x!=before_invalid.x||player.motion().y!=before_invalid.y||
+    player.motion().vx!=before_invalid.vx||player.motion().vy!=before_invalid.vy)return 10;
  if(!player.prepare(bridge,platformer::Tuning{},platformer::Input{},.1))return 4;
  if(!bridge.advance(.1))return 5;
  if(!player.resolve_after_world_step(bridge,world,.1))return 6;

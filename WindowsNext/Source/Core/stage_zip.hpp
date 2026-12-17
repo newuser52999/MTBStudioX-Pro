@@ -1,5 +1,7 @@
 #pragma once
 
+#include "utf8_path.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -53,16 +55,8 @@ inline bool write_stage_zip(const std::filesystem::path& directory,
                 continue;
             }
 
-            // generic_u8string() returns std::string before C++20 and
-            // std::u8string in C++20. Explicit code-unit conversion keeps
-            // this header source-compatible with both standards.
-            const auto encoded_name =
-                file.path().lexically_relative(directory).generic_u8string();
-            std::string name;
-            name.reserve(encoded_name.size());
-            for (const auto code_unit : encoded_name) {
-                name.push_back(static_cast<char>(code_unit));
-            }
+            const std::string name = mtb::path_generic_utf8(
+                file.path().lexically_relative(directory));
 
             const auto file_size = file.file_size();
             if (name.empty() || name.size() > 65535U ||

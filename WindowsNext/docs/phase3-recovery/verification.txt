@@ -1,0 +1,51 @@
+Base: 7eab41b8c64ff02d99716fa9d0c4eeef72c64b64 (PR #81)
+g++ (Debian 14.2.0-19) 14.2.0
+Baseline, unmodified: media_timeline_asset_kind_test C++17 compile exit 1: literal backslash-n and starts_with/contains errors.
+After recovery of Claude draft (before new runtime fixes):
+clone_source_importer_test compile=0 run=0
+media_timeline_asset_kind_test compile=0 run=0
+media_timeline_clipboard_test compile=0 run=15
+media_timeline_command_dispatcher_test compile=0 run=8
+media_timeline_drag_controller_test compile=0 run=7
+media_timeline_edit_history_test compile=0 run=4
+Final compile flags: -std=c++17 or -std=c++20 -O2 -UNDEBUG -Wall -Wextra -Wpedantic -Wconversion -Wshadow
+C++17 clone_source_importer_boundary_test compile=0 run=0
+C++17 clone_source_importer_test compile=0 run=0
+C++17 media_timeline_asset_kind_test compile=0 run=0
+C++17 media_timeline_clipboard_test compile=0 run=0
+C++17 media_timeline_command_dispatcher_test compile=0 run=0
+C++17 media_timeline_drag_controller_test compile=0 run=0
+C++17 media_timeline_edit_history_test compile=0 run=0
+C++20 clone_source_importer_boundary_test compile=0 run=0
+C++20 clone_source_importer_test compile=0 run=0
+C++20 media_timeline_asset_kind_test compile=0 run=0
+C++20 media_timeline_clipboard_test compile=0 run=0
+C++20 media_timeline_command_dispatcher_test compile=0 run=0
+C++20 media_timeline_drag_controller_test compile=0 run=0
+C++20 media_timeline_edit_history_test compile=0 run=0
+Warnings (unique, existing code; not treated as errors):
+WindowsNext/Tests/../Source/Core/media_timeline.hpp:79:45: warning: ‘std::filesystem::__cxx11::path std::filesystem::__cxx11::u8path(const _Source&) [with _Source = std::__cxx11::basic_string<char>; _Require = path; _CharT = char]’ is deprecated: use 'path((const char8_t*)&*source)' instead [-Wdeprecated-declarations]
+WindowsNext/Tests/../Source/Core/media_timeline.hpp:84:3: warning: this ‘for’ clause does not guard... [-Wmisleading-indentation]
+WindowsNext/Tests/../Source/Core/media_timeline_command_dispatcher.hpp:22:3: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+WindowsNext/Tests/../Source/Core/stage_objects.hpp:100:2: warning: this ‘for’ clause does not guard... [-Wmisleading-indentation]
+WindowsNext/Tests/../Source/Core/stage_objects.hpp:103:2: warning: this ‘for’ clause does not guard... [-Wmisleading-indentation]
+WindowsNext/Tests/../Source/Core/stage_objects.hpp:107:2: warning: this ‘for’ clause does not guard... [-Wmisleading-indentation]
+WindowsNext/Tests/../Source/Core/stage_objects.hpp:112:2: warning: this ‘for’ clause does not guard... [-Wmisleading-indentation]
+WindowsNext/Tests/../Source/Core/stage_objects.hpp:117:2: warning: this ‘for’ clause does not guard... [-Wmisleading-indentation]
+WindowsNext/Tests/../Source/Core/stage_objects.hpp:122:2: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+WindowsNext/Tests/../Source/Core/stage_objects.hpp:37:2: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+WindowsNext/Tests/../Source/Core/stage_objects.hpp:38:2: warning: this ‘for’ clause does not guard... [-Wmisleading-indentation]
+WindowsNext/Tests/../Source/Core/stage_objects.hpp:42:2: warning: this ‘for’ clause does not guard... [-Wmisleading-indentation]
+WindowsNext/Tests/../Source/Core/stage_objects.hpp:46:2: warning: this ‘for’ clause does not guard... [-Wmisleading-indentation]
+WindowsNext/Tests/../Source/Core/stage_objects.hpp:52:2: warning: this ‘for’ clause does not guard... [-Wmisleading-indentation]
+WindowsNext/Tests/../Source/Core/stage_objects.hpp:70:2: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+WindowsNext/Tests/../Source/Core/stage_objects.hpp:76:2: warning: this ‘for’ clause does not guard... [-Wmisleading-indentation]
+WindowsNext/Tests/../Source/Core/stage_objects.hpp:87:2: warning: this ‘for’ clause does not guard... [-Wmisleading-indentation]
+WindowsNext/Tests/../Source/Core/stage_objects.hpp:97:2: warning: this ‘for’ clause does not guard... [-Wmisleading-indentation]
+WindowsNext/Tests/../Source/Core/stage_physics_bridge.hpp:189:2: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+WindowsNext/Tests/../Source/Core/stage_physics_bridge.hpp:47:2: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+WindowsNext/Tests/../Source/Core/stage_physics_bridge.hpp:66:2: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+WindowsNext/Tests/../Source/Core/stage_physics_bridge.hpp:89:2: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+WindowsNext/Tests/../Source/Core/stage_physics_bridge.hpp:93:2: warning: this ‘if’ clause does not guard... [-Wmisleading-indentation]
+Original snapshots: all 23 downloaded blob hashes matched GitHub.
+Not run: full CMake configure/build, CTest, MSVC, Windows SDK, hardware, GUI or CI.

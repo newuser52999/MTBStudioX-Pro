@@ -1,5 +1,6 @@
 #pragma once
 #include "../Core/hybrid_project_session.hpp"
+#include "../Core/utf8_path.hpp"
 #include "../Core/windows_video_reader.hpp"
 #include <fstream>
 #include <cstdio>
@@ -11,11 +12,11 @@ inline std::filesystem::path timeline_mp4_path(const sim_make::AssetRecord& asse
                                                const std::filesystem::path& project){
  namespace fs=std::filesystem;
  if(!project.is_absolute()||asset.state!=sim_make::AssetState::Imported||
-    asset.kind!=sim_make::AssetKind::Animation)return {};
+    !sim_make::holds_video(asset.kind))return {};
  const auto& name=asset.relative_source;
  if(name.rfind("MTB-Video-",0)!=0||name.find_first_of("/\\:")!=std::string::npos||
     name.find('\0')!=std::string::npos||name.size()<14||name.substr(name.size()-4)!=".mp4")return {};
- auto path=project.parent_path()/fs::u8path(name);
+ auto path=project.parent_path()/mtb::utf8_path(name);
  std::error_code ec;
  if(!fs::is_regular_file(fs::symlink_status(path,ec))||ec)return {};
  return path;
@@ -69,7 +70,7 @@ inline bool import_mp4(sim_make::HybridProjectSession& session,
  input.close();
  char digest[32]{};
  std::snprintf(digest,sizeof digest,"fnv1a64:%016llx",static_cast<unsigned long long>(hash));
- rollback.added=session.add_asset({id,session.setup().engine,sim_make::AssetKind::Animation,
+ rollback.added=session.add_asset({id,session.setup().engine,sim_make::AssetKind::Video,
     "Video "+std::to_string(id),name,digest,sim_make::AssetState::Imported});
  if(!rollback.added||!append_mp4(session,id,dest))return false;
  rollback.done=true;

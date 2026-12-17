@@ -9,7 +9,7 @@ struct Sink final:mtb::sim_make::MediaSubtitleSink{
 int main(){
  using namespace mtb::sim_make;
  AssetCatalog assets;
- if(!assets.add({1,EngineId::Fighting,AssetKind::Background,"Video","scene.mp4","v",AssetState::Imported}))return 1;
+ if(!assets.add({1,EngineId::Fighting,AssetKind::Video,"Video","scene.mp4","v",AssetState::Imported}))return 1;
  MediaTimeline timeline;
  if(!timeline.add({10,1,0,MediaClipKind::Subtitle,500,0,2000,"First line"},assets)||
     !timeline.add({11,2,0,MediaClipKind::Subtitle,1000,0,1500,"Second line"},assets)||

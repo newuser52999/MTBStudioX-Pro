@@ -1,0 +1,181 @@
+GCC version:
+g++ (Debian 14.2.0-19) 14.2.0
+C++17/C++20 Release: -O2 -DNDEBUG -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror
+C++20 sanitizer: -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer; ASAN_OPTIONS=detect_leaks=0
+=== New bridge c++17 ===
+[PASS] dispatch before init preserves output
+[PASS] HDR input rejected
+[PASS] unsupported sharpening rejected
+[PASS] nonfinite sharpening rejected
+[PASS] GPU-only configuration explicitly unsupported
+[PASS] combined frame budget enforced before init
+[PASS] zero frame budget rejected
+[PASS] CPU backend active without claiming FSR GPU SDK
+[PASS] short input rejected transactionally
+[PASS] oversized input rejected
+[PASS] jitter rejected
+[PASS] non-neutral exposure rejected
+[PASS] GPU output handle is never treated as CPU pixels
+[PASS] real RGBA bilinear output and alpha match independent expected image
+[PASS] in-place resizing via existing CPU implementation
+[PASS] frame exceeds configured render dimensions
+[PASS] mismatched output dimensions rejected
+[PASS] resize cannot exceed byte cap
+[PASS] quality cannot exceed max render
+[PASS] oversized reinit preserves prior state
+[PASS] dynamic smaller source resizes real pixels and resets route telemetry
+[PASS] explicit reset retained in provider telemetry
+[PASS] valid output resize
+[PASS] valid new quality mode
+[PASS] resized output has exact center RGBA
+[PASS] shutdown leaves output unchanged
+[PASS] native spatial copy produces exact pixels
+[PASS] static native mode rejects smaller render input
+28/28 checks passed
+Exit: 0
+=== Existing provider c++17 ===
+[PASS] generic Result value
+[PASS] generic Result error
+[PASS] UMA from explicit probe; mock ML flags cannot activate FSR
+[PASS] unverified UMA remains unknown
+[PASS] verified non-UMA classification
+[PASS] earlier FSR cannot be selected without binding
+[PASS] software overrides AMD vendor flags
+[PASS] generic GPU can use host CPU path
+[PASS] Native
+[PASS] Quality
+[PASS] Balanced
+[PASS] Performance
+[PASS] Ultra
+[PASS] UINT32_MAX native round-trip without overflow
+[PASS] invalid quality enum
+[PASS] zero dimension
+[PASS] no callback cannot initialize
+[PASS] GPU-only request returns explicit unavailable error
+[PASS] dispatch before init
+[PASS] real callback selected; no SDK binding claim
+[PASS] failed initial dispatch retains reset and counters
+[PASS] retry produces exact image and commits initial reset
+[PASS] unchanged frame does not reset
+[PASS] callback exception converted to error
+[PASS] caller reset survives callback exception
+[PASS] oversized dispatch rejected before callback
+[PASS] nonfinite frame rejected before callback
+[PASS] resize failure preserves state
+[PASS] invalid mode preserves state
+[PASS] failed reinitialization preserves active provider
+[PASS] valid resize counted
+[PASS] mode cannot exceed max render
+[PASS] resize and explicit reset forwarded
+[PASS] move transfers active callback
+[PASS] static preset initialization
+[PASS] static mode rejects different render dimensions
+[PASS] shutdown clears active backend and telemetry
+37/37 checks passed
+Exit: 0
+=== Existing CPU resize c++17 ===
+Exit: 0 (includes 3960 dimension combinations)
+=== New bridge c++20 ===
+[PASS] dispatch before init preserves output
+[PASS] HDR input rejected
+[PASS] unsupported sharpening rejected
+[PASS] nonfinite sharpening rejected
+[PASS] GPU-only configuration explicitly unsupported
+[PASS] combined frame budget enforced before init
+[PASS] zero frame budget rejected
+[PASS] CPU backend active without claiming FSR GPU SDK
+[PASS] short input rejected transactionally
+[PASS] oversized input rejected
+[PASS] jitter rejected
+[PASS] non-neutral exposure rejected
+[PASS] GPU output handle is never treated as CPU pixels
+[PASS] real RGBA bilinear output and alpha match independent expected image
+[PASS] in-place resizing via existing CPU implementation
+[PASS] frame exceeds configured render dimensions
+[PASS] mismatched output dimensions rejected
+[PASS] resize cannot exceed byte cap
+[PASS] quality cannot exceed max render
+[PASS] oversized reinit preserves prior state
+[PASS] dynamic smaller source resizes real pixels and resets route telemetry
+[PASS] explicit reset retained in provider telemetry
+[PASS] valid output resize
+[PASS] valid new quality mode
+[PASS] resized output has exact center RGBA
+[PASS] shutdown leaves output unchanged
+[PASS] native spatial copy produces exact pixels
+[PASS] static native mode rejects smaller render input
+28/28 checks passed
+Exit: 0
+=== Existing provider c++20 ===
+[PASS] generic Result value
+[PASS] generic Result error
+[PASS] UMA from explicit probe; mock ML flags cannot activate FSR
+[PASS] unverified UMA remains unknown
+[PASS] verified non-UMA classification
+[PASS] earlier FSR cannot be selected without binding
+[PASS] software overrides AMD vendor flags
+[PASS] generic GPU can use host CPU path
+[PASS] Native
+[PASS] Quality
+[PASS] Balanced
+[PASS] Performance
+[PASS] Ultra
+[PASS] UINT32_MAX native round-trip without overflow
+[PASS] invalid quality enum
+[PASS] zero dimension
+[PASS] no callback cannot initialize
+[PASS] GPU-only request returns explicit unavailable error
+[PASS] dispatch before init
+[PASS] real callback selected; no SDK binding claim
+[PASS] failed initial dispatch retains reset and counters
+[PASS] retry produces exact image and commits initial reset
+[PASS] unchanged frame does not reset
+[PASS] callback exception converted to error
+[PASS] caller reset survives callback exception
+[PASS] oversized dispatch rejected before callback
+[PASS] nonfinite frame rejected before callback
+[PASS] resize failure preserves state
+[PASS] invalid mode preserves state
+[PASS] failed reinitialization preserves active provider
+[PASS] valid resize counted
+[PASS] mode cannot exceed max render
+[PASS] resize and explicit reset forwarded
+[PASS] move transfers active callback
+[PASS] static preset initialization
+[PASS] static mode rejects different render dimensions
+[PASS] shutdown clears active backend and telemetry
+37/37 checks passed
+Exit: 0
+=== Existing CPU resize c++20 ===
+Exit: 0 (includes 3960 dimension combinations)
+=== New bridge C++20 ASan/UBSan ===
+[PASS] dispatch before init preserves output
+[PASS] HDR input rejected
+[PASS] unsupported sharpening rejected
+[PASS] nonfinite sharpening rejected
+[PASS] GPU-only configuration explicitly unsupported
+[PASS] combined frame budget enforced before init
+[PASS] zero frame budget rejected
+[PASS] CPU backend active without claiming FSR GPU SDK
+[PASS] short input rejected transactionally
+[PASS] oversized input rejected
+[PASS] jitter rejected
+[PASS] non-neutral exposure rejected
+[PASS] GPU output handle is never treated as CPU pixels
+[PASS] real RGBA bilinear output and alpha match independent expected image
+[PASS] in-place resizing via existing CPU implementation
+[PASS] frame exceeds configured render dimensions
+[PASS] mismatched output dimensions rejected
+[PASS] resize cannot exceed byte cap
+[PASS] quality cannot exceed max render
+[PASS] oversized reinit preserves prior state
+[PASS] dynamic smaller source resizes real pixels and resets route telemetry
+[PASS] explicit reset retained in provider telemetry
+[PASS] valid output resize
+[PASS] valid new quality mode
+[PASS] resized output has exact center RGBA
+[PASS] shutdown leaves output unchanged
+[PASS] native spatial copy produces exact pixels
+[PASS] static native mode rejects smaller render input
+28/28 checks passed
+Exit: 0

@@ -70,5 +70,21 @@ int main(){
      portable_link.layers[0].path!=absolute_link.layers[0].path)return 20;
  }
  {std::error_code ec;fs::remove(outside_target,ec);}
+ // A project opened through a linked folder (like a short name or a mapped
+ // drive) keeps that folder in its paths, and the escape check still works.
+ const auto alias=root.parent_path()/(root.filename().string()+"_alias");
+ std::error_code alias_error;fs::create_directory_symlink(root,alias,alias_error);
+ if(!alias_error){
+  StageConfig opened;opened.layers[0].path=(alias/"sky.png").wstring();opened.layers[1].path=(root/"sky.png").wstring();
+  StageConfig stored,reopened;
+  const bool same=make_project_relative(opened,alias,stored)&&stored.layers[0].path==L"sky.png"&&stored.layers[1].path==L"sky.png"&&
+   resolve_project_paths(stored,alias,reopened)&&fs::path(reopened.layers[0].path)==alias/"sky.png";
+  StageConfig linked;linked.layers[0].path=L"linked_outside.txt";
+  {std::ofstream out(outside_target);out<<"outside";}
+  const bool escaped=!symlink_error&&resolve_project_paths(linked,alias,reopened);
+  std::error_code ec;fs::remove(outside_target,ec);fs::remove(alias,ec);
+  if(!same)return 21;
+  if(escaped)return 22;
+ }
  return 0;
 }

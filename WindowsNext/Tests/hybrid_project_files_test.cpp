@@ -1,4 +1,5 @@
 #include "../Source/AppShell/autosave.hpp"
+#include "../Source/Core/utf8_path.hpp"
 #include "../Source/Core/hybrid_project_files.hpp"
 #include <filesystem>
 #include <fstream>
@@ -42,7 +43,7 @@ int main(){
  auto file=root/"Projects"/"City Project.mtbx";
  HybridProjectSession first;ProjectSetup a;a.project_name="City Project";a.engine=EngineId::TransportTycoon;
  a.physics=mtb::stage::PhysicsProvider::None;
- if(!first.create(a)||!first.add_asset({11,EngineId::TransportTycoon,AssetKind::Building,"Town Hall","Assets/Town Hall.glb","hash-1",AssetState::Imported})||!first.add_asset({12,EngineId::TransportTycoon,AssetKind::Road,"Main Street","Assets/Roads/main.glb","hash-2",AssetState::Pending})||!first.add_asset({13,EngineId::TransportTycoon,AssetKind::Audio,"Music","Audio/music.wav","hash-3",AssetState::Imported})||!first.add_asset({14,EngineId::TransportTycoon,AssetKind::Background,"Video","Video/intro.mp4","hash-4",AssetState::Imported}))return 1;
+ if(!first.create(a)||!first.add_asset({11,EngineId::TransportTycoon,AssetKind::Building,"Town Hall","Assets/Town Hall.glb","hash-1",AssetState::Imported})||!first.add_asset({12,EngineId::TransportTycoon,AssetKind::Road,"Main Street","Assets/Roads/main.glb","hash-2",AssetState::Pending})||!first.add_asset({13,EngineId::TransportTycoon,AssetKind::Audio,"Music","Audio/music.wav","hash-3",AssetState::Imported})||!first.add_asset({14,EngineId::TransportTycoon,AssetKind::Video,"Video","Video/intro.mp4","hash-4",AssetState::Imported}))return 1;
  if(!first.add_media_clip({101,1,14,MediaClipKind::Video,0,500,10000,{} })||!first.add_media_clip({102,2,13,MediaClipKind::Audio,0,0,10000,{}})||!first.add_media_clip({103,3,0,MediaClipKind::Subtitle,1000,0,2500,"Welcome"}))return 16;
  if(first.add_media_clip({104,2,14,MediaClipKind::Audio,0,0,1000,{}})||first.add_media_clip({105,3,0,MediaClipKind::Subtitle,0,0,1000,{}})||first.add_media_clip({101,1,14,MediaClipKind::Video,0,0,1000,{}}))return 17;
  if(!save_project_file(file,first)||!std::filesystem::exists(file))return 2;
@@ -436,7 +437,7 @@ int main(){
                                   recovered_session,&recovered_from))return 148;
  if(!load_first_valid_project_file(collect_project_recovery_candidates(lost,3,true),
                                    recovered_session,&recovered_from)||recovered_from!=partial)return 149;
- const auto named=root/std::filesystem::u8path(u8"Music.\u97f3\u697d.mtbx");
+ const auto named=root/mtb::utf8_path("Music.\u97f3\u697d.mtbx");
  auto direct=named;direct+=".AUTOSAVE.MTBX.TMP.INTERRUPTED.15.MTBX";
  if(mtb::app::recovery_owner(direct)!=named)return 150;
  std::filesystem::remove_all(root,ec);
