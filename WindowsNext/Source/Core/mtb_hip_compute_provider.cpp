@@ -1,4 +1,5 @@
 #include "mtb_hip_compute_provider.hpp"
+#include "mtb_uma_memory_manager.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -95,16 +96,65 @@ namespace detail {
 struct Session {
     ComputeTelemetry t{};
     std::shared_ptr<DeviceTransport> device{};
+    std::shared_ptr<memory::MtbUmaMemoryManager> budget{};
+};
+}
+namespace {
+struct BudgetToken { std::uint64_t id{0},serial{0}; };
+// The ledger is shared and serialized; reserve a fresh ID above the active
+// range. A full ID space is rejected instead of replacing another owner.
+Result<BudgetToken> reserve_budget(detail::Session& session,std::size_t n,
+        memory::UmaDomain domain,const char* tag) {
+    static_assert(sizeof(std::size_t)<=sizeof(std::uint64_t));
+    if(!session.budget) return Result<BudgetToken>::make_value({});
+    const auto reject=[&]() {
+        inc(session.t.budget_rejections);
+        return fail<BudgetToken>(HipErrorCode::BudgetRejected,"UMA reservation rejected.");
+    };
+    try {
+        if(!session.budget->is_initialized()) return reject();
+        std::uint64_t highest=0;
+        for(const auto& a:session.budget->allocations()) highest=(std::max)(highest,a.allocation_id);
+        if(highest==(std::numeric_limits<std::uint64_t>::max)()) return reject();
+        const auto id=highest+1;
+        const auto tracked=session.budget->track_allocation(id,tag,domain,
+            memory::EvictionPriority::CriticalPinned,static_cast<std::uint64_t>(n));
+        if(!tracked) return reject();
+        const auto serial=session.budget->allocation_serial(id);
+        if(!serial) return reject(); // fail closed, never remove an unknown lifetime
+        return Result<BudgetToken>::make_value({id,*serial});
+    } catch(...) { return reject(); }
+}
+void release_budget(detail::Session& session,BudgetToken token) noexcept {
+    if(!token.id) return;
+    try {
+        if(session.budget && session.budget->release_allocation(token.id,token.serial)) return;
+    } catch(...) {}
+    // Retain any charge unless serial-aware release succeeded.
+    inc(session.t.budget_release_failures);
+}
+class ReservationGuard {
+public:
+    ReservationGuard(detail::Session& session,BudgetToken token) noexcept:session_(session),token_(token){}
+    ~ReservationGuard() { release_budget(session_,token_); }
+    ReservationGuard(const ReservationGuard&)=delete;
+    ReservationGuard& operator=(const ReservationGuard&)=delete;
+    void retain() noexcept { token_={}; }
+private:
+    detail::Session& session_;
+    BudgetToken token_;
 };
 }
 HipBuffer::~HipBuffer() { reset(); }
 HipBuffer::HipBuffer(HipBuffer&& other) noexcept
     :session_(std::move(other.session_)),bytes_(std::exchange(other.bytes_,0)),
-     device_ptr_(std::exchange(other.device_ptr_,nullptr)),host_(std::move(other.host_)) {}
+     device_ptr_(std::exchange(other.device_ptr_,nullptr)),host_(std::move(other.host_)),
+     budget_id_(std::exchange(other.budget_id_,0)),budget_serial_(std::exchange(other.budget_serial_,0)) {}
 HipBuffer& HipBuffer::operator=(HipBuffer&& other) noexcept {
     if(this!=&other) {
         reset(); session_=std::move(other.session_); bytes_=std::exchange(other.bytes_,0);
         device_ptr_=std::exchange(other.device_ptr_,nullptr); host_=std::move(other.host_);
+        budget_id_=std::exchange(other.budget_id_,0); budget_serial_=std::exchange(other.budget_serial_,0);
     }
     return *this;
 }
@@ -114,11 +164,15 @@ void HipBuffer::reset() noexcept {
             // Fail closed: do not claim bytes were released. Cannot safely
             // retry an ambiguous free error; report potential leaked bytes.
             inc(session_->t.release_failures);
+            // Retain the pinned ledger record across provider shutdown.
         } else {
+            std::vector<std::uint8_t>{}.swap(host_);
             session_->t.allocated_bytes-=bytes_;
+            release_budget(*session_,{budget_id_,budget_serial_});
         }
     }
-    device_ptr_=nullptr; bytes_=0; std::vector<std::uint8_t>{}.swap(host_); session_.reset();
+    device_ptr_=nullptr; bytes_=0; budget_id_=0; budget_serial_=0;
+    std::vector<std::uint8_t>{}.swap(host_); session_.reset();
 }
 
 MtbHipComputeProvider::MtbHipComputeProvider(CpuComputeKernel cpu,DeviceComputeKernel device)
@@ -144,8 +198,12 @@ std::vector<HipDeviceInfo> MtbHipComputeProvider::detect_devices() {
 }
 Result<void> MtbHipComputeProvider::start(const ComputeConfig& cfg,ComputeBackend path,
                                        std::shared_ptr<DeviceTransport> transport,const HipDeviceInfo& info) {
+    if(cfg.uma_budget && !cfg.uma_budget->is_initialized())
+        return fail<void>(HipErrorCode::InvalidState,"UMA ledger not initialized.");
     auto s=std::make_shared<detail::Session>();
     s->device=std::move(transport);
+    s->budget=cfg.uma_budget;
+    s->t.uma_budget_enabled=static_cast<bool>(s->budget);
     s->t.initialized=true; s->t.hip_sdk_compiled=sdk_compiled; s->t.active_backend=path;
     s->t.active_device_index=info.device_index; s->t.active_device_name=info.name;
     s->t.active_arch_name=info.gcn_arch_name;
@@ -162,6 +220,9 @@ Result<void> MtbHipComputeProvider::initialize(const ComputeConfig& cfg) {
             return (a.device_index==cfg.preferred_device_index)>(b.device_index==cfg.preferred_device_index);
         });
         for(const auto& d:devices) {
+            // A supplied UMA ledger applies only to the explicitly selected
+            // adapter. Never silently charge an unrelated fallback GPU.
+            if(cfg.uma_budget && d.device_index!=cfg.preferred_device_index) continue;
             if(cfg.require_gfx1150_match && !d.is_gfx1150) continue;
             auto native=std::make_shared<NativeTransport>(d.device_index);
             if(native->open()==0) return start(cfg,ComputeBackend::HipDevice,std::move(native),d);
@@ -187,11 +248,22 @@ Result<HipBuffer> MtbHipComputeProvider::allocate_buffer(std::size_t n) {
     if(!n) return fail<HipBuffer>(HipErrorCode::InvalidArgument,"Empty buffer.");
     if(n>(std::numeric_limits<std::size_t>::max)()-session_->t.allocated_bytes)
         return fail<HipBuffer>(HipErrorCode::ArithmeticOverflow,"Allocation counter overflow.");
+    const auto route=session_->t.active_backend;
+    const auto reservation=reserve_budget(*session_,n,
+        session_->device?memory::UmaDomain::GpuRender:memory::UmaDomain::CpuHost,
+        route==ComputeBackend::SimulatedDevice?"hip.simulated-device":
+        (session_->device?"hip.device":"hip.cpu-buffer"));
+    if(!reservation) return Result<HipBuffer>::make_error(reservation.error());
+    ReservationGuard guard(*session_,reservation.value());
     HipBuffer b;
     if(session_->device) {
         const int e=session_->device->allocate(n,b.device_ptr_);
         if(e || !b.device_ptr_) {
-            if(b.device_ptr_ && session_->device->release(b.device_ptr_)!=0) inc(session_->t.release_failures);
+            if(b.device_ptr_ && session_->device->release(b.device_ptr_)!=0) {
+                inc(session_->t.release_failures);
+                session_->t.allocated_bytes+=n; // ambiguous live storage
+                guard.retain(); // do not release the pinned ledger record
+            }
             b.device_ptr_=nullptr;
             inc(session_->t.device_failures);
             // Do not rewrite route while previously allocated device buffers exist.
@@ -203,14 +275,19 @@ Result<HipBuffer> MtbHipComputeProvider::allocate_buffer(std::size_t n) {
         catch(const std::length_error&) { return fail<HipBuffer>(HipErrorCode::AllocationFailed,"Host allocation too large."); }
     }
     b.session_=session_; b.bytes_=n; session_->t.allocated_bytes+=n;
+    b.budget_id_=reservation.value().id; b.budget_serial_=reservation.value().serial;
+    guard.retain(); // ownership moves to the buffer
     return Result<HipBuffer>::make_value(std::move(b));
 }
 Result<void> MtbHipComputeProvider::free_buffer(HipBuffer& b) {
     if(!session_) return fail<void>(HipErrorCode::InvalidState,"Provider not initialized.");
     if(b.session_!=session_) return fail<void>(HipErrorCode::ForeignBuffer,"Buffer belongs to another session.");
     const auto before=session_->t.release_failures;
+    const auto before_budget=session_->t.budget_release_failures;
     b.reset();
     if(before!=session_->t.release_failures) return fail<void>(HipErrorCode::HipApiError,"Device release failed; bytes remain charged.");
+    if(before_budget!=session_->t.budget_release_failures)
+        return fail<void>(HipErrorCode::BudgetReleaseFailed,"UMA ledger release failed.");
     return Result<void>::make_value();
 }
 Result<void> MtbHipComputeProvider::upload(HipBuffer& b,const std::uint8_t* data,std::size_t n) {
@@ -239,6 +316,11 @@ Result<void> MtbHipComputeProvider::execute_or_fallback(const std::uint8_t* inpu
     session_->t.last_execution_backend=ComputeBackend::None;
     if(!input || !output || !in_n || !out_n) return fail<void>(HipErrorCode::InvalidArgument,"Invalid I/O.");
     try {
+        const auto reservation=reserve_budget(*session_,out_n,memory::UmaDomain::CpuHost,"hip.host-staging");
+        if(!reservation) return Result<void>::make_error(reservation.error());
+        // Declaration order ensures physical staging is destroyed BEFORE its
+        // ledger charge is removed, including on exceptions/early returns.
+        ReservationGuard staging_guard(*session_,reservation.value());
         std::vector<std::uint8_t> staged(out_n);
         if(session_->device && device_) {
             const auto run_device=[&]() -> Result<void> {
@@ -259,8 +341,10 @@ Result<void> MtbHipComputeProvider::execute_or_fallback(const std::uint8_t* inpu
                 return download(staged.data(),out.value(),out_n);
             };
             const auto before_release_failures=session_->t.release_failures;
+            const auto before_budget_release_failures=session_->t.budget_release_failures;
             const auto ran=run_device();
-            if(ran && before_release_failures==session_->t.release_failures) {
+            if(ran && before_release_failures==session_->t.release_failures &&
+               before_budget_release_failures==session_->t.budget_release_failures) {
                 std::memmove(output,staged.data(),out_n);
                 session_->t.last_execution_backend=session_->t.active_backend;
                 if(session_->t.active_backend==ComputeBackend::HipDevice) inc(session_->t.gpu_operations);
@@ -269,6 +353,8 @@ Result<void> MtbHipComputeProvider::execute_or_fallback(const std::uint8_t* inpu
             }
             if(!config_.allow_cpu_fallback) {
                 if(!ran) return ran;
+                if(before_budget_release_failures!=session_->t.budget_release_failures)
+                    return fail<void>(HipErrorCode::BudgetReleaseFailed,"UMA ledger release failed.");
                 return fail<void>(HipErrorCode::HipApiError,"Device resource release failed.");
             }
         }
