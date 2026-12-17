@@ -3,6 +3,7 @@
 #include "recording_space.hpp"
 #include <cstdio>
 #include <fstream>
+#include <vector>
 
 namespace mtb::app {
 // Optional progress and cancellation for a running import, called on the
@@ -28,10 +29,10 @@ inline bool recording_hash(const std::filesystem::path& file,std::string& finger
  std::error_code ec;
  const auto total=std::filesystem::file_size(file,ec);
  mtb::hash::Fnv1a64 hash;std::uint64_t done=0;
- char chunk[32768];
+ std::vector<char> chunk(32768);   // heap: hashing runs on a worker thread
  unsigned beat=0;
- while(input.read(chunk,sizeof(chunk))||input.gcount()){
-  hash.add(std::span<const char>(chunk,static_cast<std::size_t>(input.gcount())));
+ while(input.read(chunk.data(),static_cast<std::streamsize>(chunk.size()))||input.gcount()){
+  hash.add(std::span<const char>(chunk.data(),static_cast<std::size_t>(input.gcount())));
   done+=static_cast<std::uint64_t>(input.gcount());
   if(++beat%64==0&&!span.report(ec||!total?0:double(done)/double(total)))return false;
  }

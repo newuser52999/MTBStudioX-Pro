@@ -905,6 +905,8 @@ if(BUILD_TESTING)
    media_timeline_video_sync
    media_timeline_viewport
    media_timeline_waveform
+   mtb_crc32
+   mtb_fnv1a
    panel_layout
    panel_sections
    parallax_rig
@@ -940,7 +942,6 @@ if(BUILD_TESTING)
    stage_package
    stage_physics_basic
    stage_play
-   mtb_fnv1a
    stage_play_hazard
    stage_play_heal
    stage_play_lift

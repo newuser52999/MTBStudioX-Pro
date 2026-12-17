@@ -2794,7 +2794,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  auto* d=reinterpret_cast<DRAWITEMSTRUCT*>(b);if(!d)return FALSE;
  auto h=fighting_preview_active?fighting_preview.match().roster().active_health(unsigned(a-149)):nullptr;
  RECT area=d->rcItem;FillRect(d->hDC,&area,GetSysColorBrush(COLOR_3DSHADOW));
- RECT fill=area;fill.right=fill.left+LONG((area.right-area.left)*std::min(h?h->hp:0u,1000u)/1000u);
+ RECT fill=area;fill.right=fill.left+LONG((area.right-area.left)*(std::min)(h?h->hp:0u,1000u)/1000u);
  HBRUSH brush=CreateSolidBrush(RGB(40,160,80));if(brush){FillRect(d->hDC,&fill,brush);DeleteObject(brush);}return TRUE;
  }
  if(m==WM_COMMAND&&LOWORD(a)>=148&&LOWORD(a)<=149&&HIWORD(a)==BN_CLICKED){
