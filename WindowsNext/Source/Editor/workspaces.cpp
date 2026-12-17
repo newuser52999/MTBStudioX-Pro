@@ -77,10 +77,10 @@ QLabel* heading(const QString& text,QWidget* parent){
  auto* l=new QLabel(text,parent);l->setObjectName("Heading");return l;
 }
 const char* asset_kind_name(AssetKind k){
- static const char* names[]={"Character","Stage","Background","Animation","Audio","Effect","Tile set","Building","Road","Vehicle","User interface"};
- const auto i=static_cast<unsigned>(k);return i<11?names[i]:"?";
+ static const char* names[]={"Character","Stage","Background","Animation","Audio","Effect","Tile set","Building","Road","Vehicle","User interface","Image","Video","Frame sequence"};
+ const auto i=static_cast<unsigned>(k);return i<14?names[i]:"?";
 }
-constexpr int asset_kind_count=11;
+constexpr int asset_kind_count=11;   // kinds offered for import
 bool is_image_file(const QString& path){
  static const QStringList ext={"png","jpg","jpeg","bmp","gif","tga","webp","tif","tiff"};
  return ext.contains(QFileInfo(path).suffix().toLower());
@@ -1083,7 +1083,7 @@ public:
   const auto* r=doc_->session().assets().find(id);if(!r)return false;
   sim_make::MediaTimelineClip c;
   c.id=next_clip_id();c.asset_id=id;
-  c.kind=r->kind==AssetKind::Audio?sim_make::MediaClipKind::Audio:r->kind==AssetKind::Animation?sim_make::MediaClipKind::Video:sim_make::MediaClipKind::Image;
+  c.kind=r->kind==AssetKind::Audio?sim_make::MediaClipKind::Audio:r->kind==AssetKind::Animation||r->kind==AssetKind::Video?sim_make::MediaClipKind::Video:sim_make::MediaClipKind::Image;
   c.track_id=std::uint64_t(c.kind)+1;
   c.start_ms=std::uint64_t(std::llround(timeline_->playhead()*1000));c.duration_ms=std::uint64_t(std::llround(duration_->value()*1000));
   return doc_->apply(tr("Add clip"),[&]{return doc_->session().add_media_clip(c);});

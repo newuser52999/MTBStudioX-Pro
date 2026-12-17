@@ -121,13 +121,18 @@ inline bool load_project(std::istream& in,HybridProjectSession& destination) {
  if(!candidate.create(setup))return false;
  std::size_t asset_count=0;
  if(!(in>>asset_count)||asset_count>100000)return false;
+ // Older files: no media kinds before version 8, where the build that saved
+ // video scenes used number 11 for Video. It is Image from version 9.
+ const unsigned newest_kind=version>=9?static_cast<unsigned>(AssetKind::FrameSequence):version==8?11u:static_cast<unsigned>(AssetKind::UserInterface);
+ bool old_video=false;
  for(std::size_t i=0;i<asset_count;++i){
   AssetRecord a;unsigned aengine=0,kind=0,state=0;
   if(!(in>>a.id>>aengine>>kind>>std::quoted(a.logical_name)
         >>std::quoted(a.relative_source)>>std::quoted(a.content_hash)>>state))return false;
   if(aengine>static_cast<unsigned>(EngineId::TransportTycoon)||
-     kind>static_cast<unsigned>(AssetKind::Video)||
+     kind>newest_kind||
      state>static_cast<unsigned>(AssetState::Failed))return false;
+  if(version==8&&kind==11){kind=static_cast<unsigned>(AssetKind::Video);old_video=true;}
   a.engine=static_cast<EngineId>(aengine);a.kind=static_cast<AssetKind>(kind);
   a.state=static_cast<AssetState>(state);
   if(!candidate.assets().add(a))return false;
@@ -201,7 +206,7 @@ inline bool load_project(std::istream& in,HybridProjectSession& destination) {
  // Version 8 holds either dialogue lines (starts with a count) or video scenes
  // (starts with a quote), depending on the build that saved it. Version 9 has both.
  bool has_dialogue=version>=9,has_scenes=version>=9;
- if(version==8){in>>std::ws;has_scenes=in.peek()=='"';has_dialogue=!has_scenes;}
+ if(version==8){in>>std::ws;has_scenes=in.peek()=='"';has_dialogue=!has_scenes;if(old_video&&!has_scenes)return false;}
  if(has_dialogue){std::size_t cue_count=0;
   if(!(in>>cue_count)||cue_count>kMaxDialogueCues)return false;
   for(std::size_t i=0;i<cue_count;++i){mtb::audio::DialogueCue cue;

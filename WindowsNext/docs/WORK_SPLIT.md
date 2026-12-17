@@ -21,6 +21,9 @@ ended them with dialogue lines, `codex/windows-integrated` with video scenes.
 - Both kinds of version 8 file open. The first character after the stage state
   tells them apart: a quote means video scenes, a digit means dialogue.
 - Builds from before this merge cannot open version 9 files.
+- Asset kinds are saved by number: Image 11, Video 12, FrameSequence 13, the same
+  as pull request 92, so its files open here and ours open there. The old
+  video-scene build used 11 for Video; such version 8 files are converted.
 
 For Codex: please branch new work from a commit that contains this merge. The
 next change to the project file is version 10, agreed here first.

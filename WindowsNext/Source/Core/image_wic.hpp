@@ -10,7 +10,7 @@
 #include <cstdint>
 #include "rgba_image.hpp"
 namespace mtb {
-namespace detail {
+namespace image_wic_detail {   // not "detail": the editor uses mtb::blueprint::detail
 // Decodes an image to RGBA. fits(bytes) sees the decoded size before any
 // pixel memory is allocated and can refuse it.
 template<class Fits>
@@ -34,12 +34,12 @@ inline bool decode_image(IWICImagingFactory* factory,const wchar_t* path,RgbaIma
 }
 }
 inline bool load_image(IWICImagingFactory* factory,const wchar_t* path,RgbaImage& result){
- return detail::decode_image(factory,path,result,[](std::uint64_t){return true;});
+ return image_wic_detail::decode_image(factory,path,result,[](std::uint64_t){return true;});
 }
 // Also refuses an image that would not leave room for processing it: seven
 // times its size, on top of a 256 MiB reserve and what is already held.
 inline bool load_image_bounded(IWICImagingFactory* factory,const wchar_t* path,std::uint64_t available_bytes,std::uint64_t retained_bytes,RgbaImage& result){
- return detail::decode_image(factory,path,result,[=](std::uint64_t bytes){
+ return image_wic_detail::decode_image(factory,path,result,[=](std::uint64_t bytes){
   constexpr std::uint64_t reserve=256ull*1024*1024;
   if(available_bytes<reserve)return false;
   const auto remaining=available_bytes-reserve;

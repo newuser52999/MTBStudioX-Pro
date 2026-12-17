@@ -113,6 +113,21 @@ int main(){
  std::stringstream upgraded;HybridProjectSession upgraded_loaded;
  if(!save_project(upgraded,v8_scenes)||upgraded.str().compare(0,12,"MTBHYBRID 9\n")!=0||
     !load_project(upgraded,upgraded_loaded)||!upgraded_loaded.video_scenes().find(501))return 69;
+ // Asset kind numbers are part of the file format.
+ static_assert(static_cast<int>(AssetKind::UserInterface)==10&&static_cast<int>(AssetKind::Image)==11&&
+               static_cast<int>(AssetKind::Video)==12&&static_cast<int>(AssetKind::FrameSequence)==13);
+ const auto with_kind=[](std::string text,const char* kind){
+  const std::string from="\n2 0 4 \"Theme\"";const auto at=text.find(from);
+  return at==std::string::npos?std::string():text.replace(at,from.size(),std::string("\n2 0 ")+kind+" \"Theme\"");};
+ const auto unbound=[](std::string text){   // the sound binding needs asset 2 to be audio
+  const auto at=text.find("\n1\n0 0 2 0.75\n");return at==std::string::npos?std::string():text.replace(at,14,"\n0\n");};
+ const auto kind_of=[&](const std::string& text){HybridProjectSession s;
+  return opens(text,s)&&s.assets().find(2)?static_cast<int>(s.assets().find(2)->kind):-1;};
+ if(kind_of(unbound(with_kind(as_version('8',scenes),"11")))!=12||kind_of(unbound(with_kind(as_version('8',lines),"11")))!=-1||
+    kind_of(unbound(with_kind(as_version('7',""),"11")))!=-1||kind_of(unbound(with_kind(as_version('8',scenes),"12")))!=-1||
+    kind_of(unbound(with_kind(saved_text,"11")))!=11||kind_of(unbound(with_kind(saved_text,"12")))!=12||
+    kind_of(unbound(with_kind(saved_text,"14")))!=-1)return 71;
+
  // Version 8 never has both, version 9 always has both, in that order.
  auto bad_scenes=scenes;bad_scenes.replace(1,17,"MTBVIDEO_SCENES 2");
  for(const auto& text:{as_version('8',""),as_version('8',lines+scenes),as_version('8',bad_scenes),as_version('7',lines),
