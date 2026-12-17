@@ -11,8 +11,11 @@ int main(){
  if(!commands.handle_key({'A',true,false,false})||selection.size()!=2U)return 3;
  if(!commands.handle_key({'C',true,false,false})||clipboard.size()!=2U)return 4;
  if(!commands.handle_key({'V',true,false,false},5000U)||timeline.size()!=4U||selection.size()!=2U)return 5;
- if(!commands.dispatch(TimelineCommand::Undo)||timeline.size()!=2U)return 6;
- if(!commands.dispatch(TimelineCommand::Redo)||timeline.size()!=4U)return 7;
+ const auto pasted_ids=selection.ids();
+ if(!commands.dispatch(TimelineCommand::Undo)||timeline.size()!=2U||selection.size()!=0U)return 6;
+ if(!commands.dispatch(TimelineCommand::Redo)||timeline.size()!=4U||selection.size()!=0U)return 7;
+ if(commands.dispatch(TimelineCommand::Duplicate)||timeline.size()!=4U)return 18;
+ for(auto id:pasted_ids)if(!selection.select(id,timeline,true))return 19;
  if(!commands.dispatch(TimelineCommand::Duplicate)||timeline.size()!=6U||selection.size()!=2U)return 8;
  if(!commands.dispatch(TimelineCommand::DeleteSelection)||timeline.size()!=4U||selection.size()!=0U)return 9;
  if(!commands.dispatch(TimelineCommand::PlayPause)||!commands.dispatch(TimelineCommand::ZoomIn)||!commands.dispatch(TimelineCommand::SplitAtPlayhead)||play!=1||zoom!=1||split!=1)return 10;

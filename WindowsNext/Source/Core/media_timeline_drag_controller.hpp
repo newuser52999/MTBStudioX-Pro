@@ -35,8 +35,8 @@ public:
   if(part_==TimelineHitPart::LeftEdge){
    const auto start=shifted(original_.start_ms);if(!start||*start>=original_.end_ms())return false;
    std::uint64_t source_in=original_.source_in_ms;
-   if(*start>=original_.start_ms){const auto trim=*start-original_.start_ms;if(trim>source_in)return false;source_in-=trim;}
-   else{const auto extend=original_.start_ms-*start;if(extend>(std::numeric_limits<std::uint64_t>::max)()-source_in)return false;source_in+=extend;}
+   if(*start>=original_.start_ms){const auto trim=*start-original_.start_ms;if(trim>(std::numeric_limits<std::uint64_t>::max)()-source_in)return false;source_in+=trim;}
+   else{const auto extend=original_.start_ms-*start;if(extend>source_in)return false;source_in-=extend;}
    return timeline.trim(original_.id,*start,source_in,original_.end_ms()-*start,assets);
   }
   if(part_==TimelineHitPart::RightEdge){
