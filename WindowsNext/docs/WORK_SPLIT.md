@@ -13,6 +13,18 @@ integration branch and existing Windows checks (PARALLEL_WORK.md).
 | Small independent Core repairs | MTBX physics integration |
 | Focused module tests | Installer and packaging |
 
+## Settled on the integration branch: one project file format, version 9
+`claude-integration/phase3-blueprint-20261218` (PR 92) uses the order proposed
+here: version 9 writes the dialogue lines, then the quoted video scenes.
+There were three version 8 files, not two. All still open; the loader tells
+them apart by what follows the stage state:
+- a count: dialogue lines (`claude-physics-development`)
+- a quote: video scenes (`codex/windows-integrated`), where asset kind 11
+  means Video. It is renumbered on load.
+- nothing: the Clone and Phase 3 branches, where kind 11 means Image.
+`hybrid_project_persistence_test` loads one of each. Do not release a build
+that still writes version 8, and take version 9 from PR 92 as it is.
+
 ## Boundaries where the split meets
 - **AI Prompt Workspace:** the dock and its wiring (`Source/Editor/main_window.cpp`)
   are GUI (Claude). The prompt logic is ChatGPT's: replace

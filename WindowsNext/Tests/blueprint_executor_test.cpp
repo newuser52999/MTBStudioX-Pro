@@ -355,6 +355,71 @@ int main()
         assert(ex.tick(95) == TickResult::Completed && log_lines.size() == 1);
     }
 
+    // 12. The debugger's per-graph mode follows the executor, so a breakpoint
+    //     hit is still traced after stop and run, after a fault and after the
+    //     graph is reloaded (Blueprint Studio reloads after every edit).
+    {
+        BlueprintExecutionHooks hooks;
+        GraphExecutor ex(types, hooks);
+        auto& dbg = hooks.debugger();
+        auto hits = [&](GraphId g, NodeId n) {
+            std::size_t count = 0;
+            for (const auto k : kinds_for(dbg, g, n)) count += k == DebugEventKind::BreakpointReached;
+            return count;
+        };
+        assert(ex.load(branching(100)).ok() && ex.load(branching(101)).ok());
+        assert(dbg.add_breakpoint(100, 5));
+        ex.pause(101);
+        assert(ex.trigger(100, 1));
+        ex.stop(100);
+        assert(dbg.snapshot(100).mode == DebugRunMode::Paused);
+        assert(ex.trigger(100, 1));
+        assert(dbg.snapshot(100).mode == DebugRunMode::Running);
+        assert(ex.tick(100) == TickResult::Paused && ex.paused_at(100) == 5 && hits(100, 5) == 1);
+        assert(dbg.snapshot(100).mode == DebugRunMode::Paused && dbg.snapshot(100).current_node == 5);
+
+        assert(ex.unload(100) && ex.load(branching(100)).ok());             // reloaded while held
+        assert(dbg.snapshot(100).mode == DebugRunMode::Running && dbg.has_breakpoint(100, 5));
+        assert(ex.trigger(100, 1) && ex.tick(100) == TickResult::Paused && hits(100, 5) == 2);
+        assert(dbg.snapshot(101).mode == DebugRunMode::Paused);              // graph 101 was left alone
+
+        GraphDocument g; g.id = 102;
+        g.nodes = {node(1, Event), node(2, Fail)};
+        g.connections = {wire(1, 2, 2, 1)};
+        assert(ex.load(g).ok() && ex.trigger(102, 1));
+        ex.pause(102);
+        ex.step_node(102);
+        assert(ex.tick(102) == TickResult::Paused && ex.paused_at(102) == 2);
+        ex.step_node(102);
+        assert(ex.tick(102) == TickResult::Faulted);                         // the debugger is left Paused by the step
+        assert(dbg.add_breakpoint(102, 2));
+        assert(ex.trigger(102, 1) && ex.tick(102) == TickResult::Paused && hits(102, 2) == 1);
+    }
+
+    // 13. Stepping on to a node that has a breakpoint: the next step (or
+    //     resume) runs that node instead of stopping on it a second time.
+    {
+        log_lines.clear();
+        BlueprintExecutionHooks hooks;
+        GraphExecutor ex(types, hooks);
+        assert(ex.load(branching(110)).ok());
+        assert(hooks.debugger().add_breakpoint(110, 5) && hooks.debugger().add_breakpoint(110, 7));
+        assert(ex.trigger(110, 1));
+        ex.pause(110);
+        for (int i = 0; i < 3; ++i) { ex.step_node(110); assert(ex.tick(110) == TickResult::Paused); }
+        assert(ex.paused_at(110) == 5 && log_lines.empty());
+        ex.step_node(110);
+        assert(ex.tick(110) == TickResult::Paused && ex.paused_at(110) == 7);
+        assert(log_lines == std::vector<std::string>{"5"});
+        ex.resume(110);
+        assert(ex.tick(110) == TickResult::Completed);
+        assert((log_lines == std::vector<std::string>{"5", "7"}));
+        // A later run still stops on both.
+        assert(ex.trigger(110, 1) && ex.tick(110) == TickResult::Paused && ex.paused_at(110) == 5);
+        ex.resume(110);
+        assert(ex.tick(110) == TickResult::Paused && ex.paused_at(110) == 7);
+    }
+
     std::printf("blueprint_executor_test: all checks passed\n");
     return 0;
 }

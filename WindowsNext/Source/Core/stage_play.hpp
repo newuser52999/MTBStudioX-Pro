@@ -164,7 +164,7 @@ private:
         checkpoints_=StageCheckpointSystem{};
         effects_.clear();
         character_=platformer::PhysicsCharacter{};
-        health_.configure(100,.75);
+        health_.configure(100,hit_pause);
         accumulator_=0; coins_=0; deaths_=0; carrier_=0;
         keys_.clear();
         has_key_=won_=jump_held_=attack_held_=jump_pending_=attack_pending_=false;
@@ -270,7 +270,12 @@ private:
 
         PhysicsBridge::CharacterContact contact;
         if(!physics_.query_character_contacts(stage_,player_id,bounds(),dt,contact))return false;
-        if(contact.hazard_damage>0&&ability_.shield_seconds<=0&&!health_.apply_damage(25))return false;
+        // contact.hazard_damage is this step's share of the hazard's damage a
+        // second. Damage lands in hits with a pause between them, so a hit
+        // carries the damage of the pause it starts. Capped at full health, so
+        // an extreme rate in a project file is deadly rather than refused.
+        if(contact.hazard_damage>0&&ability_.shield_seconds<=0&&
+           !health_.apply_damage((std::min)(contact.hazard_damage/dt*hit_pause,health_.maximum())))return false;
         if(!health_.alive()||character_.motion().y>world_h_+40)return begin_respawn();
         return true;
     }
@@ -361,6 +366,7 @@ private:
     platformer::AbilitySystem abilities_;
     platformer::AbilityState ability_;
     static constexpr double mana_per_second=8;
+    static constexpr double hit_pause=.75; // seconds between two hits from a hazard
     StageTransitionSystem transition_;
     static constexpr double respawn_fade=0.3;
 };

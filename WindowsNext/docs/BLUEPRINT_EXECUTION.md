@@ -32,6 +32,12 @@ nested inside their reader. Breakpoints are the debugger's
 (`add_breakpoint(graph,node)`); hitting one records `BreakpointReached`.
 Pause/resume/step/stop are mirrored to the debugger's event trace.
 
+`load()`, and a `trigger()` that restarts a stopped or faulted graph, set the
+debugger's mode for that graph back to Running (2026-12-17). Before that it
+stayed Paused after Stop or a reload, and the next breakpoint held the graph
+without a `BreakpointReached` event in the trace. The debugger has no mode for
+a fault: ask `GraphExecutor::state()`.
+
 ## Run state, pause and stepping
 Run state is kept **per graph in the executor**: `Idle, Running, Paused,
 StepNode, StepGraph, Stopped, Faulted`. Controls may be called from any
@@ -42,7 +48,7 @@ thread and take effect before the next node is dispatched.
 | breakpoint | stop before the node; it does not run; `paused_at()` names it |
 | `pause` | hold before the next node (or the next tick if idle) |
 | `resume` | continue; a node held by a breakpoint runs once without stopping again |
-| `step_node` | run exactly one node, then hold |
+| `step_node` | run exactly one node, then hold; a breakpoint on the node now held does not stop the next step or resume |
 | `step_graph` | run the rest of the current tick, then hold at the next tick |
 | `stop` | discard pending work (state Stopped) |
 | `cancel` | thread-safe stop request, honoured before the next node, also from inside a node |

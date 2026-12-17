@@ -13,13 +13,13 @@ static ProjectSetup setup_named(const char* name){
 static std::string saved(const HybridProjectSession& session){
  std::stringstream out;assert(save_project(out,session));return out.str();
 }
-// Replace the dialogue block (everything after the video scenes block) in a saved file.
+// Replace the dialogue block (between the stage state and the video scenes) in a saved file.
 static std::string with_dialogue(const std::string& text,const std::string& block){
- const auto at=text.rfind("\"MTBVIDEO_SCENES 1");
- assert(at!=std::string::npos);
- const auto end=text.find("\"\n",at+1);   // closing quote of the scenes block
- assert(end!=std::string::npos);
- return text.substr(0,end+2)+block;
+ const auto at=text.rfind("\"MTB_STAGE_STATE_1"),scenes=text.rfind("\"MTBVIDEO_SCENES 1");
+ assert(at!=std::string::npos&&scenes!=std::string::npos);
+ const auto end=text.find("\"\n",at+1);   // closing quote of the stage state block
+ assert(end!=std::string::npos&&end<scenes);
+ return text.substr(0,end+2)+block+text.substr(scenes);
 }
 static bool loads(const std::string& text,HybridProjectSession& into){
  std::stringstream in(text);return load_project(in,into);
@@ -54,7 +54,7 @@ int main(){
  // 2. An empty dialogue saves as a zero count and loads empty.
  HybridProjectSession empty;assert(empty.create(setup_named("No lines")));
  const auto empty_text=saved(empty);
- assert(empty_text.size()>=2&&empty_text.compare(empty_text.size()-2,2,"0\n")==0);
+ assert(empty_text.size()>=2&&empty_text.find("\n0\n\"MTBVIDEO_SCENES 1")!=std::string::npos);
  HybridProjectSession empty_loaded;assert(loads(empty_text,empty_loaded)&&empty_loaded.dialogue().size()==0);
 
  // 3. A version 7 file (no scenes or dialogue block) still opens, with no lines.

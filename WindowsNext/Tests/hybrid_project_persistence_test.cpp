@@ -104,8 +104,9 @@ int main(){
  auto v7_text=saved_text;
  if(v7_text.compare(0,12,"MTBHYBRID 9\n")!=0)return 45;
  v7_text.replace(0,12,"MTBHYBRID 7\n");
- const auto scene_block=v7_text.rfind("\"MTBVIDEO_SCENES 1");
+ const auto scene_block=v7_text.rfind("0\n\"MTBVIDEO_SCENES 1"); // no dialogue lines, then the scenes
  if(scene_block==std::string::npos)return 53;
+ const auto scenes_text=v7_text.substr(scene_block+2);
  v7_text.erase(scene_block);
  auto old_kinds=v7_text;
  for(const auto& kinds:{std::pair<std::string,std::string>{"3 0 12 \"Intro video\"","3 0 2 \"Intro video\""},
@@ -119,9 +120,7 @@ int main(){
     v7_loaded.stage_checkpoints().active_id()!=81)return 54;
 
  // The three different files that all called themselves version 8.
- const auto cues_at=saved_text.rfind("\n0\n");
- if(cues_at==std::string::npos)return 55;
- auto v8_scenes=saved_text.substr(0,cues_at+1);v8_scenes.replace(0,12,"MTBHYBRID 8\n");
+ auto v8_scenes=v7_text+scenes_text;v8_scenes.replace(0,12,"MTBHYBRID 8\n");
  // Its writer numbered Video 11 and knew no Image or FrameSequence.
  const auto renumber=[](std::string& text,const std::string& from,const std::string& to){
   const auto at=text.find(from);if(at==std::string::npos)return false;

@@ -1,5 +1,19 @@
 # Windows build checklist
 
+## Integration of all open work (2026-12-18)
+
+Record: [WindowsNext/docs/INTEGRATION_20261218.md](WindowsNext/docs/INTEGRATION_20261218.md).
+
+- [x] Phase 3, Clone, voice, FPS, AMD, NPU, SIM MAKE and Blueprint branches reconciled on one branch (PR 92).
+- [x] `blueprint_profiler_tests` and every other registered test is built by the smoke workflow.
+- [x] One project file format, version 9; the three version 8 layouts still open.
+- [x] Installer and portable package built, installed and self-tested by the Qt editor workflow.
+- [ ] Choose one Blueprint runtime and connect the Codex scheduler and events to it.
+- [ ] Add the FPS Engine to the engine registry with a playable level.
+- [ ] Add a Racing engine.
+- [ ] Connect the AMD, NPU and voice pipeline modules to the app.
+- [ ] Run real NPU, HIP and FSR on the Ryzen AI 470 HX.
+
 ## Claude — Windows application
 
 All hands-on checks that need a Windows PC (speakers, file pickers, game
@@ -1105,6 +1119,27 @@ full suite still need verification after GitHub Actions billing is restored.
   0 problems; main.cpp MinGW syntax check passed.
 
 
+### Hazard damage in play mode (Claude, 2026-12-17)
+- [x] Fixed in `Source/Core/stage_play.hpp`: the stage editor's "Damage a
+  second" setting was ignored in play; every hazard took 25 health per hit.
+  A hit now takes the set rate times the 0.75 s pause between hits, and
+  overlapping hazards add up. A hazard left at the default 25 therefore takes
+  18.75 per hit instead of 25, the built-in test level's spikes included.
+  - New `stage_play_hazard_test` (CMake and smoke list); it failed before the
+    fix. Run on Linux with ASan/UBSan, C++17 and C++20, together with the
+    stage_play, heal, pickup, recovery, play_input_map, stage_generation,
+    stage_object_editor and window_self_test suites: all pass.
+  - [ ] Windows PC: in the stage editor give two hazards 5 and 100 damage a
+    second, play the stage and check the weak one costs about 4 health a touch
+    and the strong one about 75.
+- [x] Editor self-test (`Source/Editor/workspaces.cpp`): on e66789a the Qt editor
+  check failed once in Voice Studio and passed on its twin run. The test gave
+  Windows speech only about 6 seconds. It now waits up to 60 seconds, ends at
+  once on a reported failure, and logs how long speech took.
+- [ ] Survival Horror, not changed: the stalker notices the player by distance
+  alone, so it also reacts through walls and the closed cellar door
+  (`move_stalker` in `Source/Core/survival_play.hpp`). Claude, next item.
+
 ## Blueprint Studio — approved direction and development tasks
 
 Approved product decisions are recorded in [WindowsNext/docs/BLUEPRINT_STUDIO_SPEC.md](WindowsNext/docs/BLUEPRINT_STUDIO_SPEC.md):
@@ -1150,3 +1185,21 @@ Approved product decisions are recorded in [WindowsNext/docs/BLUEPRINT_STUDIO_SP
 - [x] Build and run the focused test on the repository's supported toolchains; Done with MSVC and g++. Windows GUI validation remains required.
 
 Implementation and API contract: [BLUEPRINT_DEBUGGER_PROFILER_HANDOFF.md](WindowsNext/docs/BLUEPRINT_DEBUGGER_PROFILER_HANDOFF.md). These are Core helpers only; graph execution, variable inspection, GUI integration and runtime parity are not yet complete.
+
+### Breakpoints after Stop, reload and Step (Claude, 2026-12-17)
+- [x] Took Codex's four commits from PR 17: run mode per graph in
+  `blueprint_debugger.hpp`, and profiler tests that do not depend on timer speed.
+  The three Blueprint tests switched off in CMake run again.
+- [x] Fixed in `Source/Core/blueprint_executor.hpp`: after Stop, a fault or a
+  reload, the next breakpoint held the graph but was missing from the trace; and
+  after stepping on to a node with a breakpoint, the next Step ran nothing.
+  Both reproduced first in `blueprint_executor_test` (groups 12 and 13).
+  - Tests run on Linux (g++ C++20, strict warnings, ASan/UBSan and TSan): all six
+    Blueprint suites pass, also through CMake and CTest.
+  - [ ] Windows PC, Blueprint Studio: set a breakpoint, Run, Stop, Run; the trace
+    lists "breakpoint" both times. Step on to a node with a breakpoint, then Step
+    again; that node runs.
+- [ ] `codex/windows-integrated` (ac29402) is not merged: both branches save
+  different data as project file version 8. Proposal and the other conflicts are
+  in [WORK_SPLIT.md](WindowsNext/docs/WORK_SPLIT.md). Codex and the owner to
+  confirm the format.

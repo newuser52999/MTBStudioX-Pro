@@ -87,12 +87,7 @@ inline bool save_project(std::ostream& out,const HybridProjectSession& session) 
  std::ostringstream stage_state;
  if(!mtb::stage::save_stage_state(stage_state,session.stage_objects(),session.stage_checkpoints()))return false;
  out<<std::quoted(stage_state.str())<<'\n';
- // Version 9: editable video scenes, then dialogue lines.
- std::ostringstream video_scenes;
- if(!mtb::media::save_video_scenes(video_scenes,session.video_scenes()))return false;
- const auto video_scene_text=video_scenes.str();
- if(video_scene_text.size()>(8u<<20))return false;
- out<<std::quoted(video_scene_text)<<'\n';
+ // Version 9: dialogue lines, then one quoted block of editable video scenes.
  const auto& cues=session.dialogue().cues();
  if(cues.size()>kMaxDialogueCues)return false;
  out<<cues.size()<<'\n';
@@ -101,6 +96,11 @@ inline bool save_project(std::ostream& out,const HybridProjectSession& session) 
   out<<cue.id<<' '<<cue.start_ms<<' '<<cue.end_ms<<' '<<cue.voice_asset_id<<' '
      <<std::quoted(cue.text)<<' '<<std::quoted(cue.locale)<<'\n';
  }
+ std::ostringstream video_scenes;
+ if(!mtb::media::save_video_scenes(video_scenes,session.video_scenes()))return false;
+ const auto video_scene_text=video_scenes.str();
+ if(video_scene_text.size()>(8u<<20))return false;
+ out<<std::quoted(video_scene_text)<<'\n';
  return static_cast<bool>(out);
 }
 
@@ -222,11 +222,6 @@ inline bool load_project_body(std::istream& in,unsigned version,const project_la
   std::istringstream state(text);mtb::stage::InteractiveStage objects;mtb::stage::StageCheckpointSystem checkpoints;
   if(!mtb::stage::load_stage_state(state,objects,checkpoints)||!candidate.restore_stage_state(objects,checkpoints))return false;
  }
- if(layout.scenes){std::string text;
-  if(!(in>>std::quoted(text))||text.size()>(8u<<20))return false;
-  std::istringstream scenes(text);
-  if(!mtb::media::load_video_scenes(scenes,candidate.video_scenes()))return false;
- }
  if(layout.dialogue){std::size_t cue_count=0;
   if(!(in>>cue_count)||cue_count>kMaxDialogueCues)return false;
   for(std::size_t i=0;i<cue_count;++i){mtb::audio::DialogueCue cue;
@@ -234,6 +229,11 @@ inline bool load_project_body(std::istream& in,unsigned version,const project_la
    // add() refuses a zero or repeated id, empty or over-long text, and bad timing.
    if(!valid_dialogue_locale(cue.locale)||!candidate.dialogue().add(std::move(cue)))return false;
   }
+ }
+ if(layout.scenes){std::string text;
+  if(!(in>>std::quoted(text))||text.size()>(8u<<20))return false;
+  std::istringstream scenes(text);
+  if(!mtb::media::load_video_scenes(scenes,candidate.video_scenes()))return false;
  }
  in>>std::ws;if(!in.eof())return false;
  destination=std::move(candidate);
