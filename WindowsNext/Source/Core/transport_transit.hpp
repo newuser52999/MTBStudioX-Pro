@@ -46,10 +46,11 @@ public:
   for(auto& line:next_lines) {
    if(!line.enabled)continue;
    unsigned dispatched=0;
+   std::vector<std::uint64_t> route;
    while(next_elapsed+1e-9>=line.next_departure) {
     if(++dispatched>16||next_id==UINT64_MAX)return false;
-    std::vector<std::uint64_t> route;
-    if(!world.find_route(line.start_node,line.destination_node,route))return false;
+    // Road topology is unchanged during this staged dispatch batch.
+    if(dispatched==1&&!world.find_route(line.start_node,line.destination_node,route))return false;
     if(!next_world.add_vehicle(next_id++,route,line.max_speed,line.passenger_capacity,0))return false;
     line.next_departure+=line.departure_interval;
     if(!std::isfinite(line.next_departure))return false;
