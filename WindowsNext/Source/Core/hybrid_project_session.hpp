@@ -26,7 +26,7 @@
 #include "audio_waveform.hpp"
 #include "image_wic.hpp"
 #include "image_budget.hpp"
-#include <memory>
+#include <memory>\n#include <limits>
 #include <algorithm>
 #include <cstdint>
 #include <vector>
@@ -61,9 +61,9 @@ public:
  struct StoredCharacterAnimation { mtb::sprites::AnimationControllerState controller{}; mtb::sprites::PlaybackState playback{}; };
 private:
  std::unordered_map<std::uint64_t,StoredCharacterAnimation> stored_character_animations_;
- bool open_=false;
+ bool open_=false;\n std::uint64_t generation_=0;
 public:
- bool open()const{return open_;}
+ bool open()const{return open_;}\n std::uint64_t generation()const{return generation_;}
  const ProjectSetup& setup()const{return setup_;}
  EngineRegistry& engines(){return engines_;}
  const EngineRegistry& engines()const{return engines_;}
