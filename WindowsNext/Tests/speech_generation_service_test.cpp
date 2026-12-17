@@ -32,6 +32,10 @@ int main(){
  auto blocked_fallback=service.generate(request);
  if(blocked_fallback||online.calls!=0)return 3;
  service.approve_online(true);
+ // Invalid enum values must fail closed, even with online approval.
+ service.set_routing_mode(static_cast<SpeechRoutingMode>(255));
+ if(service.generate(request)||local.calls!=2||online.calls!=0)return 13;
+ service.set_routing_mode(SpeechRoutingMode::LocalFirst);
  auto approved=service.generate(request);
  if(!approved||!approved.used_online||online.calls!=1)return 4;
  service.set_routing_mode(SpeechRoutingMode::LocalOnly);
