@@ -24,7 +24,8 @@ template<class Image> struct AssetImportCompletion {
 // result back to that same project-wide catalog when polled.
 template<class Image> class AssetImportPipeline {
  assets::DecodeQueue<DecodedAsset<Image>> queue_;
- sim_make::HybridProjectSession* project_=nullptr;\n std::uint64_t project_generation_=0;
+ sim_make::HybridProjectSession* project_=nullptr;
+ std::uint64_t project_generation_=0;
 public:
  bool busy()const{return queue_.busy();}
 
@@ -37,7 +38,7 @@ public:
    project.assets().remove(record.id);
    return false;
   }
-  project_=&project;
+  project_=&project;project_generation_=project.generation();
   return true;
  }
 
@@ -45,7 +46,9 @@ public:
   std::uint64_t id=0;
   std::optional<DecodedAsset<Image>> decoded;
   if(!queue_.poll(id,decoded))return false;
-  if(!project_||!project_->open()||!project_->assets().find(id)){
+  // A project opened meanwhile can reuse this asset id; the result is not its.
+  if(!project_||!project_->open()||project_->generation()!=project_generation_||
+     !project_->assets().find(id)){
    project_=nullptr;
    return false;
   }

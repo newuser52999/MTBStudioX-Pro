@@ -1083,9 +1083,108 @@ if(BUILD_TESTING)
  add_custom_target(mtb_blueprint_tests DEPENDS ${blueprint_targets})
 endif()
 
+# Optional AMD and Ryzen AI providers. Without their SDKs each one reports that
+# it is unavailable and its caller uses the CPU route; none pretends to run.
+add_library(mtb_accelerators STATIC
+ Source/Core/mtb_fsr_provider.cpp
+ Source/Core/mtb_hip_compute_provider.cpp
+ Source/Core/mtb_mtbx_hip_physics.cpp
+ Source/Core/mtb_onnx_cpu_npu_adapter.cpp
+ Source/Core/mtb_onnx_artifact_verifier.cpp
+ Source/Core/mtb_ryzen_ai_provider_preflight.cpp)
+target_include_directories(mtb_accelerators PUBLIC Source/Core)
+target_compile_features(mtb_accelerators PUBLIC cxx_std_20)
+if(WIN32)
+ target_link_libraries(mtb_accelerators PUBLIC d3d12 dxgi bcrypt)
+ # Model files are checked with the hashing built into Windows.
+ target_compile_definitions(mtb_accelerators PUBLIC MTB_ENABLE_MODEL_SHA256=1)
+endif()
+# Point these at an installed SDK to build the real providers.
+set(MTB_ONNXRUNTIME_ROOT "" CACHE PATH "ONNX Runtime SDK folder (include/ and lib/)")
+if(MTB_ONNXRUNTIME_ROOT)
+ find_path(MTB_ONNX_INCLUDE onnxruntime_cxx_api.h REQUIRED NO_DEFAULT_PATH
+  PATHS "${MTB_ONNXRUNTIME_ROOT}/include" "${MTB_ONNXRUNTIME_ROOT}/include/onnxruntime")
+ find_library(MTB_ONNX_LIBRARY onnxruntime REQUIRED NO_DEFAULT_PATH PATHS "${MTB_ONNXRUNTIME_ROOT}/lib")
+ target_include_directories(mtb_accelerators SYSTEM PUBLIC "${MTB_ONNX_INCLUDE}")
+ target_link_libraries(mtb_accelerators PUBLIC "${MTB_ONNX_LIBRARY}")
+ target_compile_definitions(mtb_accelerators PUBLIC MTB_ENABLE_ONNX_CPU=1)
+endif()
+
+if(BUILD_TESTING)
+ foreach(test_name
+   audio_stream_finished_upsample_test
+   fps_camera_clearance_test
+   fps_campaign_checkpoint_codec_test
+   fps_campaign_checkpoint_file_test
+   fps_campaign_progress_test
+   fps_equipment_inventory_test
+   fps_local_input_router_test
+   fps_movement_provider_test
+   fps_npc_behavior_test
+   fps_player_checkpoint_file_test
+   fps_player_checkpoint_test
+   fps_player_controller_test
+   fps_player_vitals_test
+   fps_runtime_checkpoint_file_test
+   fps_runtime_session_checkpoint_test
+   fps_session_checkpoint_file_test
+   fps_split_screen_roster_test
+   fps_viewport_scale_policy_test
+   mtb_gpu_memory_pressure_test
+   mtb_npu_tensor_inference_test
+   mtb_quality_governor_test
+   mtb_raytracing_capabilities_test
+   mtb_uma_memory_manager_test
+   platformer_physics_prepare_transaction_test
+   stage_effects_atomic_damage_test
+   voice_dialogue_asset_restore_test
+   voice_dialogue_document_codec_test
+   voice_dialogue_document_test
+   voice_dialogue_project_stream_test
+   voice_dialogue_transport_test
+   voice_generation_cache_boundary_test
+   voice_generation_queue_shutdown_test
+   voice_persistent_asset_paths_test
+   voice_pipeline_foundations_test
+   voice_provider_kind_validation_test
+   voice_wav_riff_boundary_test)
+  add_executable(${test_name} Tests/${test_name}.cpp)
+  target_include_directories(${test_name} PRIVATE Source/Core)
+  target_link_libraries(${test_name} PRIVATE Threads::Threads)
+  add_test(NAME ${test_name} COMMAND ${test_name})
+  mtb_keep_asserts(${test_name})
+ endforeach()
+ foreach(test_name
+   hybrid_asset_pipeline_generation_test)
+  add_executable(${test_name} Tests/${test_name}.cpp Source/Core/audio_optional_codec_decoder.cpp)
+  add_test(NAME ${test_name} COMMAND ${test_name})
+  mtb_keep_asserts(${test_name})
+ endforeach()
+ foreach(test_name
+   mtb_fsr_provider_test
+   mtb_lsr_cpu_bridge_test
+   mtb_hip_compute_provider_test
+   mtb_hip_uma_budget_test
+   mtb_mtbx_hip_frame_step_test
+   mtb_mtbx_hip_physics_test
+   mtb_onnx_artifact_verifier_tests
+   mtb_onnx_cpu_npu_adapter_tests
+   mtb_ryzen_ai_provider_preflight_tests)
+  add_executable(${test_name} Tests/${test_name}.cpp)
+  target_link_libraries(${test_name} PRIVATE mtb_accelerators Threads::Threads)
+  # They write small models and files into a folder of their own.
+  set(fixture_dir "${CMAKE_CURRENT_BINARY_DIR}/fixtures/${test_name}")
+  file(MAKE_DIRECTORY "${fixture_dir}")
+  add_test(NAME ${test_name} COMMAND ${test_name} "${fixture_dir}")
+  mtb_keep_asserts(${test_name})
+ endforeach()
+ # 77: the machine does not allow creating symbolic links.
+ set_tests_properties(voice_persistent_asset_paths_test PROPERTIES SKIP_RETURN_CODE 77)
+endif()
+
 # Keep the Windows Release inventory complete when new test files arrive.
 if(WIN32 AND MSVC AND BUILD_TESTING AND MTB_FULL_TEST_SUITE)
- file(GLOB regression_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/*_test.cpp")
+ file(GLOB regression_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/*_test.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/Tests/*_tests.cpp")
  foreach(source IN LISTS regression_sources)
   get_filename_component(test_target "${source}" NAME_WE)
   if(NOT TARGET ${test_target} OR NOT TEST ${test_target})
@@ -1093,4 +1192,17 @@ if(WIN32 AND MSVC AND BUILD_TESTING AND MTB_FULL_TEST_SUITE)
   endif()
   mtb_keep_asserts(${test_target})
  endforeach()
+endif()
+
+# Everything CTest will run, found from the registrations themselves. Building
+# this target means no registered test can be reported as "Not Run".
+if(BUILD_TESTING)
+ get_property(registered_tests DIRECTORY PROPERTY TESTS)
+ set(registered_targets)
+ foreach(test_name IN LISTS registered_tests)
+  if(TARGET ${test_name})
+   list(APPEND registered_targets ${test_name})
+  endif()
+ endforeach()
+ add_custom_target(mtb_all_tests DEPENDS ${registered_targets})
 endif()

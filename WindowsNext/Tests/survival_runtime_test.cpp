@@ -1,5 +1,6 @@
 #include "../Source/Core/survival_runtime.hpp"
-#include <cmath>\n#include <limits>
+#include <cmath>
+#include <limits>
 int main() {
     using namespace mtb::survival;
     SurvivalRuntime runtime;

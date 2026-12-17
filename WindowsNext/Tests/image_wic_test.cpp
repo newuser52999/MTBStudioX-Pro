@@ -2,7 +2,8 @@
 #include "../Source/Core/windows_video_scene_thumbnail_store.hpp"
 
 #include <iostream>
-#include <filesystem>\n#include <fstream>
+#include <filesystem>
+#include <fstream>
 
 int main()
 {

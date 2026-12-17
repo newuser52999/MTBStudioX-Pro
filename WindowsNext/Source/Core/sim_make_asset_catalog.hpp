@@ -95,7 +95,10 @@ public:
    // record-copy exceptions leave the existing catalog unchanged.
    auto candidate=records_;
    candidate.reserve(records_.size()+items.size());
-   candidate.insert(candidate.end(),items.begin(),items.end());
+   for(const auto& item:items){
+    candidate.push_back(item);
+    if(item.state==AssetState::Failed)candidate.back().content_hash.clear();
+   }
    records_.swap(candidate);
    return true;
   } catch(...) { return false; }

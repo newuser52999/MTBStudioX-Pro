@@ -26,7 +26,9 @@
 #include "audio_waveform.hpp"
 #include "image_wic.hpp"
 #include "image_budget.hpp"
-#include <memory>\n#include <limits>
+#include <atomic>
+#include <memory>
+#include <limits>
 #include <algorithm>
 #include <cstdint>
 #include <vector>
@@ -61,9 +63,13 @@ public:
  struct StoredCharacterAnimation { mtb::sprites::AnimationControllerState controller{}; mtb::sprites::PlaybackState playback{}; };
 private:
  std::unordered_map<std::uint64_t,StoredCharacterAnimation> stored_character_animations_;
- bool open_=false;\n std::uint64_t generation_=0;
+ bool open_=false;
+ std::uint64_t generation_=0;
+ static std::uint64_t next_generation(){static std::atomic<std::uint64_t> last{0};return ++last;}
 public:
- bool open()const{return open_;}\n std::uint64_t generation()const{return generation_;}
+ bool open()const{return open_;}
+ // Different for every project created or loaded, even in the same session object.
+ std::uint64_t generation()const{return generation_;}
  const ProjectSetup& setup()const{return setup_;}
  EngineRegistry& engines(){return engines_;}
  const EngineRegistry& engines()const{return engines_;}
@@ -182,6 +188,7 @@ public:
   if(!engines_.validate(setup))return false;
   setup_=setup;
   if(!engines_.select(setup.engine))return false;
+  generation_=next_generation();
   assets_=AssetCatalog{};
   character_animations_.clear();
   character_skeletons_.clear();

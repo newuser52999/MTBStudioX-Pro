@@ -1,5 +1,7 @@
 #include "../Source/Core/platformer_controller.hpp"
-#include <vector>\n#include <limits>\n#include <cmath>
+#include <vector>
+#include <limits>
+#include <cmath>
 int main() {
     using namespace mtb::platformer;
     Tuning tuning;
