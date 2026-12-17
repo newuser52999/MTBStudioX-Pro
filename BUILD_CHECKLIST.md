@@ -1208,5 +1208,11 @@ Implementation and API contract: [BLUEPRINT_DEBUGGER_PROFILER_HANDOFF.md](Window
   - Tests run: the new suites on Linux with ASan/UBSan; the smoke suite built
     with MinGW and run under Wine, including `hybrid_project_persistence_test`
     with both kinds of version 8 file.
+  - Fixed after the merge (Windows smoke at 91feb3a: stage_config,
+    stage_editor_document and hybrid_asset_pipeline failed):
+    `resolve_project_paths` in `stage_config.hpp` returned the expanded folder
+    name instead of the one the project was opened with. Same fix as f731231 in
+    PR 92; the check against links leading outside the project is unchanged.
+    `stage_config_test` now also opens a project through a linked folder.
   - [ ] Windows PC: open a project saved by an older build, save it, close and
     reopen it; dialogue lines and scenes are still there.

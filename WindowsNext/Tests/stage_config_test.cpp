@@ -70,5 +70,19 @@ int main(){
      portable_link.layers[0].path!=absolute_link.layers[0].path)return 20;
  }
  {std::error_code ec;fs::remove(outside_target,ec);}
+
+ // A project opened through a linked folder (or a short 8.3 name) keeps the
+ // folder name it was opened with, so paths still match the open project.
+ const auto linked_root=root.parent_path()/"mtb_stage_linked_project";
+ {std::error_code ec;fs::remove(linked_root,ec);}
+ std::error_code root_error;
+ fs::create_directory_symlink(root,linked_root,root_error);
+ if(!root_error){
+  StageConfig stored,opened;stored.layers[0].path=L"Stages/sky.png";
+  const bool kept=resolve_project_paths(stored,linked_root,opened)&&
+     fs::path(opened.layers[0].path)==(linked_root/"Stages"/"sky.png").lexically_normal();
+  std::error_code ec;fs::remove(linked_root,ec);
+  if(!kept)return 21;
+ }
  return 0;
 }
