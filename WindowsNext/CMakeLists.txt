@@ -1112,71 +1112,80 @@ endif()
 
 if(BUILD_TESTING)
  foreach(test_name
-   audio_stream_finished_upsample_test
-   fps_camera_clearance_test
-   fps_campaign_checkpoint_codec_test
-   fps_campaign_checkpoint_file_test
-   fps_campaign_progress_test
-   fps_equipment_inventory_test
-   fps_local_input_router_test
-   fps_movement_provider_test
-   fps_npc_behavior_test
-   fps_player_checkpoint_file_test
-   fps_player_checkpoint_test
-   fps_player_controller_test
-   fps_player_vitals_test
-   fps_runtime_checkpoint_file_test
-   fps_runtime_session_checkpoint_test
-   fps_session_checkpoint_file_test
-   fps_split_screen_roster_test
-   fps_viewport_scale_policy_test
-   mtb_gpu_memory_pressure_test
-   mtb_npu_tensor_inference_test
-   mtb_quality_governor_test
-   mtb_raytracing_capabilities_test
-   mtb_uma_memory_manager_test
-   platformer_physics_prepare_transaction_test
-   stage_effects_atomic_damage_test
-   voice_dialogue_asset_restore_test
-   voice_dialogue_document_codec_test
-   voice_dialogue_document_test
-   voice_dialogue_project_stream_test
-   voice_dialogue_transport_test
-   voice_generation_cache_boundary_test
-   voice_generation_queue_shutdown_test
-   voice_persistent_asset_paths_test
-   voice_pipeline_foundations_test
-   voice_provider_kind_validation_test
-   voice_wav_riff_boundary_test)
-  add_executable(${test_name} Tests/${test_name}.cpp)
-  target_include_directories(${test_name} PRIVATE Source/Core)
-  target_link_libraries(${test_name} PRIVATE Threads::Threads)
-  add_test(NAME ${test_name} COMMAND ${test_name})
-  mtb_keep_asserts(${test_name})
+   audio_stream_finished_upsample
+   fps_camera_clearance
+   fps_campaign_checkpoint_codec
+   fps_campaign_checkpoint_file
+   fps_campaign_progress
+   fps_equipment_inventory
+   fps_local_input_router
+   fps_movement_provider
+   fps_npc_behavior
+   fps_player_checkpoint_file
+   fps_player_checkpoint
+   fps_player_controller
+   fps_player_vitals
+   fps_runtime_checkpoint_file
+   fps_runtime_session_checkpoint
+   fps_session_checkpoint_file
+   fps_split_screen_roster
+   fps_viewport_scale_policy
+   mtb_gpu_memory_pressure
+   mtb_npu_tensor_inference
+   mtb_quality_governor
+   mtb_raytracing_capabilities
+   mtb_uma_memory_manager
+   platformer_physics_prepare_transaction
+   stage_effects_atomic_damage
+   voice_dialogue_asset_restore
+   voice_dialogue_document_codec
+   voice_dialogue_document
+   voice_dialogue_project_stream
+   voice_dialogue_transport
+   voice_generation_cache_boundary
+   voice_generation_queue_shutdown
+   voice_persistent_asset_paths
+   voice_pipeline_foundations
+   voice_provider_kind_validation
+   voice_wav_riff_boundary)
+  add_executable(${test_name}_test Tests/${test_name}_test.cpp)
+  target_include_directories(${test_name}_test PRIVATE Source/Core)
+  target_link_libraries(${test_name}_test PRIVATE Threads::Threads)
+  add_test(NAME ${test_name}_test COMMAND ${test_name}_test)
+  mtb_keep_asserts(${test_name}_test)
  endforeach()
  foreach(test_name
-   hybrid_asset_pipeline_generation_test)
-  add_executable(${test_name} Tests/${test_name}.cpp Source/Core/audio_optional_codec_decoder.cpp)
-  add_test(NAME ${test_name} COMMAND ${test_name})
-  mtb_keep_asserts(${test_name})
+   hybrid_asset_pipeline_generation)
+  add_executable(${test_name}_test Tests/${test_name}_test.cpp Source/Core/audio_optional_codec_decoder.cpp)
+  add_test(NAME ${test_name}_test COMMAND ${test_name}_test)
+  mtb_keep_asserts(${test_name}_test)
  endforeach()
  foreach(test_name
-   mtb_fsr_provider_test
-   mtb_lsr_cpu_bridge_test
-   mtb_hip_compute_provider_test
-   mtb_hip_uma_budget_test
-   mtb_mtbx_hip_frame_step_test
-   mtb_mtbx_hip_physics_test
+   mtb_fsr_provider
+   mtb_lsr_cpu_bridge
+   mtb_hip_compute_provider
+   mtb_hip_uma_budget
+   mtb_mtbx_hip_frame_step
+   mtb_mtbx_hip_physics)
+  add_executable(${test_name}_test Tests/${test_name}_test.cpp)
+  target_link_libraries(${test_name}_test PRIVATE mtb_accelerators Threads::Threads)
+  # They write small models and files into a folder of their own.
+  set(fixture_dir "${CMAKE_CURRENT_BINARY_DIR}/fixtures/${test_name}_test")
+  file(MAKE_DIRECTORY "${fixture_dir}")
+  add_test(NAME ${test_name}_test COMMAND ${test_name}_test "${fixture_dir}")
+  mtb_keep_asserts(${test_name}_test)
+ endforeach()
+ foreach(suite_name
    mtb_onnx_artifact_verifier_tests
    mtb_onnx_cpu_npu_adapter_tests
    mtb_ryzen_ai_provider_preflight_tests)
-  add_executable(${test_name} Tests/${test_name}.cpp)
-  target_link_libraries(${test_name} PRIVATE mtb_accelerators Threads::Threads)
+  add_executable(${suite_name} Tests/${suite_name}.cpp)
+  target_link_libraries(${suite_name} PRIVATE mtb_accelerators Threads::Threads)
   # They write small models and files into a folder of their own.
-  set(fixture_dir "${CMAKE_CURRENT_BINARY_DIR}/fixtures/${test_name}")
+  set(fixture_dir "${CMAKE_CURRENT_BINARY_DIR}/fixtures/${suite_name}")
   file(MAKE_DIRECTORY "${fixture_dir}")
-  add_test(NAME ${test_name} COMMAND ${test_name} "${fixture_dir}")
-  mtb_keep_asserts(${test_name})
+  add_test(NAME ${suite_name} COMMAND ${suite_name} "${fixture_dir}")
+  mtb_keep_asserts(${suite_name})
  endforeach()
  # 77: the machine does not allow creating symbolic links.
  set_tests_properties(voice_persistent_asset_paths_test PROPERTIES SKIP_RETURN_CODE 77)
@@ -1199,9 +1208,9 @@ endif()
 if(BUILD_TESTING)
  get_property(registered_tests DIRECTORY PROPERTY TESTS)
  set(registered_targets)
- foreach(test_name IN LISTS registered_tests)
-  if(TARGET ${test_name})
-   list(APPEND registered_targets ${test_name})
+ foreach(registered_name IN LISTS registered_tests)
+  if(TARGET ${registered_name})
+   list(APPEND registered_targets ${registered_name})
   endif()
  endforeach()
  add_custom_target(mtb_all_tests DEPENDS ${registered_targets})
