@@ -1,0 +1,58 @@
+MTBStudioX Pro — approved ONNX artifact verifier, 2026-12-17 Perth
+Base: PR #87 head 436a6e17794f06239027d8b2821241dce8e5d783
+Unchanged source inputs (git hash-object compared to remote #86/#87):
+  mtb_npu_tensor_inference.hpp 8be0ea92c73bbfc6f56bebdcb4ec333331d393b8
+  mtb_onnx_cpu_npu_adapter.hpp 4b19594e076c627789cb9847b27995316c805824
+  mtb_onnx_cpu_npu_adapter.cpp 29c6b890b24cd4443290b14d9170f2bd49eb23ab
+  mtb_onnx_cpu_npu_adapter_tests.cpp 12a78ab08fc3075dfca1bf96eac52dfc8a45eceb
+Compiler: g++ Debian 14.2.0-19, Linux x86-64.
+OpenSSL 3.5.10 1 Dec 2026 (installed libcrypto.so.3; actual hash computation).
+ONNX Runtime 1.21.0 via exact official SDK headers acquired/tested in #87;
+ldd confirms libcrypto.so.3 and libonnxruntime.so.1.21.
+No new SDK files or binaries committed.
+
+S=WindowsNext/Source/Core/mtb_onnx_artifact_verifier.cpp
+T=WindowsNext/Tests/mtb_onnx_artifact_verifier_tests.cpp
+C=WindowsNext/Source/Core/mtb_onnx_cpu_npu_adapter.cpp
+FLAGS="-O2 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -IWindowsNext/Source/Core"
+For each std=c++17,c++20 (substitute output suffix):
+g++ -std=$std $FLAGS -DMTB_ENABLE_MODEL_SHA256=1 $S $T -lcrypto -o build/real17
+build/real17
+Real SHA-256 verifier (no inference): 42/42 checks passed; exit 0 both.
+
+g++ -std=$std $FLAGS $S $T -o build/disabled17
+build/disabled17
+Crypto-disabled fail-closed verifier: 28/28 checks passed; exit 0 both.
+
+g++ -std=$std $FLAGS -DMTB_ENABLE_MODEL_SHA256=1 -DMTB_ENABLE_ONNX_CPU=1 -isystem ../onnx_cpu_work/sdk $C $S $T -lcrypto /usr/lib/x86_64-linux-gnu/libonnxruntime.so.1.21.0 -pthread -o build/integration17
+build/integration17 build/fixtures17
+SHA-256 + real ONNX Runtime CPU integration: 54/54 checks passed; exit 0 both.
+
+Sanitizer:
+g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -DMTB_ENABLE_MODEL_SHA256=1 -DMTB_ENABLE_ONNX_CPU=1 -IWindowsNext/Source/Core -isystem ../onnx_cpu_work/sdk $C $S $T -lcrypto /usr/lib/x86_64-linux-gnu/libonnxruntime.so.1.21.0 -pthread -o build/integrationSan
+ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 build/integrationSan build/fixturesSan
+SHA-256 + real ONNX Runtime CPU integration: 54/54 checks passed; exit 0.
+No ASan/UBSan failure. Third-party system binaries were not instrumented.
+
+g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -DMTB_ENABLE_MODEL_SHA256=1 -IWindowsNext/Source/Core $S $T -lcrypto -o build/san
+ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 build/san
+Real SHA-256 verifier (no inference): 42/42 checks passed; exit 0.
+
+Independent sha256sum cross-checks:
+printf abc | sha256sum
+ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+python3 -c 'import sys; sys.stdout.buffer.write(b"a"*1000000)' | sha256sum
+cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0
+sha256sum build/fixtures20/approved_neg.onnx
+085af629eb9a840204388a3fc291c34e7735c2c90f7c8e8ccc177b31ea35d39c
+The exact 103-byte project-owned ONNX fixture and its hash are from #87.
+
+Inherited PR #87 test source blob exact above; strict GCC17/20 both 146/146
+actual ONNX CPU inference checks, both exit zero.
+The host ORT/ONNX distribution emits 567 duplicate-schema diagnostics for live
+test processes, previously reproduced independently in #87. Assertions pass;
+clean supported runtime distribution must be validated before release.
+git diff --check and git apply --check passed; source/test patch reconstructed
+byte-identically. Windows CNG implementation not compiled or tested in this
+Linux environment; MSVC, native NPU/iGPU/HIP, target AMD hardware, production
+application integration, manifest signature/security review and full build pending.
