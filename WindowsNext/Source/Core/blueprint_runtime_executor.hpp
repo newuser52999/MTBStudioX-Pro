@@ -177,10 +177,18 @@ public:
         return scheduler_.register_graph(definition);
     }
 
+    // Host must quiesce dispatch for this graph before replacing its definition.
+    // Validate and publish the new definition before discarding the old runtime
+    // state so a rejected replacement leaves pending work untouched.
     [[nodiscard]] SchedulerError register_or_replace_graph(
         const BlueprintGraphDefinition& definition)
     {
-        return scheduler_.register_or_replace_graph(definition);
+        const bool replacing = scheduler_.has_graph(definition.graph_id);
+        const auto result = scheduler_.register_or_replace_graph(definition);
+        if (replacing && result == SchedulerError::None) {
+            reset_graph_runtime_state(definition.graph_id);
+        }
+        return result;
     }
 
     bool unregister_graph(const GraphId graph_id)
