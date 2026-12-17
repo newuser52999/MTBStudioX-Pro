@@ -13,9 +13,10 @@ int main(){
  if(!history.redo(timeline,assets)||timeline.find(7)->start_ms!=1500U)return 26;
  if(history.record(timeline.clips(),timeline.clips()))return 27;
  history.clear();
+ if(timeline.find(7)->start_ms!=1500U||history.undo_count()!=0U||history.redo_count()!=0U)return 28;
  if(!history.execute(timeline,assets,[&]{return timeline.move(7,2000,assets);}))return 2;
  if(timeline.find(7)->start_ms!=2000U||history.undo_count()!=1U)return 3;
- if(!history.undo(timeline,assets)||timeline.find(7)->start_ms!=1000U||history.redo_count()!=1U)return 4;
+ if(!history.undo(timeline,assets)||timeline.find(7)->start_ms!=1500U||history.redo_count()!=1U)return 4;
  if(!history.redo(timeline,assets)||timeline.find(7)->start_ms!=2000U)return 5;
  if(!history.execute(timeline,assets,[&]{return timeline.trim(7,2500,500,3500,assets);}))return 6;
  if(!history.undo(timeline,assets)||timeline.find(7)->start_ms!=2000U||timeline.find(7)->source_in_ms!=0U)return 7;
