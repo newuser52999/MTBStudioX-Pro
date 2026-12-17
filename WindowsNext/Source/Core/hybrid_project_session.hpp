@@ -11,6 +11,12 @@
 #include <unordered_map>
 #include "sim_make_ai_policy.hpp"
 #include "media_timeline.hpp"
+#include "video_scene_list.hpp"
+#include "video_source_asset_resolver.hpp"
+#include "video_scene_asset_binding.hpp"
+#include "video_scene_timeline_editor.hpp"
+#include "video_scene_preview_controller.hpp"
+#include "video_scene_autosave.hpp"
 #include "media_timeline_playback.hpp"
 #include "media_timeline_video_sync.hpp"
 #include "media_timeline_subtitle_sync.hpp"
@@ -24,6 +30,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <vector>
+#include <utility>
 
 namespace mtb::sim_make {
 
@@ -38,6 +45,7 @@ class HybridProjectSession {
  std::vector<mtb::sprites::CharacterAnimation> character_animations_;
  std::unordered_map<std::uint64_t,mtb::characters::Skeleton> character_skeletons_;
  ProjectTimeline media_;
+ mtb::media::VideoSceneList video_scenes_;
  MediaTimelineAudioSync media_audio_sync_;
  MediaTimelineVideoSync media_video_sync_;
  MediaTimelineSubtitleSync media_subtitle_sync_;
@@ -64,6 +72,57 @@ public:
  AudioBindingCatalog& audio_bindings(){return audio_bindings_;}
  const AudioBindingCatalog& audio_bindings()const{return audio_bindings_;}
  AssetBrowserPage search_assets(const AssetBrowserQuery& query)const{return asset_browser_.search(assets_,query);}
+ mtb::media::VideoSceneList& video_scenes(){return video_scenes_;}
+ const mtb::media::VideoSceneList& video_scenes()const{return video_scenes_;}
+ std::unique_ptr<mtb::media::VideoSceneTimelineEditor>
+ make_video_scene_timeline_editor(){
+  if(!open_)return {};
+  return std::unique_ptr<mtb::media::VideoSceneTimelineEditor>(
+      new mtb::media::VideoSceneTimelineEditor(video_scenes_));
+ }
+ std::unique_ptr<mtb::media::VideoScenePreviewController>
+ make_video_scene_preview_controller()const{
+  if(!open_)return {};
+  return std::unique_ptr<mtb::media::VideoScenePreviewController>(
+      new mtb::media::VideoScenePreviewController(video_scenes_));
+ }
+ std::unique_ptr<mtb::media::VideoSceneRecoveryStore>
+ make_video_scene_recovery_store(
+     const std::filesystem::path& project_root)const{
+  if(!open_)return {};
+  std::unique_ptr<mtb::media::VideoSceneRecoveryStore> store(
+      new mtb::media::VideoSceneRecoveryStore(project_root));
+  if(!store->ready())return {};
+  return store;
+ }
+ bool restore_video_scene_recovery(
+     const std::filesystem::path& project_root,
+     mtb::media::VideoSceneWorkspaceState* workspace=nullptr){
+  if(!open_)return false;
+  mtb::media::VideoSceneRecoveryStore store(project_root);
+  return store.restore(video_scenes_,workspace);
+ }
+ mtb::media::VideoSourceResolution resolve_video_source(
+     const std::filesystem::path& project_root,std::uint64_t asset_id)const {
+  if(!open_)return {};
+  return mtb::media::VideoSourceAssetResolver(project_root).resolve(assets_,asset_id);
+ }
+ bool reconnect_video_source(const std::filesystem::path& project_root,
+                             std::uint64_t asset_id,
+                             const std::filesystem::path& relocated_file) {
+  if(!open_)return false;
+  return mtb::media::VideoSourceAssetResolver(project_root).reconnect(
+      assets_,asset_id,relocated_file);
+ }
+ template<class DurationProvider>
+ mtb::media::VideoSceneBindingReport validate_video_scene_bindings(
+     const std::filesystem::path& project_root,
+     DurationProvider&& duration_provider)const {
+  if(!open_)return {};
+  const mtb::media::VideoSourceAssetResolver resolver(project_root);
+  return mtb::media::validate_video_scene_bindings(
+      video_scenes_,assets_,resolver,std::forward<DurationProvider>(duration_provider));
+ }
  MediaTimeline& media_timeline(){return media_.clips;}
  const MediaTimeline& media_timeline()const{return media_.clips;}
  MediaTimelinePlayback& media_playback(){return media_.clock;}
@@ -105,7 +164,7 @@ public:
   stage_objects_=objects;stage_checkpoints_=checkpoints;return true;
  }
  // Dialogue lines (text, timing, locale, optional voice asset), saved with
- // the project from file version 8.
+ // the project from file version 8 (with video scenes: version 9).
  const mtb::audio::DialogueTrack& dialogue()const{return dialogue_;}
  mtb::audio::DialogueTrack& dialogue(){return dialogue_;}
  mtb::stage::StageEditorRuntimeBridge& stage_runtime(){return stage_runtime_;}
@@ -129,6 +188,7 @@ public:
   stored_character_animations_.clear();
   audio_bindings_=AudioBindingCatalog{};
   media_.clips=MediaTimeline{};
+  video_scenes_.clear();
   media_.clock.bind(&media_.clips);
   stage_config_=mtb::stage::StageConfig{};
   stage_runtime_.clear();

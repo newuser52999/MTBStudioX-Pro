@@ -13,33 +13,17 @@ integration branch and existing Windows checks (PARALLEL_WORK.md).
 | Small independent Core repairs | MTBX physics integration |
 | Focused module tests | Installer and packaging |
 
-## Decision needed: two different "MTBHYBRID 8" project files (2026-12-17)
-Found by comparing the branches; not run, because
-`hybrid_project_persistence.hpp` needs `windows.h`.
-- `claude-physics-development` (70fe90c): version 8 ends with dialogue lines,
-  a cue count and then the cues.
-- `codex/windows-integrated` (3c3c8aa): version 8 ends with one quoted
-  `MTBVIDEO_SCENES` text block.
+## Project files: version 9 (owner approved, 2026-12-17)
+Two builds had saved different "MTBHYBRID 8" files: `claude-physics-development`
+ended them with dialogue lines, `codex/windows-integrated` with video scenes.
+- Version 9 saves both: the dialogue lines, then the quoted `MTBVIDEO_SCENES`
+  block. Every save now writes version 9.
+- Both kinds of version 8 file open. The first character after the stage state
+  tells them apart: a quote means video scenes, a digit means dialogue.
+- Builds from before this merge cannot open version 9 files.
 
-Each loader refuses the other's version 8 file, so a project saved by one build
-does not open in the other. Version 7 and older files open in both.
-
-Proposal: version 9 writes the dialogue lines, then the quoted video scenes.
-Version 8 stays readable from both branches by looking at the first character
-after the stage state: a quote means video scenes, a digit means dialogue.
-`hybrid_project_persistence_test` should load one saved file of each kind.
-Neither branch should release version 8 files before this is settled.
-
-This is also why `codex/windows-integrated` (ac29402) is not merged here. It
-conflicts in four files:
-- `hybrid_project_persistence.hpp` and its test: the decision above.
-- `stage_zip.hpp`: both sides fixed the C++20 `char8_t` names; keep either one.
-- `CMakeLists.txt`: the test lists; keep both sides' entries.
-
-The voice, dialogue and video scene tests Codex asked Claude to register exist
-only on that branch, so they wait for the merge. Its smoke build also fails on
-its own: `voice_line_player_test.cpp(32)` has an ambiguous `bind` call (C2668,
-run 49539418202). Codex's draft PR 66 addresses that.
+For Codex: please branch new work from a commit that contains this merge. The
+next change to the project file is version 10, agreed here first.
 
 ## Boundaries where the split meets
 - **AI Prompt Workspace:** the dock and its wiring (`Source/Editor/main_window.cpp`)

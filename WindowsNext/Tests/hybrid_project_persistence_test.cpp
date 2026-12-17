@@ -8,6 +8,13 @@ int main(){
  setup.engine=EngineId::Fighting;setup.dimension=WorldDimension::ThreeD;
  setup.physics=mtb::stage::PhysicsProvider::MTBX;setup.online_enabled=true;setup.local_players=4;
  if(!original.create(setup))return 1;
+ mtb::media::EditableVideoScene clone_scene;
+ clone_scene.id=501;clone_scene.source_video_asset_id=1;
+ clone_scene.source_start_ms=100;clone_scene.source_end_ms=900;
+ clone_scene.timeline_start_ms=250;clone_scene.name="Clone \"scene\" one";
+ clone_scene.thumbnail_relative_path="Thumbnails/VideoScenes/scene_501.png";
+ if(!original.video_scenes().add(clone_scene))return 60;
+ if(!original.dialogue().add({7,1000,2500,"A line","en",2}))return 61;
  mtb::stage::StageConfig stage;stage.camera_x=125.5;stage.camera_y=-42.25;stage.zoom=1.75;stage.layers[0].path=L"Assets/Stages/City skyline.png";stage.layers[0].depth=0.35;stage.layers[0].x=12.0;stage.layers[0].y=-4.0;stage.layers[0].visible=false;
  if(!original.restore_stage_config(stage))return 17;
  std::vector<mtb::characters::Bone> saved_bones{{"root",-1,{1,2,3},{0,0,0,1},{1,1,1}},{"spine",0,{0,1,0},{0,0.1f,0,0.995f},{1,1,1}},{"head",1,{0,1,0},{0,0,0,1},{1,1,1}}};
@@ -41,6 +48,13 @@ int main(){
  if(restored.stage_objects().size()!=2||!restored_gate||!restored_gate->locked||restored_gate->required_key!=5||restored_gate->door_progress!=0.25||
     !restored_spikes||restored_spikes->kind!=mtb::stage::ObjectKind::Hazard||restored_spikes->damage_per_second!=12.5||
     restored.stage_checkpoints().size()!=2||!restored.stage_checkpoints().active(restored_checkpoint)||restored_checkpoint.id!=81||restored_checkpoint.y!=-40)return 44;
+ const auto* restored_clone_scene=restored.video_scenes().find(501);
+ if(!restored_clone_scene||restored.video_scenes().scenes().size()!=1||
+    restored_clone_scene->source_video_asset_id!=1||
+    restored_clone_scene->source_start_ms!=100||restored_clone_scene->source_end_ms!=900||
+    restored_clone_scene->timeline_start_ms!=250||restored_clone_scene->name!="Clone \"scene\" one"||
+    restored_clone_scene->thumbnail_relative_path!="Thumbnails/VideoScenes/scene_501.png")return 62;
+ if(restored.dialogue().size()!=1||restored.dialogue().cues()[0].text!="A line"||restored.dialogue().cues()[0].voice_asset_id!=2)return 63;
  const auto* restored_skeleton=restored.character_skeleton(9001);
  if(!restored_skeleton||restored_skeleton->size()!=3||restored_skeleton->bones()[0].translation.x!=1.0f||restored_skeleton->bones()[1].name!="spine"||restored_skeleton->bones()[1].rotation.y<0.099f||restored_skeleton->bones()[1].rotation.y>0.101f)return 20;
  const auto& stored=restored.stored_character_animations();if(stored.size()!=1||stored.find(9001)==stored.end()||stored.at(9001).controller.state!=mtb::sprites::AnimationState::attack||!stored.at(9001).playback.playing||stored.at(9001).playback.time_ms!=37.5||stored.at(9001).playback.speed!=1.25||stored.at(9001).playback.looping)return 22;
@@ -77,12 +91,36 @@ int main(){
  if(loaded_clock.timeline()!=&v3_loaded.media_timeline()||loaded_clock.duration_ms()!=500||
     !loaded_clock.play()||!loaded_clock.seek(125)||loaded_clock.active_clips().size()!=1)return 41;
  std::stringstream v0("MTBHYBRID 0\n\"Bad ver\" 0 2 1 1 0 1\n0\n0 0 0 0 0\n");
- std::stringstream v8("MTBHYBRID 9\n\"Future ver\" 0 2 1 1 0 1\n0\n0 0 0 0 0\n");
- if(load_project(v0,preserved)||load_project(v8,preserved)||preserved.setup().project_name!="Keep this")return 27;
+ std::stringstream v10("MTBHYBRID 10\n\"Future ver\" 0 2 1 1 0 1\n0\n0 0 0 0 0\n");
+ if(load_project(v0,preserved)||load_project(v10,preserved)||preserved.setup().project_name!="Keep this")return 27;
+
+ // Two builds wrote different version 8 files: one ends with dialogue lines,
+ // the other with the quoted video scenes. Both open, with the other part empty.
+ if(saved_text.compare(0,12,"MTBHYBRID 9\n")!=0)return 45;
+ const auto dialogue_block=saved_text.rfind("\n1\n7 1000 2500 ");
+ const auto scene_block=saved_text.rfind("\"MTBVIDEO_SCENES 1");
+ if(dialogue_block==std::string::npos||scene_block==std::string::npos||dialogue_block>scene_block)return 64;
+ const auto as_version=[&](char digit,const std::string& tail){
+  auto text=saved_text.substr(0,dialogue_block+1)+tail;text[10]=digit;return text;};
+ const auto opens=[](const std::string& text,HybridProjectSession& into){std::stringstream in(text);return load_project(in,into);};
+ const auto lines=saved_text.substr(dialogue_block+1,scene_block-dialogue_block-1),scenes=saved_text.substr(scene_block);
+ HybridProjectSession v8_dialogue,v8_scenes,v7_loaded;
+ if(!opens(as_version('8',lines),v8_dialogue)||v8_dialogue.dialogue().size()!=1||!v8_dialogue.video_scenes().scenes().empty())return 65;
+ if(!opens(as_version('8',"0\n"),v8_dialogue)||v8_dialogue.dialogue().size()!=0)return 66;
+ if(!opens(as_version('8',scenes),v8_scenes)||v8_scenes.dialogue().size()!=0||!v8_scenes.video_scenes().find(501))return 67;
+ if(!opens(as_version('7',""),v7_loaded)||v7_loaded.dialogue().size()!=0||!v7_loaded.video_scenes().scenes().empty())return 68;
+ // An old file saved again becomes version 9 and keeps its data.
+ std::stringstream upgraded;HybridProjectSession upgraded_loaded;
+ if(!save_project(upgraded,v8_scenes)||upgraded.str().compare(0,12,"MTBHYBRID 9\n")!=0||
+    !load_project(upgraded,upgraded_loaded)||!upgraded_loaded.video_scenes().find(501))return 69;
+ // Version 8 never has both, version 9 always has both, in that order.
+ auto bad_scenes=scenes;bad_scenes.replace(1,17,"MTBVIDEO_SCENES 2");
+ for(const auto& text:{as_version('8',""),as_version('8',lines+scenes),as_version('8',bad_scenes),as_version('7',lines),
+                       as_version('9',lines),as_version('9',scenes),as_version('9',scenes+lines),as_version('9',lines+bad_scenes)})
+  if(opens(text,preserved)||preserved.setup().project_name!="Keep this")return 70;
 
  // Version 6 projects have no stage state block and load with an empty stage.
  auto v6_text=saved_text;
- if(v6_text.compare(0,12,"MTBHYBRID 8\n")!=0)return 45;
  v6_text.replace(0,12,"MTBHYBRID 6\n");
  const auto state_block=v6_text.rfind("\"MTB_STAGE_STATE_1");
  if(state_block==std::string::npos)return 46;

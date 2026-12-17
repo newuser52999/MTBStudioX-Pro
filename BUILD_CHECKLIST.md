@@ -1184,7 +1184,17 @@ Implementation and API contract: [BLUEPRINT_DEBUGGER_PROFILER_HANDOFF.md](Window
   - [ ] Windows PC, Blueprint Studio: set a breakpoint, Run, Stop, Run; the trace
     lists "breakpoint" both times. Step on to a node with a breakpoint, then Step
     again; that node runs.
-- [ ] `codex/windows-integrated` (ac29402) is not merged: both branches save
-  different data as project file version 8. Proposal and the other conflicts are
-  in [WORK_SPLIT.md](WindowsNext/docs/WORK_SPLIT.md). Codex and the owner to
-  confirm the format.
+- [x] Merged `codex/windows-integrated` (ac29402, 138 commits) and settled the
+  project file format as version 9; see [WORK_SPLIT.md](WindowsNext/docs/WORK_SPLIT.md).
+  - Registered Codex's 18 waiting voice, dialogue and video scene tests in CMake
+    and the smoke list.
+  - Build fixes: Codex's PR 66 for the ambiguous `VoiceLinePlayer::bind` call, and
+    missing `character::` names in `dialogue_voice_generation_workflow`.
+  - Test fixes: `voice_line_player_test` now expects 0.25 (0.5 sample at 0.5 bus
+    volume), and `video_scene_timeline_editor_test` expects the three earlier
+    edits to stay in the undo history.
+  - Tests run: the new suites on Linux with ASan/UBSan; the smoke suite built
+    with MinGW and run under Wine, including `hybrid_project_persistence_test`
+    with both kinds of version 8 file.
+  - [ ] Windows PC: open a project saved by an older build, save it, close and
+    reopen it; dialogue lines and scenes are still there.

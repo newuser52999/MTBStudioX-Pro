@@ -1,4 +1,4 @@
-// Dialogue lines are saved and loaded with the project (file version 8).
+// Dialogue lines are saved and loaded with the project (file version 8 and later).
 #include "../Source/Core/hybrid_project_persistence.hpp"
 #include <cassert>
 #include <sstream>
@@ -19,7 +19,9 @@ static std::string with_dialogue(const std::string& text,const std::string& bloc
  assert(at!=std::string::npos);
  const auto end=text.find("\"\n",at+1);   // closing quote of the stage state block
  assert(end!=std::string::npos);
- return text.substr(0,end+2)+block;
+ auto out=text.substr(0,end+2)+block;
+ out.replace(0,12,"MTBHYBRID 8\n");   // the version that ends with the dialogue block
+ return out;
 }
 static bool loads(const std::string& text,HybridProjectSession& into){
  std::stringstream in(text);return load_project(in,into);
@@ -36,7 +38,7 @@ int main(){
  assert(original.dialogue().add({3,1000,2500,tricky,"fr-CA",42}));
  assert(original.dialogue().add({9,1000,1800,"Same start, higher id","ja",0}));
  const auto text=saved(original);
- assert(text.compare(0,12,"MTBHYBRID 8\n")==0);
+ assert(text.compare(0,12,"MTBHYBRID 9\n")==0);
  HybridProjectSession restored;
  assert(loads(text,restored));
  const auto& cues=restored.dialogue().cues();
@@ -54,7 +56,7 @@ int main(){
  // 2. An empty dialogue saves as a zero count and loads empty.
  HybridProjectSession empty;assert(empty.create(setup_named("No lines")));
  const auto empty_text=saved(empty);
- assert(empty_text.size()>=2&&empty_text.compare(empty_text.size()-2,2,"0\n")==0);
+ assert(empty_text.find("\n0\n\"MTBVIDEO_SCENES 1")!=std::string::npos);
  HybridProjectSession empty_loaded;assert(loads(empty_text,empty_loaded)&&empty_loaded.dialogue().size()==0);
 
  // 3. A version 7 file (no dialogue block) still opens, with no lines.
@@ -106,7 +108,7 @@ int main(){
  assert(!save_project(sink,closed));
 
  // 6. A future version is still refused.
- auto v9=text;v9.replace(0,12,"MTBHYBRID 9\n");
- assert(!loads(v9,keep));
+ auto future=text;future.replace(0,12,"MTBHYBRID 10\n");
+ assert(!loads(future,keep));
  return 0;
 }

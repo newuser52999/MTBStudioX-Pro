@@ -2,6 +2,7 @@
 #include "hybrid_project_session.hpp"
 #include "utf8_path.hpp"
 #include "stage_state.hpp"
+#include "video_scene_persistence.hpp"
 #include <iomanip>
 #include <sstream>
 #include <istream>
@@ -31,7 +32,7 @@ inline bool save_project(std::ostream& out,const HybridProjectSession& session) 
  if(assets.size()>100000||ai.sources().size()>10000||session.media_timeline().size()>10000)return false;
  MediaTimeline timeline_check;
  for(const auto& clip:session.media_timeline().clips())if(!timeline_check.add(clip,session.assets()))return false;
- out<<"MTBHYBRID 8\n"
+ out<<"MTBHYBRID 9\n"
     <<std::quoted(p.project_name)<<' '<<static_cast<unsigned>(p.engine)<<' '
     <<static_cast<unsigned>(p.dimension)<<' '<<static_cast<unsigned>(p.physics)<<' '
     <<p.offline_first<<' '<<p.online_enabled<<' '<<p.local_players<<'\n';
@@ -86,7 +87,8 @@ inline bool save_project(std::ostream& out,const HybridProjectSession& session) 
  std::ostringstream stage_state;
  if(!mtb::stage::save_stage_state(stage_state,session.stage_objects(),session.stage_checkpoints()))return false;
  out<<std::quoted(stage_state.str())<<'\n';
- // Version 8: dialogue lines.
+ // Version 9: dialogue lines, then video scenes. Two builds wrote different
+ // version 8 files, one with each block; load_project() reads both.
  const auto& cues=session.dialogue().cues();
  if(cues.size()>kMaxDialogueCues)return false;
  out<<cues.size()<<'\n';
@@ -95,12 +97,17 @@ inline bool save_project(std::ostream& out,const HybridProjectSession& session) 
   out<<cue.id<<' '<<cue.start_ms<<' '<<cue.end_ms<<' '<<cue.voice_asset_id<<' '
      <<std::quoted(cue.text)<<' '<<std::quoted(cue.locale)<<'\n';
  }
+ std::ostringstream video_scenes;
+ if(!mtb::media::save_video_scenes(video_scenes,session.video_scenes()))return false;
+ const auto video_scene_text=video_scenes.str();
+ if(video_scene_text.size()>(8u<<20))return false;
+ out<<std::quoted(video_scene_text)<<'\n';
  return static_cast<bool>(out);
 }
 
 inline bool load_project(std::istream& in,HybridProjectSession& destination) {
  std::string magic;unsigned version=0;
- if(!(in>>magic>>version)||magic!="MTBHYBRID"||(version<1||version>8))return false;
+ if(!(in>>magic>>version)||magic!="MTBHYBRID"||(version<1||version>9))return false;
  ProjectSetup setup;unsigned engine=0,dimension=0,physics=0;
  if(!(in>>std::quoted(setup.project_name)>>engine>>dimension>>physics
         >>setup.offline_first>>setup.online_enabled>>setup.local_players))return false;
@@ -119,7 +126,7 @@ inline bool load_project(std::istream& in,HybridProjectSession& destination) {
   if(!(in>>a.id>>aengine>>kind>>std::quoted(a.logical_name)
         >>std::quoted(a.relative_source)>>std::quoted(a.content_hash)>>state))return false;
   if(aengine>static_cast<unsigned>(EngineId::TransportTycoon)||
-     kind>static_cast<unsigned>(AssetKind::UserInterface)||
+     kind>static_cast<unsigned>(AssetKind::Video)||
      state>static_cast<unsigned>(AssetState::Failed))return false;
   a.engine=static_cast<EngineId>(aengine);a.kind=static_cast<AssetKind>(kind);
   a.state=static_cast<AssetState>(state);
@@ -191,13 +198,22 @@ inline bool load_project(std::istream& in,HybridProjectSession& destination) {
   std::istringstream state(text);mtb::stage::InteractiveStage objects;mtb::stage::StageCheckpointSystem checkpoints;
   if(!mtb::stage::load_stage_state(state,objects,checkpoints)||!candidate.restore_stage_state(objects,checkpoints))return false;
  }
- if(version>=8){std::size_t cue_count=0;
+ // Version 8 holds either dialogue lines (starts with a count) or video scenes
+ // (starts with a quote), depending on the build that saved it. Version 9 has both.
+ bool has_dialogue=version>=9,has_scenes=version>=9;
+ if(version==8){in>>std::ws;has_scenes=in.peek()=='"';has_dialogue=!has_scenes;}
+ if(has_dialogue){std::size_t cue_count=0;
   if(!(in>>cue_count)||cue_count>kMaxDialogueCues)return false;
   for(std::size_t i=0;i<cue_count;++i){mtb::audio::DialogueCue cue;
    if(!(in>>cue.id>>cue.start_ms>>cue.end_ms>>cue.voice_asset_id>>std::quoted(cue.text)>>std::quoted(cue.locale)))return false;
    // add() refuses a zero or repeated id, empty or over-long text, and bad timing.
    if(!valid_dialogue_locale(cue.locale)||!candidate.dialogue().add(std::move(cue)))return false;
   }
+ }
+ if(has_scenes){std::string text;
+  if(!(in>>std::quoted(text))||text.size()>(8u<<20))return false;
+  std::istringstream scenes(text);
+  if(!mtb::media::load_video_scenes(scenes,candidate.video_scenes()))return false;
  }
  in>>std::ws;if(!in.eof())return false;
  destination=std::move(candidate);
