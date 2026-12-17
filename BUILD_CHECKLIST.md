@@ -1122,9 +1122,21 @@ full suite still need verification after GitHub Actions billing is restored.
   check failed once in Voice Studio and passed on its twin run. The test gave
   Windows speech only about 6 seconds. It now waits up to 60 seconds, ends at
   once on a reported failure, and logs how long speech took.
-- [ ] Survival Horror, not changed: the stalker notices the player by distance
-  alone, so it also reacts through walls and the closed cellar door
-  (`move_stalker` in `Source/Core/survival_play.hpp`). Claude, next item.
+
+### Survival Horror stalker sight (Claude, 2026-12-17)
+- [x] Fixed in `Source/Core/survival_play.hpp`: the stalker noticed the player by
+  distance alone, so it reacted through walls and the closed cellar door. It now
+  needs a clear line to the player within its 5 m range; walls, the bookcase and
+  the closed door block it. When the player slips out of sight it walks to where
+  it last saw them and waits there, giving up after 6 seconds.
+  - New `survival_stalker_sight_test` (CMake and smoke list). The old code fails
+    it both at the wall and at the closed door. Run on Linux with ASan/UBSan,
+    C++17 and C++20, with survival_play, survival_play_edge,
+    survival_bridge_motion, survival_runtime, survival_motion_providers,
+    play_input_map and window_self_test: all pass.
+  - [ ] Windows PC: see `HARDWARE_CHECKS.md` section 3, stalker line. Also judge
+    whether the level is still tense enough; range, speed and the 6 seconds are
+    single numbers in `survival_play.hpp`.
 
 ## Blueprint Studio — approved direction and development tasks
 

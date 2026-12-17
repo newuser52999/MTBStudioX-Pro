@@ -66,6 +66,9 @@ Open **Play test level** (or play a project stage).
 - [ ] Play to the exit with keyboard, then with the controller in both tank
   and modern controls (Tab / Y switches): get caught once, heal at the
   cellar door, escape. Movement and sliding along walls should feel normal.
+- [ ] Stalker: stand beside the closed cellar door; it stays in its corner.
+  Open the door and walk in: it comes for you. Step back out of its view: it
+  walks to where it last saw you and waits.
 - [ ] Walk and turn with the d-pad in both control styles. Hold Start: the
   level restarts once, not repeatedly.
 - [ ] Esc closes the window; holding Back closes it too.
