@@ -23,6 +23,9 @@ int main(){
  if(!clipboard.paste(timeline,assets,8000U)||timeline.size()!=6U)return 12;
  if(clipboard.paste(timeline,assets,(std::numeric_limits<std::uint64_t>::max)()))return 13;
  clipboard.clear();if(!clipboard.empty()||clipboard.size()!=0U)return 14;
- if(clipboard.copy(timeline,selection))return 15;
+ // Clearing the clipboard does not clear the independently owned selection.
+ if(!clipboard.copy(timeline,selection)||clipboard.size()!=2U)return 15;
+ selection.clear();clipboard.clear();
+ if(clipboard.copy(timeline,selection)||!clipboard.empty())return 16;
  return 0;
 }
