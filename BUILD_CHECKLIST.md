@@ -1137,9 +1137,14 @@ full suite still need verification after GitHub Actions billing is restored.
   - With no start point, as in every stage built in the Qt editor (it has no
     control for adding one yet; Claude's next item), play began on top of the
     ceiling, in spikes, or was refused when the ground was on the right or at
-    y 0 and above. It now begins on the lowest surface with room for the player,
-    at the left first, and uses a lift only when nothing else will do. Stages
-    wholly above y 0 or left of x 0 load too.
+    y 0 and above. It now begins on the leftmost ground with room for the
+    player, passing over ceilings, ledges and tall walls, and uses a lift only
+    when nothing else will do. Stages wholly above y 0 or left of x 0 load too.
+    (The first version, 96654fe, chose the lowest ground and could start a
+    generated Hills stage in a dip half way along.)
+  - The Qt editor's self-test now hops when a step blocks its run, since play
+    begins at the left end and not on the highest ground. The same sequence,
+    run on Linux without Qt, passes on 1,200 generated stages.
   - New `stage_play_start_test` (CMake and smoke list); the old code fails it in
     all three parts. Run on Linux with ASan/UBSan, C++17 and C++20, with the 66
     other stage, platformer, survival, fighting and play tests that build there:

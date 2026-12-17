@@ -61,7 +61,7 @@ public:
 
     // Plays a stage built in the editor: its objects and checkpoints, as saved in
     // the project. The player starts at the active checkpoint, or the first one,
-    // or on the lowest free ground at the left. A stage from the editor has no
+    // or on the leftmost ground with room. A stage from the editor has no
     // goal line, so it is played rather than won.
     bool load(const InteractiveStage& objects,const StageCheckpointSystem& checkpoints) {
         if(!begin())return false;
@@ -209,35 +209,41 @@ private:
             if(blocks(o)&&o.visual.bounds.intersects(to)&&!o.visual.bounds.intersects(from))return;
         y=to.y;
     }
-    // For a stage with no start point: the lowest surface with room for the
-    // player, so that it is the floor and not the top of a ceiling or wall. The
-    // left half of the stage comes first, and a lift only if nothing else will do.
+    // For a stage with no start point: the leftmost ground with room for the
+    // player. Ground with more ground underneath is a ceiling or a ledge, and a
+    // narrow piece with a long drop beside it is a wall; neither is a place to
+    // start while there is something lower. A lift is used only as a last resort.
     bool find_start(CheckpointState& out)const {
-        double left=0,right=0;
-        bool any=false;
-        const auto surface=[](const InteractiveObject& o){
-            return o.enabled&&o.visual.collidable&&
-                   (o.kind==ObjectKind::Static||o.kind==ObjectKind::Platform);
-        };
-        for(const auto& o:stage_.objects())if(surface(o)) {
-            const auto& b=o.visual.bounds;
-            left=any?(std::min)(left,b.x):b.x;
-            right=any?(std::max)(right,b.x+b.width):b.x+b.width;
-            any=true;
-        }
-        const double middle=left+(right-left)*.5;
-        for(const bool lifts:{false,true})for(const bool anywhere:{false,true}) {
-            bool found=false;
+        struct Spot {scene2d::Bounds on;double x;};
+        const double too_high=100; // more than a jump, so there is no way back up
+        for(const bool lifts:{false,true}) {
+            std::vector<Spot> spots;
             for(const auto& o:stage_.objects()) {
                 const auto& b=o.visual.bounds;
-                if(!surface(o)||moves(o)!=lifts||(found&&b.y<=out.y+player_height))continue;
+                if(!o.enabled||!o.visual.collidable||moves(o)!=lifts)continue;
+                if(o.kind!=ObjectKind::Static&&o.kind!=ObjectKind::Platform)continue;
                 // Try along the surface, at most 256 places however wide it is.
                 const double last=b.x+(std::max)(4.0,b.width-player_width);
                 const double stride=(std::max)(player_width*.5,(last-b.x)/256);
-                for(double x=b.x+4;x<=last&&(anywhere||x<middle);x+=stride)
-                    if(free_spot(x,b.y-player_height)){out.x=x;out.y=b.y-player_height;found=true;break;}
+                for(double x=b.x+4;x<=last;x+=stride)
+                    if(free_spot(x,b.y-player_height)){spots.push_back({b,x});break;}
             }
-            if(found)return true;
+            const Spot* best=nullptr;
+            for(const auto& spot:spots) {
+                if(best&&spot.x>=best->x)continue;
+                const auto& b=spot.on;
+                bool passed_over=false;
+                for(const auto& other:spots) {
+                    const auto& low=other.on;
+                    if(low.y<=b.y)continue;
+                    const bool under=low.x<b.x+b.width&&b.x<low.x+low.width;
+                    const bool beside=low.x<=b.x+b.width+player_width&&b.x<=low.x+low.width+player_width;
+                    const bool wall=b.width<=64&&b.height>b.width&&low.y-b.y>too_high;
+                    if(under||(wall&&beside)){passed_over=true;break;}
+                }
+                if(!passed_over)best=&spot;
+            }
+            if(best){out.x=best->x;out.y=best->on.y-player_height;return true;}
         }
         return false;
     }

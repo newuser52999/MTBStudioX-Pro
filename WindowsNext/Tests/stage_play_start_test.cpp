@@ -3,6 +3,7 @@
 // lifts are back in place after a respawn, and a stage with no start point
 // starts on a floor with room for the player.
 #include "../Source/AppShell/stage_object_editor.hpp"
+#include "../Source/Core/stage_generation.hpp"
 #include "../Source/Core/stage_play.hpp"
 #include <cmath>
 #include <cstdio>
@@ -142,6 +143,27 @@ int main(){
                  piece(stage,3,ObjectKind::Door,40,200,30,120)&&piece(stage,4,ObjectKind::Hazard,70,304,60,16)&&
                  stage.configure_hazard(4,100,0,0)&&game.load(stage,{})&&game.player().x>=130&&game.player().x<160);
         CHECK(34,frames(game,600)&&game.deaths()==0&&feet(game)==320&&game.health().current()==100);
+    }
+    {
+        InteractiveStage stage; // a deep pit later on is not where a stage begins
+        CHECK(37,piece(stage,1,ObjectKind::Static,0,320,400,40)&&piece(stage,2,ObjectKind::Static,450,900,600,40)&&
+                 starts(game,stage,4,320));
+    }
+    // Generated stages, as the Qt editor plays them: from the left end, with a
+    // clear way to the right.
+    for(int preset=0;preset<3;++preset)for(unsigned seed=1;seed<=60;++seed){
+        mtb::stage::StageGenerationRequest request;
+        request.preset=static_cast<mtb::stage::GenerationPreset>(preset);request.seed=seed;request.segments=32;
+        InteractiveStage stage;
+        CHECK(38,mtb::stage::generate_stage(request,stage)&&game.load(stage,{})&&game.player().x==4);
+        CHECK(39,frames(game,60)&&game.player().grounded&&game.deaths()==0);
+        double last=3;
+        for(int i=0;i<90;++i){
+            PlayInput run;run.move=1;run.jump=game.player().grounded&&game.player().x<=last;
+            last=game.player().x;
+            CHECK(40,game.update(dt,run));
+        }
+        CHECK(41,game.player().x>104&&game.deaths()==0);
     }
     {
         InteractiveStage stage; // nowhere to stand

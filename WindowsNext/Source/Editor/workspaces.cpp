@@ -706,8 +706,13 @@ public:
    const bool landed=g.player().grounded&&g.deaths()==0;
    const double x0=g.player().x;
    stage::PlayInput run;run.move=1;
-   for(int i=0;i<90;++i)play_->advance(1.0/60,run);                 // 1.5 s right
+   double last_x=x0-1;                                              // 1.5 s right,
+   for(int i=0;i<90;++i){                                           // hopping up steps
+    run.jump=g.player().grounded&&g.player().x<=last_x;last_x=g.player().x;
+    play_->advance(1.0/60,run);
+   }
    const double x1=g.player().x;
+   for(int i=0;i<60;++i)play_->advance(1.0/60,idle);                // back on the ground
    stage::PlayInput hop;hop.jump=true;
    play_->advance(1.0/60,hop);for(int i=0;i<6;++i)play_->advance(1.0/60,idle);
    const bool jumped=!g.player().grounded&&g.player().vy<0;
