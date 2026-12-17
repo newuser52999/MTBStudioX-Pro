@@ -1,0 +1,45 @@
+MTBStudioX Pro — real runtime provider discovery and guarded NPU admission
+17 Dec 2026 Perth. Base #88 head 22da21726ac379f5ca45c9506d2a647aa390512e.
+Existing upstream local source blobs verified byte identity:
+  mtb_npu_tensor_inference.hpp 8be0ea92c73bbfc6f56bebdcb4ec333331d393b8
+  mtb_onnx_cpu_npu_adapter.hpp 4b19594e076c627789cb9847b27995316c805824
+  mtb_onnx_cpu_npu_adapter.cpp 29c6b890b24cd4443290b14d9170f2bd49eb23ab
+  mtb_onnx_artifact_verifier.hpp 997a5d2cb631c2c265eb7a98f593beec9a8a743f
+  mtb_onnx_artifact_verifier.cpp 9bb5d1e1b0426fe22fdc8199618e9395333da2fa
+GCC 14.2.0 (Debian 14.2.0-19), Linux x86-64.
+Official matching ORT 1.21 SDK headers from #87, preinstalled actual ORT
+1.21.0 shared library, OpenSSL 3.5.10 libcrypto for #88 verification.
+
+C=WindowsNext/Source/Core/mtb_ryzen_ai_provider_preflight.cpp
+T=WindowsNext/Tests/mtb_ryzen_ai_provider_preflight_tests.cpp
+CPU=WindowsNext/Source/Core/mtb_onnx_cpu_npu_adapter.cpp
+ART=WindowsNext/Source/Core/mtb_onnx_artifact_verifier.cpp
+FLAGS="-O2 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -IWindowsNext/Source/Core"
+For std=c++17 and c++20:
+g++ -std=$std $FLAGS $C $T -o build/disabled-$std
+build/disabled-$std
+29/29 checks passed each, exit 0, no SDK linked.
+
+g++ -std=$std $FLAGS -DMTB_ENABLE_ONNX_CPU=1 -isystem ../onnx_cpu_work/sdk $C $T /usr/lib/x86_64-linux-gnu/libonnxruntime.so.1.21.0 -o build/live-$std
+build/live-$std
+Actual runtime: 1.21.0; providers: DnnlExecutionProvider XnnpackExecutionProvider CPUExecutionProvider
+30/30 checks passed each, exit 0; no model dispatched in inventory-only test.
+No VitisAIExecutionProvider advertised in this environment.
+
+g++ -std=$std $FLAGS -DMTB_ENABLE_ONNX_CPU=1 -DMTB_ENABLE_MODEL_SHA256=1 -isystem ../onnx_cpu_work/sdk $C $CPU $ART $T -lcrypto /usr/lib/x86_64-linux-gnu/libonnxruntime.so.1.21.0 -pthread -o build/integration-$std
+build/integration-$std build/fixtures-$std
+Actual runtime: 1.21.0; providers: DnnlExecutionProvider XnnpackExecutionProvider CPUExecutionProvider
+36/36 checks passed each, exit 0. Original #88 verified ONNX Neg fixture,
+actual numerical CPU output through gate with NPU unavailable and authorized
+fallback, exact output preservation when CPU fallback forbidden.
+
+g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -DMTB_ENABLE_ONNX_CPU=1 -DMTB_ENABLE_MODEL_SHA256=1 -IWindowsNext/Source/Core -isystem ../onnx_cpu_work/sdk $C $CPU $ART $T -lcrypto /usr/lib/x86_64-linux-gnu/libonnxruntime.so.1.21.0 -pthread -o build/integration-san
+ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 build/integration-san build/fixtures-san
+36/36 checks passed, exit 0, no ASan/UBSan errors. System ORT and OpenSSL
+binaries are not instrumented, leak checks disabled.
+Live model loads emit 567 duplicate-schema diagnostics as documented/reproduced
+independently in #87; no clean production runtime claim.
+Policy comparisons use simulated hardware and NPU/GPU callback fixtures; live
+provider enumeration and CPU ONNX execution are actual. Native Ryzen AI NPU,
+Windows/MSVC, GPU execution, full application and performance not verified.
+git diff --check, git apply --check, source patch round-trip cmp all passed.
