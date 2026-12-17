@@ -1213,7 +1213,9 @@ Implementation and API contract: [BLUEPRINT_DEBUGGER_PROFILER_HANDOFF.md](Window
 - [x] Two regressions from the merge, found by the first Windows run and review:
   - `stage_config.hpp`: a project opened through a short name, mapped drive or
     linked folder got layer paths under a different folder name. Paths now stay
-    under the folder that was opened; the link escape check is kept.
+    under the folder that was opened; the link escape check is kept. Failed at
+    91feb3a in stage_config, stage_editor_document and hybrid_asset_pipeline; also
+    fixed in 163f83b and in PR 92 (f731231). One version is kept.
   - `stage_package.hpp`: exporting a stage failed for image names outside the
     Windows codepage (for example Japanese). Names stay wide again, and the
     catalog lookups in the stage and video code compare UTF-8.
