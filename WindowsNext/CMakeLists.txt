@@ -1362,3 +1362,6 @@ if(BUILD_TESTING)
  endforeach()
  add_custom_target(mtb_all_tests DEPENDS ${registered_targets})
 endif()
+
+# Development-only source quality system (never shipped; see the file).
+include(tools/source_quality/SourceQuality.cmake)
