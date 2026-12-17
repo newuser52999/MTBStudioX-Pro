@@ -1,5 +1,5 @@
 #include "../Source/Core/survival_runtime.hpp"
-#include <cmath>
+#include <cmath>\n#include <limits>
 int main() {
     using namespace mtb::survival;
     SurvivalRuntime runtime;
@@ -17,5 +17,22 @@ int main() {
     runtime.camera().set_developer_access(true);
     if (!runtime.camera().select(CameraMode::FreeDebug) || !runtime.camera().set_time_scale(2)) return 9;
     if (!runtime.advance({},.25,.5,.5,walls)) return 10;
+
+    // The camera time-scale setting must affect simulation time.
+    SurvivalRuntime normal_time,fast_time;
+    if (!normal_time.controls().select(ControlStyle::Modern) ||
+        !fast_time.controls().select(ControlStyle::Modern)) return 11;
+    fast_time.camera().set_developer_access(true);
+    if (!fast_time.camera().set_time_scale(2.0)) return 12;
+    if (!normal_time.advance({1,0,0,0,false,false,false,false},.1,.5,.5,{}) ||
+        !fast_time.advance({1,0,0,0,false,false,false,false},.1,.5,.5,{})) return 13;
+    if (!(fast_time.player().x > normal_time.player().x)) return 14;
+
+    const auto before_invalid=fast_time.player();
+    if (fast_time.advance({},.2,.5,.5,{})) return 15; // scaled dt would exceed provider limit
+    if (fast_time.advance({},std::numeric_limits<double>::quiet_NaN(),.5,.5,{})) return 16;
+    if (fast_time.player().x!=before_invalid.x ||
+        fast_time.player().y!=before_invalid.y ||
+        fast_time.player().heading!=before_invalid.heading) return 17;
     return 0;
 }

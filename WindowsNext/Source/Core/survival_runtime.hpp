@@ -30,9 +30,14 @@ public:
     CharacterPose& player() { return player_; }
     bool advance(const ControlInput& input,double seconds,double width,double height,
                  const std::vector<mtb::scene2d::Bounds>& solids) {
+        if (!std::isfinite(seconds) || seconds < 0.0 ||
+            !std::isfinite(camera_.time_scale()) || camera_.time_scale() <= 0.0) return false;
+        const double scaled_seconds = seconds * camera_.time_scale();
+        // MotionProviders currently guarantees a maximum integration step of 0.25 s.
+        if (!std::isfinite(scaled_seconds) || scaled_seconds > 0.25) return false;
         const double old_x=player_.x,old_y=player_.y;
         auto next=player_;
-        if(!motion_.advance(controls_,camera_,input,seconds,next,width,height,solids))return false;
+        if(!motion_.advance(controls_,camera_,input,scaled_seconds,next,width,height,solids))return false;
         const double distance=std::hypot(next.x-old_x,next.y-old_y);
         if(!std::isfinite(distance)||!std::isfinite(footstep_distance_+distance))return false;
         player_=next;
