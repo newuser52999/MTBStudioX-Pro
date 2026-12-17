@@ -922,6 +922,7 @@ if(BUILD_TESTING)
    stage_play
    stage_play_hazard
    stage_play_heal
+  stage_play_lift
    stage_play_pickup
    stage_play_recovery
    stage_start_point_blocked

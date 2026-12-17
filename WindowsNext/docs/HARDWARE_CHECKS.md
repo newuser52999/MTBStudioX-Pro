@@ -58,6 +58,9 @@ Open **Play test level** (or play a project stage).
 - [ ] Fall off and respawn far away on a stage slightly wider than the
   window: the view cuts rather than pans. Ride a lift at the top of a tall
   stage and look for a strip above it.
+- [ ] In the stage editor give a platform a path straight up at speed 200 and
+  stand on it: it carries you all the way up and down without shaking. Put
+  ground across its path: you stop underneath, the lift goes on, you drop off.
 - [ ] Press Esc: the window closes. Reopen it, tap Back on the controller
   (keeps playing), then hold Back for half a second (closes).
 

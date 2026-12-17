@@ -131,6 +131,7 @@ jobs:
           stage_physics_basic_test
           stage_play_hazard_test
           stage_play_heal_test
+          stage_play_lift_test
           stage_play_pickup_test
           stage_play_recovery_test
           stage_play_test

@@ -1123,6 +1123,23 @@ full suite still need verification after GitHub Actions billing is restored.
   Windows speech only about 6 seconds. It now waits up to 60 seconds, ends at
   once on a reported failure, and logs how long speech took.
 
+### Lifts going up in play mode (Claude, 2026-12-17)
+- [x] Fixed in `Source/Core/stage_physics_bridge.hpp`, two defects found by
+  riding lifts at different speeds in a test:
+  - A lift going up at 60 px a second or faster (40 still held) lost its rider, who fell
+    through it; the same when dropping onto one. From 20 px a second the
+    rider kept coming loose from it. Landing is now judged against how far the
+    platform itself went up in that step.
+  - A slow lift pushed its rider through a solid ceiling. The ceiling now holds
+    the rider and the lift, a one-way platform, goes on without them.
+  - New `stage_play_lift_test` (CMake and smoke list): eight speeds from 10 to
+    1000 px a second, landing, jumping off, ceilings, a tight fit under a
+    ceiling, and jumping up through a lift. The old code fails it.
+  - Run on Linux with ASan/UBSan, C++17 and C++20, and the
+    stage, platformer, survival, fighting and play suites that build there: all
+    pass. The six that need Windows headers run in CI.
+  - [ ] Windows PC: the lift line in `HARDWARE_CHECKS.md` section 2.
+
 ### Survival Horror stalker sight (Claude, 2026-12-17)
 - [x] Fixed in `Source/Core/survival_play.hpp`: the stalker noticed the player by
   distance alone, so it reacted through walls and the closed cellar door. It now
