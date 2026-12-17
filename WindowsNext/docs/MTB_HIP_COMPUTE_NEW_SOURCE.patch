@@ -1,0 +1,709 @@
+diff --git a/WindowsNext/Source/Core/mtb_hip_compute_provider.hpp b/WindowsNext/Source/Core/mtb_hip_compute_provider.hpp
+new file mode 100644
+index 0000000..47053b5
+--- /dev/null
++++ b/WindowsNext/Source/Core/mtb_hip_compute_provider.hpp
+@@ -0,0 +1,150 @@
++#pragma once
++
++#include <cstddef>
++#include <cstdint>
++#include <functional>
++#include <memory>
++#include <optional>
++#include <string>
++#include <utility>
++#include <variant>
++#include <vector>
++
++namespace mtb::hip {
++
++enum class ComputeBackend : std::uint8_t { None, HipDevice, CpuFallback, SimulatedDevice };
++enum class HipErrorCode : std::uint32_t {
++    None, InvalidArgument, InvalidState, SdkNotCompiled, NoCompatibleDevice,
++    HipApiError, AllocationFailed, TransferFailed, SynchronizeFailed,
++    ForeignBuffer, KernelMissing, CallbackFailed, ArithmeticOverflow
++};
++struct HipError {
++    HipErrorCode code{HipErrorCode::None};
++    int native_code{0};
++    std::string message{};
++};
++template <typename T> class Result {
++public:
++    static Result make_value(T v) {
++        Result r; r.storage_.template emplace<T>(std::move(v)); return r;
++    }
++    static Result make_error(HipError e) { Result r; r.error_=std::move(e); return r; }
++    [[nodiscard]] bool has_value() const noexcept { return std::holds_alternative<T>(storage_); }
++    [[nodiscard]] explicit operator bool() const noexcept { return has_value(); }
++    [[nodiscard]] T& value() & { return std::get<T>(storage_); }
++    [[nodiscard]] const T& value() const& { return std::get<T>(storage_); }
++    [[nodiscard]] T&& value() && { return std::move(std::get<T>(storage_)); }
++    [[nodiscard]] const HipError& error() const noexcept { return error_; }
++private:
++    std::variant<std::monostate,T> storage_{};
++    HipError error_{};
++};
++template <> class Result<void> {
++public:
++    static Result make_value() { Result r; r.ok_=true; return r; }
++    static Result make_error(HipError e) { Result r; r.error_=std::move(e); return r; }
++    [[nodiscard]] bool has_value() const noexcept { return ok_; }
++    [[nodiscard]] explicit operator bool() const noexcept { return ok_; }
++    [[nodiscard]] const HipError& error() const noexcept { return error_; }
++private:
++    bool ok_{false};
++    HipError error_{};
++};
++
++struct HipDeviceInfo {
++    int device_index{-1};
++    std::string name{};
++    std::string gcn_arch_name{};
++    std::size_t total_global_mem_bytes{0};
++    bool is_gfx1150{false};
++};
++struct ComputeConfig {
++    int preferred_device_index{0};
++    bool require_gfx1150_match{false};
++    bool allow_cpu_fallback{true};
++    bool prefer_hip{true};
++};
++struct ComputeTelemetry {
++    bool initialized{false};
++    bool hip_sdk_compiled{false};
++    ComputeBackend active_backend{ComputeBackend::None}; // buffer allocation route
++    ComputeBackend last_execution_backend{ComputeBackend::None}; // successful kernel only
++    int active_device_index{-1};
++    std::string active_device_name{};
++    std::string active_arch_name{};
++    std::size_t allocated_bytes{0};
++    std::uint64_t uploads{0}, downloads{0};
++    std::uint64_t gpu_operations{0}, simulated_operations{0}, cpu_fallback_operations{0};
++    std::uint64_t device_failures{0}, release_failures{0};
++};
++
++using CpuComputeKernel=std::function<bool(const std::uint8_t*,std::size_t,std::uint8_t*,std::size_t)>;
++// Device pointers valid only within the call. Enqueue work only on supplied
++// stream, return zero on successful launch, nonzero on error. No host access
++// to device pointers, no retaining pointers or changing devices.
++using DeviceComputeKernel=std::function<int(const void*,std::size_t,void*,std::size_t,void*)>;
++
++// Test seam: all transfer/execute calls must be complete on return, including
++// failure paths. Injected adapters are always reported as SimulatedDevice.
++class DeviceTransport {
++public:
++    virtual ~DeviceTransport()=default;
++    virtual int allocate(std::size_t,void*&) noexcept=0;
++    virtual int release(void*) noexcept=0;
++    virtual int upload(void*,const void*,std::size_t) noexcept=0;
++    virtual int download(void*,const void*,std::size_t) noexcept=0;
++    virtual int execute(const DeviceComputeKernel&,const void*,std::size_t,void*,std::size_t) noexcept=0;
++};
++
++namespace detail { struct Session; }
++
++class HipBuffer {
++public:
++    HipBuffer() noexcept=default;
++    ~HipBuffer();
++    HipBuffer(const HipBuffer&)=delete;
++    HipBuffer& operator=(const HipBuffer&)=delete;
++    HipBuffer(HipBuffer&&) noexcept;
++    HipBuffer& operator=(HipBuffer&&) noexcept;
++    [[nodiscard]] std::size_t size_bytes() const noexcept { return bytes_; }
++    [[nodiscard]] bool uses_device_memory() const noexcept { return device_ptr_!=nullptr; }
++private:
++    friend class MtbHipComputeProvider;
++    void reset() noexcept;
++    std::shared_ptr<detail::Session> session_{};
++    std::size_t bytes_{0};
++    void* device_ptr_{nullptr};
++    std::vector<std::uint8_t> host_{};
++};
++
++// Serialized access only. Each buffer retains its original session, so
++// destruction after provider shutdown/reinitialization is safe.
++class MtbHipComputeProvider {
++public:
++    explicit MtbHipComputeProvider(CpuComputeKernel cpu={},DeviceComputeKernel device={});
++    ~MtbHipComputeProvider();
++    MtbHipComputeProvider(const MtbHipComputeProvider&)=delete;
++    MtbHipComputeProvider& operator=(const MtbHipComputeProvider&)=delete;
++    MtbHipComputeProvider(MtbHipComputeProvider&&) noexcept;
++    MtbHipComputeProvider& operator=(MtbHipComputeProvider&&) noexcept;
++    [[nodiscard]] static std::vector<HipDeviceInfo> detect_devices();
++    [[nodiscard]] Result<void> initialize(const ComputeConfig&);
++    [[nodiscard]] Result<void> initialize_simulated(const ComputeConfig&,std::shared_ptr<DeviceTransport>);
++    void shutdown() noexcept;
++    [[nodiscard]] Result<HipBuffer> allocate_buffer(std::size_t);
++    [[nodiscard]] Result<void> free_buffer(HipBuffer&);
++    // Blocking transfers: caller may immediately reuse the host buffer.
++    [[nodiscard]] Result<void> upload(HipBuffer&,const std::uint8_t*,std::size_t);
++    [[nodiscard]] Result<void> download(std::uint8_t*,const HipBuffer&,std::size_t);
++    // Stages output; failure never publishes a partial result to caller.
++    [[nodiscard]] Result<void> execute_or_fallback(const std::uint8_t*,std::size_t,std::uint8_t*,std::size_t);
++    [[nodiscard]] bool is_initialized() const noexcept { return static_cast<bool>(session_); }
++    [[nodiscard]] ComputeTelemetry telemetry() const;
++private:
++    [[nodiscard]] Result<void> start(const ComputeConfig&,ComputeBackend,std::shared_ptr<DeviceTransport>,const HipDeviceInfo&);
++    std::shared_ptr<detail::Session> session_{};
++    ComputeConfig config_{};
++    CpuComputeKernel cpu_{};
++    DeviceComputeKernel device_{};
++};
++} // namespace mtb::hip
+diff --git a/WindowsNext/Source/Core/mtb_hip_compute_provider.cpp b/WindowsNext/Source/Core/mtb_hip_compute_provider.cpp
+new file mode 100644
+index 0000000..1878b87
+--- /dev/null
++++ b/WindowsNext/Source/Core/mtb_hip_compute_provider.cpp
+@@ -0,0 +1,292 @@
++#include "mtb_hip_compute_provider.hpp"
++
++#include <algorithm>
++#include <cstring>
++#include <limits>
++#include <new>
++#include <stdexcept>
++
++#if defined(MTB_HAS_HIP_RUNTIME)
++#include <hip/hip_runtime_api.h>
++#endif
++
++namespace mtb::hip {
++namespace {
++template<class T> Result<T> fail(HipErrorCode code,const char* msg,int native=0) {
++    return Result<T>::make_error({code,native,msg});
++}
++constexpr bool sdk_compiled=
++#if defined(MTB_HAS_HIP_RUNTIME)
++    true;
++#else
++    false;
++#endif
++void inc(std::uint64_t& n) noexcept { if(n!=(std::numeric_limits<std::uint64_t>::max)()) ++n; }
++
++#if defined(MTB_HAS_HIP_RUNTIME)
++// All native operations use the creating device and restore the caller's
++// thread-local selection. Native errors retain HIP's integer status.
++class DeviceGuard {
++public:
++    explicit DeviceGuard(int wanted) noexcept {
++        error_=hipGetDevice(&previous_);
++        if(error_==hipSuccess && previous_!=wanted) {
++            error_=hipSetDevice(wanted);
++            restore_=(error_==hipSuccess);
++        }
++    }
++    ~DeviceGuard() { if(restore_) (void)hipSetDevice(previous_); }
++    [[nodiscard]] hipError_t error() const noexcept { return error_; }
++private:
++    int previous_{-1};
++    hipError_t error_{hipSuccess};
++    bool restore_{false};
++};
++class NativeTransport final : public DeviceTransport {
++public:
++    explicit NativeTransport(int device) noexcept:device_(device){}
++    int open() noexcept {
++        DeviceGuard g(device_);
++        if(g.error()!=hipSuccess) return static_cast<int>(g.error());
++        return static_cast<int>(hipStreamCreateWithFlags(&stream_,hipStreamNonBlocking));
++    }
++    ~NativeTransport() override {
++        if(stream_) {
++            DeviceGuard g(device_);
++            if(g.error()==hipSuccess) {
++                (void)hipStreamSynchronize(stream_);
++                (void)hipStreamDestroy(stream_);
++            }
++        }
++    }
++    int allocate(std::size_t bytes,void*& ptr) noexcept override {
++        DeviceGuard g(device_);
++        return static_cast<int>(g.error()==hipSuccess?hipMalloc(&ptr,bytes):g.error());
++    }
++    int release(void* ptr) noexcept override {
++        DeviceGuard g(device_);
++        return static_cast<int>(g.error()==hipSuccess?hipFree(ptr):g.error());
++    }
++    int upload(void* dst,const void* src,std::size_t n) noexcept override {
++        DeviceGuard g(device_);
++        return static_cast<int>(g.error()==hipSuccess?hipMemcpy(dst,src,n,hipMemcpyHostToDevice):g.error());
++    }
++    int download(void* dst,const void* src,std::size_t n) noexcept override {
++        DeviceGuard g(device_);
++        return static_cast<int>(g.error()==hipSuccess?hipMemcpy(dst,src,n,hipMemcpyDeviceToHost):g.error());
++    }
++    int execute(const DeviceComputeKernel& kernel,const void* in,std::size_t in_n,void* out,std::size_t out_n) noexcept override {
++        DeviceGuard g(device_);
++        if(g.error()!=hipSuccess) return static_cast<int>(g.error());
++        int launch=-1;
++        try { launch=kernel(in,in_n,out,out_n,static_cast<void*>(stream_)); } catch(...) {}
++        // Even a failed or throwing callback can have queued work.
++        const auto synced=hipStreamSynchronize(stream_);
++        return synced==hipSuccess?launch:static_cast<int>(synced);
++    }
++private:
++    int device_;
++    hipStream_t stream_{nullptr};
++};
++#endif
++}
++
++namespace detail {
++struct Session {
++    ComputeTelemetry t{};
++    std::shared_ptr<DeviceTransport> device{};
++};
++}
++HipBuffer::~HipBuffer() { reset(); }
++HipBuffer::HipBuffer(HipBuffer&& other) noexcept
++    :session_(std::move(other.session_)),bytes_(std::exchange(other.bytes_,0)),
++     device_ptr_(std::exchange(other.device_ptr_,nullptr)),host_(std::move(other.host_)) {}
++HipBuffer& HipBuffer::operator=(HipBuffer&& other) noexcept {
++    if(this!=&other) {
++        reset(); session_=std::move(other.session_); bytes_=std::exchange(other.bytes_,0);
++        device_ptr_=std::exchange(other.device_ptr_,nullptr); host_=std::move(other.host_);
++    }
++    return *this;
++}
++void HipBuffer::reset() noexcept {
++    if(session_) {
++        if(device_ptr_ && session_->device->release(device_ptr_)!=0) {
++            // Fail closed: do not claim bytes were released. Cannot safely
++            // retry an ambiguous free error; report potential leaked bytes.
++            inc(session_->t.release_failures);
++        } else {
++            session_->t.allocated_bytes-=bytes_;
++        }
++    }
++    device_ptr_=nullptr; bytes_=0; std::vector<std::uint8_t>{}.swap(host_); session_.reset();
++}
++
++MtbHipComputeProvider::MtbHipComputeProvider(CpuComputeKernel cpu,DeviceComputeKernel device)
++    :cpu_(std::move(cpu)),device_(std::move(device)) {}
++MtbHipComputeProvider::~MtbHipComputeProvider()=default;
++MtbHipComputeProvider::MtbHipComputeProvider(MtbHipComputeProvider&&) noexcept=default;
++MtbHipComputeProvider& MtbHipComputeProvider::operator=(MtbHipComputeProvider&&) noexcept=default;
++
++std::vector<HipDeviceInfo> MtbHipComputeProvider::detect_devices() {
++    std::vector<HipDeviceInfo> result;
++#if defined(MTB_HAS_HIP_RUNTIME)
++    int count=0;
++    if(hipGetDeviceCount(&count)!=hipSuccess) return result;
++    for(int i=0;i<count;++i) {
++        hipDeviceProp_t p{};
++        if(hipGetDeviceProperties(&p,i)!=hipSuccess) continue;
++        HipDeviceInfo d{i,p.name,p.gcnArchName,p.totalGlobalMem,false};
++        d.is_gfx1150=d.gcn_arch_name.substr(0,d.gcn_arch_name.find(':'))=="gfx1150";
++        result.push_back(std::move(d));
++    }
++#endif
++    return result;
++}
++Result<void> MtbHipComputeProvider::start(const ComputeConfig& cfg,ComputeBackend path,
++                                       std::shared_ptr<DeviceTransport> transport,const HipDeviceInfo& info) {
++    auto s=std::make_shared<detail::Session>();
++    s->device=std::move(transport);
++    s->t.initialized=true; s->t.hip_sdk_compiled=sdk_compiled; s->t.active_backend=path;
++    s->t.active_device_index=info.device_index; s->t.active_device_name=info.name;
++    s->t.active_arch_name=info.gcn_arch_name;
++    config_=cfg; session_=std::move(s);
++    return Result<void>::make_value();
++}
++Result<void> MtbHipComputeProvider::initialize(const ComputeConfig& cfg) {
++    if(cfg.preferred_device_index<0) return fail<void>(HipErrorCode::InvalidArgument,"Invalid device index.");
++    if(session_) return fail<void>(HipErrorCode::InvalidState,"Shutdown before initialization.");
++#if defined(MTB_HAS_HIP_RUNTIME)
++    if(cfg.prefer_hip) {
++        auto devices=detect_devices();
++        std::stable_sort(devices.begin(),devices.end(),[&cfg](const auto& a,const auto& b){
++            return (a.device_index==cfg.preferred_device_index)>(b.device_index==cfg.preferred_device_index);
++        });
++        for(const auto& d:devices) {
++            if(cfg.require_gfx1150_match && !d.is_gfx1150) continue;
++            auto native=std::make_shared<NativeTransport>(d.device_index);
++            if(native->open()==0) return start(cfg,ComputeBackend::HipDevice,std::move(native),d);
++        }
++    }
++#endif
++    if(!cfg.allow_cpu_fallback)
++        return fail<void>(sdk_compiled?HipErrorCode::NoCompatibleDevice:HipErrorCode::SdkNotCompiled,"No permitted device route.");
++    return start(cfg,ComputeBackend::CpuFallback,{},HipDeviceInfo{-1,"CPU","",0,false});
++}
++Result<void> MtbHipComputeProvider::initialize_simulated(const ComputeConfig& cfg,std::shared_ptr<DeviceTransport> d) {
++    if(session_) return fail<void>(HipErrorCode::InvalidState,"Shutdown before initialization.");
++    if(!d || cfg.preferred_device_index<0) return fail<void>(HipErrorCode::InvalidArgument,"Invalid simulated route.");
++    return start(cfg,ComputeBackend::SimulatedDevice,std::move(d),HipDeviceInfo{-1,"Simulated adapter","",0,false});
++}
++void MtbHipComputeProvider::shutdown() noexcept { session_.reset(); }
++ComputeTelemetry MtbHipComputeProvider::telemetry() const {
++    if(session_) return session_->t;
++    ComputeTelemetry t{}; t.hip_sdk_compiled=sdk_compiled; return t;
++}
++Result<HipBuffer> MtbHipComputeProvider::allocate_buffer(std::size_t n) {
++    if(!session_) return fail<HipBuffer>(HipErrorCode::InvalidState,"Provider not initialized.");
++    if(!n) return fail<HipBuffer>(HipErrorCode::InvalidArgument,"Empty buffer.");
++    if(n>(std::numeric_limits<std::size_t>::max)()-session_->t.allocated_bytes)
++        return fail<HipBuffer>(HipErrorCode::ArithmeticOverflow,"Allocation counter overflow.");
++    HipBuffer b;
++    if(session_->device) {
++        const int e=session_->device->allocate(n,b.device_ptr_);
++        if(e || !b.device_ptr_) {
++            if(b.device_ptr_ && session_->device->release(b.device_ptr_)!=0) inc(session_->t.release_failures);
++            b.device_ptr_=nullptr;
++            inc(session_->t.device_failures);
++            // Do not rewrite route while previously allocated device buffers exist.
++            return fail<HipBuffer>(HipErrorCode::AllocationFailed,"Device allocation failed.",e);
++        }
++    } else {
++        try { b.host_.resize(n); }
++        catch(const std::bad_alloc&) { return fail<HipBuffer>(HipErrorCode::AllocationFailed,"Host allocation failed."); }
++        catch(const std::length_error&) { return fail<HipBuffer>(HipErrorCode::AllocationFailed,"Host allocation too large."); }
++    }
++    b.session_=session_; b.bytes_=n; session_->t.allocated_bytes+=n;
++    return Result<HipBuffer>::make_value(std::move(b));
++}
++Result<void> MtbHipComputeProvider::free_buffer(HipBuffer& b) {
++    if(!session_) return fail<void>(HipErrorCode::InvalidState,"Provider not initialized.");
++    if(b.session_!=session_) return fail<void>(HipErrorCode::ForeignBuffer,"Buffer belongs to another session.");
++    const auto before=session_->t.release_failures;
++    b.reset();
++    if(before!=session_->t.release_failures) return fail<void>(HipErrorCode::HipApiError,"Device release failed; bytes remain charged.");
++    return Result<void>::make_value();
++}
++Result<void> MtbHipComputeProvider::upload(HipBuffer& b,const std::uint8_t* data,std::size_t n) {
++    if(!session_) return fail<void>(HipErrorCode::InvalidState,"Provider not initialized.");
++    if(b.session_!=session_) return fail<void>(HipErrorCode::ForeignBuffer,"Buffer belongs to another session.");
++    if(!data || !n || n>b.bytes_) return fail<void>(HipErrorCode::InvalidArgument,"Invalid upload.");
++    if(b.device_ptr_) {
++        const int e=session_->device->upload(b.device_ptr_,data,n);
++        if(e) { inc(session_->t.device_failures); return fail<void>(HipErrorCode::TransferFailed,"Upload failed.",e); }
++    } else std::memmove(b.host_.data(),data,n);
++    inc(session_->t.uploads); return Result<void>::make_value();
++}
++Result<void> MtbHipComputeProvider::download(std::uint8_t* data,const HipBuffer& b,std::size_t n) {
++    if(!session_) return fail<void>(HipErrorCode::InvalidState,"Provider not initialized.");
++    if(b.session_!=session_) return fail<void>(HipErrorCode::ForeignBuffer,"Buffer belongs to another session.");
++    if(!data || !n || n>b.bytes_) return fail<void>(HipErrorCode::InvalidArgument,"Invalid download.");
++    if(b.device_ptr_) {
++        const int e=session_->device->download(data,b.device_ptr_,n);
++        if(e) { inc(session_->t.device_failures); return fail<void>(HipErrorCode::TransferFailed,"Download failed.",e); }
++    } else std::memmove(data,b.host_.data(),n);
++    inc(session_->t.downloads); return Result<void>::make_value();
++}
++Result<void> MtbHipComputeProvider::execute_or_fallback(const std::uint8_t* input,std::size_t in_n,
++                                                      std::uint8_t* output,std::size_t out_n) {
++    if(!session_) return fail<void>(HipErrorCode::InvalidState,"Provider not initialized.");
++    session_->t.last_execution_backend=ComputeBackend::None;
++    if(!input || !output || !in_n || !out_n) return fail<void>(HipErrorCode::InvalidArgument,"Invalid I/O.");
++    try {
++        std::vector<std::uint8_t> staged(out_n);
++        if(session_->device && device_) {
++            const auto run_device=[&]() -> Result<void> {
++                auto in=allocate_buffer(in_n);
++                if(!in) return Result<void>::make_error(in.error());
++                auto out=allocate_buffer(out_n);
++                if(!out) return Result<void>::make_error(out.error());
++                auto copied=upload(in.value(),input,in_n);
++                if(!copied) return copied;
++                // Zero output before launch to avoid exposing uninitialized memory.
++                copied=upload(out.value(),staged.data(),out_n);
++                if(!copied) return copied;
++                const int e=session_->device->execute(device_,in.value().device_ptr_,in_n,out.value().device_ptr_,out_n);
++                if(e) {
++                    inc(session_->t.device_failures);
++                    return fail<void>(HipErrorCode::HipApiError,"Device kernel failed.",e);
++                }
++                return download(staged.data(),out.value(),out_n);
++            };
++            const auto before_release_failures=session_->t.release_failures;
++            const auto ran=run_device();
++            if(ran && before_release_failures==session_->t.release_failures) {
++                std::memmove(output,staged.data(),out_n);
++                session_->t.last_execution_backend=session_->t.active_backend;
++                if(session_->t.active_backend==ComputeBackend::HipDevice) inc(session_->t.gpu_operations);
++                else inc(session_->t.simulated_operations);
++                return Result<void>::make_value();
++            }
++            if(!config_.allow_cpu_fallback) {
++                if(!ran) return ran;
++                return fail<void>(HipErrorCode::HipApiError,"Device resource release failed.");
++            }
++        }
++        if(!config_.allow_cpu_fallback || !cpu_)
++            return fail<void>(HipErrorCode::KernelMissing,"No permitted CPU kernel or successful device kernel.");
++        std::fill(staged.begin(),staged.end(),std::uint8_t{0});
++        if(!cpu_(input,in_n,staged.data(),out_n))
++            return fail<void>(HipErrorCode::CallbackFailed,"CPU kernel returned false.");
++        std::memmove(output,staged.data(),out_n);
++        session_->t.last_execution_backend=ComputeBackend::CpuFallback;
++        inc(session_->t.cpu_fallback_operations);
++        return Result<void>::make_value();
++    } catch(const std::bad_alloc&) {
++        return fail<void>(HipErrorCode::AllocationFailed,"Staging allocation failed.");
++    } catch(const std::length_error&) {
++        return fail<void>(HipErrorCode::AllocationFailed,"Staging size too large.");
++    } catch(...) {
++        return fail<void>(HipErrorCode::CallbackFailed,"Compute callback threw.");
++    }
++}
++} // namespace mtb::hip
+diff --git a/WindowsNext/Tests/mtb_hip_compute_provider_test.cpp b/WindowsNext/Tests/mtb_hip_compute_provider_test.cpp
+new file mode 100644
+index 0000000..702bda9
+--- /dev/null
++++ b/WindowsNext/Tests/mtb_hip_compute_provider_test.cpp
+@@ -0,0 +1,201 @@
++#include "../Source/Core/mtb_hip_compute_provider.hpp"
++#include <array>
++#include <cstdlib>
++#include <cstring>
++#include <iostream>
++#include <limits>
++#include <new>
++#include <stdexcept>
++#include <type_traits>
++
++using namespace mtb::hip;
++namespace {
++unsigned checks=0;
++void require(bool cond,const char* expression,int line) {
++    ++checks;
++    if(!cond) { std::cerr<<"FAIL line "<<line<<": "<<expression<<'\n'; std::exit(1); }
++}
++#define CHECK(x) require(static_cast<bool>(x),#x,__LINE__)
++template<class T> bool err(const Result<T>& r,HipErrorCode e) { return !r && r.error().code==e; }
++bool xor_bytes(const std::uint8_t* in,std::size_t n,std::uint8_t* out,std::size_t m) {
++    if(n!=m) return false;
++    for(std::size_t i=0;i<n;++i) out[i]=static_cast<std::uint8_t>(in[i]^0xffu);
++    return true;
++}
++struct Mock final:DeviceTransport {
++    unsigned allocations=0,releases=0,launches=0;
++    bool fail_alloc=false,fail_upload=false,fail_download=false,fail_execute=false,fail_release=false;
++    int allocate(std::size_t n,void*& p) noexcept override {
++        if(fail_alloc) return 10;
++        p=new(std::nothrow) std::uint8_t[n];
++        if(!p) return 11;
++        ++allocations; return 0;
++    }
++    int release(void* p) noexcept override {
++        delete[] static_cast<std::uint8_t*>(p); ++releases; return fail_release?12:0;
++    }
++    int upload(void* d,const void* s,std::size_t n) noexcept override {
++        if(fail_upload) return 13;
++        std::memcpy(d,s,n); return 0;
++    }
++    int download(void* d,const void* s,std::size_t n) noexcept override {
++        if(fail_download) { std::memset(d,0xee,n); return 14; }
++        std::memcpy(d,s,n); return 0;
++    }
++    int execute(const DeviceComputeKernel& k,const void* in,std::size_t n,void* out,std::size_t m) noexcept override {
++        ++launches;
++        if(fail_execute) { std::memset(out,0xdd,m); return 15; }
++        try { return k(in,n,out,m,nullptr); } catch(...) { return 16; }
++    }
++};
++DeviceComputeKernel mock_kernel() {
++    return [](const void* src,std::size_t n,void* dst,std::size_t m,void*) {
++        return xor_bytes(static_cast<const std::uint8_t*>(src),n,static_cast<std::uint8_t*>(dst),m)?0:1;
++    };
++}
++ComputeConfig cpu_config() { ComputeConfig c{}; c.prefer_hip=false; return c; }
++ComputeConfig strict_config() { ComputeConfig c{}; c.allow_cpu_fallback=false; return c; }
++void cpu_and_lifecycle() {
++    static_assert(!std::is_copy_constructible_v<HipBuffer>);
++    static_assert(!std::is_copy_constructible_v<MtbHipComputeProvider>);
++    MtbHipComputeProvider p(xor_bytes);
++    CHECK(err(p.allocate_buffer(4),HipErrorCode::InvalidState));
++    CHECK(!p.telemetry().initialized);
++    CHECK(p.initialize(cpu_config()));
++    CHECK(p.telemetry().active_backend==ComputeBackend::CpuFallback);
++    CHECK(p.telemetry().last_execution_backend==ComputeBackend::None);
++    CHECK(err(p.initialize({}),HipErrorCode::InvalidState));
++    CHECK(err(p.allocate_buffer(0),HipErrorCode::InvalidArgument));
++    std::array<std::uint8_t,4> src{1,2,3,4},dst{};
++    {
++        auto r=p.allocate_buffer(4);
++        CHECK(r);
++        HipBuffer b=std::move(r.value());
++        CHECK(!b.uses_device_memory() && b.size_bytes()==4);
++        CHECK(r.value().size_bytes()==0 && p.telemetry().allocated_bytes==4);
++        CHECK(err(p.upload(b,nullptr,4),HipErrorCode::InvalidArgument));
++        CHECK(err(p.upload(b,src.data(),5),HipErrorCode::InvalidArgument));
++        CHECK(p.upload(b,src.data(),4));
++        CHECK(p.download(dst.data(),b,4) && dst==src);
++        auto r2=p.allocate_buffer(9);
++        CHECK(r2 && p.telemetry().allocated_bytes==13);
++        b=std::move(r2.value());
++        CHECK(b.size_bytes()==9 && p.telemetry().allocated_bytes==9);
++        CHECK(err(p.allocate_buffer((std::numeric_limits<std::size_t>::max)()),HipErrorCode::ArithmeticOverflow));
++    }
++    CHECK(p.telemetry().allocated_bytes==0);
++    CHECK(p.execute_or_fallback(src.data(),4,dst.data(),4));
++    CHECK(dst[0]==254 && dst[3]==251 && p.telemetry().cpu_fallback_operations==1);
++    CHECK(p.telemetry().last_execution_backend==ComputeBackend::CpuFallback && p.telemetry().gpu_operations==0);
++    CHECK(p.execute_or_fallback(src.data(),4,src.data(),4) && src[0]==254);
++    CHECK(err(p.execute_or_fallback(src.data(),0,dst.data(),4),HipErrorCode::InvalidArgument));
++    CHECK(p.telemetry().last_execution_backend==ComputeBackend::None);
++    MtbHipComputeProvider missing;
++    CHECK(missing.initialize(cpu_config()));
++    CHECK(err(missing.execute_or_fallback(src.data(),4,dst.data(),4),HipErrorCode::KernelMissing));
++#if !defined(MTB_HAS_HIP_RUNTIME)
++    MtbHipComputeProvider strict;
++    CHECK(err(strict.initialize(strict_config()),HipErrorCode::SdkNotCompiled));
++#endif
++}
++void ownership() {
++    auto mock=std::make_shared<Mock>();
++    HipBuffer survivor;
++    {
++        MtbHipComputeProvider p;
++        CHECK(p.initialize_simulated({},mock));
++        auto r=p.allocate_buffer(8);
++        CHECK(r && r.value().uses_device_memory());
++        survivor=std::move(r.value());
++        MtbHipComputeProvider moved(std::move(p));
++        CHECK(!p.is_initialized() && moved.is_initialized());
++        MtbHipComputeProvider other;
++        CHECK(other.initialize_simulated({},mock));
++        std::array<std::uint8_t,8> data{};
++        CHECK(err(other.upload(survivor,data.data(),8),HipErrorCode::ForeignBuffer));
++        CHECK(err(other.free_buffer(survivor),HipErrorCode::ForeignBuffer));
++        CHECK(moved.upload(survivor,data.data(),8));
++        moved.shutdown();
++        CHECK(mock->releases==0);
++        CHECK(moved.initialize_simulated({},mock));
++        CHECK(err(moved.download(data.data(),survivor,8),HipErrorCode::ForeignBuffer));
++    }
++    CHECK(mock->releases==0);
++    survivor=HipBuffer{};
++    CHECK(mock->releases==1 && mock->allocations==1);
++}
++void simulated_execution() {
++    auto mock=std::make_shared<Mock>();
++    MtbHipComputeProvider p(xor_bytes,mock_kernel());
++    CHECK(p.initialize_simulated({},mock));
++    CHECK(p.telemetry().active_backend==ComputeBackend::SimulatedDevice);
++    std::array<std::uint8_t,4> src{1,2,3,4},dst{};
++    CHECK(p.execute_or_fallback(src.data(),4,dst.data(),4));
++    CHECK(dst[0]==254 && dst[3]==251 && mock->launches==1);
++    CHECK(p.telemetry().simulated_operations==1 && p.telemetry().gpu_operations==0);
++    CHECK(p.telemetry().last_execution_backend==ComputeBackend::SimulatedDevice);
++    CHECK(p.telemetry().allocated_bytes==0 && mock->allocations==mock->releases);
++    auto buffer=p.allocate_buffer(8);
++    CHECK(buffer);
++    mock->fail_alloc=true;
++    CHECK(err(p.allocate_buffer(4),HipErrorCode::AllocationFailed));
++    CHECK(p.telemetry().active_backend==ComputeBackend::SimulatedDevice);
++    CHECK(p.upload(buffer.value(),src.data(),4));
++    CHECK(p.download(dst.data(),buffer.value(),4) && dst==src);
++    CHECK(p.execute_or_fallback(src.data(),4,dst.data(),4));
++    CHECK(p.telemetry().last_execution_backend==ComputeBackend::CpuFallback && dst[0]==254);
++    CHECK(p.telemetry().allocated_bytes==8);
++    mock->fail_alloc=false;
++    mock->fail_upload=true;
++    CHECK(p.execute_or_fallback(src.data(),4,dst.data(),4));
++    CHECK(p.telemetry().cpu_fallback_operations==2);
++    mock->fail_upload=false;
++    mock->fail_execute=true;
++    CHECK(p.execute_or_fallback(src.data(),4,dst.data(),4) && dst[0]==254);
++    mock->fail_execute=false;
++    mock->fail_download=true;
++    CHECK(p.execute_or_fallback(src.data(),4,dst.data(),4) && dst[0]==254);
++    CHECK(p.telemetry().cpu_fallback_operations==4 && p.telemetry().simulated_operations==1);
++    CHECK(p.telemetry().device_failures>=5);
++    mock->fail_download=false;
++    CHECK(p.free_buffer(buffer.value()));
++    CHECK(p.telemetry().allocated_bytes==0 && mock->allocations==mock->releases);
++    auto r=p.allocate_buffer(4);
++    CHECK(r);
++    mock->fail_release=true;
++    CHECK(err(p.free_buffer(r.value()),HipErrorCode::HipApiError));
++    CHECK(p.telemetry().release_failures==1 && p.telemetry().allocated_bytes==4 && r.value().size_bytes()==0);
++}
++void no_fake_success() {
++    auto mock=std::make_shared<Mock>();
++    MtbHipComputeProvider strict(xor_bytes,mock_kernel());
++    CHECK(strict.initialize_simulated(strict_config(),mock));
++    std::array<std::uint8_t,4> src{1,2,3,4},dst{9,9,9,9};
++    const auto original=dst;
++    mock->fail_download=true;
++    const auto failure=strict.execute_or_fallback(src.data(),4,dst.data(),4);
++    CHECK(err(failure,HipErrorCode::TransferFailed) && failure.error().native_code==14);
++    CHECK(dst==original && strict.telemetry().last_execution_backend==ComputeBackend::None);
++    CHECK(strict.telemetry().simulated_operations==0 && strict.telemetry().cpu_fallback_operations==0);
++    MtbHipComputeProvider no_device(xor_bytes);
++    CHECK(no_device.initialize_simulated(strict_config(),mock));
++    CHECK(err(no_device.execute_or_fallback(src.data(),4,dst.data(),4),HipErrorCode::KernelMissing));
++    CHECK(dst==original);
++    MtbHipComputeProvider failing([](const std::uint8_t*,std::size_t,std::uint8_t* out,std::size_t){
++        out[0]=1; return false;
++    });
++    CHECK(failing.initialize(cpu_config()));
++    CHECK(err(failing.execute_or_fallback(src.data(),4,dst.data(),4),HipErrorCode::CallbackFailed));
++    CHECK(dst==original);
++    MtbHipComputeProvider throwing([](const std::uint8_t*,std::size_t,std::uint8_t*,std::size_t)->bool{
++        throw std::runtime_error("failure");
++    });
++    CHECK(throwing.initialize(cpu_config()));
++    CHECK(err(throwing.execute_or_fallback(src.data(),4,dst.data(),4),HipErrorCode::CallbackFailed));
++    CHECK(dst==original);
++}
++}
++int main() {
++    cpu_and_lifecycle(); ownership(); simulated_execution(); no_fake_success();
++    std::cout<<"PASS: "<<checks<<" HIP provider checks (CPU / simulated device)\n";
++}
+diff --git a/WindowsNext/Tests/mtb_hip_native_smoke.hip b/WindowsNext/Tests/mtb_hip_native_smoke.hip
+new file mode 100644
+index 0000000..97636b1
+--- /dev/null
++++ b/WindowsNext/Tests/mtb_hip_native_smoke.hip
+@@ -0,0 +1,42 @@
++// Optional HIP compiler target. Does not pass on CPU or simulated fallback.
++#include "../Source/Core/mtb_hip_compute_provider.hpp"
++#include <hip/hip_runtime.h>
++#include <cstdint>
++#include <iostream>
++#include <vector>
++
++namespace {
++__global__ void invert_bytes(const std::uint8_t* in,std::uint8_t* out,std::size_t n) {
++    const auto i=static_cast<std::size_t>(blockIdx.x)*blockDim.x+threadIdx.x;
++    if(i<n) out[i]=static_cast<std::uint8_t>(in[i]^0xffu);
++}
++}
++int main() {
++    constexpr std::size_t n=1024;
++    mtb::hip::MtbHipComputeProvider provider({},[](const void* in,std::size_t in_n,
++        void* out,std::size_t out_n,void* stream) {
++        if(in_n!=n || out_n!=n) return -1;
++        hipLaunchKernelGGL(invert_bytes,dim3(4),dim3(256),0,
++            static_cast<hipStream_t>(stream),static_cast<const std::uint8_t*>(in),
++            static_cast<std::uint8_t*>(out),in_n);
++        return static_cast<int>(hipGetLastError());
++    });
++    mtb::hip::ComputeConfig config{};
++    config.allow_cpu_fallback=false;
++    config.require_gfx1150_match=true;
++    const auto init=provider.initialize(config);
++    if(!init) { std::cerr<<"HIP initialization failed: "<<init.error().message<<'\n'; return 1; }
++    std::vector<std::uint8_t> in(n),out(n);
++    for(std::size_t i=0;i<n;++i) in[i]=static_cast<std::uint8_t>(i%256u);
++    const auto r=provider.execute_or_fallback(in.data(),in.size(),out.data(),out.size());
++    if(!r) { std::cerr<<"HIP execution failed: "<<r.error().message<<'\n'; return 2; }
++    for(std::size_t i=0;i<n;++i)
++        if(out[i]!=static_cast<std::uint8_t>(in[i]^0xffu)) return 3;
++    const auto t=provider.telemetry();
++    if(!t.hip_sdk_compiled || t.last_execution_backend!=mtb::hip::ComputeBackend::HipDevice ||
++       t.gpu_operations!=1 || t.cpu_fallback_operations!=0 || t.simulated_operations!=0 ||
++       t.allocated_bytes!=0 || t.release_failures!=0) return 4;
++    std::cout<<"PASS: native HIP gfx1150 byte kernel on "<<t.active_device_name
++             <<" ("<<t.active_arch_name<<")\n";
++    return 0;
++}
