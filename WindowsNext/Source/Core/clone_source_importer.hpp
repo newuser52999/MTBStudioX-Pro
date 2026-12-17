@@ -131,10 +131,10 @@ public:
             const auto key = comparison_key(candidate.relative_path);
             const auto next = ordered_paths.lower_bound(key + "/");
             bool conflict = next != ordered_paths.end() &&
-                            next->starts_with(key + "/");
+                            next->compare(0, key.size() + 1U, key + "/") == 0;
             for (auto pos = key.find('/'); pos != std::string::npos;
                  pos = key.find('/', pos + 1U)) {
-                if (seen.contains(key.substr(0, pos))) {
+                if (seen.find(key.substr(0, pos)) != seen.end()) {
                     conflict = true;
                     break;
                 }
@@ -268,7 +268,7 @@ private:
         return name == "CON" || name == "PRN" || name == "AUX" ||
                name == "NUL" || name == "CONIN$" || name == "CONOUT$" ||
                (name.size() == 4U &&
-                (name.starts_with("COM") || name.starts_with("LPT")) &&
+                (name.compare(0, 3U, "COM") == 0 || name.compare(0, 3U, "LPT") == 0) &&
                 name[3] >= '0' && name[3] <= '9');
     }
 
