@@ -1,0 +1,14 @@
+# FPS Engine: shared campaign progression (2026-12-16)
+Independent Core module based on ac29402fc8f2a5c092c55ddd17db0beb33529528 (codex/windows-integrated); exact path absent on integrated and Claude refs. Owner-approved solo/local and online split-screen co-op direction.
+
+## Delivered
+Bounded (64) mission objectives with stable nonzero IDs/revision, required/optional objectives, optional ordered required prerequisites, saturated progress, completion derived from required objectives, host-assigned monotonic event sequence, replay and gap detection, explicit checkpoint snapshots and validated restore into same mission definition (including fresh configured instance). Rejects duplicate specs, invalid IDs/counts, no required objectives, out-of-order/invalid events, incompatible or inconsistent checkpoints; prior state preserved on failures. Optional objectives remain possible after required completion until the host ends the mission.
+
+One authoritative instance shared across gameplay participants, not per player. Host validates sources and permissions, deduplicates events before assigning the next sequence, consumes sequence only on accepted events and coordinates actor, world, media and inventory state separately. Checkpoints are in-memory trusted structures, not a durable file/network format; cross-session authentication and transport epoch management external. Rolling back to an earlier sequence requires a new transport epoch to reject old packets. No local multiplayer viewport, online transport, reconnect protocol or playable mission content included.
+
+## Local verification
+GCC 14.2.0 Linux C++17/C++20 strict -O2 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror compiled and ran exit 0. C++20 ASan/UBSan -g -O1 -fsanitize=address,undefined -fno-omit-frame-pointer with same warnings exit 0 (ASAN_OPTIONS=detect_leaks=0, leaks not checked). 10,000 mixed objective events and checkpoint restore comparisons plus required/optional ordering, sequence replay/gap, capped counts, rollback, fresh instance restore, invalid schema and config atomicity cases.
+Reproduce: g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror WindowsNext/Tests/fps_campaign_progress_test.cpp -o /tmp/mtb_fps_campaign_test && /tmp/mtb_fps_campaign_test
+
+## Claude handoff
+Register focused test in CMake; connect Blueprint objective events, mission/level editor, authoritative host, per-player identities and checkpoints (including reconnect), world-state restoration, serialized versions, multiplayer transport/epochs, shared audio/movie cues and split-screen HUD. Verify native Windows and target platform deployment. Existing source, AppShell, Editor, CMake, CI, packaging, registry and main untouched. This is a shared campaign Core foundation, not evidence of working online or split-screen gameplay.
