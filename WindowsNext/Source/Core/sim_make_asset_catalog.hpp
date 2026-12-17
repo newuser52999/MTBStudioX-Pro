@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cmath>
 #include <string>
+#include <utility>
 #include <vector>
 #include <unordered_set>
 #include <utility>
@@ -70,7 +71,11 @@ public:
  }
  bool add(const AssetRecord& item) {
   if(!valid(item)||find(item.id)||records_.size()>=100000)return false;
-  records_.push_back(item);return true;
+  // Restore legacy persisted records without reviving an invalid digest.
+  AssetRecord candidate=item;
+  if(candidate.state==AssetState::Failed)candidate.content_hash.clear();
+  records_.push_back(std::move(candidate));
+  return true;
  }
  // Atomically register a metadata batch on the owning project thread.
  // Duplicate paths/hashes are permitted, as with add(); IDs must be unique.
@@ -101,8 +106,16 @@ public:
   return false;
  }
  bool set_import_result(std::uint64_t id,AssetState state,const std::string& content_hash) {
-  if(static_cast<unsigned>(state)>static_cast<unsigned>(AssetState::Failed)||content_hash.size()>128)return false;
-  for(auto& item:records_)if(item.id==id){item.state=state;if(!content_hash.empty())item.content_hash=content_hash;return true;}
+  if(static_cast<unsigned>(state)>static_cast<unsigned>(AssetState::Failed)||
+     content_hash.size()>128)return false;
+  // A failed decode invalidates any previously stored digest. Do not leave a
+  // stale successful-import hash attached to an asset now marked Failed.
+  for(auto& item:records_)if(item.id==id){
+   item.state=state;
+   if(state==AssetState::Failed)item.content_hash.clear();
+   else if(!content_hash.empty())item.content_hash=content_hash;
+   return true;
+  }
   return false;
  }
  bool remove(std::uint64_t id) {
