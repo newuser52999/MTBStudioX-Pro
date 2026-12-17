@@ -1123,6 +1123,29 @@ full suite still need verification after GitHub Actions billing is restored.
   Windows speech only about 6 seconds. It now waits up to 60 seconds, ends at
   once on a reported failure, and logs how long speech took.
 
+### Start points and respawning in play mode (Claude, 2026-12-17)
+- [x] Fixed in `Source/Core/stage_play.hpp`, three faults that left the player
+  dying over and over, or the stage unplayable:
+  - A start point with its feet inside a one-way platform passed the editor's
+    check, then dropped the player through it on every respawn. The same
+    happened half a pixel into solid ground, which the editors refuse but a
+    generated stage or project file can hold. The player now stands on top.
+  - Lifts stayed where they were after a death, so a start point on a lift came
+    back over empty air. Lifts now return to their place in the stage during the
+    fade (`reset_platform` in `stage_objects.hpp`). This also brings back a lift
+    that only goes one way; the editor does not make those, a file can.
+  - With no start point, as in every stage built in the Qt editor (it has no
+    control for adding one yet; Claude's next item), play began on top of the
+    ceiling, in spikes, or was refused when the ground was on the right or at
+    y 0 and above. It now begins on the lowest surface with room for the player,
+    at the left first, and uses a lift only when nothing else will do. Stages
+    wholly above y 0 or left of x 0 load too.
+  - New `stage_play_start_test` (CMake and smoke list); the old code fails it in
+    all three parts. Run on Linux with ASan/UBSan, C++17 and C++20, with the 66
+    other stage, platformer, survival, fighting and play tests that build there:
+    all pass. Three that need Windows headers run in CI.
+  - [ ] Windows PC: the lift and Qt play test lines in `HARDWARE_CHECKS.md` section 2.
+
 ### Lifts going up in play mode (Claude, 2026-12-17)
 - [x] Fixed in `Source/Core/stage_physics_bridge.hpp`, two defects found by
   riding lifts at different speeds in a test:

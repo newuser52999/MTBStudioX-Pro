@@ -135,6 +135,7 @@ jobs:
           stage_play_lift_test
           stage_play_pickup_test
           stage_play_recovery_test
+          stage_play_start_test
           stage_play_test
           stage_start_point_blocked_test
           stage_zip_test

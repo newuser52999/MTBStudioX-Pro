@@ -86,6 +86,12 @@ public:
  if(!std::isfinite(sx)||!std::isfinite(sy)||!std::isfinite(ex)||!std::isfinite(ey)||!std::isfinite(speed)||speed<=0||speed>10000)return false;
  for(auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Platform){o.start_x=sx;o.start_y=sy;o.end_x=ex;o.end_y=ey;o.speed=speed;o.progress=0;o.returning=returning;o.visual.bounds.x=sx;o.visual.bounds.y=sy;return true;}return false;
  }
+ // Puts a moving platform back to where `saved`, an earlier copy of it, was.
+ bool reset_platform(const InteractiveObject& saved){
+ if(saved.kind!=ObjectKind::Platform||!std::isfinite(saved.progress)||saved.progress<0||saved.progress>2)return false;
+ for(auto& o:objects_)if(o.visual.id==saved.visual.id&&o.kind==ObjectKind::Platform)return move(saved.visual.id,saved.visual.bounds.x,saved.visual.bounds.y)&&((o.progress=saved.progress),true);
+ return false;
+ }
  bool advance_platforms(double dt){
  if(!std::isfinite(dt)||dt<0||dt>.25)return false;
  for(const auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Platform&&o.speed>0){double length=std::hypot(o.end_x-o.start_x,o.end_y-o.start_y);if(!std::isfinite(length))return false;}

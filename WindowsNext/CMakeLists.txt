@@ -905,9 +905,10 @@ if(BUILD_TESTING)
    stage_play
    stage_play_hazard
    stage_play_heal
-  stage_play_lift
+   stage_play_lift
    stage_play_pickup
    stage_play_recovery
+   stage_play_start
    stage_start_point_blocked
    stage_zip
    stage_zoom_anchor
