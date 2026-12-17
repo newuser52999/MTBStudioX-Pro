@@ -1,11 +1,13 @@
 #pragma once
 #include "../Core/stage_checkpoint.hpp"
 #include "../Core/stage_objects.hpp"
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
 #include <utility>
+#include <vector>
 // Editing the interactive stage kept in the project: the parts worth testing
 // without a window. One number carries the kind's own setting, so the editor
 // needs a single extra field: a door's key, a hazard's damage a second, or a
@@ -240,6 +242,83 @@ inline bool move_checkpoint(stage::StageCheckpointSystem& points,std::uint64_t i
 // Makes this start point the one a play test begins from.
 inline bool make_checkpoint_active(stage::StageCheckpointSystem& points,std::uint64_t id){
  return points.activate(id);
+}
+
+// ---- Standing a start point on the ground ----
+struct StartPlace { double x=0,y=0; }; // top-left of the player, as a start point keeps it
+
+// Where a start point stands when it is let go with the middle of the player at
+// (centre_x, centre_y): on the first ground or platform there or below, moved
+// sideways by up to a player's width to clear a wall. False when there is
+// nothing to stand on, no room, or only a hazard. A place found here always
+// passes check_stage.
+inline bool stand_start_point(const stage::InteractiveStage& objects,double centre_x,double centre_y,
+                              StartPlace& out,double width=24,double height=48){
+ if(!std::isfinite(centre_x)||!std::isfinite(centre_y))return false;
+ const auto& all=objects.objects();
+ auto standable=[](const stage::InteractiveObject& o){
+  return o.enabled&&o.visual.collidable&&
+   (o.kind==stage::ObjectKind::Static||o.kind==stage::ObjectKind::Platform);
+ };
+ auto room=[&](double x,double y){
+  if(std::abs(x)>100000||std::abs(y)>100000)return false;
+  const auto box=player_box(x,y,width,height);
+  for(const auto& o:all){
+   if(!o.enabled||!o.visual.collidable||!o.visual.bounds.intersects(box))continue;
+   if(o.kind==stage::ObjectKind::Static||o.kind==stage::ObjectKind::Destructible||
+      o.kind==stage::ObjectKind::Hazard)return false;
+   if(o.kind==stage::ObjectKind::Door&&!objects.door_passable(o.visual.id))return false;
+  }
+  return true;
+ };
+ // Surfaces under the middle of the player, the highest first.
+ std::vector<const stage::InteractiveObject*> under;
+ for(const auto& o:all){
+  const auto& b=o.visual.bounds;
+  if(standable(o)&&b.x<=centre_x&&centre_x<=b.x+b.width&&b.y+b.height>centre_y)under.push_back(&o);
+ }
+ std::stable_sort(under.begin(),under.end(),[](const auto* a,const auto* b){return a->visual.bounds.y<b->visual.bounds.y;});
+ const double left=centre_x-width/2;
+ for(const auto* o:under){
+  const auto& b=o->visual.bounds;
+  for(double shift=0;shift<=width;++shift)for(const double x:{left-shift,left+shift}){
+   if(x<b.x+b.width&&b.x<x+width&&room(x,b.y-height)){out={x,b.y-height};return true;}
+  }
+  // A dip narrower than the player: stand across it, on its edge.
+  double edge=b.y;bool found=false;
+  for(const auto& other:all){
+   const auto& e=other.visual.bounds;
+   if(!standable(other)||e.x>=left+width||left>=e.x+e.width||e.y>=b.y||b.y-e.y>height)continue;
+   if(room(left,e.y-height)&&(!found||e.y>edge)){edge=e.y;found=true;}
+  }
+  if(found){out={left,edge-height};return true;}
+ }
+ return false;
+}
+// A place for one more start point, beside the newest one: to its right where
+// there is room, otherwise to its left, and never on top of another.
+inline bool next_start_place(const stage::InteractiveStage& objects,const stage::StageCheckpointSystem& points,
+                             StartPlace& out,double width=24,double height=48){
+ const auto existing=points.snapshot();
+ if(existing.empty())return false;
+ const auto& from=existing.back();
+ double low=from.x,high=from.x;
+ for(const auto& o:objects.objects()){
+  low=(std::min)(low,o.visual.bounds.x);
+  high=(std::max)(high,o.visual.bounds.x+o.visual.bounds.width);
+ }
+ // At most 512 places a side, however wide the stage is.
+ const double step=(std::max)(width*2,(high-low)/512);
+ for(const double side:{1.0,-1.0})
+  for(double x=from.x+side*step;x>=low-width&&x<=high;x+=side*step){
+   StartPlace place;
+   if(!stand_start_point(objects,x+width/2,from.y+height/2,place,width,height))continue;
+   bool taken=false;
+   for(const auto& point:existing)
+    if(player_box(point.x,point.y,width,height).intersects(player_box(place.x,place.y,width,height)))taken=true;
+   if(!taken){out=place;return true;}
+  }
+ return false;
 }
 
 // Undo and redo for the stage editor. Call record() with the stage as it was

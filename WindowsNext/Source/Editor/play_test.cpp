@@ -20,7 +20,9 @@ bool PlayTestView::start(const stage::InteractiveStage& objects,const stage::Sta
  const auto check=app::stage_edit::check_stage(objects,points,stage::StagePlay::player_width,stage::StagePlay::player_height);
  if(!check.playable()&&check.problem!=StageProblem::NoStartPoint){
   why=tr("This stage %1.").arg(QString::fromWCharArray(app::stage_edit::problem_text(check.problem)));
-  if(check.id)why+=tr(" (object %1%2)").arg(check.id).arg(check.other_id?tr(" and %1").arg(check.other_id):QString());
+  if(check.problem==StageProblem::StartPointInSolid)why+=tr(" (start point S%1, object %2)").arg(check.id).arg(check.other_id);
+  else if(check.problem==StageProblem::StartPointOffGround)why+=tr(" (start point S%1)").arg(check.id);
+  else if(check.id)why+=tr(" (object %1%2)").arg(check.id).arg(check.other_id?tr(" and %1").arg(check.other_id):QString());
   return false;
  }
  if(!game_.load(objects,points)){why=tr("This stage could not be played. It needs ground to stand on.");return false;}

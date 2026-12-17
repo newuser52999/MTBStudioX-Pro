@@ -1,5 +1,8 @@
 #include "editor_views.hpp"
 #include "glb_mesh.hpp"
+#include "../AppShell/stage_object_editor.hpp"
+#include "../Core/stage_play.hpp"
+#include <QApplication>
 #include <QMatrix4x4>
 #include <QWheelEvent>
 #include <QFileInfo>
@@ -235,19 +238,23 @@ void RigView::mouseReleaseEvent(QMouseEvent* e){
 // ---------------------------------------------------------------- Stage
 StageView::StageView(QWidget* parent):QWidget(parent){setMinimumSize(320,180);setAttribute(Qt::WA_OpaquePaintEvent);}
 
-void StageView::set_stage(const stage::InteractiveStage& objects,const stage::StageConfig& config){
- objects_=objects.objects();
+void StageView::set_stage(const stage::InteractiveStage& objects,const stage::StageCheckpointSystem& points,const stage::StageConfig& config){
+ objects_=objects;points_=points.snapshot();
+ held_=0;dragging_=false;   // the stage changed under the mouse
  layer_count_=0;for(const auto& l:config.layers)if(!l.path.empty())++layer_count_;
  update();
 }
 
+static QRectF player_rect(double x,double y){return {x,y,stage::StagePlay::player_width,stage::StagePlay::player_height};}
+
 QRectF StageView::world_bounds()const{
- if(objects_.empty())return {0,0,1024,512};
+ if(objects_.objects().empty())return {0,0,1024,512};
  QRectF r;
- for(const auto& o:objects_){
+ for(const auto& o:objects_.objects()){
   const auto& b=o.visual.bounds;
   r=r.united(QRectF(b.x,b.y,b.width,b.height));
  }
+ for(const auto& s:points_)r=r.united(player_rect(s.x,s.y));
  return r.adjusted(-32,-r.height()*0.6-64,32,32);
 }
 
@@ -264,14 +271,14 @@ void StageView::paintEvent(QPaintEvent*){
  QPainter p(this);p.setRenderHint(QPainter::Antialiasing);
  QLinearGradient sky(0,0,0,height());sky.setColorAt(0,QColor(40,60,92));sky.setColorAt(1,QColor(18,22,30));
  p.fillRect(rect(),sky);
- if(objects_.empty()){
+ if(objects_.objects().empty()){
   p.setPen(QColor(200,205,215));
   p.drawText(rect(),Qt::AlignCenter,tr("No stage yet. Generate one or add objects."));
   return;
  }
  const QTransform t=view_transform();
  static const QColor colors[]={QColor(96,140,80),QColor(230,200,60),QColor(170,110,70),QColor(90,160,210),QColor(150,120,200),QColor(220,70,60)};
- for(const auto& o:objects_){
+ for(const auto& o:objects_.objects()){
   const auto& b=o.visual.bounds;
   const QRectF r=t.mapRect(QRectF(b.x,b.y,b.width,b.height));
   QColor c=colors[std::min<unsigned>(static_cast<unsigned>(o.kind),5)];
@@ -279,18 +286,71 @@ void StageView::paintEvent(QPaintEvent*){
   p.setPen(o.visual.id==selected_?QPen(Qt::white,2):QPen(c.darker(140),1));
   p.setBrush(c);p.drawRect(r);
  }
+ // Start points: the outline of the player with a flag on it. Play begins at the green one.
+ auto flag=[&](double x,double y,const QColor& c,bool strong){
+  const QRectF r=t.mapRect(player_rect(x,y));
+  p.setPen(QPen(strong?QColor(Qt::white):c,strong?2:1));
+  p.setBrush(QColor(c.red(),c.green(),c.blue(),c.alpha()/4));p.drawRect(r);
+  // The flag keeps its size on screen, so it shows on a long stage too.
+  const QPointF top=r.topLeft()-QPointF(0,18);
+  p.setPen(QPen(c,2));p.drawLine(r.topLeft(),top);
+  p.setPen(Qt::NoPen);p.setBrush(c);
+  p.drawPolygon(QPolygonF({top,top+QPointF(14,5),top+QPointF(0,10)}));
+ };
+ for(const auto& s:points_){
+  QColor c=s.active?QColor(120,230,150):QColor(190,200,230);
+  if(dragging_&&s.id==held_)c.setAlpha(90);
+  flag(s.x,s.y,c,s.id==selected_point_&&!dragging_);
+ }
+ if(dragging_){
+  // Shows where it will stand when let go, or red where it cannot.
+  app::stage_edit::StartPlace place;
+  if(app::stage_edit::stand_start_point(objects_,middle_.x(),middle_.y(),place,stage::StagePlay::player_width,stage::StagePlay::player_height))
+   flag(place.x,place.y,QColor(120,230,150),true);
+  else flag(middle_.x()-stage::StagePlay::player_width/2,middle_.y()-stage::StagePlay::player_height/2,QColor(240,90,80),false);
+ }
  p.setPen(QColor(220,225,235));
- p.drawText(QRectF(8,6,width()-16,18),Qt::AlignLeft,tr("%1 objects, %2 background layers").arg(objects_.size()).arg(layer_count_));
+ p.drawText(QRectF(8,6,width()-16,18),Qt::AlignLeft,tr("%1 objects, %2 start points, %3 background layers").arg(objects_.size()).arg(points_.size()).arg(layer_count_));
 }
 
 void StageView::mousePressEvent(QMouseEvent* e){
- const QTransform inv=view_transform().inverted();
- const QPointF w=inv.map(e->position());
- for(auto it=objects_.rbegin();it!=objects_.rend();++it){
+ if(e->button()!=Qt::LeftButton)return;
+ held_=0;dragging_=false;
+ const QTransform t=view_transform();
+ const QPointF w=t.inverted().map(e->position());
+ // Start points are drawn on top, so they are picked first. On a long stage
+ // they are only a few pixels wide; allow a little around them,
+ // and the flag above.
+ for(auto it=points_.rbegin();it!=points_.rend();++it){
+  const QRectF r=player_rect(it->x,it->y);
+  if(!t.mapRect(r).adjusted(-4,-18,4,4).contains(e->position()))continue;
+  const auto id=it->id;   // a slot may replace points_
+  press_=e->position();grab_=r.center()-w;middle_=r.center();held_=id;
+  selected_=0;selected_point_=id;update();Q_EMIT point_clicked(id);
+  return;
+ }
+ selected_point_=0;
+ const auto& all=objects_.objects();
+ for(auto it=all.rbegin();it!=all.rend();++it){
   const auto& b=it->visual.bounds;
   if(QRectF(b.x,b.y,b.width,b.height).contains(w)){selected_=it->visual.id;update();Q_EMIT object_clicked(selected_);return;}
  }
  selected_=0;update();Q_EMIT object_clicked(0);
+}
+
+void StageView::mouseMoveEvent(QMouseEvent* e){
+ if(!held_)return;
+ if(!dragging_&&(e->position()-press_).manhattanLength()<QApplication::startDragDistance())return;
+ dragging_=true;
+ middle_=view_transform().inverted().map(e->position())+grab_;
+ update();
+}
+
+void StageView::mouseReleaseEvent(QMouseEvent* e){
+ if(e->button()!=Qt::LeftButton||!held_)return;
+ const auto id=held_;const bool moved=dragging_;
+ held_=0;dragging_=false;update();
+ if(moved)Q_EMIT point_dropped(id,middle_.x(),middle_.y());
 }
 
 // ---------------------------------------------------------------- Timeline

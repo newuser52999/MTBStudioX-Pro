@@ -65,6 +65,9 @@ Open **Play test level** (or play a project stage).
   it. Ride away, jump off and die: after the fade the lift is under you again.
 - [ ] In the Qt editor, build a new stage with a floor and a ceiling and run
   its play test: you start on the floor, not on top of the ceiling.
+- [ ] In the Qt editor's Stage Studio press **+ Start point** twice and drag the
+  second flag along a hilly stage: the outline follows the ground and turns red
+  off the stage. Press **Begin here**, then play: you start at the green flag.
 - [ ] Press Esc: the window closes. Reopen it, tap Back on the controller
   (keeps playing), then hold Back for half a second (closes).
 

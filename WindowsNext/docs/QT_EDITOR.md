@@ -186,6 +186,23 @@ native app's `check_stage`; a stage with no start point is still played
 the stage, as in the native window. The self-test plays the generated stage:
 lands, runs, jumps, lands again and restarts with no falls.
 
+### Start points
+**+ Start point** adds a place where the player starts or comes back after a
+fall. The first goes where play would begin without one, the next ones beside
+the newest. Drag a flag in the view to move it: while dragging, the view shows
+where the player will stand, or red where there is no room, and a drop there
+changes nothing. **Begin here** makes the selected one the start of the play
+test (green flag). The table lists them as S1, S2, ...; **Remove** and undo work
+on them too. They are saved with the project and are the same start points the
+native stage editor uses. The self-test does all of this with mouse events.
+
+### Building the editor on Linux to test it
+With `qt6-base-dev` the editor builds and its self-test runs with
+`QT_QPA_PLATFORM=offscreen`, which is much quicker than a Windows run. In a
+copy of `Source`, replace `Core/image_wic.hpp` with a stub whose three functions
+return false, add `integrations` beside the copy's parent folder, and configure
+`Source/Editor` on its own with C++20. DX12, speech and sound stay Windows-only.
+
 ## Blueprint Studio (Stage 1)
 An 11th studio, listed in the Game, 3D Asset, Animation and Movie groups
 (shared by all studios, per BLUEPRINT_STUDIO_SPEC.md). It edits and runs

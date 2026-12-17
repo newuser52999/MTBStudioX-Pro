@@ -4,6 +4,7 @@
 // NativeViewport is the bridge to the native renderer: on Windows it hands
 // its own HWND to Core's DX12 device and swap chain.
 #include "../Core/character_model.hpp"
+#include "../Core/stage_checkpoint.hpp"
 #include "../Core/stage_objects.hpp"
 #include "../Core/stage_config.hpp"
 #include <QImage>
@@ -76,20 +77,30 @@ class StageView : public QWidget {
  Q_OBJECT
 public:
  explicit StageView(QWidget* parent=nullptr);
- void set_stage(const stage::InteractiveStage& objects,const stage::StageConfig& config);
- void set_selected(std::uint64_t id){selected_=id;update();}
+ void set_stage(const stage::InteractiveStage& objects,const stage::StageCheckpointSystem& points,const stage::StageConfig& config);
+ void set_selected(std::uint64_t object,std::uint64_t point=0){selected_=object;selected_point_=point;update();}
+ // Where a stage position is drawn in this view.
+ QPointF to_view(double x,double y)const{return view_transform().map(QPointF(x,y));}
  QSize sizeHint()const override{return {640,320};}
 Q_SIGNALS:
  void object_clicked(std::uint64_t id);
+ void point_clicked(std::uint64_t id);
+ // A start point was dragged and let go; x, y is the middle of the player.
+ void point_dropped(std::uint64_t id,double x,double y);
 protected:
  void paintEvent(QPaintEvent*)override;
  void mousePressEvent(QMouseEvent*)override;
+ void mouseMoveEvent(QMouseEvent*)override;
+ void mouseReleaseEvent(QMouseEvent*)override;
 private:
  QRectF world_bounds()const;
  QTransform view_transform()const;
- std::vector<stage::InteractiveObject> objects_;
+ stage::InteractiveStage objects_;
+ std::vector<stage::CheckpointState> points_;
  int layer_count_=0;
- std::uint64_t selected_=0;
+ std::uint64_t selected_=0,selected_point_=0;
+ std::uint64_t held_=0;bool dragging_=false;   // the start point under the mouse button
+ QPointF press_,grab_,middle_;                 // press in pixels; the rest in stage units
 };
 
 struct TimelineItem { std::uint64_t id=0; int track=0; double start=0,duration=0; QString label; QColor color; };

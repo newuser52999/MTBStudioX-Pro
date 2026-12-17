@@ -7,6 +7,7 @@
 #include "zip_writer.hpp"
 #include "timeline_player.hpp"
 #include "rig.hpp"
+#include "../AppShell/stage_object_editor.hpp"
 #include <QTreeWidget>
 #include <QDate>
 #include <QProgressBar>
@@ -31,6 +32,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
+#include <QMouseEvent>
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QProcess>
@@ -49,6 +51,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <memory>
 
 #ifdef _WIN32
 #include "../AppShell/windows_speech_provider.hpp"
@@ -539,6 +542,13 @@ public:
   add->addWidget(button(tr("+ Hazard"),this,[this]{add_object(stage::ObjectKind::Hazard);}));
   add->addWidget(button(tr("+ Pickup"),this,[this]{add_object(stage::ObjectKind::Pickup);}));
   side->addLayout(add);
+  auto* starts=new QHBoxLayout;
+  auto* add_start=button(tr("+ Start point"),this,[this]{add_start_point();});
+  add_start->setToolTip(tr("Add a place where the player starts or comes back. Drag it in the view to move it."));
+  auto* begin_here=button(tr("Begin here"),this,[this]{begin_at_selected();});
+  begin_here->setToolTip(tr("Play begins at the selected start point (the green one)."));
+  starts->addWidget(add_start);starts->addWidget(begin_here);
+  side->addLayout(starts);
   auto* edit=new QHBoxLayout;
   edit->addWidget(button(tr("Enable/disable"),this,[this]{
    const auto id=view_selected();if(!id)return;
@@ -546,10 +556,7 @@ public:
    const bool enabled=!o->enabled;
    doc_->apply(tr("Toggle object"),[&]{return doc_->session().stage_objects().set_enabled(id,enabled);});
   }));
-  edit->addWidget(button(tr("Remove"),this,[this]{
-   const auto id=view_selected();if(!id)return;
-   doc_->apply(tr("Remove object"),[&]{return doc_->session().stage_objects().remove(id);});
-  }));
+  edit->addWidget(button(tr("Remove"),this,[this]{remove_selected();}));
   side->addLayout(edit);
   table_=new QTableWidget(0,5);
   table_->setHorizontalHeaderLabels({tr("ID"),tr("Kind"),tr("X"),tr("Y"),tr("Size")});
@@ -577,10 +584,12 @@ public:
   auto* panel=new QWidget;panel->setLayout(side);panel->setFixedWidth(340);
   layout->addWidget(panel);layout->addWidget(views_,1);
   connect(view_,&StageView::object_clicked,this,[this](std::uint64_t id){
-   for(int r=0;r<table_->rowCount();++r)if(table_->item(r,0)->text().toULongLong()==id){table_->selectRow(r);return;}
+   if(id)for(int r=0;r<table_->rowCount();++r)if(table_->item(r,0)->text().toULongLong()==id){table_->selectRow(r);return;}
    table_->clearSelection();
   });
-  connect(table_,&QTableWidget::itemSelectionChanged,this,[this]{view_->set_selected(view_selected());});
+  connect(view_,&StageView::point_clicked,this,[this](std::uint64_t id){select_point(id);});
+  connect(view_,&StageView::point_dropped,this,[this](std::uint64_t id,double x,double y){move_start_point(id,x,y);});
+  connect(table_,&QTableWidget::itemSelectionChanged,this,[this]{view_->set_selected(view_selected(),selected_point());});
  }
  bool set_native(bool on){
   if(on){
@@ -620,6 +629,55 @@ public:
   const auto rows=table_->selectionModel()->selectedRows();
   return rows.isEmpty()?0:table_->item(rows.first().row(),0)->text().toULongLong();
  }
+ // Start points are listed below the objects as S1, S2, ...; the id is kept in
+ // the cell, and view_selected() reads 0 for them.
+ std::uint64_t selected_point()const{
+  const auto rows=table_->selectionModel()->selectedRows();
+  return rows.isEmpty()?0:table_->item(rows.first().row(),0)->data(Qt::UserRole).toULongLong();
+ }
+ void select_point(std::uint64_t id){
+  for(int r=0;id&&r<table_->rowCount();++r)if(table_->item(r,0)->data(Qt::UserRole).toULongLong()==id){table_->selectRow(r);return;}
+ }
+ bool add_start_point(){
+  namespace edit=app::stage_edit;
+  const auto& s=doc_->session();
+  edit::StartPlace place;bool found=false;
+  if(s.stage_checkpoints().size())
+   found=edit::next_start_place(s.stage_objects(),s.stage_checkpoints(),place,stage::StagePlay::player_width,stage::StagePlay::player_height);
+  else{
+   // The first one goes where play begins without one, ready to be dragged.
+   auto game=std::make_unique<stage::StagePlay>();
+   found=game->load(s.stage_objects(),s.stage_checkpoints());
+   if(found)place={game->player().x,game->player().y};
+  }
+  if(!found){Q_EMIT doc_->message(tr("There is no free ground for a start point. Add ground first."));return false;}
+  const auto id=edit::next_checkpoint_id(s.stage_checkpoints());
+  if(!doc_->apply(tr("Add start point"),[&]{return edit::add_checkpoint(doc_->session().stage_checkpoints(),id,place.x,place.y);}))return false;
+  refresh();select_point(id);
+  return true;
+ }
+ bool move_start_point(std::uint64_t id,double middle_x,double middle_y){
+  namespace edit=app::stage_edit;
+  edit::StartPlace place;
+  if(!edit::stand_start_point(doc_->session().stage_objects(),middle_x,middle_y,place,stage::StagePlay::player_width,stage::StagePlay::player_height)){
+   Q_EMIT doc_->message(tr("The player cannot stand there, so start point S%1 stayed where it was.").arg(id));
+   return false;
+  }
+  for(const auto& p:doc_->session().stage_checkpoints().snapshot())if(p.id==id&&p.x==place.x&&p.y==place.y)return true;
+  return doc_->apply(tr("Move start point"),[&]{return edit::move_checkpoint(doc_->session().stage_checkpoints(),id,place.x,place.y);});
+ }
+ bool begin_at_selected(){
+  const auto id=selected_point();
+  if(!id){Q_EMIT doc_->message(tr("Select a start point first."));return false;}
+  if(doc_->session().stage_checkpoints().active_id()==id)return true;
+  return doc_->apply(tr("Begin at start point"),[&]{return app::stage_edit::make_checkpoint_active(doc_->session().stage_checkpoints(),id);});
+ }
+ bool remove_selected(){
+  if(const auto point=selected_point())
+   return doc_->apply(tr("Remove start point"),[&]{return app::stage_edit::remove_checkpoint(doc_->session().stage_checkpoints(),point);});
+  const auto id=view_selected();
+  return id&&doc_->apply(tr("Remove object"),[&]{return doc_->session().stage_objects().remove(id);});
+ }
  stage::StageGenerationRequest request()const{
   stage::StageGenerationRequest r;
   r.preset=stage::GenerationPreset(preset_->currentIndex());r.seed=std::uint32_t(seed_->value());
@@ -658,9 +716,9 @@ public:
  }
  void refresh()override{
   const auto& s=doc_->session();
-  view_->set_stage(s.stage_objects(),s.stage_config());
+  view_->set_stage(s.stage_objects(),s.stage_checkpoints(),s.stage_config());
   native_->set_stage(s.stage_objects(),s.stage_config());
-  const auto keep=view_selected();
+  const auto keep=view_selected(),keep_point=selected_point();
   table_->setRowCount(0);
   static const char* kinds[]={"Static","Pickup","Destructible","Platform","Door","Hazard"};
   for(const auto& o:s.stage_objects().objects()){
@@ -671,6 +729,14 @@ public:
    for(int c=0;c<cells.size();++c)table_->setItem(row,c,new QTableWidgetItem(cells[c]));
    if(o.visual.id==keep)table_->selectRow(row);
   }
+  for(const auto& p:s.stage_checkpoints().snapshot()){
+   const int row=table_->rowCount();table_->insertRow(row);
+   const QStringList cells={QStringLiteral("S%1").arg(p.id),p.active?tr("Start (begins here)"):tr("Start point"),
+    QString::number(p.x,'f',0),QString::number(p.y,'f',0),QString()};
+   for(int c=0;c<cells.size();++c)table_->setItem(row,c,new QTableWidgetItem(cells[c]));
+   table_->item(row,0)->setData(Qt::UserRole,qulonglong(p.id));
+  }
+  select_point(keep_point);
   table_->resizeColumnsToContents();
  }
  QString handle_prompt(const QString& text)override{
@@ -727,7 +793,56 @@ public:
   }
   set_playing(false);
   log+=QStringLiteral("Stage: play test (MTBX bridge) %1 - %2\n").arg(played?"ok":"FAILED",play_log);
-  return generated&&count==32&&added&&drawn&&played&&views_->currentWidget()==view_;
+  const bool starts=start_points_self_test(log);
+  return generated&&count==32&&added&&drawn&&played&&starts&&views_->currentWidget()==view_;
+ }
+ // Adds, drags, activates, plays from and removes start points as a person does,
+ // with real mouse events, and leaves the stage as it was.
+ bool start_points_self_test(QString& log){
+  auto points=[this]{return doc_->session().stage_checkpoints().snapshot();};
+  auto mouse=[this](QEvent::Type type,QPointF at,bool down){
+   QMouseEvent e(type,at,view_->mapToGlobal(at),type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,down?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+   QCoreApplication::sendEvent(view_,&e);
+  };
+  auto middle=[](const stage::CheckpointState& p){return QPointF(p.x+stage::StagePlay::player_width/2,p.y+stage::StagePlay::player_height/2);};
+  auto drag=[&](const stage::CheckpointState& p,QPointF to){
+   const QPointF a=view_->to_view(middle(p).x(),middle(p).y()),b=view_->to_view(to.x(),to.y());
+   mouse(QEvent::MouseButtonPress,a,true);mouse(QEvent::MouseMove,(a+b)/2,true);mouse(QEvent::MouseMove,b,true);
+   const bool drawn=!view_->grab().isNull();
+   mouse(QEvent::MouseButtonRelease,b,false);
+   return drawn;
+  };
+  const auto objects=doc_->session().stage_objects().size();
+  const int undo=doc_->undo_stack()->index();
+  const bool first=add_start_point()&&points().size()==1&&points()[0].active&&selected_point()==1;
+  const bool second=first&&add_start_point()&&points().size()==2&&points()[0].active&&selected_point()==2;
+  bool moved=false,kept=false,begins=false,undone=false,removed=false;
+  if(second){
+   const auto before=points()[1];
+   moved=drag(before,middle(before)+QPointF(600,-40))&&points()[1].x>before.x+500&&selected_point()==2;
+   const auto there=points()[1];
+   drag(there,middle(there)+QPointF(0,-100000));                     // dropped from far above: lands again
+   moved=moved&&points()[1].x>before.x+500;
+   const auto held=points()[1];
+   drag(held,middle(held)+QPointF(1e6,0));                          // off the stage: refused
+   kept=points()[1].x==held.x&&points()[1].y==held.y;
+   select_point(2);
+   begins=begin_at_selected()&&points()[1].active&&!points()[0].active&&set_playing(true);
+   play_->stop();
+   begins=begins&&std::abs(play_->game().player().x-held.x)<1&&play_->game().checkpoint()==2;
+   for(int i=0;begins&&i<120;++i)play_->advance(1.0/60,{});
+   begins=begins&&play_->game().player().grounded&&play_->game().deaths()==0;
+   set_playing(false);
+   select_point(2);
+   removed=remove_selected()&&points().size()==1&&points()[0].active&&doc_->session().stage_objects().size()==objects;
+   doc_->undo_stack()->undo();
+   undone=points().size()==2&&points()[1].active&&points()[1].x==held.x;
+  }
+  doc_->undo_stack()->setIndex(undo);
+  const bool clean=points().empty()&&doc_->session().stage_objects().size()==objects;
+  log+=QStringLiteral("Stage: start points add %1, drag %2, off stage refused %3, begin here %4, remove %5, undo %6\n")
+   .arg(second?"ok":"FAILED",moved?"ok":"FAILED",kept?"ok":"FAILED",begins?"ok":"FAILED",removed?"ok":"FAILED",undone&&clean?"ok":"FAILED");
+  return second&&moved&&kept&&begins&&removed&&undone&&clean;
  }
 };
 

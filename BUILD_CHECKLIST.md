@@ -1134,8 +1134,8 @@ full suite still need verification after GitHub Actions billing is restored.
     back over empty air. Lifts now return to their place in the stage during the
     fade (`reset_platform` in `stage_objects.hpp`). This also brings back a lift
     that only goes one way; the editor does not make those, a file can.
-  - With no start point, as in every stage built in the Qt editor (it has no
-    control for adding one yet; Claude's next item), play began on top of the
+  - With no start point, as in every stage built in the Qt editor (it had no
+    control for adding one then; see the next section), play began on top of the
     ceiling, in spikes, or was refused when the ground was on the right or at
     y 0 and above. It now begins on the leftmost ground with room for the
     player, passing over ceilings, ledges and tall walls, and uses a lift only
@@ -1150,6 +1150,28 @@ full suite still need verification after GitHub Actions billing is restored.
     other stage, platformer, survival, fighting and play tests that build there:
     all pass. Three that need Windows headers run in CI.
   - [ ] Windows PC: the lift and Qt play test lines in `HARDWARE_CHECKS.md` section 2.
+
+### Start points in the Qt editor (Claude, 2026-12-17)
+- [x] Stage Studio in the Qt editor could not add a start point, so every stage
+  built there began at the leftmost ground and had no place to come back to
+  further on. It now has **+ Start point**, **Begin here**, Remove, undo and
+  dragging a flag in the view (`workspaces.cpp`, `editor_views.cpp`).
+  - A dropped start point stands on the ground there, moved clear of walls. It is
+    refused in closed doors, breakables and hazards, and off the stage. The rules
+    are `stand_start_point` and `next_start_place` in
+    `AppShell/stage_object_editor.hpp`, free of Qt, so the native editor can use
+    them as well.
+  - The play test's message names the start point (S1) when one is the problem;
+    it used to call it an object.
+  - New `stage_start_point_place_test` (CMake and smoke list): 4,800 random drops
+    on 600 generated stages; every accepted place can be played. Run on Linux
+    with ASan/UBSan, C++17 and C++20, with the other stage suites that build there.
+  - The whole Qt editor was built on Linux (Qt 6.4.2, ASan/UBSan, image loading
+    stubbed) and its self-test passes, with new steps that add, drag, play from
+    and remove start points through mouse events. `QT_EDITOR.md` says how.
+  - [ ] Windows PC: the start point line in `HARDWARE_CHECKS.md` section 2.
+  - Next: the Qt editor can add objects but not move or resize them, or add
+    ground, doors and breakables one at a time.
 
 ### Lifts going up in play mode (Claude, 2026-12-17)
 - [x] Fixed in `Source/Core/stage_physics_bridge.hpp`, two defects found by
