@@ -2,6 +2,9 @@
 int main(){
  using namespace mtb::sim_make;
  EngineRegistry registry;
+ static_assert(static_cast<std::uint8_t>(EngineId::SimMake)==
+               static_cast<std::uint8_t>(EngineId::TransportTycoon));
+ if(!registry.descriptor(EngineId::SimMake))return 8;
  if(engines.size()!=4||!registry.descriptor(EngineId::Fighting)||
     !registry.descriptor(EngineId::Platformer)||!registry.descriptor(EngineId::SurvivalHorror)||
     !registry.descriptor(EngineId::TransportTycoon))return 1;
