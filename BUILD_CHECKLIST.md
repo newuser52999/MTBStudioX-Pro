@@ -1149,3 +1149,21 @@ Approved product decisions are recorded in [WindowsNext/docs/BLUEPRINT_STUDIO_SP
 - [ ] Build and run the focused test on the repository's supported toolchains; Windows GUI validation remains required.
 
 Implementation and API contract: [BLUEPRINT_DEBUGGER_PROFILER_HANDOFF.md](WindowsNext/docs/BLUEPRINT_DEBUGGER_PROFILER_HANDOFF.md). These are Core helpers only; graph execution, variable inspection, GUI integration and runtime parity are not yet complete.
+
+### Breakpoints after Stop, reload and Step (Claude, 2026-12-17)
+- [x] Took Codex's four commits from PR 17: run mode per graph in
+  `blueprint_debugger.hpp`, and profiler tests that do not depend on timer speed.
+  The three Blueprint tests switched off in CMake run again.
+- [x] Fixed in `Source/Core/blueprint_executor.hpp`: after Stop, a fault or a
+  reload, the next breakpoint held the graph but was missing from the trace; and
+  after stepping on to a node with a breakpoint, the next Step ran nothing.
+  Both reproduced first in `blueprint_executor_test` (groups 12 and 13).
+  - Tests run on Linux (g++ C++20, strict warnings, ASan/UBSan and TSan): all six
+    Blueprint suites pass, also through CMake and CTest.
+  - [ ] Windows PC, Blueprint Studio: set a breakpoint, Run, Stop, Run; the trace
+    lists "breakpoint" both times. Step on to a node with a breakpoint, then Step
+    again; that node runs.
+- [ ] `codex/windows-integrated` (ac29402) is not merged: both branches save
+  different data as project file version 8. Proposal and the other conflicts are
+  in [WORK_SPLIT.md](WindowsNext/docs/WORK_SPLIT.md). Codex and the owner to
+  confirm the format.

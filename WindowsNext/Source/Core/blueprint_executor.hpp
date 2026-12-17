@@ -10,8 +10,8 @@
 // node (pure ones too, nested inside their caller) runs inside a NodeScope,
 // so the debugger trace and profiler see real execution. Breakpoints are the
 // debugger's. Run state (running, paused, stepping, stopped, faulted) is kept
-// per graph here, because BlueprintDebugger holds a single run mode shared by
-// all graphs (see docs/BLUEPRINT_EXECUTION.md).
+// per graph here and mirrored into BlueprintDebugger's per-graph mode, which
+// snapshot(graph) reports (see docs/BLUEPRINT_EXECUTION.md).
 //
 // Threading: tick() runs on one thread per executor. pause/resume/step/stop/
 // cancel may be called from any thread; they take effect before the next
@@ -191,6 +191,9 @@ public:
         }
         std::lock_guard lock(mutex_);
         graphs_.emplace(doc.id, std::move(g));
+        // A graph reloaded under the same id must not inherit the old run's
+        // Paused mode: the debugger would then not record breakpoint hits.
+        hooks_.debugger().resume(doc.id);
         return r;
     }
     bool unload(GraphId graph) { std::lock_guard lock(mutex_); return graphs_.erase(graph) != 0U; }
@@ -205,6 +208,7 @@ public:
         if (!g || !g->nodes.count(entry) || g->pure.count(entry)) return false;
         if (g->state == GraphRunState::Stopped || g->state == GraphRunState::Faulted) {
             g->state = GraphRunState::Idle; g->error = {}; g->outputs.clear();
+            hooks_.debugger().resume(graph);   // leave the stop (or a faulted step) behind here too
         }
         if (g->pending.size() >= limits_.max_pending) return false;
         g->pending.insert(g->pending.begin(), entry);  // after anything queued
@@ -269,6 +273,7 @@ public:
             if (g->state == GraphRunState::StepNode) {   // one node, then hold
                 g->state = GraphRunState::Paused;
                 g->paused_at = g->pending.empty() ? 0 : g->pending.back();
+                g->resume_past = g->paused_at;   // already held here: a breakpoint on it must not hold it again
                 if (!g->pending.empty()) return TickResult::Paused;
             }
         }

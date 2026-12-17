@@ -13,6 +13,34 @@ integration branch and existing Windows checks (PARALLEL_WORK.md).
 | Small independent Core repairs | MTBX physics integration |
 | Focused module tests | Installer and packaging |
 
+## Decision needed: two different "MTBHYBRID 8" project files (2026-12-17)
+Found by comparing the branches; not run, because
+`hybrid_project_persistence.hpp` needs `windows.h`.
+- `claude-physics-development` (70fe90c): version 8 ends with dialogue lines,
+  a cue count and then the cues.
+- `codex/windows-integrated` (3c3c8aa): version 8 ends with one quoted
+  `MTBVIDEO_SCENES` text block.
+
+Each loader refuses the other's version 8 file, so a project saved by one build
+does not open in the other. Version 7 and older files open in both.
+
+Proposal: version 9 writes the dialogue lines, then the quoted video scenes.
+Version 8 stays readable from both branches by looking at the first character
+after the stage state: a quote means video scenes, a digit means dialogue.
+`hybrid_project_persistence_test` should load one saved file of each kind.
+Neither branch should release version 8 files before this is settled.
+
+This is also why `codex/windows-integrated` (ac29402) is not merged here. It
+conflicts in four files:
+- `hybrid_project_persistence.hpp` and its test: the decision above.
+- `stage_zip.hpp`: both sides fixed the C++20 `char8_t` names; keep either one.
+- `CMakeLists.txt`: the test lists; keep both sides' entries.
+
+The voice, dialogue and video scene tests Codex asked Claude to register exist
+only on that branch, so they wait for the merge. Its smoke build also fails on
+its own: `voice_line_player_test.cpp(32)` has an ambiguous `bind` call (C2668,
+run 49539418202). Codex's draft PR 66 addresses that.
+
 ## Boundaries where the split meets
 - **AI Prompt Workspace:** the dock and its wiring (`Source/Editor/main_window.cpp`)
   are GUI (Claude). The prompt logic is ChatGPT's: replace
@@ -66,43 +94,9 @@ therefore need no per-target setting. Claude will register the voice tests in
 CMake and `windows-smoke.yml` only once the seven foundation headers and the
 service/pipeline files are on GitHub and compile.
 
-## Open defect for Codex: blueprint_debugger_profiler_test is timing-dependent
-Found 2026-12-15 on Windows CI (run 49434616961, return code 12). The test
-times node 12 with `profiler.measure(1,12,failed)` around
-`std::this_thread::sleep_for(1ms)`, then asserts node 10 (6 ms total) is the
-slowest. Windows commonly rounds a 1 ms sleep up to ~15 ms, so node 12 wins
-(reproduced on Linux by changing the sleep to 15 ms: return 12). Suggested
-fix: give node 10 durations no real sleep can exceed (for example
-`record(1,10,200)` and `record(1,10,400,true)`, then update the expected
-total/min/max/mean/EMA and the CSV line), or keep the measured scope but drop
-the slowest-node checks for it. Until then CMake marks the test DISABLED on
-Windows only (visible as "Not Run (Disabled)"); remove that block with the fix.
-
-## Open defect for Codex: BlueprintDebugger run mode is shared by all graphs
-Found 2026-12-15 while building the Stage 1 executor. After `pause(A)`, a node
-of graph B (`on_node_started(B)`) moves the debugger's graph to B while the
-mode stays Paused, so `should_break_before(B, next)` returns true: graph B
-stops after one node. The executor keeps run state per graph and uses the
-debugger only for breakpoints and the trace, so execution is correct, but
-`snapshot().mode` is unreliable with several graphs. Suggested fix: keep mode
-and current node per graph id. Details: `docs/BLUEPRINT_EXECUTION.md`.
-
-## Open defects for Codex in the 2026-12-15 profiler/adapter commits
-Built from `codex/windows-integrated` alone (no Claude changes), g++ C++20:
-- `blueprint_execution_hooks_test` returns 1 at the void-callback
-  `execute_node` check: after the earlier `hooks.stop(graph)` the shared
-  debugger mode is Paused; the first `execute_node(44, …)` moves the debugger
-  graph to 44 while Paused, so the second call returns `PausedAtBreak`.
-  Same root cause as the shared-run-mode defect above; fix the debugger (mode
-  per graph) or resume before the adapter checks.
-- `blueprint_profiler_tests` returns 1 at `graph_summaries()`: it expects
-  graph 2 (one 10 ms sample) first, but summaries sort by total time and
-  graph 1 holds 1.5 + 2.5 + 2 + 4 ms plus a measured >= 1 ms sleep, so graph 1
-  is always first. Fix the expectation (or give graph 2 more time).
-- `blueprint_debugger_profiler_test` still returns 12 if the 1 ms sleep
-  takes ~15 ms (Windows timer); unchanged by these commits.
-All three are built in CMake and the Windows smoke run but marked DISABLED
-(Windows only for the last) until fixed; `blueprint_executor_test` passes.
+## Fixed: the three Blueprint test defects reported to Codex on 2026-12-15
+The shared debugger run mode and the two timing-dependent profiler tests are
+fixed by ChatGPT's pull request 17. All Blueprint suites run on Windows again.
 
 ## Request for Codex: node properties in GraphDocument
 Blueprint Studio needs per-node settings (an Integer node's value now; later

@@ -904,24 +904,4 @@ if(BUILD_TESTING)
   add_test(NAME ${test_name}_test COMMAND ${test_name}_test)
   set_tests_properties(${test_name}_test PROPERTIES TIMEOUT 30)
  endforeach()
- # Known test defect (reported to Codex 2026-12-15, CI run 49434616961):
- # node 12 is timed around sleep_for(1 ms), which Windows often rounds up to
- # ~15 ms, so node 12 becomes the slowest and the test returns 12. Shown as
- # "Not Run (Disabled)" on Windows until the test is fixed; still built here
- # and still run on Linux by blueprint-cxx20.yml. Remove this when fixed.
- if(WIN32)
-  set_tests_properties(blueprint_debugger_profiler_test PROPERTIES DISABLED ON)
- endif()
- # Known test defects in Codex's 2026-12-15 updates (unverified by Codex;
- # reproduced on codex/windows-integrated alone; details in WORK_SPLIT.md).
- # Still built (MSVC /W4 /WX for the profiler suite), shown as
- # "Not Run (Disabled)" until fixed. Remove when fixed.
- #  - blueprint_execution_hooks_test line ~121: after hooks.stop(), the shared
- #    debugger run mode pauses the next graph (BlueprintDebugger defect).
- #  - blueprint_profiler_tests line ~97: expects graph 2 (10 ms) first, but
- #    graph 1 totals >= 11 ms, so graph 1 always sorts first.
- set_tests_properties(blueprint_execution_hooks_test PROPERTIES DISABLED ON)
- if(TARGET blueprint_profiler_tests)
-  set_tests_properties(blueprint_profiler_tests PROPERTIES DISABLED ON)
- endif()
 endif()
