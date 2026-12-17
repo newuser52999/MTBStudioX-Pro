@@ -49,9 +49,9 @@ public:
   }catch(...){return false;}
   config_=config;background_=std::move(next);ready_=true;return true;
  }
- std::vector<mtb::sprites::RenderSprite> render_commands(mtb::parallax::Position camera,double zoom)const{
+ std::vector<mtb::sprites::RenderSprite> render_commands(mtb::parallax::Position camera,double zoom,mtb::parallax::Position pivot={})const{
   if(!ready_)return {};
-  return background_.commands(camera,zoom);
+  return background_.commands(camera,zoom,pivot);
  }
  void clear(){config_=StageConfig{};background_=Background{};ready_=false;}
 };

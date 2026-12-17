@@ -1,0 +1,109 @@
+# Hands-on checks on a Windows PC
+
+Everything else is checked automatically on GitHub's Windows machines on
+every change: about 190 regression tests, start-up from a folder with
+non-English characters, a clean shutdown, crash reports, and a scripted run
+through the app itself (`--window-self-test`): every play window and the
+character builder open and close, the fighting match runs, a stage is built
+with the editor's buttons (ground, start point, nudge, snap, duplicate,
+undo, redo), saved and reopened in a non-English folder, played, and
+recovered from an autosave. Video decoding and seeking through the app's own
+code are tested with a real MP4. What those machines cannot do is listed here: real
+speakers, real file pickers, game pads, and judging what is on screen.
+
+Use the newest verified build from
+[Hugging Face](https://huggingface.co/datasets/mtbstudio1/studio/tree/main/latest/claude-physics-development)
+(`MTBStudioX-Pro-<version>-x64.zip`). Extract it anywhere and run
+`MTBStudioX Pro.exe`. The version is in the window title. When something is
+wrong, note the version, what you did, and what happened; if the app closed
+by itself, also send the two files it left in
+`%LOCALAPPDATA%\MTBStudioX Pro\crashes`.
+
+Each check below names the matching item in `BUILD_CHECKLIST.md`. Tick it
+there (or tell Claude the result) once done.
+
+You need: speakers or headphones, an Xbox controller (two for the fighting
+checks), an MP4 with sound, and a WAV file over 128 MB.
+
+## 1. Sound and video on the timeline (about 20 minutes)
+
+- [ ] Play a long WAV near its start and near its end. Pause, seek, switch
+  the Windows output device while it plays, then reopen the project. Note
+  the Windows version, output device, sample rate and any gaps.
+- [ ] Put an MP4 with a visible flash and a separate WAV with a click on
+  the timeline and line them up. Check the start, a late seek and resume.
+  With performance monitoring on, the status panel shows "A/V drift": note
+  its value, range and how many frames were out of limits.
+- [ ] **Import MP4 with audio**: cancel once part way, then let it finish and
+  open the copy. Then cancel once after progress starts, reopen the original
+  project and confirm it holds one video and the status line matches.
+- [ ] Append the WAV over 128 MB with the built-in file picker and play it
+  from the timeline.
+- [ ] Split, trim and move a clip while listening, and drag the scrub bar:
+  the sound should follow without clicks or gaps. (The buttons themselves,
+  adding an MP4, Play and Stop, and the picture changing are checked
+  automatically.)
+- [ ] Try to delete an asset that a timeline clip uses (one, then several
+  selected): it should be skipped and the timeline audio keeps playing.
+
+## 2. Platformer play window (about 10 minutes)
+
+Open **Play test level** (or play a project stage).
+
+- [ ] Shield (K / LB) against a hazard, heal (L / RB), fall off and watch
+  the respawn fade.
+- [ ] Press heal at full health: the mana bar does not drop. Get hurt, heal.
+- [ ] In a project stage with a locked door, pick up its key: the HUD shows
+  "Key yes" and the coin count does not change.
+- [ ] Fall off and respawn far away on a stage slightly wider than the
+  window: the view cuts rather than pans. Ride a lift at the top of a tall
+  stage and look for a strip above it.
+- [ ] Press Esc: the window closes. Reopen it, tap Back on the controller
+  (keeps playing), then hold Back for half a second (closes).
+
+## 3. Survival Horror play window (about 10 minutes)
+
+- [ ] Play to the exit with keyboard, then with the controller in both tank
+  and modern controls (Tab / Y switches): get caught once, heal at the
+  cellar door, escape. Movement and sliding along walls should feel normal.
+- [ ] Walk and turn with the d-pad in both control styles. Hold Start: the
+  level restarts once, not repeatedly.
+- [ ] Esc closes the window; holding Back closes it too.
+
+## 4. Fighting preview (about 10 minutes, two controllers)
+
+- [ ] Walk one fighter through the other: each turns once as they cross.
+- [ ] Hold P1 into P2 and walk P2 away: P2 moves, P1 stays touching, no
+  overlap.
+- [ ] Land hits near the middle and near a wall: the fighter who is hit
+  slides back briefly, stops at the wall and never passes through the other.
+
+## 5. Stage editor and character builder (about 10 minutes)
+
+- [ ] Undo and Redo with the keyboard, Ctrl+Z / Ctrl+Y (the buttons are
+  checked automatically), including while a text box has focus (there they
+  should edit the text instead). Ctrl+D duplicates.
+- [ ] Drag a start point onto a locked door and press Play: a message
+  explains the problem. Move it beside the door: the door still blocks until
+  the key is picked up.
+- [ ] Save, reopen and export a stage whose image comes from a folder with
+  non-English characters in its name, and assign a roster sprite from such a
+  folder.
+- [ ] Text and dialogue panel (bottom of the window): add a line with accents
+  or Japanese text, use Start at playhead, change and remove a line, save,
+  close and reopen: the lines and their text come back exactly. With an MP4 on
+  the timeline, play through a line: it shows under the subtitles.
+- [ ] Zoom in and out several times on a stage with a backdrop and a
+  foreground layer: whatever is in the middle of the view stays in the middle
+  (before, the stage slid towards the bottom right). Reset view puts it back.
+- [ ] Character builder: set a height with many decimals, dress a full-body
+  outfit, save, open it by name: nothing moved.
+
+## 6. Only if you have one
+
+- [ ] A Windows N edition without the Media Feature Pack: the app starts and
+  video import says it is unavailable.
+- [ ] Visual Studio: run `"MTBStudioX Pro.exe" --crash-self-test`, open the
+  `.dmp` it leaves in `%LOCALAPPDATA%\MTBStudioX Pro\crashes` with the PDB
+  from `MTBStudioX-Pro-<version>-symbols.zip`, and confirm the stack shows
+  `mtb_crash_self_test`.

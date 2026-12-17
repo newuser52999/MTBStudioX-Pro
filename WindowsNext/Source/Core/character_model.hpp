@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdint>
 #include <istream>
+#include <limits>
 #include <ostream>
 #include <string>
 #include <vector>
@@ -286,12 +287,32 @@ inline bool read_wide(std::istream& in,std::wstring& text,std::size_t limit){
  for(std::size_t i=0;i<size;++i){
   std::uint32_t code=0;
   if(!(in>>code)||code==0||code>0x10FFFF)return false;
+  // A code that does not fit wchar_t would be cut short (Windows has 16 bits).
+  if(code>static_cast<std::uint32_t>((std::numeric_limits<wchar_t>::max)()))return false;
   next.push_back(static_cast<wchar_t>(code));
+ }
+ // Surrogates only come in high-then-low pairs (how Windows saves characters
+ // outside the BMP); a lone or reversed one is not text.
+ for(std::size_t i=0;i<next.size();++i){
+  const auto unit=static_cast<std::uint32_t>(next[i]);
+  if(unit>=0xDC00&&unit<=0xDFFF)return false;
+  if(unit>=0xD800&&unit<=0xDBFF){
+   if(i+1>=next.size())return false;
+   const auto low=static_cast<std::uint32_t>(next[i+1]);
+   if(low<0xDC00||low>0xDFFF)return false;
+   ++i;
+  }
  }
  text=std::move(next);return true;
 }
 }
 inline bool CharacterModel::save(std::ostream& out)const{
+ // Measures are written with every digit, so opening the file gives back the
+ // same values; the caller's stream precision is put back afterwards.
+ struct Precision {
+  std::ostream& out; std::streamsize kept;
+  ~Precision(){out.precision(kept);}
+ } restore{out,out.precision(std::numeric_limits<double>::max_digits10)};
  out<<format<<' '<<body_count<<' '<<face_count<<' '<<morph_count<<' '<<part_count<<' '
     <<rig_count<<' '<<option_count<<' '<<lod_count<<' '<<static_cast<unsigned>(type_)<<' '<<slot_count<<'\n';
  if(!detail::write_wide(out,name_))return false;
@@ -353,15 +374,25 @@ inline bool CharacterModel::load(std::istream& in,CharacterModel& result){
  };
  if(!flags(next.parts_)||!flags(next.rig_)||!flags(next.options_)||!flags(next.lods_))return false;
  if(!next.lods_[0])return false; // the full-detail model is always kept
+ // The builder never makes a rig step without a rig, or cloth and hair physics
+ // without their rig step; such a file was not written by it.
+ if(!next.rig_[static_cast<unsigned>(RigStep::CreateRig)])
+  for(unsigned i=0;i<rig_count;++i)if(next.rig_[i])return false;
+ if((next.options_[static_cast<unsigned>(Option::RealtimeCloth)]||next.options_[static_cast<unsigned>(Option::HairPhysics)])&&
+    !next.rig_[static_cast<unsigned>(RigStep::PhysicsClothHair)])return false;
  unsigned red=0,green=0,blue=0;
  if(!(in>>red>>green>>blue)||red>255||green>255||blue>255)return false;
  next.hair_colour_={static_cast<std::uint8_t>(red),static_cast<std::uint8_t>(green),static_cast<std::uint8_t>(blue)};
  for(unsigned i=0;i<slot_count;++i){
   unsigned material=0;std::wstring piece;
   if(!(in>>material)||material>=material_count)return false;
-  if(!detail::read_wide(in,piece,120))return false;
+  if(!detail::read_wide(in,piece,120)||piece.find_first_of(L"\r\n\t")!=std::wstring::npos)return false;
   next.worn_[i]={piece,static_cast<Material>(material)};
  }
+ // Never two things in the same place: a full-body outfit with an upper or lower piece.
+ if(!next.worn_[static_cast<unsigned>(Slot::FullBody)].piece.empty()&&
+    (!next.worn_[static_cast<unsigned>(Slot::Upper)].piece.empty()||
+     !next.worn_[static_cast<unsigned>(Slot::Lower)].piece.empty()))return false;
  next.type_=static_cast<BodyType>(type);
  result=next;return true;
 }

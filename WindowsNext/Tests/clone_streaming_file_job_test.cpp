@@ -11,6 +11,7 @@ int main(){
  const auto root=std::filesystem::temp_directory_path()/("mtb_clone_job_"+id);
  std::error_code ec;if(!std::filesystem::create_directory(root,ec)||ec)return 1;
  std::filesystem::create_directories(root/"media",ec);if(ec)return 2;
+ std::filesystem::create_directories(root/"project",ec);if(ec)return 7; // the project folder exists first
  {std::ofstream f(root/"media/in.bin",std::ios::binary);f<<"data";}
  const auto output_root=root/"project";
  const CloneFolderLayout layout(output_root);

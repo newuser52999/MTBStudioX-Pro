@@ -58,7 +58,7 @@ inline DialogueVoiceGenerationOutcome generate_assign_dialogue_voice(
 
     const auto* previous = assignments.find(character_asset_id);
     const bool had_previous = previous != nullptr;
-    VoiceAssignment previous_copy{};
+    character::VoiceAssignment previous_copy{};
     if (had_previous) previous_copy = *previous;
 
     if (!assignments.assign(character_asset_id, generated.asset_id,

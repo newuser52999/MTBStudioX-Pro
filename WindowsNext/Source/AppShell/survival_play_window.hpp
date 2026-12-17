@@ -18,6 +18,7 @@ inline SurvivalPlay game;
 inline mtb::input::XInputDevices gamepads;
 inline std::chrono::steady_clock::time_point last_tick;
 inline mtb::play_input::Edge restart;
+inline mtb::play_input::ExitGesture exit_gesture; // Esc, or hold Back on the pad
 inline HWND window_handle=nullptr;
 
 // World metres to view pixels; north is up.
@@ -87,7 +88,7 @@ inline void draw(HDC dc){
  if(held==L"Inventory: ")held+=L"empty";
  text(dc,176,hud+2,held);
  text(dc,520,hud+2,game.style()==mtb::survival::ControlStyle::ClassicTank?L"Controls: tank (Tab)":L"Controls: modern (Tab)");
- text(dc,10,hud+20,L"W/S or up/down: move   A/D: turn   Shift: walk   E: use   R: restart",RGB(150,166,190));
+ text(dc,10,hud+20,L"W/S or up/down: move   A/D: turn   Shift: walk   E: use   R: restart   Esc: close",RGB(150,166,190));
  const std::string said=game.message();
  if(!said.empty())text(dc,250,12,std::wstring(said.begin(),said.end()),RGB(240,220,160));
  if(game.won())text(dc,300,200,L"You escaped.  Press R to play again",RGB(120,230,150));
@@ -119,7 +120,11 @@ inline void tick(HWND window){
  const double seconds=std::chrono::duration<double>(now-last_tick).count();
  last_tick=now;
  mtb::play_input::SurvivalFrame frame;
- if(GetForegroundWindow()==window)frame=mtb::play_input::survival(key,gamepads.read(0));
+ mtb::input::GamepadState pad{};
+ const bool front=GetForegroundWindow()==window;
+ if(front){pad=gamepads.read(0);frame=mtb::play_input::survival(key,pad);}
+ const auto now_ms=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count());
+ if(exit_gesture.update([&](int code){return front&&key(code);},pad,now_ms)){DestroyWindow(window);return;}
  const auto& input=frame.input;
  if(restart.pressed(frame.restart))game.reset();
  if(!game.update(seconds,input))game.reset();
@@ -152,6 +157,7 @@ inline bool open(HINSTANCE instance){
   CW_USEDEFAULT,CW_USEDEFAULT,size.right-size.left,size.bottom-size.top,nullptr,nullptr,instance,nullptr);
  if(!window_handle)return false;
  last_tick=std::chrono::steady_clock::now();
+ exit_gesture.reset();
  if(!SetTimer(window_handle,1,15,nullptr)){DestroyWindow(window_handle);return false;}
  ShowWindow(window_handle,SW_SHOW);
  return true;

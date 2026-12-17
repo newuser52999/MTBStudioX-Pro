@@ -12,7 +12,7 @@ int main(){
  using namespace mtb::sim_make;
  AssetCatalog assets;
  if(!assets.add({1,EngineId::Fighting,AssetKind::Audio,"Music","music.wav","a",AssetState::Imported})||
-    !assets.add({2,EngineId::Fighting,AssetKind::Background,"Video","video.mp4","v",AssetState::Imported}))return 1;
+    !assets.add({2,EngineId::Fighting,AssetKind::Video,"Video","video.mp4","v",AssetState::Imported}))return 1;
  MediaTimeline timeline;
  if(!timeline.add({10,1,1,MediaClipKind::Audio,0,100,4000,{}},assets)||
     !timeline.add({11,2,2,MediaClipKind::Video,0,0,5000,{}},assets)||
@@ -42,13 +42,9 @@ int main(){
     sink.starts!=previous_starts+1||sink.stops!=previous_stops+1)return 22;
  if(!sync.update(clock,sink)||sink.starts!=previous_starts+1)return 23;
  sync.stop_all(sink);
- // Invalid source-time arithmetic must fail closed without starting a voice.
+ // A source time that would overflow is refused before it can reach a decoder.
  MediaTimeline overflow_timeline;
- if(!overflow_timeline.add({90,1,1,MediaClipKind::Audio,0,
-    (std::numeric_limits<std::uint64_t>::max)()-5U,10U,{}},assets))return 30;
- MediaTimelinePlayback overflow_clock(&overflow_timeline);
- MediaTimelineAudioSync overflow_sync;Sink overflow_sink;
- if(!overflow_clock.play()||overflow_sync.update(overflow_clock,overflow_sink)||
-    overflow_sink.starts!=0U||overflow_sync.active_count()!=0U)return 31;
+ if(overflow_timeline.add({90,1,1,MediaClipKind::Audio,0,
+    (std::numeric_limits<std::uint64_t>::max)()-5U,10U,{}},assets)||overflow_timeline.size()!=0)return 31;
  return 0;
 }

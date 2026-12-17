@@ -1,4 +1,4 @@
-#include "blueprint_graph_scheduler.hpp"
+#include "../Source/Core/blueprint_graph_scheduler.hpp"
 
 #include <cassert>
 #include <cstdint>

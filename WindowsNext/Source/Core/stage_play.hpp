@@ -255,8 +255,11 @@ private:
         platformer::Input input;
         input.move=move; input.jump_pressed=jump_pending_;
         jump_pending_=false;
-        if(!character_.prepare(physics_,tuning(),input,dt)||!physics_.advance(dt)||
-           !character_.resolve_after_world_step(physics_,stage_,dt))return false;
+        if(!character_.prepare(physics_,tuning(),input,dt))return false;
+        if(!physics_.advance(dt)||!character_.resolve_after_world_step(physics_,stage_,dt)){
+            character_.cancel(physics_);
+            return false;
+        }
 
         if(!ride_platforms())return false;
         if(!stage_.advance_doors(dt)||!stage_.advance_hazards(dt)||
@@ -281,6 +284,9 @@ private:
         }
         if(heal_pending_){
             heal_pending_=false;
+            // At full health a heal would restore nothing, so it keeps its mana
+            // and cooldown for when the player is actually hurt.
+            if(health_.current()>=health_.maximum())return true;
             // The ability system keeps its own copy of health; the stage's is the one that counts.
             ability_.health=(std::min)(ability_.max_health,(std::max)(0.0,health_.current()));
             const double before=ability_.health;
@@ -291,10 +297,14 @@ private:
     }
     void interact() {
         const auto body=bounds();
+        // A pickup that some locked door asks for is a key; any other pickup is
+        // a coin. Decided before doors unlock, since unlocking clears the door's
+        // key. (Before, a key also counted as a coin, and only the test level's
+        // key id showed "Key yes", so a project stage's own key never did.)
         for(auto id:stage_.query(body,ObjectKind::Pickup)) {
             keys_.push_back(id);
-            if(id==key_id)has_key_=true;
-            ++coins_;
+            if(opens_a_door(id))has_key_=true;
+            else ++coins_;
             stage_.set_enabled(id,false);
         }
         for(const auto& point:checkpoints_.snapshot())
@@ -316,6 +326,11 @@ private:
             stage_.set_door_open(item.first,true);
         }
         if(goal_x_>0&&body.x>=goal_x_)won_=true;
+    }
+    bool opens_a_door(std::uint64_t pickup)const{
+        for(const auto& door:stage_.objects())
+            if(door.kind==ObjectKind::Door&&door.locked&&door.required_key==pickup)return true;
+        return false;
     }
     void attack() {
         const auto body=bounds();

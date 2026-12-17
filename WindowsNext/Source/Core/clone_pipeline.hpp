@@ -138,7 +138,20 @@ public:
             request.component = component;
             request.relative_path = candidate.relative_path;
             request.source_bytes = candidate.size_bytes;
-            const auto processed = CloneProcessingRouter{}.execute_task(
+            // The router runs only registered work. Here that is the local step
+            // done above: a registered media transform, or an exact copy.
+            ProcessingRouterConfig local_only;
+            const auto produced_bytes = static_cast<std::uint64_t>(bytes.size());
+            local_only.local_no_ai_handler =
+                [produced_bytes](const ProcessingTaskRequest& task) {
+                    ProcessingTaskOutput done;
+                    done.succeeded = true;
+                    done.estimated_output_bytes = produced_bytes;
+                    done.generated_summary = "Local no-AI processing of " +
+                                             task.relative_path;
+                    return done;
+                };
+            const auto processed = CloneProcessingRouter{local_only}.execute_task(
                 processing_policy, request);
             if (!processed.succeeded) {
                 result.error = PipelineError::ProcessingRejected;

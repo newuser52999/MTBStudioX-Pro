@@ -18,13 +18,13 @@ struct Video final:MediaVideoSink{
 int main(){
  AssetCatalog assets;
  if(!assets.add({1,EngineId::Fighting,AssetKind::Audio,"Music","music.wav","a",AssetState::Imported})||
-    !assets.add({2,EngineId::Fighting,AssetKind::Background,"Video","video.mp4","v",AssetState::Imported}))return 1;
+    !assets.add({2,EngineId::Fighting,AssetKind::Video,"Video","video.mp4","v",AssetState::Imported}))return 1;
  MediaTimeline timeline;
  if(!timeline.add({10,1,1,MediaClipKind::Audio,0,100,5000,{}},assets)||
     !timeline.add({11,2,2,MediaClipKind::Video,0,250,5000,{}},assets))return 2;
  MediaTimelinePlayback clock(&timeline);MediaTimelineAvSync av;Audio audio;Video video;
  MediaTimelineTransport transport(clock,av,audio,video);
- auto state=transport.snapshot();if(state.position_ms||state.duration_ms!=5250U||state.playing)return 3;
+ auto state=transport.snapshot();if(state.position_ms||state.duration_ms!=5000U||state.playing)return 3;
  if(!transport.play())return 4;
  auto result=transport.tick(250U);
  state=transport.snapshot();

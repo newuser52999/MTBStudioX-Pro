@@ -23,7 +23,7 @@ int main(){
  if(!provider.available()||provider.kind()!=SpeechProviderKind::Local)return 2;
  SpeechGenerationService service;service.set_local_provider(&provider);
  service.set_routing_mode(SpeechRoutingMode::LocalOnly);
- SpeechRequest request;request.text="Hello";request.locale="en-US";request.voice_id="af_heart";request.output_name="Audio/hello.wav";
+ SpeechRequest request;request.text="Hello";request.locale="en-US";request.voice_id="af_heart";request.output_name="hello.wav";
  const auto result=service.generate(request);
  if(!called||!result||result.used_online||result.provider!=SpeechProviderKind::Local)return 3;
  request.voice_id="../bad";

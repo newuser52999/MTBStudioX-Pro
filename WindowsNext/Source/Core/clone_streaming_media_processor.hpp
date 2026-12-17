@@ -56,7 +56,7 @@ public:
         MediaOutputBudget budget(max_file_bytes_, max_total_bytes_);
         if (!source || !destination || request.media.relative_path.empty() ||
             request.chunk_bytes == 0U || request.chunk_bytes > 4U * 1024U * 1024U ||
-            request.input_size > max_input_file_bytes_ || request.output_size > max_input_file_bytes_)
+            request.input_size > max_input_file_bytes_)
             return StreamingMediaError::InvalidRequest;
         const auto found = providers_.find(request.media.kind);
         if (found == providers_.end()) return StreamingMediaError::ProviderMissing;

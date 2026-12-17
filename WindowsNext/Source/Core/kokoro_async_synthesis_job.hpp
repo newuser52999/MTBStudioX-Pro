@@ -17,7 +17,7 @@ public:
  [[nodiscard]] bool start(std::shared_ptr<const KokoroWorkerProcess> worker,
                           KokoroSynthesisRequest request) {
   std::lock_guard<std::mutex> lock(mutex_);
-  if(state_==AsyncSynthesisState::Running || !worker ||
+  if(state_==AsyncSynthesisState::Running || !worker || !worker->configured() ||
      KokoroProviderContract::validate(request)!=KokoroRequestError::None) return false;
   if(future_.valid()) {
    if(future_.wait_for(std::chrono::seconds(0))!=std::future_status::ready) return false;

@@ -45,6 +45,8 @@ int main() {
     const auto input_root = root / "input";
     std::filesystem::create_directories(input_root / "models", ec);
     if (ec) return 5;
+    std::filesystem::create_directories(root / "disk_project", ec);
+    if (ec) return 11;
     { std::ofstream out(input_root / "models/from_disk.obj", std::ios::binary); out << "disk"; }
     const auto disk_result = ClonePipeline(CloneFolderLayout(root / "disk_project"))
         .run_from_directory(input_root, {}, &providers);

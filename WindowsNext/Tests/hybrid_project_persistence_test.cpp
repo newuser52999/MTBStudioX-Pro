@@ -1,4 +1,5 @@
 #include "../Source/Core/hybrid_project_persistence.hpp"
+#include "../Source/Core/stage_generation_session.hpp"
 #include <sstream>
 int main(){
  using namespace mtb::sim_make;
@@ -96,21 +97,64 @@ int main(){
  if(loaded_clock.timeline()!=&v3_loaded.media_timeline()||loaded_clock.duration_ms()!=500||
     !loaded_clock.play()||!loaded_clock.seek(125)||loaded_clock.active_clips().size()!=1)return 41;
  std::stringstream v0("MTBHYBRID 0\n\"Bad ver\" 0 2 1 1 0 1\n0\n0 0 0 0 0\n");
- std::stringstream v9("MTBHYBRID 9\n\"Future ver\" 0 2 1 1 0 1\n0\n0 0 0 0 0\n");
- if(load_project(v0,preserved)||load_project(v9,preserved)||preserved.setup().project_name!="Keep this")return 27;
+ std::stringstream v10("MTBHYBRID 10\n\"Future ver\" 0 2 1 1 0 1\n0\n0 0 0 0 0\n");
+ if(load_project(v0,preserved)||load_project(v10,preserved)||preserved.setup().project_name!="Keep this")return 27;
 
  // Version 7 preserves stage state but has no video scenes; version 6 has neither.
  auto v7_text=saved_text;
- if(v7_text.compare(0,12,"MTBHYBRID 8\n")!=0)return 45;
+ if(v7_text.compare(0,12,"MTBHYBRID 9\n")!=0)return 45;
  v7_text.replace(0,12,"MTBHYBRID 7\n");
  const auto scene_block=v7_text.rfind("\"MTBVIDEO_SCENES 1");
  if(scene_block==std::string::npos)return 53;
  v7_text.erase(scene_block);
- std::stringstream v7(v7_text);HybridProjectSession v7_loaded;
+ auto old_kinds=v7_text;
+ for(const auto& kinds:{std::pair<std::string,std::string>{"3 0 12 \"Intro video\"","3 0 2 \"Intro video\""},
+     {"4 0 11 \"Poster\"","4 0 2 \"Poster\""},{"5 0 13 \"Intro frames\"","5 0 2 \"Intro frames\""}}){
+  const auto at=old_kinds.find(kinds.first);if(at==std::string::npos)return 62;
+  old_kinds.replace(at,kinds.first.size(),kinds.second);
+ }
+ std::stringstream v7(old_kinds);HybridProjectSession v7_loaded;
  if(!load_project(v7,v7_loaded)||!v7_loaded.video_scenes().scenes().empty()||
     v7_loaded.stage_objects().size()!=2||v7_loaded.stage_checkpoints().size()!=2||
     v7_loaded.stage_checkpoints().active_id()!=81)return 54;
- auto v6_text=v7_text;
+
+ // The three different files that all called themselves version 8.
+ const auto cues_at=saved_text.rfind("\n0\n");
+ if(cues_at==std::string::npos)return 55;
+ auto v8_scenes=saved_text.substr(0,cues_at+1);v8_scenes.replace(0,12,"MTBHYBRID 8\n");
+ // Its writer numbered Video 11 and knew no Image or FrameSequence.
+ const auto renumber=[](std::string& text,const std::string& from,const std::string& to){
+  const auto at=text.find(from);if(at==std::string::npos)return false;
+  text.replace(at,from.size(),to);return true;
+ };
+ if(!renumber(v8_scenes,"3 0 12 \"Intro video\"","3 0 11 \"Intro video\"")||
+    !renumber(v8_scenes,"4 0 11 \"Poster\"","4 0 2 \"Poster\"")||
+    !renumber(v8_scenes,"5 0 13 \"Intro frames\"","5 0 2 \"Intro frames\""))return 56;
+ std::stringstream scenes_in(v8_scenes);HybridProjectSession from_scenes;
+ if(!load_project(scenes_in,from_scenes)||from_scenes.assets().find(3)->kind!=AssetKind::Video||
+    from_scenes.assets().find(4)->kind!=AssetKind::Background||
+    from_scenes.video_scenes().scenes().size()!=1||from_scenes.media_timeline().size()!=3)return 57;
+ auto v8_media=v7_text;v8_media.replace(0,12,"MTBHYBRID 8\n");
+ std::stringstream media_in(v8_media);HybridProjectSession from_media;
+ if(!load_project(media_in,from_media)||from_media.assets().find(3)->kind!=AssetKind::Video||
+    from_media.assets().find(4)->kind!=AssetKind::Image||
+    from_media.assets().find(5)->kind!=AssetKind::FrameSequence||!from_media.video_scenes().scenes().empty())return 58;
+ auto v8_dialogue=v7_text;v8_dialogue.replace(0,12,"MTBHYBRID 8\n");
+ if(!renumber(v8_dialogue,"3 0 12 \"Intro video\"","3 0 3 \"Intro video\"")||
+    !renumber(v8_dialogue,"4 0 11 \"Poster\"","4 0 2 \"Poster\"")||
+    !renumber(v8_dialogue,"5 0 13 \"Intro frames\"","5 0 2 \"Intro frames\""))return 59;
+ v8_dialogue+="1\n5 0 100 0 \"Hello\" \"en\"\n";
+ std::stringstream dialogue_in(v8_dialogue);HybridProjectSession from_dialogue;
+ if(!load_project(dialogue_in,from_dialogue)||from_dialogue.dialogue().size()!=1||
+    from_dialogue.assets().find(3)->kind!=AssetKind::Animation||from_dialogue.media_timeline().size()!=3)return 60;
+ // Opening any of them and saving again gives a version 9 file that reopens.
+ for(const auto* session:{&from_scenes,&from_media,&from_dialogue}){
+  std::stringstream again;HybridProjectSession reopened;
+  if(!save_project(again,*session)||again.str().compare(0,12,"MTBHYBRID 9\n")!=0||
+     !load_project(again,reopened)||reopened.media_timeline().size()!=3)return 61;
+ }
+ auto v6_text=old_kinds;
+ // Files before version 8 knew neither Image, Video nor FrameSequence.
  v6_text.replace(0,12,"MTBHYBRID 6\n");
  const auto state_block=v6_text.rfind("\"MTB_STAGE_STATE_1");
  if(state_block==std::string::npos)return 46;
@@ -139,5 +183,15 @@ int main(){
  for(int l=0;l<64;++l)dup_anim<<"\"\" 0 0 0 1\n";
  dup_anim<<"0\n2\n9001 0 0 0 1 0 1\n9001 1 0 0 1 0 1\n";
  if(load_project(dup_anim,preserved)||preserved.setup().project_name!="Keep this")return 30;
+ // Generated terrain must survive project serialization without geometry changes.
+ mtb::stage::StageGenerationRequest generated;generated.preset=mtb::stage::GenerationPreset::Hills;generated.segments=24;
+ if(!mtb::stage::generate_project_stage(original,generated,true))return 51;
+ std::stringstream terrain_file;
+ HybridProjectSession terrain_loaded;
+ if(!save_project(terrain_file,original)||!load_project(terrain_file,terrain_loaded)||terrain_loaded.stage_objects().size()!=24||terrain_loaded.stage_checkpoints().size()!=0)return 52;
+ for(unsigned i=1;i<=24;++i){
+  const auto* a=original.stage_objects().find(i);const auto* b=terrain_loaded.stage_objects().find(i);
+  if(!a||!b||a->visual.bounds.x!=b->visual.bounds.x||a->visual.bounds.y!=b->visual.bounds.y||a->visual.bounds.width!=b->visual.bounds.width||a->visual.bounds.height!=b->visual.bounds.height||a->kind!=b->kind)return 53;
+ }
  return 0;
 }

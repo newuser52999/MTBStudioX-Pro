@@ -7,6 +7,7 @@
 #include "sim_make_character_model_import.hpp"
 #include "sprite_character_set.hpp"
 #include "character_skeleton.hpp"
+#include "dialogue_track.hpp"
 #include <unordered_map>
 #include "sim_make_ai_policy.hpp"
 #include "media_timeline.hpp"
@@ -53,6 +54,7 @@ class HybridProjectSession {
  mtb::stage::StageEditorRuntimeBridge stage_runtime_;
  mtb::stage::InteractiveStage stage_objects_;
  mtb::stage::StageCheckpointSystem stage_checkpoints_;
+ mtb::audio::DialogueTrack dialogue_;
  AiPolicy ai_;
  ProjectSetup setup_{};
 public:
@@ -161,10 +163,14 @@ public:
   if(!open_)return false;
   stage_objects_=objects;stage_checkpoints_=checkpoints;return true;
  }
+ // Dialogue lines (text, timing, locale, optional voice asset), saved with
+ // the project from file version 8.
+ const mtb::audio::DialogueTrack& dialogue()const{return dialogue_;}
+ mtb::audio::DialogueTrack& dialogue(){return dialogue_;}
  mtb::stage::StageEditorRuntimeBridge& stage_runtime(){return stage_runtime_;}
  const mtb::stage::StageEditorRuntimeBridge& stage_runtime()const{return stage_runtime_;}
  bool load_stage_runtime(const std::filesystem::path& project_root,const std::vector<mtb::stage::StageTextureBinding>& textures){return open_&&stage_runtime_.load(stage_config_,project_root,assets_,setup_.engine,textures);}
- std::vector<mtb::sprites::RenderSprite> stage_render_commands(mtb::parallax::Position camera,double zoom)const{return open_?stage_runtime_.render_commands(camera,zoom):std::vector<mtb::sprites::RenderSprite>{};}
+ std::vector<mtb::sprites::RenderSprite> stage_render_commands(mtb::parallax::Position camera,double zoom,mtb::parallax::Position pivot={})const{return open_?stage_runtime_.render_commands(camera,zoom,pivot):std::vector<mtb::sprites::RenderSprite>{};}
  bool set_stage_config(const mtb::stage::StageConfig& config,const std::filesystem::path& project_root){
   if(!open_||!mtb::stage::valid_config_assets(config,project_root,assets_,setup_.engine))return false;
   stage_config_=config;return true;
@@ -188,6 +194,7 @@ public:
   stage_runtime_.clear();
   stage_objects_=mtb::stage::InteractiveStage{};
   stage_checkpoints_=mtb::stage::StageCheckpointSystem{};
+  dialogue_.clear();
   ai_=AiPolicy{};
   open_=true;
   return true;

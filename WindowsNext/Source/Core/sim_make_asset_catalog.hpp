@@ -12,6 +12,13 @@
 namespace mtb::sim_make {
 // Append new kinds only: persisted numeric values for existing assets stay stable.
 enum class AssetKind : std::uint8_t { Character, Stage, Background, Animation, Audio, Effect, TileSet, Building, Road, Vehicle, UserInterface, Image, Video, FrameSequence };
+// Media the app imported before Image and Video existed keeps its old kind:
+// MP4 files are Animation records and stills are Background, Character, UI and
+// so on. Those records must keep working, and keep their other uses.
+inline bool holds_video(const AssetKind kind){return kind==AssetKind::Video||kind==AssetKind::Animation;}
+inline bool holds_picture(const AssetKind kind){
+ return kind!=AssetKind::Audio&&kind!=AssetKind::Video&&kind!=AssetKind::Animation;
+}
 enum class AssetState : std::uint8_t { Pending, Imported, Failed };
 struct AssetRecord {
  std::uint64_t id=0;

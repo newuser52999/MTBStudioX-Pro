@@ -5,6 +5,7 @@
 #include <mfapi.h>
 #include <mfidl.h>
 #include <mfreadwrite.h>
+#include "media_foundation_runtime.hpp"
 #include <wrl/client.h>
 #include <algorithm>
 #include <cstdint>
@@ -30,7 +31,7 @@ inline bool extract_soundtrack(const std::filesystem::path& movie,
                                const std::function<void(std::uint64_t)>& check_space={}){
  using Microsoft::WRL::ComPtr;
  if(!end_ms||end_ms>86400000||!movie.is_absolute()||!staging_wav.is_absolute())return false;
- if(FAILED(MFStartup(MF_VERSION)))return false;
+ if(!mtb::media::media_foundation_available()||FAILED(MFStartup(MF_VERSION)))return false;
  struct Shutdown {~Shutdown(){MFShutdown();}} shutdown;
  constexpr DWORD track=MF_SOURCE_READER_FIRST_AUDIO_STREAM;
  ComPtr<IMFSourceReader> reader;

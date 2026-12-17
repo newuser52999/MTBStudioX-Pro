@@ -1,5 +1,6 @@
 #pragma once
 #include "project_wav_name.hpp"
+#include "utf8_path.hpp"
 #include <algorithm>
 #include <filesystem>
 #include <memory>
@@ -62,8 +63,8 @@ class MediaTimeline {
   const auto* asset=assets.find(c.asset_id);
   if(!asset||asset->state!=AssetState::Imported)return false;
   if(c.kind==MediaClipKind::Audio&&asset->kind!=AssetKind::Audio)return false;
-  if(c.kind==MediaClipKind::Video&&asset->kind!=AssetKind::Video)return false;
-  if(c.kind==MediaClipKind::Image&&asset->kind!=AssetKind::Image&&asset->kind!=AssetKind::FrameSequence)return false;
+  if(c.kind==MediaClipKind::Video&&!holds_video(asset->kind))return false;
+  if(c.kind==MediaClipKind::Image&&!holds_picture(asset->kind))return false;
   return c.text.empty();
  }
 public:
@@ -76,7 +77,7 @@ public:
  std::filesystem::path wav_path(std::uint64_t id)const{
   const auto source=audio_source(id);
   if(audio_root_.empty()||!source||!source->wav)return {};
-  return audio_root_/std::filesystem::u8path(source->relative_source);
+  return audio_root_/mtb::utf8_path(source->relative_source);
  }
  const std::vector<MediaTimelineClip>& clips()const{return clips_;}
  std::size_t size()const{return clips_.size();}

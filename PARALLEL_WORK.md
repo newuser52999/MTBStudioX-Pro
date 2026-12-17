@@ -18,6 +18,49 @@ The application steps in WindowsNext/docs/CLAUDE_STAGE_HANDOFF.md are for Claude
 ## Phone Claude — claude-phone/* branches (added 2026-12-13)
 Owns CI speed and build-time fixes in `.github/workflows/` only, on its own `claude-phone/...` branches, delivered by pull request into `claude-physics-development`. Does not edit `WindowsNext/` source, CMake files or the Codex branch. The PC Claude session keeps `claude-physics-development`; Codex keeps `codex/windows-integrated`.
 
+## Unwired modules (added 2026-12-14)
+Before deleting or rewriting a header the app does not use, check
+[WindowsNext/docs/MODULE_STATUS.md](WindowsNext/docs/MODULE_STATUS.md). It
+records which are superseded, which wait for a feature, and who owns them.
+Gemini, if active, works on its own branch (`gemini-development`) and should
+agree a scope here before editing files listed for Claude or Codex.
+
+## Role split proposed by the owner (2026-12-14)
+
+The owner proposed this split; Claude confirmed its branch the same day.
+ChatGPT (Codex) confirms on its own branch. Until then, the table above stays
+in force for anything not listed here.
+
+| Owner | Branch | Scope |
+| --- | --- | --- |
+| ChatGPT (Codex) | `codex/windows-integrated` (or another `codex/*` branch) | Core module integration, generators, physics providers, asset management, runtime services, focused regression tests, module fixes and patches |
+| Claude | `claude-physics-development` | Windows compilation, application shell (`main.cpp`, AppShell windows), CMake integration, full regression testing, executable packaging, Hugging Face publishing, Windows build repairs |
+| Gemini | `gemini-development` | To be agreed here before editing files listed above |
+
+Hand-offs and rules under this split:
+
+- Physics providers move to ChatGPT. Claude's latest physics work stays as it
+  is: survival motion on the MTBX bridge (`survival_bridge_motion.hpp`,
+  59927e5) and fighting knockback (`fighting_knockback.hpp`, `place()` in
+  `fighting_physics_runtime.hpp`, 9a9cb67), both with tests. Further changes to
+  those Core headers are ChatGPT's; Claude only changes how `main.cpp` calls them.
+- New Core modules and tests from ChatGPT need two things from Claude: CMake
+  registration (the `foreach(test_name ...)` list and the
+  `windows-smoke.yml` target list) and any application wiring. Record those
+  requests under "Next handoff" in BUILD_CHECKLIST.md with the file names and
+  the function to call.
+- Nobody commits to `main` or merges into it without the owner's approval.
+  Read `main` and `module-integration` freely, but commit on your own branch.
+- Verified Windows builds reach Hugging Face only through the full-regression
+  workflow's `publish-huggingface` job, each in its own
+  `builds/<branch>/v<version>-<sha>/` folder. The owner's
+  `huggingface-sync.yml` on `main` stays as it is.
+
+## Voice Generator: free providers only (owner, 2026-12-14)
+Use only free voice providers (Windows built-in voices, Kokoro, Piper). Do not
+add paid or API-key services such as ElevenLabs, Azure or OpenAI. See
+[WindowsNext/docs/VOICE_PROVIDERS.md](WindowsNext/docs/VOICE_PROVIDERS.md).
+
 ## Voice pipeline handoff — 2026-12-15
 
 Codex inspected the owner-supplied voice generation service/pipeline code against this branch. The new pipeline's seven foundational headers and its two service/pipeline files are not yet present; the existing speech service uses a different encoded-WAV provider contract. Do not paste the pipeline into the current tree as-is. See [WindowsNext/docs/VOICE_PIPELINE_HANDOFF.md](WindowsNext/docs/VOICE_PIPELINE_HANDOFF.md) for the exact dependency inventory, API mismatch, C++20/CMake ownership handoff, integration sequence and verification requirements. Claude owns CMake/CI changes. Codex can implement the small foundational Core headers and focused tests on this branch once the new provider/audio-buffer contracts are established.

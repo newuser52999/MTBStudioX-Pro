@@ -5,7 +5,7 @@
 using namespace mtb::audio;
 int main(){
  std::vector<float> pcm(3200U,0.0f);
- for(std::size_t i=800U;i<2400U;++i)pcm[i]=i%2U?0.5f:-0.5f;
+ for(std::size_t i=1600U;i<3200U;++i)pcm[i]=i%2U?0.5f:-0.5f;
  AudioClipView source{pcm.data(),1600U,8000U,2U};
  mtb::sim_make::MediaTimelineClip clip;
  clip.id=1;clip.track_id=1;clip.asset_id=2;clip.kind=mtb::sim_make::MediaClipKind::Audio;

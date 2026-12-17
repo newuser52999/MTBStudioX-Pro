@@ -2,7 +2,7 @@
 int main(){
  using namespace mtb::sim_make;
  AssetCatalog assets;
- if(!assets.add({1,EngineId::Fighting,AssetKind::Background,"Video","Media/scene.mp4","v",AssetState::Imported})||
+ if(!assets.add({1,EngineId::Fighting,AssetKind::Video,"Video","Media/scene.mp4","v",AssetState::Imported})||
     !assets.add({2,EngineId::Fighting,AssetKind::Audio,"Music","Media/music.wav","a",AssetState::Imported}))return 1;
  MediaTimeline timeline;
  if(!timeline.add({10,1,1,MediaClipKind::Video,1000,200,4000,{}},assets)||

@@ -1,4 +1,4 @@
-#include "blueprint_execution_queue.hpp"
+#include "../Source/Core/blueprint_execution_queue.hpp"
 
 #include <atomic>
 #include <cassert>

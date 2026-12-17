@@ -45,12 +45,12 @@ struct Source final:mtb::app::TimelineMediaSource {
 int main(){
  using namespace mtb::sim_make;
  AssetCatalog assets;
- for(std::uint64_t id:{1,2,3})
-  assert(assets.add({id,EngineId::Platformer,AssetKind::Background,"Asset "+std::to_string(id),"Assets/a"+std::to_string(id)+".png","",AssetState::Imported}));
+ for(std::uint64_t id:{1,2,3,4})
+  assert(assets.add({id,EngineId::Platformer,id%2==0?AssetKind::Image:AssetKind::Video,"Asset "+std::to_string(id),"Assets/a"+std::to_string(id)+".png","",AssetState::Imported}));
  MediaTimeline timeline;
  assert(timeline.add({10,1,1,MediaClipKind::Video,0,0,1000,""},assets));
  assert(timeline.add({20,2,2,MediaClipKind::Image,0,0,2000,""},assets));
- assert(timeline.add({30,3,3,MediaClipKind::Image,2500,0,500,""},assets));
+ assert(timeline.add({30,3,2,MediaClipKind::Image,2500,0,500,""},assets));
  MediaTimelinePlayback clock(&timeline);
  MediaTimelineVideoSync video;
  MediaTimelineImageSync images;
@@ -107,7 +107,7 @@ int main(){
 
  // Between stills nothing shows; the later still then shows on its own.
  assert(clock.seek(2200)&&update()&&!viewport.showing());
- assert(clock.seek(2600)&&update()&&viewport.showing()&&viewport.frame().pixels[0]==3);
+ assert(clock.seek(2600)&&update()&&viewport.showing()&&viewport.frame().pixels[0]==2);
 
  clock.pause();
  assert(update()&&viewport.showing()&&!viewport.showing_video());
@@ -120,8 +120,8 @@ int main(){
  assert(clock.seek(2700)&&update()&&source.image_loads==loads);
 
  // Two stills at once: the lower clip id wins whichever order they arrive in.
- assert(timeline.add({25,4,1,MediaClipKind::Image,2500,0,500,""},assets));
- assert(clock.seek(2800)&&update()&&viewport.frame().pixels[0]==1);
+ assert(timeline.add({25,4,4,MediaClipKind::Image,2500,0,500,""},assets));
+ assert(clock.seek(2800)&&update()&&viewport.frame().pixels[0]==4);
 
  // A decoder that cannot produce a frame invalidates the clip and is retried.
  assert(timeline.remove(25)&&clock.seek(100));

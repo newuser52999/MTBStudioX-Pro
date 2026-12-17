@@ -39,6 +39,11 @@ public:
           timeout_ms_(timeout_ms),
           max_output_bytes_(max_output_bytes) {}
 
+    // False until both local programs have been chosen.
+    [[nodiscard]] bool configured() const noexcept {
+        return !python_.empty() && !script_.empty() && timeout_ms_ != 0U;
+    }
+
     [[nodiscard]] WorkerProcessResult synthesize(
         const KokoroSynthesisRequest& request) const noexcept {
         WorkerProcessResult result;

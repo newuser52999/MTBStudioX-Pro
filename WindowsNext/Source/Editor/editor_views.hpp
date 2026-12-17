@@ -1,0 +1,180 @@
+#pragma once
+// Lightweight viewports for the Qt editor. They paint with QPainter only when
+// their data changes (no timers while idle), so the editor stays cheap.
+// NativeViewport is the bridge to the native renderer: on Windows it hands
+// its own HWND to Core's DX12 device and swap chain.
+#include "../Core/character_model.hpp"
+#include "../Core/stage_objects.hpp"
+#include "../Core/stage_config.hpp"
+#include <QImage>
+#include <QVector3D>
+#include <QWidget>
+#include <memory>
+#include <vector>
+
+namespace mtb::editor {
+struct GlbMesh;
+
+class CharacterView : public QWidget {
+ Q_OBJECT
+public:
+ explicit CharacterView(QWidget* parent=nullptr);
+ void set_model(const character::CharacterModel& model){model_=model;update();}
+ QSize sizeHint()const override{return {360,520};}
+protected:
+ void paintEvent(QPaintEvent*)override;
+private:
+ character::CharacterModel model_;
+};
+
+// Orbitable, flat-shaded preview of a triangle mesh (imported .glb). Drag to
+// orbit, wheel to zoom, double-click to reset. Painted only on change.
+class ModelView : public QWidget {
+ Q_OBJECT
+public:
+ explicit ModelView(QWidget* parent=nullptr);
+ void set_mesh(const GlbMesh* mesh,const QString& caption);
+ void clear(const QString& message);
+ int drawn_triangles()const{return drawn_;}
+ QSize sizeHint()const override{return {360,520};}
+protected:
+ void paintEvent(QPaintEvent*)override;
+ void mousePressEvent(QMouseEvent*)override;
+ void mouseMoveEvent(QMouseEvent*)override;
+ void mouseDoubleClickEvent(QMouseEvent*)override;
+ void wheelEvent(QWheelEvent*)override;
+private:
+ std::vector<QVector3D> tris_;   // 3 points per triangle, centred and unit-scaled
+ QString caption_,message_;
+ float yaw_=30,pitch_=-15,distance_=2.6f;
+ QPointF last_;
+ int drawn_=0;
+};
+
+// Skeleton view: bones as lines, joints as dots. Drag to turn, click a joint
+// to select its bone.
+class RigView : public QWidget {
+ Q_OBJECT
+public:
+ explicit RigView(QWidget* parent=nullptr);
+ void set_rig(const std::vector<QVector3D>& joints,const std::vector<int>& parents,const QStringList& names,int selected);
+ QSize sizeHint()const override{return {360,520};}
+Q_SIGNALS:
+ void bone_clicked(int index);
+protected:
+ void paintEvent(QPaintEvent*)override;
+ void mousePressEvent(QMouseEvent*)override;
+ void mouseMoveEvent(QMouseEvent*)override;
+ void mouseReleaseEvent(QMouseEvent*)override;
+private:
+ QPointF project(const QVector3D& p)const;
+ std::vector<QVector3D> joints_;std::vector<int> parents_;QStringList names_;
+ int selected_=-1;float yaw_=20;QPointF press_,last_;bool dragged_=false;
+};
+
+class StageView : public QWidget {
+ Q_OBJECT
+public:
+ explicit StageView(QWidget* parent=nullptr);
+ void set_stage(const stage::InteractiveStage& objects,const stage::StageConfig& config);
+ void set_selected(std::uint64_t id){selected_=id;update();}
+ QSize sizeHint()const override{return {640,320};}
+Q_SIGNALS:
+ void object_clicked(std::uint64_t id);
+protected:
+ void paintEvent(QPaintEvent*)override;
+ void mousePressEvent(QMouseEvent*)override;
+private:
+ QRectF world_bounds()const;
+ QTransform view_transform()const;
+ std::vector<stage::InteractiveObject> objects_;
+ int layer_count_=0;
+ std::uint64_t selected_=0;
+};
+
+struct TimelineItem { std::uint64_t id=0; int track=0; double start=0,duration=0; QString label; QColor color; };
+class TimelineView : public QWidget {
+ Q_OBJECT
+public:
+ explicit TimelineView(QWidget* parent=nullptr);
+ void set_tracks(const QStringList& tracks,const std::vector<TimelineItem>& items,double length);
+ void set_playhead(double t){playhead_=t;update();}
+ double playhead()const{return playhead_;}
+ void set_selected(std::uint64_t id){selected_=id;update();}
+ std::uint64_t selected()const{return selected_;}
+ QSize sizeHint()const override{return {640,200};}
+ QString unit=QStringLiteral("s");
+Q_SIGNALS:
+ void item_selected(std::uint64_t id);
+ void item_moved(std::uint64_t id,double new_start);
+ void playhead_moved(double t);
+protected:
+ void paintEvent(QPaintEvent*)override;
+ void mousePressEvent(QMouseEvent*)override;
+ void mouseMoveEvent(QMouseEvent*)override;
+ void mouseReleaseEvent(QMouseEvent*)override;
+private:
+ double to_time(double x)const;
+ double to_x(double t)const;
+ QRectF item_rect(const TimelineItem& item)const;
+ QStringList tracks_;
+ std::vector<TimelineItem> items_;
+ double length_=10,playhead_=0;
+ std::uint64_t selected_=0,dragging_=0;
+ double drag_offset_=0,drag_start_=0;
+ bool scrubbing_=false;
+ static constexpr int header_=110,row_=28,ruler_=22;
+};
+
+class TexturePreview : public QWidget {
+ Q_OBJECT
+public:
+ explicit TexturePreview(QWidget* parent=nullptr);
+ void set_image(const QImage& image){image_=image;update();}
+ void set_tiling(int tiles){tiles_=tiles<1?1:tiles;update();}
+ void set_zoom(double zoom){zoom_=zoom;update();}
+ QSize sizeHint()const override{return {480,480};}
+protected:
+ void paintEvent(QPaintEvent*)override;
+private:
+ QImage image_;
+ int tiles_=1;
+ double zoom_=1;
+};
+
+// Native rendering bridge. On Windows with a working DX12 device this widget
+// is a native child window whose HWND is the swap-chain target; otherwise it
+// paints a QPainter fallback of the stage layers so the editor still works.
+class NativeViewport : public QWidget {
+ Q_OBJECT
+public:
+ explicit NativeViewport(QWidget* parent=nullptr);
+ ~NativeViewport()override;
+ bool native_active()const;
+ QString status()const{return status_;}
+ void set_clear_color(const QColor& c){clear_=c;update();}
+ // Stage to draw: background layers at the project camera, objects on top.
+ void set_stage(const stage::InteractiveStage& objects,const stage::StageConfig& config);
+ // Self-test hook: draws one frame now; true if the native path presented it.
+ bool render_native_frame();
+ int native_textures()const;
+ bool start_native();
+ void stop_native();
+ QPaintEngine* paintEngine()const override;
+ QSize sizeHint()const override{return {640,360};}
+Q_SIGNALS:
+ void status_changed(const QString& status);
+protected:
+ void paintEvent(QPaintEvent*)override;
+ void resizeEvent(QResizeEvent*)override;
+private:
+ struct Native;
+ std::unique_ptr<Native> native_;
+ QColor clear_{24,28,36};
+ QStringList layers_;
+ stage::StageConfig config_{};
+ std::vector<stage::InteractiveObject> objects_;
+ QString status_;
+};
+
+}

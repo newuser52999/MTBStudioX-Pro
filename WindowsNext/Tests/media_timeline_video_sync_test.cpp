@@ -124,8 +124,8 @@ struct Sink final:mtb::sim_make::MediaVideoSink{
 int main(){
  using namespace mtb::sim_make;
  AssetCatalog assets;
- if(!assets.add({1,EngineId::Fighting,AssetKind::Background,"Scene","scene.mp4","v",AssetState::Imported})||
-    !assets.add({2,EngineId::Fighting,AssetKind::Background,"Cutscene","cut.mp4","c",AssetState::Imported})||
+ if(!assets.add({1,EngineId::Fighting,AssetKind::Video,"Scene","scene.mp4","v",AssetState::Imported})||
+    !assets.add({2,EngineId::Fighting,AssetKind::Video,"Cutscene","cut.mp4","c",AssetState::Imported})||
     !assets.add({3,EngineId::Fighting,AssetKind::Audio,"Music","music.wav","a",AssetState::Imported}))return 1;
  MediaTimeline timeline;
  if(!timeline.add({10,1,1,MediaClipKind::Video,0,250,4000,{}},assets)||
@@ -180,14 +180,10 @@ int main(){
  if(!sync.update(clock,sink)||sync.active_count()!=2)return 30;
  sync.close_all(sink);
  sink.paused_preview=false;
- // Invalid source-time arithmetic must fail closed without opening a decoder.
+ // A source time that would overflow is refused before it can reach a decoder.
  MediaTimeline overflow_timeline;
- if(!overflow_timeline.add({90,1,1,MediaClipKind::Video,0,
-    (std::numeric_limits<std::uint64_t>::max)()-5U,10U,{}},assets))return 30;
- MediaTimelinePlayback overflow_clock(&overflow_timeline);
- MediaTimelineVideoSync overflow_sync;Sink overflow_sink;
- if(!overflow_clock.play()||overflow_sync.update(overflow_clock,overflow_sink)||
-    overflow_sink.opens!=0U||overflow_sync.active_count()!=0U)return 31;
+ if(overflow_timeline.add({90,1,1,MediaClipKind::Video,0,
+    (std::numeric_limits<std::uint64_t>::max)()-5U,10U,{}},assets)||overflow_timeline.size()!=0)return 31;
 #ifdef _WIN32
  if(FAILED(CoInitializeEx(nullptr,COINIT_MULTITHREADED)))return 49;
  if(FAILED(MFStartup(MF_VERSION))){CoUninitialize();return 50;}

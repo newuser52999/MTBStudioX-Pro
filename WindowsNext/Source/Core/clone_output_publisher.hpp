@@ -39,7 +39,7 @@ public:
                 return PublishError::InvalidPath;
 
             if (!safe_parents(layout_.working_data(), source.parent_path()) ||
-                !safe_parents(layout_.new_clone(), destination.parent_path()))
+                !safe_parents(layout_.new_clone(), destination.parent_path(), true))
                 return PublishError::LinkOrReparsePoint;
 
             std::error_code ec;
@@ -95,7 +95,8 @@ private:
     }
 
     static bool safe_parents(const std::filesystem::path& base,
-                             const std::filesystem::path& parent) {
+                             const std::filesystem::path& parent,
+                             bool may_be_missing = false) {
         std::error_code ec;
         const auto relative = std::filesystem::relative(parent, base, ec);
         if (ec) return false;
@@ -104,6 +105,10 @@ private:
             if (part == "." || part.empty()) continue;
             current /= part;
             const auto status = std::filesystem::symlink_status(current, ec);
+            // A folder that is not there yet cannot be a link. It is created
+            // next, and the whole chain is then checked again.
+            if (may_be_missing &&
+                status.type() == std::filesystem::file_type::not_found) return true;
             if (ec || std::filesystem::is_symlink(status) ||
                 !std::filesystem::is_directory(status)) return false;
 #ifdef _WIN32

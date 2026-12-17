@@ -17,7 +17,7 @@ struct Video final:MediaVideoSink{
 int main(){
  AssetCatalog assets;
  if(!assets.add({1,EngineId::Fighting,AssetKind::Audio,"Music","music.wav","a",AssetState::Imported})||
-    !assets.add({2,EngineId::Fighting,AssetKind::Background,"Video","video.mp4","v",AssetState::Imported}))return 1;
+    !assets.add({2,EngineId::Fighting,AssetKind::Video,"Video","video.mp4","v",AssetState::Imported}))return 1;
  MediaTimeline timeline;
  if(!timeline.add({10,1,1,MediaClipKind::Audio,0,100,5000,{}},assets)||
     !timeline.add({11,2,2,MediaClipKind::Video,0,250,5000,{}},assets))return 2;
@@ -26,9 +26,10 @@ int main(){
  auto result=sync.update(clock,audio,video);
  if(!result.ok()||sync.active_audio_count()!=1U||sync.active_video_count()!=1U||
     audio.active.at(10).source_position_ms!=100U||video.active.at(11).source_position_ms!=250U)return 4;
+ // Audio keeps playing by itself between seeks, so it is not told its position again.
  clock.advance(250);
  result=sync.update(clock,audio,video);
- if(!result.ok()||audio.active.at(10).source_position_ms!=350U||
+ if(!result.ok()||audio.active.at(10).source_position_ms!=100U||
     video.active.at(11).source_position_ms!=500U)return 5;
  if(!clock.seek(1000))return 6;
  result=sync.update(clock,audio,video);

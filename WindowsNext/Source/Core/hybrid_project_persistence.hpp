@@ -1,5 +1,6 @@
 #pragma once
 #include "hybrid_project_session.hpp"
+#include "utf8_path.hpp"
 #include "stage_state.hpp"
 #include "video_scene_persistence.hpp"
 #include <iomanip>
@@ -11,6 +12,16 @@
 
 namespace mtb::sim_make {
 
+inline constexpr std::size_t kMaxDialogueCues=10000;
+// Language codes such as en, fr-CA or zh_Hant: letters, digits, '-' and '_'.
+// Also stops a missing closing quote on the text from being read as a locale.
+inline bool valid_dialogue_locale(const std::string& locale){
+ if(locale.empty()||locale.size()>32)return false;
+ for(char c:locale)
+  if(!((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='-'||c=='_'))return false;
+ return true;
+}
+
 // Versioned, text-based project persistence. Load is transactional: the
 // destination session is replaced only after every field validates.
 inline bool save_project(std::ostream& out,const HybridProjectSession& session) {
@@ -21,7 +32,7 @@ inline bool save_project(std::ostream& out,const HybridProjectSession& session) 
  if(assets.size()>100000||ai.sources().size()>10000||session.media_timeline().size()>10000)return false;
  MediaTimeline timeline_check;
  for(const auto& clip:session.media_timeline().clips())if(!timeline_check.add(clip,session.assets()))return false;
- out<<"MTBHYBRID 8\n"
+ out<<"MTBHYBRID 9\n"
     <<std::quoted(p.project_name)<<' '<<static_cast<unsigned>(p.engine)<<' '
     <<static_cast<unsigned>(p.dimension)<<' '<<static_cast<unsigned>(p.physics)<<' '
     <<p.offline_first<<' '<<p.online_enabled<<' '<<p.local_players<<'\n';
@@ -50,7 +61,7 @@ inline bool save_project(std::ostream& out,const HybridProjectSession& session) 
  const auto& stage=session.stage_config();
  if(!mtb::stage::valid_config(stage))return false;
  out<<std::setprecision(17)<<stage.camera_x<<' '<<stage.camera_y<<' '<<stage.zoom<<'\n';
- for(const auto& layer:stage.layers){const auto path=std::filesystem::path(layer.path).u8string();out<<std::quoted(path)<<' '<<layer.depth<<' '<<layer.x<<' '<<layer.y<<' '<<layer.visible<<'\n';}
+ for(const auto& layer:stage.layers){const auto path=mtb::path_utf8(std::filesystem::path(layer.path));out<<std::quoted(path)<<' '<<layer.depth<<' '<<layer.x<<' '<<layer.y<<' '<<layer.visible<<'\n';}
  const auto& skeletons=session.character_skeletons();if(skeletons.size()>10000)return false;
  out<<skeletons.size()<<'\n';
  for(const auto& entry:skeletons){const auto& bones=entry.second.bones();if(!entry.first||bones.empty()||bones.size()>1024)return false;out<<entry.first<<' '<<bones.size()<<'\n';
@@ -76,18 +87,40 @@ inline bool save_project(std::ostream& out,const HybridProjectSession& session) 
  std::ostringstream stage_state;
  if(!mtb::stage::save_stage_state(stage_state,session.stage_objects(),session.stage_checkpoints()))return false;
  out<<std::quoted(stage_state.str())<<'\n';
- // Version 8 adds editable video scene records without changing older fields.
+ // Version 9: editable video scenes, then dialogue lines.
  std::ostringstream video_scenes;
  if(!mtb::media::save_video_scenes(video_scenes,session.video_scenes()))return false;
  const auto video_scene_text=video_scenes.str();
  if(video_scene_text.size()>(8u<<20))return false;
  out<<std::quoted(video_scene_text)<<'\n';
+ const auto& cues=session.dialogue().cues();
+ if(cues.size()>kMaxDialogueCues)return false;
+ out<<cues.size()<<'\n';
+ for(const auto& cue:cues){
+  if(!valid_dialogue_locale(cue.locale))return false;
+  out<<cue.id<<' '<<cue.start_ms<<' '<<cue.end_ms<<' '<<cue.voice_asset_id<<' '
+     <<std::quoted(cue.text)<<' '<<std::quoted(cue.locale)<<'\n';
+ }
  return static_cast<bool>(out);
 }
 
-inline bool load_project(std::istream& in,HybridProjectSession& destination) {
- std::string magic;unsigned version=0;
- if(!(in>>magic>>version)||magic!="MTBHYBRID"||(version<1||version>8))return false;
+namespace project_layout {
+// Three branches each wrote their own "MTBHYBRID 8", so the number alone does
+// not say what follows. Version 9 holds all of it; these name the older ones.
+struct Layout {
+ unsigned newest_kind;        // highest asset kind number the writer knew
+ bool eleven_is_video;        // kind 11 meant Video, not today's Image
+ bool scenes,dialogue;        // blocks after the stage state
+ bool explicit_media;         // Image and Video kinds were already in use
+};
+inline constexpr Layout current{static_cast<unsigned>(AssetKind::FrameSequence),false,true,true,true};
+inline constexpr Layout legacy{static_cast<unsigned>(AssetKind::UserInterface),false,false,false,false};
+inline constexpr Layout v8_scenes{11,true,true,false,false};
+inline constexpr Layout v8_dialogue{static_cast<unsigned>(AssetKind::UserInterface),false,false,true,false};
+inline constexpr Layout v8_media{static_cast<unsigned>(AssetKind::FrameSequence),false,false,false,true};
+}
+inline bool load_project_body(std::istream& in,unsigned version,const project_layout::Layout& layout,
+                              HybridProjectSession& destination) {
  ProjectSetup setup;unsigned engine=0,dimension=0,physics=0;
  if(!(in>>std::quoted(setup.project_name)>>engine>>dimension>>physics
         >>setup.offline_first>>setup.online_enabled>>setup.local_players))return false;
@@ -106,8 +139,9 @@ inline bool load_project(std::istream& in,HybridProjectSession& destination) {
   if(!(in>>a.id>>aengine>>kind>>std::quoted(a.logical_name)
         >>std::quoted(a.relative_source)>>std::quoted(a.content_hash)>>state))return false;
   if(aengine>static_cast<unsigned>(EngineId::TransportTycoon)||
-     kind>(version>=8?static_cast<unsigned>(AssetKind::FrameSequence):static_cast<unsigned>(AssetKind::UserInterface))||
+     kind>layout.newest_kind||
      state>static_cast<unsigned>(AssetState::Failed))return false;
+  if(layout.eleven_is_video&&kind==11)kind=static_cast<unsigned>(AssetKind::Video);
   a.engine=static_cast<EngineId>(aengine);a.kind=static_cast<AssetKind>(kind);
   a.state=static_cast<AssetState>(state);
   if(!candidate.assets().add(a))return false;
@@ -143,15 +177,15 @@ inline bool load_project(std::istream& in,HybridProjectSession& destination) {
         clip.source_in_ms>>clip.duration_ms>>std::quoted(clip.text))||
       kind>static_cast<unsigned>(MediaClipKind::Subtitle))return false;
    clip.kind=static_cast<MediaClipKind>(kind);
-   // v1-v7 projects predate explicit video/image asset kinds. Migrate only
-   // assets referenced by a typed media clip; leave unrelated legacy records.
-   if(version<8&&clip.kind!=MediaClipKind::Subtitle){
-    const auto* legacy=candidate.assets().find(clip.asset_id);
-    if(legacy&&legacy->state==AssetState::Imported){
-     const auto expected=clip.kind==MediaClipKind::Video?AssetKind::Video:
-       (clip.kind==MediaClipKind::Image?AssetKind::Image:AssetKind::Audio);
-     if(legacy->kind!=expected&&!candidate.assets().set_kind_for_legacy_migration(clip.asset_id,expected))return false;
-    }
+   // Files from before explicit media kinds may hold a clip whose asset has an
+   // unrelated kind. Change only those records; one that already fits keeps its
+   // kind, because the stage and character tools look it up by that kind.
+   if(!layout.explicit_media&&clip.kind!=MediaClipKind::Subtitle&&clip.kind!=MediaClipKind::Audio){
+    const auto* old=candidate.assets().find(clip.asset_id);
+    const bool video=clip.kind==MediaClipKind::Video;
+    if(old&&old->state==AssetState::Imported&&old->kind!=AssetKind::Audio&&
+       !(video?holds_video(old->kind):holds_picture(old->kind))&&
+       !candidate.assets().set_kind_for_legacy_migration(clip.asset_id,video?AssetKind::Video:AssetKind::Image))return false;
    }
    if(!candidate.add_media_clip(clip))return false;
   }
@@ -161,7 +195,7 @@ inline bool load_project(std::istream& in,HybridProjectSession& destination) {
   if(!(in>>stage.camera_x>>stage.camera_y>>stage.zoom))return false;
   for(auto& layer:stage.layers){std::string path;int visible=0;
    if(!(in>>std::quoted(path)>>layer.depth>>layer.x>>layer.y>>visible)||(visible!=0&&visible!=1))return false;
-   try{layer.path=std::filesystem::u8path(path).wstring();}catch(...){return false;}
+   try{layer.path=mtb::utf8_path(path).wstring();}catch(...){return false;}
    layer.visible=visible!=0;
   }
   if(!candidate.restore_stage_config(stage))return false;
@@ -188,14 +222,38 @@ inline bool load_project(std::istream& in,HybridProjectSession& destination) {
   std::istringstream state(text);mtb::stage::InteractiveStage objects;mtb::stage::StageCheckpointSystem checkpoints;
   if(!mtb::stage::load_stage_state(state,objects,checkpoints)||!candidate.restore_stage_state(objects,checkpoints))return false;
  }
- if(version>=8){std::string text;
+ if(layout.scenes){std::string text;
   if(!(in>>std::quoted(text))||text.size()>(8u<<20))return false;
   std::istringstream scenes(text);
   if(!mtb::media::load_video_scenes(scenes,candidate.video_scenes()))return false;
  }
+ if(layout.dialogue){std::size_t cue_count=0;
+  if(!(in>>cue_count)||cue_count>kMaxDialogueCues)return false;
+  for(std::size_t i=0;i<cue_count;++i){mtb::audio::DialogueCue cue;
+   if(!(in>>cue.id>>cue.start_ms>>cue.end_ms>>cue.voice_asset_id>>std::quoted(cue.text)>>std::quoted(cue.locale)))return false;
+   // add() refuses a zero or repeated id, empty or over-long text, and bad timing.
+   if(!valid_dialogue_locale(cue.locale)||!candidate.dialogue().add(std::move(cue)))return false;
+  }
+ }
  in>>std::ws;if(!in.eof())return false;
  destination=std::move(candidate);
  return true;
+}
+
+inline bool load_project(std::istream& in,HybridProjectSession& destination) {
+ std::string magic;unsigned version=0;
+ if(!(in>>magic>>version)||magic!="MTBHYBRID"||version<1||version>9)return false;
+ if(version==9)return load_project_body(in,version,project_layout::current,destination);
+ if(version<8)return load_project_body(in,version,project_layout::legacy,destination);
+ // Each version 8 writer ends the file differently (a quoted block, a count, or
+ // nothing) and the reader insists on reaching the end, so one layout can fit.
+ std::ostringstream rest;rest<<in.rdbuf();
+ const auto text=rest.str();
+ for(const auto& layout:{project_layout::v8_scenes,project_layout::v8_dialogue,project_layout::v8_media}){
+  std::istringstream body(text);
+  if(load_project_body(body,version,layout,destination))return true;
+ }
+ return false;
 }
 
 } // namespace mtb::sim_make

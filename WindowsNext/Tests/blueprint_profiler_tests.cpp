@@ -81,7 +81,7 @@ int main()
     }
 
     // 2. Sorting metrics, top-N limits, and multi-graph summaries.
-    (void)profiler.record(2U, 30U, 10.0);
+    (void)profiler.record(2U, 30U, 20.0); // above graph 1's total of 11 ms
 
     const auto top2 = profiler.slowest_nodes(1U, 2U);
     if (top2.size() != 2U || top2.front().node_id != 10U) {

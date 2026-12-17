@@ -127,7 +127,7 @@ int main() {
         [](const StreamingMediaRequest& req, const MediaChunkReadFn& read,
            const MediaChunkWriteFn& write) {
             if (req.media.relative_path == "video/fail.mp4") return false;
-            std::array<std::byte, 8> data{};
+            std::array<std::byte, 4> data{}; // no larger than one chunk
             std::size_t count = 0U;
             if (!read(data, count) || count != 3U) return false;
             return write(std::span<const std::byte>(data.data(), count));
