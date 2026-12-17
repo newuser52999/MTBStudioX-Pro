@@ -10,13 +10,15 @@
 #include <variant>
 #include <vector>
 
+namespace mtb::memory { class MtbUmaMemoryManager; }
+
 namespace mtb::hip {
 
 enum class ComputeBackend : std::uint8_t { None, HipDevice, CpuFallback, SimulatedDevice };
 enum class HipErrorCode : std::uint32_t {
     None, InvalidArgument, InvalidState, SdkNotCompiled, NoCompatibleDevice,
     HipApiError, AllocationFailed, TransferFailed, SynchronizeFailed,
-    ForeignBuffer, KernelMissing, CallbackFailed, ArithmeticOverflow
+    ForeignBuffer, KernelMissing, CallbackFailed, ArithmeticOverflow, BudgetRejected, BudgetReleaseFailed
 };
 struct HipError {
     HipErrorCode code{HipErrorCode::None};
@@ -63,6 +65,9 @@ struct ComputeConfig {
     bool require_gfx1150_match{false};
     bool allow_cpu_fallback{true};
     bool prefer_hip{true};
+    // Optional shared ledger, only for a separately confirmed UMA system.
+    // All ledger and provider access must be serialized by the owner.
+    std::shared_ptr<mtb::memory::MtbUmaMemoryManager> uma_budget{};
 };
 struct ComputeTelemetry {
     bool initialized{false};
@@ -76,6 +81,8 @@ struct ComputeTelemetry {
     std::uint64_t uploads{0}, downloads{0};
     std::uint64_t gpu_operations{0}, simulated_operations{0}, cpu_fallback_operations{0};
     std::uint64_t device_failures{0}, release_failures{0};
+    bool uma_budget_enabled{false};
+    std::uint64_t budget_rejections{0}, budget_release_failures{0};
 };
 
 using CpuComputeKernel=std::function<bool(const std::uint8_t*,std::size_t,std::uint8_t*,std::size_t)>;
@@ -115,6 +122,7 @@ private:
     std::size_t bytes_{0};
     void* device_ptr_{nullptr};
     std::vector<std::uint8_t> host_{};
+    std::uint64_t budget_id_{0}, budget_serial_{0};
 };
 
 // Serialized access only. Each buffer retains its original session, so
