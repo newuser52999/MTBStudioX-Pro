@@ -76,15 +76,23 @@ struct WavefrontCompatibilityReport {
         block_threads,block_threads>0 && block_threads<=1024 && block_threads%32==0,
         block_threads>0 && block_threads<=1024 && block_threads%64==0};
 }
+struct PhysicsFrameStepReport {
+    // Routes used by the two successful suboperations. These can differ.
+    PhysicsExecutionPath integration_path{PhysicsExecutionPath::None};
+    PhysicsExecutionPath broadphase_path{PhysicsExecutionPath::None};
+};
+
 struct PhysicsAdapterTelemetry {
     bool initialized{false},hip_sdk_compiled{false};
     PhysicsExecutionPath active_path{PhysicsExecutionPath::None}; // available device route
-    PhysicsExecutionPath last_execution_path{PhysicsExecutionPath::None}; // completed nonempty workload
+    PhysicsExecutionPath last_execution_path{PhysicsExecutionPath::None}; // last successful suboperation; None on failed/empty public workload
     int device_index{-1};
     std::string device_name{},gcn_arch_name{};
     WavefrontCompatibilityReport wavefront{};
     std::uint64_t integration_steps{0},broadphase_queries{0},cpu_fallback_steps{0},
         hip_operations{0},simulated_operations{0},device_failures{0};
+    // Suboperation counters above include successful work later rolled back.
+    std::uint64_t committed_frame_steps{0},rolled_back_frame_steps{0};
 };
 
 [[nodiscard]] Result<void> integrate_particles_cpu_reference(
@@ -114,6 +122,11 @@ public:
     void shutdown() noexcept;
     [[nodiscard]] Result<void> step_particles(std::vector<ParticleState>&,const IntegrationParams&);
     [[nodiscard]] Result<std::vector<BroadPhasePair>> detect_broadphase_pairs(const std::vector<Aabb3f>&);
+    // A single transaction: advance particles, derive post-step sphere AABBs,
+    // then generate pairs. Neither caller vector changes on failure.
+    // Discrete broadphase only, no swept bounds or contact resolution.
+    [[nodiscard]] Result<PhysicsFrameStepReport> step_frame(
+        std::vector<ParticleState>&,const IntegrationParams&,std::vector<BroadPhasePair>&);
     [[nodiscard]] bool is_initialized() const noexcept { return telemetry_.initialized; }
     [[nodiscard]] const PhysicsAdapterTelemetry& telemetry() const noexcept { return telemetry_; }
 private:
