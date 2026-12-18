@@ -127,6 +127,7 @@ jobs:
           stage_editor_runtime_bridge_test
           stage_generation_test
           stage_object_editor_test
+          stage_object_place_test
           stage_objects_test
           stage_package_test
           stage_physics_basic_test

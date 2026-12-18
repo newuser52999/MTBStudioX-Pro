@@ -542,6 +542,11 @@ public:
   add->addWidget(button(tr("+ Hazard"),this,[this]{add_object(stage::ObjectKind::Hazard);}));
   add->addWidget(button(tr("+ Pickup"),this,[this]{add_object(stage::ObjectKind::Pickup);}));
   side->addLayout(add);
+  auto* add_more=new QHBoxLayout;
+  add_more->addWidget(button(tr("+ Ground"),this,[this]{add_object(stage::ObjectKind::Static);}));
+  add_more->addWidget(button(tr("+ Door"),this,[this]{add_object(stage::ObjectKind::Door);}));
+  add_more->addWidget(button(tr("+ Breakable"),this,[this]{add_object(stage::ObjectKind::Destructible);}));
+  side->addLayout(add_more);
   auto* starts=new QHBoxLayout;
   auto* add_start=button(tr("+ Start point"),this,[this]{add_start_point();});
   add_start->setToolTip(tr("Add a place where the player starts or comes back. Drag it in the view to move it."));
@@ -589,6 +594,7 @@ public:
   });
   connect(view_,&StageView::point_clicked,this,[this](std::uint64_t id){select_point(id);});
   connect(view_,&StageView::point_dropped,this,[this](std::uint64_t id,double x,double y){move_start_point(id,x,y);});
+  connect(view_,&StageView::object_placed,this,[this](std::uint64_t id,double x,double y,double w,double h){place_object(id,x,y,w,h);});
   connect(table_,&QTableWidget::itemSelectionChanged,this,[this]{view_->set_selected(view_selected(),selected_point());});
  }
  bool set_native(bool on){
@@ -704,15 +710,45 @@ public:
   });
   return true;
  }
- void add_object(stage::ObjectKind kind){
-  const auto& objects=doc_->session().stage_objects().objects();
-  std::uint64_t id=1;double right=0,ground=ground_->value();
-  for(const auto& o:objects){id=std::max(id,o.visual.id+1);right=std::max(right,o.visual.bounds.x+o.visual.bounds.width);ground=std::min(ground,o.visual.bounds.y);}
-  stage::InteractiveObject o;
-  o.visual.id=id;o.kind=kind;
-  const double x=objects.empty()?64:right*0.5,w=kind==stage::ObjectKind::Platform?128:32;
-  o.visual.bounds={x,ground-(kind==stage::ObjectKind::Platform?120:32),w,kind==stage::ObjectKind::Platform?16.0:32.0};
-  doc_->apply(tr("Add object"),[&]{return doc_->session().stage_objects().add(o);});
+ // Adds one object in a free place near the selected object, or the middle
+ // of the stage; ground continues the stage to the right. It is then selected,
+ // ready to drag or resize.
+ bool add_object(stage::ObjectKind kind){
+  namespace edit=app::stage_edit;
+  const auto& s=doc_->session();
+  const auto& objects=s.stage_objects();
+  double near_x=64;
+  if(const auto* o=objects.find(view_selected()))near_x=o->visual.bounds.x+o->visual.bounds.width/2;
+  else if(!objects.objects().empty()){
+   double low=objects.objects().front().visual.bounds.x,high=low;
+   for(const auto& o:objects.objects()){low=std::min(low,o.visual.bounds.x);high=std::max(high,o.visual.bounds.x+o.visual.bounds.width);}
+   near_x=(low+high)/2;
+  }
+  scene2d::Bounds place;
+  if(!edit::free_place(objects,s.stage_checkpoints(),kind,near_x,place,stage::StagePlay::player_width,stage::StagePlay::player_height)){
+   Q_EMIT doc_->message(kind==stage::ObjectKind::Static?tr("There is no room for more ground."):tr("There is no free ground for that. Add ground first."));
+   return false;
+  }
+  if(objects.objects().empty()&&kind==stage::ObjectKind::Static)place.y=ground_->value();
+  const auto id=edit::next_object_id(objects);
+  if(!doc_->apply(tr("Add object"),[&]{return edit::add_object(doc_->session().stage_objects(),id,kind,place,edit::default_detail(kind));}))return false;
+  refresh();
+  for(int r=0;r<table_->rowCount();++r)if(table_->item(r,0)->text().toULongLong()==id){table_->selectRow(r);break;}
+  return true;
+ }
+ // An object dragged or resized in the view.
+ bool place_object(std::uint64_t id,double x,double y,double width,double height){
+  namespace edit=app::stage_edit;
+  auto trial=doc_->session().stage_objects();
+  const auto why=edit::place_object(trial,doc_->session().stage_checkpoints(),id,x,y,width,height,stage::StagePlay::player_width,stage::StagePlay::player_height);
+  if(why!=edit::PlaceRefusal::None){
+   Q_EMIT doc_->message(tr("Object %1 stayed where it was: %2.").arg(id).arg(QString::fromWCharArray(edit::place_refusal_text(why))));
+   return false;
+  }
+  return doc_->apply(tr("Move object"),[&]{
+   return edit::place_object(doc_->session().stage_objects(),doc_->session().stage_checkpoints(),id,x,y,width,height,
+                             stage::StagePlay::player_width,stage::StagePlay::player_height)==edit::PlaceRefusal::None;
+  });
  }
  void refresh()override{
   const auto& s=doc_->session();
@@ -794,7 +830,52 @@ public:
   set_playing(false);
   log+=QStringLiteral("Stage: play test (MTBX bridge) %1 - %2\n").arg(played?"ok":"FAILED",play_log);
   const bool starts=start_points_self_test(log);
-  return generated&&count==32&&added&&drawn&&played&&starts&&views_->currentWidget()==view_;
+  const bool placing=objects_self_test(log);
+  return generated&&count==32&&added&&drawn&&played&&starts&&placing&&views_->currentWidget()==view_;
+ }
+ // Adds ground, a door and a breakable, then drags and resizes the ground with
+ // real mouse events, has a drop into other ground refused, and undoes it all.
+ bool objects_self_test(QString& log){
+  auto& objects=doc_->session().stage_objects();
+  auto mouse=[this](QEvent::Type type,QPointF at,bool down){
+   QMouseEvent e(type,at,view_->mapToGlobal(at),type==QEvent::MouseMove?Qt::NoButton:Qt::LeftButton,down?Qt::LeftButton:Qt::NoButton,Qt::NoModifier);
+   QCoreApplication::sendEvent(view_,&e);
+  };
+  // Press at `from` and let go `by` stage units away.
+  auto drag=[&](QPointF from,QPointF by){
+   const QPointF a=view_->to_view(from.x(),from.y()),b=view_->to_view(from.x()+by.x(),from.y()+by.y());
+   mouse(QEvent::MouseButtonPress,a,true);mouse(QEvent::MouseMove,(a+b)/2,true);mouse(QEvent::MouseMove,b,true);
+   const bool drawn=!view_->grab().isNull();
+   mouse(QEvent::MouseButtonRelease,b,false);
+   return drawn;
+  };
+  auto box=[&](std::uint64_t id){const auto* o=objects.find(id);return o?QRectF(o->visual.bounds.x,o->visual.bounds.y,o->visual.bounds.width,o->visual.bounds.height):QRectF();};
+  const int undo=doc_->undo_stack()->index();
+  const auto count=objects.size();
+  double right=0;for(const auto& o:objects.objects())right=std::max(right,o.visual.bounds.x+o.visual.bounds.width);
+  const bool ground=add_object(stage::ObjectKind::Static);
+  const auto ground_id=view_selected();
+  const bool more=ground&&box(ground_id).x()==right&&add_object(stage::ObjectKind::Door)&&objects.find(view_selected())->kind==stage::ObjectKind::Door&&
+                  add_object(stage::ObjectKind::Destructible)&&objects.find(view_selected())->kind==stage::ObjectKind::Destructible&&objects.size()==count+3;
+  bool moved=false,resized=false,refused=false;
+  if(more){
+   const QRectF from=box(ground_id);
+   moved=drag(from.topLeft()+QPointF(4,from.height()/2),{200,-40})&&view_selected()==ground_id&&
+         std::abs(box(ground_id).x()-from.x()-200)<=1&&std::abs(box(ground_id).y()-from.y()+40)<=1&&box(ground_id).size()==from.size();
+   const QRectF at=box(ground_id);
+   view_->set_selected(ground_id);
+   drag(at.bottomRight(),{60,20});
+   resized=std::abs(box(ground_id).width()-at.width()-60)<=1&&std::abs(box(ground_id).height()-at.height()-20)<=1&&box(ground_id).topLeft()==at.topLeft();
+   const QRectF held=box(ground_id);
+   const auto& first=objects.objects().front().visual.bounds;   // the stage's own ground
+   drag(held.topLeft()+QPointF(4,held.height()/2),QPointF(first.x+first.width/2,first.y+first.height/2)-held.topLeft());
+   refused=box(ground_id)==held;
+  }
+  doc_->undo_stack()->setIndex(undo);
+  const bool clean=objects.size()==count;
+  log+=QStringLiteral("Stage: objects add ground/door/breakable %1, drag %2, resize %3, drop into ground refused %4, undo %5\n")
+   .arg(more?"ok":"FAILED",moved?"ok":"FAILED",resized?"ok":"FAILED",refused?"ok":"FAILED",clean?"ok":"FAILED");
+  return more&&moved&&resized&&refused&&clean;
  }
  // Adds, drags, activates, plays from and removes start points as a person does,
  // with real mouse events, and leaves the stage as it was.

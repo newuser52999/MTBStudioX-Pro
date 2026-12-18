@@ -899,6 +899,7 @@ if(BUILD_TESTING)
    stage_editor_runtime_bridge
    stage_generation
    stage_object_editor
+   stage_object_place
    stage_objects
    stage_package
    stage_physics_basic

@@ -68,6 +68,11 @@ Open **Play test level** (or play a project stage).
 - [ ] In the Qt editor's Stage Studio press **+ Start point** twice and drag the
   second flag along a hilly stage: the outline follows the ground and turns red
   off the stage. Press **Begin here**, then play: you start at the green flag.
+- [ ] In the Qt editor's Stage Studio press **+ Ground**, **+ Door** and
+  **+ Breakable**. Drag the new ground away from the stage, then drag the small
+  white square at its lower right corner to resize it: the dashed outline is
+  green where it fits and red over other ground or a start point, and a red
+  drop leaves it where it was with a message. Undo puts each step back.
 - [ ] Press Esc: the window closes. Reopen it, tap Back on the controller
   (keeps playing), then hold Back for half a second (closes).
 

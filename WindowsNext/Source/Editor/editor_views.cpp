@@ -239,8 +239,9 @@ void RigView::mouseReleaseEvent(QMouseEvent* e){
 StageView::StageView(QWidget* parent):QWidget(parent){setMinimumSize(320,180);setAttribute(Qt::WA_OpaquePaintEvent);}
 
 void StageView::set_stage(const stage::InteractiveStage& objects,const stage::StageCheckpointSystem& points,const stage::StageConfig& config){
- objects_=objects;points_=points.snapshot();
+ objects_=objects;points_=points.snapshot();checkpoints_=points;
  held_=0;dragging_=false;   // the stage changed under the mouse
+ held_object_=0;resizing_=false;
  layer_count_=0;for(const auto& l:config.layers)if(!l.path.empty())++layer_count_;
  update();
 }
@@ -283,8 +284,20 @@ void StageView::paintEvent(QPaintEvent*){
   const QRectF r=t.mapRect(QRectF(b.x,b.y,b.width,b.height));
   QColor c=colors[std::min<unsigned>(static_cast<unsigned>(o.kind),5)];
   if(!o.enabled)c.setAlpha(80);
+  if(dragging_&&o.visual.id==held_object_)c.setAlpha(70);
   p.setPen(o.visual.id==selected_?QPen(Qt::white,2):QPen(c.darker(140),1));
   p.setBrush(c);p.drawRect(r);
+  // The corner to drag to resize it.
+  if(o.visual.id==selected_&&!dragging_){p.setPen(QPen(Qt::black,1));p.setBrush(Qt::white);p.drawRect(handle(r));}
+ }
+ if(dragging_&&held_object_){
+  // Where it will go when let go, or red where it cannot.
+  auto trial=objects_;
+  const bool fits=app::stage_edit::place_object(trial,checkpoints_,held_object_,object_to_.x(),object_to_.y(),object_to_.width(),object_to_.height(),
+                                                stage::StagePlay::player_width,stage::StagePlay::player_height)==app::stage_edit::PlaceRefusal::None;
+  const QColor c=fits?QColor(120,230,150):QColor(240,90,80);
+  p.setPen(QPen(c,2,Qt::DashLine));p.setBrush(QColor(c.red(),c.green(),c.blue(),60));
+  p.drawRect(t.mapRect(object_to_));
  }
  // Start points: the outline of the player with a flag on it. Play begins at the green one.
  auto flag=[&](double x,double y,const QColor& c,bool strong){
@@ -315,7 +328,7 @@ void StageView::paintEvent(QPaintEvent*){
 
 void StageView::mousePressEvent(QMouseEvent* e){
  if(e->button()!=Qt::LeftButton)return;
- held_=0;dragging_=false;
+ held_=0;dragging_=false;held_object_=0;resizing_=false;
  const QTransform t=view_transform();
  const QPointF w=t.inverted().map(e->position());
  // Start points are drawn on top, so they are picked first. On a long stage
@@ -331,26 +344,47 @@ void StageView::mousePressEvent(QMouseEvent* e){
  }
  selected_point_=0;
  const auto& all=objects_.objects();
+ auto hold=[&](const stage::InteractiveObject& o,bool corner){
+  const auto& b=o.visual.bounds;
+  object_from_=object_to_=QRectF(b.x,b.y,b.width,b.height);
+  press_=e->position();grab_=w;held_object_=o.visual.id;resizing_=corner;
+  selected_=o.visual.id;update();Q_EMIT object_clicked(selected_);
+ };
+ // The selected object's corner first: it may lie over a neighbour.
+ if(const auto* o=objects_.find(selected_)){
+  const auto& b=o->visual.bounds;
+  if(handle(t.mapRect(QRectF(b.x,b.y,b.width,b.height))).adjusted(-3,-3,3,3).contains(e->position())){hold(*o,true);return;}
+ }
  for(auto it=all.rbegin();it!=all.rend();++it){
   const auto& b=it->visual.bounds;
-  if(QRectF(b.x,b.y,b.width,b.height).contains(w)){selected_=it->visual.id;update();Q_EMIT object_clicked(selected_);return;}
+  if(QRectF(b.x,b.y,b.width,b.height).contains(w)){hold(*it,false);return;}
  }
  selected_=0;update();Q_EMIT object_clicked(0);
 }
 
 void StageView::mouseMoveEvent(QMouseEvent* e){
- if(!held_)return;
+ if(!held_&&!held_object_)return;
  if(!dragging_&&(e->position()-press_).manhattanLength()<QApplication::startDragDistance())return;
  dragging_=true;
- middle_=view_transform().inverted().map(e->position())+grab_;
+ const QPointF w=view_transform().inverted().map(e->position());
+ if(held_)middle_=w+grab_;
+ else{
+  // Whole stage units, so a dropped object lines up with typed numbers.
+  const QPointF d=w-grab_;
+  if(resizing_)object_to_=QRectF(object_from_.topLeft(),QSizeF(std::max(app::stage_edit::min_object_size,std::round(object_from_.width()+d.x())),
+                                                              std::max(app::stage_edit::min_object_size,std::round(object_from_.height()+d.y()))));
+  else object_to_=object_from_.translated(std::round(d.x()),std::round(d.y()));
+ }
  update();
 }
 
 void StageView::mouseReleaseEvent(QMouseEvent* e){
- if(e->button()!=Qt::LeftButton||!held_)return;
- const auto id=held_;const bool moved=dragging_;
- held_=0;dragging_=false;update();
- if(moved)Q_EMIT point_dropped(id,middle_.x(),middle_.y());
+ if(e->button()!=Qt::LeftButton||(!held_&&!held_object_))return;
+ const auto id=held_,object=held_object_;const bool moved=dragging_;
+ held_=0;held_object_=0;dragging_=false;resizing_=false;update();
+ if(moved&&id)Q_EMIT point_dropped(id,middle_.x(),middle_.y());
+ if(moved&&object&&object_to_!=object_from_)
+  Q_EMIT object_placed(object,object_to_.x(),object_to_.y(),object_to_.width(),object_to_.height());
 }
 
 // ---------------------------------------------------------------- Timeline

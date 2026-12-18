@@ -321,6 +321,162 @@ inline bool next_start_place(const stage::InteractiveStage& objects,const stage:
  return false;
 }
 
+// ---- Placing, moving and resizing objects by hand ----
+// Why a drop or resize was refused; the stage is left as it was.
+enum class PlaceRefusal { None,NoObject,BadPlace,TooSmall,OverlapsSolid,CoversStartPoint,LeavesStartPointFloating };
+inline const wchar_t* place_refusal_text(PlaceRefusal why){
+ switch(why){
+  case PlaceRefusal::NoObject:return L"that object is no longer in the stage";
+  case PlaceRefusal::BadPlace:return L"that place is off the stage";
+  case PlaceRefusal::TooSmall:return L"it would be too small to see or touch";
+  case PlaceRefusal::OverlapsSolid:return L"it would be inside other ground or a platform";
+  case PlaceRefusal::CoversStartPoint:return L"it would cover a start point";
+  case PlaceRefusal::LeavesStartPointFloating:return L"a start point would be left with nothing below it";
+  case PlaceRefusal::None:return L"it fits";
+ }
+ return L"it fits";
+}
+inline constexpr double min_object_size=4;
+inline constexpr double max_object_size=100000;
+
+namespace place_detail {
+inline bool solid(const stage::InteractiveObject& o){
+ return o.enabled&&o.visual.collidable&&(o.kind==stage::ObjectKind::Static||o.kind==stage::ObjectKind::Platform);
+}
+// What a player starting there could not get out of, or would be hurt by.
+inline bool covers_start(const stage::InteractiveStage& objects,const stage::InteractiveObject& o){
+ if(!o.enabled||!o.visual.collidable)return false;
+ if(o.kind==stage::ObjectKind::Door)return !objects.door_passable(o.visual.id);
+ return o.kind==stage::ObjectKind::Static||o.kind==stage::ObjectKind::Destructible||o.kind==stage::ObjectKind::Hazard;
+}
+inline bool supported(const stage::InteractiveStage& objects,const stage::CheckpointState& p,
+                      double width,double height){
+ const scene2d::Bounds below{p.x,p.y+height,width,height*4};  // as check_stage judges it
+ for(const auto& o:objects.objects())if(solid(o)&&o.visual.bounds.intersects(below))return true;
+ return false;
+}
+// The problem `candidate` (already in `after`) brings to the stage; problems
+// the stage had before, elsewhere, do not count against it.
+inline PlaceRefusal new_problem(const stage::InteractiveStage& before,const stage::InteractiveStage& after,
+                                const stage::StageCheckpointSystem& points,const stage::InteractiveObject& candidate,
+                                double width,double height){
+ const auto& box=candidate.visual.bounds;
+ if(solid(candidate))
+  for(const auto& o:after.objects())
+   if(o.visual.id!=candidate.visual.id&&solid(o)&&o.visual.bounds.intersects(box))return PlaceRefusal::OverlapsSolid;
+ const auto starts=points.snapshot();
+ if(covers_start(after,candidate))
+  for(const auto& p:starts)if(player_box(p.x,p.y,width,height).intersects(box))return PlaceRefusal::CoversStartPoint;
+ for(const auto& p:starts)
+  if(supported(before,p,width,height)&&!supported(after,p,width,height))return PlaceRefusal::LeavesStartPointFloating;
+ return PlaceRefusal::None;
+}
+inline bool sane_box(double x,double y,double width,double height){
+ return std::isfinite(x)&&std::isfinite(y)&&std::isfinite(width)&&std::isfinite(height)&&
+  std::abs(x)<=max_object_size&&std::abs(y)<=max_object_size&&width<=max_object_size&&height<=max_object_size;
+}
+}
+
+// Puts an object's top-left corner at (x, y) with the given size, as dragging
+// or resizing it in a view does. A lift's path moves with it. Every other
+// setting is kept, and so is its place in the list. Refused, changing nothing,
+// when the object would bring a new problem: solid ground inside other ground,
+// a wall, closed door, breakable or hazard over a start point, or a start point
+// left floating. So a stage that could be played before still can.
+inline PlaceRefusal place_object(stage::InteractiveStage& stage,const stage::StageCheckpointSystem& points,
+                                 std::uint64_t id,double x,double y,double width,double height,
+                                 double player_width=24,double player_height=48){
+ const auto* existing=stage.find(id);
+ if(!existing)return PlaceRefusal::NoObject;
+ if(!place_detail::sane_box(x,y,width,height))return PlaceRefusal::BadPlace;
+ if(width<min_object_size||height<min_object_size)return PlaceRefusal::TooSmall;
+ auto placed=*existing;
+ const double dx=x-placed.visual.bounds.x,dy=y-placed.visual.bounds.y;
+ placed.visual.bounds={x,y,width,height};
+ placed.previous_x+=dx;placed.previous_y+=dy;
+ placed.start_x+=dx;placed.start_y+=dy;placed.end_x+=dx;placed.end_y+=dy;
+ stage::InteractiveStage rebuilt;
+ for(const auto& o:stage.objects())
+  if(!rebuilt.add(o.visual.id==id?placed:o))return PlaceRefusal::BadPlace;
+ const auto why=place_detail::new_problem(stage,rebuilt,points,placed,player_width,player_height);
+ if(why!=PlaceRefusal::None)return why;
+ stage=std::move(rebuilt);
+ return PlaceRefusal::None;
+}
+
+// The size a new object of this kind gets, and where it sits: ground and
+// platforms beside the stage, everything else on the ground.
+inline scene2d::Bounds default_size(stage::ObjectKind kind){
+ switch(kind){
+  case stage::ObjectKind::Static:return {0,0,128,32};
+  case stage::ObjectKind::Platform:return {0,0,128,16};
+  case stage::ObjectKind::Door:return {0,0,24,72};
+  case stage::ObjectKind::Destructible:return {0,0,32,32};
+  case stage::ObjectKind::Hazard:return {0,0,32,12};
+  case stage::ObjectKind::Pickup:return {0,0,20,20};
+ }
+ return {0,0,32,32};
+}
+// Finds a free place near x = near_x for one more object of this kind, sized
+// by default_size, that place_object would accept: ground continues the
+// stage at the same height past its right end; a platform floats a jump above
+// the ground; a door, breakable, hazard or pickup stands on the ground. Tries
+// nearer places first, at most a few thousand.
+inline bool free_place(const stage::InteractiveStage& objects,const stage::StageCheckpointSystem& points,
+                       stage::ObjectKind kind,double near_x,scene2d::Bounds& out,
+                       double player_width=24,double player_height=48){
+ if(!std::isfinite(near_x))return false;
+ auto box=default_size(kind);
+ const auto& all=objects.objects();
+ // Trial: add it with a free id and judge it as place_object does.
+ auto fits=[&](double x,double y){
+  if(!place_detail::sane_box(x,y,box.width,box.height))return false;
+  stage::InteractiveObject o;
+  o.visual.id=next_object_id(objects);o.kind=kind;o.visual.bounds={x,y,box.width,box.height};
+  stage::InteractiveStage after=objects;
+  if(!after.add(o))return false;
+  return place_detail::new_problem(objects,after,points,o,player_width,player_height)==PlaceRefusal::None;
+ };
+ if(kind==stage::ObjectKind::Static){
+  double right=0,top=400;bool any=false;
+  for(const auto& o:all){
+   if(!place_detail::solid(o))continue;
+   const double r=o.visual.bounds.x+o.visual.bounds.width;
+   if(!any||r>right||(r==right&&o.visual.bounds.y<top)){right=r;top=o.visual.bounds.y;any=true;}
+  }
+  const double x=any?right:std::round(near_x-box.width/2);
+  for(int step=0;step<64;++step)if(fits(x+step*box.width,top)){out={x+step*box.width,top,box.width,box.height};return true;}
+  return false;
+ }
+ // Tops of ground under it, highest first. Something standing needs ground
+ // under its whole width; a platform, under its middle.
+ const bool floating=kind==stage::ObjectKind::Platform;
+ auto surfaces=[&](double x){
+  std::vector<double> tops;
+  for(const auto& o:all){
+   const auto& b=o.visual.bounds;
+   const bool under=floating?b.x<=x+box.width/2&&x+box.width/2<=b.x+b.width:b.x<=x&&x+box.width<=b.x+b.width;
+   if(place_detail::solid(o)&&under)tops.push_back(b.y);
+  }
+  std::sort(tops.begin(),tops.end());
+  return tops;
+ };
+ double low=near_x,high=near_x;
+ for(const auto& o:all){low=(std::min)(low,o.visual.bounds.x);high=(std::max)(high,o.visual.bounds.x+o.visual.bounds.width);}
+ const double step=(std::max)(box.width,(high-low)/1024);
+ const double lift=floating?player_height*2.5:kind==stage::ObjectKind::Pickup?player_height/2:0;
+ for(int i=0;i<2048;++i){
+  // near_x, then a step right, a step left, two right, ...
+  const double x=std::round(near_x-box.width/2+((i+1)/2)*step*(i%2?1:-1));
+  if(x<low-box.width||x>high)continue;
+  for(const double top:surfaces(x)){
+   const double y=top-box.height-lift;
+   if(fits(x,y)){out={x,y,box.width,box.height};return true;}
+  }
+ }
+ return false;
+}
+
 // Undo and redo for the stage editor. Call record() with the stage as it was
 // just before a change that succeeded. Snapshots are whole copies: a stage
 // holds at most a few thousand small objects, so this stays cheap and cannot

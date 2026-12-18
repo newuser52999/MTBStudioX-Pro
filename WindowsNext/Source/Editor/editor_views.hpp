@@ -87,6 +87,9 @@ Q_SIGNALS:
  void point_clicked(std::uint64_t id);
  // A start point was dragged and let go; x, y is the middle of the player.
  void point_dropped(std::uint64_t id,double x,double y);
+ // An object was dragged, or resized by its corner, and let go: its new
+ // top-left corner and size in stage units, in whole numbers.
+ void object_placed(std::uint64_t id,double x,double y,double width,double height);
 protected:
  void paintEvent(QPaintEvent*)override;
  void mousePressEvent(QMouseEvent*)override;
@@ -101,6 +104,10 @@ private:
  std::uint64_t selected_=0,selected_point_=0;
  std::uint64_t held_=0;bool dragging_=false;   // the start point under the mouse button
  QPointF press_,grab_,middle_;                 // press in pixels; the rest in stage units
+ stage::StageCheckpointSystem checkpoints_;    // to judge a drop as the editor will
+ std::uint64_t held_object_=0;bool resizing_=false;
+ QRectF object_from_,object_to_;               // stage units: before and where it would go
+ QRectF handle(const QRectF& on_screen)const{return {on_screen.right()-5,on_screen.bottom()-5,10,10};}
 };
 
 struct TimelineItem { std::uint64_t id=0; int track=0; double start=0,duration=0; QString label; QColor color; };

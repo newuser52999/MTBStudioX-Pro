@@ -196,6 +196,17 @@ test (green flag). The table lists them as S1, S2, ...; **Remove** and undo work
 on them too. They are saved with the project and are the same start points the
 native stage editor uses. The self-test does all of this with mouse events.
 
+**+ Ground**, **+ Door** and **+ Breakable** sit beside **+ Platform**,
+**+ Hazard** and **+ Pickup**. Each adds one object in a free place near the
+selected object (ground continues the stage at its right end) and selects it.
+Drag an object to move it; drag the white square at the selected object's lower
+right corner to resize it. The dashed outline is green where it fits and red
+where the drop is refused: solid ground inside other ground, a wall, closed
+door, breakable or hazard over a start point, or ground pulled from under a
+start point. A refused drop changes nothing and says why; problems the stage
+already had elsewhere do not block it. The rules are `place_object` and
+`free_place` in `AppShell/stage_object_editor.hpp`, free of Qt.
+
 ### Building the editor on Linux to test it
 With `qt6-base-dev` the editor builds and its self-test runs with
 `QT_QPA_PLATFORM=offscreen`, which is much quicker than a Windows run. In a

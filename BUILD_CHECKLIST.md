@@ -1171,7 +1171,32 @@ full suite still need verification after GitHub Actions billing is restored.
     and remove start points through mouse events. `QT_EDITOR.md` says how.
   - [ ] Windows PC: the start point line in `HARDWARE_CHECKS.md` section 2.
   - Next: the Qt editor can add objects but not move or resize them, or add
-    ground, doors and breakables one at a time.
+    ground, doors and breakables one at a time. Done below.
+
+### Moving, resizing and adding objects in the Qt editor (Claude, 2026-12-18)
+- [x] Stage Studio in the Qt editor now has **+ Ground**, **+ Door** and
+  **+ Breakable**, and objects can be dragged in the view and resized by a
+  handle at the selected object's lower right corner (`editor_views.cpp`,
+  `workspaces.cpp`). The view shows the drop green or red before it is let go.
+  - Rules, free of Qt, in `AppShell/stage_object_editor.hpp`: `place_object`
+    moves and resizes an object (a lift's path moves with it, list order and
+    settings kept) and refuses a drop that brings a new problem: solid inside
+    other ground, a wall, closed door, breakable or hazard over a start point,
+    ground pulled from under a start point, sizes under 4 units or bad numbers.
+    `free_place` finds where a new object of each kind goes.
+  - New `stage_object_place_test` (CMake and smoke list): fixed cases for every
+    refusal, then 6,000 random drops and resizes and 3,600 added objects on 600
+    generated stages; every accepted one still plays from the same start, and
+    every refused one changes nothing. ASan/UBSan, C++17 and C++20, with
+    stage_object_editor, stage_start_point_place, stage_start_point_blocked,
+    stage_play_start and stage_edit_history_edge: all pass.
+  - The Qt editor was built on Linux (Qt 6.4.2, ASan/UBSan, image loading
+    stubbed) and its self-test passes, with a new step that adds ground, a door
+    and a breakable, drags and resizes the ground with mouse events, has a drop
+    into the stage's ground refused, and undoes it all.
+  - [ ] Windows PC: the new Qt object line in `HARDWARE_CHECKS.md` section 2.
+  - Next: dragging a door's key or a lift's end point, and the same handles in
+    the native stage editor.
 
 ### Lifts going up in play mode (Claude, 2026-12-17)
 - [x] Fixed in `Source/Core/stage_physics_bridge.hpp`, two defects found by
