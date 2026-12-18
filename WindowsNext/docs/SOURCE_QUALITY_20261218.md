@@ -35,6 +35,9 @@ fast build 50178232537.
 | `451927f` | Source Quality System 1.0.0-claude-verified: nine sections, shared foundation, umbrella header, CLI, CMake wiring with runtime-isolation guard, tests |
 | `a45891a` | Two rule refinements found while auditing the real tree (documented include-guard waiver; self-overlapping repeat patterns graded Advisory) |
 | `2070a5a` | This record, the audit report and the BUILD_CHECKLIST entry |
+| `d2c9f8a` | `benchmarks/run_benchmarks.sh`: rebuilds the three before/after baselines from Git (`ac29402`, as the performance notes specify) and runs all three benchmarks; the audit now counts those headers as generated |
+| `5e3f0bd` | Voice pipeline moved to `mtb::audio::voice_pipeline`; new `voice_speech_api_coexistence_test` |
+| `c6ec013` | FFmpeg provider: temp-file leak fixed, launch code shared; new `clone_ffmpeg_process_test` with a stand-in FFmpeg |
 | `1bc48be` | Isolation test fix: smoke run 50185112631 marked it "Not Run" because CTest treats `$<TARGET_FILE:>` as a build dependency; it now passes plain paths and reports Skipped in tests-only builds |
 
 ## 3. The system
@@ -80,6 +83,9 @@ deletes a file.
 
 | Run | Workflow | Commit | Result |
 |---|---|---|---|
+| 50197104006 | Full regression | `c6ec013` | success, **350/350**, including `clone_ffmpeg_process_test` (real Windows launch path) and `voice_speech_api_coexistence_test` |
+| 50197093502 | Smoke | `c6ec013` | success, 256/256 |
+| 50197107570 / 50197111022 / 50197114312 | Qt editor + installer / Blueprint C++20 / fast build | `c6ec013` | success |
 | 50187112156 | Full regression | `1bc48be` | success, 348/348; isolation test Passed against the MSVC-built app; engine audit 2.1 s |
 | 50187108705 | Smoke | `1bc48be` | success, 255/255; isolation test Skipped (app not built in smoke) |
 | 50189486636 | Qt editor, installer, portable | `1bc48be` | success (includes the `zip_writer.cpp` CRC change) |
@@ -110,10 +116,10 @@ Full report: `docs/source_quality_report_20261218/` (`report.md`, `report.json`)
 | 2 CRC-32 copies, one bitwise | **Repaired** (`b25bc14`), 3× faster packing |
 | 64 KiB / 32 KiB stack buffers in worker-thread code (stage ZIP, clone media importer, recording hash, hybrid engine hash) | **Repaired**: heap |
 | `std::min(`/`std::max(` after `<windows.h>` | **Repaired**: parenthesised |
-| 3 benchmark files include baseline headers that exist nowhere; no build file compiles them | **Blocker, not changed**: the baseline headers were never committed. Needs their author (or regeneration) before the benchmarks can build. Not deleted |
-| `mtb::audio::SpeechProviderKind` and `SpeechRequest` defined differently in `speech_generation_service.hpp` (app path) and `voice_speech_provider.hpp` (voice queue/cache path) | **Reported, not changed.** No translation unit includes both today, so nothing is broken now; a file that ever includes both will not compile. Recommended: move the newer voice pipeline's types into `mtb::audio::voice` or merge the two enums. Renaming touches 16 files across two features and needs the owner's choice of which API survives |
+| 3 benchmark files include baseline headers that exist nowhere | **Resolved** (`d2c9f8a`). By design: the baselines are the pre-optimisation headers taken from Git. `run_benchmarks.sh` now does that. All three run with matching results: frame history 8.08× / 2.45× / 3.55×, asset browser 13.75× / 5.21× / 3.37× / 1.65×, CPU upscale 1.57–1.64× |
+| `mtb::audio::SpeechProviderKind` and `SpeechRequest` defined differently in `speech_generation_service.hpp` (app) and `voice_speech_provider.hpp` (voice queue/cache, used only by its tests so far) | **Repaired** (`5e3f0bd`): the pipeline's three headers moved to `mtb::audio::voice_pipeline`; both APIs kept, no behaviour change. Including both failed on `9aab20c` ("multiple definition of enum class mtb::audio::SpeechProviderKind"); the new coexistence test does exactly that. Pipeline tests pass under ASan/UBSan and ThreadSanitizer. Note for Codex: the unmerged `codex/voice-provider-handover` branch (2026-12-15) has older copies of these headers |
 | 14 × 64 KiB `wchar_t` path buffers in `main.cpp` | **Reviewed, kept**: Open/Save dialog paths, one per UI handler on the main thread (1 MiB stack), never nested |
-| `clone_ffmpeg_video_provider.hpp`: ~25 lines of temp-folder, log, NUL handle and job-object setup appear twice | **Reported, not changed**: process-launch code that no test environment here can run. Recommended helper documented for the next Windows session |
+| `clone_ffmpeg_video_provider.hpp`: ~35 lines of launch code repeated | **Repaired** (`c6ec013`), and a **bug found** while testing it: the job folder was removed while the output file was still open, so on Windows every successful conversion left its re-encoded video in `%TEMP%\MTBStudioX_FFmpeg`. Shared `JobFolder` / `run()` / `read_file()` close every stream before removal. New `clone_ffmpeg_process_test` runs the real launch path against a stand-in FFmpeg (success, failures, oversize, bad JPEG, budget, timeout kill, no leftovers): fails on the old code, passes on the new |
 | 4 headers nothing includes: `clone_project_analyzer.hpp`, `dx12_runtime.hpp`, `libvlc_playback_provider.hpp`, `windows_video_frame_extraction.hpp` | **Kept** (no automatic deletion). Owner to decide |
 | 104 possibly unused functions | Advisory list only |
 | `main.cpp` parses 943 KiB of project headers from 230 files; `audio_mixer.hpp` change rebuilds 130 files | Measured; no change (splitting `main.cpp` is a larger refactor) |
@@ -121,10 +127,9 @@ Full report: `docs/source_quality_report_20261218/` (`report.md`, `report.json`)
 
 ## 7. Remaining blockers
 
-1. The three orphaned benchmarks above.
-2. The speech type clash above (owner decision).
-3. Hardware checks that need a real Windows PC: play-window resizing, DX12
+1. Owner decision on the four unreferenced headers (kept).
+2. Hardware checks that need a real Windows PC: play-window resizing, DX12
    presentation, AMD NPU and FFmpeg paths. CI covers compilation, tests and the
    installer; it has no GPU or NPU.
-4. PR #92 is still a draft; it has not been merged into `codex/windows-integrated`
+3. PR #92 is still a draft; it has not been merged into `codex/windows-integrated`
    (waiting for the owner's go-ahead).

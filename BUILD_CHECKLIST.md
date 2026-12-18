@@ -1366,7 +1366,10 @@ record: `WindowsNext/docs/SOURCE_QUALITY_20261218.md`.
 - [x] Repairs from the audit: one FNV-1a (12 copies), one CRC-32 (2 copies;
   stage packing 3.0× faster, byte-identical), heap read buffers in worker
   code, `(std::min)`/`(std::max)` after `<windows.h>`.
-- [ ] Three benchmarks include baseline headers that were never committed.
-- [ ] Two speech APIs define `SpeechProviderKind`/`SpeechRequest` differently;
-  owner to choose which survives.
+- [x] Benchmarks: `benchmarks/run_benchmarks.sh` rebuilds the Git baselines and
+  runs all three (results match; up to 13.75x).
+- [x] Voice pipeline moved to `mtb::audio::voice_pipeline`; the app's speech API
+  and the pipeline now compile together (`voice_speech_api_coexistence_test`).
+- [x] FFmpeg provider no longer leaves converted videos in %TEMP%; launch code
+  shared; `clone_ffmpeg_process_test` runs it against a stand-in FFmpeg.
 - [ ] Owner decision on four unreferenced headers (kept, not deleted).
