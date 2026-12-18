@@ -1219,6 +1219,27 @@ full suite still need verification after GitHub Actions billing is restored.
       pickup and drops it on empty sky (key kept), then undoes it all.
     - [ ] Windows PC: the new lift and key line in `HARDWARE_CHECKS.md` section 2.
   - Next: the same handles in the native stage editor (`main.cpp`).
+  - [x] Same rules in the native stage editor (Claude, 2026-12-18). Its number
+    fields and buttons (Add, Apply, nudge, snap, duplicate) changed objects with
+    no checks, so one Apply could put a wall over the start point or pull the
+    ground from under it. They now go through `checked_edit` and its wrappers
+    `edit_object`, `add_object_checked`, `move_object_checked` and
+    `duplicate_object_checked` in `AppShell/stage_object_editor.hpp`, and a
+    refusal says why ("Not changed: it would cover a start point."). A problem
+    an object already had is not held against it, so an old broken stage can
+    still be fixed one object at a time; no new kind is made. Apply now keeps
+    the object's place in the list (before, it moved to the end). Wired in
+    `main.cpp`; start point fields are unchanged.
+    - New `stage_object_checked_edit_test` (CMake and smoke list): fixed cases
+      for every refusal and the old-problem rule (lift paths too), then 4,800
+      random edits on 400 generated stages; accepted ones still play from the
+      same start, refused ones change nothing. ASan/UBSan C++17 and C++20, with
+      stage_object_editor, stage_object_place and stage_lift_key_drag: all pass.
+      `main.cpp` passed a MinGW g++ 13 C++20 `-fsyntax-only` check. The window
+      self-test's Add, nudge, snap and duplicate steps still fit these rules.
+    - [ ] Windows PC: the new stage object fields line in `HARDWARE_CHECKS.md`
+      section 5.
+    - Still open: drag handles in the native view itself.
 
 ### Lifts going up in play mode (Claude, 2026-12-17)
 - [x] Fixed in `Source/Core/stage_physics_bridge.hpp`, two defects found by

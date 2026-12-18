@@ -585,6 +585,115 @@ inline bool free_place(const stage::InteractiveStage& objects,const stage::Stage
  return false;
 }
 
+// ---- Checked edits for the native editor's fields and buttons ----
+// The native stage editor changes objects through number fields and buttons
+// (Add, Apply, nudge, snap, duplicate) rather than by dragging. These run the
+// same rules as place_object, so either editor leaves a playable stage
+// playable. A problem the object already had is not held against it (an old
+// stage that already has one can still be edited), but no new kind is made.
+namespace place_detail {
+enum : unsigned { problem_overlaps=1,problem_covers=2 };
+// What `o`, as it stands in `objects`, does wrong by itself.
+inline unsigned own_problems(const stage::InteractiveStage& objects,const stage::StageCheckpointSystem& points,
+                             const stage::InteractiveObject& o,double width,double height){
+ unsigned found=0;
+ const auto& box=o.visual.bounds;
+ if(solid(o))
+  for(const auto& other:objects.objects())
+   if(other.visual.id!=o.visual.id&&solid(other)&&other.visual.bounds.intersects(box)){found|=problem_overlaps;break;}
+ if(covers_start(objects,o))
+  for(const auto& p:points.snapshot())
+   if(player_box(p.x,p.y,width,height).intersects(box)){found|=problem_covers;break;}
+ return found;
+}
+inline std::vector<std::uint64_t> own_blockers(const stage::InteractiveStage& objects,const stage::InteractiveObject& o){
+ if(!is_lift(o))return {};
+ return path_blockers(objects,o,o.end_x,o.end_y);
+}
+}
+// Runs `edit` on a copy of the stage and keeps the result only when object
+// `id` (the one edited, added or copied) brings no new problem: solid inside
+// other solid, a wall, closed door, breakable or hazard over a start point, a
+// start point left with nothing below it, or a lift path through fixed ground
+// it did not already cross. `edit` returns false to refuse outright. The stage
+// is unchanged unless None is returned.
+template<class Edit>
+inline PlaceRefusal checked_edit(stage::InteractiveStage& stage,const stage::StageCheckpointSystem& points,
+                                 std::uint64_t id,Edit&& edit,double player_width=24,double player_height=48){
+ auto after=stage;
+ if(!edit(after))return PlaceRefusal::BadPlace;
+ const auto* changed=after.find(id);
+ if(!changed)return PlaceRefusal::NoObject;
+ const auto* previous=stage.find(id);
+ const unsigned had=previous?place_detail::own_problems(stage,points,*previous,player_width,player_height):0;
+ const unsigned has=place_detail::own_problems(after,points,*changed,player_width,player_height)&~had;
+ if(has&place_detail::problem_overlaps)return PlaceRefusal::OverlapsSolid;
+ if(has&place_detail::problem_covers)return PlaceRefusal::CoversStartPoint;
+ for(const auto& p:points.snapshot())
+  if(place_detail::supported(stage,p,player_width,player_height)&&!place_detail::supported(after,p,player_width,player_height))
+   return PlaceRefusal::LeavesStartPointFloating;
+ const auto old_blockers=previous?place_detail::own_blockers(stage,*previous):std::vector<std::uint64_t>{};
+ for(const auto other:place_detail::own_blockers(after,*changed))
+  if(std::find(old_blockers.begin(),old_blockers.end(),other)==old_blockers.end())return PlaceRefusal::PathBlocked;
+ stage=std::move(after);
+ return PlaceRefusal::None;
+}
+// Apply from the fields: kind, box, setting and lift path at once, keeping the
+// object's id and its place in the list.
+inline PlaceRefusal edit_object(stage::InteractiveStage& stage,const stage::StageCheckpointSystem& points,
+                                std::uint64_t id,stage::ObjectKind kind,const scene2d::Bounds& bounds,unsigned detail,
+                                const LiftPath* path=nullptr,double player_width=24,double player_height=48){
+ if(!stage.find(id))return PlaceRefusal::NoObject;
+ if(!place_detail::sane_box(bounds.x,bounds.y,bounds.width,bounds.height))return PlaceRefusal::BadPlace;
+ if(bounds.width<min_object_size||bounds.height<min_object_size)return PlaceRefusal::TooSmall;
+ return checked_edit(stage,points,id,[&](stage::InteractiveStage& s){
+  std::vector<std::uint64_t> order;
+  for(const auto& o:s.objects())order.push_back(o.visual.id);
+  if(!replace_object(s,id,kind,bounds,detail,path))return false;
+  stage::InteractiveStage rebuilt;
+  for(const auto other:order)if(!rebuilt.add(*s.find(other)))return false;
+  s=std::move(rebuilt);
+  return true;
+ },player_width,player_height);
+}
+// Add from the fields with the next free id, given back in `id`.
+inline PlaceRefusal add_object_checked(stage::InteractiveStage& stage,const stage::StageCheckpointSystem& points,
+                                       stage::ObjectKind kind,const scene2d::Bounds& bounds,unsigned detail,
+                                       const LiftPath* path,std::uint64_t& id,
+                                       double player_width=24,double player_height=48){
+ id=0;
+ if(!place_detail::sane_box(bounds.x,bounds.y,bounds.width,bounds.height))return PlaceRefusal::BadPlace;
+ if(bounds.width<min_object_size||bounds.height<min_object_size)return PlaceRefusal::TooSmall;
+ const auto new_id=next_object_id(stage);
+ const auto why=checked_edit(stage,points,new_id,[&](stage::InteractiveStage& s){
+  return add_object(s,new_id,kind,bounds,detail,path);
+ },player_width,player_height);
+ if(why==PlaceRefusal::None)id=new_id;
+ return why;
+}
+// Nudge by (dx, dy), or snap to the grid when `snap_step` is above zero.
+inline PlaceRefusal move_object_checked(stage::InteractiveStage& stage,const stage::StageCheckpointSystem& points,
+                                        std::uint64_t id,double dx,double dy,unsigned snap_step=0,
+                                        double player_width=24,double player_height=48){
+ if(!stage.find(id))return PlaceRefusal::NoObject;
+ return checked_edit(stage,points,id,[&](stage::InteractiveStage& s){
+  return snap_step?snap_object(s,id,snap_step):move_object(s,id,dx,dy);
+ },player_width,player_height);
+}
+// Copy beside the original; the copy's id comes back in `copy`.
+inline PlaceRefusal duplicate_object_checked(stage::InteractiveStage& stage,const stage::StageCheckpointSystem& points,
+                                             std::uint64_t id,double dx,double dy,std::uint64_t& copy,
+                                             double player_width=24,double player_height=48){
+ copy=0;
+ if(!stage.find(id))return PlaceRefusal::NoObject;
+ const auto new_id=next_object_id(stage);
+ const auto why=checked_edit(stage,points,new_id,[&](stage::InteractiveStage& s){
+  return duplicate_object(s,id,dx,dy)==new_id;
+ },player_width,player_height);
+ if(why==PlaceRefusal::None)copy=new_id;
+ return why;
+}
+
 // Undo and redo for the stage editor. Call record() with the stage as it was
 // just before a change that succeeded. Snapshots are whole copies: a stage
 // holds at most a few thousand small objects, so this stays cheap and cannot

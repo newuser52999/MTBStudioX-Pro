@@ -901,6 +901,7 @@ if(BUILD_TESTING)
    stage_editor_runtime_bridge
    stage_generation
    stage_lift_key_drag
+   stage_object_checked_edit
    stage_object_editor
    stage_object_place
    stage_objects

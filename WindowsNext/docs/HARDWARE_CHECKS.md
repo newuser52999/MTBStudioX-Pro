@@ -111,6 +111,10 @@ Open **Play test level** (or play a project stage).
 - [ ] Drag a start point onto a locked door and press Play: a message
   explains the problem. Move it beside the door: the door still blocks until
   the key is picked up.
+- [ ] In the main window's stage object fields, Apply a crate's x onto the
+  start point, nudge ground into a wall, and Add a hazard over the start
+  point: each is refused with a "Not changed: ..." message naming why, and
+  Undo has no extra step. A normal Apply, nudge, snap and duplicate still work.
 - [ ] Save, reopen and export a stage whose image comes from a folder with
   non-English characters in its name, and assign a roster sprite from such a
   folder.

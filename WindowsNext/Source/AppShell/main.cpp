@@ -353,6 +353,13 @@ static bool read_stage_object_fields(HWND w,mtb::stage::ObjectKind& kind,scene2d
  }
  return true;
 }
+// Says why a checked stage edit was refused (the stage is unchanged); true when it was kept.
+static bool stage_edit_kept(HWND w,mtb::app::stage_edit::PlaceRefusal why){
+ if(why==mtb::app::stage_edit::PlaceRefusal::None)return true;
+ const std::wstring text=std::wstring(L"Not changed: ")+mtb::app::stage_edit::place_refusal_text(why)+L".";
+ MessageBoxW(w,text.c_str(),L"Stage objects",MB_OK|MB_ICONINFORMATION);
+ return false;
+}
 static void reset_stage_document(){stage_history.clear();clear_stage_view();stage_config={};stage_camera={};stage_zoom=1;}
 // Replaces the editor stage with the one in the project that has just loaded.
 static bool adopt_project_stage(){
@@ -2178,12 +2185,14 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   if(!read_stage_object_fields(w,kind,bounds,detail))return 0;
   auto before=capture_stage();
   auto& stage=hybrid_project_session.stage_objects();
-  const auto object_id=mtb::app::stage_edit::next_object_id(stage);
-  if(!mtb::app::stage_edit::add_object(stage,object_id,kind,bounds,detail,
-                                       lift_path_given?&lift_path_field:nullptr))
-   MessageBoxW(w,L"The object could not be added.",L"Stage objects",MB_OK|MB_ICONWARNING);
-  else stage_history.record(std::move(before));
-  refresh_stage_objects(w);select_stage_item(w,static_cast<LPARAM>(object_id));refresh_stage_history_buttons(w);
+  std::uint64_t object_id=0;
+  // Same rules as dragging in the Qt editor: nothing new in the ground, over a
+  // start point or across a lift's path.
+  if(stage_edit_kept(w,mtb::app::stage_edit::add_object_checked(stage,hybrid_project_session.stage_checkpoints(),kind,bounds,detail,
+                                       lift_path_given?&lift_path_field:nullptr,object_id,
+                                       mtb::stage::StagePlay::player_width,mtb::stage::StagePlay::player_height)))
+   stage_history.record(std::move(before));
+  refresh_stage_objects(w);if(object_id)select_stage_item(w,static_cast<LPARAM>(object_id));refresh_stage_history_buttons(w);
   return 0;
  }
 
@@ -2234,10 +2243,11 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    return 0;
   }
   if(!read_stage_object_fields(w,kind,bounds,detail))return 0;
-  if(!mtb::app::stage_edit::replace_object(hybrid_project_session.stage_objects(),static_cast<std::uint64_t>(id),kind,bounds,detail,
-                                           lift_path_given?&lift_path_field:nullptr))
-   MessageBoxW(w,L"Those settings were refused; the object was left as it was.",L"Stage objects",MB_OK|MB_ICONWARNING);
-  else stage_history.record(std::move(before));
+  if(stage_edit_kept(w,mtb::app::stage_edit::edit_object(hybrid_project_session.stage_objects(),hybrid_project_session.stage_checkpoints(),
+                                           static_cast<std::uint64_t>(id),kind,bounds,detail,
+                                           lift_path_given?&lift_path_field:nullptr,
+                                           mtb::stage::StagePlay::player_width,mtb::stage::StagePlay::player_height)))
+   stage_history.record(std::move(before));
   refresh_stage_objects(w);select_stage_item(w,id);refresh_stage_history_buttons(w);
   return 0;
  }
@@ -2286,8 +2296,9 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   auto before=capture_stage();
   const auto* object=hybrid_project_session.stage_objects().find(static_cast<std::uint64_t>(id));
   const double dx=object?(std::max)(double(stage_grid_step(w)),object->visual.bounds.width):0;
-  const auto copy=mtb::app::stage_edit::duplicate_object(hybrid_project_session.stage_objects(),static_cast<std::uint64_t>(id),dx,0);
-  if(!copy){MessageBoxW(w,L"The object could not be duplicated.",L"Stage objects",MB_OK|MB_ICONWARNING);return 0;}
+  std::uint64_t copy=0;
+  if(!stage_edit_kept(w,mtb::app::stage_edit::duplicate_object_checked(hybrid_project_session.stage_objects(),hybrid_project_session.stage_checkpoints(),
+       static_cast<std::uint64_t>(id),dx,0,copy,mtb::stage::StagePlay::player_width,mtb::stage::StagePlay::player_height)))return 0;
   stage_history.record(std::move(before));
   refresh_stage_objects(w);select_stage_item(w,static_cast<LPARAM>(copy));refresh_stage_history_buttons(w);
   return 0;
@@ -2318,8 +2329,9 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    const auto* object=hybrid_project_session.stage_objects().find(object_id);
    // Snapping something already on the grid changes nothing: no undo step.
    if(LOWORD(a)==302&&object&&mtb::app::stage_edit::on_grid(object->visual.bounds.x,object->visual.bounds.y,snap_step))moved=false;
-   else moved=LOWORD(a)==302?mtb::app::stage_edit::snap_object(hybrid_project_session.stage_objects(),object_id,snap_step)
-    :mtb::app::stage_edit::move_object(hybrid_project_session.stage_objects(),object_id,dx,dy);
+   else moved=stage_edit_kept(w,mtb::app::stage_edit::move_object_checked(hybrid_project_session.stage_objects(),
+    hybrid_project_session.stage_checkpoints(),object_id,dx,dy,LOWORD(a)==302?(std::max)(snap_step,1u):0u,
+    mtb::stage::StagePlay::player_width,mtb::stage::StagePlay::player_height));
   }else{
    for(const auto& point:hybrid_project_session.stage_checkpoints().snapshot())
     if(point.id==static_cast<std::uint64_t>(-id)&&!(LOWORD(a)==302&&mtb::app::stage_edit::on_grid(point.x,point.y,snap_step))){
