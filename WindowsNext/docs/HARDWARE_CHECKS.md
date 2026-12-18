@@ -142,7 +142,10 @@ Open **Play test level** (or play a project stage).
 - [ ] Text and dialogue panel (bottom of the window): add a line with accents
   or Japanese text, use Start at playhead, change and remove a line, save,
   close and reopen: the lines and their text come back exactly. With an MP4 on
-  the timeline, play through a line: it shows under the subtitles.
+  the timeline, play through a line: it shows under the subtitles, and also
+  on the picture itself, white text on a dark band near the bottom, wrapped to
+  the picture's width. It goes when the line ends, and accents and Japanese
+  draw correctly there too.
 - [ ] Zoom in and out several times on a stage with a backdrop and a
   foreground layer: whatever is in the middle of the view stays in the middle
   (before, the stage slid towards the bottom right). Reset view puts it back.

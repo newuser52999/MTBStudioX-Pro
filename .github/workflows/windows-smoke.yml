@@ -155,6 +155,7 @@ jobs:
           stage_zip_test
           stage_zoom_anchor_test
           studio_layout_test
+          subtitle_overlay_test
           survival_bridge_motion_test
           survival_play_edge_test
           survival_play_test

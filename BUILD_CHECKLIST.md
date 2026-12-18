@@ -383,6 +383,34 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
       drag the scrub bar to it and press Play; the line shows in the subtitle
       area and the playhead stops at the line's end. Remove the line while
       parked past the clips; the playhead moves back to the last clip's end.
+  - [x] Captions on the picture (Claude, 2026-12-18). The note above that lines
+    are drawn in the subtitle text area, not on the DX12 picture, is now out of
+    date: subtitle clips and dialogue lines under the playhead are also drawn on
+    the timeline picture, white text on a translucent dark band near the
+    bottom, centred and wrapped to the picture's width (text a sixteenth of the
+    picture height, 10 to 96 px; at most two fifths of the height, keeping the
+    last lines). New `Source/AppShell/subtitle_overlay.hpp`: portable placement
+    and compositing plus a `SubtitleOverlay` cache (GDI runs only when the text
+    or picture size changes; the composite only when the frame or text
+    changes; a failing or throwing rasterizer shows the plain frame), and
+    `gdi_text_mask` (Segoe UI, grey-scale antialiasing) on Windows. `main.cpp`
+    builds the caption text once (`timeline_captions()`, shared with the text
+    box) and uploads the overlay's picture; the preview re-uploads when the
+    overlay's revision changes. The window self-test's `CheckTimelineVideo`
+    step now also checks that the line at 600 ms is drawn on the picture.
+    - Files: `Source/AppShell/subtitle_overlay.hpp`, `Source/AppShell/main.cpp`,
+      new `Tests/subtitle_overlay_test.cpp` (CMake foreach list and
+      `windows-smoke.yml`; its Windows part runs the real GDI rasterizer),
+      `docs/HARDWARE_CHECKS.md` section 5.
+    - Tests run on Linux: `subtitle_overlay_test` with g++ C++17 ASan/UBSan
+      `-UNDEBUG`, C++20 `-Wall -Wextra -Wconversion -Werror`, and Linux
+      CMake/ctest; `main_control_ids`, `dialogue_edit` and `av_drift_monitor`
+      with ASan/UBSan. MinGW g++ 13 C++20 build of the test (with the GDI
+      part) and `-fsyntax-only` of `main.cpp`. No Wine here, so the GDI part
+      and the self-test step run on the Windows CI.
+    - [ ] Windows PC: play an MP4 with a dialogue line over it; the line reads
+      clearly on the picture at 720p and 1080p, with accents and Japanese, and
+      the video does not stutter while it shows.
   Verified on Windows at 9e4ba60: smoke 95/95 (dialogue_edit,
   dialogue_persistence) and the fast build's window self-test passed every
   step, including "add, change and remove dialogue lines" and "reopen the

@@ -926,6 +926,7 @@ if(BUILD_TESTING)
    stage_zip
    stage_zoom_anchor
    studio_layout
+   subtitle_overlay
    survival_bridge_motion
    survival_play
    survival_play_edge

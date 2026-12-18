@@ -23,6 +23,7 @@
 #include "media_import_job.hpp"
 #include "import_outcome.hpp"
 #include "av_drift_monitor.hpp"
+#include "subtitle_overlay.hpp"
 #include "timeline_edit.hpp"
 #include "long_wav_import.hpp"
 #include "atomic_file.hpp"
@@ -143,6 +144,8 @@ static mtb::Dx12Viewport viewport;
 static mtb::sprites::ImagePreview gpu_preview;
 static mtb::sprites::ImagePreview timeline_preview; // timeline video and still clips
 static std::uint64_t shown_timeline_revision=0;
+// Subtitles and dialogue lines drawn on the timeline picture.
+static mtb::app::SubtitleOverlay timeline_subtitles;
 static mtb::sprites::CharacterPreview character_preview;
 static mtb::sprites::Atlas preview_atlas, opponent_atlas;
 static bool opponent_loaded=false;
@@ -879,9 +882,34 @@ static void update_timeline_media(){
  audio_reported=!audio_ok;picture_reported=!(video_ok&&image_ok);
  // Freeing the last picture is safe here: the viewport waits for the GPU at the
  // end of every frame, so nothing is still reading the texture.
- if(!timeline_viewport.showing()&&shown_timeline_revision!=timeline_viewport.revision()){
-  timeline_preview.reset();shown_timeline_revision=timeline_viewport.revision();
+ if(!timeline_viewport.showing()&&shown_timeline_revision!=0){
+  timeline_preview.reset();timeline_subtitles.reset();shown_timeline_revision=0;
  }
+}
+// Subtitle clips and dialogue lines under the playhead, one per line.
+static std::wstring timeline_captions(){
+ const auto& clock=hybrid_project_session.media_playback();
+ std::wstring captions;
+ for(const auto* clip:clock.active_clips()){
+  if(clip->kind!=mtb::sim_make::MediaClipKind::Subtitle)continue;
+  const int length=static_cast<int>(clip->text.size());
+  const int count=MultiByteToWideChar(CP_UTF8,0,clip->text.data(),length,nullptr,0);
+  if(count<=0)continue;
+  if(!captions.empty())captions+=L"\r\n";
+  const auto offset=captions.size();
+  captions.resize(offset+count);
+  MultiByteToWideChar(CP_UTF8,0,clip->text.data(),length,captions.data()+offset,count);
+  if(captions.size()>4096)break;
+ }
+ // Dialogue lines under the playhead show with the subtitles.
+ const auto spoken=mtb::app::dialogue_edit::now_text(hybrid_project_session.dialogue(),clock.position_ms());
+ if(!spoken.empty()&&captions.size()<4096)captions+=(captions.empty()?L"":L"\r\n")+spoken;
+ return captions;
+}
+// The timeline picture as the viewport shows it: the decoded frame with the
+// captions drawn near its bottom.
+static const mtb::RgbaImage& timeline_picture(){
+ return timeline_subtitles.apply(timeline_viewport.frame(),timeline_viewport.revision(),timeline_captions(),mtb::app::gdi_text_mask);
 }
 static void refresh_timeline(HWND w);
 // Saves the open project where it already lives, the way Save Project does.
@@ -1101,22 +1129,7 @@ static void refresh_timeline(HWND w){
   std::to_wstring(clock.position_ms())+L" / "+std::to_wstring(clock.duration_ms())+
   L" ms     Active clips "+std::to_wstring(active.size());
  SetDlgItemTextW(w,255,label.c_str());
- std::wstring captions;
- for(const auto* clip:active){
-  if(clip->kind!=mtb::sim_make::MediaClipKind::Subtitle)continue;
-  const int length=static_cast<int>(clip->text.size());
-  const int count=MultiByteToWideChar(CP_UTF8,0,clip->text.data(),length,nullptr,0);
-  if(count<=0)continue;
-  if(!captions.empty())captions+=L"\r\n";
-  const auto offset=captions.size();
-  captions.resize(offset+count);
-  MultiByteToWideChar(CP_UTF8,0,clip->text.data(),length,captions.data()+offset,count);
-  if(captions.size()>4096)break;
- }
- // Dialogue lines under the playhead show with the subtitles.
- const auto spoken=mtb::app::dialogue_edit::now_text(hybrid_project_session.dialogue(),clock.position_ms());
- if(!spoken.empty()&&captions.size()<4096)captions+=(captions.empty()?L"":L"\r\n")+spoken;
- SetDlgItemTextW(w,256,captions.c_str());
+ SetDlgItemTextW(w,256,timeline_captions().c_str());
  // The scrub bar tracks the playhead.
  if(const auto bar=GetDlgItem(w,288)){
   const auto length=clock.duration_ms();
@@ -3094,6 +3107,14 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     SetDlgItemInt(w,253,600,FALSE);SendMessageW(w,WM_COMMAND,MAKEWPARAM(254,BN_CLICKED),0);   // seek
     ok=ok&&hybrid_project_session.media_playback().position_ms()==600&&
        control_text(w,256).find(self_test_dialogue_text)!=std::wstring::npos;
+    // ... and is drawn on the picture the viewport shows.
+    {
+     const auto& picture=timeline_picture();
+     const bool drawn=timeline_viewport.showing()&&timeline_subtitles.drawing()&&
+                      &picture!=&timeline_viewport.frame()&&picture.pixels!=timeline_viewport.frame().pixels;
+     window_self_test_runner.note(drawn?"Dialogue line drawn on the timeline picture":"Dialogue line NOT drawn on the timeline picture");
+     ok=ok&&drawn;
+    }
     // Video scenes window: Find scenes on the imported fixture (Media
     // Foundation on the job's worker thread), then put the list back.
     {
@@ -3694,8 +3715,9 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  else if(character_mode){frame_ok=mtb::sprites::update_characters(preview_characters,character_playing?animation_delta:0)&&character_preview.frame(viewport,dx12,character_scene,preview_characters,{{1,1,preview_atlas.width,preview_atlas.height}},preview_rect.right,preview_rect.bottom,monitoring);}
   else if(timeline_viewport.showing()){
-   if(shown_timeline_revision!=timeline_viewport.revision()){timeline_preview.reset();shown_timeline_revision=timeline_viewport.revision();}
-   frame_ok=timeline_preview.frame(viewport,dx12,timeline_viewport.frame(),UINT(preview_rect.right),UINT(preview_rect.bottom),monitoring);
+   const auto& picture=timeline_picture();   // with the captions on it
+   if(shown_timeline_revision!=timeline_subtitles.revision()){timeline_preview.reset();shown_timeline_revision=timeline_subtitles.revision();}
+   frame_ok=timeline_preview.frame(viewport,dx12,picture,UINT(preview_rect.right),UINT(preview_rect.bottom),monitoring);
   }
   else frame_ok=gpu_preview.frame(viewport,dx12,imported_image,UINT(preview_rect.right),UINT(preview_rect.bottom),monitoring);
   if(character_mode&&frame_ok&&!preview_characters.empty()){
