@@ -371,6 +371,10 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
       315 is used on lines 1232 1270") and passes now (134 ids). Run with g++
       C++17 ASan/UBSan `-UNDEBUG`, C++20 `-Werror`, and Linux CMake/ctest with
       `timeline_audio_test` and `window_self_test_test`.
+      Passed on Windows CI at c4d217a: the window self-test logged "Playing
+      kept voice 1 for line 1 (2.4 s); no sound device is running" and passed
+      `PlayKeptVoice`; smoke (with `main_control_ids_test` and
+      `timeline_audio_test`), Qt editor and Blueprint C++20 green.
     - [ ] Windows PC: save a project, speak a line, press Play on the timeline
       across it (it sounds once, stops at its end, again after seeking back),
       pause mid-line (silent), and press Play kept voice with and without
