@@ -330,6 +330,9 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
       MinGW g++ 13 C++20 build of the new test and `-fsyntax-only` of
       `main.cpp`. Wine does not start in this sandbox, so the Windows run is
       the smoke CI.
+      Passed on Windows CI at af3a2d1: smoke 145 tests including
+      `dialogue_playhead_extent_test` (session part too); fast builds with the
+      window self-test, Qt editor and Blueprint C++20 green.
     - [ ] Windows PC: add a dialogue line a few seconds after the last clip,
       drag the scrub bar to it and press Play; the line shows in the subtitle
       area and the playhead stops at the line's end. Remove the line while
