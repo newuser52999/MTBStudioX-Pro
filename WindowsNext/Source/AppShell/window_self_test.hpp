@@ -22,7 +22,7 @@ inline constexpr unsigned tick_ms=750;     // each step waits this long
 enum class Step { OpenStagePlay,CloseStagePlay,OpenSurvivalPlay,CloseSurvivalPlay,
                   OpenCharacterBuilder,CloseCharacterBuilder,StudioPages,
                   StartFightingPreview,StopFightingPreview,
-                  CreateProject,AddGround,AddStartPoint,UndoRedo,EditGround,EditDialogue,SpeakDialogue,SaveProject,PlayProjectStage,CloseProjectStage,
+                  CreateProject,AddGround,AddStartPoint,UndoRedo,EditGround,EditDialogue,SpeakDialogue,SaveProject,PlayKeptVoice,PlayProjectStage,CloseProjectStage,
                   PlaySurvivalProject,CloseSurvivalProject,PlayFpsProject,CloseFpsProject,ReopenProject,RecoverAutosave,
                   AddTimelineVideo,PlayTimeline,CheckTimelineVideo,EditTimeline,SaveRecovered,
                   CheckHardware,CloseMainWindow,Finished };
@@ -45,6 +45,7 @@ inline const char* name(Step step){
   case Step::EditGround:return "nudge, snap, duplicate and undo the ground";
   case Step::EditDialogue:return "add, change and remove dialogue lines";
   case Step::SpeakDialogue:return "speak a dialogue line with a Windows voice";
+  case Step::PlayKeptVoice:return "keep a spoken line in the saved project and play the kept voice";
   case Step::SaveProject:return "save the project (non-English folder name)";
   case Step::PlayProjectStage:return "play the project's own stage";
   case Step::CloseProjectStage:return "close the project stage";

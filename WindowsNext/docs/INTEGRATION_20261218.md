@@ -34,7 +34,10 @@ These are built and tested as modules only. Nothing in the app or editor calls t
 - ONNX Runtime and Ryzen AI provider chain
 - Codex Blueprint runtime (scheduler, events, registry). The app and editor use
   `blueprint_executor.hpp`. One of the two should become the only runtime.
-- Voice Generator pipeline foundations
+- Voice Generator pipeline foundations: kept dialogue voices now play on the
+  timeline and from a Play kept voice button (see `VOICE_PLAYBACK_20261218.md`).
+  Still not connected: the `voice_pipeline` stack, character voice assignment
+  and keeping Kokoro takes on lines.
 
 ## Not possible without the target PC or new work
 - Real NPU, HIP and FSR runs. Set `MTB_ONNXRUNTIME_ROOT` to build the ONNX

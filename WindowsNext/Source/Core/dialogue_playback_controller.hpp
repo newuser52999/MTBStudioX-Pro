@@ -2,6 +2,7 @@
 #include "dialogue_track.hpp"
 #include "voice_line_player.hpp"
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
