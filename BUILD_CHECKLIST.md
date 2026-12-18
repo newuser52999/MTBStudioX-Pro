@@ -1659,6 +1659,28 @@ full suite still need verification after GitHub Actions billing is restored.
     out the first opponent; it should slide away on the finishing blow as it
     does on every other hit, and the status line should show F2 at full health.
 
+### Stage camera transitions that do not arrive (Claude, 2026-12-18)
+- [x] Fixed in `Source/Core/stage_camera_transition.hpp`: a cancelled stage
+  transition snapped the camera to the destination's pose, and a failed load
+  left it there, although the player stays in the old stage. Both now put the
+  camera back at the pose it started from. Frames while the next stage loads
+  were refused (`advance` returned false for a normal wait); a valid step is
+  now accepted and changes nothing, a bad one is still refused. The normal
+  path (exit, load, enter, finish at the destination) is unchanged.
+  - New `stage_camera_transition_cancel_test` (CMake foreach list and smoke
+    list): cancel during the exit and during the entry, a failed load after
+    the whole exit, 30 frames of loading, bad steps, the normal path, and 400
+    seeded random sequences (every pose valid; not arriving returns to the
+    start, finishing ends at the destination). Fails check 4 on the old header.
+  - Tests run on Linux: the new test and `stage_camera_transition`,
+    `stage_transition`, `survival_camera_transition` with g++ C++17
+    ASan/UBSan `-UNDEBUG`; C++20 `-Wall -Wextra -Wpedantic -Werror` syntax
+    check (with `-Wno-misleading-indentation`, which the older one-line stage
+    headers need); Linux CMake Release build and CTest.
+  - Windows PC: nothing to see yet; no window uses `StageCameraTransition`
+    (the play windows use `StageTransitionSystem` directly). The smoke CI runs
+    the test.
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave
