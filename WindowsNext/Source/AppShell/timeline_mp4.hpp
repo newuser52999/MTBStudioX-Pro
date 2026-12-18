@@ -1,4 +1,5 @@
 #pragma once
+#include "../Core/mtb_fnv1a.hpp"
 #include "../Core/hybrid_project_session.hpp"
 #include "../Core/utf8_path.hpp"
 #include "../Core/windows_video_reader.hpp"
@@ -59,17 +60,13 @@ inline bool import_mp4(sim_make::HybridProjectSession& session,
  if(fs::file_size(dest,ec)!=size||ec)return false;
  std::ifstream input(dest,std::ios::binary);
  if(!input)return false;
- std::uint64_t hash=14695981039346656037ull;
+ mtb::hash::Fnv1a64 hash;
  char bytes[8192];
- while(input.read(bytes,sizeof bytes)||input.gcount()){
-  for(std::streamsize i=0;i<input.gcount();++i){
-   hash^=static_cast<unsigned char>(bytes[i]);hash*=1099511628211ull;
-  }
- }
+ while(input.read(bytes,sizeof bytes)||input.gcount())
+  hash.add(std::span<const char>(bytes,static_cast<std::size_t>(input.gcount())));
  if(input.bad()||!input.eof())return false;
  input.close();
- char digest[32]{};
- std::snprintf(digest,sizeof digest,"fnv1a64:%016llx",static_cast<unsigned long long>(hash));
+ const auto digest=mtb::hash::fnv1a64_text(hash.value());
  rollback.added=session.add_asset({id,session.setup().engine,sim_make::AssetKind::Video,
     "Video "+std::to_string(id),name,digest,sim_make::AssetState::Imported});
  if(!rollback.added||!append_mp4(session,id,dest))return false;

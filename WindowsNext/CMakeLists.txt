@@ -157,6 +157,16 @@ if(WIN32 AND MSVC AND BUILD_TESTING AND MTB_FULL_TEST_SUITE)
 endif()
 
 if(WIN32 AND BUILD_TESTING AND MTB_FULL_TEST_SUITE)
+ # FFmpeg launch path against a stand-in ffmpeg (Tests/support/fake_ffmpeg.cpp).
+ add_executable(fake_ffmpeg Tests/support/fake_ffmpeg.cpp)
+ add_executable(clone_ffmpeg_process_test Tests/clone_ffmpeg_process_test.cpp)
+ target_compile_features(clone_ffmpeg_process_test PRIVATE cxx_std_20)
+ add_dependencies(clone_ffmpeg_process_test fake_ffmpeg)
+ add_test(NAME clone_ffmpeg_process_test COMMAND clone_ffmpeg_process_test $<TARGET_FILE:fake_ffmpeg>)
+ set_tests_properties(clone_ffmpeg_process_test PROPERTIES TIMEOUT 120)
+endif()
+
+if(WIN32 AND BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(image_wic_test Tests/image_wic_test.cpp)
  target_compile_definitions(image_wic_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
  target_link_libraries(image_wic_test PRIVATE windowscodecs ole32 uuid)
@@ -905,6 +915,8 @@ if(BUILD_TESTING)
    media_timeline_video_sync
    media_timeline_viewport
    media_timeline_waveform
+   mtb_crc32
+   mtb_fnv1a
    panel_layout
    panel_sections
    parallax_rig
@@ -1292,6 +1304,7 @@ if(BUILD_TESTING)
    voice_persistent_asset_paths
    voice_pipeline_foundations
    voice_provider_kind_validation
+   voice_speech_api_coexistence
    voice_wav_riff_boundary)
   add_executable(${test_name}_test Tests/${test_name}_test.cpp)
   target_include_directories(${test_name}_test PRIVATE Source/Core)
@@ -1360,3 +1373,6 @@ if(BUILD_TESTING)
  endforeach()
  add_custom_target(mtb_all_tests DEPENDS ${registered_targets})
 endif()
+
+# Development-only source quality system (never shipped; see the file).
+include(tools/source_quality/SourceQuality.cmake)

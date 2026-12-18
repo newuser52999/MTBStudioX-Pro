@@ -1,4 +1,5 @@
 #pragma once
+#include "mtb_fnv1a.hpp"
 #include "fps_runtime_session_checkpoint.hpp"
 #include <cstring>
 
@@ -38,9 +39,7 @@ inline void put_double(EncodedRuntimeCheckpoint& out,double value) noexcept {
 }
 [[nodiscard]] inline std::uint64_t checksum(const EncodedRuntimeCheckpoint& in,
                                               std::size_t length) noexcept {
-    std::uint64_t hash=14695981039346656037ULL;
-    for(std::size_t i=0;i<length;++i){hash^=in.bytes[i];hash*=1099511628211ULL;}
-    return hash;
+    return hash::fnv1a64(std::span<const std::uint8_t>(in.bytes.data(),length));
 }
 } // namespace runtime_codec_detail
 

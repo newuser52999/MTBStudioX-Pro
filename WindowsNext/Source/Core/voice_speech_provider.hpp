@@ -15,7 +15,11 @@
 #include <string_view>
 #include <utility>
 
-namespace mtb::audio {
+// The asynchronous voice pipeline (typed providers, bounded cache, queue) lives
+// in mtb::audio::voice_pipeline so its SpeechRequest / SpeechProviderKind do
+// not clash with the app's speech_generation_service.hpp, which defines
+// different types with the same names in mtb::audio.
+namespace mtb::audio::voice_pipeline {
 
 enum class SpeechProviderKind : std::uint8_t {
     LocalCPU,
@@ -456,4 +460,4 @@ private:
     Provider& provider_;
 };
 
-} // namespace mtb::audio
+} // namespace mtb::audio::voice_pipeline

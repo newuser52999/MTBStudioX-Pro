@@ -1,4 +1,5 @@
 #pragma once
+#include "mtb_fnv1a.hpp"
 #include "audio_codec_registry.hpp"
 #include "wav_decoder.hpp"
 #include "audio_optional_codec_decoder.hpp"
@@ -38,9 +39,7 @@ class AudioAssetImporter {
  }
  static std::uint64_t hash_bytes(const std::vector<std::uint8_t>& bytes){
   // FNV-1a 64-bit for stable asset identity; not a security hash.
-  std::uint64_t hash=14695981039346656037ull;
-  for(const auto byte:bytes){hash^=byte;hash*=1099511628211ull;}
-  return hash;
+  return hash::fnv1a64(bytes);
  }
 public:
  static AudioImportResult import_bytes(const std::string& source_name,

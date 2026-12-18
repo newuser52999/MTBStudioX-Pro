@@ -7,6 +7,8 @@
 #include <QObject>
 #include <QSaveFile>
 #include <array>
+#include "../Core/mtb_crc32.hpp"
+#include <span>
 
 namespace mtb::editor {
 namespace {
@@ -23,15 +25,9 @@ void dos_time(const QDateTime& t,quint16& time,quint16& date){
 }
 }
 
+// Shared engine CRC-32 (Core/mtb_crc32.hpp); same zlib-style chaining as before.
 quint32 crc32(const QByteArray& data,quint32 crc){
- static const auto table=[]{
-  std::array<quint32,256> t{};
-  for(quint32 i=0;i<256;++i){quint32 c=i;for(int k=0;k<8;++k)c=(c&1)?0xEDB88320u^(c>>1):c>>1;t[i]=c;}
-  return t;
- }();
- crc=~crc;
- for(const char ch:data)crc=table[(crc^quint8(ch))&0xFF]^(crc>>8);
- return ~crc;
+ return mtb::hash::crc32_update(crc,std::span<const char>(data.constData(),static_cast<std::size_t>(data.size())));
 }
 
 bool write_zip(const QString& folder,const QString& zip_file,QString* error,const std::function<bool(int,int)>& progress){

@@ -10,6 +10,7 @@
 namespace {
 
 using namespace mtb::audio;
+using namespace mtb::audio::voice_pipeline;
 
 struct LocalTestProvider {
     [[nodiscard]] SpeechCapabilities capabilities() const noexcept
@@ -58,6 +59,7 @@ struct OnlineTestProvider : LocalTestProvider {
 int main()
 {
     using namespace mtb::audio;
+using namespace mtb::audio::voice_pipeline;
 
     auto audio = std::make_shared<VoiceAudioBuffer>();
     audio->sample_rate = 48'000U;

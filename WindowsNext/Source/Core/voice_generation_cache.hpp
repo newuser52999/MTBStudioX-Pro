@@ -17,7 +17,7 @@
 #include <unordered_map>
 #include <utility>
 
-namespace mtb::audio {
+namespace mtb::audio::voice_pipeline {
 
 enum class VoiceCacheError : std::uint8_t {
     None,
@@ -413,4 +413,4 @@ private:
     std::size_t misses_ = 0U;
 };
 
-} // namespace mtb::audio
+} // namespace mtb::audio::voice_pipeline

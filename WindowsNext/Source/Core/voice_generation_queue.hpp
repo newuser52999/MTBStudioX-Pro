@@ -17,7 +17,7 @@
 #include <unordered_map>
 #include <utility>
 
-namespace mtb::audio {
+namespace mtb::audio::voice_pipeline {
 
 using VoiceJobId = std::uint64_t;
 
@@ -473,4 +473,4 @@ private:
     std::thread worker_;
 };
 
-} // namespace mtb::audio
+} // namespace mtb::audio::voice_pipeline
