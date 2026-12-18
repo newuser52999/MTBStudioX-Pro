@@ -1626,6 +1626,8 @@ full suite still need verification after GitHub Actions billing is restored.
     _gamepad_dispatch, _gamepad, _input_router, _match_runtime,
     _move_execution, _damage, _preview_soak, _stage_runtime,
     _physics_runtime and gameplay_runtime_audio with ASan/UBSan: all pass.
+  - Windows CI at b4f51d5: smoke verification (push run 50367650400 and both
+    PR runs), fast builds, Qt editor and Blueprint C++20 all green.
   - [ ] Windows PC: in the fighting preview, mash A on a pad: every press
     after the previous attack has ended starts a new attack (before, about
     every other one was eaten); holding A still attacks once.
