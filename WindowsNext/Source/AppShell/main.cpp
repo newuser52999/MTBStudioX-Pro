@@ -2260,6 +2260,46 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     return r;
    };
   };
+  // Preview of the selected scene: the file is resolved here on the UI
+  // thread; the reader lives on the preview thread with its own COM and
+  // Media Foundation start, and stays open while the same video is shown.
+  scenes::video_file=[](std::uint64_t asset)->std::filesystem::path{
+   const auto* record=hybrid_project_session.assets().find(asset);
+   if(!record||active_project_file.empty())return {};
+   return mtb::app::timeline_mp4_path(*record,active_project_file);
+  };
+  scenes::preview_decoder=[]()->std::unique_ptr<mtb::app::CloneScenePreviewJob::Decoder>{
+   struct Decoder final:mtb::app::CloneScenePreviewJob::Decoder{
+    bool com=false,mf=false;
+    std::filesystem::path open_file;
+    std::uint64_t last_ms=0;
+    std::unique_ptr<mtb::media::WindowsVideoReader> reader;
+    Decoder(){
+     com=SUCCEEDED(CoInitializeEx(nullptr,COINIT_MULTITHREADED));
+     mf=com&&SUCCEEDED(MFStartup(MF_VERSION));
+    }
+    ~Decoder() override{reader.reset();if(mf)MFShutdown();if(com)CoUninitialize();}
+    bool frame(std::uint64_t,const std::filesystem::path& file,std::uint64_t ms,mtb::RgbaImage& out) override{
+     if(!mf)return false;
+     if(!reader||file!=open_file){
+      reader=std::make_unique<mtb::media::WindowsVideoReader>();
+      open_file.clear();
+      if(!reader->open(file)){reader.reset();return false;}
+      open_file=file;last_ms=0;
+      if(ms>0&&!reader->seek(ms))return false;
+     }else if(ms<last_ms||ms>last_ms+2000){
+      // The reader only reads forward: go back, or jump far ahead, by seeking.
+      if(!reader->seek(ms))return false;
+     }
+     last_ms=ms;
+     return reader->frame_at(ms,out);
+    }
+   };
+   if(!mtb::media::media_foundation_available())return nullptr;
+   auto decoder=std::make_unique<Decoder>();
+   if(!decoder->mf)return nullptr;
+   return decoder;
+  };
   scenes::ask_before_find=!window_self_test_active;
   if(!scenes::open(GetModuleHandleW(nullptr),w))
    MessageBoxW(w,L"The Video scenes window could not be opened.",L"Video scenes",MB_OK|MB_ICONWARNING);
@@ -3038,6 +3078,29 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
        std::size_t found=0;
        for(const auto& scene:list.scenes())found+=scene.source_video_asset_id==asset?1U:0U;
        fine=fine&&found>0&&!scenes::find_job.busy()&&scenes::status.find(L"found in")!=std::wstring::npos;
+       // Preview: pick the first scene, drag the slider to its end and back
+       // to the start; a decoded frame of the fixture arrives each time.
+       std::uint64_t first=0;
+       for(const auto& scene:list.scenes())if(scene.source_video_asset_id==asset){first=scene.id;break;}
+       for(int i=0,n=int(SendDlgItemMessageW(sw,scenes::List,LB_GETCOUNT,0,0));i<n;++i)
+        if(static_cast<std::uint64_t>(SendDlgItemMessageW(sw,scenes::List,LB_GETITEMDATA,i,0))==first){
+         SendDlgItemMessageW(sw,scenes::List,LB_SETCURSEL,i,0);break;
+        }
+       SendMessageW(sw,WM_COMMAND,MAKEWPARAM(scenes::List,LBN_SELCHANGE),0);
+       auto preview_ok=[&]{
+        const bool idle=scenes::preview_job.wait_idle(std::chrono::seconds(15));
+        SendMessageW(sw,WM_TIMER,scenes::preview_timer,0);
+        return idle&&scenes::preview_picture.width>0&&scenes::preview_note.empty();
+       };
+       bool seen=fine&&first!=0&&preview_ok();
+       HWND bar=GetDlgItem(sw,scenes::Slider);
+       SendMessageW(sw,WM_HSCROLL,MAKEWPARAM(SB_RIGHT,0),reinterpret_cast<LPARAM>(bar));
+       seen=seen&&preview_ok()&&GetScrollPos(bar,SB_CTL)==mtb::app::clone_preview_slider_max;
+       SendMessageW(sw,WM_HSCROLL,MAKEWPARAM(SB_LEFT,0),reinterpret_cast<LPARAM>(bar));
+       seen=seen&&preview_ok()&&GetScrollPos(bar,SB_CTL)==0;
+       window_self_test_runner.note("scene preview: "+std::string(seen?"frames shown":"no frame: ")+
+         (seen?std::string():mtb::text::wide_to_utf8(scenes::preview_note)));
+       fine=fine&&seen;
       }
       window_self_test_runner.note("find scenes: "+mtb::text::wide_to_utf8(scenes::status));
       scenes::close();

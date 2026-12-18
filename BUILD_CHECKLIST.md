@@ -1473,7 +1473,38 @@ full suite still need verification after GitHub Actions billing is restored.
   - [ ] Windows PC: Video scenes, choose an imported MP4 with clear cuts,
     Find scenes; compare the cuts with the video; try Cancel on a long video
     and closing the window mid-read.
-  - Next: a preview of the selected scene in this window.
+  - [x] Preview of the selected scene in this window (Claude, 2026-12-18,
+    third run). Under the status line: the scene's picture (letterboxed),
+    a slider over the scene and "m:ss.mmm in the video, m:ss.mmm into the
+    scene". The slider's ends are the scene's first frame and its last
+    millisecond, so it never shows the next scene; choosing a scene starts
+    at its first frame, a trim pulls the position inside. New portable
+    `AppShell/clone_scene_preview.hpp`: frames are decoded on their own
+    thread, latest request wins (a drag decodes the frame in hand and the
+    newest, no backlog), the frame already asked for is not decoded again,
+    and a finished frame is shown only if it still matches the project,
+    scene, video and range selected now. The video file is resolved on the
+    UI thread; `main.cpp`'s decoder (COM + Media Foundation started on the
+    preview thread) keeps one `WindowsVideoReader` open per video and seeks
+    only to go back or jump over 2 s. Closing the window ends the thread
+    and closes the reader.
+  - New `clone_scene_preview_test` (CMake foreach list, links Threads, and
+    smoke list): slider stops and round trip, 3 ms, 1 ms and 24 hour-end
+    scenes, the label, latest-wins while the decoder is held, no repeat
+    decode, a new file for the same frame, unreadable / throwing / wrong-size
+    frames, no Media Foundation, decoder made and destroyed on the worker,
+    close mid-frame, stale frames after reselect, trim and delete. Passed
+    with g++ C++17 ASan/UBSan `-UNDEBUG`, C++20 `-Werror` TSan (3 runs) and
+    a Linux CMake Release ctest with the other clone tests. `main.cpp`
+    passed a MinGW g++ 13 C++20 `-fsyntax-only` check (61 warnings before
+    and after, none new).
+  - Window self-test (CheckTimelineVideo step): after Find scenes, picks
+    the first found scene and expects a decoded fixture frame, then again
+    after the slider's End and Home. Runs in CI on the next fast build.
+  - [ ] Windows PC: Video scenes, choose a scene, drag the slider through
+    it; the picture follows without lagging behind and never shows the
+    next scene; pick another scene while dragging; close the window
+    mid-drag.
 
 ## Blueprint Studio — approved direction and development tasks
 

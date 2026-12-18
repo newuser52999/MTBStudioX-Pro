@@ -2,15 +2,20 @@
 // The native window's Video scenes panel (Clone Mode): a tool window listing
 // the open project's video scenes, with fields to rename, trim and move the
 // selected one, Duplicate, Delete, Undo and Redo, and Find scenes for an
-// imported video (read on a worker thread; clone_scene_find_job.hpp). What
-// each button does lives in clone_scene_panel.hpp and clone_scene_find_job.hpp
+// imported video (read on a worker thread; clone_scene_find_job.hpp), and a
+// still preview of the selected scene with a position slider (decoded on its
+// own worker thread; clone_scene_preview.hpp). What each button does lives in
+// clone_scene_panel.hpp, clone_scene_find_job.hpp and clone_scene_preview.hpp
 // (tested without a window); this file only copies text in and out of
 // controls. The main window owns the workspace and panel,
 // one per open project, and hands them over through `panel`.
 #include <windows.h>
 #include "clone_scene_panel.hpp"
 #include "clone_scene_find_job.hpp"
+#include "clone_scene_preview.hpp"
+#include <algorithm>
 #include <chrono>
+#include <filesystem>
 #include <functional>
 #include <string>
 #include <utility>
@@ -32,11 +37,20 @@ inline std::function<CloneSceneFindJob::Work(std::uint64_t)> find_work;
 inline bool ask_before_find=true;
 inline CloneSceneFindJob find_job;
 constexpr UINT_PTR find_timer=1;
+// Preview: the video file of an imported asset (resolved on the UI thread;
+// empty when it is missing) and the decoder made on the preview thread.
+inline std::function<std::filesystem::path(std::uint64_t)> video_file;
+inline CloneScenePreviewJob::MakeDecoder preview_decoder;
+inline CloneScenePreviewJob preview_job;
+constexpr UINT_PTR preview_timer=2;
+inline mtb::RgbaImage preview_picture;   // BGRA, ready for StretchDIBits
+inline std::wstring preview_note;        // shown in the picture when it is empty
+constexpr RECT preview_area{10,352,410,577};
 
 inline HWND window_handle=nullptr;
 inline std::wstring status;
 
-enum Control : int { List=1,Name=2,From=3,To=4,Place=5,Video=6,Apply=10,Duplicate=11,Delete=12,Undo=13,Redo=14,Find=15,Status=20 };
+enum Control : int { List=1,Name=2,From=3,To=4,Place=5,Video=6,Apply=10,Duplicate=11,Delete=12,Undo=13,Redo=14,Find=15,Status=20,Slider=21,Position=22 };
 
 inline std::wstring wide(const std::string& text){
  if(text.empty())return {};
@@ -111,6 +125,87 @@ inline void update_buttons(){
  EnableWindow(GetDlgItem(window_handle,Redo),p&&p->can_redo());
 }
 
+// ---- Preview of the selected scene -------------------------------------
+inline void set_preview_note(const std::wstring& note){
+ preview_picture={};preview_note=note;
+ if(window_handle)InvalidateRect(window_handle,&preview_area,FALSE);
+}
+// Shows where the preview is and asks the preview thread for that frame.
+inline void show_preview(){
+ if(!window_handle)return;
+ HWND bar=GetDlgItem(window_handle,Slider);
+ auto* p=panel?panel():nullptr;
+ const auto request=p?p->workspace().preview_request():mtb::media::VideoScenePreviewRequest{};
+ const auto* scene=request.valid?p->workspace().editor().scenes().find(request.scene_id):nullptr;
+ if(!scene){
+  EnableWindow(bar,FALSE);
+  SetWindowTextW(GetDlgItem(window_handle,Position),L"");
+  set_preview_note(L"Choose a scene to preview it.");
+  preview_job.forget();  // the same frame is decoded again when it comes back (Undo)
+  return;
+ }
+ EnableWindow(bar,TRUE);
+ SCROLLINFO info{};info.cbSize=sizeof(info);info.fMask=SIF_RANGE|SIF_POS|SIF_PAGE;
+ info.nMin=0;info.nMax=clone_preview_slider_max;info.nPage=0;
+ info.nPos=clone_preview_slider_position(*scene,request.source_position_ms);
+ SetScrollInfo(bar,SB_CTL,&info,TRUE);
+ SetWindowTextW(GetDlgItem(window_handle,Position),wide(clone_preview_position_text(*scene,request.source_position_ms)).c_str());
+ const auto file=video_file?video_file(request.source_video_asset_id):std::filesystem::path{};
+ if(file.empty()){set_preview_note(L"The video file is missing from the project folder.");preview_job.forget();return;}
+ if(!preview_job.request(p->serial(),request,file)){set_preview_note(L"The preview could not start.");return;}
+ SetTimer(window_handle,preview_timer,40,nullptr);
+}
+// Timer: take a finished frame when it still shows the selected scene.
+inline void poll_preview(){
+ auto frame=preview_job.poll();
+ if(!preview_job.busy()&&!frame)KillTimer(window_handle,preview_timer);
+ if(!frame)return;
+ auto* p=panel?panel():nullptr;
+ if(!p||!preview_frame_current(*p,*frame))return;   // something else is selected now
+ if(frame->image.pixels.empty()){set_preview_note(wide(frame->problem));return;}
+ for(std::size_t i=0;i+3<frame->image.pixels.size();i+=4)std::swap(frame->image.pixels[i],frame->image.pixels[i+2]);
+ preview_picture=std::move(frame->image);preview_note.clear();
+ InvalidateRect(window_handle,&preview_area,FALSE);
+}
+inline void slide(WPARAM a){
+ auto* p=panel?panel():nullptr;
+ if(!p)return;
+ const auto request=p->workspace().preview_request();
+ const auto* scene=request.valid?p->workspace().editor().scenes().find(request.scene_id):nullptr;
+ if(!scene)return;
+ SCROLLINFO info{};info.cbSize=sizeof(info);info.fMask=SIF_POS|SIF_TRACKPOS;
+ GetScrollInfo(GetDlgItem(window_handle,Slider),SB_CTL,&info);
+ int pos=info.nPos;
+ switch(LOWORD(a)){
+  case SB_THUMBTRACK:case SB_THUMBPOSITION:pos=info.nTrackPos;break;
+  case SB_LINELEFT:pos-=1;break;case SB_LINERIGHT:pos+=1;break;
+  case SB_PAGELEFT:pos-=100;break;case SB_PAGERIGHT:pos+=100;break;
+  case SB_LEFT:pos=0;break;case SB_RIGHT:pos=clone_preview_slider_max;break;
+  default:return;
+ }
+ p->workspace().seek_preview(clone_preview_slider_ms(*scene,pos));
+ show_preview();
+}
+inline void paint_preview(HDC dc){
+ const RECT& r=preview_area;
+ FillRect(dc,&r,reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+ const auto& img=preview_picture;
+ if(img.width&&img.height&&img.pixels.size()==static_cast<std::size_t>(img.width)*img.height*4U){
+  const int w=r.right-r.left,h=r.bottom-r.top;
+  const double scale=(std::min)(double(w)/img.width,double(h)/img.height);
+  const int dw=(std::max)(1,int(img.width*scale)),dh=(std::max)(1,int(img.height*scale));
+  BITMAPINFO info{};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);info.bmiHeader.biWidth=LONG(img.width);
+  info.bmiHeader.biHeight=-LONG(img.height);info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;info.bmiHeader.biCompression=BI_RGB;
+  SetStretchBltMode(dc,HALFTONE);
+  StretchDIBits(dc,r.left+(w-dw)/2,r.top+(h-dh)/2,dw,dh,0,0,int(img.width),int(img.height),img.pixels.data(),&info,DIB_RGB_COLORS,SRCCOPY);
+  return;
+ }
+ RECT text=r;InflateRect(&text,-8,-8);
+ SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(220,220,220));
+ SelectObject(dc,GetStockObject(DEFAULT_GUI_FONT));
+ DrawTextW(dc,preview_note.c_str(),-1,&text,DT_CENTER|DT_VCENTER|DT_WORDBREAK);
+}
+
 // The list changed (an edit here, another project, recovery): show it again
 // with the workspace's selected scene picked.
 inline void refresh(){
@@ -132,6 +227,7 @@ inline void refresh(){
  if(!find_job.busy())fill_videos();
  SetWindowTextW(window_handle,p?L"Video scenes":L"Video scenes (no project open)");
  update_buttons();
+ show_preview();
 }
 
 inline void changed(){refresh();if(on_change)on_change();}
@@ -222,6 +318,10 @@ inline LRESULT procedure_impl(HWND window,UINT message,WPARAM a,LPARAM b){
    make(L"BUTTON",L"Undo",WS_TABSTOP,330,272,90,26,Undo);
    make(L"BUTTON",L"Redo",WS_TABSTOP,430,272,90,26,Redo);
    make(L"STATIC",L"",SS_NOPREFIX,10,308,620,40,Status);
+   // Preview: the picture is painted in preview_area (WM_PAINT).
+   make(L"SCROLLBAR",L"",WS_TABSTOP|SBS_HORZ,10,582,400,18,Slider);
+   make(L"STATIC",L"",SS_NOPREFIX,10,604,620,20,Position);
+   make(L"STATIC",L"Drag to look through the selected scene.",SS_NOPREFIX,420,352,210,40,0);
    return 0;
   }
   case WM_COMMAND:{
@@ -230,7 +330,7 @@ inline LRESULT procedure_impl(HWND window,UINT message,WPARAM a,LPARAM b){
     auto* p=panel?panel():nullptr;
     const auto scene=selected_id();
     if(p)p->select(scene);
-    fill_fields(scene);update_buttons();show_status(L"");
+    fill_fields(scene);update_buttons();show_status(L"");show_preview();
     return 0;
    }
    if(id==Video&&HIWORD(a)==CBN_SELCHANGE){update_buttons();return 0;}
@@ -241,7 +341,18 @@ inline LRESULT procedure_impl(HWND window,UINT message,WPARAM a,LPARAM b){
   }
   case WM_TIMER:
    if(a==find_timer)poll_find();
+   else if(a==preview_timer)poll_preview();
    return 0;
+  case WM_HSCROLL:
+   if(reinterpret_cast<HWND>(b)==GetDlgItem(window,Slider))slide(a);
+   return 0;
+  case WM_PAINT:{
+   PAINTSTRUCT ps{};
+   HDC dc=BeginPaint(window,&ps);
+   paint_preview(dc);
+   EndPaint(window,&ps);
+   return 0;
+  }
   case WM_ACTIVATE:
    if(LOWORD(a)!=WA_INACTIVE)refresh();  // the project may have changed meanwhile
    return 0;
@@ -250,6 +361,10 @@ inline LRESULT procedure_impl(HWND window,UINT message,WPARAM a,LPARAM b){
    // Closing drops a read in progress (the reader stops at its next frame).
    KillTimer(window,find_timer);
    find_job.cancel_and_wait();
+   // The preview thread closes its video reader as it ends.
+   KillTimer(window,preview_timer);
+   preview_job.stop();
+   preview_picture={};preview_note.clear();
    window_handle=nullptr;return 0;
  }
  return DefWindowProcW(window,message,a,b);
@@ -274,7 +389,8 @@ inline bool open(HINSTANCE instance,HWND owner){
   if(!RegisterClassW(&type))return false;
   registered=true;
  }
- RECT size{0,0,640,356};
+ preview_job.set_decoder(preview_decoder);  // stopped while the window is closed
+ RECT size{0,0,640,630};
  AdjustWindowRectEx(&size,WS_OVERLAPPEDWINDOW,FALSE,WS_EX_TOOLWINDOW);
  window_handle=CreateWindowExW(WS_EX_TOOLWINDOW,L"MtbCloneModeScenes",L"Video scenes",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU,
    CW_USEDEFAULT,CW_USEDEFAULT,size.right-size.left,size.bottom-size.top,owner,nullptr,instance,nullptr);
