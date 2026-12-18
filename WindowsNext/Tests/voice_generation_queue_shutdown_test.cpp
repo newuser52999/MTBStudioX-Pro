@@ -11,6 +11,7 @@
 
 namespace {
 using namespace mtb::audio;
+using namespace mtb::audio::voice_pipeline;
 
 struct BlockingProvider {
     std::latch started{1};

@@ -5,6 +5,7 @@
 
 namespace {
 using namespace mtb::audio;
+using namespace mtb::audio::voice_pipeline;
 
 std::shared_ptr<const VoiceAudioBuffer> audio(std::size_t count) {
     auto result = std::make_shared<VoiceAudioBuffer>();
@@ -17,6 +18,7 @@ std::shared_ptr<const VoiceAudioBuffer> audio(std::size_t count) {
 
 int main() {
     using namespace mtb::audio;
+using namespace mtb::audio::voice_pipeline;
     SpeechRequest request;
     request.text = "ab";
     request.voice_id = "c";

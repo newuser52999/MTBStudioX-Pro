@@ -1294,6 +1294,7 @@ if(BUILD_TESTING)
    voice_persistent_asset_paths
    voice_pipeline_foundations
    voice_provider_kind_validation
+   voice_speech_api_coexistence
    voice_wav_riff_boundary)
   add_executable(${test_name}_test Tests/${test_name}_test.cpp)
   target_include_directories(${test_name}_test PRIVATE Source/Core)
