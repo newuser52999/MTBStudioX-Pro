@@ -3525,13 +3525,14 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(!fighting_knockback.ready()||!fighting_knockback.step(fighting_positions,0.01))fighting_knockback.reset(fighting_positions,640);
  fighting_preview.step(0.01,fighting_positions[0],fighting_positions[1]);
  if(mtb::fighting::build_fighter_hitboxes(fighting_positions,60,world)){
- auto hp_of=[](unsigned team){auto h=fighting_preview.match().roster().active_health(team);return h?h->hp:0u;};
  auto centre=[](unsigned i){return fighting_positions[i].x+fighting_positions[i].width*.5;};
  ++fighting_preview_frame;
- const unsigned before2=hp_of(2);fighting_preview.match().tick(1,fighting_preview_frame,pads[0],world,1,4,100);
- if(hp_of(2)<before2)fighting_knockback.hit(2,centre(0));
- const unsigned before1=hp_of(1);fighting_preview.match().tick(2,fighting_preview_frame,pads[1],world,3,2,100);
- if(hp_of(1)<before1)fighting_knockback.hit(1,centre(1));
+ // The match says which attack landed; a finishing blow slides too, although
+ // the next fighter of the team comes in at full health.
+ fighting_preview.match().tick(1,fighting_preview_frame,pads[0],world,1,4,100);
+ if(fighting_preview.match().last_hit(1).landed)fighting_knockback.hit(2,centre(0));
+ fighting_preview.match().tick(2,fighting_preview_frame,pads[1],world,3,2,100);
+ if(fighting_preview.match().last_hit(2).landed)fighting_knockback.hit(1,centre(1));
  }
  }
  auto h1=fighting_preview.match().roster().active_health(1),h2=fighting_preview.match().roster().active_health(2);wchar_t msg[128]{};swprintf_s(msg,L"P1 F%u HP %u / P2 F%u HP %u",h1?fighting_preview.match().roster().round().active(1)+1:0,h1?h1->hp:0,h2?fighting_preview.match().roster().round().active(2)+1:0,h2?h2->hp:0);if(fighting_preview.finishers().active(1))wcscat_s(msg,L" - FINISHER");SetDlgItemTextW(w,143,msg);for(int id=150;id<=151;++id)InvalidateRect(GetDlgItem(w,id),nullptr,FALSE);

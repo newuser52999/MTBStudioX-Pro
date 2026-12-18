@@ -116,6 +116,9 @@ Open **Play test level** (or play a project stage).
   overlap.
 - [ ] Land hits near the middle and near a wall: the fighter who is hit
   slides back briefly, stops at the wall and never passes through the other.
+- [ ] Trio with automatic next fighter: knock out the first opponent. It
+  slides away on the finishing blow like any other hit, and the status line
+  then shows F2 at full health.
 
 ## 5. Stage editor and character builder (about 10 minutes)
 

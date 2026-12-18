@@ -1632,6 +1632,33 @@ full suite still need verification after GitHub Actions billing is restored.
     after the previous attack has ended starts a new attack (before, about
     every other one was eaten); holding A still attacks once.
 
+### Fighting: the finishing blow in a team match (Claude, 2026-12-18)
+- [x] Fixed: the fighting preview in `main.cpp` guessed a hit from the
+  opponent's health going down. In a Trio or Six match with automatic next
+  fighter, the finishing blow brings the next fighter in at full health, so
+  health went up, the hit was missed and the knocked-out fighter never slid
+  away. `Source/Core/fighting_match_runtime.hpp` now reports each team's
+  attack on its latest tick (`MatchRuntime::last_hit(team)`: landed, knocked
+  out, damage taken), cleared at the start of each tick, on a refused tick and
+  on reset. `main.cpp` slides the fighter when the report says the attack
+  landed.
+  - New `fighting_hit_report_test` (CMake foreach list and smoke list): solo
+    250 hp in hits of 100, 100 and a 50-point finisher; a Trio finishing blow
+    reported where the old health guess saw nothing (checked in the test);
+    whiffs, one-tick reports, the other team's report, manual next fighter,
+    out-of-range teams and reset; the window's knockback sliding the
+    knocked-out fighter away; 300 seeded random matches where the reports add
+    up to exactly the health the losing team lost, with one KO per fighter.
+  - Tests run on Linux: the new test with g++ C++17 ASan/UBSan `-UNDEBUG`, a
+    C++20 `-Wall -Wextra -Wpedantic -Werror` syntax check, and a Linux CMake
+    Release build and CTest; fighting_match_runtime, _command_repress,
+    _preview_soak, _knockback, _stage_runtime, _damage, _roster_health and
+    gameplay_runtime_audio with ASan/UBSan: all pass. `main.cpp` passed a
+    MinGW g++ C++20 `-Wall -Wextra -fsyntax-only` check.
+  - [ ] Windows PC: fighting preview, Trio with automatic next fighter: knock
+    out the first opponent; it should slide away on the finishing blow as it
+    does on every other hit, and the status line should show F2 at full health.
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave
