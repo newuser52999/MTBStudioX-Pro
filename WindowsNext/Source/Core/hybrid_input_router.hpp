@@ -38,7 +38,8 @@ public:
    case sim_make::EngineId::Fighting:limit=4;break;
    case sim_make::EngineId::Platformer:
    case sim_make::EngineId::SurvivalHorror:
-   case sim_make::EngineId::TransportTycoon:limit=1;break;
+   case sim_make::EngineId::TransportTycoon:
+   case sim_make::EngineId::Fps:limit=1;break;
    default:return false;
   }
   if(local_players==0||local_players>limit)return false;

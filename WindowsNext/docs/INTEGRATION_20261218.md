@@ -27,7 +27,9 @@ Branch `claude-integration/phase3-blueprint-20261218`, pull request 92 into
 
 ## Not connected to the app yet
 These are built and tested as modules only. Nothing in the app or editor calls them.
-- FPS Engine: not in the engine registry, no playable level
+- FPS Engine: now registered with a playable test level (see
+  `FPS_PLAY_LEVEL_20261218.md`). Still not connected: split-screen, campaign
+  checkpoints and the third-person camera.
 - AMD HIP compute and physics, UMA budget, quality governor, LSR provider
 - ONNX Runtime and Ryzen AI provider chain
 - Codex Blueprint runtime (scheduler, events, registry). The app and editor use

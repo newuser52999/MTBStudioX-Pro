@@ -19,7 +19,7 @@ int main(){
                      Step::StartFightingPreview,Step::StopFightingPreview,
                      Step::CreateProject,Step::AddGround,Step::AddStartPoint,Step::UndoRedo,Step::EditGround,Step::EditDialogue,Step::SpeakDialogue,Step::SaveProject,
                      Step::PlayProjectStage,Step::CloseProjectStage,
-                     Step::PlaySurvivalProject,Step::CloseSurvivalProject,Step::ReopenProject,
+                     Step::PlaySurvivalProject,Step::CloseSurvivalProject,Step::PlayFpsProject,Step::CloseFpsProject,Step::ReopenProject,
                      Step::RecoverAutosave,
                      Step::AddTimelineVideo,Step::PlayTimeline,Step::CheckTimelineVideo,Step::EditTimeline,
                      Step::SaveRecovered,Step::CheckHardware,Step::CloseMainWindow};
@@ -43,6 +43,7 @@ int main(){
  Runner noted;noted.note("2 voices");noted.record(true);
  assert(noted.log().find("       2 voices\nok    open platformer play window")!=std::string::npos&&noted.failures()==0);
  assert(std::string(name(Step::Finished))=="finished");
+ assert(std::string(name(Step::PlayFpsProject)).find("FPS")!=std::string::npos);
  assert(std::string(name(Step::CheckHardware)).find("NPU")!=std::string::npos);
  assert(std::string(name(Step::StopFightingPreview)).find("advanced")!=std::string::npos);
  return 0;

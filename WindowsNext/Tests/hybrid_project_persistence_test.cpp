@@ -210,5 +210,20 @@ int main(){
  auto v8_head=head;v8_head[10]='8';
  for(const auto& text:{head+lines,head+scenes,head+scenes+lines,head+lines+bad_scenes,v8_head+lines+scenes,v8_head+bad_scenes}){
   std::stringstream in(text);if(load_project(in,preserved)||preserved.setup().project_name!="Keep this")return 84;}
+ // An FPS Engine project (engine value 4) saves and loads; value 5 is refused.
+ {
+  HybridProjectSession fps;ProjectSetup fps_setup;fps_setup.project_name="FPS level";
+  fps_setup.engine=EngineId::Fps;fps_setup.dimension=WorldDimension::ThreeD;
+  static_assert(static_cast<int>(EngineId::Fps)==4);
+  if(!fps.create(fps_setup))return 85;
+  std::stringstream fps_file;HybridProjectSession fps_loaded;
+  if(!save_project(fps_file,fps))return 86;
+  const auto fps_text=fps_file.str();
+  if(!load_project(fps_file,fps_loaded)||fps_loaded.setup().engine!=EngineId::Fps)return 87;
+  auto too_high=fps_text;const auto at=too_high.find("\"FPS level\" 4 ");
+  if(at==std::string::npos)return 88;
+  too_high[at+12]='5';std::stringstream in(too_high);
+  if(load_project(in,preserved)||preserved.setup().project_name!="Keep this")return 89;
+ }
  return 0;
 }

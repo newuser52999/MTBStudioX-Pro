@@ -1,5 +1,6 @@
 #include "editor_document.hpp"
 #include "prompt_interpreter.hpp"
+#include <iterator>
 
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -40,6 +41,7 @@ const FrameworkInfo frameworks[]={
  {Framework::SimMake,"SIM MAKE",true,sim_make::EngineId::TransportTycoon,"City building, transport and urban simulation"},
  {Framework::Movie,"Movie",true,sim_make::EngineId::Platformer,"Timeline, cameras, voice and export; no gameplay physics"},
  {Framework::Simulation,"Simulation",false,sim_make::EngineId::TransportTycoon,"Planned: general simulation engine not in Core yet"},
+ {Framework::Fps,"FPS",true,sim_make::EngineId::Fps,"First-person levels; play the test level from the app's Play button"},
 };
 const char* studios[]={"Character Studio","Asset Studio","Texture Studio","Stage Studio","World Studio",
  "Motion Studio","Movie Studio","Voice Studio","Clone Mode","Build Studio","Blueprint Studio"};
@@ -64,6 +66,8 @@ public:
 };
 }
 
+static_assert(std::size(frameworks)==static_cast<std::size_t>(Framework::Count),
+              "frameworks must list every Framework in value order");
 const FrameworkInfo& framework_info(Framework f){
  const auto i=static_cast<unsigned>(f);
  return frameworks[i<static_cast<unsigned>(Framework::Count)?i:1];
@@ -280,7 +284,7 @@ bool EditorDocument::create(const NewProjectSpec& spec){
   character::CharacterModel model;
   ok=character::generate_character(plan.character,model);
   if(ok)character_=std::move(model);
-  if(ok&&spec.framework!=Framework::Movie)ok=stage::generate_project_stage(session_,plan.stage,true);
+  if(ok&&framework_uses_stage(spec.framework))ok=stage::generate_project_stage(session_,plan.stage,true);
   detail=plan.summary;
  }
  if(ok&&!save()){ok=false;}

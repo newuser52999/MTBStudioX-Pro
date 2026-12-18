@@ -21,7 +21,10 @@ namespace mtb::editor {
 
 // Project frameworks offered by the wizard. Racing and Simulation have no Core
 // engine yet, so the wizard shows them disabled rather than faking them.
-enum class Framework { Fighting, Platformer, SurvivalHorror, Racing, SimMake, Movie, Simulation, Count };
+// Saved as numbers in editor state: append new frameworks just before Count.
+enum class Framework { Fighting, Platformer, SurvivalHorror, Racing, SimMake, Movie, Simulation, Fps, Count };
+// Movie and FPS projects have no 2D stage to generate or to check.
+inline bool framework_uses_stage(Framework f){return f!=Framework::Movie&&f!=Framework::Fps;}
 enum class CreationMode { Manual, AiAssisted, Hybrid, Count };
 enum class InputSource { Prompt, Text, Image, Model, Clone, Count };
 
