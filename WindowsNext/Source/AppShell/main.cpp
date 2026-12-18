@@ -34,6 +34,7 @@
 #include "studio_layout.hpp"
 #include "../Core/sprite_facing.hpp"
 #include "survival_play_window.hpp"
+#include "fps_play_window.hpp"
 #include "timeline_audio.hpp"
 #include "stage_object_editor.hpp"
 #include "windows_timeline_media_source.hpp"
@@ -223,6 +224,16 @@ static mtb::EngineServices& engines=hybrid_engine.services();
 static mtb::sim_make::EngineRegistry sim_make_engines;
 static mtb::sim_make::HybridProjectSession& hybrid_project_session=hybrid_engine.project();
 static HWND sim_make_engine_control=nullptr;
+// An engine's display name from the registry (the names are plain ASCII), or
+// "Unknown engine" for a value the registry does not list.
+static std::wstring engine_name(mtb::sim_make::EngineId id){
+ const auto* engine=mtb::sim_make::EngineRegistry{}.descriptor(id);
+ if(!engine)return L"Unknown engine";
+ std::wstring out;
+ for(const char* c=engine->display_name;*c;++c)out.push_back(static_cast<wchar_t>(static_cast<unsigned char>(*c)));
+ return out;
+}
+static constexpr int engine_count=static_cast<int>(mtb::sim_make::engines.size());
 static HWND project_name_control=nullptr;
 static std::filesystem::path active_project_file;
 // Preserve both the primary and its autosave chain until an explicit save.
@@ -1332,8 +1343,7 @@ static std::wstring studio_inspector_text(){
  out+=L"Project\n";
  if(hybrid_project_session.open()){
   const auto& setup=hybrid_engine.project().setup();
-  const wchar_t* engines[]={L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"SIM MAKE"};
-  out+=L"  "+mtb::text::utf8_to_wide(setup.project_name)+L"\n  "+engines[static_cast<unsigned>(setup.engine)%4]+L"\n";
+  out+=L"  "+mtb::text::utf8_to_wide(setup.project_name)+L"\n  "+engine_name(setup.engine)+L"\n";
   out+=active_project_file.empty()?L"  Not saved yet\n":L"  "+active_project_file.filename().wstring()+L"\n";
   if(recovered_unsaved)out+=L"  Recovered, unsaved\n";
   out+=L"  Stage objects: "+std::to_wstring(hybrid_project_session.stage_objects().objects().size())+L"\n";
@@ -1693,7 +1703,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  refresh_status();
  CreateWindowW(L"STATIC",L"Hybrid Engine",WS_CHILD|WS_VISIBLE,20,190,125,24,w,nullptr,nullptr,nullptr);
  sim_make_engine_control=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,145,190,255,160,w,reinterpret_cast<HMENU>(141),nullptr,nullptr);
- for(const wchar_t* name:{L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"SIM MAKE"})SendMessageW(sim_make_engine_control,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name));
+ for(const auto& engine:mtb::sim_make::engines)SendMessageW(sim_make_engine_control,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(engine_name(engine.id).c_str()));
  SendMessageW(sim_make_engine_control,CB_SETCURSEL,static_cast<int>(sim_make_engines.selected()),0);
   CreateWindowW(L"STATIC",L"Project name",WS_CHILD|WS_VISIBLE,20,220,120,24,w,nullptr,nullptr,nullptr);
   project_name_control=CreateWindowW(L"EDIT",L"Untitled Project",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,145,220,255,24,w,nullptr,nullptr,nullptr);
@@ -2012,11 +2022,11 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    std::string utf8_name(static_cast<std::size_t>(bytes),'\0');
    if(WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,name,length,utf8_name.data(),bytes,nullptr,nullptr)!=bytes)return 0;
    const int selected=static_cast<int>(SendMessageW(sim_make_engine_control,CB_GETCURSEL,0,0));
-   if(selected<0||selected>3)return 0;
+   if(selected<0||selected>=engine_count)return 0;
    mtb::sim_make::ProjectSetup setup;
    setup.project_name=utf8_name;
    setup.engine=static_cast<mtb::sim_make::EngineId>(selected);
-   setup.physics=selected==3?mtb::stage::PhysicsProvider::None:(preferences.physics==mtb::settings::Physics::PhysX?mtb::stage::PhysicsProvider::PhysX:mtb::stage::PhysicsProvider::MTBX);
+   setup.physics=!mtb::sim_make::engines[static_cast<std::size_t>(selected)].supports_physics_provider?mtb::stage::PhysicsProvider::None:(preferences.physics==mtb::settings::Physics::PhysX?mtb::stage::PhysicsProvider::PhysX:mtb::stage::PhysicsProvider::MTBX);
    setup.online_enabled=preferences.online;
    if(!confirm_recovery_replacement(w,L"Create a new project?"))return 0;
    if(!hybrid_engine.create_project(setup)){
@@ -2025,8 +2035,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    }
    sim_make_engines.select(setup.engine);
    active_project_file.clear();recovered_unsaved=false;refresh_timeline(w);reset_stage_document();timeline_audio.reset();timeline_viewport.clear();refresh_stage_layers(w);refresh_stage_objects(w);refresh_dialogue(w);
-   const wchar_t* names[]={L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"SIM MAKE"};
-   const std::wstring title=mtb::app::build_info::window_title(L"Hybrid Engine - "+std::wstring(names[selected]));
+   
+   const std::wstring title=mtb::app::build_info::window_title(L"Hybrid Engine - "+engine_name(setup.engine));
    SetWindowTextW(w,title.c_str());
    if(status_label)SetWindowTextW(status_label,L"Project created successfully.");
    return 0;
@@ -2081,8 +2091,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
      SetWindowTextW(project_name_control,wide.c_str());
    }
   }
-  const wchar_t* names[]={L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"SIM MAKE"};
-  SetWindowTextW(w,mtb::app::build_info::window_title(L"Hybrid Engine - "+std::wstring(names[static_cast<unsigned>(setup.engine)])).c_str());
+  
+  SetWindowTextW(w,mtb::app::build_info::window_title(L"Hybrid Engine - "+engine_name(setup.engine)).c_str());
   if(status_label){
    const auto message=L"Restored "+recovery.filename().wstring()+
     (preview_restored?L" with image preview.":L" without image preview.")+L" Autosave paused. Use Save Project to keep it."+(stage_restored?L"":L" Some stage images could not be shown.");
@@ -2153,8 +2163,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
       SetWindowTextW(project_name_control,wide.c_str());
     }
    }
-   const wchar_t* names[]={L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"SIM MAKE"};
-   SetWindowTextW(w,mtb::app::build_info::window_title(L"Hybrid Engine - "+std::wstring(names[static_cast<unsigned>(setup.engine)])).c_str());
+   
+   SetWindowTextW(w,mtb::app::build_info::window_title(L"Hybrid Engine - "+engine_name(setup.engine)).c_str());
    if(status_label&&recovered_unsaved){
     const auto message=L"Restored "+restored_backup.filename().wstring()+L". Autosave paused. Use Save Project to keep it."+(stage_restored?L"":L" Some stage images could not be shown.");
     SetWindowTextW(status_label,message.c_str());
@@ -2202,7 +2212,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  if(m==WM_COMMAND&&LOWORD(a)==141&&HIWORD(a)==CBN_SELCHANGE){
   const int choice=static_cast<int>(SendMessageW(reinterpret_cast<HWND>(b),CB_GETCURSEL,0,0));
-  if(choice<0||choice>3)return 0;
+  if(choice<0||choice>=engine_count)return 0;
   const auto engine=static_cast<mtb::sim_make::EngineId>(choice);
   if(!hybrid_project_session.open()||!hybrid_engine.select_specialist_engine(engine)){
    const auto previous=static_cast<int>(sim_make_engines.selected());
@@ -2211,8 +2221,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    return 0;
   }
   if(!sim_make_engines.select(engine))return 0;
-  const wchar_t* names[]={L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"SIM MAKE"};
-  const std::wstring title=mtb::app::build_info::window_title(L"Hybrid Engine - "+std::wstring(names[choice]));
+  
+  const std::wstring title=mtb::app::build_info::window_title(L"Hybrid Engine - "+engine_name(engine));
   SetWindowTextW(w,title.c_str());
   return 0;
  }
@@ -2455,6 +2465,13 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   // The Survival Horror engine has its own test level.
   if(!mtb::app::survival_play_window::open(GetModuleHandleW(nullptr)))
    MessageBoxW(w,L"The Survival Horror test level could not be opened.",L"Survival Horror",MB_OK|MB_ICONWARNING);
+  return 0;
+ }
+ if(m==WM_COMMAND&&LOWORD(a)==260&&HIWORD(a)==BN_CLICKED&&
+    SendMessageW(sim_make_engine_control,CB_GETCURSEL,0,0)==static_cast<LRESULT>(mtb::sim_make::EngineId::Fps)){
+  // The FPS Engine has its own first-person test level.
+  if(!mtb::app::fps_play_window::open(GetModuleHandleW(nullptr)))
+   MessageBoxW(w,L"The FPS test level could not be opened.",L"FPS Engine",MB_OK|MB_ICONWARNING);
   return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==260&&HIWORD(a)==BN_CLICKED){
@@ -3100,6 +3117,22 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     ok=hybrid_project_session.open()&&mtb::app::survival_play_window::window_handle&&!mtb::app::stage_play_window::window_handle;
     break;
    case Step::CloseSurvivalProject:ok=close_window(mtb::app::survival_play_window::window_handle);break;
+   // The same Play button in an FPS Engine project opens the first-person level.
+   case Step::PlayFpsProject:
+    SendMessageW(sim_make_engine_control,CB_SETCURSEL,static_cast<int>(mtb::sim_make::EngineId::Fps),0);
+    if(project_name_control)SetWindowTextW(project_name_control,L"Self-test FPS");
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(159,BN_CLICKED),0);
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(260,BN_CLICKED),0);
+    ok=hybrid_project_session.open()&&hybrid_engine.project().setup().engine==mtb::sim_make::EngineId::Fps&&
+       mtb::app::fps_play_window::window_handle&&!mtb::app::stage_play_window::window_handle&&
+       !mtb::app::survival_play_window::window_handle;
+    break;
+   // It ran meanwhile: the level is still in play and nothing went non-finite.
+   case Step::CloseFpsProject:{
+    const auto& body=mtb::app::fps_play_window::game.player().body;
+    ok=body.valid()&&close_window(mtb::app::fps_play_window::window_handle);
+    break;
+   }
    // Reopen the saved stage through the Open Project button.
    case Step::ReopenProject:
     open_without_dialog=window_self_test_folder()/L"Self-test stage.mtbx";

@@ -124,7 +124,7 @@ inline bool load_project_body(std::istream& in,unsigned version,const project_la
  ProjectSetup setup;unsigned engine=0,dimension=0,physics=0;
  if(!(in>>std::quoted(setup.project_name)>>engine>>dimension>>physics
         >>setup.offline_first>>setup.online_enabled>>setup.local_players))return false;
- if(engine>static_cast<unsigned>(EngineId::TransportTycoon)||
+ if(engine>static_cast<unsigned>(mtb::sim_make::last_engine)||
     dimension>static_cast<unsigned>(WorldDimension::ThreeD)||
     physics>static_cast<unsigned>(mtb::stage::PhysicsProvider::External))return false;
  setup.engine=static_cast<EngineId>(engine);
@@ -138,7 +138,7 @@ inline bool load_project_body(std::istream& in,unsigned version,const project_la
   AssetRecord a;unsigned aengine=0,kind=0,state=0;
   if(!(in>>a.id>>aengine>>kind>>std::quoted(a.logical_name)
         >>std::quoted(a.relative_source)>>std::quoted(a.content_hash)>>state))return false;
-  if(aengine>static_cast<unsigned>(EngineId::TransportTycoon)||
+  if(aengine>static_cast<unsigned>(mtb::sim_make::last_engine)||
      kind>layout.newest_kind||
      state>static_cast<unsigned>(AssetState::Failed))return false;
   if(layout.eleven_is_video&&kind==11)kind=static_cast<unsigned>(AssetKind::Video);

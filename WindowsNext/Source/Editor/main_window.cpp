@@ -728,7 +728,7 @@ void MainWindow::refresh_diagnostics(){
  const auto& layers=s.stage_config().layers;
  for(std::size_t i=0;i<layers.size();++i)if(!layers[i].path.empty()&&!QFileInfo::exists(QString::fromStdWString(layers[i].path)))
   add(2,tr("Stage layer %1 image missing: %2").arg(i).arg(QString::fromStdWString(layers[i].path)));
- if(doc_.framework()!=Framework::Movie)add(s.stage_objects().size()?0:1,tr("%1 stage objects").arg(s.stage_objects().size()));
+ if(framework_uses_stage(doc_.framework()))add(s.stage_objects().size()?0:1,tr("%1 stage objects").arg(s.stage_objects().size()));
  if(doc_.has_newer_autosave(doc_.path()))add(1,tr("An autosave is newer than the saved project"));
  add(0,tr("%1 recovery files on disk").arg(doc_.recovery_files().size()));
  const QStorageInfo storage(doc_.folder());
