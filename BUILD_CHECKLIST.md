@@ -1513,6 +1513,10 @@ full suite still need verification after GitHub Actions billing is restored.
     in the log. New `stuck_reader` case in `clone_scene_preview_test`
     (ASan/UBSan C++17, TSan C++20 x5; MinGW static build). If the self-test
     log shows "scene preview: no frame", the reader stalled on the runner.
+    Passed on Windows CI at 5df0cbb: all three fast builds logged "scene
+    preview: frames shown" after "2 scenes found in 4 frames"; smoke,
+    Qt editor and Blueprint C++20 green (smoke builds and runs
+    `clone_scene_preview_test`).
   - [ ] Windows PC: Video scenes, choose a scene, drag the slider through
     it; the picture follows without lagging behind and never shows the
     next scene; pick another scene while dragging; close the window
