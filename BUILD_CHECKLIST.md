@@ -1267,6 +1267,9 @@ full suite still need verification after GitHub Actions billing is restored.
         check. The window self-test's EditGround step now opens the view,
         drags the ground down (refused: start point would float), 16 units
         left (taken, one undo step) and undoes it; it runs in CI.
+        The first push (6f753bf) failed that step: it dragged the ground only
+        120 units down, which the rules rightly take (a start point may stand
+        up to four player heights above ground). It now drags 300.
       - [ ] Windows PC: the Stage view line in `HARDWARE_CHECKS.md` section 5.
 
 ### Lifts going up in play mode (Claude, 2026-12-17)

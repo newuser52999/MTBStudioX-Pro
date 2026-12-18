@@ -2732,7 +2732,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
      };
      if(viewed){
       const auto undo_before=stage_history.undo_count();
-      drag(0,120);
+      drag(0,300);                                                  // beyond the 4 player heights a start point may drop
       viewed=objects.objects().front().visual.bounds.y==300&&stage_history.undo_count()==undo_before;
       drag(-16,0);
       const auto& b=objects.objects().front().visual.bounds;
