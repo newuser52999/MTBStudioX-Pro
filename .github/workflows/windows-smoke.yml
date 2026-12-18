@@ -79,6 +79,7 @@ jobs:
           dialogue_voice_generation_workflow_test
           dialogue_voice_test
           engine_services_test
+          fighting_command_repress_test
           fighting_knockback_test
           fighting_movement_contact_test
           fighting_movement_test

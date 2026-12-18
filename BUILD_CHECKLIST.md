@@ -1600,6 +1600,36 @@ full suite still need verification after GitHub Actions billing is restored.
     press heal (L / RB) while the screen is dark: the stage fades back in with
     the same coins, and the player is not hit again before it is light.
 
+### Fighting: a second press of attack (Claude, 2026-12-18)
+- [x] Fixed in `Source/Core/fighting_command_dispatch.hpp` (with an optional
+  out-parameter on `InputBuffer::matches` in `fighting_input_buffer.hpp`): the
+  dispatcher latched a command for as long as it still matched anywhere in its
+  `max_age` window (20 frames by default), so a second press within 20 frames
+  of the first never fired. Tapping attack every six frames for a second gave
+  one attack instead of ten, and in the fighting preview a press just after a
+  move ended was lost if any press came during the move. A command now fires
+  again only for a sequence whose first step began after the last step that
+  fired: holding still fires once, each fresh press fires, and a motion
+  command needs the whole motion again (not only its last button). Priority
+  is unchanged: inputs a higher-priority command used are used up for the
+  others. Also split a misleadingly indented line in
+  `fighting_move_execution.hpp` (a `-Werror` C++20 build stopped on it).
+  - New `fighting_command_repress_test` (CMake foreach list and smoke list):
+    taps every six frames, a hold past `max_age` then a new press, a motion
+    command repeated within `max_age`, special over jab priority, `clear()`,
+    400 seeded random-input rounds (one fire per press run, exactly when the
+    hold reaches `min_hold`, for random `max_age`), and a `MatchRuntime` move
+    with a tap during it and a tap after it. Fails check 1 on the old headers.
+  - Tests run on Linux: the new test with g++ C++17 ASan/UBSan `-UNDEBUG` and
+    C++20 `-Wall -Wextra -Wpedantic -Werror`, and through a Linux CMake
+    Release build and CTest; fighting_command_dispatch, _input_buffer,
+    _gamepad_dispatch, _gamepad, _input_router, _match_runtime,
+    _move_execution, _damage, _preview_soak, _stage_runtime,
+    _physics_runtime and gameplay_runtime_audio with ASan/UBSan: all pass.
+  - [ ] Windows PC: in the fighting preview, mash A on a pad: every press
+    after the previous attack has ended starts a new attack (before, about
+    every other one was eaten); holding A still attacks once.
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave

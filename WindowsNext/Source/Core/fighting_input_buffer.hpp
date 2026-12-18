@@ -41,8 +41,13 @@ public:
  }
  void clear(){history_.clear();}
  std::size_t size()const{return history_.size();}
- bool matches(const InputCommand& command)const{
+ // final_start, when given, receives the frame the matched last step began:
+ // a new press of the last step gives a newer frame, holding it does not.
+ // first_start receives the frame the matched first step began.
+ bool matches(const InputCommand& command,std::uint64_t* final_start=nullptr,
+   std::uint64_t* first_start=nullptr)const{
   if(!valid_command(command)||history_.empty())return false;
+  std::uint64_t last_step_start=0;
   const auto latest=history_.back().frame;
   std::size_t search_end=history_.size();
   std::uint64_t newer_start=0;
@@ -72,12 +77,15 @@ public:
     }
     const auto hold=sample.frame-start+1;
     if(hold<need.min_hold||(need.max_hold&&hold>need.max_hold)||latest-start>command.max_age)continue;
+    if(!have_newer)last_step_start=start;
     newer_start=start;have_newer=true;
     search_end=last+1;
     found=true;break;
    }
    if(!found)return false;
   }
+  if(final_start)*final_start=last_step_start;
+  if(first_start)*first_start=newer_start;
   return true;
  }
 };

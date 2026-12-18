@@ -850,6 +850,7 @@ if(BUILD_TESTING)
    dialogue_voice_binding
    dialogue_voice_generation_workflow
    engine_services
+   fighting_command_repress
    fighting_knockback
    fighting_movement
    fighting_movement_contact
