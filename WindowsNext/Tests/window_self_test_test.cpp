@@ -17,7 +17,7 @@ int main(){
  const Step order[]={Step::OpenStagePlay,Step::CloseStagePlay,Step::OpenSurvivalPlay,Step::CloseSurvivalPlay,
                      Step::OpenCharacterBuilder,Step::CloseCharacterBuilder,Step::StudioPages,
                      Step::StartFightingPreview,Step::StopFightingPreview,
-                     Step::CreateProject,Step::AddGround,Step::AddStartPoint,Step::UndoRedo,Step::EditGround,Step::EditDialogue,Step::SpeakDialogue,Step::SaveProject,
+                     Step::CreateProject,Step::AddGround,Step::AddStartPoint,Step::UndoRedo,Step::EditGround,Step::EditDialogue,Step::SpeakDialogue,Step::SaveProject,Step::PlayKeptVoice,
                      Step::PlayProjectStage,Step::CloseProjectStage,
                      Step::PlaySurvivalProject,Step::CloseSurvivalProject,Step::ReopenProject,
                      Step::RecoverAutosave,

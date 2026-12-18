@@ -163,7 +163,77 @@ static void reimport_decoded_audio(){
  assert(timeline.remove(2)&&!timeline.audio_source(1));
 }
 
+// Kept dialogue voices: a line with a saved project WAV sounds on the Voice bus
+// only while the playhead is inside it; a missing file is reported, read once,
+// and retried after a pause; an unsaved project plays none.
+static void kept_dialogue_voices(){
+ using namespace mtb;
+ using namespace mtb::sim_make;
+ namespace fs=std::filesystem;
+ const auto root=fs::temp_directory_path()/("mtb-dialogue-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+ assert(fs::create_directories(root/"Assets"));
+ {
+  constexpr unsigned rate=48000,frames=24000,bytes=frames*2;
+  std::ofstream out(root/"Assets"/"voice_line_1_5.wav",std::ios::binary);
+  auto le=[&](unsigned v,int n=4){for(int i=0;i<n;++i)out.put(static_cast<char>(v>>(8*i)));};
+  out<<"RIFF";le(36+bytes);out<<"WAVEfmt ";le(16);le(1,2);le(1,2);
+  le(rate);le(rate*2);le(2,2);le(16,2);out<<"data";le(bytes);
+  for(unsigned i=0;i<frames;++i)le(16384,2);
+  out.close();assert(out);
+ }
+ AssetCatalog assets;
+ assert(assets.add({5,EngineId::Platformer,AssetKind::Audio,"Voice line 1","Assets/voice_line_1_5.wav","",AssetState::Imported}));
+ assert(assets.add({6,EngineId::Platformer,AssetKind::Audio,"Voice line 2","Assets/missing.wav","",AssetState::Imported}));
+ assert(assets.add({7,EngineId::Platformer,AssetKind::Audio,"Bed","Assets/bed.wav","",AssetState::Imported}));
+ MediaTimeline timeline;
+ // A silent clip only gives the clock a length; its file does not exist.
+ assert(timeline.add({1,1,7,MediaClipKind::Audio,0,0,5000,""},assets));
+ MediaTimelinePlayback clock(&timeline);
+ audio::DialogueTrack track;
+ assert(track.add({1,1000,2000,"Hello","en",5}));
+ assert(track.add({2,3000,4000,"Missing","en",6}));
+ assert(track.add({3,4200,4800,"No voice","en",0}));
+ audio::AudioMixer mixer;
+ app::TimelineAudio player(mixer);
+ auto update=[&](const fs::path& folder){return player.update_dialogue(track,assets,EngineId::Platformer,folder,clock);};
+ // Stopped: nothing plays.
+ assert(clock.seek(1500)&&update(root)&&player.dialogue_voices_playing()==0&&!mixer.active_voices());
+ // Playing inside line 1: its kept voice sounds.
+ assert(clock.play()&&update(root)&&player.dialogue_voices_playing()==1&&mixer.active_voices()==1);
+ std::vector<float> out(64*2,0.0f);
+ assert(mixer.mix(out.data(),64,48000,2)&&out[0]>0.1f);
+ // Leaving the line stops it.
+ assert(clock.seek(2500)&&update(root)&&player.dialogue_voices_playing()==0&&!mixer.active_voices());
+ // Line 2's file is missing: reported, nothing plays.
+ assert(clock.seek(3500)&&!update(root)&&player.dialogue_voices_playing()==0);
+ assert(!update(root));
+ // A line without a kept voice is silent and not an error; the old failure stays
+ // remembered until a pause.
+ assert(clock.seek(4500)&&!update(root)&&player.dialogue_voices_playing()==0);
+ clock.pause();
+ assert(update(root));
+ // Seeking back into line 1 plays it again.
+ assert(clock.play()&&clock.seek(1200)&&update(root)&&player.dialogue_voices_playing()==1);
+ // Pause silences it.
+ clock.pause();
+ assert(update(root)&&player.dialogue_voices_playing()==0&&!mixer.active_voices());
+ // stop() silences a playing line too.
+ assert(clock.play()&&update(root)&&player.dialogue_voices_playing()==1);
+ player.stop();
+ assert(!mixer.active_voices()&&player.dialogue_voices_playing()==0);
+ // An unsaved project (no folder) plays no kept voices.
+ assert(update(fs::path{})&&player.dialogue_voices_playing()==0&&!mixer.active_voices());
+ // A voice for another engine's project is refused.
+ assert(player.update_dialogue(track,assets,EngineId::Fighting,root,clock)&&player.dialogue_voices_playing()==0);
+ // reset() drops everything.
+ assert(update(root)&&player.dialogue_voices_playing()==1);
+ player.reset();
+ assert(!mixer.active_voices()&&player.dialogue_voices_playing()==0);
+ std::error_code ignored;fs::remove_all(root,ignored);
+}
+
 int main(){
+ kept_dialogue_voices();
  reimport_decoded_audio();
  stream_recording();
  using namespace mtb::sim_make;

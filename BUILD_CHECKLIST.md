@@ -333,6 +333,39 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
       Passed on Windows CI at af3a2d1: smoke 145 tests including
       `dialogue_playhead_extent_test` (session part too); fast builds with the
       window self-test, Qt editor and Blueprint C++20 green.
+  - [x] Kept voices sound on the timeline (Claude, 2026-12-18). The note above
+    that `voice_asset_id` is not set from the UI is out of date: Speak selected
+    line already keeps the take in the saved project and links it to the line.
+    What was missing here is playing it back. Brought over from
+    `claude-voice/kept-dialogue-playback-20261218` (79f4a19, built on the PR 92
+    line, not on this branch), adapted to this branch's panel layout:
+    `TimelineAudio::update_dialogue` drives Codex's `DialoguePlaybackController`
+    with the project WAV source while the timeline plays (`KeptDialogueVoices`
+    caches each take by ID and content hash, remembers failures until a pause
+    or stop), pause/stop/reset silence the lines, an unsaved project plays
+    none. New **Play kept voice** button (control 315) on row 3422 next to a
+    narrower voice list and Speak button; it plays the selected line's kept
+    take on the mixer's Voice bus and says when no sound device is running.
+    With the playhead tail above, a project with only dialogue lines now plays
+    them aloud. Window self-test gains `PlayKeptVoice` after the first save
+    (speak, keep, play kept, save again; skipped when Windows has no voices).
+    The Kokoro workspace from that commit is not brought over.
+    - Files: `Source/AppShell/timeline_audio.hpp`, `Source/AppShell/main.cpp`,
+      `Source/AppShell/window_self_test.hpp`, `Source/Core/dialogue_playback_controller.hpp`
+      (`<cmath>`), `CMakeLists.txt` (`timeline_audio_test` links the optional
+      codec decoder), `Tests/timeline_audio_test.cpp` (`kept_dialogue_voices`:
+      plays only inside the line, missing file reported once, pause/seek
+      back/stop/reset, unsaved project, other engine), `Tests/window_self_test_test.cpp`,
+      `docs/VOICE_PLAYBACK_20261218.md`.
+    - Tests run on Linux: `timeline_audio`, `voice_line_player`,
+      `project_wav_dialogue_audio_source`, `window_self_test` and
+      `dialogue_edit` with g++ C++17 ASan/UBSan `-UNDEBUG`; `timeline_audio`
+      also C++20 `-Wall -Wextra` (no new warnings). No MinGW here, so
+      `main.cpp` is checked by the Windows CI build.
+    - [ ] Windows PC: save a project, speak a line, press Play on the timeline
+      across it (it sounds once, stops at its end, again after seeking back),
+      pause mid-line (silent), and press Play kept voice with and without
+      speakers.
     - [ ] Windows PC: add a dialogue line a few seconds after the last clip,
       drag the scrub bar to it and press Play; the line shows in the subtitle
       area and the playhead stops at the line's end. Remove the line while

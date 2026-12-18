@@ -864,7 +864,12 @@ static mtb::app::TimelineViewport timeline_viewport(&app_media_source);
 static void update_timeline_media(){
  static bool audio_reported=false,picture_reported=false;
  auto& session=hybrid_project_session;
- const bool audio_ok=timeline_audio.update(session.media_timeline(),session.media_playback(),load_timeline_clip);
+ bool audio_ok=timeline_audio.update(session.media_timeline(),session.media_playback(),load_timeline_clip);
+ // Dialogue lines with a kept voice speak while the playhead is inside them.
+ if(session.open())
+  audio_ok=timeline_audio.update_dialogue(session.dialogue(),session.assets(),session.setup().engine,
+                                          active_project_file.empty()?std::filesystem::path{}:active_project_file.parent_path(),
+                                          session.media_playback())&&audio_ok;
  const bool video_ok=session.media_video_sync().update(session.media_playback(),timeline_viewport);
  const bool image_ok=session.media_image_sync().update(session.media_playback(),timeline_viewport);
  av_drift.observe(timeline_viewport.showing_video(),timeline_viewport.drift_ms(),timeline_viewport.revision(),session.media_playback().seek_revision());
@@ -1058,6 +1063,7 @@ static std::vector<std::wstring> windows_voice_ids;
 static std::vector<std::uint8_t> spoken_preview;
 static mtb::audio::WindowsSpeechProvider windows_speech;
 static void stop_spoken_preview(){PlaySoundW(nullptr,nullptr,0);}
+static mtb::audio::AudioVoiceHandle kept_voice_preview{}; // "Play kept voice" on the mixer
 static mtb::app::dialogue_edit::Fields dialogue_fields(HWND w){
  return {control_text(w,304),control_text(w,305),control_text(w,306),control_text(w,307)};
 }
@@ -1251,7 +1257,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Start at playhead",WS_CHILD|WS_VISIBLE|WS_TABSTOP,395,3392,165,24,w,reinterpret_cast<HMENU>(311),nullptr,nullptr);
  // Voice Generator, free and offline: the voices built into Windows.
  {
-  HWND voice_list=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|CBS_DROPDOWNLIST|WS_VSCROLL,20,3422,330,200,w,reinterpret_cast<HMENU>(313),nullptr,nullptr);
+  HWND voice_list=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|CBS_DROPDOWNLIST|WS_VSCROLL,20,3422,230,200,w,reinterpret_cast<HMENU>(313),nullptr,nullptr);
   SendMessageW(voice_list,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(L"Windows default voice"));
   windows_voice_ids={L"default"};
   for(const auto& voice:mtb::audio::WindowsSpeechProvider::voices()){
@@ -1259,7 +1265,9 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    windows_voice_ids.push_back(voice.id);
   }
   SendMessageW(voice_list,CB_SETCURSEL,0,0);
-  CreateWindowW(L"BUTTON",L"Speak selected line",WS_CHILD|WS_VISIBLE|WS_TABSTOP,355,3422,205,24,w,reinterpret_cast<HMENU>(314),nullptr,nullptr);
+  CreateWindowW(L"BUTTON",L"Speak selected line",WS_CHILD|WS_VISIBLE|WS_TABSTOP,255,3422,155,24,w,reinterpret_cast<HMENU>(314),nullptr,nullptr);
+  // Plays the voice already kept in the project, without speaking it again.
+  CreateWindowW(L"BUTTON",L"Play kept voice",WS_CHILD|WS_VISIBLE|WS_TABSTOP,415,3422,145,24,w,reinterpret_cast<HMENU>(315),nullptr,nullptr);
  }
  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,3452,540,30,w,reinterpret_cast<HMENU>(312),nullptr,nullptr);
  refresh_object_detail_label(w);
@@ -2980,6 +2988,34 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     SendMessageW(w,WM_COMMAND,MAKEWPARAM(160,BN_CLICKED),0);
     ok=active_project_file==window_self_test_folder()/L"Self-test stage.mtbx"&&std::filesystem::is_regular_file(active_project_file,error);
     break;}
+   // Now the project has a folder: speaking keeps the take there and links it
+   // to the line, and "Play kept voice" loads that file back and plays it on
+   // the mixer. Saving again keeps the project clean for the steps after this.
+   case Step::PlayKeptVoice:{
+    const auto voices=mtb::audio::WindowsSpeechProvider::voices();
+    if(voices.empty()){window_self_test_runner.note("no Windows voices: skipped");ok=true;break;}
+    refresh_dialogue(w,1);
+    SendDlgItemMessageW(w,313,CB_SETCURSEL,0,0);
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(314,BN_CLICKED),0);
+    stop_spoken_preview();
+    const auto* line=hybrid_project_session.dialogue().find(1);
+    ok=line&&line->voice_asset_id&&control_text(w,312).find(L"Kept in the project as voice asset")!=std::wstring::npos;
+    window_self_test_runner.note(mtb::text::wide_to_utf8(control_text(w,312)));
+    if(!ok)break;
+    refresh_dialogue(w,1);
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(315,BN_CLICKED),0);
+    ok=control_text(w,312).rfind(L"Playing kept voice ",0)==0&&kept_voice_preview.valid();
+    window_self_test_runner.note(mtb::text::wide_to_utf8(control_text(w,312)));
+    if(kept_voice_preview.valid())(void)hybrid_engine.audio_mixer().stop(kept_voice_preview);
+    kept_voice_preview={};
+    {
+     const auto saved=active_project_file;
+     save_without_dialog=saved; // a second Save would otherwise open the file dialog
+     SendMessageW(w,WM_COMMAND,MAKEWPARAM(160,BN_CLICKED),0);
+     std::error_code error;
+     ok=ok&&active_project_file==saved&&save_without_dialog.empty()&&std::filesystem::is_regular_file(saved,error);
+    }
+    break;}
    case Step::PlayProjectStage:{
     SendMessageW(w,WM_COMMAND,MAKEWPARAM(260,BN_CLICKED),0);
     const auto& points=mtb::app::stage_play_window::game.checkpoints();
@@ -3223,6 +3259,34 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   swprintf_s(text,L"Spoke line %llu (%.1f s)%s %s",static_cast<unsigned long long>(id),
              spoken.asset.metadata.duration_seconds,playing?L".":L"; no sound device to play it on.",
              keep_ok?(L"Kept in the project as voice asset "+std::to_wstring(kept)+L"; save to keep it.").c_str():why.c_str());
+  SetDlgItemTextW(w,312,text);
+  return 0;
+ }
+ // Play the selected line's kept voice from the saved project through the
+ // app's mixer (the Voice bus), the same path the timeline uses.
+ if(m==WM_COMMAND&&HIWORD(a)==BN_CLICKED&&LOWORD(a)==315){
+  const auto id=selected_dialogue_id(w);
+  const auto* cue=id?hybrid_project_session.dialogue().find(id):nullptr;
+  if(!cue){SetDlgItemTextW(w,312,L"Select a dialogue line to play.");return 0;}
+  if(!cue->voice_asset_id){SetDlgItemTextW(w,312,L"This line has no kept voice yet. Save the project, then use Speak selected line.");return 0;}
+  if(active_project_file.empty()){SetDlgItemTextW(w,312,L"Save the project first; kept voices live in its folder.");return 0;}
+  auto& mixer=hybrid_engine.audio_mixer();
+  if(kept_voice_preview.valid())(void)mixer.stop(kept_voice_preview);
+  kept_voice_preview={};
+  const auto& session=hybrid_project_session;
+  mtb::app::KeptDialogueVoices voices(active_project_file.parent_path(),session.assets(),session.setup().engine);
+  auto audio=voices.ready()?voices.load_voice(cue->voice_asset_id):nullptr;
+  if(!audio){
+   SetDlgItemTextW(w,312,(L"Voice asset "+std::to_wstring(cue->voice_asset_id)+L" could not be loaded from the project folder. Speak the line again to replace it.").c_str());
+   return 0;
+  }
+  const double seconds=static_cast<double>(audio->samples.size()/audio->channels)/audio->sample_rate;
+  kept_voice_preview=mtb::audio::preview_dialogue_cue(session.dialogue(),id,session.assets(),session.setup().engine,std::move(audio),mixer);
+  wchar_t text[200]{};
+  if(kept_voice_preview.valid())
+   swprintf_s(text,L"Playing kept voice %llu for line %llu (%.1f s)%s",static_cast<unsigned long long>(cue->voice_asset_id),static_cast<unsigned long long>(id),seconds,
+              hybrid_engine.audio().status()==mtb::audio::AudioStatus::Running?L".":L"; no sound device is running, so it is silent.");
+  else swprintf_s(text,L"Kept voice %llu loaded but could not be played.",static_cast<unsigned long long>(cue->voice_asset_id));
   SetDlgItemTextW(w,312,text);
   return 0;
  }
