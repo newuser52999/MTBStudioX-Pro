@@ -36,6 +36,7 @@
 #include "survival_play_window.hpp"
 #include "timeline_audio.hpp"
 #include "stage_object_editor.hpp"
+#include "stage_view_window.hpp"
 #include "windows_timeline_media_source.hpp"
 #include "timeline_mp4.hpp"
 #include "../Core/sim_make_engine_registry.hpp"
@@ -249,6 +250,7 @@ static void refresh_stage_layers(HWND w){
  }
 }
 static void refresh_stage_objects(HWND w){
+ mtb::app::stage_view_window::refresh();
  const auto list=GetDlgItem(w,269);
  if(!list)return;
  SendMessageW(list,LB_RESETCONTENT,0,0);
@@ -1178,6 +1180,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP,480,3070,80,24,w,reinterpret_cast<HMENU>(292),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Save changes to selected",WS_CHILD|WS_VISIBLE,20,3100,220,24,w,reinterpret_cast<HMENU>(271),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Clear whole stage",WS_CHILD|WS_VISIBLE,250,3100,180,24,w,reinterpret_cast<HMENU>(272),nullptr,nullptr);
+ // Opens the stage in its own window, where objects are dragged by the mouse.
+ CreateWindowW(L"BUTTON",L"Stage view",WS_CHILD|WS_VISIBLE,440,3100,120,24,w,reinterpret_cast<HMENU>(315),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,3135,540,40,w,reinterpret_cast<HMENU>(275),nullptr,nullptr);
  // Editing controls: undo (Ctrl+Z), redo (Ctrl+Y), duplicate (Ctrl+D), the
  // active start point, nudging by the grid step and snapping to it.
@@ -2169,6 +2173,34 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
                    :L"The test level could not be opened.",L"Stage",MB_OK|MB_ICONWARNING);
   return 0;
  }
+ // The stage view: drags there go through the same checked rules as the
+ // fields (stage_view_drag.hpp), and each one taken is one undo step here.
+ if(m==WM_COMMAND&&LOWORD(a)==315&&HIWORD(a)==BN_CLICKED){
+  namespace view=mtb::app::stage_view_window;
+  view::stage=[](mtb::stage::InteractiveStage*& objects,mtb::stage::StageCheckpointSystem*& points){
+   if(!hybrid_project_session.open())return false;
+   objects=&hybrid_project_session.stage_objects();points=&hybrid_project_session.stage_checkpoints();
+   return true;
+  };
+  view::on_select=[w](long long item){
+   if(item)select_stage_item(w,static_cast<LPARAM>(item));
+   else SendDlgItemMessageW(w,269,LB_SETCURSEL,static_cast<WPARAM>(-1),0);
+  };
+  view::on_drop=[w](const mtb::app::stage_view::Drop& drop,mtb::app::stage_edit::StageSnapshot&& before){
+   if(drop.outcome==mtb::app::stage_view::Outcome::Refused){
+    if(window_self_test_active)
+     window_self_test_runner.note(std::string("stage view refused a drop: ")+mtb::text::wide_to_utf8(mtb::app::stage_view::drop_text(drop)));
+    return;
+   }
+   stage_history.record(std::move(before));
+   const auto item=drop.part==mtb::app::stage_view::Part::StartPoint?-static_cast<LPARAM>(drop.id):static_cast<LPARAM>(drop.id);
+   refresh_stage_objects(w);select_stage_item(w,item);refresh_stage_history_buttons(w);
+  };
+  if(!view::open(GetModuleHandleW(nullptr),w))
+   MessageBoxW(w,L"The stage view could not be opened.",L"Stage",MB_OK|MB_ICONWARNING);
+  else view::select(static_cast<long long>(selected_stage_item(w)));
+  return 0;
+ }
  if(m==WM_COMMAND&&(LOWORD(a)==266||LOWORD(a)==268)&&HIWORD(a)==BN_CLICKED){
   if(!hybrid_project_session.open()){MessageBoxW(w,L"Create or open a project first.",L"Stage objects",MB_OK|MB_ICONINFORMATION);return 0;}
   BOOL x_ok=FALSE,y_ok=FALSE;
@@ -2205,6 +2237,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  if(m==WM_COMMAND&&LOWORD(a)==269&&HIWORD(a)==LBN_SELCHANGE){
   const auto id=selected_stage_item(w);
+  mtb::app::stage_view_window::select(static_cast<long long>(id));
   if(id>0){
    const auto* object=hybrid_project_session.stage_objects().find(static_cast<std::uint64_t>(id));
    if(object){
@@ -2681,6 +2714,36 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     SendMessageW(w,WM_COMMAND,MAKEWPARAM(293,BN_CLICKED),0);         // undo the duplicate
     ok=ok&&hybrid_project_session.stage_objects().objects().size()==1&&
        hybrid_project_session.stage_objects().objects().front().visual.bounds.x==16;
+    // The stage view: drag the ground down (the start point would float:
+    // refused), then 16 units left (taken), then undo it.
+    {
+     namespace view=mtb::app::stage_view_window;
+     SendMessageW(w,WM_COMMAND,MAKEWPARAM(315,BN_CLICKED),0);
+     bool viewed=view::window_handle!=nullptr;
+     const auto drag=[&](double dx,double dy){
+      const auto& g=hybrid_project_session.stage_objects().objects().front().visual.bounds;
+      const auto v=view::view_for(view::window_handle,hybrid_project_session.stage_objects(),hybrid_project_session.stage_checkpoints());
+      const int x=int(std::lround(v.screen_x(g.x+g.width/2))),y=int(std::lround(v.screen_y(g.y+g.height/2)));
+      const int tx=int(std::lround(x+dx*v.scale)),ty=int(std::lround(y+dy*v.scale));
+      SendMessageW(view::window_handle,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(x,y));
+      SendMessageW(view::window_handle,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM((x+tx)/2,(y+ty)/2));
+      SendMessageW(view::window_handle,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(tx,ty));
+      SendMessageW(view::window_handle,WM_LBUTTONUP,0,MAKELPARAM(tx,ty));
+     };
+     if(viewed){
+      const auto undo_before=stage_history.undo_count();
+      drag(0,120);
+      viewed=objects.objects().front().visual.bounds.y==300&&stage_history.undo_count()==undo_before;
+      drag(-16,0);
+      const auto& b=objects.objects().front().visual.bounds;
+      viewed=viewed&&std::abs(b.x)<1&&b.y==300&&stage_history.undo_count()==undo_before+1;
+      SendMessageW(w,WM_COMMAND,MAKEWPARAM(293,BN_CLICKED),0);       // undo the drag
+      viewed=viewed&&objects.objects().front().visual.bounds.x==16;
+      view::close();
+     }
+     if(!viewed)window_self_test_runner.note("stage view drag failed");
+     ok=ok&&viewed;
+    }
     break;}
    // Dialogue panel through its buttons: add two lines (one with non-English
    // text, one placed at the playhead), refuse a backwards line, change the

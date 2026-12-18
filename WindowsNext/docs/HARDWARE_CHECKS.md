@@ -115,6 +115,13 @@ Open **Play test level** (or play a project stage).
   start point, nudge ground into a wall, and Add a hazard over the start
   point: each is refused with a "Not changed: ..." message naming why, and
   Undo has no extra step. A normal Apply, nudge, snap and duplicate still work.
+- [ ] **Stage view** button (beside Clear whole stage): drag ground, a lift's
+  round end grip, a door's gold key grip onto a pickup, a start point, and
+  the selected object's corner to resize. The drop shows green or red while
+  held; a red drop leaves everything as it was with "Not changed: ..." at the
+  bottom of the view. Each taken drop is one Ctrl+Z step in the main window,
+  and the object list follows the selection both ways. No flicker while
+  dragging; Esc cancels a drag; resize the view window and the stage refits.
 - [ ] Save, reopen and export a stage whose image comes from a folder with
   non-English characters in its name, and assign a roster sprite from such a
   folder.

@@ -1244,7 +1244,30 @@ full suite still need verification after GitHub Actions billing is restored.
       refusal is written to the log instead of shown in a box.
     - [ ] Windows PC: the new stage object fields line in `HARDWARE_CHECKS.md`
       section 5.
-    - Still open: drag handles in the native view itself.
+    - [x] Drag handles in the native window (Claude, 2026-12-18). A new
+      **Stage view** button (id 315, beside Clear whole stage) opens the
+      project's stage in its own GDI tool window (`AppShell/stage_view_window.hpp`,
+      double-buffered) where objects move, the corner resizes, a lift's end and
+      a door's key are dragged and start points stand where let go, as in the
+      Qt view. The drop shows green or red while held. What a press picks up
+      and what a drop does are Win32-free in `AppShell/stage_view_drag.hpp`
+      (fit, hit order, drag distance, whole-unit moves) and go through
+      `place_object`, `place_lift_end`, `set_door_key` and `stand_start_point`.
+      `main.cpp` records each taken drop as one undo step, refreshes the list
+      and keeps selection in step both ways; a refusal shows in the view.
+      - New `stage_view_drag_test` (CMake and smoke list): fit and round trip,
+        hit order (start point, grips only when selected, corner, topmost
+        body), click without drag changes nothing, each refusal by name, then
+        about 3,300 random screen drags on 250 generated stages with a lift,
+        door and pickup: every taken drop was shown green and still plays,
+        every refused one was shown red and changed nothing. ASan/UBSan C++17,
+        C++20 `-Werror`, with stage_object_place, stage_lift_key_drag,
+        stage_object_checked_edit and stage_object_editor: all pass.
+      - `main.cpp` passed a MinGW g++ 13 C++20 `-Wall -Wextra -fsyntax-only`
+        check. The window self-test's EditGround step now opens the view,
+        drags the ground down (refused: start point would float), 16 units
+        left (taken, one undo step) and undoes it; it runs in CI.
+      - [ ] Windows PC: the Stage view line in `HARDWARE_CHECKS.md` section 5.
 
 ### Lifts going up in play mode (Claude, 2026-12-17)
 - [x] Fixed in `Source/Core/stage_physics_bridge.hpp`, two defects found by

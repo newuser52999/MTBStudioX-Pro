@@ -144,6 +144,7 @@ jobs:
           stage_play_test
           stage_start_point_blocked_test
           stage_start_point_place_test
+          stage_view_drag_test
           stage_zip_test
           stage_zoom_anchor_test
           studio_layout_test
