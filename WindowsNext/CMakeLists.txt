@@ -933,6 +933,7 @@ if(BUILD_TESTING)
    survival_play_edge
    survival_stalker_sight
    survival_wall_contact
+   survival_won_input
    theme
    timeline_audio
    timeline_edit

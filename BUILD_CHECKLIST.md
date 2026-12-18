@@ -1551,6 +1551,29 @@ full suite still need verification after GitHub Actions billing is restored.
     and the frame width when it fails, so a slow runner can be told from a
     broken picture next time (`main.cpp`).
 
+### Survival Horror: use after the escape (Claude, 2026-12-18)
+- [x] Fixed in `Source/Core/survival_play.hpp`: once the player was out, E or
+  the A button still ran `use_nearby()`, so a hurt player spent a medkit, a
+  player teleported back by the door opened it, and "Nothing to use here." or
+  "You patch yourself up." replaced "You escaped.". Use is now ignored until
+  the level is reset; movement and the stalker already stopped there.
+  - Before choosing this, seeded random-input runs (Linux, ASan/UBSan) found
+    no failures in: the platformer test level (200 x 3,000 frames), 300 random
+    editor stages with lifts (4,000 frames each; player never inside a static
+    solid, update never refused), Survival Horror (300 x 5,000 frames; player
+    and stalker never inside a wall, stalker never stuck while chasing) and
+    fighting walking plus knockback (3,000 rounds; never overlapping, crossing
+    or leaving the arena).
+  - New `survival_won_input_test` (CMake foreach list and smoke list): use
+    before winning still opens the door; after winning, single, held and
+    repeated presses keep health, the medkit, the key and the closed door,
+    and the win message; reset brings use back. It fails check 7 on the old
+    header. It, survival_play, survival_play_edge, survival_stalker_sight,
+    survival_wall_contact and survival_bridge_motion passed with g++ C++17
+    ASan/UBSan `-UNDEBUG`.
+  - [ ] Windows PC: escape in Survival Horror with a medkit while hurt, press
+    E / A: the win text stays and nothing is used.
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave

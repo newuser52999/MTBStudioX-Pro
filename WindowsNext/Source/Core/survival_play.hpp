@@ -146,7 +146,9 @@ public:
    style_=style_==ControlStyle::ClassicTank?ControlStyle::Modern:ControlStyle::ClassicTank;
    runtime_.controls().select(style_);
   }
-  if(use)use_nearby();
+  // Once out, the level is over: E or A no longer opens doors or spends a
+ // medkit, and "You escaped." stays the last thing said.
+ if(use&&!won_)use_nearby();
   accumulator_+=(std::min)(seconds,0.1);
   const double dt=1.0/60.0;
   while(accumulator_>=dt){accumulator_-=dt;if(!step(dt,input))return false;}
