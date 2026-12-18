@@ -1235,8 +1235,13 @@ full suite still need verification after GitHub Actions billing is restored.
       random edits on 400 generated stages; accepted ones still play from the
       same start, refused ones change nothing. ASan/UBSan C++17 and C++20, with
       stage_object_editor, stage_object_place and stage_lift_key_drag: all pass.
-      `main.cpp` passed a MinGW g++ 13 C++20 `-fsyntax-only` check. The window
-      self-test's Add, nudge, snap and duplicate steps still fit these rules.
+      `main.cpp` passed a MinGW g++ 13 C++20 `-fsyntax-only` check.
+    - The first push (8fe9a02) failed the fast build's window self-test with a
+      stack overflow: its autosave step nudged the ground right until the start
+      point at x 20 had nothing below it, the new rule refused, and the refusal's
+      message box let the timer run the same step again inside it, without end.
+      The step now nudges left (x 0, then -16), and during the self-test a
+      refusal is written to the log instead of shown in a box.
     - [ ] Windows PC: the new stage object fields line in `HARDWARE_CHECKS.md`
       section 5.
     - Still open: drag handles in the native view itself.

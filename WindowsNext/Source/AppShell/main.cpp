@@ -357,6 +357,9 @@ static bool read_stage_object_fields(HWND w,mtb::stage::ObjectKind& kind,scene2d
 static bool stage_edit_kept(HWND w,mtb::app::stage_edit::PlaceRefusal why){
  if(why==mtb::app::stage_edit::PlaceRefusal::None)return true;
  const std::wstring text=std::wstring(L"Not changed: ")+mtb::app::stage_edit::place_refusal_text(why)+L".";
+ // No modal box in the self-test: its message loop would run the same step
+ // again from the timer, nesting without end.
+ if(window_self_test_active){window_self_test_runner.note(mtb::text::wide_to_utf8(text));return false;}
  MessageBoxW(w,text.c_str(),L"Stage objects",MB_OK|MB_ICONINFORMATION);
  return false;
 }
@@ -2756,20 +2759,22 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
        hybrid_project_session.dialogue().cues().front().end_ms==3000&&
        mtb::text::utf8_to_wide(hybrid_project_session.dialogue().cues().front().text)==self_test_dialogue_text;
     break;
-   // Autosave recovery: a checkpoint with the ground nudged to x=32, a later
-   // unsaved nudge to x=48, then Recover Autosave must bring back x=32.
+   // Autosave recovery: a checkpoint with the ground nudged left to x=0, a
+   // later unsaved nudge to x=-16, then Recover Autosave must bring back x=0.
+   // (Nudging right would pull the ground from under the start point at x=20,
+   // which the editor refuses.)
    case Step::RecoverAutosave:{
     const auto& objects=hybrid_project_session.stage_objects();
     if(objects.objects().size()!=1)break;
     const auto ground=static_cast<LPARAM>(objects.objects().front().visual.id);
     SetDlgItemInt(w,301,16,FALSE);
-    select_stage_item(w,ground);SendMessageW(w,WM_COMMAND,MAKEWPARAM(298,BN_CLICKED),0);
+    select_stage_item(w,ground);SendMessageW(w,WM_COMMAND,MAKEWPARAM(297,BN_CLICKED),0);
     SendMessageW(w,WM_TIMER,4,0);                                    // the one-minute checkpoint, now
-    select_stage_item(w,ground);SendMessageW(w,WM_COMMAND,MAKEWPARAM(298,BN_CLICKED),0);
-    const bool moved=hybrid_project_session.stage_objects().objects().front().visual.bounds.x==48;
+    select_stage_item(w,ground);SendMessageW(w,WM_COMMAND,MAKEWPARAM(297,BN_CLICKED),0);
+    const bool moved=hybrid_project_session.stage_objects().objects().front().visual.bounds.x==-16;
     SendMessageW(w,WM_COMMAND,MAKEWPARAM(162,BN_CLICKED),0);
     const auto& after=hybrid_project_session.stage_objects().objects();
-    ok=moved&&recovered_unsaved&&after.size()==1&&after.front().visual.bounds.x==32;
+    ok=moved&&recovered_unsaved&&after.size()==1&&after.front().visual.bounds.x==0;
     break;}
    // Saving the recovered project clears the recovered state, so closing
    // the window needs no question.
