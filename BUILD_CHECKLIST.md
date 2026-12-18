@@ -1328,7 +1328,29 @@ full suite still need verification after GitHub Actions billing is restored.
   `-Werror`, and a Linux CMake/ctest build. Codex's `video_scene_autosave`,
   `_preview_controller`, `_timeline_editor`, `_timeline_layout` and
   `_persistence` tests also passed here under ASan/UBSan.
-- [ ] Still open: there is no Clone Mode panel in `main.cpp` yet; the window
+- [x] Qt editor Clone Mode panel: a "Video scenes" box under the project
+  clone controls (`Source/Editor/workspaces.cpp`). Pick an imported video,
+  **Find scenes** reads it with Media Foundation on the thread pool and splits
+  it at cuts (Codex's histogram detector, 250 ms samples, at most 600); then
+  rename, set video from/to and timeline place (m:ss.mmm), duplicate or
+  delete. Every change goes through `EditorDocument::apply`, so the editor's
+  own Undo, autosave and recovery cover the scenes (they are already in the
+  project file). Finding scenes for one video keeps other videos' scenes and
+  merges again on the UI thread in case the list changed during the read.
+  The editor now delay-loads mfplat/mfreadwrite (Windows N still starts) and
+  checks `media_foundation_available()` first. Qt-free logic in
+  `Source/Editor/clone_scene_model.hpp`; test `clone_scene_model_test` (CMake
+  and smoke): time text, all-or-nothing edits, IDs, fake-reader scene finding,
+  failed reads, the UI-thread merge. Passed under ASan/UBSan (C++17), C++20
+  `-Werror` and MinGW; the panel code passed a MinGW + Qt 6 syntax check. The
+  editor self-test now adds, edits, refuses a bad edit, copies, deletes and
+  undoes a scene in Clone Mode.
+- The Qt editor does not use `CloneModeWorkspace` (its document undo and
+  autosave already cover scenes); that header stays for a native-window panel.
+- [ ] Windows PC: import an MP4 with clear cuts, Find scenes, check the cut
+  times against the video, edit a scene, Undo, save, reopen. Not tried with
+  a real video yet: CI has no MP4 in the editor self-test.
+- [ ] Still open (native window only): there is no Clone Mode panel in `main.cpp` yet; the window
   must create one `CloneModeWorkspace` per opened project, show the recovery
   question, call `after_edit`/`poll` from its loop and `project_saved` after
   Save. Then check on a Windows PC: edit scenes, kill the app, reopen, accept

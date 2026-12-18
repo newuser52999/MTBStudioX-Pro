@@ -61,6 +61,7 @@ jobs:
           character_skeleton_test
           character_voice_assignment_test
           clone_mode_workspace_test
+          clone_scene_model_test
           cpu_monitor_test
           crash_prune_test
           crash_report_test

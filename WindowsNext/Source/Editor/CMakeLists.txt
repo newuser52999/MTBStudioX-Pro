@@ -49,6 +49,11 @@ endif()
 if(MSVC)
  target_compile_options(mtbstudiox_editor PRIVATE /W3 /utf-8 /permissive-)
  target_link_options(mtbstudiox_editor PRIVATE /DEBUG)
+ # Clone Mode's "Find scenes" reads video with Media Foundation. Delay-load it
+ # so the editor still starts on Windows N editions without the Media Feature
+ # Pack; media_foundation_available() guards the call.
+ target_link_options(mtbstudiox_editor PRIVATE /DELAYLOAD:mfplat.dll /DELAYLOAD:mfreadwrite.dll)
+ target_link_libraries(mtbstudiox_editor PRIVATE delayimp)
  # Qt's DLLs use the DLL C++ runtime, so the editor does too (unlike the
  # statically linked native runtime). windeployqt ships the redistributable.
  set_property(TARGET mtbstudiox_editor PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
