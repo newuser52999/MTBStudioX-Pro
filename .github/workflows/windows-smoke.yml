@@ -92,6 +92,7 @@ jobs:
           hybrid_project_session_test
           image_budget_test
           import_outcome_test
+          main_control_ids_test
           media_foundation_runtime_test
           media_import_job_test
           media_playback_router_test

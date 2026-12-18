@@ -343,7 +343,7 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
     with the project WAV source while the timeline plays (`KeptDialogueVoices`
     caches each take by ID and content hash, remembers failures until a pause
     or stop), pause/stop/reset silence the lines, an unsaved project plays
-    none. New **Play kept voice** button (control 315) on row 3422 next to a
+    none. New **Play kept voice** button (control 317; 315 is Stage view) on row 3422 next to a
     narrower voice list and Speak button; it plays the selected line's kept
     take on the mixer's Voice bus and says when no sound device is running.
     With the playhead tail above, a project with only dialogue lines now plays
@@ -362,6 +362,15 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
       `dialogue_edit` with g++ C++17 ASan/UBSan `-UNDEBUG`; `timeline_audio`
       also C++20 `-Wall -Wextra` (no new warnings). No MinGW here, so
       `main.cpp` is checked by the Windows CI build.
+    - First Windows CI at ed12fb5: the window self-test failed its new
+      `PlayKeptVoice` step. The button had taken id 315, which Stage view
+      already uses, so the click opened the stage view instead. Moved to 317.
+      New `main_control_ids_test` (CMake foreach list with the path to
+      `main.cpp`, and smoke list) reads `main.cpp` and fails when two controls
+      of the main window share a command id; it fails on ed12fb5 ("control id
+      315 is used on lines 1232 1270") and passes now (134 ids). Run with g++
+      C++17 ASan/UBSan `-UNDEBUG`, C++20 `-Werror`, and Linux CMake/ctest with
+      `timeline_audio_test` and `window_self_test_test`.
     - [ ] Windows PC: save a project, speak a line, press Play on the timeline
       across it (it sounds once, stops at its end, again after seeking back),
       pause mid-line (silent), and press Play kept voice with and without

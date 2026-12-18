@@ -864,6 +864,7 @@ if(BUILD_TESTING)
    hybrid_project_session
    image_budget
    import_outcome
+   main_control_ids
    media_foundation_runtime
    media_import_job
    media_playback_router
@@ -964,6 +965,10 @@ if(BUILD_TESTING)
    add_executable(${test_name}_test Tests/${test_name}_test.cpp)
   endif()
   target_compile_features(${test_name}_test PRIVATE cxx_std_20)
+  if(test_name STREQUAL "main_control_ids")
+   # Reads main.cpp itself to find two controls sharing a command id.
+   target_compile_definitions(${test_name}_test PRIVATE "MTB_MAIN_CPP=\"${CMAKE_CURRENT_SOURCE_DIR}/Source/AppShell/main.cpp\"")
+  endif()
   if(test_name STREQUAL "clone_scene_find_job" OR test_name STREQUAL "clone_scene_preview")
    find_package(Threads REQUIRED)
    target_link_libraries(${test_name}_test PRIVATE Threads::Threads)

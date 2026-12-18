@@ -1267,7 +1267,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   SendMessageW(voice_list,CB_SETCURSEL,0,0);
   CreateWindowW(L"BUTTON",L"Speak selected line",WS_CHILD|WS_VISIBLE|WS_TABSTOP,255,3422,155,24,w,reinterpret_cast<HMENU>(314),nullptr,nullptr);
   // Plays the voice already kept in the project, without speaking it again.
-  CreateWindowW(L"BUTTON",L"Play kept voice",WS_CHILD|WS_VISIBLE|WS_TABSTOP,415,3422,145,24,w,reinterpret_cast<HMENU>(315),nullptr,nullptr);
+  CreateWindowW(L"BUTTON",L"Play kept voice",WS_CHILD|WS_VISIBLE|WS_TABSTOP,415,3422,145,24,w,reinterpret_cast<HMENU>(317),nullptr,nullptr);
  }
  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,3452,540,30,w,reinterpret_cast<HMENU>(312),nullptr,nullptr);
  refresh_object_detail_label(w);
@@ -3003,7 +3003,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     window_self_test_runner.note(mtb::text::wide_to_utf8(control_text(w,312)));
     if(!ok)break;
     refresh_dialogue(w,1);
-    SendMessageW(w,WM_COMMAND,MAKEWPARAM(315,BN_CLICKED),0);
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(317,BN_CLICKED),0);
     ok=control_text(w,312).rfind(L"Playing kept voice ",0)==0&&kept_voice_preview.valid();
     window_self_test_runner.note(mtb::text::wide_to_utf8(control_text(w,312)));
     if(kept_voice_preview.valid())(void)hybrid_engine.audio_mixer().stop(kept_voice_preview);
@@ -3264,7 +3264,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  // Play the selected line's kept voice from the saved project through the
  // app's mixer (the Voice bus), the same path the timeline uses.
- if(m==WM_COMMAND&&HIWORD(a)==BN_CLICKED&&LOWORD(a)==315){
+ if(m==WM_COMMAND&&HIWORD(a)==BN_CLICKED&&LOWORD(a)==317){
   const auto id=selected_dialogue_id(w);
   const auto* cue=id?hybrid_project_session.dialogue().find(id):nullptr;
   if(!cue){SetDlgItemTextW(w,312,L"Select a dialogue line to play.");return 0;}
