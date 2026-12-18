@@ -15,6 +15,9 @@
 //     requests, so stepping through one video reuses one open reader.
 //   * The window resolves the video file on the UI thread and passes it with
 //     the request, so the worker never reads the project's asset catalog.
+//   * Closing waits a short time for a frame still being read, then leaves
+//     the worker to finish it alone, so a stuck reader cannot freeze the
+//     window.
 //   * The window shows a finished frame only when it still belongs to what
 //     is selected now (same project, scene, video and a position inside the
 //     scene); preview_frame_current() makes that check.
@@ -109,6 +112,10 @@ public:
     // Called on the worker thread; null when the video system cannot start.
     using MakeDecoder = std::function<std::unique_ptr<Decoder>()>;
 
+    // How long closing waits for a frame still being read before it lets the
+    // worker finish on its own; the window never freezes on a stuck reader.
+    static constexpr std::chrono::milliseconds default_stop_wait{2000};
+
 private:
     struct Ask {
         std::uint64_t panel_serial = 0U;
@@ -116,16 +123,24 @@ private:
         std::filesystem::path file;
     };
 
+    // Shared with the worker, so a worker left to finish on its own after
+    // stop() never touches the job (or a new worker's state).
+    struct State {
+        MakeDecoder make;
+        std::mutex mutex;
+        std::condition_variable wake;
+        std::condition_variable idle;
+        std::optional<Ask> waiting;   // the newest request not yet started
+        std::optional<Ask> working;   // the one being decoded now
+        std::optional<Ask> last;      // the last one asked for (dedupe)
+        std::optional<CloneScenePreviewFrame> done;
+        bool stop = false;
+        bool exited = false;          // the worker has closed its decoder
+    };
+
     MakeDecoder make_;
+    std::shared_ptr<State> state_;
     std::thread thread_;
-    mutable std::mutex mutex_;
-    std::condition_variable wake_;
-    std::condition_variable idle_;
-    std::optional<Ask> waiting_;   // the newest request not yet started
-    std::optional<Ask> working_;   // the one being decoded now
-    std::optional<Ask> last_;      // the last one asked for (dedupe)
-    std::optional<CloneScenePreviewFrame> done_;
-    bool stop_ = false;
 
     static bool same(const Ask& a, const Ask& b) noexcept
     {
@@ -136,19 +151,19 @@ private:
                a.file == b.file;
     }
 
-    void run()
+    static void run(const std::shared_ptr<State>& state)
     {
         std::unique_ptr<Decoder> decoder;
         bool tried = false;
         for (;;) {
             Ask ask;
             {
-                std::unique_lock<std::mutex> lock(mutex_);
-                wake_.wait(lock, [this] { return stop_ || waiting_.has_value(); });
-                if (stop_) break;
-                ask = *waiting_;
-                waiting_.reset();
-                working_ = ask;
+                std::unique_lock<std::mutex> lock(state->mutex);
+                state->wake.wait(lock, [&] { return state->stop || state->waiting.has_value(); });
+                if (state->stop) break;
+                ask = *state->waiting;
+                state->waiting.reset();
+                state->working = ask;
             }
             CloneScenePreviewFrame result;
             result.panel_serial = ask.panel_serial;
@@ -156,7 +171,7 @@ private:
             try {
                 if (!tried) {
                     tried = true;
-                    if (make_) decoder = make_();
+                    if (state->make) decoder = state->make();
                 }
                 if (!decoder)
                     result.problem = "Video preview is not available (Windows Media Foundation).";
@@ -175,17 +190,28 @@ private:
                 result.image = {};
                 result.problem = "The preview stopped unexpectedly.";
             }
-            std::lock_guard<std::mutex> lock(mutex_);
-            done_ = std::move(result);
-            working_.reset();
-            idle_.notify_all();
+            std::lock_guard<std::mutex> lock(state->mutex);
+            if (!state->stop) state->done = std::move(result);
+            state->working.reset();
+            state->idle.notify_all();
         }
         // The decoder is destroyed here, on the thread that made it.
-        decoder.reset();
+        try { decoder.reset(); } catch (...) {}
+        std::lock_guard<std::mutex> lock(state->mutex);
+        state->exited = true;
+        state->idle.notify_all();
+    }
+
+    std::shared_ptr<State> fresh_state() const
+    {
+        auto state = std::make_shared<State>();
+        state->make = make_;
+        return state;
     }
 
 public:
-    explicit CloneScenePreviewJob(MakeDecoder make = {}) : make_(std::move(make)) {}
+    explicit CloneScenePreviewJob(MakeDecoder make = {})
+        : make_(std::move(make)), state_(fresh_state()) {}
     CloneScenePreviewJob(const CloneScenePreviewJob&) = delete;
     CloneScenePreviewJob& operator=(const CloneScenePreviewJob&) = delete;
     ~CloneScenePreviewJob() { stop(); }
@@ -195,6 +221,7 @@ public:
     {
         if (thread_.joinable()) return false;
         make_ = std::move(make);
+        state_->make = make_;
         return true;
     }
 
@@ -207,26 +234,22 @@ public:
         if (!request.valid || request.source_video_asset_id == 0U || file.empty()) return false;
         const Ask ask{panel_serial, request, file};
         {
-            std::lock_guard<std::mutex> lock(mutex_);
-            if (last_ && same(*last_, ask)) return true;
-            last_ = ask;
-            waiting_ = ask;  // replaces an older request still waiting
+            std::lock_guard<std::mutex> lock(state_->mutex);
+            if (state_->last && same(*state_->last, ask)) return true;
+            state_->last = ask;
+            state_->waiting = ask;  // replaces an older request still waiting
         }
         if (!thread_.joinable()) {
             try {
-                {
-                    std::lock_guard<std::mutex> lock(mutex_);
-                    stop_ = false;
-                }
-                thread_ = std::thread([this] { run(); });
+                thread_ = std::thread([state = state_] { run(state); });
             } catch (...) {
-                std::lock_guard<std::mutex> lock(mutex_);
-                waiting_.reset();
-                last_.reset();
+                std::lock_guard<std::mutex> lock(state_->mutex);
+                state_->waiting.reset();
+                state_->last.reset();
                 return false;
             }
         }
-        wake_.notify_one();
+        state_->wake.notify_one();
         return true;
     }
 
@@ -235,51 +258,63 @@ public:
     void forget() noexcept
     {
         try {
-            std::lock_guard<std::mutex> lock(mutex_);
-            last_.reset();
+            std::lock_guard<std::mutex> lock(state_->mutex);
+            state_->last.reset();
         } catch (...) {}
     }
 
     bool busy() const
     {
-        std::lock_guard<std::mutex> lock(mutex_);
-        return waiting_.has_value() || working_.has_value();
+        std::lock_guard<std::mutex> lock(state_->mutex);
+        return state_->waiting.has_value() || state_->working.has_value();
     }
 
     // Non-blocking: the newest finished frame, once.
     std::optional<CloneScenePreviewFrame> poll()
     {
-        std::lock_guard<std::mutex> lock(mutex_);
-        auto out = std::move(done_);
-        done_.reset();
+        std::lock_guard<std::mutex> lock(state_->mutex);
+        auto out = std::move(state_->done);
+        state_->done.reset();
         return out;
     }
 
     // Waits until nothing is waiting or being decoded (tests, self-test).
     bool wait_idle(std::chrono::milliseconds timeout)
     {
-        std::unique_lock<std::mutex> lock(mutex_);
-        return idle_.wait_for(lock, timeout, [this] { return !waiting_ && !working_; });
+        std::unique_lock<std::mutex> lock(state_->mutex);
+        return state_->idle.wait_for(lock, timeout,
+                                     [this] { return !state_->waiting && !state_->working; });
     }
 
-    // Closing the window: drop what waits, finish the frame being read, end
-    // the thread (which closes the decoder) and drop the result.
-    void stop() noexcept
+    // Closing the window: drop what waits and any result, and end the
+    // worker (which closes the decoder). A frame still being read gets up to
+    // `wait`; after that the worker is left to finish it and exit on its
+    // own, with its own state, and the next request starts a new worker.
+    // Returns false when the worker was left running.
+    bool stop(std::chrono::milliseconds wait = default_stop_wait) noexcept
     {
+        bool joined = true;
         try {
+            const auto state = state_;
+            bool exited = false;
             {
-                std::lock_guard<std::mutex> lock(mutex_);
-                stop_ = true;
-                waiting_.reset();
+                std::unique_lock<std::mutex> lock(state->mutex);
+                state->stop = true;
+                state->waiting.reset();
+                state->done.reset();
+                state->wake.notify_all();
+                if (thread_.joinable())
+                    exited = state->idle.wait_for(lock, wait, [&] { return state->exited; });
             }
-            wake_.notify_all();
-            if (thread_.joinable()) thread_.join();
-            std::lock_guard<std::mutex> lock(mutex_);
-            working_.reset();
-            done_.reset();
-            last_.reset();
-            stop_ = false;
-        } catch (...) {}
+            if (thread_.joinable()) {
+                if (exited) thread_.join();
+                else { thread_.detach(); joined = false; }
+            }
+            state_ = fresh_state();
+        } catch (...) {
+            joined = false;
+        }
+        return joined;
     }
 };
 

@@ -3078,6 +3078,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
        std::size_t found=0;
        for(const auto& scene:list.scenes())found+=scene.source_video_asset_id==asset?1U:0U;
        fine=fine&&found>0&&!scenes::find_job.busy()&&scenes::status.find(L"found in")!=std::wstring::npos;
+       window_self_test_runner.note("find scenes: "+mtb::text::wide_to_utf8(scenes::status));
        // Preview: pick the first scene, drag the slider to its end and back
        // to the start; a decoded frame of the fixture arrives each time.
        std::uint64_t first=0;
@@ -3088,7 +3089,9 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
         }
        SendMessageW(sw,WM_COMMAND,MAKEWPARAM(scenes::List,LBN_SELCHANGE),0);
        auto preview_ok=[&]{
-        const bool idle=scenes::preview_job.wait_idle(std::chrono::seconds(15));
+        // Short waits: a stuck reader is reported here rather than running
+        // the whole self-test past its time limit.
+        const bool idle=scenes::preview_job.wait_idle(std::chrono::seconds(4));
         SendMessageW(sw,WM_TIMER,scenes::preview_timer,0);
         return idle&&scenes::preview_picture.width>0&&scenes::preview_note.empty();
        };
@@ -3101,8 +3104,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
        window_self_test_runner.note("scene preview: "+std::string(seen?"frames shown":"no frame: ")+
          (seen?std::string():mtb::text::wide_to_utf8(scenes::preview_note)));
        fine=fine&&seen;
-      }
-      window_self_test_runner.note("find scenes: "+mtb::text::wide_to_utf8(scenes::status));
+      }else window_self_test_runner.note("find scenes: "+mtb::text::wide_to_utf8(scenes::status));
       scenes::close();
      }
      list=before;

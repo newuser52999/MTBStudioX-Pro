@@ -266,6 +266,43 @@ void closing_mid_frame()
     check(log.positions.size() == 1U && log.destroyed == 1, "closing finishes the frame in hand and drops the waiting one");
 }
 
+// A reader that never comes back: closing returns after the short wait, the
+// worker finishes alone later, and a new request uses a new worker.
+void stuck_reader()
+{
+    Log log;
+    log.gate_open = false;
+    CloneScenePreviewJob job([&log] { return std::make_unique<FakeDecoder>(&log); });
+    job.request(1, ask(1, 77, 10), "a.mp4");
+    for (int i = 0; i < 200 && log.waiting_at_gate.load() == 0; ++i) std::this_thread::sleep_for(1ms);
+    const auto t0 = std::chrono::steady_clock::now();
+    const bool joined = job.stop(50ms);
+    const auto took = std::chrono::steady_clock::now() - t0;
+    check(!joined && took < 2s, "closing does not wait for a stuck reader");
+    check(!job.busy() && !job.poll(), "nothing is reported from the abandoned worker");
+
+    // A new worker serves the next request while the old one is still stuck.
+    Log second;
+    check(job.set_decoder([&second] { return std::make_unique<FakeDecoder>(&second); }),
+          "the decoder can be set again once stopped");
+    job.request(1, ask(1, 77, 20), "a.mp4");
+    check(job.wait_idle(5s), "a new worker answers");
+    auto f = job.poll();
+    check(f && f->request.source_position_ms == 20U && f->problem.empty(), "the new worker's frame arrives");
+    check(log.destroyed == 0, "the stuck worker still holds its decoder");
+
+    log.gate_open = true;  // the old reader finally returns
+    for (int i = 0; i < 2000 && log.destroyed.load() == 0; ++i) std::this_thread::sleep_for(1ms);
+    check(log.destroyed == 1, "the abandoned worker closes its decoder when the reader returns");
+    check(!job.poll(), "its late frame is dropped");
+    {
+        std::lock_guard<std::mutex> lock(log.mutex);
+        check(log.positions.size() == 1U, "the old worker read only its own frame");
+    }
+    job.stop();
+    std::this_thread::sleep_for(20ms);  // let the abandoned thread finish unwinding
+}
+
 void current_frame()
 {
     VideoSceneList scenes;
@@ -321,6 +358,7 @@ int main()
     decoding();
     no_decoder();
     closing_mid_frame();
+    stuck_reader();
     current_frame();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);

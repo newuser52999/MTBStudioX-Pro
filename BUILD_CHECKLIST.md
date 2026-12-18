@@ -1500,7 +1500,19 @@ full suite still need verification after GitHub Actions billing is restored.
     and after, none new).
   - Window self-test (CheckTimelineVideo step): after Find scenes, picks
     the first found scene and expects a decoded fixture frame, then again
-    after the slider's End and Home. Runs in CI on the next fast build.
+    after the slider's End and Home (4 s each).
+  - First CI pass at fc3185a: two of three fast builds passed ("scene
+    preview: frames shown"); one window self-test ran past its 60 s limit
+    without a log. Cause not found (no Windows here); the preview's waits
+    were up to 3 x 15 s, and closing the window joined the preview thread
+    with no limit. Fixed so a stuck Media Foundation read can no longer
+    freeze the window or the self-test: `stop()` waits at most 2 s, then
+    leaves that worker to finish alone on its own shared state (late frame
+    dropped, decoder still closed on its thread) and the next request
+    starts a new worker; self-test waits cut to 4 s and a failure is noted
+    in the log. New `stuck_reader` case in `clone_scene_preview_test`
+    (ASan/UBSan C++17, TSan C++20 x5; MinGW static build). If the self-test
+    log shows "scene preview: no frame", the reader stalled on the runner.
   - [ ] Windows PC: Video scenes, choose a scene, drag the slider through
     it; the picture follows without lagging behind and never shows the
     next scene; pick another scene while dragging; close the window
