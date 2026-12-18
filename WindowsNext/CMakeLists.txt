@@ -995,7 +995,7 @@ if(BUILD_TESTING)
   if(TARGET ${test_name}_test)
    continue()
   endif()
-  if(test_name STREQUAL "audio_asset_importer" OR test_name STREQUAL "hybrid_audio_integration" OR test_name STREQUAL "speech_generation_service" OR test_name STREQUAL "hybrid_asset_pipeline" OR test_name STREQUAL "timeline_viewport_windows_video" OR test_name STREQUAL "windows_speech_provider" OR test_name STREQUAL "dialogue_voice" OR test_name STREQUAL "project_wav_dialogue_audio_source" OR test_name STREQUAL "dialogue_voice_generation_workflow" OR test_name STREQUAL "clone_audio_asset_importer" OR test_name STREQUAL "timeline_audio")
+  if(test_name STREQUAL "audio_asset_importer" OR test_name STREQUAL "hybrid_audio_integration" OR test_name STREQUAL "speech_generation_service" OR test_name STREQUAL "hybrid_asset_pipeline" OR test_name STREQUAL "timeline_viewport_windows_video" OR test_name STREQUAL "windows_speech_provider" OR test_name STREQUAL "dialogue_voice" OR test_name STREQUAL "project_wav_dialogue_audio_source" OR test_name STREQUAL "dialogue_voice_generation_workflow" OR test_name STREQUAL "clone_audio_asset_importer" OR test_name STREQUAL "timeline_audio" OR test_name STREQUAL "timeline_viewport")
    add_executable(${test_name}_test Tests/${test_name}_test.cpp Source/Core/audio_optional_codec_decoder.cpp)
   else()
    add_executable(${test_name}_test Tests/${test_name}_test.cpp)
@@ -1348,6 +1348,23 @@ if(BUILD_TESTING)
  endforeach()
  # 77: the machine does not allow creating symbolic links.
  set_tests_properties(voice_persistent_asset_paths_test PROPERTIES SKIP_RETURN_CODE 77)
+ # The four headers no program includes yet (owner decision pending) keep
+ # compiling against today's Core: clone_project_analyzer, dx12_runtime,
+ # windows_video_frame_extraction, libvlc_playback_provider.
+ add_executable(unreferenced_headers_compile_test Tests/unreferenced_headers_compile_test.cpp)
+ target_include_directories(unreferenced_headers_compile_test PRIVATE Source/Core)
+ target_compile_features(unreferenced_headers_compile_test PRIVATE cxx_std_20)
+ if(WIN32)
+  target_compile_definitions(unreferenced_headers_compile_test PRIVATE NOMINMAX)
+  target_link_libraries(unreferenced_headers_compile_test PRIVATE d3d12 dxgi ole32)
+ endif()
+ if(MTB_ENABLE_LIBVLC)
+  target_compile_definitions(unreferenced_headers_compile_test PRIVATE MTB_ENABLE_LIBVLC)
+  target_include_directories(unreferenced_headers_compile_test PRIVATE "${MTB_LIBVLC_INCLUDE_DIR}")
+  target_link_libraries(unreferenced_headers_compile_test PRIVATE "${MTB_LIBVLC_LIBRARY}")
+ endif()
+ add_test(NAME unreferenced_headers_compile_test COMMAND unreferenced_headers_compile_test)
+ mtb_keep_asserts(unreferenced_headers_compile_test)
 endif()
 
 # Keep the Windows Release inventory complete when new test files arrive.
