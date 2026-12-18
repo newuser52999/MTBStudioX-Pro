@@ -835,6 +835,7 @@ if(BUILD_TESTING)
    character_skeleton_persistence
    character_voice_assignment
    clone_mode_workspace
+   clone_scene_panel
    clone_scene_model
    crash_prune
    crash_report

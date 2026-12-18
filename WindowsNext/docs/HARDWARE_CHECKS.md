@@ -45,6 +45,14 @@ checks), an MP4 with sound, and a WAV file over 128 MB.
   automatically.)
 - [ ] Try to delete an asset that a timeline clip uses (one, then several
   selected): it should be skipped and the timeline audio keeps playing.
+- [ ] **Video scenes** (beside Import MP4): with a project saved in a
+  folder, add or find a few scenes (the Qt editor's Find scenes, or a
+  project that has them), open Video scenes, rename one, change its From,
+  To and Timeline at, then Undo: one Undo puts all four back. Wait two
+  seconds, end the app from Task Manager, reopen the project: it should ask
+  about the unsaved scenes. Answer Yes once (the change is back; Save), and
+  No another time (the project's scenes stay; the question does not come
+  back on the next open).
 
 ## 2. Platformer play window (about 10 minutes)
 

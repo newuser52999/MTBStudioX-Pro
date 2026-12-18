@@ -1407,11 +1407,38 @@ full suite still need verification after GitHub Actions billing is restored.
 - [ ] Windows PC: import an MP4 with clear cuts, Find scenes, check the cut
   times against the video, edit a scene, Undo, save, reopen. Not tried with
   a real video yet: CI has no MP4 in the editor self-test.
-- [ ] Still open (native window only): there is no Clone Mode panel in `main.cpp` yet; the window
-  must create one `CloneModeWorkspace` per opened project, show the recovery
-  question, call `after_edit`/`poll` from its loop and `project_saved` after
-  Save. Then check on a Windows PC: edit scenes, kill the app, reopen, accept
-  and discard.
+- [x] Native window Clone Mode panel (Claude, 2026-12-18). A **Video scenes**
+  button (id 316, Timeline band beside Import MP4) opens a tool window
+  (`AppShell/clone_mode_window.hpp`): the project's scenes in timeline order,
+  Name, Video from/to and Timeline at (m:ss.mmm, as in the Qt panel), Apply,
+  Duplicate, Delete, Undo, Redo. `main.cpp` makes one `CloneModeWorkspace`
+  per project (create, open, autosave recovery, Save As to another folder),
+  asks on open when `Recovery/video_scenes.autosave` holds different scenes
+  (Yes recovers and marks the project unsaved, No retires the snapshot),
+  polls autosave from the 10 ms timer and calls `project_saved` after Save.
+  - Logic without Win32 in new `AppShell/clone_scene_panel.hpp`: Apply is all
+    or nothing and checked against the Qt panel's `edit_scene` first; the
+    editor records rename, trim and move as separate steps, so the panel
+    groups them and one Undo/Redo takes back one Apply (or a Duplicate, which
+    is copy plus " copy" rename). Near the 24 hour end trim and move go in
+    the order whose middle state is valid. Groups the editor's 100-step
+    history has dropped are forgotten whole, so Undo never lands half way.
+  - New `clone_scene_panel_test` (CMake and smoke list): rows and fields,
+    one-step Undo/Redo, every refusal changing nothing, the 24 hour order
+    (fails with a fixed order), duplicate/delete, 80 actions past the history
+    limit landing only on whole states, 3,000 random edits on 200 lists
+    agreeing exactly with `edit_scene`, and autosave then recovery on reopen.
+    Passed with g++ C++17 ASan/UBSan `-UNDEBUG` and C++20 `-Werror`, with
+    clone_mode_workspace and clone_scene_model. `main.cpp` passed a MinGW
+    g++ 13 C++20 `-Wall -Wextra -fsyntax-only` check (no new warnings);
+    layout check 205 controls, 0 problems.
+  - Window self-test (EditDialogue step, runs in CI): opens Video scenes,
+    applies a non-English name and new times, has a backwards range refused,
+    undoes in one step, duplicates, undoes the copy, closes.
+  - [ ] Windows PC: the Video scenes line in `HARDWARE_CHECKS.md` section 1
+    (edit, kill the app, reopen, accept and discard).
+  - Next: Find scenes in this window (Media Foundation reader on a worker
+    thread, as the Qt panel does) and a preview of the selected scene.
 
 ## Blueprint Studio — approved direction and development tasks
 

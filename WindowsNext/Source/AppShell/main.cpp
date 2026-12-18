@@ -37,6 +37,7 @@
 #include "timeline_audio.hpp"
 #include "stage_object_editor.hpp"
 #include "stage_view_window.hpp"
+#include "clone_mode_window.hpp"
 #include "windows_timeline_media_source.hpp"
 #include "timeline_mp4.hpp"
 #include "../Core/sim_make_engine_registry.hpp"
@@ -879,6 +880,45 @@ static void update_timeline_media(){
 }
 static void refresh_timeline(HWND w);
 // Saves the open project where it already lives, the way Save Project does.
+// Clone Mode (video scenes): one workspace per open project. It autosaves the
+// scene list to the project's Recovery folder while edits are made in the
+// Video scenes window and offers it back on the next open after a crash.
+static std::unique_ptr<mtb::app::CloneModeWorkspace> clone_workspace;
+static std::unique_ptr<mtb::app::CloneScenePanel> clone_panel;
+static std::filesystem::path clone_root;
+// A project was created, opened or recovered: start a new workspace for it.
+// offer: ask about a newer scene snapshot (only on open; during the window
+// self-test the snapshot is discarded without asking).
+static void reset_clone_mode(HWND w,bool offer){
+ clone_panel.reset();clone_workspace.reset();
+ std::error_code ec;
+ clone_root=active_project_file.empty()?std::filesystem::path{}:std::filesystem::absolute(active_project_file.parent_path(),ec);
+ if(ec)clone_root.clear();
+ clone_workspace=std::make_unique<mtb::app::CloneModeWorkspace>(hybrid_engine.project().video_scenes(),clone_root);
+ clone_panel=std::make_unique<mtb::app::CloneScenePanel>(*clone_workspace);
+ if(offer){
+  const auto recovery=clone_workspace->check_recovery();
+  if(recovery.available){
+   const std::wstring question=L"This project has video scenes from an unsaved session ("+std::to_wstring(recovery.recovered_scenes)+
+    L" scenes; the project file has "+std::to_wstring(recovery.current_scenes)+L"). Use them? Choose No to keep the project's scenes and discard the others.";
+   const bool use=!window_self_test_active&&MessageBoxW(w,question.c_str(),L"Recover video scenes",MB_YESNO|MB_ICONQUESTION)==IDYES;
+   if(use&&clone_workspace->accept_recovery()){
+    clone_panel->forget_history();
+    recovered_unsaved=true;  // the project file still holds the old scenes
+    if(status_label)SetWindowTextW(status_label,L"Video scenes recovered. Save the project to keep them.");
+   }else clone_workspace->discard_recovery();
+  }
+ }
+ mtb::app::clone_mode_window::refresh();
+}
+// The project was saved to `target`: retire the scene snapshot, or start a
+// workspace in the new folder when Save As moved the project.
+static void clone_mode_saved(HWND w,const std::filesystem::path& target){
+ std::error_code ec;
+ const auto root=std::filesystem::absolute(target.parent_path(),ec);
+ if(!clone_workspace||ec||root!=clone_root){reset_clone_mode(w,false);return;}
+ clone_workspace->project_saved();
+}
 static bool save_open_project(HWND w){
  if(active_project_file.empty())return false;
  if(!sync_project_stage(active_project_file)||!hybrid_engine.save_project_file(active_project_file,mtb::app::project_backups)){
@@ -886,6 +926,7 @@ static bool save_open_project(HWND w){
   return false;
  }
  recovered_unsaved=false;
+ clone_mode_saved(w,active_project_file);
  return true;
 }
 static std::filesystem::path choose_file(HWND w,const wchar_t* title,const wchar_t* filter){
@@ -1133,7 +1174,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_MOUSEWHEEL){int delta=GET_WHEEL_DELTA_WPARAM(a);for(int i=0;i<std::abs(delta)/WHEEL_DELTA;++i)SendMessageW(w,WM_VSCROLL,delta>0?SB_LINEUP:SB_LINEDOWN,0);return 0;}
 
  if(m==WM_CREATE){
- CreateWindowW(L"STATIC",L"Timeline preview (video, audio and subtitles)",WS_CHILD|WS_VISIBLE,20,2340,390,22,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Timeline (video, audio, subtitles)",WS_CHILD|WS_VISIBLE,20,2340,260,22,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Video scenes",WS_CHILD|WS_VISIBLE|WS_TABSTOP,290,2338,120,25,w,reinterpret_cast<HMENU>(316),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Import MP4",WS_CHILD|WS_VISIBLE|WS_TABSTOP,420,2338,140,25,w,reinterpret_cast<HMENU>(259),nullptr,nullptr);
  const auto timeline_button=[w](int id,const wchar_t* label,int x,int width){
   CreateWindowW(L"BUTTON",label,WS_CHILD|WS_VISIBLE|WS_TABSTOP,x,2370,width,26,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),nullptr,nullptr);
@@ -1379,6 +1421,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   MessageBoxW(w,L"Hybrid Engine project session could not be initialized.",L"Hybrid Engine",MB_OK|MB_ICONERROR);
   return -1;
  }
+ reset_clone_mode(w,false);
  const wchar_t* graphics[]={L"DirectX 12 (requested)",L"Vulkan (not connected)",L"OpenGL (not connected)"};
  const wchar_t* physics[]={L"MTBX V1 (not connected)",L"MTBX V2 Pro (not connected)",L"MTBX V3 Evolution (not connected)",L"PhysX (not connected)"};
  const wchar_t* compute[]={L"Automatic",L"CPU",L"GPU",L"NPU"};
@@ -1719,6 +1762,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    }
    sim_make_engines.select(setup.engine);
    active_project_file.clear();recovered_unsaved=false;refresh_timeline(w);reset_stage_document();timeline_audio.reset();timeline_viewport.clear();refresh_stage_layers(w);refresh_stage_objects(w);refresh_dialogue(w);
+   reset_clone_mode(w,false);
    const wchar_t* names[]={L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"SIM MAKE"};
    const std::wstring title=mtb::app::build_info::window_title(L"Hybrid Engine - "+std::wstring(names[selected]));
    SetWindowTextW(w,title.c_str());
@@ -1743,6 +1787,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    }
    active_project_file=target;recovered_unsaved=false;
    hybrid_engine.set_project_asset_root(target.parent_path());
+   clone_mode_saved(w,target);
    if(status_label)SetWindowTextW(status_label,L"Project saved. Three rotating backups are maintained.");
    return 0;
   }
@@ -1762,6 +1807,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   }
   recovered_unsaved=true;refresh_timeline(w);timeline_audio.reset();timeline_viewport.clear();
   hybrid_engine.set_project_asset_root(recovery.parent_path());
+  reset_clone_mode(w,false);
   const bool preview_restored=restore_project_image_preview();
   const bool stage_restored=adopt_project_stage();
   refresh_stage_layers(w);refresh_stage_objects(w);refresh_dialogue(w);
@@ -1834,6 +1880,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    recovered_unsaved=!restored_backup.empty();refresh_timeline(w);timeline_audio.reset();timeline_viewport.clear();
    active_project_file=source;
    hybrid_engine.set_project_asset_root(source.parent_path());
+   reset_clone_mode(w,true);
    const bool preview_restored=restore_project_image_preview();
   const bool stage_restored=adopt_project_stage();
   refresh_stage_layers(w);refresh_stage_objects(w);refresh_dialogue(w);
@@ -2171,6 +2218,16 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
       own?&hybrid_project_session.stage_checkpoints():nullptr))
    MessageBoxW(w,own?L"This stage could not be played. It needs ground to stand on and a start point."
                    :L"The test level could not be opened.",L"Stage",MB_OK|MB_ICONWARNING);
+  return 0;
+ }
+ // Video scenes (Clone Mode): list, rename, trim, move, copy and delete the
+ // project's scenes; Undo there takes back one action at a time.
+ if(m==WM_COMMAND&&LOWORD(a)==316&&HIWORD(a)==BN_CLICKED){
+  namespace scenes=mtb::app::clone_mode_window;
+  scenes::panel=[]{return clone_panel.get();};
+  scenes::on_change=[w]{if(status_label)SetWindowTextW(status_label,L"Video scenes changed. Save the project to keep them in the project file.");};
+  if(!scenes::open(GetModuleHandleW(nullptr),w))
+   MessageBoxW(w,L"The Video scenes window could not be opened.",L"Video scenes",MB_OK|MB_ICONWARNING);
   return 0;
  }
  // The stage view: drags there go through the same checked rules as the
@@ -2787,6 +2844,43 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     refresh_dialogue(w,2);click(310);                                // Remove selected
     ok=ok&&track.size()==1&&track.cues().front().id==1&&track.cues().front().end_ms==3000&&
        mtb::text::utf8_to_wide(track.cues().front().text)==self_test_dialogue_text;
+    // The Video scenes window: change a scene through its fields, undo it in
+    // one step, copy it, undo the copy, and leave the project as it was.
+    {
+     namespace scenes=mtb::app::clone_mode_window;
+     auto& list=hybrid_project_session.video_scenes();
+     const bool added=list.add({9001,9001,0,4000,0,"SelfTest scene",""});
+     SendMessageW(w,WM_COMMAND,MAKEWPARAM(316,BN_CLICKED),0);
+     bool fine=added&&scenes::window_handle!=nullptr;
+     if(fine){
+      HWND sw=scenes::window_handle;
+      scenes::refresh();
+      SendDlgItemMessageW(sw,scenes::List,LB_SETCURSEL,0,0);
+      SendMessageW(sw,WM_COMMAND,MAKEWPARAM(scenes::List,LBN_SELCHANGE),0);
+      fine=scenes::field(scenes::Name)=="SelfTest scene"&&scenes::field(scenes::To)=="0:04.000";
+      SetDlgItemTextW(sw,scenes::Name,L"Sc\u00e8ne d'essai");
+      SetDlgItemTextW(sw,scenes::From,L"0:01");
+      SetDlgItemTextW(sw,scenes::Place,L"0:02.500");
+      SendMessageW(sw,WM_COMMAND,MAKEWPARAM(scenes::Apply,BN_CLICKED),0);
+      const auto* s=list.find(9001);
+      fine=fine&&s&&s->name=="Sc\xC3\xA8ne d'essai"&&s->source_start_ms==1000&&s->timeline_start_ms==2500;
+      SetDlgItemTextW(sw,scenes::To,L"0:00.500");                   // before From: refused
+      SendMessageW(sw,WM_COMMAND,MAKEWPARAM(scenes::Apply,BN_CLICKED),0);
+      fine=fine&&list.find(9001)->source_end_ms==4000&&scenes::status.rfind(L"Not changed",0)==0;
+      SendMessageW(sw,WM_COMMAND,MAKEWPARAM(scenes::Undo,BN_CLICKED),0);   // one step back
+      s=list.find(9001);
+      fine=fine&&s&&s->name=="SelfTest scene"&&s->source_start_ms==0&&s->timeline_start_ms==0;
+      SendMessageW(sw,WM_COMMAND,MAKEWPARAM(scenes::Duplicate,BN_CLICKED),0);
+      fine=fine&&list.scenes().size()==2&&SendDlgItemMessageW(sw,scenes::List,LB_GETCOUNT,0,0)==2;
+      SendMessageW(sw,WM_COMMAND,MAKEWPARAM(scenes::Undo,BN_CLICKED),0);
+      fine=fine&&list.scenes().size()==1;
+      window_self_test_runner.note("video scenes: "+mtb::text::wide_to_utf8(scenes::status));
+      scenes::close();
+     }
+     list.remove(9001);
+     reset_clone_mode(w,false);
+     ok=ok&&fine&&list.scenes().empty();
+    }
     break;}
    // Speak the remaining line with Windows' default voice (skipped when the
    // machine has no voices).
@@ -3143,6 +3237,10 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    const auto text=studio_inspector_text();
    if(text!=control_text(w,studio_inspector_id))SetWindowTextW(studio_inspector,text.c_str());
   }
+ }
+ if(m==WM_TIMER&&a==3&&clone_workspace){
+  // Video scenes autosave a moment after the last edit (Recovery folder).
+  try{clone_workspace->poll(std::chrono::steady_clock::now());}catch(...){}
  }
  if(m==WM_TIMER&&a==3){
   auto& playhead=hybrid_project_session.media_playback();
