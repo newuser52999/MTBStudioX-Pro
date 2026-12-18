@@ -1333,6 +1333,31 @@ full suite still need verification after GitHub Actions billing is restored.
   (`stage_objects.hpp`); new case in `stage_play_lift_test`, which fails on the
   old code. Linux ASan/UBSan, C++17 and C++20.
 
+- [x] A physics provider that throws (Claude, 2026-12-18). Every
+  `PhysicsBridge` call turned a provider exception into a refusal except two:
+  carrying a lift's riders (`advance_platforms_with_passengers`) and letting
+  go of a provider (`select(None)`). An exception from either went up through
+  `StagePlay::update` into the play window's timer procedure. Both now refuse
+  or finish like the rest (`Source/Core/stage_physics_bridge.hpp`).
+  - Carrying is now all or nothing: before, a rider who could not be moved
+    stayed a frame behind the lift, which had already moved, and every later
+    frame kept that gap. Now the lifts go back and riders already moved are
+    put back, so a refused frame changes nothing.
+  - New `physics_provider_exception_test` (CMake foreach list and smoke list):
+    a throwing position write during a carry, a throwing clear on release and
+    on reset, throws from every other callback, a platformer character that
+    plays on after a refused carry, and two riders where the second is
+    refused. The old header fails it (the carry exception escapes).
+  - Run on Linux: the new test with g++ C++17 and C++20 ASan/UBSan
+    `-UNDEBUG`; stage_physics_bridge, stage_physics_basic,
+    physics_character_cancel, platformer_physics_character,
+    survival_physics_character, fighting_physics_runtime, survival_bridge_motion,
+    stage_character_health and all twelve stage_play / platformer / lift suites
+    under ASan/UBSan; Linux CMake Release build and ctest of the new target.
+  - Nothing new for a Windows PC: BasicPhysics never throws, so play feels
+    the same. The MTBX, PhysX or external provider, once connected, is what
+    this protects.
+
 ### SIM MAKE: PR 91 and the single-transaction branch (Claude, 2026-12-17)
 - [x] Reviewed and merged `codex/sim-make-single-transaction-20261217` (9e8b8fc),
   which contains PR 91 (0e2e6fc). One staged copy of the city now covers

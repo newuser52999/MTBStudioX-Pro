@@ -45,7 +45,8 @@ class PhysicsBridge {
 public:
  PhysicsProvider provider()const{return provider_;}
  bool select(PhysicsProvider provider,const PhysicsCallbacks& callbacks){
- if(provider==PhysicsProvider::None){if(provider_!=PhysicsProvider::None&&callbacks_.clear)callbacks_.clear();provider_=provider;callbacks_={};stage_body_ids_.clear();character_body_ids_.clear();platform_passengers_.clear();platform_rises_.clear();platform_rises_fresh_=false;accumulator_=0;return true;}
+ // A provider whose clear throws is still let go: the bridge is empty either way.
+ if(provider==PhysicsProvider::None){if(provider_!=PhysicsProvider::None&&callbacks_.clear)try{callbacks_.clear();}catch(...){}provider_=provider;callbacks_={};stage_body_ids_.clear();character_body_ids_.clear();platform_passengers_.clear();platform_rises_.clear();platform_rises_fresh_=false;accumulator_=0;return true;}
  if(provider_!=PhysicsProvider::None||!callbacks.complete())return false;
  try{if(!callbacks.ready())return false;}catch(...){return false;}
  provider_=provider;callbacks_=callbacks;accumulator_=0;return true;
@@ -79,29 +80,52 @@ public:
  if(i==platform_passengers_.end())return false;platform_passengers_.erase(i);return true;
  }
  // Advance kinematic platform paths and carry registered passengers by the
- // exact platform displacement without modifying their velocity.
+ // exact platform displacement without modifying their velocity. A provider
+ // that throws while a passenger is moved fails the step like a refusal, as in
+ // every other call here, so the exception never reaches the play window.
  bool advance_platforms_with_passengers(InteractiveStage& stage,double dt){
- if(!callbacks_.set_position||!std::isfinite(dt)||dt<0||dt>.25)return false;
- struct Delta{std::uint64_t id;double x,y;};std::vector<Delta> deltas;
+ if(provider_==PhysicsProvider::None||!callbacks_.set_position||!std::isfinite(dt)||dt<0||dt>.25)return false;
+ try{return carry_passengers(stage,dt);}catch(...){return false;}
+ }
+private:
+ // All or nothing: when a passenger cannot be moved, the lifts go back to where
+ // they were and passengers already moved are put back, so a failed step leaves
+ // no player standing a frame behind (or inside) the lift they ride.
+ bool carry_passengers(InteractiveStage& stage,double dt){
+ struct Move{std::uint64_t character_id;double x,y,platform_x,platform_y;};std::vector<Move> moves;
  for(const auto& passenger:platform_passengers_){
  const auto* platform=stage.find(passenger.platform_id);if(!platform||!platform->enabled||platform->kind!=ObjectKind::Platform)return false;
- auto i=std::find_if(deltas.begin(),deltas.end(),[&](const auto& d){return d.id==platform->visual.id;});
- if(i==deltas.end())deltas.push_back({platform->visual.id,platform->visual.bounds.x,platform->visual.bounds.y});
+ PhysicsBodyState state;if(!read_character(passenger.character_id,state))return false;
+ moves.push_back({passenger.character_id,state.x,state.y,platform->visual.bounds.x,platform->visual.bounds.y});
  }
  std::vector<PlatformRise> rises;
  for(const auto& o:stage.objects())if(o.enabled&&o.kind==ObjectKind::Platform&&o.speed>0)rises.push_back({o.visual.id,o.visual.bounds.y,0});
+ if(moves.empty()){
  if(!stage.advance_platforms(dt))return false;
+ }else{
+ InteractiveStage before=stage;std::size_t moved=0;bool ok=false;
+ try{
+ if(stage.advance_platforms(dt)){
+ ok=true;
+ for(std::size_t i=0;i<moves.size()&&ok;++i){
+ const auto& m=moves[i];const auto* platform=stage.find(platform_passengers_[i].platform_id);
+ const double x=m.x+platform->visual.bounds.x-m.platform_x,y=m.y+platform->visual.bounds.y-m.platform_y;
+ ok=std::isfinite(x)&&std::isfinite(y)&&callbacks_.set_position(m.character_id,x,y);
+ if(ok)++moved;
+ }
+ }
+ }catch(...){ok=false;}
+ if(!ok){
+ stage=std::move(before);
+ for(std::size_t i=0;i<moved;++i)try{callbacks_.set_position(moves[i].character_id,moves[i].x,moves[i].y);}catch(...){}
+ return false;
+ }
+ }
  for(auto& r:rises)if(const auto* platform=stage.find(r.id)){r.rise=(std::max)(0.0,r.top-platform->visual.bounds.y);r.top=platform->visual.bounds.y;}
  platform_rises_=std::move(rises);platform_rises_fresh_=true;
- for(const auto& passenger:platform_passengers_){
- const auto* platform=stage.find(passenger.platform_id);auto d=std::find_if(deltas.begin(),deltas.end(),[&](const auto& v){return v.id==passenger.platform_id;});
- if(!platform||d==deltas.end())return false;
- PhysicsBodyState state;if(!read_character(passenger.character_id,state))return false;
- double x=state.x+platform->visual.bounds.x-d->x,y=state.y+platform->visual.bounds.y-d->y;
- if(!std::isfinite(x)||!std::isfinite(y)||!callbacks_.set_position(passenger.character_id,x,y))return false;
- }
  return true;
  }
+public:
  bool set_character_velocity(std::uint64_t id,double vx,double vy){
  if(std::find(character_body_ids_.begin(),character_body_ids_.end(),id)==character_body_ids_.end())return false;return set_velocity(id,vx,vy);
  }

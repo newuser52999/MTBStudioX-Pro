@@ -108,6 +108,7 @@ jobs:
           parallax_rig_test
           path_within_test
           physics_character_cancel_test
+          physics_provider_exception_test
           play_camera_bounds_test
           play_camera_test
           play_exit_gesture_test

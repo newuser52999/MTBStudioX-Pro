@@ -879,6 +879,7 @@ if(BUILD_TESTING)
    parallax_rig
    path_within
    physics_character_cancel
+   physics_provider_exception
    play_camera
    play_camera_bounds
    play_exit_gesture
