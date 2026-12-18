@@ -73,6 +73,13 @@ Open **Play test level** (or play a project stage).
   white square at its lower right corner to resize it: the dashed outline is
   green where it fits and red over other ground or a start point, and a red
   drop leaves it where it was with a message. Undo puts each step back.
+- [ ] In the Qt editor's Stage Studio select a lift (a platform with a lift
+  speed): a dashed box shows where it travels to, with a round grip in its
+  middle. Drag the grip up, then play: the lift rides to the new end. Drag it
+  through a wall: the box turns red and the lift keeps its path. Select a door:
+  drag the gold circle above it onto a pickup; the pickup gets a gold frame and
+  the door stays shut in play until that pickup is collected. Undo puts each
+  step back.
 - [ ] Press Esc: the window closes. Reopen it, tap Back on the controller
   (keeps playing), then hold Back for half a second (closes).
 

@@ -595,6 +595,8 @@ public:
   connect(view_,&StageView::point_clicked,this,[this](std::uint64_t id){select_point(id);});
   connect(view_,&StageView::point_dropped,this,[this](std::uint64_t id,double x,double y){move_start_point(id,x,y);});
   connect(view_,&StageView::object_placed,this,[this](std::uint64_t id,double x,double y,double w,double h){place_object(id,x,y,w,h);});
+  connect(view_,&StageView::lift_end_placed,this,[this](std::uint64_t id,double x,double y){place_lift_end(id,x,y);});
+  connect(view_,&StageView::door_key_dropped,this,[this](std::uint64_t door,std::uint64_t key){set_door_key(door,key);});
   connect(table_,&QTableWidget::itemSelectionChanged,this,[this]{view_->set_selected(view_selected(),selected_point());});
  }
  bool set_native(bool on){
@@ -750,6 +752,33 @@ public:
                              stage::StagePlay::player_width,stage::StagePlay::player_height)==edit::PlaceRefusal::None;
   });
  }
+ // A lift's far end dragged in the view.
+ bool place_lift_end(std::uint64_t id,double x,double y){
+  namespace edit=app::stage_edit;
+  auto trial=doc_->session().stage_objects();
+  const auto why=edit::place_lift_end(trial,id,x,y);
+  if(why!=edit::PlaceRefusal::None){
+   Q_EMIT doc_->message(tr("Lift %1 kept its path: %2.").arg(id).arg(QString::fromWCharArray(edit::place_refusal_text(why))));
+   return false;
+  }
+  return doc_->apply(tr("Move lift end"),[&]{return edit::place_lift_end(doc_->session().stage_objects(),id,x,y)==edit::PlaceRefusal::None;});
+ }
+ // A door's key dragged onto a pickup in the view.
+ bool set_door_key(std::uint64_t door,std::uint64_t key){
+  namespace edit=app::stage_edit;
+  auto& s=doc_->session();
+  if(const auto* o=s.stage_objects().find(door);o&&o->kind==stage::ObjectKind::Door&&o->locked&&o->required_key==key)return true;
+  auto trial=s.stage_objects();
+  const auto why=edit::set_door_key(trial,s.stage_checkpoints(),door,key,stage::StagePlay::player_width,stage::StagePlay::player_height);
+  if(why!=edit::PlaceRefusal::None){
+   Q_EMIT doc_->message(tr("Door %1 kept its key: %2.").arg(door).arg(QString::fromWCharArray(edit::place_refusal_text(why))));
+   return false;
+  }
+  return doc_->apply(tr("Set door key"),[&]{
+   return edit::set_door_key(doc_->session().stage_objects(),doc_->session().stage_checkpoints(),door,key,
+                             stage::StagePlay::player_width,stage::StagePlay::player_height)==edit::PlaceRefusal::None;
+  });
+ }
  void refresh()override{
   const auto& s=doc_->session();
   view_->set_stage(s.stage_objects(),s.stage_checkpoints(),s.stage_config());
@@ -871,11 +900,59 @@ public:
    drag(held.topLeft()+QPointF(4,held.height()/2),QPointF(first.x+first.width/2,first.y+first.height/2)-held.topLeft());
    refused=box(ground_id)==held;
   }
+  // A lift: drag its far end up, then into the stage's ground (refused).
+  // A door: drag its key onto a pickup, then onto bare sky (kept).
+  bool lifted=false,lift_refused=false,keyed=false,key_kept=false;
+  if(more){
+   namespace edit=app::stage_edit;
+   const auto door_id=[&]{std::uint64_t d=0;for(const auto& o:objects.objects())if(o.kind==stage::ObjectKind::Door)d=o.visual.id;return d;}();
+   scene2d::Bounds b;
+   const auto lift_id=edit::next_object_id(objects);
+   const bool have_lift=edit::free_place(objects,doc_->session().stage_checkpoints(),stage::ObjectKind::Platform,box(door_id).center().x()+300,b,
+                                         stage::StagePlay::player_width,stage::StagePlay::player_height)&&
+    doc_->apply(tr("Add lift"),[&]{const edit::LiftPath up{b.x,b.y-40};return edit::add_object(doc_->session().stage_objects(),lift_id,stage::ObjectKind::Platform,b,40,&up);});
+   if(have_lift){
+    refresh();view_->set_selected(lift_id);
+    const auto end=edit::lift_end_box(*objects.find(lift_id));
+    const QPointF grip(end.x+end.width/2,end.y+end.height/2);
+    drag(grip,{0,-60});
+    const auto* l=objects.find(lift_id);
+    lifted=l&&l->end_y==end.y-60&&l->end_x==end.x&&l->start_y==b.y;
+    const auto now=edit::lift_end_box(*objects.find(lift_id));
+    view_->set_selected(lift_id);
+    const auto& first=objects.objects().front().visual.bounds;
+    drag(QPointF(now.x+now.width/2,now.y+now.height/2),QPointF(0,first.y+first.height/2-now.y));
+    lift_refused=objects.find(lift_id)->end_y==now.y;
+   }
+   const auto pickup_id=edit::next_object_id(objects);
+   const bool have_pickup=door_id&&edit::free_place(objects,doc_->session().stage_checkpoints(),stage::ObjectKind::Pickup,box(door_id).center().x()-200,b,
+                                                    stage::StagePlay::player_width,stage::StagePlay::player_height)&&
+    doc_->apply(tr("Add pickup"),[&]{return edit::add_object(doc_->session().stage_objects(),pickup_id,stage::ObjectKind::Pickup,b,0);});
+   if(have_pickup){
+    refresh();view_->set_selected(door_id);
+    // The key grip sits 16 pixels above the door's top middle on screen.
+    const QRectF d=box(door_id);
+    const QPointF top=view_->to_view(d.center().x(),d.top())-QPointF(0,16);
+    auto drag_key=[&](QPointF to_stage){
+     const QPointF to=view_->to_view(to_stage.x(),to_stage.y());
+     mouse(QEvent::MouseButtonPress,top,true);mouse(QEvent::MouseMove,(top+to)/2,true);mouse(QEvent::MouseMove,to,true);
+     const bool drawn=!view_->grab().isNull();
+     mouse(QEvent::MouseButtonRelease,to,false);
+     return drawn;
+    };
+    keyed=drag_key(box(pickup_id).center())&&objects.find(door_id)->locked&&objects.find(door_id)->required_key==pickup_id;
+    view_->set_selected(door_id);
+    drag_key(QPointF(d.center().x(),d.top()-2000));
+    key_kept=objects.find(door_id)->required_key==pickup_id;
+   }
+  }
   doc_->undo_stack()->setIndex(undo);
   const bool clean=objects.size()==count;
   log+=QStringLiteral("Stage: objects add ground/door/breakable %1, drag %2, resize %3, drop into ground refused %4, undo %5\n")
    .arg(more?"ok":"FAILED",moved?"ok":"FAILED",resized?"ok":"FAILED",refused?"ok":"FAILED",clean?"ok":"FAILED");
-  return more&&moved&&resized&&refused&&clean;
+  log+=QStringLiteral("Stage: lift end drag %1, into ground refused %2; door key drag %3, dropped on nothing kept %4\n")
+   .arg(lifted?"ok":"FAILED",lift_refused?"ok":"FAILED",keyed?"ok":"FAILED",key_kept?"ok":"FAILED");
+  return more&&moved&&resized&&refused&&clean&&lifted&&lift_refused&&keyed&&key_kept;
  }
  // Adds, drags, activates, plays from and removes start points as a person does,
  // with real mouse events, and leaves the stage as it was.

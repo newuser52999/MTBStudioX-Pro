@@ -323,7 +323,8 @@ inline bool next_start_place(const stage::InteractiveStage& objects,const stage:
 
 // ---- Placing, moving and resizing objects by hand ----
 // Why a drop or resize was refused; the stage is left as it was.
-enum class PlaceRefusal { None,NoObject,BadPlace,TooSmall,OverlapsSolid,CoversStartPoint,LeavesStartPointFloating };
+enum class PlaceRefusal { None,NoObject,BadPlace,TooSmall,OverlapsSolid,CoversStartPoint,LeavesStartPointFloating,
+                          NotALift,NoTravel,PathBlocked,NotADoor,NotAPickup };
 inline const wchar_t* place_refusal_text(PlaceRefusal why){
  switch(why){
   case PlaceRefusal::NoObject:return L"that object is no longer in the stage";
@@ -332,6 +333,11 @@ inline const wchar_t* place_refusal_text(PlaceRefusal why){
   case PlaceRefusal::OverlapsSolid:return L"it would be inside other ground or a platform";
   case PlaceRefusal::CoversStartPoint:return L"it would cover a start point";
   case PlaceRefusal::LeavesStartPointFloating:return L"a start point would be left with nothing below it";
+  case PlaceRefusal::NotALift:return L"only a moving platform has an end point";
+  case PlaceRefusal::NoTravel:return L"a lift needs somewhere to go other than where it starts";
+  case PlaceRefusal::PathBlocked:return L"its path would run through other ground";
+  case PlaceRefusal::NotADoor:return L"only a door takes a key";
+  case PlaceRefusal::NotAPickup:return L"a key must be a pickup in this stage";
   case PlaceRefusal::None:return L"it fits";
  }
  return L"it fits";
@@ -401,6 +407,108 @@ inline PlaceRefusal place_object(stage::InteractiveStage& stage,const stage::Sta
  const auto why=place_detail::new_problem(stage,rebuilt,points,placed,player_width,player_height);
  if(why!=PlaceRefusal::None)return why;
  stage=std::move(rebuilt);
+ return PlaceRefusal::None;
+}
+
+// ---- A lift's end point and a door's key, dragged in a view ----
+namespace place_detail {
+// True when a box of `box`'s size, sliding in a straight line from `box` by
+// (dx, dy), touches the inside of `other` anywhere along the way: the segment
+// against `other` grown by the box, judged slab by slab. Touching edges do not
+// count, as with Bounds::intersects.
+inline bool sweep_hits(const scene2d::Bounds& box,double dx,double dy,const scene2d::Bounds& other){
+ if(box.width<=0||box.height<=0||other.width<=0||other.height<=0)return false;
+ double enter=0,leave=1;
+ auto slab=[&](double from,double delta,double low,double high){
+  // Open interval (low, high) for the box's corner.
+  if(delta==0)return low<from&&from<high;
+  double a=(low-from)/delta,b=(high-from)/delta;
+  if(a>b)std::swap(a,b);
+  enter=(std::max)(enter,a);leave=(std::min)(leave,b);
+  return enter<leave;
+ };
+ return slab(box.x,dx,other.x-box.width,other.x+other.width)&&
+        slab(box.y,dy,other.y-box.height,other.y+other.height);
+}
+// Ground that stays where it is: what a lift must not pass through.
+inline bool fixed_solid(const stage::InteractiveObject& o){
+ return solid(o)&&!(o.kind==stage::ObjectKind::Platform&&o.speed>0);
+}
+inline std::vector<std::uint64_t> path_blockers(const stage::InteractiveStage& objects,const stage::InteractiveObject& lift,
+                                                double end_x,double end_y){
+ std::vector<std::uint64_t> hit;
+ const scene2d::Bounds from{lift.start_x,lift.start_y,lift.visual.bounds.width,lift.visual.bounds.height};
+ for(const auto& o:objects.objects())
+  if(o.visual.id!=lift.visual.id&&fixed_solid(o)&&sweep_hits(from,end_x-lift.start_x,end_y-lift.start_y,o.visual.bounds))
+   hit.push_back(o.visual.id);
+ return hit;
+}
+}
+// Where a lift's box is at the far end of its path.
+inline scene2d::Bounds lift_end_box(const stage::InteractiveObject& lift){
+ return {lift.end_x,lift.end_y,lift.visual.bounds.width,lift.visual.bounds.height};
+}
+inline bool is_lift(const stage::InteractiveObject& o){
+ return o.kind==stage::ObjectKind::Platform&&o.speed>0;
+}
+// Sets where a lift travels to, as dragging its end in a view does: (x, y) is
+// the top-left of the lift at that end. Its speed, place, list position and
+// the way it returns are kept, and it starts its trip again from where it is
+// placed. Refused, changing nothing, for anything but a moving platform, an
+// end where it starts, or a path that would run through ground it did not
+// already pass through (so an old stage whose lift crosses ground can still
+// be edited, but no new crossing is made).
+inline PlaceRefusal place_lift_end(stage::InteractiveStage& stage,std::uint64_t id,double x,double y){
+ const auto* existing=stage.find(id);
+ if(!existing)return PlaceRefusal::NoObject;
+ if(!is_lift(*existing))return PlaceRefusal::NotALift;
+ if(!place_detail::sane_box(x,y,existing->visual.bounds.width,existing->visual.bounds.height))return PlaceRefusal::BadPlace;
+ const auto& lift=*existing;
+ if(x==lift.start_x&&y==lift.start_y)return PlaceRefusal::NoTravel;
+ const auto before=place_detail::path_blockers(stage,lift,lift.end_x,lift.end_y);
+ for(const auto other:place_detail::path_blockers(stage,lift,x,y))
+  if(std::find(before.begin(),before.end(),other)==before.end())return PlaceRefusal::PathBlocked;
+ auto changed=lift;
+ changed.end_x=x;changed.end_y=y;
+ changed.progress=0;changed.returning=lift.returning;
+ changed.visual.bounds.x=lift.start_x;changed.visual.bounds.y=lift.start_y;
+ changed.previous_x=lift.start_x;changed.previous_y=lift.start_y;
+ stage::InteractiveStage rebuilt;
+ for(const auto& o:stage.objects())
+  if(!rebuilt.add(o.visual.id==id?changed:o))return PlaceRefusal::BadPlace;
+ stage=std::move(rebuilt);
+ return PlaceRefusal::None;
+}
+// The pickup under (x, y), the one drawn last when they overlap; 0 for none.
+inline std::uint64_t pickup_at(const stage::InteractiveStage& stage,double x,double y){
+ const auto& all=stage.objects();
+ for(auto it=all.rbegin();it!=all.rend();++it){
+  const auto& b=it->visual.bounds;
+  if(it->kind==stage::ObjectKind::Pickup&&b.x<=x&&x<=b.x+b.width&&b.y<=y&&y<=b.y+b.height)return it->visual.id;
+ }
+ return 0;
+}
+// Locks a door to the pickup `key`, as dragging the door's key onto a pickup
+// does, or unlocks it with key 0. Doors begin closed, so a door left open in a
+// saved stage closes; that is refused when it would then cover a start point.
+// Also refused, changing nothing, for anything but a door or a key that is not
+// a pickup here.
+inline PlaceRefusal set_door_key(stage::InteractiveStage& stage,const stage::StageCheckpointSystem& points,
+                                 std::uint64_t door,std::uint64_t key,
+                                 double player_width=24,double player_height=48){
+ const auto* existing=stage.find(door);
+ if(!existing)return PlaceRefusal::NoObject;
+ if(existing->kind!=stage::ObjectKind::Door)return PlaceRefusal::NotADoor;
+ if(key){
+  const auto* pickup=stage.find(key);
+  if(!pickup||pickup->kind!=stage::ObjectKind::Pickup)return PlaceRefusal::NotAPickup;
+ }
+ auto after=stage;
+ if(!after.configure_door(door,key!=0,key,existing->door_speed))return PlaceRefusal::BadPlace;
+ if(!place_detail::covers_start(stage,*existing)&&place_detail::covers_start(after,*after.find(door)))
+  for(const auto& p:points.snapshot())
+   if(player_box(p.x,p.y,player_width,player_height).intersects(existing->visual.bounds))return PlaceRefusal::CoversStartPoint;
+ stage=std::move(after);
  return PlaceRefusal::None;
 }
 

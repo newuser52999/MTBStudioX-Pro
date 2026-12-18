@@ -90,6 +90,10 @@ Q_SIGNALS:
  // An object was dragged, or resized by its corner, and let go: its new
  // top-left corner and size in stage units, in whole numbers.
  void object_placed(std::uint64_t id,double x,double y,double width,double height);
+ // A lift's end was dragged and let go: the lift's top-left at that end.
+ void lift_end_placed(std::uint64_t id,double x,double y);
+ // A door's key was dragged onto a pickup and let go.
+ void door_key_dropped(std::uint64_t door,std::uint64_t key);
 protected:
  void paintEvent(QPaintEvent*)override;
  void mousePressEvent(QMouseEvent*)override;
@@ -108,6 +112,11 @@ private:
  std::uint64_t held_object_=0;bool resizing_=false;
  QRectF object_from_,object_to_;               // stage units: before and where it would go
  QRectF handle(const QRectF& on_screen)const{return {on_screen.right()-5,on_screen.bottom()-5,10,10};}
+ bool lift_end_=false,key_=false;              // what of the held object is dragged
+ QPointF key_to_;                              // stage units: where the key is held
+ // The round grip at the middle of a lift's far end, and the key above a door, on screen.
+ QRectF end_grip(const stage::InteractiveObject& lift,const QTransform& t)const;
+ QRectF key_grip(const stage::InteractiveObject& door,const QTransform& t)const;
 };
 
 struct TimelineItem { std::uint64_t id=0; int track=0; double start=0,duration=0; QString label; QColor color; };

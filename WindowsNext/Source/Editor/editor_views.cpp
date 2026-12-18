@@ -241,9 +241,20 @@ StageView::StageView(QWidget* parent):QWidget(parent){setMinimumSize(320,180);se
 void StageView::set_stage(const stage::InteractiveStage& objects,const stage::StageCheckpointSystem& points,const stage::StageConfig& config){
  objects_=objects;points_=points.snapshot();checkpoints_=points;
  held_=0;dragging_=false;   // the stage changed under the mouse
- held_object_=0;resizing_=false;
+ held_object_=0;resizing_=false;lift_end_=false;key_=false;
  layer_count_=0;for(const auto& l:config.layers)if(!l.path.empty())++layer_count_;
  update();
+}
+
+QRectF StageView::end_grip(const stage::InteractiveObject& lift,const QTransform& t)const{
+ const auto e=app::stage_edit::lift_end_box(lift);
+ const QPointF c=t.map(QPointF(e.x+e.width/2,e.y+e.height/2));
+ return {c.x()-6,c.y()-6,12,12};
+}
+QRectF StageView::key_grip(const stage::InteractiveObject& door,const QTransform& t)const{
+ const auto& b=door.visual.bounds;
+ const QPointF top=t.map(QPointF(b.x+b.width/2,b.y));
+ return {top.x()-6,top.y()-22,12,12};
 }
 
 static QRectF player_rect(double x,double y){return {x,y,stage::StagePlay::player_width,stage::StagePlay::player_height};}
@@ -284,13 +295,51 @@ void StageView::paintEvent(QPaintEvent*){
   const QRectF r=t.mapRect(QRectF(b.x,b.y,b.width,b.height));
   QColor c=colors[std::min<unsigned>(static_cast<unsigned>(o.kind),5)];
   if(!o.enabled)c.setAlpha(80);
-  if(dragging_&&o.visual.id==held_object_)c.setAlpha(70);
+  if(dragging_&&o.visual.id==held_object_&&!lift_end_&&!key_)c.setAlpha(70);
   p.setPen(o.visual.id==selected_?QPen(Qt::white,2):QPen(c.darker(140),1));
   p.setBrush(c);p.drawRect(r);
   // The corner to drag to resize it.
   if(o.visual.id==selected_&&!dragging_){p.setPen(QPen(Qt::black,1));p.setBrush(Qt::white);p.drawRect(handle(r));}
  }
- if(dragging_&&held_object_){
+ // The selected lift's far end, dashed, joined to it, with a round grip; the
+ // selected door's key, a gold grip above it, joined to its pickup.
+ if(const auto* o=objects_.find(selected_)){
+  const auto& b=o->visual.bounds;
+  const QPointF from=t.map(QPointF(b.x+b.width/2,b.y+b.height/2));
+  if(app::stage_edit::is_lift(*o)){
+   QRectF end;bool fits=true;
+   if(dragging_&&lift_end_&&held_object_==o->visual.id){
+    end=object_to_;
+    auto trial=objects_;
+    fits=app::stage_edit::place_lift_end(trial,o->visual.id,end.x(),end.y())==app::stage_edit::PlaceRefusal::None;
+   }else{const auto e=app::stage_edit::lift_end_box(*o);end=QRectF(e.x,e.y,e.width,e.height);}
+   const QColor c=fits?QColor(90,160,210):QColor(240,90,80);
+   const QRectF on_screen=t.mapRect(end);
+   p.setPen(QPen(c,1.5,Qt::DashLine));p.setBrush(Qt::NoBrush);
+   p.drawLine(from,on_screen.center());p.drawRect(on_screen);
+   p.setPen(QPen(Qt::black,1));p.setBrush(c.lighter(130));
+   const QPointF g=on_screen.center();p.drawEllipse(QRectF(g.x()-6,g.y()-6,12,12));
+  }
+  if(o->kind==stage::ObjectKind::Door){
+   const QRectF grip=key_grip(*o,t);
+   std::uint64_t key=o->required_key;QPointF to;bool fits=true,line=false;
+   if(dragging_&&key_&&held_object_==o->visual.id){
+    key=app::stage_edit::pickup_at(objects_,key_to_.x(),key_to_.y());
+    fits=key!=0;to=t.map(key_to_);line=true;
+   }
+   if(const auto* k=objects_.find(key)){
+    const auto& kb=k->visual.bounds;
+    if(!line)to=t.map(QPointF(kb.x+kb.width/2,kb.y+kb.height/2));
+    line=true;
+    p.setPen(QPen(QColor(250,204,21),2));p.setBrush(Qt::NoBrush);
+    p.drawRect(t.mapRect(QRectF(kb.x,kb.y,kb.width,kb.height)).adjusted(-3,-3,3,3));
+   }
+   const QColor c=fits?QColor(250,204,21):QColor(240,90,80);
+   if(line){p.setPen(QPen(c,1.5,Qt::DashLine));p.drawLine(grip.center(),to);}
+   p.setPen(QPen(Qt::black,1));p.setBrush(c);p.drawEllipse(grip);
+  }
+ }
+ if(dragging_&&held_object_&&!lift_end_&&!key_){
   // Where it will go when let go, or red where it cannot.
   auto trial=objects_;
   const bool fits=app::stage_edit::place_object(trial,checkpoints_,held_object_,object_to_.x(),object_to_.y(),object_to_.width(),object_to_.height(),
@@ -328,7 +377,7 @@ void StageView::paintEvent(QPaintEvent*){
 
 void StageView::mousePressEvent(QMouseEvent* e){
  if(e->button()!=Qt::LeftButton)return;
- held_=0;dragging_=false;held_object_=0;resizing_=false;
+ held_=0;dragging_=false;held_object_=0;resizing_=false;lift_end_=false;key_=false;
  const QTransform t=view_transform();
  const QPointF w=t.inverted().map(e->position());
  // Start points are drawn on top, so they are picked first. On a long stage
@@ -350,7 +399,19 @@ void StageView::mousePressEvent(QMouseEvent* e){
   press_=e->position();grab_=w;held_object_=o.visual.id;resizing_=corner;
   selected_=o.visual.id;update();Q_EMIT object_clicked(selected_);
  };
- // The selected object's corner first: it may lie over a neighbour.
+ // The selected lift's end and door's key, then its corner: they may lie over a neighbour.
+ if(const auto* o=objects_.find(selected_)){
+  if(app::stage_edit::is_lift(*o)&&end_grip(*o,t).adjusted(-3,-3,3,3).contains(e->position())){
+   hold(*o,false);lift_end_=true;
+   const auto end=app::stage_edit::lift_end_box(*o);
+   object_from_=object_to_=QRectF(end.x,end.y,end.width,end.height);
+   return;
+  }
+  if(o->kind==stage::ObjectKind::Door&&key_grip(*o,t).adjusted(-3,-3,3,3).contains(e->position())){
+   hold(*o,false);key_=true;key_to_=w;
+   return;
+  }
+ }
  if(const auto* o=objects_.find(selected_)){
   const auto& b=o->visual.bounds;
   if(handle(t.mapRect(QRectF(b.x,b.y,b.width,b.height))).adjusted(-3,-3,3,3).contains(e->position())){hold(*o,true);return;}
@@ -371,7 +432,8 @@ void StageView::mouseMoveEvent(QMouseEvent* e){
  else{
   // Whole stage units, so a dropped object lines up with typed numbers.
   const QPointF d=w-grab_;
-  if(resizing_)object_to_=QRectF(object_from_.topLeft(),QSizeF(std::max(app::stage_edit::min_object_size,std::round(object_from_.width()+d.x())),
+  if(key_)key_to_=w;
+  else if(resizing_)object_to_=QRectF(object_from_.topLeft(),QSizeF(std::max(app::stage_edit::min_object_size,std::round(object_from_.width()+d.x())),
                                                               std::max(app::stage_edit::min_object_size,std::round(object_from_.height()+d.y()))));
   else object_to_=object_from_.translated(std::round(d.x()),std::round(d.y()));
  }
@@ -380,11 +442,17 @@ void StageView::mouseMoveEvent(QMouseEvent* e){
 
 void StageView::mouseReleaseEvent(QMouseEvent* e){
  if(e->button()!=Qt::LeftButton||(!held_&&!held_object_))return;
- const auto id=held_,object=held_object_;const bool moved=dragging_;
- held_=0;held_object_=0;dragging_=false;resizing_=false;update();
+ const auto id=held_,object=held_object_;const bool moved=dragging_,end=lift_end_,key=key_;
+ held_=0;held_object_=0;dragging_=false;resizing_=false;lift_end_=false;key_=false;update();
  if(moved&&id)Q_EMIT point_dropped(id,middle_.x(),middle_.y());
- if(moved&&object&&object_to_!=object_from_)
-  Q_EMIT object_placed(object,object_to_.x(),object_to_.y(),object_to_.width(),object_to_.height());
+ if(!moved||!object)return;
+ if(key){
+  // Let go over nothing: the door keeps the key it had.
+  if(const auto pickup=app::stage_edit::pickup_at(objects_,key_to_.x(),key_to_.y()))Q_EMIT door_key_dropped(object,pickup);
+ }else if(object_to_!=object_from_){
+  if(end)Q_EMIT lift_end_placed(object,object_to_.x(),object_to_.y());
+  else Q_EMIT object_placed(object,object_to_.x(),object_to_.y(),object_to_.width(),object_to_.height());
+ }
 }
 
 // ---------------------------------------------------------------- Timeline

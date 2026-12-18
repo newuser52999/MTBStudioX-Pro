@@ -1195,8 +1195,30 @@ full suite still need verification after GitHub Actions billing is restored.
     and a breakable, drags and resizes the ground with mouse events, has a drop
     into the stage's ground refused, and undoes it all.
   - [ ] Windows PC: the new Qt object line in `HARDWARE_CHECKS.md` section 2.
-  - Next: dragging a door's key or a lift's end point, and the same handles in
-    the native stage editor.
+  - [x] Dragging a lift's end point and a door's key (Claude, 2026-12-18).
+    Select a lift and its far end shows as a dashed box with a round grip;
+    select a door and a gold grip above it can be dropped on a pickup to lock
+    the door to it (`editor_views.cpp/.hpp`, `workspaces.cpp`). Undo covers both.
+    - Rules in `AppShell/stage_object_editor.hpp`: `place_lift_end` refuses a
+      platform that does not move, an end where it starts, bad numbers, and a
+      path through ground it did not already cross (judged exactly by a swept
+      box, so diagonals and corners count, edges that only touch do not).
+      `set_door_key` takes only a pickup, key 0 unlocks, and a door saved open
+      over a start point is not closed on it. `pickup_at` finds the drop target.
+    - New `stage_lift_key_drag_test` (CMake and smoke list): fixed cases for
+      every refusal, the sweep against dense sampling over 20,000 random boxes
+      (none missed), a lift ridden to its new end and back, and 6,000 random
+      ends and 1,800 key drops on 300 generated stages: accepted paths cross no
+      new ground and still play; refused ones change nothing. ASan/UBSan, C++17
+      and C++20, with stage_object_place, stage_object_editor,
+      stage_edit_history_edge, stage_start_point_place/blocked and
+      stage_play_start: all pass.
+    - Qt editor built on Linux (Qt 6.4.2, ASan/UBSan, image loading stubbed);
+      self-test RESULT PASS with a new step that drags a lift's end with mouse
+      events, has a drag into the ground refused, drags a door's key onto a
+      pickup and drops it on empty sky (key kept), then undoes it all.
+    - [ ] Windows PC: the new lift and key line in `HARDWARE_CHECKS.md` section 2.
+  - Next: the same handles in the native stage editor (`main.cpp`).
 
 ### Lifts going up in play mode (Claude, 2026-12-17)
 - [x] Fixed in `Source/Core/stage_physics_bridge.hpp`, two defects found by
