@@ -1480,7 +1480,23 @@ Approved product decisions are recorded in [WindowsNext/docs/BLUEPRINT_STUDIO_SP
 - [x] Add focused regression source and register `blueprint_debugger_profiler_test` in the full CTest suite.
 - [ ] Claude: connect pre-dispatch breakpoint gate and node lifecycle hooks to the real Blueprint executor.
 - [ ] Claude: wire Run/Pause/Step Node/Step Graph/Stop, trace history and breakpoint UI.
-- [ ] Claude: connect profiler snapshots to the node heat map/performance panel and CSV export action.
+- [x] Claude: connect profiler snapshots to the node heat map/performance panel and CSV export action.
+  Claude (2026-12-18): new `Source/Core/blueprint_profiler_heat.hpp` turns a
+  profiler snapshot into a 0..1 heat per node (share of the slowest node's total
+  time; NaN, infinite or negative timings count as 0, an all-zero graph has no hot
+  node, failing nodes are flagged) and a blue -> amber -> red colour ramp. Blueprint
+  Studio's Profiler tab gains a "Heat map" switch (a coloured bar under each node on
+  the canvas) and "Export CSV…" (Core `export_csv` for the open graph, written with
+  QSaveFile). The editor self-test now also checks the heat map (on and off) and the
+  exported CSV. New `blueprint_profiler_heat_test` (CMake foreach, smoke list and
+  blueprint-cxx20.yml).
+  - Tests run on Linux: `blueprint_profiler_heat_test` with g++ C++20, -Wconversion
+    -Werror, ASan/UBSan; it and `blueprint_debugger_profiler_test` through CMake and
+    CTest. `blueprint_studio.cpp` syntax-checked against Qt 6.4 headers with a stub
+    document (the real editor build is Windows-only).
+  - [ ] Windows PC, Blueprint Studio: run a graph, open Profiler; the slowest node
+    has a full red bar, others shorter and bluer; untick Heat map and the bars go.
+    Export CSV… saves a file that opens in Excel with one row per node.
 - [ ] Build and run the focused test on the repository's supported toolchains; Windows GUI validation remains required.
 
 Implementation and API contract: [BLUEPRINT_DEBUGGER_PROFILER_HANDOFF.md](WindowsNext/docs/BLUEPRINT_DEBUGGER_PROFILER_HANDOFF.md). These are Core helpers only; graph execution, variable inspection, GUI integration and runtime parity are not yet complete.

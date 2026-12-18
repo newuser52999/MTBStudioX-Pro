@@ -6,6 +6,7 @@
 // GraphDocument has no node properties yet.
 #include "workspaces.hpp"
 #include "../Core/blueprint_executor.hpp"
+#include "../Core/blueprint_profiler_heat.hpp"
 #include <QPointF>
 #include <QWidget>
 #include <map>
@@ -32,6 +33,9 @@ public:
  bool connect_pins(blueprint::NodeId from,blueprint::PinId out,blueprint::NodeId to,blueprint::PinId in);
  void remove_node(blueprint::NodeId id);
  void set_run_marks(blueprint::NodeId paused,blueprint::NodeId failed);
+ // Profiler heat per node (0..1); empty hides the heat map.
+ void set_heat(const std::vector<blueprint::NodeHeat>& heat);
+ const std::map<blueprint::NodeId,float>& heat()const{return heat_;}
  QPointF view_centre()const;
  // Zoom and pan so every node is visible (zoom never above 100%).
  void fit();
@@ -60,6 +64,7 @@ private:
  BlueprintLayout& layout_;
  QPointF pan_{40,40};double zoom_=1.0;
  blueprint::NodeId selected_=0,paused_=0,failed_=0;
+ std::map<blueprint::NodeId,float> heat_;
  bool fit_pending_=false;
  enum class Drag{None,Node,Pan,Wire} drag_=Drag::None;
  QPointF drag_last_;PinHit wire_from_;QPointF wire_end_;

@@ -1,9 +1,11 @@
 #include "blueprint_studio.hpp"
 #include "editor_document.hpp"
 #include "../Core/blueprint_graph_serialization.hpp"
+#include <QCheckBox>
 #include <QComboBox>
 #include <QContextMenuEvent>
 #include <QDir>
+#include <QFileDialog>
 #include <QFile>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -163,6 +165,12 @@ void BlueprintCanvas::fit()
 }
 void BlueprintCanvas::resizeEvent(QResizeEvent* e){QWidget::resizeEvent(e);if(fit_pending_)fit();}
 void BlueprintCanvas::set_run_marks(NodeId paused,NodeId failed){paused_=paused;failed_=failed;update();}
+void BlueprintCanvas::set_heat(const std::vector<NodeHeat>& heat)
+{
+ std::map<NodeId,float> next;
+ for(const auto& h:heat)next[h.node_id]=h.heat;
+ if(next!=heat_){heat_=std::move(next);update();}
+}
 QPointF BlueprintCanvas::view_centre()const{return to_world(QPointF(width()/2.0,height()/2.0))-QPointF(node_w/2,40);}
 
 QRectF BlueprintCanvas::node_rect(const GraphNode& n)const
@@ -254,6 +262,13 @@ void BlueprintCanvas::paintEvent(QPaintEvent*)
     const QRectF tr_rect=input?QRectF(at.x()+9,at.y()-9,node_w/2,18):QRectF(at.x()-9-node_w/2,at.y()-9,node_w/2,18);
     p.drawText(tr_rect,Qt::AlignVCenter|(input?Qt::AlignLeft:Qt::AlignRight),tr(pi->label));}
   }
+  if(const auto h=heat_.find(n.id);h!=heat_.end()){
+   // Heat bar along the bottom edge: colour and length follow the node's share
+   // of the hottest node's time (Core blueprint_profiler_heat.hpp).
+   const auto c=heat_colour(h->second);
+   const QRectF bar(r.left()+6,r.bottom()-5,std::max(4.0,(r.width()-12)*double(h->second)),3);
+   p.setPen(Qt::NoPen);p.setBrush(QColor(c.r,c.g,c.b));p.drawRoundedRect(bar,1.5,1.5);
+  }
   if(n.type_id==bp_types::Integer){
    const auto v=layout_.values.count(n.id)?layout_.values.at(n.id):0;
    p.setPen(QColor(255,235,160));
@@ -331,7 +346,7 @@ void BlueprintCanvas::contextMenuEvent(QContextMenuEvent* e)
 class BlueprintWorkspace final : public Workspace {
  GraphDocument graph_;BlueprintLayout layout_;QString name_;
  BlueprintCanvas* canvas_;QComboBox* graphs_;QListWidget* palette_;QLabel* state_;
- QPlainTextEdit* output_;QListWidget* trace_;QTableWidget* profile_;
+ QPlainTextEdit* output_;QListWidget* trace_;QTableWidget* profile_;QCheckBox* heat_map_;QPushButton* export_csv_;
  QPushButton *run_,*pause_,*resume_,*step_node_,*step_graph_,*stop_;
  NodeRegistry registry_;BlueprintExecutionHooks hooks_;GraphExecutor executor_{registry_,hooks_};
  QTimer ticker_,save_timer_;std::map<NodeId,std::int64_t> counters_;bool has_tick_events_=false;
@@ -362,7 +377,14 @@ public:
   trace_=new QListWidget;
   profile_=new QTableWidget(0,5);profile_->setHorizontalHeaderLabels({tr("Node"),tr("Calls"),tr("Fails"),tr("Mean ms"),tr("Max ms")});
   profile_->verticalHeader()->hide();profile_->setEditTriggers(QAbstractItemView::NoEditTriggers);
-  tabs->addTab(output_,tr("Output"));tabs->addTab(trace_,tr("Trace"));tabs->addTab(profile_,tr("Profiler"));
+  auto* profile_page=new QWidget;auto* profile_box=new QVBoxLayout(profile_page);profile_box->setContentsMargins(0,0,0,0);
+  auto* profile_bar=new QHBoxLayout;
+  heat_map_=new QCheckBox(tr("Heat map"));heat_map_->setChecked(true);
+  heat_map_->setToolTip(tr("Colour bar under each node: its share of the slowest node's total time"));
+  export_csv_=new QPushButton(tr("Export CSV…"));
+  profile_bar->addWidget(heat_map_);profile_bar->addStretch(1);profile_bar->addWidget(export_csv_);
+  profile_box->addLayout(profile_bar);profile_box->addWidget(profile_,1);
+  tabs->addTab(output_,tr("Output"));tabs->addTab(trace_,tr("Trace"));tabs->addTab(profile_page,tr("Profiler"));
   split->addWidget(palette_);split->addWidget(canvas_);split->addWidget(tabs);
   split->setStretchFactor(1,1);split->setSizes({150,700,280});
   root->addWidget(split,1);
@@ -376,6 +398,13 @@ public:
   connect(add_graph,&QPushButton::clicked,this,[this]{
    bool ok=false;const QString n=QInputDialog::getText(this,tr("New graph"),tr("Name"),QLineEdit::Normal,tr("Graph %1").arg(graphs_->count()+1),&ok);
    if(ok&&!n.trimmed().isEmpty())new_graph(n.trimmed());});
+  connect(heat_map_,&QCheckBox::toggled,this,[this]{update_state();});
+  connect(export_csv_,&QPushButton::clicked,this,[this]{
+   const QString start=QDir(doc_->is_open()?doc_->folder():QDir::homePath()).filePath(name_+QStringLiteral("_profile.csv"));
+   const QString path=QFileDialog::getSaveFileName(this,tr("Export profiler CSV"),start,tr("CSV files (*.csv)"));
+   if(path.isEmpty())return;
+   if(export_profile(path))output_->appendPlainText(tr("Profiler data saved to %1").arg(QDir::toNativeSeparators(path)));
+   else output_->appendPlainText(tr("Could not save profiler data to %1").arg(QDir::toNativeSeparators(path)));});
   connect(run_,&QPushButton::clicked,this,[this]{run();});
   connect(pause_,&QPushButton::clicked,this,[this]{executor_.pause(graph_.id);update_state();});
   connect(resume_,&QPushButton::clicked,this,[this]{executor_.resume(graph_.id);continue_run();});
@@ -410,6 +439,15 @@ private:
   return d.filePath(QStringLiteral("Blueprints"));
  }
  QString graph_path(const QString& n)const{return QDir(folder()).filePath(n+QStringLiteral(".mtbbp"));}
+ // Writes this graph's profiler table (Core export_csv) atomically.
+ bool export_profile(const QString& path){
+  if(!loaded())return false;
+  const std::string csv=profile_csv(hooks_.profiler(),graph_.id);
+  QSaveFile f(path);
+  if(!f.open(QIODevice::WriteOnly))return false;
+  if(f.write(csv.data(),qint64(csv.size()))!=qint64(csv.size())){f.cancelWriting();return false;}
+  return f.commit();
+ }
 
  void build_registry(){
   auto add=[this](std::uint32_t t,NodeFunction f){registry_.add(t,{info(t)->name,std::move(f)});};
@@ -565,6 +603,8 @@ private:
     QString::number(p.mean_ms,'f',4),QString::number(p.max_ms,'f',4)};
    for(int c=0;c<cells.size();++c)profile_->setItem(r,c,new QTableWidgetItem(cells[c]));
   }
+  canvas_->set_heat(heat_map_->isChecked()?compute_node_heat(profiles):std::vector<NodeHeat>{});
+  export_csv_->setEnabled(ok&&!profiles.empty());
  }
 };
 
@@ -596,6 +636,20 @@ bool BlueprintWorkspace::self_test(QString& log)
  layout_.breakpoints.clear();
  NodeProfile p;
  const bool profiled=hooks_.profiler().find(graph_.id,add,p)&&p.calls>=2&&!hooks_.debugger().events_for(graph_.id).empty()&&trace_->count()>0;
+ // Heat map on the canvas and CSV export of the same numbers.
+ update_state();
+ const auto& heat=canvas_->heat();
+ bool hot_one=false;for(const auto& [id,h]:heat)hot_one=hot_one||h==1.0f;
+ const bool heat_ok=heat.count(add)&&heat.count(print)&&hot_one;
+ heat_map_->setChecked(false);
+ const bool heat_off=canvas_->heat().empty();
+ heat_map_->setChecked(true);
+ const QString csv_path=QDir(doc_->folder()).filePath(QStringLiteral("blueprint_selftest_profile.csv"));
+ bool csv_ok=export_profile(csv_path);
+ if(csv_ok){QFile f(csv_path);csv_ok=f.open(QIODevice::ReadOnly);
+  const QString text=csv_ok?QString::fromUtf8(f.readAll()):QString();f.close();
+  csv_ok=csv_ok&&text.startsWith(QStringLiteral("graph_id,node_id,calls"))&&text.contains(QStringLiteral("\n%1,%2,").arg(graph_.id).arg(add));}
+ QFile::remove(csv_path);
  // A required input left unconnected is refused with a clear message.
  auto saved=graph_.connections;
  graph_.connections.erase(std::remove_if(graph_.connections.begin(),graph_.connections.end(),[&](const GraphConnection& c){return c.to.node_id==add&&c.to.pin_id==2;}),graph_.connections.end());
@@ -610,9 +664,10 @@ bool BlueprintWorkspace::self_test(QString& log)
   layout_.values[a]==2&&layout_.values[b]==3&&QFile::exists(graph_path(QStringLiteral("SelfTest")));
  canvas_->fit();
  const bool drawn=!canvas_->grab().isNull();
- log+=QStringLiteral("Blueprint: wire %1, run prints 5 %2, breakpoint holds %3, step node %4, trace/profiler %5, missing input refused %6, save/reopen %7\n")
-  .arg(wired?"ok":"FAILED",ran?"ok":"FAILED",held?"ok":"FAILED",stepped?"ok":"FAILED",profiled?"ok":"FAILED",refused?"ok":"FAILED",(saved_ok&&reopened)?"ok":"FAILED");
- return wired&&ran&&held&&stepped&&profiled&&refused&&saved_ok&&reopened&&drawn;
+ log+=QStringLiteral("Blueprint: wire %1, run prints 5 %2, breakpoint holds %3, step node %4, trace/profiler %5, missing input refused %6, save/reopen %7, heat map %8, profiler CSV %9\n")
+  .arg(wired?"ok":"FAILED",ran?"ok":"FAILED",held?"ok":"FAILED",stepped?"ok":"FAILED",profiled?"ok":"FAILED",refused?"ok":"FAILED",(saved_ok&&reopened)?"ok":"FAILED",
+   (heat_ok&&heat_off)?"ok":"FAILED",csv_ok?"ok":"FAILED");
+ return wired&&ran&&held&&stepped&&profiled&&refused&&saved_ok&&reopened&&drawn&&heat_ok&&heat_off&&csv_ok;
 }
 
 Workspace* create_blueprint_workspace(EditorDocument* doc,QWidget* parent){return new BlueprintWorkspace(doc,parent);}
