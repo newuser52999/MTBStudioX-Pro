@@ -2720,6 +2720,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
      namespace view=mtb::app::stage_view_window;
      SendMessageW(w,WM_COMMAND,MAKEWPARAM(315,BN_CLICKED),0);
      bool viewed=view::window_handle!=nullptr;
+     // Returns the whole stage units the drop should move by, as the view
+     // rounds them from the pixels actually sent.
      const auto drag=[&](double dx,double dy){
       const auto& g=hybrid_project_session.stage_objects().objects().front().visual.bounds;
       const auto v=view::view_for(view::window_handle,hybrid_project_session.stage_objects(),hybrid_project_session.stage_checkpoints());
@@ -2729,14 +2731,16 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
       SendMessageW(view::window_handle,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM((x+tx)/2,(y+ty)/2));
       SendMessageW(view::window_handle,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(tx,ty));
       SendMessageW(view::window_handle,WM_LBUTTONUP,0,MAKELPARAM(tx,ty));
+      return std::round((tx-x)/v.scale);
      };
      if(viewed){
       const auto undo_before=stage_history.undo_count();
       drag(0,300);                                                  // beyond the 4 player heights a start point may drop
       viewed=objects.objects().front().visual.bounds.y==300&&stage_history.undo_count()==undo_before;
-      drag(-16,0);
+      const double moved_by=drag(-16,0);
       const auto& b=objects.objects().front().visual.bounds;
-      viewed=viewed&&std::abs(b.x)<1&&b.y==300&&stage_history.undo_count()==undo_before+1;
+      if(b.x!=16+moved_by)window_self_test_runner.note("stage view: ground at x "+std::to_string(b.x)+", expected "+std::to_string(16+moved_by));
+      viewed=viewed&&moved_by<0&&b.x==16+moved_by&&b.y==300&&stage_history.undo_count()==undo_before+1;
       SendMessageW(w,WM_COMMAND,MAKEWPARAM(293,BN_CLICKED),0);       // undo the drag
       viewed=viewed&&objects.objects().front().visual.bounds.x==16;
       view::close();

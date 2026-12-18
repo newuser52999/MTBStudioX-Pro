@@ -1269,7 +1269,10 @@ full suite still need verification after GitHub Actions billing is restored.
         left (taken, one undo step) and undoes it; it runs in CI.
         The first push (6f753bf) failed that step: it dragged the ground only
         120 units down, which the rules rightly take (a start point may stand
-        up to four player heights above ground). It now drags 300.
+        up to four player heights above ground). It now drags 300. The
+        second (1f98545) then failed the left drag: on CI's smaller view one
+        pixel is more than a stage unit, so 16 units became 17. The step now
+        checks the exact whole units the view rounds the sent pixels to.
       - [ ] Windows PC: the Stage view line in `HARDWARE_CHECKS.md` section 5.
 
 ### Lifts going up in play mode (Claude, 2026-12-17)
