@@ -332,6 +332,9 @@ void BlueprintCanvas::contextMenuEvent(QContextMenuEvent* e)
  QMenu m(this);
  const bool has=layout_.breakpoints.count(id)!=0;
  auto* bp=m.addAction(has?tr("Remove breakpoint"):tr("Add breakpoint"));
+ // A data-only node runs inside the node that reads it and is never held:
+ // offer only to remove a breakpoint an older layout put there.
+ if(!has&&!blueprint::can_hold_breakpoint(doc_,id)){bp->setEnabled(false);bp->setText(tr("Add breakpoint (data-only nodes run inside their reader)"));}
  QAction* set=n&&n->type_id==bp_types::Integer?m.addAction(tr("Set value...")):nullptr;
  m.addSeparator();auto* del=m.addAction(tr("Delete node"));
  auto* chosen=m.exec(e->globalPos());
@@ -497,6 +500,8 @@ private:
   }
   // Nodes without a saved position get a simple column layout.
   double y=0;for(const auto& node:graph_.nodes)if(!layout_.positions.count(node.id)){layout_.positions[node.id]=QPointF(0,y);y+=120;}
+  // Breakpoints saved on data-only (or missing) nodes could never be hit.
+  std::erase_if(layout_.breakpoints,[this](NodeId id){return !blueprint::can_hold_breakpoint(graph_,id);});
   reset_run();canvas_->fit();update_state();
   return true;
  }

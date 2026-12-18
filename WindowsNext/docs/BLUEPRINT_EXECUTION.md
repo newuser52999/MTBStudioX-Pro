@@ -55,11 +55,17 @@ thread and take effect before the next node is dispatched.
 
 Breakpoints and stepping apply to nodes with Execution pins; pure nodes run
 inside their reader and cannot be held individually.
+`can_hold_breakpoint(doc, node)` says which nodes can be held; Blueprint
+Studio offers "Add breakpoint" only on those and drops breakpoints an older
+layout saved on data-only nodes.
 
 ## Errors and limits
 A node fails by returning `NodeStatus::Failed`, calling `fail(message)` or
 throwing. The graph becomes Faulted, pending work is discarded and `error()`
 names the innermost failing node (a failing pure node fails its reader too).
+`error()` is written only when the graph faults: a reader that catches a
+failing input and carries on leaves no error behind, and a later failure is
+blamed on the node that actually failed.
 Limits (`ExecutionLimits`) turn runaway graphs into faults instead of hangs:
 nodes per tick (endless exec loops), pure evaluation depth and data cycles,
 pending queue size.

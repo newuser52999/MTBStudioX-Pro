@@ -60,6 +60,14 @@ jobs:
             -o blueprint_executor_test
       - name: Run Stage 1 executor regression
         run: ./blueprint_executor_test
+      - name: Build executor error blame regression (with sanitizers)
+        run: |
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -Wconversion -Werror -pthread \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            WindowsNext/Tests/blueprint_executor_errors_test.cpp \
+            -o blueprint_executor_errors_test
+      - name: Run executor error blame regression
+        run: ./blueprint_executor_errors_test
       - name: Build profiler heat map regression (with sanitizers)
         run: |
           g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -Wconversion -Werror -pthread \

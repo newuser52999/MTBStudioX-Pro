@@ -1696,8 +1696,15 @@ Approved product decisions are recorded in [WindowsNext/docs/BLUEPRINT_STUDIO_SP
 - [x] Add bounded debugger event history, graph/node breakpoints, run/pause/step/stop state and execution hooks in `blueprint_debugger.hpp`.
 - [x] Add thread-safe per-node timing, calls/failures, min/max/mean/EMA, slow-node summaries and CSV export in `blueprint_profiler.hpp`.
 - [x] Add focused regression source and register `blueprint_debugger_profiler_test` in the full CTest suite.
-- [ ] Claude: connect pre-dispatch breakpoint gate and node lifecycle hooks to the real Blueprint executor.
-- [ ] Claude: wire Run/Pause/Step Node/Step Graph/Stop, trace history and breakpoint UI.
+- [x] Claude: connect pre-dispatch breakpoint gate and node lifecycle hooks to the real Blueprint executor.
+  Done earlier in `Source/Core/blueprint_executor.hpp` (breakpoint checked before
+  each dispatch, every node in a `NodeScope`, `graph_tick_finished` per tick);
+  covered by `blueprint_executor_test` groups 4, 5, 9, 12 and 13. Ticked on
+  2026-12-18 after checking the code.
+- [x] Claude: wire Run/Pause/Step Node/Step Graph/Stop, trace history and breakpoint UI.
+  Done earlier in `Source/Editor/blueprint_studio.cpp` (Run, Pause, Resume,
+  Step node, Step graph, Stop; right-click breakpoints; trace and profiler
+  tabs). Windows GUI check is the Breakpoints item below.
 - [x] Claude: connect profiler snapshots to the node heat map/performance panel and CSV export action.
   Claude (2026-12-18): new `Source/Core/blueprint_profiler_heat.hpp` turns a
   profiler snapshot into a 0..1 heat per node (share of the slowest node's total
@@ -1718,6 +1725,34 @@ Approved product decisions are recorded in [WindowsNext/docs/BLUEPRINT_STUDIO_SP
 - [ ] Build and run the focused test on the repository's supported toolchains; Windows GUI validation remains required.
 
 Implementation and API contract: [BLUEPRINT_DEBUGGER_PROFILER_HANDOFF.md](WindowsNext/docs/BLUEPRINT_DEBUGGER_PROFILER_HANDOFF.md). These are Core helpers only; graph execution, variable inspection, GUI integration and runtime parity are not yet complete.
+
+### Failure blame and breakpoints on data-only nodes (Claude, 2026-12-18)
+- [x] Fixed in `Source/Core/blueprint_executor.hpp`: a failing pure node wrote
+  the graph's error straight away. If the node reading it caught the failure
+  and carried on, the error stayed: `error()` reported a fault on a healthy,
+  idle graph, and a later real failure was blamed on the old pure node (the
+  wrong node marked red on the canvas). The innermost failure now travels up
+  with the exception and `error()` is written only when the graph faults.
+- [x] Breakpoints on data-only (pure) nodes were offered on the canvas but can
+  never be hit (they run inside their reader). New `can_hold_breakpoint()` in
+  the executor header; Blueprint Studio greys out "Add breakpoint" on those
+  nodes (removing an old one still works) and drops such breakpoints when a
+  saved layout is opened.
+  - New `blueprint_executor_errors_test` (CMake foreach list, smoke list and
+    `blueprint-cxx20.yml`): a coping reader leaves no error, a later failure
+    names the right node, a three-deep pure chain still names the innermost
+    node, a reader failing for its own reason after coping, which nodes can
+    hold a breakpoint, and that the executor never holds on a pure one. It
+    fails on the old executor ("error(1).node == 0" at group 1).
+  - Tests run on Linux: the new test with g++ C++20 `-Wpedantic -Wconversion
+    -Werror` ASan/UBSan `-UNDEBUG`; `blueprint_executor_test` and
+    `blueprint_execution_hooks_test` with ASan/UBSan, the executor test under
+    TSan, `blueprint_profiler_heat_test`; both executor tests through a Linux
+    CMake Release build and CTest. `blueprint_studio.cpp` syntax-checked
+    against Qt 6.4 headers with a stub document (the editor build is
+    Windows-only).
+  - [ ] Windows PC, Blueprint Studio: right-click a data-only node (Integer,
+    Add); "Add breakpoint" is greyed out. On a Print node it works.
 
 ### Breakpoints after Stop, reload and Step (Claude, 2026-12-17)
 - [x] Took Codex's four commits from PR 17: run mode per graph in

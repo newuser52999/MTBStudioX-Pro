@@ -1027,7 +1027,7 @@ if(BUILD_TESTING)
  find_package(Threads REQUIRED)
  foreach(test_name blueprint_debugger_profiler blueprint_execution_hooks
                    blueprint_graph_document blueprint_graph_serialization blueprint_executor
-                   blueprint_profiler_heat)
+                   blueprint_executor_errors blueprint_profiler_heat)
   add_executable(${test_name}_test Tests/${test_name}_test.cpp)
   target_compile_features(${test_name}_test PRIVATE cxx_std_20)
   target_link_libraries(${test_name}_test PRIVATE Threads::Threads)

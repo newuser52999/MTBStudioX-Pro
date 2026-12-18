@@ -47,6 +47,7 @@ jobs:
           backend_registry_test
           blueprint_debugger_profiler_test
           blueprint_execution_hooks_test
+          blueprint_executor_errors_test
           blueprint_executor_test
           blueprint_graph_document_test
           blueprint_graph_serialization_test

@@ -81,6 +81,21 @@ struct ExecutionError {
 
 class GraphExecutor;
 
+// Breakpoints and stepping hold execution before a node with Execution pins.
+// A pure node (data only) runs inside the node that reads it and can never be
+// held, so an editor should not offer a breakpoint on it.
+[[nodiscard]] inline bool can_hold_breakpoint(const GraphNode& node) noexcept
+{
+    for (const auto& p : node.pins)
+        if (p.type == PinType::Execution) return true;
+    return false;
+}
+[[nodiscard]] inline bool can_hold_breakpoint(const GraphDocument& doc, NodeId node) noexcept
+{
+    const auto* n = detail::find_node(doc, node);
+    return n != nullptr && can_hold_breakpoint(*n);
+}
+
 // What a node function sees while it runs.
 class NodeContext {
 public:
@@ -256,7 +271,8 @@ public:
             }
             any = true;
             std::vector<PinId> fired;
-            if (!dispatch(*g, node, 0, fired)) return TickResult::Faulted;
+            ExecutionError failure;
+            if (!dispatch(*g, node, 0, fired, failure)) return TickResult::Faulted;
             std::lock_guard lock(mutex_);
             // Push in reverse so the first fired branch runs first and fully.
             for (auto pin = fired.rbegin(); pin != fired.rend(); ++pin) {
@@ -363,34 +379,45 @@ private:
         return TickResult::Faulted;
     }
 
+    // A pure node read by another node failed. Carries the innermost failure
+    // up through the readers; a reader that catches it and carries on leaves
+    // no trace behind (error() is written only when the graph faults).
+    struct PureNodeFailure : std::runtime_error {
+        explicit PureNodeFailure(ExecutionError e) : std::runtime_error(e.message), error(std::move(e)) {}
+        ExecutionError error;
+    };
+
     // Runs one node inside a NodeScope. Exec nodes start at depth 0; pure
-    // nodes run nested inside the node that reads them.
-    bool dispatch(Runtime& g, NodeId node, std::size_t depth, std::vector<PinId>& fired)
+    // nodes run nested inside the node that reads them. Returns false when the
+    // node failed; `failure` then names the innermost failing node.
+    bool dispatch(Runtime& g, NodeId node, std::size_t depth, std::vector<PinId>& fired, ExecutionError& failure)
     {
         const auto* def = registry_.find(g.nodes.at(node)->type_id);
         if (depth == 0) { g.pure_values.clear(); g.evaluating.clear(); }
         NodeContext ctx(*this, &g, g.doc.id, node, depth);
-        std::string failure;
+        failure = {};
         {
             auto scope = hooks_.begin_node(g.doc.id, node);
             try {
                 const NodeStatus status = def->run(ctx);
                 if (status == NodeStatus::Failed || ctx.failed_) {
                     scope.mark_failed();
-                    failure = ctx.message_.empty() ? def->name + " failed" : ctx.message_;
+                    failure = {node, ctx.message_.empty() ? def->name + " failed" : ctx.message_};
                 }
+            } catch (const PureNodeFailure& inner) {
+                // A failing pure node fails its reader; report the innermost node.
+                scope.mark_failed();
+                failure = inner.error;
             } catch (const std::exception& e) {
                 scope.mark_failed();
-                failure = def->name + ": " + e.what();
+                failure = {node, def->name + ": " + e.what()};
             } catch (...) {
                 scope.mark_failed();
-                failure = def->name + ": unknown exception";
+                failure = {node, def->name + ": unknown exception"};
             }
         }
-        if (!failure.empty()) {
-            // A failing pure node fails its reader; report the innermost node.
-            if (g.error.message.empty()) { std::lock_guard lock(mutex_); g.error = {node, failure}; }
-            if (depth == 0) { const auto e = g.error; fault(g, e.node, e.message); }
+        if (!failure.message.empty()) {
+            if (depth == 0) fault(g, failure.node, failure.message);
             return false;
         }
         fired = std::move(ctx.fired_);
@@ -414,9 +441,10 @@ private:
         if (depth + 1 > limits_.max_pure_depth) throw std::runtime_error("data chain deeper than " + std::to_string(limits_.max_pure_depth));
         g.evaluating.push_back(from);
         std::vector<PinId> ignored;
-        const bool ok = dispatch(g, from, depth + 1, ignored);
+        ExecutionError failure;
+        const bool ok = dispatch(g, from, depth + 1, ignored, failure);
         g.evaluating.pop_back();
-        if (!ok) throw std::runtime_error("input node " + std::to_string(from) + " failed");
+        if (!ok) throw PureNodeFailure(std::move(failure));
         const auto it = g.pure_values.find(out);
         return it == g.pure_values.end() ? fallback : it->second;
     }
