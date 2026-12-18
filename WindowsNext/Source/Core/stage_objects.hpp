@@ -58,15 +58,25 @@ public:
  }return false;
  }
  bool set_impact_damage(std::uint64_t id,unsigned damage){if(!damage||damage>100000)return false;for(auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Pickup){o.impact_damage=damage;return true;}return false;}
+ // When during this frame's move (previous position to current) projectile p
+ // first overlaps t, as a fraction 0..1 of the move. Touching an edge or a
+ // corner is not overlapping, as in Bounds::intersects, so a pickup sliding
+ // along the top of a crate does not hit it.
+ static bool sweep_entry(const InteractiveObject& p,const InteractiveObject& t,double& when){
+ const double dx=p.visual.bounds.x-p.previous_x,dy=p.visual.bounds.y-p.previous_y;
+ if(!std::isfinite(dx)||!std::isfinite(dy))return false;
+ const double minx=t.visual.bounds.x-p.visual.bounds.width,maxx=t.visual.bounds.x+t.visual.bounds.width;
+ const double miny=t.visual.bounds.y-p.visual.bounds.height,maxy=t.visual.bounds.y+t.visual.bounds.height;
+ double enter=0,leave=1;
+ auto slab=[&](double origin,double delta,double lo,double hi){if(std::abs(delta)<1e-12)return origin>lo&&origin<hi;double a=(lo-origin)/delta,b=(hi-origin)/delta;if(a>b)std::swap(a,b);enter=(std::max)(enter,a);leave=(std::min)(leave,b);return enter<leave;};
+ if(!slab(p.previous_x,dx,minx,maxx)||!slab(p.previous_y,dy,miny,maxy)||leave<=0||enter>=1)return false;
+ when=enter;return true;
+ }
+ bool moved_this_frame(const InteractiveObject& p)const{return p.previous_x!=p.visual.bounds.x||p.previous_y!=p.visual.bounds.y;}
  bool swept_impact(std::uint64_t projectile,std::uint64_t target,unsigned amount,bool& destroyed){
  destroyed=false;auto* p=[&]()->InteractiveObject*{for(auto& o:objects_)if(o.visual.id==projectile)return &o;return nullptr;}();const auto* t=find(target);
- if(!p||!t||!p->enabled||p->carrier||p->kind!=ObjectKind::Pickup||!p->visual.collidable||!t->enabled||!t->visual.collidable||t->kind!=ObjectKind::Destructible||!amount||(p->previous_x==p->visual.bounds.x&&p->previous_y==p->visual.bounds.y))return impact(projectile,target,amount,destroyed);
- const double dx=p->visual.bounds.x-p->previous_x,dy=p->visual.bounds.y-p->previous_y;
- const double minx=t->visual.bounds.x-p->visual.bounds.width,maxx=t->visual.bounds.x+t->visual.bounds.width;
- const double miny=t->visual.bounds.y-p->visual.bounds.height,maxy=t->visual.bounds.y+t->visual.bounds.height;
- double enter=0,leave=1;
- auto slab=[&](double origin,double delta,double lo,double hi){if(std::abs(delta)<1e-12)return origin>=lo&&origin<=hi;double a=(lo-origin)/delta,b=(hi-origin)/delta;if(a>b)std::swap(a,b);enter=(std::max)(enter,a);leave=(std::min)(leave,b);return enter<=leave;};
- if(!slab(p->previous_x,dx,minx,maxx)||!slab(p->previous_y,dy,miny,maxy)||leave<0||enter>1)return false;
+ if(!p||!t||!p->enabled||p->carrier||p->kind!=ObjectKind::Pickup||!p->visual.collidable||!t->enabled||!t->visual.collidable||t->kind!=ObjectKind::Destructible||!amount||!moved_this_frame(*p))return impact(projectile,target,amount,destroyed);
+ double when=0;if(!sweep_entry(*p,*t,when))return false;
  if(!damage(target,amount,destroyed))return false;p->vx=p->vy=0;return true;
  }
  bool impact(std::uint64_t projectile,std::uint64_t target,unsigned amount,bool& destroyed){
@@ -79,7 +89,23 @@ public:
  std::vector<std::uint64_t> projectiles,targets;
  for(const auto& o:objects_)if(o.enabled&&!o.carrier&&o.kind==ObjectKind::Pickup&&(o.vx!=0||o.vy!=0))projectiles.push_back(o.visual.id);
  for(const auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Destructible&&o.visual.collidable)targets.push_back(o.visual.id);
- unsigned hits=0;for(auto projectile:projectiles)for(auto target:targets){bool destroyed=false;const auto* p=find(projectile);if(!p||(p->vx==0&&p->vy==0))break;if(swept_impact(projectile,target,p->impact_damage,destroyed)){++hits;break;}}
+ // Each moving projectile hits the target its path reaches first, not the
+ // first one in the object list: a crate thrown past a near box into a far
+ // one breaks the near box. Equal times keep list order.
+ unsigned hits=0;
+ for(auto projectile:projectiles){
+  const auto* p=find(projectile);if(!p||(p->vx==0&&p->vy==0))continue;
+  std::uint64_t best=0;double best_when=2;
+  for(auto target:targets){
+   const auto* t=find(target);if(!t||!t->enabled||!t->health)continue;
+   double when=2;
+   if(p->visual.collidable&&moved_this_frame(*p)){if(!sweep_entry(*p,*t,when))continue;}
+   else if(p->visual.bounds.intersects(t->visual.bounds))when=0;else continue;
+   if(when<best_when){best_when=when;best=target;}
+  }
+  bool destroyed=false;
+  if(best&&swept_impact(projectile,best,p->impact_damage,destroyed))++hits;
+ }
  return hits;
  }
  bool configure_platform(std::uint64_t id,double sx,double sy,double ex,double ey,double speed,bool returning){

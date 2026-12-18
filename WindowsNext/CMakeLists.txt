@@ -925,6 +925,7 @@ if(BUILD_TESTING)
    stage_play_recovery
    stage_play_respawn
    stage_play_start
+   stage_projectile_order
    stage_start_point_blocked
    stage_start_point_place
    stage_view_drag

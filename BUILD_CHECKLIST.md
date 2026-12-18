@@ -1681,6 +1681,31 @@ full suite still need verification after GitHub Actions billing is restored.
     (the play windows use `StageTransitionSystem` directly). The smoke CI runs
     the test.
 
+### Thrown pickups hit the nearest breakable (Claude, 2026-12-18)
+- [x] Fixed in `Source/Core/stage_objects.hpp`
+  (`InteractiveStage::resolve_projectile_impacts`, run by
+  `PhysicsBridge::advance_stage` every frame): a fast pickup whose move this
+  frame crossed two breakable objects hit whichever came first in the stage's
+  object list, so a crate thrown past a near box could break the far one and
+  leave the near one standing. It now hits the one its path reaches first
+  (equal times keep list order). The swept test also counted touching an
+  edge as a hit, unlike `Bounds::intersects`: a pickup sliding along the top
+  of a box broke it and stopped dead. Touching an edge or corner, or ending
+  the frame just touching, is no longer a hit; moving into the box is.
+  - New `stage_projectile_order_test` (CMake foreach list and smoke list):
+    near box behind a far one in list order (right, left, diagonal), sliding
+    on top, grazing a corner, ending a frame touching, a box behind the
+    start, a pickup that did not move this frame, two pickups in one frame,
+    non-collidable boxes, and 400 seeded random throws checked against
+    stepping the move. Fails check 3 on the old header.
+  - Tests run on Linux (g++ C++17 ASan/UBSan `-UNDEBUG`): the new test plus
+    all 45 `stage_*`, `physics*`, `platformer*`, `fighting_stage*` and
+    `survival_play*` tests that build without `<windows.h>`, including
+    `stage_character_health` and `stage_objects`; Linux CMake Release build
+    and CTest of the new target and `stage_objects`.
+  - Windows PC: in the platformer test level, throw a pickup past a near
+    crate toward a far one and confirm the near crate takes the hit.
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave
