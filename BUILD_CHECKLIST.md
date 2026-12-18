@@ -1751,6 +1751,8 @@ Implementation and API contract: [BLUEPRINT_DEBUGGER_PROFILER_HANDOFF.md](Window
     CMake Release build and CTest. `blueprint_studio.cpp` syntax-checked
     against Qt 6.4 headers with a stub document (the editor build is
     Windows-only).
+    Passed on Windows CI at 9a073c8: smoke ran `blueprint_executor_errors_test`;
+    fast builds, Qt editor (with Blueprint Studio) and Blueprint C++20 green.
   - [ ] Windows PC, Blueprint Studio: right-click a data-only node (Integer,
     Add); "Add breakpoint" is greyed out. On a Print node it works.
 
