@@ -157,6 +157,16 @@ if(WIN32 AND MSVC AND BUILD_TESTING AND MTB_FULL_TEST_SUITE)
 endif()
 
 if(WIN32 AND BUILD_TESTING AND MTB_FULL_TEST_SUITE)
+ # FFmpeg launch path against a stand-in ffmpeg (Tests/support/fake_ffmpeg.cpp).
+ add_executable(fake_ffmpeg Tests/support/fake_ffmpeg.cpp)
+ add_executable(clone_ffmpeg_process_test Tests/clone_ffmpeg_process_test.cpp)
+ target_compile_features(clone_ffmpeg_process_test PRIVATE cxx_std_20)
+ add_dependencies(clone_ffmpeg_process_test fake_ffmpeg)
+ add_test(NAME clone_ffmpeg_process_test COMMAND clone_ffmpeg_process_test $<TARGET_FILE:fake_ffmpeg>)
+ set_tests_properties(clone_ffmpeg_process_test PROPERTIES TIMEOUT 120)
+endif()
+
+if(WIN32 AND BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(image_wic_test Tests/image_wic_test.cpp)
  target_compile_definitions(image_wic_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
  target_link_libraries(image_wic_test PRIVATE windowscodecs ole32 uuid)
