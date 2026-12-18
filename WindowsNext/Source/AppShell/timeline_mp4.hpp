@@ -29,7 +29,7 @@ inline bool append_mp4(sim_make::HybridProjectSession& session,std::uint64_t ass
  std::uint64_t id=1;
  while(session.media_timeline().find(id))++id;
  return session.add_media_clip({id,2,asset,sim_make::MediaClipKind::Video,
-     session.media_playback().duration_ms(),0,info.duration_ms,{}});
+     session.media_playback().clips_end_ms(),0,info.duration_ms,{}});
 }
 
 inline bool import_mp4(sim_make::HybridProjectSession& session,

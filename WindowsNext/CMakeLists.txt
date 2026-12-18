@@ -844,6 +844,7 @@ if(BUILD_TESTING)
    crash_self_test_flag
    dialogue_edit
    dialogue_persistence
+   dialogue_playhead_extent
    dialogue_track
    dialogue_voice
    dialogue_voice_binding

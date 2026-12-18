@@ -72,6 +72,7 @@ jobs:
           crash_self_test_flag_test
           dialogue_edit_test
           dialogue_persistence_test
+          dialogue_playhead_extent_test
           dialogue_track_test
           dialogue_voice_binding_test
           dialogue_voice_generation_workflow_test

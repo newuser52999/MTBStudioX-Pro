@@ -2700,7 +2700,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   if(LOWORD(a)==250){
    if(clock.position_ms()>=clock.duration_ms())clock.stop();
    if(!clock.play()){
-    SetDlgItemTextW(w,255,L"Open a project containing timeline clips to start preview.");
+    SetDlgItemTextW(w,255,L"Open a project with timeline clips or dialogue lines to start preview.");
     return 0;
    }
   }else if(LOWORD(a)==251)clock.pause();
@@ -3309,7 +3309,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   mtb::sim_make::MediaTimelineClip clip;
   clip.id=1;while(timeline.find(clip.id))++clip.id;
   clip.asset_id=static_cast<std::uint64_t>(id);
-  clip.start_ms=hybrid_project_session.media_playback().duration_ms();
+  clip.start_ms=hybrid_project_session.media_playback().clips_end_ms();
   if(asset->kind==mtb::sim_make::AssetKind::Audio){
    clip.track_id=1;clip.kind=mtb::sim_make::MediaClipKind::Audio;
    if(mtb::audio::project_wav(*asset)){

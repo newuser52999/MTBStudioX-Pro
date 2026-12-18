@@ -304,6 +304,36 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
     (`MediaTimelinePlayback::duration_ms`), so a line placed after the last
     clip cannot be previewed yet. Lines are drawn in the subtitle text area,
     not on the DX12 picture. `voice_asset_id` is not set from the UI.
+  - [x] Playhead past the last clip (Claude, 2026-12-18): the timeline clock
+    now runs to the end of the last dialogue line as well as the last clip.
+    `MediaTimelinePlayback` gains a tail (`set_tail_ms`, `tail_ms`) and
+    `clips_end_ms()`; `duration_ms()` is the later of the two. A shorter tail
+    pulls a playhead left past the end back and stops it; an unchanged tail is
+    not a seek; `bind()` drops it; Play works with dialogue lines and no clips.
+    `HybridProjectSession` sets the tail from its dialogue on every
+    `media_playback()` and `update_media_*` call, so line edits, project open,
+    recovery and new projects follow without extra calls in `main.cpp` or the
+    Qt editor. New clips still go at the end of the last clip
+    (`timeline_mp4.hpp` and the native Add button now use `clips_end_ms()`).
+    Play's message now names dialogue lines too.
+    - Files: `Source/Core/media_timeline_playback.hpp`,
+      `Source/Core/hybrid_project_session.hpp`, `Source/AppShell/timeline_mp4.hpp`,
+      `Source/AppShell/main.cpp`; new `Tests/dialogue_playhead_extent_test.cpp`
+      (CMake foreach list and `windows-smoke.yml`).
+    - Tests run on Linux: the new test (clock part; the session part is
+      Windows-only through `image_wic.hpp`) with g++ C++17 ASan/UBSan
+      `-UNDEBUG` and C++20; both parts with a stub `image_wic.hpp` under
+      ASan/UBSan, with `dialogue_persistence`, `hybrid_project_session`,
+      `hybrid_project_persistence`, `media_timeline_playback`, the four
+      `media_timeline_*_sync`, `media_timeline_mixer_sink`,
+      `media_playback_router`, `timeline_audio` and `timeline_viewport*`.
+      MinGW g++ 13 C++20 build of the new test and `-fsyntax-only` of
+      `main.cpp`. Wine does not start in this sandbox, so the Windows run is
+      the smoke CI.
+    - [ ] Windows PC: add a dialogue line a few seconds after the last clip,
+      drag the scrub bar to it and press Play; the line shows in the subtitle
+      area and the playhead stops at the line's end. Remove the line while
+      parked past the clips; the playhead moves back to the last clip's end.
   Verified on Windows at 9e4ba60: smoke 95/95 (dialogue_edit,
   dialogue_persistence) and the fast build's window self-test passed every
   step, including "add, change and remove dialogue lines" and "reopen the

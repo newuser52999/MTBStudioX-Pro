@@ -125,24 +125,31 @@ public:
  }
  MediaTimeline& media_timeline(){return media_.clips;}
  const MediaTimeline& media_timeline()const{return media_.clips;}
- MediaTimelinePlayback& media_playback(){return media_.clock;}
+ // The playhead can run to the end of the last dialogue line as well as the
+ // last clip, so a line placed after the clips can be previewed.
+ void sync_dialogue_extent(){
+  std::uint64_t end=0;
+  for(const auto& cue:dialogue_.cues())end=std::max(end,cue.end_ms);
+  media_.clock.set_tail_ms(end);
+ }
+ MediaTimelinePlayback& media_playback(){sync_dialogue_extent();return media_.clock;}
  const MediaTimelinePlayback& media_playback()const{return media_.clock;}
  MediaTimelineAudioSync& media_audio_sync(){return media_audio_sync_;}
  const MediaTimelineAudioSync& media_audio_sync()const{return media_audio_sync_;}
- bool update_media_audio(MediaAudioSink& sink){return open_&&media_audio_sync_.update(media_.clock,sink);}
+ bool update_media_audio(MediaAudioSink& sink){sync_dialogue_extent();return open_&&media_audio_sync_.update(media_.clock,sink);}
  std::unique_ptr<mtb::audio::MediaTimelineMixerSink> make_media_audio_sink(mtb::audio::AudioMixer& mixer,mtb::audio::MediaAudioClipResolver resolver,mtb::audio::AudioBus bus=mtb::audio::AudioBus::Music,float gain=1.0f){if(!open_)return {};return std::unique_ptr<mtb::audio::MediaTimelineMixerSink>(new mtb::audio::MediaTimelineMixerSink(mixer,std::move(resolver),bus,gain));}
  bool generate_audio_waveform(mtb::audio::AudioClipView clip,std::size_t buckets,std::vector<mtb::audio::WaveformPeak>& output)const{return open_&&mtb::audio::AudioWaveform::generate(clip,buckets,output);}
  bool import_image_preview(IWICImagingFactory* factory,const wchar_t* path,std::uint64_t available_bytes,mtb::RgbaImage& output,std::uint64_t retained_bytes=0)const{if(!open_)return false;mtb::RgbaImage decoded;if(!mtb::load_image_bounded(factory,path,available_bytes,retained_bytes,decoded))return false;output=std::move(decoded);return true;}
  bool export_image_png(IWICImagingFactory* factory,const wchar_t* path,const mtb::RgbaImage& image)const{return open_&&mtb::save_png(factory,path,image);}
  MediaTimelineVideoSync& media_video_sync(){return media_video_sync_;}
  const MediaTimelineVideoSync& media_video_sync()const{return media_video_sync_;}
- bool update_media_video(MediaVideoSink& sink){return open_&&media_video_sync_.update(media_.clock,sink);}
+ bool update_media_video(MediaVideoSink& sink){sync_dialogue_extent();return open_&&media_video_sync_.update(media_.clock,sink);}
  MediaTimelineSubtitleSync& media_subtitle_sync(){return media_subtitle_sync_;}
  const MediaTimelineSubtitleSync& media_subtitle_sync()const{return media_subtitle_sync_;}
- bool update_media_subtitles(MediaSubtitleSink& sink){return open_&&media_subtitle_sync_.update(media_.clock,sink);}
+ bool update_media_subtitles(MediaSubtitleSink& sink){sync_dialogue_extent();return open_&&media_subtitle_sync_.update(media_.clock,sink);}
  MediaTimelineImageSync& media_image_sync(){return media_image_sync_;}
  const MediaTimelineImageSync& media_image_sync()const{return media_image_sync_;}
- bool update_media_images(MediaImageSink& sink){return open_&&media_image_sync_.update(media_.clock,sink);}
+ bool update_media_images(MediaImageSink& sink){sync_dialogue_extent();return open_&&media_image_sync_.update(media_.clock,sink);}
  bool add_media_clip(const MediaTimelineClip& clip){return open_&&media_.clips.add(clip,assets_);}
  bool move_media_clip(std::uint64_t id,std::uint64_t start_ms){return open_&&media_.clips.move(id,start_ms,assets_);}
  bool trim_media_clip(std::uint64_t id,std::uint64_t start_ms,std::uint64_t source_in_ms,std::uint64_t duration_ms){return open_&&media_.clips.trim(id,start_ms,source_in_ms,duration_ms,assets_);}
