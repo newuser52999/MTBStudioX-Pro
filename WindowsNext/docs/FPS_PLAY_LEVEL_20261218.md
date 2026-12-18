@@ -40,7 +40,19 @@ The fps_play_test checks are:
 - three cores plus the exit win the level; reset clears it
 - bad time steps and teleports into walls are refused
 
-Windows CI results are recorded in issue 14.
+## Windows CI (MSVC)
+
+| Workflow | Commit | Run | Result |
+| --- | --- | --- | --- |
+| Full regression | `435757f` | 50227961021 | **351/351**, including `fps_play_test`. The window self-test ran the real app: "Play in an FPS Engine project opens its first-person level" ok, "close the FPS level" ok, all steps passed |
+| Smoke | `843830b` | 50228610418 | 257/257 |
+| Qt editor | `843830b` | 50228607959 | success |
+| Fast build | `435757f` | 50227965379 | success |
+
+One failure along the way: the Qt editor run 50227963163 on `435757f`. The
+editor's self-test expected exactly 4 engines; the explorer correctly listed 5.
+`843830b` compares against the registry instead. That commit changes only the
+editor, so the full regression on `435757f` still covers the app and Core.
 
 ## Not done yet
 
