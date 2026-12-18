@@ -2734,15 +2734,28 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
       return std::round((tx-x)/v.scale);
      };
      if(viewed){
+      // A known size, whatever the desktop gives a new tool window here.
+      if(IsIconic(view::window_handle))ShowWindow(view::window_handle,SW_RESTORE);
+      SetWindowPos(view::window_handle,nullptr,0,0,960,520,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
+      {
+       RECT rc{};GetClientRect(view::window_handle,&rc);
+       const auto v=view::view_for(view::window_handle,hybrid_project_session.stage_objects(),hybrid_project_session.stage_checkpoints());
+       window_self_test_runner.note("stage view client "+std::to_string(rc.right)+" x "+std::to_string(rc.bottom)+", scale "+std::to_string(v.scale));
+      }
       const auto undo_before=stage_history.undo_count();
       drag(0,300);                                                  // beyond the 4 player heights a start point may drop
       viewed=objects.objects().front().visual.bounds.y==300&&stage_history.undo_count()==undo_before;
       const double moved_by=drag(-16,0);
       const auto& b=objects.objects().front().visual.bounds;
       if(b.x!=16+moved_by)window_self_test_runner.note("stage view: ground at x "+std::to_string(b.x)+", expected "+std::to_string(16+moved_by));
+      if(!(moved_by<0)||b.y!=300||stage_history.undo_count()!=undo_before+1)
+       window_self_test_runner.note("stage view: moved by "+std::to_string(moved_by)+", y "+std::to_string(b.y)+
+        ", undo steps "+std::to_string(stage_history.undo_count()-undo_before));
       viewed=viewed&&moved_by<0&&b.x==16+moved_by&&b.y==300&&stage_history.undo_count()==undo_before+1;
       SendMessageW(w,WM_COMMAND,MAKEWPARAM(293,BN_CLICKED),0);       // undo the drag
       viewed=viewed&&objects.objects().front().visual.bounds.x==16;
+      if(objects.objects().front().visual.bounds.x!=16)window_self_test_runner.note("stage view: undo left the ground at x "+
+        std::to_string(objects.objects().front().visual.bounds.x));
       view::close();
      }
      if(!viewed)window_self_test_runner.note("stage view drag failed");
