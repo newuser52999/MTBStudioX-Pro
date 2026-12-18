@@ -34,6 +34,8 @@ fast build 50178232537.
 | `b25bc14` | One CRC-32: `Core/mtb_crc32.hpp` (table built at compile time) replaces the bitwise loop in `stage_zip.hpp` and the private table in `Editor/zip_writer.cpp`. Read buffers in `stage_zip.hpp`, `clone_media_asset_importer.hpp` and `AppShell/recording_io.hpp` moved to the heap. `(std::min)`/`(std::max)` in `windows_wasapi_backend.hpp` and `main.cpp`. New `mtb_crc32_test` |
 | `451927f` | Source Quality System 1.0.0-claude-verified: nine sections, shared foundation, umbrella header, CLI, CMake wiring with runtime-isolation guard, tests |
 | `a45891a` | Two rule refinements found while auditing the real tree (documented include-guard waiver; self-overlapping repeat patterns graded Advisory) |
+| `2070a5a` | This record, the audit report and the BUILD_CHECKLIST entry |
+| `1bc48be` | Isolation test fix: smoke run 50185112631 marked it "Not Run" because CTest treats `$<TARGET_FILE:>` as a build dependency; it now passes plain paths and reports Skipped in tests-only builds |
 
 ## 3. The system
 
@@ -73,6 +75,18 @@ deletes a file.
 | Runtime isolation, real app binary (`MTBStudioX Pro.exe`, 6,212,168 bytes) | no tool code; positive control: `mtb_source_audit.exe` contains the marker |
 | Configure guard, negative test (app given the tool include folder) | configure stops with the intended error |
 | `tools/check_test_registration.py` | 332 test files, all registered |
+
+### GitHub Actions (Windows, MSVC)
+
+| Run | Workflow | Commit | Result |
+|---|---|---|---|
+| 50187112156 | Full regression | `1bc48be` | success, 348/348; isolation test Passed against the MSVC-built app; engine audit 2.1 s |
+| 50187108705 | Smoke | `1bc48be` | success, 255/255; isolation test Skipped (app not built in smoke) |
+| 50189486636 | Qt editor, installer, portable | `1bc48be` | success (includes the `zip_writer.cpp` CRC change) |
+| 50189490306 | Fast build and app self-test | `1bc48be` | success |
+| 50184538475 | Blueprint C++20, GCC strict and sanitizers | `451927f` | success |
+| 50184530198 | Full regression | `451927f` | success, 348/348 |
+| 50185112631 | Smoke | `2070a5a` | failure: isolation test "Not Run"; fixed in `1bc48be` |
 
 Tests include forced hash collisions (code windows and assets), findings-limit
 truncation, cancellation, deterministic output across runs, HTML escaping and
