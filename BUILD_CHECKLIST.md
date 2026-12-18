@@ -408,6 +408,10 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
       with ASan/UBSan. MinGW g++ 13 C++20 build of the test (with the GDI
       part) and `-fsyntax-only` of `main.cpp`. No Wine here, so the GDI part
       and the self-test step run on the Windows CI.
+      Passed on Windows CI at 9e18b58: smoke 148 tests including
+      `subtitle_overlay_test` (real GDI rasterizer); the fast build's window
+      self-test logged "Dialogue line drawn on the timeline picture"; Qt
+      editor and Blueprint C++20 green.
     - [ ] Windows PC: play an MP4 with a dialogue line over it; the line reads
       clearly on the picture at 720p and 1080p, with accents and Japanese, and
       the video does not stutter while it shows.
