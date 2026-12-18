@@ -1436,6 +1436,30 @@ full suite still need verification after GitHub Actions billing is restored.
     the same. The MTBX, PhysX or external provider, once connected, is what
     this protects.
 
+- [x] Landing pushed a body into a ceiling (Claude, 2026-12-18). Found by a
+  random search of riding lifts into ceilings: a lift that stopped just under
+  a ceiling left the rider held at the ceiling with its feet up to 1 px inside
+  the lift, and the next frame's landing tolerance snapped them up into the
+  ceiling, where nothing pushed them out again (they could walk through it).
+  Only a rising lift checked for a solid overhead; now any landing that lifts
+  the body does (`Source/Core/stage_physics_bridge.hpp`). With no room
+  overhead the body does not stand on the lift, as with a rising one.
+  - New `stage_ceiling_landing_test` (CMake foreach list and smoke list): the
+    stopped lift case (fails on the old header), the same landing with room
+    overhead still landing, a fit tight only by rounding, 60,000 seeded random
+    moves through solids and one-way platforms never ending inside a solid,
+    and 3,000 seeded lift rides into random ceilings in `StagePlay::step`'s
+    order never leaving the rider inside one.
+  - Run on Linux: the new test with g++ C++17 ASan/UBSan `-UNDEBUG` and C++20
+    `-O2`; stage_play_lift, stage_physics_bridge, stage_physics_basic,
+    physics_provider_exception, stage_play, stage_play_recovery,
+    platformer_physics_character, physics_character_cancel,
+    survival_physics_character, fighting_physics_runtime,
+    survival_bridge_motion and stage_character_health under C++20 ASan/UBSan;
+    Linux CMake Release build and ctest of the new target.
+  - [ ] Windows PC: the lift line in `HARDWARE_CHECKS.md` section 2, plus a
+    lift that stops under a low ceiling: the player never ends up inside it.
+
 ### SIM MAKE: PR 91 and the single-transaction branch (Claude, 2026-12-17)
 - [x] Reviewed and merged `codex/sim-make-single-transaction-20261217` (9e8b8fc),
   which contains PR 91 (0e2e6fc). One staged copy of the city now covers

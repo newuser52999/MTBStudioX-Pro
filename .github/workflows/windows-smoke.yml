@@ -131,6 +131,7 @@ jobs:
           sprite_face_toward_test
           sprite_playback_test
           stage_background_test
+          stage_ceiling_landing_test
           stage_config_test
           stage_edit_history_edge_test
           stage_editor_document_test

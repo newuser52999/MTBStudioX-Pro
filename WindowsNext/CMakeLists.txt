@@ -901,6 +901,7 @@ if(BUILD_TESTING)
    sprite_face_toward
    sprite_playback
    stage_background
+   stage_ceiling_landing
    stage_config
    stage_edit_history_edge
    stage_editor_document

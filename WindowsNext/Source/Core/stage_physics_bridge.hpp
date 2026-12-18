@@ -206,9 +206,12 @@ public:
   if(!horizontal||!crossed||next.bounds.y+next.bounds.height<=b.y)continue;
   auto landed=next.bounds;landed.y=b.y-landed.height;
   // Something solid overhead holds the body, and the platform goes on without
-  // it. A fit that is only tight by rounding still counts as room.
+  // it. A fit that is only tight by rounding still counts as room. Checked
+  // whenever landing lifts the body, not only on a rising lift: the landing
+  // tolerance alone also lifts it, and under a ceiling that pushed a body
+  // resting just inside a stopped lift up into the ceiling.
   bool held=false;
-  if(rise>0)for(const auto& s:stage.objects()){
+  if(landed.y<next.bounds.y)for(const auto& s:stage.objects()){
    const auto& box=s.visual.bounds;const double underside=box.y+box.height;
    if(!blocks(stage,s)||landed.x>=box.x+box.width||box.x>=landed.x+landed.width||previous.y<underside||landed.y>=underside)continue;
    if(landed.y<underside-1e-6){held=true;break;}
