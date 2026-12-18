@@ -598,7 +598,7 @@ void MainWindow::update_title(){
 void MainWindow::update_status(){
  static const char* physics_names[]={"None","MTBX","PhysX","External"};
  const int engines=int(std::size(sim_make::engines));
- engine_pill_->set(tr("✓ Hybrid Engine (Core + %1 engines)").arg(engines),"ok",tr("Fighting, Platformer, Survival Horror and SIM MAKE engines from Core"));
+ engine_pill_->set(tr("✓ Hybrid Engine (Core + %1 engines)").arg(engines),"ok",tr("Fighting, Platformer, Survival Horror, SIM MAKE and FPS engines from Core"));
  const bool dx_active=render_status_.startsWith(QStringLiteral("DX12:"));
  if(dx_active||!system_panel_||!system_panel_->ready()){
   lsr_pill_->set(dx_active?tr("MTB LSR • DX12 live"):tr("MTB LSR • DX12"),dx_active?"ok":"info",
@@ -955,7 +955,7 @@ int MainWindow::run_self_test(const QString& folder){
    const auto* item=explorer_->topLevelItem(t);
    for(int c=0;c<item->childCount();++c){const auto k=item->child(c)->data(0,Qt::UserRole).toString();engines+=k=="engine";workspaces+=k=="workspace"&&t==2;}
   }
-  step(QStringLiteral("project explorer lists %1 engines and %2 workspaces").arg(engines).arg(workspaces),engines==4&&workspaces==studio_count);
+  step(QStringLiteral("project explorer lists %1 engines and %2 workspaces").arg(engines).arg(workspaces),engines==int(std::size(sim_make::engines))&&workspaces==studio_count);
   set_all_panels(false);
   bool hidden=true;for(auto* d:docks())hidden=hidden&&d->isHidden();
   set_all_panels(true);
