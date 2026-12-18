@@ -3099,6 +3099,11 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     if(!window_self_test_video){ok=true;break;}
     const auto& clock=hybrid_project_session.media_playback();
     ok=clock.position_ms()>0&&timeline_viewport.showing_video()&&timeline_viewport.frame().width>0;
+    // Name what was missing, so a failure on a slow runner can be told apart
+    // from a broken picture (eaa2470 failed this step once with no detail).
+    if(!ok)window_self_test_runner.note("timeline video: playhead "+std::to_string(clock.position_ms())+
+      " ms, video "+(timeline_viewport.showing_video()?"shown":"not shown")+
+      ", frame width "+std::to_string(timeline_viewport.frame().width));
     SendMessageW(w,WM_COMMAND,MAKEWPARAM(252,BN_CLICKED),0);
     ok=ok&&!hybrid_project_session.media_playback().playing();
     // The project's dialogue line (400-3000 ms) shows with the subtitles once

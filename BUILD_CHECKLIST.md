@@ -1543,6 +1543,13 @@ full suite still need verification after GitHub Actions billing is restored.
     The new test and survival_play also through a Linux CMake build and CTest.
   - [ ] Windows PC: nothing new to see in the normal level (it moves through
     the physics bridge); the fix matters only after a bridge fallback.
+  - CI at eaa2470: Blueprint C++20, Qt editor and two fast builds green; one
+    fast build (push run 50333961461) failed the window self-test step
+    "timeline video shows and the playhead moves", unrelated to this change
+    (first failure of that step in the branch's recent runs; the same commit
+    passed it twice). The step now notes the playhead, whether video was shown
+    and the frame width when it fails, so a slow runner can be told from a
+    broken picture next time (`main.cpp`).
 
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
