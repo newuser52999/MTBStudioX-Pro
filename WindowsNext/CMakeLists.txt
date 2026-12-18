@@ -1348,6 +1348,23 @@ if(BUILD_TESTING)
  endforeach()
  # 77: the machine does not allow creating symbolic links.
  set_tests_properties(voice_persistent_asset_paths_test PROPERTIES SKIP_RETURN_CODE 77)
+ # The four headers no program includes yet (owner decision pending) keep
+ # compiling against today's Core: clone_project_analyzer, dx12_runtime,
+ # windows_video_frame_extraction, libvlc_playback_provider.
+ add_executable(unreferenced_headers_compile_test Tests/unreferenced_headers_compile_test.cpp)
+ target_include_directories(unreferenced_headers_compile_test PRIVATE Source/Core)
+ target_compile_features(unreferenced_headers_compile_test PRIVATE cxx_std_20)
+ if(WIN32)
+  target_compile_definitions(unreferenced_headers_compile_test PRIVATE NOMINMAX)
+  target_link_libraries(unreferenced_headers_compile_test PRIVATE d3d12 dxgi ole32)
+ endif()
+ if(MTB_ENABLE_LIBVLC)
+  target_compile_definitions(unreferenced_headers_compile_test PRIVATE MTB_ENABLE_LIBVLC)
+  target_include_directories(unreferenced_headers_compile_test PRIVATE "${MTB_LIBVLC_INCLUDE_DIR}")
+  target_link_libraries(unreferenced_headers_compile_test PRIVATE "${MTB_LIBVLC_LIBRARY}")
+ endif()
+ add_test(NAME unreferenced_headers_compile_test COMMAND unreferenced_headers_compile_test)
+ mtb_keep_asserts(unreferenced_headers_compile_test)
 endif()
 
 # Keep the Windows Release inventory complete when new test files arrive.
