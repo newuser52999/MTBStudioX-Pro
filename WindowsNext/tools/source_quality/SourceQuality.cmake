@@ -38,6 +38,7 @@ if(MTB_BUILD_SOURCE_QUALITY)
     --out "${CMAKE_BINARY_DIR}/source-quality-report"
     --reference "${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt"
     --reference "${CMAKE_CURRENT_SOURCE_DIR}/Source/Editor/CMakeLists.txt"
+    --reference "${CMAKE_CURRENT_SOURCE_DIR}/benchmarks/run_benchmarks.sh"
     --build-dir "${CMAKE_BINARY_DIR}"
     --budget-seconds 300)
 
