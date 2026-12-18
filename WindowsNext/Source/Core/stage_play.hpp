@@ -258,12 +258,23 @@ private:
     }
     // A fall or a death fades the stage out; the player is put back at the
     // checkpoint while it is dark, and the stage fades in again around them.
+    // A death or fall while the stage is still fading in after the last one
+    // starts the next fade at once, from as dark as the screen already is, so
+    // the screen does not flash back to full brightness first.
     bool begin_respawn() {
-        if(transition_.busy())return true;
+        double dark=0;
+        if(transition_.busy()) {
+            const auto now=transition_.snapshot();
+            if(now.state!=TransitionState::Entering)return true;
+            dark=1-now.progress;
+            if(!transition_.finish())return false;
+        }
         StageTransitionRequest request;
         request.target_stage=2;request.kind=TransitionKind::FadeThroughBlack;request.duration=respawn_fade;
-        if(transition_.begin(1,request))return true;
-        return respawn(); // the stage can always be put back without the fade
+        if(!transition_.begin(1,request))return respawn(); // the stage can always be put back without the fade
+        for(double left=dark*respawn_fade;left>0&&transition_.snapshot().state==TransitionState::Exiting;left-=.25)
+            if(!transition_.advance((std::min)(left,.25)))return false;
+        return true;
     }
     // Runs the fade while one is in progress. Returns true when the step was
     // spent on it, so the world itself does not move while fading out.
@@ -297,6 +308,9 @@ private:
             if(moves(saved)&&!stage_.reset_platform(saved))return false;
         CheckpointState point;
         if(!checkpoints_.active(point)||!checkpoints_.respawn(physics_,health_,player_id))return false;
+        // Nothing hurts while the stage fades back in, so the player sees where
+        // they are before a hazard by the checkpoint can strike again.
+        if(!health_.protect(respawn_fade))return false;
         settle(point.x,point.y);
         if(!physics_.set_character_position(player_id,point.x,point.y))return false;
         character_.motion()=platformer::Motion{};
@@ -320,6 +334,11 @@ private:
         bool transition_ok=true;
         if(advance_transition(dt,transition_ok))return transition_ok;
         if(!transition_ok)return false;
+        // A player who is down does nothing more: no walking, healing, picking
+        // up or winning at 0 health while the stage fades back in. (Before, a
+        // death during the fade-in went unseen until it ended, and a heal
+        // pressed then failed the update, so the window restarted the stage.)
+        if(!health_.alive())return begin_respawn();
         if(!std::isfinite(move))move=0;
         move=std::clamp(move,-1.0,1.0);
         if(move>0.1)facing_=1;

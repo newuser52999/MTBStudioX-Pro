@@ -32,6 +32,11 @@ public:
  invulnerability_=(std::max)(0.0,invulnerability_-dt);return true;
  }
  void reset(){current_=maximum_;invulnerability_=0;}
+ // Cannot be hurt for this long (or longer, if already protected).
+ bool protect(double seconds){
+ if(!std::isfinite(seconds)||seconds<0||seconds>60)return false;
+ invulnerability_=(std::max)(invulnerability_,seconds);return true;
+ }
  bool apply_stage_hazards(const PhysicsBridge& physics,const InteractiveStage& stage,std::uint64_t character_id,const scene2d::Bounds& bounds,double dt){
  PhysicsBridge::CharacterContact contact;if(!physics.query_character_contacts(stage,character_id,bounds,dt,contact))return false;
  return apply_damage(contact.hazard_damage);

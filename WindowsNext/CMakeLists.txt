@@ -920,6 +920,7 @@ if(BUILD_TESTING)
    stage_play_lift
    stage_play_pickup
    stage_play_recovery
+   stage_play_respawn
    stage_play_start
    stage_start_point_blocked
    stage_start_point_place

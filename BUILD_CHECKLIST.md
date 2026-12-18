@@ -1574,6 +1574,32 @@ full suite still need verification after GitHub Actions billing is restored.
   - [ ] Windows PC: escape in Survival Horror with a medkit while hurt, press
     E / A: the win text stays and nothing is used.
 
+### Platformer: between a death and coming back (Claude, 2026-12-18)
+- [x] Fixed in `Source/Core/stage_play.hpp` (plus `CharacterHealth::protect` in
+  `stage_character_health.hpp`), found by seeded random play around respawns:
+  - A death while the stage faded back in went unseen until the fade ended; the
+    player walked, picked things up and opened doors at 0 health meanwhile, and
+    a heal pressed then failed the update, so the window restarted the whole
+    stage (coins, keys and checkpoints lost). A player who is down now does
+    nothing, and a death or fall during the fade-in starts the next fade at
+    once, from as dark as the screen already is.
+  - Coming back gave no protection, so a checkpoint beside a strong hazard
+    killed the player again before the screen was light. Nothing hurts for the
+    0.3 s fade-in now; falling still counts.
+  - New `stage_play_respawn_test` (CMake foreach list and smoke list): a start
+    point inside a deadly hazard with heal pressed throughout (900 frames),
+    walking out of it during the fade-in, a start point below the world that
+    falls out on every return (screen never back to full light), and 1,500
+    frames of random input on 120 generated stages with strong hazards and
+    pickups. Fails check 3 on the old header. With g++ C++17 ASan/UBSan
+    `-UNDEBUG` and C++20 `-Wall -Wextra -Werror` it passes, as do stage_play,
+    stage_play_hazard, _heal, _lift, _pickup, _recovery, _start,
+    stage_character_health, stage_checkpoint, stage_transition,
+    platformer_abilities and window_self_test.
+  - [ ] Windows PC: in the platformer, die on a hazard next to a checkpoint and
+    press heal (L / RB) while the screen is dark: the stage fades back in with
+    the same coins, and the player is not hit again before it is light.
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave
