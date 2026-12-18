@@ -1467,6 +1467,9 @@ full suite still need verification after GitHub Actions billing is restored.
     scenes, finds scenes in the imported fixture MP4 through the real button
     and worker thread, checks they arrive, then restores the list and
     retires the snapshot.
+    Passed on Windows CI at 2e0c311 (fast build window self-test: "2 scenes
+    found in 4 frames" from the red/green fixture; smoke 143 tests including
+    `clone_scene_find_job_test`; Qt editor and Blueprint C++20 green).
   - [ ] Windows PC: Video scenes, choose an imported MP4 with clear cuts,
     Find scenes; compare the cuts with the video; try Cancel on a long video
     and closing the window mid-read.
