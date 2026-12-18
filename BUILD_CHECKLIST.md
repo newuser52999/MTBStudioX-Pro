@@ -1305,6 +1305,35 @@ full suite still need verification after GitHub Actions billing is restored.
     whether the level is still tense enough; range, speed and the 6 seconds are
     single numbers in `survival_play.hpp`.
 
+### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
+
+- [x] Application glue for Codex's scene editor, preview controller, autosave
+  and recovery store: `WindowsNext/Source/AppShell/clone_mode_workspace.hpp`
+  (portable). On project open `check_recovery()` offers the snapshot only when
+  its scene list differs from the project's (same list: no question, viewport
+  restored). Accept replaces the list, drops the old undo history and restores
+  selection, preview time, scroll and zoom; discard keeps the project list.
+  Autosave is held while the offer is unanswered, so opening a project cannot
+  overwrite the snapshot being offered. `capture()` always passes
+  `VideoSceneWorkspaceState::valid` (NaN zoom, huge scroll, trimmed or deleted
+  scene). `project_saved()` retires the snapshot.
+- Found: `VideoSceneRecoveryStore::remove_snapshot()` deletes only the primary
+  file and `restore()` then returns the `.bak`, so a discarded or saved
+  snapshot came back on the next open. The glue works around it by writing the
+  current list twice before removing. Codex: please make `remove_snapshot()`
+  remove the `.bak` too (the test documents current behaviour and would need
+  that one check flipped).
+- Test: `clone_mode_workspace_test` (CMake foreach list and
+  `windows-smoke.yml`). Passed with g++ C++17 ASan/UBSan `-UNDEBUG`, C++20
+  `-Werror`, and a Linux CMake/ctest build. Codex's `video_scene_autosave`,
+  `_preview_controller`, `_timeline_editor`, `_timeline_layout` and
+  `_persistence` tests also passed here under ASan/UBSan.
+- [ ] Still open: there is no Clone Mode panel in `main.cpp` yet; the window
+  must create one `CloneModeWorkspace` per opened project, show the recovery
+  question, call `after_edit`/`poll` from its loop and `project_saved` after
+  Save. Then check on a Windows PC: edit scenes, kill the app, reopen, accept
+  and discard.
+
 ## Blueprint Studio — approved direction and development tasks
 
 Approved product decisions are recorded in [WindowsNext/docs/BLUEPRINT_STUDIO_SPEC.md](WindowsNext/docs/BLUEPRINT_STUDIO_SPEC.md):
