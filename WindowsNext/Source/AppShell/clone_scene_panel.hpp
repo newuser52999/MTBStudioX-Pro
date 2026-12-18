@@ -18,6 +18,7 @@
 #include "clone_mode_workspace.hpp"
 #include "../Editor/clone_scene_model.hpp"
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -71,6 +72,7 @@ public:
 
 private:
     CloneModeWorkspace* workspace_;
+    std::uint64_t serial_;
     // Editor steps taken by each panel action, oldest first.
     std::vector<std::size_t> undo_groups_;
     std::vector<std::size_t> redo_groups_;
@@ -95,9 +97,20 @@ private:
         }
     }
 
+    static std::uint64_t next_serial() noexcept
+    {
+        static std::atomic<std::uint64_t> counter{0U};
+        return ++counter;
+    }
+
 public:
     explicit CloneScenePanel(CloneModeWorkspace& workspace) noexcept
-        : workspace_(&workspace) {}
+        : workspace_(&workspace), serial_(next_serial()) {}
+
+    // Different for every panel made in this process (one per opened
+    // project), so work started for one project is not applied to another
+    // that happens to reuse its address.
+    std::uint64_t serial() const noexcept { return serial_; }
 
     CloneModeWorkspace& workspace() noexcept { return *workspace_; }
     bool can_undo() const noexcept

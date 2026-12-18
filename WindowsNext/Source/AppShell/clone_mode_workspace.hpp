@@ -191,6 +191,29 @@ public:
         return retire_snapshot();
     }
 
+    // ---- Replacing the whole list (Find scenes) --------------------------
+    // The editor has no undoable whole-list step, so this clears Undo/Redo
+    // (the old history describes another list), writes the recovery
+    // snapshot at once so a crash keeps the new list, and marks the project
+    // unsaved. Refused while a recovery offer is unanswered.
+    bool replace_scenes(mtb::media::VideoSceneList next)
+    {
+        if (offer_pending_) return false;
+        const auto keep = editor_.selected_scene_id();
+        *scenes_ = std::move(next);
+        editor_.clear_history();
+        clear_preview();
+        // A scene that survived stays selected. Otherwise the editor keeps a
+        // stale id until something else is chosen; selected_scene_id() and
+        // the snapshot report none.
+        if (keep != 0U && editor_.select(keep)) preview_.select(keep);
+        needs_project_save_ = true;
+        debounce_.saved();
+        // Best effort: the list is also in memory, and Save writes it.
+        if (recovery_.ready()) recovery_.save(*scenes_, capture());
+        return true;
+    }
+
     // ---- Editing --------------------------------------------------------
     bool select(std::uint64_t scene_id) noexcept
     {

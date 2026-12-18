@@ -53,6 +53,12 @@ checks), an MP4 with sound, and a WAV file over 128 MB.
   about the unsaved scenes. Answer Yes once (the change is back; Save), and
   No another time (the project's scenes stay; the question does not come
   back on the next open).
+- [ ] **Find scenes** in the Video scenes window: import an MP4 with clear
+  cuts, pick it in the Video box, Find scenes. The cuts should match the
+  video (within a quarter second) and other videos' scenes stay. Start it
+  on a long video and press Cancel (nothing changes), then start again and
+  close the window mid-read (it closes at once). After an edit, Find asks
+  before clearing Undo.
 
 ## 2. Platformer play window (about 10 minutes)
 

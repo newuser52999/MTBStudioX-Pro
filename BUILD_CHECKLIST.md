@@ -1437,8 +1437,40 @@ full suite still need verification after GitHub Actions billing is restored.
     undoes in one step, duplicates, undoes the copy, closes.
   - [ ] Windows PC: the Video scenes line in `HARDWARE_CHECKS.md` section 1
     (edit, kill the app, reopen, accept and discard).
-  - Next: Find scenes in this window (Media Foundation reader on a worker
-    thread, as the Qt panel does) and a preview of the selected scene.
+  - [x] Find scenes in this window (Claude, 2026-12-18, second run). A Video
+    box (the project's imported MP4s) and **Find scenes** above the list; the
+    button reads **Cancel** while the video is read. New portable
+    `AppShell/clone_scene_find_job.hpp`: the work runs on its own thread with
+    a copy of the list (Media Foundation reader from `main.cpp`, same as the
+    Qt panel), a 100 ms window timer commits it on the UI thread, only that
+    video's scenes are replaced against the list as it is now (edits made
+    while reading survive), a result for a project opened meanwhile is
+    dropped (`CloneScenePanel::serial()`), Cancel or closing the window stops
+    the reader at its next frame, and a refused recovery offer blocks it.
+    New `CloneModeWorkspace::replace_scenes` writes the recovery snapshot at
+    once and marks the project unsaved.
+  - Limitation: Codex's `VideoSceneTimelineEditor` has no undoable
+    whole-list step, so Find clears Undo/Redo here (the window asks first
+    when there is something to undo). **Codex request:** add
+    `bool replace_scenes(VideoSceneList)` to the editor that calls
+    `remember()` and bumps the revision; the panel can then make Find one
+    Undo step and drop the confirmation.
+  - New `clone_scene_find_job_test` (CMake foreach list, links Threads, and
+    smoke list): commit and snapshot, edits during the read, cancel, failed
+    read / zero length / throwing work, a stale project, an open recovery
+    offer, an hour-long job closed promptly and destroyed while running.
+    Passed with g++ C++17 and C++20 ASan/UBSan `-UNDEBUG`, TSan (3 runs),
+    C++20 `-Werror`, MinGW g++ 13 build, and Linux CMake/ctest with
+    clone_scene_panel and clone_mode_workspace. `main.cpp` passed a MinGW
+    g++ 13 C++20 `-fsyntax-only` check with no new warnings.
+  - Window self-test (CheckTimelineVideo step, runs in CI): opens Video
+    scenes, finds scenes in the imported fixture MP4 through the real button
+    and worker thread, checks they arrive, then restores the list and
+    retires the snapshot.
+  - [ ] Windows PC: Video scenes, choose an imported MP4 with clear cuts,
+    Find scenes; compare the cuts with the video; try Cancel on a long video
+    and closing the window mid-read.
+  - Next: a preview of the selected scene in this window.
 
 ## Blueprint Studio — approved direction and development tasks
 

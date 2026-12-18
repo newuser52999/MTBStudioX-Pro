@@ -2226,6 +2226,41 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   namespace scenes=mtb::app::clone_mode_window;
   scenes::panel=[]{return clone_panel.get();};
   scenes::on_change=[w]{if(status_label)SetWindowTextW(status_label,L"Video scenes changed. Save the project to keep them in the project file.");};
+  // Find scenes: the project's imported MP4s, read with Media Foundation on
+  // the job's worker thread (as the Qt editor's Clone Mode panel does).
+  scenes::videos=[]{
+   std::vector<std::pair<std::uint64_t,std::wstring>> out;
+   if(active_project_file.empty())return out;
+   for(const auto& record:hybrid_project_session.assets().records())
+    if(!mtb::app::timeline_mp4_path(record,active_project_file).empty())
+     out.emplace_back(record.id,mtb::text::utf8_to_wide(record.logical_name.empty()?record.relative_source:record.logical_name));
+   return out;
+  };
+  scenes::find_work=[](std::uint64_t asset)->mtb::app::CloneSceneFindJob::Work{
+   const auto* record=hybrid_project_session.assets().find(asset);
+   if(!record||active_project_file.empty())return {};
+   auto file=mtb::app::timeline_mp4_path(*record,active_project_file);
+   if(file.empty())return {};
+   return [file,asset](mtb::media::VideoSceneList& list,const std::atomic<bool>& cancel){
+    mtb::editor::clone_scenes::FindResult r;
+    if(!mtb::media::media_foundation_available()){r.problem="Windows Media Foundation is not installed (Media Feature Pack).";return r;}
+    if(FAILED(CoInitializeEx(nullptr,COINIT_MULTITHREADED))){r.problem="Windows media could not start.";return r;}
+    if(SUCCEEDED(MFStartup(MF_VERSION))){
+     {
+      mtb::media::WindowsVideoReader reader;
+      if(!reader.open(file))r.problem="The video could not be opened. Use an H.264 MP4.";
+      else{
+       auto read=[&reader](std::uint64_t t,mtb::RgbaImage& frame){return reader.frame_at(t,frame);};
+       r=mtb::editor::clone_scenes::find_scenes(list,asset,reader.metadata().duration_ms,mtb::app::cancellable_reader(read,cancel));
+      }
+     }
+     MFShutdown();
+    }else r.problem="Windows media could not start.";
+    CoUninitialize();
+    return r;
+   };
+  };
+  scenes::ask_before_find=!window_self_test_active;
   if(!scenes::open(GetModuleHandleW(nullptr),w))
    MessageBoxW(w,L"The Video scenes window could not be opened.",L"Video scenes",MB_OK|MB_ICONWARNING);
   return 0;
@@ -2983,6 +3018,35 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     SetDlgItemInt(w,253,600,FALSE);SendMessageW(w,WM_COMMAND,MAKEWPARAM(254,BN_CLICKED),0);   // seek
     ok=ok&&hybrid_project_session.media_playback().position_ms()==600&&
        control_text(w,256).find(self_test_dialogue_text)!=std::wstring::npos;
+    // Video scenes window: Find scenes on the imported fixture (Media
+    // Foundation on the job's worker thread), then put the list back.
+    {
+     namespace scenes=mtb::app::clone_mode_window;
+     auto& list=hybrid_project_session.video_scenes();
+     const auto before=list;
+     SendMessageW(w,WM_COMMAND,MAKEWPARAM(316,BN_CLICKED),0);
+     bool fine=scenes::window_handle!=nullptr;
+     if(fine){
+      HWND sw=scenes::window_handle;
+      scenes::refresh();
+      const auto asset=scenes::selected_video();
+      fine=asset!=0;
+      if(fine){
+       SendMessageW(sw,WM_COMMAND,MAKEWPARAM(scenes::Find,BN_CLICKED),0);
+       fine=scenes::find_job.busy()&&scenes::find_job.wait_for(std::chrono::seconds(30));
+       SendMessageW(sw,WM_TIMER,scenes::find_timer,0);                 // commit
+       std::size_t found=0;
+       for(const auto& scene:list.scenes())found+=scene.source_video_asset_id==asset?1U:0U;
+       fine=fine&&found>0&&!scenes::find_job.busy()&&scenes::status.find(L"found in")!=std::wstring::npos;
+      }
+      window_self_test_runner.note("find scenes: "+mtb::text::wide_to_utf8(scenes::status));
+      scenes::close();
+     }
+     list=before;
+     reset_clone_mode(w,false);
+     if(clone_workspace)clone_workspace->retire_snapshot();  // Find wrote one
+     ok=ok&&fine;
+    }
     break;}
    // Timeline edit buttons: seek to 500 ms, Split, select the new second
    // half and Remove it; the first half must still preview video when paused.

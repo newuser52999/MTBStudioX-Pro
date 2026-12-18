@@ -1,15 +1,20 @@
 #pragma once
 // The native window's Video scenes panel (Clone Mode): a tool window listing
 // the open project's video scenes, with fields to rename, trim and move the
-// selected one, Duplicate, Delete, Undo and Redo. What each button does lives
-// in clone_scene_panel.hpp (tested without a window); this file only copies
-// text in and out of controls. The main window owns the workspace and panel,
+// selected one, Duplicate, Delete, Undo and Redo, and Find scenes for an
+// imported video (read on a worker thread; clone_scene_find_job.hpp). What
+// each button does lives in clone_scene_panel.hpp and clone_scene_find_job.hpp
+// (tested without a window); this file only copies text in and out of
+// controls. The main window owns the workspace and panel,
 // one per open project, and hands them over through `panel`.
 #include <windows.h>
 #include "clone_scene_panel.hpp"
+#include "clone_scene_find_job.hpp"
 #include <chrono>
 #include <functional>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace mtb::app::clone_mode_window {
 
@@ -18,11 +23,20 @@ namespace mtb::app::clone_mode_window {
 inline std::function<CloneScenePanel*()> panel;
 // Called after every change, so the main window can mark the project unsaved.
 inline std::function<void()> on_change;
+// The open project's imported videos (asset id, name) for Find scenes.
+inline std::function<std::vector<std::pair<std::uint64_t,std::wstring>>()> videos;
+// The work that reads one video on the worker thread, or empty when its file
+// cannot be found.
+inline std::function<CloneSceneFindJob::Work(std::uint64_t)> find_work;
+// Ask before Find scenes clears Undo (off during the window self-test).
+inline bool ask_before_find=true;
+inline CloneSceneFindJob find_job;
+constexpr UINT_PTR find_timer=1;
 
 inline HWND window_handle=nullptr;
 inline std::wstring status;
 
-enum Control : int { List=1,Name=2,From=3,To=4,Place=5,Apply=10,Duplicate=11,Delete=12,Undo=13,Redo=14,Status=20 };
+enum Control : int { List=1,Name=2,From=3,To=4,Place=5,Video=6,Apply=10,Duplicate=11,Delete=12,Undo=13,Redo=14,Find=15,Status=20 };
 
 inline std::wstring wide(const std::string& text){
  if(text.empty())return {};
@@ -63,8 +77,32 @@ inline void fill_fields(std::uint64_t id){
  const auto f=p?p->fields(id):CloneSceneFields{};
  set_field(Name,f.name);set_field(From,f.from);set_field(To,f.to);set_field(Place,f.place);
 }
+inline std::uint64_t selected_video(){
+ HWND box=GetDlgItem(window_handle,Video);
+ const auto index=SendMessageW(box,CB_GETCURSEL,0,0);
+ if(index==CB_ERR)return 0;
+ return static_cast<std::uint64_t>(SendMessageW(box,CB_GETITEMDATA,static_cast<WPARAM>(index),0));
+}
+inline void fill_videos(){
+ HWND box=GetDlgItem(window_handle,Video);
+ const auto keep=selected_video();
+ SendMessageW(box,CB_RESETCONTENT,0,0);
+ auto* p=panel?panel():nullptr;
+ if(p&&videos)for(const auto& [id,name]:videos()){
+  const auto index=SendMessageW(box,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(name.c_str()));
+  if(index==CB_ERR||index==CB_ERRSPACE)continue;
+  SendMessageW(box,CB_SETITEMDATA,static_cast<WPARAM>(index),static_cast<LPARAM>(id));
+  if(id==keep)SendMessageW(box,CB_SETCURSEL,static_cast<WPARAM>(index),0);
+ }
+ if(SendMessageW(box,CB_GETCURSEL,0,0)==CB_ERR&&SendMessageW(box,CB_GETCOUNT,0,0)>0)
+  SendMessageW(box,CB_SETCURSEL,0,0);
+}
 inline void update_buttons(){
  auto* p=panel?panel():nullptr;
+ const bool busy=find_job.busy();
+ SetWindowTextW(GetDlgItem(window_handle,Find),busy?L"Cancel":L"Find scenes");
+ EnableWindow(GetDlgItem(window_handle,Find),busy||(p&&selected_video()!=0));
+ EnableWindow(GetDlgItem(window_handle,Video),!busy);
  const bool scene=p&&selected_id()!=0;
  EnableWindow(GetDlgItem(window_handle,Apply),scene);
  EnableWindow(GetDlgItem(window_handle,Duplicate),scene);
@@ -91,11 +129,42 @@ inline void refresh(){
  SendMessageW(list,WM_SETREDRAW,TRUE,0);
  InvalidateRect(list,nullptr,TRUE);
  fill_fields(selected_id());
+ if(!find_job.busy())fill_videos();
  SetWindowTextW(window_handle,p?L"Video scenes":L"Video scenes (no project open)");
  update_buttons();
 }
 
 inline void changed(){refresh();if(on_change)on_change();}
+
+// Find scenes (or Cancel while a video is being read).
+inline void find(){
+ if(find_job.busy()){find_job.cancel();show_status(L"Cancelling...");return;}
+ auto* p=panel?panel():nullptr;
+ const auto asset=selected_video();
+ if(!p||asset==0){show_status(L"Choose an imported video (Import MP4 on the Timeline band).");return;}
+ auto work=find_work?find_work(asset):CloneSceneFindJob::Work{};
+ if(!work){show_status(L"The video file is missing from the project folder.");return;}
+ if(ask_before_find&&p->can_undo()&&
+    MessageBoxW(window_handle,L"Find scenes replaces this video's scenes, and Undo cannot take that back. Continue?",
+                L"Video scenes",MB_OKCANCEL|MB_ICONQUESTION)!=IDOK)return;
+ if(!find_job.start(p->workspace().editor().scenes(),asset,p->serial(),std::move(work))){
+  show_status(L"Finding scenes could not start.");return;
+ }
+ SetTimer(window_handle,find_timer,100,nullptr);
+ show_status(L"Looking for scene cuts... (Cancel stops)");
+ update_buttons();
+}
+// Timer: commit the finished job on this (the UI) thread.
+inline void poll_find(){
+ auto done=find_job.poll();
+ if(!done)return;
+ KillTimer(window_handle,find_timer);
+ auto* p=panel?panel():nullptr;
+ const auto report=p?commit_found_scenes(*p,*done):CloneSceneFindReport{false,"No project is open. Nothing changed."};
+ if(report.changed)changed();
+ else update_buttons();
+ show_status(wide(report.message));
+}
 
 inline void command(int id){
  auto* p=panel?panel():nullptr;
@@ -134,7 +203,10 @@ inline LRESULT procedure_impl(HWND window,UINT message,WPARAM a,LPARAM b){
                            x,y,w,h,window,reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),nullptr,nullptr);
     if(c)SendMessageW(c,WM_SETFONT,font,TRUE);
    };
-   make(L"LISTBOX",L"",WS_TABSTOP|WS_VSCROLL|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT,10,10,620,190,List);
+   make(L"STATIC",L"Video",0,10,14,40,20,0);
+   make(L"COMBOBOX",L"",WS_TABSTOP|WS_VSCROLL|CBS_DROPDOWNLIST,55,10,445,200,Video);
+   make(L"BUTTON",L"Find scenes",WS_TABSTOP,510,9,120,26,Find);
+   make(L"LISTBOX",L"",WS_TABSTOP|WS_VSCROLL|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT,10,44,620,156,List);
    make(L"STATIC",L"Name",0,10,212,60,20,0);
    make(L"EDIT",L"",WS_TABSTOP|ES_AUTOHSCROLL,70,208,250,22,Name);
    make(L"STATIC",L"Timeline at",0,335,212,80,20,0);
@@ -161,15 +233,24 @@ inline LRESULT procedure_impl(HWND window,UINT message,WPARAM a,LPARAM b){
     fill_fields(scene);update_buttons();show_status(L"");
     return 0;
    }
+   if(id==Video&&HIWORD(a)==CBN_SELCHANGE){update_buttons();return 0;}
+   if(id==Find&&HIWORD(a)==BN_CLICKED){find();return 0;}
    if(id==IDOK){command(Apply);return 0;}  // Enter in a field
    if(HIWORD(a)==BN_CLICKED&&id>=Apply&&id<=Redo){command(id);return 0;}
    return 0;
   }
+  case WM_TIMER:
+   if(a==find_timer)poll_find();
+   return 0;
   case WM_ACTIVATE:
    if(LOWORD(a)!=WA_INACTIVE)refresh();  // the project may have changed meanwhile
    return 0;
   case WM_CLOSE:DestroyWindow(window);return 0;
-  case WM_DESTROY:window_handle=nullptr;return 0;
+  case WM_DESTROY:
+   // Closing drops a read in progress (the reader stops at its next frame).
+   KillTimer(window,find_timer);
+   find_job.cancel_and_wait();
+   window_handle=nullptr;return 0;
  }
  return DefWindowProcW(window,message,a,b);
 }

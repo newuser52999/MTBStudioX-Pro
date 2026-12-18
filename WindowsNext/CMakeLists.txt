@@ -836,6 +836,7 @@ if(BUILD_TESTING)
    character_voice_assignment
    clone_mode_workspace
    clone_scene_panel
+   clone_scene_find_job
    clone_scene_model
    crash_prune
    crash_report
@@ -960,6 +961,10 @@ if(BUILD_TESTING)
    add_executable(${test_name}_test Tests/${test_name}_test.cpp)
   endif()
   target_compile_features(${test_name}_test PRIVATE cxx_std_20)
+  if(test_name STREQUAL "clone_scene_find_job")
+   find_package(Threads REQUIRED)
+   target_link_libraries(${test_name}_test PRIVATE Threads::Threads)
+  endif()
   add_test(NAME ${test_name}_test COMMAND ${test_name}_test)
   mtb_keep_asserts(${test_name}_test)
  endforeach()
