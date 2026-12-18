@@ -38,6 +38,7 @@ fast build 50178232537.
 | `d2c9f8a` | `benchmarks/run_benchmarks.sh`: rebuilds the three before/after baselines from Git (`ac29402`, as the performance notes specify) and runs all three benchmarks; the audit now counts those headers as generated |
 | `5e3f0bd` | Voice pipeline moved to `mtb::audio::voice_pipeline`; new `voice_speech_api_coexistence_test` |
 | `c6ec013` | FFmpeg provider: temp-file leak fixed, launch code shared; new `clone_ffmpeg_process_test` with a stand-in FFmpeg |
+| `60c5c11` | `PhysicsProvider` enum moved to `stage_physics_provider.hpp`; the engine registry no longer includes the physics bridge. Files recompiled per edit: `stage_physics_bridge.hpp` 109 → 57, `stage_objects.hpp` 116 → 66, `scene2d.hpp` 138 → 96. Clean-build CPU 449.6 → 443.7 s (noise level) |
 | `1bc48be` | Isolation test fix: smoke run 50185112631 marked it "Not Run" because CTest treats `$<TARGET_FILE:>` as a build dependency; it now passes plain paths and reports Skipped in tests-only builds |
 
 ## 3. The system
@@ -83,6 +84,7 @@ deletes a file.
 
 | Run | Workflow | Commit | Result |
 |---|---|---|---|
+| 50209351046 / 50209353113 | Full regression / smoke | `60c5c11` | success, 350/350 and 256/256; Qt editor, Blueprint, fast build also success |
 | 50197104006 | Full regression | `c6ec013` | success, **350/350**, including `clone_ffmpeg_process_test` (real Windows launch path) and `voice_speech_api_coexistence_test` |
 | 50197093502 | Smoke | `c6ec013` | success, 256/256 |
 | 50197107570 / 50197111022 / 50197114312 | Qt editor + installer / Blueprint C++20 / fast build | `c6ec013` | success |
@@ -122,7 +124,7 @@ Full report: `docs/source_quality_report_20261218/` (`report.md`, `report.json`)
 | `clone_ffmpeg_video_provider.hpp`: ~35 lines of launch code repeated | **Repaired** (`c6ec013`), and a **bug found** while testing it: the job folder was removed while the output file was still open, so on Windows every successful conversion left its re-encoded video in `%TEMP%\MTBStudioX_FFmpeg`. Shared `JobFolder` / `run()` / `read_file()` close every stream before removal. New `clone_ffmpeg_process_test` runs the real launch path against a stand-in FFmpeg (success, failures, oversize, bad JPEG, budget, timeout kill, no leftovers): fails on the old code, passes on the new |
 | 4 headers nothing includes: `clone_project_analyzer.hpp`, `dx12_runtime.hpp`, `libvlc_playback_provider.hpp`, `windows_video_frame_extraction.hpp` | **Kept** (no automatic deletion). Owner to decide |
 | 104 possibly unused functions | Advisory list only |
-| `main.cpp` parses 943 KiB of project headers from 230 files; `audio_mixer.hpp` change rebuilds 130 files | Measured; no change (splitting `main.cpp` is a larger refactor) |
+| `main.cpp` parses 943 KiB of project headers from 230 files; headers with wide rebuild impact | Engine registry decoupled from the physics bridge (`60c5c11`). Other wide headers are genuinely used by their includers (checked: catalog → importer path check; waveform → mixer is one small struct, not worth a split). Splitting `main.cpp` is a larger refactor, not done |
 | Physics test scaffolding repeated in three tests | Test code, kept |
 
 ## 7. Remaining blockers
