@@ -918,6 +918,7 @@ if(BUILD_TESTING)
    stage_package
    stage_physics_basic
    stage_play
+   stage_play_editor_soak
    stage_play_hazard
    stage_play_heal
    stage_play_lift

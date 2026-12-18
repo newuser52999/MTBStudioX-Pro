@@ -1706,6 +1706,35 @@ full suite still need verification after GitHub Actions billing is restored.
   - Windows PC: in the platformer test level, throw a pickup past a near
     crate toward a far one and confirm the near crate takes the hit.
 
+### Platformer play on editor stages, soak (Claude, 2026-12-18)
+- [x] Verification for "Gameplay work after 7cf3c28" above, on the project
+  stage path rather than the built-in level. New
+  `Tests/stage_play_editor_soak_test.cpp` (CMake foreach list and smoke list)
+  plays 400 random stages that pass the Play button's own `check_stage`
+  (ground, one-way platforms, lifts both ways, timed and constant hazards,
+  locked doors with their keys, breakables, one to three start points) for
+  3,000 frames each with random move, jump, attack, shield and heal and uneven
+  frame times. Every update must succeed (a failure restarts the stage in the
+  window), the player stays finite, and while the screen is not dark the
+  player is never inside ground, a closed door or an unbroken breakable. It
+  also checks two lift cases: a rider carried sideways under a low wall is
+  stopped by it and drops off, and a rider lifted towards a ceiling is not
+  pushed through it. The run reports how many stages rode a lift (192), died
+  (311), broke a breakable (165) and opened a door (154), and fails if any of
+  these paths goes unexercised.
+  - Result: no new fault found; no source change. Probing outside the editor's
+    rules did show a start point placed inside a wall leaves the player inside
+    it, but `check_stage` already refuses that before Play (see "Start points
+    inside doors and breakables"), so play mode was left as it is.
+  - Tests run on Linux: the new test with g++ C++17 ASan/UBSan `-UNDEBUG`
+    (7.8 s), a C++20 `-Wall -Wextra -Wpedantic -Werror` syntax check (with
+    `-Wno-misleading-indentation`), a Linux CMake Release build and CTest of
+    it with `stage_play_start`, `stage_play_lift` and
+    `stage_start_point_blocked`; `stage_play`, `_lift`, `_respawn`, `_start`,
+    `_hazard`, `stage_start_point_blocked` and `stage_object_editor` with
+    ASan/UBSan: all pass.
+  - Windows PC: nothing new to check by hand; the smoke CI runs the test.
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave
