@@ -1272,7 +1272,9 @@ full suite still need verification after GitHub Actions billing is restored.
         up to four player heights above ground). It now drags 300. The
         second (1f98545) then failed the left drag: on CI's smaller view one
         pixel is more than a stage unit, so 16 units became 17. The step now
-        checks the exact whole units the view rounds the sent pixels to.
+        checks the exact whole units the view rounds the sent pixels to,
+        and the ground's height as the step's earlier Snap left it (304,
+        not 300). The step logs the view's size, scale and what moved.
       - [ ] Windows PC: the Stage view line in `HARDWARE_CHECKS.md` section 5.
 
 ### Lifts going up in play mode (Claude, 2026-12-17)
