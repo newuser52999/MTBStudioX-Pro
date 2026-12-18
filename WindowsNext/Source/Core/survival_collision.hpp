@@ -12,24 +12,42 @@ inline bool advance_with_collision(const ControlPolicy& policy,const CameraPolic
  if(!mtb::scene2d::Bounds{pose.x,pose.y,width,height}.valid())return false;
  auto next=pose;if(!advance_character(policy,camera,input,seconds,next))return false;
  if(!mtb::scene2d::Bounds{next.x,next.y,width,height}.valid())return false;
- // Sweep each axis independently, preserving wall sliding.
+ // Sweep each axis independently, preserving wall sliding. The sweep returns
+ // the new position, not a distance: a stop against a face is placed so the
+ // body ends exactly at the face (pos+extent<=face), never an ulp inside it.
+ // Before, pose.x+(face-pose.x-width) could round past the face; the next
+ // frame then saw an overlap and refused every move on both axes, leaving the
+ // player frozen against the wall for good.
+ // Contacts within contact_slack count as touching, so a body that already
+ // grazes a face (old saves, another provider) can still slide along it. A
+ // body truly inside a solid may move away from the solid's middle, never
+ // deeper, so it can walk out instead of being stuck.
+ constexpr double contact_slack=1e-7;
  const auto sweep=[&](double x,double y,double delta,bool horizontal){
-  double allowed=delta;
+  const double pos=horizontal?x:y, extent=horizontal?width:height;
+  const double cross=horizontal?y:x,cross_extent=horizontal?height:width;
+  double target=pos+delta;
   for(const auto& b:solids){
    if(b.width<=0||b.height<=0)continue;
-   const double pos=horizontal?x:y, extent=horizontal?width:height;
-   const double cross=horizontal?y:x,cross_extent=horizontal?height:width;
    const double start=horizontal?b.x:b.y,end=start+(horizontal?b.width:b.height);
    const double cross_start=horizontal?b.y:b.x,cross_end=cross_start+(horizontal?b.height:b.width);
-   if(cross>=cross_end||cross+cross_extent<=cross_start)continue;
-   if(delta>0&&pos+extent<=start)allowed=(std::min)(allowed,start-pos-extent);
-   else if(delta<0&&pos>=end)allowed=(std::max)(allowed,end-pos);
-   else if(pos<end&&pos+extent>start)allowed=0;
+   if(cross>=cross_end-contact_slack||cross+cross_extent<=cross_start+contact_slack)continue;
+   if(pos<end-contact_slack&&pos+extent>start+contact_slack){
+    const double middle=pos+extent/2,solid_middle=start+(end-start)/2;
+    if(delta>0&&middle<=solid_middle)target=(std::min)(target,pos);
+    else if(delta<0&&middle>=solid_middle)target=(std::max)(target,pos);
+   }else if(delta>0&&pos+extent<=start+contact_slack){
+    double stop=start-extent;
+    for(int i=0;i<8&&stop+extent>start;++i)stop=std::nextafter(stop,-HUGE_VAL);
+    target=(std::min)(target,(std::max)(stop,pos));
+   }else if(delta<0&&pos>=end-contact_slack){
+    target=(std::max)(target,(std::min)(end,pos));
+   }
   }
-  return allowed;
+  return target;
  };
- next.x=pose.x+sweep(pose.x,pose.y,next.x-pose.x,true);
- next.y=pose.y+sweep(next.x,pose.y,next.y-pose.y,false);
+ next.x=sweep(pose.x,pose.y,next.x-pose.x,true);
+ next.y=sweep(next.x,pose.y,next.y-pose.y,false);
  if(!mtb::scene2d::Bounds{next.x,next.y,width,height}.valid())return false;
  pose=next;return true;
 }

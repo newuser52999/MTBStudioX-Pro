@@ -162,6 +162,7 @@ jobs:
           survival_play_edge_test
           survival_play_test
           survival_stalker_sight_test
+          survival_wall_contact_test
           system_info_test
           theme_test
           timeline_audio_test

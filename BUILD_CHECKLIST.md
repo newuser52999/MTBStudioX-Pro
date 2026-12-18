@@ -1522,6 +1522,28 @@ full suite still need verification after GitHub Actions billing is restored.
     whether the level is still tense enough; range, speed and the 6 seconds are
     single numbers in `survival_play.hpp`.
 
+### Survival Horror: stuck against a wall (Claude, 2026-12-18)
+- [x] Fixed in `Source/Core/survival_collision.hpp` (the scene-fallback solver,
+  `MotionProviders`' default and what Survival Horror uses when the physics
+  bridge fails): stopping at a wall could round the body an ulp into it, and
+  every later move on both axes was then refused, so the player stood frozen
+  against the wall for good. In a seeded run 370 of 20,000 wall stops froze.
+  A stop now lands exactly on the face; contacts within 1e-7 m count as
+  touching, so a grazing body still slides; a body truly inside a solid may
+  walk out away from its middle, never deeper.
+  - New `survival_wall_contact_test` (CMake foreach list and smoke list):
+    20,000 seeded walks into walls on all four sides (end outside, slide along,
+    back off), a grazing body, an embedded body walking out, 4,000 inside
+    corners, the `MotionProviders` fallback, and thin walls still stopping the
+    player. It fails 9 checks on the old header.
+  - Tests run on Linux: the new test with g++ C++17 ASan/UBSan `-UNDEBUG` and
+    C++20 `-Wpedantic -Wconversion -Werror`; survival_collision, survival_play,
+    survival_play_edge, survival_runtime, survival_motion_providers,
+    survival_bridge_motion and survival_stalker_sight with ASan/UBSan: all pass.
+    The new test and survival_play also through a Linux CMake build and CTest.
+  - [ ] Windows PC: nothing new to see in the normal level (it moves through
+    the physics bridge); the fix matters only after a bridge fallback.
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave
