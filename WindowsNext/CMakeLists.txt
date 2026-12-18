@@ -985,18 +985,6 @@ if(BUILD_TESTING)
  endforeach()
 endif()
 
-# Keep the Windows Release inventory complete when new test files arrive.
-if(WIN32 AND MSVC AND BUILD_TESTING AND MTB_FULL_TEST_SUITE)
- file(GLOB regression_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/*_test.cpp")
- foreach(source IN LISTS regression_sources)
-  get_filename_component(test_target "${source}" NAME_WE)
-  if(NOT TARGET ${test_target} OR NOT TEST ${test_target})
-   message(FATAL_ERROR "Missing Windows regression registration for ${source}")
-  endif()
-  mtb_keep_asserts(${test_target})
- endforeach()
-endif()
-
 # Optional Qt 6 editor (owner-approved 2026-12-14, see
 # docs/CLAUDE_QT_GUI_HANDOFF.md). A separate executable over the same Core
 # headers; OFF by default so the native runtime and all tests are unchanged.
@@ -1040,5 +1028,19 @@ if(BUILD_TESTING)
   mtb_keep_asserts(${test_name}_test)
   add_test(NAME ${test_name}_test COMMAND ${test_name}_test)
   set_tests_properties(${test_name}_test PROPERTIES TIMEOUT 30)
+ endforeach()
+endif()
+
+# Keep the Windows Release inventory complete when new test files arrive.
+# Runs last, after every block above has registered its tests (the Blueprint
+# suites are registered below the old position of this check).
+if(WIN32 AND MSVC AND BUILD_TESTING AND MTB_FULL_TEST_SUITE)
+ file(GLOB regression_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/*_test.cpp")
+ foreach(source IN LISTS regression_sources)
+  get_filename_component(test_target "${source}" NAME_WE)
+  if(NOT TARGET ${test_target} OR NOT TEST ${test_target})
+   message(FATAL_ERROR "Missing Windows regression registration for ${source}")
+  endif()
+  mtb_keep_asserts(${test_target})
  endforeach()
 endif()
