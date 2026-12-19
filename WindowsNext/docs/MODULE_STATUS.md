@@ -6,7 +6,7 @@ own test in the full Windows suite. **Do not delete one without checking this
 table and asking its owner.** Claude keeps this list on
 `claude-physics-development`; update the row when you wire a module.
 
-Last checked: 2026-12-14 (Claude, from `cbabba6`).
+Last checked: 2026-12-19 (Claude, graphics rows from `f11f0ce`; others from `cbabba6`).
 
 | Module (`Source/...`) | Status | What wiring needs |
 | --- | --- | --- |
@@ -24,5 +24,7 @@ Last checked: 2026-12-14 (Claude, from `cbabba6`).
 | `Core/lsr_render_features.hpp`, `Core/lsr_path_reference.hpp` | Awaiting a feature | MTB LSR capability contract and a CPU path-tracing reference. No LSR render mode is exposed in the UI yet. |
 | `Core/libvlc_playback_provider.hpp` | Optional, not built in | libVLC playback provider for `media_playback_router.hpp`. It needs libVLC, which the build doesn't bundle. No test. |
 | `Core/windows_video_preview.hpp`, `Core/windows_timeline_video_sink.hpp` | Alternative path, Codex | Asynchronous video worker. The app uses the synchronous `WindowsTimelineMediaSource`, and the checklist says not to run both for one video. Switch only if long seeks freeze the window on real hardware. |
-| `Core/mtb_fsr_provider.hpp/.cpp` (MTB LSR Pro), `Core/mtb_quality_governor.hpp`, `Core/mtb_hardware_quality.hpp`, `Core/mtb_raytracing_capabilities.hpp`, `Core/mtb_uma_memory_manager.hpp` | Awaiting wiring (checked 2026-12-19, `claude-integration/graphics-reconcile-20261219`) | Built in `mtb_accelerators` and tested on their own; `main.cpp` does not call them. The app's upscaler is `dx12_upscale_provider` → `upscale_runtime` → `upscale_selection`. LSR Pro's only execution path is the CPU hook; no FidelityFX SDK is in the repo, so there is no real FSR dispatch yet. Wire with one governor update per frame; reuse these, no second governor or memory ledger. |
+| `Core/mtb_fsr_provider.hpp/.cpp` (MTB LSR Pro), `Core/mtb_quality_governor.hpp`, `Core/mtb_hardware_quality.hpp`, `Core/mtb_raytracing_capabilities.hpp` | **Wired** (policy and reporting) in `f11f0ce`, `claude-integration/graphics-reconcile-20261219` | Through `Core/mtb_graphics_quality_session.hpp`: one governor update per presented preview frame, adapter facts from `Core/dx12_adapter_facts.hpp`, LSR Pro via `CpuRgba8Bridge`, status line in the performance panel. Still to do: apply the plan's render size to a scaled render path; FidelityFX SDK binding (no SDK in the repo, so the active upscaler is the LSR CPU path and FSR is never reported). |
+| `Core/mtb_uma_memory_manager.hpp` | Awaiting wiring | Built in `mtb_accelerators` and tested on its own. Wire with the fence-safe resource retirement work; reuse it, no second ledger. |
+| `Core/clone_permission_guard.hpp`, `Core/clone_project_analyzer.hpp`, `Core/clone_licence_notices.hpp` | **Repaired and tested** (`ebdd270`) | `clone_project_analyzer_test` (72 checks). Not yet called by the app's Clone window. |
 | `Core/clone_working_file_store.hpp` | **Repaired** (2026-12-19) | Link-safe, exclusive, no-replace staging; see BUILD_CHECKLIST "Integration pass — 19 Dec 2026". Verified on Linux (ASan/UBSan/TSan) and Windows CI (full regression 50481784336, NTFS junction case in smoke 50481013926). |

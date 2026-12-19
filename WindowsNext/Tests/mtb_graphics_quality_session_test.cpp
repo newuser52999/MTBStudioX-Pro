@@ -199,10 +199,10 @@ int main() {
         s.start(no_dxr, {1280, 720});
         check(s.plan().config.raytracing.tier == RtTier::Disabled &&
                   s.status_text().find(L"no DXR") != std::wstring::npos, 49, "no DXR: RT off, said so");
-        AdapterFacts small = uma_apu();
-        small.local_budget_bytes = 1024 * MiB;
-        small.shared_system_bytes = 4096 * MiB;
-        s.start(small, {1280, 720});
+        AdapterFacts low_budget = uma_apu();
+        low_budget.local_budget_bytes = 1024 * MiB;
+        low_budget.shared_system_bytes = 4096 * MiB;
+        s.start(low_budget, {1280, 720});
         check(s.plan().config.preset == QualityPreset::Low &&
                   s.status_text().find(L"(Low preset)") != std::wstring::npos, 50, "Low preset named as the reason");
         check(s.status_text().find(L"Adapter: AMD Radeon(TM) 890M Graphics") == 0, 51, "status names the adapter");
