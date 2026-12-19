@@ -1795,6 +1795,46 @@ full suite still need verification after GitHub Actions billing is restored.
     all pass; the new test also builds with C++20 `-Wall -Wextra -Werror`.
   - Windows PC: nothing new to check by hand; the smoke CI runs the test.
 
+### Riding lifts at fractional positions (Claude, 2026-12-19)
+- [x] Physics/stage gap follow-up to the one-way platform fuzz: lifts. New
+  `Tests/stage_lift_ride_fuzz_test.cpp` (CMake foreach list and
+  windows-smoke list) plays 1,200 lifts in `StagePlay` with fractional
+  positions, sizes and speeds (2 to 1,500 units a second), up, down, sideways
+  and slanted, there and back or one way, the player standing still on each
+  (even half over its edge): every frame they must be grounded, carried by
+  it, feet flush with its top and the same distance from its edge; a one-way
+  lift that has stopped keeps them. Then 300 lifts with no floor: walk off,
+  fall out of the stage, and the player put back on the lift rides it again
+  from the next frame. It found two bugs in `Source/Core/stage_play.hpp`:
+  - A start point on a lift: the lift only learned of the player after the
+    first frame's collision, so it moved one frame without them. A slow lift
+    slid a little under their feet; a fast one going down or sideways left
+    them in the air (25 units at 1,500 a second). Same after every respawn.
+    New `board_lift()` attaches a player put down flush on a moving lift at
+    load and respawn.
+  - The stage's size ignored lift paths, so riding a lift below the lowest
+    ground (or below 360 in a stage with no ground under it) counted as
+    falling out of the stage: the player died, came back on the lift and
+    died again. `load` now counts each lift's whole path in the world's
+    width and height (the play camera also uses these, so it follows a rider
+    there).
+  - Mutation check: undoing either fix makes the new test fail.
+  - Tests run on Linux with g++ `-fsanitize=address,undefined -UNDEBUG`
+    (C++17): the new test and every test including `stage_play.hpp` or
+    `stage_physics_bridge.hpp` (20 others: stage_play, stage_play_lift,
+    stage_play_start, stage_play_respawn, stage_play_recovery,
+    stage_play_editor_soak, stage_play_hazard, stage_play_heal,
+    stage_play_pickup, stage_physics_bridge, stage_lift_key_drag,
+    stage_object_place, stage_object_checked_edit, stage_start_point_place,
+    stage_start_point_blocked, stage_view_drag, platformer_physics_character,
+    survival_physics_character, physics_character_cancel,
+    physics_provider_exception) pass; the new test also builds with C++20
+    `-Wall -Wextra -Werror`.
+  - [ ] Windows PC: in a project stage put the start point on a fast lift
+    that goes down past the lowest ground and on one that goes sideways;
+    press Play and stand still. The player rides both without slipping or
+    dying, and the camera follows them down.
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave

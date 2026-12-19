@@ -76,17 +76,23 @@ public:
             any=true;
             right=(std::max)(right,object.visual.bounds.x+object.visual.bounds.width);
             bottom=(std::max)(bottom,object.visual.bounds.y+object.visual.bounds.height);
+            // A lift's whole path is part of the stage: riding one below the
+            // lowest ground is not falling out of it.
+            if(moves(object)) {
+                right=(std::max)(right,(std::max)(object.start_x,object.end_x)+object.visual.bounds.width);
+                bottom=(std::max)(bottom,(std::max)(object.start_y,object.end_y)+object.visual.bounds.height);
+            }
         }
         if(!any)return false; // nothing to stand on
         world_w_=(std::max)(world_width,right);
         world_h_=(std::max)(world_height,bottom);
         CheckpointState point;
-        if(checkpoints_.active(point))return place_at(point);
+        if(checkpoints_.active(point))return place_at(point)&&board_lift();
         const auto points=checkpoints_.snapshot();
         if(!points.empty()&&checkpoints_.activate(points.front().id))
-            return place_at(points.front());
+            return place_at(points.front())&&board_lift();
         if(!find_start(point))return false;
-        return checkpoints_.add(1,point.x,point.y)&&checkpoints_.activate(1)&&place_at(point);
+        return checkpoints_.add(1,point.x,point.y)&&checkpoints_.activate(1)&&place_at(point)&&board_lift();
     }
 
     // Advances in fixed 60 Hz steps. Long pauses are capped, not replayed.
@@ -317,6 +323,24 @@ private:
         character_.motion().x=point.x;
         character_.motion().y=point.y;
         ++deaths_;
+        return board_lift();
+    }
+    // A player put down standing on a moving lift (a start point on it) rides
+    // it from the first frame. Otherwise the lift only learns of them after
+    // that frame's collision, so it moved one frame without them: a fast lift
+    // going down or sideways slid out from under them and they fell.
+    bool board_lift() {
+        if(carrier_)return true;
+        const auto body=bounds();
+        const double feet=body.y+body.height;
+        for(const auto& o:stage_.objects()) {
+            if(!o.enabled||o.carrier||!o.visual.collidable||!moves(o))continue;
+            const auto& b=o.visual.bounds;
+            const double tolerance=1e-9*(std::max)({1.0,std::abs(feet),std::abs(b.y)});
+            if(body.x>=b.x+b.width||b.x>=body.x+body.width||std::abs(feet-b.y)>tolerance)continue;
+            if(physics_.attach_character_to_platform(stage_,player_id,o.visual.id,body))carrier_=o.visual.id;
+            return true;
+        }
         return true;
     }
     // Carries whoever is standing on a moving platform, then stops carrying when
