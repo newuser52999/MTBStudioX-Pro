@@ -544,6 +544,16 @@ static HWND interval_control=nullptr;
 static unsigned frames=0;
 static auto sample_start=std::chrono::steady_clock::now();
 static double fps=0,frame_ms=0;
+// The one graphics quality governor, with the ray tracing policy and MTB LSR
+// Pro behind it (Core/mtb_graphics_quality_session.hpp). It is updated exactly
+// once per presented preview frame from graphics_quality_tick().
+#include "../Core/dx12_adapter_facts.hpp"
+static mtb::graphics::GraphicsQualitySession graphics_quality;
+static ID3D12Device* graphics_quality_device=nullptr;
+static std::uint64_t graphics_quality_frame=0;
+// Latest measurements from refresh_status(), reused for every frame until the
+// next sample (sampling the CPU monitor per frame would reset its interval).
+static double graphics_cpu_pct=-1,graphics_p99_ms=0;
 static mtb::settings::Capabilities hardware;
 static HWND status_label=nullptr;
 #include <fstream>
@@ -825,6 +835,7 @@ static void refresh_status(){
  using namespace mtb::settings;
  collect_hardware();
  if(!monitoring){
+  graphics_cpu_pct=-1;graphics_p99_ms=0;
   if(status_label)SetWindowTextW(status_label,(std::wstring(L"Performance monitoring disabled")+(hardware_line.empty()?L"":L"\n")+hardware_line).c_str());
   return;
  }
@@ -835,7 +846,7 @@ static void refresh_status(){
  switch(resolve(preferences.compute,hardware)){case Compute::CPU:text+=L"CPU";break;case Compute::GPU:text+=L"GPU detected";break;case Compute::NPU:text+=L"NPU detected";break;default:text+=L"Unavailable";break;}
  text+=frame_ok?L" | DX12 preview presented":dx12.active()?L" | DX12 device only":L" | No active graphics device";
  if(frame_ok){text+=L" | FPS: "+std::to_wstring(static_cast<int>(fps))+L" | Frame ms: "+std::to_wstring(static_cast<int>(frame_ms));}
- auto stats=history.stats();if(stats.count){text+=L" | Avg ms: "+std::to_wstring(stats.mean_ms);text+=L" | P95 ms: "+std::to_wstring(history.percentile_ms(95));text+=L" | P99 ms: "+std::to_wstring(history.percentile_ms(99));}
+ auto stats=history.stats();graphics_p99_ms=stats.count?history.percentile_ms(99):0;if(stats.count){text+=L" | Avg ms: "+std::to_wstring(stats.mean_ms);text+=L" | P95 ms: "+std::to_wstring(history.percentile_ms(95));text+=L" | P99 ms: "+std::to_wstring(history.percentile_ms(99));}
  if(frame_ok&&dx12.active()&&viewport.gpu_ms()>=0)text+=L" | GPU ms: "+std::to_wstring(viewport.gpu_ms());else text+=L" | GPU timing unavailable";
  DXGI_QUERY_VIDEO_MEMORY_INFO local{},shared{};
  if(dx12.active()&&dx12.memory(DXGI_MEMORY_SEGMENT_GROUP_LOCAL,local))text+=L"\nLocal GPU: "+std::to_wstring(local.CurrentUsage/1048576)+L"/"+std::to_wstring(local.Budget/1048576)+L" MiB";
@@ -844,11 +855,36 @@ static void refresh_status(){
  PROCESS_MEMORY_COUNTERS pm{};pm.cb=sizeof(pm);
  if(GetProcessMemoryInfo(GetCurrentProcess(),&pm,sizeof(pm)))text+=L" | App RAM: "+std::to_wstring(pm.WorkingSetSize/1048576)+L" MiB";
  const double cpu=cpu_monitor.sample();
+ graphics_cpu_pct=cpu;
  if(cpu>=0)text+=L" | App CPU: "+std::to_wstring(static_cast<int>(cpu))+L"%";else text+=L" | App CPU: unavailable";
  text+=L"\n"+(hardware_ready?hardware_line:std::wstring(L"Hardware: detecting..."));
  if(npu_status==mtb::NpuStatus::Detected)text+=L" (NPU runtime unverified)";
  if(av_drift.active())text+=L"\n"+av_drift.text();
+ if(graphics_quality.started())text+=L"\n"+graphics_quality.status_text();
  if(status_label)SetWindowTextW(status_label,text.c_str());
+}
+// One governor update per presented preview frame: frame numbers only rise,
+// and the session refuses a repeat. Starts (or restarts, after a device
+// change) with facts queried from the live device. The preview itself still
+// draws at window size; the plan's render size is reported, not yet applied.
+static void graphics_quality_tick(unsigned width,unsigned height){
+ if(!dx12.active()){if(graphics_quality.started())graphics_quality.stop();graphics_quality_device=nullptr;return;}
+ const mtb::lsr::Resolution2D output{width,height};
+ if(!output.valid())return;
+ if(!graphics_quality.started()||graphics_quality_device!=dx12.device()){
+  graphics_quality_device=nullptr;
+  if(!graphics_quality.start(mtb::graphics::query_adapter_facts(dx12.device()),output))return;
+  graphics_quality_device=dx12.device();
+ }
+ mtb::TelemetrySample sample;
+ const double gpu=monitoring?viewport.gpu_ms():-1;
+ sample.frame_time_ms=static_cast<float>((std::max)(frame_ms,gpu));
+ sample.cpu_frame_time_ms=static_cast<float>(frame_ms);
+ sample.gpu_frame_time_ms=gpu>0?static_cast<float>(gpu):0.0f;
+ sample.p99_frame_time_ms=static_cast<float>(graphics_p99_ms);
+ sample.process_cpu_pct=static_cast<float>(graphics_cpu_pct);   // negative: unknown
+ sample.system_cpu_pct=-1.0f;
+ graphics_quality.update_for_frame(++graphics_quality_frame,sample,output);
 }
 static HWND combo(HWND w,int y,const wchar_t* label,const wchar_t* const* values,int count){
  CreateWindowW(L"STATIC",label,WS_CHILD|WS_VISIBLE,20,y,170,24,w,nullptr,nullptr,nullptr);
@@ -3622,6 +3658,13 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
        hardware.npu==(system_info.npu==mtb::system::Detection::Detected)&&
        hardware_line.find(L"NPU: ")!=std::wstring::npos&&shown.find(L"Hardware: ")!=std::wstring::npos;
     window_self_test_runner.note(mtb::text::wide_to_utf8(hardware_line));
+    // The graphics quality governor: never more than one update per frame.
+    if(graphics_quality.started()){
+     ok=ok&&graphics_quality.refused_updates()==0&&graphics_quality.governor_updates()>0;
+     window_self_test_runner.note(mtb::text::wide_to_utf8(graphics_quality.status_text())+
+      " | governor updates "+std::to_string(graphics_quality.governor_updates())+
+      ", refused "+std::to_string(graphics_quality.refused_updates()));
+    }else window_self_test_runner.note("graphics quality: not started (no presented DX12 preview frame)");
     break;}
    case Step::CloseMainWindow:
     KillTimer(w,90);
@@ -4140,6 +4183,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   auto end=std::chrono::steady_clock::now();
   frame_ms=std::chrono::duration<double,std::milli>(end-start).count();
   if(!frame_ok){KillTimer(w,1);fps=0;frames=0;cpu_monitor.reset();refresh_status();return 0;}
+  graphics_quality_tick(UINT(preview_rect.right),UINT(preview_rect.bottom));
   if(!monitoring)return 0;
   history.add(frame_ms);
   ++frames;double elapsed=std::chrono::duration<double>(end-sample_start).count();

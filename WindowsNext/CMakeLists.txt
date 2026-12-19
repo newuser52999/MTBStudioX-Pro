@@ -9,6 +9,9 @@ add_executable(mtbstudiox_pro WIN32 Source/AppShell/main.cpp)
 target_compile_definitions(mtbstudiox_pro PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_link_libraries(mtbstudiox_pro PRIVATE user32 gdi32 shell32 ole32 uuid dxgi d3d12 psapi windowscodecs comdlg32 d3dcompiler dbghelp winmm sapi)
 target_sources(mtbstudiox_pro PRIVATE Source/Core/audio_optional_codec_decoder.cpp)
+# MTB LSR Pro, compiled into the app (same runtime library as main.cpp) for
+# the graphics quality session (Core/mtb_graphics_quality_session.hpp).
+target_sources(mtbstudiox_pro PRIVATE Source/Core/mtb_fsr_provider.cpp)
 set_target_properties(mtbstudiox_pro PROPERTIES OUTPUT_NAME "MTBStudioX Pro")
 # Build version stamped into the executable (Properties > Details). The
 # full-regression workflow sets it; local builds stay 0.0.0.0.
@@ -1393,6 +1396,7 @@ if(BUILD_TESTING)
  endforeach()
  foreach(test_name
    mtb_fsr_provider
+   mtb_graphics_quality_session
    mtb_lsr_cpu_bridge
    mtb_hip_compute_provider
    mtb_hip_uma_budget
@@ -1406,6 +1410,14 @@ if(BUILD_TESTING)
   add_test(NAME ${test_name}_test COMMAND ${test_name}_test "${fixture_dir}")
   mtb_keep_asserts(${test_name}_test)
  endforeach()
+ # Windows only: adapter facts from a live D3D12 device (WARP on CI runners).
+ if(WIN32)
+  add_executable(dx12_adapter_facts_test Tests/dx12_adapter_facts_test.cpp)
+  target_compile_definitions(dx12_adapter_facts_test PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+  target_link_libraries(dx12_adapter_facts_test PRIVATE mtb_accelerators d3d12 dxgi)
+  add_test(NAME dx12_adapter_facts_test COMMAND dx12_adapter_facts_test)
+  mtb_keep_asserts(dx12_adapter_facts_test)
+ endif()
  foreach(suite_name
    mtb_onnx_artifact_verifier_tests
    mtb_onnx_cpu_npu_adapter_tests
