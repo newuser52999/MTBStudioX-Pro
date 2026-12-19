@@ -107,8 +107,13 @@ int main() {
         const auto b = parse_fsr_provider_version("FSR 4.1.2 *");
         check(b.valid && b.driver_provided, 2, "driver-provided star");
         check(parse_fsr_provider_version("fsr 3.1").valid, 3, "two parts, any case");
+        // The bare form is what the SDK 2.4.0 runtime returned on Windows CI.
+        const auto c = parse_fsr_provider_version("3.1.6");
+        check(c.valid && c.major == 3 && c.minor == 1 && c.patch == 6, 9, "bare 3.1.6");
+        check(classify_fsr_provider_version("2.3.4") == ActiveUpscaleBackend::FsrEarlierAnalyticalFallback &&
+                  classify_fsr_provider_version("4.1.2 *") == ActiveUpscaleBackend::Fsr4_1_2_Ml, 9, "bare names classify");
         for (const char* bad : {"", "FSR", "FSR ", "FSR 4", "FSR 4.", "FSR x.1", "FSR 4.1.2.9", "FSR 4.1.2 extra",
-                                "FSR 4.1.2*", "4.1.2", "DLSS 4.1.2", "FSR 9999999.1", " FSR 4.1"})
+                                "FSR 4.1.2*", "4", "DLSS 4.1.2", "FSR 9999999.1", " FSR 4.1", " 4.1", "v4.1"})
             check(!parse_fsr_provider_version(bad).valid, 4, bad);
         check(classify_fsr_provider_version("FSR 4.0.3") == ActiveUpscaleBackend::Fsr4_1_2_Ml, 5, "4.x is ML");
         check(classify_fsr_provider_version("FSR 3.1.6") == ActiveUpscaleBackend::FsrEarlierAnalyticalFallback, 6, "3.x analytical");

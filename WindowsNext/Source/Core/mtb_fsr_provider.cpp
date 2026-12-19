@@ -365,8 +365,9 @@ FsrProviderVersion parse_fsr_provider_version(std::string_view name) noexcept {
         }
         return true;
     };
-    if (!starts("FSR ")) return v;
-    std::size_t i = 4;
+    // The SDK 2.4.0 runtime names its upscalers "3.1.6", "2.3.4" (seen on
+    // Windows CI); its manual writes "FSR 4.1.2 *". Both forms are read.
+    std::size_t i = starts("FSR ") ? 4 : 0;
     std::uint32_t parts[3] = {0, 0, 0};
     int count = 0;
     while (count < 3) {

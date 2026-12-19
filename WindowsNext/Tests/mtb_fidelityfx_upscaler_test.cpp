@@ -97,14 +97,18 @@ static void warp_dispatch(mtb::Dx12Device& warp, GpuUpscalerRuntime& runtime, co
     p.resources.depth_buffer = depth.Get();
     p.resources.motion_vectors = motion.Get();
     p.resources.output_color = output.Get();
+    step("record ffxDispatch(upscale)");
     const auto dispatched = runtime.dispatch(cfg, p);
     if (!dispatched) std::printf("  dispatch: %s\n", dispatched.error().message.c_str());
     check(static_cast<bool>(dispatched), "WARP: ffxDispatch(upscale) recorded");
+    step("close the command list");
     check(SUCCEEDED(list->Close()), "WARP: command list closed");
+    step("execute on the WARP queue");
     ID3D12CommandList* lists[] = {list.Get()};
     warp.queue()->ExecuteCommandLists(1, lists);
     ComPtr<ID3D12Fence> fence;
     check(SUCCEEDED(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(fence.GetAddressOf()))), "fence");
+    step("wait for the WARP queue");
     if (fence && SUCCEEDED(warp.queue()->Signal(fence.Get(), 1)) && fence->GetCompletedValue() < 1)
         fence->SetEventOnCompletion(1, nullptr);
     check(device->GetDeviceRemovedReason() == S_OK, "WARP: device not removed after the upscale");

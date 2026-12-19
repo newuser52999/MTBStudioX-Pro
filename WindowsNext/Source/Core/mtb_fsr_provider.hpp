@@ -199,9 +199,10 @@ struct ProviderTelemetry {
     std::string sdk_provider_version{};
 };
 
-// What an SDK provider version name says, e.g. "FSR 4.1.2" or "FSR 4.1.2 *"
-// (the trailing star marks a driver-provided version). Anything that does not
-// read as "FSR <major>.<minor>[.<patch>]" is not valid.
+// What an SDK provider version name says, e.g. "3.1.6" (as the SDK 2.4.0
+// runtime reports it), "FSR 4.1.2" or "FSR 4.1.2 *" (the trailing star marks
+// a driver-provided version). Anything that does not read as
+// "[FSR ]<major>.<minor>[.<patch>][ *]" is not valid.
 struct FsrProviderVersion {
     bool valid{false};
     std::uint32_t major{0};
