@@ -98,7 +98,7 @@ struct StageProviderCapabilities {
 
     [[nodiscard]] constexpr bool valid() const noexcept {
         constexpr std::uint32_t valid_mask =
-            (std::uint32_t{1} << known_layer_count) - 1U;
+            static_cast<std::uint32_t>((std::uint64_t{1} << known_layer_count) - 1U);
 
         return supported_layers != 0U &&
                (supported_layers & ~valid_mask) == 0U &&
@@ -314,7 +314,7 @@ public:
         return providers_.size();
     }
 
-    void clear() noexcept {
+    void clear() {
         std::unique_lock lock(mutex_);
         providers_.clear();
     }
