@@ -916,6 +916,7 @@ if(BUILD_TESTING)
    stage_object_editor
    stage_object_place
    stage_objects
+   stage_one_way_platform_fuzz
    stage_package
    stage_physics_basic
    stage_play

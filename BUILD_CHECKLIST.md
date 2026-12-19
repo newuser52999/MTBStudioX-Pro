@@ -1768,6 +1768,33 @@ full suite still need verification after GitHub Actions billing is restored.
     (drag without Snap), jump and land on it many times; the player never
     sinks into it or drops through.
 
+### One-way platforms at fractional positions (Claude, 2026-12-19)
+- [x] Physics/stage gap follow-up: the collision rounding fix above left the
+  one-way platform pass unchanged, so it now has its own fuzz. New
+  `Tests/stage_one_way_platform_fuzz_test.cpp` (CMake foreach list and
+  windows-smoke list) on stopped platforms at scales from 0.01 to 60,000
+  units: 4,000 falls must land flush, grounded on that platform, and stay
+  exactly there through about 100,000 resting frames under gravity; 4,000
+  upward or through-the-surface moves (jumping up through it, already below
+  the top and falling or walking, jumping off its top, rising inside the
+  landing band) must never be snapped onto it; 1,500 walks across touching
+  platforms keep the same height without catching on seams and fall off the
+  end; and landing just under a solid block never puts the body inside it.
+  No header change was needed: the current `stage_physics_bridge.hpp` passes.
+  Mutation check: dropping the "moving down or level" condition, the
+  "started above the surface" condition or the held-under-a-block check each
+  makes the test fail.
+  - Documented behaviour: like solid ground, a frame that asks for no
+    vertical move does not report `grounded`; the body is left exactly where
+    it is and the next pull of gravity finds the platform again. The
+    platformer applies gravity every frame, so this does not show in play.
+  - Tests run on Linux with g++ `-fsanitize=address,undefined -UNDEBUG`: the
+    new test, stage_collision_resolve_fuzz, stage_physics_bridge,
+    stage_ceiling_landing, platformer_physics_character, stage_play,
+    stage_play_editor_soak, survival_bridge_motion and fighting_physics_runtime
+    all pass; the new test also builds with C++20 `-Wall -Wextra -Werror`.
+  - Windows PC: nothing new to check by hand; the smoke CI runs the test.
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave
