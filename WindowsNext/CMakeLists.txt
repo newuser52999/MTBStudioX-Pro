@@ -887,9 +887,12 @@ if(BUILD_TESTING)
    engine_services
    fighting_command_repress
    fighting_hit_report
+   fighting_input_buffer_fuzz
    fighting_knockback
+   fighting_knockback_fuzz
    fighting_movement
    fighting_movement_contact
+   fighting_preview_moves
    fighting_preview_soak
    fighting_roster_assets
    fighting_stage_runtime
@@ -934,6 +937,7 @@ if(BUILD_TESTING)
    physics_provider_exception
    play_camera
    play_camera_bounds
+   play_camera_fuzz
    play_exit_gesture
    play_input_map
    processing_stats
@@ -967,6 +971,8 @@ if(BUILD_TESTING)
    stage_objects
    stage_one_way_platform_fuzz
    stage_lift_ride_fuzz
+   stage_lift_obstacle_fuzz
+   stage_editor_edit_fuzz
    stage_package
    stage_physics_basic
    stage_play
@@ -987,8 +993,10 @@ if(BUILD_TESTING)
    studio_layout
    subtitle_overlay
    survival_bridge_motion
+   survival_inventory_fuzz
    survival_play
    survival_play_edge
+   survival_play_soak
    survival_stalker_sight
    survival_wall_contact
    survival_won_input

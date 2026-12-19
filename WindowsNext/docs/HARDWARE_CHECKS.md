@@ -72,6 +72,9 @@ Open **Play test level** (or play a project stage).
 - [ ] Fall off and respawn far away on a stage slightly wider than the
   window: the view cuts rather than pans. Ride a lift at the top of a tall
   stage and look for a strip above it.
+- [ ] Fall from high up onto the lowest floor of a tall stage: your feet never
+  dip below the window. Die and respawn a short way off: you never vanish
+  past the edge of the window, even for a moment.
 - [ ] In the stage editor give a platform a path straight up at speed 200 and
   stand on it: it carries you all the way up and down without shaking. Put
   ground across its path: you stop underneath, the lift goes on, you drop off.
@@ -134,9 +137,18 @@ Play test level.
   overlap.
 - [ ] Land hits near the middle and near a wall: the fighter who is hit
   slides back briefly, stops at the wall and never passes through the other.
+- [ ] Walk both fighters well away from where the round started, then land
+  hits from each side: the one hit always slides away from the attacker, and
+  the slide looks smooth (no stutter).
 - [ ] Trio with automatic next fighter: knock out the first opponent. It
   slides away on the finishing blow like any other hit, and the status line
   then shows F2 at full health.
+- [ ] Special move: stick or d-pad down, down-towards the other fighter,
+  then towards them with A. It deals 180 (the status HP drops by 180; a jab
+  is 100). Do it from both sides, and again after walking through the other
+  fighter: "towards" follows the facing. The same motion away from the other
+  fighter, or A pressed already on down-towards, is a jab. Mashing A after
+  one motion gives one special, then jabs.
 
 ## 5. Stage editor and character builder (about 10 minutes)
 

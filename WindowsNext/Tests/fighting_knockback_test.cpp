@@ -60,6 +60,25 @@ int main(){
   assert(both[0].x>=0&&both[1].x<=600+1e-9);
  }
 
+ // The side comes from where the fighters stand now, not where the round
+ // started: fighter 2 walked right past its start and fighter 1 followed, so
+ // a hit from the left still sends fighter 2 right (it used to slide left,
+ // into the attacker, from its stale round-start spot).
+ Arena walked{{{100,0,40,100},{500,0,40,100}}};
+ assert(k.reset(walked,640));
+ walked[0].x=510;walked[1].x=560;
+ assert(k.step(walked,dt)&&walked[0].x==510&&walked[1].x==560);
+ assert(k.hit(2,walked[0].x+20)&&k.slide_speed(2)>0);
+
+ // The slide moves every frame by speed times the frame time (the bridge's
+ // 1/60 s world step used to move it on three frames in five at 100 Hz).
+ Arena smooth{{{100,0,40,100},{300,0,40,100}}};
+ assert(k.reset(smooth,640)&&k.hit(2,0));
+ for(int i=0;i<10;++i){
+  const double v=k.slide_speed(2),x=smooth[1].x;
+  assert(k.step(smooth,dt)&&std::abs(smooth[1].x-x-v*dt)<1e-9);
+ }
+
  // Bad input is refused and leaves positions alone.
  Arena keep{{{100,0,40,100},{300,0,40,100}}};
  assert(k.reset(keep,640));

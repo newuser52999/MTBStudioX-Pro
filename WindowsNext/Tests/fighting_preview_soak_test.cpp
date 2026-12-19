@@ -7,7 +7,9 @@
 #include "../Source/Core/fighting_movement.hpp"
 #include "../Source/Core/fighting_stage_runtime.hpp"
 #include "../Source/Core/fighting_dynamic_hitboxes.hpp"
+#include "../Source/Core/fighting_preview_moves.hpp"
 #include <cmath>
+#include <cstdlib>
 #include <cstdint>
 #include <limits>
 using namespace mtb::fighting;
@@ -26,6 +28,7 @@ static mtb::input::GamepadState random_pad(Rng& r){
  else if(pick==3)p.lx=(r.unit()-.5)*40; // out-of-range stick
  else p.lx=r.unit()*2-1;
  p.buttons=r.next()%3==0?0x1000u:0u;
+ if(r.next()%4==0)p.buttons|=r.next()%16; // d-pad directions, for the special
  return p;
 }
 
@@ -33,7 +36,7 @@ static mtb::input::GamepadState random_pad(Rng& r){
 static void start(FightingStageRuntime& rt,TeamSize size,bool automatic,bool lava,Pos& pos){
  rt={};rt.reset(size,1000,automatic);pos={{{100,0,40,100},{500,0,40,100}}};
  if(lava)rt.add_finisher(mtb::stage::FinisherKind::Lava,320,50,1.2,3);
- for(unsigned team=1;team<=2;++team){InputCommand c;c.steps.push_back({0x1000,0,1,0,false});rt.match().add_command(team,{1,1,c});rt.match().add_move(team,{1,20,3,8});}
+ for(unsigned team=1;team<=2;++team)if(!add_preview_moves(rt.match(),team))std::abort();
 }
 
 static unsigned team_hp(const MatchRuntime& m,unsigned team){
@@ -47,6 +50,7 @@ int main(){
   Rng r{0x9e3779b97f4a7c15ull*seed};
   FightingStageRuntime rt;Pos pos;
   const auto size=sizes[seed%3];
+  PreviewFacing facing;
   start(rt,size,seed%2==0,seed%4<2,pos);
   if(rt.match().roster().round().state()!=RoundState::Fighting)return 1;
   std::uint64_t frame=0;
@@ -66,6 +70,9 @@ int main(){
    HitboxWorld world;
    if(!build_fighter_hitboxes(pos,60,world))return 6;
    ++frame;
+   // As main.cpp: the pads are read relative to the way each fighter faces.
+   facing.update(pos);
+   const Pads rel{{facing_relative(pads[0],facing.faces_left(1)),facing_relative(pads[1],facing.faces_left(2))}};
    // 4. A tick for each team succeeds while the round is on (a bad stick
    //    reading must not stall the match); once a team falls the round may
    //    end between the two ticks.
@@ -75,7 +82,7 @@ int main(){
    for(unsigned t=1;t<=2;++t){
     if(rt.match().roster().round().state()!=RoundState::Fighting)break;
     const bool waiting=!rt.match().roster().active_health(t);
-    const bool ok=t==1?rt.match().tick(1,frame,pads[0],world,1,4,100):rt.match().tick(2,frame,pads[1],world,3,2,100);
+    const bool ok=t==1?rt.match().tick(1,frame,rel[0],world,1,4,100):rt.match().tick(2,frame,rel[1],world,3,2,100);
     if(waiting){
      if(ok||rt.match().roster().round().auto_advance())return 7;
      unsigned slot=0;while(slot<6&&!rt.match().select_next(t,slot))++slot;

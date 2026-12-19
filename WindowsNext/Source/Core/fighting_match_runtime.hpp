@@ -36,7 +36,7 @@ public:
  if(action&&moves_[i].start(action,animations_[i])){damage_[i].begin_move();if(audio_events_)audio_events_->fighting_strike();}
  if(auto h=roster_.active_health(opponent)){
  std::vector<DamageTarget> targets{{opponent_hurtbox,*h}};
- if(damage_[i].resolve(moves_[i],world,attackbox,amount,targets)){
+ if(damage_[i].resolve(moves_[i],world,attackbox,moves_[i].damage_or(amount),targets)){
  if(audio_events_)audio_events_->fighting_damage();
  const unsigned before=h->hp;
  if(!roster_.commit_health(opponent,slot,targets[0].health))return false;

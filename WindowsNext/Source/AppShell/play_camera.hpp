@@ -25,6 +25,13 @@ class FollowCamera {
   if(high-low<=span)return low-(span-(high-low))*.5; // a small stage sits in the middle
   return std::clamp(value,low,high-span);
  }
+ // The camera position nearest `cam` that shows [pos, pos+size] in a view of
+ // `span`; a player larger than the view is kept centred.
+ static double keep_in_view(double cam,double pos,double size,double span){
+  if(!(size>=0)||!(span>0))return cam;
+  if(size>span)return pos+size*.5-span*.5;
+  return std::clamp(cam,pos+size-span,pos);
+ }
 public:
  double x()const{return x_;}
  double y()const{return y_;}
@@ -63,6 +70,13 @@ public:
   lead_=lead;
   double next_x=x_+(want_x-x_)*(1-std::exp(-t.follow_x*dt));
   double next_y=y_+(want_y-y_)*(1-std::exp(-t.follow_y*dt));
+  // Easing lags behind a fast move, and near a stage edge the clamped target
+  // is approached ever more slowly, so a player falling onto the bottom floor
+  // or respawning just under the cut distance away could leave the screen
+  // for a moment. The eased camera is pushed just far enough to keep the
+  // whole player in view; this only acts at the screen's edges.
+  next_x=keep_in_view(next_x,px,pw,view.width);
+  next_y=keep_in_view(next_y,py,ph,view.height);
   // Easing toward a target inside the stage can still pass outside it when the
   // stage itself shrinks (a lift raising the top edge), so the eased position
   // is held inside the current bounds as well.

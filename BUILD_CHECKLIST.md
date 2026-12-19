@@ -568,6 +568,36 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
   - [ ] Hardware: in the stage editor, nudge, snap, duplicate and set a start
     point, then Undo and Redo each (buttons and Ctrl+Z / Ctrl+Y); snap twice
     and confirm the second snap adds no undo step.
+  - [x] Stage editor promise fuzzed (Claude, 2026-12-19): "either editor
+    leaves a playable stage playable". New `Tests/stage_editor_edit_fuzz_test.cpp`
+    (CMake foreach list and `windows-smoke.yml`) runs 250 random editor
+    actions on each of 300 stages that pass `check_stage` (drag and resize,
+    lift end, door key, Apply, Add, nudge, snap, duplicate, free place + Add,
+    dropping and adding start points, undo and redo): after every accepted
+    action the stage still passes `check_stage` and Play loads it; a refused
+    one changes nothing; ids unique and numbers finite; undo/redo give back
+    the exact recorded states. It found two holes in `checked_edit`
+    (`Source/AppShell/stage_object_editor.hpp`), both now refused:
+    Apply could turn a door's key pickup into something else, or key a door
+    to an object that is not a pickup (Play then said "has a door whose key
+    is not a pickup"; new `PlaceRefusal::KeyInUse`, "a locked door needs it
+    as its key", and `NotAPickup` for the door itself); and a hazard already
+    over a start point could be Applied into a wall or breakable there,
+    because "already covering" did not tell hurting from blocking (now two
+    separate problem bits). The test fails on the old header at either hole.
+    - Tests run on Linux: the new test with g++ C++17
+      `-fsanitize=address,undefined -UNDEBUG` (5 s) and a C++20 `-Werror`
+      syntax check; stage_object_editor, stage_object_checked_edit,
+      stage_edit_history_edge, stage_object_place, stage_lift_key_drag,
+      stage_view_drag, stage_play_editor_soak, stage_start_point_blocked,
+      stage_start_point_place and stage_play_start under ASan/UBSan;
+      `check_test_registration.py` clean. No MinGW here.
+    - Still open (owner's call): removing an object is not checked in either
+      editor, so deleting a door's key pickup or the ground under a start
+      point still leaves a stage Play refuses (it names the problem).
+    - Windows PC: in the native editor, select a pickup that is a door's key,
+      change its kind and press Apply; it should stay a pickup with "Not
+      changed: a locked door needs it as its key."
   Play window exit, by Claude: neither play window could be closed without the
   mouse. Both now close on Esc, or when the pad's Back (View) button is held
   for half a second; a quick tap does nothing. This wires the previously
@@ -1848,6 +1878,222 @@ full suite still need verification after GitHub Actions billing is restored.
     that goes down past the lowest ground and on one that goes sideways;
     press Play and stand still. The player rides both without slipping or
     dying, and the camera follows them down.
+
+### Lifts carrying the player into walls, doors and crates (Claude, 2026-12-19)
+- [x] Physics/stage gap follow-up to the lift ride fuzz: what happens when a
+  lift carries its rider into something solid it passes under itself. The
+  soak test had one such case in whole numbers. New
+  `Tests/stage_lift_obstacle_fuzz_test.cpp` (CMake foreach list and
+  windows-smoke list) plays 1,500 lifts in `StagePlay` at fractional
+  positions, sizes and speeds (5 to 1,500 units a second), sideways, on a
+  slant or straight up, into a hanging wall, a locked door or an unbroken
+  crate (or, rising, a ceiling below the end of the rise). The player stands
+  still, walks with or against the lift, jumps or presses at random, with
+  uneven frame times. Every update must succeed, the player stays finite, and
+  while the screen is not dark they are never inside the obstacle or the
+  ground and never pass from one side of a wall to the other. The run fails
+  unless most lifts are ridden and the player is often pressed against the
+  obstacle (about 45,000 frames).
+  - Result: no new fault found; no source change. Mutation check: taking the
+    previous position for collision from after the lift's carry (instead of
+    before it) or dropping the held-under-a-ceiling rule in
+    `stage_physics_bridge.hpp` each makes the test fail.
+  - Tests run on Linux: the new test with g++ C++17
+    `-fsanitize=address,undefined -UNDEBUG` (7.6 s) and a C++20
+    `-Wall -Wextra -Wpedantic -Werror` syntax check; stage_lift_ride_fuzz,
+    stage_play_editor_soak, stage_play_lift, stage_ceiling_landing,
+    stage_physics_bridge, stage_collision_resolve_fuzz and
+    platformer_physics_character under ASan/UBSan; Linux CMake Release build
+    and CTest of the new target; `check_test_registration.py` clean.
+  - Windows PC: nothing new to check by hand; the smoke CI runs the test.
+
+### Play camera keeps the player on screen (Claude, 2026-12-19)
+- [x] Physics/stage gap follow-up to the lift fuzz tests: the camera that
+  follows the player. New `Tests/play_camera_fuzz_test.cpp` (CMake foreach
+  list and windows-smoke list) runs 1,200 stages of whole and fractional
+  sizes (smaller than the view up to eight screens wide) for 900 frames
+  each, about a million frames: walking, turning, jumps and falls, lifts that
+  raise the stage's top edge, respawns near and far, standing still, uneven
+  frame times and NaN/infinite inputs; plus 200 runs of the screen shake.
+  Checks: the camera is finite and inside the current stage every frame, a
+  bad input never moves it, the whole player is on screen every frame, a
+  still player is settled on, and the shake never grows on its own, stays
+  within its amount and dies away.
+  - Found and fixed two moments where the player left the screen, in
+    `Source/AppShell/play_camera.hpp`: (1) falling onto the stage's bottom
+    floor, the eased camera approached its clamped bound ever more slowly
+    and the player's feet dropped below the screen for a few frames;
+    (2) a respawn just under the 400 px cut distance (for example 378 px)
+    was a pan with the player off screen until the camera caught up. The
+    eased position is now pushed just far enough to keep the whole player
+    in view (`keep_in_view`, before the stage clamp). It only acts at the
+    screen's edges, so ordinary easing, the dead zone, cuts and the lead
+    are unchanged. The test fails on the old header, and also if the
+    per-frame stage clamp is removed.
+  - Tests run on Linux: the new test with g++ C++17
+    `-fsanitize=address,undefined -UNDEBUG` (0.4 s) and a C++20
+    `-Wall -Wextra -Wpedantic -Werror` syntax check; play_camera,
+    play_camera_bounds and stage_edit_history_edge under ASan/UBSan; Linux
+    CMake Release build and CTest of the three camera targets;
+    `check_test_registration.py` clean.
+  - [ ] Windows PC: in the platformer, fall from high up onto the lowest
+    floor of a tall stage; the player's feet never dip below the window.
+    Die and respawn a short way off; the player never vanishes off the edge.
+
+### Survival Horror soak (Claude, 2026-12-19)
+- [x] Gameplay after 7cf3c28 follow-up: the Survival Horror level had only
+  single-case tests. New `Tests/survival_play_soak_test.cpp` (CMake foreach
+  list and windows-smoke list) plays 400 runs of `SurvivalPlay` (about
+  326,000 frames): random sticks with NaN and infinite readings, walk, use
+  and control swaps, uneven, zero, stalled and bad frame times, and drops at
+  random free spots so the key, medkit, cellar door, stalker and exit are all
+  reached. Every frame: good updates succeed and bad ones change nothing; the
+  player and stalker stay finite, in the house and out of walls and the
+  closed door; the stalker stays in the east wing while the door is shut;
+  health stays in (0, 100]; a catch counts one death and returns both to
+  their posts; the door opens only with the key (spent); items stay taken;
+  a won level freezes the player; a frame moves at most a capped 0.1 s; the
+  MTBX1 bridge is never refused. The run fails unless it reaches over 50
+  keys, 20 doors, 20 heals, 20 deaths, 10 escapes and 100 swaps.
+  - Result: no new fault found; no source change. Mutation check: dropping
+    the NaN stick guard, the won-level freeze, the closed door from the solid
+    list or the 0.1 s frame cap in `survival_play.hpp` each makes it fail.
+  - Tests run on Linux: the new test with g++ C++17
+    `-fsanitize=address,undefined -UNDEBUG` (5.6 s) and a C++20
+    `-Wall -Wextra -Wpedantic -Werror -Wno-misleading-indentation` syntax
+    check (the shared stage headers trip that one warning); survival_play,
+    survival_play_edge, survival_won_input, survival_stalker_sight and
+    survival_wall_contact under ASan/UBSan; Linux CMake Release build and
+    CTest of the new target; `check_test_registration.py` clean.
+  - Windows PC: nothing new by hand; the smoke CI runs the test. The
+    existing Survival Horror hardware line above still stands.
+
+### Fighting command buffer: motions lost to a re-press (Claude, 2026-12-19)
+- [x] Gameplay after 7cf3c28 follow-up: the fighting input buffer had only
+  hand-picked cases. New `Tests/fighting_input_buffer_fuzz_test.cpp` (CMake
+  foreach list and windows-smoke list): 20,000 random commands against
+  random histories (gaps in frame numbers, frames near the top of uint64,
+  small capacities) compared every frame with a brute-force oracle that
+  lists every way the steps fit; 20,000 clean executions (legal holds, empty
+  frames up to max_gap, after noise) that must match with the right first
+  and last frames and stop matching once aged; 2,000 `CommandDispatch` runs
+  (a held button never fires twice, old frames refused).
+  - Found and fixed two faults in `Source/Core/fighting_input_buffer.hpp`:
+    (1) the matcher took the newest run of each step and never looked
+    further, so a motion done inside the window was lost as soon as its last
+    button was pressed again (quarter-circle + punch, then mash punch: no
+    special, although the first one is still in the buffer). It now tries
+    older runs when the older steps do not fit, newest first, with a memo so
+    each (step, run) is searched once. (2) `max_gap` is documented as the
+    empty frames allowed between steps but allowed one fewer (max_gap 1
+    demanded adjacent steps). It now allows max_gap empty frames. The newest
+    last step is still preferred, so `CommandDispatch` re-fire rules are
+    unchanged (a recovered old motion has an old first frame and does not
+    fire twice). The test fails on the old header (11,354 failures) and on
+    each fix alone.
+  - Tests run on Linux: the new test with g++ C++17
+    `-fsanitize=address,undefined -UNDEBUG` (6.5 s) and C++20
+    `-Wall -Wextra -Wpedantic -Werror`; every `fighting_*` test plus
+    fighting_scene, gameplay_runtime_audio under ASan/UBSan; Linux CMake
+    Release build and CTest of the new target and fighting_command_repress;
+    `check_test_registration.py` clean.
+  - Windows PC: nothing new by hand yet. The fighting preview in `main.cpp`
+    only registers a one-button command, so this shows on screen once
+    motion commands are added there; the smoke CI runs the test.
+- [x] Motion commands in the fighting preview (Claude, 2026-12-19). New
+  portable `Source/Core/fighting_preview_moves.hpp`: the jab (A, id 1, 100
+  from the caller) plus a quarter-circle special (down, down-forward,
+  forward + A; id 2, higher priority, 40 frames, 180 damage), registered for
+  both fighters by `add_preview_moves`. Pads go to `MatchRuntime::tick`
+  through `facing_relative` (left/right swapped on d-pad and stick when the
+  fighter faces left), with `PreviewFacing` keeping the last facing when the
+  centres are level or not finite. `Move` gained a trailing `damage` (0 =
+  the caller's amount, so existing moves are unchanged) used by
+  `MatchRuntime`. `main.cpp` now registers the set and passes facing-relative
+  pads (walking still uses the raw pads).
+  - New `Tests/fighting_preview_moves_test.cpp` (CMake foreach list and
+    windows-smoke list): mirroring, facing, registration, the special on
+    both sides with stick and d-pad, the motion away or too slow or with a
+    long gap is a jab, held and mashed attack give one special, after a
+    cross-up, and a 300-round soak (360 specials) checking every 180 hit
+    started with the motion in a model of the fighter's relative input
+    history. Fails if mirroring is removed or `MatchRuntime` ignores the
+    move's damage. `fighting_preview_soak_test` now sets up the preview the
+    same way and feeds d-pad directions too.
+  - Tests run on Linux: both with g++ C++17
+    `-fsanitize=address,undefined -UNDEBUG`, plus fighting_match_runtime,
+    _move_execution, _hit_report, _damage, _command_repress,
+    _command_dispatch, _stage_runtime, _gamepad_dispatch,
+    _input_buffer_fuzz, _scene and gameplay_runtime_audio; C++20
+    `-Wall -Wextra -Wpedantic -Werror` syntax check; Linux CMake Release
+    build and CTest of both preview targets; `main.cpp` MinGW g++ C++20
+    `-fsyntax-only` (60 warnings before and after, none new);
+    `check_test_registration.py` clean.
+  - Note: A pressed already on down-forward starts a jab at once, and the
+    special cannot cut into a move, so that input stays a jab.
+  - [ ] Windows PC: the new Special move line in `HARDWARE_CHECKS.md`
+    section 4 (two pads, both sides, after a cross-up).
+
+### Fighting knockback: slides toward the attacker and judder (Claude, 2026-12-19)
+- [x] Gameplay after 7cf3c28 follow-up: walking plus hit knockback had only
+  hand-picked cases. New `Tests/fighting_knockback_fuzz_test.cpp` (CMake
+  foreach list and windows-smoke list): 4,000 rounds of the preview loop
+  (`move_fighters`, `FightingKnockback::step`, hits) in arenas of whole and
+  fractional widths, fighters of different widths, random and broken pads
+  (disconnected, NaN, infinite, out of range), hits from either side at any
+  speed and while already sliding, starts against a wall or touching, and
+  uneven frame times. Checks every frame: inside the arena, never passing or
+  overlapping, no move larger than walk plus slide, an idle fighter never
+  moves, a slide only slows and stops in time, the hit sends the fighter
+  away from the attacker, y and size unchanged; then rest with no drift.
+  - Found and fixed two faults in `Source/Core/fighting_knockback.hpp`:
+    (1) `hit()` judged the side from the physics body, which only follows
+    the fighter while something slides, so after walking away from the
+    round-start spot a hit could send the fighter toward (into) the
+    attacker. It now keeps where the host last put each fighter (`at_`,
+    updated by `reset` and every `step`). (2) The slide moved through the
+    bridge's fixed 1/60 s world step, so at the preview's 100 Hz it moved on
+    three frames in five and not at all on the others (judder, and a frame's
+    move up to 1.67x speed times frame time). The slide is now set on the
+    body for exactly speed times dt and still resolved against the arena
+    walls through the bridge. `fighting_knockback_test` gains both cases
+    (each fails on the old header); the fuzz test fails on the old header.
+  - Tests run on Linux: both knockback tests with g++ C++17
+    `-fsanitize=address,undefined -UNDEBUG` (fuzz 4.7 s), plus
+    fighting_hit_report, _physics_runtime, _movement, _movement_contact,
+    _preview_soak and _match_runtime; C++20 `-Wall -Wextra -Wpedantic
+    -Werror` syntax check of the new test; Linux CMake Release build and
+    CTest of both knockback targets; `check_test_registration.py` clean.
+    `main.cpp` unchanged (same `hit`/`step` calls).
+  - [ ] Windows PC: the new knockback line in `HARDWARE_CHECKS.md` section 4
+    (walk away from the start, hit from each side, smooth slide).
+
+### Survival Horror inventory: stacks left half full (Claude, 2026-12-19)
+- [x] Gameplay after 7cf3c28 follow-up: the inventory had one hand-written
+  test. New `Tests/survival_inventory_fuzz_test.cpp` (CMake foreach list and
+  windows-smoke list): 20,000 bags of capacity 0 to 9 through random add,
+  remove, use_key, count and has_key (ids shared by keys and ordinary items,
+  several stack limits per id, zero ids and amounts, amounts over the
+  limits), checked against a model of totals: refused calls change nothing,
+  add succeeds exactly when the packed result fits, remove takes exactly the
+  amount, use_key one key, count saturates, and every kind of item uses
+  ceil(total / limit) slots.
+  - Found and fixed in `Source/Core/survival_inventory.hpp`: `remove` took
+    from the first stacks it found, so medkits 3/3 and 1/3, use one, left
+    2/3 and 1/3: two of the six slots for three medkits, and a pickup that
+    fits once packed was turned down. It now takes from part-full stacks
+    before full ones (smallest first), and ordinary items before a key with
+    the same id (before, using items could use up the key). `use_key` takes
+    from the smallest key stack. The test fails on the old header (medkit
+    case and the packing check at seed 1).
+  - Tests run on Linux: the new test with g++ C++17
+    `-fsanitize=address,undefined -UNDEBUG` (8.8 s; 0.6 s in Release), C++20
+    `-Wall -Wextra -Wpedantic -Werror` syntax check, plus survival_inventory,
+    survival_play, _play_edge, _play_soak, _runtime and _controls under
+    ASan/UBSan; Linux CMake Release build and CTest of the new target;
+    `check_test_registration.py` clean. `survival_play.hpp` unchanged.
+  - Windows PC: nothing new by hand (the test level has one medkit stack);
+    the smoke CI runs the test.
 
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 

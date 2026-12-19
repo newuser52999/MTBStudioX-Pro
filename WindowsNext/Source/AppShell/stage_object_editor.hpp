@@ -324,7 +324,7 @@ inline bool next_start_place(const stage::InteractiveStage& objects,const stage:
 // ---- Placing, moving and resizing objects by hand ----
 // Why a drop or resize was refused; the stage is left as it was.
 enum class PlaceRefusal { None,NoObject,BadPlace,TooSmall,OverlapsSolid,CoversStartPoint,LeavesStartPointFloating,
-                          NotALift,NoTravel,PathBlocked,NotADoor,NotAPickup };
+                          NotALift,NoTravel,PathBlocked,NotADoor,NotAPickup,KeyInUse };
 inline const wchar_t* place_refusal_text(PlaceRefusal why){
  switch(why){
   case PlaceRefusal::NoObject:return L"that object is no longer in the stage";
@@ -338,6 +338,7 @@ inline const wchar_t* place_refusal_text(PlaceRefusal why){
   case PlaceRefusal::PathBlocked:return L"its path would run through other ground";
   case PlaceRefusal::NotADoor:return L"only a door takes a key";
   case PlaceRefusal::NotAPickup:return L"a key must be a pickup in this stage";
+  case PlaceRefusal::KeyInUse:return L"a locked door needs it as its key";
   case PlaceRefusal::None:return L"it fits";
  }
  return L"it fits";
@@ -592,7 +593,11 @@ inline bool free_place(const stage::InteractiveStage& objects,const stage::Stage
 // playable. A problem the object already had is not held against it (an old
 // stage that already has one can still be edited), but no new kind is made.
 namespace place_detail {
-enum : unsigned { problem_overlaps=1,problem_covers=2 };
+// Covering a start point is two problems: being stuck inside (ground, a closed
+// door or a breakable: check_stage refuses to play it) and being hurt from the
+// first frame (a hazard). They are kept apart so an old hazard over a start
+// point that is edited into a wall is not let through as "already covering".
+enum : unsigned { problem_overlaps=1,problem_covers=2,problem_hurts=4 };
 // What `o`, as it stands in `objects`, does wrong by itself.
 inline unsigned own_problems(const stage::InteractiveStage& objects,const stage::StageCheckpointSystem& points,
                              const stage::InteractiveObject& o,double width,double height){
@@ -601,10 +606,23 @@ inline unsigned own_problems(const stage::InteractiveStage& objects,const stage:
  if(solid(o))
   for(const auto& other:objects.objects())
    if(other.visual.id!=o.visual.id&&solid(other)&&other.visual.bounds.intersects(box)){found|=problem_overlaps;break;}
- if(covers_start(objects,o))
+ if(covers_start(objects,o)){
+  const unsigned bit=o.kind==stage::ObjectKind::Hazard?problem_hurts:problem_covers;
   for(const auto& p:points.snapshot())
-   if(player_box(p.x,p.y,width,height).intersects(box)){found|=problem_covers;break;}
+   if(player_box(p.x,p.y,width,height).intersects(box)){found|=bit;break;}
+ }
  return found;
+}
+// Locked doors whose key is not a pickup in `objects`: check_stage refuses to
+// play a stage with one.
+inline std::vector<std::uint64_t> keyless_doors(const stage::InteractiveStage& objects){
+ std::vector<std::uint64_t> doors;
+ for(const auto& o:objects.objects()){
+  if(o.kind!=stage::ObjectKind::Door||!o.required_key)continue;
+  const auto* key=objects.find(o.required_key);
+  if(!key||key->kind!=stage::ObjectKind::Pickup)doors.push_back(o.visual.id);
+ }
+ return doors;
 }
 inline std::vector<std::uint64_t> own_blockers(const stage::InteractiveStage& objects,const stage::InteractiveObject& o){
  if(!is_lift(o))return {};
@@ -615,8 +633,10 @@ inline std::vector<std::uint64_t> own_blockers(const stage::InteractiveStage& ob
 // `id` (the one edited, added or copied) brings no new problem: solid inside
 // other solid, a wall, closed door, breakable or hazard over a start point, a
 // start point left with nothing below it, or a lift path through fixed ground
-// it did not already cross. `edit` returns false to refuse outright. The stage
-// is unchanged unless None is returned.
+// it did not already cross, or a locked door left without its key (a door
+// keyed to something that is not a pickup, or a key pickup turned into
+// something else). `edit` returns false to refuse outright. The stage is
+// unchanged unless None is returned.
 template<class Edit>
 inline PlaceRefusal checked_edit(stage::InteractiveStage& stage,const stage::StageCheckpointSystem& points,
                                  std::uint64_t id,Edit&& edit,double player_width=24,double player_height=48){
@@ -628,13 +648,17 @@ inline PlaceRefusal checked_edit(stage::InteractiveStage& stage,const stage::Sta
  const unsigned had=previous?place_detail::own_problems(stage,points,*previous,player_width,player_height):0;
  const unsigned has=place_detail::own_problems(after,points,*changed,player_width,player_height)&~had;
  if(has&place_detail::problem_overlaps)return PlaceRefusal::OverlapsSolid;
- if(has&place_detail::problem_covers)return PlaceRefusal::CoversStartPoint;
+ if(has&(place_detail::problem_covers|place_detail::problem_hurts))return PlaceRefusal::CoversStartPoint;
  for(const auto& p:points.snapshot())
   if(place_detail::supported(stage,p,player_width,player_height)&&!place_detail::supported(after,p,player_width,player_height))
    return PlaceRefusal::LeavesStartPointFloating;
  const auto old_blockers=previous?place_detail::own_blockers(stage,*previous):std::vector<std::uint64_t>{};
  for(const auto other:place_detail::own_blockers(after,*changed))
   if(std::find(old_blockers.begin(),old_blockers.end(),other)==old_blockers.end())return PlaceRefusal::PathBlocked;
+ const auto old_keyless=place_detail::keyless_doors(stage);
+ for(const auto door:place_detail::keyless_doors(after))
+  if(std::find(old_keyless.begin(),old_keyless.end(),door)==old_keyless.end())
+   return door==id?PlaceRefusal::NotAPickup:PlaceRefusal::KeyInUse;
  stage=std::move(after);
  return PlaceRefusal::None;
 }
