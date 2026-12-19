@@ -171,6 +171,7 @@ jobs:
           stage_start_point_blocked_test
           stage_start_point_place_test
           stage_state_fuzz_test
+          stage_transition_timing_test
           stage_view_drag_test
           stage_zip_test
           stage_zoom_anchor_test

@@ -2192,6 +2192,34 @@ full suite still need verification after GitHub Actions billing is restored.
     respawn fade and protection look unchanged; run off a ledge and jump
     late, which now needs to be within 5 frames (0.1 s) at 60 Hz.
 
+### Stage transitions and effects end on their frame (Claude, 2026-12-19)
+- [x] The same residue in the timers that count up. Found: 74 of 204 length
+  and frame rate pairs ran one frame over in `StageTransitionSystem` (a 0.5 s
+  fade at 30 Hz exited in 16 frames, not 15) and in
+  `survival::CameraTransition`, so the transition camera was a hair short of
+  its target on the frame loading began; `StageEffects` debris lived one
+  frame too long at the same pairs.
+  - Fixed with `mtb::gameplay::reached` from `frame_countdown.hpp` in
+    `Source/Core/stage_transition.hpp` (elapsed snaps to the length, progress
+    exactly 1), `survival_camera_transition.hpp` and `stage_effects.hpp`.
+  - New `Tests/stage_transition_timing_test.cpp` (CMake foreach list and
+    windows-smoke list): 13 rates times 18 lengths for exit, enter, camera
+    move, camera on target when loading starts, and effect life; 2,000 runs
+    with uneven frame times counted in exact ticks; bad dt refused untouched;
+    a zero-length camera move. Fails on the old headers (checks 2, 5, 8, 11,
+    13, 15, 16).
+  - Tests run on Linux: the new test with g++ C++17
+    `-fsanitize=address,undefined -UNDEBUG`; the 36 tests that include the
+    changed headers or their users (stage_play*, survival_play*, finishers,
+    checkpoint, camera transition and fighting stage runtime) pass under the
+    same flags; C++20 `-Wpedantic -Werror` syntax check;
+    `check_test_registration.py` clean.
+  - Not changed: the Survival Horror stalker's 6 s give-up uses `>` on a
+    summed time and can also land a frame either side; it needs a level
+    set-up to test, so it is left for a later pass.
+  - Windows PC: nothing to see by eye beyond one frame; stage transitions are
+    not yet wired into a play window. Windows CI runs the new test.
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave
