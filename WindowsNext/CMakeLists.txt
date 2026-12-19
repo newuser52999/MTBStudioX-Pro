@@ -942,6 +942,7 @@ if(BUILD_TESTING)
    survival_bridge_motion
    survival_play
    survival_play_edge
+   survival_play_soak
    survival_stalker_sight
    survival_wall_contact
    survival_won_input

@@ -1896,6 +1896,34 @@ full suite still need verification after GitHub Actions billing is restored.
     floor of a tall stage; the player's feet never dip below the window.
     Die and respawn a short way off; the player never vanishes off the edge.
 
+### Survival Horror soak (Claude, 2026-12-19)
+- [x] Gameplay after 7cf3c28 follow-up: the Survival Horror level had only
+  single-case tests. New `Tests/survival_play_soak_test.cpp` (CMake foreach
+  list and windows-smoke list) plays 400 runs of `SurvivalPlay` (about
+  326,000 frames): random sticks with NaN and infinite readings, walk, use
+  and control swaps, uneven, zero, stalled and bad frame times, and drops at
+  random free spots so the key, medkit, cellar door, stalker and exit are all
+  reached. Every frame: good updates succeed and bad ones change nothing; the
+  player and stalker stay finite, in the house and out of walls and the
+  closed door; the stalker stays in the east wing while the door is shut;
+  health stays in (0, 100]; a catch counts one death and returns both to
+  their posts; the door opens only with the key (spent); items stay taken;
+  a won level freezes the player; a frame moves at most a capped 0.1 s; the
+  MTBX1 bridge is never refused. The run fails unless it reaches over 50
+  keys, 20 doors, 20 heals, 20 deaths, 10 escapes and 100 swaps.
+  - Result: no new fault found; no source change. Mutation check: dropping
+    the NaN stick guard, the won-level freeze, the closed door from the solid
+    list or the 0.1 s frame cap in `survival_play.hpp` each makes it fail.
+  - Tests run on Linux: the new test with g++ C++17
+    `-fsanitize=address,undefined -UNDEBUG` (5.6 s) and a C++20
+    `-Wall -Wextra -Wpedantic -Werror -Wno-misleading-indentation` syntax
+    check (the shared stage headers trip that one warning); survival_play,
+    survival_play_edge, survival_won_input, survival_stalker_sight and
+    survival_wall_contact under ASan/UBSan; Linux CMake Release build and
+    CTest of the new target; `check_test_registration.py` clean.
+  - Windows PC: nothing new by hand; the smoke CI runs the test. The
+    existing Survival Horror hardware line above still stands.
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave

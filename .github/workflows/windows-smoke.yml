@@ -171,6 +171,7 @@ jobs:
           subtitle_overlay_test
           survival_bridge_motion_test
           survival_play_edge_test
+          survival_play_soak_test
           survival_play_test
           survival_stalker_sight_test
           survival_wall_contact_test
