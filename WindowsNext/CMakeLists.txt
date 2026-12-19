@@ -945,6 +945,7 @@ if(BUILD_TESTING)
    stage_transition_timing
    stage_view_drag
    stage_zip
+   stage_zip_reference
    stage_zoom_anchor
    studio_layout
    subtitle_overlay

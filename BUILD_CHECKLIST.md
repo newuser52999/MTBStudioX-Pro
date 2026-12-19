@@ -2307,6 +2307,35 @@ full suite still need verification after GitHub Actions billing is restored.
     values as before.
   - Windows PC: nothing to check by hand; Windows CI runs the new test.
 
+### Stage ZIP export: same folder, same archive (Claude, 2026-12-19)
+- [x] `write_stage_zip` wrote entries in whatever order the file system
+  listed them (hash order on ext4, case-folded on NTFS), so one stage could
+  export to differently ordered archives. Entries are now sorted by their
+  UTF-8 name bytes (date already fixed at 1980-01-01), so the same stage
+  gives byte-identical ZIPs. Also refused now: a size, offset or count equal
+  to a ZIP64 marker (0xFFFFFFFF, 0xFFFF entries), and a name a ZIP reader
+  could split differently (backslash, `.`/`..` part, leading `/`; only
+  possible from a non-Windows file system).
+  - Files: `Source/Core/stage_zip.hpp`; `Tests/stage_zip_test.cpp` now uses
+    `mtb::utf8_path` (the C++20 `u8path` deprecation warning).
+  - New `Tests/stage_zip_reference_test.cpp` (CMake foreach list and
+    windows-smoke list): 40 random stage folders (nested folders, empty and
+    64 KiB-crossing files, UTF-8 names, empty folders) read back by an
+    independent reader from the end record: every central entry matches its
+    local header, entries are contiguous, bytes match and CRC-32 matches a
+    table CRC (424 files, 13.6 MB); entries in byte order; two exports and a
+    folder built in reverse order give identical bytes; an empty folder is a
+    22-byte archive; a failed stream, a file instead of a folder, a
+    backslash name, a sparse 0xFFFFFFFF-byte file (refused before reading)
+    and a symbolic link are refused. Fails on the old header (checks 7, 12).
+  - Tests run on Linux: it and `stage_zip_test` with g++ C++17
+    `-fsanitize=address,undefined -UNDEBUG`; C++20 `-Wpedantic -Werror`
+    syntax check of both; `check_test_registration.py` clean (269 files, 176
+    smoke targets).
+  - [ ] Windows PC: export a stage as ZIP twice (to two names) and compare
+    the files (`fc /b`); they should be identical. Open one in Explorer and
+    7-Zip; images with Japanese names keep their names.
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave

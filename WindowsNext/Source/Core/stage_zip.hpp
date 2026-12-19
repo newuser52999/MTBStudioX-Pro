@@ -2,6 +2,7 @@
 
 #include "utf8_path.hpp"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -15,6 +16,11 @@ namespace mtb::stage {
 // Write a ZIP32 archive containing stored (uncompressed) regular files.
 // Entry names are encoded as UTF-8 and the UTF-8 filename flag is set.
 // No external compression library is required.
+// Entries are written in byte order of their UTF-8 names with a fixed date,
+// so the same folder gives the same archive on any file system and run.
+// A size, offset or count that would equal a ZIP64 marker (0xFFFFFFFF,
+// 0xFFFF) is refused, as is a name a ZIP reader could split differently
+// (a backslash, a ".." or "." part, or a leading "/").
 inline bool write_stage_zip(const std::filesystem::path& directory,
                             std::ostream& out)
 {
@@ -47,6 +53,12 @@ inline bool write_stage_zip(const std::filesystem::path& directory,
             return false;
         }
 
+        struct Source {
+            fs::path path;
+            std::string name;
+            std::uint64_t size;
+        };
+        std::vector<Source> sources;
         for (const auto& file : fs::recursive_directory_iterator(directory)) {
             if (file.is_symlink()) {
                 return false;
@@ -57,15 +69,36 @@ inline bool write_stage_zip(const std::filesystem::path& directory,
 
             const std::string name = mtb::path_generic_utf8(
                 file.path().lexically_relative(directory));
+            if (name.empty() || name.size() > 65535U || name.front() == '/' ||
+                name.find('\\') != std::string::npos ||
+                sources.size() >= 65534U) {
+                return false;
+            }
+            for (std::size_t begin = 0; begin <= name.size();) {
+                auto end = name.find('/', begin);
+                if (end == std::string::npos) {
+                    end = name.size();
+                }
+                const auto part = name.substr(begin, end - begin);
+                if (part.empty() || part == "." || part == "..") {
+                    return false;
+                }
+                begin = end + 1;
+            }
+            sources.push_back(Source{file.path(), name, file.file_size()});
+        }
+        std::sort(sources.begin(), sources.end(),
+                  [](const Source& a, const Source& b) { return a.name < b.name; });
 
-            const auto file_size = file.file_size();
-            if (name.empty() || name.size() > 65535U ||
-                file_size > 0xffffffffULL || entries.size() >= 65535U ||
-                position + 30U + name.size() + file_size > 0xffffffffULL) {
+        for (const auto& source : sources) {
+            const std::string& name = source.name;
+            const auto file_size = source.size;
+            if (file_size >= 0xffffffffULL ||
+                position + 30U + name.size() + file_size >= 0xffffffffULL) {
                 return false;
             }
 
-            std::ifstream input(file.path(), std::ios::binary);
+            std::ifstream input(source.path, std::ios::binary);
             if (!input) {
                 return false;
             }
@@ -131,7 +164,7 @@ inline bool write_stage_zip(const std::filesystem::path& directory,
 
         const auto central_directory_offset = position;
         for (const auto& entry : entries) {
-            if (position + 46U + entry.name.size() + 22U > 0xffffffffULL) {
+            if (position + 46U + entry.name.size() + 22U >= 0xffffffffULL) {
                 return false;
             }
 

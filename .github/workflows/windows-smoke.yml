@@ -175,6 +175,7 @@ jobs:
           stage_transition_timing_test
           stage_view_drag_test
           stage_zip_test
+          stage_zip_reference_test
           stage_zoom_anchor_test
           studio_layout_test
           subtitle_overlay_test
