@@ -1835,6 +1835,34 @@ full suite still need verification after GitHub Actions billing is restored.
     press Play and stand still. The player rides both without slipping or
     dying, and the camera follows them down.
 
+### Lifts carrying the player into walls, doors and crates (Claude, 2026-12-19)
+- [x] Physics/stage gap follow-up to the lift ride fuzz: what happens when a
+  lift carries its rider into something solid it passes under itself. The
+  soak test had one such case in whole numbers. New
+  `Tests/stage_lift_obstacle_fuzz_test.cpp` (CMake foreach list and
+  windows-smoke list) plays 1,500 lifts in `StagePlay` at fractional
+  positions, sizes and speeds (5 to 1,500 units a second), sideways, on a
+  slant or straight up, into a hanging wall, a locked door or an unbroken
+  crate (or, rising, a ceiling below the end of the rise). The player stands
+  still, walks with or against the lift, jumps or presses at random, with
+  uneven frame times. Every update must succeed, the player stays finite, and
+  while the screen is not dark they are never inside the obstacle or the
+  ground and never pass from one side of a wall to the other. The run fails
+  unless most lifts are ridden and the player is often pressed against the
+  obstacle (about 45,000 frames).
+  - Result: no new fault found; no source change. Mutation check: taking the
+    previous position for collision from after the lift's carry (instead of
+    before it) or dropping the held-under-a-ceiling rule in
+    `stage_physics_bridge.hpp` each makes the test fail.
+  - Tests run on Linux: the new test with g++ C++17
+    `-fsanitize=address,undefined -UNDEBUG` (7.6 s) and a C++20
+    `-Wall -Wextra -Wpedantic -Werror` syntax check; stage_lift_ride_fuzz,
+    stage_play_editor_soak, stage_play_lift, stage_ceiling_landing,
+    stage_physics_bridge, stage_collision_resolve_fuzz and
+    platformer_physics_character under ASan/UBSan; Linux CMake Release build
+    and CTest of the new target; `check_test_registration.py` clean.
+  - Windows PC: nothing new to check by hand; the smoke CI runs the test.
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave

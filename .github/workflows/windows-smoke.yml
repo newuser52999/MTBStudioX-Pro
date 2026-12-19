@@ -148,6 +148,7 @@ jobs:
           stage_objects_test
           stage_one_way_platform_fuzz_test
           stage_lift_ride_fuzz_test
+          stage_lift_obstacle_fuzz_test
           stage_package_test
           stage_physics_basic_test
           stage_play_editor_soak_test
