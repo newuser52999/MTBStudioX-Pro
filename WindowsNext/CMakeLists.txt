@@ -1317,6 +1317,7 @@ if(BUILD_TESTING)
    fps_player_checkpoint
    fps_player_controller
    fps_player_vitals
+   fps_play
    fps_runtime_checkpoint_file
    fps_runtime_session_checkpoint
    fps_session_checkpoint_file

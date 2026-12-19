@@ -109,6 +109,24 @@ Open **Play test level** (or play a project stage).
   level restarts once, not repeatedly.
 - [ ] Esc closes the window; holding Back closes it too.
 
+## 3a. FPS Engine play window (about 10 minutes)
+
+Create a project with the engine set to "First-Person Shooter", then press
+Play test level.
+- [ ] Walk with WASD, look with the arrow keys and by holding the right mouse
+  button; the cursor hides while looking and comes back when you let go. Run
+  into walls at an angle: you slide along them and never pass through.
+- [ ] Space jumps and you land again. Shift sprints.
+- [ ] Get seen by a drone (it turns red): your shield drops first, then
+  health. Break line of sight: it turns orange, goes to where it last saw you,
+  then returns to its patrol. Tag it twice (Ctrl or left click): it goes grey.
+- [ ] Empty the tagger, press R: it recharges after about a second.
+- [ ] Be taken down: you return to the start after two seconds and keep the
+  cores you collected. Collect all three cores, reach the green exit:
+  "Level complete". F5 restarts.
+- [ ] Controller: left stick moves, right stick looks, A jumps, right
+  trigger tags, X recharges. Esc or holding Back closes the window.
+
 ## 4. Fighting preview (about 10 minutes, two controllers)
 
 - [ ] Walk one fighter through the other: each turns once as they cross.

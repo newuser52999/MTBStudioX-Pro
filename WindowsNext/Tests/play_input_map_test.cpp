@@ -108,6 +108,23 @@ int main(){
     s=pi::survival(Keys{},pad(.8,.8,pi::pad_button::dpad_left|pi::pad_button::dpad_right));
     CHECK(34,s.input.move_x==0&&s.input.move_y==.8);
 
+
+    // FPS test level: keys, pad sticks and trigger, NaN sticks ignored.
+    auto k=pi::fps(Keys{'W','A',pi::vk::shift,pi::vk::space,pi::vk::left_mouse,'R'},pad());
+    CHECK(35,k.input.controller.move_forward==1&&k.input.controller.move_right==-1&&k.input.controller.sprint&&
+             k.input.controller.jump&&k.input.fire&&k.input.reload&&!k.restart);
+    CHECK(36,pi::fps(Keys{pi::vk::f5},pad()).restart&&pi::fps(Keys{pi::vk::control},pad()).input.fire);
+    GamepadState look=pad(.1,.9,pi::pad_button::a|pi::pad_button::x);look.rx=-.7;look.ry=nan;look.rt=.6;
+    k=pi::fps(Keys{'S'},look);
+    CHECK(37,k.input.controller.move_right==0&&k.input.controller.move_forward==.9&&
+             k.input.controller.stick_look_right==-.7&&k.input.controller.stick_look_up==0&&
+             k.input.controller.jump&&k.input.fire&&k.input.reload);
+    look.rt=nan;CHECK(38,!pi::fps(Keys{},look).input.fire);
+    mtb::fps::FpsPlay fps_level;
+    const double fz=fps_level.player().body.foot_position.z;
+    for(int i=0;i<30;++i)CHECK(39,fps_level.update(1.0/60,pi::fps(Keys{},pad(nan,0,pi::pad_button::dpad_up)).input));
+    CHECK(40,fps_level.player().body.foot_position.z>fz+0.5);
+
     std::printf("play input map test passed\n");
     return 0;
 }

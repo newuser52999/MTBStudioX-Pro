@@ -14,6 +14,7 @@
 #include "gamepad_mapping.hpp"
 #include "stage_play.hpp"
 #include "survival_play.hpp"
+#include "fps_play.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -23,13 +24,14 @@ namespace mtb::play_input {
 // Windows virtual-key codes used by the play windows (same values as winuser.h).
 namespace vk {
 inline constexpr int tab=0x09,escape=0x1B,shift=0x10,space=0x20,left=0x25,up=0x26,right=0x27,down=0x28;
+inline constexpr int left_mouse=0x01,control=0x11,f5=0x74;
 }
 // XINPUT_GAMEPAD_* button bits.
 namespace pad_button {
 inline constexpr std::uint32_t dpad_up=0x0001,dpad_down=0x0002,dpad_left=0x0004,dpad_right=0x0008,
     start=0x0010,back=0x0020,left_shoulder=0x0100,right_shoulder=0x0200,a=0x1000,b=0x2000,x=0x4000,y=0x8000;
 }
-inline constexpr double platformer_dead_zone=.25,survival_dead_zone=.2;
+inline constexpr double platformer_dead_zone=.25,survival_dead_zone=.2,fps_dead_zone=.2,fps_trigger=.5;
 
 // A usable stick value, or 0 when the reading is inside the dead zone or bad.
 inline double stick(double value,double dead_zone){
@@ -120,4 +122,39 @@ SurvivalFrame survival(KeyDown&& down,const mtb::input::GamepadState& pad){
     return f;
 }
 
+
+// FPS test level. Keyboard: W/S forward and back, A/D strafe, arrow keys look,
+// Shift sprint, Space jump, Ctrl or the left mouse button tag, R recharge,
+// F5 restart. Mouse look is added by the window (it owns the cursor). Pad:
+// left stick move, right stick look, A jump, right trigger tag, X recharge,
+// left shoulder sprint, Start restart.
+struct FpsFrame { mtb::fps::FpsPlayInput input; bool restart=false; };
+template<class KeyDown>
+FpsFrame fps(KeyDown&& down,const mtb::input::GamepadState& pad){
+    FpsFrame f;
+    auto& c=f.input.controller;
+    c.move_forward=(down('W')?1.0:0.0)-(down('S')?1.0:0.0);
+    c.move_right=(down('D')?1.0:0.0)-(down('A')?1.0:0.0);
+    c.stick_look_right=(down(vk::right)?1.0:0.0)-(down(vk::left)?1.0:0.0);
+    c.stick_look_up=(down(vk::up)?1.0:0.0)-(down(vk::down)?1.0:0.0);
+    c.sprint=down(vk::shift);
+    c.jump=down(vk::space);
+    f.input.fire=down(vk::control)||down(vk::left_mouse);
+    f.input.reload=down('R');
+    f.restart=down(vk::f5);
+    if(pad.connected){
+        if(const double s=stick(pad.lx,fps_dead_zone);s!=0)c.move_right=s;
+        if(const double s=stick(pad.ly,fps_dead_zone);s!=0)c.move_forward=s;
+        if(const double s=stick(pad.rx,fps_dead_zone);s!=0)c.stick_look_right=s;
+        if(const double s=stick(pad.ry,fps_dead_zone);s!=0)c.stick_look_up=s;
+        if(pad.buttons&(pad_button::dpad_left|pad_button::dpad_right))c.move_right=dpad_axis(pad.buttons,pad_button::dpad_left,pad_button::dpad_right);
+        if(pad.buttons&(pad_button::dpad_down|pad_button::dpad_up))c.move_forward=dpad_axis(pad.buttons,pad_button::dpad_down,pad_button::dpad_up);
+        c.jump=c.jump||(pad.buttons&pad_button::a)!=0;
+        c.sprint=c.sprint||(pad.buttons&pad_button::left_shoulder)!=0;
+        f.input.fire=f.input.fire||(std::isfinite(pad.rt)&&pad.rt>=fps_trigger);
+        f.input.reload=f.input.reload||(pad.buttons&pad_button::x)!=0;
+        f.restart=f.restart||(pad.buttons&pad_button::start)!=0;
+    }
+    return f;
+}
 }

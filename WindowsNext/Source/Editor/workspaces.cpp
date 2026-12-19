@@ -2038,7 +2038,7 @@ public:
   check(!doc_->path().isEmpty()&&!doc_->dirty(),doc_->dirty()?tr("Unsaved changes (saved automatically when you build)"):tr("Project saved"));
   const auto found=problems();
   check(found.isEmpty(),found.isEmpty()?tr("%1 assets, all files present").arg(s.assets().records().size()):found.size()==1?tr("1 missing file"):tr("%1 missing files").arg(found.size()));
-  check(doc_->framework()==Framework::Movie||s.stage_objects().size()>0,tr("%1 stage objects").arg(s.stage_objects().size()));
+  check(!framework_uses_stage(doc_->framework())||s.stage_objects().size()>0,tr("%1 stage objects").arg(s.stage_objects().size()));
   check(true,tr("Character: %1").arg(QString::fromStdWString(doc_->character().name())));
   check(true,tr("%1 timeline clips, %2 dialogue lines").arg(s.media_timeline().clips().size()).arg(s.dialogue().size()));
   check(!native_runtime().isEmpty(),native_runtime().isEmpty()?tr("Native runtime not beside this editor (Release builds omit it)"):tr("Native runtime found"));

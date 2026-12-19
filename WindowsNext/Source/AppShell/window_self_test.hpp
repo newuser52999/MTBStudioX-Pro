@@ -5,7 +5,7 @@
 // match for a moment (it must advance), then builds a small stage in a new,
 // never-saved platformer project through the editor's own fields and buttons
 // (ground, start point, undo/redo, edits), saves it, plays it, checks Play
-// in a Survival Horror project, reopens the saved stage, and closes the main
+// in a Survival Horror project and in an FPS Engine project, reopens the saved stage, and closes the main
 // window.
 // The exit code is 0 only if every step worked, so CI can check that these
 // windows open and shut down cleanly on real Windows. main.cpp performs the
@@ -23,7 +23,7 @@ enum class Step { OpenStagePlay,CloseStagePlay,OpenSurvivalPlay,CloseSurvivalPla
                   OpenCharacterBuilder,CloseCharacterBuilder,StudioPages,
                   StartFightingPreview,StopFightingPreview,
                   CreateProject,AddGround,AddStartPoint,UndoRedo,EditGround,EditDialogue,SpeakDialogue,SaveProject,PlayKeptVoice,PlayProjectStage,CloseProjectStage,
-                  PlaySurvivalProject,CloseSurvivalProject,ReopenProject,RecoverAutosave,
+                  PlaySurvivalProject,CloseSurvivalProject,PlayFpsProject,CloseFpsProject,ReopenProject,RecoverAutosave,
                   AddTimelineVideo,PlayTimeline,CheckTimelineVideo,EditTimeline,SaveRecovered,
                   CheckHardware,CloseMainWindow,Finished };
 
@@ -51,6 +51,8 @@ inline const char* name(Step step){
   case Step::CloseProjectStage:return "close the project stage";
   case Step::PlaySurvivalProject:return "Play in a Survival Horror project opens its level";
   case Step::CloseSurvivalProject:return "close the Survival Horror level";
+  case Step::PlayFpsProject:return "Play in an FPS Engine project opens its first-person level";
+  case Step::CloseFpsProject:return "close the FPS level";
   case Step::ReopenProject:return "reopen the saved project (stage and dialogue intact)";
   case Step::RecoverAutosave:return "recover the autosave checkpoint";
   case Step::AddTimelineVideo:return "add an MP4 to the timeline (MTB_SELF_TEST_MP4)";

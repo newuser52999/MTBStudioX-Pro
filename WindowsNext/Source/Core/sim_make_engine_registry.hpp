@@ -1,6 +1,7 @@
 #pragma once
 #include "stage_physics_provider.hpp"
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 
@@ -8,8 +9,12 @@ namespace mtb::sim_make {
 // Keep the legacy serialized value while exposing the product's current name.
 enum class EngineId : std::uint8_t {
  Fighting, Platformer, SurvivalHorror, TransportTycoon,
+ // Appended so every value already saved in project files keeps its meaning.
+ Fps,
  SimMake = TransportTycoon
 };
+// The highest engine value a project file may hold.
+inline constexpr EngineId last_engine=EngineId::Fps;
 static_assert(static_cast<std::uint8_t>(EngineId::SimMake)==
               static_cast<std::uint8_t>(EngineId::TransportTycoon),
               "SIM MAKE must retain the legacy project-file engine value");
@@ -22,12 +27,16 @@ struct EngineDescriptor {
  bool supports_physics_provider;
  bool supports_stage_editor;
 };
-inline constexpr std::array<EngineDescriptor,4> engines{{
+inline constexpr std::array<EngineDescriptor,5> engines{{
  {EngineId::Fighting,"Fighting / Beat-'em-up","Combat, team elimination, moves and interactive finishers",4,true,true},
  {EngineId::Platformer,"Platformer / Metroidvania","Traversal, abilities, puzzles and connected worlds",1,true,true},
  {EngineId::SurvivalHorror,"Survival Horror","Exploration, cameras, inventory, puzzles and survival",1,true,true},
- {EngineId::TransportTycoon,"SIM MAKE","City building, transport networks and urban simulation",1,false,true}
+ {EngineId::TransportTycoon,"SIM MAKE","City building, transport networks and urban simulation",1,false,true},
+ // One local player until the split-screen roster has a host; no stage editor yet.
+ {EngineId::Fps,"First-Person Shooter","First-person movement, objectives, sentries and checkpoints",1,true,false}
 }};
+static_assert(static_cast<std::size_t>(last_engine)+1==engines.size(),
+              "engines must list every EngineId in value order");
 struct ProjectSetup {
  std::string project_name;
  EngineId engine=EngineId::Platformer;
