@@ -218,9 +218,19 @@ public:
                 const double speed=std::min(vehicle.max_speed,link->speed_limit);
                 const double available=link->length-vehicle.segment_distance;
                 if (!finite_positive(available) || !finite_positive(speed)) return false;
-                const double travel=std::min(speed*remaining_time,available);
-                vehicle.segment_distance+=travel;
-                remaining_time-=travel/speed;
+                // Each pass either uses the rest of the frame or finishes the
+                // road, so the loop ends after at most one pass per road. (It
+                // used to subtract travel/speed from the time left: a speed so
+                // small that speed*time rounds to zero never moved or spent
+                // anything, and advance never returned.)
+                const double reach=speed*remaining_time;
+                if (reach<available) {
+                    vehicle.segment_distance+=reach;
+                    remaining_time=0;
+                } else {
+                    vehicle.segment_distance=link->length;
+                    remaining_time-=available/speed;
+                }
                 const double ratio=std::clamp(vehicle.segment_distance/link->length,0.0,1.0);
                 vehicle.x=from->x*(1.0-ratio)+to->x*ratio;
                 vehicle.y=from->y*(1.0-ratio)+to->y*ratio;

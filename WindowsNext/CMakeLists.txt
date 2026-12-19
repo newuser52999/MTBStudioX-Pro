@@ -965,6 +965,7 @@ if(BUILD_TESTING)
    timeline_viewport_windows_video
    transport_transit
    transport_world
+   transport_world_reference
    utf8_text_file
    video_frame_sequence_extractor
    video_scene_asset_binding

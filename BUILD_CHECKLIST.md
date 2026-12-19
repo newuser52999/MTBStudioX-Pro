@@ -2278,6 +2278,35 @@ full suite still need verification after GitHub Actions billing is restored.
     the test level and Survival Horror looks no worse. Windows CI runs the new
     test.
 
+### SIM MAKE vehicles: a slow road froze the frame (Claude, 2026-12-19)
+- [x] `TransportWorld::advance` (used by `SimMakeRuntime::advance_frame`
+  through `TransitSystem`) never returned when a road's speed limit or a
+  vehicle's top speed was so small that speed x frame time rounded to zero
+  (e.g. 8 x the smallest double on a 1/60 s frame): the loop moved nothing
+  and spent nothing. Each pass now either uses the rest of the frame or
+  finishes the road (snapped to its end), so a frame costs at most one pass
+  per road on the route. Ordinary movement is unchanged.
+  - Files: `Source/Core/transport_world.hpp`.
+  - New `Tests/transport_world_reference_test.cpp` (CMake foreach list and
+    windows-smoke list): 120 random cities with one-way and two-way roads;
+    `find_route` finds a route exactly when Floyd-Warshall does, every step
+    is a road in its direction and the travel time is the fastest one (5,912
+    routes); 5,086 vehicles checked at 313,731 moments against a long-double
+    model (min of top speed and limit per road); halved frames and 1/240 s
+    frames land in the same place; arrival exactly on the last node;
+    refused frame times (NaN, +/-inf, negative, over 0.25 s) and zero move
+    nothing, mid-route included; a worked 3-4-5 road case; subnormal,
+    DBL_MIN and DBL_MAX extremes finish and stay finite. Hangs on the old
+    header (CTest timeout), passes in about 6 s under ASan/UBSan.
+  - Tests run on Linux: it, `transport_world_test` and
+    `transport_transit_test` with g++ C++17 `-fsanitize=address,undefined
+    -UNDEBUG`; C++20 `-Wpedantic -Werror` syntax check;
+    `check_test_registration.py` clean (268 files, 175 smoke targets).
+  - Not changed: a road over about 10^16 m still cannot move a slow vehicle
+    (the step is below one unit in the last place); `add_road` accepts such
+    values as before.
+  - Windows PC: nothing to check by hand; Windows CI runs the new test.
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave
