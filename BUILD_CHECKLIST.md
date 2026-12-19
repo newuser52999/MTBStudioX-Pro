@@ -2158,6 +2158,40 @@ full suite still need verification after GitHub Actions billing is restored.
     on a 60 Hz and a 120 Hz or higher display; the shield should last 3 s
     and be ready again 4 s after it was raised on both.
 
+### Gameplay timers end on their frame (Claude, 2026-12-19)
+- [x] The abilities fix above, applied to the other timers that count down
+  by subtracting each frame's dt. The rounding residue kept them one frame
+  longer at some frame rates, including platformer play's fixed 60 Hz:
+  - Found: respawn protection (0.3 s) lasted 19 frames, not 18; coyote time
+    (0.1 s) allowed a jump on a 6th airborne frame, not 5; hazard hit pause
+    (0.75 s) ran one frame over at 72, 120, 144 and 240 Hz; finisher active
+    time and cooldowns, jump buffer and dash had the same over-run.
+  - New `Source/Core/frame_countdown.hpp` (`mtb::gameplay::count_down`,
+    `reached`; under a microsecond is done), now used by
+    `stage_character_health.hpp` (hit pause, `protect`),
+    `platformer_motion.hpp` (coyote, jump buffer, dash),
+    `stage_finishers.hpp` (active time, cooldown), `survival_play.hpp`
+    (hurt cooldown, message time) and `platformer_abilities.hpp` (same
+    rule as before, now shared).
+  - New `Tests/gameplay_frame_timer_test.cpp` (CMake foreach list and
+    windows-smoke list): 13 frame rates (30 to 240 Hz, 59.94) times 14
+    lengths for hit pause, `protect`, finisher active and cooldown; coyote,
+    jump buffer and dash at 6 lengths, including a jump on the last coyote
+    frame and one frame late; the 60 Hz play values (18, 45 and 5 frames);
+    2,000 runs with uneven frame times; bad dt refused untouched. It fails
+    on the old headers (checks 7, 8, 10, 12 to 16, 19, 20).
+  - Tests run on Linux: the new test with g++ C++17
+    `-fsanitize=address,undefined -UNDEBUG`; every test that includes the
+    changed headers (platformer, stage_play*, survival_play*, stage
+    health/checkpoint/finishers/state, fighting_stage_runtime): 43 passed
+    under the same flags; C++20 `-Werror -pedantic` syntax check;
+    `check_test_registration.py` clean. `hybrid_project_session`,
+    `hybrid_project_persistence` and `hybrid_asset_pipeline` need
+    `<windows.h>` and were left to Windows CI.
+  - [ ] Windows PC: in the platformer, die on a hazard and confirm the
+    respawn fade and protection look unchanged; run off a ledge and jump
+    late, which now needs to be within 5 frames (0.1 s) at 60 Hz.
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave

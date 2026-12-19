@@ -861,6 +861,7 @@ if(BUILD_TESTING)
    fighting_preview_soak
    fighting_roster_assets
    fighting_stage_runtime
+   gameplay_frame_timer
    hybrid_asset_pipeline
    hybrid_audio_integration
    hybrid_engine

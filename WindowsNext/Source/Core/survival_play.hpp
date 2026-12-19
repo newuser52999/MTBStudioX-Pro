@@ -5,6 +5,7 @@
 // are metres; +y is north.
 #include "survival_runtime.hpp"
 #include "survival_bridge_motion.hpp"
+#include "frame_countdown.hpp"
 #include "survival_inventory.hpp"
 #include <algorithm>
 #include <cmath>
@@ -155,7 +156,7 @@ public:
   return true;
  }
  bool step(double dt,const SurvivalInput& input){
-  message_time_=(std::max)(0.0,message_time_-dt);
+  message_time_=mtb::gameplay::count_down(message_time_,dt);
   if(won_)return true;
   ControlInput controls;
   controls.move_x=input.move_x;controls.move_y=input.move_y;controls.walk=input.walk;
@@ -173,7 +174,7 @@ public:
    if(item.id==medkit_id&&inventory_.add(medkit_id,1,3)){item.taken=true;runtime_.notify_item_pickup();say("Picked up a medkit.");}
   }
   move_stalker(dt);
-  hurt_cooldown_=(std::max)(0.0,hurt_cooldown_-dt);
+  hurt_cooldown_=mtb::gameplay::count_down(hurt_cooldown_,dt);
   if(hurt_cooldown_<=0&&body().intersects({stalker_.x,stalker_.y,size,size})){
    health_-=stalker_.damage;hurt_cooldown_=1.0;runtime_.notify_threat();
    if(health_<=0){++deaths_;health_=100;say("You were caught. Back to the hall.");return place_start();}

@@ -1,4 +1,5 @@
 #pragma once
+#include "frame_countdown.hpp"
 #include "audio_gameplay_events.hpp"
 #include <algorithm>
 #include <array>
@@ -22,10 +23,9 @@ class AbilitySystem {
  // Timers counted down in frame steps leave rounding residue (4 s at 1/60 s a
  // step leaves about 1e-15 s), which kept a cooldown or shield one extra frame
  // at some frame rates and not others. Anything under a microsecond is done.
- static constexpr double finished_below=1e-6;
+ static constexpr double finished_below=mtb::gameplay::timer_finished_below;
  static double count_down(double seconds,double dt) {
-  const double left=seconds-dt;
-  return left<finished_below?0.0:left;
+  return mtb::gameplay::count_down(seconds,dt);
  }
  std::array<AbilitySpec,static_cast<unsigned>(AbilityKind::Count)> specs_{{
   {12,0.35,0,20},{18,4,3,0},{20,6,0,25},{15,2,0,0},{25,8,0,0},{30,10,12,1}
