@@ -1,6 +1,7 @@
 #pragma once
 #include "stage_effects.hpp"
 #include "scene2d.hpp"
+#include "frame_countdown.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -20,7 +21,7 @@ public:
  }
  bool advance(double dt){
  if(!std::isfinite(dt)||dt<0||dt>.25)return false;
- for(auto& e:events_){e.cooldown=std::max(0.0,e.cooldown-dt);if(e.active){e.elapsed+=dt;if(e.elapsed>=e.duration){e.active=false;e.cooldown=e.cooldown_duration;}}}return true;
+ for(auto& e:events_){e.cooldown=mtb::gameplay::count_down(e.cooldown,dt);if(e.active){e.elapsed+=dt;if(mtb::gameplay::reached(e.elapsed,e.duration)){e.active=false;e.cooldown=e.cooldown_duration;}}}return true;
  }
  bool activate_overlapping(const scene2d::Bounds& actor,StageEffects& effects){
  if(!actor.valid()||actor.width<=0||actor.height<=0)return false;

@@ -2108,6 +2108,169 @@ full suite still need verification after GitHub Actions billing is restored.
   - Windows PC: nothing new by hand (the test level has one medkit stack);
     the smoke CI runs the test.
 
+### Stage runtime save and load: damaged files and tiny lifts (Claude, 2026-12-19)
+- [x] Stage editor / physics robustness: the version 7 stage state block
+  (`Source/Core/stage_state.hpp`) had one hand-written test. New
+  `Tests/stage_state_fuzz_test.cpp` (CMake foreach list and windows-smoke
+  list) builds 400 stages only through `InteractiveStage`'s own calls (add,
+  configure_*, damage, pickup, release, set_motion, advance_*) with random
+  checkpoints, and checks save, load, save is byte-identical; then 3,000
+  damaged files (numbers replaced by huge, negative, out-of-range or
+  non-numeric values, tokens dropped, files cut short) either are refused
+  with the live stage untouched, or load a stage those calls could have made
+  and run 300 frames of lifts, doors, hazards and thrown pickups with every
+  step accepted and everything finite.
+  - Found and fixed:
+    - `save_stage_state` left the caller's stream at 17 digits (now put back,
+      as `character_model.hpp` already does).
+    - `InteractiveStage::replace_all` (`Source/Core/stage_objects.hpp`)
+      accepted values no call can produce: a pickup thrown at 1.8e308
+      units/s (later steps were refused, so every play frame failed), a lift
+      faster than 10,000, a door speed over 10, a locked door with key 0
+      (never opens), hazard periods over an hour or with only one period,
+      impact damage 0 or over 100,000, and two objects carried by one actor.
+      These now refuse the whole stage, so the project keeps its last good
+      state. Kept on purpose: a hazard may deal any finite rate
+      (`stage_play_hazard_test` check 13 says play caps a hit at full health).
+    - `advance_platforms`: a lift whose path is too short to measure at its
+      speed (e.g. 5e-320 long, reachable through `configure_platform`) went
+      NaN on its first step (speed*dt/length overflowed; fmod(inf,2) is
+      NaN). It now stays put, like a zero-length path.
+    - The test fails on the old headers (precision check, then the tiny lift
+      and the damaged-file limits).
+  - Tests run on Linux: the new test with g++ C++17
+    `-fsanitize=address,undefined -UNDEBUG` (6 s), C++20 strict syntax check;
+    stage_state, stage_objects, stage_checkpoint, stage_projectile_order,
+    stage_play, stage_play_lift, _pickup, _hazard, _recovery,
+    _editor_soak, stage_lift_ride_fuzz, stage_lift_obstacle_fuzz,
+    stage_editor_edit_fuzz and stage_object_editor under ASan/UBSan;
+    `check_test_registration.py` clean. `hybrid_project_persistence_test`,
+    `dialogue_persistence_test` and `stage_editor_document_test` need
+    `windows.h` (via `image_wic.hpp`), so the Windows CI runs those.
+  - [ ] Windows PC: save and reopen a project whose stage has a moving lift,
+    a locked door and a thrown crate; they should come back as left and Play
+    should still start.
+
+### Platformer abilities over time: cooldowns and summons (Claude, 2026-12-19)
+- [x] Gameplay robustness in `Source/Core/platformer_abilities.hpp`, which had
+  one hand-written test.
+  - Found and fixed:
+    - Cooldowns and the shield counted down by subtracting each frame's dt,
+      and the rounding residue (about 1e-15 s) kept them going one more
+      frame at some frame rates: the 4 s shield cooldown took 241 frames at
+      60 Hz and 481 at 120 Hz (should be 240 and 480); Heal took 361 at 60 Hz. A timer
+      under a microsecond now counts as finished.
+    - Summons never left: `summons` only went up, so after 16 casts Summon
+      was refused for good, though its spec has a 12 s duration.
+      `AbilityState::summon_seconds` now holds each summon's time left
+      (oldest first); `advance` removes those whose time is up and frees the
+      slot. `configure` refuses a Summon with no lifetime; `advance` refuses
+      a state with over 16 summons or a bad summon time, unchanged.
+  - New `Tests/platformer_ability_timing_test.cpp` (CMake foreach list and
+    windows-smoke list): every ability's cooldown and the shield at 12 frame
+    rates (30 to 240 Hz and uneven steps) end on frame ceil(t/dt); 16
+    summons, a 17th refused, the oldest leave first, a summon made at 60 Hz
+    is gone on frame 720; bad states refused untouched; 200 random runs of
+    2,000 frames with random casts and frame times keep every timer in
+    range, and a refused cast changes nothing. It fails on the old header.
+  - Tests run on Linux: the new test with g++ C++17
+    `-fsanitize=address,undefined -UNDEBUG`, C++20 `-Werror -pedantic`
+    syntax check; platformer_abilities, gameplay_runtime_audio, stage_play
+    and every stage_play_* test, stage_lift_ride_fuzz under ASan/UBSan;
+    `check_test_registration.py` clean.
+  - Play mode uses only Shield and Heal, so on a Windows PC the change shows
+    as the shield and heal cooldowns ending on the same frame at 60 and
+    120 Hz.
+  - [ ] Windows PC: in the platformer, hold shield (K / LB) against a hazard
+    on a 60 Hz and a 120 Hz or higher display; the shield should last 3 s
+    and be ready again 4 s after it was raised on both.
+
+### Gameplay timers end on their frame (Claude, 2026-12-19)
+- [x] The abilities fix above, applied to the other timers that count down
+  by subtracting each frame's dt. The rounding residue kept them one frame
+  longer at some frame rates, including platformer play's fixed 60 Hz:
+  - Found: respawn protection (0.3 s) lasted 19 frames, not 18; coyote time
+    (0.1 s) allowed a jump on a 6th airborne frame, not 5; hazard hit pause
+    (0.75 s) ran one frame over at 72, 120, 144 and 240 Hz; finisher active
+    time and cooldowns, jump buffer and dash had the same over-run.
+  - New `Source/Core/frame_countdown.hpp` (`mtb::gameplay::count_down`,
+    `reached`; under a microsecond is done), now used by
+    `stage_character_health.hpp` (hit pause, `protect`),
+    `platformer_motion.hpp` (coyote, jump buffer, dash),
+    `stage_finishers.hpp` (active time, cooldown), `survival_play.hpp`
+    (hurt cooldown, message time) and `platformer_abilities.hpp` (same
+    rule as before, now shared).
+  - New `Tests/gameplay_frame_timer_test.cpp` (CMake foreach list and
+    windows-smoke list): 13 frame rates (30 to 240 Hz, 59.94) times 14
+    lengths for hit pause, `protect`, finisher active and cooldown; coyote,
+    jump buffer and dash at 6 lengths, including a jump on the last coyote
+    frame and one frame late; the 60 Hz play values (18, 45 and 5 frames);
+    2,000 runs with uneven frame times; bad dt refused untouched. It fails
+    on the old headers (checks 7, 8, 10, 12 to 16, 19, 20).
+  - Tests run on Linux: the new test with g++ C++17
+    `-fsanitize=address,undefined -UNDEBUG`; every test that includes the
+    changed headers (platformer, stage_play*, survival_play*, stage
+    health/checkpoint/finishers/state, fighting_stage_runtime): 43 passed
+    under the same flags; C++20 `-Werror -pedantic` syntax check;
+    `check_test_registration.py` clean. `hybrid_project_session`,
+    `hybrid_project_persistence` and `hybrid_asset_pipeline` need
+    `<windows.h>` and were left to Windows CI.
+  - [ ] Windows PC: in the platformer, die on a hazard and confirm the
+    respawn fade and protection look unchanged; run off a ledge and jump
+    late, which now needs to be within 5 frames (0.1 s) at 60 Hz.
+
+### Stage transitions and effects end on their frame (Claude, 2026-12-19)
+- [x] The same residue in the timers that count up. Found: 74 of 204 length
+  and frame rate pairs ran one frame over in `StageTransitionSystem` (a 0.5 s
+  fade at 30 Hz exited in 16 frames, not 15) and in
+  `survival::CameraTransition`, so the transition camera was a hair short of
+  its target on the frame loading began; `StageEffects` debris lived one
+  frame too long at the same pairs.
+  - Fixed with `mtb::gameplay::reached` from `frame_countdown.hpp` in
+    `Source/Core/stage_transition.hpp` (elapsed snaps to the length, progress
+    exactly 1), `survival_camera_transition.hpp` and `stage_effects.hpp`.
+  - New `Tests/stage_transition_timing_test.cpp` (CMake foreach list and
+    windows-smoke list): 13 rates times 18 lengths for exit, enter, camera
+    move, camera on target when loading starts, and effect life; 2,000 runs
+    with uneven frame times counted in exact ticks; bad dt refused untouched;
+    a zero-length camera move. Fails on the old headers (checks 2, 5, 8, 11,
+    13, 15, 16).
+  - Tests run on Linux: the new test with g++ C++17
+    `-fsanitize=address,undefined -UNDEBUG`; the 36 tests that include the
+    changed headers or their users (stage_play*, survival_play*, finishers,
+    checkpoint, camera transition and fighting stage runtime) pass under the
+    same flags; C++20 `-Wpedantic -Werror` syntax check;
+    `check_test_registration.py` clean.
+  - Not changed here: the Survival Horror stalker's 6 s give-up; done in the
+    next item.
+  - Windows PC: nothing to see by eye beyond one frame; stage transitions are
+    not yet wired into a play window. Windows CI runs the new test.
+
+### Survival Horror stalker gives up on its frame (Claude, 2026-12-19)
+- [x] The stalker summed each step's dt and gave up once that was `>` 6 s.
+  The level steps at a fixed 60 Hz, and 360 steps of 1/60 add up to
+  5.999999999999984, so it searched a 361st step (6.017 s) every time.
+  - Fixed in `Source/Core/survival_play.hpp` with
+    `mtb::gameplay::reached` from `frame_countdown.hpp`: it gives up on
+    exactly the 360th step out of sight.
+  - New `Tests/survival_stalker_give_up_test.cpp` (CMake foreach list and
+    windows-smoke list): gives up on step 360 and not 359; walks to where it
+    last saw the player and stays there for 600 more steps; seeing the player
+    again 200 steps in starts the 6 s over; through `update()` at 30, 60 and
+    120 Hz it gives up on call 180, 360 and 720; at 59.94, 75, 144 Hz and an
+    uneven frame time it searches 6 s to the microsecond; NaN and negative
+    frame times are refused and leave the search as it was. Fails on the old
+    header (check 3).
+  - Tests run on Linux: the new test with g++ C++17
+    `-fsanitize=address,undefined -UNDEBUG`; the other tests that include
+    `survival_play.hpp` or `play_input_map.hpp` (survival_play, _edge,
+    _soak, survival_stalker_sight, survival_won_input,
+    survival_bridge_motion, play_input_map, play_exit_gesture) pass under
+    the same flags; C++20 `-Wpedantic -Werror` syntax check;
+    `check_test_registration.py` clean.
+  - Windows PC: nothing new to see; the stalker stops searching 1/60 s
+    sooner. Windows CI runs the new test.
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave

@@ -1,5 +1,6 @@
 #pragma once
 #include "stage_physics_bridge.hpp"
+#include "frame_countdown.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -29,7 +30,7 @@ public:
  }
  bool advance(double dt){
  if(!std::isfinite(dt)||dt<0||dt>.25)return false;
- invulnerability_=(std::max)(0.0,invulnerability_-dt);return true;
+ invulnerability_=mtb::gameplay::count_down(invulnerability_,dt);return true;
  }
  void reset(){current_=maximum_;invulnerability_=0;}
  // Cannot be hurt for this long (or longer, if already protected).

@@ -897,6 +897,7 @@ if(BUILD_TESTING)
    fighting_preview_soak
    fighting_roster_assets
    fighting_stage_runtime
+   gameplay_frame_timer
    hybrid_asset_pipeline
    hybrid_audio_integration
    hybrid_engine
@@ -936,6 +937,7 @@ if(BUILD_TESTING)
    path_within
    physics_character_cancel
    physics_provider_exception
+   platformer_ability_timing
    play_camera
    play_camera_bounds
    play_camera_fuzz
@@ -988,6 +990,8 @@ if(BUILD_TESTING)
    stage_projectile_order
    stage_start_point_blocked
    stage_start_point_place
+   stage_state_fuzz
+   stage_transition_timing
    stage_view_drag
    stage_zip
    stage_zoom_anchor
@@ -998,6 +1002,7 @@ if(BUILD_TESTING)
    survival_play
    survival_play_edge
    survival_play_soak
+   survival_stalker_give_up
    survival_stalker_sight
    survival_wall_contact
    survival_won_input

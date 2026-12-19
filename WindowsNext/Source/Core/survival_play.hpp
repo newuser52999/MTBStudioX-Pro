@@ -5,6 +5,7 @@
 // are metres; +y is north.
 #include "survival_runtime.hpp"
 #include "survival_bridge_motion.hpp"
+#include "frame_countdown.hpp"
 #include "survival_inventory.hpp"
 #include <algorithm>
 #include <cmath>
@@ -84,7 +85,12 @@ private:
   if(sees_player(blockers)){
    stalker_.chasing=true;stalker_.lost_time=0;
    stalker_.seen_x=runtime_.player().x;stalker_.seen_y=runtime_.player().y;
-  }else if(stalker_.chasing&&(stalker_.lost_time+=dt)>give_up)stalker_.chasing=false;
+  }else if(stalker_.chasing){
+   // Searches for give_up seconds of steps, then stops: 360 steps at 60 Hz.
+   // A plain sum of 360 steps is a hair under 6, so `>` searched a 361st.
+   stalker_.lost_time+=dt;
+   if(mtb::gameplay::reached(stalker_.lost_time,give_up))stalker_.chasing=false;
+  }
   if(!stalker_.chasing)return;
   const double to_x=stalker_.seen_x-stalker_.x,to_y=stalker_.seen_y-stalker_.y,gap=std::hypot(to_x,to_y);
   if(gap<0.01)return;
@@ -155,7 +161,7 @@ public:
   return true;
  }
  bool step(double dt,const SurvivalInput& input){
-  message_time_=(std::max)(0.0,message_time_-dt);
+  message_time_=mtb::gameplay::count_down(message_time_,dt);
   if(won_)return true;
   ControlInput controls;
   controls.move_x=input.move_x;controls.move_y=input.move_y;controls.walk=input.walk;
@@ -173,7 +179,7 @@ public:
    if(item.id==medkit_id&&inventory_.add(medkit_id,1,3)){item.taken=true;runtime_.notify_item_pickup();say("Picked up a medkit.");}
   }
   move_stalker(dt);
-  hurt_cooldown_=(std::max)(0.0,hurt_cooldown_-dt);
+  hurt_cooldown_=mtb::gameplay::count_down(hurt_cooldown_,dt);
   if(hurt_cooldown_<=0&&body().intersects({stalker_.x,stalker_.y,size,size})){
    health_-=stalker_.damage;hurt_cooldown_=1.0;runtime_.notify_threat();
    if(health_<=0){++deaths_;health_=100;say("You were caught. Back to the hall.");return place_start();}

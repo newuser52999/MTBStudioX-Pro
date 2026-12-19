@@ -128,7 +128,7 @@ public:
  bool advance_platforms(double dt){
  if(!std::isfinite(dt)||dt<0||dt>.25)return false;
  for(const auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Platform&&o.speed>0){double length=std::hypot(o.end_x-o.start_x,o.end_y-o.start_y);if(!std::isfinite(length))return false;}
- for(auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Platform&&o.speed>0){double length=std::hypot(o.end_x-o.start_x,o.end_y-o.start_y);if(length<=0)continue;/* nowhere to go: it stays put */double delta=o.speed*dt/length;if(o.returning){o.progress+=delta;if(o.progress>2)o.progress=std::fmod(o.progress,2.0);double t=o.progress<=1?o.progress:2-o.progress;o.visual.bounds.x=o.start_x+(o.end_x-o.start_x)*t;o.visual.bounds.y=o.start_y+(o.end_y-o.start_y)*t;}else{o.progress=(std::min)(1.0,o.progress+delta);o.visual.bounds.x=o.start_x+(o.end_x-o.start_x)*o.progress;o.visual.bounds.y=o.start_y+(o.end_y-o.start_y)*o.progress;}}
+ for(auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Platform&&o.speed>0){double length=std::hypot(o.end_x-o.start_x,o.end_y-o.start_y);if(length<=0)continue;/* nowhere to go: it stays put */double delta=o.speed*dt/length;if(!std::isfinite(delta))continue;/* a path too short to measure at this speed: it stays put too, instead of fmod(inf,2) making it NaN */if(o.returning){o.progress+=delta;if(o.progress>2)o.progress=std::fmod(o.progress,2.0);double t=o.progress<=1?o.progress:2-o.progress;o.visual.bounds.x=o.start_x+(o.end_x-o.start_x)*t;o.visual.bounds.y=o.start_y+(o.end_y-o.start_y)*t;}else{o.progress=(std::min)(1.0,o.progress+delta);o.visual.bounds.x=o.start_x+(o.end_x-o.start_x)*o.progress;o.visual.bounds.y=o.start_y+(o.end_y-o.start_y)*o.progress;}}
  return true;
  }
  bool configure_door(std::uint64_t id,bool locked,std::uint64_t key,double speed=2){
@@ -163,10 +163,26 @@ public:
  }
  bool hazard_active(std::uint64_t id)const{for(const auto& o:objects_)if(o.visual.id==id&&o.enabled&&o.hazard_enabled&&o.kind==ObjectKind::Hazard)return o.active_period==0||o.inactive_period==0||std::fmod(o.phase,o.active_period+o.inactive_period)<o.active_period;return false;}
  double hazard_damage(std::uint64_t id,const scene2d::Bounds& target,double dt)const{if(!std::isfinite(dt)||dt<0||dt>.25)return 0;for(const auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Hazard&&hazard_active(id)&&o.visual.bounds.intersects(target))return o.damage_per_second*dt;return 0;}
+ // Takes a whole stage, as loaded from a project. Accepts only what this
+ // class's own calls could have made: a damaged file with, say, a lift speed
+ // of 1e300, a pickup thrown at 1e308 units/s (its next step is refused), a
+ // locked door without a key (it can never open) or two objects carried by
+ // one actor is refused as a whole. One exception, kept on purpose: a hazard
+ // may deal any finite rate; play mode caps a hit at full health
+ // (stage_play_hazard_test check 13).
  bool replace_all(const std::vector<InteractiveObject>& items){
- if(items.size()>4096)return false;
- InteractiveStage validated;
- for(const auto& o:items){auto candidate=o;candidate.carrier=0;if(!candidate.health&&!candidate.enabled&&candidate.kind==ObjectKind::Destructible)candidate.health=1;if(!validated.add(candidate)||!std::isfinite(o.previous_x)||!std::isfinite(o.previous_y)||!std::isfinite(o.start_x)||!std::isfinite(o.start_y)||!std::isfinite(o.end_x)||!std::isfinite(o.end_y)||!std::isfinite(o.speed)||o.speed<0||!std::isfinite(o.progress)||o.progress<0||o.progress>2||!std::isfinite(o.door_progress)||o.door_progress<0||o.door_progress>1||!std::isfinite(o.door_speed)||o.door_speed<=0||!std::isfinite(o.damage_per_second)||o.damage_per_second<0||!std::isfinite(o.active_period)||o.active_period<0||!std::isfinite(o.inactive_period)||o.inactive_period<0||!std::isfinite(o.phase)||o.phase<0)return false;}
+ if(items.size()>4096)return false;InteractiveStage validated;
+ auto within=[](double v,double lo,double hi){return std::isfinite(v)&&v>=lo&&v<=hi;};
+ for(const auto& o:items){auto candidate=o;candidate.carrier=0;if(!candidate.health&&!candidate.enabled&&candidate.kind==ObjectKind::Destructible)candidate.health=1;if(!validated.add(candidate)||!std::isfinite(o.previous_x)||!std::isfinite(o.previous_y)||!std::isfinite(o.start_x)||!std::isfinite(o.start_y)||!std::isfinite(o.end_x)||!std::isfinite(o.end_y)||!std::isfinite(o.speed)||o.speed<0||!std::isfinite(o.progress)||o.progress<0||o.progress>2||!std::isfinite(o.door_progress)||o.door_progress<0||o.door_progress>1||!std::isfinite(o.door_speed)||o.door_speed<=0||!std::isfinite(o.damage_per_second)||o.damage_per_second<0||!std::isfinite(o.active_period)||o.active_period<0||!std::isfinite(o.inactive_period)||o.inactive_period<0||!std::isfinite(o.phase)||o.phase<0)return false;
+  // The limits release/set_motion, set_impact_damage, configure_platform,
+  // configure_door and configure_hazard (except its damage) enforce. A hazard's phase may reach
+  // one whole cycle (advance_hazards keeps it below active+inactive).
+  if(!within(o.vx,-10000,10000)||!within(o.vy,-10000,10000)||!o.impact_damage||o.impact_damage>100000||
+     o.speed>10000||o.door_speed>10||(o.locked&&!o.required_key)||
+     o.active_period>3600||o.inactive_period>3600||
+     (o.active_period==0)!=(o.inactive_period==0)||o.phase>7200)return false;
+  if(o.carrier)for(const auto& other:items)if(&other!=&o&&other.carrier==o.carrier)return false;
+ }
  objects_=items;return true;
  }
  const std::vector<InteractiveObject>& objects()const{return objects_;}
