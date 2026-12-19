@@ -2244,6 +2244,40 @@ full suite still need verification after GitHub Actions billing is restored.
   - Windows PC: nothing new to see; the stalker stops searching 1/60 s
     sooner. Windows CI runs the new test.
 
+### Fixed 60 Hz steps from real frame times (Claude, 2026-12-19)
+- [x] `StagePlay`, `SurvivalPlay` and `PhysicsBridge::advance` step at a fixed
+  1/60 s while the accumulated frame time holds a whole step, compared with a
+  strict `>=`. Real frame times are whole clock ticks (ns from steady_clock,
+  100 ns from QPC), so a 60 Hz display hands over 0.016666667 or 0.016666666
+  s: the accumulator sat a hair under a step and one frame in three ran no
+  step while one in three ran two (2,000 of 6,000 each in a simulation), a
+  judder on a smooth display. A step is now due within a microsecond
+  (`mtb::gameplay::reached`), so the game is never more than 1 us behind the
+  clock and a frame 1 ms short of a step still waits.
+  - Files: `Source/Core/stage_play.hpp`, `survival_play.hpp`,
+    `stage_physics_bridge.hpp`.
+  - New `Tests/fixed_step_frame_pacing_test.cpp` (CMake foreach list and
+    windows-smoke list): StagePlay and SurvivalPlay fed tick-rounded frame
+    times at 30, 50, 59.94, 60, 75, 120, 144 and 240 Hz (1 ns and 100 ns
+    ticks) match, frame for frame, a twin given exactly the steps owed; the
+    bridge steps its provider exactly as owed at each rate and reports caught
+    up; a frame one tick short of 1/60 steps once; 60 frames 1 ms short make
+    56 steps, not 60; NaN and negative times still refused. Fails on the old
+    headers (checks 6 and 9).
+  - Tests run on Linux: the new test with g++ C++17
+    `-fsanitize=address,undefined -UNDEBUG`; the 33 tests that include the
+    changed headers or their users (stage_play*, survival_*, stage_physics_basic
+    and _bridge, platformer_physics_character, the stage object and lift
+    edit suites, physics_provider_exception and gameplay_runtime_audio) pass
+    under the same flags; C++20 `-Wpedantic` syntax check;
+    `check_test_registration.py` clean.
+  - Not changed: the fighting preview's 100 Hz loop in `main.cpp` (steps of
+    0.01 from ~60 Hz frames are uneven by design).
+  - Windows PC: the play windows run on a 15 ms WM_TIMER, so their frame
+    times wander more than a microsecond anyway; check by eye that running in
+    the test level and Survival Horror looks no worse. Windows CI runs the new
+    test.
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave

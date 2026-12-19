@@ -1,5 +1,6 @@
 #pragma once
 #include "stage_objects.hpp"
+#include "frame_countdown.hpp"
 #include <functional>
 #include <cmath>
 #include <cstdint>
@@ -67,7 +68,7 @@ public:
  }
  bool add_body(const PhysicsBodyState& body){if(provider_==PhysicsProvider::None||!body.object_id||!std::isfinite(body.x)||!std::isfinite(body.y)||!std::isfinite(body.vx)||!std::isfinite(body.vy))return false;try{return callbacks_.add_body(body);}catch(...){return false;}}
  bool set_velocity(std::uint64_t id,double x,double y){if(provider_==PhysicsProvider::None||!id||!std::isfinite(x)||!std::isfinite(y))return false;try{return callbacks_.set_velocity(id,x,y);}catch(...){return false;}}
- bool advance(double dt){if(provider_==PhysicsProvider::None||!std::isfinite(dt)||dt<0||dt>.25)return false;if(!platform_rises_fresh_)platform_rises_.clear();platform_rises_fresh_=false;accumulator_+=dt;unsigned steps=0;while(accumulator_>=fixed_step_&&steps<15){try{if(!callbacks_.step(fixed_step_))return false;}catch(...){return false;}accumulator_-=fixed_step_;++steps;}return accumulator_<fixed_step_;}
+ bool advance(double dt){if(provider_==PhysicsProvider::None||!std::isfinite(dt)||dt<0||dt>.25)return false;if(!platform_rises_fresh_)platform_rises_.clear();platform_rises_fresh_=false;accumulator_+=dt;unsigned steps=0;while(mtb::gameplay::reached(accumulator_,fixed_step_)&&steps<15){try{if(!callbacks_.step(fixed_step_))return false;}catch(...){return false;}accumulator_-=fixed_step_;++steps;}return !mtb::gameplay::reached(accumulator_,fixed_step_);}
  bool read(std::uint64_t id,PhysicsBodyState& state)const{if(provider_==PhysicsProvider::None||!id)return false;try{PhysicsBodyState next;if(!callbacks_.read_body(id,next)||next.object_id!=id||!std::isfinite(next.x)||!std::isfinite(next.y)||!std::isfinite(next.vx)||!std::isfinite(next.vy))return false;state=next;return true;}catch(...){return false;}}
  struct CharacterContact {std::uint64_t object_id=0;bool grounded=false,blocked_by_door=false;double hazard_damage=0;std::vector<std::uint64_t> hazards;};
  bool register_character(const PhysicsBodyState& body){
