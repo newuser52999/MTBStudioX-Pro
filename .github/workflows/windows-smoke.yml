@@ -114,6 +114,7 @@ jobs:
           physics_character_cancel_test
           physics_provider_exception_test
           play_camera_bounds_test
+          play_camera_fuzz_test
           play_camera_test
           play_exit_gesture_test
           play_input_map_test

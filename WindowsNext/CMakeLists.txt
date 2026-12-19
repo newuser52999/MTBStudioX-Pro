@@ -885,6 +885,7 @@ if(BUILD_TESTING)
    physics_provider_exception
    play_camera
    play_camera_bounds
+   play_camera_fuzz
    play_exit_gesture
    play_input_map
    processing_stats

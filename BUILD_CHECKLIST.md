@@ -1863,6 +1863,39 @@ full suite still need verification after GitHub Actions billing is restored.
     and CTest of the new target; `check_test_registration.py` clean.
   - Windows PC: nothing new to check by hand; the smoke CI runs the test.
 
+### Play camera keeps the player on screen (Claude, 2026-12-19)
+- [x] Physics/stage gap follow-up to the lift fuzz tests: the camera that
+  follows the player. New `Tests/play_camera_fuzz_test.cpp` (CMake foreach
+  list and windows-smoke list) runs 1,200 stages of whole and fractional
+  sizes (smaller than the view up to eight screens wide) for 900 frames
+  each, about a million frames: walking, turning, jumps and falls, lifts that
+  raise the stage's top edge, respawns near and far, standing still, uneven
+  frame times and NaN/infinite inputs; plus 200 runs of the screen shake.
+  Checks: the camera is finite and inside the current stage every frame, a
+  bad input never moves it, the whole player is on screen every frame, a
+  still player is settled on, and the shake never grows on its own, stays
+  within its amount and dies away.
+  - Found and fixed two moments where the player left the screen, in
+    `Source/AppShell/play_camera.hpp`: (1) falling onto the stage's bottom
+    floor, the eased camera approached its clamped bound ever more slowly
+    and the player's feet dropped below the screen for a few frames;
+    (2) a respawn just under the 400 px cut distance (for example 378 px)
+    was a pan with the player off screen until the camera caught up. The
+    eased position is now pushed just far enough to keep the whole player
+    in view (`keep_in_view`, before the stage clamp). It only acts at the
+    screen's edges, so ordinary easing, the dead zone, cuts and the lead
+    are unchanged. The test fails on the old header, and also if the
+    per-frame stage clamp is removed.
+  - Tests run on Linux: the new test with g++ C++17
+    `-fsanitize=address,undefined -UNDEBUG` (0.4 s) and a C++20
+    `-Wall -Wextra -Wpedantic -Werror` syntax check; play_camera,
+    play_camera_bounds and stage_edit_history_edge under ASan/UBSan; Linux
+    CMake Release build and CTest of the three camera targets;
+    `check_test_registration.py` clean.
+  - [ ] Windows PC: in the platformer, fall from high up onto the lowest
+    floor of a tall stage; the player's feet never dip below the window.
+    Die and respawn a short way off; the player never vanishes off the edge.
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave
