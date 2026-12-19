@@ -42,6 +42,20 @@ class PhysicsBridge {
  return o.kind!=ObjectKind::Door||!stage.door_passable(o.visual.id);
  }
  static constexpr double fixed_step_=1.0/60.0;
+ // A few rounding steps at the size of the numbers compared.
+ static double edge_tolerance(double a,double b){return 4*2.220446049250313e-16*(std::max)({1.0,std::abs(a),std::abs(b)});}
+ // a is clearly before b: not merely equal to it after rounding.
+ static bool before(double a,double b){return a<b-edge_tolerance(a,b);}
+ // Overlap by more than rounding.
+ static bool overlapping(const scene2d::Bounds& a,const scene2d::Bounds& b){
+  return before(a.x,b.x+b.width)&&before(b.x,a.x+a.width)&&before(a.y,b.y+b.height)&&before(b.y,a.y+a.height);
+ }
+ // The largest start whose far edge (start + size) does not pass edge.
+ static double flush_before(double edge,double size){
+  double start=edge-size;
+  while(start+size>edge)start=std::nextafter(start,-HUGE_VAL);
+  return start;
+ }
 public:
  PhysicsProvider provider()const{return provider_;}
  bool select(PhysicsProvider provider,const PhysicsCallbacks& callbacks){
@@ -156,21 +170,25 @@ public:
  const double dx=desired.x-previous.x,dy=desired.y-previous.y;
  // Resolve horizontal movement in the direction of travel first. This avoids
  // choosing the wrong side of a thin wall when the body has crossed it.
+ // Edges are compared with a tolerance of a few rounding steps: a body put
+ // against a block (b.y - height) can end one rounding step inside it, and
+ // judged exactly it would then count as already inside and fall through the
+ // floor on the next step, or catch on the seam between two touching tiles.
  for(const auto& o:stage.objects()){
   if(!blocks(stage,o))continue;
   const auto& b=o.visual.bounds;
   // Use the previous height: something the body only reaches by moving vertically
   // is a floor or ceiling for the second pass, not a wall.
-  const bool vertical_overlap=previous.y<b.y+b.height&&b.y<previous.y+previous.height;
+  const bool vertical_overlap=before(previous.y,b.y+b.height)&&before(b.y,previous.y+previous.height);
   if(!vertical_overlap)continue;
-  if(dx>0&&previous.x+previous.width<=b.x&&next.bounds.x+next.bounds.width>b.x){
-   next.bounds.x=b.x-next.bounds.width;next.hit_right=true;
-  }else if(dx<0&&previous.x>=b.x+b.width&&next.bounds.x<b.x+b.width){
+  if(dx>0&&!before(b.x,previous.x+previous.width)&&next.bounds.x+next.bounds.width>b.x){
+   next.bounds.x=flush_before(b.x,next.bounds.width);next.hit_right=true;
+  }else if(dx<0&&!before(previous.x,b.x+b.width)&&next.bounds.x<b.x+b.width){
    next.bounds.x=b.x+b.width;next.hit_left=true;
-  }else if(next.bounds.intersects(b)&&!previous.intersects(b)){
+  }else if(overlapping(next.bounds,b)&&!overlapping(previous,b)){
    const double left=next.bounds.x+next.bounds.width-b.x;
    const double right=b.x+b.width-next.bounds.x;
-   if(left<=right){next.bounds.x=b.x-next.bounds.width;next.hit_right=true;}
+   if(left<=right){next.bounds.x=flush_before(b.x,next.bounds.width);next.hit_right=true;}
    else{next.bounds.x=b.x+b.width;next.hit_left=true;}
   }
  }
@@ -179,16 +197,16 @@ public:
  for(const auto& o:stage.objects()){
   if(!blocks(stage,o))continue;
   const auto& b=o.visual.bounds;
-  const bool horizontal=next.bounds.x<b.x+b.width&&b.x<next.bounds.x+next.bounds.width;
+  const bool horizontal=before(next.bounds.x,b.x+b.width)&&before(b.x,next.bounds.x+next.bounds.width);
   if(!horizontal)continue;
-  if(dy>0&&previous.y+previous.height<=b.y&&next.bounds.y+next.bounds.height>b.y){
-   next.bounds.y=b.y-next.bounds.height;next.grounded=true;
-  }else if(dy<0&&previous.y>=b.y+b.height&&next.bounds.y<b.y+b.height){
+  if(dy>0&&!before(b.y,previous.y+previous.height)&&next.bounds.y+next.bounds.height>b.y){
+   next.bounds.y=flush_before(b.y,next.bounds.height);next.grounded=true;
+  }else if(dy<0&&!before(previous.y,b.y+b.height)&&next.bounds.y<b.y+b.height){
    next.bounds.y=b.y+b.height;next.hit_ceiling=true;
-  }else if(next.bounds.intersects(b)&&!previous.intersects(b)){
+  }else if(overlapping(next.bounds,b)&&!overlapping(previous,b)){
    const double up=next.bounds.y+next.bounds.height-b.y;
    const double down=b.y+b.height-next.bounds.y;
-   if(up<=down){next.bounds.y=b.y-next.bounds.height;next.grounded=true;}
+   if(up<=down){next.bounds.y=flush_before(b.y,next.bounds.height);next.grounded=true;}
    else{next.bounds.y=b.y+b.height;next.hit_ceiling=true;}
   }
  }

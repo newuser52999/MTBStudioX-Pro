@@ -905,6 +905,7 @@ if(BUILD_TESTING)
    stage_background
    stage_camera_transition_cancel
    stage_ceiling_landing
+   stage_collision_resolve_fuzz
    stage_config
    stage_edit_history_edge
    stage_editor_document

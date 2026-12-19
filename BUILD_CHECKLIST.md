@@ -1735,6 +1735,39 @@ full suite still need verification after GitHub Actions billing is restored.
     ASan/UBSan: all pass.
   - Windows PC: nothing new to check by hand; the smoke CI runs the test.
 
+### Collision rounding: no falling through floors (Claude, 2026-12-19)
+- [x] Physics/stage gap, found by a new fuzz test. In
+  `Source/Core/stage_physics_bridge.hpp`, `resolve_character_motion` put a
+  landing body at `floor_top - height`, which at fractional coordinates can
+  round to one step inside the floor. The next step then judged the body as
+  already inside the floor and let it fall straight through (reproduced: a
+  body landing on ground at y=235.7496 sank 11 px a frame and fell out). Edges
+  are now compared with a tolerance of a few rounding steps, a body put against
+  the left or top of a block is placed so it never passes that edge, and a
+  touch within rounding no longer counts as a hit (before, running flush under
+  a ceiling could report `hit_ceiling` while moving sideways). Integer stage
+  coordinates behave exactly as before. One-way platforms are unchanged.
+  - New `Tests/stage_collision_resolve_fuzz_test.cpp` (CMake foreach list and
+    windows-smoke list): 600 random stages of ground, open and closed doors,
+    whole and broken crates, hazards and pickups, many snapped to a grid so
+    edges touch; about 90,000 moves shorter than the body and smallest block.
+    The body must end clear of every solid block, never move further than asked
+    or backwards, report wall and ceiling hits only in its direction of travel,
+    and an unobstructed move must go exactly where asked. It also replays the
+    falling-through case for six frames and walks across three touching tiles.
+    The old header fails it (78 failures, including the fall-through case).
+  - Tests run on Linux with g++ `-fsanitize=address,undefined -UNDEBUG`: the
+    new test plus the 38 other Linux-buildable tests that touch stage physics,
+    stage play, survival play or physics characters (stage_physics_bridge,
+    stage_physics_basic, stage_ceiling_landing, stage_play*,
+    stage_play_editor_soak, survival_bridge_motion, survival_play*,
+    platformer_*, fighting_physics_runtime and others): all pass. Five
+    hybrid_* and dialogue persistence tests need `windows.h` and are left to
+    Windows CI.
+  - [ ] Windows PC: in a project stage with a floor at a fractional position
+    (drag without Snap), jump and land on it many times; the player never
+    sinks into it or drops through.
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave
