@@ -215,18 +215,52 @@ public:
     }
 
 private:
-    [[nodiscard]] static std::string normalize_label(const std::string_view in)
+    // A root label as path segments, compared without case and with either
+    // separator. A leading separator is kept as an empty first segment, so
+    // "/" and "\\" are the root that contains every absolute label. "." and
+    // empty segments are dropped and ".." removes the previous segment.
+    struct Label {
+        std::vector<std::string> segments{};
+        bool valid = true;
+        [[nodiscard]] bool empty() const noexcept { return segments.empty(); }
+    };
+
+    [[nodiscard]] static Label normalize_label(const std::string_view in)
     {
-        std::string out;
-        out.reserve(in.size());
-        for (const char ch : in) {
-            const char c = (ch == '\\') ? '/' : ch;
-            out.push_back(static_cast<char>(
-                std::tolower(static_cast<unsigned char>(c))));
+        Label out;
+        std::string segment;
+        bool absolute = false;
+        auto flush = [&] {
+            if (segment.empty() || segment == ".") {
+                // Same folder.
+            } else if (segment == "..") {
+                // Climbing above the start (or above an absolute root) has no
+                // safe meaning for a root label.
+                if (out.segments.empty() ||
+                    (out.segments.size() == 1U && absolute)) {
+                    out.valid = false;
+                } else {
+                    out.segments.pop_back();
+                }
+            } else {
+                out.segments.push_back(segment);
+            }
+            segment.clear();
+        };
+        for (std::size_t i = 0; i < in.size(); ++i) {
+            const char ch = in[i];
+            if (ch == '/' || ch == '\\') {
+                if (i == 0U) {
+                    absolute = true;
+                    out.segments.emplace_back();
+                }
+                flush();
+            } else {
+                segment.push_back(static_cast<char>(
+                    std::tolower(static_cast<unsigned char>(ch))));
+            }
         }
-        while (out.size() > 1U && out.back() == '/') {
-            out.pop_back();
-        }
+        flush();
         return out;
     }
 
@@ -236,10 +270,13 @@ private:
         const std::string_view output_root,
         const bool require_separate)
     {
-        const std::string src = normalize_label(source_root);
-        const std::string stg = normalize_label(staging_root);
-        const std::string out = normalize_label(output_root);
+        const Label src = normalize_label(source_root);
+        const Label stg = normalize_label(staging_root);
+        const Label out = normalize_label(output_root);
 
+        if (!src.valid || !stg.valid || !out.valid) {
+            return false;
+        }
         if (src.empty() && stg.empty() && out.empty()) {
             return false;
         }
@@ -260,20 +297,16 @@ private:
         return true;
     }
 
-    [[nodiscard]] static bool paths_overlap(
-        const std::string_view a,
-        const std::string_view b) noexcept
+    // True when one label is the other or contains it.
+    [[nodiscard]] static bool paths_overlap(const Label& a, const Label& b)
     {
-        if (a == b) {
-            return true;
+        const std::size_t n = (std::min)(a.segments.size(), b.segments.size());
+        for (std::size_t i = 0; i < n; ++i) {
+            if (a.segments[i] != b.segments[i]) {
+                return false;
+            }
         }
-        if (a.size() < b.size() && b.starts_with(a) && b[a.size()] == '/') {
-            return true;
-        }
-        if (b.size() < a.size() && a.starts_with(b) && a[b.size()] == '/') {
-            return true;
-        }
-        return false;
+        return true;
     }
 };
 

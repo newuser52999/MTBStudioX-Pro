@@ -143,11 +143,13 @@ public:
                 report.missing_sources.push_back(input.source_path);
                 continue;
             }
-            const std::string& trimmed_text = input.notice_text;
-            if (trimmed_text.size() > max_notice_bytes_per_entry) {
+            if (input.notice_text.size() > max_notice_bytes_per_entry) {
                 report.missing_sources.push_back(input.source_path);
                 continue;
             }
+            // Whitespace alone is not a notice.
+            const std::string trimmed_text =
+                trim_and_bound(input.notice_text, max_notice_bytes_per_entry);
             if (trimmed_text.empty()) {
                 if (input.attribution_required) {
                     report.status = LicenceStatus::EmptyNoticeText;
@@ -187,7 +189,7 @@ public:
                 report.preserved_notices.begin(),
                 report.preserved_notices.end(),
                 [&path](const PreservedLicenceNotice& n) {
-                    return n.source_path == path;
+                    return same_relative_path(n.source_path, path);
                 });
             if (!path_covered) {
                 report.missing_sources.push_back(path);
@@ -253,6 +255,25 @@ public:
     }
 
 private:
+    // The importer treats paths without case and with either separator as one
+    // file (CloneSourceImporter::comparison_key); match notices the same way.
+    [[nodiscard]] static bool same_relative_path(
+        const std::string_view a, const std::string_view b) noexcept
+    {
+        if (a.size() != b.size()) {
+            return false;
+        }
+        for (std::size_t i = 0U; i < a.size(); ++i) {
+            const char x = a[i] == '\\' ? '/' : a[i];
+            const char y = b[i] == '\\' ? '/' : b[i];
+            if (std::tolower(static_cast<unsigned char>(x)) !=
+                std::tolower(static_cast<unsigned char>(y))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     [[nodiscard]] static std::string trim_and_bound(
         const std::string_view input,
         const std::size_t max_bytes)

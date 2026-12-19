@@ -1089,6 +1089,15 @@ if(BUILD_TESTING AND NOT TARGET clone_working_file_store_safety_test)
  add_test(NAME clone_working_file_store_safety_test COMMAND clone_working_file_store_safety_test)
 endif()
 
+# Permission guard and project analyzer: root overlap (case, separators, dot
+# segments, filesystem roots), online/AI consent, links, licence notices and
+# workspace transitions.
+if(BUILD_TESTING AND NOT TARGET clone_project_analyzer_test)
+ add_executable(clone_project_analyzer_test Tests/clone_project_analyzer_test.cpp)
+ target_compile_features(clone_project_analyzer_test PRIVATE cxx_std_20)
+ add_test(NAME clone_project_analyzer_test COMMAND clone_project_analyzer_test)
+endif()
+
 if(BUILD_TESTING AND NOT TARGET clone_output_publisher_test)
  add_executable(clone_output_publisher_test Tests/clone_output_publisher_test.cpp)
  target_compile_features(clone_output_publisher_test PRIVATE cxx_std_20)
