@@ -711,7 +711,8 @@ if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_test(NAME hybrid_engine_test COMMAND hybrid_engine_test)
 endif()
 
-if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
+# Windows-only: the recording publish path it covers is Win32 (AppShell/recording_publish.hpp).
+if(BUILD_TESTING AND MTB_FULL_TEST_SUITE AND WIN32)
  add_executable(hybrid_asset_pipeline_test Tests/hybrid_asset_pipeline_test.cpp Source/Core/audio_optional_codec_decoder.cpp)
  target_compile_features(hybrid_asset_pipeline_test PRIVATE cxx_std_20)
  add_test(NAME hybrid_asset_pipeline_test COMMAND hybrid_asset_pipeline_test)
@@ -1029,6 +1030,10 @@ if(BUILD_TESTING)
   if(TARGET ${test_name}_test)
    continue()
   endif()
+  # Win32-only recording publish path (AppShell/recording_publish.hpp).
+  if(NOT WIN32 AND test_name STREQUAL "hybrid_asset_pipeline")
+   continue()
+  endif()
   if(test_name STREQUAL "audio_asset_importer" OR test_name STREQUAL "hybrid_audio_integration" OR test_name STREQUAL "speech_generation_service" OR test_name STREQUAL "hybrid_asset_pipeline" OR test_name STREQUAL "timeline_viewport_windows_video" OR test_name STREQUAL "windows_speech_provider" OR test_name STREQUAL "dialogue_voice" OR test_name STREQUAL "project_wav_dialogue_audio_source" OR test_name STREQUAL "dialogue_voice_generation_workflow" OR test_name STREQUAL "timeline_audio" OR test_name STREQUAL "timeline_viewport" OR test_name STREQUAL "clone_audio_asset_importer")
    add_executable(${test_name}_test Tests/${test_name}_test.cpp Source/Core/audio_optional_codec_decoder.cpp)
   else()
@@ -1067,6 +1072,16 @@ if(BUILD_TESTING AND NOT TARGET clone_working_file_store_test)
  add_executable(clone_working_file_store_test Tests/clone_working_file_store_test.cpp)
  target_compile_features(clone_working_file_store_test PRIVATE cxx_std_20)
  add_test(NAME clone_working_file_store_test COMMAND clone_working_file_store_test)
+endif()
+
+# Link/junction redirection, stale partials, concurrent no-replace publication
+# and failure cleanup. Set MTB_TEST_NTFS_JUNCTION=1 to include the NTFS case.
+if(BUILD_TESTING AND NOT TARGET clone_working_file_store_safety_test)
+ add_executable(clone_working_file_store_safety_test Tests/clone_working_file_store_safety_test.cpp)
+ target_compile_features(clone_working_file_store_safety_test PRIVATE cxx_std_20)
+ find_package(Threads REQUIRED)
+ target_link_libraries(clone_working_file_store_safety_test PRIVATE Threads::Threads)
+ add_test(NAME clone_working_file_store_safety_test COMMAND clone_working_file_store_safety_test)
 endif()
 
 if(BUILD_TESTING AND NOT TARGET clone_output_publisher_test)

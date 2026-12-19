@@ -129,11 +129,9 @@ int main(){
  CloseHandle(shared_read_primary);
  if(saved_while_replace_blocked)return 40;
 #else
- std::filesystem::permissions(rot,std::filesystem::perms::owner_write,std::filesystem::perm_options::remove,ec);
- if(ec)return 39;
- if(save_project_file(rot,s1,3))return 40;
- std::filesystem::permissions(rot,std::filesystem::perms::owner_write,std::filesystem::perm_options::add,ec);
- if(ec)return 41;
+ // POSIX has no equivalent: a read-only file never blocks rename() (only the
+ // directory's permissions do, which would also block staging), and permission
+ // bits do not apply to root. The rollback path is exercised on Windows only.
 #endif
  if(!expect_project_name(rot,"v5")||!expect_project_name(rot_b1,"v4")||!expect_project_name(rot_b2,"v3")||!expect_project_name(rot_b3,"v2")||!no_staging_files(rot))return 42;
 
