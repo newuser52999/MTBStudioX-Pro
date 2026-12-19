@@ -1,5 +1,13 @@
 # Windows build checklist
 
+## Integration pass — 20 Dec 2026 (Claude, `claude-integration/graphics-reconcile-20261219`)
+
+- [x] Stage 9 (`a1589e9`): `claude-physics-development` `5e958fc` merged (MP4 edit-list reader test). Conflicts: `CMakeLists.txt` test list (kept both, alphabetical), `windows-smoke.yml` (kept `mtb_all_tests`).
+- [x] Path tracing, CPU reference components (see `WindowsNext/docs/PATH_TRACING_COMPONENTS.md`): new `Core/lsr_path_bvh.hpp` (binned-SAH triangle BVH; transactional build/refit; bounded depth and stack; zero-direction slab test) and `Core/lsr_path_bsdf.hpp` (exact dielectric Fresnel with entering/exiting and TIR, GGX with height-correlated Smith and VNDF sampling, reciprocal energy-bounded metallic/roughness material, sphere-light cone sampling, power-heuristic MIS). Tests `lsr_path_bvh_test`, `lsr_path_bsdf_test`. Original code; not wired into any renderer.
+- [x] Gemini path-tracing Modules 1–10 source is **not** in the repository, issue #14 or the Hugging Face dataset; no draft was imported or repaired. The new components are the baselines drafts must match.
+- [x] Linux Release, `MTB_FULL_TEST_SUITE=ON` (Ubuntu 24.04, GCC 13.3, 2 cores, CPU only): **384/384**. New tests also pass under ASan/UBSan, `-Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror` (GCC) and Clang `-Werror` syntax check.
+- [ ] Windows CI for this pass: see issue #14 update.
+
 ## Integration pass — 19/20 Dec 2026, 23:05 Perth (Claude, `claude-integration/graphics-reconcile-20261219`)
 
 - [x] Stage 7 (`c26226f`): `claude-physics-development` `0ae9e09` merged (6 commits: frame-exact gameplay timers, stage transitions, platformer abilities, stage state refusal, stalker give-up). Conflicts: `stage_objects.hpp` (took the physics side's stricter `replace_all`), `windows-smoke.yml` (kept `mtb_all_tests`).

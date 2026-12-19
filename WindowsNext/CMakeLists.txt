@@ -198,6 +198,15 @@ if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_test(NAME lsr_path_reference_test COMMAND lsr_path_reference_test)
 endif()
 
+# Path-tracing CPU reference components (BVH; dielectric, GGX and MIS).
+# Verified baselines for repairing the Gemini path-tracing drafts by component.
+if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
+ add_executable(lsr_path_bvh_test Tests/lsr_path_bvh_test.cpp)
+ add_test(NAME lsr_path_bvh_test COMMAND lsr_path_bvh_test)
+ add_executable(lsr_path_bsdf_test Tests/lsr_path_bsdf_test.cpp)
+ add_test(NAME lsr_path_bsdf_test COMMAND lsr_path_bsdf_test)
+endif()
+
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(lsr_render_features_test Tests/lsr_render_features_test.cpp)
  add_test(NAME lsr_render_features_test COMMAND lsr_render_features_test)
