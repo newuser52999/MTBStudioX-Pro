@@ -554,6 +554,36 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
   - [ ] Hardware: in the stage editor, nudge, snap, duplicate and set a start
     point, then Undo and Redo each (buttons and Ctrl+Z / Ctrl+Y); snap twice
     and confirm the second snap adds no undo step.
+  - [x] Stage editor promise fuzzed (Claude, 2026-12-19): "either editor
+    leaves a playable stage playable". New `Tests/stage_editor_edit_fuzz_test.cpp`
+    (CMake foreach list and `windows-smoke.yml`) runs 250 random editor
+    actions on each of 300 stages that pass `check_stage` (drag and resize,
+    lift end, door key, Apply, Add, nudge, snap, duplicate, free place + Add,
+    dropping and adding start points, undo and redo): after every accepted
+    action the stage still passes `check_stage` and Play loads it; a refused
+    one changes nothing; ids unique and numbers finite; undo/redo give back
+    the exact recorded states. It found two holes in `checked_edit`
+    (`Source/AppShell/stage_object_editor.hpp`), both now refused:
+    Apply could turn a door's key pickup into something else, or key a door
+    to an object that is not a pickup (Play then said "has a door whose key
+    is not a pickup"; new `PlaceRefusal::KeyInUse`, "a locked door needs it
+    as its key", and `NotAPickup` for the door itself); and a hazard already
+    over a start point could be Applied into a wall or breakable there,
+    because "already covering" did not tell hurting from blocking (now two
+    separate problem bits). The test fails on the old header at either hole.
+    - Tests run on Linux: the new test with g++ C++17
+      `-fsanitize=address,undefined -UNDEBUG` (5 s) and a C++20 `-Werror`
+      syntax check; stage_object_editor, stage_object_checked_edit,
+      stage_edit_history_edge, stage_object_place, stage_lift_key_drag,
+      stage_view_drag, stage_play_editor_soak, stage_start_point_blocked,
+      stage_start_point_place and stage_play_start under ASan/UBSan;
+      `check_test_registration.py` clean. No MinGW here.
+    - Still open (owner's call): removing an object is not checked in either
+      editor, so deleting a door's key pickup or the ground under a start
+      point still leaves a stage Play refuses (it names the problem).
+    - Windows PC: in the native editor, select a pickup that is a door's key,
+      change its kind and press Apply; it should stay a pickup with "Not
+      changed: a locked door needs it as its key."
   Play window exit, by Claude: neither play window could be closed without the
   mouse. Both now close on Esc, or when the pad's Back (View) button is held
   for half a second; a quick tap does nothing. This wires the previously

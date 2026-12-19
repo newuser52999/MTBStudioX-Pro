@@ -920,6 +920,7 @@ if(BUILD_TESTING)
    stage_one_way_platform_fuzz
    stage_lift_ride_fuzz
    stage_lift_obstacle_fuzz
+   stage_editor_edit_fuzz
    stage_package
    stage_physics_basic
    stage_play
