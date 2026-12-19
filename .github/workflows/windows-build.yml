@@ -1,17 +1,117 @@
 name: Windows full regression verification
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Upload the verified build to the Hugging Face dataset (mtbstudio1/studio)
+        type: boolean
+        default: true
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+env:
+  CFLAGS: /MP
+  CXXFLAGS: /MP
 jobs:
   build:
-    runs-on: windows-latest
+    # GitHub's Windows machines (free while the repository is public). Never
+    # point a public repository at a self-hosted runner: pull requests from
+    # strangers would run on that PC. WINDOWS_RUNNER overrides this if set.
+    runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-latest' }}
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
+      # Build version: UTC date plus this workflow's run number. It only goes
+      # up and never repeats, whichever branch or assistant built it.
+      - name: Choose the build version
+        id: version
+        shell: pwsh
+        run: |
+          $v = (Get-Date).ToUniversalTime().ToString('yyyy.M.d') + ".$env:GITHUB_RUN_NUMBER"
+          "version=$v" >> $env:GITHUB_OUTPUT
+          "Build version $v"
       - name: Configure WindowsNext
-        run: cmake -S WindowsNext -B build-next -A x64 -DBUILD_TESTING=ON -DMTB_FULL_TEST_SUITE=ON
+        run: cmake -S WindowsNext -B build-next -A x64 -DBUILD_TESTING=ON -DMTB_FULL_TEST_SUITE=ON "-DMTB_BUILD_VERSION=${{ steps.version.outputs.version }}" "-DMTB_BUILD_COMMIT=${{ github.sha }}"
       - name: Build full regression suite and application
         run: cmake --build build-next --config Release --parallel 8
+      - name: Check the version stamped into the executable
+        shell: pwsh
+        run: |
+          $info = (Get-Item "build-next/Release/MTBStudioX Pro.exe").VersionInfo
+          "FileVersion $($info.FileVersion), ProductVersion $($info.ProductVersion), $($info.Comments)"
+          if ($info.FileVersion -ne '${{ steps.version.outputs.version }}' -or $info.ProductName -ne 'MTBStudioX Pro') { throw 'The executable does not carry the build version.' }
+      - name: Check the embedded manifest declares long-path support
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $kits = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\mt.exe" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $kits) { throw 'mt.exe not found' }
+          $manifest = Join-Path $env:RUNNER_TEMP 'mtbstudiox.manifest'
+          & $kits.FullName -nologo "-inputresource:build-next/Release/MTBStudioX Pro.exe;#1" "-out:$manifest"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not read the embedded manifest.' }
+          $text = Get-Content -Raw -LiteralPath $manifest
+          if ($text -notmatch 'longPathAware>\s*true') { Write-Host $text; throw 'longPathAware is missing from the manifest.' }
+          'Manifest: longPathAware true'
+      - name: Check the executable's DLL imports (no C++ runtime, Media Foundation delay-loaded)
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $dumpbin = & $vswhere -latest -products * -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
+          if (-not $dumpbin) { throw 'dumpbin.exe not found' }
+          $out = & $dumpbin /nologo /dependents "build-next/Release/MTBStudioX Pro.exe"
+          $split = [array]::IndexOf($out, ($out | Where-Object { $_ -match 'delay load dependencies' } | Select-Object -First 1))
+          $direct = if ($split -ge 0) { $out[0..($split-1)] } else { $out }
+          $delayed = if ($split -ge 0) { $out[$split..($out.Count-1)] } else { @() }
+          $deps = $direct | Where-Object { $_ -match '^\s+\S+\.dll\s*$' } | ForEach-Object { $_.Trim() }
+          $late = $delayed | Where-Object { $_ -match '^\s+\S+\.dll\s*$' } | ForEach-Object { $_.Trim() }
+          "Delay-loaded: $($late -join ', ')"
+          # Media Foundation must be delay-loaded, so the app starts without it (Windows N).
+          foreach ($mf in 'mfplat.dll','mfreadwrite.dll') {
+            if ($deps | Where-Object { $_ -ieq $mf }) { throw "$mf is a direct import; it must be delay-loaded" }
+            if (-not ($late | Where-Object { $_ -ieq $mf })) { throw "$mf is not delay-loaded" }
+          }
+          "Imports: $($deps -join ', ')"
+          $runtime = $deps | Where-Object { $_ -match '^(msvcp|vcruntime|concrt|ucrtbased|api-ms-win-crt-)' }
+          if ($runtime) { throw "Still needs runtime DLLs: $($runtime -join ', ')" }
+      # Crashes on purpose (--crash-self-test) and checks the report names
+      # this build's version and the minidump is valid. Files stay in
+      # RUNNER_TEMP, never in the release folder.
+      - name: Check crash reports on a deliberate crash
+        shell: pwsh
+        run: pwsh -NoProfile -File WindowsNext/tools/check_crash_self_test.ps1 -Exe 'build-next/Release/MTBStudioX Pro.exe' -Version '${{ steps.version.outputs.version }}'
       - name: Run tests
-        run: ctest --test-dir build-next -C Release --output-on-failure
+        shell: pwsh
+        run: |
+          ctest --test-dir build-next -C Release --output-on-failure --output-junit "${{ github.workspace }}/ctest-results.xml" 2>&1 | Tee-Object -FilePath ctest-log.txt
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      # The executable that will be published goes through the same scripted
+      # run and crash check as the fast build, so the download itself was
+      # exercised, not only a twin built elsewhere.
+      # Opens and closes every separate window (platformer play, Survival
+      # Horror play, character builder), then the main window; exit code 0
+      # only if each step worked, and no crash report may appear.
+      - name: Open and close every window (--window-self-test)
+        shell: pwsh
+        run: |
+          $exe = Join-Path $PWD 'build-next/Release/MTBStudioX Pro.exe'
+          $log = Join-Path $env:TEMP 'MTBStudioX-window-self-test.txt'
+          Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
+          # The timeline steps play this fixture through the app's own buttons.
+          $env:MTB_SELF_TEST_MP4 = (Resolve-Path 'WindowsNext/Tests/fixtures/timeline_colors.mp4').Path
+          $app = Start-Process -FilePath $exe -ArgumentList '--window-self-test' -PassThru
+          $null = $app.Handle
+          if (-not $app.WaitForExit(60000)) { Stop-Process -Id $app.Id -Force; throw 'The window self-test did not finish within 60 seconds.' }
+          $app.WaitForExit()
+          if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log | Write-Host } else { Write-Host 'No self-test log was written.' }
+          $crashes = Join-Path $env:LOCALAPPDATA 'MTBStudioX Pro\crashes'
+          $new = if (Test-Path -LiteralPath $crashes) { Get-ChildItem -LiteralPath $crashes -Filter '*.txt' | Where-Object { $_.LastWriteTime -ge $app.StartTime } } else { @() }
+          foreach ($file in $new) { Get-Content -LiteralPath $file.FullName | Write-Host }
+          Write-Host "Exit code: '$($app.ExitCode)'"
+          if ($app.ExitCode -ne 0) { throw "The window self-test exited with code $($app.ExitCode)." }
+          if ($new) { throw 'A crash report was written during the window self-test.' }
       - uses: actions/upload-artifact@v4
         with:
           name: MTBStudioX-Pro-WindowsNext-x64
@@ -19,3 +119,356 @@ jobs:
             build-next/Release/MTBStudioX Pro.exe
             build-next/Release/resize_rgba.cso
           if-no-files-found: error
+      # Debug symbols for reading crash dumps from this exact build. Published
+      # as a separate ZIP; never inside the download players use.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MTBStudioX-Pro-symbols
+          path: |
+            build-next/Release/MTBStudioX Pro.pdb
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results
+          path: |
+            ctest-results.xml
+            ctest-log.txt
+          if-no-files-found: warn
+
+  # Publishes a build only after every Windows test above passed. Runs on
+  # GitHub's Linux machines with the HF_TOKEN repository secret. Forks never
+  # get the secret, and only the development branches named here publish.
+  publish-huggingface:
+    needs: build
+    if: >-
+      success() &&
+      github.repository == 'newuser52999/MTBStudioX-Pro' &&
+      inputs.publish != false &&
+      (github.ref == 'refs/heads/claude-physics-development' ||
+       github.ref == 'refs/heads/codex/windows-integrated' ||
+       github.ref == 'refs/heads/gemini-development')
+    runs-on: ubuntu-latest
+    concurrency:
+      group: huggingface-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # history back to the previous published build
+      - uses: actions/download-artifact@v4
+        with:
+          name: MTBStudioX-Pro-WindowsNext-x64
+          path: artifact/app
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-results
+          path: artifact/tests
+      - uses: actions/download-artifact@v4
+        with:
+          name: MTBStudioX-Pro-symbols
+          path: artifact/symbols
+      # What changed since this branch's previous verified build: its commit
+      # comes from the manifest currently in latest/<branch>/ (public read).
+      - name: Find the previous published build
+        run: |
+          set -eu
+          branch="${GITHUB_REF_NAME//\//-}"
+          url="https://huggingface.co/datasets/mtbstudio1/studio/resolve/main/latest/$branch/manifest.json"
+          if curl --proto =https --tlsv1.2 --fail --silent --location --max-time 30 "$url" -o previous-manifest.json; then
+            python3 -c "import json;m=json.load(open('previous-manifest.json'));print('PREVIOUS_COMMIT='+m['commit']);print('PREVIOUS_VERSION='+m['version'])" >> "$GITHUB_ENV"
+          else
+            echo "No previous build published for $branch"
+          fi
+      - name: Assemble the release folder
+        run: |
+          set -eu
+          branch="${GITHUB_REF_NAME//\//-}"
+          short="${GITHUB_SHA:0:7}"
+          stamp="$(date -u +%Y%m%d-%H%M)"
+          # The same version the build job stamped into the executable.
+          version="${{ needs.build.outputs.version }}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "No build version from the build job"; exit 1; }
+          export BUILD_VERSION="$version"
+          out="publish"
+          mkdir -p "$out/docs"
+          cat > artifact/app/README.txt <<README
+          MTBStudioX Pro ${BUILD_VERSION}
+          Branch ${GITHUB_REF_NAME}, commit ${GITHUB_SHA}
+
+          Run "MTBStudioX Pro.exe". Keep resize_rgba.cso in the same folder.
+
+          Needs Windows 10 or 11 (64-bit) and a DirectX 12 graphics card.
+          The Visual C++ runtime is built in; nothing else to install.
+          Windows N editions need the Media Feature Pack for video and audio.
+
+          This build passed the full Windows regression suite before it was
+          published. REPORT.md and manifest.json beside this ZIP list the
+          test results and file checksums.
+
+          Copyright 2026 MTBSTUDIOX. All rights reserved.
+          README
+          sed -i 's/^          //' artifact/app/README.txt
+          (cd artifact/app && zip -q -9 "../../$out/MTBStudioX-Pro-$version-x64.zip" "MTBStudioX Pro.exe" resize_rgba.cso README.txt)
+          (cd artifact/symbols && zip -q -9 "../../$out/MTBStudioX-Pro-$version-symbols.zip" "MTBStudioX Pro.pdb")
+          git archive --format=zip -9 -o "$out/source.zip" "$GITHUB_SHA"
+          cp artifact/tests/ctest-results.xml artifact/tests/ctest-log.txt "$out/"
+          cp BUILD_CHECKLIST.md PARALLEL_WORK.md "$out/docs/"
+          # Commits since the previous verified build (newest first), or the
+          # last 30 if there is none or its commit is not in this history.
+          prev="${PREVIOUS_COMMIT:-}"
+          if [[ "$prev" =~ ^[0-9a-f]{40}$ ]] && git merge-base --is-ancestor "$prev" "$GITHUB_SHA" 2>/dev/null; then
+            git log --no-merges --format='- %h %s' "$prev..$GITHUB_SHA" > "$out/CHANGES.txt"
+            echo "CHANGES_SINCE=${PREVIOUS_VERSION:-} (${prev:0:7})" >> "$GITHUB_ENV"
+            export CHANGES_SINCE="${PREVIOUS_VERSION:-} (${prev:0:7})"
+          else
+            git log --no-merges -30 --format='- %h %s' "$GITHUB_SHA" > "$out/CHANGES.txt"
+            export CHANGES_SINCE=""
+          fi
+          [ -s "$out/CHANGES.txt" ] || echo "- No new commits" > "$out/CHANGES.txt"
+          cp WindowsNext/docs/MODULE_STATUS.md "$out/docs/" 2>/dev/null || true
+          cp WindowsNext/docs/HARDWARE_CHECKS.md "$out/docs/"
+          python3 - "$out" <<'PY'
+          import os, sys, hashlib, datetime, xml.etree.ElementTree as ET
+          out = sys.argv[1]
+          root = ET.parse(os.path.join(out, "ctest-results.xml")).getroot()
+          suite = root if root.tag == "testsuite" else root.find("testsuite")
+          tests = int(suite.get("tests", 0)); failures = int(suite.get("failures", 0))
+          skipped = int(suite.get("skipped", 0) or suite.get("disabled", 0) or 0)
+          def sha(p):
+              h = hashlib.sha256()
+              with open(p, "rb") as f:
+                  for chunk in iter(lambda: f.read(1 << 20), b""): h.update(chunk)
+              return h.hexdigest()
+          app_zip = f"MTBStudioX-Pro-{os.environ['BUILD_VERSION']}-x64.zip"
+          symbols_zip = f"MTBStudioX-Pro-{os.environ['BUILD_VERSION']}-symbols.zip"
+          files = [app_zip, symbols_zip, "source.zip", "ctest-results.xml", "ctest-log.txt", "CHANGES.txt"]
+          since = os.environ.get("CHANGES_SINCE", "")
+          changes = open(os.path.join(out, "CHANGES.txt")).read().strip()
+          heading = f"Changes since {since}" if since else "Recent changes (no earlier published build to compare)"
+          stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+          rows = "\n".join(f"| `{f}` | {os.path.getsize(os.path.join(out, f)):,} | `{sha(os.path.join(out, f))}` |" for f in files)
+          e = os.environ
+          run = f"{e['GITHUB_SERVER_URL']}/{e['GITHUB_REPOSITORY']}/actions/runs/{e['GITHUB_RUN_ID']}"
+          report = f"""# MTBStudioX Pro verified Windows build {e['BUILD_VERSION']}
+
+          - Version: `{e['BUILD_VERSION']}`
+          - Branch: `{e['GITHUB_REF_NAME']}`
+          - Commit: [`{e['GITHUB_SHA'][:7]}`]({e['GITHUB_SERVER_URL']}/{e['GITHUB_REPOSITORY']}/commit/{e['GITHUB_SHA']})
+          - Built and tested: {datetime.datetime.now(datetime.timezone.utc):%Y-%m-%d %H:%M} UTC on GitHub's windows-latest runner ([run]({run}))
+          - Full regression suite: {tests - failures - skipped} passed, {failures} failed, {skipped} skipped, of {tests}
+
+          Published only because every test passed. Download `{app_zip}`, extract it and keep
+          `resize_rgba.cso` beside `MTBStudioX Pro.exe`. The Visual C++ runtime
+          is linked in, so nothing else needs installing.
+          `{symbols_zip}` holds the PDB for reading crash dumps
+          (`%LOCALAPPDATA%\\MTBStudioX Pro\\crashes`) from this exact build.
+          Hands-on checks on a Windows PC (speakers, file pickers, pads, video
+          drift) are not covered by this run: see `docs/HARDWARE_CHECKS.md`.
+
+          ## {heading}
+
+          {changes}
+
+          ## Files
+
+          | File | Bytes | SHA-256 |
+          | --- | ---: | --- |
+          {rows}
+          """
+          open(os.path.join(out, "REPORT.md"), "w").write(report + "\n")
+          import json
+          manifest = {
+              "product": "MTBStudioX Pro", "version": e["BUILD_VERSION"],
+              "branch": e["GITHUB_REF_NAME"], "commit": e["GITHUB_SHA"],
+              "built_utc": stamp, "runner": "windows-latest", "run": run,
+              "tests": {"total": tests, "passed": tests - failures - skipped, "failed": failures, "skipped": skipped},
+              "files": {f: {"bytes": os.path.getsize(os.path.join(out, f)), "sha256": sha(os.path.join(out, f))} for f in files},
+          }
+          open(os.path.join(out, "manifest.json"), "w").write(json.dumps(manifest, indent=2) + "\n")
+          if failures or tests == 0:
+              sys.exit("Refusing to publish: the test results do not show a full pass.")
+          print(report)
+          PY
+          echo "DEST=builds/$branch/v$version-$short" >> "$GITHUB_ENV"
+          echo "LATEST=latest/$branch" >> "$GITHUB_ENV"
+      - name: Upload to Hugging Face
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          set -eu
+          pip install --quiet --require-hashes --only-binary :all: -r .github/requirements/huggingface-upload.txt
+          python3 - <<'PY'
+          import os
+          from huggingface_hub import HfApi
+          token = os.environ["HF_TOKEN"]
+          # Never upload a credential: refuse if any file, or any file inside
+          # a ZIP, holds this token or something shaped like a secret. Only
+          # file names are reported, never what matched.
+          import re, zipfile
+          patterns = [token.encode()] if token else []
+          shapes = re.compile(rb"(hf_[A-Za-z0-9]{30,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}|-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16})")
+          def leaks(data):
+              return any(p in data for p in patterns) or shapes.search(data) is not None
+          flagged = []
+          for folder, _, names in os.walk("publish"):
+              for name in names:
+                  path = os.path.join(folder, name)
+                  with open(path, "rb") as f: data = f.read()
+                  if leaks(data): flagged.append(path)
+                  if name.endswith(".zip"):
+                      with zipfile.ZipFile(path) as z:
+                          for member in z.namelist():
+                              if leaks(z.read(member)): flagged.append(f"{path}:{member}")
+          if flagged:
+              raise SystemExit("Refusing to upload: possible credentials in " + ", ".join(flagged))
+          print("Credential scan: clean")
+          api = HfApi(token=token)
+          repo = dict(repo_id="mtbstudio1/studio", repo_type="dataset")
+          sha = os.environ["GITHUB_SHA"][:7]; branch = os.environ["GITHUB_REF_NAME"]
+          # Each build gets its own versioned folder and is never overwritten;
+          # only this branch's own latest/ copy is replaced.
+          try:
+              exists = any(True for _ in api.list_repo_tree(path_in_repo=os.environ["DEST"], **repo))
+          except Exception as error:  # a folder that does not exist yet answers 404
+              if getattr(getattr(error, "response", None), "status_code", None) != 404:
+                  raise
+              exists = False
+          if exists:
+              raise SystemExit("Refusing to overwrite an existing build folder: " + os.environ["DEST"])
+          api.upload_folder(folder_path="publish", path_in_repo=os.environ["DEST"],
+                            commit_message=f"Verified Windows build {branch} {sha}", **repo)
+          api.upload_folder(folder_path="publish", path_in_repo=os.environ["LATEST"],
+                            delete_patterns=["*"],
+                            commit_message=f"Latest verified build for {branch}: {sha}", **repo)
+          # The dataset's description page, only if there is none yet, so a
+          # card the owner writes is never replaced.
+          if not api.file_exists(filename="README.md", **repo):
+              api.upload_file(path_or_fileobj="tools/huggingface/dataset-card.md", path_in_repo="README.md",
+                              commit_message="Add dataset card describing the build layout", **repo)
+              print("Added the dataset card (README.md)")
+          # Check what actually arrived, with sizes.
+          expected = {f: os.path.getsize(os.path.join("publish", f)) for f in os.listdir("publish") if os.path.isfile(os.path.join("publish", f))}
+          for base in (os.environ["DEST"], os.environ["LATEST"]):
+              remote = {p.path.split("/")[-1]: p.size for p in api.list_repo_tree(path_in_repo=base, recursive=True, **repo) if hasattr(p, "size") and p.path.count("/") == base.count("/") + 1}
+              missing = [f for f, n in expected.items() if remote.get(f) != n]
+              if missing:
+                  raise SystemExit(f"Upload check failed in {base}: {missing}")
+              print(f"Verified {len(expected)} files in {base}")
+          print("https://huggingface.co/datasets/mtbstudio1/studio/tree/main/" + os.environ["DEST"])
+          PY
+      # The exact files that passed the credential scan and went to Hugging
+      # Face, for the MEGA copy below.
+      - name: Keep the published files for MEGA
+        run: echo "${DEST#builds/}" > publish/.destination
+      - uses: actions/upload-artifact@v4
+        with:
+          name: published-release
+          path: publish
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 3
+
+  # Copies the same verified, scanned release to the owner's MEGA account,
+  # under /MTBStudioX-Pro/builds/<branch>/v<version>-<sha>/. Never overwrites.
+  publish-mega:
+    needs: publish-huggingface
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: mega-publish
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: published-release
+          path: publish
+      - name: Install MEGAcmd
+        run: |
+          curl --proto =https --tlsv1.2 --fail --silent --show-error --location https://mega.nz/linux/repo/xUbuntu_24.04/amd64/megacmd-xUbuntu_24.04_amd64.deb -o /tmp/megacmd.deb
+          sudo apt-get update
+          sudo apt-get install -y /tmp/megacmd.deb
+      - name: Upload to MEGA
+        env:
+          MEGA_EMAIL: ${{ secrets.MEGA_EMAIL }}
+          MEGA_PASSWORD: ${{ secrets.MEGA_PASSWORD }}
+        run: |
+          set -eu
+          test -n "$MEGA_EMAIL" && test -n "$MEGA_PASSWORD"
+          relative="$(cat publish/.destination)"
+          [[ "$relative" =~ ^[A-Za-z0-9._-]+/v[0-9.]+-[0-9a-f]{7}$ ]] || { echo "Unexpected destination"; exit 1; }
+          rm publish/.destination
+          dest="/MTBStudioX-Pro/builds/$relative"
+          trap 'mega-logout >/dev/null 2>&1 || true' EXIT
+          mega-login "$MEGA_EMAIL" "$MEGA_PASSWORD" >/dev/null 2>&1
+          if mega-ls "$dest" >/dev/null 2>&1; then echo "Refusing to overwrite $dest"; exit 1; fi
+          mega-mkdir -p "$dest/docs"
+          # mega-put without -q: -q only queues the transfer and returns at once.
+          for f in publish/*; do [ -f "$f" ] || continue; mega-put "$f" "$dest/" >/dev/null; done
+          for f in publish/docs/*; do [ -f "$f" ] || continue; mega-put "$f" "$dest/docs/" >/dev/null; done
+          # Check every file arrived.
+          remote="$(mega-ls "$dest")"
+          missing=0
+          for f in publish/*; do
+            [ -f "$f" ] || continue
+            name="$(basename "$f")"
+            grep -qxF "$name" <<<"$remote" || { echo "Missing on MEGA: $name"; missing=1; }
+          done
+          if [ "$missing" != 0 ]; then echo "MEGA lists:"; echo "$remote"; exit 1; fi
+          echo "Verified $(ls -p publish | grep -vc /) files in MEGA $dest"
+
+  # Downloads the build just published, on a fresh Windows machine that never
+  # built it, exactly as a person would: checksums from manifest.json, extract
+  # to a folder with spaces and non-English characters, then the scripted
+  # self-test and the crash check on the downloaded copy.
+  test-download:
+    needs: [build, publish-huggingface]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            WindowsNext/tools
+            WindowsNext/Tests/fixtures
+      - name: Download the published build and check its checksums
+        shell: pwsh
+        run: |
+          $version = '${{ needs.build.outputs.version }}'
+          $branch = '${{ github.ref_name }}' -replace '/', '-'
+          $base = "https://huggingface.co/datasets/mtbstudio1/studio/resolve/main/builds/$branch/v$version-$($env:GITHUB_SHA.Substring(0,7))"
+          $dir = Join-Path $env:RUNNER_TEMP 'download'
+          New-Item -ItemType Directory -Force -Path $dir | Out-Null
+          $manifest = Join-Path $dir 'manifest.json'
+          Invoke-WebRequest -Uri "$base/manifest.json" -OutFile $manifest -MaximumRetryCount 5 -RetryIntervalSec 10
+          $m = Get-Content -Raw -LiteralPath $manifest | ConvertFrom-Json
+          if ($m.version -ne $version -or $m.commit -ne $env:GITHUB_SHA) { throw "manifest.json is for $($m.version) / $($m.commit)" }
+          $zip = "MTBStudioX-Pro-$version-x64.zip"
+          $file = Join-Path $dir $zip
+          Invoke-WebRequest -Uri "$base/$zip" -OutFile $file -MaximumRetryCount 5 -RetryIntervalSec 10
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $file).Hash.ToLowerInvariant()
+          if ($hash -ne $m.files.$zip.sha256) { throw "SHA-256 mismatch for $zip" }
+          "Downloaded $zip ($((Get-Item $file).Length) bytes), SHA-256 matches manifest.json"
+          $target = Join-Path $env:RUNNER_TEMP "Downloads $([char]0x00DC)n$([char]0x00EF)code $([char]0x6D4B)$([char]0x8BD5)\MTBStudioX Pro $version"
+          Expand-Archive -LiteralPath $file -DestinationPath $target
+          "APP_DIR=$target" >> $env:GITHUB_ENV
+      - name: Run the downloaded copy (--window-self-test)
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:APP_DIR 'MTBStudioX Pro.exe'
+          $info = (Get-Item -LiteralPath $exe).VersionInfo
+          if ($info.FileVersion -ne '${{ needs.build.outputs.version }}') { throw "Downloaded EXE reports $($info.FileVersion)" }
+          $env:MTB_SELF_TEST_MP4 = (Resolve-Path 'WindowsNext/Tests/fixtures/timeline_colors.mp4').Path
+          $log = Join-Path $env:TEMP 'MTBStudioX-window-self-test.txt'
+          Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
+          $app = Start-Process -FilePath $exe -ArgumentList '--window-self-test' -PassThru
+          $null = $app.Handle
+          if (-not $app.WaitForExit(90000)) { Stop-Process -Id $app.Id -Force; throw 'The downloaded copy did not finish its self-test within 90 seconds.' }
+          $app.WaitForExit()
+          if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log | Write-Host }
+          Write-Host "Exit code: '$($app.ExitCode)'"
+          if ($app.ExitCode -ne 0) { throw "The downloaded copy's self-test exited with $($app.ExitCode)." }
+      - name: Crash report check on the downloaded copy
+        shell: pwsh
+        run: |
+          & ./WindowsNext/tools/check_crash_self_test.ps1 -Exe (Join-Path $env:APP_DIR 'MTBStudioX Pro.exe') -Version '${{ needs.build.outputs.version }}'

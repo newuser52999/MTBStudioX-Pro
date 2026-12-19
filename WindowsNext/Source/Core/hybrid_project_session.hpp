@@ -3,12 +3,20 @@
 #include "sim_make_asset_browser.hpp"
 #include "stage_config.hpp"
 #include "stage_editor_runtime_bridge.hpp"
+#include "stage_state.hpp"
 #include "sim_make_character_model_import.hpp"
 #include "sprite_character_set.hpp"
 #include "character_skeleton.hpp"
+#include "dialogue_track.hpp"
 #include <unordered_map>
 #include "sim_make_ai_policy.hpp"
 #include "media_timeline.hpp"
+#include "video_scene_list.hpp"
+#include "video_source_asset_resolver.hpp"
+#include "video_scene_asset_binding.hpp"
+#include "video_scene_timeline_editor.hpp"
+#include "video_scene_preview_controller.hpp"
+#include "video_scene_autosave.hpp"
 #include "media_timeline_playback.hpp"
 #include "media_timeline_video_sync.hpp"
 #include "media_timeline_subtitle_sync.hpp"
@@ -22,6 +30,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <vector>
+#include <utility>
 
 namespace mtb::sim_make {
 
@@ -35,14 +44,17 @@ class HybridProjectSession {
  CharacterModelImport character_import_;
  std::vector<mtb::sprites::CharacterAnimation> character_animations_;
  std::unordered_map<std::uint64_t,mtb::characters::Skeleton> character_skeletons_;
- MediaTimeline media_timeline_;
- MediaTimelinePlayback media_playback_{&media_timeline_};
+ ProjectTimeline media_;
+ mtb::media::VideoSceneList video_scenes_;
  MediaTimelineAudioSync media_audio_sync_;
  MediaTimelineVideoSync media_video_sync_;
  MediaTimelineSubtitleSync media_subtitle_sync_;
  MediaTimelineImageSync media_image_sync_;
  mtb::stage::StageConfig stage_config_{};
  mtb::stage::StageEditorRuntimeBridge stage_runtime_;
+ mtb::stage::InteractiveStage stage_objects_;
+ mtb::stage::StageCheckpointSystem stage_checkpoints_;
+ mtb::audio::DialogueTrack dialogue_;
  AiPolicy ai_;
  ProjectSetup setup_{};
 public:
@@ -60,37 +72,112 @@ public:
  AudioBindingCatalog& audio_bindings(){return audio_bindings_;}
  const AudioBindingCatalog& audio_bindings()const{return audio_bindings_;}
  AssetBrowserPage search_assets(const AssetBrowserQuery& query)const{return asset_browser_.search(assets_,query);}
- MediaTimeline& media_timeline(){return media_timeline_;}
- const MediaTimeline& media_timeline()const{return media_timeline_;}
- MediaTimelinePlayback& media_playback(){return media_playback_;}
- const MediaTimelinePlayback& media_playback()const{return media_playback_;}
+ mtb::media::VideoSceneList& video_scenes(){return video_scenes_;}
+ const mtb::media::VideoSceneList& video_scenes()const{return video_scenes_;}
+ std::unique_ptr<mtb::media::VideoSceneTimelineEditor>
+ make_video_scene_timeline_editor(){
+  if(!open_)return {};
+  return std::unique_ptr<mtb::media::VideoSceneTimelineEditor>(
+      new mtb::media::VideoSceneTimelineEditor(video_scenes_));
+ }
+ std::unique_ptr<mtb::media::VideoScenePreviewController>
+ make_video_scene_preview_controller()const{
+  if(!open_)return {};
+  return std::unique_ptr<mtb::media::VideoScenePreviewController>(
+      new mtb::media::VideoScenePreviewController(video_scenes_));
+ }
+ std::unique_ptr<mtb::media::VideoSceneRecoveryStore>
+ make_video_scene_recovery_store(
+     const std::filesystem::path& project_root)const{
+  if(!open_)return {};
+  std::unique_ptr<mtb::media::VideoSceneRecoveryStore> store(
+      new mtb::media::VideoSceneRecoveryStore(project_root));
+  if(!store->ready())return {};
+  return store;
+ }
+ bool restore_video_scene_recovery(
+     const std::filesystem::path& project_root,
+     mtb::media::VideoSceneWorkspaceState* workspace=nullptr){
+  if(!open_)return false;
+  mtb::media::VideoSceneRecoveryStore store(project_root);
+  return store.restore(video_scenes_,workspace);
+ }
+ mtb::media::VideoSourceResolution resolve_video_source(
+     const std::filesystem::path& project_root,std::uint64_t asset_id)const {
+  if(!open_)return {};
+  return mtb::media::VideoSourceAssetResolver(project_root).resolve(assets_,asset_id);
+ }
+ bool reconnect_video_source(const std::filesystem::path& project_root,
+                             std::uint64_t asset_id,
+                             const std::filesystem::path& relocated_file) {
+  if(!open_)return false;
+  return mtb::media::VideoSourceAssetResolver(project_root).reconnect(
+      assets_,asset_id,relocated_file);
+ }
+ template<class DurationProvider>
+ mtb::media::VideoSceneBindingReport validate_video_scene_bindings(
+     const std::filesystem::path& project_root,
+     DurationProvider&& duration_provider)const {
+  if(!open_)return {};
+  const mtb::media::VideoSourceAssetResolver resolver(project_root);
+  return mtb::media::validate_video_scene_bindings(
+      video_scenes_,assets_,resolver,std::forward<DurationProvider>(duration_provider));
+ }
+ MediaTimeline& media_timeline(){return media_.clips;}
+ const MediaTimeline& media_timeline()const{return media_.clips;}
+ // The playhead can run to the end of the last dialogue line as well as the
+ // last clip, so a line placed after the clips can be previewed.
+ void sync_dialogue_extent(){
+  std::uint64_t end=0;
+  for(const auto& cue:dialogue_.cues())end=std::max(end,cue.end_ms);
+  media_.clock.set_tail_ms(end);
+ }
+ MediaTimelinePlayback& media_playback(){sync_dialogue_extent();return media_.clock;}
+ const MediaTimelinePlayback& media_playback()const{return media_.clock;}
  MediaTimelineAudioSync& media_audio_sync(){return media_audio_sync_;}
  const MediaTimelineAudioSync& media_audio_sync()const{return media_audio_sync_;}
- bool update_media_audio(MediaAudioSink& sink){return open_&&media_audio_sync_.update(media_playback_,sink);}
+ bool update_media_audio(MediaAudioSink& sink){sync_dialogue_extent();return open_&&media_audio_sync_.update(media_.clock,sink);}
  std::unique_ptr<mtb::audio::MediaTimelineMixerSink> make_media_audio_sink(mtb::audio::AudioMixer& mixer,mtb::audio::MediaAudioClipResolver resolver,mtb::audio::AudioBus bus=mtb::audio::AudioBus::Music,float gain=1.0f){if(!open_)return {};return std::unique_ptr<mtb::audio::MediaTimelineMixerSink>(new mtb::audio::MediaTimelineMixerSink(mixer,std::move(resolver),bus,gain));}
  bool generate_audio_waveform(mtb::audio::AudioClipView clip,std::size_t buckets,std::vector<mtb::audio::WaveformPeak>& output)const{return open_&&mtb::audio::AudioWaveform::generate(clip,buckets,output);}
  bool import_image_preview(IWICImagingFactory* factory,const wchar_t* path,std::uint64_t available_bytes,mtb::RgbaImage& output,std::uint64_t retained_bytes=0)const{if(!open_)return false;mtb::RgbaImage decoded;if(!mtb::load_image_bounded(factory,path,available_bytes,retained_bytes,decoded))return false;output=std::move(decoded);return true;}
  bool export_image_png(IWICImagingFactory* factory,const wchar_t* path,const mtb::RgbaImage& image)const{return open_&&mtb::save_png(factory,path,image);}
  MediaTimelineVideoSync& media_video_sync(){return media_video_sync_;}
  const MediaTimelineVideoSync& media_video_sync()const{return media_video_sync_;}
- bool update_media_video(MediaVideoSink& sink){return open_&&media_video_sync_.update(media_playback_,sink);}
+ bool update_media_video(MediaVideoSink& sink){sync_dialogue_extent();return open_&&media_video_sync_.update(media_.clock,sink);}
  MediaTimelineSubtitleSync& media_subtitle_sync(){return media_subtitle_sync_;}
  const MediaTimelineSubtitleSync& media_subtitle_sync()const{return media_subtitle_sync_;}
- bool update_media_subtitles(MediaSubtitleSink& sink){return open_&&media_subtitle_sync_.update(media_playback_,sink);}
+ bool update_media_subtitles(MediaSubtitleSink& sink){sync_dialogue_extent();return open_&&media_subtitle_sync_.update(media_.clock,sink);}
  MediaTimelineImageSync& media_image_sync(){return media_image_sync_;}
  const MediaTimelineImageSync& media_image_sync()const{return media_image_sync_;}
- bool update_media_images(MediaImageSink& sink){return open_&&media_image_sync_.update(media_playback_,sink);}
- bool add_media_clip(const MediaTimelineClip& clip){return open_&&media_timeline_.add(clip,assets_);}
- bool move_media_clip(std::uint64_t id,std::uint64_t start_ms){return open_&&media_timeline_.move(id,start_ms,assets_);}
- bool trim_media_clip(std::uint64_t id,std::uint64_t start_ms,std::uint64_t source_in_ms,std::uint64_t duration_ms){return open_&&media_timeline_.trim(id,start_ms,source_in_ms,duration_ms,assets_);}
- bool split_media_clip(std::uint64_t id,std::uint64_t split_at_ms,std::uint64_t right_clip_id){return open_&&media_timeline_.split(id,split_at_ms,right_clip_id,assets_);}
- bool remove_media_clip(std::uint64_t id){return open_&&media_timeline_.remove(id);}
+ bool update_media_images(MediaImageSink& sink){sync_dialogue_extent();return open_&&media_image_sync_.update(media_.clock,sink);}
+ bool add_media_clip(const MediaTimelineClip& clip){return open_&&media_.clips.add(clip,assets_);}
+ bool move_media_clip(std::uint64_t id,std::uint64_t start_ms){return open_&&media_.clips.move(id,start_ms,assets_);}
+ bool trim_media_clip(std::uint64_t id,std::uint64_t start_ms,std::uint64_t source_in_ms,std::uint64_t duration_ms){return open_&&media_.clips.trim(id,start_ms,source_in_ms,duration_ms,assets_);}
+ bool split_media_clip(std::uint64_t id,std::uint64_t split_at_ms,std::uint64_t right_clip_id){return open_&&media_.clips.split(id,split_at_ms,right_clip_id,assets_);}
+ bool remove_media_clip(std::uint64_t id){return open_&&media_.clips.remove(id);}
  const mtb::stage::StageConfig& stage_config()const{return stage_config_;}
  bool restore_stage_config(const mtb::stage::StageConfig& config){if(!open_||!mtb::stage::valid_config(config))return false;stage_config_=config;return true;}
+ // Editor-facing update. The stage editor imports layer images straight from
+ // disk, so unlike set_stage_config this does not require catalog assets.
+ bool update_stage_config(const mtb::stage::StageConfig& config){return restore_stage_config(config);}
+ // Interactive stage objects (platforms, doors, hazards, pickups) and
+ // checkpoints are saved with the project so a reopened stage keeps its state.
+ const mtb::stage::InteractiveStage& stage_objects()const{return stage_objects_;}
+ mtb::stage::InteractiveStage& stage_objects(){return stage_objects_;}
+ const mtb::stage::StageCheckpointSystem& stage_checkpoints()const{return stage_checkpoints_;}
+ mtb::stage::StageCheckpointSystem& stage_checkpoints(){return stage_checkpoints_;}
+ bool restore_stage_state(const mtb::stage::InteractiveStage& objects,const mtb::stage::StageCheckpointSystem& checkpoints){
+  if(!open_)return false;
+  stage_objects_=objects;stage_checkpoints_=checkpoints;return true;
+ }
+ // Dialogue lines (text, timing, locale, optional voice asset), saved with
+ // the project from file version 8 (with video scenes: version 9).
+ const mtb::audio::DialogueTrack& dialogue()const{return dialogue_;}
+ mtb::audio::DialogueTrack& dialogue(){return dialogue_;}
  mtb::stage::StageEditorRuntimeBridge& stage_runtime(){return stage_runtime_;}
  const mtb::stage::StageEditorRuntimeBridge& stage_runtime()const{return stage_runtime_;}
  bool load_stage_runtime(const std::filesystem::path& project_root,const std::vector<mtb::stage::StageTextureBinding>& textures){return open_&&stage_runtime_.load(stage_config_,project_root,assets_,setup_.engine,textures);}
- std::vector<mtb::sprites::RenderSprite> stage_render_commands(mtb::parallax::Position camera,double zoom)const{return open_?stage_runtime_.render_commands(camera,zoom):std::vector<mtb::sprites::RenderSprite>{};}
+ std::vector<mtb::sprites::RenderSprite> stage_render_commands(mtb::parallax::Position camera,double zoom,mtb::parallax::Position pivot={})const{return open_?stage_runtime_.render_commands(camera,zoom,pivot):std::vector<mtb::sprites::RenderSprite>{};}
  bool set_stage_config(const mtb::stage::StageConfig& config,const std::filesystem::path& project_root){
   if(!open_||!mtb::stage::valid_config_assets(config,project_root,assets_,setup_.engine))return false;
   stage_config_=config;return true;
@@ -107,10 +194,14 @@ public:
   character_skeletons_.clear();
   stored_character_animations_.clear();
   audio_bindings_=AudioBindingCatalog{};
-  media_timeline_=MediaTimeline{};
-  media_playback_.bind(&media_timeline_);
+  media_.clips=MediaTimeline{};
+  video_scenes_.clear();
+  media_.clock.bind(&media_.clips);
   stage_config_=mtb::stage::StageConfig{};
   stage_runtime_.clear();
+  stage_objects_=mtb::stage::InteractiveStage{};
+  stage_checkpoints_=mtb::stage::StageCheckpointSystem{};
+  dialogue_.clear();
   ai_=AiPolicy{};
   open_=true;
   return true;

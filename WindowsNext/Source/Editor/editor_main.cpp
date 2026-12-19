@@ -1,0 +1,75 @@
+// MTBStudioX Pro Editor: Qt 6 Widgets front end over the native C++ Core.
+// The native runtime (MTBStudioX Pro.exe) is a separate program and does not
+// depend on Qt.
+//   MTBStudioX Editor.exe [project.mtbx]
+//   MTBStudioX Editor.exe --self-test <folder>   (CI: headless end-to-end check)
+#include "main_window.hpp"
+#include "../Core/cpp20_check.hpp"
+#include "build_stamp.hpp"
+#include <QApplication>
+#include <QCommandLineParser>
+#include <QFile>
+#include <QSettings>
+#include <QStyleFactory>
+#include <QElapsedTimer>
+#include <QTextStream>
+#include <QTimer>
+#ifdef _WIN32
+#include <objbase.h>
+#endif
+
+int main(int argc,char** argv){
+ QElapsedTimer since_start;since_start.start();
+#ifdef _WIN32
+ // COM for the UI thread (SAPI voice list, file dialogs) on every Qt
+ // platform; Qt's own OleInitialize then simply reuses this apartment.
+ const HRESULT com=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
+ struct ComScope{HRESULT hr;~ComScope(){if(SUCCEEDED(hr))CoUninitialize();}} com_scope{com};
+#endif
+ QApplication::setAttribute(Qt::AA_DontCreateNativeWidgetSiblings);
+ QApplication app(argc,argv);
+ QApplication::setOrganizationName(QStringLiteral("MTBStudioX"));
+ QApplication::setApplicationName(QStringLiteral("MTBStudioX Pro Editor"));
+ QApplication::setApplicationVersion(QStringLiteral(MTBX_EDITOR_VERSION));
+ QCommandLineParser parser;
+ parser.setApplicationDescription(QStringLiteral("MTBStudioX Pro Editor"));
+ parser.addHelpOption();parser.addVersionOption();
+ QCommandLineOption self_test(QStringLiteral("self-test"),QStringLiteral("Run the end-to-end editor check in <folder> and exit."),QStringLiteral("folder"));
+ parser.addOption(self_test);
+ QCommandLineOption startup_check(QStringLiteral("startup-check"),QStringLiteral("Print the time until the first window is painted, then exit."));
+ parser.addOption(startup_check);
+ parser.addPositionalArgument(QStringLiteral("project"),QStringLiteral("Project (.mtbx) to open."));
+ parser.process(app);
+
+ if(parser.isSet(self_test)){
+  // Keep the self-test away from the user's real settings and recent list.
+  QSettings::setDefaultFormat(QSettings::IniFormat);
+  QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,parser.value(self_test)+QStringLiteral("/settings"));
+ }
+ app.setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
+ QFile theme(QStringLiteral(":/editor/darktheme.qss"));
+ if(theme.open(QIODevice::ReadOnly))app.setStyleSheet(QString::fromUtf8(theme.readAll()));
+
+ const qint64 app_ms=since_start.elapsed();
+ mtb::editor::MainWindow window;
+ const qint64 built_ms=since_start.elapsed();
+ if(parser.isSet(self_test)||parser.isSet(startup_check))window.show();
+ else window.show_initial();
+ if(parser.isSet(startup_check)){
+  // Measured once the event loop has painted the first frame.
+  QTimer::singleShot(0,&window,[&]{
+   QTextStream(stdout)<<QStringLiteral("Startup: QApplication %1 ms, window built %2 ms, first frame %3 ms\n").arg(app_ms).arg(built_ms).arg(since_start.elapsed());
+   app.exit(0);
+  });
+  return app.exec();
+ }
+ if(parser.isSet(self_test)){
+  int code=1;
+  QTimer::singleShot(0,&window,[&]{code=window.run_self_test(parser.value(self_test));window.close();app.exit(code);});
+  const int result=app.exec();
+  return result==0?code:result;
+ }
+ const auto args=parser.positionalArguments();
+ if(!args.isEmpty())window.open_project(args.first());
+ return app.exec();
+}

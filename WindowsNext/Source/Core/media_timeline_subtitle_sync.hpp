@@ -1,6 +1,7 @@
 #pragma once
 #include "media_timeline_playback.hpp"
 #include <cstdint>
+#include <string>
 #include <unordered_map>
 
 namespace mtb::sim_make {
@@ -15,37 +16,42 @@ public:
  virtual void hide(std::uint64_t clip_id)noexcept=0;
 };
 // Sends active subtitle cues from the shared Movie Studio playhead to a
-// renderer. Text storage remains owned by the timeline, not copied per frame.
+// renderer. Snapshot the last displayed text only when a cue changes.
 class MediaTimelineSubtitleSync {
- std::unordered_map<std::uint64_t,std::uint64_t> active_;
+ struct DisplayedCue {
+  std::uint64_t track,start,end;
+  std::string text;
+ };
+ std::unordered_map<std::uint64_t,DisplayedCue> active_;
  std::uint64_t last_seek_revision_=0;
 public:
  bool update(const MediaTimelinePlayback& playback,MediaSubtitleSink& sink){
-  std::unordered_map<std::uint64_t,std::uint64_t> desired;
-  if(playback.playing()){
+  std::unordered_map<std::uint64_t,const MediaTimelineClip*> desired;
+  if(playback.previewing()){
    for(const auto* clip:playback.active_clips())
-    if(clip&&clip->kind==MediaClipKind::Subtitle)desired.emplace(clip->id,clip->track_id);
+    if(clip&&clip->kind==MediaClipKind::Subtitle)desired.emplace(clip->id,clip);
   }
-  for(const auto& item:active_)
-   if(desired.find(item.first)==desired.end())sink.hide(item.first);
+  for(auto it=active_.begin();it!=active_.end();){
+   if(desired.count(it->first)){++it;continue;}
+   sink.hide(it->first);
+   it=active_.erase(it);
+  }
   bool ok=true;
-  const auto* timeline=playback.timeline();
-  std::unordered_map<std::uint64_t,std::uint64_t> next_active;
   for(const auto& item:desired){
-   const auto found=active_.find(item.first);
+   const auto& clip=*item.second;
+   const auto found=active_.find(clip.id);
    if(found!=active_.end()&&playback.seek_revision()==last_seek_revision_){
-    next_active.emplace(item);continue;
+    const auto& old=found->second;
+    if(old.track==clip.track_id&&old.start==clip.start_ms&&
+       old.end==clip.end_ms()&&old.text==clip.text)continue;
    }
-   const auto* clip=timeline?timeline->find(item.first):nullptr;
-   if(!clip){ok=false;continue;}
-   MediaSubtitleCue cue{clip->id,clip->track_id,clip->start_ms,clip->end_ms(),&clip->text};
-   if(sink.show(cue))next_active.emplace(item);
-   else{
+   if(sink.show({clip.id,clip.track_id,clip.start_ms,clip.end_ms(),&clip.text})){
+    active_.insert_or_assign(clip.id,DisplayedCue{clip.track_id,clip.start_ms,clip.end_ms(),clip.text});
+   }else{
+    if(found!=active_.end()){sink.hide(clip.id);active_.erase(found);}
     ok=false;
-    if(found!=active_.end())next_active.emplace(*found);
    }
   }
-  active_=std::move(next_active);
   if(ok)last_seek_revision_=playback.seek_revision();
   return ok;
  }

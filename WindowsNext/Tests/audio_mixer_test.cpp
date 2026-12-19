@@ -2,6 +2,7 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 using namespace mtb::audio;
 int main(){
  std::array<float,8> clip{{1,0.5f,0.5f,0.25f,0,-0.5f,-0.5f,-0.25f}};
@@ -23,5 +24,37 @@ int main(){
  if(mixer.active_voices()!=1||!mixer.stop(seeked))return 14;
  if(mixer.play_from({clip.data(),4,48000,2},4).valid())return 15;
  if(!mixer.set_master_gain(0.5f)||mixer.set_master_gain(2.0f))return 11;
- mixer.stop_all();return 0;
+ mixer.stop_all();
+
+ AudioMixer clips;
+ const float pair[]={0.0f,1.0f};
+ auto repeat=clips.play({pair,2,24000,1},AudioBus::Effects,1,0,true);
+ if(!repeat.valid()||!clips.mix(out.data(),5,48000,1))return 16;
+ // Interpolate across the loop seam just like any adjacent samples.
+ if(out[0]!=0||out[1]!=0.5f||out[2]!=1||out[3]!=0.5f||out[4]!=0)return 17;
+ if(!clips.stop(repeat))return 18;
+
+ // A single 8 kHz frame lasts exactly six output frames at 48 kHz.
+ if(!clips.play({pair+1,1,8000,1}).valid())return 19;
+ if(!clips.mix(out.data(),5,48000,1)||clips.active_voices()!=1)return 20;
+ if(!clips.mix(out.data(),2,48000,1)||out[0]!=1||out[1]!=0||clips.active_voices())return 21;
+ // A clip and a stream must pass through the same bus gains exactly once.
+ if(!clips.set_master_gain(0.5f)||!clips.set_bus_gain(AudioBus::Master,0.25f)||
+    !clips.set_bus_gain(AudioBus::Music,0.5f))return 22;
+ for(auto bus:{AudioBus::Music,AudioBus::Master}){
+  const float expected=bus==AudioBus::Master?0.125f:0.0625f;
+  if(!clips.play({pair+1,1,48000,1},bus).valid()||
+     !clips.mix(out.data(),1,48000,1)||out[0]!=expected)return 23;
+  AudioStreamBuffer stream(2,1);
+  if(stream.push(pair+1,1)!=1)return 24;
+  stream.finish();
+  if(!clips.play_stream(stream,48000,bus).valid()||
+     !clips.mix(out.data(),1,48000,1)||out[0]!=expected||clips.active_voices())return 25;
+ }
+ AudioMixer safe;
+ const float bad[]={std::numeric_limits<float>::quiet_NaN(),std::numeric_limits<float>::infinity(),-std::numeric_limits<float>::infinity(),0.25f};
+ const float good[]={0.25f,0.25f,0.25f,0.25f};
+ if(!safe.play({bad,4,48000,1}).valid()||!safe.play({good,4,48000,1}).valid())return 26;
+ if(!safe.mix(out.data(),4,48000,1)||out[0]!=0.25f||out[1]!=0.25f||out[2]!=0.25f||out[3]!=0.5f)return 27;
+ return 0;
 }

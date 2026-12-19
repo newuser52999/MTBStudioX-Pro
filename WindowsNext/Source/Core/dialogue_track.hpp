@@ -30,6 +30,17 @@ public:
   });
   return true;
  }
+ // Replace an existing cue without losing it when validation fails.
+ bool update(DialogueCue cue){
+  if(!valid(cue))return false;
+  auto it=std::find_if(cues_.begin(),cues_.end(),[&cue](const auto& existing){return existing.id==cue.id;});
+  if(it==cues_.end())return false;
+  *it=std::move(cue);
+  std::stable_sort(cues_.begin(),cues_.end(),[](const auto& a,const auto& b){
+   return a.start_ms<b.start_ms||(a.start_ms==b.start_ms&&a.id<b.id);
+  });
+  return true;
+ }
  bool remove(std::uint64_t id){
   auto it=std::find_if(cues_.begin(),cues_.end(),[id](const auto& cue){return cue.id==id;});
   if(it==cues_.end())return false;

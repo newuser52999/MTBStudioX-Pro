@@ -1,6 +1,7 @@
 #pragma once
 #include "stage_checkpoint.hpp"
 #include "stage_finishers.hpp"
+#include "frame_countdown.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -20,7 +21,11 @@ public:
  }
  bool advance(double dt){
  if(!busy_||(current_.state!=TransitionState::Exiting&&current_.state!=TransitionState::Entering)||!std::isfinite(dt)||dt<0||dt>.25)return false;
- current_.elapsed=std::min(current_.duration,current_.elapsed+dt);current_.progress=current_.elapsed/current_.duration;
+ // Within a microsecond of the end is the end: adding dt each frame leaves
+ // rounding residue, which held a 0.5 s fade at 30 Hz for 16 frames, not 15.
+ const double elapsed=current_.elapsed+dt;
+ current_.elapsed=mtb::gameplay::reached(elapsed,current_.duration)?current_.duration:elapsed;
+ current_.progress=current_.elapsed/current_.duration;
  if(current_.progress>=1&&current_.state==TransitionState::Exiting)current_.state=TransitionState::Loading;return true;
  }
  bool complete_load(bool success){
