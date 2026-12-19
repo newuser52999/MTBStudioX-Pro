@@ -220,6 +220,28 @@ Integrated through Claude's 7cf3c28. See the release checks below.
 The built-in audio commands now use a COM-initialized worker. Still
 check a paused backward seek, resume and output device change on hardware.
 
+### MP4 edit-list reader test (Claude, 2026-12-19)
+- [x] `Source/Core/mp4_audio_timing.hpp` (the reader that keeps a delayed MP4
+  soundtrack in place when Media Foundation starts it at zero) parses
+  untrusted files but was reached only by the Windows-only asset pipeline
+  test. New portable `Tests/mp4_audio_timing_test.cpp` (CMake foreach list
+  and windows-smoke list): the three fixtures (timeline_delay.mp4 gives
+  253 ms and 31 AAC packets; the other two give 0), built files for every
+  mix of version 0/1 mvhd, elst and mdhd, track order, 64-bit and to-end box
+  sizes, rounding to 100 ns, the one-day limit, the 15 layouts left to the
+  decoder, the 6 that give a delay without a packet count, broken sizes,
+  empty/short/missing files and folders, 20,000 tiny boxes before moov, and
+  20,000 random mutations (answer always 0..1 day, repeatable, a packet
+  count only with a delay). No change to the header was needed: no defect
+  found. Three hand-made faults in a copy of the header (rounding, edit
+  count, version check) each fail the test.
+  - Tests run on Linux: g++ C++17 `-fsanitize=address,undefined -UNDEBUG`;
+    C++20 `-Wpedantic -Wconversion -Werror` syntax check; Linux CMake Release
+    build and CTest of the new target; `check_test_registration.py` clean
+    (271 files, 178 smoke targets).
+  - Windows PC: nothing new by hand; the alignment checks above still apply.
+    Windows CI runs the new test.
+
 ## Restored timeline recordings • 527b2ea
 
 If a WAV was unavailable when preview started, restore it to its original

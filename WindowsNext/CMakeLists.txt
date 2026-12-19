@@ -934,6 +934,7 @@ if(BUILD_TESTING)
    media_timeline_video_sync
    media_timeline_viewport
    media_timeline_waveform
+   mp4_audio_timing
    mtb_crc32
    mtb_fnv1a
    panel_layout
