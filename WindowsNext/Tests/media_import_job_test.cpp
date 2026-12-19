@@ -67,7 +67,7 @@ int main(){
  {
   using namespace mtb::sim_make;
   AssetCatalog assets;
-  assert(assets.add({1,EngineId::Fighting,AssetKind::Background,"Video","Media/v.mp4","v",AssetState::Imported}));
+  assert(assets.add({1,EngineId::Fighting,AssetKind::Video,"Video","Media/v.mp4","v",AssetState::Imported}));
   assert(assets.add({2,EngineId::Fighting,AssetKind::Audio,"Audio","Media/a.wav","a",AssetState::Imported}));
   assert(timeline.add({1,1,1,MediaClipKind::Video,0,0,500,{}},assets));
   assert(timeline.add({2,1,1,MediaClipKind::Video,500,1000,500,{}},assets));

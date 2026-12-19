@@ -44,6 +44,10 @@
 #include "../Core/sim_make_engine_registry.hpp"
 #include "../Core/hybrid_project_session.hpp"
 #include "../Core/hybrid_engine.hpp"
+#include "../Core/media_timeline_viewport.hpp"
+#include "../Core/media_timeline_drag_controller.hpp"
+#include "../Core/media_timeline_edit_history.hpp"
+#include "../Core/media_timeline_waveform.hpp"
 #include "../Core/windows_wasapi_backend.hpp"
 #include "../Core/fighting_animation_config.hpp"
 #include "../Core/fighting_roster_config.hpp"
@@ -54,6 +58,7 @@
 #include "../Core/utf8_text_file.hpp"
 #include <sstream>
 #include "../Core/asset_decode_queue.hpp"
+#include <set>
 #include <stdexcept>
 #include <locale>
 #include "../Core/fighting_dynamic_hitboxes.hpp"
@@ -79,6 +84,16 @@ static std::wstring hardware_line;
 #include "../Core/image_budget.hpp"
 #include "../Core/processing_stats.hpp"
 #include "../Core/lsr_graphics_diagnostics.hpp"
+#include "../Core/speech_generation_service.hpp"
+#include "../Core/kokoro_async_synthesis_job.hpp"
+#include "../Core/generated_audio_asset_commit.hpp"
+#include <mmsystem.h>
+#pragma comment(lib, "winmm.lib")
+#include <commctrl.h>
+#include <memory>
+static std::shared_ptr<mtb::audio::kokoro::KokoroWorkerProcess> kokoro_worker;
+static mtb::audio::kokoro::KokoroAsyncSynthesisJob kokoro_async_job;
+static std::vector<std::uint8_t> kokoro_last_wav;
 static mtb::ProcessingStats processing_stats;
 #include <commdlg.h>
 #include <cwchar>
@@ -185,6 +200,25 @@ static mtb::app::window_self_test::Runner window_self_test_runner;
 static std::uint64_t window_self_test_fighting_start=0;
 static bool window_self_test_video=false;
 // Where the self-test saves its project; removed again when the app exits.
+// Self-test graph: On Start -> Print(2 + 3), On Tick -> Counter -> Print(count).
+static bool write_self_test_blueprint(const std::filesystem::path& project){
+ namespace nodes=mtb::app::blueprint_nodes;namespace rt=mtb::app::blueprint_runtime;
+ mtb::blueprint::GraphDocument g;g.id=1;
+ std::uint64_t id=0;
+ for(const auto type:{nodes::OnStart,nodes::Integer,nodes::Integer,nodes::Add,nodes::Print,nodes::OnTick,nodes::Counter,nodes::Print,
+                      nodes::PlayerPosition,nodes::Print}){
+  mtb::blueprint::GraphNode n;n.id=++id;n.type_id=type;
+  for(const auto& p:nodes::info(type)->pins)n.pins.push_back({p.id,p.dir,p.type,p.required});
+  g.nodes.push_back(std::move(n));
+ }
+ g.connections={{{1,1},{5,1}},{{2,1},{4,1}},{{3,1},{4,2}},{{4,3},{5,3}},{{6,1},{7,1}},{{7,2},{8,1}},{{7,3},{8,3}},{{8,2},{10,1}},{{9,1},{10,3}}};   // the last prints the player's x from the real stage
+ std::error_code error;
+ const auto folder=project/rt::folder_name;
+ std::filesystem::create_directories(folder,error);
+ std::ofstream graph(folder/L"Self-test.mtbbp",std::ios::binary),values(folder/L"Self-test.mtbbp.values",std::ios::binary);
+ return mtb::blueprint::save_graph_document(graph,g)&&rt::save_values(values,{{2,2},{3,3}});
+}
+
 static std::filesystem::path window_self_test_folder(){
  return std::filesystem::temp_directory_path()/L"MTBStudioX self-test \u00DCn\u00EFcode \u6D4B\u8BD5";
 }
@@ -510,6 +544,32 @@ static std::filesystem::path config_path(){
  if(FAILED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&raw)))return {};
  std::filesystem::path p(raw);CoTaskMemFree(raw);return p/L"MTBStudioX"/L"WindowsNext"/L"settings.txt";
 }
+// Compiled Blueprints are the project's own native code, so playing a project
+// that has some asks first. The answer covers exactly these files in exactly
+// this project folder; opening a project never asks and never loads anything.
+static std::function<bool(const std::string&)> compiled_blueprint_permission(HWND w){
+ namespace trust=mtb::app::native_trust;
+ if(active_project_file.empty())return {};
+ static trust::Store store([]()->std::filesystem::path{
+  wchar_t* raw=nullptr;std::filesystem::path folder;
+  if(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&raw)))folder=std::filesystem::path(raw)/L"MTBStudioX Pro"/L"approved compiled Blueprints.txt";
+  CoTaskMemFree(raw);return folder;}());
+ static std::set<std::string> declined;   // not asked again until the app restarts
+ const auto project=active_project_file.parent_path();
+ const auto found=mtb::app::blueprint_runtime::compiled_digests(project);
+ if(found.empty())return {};
+ std::vector<std::string> ask;
+ for(const auto& d:found)if(!store.approved(project,d)&&!declined.count(d+mtb::path_utf8(project)))ask.push_back(d);
+ if(!ask.empty()&&!window_self_test_active){
+  const auto text=L"This project contains "+std::to_wstring(ask.size())+(ask.size()==1?L" compiled Blueprint":L" compiled Blueprints")+
+   L" that you have not approved on this PC.\n\n"+project.wstring()+
+   L"\n\nCompiled Blueprints are programs. They can do anything on this PC that you can. Choose Yes only if you built them or trust whoever did."
+   L"\n\nUse them? If you choose No, the stage still plays, with the same Blueprints run by the app itself.";
+  if(MessageBoxW(w,text.c_str(),L"Compiled Blueprints",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)==IDYES)(void)store.approve(project,ask);
+  else for(const auto& d:ask)declined.insert(d+mtb::path_utf8(project));
+ }
+ return [project](const std::string& digest){return store.approved(project,digest);};
+}
 // The panel manager: which of the window's panels are shown. Each panel is a
 // band of the window for now; hiding one closes its gap.
 static mtb::character::CharacterModel character_model; // the builder edits this
@@ -522,7 +582,7 @@ static std::filesystem::path save_without_dialog;
 // Likewise for Add video to timeline.
 static std::filesystem::path video_without_dialog;
 static std::filesystem::path character_folder;         // where it is saved
-static constexpr int window_full_height=3490;
+static constexpr int window_full_height=3980;
 // The sixteen animation range fields. They used 160-175, which Save project,
 // Load project, Recover autosave and both audio dropdowns also use.
 static constexpr int animation_field_base=320; // IDs 320-335 for both teams, clear of stage controls 297-302.
@@ -864,6 +924,183 @@ struct AppMediaSource final:mtb::app::WindowsTimelineMediaSource {
 };
 static AppMediaSource app_media_source;
 static mtb::app::TimelineViewport timeline_viewport(&app_media_source);
+static void refresh_timeline(HWND w);
+static HWND timeline_canvas=nullptr;
+static mtb::sim_make::MediaTimelineViewport clone_timeline_viewport;
+static double clone_timeline_zoom=100.0;
+static std::uint64_t clone_timeline_scroll_ms=0U;
+static mtb::sim_make::MediaTimelineDragController clone_timeline_drag;
+static mtb::sim_make::MediaTimelineEditHistory clone_timeline_history;
+static std::unordered_map<std::uint64_t,std::vector<mtb::audio::TimelineWaveformBucket>> clone_timeline_waveforms;
+static std::unordered_map<std::uint64_t,std::vector<mtb::RgbaImage>> clone_timeline_video_thumbnails;
+static bool load_clone_video_thumbnails(const mtb::sim_make::MediaTimelineClip& clip,std::vector<mtb::RgbaImage>& output){
+ if(clip.kind!=mtb::sim_make::MediaClipKind::Video||!clip.asset_id||active_project_file.empty())return false;
+ const auto path=app_media_source.video_path(clip.asset_id);if(path.empty())return false;
+ const auto com=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
+ if(FAILED(com)&&com!=RPC_E_CHANGED_MODE)return false;
+ if(FAILED(MFStartup(MF_VERSION))){if(SUCCEEDED(com))CoUninitialize();return false;}
+ bool ok=false;
+ {
+  mtb::media::WindowsVideoReader reader;
+  std::vector<mtb::RgbaImage> frames;
+  if(reader.open(path)){
+   for(unsigned i=0;i<3;++i){
+    const auto offset=clip.duration_ms?clip.duration_ms*i/3U:0U;
+    if(clip.source_in_ms>(std::numeric_limits<std::uint64_t>::max)()-offset)break;
+    const auto timestamp=clip.source_in_ms+offset;
+    if(!reader.seek(timestamp))break;
+    mtb::RgbaImage frame,thumb;
+    if(!reader.frame_at(timestamp,frame))break;
+    make_thumb(frame,thumb);if(thumb.pixels.empty())break;
+    frames.push_back(std::move(thumb));
+   }
+  }
+  if(!frames.empty()){output=std::move(frames);ok=true;}
+ }
+ MFShutdown();if(SUCCEEDED(com))CoUninitialize();return ok;
+}
+
+static std::vector<mtb::sim_make::MediaTimelineClip> clone_timeline_drag_before;
+// Signed: the mouse can be left of or above the window on a second monitor.
+static int mouse_x(LPARAM position){return static_cast<short>(LOWORD(position));}
+static int mouse_y(LPARAM position){return static_cast<short>(HIWORD(position));}
+static LRESULT CALLBACK timeline_canvas_proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
+ if(m==WM_PAINT){
+  PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);RECT rc{};GetClientRect(w,&rc);
+  FillRect(dc,&rc,GetSysColorBrush(COLOR_WINDOW));
+  const auto& clips=hybrid_project_session.media_timeline().clips();
+  clone_timeline_viewport.configure(double((std::max)(1L,rc.right)),clone_timeline_zoom,clone_timeline_scroll_ms);
+  HPEN grid=CreatePen(PS_SOLID,1,RGB(225,228,232));HGDIOBJ old=SelectObject(dc,grid);
+  for(int x=0;x<rc.right;x+=100){MoveToEx(dc,x,18,nullptr);LineTo(dc,x,rc.bottom);const auto time=clone_timeline_viewport.pixel_to_time(double(x));wchar_t label[32]{};if(time)wsprintfW(label,L"%llu s",static_cast<unsigned long long>(*time/1000U));TextOutW(dc,x+2,2,label,lstrlenW(label));}
+  SelectObject(dc,old);DeleteObject(grid);
+  const auto list=GetDlgItem(GetParent(w),282);const auto index=list?SendMessageW(list,LB_GETCURSEL,0,0):LB_ERR;
+  const auto selected=index==LB_ERR?0ULL:static_cast<std::uint64_t>(SendMessageW(list,LB_GETITEMDATA,static_cast<WPARAM>(index),0));
+  for(const auto& clip:clips){
+   const auto rect=clone_timeline_viewport.clip_rect(clip);if(!rect)continue;
+   const int lane=clip.kind==mtb::sim_make::MediaClipKind::Audio?0:clip.kind==mtb::sim_make::MediaClipKind::Video?1:2;
+   RECT box{static_cast<LONG>(rect->left),22+lane*34,static_cast<LONG>((std::max)(rect->left+4.0,rect->right)),50+lane*34};
+   if(box.right<0||box.left>rc.right)continue;
+   const COLORREF color=selected==clip.id?RGB(45,105,190):lane==0?RGB(70,145,105):lane==1?RGB(70,125,180):RGB(155,120,65);
+   HBRUSH brush=CreateSolidBrush(color);FillRect(dc,&box,brush);DeleteObject(brush);
+   if(clip.kind==mtb::sim_make::MediaClipKind::Video&&clip.asset_id){
+    auto thumbs=clone_timeline_video_thumbnails.find(clip.id);
+    if(thumbs==clone_timeline_video_thumbnails.end()){
+     std::vector<mtb::RgbaImage> frames;
+     // A clip that cannot be read is remembered as empty, not decoded again on every repaint.
+     load_clone_video_thumbnails(clip,frames);
+     thumbs=clone_timeline_video_thumbnails.emplace(clip.id,std::move(frames)).first;
+    }
+    if(thumbs!=clone_timeline_video_thumbnails.end()&&!thumbs->second.empty()){
+     const LONG width=(std::max)(1L,box.right-box.left);
+     for(std::size_t i=0;i<thumbs->second.size();++i){
+      RECT thumb_box{box.left+static_cast<LONG>(i*static_cast<std::size_t>(width)/thumbs->second.size()),box.top,
+       box.left+static_cast<LONG>((i+1U)*static_cast<std::size_t>(width)/thumbs->second.size()),box.bottom};
+      if(thumb_box.right>thumb_box.left)paint_image(dc,thumb_box,thumbs->second[i]);
+     }
+     HPEN border=CreatePen(PS_SOLID,1,RGB(220,235,250));HGDIOBJ previous=SelectObject(dc,border);
+     MoveToEx(dc,box.left,box.top,nullptr);LineTo(dc,box.right,box.top);LineTo(dc,box.right,box.bottom);LineTo(dc,box.left,box.bottom);LineTo(dc,box.left,box.top);
+     SelectObject(dc,previous);DeleteObject(border);
+    }
+   }
+   if(clip.kind==mtb::sim_make::MediaClipKind::Audio&&clip.asset_id){
+    auto cached=clone_timeline_waveforms.find(clip.id);
+    if(cached==clone_timeline_waveforms.end()){
+     cached=clone_timeline_waveforms.emplace(clip.id,std::vector<mtb::audio::TimelineWaveformBucket>{}).first;
+     mtb::audio::DecodedWav decoded;
+     if(load_timeline_clip(clip.asset_id,decoded)){
+      const auto channels=decoded.format.channels;
+      if(channels==1U||channels==2U){
+       mtb::audio::AudioClipView source{decoded.samples.data(),decoded.samples.size()/channels,decoded.format.sample_rate,channels};
+       std::vector<mtb::audio::TimelineWaveformBucket> peaks;
+       const auto width=static_cast<std::size_t>((std::max)(1L,box.right-box.left));
+       if(mtb::audio::MediaTimelineWaveform::generate(clip,source,(std::min)(width,std::size_t{2048}),peaks))
+        cached->second=std::move(peaks);
+      }
+     }
+    }
+    if(cached!=clone_timeline_waveforms.end()&&!cached->second.empty()){
+     HPEN wave=CreatePen(PS_SOLID,1,RGB(225,245,230));HGDIOBJ previous=SelectObject(dc,wave);
+     const double mid=(box.top+box.bottom)/2.0,scale=(box.bottom-box.top)*0.44;
+     for(std::size_t i=0;i<cached->second.size();++i){
+      const auto& peak=cached->second[i];
+      const int x=box.left+static_cast<int>((static_cast<std::uint64_t>(i)*static_cast<std::uint64_t>(box.right-box.left))/cached->second.size());
+      if(x<box.left||x>box.right)continue;
+      MoveToEx(dc,x,static_cast<int>(mid-peak.peak.maximum*scale),nullptr);
+      LineTo(dc,x,static_cast<int>(mid-peak.peak.minimum*scale));
+     }
+     SelectObject(dc,previous);DeleteObject(wave);
+    }
+   }
+   SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(255,255,255));
+   const auto label=std::to_wstring(clip.id);DrawTextW(dc,label.c_str(),static_cast<int>(label.size()),&box,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+  }
+  const auto playhead=clone_timeline_viewport.time_to_pixel(hybrid_project_session.media_playback().position_ms());
+  if(playhead&&*playhead>=0.0&&*playhead<rc.right){HPEN marker=CreatePen(PS_SOLID,2,RGB(210,55,55));HGDIOBJ previous=SelectObject(dc,marker);MoveToEx(dc,static_cast<int>(*playhead),18,nullptr);LineTo(dc,static_cast<int>(*playhead),rc.bottom);SelectObject(dc,previous);DeleteObject(marker);}
+  EndPaint(w,&ps);return 0;
+ }
+ if(m==WM_MOUSEWHEEL&&(GET_KEYSTATE_WPARAM(a)&(MK_CONTROL|MK_SHIFT))){
+  RECT rc{};GetClientRect(w,&rc);
+  clone_timeline_viewport.configure(double((std::max)(1L,rc.right)),clone_timeline_zoom,clone_timeline_scroll_ms);
+  const int delta=GET_WHEEL_DELTA_WPARAM(a);
+  if(GET_KEYSTATE_WPARAM(a)&MK_CONTROL){
+   POINT cursor{mouse_x(b),mouse_y(b)};ScreenToClient(w,&cursor);
+   const double x=static_cast<double>(cursor.x);
+   const auto anchor_time=clone_timeline_viewport.pixel_to_time((std::max)(0.0,(std::min)(double(rc.right),x)));
+   clone_timeline_zoom=(std::max)(1.0,(std::min)(10000.0,clone_timeline_zoom*(delta>0?1.2:1.0/1.2)));
+   clone_timeline_viewport.set_zoom(clone_timeline_zoom);
+   if(anchor_time){const long double offset=static_cast<long double>((std::max)(0.0,(std::min)(double(rc.right),x)))*1000.0L/clone_timeline_zoom;
+    const auto shift=static_cast<std::uint64_t>(offset);
+    clone_timeline_scroll_ms=*anchor_time>shift?*anchor_time-shift:0U;clone_timeline_viewport.scroll_to(clone_timeline_scroll_ms);}
+  }else{
+   const std::uint64_t step=static_cast<std::uint64_t>(10000.0*100.0/clone_timeline_zoom);
+   if(delta>0)clone_timeline_scroll_ms=clone_timeline_scroll_ms>step?clone_timeline_scroll_ms-step:0U;
+   else if(step<=(std::numeric_limits<std::uint64_t>::max)()-clone_timeline_scroll_ms)clone_timeline_scroll_ms+=step;
+   clone_timeline_viewport.scroll_to(clone_timeline_scroll_ms);
+  }
+  InvalidateRect(w,nullptr,FALSE);return 0;
+ }
+ if(m==WM_LBUTTONDOWN){
+  const int x=mouse_x(b);const int y=mouse_y(b);const int lane=(y>=22&&y<50)?0:(y>=56&&y<84)?1:(y>=90&&y<118)?2:-1;
+  clone_timeline_drag.cancel();
+  if(lane>=0){
+   const auto& clips=hybrid_project_session.media_timeline().clips();
+   for(const auto& clip:clips){
+    const int target=clip.kind==mtb::sim_make::MediaClipKind::Audio?0:clip.kind==mtb::sim_make::MediaClipKind::Video?1:2;
+    if(target!=lane)continue;
+    const auto hit=clone_timeline_viewport.hit_test(clip,double(x),6.0);
+    if(hit.part==mtb::sim_make::TimelineHitPart::None)continue;
+    const auto list=GetDlgItem(GetParent(w),282);
+    if(list){const auto count=SendMessageW(list,LB_GETCOUNT,0,0);for(LRESULT i=0;i<count;++i)if(static_cast<std::uint64_t>(SendMessageW(list,LB_GETITEMDATA,static_cast<WPARAM>(i),0))==clip.id){SendMessageW(list,LB_SETCURSEL,static_cast<WPARAM>(i),0);break;}}
+    RECT rc{};GetClientRect(w,&rc);clone_timeline_viewport.configure(double((std::max)(1L,rc.right)),clone_timeline_zoom,clone_timeline_scroll_ms);
+    if(clone_timeline_drag.begin(clone_timeline_viewport,clip,double(x),100U)){clone_timeline_drag_before=hybrid_project_session.media_timeline().clips();SetCapture(w);SetFocus(w);}
+    InvalidateRect(w,nullptr,FALSE);break;
+   }
+  }
+  return 0;
+ }
+ if(m==WM_MOUSEMOVE&&GetCapture()==w&&clone_timeline_drag.active()){
+  RECT rc{};GetClientRect(w,&rc);clone_timeline_viewport.configure(double((std::max)(1L,rc.right)),clone_timeline_zoom,clone_timeline_scroll_ms);
+  if(clone_timeline_drag.update(clone_timeline_viewport,double(mouse_x(b)),hybrid_project_session.media_timeline(),hybrid_project_session.assets())){
+   refresh_timeline(GetParent(w));InvalidateRect(w,nullptr,FALSE);
+  }
+  return 0;
+ }
+ if(m==WM_LBUTTONUP&&GetCapture()==w){
+  clone_timeline_drag.cancel();
+  clone_timeline_history.record(clone_timeline_drag_before,hybrid_project_session.media_timeline().clips());
+  clone_timeline_drag_before.clear();clone_timeline_waveforms.clear();clone_timeline_video_thumbnails.clear();ReleaseCapture();refresh_timeline(GetParent(w));InvalidateRect(w,nullptr,FALSE);return 0;
+ }
+ if(m==WM_KEYDOWN&&(a=='Z'||a=='Y')&&(GetKeyState(VK_CONTROL)&0x8000)){
+  const bool changed=a=='Z'?clone_timeline_history.undo(hybrid_project_session.media_timeline(),hybrid_project_session.assets()):clone_timeline_history.redo(hybrid_project_session.media_timeline(),hybrid_project_session.assets());
+  if(changed){clone_timeline_waveforms.clear();clone_timeline_video_thumbnails.clear();refresh_timeline(GetParent(w));InvalidateRect(w,nullptr,FALSE);}return 0;
+ }
+ if(m==WM_CAPTURECHANGED){
+  if(clone_timeline_drag.active())clone_timeline_history.record(clone_timeline_drag_before,hybrid_project_session.media_timeline().clips());
+  clone_timeline_drag_before.clear();clone_timeline_waveforms.clear();clone_timeline_video_thumbnails.clear();clone_timeline_drag.cancel();return 0;
+ }
+ return DefWindowProcW(w,m,a,b);
+}
+static LRESULT CALLBACK timeline_canvas_proc(HWND w,UINT m,WPARAM a,LPARAM b){return timeline_canvas_proc_impl(w,m,a,b);}
 static void update_timeline_media(){
  static bool audio_reported=false,picture_reported=false;
  auto& session=hybrid_project_session;
@@ -1159,6 +1396,7 @@ static void refresh_timeline(HWND w){
  }
  SendMessageW(list,WM_SETREDRAW,TRUE,0);
  InvalidateRect(list,nullptr,TRUE);
+ if(timeline_canvas)InvalidateRect(timeline_canvas,nullptr,FALSE);
 }
 
 static std::wstring studio_inspector_text(){
@@ -1193,6 +1431,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_MOUSEWHEEL){int delta=GET_WHEEL_DELTA_WPARAM(a);for(int i=0;i<std::abs(delta)/WHEEL_DELTA;++i)SendMessageW(w,WM_VSCROLL,delta>0?SB_LINEUP:SB_LINEDOWN,0);return 0;}
 
  if(m==WM_CREATE){
+ timeline_canvas=CreateWindowW(L"MTBTimelineCanvas",L"",WS_CHILD|WS_VISIBLE|WS_BORDER,20,2776,540,132,w,reinterpret_cast<HMENU>(547),GetModuleHandleW(nullptr),nullptr);
  CreateWindowW(L"STATIC",L"Timeline (video, audio, subtitles)",WS_CHILD|WS_VISIBLE,20,2340,260,22,w,nullptr,nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Video scenes",WS_CHILD|WS_VISIBLE|WS_TABSTOP,290,2338,120,25,w,reinterpret_cast<HMENU>(316),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Import MP4",WS_CHILD|WS_VISIBLE|WS_TABSTOP,420,2338,140,25,w,reinterpret_cast<HMENU>(259),nullptr,nullptr);
@@ -1204,6 +1443,12 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  timeline_button(252,L"Stop",190,80);
  CreateWindowW(L"EDIT",L"0",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,290,2370,130,26,w,reinterpret_cast<HMENU>(253),nullptr,nullptr);
  timeline_button(254,L"Seek (ms)",430,130);
+ CreateWindowW(L"BUTTON",L"Zoom -",WS_CHILD|WS_VISIBLE|WS_TABSTOP,20,2742,78,26,w,reinterpret_cast<HMENU>(541),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Zoom +",WS_CHILD|WS_VISIBLE|WS_TABSTOP,103,2742,78,26,w,reinterpret_cast<HMENU>(542),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Scroll <",WS_CHILD|WS_VISIBLE|WS_TABSTOP,186,2742,88,26,w,reinterpret_cast<HMENU>(543),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Scroll >",WS_CHILD|WS_VISIBLE|WS_TABSTOP,279,2742,88,26,w,reinterpret_cast<HMENU>(544),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Undo",WS_CHILD|WS_VISIBLE|WS_TABSTOP,372,2742,78,26,w,reinterpret_cast<HMENU>(545),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Redo",WS_CHILD|WS_VISIBLE|WS_TABSTOP,455,2742,78,26,w,reinterpret_cast<HMENU>(546),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,2405,540,22,w,reinterpret_cast<HMENU>(255),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,2430,540,65,w,reinterpret_cast<HMENU>(256),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Add selected asset to timeline",WS_CHILD|WS_VISIBLE,20,2500,270,24,w,reinterpret_cast<HMENU>(257),nullptr,nullptr);
@@ -1220,57 +1465,57 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Trim start",WS_CHILD|WS_VISIBLE,230,2712,105,24,w,reinterpret_cast<HMENU>(285),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Trim end",WS_CHILD|WS_VISIBLE,340,2712,100,24,w,reinterpret_cast<HMENU>(286),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Remove clip",WS_CHILD|WS_VISIBLE,445,2712,115,24,w,reinterpret_cast<HMENU>(287),nullptr,nullptr);
- CreateWindowW(L"STATIC",L"Stage layers in this project",WS_CHILD|WS_VISIBLE,20,2755,540,22,w,nullptr,nullptr,nullptr);
- CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|WS_HSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,2780,540,90,w,reinterpret_cast<HMENU>(270),nullptr,nullptr);
- CreateWindowW(L"STATIC",L"Stage objects: kind, x, y, width, height",WS_CHILD|WS_VISIBLE,20,2880,540,22,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Stage layers in this project",WS_CHILD|WS_VISIBLE,20,2925,540,22,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|WS_HSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,2950,540,90,w,reinterpret_cast<HMENU>(270),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Stage objects: kind, x, y, width, height",WS_CHILD|WS_VISIBLE,20,3050,540,22,w,nullptr,nullptr,nullptr);
  {
-  const auto kinds=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,2905,120,220,w,reinterpret_cast<HMENU>(261),nullptr,nullptr);
+  const auto kinds=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,3075,120,220,w,reinterpret_cast<HMENU>(261),nullptr,nullptr);
   for(auto label:{L"Ground",L"Pickup",L"Breakable",L"Platform",L"Door",L"Hazard"})SendMessageW(kinds,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
   SendMessageW(kinds,CB_SETCURSEL,0,0);
  }
- CreateWindowW(L"EDIT",L"0",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP,150,2905,90,24,w,reinterpret_cast<HMENU>(262),nullptr,nullptr);
- CreateWindowW(L"EDIT",L"300",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP,250,2905,90,24,w,reinterpret_cast<HMENU>(263),nullptr,nullptr);
- CreateWindowW(L"EDIT",L"200",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,350,2905,90,24,w,reinterpret_cast<HMENU>(264),nullptr,nullptr);
- CreateWindowW(L"EDIT",L"40",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,450,2905,90,24,w,reinterpret_cast<HMENU>(265),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Add object",WS_CHILD|WS_VISIBLE,20,2935,170,24,w,reinterpret_cast<HMENU>(266),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Remove selected",WS_CHILD|WS_VISIBLE,200,2935,170,24,w,reinterpret_cast<HMENU>(267),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Add start point",WS_CHILD|WS_VISIBLE,380,2935,180,24,w,reinterpret_cast<HMENU>(268),nullptr,nullptr);
- CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,20,3070,90,24,w,reinterpret_cast<HMENU>(273),nullptr,nullptr);
- CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,120,3074,260,22,w,reinterpret_cast<HMENU>(274),nullptr,nullptr);
- CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP,390,3070,80,24,w,reinterpret_cast<HMENU>(291),nullptr,nullptr);
- CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP,480,3070,80,24,w,reinterpret_cast<HMENU>(292),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Save changes to selected",WS_CHILD|WS_VISIBLE,20,3100,220,24,w,reinterpret_cast<HMENU>(271),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Clear whole stage",WS_CHILD|WS_VISIBLE,250,3100,180,24,w,reinterpret_cast<HMENU>(272),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"0",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP,150,3075,90,24,w,reinterpret_cast<HMENU>(262),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"300",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP,250,3075,90,24,w,reinterpret_cast<HMENU>(263),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"200",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,350,3075,90,24,w,reinterpret_cast<HMENU>(264),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"40",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,450,3075,90,24,w,reinterpret_cast<HMENU>(265),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Add object",WS_CHILD|WS_VISIBLE,20,3105,170,24,w,reinterpret_cast<HMENU>(266),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Remove selected",WS_CHILD|WS_VISIBLE,200,3105,170,24,w,reinterpret_cast<HMENU>(267),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Add start point",WS_CHILD|WS_VISIBLE,380,3105,180,24,w,reinterpret_cast<HMENU>(268),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,20,3240,90,24,w,reinterpret_cast<HMENU>(273),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,120,3244,260,22,w,reinterpret_cast<HMENU>(274),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP,390,3240,80,24,w,reinterpret_cast<HMENU>(291),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP,480,3240,80,24,w,reinterpret_cast<HMENU>(292),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Save changes to selected",WS_CHILD|WS_VISIBLE,20,3270,220,24,w,reinterpret_cast<HMENU>(271),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Clear whole stage",WS_CHILD|WS_VISIBLE,250,3270,180,24,w,reinterpret_cast<HMENU>(272),nullptr,nullptr);
  // Opens the stage in its own window, where objects are dragged by the mouse.
- CreateWindowW(L"BUTTON",L"Stage view",WS_CHILD|WS_VISIBLE,440,3100,120,24,w,reinterpret_cast<HMENU>(315),nullptr,nullptr);
- CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,3135,540,40,w,reinterpret_cast<HMENU>(275),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Stage view",WS_CHILD|WS_VISIBLE,440,3270,120,24,w,reinterpret_cast<HMENU>(315),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,3305,540,40,w,reinterpret_cast<HMENU>(275),nullptr,nullptr);
  // Editing controls: undo (Ctrl+Z), redo (Ctrl+Y), duplicate (Ctrl+D), the
  // active start point, nudging by the grid step and snapping to it.
- CreateWindowW(L"BUTTON",L"Undo",WS_CHILD|WS_VISIBLE|WS_DISABLED,20,3184,55,24,w,reinterpret_cast<HMENU>(293),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Redo",WS_CHILD|WS_VISIBLE|WS_DISABLED,80,3184,55,24,w,reinterpret_cast<HMENU>(294),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Duplicate",WS_CHILD|WS_VISIBLE,140,3184,80,24,w,reinterpret_cast<HMENU>(295),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Make start active",WS_CHILD|WS_VISIBLE,225,3184,120,24,w,reinterpret_cast<HMENU>(296),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"<",WS_CHILD|WS_VISIBLE,350,3184,26,24,w,reinterpret_cast<HMENU>(297),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L">",WS_CHILD|WS_VISIBLE,378,3184,26,24,w,reinterpret_cast<HMENU>(298),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"^",WS_CHILD|WS_VISIBLE,406,3184,26,24,w,reinterpret_cast<HMENU>(299),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"v",WS_CHILD|WS_VISIBLE,434,3184,26,24,w,reinterpret_cast<HMENU>(300),nullptr,nullptr);
- CreateWindowW(L"EDIT",L"16",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,465,3184,40,24,w,reinterpret_cast<HMENU>(301),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Snap",WS_CHILD|WS_VISIBLE,508,3184,52,24,w,reinterpret_cast<HMENU>(302),nullptr,nullptr);
- // Text and dialogue band (3220-3490).
- CreateWindowW(L"STATIC",L"Dialogue lines: start ms, end ms, language, text",WS_CHILD|WS_VISIBLE,20,3230,540,22,w,nullptr,nullptr,nullptr);
- CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|WS_HSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,3255,540,100,w,reinterpret_cast<HMENU>(303),nullptr,nullptr);
- CreateWindowW(L"EDIT",L"0",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,20,3362,80,24,w,reinterpret_cast<HMENU>(304),nullptr,nullptr);
- CreateWindowW(L"EDIT",L"2000",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,105,3362,80,24,w,reinterpret_cast<HMENU>(305),nullptr,nullptr);
- CreateWindowW(L"EDIT",L"en",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP,190,3362,60,24,w,reinterpret_cast<HMENU>(306),nullptr,nullptr);
- CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_AUTOHSCROLL,255,3362,305,24,w,reinterpret_cast<HMENU>(307),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Undo",WS_CHILD|WS_VISIBLE|WS_DISABLED,20,3354,55,24,w,reinterpret_cast<HMENU>(293),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Redo",WS_CHILD|WS_VISIBLE|WS_DISABLED,80,3354,55,24,w,reinterpret_cast<HMENU>(294),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Duplicate",WS_CHILD|WS_VISIBLE,140,3354,80,24,w,reinterpret_cast<HMENU>(295),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Make start active",WS_CHILD|WS_VISIBLE,225,3354,120,24,w,reinterpret_cast<HMENU>(296),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"<",WS_CHILD|WS_VISIBLE,350,3354,26,24,w,reinterpret_cast<HMENU>(297),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L">",WS_CHILD|WS_VISIBLE,378,3354,26,24,w,reinterpret_cast<HMENU>(298),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"^",WS_CHILD|WS_VISIBLE,406,3354,26,24,w,reinterpret_cast<HMENU>(299),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"v",WS_CHILD|WS_VISIBLE,434,3354,26,24,w,reinterpret_cast<HMENU>(300),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"16",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,465,3354,40,24,w,reinterpret_cast<HMENU>(301),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Snap",WS_CHILD|WS_VISIBLE,508,3354,52,24,w,reinterpret_cast<HMENU>(302),nullptr,nullptr);
+ // Text and dialogue band (3390-3950); the local Kokoro generator sits under it.
+ CreateWindowW(L"STATIC",L"Dialogue lines: start ms, end ms, language, text",WS_CHILD|WS_VISIBLE,20,3400,540,22,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|WS_HSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,3425,540,100,w,reinterpret_cast<HMENU>(303),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"0",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,20,3532,80,24,w,reinterpret_cast<HMENU>(304),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"2000",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,105,3532,80,24,w,reinterpret_cast<HMENU>(305),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"en",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP,190,3532,60,24,w,reinterpret_cast<HMENU>(306),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_AUTOHSCROLL,255,3532,305,24,w,reinterpret_cast<HMENU>(307),nullptr,nullptr);
  SendDlgItemMessageW(w,307,EM_SETLIMITTEXT,4096,0);
- CreateWindowW(L"BUTTON",L"Add line",WS_CHILD|WS_VISIBLE|WS_TABSTOP,20,3392,100,24,w,reinterpret_cast<HMENU>(308),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Change selected",WS_CHILD|WS_VISIBLE|WS_TABSTOP,125,3392,130,24,w,reinterpret_cast<HMENU>(309),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Remove selected",WS_CHILD|WS_VISIBLE|WS_TABSTOP,260,3392,130,24,w,reinterpret_cast<HMENU>(310),nullptr,nullptr);
- CreateWindowW(L"BUTTON",L"Start at playhead",WS_CHILD|WS_VISIBLE|WS_TABSTOP,395,3392,165,24,w,reinterpret_cast<HMENU>(311),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Add line",WS_CHILD|WS_VISIBLE|WS_TABSTOP,20,3562,100,24,w,reinterpret_cast<HMENU>(308),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Change selected",WS_CHILD|WS_VISIBLE|WS_TABSTOP,125,3562,130,24,w,reinterpret_cast<HMENU>(309),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Remove selected",WS_CHILD|WS_VISIBLE|WS_TABSTOP,260,3562,130,24,w,reinterpret_cast<HMENU>(310),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Start at playhead",WS_CHILD|WS_VISIBLE|WS_TABSTOP,395,3562,165,24,w,reinterpret_cast<HMENU>(311),nullptr,nullptr);
  // Voice Generator, free and offline: the voices built into Windows.
  {
-  HWND voice_list=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|CBS_DROPDOWNLIST|WS_VSCROLL,20,3422,230,200,w,reinterpret_cast<HMENU>(313),nullptr,nullptr);
+  HWND voice_list=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|CBS_DROPDOWNLIST|WS_VSCROLL,20,3592,230,200,w,reinterpret_cast<HMENU>(313),nullptr,nullptr);
   SendMessageW(voice_list,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(L"Windows default voice"));
   windows_voice_ids={L"default"};
   for(const auto& voice:mtb::audio::WindowsSpeechProvider::voices()){
@@ -1278,17 +1523,46 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    windows_voice_ids.push_back(voice.id);
   }
   SendMessageW(voice_list,CB_SETCURSEL,0,0);
-  CreateWindowW(L"BUTTON",L"Speak selected line",WS_CHILD|WS_VISIBLE|WS_TABSTOP,255,3422,155,24,w,reinterpret_cast<HMENU>(314),nullptr,nullptr);
+  CreateWindowW(L"BUTTON",L"Speak selected line",WS_CHILD|WS_VISIBLE|WS_TABSTOP,255,3592,155,24,w,reinterpret_cast<HMENU>(314),nullptr,nullptr);
   // Plays the voice already kept in the project, without speaking it again.
-  CreateWindowW(L"BUTTON",L"Play kept voice",WS_CHILD|WS_VISIBLE|WS_TABSTOP,415,3422,145,24,w,reinterpret_cast<HMENU>(317),nullptr,nullptr);
+  CreateWindowW(L"BUTTON",L"Play kept voice",WS_CHILD|WS_VISIBLE|WS_TABSTOP,415,3592,145,24,w,reinterpret_cast<HMENU>(317),nullptr,nullptr);
  }
- CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,3452,540,30,w,reinterpret_cast<HMENU>(312),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,3622,540,30,w,reinterpret_cast<HMENU>(312),nullptr,nullptr);
+ // Voice Generator workspace. Generation remains safely unavailable until a local
+ // provider is configured; these controls are the real editable request surface.
+ CreateWindowW(L"STATIC",L"Voice Generator — local speech synthesis",WS_CHILD|WS_VISIBLE,20,3660,540,22,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Text",WS_CHILD|WS_VISIBLE,20,3688,55,22,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_MULTILINE|ES_AUTOVSCROLL|WS_VSCROLL,20,3712,540,92,w,reinterpret_cast<HMENU>(510),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Language",WS_CHILD|WS_VISIBLE,20,3812,75,22,w,nullptr,nullptr,nullptr);
+ HWND voice_language=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|CBS_DROPDOWNLIST,100,3808,130,180,w,reinterpret_cast<HMENU>(511),nullptr,nullptr);
+ for(const wchar_t* item:{L"English (US)",L"English (UK)",L"English (Australia)"})SendMessageW(voice_language,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(item));
+ SendMessageW(voice_language,CB_SETCURSEL,0,0);
+ CreateWindowW(L"STATIC",L"Voice",WS_CHILD|WS_VISIBLE,245,3812,45,22,w,nullptr,nullptr,nullptr);
+ HWND voice_choice=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|CBS_DROPDOWNLIST,295,3808,150,180,w,reinterpret_cast<HMENU>(512),nullptr,nullptr);
+ for(const wchar_t* item:{L"af_heart",L"af_bella",L"am_adam",L"bf_emma",L"bm_george"})SendMessageW(voice_choice,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(item));
+ SendMessageW(voice_choice,CB_SETCURSEL,0,0);
+ CreateWindowW(L"STATIC",L"Speed",WS_CHILD|WS_VISIBLE,20,3845,50,22,w,nullptr,nullptr,nullptr);
+ HWND voice_speed=CreateWindowW(TRACKBAR_CLASSW,L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|TBS_AUTOTICKS,75,3838,220,32,w,reinterpret_cast<HMENU>(513),nullptr,nullptr);
+ SendMessageW(voice_speed,TBM_SETRANGE,TRUE,MAKELONG(50,200));SendMessageW(voice_speed,TBM_SETPOS,TRUE,100);
+ CreateWindowW(L"BUTTON",L"Generate speech",WS_CHILD|WS_VISIBLE|WS_TABSTOP|WS_DISABLED,310,3840,145,28,w,reinterpret_cast<HMENU>(514),nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Local Kokoro provider is not yet configured. Generation is disabled; no online fallback is used.",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,3880,540,38,w,reinterpret_cast<HMENU>(515),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Preview WAV",WS_CHILD|WS_VISIBLE|WS_TABSTOP|WS_DISABLED,20,3922,110,26,w,reinterpret_cast<HMENU>(516),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Stop preview",WS_CHILD|WS_VISIBLE|WS_TABSTOP,140,3922,105,26,w,reinterpret_cast<HMENU>(518),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Save to project",WS_CHILD|WS_VISIBLE|WS_TABSTOP|WS_DISABLED,255,3922,125,26,w,reinterpret_cast<HMENU>(517),nullptr,nullptr);
+ std::vector<wchar_t> python_path(32768),worker_path(32768);
+ const DWORD python_len=GetEnvironmentVariableW(L"MTBSTUDIOX_PYTHON",python_path.data(),32768);
+ const DWORD worker_len=GetEnvironmentVariableW(L"MTBSTUDIOX_KOKORO_WORKER",worker_path.data(),32768);
+ if(python_len>0&&python_len<32768&&worker_len>0&&worker_len<32768){
+  kokoro_worker=std::make_shared<mtb::audio::kokoro::KokoroWorkerProcess>(python_path.data(),worker_path.data());
+  EnableWindow(GetDlgItem(w,514),TRUE);
+  SetDlgItemTextW(w,515,L"Local worker configured. Generate runs in the background; output preview/save integration is next.");
+ }
  refresh_object_detail_label(w);
- CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|WS_HSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,2965,540,100,w,reinterpret_cast<HMENU>(269),nullptr,nullptr);
+ CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|WS_HSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,3135,540,100,w,reinterpret_cast<HMENU>(269),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Shared project asset browser",WS_CHILD|WS_VISIBLE,20,1880,550,22,w,nullptr,nullptr,nullptr);
  CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_AUTOHSCROLL,20,1905,195,24,w,reinterpret_cast<HMENU>(230),nullptr,nullptr);
  HWND asset_kind_filter=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,225,1905,120,220,w,reinterpret_cast<HMENU>(240),nullptr,nullptr);
- for(const wchar_t* label:{L"All types",L"Character",L"Stage",L"Background",L"Animation",L"Audio",L"Effect",L"Tile Set",L"Building",L"Road",L"Vehicle",L"UI"})SendMessageW(asset_kind_filter,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
+ for(const wchar_t* label:{L"All types",L"Character",L"Stage",L"Background",L"Animation",L"Audio",L"Effect",L"Tile Set",L"Building",L"Road",L"Vehicle",L"UI",L"Image",L"Video",L"Frame sequence"})SendMessageW(asset_kind_filter,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
  SendMessageW(asset_kind_filter,CB_SETCURSEL,0,0);
  HWND asset_sort_filter=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,355,1905,125,160,w,reinterpret_cast<HMENU>(241),nullptr,nullptr);
  for(const wchar_t* label:{L"Name A-Z",L"Name Z-A",L"ID ascending",L"ID descending"})SendMessageW(asset_sort_filter,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
@@ -1548,6 +1822,51 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Import image",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,280,815,150,28,w,reinterpret_cast<HMENU>(105),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Test selected upscaler",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,20,815,240,28,w,reinterpret_cast<HMENU>(104),nullptr,nullptr);
  return 0;}
+ if(m==WM_COMMAND&&LOWORD(a)==516&&HIWORD(a)==BN_CLICKED){
+  if(kokoro_last_wav.empty()){SetDlgItemTextW(w,515,L"No generated WAV is available.");return 0;}
+  if(!PlaySoundW(reinterpret_cast<LPCWSTR>(kokoro_last_wav.data()),nullptr,SND_MEMORY|SND_ASYNC|SND_NODEFAULT))
+   SetDlgItemTextW(w,515,L"WAV preview could not start.");
+  else SetDlgItemTextW(w,515,L"Playing generated WAV preview.");
+  return 0;
+ }
+ if(m==WM_COMMAND&&LOWORD(a)==518&&HIWORD(a)==BN_CLICKED){
+  PlaySoundW(nullptr,nullptr,0);SetDlgItemTextW(w,515,L"Audio preview stopped.");return 0;
+ }
+ if(m==WM_COMMAND&&LOWORD(a)==517&&HIWORD(a)==BN_CLICKED){
+  if(kokoro_last_wav.empty()){SetDlgItemTextW(w,515,L"Generate speech before saving.");return 0;}
+  if(active_project_file.empty()||!hybrid_project_session.open()){
+   SetDlgItemTextW(w,515,L"Save or open a project before saving generated audio.");return 0;
+  }
+  const auto saved=mtb::audio::GeneratedAudioAssetCommit::commit(
+    hybrid_project_session,active_project_file.parent_path(),"Generated voice",kokoro_last_wav);
+  if(!saved){SetDlgItemTextW(w,515,L"Generated audio could not be added to the project AssetCatalog.");return 0;}
+  if(!save_open_project(w)){
+   SetDlgItemTextW(w,515,L"Audio asset was added, but project persistence failed. Retry Save Project.");return 0;
+  }
+  SetDlgItemTextW(w,515,saved.reused_existing?L"Existing identical audio reused and project saved.":L"Generated WAV saved to project Assets/Audio and project saved.");
+  SendMessageW(w,WM_COMMAND,MAKEWPARAM(231,BN_CLICKED),0);return 0;
+ }
+ if(m==WM_COMMAND&&LOWORD(a)==514&&HIWORD(a)==BN_CLICKED){
+  if(!kokoro_worker){SetDlgItemTextW(w,515,L"Set MTBSTUDIOX_PYTHON and MTBSTUDIOX_KOKORO_WORKER to local file paths.");return 0;}
+  std::vector<wchar_t> text_buffer(100001);wchar_t* const text=text_buffer.data();const int chars=GetDlgItemTextW(w,510,text,100001);
+  if(chars<=0||chars>100000){SetDlgItemTextW(w,515,L"Enter text (1–100000 characters).");return 0;}
+  const int bytes=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,text,chars,nullptr,0,nullptr,nullptr);
+  if(bytes<=0){SetDlgItemTextW(w,515,L"Text contains invalid Unicode.");return 0;}
+  mtb::audio::kokoro::KokoroSynthesisRequest request;
+  request.text.resize(static_cast<std::size_t>(bytes));
+  if(WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,text,chars,request.text.data(),bytes,nullptr,nullptr)!=bytes){SetDlgItemTextW(w,515,L"Text conversion failed.");return 0;}
+  const int lang=static_cast<int>(SendMessageW(GetDlgItem(w,511),CB_GETCURSEL,0,0));
+  request.language=lang==1?"b":lang==2?"a":"a";
+  const int voice=static_cast<int>(SendMessageW(GetDlgItem(w,512),CB_GETCURSEL,0,0));
+  const char* voices[]={"af_heart","af_bella","am_adam","bf_emma","bm_george"};
+  if(voice<0||voice>=5){SetDlgItemTextW(w,515,L"Select a voice.");return 0;}
+  request.voice=voices[voice];
+  request.speed=static_cast<float>(SendMessageW(GetDlgItem(w,513),TBM_GETPOS,0,0))/100.0F;
+  request.relative_output_path="Audio/generated.wav";
+  if(!kokoro_async_job.start(kokoro_worker,std::move(request))){SetDlgItemTextW(w,515,L"A speech job is already running or the request is invalid.");return 0;}
+  EnableWindow(GetDlgItem(w,514),FALSE);SetDlgItemTextW(w,515,L"Generating speech locally...");
+  SetTimer(w,514,200,nullptr);return 0;
+ }
  if(m==WM_COMMAND&&LOWORD(a)==239&&HIWORD(a)==BN_CLICKED){
   const auto list=GetDlgItem(w,232);const auto index=SendMessageW(list,LB_GETCURSEL,0,0);
   if(index==LB_ERR){SetDlgItemTextW(w,235,L"Select an asset first.");return 0;}
@@ -1736,7 +2055,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   wchar_t query[256]{};const int length=GetDlgItemTextW(w,230,query,256);
   mtb::sim_make::AssetBrowserQuery filter;filter.limit=100;filter.offset=asset_browser_offset;
   const auto kind_index=SendDlgItemMessageW(w,240,CB_GETCURSEL,0,0);
-  if(kind_index>0&&kind_index<=static_cast<LRESULT>(mtb::sim_make::AssetKind::UserInterface)+1){
+  if(kind_index>0&&kind_index<=static_cast<LRESULT>(mtb::sim_make::AssetKind::FrameSequence)+1){
    filter.filter_kind=true;filter.kind=static_cast<mtb::sim_make::AssetKind>(kind_index-1);
   }
   const auto sort_index=SendDlgItemMessageW(w,241,CB_GETCURSEL,0,0);
@@ -2236,7 +2555,9 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    }
   }
   if(!mtb::app::stage_play_window::open(GetModuleHandleW(nullptr),own?&objects:nullptr,
-      own?&hybrid_project_session.stage_checkpoints():nullptr))
+      own?&hybrid_project_session.stage_checkpoints():nullptr,
+      own&&!active_project_file.empty()?active_project_file.parent_path():std::filesystem::path{},
+      mtb::app::blueprint_play::read_movie(hybrid_project_session),own?compiled_blueprint_permission(w):nullptr))
    MessageBoxW(w,own?L"This stage could not be played. It needs ground to stand on and a start point."
                    :L"The test level could not be opened.",L"Stage",MB_OK|MB_ICONWARNING);
   return 0;
@@ -2618,6 +2939,21 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(ok)result+=L" | elapsed ms: "+std::to_wstring(ms);
  MessageBoxW(w,result.c_str(),L"MTB LSR diagnostic",MB_OK|(ok?MB_ICONINFORMATION:MB_ICONWARNING));return 0;
  }
+ if(m==WM_TIMER&&a==514){
+  const auto state=kokoro_async_job.poll();
+  if(state==mtb::audio::kokoro::AsyncSynthesisState::Running)return 0;
+  KillTimer(w,514);EnableWindow(GetDlgItem(w,514),TRUE);
+  auto result=kokoro_async_job.take_result();
+  if(result){
+   PlaySoundW(nullptr,nullptr,0);kokoro_last_wav=std::move(result.wav_bytes);
+   EnableWindow(GetDlgItem(w,516),TRUE);EnableWindow(GetDlgItem(w,517),TRUE);
+   SetDlgItemTextW(w,515,L"Speech generated. Preview it or save it to the active project.");
+  }else{
+   EnableWindow(GetDlgItem(w,516),FALSE);EnableWindow(GetDlgItem(w,517),FALSE);
+   SetDlgItemTextW(w,515,L"Local speech generation failed. Check worker.log and local Kokoro installation.");
+  }
+  return 0;
+ }
  if(m==WM_TIMER&&a==2){
  std::optional<ResizeResult> result;
  if(!resize_job.poll(result))return 0;
@@ -2642,6 +2978,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  MessageBoxW(w,report.c_str(),L"MTB LSR",MB_OK);
  return 0;
  }
+ if(m==WM_CLOSE){PlaySoundW(nullptr,nullptr,0);}
  if(m==WM_CLOSE&&resizing){MessageBoxW(w,L"Please wait for processing to finish.",L"MTB LSR",MB_OK);return 0;}
  if(m==WM_CLOSE&&recovered_unsaved){
   const auto choice=MessageBoxW(w,L"Save the recovered project before closing? Choosing No discards any unsaved changes.",
@@ -2739,6 +3076,27 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   refresh_timeline(w);
   update_timeline_media();
   return 0;
+ }
+ if(m==WM_COMMAND&&HIWORD(a)==BN_CLICKED&&(LOWORD(a)==545||LOWORD(a)==546)){
+  const bool changed=LOWORD(a)==545?clone_timeline_history.undo(hybrid_project_session.media_timeline(),hybrid_project_session.assets()):clone_timeline_history.redo(hybrid_project_session.media_timeline(),hybrid_project_session.assets());
+  if(changed){clone_timeline_waveforms.clear();clone_timeline_video_thumbnails.clear();refresh_timeline(w);update_timeline_media();InvalidateRect(timeline_canvas,nullptr,FALSE);}
+  SetDlgItemTextW(w,255,changed?(LOWORD(a)==545?L"Timeline edit undone. Save the project to keep it.":L"Timeline edit redone. Save the project to keep it."):L"No timeline edit available in that history direction.");
+  return 0;
+ }
+ if(m==WM_COMMAND&&HIWORD(a)==BN_CLICKED&&LOWORD(a)>=541&&LOWORD(a)<=544){
+  RECT rc{};if(timeline_canvas)GetClientRect(timeline_canvas,&rc);
+  clone_timeline_viewport.configure(double((std::max)(1L,rc.right)),clone_timeline_zoom,clone_timeline_scroll_ms);
+  if(LOWORD(a)==541||LOWORD(a)==542){
+   const double next=clone_timeline_zoom*(LOWORD(a)==542?1.25:0.8);
+   clone_timeline_zoom=(std::max)(1.0,(std::min)(10000.0,next));
+   clone_timeline_viewport.set_zoom(clone_timeline_zoom);
+  }else{
+   const std::uint64_t step=static_cast<std::uint64_t>(10000.0*100.0/clone_timeline_zoom);
+   if(LOWORD(a)==543)clone_timeline_scroll_ms=clone_timeline_scroll_ms>step?clone_timeline_scroll_ms-step:0U;
+   else if(step<=(std::numeric_limits<std::uint64_t>::max)()-clone_timeline_scroll_ms)clone_timeline_scroll_ms+=step;
+   clone_timeline_viewport.scroll_to(clone_timeline_scroll_ms);
+  }
+  InvalidateRect(timeline_canvas,nullptr,FALSE);return 0;
  }
  if(m==WM_COMMAND&&HIWORD(a)==BN_CLICKED&&LOWORD(a)>=277&&LOWORD(a)<=279){
   start_long_audio(w,LOWORD(a)==277?mtb::app::LongAudioMode::ImportMp4WithAudio:
@@ -3000,6 +3358,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     save_without_dialog=window_self_test_folder()/L"Self-test stage.mtbx";
     SendMessageW(w,WM_COMMAND,MAKEWPARAM(160,BN_CLICKED),0);
     ok=active_project_file==window_self_test_folder()/L"Self-test stage.mtbx"&&std::filesystem::is_regular_file(active_project_file,error);
+    ok=write_self_test_blueprint(window_self_test_folder())&&ok;
     break;}
    // Now the project has a folder: speaking keeps the take there and links it
    // to the line, and "Play kept voice" loads that file back and plays it on
@@ -3033,8 +3392,17 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     SendMessageW(w,WM_COMMAND,MAKEWPARAM(260,BN_CLICKED),0);
     const auto& points=mtb::app::stage_play_window::game.checkpoints();
     ok=mtb::app::stage_play_window::window_handle&&points.size()==1&&points.front().x==20;  // ours, not the test level
+    // The project's Blueprint ran its On Start: Print(2 + 3).
+    const auto& blueprints=mtb::app::stage_play_window::blueprints;
+    const bool ran=blueprints.graph_count()==1&&blueprints.problems().empty()&&!blueprints.output().empty()&&blueprints.output().front()=="Self-test: 5";
+    window_self_test_runner.note("Blueprint: "+mtb::app::blueprint_runtime::status_line(blueprints)+(ran?"":" (FAILED)"));
+    ok=ok&&ran;
     break;}
-   case Step::CloseProjectStage:ok=close_window(mtb::app::stage_play_window::window_handle);break;
+   // A repaint every frame while it ran must not have stopped the graph.
+   case Step::CloseProjectStage:
+    ok=mtb::app::stage_play_window::blueprints.problems().empty()&&mtb::app::stage_play_window::blueprints.printed()>1;
+    ok=close_window(mtb::app::stage_play_window::window_handle)&&ok&&!mtb::app::stage_play_window::blueprints.running();
+    break;
    // The Play button follows the project's engine: Survival Horror opens its
    // own level, not the platformer.
    case Step::PlaySurvivalProject:
@@ -3974,6 +4342,7 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR command_line,int show){
  if(!RegisterClassW(&c))return 1;
  WNDCLASSW graph{};graph.hInstance=h;graph.lpfnWndProc=graph_proc;graph.lpszClassName=L"MTBFrameGraph";if(!RegisterClassW(&graph))return 1;
  WNDCLASSW preview{};preview.hInstance=h;preview.lpfnWndProc=image_preview_proc;preview.lpszClassName=L"MTBImagePreview";if(!RegisterClassW(&preview))return 1;
+ WNDCLASSW timeline{};timeline.hInstance=h;timeline.lpfnWndProc=timeline_canvas_proc;timeline.lpszClassName=L"MTBTimelineCanvas";timeline.hCursor=LoadCursorW(nullptr,IDC_HAND);timeline.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_WINDOW+1);if(!RegisterClassW(&timeline))return 1;
  HWND w=CreateWindowW(c.lpszClassName,mtb::app::build_info::window_title(L"Configuration Prototype").c_str(),(WS_OVERLAPPEDWINDOW | WS_VSCROLL),CW_USEDEFAULT,CW_USEDEFAULT,
    studio_mode?mtb::app::studio::default_window_width:660,studio_mode?mtb::app::studio::default_window_height:1020,nullptr,nullptr,h,nullptr);
  if(!w){if(SUCCEEDED(com_init))CoUninitialize();return 2;}ShowWindow(w,show);

@@ -1,4 +1,4 @@
-// Dialogue lines are saved and loaded with the project (file version 8 and later).
+// Dialogue lines are saved and loaded with the project (file version 9).
 #include "../Source/Core/hybrid_project_persistence.hpp"
 #include <cassert>
 #include <sstream>
@@ -13,15 +13,13 @@ static ProjectSetup setup_named(const char* name){
 static std::string saved(const HybridProjectSession& session){
  std::stringstream out;assert(save_project(out,session));return out.str();
 }
-// Replace the dialogue block (everything after the stage state line) in a saved file.
+// Replace the dialogue block (between the stage state and the video scenes) in a saved file.
 static std::string with_dialogue(const std::string& text,const std::string& block){
- const auto at=text.rfind("\"MTB_STAGE_STATE_1");
- assert(at!=std::string::npos);
+ const auto at=text.rfind("\"MTB_STAGE_STATE_1"),scenes=text.rfind("\"MTBVIDEO_SCENES 1");
+ assert(at!=std::string::npos&&scenes!=std::string::npos);
  const auto end=text.find("\"\n",at+1);   // closing quote of the stage state block
- assert(end!=std::string::npos);
- auto out=text.substr(0,end+2)+block;
- out.replace(0,12,"MTBHYBRID 8\n");   // the version that ends with the dialogue block
- return out;
+ assert(end!=std::string::npos&&end<scenes);
+ return text.substr(0,end+2)+block+text.substr(scenes);
 }
 static bool loads(const std::string& text,HybridProjectSession& into){
  std::stringstream in(text);return load_project(in,into);
@@ -56,14 +54,15 @@ int main(){
  // 2. An empty dialogue saves as a zero count and loads empty.
  HybridProjectSession empty;assert(empty.create(setup_named("No lines")));
  const auto empty_text=saved(empty);
- assert(empty_text.find("\n0\n\"MTBVIDEO_SCENES 1")!=std::string::npos);
+ assert(empty_text.size()>=2&&empty_text.find("\n0\n\"MTBVIDEO_SCENES 1")!=std::string::npos);
  HybridProjectSession empty_loaded;assert(loads(empty_text,empty_loaded)&&empty_loaded.dialogue().size()==0);
 
- // 3. A version 7 file (no dialogue block) still opens, with no lines.
+ // 3. A version 7 file (no scenes or dialogue block) still opens, with no lines.
  auto v7=with_dialogue(text,"");
+ v7.erase(v7.rfind("\"MTBVIDEO_SCENES 1"));
  v7.replace(0,12,"MTBHYBRID 7\n");
  HybridProjectSession v7_loaded;assert(loads(v7,v7_loaded)&&v7_loaded.dialogue().size()==0);
- // But a version 8 file missing its dialogue block is damaged.
+ // But a version 9 file missing its dialogue block is damaged.
  HybridProjectSession keep;assert(keep.create(setup_named("Keep this")));
  assert(keep.dialogue().add({1,0,100,"Keep me","en",0}));
  assert(!loads(with_dialogue(text,""),keep));
@@ -108,7 +107,7 @@ int main(){
  assert(!save_project(sink,closed));
 
  // 6. A future version is still refused.
- auto future=text;future.replace(0,12,"MTBHYBRID 10\n");
- assert(!loads(future,keep));
+ auto v10=text;v10.replace(0,12,"MTBHYBRID 10\n");
+ assert(!loads(v10,keep));
  return 0;
 }

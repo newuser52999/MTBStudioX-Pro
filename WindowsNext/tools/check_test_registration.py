@@ -30,8 +30,14 @@ counts = {}
 for name in registered:
     counts[name] = counts.get(name, 0) + 1
 
+# Blueprint suites are found by a file(GLOB ... Tests/blueprint_*_test.cpp) in
+# CMakeLists.txt, so a new one needs no entry of its own.
+globbed = set()
+if re.search(r"file\(GLOB\s+blueprint_suites\b[^)]*Tests/blueprint_\*_test\.cpp", cmake):
+    globbed = {n for n in files if n.startswith("blueprint_")}
+
 problems = []
-for name in sorted(files - set(counts)):
+for name in sorted(files - set(counts) - globbed):
     problems.append(f"Tests/{name}_test.cpp is never built: add '{name}' to the foreach(test_name ...) list")
 for name in sorted(set(counts) - files):
     problems.append(f"'{name}' is registered but Tests/{name}_test.cpp does not exist")
@@ -48,7 +54,7 @@ smoke_targets = set()
 # The targets follow --target on one line or on lines of their own.
 for line in re.findall(r"--target((?:\s+\w+)+)", smoke):
     smoke_targets.update(t[:-len("_test")] for t in line.split() if t.endswith("_test"))
-for name in sorted(smoke_targets - set(counts)):
+for name in sorted(smoke_targets - set(counts) - globbed):
     problems.append(f"windows-smoke.yml builds {name}_test, which CMake does not define")
 
 if problems:

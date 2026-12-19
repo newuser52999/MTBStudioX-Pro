@@ -32,6 +32,11 @@ int main()
     fs::create_directory_symlink(base / "outside", base / "project" / "link", no_links);
     if (!no_links)
         assert(!path_is_within(fs::canonical(base / "project" / "link" / "secret.txt"), base / "project"));
+    using mtb::no_links_between;
+    assert(no_links_between(base, base / "outside" / "secret.txt"));
+    assert(!no_links_between(base / "project", base / "outside" / "secret.txt"));
+    assert(!no_links_between(base, base));
+    if (!no_links) assert(!no_links_between(base / "project", base / "project" / "link" / "secret.txt"));
     std::error_code ignored;
     fs::remove_all(base, ignored);
     return 0;

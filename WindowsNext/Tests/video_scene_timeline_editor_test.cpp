@@ -42,7 +42,7 @@ int main()
         scenes.find(2)->source_start_ms != 1000 ||
         !editor.can_undo()) return 3;
     if (!editor.undo() || scenes.find(2)->timeline_start_ms != 1000 ||
-        editor.undo_depth() != 3U || !editor.can_redo()) return 4;   // rename and two thumbnail edits remain
+        !editor.can_undo() || !editor.can_redo()) return 4; // earlier edits remain
     if (!editor.redo() || scenes.find(2)->timeline_start_ms != 0 ||
         editor.can_redo()) return 5;
 

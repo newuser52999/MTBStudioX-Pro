@@ -5,7 +5,14 @@
 #include <string>
 
 namespace mtb::sim_make {
-enum class EngineId : std::uint8_t { Fighting, Platformer, SurvivalHorror, TransportTycoon };
+// Keep the legacy serialized value while exposing the product's current name.
+enum class EngineId : std::uint8_t {
+ Fighting, Platformer, SurvivalHorror, TransportTycoon,
+ SimMake = TransportTycoon
+};
+static_assert(static_cast<std::uint8_t>(EngineId::SimMake)==
+              static_cast<std::uint8_t>(EngineId::TransportTycoon),
+              "SIM MAKE must retain the legacy project-file engine value");
 enum class WorldDimension : std::uint8_t { TwoD, TwoPointFiveD, ThreeD };
 struct EngineDescriptor {
  EngineId id;

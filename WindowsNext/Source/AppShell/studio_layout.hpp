@@ -64,7 +64,7 @@ inline const wchar_t* tile_note(PanelId id){
   case PanelId::AssetBrowser:return L"Shared project assets";
   case PanelId::Timeline:return L"Movie timeline, MP4, WAV";
   case PanelId::Diagnostics:return L"Stage objects, checks";
-  case PanelId::TextEditor:return L"Dialogue lines, free Windows voices";
+  case PanelId::TextEditor:return L"Dialogue lines, Windows and Kokoro voices";
   default:return L"";
  }
 }

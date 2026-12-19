@@ -36,6 +36,11 @@ struct VoiceAudioBuffer final {
             });
     }
 
+    [[nodiscard]] std::size_t frame_count() const noexcept
+    {
+        return channels == 0U ? 0U : samples.size() / channels;
+    }
+
     [[nodiscard]] std::size_t byte_size() const noexcept
     {
         if (samples.size() >

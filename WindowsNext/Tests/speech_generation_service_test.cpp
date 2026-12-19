@@ -32,6 +32,10 @@ int main(){
  auto blocked_fallback=service.generate(request);
  if(blocked_fallback||online.calls!=0)return 3;
  service.approve_online(true);
+ // Invalid enum values must fail closed, even with online approval.
+ service.set_routing_mode(static_cast<SpeechRoutingMode>(255));
+ if(service.generate(request)||local.calls!=2||online.calls!=0)return 13;
+ service.set_routing_mode(SpeechRoutingMode::LocalFirst);
  auto approved=service.generate(request);
  if(!approved||!approved.used_online||online.calls!=1)return 4;
  service.set_routing_mode(SpeechRoutingMode::LocalOnly);
@@ -82,6 +86,39 @@ int main(){
  exception_safe.set_online_provider(&approved_after_throw);
  auto after_throw=exception_safe.generate(request);
  if(!after_throw||!after_throw.used_online||approved_after_throw.calls!=1)return 18;
+ // Provider discovery failures must not bypass a policy-authorized fallback.
+ class ThrowingProbe final:public SpeechProvider {
+  bool throw_kind_;
+ public:
+  unsigned calls=0;
+  explicit ThrowingProbe(bool throw_kind):throw_kind_(throw_kind){}
+  SpeechProviderKind kind()const override{
+   if(throw_kind_)throw std::runtime_error("kind probe failure");
+   return SpeechProviderKind::Local;
+  }
+  bool available()const override{
+   if(!throw_kind_)throw std::runtime_error("availability probe failure");
+   return true;
+  }
+  bool synthesize(const SpeechRequest&,std::vector<std::uint8_t>&)override{++calls;return false;}
+ };
+ for(bool throw_kind:{false,true}){
+  ThrowingProbe probe(throw_kind);
+  FakeSpeech recovery_online(SpeechProviderKind::Online);
+  SpeechGenerationService recovery;
+  recovery.set_local_provider(&probe);
+  recovery.set_online_provider(&recovery_online);
+  recovery.set_routing_mode(SpeechRoutingMode::LocalFirst);
+  if(recovery.generate(request)||probe.calls!=0||recovery_online.calls!=0)return 22;
+  recovery.approve_online(true);
+  const auto result=recovery.generate(request);
+  if(!result||!result.used_online||probe.calls!=0||recovery_online.calls!=1)return 23;
+  recovery.set_routing_mode(SpeechRoutingMode::LocalOnly);
+  if(recovery.generate(request)||recovery_online.calls!=1)return 24;
+  recovery.set_routing_mode(SpeechRoutingMode::OnlineApproved);
+  recovery.set_online_provider(&probe);
+  if(recovery.generate(request)||probe.calls!=0)return 25;
+ }
  namespace fs = std::filesystem;
  const auto root=fs::temp_directory_path()/("mtb_voice_workflow_"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
  if(!fs::create_directory(root))return 19;

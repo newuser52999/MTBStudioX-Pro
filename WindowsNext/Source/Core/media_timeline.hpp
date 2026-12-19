@@ -63,6 +63,8 @@ class MediaTimeline {
   const auto* asset=assets.find(c.asset_id);
   if(!asset||asset->state!=AssetState::Imported)return false;
   if(c.kind==MediaClipKind::Audio&&asset->kind!=AssetKind::Audio)return false;
+  if(c.kind==MediaClipKind::Video&&!holds_video(asset->kind))return false;
+  if(c.kind==MediaClipKind::Image&&!holds_picture(asset->kind))return false;
   return c.text.empty();
  }
 public:
@@ -139,6 +141,12 @@ public:
    return clip.kind==MediaClipKind::Audio&&clip.asset_id==audio_id;
   }))audio_sources_.erase(audio_id);
   return true;
+ }
+ bool replace_all(const std::vector<MediaTimelineClip>& replacement,const AssetCatalog& assets){
+  if(replacement.size()>10000U)return false;
+  MediaTimeline candidate;candidate.audio_root_=audio_root_;
+  for(const auto& clip:replacement)if(!candidate.add(clip,assets))return false;
+  clips_.swap(candidate.clips_);audio_sources_.swap(candidate.audio_sources_);return true;
  }
  void clear(){clips_.clear();audio_sources_.clear();}
 };

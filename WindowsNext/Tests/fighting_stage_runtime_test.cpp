@@ -22,5 +22,20 @@ int main() {
     if (sparks.size()!=stepped.effects().size() || sparks[0].texture_id!=100) return 16;
     const auto& particle=stepped.effects().all()[0];
     if (sparks[0].sprite.bounds.x!=particle.x*2-3 || sparks[0].sprite.bounds.y!=50+particle.y-3) return 17;
+
+    // A new match must not inherit stage-local finishers or lingering effects.
+    if (!runtime.reset(TeamSize::Solo, 150, true)) return 31;
+    if (runtime.finishers().size() != 0U || runtime.effects().size() != 0U)
+        return 32;
+    if (runtime.actor_entered({0,0,10,10})) return 33;
+    if (!runtime.add_finisher(mtb::stage::FinisherKind::Ice, 2, 2, 1, 0))
+        return 34;
+    if (!runtime.actor_entered({0,0,10,10})) return 35;
+    if (runtime.reset(static_cast<TeamSize>(2U), 150, true)) return 36;
+    if (!runtime.finishers().active(1U) || runtime.effects().size() != 16U)
+        return 37;
+    if (!runtime.reset(TeamSize::Solo, 150, true)) return 38;
+    if (runtime.finishers().size() != 0U || runtime.effects().size() != 0U)
+        return 39;
     return 0;
 }

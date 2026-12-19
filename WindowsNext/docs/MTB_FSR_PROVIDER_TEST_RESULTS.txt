@@ -1,0 +1,165 @@
+GCC version:
+g++ (Debian 14.2.0-19) 14.2.0
+C++17 and C++20: -O2 -DNDEBUG -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror
+Sanitizer: -std=c++20 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer; ASAN_OPTIONS=detect_leaks=0
+SDK macro test: strict C++20 Release plus -DMTB_HAS_AMD_FSR_SDK=1
+=== mtb_fsr_c++17 ===
+[PASS] generic Result value
+[PASS] generic Result error
+[PASS] UMA from explicit probe; mock ML flags cannot activate FSR
+[PASS] unverified UMA remains unknown
+[PASS] verified non-UMA classification
+[PASS] earlier FSR cannot be selected without binding
+[PASS] software overrides AMD vendor flags
+[PASS] generic GPU can use host CPU path
+[PASS] Native
+[PASS] Quality
+[PASS] Balanced
+[PASS] Performance
+[PASS] Ultra
+[PASS] UINT32_MAX native round-trip without overflow
+[PASS] invalid quality enum
+[PASS] zero dimension
+[PASS] no callback cannot initialize
+[PASS] GPU-only request returns explicit unavailable error
+[PASS] dispatch before init
+[PASS] real callback selected; no SDK binding claim
+[PASS] failed initial dispatch retains reset and counters
+[PASS] retry produces exact image and commits initial reset
+[PASS] unchanged frame does not reset
+[PASS] callback exception converted to error
+[PASS] caller reset survives callback exception
+[PASS] oversized dispatch rejected before callback
+[PASS] nonfinite frame rejected before callback
+[PASS] resize failure preserves state
+[PASS] invalid mode preserves state
+[PASS] failed reinitialization preserves active provider
+[PASS] valid resize counted
+[PASS] mode cannot exceed max render
+[PASS] resize and explicit reset forwarded
+[PASS] move transfers active callback
+[PASS] static preset initialization
+[PASS] static mode rejects different render dimensions
+[PASS] shutdown clears active backend and telemetry
+37/37 checks passed
+Exit: 0
+=== mtb_fsr_c++20 ===
+[PASS] generic Result value
+[PASS] generic Result error
+[PASS] UMA from explicit probe; mock ML flags cannot activate FSR
+[PASS] unverified UMA remains unknown
+[PASS] verified non-UMA classification
+[PASS] earlier FSR cannot be selected without binding
+[PASS] software overrides AMD vendor flags
+[PASS] generic GPU can use host CPU path
+[PASS] Native
+[PASS] Quality
+[PASS] Balanced
+[PASS] Performance
+[PASS] Ultra
+[PASS] UINT32_MAX native round-trip without overflow
+[PASS] invalid quality enum
+[PASS] zero dimension
+[PASS] no callback cannot initialize
+[PASS] GPU-only request returns explicit unavailable error
+[PASS] dispatch before init
+[PASS] real callback selected; no SDK binding claim
+[PASS] failed initial dispatch retains reset and counters
+[PASS] retry produces exact image and commits initial reset
+[PASS] unchanged frame does not reset
+[PASS] callback exception converted to error
+[PASS] caller reset survives callback exception
+[PASS] oversized dispatch rejected before callback
+[PASS] nonfinite frame rejected before callback
+[PASS] resize failure preserves state
+[PASS] invalid mode preserves state
+[PASS] failed reinitialization preserves active provider
+[PASS] valid resize counted
+[PASS] mode cannot exceed max render
+[PASS] resize and explicit reset forwarded
+[PASS] move transfers active callback
+[PASS] static preset initialization
+[PASS] static mode rejects different render dimensions
+[PASS] shutdown clears active backend and telemetry
+37/37 checks passed
+Exit: 0
+=== mtb_fsr_san ===
+[PASS] generic Result value
+[PASS] generic Result error
+[PASS] UMA from explicit probe; mock ML flags cannot activate FSR
+[PASS] unverified UMA remains unknown
+[PASS] verified non-UMA classification
+[PASS] earlier FSR cannot be selected without binding
+[PASS] software overrides AMD vendor flags
+[PASS] generic GPU can use host CPU path
+[PASS] Native
+[PASS] Quality
+[PASS] Balanced
+[PASS] Performance
+[PASS] Ultra
+[PASS] UINT32_MAX native round-trip without overflow
+[PASS] invalid quality enum
+[PASS] zero dimension
+[PASS] no callback cannot initialize
+[PASS] GPU-only request returns explicit unavailable error
+[PASS] dispatch before init
+[PASS] real callback selected; no SDK binding claim
+[PASS] failed initial dispatch retains reset and counters
+[PASS] retry produces exact image and commits initial reset
+[PASS] unchanged frame does not reset
+[PASS] callback exception converted to error
+[PASS] caller reset survives callback exception
+[PASS] oversized dispatch rejected before callback
+[PASS] nonfinite frame rejected before callback
+[PASS] resize failure preserves state
+[PASS] invalid mode preserves state
+[PASS] failed reinitialization preserves active provider
+[PASS] valid resize counted
+[PASS] mode cannot exceed max render
+[PASS] resize and explicit reset forwarded
+[PASS] move transfers active callback
+[PASS] static preset initialization
+[PASS] static mode rejects different render dimensions
+[PASS] shutdown clears active backend and telemetry
+37/37 checks passed
+Exit: 0
+=== mtb_fsr_macro ===
+[PASS] generic Result value
+[PASS] generic Result error
+[PASS] UMA from explicit probe; mock ML flags cannot activate FSR
+[PASS] unverified UMA remains unknown
+[PASS] verified non-UMA classification
+[PASS] earlier FSR cannot be selected without binding
+[PASS] software overrides AMD vendor flags
+[PASS] generic GPU can use host CPU path
+[PASS] Native
+[PASS] Quality
+[PASS] Balanced
+[PASS] Performance
+[PASS] Ultra
+[PASS] UINT32_MAX native round-trip without overflow
+[PASS] invalid quality enum
+[PASS] zero dimension
+[PASS] no callback cannot initialize
+[PASS] GPU-only request returns explicit unavailable error
+[PASS] dispatch before init
+[PASS] real callback selected; no SDK binding claim
+[PASS] failed initial dispatch retains reset and counters
+[PASS] retry produces exact image and commits initial reset
+[PASS] unchanged frame does not reset
+[PASS] callback exception converted to error
+[PASS] caller reset survives callback exception
+[PASS] oversized dispatch rejected before callback
+[PASS] nonfinite frame rejected before callback
+[PASS] resize failure preserves state
+[PASS] invalid mode preserves state
+[PASS] failed reinitialization preserves active provider
+[PASS] valid resize counted
+[PASS] mode cannot exceed max render
+[PASS] resize and explicit reset forwarded
+[PASS] move transfers active callback
+[PASS] static preset initialization
+[PASS] static mode rejects different render dimensions
+[PASS] shutdown clears active backend and telemetry
+37/37 checks passed
+Exit: 0

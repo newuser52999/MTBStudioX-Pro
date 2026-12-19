@@ -58,7 +58,7 @@ struct Rig {
  Rig(){
   using namespace mtb::sim_make;
   for(std::uint64_t id:{1,2})
-   assert(assets.add({id,EngineId::Platformer,AssetKind::Background,"Video "+std::to_string(id),"Assets/v"+std::to_string(id)+".mp4","",AssetState::Imported}));
+   assert(assets.add({id,EngineId::Platformer,AssetKind::Video,"Video "+std::to_string(id),"Assets/v"+std::to_string(id)+".mp4","",AssetState::Imported}));
  }
  bool add(std::uint64_t clip,std::uint64_t asset,std::uint64_t start,std::uint64_t in,std::uint64_t length){
   return timeline.add({clip,clip,asset,mtb::sim_make::MediaClipKind::Video,start,in,length,""},assets);

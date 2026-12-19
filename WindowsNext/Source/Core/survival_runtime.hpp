@@ -30,6 +30,9 @@ public:
     CharacterPose& player() { return player_; }
     bool advance(const ControlInput& input,double seconds,double width,double height,
                  const std::vector<mtb::scene2d::Bounds>& solids) {
+        // The motion code applies the camera's time scale itself (see
+        // advance_character). Scaling here too would square it.
+        if (!std::isfinite(seconds) || seconds < 0.0) return false;
         const double old_x=player_.x,old_y=player_.y;
         auto next=player_;
         if(!motion_.advance(controls_,camera_,input,seconds,next,width,height,solids))return false;

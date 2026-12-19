@@ -11,6 +11,7 @@
 #include <QSaveFile>
 #include <QUndoCommand>
 #include <locale>
+#include "blueprint_files.hpp"
 #include <sstream>
 
 namespace mtb::editor {
@@ -308,7 +309,7 @@ bool EditorDocument::create(const NewProjectSpec& spec){
  return true;
 }
 
-bool EditorDocument::clone_from(const QString& source_file,bool stage,bool character,bool timeline,bool assets){
+bool EditorDocument::clone_from(const QString& source_file,bool stage,bool character,bool timeline,bool assets,bool blueprints){
  if(!is_open())return fail(tr("Open a project first."));
  sim_make::HybridProjectSession source;
  if(!sim_make::load_project_file(to_path(source_file),source))return fail(tr("%1 is not a readable MTBStudioX project.").arg(source_file));
@@ -334,6 +335,10 @@ bool EditorDocument::clone_from(const QString& source_file,bool stage,bool chara
  if(timeline){
   for(const auto& clip:source.media_timeline().clips())if(!next.media_timeline().find(clip.id))next.add_media_clip(clip);
   for(const auto& cue:source.dialogue().cues())next.dialogue().add(cue);
+ }
+ if(blueprints&&!path_.isEmpty()){
+  Q_EMIT flush_requested();
+  if(copy_blueprints(source_dir.absolutePath(),folder(),QFileInfo(source_file).completeBaseName())<0)return fail(tr("The Blueprints could not be cloned."));
  }
  session_=std::move(next);
  if(character){
@@ -372,6 +377,7 @@ QStringList EditorDocument::recovery_files()const{
 
 bool EditorDocument::save(){
  if(!is_open()||path_.isEmpty())return fail(tr("There is no project to save."));
+ Q_EMIT flush_requested();
  if(!sim_make::save_project_file(to_path(path_),session_,3))return fail(tr("Saving %1 failed. The previous version and its backups are unchanged.").arg(path_));
  if(!write_editor_state(path_))return fail(tr("The project was saved but the editor state (%1) could not be written.").arg(editor_state_path(path_)));
  const auto autosave_file=path_+".autosave.mtbx";
@@ -382,9 +388,15 @@ bool EditorDocument::save(){
 }
 
 bool EditorDocument::save_as(const QString& file){
- const QString previous=path_;
+ const QString previous=path_,previous_folder=previous.isEmpty()?QString():folder();
+ Q_EMIT flush_requested();   // into the folder it belongs to
  path_=QFileInfo(file).absoluteFilePath();
- if(save()){session_.media_timeline().bind_audio_root(to_path(folder()));return true;}
+ // Blueprints are files beside the project, so they go with it. Copied before
+ // saving, because saving refreshes Blueprint Studio from the new folder.
+ if(!previous_folder.isEmpty()&&copy_blueprints(previous_folder,folder(),QFileInfo(previous).completeBaseName())<0)
+  Q_EMIT message(tr("Some Blueprints could not be copied to %1.").arg(folder()));
+ if(save()){
+  session_.media_timeline().bind_audio_root(to_path(folder()));return true;}
  path_=previous;return false;
 }
 
@@ -433,6 +445,7 @@ bool EditorDocument::open(const QString& file,bool prefer_newer_autosave){
 
 void EditorDocument::close(){
  const bool was_open=is_open();
+ if(was_open)Q_EMIT flush_requested();
  session_=sim_make::HybridProjectSession{};
  character_=character::CharacterModel{};
  state_=QJsonObject{};
@@ -443,6 +456,7 @@ void EditorDocument::close(){
 bool EditorDocument::export_package(QString* out_folder){
  if(!is_open()||path_.isEmpty())return fail(tr("There is no project to export."));
  if(dirty_&&!save())return false;
+ Q_EMIT flush_requested();
  QDir root(folder());
  const QString relative=QStringLiteral("Export/%1").arg(name());
  QDir target(root.absoluteFilePath(relative));
@@ -476,6 +490,8 @@ bool EditorDocument::export_package(QString* out_folder){
   if(!stage::package_assets(session_.stage_config(),to_path(target.absoluteFilePath("Stage")),packaged))
    return fail(tr("Packaging the stage layers failed (a layer image is missing)."));
  }
+ const int blueprints=copy_blueprints(folder(),target.absolutePath());
+ if(blueprints<0)return fail(tr("Exporting the Blueprints failed."));
  QJsonObject manifest{
   {"format","MTBStudioX export 1"},{"name",name()},
   {"framework",framework_info(framework()).label},
@@ -484,6 +500,7 @@ bool EditorDocument::export_package(QString* out_folder){
   {"stage_objects",int(session_.stage_objects().size())},
   {"timeline_clips",int(session_.media_timeline().clips().size())},
   {"dialogue_lines",int(session_.dialogue().size())},
+  {"blueprints",blueprints},
   {"exported",QDateTime::currentDateTimeUtc().toString(Qt::ISODate)}};
  QSaveFile m(target.absoluteFilePath("manifest.json"));
  if(!m.open(QIODevice::WriteOnly)||m.write(QJsonDocument(manifest).toJson())<0||!m.commit())return fail(tr("Writing the export manifest failed."));

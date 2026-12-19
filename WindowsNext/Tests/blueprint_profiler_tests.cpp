@@ -31,7 +31,7 @@ int main()
     }};
 
     if (profiler.record_batch(batch) != 2U) {
-        return EXIT_FAILURE;
+        return 1;
     }
 
     if (!profiler.record(1U, 10U, 2.0) ||
@@ -40,7 +40,7 @@ int main()
         profiler.record(0U, 10U, 1.0) ||
         profiler.record(1U, 0U, 1.0) ||
         profiler.record(1U, 11U, -1.0)) {
-        return EXIT_FAILURE;
+        return 2;
     }
 
     NodeProfile p;
@@ -53,52 +53,51 @@ int main()
         p.mean_ms != 3.0 ||
         p.ema_ms != 3.0 ||
         p.failure_rate_percent() != 50.0) {
-        return EXIT_FAILURE;
+        return 3;
     }
 
+    // Keep wall-clock timing independent of deterministic ranking checks.
+    BlueprintProfiler scope_profiler(0.5);
     bool failed = false;
     {
-        auto scope = profiler.measure(1U, 12U, failed);
+        auto scope = scope_profiler.measure(1U, 12U, failed);
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
         failed = true;
     }
 
-    if (!profiler.find(1U, 12U, p) ||
+    if (!scope_profiler.find(1U, 12U, p) ||
         p.calls != 1U ||
-        p.failures != 1U) {
-        return EXIT_FAILURE;
+        p.failures != 1U ||
+        !profiler.record(1U, 12U, 1.0, true)) {
+        return 4;
     }
 
     const auto sum_1 = profiler.summary(1U);
     if (sum_1.node_count != 4U ||
         sum_1.total_calls != 5U ||
         sum_1.total_failures != 3U ||
-        sum_1.slowest_node.calls == 0U) {
-        return EXIT_FAILURE;
+        sum_1.slowest_node.node_id != 10U) {
+        return 5;
     }
 
     // 2. Sorting metrics, top-N limits, and multi-graph summaries.
-    (void)profiler.record(2U, 30U, 10.0);
+    (void)profiler.record(2U, 30U, 20.0); // above graph 1's total of 11 ms
 
     const auto top2 = profiler.slowest_nodes(1U, 2U);
-    if (top2.size() != 2U ||
-        top2.front().total_ms < top2.back().total_ms) {
-        return EXIT_FAILURE;
+    if (top2.size() != 2U || top2.front().node_id != 10U) {
+        return 6;
     }
 
     const auto by_fail_rate = profiler.snapshot(
         1U, NodeSortBy::FailureRateDescending, 2U);
     if (by_fail_rate.size() != 2U ||
         by_fail_rate.front().failure_rate_percent() < 99.0) {
-        return EXIT_FAILURE;
+        return 7;
     }
 
     const auto graphs = profiler.graph_summaries();
-    if (graphs.size() != 2U ||
-        graphs.front().summary.total_time_ms <
-            graphs.back().summary.total_time_ms ||
-        graphs.front().graph_id == graphs.back().graph_id) {
-        return EXIT_FAILURE;
+    if (graphs.size() != 2U || graphs.front().graph_id != 2U) {
+        return 8;
     }
 
     // 3. Frame-time & resource monitoring + bounded history.
@@ -108,7 +107,7 @@ int main()
                 static_cast<double>(i) * 0.5,
                 1U,
                 4U)) {
-            return EXIT_FAILURE;
+            return 9;
         }
     }
 
@@ -124,7 +123,7 @@ int main()
         fsum.max_frame_ms != 10.0 ||
         fsum.p95_frame_ms != 10.0 ||
         fsum.average_fps <= 0.0) {
-        return EXIT_FAILURE;
+        return 10;
     }
 
     if (!profiler.record_resource_usage(ResourceUsageSample{
@@ -132,12 +131,12 @@ int main()
             32ULL * 1024U * 1024U, 1024U * 1024U, 8U}) ||
         profiler.record_resource_usage(ResourceUsageSample{
             200U, 150.0, 0U, 0U, 0U, 0U})) {
-        return EXIT_FAILURE;
+        return 11;
     }
 
     const auto res = profiler.latest_resource_usage();
     if (!res || res->cpu_utilization_percent != 42.5) {
-        return EXIT_FAILURE;
+        return 12;
     }
 
     // 4. Diagnostics workspace + CSV & JSON export.
@@ -146,20 +145,20 @@ int main()
         diag.frame_history_count != 11U ||
         diag.resource_history_count != 1U ||
         diag.estimated_memory_bytes == 0U) {
-        return EXIT_FAILURE;
+        return 13;
     }
 
     std::ostringstream csv;
     if (!profiler.export_csv(csv, 1U) ||
         csv.str().find("graph_id,node_id,calls") != 0 ||
         csv.str().find("1,10,2,1") == std::string::npos) {
-        return EXIT_FAILURE;
+        return 14;
     }
 
     std::ostringstream frame_csv;
     if (!profiler.export_frame_csv(frame_csv, 1U) ||
         frame_csv.str().find("frame_index,timestamp_ns") != 0) {
-        return EXIT_FAILURE;
+        return 15;
     }
 
     std::ostringstream json;
@@ -167,7 +166,7 @@ int main()
         json.str().find("\"summary\"") == std::string::npos ||
         json.str().find("\"frame_history\"") == std::string::npos ||
         json.str().find("\"node_history\"") == std::string::npos) {
-        return EXIT_FAILURE;
+        return 16;
     }
 
     // 5. Configurable overhead controls & bounded capacity.
@@ -185,12 +184,12 @@ int main()
     }
 
     if (!bounded.find(5U, 1U, p) || p.calls != 2U) {
-        return EXIT_FAILURE;
+        return 17;
     }
 
     bounded.set_enabled(false);
     if (bounded.record(5U, 2U, 1.0)) {
-        return EXIT_FAILURE;
+        return 18;
     }
 
     bounded.set_enabled(true);
@@ -198,18 +197,18 @@ int main()
     if (bounded.record(5U, 3U, 1.0) ||
         bounded.dropped_samples() != 1U ||
         bounded.node_history().size() > 2U) {
-        return EXIT_FAILURE;
+        return 19;
     }
 
     // 6. Selective & full reset + ExecutionHooks integration.
     profiler.reset(1U);
     if (!profiler.snapshot(1U).empty() ||
         profiler.snapshot().empty()) {
-        return EXIT_FAILURE;
+        return 20;
     }
     profiler.reset();
     if (!profiler.snapshot().empty()) {
-        return EXIT_FAILURE;
+        return 21;
     }
 
     BlueprintExecutionHooks hooks;
@@ -218,7 +217,7 @@ int main()
     if (status != NodeExecutionStatus::Executed ||
         hooks.profiler().diagnostics_snapshot(7U)
             .overall_summary.total_calls != 1U) {
-        return EXIT_FAILURE;
+        return 22;
     }
 
     return EXIT_SUCCESS;

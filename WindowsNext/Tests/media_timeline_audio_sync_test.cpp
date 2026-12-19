@@ -1,5 +1,6 @@
 #include "../Source/Core/media_timeline_audio_sync.hpp"
 #include <map>
+#include <limits>
 struct Sink final:mtb::sim_make::MediaAudioSink{
  std::map<std::uint64_t,mtb::sim_make::MediaAudioCommand> playing;
  unsigned starts=0,seeks=0,stops=0;bool fail_start=false,fail_seek=false;
@@ -11,7 +12,7 @@ int main(){
  using namespace mtb::sim_make;
  AssetCatalog assets;
  if(!assets.add({1,EngineId::Fighting,AssetKind::Audio,"Music","music.wav","a",AssetState::Imported})||
-    !assets.add({2,EngineId::Fighting,AssetKind::Background,"Video","video.mp4","v",AssetState::Imported}))return 1;
+    !assets.add({2,EngineId::Fighting,AssetKind::Video,"Video","video.mp4","v",AssetState::Imported}))return 1;
  MediaTimeline timeline;
  if(!timeline.add({10,1,1,MediaClipKind::Audio,0,100,4000,{}},assets)||
     !timeline.add({11,2,2,MediaClipKind::Video,0,0,5000,{}},assets)||
@@ -41,5 +42,9 @@ int main(){
     sink.starts!=previous_starts+1||sink.stops!=previous_stops+1)return 22;
  if(!sync.update(clock,sink)||sink.starts!=previous_starts+1)return 23;
  sync.stop_all(sink);
+ // A source time that would overflow is refused before it can reach a decoder.
+ MediaTimeline overflow_timeline;
+ if(overflow_timeline.add({90,1,1,MediaClipKind::Audio,0,
+    (std::numeric_limits<std::uint64_t>::max)()-5U,10U,{}},assets)||overflow_timeline.size()!=0)return 31;
  return 0;
 }

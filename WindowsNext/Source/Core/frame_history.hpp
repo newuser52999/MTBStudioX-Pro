@@ -18,11 +18,17 @@ public:
  // Nearest-rank percentile of the retained positive frame times.
  double percentile_ms(double p)const{
   if(!count_||!std::isfinite(p)||p<0||p>100)return 0;
-  std::array<double,240> sorted{};
-  for(std::size_t i=0;i<count_;++i)sorted[i]=at(i);
-  std::sort(sorted.begin(),sorted.begin()+count_);
-  const auto rank=static_cast<std::size_t>(std::ceil(p*count_/100.0));
-  return sorted[rank?rank-1:0];
+  const auto rank=static_cast<std::size_t>(std::ceil(p*static_cast<double>(count_)/100.0));
+  const auto index=rank?rank-1:0;
+  // Percentiles are independent of chronological order. The retained samples
+  // occupy a contiguous prefix before the ring fills, and the whole array after.
+  const auto end=values_.begin()+static_cast<std::ptrdiff_t>(count_);
+  if(index==0)return *std::min_element(values_.begin(),end);
+  if(index==count_-1)return *std::max_element(values_.begin(),end);
+  auto samples=values_;
+  auto nth=samples.begin()+static_cast<std::ptrdiff_t>(index);
+  std::nth_element(samples.begin(),nth,samples.begin()+static_cast<std::ptrdiff_t>(count_));
+  return *nth;
  }
  struct Stats{std::size_t count=0;double min_ms=0,max_ms=0,mean_ms=0;};
  Stats stats()const{Stats s;s.count=count_;if(!count_)return s;s.min_ms=s.max_ms=values_[0];for(std::size_t i=0;i<count_;++i){double v=values_[i];if(v<s.min_ms)s.min_ms=v;if(v>s.max_ms)s.max_ms=v;s.mean_ms+=(v-s.mean_ms)/static_cast<double>(i+1);}return s;}

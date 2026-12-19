@@ -1,0 +1,15 @@
+MTBStudioX Pro — portable NPU tensor inference boundary
+Recorded 2026-12-17; base codex/windows-integrated ac29402fc8f2a5c092c55ddd17db0beb33529528
+g++ (Debian 14.2.0-19) 14.2.0
+g++ -std=c++17 -O2 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -IWindowsNext/Source/Core WindowsNext/Tests/mtb_npu_tensor_inference_test.cpp -o build/test-c++17
+NPU tensor inference portable: 240/240 checks passed
+exit=0
+g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -IWindowsNext/Source/Core WindowsNext/Tests/mtb_npu_tensor_inference_test.cpp -o build/test-c++20
+NPU tensor inference portable: 240/240 checks passed
+exit=0
+g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -IWindowsNext/Source/Core WindowsNext/Tests/mtb_npu_tensor_inference_test.cpp -o build/test-san
+ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=halt_on_error=1 build/test-san
+NPU tensor inference portable: 240/240 checks passed
+exit=0
+git diff --check and git apply --check: passed; both reconstructed files cmp byte-identical
+Linux portable only; mock GPU/NPU reports; actual CPU arithmetic test fixture. No native AMD/NPU, model runtime, MSVC, or full build validation.

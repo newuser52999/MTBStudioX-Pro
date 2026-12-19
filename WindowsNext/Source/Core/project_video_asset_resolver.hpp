@@ -60,7 +60,8 @@ public:
         if (!ready() || asset_id == 0U) return {};
         const auto* asset = catalog_->find(asset_id);
         if (!asset || asset->engine != engine_ ||
-            asset->kind != sim_make::AssetKind::Background ||
+            (asset->kind != sim_make::AssetKind::Background &&
+             !sim_make::holds_video(asset->kind)) ||
             asset->state != sim_make::AssetState::Imported ||
             asset->relative_source.empty()) return {};
         try {

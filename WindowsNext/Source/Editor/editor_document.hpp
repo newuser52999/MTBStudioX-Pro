@@ -101,7 +101,7 @@ public:
  bool import_asset(const QString& file,sim_make::AssetKind kind,std::uint64_t* id_out=nullptr);
  std::uint64_t next_asset_id()const;
  // Copies parts of another project into this one (Clone input and Clone Mode).
- bool clone_from(const QString& source_file,bool stage,bool character,bool timeline,bool assets);
+ bool clone_from(const QString& source_file,bool stage,bool character,bool timeline,bool assets,bool blueprints=true);
  QString absolute_asset_path(const sim_make::AssetRecord& record)const;
 
  // Replaces the project content with a backup or autosave copy (undoable).
@@ -114,6 +114,9 @@ public:
  bool restore(const QByteArray& data);
 
 Q_SIGNALS:
+ // Before the project is saved, exported or closed: write anything that is
+ // still waiting to be written to the project folder.
+ void flush_requested();
  void changed();
  void opened();
  void closed();
