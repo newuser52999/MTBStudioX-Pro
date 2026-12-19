@@ -248,7 +248,9 @@ public:
     // One status line for the performance panel.
     [[nodiscard]] std::wstring status_text() const {
         if (!started_) return L"Graphics quality: not started";
-        std::wstring t = L"Quality: ";
+        std::wstring t = L"Adapter: " + (adapter_.description.empty() ? std::wstring(L"unknown") : adapter_.description);
+        if (adapter_.is_software) t += L" (software)";
+        t += L" | Quality: ";
         t += preset_name(plan_.config.preset);
         t += L" | Render " + std::to_wstring(plan_.render.width) + L"x" + std::to_wstring(plan_.render.height) +
              L" of " + std::to_wstring(plan_.output.width) + L"x" + std::to_wstring(plan_.output.height) +
@@ -258,7 +260,10 @@ public:
         if (plan_.config.raytracing.tier == RtTier::Disabled) {
             t += adapter_.is_software ? L" (software adapter)"
                : !adapter_.dxr_tier_1_0 ? L" (no DXR)"
-               : plan_.rt_shed ? L" (shed by governor)" : L"";
+               : plan_.rt_shed ? L" (shed by governor)"
+               : plan_.config.preset == QualityPreset::Low ? L" (Low preset)"
+               : plan_.config.raytracing.effective_rt_vram_budget_mb < 2048u ? L" (RT memory budget under 2 GiB)"
+               : L"";
         }
         t += L" | Upscaler: ";
         if (!plan_.upscaler_ready) t += L"unavailable";
