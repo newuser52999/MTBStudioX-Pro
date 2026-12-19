@@ -944,6 +944,7 @@ if(BUILD_TESTING)
    studio_layout
    subtitle_overlay
    survival_bridge_motion
+   survival_inventory_fuzz
    survival_play
    survival_play_edge
    survival_play_soak

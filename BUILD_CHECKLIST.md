@@ -2054,6 +2054,33 @@ full suite still need verification after GitHub Actions billing is restored.
   - [ ] Windows PC: the new knockback line in `HARDWARE_CHECKS.md` section 4
     (walk away from the start, hit from each side, smooth slide).
 
+### Survival Horror inventory: stacks left half full (Claude, 2026-12-19)
+- [x] Gameplay after 7cf3c28 follow-up: the inventory had one hand-written
+  test. New `Tests/survival_inventory_fuzz_test.cpp` (CMake foreach list and
+  windows-smoke list): 20,000 bags of capacity 0 to 9 through random add,
+  remove, use_key, count and has_key (ids shared by keys and ordinary items,
+  several stack limits per id, zero ids and amounts, amounts over the
+  limits), checked against a model of totals: refused calls change nothing,
+  add succeeds exactly when the packed result fits, remove takes exactly the
+  amount, use_key one key, count saturates, and every kind of item uses
+  ceil(total / limit) slots.
+  - Found and fixed in `Source/Core/survival_inventory.hpp`: `remove` took
+    from the first stacks it found, so medkits 3/3 and 1/3, use one, left
+    2/3 and 1/3: two of the six slots for three medkits, and a pickup that
+    fits once packed was turned down. It now takes from part-full stacks
+    before full ones (smallest first), and ordinary items before a key with
+    the same id (before, using items could use up the key). `use_key` takes
+    from the smallest key stack. The test fails on the old header (medkit
+    case and the packing check at seed 1).
+  - Tests run on Linux: the new test with g++ C++17
+    `-fsanitize=address,undefined -UNDEBUG` (8.8 s; 0.6 s in Release), C++20
+    `-Wall -Wextra -Wpedantic -Werror` syntax check, plus survival_inventory,
+    survival_play, _play_edge, _play_soak, _runtime and _controls under
+    ASan/UBSan; Linux CMake Release build and CTest of the new target;
+    `check_test_registration.py` clean. `survival_play.hpp` unchanged.
+  - Windows PC: nothing new by hand (the test level has one medkit stack);
+    the smoke CI runs the test.
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave
