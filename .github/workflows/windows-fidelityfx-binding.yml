@@ -31,6 +31,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Fetch the FidelityFX SDK headers and signed DLLs
         shell: bash
+        env:
+          # Git Bash would rewrite the leading-slash patterns into Windows paths.
+          MSYS_NO_PATHCONV: '1'
         run: |
           set -euo pipefail
           git init -q ffx-sdk
