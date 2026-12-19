@@ -21,6 +21,31 @@ using Microsoft::WRL::ComPtr;
 using namespace mtb::lsr;
 
 static int failures = 0;
+static void step(const char* what) { std::printf("  step: %s\n", what); std::fflush(stdout); }
+
+// A crash inside the vendor runtime is reported as a failed step with its
+// exception code instead of ending the test silently.
+template<class F>
+static bool guarded(const char* what, F&& f) {
+    step(what);
+#if defined(_MSC_VER)
+    unsigned long code = 0;
+    auto call = [&]() -> bool {
+        __try { f(); return true; }
+        __except (code = GetExceptionCode(), 1) { return false; }
+    };
+    if (!call()) {
+        std::printf("FAILED: %s raised exception 0x%08lx\n", what, code);
+        std::fflush(stdout);
+        ++failures;
+        return false;
+    }
+    return true;
+#else
+    f();
+    return true;
+#endif
+}
 static void check(bool ok, const char* what) {
     if (!ok) { std::printf("FAILED: %s\n", what); ++failures; }
 }
@@ -87,9 +112,11 @@ static void warp_dispatch(mtb::Dx12Device& warp, GpuUpscalerRuntime& runtime, co
 }
 
 int main() {
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
     mtb::Dx12Device warp;
     if (!warp.start_warp()) { std::puts("WARP device unavailable; skipped"); return 0; }
 
+    step("load amd_fidelityfx_loader_dx12.dll");
     auto runtime = make_fidelityfx_upscaler_runtime(warp.device(), warp.queue());
     check(!make_fidelityfx_upscaler_runtime(nullptr, warp.queue()), "null device refused");
 
@@ -105,7 +132,9 @@ int main() {
     check(static_cast<bool>(runtime), "loader DLL loads and exports the FSR API");
     if (!runtime) { std::puts("mtb_fidelityfx_upscaler_test: FAILED"); return 1; }
 
-    auto versions = fidelityfx_upscaler_versions(warp.device());
+    Result<std::vector<std::string>> versions =
+        Result<std::vector<std::string>>::make_error({LsrErrorCode::SdkNotAvailable, 0, "not run"});
+    guarded("ffxQuery(get versions) for WARP", [&] { versions = fidelityfx_upscaler_versions(warp.device()); });
     if (versions) {
         std::printf("  upscaler versions offered for WARP (%zu):", versions.value().size());
         for (const auto& v : versions.value()) std::printf(" [%s]", v.c_str());
@@ -120,7 +149,13 @@ int main() {
     cfg.quality_mode = QualityMode::Performance;
     cfg.hdr_input_linear = false;
     cfg.sharpness = 0.0f;
-    auto created = runtime.value()->create(cfg);
+    Result<GpuUpscalerRuntimeInfo> created =
+        Result<GpuUpscalerRuntimeInfo>::make_error({LsrErrorCode::InitializationFailed, 0, "not run"});
+    const bool create_ok = guarded("ffxCreateContext(upscale) on WARP", [&] { created = runtime.value()->create(cfg); });
+    if (!create_ok) {
+        std::puts("mtb_fidelityfx_upscaler_test: FAILED (runtime crashed creating a context on WARP)");
+        return 1;
+    }
     if (created) {
         const auto& name = created.value().provider_version_name;
         const auto backend = classify_fsr_provider_version(name);
@@ -128,13 +163,15 @@ int main() {
                     static_cast<unsigned long long>(created.value().provider_version_id),
                     std::string(to_string(backend)).c_str());
         check(parse_fsr_provider_version(name).valid, "provider name reads as FSR <major>.<minor>");
-        warp_dispatch(warp, *runtime.value(), cfg);
+        guarded("upscale on WARP", [&] { warp_dispatch(warp, *runtime.value(), cfg); });
     } else {
         // Allowed: the runtime may refuse a software device. Printed, not hidden.
         std::printf("  WARP context refused by the runtime: %s\n", created.error().message.c_str());
     }
-    runtime.value()->destroy();
-    runtime.value()->destroy();   // repeat is safe
+    guarded("ffxDestroyContext", [&] {
+        runtime.value()->destroy();
+        runtime.value()->destroy();   // repeat is safe
+    });
 
     // The provider never binds the SDK on a software adapter.
     MtbLsrProProvider provider([](const ProviderConfig&, const FrameDispatchParams&) { return Result<void>{}; });
