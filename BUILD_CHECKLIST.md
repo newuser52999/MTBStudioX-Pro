@@ -2336,6 +2336,31 @@ full suite still need verification after GitHub Actions billing is restored.
     the files (`fc /b`); they should be identical. Open one in Explorer and
     7-Zip; images with Japanese names keep their names.
 
+### Fighting physics: a half-refused change left body and record apart (Claude, 2026-12-19)
+- [x] `FightingPhysicsRuntime::place` and `resolve_after_world_step` each make
+  two provider changes (position, then velocity). When the provider took the
+  position and refused the velocity, the call returned false with the body
+  moved but the runtime's record (bounds, speed) still old, so the next
+  resolve swept from the wrong place. Both now put the body back on that
+  failure; `place` reads the body first and refuses, changing nothing, when it
+  cannot. On false, body and record are as before the call.
+  - Files: `Source/Core/fighting_physics_runtime.hpp`.
+  - New `Tests/fighting_physics_rollback_test.cpp` (CMake foreach list and
+    windows-smoke list): a provider that refuses a chosen change; place and
+    resolve with the velocity or the position refused; a refused read; a
+    resolve into the arena wall stops flush with speed zeroed; 3,000 random
+    hits, places, world steps and resolves with a tenth of changes refused:
+    every success leaves record and body agreeing, every refusal changes
+    nothing, no fighter ends inside a wall; bad input makes no provider call.
+    Fails on the old header (checks 6, 8, 18, 24, 25, 30).
+  - Tests run on Linux: the new test and `fighting_physics_runtime`,
+    `fighting_knockback`, `fighting_knockback_fuzz` and `fighting_hit_report`
+    with g++ C++17 `-fsanitize=address,undefined -UNDEBUG`; C++20
+    `-Wpedantic -Werror` syntax check; `check_test_registration.py` clean
+    (270 files, 177 smoke targets).
+  - Windows PC: nothing to see by hand (BasicPhysics never refuses); Windows
+    CI runs the new test.
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave

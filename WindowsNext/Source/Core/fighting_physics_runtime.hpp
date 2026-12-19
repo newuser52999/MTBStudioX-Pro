@@ -19,6 +19,12 @@ struct FighterBody {
 class FightingPhysicsRuntime {
     std::array<FighterBody,2> fighters_{};
     std::array<bool,2> registered_{{false,false}};
+    // Best effort: puts a body back after a provider refused the second of two
+    // changes. A provider that refuses this as well has failed already.
+    static void restore(mtb::stage::PhysicsBridge& physics,const mtb::stage::PhysicsBodyState& b){
+        (void)physics.set_character_position(b.object_id,b.x,b.y);
+        (void)physics.set_character_velocity(b.object_id,b.vx,b.vy);
+    }
 public:
     const FighterBody* fighter(unsigned team) const {
         return team>=1&&team<=2&&registered_[team-1]?&fighters_[team-1]:nullptr;
@@ -41,8 +47,15 @@ public:
     bool place(mtb::stage::PhysicsBridge& physics,unsigned team,const scene2d::Bounds& bounds) {
         if(team<1||team>2||!registered_[team-1]||!bounds.valid()||bounds.width<=0||bounds.height<=0)return false;
         auto& fighter=fighters_[team-1];
-        if(!physics.set_character_position(fighter.object_id,bounds.x,bounds.y)||
-           !physics.set_character_velocity(fighter.object_id,fighter.vx,fighter.vy))return false;
+        // Read first, so a provider that takes the position but refuses the
+        // velocity can be put back: on false the body and this record are
+        // both as they were, instead of the body moved and the record not.
+        mtb::stage::PhysicsBodyState before;
+        if(!physics.read_character(fighter.object_id,before))return false;
+        if(!physics.set_character_position(fighter.object_id,bounds.x,bounds.y))return false;
+        if(!physics.set_character_velocity(fighter.object_id,fighter.vx,fighter.vy)){
+            restore(physics,before);return false;
+        }
         fighter.bounds=bounds;return true;
     }
     bool apply_hit_reaction(mtb::stage::PhysicsBridge& physics,unsigned team,
@@ -68,8 +81,8 @@ public:
         double vx=body.vx,vy=body.vy;
         if(collision.hit_left||collision.hit_right)vx=0;
         if(collision.grounded||collision.hit_ceiling)vy=0;
-        if(!physics.set_character_position(fighter.object_id,collision.bounds.x,collision.bounds.y)||
-           !physics.set_character_velocity(fighter.object_id,vx,vy))return false;
+        if(!physics.set_character_position(fighter.object_id,collision.bounds.x,collision.bounds.y))return false;
+        if(!physics.set_character_velocity(fighter.object_id,vx,vy)){restore(physics,body);return false;}
         fighter.bounds=collision.bounds;fighter.vx=vx;fighter.vy=vy;
         fighter.grounded=collision.grounded;return true;
     }

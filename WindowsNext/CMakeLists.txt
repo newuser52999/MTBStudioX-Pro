@@ -857,6 +857,7 @@ if(BUILD_TESTING)
    fighting_knockback_fuzz
    fighting_movement
    fighting_movement_contact
+   fighting_physics_rollback
    fighting_preview_moves
    fighting_preview_soak
    fighting_roster_assets
