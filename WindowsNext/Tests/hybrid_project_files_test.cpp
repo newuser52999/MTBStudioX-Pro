@@ -437,7 +437,9 @@ int main(){
                                   recovered_session,&recovered_from))return 148;
  if(!load_first_valid_project_file(collect_project_recovery_candidates(lost,3,true),
                                    recovered_session,&recovered_from)||recovered_from!=partial)return 149;
- const auto named=root/mtb::utf8_path("Music.\u97f3\u697d.mtbx");
+ // UTF-8 bytes of U+97F3 U+697D written out: MSVC without /utf-8 turns
+ // "\u97f3" in a narrow literal into '?' (C4566) and the check loses its point.
+ const auto named=root/mtb::utf8_path("Music.\xE9\x9F\xB3\xE6\xA5\xBD.mtbx");
  auto direct=named;direct+=".AUTOSAVE.MTBX.TMP.INTERRUPTED.15.MTBX";
  if(mtb::app::recovery_owner(direct)!=named)return 150;
  std::filesystem::remove_all(root,ec);
