@@ -47,7 +47,19 @@ Core already had the pieces, but the app did not use them:
 | `project_wav_dialogue_audio_source`, `voice_line_player`, `dialogue_voice`, `dialogue_track` | pass |
 | App shell | MinGW-w64 compile: no errors |
 
-Windows CI results are recorded in issue 14.
+## Windows CI (MSVC), commit `79f4a19`
+
+| Workflow | Run | Result |
+| --- | --- | --- |
+| Full regression | 50263056792 | **351/351**, `timeline_audio_test` passed. Window self-test in the real app: "Spoke line 1 (2.4 s). Kept in the project as voice asset 1", then "Playing kept voice 1 for line 1 (2.4 s); no sound device is running, so it is silent." The new step and all other steps passed |
+| Smoke | 50263020487 | 257/257 |
+| Qt editor | 50263060336 | success |
+| Fast build | 50263064131 | success |
+
+The CI runner has no sound device, which the app reported. Hearing the line is
+a hands-on check.
+
+Later Windows CI results are recorded in issue 14.
 
 ## Not done yet
 
