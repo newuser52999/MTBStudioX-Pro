@@ -2,7 +2,8 @@
 #include "fighting_gamepad_dispatch.hpp"
 #include "sprite_animation_controller.hpp"
 namespace mtb::fighting {
-struct Move {std::uint64_t id=0;unsigned duration=0;unsigned active_begin=0,active_end=0;};
+// damage: what one hit of this move deals; 0 = the amount the caller passes.
+struct Move {std::uint64_t id=0;unsigned duration=0;unsigned active_begin=0,active_end=0;unsigned damage=0;};
 class MoveExecution {
  std::vector<Move> moves_;
  Move current_{};
@@ -17,6 +18,7 @@ public:
  void cancel(mtb::sprites::AnimationController& animation){current_={};age_=0;animation.reset();}
  bool hitbox_active()const{return current_.id&&age_>=current_.active_begin&&age_<current_.active_end;}
  std::uint64_t active_move()const{return current_.id;}
+ unsigned damage_or(unsigned fallback)const{return current_.id&&current_.damage?current_.damage:fallback;}
  void tick(mtb::sprites::AnimationController& animation,bool moving=false,bool running=false){
  if(current_.id&&++age_>=current_.duration){current_={};age_=0;animation.finish_attack(moving,running);}
  }

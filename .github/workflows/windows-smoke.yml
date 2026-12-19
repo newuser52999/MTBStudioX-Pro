@@ -85,6 +85,7 @@ jobs:
           fighting_knockback_test
           fighting_movement_contact_test
           fighting_movement_test
+          fighting_preview_moves_test
           fighting_preview_soak_test
           fighting_roster_assets_test
           fighting_stage_runtime_test

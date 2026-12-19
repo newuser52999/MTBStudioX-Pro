@@ -122,6 +122,12 @@ Open **Play test level** (or play a project stage).
 - [ ] Trio with automatic next fighter: knock out the first opponent. It
   slides away on the finishing blow like any other hit, and the status line
   then shows F2 at full health.
+- [ ] Special move: stick or d-pad down, down-towards the other fighter,
+  then towards them with A. It deals 180 (the status HP drops by 180; a jab
+  is 100). Do it from both sides, and again after walking through the other
+  fighter: "towards" follows the facing. The same motion away from the other
+  fighter, or A pressed already on down-towards, is a jab. Mashing A after
+  one motion gives one special, then jabs.
 
 ## 5. Stage editor and character builder (about 10 minutes)
 

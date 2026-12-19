@@ -1986,6 +1986,39 @@ full suite still need verification after GitHub Actions billing is restored.
   - Windows PC: nothing new by hand yet. The fighting preview in `main.cpp`
     only registers a one-button command, so this shows on screen once
     motion commands are added there; the smoke CI runs the test.
+- [x] Motion commands in the fighting preview (Claude, 2026-12-19). New
+  portable `Source/Core/fighting_preview_moves.hpp`: the jab (A, id 1, 100
+  from the caller) plus a quarter-circle special (down, down-forward,
+  forward + A; id 2, higher priority, 40 frames, 180 damage), registered for
+  both fighters by `add_preview_moves`. Pads go to `MatchRuntime::tick`
+  through `facing_relative` (left/right swapped on d-pad and stick when the
+  fighter faces left), with `PreviewFacing` keeping the last facing when the
+  centres are level or not finite. `Move` gained a trailing `damage` (0 =
+  the caller's amount, so existing moves are unchanged) used by
+  `MatchRuntime`. `main.cpp` now registers the set and passes facing-relative
+  pads (walking still uses the raw pads).
+  - New `Tests/fighting_preview_moves_test.cpp` (CMake foreach list and
+    windows-smoke list): mirroring, facing, registration, the special on
+    both sides with stick and d-pad, the motion away or too slow or with a
+    long gap is a jab, held and mashed attack give one special, after a
+    cross-up, and a 300-round soak (360 specials) checking every 180 hit
+    started with the motion in a model of the fighter's relative input
+    history. Fails if mirroring is removed or `MatchRuntime` ignores the
+    move's damage. `fighting_preview_soak_test` now sets up the preview the
+    same way and feeds d-pad directions too.
+  - Tests run on Linux: both with g++ C++17
+    `-fsanitize=address,undefined -UNDEBUG`, plus fighting_match_runtime,
+    _move_execution, _hit_report, _damage, _command_repress,
+    _command_dispatch, _stage_runtime, _gamepad_dispatch,
+    _input_buffer_fuzz, _scene and gameplay_runtime_audio; C++20
+    `-Wall -Wextra -Wpedantic -Werror` syntax check; Linux CMake Release
+    build and CTest of both preview targets; `main.cpp` MinGW g++ C++20
+    `-fsyntax-only` (60 warnings before and after, none new);
+    `check_test_registration.py` clean.
+  - Note: A pressed already on down-forward starts a jab at once, and the
+    special cannot cut into a move, so that input stays a jab.
+  - [ ] Windows PC: the new Special move line in `HARDWARE_CHECKS.md`
+    section 4 (two pads, both sides, after a cross-up).
 
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 

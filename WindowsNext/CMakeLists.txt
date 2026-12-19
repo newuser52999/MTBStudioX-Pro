@@ -856,6 +856,7 @@ if(BUILD_TESTING)
    fighting_knockback
    fighting_movement
    fighting_movement_contact
+   fighting_preview_moves
    fighting_preview_soak
    fighting_roster_assets
    fighting_stage_runtime
