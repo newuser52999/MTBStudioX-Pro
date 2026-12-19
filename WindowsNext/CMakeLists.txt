@@ -896,10 +896,12 @@ if(BUILD_TESTING)
    fighting_knockback_fuzz
    fighting_movement
    fighting_movement_contact
+   fighting_physics_rollback
    fighting_preview_moves
    fighting_preview_soak
    fighting_roster_assets
    fighting_stage_runtime
+   fixed_step_frame_pacing
    gameplay_frame_timer
    hybrid_asset_pipeline
    hybrid_audio_integration
@@ -997,6 +999,7 @@ if(BUILD_TESTING)
    stage_transition_timing
    stage_view_drag
    stage_zip
+   stage_zip_reference
    stage_zoom_anchor
    studio_layout
    subtitle_overlay
@@ -1017,6 +1020,7 @@ if(BUILD_TESTING)
    timeline_viewport_windows_video
    transport_transit
    transport_world
+   transport_world_reference
    utf8_text_file
    video_frame_sequence_extractor
    video_scene_asset_binding

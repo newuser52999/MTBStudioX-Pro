@@ -157,7 +157,9 @@ public:
  if(use&&!won_)use_nearby();
   accumulator_+=(std::min)(seconds,0.1);
   const double dt=1.0/60.0;
-  while(accumulator_>=dt){accumulator_-=dt;if(!step(dt,input))return false;}
+  // Due within a microsecond, as in StagePlay::update: whole-tick frame
+  // times at 60 Hz otherwise alternate zero and two steps.
+  while(mtb::gameplay::reached(accumulator_,dt)){accumulator_-=dt;if(!step(dt,input))return false;}
   return true;
  }
  bool step(double dt,const SurvivalInput& input){

@@ -4,6 +4,7 @@
 #include "stage_character_health.hpp"
 #include "stage_checkpoint.hpp"
 #include "stage_effects.hpp"
+#include "frame_countdown.hpp"
 #include "stage_physics_basic.hpp"
 #include "stage_transition.hpp"
 #include <algorithm>
@@ -96,6 +97,10 @@ public:
     }
 
     // Advances in fixed 60 Hz steps. Long pauses are capped, not replayed.
+    // A step is due once the time owed is within a microsecond of one: real
+    // frame times are whole clock ticks, so a 60 Hz display hands over
+    // 0.016666667 or 0.016666666 s, and a strict >= skipped a step one frame
+    // and ran two the next, a third of the time.
     bool update(double seconds,const PlayInput& input) {
         if(!std::isfinite(seconds)||seconds<0)return false;
         if(input.jump&&!jump_held_)jump_pending_=true;
@@ -106,7 +111,7 @@ public:
         shield_held_=input.shield; heal_held_=input.heal;
         accumulator_+=(std::min)(seconds,.1);
         const double dt=1.0/60.0;
-        while(accumulator_>=dt) {
+        while(mtb::gameplay::reached(accumulator_,dt)) {
             accumulator_-=dt;
             if(!step(dt,input.move))return false;
         }
