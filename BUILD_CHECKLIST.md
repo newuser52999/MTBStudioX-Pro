@@ -6,7 +6,7 @@
 - [x] Path tracing, CPU reference components (see `WindowsNext/docs/PATH_TRACING_COMPONENTS.md`): new `Core/lsr_path_bvh.hpp` (binned-SAH triangle BVH; transactional build/refit; bounded depth and stack; zero-direction slab test) and `Core/lsr_path_bsdf.hpp` (exact dielectric Fresnel with entering/exiting and TIR, GGX with height-correlated Smith and VNDF sampling, reciprocal energy-bounded metallic/roughness material, sphere-light cone sampling, power-heuristic MIS). Tests `lsr_path_bvh_test`, `lsr_path_bsdf_test`. Original code; not wired into any renderer.
 - [x] Gemini path-tracing Modules 1–10 source is **not** in the repository, issue #14 or the Hugging Face dataset; no draft was imported or repaired. The new components are the baselines drafts must match.
 - [x] Linux Release, `MTB_FULL_TEST_SUITE=ON` (Ubuntu 24.04, GCC 13.3, 2 cores, CPU only): **384/384**. New tests also pass under ASan/UBSan, `-Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror` (GCC) and Clang `-Werror` syntax check.
-- [ ] Windows CI for this pass: see issue #14 update.
+- [x] Windows CI on `011f175` (MSVC 14.52, CI runner, **not AMD hardware**): full regression [50537039174](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/50537039174) (`publish=false`) **406/406**, publish jobs skipped; smoke [50537025172](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/50537025172) **310/310**; FidelityFX SDK binding 50537024894 success (records the upscale on WARP; execution needs a real GPU).
 
 ## Integration pass — 19/20 Dec 2026, 23:05 Perth (Claude, `claude-integration/graphics-reconcile-20261219`)
 
