@@ -2081,6 +2081,49 @@ full suite still need verification after GitHub Actions billing is restored.
   - Windows PC: nothing new by hand (the test level has one medkit stack);
     the smoke CI runs the test.
 
+### Stage runtime save and load: damaged files and tiny lifts (Claude, 2026-12-19)
+- [x] Stage editor / physics robustness: the version 7 stage state block
+  (`Source/Core/stage_state.hpp`) had one hand-written test. New
+  `Tests/stage_state_fuzz_test.cpp` (CMake foreach list and windows-smoke
+  list) builds 400 stages only through `InteractiveStage`'s own calls (add,
+  configure_*, damage, pickup, release, set_motion, advance_*) with random
+  checkpoints, and checks save, load, save is byte-identical; then 3,000
+  damaged files (numbers replaced by huge, negative, out-of-range or
+  non-numeric values, tokens dropped, files cut short) either are refused
+  with the live stage untouched, or load a stage those calls could have made
+  and run 300 frames of lifts, doors, hazards and thrown pickups with every
+  step accepted and everything finite.
+  - Found and fixed:
+    - `save_stage_state` left the caller's stream at 17 digits (now put back,
+      as `character_model.hpp` already does).
+    - `InteractiveStage::replace_all` (`Source/Core/stage_objects.hpp`)
+      accepted values no call can produce: a pickup thrown at 1.8e308
+      units/s (later steps were refused, so every play frame failed), a lift
+      faster than 10,000, a door speed over 10, a locked door with key 0
+      (never opens), hazard periods over an hour or with only one period,
+      impact damage 0 or over 100,000, and two objects carried by one actor.
+      These now refuse the whole stage, so the project keeps its last good
+      state. Kept on purpose: a hazard may deal any finite rate
+      (`stage_play_hazard_test` check 13 says play caps a hit at full health).
+    - `advance_platforms`: a lift whose path is too short to measure at its
+      speed (e.g. 5e-320 long, reachable through `configure_platform`) went
+      NaN on its first step (speed*dt/length overflowed; fmod(inf,2) is
+      NaN). It now stays put, like a zero-length path.
+    - The test fails on the old headers (precision check, then the tiny lift
+      and the damaged-file limits).
+  - Tests run on Linux: the new test with g++ C++17
+    `-fsanitize=address,undefined -UNDEBUG` (6 s), C++20 strict syntax check;
+    stage_state, stage_objects, stage_checkpoint, stage_projectile_order,
+    stage_play, stage_play_lift, _pickup, _hazard, _recovery,
+    _editor_soak, stage_lift_ride_fuzz, stage_lift_obstacle_fuzz,
+    stage_editor_edit_fuzz and stage_object_editor under ASan/UBSan;
+    `check_test_registration.py` clean. `hybrid_project_persistence_test`,
+    `dialogue_persistence_test` and `stage_editor_document_test` need
+    `windows.h` (via `image_wic.hpp`), so the Windows CI runs those.
+  - [ ] Windows PC: save and reopen a project whose stage has a moving lift,
+    a locked door and a thrown crate; they should come back as left and Play
+    should still start.
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave

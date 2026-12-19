@@ -938,6 +938,7 @@ if(BUILD_TESTING)
    stage_projectile_order
    stage_start_point_blocked
    stage_start_point_place
+   stage_state_fuzz
    stage_view_drag
    stage_zip
    stage_zoom_anchor
