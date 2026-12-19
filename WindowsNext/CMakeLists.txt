@@ -883,6 +883,7 @@ if(BUILD_TESTING)
    media_timeline_playback
    media_timeline_subtitle_sync
    media_timeline_video_sync
+   mp4_audio_timing
    panel_layout
    panel_sections
    parallax_rig

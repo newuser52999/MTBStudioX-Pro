@@ -112,6 +112,7 @@ jobs:
           media_timeline_playback_test
           media_timeline_subtitle_sync_test
           media_timeline_video_sync_test
+          mp4_audio_timing_test
           npu_detection_test
           panel_layout_test
           panel_sections_test
