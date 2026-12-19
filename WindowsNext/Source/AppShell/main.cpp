@@ -548,6 +548,7 @@ static double fps=0,frame_ms=0;
 // Pro behind it (Core/mtb_graphics_quality_session.hpp). It is updated exactly
 // once per presented preview frame from graphics_quality_tick().
 #include "../Core/dx12_adapter_facts.hpp"
+#include "../Core/mtb_fidelityfx_upscaler.hpp"
 static mtb::graphics::GraphicsQualitySession graphics_quality;
 static ID3D12Device* graphics_quality_device=nullptr;
 static std::uint64_t graphics_quality_frame=0;
@@ -873,8 +874,15 @@ static void graphics_quality_tick(unsigned width,unsigned height){
  if(!output.valid())return;
  if(!graphics_quality.started()||graphics_quality_device!=dx12.device()){
   graphics_quality_device=nullptr;
-  if(!graphics_quality.start(mtb::graphics::query_adapter_facts(dx12.device()),output))return;
+  const auto facts=mtb::graphics::query_adapter_facts(dx12.device());
+  if(!graphics_quality.start(facts,output))return;
   graphics_quality_device=dx12.device();
+  // Ask the FSR SDK runtime (opt-in build, DLL next to the exe) what it
+  // would run here; report its own answer. Not kept: no scaled render path yet.
+  auto runtime=mtb::lsr::make_fidelityfx_upscaler_runtime(dx12.device(),dx12.queue());
+  graphics_quality.set_fsr_probe(runtime
+   ?mtb::graphics::probe_fsr_runtime(runtime.value().get(),facts,output)
+   :mtb::graphics::probe_fsr_runtime(nullptr,facts,output,runtime.error().message));
  }
  mtb::TelemetrySample sample;
  const double gpu=monitoring?viewport.gpu_ms():-1;

@@ -11,7 +11,7 @@ target_link_libraries(mtbstudiox_pro PRIVATE user32 gdi32 shell32 ole32 uuid dxg
 target_sources(mtbstudiox_pro PRIVATE Source/Core/audio_optional_codec_decoder.cpp)
 # MTB LSR Pro, compiled into the app (same runtime library as main.cpp) for
 # the graphics quality session (Core/mtb_graphics_quality_session.hpp).
-target_sources(mtbstudiox_pro PRIVATE Source/Core/mtb_fsr_provider.cpp)
+target_sources(mtbstudiox_pro PRIVATE Source/Core/mtb_fsr_provider.cpp Source/Core/mtb_fidelityfx_upscaler.cpp)
 set_target_properties(mtbstudiox_pro PROPERTIES OUTPUT_NAME "MTBStudioX Pro")
 # Build version stamped into the executable (Properties > Details). The
 # full-regression workflow sets it; local builds stay 0.0.0.0.
@@ -1323,6 +1323,7 @@ endif()
 # it is unavailable and its caller uses the CPU route; none pretends to run.
 add_library(mtb_accelerators STATIC
  Source/Core/mtb_fsr_provider.cpp
+ Source/Core/mtb_fidelityfx_upscaler.cpp
  Source/Core/mtb_hip_compute_provider.cpp
  Source/Core/mtb_mtbx_hip_physics.cpp
  Source/Core/mtb_onnx_cpu_npu_adapter.cpp
@@ -1335,6 +1336,41 @@ if(WIN32)
  # Model files are checked with the hashing built into Windows.
  target_compile_definitions(mtb_accelerators PUBLIC MTB_ENABLE_MODEL_SHA256=1)
 endif()
+# Opt-in AMD FSR / FidelityFX SDK 2.x upscaler binding (Windows only). Point
+# MTB_FIDELITYFX_SDK_DIR at a checkout of
+# github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK (its Kits/FidelityFX
+# folder holds the headers and the signed DLLs). The DLLs are loaded at run
+# time from the application folder; without them LSR keeps its CPU path.
+option(MTB_ENABLE_FIDELITYFX_SDK "Bind MTB LSR Pro to the AMD FidelityFX SDK 2.x upscaler" OFF)
+set(MTB_FIDELITYFX_SDK_DIR "" CACHE PATH "FidelityFX SDK checkout (contains Kits/FidelityFX)")
+set(MTB_FIDELITYFX_DLLS)
+if(MTB_ENABLE_FIDELITYFX_SDK)
+ if(NOT WIN32)
+  message(FATAL_ERROR "MTB_ENABLE_FIDELITYFX_SDK needs Windows (D3D12).")
+ endif()
+ set(mtb_ffx_kit "${MTB_FIDELITYFX_SDK_DIR}/Kits/FidelityFX")
+ if(NOT EXISTS "${mtb_ffx_kit}/api/include/ffx_api.h" OR NOT EXISTS "${mtb_ffx_kit}/upscalers/include/ffx_upscale.h")
+  message(FATAL_ERROR "MTB_FIDELITYFX_SDK_DIR='${MTB_FIDELITYFX_SDK_DIR}' has no Kits/FidelityFX api/upscaler headers.")
+ endif()
+ foreach(dll amd_fidelityfx_loader_dx12.dll amd_fidelityfx_upscaler_dx12.dll)
+  if(NOT EXISTS "${mtb_ffx_kit}/signedbin/${dll}")
+   message(FATAL_ERROR "FidelityFX SDK is missing signedbin/${dll}.")
+  endif()
+  list(APPEND MTB_FIDELITYFX_DLLS "${mtb_ffx_kit}/signedbin/${dll}")
+ endforeach()
+ foreach(target_name mtb_accelerators mtbstudiox_pro)
+  if(TARGET ${target_name})
+   target_include_directories(${target_name} SYSTEM PRIVATE "${mtb_ffx_kit}/api/include" "${mtb_ffx_kit}/upscalers/include")
+   target_compile_definitions(${target_name} PRIVATE MTB_ENABLE_FIDELITYFX_SDK=1)
+  endif()
+ endforeach()
+ if(TARGET mtbstudiox_pro)
+  add_custom_command(TARGET mtbstudiox_pro POST_BUILD
+   COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${MTB_FIDELITYFX_DLLS} "$<TARGET_FILE_DIR:mtbstudiox_pro>")
+ endif()
+ message(STATUS "FidelityFX SDK upscaler binding: ON (${mtb_ffx_kit})")
+endif()
+
 # Point these at an installed SDK to build the real providers.
 set(MTB_ONNXRUNTIME_ROOT "" CACHE PATH "ONNX Runtime SDK folder (include/ and lib/)")
 if(MTB_ONNXRUNTIME_ROOT)
@@ -1399,6 +1435,7 @@ if(BUILD_TESTING)
   mtb_keep_asserts(${test_name}_test)
  endforeach()
  foreach(test_name
+   mtb_fsr_gpu_runtime_contract
    mtb_fsr_provider
    mtb_graphics_quality_session
    mtb_lsr_cpu_bridge
@@ -1421,6 +1458,16 @@ if(BUILD_TESTING)
   target_link_libraries(dx12_adapter_facts_test PRIVATE mtb_accelerators d3d12 dxgi)
   add_test(NAME dx12_adapter_facts_test COMMAND dx12_adapter_facts_test)
   mtb_keep_asserts(dx12_adapter_facts_test)
+  # The FidelityFX SDK binding on WARP (with or without the SDK compiled in).
+  add_executable(mtb_fidelityfx_upscaler_test Tests/mtb_fidelityfx_upscaler_test.cpp)
+  target_compile_definitions(mtb_fidelityfx_upscaler_test PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+  target_link_libraries(mtb_fidelityfx_upscaler_test PRIVATE mtb_accelerators d3d12 dxgi)
+  if(MTB_FIDELITYFX_DLLS)
+   add_custom_command(TARGET mtb_fidelityfx_upscaler_test POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different ${MTB_FIDELITYFX_DLLS} "$<TARGET_FILE_DIR:mtb_fidelityfx_upscaler_test>")
+  endif()
+  add_test(NAME mtb_fidelityfx_upscaler_test COMMAND mtb_fidelityfx_upscaler_test)
+  mtb_keep_asserts(mtb_fidelityfx_upscaler_test)
  endif()
  foreach(suite_name
    mtb_onnx_artifact_verifier_tests

@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <cstddef>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -175,6 +176,14 @@ struct FrameDispatchParams {
     float delta_time_ms{16.666f};
     bool reset_temporal_history{false};
     FrameResources resources{};
+    // Camera facts an SDK upscaler needs (ffxDispatchDescUpscale). The motion
+    // vector scale converts the motion vectors to pixels: {1,1} when they are
+    // already in pixels, the render size when they are in UV space.
+    JitterOffset motion_vector_scale{1.0f, 1.0f};
+    float camera_near{0.1f};
+    float camera_far{1000.0f};
+    float camera_fov_vertical_radians{1.0471976f};
+    float view_space_to_meters{1.0f};
 };
 struct ProviderTelemetry {
     ActiveUpscaleBackend active_backend{ActiveUpscaleBackend::None};
@@ -185,6 +194,48 @@ struct ProviderTelemetry {
     std::uint64_t temporal_resets{0};
     std::uint64_t resize_events{0};
     bool sdk_runtime_bound{false};
+    // The SDK runtime's own provider version name (ffxQueryGetProviderVersion),
+    // e.g. "FSR 3.1.6" or "FSR 4.1.2 *" (driver-provided). Empty unless bound.
+    std::string sdk_provider_version{};
+};
+
+// What an SDK provider version name says, e.g. "FSR 4.1.2" or "FSR 4.1.2 *"
+// (the trailing star marks a driver-provided version). Anything that does not
+// read as "FSR <major>.<minor>[.<patch>]" is not valid.
+struct FsrProviderVersion {
+    bool valid{false};
+    std::uint32_t major{0};
+    std::uint32_t minor{0};
+    std::uint32_t patch{0};
+    bool driver_provided{false};
+};
+[[nodiscard]] FsrProviderVersion parse_fsr_provider_version(std::string_view name) noexcept;
+// FSR 4.x is the ML upscaler; FSR 3.x and 2.x are the analytical ones.
+// Anything else (including an unreadable name) is None: never reported as FSR.
+[[nodiscard]] ActiveUpscaleBackend classify_fsr_provider_version(std::string_view name) noexcept;
+
+// What a GPU upscaler runtime reports after creating its context. The
+// provider decides the backend from the version name itself; a backend cannot
+// claim one.
+struct GpuUpscalerRuntimeInfo {
+    std::string provider_version_name{};
+    std::uint64_t provider_version_id{0};
+};
+
+// A real GPU upscaler runtime (the FidelityFX SDK binding on Windows; test
+// doubles in tests). Owned and driven by MtbLsrProProvider on its render
+// thread only.
+class GpuUpscalerRuntime {
+public:
+    virtual ~GpuUpscalerRuntime() = default;
+    // Creates (or recreates) the runtime context for this configuration and
+    // returns what the runtime says it is running.
+    [[nodiscard]] virtual Result<GpuUpscalerRuntimeInfo> create(const ProviderConfig& config) = 0;
+    // Records the upscale into params.resources.command_list.
+    [[nodiscard]] virtual Result<void> dispatch(const ProviderConfig& config,
+                                                const FrameDispatchParams& params) = 0;
+    // Releases the context once the GPU no longer uses it. Safe to repeat.
+    virtual void destroy() noexcept = 0;
 };
 
 // Host owns real CPU buffers/readback/upload and must return success only
@@ -220,6 +271,12 @@ public:
     [[nodiscard]] Result<void> set_quality_mode(QualityMode mode);
     [[nodiscard]] Result<void> resize_output(Resolution2D output, Resolution2D max_render);
     void request_temporal_reset() noexcept;
+    // Gives the provider a GPU upscaler runtime to try first at the next
+    // initialize. Refused while initialized. A software adapter never uses
+    // it; a runtime whose version name is not FSR 4.x, 3.x or 2.x is
+    // destroyed and the CPU path is used (when allowed).
+    [[nodiscard]] Result<void> set_gpu_runtime(std::unique_ptr<GpuUpscalerRuntime> runtime);
+    [[nodiscard]] bool has_gpu_runtime() const noexcept { return static_cast<bool>(gpu_runtime_); }
     [[nodiscard]] Result<void> dispatch(const FrameDispatchParams& params);
     void shutdown() noexcept;
 
@@ -234,12 +291,22 @@ public:
 private:
     [[nodiscard]] static Result<void> validate_config(const ProviderConfig& cfg);
     [[nodiscard]] Result<void> validate_dispatch(const FrameDispatchParams& params) const;
+    // Tries the GPU runtime; on success returns its backend, otherwise None
+    // and the reason in *why.
+    [[nodiscard]] ActiveUpscaleBackend try_gpu_runtime(const AdapterProfile& profile,
+        const ProviderConfig& config, std::string& version, std::string& why);
+    [[nodiscard]] bool gpu_backend_active() const noexcept {
+        return telemetry_.active_backend == ActiveUpscaleBackend::Fsr4_1_2_Ml ||
+               telemetry_.active_backend == ActiveUpscaleBackend::FsrEarlierAnalyticalFallback;
+    }
     bool initialized_{false};
     bool pending_temporal_reset_{false};
     ProviderConfig config_{};
     CompatibilityReport compatibility_{};
     ProviderTelemetry telemetry_{};
     CpuUpscaleHook cpu_fallback_hook_{};
+    std::unique_ptr<GpuUpscalerRuntime> gpu_runtime_{};
+    bool is_software_adapter_{false};
 #if MTB_FSR_HAS_WIN32_D3D12
     Microsoft::WRL::ComPtr<ID3D12Device> device_{};
     Microsoft::WRL::ComPtr<ID3D12CommandQueue> graphics_queue_{};

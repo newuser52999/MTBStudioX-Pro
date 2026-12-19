@@ -29,7 +29,7 @@ inline AdapterFacts query_adapter_facts(ID3D12Device* device) {
             facts.device_id = desc.DeviceId;
             facts.dedicated_vram_bytes = desc.DedicatedVideoMemory;
             facts.shared_system_bytes = desc.SharedSystemMemory;
-            facts.is_software = (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0;
+            facts.is_software = is_software_adapter(desc.VendorId, (desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0);
         }
         Microsoft::WRL::ComPtr<IDXGIAdapter3> adapter3;
         DXGI_QUERY_VIDEO_MEMORY_INFO local{};

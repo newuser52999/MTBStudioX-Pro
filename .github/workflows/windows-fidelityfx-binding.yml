@@ -1,0 +1,79 @@
+name: Windows FidelityFX SDK binding
+# Builds MTB LSR Pro's opt-in FidelityFX SDK 2.x binding against AMD's
+# published SDK (fetched from GitHub at a pinned commit, never committed here)
+# and runs its tests. GitHub's runners have no GPU: everything runs on WARP and
+# proves the binding's mechanics only, never AMD hardware support.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'WindowsNext/Source/Core/mtb_fidelityfx_upscaler.*'
+      - 'WindowsNext/Source/Core/mtb_fsr_provider.*'
+      - 'WindowsNext/Source/Core/mtb_graphics_quality_session.hpp'
+      - 'WindowsNext/Tests/mtb_fidelityfx_upscaler_test.cpp'
+      - 'WindowsNext/Tests/mtb_fsr_gpu_runtime_contract_test.cpp'
+      - 'WindowsNext/CMakeLists.txt'
+      - '.github/workflows/windows-fidelityfx-binding.yml'
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CFLAGS: /MP
+  CXXFLAGS: /MP
+  # AMD FSR SDK 2.4.0 (tag v2.4.0).
+  FFX_SDK_COMMIT: 7539ae8b6568ad29ed78a753404351daf3b5cca7
+jobs:
+  build:
+    runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-latest' }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the FidelityFX SDK headers and signed DLLs
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init -q ffx-sdk
+          cd ffx-sdk
+          git remote add origin https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK.git
+          git sparse-checkout set --no-cone \
+            /Kits/FidelityFX/api/include/ \
+            /Kits/FidelityFX/upscalers/include/ \
+            /Kits/FidelityFX/signedbin/amd_fidelityfx_loader_dx12.dll \
+            /Kits/FidelityFX/signedbin/amd_fidelityfx_upscaler_dx12.dll \
+            /LICENSE.txt /Kits/FidelityFX/docs/license.md
+          git fetch -q --depth 1 --filter=blob:none origin "$FFX_SDK_COMMIT"
+          git checkout -q FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$FFX_SDK_COMMIT"
+          ls -l Kits/FidelityFX/signedbin
+      - name: Verify the DLL signatures
+        shell: pwsh
+        run: |
+          foreach ($dll in Get-ChildItem ffx-sdk/Kits/FidelityFX/signedbin/*.dll) {
+            $sig = Get-AuthenticodeSignature $dll.FullName
+            "{0}: {1} ({2})" -f $dll.Name, $sig.Status, $sig.SignerCertificate.Subject
+            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Advanced Micro Devices') {
+              throw "$($dll.Name) is not validly signed by AMD"
+            }
+          }
+      - name: Configure with the SDK binding
+        run: cmake -S WindowsNext -B build-ffx -A x64 -DBUILD_TESTING=ON -DMTB_FULL_TEST_SUITE=OFF -DMTB_ENABLE_FIDELITYFX_SDK=ON "-DMTB_FIDELITYFX_SDK_DIR=${{ github.workspace }}/ffx-sdk"
+      - name: Build the binding tests and the application
+        run: >-
+          cmake --build build-ffx --config Release --parallel 8 --target
+          mtb_fidelityfx_upscaler_test
+          mtb_fsr_gpu_runtime_contract_test
+          mtb_fsr_provider_test
+          mtb_graphics_quality_session_test
+          mtb_lsr_cpu_bridge_test
+          dx12_adapter_facts_test
+          mtbstudiox_pro
+      - name: The application folder carries the SDK DLLs
+        shell: pwsh
+        run: |
+          $dir = Split-Path (Get-ChildItem -Recurse build-ffx -Filter 'MTBStudioX Pro.exe' | Select-Object -First 1).FullName
+          foreach ($dll in 'amd_fidelityfx_loader_dx12.dll','amd_fidelityfx_upscaler_dx12.dll') {
+            if (-not (Test-Path (Join-Path $dir $dll))) { throw "$dll missing next to the application" }
+          }
+      - name: Run the binding tests (WARP; no AMD hardware)
+        run: ctest --test-dir build-ffx -C Release --output-on-failure -V -R "^(mtb_fidelityfx_upscaler_test|mtb_fsr_gpu_runtime_contract_test|mtb_fsr_provider_test|mtb_graphics_quality_session_test|mtb_lsr_cpu_bridge_test|dx12_adapter_facts_test)$"

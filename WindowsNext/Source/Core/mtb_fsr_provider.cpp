@@ -85,6 +85,8 @@ MtbLsrProProvider& MtbLsrProProvider::operator=(MtbLsrProProvider&& other) noexc
         compatibility_ = std::move(other.compatibility_);
         telemetry_ = other.telemetry_;
         cpu_fallback_hook_ = std::move(other.cpu_fallback_hook_);
+        gpu_runtime_ = std::move(other.gpu_runtime_);
+        is_software_adapter_ = other.is_software_adapter_;
 #if MTB_FSR_HAS_WIN32_D3D12
         device_ = std::move(other.device_);
         graphics_queue_ = std::move(other.graphics_queue_);
@@ -127,20 +129,87 @@ Result<void> MtbLsrProProvider::validate_config(const ProviderConfig& cfg) {
     return {};
 }
 
+Result<void> MtbLsrProProvider::set_gpu_runtime(std::unique_ptr<GpuUpscalerRuntime> runtime) {
+    if (initialized_)
+        return fail(LsrErrorCode::InvalidState, "Shut the provider down before changing its GPU runtime.");
+    if (gpu_runtime_) gpu_runtime_->destroy();
+    gpu_runtime_ = std::move(runtime);
+    return {};
+}
+
+ActiveUpscaleBackend MtbLsrProProvider::try_gpu_runtime(const AdapterProfile& profile,
+    const ProviderConfig& config, std::string& version, std::string& why) {
+    version.clear();
+    if (!gpu_runtime_) { why = "No FSR SDK runtime is bound."; return ActiveUpscaleBackend::None; }
+    if (profile.is_software) {
+        why = "Software adapter: the FSR SDK runtime is not used.";
+        return ActiveUpscaleBackend::None;
+    }
+    Result<GpuUpscalerRuntimeInfo> created = Result<GpuUpscalerRuntimeInfo>::make_error({});
+    try {
+        created = gpu_runtime_->create(config);
+    } catch (...) {
+        gpu_runtime_->destroy();
+        why = "FSR SDK runtime threw while creating its context.";
+        return ActiveUpscaleBackend::None;
+    }
+    if (!created) {
+        gpu_runtime_->destroy();
+        why = "FSR SDK runtime refused: " + created.error().message;
+        return ActiveUpscaleBackend::None;
+    }
+    const auto& name = created.value().provider_version_name;
+    const auto backend = classify_fsr_provider_version(name);
+    if (backend == ActiveUpscaleBackend::None) {
+        gpu_runtime_->destroy();
+        why = "FSR SDK runtime reported an unrecognised provider '" + name + "'.";
+        return ActiveUpscaleBackend::None;
+    }
+    if (backend == ActiveUpscaleBackend::FsrEarlierAnalyticalFallback && !config.enable_earlier_fsr_fallback) {
+        gpu_runtime_->destroy();
+        why = "FSR SDK runtime runs " + name + "; earlier FSR is disabled.";
+        return ActiveUpscaleBackend::None;
+    }
+    version = name;
+    return backend;
+}
+
 Result<void> MtbLsrProProvider::initialize_with_profile(
     const AdapterProfile& profile, const ProviderConfig& config) {
     if (auto valid = validate_config(config); !valid) return valid;
     auto compatibility = evaluate_lsr_compatibility(profile,
         config.enable_earlier_fsr_fallback, config.enable_cpu_fallback);
-    if (compatibility.recommended_backend != ActiveUpscaleBackend::CpuUpscaleFallback)
-        return fail(LsrErrorCode::SdkNotAvailable, "Verified FSR SDK dispatch is not implemented.");
-    if (!cpu_fallback_hook_)
-        return fail(LsrErrorCode::InitializationFailed, "No CPU upscaling callback; no backend can produce output.");
-    // Commit only after all validation; previous active state survives failures.
+    const bool cpu_possible = compatibility.recommended_backend == ActiveUpscaleBackend::CpuUpscaleFallback &&
+        static_cast<bool>(cpu_fallback_hook_);
+    if (!gpu_runtime_ || profile.is_software) {
+        if (compatibility.recommended_backend != ActiveUpscaleBackend::CpuUpscaleFallback)
+            return fail(LsrErrorCode::SdkNotAvailable, "Verified FSR SDK dispatch is not implemented.");
+        if (!cpu_fallback_hook_)
+            return fail(LsrErrorCode::InitializationFailed, "No CPU upscaling callback; no backend can produce output.");
+    }
+    // Commit only after all validation; previous active state survives
+    // validation failures. With a GPU runtime the old context is released
+    // first, because the runtime holds one context at a time.
     shutdown();
+    std::string version, why;
+    const auto gpu = try_gpu_runtime(profile, config, version, why);
+    if (gpu == ActiveUpscaleBackend::None && !cpu_possible)
+        return fail(LsrErrorCode::SdkNotAvailable, why + " No CPU upscaling fallback is available.");
     config_ = config;
     compatibility_ = std::move(compatibility);
-    telemetry_.active_backend = ActiveUpscaleBackend::CpuUpscaleFallback;
+    is_software_adapter_ = profile.is_software;
+    if (gpu != ActiveUpscaleBackend::None) {
+        compatibility_.recommended_backend = gpu;
+        compatibility_.sdk_headers_compiled = true;
+        compatibility_.fsr_4_1_2_eligible = gpu == ActiveUpscaleBackend::Fsr4_1_2_Ml;
+        compatibility_.rationale = "FSR SDK runtime reports " + version + ".";
+        telemetry_.active_backend = gpu;
+        telemetry_.sdk_runtime_bound = true;
+        telemetry_.sdk_provider_version = version;
+    } else {
+        if (gpu_runtime_) compatibility_.rationale = why + " " + compatibility_.rationale;
+        telemetry_.active_backend = ActiveUpscaleBackend::CpuUpscaleFallback;
+    }
     telemetry_.active_mode = config.quality_mode;
     telemetry_.current_output_resolution = config.output_resolution;
     telemetry_.current_render_resolution = compute_render_resolution(config.output_resolution, config.quality_mode);
@@ -169,6 +238,31 @@ Result<void> MtbLsrProProvider::resize_output(Resolution2D output, Resolution2D 
     proposed.max_render_resolution = max_render;
     if (auto valid = validate_config(proposed); !valid) return valid;
     if (output == config_.output_resolution && max_render == config_.max_render_resolution) return {};
+    if (gpu_backend_active()) {
+        // The SDK context is sized at creation: release it (after the GPU is
+        // done with it) and create one for the new sizes.
+        gpu_runtime_->destroy();
+        Result<GpuUpscalerRuntimeInfo> created = Result<GpuUpscalerRuntimeInfo>::make_error({});
+        try { created = gpu_runtime_->create(proposed); } catch (...) {}
+        const auto backend = created ? classify_fsr_provider_version(created.value().provider_version_name)
+                                     : ActiveUpscaleBackend::None;
+        if (backend == telemetry_.active_backend) {
+            telemetry_.sdk_provider_version = created.value().provider_version_name;
+        } else {
+            gpu_runtime_->destroy();
+            telemetry_.sdk_runtime_bound = false;
+            telemetry_.sdk_provider_version.clear();
+            if (config_.enable_cpu_fallback && cpu_fallback_hook_ && !compatibility_.supported_modes.empty()) {
+                telemetry_.active_backend = ActiveUpscaleBackend::CpuUpscaleFallback;
+                compatibility_.recommended_backend = ActiveUpscaleBackend::CpuUpscaleFallback;
+                compatibility_.rationale = "FSR SDK context could not be recreated at the new size; CPU fallback in use.";
+            } else {
+                shutdown();
+                return fail(LsrErrorCode::InitializationFailed,
+                            "FSR SDK context could not be recreated at the new size.");
+            }
+        }
+    }
     config_ = proposed;
     telemetry_.current_output_resolution = output;
     telemetry_.current_render_resolution = compute_render_resolution(output, config_.quality_mode);
@@ -199,10 +293,23 @@ Result<void> MtbLsrProProvider::validate_dispatch(const FrameDispatchParams& par
 
 Result<void> MtbLsrProProvider::dispatch(const FrameDispatchParams& params) {
     if (auto valid = validate_dispatch(params); !valid) return valid;
-    if (telemetry_.active_backend != ActiveUpscaleBackend::CpuUpscaleFallback)
+    const bool gpu = gpu_backend_active();
+    if (gpu) {
+        const auto& r = params.resources;
+        if (!r.command_list || !r.unresolved_color || !r.depth_buffer || !r.motion_vectors || !r.output_color)
+            return fail(LsrErrorCode::NullResource,
+                        "FSR dispatch needs a command list, colour, depth, motion vectors and output.");
+        if (!std::isfinite(params.motion_vector_scale.x) || !std::isfinite(params.motion_vector_scale.y) ||
+            !std::isfinite(params.camera_near) || !std::isfinite(params.camera_far) ||
+            !std::isfinite(params.camera_fov_vertical_radians) || !std::isfinite(params.view_space_to_meters) ||
+            params.camera_near <= 0.0f || params.camera_far <= 0.0f || params.camera_near == params.camera_far ||
+            params.camera_fov_vertical_radians <= 0.0f || params.view_space_to_meters <= 0.0f)
+            return fail(LsrErrorCode::InvalidArgument, "Invalid camera or motion vector scale for FSR.");
+    } else if (telemetry_.active_backend != ActiveUpscaleBackend::CpuUpscaleFallback) {
         return fail(LsrErrorCode::SdkNotAvailable, "No verified FSR SDK dispatch.");
-    if (!cpu_fallback_hook_)
+    } else if (!cpu_fallback_hook_) {
         return fail(LsrErrorCode::DispatchFailed, "No CPU upscaling callback.");
+    }
 
     auto forwarded = params;
     forwarded.reset_temporal_history = pending_temporal_reset_ ||
@@ -212,11 +319,12 @@ Result<void> MtbLsrProProvider::dispatch(const FrameDispatchParams& params) {
     pending_temporal_reset_ = forwarded.reset_temporal_history;
     Result<void> result;
     try {
-        result = cpu_fallback_hook_(config_, forwarded);
+        result = gpu ? gpu_runtime_->dispatch(config_, forwarded)
+                     : cpu_fallback_hook_(config_, forwarded);
     } catch (const std::exception& e) {
         return fail(LsrErrorCode::DispatchFailed, e.what());
     } catch (...) {
-        return fail(LsrErrorCode::DispatchFailed, "CPU callback threw.");
+        return fail(LsrErrorCode::DispatchFailed, gpu ? "FSR SDK dispatch threw." : "CPU callback threw.");
     }
     if (!result) return result;
     if (forwarded.reset_temporal_history) ++telemetry_.temporal_resets;
@@ -228,6 +336,8 @@ Result<void> MtbLsrProProvider::dispatch(const FrameDispatchParams& params) {
 }
 
 void MtbLsrProProvider::shutdown() noexcept {
+    if (gpu_runtime_) gpu_runtime_->destroy();
+    is_software_adapter_ = false;
     initialized_ = false;
     pending_temporal_reset_ = false;
     telemetry_ = {};
@@ -242,6 +352,53 @@ void MtbLsrProProvider::shutdown() noexcept {
     graphics_queue_.Reset();
     device_.Reset();
 #endif
+}
+
+FsrProviderVersion parse_fsr_provider_version(std::string_view name) noexcept {
+    FsrProviderVersion v{};
+    auto starts = [&](std::string_view prefix) {
+        if (name.size() < prefix.size()) return false;
+        for (std::size_t i = 0; i < prefix.size(); ++i) {
+            char c = name[i];
+            if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
+            if (c != prefix[i]) return false;
+        }
+        return true;
+    };
+    if (!starts("FSR ")) return v;
+    std::size_t i = 4;
+    std::uint32_t parts[3] = {0, 0, 0};
+    int count = 0;
+    while (count < 3) {
+        if (i >= name.size() || name[i] < '0' || name[i] > '9') return v;
+        std::uint32_t value = 0;
+        int digits = 0;
+        while (i < name.size() && name[i] >= '0' && name[i] <= '9') {
+            if (++digits > 6) return v;
+            value = value * 10u + static_cast<std::uint32_t>(name[i] - '0');
+            ++i;
+        }
+        parts[count++] = value;
+        if (i < name.size() && name[i] == '.' && count < 3) { ++i; continue; }
+        break;
+    }
+    if (count < 2) return v;
+    std::string_view rest = name.substr(i);
+    if (rest == " *") v.driver_provided = true;
+    else if (!rest.empty()) return v;
+    v.valid = true;
+    v.major = parts[0];
+    v.minor = parts[1];
+    v.patch = parts[2];
+    return v;
+}
+
+ActiveUpscaleBackend classify_fsr_provider_version(std::string_view name) noexcept {
+    const auto v = parse_fsr_provider_version(name);
+    if (!v.valid) return ActiveUpscaleBackend::None;
+    if (v.major == 4) return ActiveUpscaleBackend::Fsr4_1_2_Ml;
+    if (v.major == 3 || v.major == 2) return ActiveUpscaleBackend::FsrEarlierAnalyticalFallback;
+    return ActiveUpscaleBackend::None;
 }
 
 std::string_view to_string(QualityMode mode) noexcept {

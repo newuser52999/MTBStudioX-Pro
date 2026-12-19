@@ -12,9 +12,10 @@
 //  * adapter facts come from real queries (DXGI/D3D12 on Windows) and are
 //    never guessed: unknown UMA stays unknown, ray regeneration and radiance
 //    caching stay off until an SDK confirms them;
-//  * the upscaler reported is the provider's active backend. FSR is reported
-//    only when an SDK runtime is bound; today that is never, so the active
-//    path is the CPU fallback.
+//  * the upscaler reported is the provider's active backend: the CPU path
+//    until the preview has a scaled render path. What the FSR SDK runtime
+//    would run is reported separately, only as the runtime itself names it
+//    (probe_fsr_runtime); a Microsoft/software adapter is never probed.
 //
 // Platform neutral (no Win32), so it is tested on Linux as well.
 
@@ -34,6 +35,14 @@ namespace mtb::graphics {
 inline constexpr std::uint32_t kVendorAmd = 0x1002;
 inline constexpr std::uint32_t kVendorNvidia = 0x10DE;
 inline constexpr std::uint32_t kVendorIntel = 0x8086;
+// Microsoft: WARP and the Basic Render/Display Driver. DXGI does not always
+// set DXGI_ADAPTER_FLAG_SOFTWARE on these (CI runners' display adapter), so
+// the vendor id alone marks them as software.
+inline constexpr std::uint32_t kVendorMicrosoft = 0x1414;
+
+[[nodiscard]] inline bool is_software_adapter(std::uint32_t vendor_id, bool dxgi_software_flag) noexcept {
+    return dxgi_software_flag || vendor_id == kVendorMicrosoft;
+}
 
 // What the application measured about the active adapter. Every field is a
 // query result; leave a field at its default when the query was not made.
@@ -69,7 +78,9 @@ struct AdapterFacts {
 
 // The architecture (RDNA generation) is not derived from a device id table:
 // it stays None, so no tier that needs a known family is ever enabled.
-[[nodiscard]] inline HardwareQualityInput quality_input_from(const AdapterFacts& a) noexcept {
+[[nodiscard]] inline HardwareQualityInput quality_input_from(const AdapterFacts& facts) noexcept {
+    AdapterFacts a = facts;
+    a.is_software = is_software_adapter(a.vendor_id, a.is_software);
     HardwareQualityInput in{};
     auto& hw = in.rt_hw;
     hw.vendor = a.is_software ? RtVendor::Unknown : rt_vendor(a.vendor_id);
@@ -99,7 +110,7 @@ struct AdapterFacts {
     p.device_id = a.device_id;
     p.dedicated_vram_bytes = a.dedicated_vram_bytes;
     p.shared_system_ram_bytes = a.shared_system_bytes;
-    p.is_software = a.is_software;
+    p.is_software = is_software_adapter(a.vendor_id, a.is_software);
     p.supports_shader_model_6_6 = a.shader_model_6_6;
     p.supports_fp8_or_int8_ml = false;   // no verified query
     p.is_uma = a.uma;
@@ -116,6 +127,56 @@ struct AdapterFacts {
         return static_cast<std::uint32_t>(std::clamp(scaled, 1.0, static_cast<double>(v)));
     };
     return {dim(output.width), dim(output.height)};
+}
+
+// What the FSR SDK runtime said it would run on this adapter, from creating
+// a context and asking it (ffxQueryGetProviderVersion). Until the preview has
+// a scaled render path with depth and motion vectors, the result is reported
+// but the context is not kept: the active upscaler stays the CPU path.
+struct FsrRuntimeProbe {
+    bool attempted = false;
+    lsr::ActiveUpscaleBackend backend = lsr::ActiveUpscaleBackend::None;
+    std::string provider_version{};   // the runtime's own name, e.g. "FSR 3.1.6"
+    std::string reason{};             // why there is no result
+};
+
+// runtime may be null (built without the SDK, DLL missing): pass the reason.
+[[nodiscard]] inline FsrRuntimeProbe probe_fsr_runtime(lsr::GpuUpscalerRuntime* runtime,
+                                                       const AdapterFacts& adapter,
+                                                       lsr::Resolution2D output,
+                                                       std::string unavailable_reason = {}) {
+    FsrRuntimeProbe probe{};
+    if (!runtime) {
+        probe.reason = unavailable_reason.empty() ? "FSR SDK not bound" : std::move(unavailable_reason);
+        return probe;
+    }
+    if (is_software_adapter(adapter.vendor_id, adapter.is_software)) {
+        probe.reason = "software adapter: FSR runtime not probed";
+        return probe;
+    }
+    if (!output.valid()) { probe.reason = "no output size"; return probe; }
+    probe.attempted = true;
+    lsr::ProviderConfig cfg{};
+    cfg.output_resolution = output;
+    cfg.max_render_resolution = output;
+    cfg.quality_mode = lsr::QualityMode::Native;
+    cfg.hdr_input_linear = false;
+    cfg.sharpness = 0.0f;
+    try {
+        auto created = runtime->create(cfg);
+        if (!created) {
+            probe.reason = created.error().message;
+        } else {
+            probe.provider_version = created.value().provider_version_name;
+            probe.backend = lsr::classify_fsr_provider_version(probe.provider_version);
+            if (probe.backend == lsr::ActiveUpscaleBackend::None)
+                probe.reason = "unrecognised FSR provider '" + probe.provider_version + "'";
+        }
+    } catch (...) {
+        probe.reason = "FSR runtime threw";
+    }
+    runtime->destroy();
+    return probe;
 }
 
 struct FramePlan {
@@ -180,6 +241,7 @@ public:
         plan_ = {};
         updates_ = refused_ = 0;
         upscaler_error_.clear();
+        fsr_probe_ = {};
     }
 
     // Call once per presented frame with that frame's measurements. Applies
@@ -240,6 +302,10 @@ public:
     [[nodiscard]] std::uint64_t refused_updates() const noexcept { return refused_; }
     [[nodiscard]] const std::string& upscaler_error() const noexcept { return upscaler_error_; }
     [[nodiscard]] const AdapterFacts& adapter() const noexcept { return adapter_; }
+    // Records what the FSR SDK runtime reported for this adapter (see
+    // probe_fsr_runtime). Kept until stop() or the next start().
+    void set_fsr_probe(FsrRuntimeProbe probe) { fsr_probe_ = std::move(probe); }
+    [[nodiscard]] const FsrRuntimeProbe& fsr_probe() const noexcept { return fsr_probe_; }
     // FSR is reported only once an SDK runtime is bound (never, today).
     [[nodiscard]] bool fsr_sdk_bound() const noexcept {
         return bridge_ && bridge_->telemetry().sdk_runtime_bound;
@@ -249,7 +315,7 @@ public:
     [[nodiscard]] std::wstring status_text() const {
         if (!started_) return L"Graphics quality: not started";
         std::wstring t = L"Adapter: " + (adapter_.description.empty() ? std::wstring(L"unknown") : adapter_.description);
-        if (adapter_.is_software) t += L" (software)";
+        if (is_software_adapter(adapter_.vendor_id, adapter_.is_software)) t += L" (software)";
         t += L" | Quality: ";
         t += preset_name(plan_.config.preset);
         t += L" | Render " + std::to_wstring(plan_.render.width) + L"x" + std::to_wstring(plan_.render.height) +
@@ -258,7 +324,7 @@ public:
         t += L" | RT: ";
         t += rt_tier_name(plan_.config.raytracing.tier);
         if (plan_.config.raytracing.tier == RtTier::Disabled) {
-            t += adapter_.is_software ? L" (software adapter)"
+            t += is_software_adapter(adapter_.vendor_id, adapter_.is_software) ? L" (software adapter)"
                : !adapter_.dxr_tier_1_0 ? L" (no DXR)"
                : plan_.rt_shed ? L" (shed by governor)"
                : plan_.config.preset == QualityPreset::Low ? L" (Low preset)"
@@ -267,11 +333,27 @@ public:
         }
         t += L" | Upscaler: ";
         if (!plan_.upscaler_ready) t += L"unavailable";
-        else if (plan_.upscaler == lsr::ActiveUpscaleBackend::CpuUpscaleFallback) t += L"LSR CPU path (FSR SDK not bound)";
+        else if (plan_.upscaler == lsr::ActiveUpscaleBackend::CpuUpscaleFallback) t += L"LSR CPU path";
         else t += std::wstring(lsr::to_string(plan_.upscaler).begin(), lsr::to_string(plan_.upscaler).end());
+        t += L" | FSR runtime: ";
+        if (fsr_probe_.backend != lsr::ActiveUpscaleBackend::None) {
+            t += ascii_wide(fsr_probe_.provider_version);
+            t += fsr_probe_.backend == lsr::ActiveUpscaleBackend::Fsr4_1_2_Ml ? L" (ML)" : L" (analytical)";
+            t += L", reported by the SDK; not in use until a scaled render path exists";
+        } else {
+            t += fsr_probe_.reason.empty() ? std::wstring(L"FSR SDK not bound") : ascii_wide(fsr_probe_.reason);
+        }
         t += L" | Governor: ";
         t += pressure_name(plan_.pressure);
         return t;
+    }
+
+    // Runtime names and reasons are ASCII; anything else is shown as '?'.
+    [[nodiscard]] static std::wstring ascii_wide(const std::string& s) {
+        std::wstring w;
+        w.reserve(s.size());
+        for (unsigned char c : s) w.push_back(c >= 0x20 && c < 0x7f ? static_cast<wchar_t>(c) : L'?');
+        return w;
     }
 
     [[nodiscard]] static const wchar_t* preset_name(QualityPreset p) noexcept {
@@ -310,6 +392,7 @@ private:
     std::unique_ptr<lsr::CpuRgba8Bridge> bridge_{};
     FramePlan plan_{};
     std::string upscaler_error_{};
+    FsrRuntimeProbe fsr_probe_{};
     std::uint64_t last_frame_ = 0;
     std::uint64_t updates_ = 0;
     std::uint64_t refused_ = 0;
