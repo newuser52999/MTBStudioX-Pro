@@ -1,8 +1,9 @@
 #include "../Source/Core/image_wic.hpp"
 #include "../Source/Core/windows_video_scene_thumbnail_store.hpp"
 
+#include <fstream>
 #include <iostream>
-#include <filesystem>\n#include <fstream>
+#include <filesystem>
 
 int main()
 {

@@ -8,7 +8,9 @@
 #include <limits>
 #include <filesystem>
 #include <utility>
+#include "path_within.hpp"
 #include "sim_make_asset_catalog.hpp"
+#include "utf8_path.hpp"
 
 namespace mtb::stage {
 
@@ -44,25 +46,6 @@ inline bool valid_config(const StageConfig& config)
     return true;
 }
 
-namespace detail {
-
-// Compare canonical paths rather than only lexical paths. This prevents a
-// project-relative path from escaping through a symlink located inside the
-// project directory.
-inline bool path_is_within(const std::filesystem::path& candidate,
-                           const std::filesystem::path& root)
-{
-    const auto relative = candidate.lexically_relative(root);
-    if (relative.empty() || relative.is_absolute()) {
-        return false;
-    }
-
-    const auto first = relative.begin();
-    return first != relative.end() && *first != std::filesystem::path("..");
-}
-
-} // namespace detail
-
 inline bool valid_config_assets(
     const StageConfig& config,
     const std::filesystem::path& project_root,
@@ -82,12 +65,12 @@ inline bool valid_config_assets(
             }
 
             const auto full = fs::weakly_canonical(fs::path(layer.path));
-            if (!detail::path_is_within(full, root) ||
+            if (!path_is_within(full, root) ||
                 !fs::is_regular_file(full)) {
                 return false;
             }
 
-            const auto relative_text = full.lexically_relative(root).generic_string();
+            const auto relative_text = mtb::path_generic_utf8(full.lexically_relative(root));
             bool found = false;
             for (const auto& asset : catalog.records()) {
                 if (asset.engine == engine &&
@@ -125,6 +108,7 @@ inline bool make_project_relative(
 
     try {
         const auto root = fs::weakly_canonical(project_root);
+        const auto opened_root = project_root.lexically_normal();
         auto next = editor;
         for (auto& layer : next.layers) {
             if (layer.path.empty()) {
@@ -137,14 +121,19 @@ inline bool make_project_relative(
             }
 
             const auto full = fs::weakly_canonical(path);
-            if (!detail::path_is_within(full, root)) {
+            if (!path_is_within(full, root)) {
                 // Preserve external paths as absolute paths. In particular,
                 // do not turn an in-project symlink to an external target into
                 // a portable project-relative reference.
                 continue;
             }
 
-            layer.path = full.lexically_relative(root).generic_wstring();
+            // Name it from the folder the caller opened when possible. That can
+            // be a short name, a mapped drive or a linked folder.
+            const auto opened = path.lexically_normal();
+            layer.path = path_is_within(opened, opened_root)
+                ? opened.lexically_relative(opened_root).generic_wstring()
+                : full.lexically_relative(root).generic_wstring();
         }
 
         if (!valid_config(next)) {
@@ -172,6 +161,7 @@ inline bool resolve_project_paths(
 
     try {
         const auto root = fs::weakly_canonical(project_root);
+        const auto opened_root = project_root.lexically_normal();
         auto next = stored;
         for (auto& layer : next.layers) {
             if (layer.path.empty()) {
@@ -184,11 +174,14 @@ inline bool resolve_project_paths(
                 continue;
             }
 
-            const auto full = fs::weakly_canonical(root / path);
-            if (!detail::path_is_within(full, root)) {
+            // Check where the path really leads, but return it under the folder
+            // the caller opened, so it still matches the project's own path.
+            const auto opened = (opened_root / path).lexically_normal();
+            if (!path_is_within(opened, opened_root) ||
+                !path_is_within(fs::weakly_canonical(opened), root)) {
                 return false;
             }
-            layer.path = full.wstring();
+            layer.path = opened.wstring();
         }
 
         if (!valid_config(next)) {

@@ -11,7 +11,7 @@ inline Capabilities detect_windows(){
    if(FAILED(factory->EnumAdapters1(i,&adapter)))break;
    DXGI_ADAPTER_DESC1 desc{};
    if(SUCCEEDED(adapter->GetDesc1(&desc))&&!(desc.Flags&DXGI_ADAPTER_FLAG_SOFTWARE)){
-    c.gpu=true;
+    if(!(desc.VendorId==0x1414&&desc.DeviceId==0x8c))c.gpu=true;   // Basic Render Driver is not a GPU
     if(SUCCEEDED(D3D12CreateDevice(adapter,D3D_FEATURE_LEVEL_11_0,__uuidof(ID3D12Device),nullptr)))c.dx12=true;
    }
    adapter->Release();

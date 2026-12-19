@@ -23,4 +23,10 @@ int main(){namespace fs=std::filesystem;using namespace mtb::stage;
  source.layers[2].path=(root/"missing.png").wstring();
  if(package_assets(source,root/"failed",result)||fs::exists(root/"failed")||
     result.layers[0].path!=committed_result_path)return 5;
+ // An image name outside the Windows codepage, and its catalog record in UTF-8.
+ const auto japanese=root/L"\u7A7A.png";{std::ofstream out(japanese);out<<"asset";}
+ StageConfig named;named.layers[0].path=japanese.wstring();
+ if(!catalog.add({502,mtb::sim_make::EngineId::Platformer,mtb::sim_make::AssetKind::Background,"Sora","\xE7\xA9\xBA.png","sha256:sora",mtb::sim_make::AssetState::Imported}))return 12;
+ if(!package_assets(named,root,root/"named",catalog,mtb::sim_make::EngineId::Platformer,result)||
+    fs::path(result.layers[0].path).filename()!=fs::path(L"0_\u7A7A.png")||!fs::exists(root/"named"/result.layers[0].path))return 13;
  return 0;}

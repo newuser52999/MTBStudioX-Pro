@@ -1,0 +1,169 @@
+name: Windows Qt editor
+# Builds the optional Qt 6 editor beside the native runtime, runs the editor's
+# end-to-end self-test (wizard -> project -> all ten workspaces -> save ->
+# reopen -> recovery -> export -> clone) from the packaged folder, then builds,
+# installs, re-tests and uninstalls the per-user installer.
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - claude-physics-development
+      - codex/windows-integrated
+    paths:
+      - 'WindowsNext/Source/**'
+      - 'WindowsNext/CMakeLists.txt'
+      - '.github/workflows/windows-qt-editor.yml'
+  pull_request:
+    branches:
+      - codex/windows-integrated
+      - main
+    paths:
+      - 'WindowsNext/Source/**'
+      - 'WindowsNext/CMakeLists.txt'
+      - '.github/workflows/windows-qt-editor.yml'
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CFLAGS: /MP
+  CXXFLAGS: /MP
+  QT_VERSION: '6.9.0'
+jobs:
+  editor:
+    # GitHub's Windows machines (free while the repository is public).
+    runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-latest' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Choose the build version
+        id: version
+        shell: pwsh
+        run: |
+          $v = (Get-Date).ToUniversalTime().ToString('yyyy.M.d') + ".$env:GITHUB_RUN_NUMBER"
+          "version=$v" >> $env:GITHUB_OUTPUT
+          "Build version $v"
+      # Qt 6 for MSVC 2022 x64 (LGPL, dynamically linked). Cached between runs.
+      - name: Install Qt ${{ env.QT_VERSION }}
+        # Pinned to an exact commit (v4.5.0) so a moved tag cannot change what runs.
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4.5.0
+        with:
+          version: ${{ env.QT_VERSION }}
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          cache: true
+      - name: Configure (native runtime + optional Qt editor)
+        run: cmake -S WindowsNext -B build-editor -A x64 -DBUILD_TESTING=OFF -DMTB_BUILD_QT_EDITOR=ON "-DMTB_BUILD_VERSION=${{ steps.version.outputs.version }}" "-DMTB_BUILD_COMMIT=${{ github.sha }}"
+      - name: Build editor and native runtime
+        run: cmake --build build-editor --config Release --parallel --target mtbstudiox_editor mtbstudiox_pro
+      - name: Check Qt is linked dynamically (LGPL)
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $dumpbin = & $vswhere -latest -products * -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
+          $deps = & $dumpbin /nologo /dependents "build-editor/Source/Editor/Release/MTBStudioX Editor.exe" | Where-Object { $_ -match '^\s+\S+\.dll\s*$' } | ForEach-Object { $_.Trim() }
+          "Imports: $($deps -join ', ')"
+          foreach ($qt in 'Qt6Core.dll','Qt6Gui.dll','Qt6Widgets.dll') { if (-not ($deps -contains $qt)) { throw "$qt is not a DLL import" } }
+          $native = & $dumpbin /nologo /dependents "build-editor/Release/MTBStudioX Pro.exe" | Where-Object { $_ -match 'Qt6' }
+          if ($native) { throw 'The native runtime must not depend on Qt.' }
+      - name: Package portable folder
+        id: package
+        shell: pwsh
+        run: |
+          $dist = Join-Path $PWD 'dist'
+          $app = Join-Path $dist 'MTBStudioX Pro Editor'
+          New-Item -ItemType Directory -Force -Path $app | Out-Null
+          Copy-Item -LiteralPath 'build-editor/Source/Editor/Release/MTBStudioX Editor.exe','build-editor/Release/MTBStudioX Pro.exe','build-editor/Release/resize_rgba.cso' -Destination $app
+          # Only the Qt pieces the editor uses: no translations, no software
+          # OpenGL, no D3D compiler; the C++ runtime is copied app-locally below.
+          & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --release --no-translations --no-system-d3d-compiler --no-opengl-sw --no-compiler-runtime --no-quick-import --skip-plugin-types generic,networkinformation,tls,qmltooling (Join-Path $app 'MTBStudioX Editor.exe')
+          if ($LASTEXITCODE -ne 0) { throw 'windeployqt failed' }
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vc = & $vswhere -latest -products * -property installationPath
+          $crt = Get-ChildItem "$vc\VC\Redist\MSVC\*\x64\Microsoft.VC14*.CRT" -Directory | Sort-Object FullName -Descending | Select-Object -First 1
+          foreach ($dll in 'msvcp140.dll','vcruntime140.dll','vcruntime140_1.dll') { Copy-Item -LiteralPath (Join-Path $crt.FullName $dll) -Destination $app }
+          Copy-Item -LiteralPath 'WindowsNext/Source/Editor/THIRD_PARTY_NOTICES.txt' -Destination $app
+          # Licence texts ship with the source (verbatim FSF texts), so packaging never depends on a website.
+          Copy-Item -LiteralPath 'WindowsNext/Source/Editor/licenses/LICENSE.LGPL-3.0.txt','WindowsNext/Source/Editor/licenses/LICENSE.GPL-3.0.txt' -Destination $app
+          $size = (Get-ChildItem -LiteralPath $app -Recurse -File | Measure-Object Length -Sum).Sum
+          "Portable folder: {0:N1} MB, {1} files" -f ($size/1MB), (Get-ChildItem -LiteralPath $app -Recurse -File).Count
+          Get-ChildItem -LiteralPath $app -Recurse -File | ForEach-Object { $_.FullName.Substring($app.Length+1) }
+          "app=$app" >> $env:GITHUB_OUTPUT
+      # Runs the packaged copy (not the build folder) so a missing DLL or
+      # plugin fails here. Path has spaces and non-English characters.
+      - name: Editor self-test (offscreen)
+        shell: pwsh
+        run: pwsh -NoProfile -File WindowsNext/tools/run_editor_self_test.ps1 -Exe (Join-Path '${{ steps.package.outputs.app }}' 'MTBStudioX Editor.exe') -Folder (Join-Path $env:RUNNER_TEMP "editor offscreen $([char]0x00DC)n$([char]0x00EF)code") -Platform offscreen
+      - name: Editor self-test (real Windows desktop, DX12 bridge)
+        shell: pwsh
+        run: pwsh -NoProfile -File WindowsNext/tools/run_editor_self_test.ps1 -Exe (Join-Path '${{ steps.package.outputs.app }}' 'MTBStudioX Editor.exe') -Folder (Join-Path $env:RUNNER_TEMP "editor windows $([char]0x6D4B)$([char]0x8BD5)") -Platform windows
+      # Build Studio's ZIP must open with Windows' own extractor, and the
+      # Release build inside it must contain the native runtime.
+      - name: Check the Build Studio ZIP with Expand-Archive
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem -LiteralPath $env:RUNNER_TEMP -Recurse -Filter '*-win64.zip' | Select-Object -First 1
+          if (-not $zip) { throw 'Build Studio wrote no ZIP' }
+          $out = Join-Path $env:RUNNER_TEMP 'zip-check'
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath $out -Force
+          $manifest = Get-ChildItem -LiteralPath $out -Recurse -Filter 'manifest.json' | Select-Object -First 1
+          $runtime = Get-ChildItem -LiteralPath $out -Recurse -Filter 'MTBStudioX Pro.exe' | Select-Object -First 1
+          if (-not $manifest) { throw 'manifest.json missing from the ZIP' }
+          if (-not $runtime) { throw 'The Release ZIP has no native runtime' }
+          "$($zip.Name): $((Get-ChildItem -LiteralPath $out -Recurse -File).Count) files, runtime $($runtime.Length) bytes, extracted with Expand-Archive"
+      # First-frame time on the real desktop: three launches (cold, then
+      # warm caches) and one with the GDI font database for comparison.
+      - name: Startup time
+        shell: pwsh
+        run: |
+          $exe = Join-Path '${{ steps.package.outputs.app }}' 'MTBStudioX Editor.exe'
+          Remove-Item Env:QT_QPA_PLATFORM -ErrorAction SilentlyContinue
+          $runs = @(@('--startup-check'), @('--startup-check'), @('--startup-check'), @('--startup-check','-platform','windows:nodirectwrite'))
+          foreach ($args in $runs) {
+            $out = Join-Path $env:RUNNER_TEMP 'startup.txt'
+            $p = Start-Process -FilePath $exe -ArgumentList $args -RedirectStandardOutput $out -Wait -PassThru
+            "$($args -join ' '): $((Get-Content -LiteralPath $out -Raw).Trim()) (exit $($p.ExitCode))"
+          }
+      - name: Zip portable package
+        shell: pwsh
+        run: Compress-Archive -Path '${{ steps.package.outputs.app }}' -DestinationPath 'dist/MTBStudioX-Pro-Editor-${{ steps.version.outputs.version }}-x64-portable.zip'
+      - name: Build installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path -LiteralPath $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          if (-not (Test-Path -LiteralPath $iscc)) { throw 'Inno Setup is not available' }
+          & $iscc /Qp "/DAppVersion=${{ steps.version.outputs.version }}" "/DSourceDir=${{ steps.package.outputs.app }}" "/DOutputDir=$PWD\dist" 'WindowsNext/Source/Editor/installer/editor.iss'
+          if ($LASTEXITCODE -ne 0) { throw 'ISCC failed' }
+      - name: Install, self-test the installed copy, uninstall
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist -Filter '*-setup.exe' | Select-Object -First 1
+          $dir = Join-Path $env:RUNNER_TEMP 'Installed Editor'
+          $p = Start-Process -FilePath $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER',"/DIR=`"$dir`"" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "Installer exited with $($p.ExitCode)" }
+          if (-not (Test-Path -LiteralPath (Join-Path $dir 'MTBStudioX Editor.exe'))) { throw 'Editor not installed' }
+          pwsh -NoProfile -File WindowsNext/tools/run_editor_self_test.ps1 -Exe (Join-Path $dir 'MTBStudioX Editor.exe') -Folder (Join-Path $env:RUNNER_TEMP 'editor installed') -Platform offscreen
+          if ($LASTEXITCODE -ne 0) { throw 'Installed editor self-test failed' }
+          $u = Start-Process -FilePath (Join-Path $dir 'unins000.exe') -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
+          for ($i = 0; $i -lt 30 -and (Test-Path -LiteralPath (Join-Path $dir 'MTBStudioX Editor.exe')); $i++) { Start-Sleep -Seconds 1 }
+          if (Test-Path -LiteralPath (Join-Path $dir 'MTBStudioX Editor.exe')) { throw 'Uninstall left the editor behind' }
+          if (Test-Path 'HKCU:\Software\Classes\MTBStudioX.Project') { throw 'Uninstall left the file association behind' }
+          "Install, self-test and uninstall passed (uninstaller exit $($u.ExitCode))."
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MTBStudioX-Pro-Editor-x64
+          path: |
+            dist/*.zip
+            dist/*-setup.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: editor-self-test-report
+          path: |
+            ${{ runner.temp }}/editor*/editor-self-test.txt
+            ${{ runner.temp }}/editor*/screens/*.png
+          if-no-files-found: warn

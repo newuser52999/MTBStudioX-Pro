@@ -35,7 +35,8 @@ public:
  }
  bool stage_frame(Dx12Viewport& viewport,Dx12Device& device,const mtb::stage::Background& background,mtb::parallax::Position camera,double zoom,const mtb::scene2d::Scene& scene,const std::vector<CharacterAnimation>& characters,const std::vector<TextureBinding>& bindings,double width,double height,bool monitor=true,const std::vector<RenderSprite>& overlay={}){
  if(!ready_||!device.active()||!viewport.frame_ready()||!std::isfinite(width)||!std::isfinite(height)||width<=0||height<=0||!unique_character_ids(characters))return false;
- auto commands=background.commands(camera,zoom);
+ // Zoom about the centre of the view so the stage stays in place while zooming.
+ auto commands=background.commands(camera,zoom,{width/2,height/2});
  auto actors=character_render_commands(scene,characters,bindings);
  commands.insert(commands.end(),actors.begin(),actors.end());
  commands.insert(commands.end(),overlay.begin(),overlay.end());

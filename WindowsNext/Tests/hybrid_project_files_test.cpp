@@ -1,4 +1,5 @@
 #include "../Source/AppShell/autosave.hpp"
+#include "../Source/Core/utf8_path.hpp"
 #include "../Source/Core/hybrid_project_files.hpp"
 #include <filesystem>
 #include <fstream>
@@ -436,7 +437,7 @@ int main(){
                                   recovered_session,&recovered_from))return 148;
  if(!load_first_valid_project_file(collect_project_recovery_candidates(lost,3,true),
                                    recovered_session,&recovered_from)||recovered_from!=partial)return 149;
- const auto named=root/std::filesystem::u8path(u8"Music.\u97f3\u697d.mtbx");
+ const auto named=root/mtb::utf8_path("Music.\u97f3\u697d.mtbx");
  auto direct=named;direct+=".AUTOSAVE.MTBX.TMP.INTERRUPTED.15.MTBX";
  if(mtb::app::recovery_owner(direct)!=named)return 150;
  std::filesystem::remove_all(root,ec);

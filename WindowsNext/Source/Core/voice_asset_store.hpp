@@ -1,5 +1,6 @@
 #pragma once
 
+#include "path_within.hpp"
 #include "../AppShell/atomic_file.hpp"
 #include "sim_make_asset_catalog.hpp"
 #include "voice_audio_buffer.hpp"
@@ -20,18 +21,6 @@ namespace mtb::audio {
 // overwritten. The returned catalog record is published only after the file
 // has been completely written and renamed into place.
 class VoiceAssetStore final {
-    static bool path_is_within(const std::filesystem::path& candidate,
-                               const std::filesystem::path& root)
-    {
-        const auto relative = candidate.lexically_relative(root);
-        if (relative.empty() || relative.is_absolute()) {
-            return false;
-        }
-        const auto first = relative.begin();
-        return first != relative.end() &&
-               *first != std::filesystem::path("..");
-    }
-
     static void write_u16(std::ostream& out, std::uint16_t value)
     {
         out.put(static_cast<char>(value & 0xffU));

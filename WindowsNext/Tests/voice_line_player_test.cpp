@@ -1,6 +1,7 @@
 #include "../Source/Core/voice_line_player.hpp"
 #include "../Source/Core/dialogue_playback_controller.hpp"
 #include <array>
+#include <utility>
 using namespace mtb::audio;
 class TestDialogueAudioSource final : public DialogueAudioSource {
 public:
@@ -55,7 +56,7 @@ int main(){
  if(lifetime.expired()||owned_voice.bound())return 14;
  std::array<float,4> owned_output{};
  if(!mixer.mix(owned_output.data(),2,48000,2)||
-    owned_output[0]<0.49f||owned_output[0]>0.51f||
+    owned_output[0]<0.24f||owned_output[0]>0.26f||   // 0.5 sample * 0.5 Voice bus
     mixer.active_voices()!=0)return 15;
  if(!lifetime.expired())return 16;
  DialogueTrack track;
@@ -86,6 +87,38 @@ int main(){
  if(controller.scheduled_count()!=1||dialogue_source.loads!=2||mixer.active_voices()!=1)return 25;
  controller.stop_all();
  if(controller.scheduled_count()!=0||mixer.active_voices()!=0)return 26;
+ // Regression (MSVC C2668): braces must select the view overload;
+ // actual mutable/const shared pointers and nullptr use the owned overload.
+ {
+  VoiceLinePlayer r(&mixer);
+  const auto fighting=mtb::sim_make::EngineId::Fighting;
+  if(r.bind(catalog,fighting,201,{},1.0f)||r.bound())return 27;
+  if(!r.bind(catalog,fighting,201,{pcm.data(),4,48000,2},1.0f)||!r.bound())return 28;
+  const std::shared_ptr<const VoiceAudioBuffer> null_const;
+  std::shared_ptr<VoiceAudioBuffer> null_mutable;
+  if(r.bind(catalog,fighting,201,null_const)||r.bind(catalog,fighting,201,null_mutable)||
+     r.bind(catalog,fighting,201,nullptr,1.0f))return 29;
+  auto buf=std::make_shared<VoiceAudioBuffer>();
+  buf->sample_rate=48000;buf->channels=2;buf->samples={0.5f,0.5f,0.25f,0.25f};
+  std::shared_ptr<const VoiceAudioBuffer> cbuf=buf;
+  r.clear();
+  if(!r.bind(catalog,fighting,201,cbuf)||!r.bound())return 30;
+  r.clear();
+  if(!r.bind(catalog,fighting,201,buf,2.0f)||!r.bound())return 31;
+  r.clear();
+  if(!r.bind(catalog,fighting,201,std::move(buf))||!r.bound()||buf)return 32;
+  auto bad=std::make_shared<VoiceAudioBuffer>();
+  if(r.bind(catalog,fighting,201,bad)||r.bind(catalog,fighting,202,cbuf)||
+     r.bind(catalog,fighting,201,cbuf,5.0f))return 33;
+  if(!r.bound()||r.asset_id()!=201)return 34;
+  // Failed binding must also preserve the old sample, gain and playable owner.
+  cbuf.reset();
+  auto preserved=r.speak();
+  std::array<float,4> preserved_output{};
+  if(!preserved.valid()||!mixer.mix(preserved_output.data(),2,48000,2)||
+     preserved_output[0]<0.24f||preserved_output[0]>0.26f||
+     mixer.active_voices()!=0)return 35;
+ }
  VoiceLinePlayer max_gain(&mixer);
  if(!max_gain.bind(catalog,mtb::sim_make::EngineId::Fighting,201,clip,4.0f)||
     max_gain.speak(2.0f).valid()||!max_gain.speak(1.0f).valid())return 10;

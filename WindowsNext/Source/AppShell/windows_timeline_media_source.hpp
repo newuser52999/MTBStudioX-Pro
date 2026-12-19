@@ -39,7 +39,7 @@ public:
   const auto file=video_path(id);
   if(!file.is_absolute())return false;
   if(!started_){
-   if(FAILED(MFStartup(MF_VERSION)))return false;
+   if(!mtb::media::media_foundation_available()||FAILED(MFStartup(MF_VERSION)))return false;
    started_=true;
   }
   auto stream=std::make_unique<Stream>();

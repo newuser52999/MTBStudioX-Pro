@@ -26,6 +26,7 @@ inline std::vector<PanelSection> window_sections(){
   {PanelId::AssetBrowser,1870,2330},
   {PanelId::Timeline,2330,2750},
   {PanelId::Diagnostics,2750,3220},
+  {PanelId::TextEditor,3220,3460},
  };
 }
 // How far each band moves up once the hidden ones are taken out, and whether it

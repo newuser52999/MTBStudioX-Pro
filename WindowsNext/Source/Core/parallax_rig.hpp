@@ -45,13 +45,16 @@ public:
   for(const auto* layer:ordered)result.push_back(layer->id);
   return result;
  }
- bool project(std::uint64_t id,Position camera,double zoom,Position& result)const{
+ // pivot is the screen point that stays fixed while zooming, such as the
+ // centre of the view. The default {0,0} keeps the original top-left anchor:
+ // screen = pivot + zoom*(offset - camera*depth - pivot).
+ bool project(std::uint64_t id,Position camera,double zoom,Position& result,Position pivot={})const{
   if(!std::isfinite(camera.x)||!std::isfinite(camera.y)||!std::isfinite(zoom)||
-     zoom<=0||zoom>100)return false;
+     zoom<=0||zoom>100||!std::isfinite(pivot.x)||!std::isfinite(pivot.y))return false;
   for(const auto& layer:layers_)if(layer.id==id&&layer.enabled){
    // Depth 0 = stationary background; depth 1 = foreground camera tracking.
-   const Position next={zoom*(layer.offset_x-camera.x*layer.depth),
-           zoom*(layer.offset_y-camera.y*layer.depth)};
+   const Position next={pivot.x+zoom*(layer.offset_x-camera.x*layer.depth-pivot.x),
+           pivot.y+zoom*(layer.offset_y-camera.y*layer.depth-pivot.y)};
    if(!std::isfinite(next.x)||!std::isfinite(next.y))return false;
    result=next;return true;
   }

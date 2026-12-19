@@ -1,5 +1,6 @@
 #pragma once
 #include "engine_services.hpp"
+#include "utf8_path.hpp"
 #include "hybrid_project_session.hpp"
 #include "hybrid_asset_pipeline.hpp"
 #include "hybrid_project_persistence.hpp"
@@ -99,7 +100,7 @@ class HybridEngine {
  }
  static bool safe_relative_asset_path(const std::string& raw,std::filesystem::path& normalized_out) {
   std::filesystem::path relative;
-  try{relative=std::filesystem::u8path(raw);}catch(...){return false;}
+  try{relative=mtb::utf8_path(raw);}catch(...){return false;}
   if(relative.empty()||relative.is_absolute())return false;
   const auto normalized=relative.lexically_normal();
   for(const auto& part:normalized)if(part==".."||part==".")return false;
@@ -315,7 +316,7 @@ public:
   if(!original||original->state!=sim_make::AssetState::Imported)return false;
   std::uint64_t candidate=1;
   for(const auto& item:project_.assets().records())if(item.id>=candidate){if(item.id==std::numeric_limits<std::uint64_t>::max())return false;candidate=item.id+1;}
-  const auto relative=std::filesystem::u8path(original->relative_source);
+  const auto relative=mtb::utf8_path(original->relative_source);
   if(relative.empty()||relative.is_absolute())return false;
   const auto source_rel=relative.lexically_normal();
   for(const auto& part:source_rel)if(part==".."||part==".")return false;
@@ -357,7 +358,7 @@ public:
   // at a deleted asset makes the next save fail its integrity check.
   if(asset_has_dependents(project_,asset_id))return false;
   if(project_asset_root_.empty())return false;
-  const auto relative=std::filesystem::u8path(asset->relative_source);
+  const auto relative=mtb::utf8_path(asset->relative_source);
   if(relative.empty()||relative.is_absolute())return false;
   const auto normalized=relative.lexically_normal();
   for(const auto& part:normalized)if(part==".."||part==".")return false;

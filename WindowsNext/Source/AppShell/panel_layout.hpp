@@ -19,7 +19,7 @@ inline constexpr unsigned panel_count=static_cast<unsigned>(PanelId::Count);
 inline const wchar_t* panel_title(PanelId id){
  switch(id){
   case PanelId::ScenePreview:return L"Scene preview";
-  case PanelId::TextEditor:return L"Text editor";
+  case PanelId::TextEditor:return L"Text and dialogue";
   case PanelId::CodeEditor:return L"Code editor";
   case PanelId::AiPrompt:return L"AI prompt workspace";
   case PanelId::CharacterGenerator:return L"Character generator";

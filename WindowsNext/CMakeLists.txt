@@ -1,14 +1,54 @@
 cmake_minimum_required(VERSION 3.21)
 project(MTBStudioXNext LANGUAGES C CXX)
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)
+# Required: fail the configure step rather than silently use an older standard.
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 if(WIN32)
 add_executable(mtbstudiox_pro WIN32 Source/AppShell/main.cpp)
 target_compile_definitions(mtbstudiox_pro PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
-target_link_libraries(mtbstudiox_pro PRIVATE user32 gdi32 shell32 ole32 uuid dxgi d3d12 psapi windowscodecs comdlg32 d3dcompiler)
+target_link_libraries(mtbstudiox_pro PRIVATE user32 gdi32 shell32 ole32 uuid dxgi d3d12 psapi windowscodecs comdlg32 d3dcompiler dbghelp winmm sapi)
 target_sources(mtbstudiox_pro PRIVATE Source/Core/audio_optional_codec_decoder.cpp)
 set_target_properties(mtbstudiox_pro PROPERTIES OUTPUT_NAME "MTBStudioX Pro")
+# Build version stamped into the executable (Properties > Details). The
+# full-regression workflow sets it; local builds stay 0.0.0.0.
+set(MTB_BUILD_VERSION "0.0.0.0" CACHE STRING "Four-part build version, each part 0-65535")
+set(MTB_BUILD_COMMIT "development" CACHE STRING "Commit the build came from")
+if(NOT MTB_BUILD_VERSION MATCHES "^([0-9]+)\\.([0-9]+)\\.([0-9]+)\\.([0-9]+)$")
+  message(FATAL_ERROR "MTB_BUILD_VERSION must be four numbers like 2026.12.14.97, not '${MTB_BUILD_VERSION}'")
+endif()
+foreach(part 1 2 3 4)
+  set(MTB_VERSION_${part} "${CMAKE_MATCH_${part}}")
+  if(MTB_VERSION_${part} GREATER 65535)
+    message(FATAL_ERROR "MTB_BUILD_VERSION part ${part} is over 65535")
+  endif()
+endforeach()
+if(NOT MTB_BUILD_COMMIT MATCHES "^[0-9A-Za-z._-]+$")
+  message(FATAL_ERROR "MTB_BUILD_COMMIT may only hold letters, digits, dots, dashes and underscores")
+endif()
+configure_file(Source/AppShell/version.rc.in "${CMAKE_CURRENT_BINARY_DIR}/version.rc" @ONLY)
+target_compile_definitions(mtbstudiox_pro PRIVATE "MTB_BUILD_VERSION_TEXT=\"${MTB_BUILD_VERSION}\"" "MTB_BUILD_COMMIT_TEXT=\"${MTB_BUILD_COMMIT}\"")
+target_sources(mtbstudiox_pro PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/version.rc")
+# Application manifest (long-path support), merged by the MSVC linker.
+if(MSVC)
+  target_sources(mtbstudiox_pro PRIVATE Source/AppShell/app.manifest)
+endif()
 if(MSVC)
   target_link_options(mtbstudiox_pro PRIVATE /DEBUG /MAP /STACK:8388608)
+endif()
+# Link the C++ runtime into the application, so the download runs on a PC
+# without the Visual C++ Redistributable (no "MSVCP140.dll is missing").
+# Only the application: tests keep the default DLL runtime.
+option(MTB_STATIC_RUNTIME "Link the MSVC runtime statically into MTBStudioX Pro.exe" ON)
+# Delay-load Media Foundation, so the application starts on Windows N
+# editions without the Media Feature Pack; media_foundation_available()
+# guards every call into it.
+if(MSVC)
+  target_link_options(mtbstudiox_pro PRIVATE /DELAYLOAD:mfplat.dll /DELAYLOAD:mfreadwrite.dll)
+  target_link_libraries(mtbstudiox_pro PRIVATE delayimp)
+endif()
+if(MSVC AND MTB_STATIC_RUNTIME)
+  set_property(TARGET mtbstudiox_pro PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
 endif()
 
@@ -67,11 +107,7 @@ if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_test(NAME engine_services_test COMMAND engine_services_test)
 endif()
 
-option(MTB_ENABLE_DXCORE_NPU "Enable experimental DXCore ML adapter detection with compatible SDK" OFF)
-if(WIN32 AND MTB_ENABLE_DXCORE_NPU)
- target_compile_definitions(mtbstudiox_pro PRIVATE MTB_ENABLE_DXCORE_NPU)
- target_link_libraries(mtbstudiox_pro PRIVATE dxcore)
-endif()
+# NPU detection loads dxcore.dll at run time (Core/system_info.hpp); no option or import library needed.
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(upscale_selection_test Tests/upscale_selection_test.cpp)
@@ -495,7 +531,7 @@ endif()
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  find_package(Threads REQUIRED)
  add_executable(asset_decode_queue_test Tests/asset_decode_queue_test.cpp)
- target_compile_features(asset_decode_queue_test PRIVATE cxx_std_17)
+ target_compile_features(asset_decode_queue_test PRIVATE cxx_std_20)
  target_link_libraries(asset_decode_queue_test PRIVATE Threads::Threads)
  add_test(NAME asset_decode_queue_test COMMAND asset_decode_queue_test)
  set_tests_properties(asset_decode_queue_test PROPERTIES TIMEOUT 15)
@@ -503,85 +539,85 @@ endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(stage_background_test Tests/stage_background_test.cpp)
- target_compile_features(stage_background_test PRIVATE cxx_std_17)
+ target_compile_features(stage_background_test PRIVATE cxx_std_20)
  add_test(NAME stage_background_test COMMAND stage_background_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(stage_objects_test Tests/stage_objects_test.cpp)
- target_compile_features(stage_objects_test PRIVATE cxx_std_17)
+ target_compile_features(stage_objects_test PRIVATE cxx_std_20)
  add_test(NAME stage_objects_test COMMAND stage_objects_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(stage_config_test Tests/stage_config_test.cpp)
- target_compile_features(stage_config_test PRIVATE cxx_std_17)
+ target_compile_features(stage_config_test PRIVATE cxx_std_20)
  add_test(NAME stage_config_test COMMAND stage_config_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(stage_package_test Tests/stage_package_test.cpp)
- target_compile_features(stage_package_test PRIVATE cxx_std_17)
+ target_compile_features(stage_package_test PRIVATE cxx_std_20)
  add_test(NAME stage_package_test COMMAND stage_package_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(stage_zip_test Tests/stage_zip_test.cpp)
- target_compile_features(stage_zip_test PRIVATE cxx_std_17)
+ target_compile_features(stage_zip_test PRIVATE cxx_std_20)
  add_test(NAME stage_zip_test COMMAND stage_zip_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(stage_physics_bridge_test Tests/stage_physics_bridge_test.cpp)
- target_compile_features(stage_physics_bridge_test PRIVATE cxx_std_17)
+ target_compile_features(stage_physics_bridge_test PRIVATE cxx_std_20)
  add_test(NAME stage_physics_bridge_test COMMAND stage_physics_bridge_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(stage_character_health_test Tests/stage_character_health_test.cpp)
- target_compile_features(stage_character_health_test PRIVATE cxx_std_17)
+ target_compile_features(stage_character_health_test PRIVATE cxx_std_20)
  add_test(NAME stage_character_health_test COMMAND stage_character_health_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(stage_checkpoint_test Tests/stage_checkpoint_test.cpp)
- target_compile_features(stage_checkpoint_test PRIVATE cxx_std_17)
+ target_compile_features(stage_checkpoint_test PRIVATE cxx_std_20)
  add_test(NAME stage_checkpoint_test COMMAND stage_checkpoint_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(stage_effects_test Tests/stage_effects_test.cpp)
- target_compile_features(stage_effects_test PRIVATE cxx_std_17)
+ target_compile_features(stage_effects_test PRIVATE cxx_std_20)
  add_test(NAME stage_effects_test COMMAND stage_effects_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(stage_finishers_test Tests/stage_finishers_test.cpp)
- target_compile_features(stage_finishers_test PRIVATE cxx_std_17)
+ target_compile_features(stage_finishers_test PRIVATE cxx_std_20)
  add_test(NAME stage_finishers_test COMMAND stage_finishers_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(stage_transition_test Tests/stage_transition_test.cpp)
- target_compile_features(stage_transition_test PRIVATE cxx_std_17)
+ target_compile_features(stage_transition_test PRIVATE cxx_std_20)
  add_test(NAME stage_transition_test COMMAND stage_transition_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(stage_state_test Tests/stage_state_test.cpp)
- target_compile_features(stage_state_test PRIVATE cxx_std_17)
+ target_compile_features(stage_state_test PRIVATE cxx_std_20)
  add_test(NAME stage_state_test COMMAND stage_state_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(stage_camera_transition_test Tests/stage_camera_transition_test.cpp)
- target_compile_features(stage_camera_transition_test PRIVATE cxx_std_17)
+ target_compile_features(stage_camera_transition_test PRIVATE cxx_std_20)
  add_test(NAME stage_camera_transition_test COMMAND stage_camera_transition_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(stage_finisher_collision_test Tests/stage_finisher_collision_test.cpp)
- target_compile_features(stage_finisher_collision_test PRIVATE cxx_std_17)
+ target_compile_features(stage_finisher_collision_test PRIVATE cxx_std_20)
  add_test(NAME stage_finisher_collision_test COMMAND stage_finisher_collision_test)
 endif()
 
@@ -594,183 +630,165 @@ if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
- add_executable(transport_world_test Tests/transport_world_test.cpp)
- target_compile_features(transport_world_test PRIVATE cxx_std_17)
- add_test(NAME transport_world_test COMMAND transport_world_test)
-endif()
-
-if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(platformer_controller_test Tests/platformer_controller_test.cpp)
- target_compile_features(platformer_controller_test PRIVATE cxx_std_17)
+ target_compile_features(platformer_controller_test PRIVATE cxx_std_20)
  add_test(NAME platformer_controller_test COMMAND platformer_controller_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(survival_runtime_test Tests/survival_runtime_test.cpp)
- target_compile_features(survival_runtime_test PRIVATE cxx_std_17)
+ target_compile_features(survival_runtime_test PRIVATE cxx_std_20)
  add_test(NAME survival_runtime_test COMMAND survival_runtime_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(fighting_stage_runtime_test Tests/fighting_stage_runtime_test.cpp)
- target_compile_features(fighting_stage_runtime_test PRIVATE cxx_std_17)
+ target_compile_features(fighting_stage_runtime_test PRIVATE cxx_std_20)
  add_test(NAME fighting_stage_runtime_test COMMAND fighting_stage_runtime_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(platformer_physics_character_test Tests/platformer_physics_character_test.cpp)
- target_compile_features(platformer_physics_character_test PRIVATE cxx_std_17)
+ target_compile_features(platformer_physics_character_test PRIVATE cxx_std_20)
  add_test(NAME platformer_physics_character_test COMMAND platformer_physics_character_test)
  add_executable(survival_physics_character_test Tests/survival_physics_character_test.cpp)
- target_compile_features(survival_physics_character_test PRIVATE cxx_std_17)
+ target_compile_features(survival_physics_character_test PRIVATE cxx_std_20)
  add_test(NAME survival_physics_character_test COMMAND survival_physics_character_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(fighting_physics_runtime_test Tests/fighting_physics_runtime_test.cpp)
- target_compile_features(fighting_physics_runtime_test PRIVATE cxx_std_17)
+ target_compile_features(fighting_physics_runtime_test PRIVATE cxx_std_20)
  add_test(NAME fighting_physics_runtime_test COMMAND fighting_physics_runtime_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(platformer_abilities_test Tests/platformer_abilities_test.cpp)
- target_compile_features(platformer_abilities_test PRIVATE cxx_std_17)
+ target_compile_features(platformer_abilities_test PRIVATE cxx_std_20)
  add_test(NAME platformer_abilities_test COMMAND platformer_abilities_test)
  add_executable(survival_inventory_test Tests/survival_inventory_test.cpp)
- target_compile_features(survival_inventory_test PRIVATE cxx_std_17)
+ target_compile_features(survival_inventory_test PRIVATE cxx_std_20)
  add_test(NAME survival_inventory_test COMMAND survival_inventory_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(transport_economy_test Tests/transport_economy_test.cpp)
- target_compile_features(transport_economy_test PRIVATE cxx_std_17)
+ target_compile_features(transport_economy_test PRIVATE cxx_std_20)
  add_test(NAME transport_economy_test COMMAND transport_economy_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
- add_executable(transport_transit_test Tests/transport_transit_test.cpp)
- target_compile_features(transport_transit_test PRIVATE cxx_std_17)
- add_test(NAME transport_transit_test COMMAND transport_transit_test)
-endif()
-
-if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(sim_make_engine_registry_test Tests/sim_make_engine_registry_test.cpp)
- target_compile_features(sim_make_engine_registry_test PRIVATE cxx_std_17)
+ target_compile_features(sim_make_engine_registry_test PRIVATE cxx_std_20)
  add_test(NAME sim_make_engine_registry_test COMMAND sim_make_engine_registry_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(sim_make_ai_policy_test Tests/sim_make_ai_policy_test.cpp)
- target_compile_features(sim_make_ai_policy_test PRIVATE cxx_std_17)
+ target_compile_features(sim_make_ai_policy_test PRIVATE cxx_std_20)
  add_test(NAME sim_make_ai_policy_test COMMAND sim_make_ai_policy_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
- add_executable(sim_make_runtime_test Tests/sim_make_runtime_test.cpp)
- target_compile_features(sim_make_runtime_test PRIVATE cxx_std_17)
- add_test(NAME sim_make_runtime_test COMMAND sim_make_runtime_test)
-endif()
-
-if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(hybrid_project_session_test Tests/hybrid_project_session_test.cpp)
- target_compile_features(hybrid_project_session_test PRIVATE cxx_std_17)
+ target_compile_features(hybrid_project_session_test PRIVATE cxx_std_20)
  add_test(NAME hybrid_project_session_test COMMAND hybrid_project_session_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(hybrid_engine_test Tests/hybrid_engine_test.cpp)
- target_compile_features(hybrid_engine_test PRIVATE cxx_std_17)
+ target_compile_features(hybrid_engine_test PRIVATE cxx_std_20)
  add_test(NAME hybrid_engine_test COMMAND hybrid_engine_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(hybrid_asset_pipeline_test Tests/hybrid_asset_pipeline_test.cpp Source/Core/audio_optional_codec_decoder.cpp)
- target_compile_features(hybrid_asset_pipeline_test PRIVATE cxx_std_17)
+ target_compile_features(hybrid_asset_pipeline_test PRIVATE cxx_std_20)
  add_test(NAME hybrid_asset_pipeline_test COMMAND hybrid_asset_pipeline_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(hybrid_project_persistence_test Tests/hybrid_project_persistence_test.cpp)
- target_compile_features(hybrid_project_persistence_test PRIVATE cxx_std_17)
+ target_compile_features(hybrid_project_persistence_test PRIVATE cxx_std_20)
  add_test(NAME hybrid_project_persistence_test COMMAND hybrid_project_persistence_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(hybrid_project_files_test Tests/hybrid_project_files_test.cpp)
- target_compile_features(hybrid_project_files_test PRIVATE cxx_std_17)
+ target_compile_features(hybrid_project_files_test PRIVATE cxx_std_20)
  add_test(NAME hybrid_project_files_test COMMAND hybrid_project_files_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(hybrid_input_router_test Tests/hybrid_input_router_test.cpp)
- target_compile_features(hybrid_input_router_test PRIVATE cxx_std_17)
+ target_compile_features(hybrid_input_router_test PRIVATE cxx_std_20)
  add_test(NAME hybrid_input_router_test COMMAND hybrid_input_router_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(wav_stream_decoder_test Tests/wav_stream_decoder_test.cpp)
- target_compile_features(wav_stream_decoder_test PRIVATE cxx_std_17)
+ target_compile_features(wav_stream_decoder_test PRIVATE cxx_std_20)
  target_link_libraries(wav_stream_decoder_test PRIVATE Threads::Threads)
  add_test(NAME wav_stream_decoder_test COMMAND wav_stream_decoder_test)
  add_executable(audio_codec_registry_test Tests/audio_codec_registry_test.cpp)
- target_compile_features(audio_codec_registry_test PRIVATE cxx_std_17)
+ target_compile_features(audio_codec_registry_test PRIVATE cxx_std_20)
  add_test(NAME audio_codec_registry_test COMMAND audio_codec_registry_test)
  add_executable(audio_asset_importer_test Tests/audio_asset_importer_test.cpp Source/Core/audio_optional_codec_decoder.cpp)
- target_compile_features(audio_asset_importer_test PRIVATE cxx_std_17)
+ target_compile_features(audio_asset_importer_test PRIVATE cxx_std_20)
  add_test(NAME audio_asset_importer_test COMMAND audio_asset_importer_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(audio_stream_buffer_test Tests/audio_stream_buffer_test.cpp)
- target_compile_features(audio_stream_buffer_test PRIVATE cxx_std_17)
+ target_compile_features(audio_stream_buffer_test PRIVATE cxx_std_20)
  add_test(NAME audio_stream_buffer_test COMMAND audio_stream_buffer_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(audio_service_test Tests/audio_service_test.cpp)
- target_compile_features(audio_service_test PRIVATE cxx_std_17)
+ target_compile_features(audio_service_test PRIVATE cxx_std_20)
  add_test(NAME audio_service_test COMMAND audio_service_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(wav_decoder_test Tests/wav_decoder_test.cpp)
- target_compile_features(wav_decoder_test PRIVATE cxx_std_17)
+ target_compile_features(wav_decoder_test PRIVATE cxx_std_20)
  add_test(NAME wav_decoder_test COMMAND wav_decoder_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(audio_mixer_test Tests/audio_mixer_test.cpp)
- target_compile_features(audio_mixer_test PRIVATE cxx_std_17)
+ target_compile_features(audio_mixer_test PRIVATE cxx_std_20)
  add_test(NAME audio_mixer_test COMMAND audio_mixer_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(audio_event_router_test Tests/audio_event_router_test.cpp)
- target_compile_features(audio_event_router_test PRIVATE cxx_std_17)
+ target_compile_features(audio_event_router_test PRIVATE cxx_std_20)
  add_test(NAME audio_event_router_test COMMAND audio_event_router_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(hybrid_audio_integration_test Tests/hybrid_audio_integration_test.cpp Source/Core/audio_optional_codec_decoder.cpp)
- target_compile_features(hybrid_audio_integration_test PRIVATE cxx_std_17)
+ target_compile_features(hybrid_audio_integration_test PRIVATE cxx_std_20)
  add_test(NAME hybrid_audio_integration_test COMMAND hybrid_audio_integration_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(audio_gameplay_events_test Tests/audio_gameplay_events_test.cpp)
- target_compile_features(audio_gameplay_events_test PRIVATE cxx_std_17)
+ target_compile_features(audio_gameplay_events_test PRIVATE cxx_std_20)
  add_test(NAME audio_gameplay_events_test COMMAND audio_gameplay_events_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(gameplay_runtime_audio_test Tests/gameplay_runtime_audio_test.cpp)
- target_compile_features(gameplay_runtime_audio_test PRIVATE cxx_std_17)
+ target_compile_features(gameplay_runtime_audio_test PRIVATE cxx_std_20)
  add_test(NAME gameplay_runtime_audio_test COMMAND gameplay_runtime_audio_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(media_playback_router_test Tests/media_playback_router_test.cpp)
- target_compile_features(media_playback_router_test PRIVATE cxx_std_17)
+ target_compile_features(media_playback_router_test PRIVATE cxx_std_20)
  add_test(NAME media_playback_router_test COMMAND media_playback_router_test)
 endif()
 
@@ -778,46 +796,228 @@ endif()
 # Windows-only process CPU sampling verification.
 if(WIN32 AND BUILD_TESTING)
  add_executable(cpu_monitor_test Tests/cpu_monitor_test.cpp)
- target_compile_features(cpu_monitor_test PRIVATE cxx_std_17)
+ target_compile_features(cpu_monitor_test PRIVATE cxx_std_20)
  add_test(NAME cpu_monitor_test COMMAND cpu_monitor_test)
  add_executable(npu_detection_test Tests/npu_detection_test.cpp)
- target_compile_features(npu_detection_test PRIVATE cxx_std_17)
+ target_compile_features(npu_detection_test PRIVATE cxx_std_20)
+ target_compile_definitions(npu_detection_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+ target_link_libraries(npu_detection_test PRIVATE dxgi d3d12)
+ mtb_keep_asserts(npu_detection_test)
  add_test(NAME npu_detection_test COMMAND npu_detection_test)
+ # Capability-based hardware detection (CPU, RAM, adapters, VRAM, NPU via DXCore at run time).
+ add_executable(system_info_test Tests/system_info_test.cpp)
+ target_compile_features(system_info_test PRIVATE cxx_std_20)
+ target_compile_definitions(system_info_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+ target_link_libraries(system_info_test PRIVATE dxgi d3d12)
+ mtb_keep_asserts(system_info_test)
+ add_test(NAME system_info_test COMMAND system_info_test)
 endif()
 
 # Register the focused checks in both configurations. Full builds already
 # define some targets above with their own sources and link dependencies.
 if(BUILD_TESTING)
- foreach(test_name assert_enabled play_camera_bounds project_asset_removal project_asset_removal stage_edit_history_edge utf8_text_file play_input_map survival_play survival_play_edge stage_play_recovery timeline_edit media_import_job import_outcome av_drift_monitor character_model theme panel_sections panel_layout atomic_file stage_object_editor play_camera timeline_viewport timeline_audio stage_play stage_editor_document stage_physics_basic capabilities stage_objects settings backend_registry engine_services image_budget hybrid_engine stage_background parallax_rig hybrid_asset_pipeline sim_make_asset_catalog fighting_roster_assets sprite_character_set sprite_atlas stage_config stage_package stage_zip hybrid_project_files audio_asset_importer hybrid_audio_integration voice_line_player speech_generation_service fighting_stage_runtime dialogue_track sim_make_asset_browser stage_editor_runtime_bridge sim_make_character_model_import media_playback_router media_timeline_playback audio_mixer audio_waveform media_timeline_audio_sync media_timeline_video_sync media_timeline_subtitle_sync media_timeline_image_sync media_timeline_editing media_timeline_mixer_sink voice_parameters character_skeleton hybrid_project_session hybrid_project_persistence character_skeleton_persistence sprite_playback character_animation_persistence sim_make_ai_policy processing_stats)
+ # One name per line, in alphabetical order, so branches that add tests merge.
+ foreach(test_name
+   assert_enabled
+   atomic_file
+   audio_asset_importer
+   audio_mixer
+   audio_waveform
+   av_drift_monitor
+   backend_registry
+   build_info
+   capabilities
+   character_animation_persistence
+   character_generation
+   character_model
+   character_model_load_edge
+   character_skeleton
+   character_skeleton_persistence
+   character_voice_assignment
+   clone_mode_workspace
+   clone_scene_panel
+   clone_scene_preview
+   clone_scene_find_job
+   clone_scene_model
+   crash_prune
+   crash_report
+   crash_self_test_flag
+   dialogue_edit
+   dialogue_persistence
+   dialogue_playhead_extent
+   dialogue_track
+   dialogue_voice
+   dialogue_voice_binding
+   dialogue_voice_generation_workflow
+   engine_services
+   fighting_command_repress
+   fighting_hit_report
+   fighting_input_buffer_fuzz
+   fighting_knockback
+   fighting_knockback_fuzz
+   fighting_movement
+   fighting_movement_contact
+   fighting_preview_moves
+   fighting_preview_soak
+   fighting_roster_assets
+   fighting_stage_runtime
+   fixed_step_frame_pacing
+   gameplay_frame_timer
+   hybrid_asset_pipeline
+   hybrid_audio_integration
+   hybrid_engine
+   hybrid_project_files
+   hybrid_project_persistence
+   hybrid_project_session
+   image_budget
+   import_outcome
+   main_control_ids
+   media_foundation_runtime
+   media_import_job
+   media_playback_router
+   media_timeline_audio_sync
+   media_timeline_editing
+   media_timeline_image_sync
+   media_timeline_mixer_sink
+   media_timeline_playback
+   media_timeline_subtitle_sync
+   media_timeline_video_sync
+   panel_layout
+   panel_sections
+   parallax_rig
+   path_within
+   physics_character_cancel
+   physics_provider_exception
+   platformer_ability_timing
+   play_camera
+   play_camera_bounds
+   play_camera_fuzz
+   play_exit_gesture
+   play_input_map
+   processing_stats
+   project_asset_removal
+   project_video_asset_resolver
+   project_wav_dialogue_audio_source
+   settings
+   sim_make_ai_policy
+   sim_make_asset_browser
+   sim_make_asset_catalog
+   sim_make_character_model_import
+   sim_make_runtime
+   speech_generation_service
+   sprite_atlas
+   sprite_character_set
+   sprite_face_toward
+   sprite_playback
+   stage_background
+   stage_camera_transition_cancel
+   stage_ceiling_landing
+   stage_collision_resolve_fuzz
+   stage_config
+   stage_edit_history_edge
+   stage_editor_document
+   stage_editor_runtime_bridge
+   stage_generation
+   stage_lift_key_drag
+   stage_object_checked_edit
+   stage_object_editor
+   stage_object_place
+   stage_objects
+   stage_one_way_platform_fuzz
+   stage_lift_ride_fuzz
+   stage_lift_obstacle_fuzz
+   stage_editor_edit_fuzz
+   stage_package
+   stage_physics_basic
+   stage_play
+   stage_play_editor_soak
+   stage_play_hazard
+   stage_play_heal
+   stage_play_lift
+   stage_play_pickup
+   stage_play_recovery
+   stage_play_respawn
+   stage_play_start
+   stage_projectile_order
+   stage_start_point_blocked
+   stage_start_point_place
+   stage_state_fuzz
+   stage_transition_timing
+   stage_view_drag
+   stage_zip
+   stage_zip_reference
+   stage_zoom_anchor
+   studio_layout
+   subtitle_overlay
+   survival_bridge_motion
+   survival_inventory_fuzz
+   survival_play
+   survival_play_edge
+   survival_play_soak
+   survival_stalker_give_up
+   survival_stalker_sight
+   survival_wall_contact
+   survival_won_input
+   theme
+   timeline_audio
+   timeline_edit
+   timeline_viewport
+   timeline_viewport_shared_decoder
+   timeline_viewport_windows_video
+   transport_transit
+   transport_world
+   transport_world_reference
+   utf8_text_file
+   video_frame_sequence_extractor
+   video_scene_asset_binding
+   video_scene_autosave
+   video_scene_change_detector
+   video_scene_list
+   video_scene_persistence
+   video_scene_preview_controller
+   video_scene_timeline_editor
+   video_scene_timeline_layout
+   video_source_asset_resolver
+   voice_asset_store
+   voice_audio_buffer
+   voice_line_player
+   voice_parameters
+   window_self_test
+   windows_speech_provider
+ )
   if(TARGET ${test_name}_test)
    continue()
   endif()
-  if(test_name STREQUAL "audio_asset_importer" OR test_name STREQUAL "hybrid_audio_integration" OR test_name STREQUAL "speech_generation_service" OR test_name STREQUAL "hybrid_asset_pipeline")
+  if(test_name STREQUAL "audio_asset_importer" OR test_name STREQUAL "hybrid_audio_integration" OR test_name STREQUAL "speech_generation_service" OR test_name STREQUAL "hybrid_asset_pipeline" OR test_name STREQUAL "timeline_viewport_windows_video" OR test_name STREQUAL "windows_speech_provider" OR test_name STREQUAL "dialogue_voice" OR test_name STREQUAL "project_wav_dialogue_audio_source" OR test_name STREQUAL "dialogue_voice_generation_workflow" OR test_name STREQUAL "timeline_audio")
    add_executable(${test_name}_test Tests/${test_name}_test.cpp Source/Core/audio_optional_codec_decoder.cpp)
   else()
    add_executable(${test_name}_test Tests/${test_name}_test.cpp)
   endif()
-  target_compile_features(${test_name}_test PRIVATE cxx_std_17)
+  target_compile_features(${test_name}_test PRIVATE cxx_std_20)
+  if(test_name STREQUAL "main_control_ids")
+   # Reads main.cpp itself to find two controls sharing a command id.
+   target_compile_definitions(${test_name}_test PRIVATE "MTB_MAIN_CPP=\"${CMAKE_CURRENT_SOURCE_DIR}/Source/AppShell/main.cpp\"")
+  endif()
+  if(test_name STREQUAL "clone_scene_find_job" OR test_name STREQUAL "clone_scene_preview")
+   find_package(Threads REQUIRED)
+   target_link_libraries(${test_name}_test PRIVATE Threads::Threads)
+  endif()
   add_test(NAME ${test_name}_test COMMAND ${test_name}_test)
   mtb_keep_asserts(${test_name}_test)
  endforeach()
 endif()
 
-# Keep the Windows Release inventory complete when new test files arrive.
-if(WIN32 AND MSVC AND BUILD_TESTING AND MTB_FULL_TEST_SUITE)
- file(GLOB regression_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/*_test.cpp")
- foreach(source IN LISTS regression_sources)
-  get_filename_component(test_target "${source}" NAME_WE)
-  if(NOT TARGET ${test_target} OR NOT TEST ${test_target})
-   message(FATAL_ERROR "Missing Windows regression registration for ${source}")
-  endif()
-  mtb_keep_asserts(${test_target})
- endforeach()
+# Optional Qt 6 editor (owner-approved 2026-12-14, see
+# docs/CLAUDE_QT_GUI_HANDOFF.md). A separate executable over the same Core
+# headers; OFF by default so the native runtime and all tests are unchanged.
+option(MTB_BUILD_QT_EDITOR "Build the optional Qt 6 editor (MTBStudioX Editor.exe)" OFF)
+if(MTB_BUILD_QT_EDITOR)
+ add_subdirectory(Source/Editor)
 endif()
 
-# Blueprint Studio shared Core debugger/profiler regression coverage.
-
-if(NOT TARGET blueprint_profiler_tests)
+# Codex's focused profiler suite (2026-12-15), kept as Codex wrote it (strict
+# warnings as errors); built with any BUILD_TESTING configuration.
+if(BUILD_TESTING AND NOT TARGET blueprint_profiler_tests)
     add_executable(blueprint_profiler_tests
         Tests/blueprint_profiler_tests.cpp
     )
@@ -827,21 +1027,42 @@ if(NOT TARGET blueprint_profiler_tests)
         target_compile_options(blueprint_profiler_tests PRIVATE /W4 /WX /permissive-)
     else()
         target_compile_options(blueprint_profiler_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -pthread)
+        find_package(Threads REQUIRED)
+        target_link_libraries(blueprint_profiler_tests PRIVATE Threads::Threads)
     endif()
+    mtb_keep_asserts(blueprint_profiler_tests)
     add_test(NAME blueprint_profiler_tests COMMAND blueprint_profiler_tests)
 endif()
 
-
-if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
- add_executable(blueprint_debugger_profiler_test Tests/blueprint_debugger_profiler_test.cpp)
- target_compile_features(blueprint_debugger_profiler_test PRIVATE cxx_std_20)
- add_test(NAME blueprint_debugger_profiler_test COMMAND blueprint_debugger_profiler_test)
- set_tests_properties(blueprint_debugger_profiler_test PROPERTIES TIMEOUT 30)
+# Blueprint Studio shared Core regressions (Codex, 2026-12-15): debugger and
+# profiler, execution hooks, versioned graph document, graph serialization;
+# Stage 1 executor (Claude).
+# Portable C++20 headers, so they build with any test configuration and run
+# in the Windows smoke workflow as well as blueprint-cxx20.yml.
+if(BUILD_TESTING)
+ find_package(Threads REQUIRED)
+ foreach(test_name blueprint_debugger_profiler blueprint_execution_hooks
+                   blueprint_graph_document blueprint_graph_serialization blueprint_executor
+                   blueprint_executor_errors blueprint_profiler_heat)
+  add_executable(${test_name}_test Tests/${test_name}_test.cpp)
+  target_compile_features(${test_name}_test PRIVATE cxx_std_20)
+  target_link_libraries(${test_name}_test PRIVATE Threads::Threads)
+  mtb_keep_asserts(${test_name}_test)
+  add_test(NAME ${test_name}_test COMMAND ${test_name}_test)
+  set_tests_properties(${test_name}_test PROPERTIES TIMEOUT 30)
+ endforeach()
 endif()
 
-if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
- add_executable(blueprint_execution_hooks_test Tests/blueprint_execution_hooks_test.cpp)
- target_compile_features(blueprint_execution_hooks_test PRIVATE cxx_std_20)
- add_test(NAME blueprint_execution_hooks_test COMMAND blueprint_execution_hooks_test)
- set_tests_properties(blueprint_execution_hooks_test PROPERTIES TIMEOUT 30)
+# Keep the Windows Release inventory complete when new test files arrive.
+# Runs last, after every block above has registered its tests (the Blueprint
+# suites are registered below the old position of this check).
+if(WIN32 AND MSVC AND BUILD_TESTING AND MTB_FULL_TEST_SUITE)
+ file(GLOB regression_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Tests/*_test.cpp")
+ foreach(source IN LISTS regression_sources)
+  get_filename_component(test_target "${source}" NAME_WE)
+  if(NOT TARGET ${test_target} OR NOT TEST ${test_target})
+   message(FATAL_ERROR "Missing Windows regression registration for ${source}")
+  endif()
+  mtb_keep_asserts(${test_target})
+ endforeach()
 endif()

@@ -1,5 +1,6 @@
 #pragma once
 #include "stage_objects.hpp"
+#include "frame_countdown.hpp"
 #include <functional>
 #include <cmath>
 #include <cstdint>
@@ -28,18 +29,46 @@ class PhysicsBridge {
  std::vector<std::uint64_t> character_body_ids_;
  struct PlatformPassenger {std::uint64_t character_id=0,platform_id=0;};
  std::vector<PlatformPassenger> platform_passengers_;
+ // How far each platform went up in the platform step before this world step,
+ // and where its top is now. Dropped when a world step has no platform step.
+ struct PlatformRise {std::uint64_t id=0;double top=0,rise=0;};
+ std::vector<PlatformRise> platform_rises_;
+ bool platform_rises_fresh_=false;
+ double platform_rise(const InteractiveObject& platform)const{
+ for(const auto& r:platform_rises_)if(r.id==platform.visual.id)return r.top==platform.visual.bounds.y?r.rise:0;
+ return 0;
+ }
+ static bool blocks(const InteractiveStage& stage,const InteractiveObject& o){
+ if(!o.enabled||o.carrier||!o.visual.collidable||o.kind==ObjectKind::Pickup||o.kind==ObjectKind::Hazard||o.kind==ObjectKind::Platform)return false;
+ return o.kind!=ObjectKind::Door||!stage.door_passable(o.visual.id);
+ }
  static constexpr double fixed_step_=1.0/60.0;
+ // A few rounding steps at the size of the numbers compared.
+ static double edge_tolerance(double a,double b){return 4*2.220446049250313e-16*(std::max)({1.0,std::abs(a),std::abs(b)});}
+ // a is clearly before b: not merely equal to it after rounding.
+ static bool before(double a,double b){return a<b-edge_tolerance(a,b);}
+ // Overlap by more than rounding.
+ static bool overlapping(const scene2d::Bounds& a,const scene2d::Bounds& b){
+  return before(a.x,b.x+b.width)&&before(b.x,a.x+a.width)&&before(a.y,b.y+b.height)&&before(b.y,a.y+a.height);
+ }
+ // The largest start whose far edge (start + size) does not pass edge.
+ static double flush_before(double edge,double size){
+  double start=edge-size;
+  while(start+size>edge)start=std::nextafter(start,-HUGE_VAL);
+  return start;
+ }
 public:
  PhysicsProvider provider()const{return provider_;}
  bool select(PhysicsProvider provider,const PhysicsCallbacks& callbacks){
- if(provider==PhysicsProvider::None){if(provider_!=PhysicsProvider::None&&callbacks_.clear)callbacks_.clear();provider_=provider;callbacks_={};stage_body_ids_.clear();character_body_ids_.clear();platform_passengers_.clear();accumulator_=0;return true;}
+ // A provider whose clear throws is still let go: the bridge is empty either way.
+ if(provider==PhysicsProvider::None){if(provider_!=PhysicsProvider::None&&callbacks_.clear)try{callbacks_.clear();}catch(...){}provider_=provider;callbacks_={};stage_body_ids_.clear();character_body_ids_.clear();platform_passengers_.clear();platform_rises_.clear();platform_rises_fresh_=false;accumulator_=0;return true;}
  if(provider_!=PhysicsProvider::None||!callbacks.complete())return false;
  try{if(!callbacks.ready())return false;}catch(...){return false;}
  provider_=provider;callbacks_=callbacks;accumulator_=0;return true;
  }
  bool add_body(const PhysicsBodyState& body){if(provider_==PhysicsProvider::None||!body.object_id||!std::isfinite(body.x)||!std::isfinite(body.y)||!std::isfinite(body.vx)||!std::isfinite(body.vy))return false;try{return callbacks_.add_body(body);}catch(...){return false;}}
  bool set_velocity(std::uint64_t id,double x,double y){if(provider_==PhysicsProvider::None||!id||!std::isfinite(x)||!std::isfinite(y))return false;try{return callbacks_.set_velocity(id,x,y);}catch(...){return false;}}
- bool advance(double dt){if(provider_==PhysicsProvider::None||!std::isfinite(dt)||dt<0||dt>.25)return false;accumulator_+=dt;unsigned steps=0;while(accumulator_>=fixed_step_&&steps<15){try{if(!callbacks_.step(fixed_step_))return false;}catch(...){return false;}accumulator_-=fixed_step_;++steps;}return accumulator_<fixed_step_;}
+ bool advance(double dt){if(provider_==PhysicsProvider::None||!std::isfinite(dt)||dt<0||dt>.25)return false;if(!platform_rises_fresh_)platform_rises_.clear();platform_rises_fresh_=false;accumulator_+=dt;unsigned steps=0;while(mtb::gameplay::reached(accumulator_,fixed_step_)&&steps<15){try{if(!callbacks_.step(fixed_step_))return false;}catch(...){return false;}accumulator_-=fixed_step_;++steps;}return !mtb::gameplay::reached(accumulator_,fixed_step_);}
  bool read(std::uint64_t id,PhysicsBodyState& state)const{if(provider_==PhysicsProvider::None||!id)return false;try{PhysicsBodyState next;if(!callbacks_.read_body(id,next)||next.object_id!=id||!std::isfinite(next.x)||!std::isfinite(next.y)||!std::isfinite(next.vx)||!std::isfinite(next.vy))return false;state=next;return true;}catch(...){return false;}}
  struct CharacterContact {std::uint64_t object_id=0;bool grounded=false,blocked_by_door=false;double hazard_damage=0;std::vector<std::uint64_t> hazards;};
  bool register_character(const PhysicsBodyState& body){
@@ -66,25 +95,52 @@ public:
  if(i==platform_passengers_.end())return false;platform_passengers_.erase(i);return true;
  }
  // Advance kinematic platform paths and carry registered passengers by the
- // exact platform displacement without modifying their velocity.
+ // exact platform displacement without modifying their velocity. A provider
+ // that throws while a passenger is moved fails the step like a refusal, as in
+ // every other call here, so the exception never reaches the play window.
  bool advance_platforms_with_passengers(InteractiveStage& stage,double dt){
- if(!callbacks_.set_position||!std::isfinite(dt)||dt<0||dt>.25)return false;
- struct Delta{std::uint64_t id;double x,y;};std::vector<Delta> deltas;
+ if(provider_==PhysicsProvider::None||!callbacks_.set_position||!std::isfinite(dt)||dt<0||dt>.25)return false;
+ try{return carry_passengers(stage,dt);}catch(...){return false;}
+ }
+private:
+ // All or nothing: when a passenger cannot be moved, the lifts go back to where
+ // they were and passengers already moved are put back, so a failed step leaves
+ // no player standing a frame behind (or inside) the lift they ride.
+ bool carry_passengers(InteractiveStage& stage,double dt){
+ struct Move{std::uint64_t character_id;double x,y,platform_x,platform_y;};std::vector<Move> moves;
  for(const auto& passenger:platform_passengers_){
  const auto* platform=stage.find(passenger.platform_id);if(!platform||!platform->enabled||platform->kind!=ObjectKind::Platform)return false;
- auto i=std::find_if(deltas.begin(),deltas.end(),[&](const auto& d){return d.id==platform->visual.id;});
- if(i==deltas.end())deltas.push_back({platform->visual.id,platform->visual.bounds.x,platform->visual.bounds.y});
- }
- if(!stage.advance_platforms(dt))return false;
- for(const auto& passenger:platform_passengers_){
- const auto* platform=stage.find(passenger.platform_id);auto d=std::find_if(deltas.begin(),deltas.end(),[&](const auto& v){return v.id==passenger.platform_id;});
- if(!platform||d==deltas.end())return false;
  PhysicsBodyState state;if(!read_character(passenger.character_id,state))return false;
- double x=state.x+platform->visual.bounds.x-d->x,y=state.y+platform->visual.bounds.y-d->y;
- if(!std::isfinite(x)||!std::isfinite(y)||!callbacks_.set_position(passenger.character_id,x,y))return false;
+ moves.push_back({passenger.character_id,state.x,state.y,platform->visual.bounds.x,platform->visual.bounds.y});
  }
+ std::vector<PlatformRise> rises;
+ for(const auto& o:stage.objects())if(o.enabled&&o.kind==ObjectKind::Platform&&o.speed>0)rises.push_back({o.visual.id,o.visual.bounds.y,0});
+ if(moves.empty()){
+ if(!stage.advance_platforms(dt))return false;
+ }else{
+ InteractiveStage before=stage;std::size_t moved=0;bool ok=false;
+ try{
+ if(stage.advance_platforms(dt)){
+ ok=true;
+ for(std::size_t i=0;i<moves.size()&&ok;++i){
+ const auto& m=moves[i];const auto* platform=stage.find(platform_passengers_[i].platform_id);
+ const double x=m.x+platform->visual.bounds.x-m.platform_x,y=m.y+platform->visual.bounds.y-m.platform_y;
+ ok=std::isfinite(x)&&std::isfinite(y)&&callbacks_.set_position(m.character_id,x,y);
+ if(ok)++moved;
+ }
+ }
+ }catch(...){ok=false;}
+ if(!ok){
+ stage=std::move(before);
+ for(std::size_t i=0;i<moved;++i)try{callbacks_.set_position(moves[i].character_id,moves[i].x,moves[i].y);}catch(...){}
+ return false;
+ }
+ }
+ for(auto& r:rises)if(const auto* platform=stage.find(r.id)){r.rise=(std::max)(0.0,r.top-platform->visual.bounds.y);r.top=platform->visual.bounds.y;}
+ platform_rises_=std::move(rises);platform_rises_fresh_=true;
  return true;
  }
+public:
  bool set_character_velocity(std::uint64_t id,double vx,double vy){
  if(std::find(character_body_ids_.begin(),character_body_ids_.end(),id)==character_body_ids_.end())return false;return set_velocity(id,vx,vy);
  }
@@ -115,54 +171,73 @@ public:
  const double dx=desired.x-previous.x,dy=desired.y-previous.y;
  // Resolve horizontal movement in the direction of travel first. This avoids
  // choosing the wrong side of a thin wall when the body has crossed it.
+ // Edges are compared with a tolerance of a few rounding steps: a body put
+ // against a block (b.y - height) can end one rounding step inside it, and
+ // judged exactly it would then count as already inside and fall through the
+ // floor on the next step, or catch on the seam between two touching tiles.
  for(const auto& o:stage.objects()){
-  if(!o.enabled||o.carrier||!o.visual.collidable||o.kind==ObjectKind::Pickup||o.kind==ObjectKind::Hazard||o.kind==ObjectKind::Platform)continue;
-  if(o.kind==ObjectKind::Door&&stage.door_passable(o.visual.id))continue;
+  if(!blocks(stage,o))continue;
   const auto& b=o.visual.bounds;
   // Use the previous height: something the body only reaches by moving vertically
   // is a floor or ceiling for the second pass, not a wall.
-  const bool vertical_overlap=previous.y<b.y+b.height&&b.y<previous.y+previous.height;
+  const bool vertical_overlap=before(previous.y,b.y+b.height)&&before(b.y,previous.y+previous.height);
   if(!vertical_overlap)continue;
-  if(dx>0&&previous.x+previous.width<=b.x&&next.bounds.x+next.bounds.width>b.x){
-   next.bounds.x=b.x-next.bounds.width;next.hit_right=true;
-  }else if(dx<0&&previous.x>=b.x+b.width&&next.bounds.x<b.x+b.width){
+  if(dx>0&&!before(b.x,previous.x+previous.width)&&next.bounds.x+next.bounds.width>b.x){
+   next.bounds.x=flush_before(b.x,next.bounds.width);next.hit_right=true;
+  }else if(dx<0&&!before(previous.x,b.x+b.width)&&next.bounds.x<b.x+b.width){
    next.bounds.x=b.x+b.width;next.hit_left=true;
-  }else if(next.bounds.intersects(b)&&!previous.intersects(b)){
+  }else if(overlapping(next.bounds,b)&&!overlapping(previous,b)){
    const double left=next.bounds.x+next.bounds.width-b.x;
    const double right=b.x+b.width-next.bounds.x;
-   if(left<=right){next.bounds.x=b.x-next.bounds.width;next.hit_right=true;}
+   if(left<=right){next.bounds.x=flush_before(b.x,next.bounds.width);next.hit_right=true;}
    else{next.bounds.x=b.x+b.width;next.hit_left=true;}
   }
  }
  // Vertical sweep uses the horizontally corrected bounds, so corners slide
  // along walls and ceilings rather than tunnelling through them.
  for(const auto& o:stage.objects()){
-  if(!o.enabled||o.carrier||!o.visual.collidable||o.kind==ObjectKind::Pickup||o.kind==ObjectKind::Hazard)continue;
+  if(!blocks(stage,o))continue;
   const auto& b=o.visual.bounds;
-  if(o.kind==ObjectKind::Platform){
-   const bool horizontal=next.bounds.x<b.x+b.width&&b.x<next.bounds.x+next.bounds.width;
-   // Only a body moving down (or level) can land. The tolerance scales with the body
-   // so small-unit levels do not snap a body up from well below the surface.
-   const double tolerance=(std::min)(1.0,previous.height*.05);
-   const bool crossed=dy>=0&&previous.y+previous.height<=b.y+tolerance&&next.bounds.y+next.bounds.height>=b.y;
-   if(horizontal&&crossed&&next.bounds.y+next.bounds.height>b.y){
-    next.bounds.y=b.y-next.bounds.height;next.grounded=true;next.support_platform=o.visual.id;
-   }
-   continue;
-  }
-  if(o.kind==ObjectKind::Door&&stage.door_passable(o.visual.id))continue;
-  const bool horizontal=next.bounds.x<b.x+b.width&&b.x<next.bounds.x+next.bounds.width;
+  const bool horizontal=before(next.bounds.x,b.x+b.width)&&before(b.x,next.bounds.x+next.bounds.width);
   if(!horizontal)continue;
-  if(dy>0&&previous.y+previous.height<=b.y&&next.bounds.y+next.bounds.height>b.y){
-   next.bounds.y=b.y-next.bounds.height;next.grounded=true;
-  }else if(dy<0&&previous.y>=b.y+b.height&&next.bounds.y<b.y+b.height){
+  if(dy>0&&!before(b.y,previous.y+previous.height)&&next.bounds.y+next.bounds.height>b.y){
+   next.bounds.y=flush_before(b.y,next.bounds.height);next.grounded=true;
+  }else if(dy<0&&!before(previous.y,b.y+b.height)&&next.bounds.y<b.y+b.height){
    next.bounds.y=b.y+b.height;next.hit_ceiling=true;
-  }else if(next.bounds.intersects(b)&&!previous.intersects(b)){
+  }else if(overlapping(next.bounds,b)&&!overlapping(previous,b)){
    const double up=next.bounds.y+next.bounds.height-b.y;
    const double down=b.y+b.height-next.bounds.y;
-   if(up<=down){next.bounds.y=b.y-next.bounds.height;next.grounded=true;}
+   if(up<=down){next.bounds.y=flush_before(b.y,next.bounds.height);next.grounded=true;}
    else{next.bounds.y=b.y+b.height;next.hit_ceiling=true;}
   }
+ }
+ // One-way platforms last, so a lift cannot undo a ceiling found above.
+ for(const auto& o:stage.objects()){
+  if(!o.enabled||o.carrier||!o.visual.collidable||o.kind!=ObjectKind::Platform)continue;
+  const auto& b=o.visual.bounds;
+  const bool horizontal=next.bounds.x<b.x+b.width&&b.x<next.bounds.x+next.bounds.width;
+  // Only a body moving down (or level) can land, judged against the platform:
+  // one that went up this step also catches a body it has just passed. The
+  // tolerance scales with the body so small-unit levels do not snap a body up
+  // from well below the surface.
+  const double rise=platform_rise(o),tolerance=(std::min)(1.0,previous.height*.05);
+  const bool crossed=dy+rise>=0&&previous.y+previous.height<=b.y+rise+tolerance&&next.bounds.y+next.bounds.height>=b.y;
+  if(!horizontal||!crossed||next.bounds.y+next.bounds.height<=b.y)continue;
+  auto landed=next.bounds;landed.y=b.y-landed.height;
+  // Something solid overhead holds the body, and the platform goes on without
+  // it. A fit that is only tight by rounding still counts as room. Checked
+  // whenever landing lifts the body, not only on a rising lift: the landing
+  // tolerance alone also lifts it, and under a ceiling that pushed a body
+  // resting just inside a stopped lift up into the ceiling.
+  bool held=false;
+  if(landed.y<next.bounds.y)for(const auto& s:stage.objects()){
+   const auto& box=s.visual.bounds;const double underside=box.y+box.height;
+   if(!blocks(stage,s)||landed.x>=box.x+box.width||box.x>=landed.x+landed.width||previous.y<underside||landed.y>=underside)continue;
+   if(landed.y<underside-1e-6){held=true;break;}
+   landed.y=underside;
+  }
+  if(held)continue;
+  next.bounds=landed;next.grounded=true;next.support_platform=o.visual.id;
  }
  for(const auto& o:stage.objects())if(o.enabled&&!o.carrier&&o.kind==ObjectKind::Hazard&&o.visual.collidable&&o.visual.bounds.intersects(next.bounds)){
   const double damage=stage.hazard_damage(o.visual.id,next.bounds,dt);
@@ -200,6 +275,6 @@ public:
  stage.resolve_projectile_impacts();
  return true;
  }
- void reset(){if(provider_!=PhysicsProvider::None&&callbacks_.clear)try{callbacks_.clear();}catch(...){}provider_=PhysicsProvider::None;callbacks_={};stage_body_ids_.clear();character_body_ids_.clear();platform_passengers_.clear();accumulator_=0;}
+ void reset(){if(provider_!=PhysicsProvider::None&&callbacks_.clear)try{callbacks_.clear();}catch(...){}provider_=PhysicsProvider::None;callbacks_={};stage_body_ids_.clear();character_body_ids_.clear();platform_passengers_.clear();platform_rises_.clear();platform_rises_fresh_=false;accumulator_=0;}
 };
 }

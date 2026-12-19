@@ -58,15 +58,25 @@ public:
  }return false;
  }
  bool set_impact_damage(std::uint64_t id,unsigned damage){if(!damage||damage>100000)return false;for(auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Pickup){o.impact_damage=damage;return true;}return false;}
+ // When during this frame's move (previous position to current) projectile p
+ // first overlaps t, as a fraction 0..1 of the move. Touching an edge or a
+ // corner is not overlapping, as in Bounds::intersects, so a pickup sliding
+ // along the top of a crate does not hit it.
+ static bool sweep_entry(const InteractiveObject& p,const InteractiveObject& t,double& when){
+ const double dx=p.visual.bounds.x-p.previous_x,dy=p.visual.bounds.y-p.previous_y;
+ if(!std::isfinite(dx)||!std::isfinite(dy))return false;
+ const double minx=t.visual.bounds.x-p.visual.bounds.width,maxx=t.visual.bounds.x+t.visual.bounds.width;
+ const double miny=t.visual.bounds.y-p.visual.bounds.height,maxy=t.visual.bounds.y+t.visual.bounds.height;
+ double enter=0,leave=1;
+ auto slab=[&](double origin,double delta,double lo,double hi){if(std::abs(delta)<1e-12)return origin>lo&&origin<hi;double a=(lo-origin)/delta,b=(hi-origin)/delta;if(a>b)std::swap(a,b);enter=(std::max)(enter,a);leave=(std::min)(leave,b);return enter<leave;};
+ if(!slab(p.previous_x,dx,minx,maxx)||!slab(p.previous_y,dy,miny,maxy)||leave<=0||enter>=1)return false;
+ when=enter;return true;
+ }
+ bool moved_this_frame(const InteractiveObject& p)const{return p.previous_x!=p.visual.bounds.x||p.previous_y!=p.visual.bounds.y;}
  bool swept_impact(std::uint64_t projectile,std::uint64_t target,unsigned amount,bool& destroyed){
  destroyed=false;auto* p=[&]()->InteractiveObject*{for(auto& o:objects_)if(o.visual.id==projectile)return &o;return nullptr;}();const auto* t=find(target);
- if(!p||!t||!p->enabled||p->carrier||p->kind!=ObjectKind::Pickup||!p->visual.collidable||!t->enabled||!t->visual.collidable||t->kind!=ObjectKind::Destructible||!amount||(p->previous_x==p->visual.bounds.x&&p->previous_y==p->visual.bounds.y))return impact(projectile,target,amount,destroyed);
- const double dx=p->visual.bounds.x-p->previous_x,dy=p->visual.bounds.y-p->previous_y;
- const double minx=t->visual.bounds.x-p->visual.bounds.width,maxx=t->visual.bounds.x+t->visual.bounds.width;
- const double miny=t->visual.bounds.y-p->visual.bounds.height,maxy=t->visual.bounds.y+t->visual.bounds.height;
- double enter=0,leave=1;
- auto slab=[&](double origin,double delta,double lo,double hi){if(std::abs(delta)<1e-12)return origin>=lo&&origin<=hi;double a=(lo-origin)/delta,b=(hi-origin)/delta;if(a>b)std::swap(a,b);enter=(std::max)(enter,a);leave=(std::min)(leave,b);return enter<=leave;};
- if(!slab(p->previous_x,dx,minx,maxx)||!slab(p->previous_y,dy,miny,maxy)||leave<0||enter>1)return false;
+ if(!p||!t||!p->enabled||p->carrier||p->kind!=ObjectKind::Pickup||!p->visual.collidable||!t->enabled||!t->visual.collidable||t->kind!=ObjectKind::Destructible||!amount||!moved_this_frame(*p))return impact(projectile,target,amount,destroyed);
+ double when=0;if(!sweep_entry(*p,*t,when))return false;
  if(!damage(target,amount,destroyed))return false;p->vx=p->vy=0;return true;
  }
  bool impact(std::uint64_t projectile,std::uint64_t target,unsigned amount,bool& destroyed){
@@ -79,17 +89,39 @@ public:
  std::vector<std::uint64_t> projectiles,targets;
  for(const auto& o:objects_)if(o.enabled&&!o.carrier&&o.kind==ObjectKind::Pickup&&(o.vx!=0||o.vy!=0))projectiles.push_back(o.visual.id);
  for(const auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Destructible&&o.visual.collidable)targets.push_back(o.visual.id);
- unsigned hits=0;for(auto projectile:projectiles)for(auto target:targets){bool destroyed=false;const auto* p=find(projectile);if(!p||(p->vx==0&&p->vy==0))break;if(swept_impact(projectile,target,p->impact_damage,destroyed)){++hits;break;}}
+ // Each moving projectile hits the target its path reaches first, not the
+ // first one in the object list: a crate thrown past a near box into a far
+ // one breaks the near box. Equal times keep list order.
+ unsigned hits=0;
+ for(auto projectile:projectiles){
+  const auto* p=find(projectile);if(!p||(p->vx==0&&p->vy==0))continue;
+  std::uint64_t best=0;double best_when=2;
+  for(auto target:targets){
+   const auto* t=find(target);if(!t||!t->enabled||!t->health)continue;
+   double when=2;
+   if(p->visual.collidable&&moved_this_frame(*p)){if(!sweep_entry(*p,*t,when))continue;}
+   else if(p->visual.bounds.intersects(t->visual.bounds))when=0;else continue;
+   if(when<best_when){best_when=when;best=target;}
+  }
+  bool destroyed=false;
+  if(best&&swept_impact(projectile,best,p->impact_damage,destroyed))++hits;
+ }
  return hits;
  }
  bool configure_platform(std::uint64_t id,double sx,double sy,double ex,double ey,double speed,bool returning){
  if(!std::isfinite(sx)||!std::isfinite(sy)||!std::isfinite(ex)||!std::isfinite(ey)||!std::isfinite(speed)||speed<=0||speed>10000)return false;
  for(auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Platform){o.start_x=sx;o.start_y=sy;o.end_x=ex;o.end_y=ey;o.speed=speed;o.progress=0;o.returning=returning;o.visual.bounds.x=sx;o.visual.bounds.y=sy;return true;}return false;
  }
+ // Puts a moving platform back to where `saved`, an earlier copy of it, was.
+ bool reset_platform(const InteractiveObject& saved){
+ if(saved.kind!=ObjectKind::Platform||!std::isfinite(saved.progress)||saved.progress<0||saved.progress>2)return false;
+ for(auto& o:objects_)if(o.visual.id==saved.visual.id&&o.kind==ObjectKind::Platform)return move(saved.visual.id,saved.visual.bounds.x,saved.visual.bounds.y)&&((o.progress=saved.progress),true);
+ return false;
+ }
  bool advance_platforms(double dt){
  if(!std::isfinite(dt)||dt<0||dt>.25)return false;
- for(const auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Platform&&o.speed>0){double length=std::hypot(o.end_x-o.start_x,o.end_y-o.start_y);if(!std::isfinite(length)||length<=0)return false;}
- for(auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Platform&&o.speed>0){double length=std::hypot(o.end_x-o.start_x,o.end_y-o.start_y);double delta=o.speed*dt/length;if(o.returning){o.progress+=delta;if(o.progress>2)o.progress=std::fmod(o.progress,2.0);double t=o.progress<=1?o.progress:2-o.progress;o.visual.bounds.x=o.start_x+(o.end_x-o.start_x)*t;o.visual.bounds.y=o.start_y+(o.end_y-o.start_y)*t;}else{o.progress=(std::min)(1.0,o.progress+delta);o.visual.bounds.x=o.start_x+(o.end_x-o.start_x)*o.progress;o.visual.bounds.y=o.start_y+(o.end_y-o.start_y)*o.progress;}}
+ for(const auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Platform&&o.speed>0){double length=std::hypot(o.end_x-o.start_x,o.end_y-o.start_y);if(!std::isfinite(length))return false;}
+ for(auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Platform&&o.speed>0){double length=std::hypot(o.end_x-o.start_x,o.end_y-o.start_y);if(length<=0)continue;/* nowhere to go: it stays put */double delta=o.speed*dt/length;if(!std::isfinite(delta))continue;/* a path too short to measure at this speed: it stays put too, instead of fmod(inf,2) making it NaN */if(o.returning){o.progress+=delta;if(o.progress>2)o.progress=std::fmod(o.progress,2.0);double t=o.progress<=1?o.progress:2-o.progress;o.visual.bounds.x=o.start_x+(o.end_x-o.start_x)*t;o.visual.bounds.y=o.start_y+(o.end_y-o.start_y)*t;}else{o.progress=(std::min)(1.0,o.progress+delta);o.visual.bounds.x=o.start_x+(o.end_x-o.start_x)*o.progress;o.visual.bounds.y=o.start_y+(o.end_y-o.start_y)*o.progress;}}
  return true;
  }
  bool configure_door(std::uint64_t id,bool locked,std::uint64_t key,double speed=2){
@@ -118,9 +150,26 @@ public:
  }
  bool hazard_active(std::uint64_t id)const{for(const auto& o:objects_)if(o.visual.id==id&&o.enabled&&o.hazard_enabled&&o.kind==ObjectKind::Hazard)return o.active_period==0||o.inactive_period==0||std::fmod(o.phase,o.active_period+o.inactive_period)<o.active_period;return false;}
  double hazard_damage(std::uint64_t id,const scene2d::Bounds& target,double dt)const{if(!std::isfinite(dt)||dt<0||dt>.25)return 0;for(const auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Hazard&&hazard_active(id)&&o.visual.bounds.intersects(target))return o.damage_per_second*dt;return 0;}
+ // Takes a whole stage, as loaded from a project. Accepts only what this
+ // class's own calls could have made: a damaged file with, say, a lift speed
+ // of 1e300, a pickup thrown at 1e308 units/s (its next step is refused), a
+ // locked door without a key (it can never open) or two objects carried by
+ // one actor is refused as a whole. One exception, kept on purpose: a hazard
+ // may deal any finite rate; play mode caps a hit at full health
+ // (stage_play_hazard_test check 13).
  bool replace_all(const std::vector<InteractiveObject>& items){
  if(items.size()>4096)return false;InteractiveStage validated;
- for(const auto& o:items){auto candidate=o;candidate.carrier=0;if(!candidate.health&&!candidate.enabled&&candidate.kind==ObjectKind::Destructible)candidate.health=1;if(!validated.add(candidate)||!std::isfinite(o.previous_x)||!std::isfinite(o.previous_y)||!std::isfinite(o.start_x)||!std::isfinite(o.start_y)||!std::isfinite(o.end_x)||!std::isfinite(o.end_y)||!std::isfinite(o.speed)||o.speed<0||!std::isfinite(o.progress)||o.progress<0||o.progress>2||!std::isfinite(o.door_progress)||o.door_progress<0||o.door_progress>1||!std::isfinite(o.door_speed)||o.door_speed<=0||!std::isfinite(o.damage_per_second)||o.damage_per_second<0||!std::isfinite(o.active_period)||o.active_period<0||!std::isfinite(o.inactive_period)||o.inactive_period<0||!std::isfinite(o.phase)||o.phase<0)return false;}
+ auto within=[](double v,double lo,double hi){return std::isfinite(v)&&v>=lo&&v<=hi;};
+ for(const auto& o:items){auto candidate=o;candidate.carrier=0;if(!candidate.health&&!candidate.enabled&&candidate.kind==ObjectKind::Destructible)candidate.health=1;if(!validated.add(candidate)||!std::isfinite(o.previous_x)||!std::isfinite(o.previous_y)||!std::isfinite(o.start_x)||!std::isfinite(o.start_y)||!std::isfinite(o.end_x)||!std::isfinite(o.end_y)||!std::isfinite(o.speed)||o.speed<0||!std::isfinite(o.progress)||o.progress<0||o.progress>2||!std::isfinite(o.door_progress)||o.door_progress<0||o.door_progress>1||!std::isfinite(o.door_speed)||o.door_speed<=0||!std::isfinite(o.damage_per_second)||o.damage_per_second<0||!std::isfinite(o.active_period)||o.active_period<0||!std::isfinite(o.inactive_period)||o.inactive_period<0||!std::isfinite(o.phase)||o.phase<0)return false;
+  // The limits release/set_motion, set_impact_damage, configure_platform,
+  // configure_door and configure_hazard (except its damage) enforce. A hazard's phase may reach
+  // one whole cycle (advance_hazards keeps it below active+inactive).
+  if(!within(o.vx,-10000,10000)||!within(o.vy,-10000,10000)||!o.impact_damage||o.impact_damage>100000||
+     o.speed>10000||o.door_speed>10||(o.locked&&!o.required_key)||
+     o.active_period>3600||o.inactive_period>3600||
+     (o.active_period==0)!=(o.inactive_period==0)||o.phase>7200)return false;
+  if(o.carrier)for(const auto& other:items)if(&other!=&o&&other.carrier==o.carrier)return false;
+ }
  objects_=items;return true;
  }
  const std::vector<InteractiveObject>& objects()const{return objects_;}
