@@ -2131,7 +2131,7 @@ full suite still need verification after GitHub Actions billing is restored.
     - Cooldowns and the shield counted down by subtracting each frame's dt,
       and the rounding residue (about 1e-15 s) kept them going one more
       frame at some frame rates: the 4 s shield cooldown took 241 frames at
-      60 Hz but 480 at 120 Hz (should be 240/480), Heal 361 at 60 Hz. A timer
+      60 Hz and 481 at 120 Hz (should be 240 and 480); Heal took 361 at 60 Hz. A timer
       under a microsecond now counts as finished.
     - Summons never left: `summons` only went up, so after 16 casts Summon
       was refused for good, though its spec has a 12 s duration.
