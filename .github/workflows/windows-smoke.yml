@@ -43,6 +43,9 @@ jobs:
       - name: Build smoke test executables
         run: cmake --build build-smoke --config Release --parallel 8 --target mtb_all_tests
       - name: Run smoke tests
+        env:
+          # Clone store: refuse writes through an NTFS junction (needs no admin).
+          MTB_TEST_NTFS_JUNCTION: '1'
         run: ctest --test-dir build-smoke -C Release --output-on-failure
       - name: Report failing test return codes
         if: always()

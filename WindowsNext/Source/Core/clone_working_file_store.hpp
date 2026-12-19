@@ -265,9 +265,9 @@ private:
         if (!file.valid()) return StageFileError::WriteFailed;
 
         struct PartialGuard {
-            int dir; const std::string& name; bool armed = true;
-            ~PartialGuard() { if (armed) ::unlinkat(dir, name.c_str(), 0); }
-        } guard{dir.get(), partial_name};
+            detail::OwnedFd& file; int dir; const std::string& name; bool armed = true;
+            ~PartialGuard() { if (armed) { file.reset(); ::unlinkat(dir, name.c_str(), 0); } }
+        } guard{file, dir.get(), partial_name};
 
         std::uint64_t written = 0U;
         bool sink_failed = false;
@@ -361,10 +361,12 @@ private:
         }
         if (!file.valid()) return StageFileError::WriteFailed;
 
+        // Close the handle before deleting: it was opened without
+        // FILE_SHARE_DELETE, so DeleteFileW on an open partial fails.
         struct PartialGuard {
-            const std::filesystem::path& path; bool armed = true;
-            ~PartialGuard() { if (armed) DeleteFileW(path.c_str()); }
-        } guard{partial};
+            detail::OwnedHandle& handle; const std::filesystem::path& path; bool armed = true;
+            ~PartialGuard() { if (armed) { handle.reset(); DeleteFileW(path.c_str()); } }
+        } guard{file, partial};
 
         std::uint64_t written = 0U;
         bool sink_failed = false;
