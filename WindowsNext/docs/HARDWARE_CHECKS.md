@@ -119,6 +119,9 @@ Open **Play test level** (or play a project stage).
   overlap.
 - [ ] Land hits near the middle and near a wall: the fighter who is hit
   slides back briefly, stops at the wall and never passes through the other.
+- [ ] Walk both fighters well away from where the round started, then land
+  hits from each side: the one hit always slides away from the attacker, and
+  the slide looks smooth (no stutter).
 - [ ] Trio with automatic next fighter: knock out the first opponent. It
   slides away on the finishing blow like any other hit, and the status line
   then shows F2 at full health.

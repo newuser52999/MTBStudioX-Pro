@@ -854,6 +854,7 @@ if(BUILD_TESTING)
    fighting_hit_report
    fighting_input_buffer_fuzz
    fighting_knockback
+   fighting_knockback_fuzz
    fighting_movement
    fighting_movement_contact
    fighting_preview_moves

@@ -2020,6 +2020,40 @@ full suite still need verification after GitHub Actions billing is restored.
   - [ ] Windows PC: the new Special move line in `HARDWARE_CHECKS.md`
     section 4 (two pads, both sides, after a cross-up).
 
+### Fighting knockback: slides toward the attacker and judder (Claude, 2026-12-19)
+- [x] Gameplay after 7cf3c28 follow-up: walking plus hit knockback had only
+  hand-picked cases. New `Tests/fighting_knockback_fuzz_test.cpp` (CMake
+  foreach list and windows-smoke list): 4,000 rounds of the preview loop
+  (`move_fighters`, `FightingKnockback::step`, hits) in arenas of whole and
+  fractional widths, fighters of different widths, random and broken pads
+  (disconnected, NaN, infinite, out of range), hits from either side at any
+  speed and while already sliding, starts against a wall or touching, and
+  uneven frame times. Checks every frame: inside the arena, never passing or
+  overlapping, no move larger than walk plus slide, an idle fighter never
+  moves, a slide only slows and stops in time, the hit sends the fighter
+  away from the attacker, y and size unchanged; then rest with no drift.
+  - Found and fixed two faults in `Source/Core/fighting_knockback.hpp`:
+    (1) `hit()` judged the side from the physics body, which only follows
+    the fighter while something slides, so after walking away from the
+    round-start spot a hit could send the fighter toward (into) the
+    attacker. It now keeps where the host last put each fighter (`at_`,
+    updated by `reset` and every `step`). (2) The slide moved through the
+    bridge's fixed 1/60 s world step, so at the preview's 100 Hz it moved on
+    three frames in five and not at all on the others (judder, and a frame's
+    move up to 1.67x speed times frame time). The slide is now set on the
+    body for exactly speed times dt and still resolved against the arena
+    walls through the bridge. `fighting_knockback_test` gains both cases
+    (each fails on the old header); the fuzz test fails on the old header.
+  - Tests run on Linux: both knockback tests with g++ C++17
+    `-fsanitize=address,undefined -UNDEBUG` (fuzz 4.7 s), plus
+    fighting_hit_report, _physics_runtime, _movement, _movement_contact,
+    _preview_soak and _match_runtime; C++20 `-Wall -Wextra -Wpedantic
+    -Werror` syntax check of the new test; Linux CMake Release build and
+    CTest of both knockback targets; `check_test_registration.py` clean.
+    `main.cpp` unchanged (same `hit`/`step` calls).
+  - [ ] Windows PC: the new knockback line in `HARDWARE_CHECKS.md` section 4
+    (walk away from the start, hit from each side, smooth slide).
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave
