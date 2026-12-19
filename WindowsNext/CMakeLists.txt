@@ -886,6 +886,7 @@ if(BUILD_TESTING)
    path_within
    physics_character_cancel
    physics_provider_exception
+   platformer_ability_timing
    play_camera
    play_camera_bounds
    play_camera_fuzz

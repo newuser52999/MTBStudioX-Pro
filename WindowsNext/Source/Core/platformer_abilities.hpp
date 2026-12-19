@@ -13,9 +13,20 @@ struct AbilityState {
  double x=0,y=0,shield_seconds=0;
  std::uint32_t form=0,summons=0;
  std::array<double,static_cast<unsigned>(AbilityKind::Count)> cooldowns{};
+ // Seconds each active summon has left: slots [0, summons), oldest first.
+ // A summon leaves when its time runs out, freeing its slot.
+ std::array<double,16> summon_seconds{};
 };
 struct AbilityEvent { AbilityKind kind=AbilityKind::Projectile; double x=0,y=0,power=0,duration=0; std::uint32_t form=0; };
 class AbilitySystem {
+ // Timers counted down in frame steps leave rounding residue (4 s at 1/60 s a
+ // step leaves about 1e-15 s), which kept a cooldown or shield one extra frame
+ // at some frame rates and not others. Anything under a microsecond is done.
+ static constexpr double finished_below=1e-6;
+ static double count_down(double seconds,double dt) {
+  const double left=seconds-dt;
+  return left<finished_below?0.0:left;
+ }
  std::array<AbilitySpec,static_cast<unsigned>(AbilityKind::Count)> specs_{{
   {12,0.35,0,20},{18,4,3,0},{20,6,0,25},{15,2,0,0},{25,8,0,0},{30,10,12,1}
  }};
@@ -26,6 +37,8 @@ public:
      !std::isfinite(spec.cooldown)||spec.cooldown<0||spec.cooldown>3600||
      !std::isfinite(spec.duration)||spec.duration<0||spec.duration>3600||
      !std::isfinite(spec.power)||spec.power<0)return false;
+  // A summon that never left would hold one of the 16 slots for good.
+  if(kind==AbilityKind::Summon&&spec.duration<=0)return false;
   specs_[i]=spec;return true;
  }
  bool cast(AbilityState& state,AbilityKind kind,double target_x,double target_y,AbilityEvent& event,mtb::audio::GameplayAudioEvents* audio_events=nullptr) const {
@@ -51,7 +64,8 @@ public:
     if(target_x<0||target_x>static_cast<double>(UINT32_MAX)||std::floor(target_x)!=target_x)return false;
     next.form=static_cast<std::uint32_t>(target_x);output.form=next.form;break;
    case AbilityKind::Summon:
-    if(next.summons>=16)return false;
+    if(next.summons>=next.summon_seconds.size())return false;
+    next.summon_seconds[next.summons]=specs_[i].duration;
     ++next.summons;break;
    case AbilityKind::Count:return false;
   }
@@ -60,10 +74,21 @@ public:
   return true;
  }
  bool advance(AbilityState& state,double dt) const {
-  if(!std::isfinite(dt)||dt<0||dt>.25||!std::isfinite(state.shield_seconds)||state.shield_seconds<0)return false;
+  if(!std::isfinite(dt)||dt<0||dt>.25||!std::isfinite(state.shield_seconds)||state.shield_seconds<0||
+     state.summons>state.summon_seconds.size())return false;
   for(const auto cooldown:state.cooldowns)if(!std::isfinite(cooldown)||cooldown<0)return false;
-  for(auto& cooldown:state.cooldowns)cooldown=std::max(0.0,cooldown-dt);
-  state.shield_seconds=std::max(0.0,state.shield_seconds-dt);return true;
+  for(std::uint32_t s=0;s<state.summons;++s)
+   if(!std::isfinite(state.summon_seconds[s])||state.summon_seconds[s]<0)return false;
+  for(auto& cooldown:state.cooldowns)cooldown=count_down(cooldown,dt);
+  state.shield_seconds=count_down(state.shield_seconds,dt);
+  std::uint32_t kept=0;
+  for(std::uint32_t s=0;s<state.summons;++s) {
+   const double left=count_down(state.summon_seconds[s],dt);
+   if(left>0)state.summon_seconds[kept++]=left;
+  }
+  for(std::uint32_t s=kept;s<state.summon_seconds.size();++s)state.summon_seconds[s]=0;
+  state.summons=kept;
+  return true;
  }
 };
 } // namespace mtb::platformer

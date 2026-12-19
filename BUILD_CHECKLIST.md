@@ -2124,6 +2124,40 @@ full suite still need verification after GitHub Actions billing is restored.
     a locked door and a thrown crate; they should come back as left and Play
     should still start.
 
+### Platformer abilities over time: cooldowns and summons (Claude, 2026-12-19)
+- [x] Gameplay robustness in `Source/Core/platformer_abilities.hpp`, which had
+  one hand-written test.
+  - Found and fixed:
+    - Cooldowns and the shield counted down by subtracting each frame's dt,
+      and the rounding residue (about 1e-15 s) kept them going one more
+      frame at some frame rates: the 4 s shield cooldown took 241 frames at
+      60 Hz but 480 at 120 Hz (should be 240/480), Heal 361 at 60 Hz. A timer
+      under a microsecond now counts as finished.
+    - Summons never left: `summons` only went up, so after 16 casts Summon
+      was refused for good, though its spec has a 12 s duration.
+      `AbilityState::summon_seconds` now holds each summon's time left
+      (oldest first); `advance` removes those whose time is up and frees the
+      slot. `configure` refuses a Summon with no lifetime; `advance` refuses
+      a state with over 16 summons or a bad summon time, unchanged.
+  - New `Tests/platformer_ability_timing_test.cpp` (CMake foreach list and
+    windows-smoke list): every ability's cooldown and the shield at 12 frame
+    rates (30 to 240 Hz and uneven steps) end on frame ceil(t/dt); 16
+    summons, a 17th refused, the oldest leave first, a summon made at 60 Hz
+    is gone on frame 720; bad states refused untouched; 200 random runs of
+    2,000 frames with random casts and frame times keep every timer in
+    range, and a refused cast changes nothing. It fails on the old header.
+  - Tests run on Linux: the new test with g++ C++17
+    `-fsanitize=address,undefined -UNDEBUG`, C++20 `-Werror -pedantic`
+    syntax check; platformer_abilities, gameplay_runtime_audio, stage_play
+    and every stage_play_* test, stage_lift_ride_fuzz under ASan/UBSan;
+    `check_test_registration.py` clean.
+  - Play mode uses only Shield and Heal, so on a Windows PC the change shows
+    as the shield and heal cooldowns ending on the same frame at 60 and
+    120 Hz.
+  - [ ] Windows PC: in the platformer, hold shield (K / LB) against a hazard
+    on a 60 Hz and a 120 Hz or higher display; the shield should last 3 s
+    and be ready again 4 s after it was raised on both.
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave

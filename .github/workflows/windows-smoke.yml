@@ -116,6 +116,7 @@ jobs:
           path_within_test
           physics_character_cancel_test
           physics_provider_exception_test
+          platformer_ability_timing_test
           play_camera_bounds_test
           play_camera_fuzz_test
           play_camera_test
