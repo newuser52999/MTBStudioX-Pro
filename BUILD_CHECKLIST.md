@@ -2214,11 +2214,35 @@ full suite still need verification after GitHub Actions billing is restored.
     checkpoint, camera transition and fighting stage runtime) pass under the
     same flags; C++20 `-Wpedantic -Werror` syntax check;
     `check_test_registration.py` clean.
-  - Not changed: the Survival Horror stalker's 6 s give-up uses `>` on a
-    summed time and can also land a frame either side; it needs a level
-    set-up to test, so it is left for a later pass.
+  - Not changed here: the Survival Horror stalker's 6 s give-up; done in the
+    next item.
   - Windows PC: nothing to see by eye beyond one frame; stage transitions are
     not yet wired into a play window. Windows CI runs the new test.
+
+### Survival Horror stalker gives up on its frame (Claude, 2026-12-19)
+- [x] The stalker summed each step's dt and gave up once that was `>` 6 s.
+  The level steps at a fixed 60 Hz, and 360 steps of 1/60 add up to
+  5.999999999999984, so it searched a 361st step (6.017 s) every time.
+  - Fixed in `Source/Core/survival_play.hpp` with
+    `mtb::gameplay::reached` from `frame_countdown.hpp`: it gives up on
+    exactly the 360th step out of sight.
+  - New `Tests/survival_stalker_give_up_test.cpp` (CMake foreach list and
+    windows-smoke list): gives up on step 360 and not 359; walks to where it
+    last saw the player and stays there for 600 more steps; seeing the player
+    again 200 steps in starts the 6 s over; through `update()` at 30, 60 and
+    120 Hz it gives up on call 180, 360 and 720; at 59.94, 75, 144 Hz and an
+    uneven frame time it searches 6 s to the microsecond; NaN and negative
+    frame times are refused and leave the search as it was. Fails on the old
+    header (check 3).
+  - Tests run on Linux: the new test with g++ C++17
+    `-fsanitize=address,undefined -UNDEBUG`; the other tests that include
+    `survival_play.hpp` or `play_input_map.hpp` (survival_play, _edge,
+    _soak, survival_stalker_sight, survival_won_input,
+    survival_bridge_motion, play_input_map, play_exit_gesture) pass under
+    the same flags; C++20 `-Wpedantic -Werror` syntax check;
+    `check_test_registration.py` clean.
+  - Windows PC: nothing new to see; the stalker stops searching 1/60 s
+    sooner. Windows CI runs the new test.
 
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 

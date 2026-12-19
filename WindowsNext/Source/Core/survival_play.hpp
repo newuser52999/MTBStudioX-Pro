@@ -85,7 +85,12 @@ private:
   if(sees_player(blockers)){
    stalker_.chasing=true;stalker_.lost_time=0;
    stalker_.seen_x=runtime_.player().x;stalker_.seen_y=runtime_.player().y;
-  }else if(stalker_.chasing&&(stalker_.lost_time+=dt)>give_up)stalker_.chasing=false;
+  }else if(stalker_.chasing){
+   // Searches for give_up seconds of steps, then stops: 360 steps at 60 Hz.
+   // A plain sum of 360 steps is a hair under 6, so `>` searched a 361st.
+   stalker_.lost_time+=dt;
+   if(mtb::gameplay::reached(stalker_.lost_time,give_up))stalker_.chasing=false;
+  }
   if(!stalker_.chasing)return;
   const double to_x=stalker_.seen_x-stalker_.x,to_y=stalker_.seen_y-stalker_.y,gap=std::hypot(to_x,to_y);
   if(gap<0.01)return;
