@@ -1,5 +1,6 @@
 #pragma once
 #include "stage_objects.hpp"
+#include "stage_physics_provider.hpp"
 #include <functional>
 #include <cmath>
 #include <cstdint>
@@ -7,7 +8,6 @@
 #include <vector>
 #include <utility>
 namespace mtb::stage {
-enum class PhysicsProvider {None,MTBX,PhysX,External};
 struct PhysicsBodyState {std::uint64_t object_id=0;double x=0,y=0,vx=0,vy=0;};
 struct PhysicsCallbacks {
  std::function<bool()> ready;

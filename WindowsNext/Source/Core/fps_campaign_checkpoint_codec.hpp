@@ -1,4 +1,5 @@
 #pragma once
+#include "mtb_fnv1a.hpp"
 #include "fps_campaign_progress.hpp"
 
 namespace mtb::fps {
@@ -40,11 +41,7 @@ inline void write(EncodedCampaignCheckpoint& out,std::uint64_t value,
 // host/storage layer must separately authenticate data where necessary.
 [[nodiscard]] inline std::uint64_t checksum(const EncodedCampaignCheckpoint& in,
                                              std::size_t count) noexcept {
-    std::uint64_t hash=14695981039346656037ULL;
-    for(std::size_t i=0;i<count;++i){
-        hash^=in.bytes[i];hash*=1099511628211ULL;
-    }
-    return hash;
+    return hash::fnv1a64(std::span<const std::uint8_t>(in.bytes.data(),count));
 }
 } // namespace campaign_codec_detail
 

@@ -1,4 +1,5 @@
 #pragma once
+#include "mtb_fnv1a.hpp"
 #include "engine_services.hpp"
 #include "utf8_path.hpp"
 #include "hybrid_project_session.hpp"
@@ -110,20 +111,15 @@ class HybridEngine {
  static bool compute_fnv1a64_file(const std::filesystem::path& path,std::string& hash_out) {
   std::ifstream in(path,std::ios::binary);
   if(!in||!in.is_open())return false;
-  std::uint64_t hash=14695981039346656037ull;
-  char chunk[65536];
+  mtb::hash::Fnv1a64 hash;
+  std::vector<char> chunk(65536); // on the heap: this runs on worker threads
   while(in){
-   in.read(chunk,sizeof(chunk));
+   in.read(chunk.data(),static_cast<std::streamsize>(chunk.size()));
    const auto count=in.gcount();
-   for(std::streamsize i=0;i<count;++i){
-    hash^=static_cast<unsigned char>(chunk[i]);
-    hash*=1099511628211ull;
-   }
+   if(count>0)hash.add(std::span<const char>(chunk.data(),static_cast<std::size_t>(count)));
   }
   if(!in.eof())return false;
-  char formatted[32]{};
-  std::snprintf(formatted,sizeof(formatted),"fnv1a64:%016llx",static_cast<unsigned long long>(hash));
-  hash_out=formatted;
+  hash_out=mtb::hash::fnv1a64_text(hash.value());
   return true;
  }
  static AssetIntegrityStatus validate_imported_asset_at(

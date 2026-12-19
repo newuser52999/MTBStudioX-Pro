@@ -2162,3 +2162,26 @@ Implementation and API contract: [BLUEPRINT_DEBUGGER_PROFILER_HANDOFF.md](Window
     `path_within_test` with ASan/UBSan.
   - [ ] Windows PC: resize both play windows; the picture keeps its shape with
     black bars, and Esc closes the window.
+
+## Source Quality System and engine audit (Claude's verified version, 2026-12-18)
+
+Branch `claude-quality/source-quality-system-20261218`, stacked on PR #92. Full
+record: `WindowsNext/docs/SOURCE_QUALITY_20261218.md`.
+
+- [x] PR #92 reconciled with `claude-physics-development` 76eec65 (`9aab20c`);
+  all five workflows green, full regression run 50178224276.
+- [x] Source Quality System 1.0.0-claude-verified in `WindowsNext/tools/source_quality/`:
+  nine sections on one shared foundation, umbrella header, CLI, one CTest per
+  section plus an audit of the real tree. Read only; never deletes.
+- [x] Runtime isolation: configure guard (negative-tested) and a binary scan of
+  the built app (no tool code in `MTBStudioX Pro.exe`).
+- [x] Repairs from the audit: one FNV-1a (12 copies), one CRC-32 (2 copies;
+  stage packing 3.0× faster, byte-identical), heap read buffers in worker
+  code, `(std::min)`/`(std::max)` after `<windows.h>`.
+- [x] Benchmarks: `benchmarks/run_benchmarks.sh` rebuilds the Git baselines and
+  runs all three (results match; up to 13.75x).
+- [x] Voice pipeline moved to `mtb::audio::voice_pipeline`; the app's speech API
+  and the pipeline now compile together (`voice_speech_api_coexistence_test`).
+- [x] FFmpeg provider no longer leaves converted videos in %TEMP%; launch code
+  shared; `clone_ffmpeg_process_test` runs it against a stand-in FFmpeg.
+- [ ] Owner decision on four unreferenced headers (kept, not deleted).

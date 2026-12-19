@@ -1,5 +1,5 @@
 #pragma once
-#include "stage_physics_bridge.hpp"
+#include "stage_physics_provider.hpp"
 #include <array>
 #include <cstdint>
 #include <string>

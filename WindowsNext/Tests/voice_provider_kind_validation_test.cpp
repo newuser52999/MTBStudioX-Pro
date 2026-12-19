@@ -6,6 +6,7 @@
 
 namespace {
 using namespace mtb::audio;
+using namespace mtb::audio::voice_pipeline;
 
 struct MockProvider {
     SpeechProviderKind kind = SpeechProviderKind::LocalCPU;
@@ -32,6 +33,7 @@ struct MockProvider {
 
 int main() {
     using namespace mtb::audio;
+using namespace mtb::audio::voice_pipeline;
     MockProvider provider;
     VoiceSpeechService<MockProvider> service(provider);
     SpeechRequest request;

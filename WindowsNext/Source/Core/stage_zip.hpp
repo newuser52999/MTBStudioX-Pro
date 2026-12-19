@@ -1,5 +1,6 @@
 #pragma once
 
+#include "mtb_crc32.hpp"
 #include "utf8_path.hpp"
 
 #include <cstddef>
@@ -7,6 +8,7 @@
 #include <filesystem>
 #include <fstream>
 #include <ostream>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -70,26 +72,20 @@ inline bool write_stage_zip(const std::filesystem::path& directory,
                 return false;
             }
 
-            std::uint32_t crc = 0xffffffffU;
-            char buffer[65536];
+            // Shared table-driven CRC-32 (mtb_crc32.hpp); the read buffer lives
+            // on the heap so packing on a worker thread needs no 64 KiB of stack.
+            std::uint32_t crc = 0;
+            std::vector<char> buffer(65536);
             std::uint64_t bytes_read = 0;
-            while (input.read(buffer, sizeof(buffer)) || input.gcount() != 0) {
+            while (input.read(buffer.data(), static_cast<std::streamsize>(buffer.size())) || input.gcount() != 0) {
                 const auto count = input.gcount();
                 bytes_read += static_cast<std::uint64_t>(count);
-                for (std::streamsize i = 0; i < count; ++i) {
-                    crc ^= static_cast<unsigned char>(buffer[i]);
-                    for (unsigned bit = 0; bit < 8U; ++bit) {
-                        crc = (crc >> 1U) ^
-                              (0xedb88320U & (0U - (crc & 1U)));
-                    }
-                }
+                crc = mtb::hash::crc32_update(crc, std::span<const char>(buffer.data(), static_cast<std::size_t>(count)));
             }
 
             if (input.bad() || bytes_read != file_size) {
                 return false;
             }
-
-            crc ^= 0xffffffffU;
             input.clear();
             input.seekg(0);
             if (!input) {
@@ -116,13 +112,13 @@ inline bool write_stage_zip(const std::filesystem::path& directory,
             write_bytes(name.data(), name.size());
 
             bytes_read = 0;
-            while (input.read(buffer, sizeof(buffer)) || input.gcount() != 0) {
+            while (input.read(buffer.data(), static_cast<std::streamsize>(buffer.size())) || input.gcount() != 0) {
                 const auto count = input.gcount();
                 bytes_read += static_cast<std::uint64_t>(count);
                 if (bytes_read > file_size) {
                     return false;
                 }
-                write_bytes(buffer, static_cast<std::size_t>(count));
+                write_bytes(buffer.data(), static_cast<std::size_t>(count));
             }
             if (input.bad() || bytes_read != file_size || !out) {
                 return false;

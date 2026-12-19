@@ -1,4 +1,5 @@
 #pragma once
+#include "mtb_fnv1a.hpp"
 #include "path_within.hpp"
 #include "clone_folder_layout.hpp"
 #include "hybrid_project_session.hpp"
@@ -9,6 +10,7 @@
 #include <fstream>
 #include <string>
 #include <system_error>
+#include <vector>
 namespace mtb::clone {
 // Registers an already-staged Clone Mode media file with the active project.
 // It never copies, renames, overwrites, or follows symlink/reparse components.
@@ -22,16 +24,15 @@ class CloneMediaAssetImporter final {
  }
  static bool hash_file(const std::filesystem::path& path,std::string& hash,std::uint64_t max_bytes){
   std::ifstream in(path,std::ios::binary);if(!in)return false;
-  std::uint64_t value=14695981039346656037ull,total=0;
-  std::array<char,65536> buffer{};
+  hash::Fnv1a64 value;std::uint64_t total=0;
+  std::vector<char> buffer(65536);   // heap: importers run on worker threads
   while(in){in.read(buffer.data(),static_cast<std::streamsize>(buffer.size()));const auto n=in.gcount();
    if(n<0||static_cast<std::uint64_t>(n)>max_bytes-total)return false;
    total+=static_cast<std::uint64_t>(n);
-   for(std::streamsize i=0;i<n;++i){value^=static_cast<unsigned char>(buffer[static_cast<std::size_t>(i)]);value*=1099511628211ull;}
+   value.add(std::span<const char>(buffer.data(),static_cast<std::size_t>(n)));
   }
   if(!in.eof()||total==0)return false;
-  char text[32]{};std::snprintf(text,sizeof(text),"fnv1a64:%016llx",static_cast<unsigned long long>(value));
-  hash=text;return true;
+  hash=hash::fnv1a64_text(value.value());return true;
  }
 public:
  static bool register_media(sim_make::HybridProjectSession& session,const CloneFolderLayout& layout,

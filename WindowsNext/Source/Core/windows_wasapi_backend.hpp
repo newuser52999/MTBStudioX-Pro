@@ -140,7 +140,7 @@ public:
   else{
    auto* out=reinterpret_cast<std::int16_t*>(destination);
    for(std::size_t i=0;i<count;++i){
-    const float v=std::max(-1.0f,std::min(1.0f,samples[i]));
+    const float v=(std::max)(-1.0f,(std::min)(1.0f,samples[i]));   // parenthesised: safe without NOMINMAX
     out[i]=(std::int16_t)(v<0?v*32768.0f:v*32767.0f);
    }
   }
