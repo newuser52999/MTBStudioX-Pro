@@ -185,6 +185,11 @@ public:
                     continue;
                 }
 
+                if (!request.water.empty() &&
+                    request.water[index].type == WaterType::Ice) {
+                    continue;
+                }
+
                 const double water_depth =
                     request.water.empty()
                         ? 0.0

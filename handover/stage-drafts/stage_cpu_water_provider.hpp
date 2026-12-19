@@ -95,10 +95,14 @@ public:
     {
     }
 
-    void configure(
+    bool configure(
         CpuWaterSettings settings) noexcept
     {
+        if (!settings.valid()) {
+            return false;
+        }
         settings_ = settings;
+        return true;
     }
 
     [[nodiscard]] const CpuWaterSettings&

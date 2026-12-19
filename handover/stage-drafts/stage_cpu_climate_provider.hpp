@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <numbers>
 #include <span>
 #include <stop_token>
@@ -213,7 +214,19 @@ private:
             return false;
         }
 
-        if (temperature.data() == moisture.data()) {
+        const auto overlaps = [](std::span<const float> a,
+                                 std::span<const float> b) noexcept {
+            if (a.empty() || b.empty()) {
+                return false;
+            }
+            const std::less<const float*> less{};
+            return less(a.data(), b.data() + b.size()) &&
+                   less(b.data(), a.data() + a.size());
+        };
+
+        if (overlaps(temperature, moisture) ||
+            overlaps(temperature, request.terrain_heights) ||
+            overlaps(moisture, request.terrain_heights)) {
             return false;
         }
 
