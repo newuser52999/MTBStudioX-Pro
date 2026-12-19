@@ -852,6 +852,7 @@ if(BUILD_TESTING)
    engine_services
    fighting_command_repress
    fighting_hit_report
+   fighting_input_buffer_fuzz
    fighting_knockback
    fighting_movement
    fighting_movement_contact

@@ -1954,6 +1954,39 @@ full suite still need verification after GitHub Actions billing is restored.
   - Windows PC: nothing new by hand; the smoke CI runs the test. The
     existing Survival Horror hardware line above still stands.
 
+### Fighting command buffer: motions lost to a re-press (Claude, 2026-12-19)
+- [x] Gameplay after 7cf3c28 follow-up: the fighting input buffer had only
+  hand-picked cases. New `Tests/fighting_input_buffer_fuzz_test.cpp` (CMake
+  foreach list and windows-smoke list): 20,000 random commands against
+  random histories (gaps in frame numbers, frames near the top of uint64,
+  small capacities) compared every frame with a brute-force oracle that
+  lists every way the steps fit; 20,000 clean executions (legal holds, empty
+  frames up to max_gap, after noise) that must match with the right first
+  and last frames and stop matching once aged; 2,000 `CommandDispatch` runs
+  (a held button never fires twice, old frames refused).
+  - Found and fixed two faults in `Source/Core/fighting_input_buffer.hpp`:
+    (1) the matcher took the newest run of each step and never looked
+    further, so a motion done inside the window was lost as soon as its last
+    button was pressed again (quarter-circle + punch, then mash punch: no
+    special, although the first one is still in the buffer). It now tries
+    older runs when the older steps do not fit, newest first, with a memo so
+    each (step, run) is searched once. (2) `max_gap` is documented as the
+    empty frames allowed between steps but allowed one fewer (max_gap 1
+    demanded adjacent steps). It now allows max_gap empty frames. The newest
+    last step is still preferred, so `CommandDispatch` re-fire rules are
+    unchanged (a recovered old motion has an old first frame and does not
+    fire twice). The test fails on the old header (11,354 failures) and on
+    each fix alone.
+  - Tests run on Linux: the new test with g++ C++17
+    `-fsanitize=address,undefined -UNDEBUG` (6.5 s) and C++20
+    `-Wall -Wextra -Wpedantic -Werror`; every `fighting_*` test plus
+    fighting_scene, gameplay_runtime_audio under ASan/UBSan; Linux CMake
+    Release build and CTest of the new target and fighting_command_repress;
+    `check_test_registration.py` clean.
+  - Windows PC: nothing new by hand yet. The fighting preview in `main.cpp`
+    only registers a one-button command, so this shows on screen once
+    motion commands are added there; the smoke CI runs the test.
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave

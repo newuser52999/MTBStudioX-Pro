@@ -81,6 +81,7 @@ jobs:
           engine_services_test
           fighting_command_repress_test
           fighting_hit_report_test
+          fighting_input_buffer_fuzz_test
           fighting_knockback_test
           fighting_movement_contact_test
           fighting_movement_test
