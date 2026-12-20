@@ -138,3 +138,62 @@ See `tests/fighting_advanced_recovery/verification-20261220.log`.
 Coexistence headers were retrieved at and matched the observed physics and
 graphics-reconcile branches. CMake/CTest, MSVC, Clang, hardware and application
 integration were not executed here.
+
+## Follow-up on PR #98 — paired rig constraints and capsule contacts
+
+This pass extends only the existing presentation solver. The prior section's
+limitations on sphere-only/inter-fighter presentation collision and multi-anchor
+presentation constraints are superseded as follows. Gameplay `World` and its
+MBT2 schema 3 bytes remain unchanged.
+
+- Bone proxy now supports an authored local capsule axis and half-length (0 is
+  a sphere). Finite segment closest points handle endpoints, parallel overlap,
+  crossed capsules, and sphere/capsule degeneracy. Nonadjacent self-collision,
+  cross-rig collision, and orientation-dependent flat-floor support are solved
+  within each existing substep; broad bounding-sphere rejection avoids obvious
+  noncontacts. An isotropic inverse inertia and bounded correction approximate
+  contact torque. Adjacent self contacts remain suppressed by design.
+- Up to four authored local bone-anchor pairs use accumulated per-substep XPBD
+  multipliers on three fixed world axes, inverse mass and scalar inverse inertia,
+  with optional relative swing/twist limits and explicit held-pair contact
+  suppression. All four 120 Hz substeps and eight iterations are common to both
+  rigs; velocity reconstruction occurs once per participating substep. Distinct
+  state objects, same floor, valid immutable rigs and anchors required. Pair
+  solve keeps both awake; individual sleep resumes after release.
+- `apply_pair_impulse` is an OPTIONAL presentation helper, not a gameplay throw.
+  It applies equal/opposite impulse at a shared midpoint when authored contacts
+  are within 2 cm, including lever-arm angular impulse. It rejects the entire
+  operation if velocity caps would be exceeded or a contact is separated.
+  A pinned body represents an external support. Never combine this helper with
+  World release velocity for the same throw.
+- `advance_grapple_pair` is the read-only post-tick adapter. It checks exact
+  authoritative attacker/defender generations and a single consecutive frame,
+  requires at least one supplied anchor, and stages both presentation updates
+  atomically. It rejects reversed owners, duplicate frames, and ended grapples.
+  Call it INSTEAD OF individual `advance` on held ticks. Individual `advance`
+  refuses a previously bound presentation while World still holds that fighter.
+  After release/tech, call individual `advance` once: falling fighter preserves
+  the final held pose and takes World's root linear release velocity exactly
+  once (angular velocity resets because World does not author angular impulse);
+  normal recovery/tech blends toward animation. Prior hitstop gates the joint
+  presentation solve. Copy presentation checkpoints together with World and
+  immutable asset revisions; anchors and rig data must be replayed identically.
+- These are bounded discrete capsule proxies and point constraints, NOT a full
+  production rigid-body/MTBX solver, continuous swept collision, arbitrary
+  environment triangles or anisotropic inertia, actual imported skeletons,
+  network-deterministic floats, or mass-weighted AUTHORITATIVE World wrestling.
+  The existing authoritative root lock and combat damage/release policies have
+  not changed. Float presentation cannot make gameplay or collision decisions.
+
+Claude: use the new optional presentation adapter only after deciding a single
+combat authority and wiring imported rig definitions, actual MTBX/LSR stage
+providers, shared input and 120 Hz clock. Do not create a duplicate host solver.
+The new tests use authored synthetic fixtures, including 48 bodies and four
+anchors, not production asset/performance certification.
+
+Verification: GCC 14.2 strict C++20 Release 10/10 direct executables passed,
+including the original 43/43 and 300 workspace parity ticks. Both ragdoll
+executables passed ASan/UBSan (leaks disabled); see
+`tests/fighting_advanced_recovery/verification-pair-20261220.log` for compiler,
+SHA-256 source provenance and literal results. CMake/CTest target is registered
+in the isolated project but CMake/CTest/MSVC/Clang/AMD hardware were not run.
