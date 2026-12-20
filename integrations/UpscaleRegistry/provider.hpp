@@ -58,7 +58,10 @@ inline std::vector<Model> catalogue() {
   {"limitless-purescale-2x",Backend::ExternalModel,License::NonCommercial,false,false,false,false,false,{2}},
   {"limitless-purescale-4x",Backend::ExternalModel,License::NonCommercial,false,false,false,false,false,{4}},
   {"limitless-purevision-1x",Backend::ExternalModel,License::NonCommercial,false,false,false,false,false,{1}},
-  {"limitless-purevision-2x",Backend::ExternalModel,License::NonCommercial,false,false,false,false,false,{2}}
+  {"limitless-purevision-2x",Backend::ExternalModel,License::NonCommercial,false,false,false,false,false,{2}},
+  // RelayVSR model pairs require individual licence and local runtime verification.
+  {"relayvsr-x2",Backend::ExternalModel,License::Unknown,false,false,false,false,false,{2}},
+  {"relayvsr-x4",Backend::ExternalModel,License::Unknown,false,false,false,false,false,{4}}
  };
 }
 }
