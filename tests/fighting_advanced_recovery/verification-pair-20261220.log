@@ -1,0 +1,45 @@
+20 Dec 2026 Perth — PR #98 paired rig constraints (final shared contact point revision)
+Remote parent: a95249abaf5ee4c0e2d1894b61195239a573f477; local mirror f4a2c2f96031216203e938b9523947ba7cc5cfa7.
+g++ (Debian 14.2.0-19) 14.2.0
+88db2552998e13f16a330bd9d9e44b823d4ddd9de228fa4fe236ce6cbfb6d161  engine/fighting/advanced/mtb_fighting_engine.hpp
+0e80562fe1be34b738c6a34b02d7a7b60cd1b8c9c01f49275364b0b9880cb56a  engine/fighting/advanced/mtb_fighting_engine.cpp
+aa0f56d5d8522696af96520282dea399aa09fc52e07e044bde094745f9218197  engine/fighting/advanced/mtb_fighting_ragdoll.hpp
+8b06542f875c77a4315837e8ec66e5a5bfbba18e56a4c473a04363b16a8562ca  engine/fighting/advanced/mtb_fighting_ragdoll.cpp
+8837d90ecc68953f7f1df1e436d9b21a84eb015d3bb82f55f699e272cb0dff7e  tests/fighting_advanced_recovery/ragdoll_pair_constraint_test.cpp
+C++20 strict -O2 -DNDEBUG -Wall -Wextra -Wpedantic -Werror -ffp-contract=off -fno-fast-math
+=== coexistence_test
+PASS coexistence_test
+=== future_input_probe
+tick 1: 60 mm; tick 2: 60 mm
+PASS future_input_probe
+=== grapple_constraint_test
+grapple constraint failures=0
+PASS grapple_constraint_test
+=== input_snapshot_test
+input/snapshot checks failures=0
+PASS input_snapshot_test
+=== locked_state_test
+18 locked-state/plane/startup-active combinations, snapshot replay and expiry passed
+PASS locked_state_test
+=== mtb_fighting_engine_test
+CHECKS 43 PASS 43 FAIL 0
+PASS mtb_fighting_engine_test
+=== parry_window_test
+PASS parry_window_test
+=== ragdoll_pair_constraint_test
+paired ragdoll/capsule failures=0
+PASS ragdoll_pair_constraint_test
+=== ragdoll_presentation_test
+ragdoll presentation failures=0
+PASS ragdoll_presentation_test
+=== staging_workspace_test
+300 equivalent ticks; workspace tick ordinary allocations=0; World bytes=794200
+PASS staging_workspace_test
+Focused ASan/UBSan (detect_leaks=0, halt_on_error=1)
+=== sanitizer ragdoll_presentation_test
+ragdoll presentation failures=0
+PASS sanitizer ragdoll_presentation_test
+=== sanitizer ragdoll_pair_constraint_test
+paired ragdoll/capsule failures=0
+PASS sanitizer ragdoll_pair_constraint_test
+No CMake/CTest, Clang, MSVC, physical controller, actual rig, GPU or product integration run.

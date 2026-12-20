@@ -1,0 +1,41 @@
+20 Dec 2026 Perth — isolated recovered Fighting World verification
+g++ (Debian 14.2.0-19) 14.2.0
+Base recovery patches:
+362925ad0481c30eacf6ce01f1f6b837d5e6f208a77413b42208cad3ccab092a  ../recovered.patch
+820c76926dcfd820b9cfdf650f322be1ae7e74ad040b20788fb0608e0ef45f46  ../fighting-advanced-staging-workspace.patch
+2aefe91a2510e2c7374f32102f97b1a365cbde283e73e2c4e4a9f3ddcd903710  ../fighting-advanced-timed-recovery.patch
+fbd4af5a45d148de8b019af0915a887b7c891f8f14cd64d44c953ad266067e98  ../fighting-advanced-input-snapshot.patch
+Strict C++20 Release; -O2 -DNDEBUG -Wall -Wextra -Wpedantic -Werror; FP contraction disabled; no fast math
+=== coexistence_test
+PASS coexistence_test
+=== future_input_probe
+tick 1: 60 mm; tick 2: 60 mm
+PASS future_input_probe
+=== grapple_constraint_test
+grapple constraint failures=0
+PASS grapple_constraint_test
+=== input_snapshot_test
+input/snapshot checks failures=0
+PASS input_snapshot_test
+=== locked_state_test
+18 locked-state/plane/startup-active combinations, snapshot replay and expiry passed
+PASS locked_state_test
+=== mtb_fighting_engine_test
+CHECKS 43 PASS 43 FAIL 0
+PASS mtb_fighting_engine_test
+=== parry_window_test
+PASS parry_window_test
+=== ragdoll_presentation_test
+ragdoll presentation failures=0
+PASS ragdoll_presentation_test
+=== staging_workspace_test
+300 equivalent ticks; workspace tick ordinary allocations=0; World bytes=794200
+PASS staging_workspace_test
+Focused ASan/UBSan, detect_leaks=0
+=== sanitizer grapple_constraint_test
+grapple constraint failures=0
+PASS sanitizer grapple_constraint_test
+=== sanitizer ragdoll_presentation_test
+ragdoll presentation failures=0
+PASS sanitizer ragdoll_presentation_test
+CMake/CTest, Clang, MSVC, AMD GPU: not installed/not run.
