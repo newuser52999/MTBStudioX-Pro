@@ -19,3 +19,18 @@ g++ -std=c++20 -O2 -DNDEBUG -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werr
 Source review: upstream README, inference.py, LICENSE, 1-step/2-step GGUF workflows at pinned commit; repository and model licenses reviewed separately at metadata level only for model weights. No models downloaded or executed.
 
 Verification (21 Dec 2026 Perth): GCC 14.2 strict C++20 Release with NDEBUG, 124 checks passed. ASan/UBSan: 124 checks passed with leak detection disabled because the host LeakSanitizer fails under ptrace. No Windows, model inference, AMD hardware or complete engine build was executed. Upstream LICENSE git blob verified as c01dde9ffae8cf25ce32b986c480f4b49d7fa040.
+
+## Follow-up: local image job preflight (21 Dec 2026 Perth)
+
+`local_preflight.hpp` combines the already-existing schedule and HybridAI selector with the read-only API of the authoritative `MtbUmaMemoryManager` (exact blob `f28f611824b2c9a4b584f8e5866475eda0123002` from `claude-integration/graphics-reconcile-20261219` commit `222f1417d3f96eb9b3ab9132f20471efd2e58f85`). It accepts only an exact request-matched, caller-verified model bundle/profile. Profile memory must be a conservative incremental simultaneous CPU/GPU upper bound, including weights, encoder, VAE, activations, staging and CPU image output; on-disk sizes are NOT peak memory. The profile must be invalidated on model, quantization, backend, settings or device changes. CPU profiles must not require GPU memory. Unknown/estimated OS memory and missing live GPU allowance do not authorize GPU work. CPU fallback requires its own verified and admissible profile. No NPU/online/paid providers are offered.
+
+Result is a read-only proposal, not a reservation or entitlement: under the existing ledger owner serialization revalidate capabilities and live memory, reserve via the approved lifetime-token/shared UMA owner, allocate, and release only after real completion. No automatic eviction, duplicate accounting, model loading, or job dispatch. Memory competition between check and admission requires revalidation; refusal/unavailable is preferable to overcommit. Externally-owned worker memory must be accounted coherently by the shared owner before enabling. No physical backend is available or certified here.
+
+The test intentionally uses the **real** reconciled UMA header. That header is absent on this PR's physics base; do not copy it into this PR, build an imitation, or register this follow-up test until the authoritative UMA reconciliation lands. The earlier schedule test remains standalone. On a tree containing both changes, from repo root:
+```sh
+g++ -std=c++20 -O2 -DNDEBUG -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -I WindowsNext/Source/Core integrations/NitroFusion2/local_preflight_uma_test.cpp -o local_preflight_test
+./local_preflight_test
+```
+Verified in isolated scratch against actual reconciled UMA header and test (both git blobs matched): GCC 14.2 strict C++20 Release: 110 preflight, 124 schedule, 105 existing UMA checks PASS. ASan/UBSan: 110 new checks PASS (LSan disabled, host restriction). Fixture snapshots are synthetic 32 GiB scenarios, not device probes. Windows, actual image quality, model compatibility, peak bound measurement, AMD hardware inference and complete app integration remain unverified.
+
+Potential future local backend: leejet/stable-diffusion.cpp Z-Image documentation supports a GGUF DiT and Qwen encoder plus matching VAE; this does NOT establish NitroFusion2 schedule or per-step LoRA compatibility. Verify exact pinned backend, licenses, actual one-step generation, CPU and AMD Vulkan/HIP measurements before adopting. No additional upstream code or model imported in this follow-up.
