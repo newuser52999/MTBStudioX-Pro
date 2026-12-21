@@ -6,13 +6,13 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <span>
+#include "sparse_grid_keys.hpp"
 
 namespace mtb::geometry {
 enum class SparseDeltaStatus { Ok, InvalidShape, InvalidKeys, Capacity, Overlap };
 enum class SparseDeltaMode { Encode, Decode };
-inline constexpr std::size_t kSparseAttributeMaxVoxels = 1u << 20;
+inline constexpr std::size_t kSparseAttributeMaxVoxels = kSparseGridMaxVoxels;
 inline constexpr std::size_t kSparseAttributeMaxChannels = 16;
 
 // Byte count for one attribute stream, not a shared UMA reservation. Existing
@@ -26,12 +26,6 @@ inline bool sparse_attribute_bytes(std::size_t voxels, std::size_t channels,
 }
 
 namespace sparse_delta_detail {
-inline bool overlap(const void* a, const void* a_end,
-                    const void* b, const void* b_end) noexcept {
-    const std::less<const void*> less{};
-    return less(a,b_end) && less(b,a_end);
-}
-
 // Search the seven preceding neighbors. Match upstream last-present priority:
 // xyz > yz > xz > xy > z > y > x (not numeric bit order).
 inline std::size_t predictor(std::span<const std::uint32_t> keys, std::size_t i) noexcept {
@@ -66,7 +60,7 @@ inline SparseDeltaStatus sparse_attribute_delta(
     std::span<const std::uint32_t> keys, unsigned resolution, std::size_t channels,
     std::span<const std::uint8_t> input, std::span<std::uint8_t> output,
     SparseDeltaMode mode) noexcept {
-    if (resolution == 0 || resolution > 1024 ||
+    if (!sparse_grid_detail::valid_resolution(resolution) ||
         (mode != SparseDeltaMode::Encode && mode != SparseDeltaMode::Decode))
         return SparseDeltaStatus::InvalidShape;
     if (channels == 0 || channels > kSparseAttributeMaxChannels)
@@ -76,19 +70,11 @@ inline SparseDeltaStatus sparse_attribute_delta(
         return SparseDeltaStatus::Capacity;
     if (input.size() != bytes || output.size() < bytes)
         return SparseDeltaStatus::Capacity;
-    for (std::size_t i = 0; i < keys.size(); ++i) {
-        const auto k = keys[i];
-        if ((k >> 30u) != 0u || ((k >> 20u) & 1023u) >= resolution ||
-            ((k >> 10u) & 1023u) >= resolution || (k & 1023u) >= resolution ||
-            (i != 0 && keys[i-1] >= k))
-            return SparseDeltaStatus::InvalidKeys;
-    }
+    if (!sparse_grid_detail::valid_keys(keys,resolution)) return SparseDeltaStatus::InvalidKeys;
     if (bytes == 0) return SparseDeltaStatus::Ok;
-    if (sparse_delta_detail::overlap(output.data(), output.data()+bytes,
-            keys.data(), keys.data()+keys.size()) ||
-        (output.data() != input.data() &&
-         sparse_delta_detail::overlap(output.data(), output.data()+bytes,
-             input.data(), input.data()+bytes)))
+    const auto used=output.first(bytes);
+    if (sparse_grid_detail::overlaps(used,keys) ||
+        (output.data()!=input.data() && sparse_grid_detail::overlaps(used,input)))
         return SparseDeltaStatus::Overlap;
 
     // Reverse traversal preserves original predecessors for in-place encoding.

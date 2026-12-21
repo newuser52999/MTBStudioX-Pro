@@ -92,3 +92,68 @@ LSR/PBR paths. Claude owns AppShell, CMake/CI and Windows build wiring;
 register the new independent C++20 test if adopting. Leave project v9,
 five studios, six profiles and nine controllers unchanged. No new dependencies,
 paid service, remote model downloads, CUDA or installer change.
+
+## Phase 2 — sparse dual-grid adjacency and material-row matching (21 Dec Perth)
+Continues draft PR #102 from head 6b3baa7bc51674c7e52c542e3d9507c046e38a12.
+Physics base unchanged; Issue #14 latest comments checked (Janus #101 remains
+a separate image-preparation pass); no new matching PR #102 runs returned.
+Tripo V17 occupancy/surface/topology helpers remain authoritative. Existing
+surface selection and topology validation are NOT duplicate implementations
+of the new quad adjacency step.
+
+- `sparse_grid_keys.hpp`: shares sorted unique key validation, packed
+  coordinate bounds, existing 1M occupancy cap, and overlap checking with the
+  prior delta component. The prior public delta API is unchanged.
+- `sparse_dual_grid.hpp`: adapts the axis-specific four-corner cyclic offset
+  ordering from the pinned Microsoft source
+  `o-voxel/o_voxel/convert/flexible_dual_grid.py`, blob
+  7cf1397e58e42b9d66b2230f5b3d55fee708514d, SHA-256
+  112bd474d580f279ac196129f7989df6fdafa7ed7e08c350f2b386553e73e17d. The local file's blob was
+  verified. Same MIT notice. Replaces GPU hashmap/tensor replication with
+  bounded binary searches over existing packed xyz keys. Inputs: sorted
+  unique keys and packed x/y/z intersection bits (0..7).
+  Count and emit APIs return requested/emitted/missing counts. One quad
+  per complete marked neighborhood; missing/out-of-domain corners are
+  explicitly counted and omitted, never wrapped. Row indices point to
+  the original dual-vertex stream; order deterministic. No inferred
+  outward orientation, vertices, fitting/QEF, triangulation, normal
+  generation, or watertight/manifold certification. Caller must resolve
+  winding from real intersection orientation, and use actual existing
+  mesh validation/repair. Max three quads per voxel; size helper does not
+  reserve memory. No heap allocation; O(N log N) time, O(1) scratch.
+- `sparse_material_rows.hpp`: independent O(N+M) checked linear merge
+  against separately sorted material keys. Upstream example
+  `o-voxel/examples/mesh2ovox.py`, blob
+  54d0c9b9d94941bd3d6854002264d636f64a1338 (verified), sorts geometry
+  and material streams independently without an explicit equality check.
+  Our default exact-match mode rejects missing/extra rows; explicit
+  allow-extra policy permits a geometry subset and emits source row
+  indices. Missing geometry is always rejected; duplicates, bad keys,
+  insufficient storage, overlaps and wrong modes are rejected before
+  modifying output. Caller associates/reorders actual PBR rows first;
+  this is not baking or a texture generator.
+
+
+Actual GCC 14.2 Linux checks:
+- New sparse_dual_grid_test.cpp 8,733 checks, including 256 exhaustive
+  cube occupancy masks, 500 randomized dense-oracle grid fixtures,
+  500 material-join fixtures, transactional failure/alias/capacity,
+  missing neighbors, 1024 boundary (only four occupied rows).
+  Strict Release/NDEBUG, Debug and ASan/UBSan all PASS.
+- Existing five standalone strict C++17 regression executables all PASS again.
+- Prior sparse_attribute_delta_test.cpp 4,025 checks PASS each across
+  the same three modes after common key validation refactor.
+- ASAN_OPTIONS=detect_leaks=0, no leak certification.
+- Exact recovered Tripo V17 sparse_voxels.hpp cross-probe PASS:
+  build_voxels -> material row match -> in-place delta roundtrip ->
+  dual-grid quad lookup, source material row preserved.
+- No CMake, CTest, Windows, native AMD hardware, model or real asset
+  export verification. No full inference stack; no Tencent code.
+  Both providers remain disabled. No installer/format/CI/UI edits.
+
+Claude: consider this isolated C++20 source and focused test alongside
+the first test. Reserve through the actual shared UMA owner BEFORE
+allocating key, flag, material, quad, triangle and vertex storage.
+Wire only after actual vertex/attribute stream contracts, known
+orientation and validated import path are confirmed. No alternate
+voxel builder, ledger, model runner or persistent asset store.
