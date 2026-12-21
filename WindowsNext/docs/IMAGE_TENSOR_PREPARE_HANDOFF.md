@@ -51,3 +51,56 @@ FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
 COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## Phase 2 — direct byte input bridge (21 Dec Perth)
+Continuation of draft PR #101 at e07008e42ba4bf2db4119fe5eb2886b2b9eb4d5b.
+Issue #14 refreshed (190 comments); physics and reconcile heads unchanged,
+PR #101 open/draft/mergeable at refresh, no candidate PR CI run returned.
+HybridAI provider_selector.hpp (24bdfcc94bb702b9e48e3bf92eb20d7058571511),
+GeometryProviderRegistry generation.hpp (47224a3db5a18679e5fc10eb837f4b49bd82c30b),
+clone_processing_router.hpp (1b099af92bcf29423aa228314a6c690b9a1cdf4e)
+and real reconciled inference and ONNX boundaries reviewed. Do not duplicate
+provider routing or register a model from this helper.
+
+- Existing float API preserved; one templated internal conversion path adds
+  direct native IEEE Float32 bytes, same planar order and normalization,
+  written via memcpy without misaligned float casts or a second complete
+  float-to-byte allocation. Old destination capacity accounted in bytes for
+  each destination element type. Byte-buffer aliasing tested. Native bytes
+  are in-process data, not a project serialization format.
+- Optional image_tensor_inference_input.hpp uses the real
+  mtb_npu_tensor_inference.hpp (8be0ea92c73bbfc6f56bebdcb4ec333331d393b8,
+  **reconciliation branch only**, absent on physics base). Reject different
+  approved model key, wrong element type, incompatible concrete CHW or
+  batch-one NCHW shape, dynamic dimensions, invalid device, empty tensor name,
+  invalid output and combined input/output tensor limit before allocation.
+  Shape and string identity alone do not authenticate a model or establish RGB
+  semantics. Caller supplies authenticated model and approved preprocessing
+  profile; Janus parity remains unverified. Call existing npu::infer with
+  the returned bytes; keep existing provider selection and permission rules.
+  Existing ONNX CPU adapter uses aligned typed storage and memcpy, so native
+  byte layout is appropriate (29c6b890b24cd4443290b14d9170f2bd49eb23ab).
+  No ORT SDK or actual model binary loaded. UMA owner must account for
+  provider workspace, weights, inference output and simultaneous copies
+  separately; no global allocation/reservation or eviction done here.
+- Test option MTB_TEST_INFERENCE_INPUT only after reconciling the existing
+  inference header. Combined with MTB_TEST_SHARED_UMA, test bit-identical
+  byte/float output, rejection with no mutation, exact tensor cap boundary,
+  existing npu::infer and explicitly permitted CPU fallback using an
+  intentional test-double session. Never advertise CPU hardware execution
+  or AMD placement on this evidence.
+
+GCC 14.2 Linux strict C++20 Werror (same options above), Release/NDEBUG, Debug,
+ASan+UBSan: 81,897 checks PASS each on base-compatible code; 81,938 checks PASS
+each with both optional reconciled interfaces. LSan disabled. Original
+reconciled inference suite strict Release/NDEBUG with -IWindowsNext/Source/Core:
+240/240 PASS (initial invocation lacked include path; corrected without
+source edits). No Windows build, model parity, live AMD/UMA hardware or
+AppShell/Editor integration. No new external dependency or audio change.
+Claude: keep the optional adapter unwired until real reconciliation and
+approved model/profile/UMA admission. No full engine, no project version change.
+
+Phase 2 SHA-256:
+- 6777976a5c7f8fd8b3ee0941612e349f30b71a1b2a54441e9222b692a9a85c7d  WindowsNext/Source/Core/image_tensor_prepare.hpp
+- d0a3dac8e9c6e9bc53fedcae8bab596ab5ac297b1bb12a9e41528878bf9d7a1d  WindowsNext/Source/Core/image_tensor_inference_input.hpp
+- f12e1de08c840510dc7e177485864ff8102e8c1962de772ece56dd328f21ca9e  WindowsNext/Tests/image_tensor_prepare_test.cpp

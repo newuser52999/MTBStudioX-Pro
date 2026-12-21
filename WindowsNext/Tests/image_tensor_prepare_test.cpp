@@ -1,5 +1,9 @@
 #include "../Source/Core/image_tensor_prepare.hpp"
 #include <cstdlib>
+#include <cstring>
+#ifdef MTB_TEST_INFERENCE_INPUT
+#include "../Source/Core/image_tensor_inference_input.hpp"
+#endif
 #ifdef MTB_TEST_SHARED_UMA
 #include "../Source/Core/mtb_uma_memory_manager.hpp"
 #endif
@@ -95,6 +99,111 @@ int main() {
     const RgbaImage gradient{2,1,{0,0,0,255,255,0,0,255}};
     check(prepare_image_tensor(gradient,spec,available,out,g)==ImageTensorStatus::Ready);
     check(near(out[0],0.0f) && near(out[1],128.0f/255.0f) && near(out[2],1.0f));
+    // The byte path must be bit-identical to the float path, not a second algorithm.
+    std::vector<std::uint8_t> raw{99, 88};
+    ImageTensorGeometry byte_g;
+    for (bool normalize : {false,true}) for (unsigned side : {1U,2U,3U,9U}) {
+        spec.side=side; spec.normalize=normalize;
+        for (const auto& image : {patterned,gradient,solid(1,7),solid(7,1)}) {
+            check(prepare_image_tensor(image,spec,available,out,g)==ImageTensorStatus::Ready);
+            check(prepare_image_tensor_bytes(image,spec,available,raw,byte_g)==ImageTensorStatus::Ready);
+            check(raw.size()==out.size()*sizeof(float));
+            check(std::memcmp(raw.data(),out.data(),raw.size())==0);
+            check(g.width==byte_g.width && g.height==byte_g.height && g.left==byte_g.left && g.top==byte_g.top);
+        }
+    }
+    spec.side=2; spec.normalize=false;
+    const auto old_bytes=raw;
+    const auto old_bytes_g=byte_g;
+    auto byte_reject=[&](const RgbaImage& image, const ImageTensorSpec& cfg,
+                         std::uint64_t bytes, ImageTensorStatus status) {
+        check(prepare_image_tensor_bytes(image,cfg,bytes,raw,byte_g)==status);
+        check(raw==old_bytes && byte_g.width==old_bytes_g.width && byte_g.height==old_bytes_g.height &&
+            byte_g.left==old_bytes_g.left && byte_g.top==old_bytes_g.top);
+    };
+    const auto byte_threshold=256ULL*1024*1024+3*image_bytes(2,2)+4*image_bytes(2,2)+raw.capacity();
+    byte_reject(patterned,spec,byte_threshold-1,ImageTensorStatus::BudgetExceeded);
+    byte_reject({2,2,{1}},spec,available,ImageTensorStatus::InvalidInput);
+    invalid=spec; invalid.normalize=true; invalid.stddev[1]=0;
+    byte_reject(patterned,invalid,available,ImageTensorStatus::InvalidSpec);
+    check(prepare_image_tensor_bytes(patterned,spec,byte_threshold,raw,byte_g)==ImageTensorStatus::Ready);
+    // Alias-safe publication: the original RGBA is read completely before swap.
+    auto alias=patterned;
+    check(prepare_image_tensor_bytes(alias,spec,available,alias.pixels,byte_g)==ImageTensorStatus::Ready);
+    check(alias.pixels==raw);
+#ifdef MTB_TEST_INFERENCE_INPUT
+    npu::Request request;
+    request.concrete.key="fixture-only";
+    request.concrete.input={"image",npu::Element::Float32,{1,3,2,2}};
+    request.concrete.output={"result",npu::Element::Float32,{1}};
+    request.preferred=npu::Device::Cpu;
+    check(prepare_image_tensor_for_inference(patterned,spec,"fixture-only",request,
+        available,raw,byte_g)==ImageTensorStatus::Ready);
+    const auto input=raw;
+    const auto input_g=byte_g;
+    auto incompatible=[&](const npu::Request& req, std::string_view key, ImageTensorStatus status) {
+        check(prepare_image_tensor_for_inference(patterned,spec,key,req,available,raw,byte_g)==status);
+        check(raw==input && byte_g.width==input_g.width && byte_g.height==input_g.height &&
+              byte_g.left==input_g.left && byte_g.top==input_g.top);
+    };
+    incompatible(request,"wrong-key",ImageTensorStatus::InvalidSpec);
+    incompatible(request,"",ImageTensorStatus::InvalidSpec);
+    auto bad=request; bad.concrete.input.shape={1,2,2,3};
+    incompatible(bad,"fixture-only",ImageTensorStatus::InvalidSpec);
+    bad=request; bad.concrete.input.shape={2,3,2,2};
+    incompatible(bad,"fixture-only",ImageTensorStatus::InvalidSpec);
+    bad=request; bad.concrete.input.shape={1,3,-1,2};
+    incompatible(bad,"fixture-only",ImageTensorStatus::InvalidSpec);
+    bad=request; bad.concrete.input.element=npu::Element::Int32;
+    incompatible(bad,"fixture-only",ImageTensorStatus::InvalidSpec);
+    bad=request; bad.concrete.input.name="";
+    incompatible(bad,"fixture-only",ImageTensorStatus::InvalidSpec);
+    bad=request; bad.concrete.output.shape={-1};
+    incompatible(bad,"fixture-only",ImageTensorStatus::InvalidSpec);
+    bad=request; bad.preferred=npu::Device::None;
+    incompatible(bad,"fixture-only",ImageTensorStatus::InvalidSpec);
+    bad=request; bad.max_tensor_bytes=input.size()+sizeof(float)-1;
+    incompatible(bad,"fixture-only",ImageTensorStatus::BudgetExceeded);
+    bad=request; bad.max_tensor_bytes=input.size()+sizeof(float);
+    check(prepare_image_tensor_for_inference(patterned,spec,"fixture-only",bad,available,raw,byte_g)==ImageTensorStatus::Ready);
+    bad=request; bad.concrete.input.shape={3,2,2};
+    check(prepare_image_tensor_for_inference(patterned,spec,"fixture-only",bad,available,raw,byte_g)==ImageTensorStatus::Ready);
+    check(raw==input);
+    // Existing inference API with a deliberate test-double session; no physical device or model.
+    npu::Session session;
+    session.device=npu::Device::Cpu;
+    session.availability=npu::Availability::Available;
+    session.initialized=true;
+    session.metadata=request.concrete;
+    session.metadata.input.shape={1,3,-1,-1};
+    unsigned calls=0;
+    session.execute=[&](const npu::Model& model, const std::uint8_t* bytes, std::size_t count,
+                         std::uint8_t* dest, std::size_t capacity)->npu::RunReport {
+        ++calls;
+        check(count==input.size() && std::memcmp(bytes,input.data(),count)==0);
+        check(capacity==sizeof(float));
+        float first=0.0f; std::memcpy(&first,bytes,sizeof(first));
+        std::memcpy(dest,&first,sizeof(first));
+        return {true,npu::Device::Cpu,true,model.output,sizeof(float)};
+    };
+    const npu::Sessions sessions{nullptr,nullptr,&session};
+    std::vector<std::uint8_t> inference_out{7};
+    auto result=npu::infer(request,sessions,raw,inference_out);
+    check(result.status==npu::Status::Succeeded && result.executed_on==npu::Device::Cpu && calls==1);
+    float result_value=0;
+    check(inference_out.size()==sizeof(float));
+    std::memcpy(&result_value,inference_out.data(),sizeof(float));
+    check(near(result_value,1.0f));
+    request.preferred=npu::Device::Npu;
+    request.allow_cpu_fallback=true;
+    result=npu::infer(request,sessions,raw,inference_out);
+    check(result.status==npu::Status::Succeeded && result.executed_on==npu::Device::Cpu && calls==2);
+    request.allow_cpu_fallback=false;
+    const auto previous=inference_out;
+    result=npu::infer(request,sessions,raw,inference_out);
+    check(result.status==npu::Status::NoValidatedExecution && calls==2 && inference_out==previous);
+#endif
+    spec.side=3; spec.normalize=false;
 #ifdef MTB_TEST_SHARED_UMA
     // Optional reconciled-branch test with the real ledger (not a second ledger).
     // A synthetic 32 GB host snapshot exercises admission only, not hardware.

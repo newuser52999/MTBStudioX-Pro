@@ -14,6 +14,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cmath>
+#include <cstring>
+#include <type_traits>
 #include <limits>
 #include <vector>
 
@@ -64,6 +66,15 @@ enum class ImageTensorStatus {
     return true;
 }
 
+namespace detail {
+// The raw native Float32 byte representation is written without casting byte
+// storage to float*, and without a second full-size conversion allocation.
+template <typename T>
+inline void store_sample(T* dst, std::size_t i, float value) noexcept {
+    if constexpr (std::is_same_v<T,float>) dst[i] = value;
+    else std::memcpy(dst + i * sizeof(float), &value, sizeof(float));
+}
+
 // available_bytes is an allowance supplied by the existing shared UMA owner,
 // not installed RAM. Caller serializes admission with other allocations and
 // retains ownership/accounting of source and returned tensor. This helper cannot
@@ -73,10 +84,13 @@ enum class ImageTensorStatus {
 // Output is planar RGB float32 [3, side, side], not a provider/model execution.
 // Alpha is ignored: callers needing compositing must perform it before calling.
 // Padding is explicitly RGB, followed by the same normalization as image pixels.
-[[nodiscard]] inline ImageTensorStatus prepare_image_tensor(
+template <typename T>
+[[nodiscard]] inline ImageTensorStatus prepare_tensor(
     const RgbaImage& source, const ImageTensorSpec& spec,
-    std::uint64_t available_bytes, std::vector<float>& output,
+    std::uint64_t available_bytes, std::vector<T>& output,
     ImageTensorGeometry& geometry) noexcept {
+    static_assert(std::is_same_v<T,float> || std::is_same_v<T,std::uint8_t>);
+    constexpr std::size_t stride = sizeof(float) / sizeof(T);
     const auto src_bytes = image_bytes(source.width, source.height);
     if (!src_bytes || source.pixels.size() != src_bytes) return ImageTensorStatus::InvalidInput;
     ImageTensorGeometry plan;
@@ -86,9 +100,9 @@ enum class ImageTensorStatus {
     // Bound a single tensor independently of the supplied UMA allowance.
     constexpr std::uint64_t max_tensor_bytes = 256ULL * 1024 * 1024;
     if (square_bytes * 3 > max_tensor_bytes ||
-        output.capacity() > (std::numeric_limits<std::uint64_t>::max)() / sizeof(float) ||
+        output.capacity() > (std::numeric_limits<std::uint64_t>::max)() / sizeof(T) ||
         !image_budget(source.width, source.height, spec.side, spec.side,
-            available_bytes, static_cast<std::uint64_t>(output.capacity()) * sizeof(float)))
+            available_bytes, static_cast<std::uint64_t>(output.capacity()) * sizeof(T)))
         return ImageTensorStatus::BudgetExceeded;
     static_assert(sizeof(float) == 4 && std::numeric_limits<float>::is_iec559);
     try {
@@ -101,20 +115,22 @@ enum class ImageTensorStatus {
             pixels = &scaled;
         }
         const std::size_t plane = static_cast<std::size_t>(spec.side) * spec.side;
-        std::vector<float> staged(plane * 3);
+        std::vector<T> staged(plane * 3 * stride);
         const auto convert = [&spec](std::uint8_t v, std::size_t c) noexcept {
             double unit = static_cast<double>(v) / 255.0;
             if (spec.normalize) unit = (unit - spec.mean[c]) / spec.stddev[c];
             return static_cast<float>(unit);
         };
         for (std::size_t c = 0; c < 3; ++c) {
-            auto* dst = staged.data() + c * plane;
-            std::fill_n(dst, plane, convert(spec.padding[c], c));
+            auto* dst = staged.data() + c * plane * stride;
+            const float pad = convert(spec.padding[c], c);
+            if constexpr (std::is_same_v<T,float>) std::fill_n(dst, plane, pad);
+            else for (std::size_t i = 0; i < plane; ++i) store_sample(dst, i, pad);
             for (unsigned y = 0; y < plan.height; ++y) {
                 const auto row = static_cast<std::size_t>(y) * plan.width;
                 const auto dest_row = static_cast<std::size_t>(y + plan.top) * spec.side + plan.left;
                 for (unsigned x = 0; x < plan.width; ++x)
-                    dst[dest_row + x] = convert((*pixels)[(row + x) * 4 + c], c);
+                    store_sample(dst, dest_row + x, convert((*pixels)[(row + x) * 4 + c], c));
             }
         }
         output.swap(staged);
@@ -123,5 +139,22 @@ enum class ImageTensorStatus {
     } catch (...) {
         return ImageTensorStatus::AllocationFailed;
     }
+}
+} // namespace detail
+
+[[nodiscard]] inline ImageTensorStatus prepare_image_tensor(
+    const RgbaImage& source, const ImageTensorSpec& spec,
+    std::uint64_t available_bytes, std::vector<float>& output,
+    ImageTensorGeometry& geometry) noexcept {
+    return detail::prepare_tensor(source, spec, available_bytes, output, geometry);
+}
+
+// Native IEEE Float32 bytes, in the same planar RGB order as the float API.
+// For in-process inference only; not a portable serialized asset format.
+[[nodiscard]] inline ImageTensorStatus prepare_image_tensor_bytes(
+    const RgbaImage& source, const ImageTensorSpec& spec,
+    std::uint64_t available_bytes, std::vector<std::uint8_t>& output,
+    ImageTensorGeometry& geometry) noexcept {
+    return detail::prepare_tensor(source, spec, available_bytes, output, geometry);
 }
 } // namespace mtb::images
