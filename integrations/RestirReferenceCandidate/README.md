@@ -114,3 +114,81 @@ c6f8a21873288d6a8d39d01e10e7a384126eeec03624d68b861ce982e49cd76c  mtb_restir_pat
 1b05bdf39849fedc11c4121617acedfd63a2155c557a9a609418ae4b12d248bc  test_restir_mis.cpp
 e2582e6b558ae9799e6e8fa2de35dbe6822cebf055796b31e62d0e8ec37ef1ea  CMakeLists.txt
 ```
+
+## RESTIR-23D follow-up — reference GI and common-support reconnection
+
+Supersedes the GI limitations and three changed source hashes in the initial
+23B/C record above; original DI acceptance numbers remain unchanged. This is a
+candidate on the same isolated draft PR #105, not a new runtime renderer.
+Refreshed Issue #14 (198 comments), PR #105 open/draft, physics and graphics
+heads unchanged, ownership/checklist reviewed. Sonar bot reported a passed
+quality gate on the earlier commit with 0% new-code coverage; this is not
+native build evidence. All three recovered graphics header blobs still match.
+
+- A GI reservoir now stores the source density in **secondary surface area**
+  measure: p_A = p_omega * cos_secondary / distance_squared. The destination
+  physical Lambertian integrand uses both cosines and distance attenuation.
+  Source W is already in the common area measure, so multiplying an
+  additional reconnection Jacobian is wrong. No arbitrary Jacobian clamp.
+- Count missed, backfacing or zero outgoing-radiance fresh paths as M=1.
+  Final receiver-to-secondary segment checks visibility through existing BVH.
+- Opt-in `Config::gi_reuse` (default OFF) pools current fresh and at most one
+  previous-frame fresh proposal, plus bounded unique fresh spatial neighbors.
+  Previous and current initial proposals remain immutable during shading.
+  Never feed the selected/combined GI reservoir back into the pool.
+  Reprojection and scene revision use the existing history invalidation.
+  One Lambertian secondary bounce only, stochastic direct NEE at the
+  secondary surface. This requires common nonzero path support across sources;
+  distance/normal gates cannot establish that in general. No pairwise MIS,
+  arbitrary-scene unbiasedness or recursive reuse claim. No new geometry,
+  GPU/V9/physics/UMA authority or dependency.
+
+Independent 4D midpoint diffuse transport reference (two diffuse cosine
+geometry factors and light emission; no shared renderer integrand, BVH,
+RNG or reservoir) over two unobstructed parallel area patches. The light
+faces away from the primary receiver, so actual direct output is zero.
+Grid 16: 0.025384374989; 32: 0.025395273489; 64: 0.025397998085.
+Two pixels * 4096 frames * eight independent seeds = 65536 primary GI
+evaluations per mode, plus identical reverse traversal repetitions.
+
+| GI indicator | Fresh | Fresh pool |
+| --- | ---: | ---: |
+| Mean | 0.025295217552 | 0.025295412825 |
+| Relative error | 0.00404680 | 0.00403911 |
+| Across-seed SE | 0.000201802659 | 0.000254944995 |
+| Reused pixels | 0 | 65524 |
+| Zero initial draws | 50195 | 50195 |
+
+The pooled mode did not demonstrate a variance advantage in this experiment
+(the measured across-seed SE is larger). Leave it optional. Both passed a
+preselected 5% relative-error tolerance. Tested area conversion, reconnection
+weight equivalence, zero count normalization, recursive-input refusal,
+backface/degenerate density, actual shadow rejection, revision clearing,
+finite GI, history count and exact reverse traversal parity. An isolated
+mutation multiplying an extra area differential in GI reuse yielded 4 failures
+(exit 1), including 45.089602% relative error, proving this gate detects the
+double-Jacobian error. Mutation was not committed.
+
+Actual GCC 14.2.0 C++20 strict CMake 4.5.1 / CTest verification using the same
+commands above, with separate build directories:
+- Release, 652132 checks / zero failures, CTest 1/1, 0.54 s, exit 0.
+- ASan+UBSan RelWithDebInfo, linked libasan.so.8/libubsan.so.1, 652132 checks /
+  zero failures, CTest 1/1, 1.80 s, exit 0. Leak detection disabled due prior
+  host ptrace blocker; leaks not verified.
+- Original 127799 DI/scenario checks retained and unchanged DI output.
+
+Memory consequence: GCC sizeof(Pixel)=624, sizeof(GiReservoir)=112;
+logical double-buffer bytes 2,587,852,800 at 1920x1080 and 10,351,411,200 at
+3840x2160, excluding allocator overhead and overlap. This is unacceptable
+as a production full-resolution default on the 32 GB shared-UMA minimum.
+Caller preadmission remains mandatory; actual hardware/ledger not tested.
+Next: compact structure-of-arrays/half-resolution GI, actual shared ledger
+integration, support-aware generalized RIS/pairwise MIS and native Windows
+validation. No change to Claude-owned files or root CMake.
+
+Current changed source SHA256:
+```text
+1ff8aa8faafbcef72d4b889f829edd800abb09082ff5a4f402efcd8b5cd6a7ec  mtb_restir_mis.hpp
+33f2f290704c639c2fec7c415cddc2e365ec5fbb6da3c7883a5d90e988c6bb1b  mtb_restir_path_tracer.hpp
+6e2095fff7d410ee0f65ae38b1972e8e69ade4147ba38c71600d2f3d2aee7110  test_restir_mis.cpp
+```

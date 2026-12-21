@@ -173,6 +173,131 @@ void scenarios(const Bvh& lit,std::span<const EmissiveTriangle> lights) {
  const std::array<EmissiveTriangle,2> duplicate{{{2,{1,1,1}},{2,{1,1,1}}}};
  check(!trace_restir_frame(b,lit,duplicate,camera,project,cfg),"duplicate light rejected");
 }
+// Independent 4D midpoint integration of the two-segment diffuse transport.
+// Receiver (x=+-0.25, y=0), downward patch (y=2, [-1,1]^2),
+// upward light (y=1, x=[2,3], z=[-0.5,0.5]). Both segments are unobstructed.
+double gi_reference(unsigned g) {
+ double total=0;
+ const double area_cell=4.0/(static_cast<double>(g)*g);
+ const double light_cell=1.0/(static_cast<double>(g)*g);
+ const double brdf=0.8/std::numbers::pi_v<double>;
+ for(const double receiver_x:{-0.25,0.25})
+  for(unsigned iy=0;iy<g;++iy) for(unsigned ix=0;ix<g;++ix) {
+   const double bx=-1+2*(static_cast<double>(ix)+0.5)/g;
+   const double bz=-1+2*(static_cast<double>(iy)+0.5)/g;
+   const double d1=4+(bx-receiver_x)*(bx-receiver_x)+bz*bz;
+   double secondary=0;
+   for(unsigned j=0;j<g;++j) for(unsigned k=0;k<g;++k) {
+    const double lx=2+(static_cast<double>(k)+0.5)/g;
+    const double lz=-0.5+(static_cast<double>(j)+0.5)/g;
+    const double d2=1+(lx-bx)*(lx-bx)+(lz-bz)*(lz-bz);
+    secondary+=20*brdf*light_cell/(d2*d2);
+   }
+   total+=secondary*brdf*4*area_cell/(d1*d1);
+  }
+ return total/2;
+}
+std::vector<Triangle> gi_scene() {
+ return {
+ {{-6,0,-6},{6,0,6},{6,0,-6}},{{-6,0,-6},{-6,0,6},{6,0,6}},
+ {{-1,2,-1},{1,2,-1},{1,2,1}},{{-1,2,-1},{1,2,1},{-1,2,1}},
+ {{2,1,-0.5},{3,1,0.5},{3,1,-0.5}},{{2,1,-0.5},{2,1,0.5},{3,1,0.5}}
+ };
+}
+void gi_measure_tests(const Bvh& bvh) {
+ const Surface a{{0,0,0},{0,1,0},{0.8,0.8,0.8},true};
+ const Surface b{{1,0,0},{0,1,0},{0.8,0.8,0.8},true};
+ GiSample sample{{0,2,0},{0,-1,0},{2,2,2},0};
+ const auto ka=gi_area_scale(a,sample),kb=gi_area_scale(b,sample);
+ check(near(ka,0.25,1e-15)&&near(kb,2/std::pow(5.0,1.5),1e-15),"solid angle area differential");
+ check(near(kb/ka,8/std::pow(5.0,1.5),1e-15),"reconnection jacobian");
+ const auto pi=std::numbers::pi_v<double>;
+ sample.area_pdf=gi_area_pdf(a,sample,1/pi);
+ check(near(sample.area_pdf,0.25/pi,1e-15),"area PDF conversion");
+ check(near(gi_integrand(a,sample).x/sample.area_pdf,1.6,1e-14),"area directional estimator equality");
+ Pcg32 rng(123,8);
+ GiReservoir src{},dst{};
+ const auto pa=gi_target(a,sample),pb=gi_target(b,sample);
+ check(src.add(sample,pa,pa/sample.area_pdf,1,rng),"source GI add");
+ src.finalize(1);
+ check(reuse_gi_fresh(dst,src,b,rng),"shift fresh sample");
+ dst.finalize(24);
+ check(near(dst.W,src.W,1e-12)&&near(dst.sum,pb/src.sample.area_pdf,1e-12),"no duplicate Jacobian");
+ check(near(shade_gi(b,dst,bvh,1e-4).x,gi_integrand(b,sample).x/sample.area_pdf,1e-12),"reconnected output");
+ GiReservoir zero{};
+ check(zero.add({},0,0,1,rng)&&reuse_gi_fresh(dst,zero,b,rng),"miss counted in reuse");
+ dst.finalize(24);
+ check(dst.M==2&&near(dst.W,src.W/2,1e-12),"zero draw normalization");
+ check(!reuse_gi_fresh(src,dst,b,rng),"recursive GI inputs refused");
+ auto invalid=sample; invalid.hit_normal={0,1,0};
+ check(gi_area_scale(a,invalid)==0&&gi_target(a,invalid)==0,"backface rejection");
+ invalid.hit_pos=a.position;
+ check(gi_area_scale(a,invalid)==0&&gi_area_pdf(a,sample,std::nan(""))==0,"degenerate/nonfinite density");
+ auto blocked_scene=gi_scene();
+ blocked_scene.push_back({{-2,1,-2},{2,1,-2},{2,1,2}});
+ blocked_scene.push_back({{-2,1,-2},{2,1,2},{-2,1,2}});
+ Bvh blocked;
+ check(blocked.build(blocked_scene).ok,"GI blocker build");
+ check(same(shade_gi(b,src,blocked,1e-4),{}),"shifted GI visibility rejected");
+}
+void gi_sweep(const Bvh& bvh,std::span<const EmissiveTriangle> lights,double expected,bool reuse_enabled) {
+ constexpr unsigned frames=4096;
+ constexpr unsigned seeds=8;
+ constexpr unsigned width=2,height=1;
+ auto cam=[](unsigned x,unsigned,unsigned,unsigned) {
+  return Ray{{-0.25+0.5*x,0.5,0},{0,-1,0}};
+ };
+ auto proj=[](Vec3 p,double& u,double& v){u=p.x+0.5;v=0.5;return true;};
+ double sums=0,squares=0;
+ unsigned reused=0,zero_draws=0;
+ for(unsigned seed=0;seed<seeds;++seed) {
+  FrameBuffers a,b;
+  const auto budget=FrameBuffers::required_bytes(width,height);
+  check(a.resize(width,height,budget)&&b.resize(width,height,budget),"GI framebuffer admitted");
+  Config cfg{};cfg.seed=500003+seed;cfg.temporal=reuse_enabled;cfg.gi_reuse=reuse_enabled;
+  cfg.spatial_samples=reuse_enabled?4u:0u;cfg.radius_px=1;cfg.reproject_distance=1;
+  double sum=0;
+  for(unsigned f=0;f<frames;++f) {
+   cfg.frame=f;cfg.reverse=false;
+   if(!trace_restir_frame(a,bvh,lights,cam,proj,cfg)) {check(false,"GI frame failed");return;}
+   cfg.reverse=true;
+   if(!trace_restir_frame(b,bvh,lights,cam,proj,cfg)) {check(false,"GI reverse frame failed");return;}
+   for(std::size_t i=0;i<a.previous.size();++i) {
+    const auto& p=a.previous[i];const auto& q=b.previous[i];
+    check(p.surface.valid&&p.gi_initial.M==1,"every primary GI draw counted");
+    check(nonnegative(p.indirect)&&same(p.direct,{})&&same(p.hdr,p.indirect),"isolated GI diagnostic");
+    check(p.gi.M>=1&&p.gi.M<=(reuse_enabled?3u:1u)&&std::isfinite(p.gi.W),"GI reuse count bounded");
+    check(same(p.indirect,q.indirect)&&p.gi.W==q.gi.W&&p.gi.M==q.gi.M,"GI traversal invariance");
+    if(!p.gi_initial.selected) ++zero_draws;
+    if(p.gi.M>1) ++reused;
+    sum+=p.indirect.x;
+   }
+  }
+  const double mean=sum/(frames*width*height);sums+=mean;squares+=mean*mean;
+  if(reuse_enabled) {
+   cfg.frame=frames;cfg.scene_revision=1;cfg.spatial_samples=0;
+   check(trace_restir_frame(a,bvh,lights,cam,proj,cfg)&&a.previous[0].gi.M==1,"GI revision clears temporal reuse");
+  }
+ }
+ const double mean=sums/seeds;
+ const double se=std::sqrt((std::max)(0.0,(squares-sums*sums/seeds)/(seeds-1)/seeds));
+ const double rel=std::abs(mean-expected)/expected;
+ std::printf("GI %s: mean=%.12f ref=%.12f rel=%.8f seed_SE=%.12f reused=%u zero_draws=%u\n",
+  reuse_enabled?"fresh-pool":"fresh",mean,expected,rel,se,reused,zero_draws);
+ check(rel<0.05,"GI numerical reference tolerance");
+ check(zero_draws>0&&(!reuse_enabled||reused>0),"GI zero paths and reuse exercised");
+}
+void gi_regression() {
+ Bvh bvh;
+ check(bvh.build(gi_scene()).ok,"GI reference scene builds");
+ const std::array<EmissiveTriangle,2> lights{{{4,{20,20,20}},{5,{20,20,20}}}};
+ gi_measure_tests(bvh);
+ const auto r16=gi_reference(16),r32=gi_reference(32),r64=gi_reference(64);
+ std::printf("GI grids 16/32/64: %.12f %.12f %.12f\n",r16,r32,r64);
+ check(r64>0&&std::abs(r64-r32)/r64<0.002&&std::abs(r64-r32)<std::abs(r32-r16),"GI quadrature convergence");
+ gi_sweep(bvh,lights,r64,false);gi_sweep(bvh,lights,r64,true);
+}
+
 }
 int main() {
  arithmetic();
@@ -185,6 +310,7 @@ int main() {
  check(r128>0&&std::abs(r64-r128)/r128<0.001&&std::abs(r32-r64)<std::abs(r16-r32),"reference convergence");
  sweep(bvh,lights,false,r128); sweep(bvh,lights,true,r128);
  scenarios(bvh,lights);
+ gi_regression();
  std::printf("RESTIR checks=%u failures=%u\n",checks,failures);
  return failures?1:0;
 }

@@ -47,7 +47,7 @@ inline double area_to_solid_angle(double p_area,double d2,double light_cos) noex
 }
 struct Surface { Vec3 position{}, normal{}, albedo{0.8,0.8,0.8}; bool valid=false; };
 struct DiSample { Vec3 position{}, normal{}, emission{}; double area_pdf=0; };
-struct GiSample { Vec3 hit_pos{}, hit_normal{}, outgoing{}; double directional_pdf=0; };
+struct GiSample { Vec3 hit_pos{}, hit_normal{}, outgoing{}; double area_pdf=0; }; // area density at the secondary vertex
 template<class Sample> struct Reservoir {
  Sample sample{};
  double sum=0, W=0, target=0;
@@ -117,5 +117,48 @@ inline bool reuse(DiReservoir& dst,const DiReservoir& src,const Surface& x,
  const double w=(src.selected?p*src.W*static_cast<double>(m):0);
  if(p>0&&!positive(w)) return false;
  return dst.add(src.sample,p,w,m,rng);
+}
+// Differential solid angle per unit area on the secondary surface.
+// p_A(y | x) = p_omega(wi | x) * abs(n_y . -wi) / |y-x|^2.
+// One-sided Lambertian paths only; a shared secondary area measure absorbs
+// the reconnection Jacobian, so reuse must NOT multiply another Jacobian.
+inline double gi_area_scale(const Surface& x,const GiSample& s) noexcept {
+ if(!x.valid||!all_finite(x.position)||!all_finite(s.hit_pos)||!all_finite(s.hit_normal)) return 0;
+ const Vec3 d=s.hit_pos-x.position;
+ const double d2=dot(d,d);
+ if(!positive(d2)) return 0;
+ const double c=dot(s.hit_normal,d*(-1/std::sqrt(d2)));
+ if(!positive(c)) return 0;
+ const double a=(std::min)(c,1.0)/d2;
+ return positive(a)?a:0;
+}
+inline double gi_area_pdf(const Surface& x,const GiSample& s,double p_omega) noexcept {
+ if(!positive(p_omega)) return 0;
+ const auto p=p_omega*gi_area_scale(x,s);
+ return positive(p)?p:0;
+}
+inline Vec3 gi_integrand(const Surface& x,const GiSample& s) noexcept {
+ // The same Lambertian geometry kernel as DI; outgoing is reflected
+ // secondary radiance without the direct emission term.
+ return direct_integrand(x,{s.hit_pos,s.hit_normal,s.outgoing,s.area_pdf});
+}
+inline double gi_target(const Surface& x,const GiSample& s) noexcept {
+ return luminance(gi_integrand(x,s));
+}
+inline Vec3 shade_gi(const Surface& x,const GiReservoir& r,const Bvh& bvh,double eps) noexcept {
+ if(!r.selected||!positive(r.W)||!segment_visible(bvh,x.position,r.sample.hit_pos,eps)) return {};
+ const auto c=gi_integrand(x,r.sample)*r.W;
+ return nonnegative(c)?c:Vec3{};
+}
+// Only fresh source draws (M=1, including misses) are pooled. No recursively
+// reused reservoirs, and no claim for sources with different path support.
+inline bool reuse_gi_fresh(GiReservoir& dst,const GiReservoir& src,const Surface& x,
+                           Pcg32& rng) noexcept {
+ if(!src.M) return true;
+ if(src.M!=1) return false;
+ const auto p=src.selected?gi_target(x,src.sample):0;
+ const auto w=src.selected?p*src.W:0;
+ if(p>0&&!positive(w)) return false;
+ return dst.add(src.sample,p,w,1,rng);
 }
 } // namespace mtb::lsr::restir

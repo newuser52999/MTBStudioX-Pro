@@ -12,7 +12,7 @@ struct EmissiveTriangle { std::uint32_t triangle=0; Vec3 emission{}; };
 struct Pixel {
  Surface surface{};
  DiReservoir initial{}, di{};
- GiReservoir gi{}; // current one-bounce diagnostic, no GI path reuse yet
+ GiReservoir gi_initial{}, gi{}; // immutable fresh proposal and selected GI output
  Vec3 direct{}, indirect{}, emission{}, hdr{};
 };
 struct FrameBuffers {
@@ -44,6 +44,7 @@ struct Config {
  unsigned candidates=4, history_cap=24, spatial_samples=4, radius_px=2;
  double reproject_distance=0.5, eps=1e-4;
  bool temporal=true, gi=true, reverse=false;
+ bool gi_reuse=false; // opt-in common-support experiment, fresh inputs only
 };
 inline std::uint64_t mix_seed(std::uint64_t v) noexcept {
  v=(v^(v>>30u))*0xbf58476d1ce4e5b9ULL;
@@ -104,26 +105,27 @@ inline bool compatible(const Surface& a,const Surface& b,double distance) {
 inline void sample_gi(Pixel& pixel,const Bvh& bvh,std::span<const EmissiveTriangle> lights,
                       const Config& cfg,Pcg32& rng) {
  const auto& x=pixel.surface;
+ // A missed or zero-contribution path is still one draw.
+ const auto zero=[&] { pixel.gi_initial={}; (void)pixel.gi_initial.add({},0,0,1,rng); };
  const auto a=rng.uniform(), b=rng.uniform(), r=std::sqrt(a);
  const double phi=2*kPi*b;
  const Vec3 wi=Frame(x.normal).to_world({r*std::cos(phi),r*std::sin(phi),std::sqrt(1-a)});
  const Ray ray{x.position,wi};
  TriHit hit{};
- if(!bvh.nearest(ray,cfg.eps,1e30,hit)) return;
+ if(!bvh.nearest(ray,cfg.eps,1e30,hit)) { zero(); return; }
  const auto secondary=surface_from_hit(bvh,ray,hit);
  // Primary light hits already belong to DI, so exclude emissive term here.
  // Still evaluate reflected NEE at the secondary surface if front-facing.
- if(!secondary.valid||dot(secondary.normal,wi*-1)<=0) return;
+ if(!secondary.valid||dot(secondary.normal,wi*-1)<=0) { zero(); return; }
  const auto d=initial_di(bvh,lights,secondary,cfg.candidates,rng);
  const auto outgoing=shade_di(secondary,d,bvh,cfg.eps);
  const double pdf=(std::max)(0.0,dot(x.normal,wi))/kPi;
- if(!positive(pdf)) return;
- const GiSample s{secondary.position,secondary.normal,outgoing,pdf};
- const Vec3 f=x.albedo.mul(outgoing)*pdf;
- const double p=luminance(f);
- if(!pixel.gi.add(s,p,p/pdf,1,rng)) return;
- pixel.gi.finalize(1);
- pixel.indirect=f*pixel.gi.W;
+ GiSample s{secondary.position,secondary.normal,outgoing,0};
+ s.area_pdf=gi_area_pdf(x,s,pdf);
+ if(!positive(s.area_pdf)) { zero(); return; }
+ const double p=gi_target(x,s);
+ if(!pixel.gi_initial.add(s,p,p/s.area_pdf,1,rng)) { zero(); return; }
+ pixel.gi_initial.finalize(1);
 }
 template<class Camera,class Project>
 bool trace_restir_frame(FrameBuffers& fb,const Bvh& bvh,std::span<const EmissiveTriangle> lights,
@@ -155,6 +157,8 @@ bool trace_restir_frame(FrameBuffers& fb,const Bvh& bvh,std::span<const Emissive
   if(!p.surface.valid) continue;
   auto rng=pixel_rng(cfg.seed,cfg.frame,i,2);
   p.di=p.initial;
+  p.gi=p.gi_initial;
+  auto gi_rng=pixel_rng(cfg.seed,cfg.frame,i,3);
   if(history) {
    double u=0,v=0;
    if(project(p.surface.position,u,v)&&std::isfinite(u)&&std::isfinite(v)&&u>=0&&u<1&&v>=0&&v<1) {
@@ -163,6 +167,8 @@ bool trace_restir_frame(FrameBuffers& fb,const Bvh& bvh,std::span<const Emissive
      const auto& prev=fb.previous[static_cast<std::size_t>(y)*fb.width+x];
      if(compatible(p.surface,prev.surface,cfg.reproject_distance)&&
         !reuse(p.di,prev.di,p.surface,cfg.history_cap,rng)) return false;
+     if(cfg.gi&&cfg.gi_reuse&&compatible(p.surface,prev.surface,cfg.reproject_distance)&&
+        !reuse_gi_fresh(p.gi,prev.gi_initial,p.surface,gi_rng)) return false;
     }
    }
   }
@@ -180,9 +186,13 @@ bool trace_restir_frame(FrameBuffers& fb,const Bvh& bvh,std::span<const Emissive
    const auto& q=fb.current[idx];
    if(compatible(p.surface,q.surface,cfg.reproject_distance)&&
       !reuse(p.di,q.initial,p.surface,cfg.history_cap,rng)) return false;
+   if(cfg.gi&&cfg.gi_reuse&&compatible(p.surface,q.surface,cfg.reproject_distance)&&
+      !reuse_gi_fresh(p.gi,q.gi_initial,p.surface,gi_rng)) return false;
   }
   p.di.finalize(cfg.history_cap);
   p.direct=shade_di(p.surface,p.di,bvh,cfg.eps);
+  p.gi.finalize(cfg.history_cap);
+  p.indirect=shade_gi(p.surface,p.gi,bvh,cfg.eps);
   p.hdr=p.direct+p.indirect+p.emission;
   if(!nonnegative(p.hdr)) return false;
  }
