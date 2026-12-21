@@ -60,8 +60,9 @@ uploads; integrating owner does that separately. Existing generation seed
 behavior is unchanged. The local source is usable across AMD, Intel and
 other CPU targets by design; AMD hardware execution not yet performed.
 
-Claude: register `character_badge_test` in existing CMake and smoke lists,
-only call this for missing character portrait/thumbnail, retain shared
+Claude: existing registered `character_generation_test` now contains the badge
+regressions and all previous generation checks (NDEBUG-safe). No CMake or CI
+change required. Only call this for missing character portrait/thumbnail, retain shared
 reservation through image lifetime and account for any renderer upload.
 Include DiceBear MIT notice in end-user distribution. UI and Windows
 integration are not part of this PR. Existing image/sprite renderer can
@@ -70,12 +71,15 @@ consume the returned RGBA buffer. No protected path modified.
 ## Actual verification
 
 GCC 14.2 from exact base dependency headers, Linux host:
-- Strict C++20 Release/NDEBUG: 329,069 checks, 0 failures.
-- Strict C++17 debug: 329,069 checks, 0 failures (legacy portability).
-- Strict C++20 ASan/UBSan: 329,069 checks, 0 failures, leak detection disabled;
+- Strict C++20 Release/NDEBUG: 329,105 checks, 0 failures.
+- Strict C++17 debug: 329,105 checks, 0 failures (legacy portability).
+- Strict C++20 ASan/UBSan: 329,105 checks, 0 failures, leak detection disabled;
   no independent LSan claim.
-- Existing character_generation_test and image_budget_test: strict C++20
-  optimized with assertions active, exit 0.
+- Existing generation and image-budget tests passed separately before combining.
+  All 36 prior generation checks preserved and active even under NDEBUG in the
+  combined registered test. Initial PR fast build rejected unregistered
+  character_badge_test.cpp (run 50712964113); combined into existing target
+  rather than modify protected CMake/CI. Full Windows recheck pending.
 - Reference values: Node ran pinned TypeScript after removal of only type
   annotations and export declaration; five seeds, three output words each
   matched in C++.
@@ -86,17 +90,17 @@ GCC 14.2 from exact base dependency headers, Linux host:
 
 Reproduction from repository root:
 ```sh
-g++ -std=c++20 -O2 -DNDEBUG -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror WindowsNext/Tests/character_badge_test.cpp -o badge_test
+g++ -std=c++20 -O2 -DNDEBUG -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror WindowsNext/Tests/character_generation_test.cpp -o badge_test
 ./badge_test
-g++ -std=c++17 -O0 -g -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror WindowsNext/Tests/character_badge_test.cpp -o badge_debug
+g++ -std=c++17 -O0 -g -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror WindowsNext/Tests/character_generation_test.cpp -o badge_debug
 ./badge_debug
-g++ -std=c++20 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror WindowsNext/Tests/character_badge_test.cpp -o badge_san
+g++ -std=c++20 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror WindowsNext/Tests/character_generation_test.cpp -o badge_san
 ASAN_OPTIONS=detect_leaks=0 ./badge_san
 ```
 
 SHA-256:
 - character_badge.hpp: ecb147d276f4f6609dfff0593676964235346f26b04476dd4bbd44832052862e
-- character_badge_test.cpp: 7d278d46095e79419b25e1d3c58466f57446c3d76dba876d895bbbecec912924
+- character_generation_test.cpp: 080948a761294b885a0cb701424294e1ec776a4358e6c4c5300928761c2c6b2c
 - DICEBEAR_MIT.txt: e337900e7ad5e9d1dd79d57897fa5c21043c10d8c9cbfe40e652a3269740f5cf
 
 Base CI showed completed successful WindowsNext fast build and Windows smoke
