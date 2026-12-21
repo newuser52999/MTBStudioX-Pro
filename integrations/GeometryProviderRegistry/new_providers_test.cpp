@@ -5,7 +5,7 @@
 using namespace mtb::geometry;
 int main() {
  auto c=catalogue();
- assert(c.size()==9);
+ assert(c.size()==13);
  for(auto provider:{Provider::StableDreamFusion,Provider::Unique3D,Provider::TripoSG,Provider::Magic123}) {
   Request r; r.enabled=true; r.id=provider;
   if(provider==Provider::StableDreamFusion)r.task=Task::TextToMesh;

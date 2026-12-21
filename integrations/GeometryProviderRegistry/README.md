@@ -2,7 +2,7 @@
 
 This is an independent C++17 contract layer only; no actual mesh-generating inference or full Windows AppShell integrations have been verified.
 
-The registry currently identifies six optional providers: ForMesh3D, Hunyuan3D-2, img2threejs, Stable DreamFusion, Unique3D and TripoSG. Per-provider feature selection, hardware readiness and license gates apply. Restricted/unknown licences are disabled until separately approved; user approval of MTBStudioX Pro alone cannot override upstream licences.
+The registry identifies nine optional provider IDs: ForMesh3D, Hunyuan3D-2, img2threejs, Stable DreamFusion, Unique3D, TripoSG, Magic123, TRELLIS.2 and Hunyuan3D-2.1. Both new version-specific providers are deliberately unapproved, uninstalled and disabled; see TRELLIS2_HANDOFF.md. Per-provider feature selection, hardware readiness and license gates apply. Restricted/unknown licences are disabled until separately approved; user approval of MTBStudioX Pro alone cannot override upstream licences.
 
 Core implementation:
 - `provider.hpp`: provider/task/device and licence eligibility; disabled until opt-in.
@@ -15,4 +15,4 @@ Local test command: `cmake -S integrations/GeometryProviderRegistry -B build/geo
 
 2026-12-12 test environment: Linux GCC 14.2 / CMake, all five independent CTest targets passed (see local build record). Windows AppShell, model weights, inference output, real AssetDatabase, arbitrary GLB mesh safety and AMD/NPU accelerators are not yet tested.
 
-No third-party source code or model weights are vendored. Preserve MTBX physics, MTB LSR and original project files; the optional providers should attach only through checked worker/adapters and stage/preview/approval flows. Respect each upstream project's specific code/model/dependency licences, geographic restrictions and attribution.
+A small C++20 sparse attribute predictor adapted from Microsoft TRELLIS.2 is separately included under its MIT notice; see TRELLIS2_HANDOFF.md. No third-party model weights or inference runtimes are vendored. Preserve MTBX physics, MTB LSR and original project files; the optional providers should attach only through checked worker/adapters and stage/preview/approval flows. Respect each upstream project's specific code/model/dependency licences, geographic restrictions and attribution.
