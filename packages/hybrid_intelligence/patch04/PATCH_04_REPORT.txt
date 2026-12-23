@@ -1,0 +1,17 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE
+P0 PATCH 04 — MODEL / CODE / DATA LICENCE EVIDENCE GATE
+2026-12-24
+
+The isolated C++20 component adds a conservative decision gate for source code, model weights, datasets and runtime binaries. It requires asset identity, SHA-256 digest, SPDX identifier, verified evidence state, reviewer, evidence URI, matching digest, asset-kind scope and explicit permitted use. It distinguishes personal local use, commercial internal use and commercial redistribution. Non-commercial Creative Commons identifiers are denied for commercial use.
+
+Important: this component is a policy gate, not legal advice and not an authoritative SPDX parser or licence oracle. It does not prove that submitted evidence is truthful. A human review process must validate upstream licence text, model-card/checkpoint terms, dataset rights, dependency notices and any separate patent/attribution obligations. It never changes upstream rights.
+
+The existing UpscaleRegistry provider.hpp was inspected. It already contains a basic metadata selector and explicit noncommercial denial. Patch 04 is a separate broader evidence layer; no existing provider code was overwritten or wired in.
+
+Files:
+- include/mtbx/hi/license_authority.hpp
+- src/license_authority.cpp
+- tests/license_authority_tests.cpp
+- CMakeLists.txt
+
+Verification planned: standalone strict-warning C++20 build and focused tests. Windows/MSVC, TSan, repository integration and production legal review remain outstanding.
