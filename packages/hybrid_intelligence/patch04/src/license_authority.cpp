@@ -1,5 +1,12 @@
 #include "mtbx/hi/license_authority.hpp"
 namespace mtbx::hi::patch04 {
+namespace {
+bool contains_noncommercial_license(std::string_view expression) noexcept {
+    // Conservative guard: SPDX expressions may contain multiple identifiers.
+    // Reject any Creative Commons BY-NC identifier instead of enumerating versions.
+    return expression.find("CC-BY-NC") != std::string_view::npos;
+}
+}
 bool is_sha256(std::string_view value) noexcept {
     if (value.size() != 64u) return false;
     for (const char c : value) {
@@ -32,9 +39,8 @@ Evaluation evaluate(const Asset& asset, IntendedUse use, std::uint64_t now) noex
     case AssetKind::RuntimeBinary: kind_covered = ev.covers_runtime_binary; break;
     }
     if (!kind_covered) return {Decision::DenyScopeMismatch};
-    if (ev.spdx_id == "CC-BY-NC-4.0" || ev.spdx_id == "CC-BY-NC-SA-4.0" ||
-        ev.spdx_id == "CC-BY-NC-ND-4.0" || ev.spdx_id == "CC-BY-NC-SA-3.0")
-        if (use != IntendedUse::PersonalLocal) return {Decision::DenyNonCommercial};
+    if (contains_noncommercial_license(ev.spdx_id) && use != IntendedUse::PersonalLocal)
+        return {Decision::DenyNonCommercial};
     bool use_granted = false;
     switch (use) {
     case IntendedUse::PersonalLocal: use_granted = ev.personal_local; break;
