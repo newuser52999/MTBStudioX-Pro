@@ -22,9 +22,14 @@ int main() {
     CHECK(evaluate(a,IntendedUse::CommercialRedistribution,200u).decision==Decision::DenyUseNotGranted);
     a.evidence.state=EvidenceState::PendingReview;
     CHECK(evaluate(a,IntendedUse::PersonalLocal,200u).decision==Decision::DenyUnverifiedEvidence);
-    a=valid_asset(); a.evidence.spdx_id="CC-BY-NC-SA-4.0";
+    a=valid_asset();
+    const char* nc_ids[]={"CC-BY-NC-1.0","CC-BY-NC-2.0","CC-BY-NC-3.0","CC-BY-NC-4.0",
+                          "CC-BY-NC-SA-4.0","CC-BY-NC-ND-4.0","MIT OR CC-BY-NC-SA-4.0"};
+    for (const char* id : nc_ids) {
+        a.evidence.spdx_id=id;
+        CHECK(evaluate(a,IntendedUse::CommercialInternal,200u).decision==Decision::DenyNonCommercial);
+    }
     CHECK(evaluate(a,IntendedUse::PersonalLocal,200u).allowed());
-    CHECK(evaluate(a,IntendedUse::CommercialInternal,200u).decision==Decision::DenyNonCommercial);
     a=valid_asset(); a.evidence.asset_sha256=std::string(64,'b');
     CHECK(evaluate(a,IntendedUse::PersonalLocal,200u).decision==Decision::DenyScopeMismatch);
     a=valid_asset(); a.evidence.covers_weights=false;
