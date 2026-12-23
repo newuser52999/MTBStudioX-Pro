@@ -1,0 +1,39 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE
+P0 PATCH 03 — UMA RESERVATION LIFETIME SAFETY
+Date: 2026-12-24
+
+DELIVERABLES
+- packages/hybrid_intelligence/patch03/include/mtbx/hi/uma_reservation_ledger.hpp
+- packages/hybrid_intelligence/patch03/tests/uma_reservation_ledger_tests.cpp
+- packages/hybrid_intelligence/patch03/CMakeLists.txt
+
+IMPLEMENTED
+1. Move-only reservation token.
+2. Shared ledger state retained by outstanding tokens even if the ledger facade is destroyed first.
+3. Idempotent release request; a token cannot release the same reservation twice.
+4. Fence-gated retirement: memory remains charged until the completed GPU fence reaches the requested retirement fence.
+5. Overflow-safe capacity admission and reservation ID exhaustion guard.
+6. Mutex-protected accounting and snapshots.
+7. Standalone CMake target; no root CMake, Editor, AppShell, CI, or main branch changes.
+
+LOCAL VERIFICATION
+- GCC C++20 strict warning build: PASS.
+- Unit tests: 21/21 PASS.
+- AddressSanitizer + UndefinedBehaviorSanitizer: 21/21 PASS.
+- The standalone local implementation was tested; the GitHub branch has not yet run GitHub Actions or a Windows/MSVC build.
+
+GITHUB
+- Branch: codex/hi-p0-patch03-uma-lifetime-20261224
+- Draft PR: https://github.com/newuser52999/MTBStudioX-Pro/pull/109
+- Base: claude-physics-development
+- Not merged.
+
+LIMITATIONS / NEXT
+- This is an isolated compatibility ledger, not yet wired into the repository's authoritative IUmaLedger or ModelLease.
+- Recover and compare the actual ledger/token interface before writing an adapter.
+- Add concurrency stress tests and ThreadSanitizer verification.
+- Verify fence semantics against the renderer's actual fence timeline and device-loss path.
+- Run Windows/MSVC and AMD target hardware tests when available.
+
+NO CLAIMS
+No full build completion, production GPU verification, Windows verification, or integration into the authoritative model lifecycle is claimed.
