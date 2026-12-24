@@ -12,6 +12,7 @@
 #include "voice_line_player.hpp"
 #include "wav_decoder.hpp"
 #include "local_ai_runtime.hpp"
+#include "intelligence/local_research.hpp"
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -86,6 +87,11 @@ class HybridEngine {
  std::filesystem::path project_asset_root_;
  settings::Preferences preferences_{};
  ai::LocalAiRuntime ai_runtime_;
+ bool local_npu_ready()const {
+  const auto status=detect_npu();
+  return status==NpuStatus::Detected||
+      (preferences_.compute==settings::Compute::NPU&&status!=NpuStatus::NotDetected);
+ }
  bool graphics_started_=false;
  bool renderer_started_=false;
  bool physics_started_=false;
@@ -709,9 +715,14 @@ public:
   const bool offline_first=project_.setup().offline_first||
       project_.ai().provider()==sim_make::AiProvider::Local;
   ai_runtime_.configure_policy(offline_first,online_permitted,paid_consent,external_data_consent);
-  const bool npu_ready=(detect_npu()==NpuStatus::Detected)||
-      (preferences_.compute==settings::Compute::NPU&&detect_npu()!=NpuStatus::NotDetected);
-  return ai_runtime_.execute(request,npu_ready,preferred,ai::studio_from_engine(project_.setup().engine));
+  return ai_runtime_.execute(request,local_npu_ready(),preferred,ai::studio_from_engine(project_.setup().engine));
+ }
+ ai::LocalResearchResult query_local_research(
+     const ai::AiTaskRequest& request,const sim_make::ResearchSource& source,
+     const std::string& retrieved_utc,ai::v2::research::ResearchQuarantine& quarantine) {
+  if(!project_.open())return {};
+  return ai::query_local_research(ai_runtime_,project_.ai(),request,source,retrieved_utc,
+      quarantine,local_npu_ready(),ai::studio_from_engine(project_.setup().engine));
  }
  std::vector<ai::LocalKnowledgeMatch> query_offline_knowledge(
      const std::string& query,const std::string& domain={},std::size_t max_results=5)const {

@@ -104,6 +104,10 @@ class ResearchQuarantine final {
             static_cast<unsigned>(item.licence_authority) <= static_cast<unsigned>(VerificationAuthority::HumanReviewer);
     }
 public:
+    IngestionResult capture_proposal(ResearchEvidence item) {
+        item.id = "local:" + fingerprint(item);
+        return capture(std::move(item));
+    }
     IngestionResult capture(ResearchEvidence item) {
         if (!valid(item)) return {false, false, "Malformed or over-limit research evidence.", {}};
         if (item.state != ReviewState::Captured ||

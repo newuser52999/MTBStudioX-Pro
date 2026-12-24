@@ -129,6 +129,8 @@ int main(){
  ai::LocalLlmProvider engine_llm(engine_llm_cfg,[&](const ai::LocalHttpRequest& r)->ai::LocalHttpResponse{
   local_body=r.body;
   if(r.url!="http://localhost:52625/v1/chat/completions")return {404,""};
+  if(r.body.find("trial-formula")!=std::string::npos)
+   return {200,R"({"choices":[{"message":{"content":"Use $dt / steps$ in this trial."}}]})"};
   return {200,"{\"choices\":[{\"message\":{\"content\":\"Local model grounded game stage guidance.\"}}]}"};
  });
  if(!ai_host.ai_runtime().register_provider(&engine_llm))return 39;
@@ -139,5 +141,15 @@ int main(){
  const auto scoped=ai_host.query_ai({"stage physics"});
  if(!scoped.ok||scoped.local_evidence_ids.size()!=1||
     local_body.find("physics-fixture")==std::string::npos)return 42;
+ ai::v2::research::ResearchQuarantine proposals;
+ const sim_make::ResearchSource source{"https://example.org/timestep","1","Physics methods"};
+ if(!ai_host.project().ai().set_research_enabled(true)||
+    !ai_host.project().ai().record_source(source))return 43;
+ const auto research=ai_host.query_local_research({"trial-formula stage physics"},source,
+    "2026-12-24T00:00:00Z",proposals);
+ if(research.captured_ids.size()!=1||local_body.find("physics-fixture")!=std::string::npos)return 44;
+ const auto* proposal=proposals.find(research.captured_ids.front());
+ if(!proposal||proposal->studio_scope!="Game"||proposal->body!="dt / steps"||
+    proposal->state!=ai::v2::research::ReviewState::Captured)return 45;
  return 0;
 }

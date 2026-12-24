@@ -1,4 +1,5 @@
 #include "../../Source/Core/local_llm_provider.hpp"
+#include "../../Source/Core/intelligence/local_research.hpp"
 #include "../../Source/Core/intelligence/ai_research_algorithm_evaluation.hpp"
 #include "../../Source/Core/intelligence/ai_research_learning_bridge.hpp"
 #include "../../Source/Core/intelligence/ai_research_failure_learning.hpp"
@@ -23,9 +24,45 @@ static int write_evidence(const fs::path& path) {
     auto report = research::ResearchKnowledgeExtractor{}.extract(
         "Use $mesh_weight / samples$ for this trial.", source);
     if (report.candidates.size() != 1) return 1;
-    auto item = research::to_quarantined_evidence(report.candidates.front(), "mesh:formula");
     research::ResearchQuarantine quarantine;
-    if (!quarantine.capture(item).accepted || !quarantine.mark_parsed(item.id)) return 2;
+    ai::LocalAiRuntime runtime;
+    ai::LocalLlmConfig config;
+    config.device_provider = ai::Provider::LocalCpu;
+    config.enabled = true;
+    unsigned calls = 0;
+    ai::LocalLlmProvider model(config, [&](const ai::LocalHttpRequest& request) {
+        ++calls;
+        if (request.body.find("Reference excerpts") != std::string::npos)
+            return ai::LocalHttpResponse{400,{}};
+        return ai::LocalHttpResponse{200,
+            R"({"choices":[{"message":{"content":"Use $mesh_weight / samples$ for this trial."}}]})"};
+    });
+    if (!runtime.register_provider(&model)) return 34;
+    mtb::sim_make::AiPolicy policy;
+    mtb::sim_make::ResearchSource registered{source.source_url, source.source_version, source.source_title};
+    ai::AiTaskRequest query;
+    query.prompt = "Extract the mesh sampling formula from this excerpt: mesh_weight / samples";
+    query.allow_remote = true;
+    query.learn_on_success = true;
+    query.learn_entry_id = "unreviewed";
+    const auto acquire = [&] {
+        return ai::query_local_research(runtime, policy, query, registered,
+            source.retrieved_utc, quarantine, false);
+    };
+    if (acquire().response.ok || !policy.configure(mtb::sim_make::AiProvider::Local,true,false) ||
+        acquire().response.ok || !policy.set_research_enabled(true) ||
+        acquire().response.ok || calls || !policy.record_source(registered)) return 35;
+    query.domain = "unknown-studio";
+    if (acquire().response.ok || calls) return 38;
+    query.domain.clear();
+    const auto capture = acquire();
+    if (capture.captured_ids.size()!=1 || calls!=1 || !capture.response.ok ||
+        runtime.knowledge().find(query.learn_entry_id) || runtime.memory().size()) return 36;
+    const auto item = *quarantine.find(capture.captured_ids.front());
+    if (item.state!=research::ReviewState::Captured || item.provider!="local" ||
+        item.model_revision!=capture.response.provenance || item.body!="mesh_weight / samples" ||
+        !item.source_content_sha256.empty() || !item.licence_spdx.empty()) return 37;
+    if (acquire().duplicates!=1 || quarantine.size()!=1 || !quarantine.mark_parsed(item.id)) return 2;
     if (research::promote_approved_research(quarantine, item.id, store, path, 1).persisted)
         return 3;
     using Authority = research::VerificationAuthority;

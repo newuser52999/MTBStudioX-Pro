@@ -1,6 +1,7 @@
 #include "../Source/Core/sim_make_ai_policy.hpp"
 #include "../Source/Core/local_ai_runtime.hpp"
 #include "../Source/Core/local_llm_provider.hpp"
+#include "../Source/Core/intelligence/local_research.hpp"
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -123,6 +124,17 @@ int main(){
  const auto remote_res=runtime.execute(req,false);
  if(!remote_res.ok||!remote_res.used_remote||remote_res.provider!=mtb::ai::Provider::Claude||
     remote_ok.calls!=1||!remote_ok.warnings.empty())return 19;
+
+ // A research request cannot silently use a paid remote fallback.
+ mtb::ai::v2::research::ResearchQuarantine quarantine;
+ AiPolicy research_policy;
+ ResearchSource registered{"https://example.test/research","v1","Research fixture"};
+ if(!research_policy.configure(AiProvider::Remote,true,true)||
+    !research_policy.set_research_enabled(true)||!research_policy.record_source(registered))return 65;
+ const auto capture=mtb::ai::query_local_research(runtime,research_policy,req,registered,
+   "2026-12-24T00:00:00Z",quarantine,false);
+ if(remote_ok.calls!=1||capture.response.used_remote||!capture.captured_ids.empty()||
+    quarantine.size()!=0||capture.diagnostic.empty())return 66;
 
  // Intelligence Core: EpisodicMemoryStore persistence, pitfall avoidance, cross-studio transfer,
  // and learning promotion so MTB AI uses what it has learned across all five studios.
