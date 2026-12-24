@@ -161,7 +161,9 @@ public:
   bool uploaded=false;
   const bool ok=viewport.clear_frame(device,monitor,[&](ID3D12GraphicsCommandList* list){
    uploaded=record(device,list,image);
-   return uploaded||(!shader_&&!cache_.contains(1));
+   // A rejected recording may reference a partially bound texture.
+   // Never submit it or present the empty clear in its place.
+   return uploaded;
   });
   if(incident&&record_failed_&&filters_){
    *incident={gpu_lab::Fault::Preview,filters_->select(device,shape_),filters_->tile_width(),filters_->identity()};
@@ -169,7 +171,7 @@ public:
   if(ok){
    cache_.release_staging_after_fence();
    transfer_={};resources_={}; // filtered_ owns the output until reset
-   if(!uploaded){reset();return false;}
+
    ready_=true;
    hold_.mark(viewport.presented_revision());
   }

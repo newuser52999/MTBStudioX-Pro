@@ -48,14 +48,25 @@ public:
   if(!pipeline_.start(device.device(),DXGI_FORMAT_R8G8B8A8_UNORM)||!cache_.start(device.device(),capacity))return false;
   ready_=true;return true;
  }
- bool add_texture(Dx12Viewport& viewport,Dx12Device& device,std::uint64_t id,const RgbaImage& image){
+ bool add_texture(Dx12Viewport& viewport,Dx12Device& device,std::uint64_t id,const RgbaImage& image,
+                  const gpu_lab::UmaMemory* additional_limit=nullptr){
   if(!ready_||!viewport.frame_ready()||!device.active()||cache_.contains(id))return false;
-  bool added=false;
-  const bool ok=viewport.clear_frame(device,false,[&](ID3D12GraphicsCommandList* list){
-   added=cache_.add(device.device(),list,id,image);return true;
-  });
-  if(ok)cache_.release_staging_after_fence();
-  return ok&&added;
+  // Budget the temporary upload as well as the resident texture. The
+  // cache checks its own total cap independently of the shared UMA limit.
+  const bool unified=is_radeon_890m(device);
+  if(unified||additional_limit){
+   const auto bytes=dx12_uma_bytes(device.device(),UmaWork::Preview,image.width,image.height);
+   if(!bytes||(additional_limit&&!additional_limit->permits(bytes)))return false;
+   if(unified&&!read_uma_memory(device).permits(bytes)){
+    if(auto plan=plan_.lock())plan->release_idle();
+    if(!read_uma_memory(device).permits(bytes))return false;
+   }
+  }
+  if(!viewport.submit_upload(device,[&](ID3D12GraphicsCommandList* list){
+   return cache_.add(device.device(),list,id,image);
+  }))return false;
+  cache_.release_staging_after_fence();
+  return true;
  }
  bool add_fighter_texture(Dx12Viewport& viewport,Dx12Device& device,const mtb::fighting::FighterSpriteAsset& asset,const RgbaImage& image){
  if(!asset.valid()||image.width!=asset.width||image.height!=asset.height)return false;
@@ -81,8 +92,10 @@ public:
  }
  bool remove_texture(Dx12Viewport& viewport,Dx12Device& device,std::uint64_t id){
  if(!ready_||!viewport.frame_ready()||!device.active()||!cache_.contains(id))return false;
- if(!viewport.clear_frame(device,false))return false;
- return cache_.remove_after_fence(id);
+ // Every successful render/upload already waited for completion.
+ if(!cache_.remove_after_fence(id))return false;
+ viewport.invalidate();
+ return true;
  }
  // Caller must confirm queue completion or device removal before reset.
  void reset_after_fence(){cache_.reset_after_fence();pipeline_={};live_=LiveSprites{};plan_.reset();enabled_=ready_=false;}

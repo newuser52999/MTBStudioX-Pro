@@ -17,7 +17,20 @@ class Dx12Viewport {
  double gpu_ms_=-1;
  UINT stride_=0;
  bool failed_=false;
- UINT64 revision_=0;
+ UINT64 revision_=0,presents_=0;
+ bool begin_commands(Dx12Device& device){
+  if(!frame_ready()||!device.active())return false;
+  // Keep the allocator and all frame resources unavailable until a
+  // rejected list is closed or a submitted list has reached its fence.
+  failed_=true;
+  return SUCCEEDED(allocator_->Reset())&&SUCCEEDED(list_->Reset(allocator_.Get(),nullptr));
+ }
+ bool execute_commands(Dx12Device& device){
+  if(FAILED(list_->Close()))return false;
+  ID3D12CommandList* lists[]={list_.Get()};
+  device.queue()->ExecuteCommandLists(1,lists);
+  return true;
+ }
  bool visible_=false;
 public:
  void invalidate(){visible_=false;++revision_;}
@@ -45,12 +58,21 @@ public:
   if(FAILED(d.queue()->GetTimestampFrequency(&frequency_))||!frequency_||
      FAILED(d.device()->CreateQueryHeap(&q,IID_PPV_ARGS(timestamps_.GetAddressOf())))||
      FAILED(d.device()->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&rd,D3D12_RESOURCE_STATE_COPY_DEST,nullptr,IID_PPV_ARGS(readback_.GetAddressOf())))){timestamps_.Reset();readback_.Reset();frequency_=0;}
-  gpu_ms_=-1;failed_=false;return true;
+  gpu_ms_=-1;failed_=false;presents_=0;return true;
  }
  using FrameRecorder=std::function<bool(ID3D12GraphicsCommandList*)>;
+ // Texture uploads use the same queue and completion rules as draws.
+ // They do not clear a back buffer, present, or generate a frame sample.
+ bool submit_upload(Dx12Device& d,const FrameRecorder& record){
+  if(!record||!begin_commands(d))return false;
+  if(!record(list_.Get())){failed_=FAILED(list_->Close());return false;}
+  if(!execute_commands(d)||!fence_.wait_idle(d))return false;
+  failed_=false;
+  invalidate();
+  return true;
+ }
  bool clear_frame(Dx12Device& d,bool monitor=true,const FrameRecorder& record={}){
-  if(!active()||failed_||!d.active())return false;
-  if(FAILED(allocator_->Reset())||FAILED(list_->Reset(allocator_.Get(),nullptr))){failed_=true;return false;}
+  if(!begin_commands(d))return false;
   if(monitor&&timestamps_)list_->EndQuery(timestamps_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0);
   const UINT i=chain_->GetCurrentBackBufferIndex();
   D3D12_RESOURCE_BARRIER b{};b.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;b.Transition.pResource=buffers_[i].Get();b.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;b.Transition.StateBefore=D3D12_RESOURCE_STATE_PRESENT;b.Transition.StateAfter=D3D12_RESOURCE_STATE_RENDER_TARGET;
@@ -67,8 +89,7 @@ public:
   }
   b.Transition.StateBefore=D3D12_RESOURCE_STATE_RENDER_TARGET;b.Transition.StateAfter=D3D12_RESOURCE_STATE_PRESENT;list_->ResourceBarrier(1,&b);
   if(monitor&&timestamps_){list_->EndQuery(timestamps_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);list_->ResolveQueryData(timestamps_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,2,readback_.Get(),0);}
-  if(FAILED(list_->Close())){failed_=true;return false;}
-  ID3D12CommandList* lists[]={list_.Get()};d.queue()->ExecuteCommandLists(1,lists);
+  if(!execute_commands(d))return false;
   const auto before=revision_;
   const HRESULT hr=present();const bool idle=fence_.wait_idle(d);
   gpu_ms_=-1;
@@ -79,7 +100,7 @@ public:
   return !failed_;
  }
  bool resize(Dx12Device& d,UINT width,UINT height){
-  if(!active()||!d.active())return false;
+  if(!frame_ready()||!d.active())return false;
   invalidate();
   if(!width||!height)return true;
   const auto current=buffers_[0]?buffers_[0]->GetDesc():D3D12_RESOURCE_DESC{};
@@ -102,6 +123,8 @@ public:
  void stop(){invalidate();timestamps_.Reset();readback_.Reset();frequency_=0;gpu_ms_=-1;fence_.stop();list_.Reset();allocator_.Reset();rtv_.Reset();for(auto& b:buffers_)b.Reset();chain_.Reset();}
  bool active()const{return chain_.Get()!=nullptr;}
  bool frame_ready()const{return active()&&!failed_;}
- HRESULT present(){return chain_?chain_->Present(1,0):E_FAIL;}
+ UINT64 present_calls()const{return presents_;}
+private:
+ HRESULT present(){++presents_;return chain_->Present(1,0);}
 };
 }

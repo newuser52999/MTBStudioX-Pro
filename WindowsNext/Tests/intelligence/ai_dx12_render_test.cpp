@@ -26,6 +26,7 @@ bool accept_allocation(){
 #define MTB_DX12_TEST_STATUS(point) diagnostic_result(TestPoint::point)
 #define MTB_DX12_TEST_ALLOCATION(w,h,dw,dh) accept_allocation()
 #include "../../Source/Core/dx12_image_preview.hpp"
+#include "../../Source/Core/dx12_character_preview.hpp"
 #include "../../Source/Core/intelligence/render_validation.hpp"
 #include "../../Source/Core/dx12_verified_filters.hpp"
 #include "../../Source/Core/dx12_live_sprites.hpp"
@@ -255,6 +256,63 @@ static void verify_warp_recovery(){
     std::cout<<"PASS explicit WARP device removal, engine restart and 320 pixels after recovery"<<std::endl;
 }
 
+// Use a private hidden swap chain to exercise the editor's queue, including
+// texture changes that must never present an intermediate clear.
+static void verify_texture_edits(mtb::Dx12Device& device){
+    using namespace mtb::sprites;
+    using namespace mtb::gpu_lab;
+    struct Window {
+        HWND handle=CreateWindowExW(0,L"STATIC",L"MTB upload diagnostic",WS_POPUP,
+            0,0,width,height,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
+        ~Window(){if(handle)DestroyWindow(handle);}
+    } window;
+    REQUIRE(window.handle);
+    mtb::Dx12Viewport viewport;
+    REQUIRE(viewport.start(device,window.handle,width,height));
+    REQUIRE(viewport.clear_frame(device,false)&&viewport.present_calls()==1);
+    const auto initial=viewport.presented_revision();
+    REQUIRE(!viewport.submit_upload(device,[&](auto*){REQUIRE(!viewport.frame_ready());return false;}));
+    REQUIRE(viewport.frame_ready()&&viewport.presented_revision()==initial);
+    CharacterPreview preview;
+    REQUIRE(preview.start(device,1));
+    const mtb::RgbaImage image{1,1,{0,255,0,255}};
+    const auto bytes=mtb::dx12_uma_bytes(device.device(),mtb::UmaWork::Preview,1,1);
+    REQUIRE(bytes&&bytes<7680*mib);
+    UmaMemory cap{32768*mib,8192*mib,8192*mib,7680*mib-bytes+1};
+    REQUIRE(!preview.add_texture(viewport,device,1,image,&cap));
+    REQUIRE(viewport.frame_ready()&&viewport.presented_revision()==initial);
+    --cap.usage;
+    for(unsigned id=1;id<=16;++id){
+        REQUIRE(preview.add_texture(viewport,device,id,image,&cap));
+        REQUIRE(!viewport.presented_revision());
+        REQUIRE(!preview.add_texture(viewport,device,id,image));
+        REQUIRE(!preview.add_texture(viewport,device,id+1,image));
+        REQUIRE(preview.remove_texture(viewport,device,id));
+        REQUIRE(!preview.remove_texture(viewport,device,id));
+        REQUIRE(viewport.frame_ready()&&viewport.present_calls()==1);
+    }
+    Dx12SpriteCache cache;
+    Dx12SpritePipeline pipe;
+    REQUIRE(cache.start(device.device(),1));
+    REQUIRE(pipe.start(device.device(),DXGI_FORMAT_R8G8B8A8_UNORM));
+    REQUIRE(viewport.submit_upload(device,[&](auto* list){return cache.add(device.device(),list,1,image);}));
+    cache.release_staging_after_fence();
+    VertexBatch batch;
+    Dx12SpriteBuffer buffer;
+    RenderSprite green{{1,{0,0,width,height},{0,0,1,1,1,0}},1,0,0,1,1};
+    REQUIRE(prepare_batch(build_quads({green},width,height),batch));
+    REQUIRE(upload_vertices(device.device(),batch,buffer));
+    const auto pixels=draw_target(device,[&](auto* list){
+        return record_sprites(list,pipe,buffer,batch,cache.textures(),cache.slots());
+    });
+    for(std::size_t i=0;i<pixels.size();i+=4)
+        REQUIRE(pixels[i]==0&&pixels[i+1]==255&&pixels[i+2]==0&&pixels[i+3]==255);
+    REQUIRE(viewport.present_calls()==1);
+    REQUIRE(present_sprites(viewport,device,pipe,buffer,batch,cache.textures(),cache.slots()));
+    REQUIRE(viewport.present_calls()==2);
+    std::cout<<"PASS 16 texture replacements, simulated UMA limit, zero intermediate presents and 320 uploaded pixels"<<std::endl;
+}
+
 int main(int argc,char** argv){
     try{
         mtb::Dx12Device device;
@@ -431,6 +489,7 @@ int main(int argc,char** argv){
         if(physical)REQUIRE(other.start_warp());
         REQUIRE(!study.filters->verified(other,{61,53,23,19}));
         REQUIRE(!study.filters->live_preview(other));
+        verify_texture_edits(device);
         verify_animation(device);
         verify_animation(device,true);
         cancelled=true;

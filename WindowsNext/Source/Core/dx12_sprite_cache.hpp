@@ -16,6 +16,7 @@ public:
  bool start(ID3D12Device* device,UINT capacity,std::uint64_t budget=256ull*1024*1024){
   if(!budget)return false;
   if(!textures_.start(device,capacity))return false;
+  slots_.reserve(capacity);
   device_=device;capacity_=capacity;budget_=budget;return true;
  }
  bool add(ID3D12Device* device,ID3D12GraphicsCommandList* list,std::uint64_t id,const RgbaImage& image){
@@ -26,12 +27,14 @@ public:
   D3D12_RESOURCE_DESC desc{};desc.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;desc.Width=image.width;desc.Height=image.height;desc.DepthOrArraySize=1;desc.MipLevels=1;desc.Format=DXGI_FORMAT_R8G8B8A8_UNORM;desc.SampleDesc.Count=1;
   const auto allocation=device->GetResourceAllocationInfo(0,1,&desc).SizeInBytes;
   if(!allocation||allocation>budget_-used_)return false;
-  auto& upload=uploads_[id];
-  if(!upload_image(device,list,image,upload)){uploads_.erase(id);return false;}
-  used_+=allocation;
   UINT slot=0;for(;slot<capacity_;++slot)if(std::none_of(slots_.begin(),slots_.end(),[slot](const auto& entry){return entry.slot==slot;}))break;
   if(slot==capacity_)return false;
-  if(!textures_.bind(device,slot,upload.texture.Get()))return false;
+  auto& upload=uploads_[id];
+  if(!upload_image(device,list,image,upload)||!textures_.bind(device,slot,upload.texture.Get())){
+   uploads_.erase(id);
+   return false;
+  }
+  used_+=allocation;
   slots_.push_back({id,slot});return true;
  }
  // Caller must confirm GPU completion before releasing a texture.
