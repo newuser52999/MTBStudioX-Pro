@@ -148,7 +148,34 @@ float3 ambientLight(float3 base,float3 pos,float3 n,float3 sunDir,uint seed) RT_
 #ifdef __cplusplus
     if(seed!=0u)return base*.43f+indirect(pos,n,sunDir,seed)*.97f;
 #endif
-    return base;
+    float3 irradiance=lerp(cam.lower,cam.upper,.5f+.5f*n.z);
+    return lerp(base,irradiance,cam.probeWeight);
+}
+float3 sunVector() RT_CONST {
+    if(cam.stage!=0u)return normalize(float3(.58f,-.69f,.64f));
+    return normalize(float3(cam.cs-cam.sunX*cam.sn,cam.sn+cam.sunX*cam.cs,
+                            .606f*cam.horizon/cam.focal));
+}
+// Metallic-roughness BRDF. GGX normal distribution, Schlick Fresnel and
+// height-correlated Smith masking. Return reflected radiance in linear light.
+float3 surfaceLight(Face f,float3 n,float3 viewDir,float3 toLight,float3 incoming,float3 ambient) RT_CONST {
+    float3 white=float3(1.f,1.f,1.f);
+    float3 base=unpackRGB(f.paint);
+    float rough=max(.09f,float(f.material&255u)/255.f);
+    float metal=float((f.material>>8)&255u)/255.f;
+    float nl=saturate(dot(n,toLight)),nv=max(.001f,dot(n,viewDir));
+    float3 hv=viewDir+toLight;
+    float3 halfway=hv*(1.f/sqrt(max(.000001f,dot(hv,hv))));
+    float nh=saturate(dot(n,halfway));
+    float a=rough*rough,aa=a*a;
+    float d=nh*nh*(aa-1.f)+1.f;
+    float distribution=aa/(3.14159265f*d*d);
+    float visibility=.5f/max(.00001f,nl*sqrt(nv*nv*(1.f-aa)+aa)+nv*sqrt(nl*nl*(1.f-aa)+aa));
+    float3 f0=lerp(white*.04f,base,metal);
+    float3 fr=lerp(f0,white,fresnel(dot(viewDir,halfway)));
+    float3 diffuse=base*(white-fr)*((1.f-metal)*.31830989f);
+    float3 direct=(diffuse+fr*(distribution*visibility))*(incoming*nl);
+    return direct+base*ambient*(1.f-.57f*metal);
 }
 float3 shadeRay(float px,float py,uint seed) RT_CONST {
     float3 origin=float3(cam.eyeX,cam.eyeY,cam.eyeZ);
@@ -159,8 +186,7 @@ float3 shadeRay(float px,float py,uint seed) RT_CONST {
     Hit hit=shoot(origin,ray,limit,false);
     if(hit.id==0xffffffffu && ground>120.f)return skyAt(ray);
     float3 pos=origin+ray*hit.t;
-    float3 sunDir=normalize(float3(cam.cs-cam.sunX*cam.sn,cam.sn+cam.sunX*cam.cs,
-                                    .606f*cam.horizon/cam.focal));
+    float3 sunDir=sunVector();
     float3 warm=float3(1.f,.61f,.29f);
     float3 haze=float3(.34f,.30f,.28f);
     float fog=saturate((hit.t-9.f)*.008f);
@@ -174,17 +200,22 @@ float3 shadeRay(float px,float py,uint seed) RT_CONST {
             float3 start=pos+n*.0005f;
             if(ndl>0.f && shoot(start,sunDir,50.f,true).id!=0xffffffffu)ndl=0.f;
             float ambient=.63f+.22f*n.z;
-            c=c*(ambientLight(float3(ambient,ambient,ambient+.08f),start,n,sunDir,seed)+warm*(ndl*1.23f));
+            float3 indirectLight=ambientLight(float3(ambient,ambient,ambient+.08f),start,n,sunDir,seed);
+            c=surfaceLight(f,n,ray*(-1.f),sunDir,warm*(ndl>0.f?5.2f:0.f),indirectLight);
+            if(cam.stage!=0u){
+                float3 fill=normalize(float3(-.67f,.45f,.42f));
+                c=c+surfaceLight(f,n,ray*(-1.f),fill,float3(.86f,1.32f,1.75f),float3(0.f,0.f,0.f));
+            }
             if(f.kind==4u){
                 float needle=noiseAt(pos.y*53.f+pos.x*47.f,pos.z*93.f);
                 float rim=needle*needle*needle*ndl;
                 c=c*(.34f+needle)+float3(.172f,.092f,.017f)*rim;
                 fog=fog*.63f;
             }
-            if(f.kind==1u || f.kind==2u){
+            if(f.kind==1u || f.kind==2u || f.kind==5u || f.kind==9u){
                 float3 dir=reflect(ray,n);
                 float3 env=bounce(start,dir);
-                float base=f.kind==2u?.51f:.17f;
+                float base=f.kind==2u?.51f:(f.kind==5u?.32f:.12f);
                 float spec=base+(.91f-base)*fresnel(-dot(n,ray));
                 c=lerp(c,env,spec);
                 float glint=1.f-saturate(dot(dir,sunDir));
@@ -193,13 +224,26 @@ float3 shadeRay(float px,float py,uint seed) RT_CONST {
         }
         // Lens scatter around the rear light strip. Geometric visibility and
         // emissive reflections are evaluated separately from this optical glow.
-        if(hit.t>5.f && hit.t<7.f){
+        if(cam.stage==0u && hit.t>5.f && hit.t<7.f){
             float lx=(abs(px-cam.lampX)/cam.lampZ-.49f);
             float ly=(py-cam.lampY)/cam.lampZ;
             float halo=saturate(1.f-lx*lx*9.f-ly*ly*53.f);
             c=c+float3(.92f,.018f,.006f)*(halo*halo*cam.lampPower);
         }
         return lerp(c,haze,fog*.79f);
+    }
+    if(cam.stage!=0u){
+        float3 start=float3(pos.x,pos.y,.001f);
+        float lit=shoot(start,sunDir,45.f,true).id==0xffffffffu?1.f:0.f;
+        float3 base=float3(.059f,.081f,.112f);
+        float seam=min(abs(pos.x-floor(pos.x+.5f)),abs(pos.y-floor(pos.y+.5f)));
+        float grain=patch(pos.x*13.f,pos.y*16.f);
+        base=base*(.82f+.31f*grain);
+        if(seam<.008f)base=base*.36f;
+        float3 c=base*(ambientLight(float3(.41f,.47f,.55f),start,float3(0.f,0.f,1.f),sunDir,seed)+warm*(lit*.83f));
+        float3 reflection=bounce(start,float3(ray.x,ray.y,-ray.z));
+        c=lerp(c,reflection,(.047f+.39f*fresnel(-ray.z))*(.62f+.38f*grain));
+        return lerp(c,haze,fog);
     }
     float y=pos.y-cam.amplitude*sin(cam.phase+pos.x*cam.frequency);
     float lane=abs(y);

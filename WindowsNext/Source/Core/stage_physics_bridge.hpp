@@ -44,7 +44,8 @@ public:
  struct CharacterContact {std::uint64_t object_id=0;bool grounded=false,blocked_by_door=false;double hazard_damage=0;std::vector<std::uint64_t> hazards;};
  bool register_character(const PhysicsBodyState& body){
  if(provider_==PhysicsProvider::None||!body.object_id||std::find(character_body_ids_.begin(),character_body_ids_.end(),body.object_id)!=character_body_ids_.end()||std::find(stage_body_ids_.begin(),stage_body_ids_.end(),body.object_id)!=stage_body_ids_.end())return false;
- if(!add_body(body))return false;character_body_ids_.push_back(body.object_id);return true;
+ if(!add_body(body))return false;
+ character_body_ids_.push_back(body.object_id);return true;
  }
  bool unregister_character(std::uint64_t id){
  auto i=std::find(character_body_ids_.begin(),character_body_ids_.end(),id);if(i==character_body_ids_.end())return false;
@@ -63,7 +64,8 @@ public:
  }
  bool detach_character_from_platform(std::uint64_t character_id){
  auto i=std::find_if(platform_passengers_.begin(),platform_passengers_.end(),[&](const auto& p){return p.character_id==character_id;});
- if(i==platform_passengers_.end())return false;platform_passengers_.erase(i);return true;
+ if(i==platform_passengers_.end())return false;
+ platform_passengers_.erase(i);return true;
  }
  // Advance kinematic platform paths and carry registered passengers by the
  // exact platform displacement without modifying their velocity.
@@ -86,11 +88,13 @@ public:
  return true;
  }
  bool set_character_velocity(std::uint64_t id,double vx,double vy){
- if(std::find(character_body_ids_.begin(),character_body_ids_.end(),id)==character_body_ids_.end())return false;return set_velocity(id,vx,vy);
+ if(std::find(character_body_ids_.begin(),character_body_ids_.end(),id)==character_body_ids_.end())return false;
+ return set_velocity(id,vx,vy);
  }
  bool set_character_position(std::uint64_t id,double x,double y){if(!callbacks_.set_position||std::find(character_body_ids_.begin(),character_body_ids_.end(),id)==character_body_ids_.end()||!std::isfinite(x)||!std::isfinite(y))return false;try{return callbacks_.set_position(id,x,y);}catch(...){return false;}}
  bool read_character(std::uint64_t id,PhysicsBodyState& state)const{
- if(std::find(character_body_ids_.begin(),character_body_ids_.end(),id)==character_body_ids_.end())return false;return read(id,state);
+ if(std::find(character_body_ids_.begin(),character_body_ids_.end(),id)==character_body_ids_.end())return false;
+ return read(id,state);
  }
  // Query contacts after the selected physics provider has stepped. Character
  // bounds are supplied by the game character controller in stage coordinates.
@@ -181,7 +185,8 @@ public:
  }
  for(auto i=stage_body_ids_.begin();i!=stage_body_ids_.end();){
  if(std::find(current.begin(),current.end(),*i)==current.end()){
- if(!callbacks_.remove_body(*i))return false;i=stage_body_ids_.erase(i);
+ if(!callbacks_.remove_body(*i))return false;
+ i=stage_body_ids_.erase(i);
  }else ++i;
  }
  return true;

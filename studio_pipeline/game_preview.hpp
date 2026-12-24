@@ -49,15 +49,23 @@ struct Navigation {
         follow=false;arrived=false;until_decision=0;target=p;
         return true;
     }
+    double travel[2]{},heading[2]{},walk[2]{};
     void move(Pose& pose,double x,double y){
         survival::ControlInput input{};
         input.move_x=x;input.move_y=y;
         auto corner=pose;
         corner.x-=radius;corner.y-=radius;
         if(!survival::advance_with_collision(controls,camera,input,lab::dt,corner,2*radius,2*radius,walls))return;
+        const auto previous=pose;
         pose=corner;
         pose.x=std::clamp(pose.x+radius,-4+radius,4-radius);
         pose.y=std::clamp(pose.y+radius,radius,16-radius);
+        const int i=&pose==&npc?1:0;
+        const double dx=pose.x-previous.x,dy=pose.y-previous.y;
+        const double step=std::hypot(dx,dy);
+        travel[i]+=step;
+        walk[i]+=(double(step>.0001)-walk[i])*.12;
+        if(step>.0001)heading[i]+=std::clamp(std::remainder(std::atan2(dx,dy)-heading[i],6.283185307),-.08,.08);
     }
     Point next()const{
         const int dir=target.y>=npc.y?1:-1;
@@ -81,7 +89,7 @@ struct Navigation {
         move(player,user[0],user[1]);
         if(follow)target={player.x,player.y};
         arrived=std::hypot(target.x-npc.x,target.y-npc.y)<(follow?.62:.28);
-        if(arrived){until_decision=0;return;}
+        if(arrived){walk[1]*=.88;until_decision=0;return;}
         if(!until_decision){
             waypoint=next();
             // Mirror the local forward axis so a return trip uses the trained observation layout.

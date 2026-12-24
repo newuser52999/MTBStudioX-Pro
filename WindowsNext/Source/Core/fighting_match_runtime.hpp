@@ -19,6 +19,8 @@ public:
  bool add_command(unsigned team,CommandAction action){return team>=1&&team<=2&&dispatch_.add(team-1,std::move(action));}
  bool select_next(unsigned team,unsigned slot){return roster_.select_next(team,slot);}
  bool attacking(unsigned team)const{return team>=1&&team<=2&&moves_[team-1].active_move()!=0;}
+ std::uint64_t move_id(unsigned team)const{return team>=1&&team<=2?moves_[team-1].active_move():0;}
+ unsigned move_age(unsigned team)const{return team>=1&&team<=2?moves_[team-1].age():0;}
  const RosterHealth& roster()const{return roster_;}
  // Apply both fighters' guard choices before resolving either attack.
  bool set_guard(unsigned team,bool guard){

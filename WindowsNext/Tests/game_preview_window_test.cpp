@@ -58,6 +58,17 @@ int main(){
         key(VK_ESCAPE);
         if(ui.active()||IsWindow(panel))return 11;
     }
+    for(auto mode:{studio::Mode::Platformer,studio::Mode::SurvivalHorror,studio::Mode::TransportTycoon}){
+        ui.showStage(owner,{},mode);
+        HWND panel=GetFocus();UpdateWindow(panel);
+        if(!ui.stageVisible())return 21;
+        SendMessageW(panel,WM_KEYDOWN,'P',0);
+        Sleep(26);ui.update({});UpdateWindow(panel);
+        if(!ui.playing()||!ui.stageVisible())return 22;
+        SendMessageW(panel,WM_KEYDOWN,'L',0);UpdateWindow(panel);
+        if(ui.playing()||!ui.stageVisible())return 23;
+        ui.close();
+    }
     DestroyWindow(owner);
     CoUninitialize();
 }

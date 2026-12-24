@@ -294,6 +294,7 @@ static mtb::input::SdlGamepads sdl_devices;
 static mtb::shell::GamePreviewWindow game_preview;
 static mtb::shell::SparringWindow sparring_window(fighting_preview,fighting_positions);
 static std::array<mtb::input::GamepadState,4> selected_inputs{};
+static HANDLE preview_timer=nullptr;
 static std::array<mtb::survival::ControlInput,4> mapped_inputs{};
 static mtb::input::HardwareBridge custom_bridge;
 static std::array<mtb::input::HardwareSession,4> custom_sessions{};
@@ -322,6 +323,15 @@ static void refresh_calibration(HWND w){
 }
 static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  using Preview=mtb::shell::GamePreviewWindow;
+ if(m==WM_COMMAND&&LOWORD(a)>=254&&LOWORD(a)<=258){
+  using Mode=mtb::studio::Mode;
+  const auto mode=LOWORD(a)==254?(hybrid_engine.project().open()?hybrid_engine.project().setup().engine:Mode::Fighting):
+                  static_cast<Mode>(LOWORD(a)-255);
+  if(mode==Mode::Fighting)return SendMessageW(w,WM_COMMAND,mtb::shell::SparringWindow::Menu,0);
+  try{game_preview.showStage(w,config_path(),mode);}
+  catch(...){MessageBoxW(w,L"Cannot open 3D stage. Check the project and active NPC model.",L"MTBStudioX Pro",MB_OK);}
+  return 0;
+ }
  if(m==WM_COMMAND&&(LOWORD(a)==Preview::Racing||LOWORD(a)==Preview::Navigation)){
   const bool racing=LOWORD(a)==Preview::Racing;
   try{game_preview.show(w,config_path(),racing?mtb::lab::Task::Racing:mtb::lab::Task::Npc);}
@@ -476,6 +486,14 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   AppendMenuW(menu,MF_STRING,mtb::shell::SparringWindow::Menu,L"AI &sparring");
   AppendMenuW(menu,MF_STRING,Preview::Racing,L"AI &racing");
   AppendMenuW(menu,MF_STRING,Preview::Navigation,L"NPC &navigation");
+  HMENU stages=CreatePopupMenu();
+  AppendMenuW(stages,MF_STRING,254,L"Preview project engine");
+  AppendMenuW(stages,MF_SEPARATOR,0,nullptr);
+  AppendMenuW(stages,MF_STRING,255,L"Fighting   /   Mountain dojo");
+  AppendMenuW(stages,MF_STRING,256,L"Platformer   /   Ruins");
+  AppendMenuW(stages,MF_STRING,257,L"Survival   /   Navigation");
+  AppendMenuW(stages,MF_STRING,258,L"SIM MAKE   /   Transit");
+  AppendMenuW(menu,MF_POPUP,reinterpret_cast<UINT_PTR>(stages),L"&3D stages");
   DrawMenuBar(w);
  }
  const wchar_t* graphics[]={L"DirectX 12 (requested)",L"Vulkan (not connected)",L"OpenGL (not connected)"};
@@ -1260,7 +1278,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_COMMAND&&LOWORD(a)==142&&HIWORD(a)==BN_CLICKED){
  if(sparring_window.active()){CheckDlgButton(w,142,BST_UNCHECKED);return 0;}
  fighting_preview_active=IsDlgButtonChecked(w,142)==BST_CHECKED;
- if(fighting_preview_active){fighting_preview={};auto format=SendDlgItemMessageW(w,144,CB_GETCURSEL,0,0);fighting_preview.reset(format==2?mtb::fighting::TeamSize::Six:format==1?mtb::fighting::TeamSize::Trio:mtb::fighting::TeamSize::Solo,1000,IsDlgButtonChecked(w,145)==BST_CHECKED);fighting_animations.clear();fighting_preview_frame=0;fighting_accumulator=0;fighting_clock=std::chrono::steady_clock::now();fighting_positions={{{100,0,40,100},{500,0,40,100}}};for(unsigned team=1;team<=2;++team){mtb::fighting::InputCommand c;c.steps.push_back({0x1000,0,1,0,false});fighting_preview.add_command(team,{1,1,c});fighting_preview.add_move(team,{1,20,3,8});}}
+ if(fighting_preview_active){fighting_preview={};auto format=SendDlgItemMessageW(w,144,CB_GETCURSEL,0,0);fighting_preview.reset(format==2?mtb::fighting::TeamSize::Six:format==1?mtb::fighting::TeamSize::Trio:mtb::fighting::TeamSize::Solo,1000,IsDlgButtonChecked(w,145)==BST_CHECKED);fighting_animations.clear();fighting_preview_frame=0;fighting_accumulator=0;fighting_clock=std::chrono::steady_clock::now();fighting_positions={{{100,0,40,100},{500,0,40,100}}};mtb::martial::install(fighting_preview);}
  for(int id=150;id<=151;++id)InvalidateRect(GetDlgItem(w,id),nullptr,FALSE);
  EnableWindow(GetDlgItem(w,144),!fighting_preview_active);EnableWindow(GetDlgItem(w,145),!fighting_preview_active);
  SetDlgItemTextW(w,143,fighting_preview_active?L"Fighting test ready":L"Fighting preview inactive");return 0;
@@ -1337,7 +1355,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  sdl_states=sdl_devices.read_all();
 #endif
  for(unsigned i=0;i<4;++i){selected_inputs[i]=player_providers.read(i,{states[i],sdl_states[i],custom_bridge.read(i)});mtb::input::map_gamepad(selected_inputs[i],controller_profiles[i].mapping,mapped_inputs[i]);}
-  game_preview.update(selected_inputs[0]);
+  if(!preview_timer||!game_preview.playing())game_preview.update(selected_inputs[0]);
   hybrid_engine.update_inputs(selected_inputs);
   if(hybrid_engine.project().open()){
    static bool previous_primary=false,previous_jump=false,previous_interact=false;
@@ -1354,18 +1372,15 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    previous_primary=actions.primary;previous_jump=actions.jump;previous_interact=actions.interact;
   }
  if(sparring_window.active()){
-  sparring_window.update(selected_inputs[0]);
+  if(!preview_timer||!sparring_window.playing())sparring_window.update(selected_inputs[0]);
  }else if(fighting_preview_active&&fighting_preview.roster().round().state()==mtb::fighting::RoundState::Fighting){
- mtb::fighting::HitboxWorld world;
  std::array<mtb::input::GamepadState,2> pads{{selected_inputs[0],selected_inputs[1]}};
  const auto now=std::chrono::steady_clock::now();
  fighting_accumulator+=std::clamp(std::chrono::duration<double>(now-fighting_clock).count(),0.0,0.08);fighting_clock=now;
- for(unsigned steps=0;steps<8&&fighting_accumulator>=0.01&&fighting_preview.roster().round().state()==mtb::fighting::RoundState::Fighting;++steps){
- fighting_accumulator-=0.01;
- mtb::fighting::move_fighters(fighting_positions,pads,640,180,0.01);
- if(mtb::fighting::build_fighter_hitboxes(fighting_positions,60,world)){
- ++fighting_preview_frame;fighting_preview.tick(1,fighting_preview_frame,pads[0],world,1,4,100);fighting_preview.tick(2,fighting_preview_frame,pads[1],world,3,2,100);
- }
+ for(unsigned steps=0;steps<10&&fighting_accumulator>=mtb::martial::dt&&
+     fighting_preview.roster().round().state()==mtb::fighting::RoundState::Fighting;++steps){
+  fighting_accumulator-=mtb::martial::dt;
+  mtb::martial::step(fighting_preview,fighting_positions,++fighting_preview_frame,pads);
  }
  auto h1=fighting_preview.roster().active_health(1),h2=fighting_preview.roster().active_health(2);wchar_t msg[128]{};swprintf_s(msg,L"P1 F%u HP %u / P2 F%u HP %u",h1?fighting_preview.roster().round().active(1)+1:0,h1?h1->hp:0,h2?fighting_preview.roster().round().active(2)+1:0,h2?h2->hp:0);SetDlgItemTextW(w,143,msg);for(int id=150;id<=151;++id)InvalidateRect(GetDlgItem(w,id),nullptr,FALSE);
  }
@@ -1613,5 +1628,34 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR,int show){
  WNDCLASSW graph{};graph.hInstance=h;graph.lpfnWndProc=graph_proc;graph.lpszClassName=L"MTBFrameGraph";if(!RegisterClassW(&graph))return 1;
  WNDCLASSW preview{};preview.hInstance=h;preview.lpfnWndProc=image_preview_proc;preview.lpszClassName=L"MTBImagePreview";if(!RegisterClassW(&preview))return 1;
  HWND w=CreateWindowW(c.lpszClassName,L"MTBStudioX Pro - Configuration Prototype",(WS_OVERLAPPEDWINDOW | WS_VSCROLL),CW_USEDEFAULT,CW_USEDEFAULT,660,1020,nullptr,nullptr,h,nullptr);
- if(!w){if(SUCCEEDED(com_init))CoUninitialize();return 2;}ShowWindow(w,show);MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){if(!local_ai.translate(msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}}if(SUCCEEDED(com_init))CoUninitialize();return 0;
+ if(!w){if(SUCCEEDED(com_init))CoUninitialize();return 2;}ShowWindow(w,show);
+ // Use absolute steady-clock deadlines so dispatch time is not added to each
+ // 1/120 s interval. Idle windows sleep on the normal message queue.
+ using Clock=std::chrono::steady_clock;
+ const auto period=std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(mtb::martial::dt));
+ auto next=Clock::now();
+ preview_timer=CreateWaitableTimerExW(nullptr,nullptr,0x2,TIMER_ALL_ACCESS);
+ MSG msg{};
+ for(;;){
+  if(preview_timer&&(game_preview.playing()||sparring_window.playing())){
+   const auto now=Clock::now();
+   if(now>=next){
+    if(game_preview.playing())game_preview.update(selected_inputs[0]);
+    if(sparring_window.playing())sparring_window.update(selected_inputs[0]);
+    next+=period;
+    if(next<=now)next=now+period;
+   }
+   LARGE_INTEGER due{};
+   due.QuadPart=-std::max<long long>(1,std::chrono::duration_cast<std::chrono::nanoseconds>(next-Clock::now()).count()/100);
+   if(!SetWaitableTimer(preview_timer,&due,0,nullptr,nullptr,FALSE)||
+      MsgWaitForMultipleObjectsEx(1,&preview_timer,INFINITE,QS_ALLINPUT,MWMO_INPUTAVAILABLE)==WAIT_FAILED){
+    CloseHandle(preview_timer);preview_timer=nullptr;
+   }
+   if(!PeekMessageW(&msg,nullptr,0,0,PM_REMOVE))continue;
+   if(msg.message==WM_QUIT)break;
+  }else if(GetMessageW(&msg,nullptr,0,0)<=0)break;
+  if(!local_ai.translate(msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}
+ }
+ if(preview_timer)CloseHandle(preview_timer);
+ if(SUCCEEDED(com_init))CoUninitialize();return 0;
 }

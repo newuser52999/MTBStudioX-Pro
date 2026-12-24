@@ -463,7 +463,7 @@ public:
         const auto& b=race.cars[0].body;
         scene.camera={unsigned(w),unsigned(h),sky.valid()?unsigned(sky.width):0,sky.valid()?unsigned(sky.height):0,
             float(cx),float(cy),float(cameraHeight),float(lens),float(cs),float(sn),float(focal),float(horizon),
-            float(b.amplitude),float(b.phase),float(b.frequency),float((sun-w*.5)/focal),0,supersample?2u:1u,0,0,0,0,0,0};
+            float(b.amplitude),float(b.phase),float(b.frequency),float((sun-w*.5)/focal),0,supersample?2u:1u,0,0,0,0,0,0,{},0,{},0};
         const auto& driver=race.cars[0];
         const auto lamps=project({b.x-1.895*std::cos(b.heading),b.y-1.895*std::sin(b.heading),.554-1.895*driver.pitch});
         scene.camera.lampX=float(lamps.x);
@@ -478,6 +478,7 @@ public:
             if(!i || !race.cars[i].finish)vehicle(race.cars[i],colors[i]);
         collecting=false;
         scene.build();
+        trace::illuminate(scene,sky.pixels.data(),{float(b.x+3),float(b.y),1.55f});
         return scene;
     }
     const std::vector<Pixel>& traceFrame(const preview::Race& race,const Sky& sky,int width,int height,bool supersample=false){

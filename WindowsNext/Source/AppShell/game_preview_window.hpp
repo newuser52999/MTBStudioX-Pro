@@ -1,6 +1,6 @@
 #pragma once
 #include "../../../studio_pipeline/game_preview.hpp"
-#include "alpine_view.hpp"
+#include "studio_surface.hpp"
 #include <chrono>
 #include <memory>
 #include <windows.h>
@@ -14,6 +14,16 @@ class GamePreviewWindow {
     Clock::time_point last_{};
     bool blocked_=false;
     AlpineView alpine_;
+    using Mode=studio::Mode;
+    Mode mode_=Mode::SurvivalHorror;
+    studio::World world_;
+    StudioSurface surface_;
+    double debt_=0;
+    bool stage_=false;
+    void pause(){
+        game_->pause();world_.jump=world_.dash=false;debt_=0;
+    }
+    void resetWorld(){world_=studio::World{};debt_=0;}
     bool full_=false;
     RECT restored_{};
     static constexpr DWORD style=WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX;
@@ -142,6 +152,7 @@ class GamePreviewWindow {
         d.text(546,250,L"Distance    "+number(std::hypot(n.npc.x-n.target.x,n.npc.y-n.target.y))+L" m");
         d.text(546,320,L"Click map to send NPC");
         d.text(546,350,L"F    Follow player");
+        d.text(546,375,L"C    3D camera",mint);
         if(blocked_)d.text(546,405,L"Choose clear ground",rose);
     }
     void draw(const Canvas& d)const{
@@ -163,10 +174,10 @@ class GamePreviewWindow {
         const int availableW=area.right,availableH=area.bottom;
         if(!availableW||!availableH){EndPaint(w,&ps);return;}
         const bool chase=game_->racing()&&!alpine_.overhead;
-        const double ratio=chase?16./9:double(width)/height;
+        const double ratio=(chase||stage_)?16./9:double(width)/height;
         const int tw=std::min(availableW,int(availableH*ratio+.5));
         const int th=std::min(availableH,int(availableW/ratio+.5));
-        const int bw=chase?tw:width,bh=chase?th:height;
+        const int bw=chase?tw:stage_?960:width,bh=chase?th:stage_?540:height;
         auto back=CreateCompatibleDC(dc);
         auto bitmap=CreateCompatibleBitmap(dc,bw,bh);
         if(!back||!bitmap){
@@ -183,14 +194,29 @@ class GamePreviewWindow {
         SelectObject(back,GetStockObject(NULL_PEN));
         SetBkMode(back,TRANSPARENT);
         try{
-            if(chase)alpine_.draw(back,bw,bh,*game_);
+            if(chase){
+                alpine_.draw(back,bw,bh,*game_);
+                if(surface_.master.active()){
+                    Canvas d{back};d.rect(10,5,187,29,ink);d.text(15,8,surface_.status(),mint);
+                }
+            }else if(stage_){
+                surface_.draw(back,bw,bh,mode_,nullptr,world_,game_.get());
+                Canvas d{back};
+                d.rect(0,0,bw,34,ink);d.rect(0,bh-33,bw,33,ink);
+                d.text(14,5,mode_==Mode::Platformer?L"Platformer    /    Arrows move     Space jump     Shift dash":
+                    mode_==Mode::TransportTycoon?L"SIM MAKE    /    Arrows pan     Buses on scheduled routes":
+                    L"Survival    /    Arrows move     F follow     C map",mint);
+                d.text(516,5,game_->paused?L"Paused    /    P to play":L"Live    /    120 Hz",gold);
+                d.text(709,5,surface_.status());
+                d.text(14,bh-29,L"P   Play / pause      R   Reset      Q   Quality      T   Rays      L   Path trace      M   12K export      F11   Fullscreen      Esc   Exit",dim);
+            }
             else draw({back});
             if(tw!=availableW||th!=availableH)FillRect(dc,&area,reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
             SetStretchBltMode(dc,HALFTONE);
             SetBrushOrgEx(dc,0,0,nullptr);
             StretchBlt(dc,(availableW-tw)/2,(availableH-th)/2,tw,th,back,0,0,bw,bh,SRCCOPY);
         }catch(...){
-            game_->pause();alpine_.stopPhoto();alpine_.overhead=true;
+            pause();alpine_.stopPhoto();surface_.stopPhoto();alpine_.overhead=true;stage_=false;
             SetWindowTextW(w,L"MTBStudioX Pro - Preview paused after rendering error");
         }
         SelectObject(back,oldFont);
@@ -209,19 +235,41 @@ class GamePreviewWindow {
             if(k==VK_DOWN)g.keys.down=down;
         }
         if(!down||repeated)return;
+        if(k==VK_F11&&(stage_||g.racing()||full_))fullscreen();
+        if(k=='M'&&(g.racing()||stage_)&&!surface_.master.active()){
+            pause();
+            if(g.racing()){
+                try{alpine_.master(surface_.master,g.race);}
+                catch(...){MessageBoxW(window_,L"Could not start 12K export.",L"MTBStudioX Pro",MB_OK);}
+            }else surface_.save(window_,mode_,nullptr,world_,game_.get());
+        }
+        if(!g.racing()){
+            if(k=='P'||k=='C'||k=='R'||k=='N')surface_.stopPhoto();
+            if(k=='C'&&mode_==Mode::SurvivalHorror){
+                if(full_)fullscreen();
+                stage_=!stage_;
+            }
+            if(stage_){
+                if(k=='T')surface_.toggleTrace();
+                if(k=='B')surface_.copy(window_);
+                if(k=='L'){pause();surface_.togglePhoto();}
+                if(k=='Q')surface_.quality();
+                if(!g.paused&&k==VK_SPACE)world_.jump=true;
+                if(!g.paused&&k==VK_SHIFT)world_.dash=true;
+            }
+        }
         if(g.racing() && (k=='P'||k=='C'||k=='R'||k=='N'))alpine_.stopPhoto();
         if(k=='P' && !g.finished()){
             if(g.paused){g.paused=false;last_=Clock::now();}
-            else g.pause();
+            else pause();
         }
-        if(k=='R'||k=='N'){g.restart(k=='N');blocked_=false;}
+        if(k=='R'||k=='N'){g.restart(k=='N');blocked_=false;resetWorld();}
         if(g.racing()){
             if(k=='C')alpine_.overhead=!alpine_.overhead;
             if(k=='Q')alpine_.quality();
             if(k=='T')alpine_.toggleTrace();
             if(k=='B' && alpine_.photo() && !alpine_.copyPhoto(window_))MessageBeep(MB_ICONWARNING);
             if(k=='L'){g.pause();alpine_.togglePhoto();}
-            if(k==VK_F11)fullscreen();
         }
         if(k=='A' && g.racing())g.race.assist=!g.race.assist;
         if(k=='F' && !g.racing()){
@@ -241,8 +289,8 @@ class GamePreviewWindow {
             auto& g=*self->game_;
             if(msg==WM_PAINT){self->paint(w);return 0;}
             if(msg==WM_ERASEBKGND)return 1;
-            if(msg==WM_KILLFOCUS){g.pause();InvalidateRect(w,nullptr,FALSE);}
-            if(msg==WM_LBUTTONDOWN && !g.racing()){
+            if(msg==WM_KILLFOCUS){self->pause();InvalidateRect(w,nullptr,FALSE);}
+            if(msg==WM_LBUTTONDOWN && !g.racing() && !self->stage_){
                 const int x=short(LOWORD(b)),y=short(HIWORD(b));
                 self->blocked_=!g.nav.set_target({double(x-mid)/scale,double(base-y)/scale});
                 InvalidateRect(w,nullptr,FALSE);
@@ -253,7 +301,7 @@ class GamePreviewWindow {
                 if(self->window_)InvalidateRect(w,nullptr,FALSE);
                 return 0;
             }
-            if(msg==WM_NCDESTROY){self->alpine_.stopPhoto();g.pause();self->window_=nullptr;}
+            if(msg==WM_NCDESTROY){self->alpine_.stopPhoto();self->surface_.close();g.pause();self->window_=nullptr;}
         }
         return DefWindowProcW(w,msg,a,b);
     }
@@ -262,12 +310,14 @@ public:
     const AlpineView& view()const{return alpine_;}
     void close(){if(window_)DestroyWindow(window_);}
     const Game* active()const{return window_?game_.get():nullptr;}
-    void show(HWND owner,const std::filesystem::path& settings,lab::Task task){
-        if(window_ && game_->task==task){ShowWindow(window_,SW_RESTORE);SetForegroundWindow(window_);return;}
+    bool playing()const{return window_&&!game_->paused&&!game_->finished();}
+    bool stageVisible()const{return window_&&stage_;}
+    void show(HWND owner,const std::filesystem::path& settings,lab::Task task,bool stage=false,Mode mode=Mode::SurvivalHorror){
+        if(window_ && game_->task==task && stage==stage_ && mode==mode_){ShowWindow(window_,SW_RESTORE);SetForegroundWindow(window_);return;}
         const auto home=settings.empty()?std::filesystem::path{}:settings.parent_path()/L"AI"/L"Training";
         auto next=std::make_unique<Game>(task,lab::demo_seed,home);
         close();
-        game_=std::move(next);
+        game_=std::move(next);stage_=stage;mode_=mode;resetWorld();
         blocked_=false;
         WNDCLASSW wc{};
         wc.lpfnWndProc=proc;
@@ -278,21 +328,32 @@ public:
         alpine_.overhead=false;full_=false;
         const int units=std::clamp(std::min((GetSystemMetrics(SM_CXSCREEN)-40)/16,
                                          (GetSystemMetrics(SM_CYSCREEN)-100)/9),40,80);
-        RECT r{0,0,game_->racing()?16*units:width,game_->racing()?9*units:height};
+        RECT r{0,0,game_->racing()?16*units:stage&&mode!=Mode::SurvivalHorror?960:width,game_->racing()?9*units:height};
         AdjustWindowRect(&r,style,FALSE);
-        const auto title=game_->racing()?L"MTBStudioX Pro - AI racing":L"MTBStudioX Pro - NPC navigation";
+        const auto title=mode==Mode::Platformer?L"MTBStudioX Pro - Platformer":
+            mode==Mode::TransportTycoon?L"MTBStudioX Pro - SIM MAKE":game_->racing()?L"MTBStudioX Pro - AI racing":L"MTBStudioX Pro - NPC navigation";
         if(!CreateWindowW(wc.lpszClassName,title,style,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,
             r.bottom-r.top,owner,nullptr,wc.hInstance,this))throw std::runtime_error("preview");
         ShowWindow(window_,SW_SHOW);
         SetFocus(window_);
     }
+    void showStage(HWND owner,const std::filesystem::path& settings,Mode mode){
+        show(owner,mode==Mode::SurvivalHorror?settings:std::filesystem::path{},lab::Task::Npc,true,mode);
+    }
     void update(const input::GamepadState& pad){
         if(!window_)return;
-        if(alpine_.ready() && !IsIconic(window_))InvalidateRect(window_,nullptr,FALSE);
-        if(game_->paused || game_->finished())return;
-        if(GetFocus()!=window_ || IsIconic(window_)){game_->pause();return;}
+        if((surface_.refresh(window_)||alpine_.ready()) && window_ && !IsIconic(window_))InvalidateRect(window_,nullptr,FALSE);
+        if(!window_ || game_->paused || game_->finished())return;
+        if(GetFocus()!=window_ || IsIconic(window_)){pause();return;}
         const auto now=Clock::now();
-        game_->advance(std::chrono::duration<double>(now-last_).count(),pad);
+        const auto elapsed=std::chrono::duration<double>(now-last_).count();
+        if(mode_==Mode::SurvivalHorror)game_->advance(elapsed,pad);
+        else{
+            debt_+=std::clamp(elapsed,0.,.1);
+            const double move=game_->keys.left||game_->keys.right?int(game_->keys.right)-int(game_->keys.left):
+                              pad.connected?preview::Input::axis(pad.lx):0.;
+            while(debt_>=martial::dt){world_.tick(mode_,move);debt_-=martial::dt;}
+        }
         last_=now;
         InvalidateRect(window_,nullptr,FALSE);
     }

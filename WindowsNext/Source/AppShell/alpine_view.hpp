@@ -2,6 +2,7 @@
 #include "../../../studio_pipeline/game_preview.hpp"
 #include "alpine_renderer.hpp"
 #include "path_capture.hpp"
+#include "master_window.hpp"
 #include "trace_compute.hpp"
 #include <memory>
 #include <windows.h>
@@ -37,6 +38,27 @@ inline bool load_alpine_sky(alpine::Sky& sky){
     sky=std::move(loaded);
     return true;
 }
+inline bool copyCapture(HWND owner,const trace::Capture* capture_,int width){
+        if(!capture_||!capture_->count())return false;
+        const auto& data=capture_->image();
+        BITMAPINFOHEADER header{};
+        header.biSize=sizeof(header);header.biWidth=width;
+        header.biHeight=-width*9/16;
+        header.biPlanes=1;header.biBitCount=32;header.biCompression=BI_RGB;
+        const auto bytes=data.size()*sizeof(alpine::Pixel);
+        auto block=GlobalAlloc(GMEM_MOVEABLE,sizeof(header)+bytes);
+        if(!block)return false;
+        auto* dst=static_cast<BYTE*>(GlobalLock(block));
+        if(!dst){GlobalFree(block);return false;}
+        std::memcpy(dst,&header,sizeof(header));
+        std::memcpy(dst+sizeof(header),data.data(),bytes);
+        GlobalUnlock(block);
+        if(!OpenClipboard(owner)){GlobalFree(block);return false;}
+        const bool copied=EmptyClipboard() && SetClipboardData(CF_DIB,block);
+        CloseClipboard();
+        if(!copied)GlobalFree(block);
+        return copied;
+    }
 class AlpineView {
     alpine::Renderer renderer_;
     alpine::Sky sky_;
@@ -77,26 +99,11 @@ public:
     bool tracing()const{return tracing_;}
     bool photo()const{return photo_;}
     bool ready()const{return capture_ && capture_->ready();}
-    bool copyPhoto(HWND owner)const{
-        if(!capture_||!capture_->count())return false;
-        const auto& data=capture_->image();
-        BITMAPINFOHEADER header{};
-        header.biSize=sizeof(header);header.biWidth=resolution();
-        header.biHeight=-resolution()*9/16;
-        header.biPlanes=1;header.biBitCount=32;header.biCompression=BI_RGB;
-        const auto bytes=data.size()*sizeof(alpine::Pixel);
-        auto block=GlobalAlloc(GMEM_MOVEABLE,sizeof(header)+bytes);
-        if(!block)return false;
-        auto* dst=static_cast<BYTE*>(GlobalLock(block));
-        if(!dst){GlobalFree(block);return false;}
-        std::memcpy(dst,&header,sizeof(header));
-        std::memcpy(dst+sizeof(header),data.data(),bytes);
-        GlobalUnlock(block);
-        if(!OpenClipboard(owner)){GlobalFree(block);return false;}
-        const bool copied=EmptyClipboard() && SetClipboardData(CF_DIB,block);
-        CloseClipboard();
-        if(!copied)GlobalFree(block);
-        return copied;
+    bool copyPhoto(HWND owner)const{return copyCapture(owner,capture_.get(),resolution());}
+    void master(MasterWindow& job,const preview::Race& race){
+        stopPhoto();overhead=false;
+        if(!attempted_){load_alpine_sky(sky_);attempted_=true;}
+        job.start(renderer_.prepare(race,sky_,1920,1080),sky_.pixels);
     }
     void stopPhoto(){capture_.reset();photo_=false;}
     void togglePhoto(){photo_=!photo_;overhead=false;capture_.reset();}
@@ -179,7 +186,7 @@ public:
             rect(x,671,12,9,colors[i]);
         }
         text(25,688,16,L"P   Play      Arrows   Drive      A   Assist      C   Camera      Q   Quality      T   Rays      L   Path trace      F11   Fullscreen",gray);
-        text(948,688,16,L"R   Restart       N   Layout       Esc   Exit",white);
+        text(948,688,16,L"R   Reset     M   12K     Esc   Exit",white);
         if(game.paused || game.finished() || player.finish){
             rect(480,197,320,51,black);rect(480,197,5,51,teal);
             const auto label=player.finish<0?L"TIME EXPIRED":player.finish>0?L"FINISH    /    P"+

@@ -1,5 +1,6 @@
 #pragma once
 #include "lab_replay.hpp"
+#include "martial.hpp"
 #include "../WindowsNext/Source/Core/fighting_match_runtime.hpp"
 #include "../WindowsNext/Source/Core/fighting_dynamic_hitboxes.hpp"
 #include <string>
@@ -10,17 +11,19 @@ using Pad=input::GamepadState;
 constexpr unsigned strike=0x1000;
 constexpr unsigned guard=0x2000;
 constexpr double reach=60;
-constexpr double frame_seconds=.01;
+constexpr double frame_seconds=martial::dt;
 
 struct Keyboard {
     bool left=false,right=false,attack=false,block=false;
+    unsigned technique=0;
     Pad combine(Pad pad)const{
         if(!pad.connected)pad={};
         if(left||right)pad.lx=double(right)-double(left);
         if(attack)pad.buttons|=strike;
+        if(technique>1 && technique<std::size(martial::moves))pad.buttons|=martial::moves[technique].button;
         if(block)pad.buttons|=guard;
         pad.connected=true;
-        if(pad.buttons&guard)pad.buttons&=~strike;
+        if(pad.buttons&guard)pad.buttons&=~martial::attacks;
         return pad;
     }
 };
@@ -32,6 +35,7 @@ class Opponent {
     int recovery_=0;
     bool previous_attack_=false;
     int next_=0;
+    unsigned count_=0;
     Pad held_{};
 public:
     bool custom=false;
@@ -43,7 +47,7 @@ public:
         reset();
     }
     void reset(){
-        recovery_=next_=0;
+        count_=0;recovery_=next_=0;
         previous_attack_=false;
         held_={};
     }
@@ -55,16 +59,16 @@ public:
         const bool windup=attacking&&!previous_attack_;
         previous_attack_=attacking;
         if(recovery_>0)--recovery_;
-        held_.buttons&=~strike; // a command is a press, never a latched button
+        held_.buttons&=~martial::attacks; // a command is a press, never a latched button
         if(next_>0 && !windup){--next_;return held_;}
-        next_=9;
+        next_=11;
         const bool to_right=positions[0].x>positions[1].x;
         const auto& left=positions[to_right?1:0];
         const auto& right=positions[to_right?0:1];
         const double distance=std::max(0.,right.x-left.x-left.width);
         // Map the preview's 60-unit strike reach to the training drill's 1.5 m.
         const auto observation=lab::duel_state(std::clamp(1.5*distance/reach,.75,5.),
-            windup?1:6,(recovery_+9)/10,p2->hp/10,p1->hp/10);
+            windup?1:6,(recovery_+11)/12,p2->hp/10,p1->hp/10);
         const auto scores=model_.predict(observation);
         const auto action=std::max_element(scores.begin(),scores.end())-scores.begin();
         held_={};
@@ -73,8 +77,12 @@ public:
         if(action==1){
             held_.buttons=guard;
         }else if(action==2 && distance<reach && !recovery_){
-            held_.buttons=strike;
-            recovery_=50;
+            // The network decides when to attack. Choose a follow-up
+            // technique by spacing after the opening jab.
+            const unsigned id=(!count_ || count_%3==0)?1u:distance<38?3u:count_%2?2u:5u;
+            ++count_;
+            held_.buttons=martial::moves[id].button;
+            recovery_=60;
         }else if(distance>reach*.65){
             held_.lx=to_right?1.:-1.;
         }
@@ -89,15 +97,16 @@ class Bout {
     double debt_=0;
     std::uint64_t frame_=0;
     std::array<Pad,2> pads_{};
+    double travel_[2]{},walking_[2]{};
     void tick(const Pad& player){
         pads_={player,opponent_.choose(match_,positions_)};
-        fighting::move_fighters(positions_,pads_,640,180,frame_seconds);
-        fighting::HitboxWorld world;
-        if(!fighting::build_fighter_hitboxes(positions_,reach,world))throw std::runtime_error("fighter bounds");
-        for(unsigned i=0;i<2;++i)match_.set_guard(i+1,(pads_[i].buttons&guard)!=0);
-        ++frame_;
-        match_.tick(1,frame_,pads_[0],world,1,4,100);
-        if(!finished())match_.tick(2,frame_,pads_[1],world,3,2,100);
+        const auto old=positions_;
+        martial::step(match_,positions_,++frame_,pads_);
+        for(int i=0;i<2;++i){
+            const double dx=positions_[i].x-old[i].x;
+            travel_[i]+=dx;
+            walking_[i]+=(double(std::abs(dx)>.001)-walking_[i])*.18;
+        }
     }
 public:
     Keyboard keys{};
@@ -110,12 +119,8 @@ public:
     void restart(){
         fighting::MatchRuntime fresh;
         fresh.reset(fighting::TeamSize::Solo,1000,true);
-        for(unsigned team=1;team<=2;++team){
-            fighting::InputCommand command;
-            command.steps.push_back({strike,0,1,0,false});
-            fresh.add_command(team,{1,1,command});
-            fresh.add_move(team,{1,20,3,8});
-        }
+        martial::install(fresh);
+        for(int i=0;i<2;++i)travel_[i]=walking_[i]=0;
         match_=std::move(fresh);
         positions_={{{100,0,40,100},{500,0,40,100}}};
         opponent_.reset();
@@ -128,6 +133,8 @@ public:
     bool custom()const{return opponent_.custom;}
     bool finished()const{return match_.roster().round().state()!=fighting::RoundState::Fighting;}
     bool moving(unsigned i)const{return !paused&&!finished()&&i<2&&std::abs(pads_[i].lx)>.15;}
+    double travel(unsigned i)const{return travel_[i];}
+    double walking(unsigned i)const{return walking_[i];}
     const Positions& positions()const{return positions_;}
     const fighting::MatchRuntime& match()const{return match_;}
     void advance(double elapsed,const Pad& physical){
