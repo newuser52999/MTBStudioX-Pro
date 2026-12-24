@@ -4,7 +4,7 @@ using namespace mtbx::hi::sandbox;
 int main() {
  Request r{};
  if(execute(r).status!=Status::InvalidRequest) return 1;
- r.workspace_root="/tmp";r.executable_relative_path="../etc/passwd";
+ r.workspace_root="/tmp";r.workspace_is_disposable=true;r.executable_relative_path="../etc/passwd";
  if(execute(r).status!=Status::InvalidRequest) return 2;
  r.executable_relative_path="bin/test";r.network_disabled=false;
  if(execute(r).status!=Status::InvalidRequest) return 3;
