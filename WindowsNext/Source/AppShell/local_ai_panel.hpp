@@ -600,17 +600,17 @@ private:
   control(L"BUTTON",L"Retest",Retest,button,451,220,92,30);
   control(L"BUTTON",L"Results",Findings,button,550,220,132,30);
   control(L"STATIC",L"",Learning,SS_NOPREFIX|SS_ENDELLIPSIS,18,255,664,24);
-  control(L"STATIC",L"Question",QuestionLabel,0,18,339,150,24);
+  control(L"STATIC",L"Question",QuestionLabel,0,18,312,150,24);
   control(L"BUTTON",L"Enable local AI for project",EnableProject,button,416,307,266,32);
   const auto prompt=control(L"EDIT",L"",Prompt,multi|ES_WANTRETURN,18,339,664,62);
   SendMessageW(prompt,EM_SETLIMITTEXT,16384,0);
   control(L"BUTTON",L"Ask",Ask,button,544,409,138,34);
   control(L"STATIC",L"Answer",AnswerLabel,0,18,420,150,24);
   control(L"EDIT",L"",Answer,multi|ES_READONLY,18,451,664,124);
-  control(L"STATIC",L"Sources",SourcesLabel,0,18,607,150,24);
+  control(L"STATIC",L"Sources",SourcesLabel,0,18,580,150,24);
   control(L"EDIT",L"",Sources,multi|ES_READONLY,18,607,664,60);
   control(L"STATIC",L"Local experiments   /   Generated CPU tests   /   learning.mtblearn",
-          ReportLabel,SS_NOPREFIX,18,339,664,24);
+          ReportLabel,SS_NOPREFIX,18,312,664,24);
   control(L"EDIT",L"",Report,multi|ES_READONLY,18,339,664,328);
   refresh();
  }

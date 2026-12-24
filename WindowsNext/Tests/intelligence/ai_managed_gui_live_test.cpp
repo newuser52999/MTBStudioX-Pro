@@ -96,20 +96,34 @@ struct Editor {
  }
  void file_command(int control,const fs::path& path)const{
   require(PostMessageW(main,WM_COMMAND,control,0)!=FALSE,"file command");
-  HWND dialog=nullptr,edit=nullptr;
+  HWND dialog=nullptr;
+  struct Fields {HWND filename=nullptr;bool trace=false;} fields;
+  const auto start=GetTickCount64();
+  bool logged=false;
   until([&]{
    dialog=window(L"#32770");
    if(!dialog)return false;
-   // Win32 common dialog File name field (edt1 or cmb13).
-   edit=GetDlgItem(dialog,0x480);
-   if(!edit){
-    HWND combo=GetDlgItem(dialog,0x47c);
-    if(combo)edit=FindWindowExW(combo,nullptr,L"Edit",nullptr);
-   }
-   return edit&&IsWindowVisible(edit);
+   // Explorer and classic dialogs nest the file name edit differently.
+   fields.trace=!logged&&GetTickCount64()-start>2000;
+   EnumChildWindows(dialog,[](HWND child,LPARAM arg)->BOOL{
+    auto& found=*reinterpret_cast<Fields*>(arg);
+    if(!IsWindowVisible(child))return TRUE;
+    wchar_t name[64]{},parent[64]{};
+    GetClassNameW(child,name,64);
+    GetClassNameW(GetParent(child),parent,64);
+    const auto id=GetDlgCtrlID(child);
+    if(found.trace)std::wcout<<L"Dialog control "<<name<<L" "<<id<<L" in "<<parent<<std::endl;
+    if(lstrcmpiW(name,L"Edit")!=0)return TRUE;
+    if(id==0x480||id==0x47c||GetDlgCtrlID(GetParent(child))==0x47c||
+       (id==1001&&lstrcmpiW(parent,L"ComboBox")==0))found.filename=child;
+    return TRUE;
+   },reinterpret_cast<LPARAM>(&fields));
+   logged|=fields.trace;
+   return fields.filename!=nullptr;
   },12000,"file dialog missing filename field");
+  const auto edit=fields.filename;
   require(SendMessageW(edit,WM_SETTEXT,0,reinterpret_cast<LPARAM>(path.c_str()))!=0,"file path");
-  PostMessageW(dialog,WM_COMMAND,IDOK,reinterpret_cast<LPARAM>(GetDlgItem(dialog,IDOK)));
+  PostMessageW(GetDlgItem(dialog,IDOK),BM_CLICK,0,0);
   until([&]{return !IsWindow(dialog);},12000,"file dialog did not close");
   dialog_result(control==105?L"Imported ":L"PNG exported.");
  }
@@ -194,6 +208,7 @@ struct Editor {
  // and process checks above are authoritative even on a headless runner.
  void capture(const fs::path& output,const wchar_t* name)const{
   if(output.empty())return;
+  Sleep(120); // allow the newly visible controls to paint
   RECT area{};
   if(!GetClientRect(panel,&area)||area.right<=0||area.bottom<=0)return;
   HDC dc=CreateCompatibleDC(nullptr);

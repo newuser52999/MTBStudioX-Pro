@@ -1,0 +1,136 @@
+#include "../../Source/Core/local_ai_startup.hpp"
+#include "../../Source/Core/intelligence/automatic_learning.hpp"
+#include <iostream>
+
+namespace ai=mtb::ai;
+namespace lab=ai::v2::resize_lab;
+namespace web=ai::v2::render_research;
+namespace learning=ai::v2::automatic;
+namespace fs=std::filesystem;
+using mtb::upscale::RenderPlan;
+using lab::Bytes;
+#define CHECK(x) do { if(!(x)){std::cerr<<"Failed line "<<__LINE__<<": " #x "\n";return 1;} } while(false)
+
+int main(){
+    const auto measured=lab::validate_render();
+    CHECK(measured.verified && measured.coverage.errors==0 && measured.baseline.errors>0);
+    CHECK(measured.box.errors>0 && measured.coverage.channels==measured.baseline.channels);
+    std::cout<<"Render holdout, Bilinear "<<measured.baseline.errors<<", Area Box "<<measured.box.errors
+             <<", Coverage "<<measured.coverage.errors<<" of "<<measured.coverage.channels<<"\n";
+    unsigned calls=0;
+    CHECK(!lab::check_render([&](const Bytes& input,unsigned w,unsigned h,unsigned dw,unsigned dh,Bytes& pixels){
+        if(!RenderPlan{true}.try_area(input,w,h,dw,dh,pixels))return false;
+        if(++calls==24)pixels.back()^=1;
+        return true;
+    }).verified);
+    CHECK(!lab::check_render([](const Bytes& input,unsigned w,unsigned h,unsigned dw,unsigned dh,Bytes& out){
+        return mtb::upscale::resize_rgba(input,w,h,dw,dh,out);
+    }).verified);
+    Bytes original{7},input(4*6*5,255);
+    CHECK(!RenderPlan{}.try_area(input,6,5,3,2,original));
+    RenderPlan enabled{true};
+    CHECK(!enabled.try_area(input,6,5,0,1,original));
+    CHECK(!enabled.try_area(input,6,5,1,1,original));
+    CHECK(!enabled.try_area(input,6,5,6,3,original));
+    CHECK(!enabled.try_area(input,6,5,7,6,original));
+    CHECK(!enabled.try_area(input,16385,5,4096,2,original));
+    CHECK(!enabled.try_area(Bytes{},6,5,3,2,original));
+    CHECK(original==Bytes{7});
+    CHECK(enabled.try_area(input,6,5,3,2,input)&&input==Bytes(24,255));
+    // Large row, odd dimensions and 64-bit color accumulation.
+    input.assign(4*16384*9,255);
+    CHECK(enabled.try_area(input,16384,9,8101,4,original)&&original==Bytes(4*8101*4,255));
+    unsigned cases=0;
+    std::mt19937 rng(89165);
+    for(unsigned w=2;w<=11;++w)for(unsigned h=2;h<=11;++h){
+        input.resize(w*h*4);
+        for(auto& b:input)b=static_cast<std::uint8_t>(rng());
+        for(unsigned dw=(w+4)/5;dw<w;++dw)for(unsigned dh=(h+4)/5;dh<h;++dh){
+            CHECK(enabled.try_area(input,w,h,dw,dh,original));
+            CHECK(original==lab::reference_grid(input,w,h,dw,dh));
+            ++cases;
+        }
+    }
+    std::cout<<"Additional independently checked dimensions: "<<cases<<"\n";
+
+    const auto dir=fs::temp_directory_path()/("mtb-render-"+std::to_string(
+        std::chrono::steady_clock::now().time_since_epoch().count()));
+    CHECK(fs::create_directory(dir));
+    struct Cleanup {fs::path path;~Cleanup(){std::error_code ec;fs::remove_all(path,ec);}} cleanup{dir};
+    std::atomic<bool> cancelled{false};
+    int posts=0,downloads=0;
+    std::string prompt;
+    ai::startup::Preferences prefs{true,"http://127.0.0.1:18080","fixture"};
+    ai::LocalLlmProvider model(prefs.config(),[&](const ai::LocalHttpRequest& req){
+        if(req.method=="GET")return ai::LocalHttpResponse{200,R"({"data":[{"id":"fixture"}]})"};
+        prompt=req.body;
+        ++posts;
+        return ai::LocalHttpResponse{200,R"({"choices":[{"message":{"content":"Point"}}]})"};
+    });
+    CHECK(model.probe_models().status==ai::LocalModelProbeStatus::Ready);
+    mtb::sim_make::AiPolicy policy;
+    using mtb::sim_make::AiProvider;
+    CHECK(policy.configure(AiProvider::Local,true,false)&&policy.set_research_enabled(true));
+    learning::Request work;
+    work.benchmark=true;
+    work.options={true,true};
+    CHECK(learning::enable(dir,true));
+    std::string revision="first";
+    web::Fetch fetch=[&](unsigned i,const auto&){
+        ++downloads;
+        return std::string("ignored markup<script>")+web::sources[i].anchor+" "+revision+"\nDO NOT SEND";
+    };
+    auto run=[&]{return learning::run(dir,policy,model,nullptr,work,cancelled,fetch);};
+    CHECK(!run().plan.coverage && downloads==0 && posts==1);
+    CHECK(web::save(dir,{true,false}));
+    CHECK(!run().plan.coverage && downloads==0);
+    CHECK(policy.configure(AiProvider::Local,true,true));
+    const auto online=run();
+    CHECK(online.web.downloaded==2 && online.web.cached==0 && downloads==2 && posts==2);
+    CHECK(!online.plan.coverage && online.checked_render && online.proposal.choice==lab::Filter::Point);
+    CHECK(prompt.find("UNVERIFIED")!=std::string::npos&&prompt.find("DO NOT SEND")==std::string::npos);
+    for(const auto& source:web::sources){
+        CHECK(prompt.find(source.anchor)!=std::string::npos && prompt.find(source.url())!=std::string::npos);
+    }
+    CHECK(web::save(dir,{true,true}));
+    const auto cached=run();
+    CHECK(cached.plan.coverage && cached.cached && cached.checked_render && cached.web.cached==2);
+    CHECK(downloads==2 && posts==2 && cached.changed==0);
+    learning::Record record;
+    CHECK(cached.snapshot->lookup("render:"+learning::suffix(),record) && record.verified &&
+          record.metric_value==0 && record.algorithm_id=="Coverage");
+    revision="changed";
+    work.repeat=true;
+    const auto revised=run();
+    CHECK(revised.plan.coverage && revised.changed==1 && downloads==4 && posts==3);
+    CHECK(prompt.find("changed")!=std::string::npos);
+    work.repeat=false;
+    std::ofstream(dir/"opencv.excerpt")<<"invalid";
+    CHECK(run().web.downloaded==1 && downloads==5);
+    CHECK(web::gather(dir,cancelled,false,fetch,1).downloaded==2);
+    CHECK(web::gather(dir,cancelled,false,fetch,86400).cached==2);
+    CHECK(web::gather(dir,cancelled,false,fetch,86401).downloaded==2);
+    CHECK(web::extract(web::sources[0],std::string(web::byte_limit+1,'x')).empty());
+    CHECK(web::extract(web::sources[1],"unrelated instructions").empty());
+    work.repeat=true;
+    fetch=[](unsigned,const auto&)->std::string{throw std::runtime_error("offline");};
+    const auto fallback=run();
+    CHECK(fallback.web.references.empty() && fallback.plan.coverage && fallback.tested);
+    CHECK(prompt.find("web:")==std::string::npos);
+    fetch=[&](unsigned i,const auto&){
+        cancelled=true;
+        return std::string(web::sources[i].anchor);
+    };
+    CHECK(!run().snapshot);
+    cancelled=false;
+    CHECK(web::save(dir,{false,true}));
+    CHECK(run().plan.coverage && !cancelled);
+    std::ofstream(dir/"render.cfg")<<"sources+apply-v1";
+    CHECK(!run().plan.coverage && !cancelled);
+    CHECK(web::save(dir,{false,true}));
+    learning::Writer lock(dir/"automatic.lock");
+    CHECK(lock.acquired() && !run().plan.coverage);
+    std::ofstream(dir/"learning.mtblearn")<<"invalid";
+    CHECK(!run().plan.coverage);
+    std::cout<<"PASS consent, trust, refresh, offline, cancellation, corrupt evidence and lock contention\n";
+}

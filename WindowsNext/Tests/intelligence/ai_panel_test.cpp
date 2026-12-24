@@ -122,6 +122,7 @@ static void exercise(const fs::path& dir,const ai::startup::Preferences& cfg,boo
    next.project_name="Second project";
    check(host.engine.create_project(next),"new project");
    host.panel.project_changed();
+  check(!host.panel.render_plan().coverage,"render permission leaked to new project");
    host.wait();
    check(!host.enabled(Panel::Ask)&&host.read(Panel::Answer).empty()&&
          host.read(Panel::Sources).empty()&&host.read(Panel::Prompt).empty(),"stale project reply");
@@ -195,10 +196,15 @@ static void exercise_learning(const fs::path& dir,const ai::startup::Preferences
  {
   Host host(dir,exchange);
   check(probes==2&&studies==6&&host.enabled(Panel::Findings),"cached startup issued more queries");
+  check(!host.enabled(Panel::Online)&&!host.panel.render_plan().coverage,"unexpected web or render permission");
+  host.click(Panel::Apply);
+  host.wait();
+  check(host.panel.render_plan().coverage&&studies==6,"fresh render checks without another model request");
   mtb::sim_make::ProjectSetup other;
   other.project_name="No research project";
   check(host.engine.create_project(other),"second project");
   host.panel.project_changed();
+  check(!host.panel.render_plan().coverage,"render permission leaked to new project");
   host.click(Panel::EnableProject);
   host.wait();
   host.panel.observe_failure(Failure::Resize);
