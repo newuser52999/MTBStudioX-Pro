@@ -48,6 +48,7 @@ private:
  ai::v2::gpu::Evaluate evaluator_;
  std::string gpu_device_;
  ai::v2::gpu::LatencyWatch latency_;
+ bool live_observed_=false;
  std::shared_ptr<const GpuFilters> gpu_filters_;
  std::wstring gpu_status_;
  std::wstring research_status_,render_report_;
@@ -285,6 +286,7 @@ private:
    });
   study_status_=pending_.slowdown!=ai::v2::gpu::Method::Original?
      L"Repeated slow jobs. Rechecking DirectX 12 performance...":
+     pending_.live?L"Saving live preview timings...":
      pending_.benchmark&&pending_.options.online?L"Checking public references, then testing local filters...":
      (pending_.benchmark||pending_.memory)?L"Researching and testing resize methods locally...":L"Saving a failure observation...";
   pending_={};
@@ -742,6 +744,7 @@ public:
  }
  void bind_gpu(ai::v2::gpu::Evaluate evaluate,std::string device={}){
   if(!device.empty()&&!gpu_device_.empty()&&device!=gpu_device_)health_unsaved_=false;
+  live_observed_=false;
   gpu_device_=std::move(device);
   const bool replace=bool(evaluator_);
   evaluator_=std::move(evaluate);
@@ -755,6 +758,15 @@ public:
  }
  upscale::RenderPlan render_plan()const {
   return connection_&&studying_allowed()&&options_.apply ? plan_ : upscale::RenderPlan{};
+ }
+ void observe_live_window(const std::shared_ptr<const GpuFilters>& plan,const ai::v2::gpu::LiveWindow& window)noexcept{
+  try{
+   if(live_observed_||!plan||!window.valid()||busy()||!pending_.empty()||plan!=gpu_filters()||gpu_device_.empty())return;
+   pending_.device=gpu_device_;
+   pending_.live=window;
+   launch_study();
+   live_observed_=true;
+  }catch(...){ /* A preview never depends on optional learning. */ }
  }
  void observe_gpu_job(const std::shared_ptr<const GpuFilters>& plan,ai::v2::gpu::Method shader,
                       ai::v2::gpu::Shape shape,double ms)noexcept{

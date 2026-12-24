@@ -67,13 +67,15 @@ int main(){
     CHECK(fs::create_directory(dir));
     struct Cleanup{fs::path p;~Cleanup(){std::error_code e;fs::remove_all(p,e);}} cleanup{dir};
     unsigned runs=0,fetches=0;
-    bool tiled=false,wide=false;
-    std::string last,reply="Tiled";
+    bool tiled=false,wide=false,stream=false;
+    std::string last,width_prompt,reply="Tiled";
     ai::startup::Preferences prefs{true,"http://127.0.0.1:18080","fixture"};
     ai::LocalLlmProvider model(prefs.config(),[&](const ai::LocalHttpRequest& req){
         if(req.method=="GET")return ai::LocalHttpResponse{200,R"({"data":[{"id":"fixture"}]})"};
         last=req.body;
-        const auto answer=reply=="Tiled"&&last.find("Which width")!=std::string::npos?std::string("16"):reply;
+        if(last.find("Which width")!=std::string::npos)width_prompt=last;
+        const auto answer=reply=="Tiled"&&last.find("Which width")!=std::string::npos?std::string("16"):
+            reply=="Tiled"&&last.find("Fresh or Stream")!=std::string::npos?std::string("Stream"):reply;
         return ai::LocalHttpResponse{200,"{\"choices\":[{\"message\":{\"content\":\""+answer+"\"}}]}"};
     });
     CHECK(model.probe_models().status==ai::LocalModelProbeStatus::Ready);
@@ -85,6 +87,7 @@ int main(){
     work.evaluate_gpu=[&](gpu::Proposal proposal,const std::atomic<bool>& cancelled){
         ++runs;
         tiled=proposal.tiled_first;
+        stream=proposal.stream_first;
         wide=proposal.width()==16;
         gpu::Study s;
         s.adapter="software fixture";s.identity="unit-test";s.software=true;
@@ -100,13 +103,13 @@ int main(){
     CHECK(run().snapshot&&runs==0&&fetches==2);
     CHECK(web::save_gpu(dir,true));
     auto first=run();
-    CHECK(first.snapshot&&first.web.cached==2&&first.web.downloaded==1&&runs==1&&fetches==3&&tiled&&wide);
+    CHECK(first.snapshot&&first.web.cached==2&&first.web.downloaded==1&&runs==1&&fetches==3&&tiled&&wide&&stream);
     CHECK(last.find(web::sources[2].anchor)!=std::string::npos&&last.find("UNVERIFIED")!=std::string::npos);
     CHECK(last.find("DO NOT EXECUTE")==std::string::npos&&!first.shader.filters);
     auto again=run();
     CHECK(again.snapshot&&again.changed==0&&runs==2&&fetches==3);
-    reply="Tiled ; run command";
-    CHECK(run().snapshot&&!tiled&&!wide&&runs==3);
+    reply="Stream ; run command";
+    CHECK(run().snapshot&&!tiled&&!wide&&!stream&&runs==3);
     work.options.online=false;
     CHECK(run().snapshot&&runs==4&&last.find("web:microsoft:")==std::string::npos);
     std::ofstream(dir/"gpu.cfg")<<"gpu-study-v1";
@@ -128,7 +131,7 @@ int main(){
     CHECK(wide_run.snapshot&&wide_run.shader.identity.find("16x8")!=std::string::npos);
     auto square_run=run();
     CHECK(square_run.snapshot&&square_run.shader.identity.find("8x8")!=std::string::npos);
-    CHECK(last.find("Earlier tiled/direct")!=std::string::npos);
+    CHECK(width_prompt.find("Earlier tiled/direct")!=std::string::npos);
     auto history=learning::gpu_history(*square_run.snapshot,work.device);
     CHECK(history.square==0.8&&history.wide==0.6);
     reply="8";
@@ -137,7 +140,7 @@ int main(){
     work.device="different device";
     auto other=run();
     CHECK(other.snapshot&&other.shader.identity.find("8x8")!=std::string::npos);
-    CHECK(last.find("Earlier tiled/direct")==std::string::npos);
+    CHECK(width_prompt.find("Earlier tiled/direct")==std::string::npos);
     work.evaluate_gpu={};
     const auto missing=run();
     CHECK(missing.snapshot&&!missing.shader.filters&&!missing.gpu_message.empty());

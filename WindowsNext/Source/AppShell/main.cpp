@@ -1483,6 +1483,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   if(incident&&dx12.active())local_ai.observe_gpu_fault(incident);
   const bool retained=frame_ok&&(character_mode?character_preview.live().held():gpu_preview.held());
   if(retained&&!character_mode)++held_images;
+  if(character_mode&&frame_ok&&!incident&&filters&&!retained&&character_preview.live().tuner().rounds())
+   local_ai.observe_live_window(filters,character_preview.live().tuner().window());
   if(!frame_ok&&dx12.device()&&!dx12.active())
    local_ai.observe_gpu_fault({mtb::gpu_lab::Fault::DeviceLost,mtb::gpu_lab::Method::Original,0,{}});
   if(character_mode&&frame_ok&&!preview_characters.empty()){

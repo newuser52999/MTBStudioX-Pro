@@ -35,7 +35,8 @@ inline bool same_draw(const sprites::VertexBatch& a,const sprites::VertexBatch& 
     return a.vertices.empty()||!std::memcmp(a.vertices.data(),b.vertices.data(),a.vertices.size()*sizeof(sprites::Vertex));
 }
 
-// One pair per 32 matching uploads. Use adjacent real frames, alternating
+// One pair per eight matching uploads in the first round, then one per 32.
+// Use adjacent real frames, alternating
 // order. Never make a second upload or block for a benchmark on a frame.
 // Only a pair of previously verified implementations may enter this loop.
 class UploadTuner {
@@ -49,11 +50,13 @@ private:
     unsigned pairs_=0,gap_=0;
     bool second_=false,prefer_=false,initial_=false;
     unsigned switches_=0,rounds_=0;
+    LiveWindow last_{};
 public:
     explicit UploadTuner(bool stream=false):prefer_(stream),initial_(stream){}
     bool streaming()const{return prefer_;}
     unsigned switches()const{return switches_;}
     unsigned rounds()const{return rounds_;}
+    const LiveWindow& window()const{return last_;}
     Decision next(std::size_t count,bool reusable,Clock::time_point now=Clock::now()){
         if(count!=size_||!reusable||!count){
             size_=count;
@@ -77,9 +80,11 @@ public:
         (choice.stream?stream_:fresh_).elapsed[pairs_]=us;
         if(!second_){second_=true;return;}
         second_=false;
-        gap_=30;
+        gap_=rounds_?30:6;
         if(++pairs_<7)return;
+        last_={fresh_.median(),stream_.median(),stream_.wins(fresh_),fresh_.wins(stream_)};
         ++rounds_;
+        gap_=30;
         pairs_=0;
         const auto& challenger=prefer_?fresh_:stream_;
         const auto& current=prefer_?stream_:fresh_;

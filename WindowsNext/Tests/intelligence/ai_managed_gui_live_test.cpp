@@ -86,7 +86,7 @@ struct Editor {
   require(item&&SendMessageW(item,CB_SETCURSEL,choice,0)==choice,"select editor option");
   SendMessageW(main,WM_COMMAND,MAKEWPARAM(control,CBN_SELCHANGE),reinterpret_cast<LPARAM>(item));
  }
- void live_preview()const{
+ void live_preview(){
   const auto read=[&]{
    wchar_t text[2048]{};
    SendMessageW(GetDlgItem(main,3221),WM_GETTEXT,std::size(text),reinterpret_cast<LPARAM>(text));
@@ -111,10 +111,11 @@ struct Editor {
   }
   SendMessageW(GetDlgItem(main,112),BM_CLICK,0,0);
   require(IsDlgButtonChecked(main,112)==BST_CHECKED,"character preview unavailable");
-  wait([&](const auto& line){return counter(line,L" uploads ")>=10&&counter(line,L" reused ")>0&&
+  wait([&](const auto& line){return counter(line,L" rounds ")>=1&&counter(line,L" reused ")>0&&
                                      counter(line,L" held ")>0;},"real-time upload and hold counters");
   SendMessageW(GetDlgItem(main,112),BM_CLICK,0,0);
   require(IsDlgButtonChecked(main,112)!=BST_CHECKED,"character preview still enabled");
+  wait_idle();
   std::wcout<<L"PASS live Windows image and animated sprite preview"<<std::endl;
  }
  void dialog_result(const wchar_t* expected)const{
@@ -471,14 +472,22 @@ static std::string simulate_failure(const fs::path& dir){
  return identity;
 }
 
-static unsigned check_gpu_evidence(const fs::path& dir,bool restarted=false){
+static unsigned check_gpu_evidence(const fs::path& dir,bool restarted=false,bool recovered=false){
  using namespace mtb::ai::v2;
  EnhancedEpisodicMemoryStore store;
  require(store.load_from_file(dir/"learning.mtblearn"),"load GPU evidence");
  bool fault=false,informed=false,proposal=false,area=false,direct=false,tiled=false,half=false,quad=false;
  unsigned records=0,comparisons=0,benchmarks=0,vertices=0,incidents=0;
- bool vertex_proposal=false;
+ bool vertex_proposal=false,live_recalled=false;
+ unsigned live=0;
  for(const auto& r:store.recall("",StudioDomain::Shared,64,false,RecallPurpose::AllEvidence)){
+  if(r.id.find("dx12-live:v1:")==0){
+   ++records;++live;
+   require(r.outcome==LearningOutcome::Partial&&!r.verified&&r.metric_value>0&&
+           r.benchmark_evidence==BenchmarkEvidenceKind::Measured&&
+           !automatic::live_advice(store,r.hardware_runtime_version).empty(),"invalid live upload window");
+   std::wcout<<L"Observed in editor = "<<std::wstring(r.why_explanation.begin(),r.why_explanation.end())<<std::endl;
+  }
   if(r.id.find("dx12-vertices:v1:")==0){
    ++records;++vertices;
    require(r.verified&&r.metric_name=="stream_over_fresh_cpu_upload_time"&&r.metric_value>0&&
@@ -492,6 +501,8 @@ static unsigned check_gpu_evidence(const fs::path& dir,bool restarted=false){
           r.benchmark_evidence==BenchmarkEvidenceKind::NotRecorded;
   }
   if(r.id.find("proposal:dx12-v2:")==0){
+   live_recalled|=r.provenance.find("prior live preview=")!=std::string::npos&&
+                  r.provenance.find("vertices=local-llm:llama-cpp/mtb-local")!=std::string::npos;
    vertex_proposal|=r.provenance.find("vertices=local-llm:llama-cpp/mtb-local")!=std::string::npos;
    informed|=r.provenance.find("prior fault context=Paused until Retest: HalfCS vertex streaming")!=std::string::npos&&
              r.provenance.find("local-llm:llama-cpp/mtb-local")==0;
@@ -524,6 +535,7 @@ static unsigned check_gpu_evidence(const fs::path& dir,bool restarted=false){
   half|=r.algorithm_id=="HalfCS";
   quad|=r.algorithm_id=="QuadCS";
  }
+ require(live==unsigned(restarted)&&(!recovered||live_recalled),"live measurements or Qwen recall missing");
  require(vertex_proposal&&vertices==1&&incidents==(restarted?2u:0u),"missing live GPU research, evidence or incident");
  require(comparisons==(restarted?2u:1u),"missing device-bound comparison");
  std::wcout<<L"Verified tile configurations = "<<comparisons<<std::endl;
@@ -795,7 +807,7 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
   require(!app.child_id()&&app.get(3107).find(L"Choose an existing GGUF")==0,"missing model handling");
   app.set(3116,model.c_str());
   occupied_port(app);
-  check_evidence(dir,true,true,(output.empty()?0:online?3:2)+((warp||hardware)?check_gpu_evidence(dir,true):0));
+  check_evidence(dir,true,true,(output.empty()?0:online?3:2)+((warp||hardware)?check_gpu_evidence(dir,true,true):0));
   if(!output.empty())fs::copy_file(dir/"learning.mtblearn",output/"learning.mtblearn");
  }
 }

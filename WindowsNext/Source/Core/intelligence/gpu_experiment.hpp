@@ -137,6 +137,29 @@ struct VertexTrial {
         return s.str();
     }
 };
+// A window contains only aggregate preparation costs. Never copy frame
+// contents, texture identifiers, application paths or project sizes to disk.
+struct LiveWindow {
+    double fresh_us=0,stream_us=0;
+    unsigned stream_wins=0,fresh_wins=0;
+    bool valid()const{
+        return fresh_us>0&&stream_us>0&&std::isfinite(fresh_us)&&std::isfinite(stream_us)&&
+               std::isfinite(stream_us/fresh_us)&&stream_us/fresh_us>0&&
+               fresh_wins<=7&&stream_wins<=7&&fresh_wins+stream_wins<=7;
+    }
+    const char* preference()const{
+        if(valid()&&stream_wins>=6&&stream_us<0.95*fresh_us)return "Stream";
+        if(valid()&&fresh_wins>=6&&fresh_us<0.95*stream_us)return "Fresh";
+        return "Inconclusive";
+    }
+    std::string report()const{
+        std::ostringstream out;
+        out.imbue(std::locale::classic());
+        out<<"Live upload window: Fresh "<<fresh_us<<" us, Stream "<<stream_us
+           <<" us. Stream wins "<<stream_wins<<"/7, Fresh wins "<<fresh_wins<<"/7. "<<preference();
+        return out.str();
+    }
+};
 struct Study {
     VertexTrial vertices;
     bool software=false,device_lost=false;

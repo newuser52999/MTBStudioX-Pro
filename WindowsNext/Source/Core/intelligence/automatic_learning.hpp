@@ -443,12 +443,52 @@ inline Record gpu_failure(const gpu::Incident& incident){
     return r;
 }
 
+inline std::string live_id(const std::string& device){
+    return "dx12-live:v1:"+learning_detail::hex64(learning_detail::fnv1a64(device));
+}
+
+inline Record live_sample(const std::string& device,const gpu::LiveWindow& window){
+    Record r;
+    r.algorithm_id="DX12 live uploads";
+    r.id=live_id(device);
+    // Observational data can guide the next study but can never validate
+    // code. The paired timing measures CPU preparation, not draw latency.
+    r.outcome=LearningOutcome::Partial;
+    r.profile_name="DX12 preview observation";
+    r.provenance=device+" / local preview";
+    r.hardware_runtime_version=device;
+    r.hardware_backend="CPU";
+    r.hardware_vendor=device;
+    r.hardware_architecture=lab::architecture();
+    r.benchmark_evidence=BenchmarkEvidenceKind::Measured;
+    r.metric_name="live_stream_over_fresh_upload_time";
+    r.metric_value=window.stream_us/window.fresh_us;
+    r.parameters_summary=window.preference();
+    r.why_explanation=window.report();
+    r.tags={"audit-only","gpu","preview"};
+    return r;
+}
+
+inline std::string live_advice(const Store& store,const std::string& device){
+    Record r;
+    if(device.empty()||!store.lookup(live_id(device),r)||r.hardware_runtime_version!=device||
+       r.verified||r.outcome!=LearningOutcome::Partial||r.algorithm_id!="DX12 live uploads"||
+       r.benchmark_evidence!=BenchmarkEvidenceKind::Measured||r.metric_name!="live_stream_over_fresh_upload_time"||
+       !std::isfinite(r.metric_value)||r.metric_value<=0)return {};
+    // Translate to a fixed vocabulary. No text from the store enters the prompt.
+    if(r.parameters_summary=="Stream"&&r.metric_value<0.95)return "Stream";
+    if(r.parameters_summary=="Fresh"&&r.metric_value>1.0/0.95)return "Fresh";
+    if(r.parameters_summary=="Inconclusive")return "Inconclusive";
+    return {};
+}
+
 struct Request {
     bool benchmark=false, memory=false;
     bool repeat=false;
     render_research::Options options;
     gpu::Evaluate evaluate_gpu;
     gpu::Incident gpu_event;
+    std::optional<gpu::LiveWindow> live;
     bool explicit_retest=false;
     gpu::Method slowdown=gpu::Method::Original;
     std::string device;
@@ -458,7 +498,7 @@ struct Request {
         if(item==Failure::Resize) benchmark=repeat=true;
         if(item==Failure::Budget) memory=repeat=true;
     }
-    bool empty() const { return !benchmark && !memory && events.empty() && !gpu_event; }
+    bool empty() const { return !benchmark && !memory && events.empty() && !gpu_event && !live; }
 };
 
 // Historical observations guide which variant to benchmark, never activation.
@@ -573,7 +613,13 @@ inline void study_gpu(LocalLlmProvider& provider,const Inputs& material,const Re
         note.provenance+=gpu::name(work.slowdown);
     }
     if(!(health.mask&gpu::stream_bit)||work.explicit_retest){
-        request.prompt=guidance+"For real-time DirectX 12 sprites, compare Fresh vertex uploads with Stream "
+        const auto prior=live_advice(store,work.device);
+        auto context=guidance;
+        if(!prior.empty()){
+            context+="Previous live upload observation (unverified): "+prior+". Recheck both methods. ";
+            note.provenance+="; prior live preview="+prior;
+        }
+        request.prompt=context+"For real-time DirectX 12 sprites, compare Fresh vertex uploads with Stream "
             "which rewrites a completed buffer after its fence. Which should we benchmark first? "
             "Reply with one word: Fresh or Stream.";
         std::string order,source;
@@ -791,6 +837,15 @@ inline Result run(const fs::path& dir, const sim_make::AiPolicy& policy, LocalLl
             batch.push_back(gpu_failure(request.gpu_event));
             result.detail=request.gpu_event.summary();
         }
+        if(request.live&&request.live->valid()&&!request.device.empty()&&request.options.apply&&
+           render_research::options(dir).apply&&render_research::gpu_enabled(dir)){
+            const auto health=gpu::Health::load(dir,request.device);
+            Record earlier;
+            if(!health.paused()&&!(health.mask&gpu::stream_bit)&&!current->lookup(live_id(request.device),earlier)){
+                batch.push_back(live_sample(request.device,*request.live));
+                result.detail="Saved live preview timings";
+            }else result.detail="Live preview checked";
+        }
         if(request.benchmark && provider.ready()) {
             const auto saved=render_research::options(dir);
             const bool online=request.options.online && saved.online && policy.online_enabled();
@@ -888,6 +943,11 @@ inline Result run(const fs::path& dir, const sim_make::AiPolicy& policy, LocalLl
             // this layout while inference was in flight. Keep that sample.
             batch.erase(std::remove_if(batch.begin(),batch.end(),[&](const Record& r){
                 Record saved;
+                if(r.id.find("dx12-live:v1:")==0){
+                    const auto h=gpu::Health::load(dir,request.device);
+                    return !render_research::gpu_enabled(dir)||!render_research::options(dir).apply||
+                        h.paused()||(h.mask&gpu::stream_bit)||current->lookup(r.id,saved);
+                }
                 return (r.id.find("dx12-time:v1:")==0||r.id.find("dx12-bench:v1:")==0||
                         r.id.find("dx12-vertices:v1:")==0)&&current->lookup(r.id,saved);
             }),batch.end());
