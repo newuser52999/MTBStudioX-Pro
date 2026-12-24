@@ -2,6 +2,10 @@
 
 MTBStudioX Pro is the creative application. Hybrid Engine is the shared main runtime; the four selectable specialist engines are Fighting, Platformer/Metroidvania, Survival Horror, and SIM MAKE.
 
+## Local AI
+
+Start an OpenAI-compatible model server on this PC. Open **Local AI**, enter its loopback address and port, choose **Find models**, then **Connect**. Select **Connect on startup** to reconnect on future launches. See [AI v2 setup, evidence files and live Windows test](docs/AI_KNOWLEDGE_LEARNING_V2.md).
+
 ## Windows build profiles
 
 Run from Visual Studio 2022 Developer PowerShell or a shell with CMake and the Windows SDK available.
@@ -13,7 +17,7 @@ cmake --build --preset fast-windows
 ```
 Builds the application only; no test executables are compiled.
 
-### Smoke verification — 15 focused tests
+### Smoke verification
 ```powershell
 cmake --preset smoke-windows
 cmake --build --preset smoke-windows

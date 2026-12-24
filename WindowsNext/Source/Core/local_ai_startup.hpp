@@ -21,6 +21,7 @@ struct Preferences {
   cfg.model_id=model;
   cfg.enabled=true;
   cfg.require_discovered_model=true;
+  cfg.discovery_timeout_ms=2000;
   cfg.timeout_ms=30000;
   cfg.max_tokens=256;
   return cfg;

@@ -64,6 +64,8 @@ struct LocalLlmConfig {
  std::uint32_t max_tokens=512;
  double temperature=0.2;
  std::size_t max_response_bytes=262144;
+ // Zero keeps the original per-request timeout for model discovery.
+ std::uint32_t discovery_timeout_ms=0;
 };
 
 enum class LocalModelProbeStatus : std::uint8_t {
@@ -162,6 +164,7 @@ inline bool valid_server_config(const LocalLlmConfig& cfg) {
  std::uint16_t port=0;
  if(!parse_loopback_url(cfg.base_url,host,port,base_path))return false;
  if(cfg.timeout_ms<100||cfg.timeout_ms>60000)return false;
+ if(cfg.discovery_timeout_ms&&(cfg.discovery_timeout_ms<100||cfg.discovery_timeout_ms>60000))return false;
  if(cfg.max_tokens<1||cfg.max_tokens>4096)return false;
  if(!std::isfinite(cfg.temperature)||cfg.temperature<0.0||cfg.temperature>2.0)return false;
  if(cfg.max_response_bytes<1024||cfg.max_response_bytes>2097152)return false;
@@ -644,6 +647,12 @@ inline LocalHttpResponse winhttp_loopback_exchange(const LocalHttpRequest& req) 
  if(hreq){
   const int to=static_cast<int>(req.timeout_ms);
   const bool timeouts_set=pTimeouts(hreq,to,to,to,to)!=FALSE;
+#ifdef WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT
+  // Some WinHTTP implementations time the wait for the first response
+  // headers separately from the body reads covered by WinHttpSetTimeouts.
+  DWORD header_timeout=req.timeout_ms;
+  pOption(hreq,WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT,&header_timeout,sizeof(header_timeout));
+#endif
   DWORD disable_redirects=WINHTTP_DISABLE_REDIRECTS;
   const bool redirects_disabled=pOption(hreq,WINHTTP_OPTION_DISABLE_FEATURE,
       &disable_redirects,sizeof(disable_redirects))!=FALSE;
@@ -731,7 +740,8 @@ public:
   }
   LocalHttpResponse reply;
   try{
-   reply=exchange_({"GET",endpoint_url("/v1/models"),{},config_.timeout_ms,config_.max_response_bytes});
+   const auto timeout=config_.discovery_timeout_ms?config_.discovery_timeout_ms:config_.timeout_ms;
+   reply=exchange_({"GET",endpoint_url("/v1/models"),{},timeout,config_.max_response_bytes});
   }catch(...){
    result.status=LocalModelProbeStatus::Offline;
    return result;

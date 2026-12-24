@@ -48,12 +48,12 @@ int main() {
 
     unsigned probes=0,requests=0;
     ai::LocalHttpExchangeFn transport=[&](const ai::LocalHttpRequest& req){
-        if(req.method=="GET" && req.url==profile.endpoint+"/v1/models"){
+        if(req.method=="GET" && req.timeout_ms==2000 && req.url==profile.endpoint+"/v1/models"){
             ++probes;
             return ai::LocalHttpResponse{200,R"({"data":[{"id":"mtb-test"}]})"};
         }
         ++requests;
-        if(req.method!="POST" || req.url!=profile.endpoint+"/v1/chat/completions" ||
+        if(req.method!="POST" || req.timeout_ms!=30000 || req.url!=profile.endpoint+"/v1/chat/completions" ||
            req.body.find("LANTERN-742")==std::string::npos ||
            req.body.find("texture too large")==std::string::npos)return ai::LocalHttpResponse{};
         return ai::LocalHttpResponse{200,R"({"choices":[{"message":{"content":"live transport fixture"}}]})"};

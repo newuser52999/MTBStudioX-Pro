@@ -2,7 +2,34 @@
 
 The C++ runtime can retrieve reviewed research, reference material, algorithm comparisons and failure lessons before sending a request to a local model. This changes the context supplied to the model. Model weights and production algorithms remain unchanged.
 
-## Connect a store
+## Use Local AI in WindowsNext
+
+1. Start a trusted OpenAI-compatible server on this computer. It must support `GET /v1/models` and non-streaming `POST /v1/chat/completions`. For example, with llama.cpp and an existing Qwen2.5 0.5B Instruct GGUF file, run
+
+   ```powershell
+   llama-server.exe -m ".\qwen2.5-0.5b-instruct-q5_k_m.gguf" --host 127.0.0.1 --port 18080 -a mtb-qwen -c 4096
+   ```
+
+2. Open **Local AI** in the main menu. Enter `http://127.0.0.1:18080` without `/v1`. Use **Find models** to fill in a single model or select an ID from the list. You can type the exact ID instead. Listing models leaves connection settings untouched.
+3. Check **Connect on startup** if desired and press **Connect**. The default is off. Startup checks the saved model ID and loads available evidence on a worker. The application does not download weights, start a server or send a question automatically. **Disconnect** removes the provider and turns off the startup preference. Closing the panel simply hides it.
+4. The initial untitled project can use the connection directly. New, opened and recovered projects keep their own AI policy. Use **Enable local AI for project** to switch the active project to local AI. This setting is part of the project when saved. Switching projects or studios clears the panel and discards any pending reply.
+5. Enter a question and press **Ask**. **Sources** distinguishes a model reply from offline guidance and shows the provider and reference IDs. The IDs describe context supplied to the model. They cannot prove the model used it. Verify generated advice before applying it.
+
+Only HTTP loopback addresses with an explicit port are accepted. The WinHTTP client bypasses proxies and disables redirects. The chosen local service receives the question and retrieved context, so check how that service handles data. Discovery uses a two-second network timeout. Generation uses a 30-second network timeout and requests up to 256 tokens. Local AI does not fall back to a remote provider. In offline mode a matching verified, attributed reference takes priority over built-in recommendations.
+
+### Files and recovery
+
+**Open AI folder** opens `%LOCALAPPDATA%\MTBStudioX\WindowsNext\AI`. The folder is shared by projects for the current Windows user. Use it only for knowledge appropriate to share across those projects.
+
+| File | Purpose |
+| --- | --- |
+| `connection.cfg` | Server address, model ID and startup preference. A missing or invalid profile disables automatic connection. |
+| `knowledge.mtbknowledge` | Optional reference library saved by `EnhancedKnowledgeBase::save_to_file`. |
+| `learning.mtblearn` | Optional experiment and failure records saved by `EnhancedEpisodicMemoryStore::save_to_file`. |
+
+Use **Reconnect** to reload evidence or apply edited settings. The panel checks each store independently and reports whether it used a `.bak` copy. A missing or damaged store does not block the other store. Backup recovery leaves the files on disk unchanged. The panel does not persist chat history or promote model answers to verified evidence.
+
+## Connect a store from C++
 
 The host chooses the paths and the lifetime of the stores. Loading is opt-in. No directory is scanned on startup. With a configured `HybridEngine` and a registered `LocalLlmProvider`, a host can load two snapshots before querying the active project.
 
@@ -66,6 +93,16 @@ cmake --build build/ai-learning --config Release
 ctest --test-dir build/ai-learning -C Release --output-on-failure
 ```
 
-The standalone suite uses separate writer and reader processes for all five studios and Shared. It tests damaged primaries, backup recovery, model request construction, policy gating, benchmark comparisons and concurrent reads and writes. Model responses use an injected HTTP transport. A production GUI restart and live model inference require separate application testing.
+The standalone suite uses separate writer and reader processes for all five studios and Shared. It covers damaged primaries, backup recovery, model request construction, policy gating, benchmark comparisons and concurrent reads and writes. Its Windows panel test uses an injected transport by default. It creates and destroys isolated GUI instances in a temporary directory, leaving the editor profile alone.
 
-The desktop review interface, automatic startup configuration, external research adapters and an automated benchmark runner remain outside this integration.
+### Opt-in Windows test with a running model
+
+Keep the example server running. From the repository root after building the standalone tests in Visual Studio, run
+
+```powershell
+.\build\ai-learning\Release\ai_panel_test.exe --live http://127.0.0.1:18080 mtb-qwen
+```
+
+This test uses the actual panel, model discovery and WinHTTP transport. It asks the same question twice with different saved evidence, checks for `LANTERN-742` then `COBALT-915`, requires the model and evidence ID in the source list, and verifies that disconnect survives reopening. A model that ignores the evidence fails the test. To verify full application startup separately, close WindowsNext after connecting with **Connect on startup** checked, relaunch it, and check **Local AI** for the ready status and store counts before asking a question.
+
+Research review and benchmark execution remain separate from the desktop question panel.
