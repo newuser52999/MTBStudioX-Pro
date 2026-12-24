@@ -3,6 +3,7 @@
 #include <cctype>
 #include <cstdint>
 #include <string_view>
+#include <utility>
 namespace mtbx::hi::knowledge {
 namespace {
 bool utf8_ok(std::string_view s) noexcept {
@@ -55,7 +56,8 @@ std::string first_line(std::string_view s) {
  while(p<s.size()) {
   auto e=s.find('\n',p); auto l=trim(s.substr(p,e==s.npos?s.size()-p:e-p));
   if(!l.empty()) return std::string(l.substr(0,512));
-  if(e==s.npos) break; p=e+1;
+  if(e==s.npos) break;
+  p=e+1;
  }
  return "Imported TXT section";
 }
@@ -95,7 +97,8 @@ TextImportPreview preview_txt(const std::string& id,const std::string& source,
   if(stop-pos>limits.maximum_line_bytes) { out.status=TextImportStatus::LineTooLarge; out.message="line byte limit exceeded"; return out; }
   lines.emplace_back(pos,stop);
   if(lines.size()>limits.maximum_lines) { out.status=TextImportStatus::TooManyLines; out.message="line count limit exceeded"; return out; }
-  if(e==s.npos) break; pos=e+1;
+  if(e==s.npos) break;
+  pos=e+1;
  }
  out.lines_read=lines.size();
  std::vector<Part> parts; Part current{}; bool active=false;
