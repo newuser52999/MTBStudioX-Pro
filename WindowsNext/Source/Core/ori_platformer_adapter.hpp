@@ -1,0 +1,193 @@
+#pragma once
+// MTBStudioX Pro — Ori-inspired adapter for the existing platformer Motion state.
+// C++20, renderer/physics-provider neutral. Coordinates follow platformer_motion.hpp:
+// +Y points DOWN, so jump and upward Bash use negative Y velocity.
+// This is an original configurable approximation, not Moon Studios code or exact tuning.
+#include "platformer_motion.hpp"
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+
+namespace mtb::platformer::ori {
+
+struct Tuning {
+    double gravity_up=36.0, gravity_down=52.0, apex_band=2.2, apex_scale=0.45;
+    double jump_cut_scale=0.5;
+    double bash_speed=23.5, target_deflect_speed=12.0;
+    double grapple_reel_speed=18.0, grapple_detach_pop=5.0;
+    double launch_speed=20.0, launch_energy_cost=1.0;
+    double max_energy=10.0, melee_energy_gain=0.65, spike_energy_cost=2.0;
+    double heal_energy_cost=1.0, heal_life_gain=3.0, max_life=120.0;
+};
+
+struct CombatState {
+    double energy=4.0, life=80.0;
+};
+
+struct TargetMotion { double vx=0.0, vy=0.0; };
+struct Shards {
+    double damage_bonus=0.0;
+    double flying_target_bonus=0.0;
+    double melee_energy_bonus=0.0;
+};
+
+inline bool finite(const Tuning& t) noexcept {
+    return std::isfinite(t.gravity_up)&&std::isfinite(t.gravity_down)&&
+        std::isfinite(t.apex_band)&&std::isfinite(t.apex_scale)&&
+        std::isfinite(t.jump_cut_scale)&&std::isfinite(t.bash_speed)&&
+        std::isfinite(t.target_deflect_speed)&&std::isfinite(t.grapple_reel_speed)&&
+        std::isfinite(t.grapple_detach_pop)&&std::isfinite(t.launch_speed)&&
+        std::isfinite(t.launch_energy_cost)&&std::isfinite(t.max_energy)&&
+        std::isfinite(t.melee_energy_gain)&&std::isfinite(t.spike_energy_cost)&&
+        std::isfinite(t.heal_energy_cost)&&std::isfinite(t.heal_life_gain)&&
+        std::isfinite(t.max_life)&&t.gravity_up>=0&&t.gravity_down>=0&&
+        t.apex_band>=0&&t.apex_scale>=0&&t.jump_cut_scale>=0&&
+        t.jump_cut_scale<=1&&t.bash_speed>=0&&t.target_deflect_speed>=0&&
+        t.grapple_reel_speed>=0&&t.launch_speed>=0&&t.launch_energy_cost>=0&&
+        t.max_energy>=0&&t.melee_energy_gain>=0&&t.spike_energy_cost>=0&&
+        t.heal_energy_cost>=0&&t.heal_life_gain>=0&&t.max_life>=0;
+}
+inline bool finite(const Motion& s) noexcept {
+    return std::isfinite(s.x)&&std::isfinite(s.y)&&std::isfinite(s.vx)&&
+        std::isfinite(s.vy)&&std::isfinite(s.coyote_left)&&
+        std::isfinite(s.jump_buffer_left)&&std::isfinite(s.dash_left);
+}
+inline bool finite(const CombatState& s,const Tuning& t) noexcept {
+    return std::isfinite(s.energy)&&std::isfinite(s.life)&&s.energy>=0&&
+        s.energy<=t.max_energy&&s.life>=0&&s.life<=t.max_life;
+}
+
+// Uses the existing coyote-time, jump-buffer, double-jump and dash state.
+// Vertical integration is replaced by Ori's rise/apex/fall regimes.
+// The host must call this with the fixed 1/120 s tick and route the resulting
+// desired motion through PhysicsCharacter/PhysicsBridge once per world step.
+inline bool step(Motion& s,const Tuning& ori,const platformer::Tuning& base,
+                 Input input,bool jump_released,double dt) noexcept {
+    if(!finite(ori)||!finite(s)||!std::isfinite(dt)||dt<=0||dt>0.05||
+       !std::isfinite(input.move)||!std::isfinite(base.run_speed)||
+       !std::isfinite(base.acceleration)||!std::isfinite(base.jump_speed)||
+       !std::isfinite(base.coyote_seconds)||!std::isfinite(base.jump_buffer_seconds)||
+       !std::isfinite(base.dash_speed)||!std::isfinite(base.dash_seconds)||
+       base.run_speed<0||base.acceleration<0||base.jump_speed<0||
+       base.coyote_seconds<0||base.jump_buffer_seconds<0||base.dash_speed<0||
+       base.dash_seconds<0) return false;
+
+    const double dir=std::clamp(input.move,-1.0,1.0);
+    if(s.grounded) {
+        s.coyote_left=base.coyote_seconds;
+        s.double_jump_available=s.has_double_jump;
+        s.can_dash=true;
+    } else {
+        s.coyote_left=mtb::gameplay::count_down(s.coyote_left,dt);
+    }
+    s.jump_buffer_left=input.jump_pressed?base.jump_buffer_seconds:
+        mtb::gameplay::count_down(s.jump_buffer_left,dt);
+
+    if(input.dash_pressed&&s.can_dash&&s.dash_left<=0&&dir!=0) {
+        s.can_dash=false; s.dash_left=base.dash_seconds;
+        s.vx=dir*base.dash_speed; s.vy=0;
+    }
+    if(s.dash_left>0) {
+        s.dash_left=mtb::gameplay::count_down(s.dash_left,dt);
+    } else {
+        const double target=dir*base.run_speed;
+        s.vx+=std::clamp(target-s.vx,-base.acceleration*dt,base.acceleration*dt);
+        if(s.jump_buffer_left>0&&(s.grounded||s.coyote_left>0||s.double_jump_available)) {
+            const bool air_jump=!s.grounded&&s.coyote_left<=0;
+            if(air_jump)s.double_jump_available=false;
+            s.vy=-base.jump_speed; s.grounded=false;
+            s.coyote_left=0; s.jump_buffer_left=0;
+        }
+        if(jump_released&&s.vy<0)
+            s.vy=std::max(s.vy,-base.jump_speed*ori.jump_cut_scale);
+        // Down-positive coordinates: rising is negative vy, falling positive.
+        if(std::abs(s.vy)<=ori.apex_band)
+            s.vy+=ori.gravity_up*ori.apex_scale*dt;
+        else if(s.vy<0)
+            s.vy+=ori.gravity_up*dt;
+        else
+            s.vy+=ori.gravity_down*dt;
+    }
+    s.x+=s.vx*dt; s.y+=s.vy*dt;
+    return finite(s);
+}
+
+// Input aim is expressed in conventional Cartesian coordinates (Y up).
+// Convert its Y component for the engine's down-positive platform coordinates.
+inline bool bash_release(Motion& player,TargetMotion& target,
+                         double aim_x,double aim_y,const Tuning& t) noexcept {
+    if(!finite(t)||!finite(player)||!std::isfinite(target.vx)||
+       !std::isfinite(target.vy)||!std::isfinite(aim_x)||!std::isfinite(aim_y))
+        return false;
+    const double n=std::hypot(aim_x,aim_y);
+    if(n<1e-9)return false;
+    const double ux=aim_x/n, uy=aim_y/n;
+    player.vx=ux*t.bash_speed; player.vy=-uy*t.bash_speed;
+    target.vx=-ux*t.target_deflect_speed; target.vy=uy*t.target_deflect_speed;
+    player.grounded=false; player.coyote_left=0;
+    player.double_jump_available=player.has_double_jump;
+    player.can_dash=true; player.dash_left=0;
+    return true;
+}
+
+inline bool launch(Motion& player,CombatState& combat,double dx,double dy,
+                   const Tuning& t) noexcept {
+    if(!finite(t)||!finite(player)||!finite(combat,t)||
+       !std::isfinite(dx)||!std::isfinite(dy)||combat.energy<t.launch_energy_cost)
+        return false;
+    const double n=std::hypot(dx,dy);
+    if(n<1e-9)return false;
+    combat.energy-=t.launch_energy_cost;
+    player.vx=dx/n*t.launch_speed; player.vy=-dy/n*t.launch_speed;
+    player.grounded=false; player.coyote_left=0;
+    return true;
+}
+
+inline bool grapple_reel(Motion& player,double anchor_x,double anchor_y,
+                         double dt,const Tuning& t) noexcept {
+    if(!finite(t)||!finite(player)||!std::isfinite(anchor_x)||
+       !std::isfinite(anchor_y)||!std::isfinite(dt)||dt<=0||dt>0.05)
+        return false;
+    const double dx=anchor_x-player.x,dy=anchor_y-player.y;
+    const double n=std::hypot(dx,dy);
+    if(n<1e-9)return true;
+    const double distance=std::min(n,t.grapple_reel_speed*dt);
+    player.x+=dx/n*distance; player.y+=dy/n*distance;
+    player.grounded=false;
+    return finite(player);
+}
+inline bool grapple_detach(Motion& player,const Tuning& t) noexcept {
+    if(!finite(t)||!finite(player))return false;
+    player.vy=-t.grapple_detach_pop; player.grounded=false; return true;
+}
+
+inline double damage(double base,double combo,const Shards& shards,
+                     double crit=1.0,bool flying=false) noexcept {
+    if(!std::isfinite(base)||!std::isfinite(combo)||!std::isfinite(crit)||
+       !std::isfinite(shards.damage_bonus)||!std::isfinite(shards.flying_target_bonus)||
+       base<0||combo<0||crit<0)return 0;
+    const double multiplier=std::max(0.0,1.0+shards.damage_bonus+
+        (flying?shards.flying_target_bonus:0.0));
+    return std::floor(base*combo*multiplier*crit);
+}
+inline bool melee_hit(CombatState& c,double base,double combo,const Shards& shards,
+                     double& target_hp,const Tuning& t,bool flying=false) noexcept {
+    if(!finite(t)||!finite(c,t)||!std::isfinite(target_hp)||target_hp<0)return false;
+    target_hp=std::max(0.0,target_hp-damage(base,combo,shards,1.0,flying));
+    c.energy=std::min(t.max_energy,c.energy+t.melee_energy_gain*
+                      (1.0+shards.melee_energy_bonus));
+    return true;
+}
+inline bool spike(CombatState& c,double base,const Shards& shards,double& target_hp,
+                  const Tuning& t,bool flying=false) noexcept {
+    if(!finite(t)||!finite(c,t)||!std::isfinite(target_hp)||target_hp<0||
+       c.energy<t.spike_energy_cost)return false;
+    target_hp=std::max(0.0,target_hp-damage(base,1.0,shards,1.0,flying));
+    c.energy-=t.spike_energy_cost; return true;
+}
+inline bool regenerate(CombatState& c,const Tuning& t) noexcept {
+    if(!finite(t)||!finite(c,t)||c.energy<t.heal_energy_cost)return false;
+    c.energy-=t.heal_energy_cost;
+    c.life=std::min(t.max_life,c.life+t.heal_life_gain); return true;
+}
+} // namespace mtb::platformer::ori
