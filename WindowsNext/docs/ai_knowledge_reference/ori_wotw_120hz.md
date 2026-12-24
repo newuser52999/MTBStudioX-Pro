@@ -70,3 +70,10 @@ The adapter deliberately reuses the existing `Motion`, `Input` and `Tuning` data
 A follow-up source review found that finite input values can still overflow during integration (for example, a large position plus a large finite velocity). The adapter now computes movement, Bash, Launch and grapple changes in candidate state and commits only if the result remains finite. Combat damage inputs and computed products are validated before health or energy are changed. Regression assertions were added for overflow rejection and unchanged state.
 
 These are source-level changes only. The new test still requires C++20 compilation and execution in the repository's coordinated CTest workflow; no pass is claimed.
+
+
+### Wall traversal follow-up (2026-12-24)
+
+Added configurable wall-slide and wall-jump helpers to the existing-motion adapter. They require an explicit host collision-query result and a horizontal wall normal; the adapter does not infer contact from proximity. Wall sliding clamps downward speed, while wall jumping applies an outward horizontal impulse and upward velocity, clears coyote/jump-buffer timers, and commits only after finite-state validation. Regression assertions cover the clamp, direction, and rejection when contact is absent.
+
+Still pending: compile/run this updated test in the repository's C++20 CTest workflow and wire the contact result from the MTBX-backed character collision step. The adapter alone does not yet implement wall geometry or production collision queries.
