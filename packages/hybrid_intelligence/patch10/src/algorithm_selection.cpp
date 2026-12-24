@@ -19,6 +19,7 @@ bool valid_metrics(const AlgorithmEvidence& a) noexcept {
 }
 }
 Evaluation evaluate(const AlgorithmEvidence& a,const SelectionPolicy& p) noexcept {
+ if(!std::isfinite(p.minimum_score)||!std::isfinite(p.minimum_stability)||p.minimum_score<0.0||p.minimum_score>1.0||p.minimum_stability<0.0||p.minimum_stability>1.0)return {SelectionStatus::RejectedMetric,0.0,"policy thresholds must be finite values in [0,1]"};
  if(a.algorithm_id.empty()||a.version.empty())return {SelectionStatus::RejectedIdentity,0.0,"algorithm identity/version missing"};
  if(a.workload_id.empty()||a.workload_id!=p.workload_id)return {SelectionStatus::RejectedWorkload,0.0,"evidence workload does not match requested workload"};
  if(!a.evidence_verified||a.evidence_digest.empty())return {SelectionStatus::RejectedEvidence,0.0,"verified evidence digest required"};
@@ -39,7 +40,7 @@ Evaluation evaluate(const AlgorithmEvidence& a,const SelectionPolicy& p) noexcep
  return {SelectionStatus::Eligible,score,"eligible for this workload only; score is not universal superiority"};
 }
 bool dominates(const AlgorithmEvidence& a,const AlgorithmEvidence& b) noexcept {
- if(a.workload_id.empty()||a.workload_id!=b.workload_id||!a.evidence_verified||!b.evidence_verified||!a.regression_passed||!b.regression_passed||!valid_metrics(a)||!valid_metrics(b))return false;
+ if(a.algorithm_id.empty()||b.algorithm_id.empty()||a.workload_id.empty()||a.workload_id!=b.workload_id||!a.evidence_verified||!b.evidence_verified||a.evidence_digest.empty()||b.evidence_digest.empty()||!a.regression_passed||!b.regression_passed||!valid_metrics(a)||!valid_metrics(b))return false;
  bool strictly_better=false;
  for(std::size_t i=0;i<kMetricCount;++i){const auto metric=static_cast<Metric>(i);const auto* av=find_metric(a,metric);const auto* bv=find_metric(b,metric);
   if((av==nullptr)!=(bv==nullptr))return false;
