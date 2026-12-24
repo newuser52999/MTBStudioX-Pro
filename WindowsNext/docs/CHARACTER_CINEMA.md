@@ -12,6 +12,8 @@ In **Character Studio**, start with **Apply body type** or use a seed and **Gene
 | Outfit | Four tops, three bottoms, three footwear styles, glasses and scarf, fit, stripe width and garment colours |
 | Mood | Smile, frown, independent blinks, brow movement and mouth opening |
 
+Under **Face**, **Human anatomy** uses an adapted MakeHuman head with eyelid and mouth deformations. Turn it off for the original stylized look. The choice travels with the project and applies to new Cinema takes. Both designs use procedural hair and clothing.
+
 Drag in **3D preview** to turn the character. Scroll to zoom and double-click to reset. Switch between **Portrait** and **Full body** and inspect materials under studio, sunset or cool light. These lights are for inspection. Cinema uses its own scene lighting. Save the project to retain your design.
 
 ### Reproducing a shape

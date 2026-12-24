@@ -32,6 +32,9 @@ struct Build {
   chest=(.141f+.084f*body(Body::Chest))*fit*bulk;
   waist=(.137f+.064f*body(Body::Waist))*fit*bulk;
   arm=(.049f+.046f*body(Body::Arms))*bulk;
+  if(appearance.value("human").toBool(true)){
+   chest*=.91f;waist*=.9f;arm*=.82f;
+  }
  }
 };
 struct Dye {const char* key;const char* name;const char* initial;bool roots=false;};

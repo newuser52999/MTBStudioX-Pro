@@ -154,7 +154,9 @@ bool Scene::build(Recipe input){
  const auto& m=input.model;
  const double hip=input.studio()?.115+.048*m.body(character::Body::Hips):.14*input.build;
  const double reach=input.studio()?.255+.07*style::amount(input.appearance,"reach"):.29;
- const auto result=mtbx::procgen::generate_humanoid_rig({h,h*.28*input.build,h*hip,h*reach,h*input.legs});
+ const bool human=input.studio()&&input.appearance.value("human").toBool(true);
+ const double width=human?.238:.28;
+ const auto result=mtbx::procgen::generate_humanoid_rig({h,h*width*input.build,h*hip,h*reach,h*input.legs});
  if(!result.status||result.rig.joints.size()!=52)return false;
  *this=Scene{};
  recipe=input;scale=float(h/1.8);

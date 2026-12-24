@@ -4,6 +4,7 @@
 #include "cinema_scene.hpp"
 #include "glb_mesh.hpp"
 #include <QComboBox>
+#include <QCheckBox>
 #include <QColorDialog>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
@@ -141,6 +142,15 @@ CharacterPanel::CharacterPanel(EditorDocument& doc,CharacterView& view):doc_(doc
   m.set_body(Body::Height,1.7);m.set_body(Body::OverallSize,.5);m.apply_body_type(m.body_type());o.remove("reach");
  });
  auto* face=section(tr("Face"));
+ auto* human=new QCheckBox(tr("Human anatomy"));
+ human->setObjectName("human");
+ face->addRow(human);
+ connect(human,&QCheckBox::toggled,this,[this](bool value){
+  edit(tr("Change head model"),[=](Model&,QJsonObject& o){o["human"]=value;});
+ });
+ sync_.push_back([human](const Model&,const QJsonObject& o){
+  const QSignalBlocker block(human);human->setChecked(o.value("human").toBool(true));
+ });
  auto* sculpt=new QHBoxLayout;
  auto shape=[&](QString name,std::array<double,face_count> values){
   auto* preset=new QPushButton(name);
@@ -217,6 +227,12 @@ bool CharacterPanel::smoke(QString& report){
   return QString::fromStdWString(doc_.character().worn(slot).piece)==piece;
  };
  auto* eye=findChild<QSlider*>("Face5");
+ auto* anatomy=findChild<QCheckBox*>("human");
+ if(!anatomy||!anatomy->isChecked())return failure(__LINE__);
+ anatomy->click();
+ if(doc_.state().value("appearance").toObject().value("human").toBool(true))return failure(__LINE__);
+ anatomy->click();
+ if(!doc_.state().value("appearance").toObject().value("human").toBool())return failure(__LINE__);
  auto* smile=findChild<QSlider*>("Morph0");
  auto* fit=findChild<QDoubleSpinBox*>("fitValue");
  if(!eye||!smile||!fit)return failure(__LINE__);

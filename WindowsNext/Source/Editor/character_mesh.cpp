@@ -1,5 +1,6 @@
 #include "cinema_scene.hpp"
 #include "character_style.hpp"
+#include "human_head_data.hpp"
 #include <cmath>
 #include <numbers>
 #include <tuple>
@@ -116,6 +117,216 @@ struct Tailor {
    if(!i||i==steps)return f.p;
    return f.p+std::sin(a)*f.across+std::cos(a)*f.out;
   });
+ }
+ void human_portrait(){
+  const C skin=paint(style::skin),hair=paint(style::hairBase),lips=paint(style::lips);
+  const V c=joint(5)+V(0,-.079f,.004f);
+  const float w=.121f+.018f*(face(Face::Width)-.5f);
+  const float h=.118f+.017f*(face(Face::Height)-.5f);
+  auto sq=[](float v){return v*v;};
+  auto bell=[&](float v){return std::exp(-sq(v));};
+  const float jaw=face(Face::Jawline)-.5f,chin=face(Face::Chin)-.5f;
+  const float size=face(Face::EyeSize)-.5f,spacing=face(Face::EyeSpacing)-.5f;
+  const float browLift=.065f*(morph(Morph::BrowUp)-morph(Morph::BrowDown));
+  const float tilt=style::amount(o,"eyeTilt")-.5f;
+  const float browTilt=style::amount(o,"browTilt")-.5f;
+  const float browWidth=.021f+.049f*style::amount(o,"brow");
+  const float cheek=face(Face::Cheekbones)-.5f;
+  const float freckles=style::amount(o,"freckles",0),blush=style::amount(o,"blush",.25f);
+  auto shape=[&](V p){
+   const float x=std::abs(p.x()),y=p.y(),z=p.z();
+   const float side=p.x()<0?-1.f:1.f;
+   const float front=std::clamp((z-.18f)*3,0.f,1.f);
+   const float socket=bell((x-.308f)/.253f)*bell((y-.034f)/.181f)*front;
+   const float nose=bell(x/.177f)*bell((y+.34f)/.215f)*front;
+   const float mouth=bell(x/.369f)*bell((y+.65f)/.165f)*front;
+   const float malar=bell((x-.48f)/.207f)*bell((y+.19f)/.245f)*front;
+   const float lower=bell((y+.72f)/.28f);
+   const float dx=socket*(.106f*spacing+.52f*size*(x-.308f))+
+       nose*x*(face(Face::NoseSize)-.5f)*.58f+mouth*x*(face(Face::MouthSize)-.5f)*.60f+
+       x*lower*jaw*.33f+malar*cheek*.089f;
+   const float dy=socket*((y-.034f)*size*.65f+(x-.308f)*tilt*.25f)-
+       nose*(face(Face::NoseLength)-.5f)*.111f+mouth*(y+.645f)*(face(Face::LipThickness)-.5f)*.83f-
+       chin*.105f*bell((y+1.f)/.22f)*front;
+   const float dz=nose*(face(Face::NoseSize)-.5f)*.115f+malar*cheek*.077f;
+   return c+V((p.x()+side*dx)*w,(y+dy)*h,(z+dz)*.112f);
+  };
+  const auto first=quint32(scene.vertices.size());
+  std::vector<V> rest;
+  for(const auto& a:human::points)rest.emplace_back(a[0]*.0001f,a[1]*.0001f,a[2]*.0001f);
+  auto points=rest;
+  auto apply=[&](const auto& deltas,float amount){
+   if(amount>0)for(const auto& a:deltas)points[a[0]]+=V(a[1],a[2],a[3])*(.0001f*amount);
+  };
+  apply(human::left,morph(Morph::BlinkLeft));apply(human::right,morph(Morph::BlinkRight));
+  apply(human::smile,.85f*morph(Morph::Smile));apply(human::frown,morph(Morph::Frown));
+  apply(human::opening,.85f*morph(Morph::MouthOpen));
+  const V pigment=linear(skin),lip=linear(lips),brow=linear(hair.darker(140));
+  for(size_t i=0;i<rest.size();++i){
+   const V ref=rest[i];
+   const float x=std::abs(ref.x()),y=ref.y(),z=ref.z();
+   V rgb=pigment;
+   auto mix=[&](V other,float a){rgb+=(other-rgb)*std::clamp(a,0.f,1.f);};
+   if(z>.38f){
+    if(z<.824f&&x<.18f&&std::abs(y+.643f)<.1f)rgb*=.22f;
+    const float eye=bell((x-.303f)/.212f)*bell((y-.029f)/.081f);
+    const float under=bell((x-.315f)/.236f)*bell((y+.073f)/.112f);
+    rgb*=1-.34f*eye-.086f*under;
+    const float cheekTint=bell((x-.441f)/.19f)*bell((y+.218f)/.172f);
+    mix(linear(C(199,62,69)),cheekTint*blush*.5f);
+    if(freckles>0&&y<-.086f&&y>-.32f&&x<.54f&&(i*43)%13<3)rgb*=1-.15f*freckles;
+    const float ridge=.196f+browLift+.046f*bell((x-.38f)/.14f)+browTilt*(x-.334f)*.38f;
+    if(m.part_shown(Part::Eyebrows)&&x>.111f&&x<.573f)
+     mix(brow,1.4f*bell((y-ridge)/browWidth)*bell((x-.326f)/.224f));
+    const float taper=sq(x/.278f);
+    if(x<.285f&&y<-.47f&&y>-.85f){
+     const float line=-.643f-.017f*taper;
+     const float thickness=(.108f-.072f*taper);
+     mix(lip,1.3f*(thickness-std::abs(y-line))/.044f);
+    }
+    if(x<.142f&&y>-.47f&&y<-.36f&&z<1.01f)rgb*=.85f;
+   }
+   V position=shape(points[i]);
+   // Taper the neck cut into the collar and keep its back edge covered.
+   const float collar=std::clamp((-y-.67f)*2.0f,0.f,1.f)*std::clamp((.48f-ref.z())*2.9f,0.f,1.f);
+   position+=V(-ref.x()*.039f,-.032f,-ref.z()*.082f)*collar;
+   scene.vertices.push_back({position*scene.scale,{},rgb,5,0,0});
+  }
+  auto tri=[&](unsigned a,unsigned b,unsigned d){
+   auto& v=scene.vertices;
+   const auto normal=V::crossProduct(v[b].position-v[a].position,v[d].position-v[a].position);
+   v[a].normal+=normal;v[b].normal+=normal;v[d].normal+=normal;
+   scene.indices.insert(scene.indices.end(),{a,b,d});
+  };
+  for(const auto& q:human::quads){
+   tri(first+q[0],first+q[1],first+q[2]);
+   tri(first+q[0],first+q[2],first+q[3]);
+  }
+  for(auto i=first;i<scene.vertices.size();++i){
+   auto& n=scene.vertices[i].normal;
+   const float length=n.length();
+   if(length>0)n/=length;else n={0,1,0};
+  }
+  const bool glasses=style::index(m,Slot::Accessories,style::extras)&1;
+  const C frame(38,27,31);
+  const float eyeSpace=w*(.308f+.094f*spacing);
+  for(float s:{-1.f,1.f}){
+   if(m.part_shown(Part::Eyes)){
+    // Deform the cornea in the same local field as the socket.
+    const auto start=scene.vertices.size();
+    const V iris=linear(paint(style::eyes)),ink=linear(C(16,14,20));
+    const float radius=.054f+.029f*style::amount(o,"irisSize");
+    const V origin(s*.30775f,.03415f,.68535f);
+    surface(5,34,60,C(245,242,228),[&](int i,float a){
+     const float t=tau*.5f*(float(i)/34-.5f);
+     return shape(origin+V(std::cos(t)*std::sin(a),std::sin(t),std::cos(t)*std::cos(a))*.146f);
+    });
+    for(auto i=start;i<scene.vertices.size();++i){
+     auto& v=scene.vertices[i];
+     const V local=(v.position/scene.scale-shape(origin))/.112f;
+     const float r=std::hypot(local.x(),local.y())/radius;
+     if(r<1.07f&&local.z()>0){
+      const float band=std::clamp(std::min(r-.36f,1-r)*9.f,0.f,1.f);
+      const float rays=.85f+.12f*std::cos(21*std::atan2(local.y(),local.x()));
+      v.color=ink*(1-band)+iris*band*rays;
+     }
+     v.color*=.91f-.36f*std::clamp(local.y()*19,0.f,1.f);
+    }
+    const float open=1-morph(s<0?Morph::BlinkLeft:Morph::BlinkRight);
+    if(open>.55f)oval(5,shape(origin+V(-.025f,.018f,.145f)),{.0013f,.0013f,.0007f},C(255,254,248));
+    if(m.part_shown(Part::Eyelashes)){
+     const auto& rim=human::lashes[s<0?0:1];
+     detail(5,hair.darker(176),33,[&](float t){
+      const int j=std::min(10,int(t*11));
+      const auto v=shape(points[rim[j]])*(1-(t*11-j))+shape(points[rim[j+1]])*(t*11-j);
+      return std::tuple{v+V(0,0,.0007f),.0008f+.00065f*t,.0014f};
+     });
+    }
+   }
+   if(glasses){
+    detail(5,frame,56,[&](float t){
+     const float a=(t*1.05f-.025f)*tau;
+     return std::tuple{c+V(s*(eyeSpace+.028f*std::cos(a)),.002f+.024f*std::sin(a),.121f),.00145f,.0016f};
+    });
+    detail(5,frame,18,[&](float t){
+     return std::tuple{c+V(s*std::lerp(eyeSpace+.027f,w*.783f,std::min(1.f,t*4)),.005f,.121f-.124f*t*t),.002f,.0018f};
+    });
+   }
+  }
+  if(glasses)oval(5,c+V(0,.005f,.121f),{eyeSpace-.024f,.0017f,.0018f},frame);
+  const int cut=style::index(m,Slot::Hair,style::hair);
+  if(cut==6||!m.part_shown(Part::Hair))return;
+  const float volume=style::amount(o,"volume"),length=style::amount(o,"length");
+  const C dye=paint(style::highlight);
+  const float mix=style::amount(o,"streak",.36f);
+  const float lift=.009f+.013f*volume;
+  const auto cap=c+V(0,.021f,-.001f);
+  if(cut==5){
+   // The close cut follows the actual cranial silhouette.
+   for(size_t i=0;i<rest.size();++i){
+    const auto& v=rest[i];
+    const float boundary=.27f+.39f*v.z()-.16f*std::abs(v.x());
+    if(v.y()>boundary)scene.vertices[first+i].color=linear(hair);
+   }
+   return;
+  }
+  auto scalp=[&](float a,float u,float offset){
+   const float back=.5f-.5f*std::cos(a);
+   const float fringe=cut==0?.21f*std::exp(-sq((std::sin(a)+.32f)/.47f)):0;
+   const float angle=std::lerp(.367f-1.32f*back-fringe+.031f*std::cos(4*a),tau*.25f,u);
+   const float tail=(cut==1?.16f+.104f*length:.017f)*back*std::pow(1-u,4.f);
+   return cap+V((w*.806f+lift+offset)*std::sin(a)*std::cos(angle),
+                (1.082f*h+lift+offset)*std::sin(angle)-tail,
+                (.113f+lift+offset)*std::cos(a)*std::cos(angle)-.25f*tail);
+  };
+  surface(5,28,82,hair,[&](int i,float a){return i?scalp(a,(i-1)/27.f,0):cap;});
+  for(int i=0;i<104;++i){
+   const float angle=i*tau/104;
+   auto channel=[&](int a,int b){return int(std::lerp(float(a),float(b),mix*(i%5==0?.72f:.06f)));};
+   const C lock= C(channel(hair.red(),dye.red()),channel(hair.green(),dye.green()),channel(hair.blue(),dye.blue())).lighter(96+(i*13)%26);
+   detail(5,lock,22,[&](float t){
+    const float a=angle+(cut==0?.97f:.24f)*t+.024f*std::sin(7*t+angle*6);
+    const float wave=std::sin(17*t+angle*12.f);
+    const float radius=(cut==2?.009f:.0053f)*std::sin(t*3.14159f);
+    const float u=t*.98f;
+    auto point=scalp(a,u,cut==2?.006f*wave:.002f*wave);
+    if(cut==2)point+=V(.011f*std::cos(t*21+i*1.1f),.012f*std::sin(t*23+i*1.1f),.009f*wave);
+    if(cut==0)point+=V(-.011f,.014f,.009f)*std::sin(t*3.14f);
+    return std::tuple{point,radius+.0013f,.66f*radius+.0013f};
+   });
+  }
+  if(cut==2||cut==0){
+   // Short tapered curls along the forehead break up the silhouette.
+   for(int i=-10;i<=10;++i){
+    const float angle=i*.125f;
+    const auto root=scalp(angle,.16f,.002f);
+    const auto tip=scalp(angle,0,.005f);
+    const float radius=cut==2?.0085f:.002f;
+    detail(5,hair.lighter(100+((i+10)*9)%39),28,[&](float t){
+     const float phase=10*t+i*1.61f;
+     const V offset(std::sin(phase)*radius,.008f*std::cos(phase)*t,
+                    radius*std::cos(phase)+.012f*std::sin(t*3.14f));
+     const V drop=cut==2?V(.004f,-.026f,0):V(-.012f,-.01f,0);
+     const V p=root*(1-t)+tip*t+offset+drop*t;
+     const float thickness=(cut==2?.0058f:.0036f)*(1-.83f*t);
+     return std::tuple{p,thickness,thickness};
+    });
+   }
+  }
+  if(cut==4||cut==3){
+   const V tie=cap+V(0,cut==4?.120f:.055f,cut==4?-.045f:-.115f);
+   oval(5,tie,{.052f,.024f,.048f},paint(style::trim));
+   if(cut==4)oval(5,tie+V(0,.033f,0),{.054f+lift,.042f+.032f*length,.057f+lift},hair,0,2);
+   else for(int i=0;i<28;++i){
+    const float a=i*tau/28.f;
+    detail(5,hair.lighter(100+i%4*9),20,[&](float t){
+     const float r=.034f*(1-.76f*t);
+     const auto pos=tie+V(std::sin(a)*r+.017f*std::sin(6*t),.044f*std::sin(4*t)-(.12f+.19f*length)*t*t,
+                          -.135f*t+std::cos(a)*r);
+     return std::tuple{pos,r*.4f,r*.46f};
+    });
+   }
+  }
  }
  void portrait(){
   const C skin=paint(style::skin),hair=paint(style::hairBase),iris=paint(style::eyes);
@@ -347,7 +558,7 @@ struct Tailor {
   profile(3,base,shirt,{{hem,0,0},{hem,seat*.98f,.139f},{hem+.055f,seat*.95f,.142f},
       {hem*.58f,waist,.12f},{-.156f,chest,.142f,.012f},{-.068f,chest*1.06f,.145f,.008f},
       {-.018f,shoulder,.124f,.003f},{.016f,shoulder,.112f},
-      {.049f,shoulder*.78f,.093f},{.071f,.079f,.074f},{.074f,0,0}});
+      {.049f,shoulder*.9f,.093f},{.066f,shoulder*.67f,.08f},{.073f,.079f,.074f},{.074f,0,0}});
   const float stripe=.034f*style::amount(o,"stripe",.22f);
   if(stripe>.0002f){
    // A contrasting band tracks the shoulder yoke even on a narrow chest.
@@ -357,7 +568,10 @@ struct Tailor {
     {-.068f,chest*1.06f+.002f,.147f,.008f},{-.068f+stripe,upper+.002f,.147f-stripe*.39f,.008f},
     {-.068f+stripe,0,0}});
   }
-  oval(4,joint(4),{.064f,.121f,.064f},skin);
+  const bool humanHead=o.value("human").toBool(true);
+  if(humanHead)profile(4,joint(4),skin,{{-.085f,0,0},{-.078f,.068f,.061f},{-.04f,.055f,.061f},
+    {.01f,.052f,.056f},{.066f,.055f,.055f},{.112f,0,0}});
+  else oval(4,joint(4),{.064f,.121f,.064f},skin);
   if(top==0||top==3){
    // The centre seam follows the front profile, including the waist inset.
    profile(3,base,accent,{{hem,0,0,.139f},{hem,.007f,.004f,.139f},{hem+.055f,.007f,.004f,.142f},
@@ -381,9 +595,9 @@ struct Tailor {
    const int a=6+side*4,t=14+side*4;
    const float sign=side?1.f:-1.f;
    const C sleeveColor=top==3?skin:shirt;
-   oval(a,joint(a),{arm*1.08f,arm*.97f,arm*1.08f},sleeveColor,0,2);
-   if(top==1)sleeve(a,a+1,0,.55f,arm*1.05f,arm,shirt);
-   else sleeve(a,a+1,0,1.01f,arm*1.05f,arm*.76f,sleeveColor);
+   oval(a,joint(a)+V(-sign*arm*.11f,-arm*.12f,0),{arm*1.13f,arm*1.04f,arm*1.08f},sleeveColor,0,2);
+   if(top==1)sleeve(a,a+1,.046f,.55f,arm,arm,shirt);
+   else sleeve(a,a+1,.04f,1.01f,arm*.99f,arm*.76f,sleeveColor);
    if(top!=3&&stripe>.0002f){
     const float span=stripe/(joint(a+1)-joint(a)).length();
     sleeve(a,a+1,.28f-span,.28f+span,arm*1.07f,arm*1.05f,accent);
@@ -458,6 +672,7 @@ void fit_character(Scene& scene){
   if(v.blend==0)v.secondary=0;
   if(v.blend==1){v.joint=v.secondary;v.secondary=v.blend=0;}
  }
- design.portrait();
+ if(scene.recipe.appearance.value("human").toBool(true))design.human_portrait();
+ else design.portrait();
 }
 }

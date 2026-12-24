@@ -22,8 +22,9 @@ QImage preview(const cinema::Scene& scene,QSize size,float yaw,float zoom,bool f
  bg.setColorAt(1,QColor(lighting==1?"#27152a":"#121923"));
  p.fillRect(image.rect(),bg);
  const float scale=scene.scale;
- const float factor=zoom*(face?std::min(w/.66f,h/.69f):std::min(w/1.53f,h/2.28f)*(.77f+.23f*scale));
- const float center=face?1.64f:1.f/(.77f+.23f*scale);
+ const float span=1.53f+.028f*scene.armClearance;
+ const float factor=zoom*(face?std::min(w/.6f,h/.62f):std::min(w/span,h/2.28f)*(.77f+.23f*scale));
+ const float center=face?1.63f:1.f/(.77f+.23f*scale);
  if(!face){
   const float floor=h*.5f+center*factor;
   QRadialGradient shadow(w*.5f,0,factor*.42f);
