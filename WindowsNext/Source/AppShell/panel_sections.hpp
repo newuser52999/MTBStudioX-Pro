@@ -9,24 +9,26 @@ namespace mtb::app {
 struct PanelSection {
  PanelId id=PanelId::Count;
  int top=0,bottom=0;         // the band this panel occupies in the full window
- int height()const{return bottom-top;}
+ constexpr int height()const{return bottom-top;}
 };
+inline constexpr PanelSection dialogue_section{PanelId::TextEditor,3220,3420};
+inline constexpr PanelSection voice_section{PanelId::VoiceGenerator,3420,3490};
 // Where each panel's controls live in the window. Bands do not overlap and are
 // listed from the top down. Panels with no controls yet are left out.
 inline std::vector<PanelSection> window_sections(){
  return {
-  {PanelId::Performance,160,245},
-  {PanelId::AudioEditor,245,335},
+  {PanelId::Performance,160,270},
+  {PanelId::AudioEditor,270,335},
   {PanelId::CharacterGenerator,335,465},
   {PanelId::ScenePreview,465,815},
   {PanelId::VideoEditor,815,1110},
-  {PanelId::Physics,1110,1410},
-  {PanelId::VoiceGenerator,1410,1680},
+  {PanelId::Physics,1110,1680},
   {PanelId::StageGenerator,1680,1870},
   {PanelId::AssetBrowser,1870,2330},
   {PanelId::Timeline,2330,2750},
   {PanelId::Diagnostics,2750,3220},
-  {PanelId::TextEditor,3220,3460},
+  dialogue_section,
+  voice_section,
  };
 }
 // How far each band moves up once the hidden ones are taken out, and whether it

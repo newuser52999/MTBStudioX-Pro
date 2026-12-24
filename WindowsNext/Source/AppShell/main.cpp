@@ -541,14 +541,17 @@ static std::vector<ChildPlacement> window_children;
 static void snapshot_children(HWND w){
  window_children.clear();
  EnumChildWindows(w,[](HWND child,LPARAM state)->BOOL{
-  auto* list=reinterpret_cast<std::vector<ChildPlacement>*>(state);
+  // EnumChildWindows also visits descendants. Only siblings can share
+  // a DeferWindowPos batch, and nested controls use their own coordinates.
+  const auto parent=reinterpret_cast<HWND>(state);
+  if(GetParent(child)!=parent)return TRUE;
   RECT rc{};
   if(!GetWindowRect(child,&rc))return TRUE;
   POINT corner{rc.left,rc.top};
-  if(!ScreenToClient(GetParent(child),&corner))return TRUE;
-  list->push_back({child,corner.x,corner.y,rc.right-rc.left,rc.bottom-rc.top});
+  if(!ScreenToClient(parent,&corner))return TRUE;
+  window_children.push_back({child,corner.x,corner.y,rc.right-rc.left,rc.bottom-rc.top});
   return TRUE;
- },reinterpret_cast<LPARAM>(&window_children));
+ },reinterpret_cast<LPARAM>(w));
 }
 // ---- Studio layout (owner's GUI concepts): workspace list | page | inspector ----
 static bool studio_mode=false;                   // View > Studio layout; off by default until the owner's designs are confirmed
@@ -1394,42 +1397,6 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  input_diagnostics=CreateWindowW(L"STATIC",L"Controllers: scanning",WS_CHILD|WS_VISIBLE,20,1145,550,24,w,nullptr,nullptr,nullptr);
  SetTimer(w,3,10,nullptr);
  SetTimer(w,4,60000,nullptr);refresh_timeline(w); // one-minute project recovery checkpoint
- // The panel manager, as it was left last time, on the screens that are here now.
- build_menu(w);
- video_menu.install(w,wasapi_audio_backend);
- snapshot_children(w);
- {
-  std::vector<HWND> buttons;
-  for(const auto& child:window_children){
-   wchar_t name[32]{};
-   if(GetClassNameW(child.window,name,32)&&!lstrcmpiW(name,L"BUTTON"))buttons.push_back(child.window);
-  }
-  app_theme::own_buttons(buttons);
- }
- app_theme::dark_title_bar(w);
- // Studio layout controls, created after the snapshot so they are placed by
- // the studio layout rather than as classic controls.
- {
-  const auto pages=mtb::app::studio::pages(panel_sections);
-  int unplaced=0;   // apply_studio_layout places these for the window's size
-  studio_brand=CreateWindowW(L"STATIC",L"MTBStudioX Pro",WS_CHILD|SS_NOPREFIX,unplaced,unplaced,unplaced,unplaced,w,nullptr,nullptr,nullptr);
-  studio_workspace_label=CreateWindowW(L"STATIC",L"WORKSPACE",WS_CHILD|SS_NOPREFIX,unplaced,unplaced,unplaced,unplaced,w,nullptr,nullptr,nullptr);
-  for(std::size_t i=0;i<pages.size();++i)
-   studio_nav.push_back(CreateWindowW(L"BUTTON",mtb::app::studio::page_title(pages[i]),WS_CHILD|BS_OWNERDRAW,unplaced,unplaced,unplaced,unplaced,w,
-     reinterpret_cast<HMENU>(static_cast<INT_PTR>(studio_nav_base+i)),nullptr,nullptr));
-  for(std::size_t i=1;i<pages.size();++i)
-   studio_tiles.push_back(CreateWindowW(L"BUTTON",mtb::app::studio::page_title(pages[i]),WS_CHILD|BS_OWNERDRAW,unplaced,unplaced,unplaced,unplaced,w,
-     reinterpret_cast<HMENU>(static_cast<INT_PTR>(studio_tile_base+i-1)),nullptr,nullptr));
-  studio_inspector_label=CreateWindowW(L"STATIC",L"INSPECTOR",WS_CHILD|SS_NOPREFIX,unplaced,unplaced,unplaced,unplaced,w,nullptr,nullptr,nullptr);
-  studio_inspector=CreateWindowW(L"STATIC",L"",WS_CHILD|SS_NOPREFIX|SS_LEFT,unplaced,unplaced,unplaced,unplaced,w,
-     reinterpret_cast<HMENU>(static_cast<INT_PTR>(studio_inspector_id)),nullptr,nullptr);
-  if(HFONT font=reinterpret_cast<HFONT>(SendMessageW(w,WM_GETFONT,0,0))){
-   for(HWND h:studio_nav)SendMessageW(h,WM_SETFONT,reinterpret_cast<WPARAM>(font),FALSE);
-  }
- }
- load_panel_layout();
- apply_panel_layout(w,0);
- refresh_menu(w);
  hardware=mtb::settings::detect_windows();
  // CPU, RAM, adapters and NPU are detected off the UI thread; the NPU
  // capability is set from that result in collect_hardware().
@@ -1555,6 +1522,43 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Export PNG",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,440,815,160,28,w,reinterpret_cast<HMENU>(108),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Import image",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,280,815,150,28,w,reinterpret_cast<HMENU>(105),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Test selected upscaler",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,20,815,240,28,w,reinterpret_cast<HMENU>(104),nullptr,nullptr);
+ // Snapshot only after all classic controls exist. Earlier snapshots leave
+ // later controls on top of every Studio page and outside the View menu.
+ build_menu(w);
+ video_menu.install(w,wasapi_audio_backend);
+ snapshot_children(w);
+ {
+  std::vector<HWND> buttons;
+  for(const auto& child:window_children){
+   wchar_t name[32]{};
+   if(GetClassNameW(child.window,name,32)&&!lstrcmpiW(name,L"BUTTON"))buttons.push_back(child.window);
+  }
+  app_theme::own_buttons(buttons);
+ }
+ app_theme::dark_title_bar(w);
+ // Studio layout controls, created after the snapshot so they are placed by
+ // the studio layout rather than as classic controls.
+ {
+  const auto pages=mtb::app::studio::pages(panel_sections);
+  int unplaced=0;   // apply_studio_layout places these for the window's size
+  studio_brand=CreateWindowW(L"STATIC",L"MTBStudioX Pro",WS_CHILD|SS_NOPREFIX,unplaced,unplaced,unplaced,unplaced,w,nullptr,nullptr,nullptr);
+  studio_workspace_label=CreateWindowW(L"STATIC",L"WORKSPACE",WS_CHILD|SS_NOPREFIX,unplaced,unplaced,unplaced,unplaced,w,nullptr,nullptr,nullptr);
+  for(std::size_t i=0;i<pages.size();++i)
+   studio_nav.push_back(CreateWindowW(L"BUTTON",mtb::app::studio::page_title(pages[i]),WS_CHILD|BS_OWNERDRAW,unplaced,unplaced,unplaced,unplaced,w,
+     reinterpret_cast<HMENU>(static_cast<INT_PTR>(studio_nav_base+i)),nullptr,nullptr));
+  for(std::size_t i=1;i<pages.size();++i)
+   studio_tiles.push_back(CreateWindowW(L"BUTTON",mtb::app::studio::page_title(pages[i]),WS_CHILD|BS_OWNERDRAW,unplaced,unplaced,unplaced,unplaced,w,
+     reinterpret_cast<HMENU>(static_cast<INT_PTR>(studio_tile_base+i-1)),nullptr,nullptr));
+  studio_inspector_label=CreateWindowW(L"STATIC",L"INSPECTOR",WS_CHILD|SS_NOPREFIX,unplaced,unplaced,unplaced,unplaced,w,nullptr,nullptr,nullptr);
+  studio_inspector=CreateWindowW(L"STATIC",L"",WS_CHILD|SS_NOPREFIX|SS_LEFT,unplaced,unplaced,unplaced,unplaced,w,
+     reinterpret_cast<HMENU>(static_cast<INT_PTR>(studio_inspector_id)),nullptr,nullptr);
+  if(HFONT font=reinterpret_cast<HFONT>(SendMessageW(w,WM_GETFONT,0,0))){
+   for(HWND h:studio_nav)SendMessageW(h,WM_SETFONT,reinterpret_cast<WPARAM>(font),FALSE);
+  }
+ }
+ load_panel_layout();
+ apply_panel_layout(w,0);
+ refresh_menu(w);
  return 0;}
  if(m==WM_COMMAND&&LOWORD(a)==239&&HIWORD(a)==BN_CLICKED){
   const auto list=GetDlgItem(w,232);const auto index=SendMessageW(list,LB_GETCURSEL,0,0);
@@ -2780,20 +2784,53 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    // the tiles do not. With MTB_SELF_TEST_SCREENSHOTS set, each page is
    // saved as a BMP there (CI keeps them with the build).
    case Step::StudioPages:{
-    if(!studio_mode){window_self_test_runner.note("classic layout: skipped");ok=true;break;}
+    // Exercise the View menu from the normal Classic startup, then put it
+    // back so the stage, speech and timeline steps still run in Classic.
+    RECT original{};
+    if(studio_mode||!GetWindowRect(w,&original)||!GetMenu(w))break;
+    const auto panels_match=[&](const mtb::app::studio::Page* page){
+     bool found=false;
+     for(const auto& child:window_children){
+      if(GetParent(child.window)!=w)continue;
+      const auto* band=mtb::app::studio::section_of(panel_sections,child.y);
+      if(!band)continue;
+      using mtb::app::studio::uses_dialogue;
+      const bool expected=page?(!page->dashboard&&(page->panel==band->id||
+                               (uses_dialogue(page->panel)&&uses_dialogue(band->id)))):panel_layout.visible(band->id);
+      if((IsWindowVisible(child.window)!=FALSE)!=expected){
+       window_self_test_runner.note("unexpected visibility for control "+std::to_string(GetDlgCtrlID(child.window)));
+       return false;
+      }
+      if(expected)found=true;
+     }
+     return !page||page->dashboard||found;
+    };
+    if(!panels_match(nullptr))break;
+    const UINT resize_flags=SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE;
+    if(!SetWindowPos(w,nullptr,0,0,mtb::app::studio::default_window_width+GetSystemMetrics(SM_CXVSCROLL),
+                     mtb::app::studio::default_window_height,resize_flags))break;
+    SendMessageW(w,WM_COMMAND,panel_menu_studio,0);
     wchar_t folder[32768]{};
     const DWORD length=GetEnvironmentVariableW(L"MTB_SELF_TEST_SCREENSHOTS",folder,32768);
     const bool shots=length&&length<32768;
     const auto pages=mtb::app::studio::pages(panel_sections);
-    ok=pages.size()==studio_nav.size();
-    unsigned saved=0;
+    ok=studio_mode&&length<32768&&pages.size()>1&&pages.size()==studio_nav.size()&&studio_tiles.size()+1==pages.size();
+    std::size_t checked=0,saved=0;
     for(std::size_t i=0;ok&&i<pages.size();++i){
      SendMessageW(w,WM_COMMAND,MAKEWPARAM(static_cast<WORD>(studio_nav_base+i),BN_CLICKED),reinterpret_cast<LPARAM>(studio_nav[i]));
-     ok=studio_page==pages[i]&&IsWindowVisible(studio_nav[i]);
+     ok=studio_page==pages[i]&&IsWindowVisible(studio_nav[i])&&panels_match(&pages[i]);
      for(std::size_t t=0;ok&&t<studio_tiles.size();++t)ok=IsWindowVisible(studio_tiles[t])==(pages[i].dashboard?TRUE:FALSE);
-     // One known control per page where there is one: the dialogue list.
-     if(ok)ok=(IsWindowVisible(GetDlgItem(w,303))!=FALSE)==(!pages[i].dashboard&&pages[i].panel==mtb::app::PanelId::TextEditor);
-     if(ok&&shots){
+     // Verify actual control IDs independently of the section coordinates.
+     const bool speech=pages[i].panel==mtb::app::PanelId::TextEditor||pages[i].panel==mtb::app::PanelId::VoiceGenerator;
+     for(int id:{303,312,313,314,317})
+      if((IsWindowVisible(GetDlgItem(w,id))!=FALSE)!=speech)ok=false;
+     if((IsWindowVisible(GetDlgItem(w,146))!=FALSE)!=(pages[i].panel==mtb::app::PanelId::Physics))ok=false;
+     if(!ok){
+      window_self_test_runner.note("failed page "+mtb::text::wide_to_utf8(mtb::app::studio::page_title(pages[i])));
+      break;
+     }
+     ++checked;
+     if(shots){
       RedrawWindow(w,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
       RECT rc{};GetClientRect(w,&rc);
       HDC screen=GetDC(w);HDC mem=CreateCompatibleDC(screen);
@@ -2802,23 +2839,37 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
       void* bits=nullptr;HBITMAP bmp=CreateDIBSection(screen,&info,DIB_RGB_COLORS,&bits,nullptr,0);
       if(bmp&&bits){
        HGDIOBJ old_bmp=SelectObject(mem,bmp);
-       PrintWindow(w,mem,PW_CLIENTONLY|PW_RENDERFULLCONTENT);
+       // PrintWindow can report success with an all-black bitmap on a
+       // noninteractive Windows runner. Paint the controls into the DIB.
+       SendMessageW(w,WM_PRINT,reinterpret_cast<WPARAM>(mem),PRF_CLIENT|PRF_ERASEBKGND|PRF_CHILDREN);
+       GdiFlush();
        SelectObject(mem,old_bmp);
        const DWORD stride=((static_cast<DWORD>(rc.right)*3+3)&~3u),size=stride*static_cast<DWORD>(rc.bottom);
+       const auto* pixels=static_cast<const unsigned char*>(bits);
+       const bool rendered=size>stride&&!std::equal(pixels+stride,pixels+size,pixels);
        BITMAPFILEHEADER head{};head.bfType=0x4D42;head.bfOffBits=sizeof(head)+sizeof(info.bmiHeader);head.bfSize=head.bfOffBits+size;
        wchar_t name[64]{};swprintf_s(name,L"page-%02u.bmp",static_cast<unsigned>(i));
        std::ofstream out(std::filesystem::path(folder)/name,std::ios::binary);
        out.write(reinterpret_cast<const char*>(&head),sizeof(head));
        out.write(reinterpret_cast<const char*>(&info.bmiHeader),sizeof(info.bmiHeader));
        out.write(static_cast<const char*>(bits),size);
-       if(out)++saved;
+       out.close();
+       if(rendered&&out)++saved;
       }
       if(bmp)DeleteObject(bmp);
       DeleteDC(mem);ReleaseDC(w,screen);
      }
     }
-    window_self_test_runner.note(std::to_string(pages.size())+" pages"+(shots?", "+std::to_string(saved)+" screenshots":""));
-    show_studio_page(w,{});                                          // back to the Dashboard
+    window_self_test_runner.note(std::to_string(checked)+"/"+std::to_string(pages.size())+" Studio pages checked"+
+                                 (shots?", "+std::to_string(saved)+" screenshots":""));
+    if(studio_mode){
+     show_studio_page(w,{});
+     SendMessageW(w,WM_COMMAND,panel_menu_studio,0);
+    }
+    const BOOL restored=SetWindowPos(w,nullptr,0,0,original.right-original.left,original.bottom-original.top,resize_flags);
+    ok=ok&&checked==pages.size()&&(!shots||saved==checked)&&restored&&!studio_mode&&panels_match(nullptr);
+    for(HWND nav:studio_nav)if(IsWindowVisible(nav))ok=false;
+    for(HWND tile:studio_tiles)if(IsWindowVisible(tile))ok=false;
     break;}
    // The fighting preview's match runs on the 10 ms input timer: tick its
    // box as a click would, then check frames advanced before unticking.

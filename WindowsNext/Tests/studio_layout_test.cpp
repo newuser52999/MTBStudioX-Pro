@@ -37,6 +37,31 @@ int main(){
  assert(!place(30,stage.top+12,&stage,Page{false,PanelId::Timeline},f,0).visible);
  assert(section_of(sections,stage.top)==&stage&&section_of(sections,stage.bottom-1)==&stage);
  assert(section_of(sections,10)==nullptr&&section_of(sections,sections.back().bottom)==nullptr);
+ // Save/load belong to the project settings. The first page control must
+ // clear the connectivity combo at y=140, even on short windows.
+ assert(section_of(sections,245)->id==PanelId::Performance);
+ assert(section_of(sections,275)->id==PanelId::AudioEditor);
+ assert(header_height>=140+24);
+ // Use the actual Classic positions for the list, speech row and fighters.
+ const auto* lines=section_of(sections,3255);
+ const auto* voices=section_of(sections,3422);
+ const auto* fighters=section_of(sections,1450);
+ assert(lines&&lines->id==PanelId::TextEditor);
+ assert(voices&&voices->id==PanelId::VoiceGenerator&&section_of(sections,3452)==voices);
+ assert(fighters&&fighters->id==PanelId::Physics);
+ for(const auto& page:list){
+  const auto line=place(20,3255,lines,page,f,0);
+  const auto voice=place(20,3422,voices,page,f,0);
+  const auto status=place(20,3452,voices,page,f,0);
+  const bool shared=page.panel==PanelId::TextEditor||page.panel==PanelId::VoiceGenerator;
+  assert(line.visible==shared&&voice.visible==shared&&status.visible==shared);
+  assert(place(20,1450,fighters,page,f,0).visible==(page.panel==PanelId::Physics));
+  if(!shared)continue;
+  if(page.panel==PanelId::VoiceGenerator)assert(status.y+30<=line.y);
+  else assert(line.y+100<=voice.y);
+  assert(content_height(page,sections,f)>=std::max(line.y+100,status.y+30));
+  assert(place(20,3422,voices,page,f,17).y==voice.y-17);
+ }
  // Content height covers the page; the dashboard covers every tile.
  assert(content_height(stage_page,sections,f)==header_height+stage.height()+20);
  const auto last=tile(f,sections.size()-1,0);
