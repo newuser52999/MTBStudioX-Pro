@@ -6,11 +6,13 @@ IMPLEMENTED
 - Requires explicit experiment approval and an explicit disposable-workspace designation before launch.
 - Resolves executable and working directory beneath a canonical workspace and rejects path escape.
 - Temporarily grants the AppContainer SID access to the disposable workspace and executable; restores the original DACLs with RAII.
+- Creates a sorted, bounded, explicit child environment block; inherited host environment variables (including ambient secrets) are not passed through.
+- Only a fixed allowlist of build/toolchain environment keys is accepted; SystemRoot/WINDIR and workspace-local TEMP/TMP are supplied by the launcher.
 - Creates the process suspended with PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES.
 - Configures the Patch 32N Job Object, assigns the suspended process, and only then resumes it.
 - Applies memory/CPU/process ceilings and a wall-time wait timeout; terminates the job on timeout or assignment/resume failure.
 - Uses a per-run profile name and attempts profile deletion when the run exits.
-- Standalone CMake/CTest target with approval, workspace, path and budget policy checks; runtime test requires a provisioned Windows fixture.
+- Standalone CMake/CTest target with 21 cross-platform policy/environment checks; Windows runtime test still requires a provisioned fixture.
 
 SECURITY LIMITATIONS
 - This is a meaningful AppContainer boundary but not a complete VM. It does not guarantee containment of Windows kernel vulnerabilities, brokered capabilities, inherited handles, or all OS resources.
