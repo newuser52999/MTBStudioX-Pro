@@ -103,6 +103,18 @@ int main(int argc,char** argv){
   std::cerr<<(hardware?"No hardware DX12 device":"WARP unavailable")<<std::endl;
   return probe?0:(hardware?12:77);
  }
+ if(device.software()==hardware)return 17;
+ // Confirm the actual D3D12 device identity, including unflagged WARP.
+ Microsoft::WRL::ComPtr<IDXGIFactory4> factory;
+ Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
+ DXGI_ADAPTER_DESC1 desc{};
+ if(FAILED(CreateDXGIFactory1(IID_PPV_ARGS(factory.GetAddressOf())))||
+    FAILED(factory->EnumAdapterByLuid(device.device()->GetAdapterLuid(),IID_PPV_ARGS(adapter.GetAddressOf())))||
+    FAILED(adapter->GetDesc1(&desc)))return 15;
+ std::cout<<"DXGI vendor=0x"<<std::hex<<desc.VendorId<<" device=0x"<<desc.DeviceId
+          <<" flags=0x"<<desc.Flags<<std::dec<<std::endl;
+ if(hardware&&((desc.Flags&DXGI_ADAPTER_FLAG_SOFTWARE)||
+               mtb::system::is_basic_render_driver(desc.VendorId,desc.DeviceId)))return 16;
  HWND window=CreateWindowExW(0,L"STATIC",L"DX12 sprite check",WS_POPUP,0,0,640,360,
                              nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
  if(!window)return 13;

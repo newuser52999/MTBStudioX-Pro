@@ -763,13 +763,13 @@ static void refresh_status(){
  }
  std::wstring text=L"Requested: ";
  switch(preferences.graphics){case Graphics::DirectX12:text+=L"DX12";break;case Graphics::Vulkan:text+=L"Vulkan";break;case Graphics::OpenGL:text+=L"OpenGL";break;}
- text+=dx12.active()?L" | Active: DX12":L" | Active: none";
+ text+=dx12.active()?(dx12.software()?L" | Active: DX12 WARP (software)":L" | Active: DX12"):L" | Active: none";
  text+=L" | Compute: ";
  switch(resolve(preferences.compute,hardware)){case Compute::CPU:text+=L"CPU";break;case Compute::GPU:text+=L"GPU detected";break;case Compute::NPU:text+=L"NPU detected";break;default:text+=L"Unavailable";break;}
  text+=frame_ok?L" | DX12 preview presented":dx12.active()?L" | DX12 device only":L" | No active graphics device";
  if(frame_ok){text+=L" | FPS: "+std::to_wstring(static_cast<int>(fps))+L" | Frame ms: "+std::to_wstring(static_cast<int>(frame_ms));}
  auto stats=history.stats();if(stats.count){text+=L" | Avg ms: "+std::to_wstring(stats.mean_ms);text+=L" | P95 ms: "+std::to_wstring(history.percentile_ms(95));text+=L" | P99 ms: "+std::to_wstring(history.percentile_ms(99));}
- if(frame_ok&&dx12.active()&&viewport.gpu_ms()>=0)text+=L" | GPU ms: "+std::to_wstring(viewport.gpu_ms());else text+=L" | GPU timing unavailable";
+ if(frame_ok&&dx12.active()&&viewport.gpu_ms()>=0)text+=(dx12.software()?L" | WARP ms: ":L" | GPU ms: ")+std::to_wstring(viewport.gpu_ms());else text+=L" | GPU timing unavailable";
  DXGI_QUERY_VIDEO_MEMORY_INFO local{},shared{};
  if(dx12.active()&&dx12.memory(DXGI_MEMORY_SEGMENT_GROUP_LOCAL,local))text+=L"\nLocal GPU: "+std::to_wstring(local.CurrentUsage/1048576)+L"/"+std::to_wstring(local.Budget/1048576)+L" MiB";
  else text+=L"\nLocal GPU: unavailable";

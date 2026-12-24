@@ -9,6 +9,7 @@
 // adapter to read its feature level: call it off the UI thread);
 // refresh_usage() re-reads RAM and per-adapter VRAM use cheaply.
 #include "capabilities.hpp"
+#include "graphics_adapter_ids.hpp"
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -96,9 +97,6 @@ inline std::string format_bytes(std::uint64_t bytes){
  return buffer;
 }
 
-// Microsoft Basic Render Driver (WARP): Windows can list it without the
-// software flag (seen on GitHub runners), so identify it by its documented IDs.
-inline bool is_basic_render_driver(std::uint32_t vendor,std::uint32_t device){return vendor==0x1414&&device==0x8c;}
 // True when DX12 can run only through a software adapter.
 inline bool software_dx12_only(const SystemInfo& info){
  bool soft=false;

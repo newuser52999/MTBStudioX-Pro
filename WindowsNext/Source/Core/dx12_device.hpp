@@ -1,5 +1,6 @@
 #pragma once
 #include "engine_services.hpp"
+#include "graphics_adapter_ids.hpp"
 #include <windows.h>
 #include <dxgi1_4.h>
 #include <d3d12.h>
@@ -9,7 +10,9 @@ class Dx12Device {
  Microsoft::WRL::ComPtr<IDXGIAdapter3> memory_adapter_;
  Microsoft::WRL::ComPtr<ID3D12Device> device_;
  Microsoft::WRL::ComPtr<ID3D12CommandQueue> queue_;
+ bool software_=false;
 public:
+ bool software()const{return software_;}
  bool start_warp(){
   if(device_)return false;
   Microsoft::WRL::ComPtr<IDXGIFactory4> factory;
@@ -19,7 +22,7 @@ public:
   if(FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))||FAILED(factory->EnumWarpAdapter(IID_PPV_ARGS(&adapter)))||FAILED(D3D12CreateDevice(adapter.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&device))))return false;
   D3D12_COMMAND_QUEUE_DESC q{};q.Type=D3D12_COMMAND_LIST_TYPE_DIRECT;
   if(FAILED(device->CreateCommandQueue(&q,IID_PPV_ARGS(&queue))))return false;
-  device_=device;queue_=queue;return true;
+  device_=device;queue_=queue;software_=true;return true;
  }
  bool start(){
   if(device_)return true;
@@ -29,7 +32,8 @@ public:
    Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
    if(FAILED(factory->EnumAdapters1(i,adapter.GetAddressOf())))break;
    DXGI_ADAPTER_DESC1 desc{};
-   if(FAILED(adapter->GetDesc1(&desc))||(desc.Flags&DXGI_ADAPTER_FLAG_SOFTWARE))continue;
+   if(FAILED(adapter->GetDesc1(&desc))||(desc.Flags&DXGI_ADAPTER_FLAG_SOFTWARE)
+      ||mtb::system::is_basic_render_driver(desc.VendorId,desc.DeviceId))continue;
    Microsoft::WRL::ComPtr<ID3D12Device> candidate;
    if(FAILED(D3D12CreateDevice(adapter.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(candidate.GetAddressOf()))))continue;
    D3D12_COMMAND_QUEUE_DESC q{};q.Type=D3D12_COMMAND_LIST_TYPE_DIRECT;
@@ -38,7 +42,7 @@ public:
    adapter.As(&memory_adapter_);device_=candidate;queue_=queue;return true;
   }return false;
  }
- void stop(){queue_.Reset();device_.Reset();memory_adapter_.Reset();}
+ void stop(){queue_.Reset();device_.Reset();memory_adapter_.Reset();software_=false;}
  bool memory(DXGI_MEMORY_SEGMENT_GROUP group,DXGI_QUERY_VIDEO_MEMORY_INFO& info)const{return memory_adapter_&&SUCCEEDED(memory_adapter_->QueryVideoMemoryInfo(0,group,&info));}
  ID3D12Device* device()const{return device_.Get();}
  ID3D12CommandQueue* queue()const{return queue_.Get();}
@@ -46,6 +50,6 @@ public:
  bool active()const{return device_.Get()!=nullptr&&queue_.Get()!=nullptr&&SUCCEEDED(health());}
 };
 inline bool register_dx12(EngineServices& services,Dx12Device& device,bool supported){
- return services.graphics().add(Backend::DirectX12,[supported]{return supported;},[&device]{return device.start();},[&device]{device.stop();});
+ return services.graphics().add(Backend::DirectX12,[supported]{return supported;},[&device]{return device.start()||device.start_warp();},[&device]{device.stop();});
 }
 }
