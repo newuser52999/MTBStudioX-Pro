@@ -330,6 +330,47 @@ std::vector<MeshDiagnostic> inspect_character_mesh(const CharacterMesh& mesh) {
  return findings;
 }
 
+
+MeshRepairResult rebuild_skin_weights(const CharacterMesh& input,
+                                      const procgen::CharacterRig& rig) {
+ MeshRepairResult result;
+ if(!valid_rig(rig)||rig.joints.size()!=input.joint_count) {
+  result.detail="Cannot rebuild skin weights: bind-pose rig is invalid or joint count does not match the mesh.";
+  return result;
+ }
+ if(input.vertices.empty()||input.indices.empty()||input.indices.size()%3U!=0U) {
+  result.detail="Cannot rebuild skin weights: mesh topology is empty or malformed.";
+  return result;
+ }
+ // Validate all geometry and metadata independently of the damaged skin data.
+ CharacterMesh geometry_check=input;
+ for(auto& vertex:geometry_check.vertices) {
+  vertex.skin={};
+  vertex.skin.joints[0]=0U;
+  vertex.skin.weights[0]=1.0;
+ }
+ if(!validate_character_mesh(geometry_check)) {
+  result.detail="Cannot rebuild skin weights: geometry, normals, UVs, bounds or topology is invalid.";
+  return result;
+ }
+ CharacterMesh candidate=input;
+ for(auto& vertex:candidate.vertices) {
+  SkinInfluence repaired{};
+  if(!weights_for(vertex.position,rig,repaired)) {
+   result.detail="Cannot rebuild skin weights: bind-pose distance calculation failed.";
+   return result;
+  }
+  vertex.skin=repaired;
+ }
+ if(!validate_character_mesh(candidate)) {
+  result.detail="Rebuilt skin weights failed full mesh validation; original mesh was not changed.";
+  return result;
+ }
+ result.success=true;
+ result.repaired_mesh=std::move(candidate);
+ result.detail="Four-influence skin weights rebuilt from nearest bind-pose joints; geometry, topology, normals, UVs and bounds preserved.";
+ return result;
+}
 MeshRepairResult rebuild_vertex_normals(const CharacterMesh& input) {
  MeshRepairResult result;
  if(!validate_skin_weights(input)) {
