@@ -2425,6 +2425,30 @@ full suite still need verification after GitHub Actions billing is restored.
   - Windows PC: nothing to see by hand (BasicPhysics never refuses); Windows
     CI runs the new test.
 
+### Platformer checkpoint respawn: a half-refused respawn moved the body (Claude, 2026-12-24)
+- [x] `StageCheckpointSystem::respawn` sets the position, then the speed.
+  When the provider took the position and refused the speed, it returned
+  false with the body already at the checkpoint, still moving, and the health
+  not reset (the same half-applied pattern fixed in fighting physics). It now
+  reads the body first (refusing, with no change, if it cannot), and puts the
+  old position back when the speed is refused. On false, body and health are
+  as before the call.
+  - Files: `Source/Core/stage_checkpoint.hpp`.
+  - New `Tests/stage_checkpoint_rollback_test.cpp` (CMake foreach list and
+    windows-smoke list): no active checkpoint, refused speed, refused
+    position, refused read, unknown character, removed active checkpoint,
+    then 3,000 random deaths, moves and respawns with a tenth of changes
+    refused: every success lands still and healed at the active checkpoint,
+    every refusal leaves body and health unchanged. Fails on the old header
+    (checks 9 and 31).
+  - Tests run on Linux: the new test and `stage_checkpoint`, `stage_play`,
+    `stage_play_recovery`, `stage_play_respawn` and `stage_character_health`
+    with g++ C++17 `-fsanitize=address,undefined -UNDEBUG`; C++20
+    `-Wpedantic -Werror` syntax check; `check_test_registration.py` clean
+    (274 files, 181 smoke targets).
+  - Windows PC: nothing to see by hand (BasicPhysics never refuses); Windows
+    CI runs the new test.
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave
