@@ -1,5 +1,7 @@
 #include "../Source/Core/frame_history.hpp"
+#include "../Source/Core/gpu_duration.hpp"
 #include <limits>
+#include <iostream>
 #include <sstream>
 int main(){
  mtb::FrameHistory h;
@@ -18,5 +20,26 @@ int main(){
  std::ostringstream out;
  if(!h.export_csv(out)||out.str().find("1,61\n")==std::string::npos)return 8;
  h.reset();if(h.size()!=0||h.percentile_ms(99)!=0)return 9;
+ const auto top=(std::numeric_limits<std::uint64_t>::max)();
+ if(mtb::gpu_duration_us(top-101,top-1,1000000)!=100||
+    mtb::gpu_duration_us(0,1000,1000000)!=1000)return 10;
+ if(mtb::gpu_duration_us(1,2,0)||mtb::gpu_duration_us(1,1,1000)||
+    mtb::gpu_duration_us(2,1,1000)||mtb::gpu_duration_us(1,top,1)||
+    mtb::gpu_duration_us(1,3,top))return 11;
+ if(!h.presented(1,8,2,false,false)||h.presented(1,12,2,false,false)||
+    h.presented(0,9,1,false,false)||h.presented(2,9,1,true,false)||
+    h.presented(3,9,1,false,true)||h.size()!=1)return 12;
+ if(!h.presented(4,10,-1,false,false)||!h.presented(5,15,4,false,false))return 13;
+ if(h.gpu_count()!=2||h.gpu_at(1)!=0||h.gpu_percentile_ms(50)!=2||h.gpu_percentile_ms(95)!=4)return 14;
+ std::ostringstream paired;
+ if(!h.export_csv(paired,true)||paired.str()!="frame,frame_ms,gpu_ms\n1,8,2\n2,10,\n3,15,4\n")return 15;
+ h.reset();
+ if(h.gpu_count()||h.gpu_at(0)||h.gpu_percentile_ms(95))return 16;
+ for(int i=1;i<=480;++i)h.add(i,i%2?i/2.0:std::numeric_limits<double>::quiet_NaN());
+ if(h.size()!=240||h.gpu_count()!=120||h.gpu_at(0)!=120.5||h.gpu_at(239)||h.gpu_at(240))return 17;
+ if(h.gpu_percentile_ms(95)!=233.5||h.gpu_percentile_ms(100)!=239.5)return 18;
+ for(int i=0;i<240;++i)h.add(3,std::numeric_limits<double>::infinity());
+ if(h.gpu_count()||h.gpu_percentile_ms(95)||h.percentile_ms(95)!=3)return 19;
+ std::cout<<"PASS paired presentation and GPU times, unavailable readings, wraparound, percentiles and CSV\n";
  return 0;
 }

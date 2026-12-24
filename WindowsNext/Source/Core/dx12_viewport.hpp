@@ -1,5 +1,6 @@
 #pragma once
 #include "dx12_fence.hpp"
+#include "dx12_dispatch_clock.hpp"
 #include <functional>
 #include <dxgi1_4.h>
 #include <array>
@@ -11,9 +12,8 @@ class Dx12Viewport {
  Microsoft::WRL::ComPtr<ID3D12CommandAllocator> allocator_;
  Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> list_;
  Dx12Fence fence_;
- Microsoft::WRL::ComPtr<ID3D12QueryHeap> timestamps_;
- Microsoft::WRL::ComPtr<ID3D12Resource> readback_;
- UINT64 frequency_=0;
+ DispatchClock timer_;
+ bool timing_=false;
  double gpu_ms_=-1;
  UINT stride_=0;
  bool failed_=false;
@@ -33,7 +33,7 @@ class Dx12Viewport {
  }
  bool visible_=false;
 public:
- void invalidate(){visible_=false;++revision_;}
+ void invalidate(){visible_=false;gpu_ms_=-1;++revision_;}
  UINT64 presented_revision()const{return visible_&&frame_ready()?revision_:0;}
  bool start(Dx12Device& d,HWND hwnd,UINT width,UINT height){
   if(chain_||!d.active()||!hwnd||!width||!height)return false;
@@ -52,12 +52,8 @@ public:
   stride_=d.device()->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
   auto handle=rtv_->GetCPUDescriptorHandleForHeapStart();
   for(auto& b:buffers_){d.device()->CreateRenderTargetView(b.Get(),nullptr,handle);handle.ptr+=stride_;}
-  D3D12_QUERY_HEAP_DESC q{};q.Type=D3D12_QUERY_HEAP_TYPE_TIMESTAMP;q.Count=2;
-  D3D12_HEAP_PROPERTIES hp{};hp.Type=D3D12_HEAP_TYPE_READBACK;hp.CreationNodeMask=1;hp.VisibleNodeMask=1;
-  D3D12_RESOURCE_DESC rd{};rd.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;rd.Width=16;rd.Height=1;rd.DepthOrArraySize=1;rd.MipLevels=1;rd.SampleDesc.Count=1;rd.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-  if(FAILED(d.queue()->GetTimestampFrequency(&frequency_))||!frequency_||
-     FAILED(d.device()->CreateQueryHeap(&q,IID_PPV_ARGS(timestamps_.GetAddressOf())))||
-     FAILED(d.device()->CreateCommittedResource(&hp,D3D12_HEAP_FLAG_NONE,&rd,D3D12_RESOURCE_STATE_COPY_DEST,nullptr,IID_PPV_ARGS(readback_.GetAddressOf())))){timestamps_.Reset();readback_.Reset();frequency_=0;}
+  timing_=timer_.start(d);
+  if(!timing_)timer_=DispatchClock{};
   gpu_ms_=-1;failed_=false;presents_=0;return true;
  }
  using FrameRecorder=std::function<bool(ID3D12GraphicsCommandList*)>;
@@ -73,7 +69,8 @@ public:
  }
  bool clear_frame(Dx12Device& d,bool monitor=true,const FrameRecorder& record={}){
   if(!begin_commands(d))return false;
-  if(monitor&&timestamps_)list_->EndQuery(timestamps_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0);
+  gpu_ms_=-1;
+  if(monitor&&timing_)timer_.begin(list_.Get());
   const UINT i=chain_->GetCurrentBackBufferIndex();
   D3D12_RESOURCE_BARRIER b{};b.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;b.Transition.pResource=buffers_[i].Get();b.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;b.Transition.StateBefore=D3D12_RESOURCE_STATE_PRESENT;b.Transition.StateAfter=D3D12_RESOURCE_STATE_RENDER_TARGET;
   list_->ResourceBarrier(1,&b);
@@ -88,14 +85,18 @@ public:
    if(!record(list_.Get())){failed_=FAILED(list_->Close());return false;}
   }
   b.Transition.StateBefore=D3D12_RESOURCE_STATE_RENDER_TARGET;b.Transition.StateAfter=D3D12_RESOURCE_STATE_PRESENT;list_->ResourceBarrier(1,&b);
-  if(monitor&&timestamps_){list_->EndQuery(timestamps_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);list_->ResolveQueryData(timestamps_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,2,readback_.Get(),0);}
+  if(monitor&&timing_)timer_.end(list_.Get());
   if(!execute_commands(d))return false;
   const auto before=revision_;
   const HRESULT hr=present();const bool idle=fence_.wait_idle(d);
-  gpu_ms_=-1;
-  if(monitor&&idle&&readback_&&frequency_){void* raw=nullptr;D3D12_RANGE range{0,16};if(SUCCEEDED(readback_->Map(0,&range,&raw))){const auto* t=static_cast<const UINT64*>(raw);if(t[1]>=t[0])gpu_ms_=1000.0*double(t[1]-t[0])/double(frequency_);D3D12_RANGE written{0,0};readback_->Unmap(0,&written);}}
-  failed_=FAILED(hr)||!idle;
+  failed_=FAILED(hr)||!idle||!d.active();
   visible_=!failed_&&hr==S_OK&&before==revision_;
+  // Only map the resolved query after this submission's fence. A failed
+  // map or an invalid interval leaves a gap, never the last good result.
+  if(visible_&&monitor&&timing_){
+   const auto us=timer_.microseconds();
+   if(us>0)gpu_ms_=us/1000.0;
+  }
   ++revision_;
   return !failed_;
  }
@@ -120,7 +121,7 @@ public:
  }
  // Caller must ensure GPU work has completed before releasing buffers.
  double gpu_ms()const{return gpu_ms_;}
- void stop(){invalidate();timestamps_.Reset();readback_.Reset();frequency_=0;gpu_ms_=-1;fence_.stop();list_.Reset();allocator_.Reset();rtv_.Reset();for(auto& b:buffers_)b.Reset();chain_.Reset();}
+ void stop(){invalidate();timer_=DispatchClock{};timing_=false;fence_.stop();list_.Reset();allocator_.Reset();rtv_.Reset();for(auto& b:buffers_)b.Reset();chain_.Reset();}
  bool active()const{return chain_.Get()!=nullptr;}
  bool frame_ready()const{return active()&&!failed_;}
  UINT64 present_calls()const{return presents_;}

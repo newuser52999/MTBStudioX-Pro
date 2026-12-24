@@ -195,9 +195,55 @@ static bool restore_project_image_preview(){
 static mtb::FrameHistory history;
 static HWND graph_window=nullptr;
 static LRESULT CALLBACK graph_proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
- if(m==WM_PAINT){PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);RECT rc{};GetClientRect(w,&rc);FillRect(dc,&rc,GetSysColorBrush(COLOR_WINDOW));
- auto st=history.stats();if(st.count>1&&st.max_ms>0){double scale=st.max_ms>16.67?st.max_ms:16.67;HPEN pen=CreatePen(PS_SOLID,1,RGB(40,120,200));if(pen){auto old=SelectObject(dc,pen);for(std::size_t i=0;i<st.count;++i){int x=int(i*double(rc.right-1)/(st.count-1));int y=rc.bottom-1-int(history.at(i)/scale*(rc.bottom-1));if(i==0)MoveToEx(dc,x,y,nullptr);else LineTo(dc,x,y);}SelectObject(dc,old);DeleteObject(pen);}}
- EndPaint(w,&ps);return 0;}return DefWindowProcW(w,m,a,b);
+ if(m!=WM_PAINT)return DefWindowProcW(w,m,a,b);
+ PAINTSTRUCT ps{};
+ HDC dc=BeginPaint(w,&ps);
+ RECT rc{};
+ GetClientRect(w,&rc);
+ FillRect(dc,&rc,GetSysColorBrush(COLOR_WINDOW));
+ const auto stats=history.stats();
+ const auto timed=history.gpu_count();
+ const auto blue=RGB(24,91,162),green=RGB(0,117,92);
+ const auto old_font=SelectObject(dc,GetStockObject(DEFAULT_GUI_FONT));
+ SetBkMode(dc,TRANSPARENT);
+ auto label=[&](int x,COLORREF color,const wchar_t* text){
+  SetTextColor(dc,color);
+  TextOutW(dc,x,3,text,static_cast<int>(wcslen(text)));
+ };
+ if(!stats.count)label(8,GetSysColor(COLOR_WINDOWTEXT),L"No measured frames");
+ else{
+  wchar_t frame[96]{},gpu[96]{};
+  swprintf_s(frame,L"Frame P95   %.2f ms   (%u frames)",history.percentile_ms(95),unsigned(stats.count));
+  swprintf_s(gpu,L"GPU P95   %.3f ms   (%u samples)",history.gpu_percentile_ms(95),unsigned(timed));
+  label(8,blue,frame);
+  label(rc.right/2,green,timed?gpu:L"GPU timing unavailable");
+ }
+ if(stats.count>1&&rc.bottom>24&&rc.right>1){
+  double scale=(std::max)(stats.max_ms,16.67);
+  for(std::size_t i=0;i<stats.count;++i)scale=(std::max)(scale,history.gpu_at(i));
+  auto line=[&](COLORREF color,bool gpu){
+   HPEN pen=CreatePen(PS_SOLID,1,color);
+   if(!pen)return;
+   auto old=SelectObject(dc,pen);
+   bool continuous=false;
+   for(std::size_t i=0;i<stats.count;++i){
+    const auto ms=gpu?history.gpu_at(i):history.at(i);
+    if(ms<=0){continuous=false;continue;}
+    const int x=int(i*double(rc.right-1)/(stats.count-1));
+    const int y=rc.bottom-2-int(ms/scale*(rc.bottom-23));
+    if(continuous)LineTo(dc,x,y);
+    else{MoveToEx(dc,x,y,nullptr);SetPixelV(dc,x,y,color);}
+    continuous=true;
+   }
+   SelectObject(dc,old);
+   DeleteObject(pen);
+  };
+  line(blue,false);
+  if(timed)line(green,true);
+ }
+ SelectObject(dc,old_font);
+ EndPaint(w,&ps);
+ return 0;
 }
 static LRESULT CALLBACK graph_proc(HWND w,UINT m,WPARAM a,LPARAM b) noexcept {
  try { return graph_proc_impl(w,m,a,b); }
@@ -222,7 +268,7 @@ static double sample_seconds=1.0;
 static HWND interval_control=nullptr;
 static unsigned frames=0;
 static auto sample_start=std::chrono::steady_clock::now();
-static double fps=0,frame_ms=0;
+static double fps=0;
 static mtb::settings::Capabilities hardware;
 static HWND status_label=nullptr;
 #include <fstream>
@@ -336,9 +382,14 @@ static void refresh_status(){
   counters+=L"   /   890M UMA "+mode;
  }
  local_ai.preview_metrics(std::move(counters));
- if(frame_ok){text+=L" | Presented FPS: "+std::to_wstring(static_cast<int>(fps))+L" | Frame ms: "+std::to_wstring(frame_ms);}
+ if(frame_ok&&!waiting){
+  text+=L" | Presented FPS: "+std::to_wstring(static_cast<int>(fps));
+  if(history.size())text+=L" | Frame ms: "+std::to_wstring(history.at(history.size()-1));
+ }
  auto stats=history.stats();if(stats.count){text+=L" | Avg ms: "+std::to_wstring(stats.mean_ms);text+=L" | P95 ms: "+std::to_wstring(history.percentile_ms(95));text+=L" | P99 ms: "+std::to_wstring(history.percentile_ms(99));}
- if(frame_ok&&dx12.active()&&viewport.gpu_ms()>=0)text+=L" | GPU ms: "+std::to_wstring(viewport.gpu_ms());else text+=L" | GPU timing unavailable";
+ if(history.size()&&!waiting&&frame_ok&&dx12.active()&&viewport.gpu_ms()>0)text+=L" | GPU ms: "+std::to_wstring(viewport.gpu_ms());
+ else text+=L" | GPU timing unavailable";
+ text+=L" | Frame samples "+std::to_wstring(history.size())+L" | GPU samples "+std::to_wstring(history.gpu_count());
  DXGI_QUERY_VIDEO_MEMORY_INFO local{},shared{};
  if(dx12.active()&&dx12.memory(DXGI_MEMORY_SEGMENT_GROUP_LOCAL,local))text+=L"\nLocal GPU: "+std::to_wstring(local.CurrentUsage/1048576)+L"/"+std::to_wstring(local.Budget/1048576)+L" MiB";
  else text+=L"\nLocal GPU: unavailable";
@@ -1584,10 +1635,11 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    if(frame<preview_atlas.frames.size()){const auto index=frame%count;SetScrollRange(GetDlgItem(w,124),SB_CTL,0,static_cast<int>(count-1),FALSE);SetScrollPos(GetDlgItem(w,124),SB_CTL,static_cast<int>(index),TRUE);const auto label=L"Frame: "+std::to_wstring(index+1)+L" / "+std::to_wstring(count);SetDlgItemTextW(w,123,label.c_str());}
   }else SetDlgItemTextW(w,123,L"Frame: -");
   auto end=std::chrono::steady_clock::now();
-  if(!retained)frame_ms=std::chrono::duration<double,std::milli>(end-start).count();
   if(!frame_ok){KillTimer(w,1);fps=0;frames=0;cpu_monitor.reset();refresh_status();return 0;}
   if(!monitoring)return 0;
-  if(!retained){history.add(frame_ms);++frames;}
+  const double elapsed_ms=std::chrono::duration<double,std::milli>(end-start).count();
+  if(history.presented(viewport.presented_revision(),elapsed_ms,viewport.gpu_ms(),
+                       retained,!character_mode&&gpu_preview.waiting()))++frames;
   double elapsed=std::chrono::duration<double>(end-sample_start).count();
   if(elapsed>=sample_seconds){fps=frames/elapsed;frames=0;sample_start=end;refresh_status();if(graph_window)InvalidateRect(graph_window,nullptr,FALSE);}
   return 0;
@@ -1602,7 +1654,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(!history.size()){MessageBoxW(w,L"No frame measurements available.",L"Performance export",MB_OK);return 0;}
  try{auto p=config_path();if(p.empty())throw 1;std::filesystem::create_directories(p.parent_path());p=p.parent_path()/L"performance.csv";
  if(std::filesystem::exists(p)&&MessageBoxW(w,L"Replace previous performance.csv?",L"Performance export",MB_YESNO)!=IDYES)return 0;
- std::ofstream out(p);bool ok=history.export_csv(out);out.close();if(!ok||!out)throw 1;MessageBoxW(w,p.c_str(),L"Performance report saved",MB_OK);
+ std::ofstream out(p);bool ok=history.export_csv(out,true);out.close();if(!ok||!out)throw 1;MessageBoxW(w,p.c_str(),L"Performance report saved",MB_OK);
  }catch(...){MessageBoxW(w,L"Could not save performance report.",L"Performance export",MB_OK|MB_ICONERROR);}return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==102&&HIWORD(a)==CBN_SELCHANGE){

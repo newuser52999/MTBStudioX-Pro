@@ -316,6 +316,16 @@ static void verify_texture_edits(mtb::Dx12Device& device,const std::shared_ptr<c
     REQUIRE(viewport.present_calls()==1);
     REQUIRE(present_sprites(viewport,device,pipe,buffer,batch,cache.textures(),cache.slots()));
     REQUIRE(viewport.present_calls()==2);
+    // Never inherit a successful query across a failed timestamp map,
+    // a disabled monitor or invalidation. Optional timing cannot block a draw.
+    inject(TestPoint::TimingMap,E_FAIL);
+    REQUIRE(viewport.clear_frame(device,true)&&viewport.gpu_ms()<0);
+    inject(TestPoint::Off,S_OK);
+    REQUIRE(viewport.clear_frame(device,false)&&viewport.gpu_ms()<0);
+    REQUIRE(viewport.clear_frame(device,true));
+    viewport.invalidate();
+    REQUIRE(viewport.gpu_ms()<0&&!viewport.presented_revision());
+    std::cout<<"PASS viewport timestamp gaps on unavailable readback, monitoring off and invalidation"<<std::endl;
     // Recover a refused compute texture through a verified CPU reduction.
     // The first frame reports pressure. Further draws do not report it again.
     ImagePreview reduced;

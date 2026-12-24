@@ -1,6 +1,7 @@
 #pragma once
 #include "dx12_device.hpp"
 #include "dx12_failure.hpp"
+#include "gpu_duration.hpp"
 
 namespace mtb {
 // GPU queue timestamps bracket the compute dispatch. Upload, readback,
@@ -43,7 +44,7 @@ public:
   D3D12_RANGE read{0,2*sizeof(UINT64)},written{0,0};
   if(dx12_failed(results_->Map(0,&read,&raw),failure))return 0;
   auto t=static_cast<const UINT64*>(raw);
-  const double elapsed=t&&t[1]>t[0]&&t[1]!=UINT64_MAX?double(t[1]-t[0])*1e6/double(frequency_):0.0;
+  const double elapsed=t?gpu_duration_us(t[0],t[1],frequency_):0.0;
   results_->Unmap(0,&written);
   return elapsed;
  }

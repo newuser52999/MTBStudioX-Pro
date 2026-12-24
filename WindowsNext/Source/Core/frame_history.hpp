@@ -3,28 +3,79 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <ostream>
 #include <locale>
 #include <iomanip>
 namespace mtb {
 class FrameHistory {
- std::array<double,240> values_{};std::size_t next_=0,count_=0;
-public:
- void reset(){next_=count_=0;}
- void add(double ms){if(!std::isfinite(ms)||ms<=0)return;values_[next_]=ms;next_=(next_+1)%values_.size();if(count_<values_.size())++count_;}
- std::size_t size()const{return count_;}
- double at(std::size_t i)const{return i<count_?values_[(next_+values_.size()-count_+i)%values_.size()]:0;}
- bool export_csv(std::ostream& out)const{out.imbue(std::locale::classic());out<<"frame,frame_ms\n"<<std::setprecision(10);for(std::size_t i=0;i<count_;++i)out<<i+1<<','<<at(i)<<'\n';return bool(out);}
- // Nearest-rank percentile of the retained positive frame times.
- double percentile_ms(double p)const{
-  if(!count_||!std::isfinite(p)||p<0||p>100)return 0;
-  std::array<double,240> sorted{};
-  for(std::size_t i=0;i<count_;++i)sorted[i]=at(i);
-  std::sort(sorted.begin(),sorted.begin()+count_);
-  const auto rank=static_cast<std::size_t>(std::ceil(p*count_/100.0));
+ static constexpr std::size_t capacity=240;
+ std::array<double,capacity> values_{},gpu_{};
+ std::size_t next_=0,count_=0;
+ std::uint64_t last_revision_=0;
+ std::size_t index(std::size_t i)const{return (next_+capacity-count_+i)%capacity;}
+ static bool valid(double ms){return ms>0&&std::isfinite(ms);}
+ static double percentile(const std::array<double,capacity>& values,std::size_t count,double p){
+  if(!count||!std::isfinite(p)||p<0||p>100)return 0;
+  std::array<double,capacity> sorted{};
+  std::size_t n=0;
+  for(std::size_t i=0;i<count;++i)if(valid(values[i]))sorted[n++]=values[i];
+  if(!n)return 0;
+  std::sort(sorted.begin(),sorted.begin()+n);
+  const auto rank=static_cast<std::size_t>(std::ceil(p*n/100.0));
   return sorted[rank?rank-1:0];
  }
+public:
+ void reset(){next_=count_=0;last_revision_=0;}
+ void add(double ms,double gpu_ms=0){
+  if(!valid(ms))return;
+  values_[next_]=ms;
+  gpu_[next_]=valid(gpu_ms)?gpu_ms:0;
+  next_=(next_+1)%capacity;
+  if(count_<capacity)++count_;
+ }
+ // A retained tick or a memory-wait clear is not a new rendered sample.
+ bool presented(std::uint64_t revision,double ms,double gpu_ms,bool retained,bool waiting){
+  if(!revision||revision==last_revision_||retained||waiting||!valid(ms))return false;
+  last_revision_=revision;
+  add(ms,gpu_ms);
+  return true;
+ }
+ std::size_t size()const{return count_;}
+ double at(std::size_t i)const{return i<count_?values_[index(i)]:0;}
+ double gpu_at(std::size_t i)const{return i<count_?gpu_[index(i)]:0;}
+ std::size_t gpu_count()const{
+  return std::count_if(gpu_.begin(),gpu_.begin()+count_,valid);
+ }
+ bool export_csv(std::ostream& out,bool include_gpu=false)const{
+  out.imbue(std::locale::classic());
+  out<<"frame,frame_ms"<<(include_gpu?",gpu_ms":"")<<'\n'<<std::setprecision(10);
+  for(std::size_t i=0;i<count_;++i){
+   out<<i+1<<','<<at(i);
+   if(include_gpu){
+    out<<',';
+    if(gpu_at(i)>0)out<<gpu_at(i);
+   }
+   out<<'\n';
+  }
+  return bool(out);
+ }
+ // Nearest-rank percentiles exclude unavailable GPU observations.
+ double percentile_ms(double p)const{return percentile(values_,count_,p);}
+ double gpu_percentile_ms(double p)const{return percentile(gpu_,count_,p);}
  struct Stats{std::size_t count=0;double min_ms=0,max_ms=0,mean_ms=0;};
- Stats stats()const{Stats s;s.count=count_;if(!count_)return s;s.min_ms=s.max_ms=values_[0];for(std::size_t i=0;i<count_;++i){double v=values_[i];if(v<s.min_ms)s.min_ms=v;if(v>s.max_ms)s.max_ms=v;s.mean_ms+=(v-s.mean_ms)/static_cast<double>(i+1);}return s;}
+ Stats stats()const{
+  Stats s;
+  s.count=count_;
+  if(!count_)return s;
+  s.min_ms=s.max_ms=values_[0];
+  for(std::size_t i=0;i<count_;++i){
+   const double v=values_[i];
+   if(v<s.min_ms)s.min_ms=v;
+   if(v>s.max_ms)s.max_ms=v;
+   s.mean_ms+=(v-s.mean_ms)/static_cast<double>(i+1);
+  }
+  return s;
+ }
 };
 }

@@ -10,6 +10,8 @@
 #include "../../Source/Core/intelligence/render_validation.hpp"
 #include "../../Source/Core/intelligence/enlargement_validation.hpp"
 #include <iostream>
+#include <fstream>
+#include <cmath>
 #include <stdexcept>
 #include <set>
 
@@ -86,7 +88,7 @@ struct Editor {
   require(item&&SendMessageW(item,CB_SETCURSEL,choice,0)==choice,"select editor option");
   SendMessageW(main,WM_COMMAND,MAKEWPARAM(control,CBN_SELCHANGE),reinterpret_cast<LPARAM>(item));
  }
- void live_preview(const fs::path& output){
+ void live_preview(const fs::path& output,const fs::path& profile){
   const auto read=[&]{
    wchar_t text[2048]{};
    SendMessageW(GetDlgItem(main,3221),WM_GETTEXT,std::size(text),reinterpret_cast<LPARAM>(text));
@@ -125,6 +127,39 @@ struct Editor {
   require(get(3126).find(L"Live DX12")==0&&get(3126).find(L"uploads reused")!=std::wstring::npos,
           "live preview metrics hidden");
   capture(output,L"live-preview.bmp");
+  // The driver already requires an empty WindowsNext profile. Refuse to
+  // confirm any overwrite if a report has appeared since startup.
+  const auto csv=profile/L"performance.csv";
+  require(!fs::exists(csv),"unexpected prior frame export");
+  const auto line=read();
+  const auto shown=counter(line,L"Frame samples ");
+  const auto timed=counter(line,L"GPU samples ");
+  require(shown>0&&shown<=240&&timed<=shown,"invalid live timing counters");
+  require(PostMessageW(main,WM_COMMAND,103,0)!=FALSE,"export timing command");
+  dialog_result(L"performance.csv");
+  std::ifstream stream(csv);
+  std::string row;
+  require(std::getline(stream,row)&&row=="frame,frame_ms,gpu_ms","timing header");
+  unsigned rows=0,measurements=0;
+  auto positive=[](const std::string& field){
+   std::size_t end=0;
+   const auto value=std::stod(field,&end);
+   return end==field.size()&&std::isfinite(value)&&value>0;
+  };
+  while(std::getline(stream,row)){
+   const auto first=row.find(','),second=row.find(',',first+1);
+   require(first!=std::string::npos&&second!=std::string::npos&&
+           row.substr(0,first)==std::to_string(++rows)&&
+           positive(row.substr(first+1,second-first-1)),"invalid frame duration");
+   if(second+1<row.size()){
+    require(positive(row.substr(second+1)),"invalid GPU duration");
+    ++measurements;
+   }
+  }
+  require(stream.eof()&&rows>=shown&&rows<=240&&(!timed||measurements),"incomplete timing export");
+  fs::copy_file(csv,output/L"performance.csv");
+  std::wcout<<L"PASS editor performance CSV, frames "<<rows<<L", valid GPU timings "<<measurements
+            <<L", missing "<<rows-measurements<<std::endl;
   SendMessageW(GetDlgItem(main,112),BM_CLICK,0,0);
   require(IsDlgButtonChecked(main,112)!=BST_CHECKED,"character preview still enabled");
   wait_idle();
@@ -731,7 +766,7 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
     app.render(test.factory.Get(),output/L"gpu-enlarged.png",{28,22,enlarged},L"GPU resize completed. Verified");
     app.file_command(105,output/L"enlarged.png");
     const auto reduced=mtb::ai::v2::resize_lab::reference_grid(enlarged,28,22,14,11);
-    app.live_preview(output);
+    app.live_preview(output,dir.parent_path());
     app.render(test.factory.Get(),output/L"gpu-half.png",{14,11,reduced},L"GPU resize completed. Verified");
     app.file_command(105,output/L"source.png");
     app.render(test.factory.Get(),output/L"gpu-reduction.png",test.coverage,L"GPU resize completed. Verified AreaCS");
