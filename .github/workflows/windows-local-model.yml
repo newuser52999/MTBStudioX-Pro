@@ -2,7 +2,7 @@ name: Native Windows local model
 on:
   workflow_dispatch:
   push:
-    branches: [codex-ai-v2-managed-server-20261224-development, codex-ai-v2-verified-learning-20261224-development, codex-ai-v2-online-render-20261224-development, codex-ai-v2-dx12-gpu-20261224-development]
+    branches: [codex-ai-v2-managed-server-20261224-development, codex-ai-v2-verified-learning-20261224-development, codex-ai-v2-online-render-20261224-development, codex-ai-v2-dx12-gpu-20261224-development, codex-ai-v2-dx12-autotune-20261224-development]
     paths:
       - 'WindowsNext/**'
       - '.github/workflows/windows-local-model.yml'
@@ -10,7 +10,15 @@ permissions:
   contents: read
 jobs:
   native-inference:
-    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2022
+            suffix: ''
+          - os: windows-2025
+            suffix: '-2025'
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
@@ -28,6 +36,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $null = [scriptblock]::Create((Get-Content -Raw WindowsNext/tools/Test-PhysicalGpu.ps1))
+          Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion | Format-List
           $probe = & ./build/Release/ai_dx12_render_test.exe --probe
           $probe
           if ($LASTEXITCODE) { throw 'Adapter probe failed' }
@@ -107,13 +116,13 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: editor-debug-map
+          name: editor-debug-map${{ matrix.suffix }}
           path: build/Release/MTBStudioX Pro.map
           if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         if: success()
         with:
-          name: tested-windows-editor
+          name: tested-windows-editor${{ matrix.suffix }}
           path: |
             build/Release/MTBStudioX Pro.exe
             build/Release/resize_rgba.cso
