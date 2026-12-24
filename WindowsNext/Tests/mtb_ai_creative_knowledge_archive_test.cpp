@@ -1,5 +1,34 @@
 #include "../Source/Core/mtb_ai_creative_knowledge_archive.hpp"
 
+
+static std::string rewrite_first_record_elapsed(const std::string& serialized,
+                                                const std::string& elapsed) {
+    auto bytes = serialized;
+    const auto first = bytes.find('\n');
+    const auto second = first == std::string::npos ? first : bytes.find('\n', first + 1);
+    const auto end = second == std::string::npos ? second : bytes.find('\n', second + 1);
+    if (end == std::string::npos) return {};
+    const auto row = bytes.substr(second + 1, end - second - 1);
+    std::size_t start = 0;
+    for (int field = 0; field < 17; ++field) {
+        const auto tab = row.find('\t', start);
+        if (tab == std::string::npos) return {};
+        start = tab + 1;
+    }
+    const auto tab = row.find('\t', start);
+    if (tab == std::string::npos) return {};
+    bytes.replace(second + 1 + start, tab - start, elapsed);
+    const auto trailer = bytes.rfind("FNV1A64 ");
+    if (trailer == std::string::npos) return {};
+    const auto payload = bytes.substr(0, trailer);
+    std::uint64_t hash = 14695981039346656037ull;
+    for (const unsigned char c : payload) { hash ^= c; hash *= 1099511628211ull; }
+    std::ostringstream checksum;
+    checksum << "FNV1A64 " << std::hex << std::setw(16) << std::setfill('0') << hash << '\n';
+    bytes.replace(trailer, std::string::npos, checksum.str());
+    return bytes;
+}
+
 static mtb::ai::creative::CreativeKnowledgeRecord make_record(
     const char* id, mtb::ai::creative::ExperimentOutcome outcome, double score) {
     using namespace mtb::ai::creative;
@@ -66,6 +95,13 @@ int main() {
     std::string error;
     if (!restored.load(serialized, &error) || !error.empty()) return 10;
     if (restored.serialize() != serialized || restored.records().size() != 4) return 11;
+    // Even a correctly checksummed archive must reject signed/whitespace numeric fields.
+    const auto signed_elapsed = rewrite_first_record_elapsed(serialized, "-1");
+    CreativeKnowledgeArchive signed_rejected("newuser52999/MTBStudioX-Pro");
+    if (signed_elapsed.empty() || signed_rejected.load(signed_elapsed, &error)) return 23;
+    const auto spaced_elapsed = rewrite_first_record_elapsed(serialized, " 1");
+    CreativeKnowledgeArchive spaced_rejected("newuser52999/MTBStudioX-Pro");
+    if (spaced_elapsed.empty() || spaced_rejected.load(spaced_elapsed, &error)) return 24;
     const auto restored_matches = restored.query(KnowledgeQuery{
         Studio::Asset3D, OutputKind::Character, "humanoid-character-v3", 4});
     if (restored_matches.size() != 4 || restored_matches.front().outcome !=
