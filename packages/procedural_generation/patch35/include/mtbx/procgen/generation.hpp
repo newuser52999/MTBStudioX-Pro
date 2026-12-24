@@ -24,6 +24,12 @@ struct Terrain {
  std::vector<double> heights;
  std::vector<Vec3> normals;
 };
+
+struct MeshVertex { Vec3 position{}; Vec3 normal{}; double u{0.0}; double v{0.0}; };
+struct Bounds { Vec3 minimum{}; Vec3 maximum{}; };
+struct TerrainMesh { std::vector<MeshVertex> vertices; std::vector<std::uint32_t> indices; Bounds bounds{}; };
+struct MeshResult { Status status{}; TerrainMesh mesh{}; };
+[[nodiscard]] MeshResult build_terrain_mesh(const Terrain&);
 struct Joint {
  std::string name;
  std::int32_t parent{-1};
