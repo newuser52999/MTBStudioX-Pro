@@ -2,6 +2,7 @@
 #include "mtbx/hi/windows_job_controls.hpp"
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 namespace mtbx::hi::appcontainer {
 enum class Status : unsigned char {
@@ -9,6 +10,9 @@ enum class Status : unsigned char {
  ExecutableAclFailed, JobSetupFailed, AttributeSetupFailed, ProcessCreateFailed,
  JobAssignFailed, ResumeFailed, TimedOut, WaitFailed, ExitCodeFailed
 };
+struct EnvironmentVariable { std::wstring name; std::wstring value; };
+[[nodiscard]] bool build_environment_block(
+ const std::vector<EnvironmentVariable>& variables,std::vector<wchar_t>& block) noexcept;
 struct Request {
  bool explicitly_approved{false};
  bool workspace_is_disposable{false};
@@ -17,6 +21,7 @@ struct Request {
  std::wstring working_directory_relative_path{L"."};
  std::wstring profile_name;
  std::vector<std::wstring> arguments;
+ std::vector<EnvironmentVariable> environment;
  windows_job::Limits limits{};
  std::uint32_t timeout_ms{300000u};
 };
