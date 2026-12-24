@@ -1,5 +1,7 @@
 #pragma once
 #include <d3d12.h>
+#include "dx12_failure.hpp"
+#include <new>
 #include <wrl/client.h>
 #include <vector>
 #include <cstdint>
@@ -25,11 +27,11 @@ public:
   return write(rgba);
  }
  // Safe only before submission or after the last fence has completed.
- bool write(const std::vector<std::uint8_t>& rgba)const{
+ bool write(const std::vector<std::uint8_t>& rgba,ai::v2::gpu::Fault* fault=nullptr)const{
   const auto& a=src_.Footprint;
   if(!upload_||rgba.size()!=std::size_t(a.Width)*a.Height*4)return false;
   void* raw=nullptr;D3D12_RANGE none{0,0};
-  if(FAILED(upload_->Map(0,&none,&raw)))return false;
+  if(dx12_failed(upload_->Map(0,&none,&raw),fault))return false;
   for(UINT y=0;y<a.Height;++y)std::memcpy(static_cast<std::uint8_t*>(raw)+src_.Offset+std::size_t(y)*src_.Footprint.RowPitch,rgba.data()+std::size_t(y)*a.Width*4,a.Width*4);
   upload_->Unmap(0,nullptr);return true;
  }
@@ -44,15 +46,18 @@ public:
   list->CopyTextureRegion(&b,0,0,0,&a,nullptr);return true;
  }
  // Caller must wait for the submitted GPU work before reading or destroying buffers.
- bool read(std::vector<std::uint8_t>& rgba)const{
+ bool read(std::vector<std::uint8_t>& rgba,ai::v2::gpu::Fault* fault=nullptr)const{
   if(!readback_)return false;
   try{
    auto w=dst_.Footprint.Width,h=dst_.Footprint.Height;
    std::vector<std::uint8_t> out(std::size_t(w)*h*4);
    void* raw=nullptr;D3D12_RANGE range{0,static_cast<SIZE_T>(dst_bytes_)};
-   if(FAILED(readback_->Map(0,&range,&raw)))return false;
+   if(dx12_failed(readback_->Map(0,&range,&raw),fault))return false;
    for(UINT y=0;y<h;++y)std::memcpy(out.data()+std::size_t(y)*w*4,static_cast<const std::uint8_t*>(raw)+dst_.Offset+std::size_t(y)*dst_.Footprint.RowPitch,std::size_t(w)*4);
    D3D12_RANGE none{0,0};readback_->Unmap(0,&none);rgba.swap(out);return true;
+  }catch(const std::bad_alloc&){
+   if(fault)*fault=ai::v2::gpu::Fault::Allocation;
+   return false;
   }catch(...){return false;}
  }
 };

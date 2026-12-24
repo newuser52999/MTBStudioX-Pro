@@ -322,7 +322,7 @@ private:
     const auto& study=result.shader;
     latency_.reset_series();
     gpu_filters_=study.filters;
-    if(result.retry_when_ready)recovery_.arm(std::chrono::steady_clock::now());
+    if(result.retry_when_ready)recovery_.arm(std::chrono::steady_clock::now(),result.retry_delay);
     gpu_status_=gpu_filters_?L"Active   ":!options_.apply?L"Study only   ":L"Inactive   ";
     if(!study.memory_deferred&&result.checked_gpu&&!result.after.paused()&&(study.area.passed||study.direct.passed||study.tiled.passed||study.half.passed||study.quad.passed))health_unsaved_=false;
     if(study.adapter.empty())gpu_status_=!result.health_message.empty()?wide(result.health_message):

@@ -103,7 +103,8 @@ struct ReuseCheck {
     Race::Samples fresh,retained;
     bool failed=false,invalid_fresh=false;
     unsigned hits=0;
-    bool complete()const{return !failed&&hits==7&&fresh.complete()&&retained.complete();}
+    bool allocation_failed=false;
+    bool complete()const{return !failed&&!allocation_failed&&hits==7&&fresh.complete()&&retained.complete();}
     bool faster()const{
         return complete()&&retained.wins(fresh)>=6&&retained.median()<fresh.median()*0.95;
     }
@@ -122,8 +123,8 @@ struct ReuseCheck {
 struct VertexTrial {
     Race::Samples fresh,stream;
     unsigned verified=0;
-    bool failed=false;
-    bool complete()const{return !failed&&verified==16&&fresh.complete()&&stream.complete();}
+    bool failed=false,allocation_failed=false;
+    bool complete()const{return !failed&&!allocation_failed&&verified==16&&fresh.complete()&&stream.complete();}
     bool faster()const{
         return complete()&&stream.wins(fresh)>=6&&stream.median()<0.95*fresh.median();
     }
@@ -172,14 +173,24 @@ struct Study {
     Timing timing;
     Method enlargement=Method::Original;
     std::shared_ptr<const GpuFilters> filters;
-    bool admit_uma(const UmaMemory& memory,bool active){
-        if(device_lost||memory_deferred)return false;
-        if(active&&memory.can_resume())return true;
+    bool uma_guarded=false,allocation_failed=false;
+    void interrupt(Fault reason,bool active){
         device_lost=!active;
         memory_deferred=active;
+        allocation_failed=active&&reason==Fault::Allocation;
         filters.reset();
-        diagnostic+=device_lost?"Adapter unavailable. ":
-            memory.valid()?"Radeon 890M GPU study deferred for memory headroom. ":
+        timing={};
+        races={};
+        enlargement=Method::Original;
+        if(!active)diagnostic+="Adapter unavailable. ";
+        else if(allocation_failed)diagnostic+="GPU study stopped after an allocation failure. ";
+    }
+    bool admit_uma(const UmaMemory& memory,bool active){
+        uma_guarded=true;
+        if(device_lost||memory_deferred)return false;
+        if(active&&memory.can_resume())return true;
+        interrupt(Fault::Budget,active);
+        if(active)diagnostic+=memory.valid()?"Radeon 890M GPU study deferred for memory headroom. ":
                            "Radeon 890M GPU study deferred without memory telemetry. ";
         return false;
     }

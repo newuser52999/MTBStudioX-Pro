@@ -213,7 +213,8 @@ struct Result {
     gpu::Study shader;
     std::string gpu_message;
     gpu::Health before,after;
-    bool checked_gpu=false,retry_when_ready=false;
+    bool checked_gpu=false,retry_when_ready=false,study_pressure=false;
+    unsigned retry_delay=0;
     std::string health_message;
     bool checked_render=false;
     upscale::RenderPlan plan;
@@ -440,6 +441,18 @@ inline Record gpu_failure(const gpu::Incident& incident){
     r.why_explanation=incident.summary()+". "+(incident.transient()?
         "Reduce allocation pressure. Shader eligibility unchanged.":
         "Do not use this path until a fresh Retest passes.");
+    r.tags={"audit-only","gpu","failure"};
+    return r;
+}
+
+inline Record study_shortage(const std::string& device){
+    Record r;
+    r.id="gpu-study-memory:v1:"+learning_detail::hex64(learning_detail::fnv1a64(device));
+    r.algorithm_id="dx12-study-memory";
+    r.profile_name="DirectX 12 study";
+    r.provenance=r.hardware_runtime_version=device;
+    r.outcome=LearningOutcome::Failed;
+    r.why_explanation="Allocation failed during GPU testing. Partial results withheld.";
     r.tags={"audit-only","gpu","failure"};
     return r;
 }
@@ -675,7 +688,15 @@ inline void study_gpu(const fs::path& dir,LocalLlmProvider& provider,const Input
             for(auto* trial:{&study.area,&study.direct,&study.tiled,&study.half,&study.quad})
                 if(!trial->passed&&trial->fault!=gpu::Fault::None)
                     health.observe({trial->fault,trial->method,proposal.width(),work.device});
-            result.retry_when_ready=!work.memory_retry&&!work.explicit_retest&&!health.paused();
+            if(std::any_of(study.reuse.begin(),study.reuse.end(),[](const auto& r){return r.failed;}))
+                health.observe({gpu::Fault::Reuse,gpu::Method::Original,0,work.device});
+            if(study.vertices.failed)
+                health.observe({gpu::Fault::VertexStream,gpu::Method::Original,0,work.device});
+            // Count an actual allocation failure once. A low admission
+            // reading alone must not continually extend the cooldown.
+            result.study_pressure=study.allocation_failed;
+            if(result.study_pressure)batch.push_back(study_shortage(work.device));
+            result.retry_when_ready=study.uma_guarded&&!work.memory_retry&&!work.explicit_retest&&!health.paused();
         }
         result.health_message=health.status();
         result.gpu_message+=result.retry_when_ready?
@@ -964,6 +985,13 @@ inline Result run(const fs::path& dir, const sim_make::AiPolicy& policy, LocalLl
             if(cancelled || !enabled(dir)) return fail("Learning cancelled.");
             if(result.checked_gpu&&!gpu::Health::load(dir,request.device).same(result.before))
                 return fail("GPU incident during testing. No shaders activated. Retest required.");
+            if(result.study_pressure){
+                if(!render_research::gpu_enabled(dir)||cancelled)return fail("Learning cancelled.");
+                if(!gpu::record_pressure(dir,request.device,gpu::PressureHistory::utc(),&result.retry_delay))
+                    result.gpu_message+="\r\nCould not save GPU memory history.";
+                if(result.retry_when_ready)
+                    result.gpu_message+="\r\nMemory cooldown before checks: "+std::to_string(result.retry_delay)+" s.";
+            }
             // A concurrent worker may have saved the first timing for
             // this layout while inference was in flight. Keep that sample.
             batch.erase(std::remove_if(batch.begin(),batch.end(),[&](const Record& r){
@@ -973,7 +1001,7 @@ inline Result run(const fs::path& dir, const sim_make::AiPolicy& policy, LocalLl
                     return !render_research::gpu_enabled(dir)||!render_research::options(dir).apply||
                         h.paused()||(h.mask&gpu::stream_bit)||current->lookup(r.id,saved);
                 }
-                return (r.id.find("dx12-time:v1:")==0||r.id.find("dx12-bench:v1:")==0||
+                return (r.id.find("gpu-study-memory:v1:")==0||r.id.find("dx12-time:v1:")==0||r.id.find("dx12-bench:v1:")==0||
                         r.id.find("dx12-vertices:v1:")==0)&&current->lookup(r.id,saved);
             }),batch.end());
             if(!batch.empty()&&!current->record_and_save(std::move(batch),path,result.changed,true))

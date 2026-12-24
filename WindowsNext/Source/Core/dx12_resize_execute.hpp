@@ -65,9 +65,15 @@ public:
   if(failure)*failure=Fault::Allocation;
   if(!reuse){
    if(device_)*this=Dx12ResizeSession{};
+#ifdef MTB_DX12_TEST_ALLOCATION
+   // Only the native diagnostic can reject a synthetic working set.
+   if(!MTB_DX12_TEST_ALLOCATION(w,h,dw,dh))return false;
+#endif
    if(!create(d,src,w,h,dw,dh))return false;
   }else{
-   if(!transfer_.write(src)||FAILED(alloc_->Reset())||FAILED(list_->Reset(alloc_.Get(),nullptr)))return false;
+   if(failure)*failure=Fault::Dispatch;
+   if(!transfer_.write(src,failure)||dx12_failed(alloc_->Reset(),failure)||
+      dx12_failed(list_->Reset(alloc_.Get(),nullptr),failure))return false;
    transition(list_.Get(),resources_.input(),D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
               D3D12_RESOURCE_STATE_COPY_DEST);
    transition(list_.Get(),resources_.output(),D3D12_RESOURCE_STATE_COPY_SOURCE,
@@ -84,7 +90,7 @@ public:
   if(timed)clock.end(list_.Get());
   transition(list_.Get(),resources_.output(),D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
              D3D12_RESOURCE_STATE_COPY_SOURCE);
-  if(!transfer_.record_readback(list_.Get(),resources_.output())||FAILED(list_->Close()))return false;
+  if(!transfer_.record_readback(list_.Get(),resources_.output())||dx12_failed(list_->Close(),failure))return false;
   ID3D12CommandList* lists[]={list_.Get()};
   d.queue()->ExecuteCommandLists(1,lists);
   const UINT64 signal=completed_+1;
@@ -96,7 +102,7 @@ public:
   if(fence_->GetCompletedValue()!=signal||!d.active())return false;
   completed_=signal;
   if(timed)*dispatch_us=clock.microseconds();
-  if(!transfer_.read(dst))return false;
+  if(!transfer_.read(dst,failure))return false;
   ready_=true;
   if(hit)*hit=reuse;
   if(failure)*failure=Fault::None;

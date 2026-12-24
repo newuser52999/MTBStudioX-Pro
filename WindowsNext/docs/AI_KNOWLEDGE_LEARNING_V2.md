@@ -120,6 +120,10 @@ With automatic learning and GPU tests enabled, the editor stores a count of up t
 
 Before compiling candidate shaders, before timing them and before testing buffer reuse, a Radeon 890M study needs the same headroom as recovery. If memory is low or unavailable, the editor withholds the partial plan and preserves existing exclusions. For an automatic study, it samples memory once a second during active preview and retries once after four consecutive healthy readings. A second deferral or a deferred manual **Retest** needs a new **Retest**. Disconnecting or disabling learning cancels the wait. Resizing with the original shader still checks the shared budget when no verified plan is active.
 
+If an allocation fails during shader compilation, validation, timing, buffer reuse or a vertex study, the editor stops the study and withholds the partial plan. It records one unverified failure note per device identity and increments the short-lived pressure count. The automatic 890M retry waits for the cooldown and four healthy samples. A low admission reading alone does not increment that count. Device removal takes priority and requires explicit recovery.
+
+During a verified live sprite preview, a failed fresh upload can reuse the preceding buffer when its fence has completed and the current geometry fits. The renderer writes the current vertices, excludes the interrupted timing pair and counts a successful recovery under **upload allocation recoveries**. If that buffer is unavailable the editor cannot use this fallback. The Windows diagnostic injects allocation failures without filling memory. It checks all 320 pixels in the recovered frame and confirms that five interrupted shader studies cannot install a plan.
+
 **Performance monitoring** shows the active policy in the Local AI results label. The hardware test logs the available memory and DXGI headroom. The additional 256-frame offscreen test simulates the pressure signal without exhausting the machine. It checks all 81,920 pixels and requires 160 consecutive rewrites and a complete timing window after recovery.
 
 

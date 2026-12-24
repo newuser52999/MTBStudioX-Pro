@@ -41,17 +41,17 @@ class GpuFilters final {
   }
  }
  static bool compile(ID3D12Device* device,const char* entry,Dx12ResizePipeline& pipeline,
-                     std::string& diagnostic,unsigned width,bool quad){
+                     std::string& diagnostic,unsigned width,bool quad,gpu_lab::Fault& stage){
   const D3D_SHADER_MACRO defines[]={{"GROUP_WIDTH",width==16?"16":"8"},{nullptr,nullptr}};
   Microsoft::WRL::ComPtr<ID3DBlob> blob,errors;
-  if(FAILED(D3DCompile(gpu_shader::program,sizeof(gpu_shader::program)-1,nullptr,defines,nullptr,
-                       entry,"cs_5_0",D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&blob,&errors))){
+  if(dx12_failed(D3DCompile(gpu_shader::program,sizeof(gpu_shader::program)-1,nullptr,defines,nullptr,
+                       entry,"cs_5_0",D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&blob,&errors),&stage)){
    diagnostic+=std::string(entry)+" compile failed. ";
    if(errors)diagnostic.append(static_cast<const char*>(errors->GetBufferPointer()),
                                 std::min<std::size_t>(errors->GetBufferSize(),256));
    return false;
   }
-  if(pipeline.start(device,blob->GetBufferPointer(),blob->GetBufferSize(),width,quad))return true;
+  if(pipeline.start(device,blob->GetBufferPointer(),blob->GetBufferSize(),width,quad,&stage))return true;
   diagnostic+=std::string(entry)+" unavailable. ";
   return false;
  }
@@ -109,7 +109,7 @@ public:
     const bool warm=session_.matches(device,s.w,s.h,s.dw,s.dh);
     if(session_.run(device,*chosen,src,s.w,s.h,s.dw,s.dh,output,nullptr,&fault,reused))return true;
     session_=Dx12ResizeSession{};
-    if(!warm||!device.active())return false;
+    if(!warm||fault==Fault::Allocation||!device.active())return false;
     disable_reuse_=true;
     retry=true;
    }else session_=Dx12ResizeSession{};
@@ -145,6 +145,7 @@ public:
   if(cancelled||!original.pipeline()||result.identity.empty()){result.device_lost=!d.active();return result;}
   const auto identity=result.identity;
   result.identity+=" / tile "+std::to_string(proposal.width())+"x8";
+  try{
   auto filters=std::shared_ptr<GpuFilters>(new GpuFilters);
   filters->owner_=d.device();
   filters->radeon_=is_radeon_890m(d);
@@ -167,12 +168,12 @@ public:
    return ok;
   };
   auto test=[&](Method m,const char* entry,Dx12ResizePipeline& pipeline,Trial& trial){
-   if(cancelled||!d.active())return;
+   if(cancelled||result.memory_deferred||result.device_lost||!d.active())return;
    if(proposal.blocked&bit(m)){result.skipped|=bit(m);return;}
    trial.method=m;
    stage=Fault::None;baseline_failed=false;
    if(!cancelled&&compile(d.device(),entry,pipeline,result.diagnostic,
-                           m==Method::Tiled?proposal.width():8,m==Method::Quad)){
+                           m==Method::Tiled?proposal.width():8,m==Method::Quad,stage)){
     trial=validate(m,run,cancelled);
     if(!trial.passed&&!cancelled){
      if(baseline_failed)trial.reason="original shader unavailable";
@@ -180,6 +181,10 @@ public:
      else if(trial.reason!="no measured improvement")trial.fault=Fault::Mismatch;
     }
    }else{trial.reason="pipeline unavailable";trial.fault=Fault::Compile;}
+   if(stage==Fault::Allocation&&!cancelled){
+    trial.fault=stage;
+    result.interrupt(stage,d.active());
+   }
   };
   const auto direct=[&]{test(Method::Direct,"directCS",filters->direct_,result.direct);};
   const auto tiled=[&]{test(Method::Tiled,"tiledCS",filters->tiled_,result.tiled);};
@@ -188,6 +193,7 @@ public:
   test(Method::Half,"halfCS",filters->half_,result.half);
   test(Method::Quad,"quadCS",filters->quad_,result.quad);
   if(cancelled||!d.active()){result.device_lost=!d.active();return result;}
+  if(result.memory_deferred||result.device_lost)return result;
 
   if(filters->radeon_&&!result.admit_uma(read_uma_memory(d),d.active()))return result;
   // Each candidate has passed independent small reference images. Compare
@@ -217,6 +223,7 @@ public:
           shape.dw,shape.dh,pixels,&us,&stage)||pixels!=reference){
      trial.fault=stage==Fault::None?Fault::Mismatch:stage;
      trial.passed=false;
+     if(stage==Fault::Allocation){result.interrupt(stage,d.active());return false;}
      trial.reason="benchmark dispatch or pixel mismatch";
     }else if(n)race.entries[i].elapsed[n-1]=us;
    }
@@ -253,6 +260,7 @@ public:
     auto& check=result.reuse[i];
     check=measure_dx12_reuse(d,filters->pipeline(race.winner),race.shape,cancelled);
     if(cancelled||!d.active()){result.device_lost=!d.active();return result;}
+    if(check.allocation_failed){result.interrupt(Fault::Allocation,d.active());return result;}
     if(check.invalid_fresh){
      for(auto* t:{&result.direct,&result.tiled,&result.area,&result.half,&result.quad})
       if(t->method==race.winner){
@@ -273,10 +281,14 @@ public:
   if(!proposal.skip_stream){
    result.vertices=sprites::measure_vertices(d,proposal.stream_first,cancelled);
    if(cancelled||!d.active()){result.device_lost=!d.active();return result;}
+   if(result.vertices.allocation_failed){result.interrupt(Fault::Allocation,d.active());return result;}
    filters->live_ok_=result.vertices.complete();
    filters->stream_first_=result.vertices.faster();
   }
   if(verified||filters->live_ok_)result.filters=std::move(filters);
+  }catch(const std::bad_alloc&){
+   if(!cancelled)result.interrupt(Fault::Allocation,d.active());
+  }
   return result;
  }
 };

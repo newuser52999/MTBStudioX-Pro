@@ -88,9 +88,9 @@ class UmaStudyRecovery {
     unsigned good_=0;
     bool waiting_=false;
 public:
-    void arm(Clock::time_point now){
+    void arm(Clock::time_point now,unsigned cooldown=0){
         waiting_=true;
-        next_=now+std::chrono::seconds(1);
+        next_=now+std::chrono::seconds(std::clamp(cooldown,1u,PressureHistory::delay(PressureHistory::limit)));
         good_=0;
     }
     void cancel(){waiting_=false;}

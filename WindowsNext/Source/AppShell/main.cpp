@@ -297,6 +297,7 @@ static void refresh_status(){
    text+=L" | uploads "+std::to_wstring(live.uploads())+L" reused "+std::to_wstring(live.reuses())+
          L" held "+std::to_wstring(live.holds())+L" rounds "+std::to_wstring(live.tuner().rounds())+
          L" switches "+std::to_wstring(live.tuner().switches());
+   if(live.rescued())text+=L" | upload allocation recoveries "+std::to_wstring(live.rescued());
   }else if(!imported_image.pixels.empty()){
    counters=L"Live DX12   /   Image   /   "+std::to_wstring(held_images)+L" redraws saved";
    text+=L" | AI live image held "+std::to_wstring(held_images);
@@ -1508,7 +1509,10 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
                                monitoring,thumbnail_plan());
    }
   }
-  if(incident&&dx12.active())local_ai.observe_gpu_fault(incident);
+  if(incident&&dx12.active()){
+   if(filters&&incident.transient())filters->update_memory(dx12,true);
+   local_ai.observe_gpu_fault(incident);
+  }
   const bool retained=frame_ok&&(character_mode?character_preview.live().held():gpu_preview.held());
   if(retained&&!character_mode)++held_images;
   if(character_mode&&frame_ok&&!incident&&filters&&!filters->conserving()&&!retained&&character_preview.live().tuner().rounds())

@@ -1,5 +1,15 @@
 // Native Windows, offscreen Direct3D 12 with Microsoft's WARP adapter.
 // Run the editor's actual upload, vertex, pixel, blending and draw commands.
+// This translation unit alone can decline a working set before allocation.
+// It cannot affect the editor or turn a software device into physical hardware.
+namespace {
+unsigned allocation_number=0,decline_at=0;
+bool accept_allocation(){
+    if(!decline_at)return true;
+    return ++allocation_number!=decline_at;
+}
+}
+#define MTB_DX12_TEST_ALLOCATION(w,h,dw,dh) accept_allocation()
 #include "../../Source/Core/dx12_image_preview.hpp"
 #include "../../Source/Core/intelligence/render_validation.hpp"
 #include "../../Source/Core/dx12_verified_filters.hpp"
@@ -148,6 +158,36 @@ static void verify_animation(mtb::Dx12Device& device,bool simulate_pressure=fals
         return;
     }
     const auto reused=live.reuses(),held=live.holds(),rounds=live.tuner().rounds(),switches=live.tuner().switches();
+    // Refuse a fresh upload with a reusable, fence-complete resource.
+    // The previous frame was a small moving rectangle. All 320 pixels must
+    // change to the current full-screen sprite without a new vertex buffer.
+    using Fault=mtb::gpu_lab::Fault;
+    live.configure(true,false);
+    VertexBatch rescue;
+    RenderSprite red{{1,{0,0,width,height},{0,0,1,1,1,0}},1,0,0,1,1};
+    REQUIRE(prepare_batch(build_quads({red},width,height),rescue));
+    const auto previous=live.buffer().resource.Get();
+    auto decline=[](ID3D12Device*,const VertexBatch&,Dx12SpriteBuffer&,Fault* fault){
+        *fault=Fault::Allocation;return false;
+    };
+    REQUIRE(live.prepare_after_fence(device.device(),rescue,revision,write_vertices_after_fence,decline));
+    REQUIRE(!live.failed()&&live.pressure()&&!live.held()&&live.rescued()==1);
+    REQUIRE(live.buffer().resource.Get()==previous);
+    const auto rescued=draw_target(device,[&](auto* list){
+        return record_sprites(list,pipe,live.buffer(),rescue,cache.textures(),cache.slots());
+    });
+    for(std::size_t i=0;i<rescued.size();i+=4)
+        REQUIRE(rescued[i]==255&&!rescued[i+1]&&!rescued[i+2]&&rescued[i+3]==255);
+    auto duplicate=rescue;
+    live.presented(std::move(rescue),++revision);
+    REQUIRE(live.reuses()==1&&!live.tuner().rounds());
+    REQUIRE(live.prepare_after_fence(device.device(),duplicate,revision));
+    REQUIRE(live.held()&&!live.pressure());
+    LiveSprites empty;
+    empty.configure(true,false);
+    REQUIRE(!empty.prepare_after_fence(device.device(),duplicate,revision,write_vertices_after_fence,decline));
+    REQUIRE(empty.pressure()&&!empty.failed()&&!empty.rescued());
+    std::cout<<"PASS simulated fresh upload allocation failure, same-buffer recovery, 320 pixels"<<std::endl;
     // Simulate a failed Map on a reusable buffer before command recording.
     // The retry must render the current frame, not leave the old sprite up.
     live.configure(true,true);
@@ -155,7 +195,7 @@ static void verify_animation(mtb::Dx12Device& device,bool simulate_pressure=fals
     RenderSprite full{{1,{0,0,width,height},{0,0,1,1,1,0}},2,0,0,1,1};
     REQUIRE(prepare_batch(build_quads({full},width,height),recovery));
     REQUIRE(live.prepare_after_fence(device.device(),recovery,revision,
-        [](const VertexBatch&,Dx12SpriteBuffer&){return false;}));
+        [](const VertexBatch&,Dx12SpriteBuffer&,mtb::gpu_lab::Fault*){return false;}));
     REQUIRE(live.failed()&&!live.held());
     const auto fallback=draw_target(device,[&](auto* list){
         return record_sprites(list,pipe,live.buffer(),recovery,cache.textures(),cache.slots());
@@ -212,6 +252,25 @@ int main(int argc,char** argv){
         REQUIRE(pipeline.start(device.device(),code.data(),code.size()));
         std::atomic<bool> cancelled{false};
         namespace gpu=mtb::ai::v2::gpu;
+        gpu::Fault marker=gpu::Fault::Compile;
+        REQUIRE(mtb::dx12_failed(E_INVALIDARG,&marker)&&marker==gpu::Fault::Compile);
+        REQUIRE(mtb::dx12_failed(E_OUTOFMEMORY,&marker)&&marker==gpu::Fault::Allocation);
+        // DirectCS alone has 12 three-dispatch panels, then 2 eight-dispatch
+        // timing runs. The next two allocations are fresh and retained reuse.
+        gpu::Proposal isolated;
+        isolated.blocked=~gpu::bit(gpu::Method::Direct);
+        for(unsigned nth:{1u,2u,37u,53u,54u}){
+            allocation_number=0;
+            decline_at=nth;
+            const auto interrupted=mtb::GpuFilters::evaluate(device,pipeline,isolated,cancelled);
+            decline_at=0;
+            REQUIRE(allocation_number==nth&&interrupted.memory_deferred&&interrupted.allocation_failed);
+            REQUIRE(!interrupted.filters&&!interrupted.device_lost&&!interrupted.timing.pairs);
+            REQUIRE(!interrupted.vertices.verified&&interrupted.enlargement==gpu::Method::Original);
+            for(const auto& race:interrupted.races)REQUIRE(race.winner==gpu::Method::Original);
+            if(nth>=53)REQUIRE(interrupted.reuse[0].allocation_failed&&!interrupted.reuse[0].failed);
+        }
+        std::cout<<"PASS simulated allocation stops at baseline, candidate, timing, fresh and retained reuse"<<std::endl;
         const auto wide=mtb::GpuFilters::evaluate(device,pipeline,{false,gpu::Layout::Wide},cancelled);
         std::cout<<wide.identity<<" "<<wide.diagnostic<<" "<<gpu::summary(wide.tiled)<<std::endl;
         REQUIRE(wide.filters&&wide.tiled.passed&&wide.direct.passed&&wide.area.passed);

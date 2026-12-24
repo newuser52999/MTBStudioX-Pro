@@ -30,12 +30,13 @@ inline ai::v2::gpu::ReuseCheck measure_dx12_reuse(
    Fault fault=Fault::None;
    const auto begin=Clock::now();
    const bool ok=reuse?session.run(device,pipeline,source,s.w,s.h,s.dw,s.dh,output,nullptr,&fault,&hit):
-     execute_dx12_resize(device,pipeline,source,s.w,s.h,s.dw,s.dh,output);
+     execute_dx12_resize(device,pipeline,source,s.w,s.h,s.dw,s.dh,output,nullptr,&fault);
    const auto elapsed=std::chrono::duration<double,std::micro>(Clock::now()-begin).count();
    if(!ok||expected!=output||(reuse&&hit!=(n!=0))){
     // A fresh-path failure invalidates timing too. Only a specific reuse
     // failure is grounds to disable the optimization across restarts.
-    result.failed=reuse&&(ok||fault!=Fault::Allocation);
+    result.allocation_failed=!ok&&fault==Fault::Allocation;
+    result.failed=reuse&&!result.allocation_failed;
     result.invalid_fresh=!reuse&&ok&&expected!=output;
     return result;
    }

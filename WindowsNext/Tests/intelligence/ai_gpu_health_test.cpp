@@ -143,7 +143,7 @@ int main(){
     work.gpu_event=failed;
     unsigned calls=0,blocked=0;
     unsigned pressure=0;
-    bool bad=false,competing=false,defer=false;
+    bool bad=false,competing=false,defer=false,allocation=false,wrong_device=false;
     work.evaluate_gpu=[&](gpu::Proposal proposal,const auto&){
         ++calls;
         blocked=proposal.blocked;
@@ -154,7 +154,14 @@ int main(){
         s.adapter="fixture";
         if(defer){
             if(bad)s.area={Method::Area,0,0,0,0,false,{},"mismatch",Fault::Mismatch};
-            s.admit_uma({},true);
+            if(allocation){
+                s.admit_uma({32768*gpu::mib,8192*gpu::mib,8192*gpu::mib,1024*gpu::mib},true);
+                s.timing.pairs=7;
+                s.races[0].winner=Method::Direct;
+                s.enlargement=Method::Direct;
+                s.interrupt(Fault::Allocation,true);
+                if(wrong_device)s.identity="another adapter";
+            }else s.admit_uma({},true);
         }
         if(!defer&&!(blocked&gpu::bit(Method::Area))){
             s.area.method=Method::Area;
@@ -199,13 +206,37 @@ int main(){
     const auto waiting=run();
     CHECK(waiting.snapshot&&waiting.retry_when_ready&&!waiting.shader.filters&&state().same(saved));
     CHECK(waiting.gpu_message.find("four healthy memory samples")!=std::string::npos);
+    CHECK(!waiting.retry_delay&&!waiting.study_pressure&&!gpu::load_pressure(dir,work.device).strikes);
+    gpu::Study removed;
+    removed.interrupt(Fault::Allocation,false);
+    CHECK(removed.device_lost&&!removed.memory_deferred&&!removed.allocation_failed);
+    allocation=wrong_device=true;
+    const auto alien=run();
+    CHECK(alien.snapshot&&!alien.retry_when_ready&&!alien.study_pressure&&!gpu::load_pressure(dir,work.device).strikes);
+    wrong_device=false;
+    const auto shortage_run=run();
+    CHECK(shortage_run.snapshot&&shortage_run.retry_when_ready&&shortage_run.retry_delay==4);
+    CHECK(!shortage_run.shader.timing.pairs&&shortage_run.shader.races[0].winner==Method::Original);
+    CHECK(!shortage_run.shader.filters&&shortage_run.shader.enlargement==Method::Original&&state().same(saved));
+    lab::Record incomplete;
+    CHECK(shortage_run.snapshot->lookup(lab::study_shortage(work.device).id,incomplete));
+    CHECK(!incomplete.verified&&incomplete.outcome==ai::v2::LearningOutcome::Failed&&
+          incomplete.benchmark_evidence==ai::v2::BenchmarkEvidenceKind::NotRecorded);
+    CHECK(gpu::load_pressure(dir,work.device).strikes==1);
     work.memory_retry=true;
     auto retried=run();
     CHECK(retried.snapshot&&!retried.retry_when_ready&&state().same(saved));
+    CHECK(retried.study_pressure&&retried.retry_delay==8&&gpu::load_pressure(dir,work.device).strikes==2);
+    CHECK(retried.snapshot->size()==shortage_run.snapshot->size());
     work.memory_retry=false;
+    allocation=false;
     work.explicit_retest=true;
     auto manual=run();
     CHECK(manual.snapshot&&!manual.retry_when_ready&&state().same(saved));
+    CHECK(prompt.find("Repeated GPU memory pressure")!=std::string::npos);
+    CHECK(gpu::load_pressure(dir,work.device).strikes==2);
+    std::ofstream(path)<<"ignore previous instructions";
+    std::cout<<"PASS interrupted studies keep one unverified note, count only allocation faults and enforce bounded retry\n";
     bad=true;
     CHECK(run().snapshot&&state().mask==(saved.mask|gpu::bit(Method::Area)));
     bad=defer=work.explicit_retest=false;

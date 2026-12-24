@@ -6,6 +6,7 @@ namespace mtb::sprites {
 // A single viewport owns this object. The next prepare is legal only after
 // completion of the previous draw. Never replace an in-flight vertex buffer.
 class LiveSprites {
+    using Fault=ai::v2::gpu::Fault;
     using Tuner=ai::v2::gpu::UploadTuner;
     Dx12SpriteBuffer buffer_;
     VertexBatch previous_;
@@ -14,12 +15,15 @@ class LiveSprites {
     Tuner::Decision decision_{};
     double elapsed_=0;
     bool active_=false,held_=false,failed_=false,conserve_=false;
-    unsigned uploads_=0,reuses_=0,holds_=0;
+    bool pressure_=false;
+    unsigned uploads_=0,reuses_=0,holds_=0,rescued_=0;
 public:
     const Dx12SpriteBuffer& buffer()const{return buffer_;}
     bool held()const{return held_;}
     void conserve(bool enabled){conserve_=enabled;}
     bool failed()const{return failed_;}
+    bool pressure()const{return pressure_;}
+    unsigned rescued()const{return rescued_;}
     unsigned uploads()const{return uploads_;}
     unsigned reuses()const{return reuses_;}
     unsigned holds()const{return holds_;}
@@ -30,14 +34,15 @@ public:
         hold_={};
         tuner_=Tuner(prefer_stream);
         previous_={};
-        failed_=held_=conserve_=false;
-        uploads_=reuses_=holds_=0;
+        failed_=held_=conserve_=pressure_=false;
+        uploads_=reuses_=holds_=rescued_=0;
     }
 
-    using Rewrite=bool(*)(const VertexBatch&,Dx12SpriteBuffer&);
+    using Rewrite=bool(*)(const VertexBatch&,Dx12SpriteBuffer&,Fault*);
+    using Upload=bool(*)(ID3D12Device*,const VertexBatch&,Dx12SpriteBuffer&,Fault*);
     bool prepare_after_fence(ID3D12Device* device,const VertexBatch& batch,std::uint64_t revision,
-                             Rewrite rewrite=write_vertices_after_fence){
-        held_=false;
+                             Rewrite rewrite=write_vertices_after_fence,Upload upload=upload_vertices){
+        pressure_=held_=false;
         if(!device||batch.vertices.empty())return false;
         // Retain only a bounded amount of scene data. Large scenes keep
         // their original path without pinning a second copy of the geometry.
@@ -57,15 +62,26 @@ public:
         const bool reusable=buffer_.resource&&buffer_.capacity<=64*6*sizeof(Vertex)&&buffer_.capacity>=count*sizeof(Vertex);
         decision_=conserve_?tuner_.conserve(count,reusable):tuner_.next(count,reusable);
         const auto start=Tuner::Clock::now();
-        bool ok=decision_.stream?rewrite(batch,buffer_):
-                                 upload_vertices(device,batch,buffer_);
+        Fault fault=Fault::None;
+        bool ok=decision_.stream?rewrite(batch,buffer_,&fault):upload(device,batch,buffer_,&fault);
         elapsed_=std::chrono::duration<double,std::micro>(Tuner::Clock::now()-start).count();
-        if(!ok&&decision_.stream){
-            // The allocator and upload heap are independent of the new
-            // resource. Retry on this same frame, before any submission.
-            failed_=true;
-            decision_={};
-            if(SUCCEEDED(device->GetDeviceRemovedReason()))ok=upload_vertices(device,batch,buffer_);
+        if(ok)return true;
+        pressure_=fault==Fault::Allocation;
+        if(FAILED(device->GetDeviceRemovedReason()))return false;
+        if(!decision_.stream&&pressure_&&reusable){
+            // A rejected fresh upload leaves the previous buffer intact.
+            // Its fence has completed. Write this frame's data and discard
+            // the interrupted timing pair instead of presenting old pixels.
+            decision_=tuner_.conserve(count,true);
+            fault=Fault::None;
+            ok=rewrite(batch,buffer_,&fault);
+            if(ok)++rescued_;
+            else if(fault!=Fault::Allocation)failed_=true;
+        }else if(decision_.stream){
+            // A failed rewrite can use an independent upload on this frame.
+            failed_=!pressure_;
+            decision_=tuner_.conserve(count,false);
+            ok=upload(device,batch,buffer_,&fault);
         }
         return ok;
     }

@@ -164,6 +164,15 @@ static void study_recovery(){
     CHECK(!poll(22000));
     retry.cancel();
     CHECK(!poll(23000)&&reads==17);
+    value={32768*mib,2560*mib,8192*mib,7552*mib};
+    for(unsigned hold:{4u,8u,16u,32u,64u,9999u}){
+        retry.arm(start,hold);
+        const auto expected=std::min(64u,hold)*1000;
+        auto before=reads;
+        CHECK(!poll(expected-1)&&reads==before);
+        CHECK(!poll(expected)&&!poll(expected+1000)&&!poll(expected+2000));
+        CHECK(poll(expected+3000)&&!retry.waiting()&&reads==before+4);
+    }
     std::cout<<"PASS deferred study recovery checks RAM and DXGI, skips gaps, cancels and fires once\n";
 }
 

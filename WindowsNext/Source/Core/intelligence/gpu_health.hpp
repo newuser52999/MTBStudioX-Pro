@@ -138,11 +138,13 @@ inline PressureHistory load_pressure(const std::filesystem::path& dir,const std:
 }
 // The caller holds the learning store writer lock.
 inline bool record_pressure(const std::filesystem::path& dir,const std::string& device,
-                            std::int64_t at=PressureHistory::utc()){
+                            std::int64_t at=PressureHistory::utc(),unsigned* delay=nullptr){
     if(dir.empty()||device.empty()||at<=0)return false;
     auto history=load_pressure(dir,device,at);
-    if(history.last==at&&history.strikes==PressureHistory::limit)return true;
+    const bool unchanged=history.last==at&&history.strikes==PressureHistory::limit;
     history.add(at);
+    if(delay)*delay=PressureHistory::delay(history.strikes);
+    if(unchanged)return true;
     std::ostringstream data;
     data.imbue(std::locale::classic());
     data<<history.last<<' '<<history.strikes<<' '<<std::quoted(device);

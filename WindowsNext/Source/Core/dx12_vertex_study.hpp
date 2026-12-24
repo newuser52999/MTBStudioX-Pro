@@ -12,6 +12,12 @@ inline ai::v2::gpu::VertexTrial measure_vertices(Dx12Device& d,bool stream_first
  using Microsoft::WRL::ComPtr;
  using Clock=std::chrono::steady_clock;
  ai::v2::gpu::VertexTrial result;
+ ai::v2::gpu::Fault fault=ai::v2::gpu::Fault::None;
+ auto failed=[&](HRESULT hr){
+  if(!dx12_failed(hr,&fault))return false;
+  result.allocation_failed=fault==ai::v2::gpu::Fault::Allocation;
+  return true;
+ };
  if(stop||!d.active())return result;
  auto* device=d.device();
  ComPtr<ID3D12CommandAllocator> allocator;
@@ -26,10 +32,10 @@ inline ai::v2::gpu::VertexTrial measure_vertices(Dx12Device& d,bool stream_first
  desc.Width=64*6*sizeof(Vertex);
  desc.Height=desc.DepthOrArraySize=desc.MipLevels=desc.SampleDesc.Count=1;
  desc.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
- if(FAILED(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,IID_PPV_ARGS(&allocator)))||
-    FAILED(device->CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,allocator.Get(),nullptr,IID_PPV_ARGS(&list)))||
-    FAILED(list->Close())||FAILED(device->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&fence)))||
-    FAILED(device->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&desc,
+ if(failed(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,IID_PPV_ARGS(&allocator)))||
+    failed(device->CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,allocator.Get(),nullptr,IID_PPV_ARGS(&list)))||
+    failed(list->Close())||failed(device->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&fence)))||
+    failed(device->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&desc,
         D3D12_RESOURCE_STATE_COPY_DEST,nullptr,IID_PPV_ARGS(&readback))))return result;
 
  Dx12SpriteBuffer retained;
@@ -46,15 +52,16 @@ inline ai::v2::gpu::VertexTrial measure_vertices(Dx12Device& d,bool stream_first
    Dx12SpriteBuffer fresh;
    auto& out=reuse?retained:fresh;
    const auto start=Clock::now();
-   const bool ok=reuse&&n?write_vertices_after_fence(batch,out):upload_vertices(device,batch,out);
+   const bool ok=reuse&&n?write_vertices_after_fence(batch,out,&fault):upload_vertices(device,batch,out,&fault);
    const double us=std::chrono::duration<double,std::micro>(Clock::now()-start).count();
    if(!ok||out.view.SizeInBytes!=bytes||out.view.StrideInBytes!=sizeof(Vertex)){
-    result.failed=reuse&&n;
+    result.allocation_failed=fault==ai::v2::gpu::Fault::Allocation;
+    result.failed=reuse&&n&&!result.allocation_failed;
     return result;
    }
-   if(FAILED(allocator->Reset())||FAILED(list->Reset(allocator.Get(),nullptr)))return {};
+   if(failed(allocator->Reset())||failed(list->Reset(allocator.Get(),nullptr)))return result;
    list->CopyBufferRegion(readback.Get(),0,out.resource.Get(),0,bytes);
-   if(FAILED(list->Close()))return {};
+   if(failed(list->Close()))return result;
    ID3D12CommandList* work[]={list.Get()};
    d.queue()->ExecuteCommandLists(1,work);
    const UINT64 signal=result.verified+1;
@@ -64,7 +71,7 @@ inline ai::v2::gpu::VertexTrial measure_vertices(Dx12Device& d,bool stream_first
    if(fence->GetCompletedValue()!=signal||!d.active())return {};
    D3D12_RANGE read{0,bytes},written{0,0};
    void* data=nullptr;
-   if(FAILED(readback->Map(0,&read,&data)))return {};
+   if(failed(readback->Map(0,&read,&data)))return result;
    const bool exact=std::memcmp(data,batch.vertices.data(),bytes)==0;
    readback->Unmap(0,&written);
    if(!exact){result.failed=true;return result;}

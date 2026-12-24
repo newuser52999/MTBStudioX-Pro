@@ -32,6 +32,8 @@ class CharacterPreview {
   const auto prepared=live_.prepare_after_fence(device.device(),batch,viewport.presented_revision());
   if(incident&&filters&&!failed&&live_.failed())
    *incident={gpu_lab::Fault::VertexStream,gpu_lab::Method::Original,0,filters->identity()};
+  else if(incident&&filters&&live_.pressure())
+   *incident={gpu_lab::Fault::Allocation,gpu_lab::Method::Original,0,filters->identity()};
   if(!prepared)return false;
   if(live_.held())return true;
   if(!present_sprites(viewport,device,pipeline_,live_.buffer(),batch,cache_.textures(),cache_.slots(),monitor))return false;

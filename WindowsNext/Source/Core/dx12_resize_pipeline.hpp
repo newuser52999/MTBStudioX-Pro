@@ -1,5 +1,6 @@
 #pragma once
 #include <d3d12.h>
+#include "dx12_failure.hpp"
 #include <wrl/client.h>
 #include <cstddef>
 #include <numeric>
@@ -10,7 +11,8 @@ class Dx12ResizePipeline {
  unsigned group_width_=8;
  bool quad_=false;
 public:
- bool start(ID3D12Device* device,const void* code,std::size_t size,unsigned group_width=8,bool quad=false){
+ bool start(ID3D12Device* device,const void* code,std::size_t size,unsigned group_width=8,bool quad=false,
+            ai::v2::gpu::Fault* fault=nullptr){
   if(group_width!=8&&group_width!=16)return false;
   if(!device||!code||!size)return false;
   D3D12_DESCRIPTOR_RANGE ranges[2]{};
@@ -30,13 +32,13 @@ public:
   D3D12_ROOT_SIGNATURE_DESC desc{};
   desc.NumParameters=3;desc.pParameters=params;
   Microsoft::WRL::ComPtr<ID3DBlob> blob,error;
-  if(FAILED(D3D12SerializeRootSignature(&desc,D3D_ROOT_SIGNATURE_VERSION_1,&blob,&error)))return false;
+  if(dx12_failed(D3D12SerializeRootSignature(&desc,D3D_ROOT_SIGNATURE_VERSION_1,&blob,&error),fault))return false;
   Microsoft::WRL::ComPtr<ID3D12RootSignature> root;
-  if(FAILED(device->CreateRootSignature(0,blob->GetBufferPointer(),blob->GetBufferSize(),IID_PPV_ARGS(&root))))return false;
+  if(dx12_failed(device->CreateRootSignature(0,blob->GetBufferPointer(),blob->GetBufferSize(),IID_PPV_ARGS(&root)),fault))return false;
   D3D12_COMPUTE_PIPELINE_STATE_DESC p{};
   p.pRootSignature=root.Get();p.CS={code,size};
   Microsoft::WRL::ComPtr<ID3D12PipelineState> pipeline;
-  if(FAILED(device->CreateComputePipelineState(&p,IID_PPV_ARGS(&pipeline))))return false;
+  if(dx12_failed(device->CreateComputePipelineState(&p,IID_PPV_ARGS(&pipeline)),fault))return false;
   root_=root;pipeline_=pipeline;group_width_=group_width;quad_=quad;return true;
  }
  ID3D12RootSignature* root()const{return root_.Get();}
