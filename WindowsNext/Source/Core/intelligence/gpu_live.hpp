@@ -45,7 +45,7 @@ public:
     struct Decision {bool stream=false,sample=false;};
 private:
     Race::Samples fresh_,stream_;
-    Clock::time_point started_{};
+    Clock::time_point started_{},last_upload_{};
     std::size_t size_=0;
     unsigned pairs_=0,gap_=0;
     bool second_=false,prefer_=false,initial_=false;
@@ -75,6 +75,15 @@ public:
             second_=false;
             return {prefer_&&reusable&&count!=0,false};
         }
+        // A stalled preview invalidates the whole partial comparison,
+        // including complete pairs from before the pause. Preserve the
+        // proven choice until a new window beats it.
+        if((pairs_||second_)&&(now<last_upload_||now-last_upload_>=std::chrono::seconds(2))){
+            pairs_=0;
+            second_=false;
+            gap_=6;
+        }
+        last_upload_=now;
         if(second_&&(now<started_||now-started_>std::chrono::milliseconds(250))){
             second_=false;
             gap_=6;

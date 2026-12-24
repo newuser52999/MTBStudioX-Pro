@@ -13,7 +13,7 @@ private:
     Method method_=Method::Original;
     std::array<double,5> recent_{};
     unsigned collected_=0,next_=0,slow_=0;
-    Clock::time_point eligible_{};
+    Clock::time_point eligible_{},previous_{};
 public:
     void reset_series(){
         last_={};
@@ -25,7 +25,11 @@ public:
             reset_series();
             return false;
         }
-        if(m!=method_||s.w!=last_.w||s.h!=last_.h||s.dw!=last_.dw||s.dh!=last_.dh){
+        // Do not compare a cold resize after an idle period against warm
+        // jobs from before the pause. Keep the retest cooldown intact.
+        const bool stale=now<previous_||now-previous_>=std::chrono::minutes(1);
+        previous_=now;
+        if(stale||m!=method_||s.w!=last_.w||s.h!=last_.h||s.dw!=last_.dw||s.dh!=last_.dh){
             reset_series();
             method_=m;
             last_=s;

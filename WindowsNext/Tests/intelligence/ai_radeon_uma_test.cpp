@@ -87,6 +87,9 @@ static void pressure(){
     sample=ok;
     for(int n=0;n<3;++n)step();
     CHECK(g.conserving());
+    // Suspending the preview between readings breaks the healthy run.
+    now+=seconds(1);
+    for(int n=0;n<3;++n){step();CHECK(g.conserving());}
     sample.usage=sample.budget-512*mib;
     step();
     sample=ok;

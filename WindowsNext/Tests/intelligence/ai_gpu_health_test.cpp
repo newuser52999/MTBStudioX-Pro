@@ -68,6 +68,15 @@ int main(){
     auto sample=[&](double ms,unsigned w=12){
         return watch.observe(Method::Quad,{w,8,2*w,16},ms,now);
     };
+    for(int i=0;i<6;++i)CHECK(!sample(2));
+    CHECK(!sample(4)&&!sample(4));
+    now+=std::chrono::minutes(1);
+    CHECK(!sample(4)); // stale series cannot trigger a retest after idle
+    for(int i=0;i<5;++i)CHECK(!sample(4));
+    CHECK(!sample(8)&&!sample(8));
+    now-=std::chrono::seconds(1);
+    CHECK(!sample(8)); // backwards clock also starts a cold series
+    watch.reset_series();
     for(double ms:{8.,2.,2.,2.,2.,2.,6.,2.,6.,6.})CHECK(!sample(ms));
     CHECK(!sample(5,14)); // changing dimensions ends the series
     CHECK(!sample(4));

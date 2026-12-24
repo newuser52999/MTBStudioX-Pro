@@ -159,6 +159,8 @@ public:
     bool tick(Clock::time_point now,Read read){
         using namespace std::chrono;
         if(sampled_&&now<next_)return false;
+        // A minimized window or a long job can skip a whole polling period.
+        if(sampled_&&now>=next_+seconds(1))good_=0;
         next_=now+seconds(1);
         sampled_=true;
         last_=read();

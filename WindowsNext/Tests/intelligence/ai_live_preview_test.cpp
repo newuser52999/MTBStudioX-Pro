@@ -83,6 +83,23 @@ static void test_live_uploads(){
         tuner.completed(choice,10);
         now+=milliseconds(16);
     }
+    // Six old pairs cannot choose a winner after an idle interval.
+    for(auto pause:{seconds(2),seconds(-1)}){
+        gpu::UploadTuner resumed(true);
+        auto frame=[&](double fresh,double stream){
+            auto choice=resumed.next(6,true,now);
+            resumed.completed(choice,choice.stream?stream:fresh);
+            now+=milliseconds(16);
+        };
+        for(int i=0;i<49;++i)frame(1,10);
+        CHECK(!resumed.rounds()&&resumed.streaming());
+        now+=pause;
+        for(int i=0;i<50;++i)frame(10,1);
+        CHECK(!resumed.rounds()&&resumed.streaming());
+        for(int i=0;i<8;++i)frame(10,1);
+        CHECK(resumed.rounds()==1&&resumed.streaming()&&!resumed.switches());
+        CHECK(resumed.window().stream_wins==7);
+    }
     gpu::UploadTuner warm(true);
     CHECK(!warm.next(6,false,now).stream);
     CHECK(warm.next(6,true,now).stream);

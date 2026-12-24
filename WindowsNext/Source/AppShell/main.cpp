@@ -275,13 +275,19 @@ static mtb::upscale::RenderPlan thumbnail_plan(){
 static HWND controls[4]{};
 static void refresh_status(){
  using namespace mtb::settings;
- if(!monitoring){local_ai.preview_metrics({});if(status_label)SetWindowTextW(status_label,L"Performance monitoring disabled");return;}
+ const bool waiting=frame_ok&&!character_mode&&gpu_preview.waiting();
+ if(!monitoring){
+  local_ai.preview_metrics({});
+  if(status_label)SetWindowTextW(status_label,!frame_ok?L"Preview stopped. Retry renderer.":
+    waiting?L"Preview waiting for shared memory":L"Performance monitoring disabled");
+  return;
+ }
  std::wstring text=L"Requested: ";
  switch(preferences.graphics){case Graphics::DirectX12:text+=L"DX12";break;case Graphics::Vulkan:text+=L"Vulkan";break;case Graphics::OpenGL:text+=L"OpenGL";break;}
  text+=dx12.active()?L" | Active: DX12":L" | Active: none";
  text+=L" | Compute: ";
  switch(resolve(preferences.compute,hardware)){case Compute::CPU:text+=L"CPU";break;case Compute::GPU:text+=L"GPU detected";break;case Compute::NPU:text+=L"NPU detected";break;default:text+=L"Unavailable";break;}
- if(!character_mode&&gpu_preview.waiting())text+=L" | Preview waiting for shared memory";
+ if(waiting)text+=L" | Preview waiting for shared memory";
  else text+=frame_ok?L" | DX12 preview presented":dx12.active()?L" | Preview stopped. Retry renderer.":L" | No active graphics device";
  const auto filters=local_ai.gpu_filters();
  std::wstring counters;
