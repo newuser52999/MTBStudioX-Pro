@@ -179,11 +179,18 @@ inline bool grapple_detach(Motion& player,const Tuning& t) noexcept {
     player.vy=-t.grapple_detach_pop; player.grounded=false; return true;
 }
 
-inline double damage(double base,double combo,const Shards& shards,
-                     double crit=1.0,bool flying=false) noexcept {
+inline bool valid_damage_input(double base,double combo,const Shards& shards,
+                               double crit,bool flying) noexcept {
     if(!std::isfinite(base)||!std::isfinite(combo)||!std::isfinite(crit)||
        !std::isfinite(shards.damage_bonus)||!std::isfinite(shards.flying_target_bonus)||
-       base<0||combo<0||crit<0)return 0;
+       base<0||combo<0||crit<0)return false;
+    const double multiplier=std::max(0.0,1.0+shards.damage_bonus+
+        (flying?shards.flying_target_bonus:0.0));
+    return std::isfinite(base*combo*multiplier*crit);
+}
+inline double damage(double base,double combo,const Shards& shards,
+                     double crit=1.0,bool flying=false) noexcept {
+    if(!valid_damage_input(base,combo,shards,crit,flying))return 0;
     const double multiplier=std::max(0.0,1.0+shards.damage_bonus+
         (flying?shards.flying_target_bonus:0.0));
     return std::floor(base*combo*multiplier*crit);
@@ -191,20 +198,24 @@ inline double damage(double base,double combo,const Shards& shards,
 inline bool melee_hit(CombatState& c,double base,double combo,const Shards& shards,
                      double& target_hp,const Tuning& t,bool flying=false) noexcept {
     if(!finite(t)||!finite(c,t)||!std::isfinite(target_hp)||target_hp<0||
-       !std::isfinite(shards.damage_bonus)||!std::isfinite(shards.flying_target_bonus)||
+       !valid_damage_input(base,combo,shards,1.0,flying)||
        !std::isfinite(shards.melee_energy_bonus)||shards.melee_energy_bonus < -1.0)return false;
-    target_hp=std::max(0.0,target_hp-damage(base,combo,shards,1.0,flying));
-    c.energy=std::min(t.max_energy,c.energy+t.melee_energy_gain*
-                      (1.0+shards.melee_energy_bonus));
+    const double next_hp=std::max(0.0,target_hp-damage(base,combo,shards,1.0,flying));
+    const double next_energy=std::min(t.max_energy,c.energy+t.melee_energy_gain*
+                                      (1.0+shards.melee_energy_bonus));
+    if(!std::isfinite(next_hp)||!std::isfinite(next_energy))return false;
+    target_hp=next_hp; c.energy=next_energy;
     return true;
 }
 inline bool spike(CombatState& c,double base,const Shards& shards,double& target_hp,
                   const Tuning& t,bool flying=false) noexcept {
     if(!finite(t)||!finite(c,t)||!std::isfinite(target_hp)||target_hp<0||
-       !std::isfinite(shards.damage_bonus)||!std::isfinite(shards.flying_target_bonus)||
+       !valid_damage_input(base,1.0,shards,1.0,flying)||
        c.energy<t.spike_energy_cost)return false;
-    target_hp=std::max(0.0,target_hp-damage(base,1.0,shards,1.0,flying));
-    c.energy-=t.spike_energy_cost; return true;
+    const double next_hp=std::max(0.0,target_hp-damage(base,1.0,shards,1.0,flying));
+    const double next_energy=c.energy-t.spike_energy_cost;
+    if(!std::isfinite(next_hp)||!std::isfinite(next_energy))return false;
+    target_hp=next_hp; c.energy=next_energy; return true;
 }
 inline bool regenerate(CombatState& c,const Tuning& t) noexcept {
     if(!finite(t)||!finite(c,t)||c.energy<t.heal_energy_cost)return false;
