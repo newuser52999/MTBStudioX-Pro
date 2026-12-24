@@ -1,0 +1,185 @@
+// MTB LSR temporal upscaler (CPU reference): measured image quality against a
+// supersampled ground truth and a bilinear upscale of the same frame, plus
+// rejection, reset and input rules. No GPU and no performance claim.
+#include "lsr_temporal_upscale_scene.hpp"
+
+#include <cstdio>
+#include <limits>
+
+namespace {
+using namespace upscale_scene;
+int failures = 0, checks = 0;
+#define CHECK(c) do { ++checks; if (!(c)) { ++failures; std::printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)
+
+struct Quality { double bilinear{0}, temporal{0}; }; // PSNR, dB
+
+float bilinear(const RenderedFrame& f, int x, int y) {
+    const auto place = [](int i, int out, int in, float jitter) {
+        return std::clamp((static_cast<float>(i) + 0.5f) * static_cast<float>(in) / static_cast<float>(out) + jitter - 0.5f,
+                          0.f, static_cast<float>(in) - 1.001f);
+    };
+    const float px = place(x, f.ow, f.rw, f.jitter.x), py = place(y, f.oh, f.rh, f.jitter.y);
+    const int ix = static_cast<int>(px), iy = static_cast<int>(py);
+    const float tx = px - static_cast<float>(ix), ty = py - static_cast<float>(iy);
+    const auto at = [&](int a, int b) { return f.color[static_cast<std::size_t>(b * f.rw + a)].r; };
+    return (at(ix, iy) * (1 - tx) + at(ix + 1, iy) * tx) * (1 - ty) + (at(ix, iy + 1) * (1 - tx) + at(ix + 1, iy + 1) * tx) * ty;
+}
+Quality measure(const Scene& s, int rw, int rh, int frames, bool hdr = false) {
+    constexpr int ow = 160, oh = 112, border = 8;
+    RenderedFrame f(rw, rh, ow, oh);
+    TemporalUpscaler up;
+    UpscaleSettings settings{};
+    settings.hdr = hdr;
+    std::vector<Rgb> out;
+    for (int k = 0; k < frames; ++k) {
+        f.render(s, k);
+        CHECK(up.upscale(f.inputs(), settings, out) == ResolveStatus::Ok);
+    }
+    double eb = 0, et = 0;
+    int n = 0;
+    for (int y = border; y < oh - border; ++y)
+        for (int x = border; x < ow - border; ++x) {
+            float truth = 0, d = 0;
+            for (int a = 0; a < 16; ++a)
+                truth += sample(s, static_cast<float>(x) + (static_cast<float>(a % 4) + 0.5f) / 4.f,
+                                static_cast<float>(y) + (static_cast<float>(a / 4) + 0.5f) / 4.f, frames - 1, d) / 16.f;
+            const double b = bilinear(f, x, y) - truth, t = out[static_cast<std::size_t>(y * ow + x)].r - truth;
+            eb += b * b; et += t * t; ++n;
+        }
+    return {-10 * std::log10(eb / n), -10 * std::log10(et / n)};
+}
+
+void quality_beats_bilinear() {
+    struct Case { const char* name; Scene scene; int frames; double min_gain; };
+    const Case cases[] = {
+        {"still", {Kind::Camera, 0, 0}, 40, 7.5},
+        {"slow pan", {Kind::Camera, 0.3f, 0.1f}, 40, 1.5},
+        {"pan", {Kind::Camera, 1.37f, 0.43f}, 40, 2.0},
+        {"fast pan", {Kind::Camera, 6.3f, 2.6f}, 40, 2.0},
+        {"moving object", {Kind::Object, 2.1f, 0.3f}, 40, 4.0},
+        {"3 frames after light halves", {Kind::Lighting, 0, 0, 40}, 43, 1.5},
+        {"8 frames after light halves", {Kind::Lighting, 0, 0, 40}, 48, 5.0},
+    };
+    const struct { const char* name; int rw, rh; } modes[] = {{"1.5x", 107, 75}, {"2.0x", 80, 56}, {"3.0x", 53, 37}};
+    for (const auto& m : modes)
+        for (const auto& c : cases) {
+            const Quality q = measure(c.scene, m.rw, m.rh, c.frames);
+            std::printf("%s %-28s bilinear %5.2f dB, temporal %5.2f dB\n", m.name, c.name, q.bilinear, q.temporal);
+            CHECK(q.temporal > q.bilinear + c.min_gain);
+        }
+    const Quality hdr = measure({Kind::Camera, 0, 0}, 80, 56, 40, true);
+    CHECK(hdr.temporal > hdr.bilinear + 4.0);
+}
+
+struct Flat {
+    int w = 16, h = 16, ow = 32, oh = 32;
+    std::vector<Rgb> color = std::vector<Rgb>(256, Rgb{0.5f, 0.5f, 0.5f});
+    std::vector<float> depth = std::vector<float>(256, 10.f);
+    std::vector<Motion2> motion = std::vector<Motion2>(256);
+    UpscaleInputs in() const {
+        UpscaleInputs i{};
+        i.render_width = w; i.render_height = h; i.output_width = ow; i.output_height = oh;
+        i.color = color.data(); i.depth = depth.data(); i.motion = motion.data();
+        return i;
+    }
+};
+
+void flat_colour_is_exact_and_accumulates() {
+    Flat f; TemporalUpscaler up; std::vector<Rgb> out; UpscaleStats st;
+    CHECK(up.upscale(f.in(), {}, out, &st) == ResolveStatus::Ok);
+    CHECK(st.full_reset && st.accumulated == 0);
+    const float first = up.weight_at(16, 16);
+    for (int k = 0; k < 200; ++k) CHECK(up.upscale(f.in(), {}, out, &st) == ResolveStatus::Ok);
+    CHECK(!st.full_reset && st.accumulated == 32u * 32u);
+    CHECK(up.weight_at(16, 16) > first && up.weight_at(16, 16) <= UpscaleSettings{}.max_weight_static);
+    for (const auto& c : out) CHECK(std::fabs(c.r - 0.5f) < 1e-4f && std::fabs(c.g - 0.5f) < 1e-4f && std::fabs(c.b - 0.5f) < 1e-4f);
+}
+void disocclusion_restarts() {
+    Flat f; TemporalUpscaler up; std::vector<Rgb> out; UpscaleStats st;
+    // A near white block covers the left half, then leaves.
+    for (int y = 0; y < 16; ++y) for (int x = 0; x < 8; ++x) {
+        f.depth[static_cast<std::size_t>(y * 16 + x)] = 2.f;
+        f.color[static_cast<std::size_t>(y * 16 + x)] = {1, 1, 1};
+    }
+    for (int k = 0; k < 20; ++k) CHECK(up.upscale(f.in(), {}, out) == ResolveStatus::Ok);
+    f.depth.assign(256, 10.f);
+    f.color.assign(256, {0.1f, 0.1f, 0.1f});
+    CHECK(up.upscale(f.in(), {}, out, &st) == ResolveStatus::Ok);
+    CHECK(st.rejected_depth > 32u * 12u);
+    CHECK(std::fabs(out[16 * 32 + 4].r - 0.1f) < 1e-4f); // no white ghost
+}
+void offscreen_reset_and_size_change() {
+    Flat f; TemporalUpscaler up; std::vector<Rgb> out; UpscaleStats st;
+    CHECK(up.upscale(f.in(), {}, out) == ResolveStatus::Ok);
+    f.motion.assign(256, {100.f, 0.f});
+    CHECK(up.upscale(f.in(), {}, out, &st) == ResolveStatus::Ok && st.rejected_offscreen == 32u * 32u);
+    f.motion.assign(256, {std::numeric_limits<float>::quiet_NaN(), 0.f});
+    CHECK(up.upscale(f.in(), {}, out, &st) == ResolveStatus::Ok && st.rejected_offscreen == 32u * 32u);
+    f.motion.assign(256, {});
+    auto cut = f.in(); cut.reset = true;
+    CHECK(up.upscale(cut, {}, out, &st) == ResolveStatus::Ok && st.full_reset);
+    auto resized = f.in(); resized.output_width = 24;
+    CHECK(up.upscale(resized, {}, out, &st) == ResolveStatus::Ok && st.full_reset && out.size() == 24u * 32u);
+    // A render-size change alone (dynamic resolution) keeps history.
+    auto smaller = resized; smaller.render_width = 12;
+    CHECK(up.upscale(smaller, {}, out, &st) == ResolveStatus::Ok && !st.full_reset && st.accumulated > 0);
+}
+void reactive_ignores_history() {
+    Flat f; TemporalUpscaler up; std::vector<Rgb> out;
+    for (int k = 0; k < 20; ++k) CHECK(up.upscale(f.in(), {}, out) == ResolveStatus::Ok);
+    const std::vector<float> mask(256, 1.f);
+    auto in = f.in(); in.reactive = mask.data();
+    CHECK(up.upscale(in, {}, out) == ResolveStatus::Ok);
+    CHECK(up.weight_at(16, 16) <= 1.f);
+}
+void bad_pixels_never_spread() {
+    Flat f; TemporalUpscaler up; std::vector<Rgb> out; UpscaleStats st;
+    f.color[100] = {std::numeric_limits<float>::quiet_NaN(), 0, 0};
+    f.depth[37] = std::numeric_limits<float>::infinity();
+    for (int k = 0; k < 5; ++k) CHECK(up.upscale(f.in(), {}, out) == ResolveStatus::Ok);
+    for (const auto& c : out) CHECK(finite(c));
+    // A frame with nothing usable keeps the history image.
+    f.color.assign(256, {std::numeric_limits<float>::infinity(), 0, 0});
+    CHECK(up.upscale(f.in(), {}, out, &st) == ResolveStatus::Ok && st.invalid_input == 32u * 32u);
+    CHECK(std::fabs(out[16 * 32 + 16].r - 0.5f) < 1e-3f);
+}
+void refuses_bad_input() {
+    Flat f; TemporalUpscaler up; std::vector<Rgb> out;
+    auto in = f.in(); in.color = nullptr;
+    CHECK(up.upscale(in, {}, out) == ResolveStatus::InvalidInputs);
+    in = f.in(); in.output_width = 8; // smaller than the render size
+    CHECK(up.upscale(in, {}, out) == ResolveStatus::InvalidInputs);
+    in = f.in(); in.jitter = {0.75f, 0.f};
+    CHECK(up.upscale(in, {}, out) == ResolveStatus::InvalidInputs);
+    UpscaleSettings s{}; s.gamma_static = 0.f;
+    CHECK(up.upscale(f.in(), s, out) == ResolveStatus::InvalidSettings);
+    CHECK(up.upscale(f.in(), {}, f.color) == ResolveStatus::AliasedInputs);
+    CHECK(!up.has_history());
+}
+void jitter_sequence() {
+    CHECK(jitter_phase_count(1920, 1920) == 8 && jitter_phase_count(1280, 1920) == 18);
+    CHECK(jitter_phase_count(960, 1920) == 32 && jitter_phase_count(640, 1920) == 72);
+    CHECK(std::fabs(texture_mip_bias(960, 1920) + 2.f) < 1e-6f);
+    double mx = 0, my = 0;
+    for (std::uint32_t i = 0; i < 32; ++i) {
+        const auto j = jitter_offset(i, 32);
+        CHECK(valid_jitter(j));
+        mx += j.x; my += j.y;
+    }
+    CHECK(std::fabs(mx / 32) < 0.03 && std::fabs(my / 32) < 0.03);
+    CHECK(jitter_offset(32, 32).x == jitter_offset(0, 32).x);
+}
+} // namespace
+
+int main() {
+    quality_beats_bilinear();
+    flat_colour_is_exact_and_accumulates();
+    disocclusion_restarts();
+    offscreen_reset_and_size_change();
+    reactive_ignores_history();
+    bad_pixels_never_spread();
+    refuses_bad_input();
+    jitter_sequence();
+    std::printf("%d checks, %d failures\n", checks, failures);
+    return failures ? 1 : 0;
+}

@@ -1,5 +1,18 @@
 # Windows build checklist
 
+## DX12 temporal upscaler and FSR 4 correction — 25 Dec 2026 (Claude, `claude-integration/fsr4-temporal-upscale-20261225`)
+
+Details, measurements and sources: [WindowsNext/docs/TEMPORAL_UPSCALING.md](WindowsNext/docs/TEMPORAL_UPSCALING.md).
+
+- [x] **Correction:** AMD's FSR SDK 2.4.0 does support ML FSR 4.1.2 on the target Ryzen AI 9 HX 470 / Radeon 890M (lightweight INT8 model). The two older entries below that say otherwise are marked. No code change was needed. Not yet run on the owner's machine.
+- [x] PSSR 2 is Sony's closed PS5 Pro library and PSSR 3 is not a released product, so neither can be integrated. FSR 4.1.2 is the public counterpart.
+- [x] New `Core/lsr_temporal_upscale.hpp` (CPU reference), `Shaders/lsr_temporal_upscale.hlsl` and `Core/dx12_temporal_upscale.hpp`. Analytical, no neural network.
+- [x] Linux, GCC 13.3, `-Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror`: `lsr_temporal_upscale_test` 3288 checks, 0 failures; the same under ASan/UBSan. Beats bilinear in all 21 scene and scale cases.
+- [x] The HLSL, built with glslang and run on a software Vulkan GPU (llvmpipe, 32-bit float history): 0 of 1,290,240 pixels differ from the CPU reference by more than 2/255.
+- [ ] Give the app's renderer a depth buffer, motion vectors and camera jitter. FSR 4 and this upscaler both need them; neither draws a frame in the app yet.
+- [ ] Turn on `MTB_ENABLE_FIDELITYFX_SDK` in a release workflow (ships AMD's signed DLLs and licence notice; owner's decision).
+- [ ] Time FSR 4.1.2 and the new pass on the Ryzen AI 9 HX 470.
+
 ## Integration pass — 25 Dec 2026 (Claude, `claude-integration/graphics-reconcile-20261219`)
 
 - [x] Stage 10 (`f2b6069`): `claude-physics-development` `6b56deb` merged (survival tank axes and stick dead zone, all-or-nothing checkpoint respawn). Conflict in `windows-smoke.yml`: kept `mtb_all_tests` and the NTFS junction opt-in; the new tests are in the CMake smoke list.
@@ -32,7 +45,7 @@
 - [x] `67b32aa` (status line names the adapter and why RT is off) failed to compile on MSVC: `small` is a macro in `rpcndr.h` (full regression 50505880206). Fixed in `9d94061`: full regression [50506885634](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/50506885634) **397/397**, smoke [50506887370](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/50506887370) **303/303**; fast build 50505872222 on `67b32aa` (app unchanged since).
 - [x] Window self-test on the runner (CI, **not AMD hardware**): `Adapter: Microsoft Basic Render Driver | Quality: Low | Render 389x161 of 580x240 (67%) | RT: off (Low preset) | Upscaler: LSR CPU path (FSR SDK not bound)`, 917 governor updates, 0 refused. `dx12_adapter_facts_test` on WARP: DXR 1, UMA 1, SM 6.6 1, budget measured.
 - [ ] Treat vendor 0x1414 (Microsoft Basic Render Driver) as a software adapter: the runner's display adapter is not flagged `DXGI_ADAPTER_FLAG_SOFTWARE`, so the session counts it as hardware (RT stayed off only because of the Low preset).
-- [ ] FidelityFX SDK 2.x binding (opt-in). Verified from AMD's ffx-api manual (gpuopen.com/manuals/fsr_sdk/getting-started/ffx-api/): load `amd_fidelityfx_loader_dx12.dll` (SDK 2.0+; `amd_fidelityfx_dx12.dll` is the pre-2.0 name) with LoadLibrary/GetProcAddress; it finds `amd_fidelityfx_upscaler_dx12.dll` (FSR 4 + legacy FSR 3/2 providers); five entry points `ffxCreateContext/ffxDestroyContext/ffxConfigure/ffxQuery/ffxDispatch`; the provider in use is read with `ffxQueryDescGetVersions` / `FFX_API_QUERY_DESC_TYPE_GET_PROVIDER_VERSION` (driver-provided versions end in ` *`). The docs do not give the full `ffxDispatchDescUpscale` field list, so the binding will be written against the SDK headers fetched in CI, not from memory. FSR 4 needs a Radeon RX 9000-series (RDNA 4) GPU per AMD's FSR 4 page; on the Radeon 890M the provider must report what the runtime query returns (expected FSR 3.1.x) or the CPU path.
+- [ ] FidelityFX SDK 2.x binding (opt-in). Verified from AMD's ffx-api manual (gpuopen.com/manuals/fsr_sdk/getting-started/ffx-api/): load `amd_fidelityfx_loader_dx12.dll` (SDK 2.0+; `amd_fidelityfx_dx12.dll` is the pre-2.0 name) with LoadLibrary/GetProcAddress; it finds `amd_fidelityfx_upscaler_dx12.dll` (FSR 4 + legacy FSR 3/2 providers); five entry points `ffxCreateContext/ffxDestroyContext/ffxConfigure/ffxQuery/ffxDispatch`; the provider in use is read with `ffxQueryDescGetVersions` / `FFX_API_QUERY_DESC_TYPE_GET_PROVIDER_VERSION` (driver-provided versions end in ` *`). The docs do not give the full `ffxDispatchDescUpscale` field list, so the binding will be written against the SDK headers fetched in CI, not from memory. FSR 4 needs a Radeon RX 9000-series (RDNA 4) GPU per AMD's FSR 4 page; **(superseded 25 Dec 2026: SDK 2.4.0 also supports the 890M, see the top section)** on the Radeon 890M the provider must report what the runtime query returns (expected FSR 3.1.x) or the CPU path.
 
 ## Integration pass — 19 Dec 2026 (Claude, `claude-integration/graphics-reconcile-20261219`)
 
@@ -45,7 +58,7 @@
 - [x] Windows CI found one more defect in the new store: on a failed write the partial file stayed behind, because DeleteFileW ran while its handle (opened without FILE_SHARE_DELETE) was still open. Fixed in `296eb68` (guard closes the handle first). Smoke run 50480007669 on `e495e2d` caught it; full regression 50480013285 on `e495e2d` failed only on that test (388/389).
 - [x] Windows CI on `296eb68`: full regression [50481784336](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/50481784336) (`publish=false`) **389/389**, publish jobs skipped; smoke [50481013926](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/50481013926) **295/295**. On `e495e2d` (same source apart from the clone store fix): fast build 50480056528 and Qt editor 50480058366 succeeded.
 - [x] NTFS junction case ran on the Windows runner (smoke workflow sets `MTB_TEST_NTFS_JUNCTION=1`): writes through a junction are refused and nothing is created outside the working folder.
-- [ ] Graphics: wire LSR Pro / quality governor / RT policy into the app; opt-in FidelityFX SDK 2.x binding. AMD has not officially shipped FSR 4.1 for RDNA 3.5 (Radeon 890M); on the target machine the honest path is the SDK's analytical FSR 3.1.x, then CPU.
+- [ ] Graphics: wire LSR Pro / quality governor / RT policy into the app; opt-in FidelityFX SDK 2.x binding. AMD has not officially shipped FSR 4.1 for RDNA 3.5 (Radeon 890M); on the target machine the honest path is the SDK's analytical FSR 3.1.x, then CPU. **Superseded 25 Dec 2026: SDK 2.4.0 supports it; see the top section.**
 
 ## Integration of all open work (2026-12-18)
 
