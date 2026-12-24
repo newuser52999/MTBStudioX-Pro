@@ -12,7 +12,7 @@ struct TwoBoneIkInput {
 };
 struct TwoBoneIkSolution {
  procgen::Vec3 middle{};
- proc::Vec3 end{};
+ procgen::Vec3 end{};
  double solved_distance{0.0};
  bool target_clamped{false};
 };
