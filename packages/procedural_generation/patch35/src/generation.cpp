@@ -54,6 +54,16 @@ TerrainResult generate_terrain(const TerrainSettings& s) {
  if(!finite(s.persistence)||s.persistence<=0.0||s.persistence>1.0) {
   out.status={Error::InvalidPersistence,"persistence must be in (0,1]"}; return out;
  }
+ // Stay within an exactly representable lattice, including the +1 neighbor.
+ const double last_index=static_cast<double>(std::max(s.samples_x,s.samples_z)-1U);
+ const double max_frequency=std::ldexp(0x1p52/last_index,-static_cast<int>(s.octaves-1U));
+ const double dx=s.size_x/static_cast<double>(s.samples_x-1U);
+ const double dz=s.size_z/static_cast<double>(s.samples_z-1U);
+ const auto numeric_failure=[](const char* detail) {
+  return TerrainResult{{Error::InvalidNumber,detail},{}};
+ };
+ if(s.frequency>max_frequency||dx<=0.0||dz<=0.0)
+  return numeric_failure("terrain lattice or grid spacing is outside representable range");
  out.terrain.samples_x=s.samples_x; out.terrain.samples_z=s.samples_z;
  out.terrain.size_x=s.size_x; out.terrain.size_z=s.size_z;
  const auto n=static_cast<std::size_t>(count);
@@ -66,11 +76,12 @@ TerrainResult generate_terrain(const TerrainSettings& s) {
     total+=value_noise(static_cast<double>(x)*frequency,static_cast<double>(z)*frequency,octave_seed)*amplitude;
     norm+=amplitude; amplitude*=s.persistence; frequency*=2.0;
    }
-   out.terrain.heights[static_cast<std::size_t>(z)*s.samples_x+x]=s.base_height+(norm>0.0?total/norm:0.0);
+   if(!finite(total)||!finite(norm)) return numeric_failure("terrain octave accumulation overflow");
+   const double height=s.base_height+(norm>0.0?total/norm:0.0);
+   if(!finite(height)) return numeric_failure("terrain height overflow");
+   out.terrain.heights[static_cast<std::size_t>(z)*s.samples_x+x]=height;
   }
  }
- const double dx=s.size_x/static_cast<double>(s.samples_x-1U);
- const double dz=s.size_z/static_cast<double>(s.samples_z-1U);
  for(std::uint32_t z=0;z<s.samples_z;++z) {
   for(std::uint32_t x=0;x<s.samples_x;++x) {
    const auto at=[&](std::uint32_t xx,std::uint32_t zz) {
@@ -82,8 +93,19 @@ TerrainResult generate_terrain(const TerrainSettings& s) {
    const double span_z=static_cast<double>(zu-zd)*dz;
    const double dhdx=span_x>0.0?(at(xr,z)-at(xl,z))/span_x:0.0;
    const double dhdz=span_z>0.0?(at(x,zu)-at(x,zd))/span_z:0.0;
+   if(!finite(dhdx)||!finite(dhdz)) return numeric_failure("terrain slope overflow");
    const double len=std::sqrt(dhdx*dhdx+1.0+dhdz*dhdz);
-   out.terrain.normals[static_cast<std::size_t>(z)*s.samples_x+x]={-dhdx/len,1.0/len,-dhdz/len};
+   Vec3 normal{};
+   if(finite(len)) {
+    normal={-dhdx/len,1.0/len,-dhdz/len};
+   } else {
+    const double scale=std::max({1.0,std::abs(dhdx),std::abs(dhdz)});
+    const double nx=-dhdx/scale, ny=1.0/scale, nz=-dhdz/scale;
+    const double scaled_len=std::sqrt(nx*nx+ny*ny+nz*nz);
+    normal={nx/scaled_len,ny/scaled_len,nz/scaled_len};
+   }
+   if(normal.y<=0.0) return numeric_failure("terrain normal underflow");
+   out.terrain.normals[static_cast<std::size_t>(z)*s.samples_x+x]=normal;
   }
  }
  return out;
@@ -139,15 +161,22 @@ ScatterResult generate_scatter(const ScatterSettings& s) {
   const auto bits=mix64(state)>>11U;
   return static_cast<double>(bits)*(1.0/9007199254740992.0);
  };
- const double min_d2=s.min_spacing*s.min_spacing;
+ const auto coordinate=[](double lo,double hi,double t) {
+  const double width=hi-lo;
+  // Keep the established arithmetic on ordinary ranges; lerp handles wide bounds.
+  return std::clamp(finite(width)?lo+width*t:std::lerp(lo,hi,t),lo,hi);
+ };
  const std::uint32_t max_attempts=std::max(64U,s.requested_count*64U);
  for(std::uint32_t attempt=0;attempt<max_attempts&&out.placements.size()<s.requested_count;++attempt) {
-  const double x=s.min_x+(s.max_x-s.min_x)*random01();
-  const double z=s.min_z+(s.max_z-s.min_z)*random01();
+  const double x=coordinate(s.min_x,s.max_x,random01());
+  const double z=coordinate(s.min_z,s.max_z,random01());
   bool clear=true;
   for(const auto& p:out.placements) {
    const double dx=x-p.position.x, dz=z-p.position.z;
-   if(dx*dx+dz*dz<min_d2) { clear=false; break; }
+   // Axis rejection avoids hypot for clearly separated placements. Squaring
+   // distances directly would overflow or underflow for valid finite inputs.
+   if(std::abs(dx)<s.min_spacing&&std::abs(dz)<s.min_spacing&&
+      std::hypot(dx,dz)<s.min_spacing) { clear=false; break; }
   }
   if(clear) out.placements.push_back({{x,0.0,z},mix64(s.seed^static_cast<std::uint64_t>(attempt))});
  }
