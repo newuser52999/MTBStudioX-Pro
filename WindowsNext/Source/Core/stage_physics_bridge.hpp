@@ -38,8 +38,13 @@ class PhysicsBridge {
  for(const auto& r:platform_rises_)if(r.id==platform.visual.id)return r.top==platform.visual.bounds.y?r.rise:0;
  return 0;
  }
+ static bool active_collision(const InteractiveObject& o){
+ return o.enabled&&!o.carrier&&o.visual.collidable;
+ }
+ // Match scene2d's represented-area contract: positive stored dimensions
+ // alone do not guarantee a nonempty physical rectangle at large coordinates.
  static bool blocks(const InteractiveStage& stage,const InteractiveObject& o){
- if(!o.enabled||o.carrier||!o.visual.collidable||o.kind==ObjectKind::Pickup||o.kind==ObjectKind::Hazard||o.kind==ObjectKind::Platform)return false;
+ if(!active_collision(o)||o.kind==ObjectKind::Pickup||o.kind==ObjectKind::Hazard||o.kind==ObjectKind::Platform||!o.visual.bounds.has_area())return false;
  return o.kind!=ObjectKind::Door||!stage.door_passable(o.visual.id);
  }
  static constexpr double fixed_step_=1.0/60.0;
@@ -83,7 +88,7 @@ public:
  bool attach_character_to_platform(const InteractiveStage& stage,std::uint64_t character_id,std::uint64_t platform_id,const scene2d::Bounds& bounds){
  if(!callbacks_.set_position||std::find(character_body_ids_.begin(),character_body_ids_.end(),character_id)==character_body_ids_.end())return false;
  if(std::find_if(platform_passengers_.begin(),platform_passengers_.end(),[&](const auto& p){return p.character_id==character_id;})!=platform_passengers_.end())return false;
- const auto* platform=stage.find(platform_id);if(!platform||!platform->enabled||platform->kind!=ObjectKind::Platform||!bounds.valid()||bounds.width<=0||bounds.height<=0)return false;
+ const auto* platform=stage.find(platform_id);if(!platform||!active_collision(*platform)||platform->kind!=ObjectKind::Platform||!bounds.has_area()||!platform->visual.bounds.has_area())return false;
  const auto& b=platform->visual.bounds;
  bool horizontal=bounds.x< b.x+b.width&&b.x<bounds.x+bounds.width;
  bool standing=std::abs((bounds.y+bounds.height)-b.y)<=2.0;
@@ -109,7 +114,7 @@ private:
  bool carry_passengers(InteractiveStage& stage,double dt){
  struct Move{std::uint64_t character_id;double x,y,platform_x,platform_y;};std::vector<Move> moves;
  for(const auto& passenger:platform_passengers_){
- const auto* platform=stage.find(passenger.platform_id);if(!platform||!platform->enabled||platform->kind!=ObjectKind::Platform)return false;
+ const auto* platform=stage.find(passenger.platform_id);if(!platform||!active_collision(*platform)||platform->kind!=ObjectKind::Platform||!platform->visual.bounds.has_area())return false;
  PhysicsBodyState state;if(!read_character(passenger.character_id,state))return false;
  moves.push_back({passenger.character_id,state.x,state.y,platform->visual.bounds.x,platform->visual.bounds.y});
  }
@@ -124,6 +129,7 @@ private:
  ok=true;
  for(std::size_t i=0;i<moves.size()&&ok;++i){
  const auto& m=moves[i];const auto* platform=stage.find(platform_passengers_[i].platform_id);
+ if(!platform||!active_collision(*platform)||!platform->visual.bounds.has_area()){ok=false;break;}
  const double x=m.x+platform->visual.bounds.x-m.platform_x,y=m.y+platform->visual.bounds.y-m.platform_y;
  ok=std::isfinite(x)&&std::isfinite(y)&&callbacks_.set_position(m.character_id,x,y);
  if(ok)++moved;
@@ -151,10 +157,14 @@ public:
  // Query contacts after the selected physics provider has stepped. Character
  // bounds are supplied by the game character controller in stage coordinates.
  bool query_character_contacts(const InteractiveStage& stage,std::uint64_t character_id,const scene2d::Bounds& bounds,double dt,CharacterContact& result)const{
- if(std::find(character_body_ids_.begin(),character_body_ids_.end(),character_id)==character_body_ids_.end()||!bounds.valid()||bounds.width<=0||bounds.height<=0||!std::isfinite(dt)||dt<0||dt>.25)return false;
+ if(std::find(character_body_ids_.begin(),character_body_ids_.end(),character_id)==character_body_ids_.end()||!bounds.has_area()||!std::isfinite(dt)||dt<0||dt>.25)return false;
  CharacterContact next;next.object_id=character_id;
  for(const auto& o:stage.objects()){
- if(!o.enabled||o.carrier||!o.visual.collidable||!o.visual.bounds.intersects(bounds))continue;
+ if(!active_collision(o))continue;
+ // Invalid enabled colliders indicate malformed geometry; fail closed
+ // without publishing a partial contact report. Valid collapsed ones are empty.
+ if(!o.visual.bounds.valid())return false;
+ if(!o.visual.bounds.intersects(bounds))continue;
  if(o.kind==ObjectKind::Platform&&bounds.y+bounds.height<=o.visual.bounds.y+(std::max)(1.0,o.visual.bounds.height*.25))next.grounded=true;
  if(o.kind==ObjectKind::Door&&!stage.door_passable(o.visual.id))next.blocked_by_door=true;
  if(o.kind==ObjectKind::Hazard){double damage=stage.hazard_damage(o.visual.id,bounds,dt);if(damage>0){next.hazards.push_back(o.visual.id);next.hazard_damage+=damage;}}
@@ -166,9 +176,10 @@ public:
  // supplies previous and desired bounds; the selected provider remains the
  // authority for body simulation and velocity.
  bool resolve_character_motion(const InteractiveStage& stage,std::uint64_t character_id,const scene2d::Bounds& previous,const scene2d::Bounds& desired,double dt,CharacterResolution& result)const{
- if(std::find(character_body_ids_.begin(),character_body_ids_.end(),character_id)==character_body_ids_.end()||!previous.valid()||!desired.valid()||previous.width<=0||previous.height<=0||desired.width<=0||desired.height<=0||!std::isfinite(dt)||dt<0||dt>.25)return false;
+ if(std::find(character_body_ids_.begin(),character_body_ids_.end(),character_id)==character_body_ids_.end()||!previous.has_area()||!desired.has_area()||!std::isfinite(dt)||dt<0||dt>.25)return false;
  CharacterResolution next;next.bounds=desired;
  const double dx=desired.x-previous.x,dy=desired.y-previous.y;
+ if(!std::isfinite(dx)||!std::isfinite(dy))return false;
  // Resolve horizontal movement in the direction of travel first. This avoids
  // choosing the wrong side of a thin wall when the body has crossed it.
  // Edges are compared with a tolerance of a few rounding steps: a body put
@@ -176,12 +187,16 @@ public:
  // judged exactly it would then count as already inside and fall through the
  // floor on the next step, or catch on the seam between two touching tiles.
  for(const auto& o:stage.objects()){
-  if(!blocks(stage,o))continue;
+  // Check every active collider during the first pass, including one-way
+  // platforms and hazards. Invalid endpoints must not silently erase geometry.
+  if(!active_collision(o))continue;
+  if(!o.visual.bounds.valid())return false;
   const auto& b=o.visual.bounds;
   // Use the previous height: something the body only reaches by moving vertically
-  // is a floor or ceiling for the second pass, not a wall.
+  // is a floor or ceiling for the second pass, not a wall. Cull on the other
+  // axis before area/door checks; a distant door needs no lookup.
   const bool vertical_overlap=before(previous.y,b.y+b.height)&&before(b.y,previous.y+previous.height);
-  if(!vertical_overlap)continue;
+  if(!vertical_overlap||!blocks(stage,o))continue;
   if(dx>0&&!before(b.x,previous.x+previous.width)&&next.bounds.x+next.bounds.width>b.x){
    next.bounds.x=flush_before(b.x,next.bounds.width);next.hit_right=true;
   }else if(dx<0&&!before(previous.x,b.x+b.width)&&next.bounds.x<b.x+b.width){
@@ -193,13 +208,14 @@ public:
    else{next.bounds.x=b.x+b.width;next.hit_left=true;}
   }
  }
+ if(!next.bounds.has_area())return false;
  // Vertical sweep uses the horizontally corrected bounds, so corners slide
  // along walls and ceilings rather than tunnelling through them.
  for(const auto& o:stage.objects()){
-  if(!blocks(stage,o))continue;
+  if(!active_collision(o))continue;
   const auto& b=o.visual.bounds;
   const bool horizontal=before(next.bounds.x,b.x+b.width)&&before(b.x,next.bounds.x+next.bounds.width);
-  if(!horizontal)continue;
+  if(!horizontal||!blocks(stage,o))continue;
   if(dy>0&&!before(b.y,previous.y+previous.height)&&next.bounds.y+next.bounds.height>b.y){
    next.bounds.y=flush_before(b.y,next.bounds.height);next.grounded=true;
   }else if(dy<0&&!before(previous.y,b.y+b.height)&&next.bounds.y<b.y+b.height){
@@ -211,9 +227,10 @@ public:
    else{next.bounds.y=b.y+b.height;next.hit_ceiling=true;}
   }
  }
+ if(!next.bounds.has_area())return false;
  // One-way platforms last, so a lift cannot undo a ceiling found above.
  for(const auto& o:stage.objects()){
-  if(!o.enabled||o.carrier||!o.visual.collidable||o.kind!=ObjectKind::Platform)continue;
+  if(!active_collision(o)||o.kind!=ObjectKind::Platform)continue;
   const auto& b=o.visual.bounds;
   const bool horizontal=next.bounds.x<b.x+b.width&&b.x<next.bounds.x+next.bounds.width;
   // Only a body moving down (or level) can land, judged against the platform:
@@ -222,8 +239,9 @@ public:
   // from well below the surface.
   const double rise=platform_rise(o),tolerance=(std::min)(1.0,previous.height*.05);
   const bool crossed=dy+rise>=0&&previous.y+previous.height<=b.y+rise+tolerance&&next.bounds.y+next.bounds.height>=b.y;
-  if(!horizontal||!crossed||next.bounds.y+next.bounds.height<=b.y)continue;
+  if(!horizontal||!crossed||next.bounds.y+next.bounds.height<=b.y||!b.has_area())continue;
   auto landed=next.bounds;landed.y=b.y-landed.height;
+  if(!landed.has_area())return false;
   // Something solid overhead holds the body, and the platform goes on without
   // it. A fit that is only tight by rounding still counts as room. Checked
   // whenever landing lifts the body, not only on a rising lift: the landing
@@ -232,11 +250,12 @@ public:
   bool held=false;
   if(landed.y<next.bounds.y)for(const auto& s:stage.objects()){
    const auto& box=s.visual.bounds;const double underside=box.y+box.height;
-   if(!blocks(stage,s)||landed.x>=box.x+box.width||box.x>=landed.x+landed.width||previous.y<underside||landed.y>=underside)continue;
+   if(!active_collision(s)||landed.x>=box.x+box.width||box.x>=landed.x+landed.width||previous.y<underside||landed.y>=underside||!blocks(stage,s))continue;
    if(landed.y<underside-1e-6){held=true;break;}
    landed.y=underside;
   }
   if(held)continue;
+  if(!landed.has_area())return false;
   next.bounds=landed;next.grounded=true;next.support_platform=o.visual.id;
  }
  for(const auto& o:stage.objects())if(o.enabled&&!o.carrier&&o.kind==ObjectKind::Hazard&&o.visual.collidable&&o.visual.bounds.intersects(next.bounds)){
