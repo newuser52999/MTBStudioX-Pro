@@ -2,10 +2,20 @@
 
 #if defined(_WIN32)
 #include <iostream>
+#include <locale>
 #include <string>
 #include <vector>
 
 using namespace mtb::ai::v2::learning;
+
+namespace {
+class CommaNumericPunctuation final : public std::numpunct<char> {
+protected:
+    char do_decimal_point() const override { return ','; }
+    char do_thousands_sep() const override { return '_'; }
+    std::string do_grouping() const override { return "\3"; }
+};
+} // namespace
 
 int main() {
     ExperimentFinding finding;
@@ -21,16 +31,17 @@ int main() {
     finding.source_license_spdx = "MIT";
     finding.repository_commit = "abc123";
     finding.outcome = ExperimentOutcome::Passed;
-    finding.tests_passed = 12;
+    finding.tests_passed = 1234;
     finding.tests_failed = 0;
     finding.benchmark_samples = 20;
-    finding.baseline_median_ns = 1500.0;
+    finding.baseline_median_ns = 1500.25;
     finding.candidate_median_ns = 1200.0;
     finding.correctness_parity_verified = true;
     finding.stdout_sha256 =
         "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
     finding.failure_reason = "line one\nline two with \"quotes\"";
     finding.evidence_based_lesson = "Candidate was faster in this measured workload.";
+    finding.limitations = "control byte: \x1f";
 
     std::string reason;
     if (!validate_finding(finding, reason)) return 1;
@@ -39,6 +50,14 @@ int main() {
         json.find("\\\"quotes\\\"") == std::string::npos) return 2;
     if (json.find("\"studio\":\"game\"") == std::string::npos ||
         json.find("\"outcome\":\"passed\"") == std::string::npos) return 3;
+
+    const std::locale comma_locale(std::locale::classic(), new CommaNumericPunctuation);
+    const auto previous_locale = std::locale::global(comma_locale);
+    const std::string localized_json = serialize_finding_jsonl(finding);
+    std::locale::global(previous_locale);
+    if (localized_json != json || json.find("1500.25") == std::string::npos ||
+        json.find("\"tests_passed\":1234") == std::string::npos ||
+        json.find("\\u001f") == std::string::npos) return 18;
 
     ExperimentFinding invalid = finding;
     invalid.correctness_parity_verified = false;
@@ -49,6 +68,12 @@ int main() {
     invalid = finding;
     invalid.candidate_median_ns = -1.0;
     if (validate_finding(invalid, reason)) return 6;
+    invalid = finding;
+    invalid.studio = static_cast<Studio>(255);
+    if (validate_finding(invalid, reason) || reason != "unknown studio") return 19;
+    invalid = finding;
+    invalid.outcome = static_cast<ExperimentOutcome>(255);
+    if (validate_finding(invalid, reason) || reason != "unknown outcome") return 20;
 
     wchar_t temp_dir[MAX_PATH]{};
     wchar_t temp_file[MAX_PATH]{};
@@ -61,7 +86,25 @@ int main() {
 
     ExperimentFinding second = finding;
     second.record_id = "record-002";
-    if (!ledger.append(second).success) { DeleteFileW(temp_file); return 14; }
+    const auto append_locale = std::locale::global(comma_locale);
+    const auto second_append = ledger.append(second);
+    std::locale::global(append_locale);
+    if (!second_append.success) { DeleteFileW(temp_file); return 14; }
+
+    invalid = finding;
+    invalid.record_id = "invalid-studio";
+    invalid.studio = static_cast<Studio>(255);
+    const auto bad_studio = ledger.append(invalid);
+    if (bad_studio.success || bad_studio.win32_error != ERROR_INVALID_DATA) {
+        DeleteFileW(temp_file); return 21;
+    }
+    invalid = finding;
+    invalid.record_id = "invalid-outcome";
+    invalid.outcome = static_cast<ExperimentOutcome>(255);
+    const auto bad_outcome = ledger.append(invalid);
+    if (bad_outcome.success || bad_outcome.win32_error != ERROR_INVALID_DATA) {
+        DeleteFileW(temp_file); return 22;
+    }
 
     // Simulate a process interrupted before writing the final newline.
     const std::string torn = "{\"record_id\":";
