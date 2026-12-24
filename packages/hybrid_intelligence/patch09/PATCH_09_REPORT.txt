@@ -2,14 +2,22 @@ MTBSTUDIOX PRO — HYBRID INTELLIGENCE P2 PATCH 09
 Storage-Aware Algorithm Retirement
 
 IMPLEMENTED
-- Retirement eligibility policy blocks pinned, unique-capability, dependency-required and useful fallback implementations.
-- A replacement must be available, pass its regression suite and be strictly better for the declared workload.
+- Retirement eligibility blocks pinned, unique-capability, dependency-required and useful fallback implementations.
+- A replacement must have an explicit algorithm ID/version, be available, pass its regression suite and be strictly better for the declared workload.
 - Verified evidence digest, workload conditions, explicit replacement reason and non-empty lesson are mandatory.
 - Storage-pressure and minimum-reclaim thresholds prevent pointless removal.
-- Retirement executor persists a compact learning record, verifies it, and only then asks the storage adapter to remove the artifact.
+- Executor persists a compact learning record containing old and replacement identities, conditions, evidence digest, reason, lesson and restore URI.
+- The record is read back and verified before the storage adapter may remove the old artifact.
 - Failure to persist or verify the lesson prevents deletion. Removal failure leaves the lesson and restore URI intact.
-- Store interface requires idempotent removal and durable record semantics from concrete platform implementations.
-- Standalone C++20 tests cover 10 decision/order/failure cases.
+- Store interface requires durable record semantics and idempotent removal from concrete platform implementations.
+- Standalone C++20 test suite covers 10 decision/order/failure cases.
 
-SAFETY / LIMITATIONS
-This patch does not itself implement filesystem deletion, content-addressed archive, compression, model retraining or storage telemetry. Those belong in concrete store adapters and integration. The replacement ID is currently a placeholder field and must be supplied by the trusted evaluation layer before production wiring; do not use the placeholder as a real model identifier. The test fake checks call ordering only. Tests are authored but have not been executed in this environment. No Windows/MSVC, AMD hardware, UMA or production integration verification is claimed.
+VERIFICATION
+- Local GNU C++14.2 compiler, C++20 mode, Release configuration.
+- Strict warnings: -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow -Werror.
+- CMake configure and build succeeded.
+- CTest: 1/1 test passed; test executable reports 10 policy/order checks.
+- This is a host CPU test, not Windows/MSVC or AMD Radeon 890M hardware verification.
+
+LIMITATIONS
+The patch supplies the policy and safe execution contract, not a concrete filesystem/content-addressed store, archive/restore implementation, model retraining, or storage telemetry integration. Those remain required before production automatic deletion is enabled. The fake store validates call ordering, not crash consistency of a real disk implementation. No production integration or GPU performance claim is made.
