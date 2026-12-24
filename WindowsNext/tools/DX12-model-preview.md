@@ -19,13 +19,18 @@ The controls apply only to this preview.
 | Control | Shortcut | Effect |
 | --- | --- | --- |
 | Open HDR panorama | Menu | Load a local equirectangular Radiance RGBE panorama for diffuse lighting and reflections |
+| Rotate panorama | `R` | Turn the light and reflections from the panorama by 30 degrees |
 | Use studio lighting | Menu | Return to the built-in studio |
 | Darker, brighter, reset | `[`, `]`, `0` | Change exposure in half stops from −5 to +5 EV |
+| Choose skin material | Menu | Apply skin to the whole model or one glTF material, identified by its name and number |
 | Skin shading | `K` | Compare a warm dielectric finish with a wider red diffuse lobe and soft backlighting |
-| Ambient occlusion | `O` | Toggle contact shading from a twelve-sample camera depth pass |
+| Ambient occlusion | `O` | Toggle baked material occlusion and a twelve-sample camera depth pass |
 | Anti-aliasing | `A` | Toggle up to four samples per display pixel within the target size limit |
 
-The skin preset approximates light scattering across the entire model.
+The editor uses native resolution during orbit and pan. It restores supersampling
+on release and reuses the last rendered frame when the preview is unchanged.
+
+The skin preset approximates light scattering on the selected surfaces.
 It preserves albedo detail and does not identify skin regions automatically.
 Screen-space occlusion uses only geometry visible to the camera.
 The renderer uses smooth float glTF normals transformed by the inverse transpose
@@ -34,6 +39,7 @@ of each node, with geometric normals for missing or unusable data.
 Use a standard `-Y +X` Radiance `.hdr` or `.rgbe` image up to 8192 × 4096
 and 128 MiB. Flat RGBE and scanline RLE are supported. The reader keeps a
 256 × 128 linear panorama and seven filtered levels for rough surfaces.
+Nine spherical harmonic terms represent diffuse lighting from the panorama.
 The key light and its shadows remain separately adjustable. The display
 is tone-mapped to SDR. Invalid selections preserve the previous lighting.
 
@@ -46,8 +52,10 @@ It uses the viewing angle, metallic factor and roughness to vary reflection
 strength and blur. It does not trace other objects in the scene.
 
 The viewer reads opaque glTF base color, metallic and roughness factors.
-DX12 also reads embedded PNG and JPEG base color and tangent-space normal
-maps on TEXCOORD_0. The sampler uses repeat wrapping and bilinear filtering.
+DX12 reads embedded PNG and JPEG base color, normal, occlusion and
+metallic-roughness maps on TEXCOORD_0. Occlusion uses red, roughness uses
+green and metallic uses blue. Shared images are decoded once. The strength
+setting controls how much baked occlusion affects indirect lighting. The sampler uses repeat wrapping and bilinear filtering.
 Color is decoded from sRGB before filtering. Normal data stays linear.
 Tangents are derived from the triangle and its UVs. Missing maps and
 degenerate UVs fall back to material factors or geometric normals.

@@ -164,10 +164,19 @@ struct Reader {
     const auto factor=[](const QJsonValue& v){return float(std::clamp(v.toDouble(1),0.,1.));};
     surface={factor(rgb.at(0)),factor(rgb.at(1)),factor(rgb.at(2)),
              factor(pbr.value("metallicFactor")),factor(pbr.value("roughnessFactor"))};
+    surface.material=unsigned(index)+1;
+    if(!out.materialNames.contains(surface.material)){
+     const auto label=materials.at(index).toObject().value("name").toString().left(96).simplified();
+     out.materialNames.insert(surface.material,label);
+    }
     if(valid){
      const auto normal=materials.at(index).toObject().value("normalTexture").toObject();
      surface.colorMap=texture(pbr.value("baseColorTexture").toObject());
      surface.normalMap=texture(normal);
+     const auto occlusion=materials.at(index).toObject().value("occlusionTexture").toObject();
+     surface.mrMap=texture(pbr.value("metallicRoughnessTexture").toObject());
+     surface.aoMap=texture(occlusion);
+     surface.aoStrength=factor(occlusion.value("strength"));
      surface.normalScale=float(std::clamp(normal.value("scale").toDouble(1),-32.,32.));
     }
    }
@@ -307,7 +316,13 @@ QByteArray make_box_glb(float sx,float sy,float sz,const model::Surface* surface
    color.setPixel(col,row,r<126?qRgb(246,192,98):qRgb(36,116,154));
    normal.setPixel(col,row,r<144?qRgb(128+8*x,128+8*y,224):qRgb(128,128,255));
   }
-  for(const auto* img:{&color,&normal}){
+  QImage orm(128,128,QImage::Format_RGB32);
+  for(int row=0;row<128;++row)for(int col=0;col<128;++col){
+   const int x=col%32-16,y=row%32-16;
+   const int r=x*x+y*y;
+   orm.setPixel(col,row,qRgb(r>120&&r<175?74:255,r<126?94:255,r<126?255:0));
+  }
+  for(const auto* img:{&color,&normal,&orm}){
    QByteArray bytes;QBuffer stream(&bytes);stream.open(QIODevice::WriteOnly);
    if(!img->save(&stream,"PNG"))return {};
    append(bytes);
@@ -315,13 +330,16 @@ QByteArray make_box_glb(float sx,float sy,float sz,const model::Surface* surface
   gltf["buffers"]=QJsonArray{QJsonObject{{"byteLength",bin.size()}}};
   gltf["bufferViews"]=views;
   gltf["images"]=QJsonArray{QJsonObject{{"bufferView",3},{"mimeType","image/png"}},
-                            QJsonObject{{"bufferView",4},{"mimeType","image/png"}}};
-  gltf["textures"]=QJsonArray{QJsonObject{{"source",0}},QJsonObject{{"source",1}}};
+                            QJsonObject{{"bufferView",4},{"mimeType","image/png"}},
+                            QJsonObject{{"bufferView",5},{"mimeType","image/png"}}};
+  gltf["textures"]=QJsonArray{QJsonObject{{"source",0}},QJsonObject{{"source",1}},QJsonObject{{"source",2}}};
   primitive["attributes"]=QJsonObject{{"POSITION",0},{"TEXCOORD_0",2}};
   gltf["meshes"]=QJsonArray{QJsonObject{{"primitives",QJsonArray{primitive}}}};
   auto mat=gltf.value("materials").toArray().at(0).toObject();
   auto pbr=mat.value("pbrMetallicRoughness").toObject();
   pbr["baseColorTexture"]=QJsonObject{{"index",0}};
+  pbr["metallicRoughnessTexture"]=QJsonObject{{"index",2}};
+  mat["occlusionTexture"]=QJsonObject{{"index",2},{"strength",.75}};
   mat["pbrMetallicRoughness"]=pbr;
   mat["normalTexture"]=QJsonObject{{"index",1},{"scale",.85}};
   gltf["materials"]=QJsonArray{mat};

@@ -15,6 +15,9 @@ struct Camera {
  bool metal=false,shadow=true;
  bool ao=true,skin=false;
  float exposure=0; // stops
+ float environmentYaw=0;
+ unsigned skinMaterial=0; // zero applies the preview to the whole mesh
+ bool operator==(const Camera&)const=default;
 };
 
 // Offscreen target so that the same shaded mesh works in Qt docks, modal
@@ -42,12 +45,14 @@ cbuffer Camera : register(b0) {
  float4 lens;     // focal scale and pan in clip coordinates
  float4 frame;    // distance, ground height, light x, shadow pass
  float metalOverride,shadows,aoEnabled,skin;
- float panoramaEnabled,exposure;
+ float panoramaEnabled,exposure,envCos,envSin;
+ uint skinMaterial;
 };
-struct InputVertex {float3 pos:POSITION; float3 rgb:COLOR; float2 mr:TEXCOORD; uint2 maps:TEXCOORD1; float scale:TEXCOORD2; float2 uv:TEXCOORD3; float3 normal:NORMAL;};
+struct InputVertex {float3 pos:POSITION; float3 rgb:COLOR; float2 mr:TEXCOORD; uint2 maps:TEXCOORD1; float scale:TEXCOORD2; float2 uv:TEXCOORD3; float3 normal:NORMAL; uint2 packedMaps:TEXCOORD4; float strength:TEXCOORD5; uint material:TEXCOORD6;};
 struct P {float4 pos:SV_POSITION; float3 view:TEXCOORD0; float3 rgb:COLOR; float2 mr:TEXCOORD1;
  float2 uv:TEXCOORD2; nointerpolation uint2 maps:TEXCOORD3;
  float scale:TEXCOORD4; float3 lightPos:TEXCOORD5; float3 normal:TEXCOORD6;
+ nointerpolation uint2 packedMaps:TEXCOORD7; float strength:TEXCOORD8; nointerpolation uint material:TEXCOORD9;
 };
 ByteAddressBuffer texels:register(t0);
 Texture2D<float> depths:register(t1);
@@ -73,6 +78,17 @@ float3 hdr(float3 direction,float lod){
  return lerp(hdrLevel(uv,level),hdrLevel(uv,level+1),saturate(lod-level));
 }
 
+float3 orientEnvironment(float3 direction){
+ return float3(envCos*direction.x+envSin*direction.z,direction.y,envCos*direction.z-envSin*direction.x);
+}
+float3 diffuseLight(float3 n){
+ // The packed coefficients follow the last RGB mip.
+ float basis[9]={1,n.x,n.y,n.z,n.x*n.y,n.y*n.z,n.x*n.z,n.x*n.x-n.y*n.y,3*n.z*n.z-1};
+ float3 irradiance=0;
+ [unroll] for(int i=0;i<9;++i)
+  irradiance+=basis[i]*asfloat(panorama.Load3(131070*4+i*12));
+ return max(irradiance,0);
+}
 // Reconstruct neighbouring positions from the same perspective projection
 // as the color pass. Reject silhouettes and distant, unrelated surfaces.
 float accessibility(P p,float3 N){
@@ -139,6 +155,7 @@ P vs(InputVertex v){
  o.lightPos=lp;o.uv=v.uv;o.maps=v.maps;o.scale=v.scale;
  o.normal=pitch(float3(rotation.x*v.normal.x+rotation.y*v.normal.z,v.normal.y,
                         rotation.x*v.normal.z-rotation.y*v.normal.x));
+ o.packedMaps=v.packedMaps;o.strength=v.strength;o.material=v.material;
  o.rgb=v.rgb;o.mr=v.mr;
  return o;
 }
@@ -169,11 +186,20 @@ float4 ps(P p):SV_TARGET {
  float3 L=normalize(pitch(float3(frame.z,1,.48)));
  float3 H=normalize(L+V);
  float nl=saturate(dot(N,L)),nv=saturate(dot(N,V));
- float rough=metalOverride>0?.23:clamp(p.mr.y,.08,1);
- float metal=metalOverride>0?1:saturate(p.mr.x);
+ // glTF metallic-roughness and occlusion are linear data, even when
+ // packed into the same source image as another material channel.
+ float3 orm=float3(1,1,1);
+ if(p.packedMaps.x!=0)orm=sampleMap(p.packedMaps.x,p.uv,false);
+ if(p.packedMaps.y!=0&&aoEnabled>0){
+  float baked=p.packedMaps.x==p.packedMaps.y?orm.r:sampleMap(p.packedMaps.y,p.uv,false).r;
+  ao*=lerp(1,baked,p.strength);
+ }
+ float rough=metalOverride>0?.23:clamp(p.mr.y*orm.g,.08,1);
+ float metal=metalOverride>0?1:saturate(p.mr.x*orm.b);
  float3 base=metalOverride>0?float3(.63,.72,.84):p.rgb;
  if(metalOverride==0&&p.maps.x!=0)base*=sampleMap(p.maps.x,p.uv,true);
- if(skin>0){
+ bool skinHere=skin>0&&(skinMaterial==0||p.material==skinMaterial);
+ if(skinHere){
   metal=0;rough=.48;
   // Keep authored albedo detail under the skin preview tint.
   base=lerp(base,float3(.69,.30,.18)*(.4+dot(base,float3(.21,.72,.07))),.68);
@@ -187,7 +213,7 @@ float4 ps(P p):SV_TARGET {
  float3 key=((1-F)*(1-metal)*base*.64+F*spec)*nl*float3(1.45,1.32,1.18);
  float visible=visibility(p.lightPos,nl);
  key*=visible;
- if(skin>0){
+ if(skinHere){
   // Approximate shallow scattering with wider red than blue diffuse lobes
   // and a warm grazing response. No thickness data is required.
   float3 wrap=float3(.48,.24,.15);
@@ -208,8 +234,8 @@ float4 ps(P p):SV_TARGET {
  float top=smoothstep(.74-.4*spread,.86,reflected.y);
  env+=(side*float3(3.2,3.6,4.2)+top*float3(4.4,4,3.4))*(1-spread);
  [branch] if(panoramaEnabled>0){
-  env=hdr(reflected,rough*6.5);
-  ambient=base*hdr(N,6.2)*.46*(1-.78*metal);
+  env=hdr(orientEnvironment(reflected),rough*6.5);
+  ambient=base*diffuseLight(orientEnvironment(N))*.46*(1-.78*metal);
  }
  float3 fresnel=f0+(max(1-rough,f0)-f0)*pow(1-nv,5);
  float3 studio=env*fresnel*(1-.48*spread);
@@ -224,7 +250,7 @@ float4 ps(P p):SV_TARGET {
   auto* d=device_.device();
   D3D12_ROOT_PARAMETER params[4]{};
   params[0].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-  params[0].Constants={0,0,18};
+  params[0].Constants={0,0,21};
   params[1].ParameterType=D3D12_ROOT_PARAMETER_TYPE_SRV;
   params[1].ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
   D3D12_DESCRIPTOR_RANGE range{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,2,1,0,0};
@@ -253,10 +279,13 @@ float4 ps(P p):SV_TARGET {
    {"TEXCOORD",0,DXGI_FORMAT_R32G32_FLOAT,0,24,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
    {"TEXCOORD",1,DXGI_FORMAT_R32G32_UINT,0,32,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
    {"TEXCOORD",2,DXGI_FORMAT_R32_FLOAT,0,40,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
-   {"TEXCOORD",3,DXGI_FORMAT_R32G32_FLOAT,0,44,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
-   {"NORMAL",0,DXGI_FORMAT_R32G32B32_FLOAT,0,52,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0}};
+   {"TEXCOORD",4,DXGI_FORMAT_R32G32_UINT,0,32,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
+   {"TEXCOORD",5,DXGI_FORMAT_R32_FLOAT,0,40,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
+   {"TEXCOORD",6,DXGI_FORMAT_R32_UINT,0,44,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
+   {"TEXCOORD",3,DXGI_FORMAT_R32G32_FLOAT,0,48,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
+   {"NORMAL",0,DXGI_FORMAT_R32G32B32_FLOAT,0,56,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0}};
   D3D12_GRAPHICS_PIPELINE_STATE_DESC p{};
-  p.pRootSignature=root_.Get();p.InputLayout={inputs,7};
+  p.pRootSignature=root_.Get();p.InputLayout={inputs,10};
   p.VS={vs->GetBufferPointer(),vs->GetBufferSize()};p.PS={ps->GetBufferPointer(),ps->GetBufferSize()};
   p.SampleMask=UINT_MAX;p.SampleDesc.Count=1;
   p.RasterizerState.FillMode=D3D12_FILL_MODE_SOLID;p.RasterizerState.CullMode=D3D12_CULL_MODE_NONE;
@@ -347,17 +376,21 @@ public:
   if(!map->valid())return false;
   Ptr<ID3D12Resource> next;
   const auto bytes=map->rgb.size()*sizeof(float);
-  if(!buffer(bytes,true,next))return false;
+  if(!buffer(bytes+sizeof(map->diffuse),true,next))return false;
   void* data=nullptr;D3D12_RANGE none{0,0};
   if(FAILED(next->Map(0,&none,&data)))return false;
-  std::memcpy(data,map->rgb.data(),bytes);next->Unmap(0,nullptr);
+  std::memcpy(data,map->rgb.data(),bytes);
+  std::memcpy(static_cast<unsigned char*>(data)+bytes,map->diffuse.data(),sizeof(map->diffuse));
+  next->Unmap(0,nullptr);
   panorama_=std::move(next);return true;
  }
  bool upload(const std::vector<Vertex>& mesh,const std::vector<Texture>& textures={}){
   if(failed_||!list_||mesh.empty()||mesh.size()%3||mesh.size()>360000)return false;
   if(textures.size()>64)return false;
   for(const auto& v:mesh)
-   if(!std::isfinite(v.nx)||!std::isfinite(v.ny)||!std::isfinite(v.nz)||v.surface.colorMap>textures.size()||v.surface.normalMap>textures.size()||
+   if(v.surface.mrMap>textures.size()||v.surface.aoMap>textures.size()||
+      !std::isfinite(v.surface.aoStrength)||v.surface.aoStrength<0||v.surface.aoStrength>1||
+      !std::isfinite(v.nx)||!std::isfinite(v.ny)||!std::isfinite(v.nz)||v.surface.colorMap>textures.size()||v.surface.normalMap>textures.size()||
       !std::isfinite(v.u)||!std::isfinite(v.v)||!std::isfinite(v.x)||!std::isfinite(v.y)||!std::isfinite(v.z))return false;
   // Offset table, then width, height and tightly packed RGBA8 for each image.
   std::vector<UINT> packed(textures.size()+1);
@@ -401,7 +434,10 @@ public:
   const float yaw=c.yaw*.01745329252f,pitch=c.pitch*.01745329252f,f=1.8f*std::min(w,h);
   float params[]={std::cos(yaw),std::sin(yaw),std::cos(pitch),std::sin(pitch),
    f/w,f/h,2*c.panX/w,-2*c.panY/h,c.distance,c.floor,c.keyX,0,c.metal?1.f:0.f,c.shadow?1.f:0.f,
-   c.ao?1.f:0.f,c.skin?1.f:0.f,panorama_?1.f:0.f,std::clamp(c.exposure,-5.f,5.f)};
+   c.ao?1.f:0.f,c.skin?1.f:0.f,panorama_?1.f:0.f,std::clamp(c.exposure,-5.f,5.f),
+   std::cos(c.environmentYaw*.01745329252f),std::sin(c.environmentYaw*.01745329252f)};
+  static_assert(sizeof(params)==20*sizeof(float));
+  list_->SetGraphicsRoot32BitConstant(0,c.skinMaterial,20);
   auto depthPass=[&](ID3D12Resource* target,D3D12_CPU_DESCRIPTOR_HANDLE dsv,UINT width,UINT height,float pass){
    D3D12_RESOURCE_BARRIER transition{};transition.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
    transition.Transition={target,0,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_DEPTH_WRITE};
@@ -413,7 +449,7 @@ public:
    list_->RSSetViewports(1,&sv);list_->RSSetScissorRects(1,&sr);
    list_->SetPipelineState(shadowPipeline_.Get());
    params[11]=pass;
-   list_->SetGraphicsRoot32BitConstants(0,18,params,0);
+   list_->SetGraphicsRoot32BitConstants(0,20,params,0);
    list_->DrawInstanced(count_,1,0,0);
    list_->OMSetRenderTargets(0,nullptr,FALSE,nullptr);
    std::swap(transition.Transition.StateBefore,transition.Transition.StateAfter);
@@ -430,7 +466,7 @@ public:
   list_->SetGraphicsRootDescriptorTable(2,shadowView_->GetGPUDescriptorHandleForHeapStart());
   list_->SetGraphicsRootShaderResourceView(1,maps_->GetGPUVirtualAddress());
   list_->SetGraphicsRootShaderResourceView(3,panorama_?panorama_->GetGPUVirtualAddress():maps_->GetGPUVirtualAddress());
-  list_->SetGraphicsRoot32BitConstants(0,18,params,0);
+  list_->SetGraphicsRoot32BitConstants(0,20,params,0);
   list_->DrawInstanced(count_,1,0,0);
   if(c.shadow){
    list_->SetGraphicsRoot32BitConstant(0,0x3f800000,11);

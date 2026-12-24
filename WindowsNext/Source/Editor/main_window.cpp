@@ -1136,10 +1136,12 @@ int MainWindow::run_self_test(const QString& folder){
   const auto mapped=make_box_glb(1,1,1,&enamel,true);
   GlbMesh textured;
   const bool maps=read_glb_mesh(mapped,textured)&&textured.uv.size()==8&&textured.uv[5].x()==2
-    &&textured.textures.size()==2&&textured.textures[0].rgba.size()==128*128*4
+    &&textured.textures.size()==3&&textured.textures[0].rgba.size()==128*128*4
     &&textured.materials.size()==1&&textured.materials[0].surface.colorMap==1
+    &&textured.materials[0].surface.mrMap==3&&textured.materials[0].surface.aoMap==3
+    &&textured.materials[0].surface.aoStrength==.75f
     &&textured.materials[0].surface.normalMap==2&&textured.materials[0].surface.normalScale==.85f;
-  step("embedded GLB color, normal and UV mapping",maps);
+  step("embedded GLB color, normal, UV and shared ORM mapping",maps);
   auto broken=mapped;
   broken.replace(R"("bufferView":3)",R"("bufferView":9)");
   GlbMesh partial;
@@ -1150,6 +1152,11 @@ int MainWindow::run_self_test(const QString& folder){
    preview.set_mesh(&textured,tr("Mapped enamel"));
    const auto shaded=preview.grab().toImage();
    shaded.save(root.absoluteFilePath("screens/Model mapped.png"));
+   textured.materials[0].surface.aoMap=0;
+   textured.materials[0].surface.mrMap=0;
+   preview.set_mesh(&textured,tr("Mapped enamel"));
+   const auto noORM=preview.grab().toImage();
+   step("packed material channels affect the DX12 preview",shaded.copy(middle)!=noORM.copy(middle));
    textured.materials[0].surface.normalMap=0;
    preview.set_mesh(&textured,tr("Mapped enamel"));
    const auto flat=preview.grab().toImage();
@@ -1157,13 +1164,15 @@ int MainWindow::run_self_test(const QString& folder){
    preview.set_mesh(&textured,tr("Mapped enamel"));
    const auto plain=preview.grab().toImage();
    step("DX12 UV and normal maps change shaded pixels",preview.backend().startsWith("DX12")
-       &&shaded.copy(middle)!=flat.copy(middle)&&plain.copy(middle)!=flat.copy(middle));
+       &&noORM.copy(middle)!=flat.copy(middle)&&plain.copy(middle)!=flat.copy(middle));
   }
 #endif
  }
  {
   GlbMesh study;
   const bool loaded=read_glb_mesh(fixture::material_study(),study);
+  step("GLB material names track primitive IDs",loaded&&study.materialNames.value(2)=="Glaze"
+       &&study.materials.size()==4&&study.materials[1].surface.material==2);
   const auto sample=std::size_t(33*64+8*64);
   step("smooth normals follow non-uniform node scale",loaded&&study.normals.size()==4*33*64
        &&std::abs(study.normals[sample].x()/study.normals[sample].y()-1.16f)<.001f);
@@ -1179,6 +1188,8 @@ int MainWindow::run_self_test(const QString& folder){
     return image.copy(0,int(50*dpr),image.width(),image.height()-int(100*dpr));
    };
    const auto studio=capture("Studio");
+   const auto frames=view.rendered_frames();
+   step("unchanged model uses cached DX12 frame",frames>0&&capture("")==studio&&view.rendered_frames()==frames);
    auto press=[&](int key){
     QKeyEvent event(QEvent::KeyPress,key,Qt::NoModifier);
     QApplication::sendEvent(&view,&event);
@@ -1190,15 +1201,22 @@ int MainWindow::run_self_test(const QString& folder){
     step(QString("DX12 preview control %1").arg(QKeySequence(key).toString()),
          changed!=studio&&capture("")==studio);
    }
+   const bool targeted=view.set_skin_target(2)&&!view.set_skin_target(999);
+   const auto selectedSkin=capture("Skin material");
+   press(Qt::Key_K);
+   step("skin preview can target one material",targeted&&selectedSkin!=studio&&capture("")==studio);
    QFile hdr(root.absoluteFilePath("Loft.hdr"));
    const auto bytes=fixture::loft();
    const bool written=hdr.open(QIODevice::WriteOnly)&&hdr.write(bytes)==bytes.size();
    hdr.close();
    const bool light=written&&view.load_environment(hdr.fileName());
    const auto loft=capture("Loft");
+   press(Qt::Key_R);
+   const auto rotated=capture("");
+   step("HDR panorama rotation",rotated!=loft);
    step("HDR panorama changes lighting and survives a failed load",
         light&&loft!=studio&&!view.load_environment(root.absoluteFilePath("missing.hdr"))
-        &&capture("")==loft&&view.load_environment({})&&capture("")==studio);
+        &&capture("")==rotated&&view.load_environment({})&&capture("")==studio);
   }
 #endif
  }

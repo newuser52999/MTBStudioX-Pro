@@ -78,6 +78,10 @@ int main(){
  const auto plain=pixels[center];
  c.skin=true;
  if(!draw()||pixels[center]<=pixels[center+2])return 23;
+ c.skinMaterial=7;
+ if(!draw()||pixels[center]!=plain)return 33;
+ for(auto& v:mesh)v.surface.material=7;
+ if(!renderer.upload(mesh)||!draw()||pixels[center]<=pixels[center+2])return 34;
  c.skin=false;c.exposure=1;
  if(!draw()||pixels[center]<=plain)return 24;
  c.exposure=0;
@@ -88,6 +92,27 @@ int main(){
  if(!renderer.environment(nullptr)||!draw()||pixels[center]!=plain)return 27;
  for(auto& v:mesh){v.nx=-.5f;v.ny=.65f;v.nz=.5f;}
  if(!renderer.upload(mesh)||!draw()||pixels[center]==plain)return 28;
+ // Same image used by both samplers. Red controls indirect lighting,
+ // green multiplies roughness and blue multiplies metallic.
+ c=Camera{};c.yaw=c.pitch=0;c.shadow=false;
+ mesh.resize(3);
+ for(auto& v:mesh){
+  v.nx=v.ny=v.nz=0;
+  v.surface={.5f,.5f,.5f,1,1};
+  v.surface.aoMap=v.surface.mrMap=1;
+ }
+ Texture orm{1,1,{0,255,0,255}};
+ if(renderer.upload(mesh)||!renderer.upload(mesh,{orm})||!draw())return 29;
+ const auto baked=pixels[center];
+ for(auto& v:mesh)v.surface.aoStrength=0;
+ if(!renderer.upload(mesh,{orm})||!draw()||pixels[center]<=baked)return 30;
+ const auto dielectric=pixels[center];
+ orm.rgba[2]=255;
+ if(!renderer.upload(mesh,{orm})||!draw()||pixels[center]==dielectric)return 31;
+ const auto dull=pixels[center];
+ orm.rgba[1]=32;
+ if(!renderer.upload(mesh,{orm})||!draw()||pixels[center]==dull)return 32;
+ std::cout<<"DX12 model passed packed occlusion, roughness and metallic channels\n";
  std::cout<<"DX12 model passed HDR, smooth normals, exposure, skin and "<<darkened<<" AO pixels\n";
  std::cout<<"DX12 model passed UV color, tangent normal, roughness and self-shadow "
           <<occluded<<" vs "<<lit<<" (lit red channel)\n";

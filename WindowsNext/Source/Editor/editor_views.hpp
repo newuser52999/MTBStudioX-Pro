@@ -9,6 +9,7 @@
 #include "../Core/stage_objects.hpp"
 #include "../Core/stage_config.hpp"
 #include <QImage>
+#include <QMap>
 #include <QVector3D>
 #include <QWidget>
 #include <memory>
@@ -37,7 +38,9 @@ public:
  explicit ModelView(QWidget* parent=nullptr);
  ~ModelView()override;
  QString backend()const{return backend_;}
+ unsigned rendered_frames()const{return frames_;}
  bool load_environment(const QString& path);
+ bool set_skin_target(unsigned material);
  void set_mesh(const GlbMesh* mesh,const QString& caption);
  void clear(const QString& message);
  int drawn_triangles()const{return drawn_;}
@@ -47,6 +50,7 @@ protected:
  void mousePressEvent(QMouseEvent*)override;
  void mouseMoveEvent(QMouseEvent*)override;
  void mouseDoubleClickEvent(QMouseEvent*)override;
+ void mouseReleaseEvent(QMouseEvent*)override;
  void wheelEvent(QWheelEvent*)override;
  void keyPressEvent(QKeyEvent*)override;
 private:
@@ -54,9 +58,12 @@ private:
  std::unique_ptr<NativeModel> native_model_;
  QString backend_;
  bool shadow_=true,light_right_=false;
- bool ao_=true,skin_=false,antialias_=true;
- float exposure_=0;
+ bool ao_=true,skin_=false,antialias_=true,interacting_=false;
+ unsigned frames_=0;
+ float exposure_=0,environmentYaw_=0;
  QString environmentName_;
+ QMap<unsigned,QString> materialNames_;
+ unsigned skinMaterial_=0;
  bool adjust(int key);
  void lighting_menu(const QPoint& global);
  float floor_=0;

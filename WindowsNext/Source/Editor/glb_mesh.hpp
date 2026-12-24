@@ -7,6 +7,7 @@
 #include "../Core/model_surface.hpp"
 #include <QByteArray>
 #include <QString>
+#include <QMap>
 #include <QVector3D>
 #include <QVector2D>
 #include <vector>
@@ -21,6 +22,7 @@ struct GlbMesh {
  std::vector<unsigned> indices;               // triangle list into positions
  struct MaterialRange {std::size_t end_index;model::Surface surface;};
  std::vector<MaterialRange> materials;
+ QMap<unsigned,QString> materialNames;
  QVector3D min,max;
  int meshes=0,primitives=0,skipped_primitives=0;
  bool empty()const{return indices.empty();}

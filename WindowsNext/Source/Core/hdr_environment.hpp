@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <sstream>
@@ -13,6 +14,32 @@ struct Environment {
  static constexpr int width=256,height=128,levels=8;
  static constexpr int floats=131070;
  std::vector<float> rgb;
+ // Nine real spherical harmonic terms for the cosine-weighted hemisphere
+ // integral divided by pi. Coefficients are packed as RGB triples.
+ std::array<float,27> diffuse{};
+ static std::array<float,27> integrate(const std::vector<float>& image){
+  constexpr double pi=3.141592653589793;
+  std::array<double,27> sums{};
+  double total=0;
+  for(int y=0;y<height;++y){
+   const double theta=pi*(y+.5)/height;
+   const double weight=std::sin(theta),ny=std::cos(theta);
+   for(int x=0;x<width;++x){
+    const double angle=2*pi*((x+.5)/width-.5);
+    const double nx=weight*std::sin(angle),nz=weight*std::cos(angle);
+    // Orthogonal polynomial normalization times Lambert band weights 1, 2/3, 1/4.
+    const double basis[]={1,2*nx,2*ny,2*nz,3.75*nx*ny,3.75*ny*nz,3.75*nx*nz,
+                          .9375*(nx*nx-ny*ny),.3125*(3*nz*nz-1)};
+    const int pixel=3*(y*width+x);
+    for(int i=0;i<9;++i)for(int k=0;k<3;++k)
+     sums[3*i+k]+=basis[i]*weight*image[pixel+k];
+    total+=weight;
+   }
+  }
+  std::array<float,27> result{};
+  for(size_t i=0;i<result.size();++i)result[i]=float(sums[i]/total);
+  return result;
+ }
  bool valid()const{return rgb.size()==floats;}
 
  // Radiance RGBE, modern channel RLE or flat pixels, standard orientation.
@@ -92,6 +119,7 @@ struct Environment {
    offset+=3*cols*rows;
   }
   if(result.size()!=floats)return false;
+  diffuse=integrate(result);
   rgb=std::move(result);
   return true;
  }

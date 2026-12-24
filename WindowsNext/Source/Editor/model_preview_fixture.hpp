@@ -29,7 +29,8 @@ inline QByteArray material_study(){
   const int i=int(nodes.size());
   nodes.append(QJsonObject{{"mesh",i},{"translation",position},{"scale",scale}});
   QJsonObject pbr{{"baseColorFactor",color},{"metallicFactor",metal},{"roughnessFactor",rough}};
-  materials.append(QJsonObject{{"pbrMetallicRoughness",pbr}});
+  const char* labels[]={"Gold","Glaze","Clay","Base"};
+  materials.append(QJsonObject{{"name",QString::fromLatin1(labels[i])},{"pbrMetallicRoughness",pbr}});
   QJsonObject prim{{"attributes",QJsonObject{{"POSITION",0},{"NORMAL",0}}},{"indices",1},{"material",i}};
   meshes.append(QJsonObject{{"primitives",QJsonArray{prim}}});
  };
