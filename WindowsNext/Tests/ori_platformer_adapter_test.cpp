@@ -3,7 +3,7 @@
 int main() {
     using namespace mtb::platformer;
     using namespace mtb::platformer::ori;
-    Tuning ori; platformer::Tuning base; base.jump_speed=16.5; base.run_speed=11.5;
+    Tuning ori; mtb::platformer::Tuning base; base.jump_speed=16.5; base.run_speed=11.5;
     Motion p; p.grounded=true; p.has_double_jump=true;
     if(!step(p,ori,base,{0.0,true,false},false,1.0/120.0)) return 1;
     if(p.grounded||p.vy>=0||p.jump_buffer_left!=0) return 2;
@@ -25,6 +25,6 @@ int main() {
     if(!spike(combat,165.0,shards,hp,ori)||hp!=749.0) return 13;
     if(!regenerate(combat,ori)) return 14;
     Motion invalid;
-    if(step(invalid,ori,base,{2.0,false,false},false,1.0/120.0)) return 15;
+    if(step(invalid,ori,base,{0.0,false,false},false,-1.0)) return 15;
     return 0;
 }
