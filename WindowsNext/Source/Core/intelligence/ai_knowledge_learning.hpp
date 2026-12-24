@@ -347,34 +347,6 @@ public:
     return hits;
   }
 
-  std::vector<AlgorithmLearningRecord> recall_for_hardware(
-      std::string_view query, StudioDomain studio, std::size_t limit,
-      bool verified_only, RecallPurpose purpose,
-      const HardwareBenchmarkTarget& target) const {
-    if (limit == 0 || target.vendor.empty() || target.architecture.empty()) return {};
-    // Retrieve all lexical candidates before hardware filtering so a high-ranked
-    // incompatible device result cannot hide a lower-ranked compatible record.
-    auto candidates = recall(query, studio,
-        std::numeric_limits<std::size_t>::max(), verified_only, purpose);
-    candidates.erase(std::remove_if(candidates.begin(), candidates.end(),
-        [&](const AlgorithmLearningRecord& r) {
-          if (r.benchmark_evidence != BenchmarkEvidenceKind::Measured &&
-              r.benchmark_evidence != BenchmarkEvidenceKind::IndependentlyReproduced)
-            return true;
-          const auto same = [](std::string_view a, std::string_view b) {
-            return learning_detail::normalize(a) == learning_detail::normalize(b);
-          };
-          if (!same(r.hardware_vendor, target.vendor) ||
-              !same(r.hardware_architecture, target.architecture)) return true;
-          if (!target.driver_version.empty() &&
-              !same(r.hardware_driver_version, target.driver_version)) return true;
-          if (!target.runtime_version.empty() &&
-              !same(r.hardware_runtime_version, target.runtime_version)) return true;
-          return r.hardware_memory_bytes < target.minimum_memory_bytes;
-        }), candidates.end());
-    if (candidates.size() > limit) candidates.resize(limit);
-    return candidates;
-  }
 
   bool save_to_file(const std::filesystem::path& path) const {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -830,6 +802,35 @@ public:
     for (std::size_t i = 0; i < std::min(limit, ranked.size()); ++i)
       result.push_back(std::move(ranked[i].record));
     return result;
+  }
+
+  std::vector<AlgorithmLearningRecord> recall_for_hardware(
+      std::string_view query, StudioDomain studio, std::size_t limit,
+      bool verified_only, RecallPurpose purpose,
+      const HardwareBenchmarkTarget& target) const {
+    if (limit == 0 || target.vendor.empty() || target.architecture.empty()) return {};
+    // Retrieve all lexical candidates before hardware filtering so a high-ranked
+    // incompatible device result cannot hide a lower-ranked compatible record.
+    auto candidates = recall(query, studio,
+        std::numeric_limits<std::size_t>::max(), verified_only, purpose);
+    candidates.erase(std::remove_if(candidates.begin(), candidates.end(),
+        [&](const AlgorithmLearningRecord& r) {
+          if (r.benchmark_evidence != BenchmarkEvidenceKind::Measured &&
+              r.benchmark_evidence != BenchmarkEvidenceKind::IndependentlyReproduced)
+            return true;
+          const auto same = [](std::string_view a, std::string_view b) {
+            return learning_detail::normalize(a) == learning_detail::normalize(b);
+          };
+          if (!same(r.hardware_vendor, target.vendor) ||
+              !same(r.hardware_architecture, target.architecture)) return true;
+          if (!target.driver_version.empty() &&
+              !same(r.hardware_driver_version, target.driver_version)) return true;
+          if (!target.runtime_version.empty() &&
+              !same(r.hardware_runtime_version, target.runtime_version)) return true;
+          return r.hardware_memory_bytes < target.minimum_memory_bytes;
+        }), candidates.end());
+    if (candidates.size() > limit) candidates.resize(limit);
+    return candidates;
   }
 
   bool save_to_file(const std::filesystem::path& path) const {
