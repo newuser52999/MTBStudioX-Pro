@@ -13,8 +13,8 @@ static experiment::Record make_plan(){
 int main(){
  auto p=make_plan();runner::Request q{};q.workspace_root="/tmp/mtb-disposable";
  q.executable_relative_path="bin/test";q.workspace_is_disposable=true;
- if(runner::execute_approved_experiment(p,q).status!=runner::Status::SandboxRejected&&
-    runner::execute_approved_experiment(p,q).status!=runner::Status::SandboxRejected)return 1;
+ const auto launch=runner::execute_approved_experiment(p,q);
+ if(launch.status!=runner::Status::SandboxRejected)return 1;
  auto draft=p;draft.state=experiment::State::Draft;
  if(runner::execute_approved_experiment(draft,q).status!=runner::Status::ApprovalRequired)return 2;
  auto no_approval=p;no_approval.plan.user_approved=false;
