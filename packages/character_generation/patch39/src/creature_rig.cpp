@@ -50,13 +50,16 @@ bool validate_creature_rig(const procgen::CharacterRig& rig) noexcept {
 }
 CreatureRigResult generate_creature_rig(const CreatureRecipe& r) {
  CreatureRigResult out{};
+ const bool has_legs=r.kind==CreatureKind::Quadruped||
+  r.kind==CreatureKind::Bird||r.kind==CreatureKind::Insect;
  if(!finite(r.body_length)||!finite(r.body_height)||!finite(r.body_width)||
     !finite(r.leg_length)||!finite(r.neck_length)||!finite(r.tail_length)||
     !finite(r.appendage_span)||r.body_length<=0.05||r.body_height<=0.05||
-    r.body_width<=0.05||r.leg_length<0.0||r.neck_length<0.0||
-    r.tail_length<0.0||r.appendage_span<0.0||r.body_length>20.0||
-    r.body_height>20.0||r.body_width>20.0||r.leg_length>20.0||
-    r.neck_length>20.0||r.tail_length>20.0||r.appendage_span>40.0) {
+    r.body_width<=0.05||r.leg_length<0.0||(has_legs&&r.leg_length<=0.05)||
+    r.neck_length<0.0||r.tail_length<0.0||r.appendage_span<0.0||
+    r.body_length>20.0||r.body_height>20.0||r.body_width>20.0||
+    r.leg_length>20.0||r.neck_length>20.0||r.tail_length>20.0||
+    r.appendage_span>40.0) {
   out.status={CreatureError::InvalidDimensions,"creature dimensions must be finite and within supported bounds"}; return out;
  }
  if(r.body_segments<1U||r.body_segments>12U||r.tail_segments>12U||
