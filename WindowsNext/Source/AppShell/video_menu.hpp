@@ -103,7 +103,7 @@ public:
   CheckMenuRadioItem(encoders,41050,41053,41050,MF_BYCOMMAND);
   AppendMenuW(bar,MF_POPUP,reinterpret_cast<UINT_PTR>(video),L"&Video");
   DrawMenuBar(w);
-  sound.on_rendered=[this](const float* p,size_t n,const audio::AudioFormat& f){job.audio(p,n,f);};
+  sound.on_rendered=[this,&sound](const float* p,size_t n,const audio::AudioFormat& f){job.audio(p,n,f,sound.stream_generation());};
  }
  bool recording()const{return job.recording();}
  bool handle(HWND w,UINT m,WPARAM a,LPARAM b,Dx12Viewport& view,Dx12Device& device,bool ready){

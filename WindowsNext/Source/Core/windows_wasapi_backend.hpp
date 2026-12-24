@@ -25,6 +25,7 @@ class WindowsWasapiBackend final:public AudioBackend {
  AudioFormat format_{};
  UINT32 buffer_frames_=0;
  bool started_=false;
+ std::uint64_t generation_=0;
  static std::wstring widen(const std::string& value){
   if(value.empty())return {};
   int n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,value.data(),(int)value.size(),nullptr,0);
@@ -58,6 +59,7 @@ class WindowsWasapiBackend final:public AudioBackend {
   return SUCCEEDED(hr);
  }
 public:
+ std::uint64_t stream_generation()const{return generation_;}
  std::function<void(const float*,std::size_t,const AudioFormat&)> on_rendered;
  std::vector<AudioDevice> enumerate_outputs()override{
   std::vector<AudioDevice> result;
@@ -114,7 +116,7 @@ public:
  bool start()override{
   if(!client_||!render_)return false;
   if(FAILED(client_->Start()))return false;
-  started_=true;return true;
+  ++generation_;started_=true;return true;
  }
  void stop()noexcept override{
   if(client_&&started_)client_->Stop();

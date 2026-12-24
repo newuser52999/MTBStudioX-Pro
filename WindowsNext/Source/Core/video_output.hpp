@@ -22,6 +22,11 @@ inline bool valid_rate(unsigned fps){return fps==60||fps==120||fps==240;}
 inline std::uint64_t frame_ns(std::uint64_t index,unsigned fps){
  return index/fps*1000000000ull+(index%fps)*1000000000ull/fps;
 }
+// Assign a captured image to the closest presentation slot. Absolute
+// deadlines avoid accumulating integer rounding over long recordings.
+inline std::uint64_t nearest_frame(std::uint64_t ns,unsigned fps){
+ return ns/1000000000ull*fps+(ns%1000000000ull*fps+500000000ull)/1000000000ull;
+}
 inline std::wstring encoder_name(Codec codec,Encoder encoder){
  const wchar_t* software[]={L"libx264",L"libx265",L"libaom-av1"};
  const wchar_t* prefix[]={L"h264",L"hevc",L"av1"};

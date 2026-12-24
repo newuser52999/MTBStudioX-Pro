@@ -1,4 +1,6 @@
 #include "../Source/Core/video_output.hpp"
+#include "../Source/Core/recording_audio.hpp"
+#include <sstream>
 #include <cassert>
 #include <iostream>
 using namespace mtb::video;
@@ -7,7 +9,42 @@ static std::wstring value(const Args& args,const std::wstring& key){
  assert(i!=args.end()&&i+1!=args.end());
  return *(i+1);
 }
+static void recording_audio_test(){
+ RecordingAudio track;
+ std::ostringstream pcm;
+ std::vector<float> input(4*480*2);
+ for(size_t i=0;i<input.size();++i)input[i]=float(i)/input.size();
+ for(int block=0;block<4;++block)
+  assert(track.append(pcm,input.data()+block*960,480,48000,2,block*20,1));
+ assert(track.frames()==1920);
+ assert(pcm.str()==std::string(reinterpret_cast<const char*>(input.data()),input.size()*sizeof(float)));
+ assert(track.append(pcm,input.data(),480,48000,2,41500,1));
+ assert(track.frames()==2400);
+ // A 44 ms delay followed by a burst must not shift the rest of the audio.
+ for(int i=0;i<4;++i)
+  assert(track.append(pcm,input.data()+i*960,480,48000,2,94000+i*20,1));
+ assert(track.frames()==4320);
+ assert(pcm.str().substr(4800*sizeof(float))==
+        std::string(reinterpret_cast<const char*>(input.data()),input.size()*sizeof(float)));
+ // A real pause advances the file position and retains the complete next block.
+ std::string padded(6000*2*sizeof(float),char(0));
+ std::ostringstream after_gap(padded);
+ track.reset();
+ assert(track.append(after_gap,input.data(),480,48000,2,0,1));
+ assert(track.append(after_gap,input.data()+960,480,48000,2,100000,2));
+ assert(track.frames()==5280);
+ assert(after_gap.str().substr(960*sizeof(float),8640*sizeof(float))==std::string(8640*sizeof(float),char(0)));
+ assert(after_gap.str().substr(9600*sizeof(float),960*sizeof(float))==
+        std::string(reinterpret_cast<const char*>(input.data()+960),960*sizeof(float)));
+ track.reset();
+ std::ostringstream mono;
+ for(int block=0;block<441;++block)
+  assert(track.append(mono,input.data(),100,44100,1,block*1000000ull/441,1));
+ assert(track.frames()==48000&&mono.str().size()==48000*2*sizeof(float));
+ assert(!track.append(mono,nullptr,480,48000,2,0,1));
+}
 int main(int argc,char** argv){
+ recording_audio_test();
  Settings s;s.input=L"original.mp4";
  // Test driver for the FFmpeg round-trip check, using the actual application arguments.
  if(argc==3){
@@ -25,6 +62,11 @@ int main(int argc,char** argv){
  }
  for(auto fps:{60u,120u,240u}){
   assert(frame_ns(3600ull*fps,fps)==3600000000000ull);
+  for(auto frame:{0ull,1ull,2ull,3599ull,86400ull*fps})
+   assert(nearest_frame(frame_ns(frame,fps),fps)==frame);
+  assert(nearest_frame(30000050000ull,fps)==30*fps);
+  // Five renders at 10 ms take six slots at 120 FPS, three at 60.
+  assert(nearest_frame(50000000,fps)==fps/20);
   s.fps=fps;
   auto args=encode(s,L"output.mp4");
   assert(value(args,L"-vf").find(L"fps="+std::to_wstring(fps)+L",")==0);
