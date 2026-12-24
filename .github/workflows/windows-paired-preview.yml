@@ -1,0 +1,56 @@
+name: Windows paired preview comparison
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex-ai-v2-dx12-realtime-20261224-development]
+    paths: ['.github/workflows/windows-paired-preview.yml', '.github/scripts/Compare-Preview.ps1']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  paired:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify released editors, CPU server and Qwen
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Fetch($url, $file, $sha, [switch]$Artifact) {
+            $headers = @()
+            if ($Artifact) { $headers = @('-H', "Authorization: Bearer $env:GH_TOKEN") }
+            curl.exe -fsSL --proto '=https' --retry 3 --max-time 300 @headers -o $file $url
+            if ($LASTEXITCODE -or (Get-FileHash -LiteralPath $file).Hash -ne $sha) { throw "Invalid $file" }
+          }
+          $base = "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/artifacts"
+          Fetch "$base/17806638424/zip" A.zip '73eda463d671eca1f5d6cc8bc88d8269d15f3f83e3d6538f8e4802b20c2a530a' -Artifact
+          Fetch "$base/17807681247/zip" B.zip '3024f2c6c8485501708b73a6e73a920a044c1aa0ecb63d4e4e9478544602f1a3' -Artifact
+          Fetch 'https://github.com/ggml-org/llama.cpp/releases/download/b6500/llama-b6500-bin-win-cpu-x64.zip' cpu.zip '73e00267e852e666a6fce2c3fb7a2603dd1934a37259f3f45c2c1b6983fa605a'
+          Fetch 'https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q5_k_m.gguf' model.gguf '041474553fcabfc2a2d67903f9d2c2e50bd92528e670da4f33b5d0ce6e59fd55'
+          foreach ($id in 'A','B') {
+            Expand-Archive "$id.zip" -DestinationPath $id
+            $dir = "$id/build/Release"
+            Expand-Archive cpu.zip -DestinationPath "$dir/LocalAI"
+            Copy-Item model.gguf "$dir/LocalAI/model.gguf"
+            New-Item -ItemType Directory "$dir/Diagnostics" | Out-Null
+            Move-Item "$dir/ai_*test.exe" "$dir/Diagnostics"
+          }
+      - name: Run A B B A in one Windows session
+        shell: pwsh
+        run: ./.github/scripts/Compare-Preview.ps1 -Previous A/build/Release -Current B/build/Release -Output results -Software
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: paired-preview
+          path: |
+            results/*.json
+            results/*.csv
+            results/*.txt
+            results/*/*.csv
+            results/*/*.png
+          if-no-files-found: warn
