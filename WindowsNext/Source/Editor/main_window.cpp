@@ -659,18 +659,18 @@ void MainWindow::refresh_recent(){
 void MainWindow::refresh_asset_dock(){
  asset_tree_->clear();
  if(!doc_.is_open())return;
- static const char* kinds[]={"Characters","Stages","Backgrounds","Animations","Audio","Effects","Tile sets","Buildings","Roads","Vehicles","User interface"};
- QTreeWidgetItem* group_items[11]{};
+ static const char* kinds[]={"Characters","Stages","Backgrounds","Animations","Audio","Effects","Tile sets","Buildings","Roads","Vehicles","User interface","Images","Videos","Frame sequences"};
+ QTreeWidgetItem* group_items[14]{};
  const QString filter=asset_filter_->text().trimmed();
  for(const auto& r:doc_.session().assets().records()){
   const QString name=QString::fromStdString(r.logical_name);
   if(!filter.isEmpty()&&!name.contains(filter,Qt::CaseInsensitive))continue;
-  const auto k=std::min<unsigned>(unsigned(r.kind),10);
+  const auto k=std::min<unsigned>(unsigned(r.kind),13);
   if(!group_items[k]){group_items[k]=new QTreeWidgetItem(asset_tree_,{tr(kinds[k])});group_items[k]->setExpanded(true);group_items[k]->setIcon(0,glyph_icon(glyph::folder,QColor(167,139,250),16));}
   auto* item=new QTreeWidgetItem(group_items[k],{name,QString::number(r.id)});
   item->setToolTip(0,QString::fromStdString(r.relative_source));
  }
- for(int k=0;k<11;++k)if(group_items[k])group_items[k]->setText(0,QStringLiteral("%1 (%2)").arg(tr(kinds[k])).arg(group_items[k]->childCount()));
+ for(int k=0;k<14;++k)if(group_items[k])group_items[k]->setText(0,QStringLiteral("%1 (%2)").arg(tr(kinds[k])).arg(group_items[k]->childCount()));
 }
 
 void MainWindow::refresh_explorer(){

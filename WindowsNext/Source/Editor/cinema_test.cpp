@@ -1,0 +1,111 @@
+// Exercises the same dialog, GL driver, worker, H.264 encoder and project
+// transactions as the editor. Run --cinema-test in a fresh output folder.
+#include "cinema_dialog.hpp"
+#include "cinema_project.hpp"
+#include "editor_document.hpp"
+#include "glb_mesh.hpp"
+#include "workspaces.hpp"
+#include "editor_views.hpp"
+#include <QLabel>
+#include <QElapsedTimer>
+#include <QThread>
+#include <QApplication>
+#include <QDialog>
+#include <QDir>
+#include <QFile>
+#include <QLineEdit>
+#include <QPushButton>
+#include <QSlider>
+#include <QTextStream>
+#include <QTimer>
+
+namespace mtb::editor::cinema {
+int test(const QString& output){
+ QDir root(output);
+ if(output.isEmpty()||!root.mkpath("."))return 1;
+ QFile report(root.absoluteFilePath("cinema-test.txt"));
+ if(!report.open(QIODevice::WriteOnly|QIODevice::NewOnly))return 2;
+ QTextStream log(&report);
+ #define VERIFY(expr) do{if(!(expr)){log<<"FAIL "<<#expr<<Qt::endl;return 3;}log<<"PASS "<<#expr<<Qt::endl;}while(false)
+ EditorDocument doc;
+ NewProjectSpec spec;
+ spec.name="Cinema";spec.parent_folder=root.absolutePath();spec.framework=Framework::Movie;
+ VERIFY(doc.create(spec));
+ VERIFY(doc.character().set_name(L"Ember"));
+ VERIFY(doc.character().set_body(character::Body::Height,1.85));
+ auto r=Recipe::from(doc.character(),{});
+ VERIFY(r.name=="Ember"&&r.height==1.85);
+ r.shots="wide:0";VERIFY(!r.validate());
+ r.shots="track:720,reveal:2";VERIFY(!r.validate());
+ r.shots="wide:7,portrait:9,reveal:8";r.quality=0;r.gait=2;
+ VERIFY(r.validate());
+ doc.apply("Set shots",[&]{doc.state()["cinema"]=r.settings();return true;});
+ const auto before=doc.snapshot();
+ QTimer timeout;
+ timeout.setSingleShot(true);
+ QObject::connect(&timeout,&QTimer::timeout,[]{if(auto* d=qobject_cast<QDialog*>(QApplication::activeModalWidget()))d->reject();});
+ timeout.start(90000);
+ QTimer::singleShot(150,[&]{
+  auto* dialog=QApplication::activeModalWidget();
+  if(!dialog)return;
+  dialog->findChild<QSlider*>()->setValue(10);
+  dialog->grab().save(root.absoluteFilePath("cinema.png"));
+  auto* render=dialog->findChild<QPushButton*>("RenderFilm");
+  if(render&&render->isEnabled())render->click();else dialog->close();
+ });
+ const auto id=edit(doc,nullptr);
+ timeout.stop();
+ VERIFY(id!=0);
+ VERIFY(doc.session().assets().records().size()==2);
+ const auto* model=doc.session().assets().find(id);
+ GlbMesh mesh;
+ VERIFY(model&&read_glb_mesh_file(doc.absolute_asset_path(*model),mesh)&&mesh.triangles()>10000);
+ const auto clips=doc.session().media_timeline().clips();
+ VERIFY(clips.size()==3&&clips.front().start_ms==0&&clips.back().end_ms()==1000);
+ VERIFY(clips[0].end_ms()==clips[1].start_ms&&clips[1].end_ms()==clips[2].start_ms);
+ VERIFY(clips[1].source_in_ms==292&&clips[2].source_in_ms==667);
+ const auto* video=doc.session().assets().find(clips.front().asset_id);
+ VERIFY(video&&video->kind==sim_make::AssetKind::Video);
+ const auto film=doc.absolute_asset_path(*video);
+ const auto after=doc.snapshot();
+ doc.undo_stack()->undo();VERIFY(doc.snapshot()==before);
+ doc.undo_stack()->redo();VERIFY(doc.snapshot()==after);
+ VERIFY(!insert_take(doc,r,"invalid glb",film).isEmpty());
+ VERIFY(doc.snapshot()==after);
+ VERIFY(doc.save());
+ const auto project=doc.path();
+ doc.close();
+ VERIFY(doc.open(project,false)&&doc.snapshot()==after);
+ {
+  std::unique_ptr<Workspace> movie(create_workspace(Studio::Movie,&doc,nullptr));
+  movie->resize(1280,720);movie->show();movie->refresh();
+  auto* picture=movie->findChild<QLabel*>("CinemaPicture");
+  auto* timeline=movie->findChild<TimelineView*>();
+  VERIFY(picture&&timeline);
+  auto seek=[&](double t){
+   timeline->set_playhead(t);Q_EMIT timeline->playhead_moved(t);
+   QElapsedTimer elapsed;elapsed.start();
+   while(picture->pixmap().isNull()&&elapsed.elapsed()<5000){
+    QApplication::processEvents(QEventLoop::AllEvents,20);QThread::msleep(5);
+   }
+   return picture->pixmap().toImage();
+  };
+  const auto first=seek(0);
+  const auto second=seek(.4);
+  VERIFY(!first.isNull()&&!second.isNull()&&first!=second);
+  VERIFY(movie->grab().save(root.absoluteFilePath("timeline.png")));
+  VERIFY(seek(0)==first);
+  timeline->set_playhead(1.0);Q_EMIT timeline->playhead_moved(1.);
+  VERIFY(picture->isHidden());
+ }
+ VERIFY(import_movie(doc,film).isEmpty());
+ VERIFY(doc.session().media_timeline().clips().back().start_ms==1000);
+ doc.undo_stack()->undo();
+ QString package;
+ VERIFY(doc.export_package(&package));
+ VERIFY(QFileInfo::exists(QDir(package).filePath(QDir(doc.folder()).relativeFilePath(film))));
+ log<<"RESULT PASS"<<Qt::endl;
+ return 0;
+ #undef VERIFY
+}
+}

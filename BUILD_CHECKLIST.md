@@ -305,17 +305,13 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
 
 ### Next handoff
 
-- Character cinema on `codex/character-cinema` adds a standalone companion under
-  [VideoGeneration](integrations/VideoGeneration/CINEMA.md). The bridge uses
-  `generate_humanoid_rig` and `sample_locomotion` from the existing package.
-  No WindowsNext CMake, AppShell or CI edits. Windows verification requested
-  for SetupCinema.cmd, Cinema.cmd, MP4 timeline import, seek across both cuts,
-  save and reopen. Optional AppShell integration can launch Cinema.cmd.
-  Linux GCC release CTest passed all 14 cases. The ten companion tests passed
-  with Mesa EGL and FFmpeg. A Tk smoke run changed gait and palette, scrubbed
-  across a cut and exported a film. Khronos validation reported zero errors
-  and warnings on the 216-frame sample's GLB. Windows and Wan inference remain
-  unverified in this change.
+- Character cinema is integrated into the Qt editor on `codex/character-cinema`.
+  See [the workflow and checks](WindowsNext/docs/CHARACTER_CINEMA.md).
+  The character package supplies the generated rig, FK and gait transitions.
+  Linux Qt 6.9 passed the editor self-test and the dedicated cinema check
+  with Mesa OpenGL and FFmpeg. All 15 native package tests and ten Python
+  companion tests passed. Windows playback uses Media Foundation and needs
+  a platform check on a desktop with a working OpenGL 3.3 driver.
 
 - ~~ChatGPT: make the project keep its dialogue.~~ Taken over by Claude at the
   owner's request (2026-12-14), so ChatGPT does not need to do it. Please

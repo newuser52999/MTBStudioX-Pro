@@ -1,4 +1,7 @@
 #include "workspaces.hpp"
+#include "cinema_dialog.hpp"
+#include "movie_picture.hpp"
+#include "cinema_project.hpp"
 #include "editor_views.hpp"
 #include "play_test.hpp"
 #include "blueprint_studio.hpp"
@@ -86,7 +89,7 @@ const char* asset_kind_name(AssetKind k){
  static const char* names[]={"Character","Stage","Background","Animation","Audio","Effect","Tile set","Building","Road","Vehicle","User interface","Image","Video","Frame sequence"};
  const auto i=static_cast<unsigned>(k);return i<14?names[i]:"?";
 }
-constexpr int asset_kind_count=11;   // kinds offered for import
+constexpr int asset_kind_count=13;   // kinds offered for import
 bool is_image_file(const QString& path){
  static const QStringList ext={"png","jpg","jpeg","bmp","gif","tga","webp","tif","tiff"};
  return ext.contains(QFileInfo(path).suffix().toLower());
@@ -122,6 +125,10 @@ public:
   }));
   row->addWidget(button(tr("Generate"),this,[this]{generate();}));
   form->addLayout(row);
+  form->addWidget(button(tr("Character cinema…"),this,[this]{
+   const auto id=cinema::edit(*doc_,this);
+   if(id){refresh();models_->setCurrentIndex(models_->findData(QVariant::fromValue<qulonglong>(id)));views_->setCurrentIndex(1);}
+  }));
   auto* scroll=new QScrollArea;scroll->setWidgetResizable(true);
   auto* sliders=new QWidget;auto* sl=new QVBoxLayout(sliders);
   auto add_group=[&](const QString& title,unsigned count,bool body){
@@ -1308,13 +1315,28 @@ public:
 class MovieWorkspace final : public Workspace {
  TimelineView* timeline_;QLineEdit* text_;QDoubleSpinBox* duration_;QComboBox* asset_;QLabel* subtitle_;QPushButton* play_;QLabel* playback_;
  TimelinePlayer player_;
+ MoviePicture* picture_;
  static QStringList tracks(){return {QObject::tr("Video"),QObject::tr("Audio"),QObject::tr("Image"),QObject::tr("Subtitles")};}
  std::uint64_t next_clip_id()const{std::uint64_t id=0;for(const auto& c:doc_->session().media_timeline().clips())id=std::max(id,c.id);return id+1;}
 public:
  MovieWorkspace(EditorDocument* doc,QWidget* parent):Workspace(doc,Studio::Movie,parent),player_(doc){
   auto* layout=new QVBoxLayout(this);
-  layout->addWidget(heading(tr("Movie Studio"),this));
-  subtitle_=new QLabel;subtitle_->setObjectName("SubtitlePreview");subtitle_->setAlignment(Qt::AlignCenter);subtitle_->setMinimumHeight(140);
+  auto* header=new QHBoxLayout;
+  header->addWidget(heading(tr("Movie Studio"),this),1);
+  header->addWidget(button(tr("Character cinema…"),this,[this]{
+   player_.pause();play_->setText(tr("Play"));cinema::edit(*doc_,this);
+  }));
+  header->addWidget(button(tr("Import MP4…"),this,[this]{
+   player_.pause();play_->setText(tr("Play"));
+   const auto path=QFileDialog::getOpenFileName(this,tr("Add video to timeline"),{},tr("MPEG-4 video (*.mp4)"));
+   if(path.isEmpty())return;
+   const auto error=cinema::import_movie(*doc_,path);
+   if(!error.isEmpty())QMessageBox::warning(this,tr("Video import"),error);
+  }));
+  layout->addLayout(header);
+  picture_=new MoviePicture(this);
+  layout->addWidget(picture_);
+  subtitle_=new QLabel;subtitle_->setObjectName("SubtitlePreview");subtitle_->setAlignment(Qt::AlignCenter);subtitle_->setMinimumHeight(40);
   layout->addWidget(subtitle_);
   auto* bar=new QHBoxLayout;
   text_=new QLineEdit;text_->setPlaceholderText(tr("Subtitle text"));
@@ -1345,12 +1367,16 @@ public:
   connect(&player_,&TimelinePlayer::status,playback_,&QLabel::setText);
   // Editing the timeline while it plays: stop, so voices never outlive their clips.
   connect(doc_,&EditorDocument::changed,this,[this]{if(player_.playing()){player_.stop();play_->setText(tr("Play"));}});
-  connect(timeline_,&TimelineView::playhead_moved,this,[this]{show_subtitle();});
+  connect(timeline_,&TimelineView::playhead_moved,this,[this]{
+   if(player_.playing()){player_.pause();play_->setText(tr("Play"));}
+   show_subtitle(true);
+  });
+  connect(doc_,&EditorDocument::closed,this,[this]{picture_->reset();timeline_->set_playhead(0);});
   connect(timeline_,&TimelineView::item_moved,this,[this](std::uint64_t id,double start){
    doc_->apply(tr("Move clip"),[&]{return doc_->session().move_media_clip(id,std::uint64_t(std::llround(start*1000)));});
   });
  }
- void hideEvent(QHideEvent* e)override{player_.pause();play_->setText(tr("Play"));Workspace::hideEvent(e);}
+ void hideEvent(QHideEvent* e)override{picture_->reset();mark_stale();player_.pause();play_->setText(tr("Play"));Workspace::hideEvent(e);}
  bool add_subtitle(const QString& text,double start,double duration){
   if(text.trimmed().isEmpty())return false;
   sim_make::MediaTimelineClip c;
@@ -1375,12 +1401,13 @@ public:
   const auto right=next_clip_id();
   return doc_->apply(tr("Split clip"),[&]{return doc_->session().split_media_clip(id,at,right);});
  }
- void show_subtitle(){
+ void show_subtitle(bool seek=false){
   const auto t=std::uint64_t(std::llround(timeline_->playhead()*1000));
   QStringList lines;
   for(const auto& c:doc_->session().media_timeline().clips())
    if(c.kind==sim_make::MediaClipKind::Subtitle&&t>=c.start_ms&&t<c.end_ms())lines<<QString::fromStdString(c.text);
   subtitle_->setText(lines.join('\n'));
+  picture_->position(*doc_,t,seek);
  }
  void refresh()override{
   std::vector<TimelineItem> items;double end=10;
@@ -1397,7 +1424,7 @@ public:
   for(const auto& r:doc_->session().assets().records())
    if(r.state==sim_make::AssetState::Imported)asset_->addItem(QString::fromStdString(r.logical_name),QVariant::fromValue<qulonglong>(r.id));
   asset_->setCurrentIndex(std::max(0,asset_->findData(keep)));
-  show_subtitle();
+  show_subtitle(true);
  }
  bool self_test(QString& log)override{
   const bool added=add_subtitle(tr("Hello from MTBStudioX"),0,2);

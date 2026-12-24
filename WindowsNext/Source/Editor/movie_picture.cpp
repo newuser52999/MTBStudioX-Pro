@@ -1,0 +1,112 @@
+#include "movie_picture.hpp"
+#include "editor_document.hpp"
+#include <QFileInfo>
+#include <QTimer>
+#ifdef _WIN32
+#include "../Core/windows_video_preview.hpp"
+#else
+#include <QProcess>
+#endif
+
+namespace mtb::editor {
+struct MoviePicture::Decoder {
+ quint64 clip=0,revision=0,last=0;
+ QString path;
+#ifdef _WIN32
+ media::WindowsVideoPreview preview;
+ QTimer poll;
+#else
+ QProcess process;
+ quint64 decoding=0;
+ bool pending=false;
+ void next(){
+  if(!pending||!clip||process.state()!=QProcess::NotRunning)return;
+  pending=false;decoding=revision;
+  process.start("ffmpeg",{"-nostdin","-v","error","-ss",QString::number(last/1000.,'f',3),
+   "-i",path,"-frames:v","1","-vf","scale=640:360:force_original_aspect_ratio=decrease",
+   "-f","image2pipe","-vcodec","png","pipe:1"});
+ }
+#endif
+};
+
+MoviePicture::MoviePicture(QWidget* parent):QLabel(parent),decoder(std::make_unique<Decoder>()){
+ setAlignment(Qt::AlignCenter);setObjectName("CinemaPicture");
+ setFixedHeight(240);setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
+ setTextFormat(Qt::PlainText);hide();
+ auto show_frame=[this](const QImage& image){
+  if(image.isNull()){setText(tr("Video frame unavailable."));return;}
+  setPixmap(QPixmap::fromImage(image.scaled(size(),Qt::KeepAspectRatio,Qt::SmoothTransformation)));
+ };
+ auto& d=*decoder;
+#ifdef _WIN32
+ d.poll.setInterval(12);
+ connect(&d.poll,&QTimer::timeout,this,[this,show_frame]{
+  auto& state=*decoder;
+  media::WindowsVideoPreview::Result result;
+  if(!state.preview.take(result)||result.clip_id!=state.clip)return;
+  state.poll.stop();
+  const auto& f=result.frame;
+  if(!result.ok||f.pixels.size()!=size_t(f.width)*f.height*4){show_frame({});return;}
+  show_frame(QImage(f.pixels.data(),int(f.width),int(f.height),QImage::Format_RGBA8888));
+ });
+#else
+ connect(&d.process,&QProcess::finished,this,[this,show_frame](int code,QProcess::ExitStatus status){
+  auto& state=*decoder;
+  const auto png=state.process.readAllStandardOutput();
+  state.process.readAllStandardError();
+  if(state.clip&&state.decoding==state.revision)
+   show_frame(!code&&status==QProcess::NormalExit?QImage::fromData(png,"PNG"):QImage{});
+  state.next();
+ });
+ connect(&d.process,&QProcess::errorOccurred,this,[this](QProcess::ProcessError error){
+  if(error==QProcess::FailedToStart)setText(tr("Install FFmpeg for movie playback."));
+ });
+#endif
+}
+MoviePicture::~MoviePicture(){
+#ifndef _WIN32
+ auto& p=decoder->process;
+ p.disconnect(this);
+ if(p.state()!=QProcess::NotRunning){p.kill();p.waitForFinished(3000);}
+#endif
+}
+void MoviePicture::reset(){
+ auto& d=*decoder;
+ if(d.clip){
+#ifdef _WIN32
+  d.preview.reset();d.poll.stop();
+#else
+  d.pending=false;
+#endif
+  ++d.revision;d.clip=0;d.path.clear();
+ }
+ clear();hide();
+}
+void MoviePicture::position(EditorDocument& doc,quint64 ms,bool seek){
+ using namespace sim_make;
+ const MediaTimelineClip* active=nullptr;
+ for(const auto& c:doc.session().media_timeline().clips()){
+  if(c.start_ms>ms)break;
+  if(c.kind==MediaClipKind::Video&&ms<c.end_ms()&&(!active||c.id<active->id))active=&c;
+ }
+ if(!active){reset();return;}
+ auto& d=*decoder;
+ const auto source=active->source_in_ms+ms-active->start_ms;
+ if(seek||d.clip!=active->id||source<d.last){
+  reset();show();
+  const auto& assets=doc.session().assets();
+  const auto resolved=media::VideoSourceAssetResolver(to_path(doc.folder())).resolve(assets,active->asset_id);
+  if(!resolved){setText(tr("The video asset is missing or outside the project."));return;}
+  d.path=from_path(resolved.absolute_path);
+  d.clip=active->id;++d.revision;
+ }else if(d.last/16==source/16)return;
+ d.last=source;
+#ifdef _WIN32
+ if(d.preview.request(to_path(d.path),d.clip,source,d.revision)){
+  if(!d.poll.isActive())d.poll.start();
+ }else setText(tr("Cannot request a video frame."));
+#else
+ d.pending=true;d.next();
+#endif
+}
+}

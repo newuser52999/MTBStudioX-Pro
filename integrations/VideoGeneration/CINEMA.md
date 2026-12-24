@@ -1,5 +1,7 @@
 # Character cinema
 
+For the integrated C++ version see [Windows editor instructions](../../WindowsNext/docs/CHARACTER_CINEMA.md). The following instructions cover the standalone Python companion.
+
 Create an animated explorer, scrub a shot sequence and export a silent film for the MTBStudioX timeline. The companion uses the repository's C++20 humanoid rig and locomotion solver on a flat set. The GLB and film share a fitted pressure suit, skin and animation keys. The GPU renders a procedural desert, visor reflections and projected shadows. The setup is independent of Wan, CUDA and model downloads.
 
 ## Windows setup

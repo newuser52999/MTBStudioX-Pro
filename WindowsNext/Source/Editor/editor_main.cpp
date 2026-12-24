@@ -4,6 +4,7 @@
 //   MTBStudioX Editor.exe [project.mtbx]
 //   MTBStudioX Editor.exe --self-test <folder>   (CI: headless end-to-end check)
 #include "main_window.hpp"
+#include "cinema_dialog.hpp"
 #include "../Core/cpp20_check.hpp"
 #include "build_stamp.hpp"
 #include <QApplication>
@@ -36,6 +37,8 @@ int main(int argc,char** argv){
  parser.addHelpOption();parser.addVersionOption();
  QCommandLineOption self_test(QStringLiteral("self-test"),QStringLiteral("Run the end-to-end editor check in <folder> and exit."),QStringLiteral("folder"));
  parser.addOption(self_test);
+ QCommandLineOption cinema_test("cinema-test","Render and verify a cinema project in a new folder.","folder");
+ parser.addOption(cinema_test);
  QCommandLineOption startup_check(QStringLiteral("startup-check"),QStringLiteral("Print the time until the first window is painted, then exit."));
  parser.addOption(startup_check);
  parser.addPositionalArgument(QStringLiteral("project"),QStringLiteral("Project (.mtbx) to open."));
@@ -50,6 +53,7 @@ int main(int argc,char** argv){
  QFile theme(QStringLiteral(":/editor/darktheme.qss"));
  if(theme.open(QIODevice::ReadOnly))app.setStyleSheet(QString::fromUtf8(theme.readAll()));
 
+ if(parser.isSet(cinema_test))return mtb::editor::cinema::test(parser.value(cinema_test));
  const qint64 app_ms=since_start.elapsed();
  mtb::editor::MainWindow window;
  const qint64 built_ms=since_start.elapsed();
