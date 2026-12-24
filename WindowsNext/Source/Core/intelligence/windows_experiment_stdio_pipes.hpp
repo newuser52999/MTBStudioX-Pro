@@ -59,6 +59,19 @@ inline DWORD create_child_output_pipe(ChildOutputPipe& out) noexcept {
     return ERROR_SUCCESS;
 }
 
+inline DWORD configure_child_handle_allowlist(
+    STARTUPINFOEXW& startup, const ChildStandardPipes& pipes) noexcept {
+    if (startup.lpAttributeList == nullptr || !pipes.stdout_pipe.child_write ||
+        !pipes.stderr_pipe.child_write || !pipes.stdin_null)
+        return ERROR_INVALID_HANDLE;
+    HANDLE inherited[3] = {pipes.stdout_pipe.child_write.get(),
+        pipes.stderr_pipe.child_write.get(), pipes.stdin_null.get()};
+    if (!UpdateProcThreadAttribute(startup.lpAttributeList, 0,
+            PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited, sizeof(inherited),
+            nullptr, nullptr)) return GetLastError();
+    return ERROR_SUCCESS;
+}
+
 inline DWORD configure_child_standard_output(
     STARTUPINFOEXW& startup,
     HANDLE child_stdout,
