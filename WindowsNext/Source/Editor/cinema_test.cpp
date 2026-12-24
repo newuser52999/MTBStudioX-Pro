@@ -186,6 +186,13 @@ int test(const QString& output,bool full_hd){
   const auto first=seek(0);
   const auto second=seek(full_hd?4.0:.4);
   VERIFY(!first.isNull()&&!second.isNull()&&first!=second);
+  log<<"Timeline picture "<<second.width()<<" x "<<second.height()<<Qt::endl;
+  // Allow one pixel for Qt scaling. A 1088-row H.264 storage buffer
+  // displayed without its crop would leave a green band below this shot.
+  VERIFY(std::abs(second.width()*9-second.height()*16)<=16);
+  const auto bottom=second.pixelColor(second.width()/4,second.height()-1);
+  log<<"Portrait lower edge "<<bottom.name()<<Qt::endl;
+  VERIFY(bottom.red()>bottom.green());
   VERIFY(movie->grab().save(root.absoluteFilePath("timeline.png")));
   VERIFY(seek(0)==first);
   const double end=double(duration_ms)/1000;

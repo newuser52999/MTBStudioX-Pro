@@ -44,6 +44,7 @@ class WindowsVideoReader {
  LONGLONG pending_time_=0,current_time_=0;
  bool ended_=false;
  UINT32 width_=0,height_=0;
+ UINT32 left_=0,top_=0,visible_width_=0,visible_height_=0;
  LONG stride_=0;
  std::uint64_t duration_ms_=0;
 
@@ -55,6 +56,37 @@ class WindowsVideoReader {
      FAILED(MFGetAttributeSize(type.Get(),MF_MT_FRAME_SIZE,&width_,&height_))||
      !width_||!height_||width_>8192||height_>8192||
      std::uint64_t(width_)*height_>16777216)return false;
+  // The decoder may use a macroblock-aligned buffer (e.g. 1920x1088 for
+  // 1080p). Keep its pitch and row order but copy only the display aperture.
+  left_=top_=0;
+  visible_width_=width_;visible_height_=height_;
+  auto aperture=[&](IMFMediaType* media){
+   for(const GUID* key:{&MF_MT_MINIMUM_DISPLAY_APERTURE,&MF_MT_GEOMETRIC_APERTURE}){
+    MFVideoArea area{};
+    UINT32 bytes=0;
+    if(FAILED(media->GetBlob(*key,reinterpret_cast<UINT8*>(&area),sizeof(area),&bytes))||
+       bytes!=sizeof(area)||area.OffsetX.value<0||area.OffsetY.value<0||
+       area.Area.cx<=0||area.Area.cy<=0)continue;
+    const auto x=UINT32(area.OffsetX.value),y=UINT32(area.OffsetY.value);
+    const auto w=UINT32(area.Area.cx),h=UINT32(area.Area.cy);
+    if(w>width_||h>height_||x>width_-w||y>height_-h)continue;
+    if(w==width_&&h==height_)continue;
+    left_=x;top_=y;visible_width_=w;visible_height_=h;
+    return true;
+   }
+   return false;
+  };
+  Ptr<IMFMediaType> native;
+  if(!aperture(type.Get())&&SUCCEEDED(reader_->GetNativeMediaType(stream,0,&native))&&
+     !aperture(native.Get())){
+   // Some RGB converters drop the aperture. In that case use the source
+   // dimensions only when the difference fits alignment padding.
+   UINT32 w=0,h=0;
+   if(SUCCEEDED(MFGetAttributeSize(native.Get(),MF_MT_FRAME_SIZE,&w,&h))&&
+      w&&h&&w<=width_&&h<=height_&&width_-w<16&&height_-h<16){
+    visible_width_=w;visible_height_=h;
+   }
+  }
   UINT32 encoded=0;
   if(SUCCEEDED(type->GetUINT32(MF_MT_DEFAULT_STRIDE,&encoded)))stride_=static_cast<LONG>(encoded);
   else if(FAILED(MFGetStrideForBitmapInfoHeader(subtype.Data1,width_,&stride_)))return false;
@@ -63,19 +95,20 @@ class WindowsVideoReader {
  bool copy_frame(RgbaImage& out){
   Ptr<IMFMediaBuffer> buffer;
   if(!current_||FAILED(current_->ConvertToContiguousBuffer(&buffer)))return false;
-  const std::size_t row=width_*4u;
-  RgbaImage frame{width_,height_,{}};
-  frame.pixels.resize(row*height_);
+  const std::size_t row=visible_width_*4u;
+  RgbaImage frame{visible_width_,visible_height_,{}};
+  frame.pixels.resize(row*visible_height_);
   BYTE* data=nullptr;
   DWORD length=0;
   if(FAILED(buffer->Lock(&data,nullptr,&length)))return false;
   const auto pitch=video_detail::rgb32_pitch(width_,height_,stride_,length);
   const bool valid=data&&pitch!=0;
   if(valid){
-   for(UINT32 y=0;y<height_;++y){
-    auto* src=data+pitch*(stride_<0?height_-1-y:y);
+   for(UINT32 y=0;y<visible_height_;++y){
+    const UINT32 source_y=top_+y;
+    auto* src=data+pitch*(stride_<0?height_-1-source_y:source_y)+4u*left_;
     auto* dst=frame.pixels.data()+row*y;
-    for(UINT32 x=0;x<width_;++x,src+=4,dst+=4){
+    for(UINT32 x=0;x<visible_width_;++x,src+=4,dst+=4){
      dst[0]=src[2];dst[1]=src[1];dst[2]=src[0];dst[3]=255;
     }
    }
@@ -117,7 +150,7 @@ public:
   return true;
  }
  VideoMetadata metadata()const noexcept{
-  return {width_,height_,duration_ms_};
+  return {visible_width_,visible_height_,duration_ms_};
  }
  // Timestamp of the frame returned by the last successful frame_at call.
  std::uint64_t frame_position_ms()const{
@@ -179,11 +212,11 @@ inline bool probe_timeline_video(const std::filesystem::path& file,VideoMetadata
  struct Runtime {~Runtime(){MFShutdown();}} runtime;
  WindowsVideoReader reader;
  if(!reader.open(file))return false;
- const auto metadata=reader.metadata();
- if(!metadata.duration_ms||metadata.duration_ms>86400000)return false;
+ const auto duration=reader.metadata().duration_ms;
+ if(!duration||duration>86400000)return false;
  RgbaImage first;
  if(!reader.frame_at(0,first))return false;
- result=metadata;
+ result=reader.metadata();
  return true;
 }
 }

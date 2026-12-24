@@ -108,9 +108,14 @@ def publish(folder, job, frames, *, character=None):
 
 
 def worker():
+    # The launcher chooses the destination. Never accept paths from job JSON.
+    folder = Path.cwd()
+    os.chdir(Path(__file__).resolve().parent)
     data = json.load(sys.stdin.buffer)
+    if set(data) != {"prompt", "seed", "frames"}:
+        raise ValueError("Unexpected worker settings.")
     job = request(data["prompt"], data["seed"], data["frames"])
-    output = publish(Path(data["folder"]), job, infer(job))
+    output = publish(folder, job, infer(job))
     print("Saved", output, flush=True)
     if sys.platform == "win32":
         os.startfile(str(output))
@@ -199,8 +204,8 @@ def editor():
                     "Allow model downloads from Hugging Face if needed? Your prompt stays local and is saved beside the video."):
                 return
             process = subprocess.Popen([sys.executable, "-I", str(Path(__file__).resolve()), "--worker"],
-                                       stdin=subprocess.PIPE)
-            process.stdin.write(json.dumps(dict(job, folder=folder)).encode())
+                                       cwd=Path(folder).resolve(strict=True), stdin=subprocess.PIPE)
+            process.stdin.write(json.dumps({k: job[k] for k in ("prompt", "seed", "frames")}).encode())
             process.stdin.close()
             button.config(state="disabled")
             status.set("Generating… See console for progress. Two-hour timeout.")

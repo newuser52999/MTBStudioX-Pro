@@ -20,6 +20,11 @@ $editor = 'build-editor/Source/Editor/Release/MTBStudioX Editor.exe'
 & $editor --self-test "$PWD/editor-check" | Out-Host
 & $editor --cinema-test "$PWD/cinema-check" | Out-Host
 Get-Content cinema-check/cinema-test.txt
+pwsh -NoProfile -File WindowsNext/tools/test_cinema_1080p.ps1 -Exe $editor -Folder "$PWD/cinema-full" -Archive "$PWD/cinema-full.zip"
 ```
 
 The dedicated cinema test requires a graphics context and FFmpeg. It exercises native rendering, MP4 verification, GLB decoding, per-shot offsets, failed-import rollback, undo/redo, reopen, timeline scrubbing, MP4 import and package export. The general editor self-test does not need a GPU or FFmpeg.
+
+The Full HD command uses the Windows desktop and your OpenGL driver. It renders a 9-second journey with cuts at 3 and 5 seconds, checks the timeline preview for decoder padding, and independently decodes all 216 frames at 1920 × 1080 and 24 fps. The ZIP contains the exported project, model, MP4, screenshots and test log. Run the editor directly with `--cinema-test-1080p <new folder>` for the project test alone.
+
+The Windows Qt job uses `-Software` with the packaged editor. This downloads checksum-verified Mesa and FFmpeg builds into the test directory and runs a private copy with llvmpipe. Neither dependency is included in the installer.
