@@ -112,8 +112,10 @@ public:
   return intelligence_.learn_from_outcome(episode,promote_verified_knowledge);
  }
 
- AiTaskResponse execute(const AiTaskRequest& request,bool npu_hardware_detected=true,
-                        Provider preferred=Provider::None) {
+ AiTaskResponse execute(const AiTaskRequest& request,
+                        bool npu_hardware_detected =
+                            (mtb::detect_npu() == mtb::NpuStatus::Detected),
+                        Provider preferred = Provider::None) {
   AiTaskResponse response;
   if(request.prompt.empty()||request.prompt.size()>16384)return response;
   const StudioDomain target_studio=request.domain.empty()?
