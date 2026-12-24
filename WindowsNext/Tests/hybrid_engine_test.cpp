@@ -1,4 +1,5 @@
 #include "../Source/Core/hybrid_engine.hpp"
+#include "../Source/Core/local_llm_provider.hpp"
 int main(){
  using namespace mtb;
  hybrid::HybridEngine host;
@@ -106,5 +107,22 @@ int main(){
  const auto reasoned=ai_host.reason_offline("fighting physics stage reset");
  if(!reasoned.ok||reasoned.target_studio!=ai::StudioDomain::Game||
     reasoned.warnings.empty()||reasoned.action_steps.empty())return 38;
+
+ // Register a local loopback LLM backend on HybridEngine and run local inference offline.
+ ai::LocalLlmConfig engine_llm_cfg;
+ engine_llm_cfg.runtime=ai::LocalModelRuntimeKind::FastFlowLM;
+ engine_llm_cfg.device_provider=ai::Provider::LocalCpu;
+ engine_llm_cfg.base_url="http://localhost:52625";
+ engine_llm_cfg.model_id="llama3.2:1b";
+ engine_llm_cfg.enabled=true;
+ ai::LocalLlmProvider engine_llm(engine_llm_cfg,[](const ai::LocalHttpRequest& r)->ai::LocalHttpResponse{
+  if(r.url!="http://localhost:52625/v1/chat/completions")return {404,""};
+  return {200,"{\"choices\":[{\"message\":{\"content\":\"Local model grounded game stage guidance.\"}}]}"};
+ });
+ if(!ai_host.ai_runtime().register_provider(&engine_llm))return 39;
+ const auto engine_llm_reply=ai_host.query_ai({"How do I keep stage physics deterministic?","game"});
+ if(!engine_llm_reply.ok||engine_llm_reply.used_remote||engine_llm_reply.used_offline_fallback||
+    engine_llm_reply.provider!=ai::Provider::LocalCpu||
+    engine_llm_reply.provenance!="local-llm:fastflowlm/llama3.2:1b")return 40;
  return 0;
 }

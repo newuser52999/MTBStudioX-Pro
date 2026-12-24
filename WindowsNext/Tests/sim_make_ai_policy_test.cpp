@@ -1,5 +1,6 @@
 #include "../Source/Core/sim_make_ai_policy.hpp"
 #include "../Source/Core/local_ai_runtime.hpp"
+#include "../Source/Core/local_llm_provider.hpp"
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -156,6 +157,98 @@ int main(){
   const auto res=intel.reason({"workflow runtime validation",studio,false,3,3});
   if(!res.ok)return 28;
  }
+
+ // LocalLlmProvider: strict loopback validation, /v1/models discovery, JSON escaping/parsing,
+ // IntelligenceCore context grounding, and fallback across local runtimes -> offline reasoning.
+ mtb::ai::LocalLlmConfig bad_cfg;
+ bad_cfg.enabled=true;
+ bad_cfg.base_url="https://api.example.test:443";
+ mtb::ai::LocalLlmProvider llm_guard;
+ if(llm_guard.configure(bad_cfg))return 29;
+ bad_cfg.base_url="http://127.0.0.1@evil.test:52625";
+ if(llm_guard.configure(bad_cfg))return 30;
+ bad_cfg.base_url="http://127.0.0.1:52625";
+ bad_cfg.device_provider=mtb::ai::Provider::Claude;
+ if(llm_guard.configure(bad_cfg))return 31;
+
+ // Default loopback transport must reject non-loopback hosts without network calls.
+ if(mtb::ai::make_default_loopback_transport()({"GET","https://example.test/v1/models",{},500,4096}).status!=0)return 32;
+
+ // Probe /v1/models states: Disabled -> Offline -> InvalidResponse -> ModelUnavailable -> Ready.
+ mtb::ai::LocalLlmConfig flm_cfg;
+ flm_cfg.runtime=mtb::ai::LocalModelRuntimeKind::FastFlowLM;
+ flm_cfg.device_provider=mtb::ai::Provider::LocalNpu;
+ flm_cfg.base_url="http://127.0.0.1:52625";
+ flm_cfg.model_id="llama3.2:1b";
+ flm_cfg.require_discovered_model=true;
+ int mock_mode=0;
+ std::string captured_post_body;
+ auto mock_http=[&](const mtb::ai::LocalHttpRequest& http_req)->mtb::ai::LocalHttpResponse{
+  if(http_req.method=="GET"&&http_req.url=="http://127.0.0.1:52625/v1/models"){
+   if(mock_mode==0)return {0,""};
+   if(mock_mode==1)return {200,"{bad json"};
+   if(mock_mode==2)return {200,"{\"object\":\"list\",\"data\":[{\"id\":\"other-model\"}]}"};
+   return {200,"{\"object\":\"list\",\"data\":[{\"id\":\"llama3.2:1b\"},{\"id\":\"qwen2.5:3b\"}]}"};
+  }
+  if(http_req.method=="POST"&&http_req.url=="http://127.0.0.1:52625/v1/chat/completions"){
+   captured_post_body=http_req.body;
+   if(mock_mode==4)return {503,"{\"error\":\"busy\"}"};
+   return {200,"{\"id\":\"chat-1\",\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"Use rotating .bak1-.bak3 backups\\nand verify .tmp flush.\"}}]}"};
+  }
+  return {404,""};
+ };
+ mtb::ai::LocalLlmProvider flm(flm_cfg,mock_http);
+ if(flm.probe_models().status!=mtb::ai::LocalModelProbeStatus::Disabled||flm.ready())return 33;
+ flm_cfg.enabled=true;
+ if(!flm.configure(flm_cfg))return 34;
+ if(flm.probe_models().status!=mtb::ai::LocalModelProbeStatus::Offline||flm.ready())return 35;
+ mock_mode=1;
+ if(flm.probe_models().status!=mtb::ai::LocalModelProbeStatus::InvalidResponse||flm.ready())return 36;
+ mock_mode=2;
+ if(flm.probe_models().status!=mtb::ai::LocalModelProbeStatus::ModelUnavailable||flm.ready())return 37;
+ mock_mode=3;
+ const auto probe_ok=flm.probe_models();
+ if(probe_ok.status!=mtb::ai::LocalModelProbeStatus::Ready||probe_ok.models.size()!=2||!flm.ready())return 38;
+
+ // Execute through LocalAiRuntime with context injection and local model execution.
+ mtb::ai::LocalLlmConfig cpu_cfg;
+ cpu_cfg.runtime=mtb::ai::LocalModelRuntimeKind::LlamaCpp;
+ cpu_cfg.device_provider=mtb::ai::Provider::LocalCpu;
+ cpu_cfg.base_url="http://[::1]:8080";
+ cpu_cfg.model_id="local-cpu-3b";
+ cpu_cfg.enabled=true;
+ bool cpu_fail=false;
+ mtb::ai::LocalLlmProvider cpu_llm(cpu_cfg,[&](const mtb::ai::LocalHttpRequest& r)->mtb::ai::LocalHttpResponse{
+  if(cpu_fail||r.url!="http://[::1]:8080/v1/chat/completions")return {503,""};
+  return {200,"{\"choices\":[{\"message\":{\"content\":\"CPU fallback local model reply\"}}]}"};
+ });
+ mtb::ai::LocalAiRuntime llm_runtime;
+ llm_runtime.register_provider(&flm);
+ llm_runtime.register_provider(&cpu_llm);
+ mtb::ai::AiTaskRequest llm_req;
+ llm_req.prompt="Explain \"backup\"\nrecovery.";
+ llm_req.domain="shared";
+ llm_req.learn_on_success=true;
+ llm_req.learn_entry_id="learned:llm-backup";
+ const auto llm_ans=llm_runtime.execute(llm_req,true);
+ if(!llm_ans.ok||llm_ans.used_remote||llm_ans.used_offline_fallback||
+    llm_ans.provider!=mtb::ai::Provider::LocalNpu||
+    llm_ans.provenance!="local-llm:fastflowlm/llama3.2:1b"||
+    llm_ans.text.find("Use rotating .bak1-.bak3 backups\nand verify .tmp flush.")==std::string::npos||
+    captured_post_body.find("Project Backup and Crash Recovery")==std::string::npos||
+    captured_post_body.find("\\\"backup\\\"\\nrecovery.")==std::string::npos||
+    !llm_runtime.knowledge().find("learned:llm-backup"))return 39;
+
+ // When NPU FastFlowLM server fails, fall back to CPU llama.cpp server; when CPU also fails,
+ // fall back cleanly to deterministic offline reasoning.
+ mock_mode=4;
+ const auto cpu_ans=llm_runtime.execute(llm_req,true);
+ if(!cpu_ans.ok||cpu_ans.provider!=mtb::ai::Provider::LocalCpu||
+    cpu_ans.provenance!="local-llm:llama-cpp/local-cpu-3b"||cpu_ans.used_remote)return 40;
+ cpu_fail=true;
+ const auto offline_after_llm_fail=llm_runtime.execute(llm_req,true);
+ if(!offline_after_llm_fail.ok||!offline_after_llm_fail.used_offline_fallback||
+    offline_after_llm_fail.used_remote)return 41;
 
  std::filesystem::remove_all(root,ec);
  return 0;
