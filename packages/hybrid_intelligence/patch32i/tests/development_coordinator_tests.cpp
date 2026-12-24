@@ -27,7 +27,7 @@ int main() {
  auto f=make_run();mark_research_ready(f,"research:1",false);mark_candidate_ready(f,"commit:1","licence:1",true);
  if(mark_build_passed(f,"").status!=Status::MissingEvidence)return 17;
  if(mark_build_passed(f,"build:1").status!=Status::Ok)return 18;
- if(mark_tests_passed(f,"",false).status!=Status::InvalidTransition)return 19;
+ if(mark_tests_passed(f,"",false).status!=Status::Ok||f.stage!=Stage::Failed)return 19;
  auto x=make_run();if(cancel(x).status!=Status::Ok||cancel(x).status!=Status::InvalidTransition)return 20;
  auto y=make_run();if(reject(y,"benchmark regression").status!=Status::Ok||y.stage!=Stage::Rejected)return 21;
  auto z=make_run();if(fail(z,"compiler error").status!=Status::Ok||z.stage!=Stage::Failed)return 22;
