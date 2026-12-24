@@ -1,0 +1,131 @@
+#include "experiment_aaa_quality_rubric.hpp"
+#include <cstdlib>
+#include <iostream>
+#include <vector>
+
+using namespace mtb::ai::v2::quality;
+
+namespace {
+void check(bool condition, const char* message, int& failures) {
+    if (!condition) { ++failures; std::cerr << "FAIL: " << message << '\n'; }
+}
+EvidenceRecord evidence(EvidenceKind kind) {
+    return {kind, "evidence:run-001", "AMD-890M-32GB-Windows-DX12", "build:abc123"};
+}
+GateAssessment pass(RequirementId id, std::vector<EvidenceRecord> items) {
+    return {id, GateOutcome::Pass, std::move(items), "Measured against the selected target profile."};
+}
+std::vector<GateAssessment> complete_profile() {
+    std::vector<GateAssessment> out;
+    for (const auto& spec : kRequirements) {
+        std::vector<EvidenceRecord> items;
+        switch (spec.evidence_policy) {
+        case EvidencePolicy::AutomatedOrMeasured:
+            items.push_back(evidence(EvidenceKind::AutomatedTest));
+            break;
+        case EvidencePolicy::AutomatedAndHumanReview:
+            items.push_back(evidence(EvidenceKind::AutomatedTest));
+            items.push_back(evidence(spec.domain == EngineDomain::MusicAudio ||
+                                     spec.domain == EngineDomain::Video
+                                     ? EvidenceKind::AudioReview : EvidenceKind::VisualReview));
+            break;
+        case EvidencePolicy::ProvenanceAudit:
+            items.push_back(evidence(EvidenceKind::ProvenanceAudit));
+            break;
+        }
+        out.push_back(pass(spec.id, std::move(items)));
+    }
+    return out;
+}
+}
+
+int main() {
+    int failures = 0;
+    AaaProfile profile{"aaa-full-suite", "AMD-890M-32GB-Windows-DX12",
+                       "build:abc123",
+                       {EngineDomain::Video, EngineDomain::Game, EngineDomain::MusicAudio,
+                        EngineDomain::FilmCinema, EngineDomain::AnimeAnimation,
+                        EngineDomain::Character, EngineDomain::StageWorld,
+                        EngineDomain::AssetPipeline, EngineDomain::Rendering,
+                        EngineDomain::Physics, EngineDomain::Simulation,
+                        EngineDomain::HybridAI, EngineDomain::Export}};
+    auto assessments = complete_profile();
+    auto report = evaluate_aaa_readiness(profile, assessments);
+    check(report.readiness == Readiness::ReadyForRelease, "Complete evidence set reaches ready state", failures);
+    check(report.required_gates == report.passed_gates, "Every selected-domain gate is required and passed", failures);
+
+    auto missing = assessments;
+    missing.pop_back();
+    report = evaluate_aaa_readiness(profile, missing);
+    check(report.readiness == Readiness::Incomplete && report.incomplete_gates == 1,
+          "Missing export gate blocks release readiness", failures);
+
+    auto failed = assessments;
+    failed.front().outcome = GateOutcome::Fail;
+    report = evaluate_aaa_readiness(profile, failed);
+    check(report.readiness == Readiness::NotReady && report.failed_gates == 1,
+          "A failed critical gate blocks release", failures);
+
+    auto stale = assessments;
+    stale.front().evidence.front().build_revision = "build:old";
+    report = evaluate_aaa_readiness(profile, stale);
+    check(report.readiness == Readiness::InvalidEvidence,
+          "Evidence from another build revision is rejected", failures);
+
+    auto wrong_target = assessments;
+    wrong_target.front().evidence.front().target_id = "different-hardware";
+    report = evaluate_aaa_readiness(profile, wrong_target);
+    check(report.readiness == Readiness::InvalidEvidence,
+          "Evidence from another target is rejected", failures);
+
+    auto weak_human = assessments;
+    for (auto& item : weak_human) {
+        const auto* spec = find_requirement(item.requirement);
+        if (spec && spec->evidence_policy == EvidencePolicy::AutomatedAndHumanReview) {
+            item.evidence = {evidence(EvidenceKind::AutomatedTest)};
+            break;
+        }
+    }
+    report = evaluate_aaa_readiness(profile, weak_human);
+    check(report.readiness == Readiness::Incomplete,
+          "Visual/audio gates require both automation and human review", failures);
+
+    auto duplicate = assessments;
+    duplicate.push_back(duplicate.front());
+    report = evaluate_aaa_readiness(profile, duplicate);
+    check(report.readiness == Readiness::InvalidEvidence,
+          "Duplicate gate assessments are rejected", failures);
+
+    auto no_provenance = assessments;
+    for (auto& item : no_provenance) {
+        const auto* spec = find_requirement(item.requirement);
+        if (spec && spec->evidence_policy == EvidencePolicy::ProvenanceAudit) {
+            item.evidence = {evidence(EvidenceKind::AutomatedTest)};
+            break;
+        }
+    }
+    report = evaluate_aaa_readiness(profile, no_provenance);
+    check(report.readiness == Readiness::Incomplete,
+          "Provenance gates require a licence/source audit", failures);
+
+    AaaProfile invalid_profile = profile;
+    invalid_profile.target_id.clear();
+    report = evaluate_aaa_readiness(invalid_profile, assessments);
+    check(report.readiness == Readiness::InvalidProfile,
+          "Profile without target identity is invalid", failures);
+
+    AaaProfile game_only{"game-aaa", "AMD-890M-32GB-Windows-DX12", "build:abc123",
+                         {EngineDomain::Game}};
+    std::vector<GateAssessment> game_assessments;
+    for (const auto& item : assessments) {
+        const auto* spec = find_requirement(item.requirement);
+        if (spec && (spec->domain == EngineDomain::Game || spec->domain == EngineDomain::SharedCore))
+            game_assessments.push_back(item);
+    }
+    report = evaluate_aaa_readiness(game_only, game_assessments);
+    check(report.readiness == Readiness::ReadyForRelease,
+          "Single-engine profile only requires shared core and selected engine gates", failures);
+
+    std::cout << "AAA quality rubric tests: " << (failures == 0 ? "PASS" : "FAIL") << '\n';
+    return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+}
