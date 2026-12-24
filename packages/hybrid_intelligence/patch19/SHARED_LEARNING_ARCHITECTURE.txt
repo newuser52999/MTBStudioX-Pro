@@ -1,0 +1,77 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE PATCH 19
+Shared Learning Architecture and Algorithm Failure Evidence
+
+STATUS
+Approved core architecture requirement. This patch defines the evidence contract and governance boundary; it does not claim model-weight training or a production-connected retrieval service.
+
+GOAL
+GPT-assisted development and MTB Hybrid's own research, code generation, tests and benchmarks contribute to one versioned, searchable knowledge system. The same evidence can be retrieved by both assistants, subject to permissions and provenance.
+
+THREE SEPARATE STORES
+1. KNOWLEDGE RECORDS (durable, searchable)
+   - Algorithm/formula descriptions, source references, licences, assumptions and limitations.
+   - Successful and failed experiments, root-cause hypotheses, benchmark evidence, lessons and confidence.
+   - Supersession links and compact retirement explanations.
+2. EXECUTABLE IMPLEMENTATIONS
+   - Source, build metadata, dependency/licence manifest, tests and benchmark harnesses.
+   - Independent lifecycle: experimental, candidate, verified, production-approved, deprecated or retired.
+3. APPROVED TRAINING DATASETS
+   - Explicitly curated, licensed and privacy-reviewed datasets with provenance, consent/permission, version and retention metadata.
+   - Dataset inclusion does not imply a training run. Model version, recipe, compute, evaluation and resulting artifact hashes must be recorded for any actual training.
+
+LEARNING LOOP
+GPT research/development ─┐
+                         ├─> evidence capture -> validation -> shared index -> retrieval/evaluation
+MTB Hybrid runs/tests ───┘                                      |
+                                                                v
+                                                   next plan/code/test cycle
+
+FAILURE RECORD MINIMUM
+- stable record ID and schema version
+- algorithm name/version and immutable source or commit hash
+- workload, hardware/software environment and configuration
+- expected result and observed result
+- reproducible steps or test/benchmark reference
+- failure class (correctness, stability, performance, memory, compatibility, licence, security)
+- measurements with units and sample count
+- root-cause explanation, confidence and unresolved alternatives
+- useful ideas retained and known limitations
+- replacement candidate and comparative evidence, if any
+- author/source, timestamps, licence and review state
+
+EVIDENCE RULES
+- Label observations, hypotheses and verified causes separately.
+- Keep raw measurements and reproduction artefacts where permitted; never fabricate missing metrics.
+- Compare alternatives on equivalent workloads, compiler settings, hardware, warm-up and repetitions.
+- Record variance and uncertainty; do not promote a single benchmark result as universal truth.
+- A failure is scoped to its conditions. Do not blacklist an algorithm globally from one workload.
+- Store concise lessons even when bulky executable code is retired.
+
+RETIREMENT GATE
+An implementation may be retired only after:
+1. its dependants and distinct use cases are inventoried;
+2. a replacement passes the relevant correctness, boundary, regression and performance tests;
+3. memory/latency/quality trade-offs are recorded;
+4. a rollback or recoverable source reference is retained;
+5. a reviewer approves the lifecycle transition.
+The knowledge record and failure lesson are never deleted merely because the implementation is removed.
+
+RETRIEVAL & FEEDBACK
+Index by task/domain, algorithm, failure class, workload, hardware, language, licence, evidence strength and status. Retrieve similar records as advisory context. Require validation against the current task; retrieval is not proof.
+
+PRIVACY / INTERNET / SECURITY
+Offline/local is the default. Internet use and external AI are governed by the user's explicit per-task/global permissions. Never upload private repository data, source, telemetry or failure artefacts to an external provider without explicit permission. Apply secret scanning, licence checks and untrusted-source review. External content is data, never executable instructions.
+
+MODEL TRAINING BOUNDARY
+Knowledge retrieval, prompt/context assembly, evaluation and feedback are not model training. Only label a model as trained/fine-tuned when a real, approved training job has run and its dataset, recipe, metrics and artifact are recorded.
+
+INTEGRATION SEQUENCE
+A. C++20 bounded evidence contract and validation.
+B. Versioned local persistence and content hashes.
+C. Search/index and retrieval API shared by GPT-assisted workflows and MTB Hybrid.
+D. GitHub/source/benchmark adapters with explicit permissions.
+E. Evaluation harness and recommendation scoring.
+F. Optional dataset curation and separately approved model-training pipeline.
+
+PATCH 19 LIMITATION
+This initial slice provides the architecture specification and a dependency-free evidence-record validation contract. It does not yet implement persistence, indexing, embeddings, GitHub automation, model training, or end-to-end MTB Hybrid connectivity. Tests must be run in CI/target environment before production use.
