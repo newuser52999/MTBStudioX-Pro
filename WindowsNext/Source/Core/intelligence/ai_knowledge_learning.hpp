@@ -3,10 +3,12 @@
 // MTBStudioX Pro — durable Hybrid Intelligence knowledge and algorithm-learning store.
 // C++20, standard library only. Knowledge is reference data, not executable code.
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iomanip>
 #include <limits>
 #include <mutex>
@@ -15,7 +17,14 @@
 #include <string_view>
 #include <unordered_set>
 #include <utility>
+#include <thread>
 #include <vector>
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 namespace mtb::ai::v2 {
 
@@ -72,33 +81,74 @@ inline bool valid_domain(StudioDomain d) noexcept {
   return static_cast<unsigned>(d) <= static_cast<unsigned>(StudioDomain::Simulation);
 }
 inline bool atomic_write(const std::filesystem::path& path, std::string_view bytes) {
-  if (path.empty()) return false;
+  if (path.empty() || bytes.size() > static_cast<std::size_t>(
+      std::numeric_limits<std::streamsize>::max())) return false;
+
+  // Serialise writers in this process. Unique staging names prevent unrelated
+  // store instances from truncating one another's temporary file.
+  static std::mutex writer_mutex;
+  static std::atomic<std::uint64_t> sequence{0};
+  std::lock_guard<std::mutex> writer_lock(writer_mutex);
+
   std::error_code ec;
   if (!path.parent_path().empty()) {
     std::filesystem::create_directories(path.parent_path(), ec);
     if (ec) return false;
   }
-  auto tmp = path; tmp += ".tmp";
-  auto bak = path; bak += ".bak";
-  std::filesystem::remove(tmp, ec); ec.clear();
+
+  auto tmp = path;
+  tmp += ".tmp." + std::to_string(
+      static_cast<std::uint64_t>(std::hash<std::thread::id>{}(std::this_thread::get_id()))) +
+      "." + std::to_string(sequence.fetch_add(1, std::memory_order_relaxed));
+  auto bak = path;
+  bak += ".bak";
+
+  const auto cleanup_tmp = [&]() noexcept {
+    std::error_code ignored;
+    std::filesystem::remove(tmp, ignored);
+  };
+
   {
     std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
     if (!out) return false;
     out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
     out.flush();
-    if (!out) { out.close(); std::filesystem::remove(tmp, ec); return false; }
+    if (!out) {
+      out.close();
+      cleanup_tmp();
+      return false;
+    }
   }
-  if (std::filesystem::exists(path, ec) && !ec) {
-    std::filesystem::copy_file(path, bak, std::filesystem::copy_options::overwrite_existing, ec);
-    if (ec) { std::filesystem::remove(tmp, ec); return false; }
+
+  const bool destination_exists = std::filesystem::exists(path, ec);
+  if (ec) {
+    cleanup_tmp();
+    return false;
   }
+  if (destination_exists) {
+    std::filesystem::copy_file(path, bak,
+        std::filesystem::copy_options::overwrite_existing, ec);
+    if (ec) {
+      cleanup_tmp();
+      return false;
+    }
+  }
+
+#if defined(_WIN32)
+  // Replace in one filesystem operation. Never delete the previous good file
+  // as a fallback: a failed replacement must leave it intact.
+  const DWORD flags = MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH;
+  if (!MoveFileExW(tmp.c_str(), path.c_str(), flags)) {
+    cleanup_tmp();
+    return false;
+  }
+#else
   std::filesystem::rename(tmp, path, ec);
-  if (!ec) return true;
-  // Windows rename does not replace an existing destination. Preserve the backup.
-  ec.clear();
-  std::filesystem::remove(path, ec); ec.clear();
-  std::filesystem::rename(tmp, path, ec);
-  if (ec) { std::filesystem::remove(tmp, ec); return false; }
+  if (ec) {
+    cleanup_tmp();
+    return false;
+  }
+#endif
   return true;
 }
 inline bool read_checked(const std::filesystem::path& path, std::string_view magic,

@@ -63,6 +63,31 @@ int main() {
   check(!kb_reloaded.search_bm25("BM25 retrieval", StudioDomain::Shared, false, 2, true).empty(),
     "Reloaded knowledge remains searchable after serialization round-trip");
 
+  const auto concurrent_file = dir / "concurrent.mtblearn";
+  std::atomic_bool write_failed{false};
+  std::vector<std::thread> file_writers;
+  for (int worker = 0; worker < 8; ++worker) {
+    file_writers.emplace_back([&, worker] {
+      for (int iteration = 0; iteration < 20; ++iteration) {
+        const auto payload = learning_detail::wrap(
+            "MTBTEST", "writer=" + std::to_string(worker) +
+            ";iteration=" + std::to_string(iteration));
+        if (!learning_detail::atomic_write(concurrent_file, payload))
+          write_failed.store(true);
+      }
+    });
+  }
+  for (auto& writer : file_writers) writer.join();
+  std::string concurrent_payload;
+  check(!write_failed.load() &&
+        learning_detail::read_checked(concurrent_file, "MTBTEST", concurrent_payload),
+    "Concurrent independent writers leave a complete checksummed primary file");
+  auto concurrent_backup = concurrent_file;
+  concurrent_backup += ".bak";
+  std::string backup_payload;
+  check(learning_detail::read_checked(concurrent_backup, "MTBTEST", backup_payload),
+    "Concurrent atomic replacement preserves a valid previous-file backup");
+
   EnhancedEpisodicMemoryStore store(4);
   AlgorithmLearningRecord failure;
   failure.id = "lr:fail-pid";
