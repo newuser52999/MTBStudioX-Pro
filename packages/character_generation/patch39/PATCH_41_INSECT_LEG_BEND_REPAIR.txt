@@ -1,0 +1,17 @@
+MTBSTUDIOX PRO — PATCH 41 REPAIR
+Mirror Insect Leg Bend Direction by Lateral Side
+
+DEFECT
+Patch 39 selected insect knee and foot bend direction from the longitudinal X coordinate. Corresponding left/right insect legs share the same X coordinate, so both sides bent in the same direction rather than mirroring across the creature centreline.
+
+REPAIR
+- Select insect bend direction from the lateral Z side.
+- Keep non-insect quadruped/bird bend selection based on their longitudinal placement.
+- Add regression checks for all three left/right insect leg pairs.
+- Verify lower-joint and foot-joint X offsets point in opposite directions for left and right limbs.
+
+SCOPE
+Only Patch 39 creature_rig.cpp, creature_rig_tests.cpp and this repair note are changed. No Editor, AppShell, root CMakeLists.txt or CI files touched.
+
+VERIFICATION
+Source inspection confirms insect bend direction is now derived from z<0.0. Sixteen checks are authored, including mirrored knee and foot offsets for all insect leg pairs. Tests have not been compiled or executed. Run standalone Patch 39 CMake/CTest and Windows MSVC /W4 /WX before merge.

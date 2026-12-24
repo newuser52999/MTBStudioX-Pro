@@ -1,5 +1,5 @@
 #include "mtbx/character/creature_rig.hpp"
-#include <iostream>
+#include <cmath>\n#include <iostream>
 #include <string>
 using namespace mtbx;
 int main() {
@@ -62,5 +62,21 @@ int main() {
  for(const auto* side_name:{"left_leg_0","left_leg_1","left_leg_2",
                             "right_leg_0","right_leg_1","right_leg_2"})
   if(!separated(insect.rig,side_name)) return 14;
- std::cout<<"creature_rig_tests: 14 checks passed\n"; return 0;
+ for(int i=0;i<3;++i) {
+  const auto suffix=std::to_string(i);
+  const auto* left_upper=joint_by_name(insect.rig,"left_leg_"+suffix+"_upper");
+  const auto* left_lower=joint_by_name(insect.rig,"left_leg_"+suffix+"_lower");
+  const auto* left_foot=joint_by_name(insect.rig,"left_leg_"+suffix+"_foot");
+  const auto* right_upper=joint_by_name(insect.rig,"right_leg_"+suffix+"_upper");
+  const auto* right_lower=joint_by_name(insect.rig,"right_leg_"+suffix+"_lower");
+  const auto* right_foot=joint_by_name(insect.rig,"right_leg_"+suffix+"_foot");
+  if(left_upper==nullptr||left_lower==nullptr||left_foot==nullptr||
+     right_upper==nullptr||right_lower==nullptr||right_foot==nullptr) return 15;
+  const double left_knee=left_lower->bind_position.x-left_upper->bind_position.x;
+  const double right_knee=right_lower->bind_position.x-right_upper->bind_position.x;
+  const double left_foot_dx=left_foot->bind_position.x-left_lower->bind_position.x;
+  const double right_foot_dx=right_foot->bind_position.x-right_lower->bind_position.x;
+  if(!(left_knee<0.0&&right_knee>0.0&&left_foot_dx<0.0&&right_foot_dx>0.0)) return 16;
+ }
+ std::cout<<"creature_rig_tests: 16 checks passed\n"; return 0;
 }
