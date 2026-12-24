@@ -1,0 +1,18 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE PATCH 32L
+Experiment → Review Queue → Persistent Coordinator Service
+
+IMPLEMENTED
+- Connects Patch 32F experiment governance, Patch 32K evidence bridge, Patch 32I coordinator and Patch 32J persistence.
+- Imports only completed/user-approved experiments accepted by the bridge.
+- Advances accepted candidates to AwaitingIntegrationApproval (never auto-approves).
+- Refuses to overwrite an existing destination path.
+- Persists the review-ready coordinator record, reloads it, and validates key invariants before returning it to the caller.
+- Caller output remains unchanged on import/transition/persistence failures.
+- Standalone CMake/CTest target with 10 regression checks.
+
+LIMITATIONS
+- Destination-exists check is not a cross-process atomic create; concurrent writers must use unique paths or external locking.
+- Evidence/attestation authenticity still depends on trusted upstream executor and licence review.
+- No process launch, compiler invocation, sandbox creation, Git worktree management, scheduler, GUI or production integration.
+- FNV-1a in the underlying store detects accidental corruption, not malicious tampering.
+- Compilation and CTest have not been run.
