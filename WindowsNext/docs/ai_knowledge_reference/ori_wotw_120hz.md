@@ -47,3 +47,19 @@ Do not edit Claude-owned AppShell, Editor, root/WindowsNext CMake files or CI in
 6. Validate balance constants from authorized references/gameplay captures before treating them as production defaults.
 
 Keep this document and source in the AI algorithm knowledge catalogue even if a later production implementation supersedes the prototype.
+
+
+## Existing MTB platformer integration follow-up
+
+Repository inspection found an existing platformer stack on `claude-physics-development`:
+- `platformer_motion.hpp`: existing coyote time, jump buffering, optional double jump and dash; uses **positive Y downward**.
+- `platformer_physics_character.hpp`: stages motion through `PhysicsBridge`, then resolves against `InteractiveStage`.
+- `stage_physics_bridge.hpp`: provider-neutral physics callbacks and character collision resolution.
+
+Added an isolated adapter on this PR branch:
+- `WindowsNext/Source/Core/ori_platformer_adapter.hpp`
+- `WindowsNext/Tests/ori_platformer_adapter_test.cpp`
+
+The adapter deliberately reuses the existing `Motion`, `Input` and `Tuning` data types without changing the shared platformer implementation. It translates Ori's conventional Y-up Bash/Launch aim into the existing engine's Y-down coordinate system, reuses coyote/jump-buffer/double-jump/dash state, and supplies asymmetric gravity, jump-release cutting, Bash target deflection, grapple reel/detach, Launch, shard damage, melee energy, Spike and healing helpers.
+
+**Build status:** the test source is committed but has not been compiled in the repository's CMake/CTest workflow. No Windows/MSVC or target-hardware test is claimed. The PR branch contains the existing platformer headers, but the owning integration branch must reconcile its current head before cherry-picking or merging. Claude owns CMake/CI and application wiring under the current coordination ledger.
