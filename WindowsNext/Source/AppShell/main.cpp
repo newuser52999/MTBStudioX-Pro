@@ -44,7 +44,16 @@ static mtb::ProcessingStats processing_stats;
 static mtb::RgbaImage imported_image, resized_image;
 #include "../Core/background_job.hpp"
 static bool verify_warp=false;
-struct ResizeResult {mtb::gpu_lab::Method shader=mtb::gpu_lab::Method::Original;mtb::gpu_lab::Incident incident;mtb::RgbaImage image;mtb::settings::Compute actual=mtb::settings::Compute::Automatic;bool ok=false,filtered=false;double elapsed_ms=0;};
+struct ResizeResult {
+ mtb::gpu_lab::Method shader=mtb::gpu_lab::Method::Original;
+ mtb::gpu_lab::Incident incident;
+ std::shared_ptr<const mtb::GpuFilters> filters;
+ mtb::gpu_lab::Shape shape{};
+ mtb::RgbaImage image;
+ mtb::settings::Compute actual=mtb::settings::Compute::Automatic;
+ bool ok=false,filtered=false;
+ double elapsed_ms=0;
+};
 static mtb::BackgroundJob<ResizeResult> resize_job;
 static bool resizing=false;
 static void record_resize(unsigned w,unsigned h,mtb::settings::Compute actual,double ms,bool ok);
@@ -1068,6 +1077,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  resizing=resize_job.start([sel,fallback,dw,dh,plan=local_ai.render_plan(),filters=local_ai.gpu_filters()]{
  const auto started=std::chrono::steady_clock::now();
  ResizeResult result;result.image.width=dw;result.image.height=dh;
+ result.filters=filters;
+ result.shape={imported_image.width,imported_image.height,dw,dh};
  result.ok=mtb::upscale::execute_dx12_provider(dx12,resize_pipeline,sel,fallback,imported_image.pixels,imported_image.width,imported_image.height,dw,dh,result.image.pixels,result.actual,plan,&result.filtered,filters,&result.shader,&result.incident);
  result.elapsed_ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();
  return result;
@@ -1210,6 +1221,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(frame_ok){frames=0;sample_start=std::chrono::steady_clock::now();SetTimer(w,1,16,nullptr);}
  if(result&&result->incident)local_ai.observe_gpu_fault(result->incident);
  else if(!discard_resize&&(!result||!result->ok))local_ai.observe_failure(mtb::ai::v2::automatic::Failure::Resize);
+ else if(!discard_resize&&result&&result->ok&&result->shader!=mtb::gpu_lab::Method::Original)
+  local_ai.observe_gpu_job(result->filters,result->shader,result->shape,result->elapsed_ms);
  if(result&&!discard_resize&&preferences.monitoring)record_resize(result->image.width,result->image.height,result->actual,result->elapsed_ms,result->ok);
  std::wstring report=discard_resize?L"Processing result discarded.":L"Resize failed.";
  if(!discard_resize&&result&&result->ok){

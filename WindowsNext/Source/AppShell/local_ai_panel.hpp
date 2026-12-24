@@ -2,6 +2,7 @@
 #include "../Core/hybrid_engine.hpp"
 #include "../Core/managed_llama_server.hpp"
 #include "../Core/intelligence/automatic_learning.hpp"
+#include "../Core/intelligence/gpu_latency.hpp"
 #include <commdlg.h>
 #include <chrono>
 #include <future>
@@ -46,6 +47,7 @@ private:
  bool gpu_enabled_=false,health_unsaved_=false;
  ai::v2::gpu::Evaluate evaluator_;
  std::string gpu_device_;
+ ai::v2::gpu::LatencyWatch latency_;
  std::shared_ptr<const GpuFilters> gpu_filters_;
  std::wstring gpu_status_;
  std::wstring research_status_,render_report_;
@@ -244,6 +246,7 @@ private:
   if(!connection_->provider.ready())stores_+=L"     Offline guidance only";
  }
  void stop_study() {
+  latency_.reset_series();
   if(cancel_study_)cancel_study_->store(true);
   pending_={};
   study_status_.clear();
@@ -268,7 +271,9 @@ private:
   // The untitled project uses the account's explicit Web sources choice.
   policy.configure(sim_make::AiProvider::Local,true,pending_.options.online);
   if(pending_.benchmark){
-   plan_={};gpu_filters_.reset();gpu_status_.clear();
+   if(pending_.slowdown==ai::v2::gpu::Method::Original){
+    plan_={};gpu_filters_.reset();gpu_status_.clear();
+   }
    if(gpu_enabled_&&(!health_unsaved_||pending_.explicit_retest)){
     pending_.evaluate_gpu=evaluator_;pending_.device=gpu_device_;
    }
@@ -278,7 +283,9 @@ private:
     work=pending_,cancel=cancel_study_]{
     return automatic::run(path,policy,connection->provider,connection->knowledge.get(),work,*cancel);
    });
-  study_status_=pending_.benchmark&&pending_.options.online?L"Checking public references, then testing local filters...":
+  study_status_=pending_.slowdown!=ai::v2::gpu::Method::Original?
+     L"Repeated slow jobs. Rechecking DirectX 12 performance...":
+     pending_.benchmark&&pending_.options.online?L"Checking public references, then testing local filters...":
      (pending_.benchmark||pending_.memory)?L"Researching and testing resize methods locally...":L"Saving a failure observation...";
   pending_={};
   refresh();
@@ -305,6 +312,7 @@ private:
    render_report_.clear();
    if(gpu_enabled_&&!result.gpu_message.empty()){
     const auto& study=result.shader;
+    latency_.reset_series();
     gpu_filters_=study.filters;
     gpu_status_=gpu_filters_?L"Active   ":!options_.apply?L"Study only   ":L"Inactive   ";
     if(result.checked_gpu&&!result.after.paused()&&(study.area.passed||study.direct.passed||study.tiled.passed||study.half.passed||study.quad.passed))health_unsaved_=false;
@@ -748,11 +756,23 @@ public:
  upscale::RenderPlan render_plan()const {
   return connection_&&studying_allowed()&&options_.apply ? plan_ : upscale::RenderPlan{};
  }
+ void observe_gpu_job(const std::shared_ptr<const GpuFilters>& plan,ai::v2::gpu::Method shader,
+                      ai::v2::gpu::Shape shape,double ms)noexcept{
+  try{
+   if(!plan||plan!=gpu_filters()||!connection_||!connection_->provider.ready()||studying_.valid())return;
+   if(!latency_.observe(shader,shape,ms))return;
+   pending_.benchmark=true;
+   pending_.slowdown=shader;
+   launch_study();
+  }catch(...){ /* A completed job never depends on optional retuning. */ }
+ }
  void observe_gpu_fault(ai::v2::gpu::Incident event) noexcept {
   if(!connection_||!gpu_enabled_||!studying_allowed())return;
   try{
    if(event.device.empty())event.device=gpu_device_;
    if(!event||event.device!=gpu_device_)return;
+   latency_.reset_series();
+   pending_.slowdown=ai::v2::gpu::Method::Original;
    if(!event.transient()){
     // Drop the capability even if the model is busy or persistence fails.
     gpu_filters_.reset();

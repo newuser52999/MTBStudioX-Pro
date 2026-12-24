@@ -1,5 +1,6 @@
 #include "../../Source/Core/local_ai_startup.hpp"
 #include "../../Source/Core/intelligence/automatic_learning.hpp"
+#include "../../Source/Core/intelligence/gpu_latency.hpp"
 #include <iostream>
 #include <limits>
 
@@ -62,6 +63,22 @@ int main(){
     CHECK(choice.skip_reuse&&!choice.blocked);
     reuse.route(choice,true);
     CHECK(!choice.skip_reuse);
+    gpu::LatencyWatch watch;
+    auto now=gpu::LatencyWatch::Clock::time_point{};
+    auto sample=[&](double ms,unsigned w=12){
+        return watch.observe(Method::Quad,{w,8,2*w,16},ms,now);
+    };
+    for(double ms:{8.,2.,2.,2.,2.,2.,6.,2.,6.,6.})CHECK(!sample(ms));
+    CHECK(!sample(5,14)); // changing dimensions ends the series
+    CHECK(!sample(4));
+    for(int i=0;i<5;++i)CHECK(!sample(2));
+    CHECK(!sample(3)&&!sample(4)&&!sample(4)&&sample(4));
+    for(int i=0;i<12;++i)CHECK(!sample(i<6?1.:4.));
+    now+=std::chrono::minutes(11);
+    for(int i=0;i<6;++i)CHECK(!sample(.1));
+    CHECK(!sample(.2)&&!sample(.2)&&!sample(.2));
+    CHECK(!sample(std::numeric_limits<double>::quiet_NaN()));
+    std::cout<<"PASS warmup, changed workload, outliers, sustained slowdown and cooldown\\n";
     const auto dir=fs::temp_directory_path()/("mtb-health-"+std::to_string(
         std::chrono::steady_clock::now().time_since_epoch().count()));
     CHECK(fs::create_directory(dir));
@@ -152,5 +169,10 @@ int main(){
     CHECK(state().damaged&&run().snapshot&&calls==count+1);
     work.explicit_retest=true;
     CHECK(run().snapshot&&!state().paused());
+    work.explicit_retest=false;
+    work.slowdown=Method::Quad;
+    auto tuning=run();
+    CHECK(tuning.snapshot&&!state().mask&&prompt.find("three slow resize jobs")!=std::string::npos);
+    CHECK(tuning.gpu_message.find("Automatic performance review")!=std::string::npos);
     std::cout<<"PASS device loss, damaged cache and explicit recovery\n";
 }

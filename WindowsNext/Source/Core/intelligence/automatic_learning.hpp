@@ -450,6 +450,7 @@ struct Request {
     gpu::Evaluate evaluate_gpu;
     gpu::Incident gpu_event;
     bool explicit_retest=false;
+    gpu::Method slowdown=gpu::Method::Original;
     std::string device;
     std::vector<Failure> events;
     void observe(Failure item) {
@@ -518,7 +519,21 @@ inline void study_gpu(LocalLlmProvider& provider,const Inputs& material,const Re
     if(!evaluate){result.gpu_message="DX12 device or baseline unavailable.";return;}
     AiTaskRequest request;
     request.max_context_hits=material.ids.size();
-    const auto guidance=health.mask?"Previous GPU failures on this adapter. "+health.status()+" ":std::string{};
+    std::string guidance=health.mask?"Previous GPU failures on this adapter. "+health.status()+" ":std::string{};
+    if(work.slowdown!=gpu::Method::Original){
+        Record event;
+        event.algorithm_id=gpu::name(work.slowdown);
+        event.id="gpu-slow:v1:"+learning_detail::hex64(learning_detail::fnv1a64(
+            work.device+event.algorithm_id));
+        event.outcome=LearningOutcome::Partial;
+        event.profile_name="DX12 resize observation";
+        event.provenance=work.device;
+        event.why_explanation=event.algorithm_id+
+            " had three slow resize jobs. Recheck the alternatives with generated images.";
+        event.tags={"audit-only","gpu","latency"};
+        guidance+=event.why_explanation+" ";
+        batch.push_back(std::move(event));
+    }
     request.prompt=guidance+"Research alpha-aware 2x enlargement in DirectX 12. Direct reads four texels per pixel. "
         "Tiled loads 36 texels for 64 outputs in groupshared memory and requires a barrier. "
         "Which compute shader should we benchmark first? Reply with one word, Direct or Tiled.";
@@ -553,11 +568,17 @@ inline void study_gpu(LocalLlmProvider& provider,const Inputs& material,const Re
     note.why_explanation+=proposed&&(width=="8"||width=="16")?
         ". Proposed tile "+width+"x8.":". Fallback tile 8x8.";
     if(proposed)note.provenance+="; layout="+origin;
+    if(work.slowdown!=gpu::Method::Original){
+        note.provenance+="; latency review=";
+        note.provenance+=gpu::name(work.slowdown);
+    }
     if(health.mask)note.provenance+="; prior fault context="+health.status();
     material.annotate(note,replied);
     note.id="proposal:dx12-v2:"+learning_detail::hex64(
         learning_detail::fnv1a64(material.key+note.provenance+note.why_explanation));
     result.gpu_message=note.why_explanation;
+    if(work.slowdown!=gpu::Method::Original)
+        result.gpu_message="Automatic performance review after repeated slow jobs.\r\n"+result.gpu_message;
     batch.push_back(std::move(note));
     const auto reason=history.explore(proposal);
     health.route(proposal,work.explicit_retest);

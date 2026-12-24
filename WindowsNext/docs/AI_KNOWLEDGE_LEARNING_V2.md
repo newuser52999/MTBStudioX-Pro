@@ -81,8 +81,16 @@ The local model proposes Direct or Tiled as the first candidate and an 8×8 or 1
 | AreaCS | Sums exact pixel overlaps with opacity-weighted color using integer arithmetic. | Both axes shrink by up to 5×. Divide each input dimension by its greatest common divisor with the output dimension. The product must fit within 65,535 to keep accumulation in range. |
 | DirectCS | Reads four clamped neighbors and interpolates opacity and associated color. | Exactly 2× enlargement. |
 | TiledCS | Shares input texels across a thread group, including a border. | Exactly 2×. An 8×8 group loads 36 texels for 64 outputs. A 16×8 group loads 60 for 128. |
+| QuadCS | A thread reads a 3×3 neighborhood once to produce a 2×2 output block. | Exactly 2× enlargement. |
+| HalfCS | Reads one 2×2 block with opacity weighting for each output pixel. | Both dimensions halved exactly. |
 
-Each candidate must correct a baseline error, match all channels of an independent reference on 12 generated cases and repeat exactly. For two passing enlargement shaders, the editor checks a larger fixture, warms up and alternates dispatch order across seven timed pairs. Tiled needs at least six wins and a median below 95% of Direct to replace it. Timings measure dispatch on a 129×97 to 258×194 workload. They exclude transfers, allocation and inference. Performance on other workloads can differ.
+A shader must correct a baseline error, agree with an independent reference on 12 generated inputs and repeat exactly. Passing kernels compete separately for outputs up to 131,072 pixels and for larger outputs. The editor tests 129×97 and 512×288 images at double size, then the reverse reductions. After warmup it interleaves seven rounds and checks the pixels. A challenger needs six wins and a median dispatch time below 95% of the incumbent's median. Other supported reductions use AreaCS.
+
+A second comparison times the whole synchronous resize, including transfers, allocations, fence waits and readback. The inputs change each round to expose stale data. Reuse requires seven cache hits, correct pixels, six wins and the same median margin. The editor retains at most one matching set of resources per active plan and caps the estimated payload at 60 MiB. These measurements describe the test workloads on this device. They do not predict every export.
+
+With a connected local model and verified filters active, the editor watches successful resize jobs of the same dimensions and shader. After a cold job and five samples, three consecutive jobs slower than the rolling median by both 50% and 0.5 ms trigger a fresh study. The monitor waits ten minutes before collecting another series. Only the shader and a general slowdown observation enter the learning record. The monitor keeps dimensions and timings in memory. The existing performance log has its own controls.
+
+A failed kernel or tile layout is excluded from future studies on this adapter and driver. Reuse failures disable reuse. Memory pressure alone does not blacklist a shader. Device loss pauses tuning. Restore the device and choose **Retest** to test blocked paths again. Only successful checks can restore eligibility. A simulated failure in the Windows test exercises restart, fallback and recovery.
 
 The first complete ratio for each layout is stored by adapter description, vendor, device, revision, reported driver and shader version. A subsequent study tries the unmeasured layout. After both have run, a clear historical advantage guides the next experiment. The model also receives the previous numeric ratios. Every activation requires a new run on the current DirectX device and a successful update of the evidence store. Restart, reconnect, **Retest** and an observed resize failure trigger verification. Turning off **GPU tests** clears the live pipelines and retains the records. Turning off **Apply verified** restores original output on subsequent jobs. A completed export stays unchanged.
 
@@ -103,6 +111,7 @@ The local model receives the excerpts as unverified data. It can suggest the fir
 | `connection.cfg` | Server address, model ID, startup preference and optional local GGUF path. A missing or invalid profile disables automatic connection. |
 | `automatic.cfg` | Opt-in for local studies. Missing or damaged preferences disable automatic learning. |
 | `render.cfg` | Separate preferences for Web sources and Apply verified. Both default to off. |
+| `dx12-*.health` | Device, driver and shader-specific exclusions. A damaged file pauses tuning until a successful explicit retest. |
 | `gpu.cfg` | GPU test preference. Missing or damaged settings disable the test. |
 | `opencv.excerpt`, `w3c.excerpt`, `microsoft.excerpt` | Short unverified passages with retrieval timestamps. Can be deleted with the editor closed. |
 | `automatic.lock` | Coordinates writers across editor instances. The operating system releases the lock on exit. |
