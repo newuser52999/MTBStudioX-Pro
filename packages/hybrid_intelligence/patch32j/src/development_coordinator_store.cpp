@@ -19,7 +19,7 @@ struct Writer {
  std::vector<unsigned char> d;
  void u8(std::uint8_t v){d.push_back(v);}
  void u32(std::uint32_t v){for(unsigned i=0;i<4u;++i)u8(static_cast<std::uint8_t>((v>>(i*8u))&0xffu));}
- bool str(const std::string& v){if(v.size()>kMaxString)return false;u32(static_cast<std::uint32_t>(v.size()));for(unsigned char c:v)d.push_back(c);return d.size()<=kMaxFile;}
+ bool str(const std::string& v){if(v.size()>kMaxString)return false;u32(static_cast<std::uint32_t>(v.size()));for(char raw:v)d.push_back(static_cast<unsigned char>(raw));return d.size()<=kMaxFile;}
 };
 struct Reader {
  const std::vector<unsigned char>& d;std::size_t p{0};bool good{true};
