@@ -50,7 +50,7 @@ Result execute(const Request& request) {
  Result result{};
  if(!safe_component(request.workspace_root)||!safe_component(request.working_directory)||
     !safe_component(request.executable_relative_path)||request.executable_relative_path.front()=='/'||
-    !valid_limits(request.limits)||!request.network_disabled||request.arguments.size()>256u) {
+    !valid_limits(request.limits)||!request.network_disabled||!request.workspace_is_disposable||request.arguments.size()>256u) {
   result.status=Status::InvalidRequest;
   result.message="request must use bounded paths/limits and explicitly require network isolation";
   return result;
@@ -85,7 +85,7 @@ Result execute(const Request& request) {
   (void)setpgid(0,0);
   (void)dup2(out_pipe[1],STDOUT_FILENO);(void)dup2(err_pipe[1],STDERR_FILENO);
   close(out_pipe[1]);close(err_pipe[1]);
-  (void)prctl(PR_SET_NO_NEW_PRIVS,1,0,0,0);
+  if(prctl(PR_SET_NO_NEW_PRIVS,1,0,0,0)!=0) _exit(126);
   const auto mem=static_cast<rlim_t>(request.limits.memory_bytes);
   if(!set_limit(RLIMIT_AS,mem)||!set_limit(RLIMIT_CPU,static_cast<rlim_t>(request.limits.cpu_seconds))||
      !set_limit(RLIMIT_FSIZE,static_cast<rlim_t>(request.limits.file_bytes))||
@@ -104,7 +104,7 @@ Result execute(const Request& request) {
   args.push_back(executable.string().replace(0,root.string().size(),"/workspace"));
   args.insert(args.end(),request.arguments.begin(),request.arguments.end());
   std::vector<char*> argv;argv.reserve(args.size()+1u);
-  for(auto& a:args) argv.push_back(a.data());argv.push_back(nullptr);
+  for(auto& a:args) { argv.push_back(a.data()); }\n  argv.push_back(nullptr);
   char env_path[]="PATH=/usr/bin:/bin";char env_home[]="HOME=/workspace";char env_lang[]="LANG=C";
   char* envp[]{env_path,env_home,env_lang,nullptr};
   execve(bwrap.c_str(),argv.data(),envp);
