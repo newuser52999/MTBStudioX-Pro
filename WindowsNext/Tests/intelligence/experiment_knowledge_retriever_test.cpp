@@ -88,8 +88,8 @@ int main() {
         GetTempFileNameW(temp_dir, L"mtb", 0, temp_file) == 0) return 8;
     DeleteFileW(temp_file);
     AppendOnlyExperimentLedger writer(temp_file);
-    for (const auto& finding : records) {
-        if (!writer.append(finding).success) { DeleteFileW(temp_file); return 9; }
+    for (std::size_t i = 0; i + 1 < records.size(); ++i) {
+        if (!writer.append(records[i]).success) { DeleteFileW(temp_file); return 9; }
     }
     query.task_class = "pathfinding";
     query.include_failed_lessons = true;
