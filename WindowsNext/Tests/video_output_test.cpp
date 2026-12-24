@@ -20,6 +20,16 @@ static void recording_audio_test(){
  assert(pcm.str()==std::string(reinterpret_cast<const char*>(input.data()),input.size()*sizeof(float)));
  assert(track.append(pcm,input.data(),480,48000,2,41500));
  assert(track.frames()==2400);
+ // A real pause advances the file position and retains the complete next block.
+ std::string padded(6000*2*sizeof(float),char(0));
+ std::ostringstream after_gap(padded);
+ track.reset();
+ assert(track.append(after_gap,input.data(),480,48000,2,0));
+ assert(track.append(after_gap,input.data()+960,480,48000,2,100000));
+ assert(track.frames()==5280);
+ assert(after_gap.str().substr(960*sizeof(float),8640*sizeof(float))==std::string(8640*sizeof(float),char(0)));
+ assert(after_gap.str().substr(9600*sizeof(float),960*sizeof(float))==
+        std::string(reinterpret_cast<const char*>(input.data()+960),960*sizeof(float)));
  track.reset();
  std::ostringstream mono;
  for(int block=0;block<441;++block)
@@ -46,6 +56,11 @@ int main(int argc,char** argv){
  }
  for(auto fps:{60u,120u,240u}){
   assert(frame_ns(3600ull*fps,fps)==3600000000000ull);
+  for(auto frame:{0ull,1ull,2ull,3599ull,86400ull*fps})
+   assert(nearest_frame(frame_ns(frame,fps),fps)==frame);
+  assert(nearest_frame(30000050000ull,fps)==30*fps);
+  // Five renders at 10 ms take six slots at 120 FPS, three at 60.
+  assert(nearest_frame(50000000,fps)==fps/20);
   s.fps=fps;
   auto args=encode(s,L"output.mp4");
   assert(value(args,L"-vf").find(L"fps="+std::to_wstring(fps)+L",")==0);

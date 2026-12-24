@@ -4,6 +4,7 @@
 #include "../Core/dx12_viewport.hpp"
 #include "../Core/windows_wasapi_backend.hpp"
 #include <mutex>
+#include <condition_variable>
 #include <fstream>
 #include <chrono>
 #include <mmsystem.h>
@@ -16,10 +17,11 @@ class Session {
  HWND owner=nullptr;
  std::thread worker;
  std::mutex guard;
+ std::condition_variable changed;
  std::vector<unsigned char> latest;
  std::uint64_t serial=0;
  Clock::time_point epoch;
- std::atomic<bool> stop{false},cancel{false},queued{false};
+ std::atomic<bool> stop{false},cancel{false};
  std::ofstream pcm;
  RecordingAudio track;
  bool audio_error=false;
@@ -30,21 +32,64 @@ class Session {
    ~Precision(){if(result==TIMERR_NOERROR)timeEndPeriod(1);}
   } precision;
   std::vector<unsigned char> pixels;
-  std::uint64_t seen=0;
-  for(;;){
-   if(cancel)return false;
-   auto deadline=epoch+std::chrono::duration_cast<Clock::duration>(std::chrono::nanoseconds(frame_ns(total,fps)));
-   if(stop&&total&&deadline>=stop_time)return true;
-   if(Clock::now()>deadline+std::chrono::seconds(3))return false;
-   std::this_thread::sleep_until(deadline);
-   {
-    std::lock_guard<std::mutex> lock(guard);
-    if(serial!=seen){pixels.swap(latest);seen=serial;}
-    else ++repeated;
+  std::unique_lock<std::mutex> lock(guard);
+  pixels.swap(latest); // The menu captures frame zero before starting the worker.
+  if(pixels.empty())return false;
+  auto seen=serial;
+  auto slot=[&](Clock::time_point t){
+   return nearest_frame(std::chrono::duration_cast<std::chrono::nanoseconds>(t-epoch).count(),fps);
+  };
+  auto deadline=[&](std::uint64_t index){
+   return epoch+std::chrono::duration_cast<Clock::duration>(std::chrono::nanoseconds(frame_ns(index,fps)));
+  };
+  auto emit_until=[&](std::uint64_t limit,bool fresh){
+   while(total<limit){
+    if(cancel||!encoder.send(pixels))return false;
+    if(!fresh)++repeated;
+    fresh=false;
+    ++total;
    }
-   if(!stop&&!queued.exchange(true))PostMessageW(owner,tick,0,0);
-   if(pixels.empty()||!encoder.send(pixels))return false;
-   ++total;
+   return true;
+  };
+  auto previous_request=epoch;
+  const auto period=deadline(1)-epoch;
+  for(;;){
+   // At most one render is outstanding. Ask for it before writing the
+   // previous image so GPU work can overlap a blocking FFmpeg pipe write.
+   auto due=deadline(total+1);
+   // If rendering itself consumed a whole interval, request the next
+   // frame immediately. Rounding a late image to the nearest slot must
+   // not impose extra idle time on a saturated renderer.
+   if(Clock::now()-previous_request<period)
+    changed.wait_until(lock,due,[&]{return stop.load();});
+   if(stop){
+    lock.unlock();
+    return !cancel&&emit_until((std::max)(total+1,slot(stop_time)),true);
+   }
+   auto now=Clock::now();
+   if(now>due+std::chrono::seconds(3))return false;
+   previous_request=now;
+   auto next=(std::max)(total+1,slot(now));
+   lock.unlock();
+   PostMessageW(owner,tick,0,0);
+   if(!emit_until(next,true))return false;
+   lock.lock();
+   // A late frame wakes us immediately instead of costing a second interval.
+   // A modal dialog may delay dispatch for seconds. Keep the encoder
+   // going with the previous image without queuing more window messages.
+   while(!changed.wait_for(lock,std::chrono::milliseconds(250),[&]{return serial!=seen||stop.load();})){
+    auto through=slot(Clock::now());
+    if(through>total+3*fps)return false;
+    lock.unlock();
+    if(!emit_until(through,false))return false;
+    lock.lock();
+   }
+   if(serial==seen){
+    lock.unlock();
+    return !cancel&&emit_until(slot(stop_time),false);
+   }
+   pixels.swap(latest);
+   seen=serial;
   }
  }
  Clock::time_point stop_time;
@@ -73,9 +118,9 @@ public:
  bool recording()const{return active()&&live&&!stop;}
  bool frame(Dx12Viewport& view){
   std::lock_guard<std::mutex> lock(guard);
-  queued=false;
   if(!view.copy_frame(latest))return false;
   ++serial;
+  changed.notify_one();
   return true;
  }
  // Called on the application thread for each accepted WASAPI block.
@@ -91,7 +136,7 @@ public:
   auto base=out.wstring()+suffix;
   temp=base+L".video.mp4";raw=base+L".pcm";packed=base+L".mux.mp4";log=base+L".log";
   live=config.source==Source::Preview;
-  track.reset();total=repeated=0;stop=false;cancel=false;queued=false;success=false;audio_error=false;
+  track.reset();total=repeated=0;stop=false;cancel=false;success=false;audio_error=false;
   if(live){
    pcm.open(raw,std::ios::binary);
    if(!pcm)throw std::runtime_error("temporary audio");
@@ -106,7 +151,9 @@ public:
   if(abort)cancel=true;
   if(!stop){
    if(pcm.is_open()){pcm.close();if(!pcm)audio_error=true;}
+   std::lock_guard<std::mutex> lock(guard);
    stop_time=Clock::now();stop=true;
+   changed.notify_one();
   }
  }
  void collect(){
