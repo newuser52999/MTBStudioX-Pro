@@ -248,6 +248,61 @@ public:
     if (hits.size() > limit) hits.resize(limit);
     return hits;
   }
+
+  bool save_to_file(const std::filesystem::path& path) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::ostringstream payload;
+    payload << entries_.size() << '\\n';
+    for (const auto& e : entries_) {
+      if (!valid(e)) return false;
+      payload << std::quoted(e.id) << ' ' << std::quoted(e.domain) << ' '
+        << std::quoted(e.title) << ' ' << std::quoted(e.content) << ' '
+        << std::quoted(e.source) << ' ' << static_cast<int>(e.verified) << ' '
+        << e.confidence << ' ' << e.timestamp << ' ' << e.tags.size() << '\\n';
+      for (const auto& tag : e.tags) payload << std::quoted(tag) << ' ';
+      payload << '\\n';
+    }
+    const auto body = payload.str();
+    return learning_detail::atomic_write(path, learning_detail::wrap("MTBKNOWLEDGE", body));
+  }
+
+  bool load_from_file(const std::filesystem::path& path,
+                      std::uintmax_t max_bytes = 32ull*1024ull*1024ull) {
+    std::string payload;
+    if (!learning_detail::read_checked(path, "MTBKNOWLEDGE", payload, max_bytes)) return false;
+    std::istringstream in(payload);
+    std::size_t count = 0;
+    if (!(in >> count) || count > kMaxEntries) return false;
+    std::vector<KnowledgeEntry> next;
+    next.reserve(count);
+    std::unordered_set<std::string> ids;
+    for (std::size_t i = 0; i < count; ++i) {
+      KnowledgeEntry e;
+      int verified = 0;
+      std::size_t tags = 0;
+      if (!(in >> std::quoted(e.id) >> std::quoted(e.domain) >>
+        std::quoted(e.title) >> std::quoted(e.content) >> std::quoted(e.source) >>
+        verified >> e.confidence >> e.timestamp >> tags) ||
+        (verified != 0 && verified != 1) || tags > 64) return false;
+      e.verified = verified != 0;
+      e.tags.resize(tags);
+      for (auto& tag : e.tags) if (!(in >> std::quoted(tag))) return false;
+      if (!valid(e) || !ids.insert(e.id).second) return false;
+      next.push_back(std::move(e));
+    }
+    in >> std::ws;
+    if (!in.eof()) return false;
+    std::lock_guard<std::mutex> lock(mutex_);
+    entries_ = std::move(next);
+    return true;
+  }
+
+  bool load_from_file_with_backup(const std::filesystem::path& path,
+                      std::uintmax_t max_bytes = 32ull*1024ull*1024ull) {
+    if (load_from_file(path, max_bytes)) return true;
+    auto backup = path; backup += ".bak";
+    return load_from_file(backup, max_bytes);
+  }
 };
 
 struct AlgorithmLearningRecord {
