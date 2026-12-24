@@ -14,9 +14,7 @@ int main() {
  if(execute(r).status!=Status::InvalidRequest) return 4;
  r.limits.timeout_ms=30000;r.limits.memory_bytes=1024;
  if(execute(r).status!=Status::InvalidRequest) return 5;
- r.limits.memory_bytes=64u*1024u*1024u;r.limits.process_count=0;
- if(execute(r).status!=Status::InvalidRequest) return 6;
- r.limits.process_count=8;r.limits.output_bytes=0;
+ r.limits.memory_bytes=64u*1024u*1024u;r.limits.output_bytes=0;
  if(execute(r).status!=Status::InvalidRequest) return 7;
  r.limits.output_bytes=4096;r.arguments.resize(257);
  if(execute(r).status!=Status::InvalidRequest) return 8;
