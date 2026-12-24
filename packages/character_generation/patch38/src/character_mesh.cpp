@@ -100,11 +100,11 @@ Result generate_humanoid_mesh(const procgen::CharacterRecipe& recipe,
   const double rz=radius*0.78;
   const auto base=static_cast<std::uint32_t>(out.mesh.vertices.size());
   for(std::uint32_t lat=0;lat<=settings.latitude_rings;++lat) {
-   const double v=static_cast<double>(lat)/settings.latitude_rings;
+   const double v=static_cast<double>(lat)/static_cast<double>(settings.latitude_rings);
    const double phi=pi*v;
    const double sy=std::cos(phi), ring=std::sin(phi);
    for(std::uint32_t lon=0;lon<=settings.longitude_segments;++lon) {
-    const double u=static_cast<double>(lon)/settings.longitude_segments;
+    const double u=static_cast<double>(lon)/static_cast<double>(settings.longitude_segments);
     const double theta=2.0*pi*u;
     const procgen::Vec3 normal{ring*std::cos(theta),sy,ring*std::sin(theta)};
     const procgen::Vec3 position{joint.bind_position.x+rx*normal.x,
