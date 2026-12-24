@@ -40,15 +40,23 @@ def required_files(quant):
             if not name.endswith(".gguf") or name.endswith(f"_{quant}.gguf")}
 
 
+def verify_file(root, name, expected):
+    path = root / name
+    # Aero-Ex resolves flat filenames first. Never let an unchecked copy win.
+    if "/" in name and not name.startswith("dinov3/") and (root / path.name).exists():
+        raise ValueError(f"Move the conflicting flat file out of Trellis2: {path.name}")
+    if not path.is_file():
+        if path.is_symlink() or path.exists():
+            raise ValueError(f"Expected a regular model file at {path}")
+        raise FileNotFoundError(f"Missing model file: {name}")
+    with path.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
+            raise ValueError(f"Unexpected model file {name}. Check the pinned revision.")
+
+
 def verify(root, quant):
     for name, expected in required_files(quant).items():
-        path = root / name
-        # Aero-Ex resolves flat filenames first. Never let an unchecked copy win.
-        if "/" in name and not name.startswith("dinov3/") and (root / path.name).exists():
-            raise ValueError(f"Move the conflicting flat file out of Trellis2: {path.name}")
-        with path.open("rb") as stream:
-            if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
-                raise ValueError(f"Unexpected model file {name}. Check the pinned revision.")
+        verify_file(root, name, expected)
 
 
 def prepare(path):
