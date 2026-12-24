@@ -16,6 +16,9 @@ double radius_for(const std::string& name,const procgen::CharacterRecipe& r) noe
  if(name=="head") return r.height*0.105;
  if(name.find("shoulder")!=std::string::npos) return r.shoulder_width*0.20;
  if(name.find("elbow")!=std::string::npos) return r.arm_length*0.105;
+ if(name.find("wrist")!=std::string::npos) return r.arm_length*0.065;
+ if(name.find("finger")!=std::string::npos) return r.arm_length*0.025;
+ if(name.find("thumb")!=std::string::npos) return r.arm_length*0.03;
  if(name.find("hand")!=std::string::npos) return r.arm_length*0.095;
  if(name.find("hip")!=std::string::npos) return r.hip_width*0.23;
  if(name.find("knee")!=std::string::npos) return r.leg_length*0.095;
