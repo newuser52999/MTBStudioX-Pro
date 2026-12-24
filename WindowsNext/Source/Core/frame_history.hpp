@@ -8,9 +8,20 @@
 #include <locale>
 #include <iomanip>
 namespace mtb {
+// Disjoint wall-clock intervals on the editor thread. A call can round
+// to zero. Missing or inconsistent intervals are never reported as zero.
+struct FrameStages {
+ double present_ms=-1,fence_ms=-1;
+ bool valid(double frame_ms)const{
+  return std::isfinite(frame_ms)&&frame_ms>0&&present_ms>=0&&fence_ms>=0&&
+         present_ms+fence_ms<=frame_ms;
+ }
+ double other_ms(double frame_ms)const{return frame_ms-(present_ms+fence_ms);}
+};
 class FrameHistory {
  static constexpr std::size_t capacity=240;
  std::array<double,capacity> values_{},gpu_{};
+ std::array<FrameStages,capacity> stages_{};
  std::size_t next_=0,count_=0;
  std::uint64_t last_revision_=0;
  std::size_t index(std::size_t i)const{return (next_+capacity-count_+i)%capacity;}
@@ -27,34 +38,43 @@ class FrameHistory {
  }
 public:
  void reset(){next_=count_=0;last_revision_=0;}
- void add(double ms,double gpu_ms=0){
+ void add(double ms,double gpu_ms=0,FrameStages stages={}){
   if(!valid(ms))return;
   values_[next_]=ms;
+  stages_[next_]=stages.valid(ms)?stages:FrameStages{};
   gpu_[next_]=valid(gpu_ms)?gpu_ms:0;
   next_=(next_+1)%capacity;
   if(count_<capacity)++count_;
  }
  // A retained tick or a memory-wait clear is not a new rendered sample.
- bool presented(std::uint64_t revision,double ms,double gpu_ms,bool retained,bool waiting){
+ bool presented(std::uint64_t revision,double ms,double gpu_ms,bool retained,bool waiting,FrameStages stages={}){
   if(!revision||revision==last_revision_||retained||waiting||!valid(ms))return false;
   last_revision_=revision;
-  add(ms,gpu_ms);
+  add(ms,gpu_ms,stages);
   return true;
  }
  std::size_t size()const{return count_;}
  double at(std::size_t i)const{return i<count_?values_[index(i)]:0;}
  double gpu_at(std::size_t i)const{return i<count_?gpu_[index(i)]:0;}
+ FrameStages stages_at(std::size_t i)const{return i<count_?stages_[index(i)]:FrameStages{};}
  std::size_t gpu_count()const{
   return std::count_if(gpu_.begin(),gpu_.begin()+count_,valid);
  }
- bool export_csv(std::ostream& out,bool include_gpu=false)const{
+ bool export_csv(std::ostream& out,bool include_gpu=false,bool include_stages=false)const{
+  if(include_stages)include_gpu=true;
   out.imbue(std::locale::classic());
-  out<<"frame,frame_ms"<<(include_gpu?",gpu_ms":"")<<'\n'<<std::setprecision(10);
+  out<<"frame,frame_ms"<<(include_gpu?",gpu_ms":"")
+     <<(include_stages?",present_ms,fence_ms,other_ms":"")<<'\n'<<std::setprecision(10);
   for(std::size_t i=0;i<count_;++i){
    out<<i+1<<','<<at(i);
    if(include_gpu){
     out<<',';
     if(gpu_at(i)>0)out<<gpu_at(i);
+   }
+   if(include_stages){
+    const auto t=stages_at(i);
+    if(t.valid(at(i)))out<<','<<t.present_ms<<','<<t.fence_ms<<','<<t.other_ms(at(i));
+    else out<<",,,";
    }
    out<<'\n';
   }

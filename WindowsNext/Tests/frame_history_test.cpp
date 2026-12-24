@@ -40,6 +40,28 @@ int main(){
  if(h.gpu_percentile_ms(95)!=233.5||h.gpu_percentile_ms(100)!=239.5)return 18;
  for(int i=0;i<240;++i)h.add(3,std::numeric_limits<double>::infinity());
  if(h.gpu_count()||h.gpu_percentile_ms(95)||h.percentile_ms(95)!=3)return 19;
+ h.reset();
+ if(!h.presented(1,20,7,false,false,{15,2})||h.presented(1,20,5,false,false,{2,1})||
+    h.presented(2,20,5,true,false,{2,1})||h.presented(3,20,5,false,true,{2,1}))return 20;
+ h.add(5,0,{0,0});
+ h.add(4,2,{4,1});
+ h.add(3,1,{std::numeric_limits<double>::quiet_NaN(),0});
+ h.add(2,1,{-1,1});
+ h.add(1,1,{1,0});
+ std::ostringstream detail;
+ if(!h.export_csv(detail,true,true)||detail.str()!=
+    "frame,frame_ms,gpu_ms,present_ms,fence_ms,other_ms\n"
+    "1,20,7,15,2,3\n2,5,,0,0,5\n3,4,2,,,\n4,3,1,,,\n5,2,1,,,\n6,1,1,1,0,0\n")return 21;
+ for(int i=1;i<=300;++i)h.add(i+2,0,{double(i),1});
+ for(int i=0;i<240;++i){
+  const auto t=h.stages_at(i);
+  if(!t.valid(h.at(i))||t.present_ms!=i+61||t.fence_ms!=1||t.other_ms(h.at(i))!=1)return 22;
+ }
+ h.reset();
+ if(h.stages_at(0).valid(1))return 23;
+ h.add(5);
+ if(h.stages_at(0).valid(5))return 24;
+ std::cout<<"PASS present and fence intervals, overlap with GPU time, missing and zero durations, paired wraparound\n";
  std::cout<<"PASS paired presentation and GPU times, unavailable readings, wraparound, percentiles and CSV\n";
  return 0;
 }

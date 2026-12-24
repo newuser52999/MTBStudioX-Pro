@@ -130,14 +130,18 @@ struct Editor {
   // The driver already requires an empty WindowsNext profile. Refuse to
   // confirm any overwrite if a report has appeared since startup.
   const auto csv=profile/L"performance.csv";
-  require(!fs::exists(csv),"unexpected prior frame export");
+  const auto stages=profile/L"performance-stages.csv";
+  require(!fs::exists(csv)&&!fs::exists(stages),"unexpected prior frame export");
   const auto line=read();
   const auto shown=counter(line,L"Frame samples ");
   const auto timed=counter(line,L"GPU samples ");
   require(shown>0&&shown<=240&&timed<=shown,"invalid live timing counters");
   require(PostMessageW(main,WM_COMMAND,103,0)!=FALSE,"export timing command");
   dialog_result(L"performance.csv");
-  std::ifstream stream(csv);
+  std::ifstream stream(csv),detail(stages);
+  std::string split;
+  require(std::getline(detail,split)&&split=="frame,frame_ms,gpu_ms,present_ms,fence_ms,other_ms",
+          "frame stage header");
   std::string row;
   require(std::getline(stream,row)&&row=="frame,frame_ms,gpu_ms","timing header");
   unsigned rows=0,measurements=0;
@@ -146,18 +150,39 @@ struct Editor {
    const auto value=std::stod(field,&end);
    return end==field.size()&&std::isfinite(value)&&value>0;
   };
+  double slow=0,slow_present=0,slow_fence=0,slow_other=0;
   while(std::getline(stream,row)){
    const auto first=row.find(','),second=row.find(',',first+1);
    require(first!=std::string::npos&&second!=std::string::npos&&
            row.substr(0,first)==std::to_string(++rows)&&
            positive(row.substr(first+1,second-first-1)),"invalid frame duration");
+   require(std::getline(detail,split)&&split.find(row+",")==0,"mismatched frame exports");
+   std::size_t start=row.size()+1;
+   auto interval=[&](bool last){
+    const auto end=split.find(',',start);
+    require(last==(end==std::string::npos),"invalid stage column count");
+    const auto field=split.substr(start,end-start);
+    std::size_t used=0;
+    const double ms=std::stod(field,&used);
+    require(used==field.size()&&std::isfinite(ms)&&ms>=0,"invalid stage duration");
+    if(!last)start=end+1;
+    return ms;
+   };
+   const auto frame=std::stod(row.substr(first+1,second-first-1));
+   const double present=interval(false),fence=interval(false),other=interval(true);
+   require(std::abs(present+fence+other-frame)<=1e-7*(1+frame),"frame stages do not sum to elapsed time");
+   if(frame>slow){slow=frame;slow_present=present;slow_fence=fence;slow_other=other;}
    if(second+1<row.size()){
     require(positive(row.substr(second+1)),"invalid GPU duration");
     ++measurements;
    }
   }
   require(stream.eof()&&rows>=shown&&rows<=240&&(!timed||measurements),"incomplete timing export");
+  require(!std::getline(detail,split)&&detail.eof(),"unexpected extra frame stages");
   fs::copy_file(csv,output/L"performance.csv");
+  fs::copy_file(stages,output/L"performance-stages.csv");
+  std::wcout<<L"PASS editor frame stages, rows "<<rows<<L", slowest ms "<<slow
+            <<L", present "<<slow_present<<L", fence "<<slow_fence<<L", other "<<slow_other<<std::endl;
   std::wcout<<L"PASS editor performance CSV, frames "<<rows<<L", valid GPU timings "<<measurements
             <<L", missing "<<rows-measurements<<std::endl;
   SendMessageW(GetDlgItem(main,112),BM_CLICK,0,0);

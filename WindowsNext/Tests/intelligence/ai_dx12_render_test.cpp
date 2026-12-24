@@ -320,11 +320,13 @@ static void verify_texture_edits(mtb::Dx12Device& device,const std::shared_ptr<c
     // a disabled monitor or invalidation. Optional timing cannot block a draw.
     inject(TestPoint::TimingMap,E_FAIL);
     REQUIRE(viewport.clear_frame(device,true)&&viewport.gpu_ms()<0);
+    if(viewport.presented_revision())REQUIRE(viewport.stages().valid(60000));
     inject(TestPoint::Off,S_OK);
     REQUIRE(viewport.clear_frame(device,false)&&viewport.gpu_ms()<0);
+    REQUIRE(!viewport.stages().valid(60000));
     REQUIRE(viewport.clear_frame(device,true));
     viewport.invalidate();
-    REQUIRE(viewport.gpu_ms()<0&&!viewport.presented_revision());
+    REQUIRE(viewport.gpu_ms()<0&&!viewport.presented_revision()&&!viewport.stages().valid(60000));
     std::cout<<"PASS viewport timestamp gaps on unavailable readback, monitoring off and invalidation"<<std::endl;
     // Query real D3D12 texture layouts without allocating a large image.
     // Use a synthetic limit that passes the generic recovery threshold

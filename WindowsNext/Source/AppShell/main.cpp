@@ -218,6 +218,20 @@ static LRESULT CALLBACK graph_proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   label(8,blue,frame);
   label(rc.right/2,green,timed?gpu:L"GPU timing unavailable");
  }
+ if(stats.count&&rc.bottom>=74){
+  // Use one actual frame. Independent percentiles are not additive.
+  std::size_t slow=0;
+  for(std::size_t i=1;i<stats.count;++i)if(history.at(i)>history.at(slow))slow=i;
+  const auto t=history.stages_at(slow);
+  if(t.valid(stats.max_ms)){
+   wchar_t detail[160]{};
+   swprintf_s(detail,L"Slowest frame   %.2f ms    |    Present %.2f    Fence %.2f    Other %.2f ms",
+              stats.max_ms,t.present_ms,t.fence_ms,t.other_ms(stats.max_ms));
+   rc.bottom-=18;
+   SetTextColor(dc,GetSysColor(COLOR_WINDOWTEXT));
+   TextOutW(dc,8,rc.bottom+1,detail,static_cast<int>(wcslen(detail)));
+  }
+ }
  if(stats.count>1&&rc.bottom>24&&rc.right>1){
   double scale=(std::max)(stats.max_ms,16.67);
   for(std::size_t i=0;i<stats.count;++i)scale=(std::max)(scale,history.gpu_at(i));
@@ -1639,7 +1653,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   if(!monitoring)return 0;
   const double elapsed_ms=std::chrono::duration<double,std::milli>(end-start).count();
   if(history.presented(viewport.presented_revision(),elapsed_ms,viewport.gpu_ms(),
-                       retained,!character_mode&&gpu_preview.waiting()))++frames;
+                       retained,!character_mode&&gpu_preview.waiting(),viewport.stages()))++frames;
   double elapsed=std::chrono::duration<double>(end-sample_start).count();
   if(elapsed>=sample_seconds){fps=frames/elapsed;frames=0;sample_start=end;refresh_status();if(graph_window)InvalidateRect(graph_window,nullptr,FALSE);}
   return 0;
@@ -1653,8 +1667,20 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_COMMAND&&LOWORD(a)==103&&HIWORD(a)==BN_CLICKED){
  if(!history.size()){MessageBoxW(w,L"No frame measurements available.",L"Performance export",MB_OK);return 0;}
  try{auto p=config_path();if(p.empty())throw 1;std::filesystem::create_directories(p.parent_path());p=p.parent_path()/L"performance.csv";
- if(std::filesystem::exists(p)&&MessageBoxW(w,L"Replace previous performance.csv?",L"Performance export",MB_YESNO)!=IDYES)return 0;
- std::ofstream out(p);bool ok=history.export_csv(out,true);out.close();if(!ok||!out)throw 1;MessageBoxW(w,p.c_str(),L"Performance report saved",MB_OK);
+ const auto stages=p.parent_path()/L"performance-stages.csv";
+ if((std::filesystem::exists(p)||std::filesystem::exists(stages))&&
+    MessageBoxW(w,L"Replace performance.csv and performance-stages.csv?",L"Performance export",MB_YESNO)!=IDYES)return 0;
+ const auto snapshot=history;
+ auto save=[&](const auto& path,bool detail){
+  std::ofstream out(path);
+  const bool ok=snapshot.export_csv(out,true,detail);
+  out.close();
+  if(!ok||!out)throw 1;
+ };
+ save(p,false);
+ save(stages,true);
+ const auto message=p.wstring()+L"\n"+stages.wstring();
+ MessageBoxW(w,message.c_str(),L"Performance reports saved",MB_OK);
  }catch(...){MessageBoxW(w,L"Could not save performance report.",L"Performance export",MB_OK|MB_ICONERROR);}return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==102&&HIWORD(a)==CBN_SELCHANGE){

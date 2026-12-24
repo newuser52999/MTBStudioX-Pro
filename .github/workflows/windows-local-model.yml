@@ -135,4 +135,5 @@ jobs:
             panel-captures/*.excerpt
             panel-captures/learning.mtblearn
             panel-captures/performance.csv
+            panel-captures/performance-stages.csv
           if-no-files-found: error

@@ -1,6 +1,8 @@
 #pragma once
 #include "dx12_fence.hpp"
 #include "dx12_dispatch_clock.hpp"
+#include "frame_history.hpp"
+#include <chrono>
 #include <functional>
 #include <dxgi1_4.h>
 #include <array>
@@ -15,6 +17,7 @@ class Dx12Viewport {
  DispatchClock timer_;
  bool timing_=false;
  double gpu_ms_=-1;
+ FrameStages stages_{};
  UINT stride_=0;
  bool failed_=false;
  UINT64 revision_=0,presents_=0;
@@ -33,7 +36,7 @@ class Dx12Viewport {
  }
  bool visible_=false;
 public:
- void invalidate(){visible_=false;gpu_ms_=-1;++revision_;}
+ void invalidate(){visible_=false;gpu_ms_=-1;stages_={};++revision_;}
  UINT64 presented_revision()const{return visible_&&frame_ready()?revision_:0;}
  bool start(Dx12Device& d,HWND hwnd,UINT width,UINT height){
   if(chain_||!d.active()||!hwnd||!width||!height)return false;
@@ -69,7 +72,7 @@ public:
  }
  bool clear_frame(Dx12Device& d,bool monitor=true,const FrameRecorder& record={}){
   if(!begin_commands(d))return false;
-  gpu_ms_=-1;
+  gpu_ms_=-1;stages_={};
   if(monitor&&timing_)timer_.begin(list_.Get());
   const UINT i=chain_->GetCurrentBackBufferIndex();
   D3D12_RESOURCE_BARRIER b{};b.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;b.Transition.pResource=buffers_[i].Get();b.Transition.Subresource=D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;b.Transition.StateBefore=D3D12_RESOURCE_STATE_PRESENT;b.Transition.StateAfter=D3D12_RESOURCE_STATE_RENDER_TARGET;
@@ -88,9 +91,19 @@ public:
   if(monitor&&timing_)timer_.end(list_.Get());
   if(!execute_commands(d))return false;
   const auto before=revision_;
-  const HRESULT hr=present();const bool idle=fence_.wait_idle(d);
+  using Clock=std::chrono::steady_clock;
+  const auto stamp=[monitor]{return monitor?Clock::now():Clock::time_point{};};
+  const auto start=stamp();
+  const HRESULT hr=present();
+  const auto presented=stamp();
+  const bool idle=fence_.wait_idle(d);
+  const auto completed=stamp();
   failed_=FAILED(hr)||!idle||!d.active();
   visible_=!failed_&&hr==S_OK&&before==revision_;
+  if(visible_&&monitor){
+   using Ms=std::chrono::duration<double,std::milli>;
+   stages_={Ms(presented-start).count(),Ms(completed-presented).count()};
+  }
   // Only map the resolved query after this submission's fence. A failed
   // map or an invalid interval leaves a gap, never the last good result.
   if(visible_&&monitor&&timing_){
@@ -121,6 +134,7 @@ public:
  }
  // Caller must ensure GPU work has completed before releasing buffers.
  double gpu_ms()const{return gpu_ms_;}
+ FrameStages stages()const{return presented_revision()?stages_:FrameStages{};}
  void stop(){invalidate();timer_=DispatchClock{};timing_=false;fence_.stop();list_.Reset();allocator_.Reset();rtv_.Reset();for(auto& b:buffers_)b.Reset();chain_.Reset();}
  bool active()const{return chain_.Get()!=nullptr;}
  bool frame_ready()const{return active()&&!failed_;}

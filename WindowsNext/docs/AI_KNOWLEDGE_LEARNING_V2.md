@@ -110,6 +110,8 @@ The viewport can retain an unchanged image for up to 160 ms. Animation and input
 
 The performance graph retains up to 240 newly presented frames. Blue measures elapsed editor work for the tick, including presentation and the queue wait. Green measures the DirectX commands between queue timestamps. Each trace reports its own 95th percentile. A held image, an occluded presentation or a clear while waiting for memory does not create a new sample. **Export CSV** writes `frame,frame_ms,gpu_ms` in chronological order. A blank GPU field means no reliable timestamp was available for that frame. These frame times are separate from the CPU upload comparisons used to select Fresh or Stream.
 
+The graph also breaks down the slowest frame in the window. **Present** measures wall time in the swap-chain presentation call. **Fence** measures signalling the queue and waiting for completion. **Other** includes the remaining editor work and any scheduling delays. These three intervals add up to the elapsed time of that same frame. GPU queue time overlaps the intervals and must never be added to them. **Export CSV** also writes `performance-stages.csv` with the same rows and three extra columns for these intervals. Blank stages indicate a missing or inconsistent measurement. Zero is a valid call duration at the clock’s resolution. Monitoring off skips these measurements.
+
 A failed Stream rewrite retries the current frame with a new buffer before submission. The editor records the failure and blocks vertex streaming across launches. Resize shader and resize working-set exclusions are independent. Choose **Retest** to rerun the copy, readback and timing checks. A device loss still requires graphics recovery.
 
 ### Recovering a removed device
