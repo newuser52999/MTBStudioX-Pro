@@ -1,0 +1,20 @@
+MTBSTUDIOX PRO — PATCH 45 REPAIR
+Skinning Influence Padding and Validation
+
+DEFECT
+The character mesh skin-weight generator always iterated over four influence slots even when the skeleton had only two or three joints. Unfilled nearest-joint slots retained their default joint index and were assigned tiny nonzero weights, duplicating active joint influences. The validator checked index range and total weight but did not reject duplicate active joints or noncanonical padding.
+
+REPAIR
+- Generate at most min(4, joint_count) active influences.
+- Leave unused slots zero-initialized (joint index 0, weight 0).
+- Reject duplicate active joint indices.
+- Reject active influences after a zero-weight padding slot.
+- Reject nonzero joint indices in unused zero-weight slots.
+- Preserve finite, nonnegative and normalized weight checks.
+- Add two-joint and three-joint mesh regression coverage; retain the existing 16-joint path.
+
+SCOPE
+Only Patch 38 character_mesh.cpp, character_mesh_tests.cpp and this repair note are changed. No Editor, AppShell, root CMakeLists.txt or CI files touched.
+
+VERIFICATION
+Source inspection confirms active influence count is capped by available joints and unused slots remain zero-filled. The validator checks unique active indices and canonical trailing padding. Four additional test scenarios are authored; the test output reports 14 checks. Compilation and CTest have not been run. Run Patch 38 standalone CMake/CTest and Windows MSVC /W4 /WX before merge.

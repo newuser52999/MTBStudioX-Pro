@@ -53,7 +53,8 @@ SkinInfluence weights_for(const procgen::Vec3& p,const procgen::CharacterRig& ri
  }
  SkinInfluence out{};
  double total=0.0;
- for(std::size_t i=0;i<nearest.size();++i) {
+ const std::size_t influence_count=std::min(nearest.size(),rig.joints.size());
+ for(std::size_t i=0;i<influence_count;++i) {
   out.joints[i]=nearest[i].second;
   const double w=1.0/std::max(nearest[i].first,1.0e-8);
   out.weights[i]=w; total+=w;
@@ -139,9 +140,19 @@ bool validate_skin_weights(const CharacterMesh& mesh) noexcept {
  if(mesh.joint_count==0U||mesh.vertices.empty()||mesh.indices.empty()||mesh.indices.size()%3U!=0U) return false;
  for(const auto& v:mesh.vertices) {
   double total=0.0;
+  bool padding=false;
   for(std::size_t i=0;i<4U;++i) {
-   if(v.skin.joints[i]>=mesh.joint_count||!finite(v.skin.weights[i])||v.skin.weights[i]<0.0) return false;
-   total+=v.skin.weights[i];
+   const double weight=v.skin.weights[i];
+   if(!finite(weight)||weight<0.0) return false;
+   if(weight==0.0) {
+    padding=true;
+    if(v.skin.joints[i]!=0U) return false;
+    continue;
+   }
+   if(padding||v.skin.joints[i]>=mesh.joint_count) return false;
+   for(std::size_t previous=0;previous<i;++previous)
+    if(v.skin.weights[previous]>0.0&&v.skin.joints[previous]==v.skin.joints[i]) return false;
+   total+=weight;
   }
   if(!finite(total)||std::abs(total-1.0)>1.0e-8) return false;
  }

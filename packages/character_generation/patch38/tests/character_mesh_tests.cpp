@@ -23,5 +23,22 @@ int main() {
  if(character::generate_humanoid_mesh(recipe,broken).status.error!=character::Error::InvalidSkeleton) return 9;
  auto resolution=character::MeshSettings{}; resolution.latitude_rings=1;
  if(character::generate_humanoid_mesh(recipe,rig.rig,resolution).status.error!=character::Error::InvalidResolution) return 10;
- std::cout<<"character_mesh_tests: 10 checks passed\n"; return 0;
+ auto duplicate=mesh.mesh;
+ duplicate.vertices.front().skin.joints[1]=duplicate.vertices.front().skin.joints[0];
+ if(character::validate_skin_weights(duplicate)) return 11;
+ for(const std::size_t joint_count:{2U,3U}) {
+  procgen::CharacterRig small{};
+  small.joints.push_back({"root",-1,{0.0,0.0,0.0}});
+  small.joints.push_back({"child_a",0,{0.0,0.5,0.0}});
+  if(joint_count==3U) small.joints.push_back({"child_b",0,{0.0,1.0,0.0}});
+  const auto small_mesh=character::generate_humanoid_mesh(recipe,small);
+  if(!small_mesh.status||!character::validate_skin_weights(small_mesh.mesh)) return 12;
+  for(const auto& vertex:small_mesh.mesh.vertices) {
+   for(std::size_t slot=0;slot<joint_count;++slot)
+    if(vertex.skin.weights[slot]<=0.0||vertex.skin.joints[slot]>=joint_count) return 13;
+   for(std::size_t slot=joint_count;slot<4U;++slot)
+    if(vertex.skin.weights[slot]!=0.0||vertex.skin.joints[slot]!=0U) return 14;
+  }
+ }
+ std::cout<<"character_mesh_tests: 14 checks passed\n"; return 0;
 }
