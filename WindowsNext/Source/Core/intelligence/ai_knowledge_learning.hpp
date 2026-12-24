@@ -53,9 +53,20 @@ inline std::vector<std::string> terms(std::string_view text) {
     else if (word.size() > 4 && word.ends_with("ing")) word.erase(word.size()-3);
     else if (word.size() > 3 && word.ends_with('s')) word.pop_back();
     if (word.size() < 2) continue;
-    if (std::find(out.begin(), out.end(), word) == out.end()) out.push_back(std::move(word));
+    // Preserve every occurrence: BM25 needs true within-document term frequency.
+    out.push_back(std::move(word));
   }
   return out;
+}
+inline std::vector<std::string> unique_terms(std::string_view text) {
+  auto all = terms(text);
+  std::vector<std::string> unique;
+  unique.reserve(all.size());
+  for (auto& term : all) {
+    if (std::find(unique.begin(), unique.end(), term) == unique.end())
+      unique.push_back(std::move(term));
+  }
+  return unique;
 }
 inline bool valid_domain(StudioDomain d) noexcept {
   return static_cast<unsigned>(d) <= static_cast<unsigned>(StudioDomain::Simulation);
@@ -175,7 +186,7 @@ public:
       std::string_view query, StudioDomain target, bool strict_domain,
       std::size_t limit, bool verified_only) const {
     if (limit == 0) return {};
-    const auto q = learning_detail::terms(query);
+    const auto q = learning_detail::unique_terms(query);
     if (q.empty()) return {};
     std::lock_guard<std::mutex> lock(mutex_);
     struct Doc { std::vector<std::string> terms; double length = 0; };
