@@ -1,6 +1,7 @@
 #include "../Source/AppShell/game_preview_window.hpp"
 int main(){
     using namespace mtb;
+    if(FAILED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED)))return 12;
     HWND owner=CreateWindowW(L"STATIC",L"Preview test",WS_OVERLAPPEDWINDOW,0,0,400,200,
         nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
     if(!owner)return 1;
@@ -14,6 +15,16 @@ int main(){
         UpdateWindow(panel);
         auto key=[&](WPARAM code){SendMessageW(panel,WM_KEYDOWN,code,0);SendMessageW(panel,WM_KEYUP,code,0);};
         if(game->racing()){
+            if(!ui.view().skyLoaded() || ui.view().overhead)return 13;
+            key('Q');
+            if(ui.view().resolution()!=3840)return 14;
+            UpdateWindow(panel);
+            if(ui.view().overhead)return 15;
+            key('Q');
+            key('C');
+            if(!ui.view().overhead || ui.view().resolution()!=1280)return 16;
+            UpdateWindow(panel);
+            key('C');
             key('A');
             if(game->race.assist)return 3;
         }else{
@@ -41,4 +52,5 @@ int main(){
         if(ui.active()||IsWindow(panel))return 11;
     }
     DestroyWindow(owner);
+    CoUninitialize();
 }

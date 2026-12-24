@@ -1,5 +1,6 @@
 #pragma once
 #include "../../../studio_pipeline/game_preview.hpp"
+#include "alpine_view.hpp"
 #include <chrono>
 #include <memory>
 #include <windows.h>
@@ -12,6 +13,25 @@ class GamePreviewWindow {
     std::unique_ptr<Game> game_;
     Clock::time_point last_{};
     bool blocked_=false;
+    AlpineView alpine_;
+    bool full_=false;
+    RECT restored_{};
+    static constexpr DWORD style=WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX;
+    void fullscreen(){
+        if(!full_){
+            MONITORINFO info{};info.cbSize=sizeof(info);
+            if(!GetMonitorInfoW(MonitorFromWindow(window_,MONITOR_DEFAULTTONEAREST),&info))return;
+            GetWindowRect(window_,&restored_);
+            SetWindowLongPtrW(window_,GWL_STYLE,WS_POPUP|WS_VISIBLE);
+            const RECT r=info.rcMonitor;
+            SetWindowPos(window_,HWND_TOP,r.left,r.top,r.right-r.left,r.bottom-r.top,SWP_FRAMECHANGED);
+        }else{
+            SetWindowLongPtrW(window_,GWL_STYLE,style|WS_VISIBLE);
+            SetWindowPos(window_,nullptr,restored_.left,restored_.top,restored_.right-restored_.left,
+                restored_.bottom-restored_.top,SWP_FRAMECHANGED|SWP_NOZORDER);
+        }
+        full_=!full_;
+    }
     static constexpr int width=800,height=540;
     static constexpr int mid=265,base=458,scale=24;
     static constexpr COLORREF ink=RGB(12,21,34),panel=RGB(25,40,58),grid=RGB(43,62,82),
@@ -139,8 +159,22 @@ class GamePreviewWindow {
     void paint(HWND w){
         PAINTSTRUCT ps{};
         HDC dc=BeginPaint(w,&ps);
+        RECT area{};GetClientRect(w,&area);
+        const int availableW=area.right,availableH=area.bottom;
+        if(!availableW||!availableH){EndPaint(w,&ps);return;}
+        const bool chase=game_->racing()&&!alpine_.overhead;
+        const double ratio=chase?16./9:double(width)/height;
+        const int tw=std::min(availableW,int(availableH*ratio+.5));
+        const int th=std::min(availableH,int(availableW/ratio+.5));
+        const int bw=chase?tw:width,bh=chase?th:height;
         auto back=CreateCompatibleDC(dc);
-        auto bitmap=CreateCompatibleBitmap(dc,width,height);
+        auto bitmap=CreateCompatibleBitmap(dc,bw,bh);
+        if(!back||!bitmap){
+            if(bitmap)DeleteObject(bitmap);
+            if(back)DeleteDC(back);
+            EndPaint(w,&ps);
+            return;
+        }
         auto old=SelectObject(back,bitmap);
         auto font=CreateFontW(-18,0,0,0,FW_MEDIUM,0,0,0,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,
                           CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
@@ -148,8 +182,17 @@ class GamePreviewWindow {
         SelectObject(back,GetStockObject(DC_BRUSH));
         SelectObject(back,GetStockObject(NULL_PEN));
         SetBkMode(back,TRANSPARENT);
-        draw({back});
-        BitBlt(dc,0,0,width,height,back,0,0,SRCCOPY);
+        try{
+            if(chase)alpine_.draw(back,bw,bh,*game_);
+            else draw({back});
+            if(tw!=availableW||th!=availableH)FillRect(dc,&area,reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+            SetStretchBltMode(dc,HALFTONE);
+            SetBrushOrgEx(dc,0,0,nullptr);
+            StretchBlt(dc,(availableW-tw)/2,(availableH-th)/2,tw,th,back,0,0,bw,bh,SRCCOPY);
+        }catch(...){
+            game_->pause();alpine_.overhead=true;
+            SetWindowTextW(w,L"MTBStudioX Pro - Preview paused after rendering error");
+        }
         SelectObject(back,oldFont);
         SelectObject(back,old);
         DeleteObject(font);
@@ -171,6 +214,11 @@ class GamePreviewWindow {
             else g.pause();
         }
         if(k=='R'||k=='N'){g.restart(k=='N');blocked_=false;}
+        if(g.racing()){
+            if(k=='C')alpine_.overhead=!alpine_.overhead;
+            if(k=='Q')alpine_.quality();
+            if(k==VK_F11)fullscreen();
+        }
         if(k=='A' && g.racing())g.race.assist=!g.race.assist;
         if(k=='F' && !g.racing()){
             g.nav.follow=true;g.nav.until_decision=0;g.nav.arrived=false;
@@ -207,6 +255,7 @@ class GamePreviewWindow {
     }
 public:
     static constexpr UINT Racing=252,Navigation=253;
+    const AlpineView& view()const{return alpine_;}
     void close(){if(window_)DestroyWindow(window_);}
     const Game* active()const{return window_?game_.get():nullptr;}
     void show(HWND owner,const std::filesystem::path& settings,lab::Task task){
@@ -222,8 +271,10 @@ public:
         wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);
         wc.lpszClassName=L"MTBGamePreview";
         if(!RegisterClassW(&wc)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)throw std::runtime_error("class");
-        constexpr DWORD style=WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX;
-        RECT r{0,0,width,height};
+        alpine_.overhead=false;full_=false;
+        const int units=std::clamp(std::min((GetSystemMetrics(SM_CXSCREEN)-40)/16,
+                                         (GetSystemMetrics(SM_CYSCREEN)-100)/9),40,80);
+        RECT r{0,0,game_->racing()?16*units:width,game_->racing()?9*units:height};
         AdjustWindowRect(&r,style,FALSE);
         const auto title=game_->racing()?L"MTBStudioX Pro - AI racing":L"MTBStudioX Pro - NPC navigation";
         if(!CreateWindowW(wc.lpszClassName,title,style,CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,
