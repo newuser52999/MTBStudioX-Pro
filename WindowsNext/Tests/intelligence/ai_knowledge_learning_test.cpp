@@ -118,6 +118,50 @@ int main() {
     "Backup recovery restores prior verified learning records");
   check(restored.retired_count() == 3, "Retired-record count persists");
 
+  // A low-evidence arrival must never evict stronger verified knowledge.
+  EnhancedEpisodicMemoryStore protected_store(2);
+  AlgorithmLearningRecord verified_success;
+  verified_success.id = "protected:verified-success";
+  verified_success.studio = StudioDomain::Game;
+  verified_success.algorithm_id = "algo:stable-controller";
+  verified_success.outcome = LearningOutcome::Succeeded;
+  verified_success.why_explanation = "Verified stable controller benchmark.";
+  verified_success.quality_score = 0.95;
+  verified_success.tick = 10;
+  verified_success.verified = true;
+  check(protected_store.record(verified_success),
+    "Insert high-quality verified success");
+
+  AlgorithmLearningRecord verified_failure;
+  verified_failure.id = "protected:verified-failure";
+  verified_failure.studio = StudioDomain::Game;
+  verified_failure.algorithm_id = "algo:unstable-controller";
+  verified_failure.outcome = LearningOutcome::Failed;
+  verified_failure.root_cause = "unstable-gain";
+  verified_failure.why_explanation = "Verified failure caused by excessive proportional gain.";
+  verified_failure.quality_score = 0.9;
+  verified_failure.tick = 11;
+  verified_failure.verified = true;
+  check(protected_store.record(verified_failure),
+    "Insert verified failure lesson");
+
+  AlgorithmLearningRecord weak_arrival;
+  weak_arrival.id = "protected:unverified-success";
+  weak_arrival.studio = StudioDomain::Game;
+  weak_arrival.algorithm_id = "algo:untested-controller";
+  weak_arrival.outcome = LearningOutcome::Succeeded;
+  weak_arrival.why_explanation = "Unverified model-generated success claim.";
+  weak_arrival.quality_score = 1.0;
+  weak_arrival.tick = 999;
+  weak_arrival.verified = false;
+  check(!protected_store.record(weak_arrival) && protected_store.size() == 2,
+    "Unverified success cannot evict verified records even with newer tick and higher claimed score");
+  const auto protected_recall = protected_store.recall("controller gain", StudioDomain::Game, 4, true);
+  check(protected_recall.size() == 2 &&
+        protected_recall[0].id != "protected:unverified-success" &&
+        protected_recall[1].id != "protected:unverified-success",
+    "Verified success and failure lessons remain available under retention pressure");
+
   std::atomic_bool thread_failed{false};
   EnhancedEpisodicMemoryStore concurrent(256);
   std::thread writer([&] {
