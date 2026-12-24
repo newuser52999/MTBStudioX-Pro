@@ -3,6 +3,7 @@
 #include <cctype>
 #include <filesystem>
 #include <system_error>
+#include <utility>
 #include <unordered_set>
 
 namespace mtbx::hi::knowledge {
