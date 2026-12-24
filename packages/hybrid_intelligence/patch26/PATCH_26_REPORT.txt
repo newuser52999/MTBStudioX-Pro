@@ -1,0 +1,33 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE PATCH 26
+Task-Context Query Construction and Evidence-Aware Retrieval
+
+ADDED
+- Context query composer for task, subsystem, platform, compiler, constraints and exact error signature.
+- Bounded query length and deterministic field ordering.
+- BM25 candidate retrieval followed by structured filters for outcome, failure class, minimum evidence, verified content identity, workload, environment and algorithm.
+- Configurable relevance boosts for matching workload, environment and algorithm.
+- Stable score ordering and record-index tie-break.
+- Eight standalone regression checks and CMake/CTest target.
+
+SAFETY / QUALITY
+- Verified content identity required by default.
+- Evidence thresholds are explicit; callers can require Reproduced or Verified evidence.
+- Legacy records may be indexed by Patch 25 only through explicit opt-in; Patch 26 excludes them by default.
+- Context strings are search input only and are not executed as instructions.
+- No automatic model training, code changes, retirement or production deployment occurs.
+
+LIMITATIONS
+- Context construction is deterministic concatenation, not an LLM planner.
+- Field filters are case-insensitive substring matches.
+- BM25 remains lexical; semantic embeddings and hybrid fusion are future work.
+- The standalone test target is authored but has not been compiled or executed here.
+- Not connected to production runtime or all studios yet.
+
+NEXT
+- Add feedback capture (useful/not useful, accepted/rejected) with provenance and privacy boundaries.
+- Build a labelled benchmark to measure precision@k/recall@k and compare baseline BM25 against contextual filters.
+- Integrate behind opt-in feature flag after native Windows build and tests.
+
+BOUNDARIES
+- Isolated Patch 26 branch based on Patch 25.
+- No main, Editor, AppShell, root CMakeLists.txt or CI changes.
