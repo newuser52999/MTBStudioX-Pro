@@ -16,6 +16,24 @@ class PhysicsCharacter {
 public:
     Motion& motion(){return motion_;}
     const Motion& motion()const{return motion_;}
+    std::uint64_t body_id()const{return body_id_;}
+    scene2d::Bounds bounds()const{return {motion_.x,motion_.y,width_,height_};}
+    // Commit a collision-checked kinematic pose between world steps.
+    bool place_kinematic(stage::PhysicsBridge& physics,double x,double y,bool grounded) {
+        if(!registered_||prepared_||!scene2d::Bounds{x,y,width_,height_}.valid())return false;
+        stage::PhysicsBodyState before;
+        if(!physics.read_character(body_id_,before)||
+           !physics.set_character_velocity(body_id_,0,0))return false;
+        if(!physics.set_character_position(body_id_,x,y)){
+            physics.set_character_velocity(body_id_,before.vx,before.vy);
+            return false;
+        }
+        motion_.x=x;motion_.y=y;motion_.vx=0;motion_.vy=0;
+        motion_.grounded=grounded;motion_.dash_left=0;
+        motion_.jump_buffer_left=0;motion_.coyote_left=0;
+        support_platform_=0;
+        return true;
+    }
     bool attach(mtb::stage::PhysicsBridge& physics,std::uint64_t id,
                 double width,double height) {
         if(registered_||!id||!std::isfinite(width)||!std::isfinite(height)||width<=0||height<=0)return false;

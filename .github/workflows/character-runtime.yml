@@ -5,11 +5,19 @@ on:
     paths:
       - 'packages/character_generation/**'
       - 'packages/procedural_generation/patch35/**'
+      - "WindowsNext/Source/Core/stage_*.hpp"
+      - "WindowsNext/Source/Core/platformer_*.hpp"
+      - "WindowsNext/Source/Core/scene2d.hpp"
+      - "WindowsNext/Source/Core/frame_countdown.hpp"
       - '.github/workflows/character-runtime.yml'
   pull_request:
     paths:
       - 'packages/character_generation/**'
       - 'packages/procedural_generation/patch35/**'
+      - "WindowsNext/Source/Core/stage_*.hpp"
+      - "WindowsNext/Source/Core/platformer_*.hpp"
+      - "WindowsNext/Source/Core/scene2d.hpp"
+      - "WindowsNext/Source/Core/frame_countdown.hpp"
       - '.github/workflows/character-runtime.yml'
 
 permissions:

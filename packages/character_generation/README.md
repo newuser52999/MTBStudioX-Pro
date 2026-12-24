@@ -146,3 +146,47 @@ The [transition tests](patch38/tests/locomotion_transition_tests.cpp)
 cover acceleration, stopping, foot locking and a running jump on rolling
 terrain. The [jump tests](patch38/tests/jump_tests.cpp) cover the flight arc,
 landing, skinned clearance, invalid events and terrain elevation changes.
+
+## Climbing and stage collision
+
+Use `sample_climb` from `mtbx/character/climbing.hpp` for a generated
+humanoid facing a vertical wall with a flat top. It accepts an absolute
+progress value from 0 to 1 and the same world heading convention as walking.
+The origin is the floor point midway between the feet. The approach distance
+is 0.31–0.56 leg lengths and the rise is 1.05–1.55 leg lengths. A short arm
+or an unusual rig can further limit reach. The result includes world and skinning
+transforms and separate contact states for both hands and both feet.
+Regenerate procedural meshes to use the updated torso and knee weights.
+
+In a full repository build, link `mtb_character_stage` and include
+`mtbx/character/stage_climbing.hpp`. The adapter uses the existing WindowsNext
+`PhysicsCharacter`, `InteractiveStage` and `PhysicsBridge`. Stage coordinates
+are metres. Stage X maps to rig Z, stage Y maps to negative rig Y and the lane
+sets rig X. A 0.72 × 2.1 m character box fits the default rig.
+
+1. Attach the platformer character to the physics bridge and resolve normal
+   motion until it stands on a solid floor. On climb input, call
+   `climb.begin(rig, bridge, stage, actor, direction, lane)` on a persistent
+   `mtbx::character::StageClimb climb`. Direction is +1 or -1. The nearest
+   static or destructible wall must extend to the floor, have at least 0.90
+   leg lengths of landing depth and leave the approach and overhead space
+   clear. The adapter checks all 120 poses before taking over the body.
+2. During the climb, skip normal platformer preparation and resolution for
+   this body. Advance the shared world once per 1/60 s tick as usual, then call
+   `climb.advance(rig, bridge, stage, actor)` with the same rig. Render
+   `climb.frame().pose` and consume `climb.contact().hazard_damage` once per
+   successful step. The standing box rises before moving over the lip.
+   The adapter checks the live stage and resolves the box on each tick.
+3. If the wall moves, disappears or the route becomes blocked, the tick fails.
+   Retry after clearing the obstruction or call `climb.cancel()` and resume
+   normal physics from the last resolved body position. After a successful
+   climb, `climb.active()` becomes false and the actor stands on top.
+
+The stage adapter handles side-view collisions. It uses a conservative clearance
+volume for solids and the character box for hazards. It does not simulate
+free-roaming 3D collisions or gripping moving platforms. The
+[stage test](patch38/tests/stage_climbing_tests.cpp) exercises approach,
+blocked attempts, climbing, hazards, provider refusal, walking off and falling
+after support disappears. The [pose test](patch38/tests/climbing_tests.cpp)
+checks both ends against idle and verifies bone lengths, contacts and mesh
+clearance through the climb.

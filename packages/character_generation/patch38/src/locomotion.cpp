@@ -313,11 +313,11 @@ bool sample_locomotion(const procgen::CharacterRig& rig,const procgen::Terrain& 
   const auto& side=sides[i];
   const double sign=i==0?-1.0:1.0;
   const auto hip=ik_add_scaled(motion.translation,rotate(heading,joints[side.hip].bind_position),1.0);
-  plan.targets[i].knee_pole=ik_add_scaled(hip,forward,length);
+  plan.targets[i].pole=ik_add_scaled(hip,forward,length);
   const double flex=plan.flex;
   swing_arm(local,side,sign,flex*0.5-lean-sign*plan.swing+plan.arm_bias,flex);
  }
- if(!detail::solve_leg_targets(rig,local,plan.targets,frame.pose)) return false;
+ if(!detail::solve_limb_targets(rig,local,plan.targets,frame.pose)) return false;
  output=std::move(frame);
  return true;
 }

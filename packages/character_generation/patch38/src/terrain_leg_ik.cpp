@@ -1,7 +1,7 @@
 #include "mtbx/character/terrain_leg_ik.hpp"
 #include "mtbx/character/rig_chain_ik.hpp"
 #include "generated_pose.hpp"
-#include "leg_targets.hpp"
+#include "limb_targets.hpp"
 #include <array>
 #include <utility>
 
@@ -27,33 +27,35 @@ bool aim(Quaternion current,Vec from,Vec to,Quaternion& result) {
  return true;
 }
 
-bool solve_leg(const procgen::CharacterRig& rig,const detail::LegTarget& target,
+bool solve_limb(const procgen::CharacterRig& rig,const detail::LimbTarget& target,
  const std::vector<WorldJointTransform>& world,
  std::vector<LocalJointTransform>& local,std::vector<bool>& claimed) {
- if(target.foot_joint>=world.size()) return false;
+ if(target.tip>=world.size()) return false;
  // The generated-rig adapter already checked the full parent ordering.
- std::array<std::size_t,4> leg{};
- leg.back()=target.foot_joint;
+ std::array<std::size_t,4> limb{};
+ limb.back()=target.tip;
  for(std::size_t i=3;i>0;--i) {
-  const auto parent=rig.joints[leg[i]].parent;
+  const auto parent=rig.joints[limb[i]].parent;
   if(parent<0) return false;
-  leg[i-1]=static_cast<std::size_t>(parent);
+  limb[i-1]=static_cast<std::size_t>(parent);
  }
- for(const auto joint:leg) {
+ for(const auto joint:limb) {
   if(claimed[joint]) return false;
   claimed[joint]=true;
  }
- const auto [hip,knee,ankle,foot]=leg;
- const auto& foot_target=target.foot_position;
- const auto offset=ik_sub(world[foot].position,world[ankle].position);
- const auto ankle_target=ik_add_scaled(foot_target,target.up,ik_length(offset));
+ const auto [base,middle,end,tip]=limb;
+ const auto& tip_target=target.position;
+ const auto offset=ik_sub(world[tip].position,world[end].position);
+ const auto end_target=target.wrist?
+  ik_sub(tip_target,rotate(*target.wrist,local[tip].translation)):
+  ik_add_scaled(tip_target,target.up,ik_length(offset));
 
  RigChainIkInput chain;
- chain.joint_positions={world[hip].position,world[knee].position,world[ankle].position};
+ chain.joint_positions={world[base].position,world[middle].position,world[end].position};
  chain.middle_joint=1;
  chain.end_joint=2;
- chain.target=ankle_target;
- chain.pole=target.knee_pole;
+ chain.target=end_target;
+ chain.pole=target.pole;
  chain.minimum_reach_epsilon=1.0e-8;
  const auto solved=solve_rig_chain_ik(chain);
  // Exact full extension is nudged inward by the numerical reach epsilon.
@@ -61,20 +63,23 @@ bool solve_leg(const procgen::CharacterRig& rig,const detail::LegTarget& target,
  const auto& points=solved.candidate_joint_positions;
  std::array<Quaternion,4> desired{};
  for(std::size_t i=0;i<2;++i) {
-  const auto& joint=world[leg[i]];
-  if(!aim(joint.rotation,ik_sub(world[leg[i+1]].position,joint.position),
+  const auto& joint=world[limb[i]];
+  if(!aim(joint.rotation,ik_sub(world[limb[i+1]].position,joint.position),
           ik_sub(points[i+1],points[i]),desired[i])) return false;
  }
- if(!aim(world[ankle].rotation,offset,ik_sub(foot_target,ankle_target),desired[2])||
-    !aim(world[foot].rotation,rotate(world[foot].rotation,{0,1,0}),target.up,desired[3]))
+ if(target.wrist) {
+  desired[2]=*target.wrist;
+  desired[3]=*target.wrist;
+ } else if(!aim(world[end].rotation,offset,ik_sub(tip_target,end_target),desired[2])||
+    !aim(world[tip].rotation,rotate(world[tip].rotation,{0,1,0}),target.up,desired[3]))
   return false;
 
  // Convert the world targets back to parent-relative rotations. Re-running
- // FK preserves bind lengths and propagates the edit to any toe joints.
- const auto parent=rig.joints[hip].parent;
+ // FK preserves bind lengths and propagates the edit to any fingers or toes.
+ const auto parent=rig.joints[base].parent;
  Quaternion previous=parent<0?Quaternion{}:world[static_cast<std::size_t>(parent)].rotation;
- for(std::size_t i=0;i<leg.size();++i) {
-  local[leg[i]].rotation=normalized(multiply(inverse_unit(previous),desired[i]));
+ for(std::size_t i=0;i<limb.size();++i) {
+  local[limb[i]].rotation=normalized(multiply(inverse_unit(previous),desired[i]));
   previous=desired[i];
  }
  return true;
@@ -86,7 +91,7 @@ bool evaluate_terrain_pose(const procgen::CharacterRig& rig,
  const procgen::Terrain& terrain,std::span<const FootPlant> plants,CharacterPose& output) {
  std::vector<LocalJointTransform> local;
  if(plants.size()>2||!detail::build_local_pose(rig,rotations,motion,local)) return false;
- std::array<detail::LegTarget,2> targets{};
+ std::array<detail::LimbTarget,2> targets{};
  for(std::size_t i=0;i<plants.size();++i) {
   const auto& plant=plants[i];
   TerrainSurfaceSample surface;
@@ -95,11 +100,11 @@ bool evaluate_terrain_pose(const procgen::CharacterRig& rig,
   targets[i]={plant.foot_joint,plant.knee_pole,
               ik_add_scaled(surface.position,surface.normal,plant.pivot_to_sole),surface.normal};
  }
- return detail::solve_leg_targets(rig,local,std::span(targets).first(plants.size()),output);
+ return detail::solve_limb_targets(rig,local,std::span(targets).first(plants.size()),output);
 }
 
-bool detail::solve_leg_targets(const procgen::CharacterRig& rig,
- std::vector<LocalJointTransform>& local,std::span<const LegTarget> targets,
+bool detail::solve_limb_targets(const procgen::CharacterRig& rig,
+ std::vector<LocalJointTransform>& local,std::span<const LimbTarget> targets,
  CharacterPose& output) {
  CharacterPose candidate;
  auto pose=evaluate_skeleton_pose(local);
@@ -108,7 +113,7 @@ bool detail::solve_leg_targets(const procgen::CharacterRig& rig,
  if(!targets.empty()) {
   std::vector<bool> claimed(count);
   for(const auto& target:targets)
-   if(!solve_leg(rig,target,pose.world,local,claimed)) return false;
+   if(!solve_limb(rig,target,pose.world,local,claimed)) return false;
   pose=evaluate_skeleton_pose(local);
   if(!pose.success) return false;
  }

@@ -1,6 +1,6 @@
 #pragma once
 #include "mtbx/character/locomotion.hpp"
-#include "leg_targets.hpp"
+#include "limb_targets.hpp"
 
 namespace mtbx::character::detail {
 struct LegReach {
@@ -20,7 +20,7 @@ struct LegReach {
 // Contact and torso targets before a single shared FK/IK evaluation.
 struct PosePlan {
  LocomotionFrame frame;
- std::array<LegTarget,2> targets{};
+ std::array<LimbTarget,2> targets{};
  std::array<LegReach,2> legs{};
  double minimum_y{};
  double lean{},twist{},swing{},flex{},arm_bias{};

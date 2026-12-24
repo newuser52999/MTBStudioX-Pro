@@ -38,10 +38,12 @@ class PhysicsBridge {
  for(const auto& r:platform_rises_)if(r.id==platform.visual.id)return r.top==platform.visual.bounds.y?r.rise:0;
  return 0;
  }
+public:
  static bool blocks(const InteractiveStage& stage,const InteractiveObject& o){
  if(!o.enabled||o.carrier||!o.visual.collidable||o.kind==ObjectKind::Pickup||o.kind==ObjectKind::Hazard||o.kind==ObjectKind::Platform)return false;
  return o.kind!=ObjectKind::Door||!stage.door_passable(o.visual.id);
  }
+private:
  static constexpr double fixed_step_=1.0/60.0;
  // A few rounding steps at the size of the numbers compared.
  static double edge_tolerance(double a,double b){return 4*2.220446049250313e-16*(std::max)({1.0,std::abs(a),std::abs(b)});}

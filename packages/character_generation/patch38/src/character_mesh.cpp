@@ -162,12 +162,15 @@ Result generate_humanoid_mesh(const procgen::CharacterRecipe& recipe,
      out.status={Error::NonFiniteGeometry,"generated character contains non-finite vertices"}; return out;
     }
     SkinInfluence skin{};
-    // Keep the separate shoe, ankle and pelvic shells attached to their
-    // joints. Cross-leg blending can invert these faces at full stride.
+    // Keep shells at high-flexion joints attached to their
+    // joints. Nearest-bone weights cross limbs and fold the torso
+    // during a deep mantle or full stride.
     if(waist) {
      skin.joints={1,2,0,0};
      skin.weights={0.5,0.5,0,0};
-    } else if(joint.name=="pelvis"||joint.name=="left_ankle"||joint.name=="right_ankle"||
+    } else if(joint.name=="pelvis"||joint.name=="spine"||joint.name=="chest"||
+              joint.name=="head"||joint.name=="left_knee"||joint.name=="right_knee"||
+              joint.name=="left_ankle"||joint.name=="right_ankle"||
               joint.name=="left_foot"||joint.name=="right_foot") {
      skin.joints[0]=static_cast<std::uint16_t>(joint_index);
      skin.weights[0]=1.0;
