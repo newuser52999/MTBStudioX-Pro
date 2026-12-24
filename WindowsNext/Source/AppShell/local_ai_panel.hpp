@@ -50,7 +50,7 @@ private:
  ai::v2::gpu::LatencyWatch latency_;
  bool live_observed_=false;
  std::shared_ptr<const GpuFilters> gpu_filters_;
- std::wstring gpu_status_;
+ std::wstring gpu_status_,preview_metrics_;
  std::wstring research_status_,render_report_;
  bool online_allowed()const{
   return studying_allowed()&&engine_.preferences().online&&engine_.project().setup().online_enabled&&
@@ -158,6 +158,8 @@ private:
    ShowWindow(GetDlgItem(window_,id),show_results_?SW_HIDE:SW_SHOWNA);
   for(int id:{Report,ReportLabel})
    ShowWindow(GetDlgItem(window_,id),show_results_?SW_SHOWNA:SW_HIDE);
+  if(!gpu_filters())preview_metrics_.clear();
+  set(ReportLabel,preview_metrics_.empty()?L"Local experiments   /   learning.mtblearn":preview_metrics_);
   if(show_results_)set(Report,findings_);
   set(Learning,study_status_.empty()?L"Optional. Test resize methods and save evidence locally across projects.":study_status_);
   ShowWindow(GetDlgItem(window_,EnableProject),
@@ -248,6 +250,7 @@ private:
  }
  void stop_study() {
   latency_.reset_series();
+  preview_metrics_.clear();
   if(cancel_study_)cancel_study_->store(true);
   pending_={};
   study_status_.clear();
@@ -664,7 +667,7 @@ private:
   control(L"STATIC",L"Sources",SourcesLabel,0,18,580,150,24);
   control(L"EDIT",L"",Sources,multi|ES_READONLY,18,607,664,60);
   control(L"STATIC",L"Local experiments   /   Generated images   /   learning.mtblearn",
-          ReportLabel,SS_NOPREFIX,18,335,664,24);
+          ReportLabel,SS_NOPREFIX|SS_ENDELLIPSIS,18,335,664,24);
   control(L"EDIT",L"",Report,multi|ES_READONLY,18,364,664,303);
   refresh();
  }
@@ -758,6 +761,14 @@ public:
  }
  upscale::RenderPlan render_plan()const {
   return connection_&&studying_allowed()&&options_.apply ? plan_ : upscale::RenderPlan{};
+ }
+ // Only the compact metrics label changes during playback. Replacing the
+ // report itself would move the user's selection or scroll position.
+ void preview_metrics(std::wstring text){
+  if(!gpu_filters())text.clear();
+  if(text==preview_metrics_)return;
+  preview_metrics_=std::move(text);
+  if(show_results_)set(ReportLabel,preview_metrics_.empty()?L"Local experiments   /   learning.mtblearn":preview_metrics_);
  }
  void observe_live_window(const std::shared_ptr<const GpuFilters>& plan,const ai::v2::gpu::LiveWindow& window)noexcept{
   try{

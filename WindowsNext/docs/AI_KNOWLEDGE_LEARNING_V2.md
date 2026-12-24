@@ -72,7 +72,7 @@ The editor repeats render verification in the background on startup, reconnect, 
 
 ### DirectX 12 shader experiments
 
-Choose **GPU tests** in Local AI after enabling **Auto-learn**. Open **Results** to see the model proposal, adapter, shader fingerprint, channel errors and timing. The study also works offline. **Web sources** adds the Microsoft HLSL reference. **Apply verified** controls whether passing results are used. With that setting on, choose **GPU** or **Automatic** for the DirectX 12 still-image preview and PNG resize jobs. The editor keeps the preview output in GPU memory between frames. CPU, NPU, character animation and unrelated render passes keep their own paths.
+Choose **GPU tests** in Local AI after enabling **Auto-learn**. Open **Results** to see the model proposal, adapter, shader fingerprint, channel errors and timing. The study also works offline. **Web sources** adds the Microsoft HLSL reference. **Apply verified** controls whether passing results are used. With that setting on, choose **GPU** or **Automatic** for the DirectX 12 still-image preview and PNG resize jobs. The editor keeps the preview output in GPU memory between frames. The same controls enable the live preview study below. Physics, animation timing, CPU and NPU processing keep their existing paths.
 
 The local model proposes Direct or Tiled as the first candidate and an 8×8 or 16×8 thread group for Tiled. These are the only accepted layouts. Unknown replies fall back to Direct first and 8×8. The editor compiles only the embedded HLSL. Neither model responses nor downloaded excerpts provide code, compiler flags, paths or URLs.
 
@@ -95,6 +95,18 @@ A failed kernel or tile layout is excluded from future studies on this adapter a
 The first complete ratio for each layout is stored by adapter description, vendor, device, revision, reported driver and shader version. A subsequent study tries the unmeasured layout. After both have run, a clear historical advantage guides the next experiment. The model also receives the previous numeric ratios. Every activation requires a new run on the current DirectX device and a successful update of the evidence store. Restart, reconnect, **Retest** and an observed resize failure trigger verification. Turning off **GPU tests** clears the live pipelines and retains the records. Turning off **Apply verified** restores original output on subsequent jobs. A completed export stays unchanged.
 
 The default editor excludes Microsoft virtual display adapters and remote or software devices. An explicit test launch with `--verify-dx12-warp` uses Microsoft's software renderer. WARP results are identified separately and cannot establish hardware speed or physical compatibility.
+
+### Live DirectX 12 preview
+
+Use **Auto-learn**, **GPU tests** and **Apply verified** with **Automatic** or **GPU** compute. With performance monitoring enabled, **Local AI → Results** displays the current strategy, upload count and saved redraws. Turning off **Apply verified** restores normal uploads and drawing. Model calls, network requests and benchmark readbacks run outside the animation tick.
+
+The local model proposes testing Fresh or Stream first. Fresh allocates an upload buffer. Stream rewrites a buffer after its previous draw has completed. The background study changes vertex data for batches of 1 to 64 sprites. It checks 16 GPU buffer copies byte for byte and measures CPU upload time separately. One warmup pair precedes seven timed pairs. Stream must win six pairs and have a median under 95% of the Fresh median to be preferred at startup. The study must complete on the active device before the editor can adapt live uploads or skip identical draws.
+
+For characters and stages with at most 64 quads, the editor compares adjacent uploads of the same size. It alternates their order and discards pairs separated by more than 250 ms. It samples one pair per eight uploads initially, then one pair per 32. After seven pairs the same six-win and median rule can switch the strategy in either direction. The first complete window per device, driver and shader version is saved locally as an unverified observation. It contains aggregate upload timings, win counts and the outcome. A later study can tell the local model whether Fresh or Stream won or the measurement was inconclusive. Stored advice cannot activate an optimization.
+
+The viewport can retain an unchanged image for up to 160 ms. Animation and input continue to advance. Changes to vertex bytes, texture order, draw ranges, the window or another presentation force a redraw. Static image sources are invalidated on replacement. Presented FPS counts submissions, so it can fall for a still scene while skipped draws increase. Timing an upload alone cannot establish the frame rate or graphics hardware throughput.
+
+A failed Stream rewrite retries the current frame with a new buffer before submission. The editor records the failure and blocks vertex streaming across launches. Resize shader and resize working-set exclusions are independent. Choose **Retest** to rerun the copy, readback and timing checks. A device loss still requires graphics recovery.
 
 ### Public research and privacy
 
@@ -201,6 +213,8 @@ cmake --build build --config Release --parallel --target mtbstudiox_pro ai_manag
 ```
 
 The hardware run requires a DX12 graphics adapter, the bundled Qwen test model and internet access to the documentation sources. In the packaged Qwen edition run `.\Test-PhysicalGpu.ps1` from a clean interactive Windows account to perform both tests and collect logs, adapter details, PNGs and learning records in Documents. The model runs on CPU through llama.cpp. The GPU executes the rendering kernels. A software adapter fails the hardware diagnostic.
+
+For a Radeon 890M target, run **.\Test-PhysicalGpu.ps1 -RequireRadeon890M**. It checks the adapter selected by the render test and editor, along with DirectX unified memory reporting. The diagnostic saves the CPU model, visible system memory, adapter, driver and test results locally. Visible system RAM can be below the installed capacity. The test does not interpret shared RAM as dedicated video memory.
 
 For software checks omit `--hardware` from the render test and replace it with `--warp` on the GUI driver. To exercise only local CPU learning in the GUI, omit both `--online` and `--hardware`. The DirectX GUI runs require three attributed excerpts, a local model reply, both tile layouts across a restart, correct exports and rollback.
 

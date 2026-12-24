@@ -86,7 +86,7 @@ struct Editor {
   require(item&&SendMessageW(item,CB_SETCURSEL,choice,0)==choice,"select editor option");
   SendMessageW(main,WM_COMMAND,MAKEWPARAM(control,CBN_SELCHANGE),reinterpret_cast<LPARAM>(item));
  }
- void live_preview(){
+ void live_preview(const fs::path& output){
   const auto read=[&]{
    wchar_t text[2048]{};
    SendMessageW(GetDlgItem(main,3221),WM_GETTEXT,std::size(text),reinterpret_cast<LPARAM>(text));
@@ -113,6 +113,10 @@ struct Editor {
   require(IsDlgButtonChecked(main,112)==BST_CHECKED,"character preview unavailable");
   wait([&](const auto& line){return counter(line,L" rounds ")>=1&&counter(line,L" reused ")>0&&
                                      counter(line,L" held ")>0;},"real-time upload and hold counters");
+  wait_idle();
+  require(get(3126).find(L"Live DX12")==0&&get(3126).find(L"uploads reused")!=std::wstring::npos,
+          "live preview metrics hidden");
+  capture(output,L"live-preview.bmp");
   SendMessageW(GetDlgItem(main,112),BM_CLICK,0,0);
   require(IsDlgButtonChecked(main,112)!=BST_CHECKED,"character preview still enabled");
   wait_idle();
@@ -712,7 +716,7 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
     app.render(test.factory.Get(),output/L"gpu-enlarged.png",{28,22,enlarged},L"GPU resize completed. Verified");
     app.file_command(105,output/L"enlarged.png");
     const auto reduced=mtb::ai::v2::resize_lab::reference_grid(enlarged,28,22,14,11);
-    app.live_preview();
+    app.live_preview(output);
     app.render(test.factory.Get(),output/L"gpu-half.png",{14,11,reduced},L"GPU resize completed. Verified");
     app.file_command(105,output/L"source.png");
     app.render(test.factory.Get(),output/L"gpu-reduction.png",test.coverage,L"GPU resize completed. Verified AreaCS");

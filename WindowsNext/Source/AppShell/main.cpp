@@ -178,7 +178,7 @@ static bool restore_project_image_preview(){
     if(ext!=L".png"&&ext!=L".jpg"&&ext!=L".jpeg"&&ext!=L".bmp"&&ext!=L".tif"&&ext!=L".tiff")continue;
     mtb::RgbaImage decoded;
     if(!mtb::load_image_bounded(factory.Get(),path.c_str(),memory.ullAvailPhys,imported_image.pixels.size()+resized_image.pixels.size(),decoded))continue;
-    if(frame_ok&&viewport.frame_ready())gpu_preview.reset();
+    if(frame_ok&&viewport.frame_ready()){gpu_preview.reset();held_images=0;}
   imported_image=std::move(decoded);resized_image={};processed_thumb={};make_thumb(imported_image,original_thumb);
     restored=true;break;
    }
@@ -275,7 +275,7 @@ static mtb::upscale::RenderPlan thumbnail_plan(){
 static HWND controls[4]{};
 static void refresh_status(){
  using namespace mtb::settings;
- if(!monitoring){if(status_label)SetWindowTextW(status_label,L"Performance monitoring disabled");return;}
+ if(!monitoring){local_ai.preview_metrics({});if(status_label)SetWindowTextW(status_label,L"Performance monitoring disabled");return;}
  std::wstring text=L"Requested: ";
  switch(preferences.graphics){case Graphics::DirectX12:text+=L"DX12";break;case Graphics::Vulkan:text+=L"Vulkan";break;case Graphics::OpenGL:text+=L"OpenGL";break;}
  text+=dx12.active()?L" | Active: DX12":L" | Active: none";
@@ -283,17 +283,25 @@ static void refresh_status(){
  switch(resolve(preferences.compute,hardware)){case Compute::CPU:text+=L"CPU";break;case Compute::GPU:text+=L"GPU detected";break;case Compute::NPU:text+=L"NPU detected";break;default:text+=L"Unavailable";break;}
  text+=frame_ok?L" | DX12 preview presented":dx12.active()?L" | DX12 device only":L" | No active graphics device";
  const auto filters=local_ai.gpu_filters();
+ std::wstring counters;
  if(frame_ok&&filters&&filters->live_preview(dx12)&&
     (preferences.compute==Compute::GPU||preferences.compute==Compute::Automatic)){
   if(character_mode){
    const auto& live=character_preview.live();
+   counters=live.tuner().streaming()?L"Live DX12   /   Stream":L"Live DX12   /   Fresh";
+   counters+=L"   /   "+std::to_wstring(live.reuses())+L" of "+std::to_wstring(live.uploads())+
+             L" uploads reused   /   "+std::to_wstring(live.holds())+L" redraws saved";
    text+=live.tuner().streaming()?L" | AI live stream":L" | AI live fresh";
    text+=L" | uploads "+std::to_wstring(live.uploads())+L" reused "+std::to_wstring(live.reuses())+
          L" held "+std::to_wstring(live.holds())+L" rounds "+std::to_wstring(live.tuner().rounds())+
          L" switches "+std::to_wstring(live.tuner().switches());
-  }else text+=L" | AI live image held "+std::to_wstring(held_images);
+  }else if(!imported_image.pixels.empty()){
+   counters=L"Live DX12   /   Image   /   "+std::to_wstring(held_images)+L" redraws saved";
+   text+=L" | AI live image held "+std::to_wstring(held_images);
+  }
  }
- if(frame_ok){text+=L" | Presented FPS: "+std::to_wstring(static_cast<int>(fps))+L" | Frame ms: "+std::to_wstring(static_cast<int>(frame_ms));}
+ local_ai.preview_metrics(std::move(counters));
+ if(frame_ok){text+=L" | Presented FPS: "+std::to_wstring(static_cast<int>(fps))+L" | Frame ms: "+std::to_wstring(frame_ms);}
  auto stats=history.stats();if(stats.count){text+=L" | Avg ms: "+std::to_wstring(stats.mean_ms);text+=L" | P95 ms: "+std::to_wstring(history.percentile_ms(95));text+=L" | P99 ms: "+std::to_wstring(history.percentile_ms(99));}
  if(frame_ok&&dx12.active()&&viewport.gpu_ms()>=0)text+=L" | GPU ms: "+std::to_wstring(viewport.gpu_ms());else text+=L" | GPU timing unavailable";
  DXGI_QUERY_VIDEO_MEMORY_INFO local{},shared{};
@@ -708,7 +716,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     ok=mtb::load_image_bounded(factory.Get(),path.c_str(),memory.ullAvailPhys,imported_image.pixels.size()+resized_image.pixels.size(),decoded);}
   if(SUCCEEDED(hr))CoUninitialize();
   if(!ok){SetDlgItemTextW(w,235,L"Preview decode failed; previous image retained.");return 0;}
-  if(frame_ok&&viewport.frame_ready())gpu_preview.reset();
+  if(frame_ok&&viewport.frame_ready()){gpu_preview.reset();held_images=0;}
   imported_image=std::move(decoded);resized_image={};processed_thumb={};make_thumb(imported_image,original_thumb);
   InvalidateRect(image_preview,nullptr,TRUE);
   SetDlgItemTextW(w,235,L"Image loaded into editor preview.");return 0;
@@ -1017,7 +1025,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   MessageBoxW(w,L"Device still healthy. Restart the application if preview has stopped.",L"Renderer recovery",MB_OK);return 0;
  }
  KillTimer(w,1);frame_ok=false;
- character_mode=false;CheckDlgButton(w,112,BST_UNCHECKED);opponent_loaded=false;stage_background={};stage_layers=0;stage_slots={};stage_config={};stage_camera={};stage_zoom=1;roster_loaded={};roster_attempted={};++roster_generation;fighter_clips_ready={};character_preview.reset_after_fence();gpu_preview.reset();viewport.stop();local_ai.bind_gpu({});resize_pipeline.stop();
+ character_mode=false;CheckDlgButton(w,112,BST_UNCHECKED);opponent_loaded=false;stage_background={};stage_layers=0;stage_slots={};stage_config={};stage_camera={};stage_zoom=1;roster_loaded={};roster_attempted={};++roster_generation;fighter_clips_ready={};character_preview.reset_after_fence();gpu_preview.reset();held_images=0;viewport.stop();local_ai.bind_gpu({});resize_pipeline.stop();
  const auto activation=hybrid_engine.change_graphics(preferences.graphics);
  if(activation!=mtb::Activation::Active&&activation!=mtb::Activation::AlreadyActive){
   refresh_status();MessageBoxW(w,L"Selected graphics API could not be activated.",L"Renderer recovery",MB_OK|MB_ICONWARNING);return 0;
@@ -1214,7 +1222,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  {Microsoft::WRL::ComPtr<IWICImagingFactory> factory;
  if(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory))))ok=mtb::load_image(factory.Get(),path,imported_image);}
  CoUninitialize();
- if(ok){character_mode=false;CheckDlgButton(w,112,BST_UNCHECKED);if(frame_ok){opponent_loaded=false;stage_background={};stage_layers=0;stage_slots={};stage_config={};stage_camera={};stage_zoom=1;roster_loaded={};roster_attempted={};++roster_generation;fighter_clips_ready={};character_preview.reset_after_fence();gpu_preview.reset();}resized_image={};processed_thumb={};make_thumb(imported_image,original_thumb);InvalidateRect(image_preview,nullptr,TRUE);}
+ if(ok){character_mode=false;CheckDlgButton(w,112,BST_UNCHECKED);if(frame_ok){opponent_loaded=false;stage_background={};stage_layers=0;stage_slots={};stage_config={};stage_camera={};stage_zoom=1;roster_loaded={};roster_attempted={};++roster_generation;fighter_clips_ready={};character_preview.reset_after_fence();gpu_preview.reset();held_images=0;}resized_image={};processed_thumb={};make_thumb(imported_image,original_thumb);InvalidateRect(image_preview,nullptr,TRUE);}
  auto msg=ok?L"Imported "+std::to_wstring(imported_image.width)+L" x "+std::to_wstring(imported_image.height):std::wstring(L"Image import failed; previous image preserved.");
  MessageBoxW(w,msg.c_str(),L"Import image",MB_OK|(ok?MB_ICONINFORMATION:MB_ICONERROR));return 0;
  }

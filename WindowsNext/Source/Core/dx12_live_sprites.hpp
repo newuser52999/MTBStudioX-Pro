@@ -33,7 +33,9 @@ public:
         uploads_=reuses_=holds_=0;
     }
 
-    bool prepare_after_fence(ID3D12Device* device,const VertexBatch& batch,std::uint64_t revision){
+    using Rewrite=bool(*)(const VertexBatch&,Dx12SpriteBuffer&);
+    bool prepare_after_fence(ID3D12Device* device,const VertexBatch& batch,std::uint64_t revision,
+                             Rewrite rewrite=write_vertices_after_fence){
         held_=false;
         if(!device||batch.vertices.empty())return false;
         // Retain only a bounded amount of scene data. Large scenes keep
@@ -53,7 +55,7 @@ public:
         const auto count=batch.vertices.size();
         decision_=tuner_.next(count,buffer_.resource&&buffer_.capacity<=64*6*sizeof(Vertex)&&buffer_.capacity>=count*sizeof(Vertex));
         const auto start=Tuner::Clock::now();
-        bool ok=decision_.stream?write_vertices_after_fence(batch,buffer_):
+        bool ok=decision_.stream?rewrite(batch,buffer_):
                                  upload_vertices(device,batch,buffer_);
         elapsed_=std::chrono::duration<double,std::micro>(Tuner::Clock::now()-start).count();
         if(!ok&&decision_.stream){

@@ -136,9 +136,25 @@ static void verify_animation(mtb::Dx12Device& device){
     }
     REQUIRE(live.reuses()>0&&live.reuses()<frames&&live.uploads()==frames&&live.holds()==frames);
     REQUIRE(live.tuner().rounds()>=1);
+    const auto reused=live.reuses(),held=live.holds(),rounds=live.tuner().rounds(),switches=live.tuner().switches();
+    // Simulate a failed Map on a reusable buffer before command recording.
+    // The retry must render the current frame, not leave the old sprite up.
+    live.configure(true,true);
+    VertexBatch recovery;
+    RenderSprite full{{1,{0,0,width,height},{0,0,1,1,1,0}},2,0,0,1,1};
+    REQUIRE(prepare_batch(build_quads({full},width,height),recovery));
+    REQUIRE(live.prepare_after_fence(device.device(),recovery,revision,
+        [](const VertexBatch&,Dx12SpriteBuffer&){return false;}));
+    REQUIRE(live.failed()&&!live.held());
+    const auto fallback=draw_target(device,[&](auto* list){
+        return record_sprites(list,pipe,live.buffer(),recovery,cache.textures(),cache.slots());
+    });
+    for(std::size_t i=0;i<fallback.size();i+=4)
+        REQUIRE(!fallback[i]&&fallback[i+1]==255&&!fallback[i+2]&&fallback[i+3]==255);
+    std::cout<<"PASS simulated vertex map failure, same-frame fallback, 320 pixels"<<std::endl;
     std::cout<<"PASS live sprite draws "<<frames<<" pixels "<<frames*width*height
-             <<" streamed "<<live.reuses()<<" fresh "<<frames-live.reuses()<<" held "<<live.holds()
-             <<" rounds "<<live.tuner().rounds()<<" switches "<<live.tuner().switches()<<std::endl;
+             <<" streamed "<<reused<<" fresh "<<frames-reused<<" held "<<held
+             <<" rounds "<<rounds<<" switches "<<switches<<std::endl;
 }
 
 int main(int argc,char** argv){
@@ -157,6 +173,11 @@ int main(int argc,char** argv){
         REQUIRE(device.describe(desc,driver));
         std::cout<<"DXGI vendor=0x"<<std::hex<<desc.VendorId<<" device=0x"<<desc.DeviceId
                  <<" flags=0x"<<desc.Flags<<" driver=0x"<<driver.QuadPart<<std::dec<<std::endl;
+        std::cout<<"DX12 selected adapter = "<<mtb::GpuFilters::describe(device).adapter<<std::endl;
+        D3D12_FEATURE_DATA_ARCHITECTURE architecture{};
+        if(SUCCEEDED(device.device()->CheckFeatureSupport(D3D12_FEATURE_ARCHITECTURE,&architecture,sizeof(architecture))))
+            std::cout<<"DX12 UMA = "<<(architecture.UMA?"yes":"no")
+                     <<" / cache coherent = "<<(architecture.CacheCoherentUMA?"yes":"no")<<std::endl;
         if(probe||physical){
             REQUIRE(!(desc.Flags&(DXGI_ADAPTER_FLAG_REMOTE|DXGI_ADAPTER_FLAG_SOFTWARE)));
             REQUIRE(desc.VendorId&&desc.VendorId!=0x1414&&desc.DeviceId);
