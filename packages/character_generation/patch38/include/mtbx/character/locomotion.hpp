@@ -1,10 +1,23 @@
 #pragma once
 #include "mtbx/character/terrain_leg_ik.hpp"
 #include <array>
+#include <cstdint>
+#include <span>
 
 namespace mtbx::character {
 
-enum class Gait { Walk, Run };
+enum class Gait { Walk, Run, Idle };
+
+// Blend from the preceding gait to target over this many alternating steps.
+// Repeating a gait holds it. An idle step lasts half a second at rate 1.
+struct GaitSegment {
+ Gait target{Gait::Idle};
+ std::uint32_t steps{2};
+};
+
+struct LocomotionTrack {
+ std::span<const GaitSegment> segments{};
+};
 
 // Straight-line travel in terrain coordinates. Heading zero faces +Z,
 // positive heading turns toward +X. Playback rate scales time and speed together.
@@ -27,6 +40,7 @@ struct LocomotionFrame {
  SkeletonRootMotion motion{};
  std::array<FootState,2> feet{}; // left, right
  CharacterPose pose;
+ double forward_speed{}; // terrain units per playback second
 };
 
 // Absolute time from left touchdown. The generated humanoid's proportions
@@ -35,5 +49,10 @@ struct LocomotionFrame {
 [[nodiscard]] bool sample_locomotion(const procgen::CharacterRig& rig,
  const procgen::Terrain& terrain,const LocomotionSettings& settings,
  double seconds,LocomotionFrame& output);
+
+// Start in settings.gait. After the last segment the final gait continues.
+[[nodiscard]] bool sample_locomotion(const procgen::CharacterRig& rig,
+ const procgen::Terrain& terrain,const LocomotionSettings& settings,
+ const LocomotionTrack& track,double seconds,LocomotionFrame& output);
 
 } // namespace mtbx::character

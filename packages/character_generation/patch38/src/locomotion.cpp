@@ -23,6 +23,83 @@ struct Cycle {
 constexpr Cycle walk{1.0,1.20,0.60,0.115,21.0,22.0};
 constexpr Cycle run{0.70,1.95,0.36,0.32,38.0,72.0};
 
+// Use the same continuous stride clock for body motion and foot contacts.
+// Integrating smoothstep gives distance and elapsed time at any phase, so
+// changing cadence never resets a step or repositions a planted foot.
+double smooth(double u) { return u*u*(3.0-2.0*u); }
+double integral(double u) { return u*u*u*(1.0-0.5*u); }
+bool valid(Gait g) { return g==Gait::Idle||g==Gait::Walk||g==Gait::Run; }
+double period(Gait g) { return g==Gait::Run?run.seconds:walk.seconds; }
+double stride(Gait g) { return g==Gait::Idle?0.0:(g==Gait::Run?run.stride:walk.stride); }
+
+struct StrideSample {
+ double distance; // in leg lengths
+ double moving;
+ double running;
+ double speed;
+ double stance() const { return std::lerp(walk.stance,run.stance,running); }
+};
+
+struct StrideClock {
+ Gait initial;
+ std::span<const GaitSegment> segments;
+
+ double phase_at(double seconds) const {
+  double phase=0;
+  Gait gait=initial;
+  for(const auto& segment:segments) {
+   const double cycles=0.5*segment.steps;
+   const double a=period(gait),b=period(segment.target);
+   const double duration=cycles*(a+b)*0.5;
+   if(seconds<duration) {
+    if(a==b) return phase+seconds/a;
+    // The integral is strictly increasing since both periods are positive.
+    double lo=0,hi=1;
+    for(int iteration=0;iteration<52;++iteration) {
+     const double u=(lo+hi)*0.5;
+     if(cycles*(a*u+(b-a)*integral(u))<seconds) lo=u;
+     else hi=u;
+    }
+    return phase+cycles*hi;
+   }
+   seconds-=duration;
+   phase+=cycles;
+   gait=segment.target;
+  }
+  return phase+seconds/period(gait);
+ }
+
+ StrideSample at(double phase) const {
+  Gait gait=initial;
+  double distance=0;
+  if(phase>=0) for(const auto& segment:segments) {
+   const double cycles=0.5*segment.steps;
+   const double a=stride(gait),b=stride(segment.target);
+   if(phase<cycles) {
+    const double u=phase/cycles,w=smooth(u);
+    const double moving=std::lerp(gait==Gait::Idle?0.0:1.0,segment.target==Gait::Idle?0.0:1.0,w);
+    const double running=std::lerp(gait==Gait::Run?1.0:0.0,segment.target==Gait::Run?1.0:0.0,w);
+    return {distance+cycles*(a*u+(b-a)*integral(u)),moving,running,
+            std::lerp(a,b,w)/std::lerp(period(gait),period(segment.target),w)};
+   }
+   phase-=cycles;
+   distance+=cycles*(a+b)*0.5;
+   gait=segment.target;
+  }
+  return {distance+phase*stride(gait),gait==Gait::Idle?0.0:1.0,
+          gait==Gait::Run?1.0:0.0,stride(gait)/period(gait)};
+ }
+
+ double anchor(double touchdown) const {
+  const auto start=at(touchdown);
+  if(start.moving==0.0) return start.distance;
+  // A stance straddling a stop must finish with both feet beside the root.
+  const auto next=at(touchdown+0.5);
+  if(next.moving==0.0) return next.distance;
+  return at(touchdown+0.5*start.stance()).distance;
+ }
+};
+
 struct Side {
  std::size_t hip,knee,ankle,foot,shoulder,elbow;
 };
@@ -59,15 +136,26 @@ void swing_arm(std::vector<LocalJointTransform>& local,const Side& side,
 
 bool sample_locomotion(const procgen::CharacterRig& rig,const procgen::Terrain& terrain,
  const LocomotionSettings& settings,double seconds,LocomotionFrame& output) {
- if((settings.gait!=Gait::Walk&&settings.gait!=Gait::Run)||
+ return sample_locomotion(rig,terrain,settings,{},seconds,output);
+}
+
+bool sample_locomotion(const procgen::CharacterRig& rig,const procgen::Terrain& terrain,
+ const LocomotionSettings& settings,const LocomotionTrack& track,double seconds,
+ LocomotionFrame& output) {
+ if(!valid(settings.gait)||
     !std::isfinite(seconds)||seconds<0.0||!std::isfinite(settings.playback_rate)||
     settings.playback_rate<=0.0||!std::isfinite(settings.heading_degrees)||
     !std::isfinite(settings.start_x)||!std::isfinite(settings.start_z)||
     rig.joints.empty()||rig.joints.size()>SkeletonPoseLimits{}.max_joints) return false;
- const bool running=settings.gait==Gait::Run;
- const auto& cycle=running?run:walk;
- const double time=seconds*settings.playback_rate/cycle.seconds;
+ for(const auto& segment:track.segments)
+  if(!valid(segment.target)||segment.steps==0) return false;
+ const StrideClock clock{settings.gait,track.segments};
+ const double time=clock.phase_at(seconds*settings.playback_rate);
  if(!std::isfinite(time)) return false;
+ const auto state=clock.at(time);
+ const auto gait_blend=[&](double walking,double running) {
+  return std::lerp(walking,running,state.running);
+ };
  const auto id=[&](std::string_view name) { return find_joint(rig,name); };
  const auto pelvis=id("pelvis"),spine=id("spine"),chest=id("chest"),neck=id("neck");
  const std::array<Side,2> sides{{
@@ -85,26 +173,27 @@ bool sample_locomotion(const procgen::CharacterRig& rig,const procgen::Terrain& 
  for(const auto& side:sides) if(!valid_side(rig,side,pelvis,chest)) return false;
  const double length=joints[pelvis].bind_position.y;
  if(!std::isfinite(length)||length<=1.0e-8) return false;
- const double stride=length*cycle.stride;
  const double radius=length*foot_radius_ratio;
  const double phase=time-std::floor(time);
- const double angle=2*pi*(phase-cycle.stance*0.5);
+ const double angle=2*pi*(phase-state.stance()*0.5);
  const double step=std::cos(2*angle);
- const double swing=-std::sin(angle);
+ const double swing=-state.moving*std::sin(angle);
  LocomotionFrame frame;
+ frame.forward_speed=state.speed*length*settings.playback_rate;
+ if(!std::isfinite(frame.forward_speed)) return false;
  auto& motion=frame.motion;
  motion.yaw_degrees=std::remainder(settings.heading_degrees,360.0);
  const auto heading=quaternion_from_euler_degrees(0,motion.yaw_degrees,0);
  const auto forward=rotate(heading,{0,0,1});
  const auto right=rotate(heading,{1,0,0});
  const Vec origin{settings.start_x,0,settings.start_z};
- const auto center=ik_add_scaled(origin,forward,time*stride);
- const double sway=-length*(running?0.018:0.04)*std::cos(angle);
+ const auto center=ik_add_scaled(origin,forward,state.distance*length);
+ const double sway=-length*state.moving*gait_blend(0.04,0.018)*std::cos(angle);
  motion.translation=ik_add_scaled(center,right,sway);
  TerrainSurfaceSample ground;
  if(!sample_terrain_surface(terrain,center.x,center.z,ground)) return false;
  // Walk over the supporting leg. A runner compresses at midstance instead.
- const double compression=running?0.125+0.055*step:0.073-0.035*step;
+ const double compression=std::lerp(0.035,gait_blend(0.073-0.035*step,0.125+0.055*step),state.moving);
  motion.translation.y=ground.position.y+settings.contact.sole_clearance+radius-length*compression;
 
  std::array<detail::LegTarget,2> targets{};
@@ -116,36 +205,39 @@ bool sample_locomotion(const procgen::CharacterRig& rig,const procgen::Terrain& 
   const double offset=i==0?0.0:0.5;
   const double touchdown=std::floor(time-offset)+offset;
   const double progress=time-touchdown;
-  foot.planted=progress<cycle.stance;
-  const double u=foot.planted?0.0:(progress-cycle.stance)/(1.0-cycle.stance);
+  const double stance=clock.at(touchdown).stance();
+  const double start_distance=length*clock.anchor(touchdown);
+  const double end_distance=length*clock.anchor(touchdown+1.0);
+  foot.planted=progress<stance||start_distance==end_distance;
+  const double u=foot.planted?0.0:(progress-stance)/(1.0-stance);
   // Compute anchors from the stride number, never from accumulated root deltas.
   // Cubic interpolation gives zero horizontal speed at lift-off and landing.
-  const double blend=u*u*(3.0-2.0*u);
-  const double travel=touchdown+0.5*cycle.stance+blend;
+  const double blend=smooth(u);
+  const double travel=std::lerp(start_distance,end_distance,blend);
   const double lateral=joints[side.foot].bind_position.x;
-  const auto track=ik_add_scaled(origin,right,lateral);
-  const auto sole=ik_add_scaled(track,forward,stride*travel);
+  const auto lane=ik_add_scaled(origin,right,lateral);
+  const auto sole=ik_add_scaled(lane,forward,travel);
   if(!sample_terrain_surface(terrain,sole.x,sole.z,foot.ground)) return false;
 
   // Interpolate between the takeoff and landing planes. Sampling the
   // instantaneous normal in midair would snap the foot at grid boundaries.
-  const auto from=ik_add_scaled(track,forward,stride*(touchdown+0.5*cycle.stance));
+  const auto from=ik_add_scaled(lane,forward,start_distance);
   TerrainSurfaceSample start,end;
   if(!place_foot_on_terrain(terrain,from.x,from.z,settings.contact,start)) return false;
   end=start;
   if(!foot.planted) {
-   const auto to=ik_add_scaled(from,forward,stride);
+   const auto to=ik_add_scaled(lane,forward,end_distance);
    if(!place_foot_on_terrain(terrain,to.x,to.z,settings.contact,end)) return false;
   }
   const double wave=std::sin(pi*u);
-  const double lift=cycle.lift*length*wave*wave;
+  const double lift=state.moving*gait_blend(walk.lift,run.lift)*length*wave*wave;
   foot.sole=sole;
   foot.sole.y=std::max(foot.ground.position.y+settings.contact.sole_clearance,
                        std::lerp(start.position.y,end.position.y,blend))+lift;
   const Vec normal=ik_add_scaled(start.normal,ik_sub(end.normal,start.normal),blend);
   // Toe down after push-off, then toe up before landing. The swing term
   // and its derivative vanish at both contacts.
-  const double pitch=(running?0.85:0.45)*wave*wave*(0.38+std::cos(pi*u));
+  const double pitch=state.moving*gait_blend(0.45,0.85)*wave*wave*(0.38+std::cos(pi*u));
   const auto tilted=ik_add_scaled(normal,forward,pitch);
   const double n=ik_length(tilted);
   if(!std::isfinite(n)||n<=1.0e-8) return false;
@@ -172,9 +264,9 @@ bool sample_locomotion(const procgen::CharacterRig& rig,const procgen::Terrain& 
  }
  if(motion.translation.y<minimum_y) return false;
  std::vector<JointLocalRotation> rotations(joints.size());
- const double lean=running?11.0:4.0;
+ const double lean=state.moving*gait_blend(4.0,11.0);
  rotations[spine].pitch_degrees=lean;
- rotations[chest].yaw_degrees=-(running?9.0:5.0)*swing;
+ rotations[chest].yaw_degrees=-gait_blend(5.0,9.0)*swing;
  rotations[neck].pitch_degrees=-lean;
  rotations[neck].yaw_degrees=-rotations[chest].yaw_degrees;
  std::vector<LocalJointTransform> local;
@@ -184,8 +276,8 @@ bool sample_locomotion(const procgen::CharacterRig& rig,const procgen::Terrain& 
   const double sign=i==0?-1.0:1.0;
   const auto hip=ik_add_scaled(motion.translation,rotate(heading,joints[side.hip].bind_position),1.0);
   targets[i].knee_pole=ik_add_scaled(hip,forward,length);
-  swing_arm(local,side,sign,cycle.elbow_flex*0.5-lean-sign*cycle.arm_swing*swing,
-            cycle.elbow_flex);
+  const double flex=std::lerp(10.0,gait_blend(walk.elbow_flex,run.elbow_flex),state.moving);
+  swing_arm(local,side,sign,flex*0.5-lean-sign*gait_blend(walk.arm_swing,run.arm_swing)*swing,flex);
  }
  if(!detail::solve_leg_targets(rig,local,targets,frame.pose)) return false;
  output=std::move(frame);
