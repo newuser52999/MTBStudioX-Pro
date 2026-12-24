@@ -34,7 +34,7 @@ void put_double(std::string& out,double d){
     std::uint64_t bits=0;std::memcpy(&bits,&d,sizeof(bits));put(out,bits);
 }
 bool get_double(const std::string& in,std::size_t& p,double& d){
-    std::uint64_t bits=0;if(!get(in,p,bits))return false;__builtin_memcpy(&d,&bits,sizeof(d));return true;
+    std::uint64_t bits=0;if(!get(in,p,bits))return false;std::memcpy(&d,&bits,sizeof(d));return true;
 }
 std::string encode(const LearningRecord& r){
     std::string p;
