@@ -53,6 +53,10 @@ class Session {
   };
   auto previous_request=epoch;
   const auto period=deadline(1)-epoch;
+  // At 120 FPS a half-frame is only 4.17 ms. Give a short stall one
+  // whole interval to recover before duplicating a frame. Stop time
+  // still rounds to the nearest slot so clip duration stays accurate.
+  const auto grace=fps==120?period/2:Clock::duration::zero();
   for(;;){
    // At most one render is outstanding. Ask for it before writing the
    // previous image so GPU work can overlap a blocking FFmpeg pipe write.
@@ -69,7 +73,7 @@ class Session {
    auto now=Clock::now();
    if(now>due+std::chrono::seconds(3))return false;
    previous_request=now;
-   auto next=(std::max)(total+1,slot(now));
+   auto next=(std::max)(total+1,slot(now-grace));
    lock.unlock();
    PostMessageW(owner,tick,0,0);
    if(!emit_until(next,true))return false;
