@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MTBStudioX · Cinema browser test</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="check.js"></script>
+</head>
+<body>
+<main>
+<header><strong>MTBStudioX</strong><span>WEBGL 2 &nbsp; / &nbsp; CINEMA</span></header>
+<h1>Test this browser’s GPU</h1>
+<p>Render the editor’s animated character and three camera shots at four resolutions. This checks graphics on the device running this page. Windows installation, timeline playback and MP4 encoding require the desktop test.</p>
+<section class="controls">
+<button id="run">Run 1080p through 8K</button>
+<button id="stop" disabled>Stop</button>
+<label><input type="checkbox" id="quick"> Quick test · three frames per resolution</label>
+</section>
+<label id="sharing" hidden><input type="checkbox" id="share"> Send renderer name, frame counts, timings and errors to my private workspace. No images are sent.</label>
+<section class="results">
+<div><div class="preview">
+<canvas id="view" width="480" height="270" aria-label="Downscaled live preview of the Cinema scene"></canvas>
+<div id="cover"><span>EMBER</span><small>Wide &nbsp; / &nbsp; Portrait &nbsp; / &nbsp; Reveal</small></div>
+</div>
+<div id="gpu">Graphics driver details appear when you start.</div></div>
+<div class="card">
+<div class="row head"><span>Film</span><span>Frames</span><span>Render</span></div>
+<div id="rows"></div>
+</div></section>
+<div role="status" id="message">Keep this tab visible. The full test renders 672 frames. You can stop between frames.</div>
+<p id="receipt"></p>
+<div id="out" hidden><a id="download" download="Cinema-browser.json">Save browser report</a></div>
+<footer>Each frame is rendered at the listed resolution. The smaller preview is checked for blank or repeated frames. Browser drivers can hide the GPU name.</footer>
+</main>
+</body></html>
