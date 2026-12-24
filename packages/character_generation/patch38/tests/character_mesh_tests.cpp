@@ -29,12 +29,18 @@ int main() {
   const double acx=c.position.x-a.position.x,acy=c.position.y-a.position.y,acz=c.position.z-a.position.z;
   const double nx=aby*acz-abz*acy,ny=abz*acx-abx*acz,nz=abx*acy-aby*acx;
   const double area2=nx*nx+ny*ny+nz*nz;
-  if(area2<=1.0e-20) continue;
+  if(area2<=1.0e-20) return 29;
   const double sx=a.normal.x+b.normal.x+c.normal.x;
   const double sy=a.normal.y+b.normal.y+c.normal.y;
   const double sz=a.normal.z+b.normal.z+c.normal.z;
   if(nx*sx+ny*sy+nz*sz<=0.0) return 15;
  }
+ const std::size_t expected_triangles=
+  static_cast<std::size_t>(rig.rig.joints.size())*
+  (static_cast<std::size_t>(character::MeshSettings{}.latitude_rings)*
+   character::MeshSettings{}.longitude_segments*2U-
+   static_cast<std::size_t>(character::MeshSettings{}.longitude_segments)*2U);
+ if(mesh.mesh.indices.size()!=expected_triangles*3U) return 30;
  const std::size_t vertices_per_joint=
   static_cast<std::size_t>(character::MeshSettings{}.latitude_rings+1U)*
   static_cast<std::size_t>(character::MeshSettings{}.longitude_segments+1U);
@@ -124,5 +130,5 @@ int main() {
   }
   if(std::abs(sum-1.0)>1.0e-8) return 23;
  }
- std::cout<<"character_mesh_tests: 28 checks passed\n"; return 0;
+ std::cout<<"character_mesh_tests: 30 checks passed\n"; return 0;
 }
