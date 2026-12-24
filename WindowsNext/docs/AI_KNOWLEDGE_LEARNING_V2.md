@@ -245,7 +245,7 @@ The standalone suite uses separate writer and reader processes for all five stud
 
 ### Native Windows test of the full editor
 
-The [Native Windows local model workflow](../../.github/workflows/windows-local-model.yml) builds the editor and the optional `ai_managed_gui_live_test` target on a fresh Windows Server 2022 runner. The workflow verifies the server and GGUF SHA-256 digests before using either file. The editor launches the server itself.
+The [Native Windows local model workflow](../../.github/workflows/windows-local-model.yml) builds the editor and the optional `ai_managed_gui_live_test` target on fresh Windows Server 2022 and 2025 runners. The workflow verifies the server and GGUF SHA-256 digests before using either file. The editor launches the server itself.
 
 Run the driver only in a disposable Windows user account. It refuses to overwrite an existing WindowsNext profile and leaves its synthetic test profile in the disposable account for inspection. With `LocalAI` installed beside the built editor, use these commands from the repository root.
 
@@ -257,11 +257,21 @@ cmake --build build --config Release --parallel --target mtbstudiox_pro ai_manag
 .\build\Release\ai_managed_gui_live_test.exe ".\build\Release\MTBStudioX Pro.exe" ".\Qwen test.gguf" "new-captures" --online --hardware
 ```
 
-The hardware run requires a DX12 graphics adapter, the bundled Qwen test model and internet access to the documentation sources. In the packaged Qwen edition run `.\Test-PhysicalGpu.ps1` from a clean interactive Windows account to perform both tests and collect logs, adapter details, PNGs and learning records in Documents. The model runs on CPU through llama.cpp. The GPU executes the rendering kernels. A software adapter fails the hardware diagnostic.
+The hardware run requires a DX12 graphics adapter and the bundled Qwen test model. The default script also needs access to the public documentation sources. In the packaged Qwen edition run `.\Test-PhysicalGpu.ps1` from a clean interactive Windows account to perform both tests and collect logs, adapter details, PNGs and learning records in Documents. The model runs on CPU through llama.cpp. The GPU executes the rendering kernels. A software adapter fails the hardware diagnostic.
 
 For the 32 GiB Radeon 890M target, run `.\Test-PhysicalGpu.ps1 -RequireRadeon890M -Require32GiB`. The script selects the requested adapter in the diagnostic and editor child processes, checks AMD identity, unified memory, installed module capacity and live budget reporting, then restores the prior environment. Windows can expose less memory than the installed capacity. If firmware does not expose the RAM module capacity, omit `-Require32GiB` to check rendering alone. The script saves CPU, visible and installed RAM, driver and test details locally. A software adapter cannot pass.
 
-For software checks omit `--hardware` from the render test and replace it with `--warp` on the GUI driver. To exercise only local CPU learning in the GUI, omit both `--online` and `--hardware`. The DirectX GUI runs require three attributed excerpts, a local model reply, both tile layouts across a restart, correct exports and rollback.
+To check a Radeon 890M without public documentation requests, run the following command in the extracted Qwen package on a fresh Windows test account.
+
+```powershell
+.\Test-PhysicalGpu.ps1 -RequireRadeon890M -Require32GiB -Offline
+```
+
+The offline driver still sends local requests over loopback to the bundled CPU server. It checks both tile layouts, local evidence, live frame exports, simulated GPU failure recovery and rollback. It rejects unexpected documentation excerpts and web references in the saved records. Use a separate clean test account for each run. The hardware script always requires a physical adapter.
+
+For software checks omit `--hardware` from the render test and replace it with `--warp` on the GUI driver. To exercise only local CPU learning in the GUI, omit both `--online` and `--hardware`. Online DirectX GUI runs require three attributed excerpts. Use `--offline` in place of `--online` for the same local checks without web research.
+
+The separate offline software job provisions its pinned model and server first. After provisioning it runs the GUI driver with `--offline --warp --interrupt-server`. The test checks the child process, parent, live handle and bundled executable path before interrupting its own server during a request. It requires an offline status, a real reply after explicit reconnect and two distinct unverified failure observations on disk. The interrupt option is rejected in hardware mode.
 
 The driver checks that the server belongs to the editor, verifies two different references across a full process restart and asks about a saved failure. It enables learning, checks the durable experiment records and requires the model to name both measured improvements after restart. It adds a relevant reference, checks the new proposal and confirms that a second reconnect reuses the result. A fallback reply fails the model checks. Further checks cover normal exit, disconnect, cancellation, missing models and occupied ports. The third argument enables real GUI image import, resize, PNG export, restart and rollback checks and names a new directory for screenshots, images and the synthetic learning file. The separate Direct3D 12 test reads back offscreen preview pixels and compares larger fixtures with CPU references. Inference uses the actual Windows executable and WinHTTP.
 

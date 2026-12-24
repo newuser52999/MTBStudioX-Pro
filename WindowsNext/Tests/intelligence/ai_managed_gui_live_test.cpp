@@ -49,7 +49,7 @@ static void evidence(const fs::path& directory,const std::string& marker){
  require(lessons.record(failure)&&lessons.save_to_file(directory/"learning.mtblearn"),"seed lesson");
 }
 
-static bool warp=false,hardware=false;
+static bool warp=false,hardware=false,interrupt_server=false;
 struct Editor {
  DWORD id=0;
  HANDLE process=nullptr,child=nullptr;
@@ -360,6 +360,33 @@ struct Editor {
   require(child!=nullptr,"server process handle");
   std::wcout<<L"llama-server child PID "<<pid<<L" parent PID "<<id<<std::endl;
  }
+ // Only requested by the disposable offline WARP job. Keep the original
+ // process handle open throughout identity checks to prevent PID reuse.
+ void interrupt_inference(){
+  require(warp&&interrupt_server&&child&&WaitForSingleObject(child,0)==WAIT_TIMEOUT,
+          "no private test server to interrupt");
+  const DWORD pid=GetProcessId(child);
+  wchar_t path[32768]{};
+  DWORD length=static_cast<DWORD>(std::size(path));
+  require(pid&&child_id()==pid&&QueryFullProcessImageNameW(child,0,path,&length)&&
+          fs::equivalent(path,app_directory/L"LocalAI"/L"llama-server.exe"),
+          "only the editor's bundled test server can be interrupted");
+  set(3109,L"Write a detailed paragraph describing sprite playback and frame timing.");
+  click(3110);
+  require(!IsWindowEnabled(field(3110)),"no inference in progress");
+  const HANDLE target=OpenProcess(PROCESS_TERMINATE|PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);
+  require(target!=nullptr,"test server interrupt handle");
+  const bool stopped=GetProcessId(target)==pid&&WaitForSingleObject(child,0)==WAIT_TIMEOUT&&
+                     TerminateProcess(target,42);
+  CloseHandle(target);
+  require(stopped&&WaitForSingleObject(child,8000)==WAIT_OBJECT_0,"test server interruption");
+  CloseHandle(child);
+  child=nullptr;
+  until([&]{return get(3107).find(L"llama.cpp stopped")==0;},30000,"missing offline transition");
+  wait_idle();
+  require(!child_id()&&get(3108).find(L"Offline guidance only")!=std::wstring::npos&&
+          get(3112).find(L"Model reply")==std::wstring::npos,"stale response after server exit");
+ }
  void wait_idle(){
   until([&]{return IsWindowEnabled(field(3104))!=FALSE;},105000,"panel did not finish");
   std::wcout<<get(3107)<<L" / "<<get(3108)<<std::endl;
@@ -478,7 +505,7 @@ static void occupied_port(Editor& app){
  std::wcout<<L"Independent listener retained without receiving a prompt or a probe"<<std::endl;
 }
 
-static void check_evidence(const fs::path& dir,bool revised=false,bool startup_failure=false,unsigned extra=0){
+static void check_evidence(const fs::path& dir,bool revised=false,bool startup_failure=false,unsigned extra=0,bool online=false){
  using namespace mtb::ai::v2;
  EnhancedEpisodicMemoryStore store;
  require(store.load_from_file(dir/"learning.mtblearn"),"unreadable learning store");
@@ -524,10 +551,11 @@ static void check_evidence(const fs::path& dir,bool revised=false,bool startup_f
  // Retest also asks the CPU studies to reconsider the revised reference
  // library. There can be one additional distinct reply per CPU study.
  if(startup_failure&&(hardware||warp)){
-  require(row_notes.size()>=1&&row_notes.size()<=2&&resize_notes.size()>=3&&resize_notes.size()<=4,
+  const unsigned initial=online?3u:2u;
+  require(row_notes.size()>=1&&row_notes.size()<=2&&resize_notes.size()>=initial&&resize_notes.size()<=initial+1,
           "unexpected number of CPU proposals after explicit retest");
   std::wcout<<L"CPU research notes after Retest, row "<<row_notes.size()<<L", resize "<<resize_notes.size()<<std::endl;
-  extra+=static_cast<unsigned>(row_notes.size()+resize_notes.size()-4);
+  extra+=static_cast<unsigned>(row_notes.size()+resize_notes.size()-initial-1);
  }
  require(store.size()==7u+extra+unsigned(revised)+unsigned(startup_failure),"lost data or duplicate learning records");
  if(startup_failure)require(store.lookup("observed:v1:model-start",item)&&!item.verified&&
@@ -569,11 +597,11 @@ static std::string simulate_failure(const fs::path& dir){
  return identity;
 }
 
-static unsigned check_gpu_evidence(const fs::path& dir,bool restarted=false,bool recovered=false){
+static unsigned check_gpu_evidence(const fs::path& dir,bool online,bool restarted=false,bool recovered=false){
  using namespace mtb::ai::v2;
  EnhancedEpisodicMemoryStore store;
  require(store.load_from_file(dir/"learning.mtblearn"),"load GPU evidence");
- bool fault=false,informed=false,proposal=false,area=false,direct=false,tiled=false,half=false,quad=false;
+ bool dispatch_fault=false,stream_fault=false,informed=false,proposal=false,area=false,direct=false,tiled=false,half=false,quad=false;
  unsigned records=0,comparisons=0,benchmarks=0,vertices=0,incidents=0;
  bool vertex_proposal=false,live_recalled=false;
  unsigned live=0;
@@ -594,8 +622,12 @@ static unsigned check_gpu_evidence(const fs::path& dir,bool restarted=false,bool
   if(r.id.find("gpu-fault:v1:")==0){
    ++incidents;
    ++records;
-   fault=!r.verified&&r.outcome==LearningOutcome::Failed&&
-          r.benchmark_evidence==BenchmarkEvidenceKind::NotRecorded;
+   require(!r.verified&&r.outcome==LearningOutcome::Failed&&
+           r.benchmark_evidence==BenchmarkEvidenceKind::NotRecorded,"promoted GPU failure");
+   const auto identity=r.hardware_runtime_version;
+   require(!identity.empty()&&r.provenance==identity,"missing incident adapter");
+   dispatch_fault|=r.id==automatic::gpu_failure({gpu::Fault::Dispatch,gpu::Method::Half,0,identity}).id;
+   stream_fault|=r.id==automatic::gpu_failure({gpu::Fault::VertexStream,gpu::Method::Original,0,identity}).id;
   }
   if(r.id.find("proposal:dx12-v2:")==0){
    live_recalled|=r.provenance.find("prior live preview=")!=std::string::npos&&
@@ -607,7 +639,7 @@ static unsigned check_gpu_evidence(const fs::path& dir,bool restarted=false,bool
    ++records;
    require(!r.verified&&r.outcome==LearningOutcome::Partial,"promoted model proposal");
    proposal|=r.provenance.find("local-llm:llama-cpp/mtb-local")==0&&
-             r.provenance.find("reference=web:microsoft:")!=std::string::npos&&
+             (r.provenance.find("reference=web:microsoft:")!=std::string::npos)==online&&
              r.provenance.find("layout=local-llm:")!=std::string::npos;
   }
   if(r.id.find("dx12-bench:v1:")==0){
@@ -637,7 +669,7 @@ static unsigned check_gpu_evidence(const fs::path& dir,bool restarted=false,bool
  require(vertex_proposal&&vertices==1&&incidents==(restarted?2u:0u),"missing live GPU research, evidence or incident");
  require(comparisons==(restarted?2u:1u),"missing device-bound comparison");
  std::wcout<<L"Verified tile configurations = "<<comparisons<<std::endl;
- require((fault&&informed)==restarted,"missing local model failure research");
+ require(dispatch_fault==restarted&&stream_fault==restarted&&informed==restarted,"missing local model failure research");
  require(benchmarks==comparisons*4,"missing per-workload evidence");
  require(proposal&&area&&direct&&tiled&&half&&quad,"missing research or GPU experiment");
  return records;
@@ -816,7 +848,7 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
     app.click(3121);
     std::wcout<<L"DX12 report = "<<app.get(3122)<<std::endl;
     app.capture(output,L"gpu.bmp");
-    check_gpu_evidence(dir);
+    check_gpu_evidence(dir,online);
     app.select(3204,2);
     app.render(test.factory.Get(),output/L"gpu-enlarged.png",{28,22,enlarged},L"GPU resize completed. Verified");
     app.file_command(105,output/L"enlarged.png");
@@ -841,7 +873,7 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
   require(app.get(3129).find(L"Coverage + AlphaLinear")==0,"render improvement lost on restart");
   if(online)require(app.get(3129).find((warp||hardware)?L"3 cached":L"2 cached")!=std::wstring::npos,"missing research cache");
   if(warp||hardware){
-   check_gpu_evidence(dir,true);
+   check_gpu_evidence(dir,online,true);
    app.click(3121);
    std::wcout<<L"DX12 restart = "<<app.get(3122)<<std::endl;
    require(app.get(3122).find(L"other tile layout")!=std::wstring::npos,"missing adaptive tile study");
@@ -884,7 +916,7 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
    require(app.get(3131).find(L"Study only")==0,"GPU path still enabled");
    app.select(3204,2);
    app.render(test.factory.Get(),output/L"gpu-rollback.png",original_gpu,L"GPU resize completed.");
-   fs::copy_file(dir/"microsoft.excerpt",output/"microsoft.excerpt");
+   if(online)fs::copy_file(dir/"microsoft.excerpt",output/"microsoft.excerpt");
    app.click(3130);
    app.ready();
    require(app.get(3131).find(L"GPU tests off")==0,"GPU opt-out failed");
@@ -895,6 +927,13 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
    app.click(3127);
    app.ready();
    for(const auto* name:{"opencv.excerpt","w3c.excerpt"})fs::copy_file(dir/name,output/name);
+  }
+  if(interrupt_server){
+   app.interrupt_inference();
+   app.click(3104);
+   app.wait_child();
+   app.ready();
+   app.ask(question,L"COBALT-915",L"manual:zephyr");
   }
   app.click(3105);
   app.stopped();
@@ -919,17 +958,45 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
   require(!app.child_id()&&app.get(3107).find(L"Choose an existing GGUF")==0,"missing model handling");
   app.set(3116,model.c_str());
   occupied_port(app);
-  check_evidence(dir,true,true,(output.empty()?0:online?3:2)+((warp||hardware)?check_gpu_evidence(dir,true,true):0));
+  const unsigned renderer=output.empty()?0:online?3:2;
+  const unsigned graphics=(warp||hardware)?check_gpu_evidence(dir,online,true,true):0;
+  check_evidence(dir,true,true,renderer+graphics+(interrupt_server?2u:0u),online);
+  if(interrupt_server){
+   using namespace mtb::ai::v2;
+   automatic::Store store;
+   require(store.load_from_file(dir/"learning.mtblearn"),"read interrupted inference records");
+   for(const auto kind:{automatic::Failure::ModelExit,automatic::Failure::Inference}){
+    const auto expected=automatic::observation(kind);
+    automatic::Record saved;
+    require(store.lookup(expected.id,saved)&&!saved.verified&&saved.outcome==LearningOutcome::Failed&&
+            saved.provenance==expected.provenance&&saved.algorithm_id==expected.algorithm_id,
+            "invalid model interruption evidence");
+   }
+   std::wcout<<L"PASS interrupted local inference, offline transition, explicit reconnect and two durable unverified observations"<<std::endl;
+  }
+  if(!online&&(warp||hardware)){
+   for(const auto* file:{"opencv.excerpt","w3c.excerpt","microsoft.excerpt"})
+    require(!fs::exists(dir/file),"web excerpt during offline run");
+   using namespace mtb::ai::v2;
+   automatic::Store store;
+   require(!render_research::options(dir).online&&store.load_from_file(dir/"learning.mtblearn"),"offline options");
+   for(const auto& record:store.recall("",StudioDomain::Shared,64,false,RecallPurpose::AllEvidence))
+    require(record.provenance.find("reference=web:")==std::string::npos,"offline study attributed to web");
+   std::wcout<<L"PASS offline DX12 and local Qwen, no web excerpts or web references"<<std::endl;
+  }
   if(!output.empty())fs::copy_file(dir/"learning.mtblearn",output/"learning.mtblearn");
  }
 }
 
 int wmain(int argc,wchar_t** argv){
  try{
-  warp=argc==6&&std::wstring(argv[5])==L"--warp";
+  warp=(argc==6||argc==7)&&std::wstring(argv[5])==L"--warp";
   hardware=argc==6&&std::wstring(argv[5])==L"--hardware";
-  const bool online=(argc==5||warp||hardware)&&std::wstring(argv[4])==L"--online";
-  require(argc==3||argc==4||online,"usage: ai_managed_gui_live_test.exe EDITOR_EXE MODEL_GGUF [NEW_OUTPUT_DIR [--online [--warp|--hardware]]]");
+  const bool online=argc>=5&&std::wstring(argv[4])==L"--online";
+  const bool offline=argc>=5&&std::wstring(argv[4])==L"--offline";
+  interrupt_server=argc==7&&warp&&offline&&std::wstring(argv[6])==L"--interrupt-server";
+  require(argc==3||argc==4||((online||offline)&&(argc==5||(argc==6&&(warp||hardware))))||interrupt_server,
+          "usage: ai_managed_gui_live_test.exe EDITOR_EXE MODEL_GGUF [NEW_OUTPUT_DIR [--online|--offline [--warp|--hardware]]]");
   PWSTR raw=nullptr;
   require(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&raw)),"profile path");
   const auto root=fs::path(raw)/L"MTBStudioX"/L"WindowsNext";

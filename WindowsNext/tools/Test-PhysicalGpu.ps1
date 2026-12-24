@@ -5,7 +5,8 @@ param(
     [string]$ModelPath,
     [string]$OutputDirectory,
     [switch]$RequireRadeon890M,
-    [switch]$Require32GiB
+    [switch]$Require32GiB,
+    [switch]$Offline
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath $EditorDirectory).Path
@@ -65,10 +66,14 @@ try {
     if ($RequireRadeon890M -and (!$selected -or !$uma -or !$policy)) {
         throw 'The selected DirectX 12 adapter did not verify as a Radeon 890M with unified memory.'
     }
-    & $gui $editor (Resolve-Path -LiteralPath $ModelPath).Path (Join-Path $OutputDirectory 'captures') --online --hardware |
+    $research = if ($Offline) { '--offline' } else { '--online' }
+    & $gui $editor (Resolve-Path -LiteralPath $ModelPath).Path (Join-Path $OutputDirectory 'captures') $research --hardware |
         Tee-Object -FilePath (Join-Path $OutputDirectory 'inference.txt')
     if ($LASTEXITCODE -ne 0) { throw 'Editor, live inference or rendering test failed.' }
     $editorLog = Join-Path $OutputDirectory 'inference.txt'
+    if ($Offline -and !(Select-String -LiteralPath $editorLog -Pattern '^PASS offline DX12 and local Qwen, no web excerpts or web references')) {
+        throw 'The editor did not verify the offline research policy.'
+    }
     if (!(Select-String -Path $editorLog -Pattern '^PASS live Windows image and animated sprite preview')) {
         throw 'The editor did not verify the live sprite preview.'
     }

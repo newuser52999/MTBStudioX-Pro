@@ -16,8 +16,13 @@ jobs:
         include:
           - os: windows-2022
             suffix: ''
+            research: '--online'
           - os: windows-2025
             suffix: '-2025'
+            research: '--online'
+          - os: windows-2022
+            suffix: '-offline'
+            research: '--offline'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 18
     steps:
@@ -88,8 +93,19 @@ jobs:
             }
             Write-Host 'PASS hardware-only diagnostic rejected software rendering'
           }
-          & './build/Release/ai_managed_gui_live_test.exe'  "$editorDir\MTBStudioX Pro.exe" "$editorDir\LocalAI\model.gguf" 'panel-captures' --online $mode | Tee-Object -FilePath native-inference.txt
+          $research = '${{ matrix.research }}'
+          $extra = @()
+          if ($research -eq '--offline' -and $mode -eq '--warp') {
+            $extra = @('--interrupt-server')
+          }
+          & './build/Release/ai_managed_gui_live_test.exe' "$editorDir\MTBStudioX Pro.exe" "$editorDir\LocalAI\model.gguf" 'panel-captures' $research $mode @extra | Tee-Object -FilePath native-inference.txt
           if ($LASTEXITCODE) { throw "Live GUI test failed with exit code $LASTEXITCODE" }
+          if ($research -eq '--offline' -and !(Select-String -Quiet -Path native-inference.txt -Pattern '^PASS offline DX12 and local Qwen')) {
+            throw 'Missing offline research evidence'
+          }
+          if ($extra.Count -and !(Select-String -Quiet -Path native-inference.txt -Pattern '^PASS interrupted local inference')) {
+            throw 'Missing server recovery evidence'
+          }
       - name: Verify Direct3D 12 preview pixels with WARP
         if: always() && hashFiles('build/Release/ai_dx12_render_test.exe') != ''
         shell: pwsh
