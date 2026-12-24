@@ -148,6 +148,16 @@ int main(){
     captured_engine_body.find("video.frame_integrity")==std::string::npos||
     captured_engine_body.find("export.package_reopen")==std::string::npos)return 45;
 
+ const auto release_review=ai_host.query_ai({"Is the whole build ready for release?","shared"});
+ if(!release_review.ok||captured_engine_body.find("export.package_reopen")==std::string::npos||
+    captured_engine_body.find("physics.determinism_stability")==std::string::npos||
+    captured_engine_body.find("ai.knowledge_provenance")==std::string::npos)return 64;
+ const auto mtbx_review=ai_host.query_ai({"Production-ready?","MTBX"});
+ if(!mtbx_review.ok||captured_engine_body.find("physics.determinism_stability")==std::string::npos||
+    captured_engine_body.find("audio.clipping_noise")!=std::string::npos)return 65;
+ // Restore the all-domain prompt capture for the later assertions.
+ if(!ai_host.query_ai({"AAA readiness review for all engines","shared"}).ok)return 66;
+
  // AAA quality understanding: the Hybrid Engine must not label a domain release-ready
  // until every SharedCore + selected Game gate has target/build-matched evidence.
  using namespace ai::v2::quality;
@@ -223,6 +233,16 @@ int main(){
   [](const AaaProfile&,const RequirementSpec&,ResolvedGateAssessment&)->bool{throw 1;});
  if(direct_throw(aaa_profile,kRequirements[0],aaa_assessments.front()))return 62;
  if(captured_engine_body.find("without substituting weaker criteria")==std::string::npos)return 63;
+ auto oversized_evidence=aaa_assessments;
+ oversized_evidence.front().evidence.resize(kMaxGateEvidenceRecords+1, oversized_evidence.front().evidence.front());
+ unsigned oversized_calls=0;
+ const auto oversized_result=evaluate_aaa_readiness(aaa_profile,oversized_evidence,
+  [&](const AaaProfile&,const RequirementSpec& spec,const GateAssessment&){
+   if(spec.id==oversized_evidence.front().requirement)++oversized_calls;
+   return true;
+  });
+ if(oversized_result.readiness!=Readiness::InvalidEvidence||
+    oversized_result.invalid_evidence_gates!=1||oversized_calls!=0)return 67;
  const auto no_verifier=evaluate_aaa_readiness(aaa_profile,aaa_assessments);
  if(no_verifier.readiness!=Readiness::Incomplete||no_verifier.passed_gates!=0||
     no_verifier.incomplete_gates!=no_verifier.required_gates)return 52;

@@ -71,6 +71,32 @@ int main() {
         return evaluate_aaa_readiness(p, a, fixture_verifier);
     };
     auto assessments = complete_profile();
+    // Enforce the same resource ceiling at the evaluator and resolver boundary.
+    auto oversized = assessments;
+    oversized.front().evidence.resize(kMaxGateEvidenceRecords + 1, evidence(EvidenceKind::AutomatedTest));
+    unsigned oversized_calls = 0;
+    const EvidenceVerifier counting_verifier = [&](const AaaProfile&, const RequirementSpec& spec,
+                                                   const GateAssessment&) {
+        if (spec.id == oversized.front().requirement) ++oversized_calls;
+        return true;
+    };
+    const auto oversized_result = evaluate_aaa_readiness(profile, oversized, counting_verifier);
+    check(oversized_result.readiness == Readiness::InvalidEvidence &&
+          oversized_result.invalid_evidence_gates == 1 && oversized_calls == 0,
+          "Oversized evidence must not reach a custom verifier", failures);
+    oversized.front().evidence.pop_back();
+    check(evaluate_aaa_readiness(profile, oversized, counting_verifier).readiness == Readiness::ReadyForRelease &&
+          oversized_calls == 1, "Exactly the evidence ceiling is allowed", failures);
+    for (const auto* phrase : {"Is the whole build ready for release?", "Is the entire build production-ready?",
+                               "Release-ready review of all 14 domains", "Are all domains ready for production?"}) {
+        const auto context = build_aaa_review_context("shared", phrase);
+        for (const auto& spec : kRequirements)
+            check(context.find(spec.key) != std::string::npos, "Whole-product review includes every gate", failures);
+    }
+    check(build_aaa_review_context("MTBX", "Production-ready?").find("physics.determinism_stability") != std::string::npos,
+          "MTBX review selects physics", failures);
+    check(build_aaa_review_context("MTB LSR", "Ready for release?").find("render.image_stability") != std::string::npos,
+          "MTB LSR review selects rendering", failures);
     // Independent immutable synthetic authority. It never receives the claim.
     const auto trusted_snapshot = assessments;
     const auto bound = make_bound_evidence_verifier(

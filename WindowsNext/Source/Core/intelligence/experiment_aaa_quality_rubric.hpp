@@ -211,13 +211,18 @@ inline bool is_aaa_review_request(const std::string& prompt) {
     const auto text = review_tokens(prompt);
     return review_has(text, "aaa") || review_has(text, "production readiness") ||
            review_has(text, "quality audit") || review_has(text, "engine audit") ||
-           review_has(text, "release readiness");
+           review_has(text, "release readiness") || review_has(text, "release ready") ||
+           review_has(text, "ready for release") || review_has(text, "production ready") ||
+           review_has(text, "ready for production");
 }
 
 inline bool requests_all_engines(const std::string& prompt) {
     const auto text = review_tokens(prompt);
     return review_has(text, "all engines") || review_has(text, "all studios") ||
-           review_has(text, "whole product") || review_has(text, "entire product");
+           review_has(text, "whole product") || review_has(text, "entire product") ||
+           review_has(text, "full product") || review_has(text, "whole build") ||
+           review_has(text, "entire build") || review_has(text, "all domains") ||
+           review_has(text, "all 14 domains");
 }
 
 inline std::vector<EngineDomain> domains_from_review_text(const std::string& value) {
@@ -231,8 +236,8 @@ inline std::vector<EngineDomain> domains_from_review_text(const std::string& val
     if (has("audio") || has("music") || has("musicaudio")) domains.push_back(EngineDomain::MusicAudio);
     if (has("film") || has("cinema") || has("movie") || has("filmcinema")) domains.push_back(EngineDomain::FilmCinema);
     if (has("video")) domains.push_back(EngineDomain::Video);
-    if (has("render") || has("rendering") || has("graphics")) domains.push_back(EngineDomain::Rendering);
-    if (has("physics")) domains.push_back(EngineDomain::Physics);
+    if (has("render") || has("rendering") || has("graphics") || has("mtb lsr") || has("mtblsr")) domains.push_back(EngineDomain::Rendering);
+    if (has("physics") || has("mtbx")) domains.push_back(EngineDomain::Physics);
     if (has("simulation") || has("sim make")) domains.push_back(EngineDomain::Simulation);
     if (has("asset") || has("assets") || has("3d") || has("assetpipeline")) domains.push_back(EngineDomain::AssetPipeline);
     if (has("ai") || has("hybrid") || has("intelligence") || has("hybridai")) domains.push_back(EngineDomain::HybridAI);
@@ -267,7 +272,7 @@ inline std::string build_aaa_review_context(const std::string& task_domain,
         << "Missing or inconclusive mandatory gates mean NOT VERIFIED. SharedCore gates always apply. "
         << "Verify artifact references against actual records; model-generated identifiers or claims are not evidence. "
         << "Without a trusted artifact verifier, report the gate as unverified, even if IDs and evidence types match. "
-        << "Require independently resolved profile ID, full domain scope, target, revision, gate, outcome and complete evidence set; never reuse another gate, scope or build as proof. A signed build attestation proves origin, not measured performance or artistic quality. Apply the registered acceptance criterion and evidence policy without substituting weaker criteria. ";
+        << "Require independently resolved profile ID, full domain scope, target, revision, gate, outcome and complete evidence set; never reuse another gate, scope or build as proof. A signed build attestation proves origin, not measured performance or artistic quality. Apply the registered acceptance criterion and evidence policy without substituting weaker criteria. Report missing evidence instead of truncating an oversized evidence set. ";
     if (!all && selected.empty())
         out << "Review scope is unspecified; ask which engine/profile is being evaluated "
             << "before making a domain or product readiness claim. ";
@@ -316,9 +321,11 @@ inline bool valid_profile_identity(const AaaProfile& profile) noexcept {
            has_nonblank_identity(profile.build_revision);
 }
 
+inline constexpr std::size_t kMaxGateEvidenceRecords = 256;
+
 inline bool valid_evidence_identity(const std::vector<EvidenceRecord>& evidence,
                                     const AaaProfile& profile) noexcept {
-    if (evidence.empty()) return false;
+    if (evidence.empty() || evidence.size() > kMaxGateEvidenceRecords) return false;
     for (const auto& item : evidence) {
         if (!has_nonblank_identity(item.reference) || item.target_id != profile.target_id ||
             item.build_revision != profile.build_revision ||
@@ -408,14 +415,13 @@ inline EvidenceVerifier make_bound_evidence_verifier(GateAssessmentResolver reso
     return [resolve = std::move(resolver)](const AaaProfile& profile,
         const RequirementSpec& spec, const GateAssessment& claim) {
         // Bound the comparison of evidence sets, independent of input order.
-        constexpr std::size_t max_records = 256;
         const auto scope = aaa_domain_mask(profile.required_domains);
         const auto domain = static_cast<unsigned>(spec.domain);
         if (!valid_profile_identity(profile) || !scope ||
             domain > static_cast<unsigned>(EngineDomain::Export) ||
             !(scope & (std::uint32_t{1} << domain)) ||
             !matches_registered_requirement(spec) ||
-            claim.requirement != spec.id || claim.evidence.size() > max_records ||
+            claim.requirement != spec.id ||
             (claim.outcome != GateOutcome::Pass && claim.outcome != GateOutcome::Fail) ||
             !valid_evidence_identity(claim.evidence, profile) ||
             (claim.outcome == GateOutcome::Pass &&
