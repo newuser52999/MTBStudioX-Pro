@@ -1,0 +1,36 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE PATCH 27
+Algorithm Benchmark Evaluation and Evidence-Gated Recommendation
+
+ADDED
+- Generic benchmark series with workload/platform/compiler/metric/unit/direction metadata.
+- Summary statistics: mean, median, nearest-rank p95, population standard deviation and coefficient of variation.
+- Input validation rejects non-finite and negative measurements.
+- Comparison requires matching workload, platform, compiler, metric, unit and metric direction.
+- Correctness gate, minimum repeated sample count and candidate-variance gate.
+- Configurable material-improvement threshold.
+- Lower-is-better and higher-is-better metric support.
+- Ten standalone regression checks and CMake/CTest target.
+
+IMPORTANT INTERPRETATION
+- Output is a candidate recommendation, never an automatic production promotion.
+- A faster candidate with failed correctness is rejected.
+- Results are comparable only under identical declared test context; metadata must be truthful.
+- Median-based relative improvement is a screening heuristic, not a statistical significance test.
+- No actual performance numbers are claimed by this patch; it supplies the evaluation mechanism.
+- It does not delete or retire the baseline algorithm. Retirement still requires the existing explicit safety gate and approval.
+
+LIMITATIONS
+- Benchmark samples must be collected by an external controlled harness.
+- No CPU/GPU benchmark execution or AMD HIP integration in this patch.
+- No production Hybrid runtime integration.
+- Test source is authored but not compiled or executed here.
+
+NEXT
+- Add a controlled benchmark runner with warm-up, repeat scheduling and machine/environment capture.
+- Add labelled workloads and comparative precision/quality metrics.
+- Connect benchmark evidence to the learning journal with provenance and content identity.
+- Integrate behind opt-in only after Windows build and test verification.
+
+BOUNDARIES
+- Isolated Patch 27 branch based on Patch 26.
+- No main, Editor, AppShell, root CMakeLists.txt or CI changes.
