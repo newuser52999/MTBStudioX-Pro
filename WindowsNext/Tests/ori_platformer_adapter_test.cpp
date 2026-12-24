@@ -10,7 +10,7 @@ int main() {
     const double rising=p.vy;
     if(!ori::step(p,ori,base,{0.0,false,false},true,1.0/120.0)) return 3;
     if(!(p.vy>rising)) return 4; // jump cut reduces upward velocity magnitude
-    Motion bash_player; bash_player.grounded=true; TargetMotion target;
+    Motion bash_player; bash_player.grounded=true; bash_player.has_double_jump=true; TargetMotion target;
     if(!bash_release(bash_player,target,0.0,1.0,ori)) return 5;
     if(bash_player.vy>=0||target.vy<=0||!bash_player.can_dash||
        !bash_player.double_jump_available) return 6;
@@ -54,5 +54,8 @@ int main() {
     if(grapple_overflow.x!=grapple_before.x||grapple_overflow.y!=grapple_before.y) return 19;
     Motion huge; TargetMotion huge_target;
     if(bash_release(huge,huge_target,1.7e308,1.7e308,ori)) return 29;
+    Motion falling; falling.vy=base.max_fall_speed;
+    if(!ori::step(falling,ori,base,{0.0,false,false},false,1.0/120.0)||
+       falling.vy!=base.max_fall_speed) return 30;
     return 0;
 }
