@@ -1188,7 +1188,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   SetWindowTextW(status_label,L"Waiting for GPU tests to stop before restarting the renderer.");
   return 0;
  }
- character_mode=false;CheckDlgButton(w,112,BST_UNCHECKED);reset_character_after_fence();gpu_preview.reset();held_images=0;viewport.stop();resize_pipeline.stop();
+ character_mode=false;CheckDlgButton(w,112,BST_UNCHECKED);reset_character_after_fence();gpu_preview.reset();held_images=0;viewport.stop(dx12);resize_pipeline.stop();
  if(verify_warp)dx12.stop();
  const auto activation=verify_warp?(dx12.start_warp()?mtb::Activation::Active:mtb::Activation::Failed):
                                    hybrid_engine.restart_graphics();
@@ -1791,7 +1791,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(custom_registered){RAWINPUTDEVICE rid{0xff00,1,RIDEV_REMOVE,nullptr};RegisterRawInputDevices(&rid,1,sizeof(rid));}
  KillTimer(w,1);
  if(viewport.frame_ready()||!dx12.active()){reset_character_after_fence();gpu_preview.reset();}
- viewport.stop();
+ viewport.stop(dx12);
  resize_pipeline.stop();
  if(!active_project_file.empty()&&!hybrid_engine.save_project_file(active_project_file,3))
   MessageBoxW(w,L"Automatic project save failed. The last saved project and backups were left intact.",L"Hybrid Engine",MB_OK|MB_ICONWARNING);

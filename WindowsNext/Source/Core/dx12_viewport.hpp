@@ -46,12 +46,12 @@ public:
   Microsoft::WRL::ComPtr<IDXGISwapChain1> chain;
   if(FAILED(factory->CreateSwapChainForHwnd(d.queue(),hwnd,&desc,nullptr,nullptr,chain.GetAddressOf())))return false;
   if(FAILED(chain.As(&chain_)))return false;
-  for(UINT i=0;i<2;++i)if(FAILED(chain_->GetBuffer(i,IID_PPV_ARGS(buffers_[i].GetAddressOf())))){stop();return false;}
+  for(UINT i=0;i<2;++i)if(FAILED(chain_->GetBuffer(i,IID_PPV_ARGS(buffers_[i].GetAddressOf())))){release();return false;}
   D3D12_DESCRIPTOR_HEAP_DESC heap{};heap.Type=D3D12_DESCRIPTOR_HEAP_TYPE_RTV;heap.NumDescriptors=2;
   if(FAILED(d.device()->CreateDescriptorHeap(&heap,IID_PPV_ARGS(rtv_.GetAddressOf())))||
      FAILED(d.device()->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,IID_PPV_ARGS(allocator_.GetAddressOf())))||
      FAILED(d.device()->CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,allocator_.Get(),nullptr,IID_PPV_ARGS(list_.GetAddressOf())))||
-     FAILED(list_->Close())||!fence_.start(d)){stop();return false;}
+     FAILED(list_->Close())||!fence_.start(d)){release();return false;}
   stride_=d.device()->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
   auto handle=rtv_->GetCPUDescriptorHandleForHeapStart();
   for(auto& b:buffers_){d.device()->CreateRenderTargetView(b.Get(),nullptr,handle);handle.ptr+=stride_;}
@@ -95,16 +95,23 @@ public:
   using Clock=std::chrono::steady_clock;
   const auto stamp=[monitor]{return monitor?Clock::now():Clock::time_point{};};
   const auto start=stamp();
+  // The list already transitioned the back buffer to PRESENT and resolved
+  // its timestamps. Mark that work before DXGI queues the synchronized flip.
+  // DXGI controls back-buffer availability for the next frame.
+  if(!fence_.signal(d))return false;
+  const auto signalled=stamp();
   const HRESULT hr=present();
   const auto presented=stamp();
-  const bool idle=fence_.wait_idle(d);
+  // Even a rejected Present does not cancel the submitted command list.
+  const bool idle=fence_.wait_pending(d);
   const auto completed=stamp();
   late_=SUCCEEDED(hr)&&!idle&&fence_.pending();
   failed_=FAILED(hr)||!idle||!d.active();
   visible_=!failed_&&hr==S_OK&&before==revision_;
   if(visible_&&monitor){
    using Ms=std::chrono::duration<double,std::milli>;
-   stages_={Ms(presented-start).count(),Ms(completed-presented).count()};
+   stages_={Ms(presented-signalled).count(),
+            Ms(signalled-start).count()+Ms(completed-presented).count()};
   }
   // Only map the resolved query after this submission's fence. A failed
   // map or an invalid interval leaves a gap, never the last good result.
@@ -121,6 +128,7 @@ public:
   if(!width||!height)return true;
   const auto current=buffers_[0]?buffers_[0]->GetDesc():D3D12_RESOURCE_DESC{};
   if(current.Width==width&&current.Height==height)return true;
+  // Unlike resource reuse, resizing must also drain the later DXGI work.
   if(!fence_.wait_idle(d)){failed_=true;return false;}
   for(auto& buffer:buffers_)buffer.Reset();
   if(FAILED(chain_->ResizeBuffers(2,width,height,DXGI_FORMAT_UNKNOWN,0))){failed_=true;return false;}
@@ -134,7 +142,6 @@ public:
   }
   gpu_ms_=-1;failed_=false;return true;
  }
- // Caller must ensure GPU work has completed before releasing buffers.
  double gpu_ms()const{return gpu_ms_;}
  FrameStages stages()const{return presented_revision()?stages_:FrameStages{};}
  bool completion_pending()const{return active()&&late_;}
@@ -146,11 +153,29 @@ public:
   failed_=late_=false;
   return true;
  }
- void stop(){late_=false;invalidate();timer_=DispatchClock{};timing_=false;fence_.stop();list_.Reset();allocator_.Reset();rtv_.Reset();for(auto& b:buffers_)b.Reset();chain_.Reset();}
+ // Drain queued flips before releasing swap-chain buffers. A removed
+ // device cannot complete a new fence. Never signal an unrelated queue.
+ bool stop(const Dx12Device& d){
+  if(active()&&!fence_.owns(d))return false;
+  if(active()&&d.active()){
+   failed_=true;
+   if(fence_.pending()&&!fence_.wait_pending(d))return false;
+   if(!fence_.wait_idle(d))return false;
+  }
+  release();
+  return true;
+ }
  bool active()const{return chain_.Get()!=nullptr;}
  bool frame_ready()const{return active()&&!failed_;}
  UINT64 present_calls()const{return presents_;}
 private:
- HRESULT present(){++presents_;return chain_->Present(1,0);}
+ void release(){late_=false;invalidate();timer_=DispatchClock{};timing_=false;fence_.stop();list_.Reset();allocator_.Reset();rtv_.Reset();for(auto& b:buffers_)b.Reset();chain_.Reset();}
+ HRESULT present(){
+#ifdef MTB_DX12_TEST_STATUS
+  if(FAILED(MTB_DX12_TEST_STATUS(FramePresent)))return E_FAIL;
+#endif
+  ++presents_;
+  return chain_->Present(1,0);
+ }
 };
 }

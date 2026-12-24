@@ -4,7 +4,7 @@
 // It cannot affect the editor or turn a software device into physical hardware.
 #include <windows.h>
 namespace {
-enum class TestPoint { Off, Resources, Timing, TimingMap, SpriteUpload, FenceWait, StudyQueue };
+enum class TestPoint { Off, Resources, Timing, TimingMap, SpriteUpload, FenceWait, StudyQueue, QueueSignal, FramePresent };
 TestPoint target_point=TestPoint::Off;
 HRESULT test_status=S_OK;
 unsigned stop_at=0,visits=0;
@@ -301,6 +301,31 @@ static void verify_warp_recovery(){
     std::cout<<"PASS explicit WARP device removal, engine restart and 320 pixels after recovery"<<std::endl;
 }
 
+// Queue a blocked operation after the frame marker. Finishing the frame
+// must not depend on that later work, but draining the queue still must.
+static void verify_frame_marker(mtb::Dx12Device& device,mtb::Dx12Device& other){
+    mtb::Dx12Fence frame,tail;
+    REQUIRE(frame.start(device)&&tail.start(device));
+    REQUIRE(!frame.wait_pending(device,0)&&!frame.signal(other));
+    for(unsigned i=0;i<12;++i){
+        struct Gate {
+            ComPtr<ID3D12Fence> fence;
+            ~Gate(){if(fence)fence->Signal(1);}
+        } gate;
+        REQUIRE(SUCCEEDED(device.device()->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&gate.fence))));
+        REQUIRE(frame.signal(device)&&frame.pending());
+        REQUIRE(!frame.signal(device)&&!frame.wait_idle(device,0));
+        REQUIRE(SUCCEEDED(device.queue()->Wait(gate.fence.Get(),1)));
+        REQUIRE(tail.signal(device)&&!tail.wait_pending(device,0));
+        REQUIRE(!frame.wait_pending(other,0)&&frame.pending());
+        REQUIRE(frame.wait_pending(device)&&!frame.pending());
+        REQUIRE(!frame.wait_pending(device,0)&&!tail.take_completed(device));
+        REQUIRE(SUCCEEDED(gate.fence->Signal(1)));
+        REQUIRE(tail.wait_pending(device)&&!tail.pending());
+    }
+    std::cout<<"PASS 12 WARP frame markers completed before blocked later work, full drain waited"<<std::endl;
+}
+
 // Use a private hidden swap chain to exercise the editor's queue, including
 // texture changes that must never present an intermediate clear.
 static void verify_late_upload(mtb::Dx12Device& device,mtb::Dx12Viewport& viewport){
@@ -311,6 +336,8 @@ static void verify_late_upload(mtb::Dx12Device& device,mtb::Dx12Viewport& viewpo
     REQUIRE(device.describe(desc,driver)&&(desc.Flags&DXGI_ADAPTER_FLAG_SOFTWARE));
     mtb::Dx12Device other;
     REQUIRE(other.start_warp()&&other.queue()!=device.queue());
+    verify_frame_marker(device,other);
+    REQUIRE(!viewport.stop(other)&&viewport.frame_ready());
     const auto presents=viewport.present_calls();
     for(unsigned i=0;i<12;++i){
         struct Gate {
@@ -470,6 +497,29 @@ static void verify_texture_edits(mtb::Dx12Device& device,const std::shared_ptr<c
     REQUIRE(viewport.present_calls()==calls+2);
     std::cout<<"PASS idle transition, invalidation and fresh image, skipped "<<held<<" of 100 empty redraws"<<std::endl;
     if(software)verify_late_upload(device,viewport);
+    const auto prior=viewport.present_calls();
+    for(unsigned i=0;i<8;++i){
+        REQUIRE(viewport.resize(device,width+1-i%2,height));
+        REQUIRE(!viewport.presented_revision()&&viewport.gpu_ms()<0);
+        REQUIRE(viewport.clear_frame(device,i%2==0));
+        REQUIRE(viewport.frame_ready()&&viewport.present_calls()==prior+i+1);
+        if(i%2)REQUIRE(viewport.gpu_ms()<0&&!viewport.stages().valid(60000));
+    }
+    REQUIRE(viewport.stop(device)&&!viewport.active());
+    std::cout<<"PASS 8 draw and resize cycles, presentation queue drained before shutdown"<<std::endl;
+    if(software){
+        for(auto point:{TestPoint::QueueSignal,TestPoint::FramePresent}){
+            REQUIRE(viewport.start(device,window.handle,width,height));
+            inject(point,E_FAIL);
+            REQUIRE(!viewport.clear_frame(device)&&visits==1);
+            inject(TestPoint::Off,S_OK);
+            REQUIRE(!viewport.present_calls()&&!viewport.frame_ready()&&!viewport.completion_pending());
+            REQUIRE(!viewport.presented_revision()&&viewport.gpu_ms()<0&&!viewport.stages().valid(60000));
+            REQUIRE(!viewport.recover_completed(device)&&!viewport.clear_frame(device));
+            REQUIRE(viewport.stop(device)&&!viewport.active());
+        }
+        std::cout<<"PASS rejected WARP signal and Present, no stale frame, timing or unsafe recovery"<<std::endl;
+    }
     std::cout<<"PASS 16 texture replacements, simulated UMA limit, zero intermediate presents and 320 uploaded pixels"<<std::endl;
 }
 

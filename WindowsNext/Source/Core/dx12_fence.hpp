@@ -28,11 +28,21 @@ public:
   pending_=false;
   return true;
  }
- bool wait_idle(Dx12Device& d,DWORD timeout=5000){
+ // A marker covers only work submitted before Signal. The viewport can
+ // enqueue Present while that work finishes, but cannot reuse the allocator,
+ // upload buffers or query results until this exact value has completed.
+ bool signal(const Dx12Device& d){
   if(pending_||!fence_||!event_||!owns(d)||!d.active()||
      value_>=std::numeric_limits<UINT64>::max()-1)return false;
+#ifdef MTB_DX12_TEST_STATUS
+  if(FAILED(MTB_DX12_TEST_STATUS(QueueSignal)))return false;
+#endif
   if(FAILED(queue_->Signal(fence_.Get(),++value_)))return false;
   pending_=true;
+  return true;
+ }
+ bool wait_pending(const Dx12Device& d,DWORD timeout=5000){
+  if(!pending_||!owns(d))return false;
   if(take_completed(d))return true;
   if(!d.active()||FAILED(fence_->SetEventOnCompletion(value_,event_)))return false;
 #ifdef MTB_DX12_TEST_STATUS
@@ -48,6 +58,9 @@ public:
    if(elapsed>=timeout)return false;
    remaining=timeout-static_cast<DWORD>(elapsed);
   }
+ }
+ bool wait_idle(const Dx12Device& d,DWORD timeout=5000){
+  return signal(d)&&wait_pending(d,timeout);
  }
  void stop(){
   pending_=false;queue_.Reset();fence_.Reset();
