@@ -1111,3 +1111,15 @@ if(WIN32 AND MSVC AND BUILD_TESTING AND MTB_FULL_TEST_SUITE)
   mtb_keep_asserts(${test_target})
  endforeach()
 endif()
+
+# Used by tools/WindowsRelease/verify_sync.py with a temporary seven-hour
+# recording. Keep the test harness outside the shipping application.
+option(MTB_BUILD_AV_PROBE "Build accelerated timeline sync probe" OFF)
+if(MTB_BUILD_AV_PROBE)
+ add_executable(mtb_av_soak tools/av_soak.cpp Source/Core/audio_optional_codec_decoder.cpp)
+ target_compile_features(mtb_av_soak PRIVATE cxx_std_20)
+ if(WIN32)
+  target_compile_definitions(mtb_av_soak PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+  target_link_libraries(mtb_av_soak PRIVATE windowscodecs ole32 uuid mfplat mfreadwrite mfuuid)
+ endif()
+endif()

@@ -82,6 +82,13 @@ public:
   if(v.stream&&v.stream_has_frame)--frames;
   return true;
  }
+ // Offline consumers can outrun background WAV decoding. This is a
+ // non-blocking query on the mix owner thread, in source frame units.
+ bool streams_ready(std::size_t source_frames)const{
+  for(const auto& v:voices_)if(v.active&&v.stream&&!v.stream->finished()&&
+    v.stream->available_frames()<source_frames)return false;
+  return true;
+ }
  bool stop(AudioVoiceHandle h){
   if(!h.valid()||h.slot>=voices_.size())return false;
   auto& v=voices_[h.slot];if(!v.active||v.generation!=h.generation)return false;
