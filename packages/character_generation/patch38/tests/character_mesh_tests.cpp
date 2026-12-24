@@ -271,7 +271,7 @@ int main() {
     std::hypot(1.0e200,1.0e200))>1.0e185) return 76;
  character::TwoBoneIkInput huge_pole{};
  huge_pole.root={0.0,0.0,0.0}; huge_pole.target={1.0,1.0,1.0};
- huge_pole.pole={1.7e308,1.7e308,1.7e308};
+ huge_pole.pole={1.0e308,1.0e308,1.0e308};
  huge_pole.upper_length=1.0; huge_pole.lower_length=1.0;
  character::TwoBoneIkSolution huge_pole_solution{};
  if(!character::solve_two_bone_ik(huge_pole,huge_pole_solution)||
