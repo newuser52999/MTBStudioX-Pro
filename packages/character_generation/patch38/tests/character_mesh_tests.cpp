@@ -82,9 +82,6 @@ int main() {
    character::MeshSettings{}.longitude_segments*2U-
    static_cast<std::size_t>(character::MeshSettings{}.longitude_segments)*2U);
  if(mesh.mesh.indices.size()!=expected_triangles*3U) return 30;
- const std::size_t vertices_per_joint=
-  static_cast<std::size_t>(character::MeshSettings{}.latitude_rings+1U)*
-  static_cast<std::size_t>(character::MeshSettings{}.longitude_segments+1U);
  for(std::size_t joint_index=0;joint_index<rig.rig.joints.size();++joint_index) {
   const auto& joint=rig.rig.joints[joint_index];
   double radius=recipe.height*0.07;
