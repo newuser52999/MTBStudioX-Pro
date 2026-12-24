@@ -10,8 +10,10 @@ The top label identifies the renderer. Windows tries hardware DX12 first,
 then DX12 WARP (software). Qt uses the CPU fallback on other platforms or
 after a rendering failure. A DX12 frame is rendered offscreen, copied to Qt
 after fence completion and composited with the background and controls.
-The preview samples meshes above 120,000 triangles and caps DX12 targets at
-2,048 pixels per side.
+Indexed DX12 drawing preserves all triangles up to one million triangles and
+one million shared vertices. For meshes above either budget the caption shows
+the sampling interval. The CPU fallback displays at most 120,000 triangles.
+DX12 targets are limited to 2,048 pixels per side.
 
 On Windows open **Lighting** in the upper right of a loaded preview.
 The controls apply only to this preview.

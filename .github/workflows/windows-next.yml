@@ -39,15 +39,17 @@ jobs:
         run: python WindowsNext/tools/check_test_registration.py
       - name: Configure fast application build
         run: cmake -S WindowsNext -B build-next -A x64 -DBUILD_TESTING=OFF
-      - name: Build Release application
-        run: cmake --build build-next --config Release --parallel
       - name: Check DX12 model lighting, materials, depth and shadows on WARP
         shell: pwsh
         run: |
-          cmake --build build-next --config Release --target dx12_model_test
+          cmake --build build-next --config Release --target dx12_model_test hdr_environment_test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & ./build-next/Release/hdr_environment_test.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & ./build-next/Release/dx12_model_test.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build Release application
+        run: cmake --build build-next --config Release --parallel
       - name: Exercise DX12 sprite rendering and readback on WARP
         shell: pwsh
         run: |

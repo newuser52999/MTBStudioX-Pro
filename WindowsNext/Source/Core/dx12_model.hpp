@@ -4,6 +4,9 @@
 #include "hdr_environment.hpp"
 #include <d3dcompiler.h>
 #include <algorithm>
+#include <cstddef>
+#include <cstdio>
+#include <iterator>
 #include <cmath>
 #include <cstring>
 #include <vector>
@@ -37,7 +40,7 @@ class Renderer {
  Ptr<ID3D12DescriptorHeap> rtv_,dsv_;
  Ptr<ID3D12Resource> color_,depth_,readback_,vertices_;
  D3D12_PLACED_SUBRESOURCE_FOOTPRINT layout_{};
- UINT count_=0,w_=0,h_=0;
+ UINT count_=0,indexCount_=0,w_=0,h_=0;
  bool failed_=false;
  static constexpr char shader[]=R"hlsl(
 cbuffer Camera : register(b0) {
@@ -48,11 +51,11 @@ cbuffer Camera : register(b0) {
  float panoramaEnabled,exposure,envCos,envSin;
  uint skinMaterial;
 };
-struct InputVertex {float3 pos:POSITION; float3 rgb:COLOR; float2 mr:TEXCOORD; uint2 maps:TEXCOORD1; float scale:TEXCOORD2; float2 uv:TEXCOORD3; float3 normal:NORMAL; uint2 packedMaps:TEXCOORD4; float strength:TEXCOORD5; uint material:TEXCOORD6;};
+struct InputVertex {float3 pos:POSITION; float3 rgb:COLOR; float2 mr:TEXCOORD; uint2 maps:TEXCOORD1; float scale:TEXCOORD2; float2 uv:TEXCOORD3; float3 normal:NORMAL; uint2 packedMaps:TEXCOORD4; float strength:TEXCOORD5; uint materialId:TEXCOORD6;};
 struct P {float4 pos:SV_POSITION; float3 view:TEXCOORD0; float3 rgb:COLOR; float2 mr:TEXCOORD1;
  float2 uv:TEXCOORD2; nointerpolation uint2 maps:TEXCOORD3;
  float scale:TEXCOORD4; float3 lightPos:TEXCOORD5; float3 normal:TEXCOORD6;
- nointerpolation uint2 packedMaps:TEXCOORD7; float strength:TEXCOORD8; nointerpolation uint material:TEXCOORD9;
+ nointerpolation uint2 packedMaps:TEXCOORD7; float strength:TEXCOORD8; nointerpolation uint materialId:TEXCOORD9;
 };
 ByteAddressBuffer texels:register(t0);
 Texture2D<float> depths:register(t1);
@@ -155,7 +158,7 @@ P vs(InputVertex v){
  o.lightPos=lp;o.uv=v.uv;o.maps=v.maps;o.scale=v.scale;
  o.normal=pitch(float3(rotation.x*v.normal.x+rotation.y*v.normal.z,v.normal.y,
                         rotation.x*v.normal.z-rotation.y*v.normal.x));
- o.packedMaps=v.packedMaps;o.strength=v.strength;o.material=v.material;
+ o.packedMaps=v.packedMaps;o.strength=v.strength;o.materialId=v.materialId;
  o.rgb=v.rgb;o.mr=v.mr;
  return o;
 }
@@ -198,7 +201,7 @@ float4 ps(P p):SV_TARGET {
  float metal=metalOverride>0?1:saturate(p.mr.x*orm.b);
  float3 base=metalOverride>0?float3(.63,.72,.84):p.rgb;
  if(metalOverride==0&&p.maps.x!=0)base*=sampleMap(p.maps.x,p.uv,true);
- bool skinHere=skin>0&&(skinMaterial==0||p.material==skinMaterial);
+ bool skinHere=skin>0&&(skinMaterial==0||p.materialId==skinMaterial);
  if(skinHere){
   metal=0;rough=.48;
   // Keep authored albedo detail under the skin preview tint.
@@ -269,23 +272,28 @@ float4 ps(P p):SV_TARGET {
   auto build=[](const char* entry,const char* profile,ID3DBlob** code){
    Ptr<ID3DBlob> errors;
    auto hr=D3DCompile(shader,sizeof(shader)-1,"model",nullptr,nullptr,entry,profile,0,0,code,&errors);
-   if(FAILED(hr)&&errors)OutputDebugStringA(static_cast<const char*>(errors->GetBufferPointer()));
+   if(FAILED(hr)&&errors){
+    OutputDebugStringA(static_cast<const char*>(errors->GetBufferPointer()));
+    std::fwrite(errors->GetBufferPointer(),1,errors->GetBufferSize(),stderr);
+   }
    return SUCCEEDED(hr);
   };
   if(!build("vs","vs_5_0",&vs)||!build("ps","ps_5_0",&ps))return false;
+  // Keep attribute locations tied to CPU storage even when Surface grows.
+  constexpr UINT mat=offsetof(Vertex,surface);
   D3D12_INPUT_ELEMENT_DESC inputs[]={
-   {"POSITION",0,DXGI_FORMAT_R32G32B32_FLOAT,0,0,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
-   {"COLOR",0,DXGI_FORMAT_R32G32B32_FLOAT,0,12,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
-   {"TEXCOORD",0,DXGI_FORMAT_R32G32_FLOAT,0,24,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
-   {"TEXCOORD",1,DXGI_FORMAT_R32G32_UINT,0,32,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
-   {"TEXCOORD",2,DXGI_FORMAT_R32_FLOAT,0,40,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
-   {"TEXCOORD",4,DXGI_FORMAT_R32G32_UINT,0,32,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
-   {"TEXCOORD",5,DXGI_FORMAT_R32_FLOAT,0,40,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
-   {"TEXCOORD",6,DXGI_FORMAT_R32_UINT,0,44,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
-   {"TEXCOORD",3,DXGI_FORMAT_R32G32_FLOAT,0,48,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
-   {"NORMAL",0,DXGI_FORMAT_R32G32B32_FLOAT,0,56,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0}};
+   {"POSITION",0,DXGI_FORMAT_R32G32B32_FLOAT,0,offsetof(Vertex,x),D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
+   {"COLOR",0,DXGI_FORMAT_R32G32B32_FLOAT,0,mat+offsetof(Surface,r),D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
+   {"TEXCOORD",0,DXGI_FORMAT_R32G32_FLOAT,0,mat+offsetof(Surface,metal),D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
+   {"TEXCOORD",1,DXGI_FORMAT_R32G32_UINT,0,mat+offsetof(Surface,colorMap),D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
+   {"TEXCOORD",2,DXGI_FORMAT_R32_FLOAT,0,mat+offsetof(Surface,normalScale),D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
+   {"TEXCOORD",4,DXGI_FORMAT_R32G32_UINT,0,mat+offsetof(Surface,mrMap),D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
+   {"TEXCOORD",5,DXGI_FORMAT_R32_FLOAT,0,mat+offsetof(Surface,aoStrength),D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
+   {"TEXCOORD",6,DXGI_FORMAT_R32_UINT,0,mat+offsetof(Surface,material),D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
+   {"TEXCOORD",3,DXGI_FORMAT_R32G32_FLOAT,0,offsetof(Vertex,u),D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
+   {"NORMAL",0,DXGI_FORMAT_R32G32B32_FLOAT,0,offsetof(Vertex,nx),D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0}};
   D3D12_GRAPHICS_PIPELINE_STATE_DESC p{};
-  p.pRootSignature=root_.Get();p.InputLayout={inputs,10};
+  p.pRootSignature=root_.Get();p.InputLayout={inputs,UINT(std::size(inputs))};
   p.VS={vs->GetBufferPointer(),vs->GetBufferSize()};p.PS={ps->GetBufferPointer(),ps->GetBufferSize()};
   p.SampleMask=UINT_MAX;p.SampleDesc.Count=1;
   p.RasterizerState.FillMode=D3D12_FILL_MODE_SOLID;p.RasterizerState.CullMode=D3D12_CULL_MODE_NONE;
@@ -295,7 +303,8 @@ float4 ps(P p):SV_TARGET {
   p.BlendState.RenderTarget[0].RenderTargetWriteMask=D3D12_COLOR_WRITE_ENABLE_ALL;
   p.PrimitiveTopologyType=D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
   p.NumRenderTargets=1;p.RTVFormats[0]=DXGI_FORMAT_R8G8B8A8_UNORM;p.DSVFormat=DXGI_FORMAT_D32_FLOAT;
-  if(FAILED(d->CreateGraphicsPipelineState(&p,IID_PPV_ARGS(&pipeline_))))return false;
+  const auto hr=d->CreateGraphicsPipelineState(&p,IID_PPV_ARGS(&pipeline_));
+  if(FAILED(hr)){std::fprintf(stderr,"Model pipeline failed: %08lx\n",static_cast<unsigned long>(hr));return false;}
   p.PS={};p.NumRenderTargets=0;p.RTVFormats[0]=DXGI_FORMAT_UNKNOWN;
   return SUCCEEDED(d->CreateGraphicsPipelineState(&p,IID_PPV_ARGS(&shadowPipeline_)));
  }
@@ -384,8 +393,12 @@ public:
   next->Unmap(0,nullptr);
   panorama_=std::move(next);return true;
  }
- bool upload(const std::vector<Vertex>& mesh,const std::vector<Texture>& textures={}){
-  if(failed_||!list_||mesh.empty()||mesh.size()%3||mesh.size()>360000)return false;
+ bool upload(const std::vector<Vertex>& mesh,const std::vector<Texture>& textures={},
+             const std::vector<unsigned>& indices={}){
+  if(failed_||!list_||mesh.empty()||mesh.size()>maxPreviewVertices)return false;
+  if(indices.empty()&&mesh.size()%3)return false;
+  if(indices.size()%3||indices.size()/3>maxPreviewTriangles)return false;
+  for(unsigned index:indices)if(index>=mesh.size())return false;
   if(textures.size()>64)return false;
   for(const auto& v:mesh)
    if(v.surface.mrMap>textures.size()||v.surface.aoMap>textures.size()||
@@ -410,12 +423,16 @@ public:
   if(!buffer(packed.size()*4,true,images))return false;
   const UINT bytes=UINT(mesh.size()*sizeof(Vertex));
   Ptr<ID3D12Resource> next;
-  if(!buffer(bytes,true,next))return false;
+  const UINT indexBytes=UINT(indices.size()*sizeof(unsigned));
+  if(!buffer(bytes+indexBytes,true,next))return false;
   void* data=nullptr;D3D12_RANGE none{0,0};
   if(FAILED(images->Map(0,&none,&data)))return false;
   std::memcpy(data,packed.data(),packed.size()*4);images->Unmap(0,nullptr);
   if(FAILED(next->Map(0,&none,&data)))return false;
-  std::memcpy(data,mesh.data(),bytes);next->Unmap(0,nullptr);
+  std::memcpy(data,mesh.data(),bytes);
+  if(indexBytes)std::memcpy(static_cast<unsigned char*>(data)+bytes,indices.data(),indexBytes);
+  next->Unmap(0,nullptr);
+  indexCount_=UINT(indices.size());
   maps_=std::move(images);vertices_=std::move(next);count_=UINT(mesh.size());return true;
  }
  bool render(UINT w,UINT h,const Camera& c,unsigned char* rgba,size_t stride){
@@ -431,6 +448,15 @@ public:
   list_->SetGraphicsRootSignature(root_.Get());
   const D3D12_VERTEX_BUFFER_VIEW vb{vertices_->GetGPUVirtualAddress(),UINT(count_*sizeof(Vertex)),sizeof(Vertex)};
   list_->IASetVertexBuffers(0,1,&vb);list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+  if(indexCount_){
+   const D3D12_INDEX_BUFFER_VIEW ib{vb.BufferLocation+vb.SizeInBytes,UINT(indexCount_*sizeof(UINT)),DXGI_FORMAT_R32_UINT};
+   list_->IASetIndexBuffer(&ib);
+  }
+  // Geometry and draw order must match across all depth, color and shadow passes.
+  const auto draw=[&]{
+   if(indexCount_)list_->DrawIndexedInstanced(indexCount_,1,0,0,0);
+   else list_->DrawInstanced(count_,1,0,0);
+  };
   const float yaw=c.yaw*.01745329252f,pitch=c.pitch*.01745329252f,f=1.8f*std::min(w,h);
   float params[]={std::cos(yaw),std::sin(yaw),std::cos(pitch),std::sin(pitch),
    f/w,f/h,2*c.panX/w,-2*c.panY/h,c.distance,c.floor,c.keyX,0,c.metal?1.f:0.f,c.shadow?1.f:0.f,
@@ -450,7 +476,7 @@ public:
    list_->SetPipelineState(shadowPipeline_.Get());
    params[11]=pass;
    list_->SetGraphicsRoot32BitConstants(0,20,params,0);
-   list_->DrawInstanced(count_,1,0,0);
+   draw();
    list_->OMSetRenderTargets(0,nullptr,FALSE,nullptr);
    std::swap(transition.Transition.StateBefore,transition.Transition.StateAfter);
    list_->ResourceBarrier(1,&transition);
@@ -467,10 +493,10 @@ public:
   list_->SetGraphicsRootShaderResourceView(1,maps_->GetGPUVirtualAddress());
   list_->SetGraphicsRootShaderResourceView(3,panorama_?panorama_->GetGPUVirtualAddress():maps_->GetGPUVirtualAddress());
   list_->SetGraphicsRoot32BitConstants(0,20,params,0);
-  list_->DrawInstanced(count_,1,0,0);
+  draw();
   if(c.shadow){
    list_->SetGraphicsRoot32BitConstant(0,0x3f800000,11);
-   list_->DrawInstanced(count_,1,0,0);
+   draw();
   }
   D3D12_RESOURCE_BARRIER barrier{};barrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
   barrier.Transition={color_.Get(),0,D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_COPY_SOURCE};

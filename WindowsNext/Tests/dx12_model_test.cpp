@@ -18,6 +18,11 @@ int main(){
  if(draw()||renderer.upload({})||!renderer.upload(mesh)||!draw())return 2;
  if(pixels[center]<=pixels[center+1]||pixels[center+3]!=255||pixels[w*4]!=73)return 3;
  const auto first=pixels;
+ if(renderer.upload(mesh,{}, {0,1,6})||renderer.upload(mesh,{}, {0,1}))return 35;
+ // Reorder vertex storage, preserve the original draw order via indices.
+ std::swap(mesh[0],mesh[4]);
+ if(!renderer.upload(mesh,{}, {4,1,2,3,0,5})||!draw()||pixels!=first)return 36;
+ std::swap(mesh[0],mesh[4]);
  c.shadow=false;
  if(!draw())return 4;
  int shadows=0;

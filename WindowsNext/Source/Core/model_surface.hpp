@@ -2,6 +2,9 @@
 #include <cstdint>
 #include <vector>
 namespace mtb::model {
+// 80 MiB of preview vertices and 12 MiB of indices at the upper bounds.
+inline constexpr unsigned maxPreviewVertices=1000000;
+inline constexpr unsigned maxPreviewTriangles=1000000;
 struct Texture {
  unsigned width=0,height=0;
  std::vector<std::uint8_t> rgba;

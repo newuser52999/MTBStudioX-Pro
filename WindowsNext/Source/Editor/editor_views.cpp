@@ -237,33 +237,50 @@ void ModelView::lighting_menu(const QPoint& global){
  setFocus();
 }
 
-void ModelView::clear(const QString& message){native_model_.reset();environmentName_.clear();textures_.clear();backend_.clear();tris_.clear();caption_.clear();message_=message;drawn_=0;update();}
+void ModelView::clear(const QString& message){native_model_.reset();environmentName_.clear();textures_.clear();backend_.clear();vertices_.clear();indices_.clear();caption_.clear();message_=message;drawn_=0;update();}
 
 void ModelView::set_mesh(const GlbMesh* mesh,const QString& caption){
- pan_={};tris_.clear();skinMaterial_=0;skin_=false;materialNames_.clear();caption_=caption;message_.clear();
+ pan_={};vertices_.clear();indices_.clear();skinMaterial_=0;skin_=false;materialNames_.clear();caption_=caption;message_.clear();
  if(!mesh||mesh->empty()){clear(tr("This model has no triangles to show."));return;}
- // Centre and scale to a unit box; keep at most ~120k triangles for a
- // responsive software preview (every Nth triangle beyond that).
+ // The GLB reader appends fresh positions for each primitive. Remap only
+ // referenced vertices, retaining material seams even for custom meshes.
  const QVector3D centre=mesh->min*.5f+mesh->max*.5f;
  const QVector3D size=mesh->max-mesh->min;
  const float scale=1.0f/std::max({size.x(),size.y(),size.z(),1e-6f});
- const std::size_t total=mesh->triangles(),step=std::max<std::size_t>(1,(total+119999)/120000);
- tris_.reserve((total/step+1)*3);
+ const auto total=mesh->triangles();
+ if(mesh->indices.size()%3){clear(tr("Incomplete triangle list."));return;}
+ const bool compact=mesh->positions.size()<=model::maxPreviewVertices;
+ const std::size_t budget=compact?model::maxPreviewTriangles:model::maxPreviewVertices/3;
+ sampleStep_=1+(total-1)/budget;
+ const std::size_t selected=1+(total-1)/sampleStep_;
+ indices_.reserve(3*selected);
+ vertices_.reserve(compact?std::min(mesh->positions.size(),3*selected):3*selected);
+ std::vector<unsigned> remap(compact?mesh->positions.size():0,model::maxPreviewVertices);
  if(!std::isfinite(scale)||scale<=0){clear(tr("Model bounds exceed preview limits."));return;}
 #ifdef _WIN32
  textures_=mesh->textures;materialNames_=mesh->materialNames;
 #endif
  floor_=(mesh->min.y()-centre.y())*scale;
- std::size_t range=0;
- for(std::size_t t=0;t<total;t+=step){
-  while(range<mesh->materials.size()&&mesh->materials[range].end_index<=3*t)++range;
+ std::size_t range=0,rangeStart=0;
+ for(std::size_t t=0;t<total;t+=sampleStep_){
+  while(range<mesh->materials.size()&&mesh->materials[range].end_index<=3*t){
+   ++range;rangeStart=vertices_.size();
+  }
   const auto surface=range<mesh->materials.size()?mesh->materials[range].surface:model::Surface{};
   for(int k=0;k<3;++k){
-   const auto v=(mesh->positions[mesh->indices[t*3+k]]-centre)*scale;
    const auto index=mesh->indices[t*3+k];
+   if(index>=mesh->positions.size()){clear(tr("Invalid model vertex reference."));return;}
+   if(compact&&remap[index]>=rangeStart&&remap[index]<vertices_.size()){
+    indices_.push_back(remap[index]);continue;
+   }
+   if(vertices_.size()>=model::maxPreviewVertices){clear(tr("Too many preview vertices."));return;}
+   const unsigned next=unsigned(vertices_.size());
+   if(compact)remap[index]=next;
+   indices_.push_back(next);
+   const auto v=(mesh->positions[index]-centre)*scale;
    const auto uv=index<mesh->uv.size()?mesh->uv[index]:QVector2D{};
    const auto n=index<mesh->normals.size()?mesh->normals[index]:QVector3D{};
-   tris_.push_back({v.x(),v.y(),v.z(),surface,uv.x(),uv.y(),n.x(),n.y(),n.z()});
+   vertices_.push_back({v.x(),v.y(),v.z(),surface,uv.x(),uv.y(),n.x(),n.y(),n.z()});
   }
  }
 #ifdef _WIN32
@@ -272,7 +289,7 @@ void ModelView::set_mesh(const GlbMesh* mesh,const QString& caption){
   native_model_->resolved={};
  }
 #endif
- caption_=QStringLiteral("%1  -  %2 triangles%3").arg(caption).arg(total).arg(step>1?tr(" (preview shows 1 in %1)").arg(step):QString());
+ caption_=tr("%1 · %2 triangles").arg(caption).arg(total);
  update();
 }
 
@@ -281,7 +298,7 @@ void ModelView::paintEvent(QPaintEvent*){
  QLinearGradient bg(0,0,0,height());bg.setColorAt(0,QColor(34,38,50));bg.setColorAt(1,QColor(14,16,22));
  p.fillRect(rect(),bg);
  drawn_=0;
- if(tris_.empty()){p.setPen(QColor(200,205,215));p.drawText(rect().adjusted(12,12,-12,-12),Qt::AlignCenter|Qt::TextWordWrap,message_);return;}
+ if(indices_.empty()){p.setPen(QColor(200,205,215));p.drawText(rect().adjusted(12,12,-12,-12),Qt::AlignCenter|Qt::TextWordWrap,message_);return;}
  backend_=QStringLiteral("CPU");
 #ifdef _WIN32
  if(!native_model_){
@@ -295,7 +312,7 @@ void ModelView::paintEvent(QPaintEvent*){
  auto& native=*native_model_;
  if(!native.failed){
   if(!native.uploaded){
-   native.uploaded=native.renderer.upload(tris_,textures_);
+   native.uploaded=native.renderer.upload(vertices_,textures_,indices_);
    textures_.clear();
   }
   // Supersample within the same allocation cap. Premultiply before resolving
@@ -322,7 +339,7 @@ void ModelView::paintEvent(QPaintEvent*){
   }
   if(native.uploaded&&!native.resolved.isNull()){
    backend_=native.warp?QStringLiteral("DX12 WARP"):QStringLiteral("DX12");
-   drawn_=int(tris_.size()/3);
+   drawn_=int(indices_.size()/3);
    p.drawImage(rect(),native.resolved);overlay(p);return;
   }
   native.failed=true;
@@ -335,10 +352,11 @@ void ModelView::paintEvent(QPaintEvent*){
  const auto halfway=(light+QVector3D(0,0,1)).normalized();
  struct Face{float depth;QPointF pts[3];QColor shade;};
  double left=width(),right=0,bottom=0;
- std::vector<Face> faces;faces.reserve(tris_.size()/3);
- for(std::size_t i=0;i+2<tris_.size();i+=3){
+ const size_t step=1+(indices_.size()/3-1)/120000;
+ std::vector<Face> faces;faces.reserve(indices_.size()/(3*step)+1);
+ for(std::size_t i=0;i+2<indices_.size();i+=3*step){
   const auto point=[&](const model::Vertex& v){return view.map(QVector3D(v.x,v.y,v.z));};
-  const QVector3D a=point(tris_[i]),b=point(tris_[i+1]),c=point(tris_[i+2]);
+  const QVector3D a=point(vertices_[indices_[i]]),b=point(vertices_[indices_[i+1]]),c=point(vertices_[indices_[i+2]]);
   if(a.z()>-0.05f||b.z()>-0.05f||c.z()>-0.05f)continue;          // behind the camera
   QVector3D n=QVector3D::crossProduct(b-a,c-a);
   const float len=n.length();if(len<=0)continue;n/=len;
@@ -347,7 +365,7 @@ void ModelView::paintEvent(QPaintEvent*){
   const float diffuse=std::max(0.f,QVector3D::dotProduct(n,light));
   const float rim=1.f-n.z();
   const float gloss=std::max(0.f,QVector3D::dotProduct(n,halfway));
-  const auto& mat=tris_[i].surface;
+  const auto& mat=vertices_[indices_[i]].surface;
   const float spec=metallic_?155.f*std::pow(gloss,36.f):(16.f+95.f*mat.metal)*std::pow(gloss,4.f+40.f*(1-mat.roughness));
   const float base=42.f+(metallic_?100.f:155.f)*diffuse+spec;
   const float edge=(metallic_?95.f:36.f)*rim*rim;
@@ -380,7 +398,9 @@ void ModelView::overlay(QPainter& p){
  p.setPen(QColor(200,205,215));
  const bool dx=backend_.startsWith("DX12");
  const int available=width()-(dx?110:16);
- p.drawText(QRectF(8,8,available,18),Qt::AlignLeft,p.fontMetrics().elidedText(backend_+" · "+caption_,Qt::ElideRight,available));
+ const auto step=sampleStep_*(dx?1:1+(indices_.size()/3-1)/120000);
+ const auto sampling=step>1?tr(" · 1 in %1").arg(step):QString();
+ p.drawText(QRectF(8,8,available,18),Qt::AlignLeft,p.fontMetrics().elidedText(backend_+sampling+" · "+caption_,Qt::ElideRight,available));
  const QString material=metallic_?tr("Metal"):skin_?(skinMaterial_?tr("Skin %1").arg(skinMaterial_):tr("Skin")):tr("Model");
  QString status=tr("%1 [M] · Light [L] · Shadows [S]").arg(material);
  if(dx){
