@@ -76,9 +76,10 @@ QString Renderer::init(QOffscreenSurface& surface,const Scene& scene,QSize size)
  };
  attribute(0,offsetof(Vertex,position),3);attribute(1,offsetof(Vertex,normal),3);
  attribute(2,offsetof(Vertex,color),3);attribute(3,offsetof(Vertex,joint),1);
- attribute(4,offsetof(Vertex,glass),2);
+ attribute(4,offsetof(Vertex,material),2);
  r.vao.release();
- r.shadow=std::make_unique<Fbo>(512,512);
+ // A depth attachment selects the highest blocker along each sun ray.
+ r.shadow=std::make_unique<Fbo>(1024,1024,Fbo::Depth);
  QOpenGLFramebufferObjectFormat target;
  target.setAttachment(Fbo::Depth);
  // At 8K four multisamples alone would exceed 1 GiB of color/depth buffers.
@@ -87,7 +88,7 @@ QString Renderer::init(QOffscreenSurface& surface,const Scene& scene,QSize size)
  if(!r.shadow->isValid()||!r.screen->isValid())return QObject::tr("Could not allocate the cinema frame.");
  gl->glBindTexture(GL_TEXTURE_2D,r.shadow->texture());
  for(auto k:{GL_TEXTURE_WRAP_S,GL_TEXTURE_WRAP_T})gl->glTexParameteri(GL_TEXTURE_2D,k,GL_CLAMP_TO_EDGE);
- for(auto k:{GL_TEXTURE_MIN_FILTER,GL_TEXTURE_MAG_FILTER})gl->glTexParameteri(GL_TEXTURE_2D,k,GL_LINEAR);
+ for(auto k:{GL_TEXTURE_MIN_FILTER,GL_TEXTURE_MAG_FILTER})gl->glTexParameteri(GL_TEXTURE_2D,k,GL_NEAREST);
  std::array<unsigned char,256*256> field{};
  std::mt19937 rng(71);
  for(auto& v:field)v=static_cast<unsigned char>(rng()&255);
@@ -114,22 +115,25 @@ QImage Renderer::frame(const Scene& scene,int index){
  const QVector3D sun=QVector3D(.89f,.32f,.45f).normalized();
  auto bind=[&](Program& p){
   p.bind();p.setUniformValue("sun",sun);
-  if(&p!=&r.actor){p.setUniformValue("travel",pose[0].position.z());p.setUniformValue("scale",scene.scale);}
+  p.setUniformValue("travel",pose[0].position.z());p.setUniformValue("scale",scene.scale);
   if(&p!=&r.land)p.setUniformValueArray("bones[0]",bones.data(),int(bones.size()));
   if(&p!=&r.cast)p.setUniformValue("eye",eye);
  };
  auto draw=[&]{gl->glDrawElements(GL_TRIANGLES,int(scene.indices.size()),GL_UNSIGNED_INT,nullptr);};
  r.vao.bind();
- gl->glDisable(GL_DEPTH_TEST);
- r.shadow->bind();gl->glViewport(0,0,512,512);gl->glClear(GL_COLOR_BUFFER_BIT);
+ gl->glEnable(GL_DEPTH_TEST);
+ r.shadow->bind();gl->glViewport(0,0,r.shadow->width(),r.shadow->height());
+ gl->glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
  bind(r.cast);draw();
+ gl->glDisable(GL_DEPTH_TEST);
  r.screen->bind();gl->glViewport(0,0,r.screen->width(),r.screen->height());
  gl->glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
  gl->glActiveTexture(GL_TEXTURE1);gl->glBindTexture(GL_TEXTURE_2D,r.noise);
  gl->glActiveTexture(GL_TEXTURE0);gl->glBindTexture(GL_TEXTURE_2D,r.shadow->texture());
  bind(r.land);r.land.setUniformValue("shade",0);r.land.setUniformValue("field",1);
  r.land.setUniformValue("inverseVP",vp.inverted());gl->glDrawArrays(GL_TRIANGLES,0,3);
- gl->glEnable(GL_DEPTH_TEST);bind(r.actor);r.actor.setUniformValue("vp",vp);draw();
+ gl->glEnable(GL_DEPTH_TEST);bind(r.actor);r.actor.setUniformValue("vp",vp);
+ r.actor.setUniformValue("shade",0);r.actor.setUniformValue("field",1);draw();
  r.vao.release();
  auto image=r.screen->toImage().convertToFormat(QImage::Format_RGB888);
  const bool ok=gl->glGetError()==GL_NO_ERROR;

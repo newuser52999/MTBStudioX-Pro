@@ -2,6 +2,7 @@
 // transactions as the editor. Run --cinema-test in a fresh output folder.
 #include "cinema_dialog.hpp"
 #include "cinema_renderer.hpp"
+#include "cinema_materials.hpp"
 #include "cinema_project.hpp"
 #include "editor_document.hpp"
 #include "glb_mesh.hpp"
@@ -40,6 +41,11 @@ QImage wait_picture(QLabel* picture){
 // The 1 s fixture has a red upper half until 500 ms, then a green one.
 bool smoke(QString& report){
  if(!test_encoder_recovery(report))return false;
+ const QImage player(":/editor/ember.png"),backdrop(":/editor/basin.jpg");
+ if(player.size()!=QSize(7*256,3*256)||!player.hasAlphaChannel()||backdrop.size()!=QSize(1920,1080)){
+  report+="Stage: missing or invalid baked art\n";
+  return false;
+ }
  QTemporaryDir dir;
  if(!dir.isValid())return false;
  EditorDocument doc;
@@ -59,6 +65,11 @@ bool smoke(QString& report){
  const auto* record=doc.session().assets().find(model_id);
  GlbMesh mesh;
  if(!record||!read_glb_mesh_file(doc.absolute_asset_path(*record),mesh)||mesh.triangles()<10000)return false;
+ if(mesh.primitives!=int(surfaces.size())||mesh.skipped_primitives||
+    mesh.triangles()!=scene.indices.size()/3||mesh.positions.size()!=scene.vertices.size()){
+  report+="Cinema: material split lost or duplicated geometry\n";
+  return false;
+ }
  const auto after=doc.snapshot();
  doc.undo_stack()->undo();
  if(doc.snapshot()!=before)return false;

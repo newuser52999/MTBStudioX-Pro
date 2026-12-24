@@ -37,3 +37,15 @@ Run the browser MP4 regression check with FFmpeg and ffprobe on PATH. It indepen
 ```sh
 python tools/CinemaWebCheck/test_browser.py build-browser/web --mp4
 ```
+
+## Regenerate the Stage Studio art
+
+The Qt play test uses a pre-rendered 7 × 3 RGBA sheet so that drawing the explorer does not require a live GL context. Cell zero is idle. The other cells are one 20-frame running cycle. The jump uses the two flight poses from that cycle. The landscape is a separate camera pass with the actor and its shadow disabled.
+
+After building the exporter, run this command from the repository root with Python Playwright and Chromium available. Use the path to the built export_cinema executable on your system.
+
+```sh
+python tools/CinemaWebCheck/bake_stage.py build-browser/export_cinema --browser /usr/bin/chromium
+```
+
+The script checks for empty or clipped cells before writing ember.png and basin.jpg under WindowsNext/Source/Editor/resources. To compare a new bake without overwriting the packaged assets, supply an alternate directory with `--output`.

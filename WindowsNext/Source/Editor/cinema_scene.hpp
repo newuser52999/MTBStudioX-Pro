@@ -27,7 +27,7 @@ struct Recipe {
 };
 struct Vertex {
  QVector3D position,normal,color;
- float joint,glass,light;
+ float joint,material,roughness;
 };
 struct Joint {
  QString name;
