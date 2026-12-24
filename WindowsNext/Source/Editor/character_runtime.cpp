@@ -27,6 +27,9 @@ CharacterRuntime::CharacterRuntime(QWidget* parent):QWidget(parent){
  physics_=new QCheckBox(tr("Physics"));physics_->setChecked(true);
  physics_->setToolTip(tr("Capsule, velocity, support points, surface normals and ragdoll joints"));
  skeleton_=new QCheckBox(tr("Skeleton"));
+ surface_=new QCheckBox;surface_->hide();
+ surface_->setAccessibleName(tr("Show imported mesh"));
+ tools->addWidget(surface_);
  tools->addWidget(physics_);tools->addWidget(skeleton_);
  layout->addLayout(tools);
  canvas_=new CharacterCanvas(sim_,this);canvas_->installEventFilter(this);
@@ -57,6 +60,9 @@ CharacterRuntime::CharacterRuntime(QWidget* parent):QWidget(parent){
  hint_=new QLabel;hint_->setWordWrap(true);hint_->setMinimumWidth(0);
  hint_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
  layout->addWidget(hint_);
+ connect(surface_,&QCheckBox::toggled,this,[this](bool on){
+  canvas_->show_mesh=on;canvas_->update();canvas_->setFocus();
+ });
  connect(physics_,&QCheckBox::toggled,this,[this](bool on){canvas_->physics=on;canvas_->update();canvas_->setFocus();});
  connect(skeleton_,&QCheckBox::toggled,this,[this](bool on){canvas_->skeleton=on;canvas_->update();canvas_->setFocus();});
  connect(scene_,&QComboBox::currentIndexChanged,this,[this]{reset();canvas_->setFocus();});
@@ -81,13 +87,39 @@ CharacterRuntime::CharacterRuntime(QWidget* parent):QWidget(parent){
 
 void CharacterRuntime::configure(const character::CharacterModel& model){
  const bool first=sim_.rig().joints.empty();
+ const auto previous=sim_.revision();
  if(!sim_.configure(model)){
   error_=tr("Unable to build the preview rig.");set_playing(false);
- }else if(first){
-  error_.clear();set_playing(true);
+ }else{
+  if(first){error_.clear();set_playing(true);}
+  if(mesh_&&previous!=sim_.revision()){
+   bind_mesh();
+   if(first&&canvas_->mesh.source())surface_->setChecked(!mesh_->skin.empty());
+  }
  }
  sync();
 }
+
+void CharacterRuntime::set_mesh(std::shared_ptr<const GlbMesh> mesh,const QString& caption){
+ mesh_=std::move(mesh);caption_=caption;
+ bind_mesh();
+ if(canvas_->mesh.source())surface_->setChecked(!mesh_->skin.empty());
+}
+
+void CharacterRuntime::bind_mesh(){
+ const QSignalBlocker block(surface_);
+ const bool bound=canvas_->mesh.bind(mesh_,sim_);
+ surface_->setVisible(bool(mesh_));
+ surface_->setEnabled(bound);
+ if(!bound)surface_->setChecked(false);
+ surface_->setText(bound?canvas_->mesh.status():tr("Unmapped mesh"));
+ surface_->setToolTip(caption_+" · "+(bound?tr("Toggle imported surface"):canvas_->mesh.status()));
+ canvas_->show_mesh=bound&&surface_->isChecked();
+ canvas_->drawn_mesh=false;
+ canvas_->update();
+}
+
+bool CharacterRuntime::mesh_visible()const{return canvas_->show_mesh&&canvas_->drawn_mesh;}
 
 void CharacterRuntime::clear_input(){held_.clear();input_={};}
 
@@ -205,6 +237,12 @@ bool CharacterRuntime::self_test(QString& log){
  if(!check(!sim_.ragdoll()&&sim_.body().support,"return to control"))return false;
  skeleton_->setChecked(true);
  const QImage overlay=canvas_->grab().toImage();
+ if(mesh_&&!mesh_->skin.empty()){
+  if(!check(mesh_visible(),"skinned surface after recovery"))return false;
+  surface_->setChecked(false);
+  if(!check(overlay!=canvas_->grab().toImage(),"toggle imported surface"))return false;
+  surface_->setChecked(true);
+ }
  physics_->setChecked(false);
  if(!check(!overlay.isNull()&&overlay!=canvas_->grab().toImage(),"physics overlay"))return false;
  physics_->setChecked(true);
@@ -213,6 +251,10 @@ bool CharacterRuntime::self_test(QString& log){
   timeline_->setValue(scene==4?62:260);
   if(!check(scene==4?sim_.climb().hands[0]==rt::Support::Ledge:
             sim_.animation().jump_phase==rt::JumpPhase::Flight,scene_->currentText()))return false;
+  if(mesh_&&!mesh_->skin.empty()){
+   canvas_->grab();
+   if(!check(mesh_visible(),"imported mesh on "+scene_->currentText()))return false;
+  }
   timeline_->setValue(sim_.duration());advance();
   if(!check(sim_.tick()==0&&error_.isEmpty(),"loop"))return false;
  }

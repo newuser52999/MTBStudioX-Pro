@@ -1019,6 +1019,8 @@ if(MTB_BUILD_QT_EDITOR)
  if(BUILD_TESTING)
   add_executable(character_runtime_widget_test Tests/character_runtime_widget_test.cpp)
   target_link_libraries(character_runtime_widget_test PRIVATE mtb_character_preview)
+  target_compile_definitions(character_runtime_widget_test PRIVATE
+   MTB_SAMPLE_PATH="${CMAKE_CURRENT_SOURCE_DIR}/Source/Editor/resources/Trail.glb")
   add_test(NAME character_runtime_widget_test COMMAND character_runtime_widget_test -platform offscreen)
  endif()
 endif()

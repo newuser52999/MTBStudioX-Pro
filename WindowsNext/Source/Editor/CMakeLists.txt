@@ -15,6 +15,7 @@ if(NOT TARGET mtb_character_generation)
 endif()
 
 add_library(mtb_character_preview STATIC
+ glb_mesh.cpp glb_mesh.hpp live_mesh.cpp live_mesh.hpp
  character_session.cpp character_session.hpp
  character_runtime.cpp character_runtime.hpp character_canvas.cpp)
 target_link_libraries(mtb_character_preview PUBLIC Qt6::Widgets mtb_character_generation)
@@ -28,7 +29,6 @@ add_executable(mtbstudiox_editor
  editor_document.cpp editor_document.hpp
  workspaces.cpp workspaces.hpp
  editor_views.cpp editor_views.hpp
- glb_mesh.cpp glb_mesh.hpp
  shell_widgets.cpp shell_widgets.hpp
  zip_writer.cpp zip_writer.hpp
  timeline_player.cpp timeline_player.hpp

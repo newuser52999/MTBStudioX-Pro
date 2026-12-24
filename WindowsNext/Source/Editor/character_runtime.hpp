@@ -1,5 +1,5 @@
 #pragma once
-#include "character_session.hpp"
+#include "live_mesh.hpp"
 #include <QElapsedTimer>
 #include <QSet>
 #include <QTimer>
@@ -17,7 +17,8 @@ public:
  explicit CharacterCanvas(const CharacterSession& session,QWidget* parent);
  void home();
  double yaw() const {return yaw_;}
- bool skeleton=false,physics=true;
+ LiveMesh mesh;
+ bool skeleton=false,physics=true,show_mesh=false,drawn_mesh=false;
 protected:
  void paintEvent(QPaintEvent*) override;
  void mousePressEvent(QMouseEvent*) override;
@@ -33,12 +34,18 @@ class CharacterRuntime final : public QWidget {
 public:
  explicit CharacterRuntime(QWidget* parent=nullptr);
  void configure(const character::CharacterModel&);
+ void set_mesh(std::shared_ptr<const GlbMesh> mesh,const QString& caption={});
+ bool mesh_visible()const;
  bool self_test(QString& log);
 protected:
  void showEvent(QShowEvent*) override;
  void hideEvent(QHideEvent*) override;
  bool eventFilter(QObject*,QEvent*) override;
 private:
+ void bind_mesh();
+ std::shared_ptr<const GlbMesh> mesh_;
+ QString caption_;
+ QCheckBox* surface_;
  void set_playing(bool);
  void reset();
  void sync();

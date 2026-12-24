@@ -29,7 +29,7 @@ bool CharacterSession::configure(const character::CharacterModel& model) {
  recipe_={height,shoulders,hips,.62*s,.92*s};
  auto generated=pg::generate_humanoid_rig(recipe_);
  if(!generated.status) return false;
- rig_=std::move(generated.rig);
+ rig_=std::move(generated.rig);++revision_;
  return reset(scene_);
 }
 
@@ -39,7 +39,7 @@ bool CharacterSession::reset(Scene scene) {
  tick_=0;stride_time_=0;yaw_=0;rag_={};contacts_={};climb_={};frame_={};
  body_={};solids_.clear();terrain_={};
  const double s=scale();
- body_.radius*=s;body_.height*=s;
+ body_.radius*=s;body_.height=recipe_.height;
  if(scene==Scene::Live) {
   solids_={{1,{0,-.95*s,0},{7*s,.25*s,7*s}},
            {2,lift(0,s),{1.7*s,.17*s,2.0*s}},
@@ -105,7 +105,7 @@ bool CharacterSession::step(Input input) {
   if(input.recover&&!rag_.recover(solids_,yaw_)) return false;
   if(!rag_.advance(solids_)) return false;
   if(state()==rt::RagdollState::Recovered) {
-   body_=rag_.body();stride_time_=0;contacts_={};
+   body_=rag_.body();body_.height=recipe_.height;stride_time_=0;contacts_={};
    if(!rt::sample_body_gait(rig_,body_,rt::Gait::Idle,yaw_,0,frame_)) return false;
    rag_={};
   }

@@ -35,10 +35,31 @@ Open **Character Studio → Body → Height** to set a height from **1.200 to 3.
 The numeric field accepts values to the nearest millimetre (for example, 1.735 m).
 Height is saved with the character and supports undo and redo.
 
-Select **Live runtime** and click the viewport. The temporary 52-joint mannequin
-uses the character's height, shoulder width and hip width. The collision capsule,
-obstacles and sample tracks scale with height. The simulation leaves imported
-meshes, the editable skeleton and the project scene untouched.
+### Preview an imported character
+
+1. Save the project. Open **3D model → Import .glb...** and select the character.
+   [Trail](Source/Editor/resources/Trail.glb) is a small, original rigged example.
+2. Select **Live runtime**. **GLB skin** switches between the imported surface
+   and the mannequin. For an unrigged Y-up T-pose humanoid, enable **Auto-fit**
+   to estimate weights from nearby limbs. Auto-fit is approximate.
+3. Set **Height**, shoulder width or hip width to refit the binding. Click the
+   viewport to move. Enable **Skeleton** and **Physics** to inspect the final
+   pose, shoe contacts and collision volumes.
+
+The preview uses the existing 52-joint runtime for gait, jumps, hand and foot
+IK, and ragdoll recovery. It fits the selected mesh to that skeleton and uses
+the authored weights for linear blend skinning. Upright collision uses a
+height-matched capsule. Falling uses the joint bodies. The preview scales its
+obstacles and tracks with the character and leaves the project scene, source
+mesh and editable skeleton unchanged.
+
+Use embedded GLB 2.0 triangle meshes with Y up, canonical MTB or common
+humanoid/Mixamo joint names and one set of up to four influences per vertex.
+Helper joints inherit the closest mapped ancestor. Unmatched joints with no
+mapped ancestor disable skinning. Hover over the disabled control for details.
+The software viewport shows flat-shaded base colors and accepts up to 200,000
+vertices and 400,000 triangles for animation. Textures, embedded animation
+clips, morph targets, sparse accessors and compressed geometry are unsupported.
 
 | Control | Action |
 | --- | --- |

@@ -2,5 +2,6 @@
 <RCC version="1.0">
   <qresource prefix="/editor">
     <file>darktheme.qss</file>
+    <file>Trail.glb</file>
   </qresource>
 </RCC>

@@ -1,5 +1,7 @@
 #include "glb_mesh.hpp"
 #include <QFile>
+#include <QSet>
+#include <algorithm>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -18,6 +20,9 @@ bool fail(QString* e,const QString& text){if(e)*e=text;return false;}
 struct Reader {
  const QJsonObject& gltf;const QByteArray& bin;const GlbLimits& limits;GlbMesh& out;QString* error;
  QJsonArray accessors,views,meshes,nodes;
+ std::vector<QMatrix4x4> world;
+ std::vector<bool> active;
+ std::vector<int> order;
 
  // Returns a pointer and element stride for an accessor, or nullptr.
  const char* accessor(int index,int want_components,bool float_only,int& component_type,std::size_t& count,std::size_t& stride){
@@ -30,7 +35,7 @@ struct Reader {
   if(v.value("buffer").toInt(0)!=0)return nullptr;
   component_type=a.value("componentType").toInt();
   const QString type=a.value("type").toString();
-  const int components=type=="VEC3"?3:type=="SCALAR"?1:0;
+  const int components=type=="MAT4"?16:type=="VEC4"?4:type=="VEC3"?3:type=="SCALAR"?1:0;
   if(components!=want_components)return nullptr;
   int size=0;
   switch(component_type){case 5126:case 5125:size=4;break;case 5123:size=2;break;case 5121:size=1;break;default:return nullptr;}
@@ -39,6 +44,9 @@ struct Reader {
   const double view_offset=v.value("byteOffset").toDouble(0),view_length=v.value("byteLength").toDouble(-1);
   const double acc_offset=a.value("byteOffset").toDouble(0),stride_d=v.value("byteStride").toDouble(0);
   if(count_d<1||count_d>1e9||view_offset<0||view_length<1||acc_offset<0||stride_d<0||stride_d>252)return nullptr;
+  if(acc_offset>double(bin.size())||std::trunc(count_d)!=count_d||
+     std::trunc(view_offset)!=view_offset||std::trunc(view_length)!=view_length||
+     std::trunc(acc_offset)!=acc_offset||std::trunc(stride_d)!=stride_d)return nullptr;
   count=std::size_t(count_d);
   const std::size_t element=std::size_t(size)*std::size_t(components);
   stride=stride_d>0?std::size_t(stride_d):element;
@@ -49,17 +57,124 @@ struct Reader {
   return bin.constData()+std::size_t(view_offset)+std::size_t(acc_offset);
  }
 
- bool primitive(const QJsonObject& p,const QMatrix4x4& m){
+ struct Joint {
+  std::uint16_t node;
+  QMatrix4x4 bind;
+ };
+ using Palette=std::vector<Joint>;
+ bool palette(int index,Palette& result){
+  const auto skins=gltf.value("skins").toArray();
+  if(index<0||index>=skins.size())return false;
+  const auto skin=skins[index].toObject();
+  const auto list=skin.value("joints").toArray();
+  if(list.isEmpty()||list.size()>1024)return false;
+  const char* data=nullptr;
+  int type=0;
+  std::size_t count=0,stride=0;
+  if(skin.contains("inverseBindMatrices")){
+   data=accessor(skin.value("inverseBindMatrices").toInt(-1),16,true,type,count,stride);
+   if(!data||count<std::size_t(list.size()))return false;
+  }
+  QSet<int> seen;
+  for(const auto value:list){
+   const int id=value.toInt(-1);
+   if(id<0||id>=nodes.size()||!active[std::size_t(id)]||seen.contains(id))return false;
+   seen.insert(id);
+   QMatrix4x4 inverse;
+   if(data){
+    float matrix[16];
+    std::memcpy(matrix,data+result.size()*stride,sizeof matrix);
+    for(float x:matrix)if(!std::isfinite(x))return false;
+    inverse=QMatrix4x4(matrix).transposed();
+    if(!inverse.isAffine()||inverse.determinant()==0)return false;
+   }
+   result.push_back({std::uint16_t(id),world[std::size_t(id)]*inverse});
+  }
+  return true;
+ }
+
+ struct Attribute {
+  const char* bytes=nullptr;
+  int type=0;
+  std::size_t stride=0;
+  bool read(Reader& r,int id,std::size_t count,bool weights){
+   std::size_t n=0;
+   bytes=r.accessor(id,4,false,type,n,stride);
+   if(!bytes||n!=count)return false;
+   const bool norm=r.accessors[id].toObject().value("normalized").toBool();
+   if(type==5126)return weights&&!norm;
+   return (type==5121||type==5123)&&norm==weights;
+  }
+  float value(std::size_t i,std::size_t slot)const{
+   const char* row=bytes+i*stride;
+   if(type==5126){float f;std::memcpy(&f,row+4*slot,4);return f;}
+   if(type==5123){std::uint16_t u;std::memcpy(&u,row+2*slot,2);return float(u);}
+   return float(std::uint8_t(row[slot]));
+  }
+ };
+
+ bool bind(const QJsonObject& attributes,const Palette& joints,std::size_t base,std::size_t count){
+  if(joints.empty())return !attributes.contains("JOINTS_0")&&!attributes.contains("WEIGHTS_0");
+  Attribute ids,weights;
+  if(attributes.contains("JOINTS_1")||attributes.contains("WEIGHTS_1")||
+     !ids.read(*this,attributes.value("JOINTS_0").toInt(-1),count,false)||
+     !weights.read(*this,attributes.value("WEIGHTS_0").toInt(-1),count,true))return false;
+  out.skin.resize(base+count);
+  for(std::size_t i=0;i<count;++i){
+   auto& vertex=out.skin[base+i];
+   float sum=0;
+   for(std::size_t k=0;k<4;++k){
+    const auto j=std::size_t(ids.value(i,k));
+    const float w=weights.value(i,k);
+    if(j>=joints.size()||!std::isfinite(w)||w<0||(weights.type==5126&&w>1))return false;
+    vertex.nodes[k]=joints[j].node;
+    vertex.weights[k]=w;
+    sum+=w;
+   }
+   if(sum<=1.e-8f)return false;
+   // Skinned POSITION is mesh-local. glTF replaces the mesh node transform
+   // with jointWorld * inverseBindMatrix, including unit and axis conversion.
+   QVector3D point;
+   for(std::size_t k=0;k<4;++k){
+    vertex.weights[k]/=sum;
+    if(vertex.weights[k]==0)continue;
+    const auto j=std::size_t(ids.value(i,k));
+    point+=joints[j].bind.map(out.positions[base+i])*vertex.weights[k];
+   }
+   if(!valid(point))return false;
+   out.positions[base+i]=point;
+  }
+  return true;
+ }
+
+ static bool valid(QVector3D p){
+  return std::isfinite(p.x())&&std::isfinite(p.y())&&std::isfinite(p.z());
+ }
+ unsigned color(const QJsonObject& primitive)const{
+  const auto materials=gltf.value("materials").toArray();
+  const int i=primitive.value("material").toInt(-1);
+  if(i<0||i>=materials.size())return 0x789cf4;
+  const auto factor=materials[i].toObject().value("pbrMetallicRoughness").toObject().value("baseColorFactor").toArray();
+  if(factor.size()!=4)return 0x789cf4;
+  unsigned rgb=0;
+  for(int k=0;k<3;++k)rgb=(rgb<<8)|unsigned(255*std::pow(std::clamp(factor[k].toDouble(),0.,1.),1./2.2));
+  return rgb;
+ }
+
+ bool primitive(const QJsonObject& p,const QMatrix4x4& m,const Palette& joints){
   if(p.value("mode").toInt(4)!=4){++out.skipped_primitives;return true;}   // triangles only
   int type=0;std::size_t count=0,stride=0;
   const char* pos=accessor(p.value("attributes").toObject().value("POSITION").toInt(-1),3,true,type,count,stride);
   if(!pos){++out.skipped_primitives;return true;}
-  if(out.positions.size()+count>std::size_t(std::numeric_limits<unsigned>::max()))return fail(error,QObject::tr("The model has too many vertices."));
+  if(out.positions.size()+count>limits.max_vertices)return fail(error,QObject::tr("The model has too many vertices."));
   const auto base=unsigned(out.positions.size());
   for(std::size_t i=0;i<count;++i){
    float xyz[3];std::memcpy(xyz,pos+i*stride,12);
    if(!std::isfinite(xyz[0])||!std::isfinite(xyz[1])||!std::isfinite(xyz[2]))return fail(error,QObject::tr("The model has invalid vertex positions."));
-   out.positions.push_back(m.map(QVector3D(xyz[0],xyz[1],xyz[2])));
+   QVector3D point(xyz[0],xyz[1],xyz[2]);
+   if(joints.empty())point=m.map(point);
+   if(!valid(point))return fail(error,QObject::tr("Invalid node transformation."));
+   out.positions.push_back(point);
   }
   std::size_t first=out.indices.size();
   if(p.contains("indices")){
@@ -78,6 +193,9 @@ struct Reader {
    if(out.triangles()+count/3>limits.max_triangles)return fail(error,QObject::tr("The model has more than %1 triangles.").arg(limits.max_triangles));
    for(std::size_t i=0;i<count;++i)out.indices.push_back(base+unsigned(i));
   }
+  if(!bind(p.value("attributes").toObject(),joints,base,count))
+   return fail(error,QObject::tr("Invalid skin attributes. Use one set of up to four joint weights per vertex."));
+  out.colors.insert(out.colors.end(),(out.indices.size()-first)/3,color(p));
   ++out.primitives;return true;
  }
 
@@ -95,17 +213,20 @@ struct Reader {
   return m;
  }
 
- bool node(int index,const QMatrix4x4& parent,int depth,int& visited){
-  if(index<0||index>=nodes.size()||depth>64||++visited>limits.max_nodes)return fail(error,QObject::tr("The model's node tree is invalid."));
+ // Resolve every scene transform before decoding any palette. Joint nodes
+ // can follow the mesh or live below a separate armature root.
+ bool node(int index,int parent,int depth){
+  if(index<0||index>=nodes.size()||depth>64||active[std::size_t(index)])
+   return fail(error,QObject::tr("The model's node tree is invalid."));
+  const auto i=std::size_t(index);
+  active[i]=true;
   const auto n=nodes[index].toObject();
-  const QMatrix4x4 m=parent*local(n);
-  if(n.contains("mesh")){
-   const int mi=n.value("mesh").toInt(-1);
-   if(mi<0||mi>=meshes.size())return fail(error,QObject::tr("A node points at a missing mesh."));
-   ++out.meshes;
-   for(const auto p:meshes[mi].toObject().value("primitives").toArray())if(!primitive(p.toObject(),m))return false;
-  }
-  for(const auto c:n.value("children").toArray())if(!node(c.toInt(-1),m,depth+1,visited))return false;
+  world[i]=(parent<0?QMatrix4x4{}:world[std::size_t(parent)])*local(n);
+  for(int k=0;k<16;++k)if(!std::isfinite(world[i].constData()[k])||!world[i].isAffine())
+   return fail(error,QObject::tr("Invalid node transformation."));
+  out.nodes[i]={n.value("name").toString(),world[i].map(QVector3D{}),parent};
+  order.push_back(index);
+  for(const auto c:n.value("children").toArray())if(!node(c.toInt(-1),index,depth+1))return false;
   return true;
  }
 
@@ -113,15 +234,37 @@ struct Reader {
   accessors=gltf.value("accessors").toArray();views=gltf.value("bufferViews").toArray();
   meshes=gltf.value("meshes").toArray();nodes=gltf.value("nodes").toArray();
   const auto scenes=gltf.value("scenes").toArray();
-  int visited=0;
+  if(nodes.size()>limits.max_nodes||nodes.size()>65535)return fail(error,QObject::tr("Too many nodes."));
+  const auto count=std::size_t(nodes.size());
+  world.resize(count);active.resize(count);out.nodes.resize(count);
   if(!scenes.isEmpty()){
    const int si=gltf.value("scene").toInt(0);
    if(si<0||si>=scenes.size())return fail(error,QObject::tr("The model's default scene is missing."));
-   for(const auto r:scenes[si].toObject().value("nodes").toArray())if(!node(r.toInt(-1),{},0,visited))return false;
+   for(const auto r:scenes[si].toObject().value("nodes").toArray())if(!node(r.toInt(-1),-1,0))return false;
+  }else if(!nodes.isEmpty()){
+   QSet<int> children;
+   for(const auto n:nodes)for(const auto c:n.toObject().value("children").toArray())children.insert(c.toInt(-1));
+   for(int i=0;i<nodes.size();++i)if(!children.contains(i)&&!node(i,-1,0))return false;
+   if(order.size()!=count)return fail(error,QObject::tr("Invalid scene graph."));
   }else{
-   // No scene: draw every mesh once, untransformed.
-   for(int i=0;i<meshes.size();++i){++out.meshes;for(const auto p:meshes[i].toObject().value("primitives").toArray())if(!primitive(p.toObject(),{}))return false;}
+   for(int i=0;i<meshes.size();++i){
+    ++out.meshes;
+    for(const auto p:meshes[i].toObject().value("primitives").toArray())if(!primitive(p.toObject(),{},{}))return false;
+   }
   }
+  for(int index:order){
+   const auto n=nodes[index].toObject();
+   if(!n.contains("mesh"))continue;
+   const int mi=n.value("mesh").toInt(-1);
+   if(mi<0||mi>=meshes.size())return fail(error,QObject::tr("A node points at a missing mesh."));
+   Palette joints;
+   if(n.contains("skin")&&!palette(n.value("skin").toInt(-1),joints))
+    return fail(error,QObject::tr("Invalid joint palette or inverse bind matrices."));
+   ++out.meshes;
+   for(const auto p:meshes[mi].toObject().value("primitives").toArray())
+    if(!primitive(p.toObject(),world[std::size_t(index)],joints))return false;
+  }
+  if(!out.skin.empty())out.skin.resize(out.positions.size());
   return true;
  }
 };
@@ -147,8 +290,8 @@ bool read_glb_mesh(const QByteArray& bytes,GlbMesh& out,QString* error,const Glb
  if(parse.error!=QJsonParseError::NoError||!doc.isObject())return fail(error,QObject::tr("The GLB JSON is invalid."));
  const QByteArray bin_copy(bin.constData(),bin.size());   // detach from the caller's buffer
  const auto gltf=doc.object();
- Reader reader{gltf,bin_copy,limits,out,error};
- if(!reader.run())return false;
+ Reader reader{gltf,bin_copy,limits,out,error,{},{},{},{},{},{},{}};
+ if(!reader.run()){out={};return false;}
  if(out.empty())return fail(error,QObject::tr("The model has no triangle meshes this viewer can show."));
  out.min=out.max=out.positions[out.indices.front()];
  for(const auto i:out.indices){

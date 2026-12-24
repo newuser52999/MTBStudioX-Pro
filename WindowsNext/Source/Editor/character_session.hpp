@@ -30,6 +30,7 @@ public:
  bool ragdoll() const {return state()!=mtbx::character::RagdollState::Inactive;}
  double scale() const {return recipe_.height/1.8;}
  Scene scene() const {return scene_;}
+ unsigned revision() const {return revision_;}
  int tick() const {return tick_;}
  int duration() const {return scene_==Scene::Live?0:scene_==Scene::Climb?120:480;}
 private:
@@ -44,6 +45,7 @@ private:
  mtbx::character::LocomotionFrame frame_;
  mtbx::character::ClimbFrame climb_;
  double yaw_{},stride_time_{};
+ unsigned revision_{};
  int tick_{};
 };
 }

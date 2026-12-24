@@ -97,7 +97,7 @@ QString tmp_dir(){return QDir::temp().absoluteFilePath("MTBStudioX-editor-selfte
 // ======================================================= Character Studio
 class CharacterWorkspace final : public Workspace {
  QLineEdit* name_;QComboBox* type_;QSpinBox* seed_;QSlider* variation_;CharacterView* view_;
- QTabWidget* views_;ModelView* model_;QComboBox* models_;GlbMesh mesh_;QString shown_model_;
+ QTabWidget* views_;ModelView* model_;QComboBox* models_;std::shared_ptr<GlbMesh> mesh_;QString shown_model_;
  CharacterRuntime* runtime_;
  QDoubleSpinBox* height_;
  // Rig / Skeleton tab
@@ -294,12 +294,16 @@ public:
 
  void load_model(){
   const auto* r=doc_->session().assets().find(models_->currentData().toULongLong());
-  if(!r){shown_model_.clear();model_->clear(tr("Import a .glb character model to see it here."));return;}
+  if(!r){shown_model_.clear();runtime_->set_mesh({});mesh_.reset();model_->clear(tr("Import a .glb character model to see it here."));return;}
   const QString path=doc_->absolute_asset_path(*r);
   if(path==shown_model_)return;
   QString error;
-  if(!read_glb_mesh_file(path,mesh_,&error)){shown_model_.clear();model_->clear(error);return;}
-  shown_model_=path;model_->set_mesh(&mesh_,QString::fromStdString(r->logical_name));
+  mesh_=std::make_shared<GlbMesh>();
+  if(!read_glb_mesh_file(path,*mesh_,&error)){shown_model_.clear();runtime_->set_mesh({});model_->clear(error);return;}
+  shown_model_=path;
+  const auto caption=QString::fromStdString(r->logical_name);
+  model_->set_mesh(mesh_.get(),caption);
+  runtime_->set_mesh(mesh_,caption);
  }
  void refresh()override{
   {
@@ -311,6 +315,7 @@ public:
      models_->addItem(QString::fromStdString(r.logical_name),QVariant::fromValue<qulonglong>(r.id));
    models_->setCurrentIndex(std::max(0,models_->findData(keep)));
   }
+  runtime_->configure(doc_->character());
   load_model();
   refresh_rig();
   updating_=true;
@@ -320,7 +325,6 @@ public:
   for(unsigned i=0;i<face_.size();++i)face_[i]->setValue(int(std::lround(m.face(character::Face(i))*1000)));
   height_->setValue(m.body(character::Body::Height));
   view_->set_model(m);
-  runtime_->configure(m);
   updating_=false;
  }
  QString handle_prompt(const QString& text)override{
@@ -378,6 +382,15 @@ public:
    views_->grab().save(QDir(tmp_dir()).absoluteFilePath("rig.png"));
    doc_->undo_stack()->undo();doc_->undo_stack()->undo();
   }
+  const auto trail=QDir(tmp_dir()).absoluteFilePath("Trail.glb");
+  QFile sample(":/editor/Trail.glb"),file(trail);
+  if(!sample.open(QIODevice::ReadOnly)||!file.open(QIODevice::WriteOnly)||file.write(sample.readAll())!=sample.size())return false;
+  file.close();
+  std::uint64_t trail_id=0;
+  if(!doc_->import_asset(trail,AssetKind::Character,&trail_id))return false;
+  refresh();
+  models_->setCurrentIndex(models_->findData(QVariant::fromValue<qulonglong>(trail_id)));
+  if(!mesh_||mesh_->skin.empty())return false;
   height_->setValue(1.2);
   if(doc_->character().body(character::Body::Height)!=1.2||body_[0]->value()!=0)return false;
   body_[0]->setValue(1000);
