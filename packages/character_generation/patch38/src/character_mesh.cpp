@@ -50,10 +50,10 @@ bool valid_rig(const procgen::CharacterRig& rig) noexcept {
 bool weights_for(const procgen::Vec3& p,const procgen::CharacterRig& rig,
  SkinInfluence& out) noexcept {
  std::array<std::pair<double,std::uint16_t>,4> nearest{{
-  {std::numeric_limits<double>::max(),0U},
-  {std::numeric_limits<double>::max(),0U},
-  {std::numeric_limits<double>::max(),0U},
-  {std::numeric_limits<double>::max(),0U}}};
+  {std::numeric_limits<double>::max(),std::uint16_t{0}},
+  {std::numeric_limits<double>::max(),std::uint16_t{0}},
+  {std::numeric_limits<double>::max(),std::uint16_t{0}},
+  {std::numeric_limits<double>::max(),std::uint16_t{0}}}};
  for(std::size_t i=0;i<rig.joints.size();++i) {
   const auto& q=rig.joints[i].bind_position;
   const double distance=std::hypot(p.x-q.x,p.y-q.y,p.z-q.z);
