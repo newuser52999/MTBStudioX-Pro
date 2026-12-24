@@ -3,6 +3,7 @@
 // This layer ranks supplied records; it never promotes or replaces production code.
 #if defined(_WIN32)
 #include "experiment_results_ledger.hpp"
+#include "experiment_ledger_reader.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -33,6 +34,9 @@ struct RetrievalResult final {
     std::size_t rejected_invalid = 0;
     std::size_t rejected_inconclusive = 0;
     std::size_t rejected_truncated = 0;
+    bool ledger_loaded = false;
+    DWORD ledger_error = ERROR_SUCCESS;
+    std::string ledger_detail;
 };
 
 inline bool is_retrievable_outcome(const ExperimentFinding& f,
