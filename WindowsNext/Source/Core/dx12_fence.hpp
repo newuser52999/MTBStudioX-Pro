@@ -29,6 +29,17 @@ public:
   completed=fence_->GetCompletedValue();
   return completed!=std::numeric_limits<UINT64>::max()&&completed>=next;
  }
+ // Signal the next value without waiting; returns it, or 0 if refused.
+ // Hand the value to FenceRetirementQueue::note_signalled.
+ UINT64 signal(Dx12Device& d){
+  if(!fence_||!d.active()||value_>=std::numeric_limits<UINT64>::max()-1)return 0;
+  const auto next=value_+1;
+  if(FAILED(d.queue()->Signal(fence_.Get(),next)))return 0;
+  value_=next;return next;
+ }
+ UINT64 last_signalled()const{return value_;}
+ // UINT64_MAX once the device has been removed.
+ UINT64 completed_value()const{return fence_?fence_->GetCompletedValue():0;}
  void stop(){fence_.Reset();if(event_){CloseHandle(event_);event_=nullptr;}value_=0;}
 };
 }

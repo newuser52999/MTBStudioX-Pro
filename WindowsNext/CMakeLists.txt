@@ -207,6 +207,21 @@ if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_test(NAME lsr_path_bsdf_test COMMAND lsr_path_bsdf_test)
 endif()
 
+# Fence-keyed GPU resource retirement that hands allocations back to the
+# existing UMA ledger. Ordering rules run everywhere; the DX12 test drives a
+# real fence on WARP (no hardware claim).
+if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
+ add_executable(gpu_fence_retirement_test Tests/gpu_fence_retirement_test.cpp)
+ add_test(NAME gpu_fence_retirement_test COMMAND gpu_fence_retirement_test)
+ if(WIN32)
+  add_executable(gpu_fence_retirement_dx12_test Tests/gpu_fence_retirement_dx12_test.cpp)
+  target_compile_definitions(gpu_fence_retirement_dx12_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+  target_link_libraries(gpu_fence_retirement_dx12_test PRIVATE d3d12 dxgi)
+  add_test(NAME gpu_fence_retirement_dx12_test COMMAND gpu_fence_retirement_dx12_test)
+  set_tests_properties(gpu_fence_retirement_dx12_test PROPERTIES SKIP_RETURN_CODE 77)
+ endif()
+endif()
+
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(lsr_render_features_test Tests/lsr_render_features_test.cpp)
  add_test(NAME lsr_render_features_test COMMAND lsr_render_features_test)
