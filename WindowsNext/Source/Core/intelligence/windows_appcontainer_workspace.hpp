@@ -133,7 +133,7 @@ public:
     }
 
 private:
-    void reset() noexcept { if(sid_)FreeSid(sid_);sid_=nullptr; }
+    void reset() noexcept { if(sid_)LocalFree(sid_);sid_=nullptr; }
     PSID sid_=nullptr;
 };
 
