@@ -11,7 +11,8 @@
 #include <aclapi.h>
 #include <sddl.h>
 #endif
-namespace mtbx::hi::appcontainer {\nnamespace {
+namespace mtbx::hi::appcontainer {
+namespace {
 bool equal_folded(const std::wstring& a,const std::wstring& b) noexcept {
  if(a.size()!=b.size())return false;
  for(std::size_t i=0;i<a.size();++i){
@@ -40,8 +41,8 @@ bool build_environment_block(const std::vector<EnvironmentVariable>& variables,
   for(std::size_t i=0;i<sorted.size();++i){
    const auto& v=sorted[i];
    if(v.name.empty()||v.name.size()>128u||v.value.size()>8192u||
-      v.name.find(L'=')!=std::wstring::npos||v.name.find(L'\\0')!=std::wstring::npos||
-      v.value.find(L'\\0')!=std::wstring::npos||!allowed_environment_name(v.name))return false;
+      v.name.find(L'=')!=std::wstring::npos||v.name.find(L'\0')!=std::wstring::npos||
+      v.value.find(L'\0')!=std::wstring::npos||!allowed_environment_name(v.name))return false;
    for(std::size_t j=0;j<i;++j)if(equal_folded(v.name,sorted[j].name))return false;
   }
   const auto less=[](const EnvironmentVariable& a,const EnvironmentVariable& b){
@@ -60,11 +61,11 @@ bool build_environment_block(const std::vector<EnvironmentVariable>& variables,
    const std::size_t needed=v.name.size()+1u+v.value.size()+1u;
    if(needed>32767u||block.size()>32767u-needed)return false;
    block.insert(block.end(),v.name.begin(),v.name.end());block.push_back(L'=');
-   block.insert(block.end(),v.value.begin(),v.value.end());block.push_back(L'\\0');
+   block.insert(block.end(),v.value.begin(),v.value.end());block.push_back(L'\0');
   }
   if(block.size()>32765u)return false;
-  block.push_back(L'\\0');
-  if(sorted.empty())block.push_back(L'\\0');
+  block.push_back(L'\0');
+  if(sorted.empty())block.push_back(L'\0');
   output=std::move(block);return true;
  } catch(...) {return false;}
 }
@@ -191,7 +192,7 @@ Result execute(const Request& r) noexcept {
    return fail(Status::AttributeSetupFailed,L"could not apply AppContainer security capabilities",e);
   }
   STARTUPINFOEXW startup{};startup.StartupInfo.cb=sizeof(startup);startup.lpAttributeList=attributes;
-  std::vector<wchar_t> windows_directory(32768u,L'\\0');
+  std::vector<wchar_t> windows_directory(32768u,L'\0');
   const UINT windows_length=GetWindowsDirectoryW(windows_directory.data(),static_cast<UINT>(windows_directory.size()));
   if(windows_length==0u||windows_length>=windows_directory.size()){
    DeleteProcThreadAttributeList(attributes);HeapFree(GetProcessHeap(),0u,attributes);
