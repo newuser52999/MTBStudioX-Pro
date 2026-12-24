@@ -139,6 +139,28 @@ int main() {
  if(save()!=StoreError::None||!catalog.find(7U)||save()!=StoreError::AlreadyExists) return 12;
  auto record=*catalog.find(7U);
  if(record.content_hash!=hash||record.relative_source!=relative||record.kind!=sim::AssetKind::Stage) return 13;
+ // Simulate restart after file placement, before persisting the catalog.
+ const auto original_time=fs::last_write_time(root/relative);
+ {
+  sim::AssetCatalog restarted;
+  const auto held=pool->telemetry().total_allocated_bytes;
+  if(store_stage_glb(root,glb,registry,settings.stage_id,7U,engine,restarted)!=StoreError::AlreadyExists)
+   return 72;
+  const auto attach=[&](const studio::SharedAssetRegistry& source,sim::EngineId target,
+                        const auto& manager,std::uint64_t cap) {
+   return reattach_stage_glb(root,source,settings.stage_id,7U,target,restarted,manager,cap);
+  };
+  if(attach({},engine,pool,limit)!=StoreError::NotApproved||
+     attach(registry,sim::EngineId::Fighting,pool,limit)!=StoreError::NotApproved||
+     attach(registry,engine,nullptr,limit)!=StoreError::SharedMemoryDenied||
+     attach(registry,engine,pool,glb.bytes->size()-1U)!=StoreError::MemoryBudgetExceeded||
+     !restarted.records().empty()) return 73;
+  if(attach(registry,engine,pool,glb.bytes->size())!=StoreError::None||
+     !restarted.find(7U)||restarted.find(7U)->content_hash!=hash||
+     attach(registry,engine,pool,limit)!=StoreError::AlreadyExists||
+     fs::last_write_time(root/relative)!=original_time||
+     pool->telemetry().total_allocated_bytes!=held) return 74;
+ }
 #ifdef MTB_STAGE_PROJECT_ROUNDTRIP
  sim::ProjectSetup setup;
  setup.project_name="V9E stage";
@@ -147,6 +169,23 @@ int main() {
  auto project=std::make_unique<sim::HybridProjectSession>();
  const auto file=root/"stage.mtbx";
  if(!project->create(setup)||!sim::save_project_file(file,*project)) return 14;
+ {
+  const auto retry=root/"resume.mtbx";
+  fs::copy_file(file,retry);
+  auto reopened=std::make_unique<sim::HybridProjectSession>();
+  if(!sim::load_project_file(retry,*reopened)) return 75;
+  const auto resume=[&] {
+   return resume_project_stage(retry,*reopened,registry,settings.stage_id,7U,pool,limit);
+  };
+  fs::create_directory(root/"resume.mtbx.tmp");
+  if(resume().error!=ProjectStageError::SaveFailed||reopened->assets().find(7U)||
+     fs::last_write_time(root/relative)!=original_time) return 76;
+  fs::remove(root/"resume.mtbx.tmp");
+  if(!resume()||resume().store_error!=StoreError::AlreadyExists) return 77;
+  const auto retry_open=reopen_project_stage(retry,7U,pool,limit);
+  if(!retry_open.project||*retry_open.glb.bytes!=*glb.bytes||
+     fs::last_write_time(root/relative)!=original_time) return 78;
+ }
  // Start an independent save through the session wrapper using an empty path slot.
  fs::remove(root/relative);
  if(save_project_stage(root/"stage.glb",*project,glb,registry,settings.stage_id,7U)||
@@ -194,6 +233,8 @@ int main() {
   const auto revise=[&] {
    return save_project_stage(moved,*restored.project,next.glb,registry,revised.stage_id,9U);
   };
+  auto& points=restored.project->stage_checkpoints();
+  if(!points.add(42U,12.25,31.5)||!points.activate(42U)) return 59;
   fs::create_directory(root/"stage.mtbx.tmp");
   if(revise().error!=ProjectStageError::SaveFailed||fs::exists(root/stage_glb_path(9U))||
      restored.project->assets().find(9U)) return 47;
@@ -209,6 +250,58 @@ int main() {
                                               settings.budget,pool);
   if(!revision||revision.settings.terrain.seed!=revised.terrain.seed||
      revision.bundle->terrain.heights!=next.bundle->terrain.heights) return 52;
+  const auto expected=*current.project->assets().find(9U);
+  const auto primary=root/"recovery.mtbx";
+  const auto first=root/"recovery.mtbx.bak1";
+  const auto second=root/"recovery.mtbx.bak2";
+  const auto interrupted=root/"recovery.mtbx.tmp.interrupted.3.mtbx";
+  const auto autosave=root/"recovery.mtbx.autosave.mtbx";
+  // A readable primary without the revision, then a damaged backup.
+  fs::copy_file(root/"stage.mtbx.bak1",primary);
+  { std::ofstream truncated(first); truncated<<"MTBHYBRID 9\n"; }
+  fs::copy_file(moved,second);
+  const auto recover=[&](unsigned count,bool automatic=false) {
+   return recover_project_stage(primary,expected,pool,limit,count,automatic);
+  };
+  if(recover(1U)||recover(21U)||reopen_project_stage(primary,9U,pool,limit).project) return 60;
+  const auto baseline=pool->telemetry().total_allocated_bytes;
+  {
+   const auto rescued=recover(2U);
+   if(!rescued||rescued.source!=second||*rescued.opened.glb.bytes!=*next.glb.bytes) return 61;
+   mtb::stage::CheckpointState point;
+   if(!rescued.opened.project->stage_checkpoints().active(point)||
+      point.id!=42U||point.x!=12.25||point.y!=31.5) return 62;
+   const auto replay=restore_editable_stage(rescued.opened.glb,expected.logical_name,settings.budget,pool);
+   if(!replay||replay.bundle->terrain.heights!=next.bundle->terrain.heights) return 63;
+  }
+  auto wrong=expected;
+  wrong.logical_name="unrelated";
+  if(recover_project_stage(primary,wrong,pool,limit)) return 64;
+  wrong=expected;
+  wrong.content_hash=hash;
+  if(recover_project_stage(primary,wrong,pool,limit)) return 65;
+  if(recover_project_stage(primary,expected,pool,1U).opened.glb.status.error!=Error::MemoryBudgetExceeded||
+     recover_project_stage(primary,expected,{},limit).opened.glb.status.error!=Error::SharedMemoryDenied)
+   return 66;
+  fs::copy_file(moved,autosave);
+  if(recover(2U).source!=second||recover(2U,true).source!=autosave) return 67;
+  fs::rename(second,interrupted);
+  if(recover(0U).source!=interrupted) return 68;
+  fs::remove(interrupted);
+  fs::create_symlink(moved,second,ec);
+  if(!ec) {
+   if(recover(2U)) return 69;
+   fs::remove(second);
+  }
+  // A valid catalog cannot repair a damaged physical asset. In particular
+  // do not replace the current session with the failed recovery candidate.
+  fs::resize_file(root/stage_glb_path(9U),12U);
+  const auto missing=recover(2U,true);
+  if(missing||missing.opened.project||missing.opened.glb.bytes||!missing.source.empty()||
+     !restored.project->assets().find(9U)||points.active_id()!=42U||
+     pool->telemetry().total_allocated_bytes!=baseline) return 70;
+  if(reopen_project_stage(primary,9U,pool,limit).project||!fs::exists(autosave)) return 71;
+  std::cout<<"Exact stage recovery, checkpoint, autosave and interrupted write checks passed\n";
   std::cout<<"Project V9 rollback, move, approved revision and previous backup verified\n";
  }
 #endif
@@ -247,13 +340,20 @@ int main() {
   damaged.write(reinterpret_cast<const char*>(changed.bytes->data()),static_cast<std::streamsize>(changed.bytes->size()));
  }
  if(reopen_stage_glb(root,record,pool,limit).status||pool->telemetry().total_allocated_bytes!=charged) return 25;
+ sim::AssetCatalog rejected;
+ const auto reject_file=[&] {
+  return reattach_stage_glb(root,registry,settings.stage_id,7U,engine,rejected,pool,limit)==
+         StoreError::InvalidStoredAsset&&rejected.records().empty()&&
+         pool->telemetry().total_allocated_bytes==charged;
+ };
+ if(!reject_file()) return 79;
 #ifdef MTB_STAGE_PROJECT_ROUNDTRIP
  if(reopen_project_stage(root/"stage.mtbx",7U,pool,limit).project) return 32;
 #endif
  fs::resize_file(root/relative,12U);
- if(reopen_stage_glb(root,record,pool,limit).status) return 26;
+ if(reopen_stage_glb(root,record,pool,limit).status||!reject_file()) return 26;
  fs::remove(root/relative);
- if(reopen_stage_glb(root,record,pool,limit).status) return 27;
+ if(reopen_stage_glb(root,record,pool,limit).status||!reject_file()||fs::exists(root/relative)) return 27;
  glb.bytes.reset();
  stage.bundle.reset();
  if(pool->telemetry().active_allocations) return 28;

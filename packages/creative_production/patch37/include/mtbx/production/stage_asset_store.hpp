@@ -5,7 +5,8 @@
 
 namespace mtbx::production {
 enum class StoreError : std::uint8_t {
- None, InvalidRecord, NotApproved, InvalidRoot, AlreadyExists, WriteFailed, CatalogRejected
+ None, InvalidRecord, NotApproved, InvalidRoot, AlreadyExists, WriteFailed, CatalogRejected,
+ InvalidStoredAsset, MemoryBudgetExceeded, SharedMemoryDenied
 };
 
 // Use these exact values as the content hash and storage URI in publish_stage.
@@ -18,6 +19,14 @@ enum class StoreError : std::uint8_t {
 [[nodiscard]] StoreError store_stage_glb(const std::filesystem::path& root,
  const StagedGlb&,const studio::SharedAssetRegistry&,const std::string& stage_id,
  std::uint64_t id,mtb::sim_make::EngineId,mtb::sim_make::AssetCatalog&);
+
+// Explicitly recover a completed asset left behind by an interrupted save.
+// Verify against the approved registry, never infer approval from disk.
+// Only the supplied catalog changes. No file is created, changed or removed.
+[[nodiscard]] StoreError reattach_stage_glb(const std::filesystem::path& root,
+ const studio::SharedAssetRegistry&,const std::string& stage_id,std::uint64_t id,
+ mtb::sim_make::EngineId,mtb::sim_make::AssetCatalog&,
+ std::shared_ptr<mtb::memory::MtbUmaMemoryManager>,std::uint64_t max_output_bytes);
 
 // Load only an imported stage at the fixed relative path for this record.
 // Digest verification detects corruption. Project metadata must be trusted.

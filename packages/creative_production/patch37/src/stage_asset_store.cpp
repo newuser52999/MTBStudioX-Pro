@@ -106,21 +106,47 @@ std::string stage_glb_hash(const StagedGlb& glb) {
  return hash;
 }
 
-StoreError store_stage_glb(const fs::path& root,const StagedGlb& glb,
- const studio::SharedAssetRegistry& registry,const std::string& stage_id,
- std::uint64_t id,sim::EngineId engine,sim::AssetCatalog& catalog) {
+namespace {
+StoreError approved_record(const studio::SharedAssetRegistry& registry,const std::string& stage_id,
+ std::uint64_t id,sim::EngineId engine,const sim::AssetCatalog& catalog,sim::AssetRecord& record) {
  const auto target_profile=profile(engine);
- if(!id||!target_profile||!valid_label(stage_id)||!glb.status||!glb.bytes) return StoreError::InvalidRecord;
+ if(!id||!target_profile||!valid_label(stage_id)) return StoreError::InvalidRecord;
  if(catalog.find(id)||catalog.find_by_name(engine,stage_id)) return StoreError::AlreadyExists;
  const auto* published=registry.find(stage_id);
  const auto relative=stage_glb_path(id);
  if(!published||published->kind!=studio::AssetKind::Stage||published->storage_uri!=relative||
-    !registry.assign({stage_id,studio::Studio::Game,*target_profile},published->estimated_memory_bytes)||
-    published->content_hash!=stage_glb_hash(glb)) return StoreError::NotApproved;
+    !registry.assign({stage_id,studio::Studio::Game,*target_profile},published->estimated_memory_bytes))
+  return StoreError::NotApproved;
  for(const auto& item:catalog.records())
   if(same_stage_path(item.relative_source,relative)) return StoreError::AlreadyExists;
- const sim::AssetRecord record{id,engine,sim::AssetKind::Stage,stage_id,relative,
-                               published->content_hash,sim::AssetState::Imported};
+ record={id,engine,sim::AssetKind::Stage,stage_id,relative,published->content_hash,sim::AssetState::Imported};
+ return StoreError::None;
+}
+}
+
+StoreError reattach_stage_glb(const fs::path& root,const studio::SharedAssetRegistry& registry,
+ const std::string& stage_id,std::uint64_t id,sim::EngineId engine,sim::AssetCatalog& catalog,
+ std::shared_ptr<mtb::memory::MtbUmaMemoryManager> manager,std::uint64_t max_output_bytes) {
+ sim::AssetRecord record;
+ const auto approval=approved_record(registry,stage_id,id,engine,catalog,record);
+ if(approval!=StoreError::None) return approval;
+ const auto file=reopen_stage_glb(root,record,std::move(manager),max_output_bytes);
+ if(!file.status) {
+  if(file.status.error==Error::SharedMemoryDenied) return StoreError::SharedMemoryDenied;
+  if(file.status.error==Error::MemoryBudgetExceeded) return StoreError::MemoryBudgetExceeded;
+  return StoreError::InvalidStoredAsset;
+ }
+ return catalog.add(record)?StoreError::None:StoreError::CatalogRejected;
+}
+
+StoreError store_stage_glb(const fs::path& root,const StagedGlb& glb,
+ const studio::SharedAssetRegistry& registry,const std::string& stage_id,
+ std::uint64_t id,sim::EngineId engine,sim::AssetCatalog& catalog) {
+ if(!glb.status||!glb.bytes) return StoreError::InvalidRecord;
+ sim::AssetRecord record;
+ const auto approval=approved_record(registry,stage_id,id,engine,catalog,record);
+ if(approval!=StoreError::None) return approval;
+ if(record.content_hash!=stage_glb_hash(glb)) return StoreError::NotApproved;
  const auto path=location(root,id,true);
  if(!path) return StoreError::InvalidRoot;
  std::error_code ec;
@@ -154,8 +180,10 @@ StagedGlb reopen_stage_glb(const fs::path& root,const sim::AssetRecord& record,
  if(!path||fs::symlink_status(*path,ec).type()!=fs::file_type::regular||ec)
   return {{Error::InvalidBundle,"stage asset missing or unsafe"},{}};
  const auto size=fs::file_size(*path,ec);
- if(ec||size<24U||size>128U*1024U*1024U||size>max_output_bytes)
-  return {{Error::MemoryBudgetExceeded,"invalid stage asset size or budget"},{}};
+ if(ec||size<24U||size>128U*1024U*1024U)
+  return {{Error::InvalidBundle,"invalid stage asset size"},{}};
+ if(size>max_output_bytes)
+  return {{Error::MemoryBudgetExceeded,"stage asset exceeds output budget"},{}};
  auto owner=detail::StageStorage<Bytes>::reserve(std::move(manager),"V9E-reopen",size);
  if(!owner) return {{Error::SharedMemoryDenied,"shared UMA reservation denied"},{}};
  auto& bytes=owner->data;

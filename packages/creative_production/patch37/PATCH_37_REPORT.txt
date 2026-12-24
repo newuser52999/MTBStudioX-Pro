@@ -97,12 +97,27 @@ differ. To keep the previous version, edit a copy of
 the recovered settings, choose fresh stage and asset IDs, rebuild, obtain
 approval for the new digest and save it separately.
 
-On ordinary save failure the wrapper removes its new catalog row and file.
-CleanupFailed requires checking the project directory. An abrupt process stop
-between the two file operations may leave an unreferenced asset. The V9 writer
-continues to own project backups and recovery. Avoid concurrent mutation of the
-project directory or session while saving. The POSIX no-overwrite path needs
-hard-link support on the target filesystem.
+Recovery after interruption
+
+Normal save remains create-only. On ordinary project save failure the wrapper
+restores the original catalog and removes its newly created file. CleanupFailed
+requires checking the project directory. The GLB and project are separate file
+commits. The host must own the project directory and session exclusively while
+saving or recovering. POSIX create-only saves need filesystem hard-link support.
+
+If the GLB reached disk before the process stopped, re-establish the approved
+registry entry and explicitly call resume_project_stage with the open session,
+stage and asset IDs, shared manager and byte limit. It checks the profile, path
+and digest before attaching the file. A rejected retry leaves the file intact.
+Use reattach_stage_glb only for catalog-level integration.
+
+To find a known revision after project damage, call recover_project_stage with
+the absolute primary path, a trusted prior AssetRecord, manager and byte limit.
+The V9 candidate list covers the primary, numbered backups and interrupted
+writes. Enabling include_autosave prioritises the autosave chain. The result
+identifies the actual source and holds a separate opened session. Inspect it
+before switching sessions. Recovery never overwrites the primary. A project
+backup cannot restore missing GLB bytes. Keep separate backups of Assets.
 
 Scope
 
