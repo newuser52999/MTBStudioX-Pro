@@ -269,7 +269,7 @@ public:
       unsigned code_point=0;
       if(!read_hex4(code_point))return false;
       if(code_point>=0xd800u&&code_point<=0xdbffu){
-       if(pos_+2>data_.size()||data_[pos_]!='\\\\'||data_[pos_+1]!='u')return false;
+       if(pos_+2>data_.size()||data_[pos_]!='\\'||data_[pos_+1]!='u')return false;
        pos_+=2;
        unsigned low_surrogate=0;
        if(!read_hex4(low_surrogate)||low_surrogate<0xdc00u||low_surrogate>0xdfffu)return false;
