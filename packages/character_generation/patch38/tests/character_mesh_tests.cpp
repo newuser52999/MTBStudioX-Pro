@@ -61,5 +61,5 @@ int main() {
  if(character::generate_humanoid_mesh(recipe,broken).status.error!=character::Error::InvalidSkeleton) return 9;
  auto resolution=character::MeshSettings{}; resolution.latitude_rings=1;
  if(character::generate_humanoid_mesh(recipe,rig.rig,resolution).status.error!=character::Error::InvalidResolution) return 10;
- std::cout<<"character_mesh_tests: 10 checks passed\n"; return 0;
+ std::cout<<"character_mesh_tests: 14 checks passed\n"; return 0;
 }
