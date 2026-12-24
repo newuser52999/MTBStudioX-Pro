@@ -508,12 +508,12 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
    app.capture(output,L"render.bmp");
    check_render_evidence(dir,online);
    app.render(test.factory.Get(),output/L"verified.png",test.coverage,L"Verified Coverage");
-   mtb::RgbaImage small{14,11,{}};
+   mtb::RgbaImage detailImage{14,11,{}};
    std::mt19937 rng(772);
-   for(unsigned i=0;i<14*11*4;++i)small.pixels.push_back(static_cast<std::uint8_t>(rng()));
-   const auto enlarged=mtb::ai::v2::resize_lab::tent_reference(small.pixels,14,11);
+   for(unsigned i=0;i<14*11*4;++i)detailImage.pixels.push_back(static_cast<std::uint8_t>(rng()));
+   const auto enlarged=mtb::ai::v2::resize_lab::tent_reference(detailImage.pixels,14,11);
    const auto file=output/L"detail.png";
-   require(mtb::save_png(test.factory.Get(),file.c_str(),small),"save enlargement source");
+   require(mtb::save_png(test.factory.Get(),file.c_str(),detailImage),"save enlargement source");
    app.file_command(105,file);
    app.render(test.factory.Get(),output/L"enlarged.png",{28,22,enlarged},L"Verified AlphaLinear");
   }else app.click(3105);
