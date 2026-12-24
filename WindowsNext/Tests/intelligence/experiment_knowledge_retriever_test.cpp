@@ -82,6 +82,22 @@ int main() {
     query.task_class.clear();
     if (!retrieve_experiment_knowledge(records, query).findings.empty()) return 7;
 
+    wchar_t temp_dir[MAX_PATH]{};
+    wchar_t temp_file[MAX_PATH]{};
+    if (GetTempPathW(MAX_PATH, temp_dir) == 0 ||
+        GetTempFileNameW(temp_dir, L"mtb", 0, temp_file) == 0) return 8;
+    DeleteFileW(temp_file);
+    AppendOnlyExperimentLedger writer(temp_file);
+    for (std::size_t i = 0; i + 1 < records.size(); ++i) {
+        if (!writer.append(records[i]).success) { DeleteFileW(temp_file); return 9; }
+    }
+    query.task_class = "pathfinding";
+    query.include_failed_lessons = true;
+    const auto from_disk = retrieve_experiment_knowledge_from_ledger(temp_file, query);
+    DeleteFileW(temp_file);
+    if (!from_disk.ledger_loaded || from_disk.ledger_error != ERROR_SUCCESS ||
+        from_disk.findings.size() != 4) return 10;
+
     std::cout << "Cross-studio experiment knowledge retrieval tests passed.\n";
     return 0;
 }

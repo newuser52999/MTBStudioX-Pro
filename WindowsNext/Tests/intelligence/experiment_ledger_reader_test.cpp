@@ -1,0 +1,110 @@
+#include "../../Source/Core/intelligence/experiment_ledger_reader.hpp"
+
+#if defined(_WIN32)
+#include <iostream>
+#include <string>
+#include <vector>
+
+using namespace mtb::ai::v2::learning;
+
+static ExperimentFinding sample(const std::string& id) {
+    ExperimentFinding f;
+    f.record_id = id;
+    f.experiment_id = "exp-" + id;
+    f.studio = Studio::Animation;
+    f.task_class = "character_motion";
+    f.algorithm_id = "motion_blend";
+    f.algorithm_version = "v3";
+    f.baseline_revision = "base";
+    f.candidate_revision = "candidate";
+    f.source_uri = "https://example.invalid/ref";
+    f.source_license_spdx = "MIT";
+    f.repository_commit = "deadbeef";
+    f.outcome = ExperimentOutcome::Passed;
+    f.tests_passed = 4;
+    f.benchmark_samples = 6;
+    f.baseline_median_ns = 100.0;
+    f.candidate_median_ns = 90.0;
+    f.correctness_parity_verified = true;
+    f.failure_reason = "escaped \"quote\" and newline\nretained";
+    return f;
+}
+
+static bool write_text(const std::wstring& path, const std::string& bytes) {
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr,
+        CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) return false;
+    DWORD written = 0;
+    const bool ok = WriteFile(file, bytes.data(), static_cast<DWORD>(bytes.size()),
+                              &written, nullptr) && written == bytes.size();
+    CloseHandle(file);
+    return ok;
+}
+
+int main() {
+    wchar_t temp_dir[MAX_PATH]{};
+    wchar_t temp_file[MAX_PATH]{};
+    if (GetTempPathW(MAX_PATH, temp_dir) == 0 ||
+        GetTempFileNameW(temp_dir, L"mtb", 0, temp_file) == 0) return 1;
+    DeleteFileW(temp_file);
+    const std::wstring path(temp_file);
+    AppendOnlyExperimentLedger writer(path);
+
+    const auto first = sample("record-1");
+    const auto second = sample("record-2");
+    if (!writer.append(first).success || !writer.append(second).success) {
+        DeleteFileW(temp_file); return 2;
+    }
+
+    ExperimentLedgerReader reader(path);
+    auto loaded = reader.load();
+    if (!loaded.success || loaded.records.size() != 2 ||
+        loaded.records[0].record_id != "record-1" ||
+        loaded.records[1].record_id != "record-2") {
+        DeleteFileW(temp_file); return 3;
+    }
+    if (loaded.records[0].failure_reason != first.failure_reason ||
+        loaded.records[0].studio != Studio::Animation ||
+        loaded.records[0].outcome != ExperimentOutcome::Passed) {
+        DeleteFileW(temp_file); return 4;
+    }
+
+    const std::string complete = serialize_finding_jsonl(first) + "\r\n";
+    if (!write_text(path, complete + "{\"partial\":")) {
+        DeleteFileW(temp_file); return 5;
+    }
+    loaded = reader.load();
+    if (!loaded.success || loaded.records.size() != 1 ||
+        loaded.ignored_incomplete_tail_bytes == 0) {
+        DeleteFileW(temp_file); return 6;
+    }
+
+    if (!write_text(path, complete + "{bad json}\r\n")) {
+        DeleteFileW(temp_file); return 7;
+    }
+    loaded = reader.load();
+    if (loaded.success || loaded.win32_error != ERROR_INVALID_DATA) {
+        DeleteFileW(temp_file); return 8;
+    }
+
+    if (!write_text(path, complete + complete)) {
+        DeleteFileW(temp_file); return 9;
+    }
+    loaded = reader.load();
+    if (loaded.success || loaded.win32_error != ERROR_DUP_NAME) {
+        DeleteFileW(temp_file); return 10;
+    }
+
+    ExperimentLedgerReader too_small(path, 8);
+    loaded = too_small.load();
+    if (loaded.success || loaded.win32_error != ERROR_FILE_TOO_LARGE) {
+        DeleteFileW(temp_file); return 11;
+    }
+
+    DeleteFileW(temp_file);
+    std::cout << "Experiment ledger restart reader tests passed.\n";
+    return 0;
+}
+#else
+int main() { return 0; }
+#endif
