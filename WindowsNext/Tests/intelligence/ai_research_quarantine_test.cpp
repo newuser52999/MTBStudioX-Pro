@@ -26,8 +26,12 @@ int main() {
     if (queue.verify_licence(item.id, VerificationAuthority::HumanReviewer,
         "MIT", "https://example.org/licence", std::string(64, 'a'))) return 3;
     if (!queue.mark_parsed(item.id)) return 4;
+    if (queue.verify_provenance(item.id, static_cast<VerificationAuthority>(255),
+        std::string(64, 'b'))) return 14;
     if (!queue.verify_provenance(item.id, VerificationAuthority::TrustedResolver,
         std::string(64, 'b'))) return 5;
+    if (queue.verify_licence(item.id, static_cast<VerificationAuthority>(255),
+        "MIT", "https://example.org/licence", std::string(64, 'c'))) return 15;
     if (!queue.verify_licence(item.id, VerificationAuthority::TrustedResolver,
         "MIT", "https://example.org/licence", std::string(64, 'c'))) return 6;
     if (queue.approve_for_knowledge(item.id, VerificationAuthority::TrustedResolver,

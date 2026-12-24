@@ -26,7 +26,7 @@ static int write_evidence(const fs::path& path) {
     auto item = research::to_quarantined_evidence(report.candidates.front(), "mesh:formula");
     research::ResearchQuarantine quarantine;
     if (!quarantine.capture(item).accepted || !quarantine.mark_parsed(item.id)) return 2;
-    if (research::promote_approved_research(*quarantine.find(item.id), store, path, 1).persisted)
+    if (research::promote_approved_research(quarantine, item.id, store, path, 1).persisted)
         return 3;
     using Authority = research::VerificationAuthority;
     if (!quarantine.verify_provenance(item.id, Authority::TrustedResolver, source.source_content_sha256) ||
@@ -34,7 +34,7 @@ static int write_evidence(const fs::path& path) {
             "https://example.org/licence", std::string(64,'b')) ||
         !quarantine.approve_for_knowledge(item.id, Authority::HumanReviewer, "Reviewed mesh paper."))
         return 4;
-    if (!research::promote_approved_research(*quarantine.find(item.id), store, path, 2).persisted)
+    if (!research::promote_approved_research(quarantine, item.id, store, path, 2).persisted)
         return 5;
 
     ai::creative::CreativeExperimentLedger ledger;

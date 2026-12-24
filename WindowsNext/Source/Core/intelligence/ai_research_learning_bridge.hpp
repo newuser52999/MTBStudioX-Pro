@@ -32,12 +32,20 @@ inline bool map_studio_scope(const std::string& scope, StudioDomain& out) {
 }
 
 inline PromotionResult promote_approved_research(
-    const ResearchEvidence& evidence,
+    const ResearchQuarantine& quarantine, const std::string& evidence_id,
     EnhancedEpisodicMemoryStore& store,
     const std::filesystem::path& durable_store_path,
     std::uint64_t tick) {
 
     PromotionResult result;
+    // Resolve the canonical reviewed item. A caller-owned copy can be edited
+    // after approval or constructed with a forged review state.
+    const auto* reviewed = quarantine.find(evidence_id);
+    if (!reviewed) {
+        result.reason = "Research ID is absent from quarantine.";
+        return result;
+    }
+    const auto& evidence = *reviewed;
     result.learning_record_id = "research:" + evidence.content_fingerprint;
 
     if (evidence.state != ReviewState::ReviewApproved ||

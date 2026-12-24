@@ -31,7 +31,7 @@ int main() {
     // A captured or merely parsed provider response must not enter durable learning.
     EnhancedEpisodicMemoryStore premature_store(32);
     const auto denied = promote_approved_research(
-        *quarantine.find(evidence.id), premature_store, "unused-premature.learn", 1);
+        quarantine, evidence.id, premature_store, "unused-premature.learn", 1);
     if (denied.persisted || denied.accepted_for_learning) return 2;
 
     if (!quarantine.verify_provenance(evidence.id,
@@ -54,8 +54,15 @@ int main() {
     std::filesystem::remove(backup, ignored);
 
     EnhancedEpisodicMemoryStore store(32);
+    if (promote_approved_research(quarantine, "absent", store, path, 40).persisted) return 15;
+    std::filesystem::create_directory(path);
+    const auto failed = promote_approved_research(quarantine, evidence.id, store, path, 41);
+    if (failed.persisted || failed.accepted_for_learning || store.size() != 0) return 16;
+    std::filesystem::remove(path, ignored);
+    auto edited_copy = quarantine.approved_for_studio("Game").front();
+    edited_copy.body = "Unreviewed replacement";
     const auto promoted = promote_approved_research(
-        *quarantine.find(evidence.id), store, path, 42);
+        quarantine, edited_copy.id, store, path, 42);
     if (!promoted.accepted_for_learning || !promoted.persisted) return 6;
 
     // Simulate process restart: destroy the first store and reload into a fresh instance.
@@ -73,7 +80,7 @@ int main() {
 
     // Re-promoting the same evidence is idempotent and leaves one durable record.
     const auto duplicate = promote_approved_research(
-        *quarantine.find(evidence.id), restarted_store, path, 42);
+        quarantine, evidence.id, restarted_store, path, 42);
     if (duplicate.accepted_for_learning || !duplicate.duplicate_or_unchanged ||
         !duplicate.persisted) return 14;
 

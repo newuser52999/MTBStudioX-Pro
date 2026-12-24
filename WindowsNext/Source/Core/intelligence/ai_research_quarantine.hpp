@@ -127,7 +127,7 @@ public:
     }
 
     bool mark_parsed(const std::string& id) {
-        auto* item = find(id);
+        auto* item = find_mutable(id);
         if (!item || item->state != ReviewState::Captured) return false;
         item->state = ReviewState::Parsed;
         return true;
@@ -135,9 +135,10 @@ public:
 
     bool verify_provenance(const std::string& id, VerificationAuthority authority,
                            const std::string& source_hash) {
-        auto* item = find(id);
+        auto* item = find_mutable(id);
         if (!item || item->state != ReviewState::Parsed ||
-            authority == VerificationAuthority::None ||
+            (authority != VerificationAuthority::TrustedResolver &&
+             authority != VerificationAuthority::HumanReviewer) ||
             !is_sha256(source_hash) || item->source_url.empty() || item->source_title.empty() ||
             item->retrieved_utc.empty() || source_hash.size() != 64)
             return false;
@@ -150,9 +151,10 @@ public:
     bool verify_licence(const std::string& id, VerificationAuthority authority,
                         const std::string& spdx, const std::string& evidence_url,
                         const std::string& evidence_hash) {
-        auto* item = find(id);
+        auto* item = find_mutable(id);
         if (!item || item->state != ReviewState::ProvenanceChecked ||
-            authority == VerificationAuthority::None || spdx.empty() ||
+            (authority != VerificationAuthority::TrustedResolver &&
+             authority != VerificationAuthority::HumanReviewer) || spdx.empty() ||
             evidence_url.empty() || !is_sha256(evidence_hash) ||
             spdx.size() > 128 || evidence_url.size() > kMaxFieldBytes)
             return false;
@@ -166,7 +168,7 @@ public:
 
     bool approve_for_knowledge(const std::string& id, VerificationAuthority authority,
                                const std::string& reviewer_notes) {
-        auto* item = find(id);
+        auto* item = find_mutable(id);
         if (!item || item->state != ReviewState::LicenceChecked ||
             authority != VerificationAuthority::HumanReviewer ||
             reviewer_notes.empty() || reviewer_notes.size() > kMaxFieldBytes)
@@ -177,7 +179,7 @@ public:
     }
 
     bool reject(const std::string& id, const std::string& reason) {
-        auto* item = find(id);
+        auto* item = find_mutable(id);
         if (!item || item->state == ReviewState::ReviewApproved ||
             item->state == ReviewState::Rejected || reason.empty() ||
             reason.size() > kMaxFieldBytes) return false;
@@ -190,10 +192,12 @@ public:
         for (const auto& item : records_) if (item.id == id) return &item;
         return nullptr;
     }
-    ResearchEvidence* find(const std::string& id) {
+private:
+    ResearchEvidence* find_mutable(const std::string& id) {
         for (auto& item : records_) if (item.id == id) return &item;
         return nullptr;
     }
+public:
     std::vector<ResearchEvidence> approved_for_studio(const std::string& studio) const {
         std::vector<ResearchEvidence> result;
         for (const auto& item : records_)
