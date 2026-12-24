@@ -3,6 +3,26 @@
 param([Parameter(Mandatory)][int]$ProcessId,[Parameter(Mandatory)][string]$Folder)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+# Flat WinForms buttons expose the default action via MSAA on older
+# Windows UI Automation providers, which do not offer InvokePattern.
+Add-Type -ReferencedAssemblies 'Accessibility' -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+using Accessibility;
+public static class InstalledCheckButton {
+    [DllImport("oleacc.dll")]
+    static extern int AccessibleObjectFromWindow(IntPtr hwnd, uint id, ref Guid iid,
+        [MarshalAs(UnmanagedType.Interface)] out IAccessible value);
+    public static void Click(int handle, string label) {
+        if(handle==0)throw new InvalidOperationException("No button handle");
+        var id = typeof(IAccessible).GUID;
+        IAccessible button;
+        Marshal.ThrowExceptionForHR(AccessibleObjectFromWindow(new IntPtr(handle),0xfffffffc,ref id,out button));
+        if(button.get_accName(0)!=label)throw new InvalidOperationException("Unexpected button");
+        button.accDoDefaultAction(0);
+    }
+}
+'@
 $proc = Get-Process -Id $ProcessId
 $root = [System.Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
 $gpu = Join-Path $Folder 'GPU-report.zip'
@@ -17,10 +37,15 @@ foreach ($label in 'Test audio','Retest audio') {
         if ($timer.Elapsed.TotalSeconds -gt 15) { throw "Missing button $label" }
     } until ($button -and $button.Current.IsEnabled)
     $before = if (Test-Path $report) { (Get-Item $report).LastWriteTimeUtc }
-    $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Write-Host "$label via $($button.Current.ClassName)"
+    if ($button.Current.ProcessId -ne $ProcessId) { throw 'Wrong window' }
+    [InstalledCheckButton]::Click($button.Current.NativeWindowHandle, $label)
     do {
         Start-Sleep -Milliseconds 500
         if ($proc.HasExited -or $timer.Elapsed.TotalSeconds -gt 200) { throw "$label did not finish" }
+        $errorCondition = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
+        $errors = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $errorCondition) | Where-Object { $_.Current.Name -like 'Audio check incomplete*' }
+        if ($errors) { throw ($errors | ForEach-Object { $_.Current.Name }) }
     } until ((Test-Path $report) -and (Get-Item $report).LastWriteTimeUtc -ne $before)
     $dest = "evidence/$label"
     Expand-Archive -LiteralPath $report -DestinationPath $dest
