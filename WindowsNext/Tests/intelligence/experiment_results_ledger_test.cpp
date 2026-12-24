@@ -91,6 +91,10 @@ int main() {
     std::locale::global(append_locale);
     if (!second_append.success) { DeleteFileW(temp_file); return 14; }
 
+    const auto duplicate = ledger.append(finding);
+    if (duplicate.success || duplicate.win32_error != ERROR_DUP_NAME) {
+        DeleteFileW(temp_file); return 25;
+    }
     invalid = finding;
     invalid.record_id = "invalid-studio";
     invalid.studio = static_cast<Studio>(255);
@@ -167,6 +171,45 @@ int main() {
         serialize_finding_jsonl(second) + "\r\n" +
         serialize_finding_jsonl(unicode) + "\r\n" + torn;
     if (persisted != expected) return 13;
+
+    // External JSONL writers may spell an identical ID using Unicode escapes.
+    std::string escaped = json;
+    const auto id_pos = escaped.find("record-001");
+    if (id_pos == std::string::npos) return 26;
+    escaped.replace(id_pos, 1, "\\u0072");
+    const std::vector<std::pair<std::string, DWORD>> histories = {
+        {escaped + "\n", ERROR_DUP_NAME},
+        {json + "\n" + escaped + "\n", ERROR_DUP_NAME},
+        {"{}\n", ERROR_INVALID_DATA},
+        {std::string(1024u * 1024u + 2u, ' ') + "\n", ERROR_INVALID_DATA}
+    };
+    for (std::size_t i = 0; i < histories.size(); ++i) {
+        const auto& history = histories[i].first;
+        HANDLE fixture = CreateFileW(temp_file, GENERIC_WRITE, 0,
+            nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (fixture == INVALID_HANDLE_VALUE) return 27;
+        DWORD count = 0;
+        const bool seeded = WriteFile(fixture, history.data(),
+            static_cast<DWORD>(history.size()), &count, nullptr) != FALSE;
+        CloseHandle(fixture);
+        if (!seeded || count != history.size()) { DeleteFileW(temp_file); return 28; }
+        const auto rejected = ledger.append(i == 0 ? finding : third);
+        if (rejected.success || rejected.win32_error != histories[i].second) {
+            DeleteFileW(temp_file); return 29;
+        }
+        fixture = CreateFileW(temp_file, GENERIC_READ, FILE_SHARE_READ,
+            nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (fixture == INVALID_HANDLE_VALUE) { DeleteFileW(temp_file); return 30; }
+        LARGE_INTEGER actual_size{};
+        std::string actual(history.size(), '\0');
+        const bool unchanged = GetFileSizeEx(fixture, &actual_size) &&
+            actual_size.QuadPart == static_cast<std::int64_t>(history.size()) &&
+            ReadFile(fixture, actual.data(), static_cast<DWORD>(actual.size()), &count, nullptr) &&
+            count == actual.size() && actual == history;
+        CloseHandle(fixture);
+        DeleteFileW(temp_file);
+        if (!unchanged) return 31;
+    }
 
     std::cout << "Experiment results ledger tests passed.\n";
     return 0;
