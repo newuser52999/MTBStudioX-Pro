@@ -14,7 +14,7 @@ int main() {
  auto a=make_entry("a","XPBD Solver","project constraints using compliance and timestep");
  auto exact=make_entry("b","xpbd solver","PROJECT constraints using compliance and timestep");
  auto near=make_entry("c","XPBD Solver","project constraints using compliance timestep iterations");
- auto d=find_duplicates({a,near},exact);
+ DedupLimits normal{};normal.near_duplicate_threshold=0.75;\n auto d=find_duplicates({a,near},exact,normal);
  if(!d.valid_input||d.matches.size()!=2||!d.matches[0].exact||d.matches[0].entry_id!="a") return 3;
  DedupLimits strict{};strict.near_duplicate_threshold=1.0;
  d=find_duplicates({a,near},exact,strict);
