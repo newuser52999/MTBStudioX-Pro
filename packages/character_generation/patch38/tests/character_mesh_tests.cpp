@@ -269,6 +269,13 @@ int main() {
  if(std::abs(world_pose[right_thumb_joint].rotation.w-1.0)<1.0e-6) return 58;
  if(std::abs(character::ik_length({1.0e200,1.0e200,0.0})-
     std::hypot(1.0e200,1.0e200))>1.0e185) return 76;
+ character::TwoBoneIkInput huge_pole{};
+ huge_pole.root={0.0,0.0,0.0}; huge_pole.target={1.0,1.0,1.0};
+ huge_pole.pole={1.7e308,1.7e308,1.7e308};
+ huge_pole.upper_length=1.0; huge_pole.lower_length=1.0;
+ character::TwoBoneIkSolution huge_pole_solution{};
+ if(!character::solve_two_bone_ik(huge_pole,huge_pole_solution)||
+    !character::finite_ik_vec3(huge_pole_solution.middle)) return 77;
  character::TwoBoneIkInput ik_input{};
  ik_input.root={0.0,0.0,0.0}; ik_input.target={1.0,1.0,0.0};
  ik_input.pole={0.0,0.0,2.0}; ik_input.upper_length=1.0; ik_input.lower_length=1.0;
@@ -332,5 +339,5 @@ int main() {
  if(!character::place_foot_on_terrain(flat_terrain,2.0,2.0,contact,surface)||
     std::abs(surface.position.y-2.1)>1.0e-9||
     std::abs(surface.normal.y-1.0)>1.0e-9) return 75;
- std::cout<<"character_mesh_tests: 76 checks passed\n"; return 0;
+ std::cout<<"character_mesh_tests: 77 checks passed\n"; return 0;
 }
