@@ -1,0 +1,22 @@
+MTBStudioX Pro   |   Build 171   |   Cinema playback check
+
+1. Extract the whole ZIP to a writable folder. Keep Assets next to Cinema.mtbx.
+2. Open the editor, then choose Open project and select Cinema/Cinema.mtbx.
+3. Select Movie Studio (Ctrl+7). Lower the volume on the default Windows
+   playback device. Press Stop to rewind, then Play.
+
+The nine-second film has three camera shots. Listen for a short cue at
+each cut. The close-up begins at 3 seconds. The next shot starts at 5
+seconds. The WAV is on the Audio track. Opening preview.mp4 by itself
+will play a silent film.
+
+If you hear nothing, check the playback status under the controls and
+the Windows volume mixer. Restart the editor after changing devices.
+If a cue seems late or early, note the output device and which cut it
+happened on. Bluetooth can add delay.
+
+This checks playback of the existing 1080p movie and its timeline audio.
+Use the separate PC setup launcher for fresh GPU rendering tests. The
+rendered movie was exported by the original Windows 171 Cinema test.
+The sound cue comes from WindowsNext/Tests/fixtures/timeline_sound.mp4.
+No plug-ins, accounts or network connection are required for playback.

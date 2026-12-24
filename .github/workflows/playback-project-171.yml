@@ -1,0 +1,84 @@
+name: Build 171 Movie Studio playback project
+on:
+  push:
+    branches: [codex/verify-171-extended]
+    paths:
+      - '.github/workflows/playback-project-171.yml'
+      - 'tools/PCChecks171/demo/**'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  playback:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: 13f1d1c3b4dfe06d72e3f5c8ea3dae3a9ec64478
+          path: original
+          persist-credentials: false
+      - name: Fetch the original Windows 171 project and installer
+        uses: actions/download-artifact@v6
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51611315082
+          artifact-ids: 17779770012,17778052920,17778591994
+          merge-multiple: true
+          path: dist
+      - name: Install build 171 and validate every file
+        shell: pwsh
+        run: |
+          $app = Join-Path $env:RUNNER_TEMP 'Installed editor'
+          $setup = (Resolve-Path 'dist/MTBStudioX-Pro-Editor-2026.12.24.171-x64-setup.exe').Path
+          if ((Get-FileHash $setup).Hash -ne '1f79e77c8bab44d9f140c45911b28ef9cbd6a856b8415f371095c512e3bb6914') { throw 'Wrong installer' }
+          $process = Start-Process $setup -ArgumentList '/CURRENTUSER','/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$app`"" -Wait -PassThru
+          if ($process.ExitCode) { throw 'Install failed' }
+          $manifest = @(Get-Content dist/installed-files.txt)
+          if ($manifest.Count -ne 26) { throw 'Wrong manifest' }
+          foreach ($row in $manifest) {
+            if ((Get-FileHash -LiteralPath (Join-Path $app ($row.Substring(66)))).Hash -ne $row.Substring(0,64)) { throw 'Installation hash mismatch' }
+          }
+          Expand-Archive -LiteralPath 'dist/MTBStudioX-Cinema-1080p.zip' -DestinationPath movie
+          "APP=$app" >> $env:GITHUB_ENV
+          New-Item -ItemType Directory play-evidence | Out-Null
+      - name: Compile the project loader against unmodified build 171 sources
+        shell: pwsh
+        run: |
+          cmake -S tools/PCChecks171/demo -B check -A x64 "-DBUILD171=$PWD/original"
+          if ($LASTEXITCODE) { throw 'Configuration failed' }
+          cmake --build check --config Release --parallel
+      - name: Save, relocate, reopen and check both cuts through the mixer and Media Foundation
+        shell: pwsh
+        run: |
+          python -B tools/PCChecks171/demo/prepare.py movie/Cinema original/WindowsNext/Tests/fixtures/timeline_sound.mp4 "$env:APP/media/ffmpeg.exe" check/Release/checkdemo.exe out/MTBStudioX-171-Cinema-Playback.zip | Tee-Object -FilePath play-evidence/checks.txt
+          if ($LASTEXITCODE) { throw 'Playback project validation failed' }
+      - name: Play the relocated project using the installed Movie Studio controls
+        shell: pwsh
+        run: |
+          $project = (Resolve-Path 'Playback test - Ünicode 旅/Cinema/Cinema.mtbx').Path
+          $hash = (Get-FileHash $project).Hash
+          powershell.exe -NoProfile -NonInteractive -File tools/PCChecks171/demo/play.ps1 -Editor "$env:APP/MTBStudioX Editor.exe" -Project "$project"
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash $project).Hash -ne $hash) { throw 'Desktop playback failed or modified the project' }
+      - name: Remove the editor and check the saved project is still present
+        if: always() && env.APP != ''
+        shell: pwsh
+        run: |
+          $uninstall = Start-Process "$env:APP/unins000.exe" -ArgumentList '/VERYSILENT','/NORESTART' -Wait -PassThru
+          if ($uninstall.ExitCode -or (Test-Path "$env:APP/MTBStudioX Editor.exe")) { throw 'Uninstall failed' }
+          if ((Test-Path out) -and !(Test-Path -LiteralPath 'Playback test - Ünicode 旅/Cinema/Cinema.mtbx')) { throw 'Missing saved project' }
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: desktop-playback-evidence
+          path: play-evidence
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v6
+        with:
+          name: MTBStudioX-171-Cinema-Playback
+          path: out/MTBStudioX-171-Cinema-Playback.zip
+          compression-level: 0
+          if-no-files-found: error
