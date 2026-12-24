@@ -273,6 +273,18 @@ int main() {
         promoted_benchmark.front().benchmark_evidence ==
           BenchmarkEvidenceKind::IndependentlyReproduced,
     "Higher benchmark evidence classification survives duplicate promotion");
+
+  AlgorithmLearningRecord device_variant = amd_measured;
+  device_variant.id = "lr:amd-gfx1100-measured";
+  device_variant.algorithm_id = "algo:amd-render";
+  device_variant.hardware_architecture = "gfx1100";
+  device_variant.hardware_driver_version = "32.0.21045.1000";
+  device_variant.hardware_runtime_version = "HIP-7";
+  device_variant.why_explanation = "Measured same algorithm on a different AMD GPU.";
+  check(hardware_store.record(device_variant),
+    "Store same algorithm benchmark separately for a different device architecture");
+  check(hardware_store.size() == 4,
+    "Hardware identity prevents cross-device benchmark deduplication");
   const auto evidence_file = dir / "benchmark-evidence.mtblearn";
   check(evidence_store.save_to_file(evidence_file),
     "Persist explicit benchmark evidence classification");
