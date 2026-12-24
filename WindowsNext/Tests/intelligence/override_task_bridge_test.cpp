@@ -53,6 +53,7 @@ int main() {
         "Finished task cannot be finished or resumed twice");
   check(!bridge.task_authorized(auth, 2000),
         "Finished task authorization is revoked immediately");
+  check(bridge.prune(2000) == 1, "Finished grant state can be reclaimed");
 
   const std::string one_shot =
       "mode=Selective\n"
@@ -70,6 +71,9 @@ int main() {
         "One-request grant can be consumed at issuance tick");
   check(!bridge.task_authorized(single_auth, 7001),
         "One-request task grant expires immediately after issuance tick");
+  check(bridge.finish_task(single.grant.grant_id) == SubmissionCode::Granted,
+        "One-request task can be closed after completion");
+  check(bridge.prune(7001) == 1, "Completed one-request grant state can be reclaimed");
 
   auto no_consent = bridge.submit(command, RequestSource::TextFile, 8000,
                                   no_network, AuthorizationContext{});
