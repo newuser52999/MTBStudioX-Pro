@@ -118,6 +118,9 @@ public:
   providers_.push_back(provider);
   return true;
  }
+ void unregister_provider(AiInferenceProvider* provider) {
+  providers_.erase(std::remove(providers_.begin(),providers_.end(),provider),providers_.end());
+ }
  void clear_providers(){providers_.clear();}
 
  ReasoningResult reason(const ReasoningQuery& query)const {

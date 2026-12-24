@@ -1,0 +1,362 @@
+#pragma once
+#include "../Core/hybrid_engine.hpp"
+#include "../Core/local_ai_startup.hpp"
+#include <chrono>
+#include <future>
+#include <stdexcept>
+#include <shellapi.h>
+
+namespace mtb::shell {
+
+class LocalAiPanel {
+ using Connection=ai::startup::Connection;
+ using Preferences=ai::startup::Preferences;
+ using StoreStatus=ai::startup::StoreStatus;
+ enum : int {
+  Server=3101, Model, Remember, Connect, Disconnect, Folder,
+  Status, Stores, Prompt, Ask, Answer, Sources, EnableProject
+ };
+ hybrid::HybridEngine& engine_;
+ HWND owner_=nullptr,window_=nullptr;
+ HFONT font_=nullptr;
+ std::filesystem::path directory_;
+ Preferences profile_;
+ std::shared_ptr<Connection> connection_;
+ std::future<std::shared_ptr<Connection>> opening_;
+ std::future<ai::AiTaskResponse> answering_;
+ std::wstring status_=L"Disconnected. Start a local server, then enter its address and model ID.";
+ std::wstring stores_;
+ bool initial_project_=true;
+ bool discard_reply_=false;
+ bool reply_failed_=false;
+ bool busy()const{return opening_.valid()||answering_.valid();}
+
+ static std::wstring wide(const std::string& text) {
+  if(text.empty())return {};
+  const auto n=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,text.data(),
+                                     static_cast<int>(text.size()),nullptr,0);
+  if(!n)return L"[Invalid UTF-8]";
+  std::wstring value(n,L'\0');
+  MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,text.data(),static_cast<int>(text.size()),value.data(),n);
+  return value;
+ }
+ std::string read(int id)const {
+  const auto field=GetDlgItem(window_,id);
+  std::wstring text(GetWindowTextLengthW(field)+1,L'\0');
+  const int size=GetWindowTextW(field,text.data(),static_cast<int>(text.size()));
+  const int n=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,text.data(),size,nullptr,0,nullptr,nullptr);
+  if(n<=0)return {};
+  std::string bytes(n,'\0');
+  WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,text.data(),size,bytes.data(),n,nullptr,nullptr);
+  return bytes;
+ }
+ void set(int id,const std::wstring& value)const {
+  if(window_)SetDlgItemTextW(window_,id,value.c_str());
+ }
+ void enable(int id,bool value)const {
+  if(window_)EnableWindow(GetDlgItem(window_,id),value);
+ }
+ bool local_project()const {
+  const auto& policy=engine_.project().ai();
+  return engine_.project().open()&&policy.enabled()&&policy.provider()==sim_make::AiProvider::Local;
+ }
+ void refresh() {
+  const bool connected=connection_!=nullptr;
+  const bool project_ok=local_project();
+  const auto label=opening_.valid()?L"Local AI  (connecting)":answering_.valid()?L"Local AI  (working)":
+      !connected?L"&Local AI":!project_ok?L"Local AI  (project off)":
+      connection_->provider.ready()&&!reply_failed_?L"&Local AI  (ready)":L"&Local AI  (offline)";
+  if(const auto menu=GetMenu(owner_)){
+   ModifyMenuW(menu,Menu,MF_BYCOMMAND|MF_STRING,Menu,label);
+   DrawMenuBar(owner_);
+  }
+  if(!window_)return;
+  for(int id:{Server,Model,Remember,Connect})enable(id,!busy());
+  enable(Disconnect,!busy()&&(connected||profile_.connect_on_start));
+  enable(Ask,!busy()&&connected&&project_ok);
+  enable(Prompt,!busy());
+  ShowWindow(GetDlgItem(window_,EnableProject),
+             connected&&!project_ok&&engine_.project().open()?SW_SHOWNA:SW_HIDE);
+  enable(EnableProject,!busy());
+  set(Connect,connected?L"Reconnect":L"Connect");
+  set(Ask,answering_.valid()?L"Working...":L"Ask");
+  set(Status,status_);
+  set(Stores,connected&&!project_ok?L"This project has local AI turned off. Enable it to send a question.":stores_);
+ }
+ static std::wstring describe(StoreStatus state,std::size_t count) {
+  switch(state){
+   case StoreStatus::Missing:return L"no file";
+   case StoreStatus::Invalid:return L"unreadable";
+   case StoreStatus::Recovered:return std::to_wstring(count)+L" (backup)";
+   default:return std::to_wstring(count);
+  }
+ }
+ void release_connection() {
+  if(!connection_)return;
+  auto& runtime=engine_.ai_runtime();
+  runtime.unregister_provider(&connection_->provider);
+  runtime.learning().attach(nullptr);
+  connection_.reset();
+ }
+ void start_connect() {
+  if(busy())return;
+  if(!SetTimer(owner_,Timer,100,nullptr))throw std::runtime_error("Local AI timer");
+  opening_=std::async(std::launch::async,[profile=profile_,path=directory_]{
+   auto next=std::make_shared<Connection>(profile);
+   next->open(path);
+   return next;
+  });
+  status_=L"Checking local models and loading saved evidence...";
+  stores_.clear();
+  set(Answer,L"");set(Sources,L"");
+  refresh();
+ }
+ void finish_connect() {
+  auto next=opening_.get();
+  release_connection();
+  auto& runtime=engine_.ai_runtime();
+  connection_=std::move(next);
+  reply_failed_=false;
+  runtime.learning()=connection_->learning;
+  runtime.register_provider(&connection_->provider);
+  if(initial_project_&&!engine_.project().ai().enabled())
+   engine_.project().configure_ai(sim_make::AiProvider::Local,true,false);
+  switch(connection_->status){
+   case ai::LocalModelProbeStatus::Ready:
+    status_=L"Ready  |  "+wide(connection_->preferences.model);break;
+   case ai::LocalModelProbeStatus::ModelUnavailable:
+    status_=L"Model ID not listed by this server. Check the ID and reconnect.";break;
+   case ai::LocalModelProbeStatus::InvalidResponse:
+    status_=L"Invalid model list. Check the server and reconnect.";break;
+   default:status_=L"Server unavailable. Start it and reconnect to use the model.";break;
+  }
+  stores_=L"References: "+describe(connection_->references,connection_->reference_count)+
+          L"     Learning records: "+describe(connection_->lessons,connection_->lesson_count);
+  if(!connection_->provider.ready())stores_+=L"     Offline guidance only";
+ }
+ void ask() {
+  if(busy()||!connection_||!local_project())return;
+  ai::AiTaskRequest request;
+  request.prompt=read(Prompt);
+  if(request.prompt.find_first_not_of(" \r\n\t")==std::string::npos||request.prompt.size()>16384){
+   set(Sources,L"Enter a question of up to 16,384 UTF-8 bytes.");return;
+  }
+  const auto domain=ai::studio_from_engine(engine_.project().setup().engine);
+  auto snapshot=engine_.ai_runtime();
+  if(!SetTimer(owner_,Timer,100,nullptr))throw std::runtime_error("Local AI timer");
+  discard_reply_=false;
+  answering_=std::async(std::launch::async,
+   [pinned=connection_,runtime=std::move(snapshot),question=std::move(request),domain]()mutable{
+    return pinned->answer(std::move(runtime),question,domain);
+   });
+  set(Answer,L"");set(Sources,L"Looking up local evidence and preparing the answer...");
+  refresh();
+ }
+ void finish_answer() {
+  const auto answer=answering_.get();
+  if(discard_reply_||!local_project())return;
+  if(connection_->provider.ready()){
+   reply_failed_=!answer.ok||answer.used_offline_fallback;
+   status_=reply_failed_?L"No model reply. Check the server or try again.":
+                         L"Ready  |  "+wide(connection_->preferences.model);
+  }
+  if(!answer.ok){
+   set(Sources,L"No model reply or matching offline guidance. Check the server and reconnect.");
+   if(!answer.warnings.empty())set(Answer,wide(answer.warnings.front()));
+   return;
+  }
+  std::wstring body;
+  for(wchar_t ch:wide(answer.text)){
+   if(ch==L'\n'&&(body.empty()||body.back()!=L'\r'))body+=L'\r';
+   body+=(ch==L'\0'?L'\ufffd':ch);
+  }
+  set(Answer,body);
+  std::wstring sources=answer.used_offline_fallback?L"Offline guidance  |  ":L"Model reply  |  ";
+  sources+=wide(answer.provenance);
+  for(const auto& id:answer.local_evidence_ids)sources+=L"  |  "+wide(id);
+  for(const auto& hit:answer.context_hits)sources+=L"  |  "+wide(hit.entry.id);
+  set(Sources,sources);
+ }
+ void command(int id) {
+  if(id==IDCANCEL){ShowWindow(window_,SW_HIDE);return;}
+  if(id==Folder){
+   std::error_code ec;
+   if(!directory_.empty())std::filesystem::create_directories(directory_,ec);
+   if(directory_.empty()||ec||reinterpret_cast<INT_PTR>(ShellExecuteW(window_,L"open",directory_.c_str(),
+        nullptr,nullptr,SW_SHOWNORMAL))<=32)set(Status,L"Could not open the local AI folder.");
+   return;
+  }
+  if(busy())return;
+  if(id==Remember){
+   const bool checked=IsDlgButtonChecked(window_,Remember)==BST_CHECKED;
+   if(checked&&(profile_.endpoint!=read(Server)||profile_.model!=read(Model)||!connection_)){
+    set(Status,L"Press Connect to save the startup settings.");return;
+   }
+   auto updated=profile_;
+   updated.connect_on_start=checked;
+   if(!profile_.valid()&&!checked){refresh();return;}
+   if(ai::startup::save_profile(directory_,updated)){
+    profile_=std::move(updated);
+    refresh();
+   }else{
+    CheckDlgButton(window_,Remember,profile_.connect_on_start?BST_CHECKED:BST_UNCHECKED);
+    set(Status,L"Could not save the startup preference.");
+   }
+  }else if(id==Connect){
+   Preferences value;
+   value.model=read(Model);
+   value.endpoint=read(Server);
+   value.connect_on_start=IsDlgButtonChecked(window_,Remember)==BST_CHECKED;
+   if(!value.valid()){
+    set(Status,L"Use a loopback HTTP address with a port and a model ID. Omit /v1.");return;
+   }
+   if(!ai::startup::save_profile(directory_,value)){
+    set(Status,L"Could not save connection settings. Check the local AI folder.");return;
+   }
+   profile_=std::move(value);
+   start_connect();
+  }else if(id==Disconnect){
+   auto disabled=profile_;
+   disabled.connect_on_start=false;
+   const bool saved=ai::startup::save_profile(directory_,disabled);
+   release_connection();
+   clear_conversation();
+   if(saved)profile_=disabled;
+   CheckDlgButton(window_,Remember,profile_.connect_on_start?BST_CHECKED:BST_UNCHECKED);
+   status_=saved?L"Disconnected. Automatic connection is off.":
+      L"Disconnected for this session. Could not update the startup preference.";
+   stores_.clear();refresh();
+  }else if(id==EnableProject&&connection_){
+   if(!engine_.project().configure_ai(sim_make::AiProvider::Local,true,false))
+    status_=L"The project did not allow local AI.";
+   refresh();
+  }else if(id==Ask||id==IDOK)ask();
+ }
+ void build() {
+  font_=CreateFontW(-17,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
+                    OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
+  const auto control=[&](LPCWSTR type,LPCWSTR text,int id,DWORD style,int x,int y,int w,int h){
+   const auto child=CreateWindowExW(lstrcmpW(type,L"EDIT")==0?WS_EX_CLIENTEDGE:0,type,text,
+    WS_CHILD|WS_VISIBLE|style,x,y,w,h,window_,reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),
+    GetModuleHandleW(nullptr),nullptr);
+   if(!child)throw std::runtime_error("Local AI control");
+   SendMessageW(child,WM_SETFONT,reinterpret_cast<WPARAM>(font_?font_:GetStockObject(DEFAULT_GUI_FONT)),TRUE);
+   return child;
+  };
+  constexpr DWORD edit=WS_TABSTOP|ES_AUTOHSCROLL;
+  constexpr DWORD multi=WS_TABSTOP|ES_MULTILINE|WS_VSCROLL|ES_AUTOVSCROLL;
+  constexpr DWORD button=WS_TABSTOP|BS_PUSHBUTTON;
+  control(L"STATIC",L"Local server  (OpenAI-compatible)",0,0,18,14,370,24);
+  control(L"STATIC",L"Model ID",0,0,396,14,286,24);
+  const auto server=control(L"EDIT",wide(profile_.endpoint).c_str(),Server,edit,18,40,364,30);
+  const auto model=control(L"EDIT",wide(profile_.model).c_str(),Model,edit,396,40,286,30);
+  SendMessageW(server,EM_SETLIMITTEXT,128,0);
+  SendMessageW(model,EM_SETLIMITTEXT,256,0);
+  control(L"BUTTON",L"Connect on startup",Remember,WS_TABSTOP|BS_AUTOCHECKBOX,18,82,204,32);
+  CheckDlgButton(window_,Remember,profile_.connect_on_start?BST_CHECKED:BST_UNCHECKED);
+  control(L"BUTTON",L"Connect",Connect,button,230,82,122,32);
+  control(L"BUTTON",L"Disconnect",Disconnect,button,362,82,132,32);
+  control(L"BUTTON",L"Open AI folder",Folder,button,504,82,178,32);
+  control(L"STATIC",L"",Status,SS_NOPREFIX|SS_ENDELLIPSIS,18,130,664,25);
+  control(L"STATIC",L"",Stores,SS_NOPREFIX,18,158,664,42);
+  control(L"STATIC",L"Question",0,0,18,205,150,24);
+  control(L"BUTTON",L"Enable local AI for project",EnableProject,button,416,192,266,32);
+  const auto prompt=control(L"EDIT",L"",Prompt,multi|ES_WANTRETURN,18,234,664,76);
+  SendMessageW(prompt,EM_SETLIMITTEXT,16384,0);
+  control(L"BUTTON",L"Ask",Ask,button,544,320,138,34);
+  control(L"STATIC",L"Answer",0,0,18,331,150,24);
+  control(L"EDIT",L"",Answer,multi|ES_READONLY,18,362,664,172);
+  control(L"STATIC",L"Sources",0,0,18,548,150,24);
+  control(L"EDIT",L"",Sources,multi|ES_READONLY,18,574,664,62);
+  refresh();
+ }
+ static LRESULT CALLBACK procedure(HWND w,UINT msg,WPARAM a,LPARAM b) {
+  auto self=reinterpret_cast<LocalAiPanel*>(GetWindowLongPtrW(w,GWLP_USERDATA));
+  if(msg==WM_NCCREATE){
+   self=static_cast<LocalAiPanel*>(reinterpret_cast<CREATESTRUCTW*>(b)->lpCreateParams);
+   SetWindowLongPtrW(w,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(self));
+   self->window_=w;
+  }
+  if(self)try{
+   if(msg==WM_CREATE){self->build();return 0;}
+   if(msg==WM_COMMAND&&HIWORD(a)==BN_CLICKED){self->command(LOWORD(a));return 0;}
+   if(msg==WM_CLOSE){ShowWindow(w,SW_HIDE);return 0;}
+   if(msg==WM_NCDESTROY){
+    self->window_=nullptr;
+    if(self->font_)DeleteObject(self->font_);
+    self->font_=nullptr;
+   }
+  }catch(...){
+   if(msg==WM_CREATE)return -1;
+   SetDlgItemTextW(w,Status,L"Local AI operation failed. Please reconnect.");
+   return 0;
+  }
+  return DefWindowProcW(w,msg,a,b);
+ }
+public:
+ static constexpr UINT Menu=250,Timer=51;
+ explicit LocalAiPanel(hybrid::HybridEngine& engine):engine_(engine){}
+ void initialize(HWND owner,const std::filesystem::path& settings) {
+  owner_=owner;
+  const auto menu=CreateMenu();
+  if(!menu)return;
+  if(!AppendMenuW(menu,MF_STRING,Menu,L"&Local AI")||!SetMenu(owner_,menu)){
+   DestroyMenu(menu);return;
+  }
+  if(!settings.empty())directory_=settings.parent_path()/L"AI";
+  if(ai::startup::read_profile(directory_,profile_)==ai::startup::ProfileStatus::Invalid){
+   status_=L"Invalid or unavailable local settings. Automatic connection is off.";
+  }else if(profile_.connect_on_start)start_connect();
+ }
+ void show() {
+  if(!window_){
+   WNDCLASSW wc{};
+   wc.hInstance=GetModuleHandleW(nullptr);
+   wc.lpfnWndProc=procedure;
+   wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);
+   wc.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_BTNFACE+1);
+   wc.lpszClassName=L"MTBLocalAI";
+   if(!RegisterClassW(&wc)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)return;
+   constexpr DWORD style=WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX;
+   RECT r{0,0,700,654};
+   AdjustWindowRect(&r,style,FALSE);
+   if(!CreateWindowW(wc.lpszClassName,L"MTBStudioX Pro - Local AI",style,
+     CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,owner_,nullptr,wc.hInstance,this))return;
+  }
+  ShowWindow(window_,SW_RESTORE);
+  SetForegroundWindow(window_);
+  SetFocus(GetDlgItem(window_,connection_?Prompt:Model));
+ }
+ bool translate(MSG& message)const {
+  return window_&&IsWindowVisible(window_)&&(window_==message.hwnd||IsChild(window_,message.hwnd))&&
+         IsDialogMessageW(window_,&message);
+ }
+ void poll() {
+  using namespace std::chrono_literals;
+  try{
+   if(opening_.valid()&&opening_.wait_for(0ms)==std::future_status::ready)finish_connect();
+   else if(answering_.valid()&&answering_.wait_for(0ms)==std::future_status::ready)finish_answer();
+   else if(busy())return;
+  }catch(...){
+   status_=L"Local AI operation failed. Please reconnect.";
+   set(Sources,L"");
+  }
+  if(!busy())KillTimer(owner_,Timer);
+  refresh();
+ }
+ void clear_conversation() {
+  discard_reply_=true;
+  set(Prompt,L"");set(Answer,L"");set(Sources,L"");
+ }
+ void project_changed() {
+  initial_project_=false;
+  clear_conversation();
+  refresh();
+ }
+ void shutdown() {
+  KillTimer(owner_,Timer);
+  release_connection();
+ }
+};
+
+} // namespace mtb::shell
