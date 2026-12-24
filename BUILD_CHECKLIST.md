@@ -572,6 +572,48 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
   syntax check; layout check 180 controls, 0 problems.
   - [ ] Hardware: in Survival Horror, walk and turn with the Xbox d-pad in tank
     and modern controls; hold Start and confirm the level restarts only once.
+    Tank diagonals (Claude, 2026-12-24): in classic tank controls, W+D or a
+    d-pad diagonal walked at 71 % speed and turned at 71 % rate, because both
+    axes went through one round dead zone and were scaled to the unit circle.
+    `Source/Core/survival_controls.hpp` now gives tank mode a dead zone per
+    axis (throttle and steering on their own, rescaled from the zone's edge,
+    over-range clamped); modern controls keep the round zone. A little
+    sideways drift while walking forward no longer steers. New
+    `Tests/survival_tank_axes_test.cpp` (CMake foreach list and smoke list):
+    full speed and turn on diagonals, per-axis zone and rescale, one second
+    of W+D is a half turn on a 3.5/pi circle, modern diagonal unchanged, and
+    20,000 random readings (steering only from x, speed only from y). Fails
+    on the old header (check 3).
+    - Tests run on Linux: the new test, `survival_controls` and every other
+      test that includes the survival, `play_input_map` or `stage_play`
+      headers (Windows-only `hybrid_project_session_test` aside) with g++
+      C++17 `-fsanitize=address,undefined -UNDEBUG`; C++20 `-Wpedantic
+      -Wconversion -Werror` syntax check; Linux CMake Release build and CTest
+      of the new target; `check_test_registration.py` clean (272 files, 179
+      smoke targets).
+    - Windows PC: in tank controls hold W+D (and the d-pad diagonal); the
+      character should walk at full speed while turning at full rate.
+    Stick dead zone (Claude, 2026-12-24, next run): `play_input::survival`
+    zeroed each stick axis under 0.2 on its own before `ControlPolicy`, so
+    in modern controls pushing nearly straight up could not lean left or
+    right (a cross-shaped dead zone) and a small diagonal push did nothing.
+    `Source/Core/play_input_map.hpp` now judges the stick as one round zone
+    (0.2); once off centre, an axis whose key is up takes the stick value as
+    it is (`ControlPolicy` shapes it per style), and a held key gives way
+    only to a clear push on its own axis. Drift inside the circle still
+    leaves the keys alone; the d-pad still wins. New
+    `Tests/survival_stick_radial_test.cpp` (CMake foreach list and smoke
+    list): lean and small diagonal reach the game, drift is centred, keys
+    against the stick, bad and over-range axes, disconnected pad, and the
+    test level in modern controls moving sideways from the lean. Fails on
+    the old header (check 1).
+    - Tests run on Linux: the new test, `play_input_map` and
+      `survival_tank_axes` with g++ C++17 `-fsanitize=address,undefined
+      -UNDEBUG`; the new test with C++20 `-Wall -Wextra -Werror`
+      (`-Wno-misleading-indentation` for the existing one-line stage headers).
+    - Windows PC: in modern controls push the stick nearly straight up and
+      lean it slightly; the character should drift that way, not snap to
+      straight ahead. A resting stick should not creep.
   Character builder wardrobe (fd68d60, after 7cf3c28), load pass by Claude:
   `Source/Core/character_model.hpp` now saves measures with all 17 digits and
   restores the caller's stream precision (before, reopening rounded e.g. a
@@ -2428,6 +2470,30 @@ full suite still need verification after GitHub Actions billing is restored.
     with g++ C++17 `-fsanitize=address,undefined -UNDEBUG`; C++20
     `-Wpedantic -Werror` syntax check; `check_test_registration.py` clean
     (270 files, 177 smoke targets).
+  - Windows PC: nothing to see by hand (BasicPhysics never refuses); Windows
+    CI runs the new test.
+
+### Platformer checkpoint respawn: a half-refused respawn moved the body (Claude, 2026-12-24)
+- [x] `StageCheckpointSystem::respawn` sets the position, then the speed.
+  When the provider took the position and refused the speed, it returned
+  false with the body already at the checkpoint, still moving, and the health
+  not reset (the same half-applied pattern fixed in fighting physics). It now
+  reads the body first (refusing, with no change, if it cannot), and puts the
+  old position back when the speed is refused. On false, body and health are
+  as before the call.
+  - Files: `Source/Core/stage_checkpoint.hpp`.
+  - New `Tests/stage_checkpoint_rollback_test.cpp` (CMake foreach list and
+    windows-smoke list): no active checkpoint, refused speed, refused
+    position, refused read, unknown character, removed active checkpoint,
+    then 3,000 random deaths, moves and respawns with a tenth of changes
+    refused: every success lands still and healed at the active checkpoint,
+    every refusal leaves body and health unchanged. Fails on the old header
+    (checks 9 and 31).
+  - Tests run on Linux: the new test and `stage_checkpoint`, `stage_play`,
+    `stage_play_recovery`, `stage_play_respawn` and `stage_character_health`
+    with g++ C++17 `-fsanitize=address,undefined -UNDEBUG`; C++20
+    `-Wpedantic -Werror` syntax check; `check_test_registration.py` clean
+    (274 files, 181 smoke targets).
   - Windows PC: nothing to see by hand (BasicPhysics never refuses); Windows
     CI runs the new test.
 
