@@ -140,14 +140,14 @@ public:
         : repository_id_(std::move(repository_id)) {}
     const std::vector<CreativeKnowledgeRecord>& records() const noexcept { return records_; }
 
+    // Experiment IDs are immutable audit identities. Re-importing an ID is
+    // rejected rather than overwriting its original outcome, evidence or lesson.
+    // A revised experiment must receive a new ID and retain its predecessor link
+    // in the host-provided evidence/lesson metadata.
     bool upsert(const CreativeKnowledgeRecord& record) {
         if (!bounded(repository_id_, 256) || !valid(record)) return false;
-        for (auto& old : records_) {
-            if (old.experiment_id == record.experiment_id) {
-                old = record;
-                return true;
-            }
-        }
+        for (const auto& existing : records_)
+            if (existing.experiment_id == record.experiment_id) return false;
         if (records_.size() >= kMaxRecords) return false;
         records_.push_back(record);
         return true;
