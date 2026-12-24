@@ -1,0 +1,121 @@
+#include "mtbx/production/stage_glb.hpp"
+#include "integrations/GeometryProviderRegistry/glb.hpp"
+#include <bit>
+#include <charconv>
+#include <cmath>
+#include <limits>
+#include <string_view>
+
+namespace mtbx::production {
+namespace {
+using Bytes=std::vector<unsigned char>;
+static_assert(sizeof(float)==4 && std::numeric_limits<float>::is_iec559);
+constexpr auto largest=static_cast<double>(std::numeric_limits<float>::max());
+constexpr auto smallest=static_cast<double>(std::numeric_limits<float>::min());
+bool in_range(double v) noexcept { return std::abs(v)<=largest; }
+bool renderable(const StageBundle& b) noexcept {
+ const auto& vertices=b.terrain_mesh.vertices;
+ const auto width=b.terrain.samples_x;
+ for(std::size_t i=0;i<vertices.size();++i) {
+  const auto& v=vertices[i];
+  const auto& p=v.position;
+  if(!in_range(p.x)||!in_range(p.y)||!in_range(p.z)||v.normal.y<smallest) return false;
+  // Check the projected triangle area after conversion. Subnormal spacing
+  // can be flushed to zero on a GPU even when CPU coordinates are distinct.
+  if(i>=width&&i%width!=0U) {
+   const double dx=static_cast<double>(static_cast<float>(p.x))-
+                   static_cast<float>(vertices[i-1U].position.x);
+   const double dz=static_cast<double>(static_cast<float>(p.z))-
+                   static_cast<float>(vertices[i-width].position.z);
+   if(dx<smallest||dz<smallest||dx*dz<smallest||dx*dz>largest) return false;
+  }
+ }
+ return true;
+}
+
+// Use the same locale-independent writer to measure and emit metadata.
+// The measurement pass makes no heap-sized copy of the placement list.
+struct Json {
+ Bytes* out{};
+ std::size_t count{};
+ bool valid{true};
+ void text(std::string_view part) {
+  if(out) out->insert(out->end(),part.begin(),part.end());
+  count+=part.size();
+ }
+ template<class T> void number(T value) {
+  char data[64];
+  const auto result=std::to_chars(data,data+sizeof(data),value);
+  if(result.ec!=std::errc{}) { valid=false; return; }
+  text({data,static_cast<std::size_t>(result.ptr-data)});
+ }
+ void xyz(const procgen::Vec3& v) {
+  text("["); number(static_cast<float>(v.x)); text(",");
+  number(static_cast<float>(v.y)); text(","); number(static_cast<float>(v.z)); text("]");
+ }
+};
+void metadata(Json& j,const StageBundle& stage) {
+ const auto& m=stage.terrain_mesh;
+ const auto n=m.vertices.size(),k=m.indices.size();
+ j.text(R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0,"extras":{"mtbxPlacements":[)");
+ bool first=true;
+ for(const auto& p:stage.placements) {
+  if(!first) j.text(",");
+  first=false;
+  // Decimal strings keep 64-bit identifiers exact for JavaScript readers.
+  j.text(R"({"id":")"); j.number(p.stable_id);
+  j.text(R"(","position":)"); j.xyz(p.position); j.text("}");
+ }
+ j.text(R"(]}}],"meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3}]}],)");
+ j.text(R"("buffers":[{"byteLength":)"); j.number(n*32U+k*4U);
+ j.text(R"(}],"bufferViews":[{"buffer":0,"byteStride":32,"target":34962,"byteLength":)"); j.number(n*32U);
+ j.text(R"(},{"buffer":0,"target":34963,"byteOffset":)"); j.number(n*32U);
+ j.text(R"(,"byteLength":)"); j.number(k*4U);
+ j.text(R"(}],"accessors":[{"bufferView":0,"componentType":5126,"type":"VEC3","count":)"); j.number(n);
+ j.text(R"(,"min":)"); j.xyz(m.bounds.minimum);
+ j.text(R"(,"max":)"); j.xyz(m.bounds.maximum);
+ j.text(R"(},{"bufferView":0,"byteOffset":12,"componentType":5126,"type":"VEC3","count":)"); j.number(n);
+ j.text(R"(},{"bufferView":0,"byteOffset":24,"componentType":5126,"type":"VEC2","count":)"); j.number(n);
+ j.text(R"(},{"bufferView":1,"componentType":5125,"type":"SCALAR","count":)"); j.number(k);
+ j.text("}]}");
+ while(j.count%4U) j.text(" ");
+}
+void word(Bytes& bytes,std::uint32_t value) {
+ for(unsigned shift=0;shift<32;shift+=8) bytes.push_back(static_cast<unsigned char>(value>>shift));
+}
+}
+
+StagedGlb stage_terrain_glb(const StageBundle& b,
+ std::shared_ptr<mtb::memory::MtbUmaMemoryManager> manager,std::uint64_t max_output_bytes) {
+ if(!validate_stage_bundle(b)||!renderable(b))
+  return {{Error::InvalidBundle,"stage cannot be represented as a float terrain mesh"},{}};
+ const auto& m=b.terrain_mesh;
+ Json size;
+ metadata(size,b);
+ // Counts are bounded by validate_stage_bundle before any size arithmetic.
+ const auto binary=m.vertices.size()*32U+m.indices.size()*4U;
+ const auto total=28U+size.count+binary;
+ if(!size.valid||total>128U*1024U*1024U||total>max_output_bytes)
+  return {{Error::MemoryBudgetExceeded,"GLB exceeds output budget"},{}};
+ auto owner=detail::StageStorage<Bytes>::reserve(std::move(manager),"V9E-GLB",total);
+ if(!owner) return {{Error::SharedMemoryDenied,"shared UMA reservation denied"},{}};
+ auto& bytes=owner->data;
+ bytes.reserve(total);
+ if(bytes.capacity()>total)
+  return {{Error::MemoryBudgetExceeded,"GLB capacity exceeds reservation"},{}};
+ word(bytes,0x46546c67U); word(bytes,2U); word(bytes,static_cast<std::uint32_t>(total));
+ word(bytes,static_cast<std::uint32_t>(size.count)); word(bytes,0x4e4f534aU);
+ Json json{&bytes};
+ metadata(json,b);
+ if(!json.valid||json.count!=size.count) return {{Error::InvalidBundle,"GLB metadata mismatch"},{}};
+ word(bytes,static_cast<std::uint32_t>(binary)); word(bytes,0x004e4942U);
+ for(const auto& v:m.vertices) {
+  for(double value:{v.position.x,v.position.y,v.position.z,v.normal.x,v.normal.y,v.normal.z,v.u,v.v})
+   word(bytes,std::bit_cast<std::uint32_t>(static_cast<float>(value)));
+ }
+ for(auto i:m.indices) word(bytes,i);
+ if(bytes.size()!=total||!mtb::geometry::glb_container_valid(bytes))
+  return {{Error::InvalidBundle,"GLB container validation failed"},{}};
+ return {{},std::shared_ptr<const Bytes>(owner,&bytes)};
+}
+} // namespace mtbx::production
