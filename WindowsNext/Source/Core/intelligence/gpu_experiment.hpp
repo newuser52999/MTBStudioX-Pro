@@ -163,7 +163,7 @@ struct LiveWindow {
 };
 struct Study {
     VertexTrial vertices;
-    bool software=false,device_lost=false;
+    bool software=false,device_lost=false,memory_deferred=false;
     std::string adapter,identity,diagnostic;
     Trial area,direct,tiled,half,quad;
     std::array<Race,4> races{};
@@ -172,6 +172,17 @@ struct Study {
     Timing timing;
     Method enlargement=Method::Original;
     std::shared_ptr<const GpuFilters> filters;
+    bool admit_uma(const UmaMemory& memory,bool active){
+        if(device_lost||memory_deferred)return false;
+        if(active&&memory.can_resume())return true;
+        device_lost=!active;
+        memory_deferred=active;
+        filters.reset();
+        diagnostic+=device_lost?"Adapter unavailable. ":
+            memory.valid()?"Radeon 890M GPU study deferred for memory headroom. ":
+                           "Radeon 890M GPU study deferred without memory telemetry. ";
+        return false;
+    }
 };
 // The entire boundary between model proposals and shader compilation.
 // A model can propose a predefined layout. It cannot specify HLSL or flags.

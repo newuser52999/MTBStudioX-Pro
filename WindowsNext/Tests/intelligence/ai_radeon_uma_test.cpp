@@ -122,18 +122,49 @@ static void restart(){
         else tight.usage=tight.budget-(512+64)*mib;
         UmaGuard guard;
         guard.restore({1000,2},1008,now);
-        auto near=[&]{return tight;};
-        CHECK(guard.tick(now,near)&&!guard.conserving());
+        auto read_tight=[&]{return tight;};
+        CHECK(guard.tick(now,read_tight)&&!guard.conserving());
         if(host)--tight.available;
         else ++tight.usage;
-        CHECK(guard.tick(now+seconds(1),near)&&guard.conserving());
+        CHECK(guard.tick(now+seconds(1),read_tight)&&guard.conserving());
         for(int i=2;i<=5;++i)CHECK(guard.tick(now+seconds(i),read));
         CHECK(!guard.conserving());
-        CHECK(guard.tick(now+seconds(61),near)&&!guard.conserving()&&!guard.failures());
+        CHECK(guard.tick(now+seconds(61),read_tight)&&!guard.conserving()&&!guard.failures());
         guard.restore({1000,5},1000,now);
         CHECK(!guard.conserving()&&!guard.failures());
     }
     std::cout<<"PASS restart preserves remaining cooldown, reserve boundaries, expiry and recovery\n";
+}
+
+static void study_recovery(){
+    UmaStudyRecovery retry;
+    const auto start=UmaGuard::Clock::time_point{};
+    UmaMemory value{32768*mib,2560*mib,8192*mib,(8192-640)*mib};
+    unsigned reads=0;
+    auto poll=[&](int ms){return retry.ready(start+milliseconds(ms),[&]{++reads;return value;});};
+    CHECK(!poll(0)&&!reads);
+    retry.arm(start);
+    for(int i=0;i<4000;++i)CHECK(!poll(i));
+    CHECK(reads==3);
+    --value.available;
+    CHECK(!poll(4000));
+    ++value.available;
+    CHECK(!poll(5000)&&!poll(6000)&&!poll(7000));
+    ++value.usage;
+    CHECK(!poll(8000));
+    --value.usage;
+    CHECK(!poll(9000)&&!poll(10000)&&!poll(11000));
+    // A pause, e.g. minimization, breaks consecutive evidence.
+    CHECK(!poll(16000)&&!poll(17000)&&!poll(18000));
+    CHECK(poll(19000)&&!retry.waiting()&&reads==15);
+    CHECK(!poll(20000)&&reads==15);
+    retry.arm(start+seconds(20));
+    CHECK(!poll(21000));
+    value={};
+    CHECK(!poll(22000));
+    retry.cancel();
+    CHECK(!poll(23000)&&reads==17);
+    std::cout<<"PASS deferred study recovery checks RAM and DXGI, skips gaps, cancels and fires once\n";
 }
 
 static void comparisons(){
@@ -161,6 +192,6 @@ static void comparisons(){
     std::cout<<"PASS 1000 allocation-free decisions, discard interrupted observations and resume cleanly\n";
 }
 int main(){
-    try{adapters();admission();pressure();restart();comparisons();}
+    try{adapters();admission();pressure();restart();study_recovery();comparisons();}
     catch(const std::exception& ex){std::cerr<<ex.what()<<'\n';return 1;}
 }

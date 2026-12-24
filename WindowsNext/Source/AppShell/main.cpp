@@ -1271,6 +1271,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   local_ai.observe_gpu_job(result->filters,result->shader,result->shape,result->elapsed_ms);
  if(result&&!discard_resize&&preferences.monitoring)record_resize(result->image.width,result->image.height,result->actual,result->elapsed_ms,result->ok);
  std::wstring report=discard_resize?L"Processing result discarded.":L"Resize failed.";
+ if(!discard_resize&&result&&!result->ok&&result->incident.transient())
+  report=L"GPU resize failed. Free memory or choose a smaller output.";
  if(!discard_resize&&result&&result->ok){
  report=result->filtered ?
   (resized_image.width>imported_image.width ? L"CPU resize completed. Verified AlphaLinear." : L"CPU resize completed. Verified Coverage.") :
@@ -1452,6 +1454,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   const auto filters=preferences.compute==mtb::settings::Compute::GPU||preferences.compute==mtb::settings::Compute::Automatic?
      local_ai.gpu_filters():nullptr;
   if(filters)filters->update_memory(dx12);
+  else local_ai.resume_gpu_study(start,[]{return mtb::read_uma_memory(dx12);});
   mtb::gpu_lab::Incident incident;
   const double animation_delta=(std::min)(250.0,std::chrono::duration<double,std::milli>(start-character_tick).count());character_tick=start;
   if(character_mode&&fighting_preview_active&&!preview_characters.empty()){

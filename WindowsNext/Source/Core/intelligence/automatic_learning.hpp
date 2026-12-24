@@ -213,7 +213,7 @@ struct Result {
     gpu::Study shader;
     std::string gpu_message;
     gpu::Health before,after;
-    bool checked_gpu=false;
+    bool checked_gpu=false,retry_when_ready=false;
     std::string health_message;
     bool checked_render=false;
     upscale::RenderPlan plan;
@@ -490,7 +490,7 @@ struct Request {
     gpu::Evaluate evaluate_gpu;
     gpu::Incident gpu_event;
     std::optional<gpu::LiveWindow> live;
-    bool explicit_retest=false;
+    bool explicit_retest=false,memory_retry=false;
     gpu::Method slowdown=gpu::Method::Original;
     std::string device;
     std::vector<Failure> events;
@@ -665,6 +665,22 @@ inline void study_gpu(const fs::path& dir,LocalLlmProvider& provider,const Input
         if(event&&!work.gpu_event)batch.push_back(gpu_failure(event));
         result.health_message=health.status();
         result.gpu_message+="\r\n"+health.status();
+        return;
+    }
+    if(study.memory_deferred){
+        // Never count a partial benchmark as a successful retest. Keep any
+        // hard failure already observed before the memory check interrupted it.
+        study.filters.reset();
+        if(study.identity==expected&&result.checked_gpu){
+            for(auto* trial:{&study.area,&study.direct,&study.tiled,&study.half,&study.quad})
+                if(!trial->passed&&trial->fault!=gpu::Fault::None)
+                    health.observe({trial->fault,trial->method,proposal.width(),work.device});
+            result.retry_when_ready=!work.memory_retry&&!work.explicit_retest&&!health.paused();
+        }
+        result.health_message=health.status();
+        result.gpu_message+=result.retry_when_ready?
+            "Will retry once after four healthy memory samples.":"Free memory and select Retest.";
+        if(!result.health_message.empty())result.gpu_message+="\r\n"+result.health_message;
         return;
     }
     if(study.identity==expected&&result.checked_gpu){

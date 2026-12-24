@@ -48,6 +48,7 @@ private:
  ai::v2::gpu::Evaluate evaluator_;
  std::string gpu_device_;
  ai::v2::gpu::LatencyWatch latency_;
+ ai::v2::gpu::UmaStudyRecovery recovery_;
  bool live_observed_=false;
  std::shared_ptr<const GpuFilters> gpu_filters_;
  std::wstring gpu_status_,preview_metrics_;
@@ -249,6 +250,7 @@ private:
   if(!connection_->provider.ready())stores_+=L"     Offline guidance only";
  }
  void stop_study() {
+  recovery_.cancel();
   latency_.reset_series();
   preview_metrics_.clear();
   if(cancel_study_)cancel_study_->store(true);
@@ -275,6 +277,7 @@ private:
   // The untitled project uses the account's explicit Web sources choice.
   policy.configure(sim_make::AiProvider::Local,true,pending_.options.online);
   if(pending_.benchmark){
+   recovery_.cancel();
    if(pending_.slowdown==ai::v2::gpu::Method::Original){
     plan_={};gpu_filters_.reset();gpu_status_.clear();
    }
@@ -319,13 +322,16 @@ private:
     const auto& study=result.shader;
     latency_.reset_series();
     gpu_filters_=study.filters;
+    if(result.retry_when_ready)recovery_.arm(std::chrono::steady_clock::now());
     gpu_status_=gpu_filters_?L"Active   ":!options_.apply?L"Study only   ":L"Inactive   ";
-    if(result.checked_gpu&&!result.after.paused()&&(study.area.passed||study.direct.passed||study.tiled.passed||study.half.passed||study.quad.passed))health_unsaved_=false;
+    if(!study.memory_deferred&&result.checked_gpu&&!result.after.paused()&&(study.area.passed||study.direct.passed||study.tiled.passed||study.half.passed||study.quad.passed))health_unsaved_=false;
     if(study.adapter.empty())gpu_status_=!result.health_message.empty()?wide(result.health_message):
       health_unsaved_?L"Could not save GPU failure. Retest required.":L"DX12 unavailable. See Results.";
     else{
-     if(study.area.passed)gpu_status_+=L"AreaCS   ";
-     if(study.enlargement!=ai::v2::gpu::Method::Original)
+     if(study.memory_deferred)gpu_status_=result.retry_when_ready?
+       L"Waiting for free memory   |   ":L"Memory check deferred. Retest required.   |   ";
+     else if(study.area.passed)gpu_status_+=L"AreaCS   ";
+     if(!study.memory_deferred&&study.enlargement!=ai::v2::gpu::Method::Original)
       gpu_status_+=wide(ai::v2::gpu::name(study.enlargement))+L"   ";
      gpu_status_+=wide(study.adapter);
      if(!result.health_message.empty())gpu_status_=L"Restricted   |   "+wide(result.health_message);
@@ -756,6 +762,17 @@ public:
    if(evaluator_)schedule_study();
   }
  }
+ template<class Read>
+ void resume_gpu_study(std::chrono::steady_clock::time_point now,Read read)noexcept{
+  if(!recovery_.waiting()||busy()||!pending_.empty())return;
+  try{
+   if(!connection_||!connection_->provider.ready()||!gpu_enabled_||!studying_allowed()||
+      !evaluator_||health_unsaved_){recovery_.cancel();return;}
+   if(!recovery_.ready(now,read))return;
+   pending_.benchmark=pending_.memory_retry=true;
+   launch_study();
+  }catch(...){recovery_.cancel();}
+ }
  std::shared_ptr<const GpuFilters> gpu_filters()const{
   return gpu_enabled_&&connection_&&studying_allowed()&&options_.apply?gpu_filters_:nullptr;
  }
@@ -797,6 +814,7 @@ public:
    latency_.reset_series();
    pending_.slowdown=ai::v2::gpu::Method::Original;
    if(!event.transient()){
+    recovery_.cancel();
     // Drop the capability even if the model is busy or persistence fails.
     gpu_filters_.reset();
     health_unsaved_=true;

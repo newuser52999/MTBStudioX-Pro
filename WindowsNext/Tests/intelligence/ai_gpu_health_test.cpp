@@ -143,7 +143,7 @@ int main(){
     work.gpu_event=failed;
     unsigned calls=0,blocked=0;
     unsigned pressure=0;
-    bool bad=false,competing=false;
+    bool bad=false,competing=false,defer=false;
     work.evaluate_gpu=[&](gpu::Proposal proposal,const auto&){
         ++calls;
         blocked=proposal.blocked;
@@ -152,6 +152,16 @@ int main(){
         gpu::Study s;
         s.identity=work.device+" / tile "+std::to_string(proposal.width())+"x8";
         s.adapter="fixture";
+        if(defer){
+            if(bad)s.area={Method::Area,0,0,0,0,false,{},"mismatch",Fault::Mismatch};
+            s.admit_uma({},true);
+        }
+        if(!defer&&!(blocked&gpu::bit(Method::Area))){
+            s.area.method=Method::Area;
+            s.area.passed=true;
+            s.area.channels=50;
+            s.area.panels=12;
+        }
         for(auto m:{Method::Quad,Method::Tiled}){
             if(blocked&gpu::bit(m))continue;
             auto& trial=m==Method::Quad?s.quad:s.tiled;
@@ -176,8 +186,32 @@ int main(){
           fault.outcome==ai::v2::LearningOutcome::Failed&&
           fault.benchmark_evidence==ai::v2::BenchmarkEvidenceKind::NotRecorded);
     work.gpu_event={};
+    const gpu::UmaMemory ready{32768*gpu::mib,2560*gpu::mib,8192*gpu::mib,7552*gpu::mib};
+    gpu::Study lost,low;
+    CHECK(!lost.admit_uma(ready,false)&&lost.device_lost&&!lost.memory_deferred);
+    CHECK(low.admit_uma(ready,true));
+    auto tight=ready;
+    ++tight.usage;
+    CHECK(!low.admit_uma(tight,true)&&low.memory_deferred&&!low.device_lost);
+    CHECK(!low.admit_uma(ready,true));
+    defer=true;
+    const auto saved=state();
+    const auto waiting=run();
+    CHECK(waiting.snapshot&&waiting.retry_when_ready&&!waiting.shader.filters&&state().same(saved));
+    CHECK(waiting.gpu_message.find("four healthy memory samples")!=std::string::npos);
+    work.memory_retry=true;
+    auto retried=run();
+    CHECK(retried.snapshot&&!retried.retry_when_ready&&state().same(saved));
+    work.memory_retry=false;
+    work.explicit_retest=true;
+    auto manual=run();
+    CHECK(manual.snapshot&&!manual.retry_when_ready&&state().same(saved));
+    bad=true;
+    CHECK(run().snapshot&&state().mask==(saved.mask|gpu::bit(Method::Area)));
+    bad=defer=work.explicit_retest=false;
+    std::cout<<"PASS paused study preserves hard failures and cannot grant an automatic retest\n";
     work.repeat=true; // automatic resize failure is not an operator retest
-    CHECK(run().snapshot&&blocked==gpu::bit(Method::Quad));
+    CHECK(run().snapshot&&blocked==(gpu::bit(Method::Quad)|gpu::bit(Method::Area)));
     work.explicit_retest=true;
     bad=true;
     CHECK(run().snapshot&&blocked==0&&(state().mask&gpu::bit(Method::Quad)));

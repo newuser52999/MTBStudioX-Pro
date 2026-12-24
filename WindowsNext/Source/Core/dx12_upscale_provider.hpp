@@ -22,21 +22,26 @@ inline bool execute_dx12_provider(
  const auto* candidate=filters&&selection.device==settings::Compute::GPU?filters->verified(d,{w,h,dw,dh}):nullptr;
  const auto proposed=candidate?filters->select(d,{w,h,dw,dh}):gpu_lab::Method::Original;
  auto report=[&](gpu_lab::Fault fault){
-  if(incident&&filters)*incident={d.active()?fault:gpu_lab::Fault::DeviceLost,
+  if(!incident)return;
+  if(filters)*incident={d.active()?fault:gpu_lab::Fault::DeviceLost,
       proposed,filters->tile_width(),filters->identity()};
+  else if(fault==gpu_lab::Fault::Budget||fault==gpu_lab::Fault::Allocation)
+   *incident={fault,proposed,0,GpuFilters::describe(d).identity};
  };
  if(filters&&selection.device==settings::Compute::GPU&&!d.active())report(gpu_lab::Fault::DeviceLost);
  ResizeAdapter gpu=[&](const auto& input,unsigned a,unsigned b,unsigned c,unsigned e,auto& output){
   DXGI_QUERY_VIDEO_MEMORY_INFO info{};
-  if(filters&&filters->radeon()){
+  // A deferred study has no filters. Protect the original shader as well.
+  const bool unified=filters?filters->radeon():is_radeon_890m(d);
+  if(unified){
    // UMA staging, readback and the destination vector use system memory.
    // Recheck after releasing a completed working set. This guard applies
    // even to a shape for which the original shader is still selected.
    const auto bytes=gpu_lab::uma_resize_bytes(a,b,c,e);
    const auto fits=[&]{return bytes&&read_uma_memory(d).permits(bytes,image_bytes(c,e));};
    if(!fits()){
-    filters->release_idle();
-    if(!fits()){report(gpu_lab::Fault::Budget);return false;}
+    if(filters)filters->release_idle();
+    if(!filters||!fits()){report(gpu_lab::Fault::Budget);return false;}
    }
   }else if(d.memory(DXGI_MEMORY_SEGMENT_GROUP_LOCAL,info)){
    auto free=info.Budget>info.CurrentUsage?info.Budget-info.CurrentUsage:0;
@@ -56,11 +61,14 @@ inline bool execute_dx12_provider(
     return true;
    }
    report(stage==gpu_lab::Fault::None?gpu_lab::Fault::Dispatch:stage);
-   if(!d.active())return false;
+   if(!d.active()||(unified&&stage==gpu_lab::Fault::Allocation))return false;
    // Automatic should preserve the alpha-aware result when possible.
    if(allow_cpu_fallback)return false;
   }
-  return execute_dx12_resize(d,p,input,a,b,c,e,output);
+  gpu_lab::Fault stage=gpu_lab::Fault::None;
+  const bool ok=execute_dx12_resize(d,p,input,a,b,c,e,output,nullptr,&stage);
+  if(!ok&&(!d.active()||(!candidate&&stage==gpu_lab::Fault::Allocation)))report(stage);
+  return ok;
  };
  const auto dispatch=[&]{
   if(!execute(selection,gpu,{},src,w,h,dw,dh,dst))return false;

@@ -148,9 +148,12 @@ public:
   auto filters=std::shared_ptr<GpuFilters>(new GpuFilters);
   filters->owner_=d.device();
   filters->radeon_=is_radeon_890m(d);
+  // Admission for optional studies is stricter than for a user resize.
+  // Recheck at phase boundaries outside all measured intervals.
   if(filters->radeon_){
    filters->guard_.restore(proposal.pressure,PressureHistory::utc(),UmaGuard::Clock::now());
    filters->update_memory(d);
+   if(!result.admit_uma(filters->last_memory(),d.active()))return result;
    result.diagnostic+=filters->conserving()?"Radeon 890M UMA conserving memory. ":"Radeon 890M UMA adaptive mode. ";
   }
   filters->identity_=identity;
@@ -186,6 +189,7 @@ public:
   test(Method::Quad,"quadCS",filters->quad_,result.quad);
   if(cancelled||!d.active()){result.device_lost=!d.active();return result;}
 
+  if(filters->radeon_&&!result.admit_uma(read_uma_memory(d),d.active()))return result;
   // Each candidate has passed independent small reference images. Compare
   // those candidates again on representative workloads against CPU pixels.
   auto compete=[&](Race& race,Shape shape,std::array<Trial*,3> candidates){
@@ -241,6 +245,7 @@ public:
    filters->halve_[i]=result.races[2+i].winner;
   }
   result.enlargement=filters->enlarge_[0];
+  if(filters->radeon_&&!result.admit_uma(read_uma_memory(d),d.active()))return result;
   if(!proposal.skip_reuse&&!filters->conserving()){
    for(unsigned i=0;i<result.races.size();++i){
     const auto& race=result.races[i];

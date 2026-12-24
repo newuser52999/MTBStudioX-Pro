@@ -80,6 +80,34 @@ struct PressureHistory {
     }
 };
 
+// Recheck a deferred study without running another model call every time
+// the editor draws. A minimized or busy editor may miss several samples.
+class UmaStudyRecovery {
+    using Clock=std::chrono::steady_clock;
+    Clock::time_point next_{};
+    unsigned good_=0;
+    bool waiting_=false;
+public:
+    void arm(Clock::time_point now){
+        waiting_=true;
+        next_=now+std::chrono::seconds(1);
+        good_=0;
+    }
+    void cancel(){waiting_=false;}
+    bool waiting()const{return waiting_;}
+    template<class Read>
+    bool ready(Clock::time_point now,Read read){
+        using namespace std::chrono;
+        if(!waiting_||now<next_)return false;
+        if(now>=next_+seconds(1))good_=0;
+        next_=now+seconds(1);
+        if(!read().can_resume()){good_=0;return false;}
+        if(++good_<4)return false;
+        cancel();
+        return true;
+    }
+};
+
 class UmaGuard {
 public:
     using Clock=std::chrono::steady_clock;
