@@ -2,6 +2,9 @@
 #ifdef MTB_STAGE_PROJECT_ROUNDTRIP
 #include "mtbx/production/stage_project.hpp"
 #endif
+#include <array>
+#include <barrier>
+#include <thread>
 #include <chrono>
 #include <fstream>
 #include <iostream>
@@ -70,6 +73,33 @@ int main() {
   if(save()!=StoreError::InvalidRoot||!fs::is_empty(outside)) return 10;
   fs::remove(root/"Assets");
  } else std::cout<<"Directory symlink fixture unavailable\n";
+ // Independent callers targeting one new file may not overwrite the winner.
+ const auto race=tmp/"race";
+ fs::create_directory(race);
+ std::array<sim::AssetCatalog,8> catalogs{};
+ std::array<StoreError,8> outcomes{};
+ std::barrier start(8);
+ {
+  std::array<std::jthread,8> writers;
+  for(std::size_t i=0;i<writers.size();++i) {
+   writers[i]=std::jthread([&,i]{
+    start.arrive_and_wait();
+    outcomes[i]=store_stage_glb(race,glb,registry,settings.stage_id,7U,engine,catalogs[i]);
+   });
+  }
+ }
+ unsigned winners=0;
+ for(std::size_t i=0;i<outcomes.size();++i) {
+  if(outcomes[i]==StoreError::None) {
+   ++winners;
+   if(!catalogs[i].find(7U)) return 33;
+   const auto recovered=reopen_stage_glb(race,*catalogs[i].find(7U),pool,limit);
+   if(!recovered.status||*recovered.bytes!=*glb.bytes) return 34;
+  } else if(!catalogs[i].records().empty()) return 35;
+ }
+ if(winners!=1U) return 36;
+ for(const auto& entry:fs::directory_iterator((race/relative).parent_path()))
+  if(entry.path().filename()!=fs::path(relative).filename()) return 37;
  fs::create_directories((root/relative).parent_path());
  { std::ofstream sentinel(root/relative); sentinel<<"keep"; }
  if(save()!=StoreError::AlreadyExists||fs::file_size(root/relative)!=4U||catalog.find(7U)) return 11;
@@ -122,6 +152,13 @@ int main() {
  if(pool->telemetry().total_allocated_bytes!=charged) return 20;
  if(reopen_stage_glb(root,record,pool,glb.bytes->size()-1U).status.error!=Error::MemoryBudgetExceeded) return 21;
  if(reopen_stage_glb(root,record,{},limit).status.error!=Error::SharedMemoryDenied) return 22;
+ mtb::memory::UmaManagerConfig constrained{};
+ constrained.platform.os_reserved_floor_bytes=constrained.platform.physical_ram_bytes-
+                                              (charged+glb.bytes->size()-1U);
+ if(!pool->update_platform_snapshot(constrained.platform)) return 38;
+ if(reopen_stage_glb(root,record,pool,limit).status.error!=Error::SharedMemoryDenied||
+    pool->telemetry().total_allocated_bytes!=charged) return 39;
+ if(!pool->update_platform_snapshot(mtb::memory::UmaPlatformSnapshot{})) return 40;
  auto bad=record;
  bad.relative_source="../stage_7.glb";
  if(reopen_stage_glb(root,bad,pool,limit).status) return 23;

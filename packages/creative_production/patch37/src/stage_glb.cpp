@@ -14,6 +14,12 @@ constexpr auto largest=static_cast<double>(std::numeric_limits<float>::max());
 constexpr auto smallest=static_cast<double>(std::numeric_limits<float>::min());
 bool in_range(double v) noexcept { return std::abs(v)<=largest; }
 bool renderable(const StageBundle& b) noexcept {
+ // Placement surface agreement is tolerant in double precision. Check
+ // the actual metadata values separately before any narrowing conversion.
+ for(const auto& placement:b.placements) {
+  const auto& v=placement.position;
+  if(!in_range(v.x)||!in_range(v.y)||!in_range(v.z)) return false;
+ }
  const auto& vertices=b.terrain_mesh.vertices;
  const auto width=b.terrain.samples_x;
  for(std::size_t i=0;i<vertices.size();++i) {
@@ -28,6 +34,17 @@ bool renderable(const StageBundle& b) noexcept {
    const double dz=static_cast<double>(static_cast<float>(p.z))-
                    static_cast<float>(vertices[i-width].position.z);
    if(dx<smallest||dz<smallest||dx*dz<smallest||dx*dz>largest) return false;
+   // All four corners have passed the range test in row-major order.
+   // Evaluate differences in double after rounding endpoints to float.
+   const auto y=[&](std::size_t k)->double {
+    return static_cast<float>(vertices[k].position.y);
+   };
+   const auto a=y(i-width-1U),left=y(i-1U),above=y(i-width),d=y(i);
+   const auto edge_ok=[](double dy,double span) {
+    return in_range(dy)&&in_range(dy*span);
+   };
+   if(!in_range(left-above)||!edge_ok(a-left,dx)||!edge_ok(above-d,dx)||
+      !edge_ok(a-above,dz)||!edge_ok(left-d,dz)) return false;
   }
  }
  return true;

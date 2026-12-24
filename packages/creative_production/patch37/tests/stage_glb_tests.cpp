@@ -2,6 +2,7 @@
 #include "integrations/GeometryProviderRegistry/glb.hpp"
 #include <bit>
 #include <fstream>
+#include <cmath>
 #include <iostream>
 #include <limits>
 #include <locale>
@@ -66,6 +67,33 @@ int main(int argc,char** argv) {
  s.terrain.size_x=s.scatter.max_x=1e-60;
  const auto collapsed=prepare_stage(s);
  if(!collapsed.status||stage_terrain_glb(collapsed.bundle,pool,limit).status.error!=Error::InvalidBundle) return 13;
+ // A one-ULP edit remains within the double surface tolerance, but
+ // the placement itself lies just beyond the binary32 input range.
+ s.terrain.size_x=s.scatter.max_x=100.0;
+ s.terrain.base_height=std::numeric_limits<float>::max();
+ auto limit_case=prepare_stage(s);
+ if(!limit_case.status||limit_case.bundle.placements.empty()) return 20;
+ auto& pos_y=limit_case.bundle.placements.front().position.y;
+ pos_y=std::nextafter(pos_y,std::numeric_limits<double>::infinity());
+ if(!validate_stage_bundle(limit_case.bundle)||
+    stage_terrain_glb(limit_case.bundle,pool,limit).status.error!=Error::InvalidBundle) return 21;
+ // Float coordinates can each be normal yet the projected area can vanish.
+ s.terrain.base_height=0.0;
+ s.terrain.size_x=s.scatter.max_x=1e-22;
+ s.terrain.size_z=s.scatter.max_z=1e-22;
+ auto tiny=prepare_stage(s);
+ if(!tiny.status||stage_terrain_glb(tiny.bundle,pool,limit).status.error!=Error::InvalidBundle) return 22;
+ // A huge pair of finite heights can overflow a renderer's edge subtraction.
+ s.terrain.size_x=s.scatter.max_x=100.0;
+ s.terrain.size_z=s.scatter.max_z=100.0;
+ s.scatter.requested_count=0;
+ auto edge=prepare_stage(s);
+ if(!edge.status) return 23;
+ auto& b=edge.bundle;
+ const double top=std::numeric_limits<float>::max();
+ b.terrain_mesh.bounds.maximum.y=b.terrain.heights[0]=b.terrain_mesh.vertices[0].position.y=top;
+ b.terrain_mesh.bounds.minimum.y=b.terrain.heights[1]=b.terrain_mesh.vertices[1].position.y=-top;
+ if(!validate_stage_bundle(b)||stage_terrain_glb(b,pool,limit).status.error!=Error::InvalidBundle) return 24;
  if(pool->telemetry().cpu_allocated_bytes!=charge+total) return 14;
  if(argc==2) {
   std::ofstream output(argv[1],std::ios::binary);
