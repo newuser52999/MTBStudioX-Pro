@@ -24,7 +24,6 @@ struct Terrain {
  std::vector<double> heights;
  std::vector<Vec3> normals;
 };
-
 struct MeshVertex { Vec3 position{}; Vec3 normal{}; double u{0.0}; double v{0.0}; };
 struct Bounds { Vec3 minimum{}; Vec3 maximum{}; };
 struct TerrainMesh { std::vector<MeshVertex> vertices; std::vector<std::uint32_t> indices; Bounds bounds{}; };
@@ -51,9 +50,7 @@ struct CharacterRecipe {
  double arm_length{0.62};
  double leg_length{0.92};
 };
-struct CharacterRig {
- std::vector<Joint> joints;
-};
+struct CharacterRig { std::vector<Joint> joints; };
 struct ScatterSettings {
  std::uint32_t requested_count{100};
  double min_x{0.0};
@@ -64,15 +61,6 @@ struct ScatterSettings {
  std::uint64_t seed{1};
 };
 struct Placement { Vec3 position{}; std::uint64_t stable_id{0}; };
-enum class Error : std::uint8_t {
- None, InvalidDimensions, ResourceLimit, InvalidNumber, InvalidOctaves,
- InvalidPersistence, InvalidCharacter, InvalidScatterBounds, InvalidSpacing
-};
-struct Status {
- Error error{Error::None};
- std::string detail;
- [[nodiscard]] explicit operator bool() const noexcept { return error==Error::None; }
-};
 struct TerrainResult { Status status{}; Terrain terrain{}; };
 struct CharacterResult { Status status{}; CharacterRig rig{}; };
 struct ScatterResult { Status status{}; std::vector<Placement> placements; };
