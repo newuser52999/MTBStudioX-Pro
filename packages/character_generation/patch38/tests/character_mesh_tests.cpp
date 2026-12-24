@@ -1,4 +1,5 @@
 #include "mtbx/character/character_mesh.hpp"
+#include "mtbx/character/hand_pose.hpp"
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -164,5 +165,28 @@ int main() {
   }
   if(std::abs(sum-1.0)>1.0e-8) return 23;
  }
- std::cout<<"character_mesh_tests: 35 checks passed\n"; return 0;
+ const auto neutral=character::make_hand_pose(character::HandPosePreset::Neutral);
+ const auto relaxed=character::make_hand_pose(character::HandPosePreset::Relaxed);
+ const auto fist=character::make_hand_pose(character::HandPosePreset::Fist);
+ const auto grip=character::make_hand_pose(character::HandPosePreset::Grip);
+ const auto point=character::make_hand_pose(character::HandPosePreset::Point);
+ const auto pinch=character::make_hand_pose(character::HandPosePreset::Pinch);
+ if(!character::valid_hand_pose(neutral)||!character::valid_hand_pose(relaxed)||
+    !character::valid_hand_pose(fist)||!character::valid_hand_pose(grip)||
+    !character::valid_hand_pose(point)||!character::valid_hand_pose(pinch)) return 36;
+ const auto finger_index=static_cast<std::size_t>(character::Finger::Index);
+ if(point.fingers[finger_index].flexion_degrees[0]!=0.0||
+    fist.fingers[finger_index].flexion_degrees[1]<=relaxed.fingers[finger_index].flexion_degrees[1]||
+    pinch.thumb_opposition_degrees<=grip.thumb_opposition_degrees) return 37;
+ character::HandPose blended{};
+ if(!character::blend_hand_pose(neutral,fist,0.5,blended)||
+    std::abs(blended.fingers[finger_index].flexion_degrees[1]-
+     fist.fingers[finger_index].flexion_degrees[1]*0.5)>1.0e-9) return 38;
+ if(character::blend_hand_pose(neutral,fist,1.5,blended)) return 39;
+ auto invalid_pose=grip;
+ invalid_pose.fingers[finger_index].flexion_degrees[0]=std::numeric_limits<double>::quiet_NaN();
+ if(character::valid_hand_pose(invalid_pose)) return 40;
+ invalid_pose=grip; invalid_pose.wrist_pitch_degrees=91.0;
+ if(character::valid_hand_pose(invalid_pose)) return 41;
+ std::cout<<"character_mesh_tests: 41 checks passed\n"; return 0;
 }
