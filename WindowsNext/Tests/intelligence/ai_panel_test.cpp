@@ -100,6 +100,16 @@ static void exercise(const fs::path& dir,const ai::startup::Preferences& cfg,boo
    const fs::path run=host.read(Panel::Sources);
    check(run.parent_path()==ai_dir/"Training"&&fs::exists(run/"trace.csv")&&
          fs::exists(run/"episode.json")&&!probes&&!posts,"local replay output");
+   for(int mode=1;mode<=3;++mode){
+    SendDlgItemMessageW(host.window,Panel::Scenario,CB_SETCURSEL,mode,0);
+    SendMessageW(host.window,WM_COMMAND,MAKEWPARAM(Panel::Scenario,CBN_SELCHANGE),0);
+    check(!host.enabled(Panel::RenderAgent),"incompatible movie mode enabled");
+    host.click(Panel::ReplayAgent);
+    const fs::path replay=host.read(Panel::Sources);
+    check(host.read(Panel::Answer).find(L" passed.")!=std::wstring::npos &&
+          replay!=run && fs::exists(replay/"trace.csv") && fs::exists(replay/"episode.json") &&
+          !probes && !posts,"scenario replay failed");
+   }
    SetDlgItemTextA(host.window,Panel::Server,cfg.endpoint.c_str());
    host.click(Panel::Discover);
    host.wait();

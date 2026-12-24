@@ -24,10 +24,24 @@ jobs:
           New-Item -ItemType Directory -Force "$dest/bin", "agent-check/run" | Out-Null
           Get-ChildItem studio_pipeline -File | Copy-Item -Destination $dest
           Copy-Item build-next/Release/mtb_course.dll "$dest/bin/"
+          $env:PYTHONDONTWRITEBYTECODE = "1"
           python "$dest/desktop.py" train agent-check/run
           $status = $LASTEXITCODE
           Get-Content agent-check/run/job.log
           if ($status -or !(Test-Path agent-check/active.mtb)) { throw "Desktop training failed" }
+          foreach ($task in @('combat','racing','npc')) {
+            $run = "agent-check/$task"
+            New-Item -ItemType Directory -Force $run | Out-Null
+            python "$dest/desktop.py" train $run --task $task
+            $status = $LASTEXITCODE
+            Get-Content "$run/job.log"
+            if ($status -or !(Test-Path "agent-check/active-$task.mtb")) { throw "$task training failed" }
+            $example = "$dest/example/$task"
+            New-Item -ItemType Directory -Force $example | Out-Null
+            foreach ($file in @("$task.onnx","$task.mtb","results.json","evaluation.json","examples.npz")) {
+              Copy-Item "$run/$file" $example
+            }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: MTBStudioX-Pro-WindowsNext-x64

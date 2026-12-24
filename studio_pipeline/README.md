@@ -1,6 +1,23 @@
 # MTBStudioX agent and shot pipeline
 
-Open Local AI and select **Replay agent** to run the built-in jumping policy offline. The editor runs the 120 Hz physics simulation and writes a trajectory and obstacle layout. **Run folder** opens the latest output. This is a headless replay. It does not take control of your open project.
+Choose an **Agent** in Local AI and press **Replay agent** to run a bundled model offline. Choose **Train agent** after setup to retrain only that mode. Each run is stored separately. These are short headless simulations. Agents do not control the active project. **Make movie** currently accepts Jump only.
+
+| Agent | Task | Controls | Success criterion |
+| --- | --- | --- | --- |
+| Jump | Hurdle course | Wait or jump | Clear five hurdles and land |
+| Combat | One-on-one duel | Approach, guard, strike | Land four blows before losing all health |
+| Racing | 120 m winding course | Steering, throttle and brake | Pass six gates in order within 11.5 s while respecting road and speed limits |
+| NPC movement | Two offset barriers and a destination | Two-axis movement | Pass both openings without collision and reach the goal in 8.5 s |
+
+Combat uses engine hitboxes and guard damage. Its opponent has variable attack timing and knockback. Racing uses a kinematic bicycle model on generated sinusoidal roads. NPC movement uses Modern character controls and the visible next waypoint. It follows a route supplied by the scene. General route planning, full vehicle dynamics and multiplayer strategy are outside these drills.
+
+The three new tasks use separate PyTorch 8-24-3 networks at 10 decisions per second. Each uses 192 scripted demonstrations followed by two rounds of 64 student runs with expert corrections. The trainer picks a checkpoint on 32 validation seeds. It exports an ONNX model and the same parameters for C++ inference. A separate set of 128 seeds plus a demo checks native and ONNX success and finish times. For activation at least 115 tests must pass, the demo must finish, and the outcomes must agree. The bundled C++ tests also cover a different set of 128 seeds per task.
+
+Files in the new training folders include examples.npz, results.json and evaluation.json. Evaluation rows contain seed, ONNX decision count and editor decision count. A failure is -1. In trace.csv the three combat scores represent approach, guard and strike. Racing uses steering and pedal in the first two columns. NPC movement uses horizontal and forward input. The last channel is unused for both. One decision spans up to 12 physics ticks at 120 Hz. The three active files in AI/Training are active-combat.mtb, active-racing.mtb and active-npc.mtb. Move one aside to restore its bundled policy. Install only a matching, validated .mtb file.
+
+## Jump and movie workflow
+
+Select **Jump** for the original obstacle task. The editor runs the 120 Hz physics simulation and writes a trajectory and obstacle layout. **Run folder** opens the latest output. This is a headless replay. It does not take control of your open project.
 
 For **Train agent**, extract the full package to a writable folder and run `studio_pipeline\Setup-Agent.cmd` once with 64-bit Python 3.12 installed. Setup downloads pinned Python packages. A source checkout without the bundled DLL also needs CMake and Visual Studio C++ tools. The editor starts a Python worker using the native movement DLL. It keeps the previous active model on failure. The worker tests ONNX against the editor's C++ evaluator on 128 unseen courses and the demo, then atomically installs `AI\Training\active.mtb` when the checks pass. Move that file out of Training to return to the bundled model. To restore a previous successful run, copy its jump.mtb to active.mtb while the editor is closed.
 

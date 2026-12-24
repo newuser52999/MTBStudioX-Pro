@@ -16,7 +16,7 @@ class LocalAiPanel {
 public:
  enum Control : int {
   Server=3101, Model, Remember, Connect, Disconnect, Folder,
-  Status, Stores, Prompt, Ask, Answer, Sources, EnableProject, Discover, TrainAgent, ReplayAgent, RenderAgent, AgentRuns
+  Status, Stores, Prompt, Ask, Answer, Sources, EnableProject, Discover, TrainAgent, ReplayAgent, RenderAgent, AgentRuns, Scenario
  };
 private:
  hybrid::HybridEngine& engine_;
@@ -76,6 +76,9 @@ private:
   enable(Ask,current&&local_project());
   set(Status,current?status_:L"Press Reconnect to use the edited settings.");
  }
+ int scenario()const {
+  return static_cast<int>(SendDlgItemMessageW(window_,Scenario,CB_GETCURSEL,0,0));
+ }
  void refresh() {
   const bool connected=connection_!=nullptr;
   const bool project_ok=local_project();
@@ -87,7 +90,8 @@ private:
    DrawMenuBar(owner_);
   }
   if(!window_)return;
-  for(int id:{Server,Model,Remember,Connect,Discover,TrainAgent,ReplayAgent,RenderAgent})enable(id,!busy());
+  for(int id:{Server,Model,Remember,Connect,Discover,TrainAgent,ReplayAgent,Scenario})enable(id,!busy());
+  enable(RenderAgent,!busy()&&scenario()==0);
   enable(Disconnect,!busy()&&(connected||profile_.connect_on_start));
   enable(Ask,!busy()&&project_ok&&matches_connection());
   enable(Prompt,!busy());
@@ -255,7 +259,7 @@ private:
   if(id==TrainAgent||id==ReplayAgent||id==RenderAgent){
    try{
     if(!SetTimer(owner_,Timer,200,nullptr))throw std::runtime_error("timer");
-    set(Answer,lab_.start(directory_,id==TrainAgent,id==RenderAgent));
+    set(Answer,lab_.start(directory_,id==TrainAgent,id==RenderAgent,scenario()));
    }catch(...){
     set(Answer,L"Could not run the agent. Check the training folder, active policy and setup.");
    }
@@ -341,7 +345,12 @@ private:
   control(L"BUTTON",L"Open AI folder",Folder,button,504,82,178,32);
   control(L"STATIC",L"",Status,SS_NOPREFIX|SS_ENDELLIPSIS,18,130,664,25);
   control(L"STATIC",L"",Stores,SS_NOPREFIX,18,158,664,42);
-  control(L"STATIC",L"Question",0,0,18,205,150,24);
+  control(L"STATIC",L"Question",0,0,18,205,104,24);
+  control(L"STATIC",L"Agent",0,0,142,201,52,24);
+  auto mode=control(L"COMBOBOX",L"",Scenario,WS_TABSTOP|CBS_DROPDOWNLIST,198,196,204,180);
+  for(auto title:{L"Jump",L"Combat",L"Racing",L"NPC movement"})
+   SendMessageW(mode,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(title));
+  SendMessageW(mode,CB_SETCURSEL,0,0);
   control(L"BUTTON",L"Enable local AI for project",EnableProject,button,416,192,266,32);
   const auto prompt=control(L"EDIT",L"",Prompt,multi|ES_WANTRETURN,18,234,664,76);
   SendMessageW(prompt,EM_SETLIMITTEXT,16384,0);
@@ -368,6 +377,10 @@ private:
       (LOWORD(a)==Model&&(HIWORD(a)==CBN_EDITCHANGE||HIWORD(a)==CBN_SELCHANGE)))){
     // The combo edit text is updated after CBN_SELCHANGE returns.
     PostMessageW(w,WM_APP+1,0,0);return 0;
+   }
+   if(msg==WM_COMMAND&&LOWORD(a)==Scenario&&HIWORD(a)==CBN_SELCHANGE){
+    self->enable(RenderAgent,!self->busy()&&self->scenario()==0);
+    return 0;
    }
    if(msg==WM_APP+1){self->fields_changed();return 0;}
    if(msg==WM_COMMAND&&HIWORD(a)==BN_CLICKED){self->command(LOWORD(a));return 0;}

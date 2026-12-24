@@ -31,7 +31,8 @@ class InputBuffer {
  std::deque<InputSample> history_;
  std::size_t capacity_=120;
 public:
- explicit InputBuffer(std::size_t capacity=120):capacity_(capacity?capacity:1){}
+ InputBuffer()=default;
+ explicit InputBuffer(std::size_t capacity):capacity_(capacity?capacity:1){}
  bool push(std::uint64_t frame,std::uint64_t buttons) {
   if(!history_.empty()&&frame<=history_.back().frame)return false;
   history_.push_back({buttons,frame});

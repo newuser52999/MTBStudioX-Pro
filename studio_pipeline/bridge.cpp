@@ -30,3 +30,29 @@ API int evaluate_candidate(const char* data_path, std::uint32_t seed){
         return result.passed ? result.ticks : -1;
     } catch (...) {return -2;}
 }
+
+#include "lab_policy.hpp"
+using mtb::lab::Episode;
+using mtb::lab::Task;
+API Episode* lab_begin(int mode,std::uint32_t seed){
+    if(mode<1 || mode>3)return nullptr;
+    return new(std::nothrow) Episode(static_cast<Task>(mode),seed);
+}
+API void lab_end(Episode* episode){delete episode;}
+API void lab_state(const Episode* episode,float* output){
+    const auto state=episode->observe();
+    std::copy(state.begin(),state.end(),output);
+}
+API int lab_step(Episode* episode,const float* controls){
+    try{return episode->step({controls[0],controls[1],controls[2]});}
+    catch(...){return -2;}
+}
+API int lab_evaluate(int mode,const char* path,std::uint32_t seed){
+    if(mode<1||mode>3||!path)return -2;
+    try{
+        const auto task=static_cast<Task>(mode);
+        const auto model=mtb::lab::Model::load(task,std::filesystem::u8path(path));
+        const auto e=mtb::lab::play(task,model,seed);
+        return e.status==1?e.decisions:-1;
+    }catch(...){return -2;}
+}
