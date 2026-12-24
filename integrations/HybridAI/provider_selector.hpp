@@ -5,6 +5,19 @@
 namespace mtb::ai {
 enum class Provider { None, LocalNpu, LocalGpu, LocalCpu, Claude, Qwen, DeepSeek, Gemini };
 
+inline const char* provider_name(Provider id) noexcept {
+ switch(id) {
+  case Provider::None: return "none";
+  case Provider::LocalNpu: return "local-npu";
+  case Provider::LocalGpu: return "local-gpu";
+  case Provider::LocalCpu: return "local-cpu";
+  case Provider::Claude: return "claude";
+  case Provider::Qwen: return "qwen";
+  case Provider::DeepSeek: return "deepseek";
+  case Provider::Gemini: return "gemini";
+ }
+ return "unknown";
+}
 inline bool is_local_provider(Provider id) noexcept {
  return id==Provider::LocalNpu||id==Provider::LocalGpu||id==Provider::LocalCpu;
 }
