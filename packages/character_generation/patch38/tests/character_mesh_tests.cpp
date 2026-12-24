@@ -94,5 +94,24 @@ int main() {
   for(std::size_t slot=0;slot<4U;++slot) sum+=vertex.skin.weights[slot];
   if(!std::isfinite(sum)||std::abs(sum-1.0)>1.0e-8) return 19;
  }
- std::cout<<"character_mesh_tests: 19 checks passed\n"; return 0;
+ procgen::CharacterRig extreme_separation{};
+ extreme_separation.joints.push_back({"root",-1,{0.0,0.0,0.0}});
+ extreme_separation.joints.push_back({"far_child",0,{1.0e200,0.0,0.0}});
+ const auto underflow_mesh=character::generate_humanoid_mesh(recipe,extreme_separation);
+ if(!underflow_mesh.status||!character::validate_skin_weights(underflow_mesh.mesh)) return 20;
+ for(const auto& vertex:underflow_mesh.mesh.vertices) {
+  bool padding=false;
+  double sum=0.0;
+  for(std::size_t slot=0;slot<4U;++slot) {
+   if(vertex.skin.weights[slot]==0.0) {
+    padding=true;
+    if(vertex.skin.joints[slot]!=0U) return 21;
+   } else {
+    if(padding) return 22;
+    sum+=vertex.skin.weights[slot];
+   }
+  }
+  if(std::abs(sum-1.0)>1.0e-8) return 23;
+ }
+ std::cout<<"character_mesh_tests: 23 checks passed\n"; return 0;
 }
