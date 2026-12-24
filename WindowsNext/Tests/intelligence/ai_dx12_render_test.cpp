@@ -4,7 +4,7 @@
 // It cannot affect the editor or turn a software device into physical hardware.
 #include <windows.h>
 namespace {
-enum class TestPoint { Off, Resources, Timing, TimingMap, SpriteUpload, FenceWait };
+enum class TestPoint { Off, Resources, Timing, TimingMap, SpriteUpload, FenceWait, StudyQueue };
 TestPoint target_point=TestPoint::Off;
 HRESULT test_status=S_OK;
 unsigned stop_at=0,visits=0;
@@ -455,6 +455,40 @@ int main(int argc,char** argv){
         gpu::Fault marker=gpu::Fault::Compile;
         REQUIRE(mtb::dx12_failed(E_INVALIDARG,&marker)&&marker==gpu::Fault::Compile);
         REQUIRE(mtb::dx12_failed(E_OUTOFMEMORY,&marker)&&marker==gpu::Fault::Allocation);
+        auto* preview_queue=device.queue();
+        REQUIRE(FAILED(device.create_study_context(device))&&device.queue()==preview_queue);
+        {
+            mtb::Dx12Device worker;
+            REQUIRE(SUCCEEDED(device.create_study_context(worker)));
+            REQUIRE(worker.queue()!=preview_queue&&worker.device()==device.device());
+            REQUIRE(mtb::GpuFilters::describe(worker).identity==mtb::GpuFilters::describe(device).identity);
+            if(!physical){
+                // Only stall our private software queue, and always release it
+                // before evaluating the result or leaving the scope.
+                ComPtr<ID3D12Fence> gate;
+                REQUIRE(SUCCEEDED(device.device()->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&gate))));
+                mtb::Dx12Fence preview,background;
+                REQUIRE(preview.start(device)&&background.start(worker));
+                REQUIRE(SUCCEEDED(worker.queue()->Wait(gate.Get(),1)));
+                const bool blocked=!background.wait_idle(worker,0)&&background.pending();
+                const bool progressed=preview.wait_idle(device,1500);
+                REQUIRE(SUCCEEDED(gate->Signal(1)));
+                REQUIRE(blocked&&progressed&&preview.wait_idle(device));
+                mtb::Dx12Fence end;
+                REQUIRE(end.start(worker)&&end.wait_idle(worker)&&background.take_completed(worker));
+                std::cout<<"PASS WARP preview completed while the study queue was blocked"<<std::endl;
+            }
+        }
+        for(auto status:{E_OUTOFMEMORY,DXGI_ERROR_UNSUPPORTED}){
+            inject(TestPoint::StudyQueue,status);
+            const auto failed=mtb::GpuFilters::evaluate(device,pipeline,{},cancelled);
+            REQUIRE(visits==1&&!failed.filters&&!failed.device_lost&&!failed.timing.pairs);
+            REQUIRE(failed.allocation_failed==(status==E_OUTOFMEMORY));
+            REQUIRE(failed.setup_failed==(status==DXGI_ERROR_UNSUPPORTED));
+            REQUIRE(device.active()&&device.queue()==preview_queue);
+        }
+        inject(TestPoint::Off,S_OK);
+        std::cout<<"PASS independent study queue, simulated setup and allocation failures left preview intact"<<std::endl;
         // DirectCS alone has 12 three-dispatch panels, then 2 eight-dispatch
         // timing runs. The next two allocations are fresh and retained reuse.
         gpu::Proposal isolated;
@@ -507,6 +541,7 @@ int main(int argc,char** argv){
         for(const auto& trial:{study.area,study.direct,study.tiled,study.half,study.quad})
             std::cout<<gpu::summary(trial)<<" panels="<<trial.panels<<std::endl;
         REQUIRE(study.filters&&study.area.passed&&study.direct.passed&&study.tiled.passed);
+        REQUIRE(device.queue()==preview_queue&&study.diagnostic.find("Independent study queue.")!=std::string::npos);
         REQUIRE(study.software!=physical);
         REQUIRE(study.filters->radeon()==radeon&&wide.filters->radeon()==radeon);
         if(!physical)REQUIRE(!radeon);

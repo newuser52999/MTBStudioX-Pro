@@ -51,6 +51,23 @@ public:
    adapter_=adapter;adapter.As(&memory_adapter_);device_=candidate;queue_=queue;return true;
   }return false;
  }
+ // Create an independent command stream on the same adapter and device.
+ // Never change the preview queue or transfer its outstanding resources.
+ HRESULT create_study_context(Dx12Device& worker)const{
+  if(!active()||worker.device_)return E_INVALIDARG;
+#ifdef MTB_DX12_TEST_STATUS
+  const auto simulated=MTB_DX12_TEST_STATUS(StudyQueue);
+  if(FAILED(simulated))return simulated;
+#endif
+  D3D12_COMMAND_QUEUE_DESC desc{};
+  desc.Type=D3D12_COMMAND_LIST_TYPE_DIRECT;
+  Microsoft::WRL::ComPtr<ID3D12CommandQueue> queue;
+  const auto status=device_->CreateCommandQueue(&desc,IID_PPV_ARGS(&queue));
+  if(FAILED(status))return status;
+  worker=*this;
+  worker.queue_=std::move(queue);
+  return S_OK;
+ }
  void stop(){queue_.Reset();device_.Reset();memory_adapter_.Reset();adapter_.Reset();}
  bool describe(DXGI_ADAPTER_DESC1& desc,LARGE_INTEGER& driver)const{
   if(!active()||!adapter_||FAILED(adapter_->GetDesc1(&desc)))return false;

@@ -98,7 +98,7 @@ The default editor excludes Microsoft virtual display adapters and remote or sof
 
 ### Live DirectX 12 preview
 
-Use **Auto-learn**, **GPU tests** and **Apply verified** with **Automatic** or **GPU** compute. With performance monitoring enabled, **Local AI → Results** displays the current strategy, upload count and saved redraws. Turning off **Apply verified** restores normal uploads and drawing. Model calls, network requests and benchmark readbacks run outside the animation tick.
+Use **Auto-learn**, **GPU tests** and **Apply verified** with **Automatic** or **GPU** compute. With performance monitoring enabled, **Local AI → Results** displays the current strategy, upload count and saved redraws. Turning off **Apply verified** restores normal uploads and drawing. Model calls, network requests and benchmark readbacks run outside the animation tick. Shader studies use a separate DirectX 12 command queue on the same device. The preview fence no longer includes commands submitted by the study. Both queues still share GPU execution capacity and the same memory budget. If queue creation fails, the study returns without activating a plan or changing the preview queue.
 
 The local model proposes testing Fresh or Stream first. Fresh allocates an upload buffer. Stream rewrites a buffer after its previous draw has completed. The background study changes vertex data for batches of 1 to 64 sprites. It checks 16 GPU buffer copies byte for byte and measures CPU upload time separately. One warmup pair precedes seven timed pairs. Stream must win six pairs and have a median under 95% of the Fresh median to be preferred at startup. The study must complete on the active device before the editor can adapt live uploads or skip identical draws.
 

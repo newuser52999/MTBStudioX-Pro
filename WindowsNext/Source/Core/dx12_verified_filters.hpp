@@ -184,6 +184,17 @@ public:
    if(!result.admit_uma(filters->last_memory(),d.active()))return result;
    result.diagnostic+=filters->conserving()?"Radeon 890M UMA conserving memory. ":"Radeon 890M UMA adaptive mode. ";
   }
+  // The editor may be presenting during this entire study. Keep validation
+  // uploads, readbacks and timestamp trials off the swap chain's queue.
+  // Only immutable pipelines survive the study, bound to this same device.
+  Dx12Device worker;
+  Fault setup=Fault::Setup;
+  if(dx12_failed(d.create_study_context(worker),&setup)){
+   result.interrupt(setup,d.active());
+   return result;
+  }
+  d=std::move(worker);
+  result.diagnostic+="Independent study queue. ";
   filters->identity_=identity;
   filters->tile_width_=proposal.width();
   Fault stage=Fault::None;
