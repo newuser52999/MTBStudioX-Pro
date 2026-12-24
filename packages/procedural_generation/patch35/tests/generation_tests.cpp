@@ -25,7 +25,7 @@ int main() {
  ts.persistence=0.5; ts.seed=43;
  const auto c=generate_terrain(ts); if(!c.status||c.terrain.heights==a.terrain.heights) return 10;
  CharacterRecipe cr{}; const auto rig=generate_humanoid_rig(cr);
- if(!rig.status||rig.rig.joints.size()!=20u) return 11;
+ if(!rig.status||rig.rig.joints.size()!=52u) return 11;
  const auto joint_index=[&rig](const char* name) {
   for(std::size_t i=0;i<rig.rig.joints.size();++i)
    if(rig.rig.joints[i].name==name) return static_cast<std::int32_t>(i);

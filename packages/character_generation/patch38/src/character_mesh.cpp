@@ -132,7 +132,7 @@ Result generate_humanoid_mesh(const procgen::CharacterRecipe& recipe,
   for(std::uint32_t lat=0;lat<=settings.latitude_rings;++lat) {
    const double v=static_cast<double>(lat)/static_cast<double>(settings.latitude_rings);
    const double phi=pi*v;
-   const double sy=std::cos(phi), ring=std::sin(phi);
+   const double sy=std::cos(phi), ring=(lat==settings.latitude_rings?0.0:std::sin(phi));
    for(std::uint32_t lon=0;lon<=settings.longitude_segments;++lon) {
     const double u=static_cast<double>(lon)/static_cast<double>(settings.longitude_segments);
     const double theta=2.0*pi*u;
@@ -203,6 +203,10 @@ bool validate_skin_weights(const CharacterMesh& mesh) noexcept {
   if(!finite(total)||std::abs(total-1.0)>1.0e-8) return false;
  }
  for(const auto index:mesh.indices) if(index>=mesh.vertices.size()) return false;
+ return true;
+}
+bool validate_character_mesh(const CharacterMesh& mesh) noexcept {
+ if(!validate_skin_weights(mesh)) return false;
  for(std::size_t tri=0;tri<mesh.indices.size();tri+=3U) {
   const auto& va=mesh.vertices[mesh.indices[tri]];
   const auto& vb=mesh.vertices[mesh.indices[tri+1U]];
@@ -223,10 +227,6 @@ bool validate_skin_weights(const CharacterMesh& mesh) noexcept {
   const double alignment=nx*normal_x+ny*normal_y+nz*normal_z;
   if(!finite(alignment)||alignment<=0.0) return false;
  }
- return true;
-}
-bool validate_character_mesh(const CharacterMesh& mesh) noexcept {
- if(!validate_skin_weights(mesh)) return false;
  const auto finite_vec=[](const procgen::Vec3& v) noexcept {
   return finite(v.x)&&finite(v.y)&&finite(v.z);
  };
@@ -250,5 +250,226 @@ bool validate_character_mesh(const CharacterMesh& mesh) noexcept {
      vertex.position.z>mesh.bounds.maximum.z+bounds_tolerance) return false;
  }
  return true;
+}
+std::vector<MeshDiagnostic> inspect_character_mesh(const CharacterMesh& mesh) {
+ std::vector<MeshDiagnostic> findings;
+ const auto add=[&](MeshDefect defect,const char* detail) {
+  for(const auto& existing:findings) if(existing.defect==defect) return;
+  findings.push_back({defect,detail});
+ };
+ if(mesh.vertices.empty()||mesh.indices.empty()||mesh.joint_count==0U) {
+  add(MeshDefect::EmptyMesh,"mesh has no vertices, indices or joints");
+  return findings;
+ }
+ if(mesh.indices.size()%3U!=0U)
+  add(MeshDefect::InvalidIndexCount,"index count is not divisible by three");
+ const auto finite_vec=[](const procgen::Vec3& v) noexcept {
+  return finite(v.x)&&finite(v.y)&&finite(v.z);
+ };
+ if(!finite_vec(mesh.bounds.minimum)||!finite_vec(mesh.bounds.maximum)||
+    mesh.bounds.minimum.x>mesh.bounds.maximum.x||
+    mesh.bounds.minimum.y>mesh.bounds.maximum.y||
+    mesh.bounds.minimum.z>mesh.bounds.maximum.z)
+  add(MeshDefect::InvalidBounds,"mesh bounds are non-finite or inverted");
+
+ constexpr double normal_tolerance=1.0e-6;
+ constexpr double bounds_tolerance=1.0e-9;
+ for(const auto& vertex:mesh.vertices) {
+  if(!finite_vec(vertex.position)) add(MeshDefect::NonFinitePosition,"vertex position is non-finite");
+  if(!finite_vec(vertex.normal)) add(MeshDefect::NonFiniteNormal,"vertex normal is non-finite");
+  else {
+   const double length=std::hypot(vertex.normal.x,vertex.normal.y,vertex.normal.z);
+   if(!finite(length)||std::abs(length-1.0)>normal_tolerance)
+    add(MeshDefect::InvalidNormalLength,"vertex normal is not unit length");
+  }
+  if(!finite(vertex.u)||!finite(vertex.v)||vertex.u<0.0||vertex.u>1.0||vertex.v<0.0||vertex.v>1.0)
+   add(MeshDefect::InvalidUv,"vertex UV coordinates are non-finite or outside [0,1]");
+  if(finite_vec(vertex.position)&&finite_vec(mesh.bounds.minimum)&&finite_vec(mesh.bounds.maximum)&&
+     (vertex.position.x<mesh.bounds.minimum.x-bounds_tolerance||
+      vertex.position.y<mesh.bounds.minimum.y-bounds_tolerance||
+      vertex.position.z<mesh.bounds.minimum.z-bounds_tolerance||
+      vertex.position.x>mesh.bounds.maximum.x+bounds_tolerance||
+      vertex.position.y>mesh.bounds.maximum.y+bounds_tolerance||
+      vertex.position.z>mesh.bounds.maximum.z+bounds_tolerance))
+   add(MeshDefect::InvalidBounds,"vertex lies outside declared mesh bounds");
+
+  double total=0.0;
+  bool padding=false;
+  for(std::size_t i=0;i<4U;++i) {
+   const double weight=vertex.skin.weights[i];
+   if(!finite(weight)||weight<0.0) {
+    add(MeshDefect::InvalidSkinWeights,"skin weight is non-finite or negative");
+    continue;
+   }
+   if(weight==0.0) {
+    padding=true;
+    if(vertex.skin.joints[i]!=0U)
+     add(MeshDefect::InvalidSkinWeights,"zero-weight skin padding must use joint index zero");
+    continue;
+   }
+   if(padding||vertex.skin.joints[i]>=mesh.joint_count) {
+    add(MeshDefect::InvalidSkinWeights,"skin influences are not compact or joint index is out of range");
+    continue;
+   }
+   for(std::size_t previous=0;previous<i;++previous)
+    if(vertex.skin.weights[previous]>0.0&&vertex.skin.joints[previous]==vertex.skin.joints[i])
+     add(MeshDefect::InvalidSkinWeights,"duplicate active skin joint influence");
+   total+=weight;
+  }
+  if(!finite(total)||std::abs(total-1.0)>1.0e-8)
+   add(MeshDefect::InvalidSkinWeights,"active skin weights do not sum to one");
+ }
+ for(const auto index:mesh.indices)
+  if(index>=mesh.vertices.size()) add(MeshDefect::IndexOutOfRange,"triangle index exceeds vertex array");
+
+ if(mesh.indices.size()%3U==0U) {
+  for(std::size_t tri=0;tri<mesh.indices.size();tri+=3U) {
+   const auto ia=mesh.indices[tri],ib=mesh.indices[tri+1U],ic=mesh.indices[tri+2U];
+   if(ia>=mesh.vertices.size()||ib>=mesh.vertices.size()||ic>=mesh.vertices.size()) continue;
+   const auto& a=mesh.vertices[ia];
+   const auto& b=mesh.vertices[ib];
+   const auto& c=mesh.vertices[ic];
+   if(!finite_vec(a.position)||!finite_vec(b.position)||!finite_vec(c.position)) continue;
+   const double abx=b.position.x-a.position.x,aby=b.position.y-a.position.y,abz=b.position.z-a.position.z;
+   const double acx=c.position.x-a.position.x,acy=c.position.y-a.position.y,acz=c.position.z-a.position.z;
+   const double nx=aby*acz-abz*acy,ny=abz*acx-abx*acz,nz=abx*acy-aby*acx;
+   const double area=std::hypot(nx,ny,nz);
+   if(!finite(area)||area<=1.0e-12) {
+    add(MeshDefect::DegenerateTriangle,"triangle has zero or non-finite geometric area");
+    continue;
+   }
+   if(finite_vec(a.normal)&&finite_vec(b.normal)&&finite_vec(c.normal)) {
+    const double facing=nx*(a.normal.x+b.normal.x+c.normal.x)+
+                        ny*(a.normal.y+b.normal.y+c.normal.y)+
+                        nz*(a.normal.z+b.normal.z+c.normal.z);
+    if(!finite(facing)||facing<=0.0)
+     add(MeshDefect::InwardFacingTriangle,"triangle winding opposes its vertex normals");
+   }
+  }
+ }
+ return findings;
+}
+
+
+MeshRepairResult rebuild_skin_weights(const CharacterMesh& input,
+                                      const procgen::CharacterRig& rig) {
+ MeshRepairResult result;
+ if(!valid_rig(rig)||rig.joints.size()!=input.joint_count) {
+  result.detail="Cannot rebuild skin weights: bind-pose rig is invalid or joint count does not match the mesh.";
+  return result;
+ }
+ if(input.vertices.empty()||input.indices.empty()||input.indices.size()%3U!=0U) {
+  result.detail="Cannot rebuild skin weights: mesh topology is empty or malformed.";
+  return result;
+ }
+ // Validate all geometry and metadata independently of the damaged skin data.
+ CharacterMesh geometry_check=input;
+ for(auto& vertex:geometry_check.vertices) {
+  vertex.skin={};
+  vertex.skin.joints[0]=0U;
+  vertex.skin.weights[0]=1.0;
+ }
+ if(!validate_character_mesh(geometry_check)) {
+  result.detail="Cannot rebuild skin weights: geometry, normals, UVs, bounds or topology is invalid.";
+  return result;
+ }
+ CharacterMesh candidate=input;
+ for(auto& vertex:candidate.vertices) {
+  SkinInfluence repaired{};
+  if(!weights_for(vertex.position,rig,repaired)) {
+   result.detail="Cannot rebuild skin weights: bind-pose distance calculation failed.";
+   return result;
+  }
+  vertex.skin=repaired;
+ }
+ if(!validate_character_mesh(candidate)) {
+  result.detail="Rebuilt skin weights failed full mesh validation; original mesh was not changed.";
+  return result;
+ }
+ result.success=true;
+ result.repaired_mesh=std::move(candidate);
+ result.detail="Four-influence skin weights rebuilt from nearest bind-pose joints; geometry, topology, normals, UVs and bounds preserved.";
+ return result;
+}
+MeshRepairResult rebuild_vertex_normals(const CharacterMesh& input) {
+ MeshRepairResult result;
+ if(!validate_skin_weights(input)) {
+  result.detail="Cannot rebuild normals: topology, triangle area or skin weights are invalid.";
+  return result;
+ }
+ const auto finite_vec=[](const procgen::Vec3& v) noexcept {
+  return finite(v.x)&&finite(v.y)&&finite(v.z);
+ };
+ if(!finite_vec(input.bounds.minimum)||!finite_vec(input.bounds.maximum)||
+    input.bounds.minimum.x>input.bounds.maximum.x||
+    input.bounds.minimum.y>input.bounds.maximum.y||
+    input.bounds.minimum.z>input.bounds.maximum.z) {
+  result.detail="Cannot rebuild normals: mesh bounds are invalid.";
+  return result;
+ }
+ for(const auto& vertex:input.vertices) {
+  if(!finite_vec(vertex.position)||!finite(vertex.u)||!finite(vertex.v)||
+     vertex.u<0.0||vertex.u>1.0||vertex.v<0.0||vertex.v>1.0||
+     vertex.position.x<input.bounds.minimum.x-1.0e-9||
+     vertex.position.y<input.bounds.minimum.y-1.0e-9||
+     vertex.position.z<input.bounds.minimum.z-1.0e-9||
+     vertex.position.x>input.bounds.maximum.x+1.0e-9||
+     vertex.position.y>input.bounds.maximum.y+1.0e-9||
+     vertex.position.z>input.bounds.maximum.z+1.0e-9) {
+   result.detail="Cannot rebuild normals: positions, UVs or bounds are invalid.";
+   return result;
+  }
+ }
+ std::vector<procgen::Vec3> accumulated(input.vertices.size());
+ for(std::size_t tri=0;tri<input.indices.size();tri+=3U) {
+  const auto& a=input.vertices[input.indices[tri]].position;
+  const auto& b=input.vertices[input.indices[tri+1U]].position;
+  const auto& c=input.vertices[input.indices[tri+2U]].position;
+  const double abx=b.x-a.x,aby=b.y-a.y,abz=b.z-a.z;
+  const double acx=c.x-a.x,acy=c.y-a.y,acz=c.z-a.z;
+  const procgen::Vec3 face{aby*acz-abz*acy,abz*acx-abx*acz,abx*acy-aby*acx};
+  if(!finite_vec(face)||std::hypot(face.x,face.y,face.z)<=1.0e-12) {
+   result.detail="Cannot rebuild normals: degenerate or non-finite face.";
+   return result;
+  }
+  for(const auto index:{input.indices[tri],input.indices[tri+1U],input.indices[tri+2U]}) {
+   auto& sum=accumulated[index];
+   sum.x+=face.x; sum.y+=face.y; sum.z+=face.z;
+   if(!finite_vec(sum)) {
+    result.detail="Cannot rebuild normals: accumulated vertex normal overflowed.";
+    return result;
+   }
+  }
+ }
+ // One duplicate at each UV pole has no incident triangle. Use its
+ // coincident neighbour without welding vertices across mesh parts.
+ CharacterMesh candidate=input;
+ for(std::size_t i=0;i<candidate.vertices.size();++i) {
+  const auto& v=input.vertices[i];
+  if((v.v==0.0||v.v==1.0)&&((v.u==0.0&&i+1U<input.vertices.size())||(v.u==1.0&&i>0U))) {
+   const auto adjacent=v.u==0.0?i+1U:i-1U;
+   const auto& other=input.vertices[adjacent];
+   const auto& sum=accumulated[i];
+   if(sum.x==0.0&&sum.y==0.0&&sum.z==0.0&&other.v==v.v&&
+      other.position.x==v.position.x&&other.position.y==v.position.y&&other.position.z==v.position.z)
+    accumulated[i]=accumulated[adjacent];
+  }
+  const double length=std::hypot(accumulated[i].x,accumulated[i].y,accumulated[i].z);
+  if(!finite(length)||length<=1.0e-12) {
+   result.detail="Cannot rebuild normals: a vertex is isolated or its adjacent faces cancel.";
+   return result;
+  }
+  candidate.vertices[i].normal={accumulated[i].x/length,
+                                accumulated[i].y/length,
+                                accumulated[i].z/length};
+ }
+ if(!validate_character_mesh(candidate)) {
+  result.detail="Rebuilt mesh failed full validation; original mesh was not changed.";
+  return result;
+ }
+ result.success=true;
+ result.repaired_mesh=std::move(candidate);
+ result.detail="Vertex normals rebuilt from area-weighted triangle faces; topology, positions, UVs, skin weights and bounds preserved.";
+ return result;
 }
 } // namespace mtbx::character

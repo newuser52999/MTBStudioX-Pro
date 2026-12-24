@@ -22,6 +22,15 @@ struct CharacterMesh {
  procgen::Bounds bounds{};
  std::uint32_t joint_count{0};
 };
+enum class MeshDefect : std::uint8_t {
+ EmptyMesh, InvalidIndexCount, IndexOutOfRange, NonFinitePosition,
+ NonFiniteNormal, InvalidNormalLength, InvalidUv, InvalidBounds,
+ InvalidSkinWeights, DegenerateTriangle, InwardFacingTriangle
+};
+struct MeshDiagnostic {
+ MeshDefect defect{MeshDefect::EmptyMesh};
+ std::string detail;
+};
 struct MeshSettings {
  std::uint32_t latitude_rings{8};
  std::uint32_t longitude_segments{12};
@@ -44,4 +53,17 @@ struct Result {
  const procgen::CharacterRig&,const MeshSettings& = {});
 [[nodiscard]] bool validate_skin_weights(const CharacterMesh&) noexcept;
 [[nodiscard]] bool validate_character_mesh(const CharacterMesh&) noexcept;
+[[nodiscard]] std::vector<MeshDiagnostic> inspect_character_mesh(const CharacterMesh&);
+struct MeshRepairResult {
+ bool success{false};
+ CharacterMesh repaired_mesh{};
+ std::string detail;
+};
+// Conservative repair: rebuild normals from valid triangle winding. All other
+// vertex attributes and topology are preserved; failure returns no modified mesh.
+[[nodiscard]] MeshRepairResult rebuild_vertex_normals(const CharacterMesh&);
+// Rebuild four-influence skinning from the supplied, validated bind-pose rig.
+// The original mesh is never modified; all non-skin vertex data is preserved.
+[[nodiscard]] MeshRepairResult rebuild_skin_weights(
+    const CharacterMesh&, const procgen::CharacterRig&);
 } // namespace mtbx::character
