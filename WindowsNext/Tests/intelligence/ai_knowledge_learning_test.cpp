@@ -191,6 +191,21 @@ int main() {
   invalid_evidence.benchmark_evidence = static_cast<BenchmarkEvidenceKind>(255);
   check(!evidence_store.record(invalid_evidence),
     "Reject invalid benchmark evidence classifications");
+  auto independently_reproduced = estimated_metric;
+  independently_reproduced.id = "lr:independently-reproduced-metric";
+  independently_reproduced.benchmark_evidence =
+      BenchmarkEvidenceKind::IndependentlyReproduced;
+  bool evidence_deduped = false;
+  check(evidence_store.record(independently_reproduced, &evidence_deduped) &&
+        evidence_deduped && evidence_store.size() == 1,
+    "Duplicate benchmark record is promoted when evidence is independently reproduced");
+  const auto promoted_benchmark = evidence_store.recall(
+      "estimated frame time", StudioDomain::Game, 1, false,
+      RecallPurpose::AllEvidence);
+  check(!promoted_benchmark.empty() &&
+        promoted_benchmark.front().benchmark_evidence ==
+          BenchmarkEvidenceKind::IndependentlyReproduced,
+    "Higher benchmark evidence classification survives duplicate promotion");
   const auto evidence_file = dir / "benchmark-evidence.mtblearn";
   check(evidence_store.save_to_file(evidence_file),
     "Persist explicit benchmark evidence classification");
