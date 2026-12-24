@@ -171,6 +171,7 @@ Result execute(const Request& r) noexcept {
 }
 const wchar_t* status_name(Status s) noexcept {
  switch(s){case Status::Completed:return L"Completed";case Status::InvalidRequest:return L"InvalidRequest";
+ case Status::ApprovalRequired:return L"ApprovalRequired";case Status::NotDisposable:return L"NotDisposable";
  case Status::PlatformUnsupported:return L"PlatformUnsupported";case Status::ProfileFailed:return L"ProfileFailed";
  case Status::WorkspaceAclFailed:return L"WorkspaceAclFailed";case Status::ExecutableAclFailed:return L"ExecutableAclFailed";
  case Status::JobSetupFailed:return L"JobSetupFailed";case Status::AttributeSetupFailed:return L"AttributeSetupFailed";
