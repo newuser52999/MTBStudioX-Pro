@@ -46,12 +46,24 @@ struct SubmissionResult final {
   [[nodiscard]] bool ok() const noexcept { return code == SubmissionCode::Granted; }
 };
 
-struct TaskAuthorization final {
-  std::uint64_t grant_id = 0;
-  std::string task_id;
-  OverrideScope scope = OverrideScope::WorkflowApproval;
-  std::uint64_t expires_at_ms = 0;
-  [[nodiscard]] bool valid() const noexcept { return grant_id != 0; }
+class TaskAuthorization final {
+  friend class OverrideTaskBridge;
+
+  std::uint64_t grant_id_ = 0;
+  std::string task_id_;
+  OverrideScope scope_ = OverrideScope::WorkflowApproval;
+  std::uint64_t expires_at_ms_ = 0;
+
+  TaskAuthorization() = default;
+
+public:
+  TaskAuthorization(const TaskAuthorization&) = default;
+  TaskAuthorization& operator=(const TaskAuthorization&) = default;
+
+  [[nodiscard]] bool valid() const noexcept { return grant_id_ != 0; }
+  [[nodiscard]] std::string_view task_id() const noexcept { return task_id_; }
+  [[nodiscard]] OverrideScope scope() const noexcept { return scope_; }
+  [[nodiscard]] std::uint64_t expires_at_ms() const noexcept { return expires_at_ms_; }
 };
 
 class OverrideTaskBridge final {
@@ -125,8 +137,10 @@ public:
     if (now_ms > state->grant.expires_at_ms) return SubmissionCode::Expired;
 
     state->started = true;
-    out = {state->grant.grant_id, state->grant.task_id,
-           state->grant.scope, state->grant.expires_at_ms};
+    out.grant_id_ = state->grant.grant_id;
+    out.task_id_ = state->grant.task_id;
+    out.scope_ = state->grant.scope;
+    out.expires_at_ms_ = state->grant.expires_at_ms;
     return SubmissionCode::Granted;
   }
 
@@ -135,11 +149,12 @@ public:
     if (!auth.valid()) return false;
     std::lock_guard<std::mutex> lock(mutex_);
     for (const auto& state : grants_) {
-      if (state.grant.grant_id != auth.grant_id) continue;
+      if (state.grant.grant_id != auth.grant_id_) continue;
       return state.started && !state.finished &&
-             state.grant.task_id == auth.task_id &&
-             state.grant.scope == auth.scope &&
-             now_ms <= state.grant.expires_at_ms;
+             state.grant.task_id == auth.task_id_ &&
+             state.grant.scope == auth.scope_ &&
+             now_ms <= state.grant.expires_at_ms &&
+             auth.expires_at_ms_ == state.grant.expires_at_ms;
     }
     return false;
   }
