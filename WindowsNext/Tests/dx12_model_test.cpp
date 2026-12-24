@@ -61,6 +61,34 @@ int main(){
  const auto polished=pixels[center];
  for(auto& v:mesh)v.surface.roughness=.95f;
  if(!renderer.upload(mesh)||!draw()||pixels[center]==polished)return 19;
+ // Isolate the ambient contribution with a narrow raised strip on the receiver.
+ c=Camera{};c.yaw=c.pitch=0;c.shadow=false;
+ for(auto& v:mesh)v.surface=white;
+ mesh.insert(mesh.end(),{{.01f,-.25f,.04f,white},{.12f,-.25f,.04f,white},{.01f,.25f,.04f,white}});
+ if(!renderer.upload(mesh)||!draw())return 20;
+ auto shaded=pixels;
+ c.ao=false;
+ if(!draw())return 21;
+ int darkened=0;
+ for(UINT y=0;y<h;++y)for(UINT x=0;x<w;++x){
+  const size_t i=y*stride+x*4;
+  if(pixels[i+3]==255&&pixels[i]>shaded[i]+2)++darkened;
+ }
+ if(darkened<10)return 22;
+ const auto plain=pixels[center];
+ c.skin=true;
+ if(!draw()||pixels[center]<=pixels[center+2])return 23;
+ c.skin=false;c.exposure=1;
+ if(!draw()||pixels[center]<=plain)return 24;
+ c.exposure=0;
+ Environment env;
+ if(renderer.environment(&env)||!env.load(std::string("#?RGBE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 1\n")+
+     std::string("\010\050\200\203",4))||!renderer.environment(&env))return 25;
+ if(!draw()||pixels[center+2]<=pixels[center]+30)return 26;
+ if(!renderer.environment(nullptr)||!draw()||pixels[center]!=plain)return 27;
+ for(auto& v:mesh){v.nx=-.5f;v.ny=.65f;v.nz=.5f;}
+ if(!renderer.upload(mesh)||!draw()||pixels[center]==plain)return 28;
+ std::cout<<"DX12 model passed HDR, smooth normals, exposure, skin and "<<darkened<<" AO pixels\n";
  std::cout<<"DX12 model passed UV color, tangent normal, roughness and self-shadow "
           <<occluded<<" vs "<<lit<<" (lit red channel)\n";
  std::cout<<"DX12 WARP model passed depth, material, light, "<<shadows

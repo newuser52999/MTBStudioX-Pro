@@ -287,6 +287,8 @@ if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
+ add_executable(hdr_environment_test Tests/hdr_environment_test.cpp)
+ add_test(NAME hdr_environment_test COMMAND hdr_environment_test)
  add_executable(sprite_vertex_batch_test Tests/sprite_vertex_batch_test.cpp)
  add_test(NAME sprite_vertex_batch_test COMMAND sprite_vertex_batch_test)
 endif()

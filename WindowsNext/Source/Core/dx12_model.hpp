@@ -1,6 +1,7 @@
 #pragma once
 #include "dx12_fence.hpp"
 #include "model_surface.hpp"
+#include "hdr_environment.hpp"
 #include <d3dcompiler.h>
 #include <algorithm>
 #include <cmath>
@@ -12,6 +13,8 @@ struct Camera {
  float yaw=30,pitch=15,distance=2.6f,panX=0,panY=0;
  float floor=-.5f,keyX=-.55f;
  bool metal=false,shadow=true;
+ bool ao=true,skin=false;
+ float exposure=0; // stops
 };
 
 // Offscreen target so that the same shaded mesh works in Qt docks, modal
@@ -25,7 +28,8 @@ class Renderer {
  Ptr<ID3D12RootSignature> root_;
  Ptr<ID3D12PipelineState> pipeline_,shadowPipeline_;
  Ptr<ID3D12DescriptorHeap> shadowView_,shadowDepth_;
- Ptr<ID3D12Resource> shadow_,maps_;
+ Ptr<ID3D12Resource> shadow_,maps_,cameraDepth_,panorama_;
+ Ptr<ID3D12DescriptorHeap> cameraDSV_;
  static constexpr UINT shadowSize=1024;
  Ptr<ID3D12DescriptorHeap> rtv_,dsv_;
  Ptr<ID3D12Resource> color_,depth_,readback_,vertices_;
@@ -37,15 +41,59 @@ cbuffer Camera : register(b0) {
  float4 rotation; // cos/sin yaw, cos/sin pitch
  float4 lens;     // focal scale and pan in clip coordinates
  float4 frame;    // distance, ground height, light x, shadow pass
- float metalOverride,shadows;
+ float metalOverride,shadows,aoEnabled,skin;
+ float panoramaEnabled,exposure;
 };
-struct InputVertex {float3 pos:POSITION; float3 rgb:COLOR; float2 mr:TEXCOORD; uint2 maps:TEXCOORD1; float scale:TEXCOORD2; float2 uv:TEXCOORD3;};
+struct InputVertex {float3 pos:POSITION; float3 rgb:COLOR; float2 mr:TEXCOORD; uint2 maps:TEXCOORD1; float scale:TEXCOORD2; float2 uv:TEXCOORD3; float3 normal:NORMAL;};
 struct P {float4 pos:SV_POSITION; float3 view:TEXCOORD0; float3 rgb:COLOR; float2 mr:TEXCOORD1;
  float2 uv:TEXCOORD2; nointerpolation uint2 maps:TEXCOORD3;
- float scale:TEXCOORD4; float3 lightPos:TEXCOORD5;
+ float scale:TEXCOORD4; float3 lightPos:TEXCOORD5; float3 normal:TEXCOORD6;
 };
 ByteAddressBuffer texels:register(t0);
 Texture2D<float> depths:register(t1);
+Texture2D<float> cameraDepth:register(t2);
+ByteAddressBuffer panorama:register(t3);
+
+// 256x128 linear RGB pyramid. Longitude wraps, latitude clamps at the poles.
+float3 hdrPixel(uint offset,int2 size,int2 xy){
+ xy.x=(xy.x+size.x)%size.x;xy.y=clamp(xy.y,0,size.y-1);
+ return asfloat(panorama.Load3(offset+12*(xy.y*size.x+xy.x)));
+}
+float3 hdrLevel(float2 uv,uint level){
+ int2 size=int2(256,128)>>level;
+ uint offset=(32768-size.x*size.y)*16;
+ float2 coord=uv*size-.5;
+ int2 xy=int2(floor(coord));float2 f=frac(coord);
+ return lerp(lerp(hdrPixel(offset,size,xy),hdrPixel(offset,size,xy+int2(1,0)),f.x),
+             lerp(hdrPixel(offset,size,xy+int2(0,1)),hdrPixel(offset,size,xy+1),f.x),f.y);
+}
+float3 hdr(float3 direction,float lod){
+ float2 uv=float2(.5+atan2(direction.x,direction.z)/6.2831853,acos(clamp(direction.y,-1,1))/3.14159265);
+ uint level=(uint)clamp(lod,0,6);
+ return lerp(hdrLevel(uv,level),hdrLevel(uv,level+1),saturate(lod-level));
+}
+
+// Reconstruct neighbouring positions from the same perspective projection
+// as the color pass. Reject silhouettes and distant, unrelated surfaces.
+float accessibility(P p,float3 N){
+ if(aoEnabled==0)return 1;
+ uint w,h;cameraDepth.GetDimensions(w,h);
+ float2 size=float2(w,h);
+ float radius=clamp(.085*lens.x*w/(-2*p.view.z),2,48);
+ float blocked=0;
+ float2 dir=float2(.8660254,.5);
+ [unroll] for(int i=0;i<12;++i){
+  int2 xy=int2(floor(p.pos.xy+radius*dir*(.2+.8*(i/11.0))));
+  dir=float2(-.737369*dir.x-.67549*dir.y,.67549*dir.x-.737369*dir.y);
+  float d=cameraDepth.Load(int3(clamp(xy,int2(0,0),int2(w,h)-1),0));
+  float z=.05/max(.00001,1-d);
+  float2 clip=((float2(xy)+.5)/size*2-1)*float2(1,-1);
+  float3 delta=float3((clip-lens.zw)*z/lens.xy,-z)-p.view;
+  float len=max(length(delta),.0001);
+  blocked+=saturate((dot(N,delta)-.0015)/len)*saturate(1-len/.17);
+ }
+ return 1-min(.72,blocked*.16);
+}
 float3 fetchRGB(uint base,uint2 size,int2 xy,bool srgb){
  uint2 at=uint2(xy+int2(size))%size;
  uint pixel=texels.Load(base+4*(at.x+at.y*size.x));
@@ -89,6 +137,8 @@ P vs(InputVertex v){
  o.pos=float4(o.view.xy*lens.xy+lens.zw*w,frame.w>0?w*.9999:w-.05,w);
  if(frame.w==2)o.pos=float4(lp,1);
  o.lightPos=lp;o.uv=v.uv;o.maps=v.maps;o.scale=v.scale;
+ o.normal=pitch(float3(rotation.x*v.normal.x+rotation.y*v.normal.z,v.normal.y,
+                        rotation.x*v.normal.z-rotation.y*v.normal.x));
  o.rgb=v.rgb;o.mr=v.mr;
  return o;
 }
@@ -99,10 +149,17 @@ float4 ps(P p):SV_TARGET {
  float3 N=normalize(cross(dx,dy));
  float3 V=normalize(-p.view);
  if(dot(N,V)<0)N=-N;
+ float ao=accessibility(p,N);
+ if(dot(p.normal,p.normal)>.00001){
+  N=normalize(p.normal);
+  if(dot(N,V)<0)N=-N;
+ }
  // Reconstruct the tangent basis from position and UV derivatives, including mirrored UVs.
  float det=du.x*dv.y-du.y*dv.x;
  if(p.maps.y!=0&&abs(det)>1e-12){
-  float3 T=normalize((dx*dv.y-dy*du.y)*sign(det));
+  float3 tangent=(dx*dv.y-dy*du.y)*sign(det);
+  float3 T=tangent-N*dot(tangent,N);
+  T*=rsqrt(max(dot(T,T),1e-24));
   float3 B=cross(N,T);
   if(dot(B,(dy*du.x-dx*dv.x)*sign(det))<0)B=-B;
   float3 localN=sampleMap(p.maps.y,p.uv,false)*2-1;
@@ -116,6 +173,11 @@ float4 ps(P p):SV_TARGET {
  float metal=metalOverride>0?1:saturate(p.mr.x);
  float3 base=metalOverride>0?float3(.63,.72,.84):p.rgb;
  if(metalOverride==0&&p.maps.x!=0)base*=sampleMap(p.maps.x,p.uv,true);
+ if(skin>0){
+  metal=0;rough=.48;
+  // Keep authored albedo detail under the skin preview tint.
+  base=lerp(base,float3(.69,.30,.18)*(.4+dot(base,float3(.21,.72,.07))),.68);
+ }
  float3 f0=lerp(float3(.04,.04,.04),base,metal);
  float3 F=f0+(1-f0)*pow(1-saturate(dot(H,V)),5);
  float a2=pow(rough,4);
@@ -123,7 +185,17 @@ float4 ps(P p):SV_TARGET {
  float k=(rough+1)*(rough+1)/8;
  float spec=a2/max(.00001,12.56637*d*d*lerp(nl,1,k)*lerp(nv,1,k));
  float3 key=((1-F)*(1-metal)*base*.64+F*spec)*nl*float3(1.45,1.32,1.18);
- key*=visibility(p.lightPos,nl);
+ float visible=visibility(p.lightPos,nl);
+ key*=visible;
+ if(skin>0){
+  // Approximate shallow scattering with wider red than blue diffuse lobes
+  // and a warm grazing response. No thickness data is required.
+  float3 wrap=float3(.48,.24,.15);
+  float3 soft=saturate((dot(N,L)+wrap)/(1+wrap));
+  float back=saturate(-dot(N,L))*(1-nv);
+  key+=base*((soft-nl)*.78*visible+soft*(1-visible)*.13+
+             back*float3(.42,.08,.025));
+ }
  float sky=saturate(.5+.5*N.y);
  float3 ambient=base*(.14+.21*sky)*(1-.65*metal);
  float3 reflected=reflect(-V,N);
@@ -135,28 +207,36 @@ float4 ps(P p):SV_TARGET {
  float side=smoothstep(.78-.3*spread,.86+.1*spread,R.x)*(1-smoothstep(.38,.48+.4*spread,R.y));
  float top=smoothstep(.74-.4*spread,.86,reflected.y);
  env+=(side*float3(3.2,3.6,4.2)+top*float3(4.4,4,3.4))*(1-spread);
+ [branch] if(panoramaEnabled>0){
+  env=hdr(reflected,rough*6.5);
+  ambient=base*hdr(N,6.2)*.46*(1-.78*metal);
+ }
  float3 fresnel=f0+(max(1-rough,f0)-f0)*pow(1-nv,5);
  float3 studio=env*fresnel*(1-.48*spread);
  float rim=saturate(dot(N,normalize(float3(.65,.45,-.62))));
- float3 c=key+ambient+studio+rim*rim*float3(.21,.37,.58);
+ float3 c=key+ao*ambient+lerp(1,ao,rough)*studio+rim*rim*float3(.21,.37,.58);
+ c*=exp2(exposure);
  return float4(pow(saturate(c/(1+c)),1/2.2),1);
 }
 )hlsl";
 
  bool compile(){
   auto* d=device_.device();
-  D3D12_ROOT_PARAMETER params[3]{};
+  D3D12_ROOT_PARAMETER params[4]{};
   params[0].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-  params[0].Constants={0,0,14};
+  params[0].Constants={0,0,18};
   params[1].ParameterType=D3D12_ROOT_PARAMETER_TYPE_SRV;
   params[1].ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
-  D3D12_DESCRIPTOR_RANGE range{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,1,1,0,0};
+  D3D12_DESCRIPTOR_RANGE range{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,2,1,0,0};
   params[2].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
   params[2].DescriptorTable={1,&range};
   params[2].ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
   D3D12_ROOT_SIGNATURE_DESC signature{};
   signature.Flags=D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
-  signature.NumParameters=3;signature.pParameters=params;
+  params[3].ParameterType=D3D12_ROOT_PARAMETER_TYPE_SRV;
+  params[3].Descriptor.ShaderRegister=3;
+  params[3].ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
+  signature.NumParameters=4;signature.pParameters=params;
   Ptr<ID3DBlob> blob,vs,ps;
   if(FAILED(D3D12SerializeRootSignature(&signature,D3D_ROOT_SIGNATURE_VERSION_1,&blob,nullptr))||
      FAILED(d->CreateRootSignature(0,blob->GetBufferPointer(),blob->GetBufferSize(),IID_PPV_ARGS(&root_))))return false;
@@ -173,9 +253,10 @@ float4 ps(P p):SV_TARGET {
    {"TEXCOORD",0,DXGI_FORMAT_R32G32_FLOAT,0,24,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
    {"TEXCOORD",1,DXGI_FORMAT_R32G32_UINT,0,32,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
    {"TEXCOORD",2,DXGI_FORMAT_R32_FLOAT,0,40,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
-   {"TEXCOORD",3,DXGI_FORMAT_R32G32_FLOAT,0,44,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0}};
+   {"TEXCOORD",3,DXGI_FORMAT_R32G32_FLOAT,0,44,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0},
+   {"NORMAL",0,DXGI_FORMAT_R32G32B32_FLOAT,0,52,D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA,0}};
   D3D12_GRAPHICS_PIPELINE_STATE_DESC p{};
-  p.pRootSignature=root_.Get();p.InputLayout={inputs,6};
+  p.pRootSignature=root_.Get();p.InputLayout={inputs,7};
   p.VS={vs->GetBufferPointer(),vs->GetBufferSize()};p.PS={ps->GetBufferPointer(),ps->GetBufferSize()};
   p.SampleMask=UINT_MAX;p.SampleDesc.Count=1;
   p.RasterizerState.FillMode=D3D12_FILL_MODE_SOLID;p.RasterizerState.CullMode=D3D12_CULL_MODE_NONE;
@@ -193,6 +274,8 @@ float4 ps(P p):SV_TARGET {
   auto* d=device_.device();
   D3D12_DESCRIPTOR_HEAP_DESC h{};h.NumDescriptors=1;h.Type=D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
   if(FAILED(d->CreateDescriptorHeap(&h,IID_PPV_ARGS(&shadowDepth_))))return false;
+  if(FAILED(d->CreateDescriptorHeap(&h,IID_PPV_ARGS(&cameraDSV_))))return false;
+  h.NumDescriptors=2;
   h.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;h.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
   if(FAILED(d->CreateDescriptorHeap(&h,IID_PPV_ARGS(&shadowView_))))return false;
   D3D12_HEAP_PROPERTIES heap{};heap.Type=D3D12_HEAP_TYPE_DEFAULT;
@@ -234,6 +317,16 @@ float4 ps(P p):SV_TARGET {
     nullptr,IID_PPV_ARGS(depth_.ReleaseAndGetAddressOf()))))return false;
   d->CreateRenderTargetView(color_.Get(),nullptr,rtv_->GetCPUDescriptorHandleForHeapStart());
   d->CreateDepthStencilView(depth_.Get(),nullptr,dsv_->GetCPUDescriptorHandleForHeapStart());
+  desc.Format=DXGI_FORMAT_R32_TYPELESS;
+  if(FAILED(d->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&desc,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+     nullptr,IID_PPV_ARGS(cameraDepth_.ReleaseAndGetAddressOf()))))return false;
+  D3D12_DEPTH_STENCIL_VIEW_DESC ds{};ds.Format=DXGI_FORMAT_D32_FLOAT;ds.ViewDimension=D3D12_DSV_DIMENSION_TEXTURE2D;
+  d->CreateDepthStencilView(cameraDepth_.Get(),&ds,cameraDSV_->GetCPUDescriptorHandleForHeapStart());
+  D3D12_SHADER_RESOURCE_VIEW_DESC srv{};srv.Format=DXGI_FORMAT_R32_FLOAT;srv.ViewDimension=D3D12_SRV_DIMENSION_TEXTURE2D;
+  srv.Shader4ComponentMapping=D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;srv.Texture2D.MipLevels=1;
+  auto handle=shadowView_->GetCPUDescriptorHandleForHeapStart();
+  handle.ptr+=d->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+  d->CreateShaderResourceView(cameraDepth_.Get(),&srv,handle);
   w_=w;h_=h;return true;
  }
 public:
@@ -248,11 +341,23 @@ public:
    SUCCEEDED(d->CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,allocator_.Get(),pipeline_.Get(),IID_PPV_ARGS(&list_)))&&
    SUCCEEDED(list_->Close());
  }
+ bool environment(const Environment* map){
+  if(failed_||!list_)return false;
+  if(!map){panorama_.Reset();return true;}
+  if(!map->valid())return false;
+  Ptr<ID3D12Resource> next;
+  const auto bytes=map->rgb.size()*sizeof(float);
+  if(!buffer(bytes,true,next))return false;
+  void* data=nullptr;D3D12_RANGE none{0,0};
+  if(FAILED(next->Map(0,&none,&data)))return false;
+  std::memcpy(data,map->rgb.data(),bytes);next->Unmap(0,nullptr);
+  panorama_=std::move(next);return true;
+ }
  bool upload(const std::vector<Vertex>& mesh,const std::vector<Texture>& textures={}){
   if(failed_||!list_||mesh.empty()||mesh.size()%3||mesh.size()>360000)return false;
   if(textures.size()>64)return false;
   for(const auto& v:mesh)
-   if(v.surface.colorMap>textures.size()||v.surface.normalMap>textures.size()||
+   if(!std::isfinite(v.nx)||!std::isfinite(v.ny)||!std::isfinite(v.nz)||v.surface.colorMap>textures.size()||v.surface.normalMap>textures.size()||
       !std::isfinite(v.u)||!std::isfinite(v.v)||!std::isfinite(v.x)||!std::isfinite(v.y)||!std::isfinite(v.z))return false;
   // Offset table, then width, height and tightly packed RGBA8 for each image.
   std::vector<UINT> packed(textures.size()+1);
@@ -295,33 +400,37 @@ public:
   list_->IASetVertexBuffers(0,1,&vb);list_->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
   const float yaw=c.yaw*.01745329252f,pitch=c.pitch*.01745329252f,f=1.8f*std::min(w,h);
   float params[]={std::cos(yaw),std::sin(yaw),std::cos(pitch),std::sin(pitch),
-   f/w,f/h,2*c.panX/w,-2*c.panY/h,c.distance,c.floor,c.keyX,0,c.metal?1.f:0.f,c.shadow?1.f:0.f};
-  if(c.shadow){
+   f/w,f/h,2*c.panX/w,-2*c.panY/h,c.distance,c.floor,c.keyX,0,c.metal?1.f:0.f,c.shadow?1.f:0.f,
+   c.ao?1.f:0.f,c.skin?1.f:0.f,panorama_?1.f:0.f,std::clamp(c.exposure,-5.f,5.f)};
+  auto depthPass=[&](ID3D12Resource* target,D3D12_CPU_DESCRIPTOR_HANDLE dsv,UINT width,UINT height,float pass){
    D3D12_RESOURCE_BARRIER transition{};transition.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-   transition.Transition={shadow_.Get(),0,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_DEPTH_WRITE};
+   transition.Transition={target,0,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_DEPTH_WRITE};
    list_->ResourceBarrier(1,&transition);
-   const auto shadowDS=shadowDepth_->GetCPUDescriptorHandleForHeapStart();
-   list_->ClearDepthStencilView(shadowDS,D3D12_CLEAR_FLAG_DEPTH,1,0,0,nullptr);
-   list_->OMSetRenderTargets(0,nullptr,FALSE,&shadowDS);
-   D3D12_VIEWPORT sv{0,0,float(shadowSize),float(shadowSize),0,1};
-   D3D12_RECT sr{0,0,LONG(shadowSize),LONG(shadowSize)};
+   list_->ClearDepthStencilView(dsv,D3D12_CLEAR_FLAG_DEPTH,1,0,0,nullptr);
+   list_->OMSetRenderTargets(0,nullptr,FALSE,&dsv);
+   D3D12_VIEWPORT sv{0,0,float(width),float(height),0,1};
+   D3D12_RECT sr{0,0,LONG(width),LONG(height)};
    list_->RSSetViewports(1,&sv);list_->RSSetScissorRects(1,&sr);
    list_->SetPipelineState(shadowPipeline_.Get());
-   params[11]=2;
-   list_->SetGraphicsRoot32BitConstants(0,14,params,0);
+   params[11]=pass;
+   list_->SetGraphicsRoot32BitConstants(0,18,params,0);
    list_->DrawInstanced(count_,1,0,0);
-   params[11]=0;
-   list_->OMSetRenderTargets(1,&rt,FALSE,&ds);
-   list_->RSSetViewports(1,&vp);list_->RSSetScissorRects(1,&rect);
+   list_->OMSetRenderTargets(0,nullptr,FALSE,nullptr);
    std::swap(transition.Transition.StateBefore,transition.Transition.StateAfter);
    list_->ResourceBarrier(1,&transition);
-   list_->SetPipelineState(pipeline_.Get());
-  }
+  };
+  if(c.shadow)depthPass(shadow_.Get(),shadowDepth_->GetCPUDescriptorHandleForHeapStart(),shadowSize,shadowSize,2);
+  if(c.ao)depthPass(cameraDepth_.Get(),cameraDSV_->GetCPUDescriptorHandleForHeapStart(),w,h,0);
+  params[11]=0;
+  list_->OMSetRenderTargets(1,&rt,FALSE,&ds);
+  list_->RSSetViewports(1,&vp);list_->RSSetScissorRects(1,&rect);
+  list_->SetPipelineState(pipeline_.Get());
   ID3D12DescriptorHeap* heaps[]={shadowView_.Get()};
   list_->SetDescriptorHeaps(1,heaps);
   list_->SetGraphicsRootDescriptorTable(2,shadowView_->GetGPUDescriptorHandleForHeapStart());
   list_->SetGraphicsRootShaderResourceView(1,maps_->GetGPUVirtualAddress());
-  list_->SetGraphicsRoot32BitConstants(0,14,params,0);
+  list_->SetGraphicsRootShaderResourceView(3,panorama_?panorama_->GetGPUVirtualAddress():maps_->GetGPUVirtualAddress());
+  list_->SetGraphicsRoot32BitConstants(0,18,params,0);
   list_->DrawInstanced(count_,1,0,0);
   if(c.shadow){
    list_->SetGraphicsRoot32BitConstant(0,0x3f800000,11);

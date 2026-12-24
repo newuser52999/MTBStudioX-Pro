@@ -12,6 +12,6 @@ struct Surface {
  unsigned colorMap=0,normalMap=0;
  float normalScale=1;
 };
-struct Vertex {float x,y,z;Surface surface;float u=0,v=0;};
-static_assert(sizeof(Vertex)==13*sizeof(float));
+struct Vertex {float x,y,z;Surface surface;float u=0,v=0,nx=0,ny=0,nz=0;};
+static_assert(sizeof(Vertex)==16*sizeof(float));
 }
