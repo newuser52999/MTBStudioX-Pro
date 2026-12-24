@@ -1,6 +1,7 @@
 #pragma once
 #include "../Core/hybrid_engine.hpp"
-#include "../Core/local_ai_startup.hpp"
+#include "../Core/managed_llama_server.hpp"
+#include <commdlg.h>
 #include <chrono>
 #include <future>
 #include <stdexcept>
@@ -15,7 +16,7 @@ class LocalAiPanel {
 public:
  enum Control : int {
   Server=3101, Model, Remember, Connect, Disconnect, Folder,
-  Status, Stores, Prompt, Ask, Answer, Sources, EnableProject, Discover
+  Status, Stores, Prompt, Ask, Answer, Sources, EnableProject, Discover, Managed, ModelFile, Browse
  };
 private:
  hybrid::HybridEngine& engine_;
@@ -25,10 +26,12 @@ private:
  std::filesystem::path directory_;
  Preferences profile_;
  std::shared_ptr<Connection> connection_;
+ std::shared_ptr<ai::startup::ManagedLlamaServer> server_;
+ bool cancel_open_=false;
  std::future<std::shared_ptr<Connection>> opening_;
  std::future<ai::AiTaskResponse> answering_;
  std::future<ai::LocalModelProbeResult> listing_;
- std::wstring status_=L"Start a local server, then use Find models or enter its model ID.";
+ std::wstring status_=L"Select Start llama.cpp and choose a GGUF, or connect to a running server.";
  std::wstring stores_;
  bool initial_project_=true;
  bool discard_reply_=false;
@@ -64,8 +67,12 @@ private:
   const auto& policy=engine_.project().ai();
   return engine_.project().open()&&policy.enabled()&&policy.provider()==sim_make::AiProvider::Local;
  }
+ bool managed()const{return IsDlgButtonChecked(window_,Managed)==BST_CHECKED;}
+ bool matches_files(const Preferences& value)const {
+  return value.managed()==managed()&&(!managed()||value.gguf==read(ModelFile));
+ }
  bool matches_connection()const {
-  return connection_&&read(Server)==connection_->preferences.endpoint&&
+  return connection_&&matches_files(connection_->preferences)&&read(Server)==connection_->preferences.endpoint&&
          read(Model)==connection_->preferences.model;
  }
  void fields_changed() {
@@ -85,14 +92,19 @@ private:
    DrawMenuBar(owner_);
   }
   if(!window_)return;
-  for(int id:{Server,Model,Remember,Connect,Discover})enable(id,!busy());
-  enable(Disconnect,!busy()&&(connected||profile_.connect_on_start));
+  for(int id:{Server,Model,Remember,Connect,Managed})enable(id,!busy());
+  enable(Discover,!busy()&&!managed());
+  enable(ModelFile,!busy()&&managed());
+  enable(Browse,!busy()&&managed());
+  const bool cancellable=server_&&opening_.valid()&&!cancel_open_;
+  enable(Disconnect,cancellable||(!busy()&&(connected||profile_.connect_on_start)));
+  set(Disconnect,cancellable?L"Cancel":L"Disconnect");
   enable(Ask,!busy()&&project_ok&&matches_connection());
   enable(Prompt,!busy());
   ShowWindow(GetDlgItem(window_,EnableProject),
              connected&&!project_ok&&engine_.project().open()?SW_SHOWNA:SW_HIDE);
   enable(EnableProject,!busy()&&connected&&!project_ok&&engine_.project().open());
-  set(Connect,connected?L"Reconnect":L"Connect");
+  set(Connect,connected?L"Reconnect":managed()?L"Start":L"Connect");
   set(Ask,answering_.valid()?L"Working...":L"Ask");
   set(Status,listing_.valid()?L"Looking for models on the local server...":status_);
   set(Stores,connected&&!project_ok?L"This project has local AI turned off. Enable it to send a question.":stores_);
@@ -104,6 +116,10 @@ private:
    case StoreStatus::Recovered:return std::to_wstring(count)+L" (backup)";
    default:return std::to_wstring(count);
   }
+ }
+ void stop_server() {
+  if(server_)server_->stop();
+  server_.reset();
  }
  void release_connection() {
   if(!connection_)return;
@@ -123,6 +139,21 @@ private:
    SendMessageW(field,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(text.c_str()));
   }
   set(Model,wide(suggest&&models.size()==1?models.front():previous));
+ }
+ void choose_model() {
+  std::wstring path(32768,L'\0');
+  OPENFILENAMEW dialog{};
+  dialog.lStructSize=sizeof(dialog);
+  dialog.hwndOwner=window_;
+  dialog.lpstrFilter=L"GGUF model (*.gguf)\0*.gguf\0";
+  dialog.lpstrFile=path.data();
+  dialog.nMaxFile=static_cast<DWORD>(path.size());
+  dialog.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR|OFN_EXPLORER;
+  if(GetOpenFileNameW(&dialog)){
+   path.resize(std::wcslen(path.c_str()));
+   set(ModelFile,path);
+   fields_changed();
+  }
  }
  void discover() {
   Preferences input;
@@ -154,18 +185,27 @@ private:
  void start_connect() {
   if(busy())return;
   if(!SetTimer(owner_,Timer,100,nullptr))throw std::runtime_error("Local AI timer");
-  opening_=std::async(std::launch::async,[profile=profile_,path=directory_,exchange=exchange_]{
-   auto next=std::make_shared<Connection>(profile,exchange);
+  cancel_open_=false;
+  if(server_&&!server_->matches(profile_))stop_server();
+  if(profile_.managed()&&!server_)server_=std::make_shared<ai::startup::ManagedLlamaServer>(profile_);
+  opening_=std::async(std::launch::async,[profile=profile_,path=directory_,exchange=exchange_,server=server_] ()mutable{
+   if(server){
+    server->start();
+    exchange=[server](const ai::LocalHttpRequest& request){return server->exchange(request);};
+   }
+   auto next=std::make_shared<Connection>(profile,std::move(exchange));
    next->open(path);
    return next;
   });
-  status_=L"Checking local models and loading saved evidence...";
+  status_=server_?L"Starting llama.cpp and waiting for the model to load...":
+                  L"Checking local models and loading saved evidence...";
   stores_.clear();
   set(Answer,L"");set(Sources,L"");
   refresh();
  }
  void finish_connect() {
   auto next=opening_.get();
+  if(cancel_open_)return;
   release_connection();
   auto& runtime=engine_.ai_runtime();
   connection_=std::move(next);
@@ -177,16 +217,21 @@ private:
    engine_.project().configure_ai(sim_make::AiProvider::Local,true,false);
   switch(connection_->status){
    case ai::LocalModelProbeStatus::Ready:
-    status_=L"Ready  |  "+wide(connection_->preferences.model);break;
+    status_=ready_status();break;
    case ai::LocalModelProbeStatus::ModelUnavailable:
     status_=L"Model ID not listed by this server. Check the ID and reconnect.";break;
    case ai::LocalModelProbeStatus::InvalidResponse:
     status_=L"Invalid model list. Check the server and reconnect.";break;
    default:status_=L"Server unavailable. Start it and reconnect to use the model.";break;
   }
+  if(server_&&!server_->error().empty())status_=server_->error();
   stores_=L"References: "+describe(connection_->references,connection_->reference_count)+
           L"     Learning records: "+describe(connection_->lessons,connection_->lesson_count);
   if(!connection_->provider.ready())stores_+=L"     Offline guidance only";
+ }
+ std::wstring ready_status()const {
+  return (server_?L"Ready  |  llama.cpp managed by editor  |  ":L"Ready  |  ")+
+         wide(connection_->preferences.model);
  }
  void ask() {
   if(busy()||!local_project()||!matches_connection())return;
@@ -212,7 +257,7 @@ private:
   if(connection_->provider.ready()){
    reply_failed_=!answer.ok||answer.used_offline_fallback;
    status_=reply_failed_?L"No model reply. Check the server or try again.":
-                         L"Ready  |  "+wide(connection_->preferences.model);
+                         ready_status();
   }
   if(!answer.ok){
    set(Sources,L"No model reply or matching offline guidance. Check the server and reconnect.");
@@ -240,12 +285,27 @@ private:
         nullptr,nullptr,SW_SHOWNORMAL))<=32)set(Status,L"Could not open the local AI folder.");
    return;
   }
-  if(busy())return;
-  if(id==Discover){discover();return;}
+  if(id==Disconnect&&server_&&opening_.valid()){
+   cancel_open_=true;
+   stop_server();
+  }else if(busy())return;
+  if(id==Managed){
+   if(managed()){
+    if(read(Server)=="http://127.0.0.1:8080")set(Server,L"http://127.0.0.1:18080");
+    if(read(Model).empty())set(Model,L"mtb-local");
+    CheckDlgButton(window_,Remember,BST_CHECKED);
+   }
+   refresh();
+   fields_changed();
+   if(managed())set(Status,L"Choose a GGUF file and press Start or Reconnect to apply settings.");
+   return;
+  }
+  if(id==Browse){if(managed())choose_model();return;}
+  if(id==Discover){if(!managed())discover();return;}
   if(id==Remember){
    const bool checked=IsDlgButtonChecked(window_,Remember)==BST_CHECKED;
-   if(checked&&(profile_.endpoint!=read(Server)||profile_.model!=read(Model)||!connection_)){
-    set(Status,L"Press Connect to save the startup settings.");return;
+   if(checked&&(!matches_files(profile_)||profile_.endpoint!=read(Server)||profile_.model!=read(Model)||!connection_)){
+    set(Status,L"Apply the connection to save the startup settings.");return;
    }
    auto updated=profile_;
    updated.connect_on_start=checked;
@@ -262,6 +322,14 @@ private:
    value.model=read(Model);
    value.endpoint=read(Server);
    value.connect_on_start=IsDlgButtonChecked(window_,Remember)==BST_CHECKED;
+   if(managed()){
+    value.gguf=read(ModelFile);
+    if(!value.managed()||!value.valid()){
+     set(Status,L"Use 127.0.0.1, port 1024-65535, a simple model ID and a local GGUF.");return;
+    }
+    while(value.endpoint.back()=='/')value.endpoint.pop_back();
+    set(Server,wide(value.endpoint));
+   }
    if(!value.valid()){
     set(Status,L"Use a loopback HTTP address with a port and a model ID. Omit /v1.");return;
    }
@@ -274,6 +342,7 @@ private:
    auto disabled=profile_;
    disabled.connect_on_start=false;
    const bool saved=ai::startup::save_profile(directory_,disabled);
+   stop_server();
    release_connection();
    clear_conversation();
    if(saved)profile_=disabled;
@@ -311,20 +380,25 @@ private:
   if(connection_)update_models(connection_->provider.discovered_models(),false);
   SendMessageW(server,EM_SETLIMITTEXT,128,0);
   SendMessageW(model,CB_LIMITTEXT,128,0);
-  control(L"BUTTON",L"Connect on startup",Remember,WS_TABSTOP|BS_AUTOCHECKBOX,18,82,204,32);
+  control(L"BUTTON",L"Start llama.cpp",Managed,WS_TABSTOP|BS_AUTOCHECKBOX,18,80,172,30);
+  CheckDlgButton(window_,Managed,profile_.managed()?BST_CHECKED:BST_UNCHECKED);
+  auto file=control(L"EDIT",wide(profile_.gguf).c_str(),ModelFile,edit,192,80,362,30);
+  SendMessageW(file,EM_SETLIMITTEXT,3072,0);
+  control(L"BUTTON",L"GGUF...",Browse,button,564,80,118,30);
+  control(L"BUTTON",L"Connect on startup",Remember,WS_TABSTOP|BS_AUTOCHECKBOX,18,120,204,32);
   CheckDlgButton(window_,Remember,profile_.connect_on_start?BST_CHECKED:BST_UNCHECKED);
-  control(L"BUTTON",L"Connect",Connect,button,230,82,122,32);
-  control(L"BUTTON",L"Disconnect",Disconnect,button,362,82,132,32);
-  control(L"BUTTON",L"Open AI folder",Folder,button,504,82,178,32);
-  control(L"STATIC",L"",Status,SS_NOPREFIX|SS_ENDELLIPSIS,18,130,664,25);
-  control(L"STATIC",L"",Stores,SS_NOPREFIX,18,158,664,42);
-  control(L"STATIC",L"Question",0,0,18,205,150,24);
-  control(L"BUTTON",L"Enable local AI for project",EnableProject,button,416,192,266,32);
-  const auto prompt=control(L"EDIT",L"",Prompt,multi|ES_WANTRETURN,18,234,664,76);
+  control(L"BUTTON",L"Connect",Connect,button,230,120,122,32);
+  control(L"BUTTON",L"Disconnect",Disconnect,button,362,120,132,32);
+  control(L"BUTTON",L"Open AI folder",Folder,button,504,120,178,32);
+  control(L"STATIC",L"",Status,SS_NOPREFIX|SS_ENDELLIPSIS,18,164,664,25);
+  control(L"STATIC",L"",Stores,SS_NOPREFIX,18,190,664,38);
+  control(L"STATIC",L"Question",0,0,18,231,150,24);
+  control(L"BUTTON",L"Enable local AI for project",EnableProject,button,416,216,266,32);
+  const auto prompt=control(L"EDIT",L"",Prompt,multi|ES_WANTRETURN,18,258,664,70);
   SendMessageW(prompt,EM_SETLIMITTEXT,16384,0);
-  control(L"BUTTON",L"Ask",Ask,button,544,320,138,34);
-  control(L"STATIC",L"Answer",0,0,18,331,150,24);
-  control(L"EDIT",L"",Answer,multi|ES_READONLY,18,362,664,172);
+  control(L"BUTTON",L"Ask",Ask,button,544,336,138,34);
+  control(L"STATIC",L"Answer",0,0,18,347,150,24);
+  control(L"EDIT",L"",Answer,multi|ES_READONLY,18,378,664,156);
   control(L"STATIC",L"Sources",0,0,18,548,150,24);
   control(L"EDIT",L"",Sources,multi|ES_READONLY,18,574,664,62);
   refresh();
@@ -338,7 +412,7 @@ private:
   }
   if(self)try{
    if(msg==WM_CREATE){self->build();return 0;}
-   if(msg==WM_COMMAND&&((LOWORD(a)==Server&&HIWORD(a)==EN_CHANGE)||
+   if(msg==WM_COMMAND&&(((LOWORD(a)==Server||LOWORD(a)==ModelFile)&&HIWORD(a)==EN_CHANGE)||
       (LOWORD(a)==Model&&(HIWORD(a)==CBN_EDITCHANGE||HIWORD(a)==CBN_SELCHANGE)))){
     // The combo edit text is updated after CBN_SELCHANGE returns.
     PostMessageW(w,WM_APP+1,0,0);return 0;
@@ -428,6 +502,7 @@ public:
  }
  void shutdown() {
   KillTimer(owner_,Timer);
+  stop_server();
   release_connection();
  }
 };

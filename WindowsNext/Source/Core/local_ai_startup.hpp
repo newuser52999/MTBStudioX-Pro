@@ -11,10 +11,38 @@ struct Preferences {
  bool connect_on_start=false;
  std::string endpoint="http://127.0.0.1:8080";
  std::string model;
+ // An empty path always means an independently managed endpoint.
+ std::string gguf;
+
+ bool managed()const{return !gguf.empty();}
+ bool managed_settings_valid()const {
+  std::string host,path;
+  std::uint16_t port=0;
+  if(!local_llm_detail::parse_loopback_url(endpoint,host,port,path)||!path.empty()||
+     host!="127.0.0.1"||port<1024)return false;
+  const auto alnum=[](unsigned char c){
+   return (c>='A'&&c<='Z')||(c>='a'&&c<='z')||(c>='0'&&c<='9');
+  };
+  if(model.empty()||!alnum(model.front()))return false;
+  for(unsigned char c:model)if(!alnum(c)&&c!='-'&&c!='_'&&c!='.')return false;
+
+  // Only drive-absolute Windows filenames. Never allow a command line,
+  // network share, device name or alternate data stream in the profile.
+  if(gguf.size()<9||gguf.size()>3072||!local_llm_detail::valid_utf8(gguf)||
+     !((gguf[0]>='A'&&gguf[0]<='Z')||(gguf[0]>='a'&&gguf[0]<='z'))||
+     gguf[1]!=':'||(gguf[2]!='\\'&&gguf[2]!='/'))return false;
+  for(std::size_t i=2;i<gguf.size();++i){
+   const auto c=static_cast<unsigned char>(gguf[i]);
+   if(c<32||c==127||c=='"'||c==':'||c=='|'||c=='<'||c=='>'||c=='?'||c=='*')return false;
+  }
+  auto ext=gguf.substr(gguf.size()-5);
+  for(auto& c:ext)if(c>='A'&&c<='Z')c=static_cast<char>(c+'a'-'A');
+  return ext==".gguf";
+ }
 
  LocalLlmConfig config()const {
   LocalLlmConfig cfg;
-  cfg.runtime=LocalModelRuntimeKind::GenericOpenAICompat;
+  cfg.runtime=managed()?LocalModelRuntimeKind::LlamaCpp:LocalModelRuntimeKind::GenericOpenAICompat;
   // The client runs on CPU. The server chooses its own inference hardware.
   cfg.device_provider=Provider::LocalCpu;
   cfg.base_url=endpoint;
@@ -32,7 +60,8 @@ struct Preferences {
   return local_llm_detail::parse_loopback_url(endpoint,host,port,path)&&path.empty();
  }
  bool valid()const {
-  return valid_endpoint()&&local_llm_detail::valid_model_id(model)&&model.find_first_not_of(' ')!=std::string::npos;
+  return valid_endpoint()&&local_llm_detail::valid_model_id(model)&&model.find_first_not_of(' ')!=std::string::npos&&
+         (!managed()||managed_settings_valid());
  }
 };
 
@@ -48,15 +77,16 @@ inline ProfileStatus read_profile(const std::filesystem::path& directory,Prefere
  if(!std::filesystem::exists(file,ec))return ec?ProfileStatus::Invalid:ProfileStatus::Missing;
  if(!std::filesystem::is_regular_file(file,ec)||ec)return ProfileStatus::Invalid;
  std::ifstream input(file,std::ios::binary);
- std::array<char,1025> bytes{};
+ std::array<char,4097> bytes{};
  input.read(bytes.data(),bytes.size());
  if(!input.eof()||input.bad()||input.gcount()<=0)return ProfileStatus::Invalid;
  std::istringstream lines(std::string(bytes.data(),static_cast<std::size_t>(input.gcount())));
  std::string header,enabled;
  Preferences parsed;
- if(!std::getline(lines,header)||header!="MTBLOCALAI 1"||
+ if(!std::getline(lines,header)||(header!="MTBLOCALAI 1"&&header!="MTBLOCALAI 2")||
     !std::getline(lines,enabled)||(enabled!="0"&&enabled!="1")||
     !std::getline(lines,parsed.endpoint)||!std::getline(lines,parsed.model)||
+    (header=="MTBLOCALAI 2"&&(!std::getline(lines,parsed.gguf)||parsed.gguf.empty()))||
     lines.peek()!=std::char_traits<char>::eof()||!parsed.valid())return ProfileStatus::Invalid;
  parsed.connect_on_start=enabled=="1";
  out=std::move(parsed);
@@ -65,8 +95,9 @@ inline ProfileStatus read_profile(const std::filesystem::path& directory,Prefere
 
 inline bool save_profile(const std::filesystem::path& directory,const Preferences& value) {
  if(directory.empty()||!value.valid())return false;
- const auto bytes=std::string("MTBLOCALAI 1\n")+(value.connect_on_start?"1":"0")+"\n"+
-                  value.endpoint+"\n"+value.model+"\n";
+ const auto bytes=std::string(value.managed()?"MTBLOCALAI 2\n":"MTBLOCALAI 1\n")+
+                  (value.connect_on_start?"1":"0")+"\n"+value.endpoint+"\n"+value.model+"\n"+
+                  (value.managed()?value.gguf+"\n":"");
  return v2::learning_detail::atomic_write(directory/"connection.cfg",bytes);
 }
 

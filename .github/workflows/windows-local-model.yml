@@ -1,0 +1,54 @@
+name: Native Windows local model
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex-ai-v2-managed-server-20261224-development]
+    paths:
+      - 'WindowsNext/**'
+      - '.github/workflows/windows-local-model.yml'
+permissions:
+  contents: read
+jobs:
+  native-inference:
+    runs-on: windows-2022
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the editor and live GUI driver
+        shell: pwsh
+        run: |
+          cmake -S WindowsNext -B build -A x64 -DBUILD_TESTING=OFF
+          if ($LASTEXITCODE) { throw 'Configuration failed' }
+          cmake --build build --config Release --parallel --target mtbstudiox_pro ai_managed_gui_live_test
+      - name: Fetch and verify the pinned CPU server and Qwen model
+        shell: pwsh
+        run: |
+          function Get-VerifiedFile($Uri, $File, $Digest) {
+            curl.exe --fail --silent --show-error --location --retry 3 --max-time 300 --proto '=https' --output $File $Uri
+            if ($LASTEXITCODE) { throw "Download failed for $File" }
+            $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $File).Hash
+            if ($hash -ne $Digest) { throw "Unexpected digest for $File" }
+            Write-Host "Verified SHA256 $hash  $File"
+          }
+          Get-VerifiedFile 'https://github.com/ggml-org/llama.cpp/releases/download/b6500/llama-b6500-bin-win-cpu-x64.zip' 'cpu.zip' '73e00267e852e666a6fce2c3fb7a2603dd1934a37259f3f45c2c1b6983fa605a'
+          Get-VerifiedFile 'https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q5_k_m.gguf' 'Qwen test.gguf' '041474553fcabfc2a2d67903f9d2c2e50bd92528e670da4f33b5d0ce6e59fd55'
+          Expand-Archive -LiteralPath cpu.zip -DestinationPath build/Release/LocalAI
+      - name: Exercise GUI startup, real CPU inference, restart and disconnect
+        timeout-minutes: 6
+        shell: pwsh
+        run: |
+          [Environment]::OSVersion.VersionString
+          Get-FileHash 'build/Release/MTBStudioX Pro.exe'
+          & './build/Release/ai_managed_gui_live_test.exe' './build/Release/MTBStudioX Pro.exe' 'Qwen test.gguf' | Tee-Object -FilePath native-inference.txt
+          if ($LASTEXITCODE) { throw "Live GUI test failed with exit code $LASTEXITCODE" }
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: tested-windows-editor
+          path: |
+            build/Release/MTBStudioX Pro.exe
+            build/Release/resize_rgba.cso
+            native-inference.txt
+          if-no-files-found: error
