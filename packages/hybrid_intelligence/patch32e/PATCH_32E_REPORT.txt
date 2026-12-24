@@ -1,0 +1,28 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE PATCH 32E
+Knowledge Deduplication and Evidence-Based Algorithm Comparison
+
+FEATURES
+- Portable SHA-256 implementation with known-vector tests.
+- Normalized content digest for title, summary and content.
+- Exact duplicate detection and bounded token-Jaccard near-duplicate suggestions.
+- Deterministic ranking of candidate matches.
+- No automatic merge, deletion, retirement or replacement.
+- Benchmark observations keyed by algorithm, workload and metric.
+- Weighted means using recorded sample counts.
+- Requires both algorithms to have matching workload/metric/direction, minimum sample counts, correctness_passed and licence_approved before comparison is eligible.
+- Explicitly reports workload-specific results; never claims universal superiority or statistical significance.
+- Standalone CMake/CTest target with 11 checks.
+
+LIMITATIONS
+- Similarity is lexical and may miss semantic duplicates or produce false positives.
+- SHA-256 identifies normalized content, not authorship, provenance, trust or licence.
+- Benchmark records are supplied by the caller; this module does not run benchmarks, validate hardware controls, compute variance/confidence intervals or establish statistical significance.
+- Weighted mean comparison is a decision aid, not an automatic algorithm selector.
+- No mutation of existing knowledge entries.
+- Compilation and CTest have not yet been executed.
+- No Editor/AppShell/root CMake/CI changes.
+
+NEXT
+- Add benchmark harness provenance: hardware, compiler, flags, build ID, repetitions and raw sample distributions.
+- Add statistical comparison and workload-specific recommendation thresholds.
+- Add review workflow for duplicate merge/retirement with reversible audit records.
