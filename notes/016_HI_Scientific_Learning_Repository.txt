@@ -1,0 +1,23 @@
+MTBSTUDIOX PRO — NOTE 016
+Date: 2026-12-24
+Package: Hybrid Intelligence — Patch 12
+
+Goal
+Keep a durable record of why algorithms succeed or fail, so MTB AI can reuse evidence instead of repeating mistakes.
+
+Implemented
+- Append-only local experiment log.
+- Retains algorithm identity/version, workload, source reference, evidence digest, licence ID, measured scores, memory use, outcome, timestamp, lesson and failure reason.
+- Stores both positive and negative results.
+- Bounded record fields and read limits.
+- Escaped text fields so tabs/newlines do not corrupt the log.
+- Workload-based retrieval and corrupt-line reporting.
+- Standalone C++20 build and tests.
+
+Verification
+GNU C++ 14.2 Release, strict warnings-as-errors; CMake configure/build passed; CTest 1/1 passed; 9 test checks.
+
+Important boundaries
+This stores evidence; it does not train model weights or autonomously change production algorithms. It is not yet tamper-evident or multi-process safe. Cross-process locking, durable fsync/transaction handling, hash chaining/signatures, deduplication and connection to Patch 11 remain future work.
+
+Branch: codex/hi-learning-repository-20261224
