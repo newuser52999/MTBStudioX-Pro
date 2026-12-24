@@ -1,0 +1,16 @@
+MTBSTUDIOX PRO — PATCH 61
+Two-Bone IK Compile Blocker Repair
+
+DEFECT FOUND
+Source review of Patch 60 found a namespace typo in TwoBoneIkSolution: the endpoint member was declared as proc::Vec3 even though the actual project vector type is mtbx::procgen::Vec3. This prevents the IK header and dependent test target from compiling.
+
+REPAIR
+- Correct the endpoint member type to procgen::Vec3.
+- Add a compile-time static_assert in character_mesh_tests.cpp that verifies TwoBoneIkSolution::end is exactly procgen::Vec3.
+- Keep the change isolated to the IK header and its test source.
+
+VERIFICATION
+The incorrect namespace token is absent from the endpoint declaration and the test now has a compile-time type assertion. This is source-level verification only; compilation and CTest have not been run. Run Patch 38 standalone CMake/CTest and Windows MSVC /W4 /WX before merge.
+
+SCOPE
+Only two_bone_ik.hpp, character_mesh_tests.cpp and this note are changed. No Editor, AppShell, root CMakeLists.txt or CI files touched.
