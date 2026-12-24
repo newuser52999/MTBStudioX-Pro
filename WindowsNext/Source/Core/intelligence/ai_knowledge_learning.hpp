@@ -484,6 +484,20 @@ class EnhancedEpisodicMemoryStore final {
       << static_cast<unsigned>(r.outcome) << '|' << r.root_cause << '|'
       << r.why_explanation << '|' << r.metric_name << '|'
       << std::setprecision(17) << r.metric_value << '|' << r.hardware_backend << '|'
+      << r.hardware_vendor << '|' << r.hardware_architecture << '|'
+      << r.hardware_driver_version << '|' << r.hardware_runtime_version << '|'
+      << r.hardware_memory_bytes << '|'
+      << r.formula << '|' << r.implementation_reference << '|' << r.provenance << '|' << r.licence;
+    for (const auto& tag : r.tags) s << '|' << tag;
+    return s.str();
+  }
+  static std::string canonical_legacy(const AlgorithmLearningRecord& r) {
+    std::ostringstream s;
+    s << static_cast<unsigned>(r.studio) << '|' << r.algorithm_id << '|'
+      << r.profile_name << '|' << r.parameters_summary << '|'
+      << static_cast<unsigned>(r.outcome) << '|' << r.root_cause << '|'
+      << r.why_explanation << '|' << r.metric_name << '|'
+      << std::setprecision(17) << r.metric_value << '|' << r.hardware_backend << '|'
       << r.formula << '|' << r.implementation_reference << '|' << r.provenance << '|' << r.licence;
     for (const auto& tag : r.tags) s << '|' << tag;
     return s.str();
@@ -599,9 +613,22 @@ class EnhancedEpisodicMemoryStore final {
       r.tags.resize(tag_count);
       for (auto& t : r.tags) if (!(in >> std::quoted(t))) return false;
       if (!valid(r) || !ids.insert(r.id).second) return false;
-      const auto hash = learning_detail::hex64(learning_detail::fnv1a64(canonical(r)));
-      if (!hashes.insert(hash).second) return false;
-      if (r.content_id != hash) return false;
+      const auto stored_hash = learning_detail::hex64(
+          learning_detail::fnv1a64(version3 ? canonical(r) : canonical_legacy(r)));
+      if (r.content_id != stored_hash) return false;
+      // V1/V2 records did not include device identity in their content key.
+      // Re-key them during migration so benchmarks from different devices can
+      // coexist without collapsing into one evidence record.
+      if (!version3) {
+        if (!version2 || r.benchmark_evidence == BenchmarkEvidenceKind::Measured ||
+            r.benchmark_evidence == BenchmarkEvidenceKind::IndependentlyReproduced)
+          r.benchmark_evidence = r.metric_name.empty()
+              ? BenchmarkEvidenceKind::NotRecorded
+              : BenchmarkEvidenceKind::LegacyUnclassified;
+        r.content_id = learning_detail::hex64(
+            learning_detail::fnv1a64(canonical(r)));
+      }
+      if (!hashes.insert(r.content_id).second) return false;
       next.push_back(std::move(r));
     }
     in >> std::ws;
