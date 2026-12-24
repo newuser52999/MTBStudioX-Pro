@@ -5,11 +5,13 @@
 #include <vector>
 namespace mtbx::hi::appcontainer {
 enum class Status : unsigned char {
- Completed, InvalidRequest, PlatformUnsupported, ProfileFailed, WorkspaceAclFailed,
+ Completed, InvalidRequest, ApprovalRequired, NotDisposable, PlatformUnsupported, ProfileFailed, WorkspaceAclFailed,
  ExecutableAclFailed, JobSetupFailed, AttributeSetupFailed, ProcessCreateFailed,
  JobAssignFailed, ResumeFailed, TimedOut, WaitFailed, ExitCodeFailed
 };
 struct Request {
+ bool explicitly_approved{false};
+ bool workspace_is_disposable{false};
  std::wstring workspace_root;
  std::wstring executable_relative_path;
  std::wstring working_directory_relative_path{L"."};
