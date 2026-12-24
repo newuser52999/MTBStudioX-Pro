@@ -31,6 +31,13 @@ struct ExperimentRecord {
     std::string source_revision;
     std::string hardware_profile = "unspecified";
     std::string runtime_configuration = "unspecified";
+    // Reproduction contract: deterministic input/seed, build toolchain and
+    // measurement protocol. "unspecified" is retained for legacy records but
+    // cannot qualify a run for algorithm review.
+    std::string input_fingerprint = "unspecified";
+    std::uint64_t random_seed = 0;
+    std::string toolchain_fingerprint = "unspecified";
+    std::string measurement_protocol = "unspecified";
     std::string output_hash;
     std::string evidence_reference;
     std::string lesson;
@@ -49,10 +56,16 @@ struct AlgorithmAssessment {
     std::size_t cancelled = 0;
     bool mixed_implementation = false;
     bool mixed_hardware_configuration = false;
+    bool mixed_reproduction_contract = false;
+    bool reproducible = false;
     std::string implementation_version;
     std::string source_revision;
     std::string hardware_profile;
     std::string runtime_configuration;
+    std::string input_fingerprint;
+    std::uint64_t random_seed = 0;
+    std::string toolchain_fingerprint;
+    std::string measurement_protocol;
     double mean_score = 0.0;
     double score_variance = 0.0;
     std::vector<std::string> lessons;
@@ -110,6 +123,9 @@ public:
             !bounded(record.source_revision, 128) ||
             !bounded(record.hardware_profile, 256) ||
             !bounded(record.runtime_configuration, 256) ||
+            !bounded(record.input_fingerprint, 256) ||
+            !bounded(record.toolchain_fingerprint, 256) ||
+            !bounded(record.measurement_protocol, 256) ||
             !bounded(record.output_hash, 256) ||
             !bounded(record.evidence_reference, 1024) ||
             !bounded(record.lesson, kMaxText, false) ||
@@ -139,6 +155,10 @@ public:
                 result.source_revision = record.source_revision;
                 result.hardware_profile = record.hardware_profile;
                 result.runtime_configuration = record.runtime_configuration;
+                result.input_fingerprint = record.input_fingerprint;
+                result.random_seed = record.random_seed;
+                result.toolchain_fingerprint = record.toolchain_fingerprint;
+                result.measurement_protocol = record.measurement_protocol;
             } else {
                 if (result.implementation_version != record.algorithm_version ||
                     result.source_revision != record.source_revision)
@@ -146,6 +166,11 @@ public:
                 if (result.hardware_profile != record.hardware_profile ||
                     result.runtime_configuration != record.runtime_configuration)
                     result.mixed_hardware_configuration = true;
+                if (result.input_fingerprint != record.input_fingerprint ||
+                    result.random_seed != record.random_seed ||
+                    result.toolchain_fingerprint != record.toolchain_fingerprint ||
+                    result.measurement_protocol != record.measurement_protocol)
+                    result.mixed_reproduction_contract = true;
             }
             ++result.samples;
             if (record.outcome == ExperimentOutcome::Succeeded) {
@@ -176,6 +201,13 @@ public:
             result.warnings.push_back("Evidence spans multiple algorithm versions or source revisions; split the benchmark before comparing or reviewing.");
         if (result.mixed_hardware_configuration)
             result.warnings.push_back("Evidence spans multiple hardware profiles or runtime configurations; split the benchmark before comparing or reviewing.");
+        if (result.mixed_reproduction_contract)
+            result.warnings.push_back("Evidence spans different inputs, random seeds, toolchains or measurement protocols; split the benchmark before comparing or reviewing.");
+        result.reproducible = result.samples != 0 && !result.mixed_reproduction_contract &&
+            result.input_fingerprint != "unspecified" && result.toolchain_fingerprint != "unspecified" &&
+            result.measurement_protocol != "unspecified";
+        if (!result.reproducible)
+            result.warnings.push_back("Reproduction metadata is incomplete; this evidence cannot qualify for algorithm review.");
         if (result.partials != 0)
             result.warnings.push_back("Partial outcomes are retained and are not counted as successes.");
         if (result.failures != 0)
@@ -205,6 +237,21 @@ public:
         if (a.hardware_profile != b.hardware_profile ||
             a.runtime_configuration != b.runtime_configuration) {
             result.reason = "Candidate and baseline must use the same hardware profile and runtime configuration.";
+            return result;
+        }
+        if (a.mixed_reproduction_contract || b.mixed_reproduction_contract) {
+            result.reason = "Mixed reproduction contracts cannot be pooled into one comparison.";
+            return result;
+        }
+        if (a.input_fingerprint != b.input_fingerprint ||
+            a.random_seed != b.random_seed ||
+            a.toolchain_fingerprint != b.toolchain_fingerprint ||
+            a.measurement_protocol != b.measurement_protocol) {
+            result.reason = "Candidate and baseline must use the same input, seed, toolchain and measurement protocol.";
+            return result;
+        }
+        if (!a.reproducible || !b.reproducible) {
+            result.reason = "Complete reproduction metadata is required for a comparable benchmark.";
             return result;
         }
         if (candidate == baseline || a.successes == 0 || b.successes == 0) {
@@ -243,6 +290,8 @@ public:
             comparison.baseline_samples < policy.minimum_samples)
             return fail("Minimum successful sample count not met.");
         const auto assessment = assess(candidate, task_fingerprint, benchmark_version);
+        if (!assessment.reproducible)
+            return fail("Candidate evidence lacks a complete reproduction contract.");
         const auto completed_samples = assessment.successes + assessment.partials + assessment.failures;
         // Cancelled runs remain in the ledger and are surfaced as warnings, but
         // are not completed attempts and must not dilute the failure rate.

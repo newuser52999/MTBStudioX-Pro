@@ -191,5 +191,59 @@ int main() {
     }
     if (!fixed_hardware.compare("candidate", "baseline", "character-humanoid-v2",
         "quality-suite-2").comparable) return 35;
+
+    // Inputs, seeds, toolchain and measurement protocol are part of the
+    // reproducibility contract and must match between candidate and baseline.
+    CreativeExperimentLedger mixed_reproduction;
+    for (int i = 0; i < 6; ++i) {
+        auto candidate_run = sample(("candidate-repro-" + std::to_string(i)).c_str(),
+            "candidate", 0.95);
+        auto baseline_run = sample(("baseline-repro-" + std::to_string(i)).c_str(),
+            "baseline", 0.70);
+        if (i == 5) candidate_run.input_fingerprint = "sha256:different-fixture";
+        if (!mixed_reproduction.add(candidate_run) || !mixed_reproduction.add(baseline_run)) return 38;
+    }
+    const auto repro_assessment = mixed_reproduction.assess("candidate",
+        "character-humanoid-v2", "quality-suite-2");
+    if (!repro_assessment.mixed_reproduction_contract || repro_assessment.reproducible ||
+        repro_assessment.warnings.empty()) return 39;
+    if (mixed_reproduction.compare("candidate", "baseline", "character-humanoid-v2",
+        "quality-suite-2").comparable) return 40;
+
+    CreativeExperimentLedger different_seed;
+    for (int i = 0; i < 6; ++i) {
+        auto candidate_run = sample(("candidate-seed-" + std::to_string(i)).c_str(),
+            "candidate", 0.95);
+        auto baseline_run = sample(("baseline-seed-" + std::to_string(i)).c_str(),
+            "baseline", 0.70);
+        baseline_run.random_seed += 1;
+        if (!different_seed.add(candidate_run) || !different_seed.add(baseline_run)) return 41;
+    }
+    if (different_seed.compare("candidate", "baseline", "character-humanoid-v2",
+        "quality-suite-2").comparable) return 42;
+
+    CreativeExperimentLedger different_toolchain;
+    for (int i = 0; i < 6; ++i) {
+        auto candidate_run = sample(("candidate-toolchain-" + std::to_string(i)).c_str(),
+            "candidate", 0.95);
+        auto baseline_run = sample(("baseline-toolchain-" + std::to_string(i)).c_str(),
+            "baseline", 0.70);
+        baseline_run.toolchain_fingerprint = "clang-19-CXX17-Wall";
+        if (!different_toolchain.add(candidate_run) || !different_toolchain.add(baseline_run)) return 43;
+    }
+    if (different_toolchain.compare("candidate", "baseline", "character-humanoid-v2",
+        "quality-suite-2").comparable) return 44;
+
+    CreativeExperimentLedger legacy_metadata;
+    for (int i = 0; i < 6; ++i) {
+        auto candidate_run = sample(("candidate-legacy-" + std::to_string(i)).c_str(),
+            "candidate", 0.95);
+        auto baseline_run = sample(("baseline-legacy-" + std::to_string(i)).c_str(),
+            "baseline", 0.70);
+        candidate_run.input_fingerprint = "unspecified";
+        if (!legacy_metadata.add(candidate_run) || !legacy_metadata.add(baseline_run)) return 45;
+    }
+    if (legacy_metadata.compare("candidate", "baseline", "character-humanoid-v2",
+        "quality-suite-2").comparable) return 46;
     return 0;
 }
