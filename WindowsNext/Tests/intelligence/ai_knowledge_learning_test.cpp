@@ -164,6 +164,11 @@ int main() {
   failure.metric_value = 4.7;
   failure.benchmark_evidence = BenchmarkEvidenceKind::Measured;
   failure.hardware_backend = "cpu";
+  failure.hardware_vendor = "AMD";
+  failure.hardware_architecture = "Ryzen 7 7800X3D";
+  failure.hardware_driver_version = "cpu-runtime-1";
+  failure.hardware_runtime_version = "native-c++20";
+  failure.hardware_memory_bytes = 32ull * 1024ull * 1024ull * 1024ull;
   failure.quality_score = 0.1;
   failure.tick = 1;
   failure.verified = true;
@@ -191,6 +196,68 @@ int main() {
   invalid_evidence.benchmark_evidence = static_cast<BenchmarkEvidenceKind>(255);
   check(!evidence_store.record(invalid_evidence),
     "Reject invalid benchmark evidence classifications");
+
+  AlgorithmLearningRecord unidentified_measured = failure;
+  unidentified_measured.id = "lr:unidentified-measured";
+  unidentified_measured.hardware_architecture.clear();
+  check(!evidence_store.record(unidentified_measured),
+    "Reject measured benchmark evidence without device identity");
+
+  EnhancedEpisodicMemoryStore hardware_store(8);
+  auto amd_measured = failure;
+  amd_measured.id = "lr:amd-gfx1150-measured";
+  amd_measured.algorithm_id = "algo:amd-render";
+  amd_measured.hardware_backend = "amd-igpu";
+  amd_measured.hardware_vendor = "AMD";
+  amd_measured.hardware_architecture = "gfx1150";
+  amd_measured.hardware_driver_version = "32.0.21045.1000";
+  amd_measured.hardware_runtime_version = "HIP-7";
+  amd_measured.hardware_memory_bytes = 32ull * 1024ull * 1024ull * 1024ull;
+  amd_measured.outcome = LearningOutcome::Succeeded;
+  amd_measured.why_explanation = "Measured AMD gfx1150 rendering benchmark.";
+  check(hardware_store.record(amd_measured),
+    "Record measured benchmark with AMD device identity");
+
+  auto nvidia_measured = amd_measured;
+  nvidia_measured.id = "lr:nvidia-cuda-measured";
+  nvidia_measured.algorithm_id = "algo:nvidia-render";
+  nvidia_measured.hardware_vendor = "NVIDIA";
+  nvidia_measured.hardware_architecture = "sm_90";
+  nvidia_measured.hardware_backend = "cuda";
+  nvidia_measured.why_explanation = "Measured NVIDIA CUDA rendering benchmark.";
+  check(hardware_store.record(nvidia_measured),
+    "Record separate NVIDIA benchmark identity");
+
+  auto amd_estimate = amd_measured;
+  amd_estimate.id = "lr:amd-estimated";
+  amd_estimate.algorithm_id = "algo:amd-estimate";
+  amd_estimate.benchmark_evidence = BenchmarkEvidenceKind::Estimated;
+  amd_estimate.hardware_vendor.clear();
+  amd_estimate.hardware_architecture.clear();
+  amd_estimate.hardware_driver_version.clear();
+  amd_estimate.hardware_runtime_version.clear();
+  amd_estimate.hardware_memory_bytes = 0;
+  amd_estimate.why_explanation = "Estimated AMD rendering performance.";
+  check(hardware_store.record(amd_estimate),
+    "Allow estimates but keep them separate from measured device results");
+
+  HardwareBenchmarkTarget amd_target;
+  amd_target.vendor = "AMD";
+  amd_target.architecture = "gfx1150";
+  amd_target.driver_version = "32.0.21045.1000";
+  amd_target.runtime_version = "HIP-7";
+  amd_target.minimum_memory_bytes = 16ull * 1024ull * 1024ull * 1024ull;
+  const auto amd_candidates = hardware_store.recall_for_hardware(
+      "rendering benchmark", StudioDomain::Game, 8, false,
+      RecallPurpose::AllEvidence, amd_target);
+  check(amd_candidates.size() == 1 &&
+        amd_candidates.front().id == "lr:amd-gfx1150-measured",
+    "Hardware recall excludes NVIDIA results and unmeasured estimates");
+  amd_target.architecture = "gfx1100";
+  check(hardware_store.recall_for_hardware(
+      "rendering benchmark", StudioDomain::Game, 8, false,
+      RecallPurpose::AllEvidence, amd_target).empty(),
+    "Hardware recall rejects mismatched AMD GPU architecture");
   auto independently_reproduced = estimated_metric;
   independently_reproduced.id = "lr:independently-reproduced-metric";
   independently_reproduced.benchmark_evidence =
