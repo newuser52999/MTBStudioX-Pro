@@ -207,6 +207,8 @@ if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_test(NAME lsr_path_bsdf_test COMMAND lsr_path_bsdf_test)
  add_executable(lsr_temporal_history_test Tests/lsr_temporal_history_test.cpp)
  add_test(NAME lsr_temporal_history_test COMMAND lsr_temporal_history_test)
+ add_executable(hdr_output_test Tests/hdr_output_test.cpp)
+ add_test(NAME hdr_output_test COMMAND hdr_output_test)
 endif()
 
 # Fence-keyed GPU resource retirement that hands allocations back to the
