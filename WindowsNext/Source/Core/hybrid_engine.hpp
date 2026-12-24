@@ -711,7 +711,7 @@ public:
   ai_runtime_.configure_policy(offline_first,online_permitted,paid_consent,external_data_consent);
   const bool npu_ready=(detect_npu()==NpuStatus::Detected)||
       (preferences_.compute==settings::Compute::NPU&&detect_npu()!=NpuStatus::NotDetected);
-  return ai_runtime_.execute(request,npu_ready,preferred);
+  return ai_runtime_.execute(request,npu_ready,preferred,ai::studio_from_engine(project_.setup().engine));
  }
  std::vector<ai::LocalKnowledgeMatch> query_offline_knowledge(
      const std::string& query,const std::string& domain={},std::size_t max_results=5)const {

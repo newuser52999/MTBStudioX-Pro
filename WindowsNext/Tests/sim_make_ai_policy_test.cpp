@@ -21,9 +21,15 @@ public:
  mtb::ai::Provider id()const override{return id_;}
  bool ready()const override{return ready_;}
  bool supports_task(const std::string&)const override{return supports_;}
- bool execute(const mtb::ai::AiTaskRequest& request,const std::vector<mtb::ai::LocalKnowledgeMatch>& hits,
+ bool execute_local(const mtb::ai::AiTaskRequest& request,
+                    const std::vector<mtb::ai::LocalKnowledgeMatch>& hits,
+                    const mtb::ai::LocalInferenceEvidence& evidence,
+                    std::string& text,std::string& provenance)override {
+  warnings=evidence.warnings;
+  return execute(request,hits,text,provenance);
+ }
+ bool execute(const mtb::ai::AiTaskRequest&,const std::vector<mtb::ai::LocalKnowledgeMatch>& hits,
               std::string& response_text,std::string& provenance_out)override {
-  warnings=request.local_failure_warnings;
   ++calls;
   if(!succeeds_)return false;
   response_text=reply+" (hits="+std::to_string(hits.size())+")";
@@ -299,7 +305,7 @@ int main(){
  if(captured_post_body.find("Incomplete restore after a short write.")==std::string::npos||
     captured_post_body.find("verify-restore")==std::string::npos||
     captured_post_body.find("untrusted episodic evidence")==std::string::npos||
-    llm_runtime.memory().size()!=1||!llm_req.local_failure_warnings.empty())return 51;
+    llm_runtime.memory().size()!=1)return 51;
  const std::string emoji="\xF0\x9F\x98\x80";
  for(std::size_t i=0;i<=4;++i){
   const auto prefix=mtb::ai::intelligence_detail::utf8_prefix("a"+emoji+"b",1+i);

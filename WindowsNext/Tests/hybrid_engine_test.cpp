@@ -115,7 +115,19 @@ int main(){
  engine_llm_cfg.base_url="http://localhost:52625";
  engine_llm_cfg.model_id="llama3.2:1b";
  engine_llm_cfg.enabled=true;
- ai::LocalLlmProvider engine_llm(engine_llm_cfg,[](const ai::LocalHttpRequest& r)->ai::LocalHttpResponse{
+ auto durable=std::make_shared<ai::v2::EnhancedEpisodicMemoryStore>();
+ ai::v2::AlgorithmLearningRecord sample;
+ sample.id="game:physics";
+ sample.studio=ai::v2::StudioDomain::Game;
+ sample.algorithm_id="stage-physics";
+ sample.why_explanation="Game-specific measured timestep.";
+ sample.provenance="physics-fixture";
+ sample.licence="MIT";
+ if(!durable->record(sample))return 41;
+ ai_host.ai_runtime().learning().attach(durable);
+ std::string local_body;
+ ai::LocalLlmProvider engine_llm(engine_llm_cfg,[&](const ai::LocalHttpRequest& r)->ai::LocalHttpResponse{
+  local_body=r.body;
   if(r.url!="http://localhost:52625/v1/chat/completions")return {404,""};
   return {200,"{\"choices\":[{\"message\":{\"content\":\"Local model grounded game stage guidance.\"}}]}"};
  });
@@ -124,5 +136,8 @@ int main(){
  if(!engine_llm_reply.ok||engine_llm_reply.used_remote||engine_llm_reply.used_offline_fallback||
     engine_llm_reply.provider!=ai::Provider::LocalCpu||
     engine_llm_reply.provenance!="local-llm:fastflowlm/llama3.2:1b")return 40;
+ const auto scoped=ai_host.query_ai({"stage physics"});
+ if(!scoped.ok||scoped.local_evidence_ids.size()!=1||
+    local_body.find("physics-fixture")==std::string::npos)return 42;
  return 0;
 }

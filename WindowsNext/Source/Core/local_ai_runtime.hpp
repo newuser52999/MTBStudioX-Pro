@@ -1,5 +1,6 @@
 #pragma once
 #include "mtb_ai_intelligence.hpp"
+#include "intelligence/local_learning_context.hpp"
 #ifdef _WIN32
 #include "npu_detection.hpp"
 #endif
@@ -19,7 +20,6 @@ struct AiTaskRequest {
  bool allow_remote=false;
  bool learn_on_success=false;
  std::string learn_entry_id;
- std::vector<std::string> local_failure_warnings;
 };
 
 struct AiTaskResponse {
@@ -33,6 +33,7 @@ struct AiTaskResponse {
  std::vector<LocalKnowledgeMatch> context_hits;
  std::vector<std::string> warnings;
  std::vector<std::string> action_steps;
+ std::vector<std::string> local_evidence_ids;
 };
 
 class AiInferenceProvider {
@@ -45,6 +46,12 @@ public:
                       const std::vector<LocalKnowledgeMatch>& local_context,
                       std::string& response_text,
                       std::string& provenance_out)=0;
+ virtual bool execute_local(const AiTaskRequest& request,
+                            const std::vector<LocalKnowledgeMatch>& local_context,
+                            const LocalInferenceEvidence&,
+                            std::string& response_text,std::string& provenance_out) {
+  return execute(request,local_context,response_text,provenance_out);
+ }
 };
 
 // Local-first MTB AI orchestrator. Combines local hardware/model execution
@@ -54,6 +61,7 @@ public:
 class LocalAiRuntime {
  std::vector<AiInferenceProvider*> providers_;
  IntelligenceCore intelligence_;
+ LocalLearningContext learning_;
  ProviderHealthTracker health_{2,30};
  bool offline_first_=true;
  bool online_allowed_=false;
@@ -82,6 +90,8 @@ class LocalAiRuntime {
   return nullptr;
  }
 public:
+ LocalLearningContext& learning(){return learning_;}
+ const LocalLearningContext& learning()const{return learning_;}
  IntelligenceCore& intelligence(){return intelligence_;}
  const IntelligenceCore& intelligence()const{return intelligence_;}
  LocalKnowledgeBase& knowledge(){return intelligence_.knowledge();}
@@ -116,11 +126,11 @@ public:
  }
 
  AiTaskResponse execute(const AiTaskRequest& request,bool npu_hardware_detected=true,
-                        Provider preferred=Provider::None) {
+                        Provider preferred=Provider::None,StudioDomain default_studio=StudioDomain::Shared) {
   AiTaskResponse response;
   if(request.prompt.empty()||request.prompt.size()>16384)return response;
   const StudioDomain target_studio=request.domain.empty()?
-      StudioDomain::Shared:studio_from_domain_string(request.domain);
+      default_studio:studio_from_domain_string(request.domain);
   const auto reasoning=intelligence_.reason(
    {request.prompt,target_studio,false,request.max_context_hits,5});
   const auto& hits=reasoning.retrieved_knowledge;
@@ -134,8 +144,7 @@ public:
   auto caps=probe_capabilities(request.domain,npu_hardware_detected);
 
   // Try local providers first (with immediate per-request fallback across NPU -> GPU -> CPU).
-  AiTaskRequest local_request=request;
-  local_request.local_failure_warnings=reasoning.warnings;
+  std::optional<LocalInferenceEvidence> evidence;
   for(int attempt=0;attempt<4;++attempt){
    const Provider local_preferred=(preferred!=Provider::Claude)?preferred:Provider::None;
    const Provider chosen=select_resilient(caps,health_,tick_,Policy{false,false,false},local_preferred);
@@ -143,7 +152,15 @@ public:
    AiInferenceProvider* provider=find_provider(chosen);
    if(!provider)break;
    std::string text,prov;
-   if(provider->execute(local_request,hits,text,prov)&&!text.empty()){
+   if(!evidence){
+    evidence.emplace();
+    if(request.max_context_hits){
+     evidence->warnings=reasoning.warnings;
+     evidence->records=learning_.recall(request.prompt,target_studio,request.max_context_hits);
+    }
+   }
+   if(provider->execute_local(request,hits,*evidence,text,prov)&&!text.empty()){
+    for(const auto& record:evidence->records)response.local_evidence_ids.push_back(record.id);
     health_.record_success(chosen);
     response.ok=true;
     response.provider=chosen;
