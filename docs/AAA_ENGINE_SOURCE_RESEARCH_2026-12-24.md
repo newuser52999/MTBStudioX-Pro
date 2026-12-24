@@ -88,3 +88,10 @@ When a user asks whether an engine is AAA-ready, the AI must:
 10. Return a gate-by-gate readiness report and a concrete next repair list. Never invent a percentage or claim "AAA complete" while any required gate is missing, failed or inconclusive.
 
 The AI should route research by domain: Game/Rendering/Physics; Character/Anime/Animation; Stage/Asset Pipeline; Video/Film; Music/Audio; Hybrid AI; Export/Platform. SharedCore reliability, save/reopen integrity and provenance/licensing remain mandatory for all release profiles.
+
+## 2026-12-25 candidate review: meshoptimizer v1.3
+
+- Upstream release: https://github.com/zeux/meshoptimizer/releases/tag/v1.3 (signed commit abbreviated `9e1f07b` in release metadata). Tagged top-level MIT licence inspected at https://github.com/zeux/meshoptimizer/blob/v1.3/LICENSE.md; licence blob `468827f4b86ef754465396a9e163db25af406626`, copyright Arseny Kapoulkine 2016–2026.
+- Candidate only: CPU-side meshlet/cluster construction, vertex-cache optimization and simplification for existing asset/LOD pipeline. Existing MTB implementation must be located and benchmarked before any dependency is selected. Do not use experimental voxel remeshing to replace rigged or artist-authored topology without attribute/deformation preservation evidence.
+- No code reused. Full commit pin, individual source-file and transitive-dependency notice audit remain required before reuse; gltfpack and optional compression dependencies are not approved by the top-level licence alone.
+- Proposed comparison: valid indices, preserved material/skin/morph attributes and bounds, geometric deviation and image review, CPU time, peak UMA allocation and target GPU frame-time distributions on identical assets; Windows/Linux and CPU-only path, no CUDA. Keep results separate from reference knowledge and training data; no measurements yet.
