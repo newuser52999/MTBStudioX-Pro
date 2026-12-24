@@ -102,6 +102,22 @@ int main() {
   bool deduped = false;
   check(!store.record(duplicate, &deduped) && deduped,
     "Canonical content hash deduplicates records independently of record ID");
+  // Delimiter characters in values must not make distinct field boundaries hash alike.
+  AlgorithmLearningRecord delimiter_a = failure;
+  delimiter_a.id = "lr:delimiter-a";
+  delimiter_a.algorithm_id = "algo|controller";
+  delimiter_a.profile_name = "racing";
+  AlgorithmLearningRecord delimiter_b = failure;
+  delimiter_b.id = "lr:delimiter-b";
+  delimiter_b.algorithm_id = "algo";
+  delimiter_b.profile_name = "controller|racing";
+  EnhancedEpisodicMemoryStore delimiter_store(4);
+  check(delimiter_store.record(delimiter_a),
+    "Store first record with delimiter in algorithm identifier");
+  bool delimiter_deduped = false;
+  check(delimiter_store.record(delimiter_b, &delimiter_deduped) && !delimiter_deduped,
+    "Length-prefixed canonical encoding prevents delimiter-boundary fingerprint collision");
+
 
   for (int i=0; i<6; ++i) {
     AlgorithmLearningRecord r;
