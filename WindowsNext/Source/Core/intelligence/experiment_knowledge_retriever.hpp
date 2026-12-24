@@ -51,14 +51,28 @@ inline bool is_retrievable_outcome(const ExperimentFinding& f,
     return false;
 }
 
-inline RetrievalResult retrieve_experiment_knowledge(
+// Internal shared ranking path. Indexed queries visit immutable records directly.
+inline RetrievalResult retrieve_experiment_knowledge_impl(
     const std::vector<ExperimentFinding>& records,
-    const KnowledgeQuery& query) {
+    const KnowledgeQuery& query,
+    const std::vector<std::size_t>* indices,
+    std::size_t* examined) {
     RetrievalResult result;
     if (query.task_class.empty() || query.max_results == 0) return result;
 
-    for (std::size_t i = 0; i < records.size(); ++i) {
+    const auto better = [](const RankedFinding& a, const RankedFinding& b) {
+        if (a.relevance_score != b.relevance_score)
+            return a.relevance_score > b.relevance_score;
+        return a.source_index < b.source_index;
+    };
+    const std::size_t count = indices ? indices->size() : records.size();
+    for (std::size_t position = 0; position < count; ++position) {
+        const std::size_t i = indices ? (*indices)[position] : position;
+        if (i >= records.size()) continue;
         const auto& f = records[i];
+        if (indices && !query.allow_cross_studio &&
+            f.studio != query.requesting_studio && f.studio != Studio::Shared) continue;
+        if (examined) ++*examined;
         std::string validation_error;
         if (!validate_finding(f, validation_error)) {
             ++result.rejected_invalid;
@@ -125,19 +139,25 @@ inline RetrievalResult retrieve_experiment_knowledge(
             rationale += "; failure lesson retained, not treated as a successful implementation";
         }
 
-        result.findings.push_back(
-            RankedFinding{i, score, high_confidence, std::move(rationale)});
+        // Keep only the best K findings; the heap root is the worst retained one.
+        RankedFinding candidate{i, score, high_confidence, std::move(rationale)};
+        if (result.findings.size() < query.max_results) {
+            result.findings.push_back(std::move(candidate));
+            std::push_heap(result.findings.begin(), result.findings.end(), better);
+        } else if (better(candidate, result.findings.front())) {
+            std::pop_heap(result.findings.begin(), result.findings.end(), better);
+            result.findings.back() = std::move(candidate);
+            std::push_heap(result.findings.begin(), result.findings.end(), better);
+        }
     }
-
-    std::stable_sort(result.findings.begin(), result.findings.end(),
-        [](const RankedFinding& a, const RankedFinding& b) {
-            if (a.relevance_score != b.relevance_score)
-                return a.relevance_score > b.relevance_score;
-            return a.source_index < b.source_index;
-        });
-    if (result.findings.size() > query.max_results)
-        result.findings.resize(query.max_results);
+    std::sort_heap(result.findings.begin(), result.findings.end(), better);
     return result;
+}
+
+inline RetrievalResult retrieve_experiment_knowledge(
+    const std::vector<ExperimentFinding>& records,
+    const KnowledgeQuery& query) {
+    return retrieve_experiment_knowledge_impl(records, query, nullptr, nullptr);
 }
 
 } // namespace mtb::ai::v2::learning
