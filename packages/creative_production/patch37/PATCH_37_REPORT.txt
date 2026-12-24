@@ -1,0 +1,35 @@
+MTBSTUDIOX PRO — PATCH 37
+Creative Production Integration: Terrain + Mesh + Scatter + Shared Stage Registry
+
+SOURCE INTEGRATION
+- Orchestrates existing seeded terrain generation, terrain mesh conversion and deterministic scatter.
+- Samples generated terrain height bilinearly so placed props sit on the terrain surface.
+- Enforces vertex, triangle and memory budgets before returning a stage bundle.
+- Publishes a completed stage to the Patch 34 shared asset registry only when caller supplies
+  matching artifact provenance, approved licence, validation evidence and production approval.
+- Preserves explicit studio/profile allowlists and registry memory-budget assignment checks.
+- Does not fabricate hashes, licence approval, validation evidence or production approval.
+
+DEFECT FOUND AND FIXED
+- Patch 35 generation.hpp declared MeshResult using Status before Status was declared.
+  This is an ill-formed C++ declaration order and blocks compilation of consumers including
+  the procedural-generation header. Patch 37 reorders Error/Status before MeshResult.
+
+TESTS
+- 18 integration regression checks authored.
+- CMake/CTest target added with strict warning flags.
+- Tests have not yet been compiled or executed in this environment.
+
+LIMITATIONS
+- Stage output is an in-memory bundle, not serialized Project V9 content.
+- Terrain is still a heightfield; no buildings, foliage meshes, erosion, caves, roads,
+  collision, navmesh, lighting bake, LOD, materials or renderer upload.
+- Scatter returns generic placements, not generated species/prop meshes.
+- No character mesh/skin weights, animal rigging, animation, GUI or export.
+- Caller must supply a real cryptographic content hash and storage URI; this patch does not
+  calculate or persist them.
+- This patch does not implement persistent asset storage or save/load recovery.
+
+BOUNDARIES
+- Isolated branch stacked on Patch 36.
+- No Editor, AppShell, root CMakeLists.txt or CI changes.
