@@ -132,6 +132,7 @@ jobs:
           project_asset_removal_test
           project_video_asset_resolver_test
           project_wav_dialogue_audio_source_test
+          recording_space_test
           settings_test
           sim_make_ai_policy_test
           sim_make_asset_browser_test

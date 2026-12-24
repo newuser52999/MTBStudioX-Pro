@@ -133,6 +133,8 @@ Saved project WAV clips stream through TimelineAudio. Use the dedicated timeline
 
 The native 48 kHz test played 50 minutes and the Windows harness under Wine played the last 40 minutes of the imported copy without inserted silence. These runs began before the high-rate adjustment. The revised queues passed 60 format cases and 220 additional stereo trials at 192 kHz.
 
+- [x] Free-space check robustness (Claude, 2026-12-24). `Source/AppShell/recording_space.hpp`: the "Free at least N MiB more" shortfall now saturates instead of wrapping when a damaged header reports a size near 2^64 (it used to ask for 64 MiB), and the available-space label switches to GB where MB would have read "1024 MB". New `recording_space_test` (CMake and smoke) covers exact fits and one-byte misses, unknown space, saturation, labels, the 8 MiB recheck interval of `RecordingSpace`, the specific error it throws, and `recording_placement` / `recording_fits` (a later sound moves the append point but never becomes the video target; 24-hour bounds). It fails on the old header. It and `media_import_job_test` passed under address and undefined behavior sanitizers and a Linux CMake Release ctest. Nothing new to see on a PC beyond the existing low-space import line.
+
 ### Pending manual Windows checks and Claude handoff
 
 - [ ] Listen to a long WAV near the beginning and end. Pause, seek, switch output devices and reopen the project. Record the Windows version, output device, sample rate and any gaps.

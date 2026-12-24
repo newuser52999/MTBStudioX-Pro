@@ -902,6 +902,7 @@ if(BUILD_TESTING)
    project_asset_removal
    project_video_asset_resolver
    project_wav_dialogue_audio_source
+   recording_space
    settings
    sim_make_ai_policy
    sim_make_asset_browser
