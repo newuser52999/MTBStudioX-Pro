@@ -7,7 +7,7 @@ using namespace mtbx;
 int main() {
  procgen::CharacterRecipe recipe{};
  const auto rig=procgen::generate_humanoid_rig(recipe);
- if(!rig.status||rig.rig.joints.size()!=20U) return 1;
+ if(!rig.status||rig.rig.joints.size()!=52U) return 1;
  const auto mesh=character::generate_humanoid_mesh(recipe,rig.rig);
  if(!mesh.status) { std::cerr<<mesh.status.detail<<'\n'; return 2; }
  auto collapsed_rig=rig.rig;
@@ -18,7 +18,7 @@ int main() {
  collapsed_rig.joints[1].bind_position.y=0.0;
  collapsed_rig.joints[1].bind_position.z=0.0;
  if(character::generate_humanoid_mesh(recipe,collapsed_rig).status.error!=character::Error::InvalidSkeleton) return 33;
- if(mesh.mesh.vertices.empty()||mesh.mesh.indices.empty()||mesh.mesh.joint_count!=20U) return 3;
+ if(mesh.mesh.vertices.empty()||mesh.mesh.indices.empty()||mesh.mesh.joint_count!=52U) return 3;
  if(!character::validate_character_mesh(mesh.mesh)) return 24;
  auto inward_face=mesh.mesh;
  std::swap(inward_face.indices[1],inward_face.indices[2]);
