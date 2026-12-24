@@ -25,6 +25,7 @@ Result retrieve(const patch12::LearningRepository& repository, const Query& quer
         result.explanation = "learning repository could not be read within its configured limits";
         return result;
     }
+    std::vector<patch12::KnowledgeRecord> matches;
     for (const auto& record : stored.records) {
         if (!query.algorithm_id.empty() && record.algorithm_id != query.algorithm_id) continue;
         if (!query.outcomes.empty() &&
@@ -32,16 +33,18 @@ Result retrieve(const patch12::LearningRepository& repository, const Query& quer
         const auto index = static_cast<std::size_t>(record.outcome);
         if (index >= result.outcome_counts.size()) continue;
         ++result.outcome_counts[index];
-        ++result.total_matches;
-        if (result.records.size() < query.max_results) result.records.push_back(record);
+        matches.push_back(record);
     }
-    std::sort(result.records.begin(), result.records.end(),
+    std::sort(matches.begin(), matches.end(),
         [](const auto& lhs, const auto& rhs) {
             if (lhs.recorded_at_unix_ns != rhs.recorded_at_unix_ns)
                 return lhs.recorded_at_unix_ns > rhs.recorded_at_unix_ns;
             return lhs.event_id < rhs.event_id;
         });
-    result.truncated = result.total_matches > result.records.size();
+    result.total_matches = matches.size();
+    result.truncated = result.total_matches > query.max_results;
+    if (result.truncated) matches.resize(query.max_results);
+    result.records = std::move(matches);
     result.explanation = stored.status == patch12::RepositoryStatus::CorruptRecord
         ? "matching records retrieved; corrupt lines were skipped and must be reviewed"
         : "workload-matched historical evidence; outcomes are not a universal algorithm ranking";
