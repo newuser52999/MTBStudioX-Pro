@@ -1,35 +1,78 @@
-MTBSTUDIOX PRO — PATCH 37
-Creative Production Integration: Terrain + Mesh + Scatter + Shared Stage Registry
+MTBStudioX Pro — MASTER V9E stage integration
+25 December 2026 | Patch 37 | Draft #298 on #294
 
-SOURCE INTEGRATION
-- Orchestrates existing seeded terrain generation, terrain mesh conversion and deterministic scatter.
-- Samples generated terrain height bilinearly so placed props sit on the terrain surface.
-- Enforces vertex, triangle and memory budgets before returning a stage bundle.
-- Publishes a completed stage to the Patch 34 shared asset registry only when caller supplies
-  matching artifact provenance, approved licence, validation evidence and production approval.
-- Preserves explicit studio/profile allowlists and registry memory-budget assignment checks.
-- Does not fabricate hashes, licence approval, validation evidence or production approval.
+Build from the repository root
 
-DEFECT FOUND AND FIXED
-- Patch 35 generation.hpp declared MeshResult using Status before Status was declared.
-  This is an ill-formed C++ declaration order and blocks compilation of consumers including
-  the procedural-generation header. Patch 37 reorders Error/Status before MeshResult.
+The standalone package builds the Patch 33 contract, Patch 34 shared asset
+registry, Patch 35 generator and terrain mesh, and Patch 37 stage builder.
 
-TESTS
-- 18 integration regression checks authored.
-- CMake/CTest target added with strict warning flags.
-- Tests have not yet been compiled or executed in this environment.
+    cmake -S packages/creative_production/patch37 -B build/v9e
+    cmake --build build/v9e --config Release
+    ctest --test-dir build/v9e -C Release --output-on-failure
 
-LIMITATIONS
-- Stage output is an in-memory bundle, not serialized Project V9 content.
-- Terrain is still a heightfield; no buildings, foliage meshes, erosion, caves, roads,
-  collision, navmesh, lighting bake, LOD, materials or renderer upload.
-- Scatter returns generic placements, not generated species/prop meshes.
-- No character mesh/skin weights, animal rigging, animation, GUI or export.
-- Caller must supply a real cryptographic content hash and storage URI; this patch does not
-  calculate or persist them.
-- This patch does not implement persistent asset storage or save/load recovery.
+For shared admission, set MTB_V9C_INCLUDE_DIR to the directory containing
+mtb_uma_memory_manager.hpp from PR #270. The tested revision was
+8dc04a330f25e8e15c401242cd83a67e9b5203f3, header blob
+1577faefb385af508958117b415cf05b88e09e83. A separate checkout is sufficient.
+For example, with that checkout at ../v9c, use a separate build directory.
 
-BOUNDARIES
-- Isolated branch stacked on Patch 36.
-- No Editor, AppShell, root CMakeLists.txt or CI changes.
+    cmake -S packages/creative_production/patch37 -B build/v9e-full -DMTB_V9C_INCLUDE_DIR=../v9c/WindowsNext/Source/Core -DCMAKE_BUILD_TYPE=Release
+    cmake --build build/v9e-full --config Release
+    ctest --test-dir build/v9e-full -C Release --output-on-failure
+
+The full checkout supplies the GeometryProviderRegistry GLB validator and
+WindowsNext Core headers. The catalog adapter uses Windows BCrypt or, on
+non-Windows hosts, OpenSSL Crypto when available. Python 3.8+ enables the
+independent GLB decode test. Run ctest -N to check which suites were included.
+The standalone configuration has five suites. The complete configuration
+has nine, including stage_uma_tests, stage_glb_tests, stage_store_tests and
+stage_glb_decode. The native project file test is enabled within stage_store_tests
+on Windows because HybridProjectSession includes Windows Imaging Component.
+
+Host integration
+
+1. Link mtb_stage_store and include mtbx/production/stage_project.hpp on
+   Windows. Pass the existing initialized shared manager to prepare_resident_stage.
+   Keep the returned read-only bundle handle while reading the terrain.
+   prepare_stage remains available for callers that own their memory accounting.
+2. Pass the bundle, same manager and output byte ceiling to stage_terrain_glb.
+   Keep the returned bytes alive while previewing or saving. Retained CPU vector
+   capacities are charged separately for terrain and GLB. Manager telemetry does
+   not measure allocator overhead, file cache, driver memory or GPU allocations.
+3. Review the export. Supply stage_glb_hash(glb) and stage_glb_path(id) to
+   publish_stage with the matching stage ID, approved provenance, evidence,
+   intended studios and game profiles. A digest alone cannot confer approval.
+4. Under exclusive project ownership, use save_project_stage with the absolute
+   .mtbx or .mtb project path, the open session, GLB, registry, stage ID and
+   new numeric asset ID. It checks the mapped game profile and Game studio,
+   writes a new Assets/Stages/stage_<id>.glb, and asks the existing project
+   writer to save the V9 catalog. Reusing an existing ID or file fails.
+   WindowsNext currently maps Fighting, Platformer, SurvivalHorror and
+   TransportTycoon to their corresponding game profiles.
+5. Use reopen_project_stage with a trusted project path and ID. Only switch
+   the live session after the result contains a project and valid GLB bytes.
+   A changed digest, unsafe asset path or denied allocation leaves the
+   current session untouched. Loading verifies integrity against the trusted
+   catalog. It does not authenticate the origin of a project.
+
+Geometry and persistence
+
+The original declaration order issue in generation.hpp is resolved. The
+stage samples the two indexed triangles of each cell. GLB export recomputes
+placements on the rounded float grid. In the first mesh node, extras.mtbxPlacements
+stores decimal string IDs and positions. These are markers without prop meshes.
+GLB contains positions, normals, UVs and triangle indices. Reopening restores
+the asset reference and exported mesh bytes. The procedural recipe stays separate.
+
+On ordinary save failure the wrapper removes its new catalog row and file.
+CleanupFailed requires checking the project directory. An abrupt process stop
+between the two file operations may leave an unreferenced asset. The V9 writer
+continues to own project backups and recovery. Avoid concurrent mutation of the
+project directory or session while saving. The POSIX no-overwrite path needs
+hard-link support on the target filesystem.
+
+Scope
+
+This package exposes host APIs. Editor UI, world generation beyond the existing
+heightfield, collision, navigation, material authoring, lighting, GPU upload,
+and prop rendering remain outside this patch. No root build or CI changes.
