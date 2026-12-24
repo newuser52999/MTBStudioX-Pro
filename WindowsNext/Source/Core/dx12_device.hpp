@@ -1,5 +1,6 @@
 #pragma once
 #include "engine_services.hpp"
+#include "intelligence/radeon_uma.hpp"
 #include <windows.h>
 #include <dxgi1_4.h>
 #include <d3d12.h>
@@ -27,13 +28,23 @@ public:
   if(device_)return true;
   Microsoft::WRL::ComPtr<IDXGIFactory1> factory;
   if(FAILED(CreateDXGIFactory1(IID_PPV_ARGS(factory.GetAddressOf()))))return false;
+  // The packaged hardware diagnostic can explicitly target an integrated
+  // Radeon on hybrid systems. Normal editor launches keep DXGI ordering.
+  wchar_t option[2]{};
+  const bool require_890m=GetEnvironmentVariableW(L"MTB_DX12_REQUIRE_RADEON_890M",option,2)==1&&option[0]==L'1';
   for(UINT i=0;;++i){
    Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
    if(FAILED(factory->EnumAdapters1(i,adapter.GetAddressOf())))break;
    DXGI_ADAPTER_DESC1 desc{};
    if(FAILED(adapter->GetDesc1(&desc))||!desc.VendorId||!desc.DeviceId||desc.VendorId==0x1414||(desc.Flags&(DXGI_ADAPTER_FLAG_SOFTWARE|DXGI_ADAPTER_FLAG_REMOTE)))continue;
+   if(require_890m&&desc.VendorId!=0x1002)continue;
    Microsoft::WRL::ComPtr<ID3D12Device> candidate;
    if(FAILED(D3D12CreateDevice(adapter.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(candidate.GetAddressOf()))))continue;
+   if(require_890m){
+    D3D12_FEATURE_DATA_ARCHITECTURE arch{};
+    if(FAILED(candidate->CheckFeatureSupport(D3D12_FEATURE_ARCHITECTURE,&arch,sizeof(arch)))||
+       !ai::v2::gpu::radeon_890m(desc.VendorId,desc.DeviceId,true,arch.UMA!=FALSE,desc.Description))continue;
+   }
    D3D12_COMMAND_QUEUE_DESC q{};q.Type=D3D12_COMMAND_LIST_TYPE_DIRECT;
    Microsoft::WRL::ComPtr<ID3D12CommandQueue> queue;
    if(FAILED(candidate->CreateCommandQueue(&q,IID_PPV_ARGS(queue.GetAddressOf()))))continue;

@@ -1,0 +1,121 @@
+#include "../../Source/Core/intelligence/radeon_uma.hpp"
+#include "../../Source/Core/intelligence/gpu_live.hpp"
+#include <iostream>
+#include <limits>
+#include <stdexcept>
+#include <random>
+using namespace mtb::ai::v2::gpu;
+using namespace std::chrono;
+#define CHECK(x) do{if(!(x))throw std::runtime_error(#x);}while(false)
+
+static void adapters(){
+    for(auto name:{L"AMD Radeon(TM) 890M Graphics",L"AMD RADEON 890m",L"Radeon 890M"}){
+        CHECK(radeon_890m(0x1002,1,true,true,name));
+        CHECK(!radeon_890m(0x1002,1,true,false,name));
+        CHECK(!radeon_890m(0x1002,1,false,true,name));
+        CHECK(!radeon_890m(0x1414,1,true,true,name));
+        CHECK(!radeon_890m(0x1002,0,true,true,name));
+    }
+    for(auto name:{L"AMD Radeon 880M",L"AMD Radeon 1890M",L"Radeon 890MX",L"890M",L"Microsoft Basic Render Driver"})
+        CHECK(!radeon_890m(0x1002,1,true,true,name));
+    std::cout<<"PASS only physical AMD Radeon 890M UMA matches\n";
+}
+
+static void admission(){
+    const UmaMemory free{32768*mib,6144*mib,8192*mib,4096*mib};
+    CHECK(free.host_reserve()==2048*mib&&free.local_reserve()==512*mib);
+    CHECK(free.permits(3584*mib,512*mib));
+    CHECK(!free.permits(3584*mib+1));
+    CHECK(!free.permits(3584*mib,512*mib+1));
+    CHECK(!free.permits(1,(std::numeric_limits<std::uint64_t>::max)()));
+    CHECK(!UmaMemory{}.permits(0));
+    auto broken=free;
+    broken.usage=broken.budget+1;
+    CHECK(!broken.headroom()&&!broken.permits(0));
+    broken=free;
+    broken.available=broken.total+1;
+    CHECK(!broken.valid());
+    CHECK(uma_resize_bytes(1,1,1,1)==4*mib+4*65536);
+    CHECK(uma_resize_bytes(1,16384,1,16384)==12*mib+2*65536);
+    CHECK(!uma_resize_bytes(0,1,1,1)&&!uma_resize_bytes(16385,1,1,1));
+    CHECK(uma_resize_bytes(16384,16384,16384,16384)==4100*mib);
+    std::mt19937 rng(890);
+    for(unsigned i=0;i<50000;++i){
+        auto t=free;
+        t.available=(rng()%32769)*mib;
+        t.usage=(rng()%9000)*mib;
+        const std::uint64_t gpu=(rng()%4096)*mib,cpu=(rng()%2048)*mib;
+        CHECK(t.permits(gpu,cpu)==(t.usage+gpu+512*mib<=t.budget&&cpu+gpu+2048*mib<=t.available));
+    }
+    std::cout<<"PASS padded transfers, exact boundaries and 50000 shared memory budget checks\n";
+}
+
+static void pressure(){
+    UmaGuard g;
+    auto now=UmaGuard::Clock::time_point{};
+    const UmaMemory ok{32768*mib,8192*mib,8192*mib,500*mib};
+    auto sample=ok;
+    unsigned reads=0;
+    auto read=[&]{++reads;return sample;};
+    auto step=[&]{CHECK(g.tick(now,read));now+=seconds(1);};
+    CHECK(g.tick(now,read));
+    for(unsigned n=1;n<1000;++n)CHECK(!g.tick(now+milliseconds(n),read));
+    CHECK(reads==1&&!g.conserving());
+    now+=seconds(1);
+    sample.available=2048*mib-1;
+    step();
+    CHECK(g.conserving());
+    sample=ok;
+    for(int n=0;n<3;++n)step();
+    CHECK(g.conserving());
+    sample.usage=sample.budget-512*mib;
+    step();
+    sample=ok;
+    for(int n=0;n<3;++n)step();
+    CHECK(g.conserving());
+    step();
+    CHECK(!g.conserving());
+    sample={};
+    step();
+    CHECK(g.conserving());
+    sample=ok;
+    for(unsigned duration:{4u,8u,16u,32u,64u,64u}){
+        g.pressure(now);
+        for(unsigned i=0;i<duration+3;++i){step();CHECK(g.conserving());}
+        step();
+        CHECK(!g.conserving());
+    }
+    now+=minutes(2);
+    g.pressure(now);
+    CHECK(g.failures()==1);
+    std::cout<<"PASS one driver query per second, recovery hysteresis and capped failure cooldown\n";
+}
+
+static void comparisons(){
+    UploadTuner tune(false);
+    auto now=UploadTuner::Clock::time_point{};
+    auto tick=[&]{
+        const auto choice=tune.next(6,true,now);
+        tune.completed(choice,choice.stream?5:50);
+        now+=milliseconds(16);
+    };
+    for(int i=0;i<56;++i)tick();
+    CHECK(!tune.rounds());
+    for(int i=0;i<1000;++i){
+        auto decision=tune.conserve(6,true);
+        CHECK(decision.stream&&!decision.sample);
+        tune.completed(decision,1);
+        now+=milliseconds(16);
+    }
+    CHECK(!tune.conserve(6,false).stream&&!tune.conserve(0,true).stream);
+    CHECK(!tune.rounds()&&!tune.switches());
+    for(int i=0;i<56;++i)tick();
+    CHECK(!tune.rounds());
+    tick();
+    CHECK(tune.rounds()==1&&tune.streaming());
+    std::cout<<"PASS 1000 allocation-free decisions, discard interrupted observations and resume cleanly\n";
+}
+int main(){
+    try{adapters();admission();pressure();comparisons();}
+    catch(const std::exception& ex){std::cerr<<ex.what()<<'\n';return 1;}
+}

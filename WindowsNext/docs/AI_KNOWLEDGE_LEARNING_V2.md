@@ -108,6 +108,17 @@ The viewport can retain an unchanged image for up to 160 ms. Animation and input
 
 A failed Stream rewrite retries the current frame with a new buffer before submission. The editor records the failure and blocks vertex streaming across launches. Resize shader and resize working-set exclusions are independent. Choose **Retest** to rerun the copy, readback and timing checks. A device loss still requires graphics recovery.
 
+### Radeon 890M shared memory
+
+With **Apply verified** enabled and a tested GPU plan, the editor recognizes a local AMD adapter with a Radeon 890M name and D3D12 unified memory support. Every second of active preview it checks available system RAM and the DXGI local budget. The two limits overlap. A 32 GiB machine cannot allocate all 32 GiB to DirectX. These limits are conservative defaults pending physical measurements.
+
+The host reserve is one sixteenth of visible RAM, bounded between 512 MiB and 2 GiB. The local reserve is one sixteenth of the DXGI budget, bounded between 128 and 512 MiB. A resize must fit under both limits, including estimates for row-padded upload and readback, the two textures, alignment, 4 MiB of overhead and a CPU result buffer. Automatic mode can fall back to CPU. Explicit GPU requests remain on the GPU or report a failure.
+
+When either reserve is breached or memory telemetry is missing, the editor drops idle resize resources, suspends paired timing comparisons and keeps rewriting verified vertex buffers after the fence when the next batch fits. New comparisons begin after four consecutive healthy samples with an extra 512 MiB host and 128 MiB local headroom. Temporary allocation or budget failures add 4 to 64 seconds of cooldown on the current plan. Repeated failures extend this interval. No persistent shader exclusion follows from a temporary shortage. Map failures and pixel mismatches still use the separate persistent health policy.
+
+**Performance monitoring** shows the active policy in the Local AI results label. The hardware test logs the available memory and DXGI headroom. The additional 256-frame offscreen test simulates the pressure signal without exhausting the machine. It checks all 81,920 pixels and requires 160 consecutive rewrites and a complete timing window after recovery.
+
+
 ### Public research and privacy
 
 The background worker makes direct, unauthenticated HTTPS GET requests to fixed locations for [OpenCV area resampling](https://raw.githubusercontent.com/opencv/opencv/4.x/modules/imgproc/include/opencv2/imgproc.hpp) and [W3C alpha compositing](https://www.w3.org/TR/compositing-1/). With **GPU tests** enabled, it also checks [Microsoft HLSL groupshared memory](https://raw.githubusercontent.com/MicrosoftDocs/win32/docs/desktop-src/direct3dhlsl/dx-graphics-hlsl-variable-syntax.md). These sites see ordinary connection metadata including the public IP. Requests carry no prompt, project name, asset, model output, cookie or custom query. Redirects are disabled. The limit is 512 KiB per response and 180 characters per topical excerpt.
@@ -214,7 +225,7 @@ cmake --build build --config Release --parallel --target mtbstudiox_pro ai_manag
 
 The hardware run requires a DX12 graphics adapter, the bundled Qwen test model and internet access to the documentation sources. In the packaged Qwen edition run `.\Test-PhysicalGpu.ps1` from a clean interactive Windows account to perform both tests and collect logs, adapter details, PNGs and learning records in Documents. The model runs on CPU through llama.cpp. The GPU executes the rendering kernels. A software adapter fails the hardware diagnostic.
 
-For a Radeon 890M target, run **.\Test-PhysicalGpu.ps1 -RequireRadeon890M**. It checks the adapter selected by the render test and editor, along with DirectX unified memory reporting. The diagnostic saves the CPU model, visible system memory, adapter, driver and test results locally. Visible system RAM can be below the installed capacity. The test does not interpret shared RAM as dedicated video memory.
+For the 32 GiB Radeon 890M target, run `.\Test-PhysicalGpu.ps1 -RequireRadeon890M -Require32GiB`. The script selects the requested adapter in the diagnostic and editor child processes, checks AMD identity, unified memory, installed module capacity and live budget reporting, then restores the prior environment. Windows can expose less memory than the installed capacity. If firmware does not expose the RAM module capacity, omit `-Require32GiB` to check rendering alone. The script saves CPU, visible and installed RAM, driver and test details locally. A software adapter cannot pass.
 
 For software checks omit `--hardware` from the render test and replace it with `--warp` on the GUI driver. To exercise only local CPU learning in the GUI, omit both `--online` and `--hardware`. The DirectX GUI runs require three attributed excerpts, a local model reply, both tile layouts across a restart, correct exports and rollback.
 

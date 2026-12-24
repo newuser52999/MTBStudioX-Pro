@@ -1,6 +1,7 @@
 #pragma once
 #include "dx12_resize_reuse.hpp"
 #include "dx12_vertex_study.hpp"
+#include "dx12_uma.hpp"
 #include <mutex>
 #include "intelligence/gpu_experiment.hpp"
 #include "../Shaders/verified_resize.hpp"
@@ -25,6 +26,10 @@ class GpuFilters final {
  mutable std::mutex session_mutex_;
  mutable Dx12ResizeSession session_;
  mutable bool disable_reuse_=false;
+ bool radeon_=false;
+ // Only the editor thread updates or reads the guard. Jobs see one atomic flag.
+ mutable gpu_lab::UmaGuard guard_;
+ mutable std::atomic<bool> conserve_{false};
 
  const Dx12ResizePipeline& pipeline(Method m)const{
   switch(m){
@@ -57,6 +62,20 @@ public:
   return live_ok_&&d.active()&&owner_.Get()==d.device();
  }
  bool prefer_stream()const{return stream_first_;}
+ bool radeon()const{return radeon_;}
+ bool conserving()const{return conserve_.load(std::memory_order_relaxed);}
+ const gpu_lab::UmaMemory& last_memory()const{return guard_.last();}
+ void update_memory(const Dx12Device& device,bool pressure=false)const{
+  if(!radeon_||owner_.Get()!=device.device())return;
+  const auto now=gpu_lab::UmaGuard::Clock::now();
+  if(pressure)guard_.pressure(now);
+  if(!guard_.tick(now,[&]{return read_uma_memory(device);})&&!pressure)return;
+  conserve_.store(guard_.conserving(),std::memory_order_relaxed);
+  if(guard_.conserving()){
+   std::unique_lock<std::mutex> lock(session_mutex_,std::try_to_lock);
+   if(lock.owns_lock())session_=Dx12ResizeSession{};
+  }
+ }
  unsigned tile_width()const{return tile_width_;}
  Method select(const Dx12Device& d,Shape s)const{
   if(!d.active()||owner_.Get()!=d.device())return Method::Original;
@@ -86,7 +105,7 @@ public:
   {
    std::lock_guard<std::mutex> lock(session_mutex_);
    const bool eligible=s.supports(Method::Direct)||s.supports(Method::Half);
-   if(!disable_reuse_&&eligible&&reuse_[index]&&Dx12ResizeSession::cacheable(s.w,s.h,s.dw,s.dh)){
+   if(!conserving()&&!disable_reuse_&&eligible&&reuse_[index]&&Dx12ResizeSession::cacheable(s.w,s.h,s.dw,s.dh)){
     const bool warm=session_.matches(device,s.w,s.h,s.dw,s.dh);
     if(session_.run(device,*chosen,src,s.w,s.h,s.dw,s.dh,output,nullptr,&fault,reused))return true;
     session_=Dx12ResizeSession{};
@@ -128,6 +147,11 @@ public:
   result.identity+=" / tile "+std::to_string(proposal.width())+"x8";
   auto filters=std::shared_ptr<GpuFilters>(new GpuFilters);
   filters->owner_=d.device();
+  filters->radeon_=is_radeon_890m(d);
+  if(filters->radeon_){
+   filters->update_memory(d);
+   result.diagnostic+=filters->conserving()?"Radeon 890M UMA conserving memory. ":"Radeon 890M UMA adaptive mode. ";
+  }
   filters->identity_=identity;
   filters->tile_width_=proposal.width();
   Fault stage=Fault::None;
@@ -216,7 +240,7 @@ public:
    filters->halve_[i]=result.races[2+i].winner;
   }
   result.enlargement=filters->enlarge_[0];
-  if(!proposal.skip_reuse){
+  if(!proposal.skip_reuse&&!filters->conserving()){
    for(unsigned i=0;i<result.races.size();++i){
     const auto& race=result.races[i];
     if(race.winner==Method::Original)continue;

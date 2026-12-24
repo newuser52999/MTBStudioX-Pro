@@ -288,10 +288,12 @@ static void refresh_status(){
     (preferences.compute==Compute::GPU||preferences.compute==Compute::Automatic)){
   if(character_mode){
    const auto& live=character_preview.live();
-   counters=live.tuner().streaming()?L"Live DX12   /   Stream":L"Live DX12   /   Fresh";
+   counters=filters->conserving()?L"Live DX12   /   UMA conserve":
+            live.tuner().streaming()?L"Live DX12   /   Stream":L"Live DX12   /   Fresh";
    counters+=L"   /   "+std::to_wstring(live.reuses())+L" of "+std::to_wstring(live.uploads())+
              L" uploads reused   /   "+std::to_wstring(live.holds())+L" redraws saved";
-   text+=live.tuner().streaming()?L" | AI live stream":L" | AI live fresh";
+   text+=filters->conserving()?L" | AI live UMA conserve":
+         live.tuner().streaming()?L" | AI live stream":L" | AI live fresh";
    text+=L" | uploads "+std::to_wstring(live.uploads())+L" reused "+std::to_wstring(live.reuses())+
          L" held "+std::to_wstring(live.holds())+L" rounds "+std::to_wstring(live.tuner().rounds())+
          L" switches "+std::to_wstring(live.tuner().switches());
@@ -299,6 +301,16 @@ static void refresh_status(){
    counters=L"Live DX12   /   Image   /   "+std::to_wstring(held_images)+L" redraws saved";
    text+=L" | AI live image held "+std::to_wstring(held_images);
   }
+ }
+ if(filters&&filters->radeon()&&(preferences.compute==Compute::GPU||preferences.compute==Compute::Automatic)){
+  const auto& ram=filters->last_memory();
+  const std::wstring mode=filters->conserving()?L"conserve":L"adaptive";
+  text+=L" | Radeon 890M UMA "+mode;
+  if(ram.valid()){
+   text+=L" | RAM available MiB "+std::to_wstring(ram.available/mtb::gpu_lab::mib);
+   text+=L" | DXGI free MiB "+std::to_wstring(ram.headroom()/mtb::gpu_lab::mib);
+  }else text+=L" | memory data unavailable";
+  counters+=L"   /   890M UMA "+mode;
  }
  local_ai.preview_metrics(std::move(counters));
  if(frame_ok){text+=L" | Presented FPS: "+std::to_wstring(static_cast<int>(fps))+L" | Frame ms: "+std::to_wstring(frame_ms);}
@@ -1249,9 +1261,13 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  EnableWindow(GetDlgItem(w,109),FALSE);
  if(!discard_resize&&result&&result->ok){resized_image=std::move(result->image);make_thumb(resized_image,processed_thumb);InvalidateRect(image_preview,nullptr,TRUE);}
  if(frame_ok){frames=0;sample_start=std::chrono::steady_clock::now();SetTimer(w,1,16,nullptr);}
- if(result&&result->incident)local_ai.observe_gpu_fault(result->incident);
+ if(result&&result->incident){
+  if(result->filters&&result->incident.transient())result->filters->update_memory(dx12,true);
+  local_ai.observe_gpu_fault(result->incident);
+ }
  else if(!discard_resize&&(!result||!result->ok))local_ai.observe_failure(mtb::ai::v2::automatic::Failure::Resize);
- else if(!discard_resize&&result&&result->ok&&result->shader!=mtb::gpu_lab::Method::Original)
+ else if(!discard_resize&&result&&result->ok&&result->shader!=mtb::gpu_lab::Method::Original&&
+         result->filters&&!result->filters->conserving())
   local_ai.observe_gpu_job(result->filters,result->shader,result->shape,result->elapsed_ms);
  if(result&&!discard_resize&&preferences.monitoring)record_resize(result->image.width,result->image.height,result->actual,result->elapsed_ms,result->ok);
  std::wstring report=discard_resize?L"Processing result discarded.":L"Resize failed.";
@@ -1435,6 +1451,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   RECT preview_rect{};GetClientRect(viewport_window,&preview_rect);
   const auto filters=preferences.compute==mtb::settings::Compute::GPU||preferences.compute==mtb::settings::Compute::Automatic?
      local_ai.gpu_filters():nullptr;
+  if(filters)filters->update_memory(dx12);
   mtb::gpu_lab::Incident incident;
   const double animation_delta=(std::min)(250.0,std::chrono::duration<double,std::milli>(start-character_tick).count());character_tick=start;
   if(character_mode&&fighting_preview_active&&!preview_characters.empty()){
@@ -1491,7 +1508,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   if(incident&&dx12.active())local_ai.observe_gpu_fault(incident);
   const bool retained=frame_ok&&(character_mode?character_preview.live().held():gpu_preview.held());
   if(retained&&!character_mode)++held_images;
-  if(character_mode&&frame_ok&&!incident&&filters&&!retained&&character_preview.live().tuner().rounds())
+  if(character_mode&&frame_ok&&!incident&&filters&&!filters->conserving()&&!retained&&character_preview.live().tuner().rounds())
    local_ai.observe_live_window(filters,character_preview.live().tuner().window());
   if(!frame_ok&&dx12.device()&&!dx12.active())
    local_ai.observe_gpu_fault({mtb::gpu_lab::Fault::DeviceLost,mtb::gpu_lab::Method::Original,0,{}});

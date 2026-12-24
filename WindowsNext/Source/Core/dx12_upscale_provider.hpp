@@ -28,7 +28,17 @@ inline bool execute_dx12_provider(
  if(filters&&selection.device==settings::Compute::GPU&&!d.active())report(gpu_lab::Fault::DeviceLost);
  ResizeAdapter gpu=[&](const auto& input,unsigned a,unsigned b,unsigned c,unsigned e,auto& output){
   DXGI_QUERY_VIDEO_MEMORY_INFO info{};
-  if(d.memory(DXGI_MEMORY_SEGMENT_GROUP_LOCAL,info)){
+  if(filters&&filters->radeon()){
+   // UMA staging, readback and the destination vector use system memory.
+   // Recheck after releasing a completed working set. This guard applies
+   // even to a shape for which the original shader is still selected.
+   const auto bytes=gpu_lab::uma_resize_bytes(a,b,c,e);
+   const auto fits=[&]{return bytes&&read_uma_memory(d).permits(bytes,image_bytes(c,e));};
+   if(!fits()){
+    filters->release_idle();
+    if(!fits()){report(gpu_lab::Fault::Budget);return false;}
+   }
+  }else if(d.memory(DXGI_MEMORY_SEGMENT_GROUP_LOCAL,info)){
    auto free=info.Budget>info.CurrentUsage?info.Budget-info.CurrentUsage:0;
    const auto need=image_bytes(a,b)+image_bytes(c,e)+64ull*1024*1024;
    if(free<need&&filters){

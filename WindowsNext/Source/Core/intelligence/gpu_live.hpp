@@ -57,6 +57,15 @@ public:
     unsigned switches()const{return switches_;}
     unsigned rounds()const{return rounds_;}
     const LiveWindow& window()const{return last_;}
+    // Discard partial comparisons during shared memory pressure. A verified
+    // stream can keep drawing without the periodic fresh allocation trial.
+    Decision conserve(std::size_t count,bool reusable){
+        size_=count;
+        second_=false;
+        pairs_=0;
+        gap_=6;
+        return {reusable&&count!=0,false};
+    }
     Decision next(std::size_t count,bool reusable,Clock::time_point now=Clock::now()){
         if(count!=size_||!reusable||!count){
             size_=count;

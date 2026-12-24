@@ -97,17 +97,19 @@ static lab::Bytes draw(mtb::Dx12Device& device,const mtb::RgbaImage& input,mtb::
 
 // Drive the same vertex path as CharacterPreview. Compare every resulting
 // pixel with a simple independent rectangle oracle on the actual DX12 queue.
-static void verify_animation(mtb::Dx12Device& device){
+static void verify_animation(mtb::Dx12Device& device,bool simulate_pressure=false){
     using namespace mtb::sprites;
     Dx12SpriteCache cache;
     Dx12SpritePipeline pipe;
     LiveSprites live;
     REQUIRE(cache.start(device.device(),2));
     REQUIRE(pipe.start(device.device(),DXGI_FORMAT_R8G8B8A8_UNORM));
-    live.configure(true,true);
+    live.configure(true,!simulate_pressure);
     constexpr unsigned frames=256;
     std::uint64_t revision=0;
     for(unsigned i=0;i<frames;++i){
+        // Enter pressure in the middle of a measurement pair, then recover.
+        live.conserve(simulate_pressure&&i>=8&&i<168);
         const unsigned x=i%13;
         const unsigned y=(i/13)%11;
         const unsigned id=1+(i/3)%2;
@@ -116,6 +118,7 @@ static void verify_animation(mtb::Dx12Device& device){
         REQUIRE(prepare_batch(build_quads({sprite},width,height),batch));
         REQUIRE(live.prepare_after_fence(device.device(),batch,revision));
         REQUIRE(!live.held()&&!live.failed());
+        const auto prior_reuses=live.reuses();
         const auto pixels=draw_target(device,[&](auto* list){
             if(!i){
                 if(!cache.add(device.device(),list,1,{1,1,{255,0,0,255}})||
@@ -126,6 +129,10 @@ static void verify_animation(mtb::Dx12Device& device){
         if(!i)cache.release_staging_after_fence();
         auto duplicate=batch;
         live.presented(std::move(batch),++revision);
+        if(simulate_pressure&&i>=8&&i<168){
+            REQUIRE(live.reuses()==prior_reuses+1);
+            REQUIRE(!live.tuner().rounds());
+        }
         REQUIRE(live.prepare_after_fence(device.device(),duplicate,revision));
         REQUIRE(live.held());
         for(unsigned row=0;row<height;++row)for(unsigned col=0;col<width;++col){
@@ -136,6 +143,10 @@ static void verify_animation(mtb::Dx12Device& device){
     }
     REQUIRE(live.reuses()>0&&live.reuses()<frames&&live.uploads()==frames&&live.holds()==frames);
     REQUIRE(live.tuner().rounds()>=1);
+    if(simulate_pressure){
+        std::cout<<"PASS simulated UMA pressure, 160 consecutive rewrites, 81920 pixels, comparisons resumed"<<std::endl;
+        return;
+    }
     const auto reused=live.reuses(),held=live.holds(),rounds=live.tuner().rounds(),switches=live.tuner().switches();
     // Simulate a failed Map on a reusable buffer before command recording.
     // The retry must render the current frame, not leave the old sprite up.
@@ -178,6 +189,16 @@ int main(int argc,char** argv){
         if(SUCCEEDED(device.device()->CheckFeatureSupport(D3D12_FEATURE_ARCHITECTURE,&architecture,sizeof(architecture))))
             std::cout<<"DX12 UMA = "<<(architecture.UMA?"yes":"no")
                      <<" / cache coherent = "<<(architecture.CacheCoherentUMA?"yes":"no")<<std::endl;
+        const bool radeon=mtb::is_radeon_890m(device);
+        if(radeon){
+            REQUIRE(physical||probe);
+            const auto ram=mtb::read_uma_memory(device);
+            REQUIRE(ram.valid());
+            std::cout<<"Radeon 890M UMA policy = active, visible MiB "<<ram.total/mtb::gpu_lab::mib
+                     <<", available MiB "<<ram.available/mtb::gpu_lab::mib<<", local budget MiB "<<ram.budget/mtb::gpu_lab::mib
+                     <<", usage MiB "<<ram.usage/mtb::gpu_lab::mib<<std::endl;
+            if(physical&&!ram.can_resume())throw std::runtime_error("Insufficient free UMA memory for timed studies");
+        }else std::cout<<"Radeon 890M UMA policy = inactive"<<std::endl;
         if(probe||physical){
             REQUIRE(!(desc.Flags&(DXGI_ADAPTER_FLAG_REMOTE|DXGI_ADAPTER_FLAG_SOFTWARE)));
             REQUIRE(desc.VendorId&&desc.VendorId!=0x1414&&desc.DeviceId);
@@ -200,6 +221,8 @@ int main(int argc,char** argv){
             std::cout<<gpu::summary(trial)<<" panels="<<trial.panels<<std::endl;
         REQUIRE(study.filters&&study.area.passed&&study.direct.passed&&study.tiled.passed);
         REQUIRE(study.software!=physical);
+        REQUIRE(study.filters->radeon()==radeon&&wide.filters->radeon()==radeon);
+        if(!physical)REQUIRE(!radeon);
         for(const auto* pass:{&study,&wide}){
             std::cout<<pass->vertices.report()<<std::endl;
             REQUIRE(pass->vertices.complete()&&pass->filters->live_preview(device));
@@ -272,6 +295,7 @@ int main(int argc,char** argv){
         REQUIRE(!study.filters->verified(other,{61,53,23,19}));
         REQUIRE(!study.filters->live_preview(other));
         verify_animation(device);
+        verify_animation(device,true);
         cancelled=true;
         REQUIRE(!mtb::GpuFilters::evaluate(device,pipeline,{},cancelled).filters);
         mtb::RgbaImage input{60,48,{}};

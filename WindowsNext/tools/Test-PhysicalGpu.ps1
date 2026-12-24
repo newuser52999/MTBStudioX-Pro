@@ -4,7 +4,8 @@ param(
     [string]$EditorDirectory = $PSScriptRoot,
     [string]$ModelPath,
     [string]$OutputDirectory,
-    [switch]$RequireRadeon890M
+    [switch]$RequireRadeon890M,
+    [switch]$Require32GiB
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath $EditorDirectory).Path
@@ -32,17 +33,36 @@ Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion,VideoPr
 # System RAM is not dedicated video memory on a unified memory adapter.
 $processors = Get-CimInstance Win32_Processor | Select-Object -ExpandProperty Name
 $system = Get-CimInstance Win32_ComputerSystem
+# Firmware can reserve part of the installed DRAM. Check module capacity
+# separately and never infer the installed RAM from DXGI or visible RAM.
+$installed = $null
+try {
+    $modules = Get-CimInstance Win32_PhysicalMemory -ErrorAction Stop
+    $installed = ($modules | Measure-Object -Property Capacity -Sum).Sum
+} catch {
+    Write-Warning 'Could not read installed memory capacity.'
+}
 [pscustomobject]@{
     Processor = $processors -join ' / '
+    InstalledMemoryGiB = if ($installed) { [math]::Round($installed / 1GB, 2) } else { 'Unknown' }
     VisibleSystemMemoryGiB = [math]::Round($system.TotalPhysicalMemory / 1GB, 2)
 } | Export-Csv -NoTypeInformation -Path (Join-Path $OutputDirectory 'system.csv')
+if ($Require32GiB -and $installed -ne 32GB) {
+    throw 'Could not confirm exactly 32 GiB of installed system RAM. See system.csv.'
+}
+$priorTarget = $env:MTB_DX12_REQUIRE_RADEON_890M
 Push-Location -LiteralPath $root
 try {
+    if ($RequireRadeon890M) { $env:MTB_DX12_REQUIRE_RADEON_890M = '1' }
     & $render 'resize_rgba.cso' --hardware | Tee-Object -FilePath (Join-Path $OutputDirectory 'render.txt')
     if ($LASTEXITCODE -ne 0) { throw 'Physical DX12 adapter or shader verification failed. No WARP fallback.' }
     $selected = Select-String -Path (Join-Path $OutputDirectory 'render.txt') -Pattern '^DX12 selected adapter = DX12 / .*Radeon.*890M'
     $uma = Select-String -Path (Join-Path $OutputDirectory 'render.txt') -Pattern '^DX12 UMA = yes'
-    if ($RequireRadeon890M -and (!$selected -or !$uma)) {
+    $policy = Select-String -Path (Join-Path $OutputDirectory 'render.txt') -Pattern '^Radeon 890M UMA policy = active, visible MiB '
+    if (!(Select-String -Path (Join-Path $OutputDirectory 'render.txt') -Pattern '^PASS simulated UMA pressure, 160 consecutive rewrites, 81920 pixels, comparisons resumed')) {
+        throw 'The memory pressure and recovery test did not finish.'
+    }
+    if ($RequireRadeon890M -and (!$selected -or !$uma -or !$policy)) {
         throw 'The selected DirectX 12 adapter did not verify as a Radeon 890M with unified memory.'
     }
     & $gui $editor (Resolve-Path -LiteralPath $ModelPath).Path (Join-Path $OutputDirectory 'captures') --online --hardware |
@@ -55,7 +75,11 @@ try {
     if ($RequireRadeon890M -and !(Select-String -Path $editorLog -Pattern '^DX12 study = .*DX12 / .*Radeon.*890M')) {
         throw 'The editor did not select the Radeon 890M for the live test.'
     }
+    if ($RequireRadeon890M -and !(Select-String -Path $editorLog -Pattern '^Editor memory policy = Radeon 890M UMA adaptive .*RAM available MiB [1-9].*DXGI free MiB [1-9]')) {
+        throw 'The editor did not demonstrate live Radeon 890M memory telemetry in adaptive mode.'
+    }
     Write-Host 'PASS physical Direct3D 12 rendering and real local inference.'
 } finally {
+    $env:MTB_DX12_REQUIRE_RADEON_890M = $priorTarget
     Pop-Location
 }

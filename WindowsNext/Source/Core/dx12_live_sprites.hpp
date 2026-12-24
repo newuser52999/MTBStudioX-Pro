@@ -13,11 +13,12 @@ class LiveSprites {
     Tuner tuner_;
     Tuner::Decision decision_{};
     double elapsed_=0;
-    bool active_=false,held_=false,failed_=false;
+    bool active_=false,held_=false,failed_=false,conserve_=false;
     unsigned uploads_=0,reuses_=0,holds_=0;
 public:
     const Dx12SpriteBuffer& buffer()const{return buffer_;}
     bool held()const{return held_;}
+    void conserve(bool enabled){conserve_=enabled;}
     bool failed()const{return failed_;}
     unsigned uploads()const{return uploads_;}
     unsigned reuses()const{return reuses_;}
@@ -29,7 +30,7 @@ public:
         hold_={};
         tuner_=Tuner(prefer_stream);
         previous_={};
-        failed_=held_=false;
+        failed_=held_=conserve_=false;
         uploads_=reuses_=holds_=0;
     }
 
@@ -53,7 +54,8 @@ public:
             return upload_vertices(device,batch,buffer_);
         }
         const auto count=batch.vertices.size();
-        decision_=tuner_.next(count,buffer_.resource&&buffer_.capacity<=64*6*sizeof(Vertex)&&buffer_.capacity>=count*sizeof(Vertex));
+        const bool reusable=buffer_.resource&&buffer_.capacity<=64*6*sizeof(Vertex)&&buffer_.capacity>=count*sizeof(Vertex);
+        decision_=conserve_?tuner_.conserve(count,reusable):tuner_.next(count,reusable);
         const auto start=Tuner::Clock::now();
         bool ok=decision_.stream?rewrite(batch,buffer_):
                                  upload_vertices(device,batch,buffer_);

@@ -27,6 +27,7 @@ class CharacterPreview {
    live_.configure(enabled,enabled&&filters->prefer_stream());
    return viewport.clear_frame(device,monitor);
   }
+  live_.conserve(enabled&&filters->conserving());
   const bool failed=live_.failed();
   const auto prepared=live_.prepare_after_fence(device.device(),batch,viewport.presented_revision());
   if(incident&&filters&&!failed&&live_.failed())

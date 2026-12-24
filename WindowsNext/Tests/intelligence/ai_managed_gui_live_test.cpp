@@ -104,6 +104,14 @@ struct Editor {
    std::wcout<<L"Preview counters = "<<read().substr(0,230)<<std::endl;
   };
   wait([&](const auto& line){return counter(line,L"AI live image held ")>0;},"no retained still preview");
+  const auto status=read();
+  const auto uma=status.find(L"Radeon 890M UMA ");
+  if(warp)require(uma==std::wstring::npos,"software adapter enabled Radeon tuning");
+  if(uma!=std::wstring::npos){
+   std::wcout<<L"Editor memory policy = "<<status.substr(uma, status.find(L'\n',uma)-uma)<<std::endl;
+   require(counter(status,L"RAM available MiB ")>0&&counter(status,L"DXGI free MiB ")>0,
+           "missing shared memory telemetry");
+  }
   // The current source is the 28 x 22 export. Animate its two columns.
   for(auto [id,value]:{std::pair<int,unsigned>{113,2},{114,1},{115,80}}){
    const auto text=std::to_wstring(value);
