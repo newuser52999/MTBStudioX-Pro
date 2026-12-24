@@ -1,7 +1,17 @@
 #pragma once
+#include <cstdint>
+#include <vector>
 namespace mtb::model {
-// Linear glTF factors. Neutral clay for a primitive without an authored material.
-struct Surface {float r=.43f,g=.54f,b=.70f,metal=0,roughness=.72f;};
-struct Vertex {float x,y,z;Surface surface;};
-static_assert(sizeof(Vertex)==8*sizeof(float));
+struct Texture {
+ unsigned width=0,height=0;
+ std::vector<std::uint8_t> rgba;
+};
+// Texture indices are one-based. Zero selects the untextured material.
+struct Surface {
+ float r=.43f,g=.54f,b=.70f,metal=0,roughness=.72f;
+ unsigned colorMap=0,normalMap=0;
+ float normalScale=1;
+};
+struct Vertex {float x,y,z;Surface surface;float u=0,v=0;};
+static_assert(sizeof(Vertex)==13*sizeof(float));
 }

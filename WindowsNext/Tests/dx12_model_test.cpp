@@ -34,6 +34,35 @@ int main(){
  mesh[0].x=std::numeric_limits<float>::quiet_NaN();
  if(renderer.upload(mesh)||renderer.render(w,h,c,pixels.data(),w*4-1))return 9;
  if(!renderer.render(128,128,c,pixels.data(),stride))return 10;
+ // A separate triangle lies between the key light and the receiver,
+ // above the central camera ray. Only a light-space test can darken this pixel.
+ c=Camera{};c.yaw=0;c.pitch=0;
+ const Surface white{1,1,1,0,.45f};
+ mesh={{-.5f,-.5f,0,white,0,1},{.5f,-.5f,0,white,1,1},{0,.5f,0,white,.5f,0},
+       {-.30f,.20f,.144f,red},{-.03f,.20f,.144f,red},{-.165f,.45f,.144f,red}};
+ if(!renderer.upload(mesh)||!draw())return 11;
+ const int occluded=pixels[center];
+ c.shadow=false;
+ if(!draw()||pixels[center]<=occluded+8)return 12;
+ const int lit=pixels[center];
+ mesh.resize(3);
+ Texture color{2,1,{255,0,0,255,0,255,0,255}},normal{1,1,{220,128,220,255}};
+ for(auto& v:mesh)v.surface.colorMap=1;
+ if(renderer.upload(mesh)||renderer.upload(mesh,{{2,2,{0}}}))return 13;
+ if(!renderer.upload(mesh,{color})||!draw())return 14;
+ if(pixels[center-80]<=pixels[center-79]||pixels[center+80]>=pixels[center+81])return 15;
+ const auto flat=pixels[center];
+ for(auto& v:mesh)v.surface.normalMap=2;
+ if(!renderer.upload(mesh,{color,normal})||!draw()||pixels[center]==flat)return 16;
+ for(auto& v:mesh)v.surface.normalScale=0;
+ if(!renderer.upload(mesh,{color,normal})||!draw()||pixels[center]!=flat)return 17;
+ for(auto& v:mesh)v.surface={.6f,.6f,.6f,1,.1f};
+ if(!renderer.upload(mesh)||!draw())return 18;
+ const auto polished=pixels[center];
+ for(auto& v:mesh)v.surface.roughness=.95f;
+ if(!renderer.upload(mesh)||!draw()||pixels[center]==polished)return 19;
+ std::cout<<"DX12 model passed UV color, tangent normal, roughness and self-shadow "
+          <<occluded<<" vs "<<lit<<" (lit red channel)\n";
  std::cout<<"DX12 WARP model passed depth, material, light, "<<shadows
           <<" projected shadow pixels, resize, padded rows and invalid input\n";
 }
