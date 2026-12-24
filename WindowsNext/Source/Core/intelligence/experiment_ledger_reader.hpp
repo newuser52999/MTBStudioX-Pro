@@ -36,9 +36,10 @@ class ExperimentLedgerReader final {
 public:
     explicit ExperimentLedgerReader(std::wstring path,
         std::uint64_t maximum_file_bytes = 256ull * 1024ull * 1024ull,
-        std::size_t maximum_record_bytes = 1024u * 1024u)
+        std::size_t maximum_record_bytes = 1024u * 1024u,
+        std::size_t maximum_records = (std::numeric_limits<std::size_t>::max)())
         : path_(std::move(path)), maximum_file_bytes_(maximum_file_bytes),
-          maximum_record_bytes_(maximum_record_bytes) {}
+          maximum_record_bytes_(maximum_record_bytes), maximum_records_(maximum_records) {}
 
     LedgerLoadResult load() const {
         LedgerLoadResult result;
@@ -76,7 +77,8 @@ public:
         }
         const auto total = static_cast<std::uint64_t>(size.QuadPart);
         const auto fail = [&](DWORD error, const char* detail) {
-            result.records.clear();
+            // Do not retain the potentially large vector allocation on failure.
+            std::vector<ExperimentFinding>().swap(result.records);
             result.win32_error = error;
             result.detail = detail;
         };
@@ -112,6 +114,12 @@ public:
                     if (!line.empty() && line.back() == '\r') line.pop_back();
                     if (oversized || line.empty() || line.size() > maximum_record_bytes_) {
                         fail(ERROR_INVALID_DATA, "empty or oversized complete JSONL record");
+                        return result;
+                    }
+                    // Optional caller admission limit; never expose a partial ledger.
+                    // Default preserves compatibility with existing callers.
+                    if (result.records.size() >= maximum_records_) {
+                        fail(ERROR_FILE_TOO_LARGE, "ledger exceeds configured record count limit");
                         return result;
                     }
                     ExperimentFinding finding;
@@ -150,6 +158,7 @@ private:
     std::wstring path_;
     std::uint64_t maximum_file_bytes_;
     std::size_t maximum_record_bytes_;
+    std::size_t maximum_records_;
 };
 
 } // namespace mtb::ai::v2::learning

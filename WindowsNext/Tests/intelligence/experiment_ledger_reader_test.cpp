@@ -219,6 +219,43 @@ int main() {
     if (!loaded.success || !loaded.records.empty() || loaded.bytes_read != 0 ||
         loaded.ignored_incomplete_tail_bytes != 0) { DeleteFileW(temp_file); return 30; }
 
+    // Many short records can amplify memory beyond the raw file size. Callers
+    // can impose a count budget without altering existing default behavior.
+    std::string many;
+    for (unsigned i = 0; i < 64; ++i)
+        many += serialize_finding_jsonl(sample("budget-" + std::to_string(i))) + "\r\n";
+    if (!write_text(path, many + "torn")) { DeleteFileW(temp_file); return 31; }
+    ExperimentLedgerReader exact(path, 1024u * 1024u, 1024u * 1024u, 64);
+    loaded = exact.load();
+    if (!loaded.success || loaded.records.size() != 64 ||
+        loaded.ignored_incomplete_tail_bytes != 4) { DeleteFileW(temp_file); return 32; }
+    ExperimentLedgerReader limited(path, 1024u * 1024u, 1024u * 1024u, 63);
+    loaded = limited.load();
+    if (loaded.success || loaded.win32_error != ERROR_FILE_TOO_LARGE ||
+        !loaded.records.empty() || loaded.records.capacity() != 0) {
+        DeleteFileW(temp_file); return 33;
+    }
+    ExperimentLedgerReader zero(path, 1024u * 1024u, 1024u * 1024u, 0);
+    loaded = zero.load();
+    if (loaded.success || loaded.win32_error != ERROR_FILE_TOO_LARGE ||
+        !loaded.records.empty()) { DeleteFileW(temp_file); return 34; }
+    if (!write_text(path, "torn")) { DeleteFileW(temp_file); return 35; }
+    loaded = zero.load();
+    if (!loaded.success || !loaded.records.empty() ||
+        loaded.ignored_incomplete_tail_bytes != 4) { DeleteFileW(temp_file); return 36; }
+    if (!write_text(path, many + "{bad}\n")) { DeleteFileW(temp_file); return 37; }
+    loaded = reader.load();
+    if (loaded.success || loaded.win32_error != ERROR_INVALID_DATA ||
+        !loaded.records.empty() || loaded.records.capacity() != 0) {
+        DeleteFileW(temp_file); return 38;
+    }
+    // Failure is non-destructive and releases the reader's file handle.
+    if (!write_text(path, many)) { DeleteFileW(temp_file); return 39; }
+    loaded = reader.load();
+    if (!loaded.success || loaded.records.size() != 64) {
+        DeleteFileW(temp_file); return 40;
+    }
+
     DeleteFileW(temp_file);
     std::cout << "Experiment ledger restart reader tests passed.\n";
     return 0;
