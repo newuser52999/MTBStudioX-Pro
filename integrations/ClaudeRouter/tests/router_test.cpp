@@ -22,6 +22,26 @@ int main() {
     assert(ModelRouter(s).choose(-1.0).reason == RoutingReason::InvalidSettings);
     assert(ModelRouter(s).choose(101.0).reason == RoutingReason::InvalidSettings);
     assert(ModelRouter(s).choose(0.0).ready);
+    // A fallback choice still requires all three permissions, even at zero quota.
+    for (int flags = 0; flags < 8; ++flags) {
+        auto policy = s;
+        policy.enabled = (flags & 1) != 0;
+        policy.authorized = (flags & 2) != 0;
+        policy.allow_paid_requests = (flags & 4) != 0;
+        for (double quota : {0.0, 10.0, 100.0}) {
+            const auto choice = ModelRouter(policy).choose(quota);
+            if (flags != 7) {
+                assert(!choice.ready && choice.model.empty());
+                assert(choice.reason == (policy.enabled ? RoutingReason::MissingAuthorization
+                                                        : RoutingReason::Disabled));
+            } else {
+                const bool fallback = quota <= policy.fallback_at_quota_percent;
+                assert(choice.ready);
+                assert(choice.reason == (fallback ? RoutingReason::ExplicitFallback : RoutingReason::Primary));
+                assert(choice.model == (fallback ? policy.fallback_model : policy.primary_model));
+            }
+        }
+    }
     const auto nan = std::numeric_limits<double>::quiet_NaN();
     const auto infinity = std::numeric_limits<double>::infinity();
     for (double invalid : {nan, infinity, -infinity}) {

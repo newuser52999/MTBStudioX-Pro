@@ -1,0 +1,35 @@
+name: Claude routing tests
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, 'codex/**']
+    paths:
+      - 'integrations/ClaudeRouter/**'
+      - '.github/workflows/claude-router.yml'
+  pull_request:
+    paths:
+      - 'integrations/ClaudeRouter/**'
+      - '.github/workflows/claude-router.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    name: Router on ${{ matrix.os }} (${{ matrix.config }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+        config: [Debug, Release]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: integrations/ClaudeRouter
+      - name: Configure standalone tests
+        run: cmake -S integrations/ClaudeRouter -B build-router -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=${{ matrix.config }}
+      - name: Build
+        run: cmake --build build-router --config ${{ matrix.config }}
+      - name: Test without an API key
+        run: ctest --test-dir build-router -C ${{ matrix.config }} --output-on-failure --no-tests=error
