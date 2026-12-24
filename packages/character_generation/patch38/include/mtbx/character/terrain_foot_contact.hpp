@@ -1,5 +1,6 @@
 #pragma once
 #include "mtbx/procgen/generation.hpp"
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
