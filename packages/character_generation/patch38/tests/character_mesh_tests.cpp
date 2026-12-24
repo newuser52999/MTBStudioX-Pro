@@ -10,6 +10,20 @@ int main() {
  if(!mesh.status) { std::cerr<<mesh.status.detail<<'\n'; return 2; }
  if(mesh.mesh.vertices.empty()||mesh.mesh.indices.empty()||mesh.mesh.joint_count!=16U) return 3;
  if(mesh.mesh.indices.size()%3U!=0U||!character::validate_skin_weights(mesh.mesh)) return 4;
+ for(std::size_t tri=0;tri<mesh.mesh.indices.size();tri+=3U) {
+  const auto& a=mesh.mesh.vertices[mesh.mesh.indices[tri]];
+  const auto& b=mesh.mesh.vertices[mesh.mesh.indices[tri+1U]];
+  const auto& c=mesh.mesh.vertices[mesh.mesh.indices[tri+2U]];
+  const double abx=b.position.x-a.position.x,aby=b.position.y-a.position.y,abz=b.position.z-a.position.z;
+  const double acx=c.position.x-a.position.x,acy=c.position.y-a.position.y,acz=c.position.z-a.position.z;
+  const double nx=aby*acz-abz*acy,ny=abz*acx-abx*acz,nz=abx*acy-aby*acx;
+  const double area2=nx*nx+ny*ny+nz*nz;
+  if(area2<=1.0e-20) continue;
+  const double sx=a.normal.x+b.normal.x+c.normal.x;
+  const double sy=a.normal.y+b.normal.y+c.normal.y;
+  const double sz=a.normal.z+b.normal.z+c.normal.z;
+  if(nx*sx+ny*sy+nz*sz<=0.0) return 15;
+ }
  for(const auto& v:mesh.mesh.vertices) {
   const double n=std::sqrt(v.normal.x*v.normal.x+v.normal.y*v.normal.y+v.normal.z*v.normal.z);
   if(!std::isfinite(n)||std::abs(n-1.0)>1.0e-8) return 5;
@@ -40,5 +54,5 @@ int main() {
     if(vertex.skin.weights[slot]!=0.0||vertex.skin.joints[slot]!=0U) return 14;
   }
  }
- std::cout<<"character_mesh_tests: 14 checks passed\n"; return 0;
+ std::cout<<"character_mesh_tests: 15 checks passed\n"; return 0;
 }
