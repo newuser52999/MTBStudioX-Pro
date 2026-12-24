@@ -25,21 +25,32 @@ int main() {
     if (!GetHandleInformation(pipes.stdin_null.get(), &flags)) return 12;
     if ((flags & HANDLE_FLAG_INHERIT) == 0) return 13;
 
+    SIZE_T attribute_bytes = 0;
+    InitializeProcThreadAttributeList(nullptr, 1, 0, &attribute_bytes);
+    if (GetLastError() != ERROR_INSUFFICIENT_BUFFER || attribute_bytes == 0) return 14;
+    auto* attribute_list = static_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(
+        HeapAlloc(GetProcessHeap(), 0, attribute_bytes));
+    if (attribute_list == nullptr) return 15;
+    if (!InitializeProcThreadAttributeList(attribute_list, 1, 0, &attribute_bytes)) return 16;
     STARTUPINFOEXW startup{};
     startup.StartupInfo.cb = sizeof(startup);
+    startup.lpAttributeList = attribute_list;
+    if (configure_child_handle_allowlist(startup, pipes) != ERROR_SUCCESS) return 17;
     if (configure_child_standard_output(startup,
         pipes.stdout_pipe.child_write.get(),
         pipes.stderr_pipe.child_write.get(),
-        pipes.stdin_null.get()) != ERROR_SUCCESS) return 14;
+        pipes.stdin_null.get()) != ERROR_SUCCESS) return 18;
     if ((startup.StartupInfo.dwFlags & STARTF_USESTDHANDLES) == 0) return 15;
     if (startup.StartupInfo.hStdOutput != pipes.stdout_pipe.child_write.get() ||
         startup.StartupInfo.hStdError != pipes.stderr_pipe.child_write.get() ||
-        startup.StartupInfo.hStdInput != pipes.stdin_null.get()) return 16;
+        startup.StartupInfo.hStdInput != pipes.stdin_null.get()) return 20;
 
     STARTUPINFOEXW invalid{};
     if (configure_child_standard_output(invalid, nullptr,
         pipes.stderr_pipe.child_write.get(), pipes.stdin_null.get()) != ERROR_INVALID_HANDLE)
-        return 17;
+        return 21;
+    DeleteProcThreadAttributeList(attribute_list);
+    HeapFree(GetProcessHeap(), 0, attribute_list);
 
     std::cout << "Windows experiment stdio pipe tests passed.\n";
     return 0;
