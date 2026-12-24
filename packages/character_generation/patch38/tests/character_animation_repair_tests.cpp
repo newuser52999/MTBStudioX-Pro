@@ -70,6 +70,40 @@ int main() {
  AnimationRepairLimits invalid_angle;
  invalid_angle.rotation_spike_threshold_radians=4.0;
  if(repair_isolated_rotation_spikes(rotation_spike,invalid_angle).success) return 17;
+
+ CharacterMesh foot_mesh;
+ foot_mesh.joint_count=1U;
+ foot_mesh.vertices={
+  {{0.0,0.0,0.0},{0.0,0.0,1.0},0.0,0.0,{{0U,0U,0U,0U},{1.0,0.0,0.0,0.0}}},
+  {{1.0,0.0,0.0},{0.0,0.0,1.0},1.0,0.0,{{0U,0U,0U,0U},{1.0,0.0,0.0,0.0}}},
+  {{0.0,1.0,0.0},{0.0,0.0,1.0},0.0,1.0,{{0U,0U,0U,0U},{1.0,0.0,0.0,0.0}}}
+ };
+ foot_mesh.indices={0U,1U,2U};
+ foot_mesh.bounds.minimum={0.0,0.0,0.0};
+ foot_mesh.bounds.maximum={1.0,1.0,0.0};
+ AnimationPoseSample planted_a;
+ planted_a.frame_index=0U; planted_a.joints.resize(1U);
+ planted_a.left_foot_vertex=0U; planted_a.left_foot_in_contact=true;
+ AnimationPoseSample planted_b=planted_a;
+ planted_b.frame_index=1U;
+ planted_b.joints[0].translation={0.1,0.0,0.0};
+ std::vector<AnimationPoseSample> planted{planted_a,planted_b};
+ const auto foot_repair=repair_foot_lock_drift(foot_mesh,planted);
+ if(!foot_repair.success||foot_repair.foot_lock_corrected_samples!=1U) return 18;
+ if(std::abs(foot_repair.repaired_samples[1].joints[0].translation.x)>1.0e-10) return 19;
+ if(std::abs(planted[1].joints[0].translation.x-0.1)>1.0e-12) return 20;
+ const auto foot_qa=evaluate_animation_sequence(foot_mesh,foot_repair.repaired_samples);
+ if(!foot_qa.valid||foot_qa.foot_lock_violations!=0U) return 21;
+ AnimationRepairLimits tiny_correction;
+ tiny_correction.maximum_root_correction=0.05;
+ if(repair_foot_lock_drift(foot_mesh,planted,tiny_correction).success) return 22;
+ auto invalid_contact=planted;
+ invalid_contact[1].left_foot_vertex=999U;
+ if(repair_foot_lock_drift(foot_mesh,invalid_contact).success) return 23;
+ auto contact_released=planted;
+ contact_released[0].left_foot_in_contact=false;
+ const auto no_lock=repair_foot_lock_drift(foot_mesh,contact_released);
+ if(!no_lock.success||no_lock.foot_lock_corrected_samples!=0U) return 24;
  std::cout<<"character_animation_repair_tests passed\n";
  return EXIT_SUCCESS;
 }
