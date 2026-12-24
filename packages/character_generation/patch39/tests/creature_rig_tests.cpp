@@ -1,5 +1,6 @@
 #include "mtbx/character/creature_rig.hpp"
 #include <iostream>
+#include <string>
 using namespace mtbx;
 int main() {
  for(const auto kind:{character::CreatureKind::Quadruped,character::CreatureKind::Bird,
@@ -26,5 +27,18 @@ int main() {
  bad=character::CreatureRecipe{}; bad.kind=character::CreatureKind::Insect; bad.appendage_span=2.0;
  const auto insect=character::generate_creature_rig(bad);
  if(!insect.status||insect.rig.joints.size()>128U) return 8;
- std::cout<<"creature_rig_tests: 8 checks passed\n"; return 0;
+ const auto has_joint=[](const procgen::CharacterRig& rig,const std::string& name) {
+  for(const auto& joint:rig.joints) if(joint.name==name) return true;
+  return false;
+ };
+ character::CreatureRecipe bird_recipe{}; bird_recipe.kind=character::CreatureKind::Bird;
+ const auto bird=character::generate_creature_rig(bird_recipe);
+ if(!bird.status||!has_joint(bird.rig,"left_wing_root")||
+    !has_joint(bird.rig,"left_wing_1")||!has_joint(bird.rig,"left_wing_3")||
+    !has_joint(bird.rig,"right_wing_root")||!has_joint(bird.rig,"right_wing_1")||
+    !has_joint(bird.rig,"right_wing_3")) return 9;
+ if(!has_joint(insect.rig,"left_wing_root")||!has_joint(insect.rig,"left_wing_tip")||
+    !has_joint(insect.rig,"right_wing_root")||!has_joint(insect.rig,"right_wing_tip")) return 10;
+ if(!character::validate_creature_rig(bird.rig)||!character::validate_creature_rig(insect.rig)) return 11;
+ std::cout<<"creature_rig_tests: 11 checks passed\n"; return 0;
 }

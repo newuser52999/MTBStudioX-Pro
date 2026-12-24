@@ -94,7 +94,7 @@ CreatureRigResult generate_creature_rig(const CreatureRecipe& r) {
   add_chain(out.rig,"tail",body,{-half,r.body_height,0.0},
    {-half-r.tail_length,r.body_height+0.08,0.0},r.tail_segments);
   for(const auto side_sign:{-1.0,1.0}) {
-   const auto wing=side_sign<0.0?"left_wing":"right_wing";
+   const std::string wing=side_sign<0.0?"left_wing":"right_wing";
    add_joint(out.rig,wing+"_root",body,{0.0,r.body_height,side_sign*side});
    const auto root=index_of(out.rig);
    add_chain(out.rig,wing,root,{0.0,r.body_height,side_sign*side},
@@ -127,7 +127,7 @@ CreatureRigResult generate_creature_rig(const CreatureRecipe& r) {
   }
   if(r.appendage_span>0.0) {
    for(const auto side_sign:{-1.0,1.0}) {
-    const auto name=side_sign<0.0?"left_wing":"right_wing";
+    const std::string name=side_sign<0.0?"left_wing":"right_wing";
     add_joint(out.rig,name+"_root",body,{0.0,r.body_height,side_sign*side});
     add_joint(out.rig,name+"_tip",index_of(out.rig),
      {0.0,r.body_height+0.08,side_sign*(side+r.appendage_span)});
