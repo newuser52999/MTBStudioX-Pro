@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <limits>
 #include <sstream>
 #include <string>
@@ -222,6 +223,55 @@ int main()
         check(ws.selected_scene_id() == 1 && ws.preview_request().source_position_ms == 400 &&
               ws.zoom() == 3.0 && ws.scroll_ms() == 300.0, "identical: viewport restored");
         check(!ws.needs_project_save(), "identical: nothing to save");
+    }
+
+    // A new edit after accepting fallback recovery must not rotate the
+    // corrupt primary over the last good backup. Reopen between sessions.
+    {
+        const auto dir = fresh_root("mtb_clone_mode_workspace_test_5");
+        mtb::media::VideoSceneRecoveryStore store(dir);
+        const auto damage = [&] {
+            std::ofstream out(store.snapshot_path(), std::ios::binary | std::ios::trunc);
+            out << "MTBVIDEO_RECOVERY 1\n2 0 1500";
+            out.close();
+            check(out.good(), "simulate interrupted snapshot");
+        };
+        {
+            auto scenes = project_scenes();
+            CloneModeWorkspace ws(scenes, dir, ms(0));
+            check(ws.select(2) && ws.seek_preview(1500), "set recovery preview");
+            auto next = scenes;
+            check(next.rename(2, "Keep this edit") &&
+                  ws.editor().replace_scenes(next), "apply detected scenes");
+            ws.after_edit(t0);
+            check(ws.poll(t0), "save detected scenes");
+            check(ws.editor().undo(), "undo replacement");
+            ws.after_edit(t0);
+            check(ws.poll(t0), "commit second snapshot");
+        }
+        damage();
+        {
+            auto scenes = project_scenes();
+            CloneModeWorkspace ws(scenes, dir, ms(0));
+            check(ws.check_recovery().available && ws.accept_recovery() &&
+                  scenes.find(2)->name == "Keep this edit", "accept first fallback");
+            check(ws.editor().rename_scene(2, "New edit"), "edit after fallback");
+            ws.after_edit(t0);
+            check(ws.poll(t0), "commit after recovery");
+            VideoSceneList saved;
+            check(store.restore(saved) && saved.find(2) &&
+                  saved.find(2)->name == "New edit", "new primary is readable");
+        }
+        damage();
+        {
+            auto scenes = project_scenes();
+            CloneModeWorkspace ws(scenes, dir, ms(0));
+            check(ws.check_recovery().available && ws.accept_recovery() &&
+                  scenes.find(2)->name == "Keep this edit" &&
+                  ws.preview_request().source_position_ms == 1500,
+                  "second interruption retains good scenes and preview");
+        }
+        std::filesystem::remove_all(dir);
     }
 
     // 7. No usable project root: harmless.

@@ -68,6 +68,21 @@ int main()
         restored.find(1)->name!="Opening revised" ||
         restored.find(2)->name!="Dialogue") return 11;
 
+    // Another store can save after fallback. The damaged primary must
+    // never displace the readable backup. Normal rotation then resumes.
+    VideoSceneRecoveryStore reopened(root);
+    if (!reopened.save(scenes,workspace) || !recovery.restore(restored) ||
+        !restored.find(2) || restored.find(2)->name!="Dialogue revised") return 26;
+    { std::ofstream bad(snapshot,std::ios::binary|std::ios::trunc);
+      bad << "MTBVIDEO_RECOVERY 1\n"; }
+    if (!recovery.restore(restored,&restored_workspace) ||
+        !restored.find(2) || restored.find(2)->name!="Dialogue" ||
+        restored_workspace.preview_position_ms!=750U) return 27;
+    if (!recovery.save(scenes,workspace) || !reopened.save(restored,workspace) ||
+        !fs::remove(snapshot) || !recovery.restore(restored) ||
+        !restored.find(2) || restored.find(2)->name!="Dialogue revised") return 28;
+    if (!recovery.save(scenes,workspace)) return 29;
+
     // Failed persistence must not mark the editor clean.
     VideoSceneList invalid;
     if (invalid.add({3,88,0,0,0,"Bad",""})) return 12;
@@ -95,7 +110,8 @@ int main()
 
     // Refuse unexpected directories without deleting either entry.
     if (!recovery.save(scenes,workspace) || !fs::create_directory(backup) ||
-        recovery.remove_snapshot() || !fs::is_regular_file(snapshot) ||
+        recovery.save(scenes,workspace) || recovery.remove_snapshot() ||
+        !fs::is_regular_file(snapshot) ||
         !fs::is_directory(backup)) return 20;
     if (!fs::remove(backup)) return 21;
 
@@ -105,13 +121,19 @@ int main()
     { std::ofstream out(unrelated); out << "keep"; }
     fs::create_symlink(unrelated,backup,ec);
     if (!ec) {
-        if (recovery.remove_snapshot() || !fs::is_regular_file(snapshot) ||
+        if (recovery.save(scenes,workspace) || recovery.remove_snapshot() ||
+            !fs::is_regular_file(snapshot) ||
             !fs::is_symlink(backup) || !fs::is_regular_file(unrelated)) return 22;
         if (!fs::remove(backup)) return 23;
     }
     ec.clear();
     if (!recovery.remove_snapshot() || fs::exists(snapshot) ||
         recovery.restore(restored) || !fs::is_regular_file(unrelated)) return 24;
+    // A pre-existing temporary entry belongs to another operation.
+    const auto pending = snapshot.parent_path() / "video_scenes.autosave.tmp";
+    { std::ofstream out(pending); out << "pending"; }
+    if (recovery.save(scenes,workspace) || fs::file_size(pending)!=7 ||
+        fs::exists(snapshot) || !fs::remove(pending)) return 30;
     if (!fs::remove(snapshot.parent_path()) || !recovery.remove_snapshot()) return 25;
     fs::remove_all(root,ec);
     return 0;
