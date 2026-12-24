@@ -3,6 +3,7 @@
 #include <iostream>
 #include <string>
 #include <vector>
+#include <utility>
 using namespace mtbx::hi::knowledge;
 static Entry make_entry(std::string id,std::string title,std::string content) {
  Entry e{};e.id=std::move(id);e.title=std::move(title);e.summary="deterministic solver";
