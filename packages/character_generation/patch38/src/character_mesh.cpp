@@ -34,7 +34,8 @@ bool valid_rig(const procgen::CharacterRig& rig) noexcept {
  }
  return true;
 }
-SkinInfluence weights_for(const procgen::Vec3& p,const procgen::CharacterRig& rig) noexcept {
+bool weights_for(const procgen::Vec3& p,const procgen::CharacterRig& rig,
+ SkinInfluence& out) noexcept {
  std::array<std::pair<double,std::uint16_t>,4> nearest{{
   {std::numeric_limits<double>::max(),0U},
   {std::numeric_limits<double>::max(),0U},
@@ -42,25 +43,35 @@ SkinInfluence weights_for(const procgen::Vec3& p,const procgen::CharacterRig& ri
   {std::numeric_limits<double>::max(),0U}}};
  for(std::size_t i=0;i<rig.joints.size();++i) {
   const auto& q=rig.joints[i].bind_position;
-  const double dx=p.x-q.x,dy=p.y-q.y,dz=p.z-q.z;
-  const double d2=dx*dx+dy*dy+dz*dz;
+  const double distance=std::hypot(p.x-q.x,p.y-q.y,p.z-q.z);
+  if(!finite(distance)) return false;
   for(std::size_t slot=0;slot<nearest.size();++slot) {
-   if(d2<nearest[slot].first) {
+   if(distance<nearest[slot].first) {
     for(std::size_t move=nearest.size()-1U;move>slot;--move) nearest[move]=nearest[move-1U];
-    nearest[slot]={d2,static_cast<std::uint16_t>(i)}; break;
+    nearest[slot]={distance,static_cast<std::uint16_t>(i)}; break;
    }
   }
  }
- SkinInfluence out{};
- double total=0.0;
  const std::size_t influence_count=std::min(nearest.size(),rig.joints.size());
+ if(influence_count==0U||!finite(nearest[0].first)) return false;
+ if(nearest[0].first==0.0) {
+  out={};
+  out.joints[0]=nearest[0].second;
+  out.weights[0]=1.0;
+  return true;
+ }
+ double total=0.0;
  for(std::size_t i=0;i<influence_count;++i) {
   out.joints[i]=nearest[i].second;
-  const double w=1.0/std::max(nearest[i].first,1.0e-8);
-  out.weights[i]=w; total+=w;
+  const double ratio=nearest[0].first/nearest[i].first;
+  const double weight=ratio*ratio;
+  if(!finite(weight)||weight<0.0) return false;
+  out.weights[i]=weight;
+  total+=weight;
  }
- if(total>0.0) for(auto& w:out.weights) w/=total;
- return out;
+ if(!finite(total)||total<=0.0) return false;
+ for(std::size_t i=0;i<influence_count;++i) out.weights[i]/=total;
+ return true;
 }
 }
 Result generate_humanoid_mesh(const procgen::CharacterRecipe& recipe,
@@ -122,7 +133,11 @@ Result generate_humanoid_mesh(const procgen::CharacterRecipe& recipe,
     if(!finite(position.x)||!finite(position.y)||!finite(position.z)) {
      out.status={Error::NonFiniteGeometry,"generated character contains non-finite vertices"}; return out;
     }
-    out.mesh.vertices.push_back({position,normal,u,v,weights_for(position,rig)});
+    SkinInfluence skin{};
+    if(!weights_for(position,rig,skin)) {
+     out.status={Error::NonFiniteGeometry,"generated character contains invalid skinning distances"}; return out;
+    }
+    out.mesh.vertices.push_back({position,normal,u,v,skin});
     out.mesh.bounds.minimum.x=std::min(out.mesh.bounds.minimum.x,position.x);
     out.mesh.bounds.minimum.y=std::min(out.mesh.bounds.minimum.y,position.y);
     out.mesh.bounds.minimum.z=std::min(out.mesh.bounds.minimum.z,position.z);
