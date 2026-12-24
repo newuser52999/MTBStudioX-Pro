@@ -1,0 +1,22 @@
+name: Check for a connected Radeon 890M
+on:
+  push:
+    branches: [codex-ai-v2-dx12-realtime-20261224-development]
+    paths: ['.github/workflows/windows-radeon-availability.yml']
+permissions: {}
+jobs:
+  adapter:
+    if: github.repository == 'newuser52999/MTBStudioX-Pro' && github.actor == github.repository_owner
+    runs-on: [self-hosted, Windows, X64]
+    timeout-minutes: 2
+    steps:
+      - name: Check display adapter without checkout, installation or rendering
+        shell: powershell
+        run: |
+          $gpu = Get-CimInstance Win32_VideoController | Where-Object Name -Match 'Radeon.*890M'
+          if ($gpu) {
+            $gpu | Select-Object Name,DriverVersion
+            Write-Output "Matching adapter on Windows runner"
+          } else {
+            Write-Output "Windows runner does not report a Radeon 890M"
+          }
