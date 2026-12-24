@@ -31,8 +31,21 @@ bool read_bounded_text(const std::filesystem::path& path, std::string& output) {
     if (ec || size > kMaxDocumentBytes) return false;
     std::ifstream input(path, std::ios::binary);
     if (!input) return false;
-    output.assign(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>());
-    return !input.bad() && output.size() <= kMaxDocumentBytes;
+    output.clear();
+    output.reserve(static_cast<std::size_t>(size));
+    char buffer[8192];
+    while (input) {
+        input.read(buffer, static_cast<std::streamsize>(sizeof(buffer)));
+        const auto count = input.gcount();
+        if (count <= 0) break;
+        const auto bytes = static_cast<std::size_t>(count);
+        if (bytes > kMaxDocumentBytes - output.size()) {
+            output.clear();
+            return false;
+        }
+        output.append(buffer, bytes);
+    }
+    return !input.bad() && !output.empty();
 }
 
 void usage() {
