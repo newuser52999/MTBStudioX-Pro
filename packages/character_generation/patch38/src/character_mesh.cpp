@@ -191,9 +191,12 @@ bool validate_skin_weights(const CharacterMesh& mesh) noexcept {
  }
  for(const auto index:mesh.indices) if(index>=mesh.vertices.size()) return false;
  for(std::size_t tri=0;tri<mesh.indices.size();tri+=3U) {
-  const auto& a=mesh.vertices[mesh.indices[tri]].position;
-  const auto& b=mesh.vertices[mesh.indices[tri+1U]].position;
-  const auto& c=mesh.vertices[mesh.indices[tri+2U]].position;
+  const auto& va=mesh.vertices[mesh.indices[tri]];
+  const auto& vb=mesh.vertices[mesh.indices[tri+1U]];
+  const auto& vc=mesh.vertices[mesh.indices[tri+2U]];
+  const auto& a=va.position;
+  const auto& b=vb.position;
+  const auto& c=vc.position;
   const double abx=b.x-a.x,aby=b.y-a.y,abz=b.z-a.z;
   const double acx=c.x-a.x,acy=c.y-a.y,acz=c.z-a.z;
   const double nx=aby*acz-abz*acy;
@@ -201,6 +204,11 @@ bool validate_skin_weights(const CharacterMesh& mesh) noexcept {
   const double nz=abx*acy-aby*acx;
   const double area=std::hypot(nx,ny,nz);
   if(!finite(area)||area<=1.0e-12) return false;
+  const double normal_x=va.normal.x+vb.normal.x+vc.normal.x;
+  const double normal_y=va.normal.y+vb.normal.y+vc.normal.y;
+  const double normal_z=va.normal.z+vb.normal.z+vc.normal.z;
+  const double alignment=nx*normal_x+ny*normal_y+nz*normal_z;
+  if(!finite(alignment)||alignment<=0.0) return false;
  }
  return true;
 }
