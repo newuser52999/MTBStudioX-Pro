@@ -53,5 +53,5 @@ struct Result {
  const procgen::CharacterRig&,const MeshSettings& = {});
 [[nodiscard]] bool validate_skin_weights(const CharacterMesh&) noexcept;
 [[nodiscard]] bool validate_character_mesh(const CharacterMesh&) noexcept;
-[[nodiscard]] std::vector<MeshDiagnostic> inspect_character_mesh(const CharacterMesh&) noexcept;
+[[nodiscard]] std::vector<MeshDiagnostic> inspect_character_mesh(const CharacterMesh&);
 } // namespace mtbx::character
