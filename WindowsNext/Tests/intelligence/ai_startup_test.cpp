@@ -46,6 +46,39 @@ int main() {
         CHECK(read_profile(dir,result)==ProfileStatus::Invalid && !result.connect_on_start);
     }
 
+    // Version 1 never enables process creation, even with startup enabled.
+    CHECK(save_profile(dir,profile));
+    CHECK(read_profile(dir,result)==ProfileStatus::Loaded && !result.managed());
+    auto managed=profile;
+    managed.gguf=u8"C:\\Local AI\\Qwen \u03a9.GGUF";
+    CHECK(save_profile(dir,managed));
+    CHECK(read_profile(dir,result)==ProfileStatus::Loaded && result.managed());
+    CHECK(result.gguf==managed.gguf && result.connect_on_start && result.model==managed.model);
+    CHECK(result.config().runtime==ai::LocalModelRuntimeKind::LlamaCpp);
+    for(const auto* name:{"..\\model.gguf","C:model.gguf","C:\\tool.exe","C:\\run.cmd:alt.gguf",
+                          "\\\\share\\model.gguf","C:\\bad\" --host foo.gguf","C:\\evil\nfile.gguf"}){
+        auto bad=managed;
+        bad.gguf=name;
+        CHECK(!save_profile(dir,bad));
+    }
+    for(const auto* address:{"http://localhost:8080","http://[::1]:8080","http://127.0.0.1:80"}){
+        auto bad=managed;
+        bad.endpoint=address;
+        CHECK(!save_profile(dir,bad));
+    }
+    for(const auto* alias:{"--host","-a","two words","test\"","a/b"}){
+        auto bad=managed;
+        bad.model=alias;
+        CHECK(!save_profile(dir,bad));
+    }
+    for(const auto* text:{"MTBLOCALAI 2\n1\nhttp://127.0.0.1:18080\ntest\n\n",
+                          "MTBLOCALAI 1\n1\nhttp://127.0.0.1:18080\ntest\nC:\\a.gguf\n",
+                          "MTBLOCALAI 2\n1\nhttp://127.0.0.1:18080\ntest\nC:\\a.gguf\n--extra\n"}){
+        std::ofstream(cfg,std::ios::binary)<<text;
+        result=managed;
+        CHECK(read_profile(dir,result)==ProfileStatus::Invalid && !result.connect_on_start && !result.managed());
+    }
+
     unsigned probes=0,requests=0;
     ai::LocalHttpExchangeFn transport=[&](const ai::LocalHttpRequest& req){
         if(req.method=="GET" && req.timeout_ms==2000 && req.url==profile.endpoint+"/v1/models"){

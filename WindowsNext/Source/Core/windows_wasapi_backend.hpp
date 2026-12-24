@@ -120,6 +120,9 @@ public:
  }
  void close()noexcept override{
   stop();render_.Reset();client_.Reset();device_.Reset();buffer_frames_=0;
+  // Enumeration alone creates this COM object even on machines without
+  // speakers. Release it before the editor thread calls CoUninitialize.
+  enumerator_.Reset();
  }
  bool write(const float* samples,std::size_t frames)override{
   if(!started_||!samples||frames==0||frames>buffer_frames_)return false;

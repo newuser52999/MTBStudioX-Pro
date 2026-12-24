@@ -1579,5 +1579,15 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR,int show){
  WNDCLASSW graph{};graph.hInstance=h;graph.lpfnWndProc=graph_proc;graph.lpszClassName=L"MTBFrameGraph";if(!RegisterClassW(&graph))return 1;
  WNDCLASSW preview{};preview.hInstance=h;preview.lpfnWndProc=image_preview_proc;preview.lpszClassName=L"MTBImagePreview";if(!RegisterClassW(&preview))return 1;
  HWND w=CreateWindowW(c.lpszClassName,L"MTBStudioX Pro - Configuration Prototype",(WS_OVERLAPPEDWINDOW | WS_VSCROLL),CW_USEDEFAULT,CW_USEDEFAULT,660,1020,nullptr,nullptr,h,nullptr);
- if(!w){if(SUCCEEDED(com_init))CoUninitialize();return 2;}ShowWindow(w,show);MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){if(!local_ai.translate(msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}}if(SUCCEEDED(com_init))CoUninitialize();return 0;
+ if(w){
+  ShowWindow(w,show);
+  MSG msg{};
+  while(GetMessageW(&msg,nullptr,0,0)>0){
+   if(!local_ai.translate(msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}
+  }
+ }
+ // A failed WM_CREATE can skip WM_DESTROY after enumerating audio devices.
+ hybrid_engine.set_audio_backend(nullptr);
+ if(SUCCEEDED(com_init))CoUninitialize();
+ return w?0:2;
 }

@@ -54,8 +54,14 @@ jobs:
             throw "GUI process started but did not expose a main window."
           }
           $null = $app.CloseMainWindow()
-          if (-not $app.WaitForExit(5000)) {
+          if (-not $app.WaitForExit(10000)) {
             Stop-Process -Id $app.Id -Force
+            throw "GUI did not shut down cleanly within 10 seconds."
+          }
+          if ($app.ExitCode -ne 0) {
+            $crash = Join-Path $env:TEMP 'MTBStudioX-crash.txt'
+            if (Test-Path $crash) { Get-Content $crash }
+            throw "GUI exited with code $($app.ExitCode) on close."
           }
       - uses: actions/upload-artifact@v4
         if: always()
