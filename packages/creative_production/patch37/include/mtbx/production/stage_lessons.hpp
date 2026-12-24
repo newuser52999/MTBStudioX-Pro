@@ -2,6 +2,8 @@
 #include "mtbx/production/stage_uma.hpp"
 #include "intelligence/experiment_knowledge_uma.hpp"
 #include <map>
+#include <mutex>
+#include <set>
 
 namespace mtbx::production {
 namespace stage_learning=mtb::ai::v2::learning;
@@ -19,6 +21,8 @@ class StageLessons final {
  using Index=stage_learning::UmaAdmittedExperimentKnowledgeIndex;
  // The source storage also owns the manager. Retire the index first.
  std::shared_ptr<const Records> records_;
+ // HAI-12 requires its owner to serialize access, including lookups.
+ mutable std::mutex query_lock_;
  std::unique_ptr<Index> index_;
  StageLessons()=default;
 public:
@@ -42,18 +46,31 @@ public:
   auto input=ExperimentLedgerReader(path,limits.maximum_file_bytes,65536U,
    limits.maximum_records,limits.maximum_payload_bytes).load();
   if(!input.success||input.ignored_incomplete_tail_bytes||input.records.empty()) return {};
+  // These fields follow this project's #273 inbox export. Correlating
+  // revisions guards against a mixed snapshot, it does not sign the file.
+  const auto identifier=[](const std::string& text,std::size_t length) {
+   return text.size()==length&&text.find_first_not_of("0123456789abcdef")==std::string::npos;
+  };
+  const auto present=[](const std::string& text) {
+   return text.find_first_not_of(" \t\r\n\f\v")!=std::string::npos;
+  };
+  std::set<std::string> experiments;
   std::map<std::string,unsigned> pairs;
   for(const auto& record:input.records) {
    if(record.studio!=Studio::Shared||record.task_class!="build"||
       !record.algorithm_id.starts_with("v9e-")||record.algorithm_id.size()<=4U||
-      record.algorithm_id.size()>128U||record.repository_commit.size()!=40U||
-      record.repository_commit.find_first_not_of("0123456789abcdef")!=std::string::npos||
-      !record.source_uri.ends_with("/commit/"+record.repository_commit)||
-      record.evidence_based_lesson.empty()||
-      record.limitations.empty()||record.stdout_truncated||record.stderr_truncated) return {};
+      record.algorithm_id.size()>128U||record.algorithm_id.find_first_not_of(
+       "abcdefghijklmnopqrstuvwxyz0123456789-_")!=std::string::npos||
+      !identifier(record.repository_commit,40U)||!identifier(record.record_id,64U)||
+      !identifier(record.experiment_id,64U)||!experiments.insert(record.experiment_id).second||
+      record.candidate_revision!=record.repository_commit||
+      record.algorithm_version!=record.repository_commit||
+      record.source_uri!="https://github.com/newuser52999/MTBStudioX-Pro/commit/"+record.repository_commit||
+      !present(record.source_license_spdx)||!present(record.evidence_based_lesson)||
+      !present(record.limitations)||record.stdout_truncated||record.stderr_truncated) return {};
    auto& flags=pairs[record.algorithm_id];
-   if(record.outcome==ExperimentOutcome::Passed) flags|=1U;
-   else if(record.outcome==ExperimentOutcome::Failed&&!record.failure_reason.empty()&&
+   if(record.outcome==ExperimentOutcome::Passed&&record.failure_reason.empty()) flags|=1U;
+   else if(record.outcome==ExperimentOutcome::Failed&&present(record.failure_reason)&&
            !record.correctness_parity_verified) flags|=2U;
    else return {};
   }
@@ -81,6 +98,7 @@ public:
   query.task_class="build";
   query.algorithm_id=topic;
   query.max_results=2U;
+  std::lock_guard guard(query_lock_);
   const auto result=index_->retrieve(query);
   const auto& hits=result.retrieval.findings;
   if(!result.index_ready||hits.size()!=2U) return {};

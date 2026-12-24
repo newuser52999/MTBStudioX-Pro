@@ -1,14 +1,24 @@
 #include "mtbx/production/stage_lessons.hpp"
 #include <iostream>
 #include <map>
+#include <array>
+#include <atomic>
+#include <barrier>
+#include <thread>
 
 // Standalone snapshot only. Do not modify a user's live experiment ledger.
-int main() {
+int main(int argc,char** argv) {
  using namespace mtb::ai::v2::learning;
  using namespace mtbx::production;
  using namespace mtb::memory;
  constexpr auto file=L"learning/v9e.snapshot.jsonl";
  constexpr KnowledgeUmaBudget limits{128,1024U*1024U,8U*1024U*1024U,1024U*1024U,128};
+ if(argc==2&&std::string(argv[1])=="--reject") {
+  auto manager=std::make_shared<MtbUmaMemoryManager>();
+  if(!manager->initialize({})) return 24;
+  if(StageLessons::load(file,manager,limits,4U*1024U*1024U)) return 25;
+  return manager->telemetry().active_allocations?26:0;
+ }
  const auto loaded=ExperimentLedgerReader(file,limits.maximum_file_bytes,65536U,
     limits.maximum_records,limits.maximum_payload_bytes).load();
  if(!loaded.success||loaded.ignored_incomplete_tail_bytes||loaded.records.empty()) return 1;
@@ -87,6 +97,23 @@ int main() {
     return 19;
   }
  }
+ std::atomic<unsigned> misses{};
+ std::barrier start(5);
+ {
+  std::array<std::jthread,5> requests;
+  for(std::size_t i=0;i<requests.size();++i) {
+   requests[i]=std::jthread([&,i]{
+    const auto studio=static_cast<Studio>(i);
+    start.arrive_and_wait();
+    for(unsigned k=0;k<40U;++k) {
+     const auto pair=book->find(studio,k%2U?"v9e-stage-recovery":"v9e-stage-interrupted-save");
+     if(!pair||pair.repair->algorithm_id!=pair.failure->algorithm_id||
+        book->find(studio,"v9e-unknown")) ++misses;
+    }
+   });
+  }
+ }
+ if(misses.load()) return 27;
  auto retained=book->find(Studio::Shared,"v9e-stage-recovery");
  book.reset();
  if(!retained||retained.failure->failure_reason.empty()||

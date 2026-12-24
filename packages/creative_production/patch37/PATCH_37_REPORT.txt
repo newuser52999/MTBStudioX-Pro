@@ -147,14 +147,19 @@ manager at its root and the five experiment headers in intelligence/ from
 HAI-12 #299 revision 0bbb0e084da146be0f0c9661390d06e999fd4aea.
 Set MTB_V9C_INCLUDE_DIR to that directory and MTB_V9E_TEST_KNOWLEDGE=ON.
 This enables stage_knowledge_tests without modifying either dependency.
-The snapshot uses the #273 inbox format. Keep the user's own ledger separate.
+The snapshot uses the #273 inbox format with matching project commit URL,
+candidate revision and algorithm version. With Python 3.8+, the optional
+stage_knowledge_snapshot test recomputes both inbox IDs and reloads good
+and malformed files in new processes. It uses a temporary folder. Keep the
+user's own ledger separate. This format check cannot authenticate a file.
 
 Include mtbx/production/stage_lessons.hpp for opt-in retrieval. Pass a trusted
 snapshot path, the shared manager, KnowledgeUmaBudget and a source reservation
 to StageLessons::load. Require a non-null result before replacing an active book.
 Call find with the requesting studio and a topic such as v9e-stage-recovery.
 The returned pair owns read-only references to both findings even after the
-index closes. Unknown topics return an empty pair. Release pairs after use.
+index closes. Share a live book across studio callers and keep it alive
+until all lookups finish. The adapter serializes index access. Unknown topics return an empty pair. Release pairs after use.
 The caller estimates both reservations, including temporary allocations.
 There is no automatic project scan, production promotion or model training.
 

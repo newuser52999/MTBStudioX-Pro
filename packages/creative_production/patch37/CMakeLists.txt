@@ -47,6 +47,12 @@ if(MTB_V9E_TEST_KNOWLEDGE)
   endif()
   mtb_stage_test(stage_knowledge_tests mtb_stage_uma)
   set_tests_properties(stage_knowledge_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+  find_package(Python3 3.8 QUIET COMPONENTS Interpreter)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME stage_knowledge_snapshot COMMAND "${Python3_EXECUTABLE}" -B
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/stage_knowledge_snapshot.py"
+      "$<TARGET_FILE:stage_knowledge_tests>" "${CMAKE_CURRENT_SOURCE_DIR}/learning/v9e.snapshot.jsonl")
+  endif()
 endif()
 
 # Keep partial package checkouts usable without copying WindowsNext dependencies.
