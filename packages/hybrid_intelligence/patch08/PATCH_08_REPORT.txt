@@ -1,0 +1,25 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE P2 PATCH 08
+Scientific Knowledge Evaluation Core
+
+PURPOSE
+Provide a deterministic, provenance-aware gate for deciding whether an algorithm lesson is
+supported, refuted, contested or still needs replication. Preserve the reasons and conditions
+behind conclusions; do not convert a benchmark win into a universal scientific fact.
+
+IMPLEMENTED
+- Falsifiable claim records with domain, exact conditions and limitations.
+- Evidence provenance: source identity, immutable hash/reference, method/version and polarity.
+- Reliability and reproducibility are separate reviewed weights, not calibrated probabilities.
+- Duplicate evidence IDs are counted once; independent source identities are required.
+- Reviewed, licence-cleared and privacy-cleared evidence is required by default.
+- Contradictory evidence yields Contested rather than silently choosing a winner.
+- Supported/refuted lessons can be marked eligible for later learning; no model weights change.
+- Standalone C++20 tests and strict warnings.
+
+IMPORTANT LIMITS
+This is a deterministic evidence-adjudication core, not a theorem prover or a substitute for
+domain peer review. Reliability weights require documented calibration. Independent source IDs
+must be assigned by a trusted ingestion/review layer; the core cannot detect collusion or common
+provenance. Persistence, semantic retrieval, external source acquisition, citation verification,
+model training and Studio integrations remain separate work. Tests are authored, not yet run.
+No production integration or target AMD GPU performance is claimed.

@@ -1,0 +1,27 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE P2 PATCH 09
+Storage-aware Algorithm Retirement with Permanent Learning Retention
+
+POLICY
+MTB AI may remove old algorithm implementation files when they consume significant storage,
+but must never discard useful learning gained from them.
+
+REMOVAL GATES
+1. Storage pressure must justify removal.
+2. A replacement must exist and be validated.
+3. Regression checks must pass.
+4. Evidence must be sufficient.
+5. A compact lesson must explain why the old algorithm was weak, where it failed,
+   benchmark/test conditions, evidence references, limitations, and replacement tradeoffs.
+6. The lesson must be persisted and its content hash verified BEFORE removal.
+7. Active dependencies block removal.
+8. Unique capabilities and useful fallback algorithms remain available as alternatives.
+9. Preserve a rollback/restoration pointer to archived source where policy/storage permits.
+
+IMPLEMENTATION
+Pure decision core returns Keep, KeepAlternative, CompactLessonThenRemove, or BlockRemoval.
+It does not delete files. A separate transactional storage manager must enforce durable write,
+hash verification, dependency scan, backup policy, and atomic deletion.
+
+LIMITS
+Tests authored but not executed. No production integration, filesystem deletion, benchmark
+validation or AMD hardware test is claimed.
