@@ -96,6 +96,27 @@ int main() {
     check(report.readiness == Readiness::InvalidEvidence,
           "Duplicate gate assessments are rejected", failures);
 
+    auto unknown_requirement = assessments;
+    unknown_requirement.push_back({static_cast<RequirementId>(65535),
+                                    GateOutcome::Pass,
+                                    {evidence(EvidenceKind::AutomatedTest)}, "unknown"});
+    report = evaluate_aaa_readiness(profile, unknown_requirement);
+    check(report.readiness == Readiness::InvalidEvidence,
+          "Unknown requirement identifiers are rejected", failures);
+
+    auto unknown_outcome = assessments;
+    unknown_outcome.front().outcome = static_cast<GateOutcome>(255);
+    report = evaluate_aaa_readiness(profile, unknown_outcome);
+    check(report.readiness == Readiness::InvalidEvidence,
+          "Unknown gate outcomes are rejected", failures);
+
+    auto out_of_profile = assessments;
+    out_of_profile.push_back(pass(RequirementId::VideoFrameIntegrity,
+        {evidence(EvidenceKind::AutomatedTest)}));
+    report = evaluate_aaa_readiness(game_only, out_of_profile);
+    check(report.readiness == Readiness::InvalidEvidence,
+          "Evidence for an unselected engine domain is rejected", failures);
+
     auto no_provenance = assessments;
     for (auto& item : no_provenance) {
         const auto* spec = find_requirement(item.requirement);
