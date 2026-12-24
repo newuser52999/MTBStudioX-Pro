@@ -183,6 +183,22 @@ class TrellisTest(unittest.TestCase):
         self.assertEqual(len(mesh.vertices), 3)
         np.testing.assert_allclose(mesh.extents, [1, 0, 1])
 
+    def test_coordinate_limits(self):
+        for dtype in (np.int8, np.int16, np.int32, np.int64, np.float32, np.uint8):
+            with self.subTest(dtype=dtype):
+                vertices = np.eye(3, dtype=dtype)
+                vertices[0, 0] = 100 if dtype == np.uint8 else -100
+                self.assertTrue(worker.encode(vertices, [[0, 1, 2]], "hash", "Q6_K").startswith(b"glTF"))
+                invalid = [101]
+                if np.issubdtype(dtype, np.signedinteger):
+                    invalid.append(np.iinfo(dtype).min)
+                if dtype != np.uint8:
+                    invalid.append(-101)
+                for value in invalid:
+                    vertices[0, 0] = value
+                    with self.assertRaisesRegex(ValueError, "Invalid or oversized"):
+                        worker.encode(vertices, [[0, 1, 2]], "hash", "Q6_K")
+
     def test_invalid_geometry(self):
         v = np.eye(3)
         for f in [np.array([[0, 1, 3]]), np.array([[-1, 1, 2]]), np.zeros((1, 3))]:

@@ -179,7 +179,9 @@ def encode(vertices, faces, digest, quant):
     if not (vertices.ndim == faces.ndim == 2 and vertices.dtype.kind in "fiu"
             and 0 < len(vertices) <= 2_000_000 and 0 < len(faces) <= 4_000_000
             and vertices.shape[1:] == faces.shape[1:] == (3,) and np.isfinite(vertices).all()
-            and np.max(np.abs(vertices)) <= 100 and np.issubdtype(faces.dtype, np.integer)
+            # abs overflows for the smallest value of each signed integer type.
+            and vertices.min().item() >= -100 and vertices.max().item() <= 100
+            and np.issubdtype(faces.dtype, np.integer)
             and faces.min() >= 0 and faces.max() < len(vertices)):
         raise ValueError("Invalid or oversized generated mesh.")
     # Rotate Z-up to glTF Y-up without reflecting the triangle winding.
