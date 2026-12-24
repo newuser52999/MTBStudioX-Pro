@@ -20,8 +20,22 @@ RepositoryStatus LearningRepository::append(const KnowledgeRecord& r) { if(!vali
  // Idempotency guard: retries with an already committed event ID must not
  // append a second learning event. The mutex serializes calls through this
  // repository instance; cross-process locking remains a separate concern.
- { std::ifstream existing(path_,std::ios::binary); if(existing) { std::string existing_line; while(std::getline(existing,existing_line)) { if(existing_line.size()>kMaxRecordBytes) continue; KnowledgeRecord prior{}; if(decode(existing_line,prior)&&prior.event_id==r.event_id) return RepositoryStatus::DuplicateEvent; } if(existing.bad()) return RepositoryStatus::IoError; } }
- std::ofstream out(path_,std::ios::binary|std::ios::app); if(!out) return RepositoryStatus::IoError; out<<line<<'\n'; out.flush(); return out.good()?RepositoryStatus::Ok:RepositoryStatus::IoError; }
+ bool needs_separator=false;
+ { std::error_code exists_ec; const bool file_exists=std::filesystem::exists(path_,exists_ec); if(exists_ec) return RepositoryStatus::IoError;
+   if(file_exists) {
+     std::ifstream existing(path_,std::ios::binary); if(!existing) return RepositoryStatus::IoError;
+     std::string existing_line; while(std::getline(existing,existing_line)) { if(existing_line.size()>kMaxRecordBytes) continue; KnowledgeRecord prior{}; if(decode(existing_line,prior)&&prior.event_id==r.event_id) return RepositoryStatus::DuplicateEvent; }
+     if(existing.bad()) return RepositoryStatus::IoError;
+     existing.clear(); existing.seekg(0,std::ios::end); const auto end=existing.tellg();
+     if(end<0) return RepositoryStatus::IoError;
+     if(end>std::streampos(0)) { existing.seekg(-1,std::ios::end); char last=0; if(!existing.get(last)) return RepositoryStatus::IoError; needs_separator=(last!='\\n'); }
+   }
+ }
+ std::ofstream out(path_,std::ios::binary|std::ios::app); if(!out) return RepositoryStatus::IoError;
+ // Preserve an interrupted, non-newline-terminated tail as one rejected line.
+ // Start the next record on a fresh line so later valid events remain readable.
+ if(needs_separator) out.put('\\n');
+ out<<line<<'\\n'; out.flush(); return out.good()?RepositoryStatus::Ok:RepositoryStatus::IoError; }
 ReadResult LearningRepository::read_all(std::size_t limit) const { ReadResult result{}; if(limit>kMaxRecordsPerRead){result.status=RepositoryStatus::LimitExceeded;return result;} std::lock_guard<std::mutex> lock(mutex_); std::ifstream in(path_,std::ios::binary); if(!in) { if(!std::filesystem::exists(path_)) return result; result.status=RepositoryStatus::IoError; return result; } std::string line; while(std::getline(in,line)) { if(line.size()>kMaxRecordBytes) {++result.rejected_lines;continue;} KnowledgeRecord r{}; if(!decode(line,r)){++result.rejected_lines;continue;} if(result.records.size()>=limit){result.status=RepositoryStatus::LimitExceeded;return result;} result.records.push_back(std::move(r)); } if(in.bad()) result.status=RepositoryStatus::IoError; else if(result.rejected_lines>0u) result.status=RepositoryStatus::CorruptRecord; return result; }
 ReadResult LearningRepository::find_by_workload(const std::string& workload,std::size_t limit) const { auto all=read_all(limit); if(all.status==RepositoryStatus::LimitExceeded||all.status==RepositoryStatus::IoError) return all; std::vector<KnowledgeRecord> matches; for(auto& r:all.records) if(r.workload_id==workload) matches.push_back(std::move(r)); all.records=std::move(matches); return all; }
 } // namespace mtbx::hi::patch12
