@@ -1,53 +1,44 @@
 #pragma once
-// MTBStudioX Pro — revision-aware incremental source-index manifest.
-// C++17, header-only. The host computes SHA-256 from actual file bytes and
-// supplies records; durable writes must use the host's atomic-replace adapter.
+// MTBStudioX Pro — persistent, repository-scoped incremental source manifest.
+// C++17, header-only. Host computes SHA-256 and performs atomic file replacement.
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <iomanip>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace mtb::ai::architecture {
 
-enum class IndexDisposition : std::uint8_t { Unchanged, Added, Changed, Removed, ConfigurationChanged };
-
+enum class IndexDisposition : std::uint8_t { Unchanged, Added, Changed, Removed };
 struct IndexedFileRecord {
     std::string relative_path;
     std::string sha256;
     std::string configuration;
     std::string source_revision;
 };
-
 struct IndexDelta {
     IndexDisposition disposition = IndexDisposition::Added;
     std::string relative_path;
     std::string previous_hash;
     std::string current_hash;
 };
-
 struct ManifestReport {
-    std::size_t records = 0;
-    std::size_t unchanged = 0;
-    std::size_t added = 0;
-    std::size_t changed = 0;
-    std::size_t removed = 0;
-    std::size_t configuration_changed = 0;
+    std::size_t records = 0, unchanged = 0, added = 0, changed = 0, removed = 0;
     bool valid = false;
     std::string error;
 };
 
 class IncrementalIndexManifest {
     static constexpr std::size_t kMaxRecords = 32768;
-    static constexpr std::size_t kMaxPath = 512;
-    static constexpr std::size_t kMaxConfiguration = 128;
-    std::string revision_;
+    std::string repository_id_;
+    std::string current_revision_;
     std::vector<IndexedFileRecord> records_;
 
     static bool safe_path(const std::string& path) {
-        if (path.empty() || path.size() > kMaxPath || path.front() == '/' ||
+        if (path.empty() || path.size() > 512 || path.front() == '/' ||
             path.find('\\') != std::string::npos || path.find(':') != std::string::npos)
             return false;
         std::size_t start = 0;
@@ -67,10 +58,10 @@ class IncrementalIndexManifest {
                   (c >= 'A' && c <= 'F'))) return false;
         return true;
     }
-    static bool valid_record(const IndexedFileRecord& r, const std::string& revision) {
+    static bool valid_record(const IndexedFileRecord& r) {
         return safe_path(r.relative_path) && valid_hash(r.sha256) &&
-            !r.configuration.empty() && r.configuration.size() <= kMaxConfiguration &&
-            r.source_revision == revision;
+            !r.configuration.empty() && r.configuration.size() <= 128 &&
+            !r.source_revision.empty() && r.source_revision.size() <= 128;
     }
     static std::string hex_encode(const std::string& value) {
         static constexpr char digits[] = "0123456789abcdef";
@@ -101,10 +92,7 @@ class IncrementalIndexManifest {
     }
     static std::uint64_t checksum(const std::string& bytes) {
         std::uint64_t hash = 14695981039346656037ull;
-        for (const unsigned char c : bytes) {
-            hash ^= c;
-            hash *= 1099511628211ull;
-        }
+        for (const unsigned char c : bytes) { hash ^= c; hash *= 1099511628211ull; }
         return hash;
     }
     static std::string checksum_text(const std::string& bytes) {
@@ -114,142 +102,126 @@ class IncrementalIndexManifest {
     }
     std::size_t find(const std::string& path, const std::string& config) const {
         for (std::size_t i = 0; i < records_.size(); ++i)
-            if (records_[i].relative_path == path &&
-                records_[i].configuration == config) return i;
+            if (records_[i].relative_path == path && records_[i].configuration == config) return i;
         return records_.size();
     }
 
 public:
-    explicit IncrementalIndexManifest(std::string revision) : revision_(std::move(revision)) {}
-    const std::string& source_revision() const noexcept { return revision_; }
+    // repository_id remains stable across commits; current_revision advances.
+    IncrementalIndexManifest(std::string repository_id, std::string current_revision)
+        : repository_id_(std::move(repository_id)), current_revision_(std::move(current_revision)) {}
+    const std::string& repository_id() const noexcept { return repository_id_; }
+    const std::string& current_revision() const noexcept { return current_revision_; }
     const std::vector<IndexedFileRecord>& records() const noexcept { return records_; }
 
     bool upsert(const IndexedFileRecord& record) {
-        if (revision_.empty() || revision_.size() > 128 ||
-            !valid_record(record, revision_)) return false;
+        if (repository_id_.empty() || repository_id_.size() > 256 ||
+            current_revision_.empty() || current_revision_.size() > 128 ||
+            !valid_record(record) || record.source_revision != current_revision_) return false;
         const auto index = find(record.relative_path, record.configuration);
         if (index == records_.size()) {
             if (records_.size() >= kMaxRecords) return false;
             records_.push_back(record);
-        } else {
-            records_[index] = record;
-        }
+        } else records_[index] = record;
         return true;
     }
 
-    // Compare a complete host-provided file/configuration snapshot to this
-    // manifest. Missing old entries are reported as removed, never silently
-    // retained as current. Caller decides when to commit the new manifest.
     std::vector<IndexDelta> compare(const std::vector<IndexedFileRecord>& current,
                                     ManifestReport& report) const {
         report = {};
-        std::vector<IndexDelta> deltas;
-        if (current.size() > kMaxRecords) {
-            report.error = "Current snapshot exceeds manifest capacity.";
-            return deltas;
-        }
+        if (current.size() > kMaxRecords) { report.error = "Snapshot exceeds capacity."; return {}; }
         std::vector<bool> seen(records_.size(), false);
-        for (const auto& item : current) {
-            if (!valid_record(item, revision_)) {
-                report.error = "Invalid current file record or source revision mismatch.";
-                return {};
+        std::vector<IndexDelta> deltas;
+        for (std::size_t i = 0; i < current.size(); ++i) {
+            const auto& item = current[i];
+            if (!valid_record(item) || item.source_revision != current_revision_) {
+                report.error = "Invalid record or current source revision mismatch."; return {};
             }
-            for (const auto& prior : current) {
-                if (&prior != &item && prior.relative_path == item.relative_path &&
-                    prior.configuration == item.configuration) {
-                    report.error = "Duplicate path/configuration in current snapshot.";
-                    return {};
+            for (std::size_t j = 0; j < i; ++j)
+                if (current[j].relative_path == item.relative_path &&
+                    current[j].configuration == item.configuration) {
+                    report.error = "Duplicate path/configuration in current snapshot."; return {};
                 }
-            }
             const auto index = find(item.relative_path, item.configuration);
             IndexDelta delta;
             delta.relative_path = item.relative_path;
             delta.current_hash = item.sha256;
             if (index == records_.size()) {
-                delta.disposition = IndexDisposition::Added;
-                ++report.added;
+                delta.disposition = IndexDisposition::Added; ++report.added;
             } else {
                 seen[index] = true;
                 delta.previous_hash = records_[index].sha256;
                 if (records_[index].sha256 == item.sha256) {
-                    delta.disposition = IndexDisposition::Unchanged;
-                    ++report.unchanged;
+                    delta.disposition = IndexDisposition::Unchanged; ++report.unchanged;
                 } else {
-                    delta.disposition = IndexDisposition::Changed;
-                    ++report.changed;
+                    delta.disposition = IndexDisposition::Changed; ++report.changed;
                 }
             }
             deltas.push_back(std::move(delta));
         }
-        for (std::size_t i = 0; i < records_.size(); ++i) {
+        for (std::size_t i = 0; i < records_.size(); ++i)
             if (!seen[i]) {
-                deltas.push_back({IndexDisposition::Removed,
-                    records_[i].relative_path, records_[i].sha256, {}});
+                deltas.push_back({IndexDisposition::Removed, records_[i].relative_path,
+                                  records_[i].sha256, {}});
                 ++report.removed;
             }
-        }
         report.records = current.size();
         report.valid = true;
         return deltas;
     }
 
-    // Deterministic text format: header, revision, records, FNV-1a trailer.
-    // All free-form strings are hex encoded, so delimiters/newlines are safe.
+    // v2 persists repository identity and per-file revision provenance. This
+    // allows a manifest from an older commit to be loaded for incremental diff.
     std::string serialize() const {
-        std::string payload = "MTBAIMANIFEST 1\n" + hex_encode(revision_) + "\n";
+        std::string payload = "MTBAIMANIFEST 2\n" + hex_encode(repository_id_) + "\n";
         auto sorted = records_;
         std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) {
             if (a.relative_path != b.relative_path) return a.relative_path < b.relative_path;
             return a.configuration < b.configuration;
         });
-        for (const auto& r : sorted) {
+        for (const auto& r : sorted)
             payload += hex_encode(r.relative_path) + "\t" + r.sha256 + "\t" +
-                hex_encode(r.configuration) + "\n";
-        }
+                hex_encode(r.configuration) + "\t" + hex_encode(r.source_revision) + "\n";
         return payload + "FNV1A64 " + checksum_text(payload) + "\n";
     }
 
     bool load(const std::string& bytes, std::string* error = nullptr) {
-        auto fail = [&](const char* message) {
-            if (error) *error = message;
-            return false;
-        };
-        if (bytes.size() > 16u * 1024u * 1024u) return fail("Manifest exceeds size limit.");
+        auto fail = [&](const char* message) { if (error) *error = message; return false; };
+        if (bytes.size() > 16u * 1024u * 1024u || bytes.empty() || bytes.back() != '\n')
+            return fail("Manifest exceeds size limit or is truncated.");
         const auto trailer = bytes.rfind("FNV1A64 ");
-        if (trailer == std::string::npos || trailer == 0 || bytes.back() != '\n')
-            return fail("Missing manifest checksum trailer.");
-        const auto payload = bytes.substr(0, trailer);
+        if (trailer == std::string::npos || trailer == 0) return fail("Missing checksum trailer.");
         const auto end = bytes.find('\n', trailer);
-        if (end == std::string::npos || bytes.substr(trailer + 8, end - trailer - 8) != checksum_text(payload))
-            return fail("Manifest checksum mismatch.");
-        std::istringstream input(payload);
-        std::string header, encoded_revision;
-        if (!std::getline(input, header) || header != "MTBAIMANIFEST 1" ||
-            !std::getline(input, encoded_revision)) return fail("Unsupported manifest header.");
-        std::string decoded_revision;
-        if (!hex_decode(encoded_revision, decoded_revision) || decoded_revision != revision_)
-            return fail("Manifest source revision mismatch.");
+        if (end != bytes.size() - 1 ||
+            bytes.substr(trailer + 8, end - trailer - 8) != checksum_text(bytes.substr(0, trailer)))
+            return fail("Checksum mismatch or trailing data.");
+        std::istringstream input(bytes.substr(0, trailer));
+        std::string header, encoded_repo;
+        if (!std::getline(input, header) || header != "MTBAIMANIFEST 2" ||
+            !std::getline(input, encoded_repo)) return fail("Unsupported manifest format.");
+        std::string decoded_repo;
+        if (!hex_decode(encoded_repo, decoded_repo) || decoded_repo != repository_id_)
+            return fail("Repository identity mismatch.");
         std::vector<IndexedFileRecord> candidate;
         std::string line;
         while (std::getline(input, line)) {
             if (line.empty()) continue;
-            const auto a = line.find('\t'), b = line.find('\t', a == std::string::npos ? a : a + 1);
-            if (a == std::string::npos || b == std::string::npos ||
-                line.find('\t', b + 1) != std::string::npos)
-                return fail("Malformed manifest record.");
-            IndexedFileRecord record;
-            if (!hex_decode(line.substr(0, a), record.relative_path) ||
-                !hex_decode(line.substr(b + 1), record.configuration))
-                return fail("Malformed hex field.");
-            record.sha256 = line.substr(a + 1, b - a - 1);
-            record.source_revision = revision_;
-            if (!valid_record(record, revision_) || candidate.size() >= kMaxRecords)
-                return fail("Invalid record or manifest capacity exceeded.");
+            const auto a = line.find('\t');
+            const auto b = a == std::string::npos ? a : line.find('\t', a + 1);
+            const auto c = b == std::string::npos ? b : line.find('\t', b + 1);
+            if (a == std::string::npos || b == std::string::npos || c == std::string::npos ||
+                line.find('\t', c + 1) != std::string::npos) return fail("Malformed record.");
+            IndexedFileRecord r;
+            if (!hex_decode(line.substr(0, a), r.relative_path) ||
+                !hex_decode(line.substr(b + 1, c - b - 1), r.configuration) ||
+                !hex_decode(line.substr(c + 1), r.source_revision)) return fail("Malformed hex field.");
+            r.sha256 = line.substr(a + 1, b - a - 1);
+            if (!valid_record(r) || candidate.size() >= kMaxRecords)
+                return fail("Invalid record or capacity exceeded.");
             for (const auto& old : candidate)
-                if (old.relative_path == record.relative_path &&
-                    old.configuration == record.configuration)
-                    return fail("Duplicate manifest record.");
-            candidate.push_back(std::move(record));
+                if (old.relative_path == r.relative_path && old.configuration == r.configuration)
+                    return fail("Duplicate record.");
+            candidate.push_back(std::move(r));
         }
         records_.swap(candidate);
         if (error) error->clear();
