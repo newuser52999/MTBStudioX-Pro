@@ -34,6 +34,16 @@ int main() {
  pose[0].rotation={0.0,0.0,std::sqrt(0.5),std::sqrt(0.5)};
  report=evaluate_character_deformation(mesh,pose);
  if(!report.valid||std::abs(report.positions[1].y-1.0)>1.0e-10) return 3;
+ // Turning a character around also turns its surface normals.
+ pose[0].rotation={0.0,1.0,0.0,0.0};
+ if(!evaluate_character_deformation(mesh,pose).valid) return 10;
+ auto folded=mesh;
+ folded.joint_count=2;
+ folded.vertices[1].skin.joints[0]=1;
+ JointPoseTransform shift;
+ shift.translation.x=-2.0;
+ if(!has(evaluate_character_deformation(folded,{identity,shift}),
+         DeformationDefect::InvertedTriangle)) return 11;
  pose[0]=identity;
  pose[0].scale={0.0,1.0,1.0};
  if(!has(evaluate_character_deformation(mesh,pose),DeformationDefect::InvalidInput)) return 4;

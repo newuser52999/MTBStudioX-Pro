@@ -111,22 +111,19 @@ DeformationReport evaluate_character_deformation(
  }
  for(std::size_t ti=0;ti<mesh.indices.size();ti+=3U) {
   const auto ia=mesh.indices[ti],ib=mesh.indices[ti+1U],ic=mesh.indices[ti+2U];
-  const auto rest_a=mesh.vertices[ia].position;
-  const auto rest_b=mesh.vertices[ib].position;
-  const auto rest_c=mesh.vertices[ic].position;
   const auto pose_a=report.positions[ia],pose_b=report.positions[ib],pose_c=report.positions[ic];
-  const auto rest_n=cross(subtract(rest_b,rest_a),subtract(rest_c,rest_a));
   const auto pose_n=cross(subtract(pose_b,pose_a),subtract(pose_c,pose_a));
-  const double rest_area=std::hypot(rest_n.x,rest_n.y,rest_n.z);
+  // Compare winding to the rotated surface normals. A world-space
+  // comparison against the rest face would reject a rigid half-turn.
+  const auto outward=add(add(report.normals[ia],report.normals[ib]),report.normals[ic]);
   const double pose_area=std::hypot(pose_n.x,pose_n.y,pose_n.z);
   if(!finite(pose_area)||pose_area<limits.minimum_triangle_area) {
    ++report.collapsed_triangles;
    fail(DeformationDefect::CollapsedTriangle,ti/3U,"Triangle collapsed below the configured area threshold.");
-  } else if(dot(rest_n,pose_n)<0.0) {
+  } else if(dot(outward,pose_n)<0.0) {
    ++report.inverted_triangles;
    fail(DeformationDefect::InvertedTriangle,ti/3U,"Triangle orientation inverted during deformation.");
   }
-  (void)rest_area;
  }
  report.valid=report.findings.empty();
  return report;

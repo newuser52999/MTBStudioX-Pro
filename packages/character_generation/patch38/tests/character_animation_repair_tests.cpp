@@ -105,6 +105,21 @@ int main() {
  const auto no_lock=repair_foot_lock_drift(foot_mesh,contact_released);
  if(!no_lock.success||no_lock.foot_lock_corrected_samples!=0U) return 24;
 
+ auto third=planted_b;
+ third.frame_index=2U;
+ third.joints[0].translation.x=0.2;
+ const auto sequence=repair_foot_lock_drift(foot_mesh,{planted_a,planted_b,third});
+ if(!sequence.success||sequence.foot_lock_corrected_samples!=2U||
+    std::abs(sequence.repaired_samples[2].joints[0].translation.x)>1.0e-10) return 32;
+ // Equal and opposite drift cannot be repaired by translating the root.
+ auto dual=planted;
+ for(auto& frame:dual) {
+  frame.right_foot_in_contact=true;
+  frame.right_foot_vertex=1U;
+ }
+ dual[1].joints[0].translation.x=-0.1;
+ dual[1].joints[0].scale.x=1.2;
+ if(repair_foot_lock_drift(foot_mesh,dual).success) return 33;
  auto penetrating=planted;
  penetrating[0].joints[0].translation.y=-0.1;
  penetrating[0].ground_height=0.0;

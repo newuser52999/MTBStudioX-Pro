@@ -41,6 +41,9 @@ int main() {
  samples={a}; samples[0].left_foot_vertex=99U;
  report=evaluate_animation_sequence(mesh,samples);
  if(!has(report,AnimationQaDefect::InvalidSequence)) return 5;
+ samples={a};
+ samples[0].left_foot_vertex=static_cast<std::size_t>(-1);
+ if(!has(evaluate_animation_sequence(mesh,samples),AnimationQaDefect::InvalidSequence)) return 7;
  AnimationQaLimits capped; capped.max_samples=1U;
  samples={a,b};
  report=evaluate_animation_sequence(mesh,samples,capped);

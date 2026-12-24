@@ -26,8 +26,7 @@ AnimationQaReport evaluate_animation_sequence(
       static_cast<double>(limits.max_samples));
   return report;
  }
- std::vector<DeformationReport> evaluated;
- evaluated.reserve(samples.size());
+ DeformationReport previous;
  for(std::size_t i=0;i<samples.size();++i) {
   if(i>0U&&samples[i].frame_index<=samples[i-1U].frame_index) {
    add(AnimationQaDefect::NonMonotonicFrames,i,0U,
@@ -45,11 +44,11 @@ AnimationQaReport evaluate_animation_sequence(
    ++report.deformation_failures;
    add(AnimationQaDefect::DeformationFailure,i,0U,
        static_cast<double>(deformation.findings.size()),0.0);
-   evaluated.push_back(std::move(deformation));
+   previous=std::move(deformation);
    continue;
   }
   const auto check_foot=[&](std::size_t vertex,bool contact,std::size_t side) {
-   if(vertex==static_cast<std::size_t>(-1)) return;
+   if(!contact&&vertex==static_cast<std::size_t>(-1)) return;
    if(vertex>=deformation.positions.size()) {
     add(AnimationQaDefect::InvalidSequence,i,side,
         static_cast<double>(vertex),static_cast<double>(deformation.positions.size()));
@@ -67,9 +66,9 @@ AnimationQaReport evaluate_animation_sequence(
                                              previous_sample.right_foot_in_contact;
     const auto previous_vertex=side==0U?previous_sample.left_foot_vertex:
                                           previous_sample.right_foot_vertex;
-    if(previous_contact&&previous_vertex==vertex&&evaluated.back().valid) {
+    if(previous_contact&&previous_vertex==vertex&&previous.valid) {
      const double drift=horizontal_distance(deformation.positions[vertex],
-                                            evaluated.back().positions[vertex]);
+                                            previous.positions[vertex]);
      report.maximum_foot_lock_drift=std::max(report.maximum_foot_lock_drift,drift);
      if(drift>limits.foot_lock_drift_tolerance) {
       ++report.foot_lock_violations;
@@ -81,7 +80,7 @@ AnimationQaReport evaluate_animation_sequence(
   };
   check_foot(samples[i].left_foot_vertex,samples[i].left_foot_in_contact,0U);
   check_foot(samples[i].right_foot_vertex,samples[i].right_foot_in_contact,1U);
-  evaluated.push_back(std::move(deformation));
+  previous=std::move(deformation);
  }
  report.valid=report.findings.empty()&&report.evaluated_samples==samples.size();
  return report;

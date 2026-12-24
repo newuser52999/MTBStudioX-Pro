@@ -1,5 +1,6 @@
 #include "mtbx/character/terrain_leg_ik.hpp"
 #include "mtbx/character/two_bone_ik.hpp"
+#include "mtbx/character/character_animation_qa.hpp"
 #include <array>
 #include <iostream>
 #include <limits>
@@ -67,6 +68,25 @@ int main() {
   if(std::abs(actual.y-(0.02*plant.x+0.02))>1.0e-8||
      std::abs(actual.x-plant.x)>1.0e-8||std::abs(actual.z-plant.z)>1.0e-8) return 18;
  }
+ // Move the body over planted feet for one stance, then check mesh-space
+ // drift over the whole sequence with the animation QA evaluator.
+ std::vector<AnimationPoseSample> stance;
+ for(std::uint64_t frame=0;frame<=12;++frame) {
+  motion.translation.z=0.94+0.01*static_cast<double>(frame);
+  CharacterPose pose;
+  if(!evaluate_terrain_pose(rig,rotations,motion,terrain,feet,pose)) return 19;
+  AnimationPoseSample sample;
+  sample.frame_index=frame;
+  sample.joints=pose.skinning;
+  sample.left_foot_vertex=(left*(settings.latitude_rings+1U)+settings.latitude_rings)*stride;
+  sample.right_foot_vertex=(right*(settings.latitude_rings+1U)+settings.latitude_rings)*stride;
+  sample.left_foot_in_contact=sample.right_foot_in_contact=true;
+  sample.ground_height=0.02*feet[0].x;
+  stance.push_back(sample);
+ }
+ const auto qa=evaluate_animation_sequence(mesh.mesh,stance);
+ if(!qa.valid||qa.evaluated_samples!=stance.size()||qa.maximum_foot_lock_drift>1.0e-9) return 20;
+ motion.translation.z=1.0;
  const auto saved=solved.world[left].position;
  auto invalid=feet;
  invalid[1].x=1.99;

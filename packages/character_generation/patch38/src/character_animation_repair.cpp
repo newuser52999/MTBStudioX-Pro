@@ -3,6 +3,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 namespace mtbx::character {
 namespace {
@@ -209,35 +210,45 @@ AnimationRepairResult repair_foot_lock_drift(
   }
  }
  result.repaired_samples=samples;
- std::vector<DeformationReport> evaluated;
- evaluated.reserve(samples.size());
- for(const auto& sample:samples) {
-  auto pose=evaluate_character_deformation(mesh,sample.joints);
-  if(!pose.valid) {
+ // Only adjacent frames are needed, even for long clips. Carry the
+ // corrected frame forward so a planted foot stays anchored.
+ DeformationReport previous;
+ for(std::size_t i=0;i<samples.size();++i) {
+  const auto& sample=samples[i];
+  auto current=evaluate_character_deformation(mesh,sample.joints);
+  if(!current.valid) {
    result.repaired_samples.clear();
    result.detail="Foot-lock repair rejected a sample that failed deformation validation.";
    return result;
   }
-  evaluated.push_back(std::move(pose));
- }
- for(std::size_t i=1U;i<samples.size();++i) {
-  procgen::Vec3 correction{};
+  std::array<std::size_t,2> vertices{};
   std::size_t anchors=0U;
-  const auto collect=[&](bool active,std::size_t vertex,std::size_t previous_vertex) {
-   if(!active) return;
-   const auto& current=evaluated[i].positions[vertex];
-   const auto& previous=evaluated[i-1U].positions[previous_vertex];
-   correction.x+=previous.x-current.x;
-   correction.z+=previous.z-current.z;
-   ++anchors;
+  if(i>0) {
+   const auto& prior=samples[i-1];
+   if(sample.left_foot_in_contact&&prior.left_foot_in_contact&&
+      sample.left_foot_vertex==prior.left_foot_vertex)
+    vertices[anchors++]=sample.left_foot_vertex;
+   if(sample.right_foot_in_contact&&prior.right_foot_in_contact&&
+      sample.right_foot_vertex==prior.right_foot_vertex)
+    vertices[anchors++]=sample.right_foot_vertex;
+  }
+  const auto drift=[&](std::size_t vertex) {
+   const auto& a=previous.positions[vertex];
+   const auto& b=current.positions[vertex];
+   return std::hypot(a.x-b.x,a.z-b.z);
   };
-  if(samples[i].left_foot_in_contact&&samples[i-1U].left_foot_in_contact&&
-     samples[i].left_foot_vertex==samples[i-1U].left_foot_vertex)
-   collect(true,samples[i].left_foot_vertex,samples[i-1U].left_foot_vertex);
-  if(samples[i].right_foot_in_contact&&samples[i-1U].right_foot_in_contact&&
-     samples[i].right_foot_vertex==samples[i-1U].right_foot_vertex)
-   collect(true,samples[i].right_foot_vertex,samples[i-1U].right_foot_vertex);
-  if(anchors==0U) continue;
+  procgen::Vec3 correction{};
+  double maximum_drift=0.0;
+  for(std::size_t k=0;k<anchors;++k) {
+   const auto v=vertices[k];
+   maximum_drift=std::max(maximum_drift,drift(v));
+   correction.x+=previous.positions[v].x-current.positions[v].x;
+   correction.z+=previous.positions[v].z-current.positions[v].z;
+  }
+  if(anchors==0||maximum_drift<=limits.foot_lock_drift_threshold) {
+   previous=std::move(current);
+   continue;
+  }
   correction.x/=static_cast<double>(anchors);
   correction.z/=static_cast<double>(anchors);
   const double magnitude=std::hypot(correction.x,correction.z);
@@ -246,7 +257,6 @@ AnimationRepairResult repair_foot_lock_drift(
    result.detail="Required foot-lock correction exceeds the configured safety bound.";
    return result;
   }
-  if(magnitude<=limits.foot_lock_drift_threshold) continue;
   // Translation is a global offset in this evaluator: applying the same
   // correction to every joint moves the entire skinned character coherently.
   for(auto& joint:result.repaired_samples[i].joints) {
@@ -259,32 +269,22 @@ AnimationRepairResult repair_foot_lock_drift(
    }
   }
   ++result.foot_lock_corrected_samples;
-  evaluated[i]=evaluate_character_deformation(mesh,result.repaired_samples[i].joints);
-  if(!evaluated[i].valid) {
+  current=evaluate_character_deformation(mesh,result.repaired_samples[i].joints);
+  if(!current.valid) {
    result.repaired_samples.clear();
    result.detail="Corrected sample failed deformation validation.";
    return result;
   }
-  const auto residual=[&](bool active,std::size_t vertex,std::size_t previous_vertex) {
-   if(!active) return 0.0;
-   return std::hypot(evaluated[i].positions[vertex].x-evaluated[i-1U].positions[previous_vertex].x,
-                     evaluated[i].positions[vertex].z-evaluated[i-1U].positions[previous_vertex].z);
-  };
-  double maximum_residual=0.0;
-  if(samples[i].left_foot_in_contact&&samples[i-1U].left_foot_in_contact&&
-     samples[i].left_foot_vertex==samples[i-1U].left_foot_vertex)
-   maximum_residual=std::max(maximum_residual,residual(true,samples[i].left_foot_vertex,
-                                                        samples[i-1U].left_foot_vertex));
-  if(samples[i].right_foot_in_contact&&samples[i-1U].right_foot_in_contact&&
-     samples[i].right_foot_vertex==samples[i-1U].right_foot_vertex)
-   maximum_residual=std::max(maximum_residual,residual(true,samples[i].right_foot_vertex,
-                                                        samples[i-1U].right_foot_vertex));
-  if(!std::isfinite(maximum_residual)||
-     maximum_residual>limits.foot_lock_drift_threshold) {
-   result.repaired_samples.clear();
-   result.detail="Multiple contact anchors disagree; candidate rejected rather than distorting the gait.";
-   return result;
+  for(std::size_t k=0;k<anchors;++k) {
+   const double residual=drift(vertices[k]);
+   if(!std::isfinite(residual)||residual>limits.foot_lock_drift_threshold) {
+    result.repaired_samples.clear();
+    result.detail="Contact anchors disagree after correction.";
+    return result;
+   }
   }
+  result.repaired_sample_indices.push_back(i);
+  previous=std::move(current);
  }
  result.success=true;
  result.detail=result.foot_lock_corrected_samples==0U
