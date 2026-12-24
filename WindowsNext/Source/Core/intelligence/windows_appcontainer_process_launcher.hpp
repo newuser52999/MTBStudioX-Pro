@@ -242,8 +242,15 @@ public:
             return failure(assign_error, L"assign suspended process to Job Object");
         }
 
-        auto output = std::make_unique<ExperimentOutputDrain>(
-            4u * 1024u * 1024u, 4u * 1024u * 1024u);
+        std::unique_ptr<ExperimentOutputDrain> output;
+        try {
+            output = std::make_unique<ExperimentOutputDrain>(
+                4u * 1024u * 1024u, 4u * 1024u * 1024u);
+        } catch (...) {
+            job.terminate(ERROR_NOT_ENOUGH_MEMORY);
+            WaitForSingleObject(process.get(), 5000);
+            return failure(ERROR_NOT_ENOUGH_MEMORY, L"allocate experiment output drain");
+        }
         error = output->start(std::move(pipes));
         if (error != ERROR_SUCCESS) {
             job.terminate(error);
