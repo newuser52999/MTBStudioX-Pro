@@ -1,0 +1,30 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE PATCH 32F
+Controlled Experiment Governance Core
+
+PURPOSE
+Create a policy/state-machine layer for comparing candidate algorithms in isolated experiments. This patch governs approvals and evidence; it does not launch processes or claim to create an OS sandbox.
+
+FEATURES
+- Explicit user approval before a plan can start.
+- Experiment plans bind baseline/candidate source references, workload, metric, correctness test and resource budget.
+- Sandbox attestation requires isolated workspace, enforced resource limits, protected-path exclusion and network policy.
+- Evidence must match planned algorithms/workload/metric and include hardware, compiler, build, sample and evidence references.
+- Requires correctness and licence approval for evidence admission.
+- Rejects mismatched hardware/compiler/build provenance across repetitions.
+- Enforces repetition, wall-time, memory and thread budgets.
+- Records failure reasons and cancellation.
+- Produces workload-specific weighted-mean recommendation only; never auto-promotes candidate code.
+- Standalone CMake/CTest target with 16 regression checks.
+
+IMPORTANT LIMITATIONS
+- SandboxAttestation is a trust boundary supplied by a future executor; this library does not independently verify operating-system isolation.
+- No subprocess launcher, container/VM sandbox, compiler invocation, benchmark harness, persistent experiment ledger, GUI or Git branch automation is included.
+- Weighted means do not establish statistical significance; repeated samples need a proper distribution/statistics layer.
+- Evidence records are caller supplied; provenance references are not cryptographically authenticated.
+- Compilation and CTest have not yet run.
+- No protected Editor/AppShell/root CMake/CI files changed.
+
+NEXT
+- Implement a Windows/Linux sandbox executor with OS-enforced CPU/memory/time/network limits and read-only protected source mounts.
+- Persist experiment records and benchmark distributions.
+- Add confidence intervals and regression thresholds before recommendation.
