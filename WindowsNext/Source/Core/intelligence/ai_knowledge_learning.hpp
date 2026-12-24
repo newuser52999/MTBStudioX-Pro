@@ -468,8 +468,18 @@ public:
           if (a.quality_score != b.quality_score) return a.quality_score < b.quality_score;
           return a.tick < b.tick;
         });
-      if (victim == records_.end() || (rank(*victim) == 4 &&
-          r.outcome == LearningOutcome::Failed && r.verified)) return false;
+      if (victim == records_.end()) return false;
+
+      // Never let a lower-ranked incoming record displace stronger evidence.
+      // Within the same evidence tier, prefer higher quality and then newer data.
+      const int incoming_rank = rank(r);
+      const int victim_rank = rank(*victim);
+      if (incoming_rank < victim_rank) return false;
+      if (incoming_rank == victim_rank) {
+        if (r.quality_score < victim->quality_score) return false;
+        if (r.quality_score == victim->quality_score && r.tick <= victim->tick)
+          return false;
+      }
       records_.erase(victim);
       ++retired_;
     }
