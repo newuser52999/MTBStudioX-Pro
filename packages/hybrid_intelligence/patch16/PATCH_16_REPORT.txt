@@ -1,0 +1,23 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE PATCH 16
+Algorithm Improvement Review Gate
+
+IMPLEMENTED
+- Composes Patch 11's candidate safety evaluator with Patch 15's workload+algorithm-scoped history retrieval.
+- Presents prior outcomes, newest-first records, counts and truncation state in one review result.
+- Flags prior regression, instability, failed-build and failed-runtime evidence for human attention.
+- Prior negative evidence is disclosed, not treated as an automatic veto of a new version; candidate must independently pass the current safety gate.
+- Human review is allowed only when candidate passes source/evidence/licence/sandbox/regression/stability/memory/improvement/lesson checks AND history retrieval succeeds.
+- Bounded history request (1..1000); fail-closed on invalid/unreadable history.
+- 15 authored regression checks.
+- Also fixes Patch 15's result-limit ordering: select newest records before truncating, so old journal order cannot hide newer evidence.
+
+SAFETY
+- No code execution, model-weight training, production activation, automatic replacement or deletion.
+- A positive result means human review may be requested, never auto-approval.
+- Historical warning is scoped to exact algorithm ID and exact workload ID.
+- Candidate metrics remain supplied by the benchmark caller; this patch does not independently benchmark source code.
+
+VERIFICATION
+- 15 checks authored; not yet compiled or run.
+- No Windows/MSVC, full-project CI/CTest, or AMD Radeon 890M verification claimed.
+- Draft branch only; no protected GUI, root CMake, CI or main-branch files changed.
