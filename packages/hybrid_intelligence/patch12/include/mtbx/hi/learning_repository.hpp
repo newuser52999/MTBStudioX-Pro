@@ -15,7 +15,7 @@ struct KnowledgeRecord {
  double baseline_score{0.0}, candidate_score{0.0}, stability_score{0.0};
  std::uint64_t memory_bytes{0}, recorded_at_unix_ns{0};
 };
-enum class RepositoryStatus : std::uint8_t { Ok=0, InvalidRecord, IoError, CorruptRecord, LimitExceeded };
+enum class RepositoryStatus : std::uint8_t { Ok=0, InvalidRecord, IoError, CorruptRecord, LimitExceeded, DuplicateEvent };
 struct ReadResult { RepositoryStatus status{RepositoryStatus::Ok}; std::vector<KnowledgeRecord> records; std::size_t rejected_lines{0}; };
 class LearningRepository final {
 public:
