@@ -1,5 +1,7 @@
 #include "mtbx/procgen/generation.hpp"
+#include <array>
 #include <cmath>
+#include <string>
 #include <iostream>
 using namespace mtbx::procgen;
 int main() {
@@ -41,6 +43,26 @@ int main() {
     rig.rig.joints[static_cast<std::size_t>(right_knee)].parent!=right_hip||
     rig.rig.joints[static_cast<std::size_t>(right_ankle)].parent!=right_knee||
     rig.rig.joints[static_cast<std::size_t>(right_foot)].parent!=right_ankle) return 23;
+ const auto left_wrist=joint_index("left_wrist"),left_hand=joint_index("left_hand");
+ const auto right_wrist=joint_index("right_wrist"),right_hand=joint_index("right_hand");
+ if(left_wrist<0||left_hand<0||right_wrist<0||right_hand<0) return 24;
+ if(rig.rig.joints[static_cast<std::size_t>(left_wrist)].parent!=joint_index("left_elbow")||
+    rig.rig.joints[static_cast<std::size_t>(left_hand)].parent!=left_wrist||
+    rig.rig.joints[static_cast<std::size_t>(right_wrist)].parent!=joint_index("right_elbow")||
+    rig.rig.joints[static_cast<std::size_t>(right_hand)].parent!=right_wrist) return 25;
+ const std::array<const char*,5> finger_names{{"thumb","index","middle","ring","little"}};
+ for(const char* side:{"left","right"}) {
+  const auto palm=joint_index(side[0]=='l'?"left_hand":"right_hand");
+  for(const char* finger:finger_names) {
+   std::int32_t parent=palm;
+   for(int segment=1;segment<=3;++segment) {
+    const std::string name=std::string(side)+"_"+finger+"_"+std::to_string(segment);
+    const auto index=joint_index(name.c_str());
+    if(index<0||rig.rig.joints[static_cast<std::size_t>(index)].parent!=parent) return 26;
+    parent=index;
+   }
+  }
+ }
  for(std::size_t i=0;i<rig.rig.joints.size();++i) {
   const auto parent=rig.rig.joints[i].parent;
   if(parent>=static_cast<std::int32_t>(i)||parent< -1) return 12;
@@ -67,5 +89,5 @@ int main() {
  if(generate_scatter(ss).status.error!=Error::InvalidScatterBounds) return 20;
  ss.max_x=100.0; ss.requested_count=5000;
  if(generate_scatter(ss).status.error!=Error::ResourceLimit) return 21;
- std::cout<<"generation_tests: 23 checks passed\n"; return 0;
+ std::cout<<"generation_tests: 26 checks passed\n"; return 0;
 }
