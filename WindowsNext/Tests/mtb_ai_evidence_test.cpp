@@ -24,9 +24,10 @@ int main() {
 
     if (!add("e1", "run-1", "asset-import", EvidenceOutcome::Passed, 0.95)) return 1;
     // Same run, different evidence ID: must not count as a second independent pass.
-    if (!add("e2", "run-1", "asset-import", EvidenceOutcome::Passed, 1.0)) return 2;
+    if (!add("e2", "run-1", "runtime-handoff", EvidenceOutcome::Passed, 1.0)) return 2;
     auto assessment = ledger.assess("strategy:staged-mesh", StudioDomain::Asset3D);
-    if (assessment.independent_passes != 1 || assessment.eligible_for_verified_promotion) return 3;
+    if (assessment.independent_passes != 1 || assessment.distinct_passing_suites != 2 ||
+        assessment.eligible_for_verified_promotion) return 3;
 
     if (!add("e3", "run-2", "asset-import", EvidenceOutcome::Passed, 0.90)) return 4;
     if (!add("e4", "run-3", "runtime-handoff", EvidenceOutcome::Passed, 0.92)) return 5;
