@@ -1,0 +1,19 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE PATCH 15
+Workload-Scoped Historical Evidence Retrieval
+
+IMPLEMENTED
+- Query the durable Patch 12 learning repository by exact workload.
+- Optional exact algorithm filter and outcome filters.
+- Successful, failed, unstable, rejected-licence and other recorded outcomes remain retrievable.
+- Deterministic newest-first ordering with event-ID tie break.
+- Outcome counts, total matches and explicit truncation indicator.
+- Bounded query fields and result limit (1..1000).
+- Corrupt journal lines are skipped by the repository and explicitly disclosed in the retrieval explanation.
+- No universal-best claim: evidence is workload-specific and returned as historical observations.
+- Standalone C++20 CMake target links to Patch 12 and includes 13 authored checks.
+
+SAFETY / LIMITATIONS
+- Retrieval does not train model weights, execute candidate code, activate algorithms, or delete implementations.
+- Similarity/generalisation across different workloads is intentionally not inferred.
+- Repository provenance is only as trustworthy as the supplied evidence digest, source and timestamps; cryptographic verification remains future work.
+- The full target has NOT yet been compiled or run in this pass. No Windows/MSVC, full-project CTest or AMD GPU validation is claimed.
