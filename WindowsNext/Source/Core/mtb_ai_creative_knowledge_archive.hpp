@@ -153,6 +153,28 @@ public:
         return true;
     }
 
+    // Import an experiment ledger result while attaching the studio/output
+    // context supplied by the generation host.
+    bool import_experiment(const ExperimentRecord& experiment, Studio studio, OutputKind output) {
+        CreativeKnowledgeRecord record;
+        record.experiment_id = experiment.experiment_id;
+        record.studio = studio;
+        record.output = output;
+        record.task_fingerprint = experiment.task_fingerprint;
+        record.algorithm_id = experiment.algorithm_id;
+        record.algorithm_version = experiment.algorithm_version;
+        record.benchmark_version = experiment.benchmark_version;
+        record.source_revision = experiment.source_revision;
+        record.output_hash = experiment.output_hash;
+        record.evidence_reference = experiment.evidence_reference;
+        record.lesson = experiment.lesson;
+        record.outcome = experiment.outcome;
+        record.quality = experiment.quality;
+        record.elapsed_milliseconds = experiment.elapsed_milliseconds;
+        record.peak_memory_bytes = experiment.peak_memory_bytes;
+        return upsert(record);
+    }
+
     std::vector<CreativeKnowledgeRecord> query(const KnowledgeQuery& query) const {
         std::vector<CreativeKnowledgeRecord> result;
         if (query.limit == 0 || query.limit > 1024 ||
