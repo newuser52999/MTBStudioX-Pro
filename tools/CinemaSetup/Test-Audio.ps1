@@ -1,6 +1,6 @@
 # Exercise the same button the user clicks. Run on a hosted Windows desktop
 # without a sound endpoint, after the GPU tests and before the test GL driver.
-param([Parameter(Mandatory)][int]$ProcessId,[Parameter(Mandatory)][string]$Folder)
+param([Parameter(Mandatory)][int]$ProcessId,[Parameter(Mandatory)][string]$Folder,[Parameter(Mandatory)][string]$BuildVersion)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
 # Flat WinForms buttons expose the default action via MSAA on older
@@ -53,7 +53,7 @@ foreach ($label in 'Test audio','Retest audio') {
     if ($items.Count -ne 6 -or ($items.Extension -ne '.txt')) { throw 'Expected six text reports' }
     $text = Get-Content "$dest/Audio.txt" -Raw
     Write-Host $text
-    foreach ($expected in 'MTBStudioX Pro 2026.12.24.171','Editor self-test: PASS','Movie Studio timeline: PASS','Voice Studio WAV: created','Live audio output: unconfirmed','Listening result: No live audio output') {
+    foreach ($expected in "MTBStudioX Pro $BuildVersion",'Editor self-test: PASS','Movie Studio timeline: PASS','Voice Studio WAV: created','Live audio output: unconfirmed','Listening result: No live audio output') {
         if (!$text.Contains($expected)) { throw "Missing audio evidence $expected" }
     }
     if ($text.Contains($env:USERPROFILE) -or (Get-FileHash -LiteralPath $gpu).Hash -ne $hash) { throw 'Unexpected profile data or changed GPU archive' }

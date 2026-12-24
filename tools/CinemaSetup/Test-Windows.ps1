@@ -29,7 +29,9 @@ function Invoke-SetupTest([string]$Name, [string[]]$Options, [int]$Timeout) {
         }
         if ($folder -and !$Options -and (Test-Path "$folder/GPU-report.zip")) {
             if ($Resolution -eq '1080p' -and !(Test-Path 'evidence/PC-report.zip')) {
-                powershell.exe -NoProfile -NonInteractive -File "$PSScriptRoot/Test-Audio.ps1" -ProcessId $process.Id -Folder $folder.FullName
+                # Keep child process stdout out of the function's returned GPU report.
+                $version = (Get-Item -LiteralPath "$app/MTBStudioX Pro.exe").VersionInfo.FileVersion
+                powershell.exe -NoProfile -NonInteractive -File "$PSScriptRoot/Test-Audio.ps1" -ProcessId $process.Id -Folder $folder.FullName -BuildVersion $version | Out-Host
                 if ($LASTEXITCODE -ne 0) { throw 'Interactive audio check failed' }
             }
             $null = $process.CloseMainWindow()
