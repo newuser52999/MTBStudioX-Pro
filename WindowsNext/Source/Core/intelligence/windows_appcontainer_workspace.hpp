@@ -9,6 +9,10 @@
 #include <Windows.h>
 #include <Aclapi.h>
 #include <Userenv.h>
+#if defined(_MSC_VER)
+#pragma comment(lib, "userenv.lib")
+#pragma comment(lib, "advapi32.lib")
+#endif
 #include <sddl.h>
 
 #include <string>
