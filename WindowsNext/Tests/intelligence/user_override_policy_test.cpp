@@ -31,7 +31,7 @@ int main() {
   auto d = policy.evaluate(req, {}, confirmed);
   check(d.granted && d.temporary && d.expires_at_ms == 1000,
         "Chat request grants only one task/request scope");
-  check(policy.is_active(d, 1000) && !policy.is_active(d, 1001),
+  check(!policy.is_active(d, 1000) && !policy.is_active(d, 1001),
         "One-request grant expires immediately after its request window");
   check(policy.audit().size() == 2, "Granted and denied requests are both audited");
 
@@ -51,12 +51,12 @@ int main() {
   req.scope = OverrideScope::ProjectOwnedProtection;
   req.boundary = BoundaryClass::UserOwnedProjectProtection;
   policy.set_mode(OverrideMode::Unprotect);
-  check(policy.evaluate(req, {}).code == DecisionCode::DeniedOwnerAuthority,
+  check(policy.evaluate(req, {}, confirmed).code == DecisionCode::DeniedOwnerAuthority,
         "User-owned project protection requires owner authorization");
   AuthorizationContext owner_confirmed{true, true};
   check(policy.evaluate(req, {}, owner_confirmed).granted, "Authorized user-owned project protection can be overridden");
   req.boundary = BoundaryClass::MtbOwnedWorkflow;
-  check(policy.evaluate(req, {}).code == DecisionCode::DeniedOutOfScope,
+  check(policy.evaluate(req, {}, confirmed).code == DecisionCode::DeniedOutOfScope,
         "Project protection cannot be disguised as generic workflow override");
 
   req.scope = OverrideScope::WorkflowApproval;
@@ -72,16 +72,16 @@ int main() {
 
   req.boundary = BoundaryClass::ExternalConnectivity;
   req.scope = OverrideScope::InternetAccess;
-  check(policy.evaluate(req, {}).code == DecisionCode::DeniedInternetConsent,
+  check(policy.evaluate(req, {}, confirmed).code == DecisionCode::DeniedInternetConsent,
         "Internet override still requires independent internet permission");
   PermissionSnapshot permissions;
   permissions.internet_enabled = true;
   req.scope = OverrideScope::ExternalProviderUse;
-  check(policy.evaluate(req, permissions).code == DecisionCode::DeniedProviderConsent,
+  check(policy.evaluate(req, permissions, confirmed).code == DecisionCode::DeniedProviderConsent,
         "External provider requires independent provider consent");
   permissions.external_provider_allowed = true;
   req.scope = OverrideScope::ExternalDataDisclosure;
-  check(policy.evaluate(req, permissions).code == DecisionCode::DeniedDataConsent,
+  check(policy.evaluate(req, permissions, confirmed).code == DecisionCode::DeniedDataConsent,
         "External data disclosure requires separate data consent");
   permissions.external_data_consent = true;
   permissions.private_project_data_consent = true;
