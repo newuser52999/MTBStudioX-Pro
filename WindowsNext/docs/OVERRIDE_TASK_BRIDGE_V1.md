@@ -10,7 +10,7 @@ Header: `WindowsNext/Source/Core/intelligence/override_task_bridge.hpp`
 
 - `OverrideTaskBridge::submit(...)`: parse request, evaluate policy, and create a bounded grant only when both stages pass.
 - `begin_task(grant_id, task_id, now_ms, out)`: consume the grant exactly once and issue a task authorization.
-- `task_authorized(auth, now_ms)`: validate that the task remains active, within its exact scope and before expiry.
+- `TaskAuthorization` is an opaque token: its grant ID, task, scope and expiry are private; callers can only default-construct an invalid token or copy a token issued by the bridge.\n- `task_authorized(auth, now_ms)`: validate that the task remains active, within its exact scope and before expiry, including a match against the original grant expiry.
 - `finish_task(grant_id)`: revoke task authorization immediately.
 - `prune(now_ms)`: reclaim finished and expired grant state.
 - Grant capacity is bounded (default 256); capacity exhaustion fails closed.
