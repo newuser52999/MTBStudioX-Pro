@@ -101,6 +101,24 @@ int main(){
  if(!remote_res.ok||!remote_res.used_remote||remote_res.provider!=mtb::ai::Provider::Claude||
     remote_ok.calls!=1)return 19;
 
+ // Qwen and DeepSeek are independent external research providers. Qwen is preferred
+ // for this request but fails; the router must fall back to DeepSeek without bypassing consent.
+ runtime.clear_providers();
+ FakeAiProvider qwen_fail(mtb::ai::Provider::Qwen,true,true,false,"qwen-failed");
+ FakeAiProvider deepseek_ok(mtb::ai::Provider::DeepSeek,true,true,true,"deepseek-research");
+ FakeAiProvider gemini_ok(mtb::ai::Provider::Gemini,true,true,true,"gemini-research");
+ if(!runtime.register_provider(&qwen_fail)||!runtime.register_provider(&deepseek_ok)||
+    !runtime.register_provider(&gemini_ok))return 40;
+ const auto research_res=runtime.execute(req,false,mtb::ai::Provider::Qwen);
+ if(!research_res.ok||!research_res.used_remote||
+    research_res.provider!=mtb::ai::Provider::DeepSeek||
+    qwen_fail.calls!=1||deepseek_ok.calls!=1||gemini_ok.calls!=0)return 41;
+
+ // External research providers remain blocked if any consent gate is withdrawn.
+ runtime.configure_policy(false,true,true,false);
+ const auto denied_res=runtime.execute(req,false,mtb::ai::Provider::Qwen);
+ if(denied_res.used_remote||qwen_fail.calls!=1||deepseek_ok.calls!=1)return 42;
+
  // Intelligence Core: EpisodicMemoryStore persistence, pitfall avoidance, cross-studio transfer,
  // and learning promotion so MTB AI uses what it has learned across all five studios.
  const auto mem_file=root/"episodic_memory.mtbmem";
