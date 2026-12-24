@@ -7,14 +7,14 @@ Connect the existing append-only Patch 31 learning ledger to the deterministic P
 ADDED
 - Strict bounded reader for Patch 31 length-prefixed records.
 - FNV-1a checksum verification before parsing.
-- Schema, enum, numeric and record validation through the Patch 31 validator.
+- Schema, enum, numeric and record validation through the Patch 31 validator, including empty optional fields.
 - Limits for total file bytes, individual record bytes and record count.
 - Explicit statuses for checksum mismatch, truncation, unsupported version, malformed data, I/O and capacity errors.
 - Mapping from ledger records to Patch 32 knowledge entries.
 - Failure/rejection/retirement records become FailureLesson entries; accepted/superseded records remain algorithm knowledge.
 - Original evidence reference, replacement identifier, workload/platform, reason, lesson, limitations and restoration condition retained.
 - Correctness verification does not imply provenance review or licence approval: imported trust remains Unverified and licence remains Unknown.
-- Thirteen standalone regression checks and CMake/CTest target.
+- Fifteen standalone regression checks and CMake/CTest target.
 - Read-only operation: no ledger repair, truncation, mutation or execution of retrieved code.
 
 SECURITY / LIMITATIONS
