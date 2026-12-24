@@ -530,6 +530,98 @@ class AppendOnlyExperimentLedger final {
 public:
     explicit AppendOnlyExperimentLedger(std::wstring path) : path_(std::move(path)) {}
 
+    // Explicit operator recovery only. The supplied fragment must match exactly;
+    // LF is the commit boundary even if an unterminated fragment parses as JSON.
+    // Backup is a new, caller-selected local file; never overwrite evidence.
+    LedgerResult recover_torn_tail(const std::string& expected_tail,
+                                   const std::wstring& backup_path) const {
+        if (expected_tail.empty() || expected_tail.size() > 1024u * 1024u ||
+            expected_tail.find('\n') != std::string::npos || backup_path.empty())
+            return {false, ERROR_INVALID_DATA, "invalid recovery request"};
+        struct ScopedFile {
+            HANDLE handle = INVALID_HANDLE_VALUE;
+            OVERLAPPED lock{};
+            bool locked = false;
+            ~ScopedFile() {
+                if (handle == INVALID_HANDLE_VALUE) return;
+                if (locked) UnlockFileEx(handle, 0, MAXDWORD, MAXDWORD, &lock);
+                CloseHandle(handle);
+            }
+        } source, backup;
+        source.handle = CreateFileW(path_.c_str(), GENERIC_READ | GENERIC_WRITE,
+            FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (source.handle == INVALID_HANDLE_VALUE)
+            return {false, GetLastError(), "open ledger for recovery"};
+        if (!LockFileEx(source.handle, LOCKFILE_EXCLUSIVE_LOCK, 0, MAXDWORD, MAXDWORD, &source.lock))
+            return {false, GetLastError(), "lock ledger for recovery"};
+        source.locked = true;
+        LARGE_INTEGER size{};
+        if (!GetFileSizeEx(source.handle, &size))
+            return {false, GetLastError(), "read ledger recovery size"};
+        constexpr std::uint64_t max_file = 256ull * 1024ull * 1024ull;
+        if (size.QuadPart < 0 || static_cast<std::uint64_t>(size.QuadPart) > max_file)
+            return {false, ERROR_FILE_TOO_LARGE, "ledger recovery size outside budget"};
+        const auto bytes = static_cast<std::uint64_t>(size.QuadPart);
+        if (expected_tail.size() > bytes)
+            return {false, ERROR_INVALID_DATA, "recovery fragment exceeds ledger"};
+        const auto prefix = bytes - expected_tail.size();
+        try {
+            const auto history = validate_append_history(source.handle, prefix, "");
+            if (!history.success) return history;
+            char buffer[64u * 1024u];
+            std::size_t checked = 0;
+            while (checked < expected_tail.size()) {
+                const auto request = static_cast<DWORD>((std::min)(sizeof(buffer), expected_tail.size() - checked));
+                DWORD got = 0;
+                if (!ReadFile(source.handle, buffer, request, &got, nullptr))
+                    return {false, GetLastError(), "read recovery fragment"};
+                if (got == 0 || got > request || expected_tail.compare(checked, got, buffer, got) != 0)
+                    return {false, ERROR_INVALID_DATA, "recovery fragment mismatch"};
+                checked += got;
+            }
+            LARGE_INTEGER beginning{};
+            if (!SetFilePointerEx(source.handle, beginning, nullptr, FILE_BEGIN))
+                return {false, GetLastError(), "seek recovery backup source"};
+            backup.handle = CreateFileW(backup_path.c_str(), GENERIC_WRITE, 0,
+                nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (backup.handle == INVALID_HANDLE_VALUE)
+                return {false, GetLastError(), "create new recovery backup"};
+            // Copy the entire original ledger, not just the rejected fragment.
+            // On any backup failure, leave the original untouched; a partial
+            // backup may remain for inspection and must not be reused blindly.
+            std::uint64_t remaining = bytes;
+            while (remaining != 0) {
+                const auto request = static_cast<DWORD>((std::min)(remaining, static_cast<std::uint64_t>(sizeof(buffer))));
+                DWORD got = 0;
+                if (!ReadFile(source.handle, buffer, request, &got, nullptr))
+                    return {false, GetLastError(), "read recovery backup source"};
+                if (got == 0 || got > request)
+                    return {false, ERROR_HANDLE_EOF, "short recovery backup source"};
+                DWORD offset = 0;
+                while (offset < got) {
+                    DWORD written = 0;
+                    if (!WriteFile(backup.handle, buffer + offset, got - offset, &written, nullptr))
+                        return {false, GetLastError(), "write recovery backup"};
+                    if (written == 0 || written > got - offset)
+                        return {false, ERROR_WRITE_FAULT, "short recovery backup write"};
+                    offset += written;
+                }
+                remaining -= got;
+            }
+            if (!FlushFileBuffers(backup.handle))
+                return {false, GetLastError(), "flush recovery backup"};
+            LARGE_INTEGER boundary{};
+            boundary.QuadPart = static_cast<std::int64_t>(prefix);
+            if (!SetFilePointerEx(source.handle, boundary, nullptr, FILE_BEGIN))
+                return {false, GetLastError(), "seek recovery commit boundary"};
+            if (!SetEndOfFile(source.handle) || !FlushFileBuffers(source.handle))
+                return {false, GetLastError(), "recovery truncate or flush failed; backup retained"};
+            return {true, ERROR_SUCCESS, "torn tail recovered; original backup retained"};
+        } catch (const std::bad_alloc&) {
+            return {false, ERROR_NOT_ENOUGH_MEMORY, "recovery allocation failed"};
+        }
+    }
+
     LedgerResult append(const ExperimentFinding& finding) const {
         std::string reason;
         if (!validate_finding(finding, reason))

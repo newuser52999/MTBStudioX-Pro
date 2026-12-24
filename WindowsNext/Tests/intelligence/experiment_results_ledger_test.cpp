@@ -211,6 +211,60 @@ int main() {
         if (!unchanged) return 31;
     }
 
+    // Explicit recovery requires exact operator-confirmed bytes, validates the
+    // committed prefix, and preserves the entire original in a new backup.
+    const std::wstring backup_path = std::wstring(temp_file) + L".recovery";
+    const auto seed = [&](const std::wstring& path, const std::string& data) {
+        HANDLE h = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr,
+            CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (h == INVALID_HANDLE_VALUE) return false;
+        DWORD count = 0;
+        const bool ok = WriteFile(h, data.data(), static_cast<DWORD>(data.size()), &count, nullptr) &&
+            count == data.size();
+        CloseHandle(h);
+        return ok;
+    };
+    const auto matches = [&](const std::wstring& path, const std::string& data) {
+        HANDLE h = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (h == INVALID_HANDLE_VALUE) return false;
+        LARGE_INTEGER length{};
+        std::string actual(data.size(), '\0');
+        DWORD count = 0;
+        const bool ok = GetFileSizeEx(h, &length) &&
+            length.QuadPart == static_cast<std::int64_t>(data.size()) &&
+            (actual.empty() || (ReadFile(h, actual.data(), static_cast<DWORD>(actual.size()), &count, nullptr) &&
+            count == actual.size())) && actual == data;
+        CloseHandle(h);
+        return ok;
+    };
+    const std::wstring ledger_path(temp_file);
+    DeleteFileW(backup_path.c_str());
+    const auto prefix = json + "\n";
+    const std::string original = prefix + torn;
+    if (!seed(ledger_path, original)) return 32;
+    if (ledger.recover_torn_tail(torn + "x", backup_path).success ||
+        ledger.recover_torn_tail("\n", backup_path).success ||
+        ledger.recover_torn_tail(torn, ledger_path).success ||
+        !matches(ledger_path, original)) return 33;
+    if (!seed(backup_path, "prior evidence") ||
+        ledger.recover_torn_tail(torn, backup_path).success ||
+        !matches(backup_path, "prior evidence") || !matches(ledger_path, original)) return 34;
+    DeleteFileW(backup_path.c_str());
+    if (!ledger.recover_torn_tail(torn, backup_path).success ||
+        !matches(backup_path, original) || !matches(ledger_path, prefix)) return 35;
+    if (!ledger.append(third).success || !matches(ledger_path,
+        prefix + serialize_finding_jsonl(third) + "\r\n")) return 36;
+    DeleteFileW(backup_path.c_str());
+    const std::string bad_prefix = "{}\n" + torn;
+    if (!seed(ledger_path, bad_prefix) || ledger.recover_torn_tail(torn, backup_path).success ||
+        !matches(ledger_path, bad_prefix)) return 37;
+    // A valid JSON object without LF is still uncommitted in this ledger.
+    if (!seed(ledger_path, json) || !ledger.recover_torn_tail(json, backup_path).success ||
+        !matches(backup_path, json) || !matches(ledger_path, "")) return 38;
+    DeleteFileW(backup_path.c_str());
+    DeleteFileW(temp_file);
+
     std::cout << "Experiment results ledger tests passed.\n";
     return 0;
 }
