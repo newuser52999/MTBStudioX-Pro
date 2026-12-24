@@ -61,7 +61,7 @@ inline bool finite(const CombatState& s,const Tuning& t) noexcept {
 // Vertical integration is replaced by Ori's rise/apex/fall regimes.
 // The host must call this with the fixed 1/120 s tick and route the resulting
 // desired motion through PhysicsCharacter/PhysicsBridge once per world step.
-inline bool step(Motion& s,const Tuning& ori,const platformer::Tuning& base,
+inline bool step_unchecked(Motion& s,const Tuning& ori,const platformer::Tuning& base,
                  Input input,bool jump_released,double dt) noexcept {
     if(!finite(ori)||!finite(s)||!std::isfinite(dt)||dt<=0||dt>0.05||
        !std::isfinite(input.move)||!std::isfinite(base.run_speed)||
@@ -111,6 +111,13 @@ inline bool step(Motion& s,const Tuning& ori,const platformer::Tuning& base,
     s.x+=s.vx*dt; s.y+=s.vy*dt;
     return finite(s);
 }
+inline bool step(Motion& state,const Tuning& ori,const ::mtb::platformer::Tuning& base,
+                 ::mtb::platformer::Input input,bool jump_released,double dt) noexcept {
+    Motion candidate=state;
+    if(!step_unchecked(candidate,ori,base,input,jump_released,dt))return false;
+    state=candidate;
+    return true;
+}
 
 // Input aim is expressed in conventional Cartesian coordinates (Y up).
 // Convert its Y component for the engine's down-positive platform coordinates.
@@ -122,11 +129,15 @@ inline bool bash_release(Motion& player,TargetMotion& target,
     const double n=std::hypot(aim_x,aim_y);
     if(n<1e-9)return false;
     const double ux=aim_x/n, uy=aim_y/n;
-    player.vx=ux*t.bash_speed; player.vy=-uy*t.bash_speed;
-    target.vx=-ux*t.target_deflect_speed; target.vy=uy*t.target_deflect_speed;
-    player.grounded=false; player.coyote_left=0;
-    player.double_jump_available=player.has_double_jump;
-    player.can_dash=true; player.dash_left=0;
+    Motion next_player=player;
+    TargetMotion next_target=target;
+    next_player.vx=ux*t.bash_speed; next_player.vy=-uy*t.bash_speed;
+    next_target.vx=-ux*t.target_deflect_speed; next_target.vy=uy*t.target_deflect_speed;
+    next_player.grounded=false; next_player.coyote_left=0;
+    next_player.double_jump_available=next_player.has_double_jump;
+    next_player.can_dash=true; next_player.dash_left=0;
+    if(!finite(next_player)||!std::isfinite(next_target.vx)||!std::isfinite(next_target.vy))return false;
+    player=next_player; target=next_target;
     return true;
 }
 
@@ -137,9 +148,13 @@ inline bool launch(Motion& player,CombatState& combat,double dx,double dy,
         return false;
     const double n=std::hypot(dx,dy);
     if(n<1e-9)return false;
-    combat.energy-=t.launch_energy_cost;
-    player.vx=dx/n*t.launch_speed; player.vy=-dy/n*t.launch_speed;
-    player.grounded=false; player.coyote_left=0;
+    CombatState next_combat=combat;
+    Motion next_player=player;
+    next_combat.energy-=t.launch_energy_cost;
+    next_player.vx=dx/n*t.launch_speed; next_player.vy=-dy/n*t.launch_speed;
+    next_player.grounded=false; next_player.coyote_left=0;
+    if(!finite(next_player)||!finite(next_combat,t))return false;
+    combat=next_combat; player=next_player;
     return true;
 }
 
@@ -152,9 +167,12 @@ inline bool grapple_reel(Motion& player,double anchor_x,double anchor_y,
     const double n=std::hypot(dx,dy);
     if(n<1e-9)return true;
     const double distance=std::min(n,t.grapple_reel_speed*dt);
-    player.x+=dx/n*distance; player.y+=dy/n*distance;
-    player.grounded=false;
-    return finite(player);
+    Motion next=player;
+    next.x+=dx/n*distance; next.y+=dy/n*distance;
+    next.grounded=false;
+    if(!finite(next))return false;
+    player=next;
+    return true;
 }
 inline bool grapple_detach(Motion& player,const Tuning& t) noexcept {
     if(!finite(t)||!finite(player))return false;
