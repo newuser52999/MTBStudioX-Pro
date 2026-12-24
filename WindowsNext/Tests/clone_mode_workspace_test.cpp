@@ -112,6 +112,9 @@ int main()
         check(ws.needs_project_save(), "project file still needs saving");
         check(ws.project_saved(), "project saved retires the snapshot");
         check(!ws.needs_project_save(), "saved");
+        check(!std::filesystem::exists(root / "Recovery" / "video_scenes.autosave") &&
+              !std::filesystem::exists(root / "Recovery" / "video_scenes.autosave.bak"),
+              "project_saved retires both files");
     }
 
     // 3. After a save the snapshot is retired: no offer, even from the .bak.
@@ -136,15 +139,16 @@ int main()
         check(ws.poll(t0), "second snapshot (first becomes .bak)");
     }
     {
-        // Core alone: removing the primary lets the .bak come back.
+        // Accidental loss of the primary still allows backup recovery.
+        // Explicit retirement is different: remove_snapshot retires both.
         mtb::media::VideoSceneRecoveryStore raw(root2);
         namespace fs = std::filesystem;
         const auto dir = root2 / "Recovery";
-        fs::copy_file(dir / "video_scenes.autosave", dir / "keep", fs::copy_options::overwrite_existing);
-        check(raw.remove_snapshot(), "raw remove");
+        fs::rename(dir / "video_scenes.autosave", dir / "keep");
         VideoSceneList back;
-        check(raw.restore(back) && back.scenes().size() == 2,
-              "raw remove_snapshot leaves the .bak restorable");
+        check(raw.restore(back) && back.scenes().size() == 2 &&
+              back.find(1) && back.find(1)->name == "Opening",
+              "missing primary restores the earlier backup");
         fs::rename(dir / "keep", dir / "video_scenes.autosave");
     }
     {
@@ -156,6 +160,9 @@ int main()
         check(scenes.scenes().size() == 3 && scenes.find(1)->name == "Opening",
               "discard keeps the project list");
         check(!ws.discard_recovery(), "discard only once");
+        check(!std::filesystem::exists(root2 / "Recovery" / "video_scenes.autosave") &&
+              !std::filesystem::exists(root2 / "Recovery" / "video_scenes.autosave.bak"),
+              "discard retires both files");
     }
     {
         auto scenes = project_scenes();
