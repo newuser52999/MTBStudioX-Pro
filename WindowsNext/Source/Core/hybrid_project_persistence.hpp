@@ -112,10 +112,11 @@ inline bool load_project(std::istream& in,HybridProjectSession& destination) {
   std::size_t binding_count=0;
   if(!(in>>binding_count)||binding_count>29)return false;
   for(std::size_t i=0;i<binding_count;++i){
-   unsigned engine=0,event=0;AudioAssetBinding binding;
-   if(!(in>>engine>>event>>binding.asset_id>>binding.gain)||engine>4||event>=29)return false;
-   binding.engine=static_cast<std::uint8_t>(engine);
-   binding.event=static_cast<std::uint8_t>(event);
+   unsigned binding_engine=0,binding_event=0;AudioAssetBinding binding;
+   if(!(in>>binding_engine>>binding_event>>binding.asset_id>>binding.gain)||binding_engine>4||binding_event>=29)return false;
+   binding.engine=static_cast<std::uint8_t>(binding_engine);
+   binding.event=static_cast<std::uint8_t>(binding_event);
+   if(candidate.audio_bindings().find(binding.engine,binding.event)!=nullptr)return false;
    if(!candidate.audio_bindings().bind(binding,candidate.assets()))return false;
   }
  }
@@ -143,6 +144,7 @@ inline bool load_project(std::istream& in,HybridProjectSession& destination) {
  }
  if(version>=5){std::size_t skeleton_count=0;if(!(in>>skeleton_count)||skeleton_count>10000)return false;
   for(std::size_t i=0;i<skeleton_count;++i){std::uint64_t id=0;std::size_t bone_count=0;if(!(in>>id>>bone_count)||!id||!bone_count||bone_count>1024)return false;
+   if(candidate.character_skeleton(id)!=nullptr)return false;
    std::vector<mtb::characters::Bone> bones; bones.reserve(bone_count);
    for(std::size_t j=0;j<bone_count;++j){mtb::characters::Bone bone;if(!(in>>std::quoted(bone.name)>>bone.parent>>bone.translation.x>>bone.translation.y>>bone.translation.z>>bone.rotation.x>>bone.rotation.y>>bone.rotation.z>>bone.rotation.w>>bone.scale.x>>bone.scale.y>>bone.scale.z))return false;bones.push_back(std::move(bone));}
    if(!candidate.restore_character_skeleton(id,bones))return false;
@@ -152,6 +154,7 @@ inline bool load_project(std::istream& in,HybridProjectSession& destination) {
   for(std::size_t i=0;i<animation_count;++i){std::uint64_t id=0;unsigned state=0;bool attack=false;mtb::sprites::PlaybackState playback;
    if(!(in>>id>>state>>attack>>playback.time_ms>>playback.speed>>playback.playing>>playback.looping)||!id||
       state>static_cast<unsigned>(mtb::sprites::AnimationState::attack))return false;
+   if(candidate.stored_character_animations().count(id)!=0)return false;
    mtb::sprites::AnimationControllerState controller{static_cast<mtb::sprites::AnimationState>(state),attack};
    if(!candidate.restore_stored_character_animation(id,controller,playback))return false;
   }

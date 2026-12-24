@@ -1,0 +1,204 @@
+#pragma once
+#include "mtb_ai_intelligence.hpp"
+#include "npu_detection.hpp"
+#include "sim_make_ai_policy.hpp"
+#include "../../../integrations/HybridAI/provider_selector.hpp"
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace mtb::ai {
+
+struct AiTaskRequest {
+ std::string prompt;
+ std::string domain;
+ std::size_t max_context_hits=3;
+ bool allow_remote=false;
+ bool learn_on_success=false;
+ std::string learn_entry_id;
+};
+
+struct AiTaskResponse {
+ bool ok=false;
+ Provider provider=Provider::None;
+ bool used_remote=false;
+ bool used_offline_fallback=false;
+ double confidence=0.0;
+ std::string text;
+ std::string provenance;
+ std::vector<LocalKnowledgeMatch> context_hits;
+ std::vector<std::string> warnings;
+ std::vector<std::string> action_steps;
+};
+
+class AiInferenceProvider {
+public:
+ virtual ~AiInferenceProvider()=default;
+ virtual Provider id()const=0;
+ virtual bool ready()const=0;
+ virtual bool supports_task(const std::string& domain)const=0;
+ virtual bool execute(const AiTaskRequest& request,
+                      const std::vector<LocalKnowledgeMatch>& local_context,
+                      std::string& response_text,
+                      std::string& provenance_out)=0;
+};
+
+// Local-first MTB AI orchestrator. Combines local hardware/model execution
+// (NPU -> GPU -> CPU) with IntelligenceCore (Memory, Reasoning, Retrieval)
+// so MTB AI continues reasoning intelligently across all five studios even
+// without external AI services.
+class LocalAiRuntime {
+ std::vector<AiInferenceProvider*> providers_;
+ IntelligenceCore intelligence_;
+ ProviderHealthTracker health_{2,30};
+ bool offline_first_=true;
+ bool online_allowed_=false;
+ bool paid_allowed_=false;
+ bool external_data_allowed_=false;
+ std::uint64_t tick_=0;
+
+ static std::string synthesize_offline_answer(const ReasoningResult& reasoning) {
+  if(!reasoning.ok){
+   return "Offline local guidance unavailable for prompt: no matching local knowledge entries.";
+  }
+  return "[Offline MTB AI] "+reasoning.formatted_summary();
+ }
+ std::vector<Capability> probe_capabilities(const std::string& domain,bool npu_hardware_detected)const {
+  std::vector<Capability> caps;
+  caps.reserve(providers_.size());
+  for(const auto* p:providers_){
+   if(!p)continue;
+   const bool hardware_ok=(p->id()!=Provider::LocalNpu)||npu_hardware_detected;
+   caps.push_back({p->id(),true,p->ready()&&hardware_ok,p->supports_task(domain)});
+  }
+  return caps;
+ }
+ AiInferenceProvider* find_provider(Provider id)const {
+  for(auto* p:providers_)if(p&&p->id()==id)return p;
+  return nullptr;
+ }
+public:
+ IntelligenceCore& intelligence(){return intelligence_;}
+ const IntelligenceCore& intelligence()const{return intelligence_;}
+ LocalKnowledgeBase& knowledge(){return intelligence_.knowledge();}
+ const LocalKnowledgeBase& knowledge()const{return intelligence_.knowledge();}
+ EpisodicMemoryStore& memory(){return intelligence_.memory();}
+ const EpisodicMemoryStore& memory()const{return intelligence_.memory();}
+ ProviderHealthTracker& health(){return health_;}
+ const ProviderHealthTracker& health()const{return health_;}
+
+ void set_tick(std::uint64_t tick){tick_=tick;}
+ std::uint64_t tick()const{return tick_;}
+
+ void configure_policy(bool offline_first,bool online_allowed,bool paid_allowed,bool external_data_allowed) {
+  offline_first_=offline_first;
+  online_allowed_=online_allowed;
+  paid_allowed_=paid_allowed;
+  external_data_allowed_=external_data_allowed;
+ }
+ bool register_provider(AiInferenceProvider* provider) {
+  if(!provider||provider->id()==Provider::None)return false;
+  for(const auto* existing:providers_)if(existing==provider)return false;
+  providers_.push_back(provider);
+  return true;
+ }
+ void clear_providers(){providers_.clear();}
+
+ ReasoningResult reason(const ReasoningQuery& query)const {
+  return intelligence_.reason(query);
+ }
+ bool learn(const MemoryEpisode& episode,bool promote_verified_knowledge=true) {
+  return intelligence_.learn_from_outcome(episode,promote_verified_knowledge);
+ }
+
+ AiTaskResponse execute(const AiTaskRequest& request,bool npu_hardware_detected=true,
+                        Provider preferred=Provider::None) {
+  AiTaskResponse response;
+  if(request.prompt.empty()||request.prompt.size()>16384)return response;
+  const StudioDomain target_studio=request.domain.empty()?
+      StudioDomain::Shared:studio_from_domain_string(request.domain);
+  const auto reasoning=intelligence_.reason(
+   {request.prompt,target_studio,false,request.max_context_hits,5});
+  const auto& hits=reasoning.retrieved_knowledge;
+  response.context_hits=hits;
+  response.warnings=reasoning.warnings;
+  response.action_steps=reasoning.action_steps;
+  response.confidence=reasoning.confidence;
+
+  const bool remote_permitted=online_allowed_&&paid_allowed_&&external_data_allowed_&&request.allow_remote;
+  const Policy policy{remote_permitted,paid_allowed_,external_data_allowed_};
+  auto caps=probe_capabilities(request.domain,npu_hardware_detected);
+
+  // Try local providers first (with immediate per-request fallback across NPU -> GPU -> CPU).
+  for(int attempt=0;attempt<4;++attempt){
+   const Provider local_preferred=(preferred!=Provider::Claude)?preferred:Provider::None;
+   const Provider chosen=select_resilient(caps,health_,tick_,Policy{false,false,false},local_preferred);
+   if(chosen==Provider::None)break;
+   AiInferenceProvider* provider=find_provider(chosen);
+   if(!provider)break;
+   std::string text,prov;
+   if(provider->execute(request,hits,text,prov)&&!text.empty()){
+    health_.record_success(chosen);
+    response.ok=true;
+    response.provider=chosen;
+    response.used_remote=false;
+    response.confidence=std::max(response.confidence,0.8);
+    response.text=std::move(text);
+    response.provenance=prov.empty()?"local-provider":std::move(prov);
+    for(const auto& h:hits)intelligence_.knowledge().record_use(h.entry.id);
+    if(request.learn_on_success&&!request.learn_entry_id.empty()){
+     intelligence_.knowledge().upsert({request.learn_entry_id,request.domain.empty()?"learned":request.domain,
+      request.prompt.substr(0,128),response.text,{"learned","local"},response.provenance,false,1});
+     intelligence_.learn_from_outcome({
+      request.learn_entry_id+":ep",target_studio,
+      request.prompt.size()>512?request.prompt.substr(0,512):request.prompt,
+      request.learn_entry_id,EpisodeOutcome::Succeeded,
+      response.text.size()>2048?response.text.substr(0,2048):response.text,
+      {"learned","local"},0.85,tick_,{}},false);
+    }
+    return response;
+   }
+   health_.record_failure(chosen,tick_);
+   for(auto& c:caps)if(c.provider==chosen)c.ready=false;
+   if(chosen==preferred)preferred=Provider::None;
+  }
+
+  // Only attempt remote provider if explicitly allowed by both project policy and request.
+  if(remote_permitted&&!health_.in_cooldown(Provider::Claude,tick_)){
+   for(const auto& c:caps){
+    if(c.provider==Provider::Claude&&provider_allowed(c,policy)){
+     AiInferenceProvider* remote=find_provider(Provider::Claude);
+     if(remote){
+      std::string text,prov;
+      if(remote->execute(request,hits,text,prov)&&!text.empty()){
+       health_.record_success(Provider::Claude);
+       response.ok=true;
+       response.provider=Provider::Claude;
+       response.used_remote=true;
+       response.text=std::move(text);
+       response.provenance=prov.empty()?"remote-claude":std::move(prov);
+       return response;
+      }
+      health_.record_failure(Provider::Claude,tick_);
+     }
+     break;
+    }
+   }
+  }
+
+  // Deterministic offline reasoning fallback across all five studios.
+  if(reasoning.ok){
+   response.ok=true;
+   response.provider=Provider::None;
+   response.used_remote=false;
+   response.used_offline_fallback=true;
+   response.text=synthesize_offline_answer(reasoning);
+   response.provenance=hits.empty()?"episodic-memory":hits.front().entry.provenance;
+   for(const auto& h:hits)intelligence_.knowledge().record_use(h.entry.id);
+  }
+  return response;
+ }
+};
+
+} // namespace mtb::ai

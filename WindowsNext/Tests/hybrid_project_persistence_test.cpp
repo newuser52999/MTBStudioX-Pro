@@ -52,5 +52,28 @@ int main(){
  if(load_project(trailing,preserved)||preserved.setup().project_name!="Keep this")return 12;
  std::stringstream empty;
  if(save_project(empty,HybridProjectSession{}))return 13;
+
+ // Backward compatibility across MTBHYBRID versions 2..5 and rejection of unsupported versions.
+ std::stringstream v2("MTBHYBRID 2\n\"V2 project\" 0 2 1 1 0 1\n1\n2 0 4 \"Theme\" \"Audio/theme.wav\" \"fnv1a64:1234\" 1\n0 0 0 0 0\n1\n0 0 2 0.5\n");
+ HybridProjectSession v2_loaded;
+ if(!load_project(v2,v2_loaded)||v2_loaded.setup().project_name!="V2 project"||!v2_loaded.audio_bindings().find(0,0))return 25;
+ std::stringstream v3("MTBHYBRID 3\n\"V3 project\" 3 0 0 1 0 1\n1\n10 3 2 \"Intro\" \"Video/intro.mp4\" \"h\" 1\n0 0 0 0 0\n0\n1\n100 1 0 10 0 0 500 \"\"\n");
+ HybridProjectSession v3_loaded;
+ if(!load_project(v3,v3_loaded)||v3_loaded.media_timeline().size()!=1||v3_loaded.media_timeline().clips()[0].id!=100)return 26;
+ std::stringstream v0("MTBHYBRID 0\n\"Bad ver\" 0 2 1 1 0 1\n0\n0 0 0 0 0\n");
+ std::stringstream v7("MTBHYBRID 7\n\"Future ver\" 0 2 1 1 0 1\n0\n0 0 0 0 0\n");
+ if(load_project(v0,preserved)||load_project(v7,preserved)||preserved.setup().project_name!="Keep this")return 27;
+
+ // Reject duplicate audio bindings, duplicate skeleton IDs, and duplicate animation IDs.
+ std::stringstream dup_bind("MTBHYBRID 2\n\"Dup bind\" 0 2 1 1 0 1\n1\n2 0 4 \"Theme\" \"Audio/theme.wav\" \"h\" 1\n0 0 0 0 0\n2\n0 0 2 0.5\n0 0 2 0.75\n");
+ if(load_project(dup_bind,preserved)||preserved.setup().project_name!="Keep this")return 28;
+ std::stringstream dup_skel("MTBHYBRID 5\n\"Dup skel\" 0 2 1 1 0 1\n0\n0 0 0 0 0\n0\n0\n0 0 1\n");
+ for(int l=0;l<64;++l)dup_skel<<"\"\" 0 0 0 1\n";
+ dup_skel<<"2\n9001 1\n\"root\" -1 0 0 0 0 0 0 1 1 1 1\n9001 1\n\"root2\" -1 0 0 0 0 0 0 1 1 1 1\n";
+ if(load_project(dup_skel,preserved)||preserved.setup().project_name!="Keep this")return 29;
+ std::stringstream dup_anim("MTBHYBRID 6\n\"Dup anim\" 0 2 1 1 0 1\n0\n0 0 0 0 0\n0\n0\n0 0 1\n");
+ for(int l=0;l<64;++l)dup_anim<<"\"\" 0 0 0 1\n";
+ dup_anim<<"0\n2\n9001 0 0 0 1 0 1\n9001 1 0 0 1 0 1\n";
+ if(load_project(dup_anim,preserved)||preserved.setup().project_name!="Keep this")return 30;
  return 0;
 }

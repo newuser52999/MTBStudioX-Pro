@@ -1,4 +1,5 @@
 #include "../Source/Core/hybrid_engine.hpp"
+#include "../Source/Core/local_llm_provider.hpp"
 int main(){
  using namespace mtb;
  hybrid::HybridEngine host;
@@ -80,5 +81,48 @@ int main(){
  if(!sim.shutdown())return 13;
  settings::Preferences invalid;invalid.interval=99;
  if(sim.configure(invalid))return 17;
+
+ // Local-first MTB AI policy gating inside HybridEngine.
+ hybrid::HybridEngine ai_host;
+ sim_make::ProjectSetup offline_proj;offline_proj.project_name="Offline AI";
+ offline_proj.offline_first=true;offline_proj.online_enabled=false;
+ if(!ai_host.create_project(offline_proj))return 32;
+ if(ai_host.query_ai({"How do project backups recover?"}).ok)return 33;
+ if(!ai_host.project().ai().configure(sim_make::AiProvider::Local,true,false))return 34;
+ const auto ai_reply=ai_host.query_ai({"How do project backups recover?"});
+ if(!ai_reply.ok||ai_reply.used_remote||!ai_reply.used_offline_fallback)return 35;
+ if(ai_host.query_offline_knowledge("asset integrity","assets").empty())return 36;
+
+ // Cross-studio episodic learning and offline reasoning via HybridEngine.
+ if(!ai_host.record_ai_outcome({
+     "ep:movie-sync",ai::StudioDomain::Movie,"Sync timeline subtitle and audio",
+     "strategy:sample-accurate-timeline",ai::EpisodeOutcome::Succeeded,
+     "Align audio and subtitle clips using MediaTimeline sample boundaries.",
+     {"timeline","audio","subtitle","movie"},0.96,1,{} })||
+    !ai_host.record_ai_outcome({
+     "ep:game-fail",ai::StudioDomain::Game,"Skip physics bridge reset",
+     "strategy:skip-physics-reset",ai::EpisodeOutcome::Failed,
+     "Skipping physics bridge reset left stale fighter positions between rounds.",
+     {"fighting","physics","stage","reset"},0.1,2,"strategy:checkpoint-reset"}))return 37;
+ const auto reasoned=ai_host.reason_offline("fighting physics stage reset");
+ if(!reasoned.ok||reasoned.target_studio!=ai::StudioDomain::Game||
+    reasoned.warnings.empty()||reasoned.action_steps.empty())return 38;
+
+ // Register a local loopback LLM backend on HybridEngine and run local inference offline.
+ ai::LocalLlmConfig engine_llm_cfg;
+ engine_llm_cfg.runtime=ai::LocalModelRuntimeKind::FastFlowLM;
+ engine_llm_cfg.device_provider=ai::Provider::LocalCpu;
+ engine_llm_cfg.base_url="http://localhost:52625";
+ engine_llm_cfg.model_id="llama3.2:1b";
+ engine_llm_cfg.enabled=true;
+ ai::LocalLlmProvider engine_llm(engine_llm_cfg,[](const ai::LocalHttpRequest& r)->ai::LocalHttpResponse{
+  if(r.url!="http://localhost:52625/v1/chat/completions")return {404,""};
+  return {200,"{\"choices\":[{\"message\":{\"content\":\"Local model grounded game stage guidance.\"}}]}"};
+ });
+ if(!ai_host.ai_runtime().register_provider(&engine_llm))return 39;
+ const auto engine_llm_reply=ai_host.query_ai({"How do I keep stage physics deterministic?","game"});
+ if(!engine_llm_reply.ok||engine_llm_reply.used_remote||engine_llm_reply.used_offline_fallback||
+    engine_llm_reply.provider!=ai::Provider::LocalCpu||
+    engine_llm_reply.provenance!="local-llm:fastflowlm/llama3.2:1b")return 40;
  return 0;
 }

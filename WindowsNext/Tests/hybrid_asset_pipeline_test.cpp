@@ -90,7 +90,63 @@ int main(){
  if(!reopened.load_project_file(saved_path)||!reopened.project().assets().find(1)||!reopened.project().assets().find(duplicate_id))return 27;
  std::ifstream restored_image(target_root/"Assets"/"image.png",std::ios::binary);
  std::vector<std::uint8_t> restored_bytes((std::istreambuf_iterator<char>(restored_image)),std::istreambuf_iterator<char>());
+ restored_image.close();
  if(restored_bytes!=image_bytes)return 28;
+
+ // Integrity validation, transactional load failure preservation, and missing asset recovery.
+ hybrid::ProjectIntegrityReport report;
+ if(!reopened.validate_project_integrity(report)||!report.ok()||report.valid_assets!=2)return 30;
+ // Also test Save As with different casing on Windows / equivalent paths doesn't fail self-copy.
+ if(!reopened.save_project_file(saved_path,1))return 31;
+
+ // Remove asset 1 from target_root and corrupt duplicate asset, keeping a backup copy in recovery_dir (and a bad decoy in decoy_dir).
+ const auto decoy_dir=base/"decoy";
+ const auto recovery_dir=base/"recovery";
+ std::filesystem::create_directories(decoy_dir/"Assets",fs_error);if(fs_error)return 32;
+ std::filesystem::create_directories(recovery_dir/"Assets",fs_error);if(fs_error)return 33;
+ {std::ofstream wrong(decoy_dir/"Assets"/"image.png",std::ios::binary);wrong<<"wrong bytes";}
+ {std::ofstream good(recovery_dir/"Assets"/"image.png",std::ios::binary);good.write(reinterpret_cast<const char*>(image_bytes.data()),static_cast<std::streamsize>(image_bytes.size()));}
+ std::filesystem::remove(target_root/"Assets"/"image.png",fs_error);if(fs_error)return 34;
+
+ // Transactional load_project_file failure must preserve an already-open project on HybridEngine.
+ hybrid::HybridEngine active_engine;
+ sim_make::ProjectSetup active_setup;active_setup.project_name="Stay Intact";active_setup.engine=sim_make::EngineId::Platformer;
+ if(!active_engine.create_project(active_setup))return 35;
+ if(active_engine.load_project_file(saved_path)||!active_engine.project().open()||
+    active_engine.project().setup().project_name!="Stay Intact")return 36;
+
+ // Inspect integrity of saved_path without opening it on active_engine.
+ hybrid::ProjectIntegrityReport broken_report;
+ if(active_engine.inspect_project_file_integrity(saved_path,broken_report)||
+    broken_report.ok()||broken_report.issues.size()!=1||
+    broken_report.issues[0].asset_id!=1||
+    broken_report.issues[0].status!=hybrid::AssetIntegrityStatus::MissingFile)return 37;
+
+ // Corrupt duplicate asset and add an unrecoverable audio asset to a separate project for recovery testing.
+ std::filesystem::remove(target_root/"Assets"/("duplicate_"+std::to_string(duplicate_id)+".png"),fs_error);
+ const auto dup_name="duplicate_"+std::to_string(duplicate_id)+".png";
+ {std::ofstream flat_good(recovery_dir/dup_name,std::ios::binary);flat_good.write(reinterpret_cast<const char*>(image_bytes.data()),static_cast<std::streamsize>(image_bytes.size()));}
+ // Load via raw project file so we can run missing asset recovery on reopened.
+ sim_make::HybridProjectSession raw_session;
+ if(!sim_make::load_project_file(saved_path,raw_session))return 38;
+ hybrid::HybridEngine recovery_host;
+ std::stringstream raw_stream;
+ if(!sim_make::save_project(raw_stream,raw_session)||!recovery_host.load_project(raw_stream))return 39;
+ recovery_host.set_project_asset_root(target_root);
+ // Add an unrecoverable non-dependent asset to verify unresolved reporting and mark_unrecovered_failed.
+ if(!recovery_host.project().assets().add({99,setup.engine,sim_make::AssetKind::Effect,"Missing FX","Assets/missing.fx","fnv1a64:deadbeefdeadbeef",sim_make::AssetState::Imported}))return 40;
+ hybrid::MissingAssetRecoveryReport recovery_report;
+ if(recovery_host.recover_missing_assets({decoy_dir,recovery_dir},recovery_report,true)||
+    recovery_report.complete()||recovery_report.recovered_asset_ids.size()!=2||
+    recovery_report.unresolved_asset_ids.size()!=1||recovery_report.unresolved_asset_ids[0]!=99||
+    recovery_host.project().assets().find(99)->state!=sim_make::AssetState::Failed)return 41;
+ // Verify recovered bytes match original and project now passes integrity validation.
+ hybrid::ProjectIntegrityReport post_recovery;
+ if(!recovery_host.validate_project_integrity(post_recovery)||!post_recovery.ok()||
+    !recovery_host.save_project_file(saved_path,0))return 42;
+ hybrid::HybridEngine clean_reopen;
+ if(!clean_reopen.load_project_file(saved_path))return 43;
+
  std::filesystem::remove_all(base,fs_error);
  return 0;
 }

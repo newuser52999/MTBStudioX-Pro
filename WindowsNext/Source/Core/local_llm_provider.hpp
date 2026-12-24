@@ -1,0 +1,641 @@
+#pragma once
+#include "local_ai_runtime.hpp"
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <cstdint>
+#include <functional>
+#include <sstream>
+#include <string>
+#include <utility>
+#include <vector>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#include <winhttp.h>
+#endif
+
+namespace mtb::ai {
+
+enum class LocalModelRuntimeKind : std::uint8_t {
+ GenericOpenAICompat,
+ FastFlowLM,
+ Lemonade,
+ LlamaCpp
+};
+
+inline const char* local_runtime_name(LocalModelRuntimeKind kind) {
+ switch(kind){
+  case LocalModelRuntimeKind::GenericOpenAICompat:return "openai-compat";
+  case LocalModelRuntimeKind::FastFlowLM:return "fastflowlm";
+  case LocalModelRuntimeKind::Lemonade:return "lemonade";
+  case LocalModelRuntimeKind::LlamaCpp:return "llama-cpp";
+ }
+ return "openai-compat";
+}
+
+struct LocalHttpRequest {
+ std::string method;
+ std::string url;
+ std::string body;
+ std::uint32_t timeout_ms=5000;
+ std::size_t max_response_bytes=262144;
+};
+
+struct LocalHttpResponse {
+ int status=0;
+ std::string body;
+};
+
+using LocalHttpExchangeFn=std::function<LocalHttpResponse(const LocalHttpRequest&)>;
+
+struct LocalLlmConfig {
+ LocalModelRuntimeKind runtime=LocalModelRuntimeKind::FastFlowLM;
+ Provider device_provider=Provider::LocalNpu;
+ std::string base_url="http://127.0.0.1:52625";
+ std::string model_id="llama3.2:1b";
+ bool enabled=false;
+ bool require_discovered_model=false;
+ std::uint32_t timeout_ms=5000;
+ std::uint32_t max_tokens=512;
+ double temperature=0.2;
+ std::size_t max_response_bytes=262144;
+};
+
+enum class LocalModelProbeStatus : std::uint8_t {
+ Disabled,
+ InvalidConfig,
+ Offline,
+ InvalidResponse,
+ ModelUnavailable,
+ Ready
+};
+
+struct LocalModelProbeResult {
+ LocalModelProbeStatus status=LocalModelProbeStatus::Disabled;
+ std::vector<std::string> models;
+};
+
+namespace local_llm_detail {
+
+inline bool parse_loopback_url(const std::string& url,std::string& host_out,
+                               std::uint16_t& port_out,std::string& base_path_out) {
+ const std::string prefix="http://";
+ if(url.rfind(prefix,0)!=0||url.size()<=prefix.size()||url.size()>256)return false;
+ for(unsigned char ch:url)if(ch<32||ch==127||std::isspace(ch))return false;
+ const std::size_t host_start=prefix.size();
+ std::size_t authority_end=url.find('/',host_start);
+ if(authority_end==std::string::npos)authority_end=url.size();
+ const std::string authority=url.substr(host_start,authority_end-host_start);
+ if(authority.find('@')!=std::string::npos||authority.find('?')!=std::string::npos||
+    authority.find('#')!=std::string::npos)return false;
+
+ std::string host;
+ std::string port_text;
+ if(!authority.empty()&&authority.front()=='['){
+  const std::size_t close=authority.find(']');
+  if(close==std::string::npos||close+1>=authority.size()||authority[close+1]!=':')return false;
+  host=authority.substr(0,close+1);
+  port_text=authority.substr(close+2);
+  if(host!="[::1]")return false;
+ } else {
+  const std::size_t colon=authority.find(':');
+  if(colon==std::string::npos)return false;
+  host=authority.substr(0,colon);
+  port_text=authority.substr(colon+1);
+  std::string lower_host;
+  for(unsigned char ch:host)lower_host.push_back(static_cast<char>(std::tolower(ch)));
+  if(lower_host!="127.0.0.1"&&lower_host!="localhost")return false;
+  host=lower_host;
+ }
+ if(port_text.empty()||port_text.size()>5)return false;
+ std::uint32_t port_val=0;
+ for(unsigned char ch:port_text){
+  if(!std::isdigit(ch))return false;
+  port_val=port_val*10+static_cast<std::uint32_t>(ch-'0');
+ }
+ if(port_val==0||port_val>65535)return false;
+
+ std::string path=authority_end<url.size()?url.substr(authority_end):"";
+ while(!path.empty()&&path.back()=='/')path.pop_back();
+ if(path.find('?')!=std::string::npos||path.find('#')!=std::string::npos)return false;
+
+ host_out=std::move(host);
+ port_out=static_cast<std::uint16_t>(port_val);
+ base_path_out=std::move(path);
+ return true;
+}
+
+inline bool valid_model_id(const std::string& model) {
+ if(model.empty()||model.size()>128)return false;
+ for(unsigned char ch:model)if(ch<32||ch==127)return false;
+ return true;
+}
+
+inline bool valid_config(const LocalLlmConfig& cfg) {
+ if(cfg.device_provider!=Provider::LocalNpu&&
+    cfg.device_provider!=Provider::LocalGpu&&
+    cfg.device_provider!=Provider::LocalCpu)return false;
+ std::string host,base_path;
+ std::uint16_t port=0;
+ if(!parse_loopback_url(cfg.base_url,host,port,base_path))return false;
+ if(!valid_model_id(cfg.model_id))return false;
+ if(cfg.timeout_ms<100||cfg.timeout_ms>60000)return false;
+ if(cfg.max_tokens<1||cfg.max_tokens>4096)return false;
+ if(!std::isfinite(cfg.temperature)||cfg.temperature<0.0||cfg.temperature>2.0)return false;
+ if(cfg.max_response_bytes<1024||cfg.max_response_bytes>2097152)return false;
+ return true;
+}
+
+inline std::string json_escape(const std::string& s) {
+ std::string out;
+ out.reserve(s.size()+8);
+ for(unsigned char ch:s){
+  switch(ch){
+   case '"':out+="\\\"";break;
+   case '\\':out+="\\\\";break;
+   case '\b':out+="\\b";break;
+   case '\f':out+="\\f";break;
+   case '\n':out+="\\n";break;
+   case '\r':out+="\\r";break;
+   case '\t':out+="\\t";break;
+   default:
+    if(ch<0x20){
+     char hex[7]{};
+     std::snprintf(hex,sizeof(hex),"\\u%04x",static_cast<unsigned>(ch));
+     out+=hex;
+    } else {
+     out.push_back(static_cast<char>(ch));
+    }
+    break;
+  }
+ }
+ return out;
+}
+
+class JsonReader {
+ const std::string& data_;
+ std::size_t pos_=0;
+
+ void skip_ws() {
+  while(pos_<data_.size()&&(data_[pos_]==' '||data_[pos_]=='\r'||data_[pos_]=='\t'||data_[pos_]=='\n'))++pos_;
+ }
+ bool literal(const char* word) {
+  for(;*word;++word){if(pos_==data_.size()||data_[pos_++]!=*word)return false;}
+  return true;
+ }
+ bool read_hex4(unsigned& out) {
+  out=0;
+  for(int i=0;i<4;++i){
+   if(pos_==data_.size())return false;
+   unsigned char ch=static_cast<unsigned char>(data_[pos_++]);
+   if(!std::isxdigit(ch))return false;
+   out<<=4;
+   if(ch>='0'&&ch<='9')out+=static_cast<unsigned>(ch-'0');
+   else if(ch>='a'&&ch<='f')out+=10u+static_cast<unsigned>(ch-'a');
+   else out+=10u+static_cast<unsigned>(ch-'A');
+  }
+  return true;
+ }
+ bool skip_num() {
+  const auto start=pos_;
+  if(pos_<data_.size()&&data_[pos_]=='-')++pos_;
+  if(pos_==data_.size())return false;
+  if(data_[pos_]=='0'){++pos_;}
+  else {
+   if(data_[pos_]<'1'||data_[pos_]>'9')return false;
+   while(pos_<data_.size()&&std::isdigit(static_cast<unsigned char>(data_[pos_])))++pos_;
+  }
+  if(pos_<data_.size()&&data_[pos_]=='.'){
+   ++pos_;
+   if(pos_==data_.size()||!std::isdigit(static_cast<unsigned char>(data_[pos_])))return false;
+   while(pos_<data_.size()&&std::isdigit(static_cast<unsigned char>(data_[pos_])))++pos_;
+  }
+  if(pos_<data_.size()&&(data_[pos_]=='e'||data_[pos_]=='E')){
+   ++pos_;
+   if(pos_<data_.size()&&(data_[pos_]=='+'||data_[pos_]=='-'))++pos_;
+   if(pos_==data_.size()||!std::isdigit(static_cast<unsigned char>(data_[pos_])))return false;
+   while(pos_<data_.size()&&std::isdigit(static_cast<unsigned char>(data_[pos_])))++pos_;
+  }
+  return pos_>start;
+ }
+public:
+ explicit JsonReader(const std::string& data):data_(data){}
+
+ bool read_string(std::string& out) {
+  skip_ws();
+  if(pos_==data_.size()||data_[pos_++]!='"')return false;
+  out.clear();
+  while(pos_<data_.size()){
+   unsigned char c=static_cast<unsigned char>(data_[pos_++]);
+   if(c=='"')return true;
+   if(c<0x20)return false;
+   if(c=='\\'){
+    if(pos_==data_.size())return false;
+    char e=data_[pos_++];
+    switch(e){
+     case '"':out.push_back('"');break;
+     case '\\':out.push_back('\\');break;
+     case '/':out.push_back('/');break;
+     case 'b':out.push_back('\b');break;
+     case 'f':out.push_back('\f');break;
+     case 'n':out.push_back('\n');break;
+     case 'r':out.push_back('\r');break;
+     case 't':out.push_back('\t');break;
+     case 'u':{
+      unsigned cp=0;
+      if(!read_hex4(cp))return false;
+      if(cp<0x80)out.push_back(static_cast<char>(cp));
+      else if(cp<0x800){
+       out.push_back(static_cast<char>(0xC0|(cp>>6)));
+       out.push_back(static_cast<char>(0x80|(cp&0x3F)));
+      } else {
+       out.push_back(static_cast<char>(0xE0|(cp>>12)));
+       out.push_back(static_cast<char>(0x80|((cp>>6)&0x3F)));
+       out.push_back(static_cast<char>(0x80|(cp&0x3F)));
+      }
+      break;
+     }
+     default:return false;
+    }
+   } else {
+    out.push_back(static_cast<char>(c));
+   }
+  }
+  return false;
+ }
+ bool skip_value(unsigned depth=0) {
+  skip_ws();
+  if(depth>64||pos_==data_.size())return false;
+  char c=data_[pos_];
+  if(c=='"'){std::string ignored;return read_string(ignored);}
+  if(c=='t')return literal("true");
+  if(c=='f')return literal("false");
+  if(c=='n')return literal("null");
+  if(c=='-'||std::isdigit(static_cast<unsigned char>(c)))return skip_num();
+  if(c=='['){
+   ++pos_;skip_ws();
+   if(pos_<data_.size()&&data_[pos_]==']'){++pos_;return true;}
+   while(skip_value(depth+1)){
+    skip_ws();
+    if(pos_==data_.size())return false;
+    if(data_[pos_]==']'){++pos_;return true;}
+    if(data_[pos_++]!=',')return false;
+   }
+   return false;
+  }
+  if(c=='{'){
+   ++pos_;skip_ws();
+   if(pos_<data_.size()&&data_[pos_]=='}'){++pos_;return true;}
+   std::string key;
+   while(read_string(key)){
+    skip_ws();
+    if(pos_==data_.size()||data_[pos_++]!=':')return false;
+    if(!skip_value(depth+1))return false;
+    skip_ws();
+    if(pos_==data_.size())return false;
+    if(data_[pos_]=='}'){++pos_;return true;}
+    if(data_[pos_++]!=',')return false;
+   }
+   return false;
+  }
+  return false;
+ }
+ bool valid_document() {
+  if(data_.empty()||data_.size()>2097152)return false;
+  if(!skip_value(0))return false;
+  skip_ws();
+  return pos_==data_.size();
+ }
+ bool consume_char(char expected) {
+  skip_ws();
+  if(pos_==data_.size()||data_[pos_]!=expected)return false;
+  ++pos_;
+  return true;
+ }
+ char peek_non_ws() {
+  skip_ws();
+  return pos_<data_.size()?data_[pos_]:'\0';
+ }
+};
+
+inline bool parse_models_response(const std::string& body,std::vector<std::string>& models_out) {
+ models_out.clear();
+ if(!JsonReader(body).valid_document())return false;
+ JsonReader reader(body);
+ if(!reader.consume_char('{'))return false;
+ bool found_data=false;
+ if(reader.peek_non_ws()=='}')return false;
+ std::string key;
+ while(reader.read_string(key)){
+  if(!reader.consume_char(':'))return false;
+  if(key=="data"){
+   found_data=true;
+   if(!reader.consume_char('['))return false;
+   if(reader.peek_non_ws()!=']'){
+    while(true){
+     if(!reader.consume_char('{'))return false;
+     std::string model_id;
+     if(reader.peek_non_ws()!='}'){
+      std::string item_key;
+      while(reader.read_string(item_key)){
+       if(!reader.consume_char(':'))return false;
+       if(item_key=="id"){
+        if(!reader.read_string(model_id))return false;
+       } else {
+        if(!reader.skip_value())return false;
+       }
+       if(reader.peek_non_ws()=='}')break;
+       if(!reader.consume_char(','))return false;
+      }
+     }
+     if(!reader.consume_char('}'))return false;
+     if(valid_model_id(model_id))models_out.push_back(std::move(model_id));
+     if(reader.peek_non_ws()==']')break;
+     if(!reader.consume_char(','))return false;
+    }
+   }
+   if(!reader.consume_char(']'))return false;
+  } else {
+   if(!reader.skip_value())return false;
+  }
+  if(reader.peek_non_ws()=='}')break;
+  if(!reader.consume_char(','))return false;
+ }
+ return found_data&&reader.consume_char('}');
+}
+
+inline bool parse_chat_completion_response(const std::string& body,std::string& content_out) {
+ content_out.clear();
+ if(!JsonReader(body).valid_document())return false;
+ JsonReader reader(body);
+ if(!reader.consume_char('{'))return false;
+ if(reader.peek_non_ws()=='}')return false;
+ std::string key;
+ while(reader.read_string(key)){
+  if(!reader.consume_char(':'))return false;
+  if(key=="choices"){
+   if(!reader.consume_char('['))return false;
+   if(reader.peek_non_ws()==']')return false;
+   if(!reader.consume_char('{'))return false;
+   std::string choice_key;
+   while(reader.read_string(choice_key)){
+    if(!reader.consume_char(':'))return false;
+    if(choice_key=="message"){
+     if(!reader.consume_char('{'))return false;
+     std::string msg_key;
+     while(reader.read_string(msg_key)){
+      if(!reader.consume_char(':'))return false;
+      if(msg_key=="content"){
+       if(!reader.read_string(content_out))return false;
+      } else {
+       if(!reader.skip_value())return false;
+      }
+      if(reader.peek_non_ws()=='}')break;
+      if(!reader.consume_char(','))return false;
+     }
+     if(!reader.consume_char('}'))return false;
+    } else if(choice_key=="text"&&content_out.empty()){
+     if(!reader.read_string(content_out))return false;
+    } else {
+     if(!reader.skip_value())return false;
+    }
+    if(reader.peek_non_ws()=='}')break;
+    if(!reader.consume_char(','))return false;
+   }
+   if(!reader.consume_char('}'))return false;
+   while(reader.peek_non_ws()==','){
+    if(!reader.consume_char(',')||!reader.skip_value())return false;
+   }
+   if(!reader.consume_char(']'))return false;
+  } else {
+   if(!reader.skip_value())return false;
+  }
+  if(reader.peek_non_ws()=='}')break;
+  if(!reader.consume_char(','))return false;
+ }
+ return reader.consume_char('}')&&!content_out.empty();
+}
+
+inline std::string build_chat_completion_body(
+    const LocalLlmConfig& cfg,const AiTaskRequest& request,
+    const std::vector<LocalKnowledgeMatch>& local_context) {
+ std::ostringstream system_prompt;
+ system_prompt<<"You are MTBStudioX Pro's local offline AI assistant. Answer concisely using verified MTB Studio facts.";
+ const std::size_t max_ctx=std::min<std::size_t>(3,local_context.size());
+ for(std::size_t i=0;i<max_ctx;++i){
+  const auto& s=local_context[i].entry.summary;
+  const std::string trimmed=s.size()>512?s.substr(0,512):s;
+  system_prompt<<" ["<<local_context[i].entry.domain<<"] "
+               <<local_context[i].entry.title<<": "<<trimmed;
+ }
+ std::ostringstream body;
+ body<<"{\"model\":\""<<json_escape(cfg.model_id)
+     <<"\",\"stream\":false"
+     <<",\"max_tokens\":"<<cfg.max_tokens
+     <<",\"temperature\":"<<cfg.temperature
+     <<",\"messages\":[{\"role\":\"system\",\"content\":\""<<json_escape(system_prompt.str())
+     <<"\"},{\"role\":\"user\",\"content\":\""<<json_escape(request.prompt)<<"\"}]}";
+ return body.str();
+}
+
+#ifdef _WIN32
+inline LocalHttpResponse winhttp_loopback_exchange(const LocalHttpRequest& req) {
+ LocalHttpResponse resp;
+ if((req.method!="GET"&&req.method!="POST")||req.body.size()>1048576)return resp;
+ std::string host,base_path;
+ std::uint16_t port=0;
+ if(!parse_loopback_url(req.url,host,port,base_path))return resp;
+ const std::string path_with_slash=base_path.empty()?"/":base_path;
+ const int host_needed=MultiByteToWideChar(CP_UTF8,0,host.data(),static_cast<int>(host.size()),nullptr,0);
+ const int path_needed=MultiByteToWideChar(CP_UTF8,0,path_with_slash.data(),static_cast<int>(path_with_slash.size()),nullptr,0);
+ const int method_needed=MultiByteToWideChar(CP_UTF8,0,req.method.data(),static_cast<int>(req.method.size()),nullptr,0);
+ if(host_needed<=0||path_needed<=0||method_needed<=0)return resp;
+ std::wstring whost(static_cast<std::size_t>(host_needed),L'\0');
+ std::wstring wpath(static_cast<std::size_t>(path_needed),L'\0');
+ std::wstring wmethod(static_cast<std::size_t>(method_needed),L'\0');
+ MultiByteToWideChar(CP_UTF8,0,host.data(),static_cast<int>(host.size()),whost.data(),host_needed);
+ MultiByteToWideChar(CP_UTF8,0,path_with_slash.data(),static_cast<int>(path_with_slash.size()),wpath.data(),path_needed);
+ MultiByteToWideChar(CP_UTF8,0,req.method.data(),static_cast<int>(req.method.size()),wmethod.data(),method_needed);
+
+ HMODULE mod=LoadLibraryW(L"winhttp.dll");
+ if(!mod)return resp;
+ using OpenFn=HINTERNET(WINAPI*)(LPCWSTR,DWORD,LPCWSTR,LPCWSTR,DWORD);
+ using ConnectFn=HINTERNET(WINAPI*)(HINTERNET,LPCWSTR,INTERNET_PORT,DWORD);
+ using OpenReqFn=HINTERNET(WINAPI*)(HINTERNET,LPCWSTR,LPCWSTR,LPCWSTR,LPCWSTR,LPCWSTR*,DWORD);
+ using TimeoutsFn=BOOL(WINAPI*)(HINTERNET,int,int,int,int);
+ using OptionFn=BOOL(WINAPI*)(HINTERNET,DWORD,LPVOID,DWORD);
+ using SendFn=BOOL(WINAPI*)(HINTERNET,LPCWSTR,DWORD,LPVOID,DWORD,DWORD,DWORD_PTR);
+ using RecvFn=BOOL(WINAPI*)(HINTERNET,LPVOID);
+ using QueryHeadersFn=BOOL(WINAPI*)(HINTERNET,DWORD,LPCWSTR,LPVOID,LPDWORD,LPDWORD);
+ using QueryDataFn=BOOL(WINAPI*)(HINTERNET,LPDWORD);
+ using ReadDataFn=BOOL(WINAPI*)(HINTERNET,LPVOID,DWORD,LPDWORD);
+ using CloseFn=BOOL(WINAPI*)(HINTERNET);
+
+ auto pOpen=reinterpret_cast<OpenFn>(GetProcAddress(mod,"WinHttpOpen"));
+ auto pConnect=reinterpret_cast<ConnectFn>(GetProcAddress(mod,"WinHttpConnect"));
+ auto pOpenReq=reinterpret_cast<OpenReqFn>(GetProcAddress(mod,"WinHttpOpenRequest"));
+ auto pTimeouts=reinterpret_cast<TimeoutsFn>(GetProcAddress(mod,"WinHttpSetTimeouts"));
+ auto pOption=reinterpret_cast<OptionFn>(GetProcAddress(mod,"WinHttpSetOption"));
+ auto pSend=reinterpret_cast<SendFn>(GetProcAddress(mod,"WinHttpSendRequest"));
+ auto pRecv=reinterpret_cast<RecvFn>(GetProcAddress(mod,"WinHttpReceiveResponse"));
+ auto pQueryHeaders=reinterpret_cast<QueryHeadersFn>(GetProcAddress(mod,"WinHttpQueryHeaders"));
+ auto pQueryData=reinterpret_cast<QueryDataFn>(GetProcAddress(mod,"WinHttpQueryDataAvailable"));
+ auto pReadData=reinterpret_cast<ReadDataFn>(GetProcAddress(mod,"WinHttpReadData"));
+ auto pClose=reinterpret_cast<CloseFn>(GetProcAddress(mod,"WinHttpCloseHandle"));
+
+ if(!pOpen||!pConnect||!pOpenReq||!pTimeouts||!pOption||!pSend||!pRecv||!pQueryHeaders||
+    !pQueryData||!pReadData||!pClose){
+  FreeLibrary(mod);
+  return resp;
+ }
+ HINTERNET session=pOpen(L"MTBStudioX-LocalAI/1.0",WINHTTP_ACCESS_TYPE_NO_PROXY,WINHTTP_NO_PROXY_NAME,WINHTTP_NO_PROXY_BYPASS,0);
+ HINTERNET conn=session?pConnect(session,whost.c_str(),port,0):nullptr;
+ HINTERNET hreq=conn?pOpenReq(conn,wmethod.c_str(),wpath.c_str(),nullptr,WINHTTP_NO_REFERER,WINHTTP_DEFAULT_ACCEPT_TYPES,0):nullptr;
+ if(hreq){
+  const int to=static_cast<int>(req.timeout_ms);
+  pTimeouts(hreq,to,to,to,to);
+  DWORD disable_redirects=WINHTTP_DISABLE_REDIRECTS;
+  pOption(hreq,WINHTTP_OPTION_DISABLE_FEATURE,&disable_redirects,sizeof(disable_redirects));
+  const wchar_t* headers=req.body.empty()?WINHTTP_NO_ADDITIONAL_HEADERS:L"Content-Type: application/json\r\n";
+  const DWORD header_len=req.body.empty()?0:static_cast<DWORD>(-1L);
+  const LPVOID body_ptr=req.body.empty()?WINHTTP_NO_REQUEST_DATA:const_cast<char*>(req.body.data());
+  const DWORD body_len=static_cast<DWORD>(req.body.size());
+  if(pSend(hreq,headers,header_len,body_ptr,body_len,body_len,0)&&pRecv(hreq,nullptr)){
+   DWORD status=0,status_sz=sizeof(status);
+   if(pQueryHeaders(hreq,WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,WINHTTP_HEADER_NAME_BY_INDEX,&status,&status_sz,WINHTTP_NO_HEADER_INDEX)){
+    resp.status=static_cast<int>(status);
+    DWORD avail=0;
+    while(pQueryData(hreq,&avail)&&avail>0){
+     if(resp.body.size()+avail>req.max_response_bytes){resp={};break;}
+     std::string chunk(avail,'\0');
+     DWORD read=0;
+     if(!pReadData(hreq,chunk.data(),avail,&read)){resp={};break;}
+     chunk.resize(read);
+     resp.body+=chunk;
+    }
+   }
+  }
+ }
+ if(hreq)pClose(hreq);
+ if(conn)pClose(conn);
+ if(session)pClose(session);
+ FreeLibrary(mod);
+ return resp;
+}
+#endif
+
+} // namespace local_llm_detail
+
+inline LocalHttpExchangeFn make_default_loopback_transport() {
+#ifdef _WIN32
+ return local_llm_detail::winhttp_loopback_exchange;
+#else
+ return [](const LocalHttpRequest&){return LocalHttpResponse{};};
+#endif
+}
+
+// Local OpenAI-compatible model inference provider (e.g. FastFlowLM, Lemonade,
+// llama.cpp server). Strictly restricted to localhost/loopback HTTP endpoints;
+// disabled by default and never downloads models or contacts external hosts.
+class LocalLlmProvider final : public AiInferenceProvider {
+ LocalLlmConfig config_;
+ LocalHttpExchangeFn exchange_;
+ bool discovered_ready_=false;
+ std::vector<std::string> discovered_models_;
+
+ std::string endpoint_url(const std::string& suffix)const {
+  std::string url=config_.base_url;
+  while(!url.empty()&&url.back()=='/')url.pop_back();
+  url+=suffix;
+  return url;
+ }
+public:
+ explicit LocalLlmProvider(LocalLlmConfig config={},LocalHttpExchangeFn exchange={})
+  : config_(std::move(config)),
+    exchange_(exchange?std::move(exchange):make_default_loopback_transport()) {}
+
+ const LocalLlmConfig& config()const{return config_;}
+ const std::vector<std::string>& discovered_models()const{return discovered_models_;}
+
+ bool configure(const LocalLlmConfig& config) {
+  if(!local_llm_detail::valid_config(config))return false;
+  config_=config;
+  discovered_ready_=false;
+  discovered_models_.clear();
+  return true;
+ }
+
+ LocalModelProbeResult probe_models() {
+  LocalModelProbeResult result;
+  if(!config_.enabled){
+   discovered_ready_=false;
+   discovered_models_.clear();
+   result.status=LocalModelProbeStatus::Disabled;
+   return result;
+  }
+  if(!local_llm_detail::valid_config(config_)||!exchange_){
+   discovered_ready_=false;
+   discovered_models_.clear();
+   result.status=LocalModelProbeStatus::InvalidConfig;
+   return result;
+  }
+  LocalHttpResponse reply;
+  try{
+   reply=exchange_({"GET",endpoint_url("/v1/models"),{},config_.timeout_ms,config_.max_response_bytes});
+  }catch(...){
+   discovered_ready_=false;
+   discovered_models_.clear();
+   result.status=LocalModelProbeStatus::Offline;
+   return result;
+  }
+  if(reply.status!=200){
+   discovered_ready_=false;
+   discovered_models_.clear();
+   result.status=LocalModelProbeStatus::Offline;
+   return result;
+  }
+  if(!local_llm_detail::parse_models_response(reply.body,result.models)){
+   discovered_ready_=false;
+   discovered_models_.clear();
+   result.status=LocalModelProbeStatus::InvalidResponse;
+   return result;
+  }
+  discovered_models_=result.models;
+  const bool has_model=std::find(discovered_models_.begin(),discovered_models_.end(),config_.model_id)!=discovered_models_.end();
+  discovered_ready_=has_model;
+  result.status=has_model?LocalModelProbeStatus::Ready:LocalModelProbeStatus::ModelUnavailable;
+  return result;
+ }
+
+ Provider id()const override{return config_.device_provider;}
+ bool ready()const override {
+  if(!config_.enabled||!local_llm_detail::valid_config(config_)||!exchange_)return false;
+  return !config_.require_discovered_model||discovered_ready_;
+ }
+ bool supports_task(const std::string&)const override{return true;}
+
+ bool execute(const AiTaskRequest& request,const std::vector<LocalKnowledgeMatch>& local_context,
+              std::string& response_text,std::string& provenance_out)override {
+  response_text.clear();
+  provenance_out.clear();
+  if(!ready()||request.prompt.empty()||request.prompt.size()>16384)return false;
+  const std::string req_body=local_llm_detail::build_chat_completion_body(config_,request,local_context);
+  LocalHttpResponse reply;
+  try{
+   reply=exchange_({"POST",endpoint_url("/v1/chat/completions"),req_body,config_.timeout_ms,config_.max_response_bytes});
+  }catch(...){
+   return false;
+  }
+  if(reply.status!=200)return false;
+  std::string parsed;
+  if(!local_llm_detail::parse_chat_completion_response(reply.body,parsed))return false;
+  response_text=std::move(parsed);
+  provenance_out=std::string("local-llm:")+local_runtime_name(config_.runtime)+"/"+config_.model_id;
+  return true;
+ }
+};
+
+} // namespace mtb::ai
