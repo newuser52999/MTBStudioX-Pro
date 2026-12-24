@@ -1,0 +1,29 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE PATCH 24
+Bounded Local Keyword Index for Durable Learning Records
+
+IMPLEMENTED
+- In-memory inverted index with deterministic ordered token postings.
+- ASCII case-insensitive tokenization over algorithm, workload, environment, expected/observed result, root-cause, lesson, limitations and metric fields.
+- Bounded source record count, tokens per record and token length.
+- Verified content-ID records indexed by default; legacy/unverified records require explicit opt-in.
+- Search ranks records by number of distinct query terms matched, with deterministic record-order tie breaking.
+- Rebuild constructs replacement structures before swapping them into the live index, so invalid bounds do not partially replace the previous index.
+- Standalone regression test source covers verified-only indexing, case-insensitive multi-term search, misses, legacy opt-in and record-count bounds.
+
+LIMITATIONS
+- This is keyword retrieval, not semantic embeddings or model training.
+- Index is in-memory and must be rebuilt from the durable journal after restart.
+- Tokenization is ASCII-oriented; non-ASCII text is retained in records but not tokenized reliably.
+- Ranking is a simple distinct-term count; no TF-IDF/BM25, phrase search or relevance feedback yet.
+- The index is a separate adapter and is not wired into the production Hybrid runtime.
+- Tests are authored, not compiled or executed in this environment.
+
+NEXT
+1. Add stable persistence/rebuild metadata and journal-generation tracking.
+2. Add BM25-style ranking and exact phrase boosts.
+3. Feed developer task context into retrieval and capture usefulness feedback as new LearningRecords.
+
+BOUNDARIES
+- Isolated branch based on Patch 23.
+- No main branch, Editor, AppShell, root CMakeLists.txt or CI changes.
+- No production integration or model-training claims.
