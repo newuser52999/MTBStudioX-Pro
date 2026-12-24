@@ -133,7 +133,7 @@ std::wstring quote(const std::wstring& arg) {
 bool validate_request(const Request& r) noexcept {
  if(r.workspace_root.empty()||r.executable_relative_path.empty()||
     r.profile_name.empty()||r.timeout_ms==0u||r.timeout_ms>3600000u||
-    r.arguments.size()>128u||!windows_job::validate_limits(r.limits))return false;
+    r.arguments.size()>128u||r.environment.size()>28u||!windows_job::validate_limits(r.limits))return false;
  for(const auto& v:r.environment)
   if(equal_folded(v.name,L"SYSTEMROOT")||equal_folded(v.name,L"WINDIR")||
      equal_folded(v.name,L"TEMP")||equal_folded(v.name,L"TMP"))return false;
