@@ -131,14 +131,18 @@ int test(const QString& output,int quality,bool require_gpu){
   auto* render=dialog->findChild<QPushButton*>("RenderFilm");
   auto* progress=dialog->findChild<QProgressBar*>();
   if(!started){
-   started=true;
    if(auto* slider=dialog->findChild<QSlider*>())slider->setValue(production?91:10);
    if(auto* preview=dialog->findChild<QLabel*>("CinemaPreview"))
     log<<"Renderer "<<preview->toolTip()<<Qt::endl;
    dialog->grab().save(root.absoluteFilePath("cinema.png"));
-   if(render&&render->isEnabled())render->click();
+   // The dialog initializes the preview synchronously. A disabled button
+   // here means setup failed, not that a render is in progress.
+   if(render&&render->isEnabled()){
+    started=true;
+    render->click();
+   }
   }
-  if(!render||render->isEnabled()){
+  if(!started||!render||render->isEnabled()){
    // Success accepts the dialog. If it stays open, surface the real error.
    for(auto* label:dialog->findChildren<QLabel*>())
     if(!label->text().isEmpty())log<<label->text()<<Qt::endl;
