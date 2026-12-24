@@ -45,6 +45,7 @@ static void evidence(const fs::path& directory,const std::string& marker){
  require(lessons.record(failure)&&lessons.save_to_file(directory/"learning.mtblearn"),"seed lesson");
 }
 
+static bool warp=false,hardware=false;
 struct Editor {
  DWORD id=0;
  HANDLE process=nullptr,child=nullptr;
@@ -54,7 +55,8 @@ struct Editor {
   STARTUPINFOW start{};
   start.cb=sizeof(start);
   PROCESS_INFORMATION info{};
-  require(CreateProcessW(exe.c_str(),nullptr,nullptr,nullptr,FALSE,0,nullptr,
+  std::wstring command=L"\""+exe.wstring()+L"\" --verify-dx12-warp";
+  require(CreateProcessW(exe.c_str(),warp?command.data():nullptr,nullptr,nullptr,FALSE,0,nullptr,
                          exe.parent_path().c_str(),&start,&info)!=FALSE,"editor startup");
   CloseHandle(info.hThread);
   process=info.hProcess;
@@ -355,7 +357,7 @@ static void check_evidence(const fs::path& dir,bool revised=false,bool startup_f
  AlgorithmLearningRecord item;
  require(store.lookup("test:orion",item),"existing lesson lost");
  bool verified=false,observed=false,proposal=false,strip=false,over=false,rows=false,consulted=false;
- for(const auto& entry:store.recall("",StudioDomain::Shared,16,false,RecallPurpose::AllEvidence)){
+ for(const auto& entry:store.recall("",StudioDomain::Shared,64,false,RecallPurpose::AllEvidence)){
   if(entry.id.find("verified:row-stream-v1:")==0)
    strip=entry.verified&&entry.outcome==LearningOutcome::Succeeded&&
     entry.benchmark_evidence==BenchmarkEvidenceKind::Measured&&entry.metric_value>0&&
@@ -385,6 +387,32 @@ static void check_evidence(const fs::path& dir,bool revised=false,bool startup_f
  if(startup_failure)require(store.lookup("observed:v1:model-start",item)&&!item.verified&&
     item.outcome==LearningOutcome::Failed,"missing startup observation");
  std::wcout<<L"Checked durable records = "<<store.size()<<L" including verified measurements and separate proposal"<<std::endl;
+}
+
+static unsigned check_gpu_evidence(const fs::path& dir){
+ using namespace mtb::ai::v2;
+ EnhancedEpisodicMemoryStore store;
+ require(store.load_from_file(dir/"learning.mtblearn"),"load GPU evidence");
+ bool proposal=false,area=false,direct=false,tiled=false;
+ unsigned records=0;
+ for(const auto& r:store.recall("",StudioDomain::Shared,64,false,RecallPurpose::AllEvidence)){
+  if(r.id.find("proposal:dx12-v1:")==0){
+   ++records;
+   require(!r.verified&&r.outcome==LearningOutcome::Partial,"promoted model proposal");
+   proposal|=r.provenance.find("local-llm:llama-cpp/mtb-local")==0&&
+             r.provenance.find("reference=web:microsoft:")!=std::string::npos;
+  }
+  if(r.id.find("dx12:v1:")!=0)continue;
+  ++records;
+  require(r.hardware_backend==(warp?"WARP software":"DirectX 12")&&r.verified&&
+          r.benchmark_evidence==BenchmarkEvidenceKind::Measured&&r.metric_value==0&&
+          r.provenance.find("shader ")!=std::string::npos,"missing measured GPU result");
+  area|=r.algorithm_id=="AreaCS";
+  direct|=r.algorithm_id=="DirectCS";
+  tiled|=r.algorithm_id=="TiledCS";
+ }
+ require(proposal&&area&&direct&&tiled,"missing research or GPU experiment");
+ return records;
 }
 
 static void check_render_evidence(const fs::path& dir,bool online){
@@ -533,6 +561,21 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
    require(mtb::save_png(test.factory.Get(),file.c_str(),detailImage),"save enlargement source");
    app.file_command(105,file);
    app.render(test.factory.Get(),output/L"enlarged.png",{28,22,enlarged},L"Verified AlphaLinear");
+   if(warp||hardware){
+    app.click(3130);
+    app.ready();
+    std::wcout<<L"DX12 study = "<<app.get(3131)<<L" / "<<app.get(3120)<<L" / "<<app.get(3129)<<std::endl;
+    require(app.get(3131).find(L"Active   AreaCS")==0,"GPU checks not active");
+    require(app.get(3131).find(warp?L"WARP software":L"DX12 /")!=std::wstring::npos,"wrong adapter");
+    app.click(3121);
+    std::wcout<<L"DX12 report = "<<app.get(3122)<<std::endl;
+    app.capture(output,L"gpu.bmp");
+    check_gpu_evidence(dir);
+    app.select(3204,2);
+    app.render(test.factory.Get(),output/L"gpu-enlarged.png",{28,22,enlarged},L"GPU resize completed. Verified");
+    app.file_command(105,output/L"source.png");
+    app.render(test.factory.Get(),output/L"gpu-reduction.png",test.coverage,L"GPU resize completed. Verified AreaCS");
+   }
   }else app.click(3105);
   app.close();
   app.stopped();
@@ -545,14 +588,21 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
   app.ready();
   std::wcout<<L"Render restart = "<<app.get(3129)<<std::endl;
   require(app.get(3129).find(L"Coverage + AlphaLinear")==0,"render improvement lost on restart");
-  if(online)require(app.get(3129).find(L"2 cached")!=std::wstring::npos,"missing research cache");
+  if(online)require(app.get(3129).find((warp||hardware)?L"3 cached":L"2 cached")!=std::wstring::npos,"missing research cache");
   RenderFixture test(output);
   app.select(3204,0);
   app.file_command(105,output/L"source.png");
-  app.render(test.factory.Get(),output/L"restart.png",test.coverage,L"Verified Coverage");
+  app.render(test.factory.Get(),output/L"restart.png",test.coverage,(warp||hardware)?L"Verified AreaCS":L"Verified Coverage");
   app.click(3128);
   app.ready();
   require(app.get(3129).find(L"Original renderer")==0,"rollback unavailable");
+  if(warp||hardware){
+   require(app.get(3131).find(L"Study only")==0,"GPU path still enabled");
+   fs::copy_file(dir/"microsoft.excerpt",output/"microsoft.excerpt");
+   app.click(3130);
+   app.ready();
+   require(app.get(3131).find(L"GPU tests off")==0,"GPU opt-out failed");
+  }
   app.select(3204,1);
   app.render(test.factory.Get(),output/L"rollback.png",test.baseline,L"CPU resize completed.");
   if(online){
@@ -583,15 +633,17 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
   require(!app.child_id()&&app.get(3107).find(L"Choose an existing GGUF")==0,"missing model handling");
   app.set(3116,model.c_str());
   occupied_port(app);
-  check_evidence(dir,true,true,output.empty()?0:online?3:2);
+  check_evidence(dir,true,true,(output.empty()?0:online?3:2)+((warp||hardware)?check_gpu_evidence(dir):0));
   if(!output.empty())fs::copy_file(dir/"learning.mtblearn",output/"learning.mtblearn");
  }
 }
 
 int wmain(int argc,wchar_t** argv){
  try{
-  const bool online=argc==5&&std::wstring(argv[4])==L"--online";
-  require(argc==3||argc==4||online,"usage: ai_managed_gui_live_test.exe EDITOR_EXE MODEL_GGUF [NEW_OUTPUT_DIR [--online]]");
+  warp=argc==6&&std::wstring(argv[5])==L"--warp";
+  hardware=argc==6&&std::wstring(argv[5])==L"--hardware";
+  const bool online=(argc==5||warp||hardware)&&std::wstring(argv[4])==L"--online";
+  require(argc==3||argc==4||online,"usage: ai_managed_gui_live_test.exe EDITOR_EXE MODEL_GGUF [NEW_OUTPUT_DIR [--online [--warp|--hardware]]]");
   PWSTR raw=nullptr;
   require(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&raw)),"profile path");
   const auto root=fs::path(raw)/L"MTBStudioX"/L"WindowsNext";

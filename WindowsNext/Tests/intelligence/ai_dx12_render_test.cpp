@@ -11,10 +11,11 @@ namespace lab=mtb::ai::v2::resize_lab;
 #define REQUIRE(expr) do{if(!(expr))throw std::runtime_error(#expr);}while(false)
 constexpr UINT width=20,height=16;
 
-static lab::Bytes draw(mtb::Dx12Device& device,const mtb::RgbaImage& input,mtb::upscale::RenderPlan plan){
+static lab::Bytes draw(mtb::Dx12Device& device,const mtb::RgbaImage& input,mtb::upscale::RenderPlan plan,std::shared_ptr<const mtb::GpuFilters> filters={}){
     auto* d=device.device();
     mtb::sprites::ImagePreview preview;
-    REQUIRE(preview.prepare(device,input,width,height,plan));
+    REQUIRE(preview.prepare(device,input,width,height,plan,filters));
+    REQUIRE(preview.uses_compute()==bool(filters));
     ComPtr<ID3D12CommandAllocator> allocator;
     ComPtr<ID3D12GraphicsCommandList> list;
     REQUIRE(SUCCEEDED(d->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,IID_PPV_ARGS(&allocator))));
@@ -145,6 +146,7 @@ int main(int argc,char** argv){
         REQUIRE(checks.verified && lab::validate(lab::Filter::Coverage,lab::reduce).verified);
         const auto original=draw(device,input,{});
         const auto active=draw(device,input,{true});
+        REQUIRE(draw(device,input,{},study.filters)==active);
         const auto reverted=draw(device,input,{});
         REQUIRE(original==reverted && active!=original);
         for(std::size_t i=0;i<active.size();i+=4){

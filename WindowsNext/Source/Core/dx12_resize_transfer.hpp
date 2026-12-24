@@ -15,13 +15,13 @@ class Dx12ResizeTransfer {
   return SUCCEEDED(d->CreateCommittedResource(&p,D3D12_HEAP_FLAG_NONE,&r,state,nullptr,IID_PPV_ARGS(&out)));
  }
 public:
- bool start(ID3D12Device* d,ID3D12Resource* input,ID3D12Resource* output,const std::vector<std::uint8_t>& rgba){
+ bool start(ID3D12Device* d,ID3D12Resource* input,ID3D12Resource* output,const std::vector<std::uint8_t>& rgba,bool readback=true){
   if(!d||!input||!output)return false;
   auto a=input->GetDesc(),b=output->GetDesc();
   if(a.Format!=DXGI_FORMAT_R8G8B8A8_UNORM||b.Format!=a.Format||a.Width>16384||a.Height>16384||b.Width>16384||b.Height>16384||rgba.size()!=a.Width*a.Height*4)return false;
   d->GetCopyableFootprints(&a,0,1,0,&src_,nullptr,nullptr,&src_bytes_);
   d->GetCopyableFootprints(&b,0,1,0,&dst_,nullptr,nullptr,&dst_bytes_);
-  if(!buffer(d,src_bytes_,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ,upload_)||!buffer(d,dst_bytes_,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST,readback_))return false;
+  if(!buffer(d,src_bytes_,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ,upload_)||(readback&&!buffer(d,dst_bytes_,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST,readback_)))return false;
   void* raw=nullptr;D3D12_RANGE none{0,0};
   if(FAILED(upload_->Map(0,&none,&raw)))return false;
   for(UINT y=0;y<a.Height;++y)std::memcpy(static_cast<std::uint8_t*>(raw)+src_.Offset+std::size_t(y)*src_.Footprint.RowPitch,rgba.data()+std::size_t(y)*a.Width*4,a.Width*4);

@@ -49,7 +49,7 @@ jobs:
           Get-FileHash "$editorDir\MTBStudioX Pro.exe"
           # A dummy shell setting must not enable authentication on the managed child.
           $env:LLAMA_API_KEY = 'fixture-only'
-          & './build/Release/ai_managed_gui_live_test.exe' "$editorDir\MTBStudioX Pro.exe" "$editorDir\LocalAI\model.gguf" 'panel-captures' --online | Tee-Object -FilePath native-inference.txt
+          & './build/Release/ai_managed_gui_live_test.exe' "$editorDir\MTBStudioX Pro.exe" "$editorDir\LocalAI\model.gguf" 'panel-captures' --online --warp | Tee-Object -FilePath native-inference.txt
           if ($LASTEXITCODE) { throw "Live GUI test failed with exit code $LASTEXITCODE" }
       - name: Verify Direct3D 12 preview pixels with WARP
         if: always() && hashFiles('build/Release/ai_dx12_render_test.exe') != ''
@@ -83,6 +83,8 @@ jobs:
           path: |
             build/Release/MTBStudioX Pro.exe
             build/Release/resize_rgba.cso
+            build/Release/ai_dx12_render_test.exe
+            build/Release/ai_managed_gui_live_test.exe
             native-inference.txt
             native-render.txt
             panel-captures/*.bmp

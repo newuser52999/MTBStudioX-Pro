@@ -20,7 +20,7 @@ public:
   Server=3101, Model, Remember, Connect, Disconnect, Folder,
   Status, Stores, Prompt, Ask, Answer, Sources, EnableProject, Discover, Managed, ModelFile, Browse,
   Learn, Retest, Learning, Findings, Report, QuestionLabel, AnswerLabel, SourcesLabel, ReportLabel,
-  Online, Apply, RenderStatus
+  Online, Apply, RenderStatus, GpuTests, GpuStatus
  };
 private:
  hybrid::HybridEngine& engine_;
@@ -43,6 +43,10 @@ private:
  bool automatic_enabled_=false,show_results_=false;
  ai::v2::render_research::Options options_;
  upscale::RenderPlan plan_;
+ bool gpu_enabled_=false;
+ ai::v2::gpu::Evaluate evaluator_;
+ std::shared_ptr<const GpuFilters> gpu_filters_;
+ std::wstring gpu_status_;
  std::wstring research_status_,render_report_;
  bool online_allowed()const{
   return studying_allowed()&&engine_.preferences().online&&engine_.project().setup().online_enabled&&
@@ -138,10 +142,14 @@ private:
    else render+=L"   |   Web sources off (OpenCV and W3C)";
   }
   set(RenderStatus,render);
+  CheckDlgButton(window_,GpuTests,gpu_enabled_&&studying_allowed()?BST_CHECKED:BST_UNCHECKED);
+  enable(GpuTests,connected&&studying_allowed()&&(!busy()||studying_.valid()));
+  set(GpuStatus,!gpu_enabled_||!studying_allowed()?L"GPU tests off. Enable to verify DirectX 12 shaders on this device.":
+      !gpu_status_.empty()?gpu_status_:studying_.valid()?L"Checking DirectX 12 shaders...":L"No active shader study.");
   enable(Retest,!busy()&&studying_allowed()&&matches_connection()&&connection_->provider.ready());
   enable(Findings,!busy()&&project_ok&&!findings_.empty());
   if(!project_ok||findings_.empty())show_results_=false;
-  set(Findings,show_results_?L"Back to chat":L"Results");
+  set(Findings,show_results_?L"Chat":L"Results");
   for(int id:{QuestionLabel,Prompt,AnswerLabel,Ask,Answer,SourcesLabel,Sources})
    ShowWindow(GetDlgItem(window_,id),show_results_?SW_HIDE:SW_SHOWNA);
   for(int id:{Report,ReportLabel})
@@ -241,7 +249,7 @@ private:
   findings_.clear();
   set(Report,L"");
   show_results_=false;
-  plan_={};
+  plan_={};gpu_filters_.reset();gpu_status_.clear();
   render_report_.clear();
   research_status_.clear();
  }
@@ -258,13 +266,16 @@ private:
   // Public documentation is a separate permission from remote inference.
   // The untitled project uses the account's explicit Web sources choice.
   policy.configure(sim_make::AiProvider::Local,true,pending_.options.online);
-  if(pending_.benchmark)plan_={};
+  if(pending_.benchmark){
+   plan_={};gpu_filters_.reset();gpu_status_.clear();
+   if(gpu_enabled_)pending_.evaluate_gpu=evaluator_;
+  }
   studying_=std::async(std::launch::async,
    [connection=connection_,path=directory_,policy,
     work=pending_,cancel=cancel_study_]{
     return automatic::run(path,policy,connection->provider,connection->knowledge.get(),work,*cancel);
    });
-  study_status_=pending_.benchmark&&pending_.options.online?L"Checking OpenCV and W3C, then testing local filters...":
+  study_status_=pending_.benchmark&&pending_.options.online?L"Checking public references, then testing local filters...":
      (pending_.benchmark||pending_.memory)?L"Researching and testing resize methods locally...":L"Saving a failure observation...";
   pending_={};
   refresh();
@@ -281,17 +292,31 @@ private:
   auto result=studying_.get();
   if(*cancel_study_||!connection_||!studying_allowed())return;
   if(!result.error.empty()){
-   plan_={};
+   plan_={};gpu_filters_.reset();gpu_status_.clear();
    research_status_=L"Study interrupted";
    study_status_=wide(result.error);return;
   }
-  if(result.checked_render){
+  if(result.checked_render||!result.gpu_message.empty()){
    plan_=result.plan;
-   render_report_=L"Render checks    /    CPU and Automatic\r\n"+wide(result.render_message);
+   render_report_.clear();
+   if(gpu_enabled_&&!result.gpu_message.empty()){
+    const auto& study=result.shader;
+    gpu_filters_=study.filters;
+    gpu_status_=gpu_filters_?L"Active   ":!options_.apply?L"Study only   ":L"Inactive   ";
+    if(study.adapter.empty())gpu_status_=L"DX12 unavailable. See Results.";
+    else{
+     if(study.area.passed)gpu_status_+=L"AreaCS   ";
+     if(study.enlargement!=ai::v2::gpu::Method::Original)
+      gpu_status_+=wide(ai::v2::gpu::name(study.enlargement))+L"   ";
+     gpu_status_+=wide(study.adapter);
+    }
+    render_report_=L"DirectX 12   /   "+gpu_status_+L"\r\n"+wide(result.gpu_message)+L"\r\n\r\n";
+   }
+   if(result.checked_render)render_report_+=L"CPU render checks\r\n"+wide(result.render_message);
    if(options_.online&&online_allowed()){
     research_status_=std::to_wstring(result.web.downloaded)+L" downloaded, "+
         std::to_wstring(result.web.cached)+L" cached, "+
-        std::to_wstring(std::size(ai::v2::render_research::sources)-result.web.references.size())+L" unavailable";
+        std::to_wstring((gpu_enabled_?3u:2u)-result.web.references.size())+L" unavailable";
     render_report_+=L"\r\n\r\nPublic sources    /    Unverified\r\n"+wide(result.web.audit);
    }
    render_report_+=L"\r\n\r\n";
@@ -323,6 +348,13 @@ private:
   if(!connection_||!studying_allowed())return;
   auto next=options_;
   const bool on=IsDlgButtonChecked(window_,id)==BST_CHECKED;
+  if(id==GpuTests){
+   if(ai::v2::render_research::save_gpu(directory_,on)){
+    gpu_enabled_=on;
+    stop_study();schedule_study();
+   }else study_status_=L"Could not save GPU preference.";
+   refresh();return;
+  }
   if(id==Online){
    if(on&&(!engine_.preferences().online||!engine_.project().setup().online_enabled)){refresh();return;}
    next.online=on;
@@ -479,7 +511,7 @@ private:
         nullptr,nullptr,SW_SHOWNORMAL))<=32)set(Status,L"Could not open the local AI folder.");
    return;
   }
-  if((id==Online||id==Apply)&&(!busy()||studying_.valid())){toggle_render(id);return;}
+  if((id==Online||id==Apply||id==GpuTests)&&(!busy()||studying_.valid())){toggle_render(id);return;}
   if(id==Learn&&(!busy()||studying_.valid())){toggle_learning();return;}
   if(id==Disconnect&&server_&&opening_.valid()){
    cancel_open_=true;
@@ -595,25 +627,27 @@ private:
   control(L"BUTTON",L"Open AI folder",Folder,button,504,120,178,32);
   control(L"STATIC",L"",Status,SS_NOPREFIX|SS_ENDELLIPSIS,18,164,664,25);
   control(L"STATIC",L"",Stores,SS_NOPREFIX,18,190,664,26);
-  control(L"BUTTON",L"Auto-learn",Learn,WS_TABSTOP|BS_AUTOCHECKBOX,18,220,126,30);
-  control(L"BUTTON",L"Web sources",Online,WS_TABSTOP|BS_AUTOCHECKBOX,148,220,136,30);
-  control(L"BUTTON",L"Apply verified",Apply,WS_TABSTOP|BS_AUTOCHECKBOX,292,220,156,30);
+  control(L"BUTTON",L"Auto-learn",Learn,WS_TABSTOP|BS_AUTOCHECKBOX,18,220,114,30);
+  control(L"BUTTON",L"Web sources",Online,WS_TABSTOP|BS_AUTOCHECKBOX,134,220,132,30);
+  control(L"BUTTON",L"GPU tests",GpuTests,WS_TABSTOP|BS_AUTOCHECKBOX,266,220,112,30);
+  control(L"STATIC",L"",GpuStatus,SS_NOPREFIX|SS_ENDELLIPSIS,18,306,664,24);
+  control(L"BUTTON",L"Apply verified",Apply,WS_TABSTOP|BS_AUTOCHECKBOX,380,220,135,30);
   control(L"STATIC",L"",RenderStatus,SS_NOPREFIX|SS_ENDELLIPSIS,18,281,664,24);
-  control(L"BUTTON",L"Retest",Retest,button,451,220,92,30);
-  control(L"BUTTON",L"Results",Findings,button,550,220,132,30);
+  control(L"BUTTON",L"Retest",Retest,button,518,220,76,30);
+  control(L"BUTTON",L"Results",Findings,button,600,220,82,30);
   control(L"STATIC",L"",Learning,SS_NOPREFIX|SS_ENDELLIPSIS,18,255,664,24);
-  control(L"STATIC",L"Question",QuestionLabel,0,18,312,150,24);
-  control(L"BUTTON",L"Enable local AI for project",EnableProject,button,416,307,266,32);
-  const auto prompt=control(L"EDIT",L"",Prompt,multi|ES_WANTRETURN,18,339,664,62);
+  control(L"STATIC",L"Question",QuestionLabel,0,18,335,150,24);
+  control(L"BUTTON",L"Enable local AI for project",EnableProject,button,416,330,266,32);
+  const auto prompt=control(L"EDIT",L"",Prompt,multi|ES_WANTRETURN,18,364,664,46);
   SendMessageW(prompt,EM_SETLIMITTEXT,16384,0);
-  control(L"BUTTON",L"Ask",Ask,button,544,409,138,34);
-  control(L"STATIC",L"Answer",AnswerLabel,0,18,420,150,24);
-  control(L"EDIT",L"",Answer,multi|ES_READONLY,18,451,664,124);
+  control(L"BUTTON",L"Ask",Ask,button,544,418,138,34);
+  control(L"STATIC",L"Answer",AnswerLabel,0,18,429,150,24);
+  control(L"EDIT",L"",Answer,multi|ES_READONLY,18,460,664,115);
   control(L"STATIC",L"Sources",SourcesLabel,0,18,580,150,24);
   control(L"EDIT",L"",Sources,multi|ES_READONLY,18,607,664,60);
-  control(L"STATIC",L"Local experiments   /   Generated CPU tests   /   learning.mtblearn",
-          ReportLabel,SS_NOPREFIX,18,312,664,24);
-  control(L"EDIT",L"",Report,multi|ES_READONLY,18,339,664,328);
+  control(L"STATIC",L"Local experiments   /   Generated images   /   learning.mtblearn",
+          ReportLabel,SS_NOPREFIX,18,335,664,24);
+  control(L"EDIT",L"",Report,multi|ES_READONLY,18,364,664,303);
   refresh();
  }
  static LRESULT CALLBACK procedure(HWND w,UINT msg,WPARAM a,LPARAM b) {
@@ -661,6 +695,7 @@ public:
   if(!settings.empty())directory_=settings.parent_path()/L"AI";
   automatic_enabled_=automatic::enabled(directory_);
   options_=ai::v2::render_research::options(directory_);
+  gpu_enabled_=ai::v2::render_research::gpu_enabled(directory_);
   if(ai::startup::read_profile(directory_,profile_)==ai::startup::ProfileStatus::Invalid){
    status_=L"Invalid or unavailable local settings. Automatic connection is off.";
   }else if(profile_.connect_on_start)start_connect();
@@ -689,6 +724,17 @@ public:
   return window_&&IsWindowVisible(window_)&&(window_==message.hwnd||IsChild(window_,message.hwnd))&&
          IsDialogMessageW(window_,&message);
  }
+ void bind_gpu(ai::v2::gpu::Evaluate evaluate){
+  const bool replace=bool(evaluator_);
+  evaluator_=std::move(evaluate);
+  if(gpu_enabled_&&(replace||connection_)){
+   stop_study();
+   if(evaluator_)schedule_study();
+  }
+ }
+ std::shared_ptr<const GpuFilters> gpu_filters()const{
+  return gpu_enabled_&&connection_&&studying_allowed()&&options_.apply?gpu_filters_:nullptr;
+ }
  upscale::RenderPlan render_plan()const {
   return connection_&&studying_allowed()&&options_.apply ? plan_ : upscale::RenderPlan{};
  }
@@ -708,7 +754,7 @@ public:
     // process that subsequently binds the same address.
     connection_->provider.configure(connection_->preferences.config());
     stop_server();
-    plan_={};
+    plan_={};gpu_filters_.reset();gpu_status_.clear();
     status_=L"llama.cpp stopped. Press Reconnect to start it again.";
     stores_+=L"     Offline guidance only";
     if(studying_allowed())pending_.observe(automatic::Failure::ModelExit);

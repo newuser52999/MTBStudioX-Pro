@@ -28,6 +28,15 @@ inline bool save(const fs::path& dir,Options choice) {
             (choice.apply?"sources+apply-v1":"sources-v1") : (choice.apply?"apply-v1":"off")));
 }
 
+inline bool gpu_enabled(const fs::path& dir){
+    std::string data;
+    return !dir.empty()&&learning_detail::read_checked(dir/"gpu.cfg","MTBGPU",data,128)&&data=="gpu-study-v1";
+}
+inline bool save_gpu(const fs::path& dir,bool on){
+    return !dir.empty()&&learning_detail::atomic_write(dir/"gpu.cfg",
+        learning_detail::wrap("MTBGPU",on?"gpu-study-v1":"disabled"));
+}
+
 // Only these indices cross the transport boundary. No model, cache, local
 // knowledge, project or clipboard value contributes to a network request.
 struct Source {
@@ -38,7 +47,9 @@ inline constexpr Source sources[]={
     {"opencv","raw.githubusercontent.com","/opencv/opencv/4.x/modules/imgproc/include/opencv2/imgproc.hpp",
      "OpenCV INTER_AREA","resampling using pixel area relation"},
     {"w3c","www.w3.org","/TR/compositing-1/","W3C Simple alpha compositing",
-     "the color values are multiplied by the alpha"}
+     "the color values are multiplied by the alpha"},
+    {"microsoft","raw.githubusercontent.com","/MicrosoftDocs/win32/docs/desktop-src/direct3dhlsl/dx-graphics-hlsl-variable-syntax.md",
+     "Microsoft HLSL groupshared","Mark a variable for thread-group-shared memory for compute shaders."}
 };
 inline constexpr std::size_t byte_limit=512*1024;
 using Fetch=std::function<std::string(unsigned,const std::atomic<bool>&)>;
@@ -107,6 +118,7 @@ inline Findings gather(const fs::path& dir,const std::atomic<bool>& cancelled,bo
     Findings result;
     for(unsigned i=0;i<std::size(sources);++i) {
         if(cancelled||!options(dir).online)return {};
+        if(i==2&&!gpu_enabled(dir))break;
         const auto& source=sources[i];
         const auto path=dir/(std::string(source.id)+".excerpt");
         std::string excerpt,payload;

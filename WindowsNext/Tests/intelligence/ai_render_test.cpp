@@ -101,7 +101,8 @@ int main(){
     CHECK(online.web.downloaded==2 && online.web.cached==0 && downloads==2 && posts==2);
     CHECK(!online.plan.coverage && online.checked_render && online.proposal.choice==lab::Filter::Point);
     CHECK(prompt.find("UNVERIFIED")!=std::string::npos&&prompt.find("DO NOT SEND")==std::string::npos);
-    for(const auto& source:web::sources){
+    for(unsigned i=0;i<2;++i){
+        const auto& source=web::sources[i];
         CHECK(prompt.find(source.anchor)!=std::string::npos && prompt.find(source.url())!=std::string::npos);
     }
     CHECK(web::save(dir,{true,true}));

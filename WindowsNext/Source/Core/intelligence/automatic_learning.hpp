@@ -4,6 +4,7 @@
 #include "render_validation.hpp"
 #include "enlargement_validation.hpp"
 #include "render_research.hpp"
+#include "gpu_experiment.hpp"
 #include <optional>
 #ifndef _WIN32
 #include <fcntl.h>
@@ -209,6 +210,8 @@ struct Result {
     unsigned rows=0;
     bool stream_verified=false;
     render_research::Findings web;
+    gpu::Study shader;
+    std::string gpu_message;
     bool checked_render=false;
     upscale::RenderPlan plan;
     std::string render_message;
@@ -412,6 +415,7 @@ struct Request {
     bool benchmark=false, memory=false;
     bool repeat=false;
     render_research::Options options;
+    gpu::Evaluate evaluate_gpu;
     std::vector<Failure> events;
     void observe(Failure item) {
         if(std::find(events.begin(),events.end(),item)==events.end()) events.push_back(item);
@@ -420,6 +424,68 @@ struct Request {
     }
     bool empty() const { return !benchmark && !memory && events.empty(); }
 };
+
+inline void study_gpu(LocalLlmProvider& provider,const Inputs& material,const gpu::Evaluate& evaluate,
+                      const std::atomic<bool>& cancelled,Result& result,std::vector<Record>& batch){
+    if(!evaluate){result.gpu_message="DX12 device or baseline unavailable.";return;}
+    AiTaskRequest request;
+    request.max_context_hits=material.ids.size();
+    request.prompt="Research alpha-aware 2x enlargement in DirectX 12. Direct reads four texels per pixel. "
+        "Tiled loads 36 texels for 64 outputs in groupshared memory and requires a barrier. "
+        "Which compute shader should we benchmark first? Reply with one word, Direct or Tiled.";
+    Record note;
+    std::string reply;
+    const bool replied=provider.execute_local(request,{},material.evidence,reply,note.provenance);
+    if(cancelled)return;
+    const auto start=reply.find_first_not_of(" \t\r\n");
+    if(start!=std::string::npos)reply=reply.substr(start,reply.find_last_not_of(" \t\r\n")-start+1);
+    const bool tiled=replied&&(reply=="Tiled"||reply=="tiled");
+    const bool direct=replied&&(reply=="Direct"||reply=="direct");
+    note.algorithm_id="dx12-search";
+    note.profile_name="GPU shader study";
+    note.tags={"audit-only"};
+    note.outcome=LearningOutcome::Partial;
+    note.why_explanation=std::string("Unverified DX12 test order from model: ")+
+        (tiled?"Tiled":direct?"Direct":replied?"unrecognized reply":"unavailable");
+    if(!replied)note.provenance="built-in order";
+    material.annotate(note,replied);
+    note.id="proposal:dx12-v1:"+learning_detail::hex64(
+        learning_detail::fnv1a64(material.key+note.provenance+note.why_explanation));
+    result.gpu_message=note.why_explanation;
+    batch.push_back(std::move(note));
+    auto& study=result.shader;
+    try{study=evaluate(tiled,cancelled);}
+    catch(...){study.diagnostic="Device test interrupted.";}
+    if(cancelled)return;
+    result.gpu_message+="\r\n"+study.identity+" "+study.diagnostic;
+    for(const auto* t:{&study.area,&study.direct,&study.tiled}){
+        if(t->method==gpu::Method::Original)continue;
+        const auto summary=gpu::summary(*t);
+        result.gpu_message+="\r\n"+summary;
+        const auto key=learning_detail::hex64(learning_detail::fnv1a64(study.identity+summary+t->manifest));
+        auto record=measurement("dx12:v1:"+key,gpu::name(t->method),{t->after,t->channels});
+        record.verified=t->passed;
+        record.outcome=t->passed?LearningOutcome::Succeeded:LearningOutcome::Failed;
+        record.profile_name="DX12 RGBA8 compute";
+        record.hardware_backend=study.software?"WARP software":"DirectX 12";
+        record.hardware_vendor=study.adapter;
+        record.hardware_architecture="Shader Model 5.0";
+        record.hardware_runtime_version=study.identity;
+        record.parameters_summary="Generated RGBA8 tiles, seed 93017, independent reference and replay";
+        record.implementation_reference="Source/Shaders/verified_resize.hpp";
+        record.why_explanation=summary;
+        record.tags={"audit-only","run-manifest","gpu","dx12"};
+        record.provenance=study.identity+"\ninput, baseline, candidate fingerprints\n"+t->manifest;
+        batch.push_back(std::move(record));
+    }
+    const auto& timing=study.timing;
+    if(timing.pairs==7){
+        std::ostringstream time;
+        time<<"\r\nMedian dispatch (us)   Direct "<<timing.direct_us<<"   Tiled "<<timing.tiled_us
+            <<"   Tiled wins "<<timing.tile_wins<<"/7";
+        result.gpu_message+=time.str();
+    }else result.gpu_message+="\r\nNo complete timing comparison.";
+}
 
 inline std::shared_ptr<Store> writable_snapshot(const fs::path& file) {
     auto snapshot=std::make_shared<Store>();
@@ -455,7 +521,13 @@ inline Result run(const fs::path& dir, const sim_make::AiPolicy& policy, LocalLl
             const bool apply=request.options.apply && saved.apply;
             if(online)result.web=render_research::gather(dir,cancelled,request.repeat,fetch);
             if(cancelled || !enabled(dir))return fail("Learning cancelled.");
-            auto material=inputs("rgba downsampling alpha image resizing sprite area",suffix(),provider,kb,*current,result.web);
+            auto cpu=result.web;
+            render_research::Findings shader;
+            if(!cpu.references.empty()&&cpu.references.back().entry.id.find("web:microsoft:")==0){
+                shader.references.push_back(cpu.references.back());
+                cpu.references.pop_back();
+            }
+            auto material=inputs("rgba downsampling alpha image resizing sprite area",suffix(),provider,kb,*current,cpu);
             if(!request.repeat && completed(*current) && current->has_proposal(material.key)) {
                 result.cached=true;
                 result.verified=true;
@@ -506,6 +578,11 @@ inline Result run(const fs::path& dir, const sim_make::AiPolicy& policy, LocalLl
                     result.plan.alpha_linear=apply;
                 }else result.render_message+="\r\nAlphaLinear failed verification.";
             }
+            if(!cancelled&&render_research::gpu_enabled(dir)){
+                const auto refs=inputs("dx12 compute shader groupshared alpha","dx12-v1",provider,kb,*current,shader);
+                study_gpu(provider,refs,request.evaluate_gpu,cancelled,result,batch);
+                if(!apply)result.shader.filters.reset();
+            }
         }
         if(cancelled || !enabled(dir)) return fail("Learning cancelled.");
         if(request.memory && provider.ready()) {
@@ -532,6 +609,7 @@ inline Result run(const fs::path& dir, const sim_make::AiPolicy& policy, LocalLl
         }
         if(cancelled || !enabled(dir))return fail("Learning cancelled.");
         if(result.checked_render && !render_research::options(dir).apply)result.plan={};
+        if(!render_research::options(dir).apply||!render_research::gpu_enabled(dir))result.shader.filters.reset();
         result.snapshot=std::move(current);
         if(result.detail.empty())
             result.detail=result.changed ? "Failure observation saved" : "No new observations";

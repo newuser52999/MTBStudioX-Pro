@@ -43,7 +43,8 @@ static mtb::ProcessingStats processing_stats;
 #include <algorithm>
 static mtb::RgbaImage imported_image, resized_image;
 #include "../Core/background_job.hpp"
-struct ResizeResult {mtb::RgbaImage image;mtb::settings::Compute actual=mtb::settings::Compute::Automatic;bool ok=false,filtered=false;double elapsed_ms=0;};
+static bool verify_warp=false;
+struct ResizeResult {mtb::gpu_lab::Method shader=mtb::gpu_lab::Method::Original;bool shader_failed=false;mtb::RgbaImage image;mtb::settings::Compute actual=mtb::settings::Compute::Automatic;bool ok=false,filtered=false;double elapsed_ms=0;};
 static mtb::BackgroundJob<ResizeResult> resize_job;
 static bool resizing=false;
 static void record_resize(unsigned w,unsigned h,mtb::settings::Compute actual,double ms,bool ok);
@@ -241,7 +242,11 @@ static bool start_resize_pipeline(){
  std::ifstream in(p,std::ios::binary);
  if(!in)return false;
  std::vector<char> bytes((std::istreambuf_iterator<char>(in)),{});
- return resize_pipeline.start(dx12.device(),bytes.data(),bytes.size());
+ if(!resize_pipeline.start(dx12.device(),bytes.data(),bytes.size()))return false;
+ local_ai.bind_gpu([device=dx12,baseline=resize_pipeline](bool tiled,const std::atomic<bool>& stop){
+  return mtb::GpuFilters::evaluate(device,baseline,tiled,stop);
+ });
+ return true;
  }catch(...){return false;}
 }
 static mtb::settings::Preferences preferences;
@@ -497,7 +502,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    else SetWindowTextW(status_label,L"Hybrid Engine ready. Audio output could not be started.");
   }else SetWindowTextW(status_label,L"Hybrid Engine ready. No active audio output device found.");
  }
- hybrid_engine.start_graphics();
+ if(verify_warp)dx12.start_warp();else hybrid_engine.start_graphics();
  if(dx12.active())start_resize_pipeline();
  graph_window=CreateWindowW(L"MTBFrameGraph",L"",WS_CHILD|WS_VISIBLE|WS_BORDER,20,565,580,90,w,nullptr,GetModuleHandleW(nullptr),nullptr);
  viewport_window=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,315,580,240,w,nullptr,nullptr,nullptr);
@@ -981,7 +986,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   MessageBoxW(w,L"Device still healthy. Restart the application if preview has stopped.",L"Renderer recovery",MB_OK);return 0;
  }
  KillTimer(w,1);frame_ok=false;
- character_mode=false;CheckDlgButton(w,112,BST_UNCHECKED);opponent_loaded=false;stage_background={};stage_layers=0;stage_slots={};stage_config={};stage_camera={};stage_zoom=1;roster_loaded={};roster_attempted={};++roster_generation;fighter_clips_ready={};character_preview.reset_after_fence();gpu_preview.reset();viewport.stop();resize_pipeline.stop();
+ character_mode=false;CheckDlgButton(w,112,BST_UNCHECKED);opponent_loaded=false;stage_background={};stage_layers=0;stage_slots={};stage_config={};stage_camera={};stage_zoom=1;roster_loaded={};roster_attempted={};++roster_generation;fighter_clips_ready={};character_preview.reset_after_fence();gpu_preview.reset();viewport.stop();local_ai.bind_gpu({});resize_pipeline.stop();
  const auto activation=hybrid_engine.change_graphics(preferences.graphics);
  if(activation!=mtb::Activation::Active&&activation!=mtb::Activation::AlreadyActive){
   refresh_status();MessageBoxW(w,L"Selected graphics API could not be activated.",L"Renderer recovery",MB_OK|MB_ICONWARNING);return 0;
@@ -1060,10 +1065,10 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  const bool fallback=preferences.compute==Compute::Automatic;
  if(!SetTimer(w,2,50,nullptr))return 0;
  KillTimer(w,1);
- resizing=resize_job.start([sel,fallback,dw,dh,plan=local_ai.render_plan()]{
+ resizing=resize_job.start([sel,fallback,dw,dh,plan=local_ai.render_plan(),filters=local_ai.gpu_filters()]{
  const auto started=std::chrono::steady_clock::now();
  ResizeResult result;result.image.width=dw;result.image.height=dh;
- result.ok=mtb::upscale::execute_dx12_provider(dx12,resize_pipeline,sel,fallback,imported_image.pixels,imported_image.width,imported_image.height,dw,dh,result.image.pixels,result.actual,plan,&result.filtered);
+ result.ok=mtb::upscale::execute_dx12_provider(dx12,resize_pipeline,sel,fallback,imported_image.pixels,imported_image.width,imported_image.height,dw,dh,result.image.pixels,result.actual,plan,&result.filtered,filters,&result.shader,&result.shader_failed);
  result.elapsed_ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();
  return result;
  });
@@ -1203,13 +1208,19 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  EnableWindow(GetDlgItem(w,109),FALSE);
  if(!discard_resize&&result&&result->ok){resized_image=std::move(result->image);make_thumb(resized_image,processed_thumb);InvalidateRect(image_preview,nullptr,TRUE);}
  if(frame_ok){frames=0;sample_start=std::chrono::steady_clock::now();SetTimer(w,1,16,nullptr);}
- if(!discard_resize&&(!result||!result->ok))local_ai.observe_failure(mtb::ai::v2::automatic::Failure::Resize);
+ if(!discard_resize&&(!result||!result->ok||result->shader_failed))local_ai.observe_failure(mtb::ai::v2::automatic::Failure::Resize);
  if(result&&!discard_resize&&preferences.monitoring)record_resize(result->image.width,result->image.height,result->actual,result->elapsed_ms,result->ok);
  std::wstring report=discard_resize?L"Processing result discarded.":L"Resize failed.";
  if(!discard_resize&&result&&result->ok){
  report=result->filtered ?
   (resized_image.width>imported_image.width ? L"CPU resize completed. Verified AlphaLinear." : L"CPU resize completed. Verified Coverage.") :
   result->actual==mtb::settings::Compute::GPU?L"GPU resize completed.":L"CPU resize completed.";
+ if(result->shader!=mtb::gpu_lab::Method::Original){
+  const std::string name=mtb::gpu_lab::name(result->shader);
+  report=L"GPU resize completed. Verified "+std::wstring(name.begin(),name.end())+L".";
+  if(verify_warp)report+=L" WARP software.";
+ }
+ if(result->shader_failed)report+=L"\nShader failed. Original path used.";
  report+=L"\nElapsed milliseconds: "+std::to_wstring(result->elapsed_ms);
  if(preferences.monitoring&&processing_stats.add(result->actual,resized_image.width,resized_image.height,result->elapsed_ms)){
  const auto& stats=processing_stats.providers[static_cast<unsigned>(result->actual)];
@@ -1417,7 +1428,9 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  frame_ok=mtb::sprites::update_characters(fighters,animation_delta)&&character_preview.stage_frame(viewport,dx12,stage_background,stage_camera,stage_zoom,scene,fighters,bindings,preview_rect.right,preview_rect.bottom,monitoring);
  }
  else if(character_mode){frame_ok=mtb::sprites::update_characters(preview_characters,character_playing?animation_delta:0)&&character_preview.frame(viewport,dx12,character_scene,preview_characters,{{1,1,preview_atlas.width,preview_atlas.height}},preview_rect.right,preview_rect.bottom,monitoring);}
-  else frame_ok=gpu_preview.frame(viewport,dx12,imported_image,UINT(preview_rect.right),UINT(preview_rect.bottom),monitoring,thumbnail_plan());
+  else frame_ok=gpu_preview.frame(viewport,dx12,imported_image,UINT(preview_rect.right),UINT(preview_rect.bottom),monitoring,thumbnail_plan(),
+   preferences.compute==mtb::settings::Compute::GPU||preferences.compute==mtb::settings::Compute::Automatic?
+    local_ai.gpu_filters():nullptr);
   if(character_mode&&frame_ok&&!preview_characters.empty()){
    const auto frame=preview_atlas.frame_for(preview_characters.front().facing,preview_characters.front().binding.time_ms);
    const auto count=preview_atlas.frames.size()/character_facings;
@@ -1583,7 +1596,8 @@ static LONG WINAPI mtb_startup_exception_filter(EXCEPTION_POINTERS* info) noexce
  return EXCEPTION_EXECUTE_HANDLER;
 }
 
-int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR,int show){
+int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR args,int show){
+ verify_warp=args&&std::wstring(args)==L"--verify-dx12-warp";
  SetUnhandledExceptionFilter(mtb_startup_exception_filter);
  const HRESULT com_init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
  if(FAILED(com_init)&&com_init!=RPC_E_CHANGED_MODE)return 1;
