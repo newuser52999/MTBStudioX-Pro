@@ -33,11 +33,18 @@ int main() {
     no_accel.gravity=0; no_accel.max_fall_speed=1.0e308;
     if(ori::step(overflow,ori,no_accel,{0.0,false,false},false,0.05)) return 16;
     if(overflow.x!=before.x||overflow.vx!=before.vx) return 17;
+    int wall_normal=0;
+    if(!wall_normal_from_resolution(false,true,wall_normal)||wall_normal!=1) return 24;
+    if(!wall_normal_from_resolution(true,false,wall_normal)||wall_normal!=-1) return 25;
+    if(wall_normal_from_resolution(true,true,wall_normal)||
+       wall_normal_from_resolution(false,false,wall_normal)) return 26;
     Motion wall; wall.vy=30.0; wall.grounded=false;
     if(!wall_slide(wall,true,-1,ori)||wall.vy!=ori.wall_slide_speed) return 20;
     if(!wall_jump(wall,true,-1,ori)||wall.vx!=-ori.wall_jump_horizontal_speed||
        wall.vy!=-ori.wall_jump_vertical_speed) return 21;
     const Motion wall_before=wall;
+    Motion rising_wall; rising_wall.vy=-12.0; rising_wall.grounded=false;
+    if(!wall_slide(rising_wall,true,1,ori)||rising_wall.vy!=-12.0) return 27;
     if(wall_jump(wall,false,-1,ori)) return 22;
     if(wall.vx!=wall_before.vx||wall.vy!=wall_before.vy) return 23;
     Motion grapple_overflow; grapple_overflow.x=1.0e308;
