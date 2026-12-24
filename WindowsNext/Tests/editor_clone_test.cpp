@@ -1,5 +1,6 @@
 // Exercise the actual Qt document and project files, including in Release.
 #include "../Source/Editor/clone_video_source.hpp"
+#include "../Source/Editor/clone_windows_self_test.hpp"
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -27,6 +28,12 @@ int main(int argc, char** argv) {
     QTemporaryDir root;
     EditorDocument doc, source;
     CHECK(root.isValid());
+#ifdef _WIN32
+    QString log;
+    const bool ok = clone_windows_self_test(log);
+    std::cout << log.toStdString();
+    CHECK(ok);
+#endif
     NewProjectSpec spec;
     spec.parent_folder = root.path();
     spec.name = "Original";

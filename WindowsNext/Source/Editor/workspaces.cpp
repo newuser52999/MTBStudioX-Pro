@@ -13,6 +13,7 @@
 #include "rig.hpp"
 #include "clone_scene_model.hpp"
 #include "clone_video_source.hpp"
+#include "clone_windows_self_test.hpp"
 #include "../AppShell/stage_object_editor.hpp"
 #include <QTreeWidget>
 #include <QDate>
@@ -1870,6 +1871,9 @@ public:
   return ok&&undone;
  }
  bool self_test(QString& log)override{
+#ifdef _WIN32
+  if(!clone_windows_self_test(log))return false;
+#endif
   if(!scene_self_test(log))return false;
   // Clone the stage from the copy saved on disk (24 generated segments)
   // over the edited one, then undo back to the edited stage.

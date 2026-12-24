@@ -42,6 +42,33 @@ class ProjectClone {
         return hash.result().toHex();
     }
 
+    // QFile::copy also copies the Windows read-only attribute, which prevents
+    // rollback after a later failure. Create a fresh file with inherited target
+    // permissions instead. Track it before the first write, including short writes.
+    bool copy_file(const QString& from, const QString& to, QByteArray& hash) {
+        QFile input(from), output(to);
+        if (!input.open(QIODevice::ReadOnly)) return fail(tr("Cannot read %1.").arg(from));
+        if (!output.open(QIODevice::WriteOnly | QIODevice::NewOnly))
+            return fail(tr("Cannot create %1.").arg(to));
+        created_.prepend(to);
+        QCryptographicHash sourceHash(QCryptographicHash::Sha256);
+        QByteArray buffer(256 * 1024, Qt::Uninitialized);
+        for (;;) {
+            const auto size = input.read(buffer.data(), buffer.size());
+            if (size < 0) return fail(tr("Cannot read %1.").arg(from));
+            if (!size) break;
+            if (output.write(buffer.constData(), size) != size)
+                return fail(tr("Cannot write %1.").arg(to));
+            sourceHash.addData(QByteArrayView(buffer.constData(), size));
+        }
+        if (!output.flush()) return fail(tr("Cannot finish writing %1.").arg(to));
+        output.close();
+        hash = sourceHash.result().toHex();
+        if (digest(to) != hash) return fail(tr("Copy verification failed for %1.").arg(to));
+        written_.insert(QFileInfo(to).canonicalFilePath());
+        return true;
+    }
+
     // Native imports use either hexadecimal or decimal FNV-1a. The voice
     // store hashes the float samples after its fixed 44-byte WAV header.
     static bool matches_fnv(const QString& path, const QByteArray& expected) {
@@ -107,13 +134,14 @@ class ProjectClone {
         // is disabled. Validate each destination path separately in that case.
         const auto key = copy ? from : file.absoluteFilePath();
         if (!copies_.contains(key)) {
-            const auto hash = digest(from);
-            if (hash.isEmpty()) return fail(tr("Cannot read %1.").arg(from));
+            QByteArray hash;
             QString relative = source_.relativeFilePath(file.absoluteFilePath());
             if (relative.startsWith("../") || relative.contains(':') || relative.contains(QChar::Null) ||
                 QDir::isAbsolutePath(relative) || relative.endsWith('.') || relative.endsWith(' '))
                 return fail(tr("Invalid project file path: %1").arg(path));
             if (!copy) {
+                hash = digest(from);
+                if (hash.isEmpty()) return fail(tr("Cannot read %1.").arg(from));
                 const QFileInfo existing(target_, relative);
                 if (!existing.isFile() || !inside(target_, existing.canonicalFilePath()) ||
                     digest(existing.absoluteFilePath()) != hash)
@@ -131,12 +159,7 @@ class ProjectClone {
                     relative = parent + "/" + QString::number(n) + "_" + name;
                 }
                 const auto to = target_.absoluteFilePath(relative);
-                // QFile::copy refuses an existing destination, even if another
-                // writer created it since the collision check.
-                if (!QFile::copy(from, to)) return fail(tr("Cannot copy %1 to %2.").arg(from, to));
-                created_.prepend(to);
-                written_.insert(QFileInfo(to).canonicalFilePath());
-                if (digest(to) != hash) return fail(tr("Copy verification failed for %1.").arg(to));
+                if (!copy_file(from, to, hash)) return false;
                 reserved_.insert(relative.toCaseFolded());
             }
             copies_.insert(key, {relative, hash});
