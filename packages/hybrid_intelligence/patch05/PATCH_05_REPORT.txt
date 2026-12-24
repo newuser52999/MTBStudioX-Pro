@@ -1,0 +1,26 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE P1 PATCH 05
+Local inference runtime boundary
+Branch: codex/hi-p1-local-inference-contract-20261224
+
+DELIVERED
+- C++20 runtime interface and testable transport seam.
+- Local-only endpoint allowlist: http://127.0.0.1:52625 and http://localhost:52625.
+- Explicit runtime enablement AND per-task approval required.
+- Model discovery capped at 256 entries; inference requires model ID from discovery.
+- Prompt limit 1 MiB; output token limit 32,768; response cap 4 MiB.
+- Bounded timeout policy (greater than zero and no more than five minutes).
+- Cancellation is checked before dispatch and passed to transport for in-flight cancellation.
+- No model downloads, no remote endpoint, no implicit internet access.
+- Mock transport tests cover disabled, denied, endpoint rejection, discovery, known/unknown model,
+  invalid prompt, cancellation and task approval.
+
+IMPORTANT LIMITATION
+This is an adapter contract and policy wrapper, NOT a complete FastFlowLM HTTP implementation.
+No socket, JSON parser, service process launcher, model loader or AMD hardware execution is included.
+The injected transport must independently enforce cancellation during I/O and cap response allocation.
+The actual FastFlowLM server schema and Windows hardware path still require validation against upstream
+and a compatible Ryzen AI device. No build/test execution is claimed in this environment.
+
+NEXT
+Implement and verify the concrete loopback HTTP transport against the exact upstream API schema;
+then add model hash/licence evidence and UMA admission before inference activation.
