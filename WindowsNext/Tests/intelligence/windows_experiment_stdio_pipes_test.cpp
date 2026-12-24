@@ -40,7 +40,7 @@ int main() {
         pipes.stdout_pipe.child_write.get(),
         pipes.stderr_pipe.child_write.get(),
         pipes.stdin_null.get()) != ERROR_SUCCESS) return 18;
-    if ((startup.StartupInfo.dwFlags & STARTF_USESTDHANDLES) == 0) return 15;
+    if ((startup.StartupInfo.dwFlags & STARTF_USESTDHANDLES) == 0) return 19;
     if (startup.StartupInfo.hStdOutput != pipes.stdout_pipe.child_write.get() ||
         startup.StartupInfo.hStdError != pipes.stderr_pipe.child_write.get() ||
         startup.StartupInfo.hStdInput != pipes.stdin_null.get()) return 20;
