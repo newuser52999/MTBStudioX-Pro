@@ -1,6 +1,6 @@
 #include "mtbx/production/stage_asset_store.hpp"
 #ifdef MTB_STAGE_PROJECT_ROUNDTRIP
-#include "Core/hybrid_project_persistence.hpp"
+#include "mtbx/production/stage_project.hpp"
 #endif
 #include <chrono>
 #include <fstream>
@@ -82,24 +82,37 @@ int main() {
  setup.project_name="V9E stage";
  setup.engine=engine;
  setup.physics=mtb::stage::PhysicsProvider::None;
- sim::HybridProjectSession project;
- if(!project.create(setup)||!project.add_asset(record)) return 14;
- std::ofstream out(root/"stage.mtb",std::ios::binary);
- if(!sim::save_project(out,project)) return 15;
- out.close();
- if(!out) return 16;
+ auto project=std::make_unique<sim::HybridProjectSession>();
+ const auto file=root/"stage.mtbx";
+ if(!project->create(setup)||!sim::save_project_file(file,*project)) return 14;
+ // Start an independent save through the session wrapper using an empty path slot.
+ fs::remove(root/relative);
+ if(save_project_stage(root/"stage.glb",*project,glb,registry,settings.stage_id,7U)||
+    fs::exists(root/relative)) return 15;
+ fs::create_directory(root/"stage.mtbx.tmp");
+ if(save_project_stage(file,*project,glb,registry,settings.stage_id,7U).error!=ProjectStageError::SaveFailed||
+    fs::exists(root/relative)||project->assets().find(7U)) return 16;
+ fs::remove(root/"stage.mtbx.tmp");
+ if(!save_project_stage(file,*project,glb,registry,settings.stage_id,7U)) return 29;
+ project.reset();
 #endif
  fs::rename(root,tmp/"moved");
  root=tmp/"moved";
 #ifdef MTB_STAGE_PROJECT_ROUNDTRIP
- sim::HybridProjectSession restored;
- std::ifstream in(root/"stage.mtb",std::ios::binary);
- std::string header;
- if(!std::getline(in,header)||header!="MTBHYBRID 9") return 17;
- in.seekg(0);
- if(!sim::load_project(in,restored)||!restored.assets().find(7U)) return 18;
- record=*restored.assets().find(7U);
- std::cout<<"Project V9 saved, moved and reloaded\n";
+ {
+  const auto moved=root/"stage.mtbx";
+  std::ifstream in(moved,std::ios::binary);
+  std::string header;
+  if(!std::getline(in,header)||header!="MTBHYBRID 9") return 17;
+  auto restored=reopen_project_stage(moved,7U,pool,limit);
+  if(!restored.project||!restored.glb.status||*restored.glb.bytes!=*glb.bytes) return 18;
+  record=*restored.project->assets().find(7U);
+  if(reopen_project_stage(moved,8U,pool,limit).project||
+     reopen_project_stage(moved,7U,pool,1U).project) return 30;
+  auto backup=std::make_unique<sim::HybridProjectSession>();
+  if(!sim::load_project_file(root/"stage.mtbx.bak1",*backup)||backup->assets().find(7U)) return 31;
+  std::cout<<"Project V9 saved, rolled back, moved, reloaded and backup verified\n";
+ }
 #endif
  const auto charged=pool->telemetry().total_allocated_bytes;
  {
@@ -119,6 +132,9 @@ int main() {
   damaged.write(reinterpret_cast<const char*>(changed.bytes->data()),static_cast<std::streamsize>(changed.bytes->size()));
  }
  if(reopen_stage_glb(root,record,pool,limit).status||pool->telemetry().total_allocated_bytes!=charged) return 25;
+#ifdef MTB_STAGE_PROJECT_ROUNDTRIP
+ if(reopen_project_stage(root/"stage.mtbx",7U,pool,limit).project) return 32;
+#endif
  fs::resize_file(root/relative,12U);
  if(reopen_stage_glb(root,record,pool,limit).status) return 26;
  fs::remove(root/relative);
