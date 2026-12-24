@@ -203,6 +203,32 @@ int main() {
         persisted_upgrade.front().provenance.find("Benchmark suite B-104") != std::string::npos,
     "Verification promotion and evidence survive restart");
 
+  // Repeating a query word must not distort episodic-memory ranking.
+  EnhancedEpisodicMemoryStore query_store(8);
+  AlgorithmLearningRecord controller_lesson;
+  controller_lesson.id = "query:controller";
+  controller_lesson.studio = StudioDomain::Game;
+  controller_lesson.algorithm_id = "algo:controller";
+  controller_lesson.why_explanation = "Controller response tuning lesson.";
+  controller_lesson.tick = 50;
+  controller_lesson.verified = true;
+  check(query_store.record(controller_lesson), "Insert controller retrieval lesson");
+  AlgorithmLearningRecord gain_lesson;
+  gain_lesson.id = "query:gain";
+  gain_lesson.studio = StudioDomain::Game;
+  gain_lesson.algorithm_id = "algo:gain";
+  gain_lesson.why_explanation = "Gain stability tuning lesson.";
+  gain_lesson.tick = 50;
+  gain_lesson.verified = true;
+  check(query_store.record(gain_lesson), "Insert gain retrieval lesson");
+  const auto normal_query = query_store.recall("controller gain", StudioDomain::Game, 8, true);
+  const auto repeated_query = query_store.recall("controller controller gain", StudioDomain::Game, 8, true);
+  check(normal_query.size() == repeated_query.size() &&
+        normal_query.size() == 2 &&
+        normal_query[0].id == repeated_query[0].id &&
+        normal_query[1].id == repeated_query[1].id,
+    "Repeated query terms do not change episodic recall ranking");
+
   std::atomic_bool thread_failed{false};
   EnhancedEpisodicMemoryStore concurrent(256);
   std::thread writer([&] {
