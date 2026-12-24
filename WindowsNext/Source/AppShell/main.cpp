@@ -2812,7 +2812,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     const DWORD length=GetEnvironmentVariableW(L"MTB_SELF_TEST_SCREENSHOTS",folder,32768);
     const bool shots=length&&length<32768;
     const auto pages=mtb::app::studio::pages(panel_sections);
-    ok=studio_mode&&pages.size()>1&&pages.size()==studio_nav.size()&&studio_tiles.size()+1==pages.size();
+    ok=studio_mode&&length<32768&&pages.size()>1&&pages.size()==studio_nav.size()&&studio_tiles.size()+1==pages.size();
     std::size_t checked=0,saved=0;
     for(std::size_t i=0;ok&&i<pages.size();++i){
      SendMessageW(w,WM_COMMAND,MAKEWPARAM(static_cast<WORD>(studio_nav_base+i),BN_CLICKED),reinterpret_cast<LPARAM>(studio_nav[i]));
@@ -2825,7 +2825,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
       break;
      }
      ++checked;
-     if(ok&&shots){
+     if(shots){
       RedrawWindow(w,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
       RECT rc{};GetClientRect(w,&rc);
       HDC screen=GetDC(w);HDC mem=CreateCompatibleDC(screen);
@@ -2834,9 +2834,14 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
       void* bits=nullptr;HBITMAP bmp=CreateDIBSection(screen,&info,DIB_RGB_COLORS,&bits,nullptr,0);
       if(bmp&&bits){
        HGDIOBJ old_bmp=SelectObject(mem,bmp);
-       const BOOL rendered=PrintWindow(w,mem,PW_CLIENTONLY|PW_RENDERFULLCONTENT);
+       // PrintWindow can report success with an all-black bitmap on a
+       // noninteractive Windows runner. Paint the controls into the DIB.
+       SendMessageW(w,WM_PRINT,reinterpret_cast<WPARAM>(mem),PRF_CLIENT|PRF_ERASEBKGND|PRF_CHILDREN);
+       GdiFlush();
        SelectObject(mem,old_bmp);
        const DWORD stride=((static_cast<DWORD>(rc.right)*3+3)&~3u),size=stride*static_cast<DWORD>(rc.bottom);
+       const auto* pixels=static_cast<const unsigned char*>(bits);
+       const bool rendered=size>stride&&!std::equal(pixels+stride,pixels+size,pixels);
        BITMAPFILEHEADER head{};head.bfType=0x4D42;head.bfOffBits=sizeof(head)+sizeof(info.bmiHeader);head.bfSize=head.bfOffBits+size;
        wchar_t name[64]{};swprintf_s(name,L"page-%02u.bmp",static_cast<unsigned>(i));
        std::ofstream out(std::filesystem::path(folder)/name,std::ios::binary);
