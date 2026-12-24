@@ -47,7 +47,8 @@ bool preview_hunyuan(QWidget* parent,const QString& directory){
   paths.append(field);
   form.addRow(browse,field);
  }
- auto* terms=new QLabel(QObject::tr("<a href='https://huggingface.co/tencent/Hunyuan3D-2mv/blob/main/LICENSE'>Tencent license</a> excludes the EU, UK and South Korea."));
+ auto* terms=new QLabel(QObject::tr("<a style='color:#91e4ff' href='https://huggingface.co/tencent/Hunyuan3D-2mv/blob/main/LICENSE'>Tencent license</a> excludes the EU, UK and South Korea."));
+ terms->setProperty("role","LocalTerms");
  terms->setOpenExternalLinks(true);
  form.addRow(terms);
  auto* approved=new QCheckBox(QObject::tr("I accept the license and confirm eligible, noncommercial local use."));

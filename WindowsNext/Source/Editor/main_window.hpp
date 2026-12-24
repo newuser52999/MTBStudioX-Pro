@@ -69,6 +69,7 @@ private:
  void set_fullscreen(bool on);
  void sync_window_state(int requested=-1);
  // Narrow windows: rows switch to icon-only buttons (names stay as tooltips).
+ void fit_header();
  void fit_rows();   // -1: read the window's real state
  std::vector<QDockWidget*> docks()const;
  std::vector<QToolBar*> rows()const;

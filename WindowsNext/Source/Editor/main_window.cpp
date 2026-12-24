@@ -153,7 +153,7 @@ void MainWindow::build_header(){
  hardware_label_=new QLabel;hardware_label_->setObjectName("HeaderHardware");hardware_label_->setMinimumWidth(1);
  l->addWidget(hardware_label_);
  project_label_=new QLabel;project_label_->setObjectName("HeaderProject");
- project_label_->setMinimumWidth(1);title->setMinimumWidth(1);
+ project_label_->setMinimumWidth(1);
  l->addWidget(project_label_);
  // Window buttons for full screen, where Windows hides the title bar.
  window_buttons_=new QWidget;window_buttons_->setObjectName("WindowButtons");
@@ -176,14 +176,14 @@ void MainWindow::build_rows(){
  // Row 1: studios. Row 2: the ten workspaces in their required order.
  studio_bar_=fixed_bar(tr("Studios"),"StudioBar");
  auto* home=new QToolButton;home->setObjectName("StudioTab");home->setText(tr("Home"));
- home->setIcon(glyph_icon(glyph::home));home->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+ home->setToolTip(home->text());home->setIcon(glyph_icon(glyph::home));home->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
  connect(home,&QToolButton::clicked,this,[this]{show_page(HomePage);});
  studio_bar_->addWidget(home);
  group_buttons_=new QButtonGroup(this);group_buttons_->setExclusive(true);
  const auto& list=groups();
  for(int g=0;g<int(list.size());++g){
   auto* b=new QToolButton;b->setObjectName(g==int(list.size())-1?"BuildTab":"StudioTab");
-  b->setText(tr(list[g].name));b->setIcon(glyph_icon(list[g].icon));b->setCheckable(true);
+  b->setText(tr(list[g].name));b->setToolTip(b->text());b->setIcon(glyph_icon(list[g].icon));b->setCheckable(true);
   b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
   group_buttons_->addButton(b,g);
   if(g==int(list.size())-1){auto* spacer=new QWidget;spacer->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);studio_bar_->addWidget(spacer);}
@@ -612,6 +612,7 @@ void MainWindow::update_status(){
  }
  if(!doc_.is_open()){
   physics_pill_->set(tr("MTBX Physics"),"off",tr("Open a project to see its physics provider"));
+  fit_header();
   st_project_->setText(tr("No project"));st_engine_->clear();st_physics_->clear();st_size_->clear();st_free_->clear();
   st_render_->setText(tr("Renderer: %1").arg(render_status_.isEmpty()?tr("DX12 idle"):render_status_));
   return;
@@ -619,6 +620,7 @@ void MainWindow::update_status(){
  const auto& setup=doc_.session().setup();
  const QString physics=QString::fromLatin1(physics_names[std::min<unsigned>(unsigned(setup.physics),3)]);
  physics_pill_->set(tr("MTBX Physics • %1").arg(physics),setup.physics==stage::PhysicsProvider::None?"off":"info");
+ fit_header();
  const auto* engine=sim_make::EngineRegistry{}.descriptor(setup.engine);
  st_project_->setText(tr("Project: <b>%1</b>").arg(doc_.name().toHtmlEscaped()));
  st_engine_->setText(tr("Engine: %1").arg(engine?QString::fromUtf8(engine->display_name):QStringLiteral("?")));
@@ -797,6 +799,7 @@ void MainWindow::sync_window_state(int requested){
  if(fullscreen_action_){const QSignalBlocker b(fullscreen_action_);fullscreen_action_->setChecked(full);}
  if(escape_)escape_->setEnabled(full);
  if(window_buttons_)window_buttons_->setVisible(full);
+ fit_header();
 }
 
 void MainWindow::resizeEvent(QResizeEvent* e){
@@ -804,8 +807,31 @@ void MainWindow::resizeEvent(QResizeEvent* e){
  fit_rows();
 }
 
+void MainWindow::fit_header(){
+ if(!header_bar_||!window_buttons_)return;
+ const auto* title=header_bar_->findChild<QLabel*>("HeaderTitle");
+ if(!title)return;
+ // Reserve the logo, title, layout margins, window controls and project first.
+ int available=width()-title->sizeHint().width()-110;
+ if(!window_buttons_->isHidden())available-=window_buttons_->sizeHint().width()+10;
+ available-=std::min(project_label_->sizeHint().width(),width()/3);
+ project_label_->setToolTip(project_label_->text());
+ auto fit=[&](QLabel* label){
+  const int needed=label->sizeHint().width()+10;
+  const bool show=needed<=available;
+  label->setVisible(show);
+  if(show)available-=needed;
+ };
+ fit(lsr_pill_);
+ fit(physics_pill_);
+ fit(engine_pill_);
+ fit(version_pill_);
+ fit(hardware_label_);
+}
+
 void MainWindow::fit_rows(){
- if(!studio_bar_||!glyph_font_available())return;   // without the icon font, keep text
+ fit_header();
+ if(!studio_bar_||!workspace_bar_)return;
  for(auto* bar:{studio_bar_,workspace_bar_}){
   const auto buttons=bar->findChildren<QToolButton*>(QString(),Qt::FindDirectChildrenOnly);
   auto set=[&](Qt::ToolButtonStyle style){for(auto* b:buttons)if(b->objectName()!="qt_toolbar_ext_button")b->setToolButtonStyle(style);};
@@ -909,6 +935,23 @@ int MainWindow::run_self_test(const QString& folder){
  QDir().mkpath(root.absoluteFilePath("screens"));
  auto shot=[&](const QString& name){QApplication::processEvents();grab().save(root.absoluteFilePath(QStringLiteral("screens/%1.png").arg(name)));};
  connect(&doc_,&EditorDocument::message,this,[&report](const QString& m){report+="  log: "+m+"\n";});
+
+ bool symbols=true;
+ for(auto id:{glyph::home,glyph::game,glyph::cube,glyph::motion,glyph::movie,glyph::audio,
+              glyph::code,glyph::ai,glyph::build,glyph::character,glyph::assets,glyph::texture,
+              glyph::stage,glyph::world,glyph::voice,glyph::clone,glyph::folder,glyph::save,
+              glyph::eye,glyph::repair,glyph::layout,glyph::diagnostics,glyph::backup,
+              glyph::engine,glyph::check,glyph::settings,glyph::blueprint}){
+  const auto icon=glyph_icon(id);
+  for(int scale:{1,2,3}){
+   const QImage pixels=icon.pixmap(QSize(18,18),qreal(scale)).toImage();
+   bool ink=false;
+   for(int y=0;y<pixels.height()&&!ink;++y)for(int x=0;x<pixels.width();++x)
+    if(qAlpha(pixels.pixel(x,y))>64){ink=true;break;}
+   symbols=symbols&&ink;
+  }
+ }
+ step("27 editor icons render at 1x, 2x and 3x",symbols);
 
  // 1. Wizard -> project
  resize(1600,940);
@@ -1014,9 +1057,12 @@ int MainWindow::run_self_test(const QString& folder){
    showNormal();resize(1024,700);QApplication::processEvents();
    auto* build=group_buttons_->button(int(groups().size())-1);
    bool all_visible=true;for(auto* b:group_buttons_->buttons())all_visible=all_visible&&b->isVisible()&&b->geometry().right()<=studio_bar_->width();
-   const bool icons=glyph_font_available();
-   step(QStringLiteral("1024-px window keeps Build / Export on the studio row (%1)").arg(icons?QStringLiteral("icon-only when needed"):QStringLiteral("no icon font here; check skipped")),
-    !icons||(all_visible&&build->isVisible()));
+   step(QStringLiteral("1024-px window keeps Build / Export on the studio row"),
+    all_visible&&build->isVisible());
+   bool readable=true;
+   for(auto* label:{lsr_pill_,physics_pill_,engine_pill_,version_pill_})
+    if(label->isVisible()&&label->width()<label->sizeHint().width())readable=false;
+   step("narrow header keeps visible status labels readable",readable);
    shot(QStringLiteral("12 Narrow window"));
    resize(1600,940);QApplication::processEvents();
   }
