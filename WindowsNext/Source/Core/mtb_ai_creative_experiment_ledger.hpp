@@ -45,6 +45,9 @@ struct AlgorithmAssessment {
     std::size_t partials = 0;
     std::size_t failures = 0;
     std::size_t cancelled = 0;
+    bool mixed_implementation = false;
+    std::string implementation_version;
+    std::string source_revision;
     double mean_score = 0.0;
     double score_variance = 0.0;
     std::vector<std::string> lessons;
@@ -124,6 +127,13 @@ public:
             if (record.algorithm_id != algorithm_id ||
                 record.task_fingerprint != task_fingerprint ||
                 record.benchmark_version != benchmark_version) continue;
+            if (result.samples == 0) {
+                result.implementation_version = record.algorithm_version;
+                result.source_revision = record.source_revision;
+            } else if (result.implementation_version != record.algorithm_version ||
+                       result.source_revision != record.source_revision) {
+                result.mixed_implementation = true;
+            }
             ++result.samples;
             if (record.outcome == ExperimentOutcome::Succeeded) {
                 ++result.successes;
@@ -149,6 +159,8 @@ public:
         }
         if (result.samples == 0)
             result.warnings.push_back("No comparable experiment evidence exists.");
+        if (result.mixed_implementation)
+            result.warnings.push_back("Evidence spans multiple algorithm versions or source revisions; split the benchmark before comparing or reviewing.");
         if (result.partials != 0)
             result.warnings.push_back("Partial outcomes are retained and are not counted as successes.");
         if (result.failures != 0)
@@ -167,6 +179,10 @@ public:
         const auto b = assess(baseline, task_fingerprint, benchmark_version);
         result.candidate_samples = a.successes;
         result.baseline_samples = b.successes;
+        if (a.mixed_implementation || b.mixed_implementation) {
+            result.reason = "Mixed algorithm versions or source revisions cannot be pooled into one comparison.";
+            return result;
+        }
         if (candidate == baseline || a.successes == 0 || b.successes == 0) {
             result.reason = "Distinct algorithms with successful comparable samples are required.";
             return result;
