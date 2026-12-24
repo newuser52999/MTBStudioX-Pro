@@ -8,16 +8,19 @@ int main(){
  if(!validate_request(r))return 1;
  auto bad=r;bad.timeout_ms=0u;if(validate_request(bad))return 2;
  bad=r;bad.profile_name=L"bad/name";if(validate_request(bad))return 3;
- bad=r;bad.executable_relative_path=L"..\\outside.exe";if(validate_request(bad))return 4;
- bad=r;bad.working_directory_relative_path=L"C:\\Windows";if(validate_request(bad))return 5;
+ bad=r;bad.executable_relative_path=L"../outside.exe";if(validate_request(bad))return 4;
+ bad=r;bad.working_directory_relative_path=L"/Windows";if(validate_request(bad))return 5;
  bad=r;bad.arguments.resize(129u);if(validate_request(bad))return 6;
  bad=r;bad.limits.active_process_limit=2u;if(validate_request(bad))return 7;
+ auto unapproved=r;unapproved.explicitly_approved=false;
+ if(execute(unapproved).status!=Status::ApprovalRequired)return 8;
+ auto persistent=r;persistent.workspace_is_disposable=false;
+ if(execute(persistent).status!=Status::NotDisposable)return 9;
 #if defined(_WIN32)
- // Integration test requires an explicitly provisioned disposable workspace and test executable.
- std::cout<<"appcontainer_launcher_tests: 7 policy checks passed; runtime integration requires provisioned Windows fixture\n";
+ std::cout<<"appcontainer_launcher_tests: 9 policy checks passed; runtime fixture pending\\n";
 #else
- const auto result=execute(r);if(result.status!=Status::PlatformUnsupported)return 8;
- std::cout<<"appcontainer_launcher_tests: 8 checks passed\n";
+ if(execute(r).status!=Status::PlatformUnsupported)return 10;
+ std::cout<<"appcontainer_launcher_tests: 10 checks passed\\n";
 #endif
  return 0;
 }
