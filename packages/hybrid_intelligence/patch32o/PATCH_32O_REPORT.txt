@@ -3,17 +3,18 @@ Windows AppContainer Experiment Launcher
 
 IMPLEMENTED
 - Adds a Windows AppContainer launcher using a profile with no optional capabilities (no network capability is granted).
+- Requires explicit experiment approval and an explicit disposable-workspace designation before launch.
 - Resolves executable and working directory beneath a canonical workspace and rejects path escape.
 - Temporarily grants the AppContainer SID access to the disposable workspace and executable; restores the original DACLs with RAII.
 - Creates the process suspended with PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES.
 - Configures the Patch 32N Job Object, assigns the suspended process, and only then resumes it.
 - Applies memory/CPU/process ceilings and a wall-time wait timeout; terminates the job on timeout or assignment/resume failure.
 - Uses a per-run profile name and attempts profile deletion when the run exits.
-- Standalone CMake/CTest target with request-policy checks; runtime test requires a provisioned Windows fixture.
+- Standalone CMake/CTest target with approval, workspace, path and budget policy checks; runtime test requires a provisioned Windows fixture.
 
 SECURITY LIMITATIONS
 - This is a meaningful AppContainer boundary but not a complete VM. It does not guarantee containment of Windows kernel vulnerabilities, brokered capabilities, inherited handles, or all OS resources.
-- It does not capture stdout/stderr, collect benchmark evidence, hash/verify the executable, create the workspace, or verify that the workspace itself is disposable.
+- It does not capture stdout/stderr, collect benchmark evidence, hash/verify the executable, create the workspace, or independently prove the caller's disposable-workspace designation.
 - The caller must stage only approved code and dependencies in a dedicated disposable workspace, use a unique profile name per run, and avoid passing sensitive handles/capabilities.
 - Existing DACLs are restored on normal C++ scope exit; abrupt host termination may leave temporary ACL grants/profile state behind. Production host should add crash-recovery cleanup.
 - The AppContainer API/runtime behavior and Job Object assignment must be validated on the target Windows edition. Compilation and CTest have not been run.
