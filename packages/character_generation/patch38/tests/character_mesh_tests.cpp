@@ -130,5 +130,43 @@ int main() {
   }
   if(std::abs(sum-1.0)>1.0e-8) return 23;
  }
+
+ const auto has_defect=[](const std::vector<character::MeshDiagnostic>& diagnostics,
+                          character::MeshDefect defect) {
+  for(const auto& item:diagnostics) if(item.defect==defect) return true;
+  return false;
+ };
+ if(!character::inspect_character_mesh(mesh.mesh).empty()) return 31;
+ if(!has_defect(character::inspect_character_mesh(character::CharacterMesh{}),
+                character::MeshDefect::EmptyMesh)) return 32;
+ auto diagnostic_bad=mesh.mesh;
+ diagnostic_bad.indices[0]=UINT32_MAX;
+ if(!has_defect(character::inspect_character_mesh(diagnostic_bad),
+                character::MeshDefect::IndexOutOfRange)) return 33;
+ diagnostic_bad=mesh.mesh;
+ diagnostic_bad.vertices.front().u=2.0;
+ if(!has_defect(character::inspect_character_mesh(diagnostic_bad),
+                character::MeshDefect::InvalidUv)) return 34;
+ diagnostic_bad=mesh.mesh;
+ diagnostic_bad.vertices.front().skin.weights[0]=-0.25;
+ if(!has_defect(character::inspect_character_mesh(diagnostic_bad),
+                character::MeshDefect::InvalidSkinWeights)) return 35;
+ diagnostic_bad=mesh.mesh;
+ diagnostic_bad.indices[1]=diagnostic_bad.indices[0];
+ diagnostic_bad.indices[2]=diagnostic_bad.indices[0];
+ if(!has_defect(character::inspect_character_mesh(diagnostic_bad),
+                character::MeshDefect::DegenerateTriangle)) return 36;
+ diagnostic_bad=mesh.mesh;
+ for(auto& vertex:diagnostic_bad.vertices) {
+  vertex.normal.x=-vertex.normal.x;
+  vertex.normal.y=-vertex.normal.y;
+  vertex.normal.z=-vertex.normal.z;
+ }
+ if(!has_defect(character::inspect_character_mesh(diagnostic_bad),
+                character::MeshDefect::InwardFacingTriangle)) return 37;
+ diagnostic_bad=mesh.mesh;
+ diagnostic_bad.bounds.minimum.x=diagnostic_bad.bounds.maximum.x+1.0;
+ if(!has_defect(character::inspect_character_mesh(diagnostic_bad),
+                character::MeshDefect::InvalidBounds)) return 38;
  std::cout<<"character_mesh_tests: 30 checks passed\n"; return 0;
 }
