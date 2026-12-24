@@ -1,0 +1,27 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE PATCH 14
+Algorithm Discovery → Durable Learning Repository Bridge
+
+PURPOSE
+Connect Patch 11's gated algorithm discovery evaluation results to Patch 12's append-only learning repository so successful and failed candidate outcomes can be retained for future reasoning.
+
+IMPLEMENTED
+- Added discovery_learning_bridge.hpp/.cpp.
+- Maps every Patch 11 Outcome into a durable Patch 12 ExperimentOutcome.
+- Copies algorithm/version/workload, source URI, evidence digest, licence ID, lesson, evaluation reason, baseline/candidate/stability scores, estimated memory, caller-supplied event ID and timestamp.
+- Stores successful candidates only as Improved / AwaitingApproval evidence. This does NOT activate a candidate.
+- Stores failed/rejected candidates too, including missing source/evidence/licence fields where those absences are the reason for rejection.
+- Relaxed only provenance-field presence validation: algorithm identity/version/workload and event ID remain mandatory; at least a lesson or failure reason is required; all fields remain bounded.
+- Registers the bridge source and Patch 11 header include path in the standalone Patch 12 CMake target.
+- Adds regression cases for success persistence, rejected licence/provenance persistence, and duplicate event retry.
+- Corrected newline character literals in the append/torn-tail recovery implementation.
+
+SAFETY
+- No model training, model weight updates, network access, algorithm activation, deletion or replacement.
+- Event ID and timestamp are supplied by the caller; callers must generate unique stable event IDs and trustworthy timestamps.
+- The repository mutex is per object only. Cross-process concurrency, cryptographic integrity, fsync durability and authenticated provenance remain future work.
+
+VERIFICATION
+- 18 checks are authored in the standalone test executable.
+- The complete Patch 14 target has NOT been compiled or executed in this pass.
+- No Windows/MSVC, GitHub Actions, full-project CTest or AMD Radeon 890M hardware result is claimed.
+- Run CMake configure/build/CTest from packages/hybrid_intelligence/patch12 before merge.
