@@ -46,6 +46,22 @@ int main(){
     CHECK(race.winner==Method::Original);
     std::cout<<"PASS incomplete timing, noisy measurements, 5 percent margin and eligibility\n";
 
+    gpu::ReuseCheck repeated;
+    repeated.hits=7;
+    repeated.fresh.elapsed.fill(100);
+    repeated.retained.elapsed.fill(90);
+    CHECK(repeated.faster());
+    repeated.hits=6;
+    CHECK(!repeated.faster());
+    repeated.hits=7;repeated.failed=true;
+    CHECK(!repeated.faster());
+    gpu::Health reuse;
+    reuse.observe({Fault::Reuse,Method::Original,0,"test"});
+    gpu::Proposal choice;
+    reuse.route(choice,false);
+    CHECK(choice.skip_reuse&&!choice.blocked);
+    reuse.route(choice,true);
+    CHECK(!choice.skip_reuse);
     const auto dir=fs::temp_directory_path()/("mtb-health-"+std::to_string(
         std::chrono::steady_clock::now().time_since_epoch().count()));
     CHECK(fs::create_directory(dir));

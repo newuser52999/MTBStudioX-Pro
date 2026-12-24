@@ -22,6 +22,12 @@ public:
   d->GetCopyableFootprints(&a,0,1,0,&src_,nullptr,nullptr,&src_bytes_);
   d->GetCopyableFootprints(&b,0,1,0,&dst_,nullptr,nullptr,&dst_bytes_);
   if(!buffer(d,src_bytes_,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ,upload_)||(readback&&!buffer(d,dst_bytes_,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST,readback_)))return false;
+  return write(rgba);
+ }
+ // Safe only before submission or after the last fence has completed.
+ bool write(const std::vector<std::uint8_t>& rgba)const{
+  const auto& a=src_.Footprint;
+  if(!upload_||rgba.size()!=std::size_t(a.Width)*a.Height*4)return false;
   void* raw=nullptr;D3D12_RANGE none{0,0};
   if(FAILED(upload_->Map(0,&none,&raw)))return false;
   for(UINT y=0;y<a.Height;++y)std::memcpy(static_cast<std::uint8_t*>(raw)+src_.Offset+std::size_t(y)*src_.Footprint.RowPitch,rgba.data()+std::size_t(y)*a.Width*4,a.Width*4);

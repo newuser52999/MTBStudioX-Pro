@@ -29,13 +29,19 @@ inline bool execute_dx12_provider(
  ResizeAdapter gpu=[&](const auto& input,unsigned a,unsigned b,unsigned c,unsigned e,auto& output){
   DXGI_QUERY_VIDEO_MEMORY_INFO info{};
   if(d.memory(DXGI_MEMORY_SEGMENT_GROUP_LOCAL,info)){
-   const auto free=info.Budget>info.CurrentUsage?info.Budget-info.CurrentUsage:0;
+   auto free=info.Budget>info.CurrentUsage?info.Budget-info.CurrentUsage:0;
    const auto need=image_bytes(a,b)+image_bytes(c,e)+64ull*1024*1024;
+   if(free<need&&filters){
+    filters->release_idle();
+    if(d.memory(DXGI_MEMORY_SEGMENT_GROUP_LOCAL,info))
+     free=info.Budget>info.CurrentUsage?info.Budget-info.CurrentUsage:0;
+   }
    if(free<need){report(gpu_lab::Fault::Budget);return false;}
   }
   if(candidate){
    gpu_lab::Fault stage=gpu_lab::Fault::None;
-   if(execute_dx12_resize(d,*candidate,input,a,b,c,e,output,nullptr,&stage)){
+   if(filters->execute(d,{a,b,c,e},input,output,stage)){
+    if(stage==gpu_lab::Fault::Reuse)report(stage);
     if(method)*method=proposed;
     return true;
    }

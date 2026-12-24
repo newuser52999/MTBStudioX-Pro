@@ -128,7 +128,10 @@ int main(int argc,char** argv){
         REQUIRE(study.software!=physical);
         for(const auto* pass:{&study,&wide}){
             REQUIRE(pass->half.passed&&pass->quad.passed);
-            for(const auto& race:pass->races){
+            for(std::size_t i=0;i<pass->races.size();++i){
+                const auto& race=pass->races[i];
+                REQUIRE(pass->reuse[i].complete());
+                std::cout<<"DX12 reuse "<<pass->reuse[i].report()<<std::endl;
                 std::cout<<"DX12 fit "<<race.report()<<std::endl;
                 REQUIRE(race.winner!=gpu::Method::Original);
                 REQUIRE(pass->filters->select(device,race.shape)==race.winner);
@@ -160,6 +163,28 @@ int main(int argc,char** argv){
             }
             std::cout<<"PASS DX12 stress "<<shape.w<<"x"<<shape.h<<" to "<<shape.dw<<"x"<<shape.dh
                      <<" verified "<<actual.size()<<" channels per study"<<std::endl;
+        }
+        REQUIRE(!mtb::Dx12ResizeSession::cacheable(8192,8192,16384,16384));
+        for(const auto* pass:{&study,&wide}){
+            for(const auto& race:pass->races){
+                const auto s=race.shape;
+                unsigned hits=0;
+                for(unsigned n=0;n<4;++n){
+                    auto src=gpu::fixture(s,100+n);
+                    gpu::Bytes ref,actual;
+                    if(s.dw<s.w)REQUIRE(mtb::upscale::area_resize(src,s.w,s.h,s.dw,s.dh,ref,true));
+                    else REQUIRE(mtb::upscale::alpha_linear_2x(src,s.w,s.h,ref));
+                    bool hit=false;
+                    gpu::Fault fault=gpu::Fault::None;
+                    REQUIRE(pass->filters->execute(device,s,src,actual,fault,&hit));
+                    REQUIRE(actual==ref&&fault==gpu::Fault::None);
+                    hits+=hit;
+                    if(n==1)pass->filters->release_idle();
+                }
+                const auto index=gpu::bucket(s)+(s.dw<s.w?2:0);
+                REQUIRE(hits==(pass->reuse[index].faster()?2u:0u));
+                std::cout<<"PASS session "<<s.dw<<"x"<<s.dh<<" changing inputs, reset and reuse hits "<<hits<<std::endl;
+            }
         }
         REQUIRE(study.filters->verified(device,{61,53,23,19}));
         REQUIRE(!study.filters->verified(device,{61,53,61,53}));

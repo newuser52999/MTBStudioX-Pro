@@ -98,11 +98,30 @@ struct Race {
         return out.str();
     }
 };
+struct ReuseCheck {
+    Race::Samples fresh,retained;
+    bool failed=false,invalid_fresh=false;
+    unsigned hits=0;
+    bool complete()const{return !failed&&hits==7&&fresh.complete()&&retained.complete();}
+    bool faster()const{
+        return complete()&&retained.wins(fresh)>=6&&retained.median()<fresh.median()*0.95;
+    }
+    std::string report()const{
+        if(failed)return "reuse failed verification";
+        if(!complete())return "reuse unavailable";
+        std::ostringstream text;
+        text.imbue(std::locale::classic());
+        text<<"full job us   fresh "<<fresh.median()<<"   reuse "<<retained.median()
+            <<"   wins "<<retained.wins(fresh)<<"/7   "<<(faster()?"reuse":"fresh");
+        return text.str();
+    }
+};
 struct Study {
     bool software=false,device_lost=false;
     std::string adapter,identity,diagnostic;
     Trial area,direct,tiled,half,quad;
     std::array<Race,4> races{};
+    std::array<ReuseCheck,4> reuse{};
     unsigned skipped=0;
     Timing timing;
     Method enlargement=Method::Original;
@@ -115,6 +134,7 @@ struct Proposal {
     bool tiled_first=false;
     Layout layout=Layout::Square;
     unsigned blocked=0;
+    bool skip_reuse=false;
     unsigned width()const{return layout==Layout::Wide?16:8;}
 };
 using Evaluate=std::function<Study(Proposal,const std::atomic<bool>&)>;

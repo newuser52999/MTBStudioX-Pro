@@ -588,6 +588,13 @@ inline void study_gpu(LocalLlmProvider& provider,const Inputs& material,const Re
                 health.observe({trial->fault,trial->method,proposal.width(),work.device});
             }
         }
+        const bool reuse_failed=std::any_of(study.reuse.begin(),study.reuse.end(),[](const auto& r){return r.failed;});
+        const bool reuse_passed=std::all_of(study.reuse.begin(),study.reuse.end(),[](const auto& r){return r.complete();});
+        if(reuse_failed){
+            gpu::Incident fault{gpu::Fault::Reuse,gpu::Method::Original,0,work.device};
+            health.observe(fault);
+            if(work.gpu_event.kind!=gpu::Fault::Reuse)batch.push_back(gpu_failure(fault));
+        }else if(work.explicit_retest&&reuse_passed)health.mask&=~gpu::reuse_bit;
         if(work.explicit_retest&&passed){
             health.mask&=~gpu::device_bit;
             health.damaged=false;
@@ -597,9 +604,11 @@ inline void study_gpu(LocalLlmProvider& provider,const Inputs& material,const Re
     if(!result.health_message.empty())result.gpu_message+="\r\n"+result.health_message;
     if(work.explicit_retest&&(result.before.mask||result.before.damaged)&&
        !health.mask&&!health.damaged)result.gpu_message+="\r\nRetest passed. GPU restrictions cleared.";
-    for(const auto& race:study.races){
+    for(std::size_t i=0;i<study.races.size();++i){
+        const auto& race=study.races[i];
         if(!race.shape.dw)continue;
         result.gpu_message+="\r\n"+race.report();
+        if(!proposal.skip_reuse)result.gpu_message+="\r\n   "+study.reuse[i].report();
         if(!study.filters||race.winner==gpu::Method::Original)continue;
         const auto key="dx12-bench:v1:"+learning_detail::hex64(learning_detail::fnv1a64(
             study.identity+" / "+std::to_string(race.shape.dw)+"x"+std::to_string(race.shape.dh)));
@@ -620,7 +629,8 @@ inline void study_gpu(LocalLlmProvider& provider,const Inputs& material,const Re
             sample.metric_name="median_dispatch_us";
             sample.metric_value=entry.median();
             sample.parameters_summary="One warmup and seven interleaved rounds";
-            sample.why_explanation=race.report();
+            sample.why_explanation=race.report()+" / "+study.reuse[i].report();
+            if(study.reuse[i].complete())sample.parameters_summary+=". Full-job clock includes transfers and CPU wait.";
             sample.provenance=study.identity+" / D3D12 queue timestamps";
             sample.tags={"audit-only","gpu","dispatch"};
             sample.implementation_reference="Source/Shaders/verified_resize.hpp";

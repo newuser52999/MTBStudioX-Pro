@@ -1,5 +1,6 @@
 #pragma once
-#include "dx12_resize_execute.hpp"
+#include "dx12_resize_reuse.hpp"
+#include <mutex>
 #include "intelligence/gpu_experiment.hpp"
 #include "../Shaders/verified_resize.hpp"
 #include <d3dcompiler.h>
@@ -19,6 +20,10 @@ class GpuFilters final {
  std::array<Method,2> enlarge_{},halve_{};
  std::string identity_;
  unsigned tile_width_=0;
+ std::array<bool,4> reuse_{};
+ mutable std::mutex session_mutex_;
+ mutable Dx12ResizeSession session_;
+ mutable bool disable_reuse_=false;
 
  const Dx12ResizePipeline& pipeline(Method m)const{
   switch(m){
@@ -59,6 +64,36 @@ public:
   const auto m=select(d,s);
   return m==Method::Original?nullptr:&pipeline(m);
  }
+ // The capability owns at most one completed working set. Never share
+ // command allocators or staging buffers with the preview or another job.
+ void release_idle()const{
+  std::lock_guard<std::mutex> lock(session_mutex_);
+  session_=Dx12ResizeSession{};
+ }
+ bool execute(Dx12Device& device,gpu_lab::Shape s,const Bytes& src,Bytes& output,
+              gpu_lab::Fault& fault,bool* reused=nullptr)const{
+  using gpu_lab::Fault;
+  if(reused)*reused=false;
+  const auto* chosen=verified(device,s);
+  if(!chosen)return false;
+  const unsigned index=gpu_lab::bucket(s)+(s.dw<s.w?2:0);
+  bool retry=false;
+  {
+   std::lock_guard<std::mutex> lock(session_mutex_);
+   const bool eligible=s.supports(Method::Direct)||s.supports(Method::Half);
+   if(!disable_reuse_&&eligible&&reuse_[index]&&Dx12ResizeSession::cacheable(s.w,s.h,s.dw,s.dh)){
+    const bool warm=session_.matches(device,s.w,s.h,s.dw,s.dh);
+    if(session_.run(device,*chosen,src,s.w,s.h,s.dw,s.dh,output,nullptr,&fault,reused))return true;
+    session_=Dx12ResizeSession{};
+    if(!warm||!device.active())return false;
+    disable_reuse_=true;
+    retry=true;
+   }else session_=Dx12ResizeSession{};
+  }
+  const bool ok=execute_dx12_resize(device,*chosen,src,s.w,s.h,s.dw,s.dh,output,nullptr,&fault);
+  if(ok&&retry)fault=Fault::Reuse;
+  return ok;
+ }
  static gpu_lab::Study describe(const Dx12Device& d){
   gpu_lab::Study result;
   DXGI_ADAPTER_DESC1 desc{};
@@ -75,7 +110,7 @@ public:
   label<<result.adapter<<" / vendor "<<std::hex<<desc.VendorId<<" device "<<desc.DeviceId
        <<" revision "<<desc.Revision<<" driver "<<driver.QuadPart<<" / shader "
        <<ai::v2::learning_detail::hex64(ai::v2::learning_detail::fnv1a64(gpu_shader::program))
-       <<" / lab v3";
+       <<" / lab v4";
   result.identity=label.str();
   return result;
  }
@@ -138,7 +173,8 @@ public:
    // on alternating rounds to avoid consistently favoring the first kernel.
    for(unsigned n=0;n<8;++n)for(unsigned k=0;k<count;++k){
     if(cancelled||!d.active())return false;
-    const unsigned i=n%2?count-1-k:k;
+    // Rotate the center slot too when there are three competitors.
+    const unsigned i=((n%2?count-1-k:k)+(count==3?n/2:0))%count;
     auto& trial=*candidates[i];
     if(!trial.passed)continue;
     Bytes pixels;
@@ -175,6 +211,30 @@ public:
    filters->halve_[i]=result.races[2+i].winner;
   }
   result.enlargement=filters->enlarge_[0];
+  if(!proposal.skip_reuse){
+   for(unsigned i=0;i<result.races.size();++i){
+    const auto& race=result.races[i];
+    if(race.winner==Method::Original)continue;
+    auto& check=result.reuse[i];
+    check=measure_dx12_reuse(d,filters->pipeline(race.winner),race.shape,cancelled);
+    if(cancelled||!d.active()){result.device_lost=!d.active();return result;}
+    if(check.invalid_fresh){
+     for(auto* t:{&result.direct,&result.tiled,&result.area,&result.half,&result.quad})
+      if(t->method==race.winner){
+       t->passed=false;t->fault=Fault::Mismatch;t->reason="fresh resource pixel mismatch";
+      }
+     result.diagnostic+="Fresh output mismatch. All filters withheld.";
+     result.races={};
+     result.enlargement=Method::Original;
+     return result;
+    }
+    if(check.failed){
+     filters->reuse_.fill(false);
+     break;
+    }
+    filters->reuse_[i]=check.faster();
+   }
+  }
   if(verified)result.filters=std::move(filters);
   return result;
  }

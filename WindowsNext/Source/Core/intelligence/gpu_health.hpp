@@ -6,6 +6,7 @@ namespace mtb::ai::v2::gpu {
 // shader. The live device must still run and verify each fresh pipeline.
 inline const char* diagnosis(Fault kind){
     switch(kind){
+    case Fault::Reuse:return "Repeated resize working set failed verification";
     case Fault::Budget:return "Local video memory budget too low";
     case Fault::Allocation:return "DX12 buffer allocation or staging failed";
     case Fault::Dispatch:return "DX12 execution or readback failed";
@@ -24,12 +25,12 @@ struct Incident {
     bool transient()const{return kind==Fault::Budget||kind==Fault::Allocation;}
     explicit operator bool()const{return kind!=Fault::None&&!device.empty();}
     std::string summary()const{
-        std::string label=kind==Fault::DeviceLost?"Adapter":name(method);
+        std::string label=kind==Fault::Reuse?"Buffer reuse":kind==Fault::DeviceLost?"Adapter":name(method);
         if(method==Method::Tiled)label+=" "+std::to_string(width)+"x8";
         return label+" - "+diagnosis(kind);
     }
 };
-constexpr unsigned wide_bit=1u<<6,device_bit=1u<<7;
+constexpr unsigned wide_bit=1u<<6,device_bit=1u<<7,reuse_bit=1u<<8;
 constexpr unsigned kernels=bit(Method::Area)|bit(Method::Direct)|bit(Method::Tiled)|
     bit(Method::Quad)|bit(Method::Half);
 constexpr unsigned key_bit(Method method,unsigned width){
@@ -49,6 +50,7 @@ struct Health {
         return filtered|((mask&key_bit(Method::Tiled,width))?bit(Method::Tiled):0u);
     }
     void route(Proposal& proposal,bool retest)const{
+        proposal.skip_reuse=!retest&&(mask&reuse_bit);
         if(retest){
             if(mask&wide_bit)proposal.layout=Layout::Wide;
             else if(mask&bit(Method::Tiled))proposal.layout=Layout::Square;
@@ -62,6 +64,7 @@ struct Health {
     void observe(const Incident& fault){
         if(!fault||fault.transient())return;
         if(fault.kind==Fault::DeviceLost)mask|=device_bit;
+        else if(fault.kind==Fault::Reuse)mask|=reuse_bit;
         else mask|=key_bit(fault.method,fault.width);
     }
     std::string status()const{
@@ -72,6 +75,7 @@ struct Health {
         for(auto m:{Method::Area,Method::Direct,Method::Half,Method::Quad})
             if(mask&bit(m))text+=" "+std::string(name(m));
         if(mask&bit(Method::Tiled))text+=" TiledCS 8x8";
+        if(mask&reuse_bit)text+=" buffer reuse";
         if(mask&wide_bit)text+=" TiledCS 16x8";
         return text;
     }
@@ -94,7 +98,7 @@ struct Health {
             std::string saved;
             in.imbue(std::locale::classic());
             if(in>>value.revision>>value.mask>>std::quoted(saved)&&saved==identity&&
-               !(value.mask&~(kernels|wide_bit|device_bit))&&in.peek()==std::char_traits<char>::eof())
+               !(value.mask&~(kernels|wide_bit|device_bit|reuse_bit))&&in.peek()==std::char_traits<char>::eof())
                 return value;
         }
         return {0,0,true};

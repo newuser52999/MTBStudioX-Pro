@@ -1221,7 +1221,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   report=L"GPU resize completed. Verified "+std::wstring(name.begin(),name.end())+L".";
   if(verify_warp)report+=L" WARP software.";
  }
- if(result->incident)report+=result->incident.transient()?
+ if(result->incident.kind==mtb::gpu_lab::Fault::Reuse)report+=L"\nBuffer reuse failed. Retried with fresh resources.";
+ else if(result->incident)report+=result->incident.transient()?
   L"\nGPU memory pressure. Fallback used.":L"\nDX12 fault. Fallback used. Check Local AI results.";
  report+=L"\nElapsed milliseconds: "+std::to_wstring(result->elapsed_ms);
  if(preferences.monitoring&&processing_stats.add(result->actual,resized_image.width,resized_image.height,result->elapsed_ms)){

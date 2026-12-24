@@ -11,6 +11,7 @@
 #include "../../Source/Core/intelligence/enlargement_validation.hpp"
 #include <iostream>
 #include <stdexcept>
+#include <set>
 
 namespace fs=std::filesystem;
 
@@ -361,7 +362,17 @@ static void check_evidence(const fs::path& dir,bool revised=false,bool startup_f
  AlgorithmLearningRecord item;
  require(store.lookup("test:orion",item),"existing lesson lost");
  bool verified=false,observed=false,proposal=false,strip=false,over=false,rows=false,consulted=false;
+ std::set<std::string> row_notes,resize_notes;
  for(const auto& entry:store.recall("",StudioDomain::Shared,64,false,RecallPurpose::AllEvidence)){
+  const bool row_note=entry.id.find("proposal:row-stream-v1:")==0;
+  if(row_note||entry.id.find("proposal:rgba-area-v2:")==0){
+   const auto key=learning_detail::hex64(learning_detail::fnv1a64(
+       entry.parameters_summary+entry.provenance+entry.why_explanation));
+   require(entry.id.size()>=key.size()&&entry.id.substr(entry.id.size()-key.size())==key&&
+           !entry.verified&&entry.outcome==LearningOutcome::Partial&&
+           entry.provenance.find("local-llm:llama-cpp/mtb-local")==0&&
+           (row_note?row_notes:resize_notes).insert(key).second,"invalid or duplicate CPU research record");
+  }
   if(entry.id.find("verified:row-stream-v1:")==0)
    strip=entry.verified&&entry.outcome==LearningOutcome::Succeeded&&
     entry.benchmark_evidence==BenchmarkEvidenceKind::Measured&&entry.metric_value>0&&
@@ -387,6 +398,14 @@ static void check_evidence(const fs::path& dir,bool revised=false,bool startup_f
  require(observed&&verified&&proposal,"missing experiment, verified outcome or local model proposal");
  require(strip&&over&&rows,"missing strip experiment, model proposal or verified improvement");
  require(consulted==revised,"incorrect local research provenance");
+ // Retest also asks the CPU studies to reconsider the revised reference
+ // library. There can be one additional distinct reply per CPU study.
+ if(startup_failure&&(hardware||warp)){
+  require(row_notes.size()>=1&&row_notes.size()<=2&&resize_notes.size()>=3&&resize_notes.size()<=4,
+          "unexpected number of CPU proposals after explicit retest");
+  std::wcout<<L"CPU research notes after Retest, row "<<row_notes.size()<<L", resize "<<resize_notes.size()<<std::endl;
+  extra+=static_cast<unsigned>(row_notes.size()+resize_notes.size()-4);
+ }
  require(store.size()==7u+extra+unsigned(revised)+unsigned(startup_failure),"lost data or duplicate learning records");
  if(startup_failure)require(store.lookup("observed:v1:model-start",item)&&!item.verified&&
     item.outcome==LearningOutcome::Failed,"missing startup observation");
