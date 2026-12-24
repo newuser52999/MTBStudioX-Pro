@@ -1,4 +1,5 @@
 #include "mtbx/production/stage_builder.hpp"
+#include "stage_surface.hpp"
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -12,38 +13,6 @@ bool add_bytes(std::uint64_t& total,std::uint64_t count,std::uint64_t element) n
  const auto bytes=count*element;
  if(total>std::numeric_limits<std::uint64_t>::max()-bytes) return false;
  total+=bytes; return true;
-}
-// Locate the actual generated mesh cell, not an idealized grid coordinate.
-template<class Coordinate>
-std::uint32_t cell_index(std::uint32_t count,double p,Coordinate coordinate) noexcept {
- std::uint32_t lo=0U, hi=count-1U;
- while(hi-lo>1U) {
-  const auto mid=lo+(hi-lo)/2U;
-  if(coordinate(mid)<=p) lo=mid; else hi=mid;
- }
- return lo;
-}
-double sample_height(const procgen::Terrain& terrain,const procgen::TerrainMesh& mesh,
- double x,double z) noexcept {
- const auto at=[&](std::uint32_t ix,std::uint32_t iz)->const procgen::Vec3& {
-  return mesh.vertices[static_cast<std::size_t>(iz)*terrain.samples_x+ix].position;
- };
- const auto ix=cell_index(terrain.samples_x,x,[&](std::uint32_t i){return at(i,0U).x;});
- const auto iz=cell_index(terrain.samples_z,z,[&](std::uint32_t i){return at(0U,i).z;});
- const auto& a=at(ix,iz); const auto& b=at(ix,iz+1U);
- const auto& c=at(ix+1U,iz); const auto& d=at(ix+1U,iz+1U);
- const double u=std::clamp((x-a.x)/(c.x-a.x),0.0,1.0);
- const double v=std::clamp((z-a.z)/(b.z-a.z),0.0,1.0);
- // Mesh indices are a,b,c and c,b,d. Interpolate the shared diagonal
- // and then toward the opposite vertex; bounded lerps avoid height overflow.
- const double sum=u+v;
- if(sum<=1.0) {
-  if(sum==0.0) return a.y;
-  return std::lerp(a.y,std::lerp(c.y,b.y,v/sum),sum);
- }
- const double s=(1.0-u)+(1.0-v);
- if(s==0.0) return d.y;
- return std::lerp(d.y,std::lerp(b.y,c.y,(1.0-v)/s),s);
 }
 bool finite_vec(const procgen::Vec3& v) noexcept {
  return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z);
@@ -104,7 +73,7 @@ bool valid_bundle(const StageBundle& b) noexcept {
  for(const auto& placement:b.placements) {
   const auto& p=placement.position;
   if(!finite_vec(p)||p.x<0.0||p.x>t.size_x||p.z<0.0||p.z>t.size_z) return false;
-  const double expected=sample_height(t,m,p.x,p.z);
+  const double expected=detail::sample_height(t,m,p.x,p.z);
   if(!std::isfinite(expected)) return false;
   const double scale=std::max({1.0,std::abs(expected),std::abs(p.y)});
   if(std::abs(p.y/scale-expected/scale)>16.0*std::numeric_limits<double>::epsilon()) return false;
@@ -197,7 +166,7 @@ StageResult prepare_stage(const StageBuildSettings& settings) {
   out.status={Error::MemoryBudgetExceeded,"stage exceeds configured memory budget"}; return out;
  }
  for(auto& placement:scatter.placements)
-  placement.position.y=sample_height(terrain.terrain,mesh.mesh,placement.position.x,placement.position.z);
+  placement.position.y=detail::sample_height(terrain.terrain,mesh.mesh,placement.position.x,placement.position.z);
  out.bundle.stage_id=settings.stage_id;
  out.bundle.terrain=std::move(terrain.terrain);
  out.bundle.terrain_mesh=std::move(mesh.mesh);

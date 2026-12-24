@@ -1,5 +1,6 @@
 #include "mtbx/production/stage_glb.hpp"
 #include "integrations/GeometryProviderRegistry/glb.hpp"
+#include "stage_surface.hpp"
 #include <bit>
 #include <charconv>
 #include <cmath>
@@ -81,7 +82,13 @@ void metadata(Json& j,const StageBundle& stage) {
   first=false;
   // Decimal strings keep 64-bit identifiers exact for JavaScript readers.
   j.text(R"({"id":")"); j.number(p.stable_id);
-  j.text(R"(","position":)"); j.xyz(p.position); j.text("}");
+  // Re-project at the rounded X/Z. Retaining the original Y can float a
+  // marker over a steep, narrow cell after narrowing the mesh to binary32.
+  const double x=static_cast<float>(p.position.x),z=static_cast<float>(p.position.z);
+  const double y=static_cast<float>(detail::sample_height<float>(stage.terrain,m,x,z));
+  // Format the rounded values as doubles for JSON consumers using binary64.
+  j.text(R"(","position":[)"); j.number(x); j.text(","); j.number(y);
+  j.text(","); j.number(z); j.text("]}");
  }
  j.text(R"(]}}],"meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3}]}],)");
  j.text(R"("buffers":[{"byteLength":)"); j.number(n*32U+k*4U);

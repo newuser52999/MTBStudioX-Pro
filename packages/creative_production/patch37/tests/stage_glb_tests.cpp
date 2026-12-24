@@ -95,7 +95,7 @@ int main(int argc,char** argv) {
  b.terrain_mesh.bounds.minimum.y=b.terrain.heights[1]=b.terrain_mesh.vertices[1].position.y=-top;
  if(!validate_stage_bundle(b)||stage_terrain_glb(b,pool,limit).status.error!=Error::InvalidBundle) return 24;
  if(pool->telemetry().cpu_allocated_bytes!=charge+total) return 14;
- if(argc==2) {
+ if(argc>=2) {
   std::ofstream output(argv[1],std::ios::binary);
   output.write(reinterpret_cast<const char*>(bytes.data()),static_cast<std::streamsize>(total));
   output.close();
@@ -109,5 +109,23 @@ int main(int argc,char** argv) {
  if(stage_terrain_glb(*stage.bundle,pool,total).status.error!=Error::SharedMemoryDenied) return 18;
  stage.bundle.reset();
  if(pool->telemetry().active_allocations!=0U) return 19;
+ if(argc==3) {
+  if(!pool->initialize({})) return 25;
+  StageBuildSettings fine;
+  fine.stage_id="rounding";
+  fine.terrain.samples_x=4097U;
+  fine.terrain.samples_z=2U;
+  fine.terrain.frequency=0.87;
+  fine.scatter.requested_count=64U;
+  fine.scatter.min_spacing=0.0;
+  auto dense=prepare_resident_stage(fine,pool);
+  if(!dense.status) return 26;
+  auto asset=stage_terrain_glb(*dense.bundle,pool,limit);
+  if(!asset.status) return 27;
+  std::ofstream output(argv[2],std::ios::binary);
+  output.write(reinterpret_cast<const char*>(asset.bytes->data()),static_cast<std::streamsize>(asset.bytes->size()));
+  output.close();
+  if(!output) return 28;
+ }
  std::cout<<"GLB staging passed ("<<total<<" bytes)\n";
 }

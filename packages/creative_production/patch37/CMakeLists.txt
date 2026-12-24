@@ -75,3 +75,11 @@ if(TARGET mtb_stage_glb AND EXISTS "${MTB_V9_CORE_DIR}/sim_make_asset_catalog.hp
     message(STATUS "Stage catalog storage skipped: OpenSSL Crypto unavailable")
   endif()
 endif()
+
+if(TARGET stage_glb_tests)
+  find_package(Python3 3.8 QUIET COMPONENTS Interpreter)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME stage_glb_decode COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/verify_stage_glb.py" "$<TARGET_FILE:stage_glb_tests>")
+  endif()
+endif()
