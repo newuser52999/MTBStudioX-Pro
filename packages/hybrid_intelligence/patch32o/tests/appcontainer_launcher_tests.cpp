@@ -2,7 +2,8 @@
 #include <iostream>
 using namespace mtbx::hi::appcontainer;
 int main(){
- Request r{};r.workspace_root=L"C:\\MTB\\Disposable";r.executable_relative_path=L"bin\\experiment.exe";
+ Request r{};r.explicitly_approved=true;r.workspace_is_disposable=true;
+ r.workspace_root=L"/tmp/MTB/Disposable";r.executable_relative_path=L"bin/experiment.exe";
  r.profile_name=L"MTBStudioXPro.Test.Run001";
  if(!validate_request(r))return 1;
  auto bad=r;bad.timeout_ms=0u;if(validate_request(bad))return 2;
