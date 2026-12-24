@@ -40,6 +40,15 @@ if(MTB_V9C_INCLUDE_DIR)
   mtb_stage_test(stage_uma_tests mtb_stage_uma)
 endif()
 
+option(MTB_V9E_TEST_KNOWLEDGE "Verify V9E lessons with the shared experiment index" OFF)
+if(MTB_V9E_TEST_KNOWLEDGE)
+  if(NOT TARGET mtb_stage_uma OR NOT EXISTS "${MTB_V9C_INCLUDE_DIR}/intelligence/experiment_knowledge_uma.hpp")
+    message(FATAL_ERROR "Provide V9C and the HAI-12 headers together under MTB_V9C_INCLUDE_DIR")
+  endif()
+  mtb_stage_test(stage_knowledge_tests mtb_stage_uma)
+  set_tests_properties(stage_knowledge_tests PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+endif()
+
 # Keep partial package checkouts usable without copying WindowsNext dependencies.
 if(TARGET mtb_stage_uma AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../../integrations/GeometryProviderRegistry/glb.hpp")
   add_library(mtb_stage_glb src/stage_glb.cpp)
