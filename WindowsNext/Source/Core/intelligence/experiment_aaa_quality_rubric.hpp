@@ -3,6 +3,8 @@
 // WindowsNext C++17. No universal "AAA score": release readiness requires
 // target-specific evidence for every required gate in the selected profile.
 #include <algorithm>
+#include <cctype>
+#include <sstream>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -180,6 +182,95 @@ inline const RequirementSpec* find_requirement(RequirementId id) noexcept {
     for (const auto& spec : kRequirements)
         if (spec.id == id) return &spec;
     return nullptr;
+}
+
+inline std::string lower_ascii(std::string value) {
+    for (auto& ch : value)
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    return value;
+}
+
+inline bool is_aaa_review_request(const std::string& prompt) {
+    const auto text = lower_ascii(prompt);
+    return text.find("aaa") != std::string::npos ||
+           text.find("production readiness") != std::string::npos ||
+           text.find("quality audit") != std::string::npos ||
+           text.find("engine audit") != std::string::npos ||
+           text.find("release readiness") != std::string::npos;
+}
+
+inline bool requests_all_engines(const std::string& prompt) {
+    const auto text = lower_ascii(prompt);
+    return text.find("all engines") != std::string::npos ||
+           text.find("all studios") != std::string::npos ||
+           text.find("whole product") != std::string::npos ||
+           text.find("entire product") != std::string::npos;
+}
+
+inline EngineDomain domain_from_task_string(const std::string& task) {
+    const auto text = lower_ascii(task);
+    if (text.find("anime") != std::string::npos) return EngineDomain::AnimeAnimation;
+    if (text.find("character") != std::string::npos || text.find("rig") != std::string::npos)
+        return EngineDomain::Character;
+    if (text.find("stage") != std::string::npos || text.find("world") != std::string::npos ||
+        text.find("terrain") != std::string::npos) return EngineDomain::StageWorld;
+    if (text.find("audio") != std::string::npos || text.find("music") != std::string::npos)
+        return EngineDomain::MusicAudio;
+    if (text.find("film") != std::string::npos || text.find("cinema") != std::string::npos ||
+        text.find("movie") != std::string::npos) return EngineDomain::FilmCinema;
+    if (text.find("video") != std::string::npos) return EngineDomain::Video;
+    if (text.find("render") != std::string::npos || text.find("graphics") != std::string::npos)
+        return EngineDomain::Rendering;
+    if (text.find("physics") != std::string::npos) return EngineDomain::Physics;
+    if (text.find("simulation") != std::string::npos) return EngineDomain::Simulation;
+    if (text.find("asset") != std::string::npos || text.find("3d") != std::string::npos)
+        return EngineDomain::AssetPipeline;
+    if (text.find("ai") != std::string::npos || text.find("hybrid") != std::string::npos)
+        return EngineDomain::HybridAI;
+    if (text.find("export") != std::string::npos || text.find("package") != std::string::npos)
+        return EngineDomain::Export;
+    if (text.find("game") != std::string::npos || text.find("fps") != std::string::npos ||
+        text.find("racing") != std::string::npos || text.find("horror") != std::string::npos)
+        return EngineDomain::Game;
+    if (text.find("animation") != std::string::npos) return EngineDomain::AnimeAnimation;
+    return EngineDomain::SharedCore;
+}
+
+// Prompt context is generated from the same acceptance criteria used by the
+// machine evaluator. The model is instructed to report evidence gaps rather
+// than invent a readiness score or infer quality from implementation claims.
+inline std::string build_aaa_review_context(const std::string& task_domain,
+                                           const std::string& prompt) {
+    if (!is_aaa_review_request(prompt)) return {};
+    const bool all = requests_all_engines(prompt);
+    const auto selected = domain_from_task_string(task_domain);
+    std::ostringstream out;
+    out << "AAA REVIEW MODE: Do not claim AAA readiness without target/build-specific evidence. "
+        << "Separate implemented, compiled, test-passed, runtime-verified, human-reviewed and release-packaged states. "
+        << "Missing or inconclusive mandatory gates mean NOT VERIFIED. SharedCore gates always apply. ";
+    for (const auto& spec : kRequirements) {
+        if (spec.domain != EngineDomain::SharedCore && !all && spec.domain != selected) continue;
+        out << spec.key << " — " << spec.acceptance << " Evidence policy: ";
+        switch (spec.evidence_policy) {
+        case EvidencePolicy::AutomatedOrMeasured:
+            out << "automated test or measured benchmark/reproduction.";
+            break;
+        case EvidencePolicy::AutomatedAndVisualReview:
+            out << "automated test plus human visual review.";
+            break;
+        case EvidencePolicy::AutomatedAndAudioReview:
+            out << "automated test plus human listening review.";
+            break;
+        case EvidencePolicy::AutomatedAndVisualAudioReview:
+            out << "automated test plus human visual and audio review.";
+            break;
+        case EvidencePolicy::ProvenanceAudit:
+            out << "verified source/licence provenance audit.";
+            break;
+        }
+        out << " ";
+    }
+    return out.str();
 }
 
 inline bool has_kind(const std::vector<EvidenceRecord>& evidence,
