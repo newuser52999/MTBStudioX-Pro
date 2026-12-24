@@ -27,6 +27,7 @@ struct AiTaskResponse {
  Provider provider=Provider::None;
  bool used_remote=false;
  bool used_offline_fallback=false;
+ // Offline reasoning score. Generated text has no calibrated confidence.
  double confidence=0.0;
  std::string text;
  std::string provenance;
@@ -46,6 +47,7 @@ public:
                       const std::vector<LocalKnowledgeMatch>& local_context,
                       std::string& response_text,
                       std::string& provenance_out)=0;
+ virtual bool accepts_local_evidence()const{return false;}
  virtual bool execute_local(const AiTaskRequest& request,
                             const std::vector<LocalKnowledgeMatch>& local_context,
                             const LocalInferenceEvidence&,
@@ -132,12 +134,11 @@ public:
   const StudioDomain target_studio=request.domain.empty()?
       default_studio:studio_from_domain_string(request.domain);
   const auto reasoning=intelligence_.reason(
-   {request.prompt,target_studio,false,request.max_context_hits,5});
+   {request.prompt,target_studio,false,request.max_context_hits,request.max_context_hits?5u:0u});
   const auto& hits=reasoning.retrieved_knowledge;
   response.context_hits=hits;
   response.warnings=reasoning.warnings;
   response.action_steps=reasoning.action_steps;
-  response.confidence=reasoning.confidence;
 
   const bool remote_permitted=online_allowed_&&paid_allowed_&&external_data_allowed_&&request.allow_remote;
   const Policy policy{remote_permitted,paid_allowed_,external_data_allowed_};
@@ -145,6 +146,7 @@ public:
 
   // Try local providers first (with immediate per-request fallback across NPU -> GPU -> CPU).
   std::optional<LocalInferenceEvidence> evidence;
+  std::vector<LocalKnowledgeMatch> local_hits;
   for(int attempt=0;attempt<4;++attempt){
    const Provider local_preferred=(preferred!=Provider::Claude)?preferred:Provider::None;
    const Provider chosen=select_resilient(caps,health_,tick_,Policy{false,false,false},local_preferred);
@@ -152,21 +154,31 @@ public:
    AiInferenceProvider* provider=find_provider(chosen);
    if(!provider)break;
    std::string text,prov;
-   if(!evidence){
+   const bool accepts_evidence=provider->accepts_local_evidence();
+   if(accepts_evidence&&!evidence){
     evidence=learning_.recall(request.prompt,target_studio,request.max_context_hits);
     if(request.max_context_hits)evidence->warnings=reasoning.warnings;
+    // Share the caller's reference budget across durable and legacy stores.
+    const auto used=evidence->records.size()+evidence->references.size();
+    const auto remaining=request.max_context_hits-used;
+    local_hits.assign(hits.begin(),hits.begin()+std::min(remaining,hits.size()));
    }
-   if(provider->execute_local(request,hits,*evidence,text,prov)&&!text.empty()){
-    for(const auto& ref:evidence->references)response.local_evidence_ids.push_back(ref.entry.id);
-    for(const auto& record:evidence->records)response.local_evidence_ids.push_back(record.id);
+   const bool answered=accepts_evidence?
+       provider->execute_local(request,local_hits,*evidence,text,prov):
+       provider->execute(request,hits,text,prov);
+   if(answered&&!text.empty()){
+    if(accepts_evidence){
+     for(const auto& ref:evidence->references)response.local_evidence_ids.push_back(ref.entry.id);
+     for(const auto& record:evidence->records)response.local_evidence_ids.push_back(record.id);
+     response.context_hits=std::move(local_hits);
+    }
     health_.record_success(chosen);
     response.ok=true;
     response.provider=chosen;
     response.used_remote=false;
-    response.confidence=std::max(response.confidence,0.8);
     response.text=std::move(text);
     response.provenance=prov.empty()?"local-provider":std::move(prov);
-    for(const auto& h:hits)intelligence_.knowledge().record_use(h.entry.id);
+    for(const auto& h:response.context_hits)intelligence_.knowledge().record_use(h.entry.id);
     if(request.learn_on_success&&!request.learn_entry_id.empty()){
      // A reply is a candidate note. Only explicit outcome reports count as evidence.
      auto& kb=intelligence_.knowledge();
@@ -213,6 +225,7 @@ public:
    response.provider=Provider::None;
    response.used_remote=false;
    response.used_offline_fallback=true;
+   response.confidence=reasoning.confidence;
    response.text=synthesize_offline_answer(reasoning);
    const auto selected=std::find_if(hits.begin(),hits.end(),[&](const auto& hit){
     return hit.entry.id==reasoning.primary_entry_id;

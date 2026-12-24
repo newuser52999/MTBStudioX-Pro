@@ -22,6 +22,7 @@ public:
  mtb::ai::Provider id()const override{return id_;}
  bool ready()const override{return ready_;}
  bool supports_task(const std::string&)const override{return supports_;}
+ bool accepts_local_evidence()const override{return id_!=mtb::ai::Provider::LocalCpu;}
  bool execute_local(const mtb::ai::AiTaskRequest& request,
                     const std::vector<mtb::ai::LocalKnowledgeMatch>& hits,
                     const mtb::ai::LocalInferenceEvidence& evidence,
@@ -110,6 +111,21 @@ int main(){
  if(!repeated.ok||!retained||!retained->verified||retained->summary!="Verified procedure"||
     retained->provenance!="manual"||!runtime.memory().track_record("reviewed").known_pitfall||
     gpu_ok.warnings.empty()||repeated.warnings.size()<=gpu_ok.warnings.size())return 49;
+
+ // Providers implementing the original interface retain their reference budget.
+ {
+  mtb::ai::LocalAiRuntime legacy;
+  auto refs=std::make_shared<mtb::ai::v2::EnhancedKnowledgeBase>();
+  if(!refs->upsert({"guide","shared","Backup recovery","Version two",{},"manual",true,90,1})||
+     !legacy.register_provider(&cpu_ok))return 71;
+  legacy.learning().attach(nullptr,refs);
+  auto prompt=req;
+  prompt.max_context_hits=1;
+  prompt.learn_on_success=false;
+  const auto answer=legacy.execute(prompt,false);
+  if(!answer.ok||!answer.local_evidence_ids.empty()||answer.context_hits.size()!=1||
+     answer.text.find("hits=1")==std::string::npos)return 72;
+ }
 
  // Offline fallback when no local or approved remote provider can run.
  runtime.clear_providers();

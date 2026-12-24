@@ -172,9 +172,13 @@ static int read_evidence(const fs::path& path) {
     if (runtime.execute(request).local_evidence_ids.size()!=1 || !contains("gfx1150")) return 17;
     runtime.learning().set_hardware_target(std::nullopt);
     request.domain = "game";
+    if (!runtime.knowledge().upsert({"legacy:mesh","game","Mesh processing",
+            "Lower priority note.",{"mesh"},"legacy-mesh-fixture",false,0})) return 39;
     request.max_context_hits = 1;
-    if (runtime.execute(request).local_evidence_ids.size()!=1 || !contains("Degenerate triangles"))
-        return 18;
+    const auto bounded = runtime.execute(request);
+    if (bounded.local_evidence_ids.size()!=1 || !contains("Degenerate triangles") ||
+        !bounded.context_hits.empty() || contains("legacy-mesh-fixture") ||
+        bounded.confidence!=0.0 || runtime.knowledge().find("legacy:mesh")->use_count!=0) return 18;
     request.max_context_hits = 0;
     if (!runtime.execute(request).local_evidence_ids.empty() || contains("Reference excerpts")) return 19;
     request.max_context_hits = 3;

@@ -793,7 +793,7 @@ public:
   result.ok=true;
   result.primary_entry_id=best.id;
   result.primary_recommendation=(best.verified?"":"Unverified candidate: ")+best.label+": "+best.detail;
-  result.confidence=std::max(0.1,std::min(1.0,best.combined_score));
+  if(best.verified)result.confidence=std::max(0.1,std::min(1.0,best.combined_score));
 
   for(const auto& cand:candidates){
    if(cand.source_studio!=query.target_studio&&cand.source_studio!=StudioDomain::Shared){

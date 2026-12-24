@@ -769,6 +769,7 @@ public:
               std::string& response_text,std::string& provenance_out)override {
   return execute_local(request,local_context,{},response_text,provenance_out);
  }
+ bool accepts_local_evidence()const override{return true;}
  bool execute_local(const AiTaskRequest& request,const std::vector<LocalKnowledgeMatch>& local_context,
                     const LocalInferenceEvidence& evidence,
                     std::string& response_text,std::string& provenance_out)override {
