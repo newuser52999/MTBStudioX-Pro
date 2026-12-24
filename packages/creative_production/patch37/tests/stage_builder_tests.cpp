@@ -60,5 +60,17 @@ int main() {
  const auto denied=registry.assign({"forest-stage-v1",studio::Studio::Movie,
   studio::GameProfile::None},a.bundle.estimated_memory_bytes);
  if(denied.error!=studio::Error::StudioNotPermitted) return 18;
- std::cout<<"stage_builder_tests: 18 checks passed\n"; return 0;
+ const std::vector<studio::Studio> studios{studio::Studio::Game,studio::Studio::Asset3D,
+  studio::Studio::Animation,studio::Studio::Movie,studio::Studio::Simulation};
+ studio::SharedAssetRegistry shared;
+ if(!production::publish_stage(a.bundle,p,"sha256:test","project://stage",
+    studios,{studio::GameProfile::PlatformerMetroidvania},shared)) return 19;
+ for(const auto target:studios) {
+  const studio::Assignment assignment{a.bundle.stage_id,target,target==studio::Studio::Game?
+   studio::GameProfile::PlatformerMetroidvania:studio::GameProfile::None};
+  if(!shared.assign(assignment,a.bundle.estimated_memory_bytes)) return 20;
+  if(shared.assign(assignment,a.bundle.estimated_memory_bytes-1U).error!=
+     studio::Error::MemoryBudgetExceeded) return 21;
+ }
+ std::cout<<"stage_builder_tests: 21 checks passed\n"; return 0;
 }

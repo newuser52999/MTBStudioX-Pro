@@ -40,6 +40,9 @@ struct Result {
  Status status{};
  CharacterMesh mesh{};
 };
+// Bind a point without requiring a representable mesh around every joint.
+[[nodiscard]] bool compute_skin_weights(procgen::Vec3 point,const procgen::CharacterRig&,
+ SkinInfluence& output) noexcept;
 [[nodiscard]] Result generate_humanoid_mesh(const procgen::CharacterRecipe&,
  const procgen::CharacterRig&,const MeshSettings& = {});
 [[nodiscard]] bool validate_skin_weights(const CharacterMesh&) noexcept;

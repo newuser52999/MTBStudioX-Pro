@@ -9,8 +9,8 @@ namespace {
 std::vector<std::string> tokens(std::string_view text) {
  std::vector<std::string> out;
  std::string token;
- for(unsigned char raw:text) {
-  const char c=static_cast<char>(std::tolower(raw));
+ for(char raw:text) {
+  const char c=static_cast<char>(std::tolower(static_cast<unsigned char>(raw)));
   if(std::isalnum(static_cast<unsigned char>(c))!=0) token.push_back(c);
   else if(!token.empty()) { out.push_back(token); token.clear(); }
  }
@@ -43,12 +43,6 @@ bool valid(const Entry& e) noexcept {
 SearchResult search(const std::vector<Entry>& entries,const Query& query) {
  SearchResult result{};
  const auto query_terms=tokens(query.text);
- std::vector<std::string> normalized_tags;
- for(const auto& tag:query.tags) {
-  auto t=tokens(tag); normalized_tags.insert(normalized_tags.end(),t.begin(),t.end());
- }
- std::sort(normalized_tags.begin(),normalized_tags.end());
- normalized_tags.erase(std::unique(normalized_tags.begin(),normalized_tags.end()),normalized_tags.end());
  for(std::size_t i=0;i<entries.size();++i) {
   const auto& e=entries[i];
   if(!valid(e)) { ++result.filtered_count; continue; }
@@ -57,7 +51,8 @@ SearchResult search(const std::vector<Entry>& entries,const Query& query) {
   if(query.require_verified&&e.trust!=Trust::Verified) { ++result.filtered_count; continue; }
   if(query.require_approved_license&&e.license!=LicenseState::Approved) { ++result.filtered_count; continue; }
   if(query.require_correctness&&!e.correctness_passed) { ++result.filtered_count; continue; }
-  const std::string document=e.title+" "+e.summary+" "+e.content;
+  std::string document=e.title+" "+e.summary+" "+e.content;
+  for(const auto& tag:e.tags) document+=" "+tag;
   const auto doc_terms=tokens(document);
   double score=overlap_score(query_terms,doc_terms);
   std::size_t tag_matches=0u;

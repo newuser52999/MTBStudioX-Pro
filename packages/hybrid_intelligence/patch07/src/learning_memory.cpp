@@ -11,7 +11,7 @@ constexpr std::uint32_t kMagic=0x374C424Du; // MBL7
 constexpr std::uint32_t kMaxPayload=1024u*1024u;
 std::uint64_t hash_bytes(const std::string& s) noexcept {
     std::uint64_t h=14695981039346656037ull;
-    for(unsigned char c:s){h^=c;h*=1099511628211ull;} return h;
+    for(char c:s){h^=static_cast<unsigned char>(c);h*=1099511628211ull;} return h;
 }
 template<class T> void put(std::string& out,T value){
     static_assert(std::is_integral_v<T>);

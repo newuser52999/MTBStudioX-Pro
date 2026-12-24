@@ -50,10 +50,10 @@ bool valid_rig(const procgen::CharacterRig& rig) noexcept {
 bool weights_for(const procgen::Vec3& p,const procgen::CharacterRig& rig,
  SkinInfluence& out) noexcept {
  std::array<std::pair<double,std::uint16_t>,4> nearest{{
-  {std::numeric_limits<double>::max(),0U},
-  {std::numeric_limits<double>::max(),0U},
-  {std::numeric_limits<double>::max(),0U},
-  {std::numeric_limits<double>::max(),0U}}};
+  {std::numeric_limits<double>::infinity(),0U},
+  {std::numeric_limits<double>::infinity(),0U},
+  {std::numeric_limits<double>::infinity(),0U},
+  {std::numeric_limits<double>::infinity(),0U}}};
  for(std::size_t i=0;i<rig.joints.size();++i) {
   const auto& q=rig.joints[i].bind_position;
   const double distance=std::hypot(p.x-q.x,p.y-q.y,p.z-q.z);
@@ -91,6 +91,13 @@ bool weights_for(const procgen::Vec3& p,const procgen::CharacterRig& rig,
  for(std::size_t i=0;i<active_count;++i) out.weights[i]/=total;
  return true;
 }
+}
+bool compute_skin_weights(procgen::Vec3 point,const procgen::CharacterRig& rig,
+ SkinInfluence& output) noexcept {
+ SkinInfluence candidate{};
+ if(!valid_rig(rig)||!weights_for(point,rig,candidate)) return false;
+ output=candidate;
+ return true;
 }
 Result generate_humanoid_mesh(const procgen::CharacterRecipe& recipe,
  const procgen::CharacterRig& rig,const MeshSettings& settings) {

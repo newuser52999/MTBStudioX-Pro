@@ -25,10 +25,10 @@ inline bool sample_terrain_surface(const procgen::Terrain& terrain,double x,doub
  if(count>1'048'576ULL||terrain.heights.size()!=static_cast<std::size_t>(count)) return false;
  constexpr double epsilon=1.0e-9;
  if(x< -epsilon||z< -epsilon||x>terrain.size_x+epsilon||z>terrain.size_z+epsilon) return false;
- const double gx=std::clamp(x,0.0,terrain.size_x)*
-  static_cast<double>(terrain.samples_x-1U)/terrain.size_x;
- const double gz=std::clamp(z,0.0,terrain.size_z)*
-  static_cast<double>(terrain.samples_z-1U)/terrain.size_z;
+ const double gx=std::clamp(x,0.0,terrain.size_x)/terrain.size_x*
+  static_cast<double>(terrain.samples_x-1U);
+ const double gz=std::clamp(z,0.0,terrain.size_z)/terrain.size_z*
+  static_cast<double>(terrain.samples_z-1U);
  const auto ix=static_cast<std::uint32_t>(std::min(std::floor(gx),
   static_cast<double>(terrain.samples_x-2U)));
  const auto iz=static_cast<std::uint32_t>(std::min(std::floor(gz),
@@ -40,19 +40,19 @@ inline bool sample_terrain_surface(const procgen::Terrain& terrain,double x,doub
  const double h00=at(ix,iz),h10=at(ix+1U,iz);
  const double h01=at(ix,iz+1U),h11=at(ix+1U,iz+1U);
  if(!std::isfinite(h00)||!std::isfinite(h10)||!std::isfinite(h01)||!std::isfinite(h11)) return false;
- const double top=h00+(h10-h00)*tx;
- const double bottom=h01+(h11-h01)*tx;
- const double height=top+(bottom-top)*tz;
+ const double top=std::lerp(h00,h10,tx);
+ const double bottom=std::lerp(h01,h11,tx);
+ const double height=std::lerp(top,bottom,tz);
  const double dx=terrain.size_x/static_cast<double>(terrain.samples_x-1U);
  const double dz=terrain.size_z/static_cast<double>(terrain.samples_z-1U);
  const double dhdx=((h10-h00)*(1.0-tz)+(h11-h01)*tz)/dx;
  const double dhdz=((h01-h00)*(1.0-tx)+(h11-h10)*tx)/dz;
- const double normal_length=std::sqrt(dhdx*dhdx+1.0+dhdz*dhdz);
+ const double normal_length=std::hypot(dhdx,1.0,dhdz);
  if(!std::isfinite(height)||!std::isfinite(normal_length)||normal_length<=1.0e-12) return false;
  TerrainSurfaceSample candidate{};
  candidate.position={x,height,z};
  candidate.normal={-dhdx/normal_length,1.0/normal_length,-dhdz/normal_length};
- candidate.slope_degrees=std::atan(std::sqrt(dhdx*dhdx+dhdz*dhdz))*57.2957795130823208768;
+ candidate.slope_degrees=std::atan(std::hypot(dhdx,dhdz))*57.2957795130823208768;
  if(!std::isfinite(candidate.slope_degrees)) return false;
  output=candidate;
  return true;

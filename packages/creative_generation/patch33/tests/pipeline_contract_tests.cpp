@@ -27,6 +27,7 @@ int main() {
  p=stage_pipeline(); p.stages[2].depends_on={"validate"};
  if(validate_pipeline(p).error!=Error::DependencyCycle) return 7;
  p=stage_pipeline(); p.stages.erase(p.stages.begin()+3);
+ p.stages[3].depends_on={"materials"}; // Isolate missing terrain from a dangling dependency.
  if(validate_pipeline(p).error!=Error::MissingRequiredStage) return 8;
  p=stage_pipeline(); p.budget.max_vertices=0;
  if(validate_pipeline(p).error!=Error::InvalidBudget) return 9;

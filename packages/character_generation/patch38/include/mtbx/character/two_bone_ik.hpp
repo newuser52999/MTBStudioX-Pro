@@ -32,7 +32,7 @@ inline procgen::Vec3 ik_cross(procgen::Vec3 a,procgen::Vec3 b) noexcept {
  return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};
 }
 inline double ik_length(procgen::Vec3 v) noexcept {
- return std::sqrt(ik_dot(v,v));
+ return std::hypot(v.x,v.y,v.z);
 }
 // Deterministic positional solver for a two-segment arm or leg.
 // pole is a world-space point indicating the preferred bend direction.
@@ -45,6 +45,7 @@ inline bool solve_two_bone_ik(const TwoBoneIkInput& input,
     input.lower_length<=epsilon||input.upper_length>1.0e6||
     input.lower_length>1.0e6) return false;
  const procgen::Vec3 to_target=ik_sub(input.target,input.root);
+ if(!finite_ik_vec3(to_target)) return false;
  const double raw_distance=ik_length(to_target);
  if(!std::isfinite(raw_distance)) return false;
  procgen::Vec3 direction=raw_distance>epsilon?
@@ -55,9 +56,16 @@ inline bool solve_two_bone_ik(const TwoBoneIkInput& input,
  if(minimum>maximum) return false;
  const double distance=std::clamp(raw_distance,minimum,maximum);
  procgen::Vec3 bend=ik_sub(input.pole,input.root);
- const double projection=ik_dot(bend,direction);
- bend={bend.x-direction.x*projection,bend.y-direction.y*projection,
-       bend.z-direction.z*projection};
+ if(!finite_ik_vec3(bend)) return false;
+ const double raw_bend_length=ik_length(bend);
+ if(!std::isfinite(raw_bend_length)) return false;
+ if(raw_bend_length>epsilon) {
+  bend={bend.x/raw_bend_length,bend.y/raw_bend_length,bend.z/raw_bend_length};
+  const double projection=ik_dot(bend,direction);
+  if(!std::isfinite(projection)) return false;
+  bend={bend.x-direction.x*projection,bend.y-direction.y*projection,
+        bend.z-direction.z*projection};
+ }
  double bend_length=ik_length(bend);
  if(!std::isfinite(bend_length)) return false;
  if(bend_length<=epsilon) {
@@ -79,7 +87,7 @@ inline bool solve_two_bone_ik(const TwoBoneIkInput& input,
  candidate.middle=ik_add_scaled(ik_add_scaled(input.root,direction,along),bend,height);
  candidate.end=ik_add_scaled(input.root,direction,distance);
  candidate.solved_distance=distance;
- candidate.target_clamped=std::abs(distance-raw_distance)>epsilon;
+ candidate.target_clamped=distance!=raw_distance;
  if(!finite_ik_vec3(candidate.middle)||!finite_ik_vec3(candidate.end)) return false;
  const double upper_error=std::abs(ik_length(ik_sub(candidate.middle,input.root))-input.upper_length);
  const double lower_error=std::abs(ik_length(ik_sub(candidate.end,candidate.middle))-input.lower_length);

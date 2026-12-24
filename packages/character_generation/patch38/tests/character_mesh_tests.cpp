@@ -143,10 +143,18 @@ int main() {
  for(std::size_t i=0;i<distant_rig.joints.size();++i)
   distant_rig.joints[i].bind_position={static_cast<double>(i)*1.0e155,1.0e155,0.0};
  const auto distant_mesh=character::generate_humanoid_mesh(recipe,distant_rig);
- if(!distant_mesh.status||!character::validate_skin_weights(distant_mesh.mesh)) return 18;
- for(const auto& vertex:distant_mesh.mesh.vertices) {
+ // At this scale adding the mesh radius rounds back to the joint center.
+ if(distant_mesh.status.error!=character::Error::NonFiniteGeometry) return 18;
+ for(const auto& joint:distant_rig.joints) {
+  auto point=joint.bind_position;
+  point.z=1.0e154;
+  character::SkinInfluence skin{};
+  if(!character::compute_skin_weights(point,distant_rig,skin)) return 18;
   double sum=0.0;
-  for(std::size_t slot=0;slot<4U;++slot) sum+=vertex.skin.weights[slot];
+  for(std::size_t slot=0;slot<4U;++slot) {
+   if(skin.weights[slot]<=0.0||skin.joints[slot]>=distant_rig.joints.size()) return 19;
+   sum+=skin.weights[slot];
+  }
   if(!std::isfinite(sum)||std::abs(sum-1.0)>1.0e-8) return 19;
  }
  procgen::CharacterRig extreme_separation{};
@@ -264,6 +272,15 @@ int main() {
     !character::evaluate_skeleton_pose(rig.rig,hand_pose_rotations,root_motion,world_pose)) return 57;
  const auto right_thumb_joint=joint_index("right_thumb_1");
  if(std::abs(world_pose[right_thumb_joint].rotation.w-1.0)<1.0e-6) return 58;
+ if(std::abs(character::ik_length({1.0e200,1.0e200,0.0})-
+    std::hypot(1.0e200,1.0e200))>1.0e185) return 76;
+ character::TwoBoneIkInput huge_pole{};
+ huge_pole.root={0.0,0.0,0.0}; huge_pole.target={1.0,1.0,1.0};
+ huge_pole.pole={1.0e308,1.0e308,1.0e308};
+ huge_pole.upper_length=1.0; huge_pole.lower_length=1.0;
+ character::TwoBoneIkSolution huge_pole_solution{};
+ if(!character::solve_two_bone_ik(huge_pole,huge_pole_solution)||
+    !character::finite_ik_vec3(huge_pole_solution.middle)) return 77;
  character::TwoBoneIkInput ik_input{};
  ik_input.root={0.0,0.0,0.0}; ik_input.target={1.0,1.0,0.0};
  ik_input.pole={0.0,0.0,2.0}; ik_input.upper_length=1.0; ik_input.lower_length=1.0;
@@ -327,5 +344,18 @@ int main() {
  if(!character::place_foot_on_terrain(flat_terrain,2.0,2.0,contact,surface)||
     std::abs(surface.position.y-2.1)>1.0e-9||
     std::abs(surface.normal.y-1.0)>1.0e-9) return 75;
- std::cout<<"character_mesh_tests: 75 checks passed\n"; return 0;
+ procgen::Terrain steep_finite_terrain{};
+ steep_finite_terrain.samples_x=2U; steep_finite_terrain.samples_z=2U;
+ steep_finite_terrain.size_x=1.0; steep_finite_terrain.size_z=1.0;
+ steep_finite_terrain.heights={0.0,1.0e200,0.0,1.0e200};
+ if(!character::sample_terrain_surface(steep_finite_terrain,0.5,0.5,surface)||
+    !std::isfinite(surface.normal.x)||!std::isfinite(surface.normal.y)||
+    !std::isfinite(surface.slope_degrees)||surface.normal.y<=0.0) return 78;
+ procgen::Terrain large_height_terrain{};
+ large_height_terrain.samples_x=2U; large_height_terrain.samples_z=2U;
+ large_height_terrain.size_x=1.0; large_height_terrain.size_z=1.0;
+ large_height_terrain.heights={1.0e308,1.0e308,1.0e308,1.0e308};
+ if(!character::sample_terrain_surface(large_height_terrain,0.5,0.5,surface)||
+    surface.position.y!=1.0e308||std::abs(surface.normal.y-1.0)>1.0e-12) return 79;
+ std::cout<<"character_mesh_tests: 79 checks passed\n"; return 0;
 }

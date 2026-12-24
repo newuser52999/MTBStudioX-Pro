@@ -1,3 +1,4 @@
+#include "mtbx/hi/discovery_learning_bridge.hpp"
 #include "mtbx/hi/improvement_review.hpp"
 #include <filesystem>
 #include <iostream>
@@ -57,6 +58,12 @@ int main() {
     if(r.human_review_allowed||r.history_status!=mtbx::hi::patch15::RetrievalStatus::InvalidQuery)return 14;
     c=candidate(); c.algorithm_id="physics/unseen"; r=review_candidate(repo,c,p);
     if(!r.human_review_allowed||r.prior_total_matches!=0u||r.historical_regression_warning)return 15;
+    if(mtbx::hi::patch12::append_discovery_evaluation(repo,c,r.evaluation,"e3",300u)!=
+       mtbx::hi::patch12::RepositoryStatus::Ok)return 16;
+    mtbx::hi::patch12::LearningRepository reopened(root/"history.log");
+    const auto next=review_candidate(reopened,c,p);
+    if(next.prior_records.size()!=1u||next.prior_records.front().event_id!="e3"||
+       next.prior_records.front().outcome!=ExperimentOutcome::Improved)return 17;
     std::filesystem::remove_all(root,ec);
-    std::cout<<"improvement_review_tests: 15 checks passed\n"; return 0;
+    std::cout<<"improvement_review_tests: 17 checks passed\n"; return 0;
 }
