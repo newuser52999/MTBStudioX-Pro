@@ -1,0 +1,17 @@
+MTBSTUDIOX PRO — PATCH 53 REPAIR
+Reject Collapsed Parent-Child Skeleton Bones
+
+DEFECT
+Custom character rigs could contain child joints at the exact same bind position as their parent. The rig validator checked parent ordering and finite coordinates, but did not check bone length. Zero-length bones make direction-dependent animation, inverse kinematics and skinning calculations undefined or unstable.
+
+REPAIR
+- For every non-root joint, calculate parent-to-child bind distance with three-argument std::hypot.
+- Reject non-finite distances and lengths <= 1e-8.
+- Preserve root semantics, parent-before-child ordering, unique joint names and existing humanoid rig layout.
+- Add regressions for exactly coincident joints and a near-zero 1e-9 bone.
+
+SCOPE
+Only Patch 38 character_mesh.cpp, character_mesh_tests.cpp and this repair note are changed. No Editor, AppShell, root CMakeLists.txt or CI files touched.
+
+VERIFICATION
+Source inspection confirms each non-root joint is checked against its declared parent using overflow-safe hypot. Tests require generation to reject both coincident and near-zero bones with InvalidSkeleton; test output reports 33 checks. Compilation and CTest have not been run. Run Patch 38 standalone CMake/CTest and Windows MSVC /W4 /WX before merge.

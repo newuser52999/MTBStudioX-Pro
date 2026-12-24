@@ -29,7 +29,13 @@ bool valid_rig(const procgen::CharacterRig& rig) noexcept {
   if(j.name.empty()||!finite(j.bind_position.x)||!finite(j.bind_position.y)||
      !finite(j.bind_position.z)) return false;
   if(i==0U) { if(j.parent!=-1) return false; }
-  else if(j.parent<0||static_cast<std::size_t>(j.parent)>=i) return false;
+  else {
+   if(j.parent<0||static_cast<std::size_t>(j.parent)>=i) return false;
+   const auto& parent=rig.joints[static_cast<std::size_t>(j.parent)].bind_position;
+   const double bone_length=std::hypot(j.bind_position.x-parent.x,
+    j.bind_position.y-parent.y,j.bind_position.z-parent.z);
+   if(!finite(bone_length)||bone_length<=1.0e-8) return false;
+  }
   for(std::size_t k=0;k<i;++k) if(rig.joints[k].name==j.name) return false;
  }
  return true;

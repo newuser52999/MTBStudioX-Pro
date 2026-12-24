@@ -10,6 +10,14 @@ int main() {
  if(!rig.status||rig.rig.joints.size()!=16U) return 1;
  const auto mesh=character::generate_humanoid_mesh(recipe,rig.rig);
  if(!mesh.status) { std::cerr<<mesh.status.detail<<'\n'; return 2; }
+ auto collapsed_rig=rig.rig;
+ collapsed_rig.joints[1].bind_position=collapsed_rig.joints[0].bind_position;
+ if(character::generate_humanoid_mesh(recipe,collapsed_rig).status.error!=character::Error::InvalidSkeleton) return 32;
+ collapsed_rig=rig.rig;
+ collapsed_rig.joints[1].bind_position.x=1.0e-9;
+ collapsed_rig.joints[1].bind_position.y=0.0;
+ collapsed_rig.joints[1].bind_position.z=0.0;
+ if(character::generate_humanoid_mesh(recipe,collapsed_rig).status.error!=character::Error::InvalidSkeleton) return 33;
  if(mesh.mesh.vertices.empty()||mesh.mesh.indices.empty()||mesh.mesh.joint_count!=16U) return 3;
  if(!character::validate_character_mesh(mesh.mesh)) return 24;
  auto inward_face=mesh.mesh;
@@ -134,5 +142,5 @@ int main() {
   }
   if(std::abs(sum-1.0)>1.0e-8) return 23;
  }
- std::cout<<"character_mesh_tests: 31 checks passed\n"; return 0;
+ std::cout<<"character_mesh_tests: 33 checks passed\n"; return 0;
 }
