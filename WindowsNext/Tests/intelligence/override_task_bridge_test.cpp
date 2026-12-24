@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <iostream>
 #include <string>
+#include <type_traits>
 
 namespace {
 int failures = 0;
@@ -13,6 +14,9 @@ void check(bool ok, const char* label) {
 
 int main() {
   using namespace mtb::ai::override_v1;
+  static_assert(std::is_default_constructible_v<TaskAuthorization>);
+  static_assert(std::is_copy_constructible_v<TaskAuthorization>);
+  static_assert(!std::is_aggregate_v<TaskAuthorization>);
   UserOverridePolicy policy;
   policy.set_mode(OverrideMode::Temporary);
   OverrideTaskBridge bridge(policy, 4);
@@ -40,6 +44,10 @@ int main() {
   check(bridge.begin_task(submitted.grant.grant_id, "learn-restir", 1001, auth) ==
             SubmissionCode::Granted && auth.valid(),
         "Correct task consumes grant once and receives task authorization");
+  check(auth.task_id() == "learn-restir" &&
+        auth.scope() == OverrideScope::LearningApproval &&
+        auth.expires_at_ms() == submitted.grant.expires_at_ms,
+        "Opaque task token exposes read-only task scope and expiry");
   check(bridge.task_authorized(auth, 2000),
         "Task authorization remains valid before expiry");
   check(bridge.begin_task(submitted.grant.grant_id, "learn-restir", 2000, auth) ==
