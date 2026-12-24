@@ -1,6 +1,7 @@
 #include "../../Source/Core/intelligence/ai_research_learning_bridge.hpp"
 
 #include <filesystem>
+#include <functional>
 #include <iostream>
 #include <string>
 #include <thread>
