@@ -1,0 +1,30 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE PATCH 25
+BM25 Ranking and Exact-Phrase Boost for Local Learning Retrieval
+
+ADDED
+- Separate C++20 BM25 index over the identified learning journal record type.
+- Term-frequency postings and document-length normalization.
+- Configurable BM25 k1 and b parameters with finite/range validation.
+- Inverse-document-frequency scoring and deterministic tie-breaking.
+- Optional exact phrase boost after bounded token normalization.
+- Verified content-ID records indexed by default; legacy/unverified records require explicit opt-in.
+- Bounded record count, token count per document and token length.
+- Standalone CMake/CTest target and seven regression checks.
+
+IMPORTANT LIMITATIONS
+- BM25 is lexical retrieval, not semantic understanding or model training.
+- Search currently treats fields as one document; field-specific boosts and structured filters remain future work.
+- Phrase matching uses normalized token order and is bounded by the document token cap.
+- Index is in-memory and rebuilt from the journal; no persistence or incremental update.
+- This adapter is not wired into the production Hybrid runtime.
+- Test source is authored but has not been compiled or executed here.
+
+NEXT
+- Add task-context query construction, evidence filters and feedback capture.
+- Compare BM25 against Patch 24 keyword baseline using a labelled retrieval benchmark.
+- Integrate behind an explicit opt-in adapter after build and regression verification.
+
+BOUNDARIES
+- Isolated Patch 25 branch based on Patch 24.
+- No main, Editor, AppShell, root CMakeLists.txt or CI changes.
+- No claims of production completion or AI self-training.
