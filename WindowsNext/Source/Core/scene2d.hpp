@@ -12,7 +12,10 @@ struct Bounds {
  bool valid()const{return std::isfinite(x)&&std::isfinite(y)&&std::isfinite(width)&&std::isfinite(height)&&width>=0&&height>=0&&std::isfinite(x+width)&&std::isfinite(y+height);}
  bool intersects(const Bounds& b)const{
   if(!valid()||!b.valid()||width<=0||height<=0||b.width<=0||b.height<=0)return false;
-  return b.x<x+width && x<b.x+b.width && b.y<y+height && y<b.y+b.height;
+  // Positive stored extents can round back to their origin. Require a
+  // strictly positive intersection of the represented endpoint intervals.
+  return (std::max)(x,b.x)<(std::min)(x+width,b.x+b.width) &&
+         (std::max)(y,b.y)<(std::min)(y+height,b.y+b.height);
  }
 };
 struct Object {
