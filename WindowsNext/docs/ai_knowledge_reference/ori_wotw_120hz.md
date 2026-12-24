@@ -63,3 +63,10 @@ Added an isolated adapter on this PR branch:
 The adapter deliberately reuses the existing `Motion`, `Input` and `Tuning` data types without changing the shared platformer implementation. It translates Ori's conventional Y-up Bash/Launch aim into the existing engine's Y-down coordinate system, reuses coyote/jump-buffer/double-jump/dash state, and supplies asymmetric gravity, jump-release cutting, Bash target deflection, grapple reel/detach, Launch, shard damage, melee energy, Spike and healing helpers.
 
 **Build status:** the test source is committed but has not been compiled in the repository's CMake/CTest workflow. No Windows/MSVC or target-hardware test is claimed. The PR branch contains the existing platformer headers, but the owning integration branch must reconcile its current head before cherry-picking or merging. Claude owns CMake/CI and application wiring under the current coordination ledger.
+
+
+### Adapter hardening pass (2026-12-24)
+
+A follow-up source review found that finite input values can still overflow during integration (for example, a large position plus a large finite velocity). The adapter now computes movement, Bash, Launch and grapple changes in candidate state and commits only if the result remains finite. Combat damage inputs and computed products are validated before health or energy are changed. Regression assertions were added for overflow rejection and unchanged state.
+
+These are source-level changes only. The new test still requires C++20 compilation and execution in the repository's coordinated CTest workflow; no pass is claimed.
