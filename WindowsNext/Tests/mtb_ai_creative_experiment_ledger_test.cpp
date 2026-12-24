@@ -13,6 +13,12 @@ static mtb::ai::creative::ExperimentRecord sample(
     r.algorithm_version = "1.0";
     r.benchmark_version = "quality-suite-2";
     r.source_revision = "rev-creative";
+    r.hardware_profile = "test-reference-hardware";
+    r.runtime_configuration = "CPU-Deterministic";
+    r.input_fingerprint = "sha256:fixed-character-fixture";
+    r.random_seed = 0x4d544258u;
+    r.toolchain_fingerprint = "MSVC-19.4-CXX17-W4";
+    r.measurement_protocol = "warmup-3-measure-10-median-v1";
     r.output_hash = "sha256:output";
     r.evidence_reference = "artifact://experiment";
     r.lesson = outcome == ExperimentOutcome::Failed ? "Topology collapse at high density." : "Stable fixture result.";
@@ -245,5 +251,19 @@ int main() {
     }
     if (legacy_metadata.compare("candidate", "baseline", "character-humanoid-v2",
         "quality-suite-2").comparable) return 46;
+
+    // An incomplete measurement protocol is independently insufficient,
+    // even when input, seed and toolchain metadata otherwise match.
+    CreativeExperimentLedger missing_protocol;
+    for (int i = 0; i < 6; ++i) {
+        auto candidate_run = sample(("candidate-no-protocol-" + std::to_string(i)).c_str(),
+            "candidate", 0.95);
+        auto baseline_run = sample(("baseline-no-protocol-" + std::to_string(i)).c_str(),
+            "baseline", 0.70);
+        baseline_run.measurement_protocol = "unspecified";
+        if (!missing_protocol.add(candidate_run) || !missing_protocol.add(baseline_run)) return 47;
+    }
+    if (missing_protocol.compare("candidate", "baseline", "character-humanoid-v2",
+        "quality-suite-2").comparable) return 48;
     return 0;
 }
