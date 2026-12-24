@@ -24,7 +24,8 @@ class ImagePreview {
  Dx12SpriteTextures filtered_;
  gpu_lab::Shape shape_{};
  gpu_lab::FrameHold hold_;
- bool held_=false;
+ bool held_=false,limited_=false;
+ gpu_lab::UmaStudyRecovery recovery_;
 
  bool dispatch(ID3D12GraphicsCommandList* list){
   auto transition=[&](ID3D12Resource* r,D3D12_RESOURCE_STATES before,D3D12_RESOURCE_STATES after){
@@ -43,16 +44,18 @@ class ImagePreview {
 
 public:
  bool held()const{return held_;}
+ bool waiting()const{return recovery_.waiting();}
+ bool limited()const{return limited_;}
  bool uses_compute()const{return shader_!=nullptr;}
  // Called for a new source or a changed preview policy after the last
  // submission fence. Filter once per upload, never per presented frame.
- bool prepare(Dx12Device& device,const RgbaImage& image,UINT width,UINT height,upscale::RenderPlan plan,std::shared_ptr<const GpuFilters> filters={}){
+ bool prepare(Dx12Device& device,const RgbaImage& image,UINT width,UINT height,upscale::RenderPlan plan,std::shared_ptr<const GpuFilters> filters={},
+              const gpu_lab::UmaMemory* additional_limit=nullptr){
   if(attempted_||!device.active()||image.pixels.empty()||!width||!height)return false;
   attempted_=true;
   width_=width;
   height_=height;
   active_=plan;
-  if(!pipeline_.start(device.device(),DXGI_FORMAT_R8G8B8A8_UNORM)||!cache_.start(device.device(),1))return false;
   mtb::images::FitResult fit;
   if(!mtb::images::fit_image(image.width,image.height,width,height,mtb::images::FitMode::contain,fit))return false;
   const auto& dst=fit.destination;
@@ -60,22 +63,46 @@ public:
   const auto h=static_cast<unsigned>(std::round(dst.height));
   filters_=std::move(filters);
   shape_={image.width,image.height,w,h};
+  // Read only on a new upload. A diagnostic cap can tighten admission,
+  // never bypass an actual Radeon budget or authorize a new shader.
+  const bool unified=filters_?filters_->radeon():is_radeon_890m(device);
+  auto memory=unified?read_uma_memory(device):gpu_lab::UmaMemory{};
+  auto estimate=[&](UINT a,UINT b,UINT c=0,UINT e=0){
+   return unified||additional_limit?dx12_uma_bytes(device.device(),UmaWork::Preview,a,b,c,e):0;
+  };
+  auto fits=[&](std::uint64_t gpu,std::uint64_t cpu=0){
+   if(!unified&&!additional_limit)return true;
+   return gpu&&(!unified||memory.permits(gpu,cpu))&&
+          (!additional_limit||additional_limit->permits(gpu,cpu));
+  };
   // Keep the compute result in GPU memory. The sprite pass samples it in
   // this same submission, without a CPU readback or a second upload.
   if(filters_&&image.pixels.size()<=64u*1024*1024&&std::uint64_t(w)*h<=16u*1024*1024){
    const auto* shader=filters_->verified(device,shape_);
    auto* d=device.device();
-   if(shader&&resources_.start(d,image.width,image.height,w,h)&&
+   const auto need=estimate(image.width,image.height,w,h);
+   if(shader&&unified&&!fits(need)){
+    filters_->release_idle();
+    memory=read_uma_memory(device);
+   }
+   if(shader&&!fits(need))limited_=true;
+   if(shader&&!limited_&&resources_.start(d,image.width,image.height,w,h)&&
       transfer_.start(d,resources_.input(),resources_.output(),image.pixels,false)&&
       filtered_.start(d,1)&&filtered_.bind(d,0,resources_.output()))shader_=shader;
    else{resources_={};transfer_={};filtered_={};}
   }
-  if(!shader_&&(plan.try_area(image.pixels,image.width,image.height,w,h,reduced_.pixels)||
+  if(!shader_&&(plan.coverage||plan.alpha_linear)&&fits(estimate(w,h),4ull*w*h)&&
+     (plan.try_area(image.pixels,image.width,image.height,w,h,reduced_.pixels)||
      plan.try_enlarge(image.pixels,image.width,image.height,w,h,reduced_.pixels))){
    reduced_.width=w;
    reduced_.height=h;
   }
   const auto& texture=reduced_.pixels.empty()?image:reduced_;
+  if(!shader_&&reduced_.pixels.empty()&&!fits(estimate(texture.width,texture.height))){
+   limited_=true;
+   return false;
+  }
+  if(!pipeline_.start(device.device(),DXGI_FORMAT_R8G8B8A8_UNORM)||!cache_.start(device.device(),1))return false;
   RenderSprite sprite{{1,{dst.x,dst.y,dst.width,dst.height},{0,0,shader_?w:texture.width,shader_?h:texture.height,1,0}},1,0,0,1,1};
   return prepare_batch(build_quads({sprite},width,height),batch_)&&upload_vertices(device.device(),batch_,buffer_);
  }
@@ -101,7 +128,13 @@ public:
             gpu_lab::Incident* incident=nullptr){
   held_=false;
   if(incident)*incident={};
-  if(!width||!height||!viewport.frame_ready())return false;
+  if(!width||!height||!viewport.frame_ready()||!device.active())return false;
+  const auto now=gpu_lab::UmaGuard::Clock::now();
+  const bool retry=recovery_.waiting();
+  if(retry&&!recovery_.ready(now,[&]{return read_uma_memory(device);})){
+   held_=true;
+   return true;
+  }
   // A successful clear_frame waits for its fence. Never release cached
   // resources on a failed submission or timed-out viewport.
   if(ready_&&(filters!=filters_||plan.coverage!=active_.coverage||plan.alpha_linear!=active_.alpha_linear||width!=width_||height!=height_))reset();
@@ -115,7 +148,16 @@ public:
    if(ok)hold_.mark(viewport.presented_revision());
    return ok;
   }
-  if(!prepare(device,image,width,height,plan,filters))return viewport.clear_frame(device,monitor);
+  if(image.pixels.empty())return viewport.clear_frame(device,monitor);
+  if(!prepare(device,image,width,height,plan,filters)){
+   // Nothing was submitted. Release partial resources and clear the old
+   // image just once. A further failure requires an explicit Retry.
+   const bool wait=limited_&&!retry;
+   reset();
+   if(!wait){viewport.clear_frame(device,monitor);return false;}
+   recovery_.arm(now);
+   return viewport.clear_frame(device,monitor);
+  }
   bool uploaded=false;
   const bool ok=viewport.clear_frame(device,monitor,[&](ID3D12GraphicsCommandList* list){
    uploaded=record(device,list,image);
@@ -127,8 +169,9 @@ public:
   if(ok){
    cache_.release_staging_after_fence();
    transfer_={};resources_={}; // filtered_ owns the output until reset
-   ready_=uploaded;
-   if(uploaded)hold_.mark(viewport.presented_revision());
+   if(!uploaded){reset();return false;}
+   ready_=true;
+   hold_.mark(viewport.presented_revision());
   }
   return ok;
  }
@@ -137,7 +180,7 @@ public:
   cache_.reset_after_fence();
   filters_.reset();shader_=nullptr;resources_={};transfer_={};filtered_={};
   pipeline_={};buffer_={};batch_={};reduced_={};
-  hold_={};held_=false;
+  hold_={};held_=limited_=false;recovery_.cancel();
   ready_=attempted_=record_failed_=false;active_={};
  }
 };

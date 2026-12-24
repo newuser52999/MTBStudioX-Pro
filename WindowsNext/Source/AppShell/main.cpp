@@ -281,7 +281,8 @@ static void refresh_status(){
  text+=dx12.active()?L" | Active: DX12":L" | Active: none";
  text+=L" | Compute: ";
  switch(resolve(preferences.compute,hardware)){case Compute::CPU:text+=L"CPU";break;case Compute::GPU:text+=L"GPU detected";break;case Compute::NPU:text+=L"NPU detected";break;default:text+=L"Unavailable";break;}
- text+=frame_ok?L" | DX12 preview presented":dx12.active()?L" | DX12 device only":L" | No active graphics device";
+ if(!character_mode&&gpu_preview.waiting())text+=L" | Preview waiting for shared memory";
+ else text+=frame_ok?L" | DX12 preview presented":dx12.active()?L" | Preview stopped. Retry renderer.":L" | No active graphics device";
  const auto filters=local_ai.gpu_filters();
  std::wstring counters;
  if(frame_ok&&filters&&filters->live_preview(dx12)&&
@@ -301,6 +302,7 @@ static void refresh_status(){
   }else if(!imported_image.pixels.empty()){
    counters=L"Live DX12   /   Image   /   "+std::to_wstring(held_images)+L" redraws saved";
    text+=L" | AI live image held "+std::to_wstring(held_images);
+   if(gpu_preview.limited())text+=L" | Reduced GPU memory use";
   }
  }
  if(filters&&filters->radeon()&&(preferences.compute==Compute::GPU||preferences.compute==Compute::Automatic)){
@@ -1049,6 +1051,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   // Never reset a viewport with an outstanding or uncertain submission.
   if(!frame_ok&&viewport.frame_ready()){
    viewport.invalidate();
+   if(!character_mode)gpu_preview.reset();
    history.reset();cpu_monitor.reset();frames=0;fps=0;
    sample_start=character_tick=std::chrono::steady_clock::now();
    frame_ok=SetTimer(w,1,16,nullptr)!=0;
@@ -1533,6 +1536,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  else if(character_mode){frame_ok=mtb::sprites::update_characters(preview_characters,character_playing?animation_delta:0)&&character_preview.frame(viewport,dx12,character_scene,preview_characters,{{1,1,preview_atlas.width,preview_atlas.height}},preview_rect.right,preview_rect.bottom,monitoring,filters,&incident);}
   else {
+   const bool was_waiting=gpu_preview.waiting();
    frame_ok=gpu_preview.frame(viewport,dx12,imported_image,UINT(preview_rect.right),UINT(preview_rect.bottom),
                               monitoring,thumbnail_plan(),filters,&incident);
    // The recorder rejected this list before submission. Retry on the
@@ -1542,13 +1546,14 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     frame_ok=gpu_preview.frame(viewport,dx12,imported_image,UINT(preview_rect.right),UINT(preview_rect.bottom),
                                monitoring,thumbnail_plan());
    }
+   if(frame_ok&&was_waiting!=gpu_preview.waiting())refresh_status();
   }
   if(incident&&dx12.active()){
    if(filters&&incident.transient())filters->update_memory(dx12,true);
    local_ai.observe_gpu_fault(incident);
   }
   const bool retained=frame_ok&&(character_mode?character_preview.live().held():gpu_preview.held());
-  if(retained&&!character_mode)++held_images;
+  if(retained&&!character_mode&&!gpu_preview.waiting())++held_images;
   if(character_mode&&frame_ok&&!incident&&filters&&!filters->conserving()&&!retained&&character_preview.live().tuner().rounds())
    local_ai.observe_live_window(filters,character_preview.live().tuner().window());
   if(!frame_ok&&dx12.device()&&!dx12.active())

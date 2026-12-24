@@ -37,7 +37,7 @@ inline bool execute_dx12_provider(
    // UMA staging, readback and the destination vector use system memory.
    // Recheck after releasing a completed working set. This guard applies
    // even to a shape for which the original shader is still selected.
-   const auto bytes=gpu_lab::uma_resize_bytes(a,b,c,e);
+   const auto bytes=dx12_uma_bytes(d.device(),UmaWork::Resize,a,b,c,e);
    const auto fits=[&]{return bytes&&read_uma_memory(d).permits(bytes,image_bytes(c,e));};
    if(!fits()){
     if(filters)filters->release_idle();

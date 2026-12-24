@@ -404,6 +404,35 @@ int main(int argc,char** argv){
         const auto original=draw(device,input,{});
         const auto active=draw(device,input,{true});
         REQUIRE(draw(device,input,{},study.filters)==active);
+        // The injected budget is an upper limit only. It cannot make a
+        // physical machine pass admission. Allow just the reduced upload.
+        {
+            using namespace mtb::gpu_lab;
+            mtb::sprites::ImagePreview limited;
+            const auto upload=mtb::dx12_uma_bytes(device.device(),mtb::UmaWork::Preview,width,height);
+            const auto compute=mtb::dx12_uma_bytes(device.device(),mtb::UmaWork::Preview,input.width,input.height,width,height);
+            REQUIRE(upload>=uma_preview_bytes(width,height));
+            REQUIRE(compute>=uma_preview_bytes(input.width,input.height,width,height));
+            const auto tall=mtb::dx12_uma_bytes(device.device(),mtb::UmaWork::Resize,1,16384,2,8192);
+            REQUIRE(tall>=uma_resize_bytes(1,16384,2,8192));
+            REQUIRE(!mtb::dx12_uma_bytes(nullptr,mtb::UmaWork::Resize,1,2,3,4));
+            std::cout<<"DX12 narrow texture allocation bytes "<<tall<<" / linear estimate "<<uma_resize_bytes(1,16384,2,8192)<<std::endl;
+            REQUIRE(upload<compute);
+            UmaMemory cap{32768*mib,8192*mib,8192*mib,7680*mib-upload};
+            REQUIRE(limited.prepare(device,input,width,height,{true},study.filters,&cap));
+            REQUIRE(limited.limited()&&!limited.uses_compute());
+            REQUIRE(draw_target(device,[&](auto* list){return limited.record(device,list,input);})==active);
+            limited.reset();
+            ++cap.usage;
+            REQUIRE(!limited.prepare(device,input,width,height,{true},study.filters,&cap));
+            REQUIRE(limited.limited()&&!limited.uses_compute());
+            limited.reset();
+            cap.usage=7680*mib-compute;
+            REQUIRE(limited.prepare(device,input,width,height,{true},study.filters,&cap));
+            REQUIRE(limited.uses_compute()&&!limited.limited());
+            REQUIRE(draw_target(device,[&](auto* list){return limited.record(device,list,input);})==active);
+            std::cout<<"PASS simulated preview budget, reduced upload, one-byte rejection and restored compute, 320 pixels"<<std::endl;
+        }
         const auto reverted=draw(device,input,{});
         REQUIRE(original==reverted && active!=original);
         for(std::size_t i=0;i<active.size();i+=4){

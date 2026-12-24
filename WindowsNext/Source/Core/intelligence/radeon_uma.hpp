@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <limits>
 #include <string_view>
 
 namespace mtb::ai::v2::gpu {
@@ -49,15 +50,40 @@ struct UmaMemory {
     bool can_resume()const{return permits(128*mib,384*mib);}
 };
 
-// Two default textures plus row-padded upload/readback heaps. Conservatively
+// A default texture and its row-padded staging heap. Conservatively
 // round each allocation separately, even for very narrow, tall images.
-inline std::uint64_t uma_resize_bytes(unsigned w,unsigned h,unsigned dw,unsigned dh){
-    if(!w||!h||!dw||!dh||w>16384||h>16384||dw>16384||dh>16384)return 0;
+inline std::uint64_t uma_texture_pair(unsigned w,unsigned h){
+    if(!w||!h||w>16384||h>16384)return 0;
     const auto align=[](std::uint64_t n){return (n+65535)&~65535ull;};
-    const auto pair=[&](std::uint64_t width,std::uint64_t height){
-        return align(width*height*4)+align(((width*4+255)&~255ull)*height);
-    };
-    return pair(w,h)+pair(dw,dh)+4*mib;
+    return align(4ull*w*h)+align(((4ull*w+255)&~255ull)*h);
+}
+inline std::uint64_t uma_resize_bytes(unsigned w,unsigned h,unsigned dw,unsigned dh){
+    const auto input=uma_texture_pair(w,h),output=uma_texture_pair(dw,dh);
+    return input&&output?input+output+4*mib:0;
+}
+// Image preview keeps its filtered texture on the GPU, so it needs no
+// output readback. A CPU reduction needs only the *smaller* upload pair
+// plus a temporary RGBA result in system RAM.
+inline std::uint64_t uma_preview_bytes(unsigned w,unsigned h,unsigned dw=0,unsigned dh=0){
+    const auto input=uma_texture_pair(w,h);
+    if(!input)return 0;
+    if(!dw&&!dh)return input+4*mib;
+    if(!dw||!dh||dw>16384||dh>16384)return 0;
+    return input+((4ull*dw*dh+65535)&~65535ull)+4*mib;
+}
+
+// The driver may require larger texture allocations for tiled layouts.
+// Replace only that texture's portion of the estimate, preserving padded
+// staging, overhead and any larger minimum already allowed for the texture.
+inline std::uint64_t uma_with_allocation(std::uint64_t estimate,unsigned w,unsigned h,
+                                         std::uint64_t allocation){
+    constexpr auto largest=(std::numeric_limits<std::uint64_t>::max)();
+    if(!w||!h||w>16384||h>16384||!allocation||allocation==largest)return 0;
+    const auto linear=(4ull*w*h+65535)&~65535ull;
+    if(estimate<linear)return 0;
+    if(allocation<=linear)return estimate;
+    const auto rest=estimate-linear;
+    return allocation>largest-rest?0:rest+allocation;
 }
 
 // Persist only a bounded count and UTC timestamp. Once restored, all
