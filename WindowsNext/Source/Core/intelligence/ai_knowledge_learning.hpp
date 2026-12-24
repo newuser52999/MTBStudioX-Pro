@@ -210,7 +210,29 @@ public:
   bool upsert(const KnowledgeEntry& e) {
     if (!valid(e)) return false;
     std::lock_guard<std::mutex> lock(mutex_);
-    for (auto& current : entries_) if (current.id == e.id) { current = e; return true; }
+    for (auto& current : entries_) {
+      if (current.id != e.id) continue;
+
+      const bool unchanged =
+          current.domain == e.domain && current.title == e.title &&
+          current.content == e.content && current.tags == e.tags &&
+          current.source == e.source && current.verified == e.verified &&
+          current.confidence == e.confidence && current.timestamp == e.timestamp;
+      if (unchanged) return true;
+
+      // An ID is a stable knowledge identity, not permission to overwrite
+      // stronger evidence. Verification outranks confidence; within the same
+      // verification tier, confidence then timestamp must strictly improve.
+      if (current.verified && !e.verified) return false;
+      if (current.verified == e.verified) {
+        if (e.confidence < current.confidence) return false;
+        if (e.confidence == current.confidence &&
+            e.timestamp <= current.timestamp) return false;
+      }
+
+      current = e;
+      return true;
+    }
     if (entries_.size() >= kMaxEntries) return false;
     entries_.push_back(e);
     return true;
