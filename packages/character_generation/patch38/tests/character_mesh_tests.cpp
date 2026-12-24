@@ -3,6 +3,7 @@
 #include "mtbx/character/hand_pose_binding.hpp"
 #include "mtbx/character/skeletal_pose.hpp"
 #include "mtbx/character/two_bone_ik.hpp"
+#include "mtbx/character/terrain_foot_contact.hpp"
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -295,5 +296,39 @@ int main() {
  ik_input.target.x=std::numeric_limits<double>::quiet_NaN();
  if(character::solve_two_bone_ik(ik_input,preserved_ik)||
     preserved_ik.middle.x!=17.0) return 66;
- std::cout<<"character_mesh_tests: 66 checks passed\n"; return 0;
+ procgen::Terrain foot_terrain{};
+ foot_terrain.samples_x=2U; foot_terrain.samples_z=2U;
+ foot_terrain.size_x=1.0; foot_terrain.size_z=1.0;
+ foot_terrain.heights={0.0,1.0,0.0,1.0};
+ character::TerrainSurfaceSample surface{};
+ if(!character::sample_terrain_surface(foot_terrain,0.5,0.5,surface)) return 67;
+ if(std::abs(surface.position.y-0.5)>1.0e-9||
+    std::abs(surface.slope_degrees-45.0)>1.0e-8||
+    std::abs(surface.normal.y-std::sqrt(0.5))>1.0e-8) return 68;
+ character::FootContactSettings contact{};
+ contact.sole_clearance=0.1; contact.maximum_slope_degrees=50.0;
+ if(!character::place_foot_on_terrain(foot_terrain,0.5,0.5,contact,surface)||
+    std::abs(surface.position.y-0.6)>1.0e-9) return 69;
+ contact.maximum_slope_degrees=30.0;
+ surface.position.y=77.0;
+ if(character::place_foot_on_terrain(foot_terrain,0.5,0.5,contact,surface)||
+    surface.position.y!=77.0) return 70;
+ if(character::sample_terrain_surface(foot_terrain,-0.1,0.5,surface)) return 71;
+ auto malformed_terrain=foot_terrain;
+ malformed_terrain.heights.pop_back();
+ if(character::sample_terrain_surface(malformed_terrain,0.5,0.5,surface)) return 72;
+ malformed_terrain=foot_terrain;
+ malformed_terrain.heights[0]=std::numeric_limits<double>::quiet_NaN();
+ if(character::sample_terrain_surface(malformed_terrain,0.1,0.1,surface)) return 73;
+ contact.maximum_slope_degrees=90.0;
+ if(character::place_foot_on_terrain(foot_terrain,0.5,0.5,contact,surface)) return 74;
+ procgen::Terrain flat_terrain{};
+ flat_terrain.samples_x=3U; flat_terrain.samples_z=3U;
+ flat_terrain.size_x=2.0; flat_terrain.size_z=2.0;
+ flat_terrain.heights.assign(9U,2.0);
+ contact.maximum_slope_degrees=1.0;
+ if(!character::place_foot_on_terrain(flat_terrain,2.0,2.0,contact,surface)||
+    std::abs(surface.position.y-2.1)>1.0e-9||
+    std::abs(surface.normal.y-1.0)>1.0e-9) return 75;
+ std::cout<<"character_mesh_tests: 75 checks passed\n"; return 0;
 }
