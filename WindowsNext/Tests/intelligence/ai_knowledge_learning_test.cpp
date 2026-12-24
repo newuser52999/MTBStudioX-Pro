@@ -162,6 +162,47 @@ int main() {
         protected_recall[1].id != "protected:unverified-success",
     "Verified success and failure lessons remain available under retention pressure");
 
+  EnhancedEpisodicMemoryStore upgrade_store(8);
+  AlgorithmLearningRecord candidate;
+  candidate.id = "upgrade:qwen-pid";
+  candidate.studio = StudioDomain::Game;
+  candidate.algorithm_id = "algo:qwen-pid-candidate";
+  candidate.profile_name = "AAA Racing";
+  candidate.outcome = LearningOutcome::Partial;
+  candidate.why_explanation = "Qwen-proposed PID gain adjustment; not yet benchmark verified.";
+  candidate.provenance = "provider=Qwen; model=qwen-model-id";
+  candidate.tick = 20;
+  check(upgrade_store.record(candidate), "Store unverified model research candidate");
+  check(!upgrade_store.promote_verified(candidate.id, "", "benchmark report", 30),
+    "Reject promotion without a named reviewer");
+  check(!upgrade_store.promote_verified(candidate.id, "reviewer", "", 30),
+    "Reject promotion without evidence");
+  check(!upgrade_store.recall("qwen pid", StudioDomain::Game, 4, true).size(),
+    "Unverified model candidate excluded from verified-only recall");
+  check(upgrade_store.promote_verified(candidate.id, "human-reviewer",
+    "Benchmark suite B-104 passed; source and licence checked.", 31),
+    "Reviewer can promote existing candidate with recorded evidence");
+  const auto upgraded = upgrade_store.recall("qwen pid", StudioDomain::Game, 4, true);
+  check(upgraded.size() == 1 && upgraded.front().verified &&
+        upgraded.front().provenance.find("human-reviewer") != std::string::npos &&
+        upgraded.front().provenance.find("Benchmark suite B-104") != std::string::npos,
+    "Promoted record becomes verified and retains reviewer evidence");
+  check(!upgrade_store.promote_verified(candidate.id, "second-reviewer",
+    "duplicate approval", 32),
+    "Already verified record cannot be promoted a second time");
+
+  const auto upgrade_file = dir / "upgrade-learning.mtblearn";
+  check(upgrade_store.save_to_file(upgrade_file),
+    "Persist promoted record and its audit evidence");
+  EnhancedEpisodicMemoryStore upgrade_reloaded(8);
+  check(upgrade_reloaded.load_from_file(upgrade_file),
+    "Reload promoted learning record");
+  const auto persisted_upgrade = upgrade_reloaded.recall("qwen pid",
+    StudioDomain::Game, 4, true);
+  check(persisted_upgrade.size() == 1 &&
+        persisted_upgrade.front().provenance.find("Benchmark suite B-104") != std::string::npos,
+    "Verification promotion and evidence survive restart");
+
   std::atomic_bool thread_failed{false};
   EnhancedEpisodicMemoryStore concurrent(256);
   std::thread writer([&] {
