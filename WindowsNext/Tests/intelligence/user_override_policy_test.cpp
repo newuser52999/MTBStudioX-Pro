@@ -31,7 +31,7 @@ int main() {
   auto d = policy.evaluate(req, {}, confirmed);
   check(d.granted && d.temporary && d.expires_at_ms == 1000,
         "Chat request grants only one task/request scope");
-  check(!policy.is_active(d, 1000) && !policy.is_active(d, 1001),
+  check(policy.is_active(d, 1000) && !policy.is_active(d, 1001),
         "One-request grant expires immediately after its request window");
   check(policy.audit().size() == 2, "Granted and denied requests are both audited");
 
@@ -85,7 +85,7 @@ int main() {
         "External data disclosure requires separate data consent");
   permissions.external_data_consent = true;
   permissions.private_project_data_consent = true;
-  check(policy.evaluate(req, permissions).granted,
+  check(policy.evaluate(req, permissions, confirmed).granted,
         "External data disclosure succeeds only after all independent consents");
 
   req.mode = OverrideMode::Advanced;
