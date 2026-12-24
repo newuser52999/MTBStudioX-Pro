@@ -40,6 +40,7 @@ private:
  bool left_=false,right_=false;
  QTimer timer_;
  QElapsedTimer clock_;
+ bool showFace_=false;
  QImage ember_{":/editor/ember.png"},basin_{":/editor/basin.jpg"};
  double camera_x_=0,stride_=0;
  unsigned failures_=0;

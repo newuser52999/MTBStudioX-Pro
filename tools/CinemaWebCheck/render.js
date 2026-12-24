@@ -32,7 +32,7 @@ export function classify(name) {
   return /nvidia|geforce|quadro|radeon|amd|intel|adreno|apple (m|a)\d|mali-/i.test(name) ? 'Hardware reported' : 'Unconfirmed';
 }
 
-export function renderer(gl, scene, source) {
+export function renderer(gl, scene, source, skinMaps=[]) {
   const fb = gl.FRAMEBUFFER, tex = gl.TEXTURE_2D;
   const attributes = ['point','normal','color','joint','surface'];
   const objects = [];
@@ -70,6 +70,10 @@ export function renderer(gl, scene, source) {
     gl.uniform1f(location('scale'),scene.scale);
     gl.uniform1i(location('shade'),0);
     gl.uniform1i(location('field'),1);
+    if (skinMaps.length===2) {
+      gl.uniform1i(location('skinMap'),2);
+      gl.uniform1i(location('skinNormal'),3);
+    }
     const eye=location('eye'), travel=location('travel'), bones=location('bones[0]');
     const vp=location('vp'), inverse=location('inverseVP');
     return f => {
@@ -123,6 +127,12 @@ export function renderer(gl, scene, source) {
       gl.enableVertexAttribArray(i);
       gl.vertexAttribPointer(i,count,gl.FLOAT,false,48,[0,12,24,36,40][i]);
     });
+    skinMaps.forEach((map,i)=>{
+      gl.activeTexture(gl.TEXTURE2+i);
+      gl.bindTexture(tex,own(gl.createTexture(),gl.deleteTexture));
+      gl.texImage2D(tex,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,map);
+      gl.generateMipmap(tex);
+    });
     gl.activeTexture(gl.TEXTURE0);
     const shadow=target(1024,1024,true);
     for (const filter of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])
@@ -132,6 +142,12 @@ export function renderer(gl, scene, source) {
     gl.texImage2D(tex,0,gl.R8,256,256,0,gl.RED,gl.UNSIGNED_BYTE,scene.noise);
     gl.texParameteri(tex,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
     gl.generateMipmap(tex);
+    skinMaps.forEach((map,i)=>{
+      gl.activeTexture(gl.TEXTURE2+i);
+      gl.bindTexture(tex,own(gl.createTexture(),gl.deleteTexture));
+      gl.texImage2D(tex,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,map);
+      gl.generateMipmap(tex);
+    });
     gl.activeTexture(gl.TEXTURE0);
     const draw = () => gl.drawElements(gl.TRIANGLES,scene.triangles.length,gl.UNSIGNED_INT,0);
     const base=objects.length;

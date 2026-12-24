@@ -36,9 +36,14 @@ struct Renderer::Data {
  QOpenGLVertexArrayObject vao;
  QOpenGLBuffer vertices,indices{QOpenGLBuffer::IndexBuffer};
  std::unique_ptr<Fbo> shadow,screen;
- GLuint noise=0;
+ GLuint noise=0,skin[2]{};
+ float lidWeight=0;
+ std::vector<Vertex> face;
  ~Data(){
-  if(gl&&context.makeCurrent(surface)&&noise)gl->glDeleteTextures(1,&noise);
+  if(gl&&context.makeCurrent(surface)){
+   gl->glDeleteTextures(1,&noise);
+   gl->glDeleteTextures(2,skin);
+  }
  }
 };
 Renderer::Renderer():d(std::make_unique<Data>()){}
@@ -97,6 +102,17 @@ QString Renderer::init(QOffscreenSurface& surface,const Scene& scene,QSize size)
  gl->glTexImage2D(GL_TEXTURE_2D,0,GL_R8,256,256,0,GL_RED,GL_UNSIGNED_BYTE,field.data());
  gl->glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);
  gl->glGenerateMipmap(GL_TEXTURE_2D);
+ if(scene.recipe.portrait){
+  gl->glGenTextures(2,r.skin);
+  for(int i=0;i<2;++i){
+   const QImage map(i?":/editor/skin-normal.jpg":":/editor/skin.jpg");
+   if(map.isNull())return QObject::tr("Could not load the portrait textures.");
+   const auto data=map.convertToFormat(QImage::Format_RGBA8888);
+   gl->glBindTexture(GL_TEXTURE_2D,r.skin[i]);
+   gl->glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,data.width(),data.height(),0,GL_RGBA,GL_UNSIGNED_BYTE,data.constBits());
+   gl->glGenerateMipmap(GL_TEXTURE_2D);
+  }
+ }
  r.context.doneCurrent();
  return {};
 }
@@ -121,6 +137,15 @@ QImage Renderer::frame(const Scene& scene,int index){
  };
  auto draw=[&]{gl->glDrawElements(GL_TRIANGLES,int(scene.indices.size()),GL_UNSIGNED_INT,nullptr);};
  r.vao.bind();
+ const float weight=scene.blink(index);
+ if(!scene.blinkOffsets.empty()&&weight!=r.lidWeight){
+  const auto start=scene.vertices.begin()+scene.skinStart;
+  r.face.assign(start,start+scene.blinkOffsets.size());
+  for(std::size_t i=0;i<r.face.size();++i)r.face[i].position+=scene.blinkOffsets[i]*weight;
+  r.vertices.bind();
+  r.vertices.write(int(scene.skinStart*sizeof(Vertex)),r.face.data(),int(r.face.size()*sizeof(Vertex)));
+  r.lidWeight=weight;
+ }
  gl->glEnable(GL_DEPTH_TEST);
  r.shadow->bind();gl->glViewport(0,0,r.shadow->width(),r.shadow->height());
  gl->glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
@@ -133,6 +158,13 @@ QImage Renderer::frame(const Scene& scene,int index){
  bind(r.land);r.land.setUniformValue("shade",0);r.land.setUniformValue("field",1);
  r.land.setUniformValue("inverseVP",vp.inverted());gl->glDrawArrays(GL_TRIANGLES,0,3);
  gl->glEnable(GL_DEPTH_TEST);bind(r.actor);r.actor.setUniformValue("vp",vp);
+ if(scene.recipe.portrait){
+  for(int i=0;i<2;++i){
+   gl->glActiveTexture(GL_TEXTURE2+i);gl->glBindTexture(GL_TEXTURE_2D,r.skin[i]);
+   r.actor.setUniformValue(i?"skinNormal":"skinMap",2+i);
+  }
+  gl->glActiveTexture(GL_TEXTURE0);
+ }
  r.actor.setUniformValue("shade",0);r.actor.setUniformValue("field",1);draw();
  r.vao.release();
  auto image=r.screen->toImage().convertToFormat(QImage::Format_RGB888);

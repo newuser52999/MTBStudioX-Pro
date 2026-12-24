@@ -49,3 +49,5 @@ python tools/CinemaWebCheck/bake_stage.py build-browser/export_cinema --browser 
 ```
 
 The script checks for empty or clipped cells before writing ember.png and basin.jpg under WindowsNext/Source/Editor/resources. To compare a new bake without overwriting the packaged assets, supply an alternate directory with `--output`.
+
+For the optional unhelmeted sheet, append `--portrait /path/to/qt6/libexec/rcc` to the same command. This builds a temporary Qt resource bundle from the local editor resources and writes only ember-face.png. The open-face model and images use an adapted CC BY 3.0 head scan. See the [editor credit](../../WindowsNext/Source/Editor/THIRD_PARTY_NOTICES.txt) for attribution when publishing.

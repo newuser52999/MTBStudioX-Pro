@@ -29,7 +29,7 @@ bool PlayTestView::start(const stage::InteractiveStage& objects,const stage::Sta
  input_={};left_=right_=false;failures_=0;camera_x_=stride_=0;
  clock_.start();timer_.start(16);
  setFocus(Qt::OtherFocusReason);
- Q_EMIT status_changed(tr("Play test: A/D or arrows move, Space jumps, J attack, K shield, L heal, R restart, Esc stops."));
+ Q_EMIT status_changed(tr("Play test: A/D or arrows move, Space jumps, J attack, K shield, L heal, H helmet, R restart, Esc stops."));
  update();
  return true;
 }
@@ -68,6 +68,15 @@ void PlayTestView::key(int code,bool down){
   case Qt::Key_J:if(down)input_.attack=true;break;
   case Qt::Key_K:if(down)input_.shield=true;break;
   case Qt::Key_L:if(down)input_.heal=true;break;
+  case Qt::Key_H:
+   if(down){
+    const QImage next(showFace_?":/editor/ember.png":":/editor/ember-face.png");
+    if(!next.isNull()){
+     showFace_=!showFace_;ember_=next;update();
+     if(showFace_)Q_EMIT status_changed(tr("Open face uses the adapted LPS Head by Lee Perry-Smith (CC BY 3.0). See Third-Party Notices for video credits."));
+    }
+   }
+   break;
   case Qt::Key_R:if(down)restart();break;
   case Qt::Key_Escape:if(down)Q_EMIT stop_requested();break;
   default:break;

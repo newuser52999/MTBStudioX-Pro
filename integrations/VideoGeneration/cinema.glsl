@@ -146,7 +146,7 @@ void main() {
 }
 #endif
 #ifdef ACTOR
-uniform sampler2D field, shade;
+uniform sampler2D field, shade, skinMap, skinNormal;
 in vec3 world, n, albedo, rest;
 in vec2 finish;
 const float pi=3.14159265;
@@ -215,6 +215,26 @@ void main() {
     vec3 base=albedo*(1.+grain*.22+mottle*.18+(cloth?.37*weave:0.));
     if(!visor)base=mix(base,vec3(.32,.12,.048),dust*.43);
     rough=clamp(rough+.123*grain+.086*mottle+.2*dust,.09,.94);
+    bool skin=surfaceID==7, eyeSurface=surfaceID==8, hair=surfaceID==9;
+    // UV derivatives produce a tangent frame independent of the joint pose.
+    vec3 dpdx=dFdx(world),dpdy=dFdy(world);
+    vec2 uvx=dFdx(albedo.xy),uvy=dFdy(albedo.xy);
+    if(skin){
+        vec2 st=albedo.xy;
+        vec3 tint=textureGrad(skinMap,st,uvx,uvy).rgb;
+        base=pow(tint,vec3(2.2))*vec3(.72,.62,.54);
+        // Darken the lash line and the recess beneath the brow.
+        vec2 orbit=vec2(abs(st.x-.5)-.072,st.y-.287);
+        float crease=exp(-dot(orbit*vec2(26.,36.),orbit*vec2(26.,36.)));
+        float lashes=exp(-abs(orbit.y)*440.)*(1.-smoothstep(.018,.037,abs(orbit.x)));
+        base*=albedo.z*(1.-.48*crease-.47*lashes);
+        vec3 detail=textureGrad(skinNormal,st,uvx,uvy).xyz*2.-1.;
+        vec3 a=cross(dpdy,N), b=cross(N,dpdx);
+        vec3 T=a*uvx.x+b*uvy.x, B=a*uvx.y+b*uvy.y;
+        float strength=.61*inversesqrt(max(1e-22,max(dot(T,T),dot(B,B))));
+        N=normalize(N*max(.32,detail.z)+(T*detail.x-B*detail.y)*strength);
+        rough=clamp(.53+.095*mottle+.076*grain,.42,.67);
+    }
     vec3 R=reflect(-V,N);
     float nv=max(dot(N,V),.001),nl=max(0.,dot(N,sun));
     float shadow=visibility(world,N,nl)*smoothstep(0.,.14,nl);
@@ -230,10 +250,29 @@ void main() {
     vec3 soft=normalize(vec3(-.65,.89,.6));
     c+=vec3(.42,.58,.78)*(.42*diffuse*max(dot(N,soft),0.)+specular(N,V,soft,f0,max(.37,rough))*.42);
     c+=F*environment(R,rough)*(1.-.76*rough);
-    if(cloth)c+=base*edge*.55;
+    if(cloth){
+        float fold=sin(142.*uv.y+sin(uv.x*52.)*1.7+mottle*1.2);
+        c*=1.+.09*fold+.16*grain;
+        c+=base*edge*.45;
+    }
     if(visor) {
         c+=vec3(.022,.061,.095)*max(R.y,0.);
         c+=vec3(.16,.24,.37)*smoothstep(.67,1.,dot(R,soft))*.42;
+    }
+    if(skin){
+        // Approximate shallow scattering at the terminator and through ears.
+        float wrap=clamp((dot(N,sun)+.46)/1.46,0.,1.);
+        vec3 scatter=vec3(.87,.31,.16)*base*wrap*(1.-nl);
+        float rim=pow(max(0.,dot(V,-sun)),4.)*edge;
+        c+=scatter+vec3(.31,.052,.018)*rim+base*vec3(.18,.112,.09);
+    }
+    if(eyeSurface){
+        c*=.46;
+        c+=vec3(1.,.94,.88)*smoothstep(.984,.999,dot(R,soft))*.58;
+        c+=vec3(1.,.97,.96)*smoothstep(.985,.999,dot(N,normalize(V+vec3(.2,.31,0.))))*.8;
+    }
+    if(hair){
+        c+=base*.24+vec3(.22,.145,.096)*edge*max(0.,dot(N,sun));
     }
     if(lit)c=albedo*4.;
     result=vec4(grade(c),1.);

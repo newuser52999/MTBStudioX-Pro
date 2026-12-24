@@ -1,5 +1,6 @@
 #include "cinema_scene.hpp"
 #include "cinema_materials.hpp"
+#include "cinema_portrait.hpp"
 #include "mtbx/character/locomotion.hpp"
 #include <algorithm>
 #include <cmath>
@@ -33,7 +34,7 @@ bool Recipe::validate(){
 }
 QJsonObject Recipe::settings()const{
  return {{"palette",palettes.at(palette)},{"gait",gaits.at(gait)},{"quality",qualities.at(quality)},
-         {"speed",speed},{"shots",shots}};
+         {"showFace",portrait},{"speed",speed},{"shots",shots}};
 }
 Recipe Recipe::from(const character::CharacterModel& model,const QJsonObject& o){
  Recipe r;
@@ -41,6 +42,14 @@ Recipe Recipe::from(const character::CharacterModel& model,const QJsonObject& o)
  r.height=model.body(character::Body::Height);
  r.build=.85+.35*model.body(character::Body::Shoulders);
  r.legs=.46+.08*model.body(character::Body::Legs);
+ r.portrait=o.value("showFace").toBool();
+ r.faceWidth=.93f+.14f*float(model.face(character::Face::Width));
+ r.faceHeight=.95f+.10f*float(model.face(character::Face::Height));
+ r.jaw=.18f*float(model.face(character::Face::Jawline)-.5);
+ r.hair=model.part_shown(character::Part::Hair);
+ const auto color=model.hair_colour();
+ r.hairTint=QVector3D(color.r,color.g,color.b)/255.f;
+ r.hairTint*=r.hairTint;
  r.palette=int(palettes.indexOf(o.value("palette").toString("ember")));
  r.gait=int(gaits.indexOf(o.value("gait").toString("journey")));
  r.quality=int(qualities.indexOf(o.value("quality").toString("hd")));
@@ -131,7 +140,7 @@ void fit_suit(Scene& scene){
  // Pressure jacket and the life-support pack.
  shell(3,{0,-.113f,0},{.198f*wide,.204f,.128f},primary,.68f,2);
  shell(3,{0,-.022f,0},{.209f*wide,.094f,.135f},trim,.72f,2);
- plate(3,{0,-.079f,-.163f},{.169f*wide,.256f,.09f},seal);
+ plate(3,{0,-.105f,-.163f},{.169f*wide,.256f,.09f},seal);
  plate(3,{0,-.065f,-.204f},{.16f*wide,.23f,.071f},trim);
  plate(3,{0,-.081f,-.271f},{.132f*wide,.18f,.012f},dark);
  for(int k=0;k<10;++k)plate(3,{0,k*.022f-.189f,-.284f},{.105f*wide,.005f,.006f},metal);
@@ -142,74 +151,86 @@ void fit_suit(Scene& scene){
  plate(3,{0,-.114f,.165f},{.066f,.02f,.003f},dark);
  for(int i=0;i<11;++i)plate(3,{-.052f+.0102f*i,-.113f,.169f},{.003f,.008f,.001f},i<8?light:seal);
  for(int i=0;i<4;++i)plate(3,{-.049f+i*.032f,-.163f,.164f},{.011f,.009f,.006f},i==0?brass:metal);
- // Neck seal and interlocking titanium collar.
- shell(4,{0,.043f,0},{.109f,.12f,.101f},dark,.7f);
- for(int i=0;i<4;++i)
-  shell(4,{0,-.048f+i*.018f,0},{.165f-i*.004f,.018f,.16f-i*.004f},i%2?metal:seal,.65f,2);
- for(int k=0;k<3;++k)
-  shell(4,{0,.025f+.014f*k,0},{.115f,.009f,.11f},seal,.66f,2);
- // Pressure helmet with a stepped bezel, inner gasket, crown and visor.
- shell(5,{0,-.035f,-.012f},{.159f,.166f,.167f},trim,.93f,3);
- // Sweep the same aperture for the bezel, seal and curved solar coating.
- // The shared rims avoid nearly coincident surfaces at grazing angles.
- auto lens=[&](unsigned color,float inner,float outer,float back,float front,float bow,int steps){
-  constexpr int sides=80;
-  const auto id=std::size_t(finish(color));
-  auto vertex=[&](V p,V n){
-   scene.vertices.push_back({(bind(5)+V(0,-.033f,0)+p)*s,n.normalized(),linear(color),
-                             5.f,float(id),surfaces[id].roughness});
-  };
-  auto previous=quint32(scene.vertices.size());
-  const bool cap=inner==0;
-  if(cap)vertex({0,0,back},{0,0,1});
-  for(int i=cap?1:0;i<=steps;++i){
-   const float t=float(i)/steps,r=inner+(outer-inner)*t;
-   const float z=back+(front-back)*t+bow*t*(1-t);
-   const float slope=(back-front+bow*(2*t-1))/(outer-inner);
-   const auto ring=quint32(scene.vertices.size());
-   for(int j=0;j<sides;++j){
-    const float a=2*std::numbers::pi_v<float>*j/sides;
-    const float x=std::cos(a),y=std::sin(a);
-    // Rounded rectangle defined by |x|^2.5 + |y|^2.5 = 1.
-    auto power=[](float v,float e){return std::copysign(std::pow(std::abs(v),e),v);};
-    vertex({.164f*r*power(x,.8f),.128f*r*power(y,.8f),z},
-           {slope*power(x,1.2f)/.164f,slope*power(y,1.2f)/.128f,1});
-   }
-   if(i)for(int j=0;j<sides;++j){
-    const int k=(j+1)%sides;
-    auto& ix=scene.indices;
-    if(cap&&i==1)ix.insert(ix.end(),{previous,ring+j,ring+k});
-    else ix.insert(ix.end(),{previous+j,ring+j,ring+k,previous+j,ring+k,previous+k});
-   }
-   previous=ring;
+ if(scene.recipe.portrait){
+  shell(4,{0,-.058f,0},{.155f,.021f,.142f},metal,.66f,2);
+  shell(4,{0,-.018f,0},{.136f,.065f,.118f},seal,.76f,2);
+  for(int k=0;k<5;++k){
+   const float angle=k%2?11.f:-9.f;
+   shell(4,{0,-.037f+k*.019f,0},{.144f-.006f*k,.037f,.136f-.008f*k},
+         dark,.77f,2,QQuaternion::fromEulerAngles(7,0,angle));
   }
- };
- lens(glass,0,.886f,.214f,.136f,.078f,22);
- lens(seal,.886f,.92f,.136f,.128f,.006f,4);
- lens(metal,.92f,.963f,.128f,.12f,.01f,5);
- lens(seal,.963f,1,.12f,.079f,.016f,6);
- lens(metal,1,1.015f,.079f,.02f,.018f,5);
- // Rear housing closes the gap to the ceramic helmet.
- shell(5,{0,-.033f,.014f},{.166f,.13f,.131f},seal,.8f,3);
- plate(5,{0,.097f,.043f},{.057f,.016f,.06f},seal);
- plate(5,{0,.103f,.061f},{.048f,.013f,.056f},metal);
- plate(5,{0,.102f,.117f},{.027f,.005f,.003f},light);
- for(float z:{-.123f,-.138f,-.153f})
-  plate(5,{0,-.029f,z},{.076f,.004f,.028f},dark);
+ }else{
+  // Neck seal and interlocking titanium collar.
+  shell(4,{0,.043f,0},{.109f,.12f,.101f},dark,.7f);
+  for(int i=0;i<4;++i)
+   shell(4,{0,-.048f+i*.018f,0},{.165f-i*.004f,.018f,.16f-i*.004f},i%2?metal:seal,.65f,2);
+  for(int k=0;k<3;++k)
+   shell(4,{0,.025f+.014f*k,0},{.115f,.009f,.11f},seal,.66f,2);
+  // Pressure helmet with a stepped bezel, inner gasket, crown and visor.
+  shell(5,{0,-.035f,-.012f},{.159f,.166f,.167f},trim,.93f,3);
+  // Sweep the same aperture for the bezel, seal and curved solar coating.
+  // The shared rims avoid nearly coincident surfaces at grazing angles.
+  auto lens=[&](unsigned color,float inner,float outer,float back,float front,float bow,int steps){
+   constexpr int sides=80;
+   const auto id=std::size_t(finish(color));
+   auto vertex=[&](V p,V n){
+    scene.vertices.push_back({(bind(5)+V(0,-.033f,0)+p)*s,n.normalized(),linear(color),
+                              5.f,float(id),surfaces[id].roughness});
+   };
+   auto previous=quint32(scene.vertices.size());
+   const bool cap=inner==0;
+   if(cap)vertex({0,0,back},{0,0,1});
+   for(int i=cap?1:0;i<=steps;++i){
+    const float t=float(i)/steps,r=inner+(outer-inner)*t;
+    const float z=back+(front-back)*t+bow*t*(1-t);
+    const float slope=(back-front+bow*(2*t-1))/(outer-inner);
+    const auto ring=quint32(scene.vertices.size());
+    for(int j=0;j<sides;++j){
+     const float a=2*std::numbers::pi_v<float>*j/sides;
+     const float x=std::cos(a),y=std::sin(a);
+     // Rounded rectangle defined by |x|^2.5 + |y|^2.5 = 1.
+     auto power=[](float v,float e){return std::copysign(std::pow(std::abs(v),e),v);};
+     vertex({.164f*r*power(x,.8f),.128f*r*power(y,.8f),z},
+            {slope*power(x,1.2f)/.164f,slope*power(y,1.2f)/.128f,1});
+    }
+    if(i)for(int j=0;j<sides;++j){
+     const int k=(j+1)%sides;
+     auto& ix=scene.indices;
+     if(cap&&i==1)ix.insert(ix.end(),{previous,ring+j,ring+k});
+     else ix.insert(ix.end(),{previous+j,ring+j,ring+k,previous+j,ring+k,previous+k});
+    }
+    previous=ring;
+   }
+  };
+  lens(glass,0,.886f,.214f,.136f,.078f,22);
+  lens(seal,.886f,.92f,.136f,.128f,.006f,4);
+  lens(metal,.92f,.963f,.128f,.12f,.01f,5);
+  lens(seal,.963f,1,.12f,.079f,.016f,6);
+  lens(metal,1,1.015f,.079f,.02f,.018f,5);
+  // Rear housing closes the gap to the ceramic helmet.
+  shell(5,{0,-.033f,.014f},{.166f,.13f,.131f},seal,.8f,3);
+  plate(5,{0,.097f,.043f},{.057f,.016f,.06f},seal);
+  plate(5,{0,.103f,.061f},{.048f,.013f,.056f},metal);
+  plate(5,{0,.102f,.117f},{.027f,.005f,.003f},light);
+  for(float z:{-.123f,-.138f,-.153f})
+   plate(5,{0,-.029f,z},{.076f,.004f,.028f},dark);
+ }
  for(int side:{0,1}){
   const float sign=side?1.f:-1.f;
-  // Concentric headset with a captive ring and eight socket screws.
-  auto disc=[&](float x,float radius,unsigned color){
-   shell(5,{x*sign,-.04f,-.018f},{.012f,radius,radius},color,.96f,2);
-  };
-  disc(.154f,.081f,seal);disc(.164f,.076f,metal);disc(.173f,.068f,primary);
-  disc(.182f,.052f,seal);disc(.190f,.039f,metal);disc(.198f,.03f,dark);
-  for(int i=0;i<8;++i){
-   float a=i*std::numbers::pi_v<float>*.25f;
-   shell(5,{sign*.181f,-.04f+.059f*std::sin(a),-.018f+.059f*std::cos(a)},
-         {.003f,.004f,.004f},seal,.85f,0);
+  if(!scene.recipe.portrait){
+   // Concentric headset with a captive ring and eight socket screws.
+   auto disc=[&](float x,float radius,unsigned color){
+    shell(5,{x*sign,-.04f,-.018f},{.012f,radius,radius},color,.96f,2);
+   };
+   disc(.154f,.081f,seal);disc(.164f,.076f,metal);disc(.173f,.068f,primary);
+   disc(.182f,.052f,seal);disc(.190f,.039f,metal);disc(.198f,.03f,dark);
+   for(int i=0;i<8;++i){
+    float a=i*std::numbers::pi_v<float>*.25f;
+    shell(5,{sign*.181f,-.04f+.059f*std::sin(a),-.018f+.059f*std::cos(a)},
+          {.003f,.004f,.004f},seal,.85f,0);
+   }
+   for(int i=-1;i<=1;++i)plate(5,{sign*.21f,-.04f+i*.01f,-.018f},{.002f,.002f,.013f},i==0?light:metal);
   }
-  for(int i=-1;i<=1;++i)plate(5,{sign*.21f,-.04f+i*.01f,-.018f},{.002f,.002f,.013f},i==0?light:metal);
   // Adjustable harness, oxygen lines and utility pockets.
   float x=sign*wide;
   plate(3,{x*.135f,-.107f,.113f},{.026f,.19f,.016f},dark);
@@ -324,7 +345,14 @@ bool Scene::build(Recipe input){
   }
  }
  fit_suit(*this);
- return true;
+ return !recipe.portrait||fit_portrait(*this);
+}
+
+float Scene::blink(int frame)const{
+ // Scrubbing, preview and export sample the same five-frame blink.
+ const int phase=frame%187;
+ const int distance=std::min(std::abs(phase-36),std::abs(phase-99));
+ return distance==0?1.f:distance==1?.58f:distance==2?.14f:0.f;
 }
 
 QMatrix4x4 Scene::camera(int frame,V& eye)const{
@@ -337,10 +365,15 @@ QMatrix4x4 Scene::camera(int frame,V& eye)const{
  };
  const auto& shot=*std::find_if(recipe.cuts.begin(),recipe.cuts.end(),[frame](auto c){return frame<c.start+c.count;});
  const float u=float(frame-shot.start)/(shot.count-1);
- const auto& path=paths[shot.move];
+ static constexpr float closeup[2][6]={
+  {-33,1.15f,1.64f,1.636f,34,.047f},{-7,.79f,1.73f,1.694f,33,.058f}
+ };
+ const auto& path=recipe.portrait&&shot.move==1?closeup:paths[shot.move];
  auto blend=[&](int i){return std::lerp(path[0][i],path[1][i],u*u*u*(10+u*(-15+6*u)));};
  const float a=blend(0)*std::numbers::pi_v<float>/180;
- const V travel(0,0,poses[frame][0].position.z());
+ V travel(0,0,poses[frame][0].position.z());
+ if(recipe.portrait&&shot.move==1)
+  travel.setY(.8f*(poses[frame][5].position.y()-1.72f*scale));
  eye=travel+V(std::sin(a)*blend(1),blend(2),std::cos(a)*blend(1))*scale;
  QMatrix4x4 vp;
  vp.perspective(blend(4),16.f/9,.025f,100);

@@ -3,12 +3,14 @@
 #include "cinema_scene.hpp"
 #include <QDataStream>
 #include <QSaveFile>
+#include <QResource>
 #include <random>
 
 using namespace mtb::editor::cinema;
 
 int main(int argc,char** argv){
- const bool stage=argc==3&&QByteArray(argv[2])=="--stage";
+ const bool stage=(argc==3||argc==4)&&QByteArray(argv[2])=="--stage";
+ if(stage&&argc==4&&!QResource::registerResource(QString::fromLocal8Bit(argv[3])))return 4;
  if(argc!=2&&!stage)return 1;
  QSaveFile file(QString::fromLocal8Bit(argv[1]));
  if(!file.open(QIODevice::WriteOnly))return 2;
@@ -19,6 +21,7 @@ int main(int argc,char** argv){
  actor.set_name(L"Ember");
  actor.set_body(mtb::character::Body::Height,1.85);
  auto recipe=Recipe::from(actor,{});
+ recipe.portrait=stage&&argc==4;
  Scene scene;
  auto vector=[&](QVector3D v){stream<<v.x()<<v.y()<<v.z();};
  auto matrix=[&](const QMatrix4x4& m){

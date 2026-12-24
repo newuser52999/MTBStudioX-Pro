@@ -6,7 +6,7 @@ namespace mtb::editor::cinema {
 // The mesh stores the index in surface.x and perceptual roughness in surface.y.
 // Keep the GPU and glTF defaults together. The visor is a mirrored coating,
 // not a transparent window into an empty helmet.
-enum class Finish : unsigned { Enamel, Visor, Alloy, Fabric, Rubber, Lamp, Brass, Count };
+enum class Finish : unsigned { Enamel, Visor, Alloy, Fabric, Rubber, Lamp, Brass, Skin, Eye, Hair, Count };
 struct Surface {
  const char* name;
  float metal,roughness;
@@ -18,6 +18,9 @@ inline constexpr std::array<Surface,std::size_t(Finish::Count)> surfaces{{
  {"Woven pressure suit",0.f,.76f},
  {"Elastomer",0.f,.57f},
  {"Instrument light",0.f,.24f},
- {"Anodized brass",.85f,.26f}
+ {"Anodized brass",.85f,.26f},
+ {"Skin",0.f,.52f},
+ {"Cornea",0.f,.16f},
+ {"Hair",0.f,.48f}
 }};
 }

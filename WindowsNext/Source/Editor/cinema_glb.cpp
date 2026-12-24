@@ -1,5 +1,6 @@
 #include "cinema_scene.hpp"
 #include "cinema_materials.hpp"
+#include "cinema_portrait.hpp"
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSysInfo>
@@ -11,6 +12,36 @@ namespace {
 using Obj=QJsonObject;
 using List=QJsonArray;
 List xyz(QVector3D v){return {v.x(),v.y(),v.z()};}
+
+// Build the tangent basis after remapping indices. UV seams already have
+// separate vertices. A perpendicular fallback handles degenerate UV islands.
+std::vector<float> tangent_basis(const std::vector<float>& pos,const std::vector<float>& norm,
+                                 const std::vector<float>& uv,const std::vector<quint32>& ix){
+ using V=QVector3D;
+ auto vec=[](const auto& a,std::size_t i){return V(a[i*3],a[i*3+1],a[i*3+2]);};
+ std::vector<V> t(pos.size()/3),b(t.size());
+ for(std::size_t i=0;i<ix.size();i+=3){
+  const auto a=ix[i],j=ix[i+1],k=ix[i+2];
+  const V e=vec(pos,j)-vec(pos,a),f=vec(pos,k)-vec(pos,a);
+  const float u=uv[2*j]-uv[2*a],v=uv[2*j+1]-uv[2*a+1];
+  const float x=uv[2*k]-uv[2*a],y=uv[2*k+1]-uv[2*a+1],det=u*y-v*x;
+  if(std::abs(det)<1e-12f)continue;
+  for(auto id:{a,j,k}){
+   t[id]+=(e*y-f*v)/det;
+   b[id]+=(f*u-e*x)/det;
+  }
+ }
+ std::vector<float> tangents;
+ for(std::size_t i=0;i<t.size();++i){
+  const V n=vec(norm,i);
+  V dir=t[i]-n*V::dotProduct(n,t[i]);
+  if(dir.lengthSquared()<1e-9f)dir=V::crossProduct(n,std::abs(n.y())<.9f?V(0,1,0):V(1,0,0));
+  dir.normalize();
+  const float w=V::dotProduct(V::crossProduct(n,dir),b[i])<0?-1.f:1.f;
+  tangents.insert(tangents.end(),{dir.x(),dir.y(),dir.z(),w});
+ }
+ return tangents;
+}
 
 struct Binary {
  QByteArray bytes;
@@ -51,38 +82,81 @@ QByteArray Scene::glb()const{
      id!=vertices[b].material||id!=vertices[c].material)return {};
   batches[unsigned(id)].insert(batches[unsigned(id)].end(),{a,b,c});
  }
- List materials,primitives;
+ List materials,primitives,images,textures;
  constexpr auto unused=std::numeric_limits<quint32>::max();
  std::vector<quint32> local(vertices.size(),unused);
  for(std::size_t i=0;i<surfaces.size();++i){
   auto& batch=batches[i];
   if(batch.empty())continue;
   const auto& surface=surfaces[i];
-  std::vector<float> position,normal,color,weights;
+  std::vector<float> position,normal,color,weights,deltas;
+  QVector3D lowDelta,highDelta;
   std::vector<quint16> ids;
   QVector3D lo=vertices[batch.front()].position,hi=lo;
   Obj material{{"name",QString::fromLatin1(surface.name)},
                {"pbrMetallicRoughness",Obj{{"metallicFactor",surface.metal},{"roughnessFactor",surface.roughness}}}};
   if(i==std::size_t(Finish::Lamp))material["emissiveFactor"]=xyz(vertices[batch.front()].color);
+  if(i==std::size_t(Finish::Hair))material["doubleSided"]=true;
+  const bool skinSurface=i==std::size_t(Finish::Skin);
+  if(skinSurface){
+   for(auto path:{":/editor/skin.jpg",":/editor/skin-normal.jpg"}){
+    QFile file(path);
+    if(!file.open(QIODevice::ReadOnly))return {};
+    const auto bytes=file.readAll();
+    textures.append(Obj{{"source",int(images.size())}});
+    images.append(Obj{{"bufferView",int(bin.views.size())},{"mimeType","image/jpeg"}});
+    bin.views.append(Obj{{"buffer",0},{"byteOffset",int(bin.bytes.size())},{"byteLength",int(bytes.size())}});
+    bin.bytes+=bytes;
+    while(bin.bytes.size()%4)bin.bytes.append(char(0));
+   }
+   auto pbr=material["pbrMetallicRoughness"].toObject();
+   pbr["baseColorTexture"]=Obj{{"index",0}};
+   pbr["baseColorFactor"]=List{.72,.62,.54,1};
+   material["pbrMetallicRoughness"]=pbr;
+   material["normalTexture"]=Obj{{"index",1},{"scale",.61}};
+  }
   for(auto& index:batch){
    if(local[index]==unused){
     const auto& v=vertices[index];
     local[index]=quint32(position.size()/3);
     for(int k=0;k<3;++k){lo[k]=std::min(lo[k],v.position[k]);hi[k]=std::max(hi[k],v.position[k]);}
-    append(position,v.position);append(normal,v.normal);append(color,v.color);
+    append(position,v.position);append(normal,v.normal);
+    if(skinSurface){
+     color.insert(color.end(),{v.color.x(),v.color.y()});
+     if(index<skinStart||index-skinStart>=blinkOffsets.size())return {};
+     const auto delta=blinkOffsets[index-skinStart];
+     append(deltas,delta);
+     for(int k=0;k<3;++k){
+      lowDelta[k]=std::min(lowDelta[k],delta[k]);highDelta[k]=std::max(highDelta[k],delta[k]);
+     }
+    }
+    else append(color,v.color);
     ids.insert(ids.end(),{quint16(v.joint),0,0,0});
     weights.insert(weights.end(),{1,0,0,0});
    }
    index=local[index];
   }
-  const Obj attributes{
+  Obj attributes{
    {"POSITION",bin.add(position,3,"VEC3",5126,34962,xyz(lo),xyz(hi))},
    {"NORMAL",bin.add(normal,3,"VEC3",5126,34962)},
-   {"COLOR_0",bin.add(color,3,"VEC3",5126,34962)},
    {"JOINTS_0",bin.add(ids,4,"VEC4",5123,34962)},
    {"WEIGHTS_0",bin.add(weights,4,"VEC4",5126,34962)}};
-  primitives.append(Obj{{"attributes",attributes},{"indices",bin.add(batch,1,"SCALAR",5125,34963)},
-                        {"material",int(materials.size())}});
+  if(skinSurface){
+   attributes["TEXCOORD_0"]=bin.add(color,2,"VEC2",5126,34962);
+   attributes["TANGENT"]=bin.add(tangent_basis(position,normal,color,batch),4,"VEC4",5126,34962);
+  }else attributes["COLOR_0"]=bin.add(color,3,"VEC3",5126,34962);
+  Obj primitive{{"attributes",attributes},{"indices",bin.add(batch,1,"SCALAR",5125,34963)},
+                {"material",int(materials.size())}};
+  if(!blinkOffsets.empty()){
+   // All primitives on a glTF mesh must have the same target count.
+   // An accessor without a buffer view represents implicit zero deltas.
+   const int target=int(bin.accessors.size());
+   if(skinSurface)bin.add(deltas,3,"VEC3",5126,34962,xyz(lowDelta),xyz(highDelta));
+   else bin.accessors.append(Obj{{"componentType",5126},{"type","VEC3"},{"count",int(position.size()/3)},
+                                 {"min",List{0,0,0}},{"max",List{0,0,0}}});
+   primitive["targets"]=List{Obj{{"POSITION",target}}};
+  }
+  primitives.append(primitive);
   materials.append(material);
  }
  List nodes,joint_ids,samplers,channels;
@@ -130,14 +204,27 @@ QByteArray Scene::glb()const{
  }
  nodes.append(Obj{{"name",recipe.name},{"mesh",0},{"skin",0}});
  const Obj skin{{"joints",joint_ids},{"skeleton",0},{"inverseBindMatrices",bin.add(inv,16,"MAT4")}};
+ if(!blinkOffsets.empty()){
+  std::vector<float> weights;
+  for(int i=0;i<=recipe.frames;++i)weights.push_back(blink(i));
+  channels.append(Obj{{"sampler",int(samplers.size())},
+                      {"target",Obj{{"node",int(joints.size())},{"path","weights"}}}});
+  samplers.append(Obj{{"input",time},{"output",bin.add(weights,1,"SCALAR")},{"interpolation","LINEAR"}});
+ }
  const Obj animation{{"name",recipe.name},{"samplers",samplers},{"channels",channels}};
- const Obj doc{
+ Obj doc{
   {"asset",Obj{{"version","2.0"},{"generator","MTBStudioX Editor"}}},
   {"buffers",List{Obj{{"byteLength",int(bin.bytes.size())}}}},
   {"bufferViews",bin.views},{"accessors",bin.accessors},{"nodes",nodes},
   {"skins",List{skin}},{"meshes",List{Obj{{"primitives",primitives}}}},
   {"materials",materials},{"animations",List{animation}},
   {"scene",0},{"scenes",List{Obj{{"nodes",List{0,int(joints.size())}}}}}};
+ if(!images.isEmpty()){
+  doc["images"]=images;doc["textures"]=textures;
+  auto asset=doc["asset"].toObject();
+  asset["copyright"]=QString::fromUtf8(portraitCredit);
+  doc["asset"]=asset;
+ }
  auto header=QJsonDocument(doc).toJson(QJsonDocument::Compact);
  while(header.size()%4)header.append(' ');
  QByteArray out("glTF");

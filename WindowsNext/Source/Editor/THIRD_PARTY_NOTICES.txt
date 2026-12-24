@@ -36,3 +36,12 @@ FFmpeg 9.1 Essentials for Windows x64 (Gyan Doshi builds)
   https://github.com/FFmpeg/FFmpeg/tree/74e4393595cf2b5857f0da925c4e0dd74ea306e5
   https://www.gyan.dev/ffmpeg/builds/#libraries
   Run media\ffmpeg.exe -buildconf for the exact build configuration.
+
+Character Cinema optional open-face explorer
+  "LPS Head" by Lee Perry-Smith, Infinite-Realities, © I-R Entertainment Ltd.
+  Creative Commons Attribution 3.0 https://creativecommons.org/licenses/by/3.0/
+  https://casual-effects.com/g3d/data10/research/model/lpshead/info.js
+  glTF conversion and maps via https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf/LeePerrySmith
+  The mesh is cropped, reshaped and rigged, with added eyes, hair and clothing.
+  This credit applies to the scan and its maps. Include it when sharing
+  the open-face model or footage featuring it, for example in video credits.
