@@ -247,7 +247,8 @@ inline std::string build_aaa_review_context(const std::string& task_domain,
     std::ostringstream out;
     out << "AAA REVIEW MODE: Do not claim AAA readiness without target/build-specific evidence. "
         << "Separate implemented, compiled, test-passed, runtime-verified, human-reviewed and release-packaged states. "
-        << "Missing or inconclusive mandatory gates mean NOT VERIFIED. SharedCore gates always apply. ";
+        << "Missing or inconclusive mandatory gates mean NOT VERIFIED. SharedCore gates always apply. "
+        << "Verify artifact references against actual records; model-generated identifiers or claims are not evidence. ";
     for (const auto& spec : kRequirements) {
         if (spec.domain != EngineDomain::SharedCore && !all && spec.domain != selected) continue;
         out << spec.key << " — " << spec.acceptance << " Evidence policy: ";
@@ -280,11 +281,17 @@ inline bool has_kind(const std::vector<EvidenceRecord>& evidence,
     return false;
 }
 
+// Reject empty and ASCII-whitespace-only identifiers. This validates shape,
+// not the authenticity of the referenced artifact (which the caller must verify).
+inline bool has_nonblank_identity(const std::string& value) noexcept {
+    return value.find_first_not_of(" \t\r\n\f\v") != std::string::npos;
+}
+
 inline bool valid_evidence_identity(const std::vector<EvidenceRecord>& evidence,
                                     const AaaProfile& profile) noexcept {
     if (evidence.empty()) return false;
     for (const auto& item : evidence) {
-        if (item.reference.empty() || item.target_id != profile.target_id ||
+        if (!has_nonblank_identity(item.reference) || item.target_id != profile.target_id ||
             item.build_revision != profile.build_revision ||
             static_cast<unsigned>(item.kind) >
                 static_cast<unsigned>(EvidenceKind::StaticAnalysis))
@@ -320,8 +327,8 @@ inline AaaReadinessReport evaluate_aaa_readiness(
     const AaaProfile& profile,
     const std::vector<GateAssessment>& assessments) {
     AaaReadinessReport report;
-    if (profile.profile_id.empty() || profile.target_id.empty() ||
-        profile.build_revision.empty() || profile.required_domains.empty()) {
+    if (!has_nonblank_identity(profile.profile_id) || !has_nonblank_identity(profile.target_id) ||
+        !has_nonblank_identity(profile.build_revision) || profile.required_domains.empty()) {
         report.readiness = Readiness::InvalidProfile;
         return report;
     }
