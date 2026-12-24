@@ -168,5 +168,28 @@ int main() {
  diagnostic_bad.bounds.minimum.x=diagnostic_bad.bounds.maximum.x+1.0;
  if(!has_defect(character::inspect_character_mesh(diagnostic_bad),
                 character::MeshDefect::InvalidBounds)) return 38;
+
+ auto normal_damage=mesh.mesh;
+ const auto original_position=normal_damage.vertices.front().position;
+ const auto original_uv=normal_damage.vertices.front().u;
+ const auto original_skin=normal_damage.vertices.front().skin;
+ for(auto& vertex:normal_damage.vertices)
+  vertex.normal={std::numeric_limits<double>::quiet_NaN(),0.0,0.0};
+ const auto repaired_normals=character::rebuild_vertex_normals(normal_damage);
+ if(!repaired_normals.success||
+    !character::validate_character_mesh(repaired_normals.repaired_mesh)) return 39;
+ if(normal_damage.vertices.front().normal.x==repaired_normals.repaired_mesh.vertices.front().normal.x)
+  return 40;
+ if(normal_damage.vertices.front().position.x!=original_position.x||
+    repaired_normals.repaired_mesh.vertices.front().position.x!=original_position.x||
+    repaired_normals.repaired_mesh.vertices.front().u!=original_uv||
+    repaired_normals.repaired_mesh.vertices.front().skin.weights!=original_skin.weights||
+    repaired_normals.repaired_mesh.vertices.front().skin.joints!=original_skin.joints)
+  return 41;
+ auto unrepairable=mesh.mesh;
+ unrepairable.indices[1]=unrepairable.indices[0];
+ unrepairable.indices[2]=unrepairable.indices[0];
+ const auto rejected_repair=character::rebuild_vertex_normals(unrepairable);
+ if(rejected_repair.success||!rejected_repair.repaired_mesh.vertices.empty()) return 42;
  std::cout<<"character_mesh_tests: 30 checks passed\n"; return 0;
 }
