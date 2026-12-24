@@ -15,6 +15,7 @@ import torch
 from torch import nn
 
 from export_policy import write_policy
+from demonstrations import load_examples
 
 HERE = Path(__file__).resolve().parent
 SEED = 417
@@ -167,7 +168,7 @@ def refine(model, sim, seeds, rng):
     return rounds
 
 
-def train(sim, folder):
+def train(sim, folder, recordings=None):
     folder.mkdir(parents=True, exist_ok=True)
     torch.manual_seed(SEED)
     rng = np.random.default_rng(SEED)
@@ -183,13 +184,18 @@ def train(sim, folder):
     traces = [sim.episode(n, teacher) for n in demos]
     if not all(e["passed"] for e in traces):
         raise RuntimeError("Demonstration missed a hurdle")
+    human = load_examples(recordings, "jump", sim)
+    report["human_decisions"] = sum(len(pairs) for _, pairs in human)
+    report["human_runs"] = len(human)
+    for _, pairs in human:
+        traces.append({"states": [s for s, _ in pairs], "actions": [a for _, a in pairs]})
     states, actions = batch(traces)
     np.savez_compressed(
         folder / "demonstrations.npz",
         states=states.numpy(),
         actions=actions.numpy(),
         episode_lengths=[len(e["states"]) for e in traces],
-        seeds=demos,
+        seeds=[*demos, *(seed for seed, _ in human)],
     )
     report.update(demos=len(demos), decision_pairs=len(states))
     opt = torch.optim.Adam(model.parameters(), lr=0.018)
@@ -279,5 +285,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--build", type=Path, default=HERE.parent / "build" / "studio-agent")
     parser.add_argument("--out", type=Path, default=HERE / "output")
+    parser.add_argument("--demos", type=Path)
     args = parser.parse_args()
-    train(Simulator(args.build), args.out)
+    train(Simulator(args.build), args.out, args.demos)

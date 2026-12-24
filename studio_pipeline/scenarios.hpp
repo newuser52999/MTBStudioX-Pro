@@ -45,6 +45,7 @@ struct Duel {
     double gap;
     int windup, recovery=0;
     unsigned player=100, enemy=100;
+    bool guarding=false;
     explicit Duel(Random& rng):gap(2+3*rng.unit()),windup(4+int(5*rng.unit())){}
     State observe()const{
         return {float(gap-1.5),float(windup)/10,float(windup==1),float(recovery)/5,
@@ -53,6 +54,7 @@ struct Duel {
     int advance(const Controls& controls,Random& rng,int& progress){
         const auto action=std::max_element(controls.begin(),controls.end())-controls.begin();
         const bool block=action==1;
+        guarding=block;
         const bool attack=action==2 && recovery==0;
         if(recovery>0)--recovery;
         for(int i=0;i<repeat;++i)

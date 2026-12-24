@@ -95,6 +95,25 @@ static void exercise(const fs::path& dir,const ai::startup::Preferences& cfg,boo
   Host host(dir,exchange);
   if(!pass){
    check(!host.enabled(Panel::Ask)&&!probes&&!posts,"unexpected automatic connection");
+   auto play=[&](){
+    host.click(Panel::PlayLive);
+    HWND playWindow=nullptr;
+    for(HWND w=GetTopWindow(nullptr);w;w=GetWindow(w,GW_HWNDNEXT)){
+     if(GetWindow(w,GW_OWNER)!=host.window)continue;
+     wchar_t className[64]{};
+     GetClassNameW(w,className,64);
+     if(lstrcmpW(className,L"MTBLivePlay")==0){playWindow=w;break;}
+    }
+    check(playWindow&&IsWindowVisible(playWindow),"playtest window");
+    UpdateWindow(playWindow);
+    for(int key:{77,80,VK_UP,72,82,78}){
+     SendMessageW(playWindow,WM_KEYDOWN,key,0);
+     SendMessageW(playWindow,WM_KEYUP,key,0);
+    }
+    SendMessageW(playWindow,WM_KEYDOWN,VK_ESCAPE,0);
+    check(!IsWindow(playWindow)&&!probes&&!posts,"playtest closed offline");
+   };
+   play();
    host.click(Panel::ReplayAgent);
    check(host.read(Panel::Answer).find(L"5/5")!=std::wstring::npos,"bundled policy failed");
    const fs::path run=host.read(Panel::Sources);
@@ -103,6 +122,7 @@ static void exercise(const fs::path& dir,const ai::startup::Preferences& cfg,boo
    for(int mode=1;mode<=3;++mode){
     SendDlgItemMessageW(host.window,Panel::Scenario,CB_SETCURSEL,mode,0);
     SendMessageW(host.window,WM_COMMAND,MAKEWPARAM(Panel::Scenario,CBN_SELCHANGE),0);
+    play();
     check(!host.enabled(Panel::RenderAgent),"incompatible movie mode enabled");
     host.click(Panel::ReplayAgent);
     const fs::path replay=host.read(Panel::Sources);

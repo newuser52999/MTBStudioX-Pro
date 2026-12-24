@@ -13,6 +13,7 @@ import torch
 from torch import nn
 
 from train import Simulator
+from demonstrations import load_examples
 
 MODES = ("combat", "racing", "npc")
 DEMO = 271828
@@ -134,13 +135,16 @@ def export(model, mode, folder):
     return ort.InferenceSession(net.SerializeToString(), opts, providers=["CPUExecutionProvider"])
 
 
-def train(mode, build, folder):
+def train(mode, build, folder, recordings=None):
     folder.mkdir(exist_ok=True, parents=True)
     world = World(build, mode)
     torch.manual_seed(417 + world.index)
     model = nn.Sequential(nn.Linear(8, 24), nn.Tanh(), nn.Linear(24, 3))
     initial = actor(model)
-    examples, validation = [], []
+    human = load_examples(recordings, mode, world)
+    examples = [pair for _, pairs in human for pair in pairs]
+    human_count = len(examples)
+    validation = []
     optimizer = torch.optim.Adam(model.parameters(), lr=.012)
     for passed, states, targets in fit(world, model, examples, optimizer):
         if not validation or passed >= max(validation):
@@ -166,7 +170,8 @@ def train(mode, build, folder):
         results.append([seed, expected, native])
     successes = sum(r[1] > 0 for r in results[:-1])
     matches = sum(r[1] == r[2] for r in results)
-    report = dict(task=mode, tick_hz=120, decision_interval=12, training_episodes=320,
+    report = dict(task=mode, tick_hz=120, decision_interval=12, training_episodes=320 + len(human),
+                  human_runs=len(human), human_decisions=human_count,
                   decision_pairs=len(examples), validation_per_32=validation,
                   untrained=score(world, initial, TEST), heldout=dict(successes=successes, attempts=len(TEST)),
                   editor_matches=matches, demo_decisions=results[-1][1], onnx_max_abs_error=delta)
@@ -183,5 +188,6 @@ if __name__ == "__main__":
     parser.add_argument("--task", choices=MODES, required=True)
     parser.add_argument("--build", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--demos", type=Path)
     args = parser.parse_args()
-    train(args.task, args.build, args.out)
+    train(args.task, args.build, args.out, args.demos)

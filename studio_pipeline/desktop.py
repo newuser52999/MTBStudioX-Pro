@@ -19,6 +19,7 @@ def job(mode, folder, build, task="jump"):
         if task != "jump":
             command = [BASE / "train_lab.py", "--task", task, "--build", build, "--out", folder]
             label = "lab-" + task
+        command.extend(["--demos", folder.parent / "Demonstrations"])
     else:
         command = [BASE / "pipeline.py", "film", "--out", folder]
         label = "agent-film"

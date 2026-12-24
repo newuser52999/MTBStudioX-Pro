@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <shellapi.h>
 #include "agent_lab.hpp"
+#include "live_play.hpp"
 
 namespace mtb::shell {
 
@@ -16,7 +17,7 @@ class LocalAiPanel {
 public:
  enum Control : int {
   Server=3101, Model, Remember, Connect, Disconnect, Folder,
-  Status, Stores, Prompt, Ask, Answer, Sources, EnableProject, Discover, TrainAgent, ReplayAgent, RenderAgent, AgentRuns, Scenario
+  Status, Stores, Prompt, Ask, Answer, Sources, EnableProject, Discover, TrainAgent, ReplayAgent, RenderAgent, AgentRuns, Scenario, PlayLive
  };
 private:
  hybrid::HybridEngine& engine_;
@@ -25,6 +26,7 @@ private:
  HFONT font_=nullptr;
  std::filesystem::path directory_;
  AgentLab lab_;
+ LivePlay live_;
  Preferences profile_;
  std::shared_ptr<Connection> connection_;
  std::future<std::shared_ptr<Connection>> opening_;
@@ -90,7 +92,7 @@ private:
    DrawMenuBar(owner_);
   }
   if(!window_)return;
-  for(int id:{Server,Model,Remember,Connect,Discover,TrainAgent,ReplayAgent,Scenario})enable(id,!busy());
+  for(int id:{Server,Model,Remember,Connect,Discover,TrainAgent,ReplayAgent,Scenario,PlayLive})enable(id,!busy());
   enable(RenderAgent,!busy()&&scenario()==0);
   enable(Disconnect,!busy()&&(connected||profile_.connect_on_start));
   enable(Ask,!busy()&&project_ok&&matches_connection());
@@ -256,6 +258,11 @@ private:
    return;
   }
   if(busy())return;
+  if(id==PlayLive){
+   try{live_.open(window_,directory_,scenario());}
+   catch(...){set(Answer,L"Cannot start live play. Check the active policy and AI folder.");}
+   return;
+  }
   if(id==TrainAgent||id==ReplayAgent||id==RenderAgent){
    try{
     if(!SetTimer(owner_,Timer,200,nullptr))throw std::runtime_error("timer");
@@ -354,11 +361,12 @@ private:
   control(L"BUTTON",L"Enable local AI for project",EnableProject,button,416,192,266,32);
   const auto prompt=control(L"EDIT",L"",Prompt,multi|ES_WANTRETURN,18,234,664,76);
   SendMessageW(prompt,EM_SETLIMITTEXT,16384,0);
-  control(L"BUTTON",L"Ask",Ask,button,544,320,138,34);
-  control(L"BUTTON",L"Train agent",TrainAgent,button,18,320,124,34);
-  control(L"BUTTON",L"Replay agent",ReplayAgent,button,149,320,124,34);
-  control(L"BUTTON",L"Make movie",RenderAgent,button,280,320,124,34);
-  control(L"BUTTON",L"Run folder",AgentRuns,button,411,320,124,34);
+  control(L"BUTTON",L"Live play",PlayLive,button,18,320,102,34);
+  control(L"BUTTON",L"Train agent",TrainAgent,button,126,320,110,34);
+  control(L"BUTTON",L"Replay agent",ReplayAgent,button,242,320,120,34);
+  control(L"BUTTON",L"Make movie",RenderAgent,button,368,320,112,34);
+  control(L"BUTTON",L"Run folder",AgentRuns,button,486,320,102,34);
+  control(L"BUTTON",L"Ask",Ask,button,594,320,88,34);
   control(L"EDIT",L"",Answer,multi|ES_READONLY,18,362,664,172);
   control(L"STATIC",L"Sources",0,0,18,548,150,24);
   control(L"EDIT",L"",Sources,multi|ES_READONLY,18,574,664,62);
@@ -384,7 +392,7 @@ private:
    }
    if(msg==WM_APP+1){self->fields_changed();return 0;}
    if(msg==WM_COMMAND&&HIWORD(a)==BN_CLICKED){self->command(LOWORD(a));return 0;}
-   if(msg==WM_CLOSE){ShowWindow(w,SW_HIDE);return 0;}
+   if(msg==WM_CLOSE){self->live_.close();ShowWindow(w,SW_HIDE);return 0;}
    if(msg==WM_NCDESTROY){
     self->window_=nullptr;
     if(self->font_)DeleteObject(self->font_);
@@ -472,6 +480,7 @@ public:
   refresh();
  }
  void shutdown() {
+  live_.close();
   KillTimer(owner_,Timer);
   release_connection();
  }

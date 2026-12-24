@@ -25,6 +25,8 @@ jobs:
           Get-ChildItem studio_pipeline -File | Copy-Item -Destination $dest
           Copy-Item build-next/Release/mtb_course.dll "$dest/bin/"
           $env:PYTHONDONTWRITEBYTECODE = "1"
+          python "$dest/check_live.py" "$dest/bin" build-next/live-test-fixtures/Demonstrations
+          if ($LASTEXITCODE) { throw "Live teaching verification failed" }
           python "$dest/desktop.py" train agent-check/run
           $status = $LASTEXITCODE
           Get-Content agent-check/run/job.log
