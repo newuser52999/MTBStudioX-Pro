@@ -38,7 +38,8 @@ inline NpuStatus detect_npu() noexcept {
 #elif defined(_WIN32)
   return NpuStatus::Unknown;
 #else
-  return NpuStatus::NotDetected;
+  // No detector is compiled for this platform; absence of evidence is not absence of hardware.
+  return NpuStatus::Unknown;
 #endif
 }
 } // namespace mtb
