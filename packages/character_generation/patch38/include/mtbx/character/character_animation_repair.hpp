@@ -9,12 +9,14 @@ namespace mtbx::character {
 struct AnimationRepairLimits {
  std::size_t max_samples{10000U};
  double translation_spike_threshold{0.25};
+ double rotation_spike_threshold_radians{0.75};
 };
 
 struct AnimationRepairResult {
  bool success{false};
  std::vector<AnimationPoseSample> repaired_samples;
  std::size_t repaired_joint_translations{0U};
+ std::size_t repaired_joint_rotations{0U};
  std::vector<std::size_t> repaired_sample_indices;
  std::string detail;
 };
@@ -24,6 +26,12 @@ struct AnimationRepairResult {
 // its immediate neighbours by more than the threshold is changed. Endpoints,
 // rotations, scales, contact metadata and original samples are preserved.
 [[nodiscard]] AnimationRepairResult repair_isolated_translation_spikes(
+    const std::vector<AnimationPoseSample>&,
+    const AnimationRepairLimits& = {});
+
+// Uses shortest-arc quaternion SLERP between neighbouring frames. The
+// threshold is angular deviation in radians; source samples are immutable.
+[[nodiscard]] AnimationRepairResult repair_isolated_rotation_spikes(
     const std::vector<AnimationPoseSample>&,
     const AnimationRepairLimits& = {});
 
