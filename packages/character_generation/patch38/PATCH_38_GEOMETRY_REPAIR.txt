@@ -1,0 +1,23 @@
+MTBSTUDIOX PRO — PATCH 38 GEOMETRY REPAIR
+Outward Triangle Winding and Ellipsoid Surface Normals
+
+DEFECTS FOUND
+- Triangle indices were emitted with inward-facing winding while generated normals pointed outward. This could cause back-face culling and lighting inconsistencies.
+- Ellipsoid vertices used unit-sphere normals directly. For non-uniform radii, those are not the correct ellipsoid surface normals.
+
+REPAIRS
+- Reverse each triangle's index order so geometric face normals point outward.
+- Compute the ellipsoid normal from the implicit-surface gradient (x/rx, y/ry, z/rz), then normalize it.
+- Reject invalid/degenerate normal gradients before adding a vertex.
+
+REGRESSION COVERAGE
+- Check every non-degenerate triangle's geometric normal aligns with its interpolated vertex normals.
+- Require at least one non-degenerate triangle to be checked.
+- Check an analytic non-uniform ellipsoid normal sample against its expected gradient.
+- Preserve existing mesh, index, skin-weight, bounds/resolution and recipe validation checks.
+
+SCOPE
+Only Patch 38 character mesh source and its focused test were changed. No Editor, AppShell, root CMakeLists.txt or CI files were modified.
+
+VERIFICATION
+Tests are authored but have not been compiled or executed. This repair must pass the standalone Patch 38 CMake/CTest target and the Windows MSVC /W4 /WX build before integration or production use.
