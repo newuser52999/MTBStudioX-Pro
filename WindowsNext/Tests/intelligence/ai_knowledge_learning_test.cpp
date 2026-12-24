@@ -178,17 +178,18 @@ int main() {
   check(!store.record(unclassified_metric),
     "Reject numeric benchmark metrics without an explicit evidence classification");
 
+  EnhancedEpisodicMemoryStore evidence_store(2);
   AlgorithmLearningRecord estimated_metric = failure;
   estimated_metric.id = "lr:estimated-metric";
   estimated_metric.metric_name = "estimated_frame_time_ms";
   estimated_metric.metric_value = 12.0;
   estimated_metric.benchmark_evidence = BenchmarkEvidenceKind::Estimated;
-  check(store.record(estimated_metric),
+  check(evidence_store.record(estimated_metric),
     "Accept explicitly classified estimated benchmark evidence");
   AlgorithmLearningRecord invalid_evidence = failure;
   invalid_evidence.id = "lr:invalid-evidence";
   invalid_evidence.benchmark_evidence = static_cast<BenchmarkEvidenceKind>(255);
-  check(!store.record(invalid_evidence),
+  check(!evidence_store.record(invalid_evidence),
     "Reject invalid benchmark evidence classifications");
 
   auto duplicate = failure;
