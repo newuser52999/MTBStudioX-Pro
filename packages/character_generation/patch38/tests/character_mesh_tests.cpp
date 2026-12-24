@@ -1,6 +1,7 @@
 #include "mtbx/character/character_mesh.hpp"
 #include "mtbx/character/hand_pose.hpp"
 #include "mtbx/character/hand_pose_binding.hpp"
+#include "mtbx/character/skeletal_pose.hpp"
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -228,5 +229,39 @@ int main() {
     unchanged.size()!=1U||unchanged[0].pitch_degrees!=7.0) return 47;
  if(character::bind_hand_pose(rig.rig,static_cast<character::HandSide>(2),grip_pose,unchanged)||
     unchanged.size()!=1U||unchanged[0].pitch_degrees!=7.0) return 48;
- std::cout<<"character_mesh_tests: 48 checks passed\n"; return 0;
+ std::vector<character::JointLocalRotation> neutral_rotations(rig.rig.joints.size());
+ std::vector<character::WorldJointTransform> world_pose;
+ character::SkeletonRootMotion root_motion{};
+ root_motion.translation={2.0,3.0,4.0};
+ if(!character::evaluate_skeleton_pose(rig.rig,neutral_rotations,root_motion,world_pose)||
+    world_pose.size()!=rig.rig.joints.size()) return 49;
+ if(world_pose[0].position.x!=2.0||world_pose[0].position.y!=3.0||
+    world_pose[0].position.z!=4.0) return 50;
+ const auto pelvis_index=joint_index("pelvis");
+ if(std::abs(world_pose[pelvis_index].position.y-
+    (rig.rig.joints[pelvis_index].bind_position.y+3.0))>1.0e-9) return 51;
+ root_motion={}; root_motion.roll_degrees=90.0;
+ if(!character::evaluate_skeleton_pose(rig.rig,neutral_rotations,root_motion,world_pose)) return 52;
+ const auto rotated_pelvis=world_pose[pelvis_index].position;
+ if(std::abs(rotated_pelvis.x+rig.rig.joints[pelvis_index].bind_position.y)>1.0e-8||
+    std::abs(rotated_pelvis.y)>1.0e-8) return 53;
+ auto wrong_size=neutral_rotations; wrong_size.pop_back();
+ std::vector<character::WorldJointTransform> preserved(1);
+ preserved[0].position.x=9.0;
+ if(character::evaluate_skeleton_pose(rig.rig,wrong_size,root_motion,preserved)||
+    preserved.size()!=1U||preserved[0].position.x!=9.0) return 54;
+ auto invalid_hierarchy=rig.rig;
+ invalid_hierarchy.joints[2].parent=2;
+ if(character::evaluate_skeleton_pose(invalid_hierarchy,neutral_rotations,root_motion,preserved)||
+    preserved.size()!=1U||preserved[0].position.x!=9.0) return 55;
+ auto invalid_rotation=neutral_rotations;
+ invalid_rotation[4].yaw_degrees=std::numeric_limits<double>::quiet_NaN();
+ if(character::evaluate_skeleton_pose(rig.rig,invalid_rotation,root_motion,preserved)||
+    preserved.size()!=1U||preserved[0].position.x!=9.0) return 56;
+ auto hand_pose_rotations=neutral_rotations;
+ if(!character::bind_hand_pose(rig.rig,character::HandSide::Right,grip_pose,hand_pose_rotations)||
+    !character::evaluate_skeleton_pose(rig.rig,hand_pose_rotations,root_motion,world_pose)) return 57;
+ const auto right_thumb_joint=joint_index("right_thumb_1");
+ if(std::abs(world_pose[right_thumb_joint].rotation.w-1.0)<1.0e-6) return 58;
+ std::cout<<"character_mesh_tests: 58 checks passed\n"; return 0;
 }
