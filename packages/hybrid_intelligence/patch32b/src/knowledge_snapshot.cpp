@@ -9,6 +9,7 @@
 #include <string_view>
 #include <system_error>
 #include <unordered_set>
+#include <utility>
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -131,12 +132,14 @@ bool decode(std::string_view line,const SnapshotLimits& limits,Entry& entry,
     }
     std::uint64_t kind=0u,trust=0u,license=0u,tag_count=0u,correct=0u,retired=0u;
     if(!parse_u64(fields[1],kind)||!parse_u64(fields[2],trust)||!parse_u64(fields[3],license)||
-       !parse_u64(fields[7],tag_count)||!parse_u64(fields[11+static_cast<std::size_t>(tag_count)],correct)) {
-        status=SnapshotStatus::InvalidRecord; message="invalid snapshot numeric field"; return false;
+       !parse_u64(fields[7],tag_count)||tag_count>limits.maximum_tags_per_entry||
+       tag_count>static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max())) {
+        status=SnapshotStatus::InvalidRecord; message="invalid snapshot numeric field or tag count"; return false;
     }
-    const std::size_t expected_fields=14u+static_cast<std::size_t>(tag_count);
-    if(tag_count>limits.maximum_tags_per_entry||fields.size()!=expected_fields||
-       !parse_u64(fields[12u+static_cast<std::size_t>(tag_count)],retired)||
+    const std::size_t tags=static_cast<std::size_t>(tag_count);
+    const std::size_t expected_fields=13u+tags;
+    if(fields.size()!=expected_fields||!parse_u64(fields[11u+tags],correct)||
+       !parse_u64(fields[12u+tags],retired)||
        kind>static_cast<std::uint64_t>(Kind::DesignDecision)||
        trust>static_cast<std::uint64_t>(Trust::Verified)||
        license>static_cast<std::uint64_t>(LicenseState::Incompatible)||correct>1u||retired>1u) {
