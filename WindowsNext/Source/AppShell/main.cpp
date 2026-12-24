@@ -1458,7 +1458,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  frame_ok=mtb::sprites::update_characters(fighters,animation_delta)&&character_preview.stage_frame(viewport,dx12,stage_background,stage_camera,stage_zoom,scene,fighters,bindings,preview_rect.right,preview_rect.bottom,monitoring);
  }
- else if(character_mode && game_preview.active()){
+ else if(character_mode && game_preview.projectsActors()){
   mtb::shell::GamePreviewScene projection;
   frame_ok=projection.build(*game_preview.active(),preview_atlas,opponent_loaded?&opponent_atlas:nullptr,
                             preview_rect.right,preview_rect.bottom) &&

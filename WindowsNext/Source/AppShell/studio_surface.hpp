@@ -3,6 +3,36 @@
 #include "stage_raster.hpp"
 
 namespace mtb::shell {
+class StageWindowSize {
+    bool full_=false;
+    RECT restored_{};
+public:
+    static constexpr DWORD style=WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX;
+    bool active()const{return full_;}
+    void reset(){full_=false;}
+    void fullscreen(HWND window_){
+        if(!full_){
+            MONITORINFO info{};info.cbSize=sizeof(info);
+            if(!GetMonitorInfoW(MonitorFromWindow(window_,MONITOR_DEFAULTTONEAREST),&info))return;
+            GetWindowRect(window_,&restored_);
+            SetWindowLongPtrW(window_,GWL_STYLE,WS_POPUP|WS_VISIBLE);
+            const RECT r=info.rcMonitor;
+            SetWindowPos(window_,HWND_TOP,r.left,r.top,r.right-r.left,r.bottom-r.top,SWP_FRAMECHANGED);
+        }else{
+            SetWindowLongPtrW(window_,GWL_STYLE,style|WS_VISIBLE);
+            SetWindowPos(window_,nullptr,restored_.left,restored_.top,restored_.right-restored_.left,
+                restored_.bottom-restored_.top,SWP_FRAMECHANGED|SWP_NOZORDER);
+        }
+        full_=!full_;
+    }
+};
+inline int scaleHud(HDC dc,int w,int h){
+    const int saved=SaveDC(dc);
+    SetMapMode(dc,MM_ANISOTROPIC);
+    SetWindowExtEx(dc,960,540,nullptr);
+    SetViewportExtEx(dc,w,h,nullptr);
+    return saved;
+}
 class StudioSurface {
     alpine::Sky sky;
     studio::Raster raster;

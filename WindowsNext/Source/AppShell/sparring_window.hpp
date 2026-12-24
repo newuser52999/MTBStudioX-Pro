@@ -13,6 +13,7 @@ class SparringWindow {
     Clock::time_point last_{};
     bool tapped_=false;
     StudioSurface stage_;
+    StageWindowSize size_;
     studio::World world_;
     unsigned pending_=0;
     static constexpr int width=960,height=540;
@@ -32,7 +33,6 @@ class SparringWindow {
     };
     void render(const Draw& d){
         const auto& match=bout_.match();
-        stage_.draw(d.dc,width,height,studio::Mode::Fighting,&bout_,world_,nullptr);
         d.rect(0,0,width,49,ink);
         d.rect(0,486,width,54,ink);
         for(unsigned i=0;i<2;++i){
@@ -54,13 +54,22 @@ class SparringWindow {
               bout_.paused?L"Paused    /    P to play":L"Sparring    /    120 Hz");
         d.label(394,24,stage_.status(),dim);
         d.label(17,489,L"Arrows   Move      Z   Jab      X   Guard      C   Roundhouse      V   Uppercut      N   Spinning heel      J   Side kick");
-        d.label(17,513,L"P   Play / pause      R   Reset      Q   Quality      T   Rays      L   Path trace      M   12K export      Esc   Exit",dim);
+        d.label(17,513,L"P   Play / pause      R   Reset      Q   Quality      T   Rays      L   Path trace      M   12K export      F11   Fullscreen      Esc   Exit",dim);
     }
     void paint(HWND window){
         PAINTSTRUCT ps{};
         HDC dc=BeginPaint(window,&ps);
+        RECT client{};GetClientRect(window,&client);
+        int w=std::min(int(client.right),int(client.bottom*16/9));
+        int h=std::min(int(client.bottom),int(client.right*9/16));
+        if(w<=0||h<=0){EndPaint(window,&ps);return;}
         auto buffer=CreateCompatibleDC(dc);
-        auto image=CreateCompatibleBitmap(dc,width,height);
+        auto image=CreateCompatibleBitmap(dc,w,h);
+        if(!buffer||!image){
+            if(image)DeleteObject(image);
+            if(buffer)DeleteDC(buffer);
+            EndPaint(window,&ps);return;
+        }
         auto old=SelectObject(buffer,image);
         auto font=CreateFontW(-18,0,0,0,FW_MEDIUM,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
                               OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Segoe UI");
@@ -68,13 +77,22 @@ class SparringWindow {
         SelectObject(buffer,GetStockObject(DC_BRUSH));
         SelectObject(buffer,GetStockObject(NULL_PEN));
         SetBkMode(buffer,TRANSPARENT);
-        try{render({buffer});}
+        int state=0;
+        try{
+            stage_.draw(buffer,w,h,studio::Mode::Fighting,&bout_,world_,nullptr);
+            state=scaleHud(buffer,w,h);
+            render({buffer});
+        }
         catch(...){
             stage_.stopPhoto();pause();
+            if(!state)state=scaleHud(buffer,w,h);
             Draw d{buffer};d.rect(0,0,width,height,ink);
             d.label(15,12,L"Rendering paused. Press Q to change quality or Esc to exit.");
         }
-        BitBlt(dc,0,0,width,height,buffer,0,0,SRCCOPY);
+        RestoreDC(buffer,state);
+        if(client.right!=w||client.bottom!=h)
+            FillRect(dc,&client,reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+        BitBlt(dc,(client.right-w)/2,(client.bottom-h)/2,w,h,buffer,0,0,SRCCOPY);
         SelectObject(buffer,old);
         SelectObject(buffer,previous);
         DeleteObject(font);
@@ -86,6 +104,7 @@ class SparringWindow {
     void key(WPARAM code,bool down,bool repeated){
         if(code==VK_ESCAPE&&down){close();return;}
         if(down&&!repeated){
+            if(code==VK_F11)size_.fullscreen(window_);
             if(code=='T')stage_.toggleTrace();
             if(code=='L'){pause();stage_.togglePhoto();}
             if(code=='Q')stage_.quality();
@@ -154,7 +173,8 @@ public:
         wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);
         wc.lpszClassName=L"MTBSparring";
         if(!RegisterClassW(&wc)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)throw std::runtime_error("window class");
-        constexpr DWORD style=WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX;
+        size_.reset();
+        constexpr DWORD style=StageWindowSize::style;
         RECT rect{0,0,width,height};
         AdjustWindowRect(&rect,style,FALSE);
         if(!CreateWindowW(wc.lpszClassName,L"MTBStudioX Pro - AI sparring",style,CW_USEDEFAULT,CW_USEDEFAULT,

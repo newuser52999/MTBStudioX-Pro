@@ -20,6 +20,7 @@ int main(){
         auto key=[&](WPARAM code){SendMessageW(panel,WM_KEYDOWN,code,0);SendMessageW(panel,WM_KEYUP,code,0);};
         ui.update({});
         if(positions[1].x!=500)return 4;
+        key(VK_F11);UpdateWindow(panel);key(VK_F11);UpdateWindow(panel);
         key('P');
         SendMessageW(panel,WM_KEYDOWN,VK_RIGHT,0);
         Sleep(35);

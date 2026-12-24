@@ -24,24 +24,8 @@ class GamePreviewWindow {
         game_->pause();world_.jump=world_.dash=false;debt_=0;
     }
     void resetWorld(){world_=studio::World{};debt_=0;}
-    bool full_=false;
-    RECT restored_{};
-    static constexpr DWORD style=WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX;
-    void fullscreen(){
-        if(!full_){
-            MONITORINFO info{};info.cbSize=sizeof(info);
-            if(!GetMonitorInfoW(MonitorFromWindow(window_,MONITOR_DEFAULTTONEAREST),&info))return;
-            GetWindowRect(window_,&restored_);
-            SetWindowLongPtrW(window_,GWL_STYLE,WS_POPUP|WS_VISIBLE);
-            const RECT r=info.rcMonitor;
-            SetWindowPos(window_,HWND_TOP,r.left,r.top,r.right-r.left,r.bottom-r.top,SWP_FRAMECHANGED);
-        }else{
-            SetWindowLongPtrW(window_,GWL_STYLE,style|WS_VISIBLE);
-            SetWindowPos(window_,nullptr,restored_.left,restored_.top,restored_.right-restored_.left,
-                restored_.bottom-restored_.top,SWP_FRAMECHANGED|SWP_NOZORDER);
-        }
-        full_=!full_;
-    }
+    StageWindowSize size_;
+    static constexpr DWORD style=StageWindowSize::style;
     static constexpr int width=800,height=540;
     static constexpr int mid=265,base=458,scale=24;
     static constexpr COLORREF ink=RGB(12,21,34),panel=RGB(25,40,58),grid=RGB(43,62,82),
@@ -177,7 +161,7 @@ class GamePreviewWindow {
         const double ratio=(chase||stage_)?16./9:double(width)/height;
         const int tw=std::min(availableW,int(availableH*ratio+.5));
         const int th=std::min(availableH,int(availableW/ratio+.5));
-        const int bw=chase?tw:stage_?960:width,bh=chase?th:stage_?540:height;
+        const int bw=(chase||stage_)?tw:width,bh=(chase||stage_)?th:height;
         auto back=CreateCompatibleDC(dc);
         auto bitmap=CreateCompatibleBitmap(dc,bw,bh);
         if(!back||!bitmap){
@@ -201,14 +185,16 @@ class GamePreviewWindow {
                 }
             }else if(stage_){
                 surface_.draw(back,bw,bh,mode_,nullptr,world_,game_.get());
+                const auto state=scaleHud(back,bw,bh);
                 Canvas d{back};
-                d.rect(0,0,bw,34,ink);d.rect(0,bh-33,bw,33,ink);
+                d.rect(0,0,960,34,ink);d.rect(0,507,960,33,ink);
                 d.text(14,5,mode_==Mode::Platformer?L"Platformer    /    Arrows move     Space jump     Shift dash":
                     mode_==Mode::TransportTycoon?L"SIM MAKE    /    Arrows pan     Buses on scheduled routes":
                     L"Survival    /    Arrows move     F follow     C map",mint);
                 d.text(516,5,game_->paused?L"Paused    /    P to play":L"Live    /    120 Hz",gold);
                 d.text(709,5,surface_.status());
-                d.text(14,bh-29,L"P   Play / pause      R   Reset      Q   Quality      T   Rays      L   Path trace      M   12K export      F11   Fullscreen      Esc   Exit",dim);
+                d.text(14,511,L"P   Play / pause      R   Reset      Q   Quality      T   Rays      L   Path trace      M   12K export      F11   Fullscreen      Esc   Exit",dim);
+                RestoreDC(back,state);
             }
             else draw({back});
             if(tw!=availableW||th!=availableH)FillRect(dc,&area,reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
@@ -235,7 +221,7 @@ class GamePreviewWindow {
             if(k==VK_DOWN)g.keys.down=down;
         }
         if(!down||repeated)return;
-        if(k==VK_F11&&(stage_||g.racing()||full_))fullscreen();
+        if(k==VK_F11&&(stage_||g.racing()||size_.active()))size_.fullscreen(window_);
         if(k=='M'&&(g.racing()||stage_)&&!surface_.master.active()){
             pause();
             if(g.racing()){
@@ -246,7 +232,7 @@ class GamePreviewWindow {
         if(!g.racing()){
             if(k=='P'||k=='C'||k=='R'||k=='N')surface_.stopPhoto();
             if(k=='C'&&mode_==Mode::SurvivalHorror){
-                if(full_)fullscreen();
+                if(size_.active())size_.fullscreen(window_);
                 stage_=!stage_;
             }
             if(stage_){
@@ -312,6 +298,7 @@ public:
     const Game* active()const{return window_?game_.get():nullptr;}
     bool playing()const{return window_&&!game_->paused&&!game_->finished();}
     bool stageVisible()const{return window_&&stage_;}
+    bool projectsActors()const{return window_&&mode_==Mode::SurvivalHorror;}
     void show(HWND owner,const std::filesystem::path& settings,lab::Task task,bool stage=false,Mode mode=Mode::SurvivalHorror){
         if(window_ && game_->task==task && stage==stage_ && mode==mode_){ShowWindow(window_,SW_RESTORE);SetForegroundWindow(window_);return;}
         const auto home=settings.empty()?std::filesystem::path{}:settings.parent_path()/L"AI"/L"Training";
@@ -325,7 +312,7 @@ public:
         wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);
         wc.lpszClassName=L"MTBGamePreview";
         if(!RegisterClassW(&wc)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)throw std::runtime_error("class");
-        alpine_.overhead=false;full_=false;
+        alpine_.overhead=false;size_.reset();
         const int units=std::clamp(std::min((GetSystemMetrics(SM_CXSCREEN)-40)/16,
                                          (GetSystemMetrics(SM_CYSCREEN)-100)/9),40,80);
         RECT r{0,0,game_->racing()?16*units:stage&&mode!=Mode::SurvivalHorror?960:width,game_->racing()?9*units:height};

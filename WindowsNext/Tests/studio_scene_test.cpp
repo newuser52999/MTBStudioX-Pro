@@ -48,6 +48,22 @@ int main(){
     bout.restart();bout.paused=false;bout.keys.right=true;
     for(int i=0;i<120;++i)bout.advance(martial::dt,{});
     CHECK(pos[0].x==x&&bout.frames()==120);
+    for(float dir:{-1.f,1.f}){
+        Pose stance{};stance.walking=1;stance.facing=dir;
+        auto pivot=pose(stance).legs[0].end;
+        for(int i=1;i<=72;++i){
+            stance.travel=i*.01f*dir;stance.root.y=stance.travel;
+            CHECK(length(pose(stance).legs[0].end-pivot)<.0001f);
+        }
+    }
+    bout.restart();bout.paused=false;
+    pos[0].x=200;pos[1].x=260;
+    bout.keys.attack=true;
+    for(int i=0;i<10;++i)bout.advance(martial::dt,{});
+    CHECK(bout.recoil(1)>0);
+    bout.keys.attack=false;pos[0].x=0;pos[1].x=500;
+    for(int i=0;i<100;++i)bout.advance(martial::dt,{});
+    CHECK(bout.recoil(1)<.0001);
     World world;
     world.jump=true;
     world.tick(Mode::Platformer,0);

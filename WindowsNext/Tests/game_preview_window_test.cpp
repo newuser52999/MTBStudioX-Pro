@@ -62,6 +62,9 @@ int main(){
         ui.showStage(owner,{},mode);
         HWND panel=GetFocus();UpdateWindow(panel);
         if(!ui.stageVisible())return 21;
+        if(ui.projectsActors()!=(mode==studio::Mode::SurvivalHorror))return 24;
+        SendMessageW(panel,WM_KEYDOWN,VK_F11,0);UpdateWindow(panel);
+        SendMessageW(panel,WM_KEYDOWN,VK_F11,0);UpdateWindow(panel);
         SendMessageW(panel,WM_KEYDOWN,'P',0);
         Sleep(26);ui.update({});UpdateWindow(panel);
         if(!ui.playing()||!ui.stageVisible())return 22;

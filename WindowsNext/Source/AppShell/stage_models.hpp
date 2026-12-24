@@ -74,7 +74,7 @@ struct Pose {
     float facing=1,travel=0,walking=0,time=0;
     unsigned technique=0,age=0;
     bool guard=false,down=false,air=false;
-    float yaw=0;
+    float yaw=0,recoil=0;
 };
 inline Pose duelist(const sparring::Bout& bout,unsigned i){
     const auto& p=bout.positions();
@@ -83,7 +83,7 @@ inline Pose duelist(const sparring::Bout& bout,unsigned i){
     auto h=match.roster().active_health(i+1);
     return {{0,float((p[i].x+20-320)/60),0},sign,float(bout.travel(i)/60),float(bout.walking(i)),
             float(bout.frames())/120.f,martial::current(match,i+1),match.move_age(i+1),
-            h&&h->blocking,!h||h->hp==0};
+            h&&h->blocking,!h||h->hp==0,false,0,float(bout.recoil(i))};
 }
 struct Rig {
     V pelvis,chest,neck,head;
@@ -115,16 +115,23 @@ inline Rig pose(const Pose& p){
     r.pelvis=p.root+z*(.881f+bob-crouch)+f*((.115f+.105f*kick)*drive);
     const float lean=drive*(kick?-.145f:.164f)+.034f;
     r.chest=r.pelvis+z*(.45f-.035f*drive)+f*lean;
+    r.chest=r.chest-f*p.recoil-z*(p.recoil*.28f);
     r.neck=r.chest+z*.134f+f*.022f;
-    r.head=r.neck+z*.159f+f*.041f;
+    r.head=r.neck+z*.159f+f*(.041f-.33f*p.recoil);
     r.effort=drive;
     for(int i=0;i<2;++i){
         float side=i?1.f:-1.f;
-        float phase=stride+i*pi;
-        float step=p.walking*std::cos(phase);
-        const float clearance=std::max(0.f,std::sin(phase))*p.walking;
+        // In stance, foot speed relative to the root exactly cancels
+        // translation. A smoothstep swing travels to the next footprint
+        // with zero world velocity at lift-off and touchdown.
+        float cycle=stride/(2*pi)+i*.5f;
+        cycle-=std::floor(cycle);
+        float swing=std::max(0.f,cycle*2-1);
+        const float offset=1.46f*(.25f-cycle+smooth(swing));
+        float step=p.walking*offset/.365f;
+        const float clearance=16*swing*swing*(1-swing)*(1-swing)*p.walking;
         r.hips[i]=r.pelvis+r.across*(.102f*side);
-        V ankle=p.root+x*(.14f*side)+f*(.268f*side*(1-p.walking)+.32f*step)+z*(.095f+.177f*clearance);
+        V ankle=p.root+x*(.14f*side)+f*(.268f*side*(1-p.walking)+.365f*step)+z*(.095f+.177f*clearance);
         if(p.air)ankle=ankle+z*(i?.38f:.17f)-f*(i?0.f:.28f);
         if(!i && kick){
             V chamber=r.hips[i]+f*.14f-z*.35f-x*.14f;
@@ -150,10 +157,17 @@ inline void warrior(Mesh& m,const Pose& p,bool rival){
     constexpr Pixel dark=0x151c2a,carbon=0x263141,brass=0xd4a568,wrap=0xebe1c5;
     V z(0,0,1);
     if(p.down){
-        m.ball(p.root+z*.15f,{.21f,.57f,.147f},suit);
-        m.ball(p.root+V(0,-p.facing*.62f,.135f),{.118f,.149f,.13f},carbon);
-        for(float side:{-1.f,1.f})m.tube(p.root+V(side*.1f,.28f*p.facing,.138f),
-            p.root+V(side*.19f,1.06f*p.facing,.072f),.112f,.06f,dark);
+        Pose fallen{};
+        fallen.root=p.root;fallen.facing=p.facing;
+        const auto first=m.s.faces.size();
+        warrior(m,fallen,rival);
+        auto rotate=[&](V q){return V(q.x,-p.facing*q.z,p.facing*q.y);};
+        const V base=p.root+V(0,.71f*p.facing,.208f);
+        for(auto i=first;i<m.s.faces.size();++i){
+            auto& part=m.s.faces[i];
+            part.a=base+rotate(part.a-p.root);
+            part.u=rotate(part.u);part.v=rotate(part.v);
+        }
         return;
     }
     const Rig r=pose(p);
@@ -191,6 +205,11 @@ inline void warrior(Mesh& m,const Pose& p,bool rival){
         }
         m.ball(hand,{.083f,.091f,.088f},dark,Leather);
         m.ball(hand+r.look*.042f+z*.018f,{.076f,.068f,.066f},suit,Lacquer);
+        // Individual knuckle plates follow the fist, even in guard.
+        for(int finger=0;finger<4;++finger){
+            V plate=hand+r.look*.098f+r.across*((finger-1.5f)*.027f)+z*.022f;
+            m.tube(plate-z*.019f,plate+z*.019f,.014f,.013f,brass,Metal,1,6);
+        }
         m.ball(hand+r.across*(i?-.062f:.062f),{.042f,.057f,.044f},carbon,Leather);
         for(int j=0;j<3;++j){
             float t=.34f+j*.108f;
