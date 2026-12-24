@@ -2,6 +2,7 @@
 #include <d3d12.h>
 #include <wrl/client.h>
 #include <cstddef>
+#include <numeric>
 namespace mtb {
 class Dx12ResizePipeline {
  Microsoft::WRL::ComPtr<ID3D12RootSignature> root_;
@@ -21,7 +22,7 @@ public:
    params[i].ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;
   }
   params[2].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-  params[2].Constants.Num32BitValues=4;
+  params[2].Constants.Num32BitValues=8;
   params[2].ShaderVisibility=D3D12_SHADER_VISIBILITY_ALL;
   D3D12_ROOT_SIGNATURE_DESC desc{};
   desc.NumParameters=3;desc.pParameters=params;
@@ -47,8 +48,9 @@ public:
   list->SetPipelineState(pipeline_.Get());
   list->SetComputeRootDescriptorTable(0,srv);
   list->SetComputeRootDescriptorTable(1,uav);
-  const unsigned dims[]={w,h,dw,dh};
-  list->SetComputeRoot32BitConstants(2,4,dims,0);
+  const auto gx=std::gcd(w,dw),gy=std::gcd(h,dh);
+  const unsigned dims[]={w,h,dw,dh,dw/gx,dh/gy,w/gx,h/gy};
+  list->SetComputeRoot32BitConstants(2,8,dims,0);
   list->Dispatch((dw+7)/8,(dh+7)/8,1);
   return true;
  }

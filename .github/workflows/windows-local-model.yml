@@ -2,7 +2,7 @@ name: Native Windows local model
 on:
   workflow_dispatch:
   push:
-    branches: [codex-ai-v2-managed-server-20261224-development, codex-ai-v2-verified-learning-20261224-development, codex-ai-v2-online-render-20261224-development]
+    branches: [codex-ai-v2-managed-server-20261224-development, codex-ai-v2-verified-learning-20261224-development, codex-ai-v2-online-render-20261224-development, codex-ai-v2-dx12-gpu-20261224-development]
     paths:
       - 'WindowsNext/**'
       - '.github/workflows/windows-local-model.yml'
@@ -55,7 +55,9 @@ jobs:
         if: always() && hashFiles('build/Release/ai_dx12_render_test.exe') != ''
         shell: pwsh
         run: |
-          & ./build/Release/ai_dx12_render_test.exe | Tee-Object -FilePath native-render.txt
+          & ./build/Release/ai_dx12_render_test.exe --probe | Tee-Object -FilePath native-render.txt
+          if ($LASTEXITCODE) { throw "Adapter probe failed" }
+          & ./build/Release/ai_dx12_render_test.exe ./build/Release/resize_rgba.cso | Tee-Object -Append -FilePath native-render.txt
           if ($LASTEXITCODE) { throw "Render verification failed" }
       - name: Report editor shutdown diagnostics
         if: failure()

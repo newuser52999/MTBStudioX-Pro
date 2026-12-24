@@ -1,0 +1,16 @@
+name: Check Windows GPU runner availability
+on:
+  push:
+    branches: [codex-ai-v2-dx12-gpu-20261224-development]
+    paths: ['.github/workflows/windows-gpu-availability.yml']
+permissions: {}
+jobs:
+  display-adapter:
+    if: github.repository == 'newuser52999/MTBStudioX-Pro' && github.actor == github.repository_owner
+    runs-on: [self-hosted, Windows, X64, gpu]
+    timeout-minutes: 2
+    steps:
+      - name: Check for an existing display adapter without fetching project code
+        shell: powershell
+        run: |
+          Get-CimInstance Win32_VideoController | Select-Object Name, DriverVersion

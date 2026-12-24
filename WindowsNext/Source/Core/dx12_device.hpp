@@ -6,6 +6,7 @@
 #include <wrl/client.h>
 namespace mtb {
 class Dx12Device {
+ Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter_;
  Microsoft::WRL::ComPtr<IDXGIAdapter3> memory_adapter_;
  Microsoft::WRL::ComPtr<ID3D12Device> device_;
  Microsoft::WRL::ComPtr<ID3D12CommandQueue> queue_;
@@ -19,6 +20,7 @@ public:
   if(FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))||FAILED(factory->EnumWarpAdapter(IID_PPV_ARGS(&adapter)))||FAILED(D3D12CreateDevice(adapter.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(&device))))return false;
   D3D12_COMMAND_QUEUE_DESC q{};q.Type=D3D12_COMMAND_LIST_TYPE_DIRECT;
   if(FAILED(device->CreateCommandQueue(&q,IID_PPV_ARGS(&queue))))return false;
+  if(FAILED(adapter.As(&adapter_)))return false;
   device_=device;queue_=queue;return true;
  }
  bool start(){
@@ -29,16 +31,23 @@ public:
    Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
    if(FAILED(factory->EnumAdapters1(i,adapter.GetAddressOf())))break;
    DXGI_ADAPTER_DESC1 desc{};
-   if(FAILED(adapter->GetDesc1(&desc))||(desc.Flags&DXGI_ADAPTER_FLAG_SOFTWARE))continue;
+   if(FAILED(adapter->GetDesc1(&desc))||(desc.Flags&(DXGI_ADAPTER_FLAG_SOFTWARE|DXGI_ADAPTER_FLAG_REMOTE)))continue;
    Microsoft::WRL::ComPtr<ID3D12Device> candidate;
    if(FAILED(D3D12CreateDevice(adapter.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(candidate.GetAddressOf()))))continue;
    D3D12_COMMAND_QUEUE_DESC q{};q.Type=D3D12_COMMAND_LIST_TYPE_DIRECT;
    Microsoft::WRL::ComPtr<ID3D12CommandQueue> queue;
    if(FAILED(candidate->CreateCommandQueue(&q,IID_PPV_ARGS(queue.GetAddressOf()))))continue;
-   adapter.As(&memory_adapter_);device_=candidate;queue_=queue;return true;
+   adapter_=adapter;adapter.As(&memory_adapter_);device_=candidate;queue_=queue;return true;
   }return false;
  }
- void stop(){queue_.Reset();device_.Reset();memory_adapter_.Reset();}
+ void stop(){queue_.Reset();device_.Reset();memory_adapter_.Reset();adapter_.Reset();}
+ bool describe(DXGI_ADAPTER_DESC1& desc,LARGE_INTEGER& driver)const{
+  if(!active()||!adapter_||FAILED(adapter_->GetDesc1(&desc)))return false;
+  const auto luid=device_->GetAdapterLuid();
+  if(desc.AdapterLuid.LowPart!=luid.LowPart||desc.AdapterLuid.HighPart!=luid.HighPart)return false;
+  if(FAILED(adapter_->CheckInterfaceSupport(__uuidof(IDXGIDevice),&driver)))driver.QuadPart=0;
+  return true;
+ }
  bool memory(DXGI_MEMORY_SEGMENT_GROUP group,DXGI_QUERY_VIDEO_MEMORY_INFO& info)const{return memory_adapter_&&SUCCEEDED(memory_adapter_->QueryVideoMemoryInfo(0,group,&info));}
  ID3D12Device* device()const{return device_.Get();}
  ID3D12CommandQueue* queue()const{return queue_.Get();}

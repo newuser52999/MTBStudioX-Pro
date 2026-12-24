@@ -2,7 +2,9 @@
 // Run the editor's actual upload, vertex, pixel, blending and draw commands.
 #include "../../Source/Core/dx12_image_preview.hpp"
 #include "../../Source/Core/intelligence/render_validation.hpp"
+#include "../../Source/Core/dx12_verified_filters.hpp"
 #include <iostream>
+#include <fstream>
 #include <stdexcept>
 using Microsoft::WRL::ComPtr;
 namespace lab=mtb::ai::v2::resize_lab;
@@ -85,10 +87,52 @@ static lab::Bytes draw(mtb::Dx12Device& device,const mtb::RgbaImage& input,mtb::
     return result;
 }
 
-int main(){
+int main(int argc,char** argv){
     try{
         mtb::Dx12Device device;
-        REQUIRE(device.start_warp());
+        const bool physical=argc==3&&std::string(argv[2])=="--hardware";
+        const bool probe=argc==2&&std::string(argv[1])=="--probe";
+        if(probe||physical){
+            if(!device.start()){
+                std::cout<<"NO HARDWARE: no eligible Direct3D 12 adapter. WARP is excluded."<<std::endl;
+                return probe?0:2;
+            }
+        }else REQUIRE(device.start_warp());
+        DXGI_ADAPTER_DESC1 desc{};
+        LARGE_INTEGER driver{};
+        REQUIRE(device.describe(desc,driver));
+        std::cout<<"DXGI vendor=0x"<<std::hex<<desc.VendorId<<" device=0x"<<desc.DeviceId
+                 <<" flags=0x"<<desc.Flags<<" driver=0x"<<driver.QuadPart<<std::dec<<std::endl;
+        if(probe||physical){
+            REQUIRE(!(desc.Flags&(DXGI_ADAPTER_FLAG_REMOTE|DXGI_ADAPTER_FLAG_SOFTWARE)));
+            REQUIRE(desc.VendorId&&desc.VendorId!=0x1414&&desc.DeviceId);
+            std::cout<<"HARDWARE: Direct3D 12 device created; non-software adapter selected."<<std::endl;
+            if(probe)return 0;
+        }else REQUIRE(desc.Flags&DXGI_ADAPTER_FLAG_SOFTWARE);
+        REQUIRE(argc==2||physical);
+        std::ifstream binary(argv[1],std::ios::binary);
+        std::vector<char> code((std::istreambuf_iterator<char>(binary)),{});
+        mtb::Dx12ResizePipeline pipeline;
+        REQUIRE(pipeline.start(device.device(),code.data(),code.size()));
+        std::atomic<bool> cancelled{false};
+        const auto study=mtb::GpuFilters::evaluate(device,pipeline,true,cancelled);
+        namespace gpu=mtb::ai::v2::gpu;
+        std::cout<<study.identity<<"\n"<<study.diagnostic<<"\n";
+        for(const auto& trial:{study.area,study.direct,study.tiled})
+            std::cout<<gpu::summary(trial)<<" panels="<<trial.panels<<std::endl;
+        REQUIRE(study.filters&&study.area.passed&&study.direct.passed&&study.tiled.passed);
+        REQUIRE(study.software!=physical);
+        std::cout<<"Dispatch medians (us) DirectCS "<<study.timing.direct_us
+                 <<", TiledCS "<<study.timing.tiled_us<<", valid pairs "<<study.timing.pairs
+                 <<", tile wins "<<study.timing.tile_wins<<", selection "<<gpu::name(study.enlargement)<<std::endl;
+        REQUIRE(study.filters->verified(device,{61,53,23,19}));
+        REQUIRE(!study.filters->verified(device,{61,53,61,53}));
+        REQUIRE(!study.filters->verified(device,{1021,1021,512,512}));
+        mtb::Dx12Device other;
+        REQUIRE(other.start_warp());
+        REQUIRE(!study.filters->verified(other,{61,53,23,19}));
+        cancelled=true;
+        REQUIRE(!mtb::GpuFilters::evaluate(device,pipeline,true,cancelled).filters);
         mtb::RgbaImage input{60,48,{}};
         // Each 3x3 region contains six opaque cyan samples and hidden magenta.
         for(unsigned y=0;y<input.height;++y)for(unsigned x=0;x<input.width;++x){
@@ -106,7 +150,7 @@ int main(){
             REQUIRE(original[i]==0 && original[i+1]==0 && original[i+2]==0 && original[i+3]==255);
             REQUIRE(active[i]==0 && active[i+1]==170 && active[i+2]==170 && active[i+3]==255);
         }
-        std::cout<<"PASS Direct3D 12 WARP preview: 320 pixels per draw, baseline black, "
+        std::cout<<"PASS Direct3D 12 "<<(physical?"hardware":"WARP")<<" preview: 320 pixels per draw, baseline black, "
                     "verified RGBA (0,170,170,255), byte-exact rollback\n";
         return 0;
     }catch(const std::exception& e){std::cerr<<"DX12 render check failed: "<<e.what()<<'\n';return 1;}
