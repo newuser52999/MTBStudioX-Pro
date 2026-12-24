@@ -1,6 +1,7 @@
 #include "mtbx/production/stage_builder.hpp"
 #include <algorithm>
 #include <cstddef>
+#include <cmath>
 #include <limits>
 #include <utility>
 namespace mtbx::production {
@@ -11,21 +12,89 @@ bool add_bytes(std::uint64_t& total,std::uint64_t count,std::uint64_t element) n
  if(total>std::numeric_limits<std::uint64_t>::max()-bytes) return false;
  total+=bytes; return true;
 }
-double sample_height(const procgen::Terrain& terrain,double x,double z) noexcept {
- const double gx=std::clamp(x/terrain.size_x,0.0,1.0)*
-  static_cast<double>(terrain.samples_x-1U);
- const double gz=std::clamp(z/terrain.size_z,0.0,1.0)*
-  static_cast<double>(terrain.samples_z-1U);
- const auto x0=static_cast<std::uint32_t>(gx), z0=static_cast<std::uint32_t>(gz);
- const auto x1=std::min(x0+1U,terrain.samples_x-1U);
- const auto z1=std::min(z0+1U,terrain.samples_z-1U);
- const double tx=gx-static_cast<double>(x0), tz=gz-static_cast<double>(z0);
- const auto at=[&](std::uint32_t ix,std::uint32_t iz) {
-  return terrain.heights[static_cast<std::size_t>(iz)*terrain.samples_x+ix];
+// Locate the actual generated mesh cell, not an idealized grid coordinate.
+template<class Coordinate>
+std::uint32_t cell_index(std::uint32_t count,double p,Coordinate coordinate) noexcept {
+ std::uint32_t lo=0U, hi=count-1U;
+ while(hi-lo>1U) {
+  const auto mid=lo+(hi-lo)/2U;
+  if(coordinate(mid)<=p) lo=mid; else hi=mid;
+ }
+ return lo;
+}
+double sample_height(const procgen::Terrain& terrain,const procgen::TerrainMesh& mesh,
+ double x,double z) noexcept {
+ const auto at=[&](std::uint32_t ix,std::uint32_t iz)->const procgen::Vec3& {
+  return mesh.vertices[static_cast<std::size_t>(iz)*terrain.samples_x+ix].position;
  };
- const double a=at(x0,z0)+(at(x1,z0)-at(x0,z0))*tx;
- const double b=at(x0,z1)+(at(x1,z1)-at(x0,z1))*tx;
- return a+(b-a)*tz;
+ const auto ix=cell_index(terrain.samples_x,x,[&](std::uint32_t i){return at(i,0U).x;});
+ const auto iz=cell_index(terrain.samples_z,z,[&](std::uint32_t i){return at(0U,i).z;});
+ const auto& a=at(ix,iz); const auto& b=at(ix,iz+1U);
+ const auto& c=at(ix+1U,iz); const auto& d=at(ix+1U,iz+1U);
+ const double u=std::clamp((x-a.x)/(c.x-a.x),0.0,1.0);
+ const double v=std::clamp((z-a.z)/(b.z-a.z),0.0,1.0);
+ // Mesh indices are a,b,c and c,b,d. Interpolate the shared diagonal
+ // and then toward the opposite vertex; bounded lerps avoid height overflow.
+ const double sum=u+v;
+ if(sum<=1.0) {
+  if(sum==0.0) return a.y;
+  return std::lerp(a.y,std::lerp(c.y,b.y,v/sum),sum);
+ }
+ const double s=(1.0-u)+(1.0-v);
+ if(s==0.0) return d.y;
+ return std::lerp(d.y,std::lerp(b.y,c.y,(1.0-v)/s),s);
+}
+bool finite_vec(const procgen::Vec3& v) noexcept {
+ return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z);
+}
+bool same_vec(const procgen::Vec3& a,const procgen::Vec3& b) noexcept {
+ return a.x==b.x&&a.y==b.y&&a.z==b.z;
+}
+// Public StageBundle is mutable: validate its structure before trusting it.
+bool valid_bundle(const StageBundle& b) noexcept {
+ const auto& t=b.terrain; const auto& m=b.terrain_mesh;
+ const auto sx=t.samples_x,sz=t.samples_z;
+ const auto n=static_cast<std::uint64_t>(sx)*sz;
+ if(b.stage_id.empty()||sx<2U||sz<2U||n>1'048'576ULL||
+    !std::isfinite(t.size_x)||!std::isfinite(t.size_z)||t.size_x<=0.0||t.size_z<=0.0||
+    t.heights.size()!=n||t.normals.size()!=n||m.vertices.size()!=n||b.placements.size()>4096U||
+    m.indices.size()!=static_cast<std::uint64_t>(sx-1U)*(sz-1U)*6U) return false;
+ double low=t.heights[0],high=low;
+ for(std::uint32_t z=0;z<sz;++z) {
+  for(std::uint32_t x=0;x<sx;++x) {
+   const auto i=static_cast<std::size_t>(z)*sx+x;
+   const auto& v=m.vertices[i];
+   const double px=m.vertices[x].position.x;
+   const double pz=m.vertices[static_cast<std::size_t>(z)*sx].position.z;
+   if(!finite_vec(v.position)||!finite_vec(v.normal)||!finite_vec(t.normals[i])||
+      !std::isfinite(t.heights[i])||v.position.y!=t.heights[i]||!same_vec(v.normal,t.normals[i])||
+      v.position.x!=px||v.position.z!=pz||
+      !std::isfinite(v.u)||!std::isfinite(v.v)||v.u<0.0||v.u>1.0||v.v<0.0||v.v>1.0) return false;
+   if((x==0U&&px!=0.0)||(x==sx-1U&&px!=t.size_x)||
+      (x>0U&&px<=m.vertices[x-1U].position.x)||
+      (z==0U&&pz!=0.0)||(z==sz-1U&&pz!=t.size_z)||
+      (z>0U&&pz<=m.vertices[static_cast<std::size_t>(z-1U)*sx].position.z)) return false;
+   low=std::min(low,v.position.y); high=std::max(high,v.position.y);
+  }
+ }
+ if(!same_vec(m.bounds.minimum,{0.0,low,0.0})||!same_vec(m.bounds.maximum,{t.size_x,high,t.size_z})) return false;
+ std::size_t k=0U;
+ for(std::uint32_t z=0;z+1U<sz;++z) {
+  for(std::uint32_t x=0;x+1U<sx;++x) {
+   const auto a=z*sx+x, b0=a+sx, c=a+1U, d=b0+1U;
+   if(m.indices[k++]!=a||m.indices[k++]!=b0||m.indices[k++]!=c||
+      m.indices[k++]!=c||m.indices[k++]!=b0||m.indices[k++]!=d) return false;
+  }
+ }
+ for(const auto& placement:b.placements) {
+  const auto& p=placement.position;
+  if(!finite_vec(p)||p.x<0.0||p.x>t.size_x||p.z<0.0||p.z>t.size_z) return false;
+  const double expected=sample_height(t,m,p.x,p.z);
+  if(!std::isfinite(expected)) return false;
+  const double scale=std::max({1.0,std::abs(expected),std::abs(p.y)});
+  if(std::abs(p.y/scale-expected/scale)>16.0*std::numeric_limits<double>::epsilon()) return false;
+ }
+ return true;
 }
 }
 StageResult prepare_stage(const StageBuildSettings& settings) {
@@ -41,6 +110,34 @@ StageResult prepare_stage(const StageBuildSettings& settings) {
     settings.scatter.max_x>settings.terrain.size_x||
     settings.scatter.max_z>settings.terrain.size_z) {
   out.status={Error::InvalidScatterBounds,"scatter bounds must remain inside terrain extents"}; return out;
+ }
+ // Match the generator's hard limits before computing mesh counts.
+ const auto sx=settings.terrain.samples_x, sz=settings.terrain.samples_z;
+ const auto planned_vertices=static_cast<std::uint64_t>(sx)*sz;
+ if(sx<2U||sz<2U||planned_vertices>1'048'576ULL) {
+  out.status={Error::TerrainGenerationFailed,"terrain dimensions exceed generator limits"}; return out;
+ }
+ if(settings.scatter.requested_count>4096U) {
+  out.status={Error::ScatterGenerationFailed,"scatter count exceeds generator limit"}; return out;
+ }
+ const auto planned_indices=static_cast<std::uint64_t>(sx-1U)*(sz-1U)*6U;
+ if(planned_vertices>settings.budget.max_vertices) {
+  out.status={Error::VertexBudgetExceeded,"planned terrain exceeds vertex budget"}; return out;
+ }
+ if(planned_indices/3U>settings.budget.max_triangles) {
+  out.status={Error::TriangleBudgetExceeded,"planned terrain exceeds triangle budget"}; return out;
+ }
+ // Include the scatter reservation even if spacing prevents filling it.
+ std::uint64_t planned_bytes=0U;
+ if(!add_bytes(planned_bytes,planned_vertices,sizeof(procgen::MeshVertex))||
+    !add_bytes(planned_bytes,planned_indices,sizeof(std::uint32_t))||
+    !add_bytes(planned_bytes,planned_vertices,sizeof(double))||
+    !add_bytes(planned_bytes,planned_vertices,sizeof(procgen::Vec3))||
+    !add_bytes(planned_bytes,settings.scatter.requested_count,sizeof(procgen::Placement))) {
+  out.status={Error::SizeOverflow,"planned stage memory estimate overflowed"}; return out;
+ }
+ if(planned_bytes>settings.budget.max_memory_bytes) {
+  out.status={Error::MemoryBudgetExceeded,"planned stage exceeds configured memory budget"}; return out;
  }
  auto terrain=procgen::generate_terrain(settings.terrain);
  if(!terrain.status) {
@@ -63,14 +160,14 @@ StageResult prepare_stage(const StageBuildSettings& settings) {
   out.status={Error::TriangleBudgetExceeded,"generated terrain exceeds triangle budget"}; return out;
  }
  std::uint64_t bytes=0U;
- if(!add_bytes(bytes,vertices,static_cast<std::uint64_t>(sizeof(procgen::MeshVertex)))||
-    !add_bytes(bytes,static_cast<std::uint64_t>(mesh.mesh.indices.size()),
+ if(!add_bytes(bytes,static_cast<std::uint64_t>(mesh.mesh.vertices.capacity()),static_cast<std::uint64_t>(sizeof(procgen::MeshVertex)))||
+    !add_bytes(bytes,static_cast<std::uint64_t>(mesh.mesh.indices.capacity()),
                static_cast<std::uint64_t>(sizeof(std::uint32_t)))||
-    !add_bytes(bytes,static_cast<std::uint64_t>(terrain.terrain.heights.size()),
+    !add_bytes(bytes,static_cast<std::uint64_t>(terrain.terrain.heights.capacity()),
                static_cast<std::uint64_t>(sizeof(double)))||
-    !add_bytes(bytes,static_cast<std::uint64_t>(terrain.terrain.normals.size()),
+    !add_bytes(bytes,static_cast<std::uint64_t>(terrain.terrain.normals.capacity()),
                static_cast<std::uint64_t>(sizeof(procgen::Vec3)))||
-    !add_bytes(bytes,static_cast<std::uint64_t>(scatter.placements.size()),
+    !add_bytes(bytes,static_cast<std::uint64_t>(scatter.placements.capacity()),
                static_cast<std::uint64_t>(sizeof(procgen::Placement)))) {
   out.status={Error::SizeOverflow,"stage memory estimate overflowed"}; return out;
  }
@@ -78,7 +175,7 @@ StageResult prepare_stage(const StageBuildSettings& settings) {
   out.status={Error::MemoryBudgetExceeded,"stage exceeds configured memory budget"}; return out;
  }
  for(auto& placement:scatter.placements)
-  placement.position.y=sample_height(terrain.terrain,placement.position.x,placement.position.z);
+  placement.position.y=sample_height(terrain.terrain,mesh.mesh,placement.position.x,placement.position.z);
  out.bundle.stage_id=settings.stage_id;
  out.bundle.terrain=std::move(terrain.terrain);
  out.bundle.terrain_mesh=std::move(mesh.mesh);
@@ -90,10 +187,16 @@ studio::Result publish_stage(const StageBundle& bundle,
  const creative::ArtifactProvenance& provenance,const std::string& content_hash,
  const std::string& storage_uri,const std::vector<studio::Studio>& studios,
  const std::vector<studio::GameProfile>& profiles,studio::SharedAssetRegistry& registry) {
- if(bundle.stage_id.empty()||bundle.terrain_mesh.vertices.empty()||
-    bundle.terrain_mesh.indices.empty()||bundle.terrain.samples_x<2U||
-    bundle.terrain.samples_z<2U)
-  return {studio::Error::InvalidKind,"stage bundle is incomplete"};
+ if(!valid_bundle(bundle))
+  return {studio::Error::InvalidKind,"stage bundle geometry or placements are inconsistent"};
+ std::uint64_t bytes=0U;
+ if(!add_bytes(bytes,bundle.terrain_mesh.vertices.capacity(),sizeof(procgen::MeshVertex))||
+    !add_bytes(bytes,bundle.terrain_mesh.indices.capacity(),sizeof(std::uint32_t))||
+    !add_bytes(bytes,bundle.terrain.heights.capacity(),sizeof(double))||
+    !add_bytes(bytes,bundle.terrain.normals.capacity(),sizeof(procgen::Vec3))||
+    !add_bytes(bytes,bundle.placements.capacity(),sizeof(procgen::Placement))||
+    bytes>bundle.estimated_memory_bytes)
+  return {studio::Error::MemoryBudgetExceeded,"stage memory estimate is below retained vector storage"};
  if(provenance.artifact_id!=bundle.stage_id)
   return {studio::Error::InvalidArtifact,"provenance artifact ID must match stage ID"};
  studio::SharedAsset asset{};

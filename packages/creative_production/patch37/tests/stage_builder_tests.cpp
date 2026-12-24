@@ -10,6 +10,26 @@ static production::StageBuildSettings settings() {
  s.scatter.min_z=2.0; s.scatter.max_z=78.0; s.scatter.min_spacing=2.0;
  s.scatter.seed=9876; return s;
 }
+// Independent oracle: intersect the vertical line with emitted indexed triangles.
+static bool on_mesh(const production::StageBundle& bundle,const procgen::Placement& placement) {
+ const auto& mesh=bundle.terrain_mesh;
+ const auto& p=placement.position;
+ for(std::size_t i=0;i<mesh.indices.size();i+=3U) {
+  const auto& a=mesh.vertices[mesh.indices[i]].position;
+  const auto& b=mesh.vertices[mesh.indices[i+1U]].position;
+  const auto& c=mesh.vertices[mesh.indices[i+2U]].position;
+  const double bx=b.x-a.x,bz=b.z-a.z,cx=c.x-a.x,cz=c.z-a.z;
+  const double px=p.x-a.x,pz=p.z-a.z;
+  const double det=bx*cz-bz*cx;
+  const double w1=(px*cz-pz*cx)/det,w2=(bx*pz-bz*px)/det;
+  const double w0=1.0-w1-w2;
+  if(w0>=-1e-12&&w1>=-1e-12&&w2>=-1e-12) {
+   const double expected=w0*a.y+w1*b.y+w2*c.y;
+   if(std::abs(expected-p.y)<=1e-10*(1.0+std::abs(expected))) return true;
+  }
+ }
+ return false;
+}
 int main() {
  auto s=settings(); const auto a=production::prepare_stage(s);
  if(!a.status) return 1;
@@ -60,5 +80,83 @@ int main() {
  const auto denied=registry.assign({"forest-stage-v1",studio::Studio::Movie,
   studio::GameProfile::None},a.bundle.estimated_memory_bytes);
  if(denied.error!=studio::Error::StudioNotPermitted) return 18;
- std::cout<<"stage_builder_tests: 18 checks passed\n"; return 0;
+ // Sparse scatter still retains its requested allocation.
+ s=settings(); s.scatter.min_spacing=1000.0;
+ const auto sparse=production::prepare_stage(s);
+ if(!sparse.status||sparse.bundle.placements.size()!=1U) return 19;
+ const auto& bundle=sparse.bundle;
+ const auto allocated=static_cast<std::uint64_t>(bundle.terrain_mesh.vertices.capacity())*sizeof(procgen::MeshVertex)+
+  static_cast<std::uint64_t>(bundle.terrain_mesh.indices.capacity())*sizeof(std::uint32_t)+
+  static_cast<std::uint64_t>(bundle.terrain.heights.capacity())*sizeof(double)+
+  static_cast<std::uint64_t>(bundle.terrain.normals.capacity())*sizeof(procgen::Vec3)+
+  static_cast<std::uint64_t>(bundle.placements.capacity())*sizeof(procgen::Placement);
+ if(bundle.estimated_memory_bytes!=allocated) return 20;
+ s.budget.max_memory_bytes=allocated;
+ if(!production::prepare_stage(s).status) return 21;
+ s.budget.max_memory_bytes=allocated-1U;
+ const auto rejected=production::prepare_stage(s);
+ if(rejected.status.error!=production::Error::MemoryBudgetExceeded||
+    !rejected.bundle.stage_id.empty()||!rejected.bundle.terrain.heights.empty()) return 22;
+ // A budget rejection must precede generator parameter evaluation.
+ s=settings(); s.terrain.frequency=0.0; s.budget.max_vertices=10U;
+ if(production::prepare_stage(s).status.error!=production::Error::VertexBudgetExceeded) return 23;
+ s=settings(); s.terrain.frequency=0.0; s.budget.max_triangles=10U;
+ if(production::prepare_stage(s).status.error!=production::Error::TriangleBudgetExceeded) return 24;
+ s=settings(); s.terrain.frequency=0.0; s.budget.max_memory_bytes=10U;
+ if(production::prepare_stage(s).status.error!=production::Error::MemoryBudgetExceeded) return 25;
+ s=settings(); s.terrain.samples_x=0xffffffffU; s.terrain.samples_z=0xffffffffU;
+ if(production::prepare_stage(s).status.error!=production::Error::TerrainGenerationFailed) return 26;
+ s=settings(); s.scatter.requested_count=4097U;
+ if(production::prepare_stage(s).status.error!=production::Error::ScatterGenerationFailed) return 27;
+ // Check the rendered triangles, including both halves of each cell.
+ for(const auto& placement:a.bundle.placements)
+  if(!on_mesh(a.bundle,placement)) return 28;
+ for(std::uint64_t seed=0;seed<32U;++seed) {
+  s=settings(); s.terrain.samples_x=2U; s.terrain.samples_z=2U;
+  s.scatter.min_x=0.0; s.scatter.max_x=s.terrain.size_x;
+  s.scatter.min_z=0.0; s.scatter.max_z=s.terrain.size_z;
+  s.scatter.requested_count=64U; s.scatter.min_spacing=0.0;
+  s.terrain.seed=seed; s.scatter.seed=seed;
+  const auto single=production::prepare_stage(s);
+  if(!single.status||single.bundle.placements.size()!=64U) return 29;
+  for(const auto& placement:single.bundle.placements)
+   if(!on_mesh(single.bundle,placement)) return 30;
+ }
+ // Mutated public bundles must not bypass validation or budget accounting.
+ studio::SharedAssetRegistry fresh;
+ const auto publish=[&](const production::StageBundle& candidate) {
+  return production::publish_stage(candidate,p,"sha256:test","project://stage",
+   {studio::Studio::Game},{studio::GameProfile::PlatformerMetroidvania},fresh);
+ };
+ auto malformed=a.bundle;
+ malformed.terrain.heights.pop_back();
+ if(publish(malformed).error!=studio::Error::InvalidKind||fresh.size()!=0U) return 31;
+ malformed=a.bundle; malformed.terrain_mesh.indices[0]=0xffffffffU;
+ if(publish(malformed).error!=studio::Error::InvalidKind||fresh.size()!=0U) return 32;
+ malformed=a.bundle; malformed.terrain_mesh.indices[0]=1U;
+ if(publish(malformed).error!=studio::Error::InvalidKind||fresh.size()!=0U) return 33;
+ malformed=a.bundle; malformed.terrain_mesh.vertices[0].position.y=std::nan("");
+ if(publish(malformed).error!=studio::Error::InvalidKind||fresh.size()!=0U) return 34;
+ malformed=a.bundle; malformed.terrain_mesh.vertices[1].position.x=0.0;
+ if(publish(malformed).error!=studio::Error::InvalidKind||fresh.size()!=0U) return 35;
+ malformed=a.bundle; malformed.terrain_mesh.bounds.maximum.y+=1.0;
+ if(publish(malformed).error!=studio::Error::InvalidKind||fresh.size()!=0U) return 36;
+ malformed=a.bundle; malformed.placements[0].position.x=-1.0;
+ if(publish(malformed).error!=studio::Error::InvalidKind||fresh.size()!=0U) return 37;
+ malformed=a.bundle; malformed.placements[0].position.y+=1.0;
+ if(publish(malformed).error!=studio::Error::InvalidKind||fresh.size()!=0U) return 38;
+ malformed=a.bundle; malformed.estimated_memory_bytes=0U;
+ if(publish(malformed).error!=studio::Error::MemoryBudgetExceeded||fresh.size()!=0U) return 39;
+ malformed=a.bundle; malformed.placements.reserve(10000U);
+ if(publish(malformed).error!=studio::Error::MemoryBudgetExceeded||fresh.size()!=0U) return 40;
+ malformed=a.bundle; malformed.terrain.samples_x=0xffffffffU;
+ if(publish(malformed).error!=studio::Error::InvalidKind||fresh.size()!=0U) return 41;
+ malformed=a.bundle; malformed.terrain_mesh.vertices[0].normal.x=std::nan("");
+ if(publish(malformed).error!=studio::Error::InvalidKind||fresh.size()!=0U) return 42;
+ malformed=a.bundle; malformed.terrain_mesh.vertices[0].u=2.0;
+ if(publish(malformed).error!=studio::Error::InvalidKind||fresh.size()!=0U) return 43;
+ if(!publish(a.bundle)||fresh.size()!=1U) return 44;
+ if(fresh.assign({a.bundle.stage_id,studio::Studio::Game,studio::GameProfile::PlatformerMetroidvania},
+                 a.bundle.estimated_memory_bytes-1U).error!=studio::Error::MemoryBudgetExceeded) return 45;
+ std::cout<<"stage_builder_tests: 45 numbered checks passed\n"; return 0;
 }
