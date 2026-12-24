@@ -11,6 +11,7 @@
 #include "audio_gameplay_events.hpp"
 #include "voice_line_player.hpp"
 #include "wav_decoder.hpp"
+#include "local_ai_runtime.hpp"
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -84,6 +85,7 @@ class HybridEngine {
  std::filesystem::path audio_asset_root_;
  std::filesystem::path project_asset_root_;
  settings::Preferences preferences_{};
+ ai::LocalAiRuntime ai_runtime_;
  bool graphics_started_=false;
  bool renderer_started_=false;
  bool physics_started_=false;
@@ -692,6 +694,28 @@ public:
   const bool ok=services_.shutdown();
   graphics_started_=renderer_started_=physics_started_=false;
   return ok;
+ }
+ ai::LocalAiRuntime& ai_runtime(){return ai_runtime_;}
+ const ai::LocalAiRuntime& ai_runtime()const{return ai_runtime_;}
+ ai::AiTaskResponse query_ai(
+     const ai::AiTaskRequest& request,bool paid_consent=false,bool external_data_consent=false,
+     ai::Provider preferred=ai::Provider::None) {
+  if(!project_.open()||!project_.ai().enabled()||
+     project_.ai().provider()==sim_make::AiProvider::None)return {};
+  const bool online_permitted=project_.setup().online_enabled&&
+      project_.ai().online_enabled()&&
+      project_.ai().provider()==sim_make::AiProvider::Remote&&
+      preferences_.online;
+  const bool offline_first=project_.setup().offline_first||
+      project_.ai().provider()==sim_make::AiProvider::Local;
+  ai_runtime_.configure_policy(offline_first,online_permitted,paid_consent,external_data_consent);
+  const bool npu_ready=(detect_npu()==NpuStatus::Detected)||
+      (preferences_.compute==settings::Compute::NPU&&detect_npu()!=NpuStatus::NotDetected);
+  return ai_runtime_.execute(request,npu_ready,preferred);
+ }
+ std::vector<ai::LocalKnowledgeMatch> query_offline_knowledge(
+     const std::string& query,const std::string& domain={},std::size_t max_results=5)const {
+  return ai_runtime_.knowledge().search(query,domain,max_results,false);
  }
 };
 } // namespace mtb::hybrid

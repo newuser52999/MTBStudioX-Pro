@@ -80,5 +80,16 @@ int main(){
  if(!sim.shutdown())return 13;
  settings::Preferences invalid;invalid.interval=99;
  if(sim.configure(invalid))return 17;
+
+ // Local-first MTB AI policy gating inside HybridEngine.
+ hybrid::HybridEngine ai_host;
+ sim_make::ProjectSetup offline_proj;offline_proj.project_name="Offline AI";
+ offline_proj.offline_first=true;offline_proj.online_enabled=false;
+ if(!ai_host.create_project(offline_proj))return 32;
+ if(ai_host.query_ai({"How do project backups recover?"}).ok)return 33;
+ if(!ai_host.project().ai().configure(sim_make::AiProvider::Local,true,false))return 34;
+ const auto ai_reply=ai_host.query_ai({"How do project backups recover?"});
+ if(!ai_reply.ok||ai_reply.used_remote||!ai_reply.used_offline_fallback)return 35;
+ if(ai_host.query_offline_knowledge("asset integrity","assets").empty())return 36;
  return 0;
 }
