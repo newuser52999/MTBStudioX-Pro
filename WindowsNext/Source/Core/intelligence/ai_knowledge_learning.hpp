@@ -525,10 +525,24 @@ public:
     if (r.content_id.empty()) r.content_id = hash;
     else if (r.content_id != hash) return false;
     std::lock_guard<std::mutex> lock(mutex_);
-    for (const auto& current : records_) {
+    for (auto& current : records_) {
       if (current.content_id == r.content_id) {
         if (deduped) *deduped = true;
-        return false;
+
+        // The content hash identifies the implementation/lesson, while
+        // verification, quality and observation tick are evolving evidence.
+        // Promote an existing record when stronger evidence arrives instead
+        // of discarding that update as a duplicate.
+        const bool improved =
+            (r.verified && !current.verified) ||
+            r.quality_score > current.quality_score ||
+            r.tick > current.tick;
+        if (!improved) return false;
+
+        current.verified = current.verified || r.verified;
+        current.quality_score = std::max(current.quality_score, r.quality_score);
+        current.tick = std::max(current.tick, r.tick);
+        return true;
       }
       if (current.id == r.id) return false;
     }
