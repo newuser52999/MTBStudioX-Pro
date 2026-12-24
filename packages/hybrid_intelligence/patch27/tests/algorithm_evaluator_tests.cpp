@@ -40,5 +40,8 @@ int main() {
     throughput_candidate.samples={110,110,110,110,110};
     if(compare(throughput_base,throughput_candidate).decision!=Decision::CandidateRecommended) return 10;
     std::cout<<"algorithm_evaluator_tests: 10 checks passed\n";
+    auto zero_candidate=series("zero",{0,0,0,0,0});
+    if(compare(base,zero_candidate).decision!=Decision::Incomparable) return 11;
+    std::cout<<"algorithm_evaluator_tests: 11 checks passed\\n";
     return 0;
 }
