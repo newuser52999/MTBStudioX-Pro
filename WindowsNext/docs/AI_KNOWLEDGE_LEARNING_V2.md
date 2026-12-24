@@ -28,7 +28,7 @@ The canonical FNV-1a64 content ID is derived from substantive content and exclud
 
 The store has a bounded capacity and evidence-ranked admission. Lower-ranked arrivals cannot evict higher-ranked records; within the same tier, replacement requires better quality or a newer tick. Verified failure and success lessons are protected from unverified arrivals. If no retained record is weaker than the incoming record, admission is rejected rather than silently discarding stronger evidence.
 
-An existing unverified candidate can be upgraded with EnhancedEpisodicMemoryStore::promote_verified only when the store was constructed with an application-host-supplied ApprovalVerifier. Without that verifier, promotion is denied by default. The verifier receives a snapshot of the exact candidate plus reviewer, evidence and timestamp, and must authenticate/authorize the approval; exceptions and rejected approvals fail closed. After approval, the store rechecks that the candidate has not changed concurrently, appends the verification event to provenance, marks it verified and recalculates its content ID. The approval callback must be wired only to a trusted human-review UI/service; model-facing routes must not be able to construct or replace that authority.
+An existing unverified candidate can be upgraded with EnhancedEpisodicMemoryStore::promote_verified only when the store was constructed with an application-host-supplied ApprovalVerifier. Without that verifier, promotion is denied by default. The verifier receives a snapshot of the exact candidate plus reviewer, evidence and timestamp, and must authenticate/authorize the approval; exceptions and rejected approvals fail closed. After approval, the store rechecks the candidate's full canonical content, ID, quality score, tick and verification state. This prevents a stale approval from promoting a replacement record whose content hash is unchanged but whose non-hashed metadata changed while the verifier ran. Only an unchanged candidate receives the verification event in provenance and is marked verified. The approval callback must be wired only to a trusted human-review UI/service; model-facing routes must not be able to construct or replace that authority.
 
 ## Persistence
 
@@ -46,7 +46,7 @@ cmake -S WindowsNext/Tests/intelligence/ai_knowledge_learning_standalone -B buil
 cmake --build build/ai-learning --config Release
 ctest --test-dir build/ai-learning -C Release --output-on-failure
 
-The test covers BM25 ranking and repeated-term frequency, title/match explanations, FNV content deduplication, evidence-ranked bounded retention, preservation of verified successes and failures, reviewer-driven promotion of an existing candidate, default-deny promotion without an approval verifier, rejection of verifier-denied/incomplete/repeated promotion, persistence of verification evidence, atomic replacement and backup preservation, corruption rejection, backup recovery and concurrent readers/writers.
+The test covers BM25 ranking and repeated-term frequency, title/match explanations, FNV content deduplication, evidence-ranked bounded retention, preservation of verified successes and failures, reviewer-driven promotion of an existing candidate, default-deny promotion without an approval verifier, rejection of verifier-denied/incomplete/repeated promotion and stale approval after concurrent candidate replacement, persistence of verification evidence, atomic replacement and backup preservation, corruption rejection, backup recovery and concurrent readers/writers.
 
 ## Not yet integrated
 
