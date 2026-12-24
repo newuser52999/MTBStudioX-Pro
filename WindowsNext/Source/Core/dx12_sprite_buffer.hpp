@@ -4,30 +4,63 @@
 #include "dx12_failure.hpp"
 #include <wrl/client.h>
 #include <cstring>
+#include <utility>
 namespace mtb::sprites {
+inline constexpr UINT live_vertices=64*6;
 // Caller retains this allocation until the submission fence completes.
+// A retained mapping and its resource always move and retire together.
 struct Dx12SpriteBuffer {
  Microsoft::WRL::ComPtr<ID3D12Resource> resource;
  D3D12_VERTEX_BUFFER_VIEW view{};
  UINT capacity=0;
+ Dx12SpriteBuffer()=default;
+ Dx12SpriteBuffer(const Dx12SpriteBuffer&)=delete;
+ Dx12SpriteBuffer& operator=(const Dx12SpriteBuffer&)=delete;
+ Dx12SpriteBuffer(Dx12SpriteBuffer&& other)noexcept{swap(other);}
+ Dx12SpriteBuffer& operator=(Dx12SpriteBuffer&& other)noexcept{
+  Dx12SpriteBuffer next(std::move(other));
+  swap(next);
+  return *this;
+ }
+ ~Dx12SpriteBuffer(){if(mapped_)resource->Unmap(0,nullptr);}
+ bool mapped()const{return mapped_!=nullptr;}
+
+ // Fresh allocations use the baseline Map/Unmap path. Only a bounded
+ // streaming rewrite opts into a persistent, write-only upload mapping.
+ bool write_after_fence(const VertexBatch& batch,ai::v2::gpu::Fault* fault,bool stream){
+  if(!resource||batch.vertices.empty()||batch.vertices.size()>capacity/sizeof(Vertex))return false;
+  const auto bytes=static_cast<UINT>(batch.vertices.size()*sizeof(Vertex));
+  void* address=mapped_;
+  if(!address){
+   D3D12_RANGE read{0,0};
+#ifdef MTB_DX12_TEST_STATUS
+   if(dx12_failed(MTB_DX12_TEST_STATUS(VertexMap),fault))return false;
+#endif
+   if(dx12_failed(resource->Map(0,&read,&address),fault))return false;
+   if(stream&&capacity<=live_vertices*sizeof(Vertex))mapped_=address;
+  }
+  // Upload memory may be write-combined. Never read it to compare frames.
+  std::memcpy(address,batch.vertices.data(),bytes);
+  if(!mapped_){
+   D3D12_RANGE written{0,bytes};
+   resource->Unmap(0,&written);
+  }
+  view={resource->GetGPUVirtualAddress(),bytes,static_cast<UINT>(sizeof(Vertex))};
+  return true;
+ }
+private:
+ void* mapped_=nullptr;
+ void swap(Dx12SpriteBuffer& other)noexcept{
+  resource.Swap(other.resource);
+  std::swap(view,other.view);
+  std::swap(capacity,other.capacity);
+  std::swap(mapped_,other.mapped_);
+ }
 };
-// Only after the former draw has completed, or before first submission.
-// The view always covers this frame's vertices, even when the buffer shrinks.
 inline bool write_vertices_after_fence(const VertexBatch& batch,Dx12SpriteBuffer& out,
                                       ai::v2::gpu::Fault* fault=nullptr){
- if(!out.resource||batch.vertices.empty()||batch.vertices.size()>(std::numeric_limits<UINT>::max)()/sizeof(Vertex))return false;
- const auto bytes=static_cast<UINT>(batch.vertices.size()*sizeof(Vertex));
- if(out.capacity<bytes)return false;
- void* mapped=nullptr;
- D3D12_RANGE read{0,0};
- if(dx12_failed(out.resource->Map(0,&read,&mapped),fault))return false;
- std::memcpy(mapped,batch.vertices.data(),bytes);
- D3D12_RANGE written{0,bytes};
- out.resource->Unmap(0,&written);
- out.view={out.resource->GetGPUVirtualAddress(),bytes,static_cast<UINT>(sizeof(Vertex))};
- return true;
+ return out.write_after_fence(batch,fault,true);
 }
-inline constexpr UINT live_vertices=64*6;
 inline D3D12_RESOURCE_DESC vertex_description(UINT bytes){
  D3D12_RESOURCE_DESC desc{};desc.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;desc.Width=bytes;desc.Height=1;desc.DepthOrArraySize=1;desc.MipLevels=1;desc.SampleDesc.Count=1;desc.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
  return desc;
@@ -53,7 +86,7 @@ inline bool allocate_vertices(ID3D12Device* device,const VertexBatch& batch,Dx12
  Dx12SpriteBuffer next;
  if(dx12_failed(device->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&desc,D3D12_RESOURCE_STATE_GENERIC_READ,nullptr,IID_PPV_ARGS(next.resource.GetAddressOf())),fault))return false;
  next.capacity=bytes;
- if(!write_vertices_after_fence(batch,next,fault))return false;
+ if(!next.write_after_fence(batch,fault,false))return false;
  output=std::move(next);return true;
 }
 inline bool upload_vertices(ID3D12Device* device,const VertexBatch& batch,Dx12SpriteBuffer& output,

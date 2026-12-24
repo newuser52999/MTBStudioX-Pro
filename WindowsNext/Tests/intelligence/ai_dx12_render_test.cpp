@@ -4,7 +4,7 @@
 // It cannot affect the editor or turn a software device into physical hardware.
 #include <windows.h>
 namespace {
-enum class TestPoint { Off, Resources, Timing, TimingMap, SpriteUpload, FenceWait, StudyQueue, QueueSignal, FramePresent };
+enum class TestPoint { Off, Resources, Timing, TimingMap, VertexMap, SpriteUpload, FenceWait, StudyQueue, QueueSignal, FramePresent };
 TestPoint target_point=TestPoint::Off;
 HRESULT test_status=S_OK;
 unsigned stop_at=0,visits=0;
@@ -261,6 +261,59 @@ static void verify_animation(mtb::Dx12Device& device,bool simulate_pressure=fals
     REQUIRE(changing.prepare_after_fence(device.device(),oversized,revision));
     REQUIRE(!changing.pressure()&&changing.buffer().capacity==65*6*sizeof(Vertex));
     std::cout<<"PASS simulated allocation failures on excluded stream and oversized batch"<<std::endl;
+    // Keep changing the geometry on a fence-complete upload buffer. Refuse
+    // a second Map so the usual fallback cannot hide a mapping regression.
+    LiveSprites mapped;
+    mapped.configure(true,true);
+    mapped.conserve(true);
+    REQUIRE(mapped.prepare_after_fence(device.device(),duplicate,revision));
+    REQUIRE(!mapped.buffer().mapped());
+    const auto* retained=mapped.buffer().resource.Get();
+    inject(TestPoint::VertexMap,E_FAIL,2);
+    for(unsigned i=0;i<128;++i){
+        const unsigned x=i%13;
+        RenderSprite moving{{1,{double(x),0,8,height},{0,0,1,1,1,0}},2,0,0,1,1};
+        VertexBatch current;
+        REQUIRE(prepare_batch(build_quads({moving},width,height),current));
+        REQUIRE(mapped.prepare_after_fence(device.device(),current,revision,write_vertices_after_fence,decline));
+        REQUIRE(visits==1&&mapped.buffer().mapped()&&retained==mapped.buffer().resource.Get());
+        REQUIRE(!mapped.held()&&!mapped.failed()&&!mapped.pressure());
+        const auto pixels=draw_target(device,[&](auto* list){
+            return record_sprites(list,pipe,mapped.buffer(),current,cache.textures(),cache.slots());
+        });
+        for(unsigned j=0;j<width*height;++j){
+            const bool inside=j%width>=x&&j%width<x+8;
+            const auto* pixel=pixels.data()+j*4;
+            REQUIRE(!pixel[0]&&pixel[1]==(inside?255:0)&&!pixel[2]&&pixel[3]==255);
+        }
+        mapped.presented(std::move(current),++revision);
+        if(i==63){
+            LiveSprites moved=std::move(mapped);
+            REQUIRE(!mapped.buffer().resource&&!mapped.buffer().mapped());
+            mapped=std::move(moved);
+        }
+    }
+    REQUIRE(mapped.reuses()==128&&!mapped.tuner().rounds());
+    inject(TestPoint::Off,S_OK);
+    // Replacing a mapped allocation must discard its address. Both kinds
+    // of first-map failure must retry this frame with fresh storage.
+    for(auto status:{E_OUTOFMEMORY,E_FAIL}){
+        mapped.configure(false,false);
+        REQUIRE(mapped.prepare_after_fence(device.device(),duplicate,revision));
+        REQUIRE(!mapped.buffer().mapped());
+        mapped.configure(true,true);
+        inject(TestPoint::VertexMap,status);
+        REQUIRE(mapped.prepare_after_fence(device.device(),duplicate,revision));
+        REQUIRE(visits==2&&!mapped.buffer().mapped()&&!mapped.held());
+        REQUIRE(mapped.pressure()==(status==E_OUTOFMEMORY)&&mapped.failed()==(status==E_FAIL));
+        inject(TestPoint::Off,S_OK);
+        const auto pixels=draw_target(device,[&](auto* list){
+            return record_sprites(list,pipe,mapped.buffer(),duplicate,cache.textures(),cache.slots());
+        });
+        for(unsigned j=0;j<width*height;++j)
+            REQUIRE(pixels[4*j]==255&&!pixels[4*j+1]&&!pixels[4*j+2]&&pixels[4*j+3]==255);
+    }
+    std::cout<<"PASS one persistent Map for 128 rewrites, 40960 pixels, move and two map failure retries"<<std::endl;
     if(reserve){
         // The first frame replaces an oversized buffer with a one-sprite
         // view. With no more allocations permitted, vary the actual
