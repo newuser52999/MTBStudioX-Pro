@@ -1,4 +1,5 @@
 #include "character_runtime.hpp"
+#include "glb_surface.hpp"
 #include "mtbx/character/two_bone_ik.hpp"
 #include <QMouseEvent>
 #include <QPainter>
@@ -49,59 +50,24 @@ void draw_box(QPainter& p,const Camera& camera,const rt::Solid3D& box,bool physi
  }
 }
 
-// Orthographic depth buffer for the posed triangles. The viewport can run
-// offscreen on the same software renderer as the rest of Character Studio.
 bool draw_surface(QPainter& painter,const Camera& camera,const GlbMesh& mesh,
-                  const std::vector<Vec>& points,QSize viewport){
- struct Screen {double x,y,z;};
- const double factor=std::min({1.,2048./viewport.width(),2048./viewport.height()});
- const int w=std::max(1,int(viewport.width()*factor)),h=std::max(1,int(viewport.height()*factor));
- QImage image(w,h,QImage::Format_ARGB32_Premultiplied);
- if(image.isNull())return false;
- image.fill(Qt::transparent);
- std::vector<double> depths(std::size_t(w)*std::size_t(h),-1.e30);
- std::vector<Screen> projected;
+                  const std::vector<Vec>& points,QSize viewport,bool textures){
+ GlbSurface surface(viewport);
+ std::vector<GlbSurface::Screen> projected;
  projected.reserve(points.size());
  for(const auto point:points){
-  const auto uv=camera(point)*factor;
+  const auto uv=camera(point);
   projected.push_back({uv.x(),uv.y(),rt::ik_dot(point,camera.eye)});
  }
- // Bound overdraw even for pathological input with many overlapping faces.
- std::size_t budget=32'000'000;
- bool drawn=false;
+ const auto light=rt::ik_add_scaled(camera.eye,{-.35,.85,.25},1);
  for(std::size_t t=0;t<mesh.triangles();++t){
   const auto i=mesh.indices[3*t],j=mesh.indices[3*t+1],k=mesh.indices[3*t+2];
-  const auto a=projected[i],b=projected[j],c=projected[k];
-  const double det=(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
-  if(std::abs(det)<1.e-6)continue;
-  const int x0=std::max(0,int(std::floor(std::min({a.x,b.x,c.x}))));
-  const int y0=std::max(0,int(std::floor(std::min({a.y,b.y,c.y}))));
-  const int x1=std::min(w,int(std::ceil(std::max({a.x,b.x,c.x}))));
-  const int y1=std::min(h,int(std::ceil(std::max({a.y,b.y,c.y}))));
-  if(x0>=x1||y0>=y1)continue;
-  const auto cost=std::size_t(x1-x0)*std::size_t(y1-y0);
-  if(cost>budget)return false;
-  budget-=cost;
   const Vec normal=rt::ik_cross(rt::ik_sub(points[j],points[i]),rt::ik_sub(points[k],points[i]));
-  const auto light=rt::ik_add_scaled(camera.eye,{-.35,.85,.25},1);
-  const double intensity=.49+.62*std::clamp(rt::ik_dot(normal,light)*(det>0?-1.:1.)/std::max(1.e-18,rt::ik_length(normal)),0.,1.);
-  const auto base=mesh.colors[t];
-  const auto shade=[&](int v){return std::min(255,int(v*intensity));};
-  const auto rgb=qRgb(shade(qRed(base)),shade(qGreen(base)),shade(qBlue(base)));
-  for(int y=y0;y<y1;++y){
-   auto* row=reinterpret_cast<QRgb*>(image.scanLine(y));
-   for(int x=x0;x<x1;++x){
-    const double u=((x+.5-a.x)*(c.y-a.y)-(y+.5-a.y)*(c.x-a.x))/det;
-    const double v=((y+.5-a.y)*(b.x-a.x)-(x+.5-a.x)*(b.y-a.y))/det;
-    if(u<0||v<0||u+v>1)continue;
-    const double z=a.z+u*(b.z-a.z)+v*(c.z-a.z);
-    auto& nearest=depths[std::size_t(y*w+x)];
-    if(z>nearest){nearest=z;row[x]=rgb;drawn=true;}
-   }
-  }
+  const double side=rt::ik_dot(normal,camera.eye)<0?-1.:1.;
+  const double intensity=.49+.62*std::clamp(rt::ik_dot(normal,light)*side/std::max(1.e-18,rt::ik_length(normal)),0.,1.);
+  surface.triangle(mesh,t,projected[i],projected[j],projected[k],intensity,textures);
  }
- painter.drawImage(QRect(QPoint(0,0),viewport),image);
- return drawn;
+ return surface.present(painter);
 }
 
 void draw_rig(QPainter& p,const CharacterSession& session,const Camera& camera) {
@@ -154,8 +120,8 @@ void draw_rig(QPainter& p,const CharacterSession& session,const Camera& camera) 
   }
  }
 }
-void draw_bones(QPainter& p,const CharacterSession& session,const Camera& camera) {
- const auto& world=session.pose().world;
+void draw_bones(QPainter& p,const CharacterSession& session,const Camera& camera,const rt::CharacterPose& pose) {
+ const auto& world=pose.world;
  const auto& rig=session.rig().joints;
  p.setPen(QPen(QColor("#ffd373"),1.5));p.setBrush(QColor("#fff4bc"));
  for(std::size_t i=2;i<22;++i) {
@@ -256,9 +222,10 @@ void CharacterCanvas::paintEvent(QPaintEvent*){
   p.drawEllipse(camera({body.feet.x,floor,body.feet.z}),.49*pixels*s,.48*pixels*s*sp);
  }
  std::vector<Vec> deformed;
- drawn_mesh=show_mesh&&mesh.deform(sim_.pose(),deformed)&&draw_surface(p,camera,*mesh.source(),deformed,size());
+ const auto& pose=show_mesh&&!posed.pose.world.empty()?posed.pose:sim_.pose();
+ drawn_mesh=show_mesh&&mesh.deform(pose,deformed,posed.weights)&&draw_surface(p,camera,*mesh.source(),deformed,size(),textures);
  if(!drawn_mesh)draw_rig(p,sim_,camera);
- if(skeleton)draw_bones(p,sim_,camera);
+ if(skeleton)draw_bones(p,sim_,camera,pose);
  const QColor cyan("#59f2d2"),orange("#ffae58");
  if(physics){
   p.setBrush(Qt::NoBrush);

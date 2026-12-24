@@ -57,9 +57,28 @@ Use embedded GLB 2.0 triangle meshes with Y up, canonical MTB or common
 humanoid/Mixamo joint names and one set of up to four influences per vertex.
 Helper joints inherit the closest mapped ancestor. Unmatched joints with no
 mapped ancestor disable skinning. Hover over the disabled control for details.
-The software viewport shows flat-shaded base colors and accepts up to 200,000
-vertices and 400,000 triangles for animation. Textures, embedded animation
-clips, morph targets, sparse accessors and compressed geometry are unsupported.
+### Textures, clips and morphs
+
+Both views sample embedded PNG and JPEG base-color textures using the material's
+UV set, base color, wrap modes and texture transform. Toggle **Texture** in the
+live view to inspect the material tint alone. The software preview uses
+opaque, two-sided lighting. It does not load external files, full PBR maps or
+compressed geometry. The animation limit is 200,000 vertices and 400,000 triangles.
+
+Choose **Wave** or **Scan** on Trail, or select a clip from another GLB. The
+clip loops at the simulation speed. Use its time slider to pause and scrub
+the clip independently of the terrain timeline. **Runtime only** clears the
+animation layer. Reset restarts the scene and clip together.
+
+- Local rotation, translation and scale keys on mapped joints layer over the
+  procedural pose. Clip playback is in place. Physics owns root travel, IK
+  keeps planted legs and climbing limbs on their supports, and ragdolls take
+  priority over skeletal keys. Step, linear and cubic spline curves are supported.
+- **Morph** lists position targets, including sparse targets. **Auto** follows
+  animated weights or the model's defaults. Drag the slider for a manual
+  override from 0 to 100 percent. Re-enable **Auto** to restore that target.
+  Morph displacements are applied before skinning. Surface normals come from
+  the final triangles. The preview leaves collision dimensions unchanged.
 
 | Control | Action |
 | --- | --- |

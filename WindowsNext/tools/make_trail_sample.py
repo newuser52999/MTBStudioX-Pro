@@ -3,6 +3,7 @@ import json
 from math import cos, sin, pi
 from pathlib import Path
 import struct
+import zlib
 
 out = Path(__file__).resolve().parents[1] / "Source/Editor/resources/Trail.glb"
 nodes, pivots, primitives, views, accessors = [], [], [], [], []
@@ -107,6 +108,99 @@ def accessor(v, count, kind, component, offset=0, **extra):
     return len(accessors)-1
 
 
+def floats(values, kind, vertex=False, **extra):
+    width = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}[kind]
+    data = struct.pack(f"<{len(values)}f", *values)
+    stream = view(data, target=34962) if vertex else view(data)
+    return accessor(stream, len(values)//width, kind, 5126, **extra)
+
+
+# A small embedded RGB atlas. The jacket and sleeves use contrasting
+# chevrons, reflective piping and a central zip.
+def jacket(u, v):
+    y = v-abs(u-64)*.44
+    if abs(u-64) < 2:
+        return (27, 44, 70)
+    if y < 7 or 55 < y < 74 or y > 101:
+        return (22, 55, 82)
+    if 7 <= y <= 11 or 51 <= y <= 55 or 74 <= y <= 78:
+        return (62, 235, 216)
+    if 14 < y < 19 or 84 < y < 90:
+        return (255, 247, 209)
+    return (255, 142 + (u//8 % 2)*14, 36)
+
+
+def chunk(kind, data):
+    return struct.pack(">I", len(data))+kind+data+struct.pack(">I", zlib.crc32(kind+data))
+
+
+def atlas():
+    raw = b"".join(b"\0"+bytes(k for x in range(128) for k in jacket(x, y)) for y in range(128))
+    header = struct.pack(">IIBBBBB", 128, 128, 8, 2, 0, 0, 0)
+    return (b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR", header)
+            +chunk(b"IDAT", zlib.compress(raw))+chunk(b"IEND", b""))
+
+
+def morph(verts, target):
+    offsets = []
+    for x, y, z, bone, *_ in verts:
+        dx = dy = dz = 0.
+        if target == 0 and bone == 3 and z < -.045:
+            dx, dz = x*.36, z*.84
+        if target == 1 and bone == 5:
+            dx, dz = x*.45, z*.38
+        offsets.append((dx, dy, dz))
+    columns = list(zip(*offsets))
+    changed = [i for i, delta in enumerate(offsets) if any(delta)]
+    if target == 1 and changed:
+        indices = view(struct.pack(f"<{len(changed)}H", *changed))
+        data = view(b"".join(struct.pack("<3f", *offsets[i]) for i in changed))
+        sparse = dict(count=len(changed), indices=dict(componentType=5123, bufferView=indices),
+                      values=dict(bufferView=data))
+        accessors.append(dict(componentType=5126, type="VEC3", count=len(verts), sparse=sparse,
+                              min=list(map(min, columns)), max=list(map(max, columns))))
+        return dict(POSITION=len(accessors)-1)
+    return dict(POSITION=floats([v for offset in offsets for v in offset], "VEC3", vertex=True,
+                                min=list(map(min, columns)), max=list(map(max, columns))))
+
+
+def rotation(degrees, axis):
+    q = [0., 0., 0., cos(degrees*pi/360)]
+    q[axis] = sin(degrees*pi/360)
+    return q
+
+
+def animation(name, tracks):
+    times = [0., .5, 1., 1.5, 2., 2.5, 3.]
+    time = floats(times, "SCALAR", min=[0], max=[3])
+    channels, samplers = [], []
+    for node, path, mode, keys in tracks:
+        kind = {"rotation": "VEC4", "weights": "SCALAR", "translation": "VEC3", "scale": "VEC3"}[path]
+        if mode == "CUBICSPLINE":
+            keys = [[0.]*len(k) + list(k) + [0.]*len(k) for k in keys]
+        output = floats([v for k in keys for v in k], kind)
+        channels.append(dict(sampler=len(samplers), target=dict(node=node, path=path)))
+        samplers.append(dict(input=time, output=output, interpolation=mode))
+    return dict(name=name, samplers=samplers, channels=channels)
+
+
+def clips():
+    return [
+        animation("Wave", [
+            (6, "rotation", "LINEAR", [rotation(a, 2) for a in [0, -52, -62, -55, -62, -52, 0]]),
+            (7, "rotation", "LINEAR", [rotation(a, 2) for a in [0, -88, -124, -85, -124, -88, 0]]),
+            (5, "rotation", "CUBICSPLINE", [rotation(a, 1) for a in [0, -25, -40, -20, -40, -25, 0]]),
+            (count, "weights", "LINEAR", [(0, 0), (.5, 0), (1, .4), (1, .8), (1, .4), (.5, 0), (0, 0)])
+        ]),
+        animation("Scan", [
+            (5, "rotation", "LINEAR", [rotation(a, 1) for a in [0, 45, 60, 0, -60, -45, 0]]),
+            (5, "scale", "LINEAR", [(s, 1, s) for s in [1, 1.05, 1.1, 1, 1.1, 1.05, 1]]),
+            (5, "translation", "LINEAR", [[0, .15+d, 0] for d in [0, .02, .03, 0, .03, .02, 0]]),
+            (count, "weights", "STEP", [(0, 0), (.5, .4), (1, 1), (1, .5), (.5, 1), (0, .5), (0, 0)])
+        ])
+    ]
+
+
 # Exercise a reordered skin palette with interleaved normalized byte weights.
 count = len(nodes)
 matrices = b"".join(struct.pack("<16f", 1,0,0,0, 0,1,0,0, 0,0,1,0, -x,-y,-z,1)
@@ -121,13 +215,29 @@ for material, (verts, idx) in enumerate(parts):
     joints = accessor(stream, len(verts), "VEC4", 5121, 12)
     weights = accessor(stream, len(verts), "VEC4", 5121, 16, normalized=True)
     indices = accessor(view(struct.pack(f"<{len(idx)}H", *idx), target=34963), len(idx), "SCALAR", 5123)
-    primitives.append(dict(attributes=dict(POSITION=position, JOINTS_0=joints, WEIGHTS_0=weights),
-                           indices=indices, material=material))
+    attributes = dict(POSITION=position, JOINTS_0=joints, WEIGHTS_0=weights)
+    if material == 1:
+        uv = []
+        for x, y, z, bone, *_ in verts:
+            if bone in (6, 10):
+                uv.extend((.5+z*3, (abs(x)-.15)*2.45))
+            else:
+                uv.extend((.5+x*2, (1.48-y)*2.5))
+        attributes["TEXCOORD_0"] = floats(uv, "VEC2", vertex=True)
+    primitives.append(dict(attributes=attributes, indices=indices, material=material,
+                           targets=[morph(verts, 0), morph(verts, 1)]))
 nodes.append(dict(name="Trail", mesh=0, skin=0))
 materials = [dict(pbrMetallicRoughness=dict(baseColorFactor=[(x/255)**2.2 for x in bytes.fromhex(c)]+[1],
                                              metallicFactor=0)) for c in colors]
+materials[1]["pbrMetallicRoughness"].update(baseColorFactor=[1, 1, 1, 1], baseColorTexture=dict(index=0))
+image = view(atlas())
+animations = clips()
 model = dict(asset=dict(version="2.0"), scene=0, scenes=[dict(nodes=[count,0])],
-             nodes=nodes, meshes=[dict(primitives=primitives)], materials=materials,
+             nodes=nodes, meshes=[dict(primitives=primitives, weights=[0, 0],
+                                       extras=dict(targetNames=["Backpack", "Helmet"]))],
+             materials=materials, images=[dict(bufferView=image, mimeType="image/png")],
+             textures=[dict(source=0, sampler=0)], samplers=[dict(wrapS=33071, wrapT=33071, magFilter=9729)],
+             animations=animations,
              skins=[dict(joints=list(reversed(range(count))), skeleton=0, inverseBindMatrices=ibm)],
              buffers=[dict(byteLength=len(binary))], bufferViews=views, accessors=accessors)
 text = json.dumps(model, separators=(",", ":")).encode()

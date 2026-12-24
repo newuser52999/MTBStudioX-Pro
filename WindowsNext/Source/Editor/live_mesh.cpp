@@ -69,7 +69,7 @@ rt::SkinInfluence automatic(QVector3D p,const std::vector<QVector3D>& rest,float
 }
 
 bool LiveMesh::bind(std::shared_ptr<const GlbMesh> mesh,const CharacterSession& session){
- source_.reset();vertices_.clear();status_.clear();
+ source_.reset();vertices_.clear();status_.clear();bindings_.clear();morphs_.clear();
  const auto fail=[&](QString message){status_=message;vertices_.clear();return false;};
  if(!mesh||mesh->empty()||session.rig().joints.size()!=52)return false;
  if(mesh->positions.size()>200000||mesh->triangles()>400000)
@@ -184,21 +184,71 @@ bool LiveMesh::bind(std::shared_ptr<const GlbMesh> mesh,const CharacterSession& 
    if(!rt::finite_vec3(delta)||rt::ik_length(delta)>10*height)return fail("Mesh dimensions do not fit the live skeleton.");
   }
  }
+ units_=height/span;
+ const auto facing=turn?QQuaternion::fromAxisAndAngle(0,1,0,180):QQuaternion{};
+ for(std::size_t i=0;i<ids.size();++i){
+  const auto j=ids[i];
+  const auto axes=j<0?facing:segments[std::size_t(j)].rotation*facing;
+  const auto& matrix=mesh->nodes[i].world;
+  QMatrix3x3 basis;
+  for(int c=0;c<3;++c){
+   const auto axis=matrix.column(c).toVector3D().normalized();
+   for(int r=0;r<3;++r)basis(r,c)=axis[r];
+  }
+  bindings_.push_back({j,axes*QQuaternion::fromRotationMatrix(basis).normalized(),axes});
+ }
+ // Displacement vectors use the same bone-space fitting as the base
+ // positions but exclude pivot translations and sole offsets.
+ for(const auto& shape:mesh->morphs){
+  auto& offsets=morphs_.emplace_back();
+  for(const auto& d:shape.deltas){
+   const auto& v=vertices_[d.vertex];
+   const auto delta=facing.rotatedVector(d.displacement)*units_;
+   if(!std::isfinite(delta.length())||delta.length()>height*10)return fail("Invalid morph dimensions.");
+   auto& entry=offsets.emplace_back();
+   entry.vertex=d.vertex;
+   for(std::size_t k=0;k<4;++k){
+    if(!v.skin.weights[k])continue;
+    const auto j=v.skin.joints[k];
+    const auto& segment=segments[j];
+    auto offset=qt(segment.fit(segment.start+delta));
+    if(j>=3&&j<=5){
+     const float t=std::clamp((fit(mesh->positions[d.vertex]).y()/height-.72f)/.12f,0.f,1.f);
+     offset.setY(std::lerp(offset.y(),delta.y(),t));
+    }
+    entry.offsets[k]=offset;
+   }
+  }
+ }
  status_=mesh->skin.empty()?"Auto-fit":guessed?"Skin + auto-fit":"GLB skin";
  source_=std::move(mesh);
  return true;
 }
 
-bool LiveMesh::deform(const rt::CharacterPose& pose,std::vector<Vec>& output)const{
- if(!source_||pose.world.size()!=52)return false;
+bool LiveMesh::deform(const rt::CharacterPose& pose,std::vector<Vec>& output,std::span<const float> weights)const{
+ if(!source_||pose.world.size()!=52||(!weights.empty()&&weights.size()!=morphs_.size()))return false;
  output.resize(vertices_.size());
+ std::vector<std::array<Vec,4>> deltas;
+ for(std::size_t t=0;t<morphs_.size();++t){
+  const float weight=weights.empty()?source_->morphs[t].weight:weights[t];
+  if(weight==0)continue;
+  if(!std::isfinite(weight))return false;
+  if(deltas.empty())deltas.resize(vertices_.size());
+  for(const auto& entry:morphs_[t]){
+   auto& d=deltas[entry.vertex];
+   for(std::size_t k=0;k<4;++k)d[k]=rt::ik_add_scaled(d[k],vec(entry.offsets[k]),weight);
+  }
+ }
  for(std::size_t i=0;i<vertices_.size();++i){
   const auto& v=vertices_[i];
   Vec point{};
   for(std::size_t k=0;k<4;++k){
    if(!v.skin.weights[k])continue;
    const auto& joint=pose.world[v.skin.joints[k]];
-   const auto moved=rt::ik_add_scaled(joint.position,rt::rotate(joint.rotation,v.offsets[k]),1);
+   auto offset=v.offsets[k];
+   if(!deltas.empty())offset=rt::ik_add_scaled(offset,deltas[i][k],1);
+   offset={offset.x*joint.scale.x,offset.y*joint.scale.y,offset.z*joint.scale.z};
+   const auto moved=rt::ik_add_scaled(joint.position,rt::rotate(joint.rotation,offset),1);
    point=rt::ik_add_scaled(point,moved,v.skin.weights[k]);
   }
   if(!rt::finite_vec3(point))return false;

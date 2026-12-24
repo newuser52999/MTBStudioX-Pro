@@ -302,7 +302,7 @@ public:
   if(!read_glb_mesh_file(path,*mesh_,&error)){shown_model_.clear();runtime_->set_mesh({});model_->clear(error);return;}
   shown_model_=path;
   const auto caption=QString::fromStdString(r->logical_name);
-  model_->set_mesh(mesh_.get(),caption);
+  model_->set_mesh(mesh_,caption);
   runtime_->set_mesh(mesh_,caption);
  }
  void refresh()override{

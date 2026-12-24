@@ -7,16 +7,55 @@
 #include <QByteArray>
 #include <QString>
 #include <QVector3D>
+#include <QImage>
+#include <QVector2D>
+#include <QMatrix4x4>
+#include <QQuaternion>
 #include <vector>
 #include <array>
 #include <cstdint>
 
 namespace mtb::editor {
 
+struct GlbTexture {
+ QImage image;
+ int wrap_s=10497,wrap_t=10497;
+ bool nearest=false;
+ QRgb sample(double u,double v)const;
+};
+
+struct GlbMorph {
+ struct Delta {unsigned vertex;QVector3D displacement;};
+ QString name;
+ float weight=0;
+ std::vector<Delta> deltas;
+};
+
+enum class GlbPath {Translation,Rotation,Scale,Weights};
+enum class GlbInterpolation {Step,Linear,Cubic};
+
+struct GlbChannel {
+ std::size_t node=0,width=0;
+ GlbPath path{};
+ GlbInterpolation interpolation{};
+ std::vector<float> times,values;
+ // GLB stores quaternion keys in x,y,z,w order.
+ std::vector<float> sample(double seconds)const;
+};
+struct GlbClip {
+ QString name;
+ double duration=0;
+ std::vector<GlbChannel> channels;
+};
+
 struct GlbNode {
  QString name;
  QVector3D pivot;
  int parent=-1;
+ QVector3D translation,scale{1,1,1};
+ QQuaternion rotation;
+ QMatrix4x4 world;
+ std::size_t first_morph=0,morph_count=0;
 };
 
 struct GlbWeights {
@@ -27,6 +66,11 @@ struct GlbWeights {
 
 struct GlbMesh {
  std::vector<GlbNode> nodes;
+ std::vector<GlbMorph> morphs;
+ std::vector<GlbClip> clips;
+ std::vector<GlbTexture> textures;
+ std::vector<int> texture_ids;  // per triangle, -1 for solid color
+ std::vector<QVector2D> uv;
  std::vector<GlbWeights> skin; // zero influences denote a static primitive
  std::vector<unsigned> colors; // diffuse RGB per triangle
  std::vector<QVector3D> positions;            // world space (node transforms applied)

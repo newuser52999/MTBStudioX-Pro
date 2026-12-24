@@ -1,5 +1,8 @@
 #include "glb_mesh.hpp"
 #include <QFile>
+#include <QBuffer>
+#include <QImageReader>
+#include <QHash>
 #include <QSet>
 #include <algorithm>
 #include <QJsonArray>
@@ -23,19 +26,22 @@ struct Reader {
  std::vector<QMatrix4x4> world;
  std::vector<bool> active;
  std::vector<int> order;
+ QHash<int,QImage> image_cache;
+ QHash<int,int> texture_cache;
+ std::size_t pixel_budget=32'000'000,delta_budget=2'000'000;
 
  // Returns a pointer and element stride for an accessor, or nullptr.
- const char* accessor(int index,int want_components,bool float_only,int& component_type,std::size_t& count,std::size_t& stride){
+ const char* accessor(int index,int want_components,bool float_only,int& component_type,std::size_t& count,std::size_t& stride,bool sparse_base=false){
   if(index<0||index>=accessors.size())return nullptr;
   const auto a=accessors[index].toObject();
-  if(a.contains("sparse"))return nullptr;
+  if(a.contains("sparse")&&!sparse_base)return nullptr;
   const int view_index=a.value("bufferView").toInt(-1);
   if(view_index<0||view_index>=views.size())return nullptr;
   const auto v=views[view_index].toObject();
   if(v.value("buffer").toInt(0)!=0)return nullptr;
   component_type=a.value("componentType").toInt();
   const QString type=a.value("type").toString();
-  const int components=type=="MAT4"?16:type=="VEC4"?4:type=="VEC3"?3:type=="SCALAR"?1:0;
+  const int components=type=="MAT4"?16:type=="VEC4"?4:type=="VEC3"?3:type=="VEC2"?2:type=="SCALAR"?1:0;
   if(components!=want_components)return nullptr;
   int size=0;
   switch(component_type){case 5126:case 5125:size=4;break;case 5123:size=2;break;case 5121:size=1;break;default:return nullptr;}
@@ -97,9 +103,9 @@ struct Reader {
   const char* bytes=nullptr;
   int type=0;
   std::size_t stride=0;
-  bool read(Reader& r,int id,std::size_t count,bool weights){
+  bool read(Reader& r,int id,std::size_t count,bool weights,int components=4){
    std::size_t n=0;
-   bytes=r.accessor(id,4,false,type,n,stride);
+   bytes=r.accessor(id,components,false,type,n,stride);
    if(!bytes||n!=count)return false;
    const bool norm=r.accessors[id].toObject().value("normalized").toBool();
    if(type==5126)return weights&&!norm;
@@ -150,18 +156,234 @@ struct Reader {
  static bool valid(QVector3D p){
   return std::isfinite(p.x())&&std::isfinite(p.y())&&std::isfinite(p.z());
  }
+ // Embedded images only. Read dimensions and enforce a shared decoded
+ // pixel budget before asking Qt to allocate a raster.
+ bool texture(int id,const QJsonObject& info,const QJsonObject& attributes,
+              std::size_t base,std::size_t count,int& slot){
+  const auto textures=gltf.value("textures").toArray();
+  if(id<0||id>=textures.size())return false;
+  const auto tex=textures[id].toObject();
+  const auto images=gltf.value("images").toArray();
+  const int image=tex.value("source").toInt(-1);
+  if(image<0||image>=images.size())return false;
+  if(!image_cache.contains(image)){
+   const auto source=images[image].toObject();
+   const int view=source.value("bufferView").toInt(-1);
+   const auto mime=source.value("mimeType").toString();
+   if((mime!="image/png"&&mime!="image/jpeg")||view<0||view>=views.size())return false;
+   const auto v=views[view].toObject();
+   const int start=v.value("byteOffset").toInt(0),bytes=v.value("byteLength").toInt(-1);
+   if(v.value("buffer").toInt(-1)!=0||start<0||bytes<=0||bytes>bin.size()-start)return false;
+   QBuffer buffer;
+   buffer.setData(QByteArray::fromRawData(bin.constData()+start,bytes));
+   if(!buffer.open(QIODevice::ReadOnly))return false;
+   QImageReader reader(&buffer,mime=="image/png"?"png":"jpeg");
+   reader.setAutoDetectImageFormat(false);
+   const auto size=reader.size();
+   if(size.isEmpty()||size.width()>8192||size.height()>8192)return false;
+   const auto pixels=std::size_t(size.width())*std::size_t(size.height());
+   if(pixels>pixel_budget)return false;
+   pixel_budget-=pixels;
+   auto decoded=reader.read().convertToFormat(QImage::Format_ARGB32);
+   if(decoded.size()!=size)return false;
+   image_cache.insert(image,decoded);
+  }
+  if(!texture_cache.contains(id)){
+   GlbTexture t;
+   t.image=image_cache.value(image);
+   if(tex.contains("sampler")){
+    const auto samplers=gltf.value("samplers").toArray();
+    const int index=tex.value("sampler").toInt(-1);
+    if(index<0||index>=samplers.size())return false;
+    const auto sampler=samplers[index].toObject();
+    t.wrap_s=sampler.value("wrapS").toInt(10497);
+    t.wrap_t=sampler.value("wrapT").toInt(10497);
+    for(const int mode:{t.wrap_s,t.wrap_t})if(mode!=10497&&mode!=33071&&mode!=33648)return false;
+    t.nearest=sampler.value("magFilter").toInt(9729)==9728;
+   }
+   texture_cache.insert(id,int(out.textures.size()));
+   out.textures.push_back(t);
+  }
+  slot=texture_cache.value(id);
+  const auto transform=info.value("extensions").toObject().value("KHR_texture_transform").toObject();
+  const int set=transform.value("texCoord").toInt(info.value("texCoord").toInt(0));
+  const auto coords=attributes.value(QStringLiteral("TEXCOORD_%1").arg(set)).toInt(-1);
+  Attribute uv;
+  if(!uv.read(*this,coords,count,true,2))return false;
+  const float denom=uv.type==5123?65535.f:uv.type==5121?255.f:1.f;
+  const auto scale=transform.value("scale").toArray(),offset=transform.value("offset").toArray();
+  const auto angle=transform.value("rotation").toDouble();
+  const double c=std::cos(angle),s=std::sin(angle);
+  out.uv.resize(base+count);
+  for(std::size_t i=0;i<count;++i){
+   const double x=uv.value(i,0)/denom*scale.at(0).toDouble(1);
+   const double y=uv.value(i,1)/denom*scale.at(1).toDouble(1);
+   const double u=c*x-s*y+offset.at(0).toDouble(),v=c*y+s*x+offset.at(1).toDouble();
+   if(!std::isfinite(u)||!std::isfinite(v)||std::abs(u)>1.e7||std::abs(v)>1.e7)return false;
+   out.uv[base+i]={float(u),float(v)};
+  }
+  return true;
+ }
+
+ // Sparse POSITION targets are common for facial shapes. They may have
+ // either an all-zero base or an ordinary (possibly interleaved) accessor.
+ bool positions(int id,std::size_t count,std::vector<QVector3D>& deltas){
+  if(id<0||id>=accessors.size()||count>delta_budget)return false;
+  const auto a=accessors[id].toObject();
+  if(a.value("type").toString()!="VEC3"||a.value("componentType").toInt()!=5126||
+     a.value("count").toInt()!=int(count))return false;
+  delta_budget-=count;
+  const auto load=[](const char* ptr){
+   float f[3];std::memcpy(f,ptr,12);
+   return QVector3D(f[0],f[1],f[2]);
+  };
+  deltas.resize(count);
+  if(a.contains("bufferView")){
+   std::size_t n=0,stride=0;
+   int type=0;
+   const auto* data=accessor(id,3,true,type,n,stride,true);
+   if(!data||n!=count)return false;
+   for(std::size_t i=0;i<count;++i)deltas[i]=load(data+i*stride);
+  }
+  if(!a.contains("sparse"))return true;
+  const auto sparse=a.value("sparse").toObject();
+  const auto indices=sparse.value("indices").toObject();
+  const int length=sparse.value("count").toInt(-1);
+  if(length<1||length>int(count))return false;
+  const auto raw=[&](const QJsonObject& stream,int bytes)->const char*{
+   const int index=stream.value("bufferView").toInt(-1);
+   if(index<0||index>=views.size())return nullptr;
+   const auto view=views[index].toObject();
+   const int offset=stream.value("byteOffset").toInt(0),start=view.value("byteOffset").toInt(0);
+   const int size=view.value("byteLength").toInt(-1);
+   if(view.value("buffer").toInt(-1)!=0||view.contains("byteStride")||start<0||offset<0||
+      size<0||size>bin.size()-start||offset>size||bytes>(size-offset)/length)return nullptr;
+   return bin.constData()+start+offset;
+  };
+  const int type=indices.value("componentType").toInt();
+  const int bytes=type==5121?1:type==5123?2:type==5125?4:0;
+  if(!bytes)return false;
+  const auto* ids=raw(indices,bytes);
+  const auto* data=raw(sparse.value("values").toObject(),12);
+  if(!ids||!data)return false;
+  unsigned previous=0;
+  for(int i=0;i<length;++i){
+   unsigned j=0;std::memcpy(&j,ids+i*bytes,std::size_t(bytes));
+   if(j>=count||(i&&j<=previous))return false;
+   deltas[j]=load(data+12*i);previous=j;
+  }
+  return true;
+ }
+
+ bool morphs(const QJsonObject& p,const QMatrix4x4& m,const Palette& joints,
+             std::size_t base,std::size_t count,const GlbNode& node_info){
+  const auto targets=p.value("targets").toArray();
+  if(std::size_t(targets.size())!=node_info.morph_count)return false;
+  if(targets.isEmpty())return true;
+  Attribute ids;
+  if(!joints.empty()&&!ids.read(*this,p.value("attributes").toObject().value("JOINTS_0").toInt(-1),count,false))return false;
+  for(int t=0;t<targets.size();++t){
+   const auto target=targets[t].toObject();
+   if(!target.contains("POSITION"))continue; // normals are rebuilt from triangles
+   std::vector<QVector3D> deltas;
+   if(!positions(target.value("POSITION").toInt(-1),count,deltas))return false;
+   auto& morph=out.morphs[node_info.first_morph+std::size_t(t)];
+   for(std::size_t i=0;i<count;++i){
+    const auto d=deltas[i];
+    if(d.isNull())continue;
+    QVector3D displacement;
+    if(joints.empty())displacement=m.mapVector(d);
+    else for(std::size_t k=0;k<4;++k){
+     const auto w=out.skin[base+i].weights[k];
+     if(w>0)displacement+=joints[std::size_t(ids.value(i,k))].bind.mapVector(d)*w;
+    }
+    if(!valid(displacement))return false;
+    morph.deltas.push_back({unsigned(base+i),displacement});
+   }
+  }
+  return true;
+ }
+
+ bool channels(){
+  const auto animations=gltf.value("animations").toArray();
+  std::size_t budget=8'000'000;
+  if(animations.size()>256)return false;
+  for(const auto item:animations){
+   const auto anim=item.toObject();
+   GlbClip clip;
+   clip.name=anim.value("name").toString(QStringLiteral("Clip %1").arg(out.clips.size()+1));
+   const auto samplers=anim.value("samplers").toArray();
+   const auto tracks=anim.value("channels").toArray();
+   if(tracks.isEmpty()||tracks.size()>4096)return false;
+   QSet<int> seen;
+   for(const auto track:tracks){
+    const auto ch=track.toObject(),target=ch.value("target").toObject();
+    const int node_id=target.value("node").toInt(-1),index=ch.value("sampler").toInt(-1);
+    if(node_id<0||node_id>=nodes.size()||index<0||index>=samplers.size())return false;
+    GlbChannel channel;
+    channel.node=std::size_t(node_id);
+    if(!active[channel.node])continue;
+    const auto path=target.value("path").toString();
+    if(path=="rotation")channel.path=GlbPath::Rotation;
+    else if(path=="translation")channel.path=GlbPath::Translation;
+    else if(path=="scale")channel.path=GlbPath::Scale;
+    else if(path=="weights")channel.path=GlbPath::Weights;
+    else return false;
+    const int pair=node_id*4+int(channel.path);
+    if(seen.contains(pair))return false;
+    seen.insert(pair);
+    const auto sampler=samplers[index].toObject();
+    const auto mode=sampler.value("interpolation").toString("LINEAR");
+    if(mode=="STEP")channel.interpolation=GlbInterpolation::Step;
+    else if(mode=="LINEAR")channel.interpolation=GlbInterpolation::Linear;
+    else if(mode=="CUBICSPLINE")channel.interpolation=GlbInterpolation::Cubic;
+    else return false;
+    const bool weights=channel.path==GlbPath::Weights;
+    const int components=weights?1:channel.path==GlbPath::Rotation?4:3;
+    channel.width=weights?out.nodes[channel.node].morph_count:std::size_t(components);
+    if(!channel.width||(!weights&&nodes[node_id].toObject().contains("matrix")))return false;
+    std::size_t n=0,stride=0,count=0,step=0;
+    int type=0;
+    const auto* time=accessor(sampler.value("input").toInt(-1),1,true,type,n,stride);
+    const auto* data=accessor(sampler.value("output").toInt(-1),components,true,type,count,step);
+    const auto mult=channel.interpolation==GlbInterpolation::Cubic?3U:1U;
+    const auto size=count*std::size_t(components);
+    if(!time||!data||size!=n*mult*channel.width||size+n>budget)return false;
+    budget-=size+n;
+    channel.times.resize(n);channel.values.resize(size);
+    for(std::size_t i=0;i<n;++i){
+     float sec;std::memcpy(&sec,time+i*stride,4);
+     if(!std::isfinite(sec)||sec<0||sec>86400||(i&&sec<=channel.times[i-1]))return false;
+     channel.times[i]=sec;
+    }
+    for(std::size_t i=0;i<count;++i){
+     auto* values=channel.values.data()+i*std::size_t(components);
+     std::memcpy(values,data+i*step,4*std::size_t(components));
+     for(int k=0;k<components;++k)if(!std::isfinite(values[k]))return false;
+     if(channel.path==GlbPath::Rotation&&(mult==1||i%3==1)){
+      const QQuaternion q(values[3],values[0],values[1],values[2]);
+      if(std::abs(q.lengthSquared()-1.f)>.002f)return false;
+     }
+    }
+    clip.duration=std::max(clip.duration,double(channel.times.back()));
+    clip.channels.push_back(std::move(channel));
+   }
+   if(!clip.channels.empty())out.clips.push_back(std::move(clip));
+  }
+  return true;
+ }
  unsigned color(const QJsonObject& primitive)const{
   const auto materials=gltf.value("materials").toArray();
   const int i=primitive.value("material").toInt(-1);
   if(i<0||i>=materials.size())return 0x789cf4;
   const auto factor=materials[i].toObject().value("pbrMetallicRoughness").toObject().value("baseColorFactor").toArray();
-  if(factor.size()!=4)return 0x789cf4;
+  if(factor.size()!=4)return 0xffffff;
   unsigned rgb=0;
   for(int k=0;k<3;++k)rgb=(rgb<<8)|unsigned(255*std::pow(std::clamp(factor[k].toDouble(),0.,1.),1./2.2));
   return rgb;
  }
 
- bool primitive(const QJsonObject& p,const QMatrix4x4& m,const Palette& joints){
+ bool primitive(const QJsonObject& p,const QMatrix4x4& m,const Palette& joints,const GlbNode& node_info={}){
   if(p.value("mode").toInt(4)!=4){++out.skipped_primitives;return true;}   // triangles only
   int type=0;std::size_t count=0,stride=0;
   const char* pos=accessor(p.value("attributes").toObject().value("POSITION").toInt(-1),3,true,type,count,stride);
@@ -195,6 +417,15 @@ struct Reader {
   }
   if(!bind(p.value("attributes").toObject(),joints,base,count))
    return fail(error,QObject::tr("Invalid skin attributes. Use one set of up to four joint weights per vertex."));
+  const auto material=p.value("material").toInt(-1);
+  const auto info=gltf.value("materials").toArray().at(material).toObject()
+    .value("pbrMetallicRoughness").toObject().value("baseColorTexture");
+  int slot=-1;
+  if(!info.isUndefined()&&!texture(info.toObject().value("index").toInt(-1),info.toObject(),
+                                    p.value("attributes").toObject(),base,count,slot))
+   return fail(error,QObject::tr("Invalid embedded PNG/JPEG texture or UV coordinates."));
+  if(!morphs(p,m,joints,base,count,node_info))return fail(error,QObject::tr("Invalid morph target data."));
+  out.texture_ids.insert(out.texture_ids.end(),(out.indices.size()-first)/3,slot);
   out.colors.insert(out.colors.end(),(out.indices.size()-first)/3,color(p));
   ++out.primitives;return true;
  }
@@ -224,7 +455,14 @@ struct Reader {
   world[i]=(parent<0?QMatrix4x4{}:world[std::size_t(parent)])*local(n);
   for(int k=0;k<16;++k)if(!std::isfinite(world[i].constData()[k])||!world[i].isAffine())
    return fail(error,QObject::tr("Invalid node transformation."));
-  out.nodes[i]={n.value("name").toString(),world[i].map(QVector3D{}),parent};
+  auto& dest=out.nodes[i];
+  dest.name=n.value("name").toString();dest.pivot=world[i].map(QVector3D{});dest.parent=parent;
+  dest.world=world[i];
+  const auto r=n.value("rotation").toArray(),s=n.value("scale").toArray();
+  dest.translation=local(n).map(QVector3D{});
+  if(r.size()==4)dest.rotation=QQuaternion(float(r[3].toDouble()),float(r[0].toDouble()),
+                                         float(r[1].toDouble()),float(r[2].toDouble())).normalized();
+  if(s.size()==3)dest.scale={float(s[0].toDouble()),float(s[1].toDouble()),float(s[2].toDouble())};
   order.push_back(index);
   for(const auto c:n.value("children").toArray())if(!node(c.toInt(-1),index,depth+1))return false;
   return true;
@@ -261,10 +499,27 @@ struct Reader {
    if(n.contains("skin")&&!palette(n.value("skin").toInt(-1),joints))
     return fail(error,QObject::tr("Invalid joint palette or inverse bind matrices."));
    ++out.meshes;
-   for(const auto p:meshes[mi].toObject().value("primitives").toArray())
-    if(!primitive(p.toObject(),world[std::size_t(index)],joints))return false;
+   const auto mesh=meshes[mi].toObject();
+   const auto primitives=mesh.value("primitives").toArray();
+   const auto defaults=(n.contains("weights")?n:mesh).value("weights").toArray();
+   const auto names=mesh.value("extras").toObject().value("targetNames").toArray();
+   auto& dest=out.nodes[std::size_t(index)];
+   const auto targets=primitives.at(0).toObject().value("targets").toArray();
+   if((!defaults.isEmpty()&&defaults.size()!=targets.size())||targets.size()>128||
+      out.morphs.size()+std::size_t(targets.size())>1024)return fail(error,QObject::tr("Invalid morph count."));
+   dest.first_morph=out.morphs.size();
+   dest.morph_count=std::size_t(targets.size());
+   for(int t=0;t<targets.size();++t){
+    const float weight=float(defaults.at(t).toDouble());
+    if(!std::isfinite(weight))return fail(error,QObject::tr("Invalid morph weight."));
+    out.morphs.push_back({names.at(t).toString(QStringLiteral("Target %1").arg(t+1)),weight,{}});
+   }
+   for(const auto p:primitives)
+    if(!primitive(p.toObject(),world[std::size_t(index)],joints,dest))return false;
   }
   if(!out.skin.empty())out.skin.resize(out.positions.size());
+  if(!out.uv.empty())out.uv.resize(out.positions.size());
+  if(!channels())return fail(error,QObject::tr("Invalid animation keys, sampler or target."));
   return true;
  }
 };
@@ -290,7 +545,7 @@ bool read_glb_mesh(const QByteArray& bytes,GlbMesh& out,QString* error,const Glb
  if(parse.error!=QJsonParseError::NoError||!doc.isObject())return fail(error,QObject::tr("The GLB JSON is invalid."));
  const QByteArray bin_copy(bin.constData(),bin.size());   // detach from the caller's buffer
  const auto gltf=doc.object();
- Reader reader{gltf,bin_copy,limits,out,error,{},{},{},{},{},{},{}};
+ Reader reader{gltf,bin_copy,limits,out,error,{},{},{},{},{},{},{},{},{}};
  if(!reader.run()){out={};return false;}
  if(out.empty())return fail(error,QObject::tr("The model has no triangle meshes this viewer can show."));
  out.min=out.max=out.positions[out.indices.front()];

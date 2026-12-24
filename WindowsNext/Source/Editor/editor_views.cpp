@@ -1,5 +1,5 @@
 #include "editor_views.hpp"
-#include "glb_mesh.hpp"
+#include "glb_surface.hpp"
 #include "../AppShell/stage_object_editor.hpp"
 #include "../Core/stage_play.hpp"
 #include <QApplication>
@@ -126,9 +126,9 @@ ModelView::ModelView(QWidget* parent):QWidget(parent){
  message_=tr("Import a .glb character model to see it here.");
 }
 
-void ModelView::clear(const QString& message){tris_.clear();caption_.clear();message_=message;drawn_=0;update();}
+void ModelView::clear(const QString& message){mesh_.reset();tris_.clear();caption_.clear();message_=message;drawn_=0;update();}
 
-void ModelView::set_mesh(const GlbMesh* mesh,const QString& caption){
+void ModelView::set_mesh(std::shared_ptr<const GlbMesh> mesh,const QString& caption){
  tris_.clear();caption_=caption;message_.clear();
  if(!mesh||mesh->empty()){clear(tr("This model has no triangles to show."));return;}
  // Centre and scale to a unit box; keep at most ~120k triangles for a
@@ -137,8 +137,12 @@ void ModelView::set_mesh(const GlbMesh* mesh,const QString& caption){
  const QVector3D size=mesh->max-mesh->min;
  const float scale=1.0f/std::max({size.x(),size.y(),size.z(),1e-6f});
  const std::size_t total=mesh->triangles(),step=std::max<std::size_t>(1,(total+119999)/120000);
+ mesh_=mesh;step_=step;
+ auto positions=mesh->positions;
+ for(const auto& target:mesh->morphs)for(const auto& delta:target.deltas)
+  positions[delta.vertex]+=delta.displacement*target.weight;
  tris_.reserve((total/step+1)*3);
- for(std::size_t t=0;t<total;t+=step)for(int k=0;k<3;++k)tris_.push_back((mesh->positions[mesh->indices[t*3+k]]-centre)*scale);
+ for(std::size_t t=0;t<total;t+=step)for(int k=0;k<3;++k)tris_.push_back((positions[mesh->indices[t*3+k]]-centre)*scale);
  caption_=QStringLiteral("%1  -  %2 triangles%3").arg(caption).arg(total).arg(step>1?tr(" (preview shows 1 in %1)").arg(step):QString());
  update();
 }
@@ -153,23 +157,20 @@ void ModelView::paintEvent(QPaintEvent*){
  const float focal=0.9f*std::min(width(),height());
  const QPointF centre(width()/2.0,height()/2.0);
  const QVector3D light=QVector3D(-0.4f,0.6f,0.7f).normalized();
- struct Face{float depth;QPointF pts[3];int shade;};
- std::vector<Face> faces;faces.reserve(tris_.size()/3);
+ GlbSurface surface(size());
+ const auto project=[&](QVector3D v){
+  const double z=-1./v.z();
+  return GlbSurface::Screen{centre.x()+v.x()*z*focal,centre.y()-v.y()*z*focal,z,z};
+ };
  for(std::size_t i=0;i+2<tris_.size();i+=3){
   const QVector3D a=view.map(tris_[i]),b=view.map(tris_[i+1]),c=view.map(tris_[i+2]);
   if(a.z()>-0.05f||b.z()>-0.05f||c.z()>-0.05f)continue;          // behind the camera
   QVector3D n=QVector3D::crossProduct(b-a,c-a);
   const float len=n.length();if(len<=0)continue;n/=len;
   const float lit=0.25f+0.75f*std::abs(QVector3D::dotProduct(n,light));   // two-sided
-  Face f;f.depth=(a.z()+b.z()+c.z())/3;f.shade=int(255*lit);
-  const QVector3D v[3]={a,b,c};
-  for(int k=0;k<3;++k)f.pts[k]=centre+QPointF(v[k].x()/-v[k].z()*focal,-v[k].y()/-v[k].z()*focal);
-  faces.push_back(f);
+  if(surface.triangle(*mesh_,i/3*step_,project(a),project(b),project(c),lit))++drawn_;
  }
- std::sort(faces.begin(),faces.end(),[](const Face& x,const Face& y){return x.depth<y.depth;});   // far first
- p.setPen(Qt::NoPen);
- for(const auto& f:faces){p.setBrush(QColor(f.shade*170/255+20,f.shade*185/255+20,f.shade*215/255+25));p.drawPolygon(f.pts,3);}
- drawn_=int(faces.size());
+ surface.present(p);
  p.setPen(QColor(200,205,215));
  p.drawText(QRectF(8,6,width()-16,18),Qt::AlignLeft,caption_);
  p.drawText(QRectF(8,height()-22,width()-16,18),Qt::AlignLeft,tr("Drag to orbit, wheel to zoom, double-click to reset"));

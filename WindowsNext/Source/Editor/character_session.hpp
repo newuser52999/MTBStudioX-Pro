@@ -16,7 +16,7 @@ public:
  };
  bool configure(const character::CharacterModel&);
  bool reset(Scene);
- bool step(Input);
+ bool step(Input,const mtbx::character::CharacterPose* impact_pose=nullptr);
  bool seek(int tick);
  const mtbx::character::CharacterPose& pose() const;
  const mtbx::character::LocomotionFrame& animation() const {return frame_;}

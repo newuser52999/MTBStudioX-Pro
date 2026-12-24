@@ -57,11 +57,60 @@ CharacterRuntime::CharacterRuntime(QWidget* parent):QWidget(parent){
  timeline_=new QSlider(Qt::Horizontal);timeline_->setAccessibleName(tr("Playback frame"));
  clock_=new QLabel;
  scrub->addWidget(timeline_,1);scrub->addWidget(clock_);layout->addLayout(scrub);
+ clip_row_=new QWidget;
+ auto* clips=new QHBoxLayout(clip_row_);clips->setContentsMargins(0,0,0,0);
+ texture_=new QCheckBox(tr("Texture"));texture_->setChecked(true);
+ clip_=new QComboBox;clip_->setObjectName("glbClip");
+ clip_->setAccessibleName(tr("Embedded animation"));
+ clip_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);
+ clip_->setMinimumWidth(105);
+ clip_seek_=new QSlider(Qt::Horizontal);clip_seek_->setObjectName("clipTime");
+ clip_seek_->setAccessibleName(tr("Clip time"));
+ clip_time_=new QLabel;
+ clips->addWidget(texture_);clips->addWidget(clip_,2);clips->addWidget(clip_seek_,3);clips->addWidget(clip_time_);
+ layout->addWidget(clip_row_);clip_row_->hide();
+ morph_row_=new QWidget;
+ auto* shapes=new QHBoxLayout(morph_row_);shapes->setContentsMargins(0,0,0,0);
+ morph_=new QComboBox;morph_->setObjectName("morphTarget");morph_->setAccessibleName(tr("Morph target"));
+ morph_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Fixed);morph_->setMinimumWidth(80);
+ weight_=new QSlider(Qt::Horizontal);weight_->setObjectName("morphWeight");
+ weight_->setRange(0,100);weight_->setAccessibleName(tr("Morph weight"));
+ weight_text_=new QLabel;
+ automatic_=new QCheckBox(tr("Auto"));automatic_->setToolTip(tr("Follow clip or default mesh weights"));
+ shapes->addWidget(new QLabel(tr("Morph")));shapes->addWidget(morph_,2);shapes->addWidget(weight_,3);
+ shapes->addWidget(weight_text_);shapes->addWidget(automatic_);
+ layout->addWidget(morph_row_);morph_row_->hide();
+
+ connect(texture_,&QCheckBox::toggled,this,[this](bool on){canvas_->textures=on;canvas_->update();canvas_->setFocus();});
+ connect(clip_,&QComboBox::currentIndexChanged,this,[this](int index){
+  playback_.clip=index-1;
+  clip_offset_=sim_.duration()?0:-sim_.tick()/60.;
+  sync();canvas_->setFocus();
+ });
+ connect(clip_seek_,&QSlider::valueChanged,this,[this](int ms){
+  set_playing(false);
+  clip_offset_=ms*.001-sim_.tick()/60.;
+  sync();
+ });
+ connect(clip_seek_,&QSlider::sliderReleased,this,[this]{canvas_->setFocus();});
+ connect(morph_,&QComboBox::currentIndexChanged,this,[this]{sync();canvas_->setFocus();});
+ connect(weight_,&QSlider::valueChanged,this,[this](int value){
+  if(morph_->currentIndex()<0)return;
+  playback_.overrides[std::size_t(morph_->currentIndex())]=float(value)*.01f;
+  sync();
+ });
+ connect(weight_,&QSlider::sliderReleased,this,[this]{canvas_->setFocus();});
+ connect(automatic_,&QCheckBox::toggled,this,[this](bool on){
+  if(morph_->currentIndex()<0)return;
+  auto& manual=playback_.overrides[std::size_t(morph_->currentIndex())];
+  if(on)manual.reset();else manual=float(weight_->value())*.01f;
+  sync();canvas_->setFocus();
+ });
  hint_=new QLabel;hint_->setWordWrap(true);hint_->setMinimumWidth(0);
  hint_->setSizePolicy(QSizePolicy::Ignored,QSizePolicy::Preferred);
  layout->addWidget(hint_);
  connect(surface_,&QCheckBox::toggled,this,[this](bool on){
-  canvas_->show_mesh=on;canvas_->update();canvas_->setFocus();
+  canvas_->show_mesh=on;sync();canvas_->setFocus();
  });
  connect(physics_,&QCheckBox::toggled,this,[this](bool on){canvas_->physics=on;canvas_->update();canvas_->setFocus();});
  connect(skeleton_,&QCheckBox::toggled,this,[this](bool on){canvas_->skeleton=on;canvas_->update();canvas_->setFocus();});
@@ -93,6 +142,7 @@ void CharacterRuntime::configure(const character::CharacterModel& model){
  }else{
   if(first){error_.clear();set_playing(true);}
   if(mesh_&&previous!=sim_.revision()){
+   clip_offset_=0;
    bind_mesh();
    if(first&&canvas_->mesh.source())surface_->setChecked(!mesh_->skin.empty());
   }
@@ -102,8 +152,19 @@ void CharacterRuntime::configure(const character::CharacterModel& model){
 
 void CharacterRuntime::set_mesh(std::shared_ptr<const GlbMesh> mesh,const QString& caption){
  mesh_=std::move(mesh);caption_=caption;
+ playback_={};clip_offset_=0;
+ const QSignalBlocker lock_clip(clip_),lock_morph(morph_);
+ clip_->clear();clip_->addItem(tr("Runtime only"));morph_->clear();
+ if(mesh_){
+  for(const auto& clip:mesh_->clips)clip_->addItem(clip.name);
+  for(const auto& target:mesh_->morphs)morph_->addItem(target.name);
+  playback_.overrides.resize(mesh_->morphs.size());
+ }
+ texture_->setVisible(mesh_&&!mesh_->textures.empty());
+ clip_->setVisible(mesh_&&!mesh_->clips.empty());
  bind_mesh();
  if(canvas_->mesh.source())surface_->setChecked(!mesh_->skin.empty());
+ sync();
 }
 
 void CharacterRuntime::bind_mesh(){
@@ -138,13 +199,48 @@ void CharacterRuntime::set_playing(bool on){
 }
 
 void CharacterRuntime::reset(){
- clear_input();error_.clear();
+ clear_input();error_.clear();clip_offset_=0;
  const bool ok=sim_.reset(static_cast<Scene>(scene_->currentIndex()));
  if(!ok)error_=tr("Unable to initialise this scene.");
  canvas_->home();set_playing(ok);sync();
 }
 
+bool CharacterRuntime::sync_mesh(){
+ const bool on=canvas_->show_mesh&&canvas_->mesh.source();
+ clip_row_->setVisible(on&&(!mesh_->textures.empty()||!mesh_->clips.empty()));
+ morph_row_->setVisible(on&&!mesh_->morphs.empty());
+ canvas_->posed={};
+ if(!on)return true;
+ const bool selected=playback_.clip>=0;
+ clip_seek_->setVisible(selected);clip_time_->setVisible(selected);
+ if(selected){
+  const auto& clip=mesh_->clips[std::size_t(playback_.clip)];
+  const double elapsed=sim_.tick()/60.+clip_offset_;
+  double seconds=clip.duration>0?std::fmod(elapsed,clip.duration):0;
+  if(seconds<0)seconds+=clip.duration;
+  playback_.seconds=seconds;
+  const QSignalBlocker block(clip_seek_);
+  clip_seek_->setRange(0,std::max(0,int(std::ceil(clip.duration*1000))-1));
+  clip_seek_->setValue(int(std::round(seconds*1000)));
+  clip_time_->setText(QStringLiteral("%1 / %2 s").arg(seconds,0,'f',2).arg(clip.duration,0,'f',2));
+ }
+ if(!canvas_->mesh.evaluate(sim_,playback_,canvas_->posed)){
+  canvas_->posed={};
+  return false;
+ }
+ if(morph_->currentIndex()>=0){
+  const auto i=std::size_t(morph_->currentIndex());
+  const QSignalBlocker lock_weight(weight_),lock_auto(automatic_);
+  const auto w=canvas_->posed.weights[i];
+  weight_->setValue(int(std::round(std::clamp(w,0.f,1.f)*100)));
+  weight_text_->setText(QString::number(double(w)*100,'f',0)+"%");
+  automatic_->setChecked(!playback_.overrides[i]);
+ }
+ return true;
+}
+
 void CharacterRuntime::sync(){
+ const bool valid_mesh=sync_mesh();
  const bool live=sim_.scene()==Scene::Live;
  impact_->setVisible(live);recover_->setVisible(live);
  impact_->setEnabled(!sim_.ragdoll());recover_->setEnabled(sim_.state()==rt::RagdollState::Resting);
@@ -156,7 +252,7 @@ void CharacterRuntime::sync(){
  }
  const auto hint=live?tr("WASD move  ·  Shift run  ·  Space jump  ·  F impact  ·  R recover  ·  P pause  ·  Drag to orbit  ·  Scroll to zoom"):
   tr("Drag the timeline to seek  ·  P play or pause  ·  Drag to orbit  ·  Scroll to zoom");
- const auto text=error_.isEmpty()?hint:error_;
+ const auto text=!valid_mesh?tr("Invalid clip pose. Choose Runtime only."):error_.isEmpty()?hint:error_;
  if(hint_->text()!=text)hint_->setText(text);
  canvas_->update();
 }
@@ -168,7 +264,9 @@ void CharacterRuntime::advance(){
  input_.x=horizontal*std::cos(y)-forward*std::sin(y);
  input_.z=-horizontal*std::sin(y)-forward*std::cos(y);
  input_.run=held_.contains(Qt::Key_Shift);
- const bool ok=sim_.step(input_);
+ const auto* impact_pose=input_.impact&&canvas_->show_mesh&&!canvas_->posed.pose.world.empty()
+  ?&canvas_->posed.pose:nullptr;
+ const bool ok=sim_.step(input_,impact_pose);
  const bool recovery=input_.recover;
  input_={};
  if(!ok){
@@ -216,6 +314,26 @@ bool CharacterRuntime::self_test(QString& log){
  };
  scene_->setCurrentIndex(0);reset();key(Qt::Key_P);
  if(!check(!playing_&&!timer_.isActive(),"pause"))return false;
+ if(mesh_&&!mesh_->clips.empty()){
+  if(!check(clip_->count()>=3&&morph_->count()>=2&&!mesh_->textures.empty(),"embedded assets"))return false;
+  clip_->setCurrentIndex(0);
+  const auto textured=canvas_->grab().toImage();
+  texture_->setChecked(false);
+  if(!check(mesh_visible()&&textured!=canvas_->grab().toImage(),"textured triangles"))return false;
+  texture_->setChecked(true);
+  clip_->setCurrentIndex(1);
+  clip_seek_->setValue(1250);
+  if(!check(!playing_&&mesh_visible()&&canvas_->grab().toImage()!=textured&&
+     std::abs(playback_.seconds-1.25)<1.e-6,"clip seek and skinning"))return false;
+  const auto wave=canvas_->grab().toImage();
+  morph_->setCurrentIndex(1);weight_->setValue(0);
+  if(!check(!automatic_->isChecked()&&wave!=canvas_->grab().toImage(),"manual morph"))return false;
+  automatic_->setChecked(true);
+  if(!check(wave==canvas_->grab().toImage(),"restore animated morph"))return false;
+  clip_->setCurrentIndex(2);clip_seek_->setValue(2999);advance();
+  if(!check(playback_.seconds<.02&&canvas_->posed.weights[1]==0,"clip wrap"))return false;
+  clip_->setCurrentIndex(1);
+ }
  const double x=sim_.body().feet.x;
  for(int i=0;i<10;++i)advance();
  if(!check(sim_.body().support==2&&sim_.body().feet.x>x,"platform carry"))return false;
@@ -228,7 +346,9 @@ bool CharacterRuntime::self_test(QString& log){
  QFocusEvent lost(QEvent::FocusOut);QApplication::sendEvent(canvas_,&lost);
  for(int i=0;i<120;++i)advance();
  if(!check(sim_.body().support&&held_.isEmpty(),"focus release and landing"))return false;
- reset();set_playing(false);key(Qt::Key_F);advance();
+ reset();set_playing(false);
+ if(playback_.clip>=0)clip_seek_->setValue(1250);
+ key(Qt::Key_F);advance();
  if(!check(sim_.state()==rt::RagdollState::Falling,"impact"))return false;
  for(int i=0;i<500&&!recover_->isEnabled()&&error_.isEmpty();++i)advance();
  if(!check(recover_->isEnabled(),"settling"))return false;
@@ -259,6 +379,7 @@ bool CharacterRuntime::self_test(QString& log){
   if(!check(sim_.tick()==0&&error_.isEmpty(),"loop"))return false;
  }
  scene_->setCurrentIndex(1);timeline_->setValue(189);
+ if(playback_.clip>=0){clip_seek_->setValue(1000);skeleton_->setChecked(false);}
  return check(!playing_&&sim_.tick()==189&&sim_.pose().world.size()==52,"seek and rig");
 }
 }

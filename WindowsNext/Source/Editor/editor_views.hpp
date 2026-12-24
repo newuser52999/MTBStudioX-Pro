@@ -34,7 +34,7 @@ class ModelView : public QWidget {
  Q_OBJECT
 public:
  explicit ModelView(QWidget* parent=nullptr);
- void set_mesh(const GlbMesh* mesh,const QString& caption);
+ void set_mesh(std::shared_ptr<const GlbMesh> mesh,const QString& caption);
  void clear(const QString& message);
  int drawn_triangles()const{return drawn_;}
  QSize sizeHint()const override{return {360,520};}
@@ -45,6 +45,8 @@ protected:
  void mouseDoubleClickEvent(QMouseEvent*)override;
  void wheelEvent(QWheelEvent*)override;
 private:
+ std::shared_ptr<const GlbMesh> mesh_;
+ std::size_t step_=1;
  std::vector<QVector3D> tris_;   // 3 points per triangle, centred and unit-scaled
  QString caption_,message_;
  float yaw_=30,pitch_=-15,distance_=2.6f;

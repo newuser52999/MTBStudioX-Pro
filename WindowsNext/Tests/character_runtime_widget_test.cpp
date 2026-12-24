@@ -8,6 +8,10 @@
 
 #include "mtbx/character/two_bone_ik.hpp"
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include "../Source/Editor/glb_surface.hpp"
 #include <cstring>
 
 namespace {
@@ -91,6 +95,116 @@ bool reader_checks(const std::shared_ptr<GlbMesh>& mesh){
  return false;
 }
 
+bool asset_checks(const std::shared_ptr<GlbMesh>& mesh){
+ if(mesh->textures.size()!=1||mesh->uv.size()!=mesh->positions.size()||
+    mesh->clips.size()!=2||mesh->morphs.size()!=2||mesh->clips[0].name!="Wave"||
+    mesh->clips[1].name!="Scan"||mesh->clips[0].duration!=3)return false;
+ const auto& texture=mesh->textures.front();
+ if(texture.image.width()!=128||texture.sample(.5,.5)!=qRgb(27,44,70))return false;
+ auto repeated=texture;repeated.wrap_s=10497;
+ if(repeated.sample(-.5,.5)!=texture.sample(.5,.5))return false;
+ repeated.wrap_s=33648;
+ if(repeated.sample(1.25,.5)!=texture.sample(.75,.5))return false;
+
+ // Times are in seconds. A two-second cubic segment must scale the tangent.
+ GlbChannel cubic{0,1,GlbPath::Weights,GlbInterpolation::Cubic,{0,2},{0,0,1,0,1,0}};
+ if(std::abs(cubic.sample(1)[0]-.75)>1.e-6)return false;
+ GlbChannel antipodal{0,4,GlbPath::Rotation,GlbInterpolation::Linear,{0,2},{0,0,0,1,0,0,0,-1}};
+ if(std::abs(antipodal.sample(1)[3])<.999f)return false;
+ const auto& wave=mesh->clips[0].channels;
+ const auto& scan=mesh->clips[1].channels;
+ if(std::abs(wave.back().sample(1.25)[1]-.6)>1.e-6||scan.back().sample(.999)[1]!=.4f||
+    scan.back().sample(1)[1]!=1.f||scan.back().sample(10)[1]!=0)return false;
+
+ CharacterSession session;
+ LiveMesh surface;
+ if(!session.configure({})||!surface.bind(mesh,session))return false;
+ LiveMesh::Frame frame;
+ LiveMesh::Playback playback{1,1,{}};
+ if(!surface.evaluate(session,playback,frame)||std::abs(frame.pose.world[5].scale.x-1.1)>1.e-5||
+    std::abs(frame.pose.world[5].position.y-session.pose().world[5].position.y-.03*session.scale())>1.e-5)return false;
+ std::vector<Vec> baseline,full,half;
+ auto& weights=frame.weights;
+ weights={0,0};
+ if(!surface.deform(frame.pose,baseline,weights))return false;
+ weights={1,1};
+ if(!surface.deform(frame.pose,full,weights))return false;
+ weights={.5f,.5f};
+ if(!surface.deform(frame.pose,half,weights))return false;
+ bool changed=false;
+ for(std::size_t i=0;i<baseline.size();++i){
+  const auto movement=rt::ik_sub(full[i],baseline[i]);
+  changed|=rt::ik_length(movement)>.04;
+  const auto expected=rt::ik_add_scaled(baseline[i],movement,.5);
+  if(rt::ik_length(rt::ik_sub(half[i],expected))>1.e-6)return false;
+ }
+ if(!changed)return false;
+ // Reject malformed channels, image data, UV accessor shape and target size.
+ QFile file(MTB_SAMPLE_PATH);
+ if(!file.open(QIODevice::ReadOnly))return false;
+ const auto bytes=file.readAll();
+ for(const auto& [from,to]:std::initializer_list<std::pair<QByteArray,QByteArray>>{
+      {"CUBICSPLINE","BAD_SPLINES"},{"image/png","image/bad"},
+      {"\"type\":\"VEC2\"","\"type\":\"VEC3\""},{"\x89PNG","xPNG"}}){
+  if(!bytes.contains(from)||from.size()!=to.size())return false;
+  auto bad=bytes;bad.replace(from,to);
+  GlbMesh rejected;
+  if(read_glb_mesh(bad,rejected)||!rejected.empty())return false;
+ }
+ const auto u32=[](const char* p){std::uint32_t x;std::memcpy(&x,p,4);return x;};
+ const auto size=u32(bytes.constData()+12);
+ const auto json=QJsonDocument::fromJson(bytes.mid(20,size)).object();
+ const auto accessors=json.value("accessors").toArray();
+ const auto offset=[&](int view){
+  return qsizetype(28+size)+json.value("bufferViews").toArray()[view].toObject().value("byteOffset").toInt();
+ };
+ const auto rejects=[&](qsizetype start,int length){
+  auto bad=bytes;
+  bad.replace(start,length,QByteArray(length,0));
+  GlbMesh rejected;
+  return !read_glb_mesh(bad,rejected)&&rejected.empty();
+ };
+ const auto sampler=json.value("animations").toArray()[0].toObject().value("samplers").toArray()[0].toObject();
+ const auto input=accessors[sampler.value("input").toInt()].toObject();
+ if(!rejects(offset(input.value("bufferView").toInt()),8))return false; // duplicate times
+ bool sparse=false;
+ for(const auto a:accessors){
+  const auto target=a.toObject().value("sparse").toObject();
+  if(target.isEmpty())continue;
+  sparse=true;
+  const auto indices=target.value("indices").toObject();
+  if(!rejects(offset(indices.value("bufferView").toInt()),4))return false;
+ }
+ if(!sparse)return false;
+ return true;
+}
+
+// Rasterize the posed jacket in a small side view. Read back the pixels so
+// a missing UV binding cannot pass solely because the vertices moved.
+bool textured(const GlbMesh& mesh,const std::vector<Vec>& points,double height){
+ const auto project=[&](Vec p){
+  return GlbSurface::Screen{32+48*(p.x+.35*p.z)/height,60-52*p.y/height,p.z};
+ };
+ GlbSurface surface({64,64});
+ for(std::size_t i=0;i<mesh.triangles();++i){
+  if(mesh.texture_ids[i]<0)continue;
+  const auto p=[&](std::size_t k){return project(points[mesh.indices[3*i+k]]);};
+  surface.triangle(mesh,i,p(0),p(1),p(2),1);
+ }
+ QImage image(64,64,QImage::Format_RGB32);
+ image.fill(Qt::black);
+ QPainter painter(&image);
+ if(!surface.present(painter))return false;
+ painter.end();
+ bool dark=false,orange=false;
+ for(int y=0;y<64;++y)for(int x=0;x<64;++x){
+  const auto c=image.pixel(x,y);
+  dark|=qBlue(c)>qRed(c)&&qBlue(c)>50;
+  orange|=qRed(c)>225&&qBlue(c)<70;
+ }
+ return dark&&orange;
+}
+
 bool height_sweep(const std::shared_ptr<GlbMesh>& mesh){
  std::vector<Vec> points;
  std::array<std::vector<std::size_t>,2> palms;
@@ -106,7 +220,12 @@ bool height_sweep(const std::shared_ptr<GlbMesh>& mesh){
   mtb::character::CharacterModel model;
   CharacterSession session;
   LiveMesh surface;
-  const auto frame=[&]{return surface.deform(session.pose(),points)&&points.size()==mesh->positions.size();};
+  LiveMesh::Playback playback;
+  LiveMesh::Frame animated;
+  const auto frame=[&]{
+   return surface.evaluate(session,playback,animated)&&surface.deform(animated.pose,points,animated.weights)
+     &&points.size()==mesh->positions.size();
+  };
   if(!model.set_body(mtb::character::Body::Height,h)||!session.configure(model)||
      !surface.bind(mesh,session)||!frame())return false;
   double bottom=1.e9,top=-1.e9;
@@ -114,12 +233,18 @@ bool height_sweep(const std::shared_ptr<GlbMesh>& mesh){
   if(std::abs(session.body().height-h)>1.e-7||std::abs(top-bottom-h)>1.e-4){
    std::cerr<<"Incorrect standing span "<<top-bottom<<" at "<<h<<'\n';return false;
   }
+  playback={0,1.25,{}};
+  if(!frame()||rt::ik_length(rt::ik_sub(animated.pose.world[9].position,session.pose().world[9].position))<.15*h||
+     std::abs(animated.weights[1]-.6)>.00001)return false;
+  if(!textured(*mesh,points,h))return false;
   const auto start=points.front();
   if(!session.step({})||!frame()||session.body().support!=2||
      std::abs(points.front().x-start.x-session.body().feet.x)>1.e-6)return false;
   if(!session.step({0,1,true,true})||session.body().support||!frame())return false;
-  if(!session.step({0,0,false,false,true})||!session.ragdoll()||!frame())return false;
+  if(!session.step({0,0,false,false,true},&animated.pose)||!session.ragdoll()||!frame())return false;
+  if(rt::ik_length(rt::ik_sub(animated.pose.world[9].position,session.pose().world[9].position))>1.e-8)return false;
   for(auto scene:{Scene::Uphill,Scene::Rolling}){
+   playback.clip=scene==Scene::Uphill?1:0;
    if(!session.reset(scene)||!session.seek(189)||!frame())return false;
    int contacts=0;
    for(std::size_t side=0;side<2;++side){
@@ -155,6 +280,7 @@ int main(int argc,char** argv){
   std::cerr<<error.toStdString();return 10;
  }
  if(!reader_checks(mesh)){std::cerr<<"GLB reader or skin blend failed\n";return 11;}
+ if(!asset_checks(mesh)){std::cerr<<"Embedded asset checks failed\n";return 17;}
  if(!height_sweep(mesh)){std::cerr<<"Imported height sweep failed\n";return 12;}
  preview.set_mesh(mesh,"Trail");
  for(double h:{1.2,1.7,2.,2.4,3.2}){
@@ -168,7 +294,11 @@ int main(int argc,char** argv){
   mtb::editor::LiveMesh surface;
   if(!surface.bind(mesh,session))return 13;
   std::vector<Vec> points;
-  const auto deform=[&]{return surface.deform(session.pose(),points);};
+  LiveMesh::Frame frame;
+  const auto deform=[&]{
+   LiveMesh::Playback playback{session.scene()==Scene::Uphill?1:0,std::fmod(session.tick()/60.,3.),{}};
+   return surface.evaluate(session,playback,frame)&&surface.deform(frame.pose,points,frame.weights);
+  };
   bool wall=false;
   for(int tick=0;tick<250;++tick){
    if(!session.step({0,1,true})||!deform())return 6;
@@ -176,11 +306,12 @@ int main(int argc,char** argv){
   }
   if(!wall||session.body().feet.z>4.6*session.scale())return 7;
   if(!session.reset(Scene::Live))return 14;
+  if(!surface.evaluate(session,{0,1.25,{}},frame))return 18;
   for(int tick=0;tick<540;++tick){
    Session::Input input;
    input.impact=tick==0;
    input.recover=session.state()==rt::RagdollState::Resting;
-   if(!session.step(input)||!deform())return 15;
+   if(!session.step(input,&frame.pose)||!deform())return 15;
    if(!session.ragdoll())break;
   }
   if(session.ragdoll()||!session.body().support||session.body().height!=h)return 16;

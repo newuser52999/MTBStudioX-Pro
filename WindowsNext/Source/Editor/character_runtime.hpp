@@ -18,7 +18,8 @@ public:
  void home();
  double yaw() const {return yaw_;}
  LiveMesh mesh;
- bool skeleton=false,physics=true,show_mesh=false,drawn_mesh=false;
+ LiveMesh::Frame posed;
+ bool textures=true,skeleton=false,physics=true,show_mesh=false,drawn_mesh=false;
 protected:
  void paintEvent(QPaintEvent*) override;
  void mousePressEvent(QMouseEvent*) override;
@@ -46,6 +47,14 @@ private:
  std::shared_ptr<const GlbMesh> mesh_;
  QString caption_;
  QCheckBox* surface_;
+ bool sync_mesh();
+ LiveMesh::Playback playback_;
+ double clip_offset_=0;
+ QWidget *clip_row_,*morph_row_;
+ QComboBox *clip_,*morph_;
+ QSlider *clip_seek_,*weight_;
+ QCheckBox *texture_,*automatic_;
+ QLabel *clip_time_,*weight_text_;
  void set_playing(bool);
  void reset();
  void sync();

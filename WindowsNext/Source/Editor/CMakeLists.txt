@@ -15,7 +15,7 @@ if(NOT TARGET mtb_character_generation)
 endif()
 
 add_library(mtb_character_preview STATIC
- glb_mesh.cpp glb_mesh.hpp live_mesh.cpp live_mesh.hpp
+ glb_mesh.cpp glb_mesh.hpp glb_playback.cpp glb_surface.cpp glb_surface.hpp live_mesh.cpp live_mesh.hpp
  character_session.cpp character_session.hpp
  character_runtime.cpp character_runtime.hpp character_canvas.cpp)
 target_link_libraries(mtb_character_preview PUBLIC Qt6::Widgets mtb_character_generation)

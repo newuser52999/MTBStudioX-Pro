@@ -89,7 +89,7 @@ bool CharacterSession::seek(int tick) {
  return true;
 }
 
-bool CharacterSession::step(Input input) {
+bool CharacterSession::step(Input input,const rt::CharacterPose* impact_pose) {
  if(rig_.joints.empty()) return false;
  if(scene_!=Scene::Live) return seek(tick_==duration()?0:tick_+1);
  const double s=scale();
@@ -99,7 +99,25 @@ bool CharacterSession::step(Input input) {
   auto velocity=body_.velocity;
   if(body_.support==2) velocity=rt::ik_add_scaled(velocity,platform.displacement,1/rt::physics_step);
   const auto kick=rt::rotate(rt::quaternion_from_euler_degrees(0,yaw_,0),{s,s,8*s});
-  if(!rag_.start(rig_,frame_.pose,velocity)||!rag_.impact(3,kick)) return false;
+  // Preserve the visible joint directions on impact. Animated translations
+  // and scales must not change the ragdoll's fixed link lengths.
+  auto launch=frame_.pose;
+  if(impact_pose&&impact_pose->world.size()==rig_.joints.size()){
+   for(std::size_t i=1;i<rig_.joints.size();++i){
+    const auto parent=std::size_t(rig_.joints[i].parent);
+    const auto delta=rt::ik_sub(impact_pose->world[i].position,impact_pose->world[parent].position);
+    const auto length=rt::ik_length(rt::ik_sub(rig_.joints[i].bind_position,rig_.joints[parent].bind_position));
+    const auto distance=rt::ik_length(delta);
+    if(distance<1.e-8){launch=frame_.pose;break;}
+    auto& joint=launch.world[i];
+    joint.position=rt::ik_add_scaled(launch.world[parent].position,delta,length/distance);
+    joint.rotation=impact_pose->world[i].rotation;
+    const auto q=joint.rotation;
+    launch.skinning[i].translation=rt::ik_sub(joint.position,rig_.joints[i].bind_position);
+    launch.skinning[i].rotation={q.x,q.y,q.z,q.w};
+   }
+  }
+  if(!rag_.start(rig_,launch,velocity)||!rag_.impact(3,kick)) return false;
  }
  if(ragdoll()) {
   if(input.recover&&!rag_.recover(solids_,yaw_)) return false;
