@@ -19,6 +19,10 @@ public:
  QString driver()const;
  QImage frame(const Scene& scene,int index);
 };
+struct RenderInfo {
+ QString driver,codec;
+ bool hardware()const;
+};
 QString encode_movie(QOffscreenSurface& surface,const Scene& scene,const QString& output,
-                     const std::function<void(int)>& progress);
+                     RenderInfo& info,const std::function<void(int,const QString&)>& progress);
 }

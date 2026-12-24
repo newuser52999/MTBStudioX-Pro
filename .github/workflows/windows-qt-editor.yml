@@ -76,6 +76,7 @@ jobs:
           $app = Join-Path $dist 'MTBStudioX Pro Editor'
           New-Item -ItemType Directory -Force -Path $app | Out-Null
           Copy-Item -LiteralPath 'build-editor/Source/Editor/Release/MTBStudioX Editor.exe','build-editor/Release/MTBStudioX Pro.exe','build-editor/Release/resize_rgba.cso' -Destination $app
+          Copy-Item -LiteralPath 'build-editor/Source/Editor/Release/media','build-editor/Source/Editor/Release/Test Cinema GPU.cmd' -Destination $app -Recurse
           # Only the Qt pieces the editor uses: no translations, no software
           # OpenGL, no D3D compiler; the C++ runtime is copied app-locally below.
           & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --release --no-translations --no-system-d3d-compiler --no-opengl-sw --no-compiler-runtime --no-quick-import --skip-plugin-types generic,networkinformation,tls,qmltooling (Join-Path $app 'MTBStudioX Editor.exe')

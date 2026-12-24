@@ -25,3 +25,14 @@ MTBStudioX Pro runtime ("MTBStudioX Pro.exe") does not use Qt.
 
 No paid, online-only or non-commercial-only components are included. Voice
 generation uses the speech voices built into Windows.
+
+FFmpeg 9.1 Essentials for Windows x64 (Gyan Doshi builds)
+  Copyright (c) the FFmpeg developers and contributors.
+  The editor invokes the unmodified ffmpeg.exe and ffprobe.exe as separate
+  programs. These tools are distributed under the GNU GPL version 3.
+  The licence and upstream readme are in media/. No FFmpeg library is
+  linked to the editor. See the following for sources and build options.
+  https://github.com/GyanD/codexffmpeg/releases/tag/9.1
+  https://github.com/FFmpeg/FFmpeg/tree/74e4393595cf2b5857f0da925c4e0dd74ea306e5
+  https://www.gyan.dev/ffmpeg/builds/#libraries
+  Run media\ffmpeg.exe -buildconf for the exact build configuration.

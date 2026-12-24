@@ -93,7 +93,11 @@ class Dialog final:public QDialog {
   status->setText(tr("Rendering %1 × %2 at 24 fps…").arg(scene.recipe.size().width()).arg(scene.recipe.size().height()));
   cancelled=false;
   worker=QThread::create([this,path]{
-   result=encode_movie(film_surface,scene,path,[this](int n){
+   result=encode_movie(film_surface,scene,path,info,[this](int n,const QString& codec){
+    if(n==0)QMetaObject::invokeMethod(this,[this,codec]{
+     if(!cancelled)status->setText(tr("Rendering %1 × %2 at 24 fps with %3")
+       .arg(scene.recipe.size().width()).arg(scene.recipe.size().height()).arg(codec));
+    },Qt::QueuedConnection);
     QMetaObject::invokeMethod(this,[this,n]{progress->setValue(n);},Qt::QueuedConnection);
    });
   });
@@ -105,6 +109,7 @@ class Dialog final:public QDialog {
   QDialog::reject();
  }
 public:
+ RenderInfo info;
  quint64 model_id=0;
  Dialog(EditorDocument& document,QWidget* parent):QDialog(parent),doc(document){
   setWindowTitle(tr("Character cinema"));
@@ -130,7 +135,7 @@ public:
   suit=combo(tr("Suit"),palettes,r.palette);gait=combo(tr("Gait"),gaits,r.gait);
   speed=new QDoubleSpinBox;speed->setRange(.5,1.5);speed->setSingleStep(.05);speed->setValue(r.speed);speed->setSuffix("×");
   options->addWidget(speed);
-  quality=combo(tr("Output"),{"360p","720p","1080p"},r.quality);
+  quality=combo(tr("Output"),{"360p","720p","1080p","1440p","4K UHD"},r.quality);
   inputs->addLayout(options);
   auto* shot_row=new QHBoxLayout;
   shots=new QLineEdit(r.shots);shots->setMaxLength(512);shots->setObjectName("CinemaShots");
@@ -178,9 +183,11 @@ public:
 };
 }
 
-quint64 edit(EditorDocument& doc,QWidget* parent){
+quint64 edit(EditorDocument& doc,QWidget* parent,RenderInfo* report){
  Dialog dialog(doc,parent);
- if(dialog.exec()!=QDialog::Accepted)return 0;
+ const int result=dialog.exec();
+ if(report)*report=dialog.info;
+ if(result!=QDialog::Accepted)return 0;
  Q_EMIT doc.message(QObject::tr("Cinema take added to project assets."));
  return dialog.model_id;
 }
