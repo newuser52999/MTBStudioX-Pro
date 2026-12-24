@@ -138,7 +138,7 @@ int main(){
   if(spec.domain!=EngineDomain::SharedCore&&spec.domain!=EngineDomain::Game)continue;
   std::vector<EvidenceRecord> evidence;
   const auto make_evidence=[&](EvidenceKind kind) {
-   evidence.push_back({kind,"hybrid-engine-test:"+spec.key,
+   evidence.push_back({kind,std::string("hybrid-engine-test:")+spec.key,
                        aaa_profile.target_id,aaa_profile.build_revision});
   };
   if(spec.evidence_policy==EvidencePolicy::ProvenanceAudit) {
