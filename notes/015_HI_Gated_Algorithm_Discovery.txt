@@ -1,0 +1,27 @@
+MTBSTUDIOX PRO — NOTE 015
+Date: 2026-12-24
+Hybrid Intelligence P2 Patch 11 — Gated Algorithm Discovery
+
+Goal
+Allow MTB AI to discover and evaluate better algorithms while retaining knowledge from failures and avoiding unsafe automatic replacements.
+
+Implemented
+- Require algorithm ID/version and matching named workload.
+- Require verified source and evidence digest.
+- Require isolated sandbox, commercially approved licence and passing regression tests.
+- Enforce finite normalized scores, minimum improvement, minimum stability and memory budget.
+- Require a reusable lesson explaining why the candidate succeeded or failed.
+- Produce a structured learning record.
+- Eligible candidates stop at AwaitingApproval; no automatic activation, deletion, installation or replacement.
+
+Files
+packages/hybrid_intelligence/patch11/
+
+Verification
+GNU C++14.2, C++20 Release, strict warnings-as-errors; CMake configure/build passed; CTest 1/1 passed; 12 checks covered. Host CPU only; no Windows/MSVC or AMD GPU validation.
+
+Draft PR
+https://github.com/newuser52999/MTBStudioX-Pro/pull/117
+
+Not yet implemented
+Internet source discovery, real benchmark runners, cryptographic evidence verification, durable learning store, OS-level sandboxing and full Hybrid Intelligence integration.
