@@ -5,6 +5,11 @@ name: Windows Qt editor
 # installs, re-tests and uninstalls the per-user installer.
 on:
   workflow_dispatch:
+    inputs:
+      release_candidate:
+        description: Also verify a unified candidate on a non-main branch (automatic on main)
+        type: boolean
+        default: false
   push:
     branches:
       - claude-physics-development
@@ -37,6 +42,12 @@ env:
   CXXFLAGS: /MP
   QT_VERSION: '6.9.0'
 jobs:
+  regression:
+    if: github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || inputs.release_candidate)
+    uses: ./.github/workflows/windows-build.yml
+    with:
+      publish: false
+
   editor:
     # GitHub's Windows machines (free while the repository is public).
     runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-latest' }}
@@ -61,7 +72,7 @@ jobs:
           arch: win64_msvc2022_64
           cache: true
       - name: Configure (native runtime + optional Qt editor)
-        run: cmake -S WindowsNext -B build-editor -A x64 -DBUILD_TESTING=OFF -DMTB_BUILD_QT_EDITOR=ON "-DMTB_BUILD_VERSION=${{ steps.version.outputs.version }}" "-DMTB_BUILD_COMMIT=${{ github.sha }}"
+        run: cmake -S WindowsNext -B build-editor -A x64 -DBUILD_TESTING=OFF -DMTB_BUILD_QT_EDITOR=ON -DMTB_BUILD_AV_PROBE=ON "-DMTB_BUILD_VERSION=${{ steps.version.outputs.version }}" "-DMTB_BUILD_COMMIT=${{ github.sha }}"
       - name: Build editor and native runtime
         run: cmake --build build-editor --config Release --parallel --target mtbstudiox_editor mtbstudiox_pro
       - name: Check Qt is linked dynamically (LGPL)
@@ -133,6 +144,18 @@ jobs:
             $p = Start-Process -FilePath $exe -ArgumentList $args -RedirectStandardOutput $out -Wait -PassThru
             "$($args -join ' '): $((Get-Content -LiteralPath $out -Raw).Trim()) (exit $($p.ExitCode))"
           }
+      - name: Verify seven hours of timeline playback with bundled codecs
+        shell: pwsh
+        run: |
+          cmake --build build-editor --config Release --parallel --target mtb_av_soak
+          if ($LASTEXITCODE -ne 0) { throw 'A/V probe build failed' }
+          python tools/WindowsRelease/verify_sync.py --probe build-editor/Release/mtb_av_soak.exe --ffmpeg "${{ steps.package.outputs.app }}/media/ffmpeg.exe" --output sync-windows.json
+          if ($LASTEXITCODE -ne 0) { throw 'Timeline sync check failed' }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Windows-AV-sync
+          path: sync-windows.json
+          if-no-files-found: error
       - name: Zip portable package
         shell: pwsh
         run: Compress-Archive -Path '${{ steps.package.outputs.app }}' -DestinationPath 'dist/MTBStudioX-Pro-Editor-${{ steps.version.outputs.version }}-x64-portable.zip'
@@ -269,3 +292,38 @@ jobs:
           name: setup-check-${{ matrix.resolution }}
           path: evidence/*.zip
           if-no-files-found: warn
+
+  unified:
+    needs: [editor, regression, cinema, setup, setup-check]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: MTBStudioX-Pro-Editor-x64
+          path: bundle
+      - uses: actions/download-artifact@v4
+        with:
+          name: MTBStudioX-Pro-Editor-Setup-x64
+          path: bundle
+      - uses: actions/download-artifact@v4
+        with:
+          name: MTBStudioX-Cinema-GPU-Setup-x64
+          path: bundle
+      - uses: actions/download-artifact@v4
+        with:
+          name: Windows-AV-sync
+          path: bundle
+      - name: Verify the release and write checksums
+        shell: pwsh
+        run: |
+          python tools/WindowsRelease/package.py bundle release --sha $env:GITHUB_SHA --ref $env:GITHUB_REF --run $env:GITHUB_RUN_ID
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MTBStudioX-Unified-Windows-x64
+          path: release/*
+          if-no-files-found: error
+          compression-level: 0

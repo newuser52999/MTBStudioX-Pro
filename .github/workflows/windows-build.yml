@@ -1,5 +1,10 @@
 name: Windows full regression verification
 on:
+  workflow_call:
+    inputs:
+      publish:
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       publish:
@@ -7,7 +12,7 @@ on:
         type: boolean
         default: true
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: native-regression-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 permissions:
   contents: read
@@ -151,6 +156,7 @@ jobs:
     if: >-
       success() &&
       github.repository == 'newuser52999/MTBStudioX-Pro' &&
+      github.workflow == 'Windows full regression verification' &&
       inputs.publish != false &&
       (github.ref == 'refs/heads/claude-physics-development' ||
        github.ref == 'refs/heads/codex/windows-integrated' ||
