@@ -30,6 +30,12 @@ namespace mtb::ai::v2 {
 
 enum class StudioDomain : std::uint8_t { Shared, Game, Asset3D, Animation, Movie, Simulation };
 enum class LearningOutcome : std::uint8_t { Succeeded, Partial, Failed };
+// Controls whether recall returns candidate implementations or learning lessons.
+enum class RecallPurpose : std::uint8_t {
+  CandidateAlgorithms,
+  FailureLessons,
+  AllEvidence
+};
 
 namespace learning_detail {
 inline std::uint64_t fnv1a64(std::string_view s) noexcept {
@@ -572,8 +578,11 @@ public:
     return retired_;
   }
   std::vector<AlgorithmLearningRecord> recall(std::string_view query,
-      StudioDomain studio, std::size_t limit, bool verified_only) const {
-    if (limit == 0 || !learning_detail::valid_domain(studio)) return {};
+      StudioDomain studio, std::size_t limit, bool verified_only,
+      RecallPurpose purpose = RecallPurpose::CandidateAlgorithms) const {
+    if (limit == 0 || !learning_detail::valid_domain(studio) ||
+        static_cast<unsigned>(purpose) >
+          static_cast<unsigned>(RecallPurpose::AllEvidence)) return {};
     // Deduplicate query terms: repeating a word must not increase its weight.
     const auto q = learning_detail::unique_terms(query);
     std::lock_guard<std::mutex> lock(mutex_);
@@ -587,6 +596,10 @@ public:
     docs.reserve(records_.size());
     for (const auto& r : records_) {
       if (verified_only && !r.verified) continue;
+      if (purpose == RecallPurpose::CandidateAlgorithms &&
+          r.outcome == LearningOutcome::Failed) continue;
+      if (purpose == RecallPurpose::FailureLessons &&
+          r.outcome != LearningOutcome::Failed) continue;
       if (r.studio != studio && r.studio != StudioDomain::Shared) continue;
 
       // Search all durable reference fields, not only the short explanation.
@@ -642,7 +655,9 @@ public:
       // record match. Exact-studio evidence outranks otherwise equal Shared data.
       if (r.verified) score += 0.10;
       score += 0.05 * r.quality_score;
-      if (r.outcome == LearningOutcome::Failed) score += 0.05;
+      // Failure lessons are deliberately not boosted in candidate selection.
+      if (purpose == RecallPurpose::FailureLessons &&
+          r.outcome == LearningOutcome::Failed) score += 0.05;
       if (r.studio == StudioDomain::Shared && studio != StudioDomain::Shared)
         score *= 0.90;
       ranked.push_back({r, score});

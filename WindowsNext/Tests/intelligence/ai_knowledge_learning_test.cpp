@@ -247,9 +247,16 @@ int main() {
         tier_store.recall("higher quality verified result",
           StudioDomain::Shared, 1, true).front().id == "lr:better-quality",
     "Same-tier replacement requires and accepts strictly better quality evidence");
-  const auto recalled = store.recall("racing pid", StudioDomain::Game, 4, true);
+  const auto candidates = store.recall(
+      "racing pid", StudioDomain::Game, 4, true,
+      RecallPurpose::CandidateAlgorithms);
+  check(candidates.empty(),
+    "Failed algorithm is not returned as a candidate implementation");
+  const auto recalled = store.recall(
+      "racing pid", StudioDomain::Game, 4, true,
+      RecallPurpose::FailureLessons);
   check(recalled.size() == 1 && recalled.front().root_cause == "integral-windup",
-    "Verified failure explanation survives retention pressure");
+    "Verified failure explanation remains available in failure-lesson retrieval");
 
   EnhancedEpisodicMemoryStore retrieval_store(8);
   AlgorithmLearningRecord implementation_record;
@@ -299,6 +306,34 @@ int main() {
       "quartz", static_cast<StudioDomain>(255), 4, false);
   check(invalid_studio_hits.empty(),
     "Invalid studio enum is rejected by algorithm recall");
+  const auto invalid_purpose_hits = retrieval_store.recall(
+      "quartz", StudioDomain::Animation, 4, false,
+      static_cast<RecallPurpose>(255));
+  check(invalid_purpose_hits.empty(),
+    "Invalid recall purpose is rejected safely");
+  AlgorithmLearningRecord successful_alternative = implementation_record;
+  successful_alternative.id = "lr:successful-alternative";
+  successful_alternative.algorithm_id = "algo:successful-alternative";
+  successful_alternative.implementation_reference = "src/alternative.cpp";
+  successful_alternative.provenance = "Original MTB benchmark";
+  successful_alternative.licence = "MIT";
+  successful_alternative.why_explanation = "Alternative successful quartz implementation.";
+  successful_alternative.tick = 22;
+  check(retrieval_store.record(successful_alternative),
+    "Insert successful alternative for candidate/lesson separation");
+  const auto candidate_only = retrieval_store.recall(
+      "quartz", StudioDomain::Animation, 8, false,
+      RecallPurpose::CandidateAlgorithms);
+  const auto lesson_only = retrieval_store.recall(
+      "quartz", StudioDomain::Animation, 8, false,
+      RecallPurpose::FailureLessons);
+  check(!candidate_only.empty() &&
+        std::all_of(candidate_only.begin(), candidate_only.end(),
+          [](const auto& r) { return r.outcome != LearningOutcome::Failed; }),
+    "Candidate recall contains no failed implementations");
+  check(std::all_of(lesson_only.begin(), lesson_only.end(),
+          [](const auto& r) { return r.outcome == LearningOutcome::Failed; }),
+    "Failure-lesson recall contains only failed implementations");
 
   const auto file = dir / "learning.mtblearn";
   check(store.save_to_file(file) && store.save_to_file(file),
