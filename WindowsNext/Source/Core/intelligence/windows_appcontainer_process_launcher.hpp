@@ -144,7 +144,20 @@ struct RunningExperiment final {
     RunningExperiment(const RunningExperiment&) = delete;
     RunningExperiment& operator=(const RunningExperiment&) = delete;
     RunningExperiment(RunningExperiment&&) noexcept = default;
-    RunningExperiment& operator=(RunningExperiment&&) noexcept = default;
+    RunningExperiment& operator=(RunningExperiment&& other) noexcept {
+        if (this != &other) {
+            // Close the old job first so KILL_ON_JOB_CLOSE releases pipe writers
+            // before the old output session joins its reader threads.
+            if (job) job.terminate(ERROR_CANCELLED);
+            job = JobObjectContainment{};
+            process.reset();
+            output.reset();
+            output = std::move(other.output);
+            process = std::move(other.process);
+            job = std::move(other.job);
+        }
+        return *this;
+    }
 
     ProcessWaitResult wait(DWORD timeout_ms, DWORD& exit_code) const noexcept {
         if (!process) return {WAIT_FAILED, ERROR_INVALID_HANDLE, STILL_ACTIVE};
