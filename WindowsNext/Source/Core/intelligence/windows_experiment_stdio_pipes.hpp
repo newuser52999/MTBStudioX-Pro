@@ -62,12 +62,16 @@ inline DWORD create_child_output_pipe(ChildOutputPipe& out) noexcept {
 }
 
 inline DWORD configure_child_handle_allowlist(
-    STARTUPINFOEXW& startup, const ChildStandardPipes& pipes) noexcept {
+    STARTUPINFOEXW& startup, const ChildStandardPipes& pipes,
+    HANDLE (&inherited)[3]) noexcept {
     if (startup.lpAttributeList == nullptr || !pipes.stdout_pipe.child_write ||
         !pipes.stderr_pipe.child_write || !pipes.stdin_null)
         return ERROR_INVALID_HANDLE;
-    HANDLE inherited[3] = {pipes.stdout_pipe.child_write.get(),
-        pipes.stderr_pipe.child_write.get(), pipes.stdin_null.get()};
+    inherited[0] = pipes.stdout_pipe.child_write.get();
+    inherited[1] = pipes.stderr_pipe.child_write.get();
+    inherited[2] = pipes.stdin_null.get();
+    // The caller-owned array must remain alive through CreateProcessW because
+    // the attribute list retains the supplied value pointer.
     if (!UpdateProcThreadAttribute(startup.lpAttributeList, 0,
             PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherited, sizeof(inherited),
             nullptr, nullptr)) return GetLastError();
