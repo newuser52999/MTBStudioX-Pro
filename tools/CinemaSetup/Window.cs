@@ -102,7 +102,7 @@ internal sealed class Window : Form {
             string error=null;
             try{result=run.Run();}catch(Exception e){result=2;error=e.Message;}
             BeginInvoke(new Action(()=>{
-                finished=true;Environment.ExitCode=result;
+                finished=true;
                 if(result!=2){
                     title.Text=run.Passed+" of 4 GPU tests passed";
                     status.Text=result==0?"All films rendered and decoded at their requested resolutions.":run.Stop?"Stopped after the current test.":"Open Results.txt for details on tests that need attention.";
@@ -129,7 +129,12 @@ internal sealed class Window : Form {
                 }catch(Exception e){Console.Error.WriteLine(e.Message);return 2;}
             }
             Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new Window());return Environment.ExitCode;
+            // Return the completed check directly. Do not rely on the process-wide
+            // exit code surviving form teardown or on a report still being written.
+            using(var window=new Window()){
+                Application.Run(window);
+                return window.finished ? window.result : 2;
+            }
         }
     }
 }
