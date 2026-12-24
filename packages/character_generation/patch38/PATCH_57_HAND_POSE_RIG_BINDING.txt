@@ -1,0 +1,25 @@
+MTBSTUDIOX PRO — PATCH 57
+Bind Hand Poses to Humanoid Rig Joints
+
+CHANGE
+Patch 56 introduced reusable validated hand-pose data, but it was not yet connected to the generated humanoid skeleton. Animation systems therefore had no canonical way to translate a pose into per-joint local rotations.
+
+IMPLEMENTATION
+- Add hand_pose_binding.hpp as a renderer- and physics-independent binding layer.
+- Resolve wrist, palm and all 15 finger segment joints per hand by stable names.
+- Verify the wrist-to-hand and all finger parent-child chains before producing output.
+- Map wrist pitch/yaw/roll to the wrist joint.
+- Map each finger's three flexion channels to its three segment joints.
+- Map first-segment spread and thumb opposition to dedicated local rotation channels.
+- Mirror yaw/roll/spread/opposition signs for left versus right hands.
+- Build a temporary rotation array and swap it into caller output only after all validation succeeds.
+- Add tests for both hands, wrist/finger mapping, mirrored thumb opposition, missing/malformed hierarchy rejection and invalid numeric input.
+
+ARCHITECTURE
+The result is a per-joint local Euler rotation array aligned with the supplied rig's joint indices. It does not yet evaluate a world-space skeleton, apply skinning, detect object contact or perform physical gripping. Those remain separate integration stages.
+
+SCOPE
+Only adds character_generation/patch38/include/mtbx/character/hand_pose_binding.hpp and updates character_mesh_tests.cpp plus this note. No Editor, AppShell, root CMakeLists.txt or CI files touched.
+
+VERIFICATION
+Source inspection confirms stable-name resolution, hierarchy checks, 52-joint-compatible output sizing, mirrored hand mapping and transactional output assignment. Test source reports 45 checks, including bilateral mapping and failure-path coverage. Compilation and CTest have not been run. Run Patch 38 standalone CMake/CTest and Windows MSVC /W4 /WX before merge.
