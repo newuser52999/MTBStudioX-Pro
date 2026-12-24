@@ -1,0 +1,16 @@
+MTBSTUDIOX PRO — FAST REPAIR
+Overflow-Safe Two-Bone IK Vector Length
+
+DEFECT
+The two-bone IK helper calculated vector length as sqrt(x*x + y*y + z*z). Finite components around 1e200 overflow when squared, even though the vector's true length is representable. This can incorrectly reject valid intermediate pole/bone vectors.
+
+REPAIR
+- Replace square-sum length with three-argument std::hypot.
+- Check the pole projection result and projected bend vector for finiteness before normalization.
+- Add a regression comparing IK length for (1e200,1e200,0) against std::hypot.
+
+SCOPE
+Only two_bone_ik.hpp, character_mesh_tests.cpp and this note changed. No Editor, AppShell, root CMakeLists.txt or CI files touched.
+
+VERIFICATION
+Source inspection confirms hypot-based vector length and finite pole-projection checks. Test source reports 76 checks. Compilation and CTest have not been run.
