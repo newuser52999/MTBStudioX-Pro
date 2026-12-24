@@ -135,7 +135,7 @@ public:
     OverrideDecision result;
     if (!valid_enum(r) || r.task_id.empty() || r.task_id.size() > kMaxTaskIdBytes ||
         r.reason.empty() || r.reason.size() > kMaxReasonBytes || r.now_ms == 0 ||
-        !r.explicit_scope || r.mode == OverrideMode::Protected) {
+        !r.explicit_scope || r.mode == OverrideMode::Protected || r.mode != mode_) {
       result = deny(DecisionCode::DeniedInvalidRequest,
                     "A valid, explicitly scoped override request is required.");
     } else if (non_overridable(r.boundary)) {
@@ -144,6 +144,10 @@ public:
     } else if (!r.user_confirmed) {
       result = deny(DecisionCode::DeniedNotConfirmed,
                     "The user must explicitly confirm this task-scoped override.");
+    } else if ((r.scope == OverrideScope::ProjectOwnedProtection) !=
+               (r.boundary == BoundaryClass::UserOwnedProjectProtection)) {
+      result = deny(DecisionCode::DeniedOutOfScope,
+                    "Project-protection overrides must use the user-owned project boundary.");
     } else if (r.boundary == BoundaryClass::UserOwnedProjectProtection &&
                !r.project_owner_authorized) {
       result = deny(DecisionCode::DeniedOwnerAuthority,
@@ -161,7 +165,8 @@ public:
                 !permissions.private_project_data_consent)) {
       result = deny(DecisionCode::DeniedDataConsent,
                     "Explicit external-data and private-project-data consent are required.");
-    } else if (r.duration_ms > kMaxTemporaryOverrideMs ||
+    } else if ((r.mode == OverrideMode::Temporary && r.duration_ms == 0) ||
+               r.duration_ms > kMaxTemporaryOverrideMs ||
                (r.duration_ms != 0 && r.now_ms >
                     UINT64_MAX - r.duration_ms)) {
       result = deny(DecisionCode::DeniedInvalidRequest,
