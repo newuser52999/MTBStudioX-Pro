@@ -54,9 +54,8 @@ class TaskAuthorization final {
   OverrideScope scope_ = OverrideScope::WorkflowApproval;
   std::uint64_t expires_at_ms_ = 0;
 
-  TaskAuthorization() = default;
-
 public:
+  TaskAuthorization() = default;
   TaskAuthorization(const TaskAuthorization&) = default;
   TaskAuthorization& operator=(const TaskAuthorization&) = default;
 
