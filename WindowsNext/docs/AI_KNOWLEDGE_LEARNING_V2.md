@@ -26,7 +26,9 @@ AlgorithmLearningRecord stores algorithm and profile identity; parameters and fo
 
 The canonical FNV-1a64 content ID is derived from substantive content and excludes the mutable record ID. Duplicate content is rejected even if submitted with a different record ID.
 
-The store has a bounded capacity. When full, it retires low-evidence unverified successes first, then partials, and preserves verified failure explanations preferentially. If all retained records are verified failures, a new verified failure is rejected rather than silently discarding an existing one.
+The store has a bounded capacity and evidence-ranked admission. Lower-ranked arrivals cannot evict higher-ranked records; within the same tier, replacement requires better quality or a newer tick. Verified failure and success lessons are protected from unverified arrivals. If no retained record is weaker than the incoming record, admission is rejected rather than silently discarding stronger evidence.
+
+An existing unverified candidate can be upgraded with EnhancedEpisodicMemoryStore::promote_verified. The caller must provide a named reviewer, non-empty evidence and a non-zero trusted timestamp. The method appends the verification event to provenance, marks the record verified, recalculates its content ID and persists the updated state through the normal save path. This API is not identity authentication: only a trusted human-review UI/service may expose it, and model-generated content must never invoke it directly.
 
 ## Persistence
 
@@ -44,7 +46,7 @@ cmake -S WindowsNext/Tests/intelligence/ai_knowledge_learning_standalone -B buil
 cmake --build build/ai-learning --config Release
 ctest --test-dir build/ai-learning -C Release --output-on-failure
 
-The test covers BM25 ranking, title/match explanations, FNV content deduplication, bounded retention, preservation of a verified failure, atomic save/backup, corruption rejection, backup recovery and concurrent readers/writers.
+The test covers BM25 ranking and repeated-term frequency, title/match explanations, FNV content deduplication, evidence-ranked bounded retention, preservation of verified successes and failures, reviewer-driven promotion of an existing candidate, rejection of incomplete/repeated promotion, persistence of verification evidence, atomic save/backup, corruption rejection, backup recovery and concurrent readers/writers.
 
 ## Not yet integrated
 
