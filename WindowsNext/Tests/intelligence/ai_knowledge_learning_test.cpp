@@ -224,6 +224,31 @@ int main() {
     "duplicate approval", 32),
     "Already verified record cannot be promoted a second time");
 
+  // Simulate replacement of the candidate while the trusted verifier is running.
+  // quality_score/tick are deliberately outside the canonical content hash.
+  const auto race_file = dir / "approval-race.mtblearn";
+  AlgorithmLearningRecord replacement_candidate = candidate;
+  replacement_candidate.quality_score = 0.75;
+  replacement_candidate.tick = 29;
+  EnhancedEpisodicMemoryStore replacement_store(8);
+  check(replacement_store.record(replacement_candidate) &&
+        replacement_store.save_to_file(race_file),
+    "Prepare concurrent replacement with identical content hash but changed metadata");
+  EnhancedEpisodicMemoryStore* race_store_ptr = nullptr;
+  EnhancedEpisodicMemoryStore race_store(8,
+    [&](const AlgorithmLearningRecord&, std::string_view, std::string_view, std::uint64_t) {
+      return race_store_ptr && race_store_ptr->load_from_file(race_file);
+    });
+  race_store_ptr = &race_store;
+  check(race_store.record(candidate), "Insert candidate for approval race test");
+  check(!race_store.promote_verified(candidate.id, "human-reviewer",
+    "Benchmark suite B-105 passed.", 31),
+    "Reject approval if candidate metadata changes while verifier is running");
+  const auto race_after = race_store.recall("qwen pid", StudioDomain::Game, 4, false);
+  check(race_after.size() == 1 && !race_after.front().verified &&
+        race_after.front().quality_score == 0.75 && race_after.front().tick == 29,
+    "Concurrent replacement remains unverified and is not overwritten by stale approval");
+
   const auto upgrade_file = dir / "upgrade-learning.mtblearn";
   check(upgrade_store.save_to_file(upgrade_file),
     "Persist promoted record and its audit evidence");
