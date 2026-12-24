@@ -5,34 +5,14 @@ name: Windows Qt editor
 # installs, re-tests and uninstalls the per-user installer.
 on:
   workflow_dispatch:
-  push:
-    branches:
-      - claude-physics-development
-      - codex/windows-integrated
-    paths:
-      - 'WindowsNext/Source/**'
-      - 'WindowsNext/CMakeLists.txt'
-      - 'WindowsNext/tools/*cinema*.ps1'
-      - 'tools/CinemaSetup/**'
-      - 'WindowsNext/tools/run_editor_self_test.ps1'
-      - '.github/workflows/windows-qt-editor.yml'
-  pull_request:
-    branches:
-      - codex/windows-integrated
-      - main
-    paths:
-      - 'WindowsNext/Source/**'
-      - 'WindowsNext/CMakeLists.txt'
-      - 'WindowsNext/tools/*cinema*.ps1'
-      - 'tools/CinemaSetup/**'
-      - 'WindowsNext/tools/run_editor_self_test.ps1'
-      - '.github/workflows/windows-qt-editor.yml'
 permissions:
+  actions: read
   contents: read
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 env:
+  SOURCE_SHA: '13f1d1c3b4dfe06d72e3f5c8ea3dae3a9ec64478'
   CFLAGS: /MP
   CXXFLAGS: /MP
   QT_VERSION: '6.9.0'
@@ -43,11 +23,30 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - name: Choose the build version
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Check application sources match the verified build
+        shell: pwsh
+        run: |
+          git diff --exit-code $env:SOURCE_SHA HEAD -- . ':(exclude).github/workflows/windows-qt-editor.yml' ':(exclude)WindowsNext/Source/Editor/installer/editor.iss'
+          if ($LASTEXITCODE -ne 0) { throw 'Only packaging changes are allowed' }
+      - name: Download the original build 171 runtime and media
+        uses: actions/download-artifact@v6
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51603567422
+          artifact-ids: 17776780949
+          merge-multiple: true
+          path: verified
+      - name: Check the build version
         id: version
         shell: pwsh
         run: |
-          $v = (Get-Date).ToUniversalTime().ToString('yyyy.M.d') + ".$env:GITHUB_RUN_NUMBER"
+          $info = (Get-Item 'verified/MTBStudioX Pro.exe').VersionInfo
+          $v = $info.FileVersion
+          if ($v -ne '2026.12.24.171' -or $info.Comments -ne "Commit $env:SOURCE_SHA" -or $info.ProductName -ne 'MTBStudioX Pro') { throw 'Wrong runtime' }
+          Get-FileHash 'verified/MTBStudioX Pro.exe','verified/resize_rgba.cso','verified/media/ffmpeg.exe','verified/media/ffprobe.exe' | Format-List
           "version=$v" >> $env:GITHUB_OUTPUT
           "Build version $v"
       # Qt 6 for MSVC 2022 x64 (LGPL, dynamically linked). Cached between runs.
@@ -61,7 +60,7 @@ jobs:
           arch: win64_msvc2022_64
           cache: true
       - name: Configure (native runtime + optional Qt editor)
-        run: cmake -S WindowsNext -B build-editor -A x64 -DBUILD_TESTING=OFF -DMTB_BUILD_QT_EDITOR=ON "-DMTB_BUILD_VERSION=${{ steps.version.outputs.version }}" "-DMTB_BUILD_COMMIT=${{ github.sha }}"
+        run: cmake -S WindowsNext -B build-editor -A x64 -DBUILD_TESTING=OFF -DMTB_BUILD_QT_EDITOR=ON "-DMTB_BUILD_VERSION=${{ steps.version.outputs.version }}" "-DMTB_BUILD_COMMIT=${{ env.SOURCE_SHA }}"
       - name: Build editor and native runtime
         run: cmake --build build-editor --config Release --parallel --target mtbstudiox_editor mtbstudiox_pro
       - name: Check Qt is linked dynamically (LGPL)
@@ -81,8 +80,8 @@ jobs:
           $dist = Join-Path $PWD 'dist'
           $app = Join-Path $dist 'MTBStudioX Pro Editor'
           New-Item -ItemType Directory -Force -Path $app | Out-Null
-          Copy-Item -LiteralPath 'build-editor/Source/Editor/Release/MTBStudioX Editor.exe','build-editor/Release/MTBStudioX Pro.exe','build-editor/Release/resize_rgba.cso' -Destination $app
-          Copy-Item -LiteralPath 'build-editor/Source/Editor/Release/media','build-editor/Source/Editor/Release/Test Cinema GPU.cmd' -Destination $app -Recurse
+          Copy-Item -LiteralPath 'build-editor/Source/Editor/Release/MTBStudioX Editor.exe','verified/MTBStudioX Pro.exe','verified/resize_rgba.cso' -Destination $app
+          Copy-Item -LiteralPath 'verified/media','build-editor/Source/Editor/Release/Test Cinema GPU.cmd' -Destination $app -Recurse
           # Only the Qt pieces the editor uses: no translations, no software
           # OpenGL, no D3D compiler; the C++ runtime is copied app-locally below.
           & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --release --no-translations --no-system-d3d-compiler --no-opengl-sw --no-compiler-runtime --no-quick-import --skip-plugin-types generic,networkinformation,tls,qmltooling (Join-Path $app 'MTBStudioX Editor.exe')
@@ -148,16 +147,47 @@ jobs:
         shell: pwsh
         run: |
           $setup = Get-ChildItem dist -Filter '*-setup.exe' | Select-Object -First 1
+          if ($setup.VersionInfo.FileVersion -ne '${{ steps.version.outputs.version }}') { throw "Setup version mismatch: $($setup.VersionInfo.FileVersion)" }
+          $hash = (Get-FileHash -LiteralPath $setup.FullName).Hash
+          "$hash  $($setup.Name)" | Tee-Object -FilePath dist/checksum.txt
+          "Signature: $((Get-AuthenticodeSignature -LiteralPath $setup.FullName).Status)"
           $dir = Join-Path $env:RUNNER_TEMP 'Installed Editor'
           $p = Start-Process -FilePath $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER',"/DIR=`"$dir`"" -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Installer exited with $($p.ExitCode)" }
           if (-not (Test-Path -LiteralPath (Join-Path $dir 'MTBStudioX Editor.exe'))) { throw 'Editor not installed' }
           pwsh -NoProfile -File WindowsNext/tools/run_editor_self_test.ps1 -Exe (Join-Path $dir 'MTBStudioX Editor.exe') -Folder (Join-Path $env:RUNNER_TEMP 'editor installed') -Platform offscreen
           if ($LASTEXITCODE -ne 0) { throw 'Installed editor self-test failed' }
+          $src = (Resolve-Path '${{ steps.package.outputs.app }}').Path
+          $files = @(Get-ChildItem -LiteralPath $src -Recurse -File)
+          foreach ($file in $files) {
+            $rel = [IO.Path]::GetRelativePath($src, $file.FullName)
+            $actual = (Get-FileHash -LiteralPath (Join-Path $dir $rel)).Hash
+            if ($actual -ne (Get-FileHash -LiteralPath $file.FullName).Hash) { throw "Installed $rel differs" }
+            "$actual  $rel" >> dist/installed-files.txt
+          }
+          "Verified $($files.Count) installed files."
+          $exe = Join-Path $dir 'MTBStudioX Pro.exe'
+          if ((Get-FileHash $exe).Hash -ne (Get-FileHash 'verified/MTBStudioX Pro.exe').Hash) { throw 'Installed runtime differs from build 171' }
+          $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'MTBStudioX Test Cinema GPU.lnk'
+          if ((New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath -ne (Join-Path $dir 'Test Cinema GPU.cmd')) { throw 'GPU shortcut target mismatch' }
+          $env:MTB_SELF_TEST_MP4 = (Resolve-Path 'WindowsNext/Tests/fixtures/timeline_colors.mp4').Path
+          $log = Join-Path $env:TEMP 'MTBStudioX-window-self-test.txt'
+          Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
+          $native = Start-Process -FilePath $exe -ArgumentList '--window-self-test' -PassThru
+          $null = $native.Handle
+          if (-not $native.WaitForExit(120000)) { Stop-Process -Id $native.Id -Force; throw 'Runtime timeout' }
+          $native.WaitForExit()
+          Copy-Item -LiteralPath $log -Destination 'dist/installed-runtime.txt'
+          $report = Get-Content -LiteralPath $log -Raw
+          Write-Host $report
+          if ($native.ExitCode -ne 0 -or $report -notmatch 'Result: all steps passed' -or
+              $report -notmatch 'ok +speak a dialogue' -or $report -notmatch 'ok +keep a spoken line' -or
+              $report -match 'skipped') { throw 'Installed runtime test failed' }
           $u = Start-Process -FilePath (Join-Path $dir 'unins000.exe') -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
           for ($i = 0; $i -lt 30 -and (Test-Path -LiteralPath (Join-Path $dir 'MTBStudioX Editor.exe')); $i++) { Start-Sleep -Seconds 1 }
           if (Test-Path -LiteralPath (Join-Path $dir 'MTBStudioX Editor.exe')) { throw 'Uninstall left the editor behind' }
           if (Test-Path 'HKCU:\Software\Classes\MTBStudioX.Project') { throw 'Uninstall left the file association behind' }
+          if ((Test-Path $link) -or $u.ExitCode -ne 0) { throw 'Uninstall failed' }
           "Install, self-test and uninstall passed (uninstaller exit $($u.ExitCode))."
       - uses: actions/upload-artifact@v4
         with:
@@ -169,6 +199,45 @@ jobs:
         with:
           name: MTBStudioX-Pro-Editor-Setup-x64
           path: dist/*-setup.exe
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-verification
+          path: |
+            dist/checksum.txt
+            dist/installed-files.txt
+            dist/installed-runtime.txt
+          if-no-files-found: error
+      # Split the same file for checksum-checked transfer via size-limited clients.
+      - name: Prepare short-lived transfer parts
+        shell: python
+        run: |
+          from pathlib import Path
+          data = next(Path('dist').glob('*-setup.exe')).read_bytes()
+          size = 26 * 1024 * 1024
+          assert 2 * size < len(data) <= 3 * size
+          for i in range(3):
+              Path(f'dist/setup.{i}').write_bytes(data[i*size:(i+1)*size])
+      - uses: actions/upload-artifact@v4
+        with:
+          name: setup-part-0
+          path: dist/setup.0
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: setup-part-1
+          path: dist/setup.1
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: setup-part-2
+          path: dist/setup.2
+          retention-days: 1
           compression-level: 0
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
