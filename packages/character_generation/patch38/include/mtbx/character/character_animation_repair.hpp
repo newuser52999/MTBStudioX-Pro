@@ -12,6 +12,8 @@ struct AnimationRepairLimits {
  double rotation_spike_threshold_radians{0.75};
  double foot_lock_drift_threshold{0.02};
  double maximum_root_correction{0.25};
+ double ground_penetration_tolerance{0.005};
+ double maximum_vertical_correction{0.15};
 };
 
 struct AnimationRepairResult {
@@ -42,6 +44,12 @@ struct AnimationRepairResult {
 // contact samples, keeping supplied foot vertices anchored to their prior
 // evaluated positions. Explicit contact flags and foot vertex IDs are required.
 [[nodiscard]] AnimationRepairResult repair_foot_lock_drift(
+    const CharacterMesh&, const std::vector<AnimationPoseSample>&,
+    const AnimationRepairLimits& = {});
+
+// Corrects below-ground contact feet by a bounded global vertical offset.
+// Requires explicit contact flags, foot vertex indices and per-sample ground height.
+[[nodiscard]] AnimationRepairResult repair_ground_penetration(
     const CharacterMesh&, const std::vector<AnimationPoseSample>&,
     const AnimationRepairLimits& = {});
 

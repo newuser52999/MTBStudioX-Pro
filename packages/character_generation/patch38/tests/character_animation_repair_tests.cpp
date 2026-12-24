@@ -104,6 +104,30 @@ int main() {
  contact_released[0].left_foot_in_contact=false;
  const auto no_lock=repair_foot_lock_drift(foot_mesh,contact_released);
  if(!no_lock.success||no_lock.foot_lock_corrected_samples!=0U) return 24;
+
+ auto penetrating=planted;
+ penetrating[0].joints[0].translation.y=-0.1;
+ penetrating[0].ground_height=0.0;
+ const auto ground_repair=repair_ground_penetration(foot_mesh,penetrating);
+ if(!ground_repair.success||ground_repair.foot_lock_corrected_samples!=1U) return 25;
+ if(std::abs(ground_repair.repaired_samples[0].joints[0].translation.y-0.095)>1.0e-10) return 26;
+ if(std::abs(penetrating[0].joints[0].translation.y+0.1)>1.0e-12) return 27;
+ const auto ground_deform=evaluate_character_deformation(
+  foot_mesh,ground_repair.repaired_samples[0].joints);
+ if(!ground_deform.valid||
+    ground_deform.positions[ground_repair.repaired_samples[0].left_foot_vertex].y<
+      -0.005000001) return 28;
+ AnimationRepairLimits vertical_cap;
+ vertical_cap.maximum_vertical_correction=0.05;
+ if(repair_ground_penetration(foot_mesh,penetrating,vertical_cap).success) return 29;
+ auto invalid_ground=penetrating;
+ invalid_ground[0].ground_height=std::numeric_limits<double>::quiet_NaN();
+ if(repair_ground_penetration(foot_mesh,invalid_ground).success) return 30;
+ auto no_contact_ground=penetrating;
+ no_contact_ground[0].left_foot_in_contact=false;
+ no_contact_ground[0].right_foot_in_contact=false;
+ const auto no_ground_change=repair_ground_penetration(foot_mesh,no_contact_ground);
+ if(!no_ground_change.success||no_ground_change.foot_lock_corrected_samples!=0U) return 31;
  std::cout<<"character_animation_repair_tests passed\n";
  return EXIT_SUCCESS;
 }
