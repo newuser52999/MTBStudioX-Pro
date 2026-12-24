@@ -87,6 +87,20 @@ int main(){
     npu_fail.calls!=1||gpu_ok.calls!=1||remote_ok.calls!=0||
     !runtime.knowledge().find("learned:backup-tip"))return 17;
 
+
+ // Omitting the hardware override must use real platform detection, never assume an NPU.
+ mtb::ai::LocalAiRuntime detected_runtime;
+ FakeAiProvider npu_detected(mtb::ai::Provider::LocalNpu,true,true,true,"npu-answer");
+ FakeAiProvider gpu_detected(mtb::ai::Provider::LocalGpu,true,true,true,"gpu-answer");
+ if(!detected_runtime.register_provider(&npu_detected)||
+    !detected_runtime.register_provider(&gpu_detected))return 33;
+ const bool has_npu = mtb::detect_npu() == mtb::NpuStatus::Detected;
+ const auto detected_result = detected_runtime.execute(req);
+ const auto expected_provider = has_npu ? mtb::ai::Provider::LocalNpu : mtb::ai::Provider::LocalGpu;
+ if(!detected_result.ok || detected_result.provider != expected_provider ||
+    npu_detected.calls != (has_npu ? 1u : 0u) ||
+    gpu_detected.calls != (has_npu ? 0u : 1u))return 34;
+
  // Offline fallback when no local or approved remote provider can run.
  runtime.clear_providers();
  runtime.register_provider(&remote_ok);
