@@ -16,6 +16,13 @@
 #include <string_view>
 #include <unordered_set>
 #include <utility>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 #include <vector>
 
 namespace mtb::ai::v2 {
@@ -93,14 +100,23 @@ inline bool atomic_write(const std::filesystem::path& path, std::string_view byt
     std::filesystem::copy_file(path, bak, std::filesystem::copy_options::overwrite_existing, ec);
     if (ec) { std::filesystem::remove(tmp, ec); return false; }
   }
-  std::filesystem::rename(tmp, path, ec);
-  if (!ec) return true;
-  // Windows rename does not replace an existing destination. Preserve the backup.
-  ec.clear();
-  std::filesystem::remove(path, ec); ec.clear();
-  std::filesystem::rename(tmp, path, ec);
-  if (ec) { std::filesystem::remove(tmp, ec); return false; }
+#ifdef _WIN32
+  // Replace the destination atomically; never delete the previous primary first.
+  // The .bak copy above remains available for recovery if replacement fails.
+  if (!::MoveFileExW(tmp.c_str(), path.c_str(),
+                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+    std::filesystem::remove(tmp, ec);
+    return false;
+  }
   return true;
+#else
+  std::filesystem::rename(tmp, path, ec);
+  if (ec) {
+    std::filesystem::remove(tmp, ec);
+    return false; // Existing primary remains untouched on failure.
+  }
+  return true;
+#endif
 }
 inline bool read_checked(const std::filesystem::path& path, std::string_view magic,
                          std::string& payload, std::uintmax_t max_bytes = 32ull*1024ull*1024ull) {
