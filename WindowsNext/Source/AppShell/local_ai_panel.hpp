@@ -810,6 +810,11 @@ public:
     gpu_status_=wide(event.summary());
     pending_.benchmark=true;
     pending_.explicit_retest=false;
+   }else{
+    // The live guard already backs off. A busy store only prevents carryover
+    // to a new plan. Never replace a pending hard fault with a shortage.
+    automatic::protect(directory_,event);
+    if(pending_.gpu_event&&!pending_.gpu_event.transient())return;
    }
    pending_.gpu_event=std::move(event);
    launch_study();

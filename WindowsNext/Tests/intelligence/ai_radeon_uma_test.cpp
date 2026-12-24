@@ -91,6 +91,51 @@ static void pressure(){
     std::cout<<"PASS one driver query per second, recovery hysteresis and capped failure cooldown\n";
 }
 
+static void restart(){
+    const auto now=UmaGuard::Clock::time_point{};
+    const UmaMemory ok{32768*mib,8192*mib,8192*mib,500*mib};
+    auto read=[&]{return ok;};
+    for(auto h:{PressureHistory{0,3},{1001,2},{1000,6},{875,5},{1000,0}}){
+        UmaGuard guard;
+        guard.restore(h,1000,now);
+        CHECK(!guard.failures()&&!guard.conserving());
+    }
+    for(unsigned n=1;n<=5;++n){
+        const int delay=2<<n;
+        for(int age=0;age<=delay+61;++age){
+            UmaGuard guard;
+            guard.restore({1000,n},1000+age,now);
+            CHECK(guard.conserving()==(age<delay));
+            CHECK(guard.failures()==(age>delay+60?0:n));
+            guard.restore({1000,5},1000+age,now);
+            if(age<=delay+60)CHECK(guard.failures()==n);
+            if(age>=delay)continue;
+            for(int elapsed=0;elapsed<=delay-age+3;++elapsed){
+                CHECK(guard.tick(now+seconds(elapsed),read));
+                CHECK(guard.conserving()==(elapsed<delay-age+3));
+            }
+        }
+    }
+    for(bool host:{true,false}){
+        auto tight=ok;
+        if(host)tight.available=(2048+256)*mib;
+        else tight.usage=tight.budget-(512+64)*mib;
+        UmaGuard guard;
+        guard.restore({1000,2},1008,now);
+        auto near=[&]{return tight;};
+        CHECK(guard.tick(now,near)&&!guard.conserving());
+        if(host)--tight.available;
+        else ++tight.usage;
+        CHECK(guard.tick(now+seconds(1),near)&&guard.conserving());
+        for(int i=2;i<=5;++i)CHECK(guard.tick(now+seconds(i),read));
+        CHECK(!guard.conserving());
+        CHECK(guard.tick(now+seconds(61),near)&&!guard.conserving()&&!guard.failures());
+        guard.restore({1000,5},1000,now);
+        CHECK(!guard.conserving()&&!guard.failures());
+    }
+    std::cout<<"PASS restart preserves remaining cooldown, reserve boundaries, expiry and recovery\n";
+}
+
 static void comparisons(){
     UploadTuner tune(false);
     auto now=UploadTuner::Clock::time_point{};
@@ -116,6 +161,6 @@ static void comparisons(){
     std::cout<<"PASS 1000 allocation-free decisions, discard interrupted observations and resume cleanly\n";
 }
 int main(){
-    try{adapters();admission();pressure();comparisons();}
+    try{adapters();admission();pressure();restart();comparisons();}
     catch(const std::exception& ex){std::cerr<<ex.what()<<'\n';return 1;}
 }

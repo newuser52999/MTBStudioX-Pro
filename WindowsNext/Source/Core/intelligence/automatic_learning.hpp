@@ -417,10 +417,11 @@ public:
 // Persist a runtime exclusion before scheduling another model call. This
 // also invalidates an older study still running in another editor window.
 inline bool protect(const fs::path& dir,const gpu::Incident& fault){
-    if(!fault||fault.transient())return true;
+    if(!fault)return true;
     if(!enabled(dir)||!render_research::gpu_enabled(dir))return false;
     Writer writer(dir/"automatic.lock");
     if(!writer.acquired())return false;
+    if(fault.transient())return gpu::record_pressure(dir,fault.device);
     auto state=gpu::Health::load(dir,fault.device);
     state.observe(fault);
     ++state.revision;
@@ -546,7 +547,7 @@ inline GpuHistory gpu_history(const Store& store,const std::string& device){
     return {ratio(gpu::Layout::Square),ratio(gpu::Layout::Wide)};
 }
 
-inline void study_gpu(LocalLlmProvider& provider,const Inputs& material,const Request& work,const Store& store,
+inline void study_gpu(const fs::path& dir,LocalLlmProvider& provider,const Inputs& material,const Request& work,const Store& store,
                       const std::atomic<bool>& cancelled,Result& result,std::vector<Record>& batch){
     const auto& evaluate=work.evaluate_gpu;
     result.checked_gpu=!work.device.empty();
@@ -560,6 +561,8 @@ inline void study_gpu(LocalLlmProvider& provider,const Inputs& material,const Re
     AiTaskRequest request;
     request.max_context_hits=material.ids.size();
     std::string guidance=health.mask?"Previous GPU failures on this adapter. "+health.status()+" ":std::string{};
+    const auto pressure=gpu::load_pressure(dir,work.device);
+    if(pressure.strikes>=2)guidance+="Repeated GPU memory pressure. Prefer small temporary allocations. ";
     if(work.slowdown!=gpu::Method::Original){
         Record event;
         event.algorithm_id=gpu::name(work.slowdown);
@@ -632,6 +635,10 @@ inline void study_gpu(LocalLlmProvider& provider,const Inputs& material,const Re
             " Test Fresh first.":" Default to Fresh first.";
         note.provenance+="; vertices="+(answered?source:"built-in order");
     }
+    if(pressure.strikes>=2){
+        note.provenance+="; prior memory pressure=repeated";
+        note.why_explanation+=" Recent GPU memory pressure.";
+    }
     if(health.mask)note.provenance+="; prior fault context="+health.status();
     material.annotate(note,replied);
     note.id="proposal:dx12-v2:"+learning_detail::hex64(
@@ -642,6 +649,8 @@ inline void study_gpu(LocalLlmProvider& provider,const Inputs& material,const Re
     batch.push_back(std::move(note));
     const auto reason=history.explore(proposal);
     health.route(proposal,work.explicit_retest);
+    // A resize can fail while the model is answering.
+    proposal.pressure=gpu::load_pressure(dir,work.device);
     if(!reason.empty())result.gpu_message+="\r\n"+reason;
     auto& study=result.shader;
     try{study=evaluate(proposal,cancelled);}
@@ -912,7 +921,7 @@ inline Result run(const fs::path& dir, const sim_make::AiPolicy& policy, LocalLl
             if(!cancelled&&render_research::gpu_enabled(dir)){
                 const auto refs=inputs("dx12 compute shader groupshared alpha","dx12-v2",provider,kb,*current,shader);
                 result.before=result.after=gpu::Health::load(dir,request.device);
-                study_gpu(provider,refs,request,*current,cancelled,result,batch);
+                study_gpu(dir,provider,refs,request,*current,cancelled,result,batch);
                 if(request.gpu_event)result.gpu_message=request.gpu_event.summary()+"\r\n"+result.gpu_message;
                 if(!apply)result.shader.filters.reset();
             }

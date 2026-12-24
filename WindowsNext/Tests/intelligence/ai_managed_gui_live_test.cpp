@@ -480,6 +480,12 @@ static std::string simulate_failure(const fs::path& dir){
  require(automatic::protect(dir,event.gpu_event),"save simulated vertex failure");
  result=automatic::run(dir,policy,offline,nullptr,event,cancel);
  require(result.snapshot&&result.changed==1,"vertex incident audit");
+ const auto before=gpu::Health::load(dir,identity);
+ require(automatic::protect(dir,{gpu::Fault::Budget,gpu::Method::Area,0,identity})&&
+         automatic::protect(dir,{gpu::Fault::Allocation,gpu::Method::Area,0,identity})&&
+         gpu::load_pressure(dir,identity).strikes==2&&gpu::Health::load(dir,identity).same(before),
+         "simulated pressure changed a shader exclusion");
+ std::wcout<<L"SIMULATED budget and allocation failures saved separately from shader exclusions"<<std::endl;
  std::wcout<<L"SIMULATED HalfCS and vertex streaming failures saved while editor closed"<<std::endl;
  return identity;
 }
@@ -516,7 +522,8 @@ static unsigned check_gpu_evidence(const fs::path& dir,bool restarted=false,bool
    live_recalled|=r.provenance.find("prior live preview=")!=std::string::npos&&
                   r.provenance.find("vertices=local-llm:llama-cpp/mtb-local")!=std::string::npos;
    vertex_proposal|=r.provenance.find("vertices=local-llm:llama-cpp/mtb-local")!=std::string::npos;
-   informed|=r.provenance.find("prior fault context=Paused until Retest: HalfCS vertex streaming")!=std::string::npos&&
+   informed|=r.provenance.find("prior memory pressure=repeated")!=std::string::npos&&
+             r.provenance.find("prior fault context=Paused until Retest: HalfCS vertex streaming")!=std::string::npos&&
              r.provenance.find("local-llm:llama-cpp/mtb-local")==0;
    ++records;
    require(!r.verified&&r.outcome==LearningOutcome::Partial,"promoted model proposal");
@@ -750,6 +757,9 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
    require(app.get(3122).find(L"other tile layout")!=std::wstring::npos,"missing adaptive tile study");
    app.capture(output,L"gpu-restart.bmp");
    const auto restricted=app.get(3122);
+   require(restricted.find(L"Recent GPU memory pressure.")!=std::wstring::npos,
+           "missing recent memory pressure in local model study");
+   std::wcout<<L"PASS local Qwen restart study included simulated memory pressure and shader history"<<std::endl;
    require(restricted.find(L"Paused until Retest: HalfCS vertex streaming")!=std::wstring::npos&&
            restricted.find(L"Live preview CPU upload")==std::wstring::npos&&
            restricted.find(L"\r\nHalfCS ")==std::wstring::npos,"failed shader was retried at startup");

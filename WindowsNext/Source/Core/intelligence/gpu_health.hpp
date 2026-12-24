@@ -117,4 +117,36 @@ struct Health {
             learning_detail::wrap("MTBGPUHEALTH",data.str()));
     }
 };
+
+// Advisory only. A missing or invalid pressure record must neither pause a
+// device nor clear the independent exclusions in its .health file.
+inline std::filesystem::path pressure_path(const std::filesystem::path& dir,const std::string& device){
+    return Health::path(dir,device).replace_extension(".pressure");
+}
+inline PressureHistory load_pressure(const std::filesystem::path& dir,const std::string& device,
+                                     std::int64_t at=PressureHistory::utc()){
+    std::string payload;
+    if(dir.empty()||device.empty()||
+       !learning_detail::read_checked(pressure_path(dir,device),"MTBGPUPRESSURE",payload,4096))return {};
+    std::istringstream in(payload);
+    in.imbue(std::locale::classic());
+    PressureHistory history;
+    std::string saved;
+    if(in>>history.last>>history.strikes>>std::quoted(saved)&&saved==device&&history.recent(at)&&
+       in.peek()==std::char_traits<char>::eof())return history;
+    return {};
+}
+// The caller holds the learning store writer lock.
+inline bool record_pressure(const std::filesystem::path& dir,const std::string& device,
+                            std::int64_t at=PressureHistory::utc()){
+    if(dir.empty()||device.empty()||at<=0)return false;
+    auto history=load_pressure(dir,device,at);
+    if(history.last==at&&history.strikes==PressureHistory::limit)return true;
+    history.add(at);
+    std::ostringstream data;
+    data.imbue(std::locale::classic());
+    data<<history.last<<' '<<history.strikes<<' '<<std::quoted(device);
+    return learning_detail::atomic_write(pressure_path(dir,device),
+        learning_detail::wrap("MTBGPUPRESSURE",data.str()));
+}
 } // namespace mtb::ai::v2::gpu

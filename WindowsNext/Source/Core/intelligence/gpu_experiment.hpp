@@ -1,5 +1,6 @@
 #pragma once
 #include "gpu_fault.hpp"
+#include "radeon_uma.hpp"
 #include "render_validation.hpp"
 #include "enlargement_validation.hpp"
 #include <atomic>
@@ -181,6 +182,7 @@ struct Proposal {
     unsigned blocked=0;
     bool skip_reuse=false;
     bool stream_first=false,skip_stream=false;
+    PressureHistory pressure{}; // From local telemetry only, never model output.
     unsigned width()const{return layout==Layout::Wide?16:8;}
 };
 using Evaluate=std::function<Study(Proposal,const std::atomic<bool>&)>;

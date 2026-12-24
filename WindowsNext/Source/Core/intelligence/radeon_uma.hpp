@@ -60,6 +60,26 @@ inline std::uint64_t uma_resize_bytes(unsigned w,unsigned h,unsigned dw,unsigned
     return pair(w,h)+pair(dw,dh)+4*mib;
 }
 
+// Persist only a bounded count and UTC timestamp. Once restored, all
+// deadlines use steady time so a wall-clock adjustment cannot extend a pause.
+struct PressureHistory {
+    std::int64_t last=0;
+    unsigned strikes=0;
+    static constexpr unsigned limit=5;
+    static std::int64_t utc(){
+        using namespace std::chrono;
+        return duration_cast<seconds>(system_clock::now().time_since_epoch()).count();
+    }
+    static unsigned delay(unsigned n){return 2u<<std::min(n,limit);}
+    bool recent(std::int64_t at)const{
+        return strikes&&strikes<=limit&&last>0&&at>=last&&at-last<=delay(strikes)+60;
+    }
+    void add(std::int64_t at){
+        strikes=recent(at)?std::min(limit,strikes+1):1;
+        last=at;
+    }
+};
+
 class UmaGuard {
 public:
     using Clock=std::chrono::steady_clock;
@@ -72,6 +92,14 @@ public:
     bool conserving()const{return conserve_;}
     const UmaMemory& last()const{return last_;}
     unsigned failures()const{return failures_;}
+    // Restore before the first sample. Never replay the entire timeout or
+    // infer a valid device, allocation or shader from a previous run.
+    void restore(PressureHistory history,std::int64_t utc,Clock::time_point now){
+        if(sampled_||failures_||!history.recent(utc))return;
+        failures_=history.strikes;
+        retry_=now+std::chrono::seconds(PressureHistory::delay(failures_)-(utc-history.last));
+        conserve_=now<retry_;
+    }
     // Sampling happens on the editor thread. Never query the driver per frame.
     template<class Read>
     bool tick(Clock::time_point now,Read read){
@@ -80,7 +108,11 @@ public:
         next_=now+seconds(1);
         sampled_=true;
         last_=read();
-        if(!last_.permits(0)){
+        if(failures_&&now>retry_+minutes(1))failures_=0;
+        // After recurring pressure keep an extra 64 MiB local and 256 MiB
+        // total free. Both margins remain below the recovery thresholds.
+        const bool safe=failures_>=2?last_.permits(64*mib,192*mib):last_.permits(0);
+        if(!safe){
             conserve_=true;
             good_=0;
         }else if(conserve_){
@@ -94,8 +126,8 @@ public:
     void pressure(Clock::time_point now){
         using namespace std::chrono;
         if(failures_&&now>retry_+minutes(1))failures_=0;
-        failures_=std::min(5u,failures_+1);
-        retry_=now+seconds(2u<<failures_);
+        failures_=std::min(PressureHistory::limit,failures_+1);
+        retry_=now+seconds(PressureHistory::delay(failures_));
         conserve_=true;
         good_=0;
     }

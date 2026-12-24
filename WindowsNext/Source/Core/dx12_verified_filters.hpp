@@ -149,6 +149,7 @@ public:
   filters->owner_=d.device();
   filters->radeon_=is_radeon_890m(d);
   if(filters->radeon_){
+   filters->guard_.restore(proposal.pressure,PressureHistory::utc(),UmaGuard::Clock::now());
    filters->update_memory(d);
    result.diagnostic+=filters->conserving()?"Radeon 890M UMA conserving memory. ":"Radeon 890M UMA adaptive mode. ";
   }
