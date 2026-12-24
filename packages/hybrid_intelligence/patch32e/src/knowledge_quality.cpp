@@ -54,7 +54,7 @@ bool finite_observation(const BenchmarkObservation& o) {
 }
 }
 std::string sha256_hex(const std::string& input) {
- std::vector<std::uint8_t> data(input.begin(),input.end());
+ std::vector<std::uint8_t> data;\n data.reserve(input.size()+72u);\n for(char raw:input) data.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(raw)));
  const std::uint64_t bits=static_cast<std::uint64_t>(data.size())*8u;
  data.push_back(0x80u);
  while((data.size()%64u)!=56u) data.push_back(0u);
