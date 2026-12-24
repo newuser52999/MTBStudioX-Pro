@@ -8,7 +8,9 @@
 #include <limits>
 #include <string>
 #include <utility>
+#include <type_traits>
 using namespace mtbx;
+static_assert(std::is_same_v<decltype(character::TwoBoneIkSolution{}.end),procgen::Vec3>, "IK endpoint must use mtbx::procgen::Vec3");
 int main() {
  procgen::CharacterRecipe recipe{};
  const auto rig=procgen::generate_humanoid_rig(recipe);
