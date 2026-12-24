@@ -53,13 +53,15 @@ private:
 };
 bool safe_profile_name(const std::wstring& s) noexcept {
  if(s.empty()||s.size()>64u)return false;
- for(wchar_t c:s)if(!(std::iswalnum(c)||c==L'.'||c==L'-'||c==L'_'))return false;
+ for(wchar_t c:s)if(!((c>=L'a'&&c<=L'z')||(c>=L'A'&&c<=L'Z')||(c>=L'0'&&c<=L'9')||c==L'.'||c==L'-'||c==L'_'))return false;
  return true;
 }
-bool contained(const std::filesystem::path& root,const std::filesystem::path& child) {
- auto r=root.begin(),c=child.begin();
- for(;r!=root.end();++r,++c)if(c==child.end()||*r!=*c)return false;
- return c!=child.end();
+bool within_or_equal(const std::filesystem::path& root,const std::filesystem::path& child) {
+ const auto relative=child.lexically_relative(root);
+ if(relative.empty())return child==root;
+ if(relative.is_absolute())return false;
+ const auto first=relative.begin();
+ return first==relative.end()||*first!=std::filesystem::path(L"..");
 }
 std::wstring quote(const std::wstring& arg) {
  std::wstring out=L"\"";std::size_t slashes=0;
@@ -93,9 +95,9 @@ Result execute(const Request& r) noexcept {
   const auto root=std::filesystem::canonical(r.workspace_root,ec);
   if(ec||!std::filesystem::is_directory(root))return fail(Status::InvalidRequest,L"workspace must be an existing canonical directory");
   const auto exe=std::filesystem::canonical(root/std::filesystem::path(r.executable_relative_path),ec);
-  if(ec||!contained(root,exe)||!std::filesystem::is_regular_file(exe))return fail(Status::InvalidRequest,L"executable must be an existing file inside workspace");
+  if(ec||exe==root||!within_or_equal(root,exe)||!std::filesystem::is_regular_file(exe))return fail(Status::InvalidRequest,L"executable must be an existing file inside workspace");
   const auto cwd=std::filesystem::canonical(root/std::filesystem::path(r.working_directory_relative_path),ec);
-  if(ec||!contained(root,cwd)||!std::filesystem::is_directory(cwd))return fail(Status::InvalidRequest,L"working directory must remain inside workspace");
+  if(ec||!within_or_equal(root,cwd)||!std::filesystem::is_directory(cwd))return fail(Status::InvalidRequest,L"working directory must remain inside workspace");
   Profile profile{};profile.name=r.profile_name;
   HRESULT hr=CreateAppContainerProfile(profile.name.c_str(),L"MTBStudioX Pro isolated experiment",
    L"Temporary least-privilege profile for one approved experiment",nullptr,0u,&profile.sid);
