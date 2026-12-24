@@ -28,6 +28,24 @@ int main() {
     "A general note covering camera, audio, lighting, export, menus, icons, folders, shaders, UI, and briefly mentioning steering once among many unrelated words.",
     {"misc"}, "local:notes", false, 0, 100}),
     "Insert noisy comparison document");
+
+  check(!kb.upsert({"doc:invalid-domain", "animaton", "Misspelled Animation Domain",
+    "This entry must not silently become unreachable to strict animation retrieval.",
+    {"animation"}, "test", true, 100, 101}),
+    "Reject unknown studio domains rather than storing unreachable knowledge");
+  check(!kb.upsert({"doc:invalid-confidence", "animation", "Out-of-range Confidence",
+    "Confidence is represented on a zero to one hundred scale.",
+    {"confidence"}, "test", true, 101, 102}),
+    "Reject knowledge confidence values outside the documented zero to one hundred range");
+  check(kb.upsert({"doc:animation-valid", "animation", "Animation Domain Reference",
+    "Animation rigging and motion validation reference.",
+    {"animation", "rigging"}, "test", true, 100, 103}),
+    "Accept a valid animation-domain knowledge record");
+  const auto strict_animation = kb.search_bm25(
+      "animation rigging", StudioDomain::Animation, true, 4, true);
+  check(strict_animation.size() == 1 &&
+        strict_animation.front().entry.id == "doc:animation-valid",
+    "Strict studio retrieval returns only correctly classified domain records");
   const auto hits = kb.search_bm25("PID racing steering", StudioDomain::Game, false, 3, true);
   check(!hits.empty() && hits.front().entry.id == "doc:racing-pid" &&
         !hits.front().match_explanation.empty(),
