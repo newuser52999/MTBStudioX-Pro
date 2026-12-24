@@ -2,7 +2,7 @@ name: Native Windows local model
 on:
   workflow_dispatch:
   push:
-    branches: [codex-ai-v2-managed-server-20261224-development]
+    branches: [codex-ai-v2-managed-server-20261224-development, codex-ai-v2-verified-learning-20261224-development]
     paths:
       - 'WindowsNext/**'
       - '.github/workflows/windows-local-model.yml'
@@ -35,7 +35,7 @@ jobs:
           Get-VerifiedFile 'https://github.com/ggml-org/llama.cpp/releases/download/b6500/llama-b6500-bin-win-cpu-x64.zip' 'cpu.zip' '73e00267e852e666a6fce2c3fb7a2603dd1934a37259f3f45c2c1b6983fa605a'
           Get-VerifiedFile 'https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q5_k_m.gguf' 'Qwen test.gguf' '041474553fcabfc2a2d67903f9d2c2e50bd92528e670da4f33b5d0ce6e59fd55'
           Expand-Archive -LiteralPath cpu.zip -DestinationPath build/Release/LocalAI
-      - name: Exercise GUI startup, real CPU inference, restart and disconnect
+      - name: Exercise GUI startup, model research, verified learning and restart
         timeout-minutes: 6
         shell: pwsh
         run: |
@@ -76,4 +76,5 @@ jobs:
             build/Release/resize_rgba.cso
             native-inference.txt
             panel-captures/*.bmp
+            panel-captures/learning.mtblearn
           if-no-files-found: error

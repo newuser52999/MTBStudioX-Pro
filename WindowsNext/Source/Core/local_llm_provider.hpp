@@ -501,6 +501,10 @@ inline std::string quoted_excerpt(const std::string& value,std::size_t limit=256
 }
 
 inline void append_learning_record(std::ostream& out,const v2::AlgorithmLearningRecord& r) {
+ // Keep tabulated run fingerprints available on disk without displacing
+ // the human-readable provenance summary in a model's context window.
+ const auto limit=std::find(r.tags.begin(),r.tags.end(),"run-manifest")!=r.tags.end() ?
+     std::min<std::size_t>(512,r.provenance.find('\n')) : 512;
  const bool failed=r.outcome==v2::LearningOutcome::Failed;
  const bool succeeded=r.outcome==v2::LearningOutcome::Succeeded;
  out<<"{\"id\":"<<quoted_excerpt(r.id)
@@ -510,7 +514,7 @@ inline void append_learning_record(std::ostream& out,const v2::AlgorithmLearning
     <<",\"profile\":"<<quoted_excerpt(r.profile_name)
     <<",\"conditions\":"<<quoted_excerpt(r.parameters_summary)
     <<",\"explanation\":"<<quoted_excerpt(r.why_explanation,768)
-    <<",\"provenance\":"<<quoted_excerpt(r.provenance,512)
+    <<",\"provenance\":"<<quoted_excerpt(r.provenance,limit)
     <<",\"licence\":"<<quoted_excerpt(r.licence)
     <<",\"benchmark\":\""<<evidence_kind(r.benchmark_evidence)<<"\"";
  if(!r.root_cause.empty())out<<",\"root_cause\":"<<quoted_excerpt(r.root_cause);

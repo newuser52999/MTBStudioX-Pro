@@ -1044,6 +1044,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(resizing)return 0;
  MEMORYSTATUSEX memory{};memory.dwLength=sizeof(memory);
  if(!GlobalMemoryStatusEx(&memory)||!mtb::image_budget(imported_image.width,imported_image.height,dw,dh,memory.ullAvailPhys)){
+ local_ai.observe_failure(mtb::ai::v2::automatic::Failure::Budget);
  MessageBoxW(w,L"Insufficient available memory for this resolution. Choose a smaller output.",L"MTB LSR",MB_OK|MB_ICONWARNING);return 0;
  }
  discard_resize=false;
@@ -1193,6 +1194,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  EnableWindow(GetDlgItem(w,109),FALSE);
  if(!discard_resize&&result&&result->ok){resized_image=std::move(result->image);make_thumb(resized_image,processed_thumb);InvalidateRect(image_preview,nullptr,TRUE);}
  if(frame_ok){frames=0;sample_start=std::chrono::steady_clock::now();SetTimer(w,1,16,nullptr);}
+ if(!discard_resize&&(!result||!result->ok))local_ai.observe_failure(mtb::ai::v2::automatic::Failure::Resize);
  if(result&&!discard_resize&&preferences.monitoring)record_resize(result->image.width,result->image.height,result->actual,result->elapsed_ms,result->ok);
  std::wstring report=discard_resize?L"Processing result discarded.":L"Resize failed.";
  if(!discard_resize&&result&&result->ok){

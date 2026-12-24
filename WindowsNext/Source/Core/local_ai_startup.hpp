@@ -128,6 +128,7 @@ struct Connection {
  Preferences preferences;
  LocalLlmProvider provider;
  LocalLearningContext learning;
+ std::shared_ptr<v2::EnhancedKnowledgeBase> knowledge;
  StoreStatus lessons=StoreStatus::Missing,references=StoreStatus::Missing;
  std::size_t lesson_count=0,reference_count=0;
  LocalModelProbeStatus status=LocalModelProbeStatus::Disabled;
@@ -142,13 +143,18 @@ struct Connection {
    return;
   }
   std::shared_ptr<v2::EnhancedEpisodicMemoryStore> memory;
-  std::shared_ptr<v2::EnhancedKnowledgeBase> knowledge;
   lessons=load_store(directory/"learning.mtblearn",memory);
   references=load_store(directory/"knowledge.mtbknowledge",knowledge);
   lesson_count=memory?memory->size():0;
   reference_count=knowledge?knowledge->size():0;
-  learning.attach(std::move(memory),std::move(knowledge));
+  learning.attach(std::move(memory),knowledge);
   status=provider.probe_models().status;
+ }
+
+ void refresh_lessons(const std::shared_ptr<v2::EnhancedEpisodicMemoryStore>& memory) {
+  lessons=StoreStatus::Loaded;
+  lesson_count=memory->size();
+  learning.attach(memory,knowledge);
  }
 
  // Run on a private snapshot. A project may have other providers registered,

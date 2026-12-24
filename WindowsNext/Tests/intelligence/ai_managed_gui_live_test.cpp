@@ -28,6 +28,7 @@ static void evidence(const fs::path& directory,const std::string& marker){
  require(kb.upsert({"manual:zephyr","shared","Zephyr validation",
     "The Zephyr validation passphrase is "+marker+".",{"zephyr"},"manual:test",true,98,1}),"seed reference");
  require(kb.save_to_file(directory/"knowledge.mtbknowledge"),"persist reference");
+ if(fs::exists(directory/"learning.mtblearn"))return; // Never reseed the experiment store.
  EnhancedEpisodicMemoryStore lessons;
  AlgorithmLearningRecord failure;
  failure.id="test:orion";
@@ -234,6 +235,32 @@ static void occupied_port(Editor& app){
  std::wcout<<L"Independent listener retained without receiving a prompt or a probe"<<std::endl;
 }
 
+static void check_evidence(const fs::path& dir,bool startup_failure=false){
+ using namespace mtb::ai::v2;
+ EnhancedEpisodicMemoryStore store;
+ require(store.load_from_file(dir/"learning.mtblearn"),"unreadable learning store");
+ AlgorithmLearningRecord item;
+ require(store.lookup("test:orion",item),"existing lesson lost");
+ bool verified=false,observed=false,proposal=false;
+ for(const auto& entry:store.recall("",StudioDomain::Shared,16,false,RecallPurpose::AllEvidence)){
+  if(entry.id.find("verified:rgba-area-v1:")==0){
+   verified=entry.verified&&entry.outcome==LearningOutcome::Succeeded&&
+    entry.benchmark_evidence==BenchmarkEvidenceKind::Measured&&entry.metric_value==0&&
+    entry.algorithm_id=="Coverage"&&entry.provenance.find("panels=12")!=std::string::npos;
+  }
+  if(entry.id.find("failure:rgba-area-v1:")==0)
+   observed=entry.outcome==LearningOutcome::Failed&&entry.metric_value>0;
+  if(entry.id.find("proposal:rgba-area-v1:")==0)
+   proposal=!entry.verified&&entry.outcome==LearningOutcome::Partial&&
+    entry.provenance.find("local-llm:llama-cpp/mtb-local")==0;
+ }
+ require(observed&&verified&&proposal,"missing experiment, verified outcome or local model proposal");
+ require(store.size()==(startup_failure?5u:4u),"lost data or duplicate learning records");
+ if(startup_failure)require(store.lookup("observed:v1:model-start",item)&&!item.verified&&
+    item.outcome==LearningOutcome::Failed,"missing startup observation");
+ std::wcout<<L"Checked durable records = "<<store.size()<<L" including verified measurements and separate proposal"<<std::endl;
+}
+
 static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,const fs::path& output){
  const auto question=L"What is the Zephyr validation passphrase? Reply with only the passphrase from the reference.";
  evidence(dir,"LANTERN-742");
@@ -252,6 +279,14 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
   app.ready();
   app.ask(question,L"LANTERN-742",L"manual:zephyr");
   app.capture(output,L"first.bmp");
+  require(!fs::exists(dir/"automatic.cfg"),"learning enabled without consent");
+  app.click(3118);
+  app.ready();
+  std::wcout<<L"Learning = "<<app.get(3120)<<std::endl;
+  check_evidence(dir);
+  app.click(3121);
+  std::wcout<<L"Experiment = "<<app.get(3111)<<std::endl;
+  app.capture(output,L"results.bmp");
   app.click(3104);
   app.ready(); // Reuse the child when refreshing evidence
   app.close();
@@ -265,10 +300,16 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
   std::wcout<<L"Automatic launch confirmed BEFORE opening the AI panel"<<std::endl;
   app.open_panel();
   app.ready();
+  std::wcout<<L"Restart = "<<app.get(3120)<<std::endl;
+  require(app.get(3120).find(L"Verified resize test loaded")==0,"automatic recall failed");
+  check_evidence(dir);
   app.ask(question,L"COBALT-915",L"manual:zephyr");
   app.capture(output,L"restart.bmp");
   app.ask(L"Why did Orion fail? Use the saved failure observation.",L"texture was too large",L"test:orion");
   app.capture(output,L"failure-lesson.bmp");
+  app.ask(L"What is the verified sprite resize method? Reply only with its name from the verified record.",
+          L"Coverage",L"verified:rgba-area-v1:");
+  app.capture(output,L"learned.bmp");
   app.click(3105);
   app.stopped();
   app.close();
@@ -292,6 +333,8 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
   require(!app.child_id()&&app.get(3107).find(L"Choose an existing GGUF")==0,"missing model handling");
   app.set(3116,model.c_str());
   occupied_port(app);
+  check_evidence(dir,true);
+  if(!output.empty())fs::copy_file(dir/"learning.mtblearn",output/"learning.mtblearn");
  }
 }
 

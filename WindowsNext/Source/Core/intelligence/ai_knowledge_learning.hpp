@@ -767,7 +767,8 @@ public:
   // Commit a reviewed batch to disk before making it visible to inference.
   // An unchanged record is idempotent only when its durable identity agrees.
   bool record_and_save(std::vector<AlgorithmLearningRecord> batch,
-                       const std::filesystem::path& path, std::size_t& changed) {
+                       const std::filesystem::path& path, std::size_t& changed,
+                       bool preserve_existing = false) {
     changed = 0;
     if (batch.empty() || batch.size() > capacity_ || path.empty()) return false;
     std::lock_guard<std::mutex> lock(mutex_);
@@ -784,7 +785,9 @@ public:
     }
     // Capacity eviction must not silently discard another item in this batch.
     for (const auto& item : next.records_) required.erase(item.id);
-    if (!required.empty() || !next.save_to_file(path)) return false;
+    if (!required.empty() || (preserve_existing && next.retired_ != retired_)) return false;
+    if (preserve_existing && !updates) return true;
+    if (!next.save_to_file(path)) return false;
     records_.swap(next.records_);
     invalidate_terms();
     retired_ = next.retired_;
@@ -795,6 +798,13 @@ public:
   std::size_t size() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return records_.size();
+  }
+  bool lookup(std::string_view id, AlgorithmLearningRecord& result) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (const auto& record : records_) {
+      if (record.id == id) { result = record; return true; }
+    }
+    return false;
   }
   std::size_t retired_count() const {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -824,6 +834,10 @@ private:
     for (std::size_t i = 0; i < records_.size(); ++i) {
       const auto& r = records_[i];
       if (verified_only && !r.verified) continue;
+      // Retain raw experiment proposals for audit without presenting them
+      // as candidate solutions or failure advice in future model requests.
+      if (purpose != RecallPurpose::AllEvidence &&
+          std::find(r.tags.begin(),r.tags.end(),"audit-only")!=r.tags.end()) continue;
       if (purpose == RecallPurpose::CandidateAlgorithms &&
           r.outcome == LearningOutcome::Failed) continue;
       if (purpose == RecallPurpose::FailureLessons &&

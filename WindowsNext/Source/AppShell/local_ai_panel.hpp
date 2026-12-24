@@ -1,6 +1,7 @@
 #pragma once
 #include "../Core/hybrid_engine.hpp"
 #include "../Core/managed_llama_server.hpp"
+#include "../Core/intelligence/automatic_learning.hpp"
 #include <commdlg.h>
 #include <chrono>
 #include <future>
@@ -8,6 +9,7 @@
 #include <shellapi.h>
 
 namespace mtb::shell {
+namespace automatic=ai::v2::automatic;
 
 class LocalAiPanel {
  using Connection=ai::startup::Connection;
@@ -16,7 +18,8 @@ class LocalAiPanel {
 public:
  enum Control : int {
   Server=3101, Model, Remember, Connect, Disconnect, Folder,
-  Status, Stores, Prompt, Ask, Answer, Sources, EnableProject, Discover, Managed, ModelFile, Browse
+  Status, Stores, Prompt, Ask, Answer, Sources, EnableProject, Discover, Managed, ModelFile, Browse,
+  Learn, Retest, Learning, Findings
  };
 private:
  hybrid::HybridEngine& engine_;
@@ -36,7 +39,15 @@ private:
  bool initial_project_=true;
  bool discard_reply_=false;
  bool reply_failed_=false;
- bool busy()const{return opening_.valid()||answering_.valid()||listing_.valid();}
+ bool automatic_enabled_=false;
+ automatic::Request pending_;
+ std::future<automatic::Result> studying_;
+ std::shared_ptr<std::atomic<bool>> cancel_study_;
+ std::wstring study_status_,findings_;
+ bool busy()const{return opening_.valid()||answering_.valid()||listing_.valid()||studying_.valid();}
+ bool studying_allowed()const{
+  return automatic_enabled_&&local_project()&&automatic::permitted(engine_.project().ai());
+ }
 
  static std::wstring wide(const std::string& text) {
   if(text.empty())return {};
@@ -79,12 +90,13 @@ private:
   if(!window_||busy()||!connection_)return;
   const bool current=matches_connection();
   enable(Ask,current&&local_project());
+  enable(Retest,current&&studying_allowed()&&connection_->provider.ready());
   set(Status,current?status_:L"Press Reconnect to use the edited settings.");
  }
  void refresh() {
   const bool connected=connection_!=nullptr;
   const bool project_ok=local_project();
-  const auto label=listing_.valid()?L"Local AI  (finding models)":opening_.valid()?L"Local AI  (connecting)":answering_.valid()?L"Local AI  (working)":
+  const auto label=studying_.valid()?L"Local AI  (learning)":listing_.valid()?L"Local AI  (finding models)":opening_.valid()?L"Local AI  (connecting)":answering_.valid()?L"Local AI  (working)":
       !connected?L"&Local AI":!project_ok?L"Local AI  (project off)":
       connection_->provider.ready()&&!reply_failed_?L"&Local AI  (ready)":L"&Local AI  (offline)";
   if(const auto menu=GetMenu(owner_)){
@@ -101,6 +113,11 @@ private:
   set(Disconnect,cancellable?L"Cancel":L"Disconnect");
   enable(Ask,!busy()&&project_ok&&matches_connection());
   enable(Prompt,!busy());
+  CheckDlgButton(window_,Learn,studying_allowed()?BST_CHECKED:BST_UNCHECKED);
+  enable(Learn,connected&&project_ok&&(!busy()||studying_.valid()));
+  enable(Retest,!busy()&&studying_allowed()&&matches_connection()&&connection_->provider.ready());
+  enable(Findings,!busy()&&project_ok&&!findings_.empty());
+  set(Learning,study_status_.empty()?L"Optional. Test resize methods and save evidence locally across projects.":study_status_);
   ShowWindow(GetDlgItem(window_,EnableProject),
              connected&&!project_ok&&engine_.project().open()?SW_SHOWNA:SW_HIDE);
   enable(EnableProject,!busy()&&connected&&!project_ok&&engine_.project().open());
@@ -182,10 +199,87 @@ private:
    if(IsWindowVisible(window_))SendDlgItemMessageW(window_,Model,CB_SHOWDROPDOWN,TRUE,0);
   }
  }
+ void update_counts() {
+  stores_=L"References: "+describe(connection_->references,connection_->reference_count)+
+          L"     Learning records: "+describe(connection_->lessons,connection_->lesson_count);
+  if(!connection_->provider.ready())stores_+=L"     Offline guidance only";
+ }
+ void stop_study() {
+  if(cancel_study_)cancel_study_->store(true);
+  pending_={};
+  study_status_.clear();
+  findings_.clear();
+ }
+ void launch_study() {
+  if(pending_.empty()||busy()||!connection_||!studying_allowed())return;
+  if(!SetTimer(owner_,Timer,100,nullptr)){
+   study_status_=L"Could not start the learning timer.";
+   return;
+  }
+  cancel_study_=std::make_shared<std::atomic<bool>>(false);
+  studying_=std::async(std::launch::async,
+   [connection=connection_,path=directory_,policy=engine_.project().ai(),
+    work=pending_,cancel=cancel_study_]{
+    return automatic::run(path,policy,connection->provider,connection->knowledge.get(),work,*cancel);
+   });
+  study_status_=pending_.benchmark?L"Researching and testing resize methods locally...":L"Saving a failure observation...";
+  pending_={};
+  refresh();
+ }
+ void schedule_study(bool repeat=false) {
+  if(!connection_||!studying_allowed())return;
+  if(connection_->provider.ready()){
+   pending_.benchmark=true;
+   pending_.repeat|=repeat;
+  }else pending_.observe(automatic::Failure::ModelStart);
+  launch_study();
+ }
+ void finish_study() {
+  auto result=studying_.get();
+  if(*cancel_study_||!connection_||!studying_allowed())return;
+  if(!result.error.empty()){study_status_=wide(result.error);return;}
+  connection_->refresh_lessons(result.snapshot);
+  engine_.ai_runtime().learning()=connection_->learning;
+  update_counts();
+  study_status_=wide(result.detail);
+  if(result.tested) {
+   study_status_+=result.proposal.choice?
+    L"  |  Model suggested "+wide(ai::v2::resize_lab::name(*result.proposal.choice)):
+    result.proposal.replied?L"  |  Unrecognized proposal":L"  |  Built-in search";
+  }
+  if(result.tested||result.cached){
+   automatic::Record failure,win;
+   findings_.clear();
+   if(result.snapshot->lookup(automatic::failure_id(),failure))
+    findings_=wide(failure.why_explanation);
+   if(result.verified&&result.snapshot->lookup(automatic::win_id(),win)){
+    findings_+=L"\r\n\r\n"+wide(win.why_explanation)+L"\r\n"+wide(win.formula);
+   }
+  }
+ }
+ void toggle_learning() {
+  if(!connection_||!local_project())return;
+  const bool on=IsDlgButtonChecked(window_,Learn)==BST_CHECKED;
+  if(!automatic::enable(directory_,on)){
+   study_status_=L"Could not save the learning preference.";
+   refresh();return;
+  }
+  automatic_enabled_=on;
+  if(on){
+   engine_.project().ai().set_research_enabled(true);
+   schedule_study();
+  }else{
+   // Preserve the project's separately registered research sources.
+   stop_study();
+   study_status_=L"Automatic learning is off. Existing evidence is retained.";
+  }
+  refresh();
+ }
  void start_connect() {
   if(busy())return;
   if(!SetTimer(owner_,Timer,100,nullptr))throw std::runtime_error("Local AI timer");
   cancel_open_=false;
+  stop_study();
   if(server_&&!server_->matches(profile_))stop_server();
   if(profile_.managed()&&!server_)server_=std::make_shared<ai::startup::ManagedLlamaServer>(profile_);
   opening_=std::async(std::launch::async,[profile=profile_,path=directory_,exchange=exchange_,server=server_] ()mutable{
@@ -225,9 +319,10 @@ private:
    default:status_=L"Server unavailable. Start it and reconnect to use the model.";break;
   }
   if(server_&&!server_->error().empty())status_=server_->error();
-  stores_=L"References: "+describe(connection_->references,connection_->reference_count)+
-          L"     Learning records: "+describe(connection_->lessons,connection_->lesson_count);
-  if(!connection_->provider.ready())stores_+=L"     Offline guidance only";
+  update_counts();
+  if(initial_project_&&automatic_enabled_&&local_project())
+   engine_.project().ai().set_research_enabled(true);
+  schedule_study();
  }
  std::wstring ready_status()const {
   return (server_?L"Ready  |  llama.cpp managed by editor  |  ":L"Ready  |  ")+
@@ -256,6 +351,7 @@ private:
   if(discard_reply_||!local_project())return;
   if(connection_->provider.ready()){
    reply_failed_=!answer.ok||answer.used_offline_fallback;
+   if(reply_failed_&&studying_allowed())pending_.observe(automatic::Failure::Inference);
    status_=reply_failed_?L"No model reply. Check the server or try again.":
                          ready_status();
   }
@@ -277,6 +373,7 @@ private:
   set(Sources,sources);
  }
  void disconnect(bool clear_managed=false) {
+  stop_study();
   auto disabled=profile_;
   disabled.connect_on_start=false;
   if(clear_managed)disabled.gguf.clear();
@@ -301,10 +398,20 @@ private:
         nullptr,nullptr,SW_SHOWNORMAL))<=32)set(Status,L"Could not open the local AI folder.");
    return;
   }
+  if(id==Learn&&(!busy()||studying_.valid())){toggle_learning();return;}
   if(id==Disconnect&&server_&&opening_.valid()){
    cancel_open_=true;
    stop_server();
   }else if(busy())return;
+  if(id==Retest){
+   if(matches_connection()&&connection_->provider.ready())schedule_study(true);
+   return;
+  }
+  if(id==Findings&&local_project()&&!findings_.empty()){
+   set(Answer,findings_);
+   set(Sources,L"Local resize benchmark  |  Generated RGBA8 samples  |  learning.mtblearn");
+   return;
+  }
   if(id==Managed){
    if(!managed()&&profile_.managed()){
     disconnect(true);
@@ -366,6 +473,7 @@ private:
   }else if(id==EnableProject&&connection_&&!local_project()){
    if(!engine_.project().configure_ai(sim_make::AiProvider::Local,true,false))
     status_=L"The project did not allow local AI.";
+   schedule_study();
    refresh();
   }else if(id==Ask||id==IDOK)ask();
  }
@@ -404,16 +512,20 @@ private:
   control(L"BUTTON",L"Disconnect",Disconnect,button,362,120,132,32);
   control(L"BUTTON",L"Open AI folder",Folder,button,504,120,178,32);
   control(L"STATIC",L"",Status,SS_NOPREFIX|SS_ENDELLIPSIS,18,164,664,25);
-  control(L"STATIC",L"",Stores,SS_NOPREFIX,18,190,664,38);
-  control(L"STATIC",L"Question",0,0,18,231,150,24);
-  control(L"BUTTON",L"Enable local AI for project",EnableProject,button,416,216,266,32);
-  const auto prompt=control(L"EDIT",L"",Prompt,multi|ES_WANTRETURN,18,258,664,70);
+  control(L"STATIC",L"",Stores,SS_NOPREFIX,18,190,664,26);
+  control(L"BUTTON",L"Auto-learn locally",Learn,WS_TABSTOP|BS_AUTOCHECKBOX,18,220,210,30);
+  control(L"BUTTON",L"Retest",Retest,button,230,220,122,30);
+  control(L"BUTTON",L"Results",Findings,button,362,220,132,30);
+  control(L"STATIC",L"",Learning,SS_NOPREFIX|SS_ENDELLIPSIS,18,255,664,24);
+  control(L"STATIC",L"Question",0,0,18,285,150,24);
+  control(L"BUTTON",L"Enable local AI for project",EnableProject,button,416,280,266,32);
+  const auto prompt=control(L"EDIT",L"",Prompt,multi|ES_WANTRETURN,18,312,664,62);
   SendMessageW(prompt,EM_SETLIMITTEXT,16384,0);
-  control(L"BUTTON",L"Ask",Ask,button,544,336,138,34);
-  control(L"STATIC",L"Answer",0,0,18,347,150,24);
-  control(L"EDIT",L"",Answer,multi|ES_READONLY,18,378,664,156);
-  control(L"STATIC",L"Sources",0,0,18,548,150,24);
-  control(L"EDIT",L"",Sources,multi|ES_READONLY,18,574,664,62);
+  control(L"BUTTON",L"Ask",Ask,button,544,382,138,34);
+  control(L"STATIC",L"Answer",0,0,18,393,150,24);
+  control(L"EDIT",L"",Answer,multi|ES_READONLY,18,424,664,124);
+  control(L"STATIC",L"Sources",0,0,18,553,150,24);
+  control(L"EDIT",L"",Sources,multi|ES_READONLY,18,580,664,60);
   refresh();
  }
  static LRESULT CALLBACK procedure(HWND w,UINT msg,WPARAM a,LPARAM b) {
@@ -459,6 +571,7 @@ public:
    DestroyMenu(menu);return;
   }
   if(!settings.empty())directory_=settings.parent_path()/L"AI";
+  automatic_enabled_=automatic::enabled(directory_);
   if(ai::startup::read_profile(directory_,profile_)==ai::startup::ProfileStatus::Invalid){
    status_=L"Invalid or unavailable local settings. Automatic connection is off.";
   }else if(profile_.connect_on_start)start_connect();
@@ -487,6 +600,13 @@ public:
   return window_&&IsWindowVisible(window_)&&(window_==message.hwnd||IsChild(window_,message.hwnd))&&
          IsDialogMessageW(window_,&message);
  }
+ void observe_failure(automatic::Failure failure) noexcept {
+  try{
+   if(!connection_||!studying_allowed())return;
+   pending_.observe(failure);
+   launch_study();
+  }catch(...){ /* Optional telemetry must not interrupt an editor job. */ }
+ }
  void poll() {
   using namespace std::chrono_literals;
   try{
@@ -498,6 +618,7 @@ public:
     stop_server();
     status_=L"llama.cpp stopped. Press Reconnect to start it again.";
     stores_+=L"     Offline guidance only";
+    if(studying_allowed())pending_.observe(automatic::Failure::ModelExit);
    }
    if(listing_.valid()&&listing_.wait_for(0ms)==std::future_status::ready){
     KillTimer(owner_,Timer);
@@ -506,7 +627,9 @@ public:
    }
    if(opening_.valid()&&opening_.wait_for(0ms)==std::future_status::ready)finish_connect();
    else if(answering_.valid()&&answering_.wait_for(0ms)==std::future_status::ready)finish_answer();
+   else if(studying_.valid()&&studying_.wait_for(0ms)==std::future_status::ready)finish_study();
    else if(busy())return;
+   launch_study();
   }catch(...){
    stop_server();
    release_connection();
@@ -525,10 +648,13 @@ public:
  }
  void project_changed() {
   initial_project_=false;
+  stop_study();
   clear_conversation();
+  schedule_study();
   refresh();
  }
  void shutdown() {
+  stop_study();
   KillTimer(owner_,Timer);
   stop_server();
   release_connection();

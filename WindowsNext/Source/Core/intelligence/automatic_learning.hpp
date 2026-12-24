@@ -1,0 +1,330 @@
+#pragma once
+#include "../local_llm_provider.hpp"
+#include "resize_experiment.hpp"
+#include <optional>
+#ifndef _WIN32
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+#endif
+
+namespace mtb::ai::v2::automatic {
+
+namespace lab = resize_lab;
+using Store = EnhancedEpisodicMemoryStore;
+using Record = AlgorithmLearningRecord;
+namespace fs = std::filesystem;
+
+// Only application-observed categories cross project boundaries. No file
+// names, chat text, generated explanations or pixels are logged.
+enum class Failure { Resize, Budget, ModelStart, ModelExit, Inference };
+inline Record observation(Failure event) {
+    Record r;
+    r.outcome=LearningOutcome::Failed;
+    r.profile_name="Editor observation";
+    r.provenance="WindowsNext local event";
+    switch(event) {
+    case Failure::Resize:
+        r.algorithm_id="resize-job";
+        r.why_explanation="An image resize job failed. Check the provider and try a smaller image.";
+        break;
+    case Failure::Budget:
+        r.algorithm_id="resize-memory-budget";
+        r.why_explanation="The image resize memory budget check declined a job. Try a smaller output.";
+        break;
+    case Failure::ModelStart:
+        r.algorithm_id="model-start";
+        r.why_explanation="Local model startup or discovery did not reach ready. Check file, port and model ID.";
+        break;
+    case Failure::ModelExit:
+        r.algorithm_id="model-exit";
+        r.why_explanation="The managed llama.cpp process stopped unexpectedly. Check resources and reconnect.";
+        break;
+    case Failure::Inference:
+        r.algorithm_id="model-inference";
+        r.why_explanation="A local inference request produced no usable model reply. Check the server before retrying.";
+        break;
+    }
+    r.id="observed:v1:"+r.algorithm_id;
+    return r;
+}
+
+inline bool permitted(const sim_make::AiPolicy& policy) {
+    return policy.enabled() && policy.research_enabled() &&
+        policy.provider()==sim_make::AiProvider::Local;
+}
+
+inline bool enabled(const fs::path& dir) {
+    std::string value;
+    return !dir.empty() && learning_detail::read_checked(dir/"automatic.cfg","MTBAUTO",value,128) &&
+        value=="local-research-v1";
+}
+inline bool enable(const fs::path& dir, bool value) {
+    return !dir.empty() && learning_detail::atomic_write(dir/"automatic.cfg",
+        learning_detail::wrap("MTBAUTO",value ? "local-research-v1" : "disabled"));
+}
+
+struct Proposal {
+    bool replied=false;
+    std::optional<lab::Filter> choice;
+    std::string provider;
+    std::vector<std::string> sources;
+};
+
+// No interpretation of prose, code, paths, URLs or commands. An unrecognized
+// choice gives the deterministic search no ordering preference.
+inline std::optional<lab::Filter> parse_choice(const std::string& text) {
+    auto begin=text.find_first_not_of(" \n\t\r");
+    if(begin==std::string::npos || text.size()>64) return {};
+    const auto end=text.find_last_not_of(" \n\t\r.");
+    if(end==std::string::npos || end<begin) return {};
+    const auto word=text.substr(begin,end+1-begin);
+    if(word.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")!=std::string::npos)
+        return {};
+    for(auto choice:lab::candidates)
+        if(learning_detail::normalize(word)==learning_detail::normalize(lab::name(choice))) return choice;
+    return {};
+}
+
+inline Proposal research(LocalLlmProvider& provider, const EnhancedKnowledgeBase* kb,
+                         const lab::Score& observed) {
+    Proposal result;
+    LocalInferenceEvidence context;
+    if(kb) {
+        for(auto& hit:kb->search_bm25("rgba downsampling alpha image resizing sprite area",
+                                     StudioDomain::Shared,true,4,true)) {
+            if(hit.entry.source.empty()) continue;
+            result.sources.push_back(hit.entry.id);
+            context.references.push_back(std::move(hit));
+            if(context.references.size()==2) break;
+        }
+    }
+    AiTaskRequest request;
+    request.max_context_hits=context.references.size();
+    request.prompt="Research an RGBA sprite reduction failure. The editor's bilinear filter missed "+
+        std::to_string(observed.errors)+" of "+std::to_string(observed.channels)+
+        " channel checks. W3C Compositing and Blending defines premultiplied color as opacity times color. "
+        "Pixel area resampling averages over the output footprint. Hidden RGB should not bleed into visible edges. "
+        "Which method should we test first? Point samples the middle. Box averages RGBA channels separately. "
+        "Mask ignores fully transparent colors. Coverage averages opacity and weights RGB by opacity. "
+        "Reply with exactly one name: Point, Box, Mask or Coverage.";
+    std::string answer;
+    result.replied=provider.execute_local(request,{},context,answer,result.provider);
+    if(result.replied) result.choice=parse_choice(answer);
+    return result;
+}
+
+inline std::string suffix() {
+    return std::string(lab::version)+":"+learning_detail::hex64(
+        learning_detail::fnv1a64(lab::architecture()+"/"+lab::toolchain()));
+}
+inline std::string win_id() { return "verified:"+suffix(); }
+inline std::string failure_id() { return "failure:"+suffix(); }
+inline bool completed(const Store& store) {
+    Record r;
+    return store.lookup(win_id(),r) && r.verified && r.outcome==LearningOutcome::Succeeded &&
+        r.benchmark_evidence==BenchmarkEvidenceKind::Measured && store.lookup(failure_id(),r) &&
+        r.outcome==LearningOutcome::Failed;
+}
+
+inline Record measurement(const std::string& id, const std::string& algorithm, lab::Score score) {
+    Record r;
+    r.id=id;
+    r.algorithm_id=algorithm;
+    r.profile_name=lab::task;
+    r.hardware_backend="CPU";
+    r.hardware_vendor="vendor-neutral scalar C++";
+    r.hardware_architecture=lab::architecture();
+    r.hardware_runtime_version=lab::toolchain();
+    r.benchmark_evidence=BenchmarkEvidenceKind::Measured;
+    r.metric_name="channel_errors";
+    r.metric_value=score.errors;
+    r.quality_score=score.accuracy();
+    r.parameters_summary=std::string(lab::version)+", generated RGBA8 sprite tiles, CPU, half-up rounding";
+    r.provenance="MTBStudioX deterministic resize checks";
+    r.licence="Generated test data. No external code imported.";
+    r.tags={"image","resize","sprite","alpha","downsampling"};
+    return r;
+}
+
+struct Result {
+    std::shared_ptr<Store> snapshot;
+    std::size_t changed=0;
+    bool tested=false, verified=false, cached=false;
+    Proposal proposal;
+    std::string error;
+    std::string detail;
+};
+
+// Derive all verification fields from a local execution. Neither a model
+// recommendation nor an existing saved score is a verification input.
+inline std::vector<Record> experiment(LocalLlmProvider& provider,
+                                     const EnhancedKnowledgeBase* kb, Result& result) {
+    const auto discovery=lab::corpus(lab::discovery_seed,0);
+    const auto observed=lab::measure(discovery,lab::Filter::Baseline,lab::reduce);
+    if(!observed.score.errors) {
+        result.detail="No baseline mismatch reproduced.";
+        return {};
+    }
+    result.proposal=research(provider,kb,observed.score);
+    const auto& proposal=result.proposal;
+    const auto search=lab::search(proposal.choice.value_or(lab::Filter::Point));
+    result.tested=true;
+    auto failure=measurement(failure_id(),"Bilinear",observed.score);
+    failure.outcome=LearningOutcome::Failed;
+    failure.implementation_reference="Source/Core/cpu_upscale.hpp resize_rgba";
+    failure.parameters_summary+=", discovery seed "+std::to_string(lab::discovery_seed);
+    failure.why_explanation="Bilinear reduction failed the alpha and color conservation test on "+
+        std::to_string(observed.score.errors)+" of "+std::to_string(observed.score.channels)+
+        " channels. Straight RGB can bleed across transparent edges.";
+    failure.tags.push_back("run-manifest");
+    failure.provenance+="\ninputs="+observed.input+"; outputs="+observed.output;
+    std::vector<Record> batch{std::move(failure)};
+    std::string trials;
+    for(const auto& attempt:search.attempts)
+        trials+=std::string(lab::name(attempt.first))+"="+std::to_string(attempt.second.score.errors)+" ";
+    // Store the proposal as a separate, unverified, non-executable note.
+    Record note;
+    note.algorithm_id="resize-search";
+    note.profile_name=lab::task;
+    note.tags={"audit-only"};
+    note.outcome=LearningOutcome::Partial;
+    note.why_explanation="Unverified first choice: ";
+    note.why_explanation+=proposal.choice ? lab::name(*proposal.choice) :
+        (proposal.replied ? "unrecognized response" : "model unavailable");
+    note.why_explanation+=". Discovery channel errors in test order: "+trials;
+    note.provenance=proposal.replied ? proposal.provider : "built-in search";
+    note.provenance+="; https://www.w3.org/TR/compositing-1/#simplealphacompositing"
+        "; https://docs.opencv.org/4.x/da/d54/group__imgproc__transform.html (INTER_AREA)";
+    for(const auto& id:proposal.sources) note.provenance+="; reference="+intelligence_detail::utf8_prefix(id,128);
+    note.id="proposal:"+suffix()+":"+learning_detail::hex64(
+        learning_detail::fnv1a64(note.provenance+note.why_explanation));
+    batch.push_back(std::move(note));
+    const auto report=lab::validate(search.winner,lab::reduce);
+    if(!report.verified) {
+        result.detail=report.reason;
+        return batch;
+    }
+    auto win=measurement(win_id(),lab::name(search.winner),report.candidate);
+    win.tags.push_back("run-manifest");
+    win.outcome=LearningOutcome::Succeeded;
+    win.verified=true;
+    win.implementation_reference="Source/Core/intelligence/resize_experiment.hpp reduce";
+    win.parameters_summary+=", integer 2x-5x reduction, holdout seed "+std::to_string(lab::validation_seed);
+    win.why_explanation="Verified sprite resize method: "+win.algorithm_id+
+        ". Held-out channel errors fell from "+std::to_string(report.baseline.errors)+" to "+
+        std::to_string(report.candidate.errors)+" of "+std::to_string(report.candidate.channels)+
+        " versus Bilinear. Applies only to the integer RGBA8 reduction tests. The editor still uses its original filter.";
+    if(search.winner==lab::Filter::Coverage)
+        win.formula="Average alpha over the block. RGB = sum(alpha * RGB) / sum(alpha), or zero for empty coverage.";
+    win.provenance+="; panels="+std::to_string(lab::samples)+
+        "; replay matched; minimum gain=0.02; 95% score gain lower bound="+
+        std::to_string(report.comparison.lower_confidence_bound_95)+
+        "; paired runs\n"+
+        report.fingerprints;
+    result.verified=true;
+    result.detail=win.algorithm_id+" verified on "+std::to_string(lab::samples)+" panels";
+    batch.push_back(std::move(win));
+    return batch;
+}
+
+
+// Serialize automatic read-modify-write cycles across editor instances.
+// The OS releases this lock if an editor exits during a write.
+class Writer {
+#ifdef _WIN32
+    HANDLE handle_=INVALID_HANDLE_VALUE;
+public:
+    explicit Writer(const fs::path& file) {
+        handle_=CreateFileW(file.c_str(),GENERIC_WRITE,0,nullptr,OPEN_ALWAYS,
+                            FILE_ATTRIBUTE_NORMAL,nullptr);
+    }
+    bool acquired() const { return handle_!=INVALID_HANDLE_VALUE; }
+    ~Writer() { if(acquired()) CloseHandle(handle_); }
+#else
+    int fd_=-1;
+public:
+    explicit Writer(const fs::path& file) {
+        fd_=::open(file.c_str(),O_CREAT|O_RDWR|O_CLOEXEC,0600);
+        if(fd_>=0 && flock(fd_,LOCK_EX|LOCK_NB)!=0) {
+            ::close(fd_);
+            fd_=-1;
+        }
+    }
+    bool acquired() const { return fd_>=0; }
+    ~Writer() { if(acquired()) ::close(fd_); }
+#endif
+    Writer(const Writer&)=delete;
+    Writer& operator=(const Writer&)=delete;
+};
+
+struct Request {
+    bool benchmark=false;
+    bool repeat=false;
+    std::vector<Failure> events;
+    void observe(Failure item) {
+        if(std::find(events.begin(),events.end(),item)==events.end()) events.push_back(item);
+        if(item==Failure::Resize || item==Failure::Budget) benchmark=repeat=true;
+    }
+    bool empty() const { return !benchmark && events.empty(); }
+};
+
+inline std::shared_ptr<Store> writable_snapshot(const fs::path& file) {
+    auto snapshot=std::make_shared<Store>();
+    std::error_code ec;
+    if(fs::exists(file,ec)) return snapshot->load_from_file(file) ? snapshot : nullptr;
+    // Do not overwrite a recovered store or silently start over.
+    auto backup=file;
+    backup+=".bak";
+    if(ec || fs::exists(backup,ec) || ec) return {};
+    return snapshot;
+}
+
+inline Result run(const fs::path& dir, const sim_make::AiPolicy& policy, LocalLlmProvider& provider,
+                  const EnhancedKnowledgeBase* kb, const Request& request, const std::atomic<bool>& cancelled) {
+    Result result;
+    auto fail=[](const char* message) {
+        Result failed;
+        failed.error=message;
+        return failed;
+    };
+    if(!permitted(policy) || !enabled(dir) || cancelled)
+        return fail("Automatic learning is off.");
+    try {
+        const auto path=dir/"learning.mtblearn";
+        auto current=writable_snapshot(path);
+        if(!current) return fail("Learning file needs recovery. No changes saved.");
+        std::vector<Record> batch;
+        for(auto event:request.events) batch.push_back(observation(event));
+        if(request.benchmark && provider.ready()) {
+            if(!request.repeat && completed(*current)) {
+                result.cached=true;
+                result.verified=true;
+                result.detail="Verified resize test loaded";
+            } else {
+                auto generated=experiment(provider,kb,result);
+                for(auto& item:generated) batch.push_back(std::move(item));
+            }
+        }
+        if(cancelled || !enabled(dir)) return fail("Learning cancelled.");
+        if(!batch.empty()) {
+            // Do not hold the writer lock across model inference. Merge against
+            // the latest disk snapshot, even if a second window learned first.
+            Writer writer(dir/"automatic.lock");
+            if(!writer.acquired()) return fail("Learning file busy. Retry the test.");
+            current=writable_snapshot(path);
+            if(!current) return fail("Learning file needs recovery. No changes saved.");
+            if(cancelled || !enabled(dir)) return fail("Learning cancelled.");
+            if(!current->record_and_save(std::move(batch),path,result.changed,true))
+                return fail("Learning update failed. Check space and file permissions.");
+        }
+        result.snapshot=std::move(current);
+        if(result.detail.empty())
+            result.detail=result.changed ? "Failure observation saved" : "No new observations";
+        return result;
+    } catch(...) {
+        return fail("Local learning was interrupted. Check the learning file.");
+    }
+}
+
+} // namespace mtb::ai::v2::automatic
