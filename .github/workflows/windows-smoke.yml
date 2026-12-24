@@ -188,6 +188,7 @@ jobs:
           survival_play_test
           survival_stalker_give_up_test
           survival_stalker_sight_test
+          survival_tank_axes_test
           survival_wall_contact_test
           survival_won_input_test
           system_info_test

@@ -524,6 +524,27 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
   syntax check; layout check 180 controls, 0 problems.
   - [ ] Hardware: in Survival Horror, walk and turn with the Xbox d-pad in tank
     and modern controls; hold Start and confirm the level restarts only once.
+    Tank diagonals (Claude, 2026-12-24): in classic tank controls, W+D or a
+    d-pad diagonal walked at 71 % speed and turned at 71 % rate, because both
+    axes went through one round dead zone and were scaled to the unit circle.
+    `Source/Core/survival_controls.hpp` now gives tank mode a dead zone per
+    axis (throttle and steering on their own, rescaled from the zone's edge,
+    over-range clamped); modern controls keep the round zone. A little
+    sideways drift while walking forward no longer steers. New
+    `Tests/survival_tank_axes_test.cpp` (CMake foreach list and smoke list):
+    full speed and turn on diagonals, per-axis zone and rescale, one second
+    of W+D is a half turn on a 3.5/pi circle, modern diagonal unchanged, and
+    20,000 random readings (steering only from x, speed only from y). Fails
+    on the old header (check 3).
+    - Tests run on Linux: the new test, `survival_controls` and every other
+      test that includes the survival, `play_input_map` or `stage_play`
+      headers (Windows-only `hybrid_project_session_test` aside) with g++
+      C++17 `-fsanitize=address,undefined -UNDEBUG`; C++20 `-Wpedantic
+      -Wconversion -Werror` syntax check; Linux CMake Release build and CTest
+      of the new target; `check_test_registration.py` clean (272 files, 179
+      smoke targets).
+    - Windows PC: in tank controls hold W+D (and the d-pad diagonal); the
+      character should walk at full speed while turning at full rate.
   Character builder wardrobe (fd68d60, after 7cf3c28), load pass by Claude:
   `Source/Core/character_model.hpp` now saves measures with all 17 digits and
   restores the caller's stream precision (before, reopening rounded e.g. a
