@@ -7,7 +7,7 @@ namespace mtbx::hi::learning {
 namespace {
 std::uint64_t fnv1a(std::string_view text) noexcept {
  std::uint64_t h=14695981039346656037ull;
- for(unsigned char c:text) { h^=static_cast<std::uint64_t>(c); h*=1099511628211ull; }
+ for(char raw:text) { const auto c=static_cast<unsigned char>(raw); h^=static_cast<std::uint64_t>(c); h*=1099511628211ull; }
  return h;
 }
 bool safe_text(const std::string& s) noexcept {
