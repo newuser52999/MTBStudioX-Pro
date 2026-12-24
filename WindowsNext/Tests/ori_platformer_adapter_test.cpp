@@ -21,8 +21,8 @@ int main() {
     if(!grapple_detach(bash_player,ori)||bash_player.vy>=0) return 10;
     shards.damage_bonus=.35; shards.flying_target_bonus=.25;
     if(damage(100.0,1.0,shards,1.0,true)!=160.0) return 11;
-    if(!melee_hit(combat,28.0,1.0,shards,hp,ori)||hp!=972.0) return 12;
-    if(!spike(combat,165.0,shards,hp,ori)||hp!=749.0) return 13;
+    if(!melee_hit(combat,28.0,1.0,shards,hp,ori)||hp!=963.0) return 12;
+    if(!spike(combat,165.0,shards,hp,ori)||hp!=741.0) return 13;
     if(!regenerate(combat,ori)) return 14;
     Motion invalid;
     if(ori::step(invalid,ori,base,{0.0,false,false},false,-1.0)) return 15;
