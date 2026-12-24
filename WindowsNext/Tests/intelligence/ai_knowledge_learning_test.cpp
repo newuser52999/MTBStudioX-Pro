@@ -33,6 +33,16 @@ int main() {
         !hits.front().match_explanation.empty(),
     "BM25 prefers relevant term frequency and returns match explanation");
 
+  const auto dir = std::filesystem::temp_directory_path() / "mtb_ai_knowledge_learning_test";
+  std::error_code ec;
+  std::filesystem::remove_all(dir, ec);
+  const auto knowledge_file = dir / "knowledge.mtblearn";
+  check(kb.save_to_file(knowledge_file) && kb.save_to_file(knowledge_file),
+    "Knowledge references save atomically and create backup");
+  EnhancedKnowledgeBase kb_reloaded;
+  check(kb_reloaded.load_from_file(knowledge_file) && kb_reloaded.size() == kb.size(),
+    "Knowledge references persist and reload with verified content");
+
   EnhancedEpisodicMemoryStore store(4);
   AlgorithmLearningRecord failure;
   failure.id = "lr:fail-pid";
@@ -75,9 +85,6 @@ int main() {
   check(recalled.size() == 1 && recalled.front().root_cause == "integral-windup",
     "Verified failure explanation survives retention pressure");
 
-  const auto dir = std::filesystem::temp_directory_path() / "mtb_ai_knowledge_learning_test";
-  std::error_code ec;
-  std::filesystem::remove_all(dir, ec);
   const auto file = dir / "learning.mtblearn";
   check(store.save_to_file(file) && store.save_to_file(file),
     "Atomic persistence writes primary and backup");
