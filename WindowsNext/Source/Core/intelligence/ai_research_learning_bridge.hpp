@@ -5,6 +5,7 @@
 #include "ai_knowledge_learning.hpp"
 #include "ai_research_quarantine.hpp"
 
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <utility>
@@ -107,6 +108,16 @@ inline PromotionResult promote_approved_research(
     record.tags = {"research-approved", "unbenchmarked"};
     if (!evidence.provider.empty() && evidence.provider.size() <= 120)
         record.tags.push_back("provider-" + evidence.provider);
+
+    if (record.why_explanation.size() > kStoreFieldLimit ||
+        record.formula.size() > kStoreFieldLimit ||
+        record.implementation_reference.size() > kStoreFieldLimit ||
+        record.provenance.size() > kStoreFieldLimit ||
+        record.licence.size() > kStoreFieldLimit ||
+        record.parameters_summary.size() > kStoreFieldLimit) {
+        result.reason = "Combined research metadata exceeds durable learning-store field limits.";
+        return result;
+    }
 
     // Record() can return false for an already-present unchanged duplicate.
     // In either case, save the store: a prior in-memory record may still need flushing.
