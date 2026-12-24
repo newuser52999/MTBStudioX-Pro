@@ -263,15 +263,15 @@ public:
   bool save_to_file(const std::filesystem::path& path) const {
     std::lock_guard<std::mutex> lock(mutex_);
     std::ostringstream payload;
-    payload << entries_.size() << '\\n';
+    payload << entries_.size() << '\n';
     for (const auto& e : entries_) {
       if (!valid(e)) return false;
       payload << std::quoted(e.id) << ' ' << std::quoted(e.domain) << ' '
         << std::quoted(e.title) << ' ' << std::quoted(e.content) << ' '
         << std::quoted(e.source) << ' ' << static_cast<int>(e.verified) << ' '
-        << e.confidence << ' ' << e.timestamp << ' ' << e.tags.size() << '\\n';
+        << e.confidence << ' ' << e.timestamp << ' ' << e.tags.size() << '\n';
       for (const auto& tag : e.tags) payload << std::quoted(tag) << ' ';
-      payload << '\\n';
+      payload << '\n';
     }
     const auto body = payload.str();
     return learning_detail::atomic_write(path, learning_detail::wrap("MTBKNOWLEDGE", body));
