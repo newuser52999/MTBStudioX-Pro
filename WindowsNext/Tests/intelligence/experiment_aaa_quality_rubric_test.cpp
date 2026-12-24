@@ -1,4 +1,5 @@
-#include "experiment_aaa_quality_rubric.hpp"
+#include "../../Source/Core/intelligence/experiment_aaa_quality_rubric.hpp"
+#include <utility>
 #include <cstdlib>
 #include <iostream>
 #include <vector>
@@ -143,13 +144,6 @@ int main() {
     check(report.readiness == Readiness::InvalidEvidence,
           "Unknown gate outcomes are rejected", failures);
 
-    auto out_of_profile = assessments;
-    out_of_profile.push_back(pass(RequirementId::VideoFrameIntegrity,
-        {evidence(EvidenceKind::AutomatedTest)}));
-    report = evaluate_aaa_readiness(game_only, out_of_profile);
-    check(report.readiness == Readiness::InvalidEvidence,
-          "Evidence for an unselected engine domain is rejected", failures);
-
     auto no_provenance = assessments;
     for (auto& item : no_provenance) {
         const auto* spec = find_requirement(item.requirement);
@@ -179,6 +173,30 @@ int main() {
     report = evaluate_aaa_readiness(game_only, game_assessments);
     check(report.readiness == Readiness::ReadyForRelease,
           "Single-engine profile only requires shared core and selected engine gates", failures);
+
+    auto out_of_profile = game_assessments;
+    out_of_profile.push_back(pass(RequirementId::VideoFrameIntegrity,
+        {evidence(EvidenceKind::AutomatedTest)}));
+    report = evaluate_aaa_readiness(game_only, out_of_profile);
+    check(report.readiness == Readiness::InvalidEvidence,
+          "One unselected engine gate is rejected in an otherwise valid profile", failures);
+
+    auto blank_reference = assessments;
+    blank_reference.front().evidence.front().reference = " \t\r\n";
+    check(evaluate_aaa_readiness(profile, blank_reference).readiness == Readiness::InvalidEvidence,
+          "Whitespace-only reference cannot prove a gate", failures);
+    auto blank_profile = profile;
+    blank_profile.profile_id = " \t";
+    check(evaluate_aaa_readiness(blank_profile, assessments).readiness == Readiness::InvalidProfile,
+          "Whitespace-only profile identifier is invalid", failures);
+    blank_profile = profile;
+    blank_profile.target_id = "\n ";
+    check(evaluate_aaa_readiness(blank_profile, assessments).readiness == Readiness::InvalidProfile,
+          "Whitespace-only target is invalid", failures);
+    blank_profile = profile;
+    blank_profile.build_revision = "\r ";
+    check(evaluate_aaa_readiness(blank_profile, assessments).readiness == Readiness::InvalidProfile,
+          "Whitespace-only revision is invalid", failures);
 
     const auto game_context = build_aaa_review_context("game", "AAA readiness review");
     check(game_context.find("game.frame_pacing") != std::string::npos &&
