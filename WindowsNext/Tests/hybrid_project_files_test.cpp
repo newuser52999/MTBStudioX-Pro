@@ -126,10 +126,14 @@ int main(){
  CloseHandle(shared_read_primary);
  if(saved_while_replace_blocked)return 40;
 #else
- std::filesystem::permissions(rot,std::filesystem::perms::owner_write,std::filesystem::perm_options::remove,ec);
+ using P=std::filesystem::perms;
+ const auto original_mode=std::filesystem::status(rot,ec).permissions();
  if(ec)return 39;
- if(save_project_file(rot,s1,3))return 40;
- std::filesystem::permissions(rot,std::filesystem::perms::owner_write,std::filesystem::perm_options::add,ec);
+ std::filesystem::permissions(rot,P::owner_write|P::group_write|P::others_write,std::filesystem::perm_options::remove,ec);
+ if(ec)return 39;
+ if(save_project_file(rot,s1,3)||save_project_file(rot,s1,0))return 40;
+ if(!no_staging_files(rot)||!expect_project_name(rot,"v5"))return 106;
+ std::filesystem::permissions(rot,original_mode,std::filesystem::perm_options::replace,ec);
  if(ec)return 41;
 #endif
  if(!expect_project_name(rot,"v5")||!expect_project_name(rot_b1,"v4")||!expect_project_name(rot_b2,"v3")||!expect_project_name(rot_b3,"v2")||!no_staging_files(rot))return 42;

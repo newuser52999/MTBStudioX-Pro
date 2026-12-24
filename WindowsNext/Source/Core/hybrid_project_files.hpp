@@ -428,6 +428,17 @@ inline bool save_project_file(const std::filesystem::path& target,
  bool target_exists=false;
  if(!project_file_detail::check_regular_file(target,target_exists))return false;
  std::error_code ec;
+#ifndef _WIN32
+ // POSIX rename can replace a read-only file in a writable directory.
+ // Respect read-only projects before staging anything or rotating backups.
+ if(target_exists){
+  using P=std::filesystem::perms;
+  const auto mode=std::filesystem::status(target,ec).permissions();
+  if(ec||mode==P::unknown||(mode&(P::owner_write|P::group_write|P::others_write))==P::none)return false;
+  std::fstream writable(target,std::ios::in|std::ios::out|std::ios::binary);
+  if(!writable)return false;
+ }
+#endif
  const auto parent=target.parent_path();
  if(!parent.empty()){
   std::filesystem::create_directories(parent,ec);
