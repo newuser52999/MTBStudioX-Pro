@@ -221,7 +221,7 @@ bool render_checks(CharacterGpu& gpu,const std::shared_ptr<GlbMesh>& mesh,const 
  CharacterGpu::View view{{128,144},session.pose().world[1].position,{0,0,1},{.28,.96,0},{-.96,.28,0},
                          65/session.scale(),-26,true,true};
  const auto frame=gpu.render(session,mesh,points,view);
- if(frame.isNull()){std::cerr<<"RHI frame unavailable\n";return false;}
+ if(frame.isNull()){std::cerr<<"RHI frame unavailable on "<<gpu.backend().toStdString()<<" "<<gpu.adapter().toStdString()<<"\n";return false;}
  int solid=0,hair=0,shadow=0;
  const auto shade=[](QRgb c){return qAlpha(c)>0&&!qRed(c)&&!qBlue(c)&&!qGreen(c);};
  for(int y=0;y<frame.height();++y)for(int x=0;x<frame.width();++x){

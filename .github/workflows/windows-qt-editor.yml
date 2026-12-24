@@ -69,6 +69,8 @@ jobs:
       - name: Build editor and native runtime
         run: cmake --build build-editor --config Release --parallel --target mtbstudiox_editor mtbstudiox_pro character_runtime_widget_test character_model_test character_model_load_edge_test character_generation_test
       - name: Exercise live controls, height boundaries and persistence
+        env:
+          QT_FORCE_STDERR_LOGGING: "1"
         run: ctest --test-dir build-editor -C Release -R "^character_(model|model_load_edge|generation|runtime_widget)_test$" --no-tests=error --output-on-failure
       - name: Check Qt is linked dynamically (LGPL)
         shell: pwsh

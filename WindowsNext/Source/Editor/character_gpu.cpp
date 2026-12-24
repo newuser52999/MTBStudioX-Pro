@@ -111,7 +111,8 @@ bool Resources::create(QRhi& r,QSize size){
  for(std::size_t i=0;i<materials.size();++i){
   auto& m=materials[i];
   const GlbPart& part=i<mesh->parts.size()?mesh->parts[i]:GlbPart{};
-  m.data.reset(r.newBuffer(QRhiBuffer::Immutable,QRhiBuffer::UniformBuffer,sizeof(MaterialData)));
+  // D3D11 requires dynamic uniform buffers, even for constant material data.
+  m.data.reset(r.newBuffer(QRhiBuffer::Dynamic,QRhiBuffer::UniformBuffer,sizeof(MaterialData)));
   if(!m.data->create())return false;
   auto map=[&](int binding){
    const auto& image=images[std::size_t(1+part.maps[std::size_t(binding-2)])];
@@ -221,7 +222,7 @@ void Resources::upload(QRhiResourceUpdateBatch& batch,QRhi& r,const View& view,f
    const MaterialData data{part.base,{part.metallic,part.roughness,part.maps[2]<0?0.f:part.normal_scale,part.occlusion},
     {part.emission[0],part.emission[1],part.emission[2],0},
     {float(part.alpha),part.cutoff,float(part.two_sided),float(receiver)}};
-   batch.uploadStaticBuffer(materials[i].data.get(),&data);
+   batch.updateDynamicBuffer(materials[i].data.get(),0,sizeof(data),&data);
   }
   uploaded=true;
  }
