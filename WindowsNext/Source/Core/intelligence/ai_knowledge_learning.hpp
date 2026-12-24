@@ -371,15 +371,36 @@ private:
   static constexpr std::size_t kMaxField = 65536;
 
   static std::string canonical(const AlgorithmLearningRecord& r) {
-    std::ostringstream s;
-    s << static_cast<unsigned>(r.studio) << '|' << r.algorithm_id << '|'
-      << r.profile_name << '|' << r.parameters_summary << '|'
-      << static_cast<unsigned>(r.outcome) << '|' << r.root_cause << '|'
-      << r.why_explanation << '|' << r.metric_name << '|'
-      << std::setprecision(17) << r.metric_value << '|' << r.hardware_backend << '|'
-      << r.formula << '|' << r.implementation_reference << '|' << r.provenance << '|' << r.licence;
-    for (const auto& tag : r.tags) s << '|' << tag;
-    return s.str();
+    // Length-prefix every variable-width field. Delimiter joining is ambiguous
+    // because legitimate source text, formulas and tags may contain separators.
+    std::string out;
+    const auto append = [&out](std::string_view value) {
+      out += std::to_string(value.size());
+      out.push_back(':');
+      out.append(value.data(), value.size());
+    };
+    const auto append_number = [&append](auto value) {
+      append(std::to_string(value));
+    };
+    append_number(static_cast<unsigned>(r.studio));
+    append(r.algorithm_id);
+    append(r.profile_name);
+    append(r.parameters_summary);
+    append_number(static_cast<unsigned>(r.outcome));
+    append(r.root_cause);
+    append(r.why_explanation);
+    append(r.metric_name);
+    std::ostringstream metric;
+    metric << std::setprecision(17) << r.metric_value;
+    append(metric.str());
+    append(r.hardware_backend);
+    append(r.formula);
+    append(r.implementation_reference);
+    append(r.provenance);
+    append(r.licence);
+    append_number(r.tags.size());
+    for (const auto& tag : r.tags) append(tag);
+    return out;
   }
   static bool valid(const AlgorithmLearningRecord& r) {
     const auto fields = {r.id.size(), r.algorithm_id.size(), r.profile_name.size(),
