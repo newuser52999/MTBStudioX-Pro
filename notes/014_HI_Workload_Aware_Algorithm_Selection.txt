@@ -1,0 +1,35 @@
+MTBSTUDIOX PRO — NOTE 014
+Date: 2026-12-24
+Hybrid Intelligence P2 Patch 10 — Workload-Aware Algorithm Selection
+
+Purpose
+Compare algorithms on the actual target workload, preserve trade-offs, and avoid treating one benchmark as universal superiority.
+
+Selection dimensions
+- Quality
+- Latency
+- Memory footprint
+- Stability
+- Portability
+- Energy use
+
+Rules
+- Each evaluation is scoped to a named workload.
+- The policy specifies required metrics, metric weights, score floor and minimum stability.
+- Evidence must be verified and include a digest.
+- Regression failure, invalid metrics, missing required measurements or workload mismatch reject the candidate.
+- Weighted scores rank eligible candidates deterministically.
+- Pareto analysis preserves candidates with meaningful trade-offs.
+- No automatic training, model-weight changes, deletion, download or network activity.
+
+Source package
+packages/hybrid_intelligence/patch10/
+
+Verification
+GNU C++14.2, C++20 Release, strict warnings-as-errors; CMake build passed; CTest 1/1 passed; 11 checks passed. Host CPU only.
+
+Draft PR
+https://github.com/newuser52999/MTBStudioX-Pro/pull/116
+
+Remaining
+Benchmark/evidence ingestion, calibrated per-workload profiles, production GUI/router wiring, Patch 09 integration, Windows/MSVC and AMD hardware validation.
