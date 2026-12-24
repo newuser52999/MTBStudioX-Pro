@@ -60,6 +60,8 @@ int main() {
   EnhancedKnowledgeBase kb_reloaded;
   check(kb_reloaded.load_from_file(knowledge_file) && kb_reloaded.size() == kb.size(),
     "Knowledge references persist and reload with verified content");
+  check(!kb_reloaded.search_bm25("BM25 retrieval", StudioDomain::Shared, false, 2, true).empty(),
+    "Reloaded knowledge remains searchable after serialization round-trip");
 
   EnhancedEpisodicMemoryStore store(4);
   AlgorithmLearningRecord failure;
