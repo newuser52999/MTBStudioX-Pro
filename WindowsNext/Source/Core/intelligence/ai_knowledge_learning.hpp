@@ -497,7 +497,8 @@ public:
   }
   std::vector<AlgorithmLearningRecord> recall(std::string_view query,
       StudioDomain studio, std::size_t limit, bool verified_only) const {
-    const auto q = learning_detail::terms(query);
+    // Query repetition must not overweight one concept in episodic recall.
+    const auto q = learning_detail::unique_terms(query);
     std::lock_guard<std::mutex> lock(mutex_);
     struct Item { AlgorithmLearningRecord record; double score; };
     std::vector<Item> ranked;
