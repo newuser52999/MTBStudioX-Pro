@@ -134,4 +134,5 @@ jobs:
             panel-captures/*.png
             panel-captures/*.excerpt
             panel-captures/learning.mtblearn
+            panel-captures/performance.csv
           if-no-files-found: error
