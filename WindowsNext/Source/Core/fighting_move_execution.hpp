@@ -2,7 +2,10 @@
 #include "fighting_gamepad_dispatch.hpp"
 #include "sprite_animation_controller.hpp"
 namespace mtb::fighting {
-struct Move {std::uint64_t id=0;unsigned duration=0;unsigned active_begin=0,active_end=0;};
+struct Move {std::uint64_t id=0;unsigned duration=0;unsigned active_begin=0,active_end=0;
+ // Zero preserves normal chip damage. A guard break only applies on actual contact.
+ unsigned guard_break_damage=0;
+};
 class MoveExecution {
  std::vector<Move> moves_;
  Move current_{};
@@ -21,6 +24,7 @@ public:
  return false;
  }
  void cancel(mtb::sprites::AnimationController& animation){current_={};age_=0;animation.reset();}
+ unsigned guard_break_damage()const{return current_.guard_break_damage;}
  bool hitbox_active()const{return current_.id&&age_>=current_.active_begin&&age_<current_.active_end;}
  std::uint64_t active_move()const{return current_.id;}
  unsigned age()const{return age_;}

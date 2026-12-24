@@ -18,6 +18,33 @@ int main(){
         if(!panel||GetWindow(panel,GW_OWNER)!=owner)return 3;
         UpdateWindow(panel);
         auto key=[&](WPARAM code){SendMessageW(panel,WM_KEYDOWN,code,0);SendMessageW(panel,WM_KEYUP,code,0);};
+        using sparring::Difficulty;
+        if(ui.difficulty()!=(i?Difficulty::Hard:Difficulty::Normal))return 11;
+        for(unsigned level=0;level<4;++level){
+            key('1'+level);
+            if(ui.difficulty()!=Difficulty(level)||!ui.defense_enabled()||ui.playing())return 12;
+        }
+        // Click inside the first tab. Ignore key repeat while changing level.
+        SendMessageW(panel,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(58,465));
+        if(ui.difficulty()!=Difficulty::Easy)return 13;
+        SendMessageW(panel,WM_KEYDOWN,'2',1L<<30);
+        if(ui.difficulty()!=Difficulty::Easy)return 14;
+        sparring::Pad pad{};
+        pad.connected=true;pad.buttons=4;
+        ui.update(pad);
+        if(ui.difficulty()!=Difficulty::Easy)return 15;
+        pad.buttons=0;ui.update(pad);
+        pad.buttons=4;ui.update(pad);ui.update(pad);
+        if(ui.difficulty()!=Difficulty::ExtraHard)return 16;
+        pad.buttons=8;ui.update(pad);
+        if(ui.difficulty()!=Difficulty::Easy)return 17;
+        pad.buttons=0x10;ui.update(pad);ui.update(pad);
+        if(!ui.playing())return 18;
+        pad.buttons=8;ui.update(pad);
+        if(ui.difficulty()!=Difficulty::Easy||!ui.playing())return 19;
+        pad.buttons=0x10;ui.update(pad);
+        if(ui.playing())return 20;
+        key('2');
         ui.update({});
         if(positions[1].x!=500)return 4;
         key(VK_F11);UpdateWindow(panel);key(VK_F11);UpdateWindow(panel);
@@ -33,12 +60,22 @@ int main(){
         ui.update({});
         if(positions[1].x!=frozen)return 6;
         SetFocus(panel);
+        ui.update(pad); // Start held while refocusing cannot resume a paused game.
+        if(ui.playing())return 24;
         key('D');
         if(ui.defense_enabled()||ui.playing()||positions[0].x!=100)return 9;
         key('D');
         if(!ui.defense_enabled()||ui.playing())return 10;
         key('R');
         if(positions[1].x!=500 || positions[0].x!=100)return 7;
+        key('P');
+        key('K'); // A queued move cannot survive a difficulty reset.
+        key('3');
+        if(ui.playing()||ui.difficulty()!=Difficulty::Hard||positions[0].x!=100)return 21;
+        key('P');Sleep(24);ui.update({});
+        if(match.attacking(1))return 22;
+        key('K');Sleep(24);ui.update({});
+        if(match.move_id(1)!=martial::palm)return 23;
         key(VK_ESCAPE);
         if(ui.active() || !IsWindowEnabled(toggle) || IsWindow(panel))return 8;
     }

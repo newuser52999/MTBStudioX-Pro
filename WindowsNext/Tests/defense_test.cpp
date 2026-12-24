@@ -66,6 +66,8 @@ int main(int argc,char** argv){
     sparring::Bout bout(match,positions);
     bout.start(argc>1?argv[1]:"");
     if(bout.custom()!=(argc>1)||!bout.defense_enabled())return 1;
+    // Compare the original policy with the fastest trained response.
+    bout.set_difficulty(sparring::Difficulty::ExtraHard);
     for(unsigned move=0;move<=5;++move){
         bout.set_defense(false);
         const auto before=evaluate(bout,positions,move);

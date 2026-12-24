@@ -1,15 +1,10 @@
 #pragma once
 #include "lab_replay.hpp"
-#include "defense.hpp"
+#include "difficulty.hpp"
 #include "../WindowsNext/Source/Core/fighting_match_runtime.hpp"
 #include "../WindowsNext/Source/Core/fighting_dynamic_hitboxes.hpp"
 #include <string>
 
-namespace mtb::defense {
-inline constexpr Node learned[]={
-#include "defense_tree.inc"
-};
-}
 namespace mtb::sparring {
 using Positions=std::array<scene2d::Bounds,2>;
 using Pad=input::GamepadState;
@@ -42,27 +37,32 @@ class Opponent {
     int next_=0;
     unsigned count_=0;
     Pad held_{};
-    bool blocked_=false,launched_=false,counter_pending_=false;
-    unsigned blocks_=0,counters_=0;
+    defense::Response response_;
+    pressure::Sequence sequence_;
+    pressure::Reads reads_;
+    unsigned blocks_=0,counters_=0,breaks_=0;
     bool defense_=true;
+    Difficulty level_=Difficulty::Normal;
 public:
     bool custom=false;
     bool defense_enabled()const{return defense_;}
-    void set_defense(bool enabled){defense_=enabled;reset();}
+    void set_defense(bool enabled){defense_=enabled;}
+    Difficulty difficulty()const{return level_;}
+    void set_difficulty(Difficulty level){
+        level_=level;
+        defense_=true;
+    }
     unsigned blocks()const{return blocks_;}
     unsigned counters()const{return counters_;}
-    void observe_damage(const fighting::MatchRuntime& match,bool hurt_player,bool hurt_bot){
-        const auto h=match.roster().active_health(2);
-        if(hurt_bot&&h&&h->blocking){
-            ++blocks_;
-            blocked_=true;
-        }
-        if(counter_pending_&&hurt_player){
-            const auto player=match.roster().active_health(1);
-            if(!player||!player->blocking)++counters_;
-            counter_pending_=false;
-        }
-        if(!match.attacking(2))counter_pending_=false;
+    unsigned breaks()const{return breaks_;}
+    void observe_damage(const fighting::MatchRuntime& match,const martial::Impacts& hits){
+        if(hits[0].blocked)++blocks_;
+        if(hits[1].broken)++breaks_;
+        if(response_.pending()){
+            if(hits[1].damage&&!hits[1].blocked)++counters_;
+        }else reads_.record(hits[1]);
+        response_.record(match,hits);
+        sequence_.observe(hits[1]);
     }
     void load(const std::filesystem::path& directory){
         const auto path=directory/"active-combat.mtb";
@@ -72,8 +72,8 @@ public:
         reset();
     }
     void reset(){
-        blocked_=launched_=counter_pending_=false;
-        blocks_=counters_=0;
+        response_={};sequence_={};reads_={};
+        blocks_=counters_=breaks_=0;
         count_=0;recovery_=next_=0;
         previous_attack_=false;
         held_={};
@@ -86,33 +86,34 @@ public:
         const bool windup=attacking&&!previous_attack_;
         previous_attack_=attacking;
         if(recovery_>0)--recovery_;
-        // Do not wait for the slower neutral policy while an attack is visible.
-        // Contact is observed after each tick. P1 input is never an observation.
-        if(!attacking||match.move_age(1)==1)blocked_=launched_=false;
-        if(defense_&&attacking){
-            const auto state=defense::observe(match,positions,blocked_);
-            if(!launched_&&(blocked_||state[defense::ActiveLeft]>0)){
-                next_=0;held_={};held_.connected=true;
-                if(match.attacking(2))return held_;
-                const auto action=defense::predict(defense::learned,state);
-                if(defense::counter(action)){
-                    if(!blocked_)return held_;
-                    launched_=counter_pending_=true;
-                    recovery_=60;
-                }
-                return defense::pad(action,positions);
+        const auto& tuning=profile(level_);
+        if(defense_){
+            reads_.watch(match);
+            const auto react=response_.choose(match,positions,tuning.timing);
+            if(react){
+                // A visible threat overrides uncommitted plans. An attack already
+                // in progress must finish normally, just as it does for P1.
+                sequence_.stop();
+                next_=0;held_={};
+                if(react->buttons&martial::attacks)recovery_=tuning.restTicks;
+                return *react;
+            }
+            if(sequence_.active()){
+                const auto pad=sequence_.step(match,positions);
+                if(pad.buttons&martial::attacks)recovery_=tuning.restTicks;
+                return pad;
             }
         }
         held_.buttons&=~martial::attacks; // a command is a press, never a latched button
-        if(next_>0 && !windup){--next_;return held_;}
-        next_=11;
+        if(next_>0&&(defense_||!windup)){--next_;return held_;}
+        next_=defense_?tuning.thinkTicks-1:11;
         const bool to_right=positions[0].x>positions[1].x;
         const auto& left=positions[to_right?1:0];
         const auto& right=positions[to_right?0:1];
         const double distance=std::max(0.,right.x-left.x-left.width);
         // Map the preview's 60-unit strike reach to the training drill's 1.5 m.
         const auto observation=lab::duel_state(std::clamp(1.5*distance/reach,.75,5.),
-            windup?1:6,(recovery_+11)/12,p2->hp/10,p1->hp/10);
+            !defense_&&windup?1:6,(recovery_+11)/12,p2->hp/10,p1->hp/10);
         const auto scores=model_.predict(observation);
         const auto action=std::max_element(scores.begin(),scores.end())-scores.begin();
         held_={};
@@ -121,12 +122,18 @@ public:
         if(action==1){
             held_.buttons=guard;
         }else if(action==2 && distance<reach && !recovery_){
-            // The network decides when to attack. Choose a follow-up
-            // technique by spacing after the opening jab.
+            // The neutral network decides when to attack. Higher levels
+            // consult the rollout scores more often when choosing how.
+            if(defense_&&count_%3>=3-tuning.adaptivePerThree){
+                ++count_;
+                sequence_.start(reads_.decide(distance));
+                recovery_=tuning.restTicks;
+                return sequence_.step(match,positions);
+            }
             const unsigned id=(!count_ || count_%3==0)?1u:distance<38?3u:count_%2?2u:5u;
             ++count_;
             held_.buttons=martial::moves[id].button;
-            recovery_=60;
+            recovery_=defense_?tuning.restTicks:60;
         }else if(distance>reach*.65){
             held_.lx=to_right?1.:-1.;
         }
@@ -163,8 +170,8 @@ class Bout {
         pads_={player,opponent_.choose(match_,positions_)};
         const auto old=positions_;
         const unsigned before[]{hp(1),hp(2)};
-        martial::step(match_,positions_,++frame_,pads_);
-        opponent_.observe_damage(match_,hp(1)<before[0],hp(2)<before[1]);
+        const auto hits=martial::step(match_,positions_,++frame_,pads_);
+        opponent_.observe_damage(match_,hits);
         for(int i=0;i<2;++i){
             const unsigned after=hp(i+1);
             reaction_[i].step(before[i]>after?before[i]-after:0);
@@ -198,6 +205,13 @@ public:
     bool custom()const{return opponent_.custom;}
     bool defense_enabled()const{return opponent_.defense_enabled();}
     void set_defense(bool enabled){opponent_.set_defense(enabled);restart();}
+    Difficulty difficulty()const{return opponent_.difficulty();}
+    void set_difficulty(Difficulty level){
+        if(unsigned(level)>=std::size(profiles))return;
+        opponent_.set_difficulty(level);
+        restart();
+    }
+    unsigned breaks()const{return opponent_.breaks();}
     unsigned blocks()const{return opponent_.blocks();}
     unsigned counters()const{return opponent_.counters();}
     bool finished()const{return match_.roster().round().state()!=fighting::RoundState::Fighting;}

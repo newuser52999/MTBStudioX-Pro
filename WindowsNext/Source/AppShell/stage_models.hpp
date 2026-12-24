@@ -143,7 +143,12 @@ inline Rig pose(const Pose& p){
         V fist=r.chest+x*(side*.154f)+f*(i?.35f:.228f)+z*(i?.096f:.174f);
         fist=lerp(fist,r.chest+x*(side*.25f)-z*.39f-f*(step*.37f),p.walking*.84f);
         if(p.guard)fist=r.head+f*.185f+x*(side*.093f)-z*.018f;
-        if((id==1&&i)||(id==3&&!i)){
+        if(id==martial::palm){
+            // Both wrists draw toward the ribs and drive forward together.
+            const V chamber=r.chest+x*(side*.185f)+f*.09f-z*.12f;
+            const V target=r.shoulders[i]+f*.665f+z*.08f-x*(side*.105f);
+            fist=lerp(fist,lerp(chamber,target,thrust),load*(1-recover));
+        }else if((id==1&&i)||(id==3&&!i)){
             const V chamber=r.chest+f*.083f+x*(side*.22f)-z*(id==3?.238f:.025f);
             V target=r.shoulders[i]+f*(id==3?.45f:.74f)+z*(id==3?.557f:.144f)-x*(side*.12f);
             fist=lerp(fist,lerp(chamber,target,thrust),load*(1-recover));

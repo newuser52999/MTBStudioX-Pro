@@ -16,6 +16,10 @@ class SparringWindow {
     StageWindowSize size_;
     studio::World world_;
     unsigned pending_=0;
+    unsigned previousButtons_=0;
+    bool padReady_=false;
+    static constexpr int tabX[]={16,108,222,316,456};
+    static constexpr int tabY=452,tabHeight=30;
     static constexpr int width=960,height=540;
     static constexpr COLORREF ink=RGB(12,21,34),paper=RGB(235,242,255),dim=RGB(166,187,210),
         blue=RGB(103,226,219),amber=RGB(255,180,99);
@@ -31,6 +35,14 @@ class SparringWindow {
             TextOutW(dc,x,y,value.c_str(),static_cast<int>(value.size()));
         }
     };
+    // Hit testing and drawing share the centered 16:9 viewport.
+    static RECT viewport(HWND window){
+        RECT r{};GetClientRect(window,&r);
+        const int w=std::min(int(r.right),int(r.bottom*16/9));
+        const int h=std::min(int(r.bottom),int(r.right*9/16));
+        const LONG x=(r.right-w)/2,y=(r.bottom-h)/2;
+        return {x,y,x+w,y+h};
+    }
     void render(const Draw& d){
         const auto& match=bout_.match();
         d.rect(0,0,width,49,ink);
@@ -53,20 +65,29 @@ class SparringWindow {
         d.label(405,2,bout_.finished()?(winner?L"Player wins":L"AI wins"):
               bout_.paused?L"Paused    /    P to play":L"Sparring    /    120 Hz");
         d.label(394,24,stage_.status(),dim);
-        d.rect(0,457,width,29,ink);
-        d.label(17,459,bout_.defense_enabled()?L"D    Defense on    /    100 demos":L"D    Defense off    /    Original policy",blue);
-        d.label(380,459,L"AI blocks   "+std::to_wstring(bout_.blocks())+
-            L"        Counters landed   "+std::to_wstring(bout_.counters()));
-        d.label(792,459,L"D resets round",dim);
-        d.label(17,489,L"Arrows   Move      Z   Jab      X   Guard      C   Roundhouse      V   Uppercut      N   Spinning heel      J   Side kick");
-        d.label(17,513,L"P   Play / pause      R   Reset      Q   Quality      T   Rays      L   Path trace      M   12K export      F11   Fullscreen      Esc   Exit",dim);
+        d.rect(0,448,width,38,ink);
+        for(unsigned i=0;i<std::size(sparring::profiles);++i){
+            const bool chosen=bout_.defense_enabled()&&i==unsigned(bout_.difficulty());
+            d.rect(tabX[i],tabY,tabX[i+1]-tabX[i]-4,tabHeight,chosen?blue:RGB(34,51,71));
+            d.label(tabX[i]+10,tabY+3,std::to_wstring(i+1)+L"  "+sparring::profiles[i].name,chosen?ink:paper);
+        }
+        d.label(470,455,bout_.defense_enabled()?L"D   Trained":L"D   Original",amber);
+        d.label(591,455,L"Blocks  "+std::to_wstring(bout_.blocks()));
+        d.label(699,455,L"Counters  "+std::to_wstring(bout_.counters()));
+        d.label(838,455,L"Breaks  "+std::to_wstring(bout_.breaks()));
+        if(bout_.paused||bout_.finished()){
+            d.label(17,487,L"Choose 1-4 or click a level to reset      D-pad left / right while paused      P or Start to play      R to restart");
+        }else{
+            d.label(17,487,L"Arrows  Move     Z  Jab     X  Guard     C  Roundhouse     V  Uppercut     N  Spinning heel     J  Side kick     K  Palm break");
+        }
+        d.label(17,512,L"P  Pause     D  Compare and reset     Q  Quality     T  Rays     L  Path trace     M  12K export     F11  Fullscreen     Esc  Exit",dim);
     }
     void paint(HWND window){
         PAINTSTRUCT ps{};
         HDC dc=BeginPaint(window,&ps);
         RECT client{};GetClientRect(window,&client);
-        int w=std::min(int(client.right),int(client.bottom*16/9));
-        int h=std::min(int(client.bottom),int(client.right*9/16));
+        const auto view=viewport(window);
+        const int w=view.right-view.left,h=view.bottom-view.top;
         if(w<=0||h<=0){EndPaint(window,&ps);return;}
         auto buffer=CreateCompatibleDC(dc);
         auto image=CreateCompatibleBitmap(dc,w,h);
@@ -97,7 +118,7 @@ class SparringWindow {
         RestoreDC(buffer,state);
         if(client.right!=w||client.bottom!=h)
             FillRect(dc,&client,reinterpret_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
-        BitBlt(dc,(client.right-w)/2,(client.bottom-h)/2,w,h,buffer,0,0,SRCCOPY);
+        BitBlt(dc,view.left,view.top,w,h,buffer,0,0,SRCCOPY);
         SelectObject(buffer,old);
         SelectObject(buffer,previous);
         DeleteObject(font);
@@ -106,9 +127,26 @@ class SparringWindow {
         EndPaint(window,&ps);
     }
     void pause(){bout_.pause();tapped_=false;pending_=0;}
+    void selectLevel(unsigned i){
+        if(i>=std::size(sparring::profiles))return;
+        stage_.stopPhoto();
+        pause();
+        bout_.set_difficulty(sparring::Difficulty(i));
+        InvalidateRect(window_,nullptr,FALSE);
+    }
+    void click(POINTS pt){
+        const auto box=viewport(window_);
+        if(pt.x<box.left||pt.x>=box.right||pt.y<box.top||pt.y>=box.bottom)return;
+        const int x=MulDiv(pt.x-box.left,width,box.right-box.left);
+        const int y=MulDiv(pt.y-box.top,height,box.bottom-box.top);
+        if(y<tabY||y>=tabY+tabHeight)return;
+        for(unsigned i=0;i<std::size(sparring::profiles);++i)
+            if(x>=tabX[i]&&x<tabX[i+1]-4){selectLevel(i);return;}
+    }
     void key(WPARAM code,bool down,bool repeated){
         if(code==VK_ESCAPE&&down){close();return;}
         if(down&&!repeated){
+            if(code>='1'&&code<='4'){selectLevel(unsigned(code-'1'));return;}
             if(code==VK_F11)size_.fullscreen(window_);
             if(code=='T')stage_.toggleTrace();
             if(code=='L'){pause();stage_.togglePhoto();}
@@ -118,7 +156,8 @@ class SparringWindow {
             if(code=='P'||code=='R')stage_.stopPhoto();
             if(code=='R'){pause();bout_.restart();}
             if(code=='D'){stage_.stopPhoto();pause();bout_.set_defense(!bout_.defense_enabled());}
-            if(code=='P'&&!bout_.finished()){
+            if(code=='P'){
+                if(bout_.finished()){pause();bout_.restart();}
                 if(bout_.paused){bout_.paused=false;last_=Clock::now();}
                 else pause();
             }
@@ -127,7 +166,7 @@ class SparringWindow {
             if(code==VK_LEFT)bout_.keys.left=down;
             if(code==VK_RIGHT)bout_.keys.right=down;
             if(code=='X')bout_.keys.block=down;
-            const unsigned action=code=='C'?2:code=='V'?3:code=='N'?4:code=='J'?5:0;
+            const unsigned action=code=='C'?2:code=='V'?3:code=='N'?4:code=='J'?5:code=='K'?martial::palm:0;
             if(action){
                 if(down){bout_.keys.technique=action;if(!repeated)pending_=action;}
                 else if(bout_.keys.technique==action)bout_.keys.technique=0;
@@ -149,7 +188,8 @@ class SparringWindow {
         if(self){
             if(msg==WM_PAINT){self->paint(w);return 0;}
             if(msg==WM_ERASEBKGND)return 1;
-            if(msg==WM_KILLFOCUS){self->pause();InvalidateRect(w,nullptr,FALSE);}
+            if(msg==WM_LBUTTONDOWN){self->click(MAKEPOINTS(b));return 0;}
+            if(msg==WM_KILLFOCUS){self->padReady_=false;self->pause();InvalidateRect(w,nullptr,FALSE);}
             if(msg==WM_KEYDOWN||msg==WM_KEYUP){
                 self->key(a,msg==WM_KEYDOWN,(b&(1L<<30))!=0);
                 return 0;
@@ -167,6 +207,7 @@ public:
     static constexpr UINT Menu=251;
     SparringWindow(fighting::MatchRuntime& match,sparring::Positions& positions):bout_(match,positions){}
     bool active()const{return window_!=nullptr;}
+    sparring::Difficulty difficulty()const{return bout_.difficulty();}
     bool defense_enabled()const{return bout_.defense_enabled();}
     bool playing()const{return window_&&!bout_.paused&&!bout_.finished();}
     bool moving(unsigned i)const{return bout_.moving(i);}
@@ -180,6 +221,7 @@ public:
         wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);
         wc.lpszClassName=L"MTBSparring";
         if(!RegisterClassW(&wc)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)throw std::runtime_error("window class");
+        padReady_=false;
         size_.reset();
         constexpr DWORD style=StageWindowSize::style;
         RECT rect{0,0,width,height};
@@ -194,8 +236,22 @@ public:
     void update(const sparring::Pad& player){
         if(!window_)return;
         if(stage_.refresh(window_))InvalidateRect(window_,nullptr,FALSE);
-        if(!window_ || bout_.paused || bout_.finished())return;
-        if(GetFocus()!=window_ || IsIconic(window_)){pause();return;}
+        if(!window_)return;
+        if(GetFocus()!=window_ || IsIconic(window_)){padReady_=false;pause();return;}
+        // Ignore buttons already held at connection or when regaining focus.
+        const unsigned pressed=player.connected&&padReady_?player.buttons&~previousButtons_:0;
+        previousButtons_=player.buttons;
+        padReady_=player.connected;
+        if((bout_.paused||bout_.finished())&&((pressed&12)==4||(pressed&12)==8)){
+            const unsigned delta=(pressed&4)?3u:1u;
+            selectLevel((unsigned(bout_.difficulty())+delta)%4);
+            return;
+        }
+        if(pressed&0x10){
+            key('P',true,false);
+            return;
+        }
+        if(bout_.paused||bout_.finished())return;
         const auto now=Clock::now();
         const auto elapsed=std::chrono::duration<double>(now-last_).count();
         last_=now;

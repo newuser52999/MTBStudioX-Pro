@@ -17,7 +17,9 @@ public:
  for(auto id:world.hurt_targets(attackbox)){
  if(std::find(hit_.begin(),hit_.end(),id)!=hit_.end())continue;
  for(auto& t:targets)if(t.hurtbox==id&&t.health.hp){
- unsigned amount=t.health.blocking?damage/4:damage;
+ const bool broken=t.health.blocking&&move.guard_break_damage()!=0;
+ const unsigned amount=broken?move.guard_break_damage():(t.health.blocking?damage/4:damage);
+ if(broken)t.health.blocking=false;
  t.health.hp-=std::min(t.health.hp,amount);hit_.push_back(id);++count;if(!t.health.blocking&&hits_!=UINT32_MAX)++hits_;break;
  }
  }return count;

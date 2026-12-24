@@ -31,11 +31,14 @@ int main(){
                     CHECK(std::abs(length(r.arms[leg].joint-r.shoulders[leg])-.327f)<.0001f);
                     CHECK(std::abs(length(r.arms[leg].end-r.arms[leg].joint)-.344f)<.0001f);
                 }
+                if(i==move.begin&&id==martial::palm)
+                    for(int arm=0;arm<2;++arm)CHECK(r.arms[arm].end.y-r.shoulders[arm].y>.56f);
                 if(i==move.begin&&(id==2||id==4||id==5))
                     CHECK(std::max(r.legs[0].end.z,r.legs[1].end.z)>.75f);
             }
             auto hp=match.roster().active_health(2)->hp;
-            CHECK(test==2?hp==1000:test==1?hp>1000-move.damage:hp==1000-move.damage);
+            const unsigned guarded=move.guard_break_damage?move.guard_break_damage:move.damage/4;
+            CHECK(hp==1000-(test==2?0:test==1?guarded:move.damage));
             CHECK(!match.attacking(1));
         }
     }
