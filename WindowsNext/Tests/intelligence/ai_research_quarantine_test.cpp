@@ -1,4 +1,4 @@
-#include "../Source/Core/intelligence/ai_research_quarantine.hpp"
+#include "../../Source/Core/intelligence/ai_research_quarantine.hpp"
 #include <iostream>
 #include <string>
 
