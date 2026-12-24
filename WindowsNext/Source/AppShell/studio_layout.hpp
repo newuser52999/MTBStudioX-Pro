@@ -14,7 +14,7 @@ namespace mtb::app::studio {
 inline constexpr int nav_width=230;          // workspace list
 inline constexpr int content_width=640;      // the classic panels are 620 wide
 inline constexpr int inspector_width=300;
-inline constexpr int header_height=160;      // settings shown above every page
+inline constexpr int header_height=180;      // clear the Connectivity row at y=140
 inline constexpr int nav_item_height=34,nav_top=56;
 inline constexpr int tile_width=300,tile_height=86,tile_gap=12,tiles_top=header_height+44;
 inline constexpr int default_window_width=nav_width+content_width+inspector_width+16;   // + frame
@@ -49,6 +49,9 @@ inline std::vector<Page> pages(const std::vector<PanelSection>& sections){
  return out;
 }
 inline const wchar_t* page_title(const Page& p){return p.dashboard?L"Dashboard":panel_title(p.panel);}
+inline constexpr bool uses_dialogue(PanelId id){
+ return id==PanelId::TextEditor||id==PanelId::VoiceGenerator;
+}
 
 // One line under each studio tile: what the page holds today.
 inline const wchar_t* tile_note(PanelId id){
@@ -58,8 +61,8 @@ inline const wchar_t* tile_note(PanelId id){
   case PanelId::CharacterGenerator:return L"Characters, sprites, animation";
   case PanelId::ScenePreview:return L"DX12 preview, fighting preview";
   case PanelId::VideoEditor:return L"Images and video preview";
-  case PanelId::Physics:return L"MTBX physics, controllers";
-  case PanelId::VoiceGenerator:return L"Voice lines";
+  case PanelId::Physics:return L"Physics, controllers, fighters";
+  case PanelId::VoiceGenerator:return L"Select a voice, speak and replay lines";
   case PanelId::StageGenerator:return L"Stage editor, play test";
   case PanelId::AssetBrowser:return L"Shared project assets";
   case PanelId::Timeline:return L"Movie timeline, MP4, WAV";
@@ -75,8 +78,16 @@ struct Placement { bool visible=false; int x=0,y=0; };
 inline Placement place(int x,int y,const PanelSection* section,const Page& page,const Frame& f,int scroll_y){
  Placement p;
  if(!section){p.visible=true;p.x=f.content.x+x;p.y=y-scroll_y;return p;}        // settings header
- if(page.dashboard||section->id!=page.panel)return p;                              // another page
- p.visible=true;p.x=f.content.x+x;p.y=header_height+(y-section->top)-scroll_y;
+ if(page.dashboard)return p;
+ // The same selected line and voice are available from both pages. Put
+ // the requested controls first and keep the other group directly below.
+ int offset=0;
+ if(section->id!=page.panel){
+  if(page.panel==PanelId::VoiceGenerator&&section->id==PanelId::TextEditor)offset=voice_section.height();
+  else if(page.panel==PanelId::TextEditor&&section->id==PanelId::VoiceGenerator)offset=dialogue_section.height();
+  else return p;
+ }
+ p.visible=true;p.x=f.content.x+x;p.y=header_height+offset+(y-section->top)-scroll_y;
  return p;
 }
 // The band a control belongs to, from its classic height.
@@ -98,6 +109,8 @@ inline int content_height(const Page& page,const std::vector<PanelSection>& sect
   const auto last=tile(f,sections.size()-1,0);
   return last.y+last.height+20;
  }
+ if(uses_dialogue(page.panel))
+  return header_height+dialogue_section.height()+voice_section.height()+20;
  for(const auto& s:sections)if(s.id==page.panel)return header_height+s.height()+20;
  return header_height;
 }

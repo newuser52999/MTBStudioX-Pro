@@ -2794,7 +2794,9 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
       if(GetParent(child.window)!=w)continue;
       const auto* band=mtb::app::studio::section_of(panel_sections,child.y);
       if(!band)continue;
-      const bool expected=page?(!page->dashboard&&page->panel==band->id):panel_layout.visible(band->id);
+      using mtb::app::studio::uses_dialogue;
+      const bool expected=page?(!page->dashboard&&(page->panel==band->id||
+                               (uses_dialogue(page->panel)&&uses_dialogue(band->id)))):panel_layout.visible(band->id);
       if((IsWindowVisible(child.window)!=FALSE)!=expected){
        window_self_test_runner.note("unexpected visibility for control "+std::to_string(GetDlgCtrlID(child.window)));
        return false;
@@ -2818,8 +2820,11 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
      SendMessageW(w,WM_COMMAND,MAKEWPARAM(static_cast<WORD>(studio_nav_base+i),BN_CLICKED),reinterpret_cast<LPARAM>(studio_nav[i]));
      ok=studio_page==pages[i]&&IsWindowVisible(studio_nav[i])&&panels_match(&pages[i]);
      for(std::size_t t=0;ok&&t<studio_tiles.size();++t)ok=IsWindowVisible(studio_tiles[t])==(pages[i].dashboard?TRUE:FALSE);
-     // One known control per page where there is one: the dialogue list.
-     if(ok)ok=(IsWindowVisible(GetDlgItem(w,303))!=FALSE)==(!pages[i].dashboard&&pages[i].panel==mtb::app::PanelId::TextEditor);
+     // Verify actual control IDs independently of the section coordinates.
+     const bool speech=pages[i].panel==mtb::app::PanelId::TextEditor||pages[i].panel==mtb::app::PanelId::VoiceGenerator;
+     for(int id:{303,312,313,314,317})
+      if((IsWindowVisible(GetDlgItem(w,id))!=FALSE)!=speech)ok=false;
+     if((IsWindowVisible(GetDlgItem(w,146))!=FALSE)!=(pages[i].panel==mtb::app::PanelId::Physics))ok=false;
      if(!ok){
       window_self_test_runner.note("failed page "+mtb::text::wide_to_utf8(mtb::app::studio::page_title(pages[i])));
       break;
