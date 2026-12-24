@@ -612,6 +612,16 @@ class EnhancedEpisodicMemoryStore final {
       r.verified = verified != 0;
       r.tags.resize(tag_count);
       for (auto& t : r.tags) if (!(in >> std::quoted(t))) return false;
+      // Legacy V1/V2 records did not carry device identity. Downgrade their
+      // measured provenance before V3 validation requires hardware identity.
+      // Preserve estimates/simulations as such, but never infer measured
+      // device compatibility from an old record.
+      if (!version3 &&
+          (r.benchmark_evidence == BenchmarkEvidenceKind::Measured ||
+           r.benchmark_evidence == BenchmarkEvidenceKind::IndependentlyReproduced))
+        r.benchmark_evidence = BenchmarkEvidenceKind::LegacyUnclassified;
+      if (!version2 && !r.metric_name.empty())
+        r.benchmark_evidence = BenchmarkEvidenceKind::LegacyUnclassified;
       if (!valid(r) || !ids.insert(r.id).second) return false;
       const auto stored_hash = learning_detail::hex64(
           learning_detail::fnv1a64(version3 ? canonical(r) : canonical_legacy(r)));
@@ -620,11 +630,6 @@ class EnhancedEpisodicMemoryStore final {
       // Re-key them during migration so benchmarks from different devices can
       // coexist without collapsing into one evidence record.
       if (!version3) {
-        if (!version2 || r.benchmark_evidence == BenchmarkEvidenceKind::Measured ||
-            r.benchmark_evidence == BenchmarkEvidenceKind::IndependentlyReproduced)
-          r.benchmark_evidence = r.metric_name.empty()
-              ? BenchmarkEvidenceKind::NotRecorded
-              : BenchmarkEvidenceKind::LegacyUnclassified;
         r.content_id = learning_detail::hex64(
             learning_detail::fnv1a64(canonical(r)));
       }
