@@ -46,7 +46,7 @@ int main() {
  pose[0].translation={1.0,0.0,0.0};
  if(!has(evaluate_character_deformation(mesh,pose,tight),DeformationDefect::ExcessiveDisplacement)) return 6;
  pose[0]=identity;
- pose[0].scale={1.0,1.0,1.0e-12};
+ pose[0].scale={1.0e-12,1.0,1.0};
  if(!has(evaluate_character_deformation(mesh,pose),DeformationDefect::CollapsedTriangle)) return 7;
  pose[0]=identity;
  auto broken=mesh;
