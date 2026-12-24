@@ -199,9 +199,13 @@ class EnhancedKnowledgeBase final {
   static constexpr std::size_t kMaxEntries = 8192;
 
   static bool valid(const KnowledgeEntry& e) {
-    if (e.id.empty() || e.id.size() > 192 || e.domain.size() > 64 ||
+    const bool known_domain = e.domain == "shared" || e.domain == "game" ||
+        e.domain == "asset3d" || e.domain == "animation" ||
+        e.domain == "movie" || e.domain == "simulation";
+    if (e.id.empty() || e.id.size() > 192 || !known_domain ||
         e.title.empty() || e.title.size() > 512 || e.content.empty() ||
-        e.content.size() > 65536 || e.source.size() > 2048 || e.tags.size() > 64)
+        e.content.size() > 65536 || e.source.size() > 2048 ||
+        e.confidence > 100 || e.tags.size() > 64)
       return false;
     for (const auto& t : e.tags) if (t.empty() || t.size() > 128) return false;
     return true;
