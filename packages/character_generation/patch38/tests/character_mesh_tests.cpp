@@ -218,5 +218,15 @@ int main() {
  invalid_pose=grip_pose;
  invalid_pose.fingers[finger_index].flexion_degrees[1]=std::numeric_limits<double>::infinity();
  if(character::bind_hand_pose(rig.rig,character::HandSide::Right,invalid_pose,right_rotations)) return 45;
- std::cout<<"character_mesh_tests: 45 checks passed\n"; return 0;
+ auto duplicate_rig=rig.rig;
+ duplicate_rig.joints.push_back(duplicate_rig.joints[joint_index("left_index_1")]);
+ if(character::bind_hand_pose(duplicate_rig,character::HandSide::Left,grip_pose,unchanged)||
+    unchanged.size()!=1U||unchanged[0].pitch_degrees!=7.0) return 46;
+ auto malformed_rig=rig.rig;
+ malformed_rig.joints[joint_index("left_wrist")].parent=-1;
+ if(character::bind_hand_pose(malformed_rig,character::HandSide::Left,grip_pose,unchanged)||
+    unchanged.size()!=1U||unchanged[0].pitch_degrees!=7.0) return 47;
+ if(character::bind_hand_pose(rig.rig,static_cast<character::HandSide>(2),grip_pose,unchanged)||
+    unchanged.size()!=1U||unchanged[0].pitch_degrees!=7.0) return 48;
+ std::cout<<"character_mesh_tests: 48 checks passed\n"; return 0;
 }
