@@ -99,6 +99,30 @@ int main() {
     check(report.readiness == Readiness::Incomplete,
           "Visual/audio gates require both automation and human review", failures);
 
+    auto wrong_video_review = assessments;
+    for (auto& item : wrong_video_review) {
+        if (item.requirement == RequirementId::VideoAudioSync) {
+            item.evidence = {evidence(EvidenceKind::AutomatedTest),
+                             evidence(EvidenceKind::AudioReview)};
+            break;
+        }
+    }
+    report = evaluate_aaa_readiness(profile, wrong_video_review);
+    check(report.readiness == Readiness::Incomplete,
+          "A/V synchronization requires both visual and audio review", failures);
+
+    auto wrong_audio_review = assessments;
+    for (auto& item : wrong_audio_review) {
+        if (item.requirement == RequirementId::AudioMixSpatial) {
+            item.evidence = {evidence(EvidenceKind::AutomatedTest),
+                             evidence(EvidenceKind::VisualReview)};
+            break;
+        }
+    }
+    report = evaluate_aaa_readiness(profile, wrong_audio_review);
+    check(report.readiness == Readiness::Incomplete,
+          "Audio mix quality requires audio listening review", failures);
+
     auto duplicate = assessments;
     duplicate.push_back(duplicate.front());
     report = evaluate_aaa_readiness(profile, duplicate);
