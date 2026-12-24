@@ -161,7 +161,7 @@ public:
     const auto before = grants_.size();
     grants_.erase(std::remove_if(grants_.begin(), grants_.end(),
         [now_ms](const GrantState& s) {
-          return s.finished || (!s.started && now_ms > s.grant.expires_at_ms);
+          return s.finished || now_ms > s.grant.expires_at_ms;
         }), grants_.end());
     return before - grants_.size();
   }
