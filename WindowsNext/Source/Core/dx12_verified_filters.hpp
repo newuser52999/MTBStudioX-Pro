@@ -1,5 +1,6 @@
 #pragma once
 #include "dx12_resize_reuse.hpp"
+#include "dx12_vertex_study.hpp"
 #include <mutex>
 #include "intelligence/gpu_experiment.hpp"
 #include "../Shaders/verified_resize.hpp"
@@ -16,7 +17,7 @@ class GpuFilters final {
  using Bytes=gpu_lab::Bytes;
  Microsoft::WRL::ComPtr<ID3D12Device> owner_;
  Dx12ResizePipeline area_,direct_,tiled_,half_,quad_;
- bool area_ok_=false;
+ bool area_ok_=false,live_ok_=false,stream_first_=false;
  std::array<Method,2> enlarge_{},halve_{};
  std::string identity_;
  unsigned tile_width_=0;
@@ -52,6 +53,10 @@ class GpuFilters final {
  GpuFilters()=default;
 public:
  const std::string& identity()const{return identity_;}
+ bool live_preview(const Dx12Device& d)const{
+  return live_ok_&&d.active()&&owner_.Get()==d.device();
+ }
+ bool prefer_stream()const{return stream_first_;}
  unsigned tile_width()const{return tile_width_;}
  Method select(const Dx12Device& d,Shape s)const{
   if(!d.active()||owner_.Get()!=d.device())return Method::Original;
@@ -235,7 +240,13 @@ public:
     filters->reuse_[i]=check.faster();
    }
   }
-  if(verified)result.filters=std::move(filters);
+  if(!proposal.skip_stream){
+   result.vertices=sprites::measure_vertices(d,proposal.stream_first,cancelled);
+   if(cancelled||!d.active()){result.device_lost=!d.active();return result;}
+   filters->live_ok_=result.vertices.complete();
+   filters->stream_first_=result.vertices.faster();
+  }
+  if(verified||filters->live_ok_)result.filters=std::move(filters);
   return result;
  }
 };

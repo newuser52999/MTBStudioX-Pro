@@ -3,6 +3,7 @@
 #include "../../Source/Core/dx12_image_preview.hpp"
 #include "../../Source/Core/intelligence/render_validation.hpp"
 #include "../../Source/Core/dx12_verified_filters.hpp"
+#include "../../Source/Core/dx12_live_sprites.hpp"
 #include <iostream>
 #include <fstream>
 #include <stdexcept>
@@ -11,11 +12,9 @@ namespace lab=mtb::ai::v2::resize_lab;
 #define REQUIRE(expr) do{if(!(expr))throw std::runtime_error(#expr);}while(false)
 constexpr UINT width=20,height=16;
 
-static lab::Bytes draw(mtb::Dx12Device& device,const mtb::RgbaImage& input,mtb::upscale::RenderPlan plan,std::shared_ptr<const mtb::GpuFilters> filters={}){
+template<class Record>
+static lab::Bytes draw_target(mtb::Dx12Device& device,Record record){
     auto* d=device.device();
-    mtb::sprites::ImagePreview preview;
-    REQUIRE(preview.prepare(device,input,width,height,plan,filters));
-    REQUIRE(preview.uses_compute()==bool(filters));
     ComPtr<ID3D12CommandAllocator> allocator;
     ComPtr<ID3D12GraphicsCommandList> list;
     REQUIRE(SUCCEEDED(d->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,IID_PPV_ARGS(&allocator))));
@@ -59,7 +58,7 @@ static lab::Bytes draw(mtb::Dx12Device& device,const mtb::RgbaImage& input,mtb::
     D3D12_RECT bounds{0,0,LONG(width),LONG(height)};
     list->RSSetViewports(1,&viewport);
     list->RSSetScissorRects(1,&bounds);
-    REQUIRE(preview.record(device,list.Get(),input));
+    REQUIRE(record(list.Get()));
     D3D12_RESOURCE_BARRIER barrier{};
     barrier.Transition={target.Get(),D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
                         D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_COPY_SOURCE};
@@ -86,6 +85,60 @@ static lab::Bytes draw(mtb::Dx12Device& device,const mtb::RgbaImage& input,mtb::
     D3D12_RANGE written{0,0};
     readback->Unmap(0,&written);
     return result;
+}
+
+static lab::Bytes draw(mtb::Dx12Device& device,const mtb::RgbaImage& input,mtb::upscale::RenderPlan plan,
+                       std::shared_ptr<const mtb::GpuFilters> filters={}){
+    mtb::sprites::ImagePreview preview;
+    REQUIRE(preview.prepare(device,input,width,height,plan,filters));
+    REQUIRE(preview.uses_compute()==bool(filters));
+    return draw_target(device,[&](auto* list){return preview.record(device,list,input);});
+}
+
+// Drive the same vertex path as CharacterPreview. Compare every resulting
+// pixel with a simple independent rectangle oracle on the actual DX12 queue.
+static void verify_animation(mtb::Dx12Device& device){
+    using namespace mtb::sprites;
+    Dx12SpriteCache cache;
+    Dx12SpritePipeline pipe;
+    LiveSprites live;
+    REQUIRE(cache.start(device.device(),2));
+    REQUIRE(pipe.start(device.device(),DXGI_FORMAT_R8G8B8A8_UNORM));
+    live.configure(true,true);
+    constexpr unsigned frames=256;
+    std::uint64_t revision=0;
+    for(unsigned i=0;i<frames;++i){
+        const unsigned x=i%13;
+        const unsigned y=(i/13)%11;
+        const unsigned id=1+(i/3)%2;
+        RenderSprite sprite{{1,{double(x),double(y),8,6},{0,0,1,1,1,0}},id,0,0,1,1};
+        VertexBatch batch;
+        REQUIRE(prepare_batch(build_quads({sprite},width,height),batch));
+        REQUIRE(live.prepare_after_fence(device.device(),batch,revision));
+        REQUIRE(!live.held()&&!live.failed());
+        const auto pixels=draw_target(device,[&](auto* list){
+            if(!i){
+                if(!cache.add(device.device(),list,1,{1,1,{255,0,0,255}})||
+                   !cache.add(device.device(),list,2,{1,1,{0,255,0,255}}))return false;
+            }
+            return record_sprites(list,pipe,live.buffer(),batch,cache.textures(),cache.slots());
+        });
+        if(!i)cache.release_staging_after_fence();
+        auto duplicate=batch;
+        live.presented(std::move(batch),++revision);
+        REQUIRE(live.prepare_after_fence(device.device(),duplicate,revision));
+        REQUIRE(live.held());
+        for(unsigned row=0;row<height;++row)for(unsigned col=0;col<width;++col){
+            const bool inside=col>=x&&col<x+8&&row>=y&&row<y+6;
+            const auto* p=pixels.data()+4*(row*width+col);
+            REQUIRE(p[0]==(inside&&id==1?255:0)&&p[1]==(inside&&id==2?255:0)&&p[2]==0&&p[3]==255);
+        }
+    }
+    REQUIRE(live.reuses()>0&&live.reuses()<frames&&live.uploads()==frames&&live.holds()==frames);
+    REQUIRE(live.tuner().rounds()>=1);
+    std::cout<<"PASS live sprite draws "<<frames<<" pixels "<<frames*width*height
+             <<" streamed "<<live.reuses()<<" fresh "<<frames-live.reuses()<<" held "<<live.holds()
+             <<" rounds "<<live.tuner().rounds()<<" switches "<<live.tuner().switches()<<std::endl;
 }
 
 int main(int argc,char** argv){
@@ -127,6 +180,9 @@ int main(int argc,char** argv){
         REQUIRE(study.filters&&study.area.passed&&study.direct.passed&&study.tiled.passed);
         REQUIRE(study.software!=physical);
         for(const auto* pass:{&study,&wide}){
+            std::cout<<pass->vertices.report()<<std::endl;
+            REQUIRE(pass->vertices.complete()&&pass->filters->live_preview(device));
+            REQUIRE(pass->filters->prefer_stream()==pass->vertices.faster());
             REQUIRE(pass->half.passed&&pass->quad.passed);
             for(std::size_t i=0;i<pass->races.size();++i){
                 const auto& race=pass->races[i];
@@ -193,6 +249,8 @@ int main(int argc,char** argv){
         // D3D12 can return the same device singleton for repeated WARP starts.
         if(physical)REQUIRE(other.start_warp());
         REQUIRE(!study.filters->verified(other,{61,53,23,19}));
+        REQUIRE(!study.filters->live_preview(other));
+        verify_animation(device);
         cancelled=true;
         REQUIRE(!mtb::GpuFilters::evaluate(device,pipeline,{},cancelled).filters);
         mtb::RgbaImage input{60,48,{}};

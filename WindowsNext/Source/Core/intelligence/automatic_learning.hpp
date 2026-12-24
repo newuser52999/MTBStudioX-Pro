@@ -572,6 +572,20 @@ inline void study_gpu(LocalLlmProvider& provider,const Inputs& material,const Re
         note.provenance+="; latency review=";
         note.provenance+=gpu::name(work.slowdown);
     }
+    if(!(health.mask&gpu::stream_bit)||work.explicit_retest){
+        request.prompt=guidance+"For real-time DirectX 12 sprites, compare Fresh vertex uploads with Stream "
+            "which rewrites a completed buffer after its fence. Which should we benchmark first? "
+            "Reply with one word: Fresh or Stream.";
+        std::string order,source;
+        const bool answered=provider.execute_local(request,{},material.evidence,order,source);
+        if(cancelled)return;
+        trim(order);
+        proposal.stream_first=answered&&(order=="Stream"||order=="stream");
+        const bool recognized=proposal.stream_first||(answered&&(order=="Fresh"||order=="fresh"));
+        note.why_explanation+=proposal.stream_first?" Test Stream first.":recognized?
+            " Test Fresh first.":" Default to Fresh first.";
+        note.provenance+="; vertices="+(answered?source:"built-in order");
+    }
     if(health.mask)note.provenance+="; prior fault context="+health.status();
     material.annotate(note,replied);
     note.id="proposal:dx12-v2:"+learning_detail::hex64(
@@ -609,6 +623,33 @@ inline void study_gpu(LocalLlmProvider& provider,const Inputs& material,const Re
                 health.observe({trial->fault,trial->method,proposal.width(),work.device});
             }
         }
+        const auto& vertices=study.vertices;
+        if(vertices.failed){
+            gpu::Incident fault{gpu::Fault::VertexStream,gpu::Method::Original,0,work.device};
+            health.observe(fault);
+            if(work.gpu_event.kind!=fault.kind)batch.push_back(gpu_failure(fault));
+        }else if(!proposal.skip_stream&&vertices.complete()){
+            if(work.explicit_retest)health.mask&=~gpu::stream_bit;
+            const auto key="dx12-vertices:v1:"+learning_detail::hex64(learning_detail::fnv1a64(work.device));
+            Record earlier;
+            if(!store.lookup(key,earlier)){
+                auto sample=measurement(key,"DX12 vertex uploads",{0,vertices.verified});
+                sample.verified=true;
+                sample.outcome=LearningOutcome::Succeeded;
+                sample.profile_name="DX12 live preview";
+                sample.hardware_backend=study.software?"WARP software":"DirectX 12";
+                sample.hardware_vendor=study.adapter;
+                sample.hardware_runtime_version=work.device;
+                sample.metric_name="stream_over_fresh_cpu_upload_time";
+                sample.metric_value=vertices.stream.median()/vertices.fresh.median();
+                sample.why_explanation=vertices.report();
+                sample.parameters_summary="16 GPU readbacks, one warmup pair, seven timed pairs";
+                sample.provenance=work.device+" / generated vertex batches";
+                sample.tags={"audit-only","gpu","preview"};
+                sample.implementation_reference="Source/Core/dx12_vertex_study.hpp";
+                batch.push_back(std::move(sample));
+            }
+        }
         const bool reuse_failed=std::any_of(study.reuse.begin(),study.reuse.end(),[](const auto& r){return r.failed;});
         const bool reuse_passed=std::all_of(study.reuse.begin(),study.reuse.end(),[](const auto& r){return r.complete();});
         if(reuse_failed){
@@ -625,6 +666,7 @@ inline void study_gpu(LocalLlmProvider& provider,const Inputs& material,const Re
     if(!result.health_message.empty())result.gpu_message+="\r\n"+result.health_message;
     if(work.explicit_retest&&(result.before.mask||result.before.damaged)&&
        !health.mask&&!health.damaged)result.gpu_message+="\r\nRetest passed. GPU restrictions cleared.";
+    if(!proposal.skip_stream)result.gpu_message+="\r\n"+study.vertices.report();
     for(std::size_t i=0;i<study.races.size();++i){
         const auto& race=study.races[i];
         if(!race.shape.dw)continue;
@@ -846,7 +888,8 @@ inline Result run(const fs::path& dir, const sim_make::AiPolicy& policy, LocalLl
             // this layout while inference was in flight. Keep that sample.
             batch.erase(std::remove_if(batch.begin(),batch.end(),[&](const Record& r){
                 Record saved;
-                return (r.id.find("dx12-time:v1:")==0||r.id.find("dx12-bench:v1:")==0)&&current->lookup(r.id,saved);
+                return (r.id.find("dx12-time:v1:")==0||r.id.find("dx12-bench:v1:")==0||
+                        r.id.find("dx12-vertices:v1:")==0)&&current->lookup(r.id,saved);
             }),batch.end());
             if(!batch.empty()&&!current->record_and_save(std::move(batch),path,result.changed,true))
                 return fail("Learning update failed. Check space and file permissions.");

@@ -2,7 +2,7 @@ name: Native Windows local model
 on:
   workflow_dispatch:
   push:
-    branches: [codex-ai-v2-managed-server-20261224-development, codex-ai-v2-verified-learning-20261224-development, codex-ai-v2-online-render-20261224-development, codex-ai-v2-dx12-gpu-20261224-development, codex-ai-v2-dx12-autotune-20261224-development]
+    branches: [codex-ai-v2-managed-server-20261224-development, codex-ai-v2-verified-learning-20261224-development, codex-ai-v2-online-render-20261224-development, codex-ai-v2-dx12-gpu-20261224-development, codex-ai-v2-dx12-autotune-20261224-development, codex-ai-v2-dx12-realtime-20261224-development]
     paths:
       - 'WindowsNext/**'
       - '.github/workflows/windows-local-model.yml'

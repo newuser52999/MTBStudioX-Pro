@@ -1,0 +1,77 @@
+#pragma once
+#include "dx12_sprite_buffer.hpp"
+#include "intelligence/gpu_live.hpp"
+
+namespace mtb::sprites {
+// A single viewport owns this object. The next prepare is legal only after
+// completion of the previous draw. Never replace an in-flight vertex buffer.
+class LiveSprites {
+    using Tuner=ai::v2::gpu::UploadTuner;
+    Dx12SpriteBuffer buffer_;
+    VertexBatch previous_;
+    ai::v2::gpu::FrameHold hold_;
+    Tuner tuner_;
+    Tuner::Decision decision_{};
+    double elapsed_=0;
+    bool active_=false,held_=false,failed_=false;
+    unsigned uploads_=0,reuses_=0,holds_=0;
+public:
+    const Dx12SpriteBuffer& buffer()const{return buffer_;}
+    bool held()const{return held_;}
+    bool failed()const{return failed_;}
+    unsigned uploads()const{return uploads_;}
+    unsigned reuses()const{return reuses_;}
+    unsigned holds()const{return holds_;}
+    const Tuner& tuner()const{return tuner_;}
+
+    void configure(bool enabled,bool prefer_stream){
+        active_=enabled;
+        hold_={};
+        tuner_=Tuner(prefer_stream);
+        previous_={};
+        failed_=held_=false;
+        uploads_=reuses_=holds_=0;
+    }
+
+    bool prepare_after_fence(ID3D12Device* device,const VertexBatch& batch,std::uint64_t revision){
+        held_=false;
+        if(!device||batch.vertices.empty())return false;
+        // Retain only a bounded amount of scene data. Large scenes keep
+        // their original path without pinning a second copy of the geometry.
+        const bool eligible=active_&&!failed_&&batch.vertices.size()<=64*6;
+        if(eligible&&hold_.current(revision)&&ai::v2::gpu::same_draw(previous_,batch)){
+            held_=true;
+            ++holds_;
+            return true;
+        }
+        hold_={};
+        if(!eligible){
+            previous_={};
+            decision_={};
+            return upload_vertices(device,batch,buffer_);
+        }
+        const auto count=batch.vertices.size();
+        decision_=tuner_.next(count,buffer_.resource&&buffer_.capacity<=64*6*sizeof(Vertex)&&buffer_.capacity>=count*sizeof(Vertex));
+        const auto start=Tuner::Clock::now();
+        bool ok=decision_.stream?write_vertices_after_fence(batch,buffer_):
+                                 upload_vertices(device,batch,buffer_);
+        elapsed_=std::chrono::duration<double,std::micro>(Tuner::Clock::now()-start).count();
+        if(!ok&&decision_.stream){
+            // The allocator and upload heap are independent of the new
+            // resource. Retry on this same frame, before any submission.
+            failed_=true;
+            decision_={};
+            if(SUCCEEDED(device->GetDeviceRemovedReason()))ok=upload_vertices(device,batch,buffer_);
+        }
+        return ok;
+    }
+    void presented(VertexBatch&& batch,std::uint64_t revision){
+        if(held_||!active_||failed_||batch.vertices.size()>64*6)return;
+        ++uploads_;
+        if(decision_.stream)++reuses_;
+        tuner_.completed(decision_,elapsed_);
+        previous_=std::move(batch);
+        hold_.mark(revision);
+    }
+};
+}

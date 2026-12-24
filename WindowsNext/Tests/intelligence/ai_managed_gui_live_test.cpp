@@ -86,6 +86,37 @@ struct Editor {
   require(item&&SendMessageW(item,CB_SETCURSEL,choice,0)==choice,"select editor option");
   SendMessageW(main,WM_COMMAND,MAKEWPARAM(control,CBN_SELCHANGE),reinterpret_cast<LPARAM>(item));
  }
+ void live_preview()const{
+  const auto read=[&]{
+   wchar_t text[2048]{};
+   SendMessageW(GetDlgItem(main,3221),WM_GETTEXT,std::size(text),reinterpret_cast<LPARAM>(text));
+   return std::wstring(text);
+  };
+  const auto counter=[](const std::wstring& line,const std::wstring& label){
+   auto pos=line.find(label);
+   return pos==std::wstring::npos?0ul:std::wcstoul(line.c_str()+pos+label.size(),nullptr,10);
+  };
+  if(IsDlgButtonChecked(main,101)!=BST_CHECKED)SendMessageW(GetDlgItem(main,101),BM_CLICK,0,0);
+  select(102,0);
+  const auto wait=[&](const auto& predicate,const char* reason){
+   try{until([&]{return predicate(read());},12000,reason);}
+   catch(...){std::wcout<<L"Preview diagnostics = "<<read()<<std::endl;throw;}
+   std::wcout<<L"Preview counters = "<<read().substr(0,230)<<std::endl;
+  };
+  wait([&](const auto& line){return counter(line,L"AI live image held ")>0;},"no retained still preview");
+  // The current source is the 28 x 22 export. Animate its two columns.
+  for(auto [id,value]:{std::pair<int,unsigned>{113,2},{114,1},{115,80}}){
+   const auto text=std::to_wstring(value);
+   require(SendMessageW(GetDlgItem(main,id),WM_SETTEXT,0,reinterpret_cast<LPARAM>(text.c_str()))!=0,"atlas field");
+  }
+  SendMessageW(GetDlgItem(main,112),BM_CLICK,0,0);
+  require(IsDlgButtonChecked(main,112)==BST_CHECKED,"character preview unavailable");
+  wait([&](const auto& line){return counter(line,L" uploads ")>=10&&counter(line,L" reused ")>0&&
+                                     counter(line,L" held ")>0;},"real-time upload and hold counters");
+  SendMessageW(GetDlgItem(main,112),BM_CLICK,0,0);
+  require(IsDlgButtonChecked(main,112)!=BST_CHECKED,"character preview still enabled");
+  std::wcout<<L"PASS live Windows image and animated sprite preview"<<std::endl;
+ }
  void dialog_result(const wchar_t* expected)const{
   HWND dialog=nullptr;
   until([&]{return (dialog=window(L"#32770"))!=nullptr;},15000,"no result dialog");
@@ -432,7 +463,11 @@ static std::string simulate_failure(const fs::path& dir){
  std::atomic<bool> cancel{false};
  auto result=automatic::run(dir,policy,offline,nullptr,event,cancel);
  require(result.snapshot&&result.changed==1,"GPU incident audit");
- std::wcout<<L"SIMULATED HalfCS dispatch failure saved while editor closed"<<std::endl;
+ event.gpu_event={gpu::Fault::VertexStream,gpu::Method::Original,0,identity};
+ require(automatic::protect(dir,event.gpu_event),"save simulated vertex failure");
+ result=automatic::run(dir,policy,offline,nullptr,event,cancel);
+ require(result.snapshot&&result.changed==1,"vertex incident audit");
+ std::wcout<<L"SIMULATED HalfCS and vertex streaming failures saved while editor closed"<<std::endl;
  return identity;
 }
 
@@ -441,15 +476,24 @@ static unsigned check_gpu_evidence(const fs::path& dir,bool restarted=false){
  EnhancedEpisodicMemoryStore store;
  require(store.load_from_file(dir/"learning.mtblearn"),"load GPU evidence");
  bool fault=false,informed=false,proposal=false,area=false,direct=false,tiled=false,half=false,quad=false;
- unsigned records=0,comparisons=0,benchmarks=0;
+ unsigned records=0,comparisons=0,benchmarks=0,vertices=0,incidents=0;
+ bool vertex_proposal=false;
  for(const auto& r:store.recall("",StudioDomain::Shared,64,false,RecallPurpose::AllEvidence)){
+  if(r.id.find("dx12-vertices:v1:")==0){
+   ++records;++vertices;
+   require(r.verified&&r.metric_name=="stream_over_fresh_cpu_upload_time"&&r.metric_value>0&&
+           r.why_explanation.find("GPU checks 16")!=std::string::npos&&
+           r.benchmark_evidence==BenchmarkEvidenceKind::Measured,"invalid live vertex evidence");
+  }
   if(r.id.find("gpu-fault:v1:")==0){
+   ++incidents;
    ++records;
    fault=!r.verified&&r.outcome==LearningOutcome::Failed&&
           r.benchmark_evidence==BenchmarkEvidenceKind::NotRecorded;
   }
   if(r.id.find("proposal:dx12-v2:")==0){
-   informed|=r.provenance.find("prior fault context=Paused until Retest: HalfCS")!=std::string::npos&&
+   vertex_proposal|=r.provenance.find("vertices=local-llm:llama-cpp/mtb-local")!=std::string::npos;
+   informed|=r.provenance.find("prior fault context=Paused until Retest: HalfCS vertex streaming")!=std::string::npos&&
              r.provenance.find("local-llm:llama-cpp/mtb-local")==0;
    ++records;
    require(!r.verified&&r.outcome==LearningOutcome::Partial,"promoted model proposal");
@@ -480,6 +524,7 @@ static unsigned check_gpu_evidence(const fs::path& dir,bool restarted=false){
   half|=r.algorithm_id=="HalfCS";
   quad|=r.algorithm_id=="QuadCS";
  }
+ require(vertex_proposal&&vertices==1&&incidents==(restarted?2u:0u),"missing live GPU research, evidence or incident");
  require(comparisons==(restarted?2u:1u),"missing device-bound comparison");
  std::wcout<<L"Verified tile configurations = "<<comparisons<<std::endl;
  require((fault&&informed)==restarted,"missing local model failure research");
@@ -655,6 +700,7 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
     app.render(test.factory.Get(),output/L"gpu-enlarged.png",{28,22,enlarged},L"GPU resize completed. Verified");
     app.file_command(105,output/L"enlarged.png");
     const auto reduced=mtb::ai::v2::resize_lab::reference_grid(enlarged,28,22,14,11);
+    app.live_preview();
     app.render(test.factory.Get(),output/L"gpu-half.png",{14,11,reduced},L"GPU resize completed. Verified");
     app.file_command(105,output/L"source.png");
     app.render(test.factory.Get(),output/L"gpu-reduction.png",test.coverage,L"GPU resize completed. Verified AreaCS");
@@ -680,7 +726,8 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
    require(app.get(3122).find(L"other tile layout")!=std::wstring::npos,"missing adaptive tile study");
    app.capture(output,L"gpu-restart.bmp");
    const auto restricted=app.get(3122);
-   require(restricted.find(L"Paused until Retest: HalfCS")!=std::wstring::npos&&
+   require(restricted.find(L"Paused until Retest: HalfCS vertex streaming")!=std::wstring::npos&&
+           restricted.find(L"Live preview CPU upload")==std::wstring::npos&&
            restricted.find(L"\r\nHalfCS ")==std::wstring::npos,"failed shader was retried at startup");
    RenderFixture test(output);
    app.select(3204,2);
@@ -694,6 +741,7 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
    const auto recovered=app.get(3122);
    std::wcout<<L"DX12 recovery = "<<recovered<<std::endl;
    require(recovered.find(L"Retest passed. GPU restrictions cleared.")!=std::wstring::npos&&
+           recovered.find(L"Live preview CPU upload")!=std::wstring::npos&&
            recovered.find(L"HalfCS ")!=std::wstring::npos,"explicit GPU recovery");
    const auto health=mtb::ai::v2::gpu::Health::load(dir,identity);
    require(!health.mask&&!health.damaged,"persistent recovery");

@@ -17,7 +17,11 @@ class Dx12Viewport {
  double gpu_ms_=-1;
  UINT stride_=0;
  bool failed_=false;
+ UINT64 revision_=0;
+ bool visible_=false;
 public:
+ void invalidate(){visible_=false;++revision_;}
+ UINT64 presented_revision()const{return visible_&&frame_ready()?revision_:0;}
  bool start(Dx12Device& d,HWND hwnd,UINT width,UINT height){
   if(chain_||!d.active()||!hwnd||!width||!height)return false;
   Microsoft::WRL::ComPtr<IDXGIFactory2> factory;
@@ -59,19 +63,24 @@ public:
    D3D12_RECT scissor{0,0,LONG(desc.Width),LONG(desc.Height)};
    list_->OMSetRenderTargets(1,&h,FALSE,nullptr);
    list_->RSSetViewports(1,&viewport);list_->RSSetScissorRects(1,&scissor);
-   if(!record(list_.Get())){list_->Close();return false;}
+   if(!record(list_.Get())){failed_=FAILED(list_->Close());return false;}
   }
   b.Transition.StateBefore=D3D12_RESOURCE_STATE_RENDER_TARGET;b.Transition.StateAfter=D3D12_RESOURCE_STATE_PRESENT;list_->ResourceBarrier(1,&b);
   if(monitor&&timestamps_){list_->EndQuery(timestamps_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);list_->ResolveQueryData(timestamps_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,2,readback_.Get(),0);}
   if(FAILED(list_->Close())){failed_=true;return false;}
   ID3D12CommandList* lists[]={list_.Get()};d.queue()->ExecuteCommandLists(1,lists);
+  const auto before=revision_;
   const HRESULT hr=present();const bool idle=fence_.wait_idle(d);
   gpu_ms_=-1;
   if(monitor&&idle&&readback_&&frequency_){void* raw=nullptr;D3D12_RANGE range{0,16};if(SUCCEEDED(readback_->Map(0,&range,&raw))){const auto* t=static_cast<const UINT64*>(raw);if(t[1]>=t[0])gpu_ms_=1000.0*double(t[1]-t[0])/double(frequency_);D3D12_RANGE written{0,0};readback_->Unmap(0,&written);}}
-  failed_=FAILED(hr)||!idle;return !failed_;
+  failed_=FAILED(hr)||!idle;
+  visible_=!failed_&&hr==S_OK&&before==revision_;
+  ++revision_;
+  return !failed_;
  }
  bool resize(Dx12Device& d,UINT width,UINT height){
   if(!active()||!d.active())return false;
+  invalidate();
   if(!width||!height)return true;
   const auto current=buffers_[0]?buffers_[0]->GetDesc():D3D12_RESOURCE_DESC{};
   if(current.Width==width&&current.Height==height)return true;
@@ -90,7 +99,7 @@ public:
  }
  // Caller must ensure GPU work has completed before releasing buffers.
  double gpu_ms()const{return gpu_ms_;}
- void stop(){timestamps_.Reset();readback_.Reset();frequency_=0;gpu_ms_=-1;fence_.stop();list_.Reset();allocator_.Reset();rtv_.Reset();for(auto& b:buffers_)b.Reset();chain_.Reset();}
+ void stop(){invalidate();timestamps_.Reset();readback_.Reset();frequency_=0;gpu_ms_=-1;fence_.stop();list_.Reset();allocator_.Reset();rtv_.Reset();for(auto& b:buffers_)b.Reset();chain_.Reset();}
  bool active()const{return chain_.Get()!=nullptr;}
  bool frame_ready()const{return active()&&!failed_;}
  HRESULT present(){return chain_?chain_->Present(1,0):E_FAIL;}

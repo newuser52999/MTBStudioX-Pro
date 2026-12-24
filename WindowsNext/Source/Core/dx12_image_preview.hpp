@@ -5,6 +5,7 @@
 #include "area_resize.hpp"
 #include "dx12_verified_filters.hpp"
 #include "intelligence/gpu_health.hpp"
+#include "intelligence/gpu_live.hpp"
 
 namespace mtb::sprites {
 class ImagePreview {
@@ -22,6 +23,8 @@ class ImagePreview {
  Dx12ResizeTransfer transfer_;
  Dx12SpriteTextures filtered_;
  gpu_lab::Shape shape_{};
+ gpu_lab::FrameHold hold_;
+ bool held_=false;
 
  bool dispatch(ID3D12GraphicsCommandList* list){
   auto transition=[&](ID3D12Resource* r,D3D12_RESOURCE_STATES before,D3D12_RESOURCE_STATES after){
@@ -39,6 +42,7 @@ class ImagePreview {
  }
 
 public:
+ bool held()const{return held_;}
  bool uses_compute()const{return shader_!=nullptr;}
  // Called for a new source or a changed preview policy after the last
  // submission fence. Filter once per upload, never per presented frame.
@@ -95,13 +99,22 @@ public:
  bool frame(Dx12Viewport& viewport,Dx12Device& device,const RgbaImage& image,UINT width,UINT height,
             bool monitor,upscale::RenderPlan plan={},std::shared_ptr<const GpuFilters> filters={},
             gpu_lab::Incident* incident=nullptr){
+  held_=false;
   if(incident)*incident={};
   if(!width||!height||!viewport.frame_ready())return false;
   // A successful clear_frame waits for its fence. Never release cached
   // resources on a failed submission or timed-out viewport.
   if(ready_&&(filters!=filters_||plan.coverage!=active_.coverage||plan.alpha_linear!=active_.alpha_linear||width!=width_||height!=height_))reset();
-  if(ready_&&shader_)return present_sprites(viewport,device,pipeline_,buffer_,batch_,filtered_,{{1,0}},monitor);
-  if(ready_)return present_sprites(viewport,device,pipeline_,buffer_,batch_,cache_.textures(),cache_.slots(),monitor);
+  if(ready_){
+   if(filters_&&filters_->live_preview(device)&&hold_.current(viewport.presented_revision())){
+    held_=true;
+    return true;
+   }
+   const bool ok=shader_?present_sprites(viewport,device,pipeline_,buffer_,batch_,filtered_,{{1,0}},monitor):
+       present_sprites(viewport,device,pipeline_,buffer_,batch_,cache_.textures(),cache_.slots(),monitor);
+   if(ok)hold_.mark(viewport.presented_revision());
+   return ok;
+  }
   if(!prepare(device,image,width,height,plan,filters))return viewport.clear_frame(device,monitor);
   bool uploaded=false;
   const bool ok=viewport.clear_frame(device,monitor,[&](ID3D12GraphicsCommandList* list){
@@ -115,6 +128,7 @@ public:
    cache_.release_staging_after_fence();
    transfer_={};resources_={}; // filtered_ owns the output until reset
    ready_=uploaded;
+   if(uploaded)hold_.mark(viewport.presented_revision());
   }
   return ok;
  }
@@ -123,6 +137,7 @@ public:
   cache_.reset_after_fence();
   filters_.reset();shader_=nullptr;resources_={};transfer_={};filtered_={};
   pipeline_={};buffer_={};batch_={};reduced_={};
+  hold_={};held_=false;
   ready_=attempted_=record_failed_=false;active_={};
  }
 };

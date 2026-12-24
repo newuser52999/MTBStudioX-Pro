@@ -116,7 +116,29 @@ struct ReuseCheck {
         return text.str();
     }
 };
+// CPU preparation time only. A separate GPU copy and readback validates
+// each changing vertex buffer before any timing can grant eligibility.
+struct VertexTrial {
+    Race::Samples fresh,stream;
+    unsigned verified=0;
+    bool failed=false;
+    bool complete()const{return !failed&&verified==16&&fresh.complete()&&stream.complete();}
+    bool faster()const{
+        return complete()&&stream.wins(fresh)>=6&&stream.median()<0.95*fresh.median();
+    }
+    std::string report()const{
+        if(failed)return "Live preview: vertex streaming failed verification.";
+        if(!complete())return "Live preview: standard uploads.";
+        std::ostringstream s;
+        s.imbue(std::locale::classic());
+        s<<"Live preview CPU upload us   fresh "<<fresh.median()<<"   stream "<<stream.median()
+         <<"   wins "<<stream.wins(fresh)<<"/7   "<<(faster()?"stream":"fresh")
+         <<"   GPU checks "<<verified;
+        return s.str();
+    }
+};
 struct Study {
+    VertexTrial vertices;
     bool software=false,device_lost=false;
     std::string adapter,identity,diagnostic;
     Trial area,direct,tiled,half,quad;
@@ -135,6 +157,7 @@ struct Proposal {
     Layout layout=Layout::Square;
     unsigned blocked=0;
     bool skip_reuse=false;
+    bool stream_first=false,skip_stream=false;
     unsigned width()const{return layout==Layout::Wide?16:8;}
 };
 using Evaluate=std::function<Study(Proposal,const std::atomic<bool>&)>;
