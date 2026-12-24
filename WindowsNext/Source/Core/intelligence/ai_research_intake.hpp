@@ -191,54 +191,51 @@ public:
   // Promotion creates a verified knowledge reference only after all review gates.
   // It stores notes/formulas as text; it never compiles or executes implementation content.
   ResearchIntakeResult approve_and_promote(std::string_view id, std::string reviewer,
+                                            std::uint64_t timestamp_ms,
                                             EnhancedKnowledgeBase& knowledge) {
-    if (!research_detail::bounded(reviewer, 128, true))
-      return {ResearchIntakeCode::Invalid, "A named human reviewer is required."};
-    ResearchContribution snapshot;
-    {
-      std::lock_guard<std::mutex> lock(mutex_);
-      auto* item = find_locked(id);
-      if (!item) return {ResearchIntakeCode::NotFound, "Research contribution not found."};
-      if (item->state == ResearchReviewState::Approved || item->state == ResearchReviewState::Rejected)
-        return {ResearchIntakeCode::InvalidTransition, "Contribution is already finalised."};
-      if (!item->source_checked || item->source_url.empty() ||
-          item->licence_evidence_url.empty())
-        return {ResearchIntakeCode::SourceEvidenceMissing, "Primary source and licence evidence must be reviewed."};
-      if (item->licence != ResearchLicenceDisposition::CommercialCompatible)
-        return {ResearchIntakeCode::LicenceNotCompatible, "Licence is unknown, restricted, incompatible or not approved for commercial use."};
-      if (!item->benchmark_passed || item->benchmark_evidence.empty())
-        return {ResearchIntakeCode::BenchmarkEvidenceMissing, "A passing benchmark is required before promotion."};
-      snapshot = *item;
-    }
+    if (!research_detail::bounded(reviewer, 128, true) || timestamp_ms == 0)
+      return {ResearchIntakeCode::Invalid, "A named human reviewer and trusted timestamp are required."};
+
+    // Keep the intake lock through promotion so reject/review cannot race a
+    // successful knowledge insertion and leave contradictory final states.
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto* item = find_locked(id);
+    if (!item) return {ResearchIntakeCode::NotFound, "Research contribution not found."};
+    if (item->state == ResearchReviewState::Approved || item->state == ResearchReviewState::Rejected)
+      return {ResearchIntakeCode::InvalidTransition, "Contribution is already finalised."};
+    if (!item->source_checked || item->source_url.empty() ||
+        item->licence_evidence_url.empty())
+      return {ResearchIntakeCode::SourceEvidenceMissing, "Primary source and licence evidence must be reviewed."};
+    if (item->licence != ResearchLicenceDisposition::CommercialCompatible)
+      return {ResearchIntakeCode::LicenceNotCompatible, "Licence is unknown, restricted, incompatible or not approved for commercial use."};
+    if (!item->benchmark_passed || item->benchmark_evidence.empty())
+      return {ResearchIntakeCode::BenchmarkEvidenceMissing, "A passing benchmark is required before promotion."};
 
     KnowledgeEntry entry;
-    entry.id = "research:" + snapshot.content_id;
-    entry.domain = snapshot.studio == StudioDomain::Game ? "game" :
-      snapshot.studio == StudioDomain::Asset3D ? "asset3d" :
-      snapshot.studio == StudioDomain::Animation ? "animation" :
-      snapshot.studio == StudioDomain::Movie ? "movie" :
-      snapshot.studio == StudioDomain::Simulation ? "simulation" : "shared";
-    entry.title = snapshot.algorithm_name;
-    entry.content = snapshot.summary + "\nFormula: " + snapshot.formula +
-      "\nImplementation notes (reference only): " + snapshot.implementation_notes +
-      "\nLimitations: " + snapshot.limitations +
-      "\nBenchmark evidence: " + snapshot.benchmark_evidence;
-    entry.tags = {"algorithm", "research", snapshot.provider == ResearchProvider::Qwen ? "qwen" :
-      snapshot.provider == ResearchProvider::DeepSeek ? "deepseek" :
-      snapshot.provider == ResearchProvider::Human ? "human" : "local-model"};
-    entry.source = snapshot.source_title + " | " + snapshot.source_url +
-      " | Licence: " + snapshot.licence_id + " | Licence evidence: " +
-      snapshot.licence_evidence_url + " | Model: " + snapshot.model_name +
-      " " + snapshot.model_version + " | Reviewer: " + reviewer;
+    entry.id = "research:" + item->content_id;
+    entry.domain = item->studio == StudioDomain::Game ? "game" :
+      item->studio == StudioDomain::Asset3D ? "asset3d" :
+      item->studio == StudioDomain::Animation ? "animation" :
+      item->studio == StudioDomain::Movie ? "movie" :
+      item->studio == StudioDomain::Simulation ? "simulation" : "shared";
+    entry.title = item->algorithm_name;
+    entry.content = item->summary + "\nFormula: " + item->formula +
+      "\nImplementation notes (reference only): " + item->implementation_notes +
+      "\nLimitations: " + item->limitations +
+      "\nBenchmark evidence: " + item->benchmark_evidence;
+    entry.tags = {"algorithm", "research", item->provider == ResearchProvider::Qwen ? "qwen" :
+      item->provider == ResearchProvider::DeepSeek ? "deepseek" :
+      item->provider == ResearchProvider::Human ? "human" : "local-model"};
+    entry.source = item->source_title + " | " + item->source_url +
+      " | Licence: " + item->licence_id + " | Licence evidence: " +
+      item->licence_evidence_url + " | Model: " + item->model_name +
+      " " + item->model_version + " | Reviewer: " + reviewer;
     entry.verified = true;
     entry.confidence = 100;
-    entry.timestamp = 0; // caller may timestamp via a separate trusted clock service.
+    entry.timestamp = timestamp_ms;
     if (!knowledge.upsert(entry))
       return {ResearchIntakeCode::KnowledgeStoreRejected, "Knowledge store rejected the bounded promotion record."};
 
-    std::lock_guard<std::mutex> lock(mutex_);
-    auto* item = find_locked(id);
-    if (!item) return {ResearchIntakeCode::NotFound, "Contribution disappeared before finalisation."};
     item->human_approved = true;
     item->reviewer = std::move(reviewer);
     item->state = ResearchReviewState::Approved;
