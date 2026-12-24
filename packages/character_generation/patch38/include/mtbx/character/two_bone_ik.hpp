@@ -32,7 +32,7 @@ inline procgen::Vec3 ik_cross(procgen::Vec3 a,procgen::Vec3 b) noexcept {
  return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};
 }
 inline double ik_length(procgen::Vec3 v) noexcept {
- return std::sqrt(ik_dot(v,v));
+ return std::hypot(v.x,v.y,v.z);
 }
 // Deterministic positional solver for a two-segment arm or leg.
 // pole is a world-space point indicating the preferred bend direction.
@@ -56,8 +56,10 @@ inline bool solve_two_bone_ik(const TwoBoneIkInput& input,
  const double distance=std::clamp(raw_distance,minimum,maximum);
  procgen::Vec3 bend=ik_sub(input.pole,input.root);
  const double projection=ik_dot(bend,direction);
+ if(!std::isfinite(projection)) return false;
  bend={bend.x-direction.x*projection,bend.y-direction.y*projection,
        bend.z-direction.z*projection};
+ if(!finite_ik_vec3(bend)) return false;
  double bend_length=ik_length(bend);
  if(!std::isfinite(bend_length)) return false;
  if(bend_length<=epsilon) {
