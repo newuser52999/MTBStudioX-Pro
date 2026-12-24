@@ -33,6 +33,24 @@ int main() {
         !hits.front().match_explanation.empty(),
     "BM25 prefers relevant term frequency and returns match explanation");
 
+  check(learning_detail::terms("quartz quartz quartz").size() == 3,
+    "Tokenizer preserves repeated occurrences for BM25 term frequency");
+  check(learning_detail::unique_terms("quartz quartz quartz").size() == 1,
+    "Query terms are deduplicated so repeated query words do not multiply weight");
+
+  EnhancedKnowledgeBase tf_kb;
+  check(tf_kb.upsert({"doc:tf-high", "game", "Reservoir Candidate A",
+    "quartz quartz quartz quartz filler alpha beta gamma delta epsilon",
+    {}, "test", true, 100, 1}), "Insert high-term-frequency document");
+  check(tf_kb.upsert({"doc:tf-low", "game", "Reservoir Candidate B",
+    "quartz filler alpha beta gamma delta epsilon theta iota kappa",
+    {}, "test", true, 100, 1}), "Insert low-term-frequency document");
+  const auto tf_hits = tf_kb.search_bm25("quartz quartz", StudioDomain::Game,
+                                         false, 2, true);
+  check(tf_hits.size() == 2 && tf_hits.front().entry.id == "doc:tf-high" &&
+        tf_hits.front().score > tf_hits.back().score,
+    "BM25 ranks higher repeated term frequency above an equal-length document");
+ 
   const auto dir = std::filesystem::temp_directory_path() / "mtb_ai_knowledge_learning_test";
   std::error_code ec;
   std::filesystem::remove_all(dir, ec);
