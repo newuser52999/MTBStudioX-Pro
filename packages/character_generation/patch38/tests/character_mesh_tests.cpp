@@ -1,5 +1,6 @@
 #include "mtbx/character/character_mesh.hpp"
 #include "mtbx/character/hand_pose.hpp"
+#include "mtbx/character/hand_pose_binding.hpp"
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -188,5 +189,34 @@ int main() {
  if(character::valid_hand_pose(invalid_pose)) return 40;
  invalid_pose=grip; invalid_pose.wrist_pitch_degrees=91.0;
  if(character::valid_hand_pose(invalid_pose)) return 41;
- std::cout<<"character_mesh_tests: 41 checks passed\n"; return 0;
+ std::vector<character::JointLocalRotation> left_rotations,right_rotations;
+ auto grip_pose=grip;
+ grip_pose.wrist_pitch_degrees=15.0;
+ if(!character::bind_hand_pose(rig.rig,character::HandSide::Left,grip_pose,left_rotations)||
+    !character::bind_hand_pose(rig.rig,character::HandSide::Right,grip_pose,right_rotations)||
+    left_rotations.size()!=rig.rig.joints.size()||right_rotations.size()!=rig.rig.joints.size()) return 42;
+ const auto joint_index=[&rig](const std::string& name) {
+  for(std::size_t i=0;i<rig.rig.joints.size();++i)
+   if(rig.rig.joints[i].name==name) return i;
+  return rig.rig.joints.size();
+ };
+ const auto left_wrist=joint_index("left_wrist"),right_wrist=joint_index("right_wrist");
+ const auto left_thumb=joint_index("left_thumb_1"),right_thumb=joint_index("right_thumb_1");
+ const auto left_index=joint_index("left_index_2"),right_index=joint_index("right_index_2");
+ if(left_rotations[left_wrist].pitch_degrees!=15.0||
+    right_rotations[right_wrist].pitch_degrees!=15.0||
+    left_rotations[left_thumb].yaw_degrees!=-grip_pose.thumb_opposition_degrees||
+    right_rotations[right_thumb].yaw_degrees!=grip_pose.thumb_opposition_degrees||
+    left_rotations[left_index].pitch_degrees!=grip_pose.fingers[finger_index].flexion_degrees[1]||
+    right_rotations[right_index].pitch_degrees!=grip_pose.fingers[finger_index].flexion_degrees[1]) return 43;
+ auto incomplete_rig=rig.rig;
+ incomplete_rig.joints.erase(incomplete_rig.joints.begin()+static_cast<std::ptrdiff_t>(left_index));
+ std::vector<character::JointLocalRotation> unchanged(1);
+ unchanged[0].pitch_degrees=7.0;
+ if(character::bind_hand_pose(incomplete_rig,character::HandSide::Left,grip_pose,unchanged)||
+    unchanged.size()!=1U||unchanged[0].pitch_degrees!=7.0) return 44;
+ invalid_pose=grip_pose;
+ invalid_pose.fingers[finger_index].flexion_degrees[1]=std::numeric_limits<double>::infinity();
+ if(character::bind_hand_pose(rig.rig,character::HandSide::Right,invalid_pose,right_rotations)) return 45;
+ std::cout<<"character_mesh_tests: 45 checks passed\n"; return 0;
 }
