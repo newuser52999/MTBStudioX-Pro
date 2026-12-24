@@ -22,6 +22,24 @@ public static class SparringCheck {
         if (SendMessageTimeout(w,msg,(IntPtr)key,IntPtr.Zero,2,10000,out result)==IntPtr.Zero)
             throw new Exception("Editor not responding");
     }
+    static void CheckPreview(IntPtr owner, uint pid, int command, string title, int action) {
+        if(GetMenuState(GetMenu(owner),(uint)command,0)==uint.MaxValue)
+            throw new Exception("Missing "+title);
+        Send(owner,0x111,command);
+        IntPtr panel=IntPtr.Zero;
+        uint actual;
+        while((panel=FindWindowEx(IntPtr.Zero,panel,"MTBGamePreview","MTBStudioX Pro - "+title))!=IntPtr.Zero) {
+            GetWindowThreadProcessId(panel,out actual);
+            if(actual==pid && GetWindow(panel,4)==owner)break;
+        }
+        if(panel==IntPtr.Zero)throw new Exception("Cannot open "+title);
+        Send(panel,0x100,action);
+        Send(panel,0x100,'P');
+        System.Threading.Thread.Sleep(250);
+        Send(panel,0x100,'N');
+        Send(panel,0x100,27);
+        if(IsWindow(panel))throw new Exception("Cannot close "+title);
+    }
     public static void Verify(IntPtr owner, uint pid) {
         uint actual;
         GetWindowThreadProcessId(owner,out actual);
@@ -40,8 +58,11 @@ public static class SparringCheck {
         Send(panel,0x100,'R');
         Send(panel,0x100,27);
         if(IsWindow(panel)||!IsWindowEnabled(toggle))throw new Exception("Preview control did not return");
+        CheckPreview(owner,pid,252,"AI racing",'A');
+        CheckPreview(owner,pid,253,"NPC navigation",'F');
     }
 }
 '@
 [SparringCheck]::Verify($Editor.MainWindowHandle,$Editor.Id)
 Write-Host 'AI sparring opened, restarted, closed and restored Fighting test.'
+Write-Host 'AI racing and NPC navigation launched and closed in the editor.'

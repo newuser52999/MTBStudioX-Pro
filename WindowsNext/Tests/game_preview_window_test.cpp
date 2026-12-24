@@ -1,0 +1,43 @@
+#include "../Source/AppShell/game_preview_window.hpp"
+int main(){
+    using namespace mtb;
+    HWND owner=CreateWindowW(L"STATIC",L"Preview test",WS_OVERLAPPEDWINDOW,0,0,400,200,
+        nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
+    if(!owner)return 1;
+    ShowWindow(owner,SW_SHOW);
+    shell::GamePreviewWindow ui;
+    for(auto mode:{lab::Task::Racing,lab::Task::Npc}){
+        ui.show(owner,{},mode);
+        HWND panel=GetFocus();
+        auto game=ui.active();
+        if(!panel||GetWindow(panel,GW_OWNER)!=owner||!game||game->task!=mode||!game->paused)return 2;
+        UpdateWindow(panel);
+        auto key=[&](WPARAM code){SendMessageW(panel,WM_KEYDOWN,code,0);SendMessageW(panel,WM_KEYUP,code,0);};
+        if(game->racing()){
+            key('A');
+            if(game->race.assist)return 3;
+        }else{
+            key('F');
+            if(!game->nav.follow)return 4;
+            SendMessageW(panel,WM_LBUTTONDOWN,0,MAKELPARAM(265,266));
+            if(game->nav.follow||game->nav.target.x!=0||game->nav.target.y!=8)return 5;
+        }
+        key('P');
+        SendMessageW(panel,WM_KEYDOWN,VK_RIGHT,0);
+        Sleep(55);ui.update({});
+        if(!game->ticks||!game->keys.right)return 6;
+        if(game->racing()?game->race.cars[1].body.x<=0:game->nav.player.x<=-3)return 7;
+        SetFocus(owner);
+        auto ticks=game->ticks;
+        Sleep(35);ui.update({});
+        if(!game->paused||game->keys.right||game->ticks!=ticks)return 8;
+        SetFocus(panel);
+        key('N');
+        if(game->ticks || !game->paused || game->seed!=lab::demo_seed+1)return 9;
+        key('R');
+        if(game->seed!=lab::demo_seed+1)return 10;
+        key(VK_ESCAPE);
+        if(ui.active()||IsWindow(panel))return 11;
+    }
+    DestroyWindow(owner);
+}

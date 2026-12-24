@@ -95,16 +95,17 @@ struct Circuit {
                 float(speed/16),float(limit(x)/16),float(limit(x+5)/16),
                 float((center(x+5)-y)/5),float(heading)};
     }
-    int advance(const Controls& controls,int& progress){
+    bool tick(const Controls& controls){
         const double steering=std::clamp(double(controls[0]),-1.,1.);
         const double pedal=std::clamp(double(controls[1]),-1.,1.);
-        for(int i=0;i<repeat;++i){
-            speed=std::clamp(speed+dt*pedal*(pedal>0?6:10),0.,20.);
-            heading+=dt*speed*std::tan(steering*.35)/2.7;
-            x+=dt*speed*std::cos(heading);
-            y+=dt*speed*std::sin(heading);
-            if(std::abs(center(x)-y)>2 || speed>limit(x)+2.5 || std::abs(heading)>1.4)return -1;
-        }
+        speed=std::clamp(speed+dt*pedal*(pedal>0?6:10),0.,20.);
+        heading+=dt*speed*std::tan(steering*.35)/2.7;
+        x+=dt*speed*std::cos(heading);
+        y+=dt*speed*std::sin(heading);
+        return std::abs(center(x)-y)<=2 && speed<=limit(x)+2.5 && std::abs(heading)<=1.4;
+    }
+    int advance(const Controls& controls,int& progress){
+        for(int i=0;i<repeat;++i)if(!tick(controls))return -1;
         if(x>=20*(progress+1))++progress;
         return progress==6?1:0;
     }

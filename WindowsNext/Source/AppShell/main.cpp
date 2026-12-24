@@ -11,6 +11,8 @@
 #include "../Core/hybrid_engine.hpp"
 #include "local_ai_panel.hpp"
 #include "sparring_window.hpp"
+#include "game_preview_window.hpp"
+#include "game_preview_scene.hpp"
 #include "../Core/windows_wasapi_backend.hpp"
 #include "../Core/fighting_animation_config.hpp"
 #include "../Core/fighting_roster_config.hpp"
@@ -289,6 +291,7 @@ static std::array<mtb::scene2d::Bounds,2> fighting_positions{{{100,0,40,100},{50
 #ifdef MTB_ENABLE_SDL3
 static mtb::input::SdlGamepads sdl_devices;
 #endif
+static mtb::shell::GamePreviewWindow game_preview;
 static mtb::shell::SparringWindow sparring_window(fighting_preview,fighting_positions);
 static std::array<mtb::input::GamepadState,4> selected_inputs{};
 static std::array<mtb::survival::ControlInput,4> mapped_inputs{};
@@ -318,6 +321,17 @@ static void refresh_calibration(HWND w){
  CheckDlgButton(w,139,controller_profiles[p].mapping.invert_y?BST_CHECKED:BST_UNCHECKED);
 }
 static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
+ using Preview=mtb::shell::GamePreviewWindow;
+ if(m==WM_COMMAND&&(LOWORD(a)==Preview::Racing||LOWORD(a)==Preview::Navigation)){
+  const bool racing=LOWORD(a)==Preview::Racing;
+  try{game_preview.show(w,config_path(),racing?mtb::lab::Task::Racing:mtb::lab::Task::Npc);}
+  catch(...){
+   MessageBoxW(w,racing?L"Cannot open racing. Check AI/Training/active-racing.mtb.":
+                        L"Cannot open navigation. Check AI/Training/active-npc.mtb.",
+               L"Game preview",MB_OK|MB_ICONWARNING);
+  }
+  return 0;
+ }
  if(m==WM_COMMAND&&LOWORD(a)==mtb::shell::SparringWindow::Menu){
   if(fighting_preview_active){
    MessageBoxW(w,L"Stop Fighting test first. Your current match is still running.",L"AI sparring",MB_OK);
@@ -460,6 +474,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  try{local_ai.initialize(w,config_path());}catch(...){ /* AI is optional at startup. */ }
  if(auto menu=GetMenu(w)){
   AppendMenuW(menu,MF_STRING,mtb::shell::SparringWindow::Menu,L"AI &sparring");
+  AppendMenuW(menu,MF_STRING,Preview::Racing,L"AI &racing");
+  AppendMenuW(menu,MF_STRING,Preview::Navigation,L"NPC &navigation");
   DrawMenuBar(w);
  }
  const wchar_t* graphics[]={L"DirectX 12 (requested)",L"Vulkan (not connected)",L"OpenGL (not connected)"};
@@ -1321,6 +1337,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  sdl_states=sdl_devices.read_all();
 #endif
  for(unsigned i=0;i<4;++i){selected_inputs[i]=player_providers.read(i,{states[i],sdl_states[i],custom_bridge.read(i)});mtb::input::map_gamepad(selected_inputs[i],controller_profiles[i].mapping,mapped_inputs[i]);}
+  game_preview.update(selected_inputs[0]);
   hybrid_engine.update_inputs(selected_inputs);
   if(hybrid_engine.project().open()){
    static bool previous_primary=false,previous_jump=false,previous_interact=false;
@@ -1426,6 +1443,13 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  frame_ok=mtb::sprites::update_characters(fighters,animation_delta)&&character_preview.stage_frame(viewport,dx12,stage_background,stage_camera,stage_zoom,scene,fighters,bindings,preview_rect.right,preview_rect.bottom,monitoring);
  }
+ else if(character_mode && game_preview.active()){
+  mtb::shell::GamePreviewScene projection;
+  frame_ok=projection.build(*game_preview.active(),preview_atlas,opponent_loaded?&opponent_atlas:nullptr,
+                            preview_rect.right,preview_rect.bottom) &&
+   character_preview.stage_frame(viewport,dx12,stage_background,stage_camera,stage_zoom,projection.scene,
+    projection.actors,projection.textures,preview_rect.right,preview_rect.bottom,monitoring);
+ }
  else if(character_mode){frame_ok=mtb::sprites::update_characters(preview_characters,character_playing?animation_delta:0)&&character_preview.frame(viewport,dx12,character_scene,preview_characters,{{1,1,preview_atlas.width,preview_atlas.height}},preview_rect.right,preview_rect.bottom,monitoring);}
   else frame_ok=gpu_preview.frame(viewport,dx12,imported_image,UINT(preview_rect.right),UINT(preview_rect.bottom),monitoring);
   if(character_mode&&frame_ok&&!preview_characters.empty()){
@@ -1520,6 +1544,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   return 0;
  }
  if(m==WM_DESTROY){
+  game_preview.close();
   sparring_window.close();
   local_ai.shutdown();
 #ifdef MTB_ENABLE_SDL3

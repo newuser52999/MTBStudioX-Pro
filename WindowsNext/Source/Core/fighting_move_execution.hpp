@@ -11,7 +11,14 @@ public:
  bool add(Move m){if(!m.id||!m.duration||m.active_begin>=m.active_end||m.active_end>m.duration)return false;for(auto v:moves_)if(v.id==m.id)return false;moves_.push_back(m);return true;}
  bool start(std::uint64_t id,mtb::sprites::AnimationController& animation){
  if(current_.id)return false;
- for(auto m:moves_)if(m.id==id){current_=m;age_=0;animation.begin_attack();return true;}return false;
+ for(const auto& m:moves_){
+  if(m.id!=id)continue;
+  current_=m;
+  age_=0;
+  animation.begin_attack();
+  return true;
+ }
+ return false;
  }
  void cancel(mtb::sprites::AnimationController& animation){current_={};age_=0;animation.reset();}
  bool hitbox_active()const{return current_.id&&age_>=current_.active_begin&&age_<current_.active_end;}
