@@ -251,6 +251,55 @@ int main() {
   check(recalled.size() == 1 && recalled.front().root_cause == "integral-windup",
     "Verified failure explanation survives retention pressure");
 
+  EnhancedEpisodicMemoryStore retrieval_store(8);
+  AlgorithmLearningRecord implementation_record;
+  implementation_record.id = "lr:implementation-reference";
+  implementation_record.studio = StudioDomain::Animation;
+  implementation_record.algorithm_id = "algo:motion-retargeting";
+  implementation_record.outcome = LearningOutcome::Succeeded;
+  implementation_record.verified = true;
+  implementation_record.quality_score = 0.9;
+  implementation_record.tick = 20;
+  implementation_record.implementation_reference = "docs/dstar_lite_implementation.md";
+  implementation_record.provenance = "Recast Detour navigation integration study";
+  implementation_record.licence = "BSD-3-Clause";
+  implementation_record.hardware_backend = "AMD gfx1150 CPU fallback";
+  implementation_record.why_explanation = "Verified motion retargeting reference.";
+  check(retrieval_store.record(implementation_record),
+    "Insert algorithm record with implementation and provenance metadata");
+  AlgorithmLearningRecord repeated_term_record = implementation_record;
+  repeated_term_record.id = "lr:term-frequency";
+  repeated_term_record.algorithm_id = "algo:alternative";
+  repeated_term_record.implementation_reference.clear();
+  repeated_term_record.provenance.clear();
+  repeated_term_record.licence.clear();
+  repeated_term_record.hardware_backend.clear();
+  repeated_term_record.why_explanation =
+      "quartz quartz quartz quartz repeated term frequency retrieval benchmark.";
+  repeated_term_record.tick = 21;
+  check(retrieval_store.record(repeated_term_record),
+    "Insert term-frequency comparison record");
+
+  const auto reference_hits = retrieval_store.recall(
+      "dstar lite implementation reference", StudioDomain::Animation, 4, true);
+  check(!reference_hits.empty() &&
+        reference_hits.front().id == "lr:implementation-reference",
+    "Recall searches implementation references and provenance metadata");
+
+  const auto single_term_hits = retrieval_store.recall(
+      "quartz", StudioDomain::Animation, 4, false);
+  const auto repeated_query_hits = retrieval_store.recall(
+      "quartz quartz quartz quartz", StudioDomain::Animation, 4, false);
+  check(single_term_hits.size() == repeated_query_hits.size() &&
+        !single_term_hits.empty() &&
+        single_term_hits.front().id == repeated_query_hits.front().id,
+    "Repeated query terms do not artificially multiply retrieval relevance");
+
+  const auto invalid_studio_hits = retrieval_store.recall(
+      "quartz", static_cast<StudioDomain>(255), 4, false);
+  check(invalid_studio_hits.empty(),
+    "Invalid studio enum is rejected by algorithm recall");
+
   const auto file = dir / "learning.mtblearn";
   check(store.save_to_file(file) && store.save_to_file(file),
     "Atomic persistence writes primary and backup");

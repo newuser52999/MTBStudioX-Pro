@@ -573,34 +573,89 @@ public:
   }
   std::vector<AlgorithmLearningRecord> recall(std::string_view query,
       StudioDomain studio, std::size_t limit, bool verified_only) const {
-    const auto q = learning_detail::terms(query);
+    if (limit == 0 || !learning_detail::valid_domain(studio)) return {};
+    // Deduplicate query terms: repeating a word must not increase its weight.
+    const auto q = learning_detail::unique_terms(query);
     std::lock_guard<std::mutex> lock(mutex_);
-    struct Item { AlgorithmLearningRecord record; double score; };
-    std::vector<Item> ranked;
+
+    struct Doc {
+      const AlgorithmLearningRecord* record = nullptr;
+      std::vector<std::string> terms;
+      double length = 0.0;
+    };
+    std::vector<Doc> docs;
+    docs.reserve(records_.size());
     for (const auto& r : records_) {
       if (verified_only && !r.verified) continue;
       if (r.studio != studio && r.studio != StudioDomain::Shared) continue;
-      std::string corpus = r.algorithm_id + " " + r.profile_name + " " +
-        r.parameters_summary + " " + r.root_cause + " " + r.why_explanation + " " +
-        r.metric_name + " " + r.formula;
-      for (const auto& t : r.tags) corpus += " " + t;
-      const auto terms = learning_detail::terms(corpus);
-      std::size_t hits = 0;
-      for (const auto& term : q)
-        if (std::find(terms.begin(), terms.end(), term) != terms.end()) ++hits;
-      if (hits == 0 && !q.empty()) continue;
-      double score = q.empty() ? 0.0 : static_cast<double>(hits)/static_cast<double>(q.size());
-      if (r.verified) score += 0.2;
-      if (r.outcome == LearningOutcome::Failed) score += 0.1; // preserve failure lessons in recall
+
+      // Search all durable reference fields, not only the short explanation.
+      std::string corpus = r.content_id + " " + r.algorithm_id + " " +
+        r.profile_name + " " + r.parameters_summary + " " + r.root_cause + " " +
+        r.why_explanation + " " + r.metric_name + " " + r.hardware_backend + " " +
+        r.formula + " " + r.implementation_reference + " " + r.provenance + " " +
+        r.licence;
+      for (const auto& tag : r.tags) corpus += " " + tag;
+      Doc doc;
+      doc.record = &r;
+      doc.terms = learning_detail::terms(corpus);
+      doc.length = static_cast<double>(doc.terms.size());
+      docs.push_back(std::move(doc));
+    }
+
+    std::vector<std::size_t> df(q.size(), 0);
+    double avg_len = 0.0;
+    for (const auto& doc : docs) {
+      avg_len += doc.length;
+      for (std::size_t j = 0; j < q.size(); ++j) {
+        if (std::find(doc.terms.begin(), doc.terms.end(), q[j]) != doc.terms.end())
+          ++df[j];
+      }
+    }
+    const double document_count = static_cast<double>(docs.size());
+    avg_len = document_count > 0.0 ? avg_len / document_count : 1.0;
+
+    struct Item { AlgorithmLearningRecord record; double score; };
+    std::vector<Item> ranked;
+    ranked.reserve(docs.size());
+    for (const auto& doc : docs) {
+      const auto& r = *doc.record;
+      double score = 0.0;
+      if (!q.empty()) {
+        for (std::size_t j = 0; j < q.size(); ++j) {
+          const double tf = static_cast<double>(
+              std::count(doc.terms.begin(), doc.terms.end(), q[j]));
+          if (tf <= 0.0) continue;
+          const double frequency = static_cast<double>(df[j]);
+          const double idf = std::log(1.0 + (document_count - frequency + 0.5) /
+                                                (frequency + 0.5));
+          constexpr double k1 = 1.5;
+          constexpr double b = 0.75;
+          const double denominator = tf + k1 * (1.0 - b +
+              b * doc.length / std::max(1.0, avg_len));
+          score += idf * (tf * (k1 + 1.0)) / denominator;
+        }
+        if (score <= 0.0) continue;
+      }
+
+      // Evidence modifies relevance modestly; it cannot make an unrelated
+      // record match. Exact-studio evidence outranks otherwise equal Shared data.
+      if (r.verified) score += 0.10;
+      score += 0.05 * r.quality_score;
+      if (r.outcome == LearningOutcome::Failed) score += 0.05;
+      if (r.studio == StudioDomain::Shared && studio != StudioDomain::Shared)
+        score *= 0.90;
       ranked.push_back({r, score});
     }
+
     std::sort(ranked.begin(), ranked.end(), [](const auto& a, const auto& b) {
       if (a.score != b.score) return a.score > b.score;
       if (a.record.tick != b.record.tick) return a.record.tick > b.record.tick;
       return a.record.id < b.record.id;
     });
     std::vector<AlgorithmLearningRecord> result;
-    for (std::size_t i=0; i<std::min(limit, ranked.size()); ++i)
+    result.reserve(std::min(limit, ranked.size()));
+    for (std::size_t i = 0; i < std::min(limit, ranked.size()); ++i)
       result.push_back(std::move(ranked[i].record));
     return result;
   }
