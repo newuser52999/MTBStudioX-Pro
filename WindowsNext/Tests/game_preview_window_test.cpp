@@ -22,11 +22,12 @@ int main(){
             SendMessageW(panel,WM_LBUTTONDOWN,0,MAKELPARAM(265,266));
             if(game->nav.follow||game->nav.target.x!=0||game->nav.target.y!=8)return 5;
         }
+        const double start=game->race.cars[1].body.x;
         key('P');
         SendMessageW(panel,WM_KEYDOWN,VK_RIGHT,0);
         Sleep(55);ui.update({});
         if(!game->ticks||!game->keys.right)return 6;
-        if(game->racing()?game->race.cars[1].body.x<=0:game->nav.player.x<=-3)return 7;
+        if(game->racing()?game->race.cars[1].body.x<=start:game->nav.player.x<=-3)return 7;
         SetFocus(owner);
         auto ticks=game->ticks;
         Sleep(35);ui.update({});

@@ -1,5 +1,5 @@
 #pragma once
-#include "lab_replay.hpp"
+#include "race.hpp"
 #include "../WindowsNext/Source/Core/survival_collision.hpp"
 #include "../WindowsNext/Source/Core/gamepad_mapping.hpp"
 #include <string>
@@ -17,64 +17,6 @@ struct Input {
         const double y=up||down?int(up)-int(down):!pad.connected?0.:
             racing?axis(pad.rt)-axis(pad.lt):axis(pad.ly);
         return {float(x),float(y),0};
-    }
-};
-
-// Three independent cars on the same road. Ghosts can pass through one another.
-struct Car {
-    lab::Circuit body;
-    lab::Controls command{};
-    int finish=0,penalties=0;
-    explicit Car(const lab::Circuit& road):body(road){}
-};
-struct Race {
-    std::array<Car,3> cars;
-    bool assist=true;
-    static constexpr int timeout=30*120;
-    static constexpr double length=120;
-    explicit Race(const lab::Circuit& road):cars{Car(road),Car(road),Car(road)}{
-        cars[1].body.y=road.center(0)-.75;
-        cars[2].body.y=road.center(0)+.75;
-    }
-    bool done()const{return cars[0].finish && cars[1].finish && cars[2].finish;}
-    int place(int index)const{
-        const auto& driver=cars[index];
-        int result=1;
-        for(const auto& other:cars){
-            if(other.finish>0 && (driver.finish<=0 || other.finish<driver.finish))++result;
-            else if(!other.finish && (driver.finish<0 || (!driver.finish && other.body.x>driver.body.x)))++result;
-        }
-        return result;
-    }
-    void tick(int tick,const lab::Model& model,lab::Controls player){
-        for(int i=0;i<3;++i){
-            auto& car=cars[i];
-            if(car.finish)continue;
-            auto& body=car.body;
-            if((tick-1)%lab::repeat==0){
-                auto view=body;
-                // Offset each rival's desired line. The second takes bends more cautiously.
-                view.y-=i==1?-.75:i==2?.75:0.;
-                car.command=model.predict(view.observe());
-                if(i==2 && car.command[1]>0)car.command[1]*=.65f;
-            }
-            auto drive=car.command;
-            if(!i){
-                drive=player;
-                if(assist && !player[0])drive[0]=car.command[0];
-                if(assist && body.speed>body.limit(body.x)+1)drive[1]=std::min(drive[1],-.55f);
-            }
-            if(!body.tick(drive)){
-                // A spin, excess speed or leaving the road costs momentum.
-                body.y=body.center(body.x);
-                body.heading=body.tangent(body.x);
-                body.speed=3;
-                ++car.penalties;
-                car.command={};
-            }
-            if(body.x>=length)car.finish=tick;
-            else if(tick>=timeout)car.finish=-1;
-        }
     }
 };
 

@@ -21,8 +21,8 @@ struct GamePreviewScene {
             double x,y;
             if(game.racing()){
                 const auto& car=game.race.cars[i].body;
-                x=std::clamp(car.x/preview::Race::length,0.,1.);
-                y=.5+car.y/15;
+                x=std::clamp((car.x+10)/(preview::Race::length+10),0.,1.);
+                y=std::clamp(.5+car.y/20,0.,1.);
             }else{
                 const auto& pose=i?game.nav.npc:game.nav.player;
                 x=(pose.x+4)/8;

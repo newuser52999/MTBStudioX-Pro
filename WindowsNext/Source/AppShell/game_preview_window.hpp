@@ -18,6 +18,7 @@ class GamePreviewWindow {
         white=RGB(235,242,255),dim=RGB(166,187,210),mint=RGB(103,226,219),
         gold=RGB(255,190,93),rose=RGB(248,133,148);
     static std::wstring number(double n){
+        if(n<0)return L"-"+number(-n);
         const auto value=int(n*10+.5);
         return std::to_wstring(value/10)+L"."+std::to_wstring(value%10);
     }
@@ -44,48 +45,58 @@ class GamePreviewWindow {
                 SetDCBrushColor(dc,paint);
                 Polygon(dc,shape,4);
             };
-            part(-11,-13,11,14,ink);part(-9,-19,9,19,color);
-            part(-7,-9,7,9,ink);part(-6,-3,6,5,color);
-            part(-8,-18,-3,-15,white);part(3,-18,8,-15,white);
-            part(-8,15,8,17,ink);
+            part(-6,-11,6,11,ink);part(-5,-13,5,13,color);
+            part(-4,-6,4,7,ink);part(-3,-2,3,4,color);
+            part(-5,-13,-2,-10,white);part(2,-13,5,-10,white);
+            part(-5,10,5,12,ink);
         }
     };
     void race(const Canvas& d)const{
         const auto& race=game_->race;
         const auto& player=race.cars[0].body;
         const double camera=player.x;
-        const auto screen=[&](double y){return mid+int((y-player.center(camera))*34);};
-        // Scroll with the player and draw the same four-metre road used by physics.
+        constexpr int pixels=14;
+        constexpr int road=int(preview::contact::roadHalfWidth*pixels+.5);
+        const auto screen=[&](double y){return mid+int((y-player.center(camera))*pixels);};
+        // Scroll with the player and draw the same road width used by physics.
         const int state=SaveDC(d.dc);
         IntersectClipRect(d.dc,18,66,512,466);
         for(int row=66;row<466;++row){
-            const double distance=camera+(360-row)/16.;
+            const double distance=camera+double(308-row)/pixels;
             const int x=screen(player.center(distance));
-            d.rect(x-75,row,150,1,(int(distance+20)%2)?white:rose);
-            d.rect(x-68,row,136,1,RGB(53,70,88));
-            if(int(distance+20)%4<2)d.rect(x-1,row,3,1,dim);
+            d.rect(x-road-4,row,2*road+8,1,(int(distance+20)%2)?white:rose);
+            d.rect(x-road,row,2*road,1,RGB(53,70,88));
+            if(int(distance+40)%4<2){
+                const int lane=int(preview::Race::lane*pixels/2);
+                d.rect(x-lane,row,2,1,dim);d.rect(x+lane,row,2,1,dim);
+            }
             if(distance>=preview::Race::length && distance<preview::Race::length+1.)
-                for(int i=0;i<17;++i)d.rect(x-68+i*8,row,8,1,((row/8+i)%2)?white:ink);
+                for(int i=0;i<22;++i)d.rect(x-road+i*6,row,6,1,((row/6+i)%2)?white:ink);
         }
         constexpr COLORREF colors[]{mint,gold,rose};
         for(int i=2;i>=0;--i){
             const auto& car=race.cars[i].body;
-            d.car(screen(car.y),360-int((car.x-camera)*16),car.heading,colors[i]);
+            if(race.cars[i].finish)continue;
+            d.car(screen(car.y),308-int((car.x-camera)*pixels),car.heading,race.cars[i].flash?white:colors[i]);
         }
         RestoreDC(d.dc,state);
-        d.text(546,85,L"SPRINT    /    120 m",dim);
+        d.text(546,76,L"SPRINT    /    120 m",dim);
         const wchar_t* labels[]{L"You",L"Rival 1",L"Rival 2"};
         for(int i=0;i<3;++i){
             const auto& car=race.cars[i];
-            const int y=125+67*i;
+            const int y=106+73*i;
             d.text(546,y,labels[i],colors[i]);
-            d.text(660,y,car.finish<0?L"DNF":car.finish?number(car.finish/120.)+L" s":
+            d.text(660,y,car.finish<0?L"DNF":car.finish?number(car.finishTime)+L" s":
                 number(car.body.x)+L" m");
-            d.rect(546,y+29,210,5,grid);
-            d.rect(546,y+29,int(210*std::clamp(car.body.x/preview::Race::length,0.,1.)),5,colors[i]);
+            const wchar_t* stateText=car.finish?L"Done":car.flash?L"Contact":car.braking?L"Braking":
+                car.passing>=0?(car.line>race.cars[car.passing].offset()?L"Pass right":L"Pass left"):L"Racing";
+            d.text(546,y+37,stateText,car.flash?rose:dim);
+            d.text(662,y+37,L"Passes "+std::to_wstring(car.passes),dim);
+            d.rect(546,y+26,210,4,grid);
+            d.rect(546,y+26,int(210*std::clamp(car.body.x/preview::Race::length,0.,1.)),4,colors[i]);
         }
         d.text(546,330,number(player.speed*3.6)+L" km/h   #"+std::to_wstring(race.place(0))+L" / 3");
-        d.text(546,362,L"Road resets   "+std::to_wstring(race.cars[0].penalties),dim);
+        d.text(546,362,L"Contacts   "+std::to_wstring(race.cars[0].contacts)+L"     Rail   "+std::to_wstring(race.cars[0].penalties),dim);
         d.text(546,405,race.assist?L"A    Assist on":L"A    Assist off",mint);
         d.text(546,432,L"Arrows    Drive / brake",dim);
     }
