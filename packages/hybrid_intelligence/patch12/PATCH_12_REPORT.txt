@@ -10,7 +10,7 @@ IMPLEMENTED
 - Corrupt records are skipped and counted; valid records remain readable.
 - Workload-filtered retrieval.
 - Duplicate event-ID guard: retries with an existing valid event ID return `DuplicateEvent`, including retries with conflicting payloads; no second record is appended.
-- Tests extended with duplicate and conflicting-retry cases (11 checks authored; execution pending).
+- Tests extended with duplicate, conflicting-retry, and reopened-repository cases (12 checks authored; execution pending).
 - Standalone CMake target with strict warnings-as-errors.
 
 LOCAL VERIFICATION
