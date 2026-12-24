@@ -107,12 +107,6 @@ public:
             if (e.strategy_id != strategy_id) continue;
             const double affinity = studio_transfer_weight(e.studio, target_studio);
             if (affinity < 0.40) continue;
-            auto it = std::find_if(runs.begin(), runs.end(),
-                [&](const RunSummary& r) { return r.suite == e.suite &&
-                    r.studio == e.studio && r.quality >= 0.0 &&
-                    // Store run id in a private encoded suite key below.
-                    false; });
-            (void)it;
             // Keep run identity explicit; no evidence row can manufacture an
             // additional independent pass by changing its evidence_id.
             const auto key = e.run_id + "\x1f" + e.suite + "\x1f" +
@@ -125,7 +119,7 @@ public:
             }
             found->passed = found->passed || e.outcome == EvidenceOutcome::Passed;
             found->failed = found->failed || e.outcome == EvidenceOutcome::Failed;
-            found->quality = std::max(found->quality, e.quality_score);
+            found->quality = std::max(found->quality, e.quality_score * affinity);
         }
 
         std::set<std::string> passing_suites;
