@@ -32,7 +32,8 @@ enum class StudioDomain : std::uint8_t { Shared, Game, Asset3D, Animation, Movie
 enum class LearningOutcome : std::uint8_t { Succeeded, Partial, Failed };
 // Provenance class for numeric benchmark evidence; never infer this from `verified`.
 enum class BenchmarkEvidenceKind : std::uint8_t {
-  NotRecorded, Estimated, Simulated, Measured, IndependentlyReproduced
+  NotRecorded, Estimated, Simulated, Measured, IndependentlyReproduced,
+  LegacyUnclassified
 };
 // Controls whether recall returns candidate implementations or learning lessons.
 enum class RecallPurpose : std::uint8_t {
@@ -455,9 +456,11 @@ class EnhancedEpisodicMemoryStore final {
         !std::isfinite(r.metric_value) || !std::isfinite(r.quality_score) ||
         r.quality_score < 0.0 || r.quality_score > 1.0 ||
         static_cast<unsigned>(r.benchmark_evidence) >
-          static_cast<unsigned>(BenchmarkEvidenceKind::IndependentlyReproduced) ||
-        (r.metric_name.empty() !=
-          (r.benchmark_evidence == BenchmarkEvidenceKind::NotRecorded)) ||
+          static_cast<unsigned>(BenchmarkEvidenceKind::LegacyUnclassified) ||
+        (r.metric_name.empty() &&
+          r.benchmark_evidence != BenchmarkEvidenceKind::NotRecorded) ||
+        (!r.metric_name.empty() &&
+          r.benchmark_evidence == BenchmarkEvidenceKind::NotRecorded) ||
         r.tags.size() > 64)
       return false;
     for (auto n : fields) if (n > kMaxField) return false;
@@ -528,7 +531,7 @@ class EnhancedEpisodicMemoryStore final {
       r.benchmark_evidence = version2
           ? static_cast<BenchmarkEvidenceKind>(benchmark_evidence)
           : (r.metric_name.empty() ? BenchmarkEvidenceKind::NotRecorded
-                                   : BenchmarkEvidenceKind::Measured);
+                                   : BenchmarkEvidenceKind::LegacyUnclassified);
       r.verified = verified != 0;
       r.tags.resize(tag_count);
       for (auto& t : r.tags) if (!(in >> std::quoted(t))) return false;
