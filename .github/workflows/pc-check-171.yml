@@ -17,7 +17,7 @@ jobs:
         shell: pwsh
         run: |
           $compiler = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-          & $compiler /nologo /warnaserror+ /out:AudioTests.exe /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll tools/CinemaSetup/AudioCheck.cs tools/CinemaSetup/AudioCheckTests.cs
+          & $compiler /nologo /warnaserror+ /out:AudioTests.exe /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "$PWD\tools\CinemaSetup\AudioCheck.cs" "$PWD\tools\CinemaSetup\AudioCheckTests.cs"
           if ($LASTEXITCODE) { throw 'Audio checks failed to compile' }
           ./AudioTests.exe
           if ($LASTEXITCODE) { throw 'Audio tests failed' }
