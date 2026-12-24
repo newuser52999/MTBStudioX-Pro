@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <utility>
@@ -174,6 +175,7 @@ struct UmaAllocationRecord {
     std::uint64_t last_access_tick{0};
     std::uint64_t serial{0}; // distinct lifetime even if the client reuses an ID
 };
+struct UmaAllocationIdentity { std::uint64_t id{0}, serial{0}; };
 struct EvictionPlan {
     std::vector<UmaAllocationRecord> victims{};
     std::uint64_t planned_total_bytes{0};
@@ -205,6 +207,7 @@ public:
     MtbUmaMemoryManager(MtbUmaMemoryManager&&) = delete;
     MtbUmaMemoryManager& operator=(MtbUmaMemoryManager&&) = delete;
     [[nodiscard]] Result<void> initialize(const UmaManagerConfig& config) {
+        const std::lock_guard<std::mutex> lock(mutex_);
         const auto next=compute_effective_uma_pool(config.platform);
         if (!next.valid || !valid_settings(config))
             return fail<void>(UmaErrorCode::InvalidArgument,"Invalid UMA snapshot or settings.");
@@ -215,6 +218,7 @@ public:
         return ok();
     }
     [[nodiscard]] Result<void> update_platform_snapshot(const UmaPlatformSnapshot& s) {
+        const std::lock_guard<std::mutex> lock(mutex_);
         if (!initialized_) return fail<void>(UmaErrorCode::InvalidState,"Manager not initialized.");
         const auto next=compute_effective_uma_pool(s);
         if (!next.valid) return fail<void>(UmaErrorCode::InvalidArgument,"Invalid UMA snapshot.");
@@ -228,6 +232,33 @@ public:
     [[nodiscard]] Result<void> track_allocation(
         std::uint64_t id,std::string tag,UmaDomain domain,EvictionPriority priority,
         std::uint64_t bytes,std::uint64_t tick=0) {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        return track_locked(id,std::move(tag),domain,priority,bytes,tick);
+    }
+
+    // Allocate the ID and return its lifetime serial in the same transaction.
+    // No caller-side scan, reservation race, or post-admission serial lookup.
+    [[nodiscard]] Result<UmaAllocationIdentity> reserve_allocation(
+        std::string tag,UmaDomain domain,EvictionPriority priority,
+        std::uint64_t bytes,std::uint64_t tick=0) {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        if (!initialized_) return fail<UmaAllocationIdentity>(UmaErrorCode::InvalidState,"Manager not initialized.");
+        std::uint64_t highest=0;
+        for (const auto& a:allocations_) highest=(std::max)(highest,a.allocation_id);
+        if (highest==(std::numeric_limits<std::uint64_t>::max)())
+            return fail<UmaAllocationIdentity>(UmaErrorCode::ArithmeticOverflow,"Allocation ID space exhausted.");
+        const auto id=highest+1;
+        const auto serial=next_serial_;
+        auto tracked=track_locked(id,std::move(tag),domain,priority,bytes,tick);
+        if (!tracked) return Result<UmaAllocationIdentity>::make_error(tracked.error());
+        return Result<UmaAllocationIdentity>::make_value({id,serial});
+    }
+
+private:
+    // Caller holds mutex_. No externally callable operations while locked.
+    [[nodiscard]] Result<void> track_locked(
+        std::uint64_t id,std::string tag,UmaDomain domain,EvictionPriority priority,
+        std::uint64_t bytes,std::uint64_t tick) {
         if (!initialized_) return fail<void>(UmaErrorCode::InvalidState,"Manager not initialized.");
         if (!id || !bytes || !valid_domain(domain) || !valid_priority(priority))
             return fail<void>(UmaErrorCode::InvalidArgument,"Invalid allocation.");
@@ -248,10 +279,12 @@ public:
         recompute(); return ok();
     }
 
+public:
     // Preflight both GPU and overall constraints. Does not change any records.
     // Incoming lower-priority resources cannot displace higher-priority ones.
     [[nodiscard]] Result<EvictionPlan> plan_eviction_for_allocation(
         UmaDomain domain,EvictionPriority priority,std::uint64_t bytes) const {
+        const std::lock_guard<std::mutex> lock(mutex_);
         if (!initialized_) return fail<EvictionPlan>(UmaErrorCode::InvalidState,"Manager not initialized.");
         if (!valid_domain(domain) || !valid_priority(priority) || !bytes)
             return fail<EvictionPlan>(UmaErrorCode::InvalidArgument,"Invalid allocation request.");
@@ -268,6 +301,7 @@ public:
     }
     [[nodiscard]] Result<EvictionPlan> plan_eviction_up_to(
         std::uint64_t target,std::optional<UmaDomain> domain=std::nullopt) const {
+        const std::lock_guard<std::mutex> lock(mutex_);
         if (!initialized_) return fail<EvictionPlan>(UmaErrorCode::InvalidState,"Manager not initialized.");
         if (domain && !valid_domain(*domain))
             return fail<EvictionPlan>(UmaErrorCode::InvalidArgument,"Invalid domain.");
@@ -276,6 +310,7 @@ public:
     // Only call after the owner has actually released the physical resource
     // and completed required synchronization. Serial rejects stale plans.
     [[nodiscard]] Result<void> confirm_eviction(std::uint64_t id,std::uint64_t serial) {
+        const std::lock_guard<std::mutex> lock(mutex_);
         if (!initialized_) return fail<void>(UmaErrorCode::InvalidState,"Manager not initialized.");
         const auto i=find(id);
         if (i==allocations_.end()) return fail<void>(UmaErrorCode::AllocationNotFound,"Allocation not found.");
@@ -288,6 +323,7 @@ public:
     }
     // Explicit owner-confirmed normal release, including pinned resources.
     [[nodiscard]] Result<void> release_allocation(std::uint64_t id,std::uint64_t serial) {
+        const std::lock_guard<std::mutex> lock(mutex_);
         if (!initialized_) return fail<void>(UmaErrorCode::InvalidState,"Manager not initialized.");
         const auto i=find(id);
         if (i==allocations_.end()) return fail<void>(UmaErrorCode::AllocationNotFound,"Allocation not found.");
@@ -295,22 +331,38 @@ public:
         erase(i); return ok();
     }
     [[nodiscard]] Result<void> touch_allocation(std::uint64_t id,std::uint64_t tick) {
+        const std::lock_guard<std::mutex> lock(mutex_);
         if (!initialized_) return fail<void>(UmaErrorCode::InvalidState,"Manager not initialized.");
         const auto i=find(id);
         if (i==allocations_.end()) return fail<void>(UmaErrorCode::AllocationNotFound,"Allocation not found.");
         i->last_access_tick=tick; return ok();
     }
-    [[nodiscard]] std::optional<std::uint64_t> allocation_serial(std::uint64_t id) const noexcept {
+    [[nodiscard]] std::optional<std::uint64_t> allocation_serial(std::uint64_t id) const {
+        const std::lock_guard<std::mutex> lock(mutex_);
         for (const auto& a:allocations_) if (a.allocation_id==id) return a.serial;
         return std::nullopt;
     }
-    [[nodiscard]] bool is_initialized() const noexcept { return initialized_; }
-    [[nodiscard]] std::uint64_t available_budget_bytes() const noexcept {
+    [[nodiscard]] bool is_initialized() const {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        return initialized_;
+    }
+    [[nodiscard]] std::uint64_t available_budget_bytes() const {
+        const std::lock_guard<std::mutex> lock(mutex_);
         return saturating_sub_u64(budget_.effective_app_budget_bytes,telemetry_.total_allocated_bytes);
     }
-    [[nodiscard]] const EffectiveUmaBudget& budget() const noexcept { return budget_; }
-    [[nodiscard]] const UmaTelemetry& telemetry() const noexcept { return telemetry_; }
-    [[nodiscard]] const std::vector<UmaAllocationRecord>& allocations() const noexcept { return allocations_; }
+    // Value snapshots prevent aliases into mutable state escaping the lock.
+    [[nodiscard]] EffectiveUmaBudget budget() const {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        return budget_;
+    }
+    [[nodiscard]] UmaTelemetry telemetry() const {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        return telemetry_;
+    }
+    [[nodiscard]] std::vector<UmaAllocationRecord> allocations() const {
+        const std::lock_guard<std::mutex> lock(mutex_);
+        return allocations_;
+    }
 
 private:
     using Iter=std::vector<UmaAllocationRecord>::iterator;
@@ -415,6 +467,7 @@ private:
                 config_.min_resolution_scale,config_.max_resolution_scale);
         }
     }
+    mutable std::mutex mutex_{};
     bool initialized_{false};
     std::uint64_t next_serial_{1};
     UmaManagerConfig config_{};
