@@ -79,7 +79,7 @@ int main() {
 
     std::ifstream input(path,std::ios::binary);
     std::string bytes((std::istreambuf_iterator<char>(input)),{});
-    const auto marker=bytes.find('#');
+    const auto marker=bytes.rfind('#');
     if(marker==std::string::npos||marker+1u>=bytes.size()) return 15;
     bytes[marker+1u]=(bytes[marker+1u]=='0')?'1':'0';
     {
@@ -87,7 +87,7 @@ int main() {
         output.write(bytes.data(),static_cast<std::streamsize>(bytes.size()));
         if(!output.good()) return 16;
     }
-    if(load_learning_ledger(corrupt_path).status!=LedgerReadStatus::ChecksumMismatch) return 17;
+    const auto corrupt_result=load_learning_ledger(corrupt_path);\n    if(corrupt_result.status!=LedgerReadStatus::ChecksumMismatch||\n       !corrupt_result.entries.empty()||corrupt_result.records_loaded!=0u) return 17;
 
     const std::string missing="mtb_hi_missing_ledger_dir/file.log";
     if(load_learning_ledger(missing).status!=LedgerReadStatus::OpenError) return 18;
