@@ -82,7 +82,24 @@ int main() {
     invalid.experiment_id.clear();
     if (archive.upsert(invalid)) return 18;
 
-    // Failed and partial lessons survive archive round-trip and remain searchable.
+    // Bridge a real experiment-ledger record into the archive.\n
+    ExperimentRecord ledger_experiment;
+    ledger_experiment.experiment_id = "from-ledger";
+    ledger_experiment.task_fingerprint = "humanoid-character-v3";
+    ledger_experiment.algorithm_id = "ledger-algorithm";
+    ledger_experiment.algorithm_version = "1";
+    ledger_experiment.benchmark_version = "character-quality-v3";
+    ledger_experiment.source_revision = "rev-123";
+    ledger_experiment.output_hash = "sha256:ledger-output";
+    ledger_experiment.evidence_reference = "artifact://ledger";
+    ledger_experiment.lesson = "Imported from experiment ledger.";
+    ledger_experiment.outcome = ExperimentOutcome::Succeeded;
+    ledger_experiment.quality = {0.8, 0.8, 0.8, 0.8, 0.8};
+    ledger_experiment.elapsed_milliseconds = 80;
+    ledger_experiment.peak_memory_bytes = 2048;
+    if (!archive.import_experiment(ledger_experiment, Studio::Asset3D, OutputKind::Character)) return 20;
+    if (archive.records().size() != 5) return 21;
+\n    // Failed and partial lessons survive archive round-trip and remain searchable.
     const auto& records = restored.records();
     bool retained_failure_lesson = false;
     for (const auto& r : records)
