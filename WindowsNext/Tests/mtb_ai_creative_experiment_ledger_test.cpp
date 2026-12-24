@@ -160,6 +160,23 @@ int main() {
     if (mixed_hardware.eligible_for_review("candidate", "baseline",
         "character-humanoid-v2", "quality-suite-2", policy, &reason)) return 33;
 
+    // Even internally consistent candidate and baseline sets cannot be
+    // compared against each other when their hardware/runtime differ.
+    CreativeExperimentLedger cross_hardware;
+    for (int i = 0; i < 6; ++i) {
+        auto candidate_hardware = sample(("candidate-cross-hw-" + std::to_string(i)).c_str(),
+            "candidate", 0.95);
+        auto baseline_hardware = sample(("baseline-cross-hw-" + std::to_string(i)).c_str(),
+            "baseline", 0.70);
+        candidate_hardware.hardware_profile = "AMD-Radeon-890M-32GB-UMA";
+        baseline_hardware.hardware_profile = "CPU-only-reference";
+        candidate_hardware.runtime_configuration = "HIP-Wave32";
+        baseline_hardware.runtime_configuration = "CPU-Deterministic";
+        if (!cross_hardware.add(candidate_hardware) || !cross_hardware.add(baseline_hardware)) return 36;
+    }
+    if (cross_hardware.compare("candidate", "baseline", "character-humanoid-v2",
+        "quality-suite-2").comparable) return 37;
+
     CreativeExperimentLedger fixed_hardware;
     for (int i = 0; i < 6; ++i) {
         auto candidate_hardware = sample(("candidate-fixed-hardware-" + std::to_string(i)).c_str(),
