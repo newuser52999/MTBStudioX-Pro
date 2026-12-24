@@ -57,32 +57,79 @@ int main() {
                         EngineDomain::AssetPipeline, EngineDomain::Rendering,
                         EngineDomain::Physics, EngineDomain::Simulation,
                         EngineDomain::HybridAI, EngineDomain::Export}};
+    // Synthetic fixture verifier only: no real release evidence is asserted.
+    const EvidenceVerifier fixture_verifier = [](const AaaProfile& p,
+            const RequirementSpec& spec, const GateAssessment& a) {
+        return a.requirement == spec.id && std::all_of(a.evidence.begin(), a.evidence.end(),
+            [&](const EvidenceRecord& e) {
+                return e.reference == "evidence:run-001" &&
+                       e.target_id == p.target_id && e.build_revision == p.build_revision;
+            });
+    };
+    const auto evaluate_fixture = [&](const AaaProfile& p,
+                                      const std::vector<GateAssessment>& a) {
+        return evaluate_aaa_readiness(p, a, fixture_verifier);
+    };
     auto assessments = complete_profile();
-    auto report = evaluate_aaa_readiness(profile, assessments);
+    auto unverified = evaluate_aaa_readiness(profile, assessments);
+    check(unverified.readiness == Readiness::Incomplete &&
+          unverified.passed_gates == 0 &&
+          unverified.incomplete_gates == unverified.required_gates,
+          "Matching IDs without trusted verifier cannot pass", failures);
+    auto false_claim = assessments;
+    false_claim.front().evidence.front().reference = "evidence:invented";
+    auto rejected = evaluate_fixture(profile, false_claim);
+    check(rejected.readiness == Readiness::InvalidEvidence &&
+          rejected.invalid_evidence_gates == 1 &&
+          rejected.passed_gates + 1 == rejected.required_gates &&
+          !rejected.results.front().evidence_sufficient,
+          "Unresolvable reference does not count as a pass", failures);
+    auto denied = evaluate_aaa_readiness(profile, assessments,
+        [](const AaaProfile&, const RequirementSpec&, const GateAssessment&) {
+            return false;
+        });
+    check(denied.readiness == Readiness::InvalidEvidence &&
+          denied.invalid_evidence_gates == denied.required_gates && denied.passed_gates == 0,
+          "Verifier rejects all claimed passes", failures);
+    auto throws = evaluate_aaa_readiness(profile, assessments,
+        [](const AaaProfile&, const RequirementSpec&, const GateAssessment&) -> bool {
+            throw 1;
+        });
+    check(throws.readiness == Readiness::InvalidEvidence &&
+          throws.invalid_evidence_gates == throws.required_gates && throws.passed_gates == 0,
+          "Verifier exception cannot certify a release", failures);
+    auto wrong_gate = evaluate_aaa_readiness(profile, assessments,
+        [&](const AaaProfile& p, const RequirementSpec& spec, const GateAssessment& a) {
+            return spec.id != RequirementId::CrashRecovery && fixture_verifier(p, spec, a);
+        });
+    check(wrong_gate.invalid_evidence_gates == 1 &&
+          wrong_gate.passed_gates + 1 == wrong_gate.required_gates,
+          "Verifier can reject gate-specific evidence", failures);
+    auto report = evaluate_fixture(profile, assessments);
     check(report.readiness == Readiness::ReadyForRelease, "Complete evidence set reaches ready state", failures);
     check(report.required_gates == report.passed_gates, "Every selected-domain gate is required and passed", failures);
 
     auto missing = assessments;
     missing.pop_back();
-    report = evaluate_aaa_readiness(profile, missing);
+    report = evaluate_fixture(profile, missing);
     check(report.readiness == Readiness::Incomplete && report.incomplete_gates == 1,
           "Missing export gate blocks release readiness", failures);
 
     auto failed = assessments;
     failed.front().outcome = GateOutcome::Fail;
-    report = evaluate_aaa_readiness(profile, failed);
+    report = evaluate_fixture(profile, failed);
     check(report.readiness == Readiness::NotReady && report.failed_gates == 1,
           "A failed critical gate blocks release", failures);
 
     auto stale = assessments;
     stale.front().evidence.front().build_revision = "build:old";
-    report = evaluate_aaa_readiness(profile, stale);
+    report = evaluate_fixture(profile, stale);
     check(report.readiness == Readiness::InvalidEvidence,
           "Evidence from another build revision is rejected", failures);
 
     auto wrong_target = assessments;
     wrong_target.front().evidence.front().target_id = "different-hardware";
-    report = evaluate_aaa_readiness(profile, wrong_target);
+    report = evaluate_fixture(profile, wrong_target);
     check(report.readiness == Readiness::InvalidEvidence,
           "Evidence from another target is rejected", failures);
 
@@ -96,7 +143,7 @@ int main() {
             break;
         }
     }
-    report = evaluate_aaa_readiness(profile, weak_human);
+    report = evaluate_fixture(profile, weak_human);
     check(report.readiness == Readiness::Incomplete,
           "Visual/audio gates require both automation and human review", failures);
 
@@ -108,7 +155,7 @@ int main() {
             break;
         }
     }
-    report = evaluate_aaa_readiness(profile, wrong_video_review);
+    report = evaluate_fixture(profile, wrong_video_review);
     check(report.readiness == Readiness::Incomplete,
           "A/V synchronization requires both visual and audio review", failures);
 
@@ -120,13 +167,13 @@ int main() {
             break;
         }
     }
-    report = evaluate_aaa_readiness(profile, wrong_audio_review);
+    report = evaluate_fixture(profile, wrong_audio_review);
     check(report.readiness == Readiness::Incomplete,
           "Audio mix quality requires audio listening review", failures);
 
     auto duplicate = assessments;
     duplicate.push_back(duplicate.front());
-    report = evaluate_aaa_readiness(profile, duplicate);
+    report = evaluate_fixture(profile, duplicate);
     check(report.readiness == Readiness::InvalidEvidence,
           "Duplicate gate assessments are rejected", failures);
     check(report.invalid_evidence_gates == 1 && report.passed_gates + 1 == report.required_gates &&
@@ -134,7 +181,7 @@ int main() {
           report.results.front().outcome == GateOutcome::Inconclusive,
           "Duplicate assessments cannot count as passed or sufficient", failures);
     std::reverse(duplicate.begin(), duplicate.end());
-    report = evaluate_aaa_readiness(profile, duplicate);
+    report = evaluate_fixture(profile, duplicate);
     check(report.invalid_evidence_gates == 1 && report.passed_gates + 1 == report.required_gates,
           "Duplicate assessment rejection is order-independent", failures);
 
@@ -142,7 +189,7 @@ int main() {
     unknown_requirement.push_back({static_cast<RequirementId>(65535),
                                     GateOutcome::Pass,
                                     {evidence(EvidenceKind::AutomatedTest)}, "unknown"});
-    report = evaluate_aaa_readiness(profile, unknown_requirement);
+    report = evaluate_fixture(profile, unknown_requirement);
     check(report.readiness == Readiness::InvalidEvidence,
           "Unknown requirement identifiers are rejected", failures);
     check(report.rejected_assessments == 1 && report.invalid_evidence_gates == 0 &&
@@ -151,7 +198,7 @@ int main() {
 
     auto unknown_outcome = assessments;
     unknown_outcome.front().outcome = static_cast<GateOutcome>(255);
-    report = evaluate_aaa_readiness(profile, unknown_outcome);
+    report = evaluate_fixture(profile, unknown_outcome);
     check(report.readiness == Readiness::InvalidEvidence,
           "Unknown gate outcomes are rejected", failures);
     check(report.invalid_evidence_gates == 1 && report.passed_gates + 1 == report.required_gates &&
@@ -167,13 +214,13 @@ int main() {
             break;
         }
     }
-    report = evaluate_aaa_readiness(profile, no_provenance);
+    report = evaluate_fixture(profile, no_provenance);
     check(report.readiness == Readiness::Incomplete,
           "Provenance gates require a licence/source audit", failures);
 
     AaaProfile invalid_profile = profile;
     invalid_profile.target_id.clear();
-    report = evaluate_aaa_readiness(invalid_profile, assessments);
+    report = evaluate_fixture(invalid_profile, assessments);
     check(report.readiness == Readiness::InvalidProfile,
           "Profile without target identity is invalid", failures);
 
@@ -185,14 +232,14 @@ int main() {
         if (spec && (spec->domain == EngineDomain::Game || spec->domain == EngineDomain::SharedCore))
             game_assessments.push_back(item);
     }
-    report = evaluate_aaa_readiness(game_only, game_assessments);
+    report = evaluate_fixture(game_only, game_assessments);
     check(report.readiness == Readiness::ReadyForRelease,
           "Single-engine profile only requires shared core and selected engine gates", failures);
 
     auto out_of_profile = game_assessments;
     out_of_profile.push_back(pass(RequirementId::VideoFrameIntegrity,
         {evidence(EvidenceKind::AutomatedTest)}));
-    report = evaluate_aaa_readiness(game_only, out_of_profile);
+    report = evaluate_fixture(game_only, out_of_profile);
     check(report.readiness == Readiness::InvalidEvidence,
           "One unselected engine gate is rejected in an otherwise valid profile", failures);
     check(report.rejected_assessments == 1 && report.passed_gates == report.required_gates &&
@@ -201,19 +248,19 @@ int main() {
 
     auto blank_reference = assessments;
     blank_reference.front().evidence.front().reference = " \t\r\n";
-    check(evaluate_aaa_readiness(profile, blank_reference).readiness == Readiness::InvalidEvidence,
+    check(evaluate_fixture(profile, blank_reference).readiness == Readiness::InvalidEvidence,
           "Whitespace-only reference cannot prove a gate", failures);
     auto blank_profile = profile;
     blank_profile.profile_id = " \t";
-    check(evaluate_aaa_readiness(blank_profile, assessments).readiness == Readiness::InvalidProfile,
+    check(evaluate_fixture(blank_profile, assessments).readiness == Readiness::InvalidProfile,
           "Whitespace-only profile identifier is invalid", failures);
     blank_profile = profile;
     blank_profile.target_id = "\n ";
-    check(evaluate_aaa_readiness(blank_profile, assessments).readiness == Readiness::InvalidProfile,
+    check(evaluate_fixture(blank_profile, assessments).readiness == Readiness::InvalidProfile,
           "Whitespace-only target is invalid", failures);
     blank_profile = profile;
     blank_profile.build_revision = "\r ";
-    check(evaluate_aaa_readiness(blank_profile, assessments).readiness == Readiness::InvalidProfile,
+    check(evaluate_fixture(blank_profile, assessments).readiness == Readiness::InvalidProfile,
           "Whitespace-only revision is invalid", failures);
 
     const auto game_context = build_aaa_review_context("game", "AAA readiness review");

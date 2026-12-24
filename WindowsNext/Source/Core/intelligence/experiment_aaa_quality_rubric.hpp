@@ -3,6 +3,7 @@
 // WindowsNext C++17. No universal "AAA score": release readiness requires
 // target-specific evidence for every required gate in the selected profile.
 #include <algorithm>
+#include <functional>
 #include <sstream>
 #include <cstdint>
 #include <string>
@@ -262,7 +263,8 @@ inline std::string build_aaa_review_context(const std::string& task_domain,
     out << "AAA REVIEW MODE: Do not claim AAA readiness without target/build-specific evidence. "
         << "Separate implemented, compiled, test-passed, runtime-verified, human-reviewed and release-packaged states. "
         << "Missing or inconclusive mandatory gates mean NOT VERIFIED. SharedCore gates always apply. "
-        << "Verify artifact references against actual records; model-generated identifiers or claims are not evidence. ";
+        << "Verify artifact references against actual records; model-generated identifiers or claims are not evidence. "
+        << "Without a trusted artifact verifier, report the gate as unverified, even if IDs and evidence types match. ";
     if (!all && selected.empty())
         out << "Review scope is unspecified; ask which engine/profile is being evaluated "
             << "before making a domain or product readiness claim. ";
@@ -341,9 +343,19 @@ inline bool satisfies_evidence_policy(const RequirementSpec& spec,
     return false;
 }
 
+// The trusted application/CI boundary supplies this verifier, never a model or
+// a user-provided assessment. It must independently resolve every reference,
+// bind it to this profile, gate and claimed outcome, and verify the actual
+// artifact/review and acceptance criteria. A digest or nonempty ID alone is
+// not proof. This interface does not itself implement artifact authentication.
+using EvidenceVerifier = std::function<bool(const AaaProfile&,
+                                            const RequirementSpec&,
+                                            const GateAssessment&)>;
+
 inline AaaReadinessReport evaluate_aaa_readiness(
     const AaaProfile& profile,
-    const std::vector<GateAssessment>& assessments) {
+    const std::vector<GateAssessment>& assessments,
+    const EvidenceVerifier& verifier = {}) {
     AaaReadinessReport report;
     if (!has_nonblank_identity(profile.profile_id) || !has_nonblank_identity(profile.target_id) ||
         !has_nonblank_identity(profile.build_revision) || profile.required_domains.empty()) {
@@ -412,6 +424,35 @@ inline AaaReadinessReport evaluate_aaa_readiness(
                 false, "Evidence is missing or invalid for this target/build revision."});
             continue;
         }
+        if (found->outcome == GateOutcome::Inconclusive ||
+            (found->outcome == GateOutcome::Pass &&
+             !satisfies_evidence_policy(spec, found->evidence))) {
+            ++report.incomplete_gates;
+            any_incomplete = true;
+            report.results.push_back({spec.id, spec.domain, GateOutcome::Inconclusive,
+                false, "Insufficient evidence for required AAA acceptance criterion."});
+            continue;
+        }
+        if (!verifier) {
+            ++report.incomplete_gates;
+            any_incomplete = true;
+            report.results.push_back({spec.id, spec.domain, GateOutcome::Inconclusive,
+                false, "No trusted artifact verifier supplied; assessment is unverified."});
+            continue;
+        }
+        bool verified = false;
+        try {
+            verified = verifier(profile, spec, *found);
+        } catch (...) {
+            // A verifier error must not turn a claimed pass into release evidence.
+        }
+        if (!verified) {
+            ++report.invalid_evidence_gates;
+            any_invalid = true;
+            report.results.push_back({spec.id, spec.domain, GateOutcome::Inconclusive,
+                false, "Trusted verifier rejected the assessment or failed to resolve evidence."});
+            continue;
+        }
         if (found->outcome == GateOutcome::Fail) {
             ++report.failed_gates;
             any_failure = true;
@@ -420,17 +461,9 @@ inline AaaReadinessReport evaluate_aaa_readiness(
                 "Required AAA acceptance criterion failed: " + std::string(spec.acceptance)});
             continue;
         }
-        if (found->outcome == GateOutcome::Inconclusive ||
-            !satisfies_evidence_policy(spec, found->evidence)) {
-            ++report.incomplete_gates;
-            any_incomplete = true;
-            report.results.push_back({spec.id, spec.domain, GateOutcome::Inconclusive,
-                false, "Insufficient evidence for required AAA acceptance criterion."});
-            continue;
-        }
         ++report.passed_gates;
         report.results.push_back({spec.id, spec.domain, GateOutcome::Pass, true,
-            "Required AAA acceptance criterion has matching evidence."});
+            "Required AAA acceptance criterion has independently verified evidence."});
     }
 
     if (any_invalid) report.readiness = Readiness::InvalidEvidence;

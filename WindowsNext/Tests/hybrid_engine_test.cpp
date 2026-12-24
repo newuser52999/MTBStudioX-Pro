@@ -133,7 +133,8 @@ int main(){
  if(!aaa_game_reply.ok||captured_engine_body.find("game.frame_pacing")==std::string::npos||
     captured_engine_body.find("core.crash_recovery")==std::string::npos||
     captured_engine_body.find("audio.clipping_noise")!=std::string::npos||
-    captured_engine_body.find("model-generated identifiers or claims are not evidence")==std::string::npos)return 44;
+    captured_engine_body.find("model-generated identifiers or claims are not evidence")==std::string::npos||
+    captured_engine_body.find("Without a trusted artifact verifier")==std::string::npos)return 44;
  const auto aaa_inferred_reply=ai_host.query_ai({"Is the game engine AAA-ready?",""});
  if(!aaa_inferred_reply.ok||captured_engine_body.find("game.frame_pacing")==std::string::npos||
     captured_engine_body.find("audio.clipping_noise")!=std::string::npos)return 48;
@@ -176,31 +177,51 @@ int main(){
   aaa_assessments.push_back({spec.id,GateOutcome::Pass,std::move(evidence),
                              "HybridEngine focused evidence fixture."});
  }
- const auto aaa_ready=evaluate_aaa_readiness(aaa_profile,aaa_assessments);
+ // Test-only verifier represents a trusted fixture registry, not real build artifacts.
+ const EvidenceVerifier aaa_fixture=[](const AaaProfile& p,const RequirementSpec& spec,
+                                        const GateAssessment& a){
+  return a.requirement==spec.id&&std::all_of(a.evidence.begin(),a.evidence.end(),
+   [&](const EvidenceRecord& e){
+    return e.reference==std::string("hybrid-engine-test:")+spec.key&&
+           e.target_id==p.target_id&&e.build_revision==p.build_revision;
+   });
+ };
+ const auto evaluate_fixture=[&](const AaaProfile& p,const std::vector<GateAssessment>& a){
+  return evaluate_aaa_readiness(p,a,aaa_fixture);
+ };
+ const auto no_verifier=evaluate_aaa_readiness(aaa_profile,aaa_assessments);
+ if(no_verifier.readiness!=Readiness::Incomplete||no_verifier.passed_gates!=0||
+    no_verifier.incomplete_gates!=no_verifier.required_gates)return 52;
+ auto forged=aaa_assessments;
+ forged.front().evidence.front().reference="model-invented-reference";
+ const auto forged_result=evaluate_fixture(aaa_profile,forged);
+ if(forged_result.readiness!=Readiness::InvalidEvidence||
+    forged_result.invalid_evidence_gates!=1||forged_result.results.front().evidence_sufficient)return 53;
+ const auto aaa_ready=evaluate_fixture(aaa_profile,aaa_assessments);
  if(aaa_ready.readiness!=Readiness::ReadyForRelease||
     aaa_ready.required_gates!=aaa_ready.passed_gates)return 41;
  auto aaa_incomplete=aaa_assessments;
  aaa_incomplete.pop_back();
- if(evaluate_aaa_readiness(aaa_profile,aaa_incomplete).readiness!=Readiness::Incomplete)return 42;
+ if(evaluate_fixture(aaa_profile,aaa_incomplete).readiness!=Readiness::Incomplete)return 42;
  auto aaa_wrong_build=aaa_assessments;
  aaa_wrong_build.front().evidence.front().build_revision="stale-build";
- if(evaluate_aaa_readiness(aaa_profile,aaa_wrong_build).readiness!=Readiness::InvalidEvidence)return 43;
+ if(evaluate_fixture(aaa_profile,aaa_wrong_build).readiness!=Readiness::InvalidEvidence)return 43;
  auto aaa_blank_reference=aaa_assessments;
  aaa_blank_reference.front().evidence.front().reference=" \t\r\n";
- if(evaluate_aaa_readiness(aaa_profile,aaa_blank_reference).readiness!=Readiness::InvalidEvidence)return 46;
+ if(evaluate_fixture(aaa_profile,aaa_blank_reference).readiness!=Readiness::InvalidEvidence)return 46;
  auto aaa_blank_profile=aaa_profile;
  aaa_blank_profile.build_revision=" \t";
- if(evaluate_aaa_readiness(aaa_blank_profile,aaa_assessments).readiness!=Readiness::InvalidProfile)return 47;
+ if(evaluate_fixture(aaa_blank_profile,aaa_assessments).readiness!=Readiness::InvalidProfile)return 47;
  auto aaa_duplicate=aaa_assessments;
  aaa_duplicate.push_back(aaa_duplicate.front());
- const auto duplicate_result=evaluate_aaa_readiness(aaa_profile,aaa_duplicate);
+ const auto duplicate_result=evaluate_fixture(aaa_profile,aaa_duplicate);
  if(duplicate_result.readiness!=Readiness::InvalidEvidence||
     duplicate_result.invalid_evidence_gates!=1||
     duplicate_result.passed_gates+1!=duplicate_result.required_gates||
     duplicate_result.results.front().outcome!=GateOutcome::Inconclusive)return 50;
  auto aaa_bad_outcome=aaa_assessments;
  aaa_bad_outcome.front().outcome=static_cast<GateOutcome>(255);
- const auto bad_outcome_result=evaluate_aaa_readiness(aaa_profile,aaa_bad_outcome);
+ const auto bad_outcome_result=evaluate_fixture(aaa_profile,aaa_bad_outcome);
  if(bad_outcome_result.readiness!=Readiness::InvalidEvidence||
     bad_outcome_result.invalid_evidence_gates!=1||
     bad_outcome_result.passed_gates+1!=bad_outcome_result.required_gates)return 51;
