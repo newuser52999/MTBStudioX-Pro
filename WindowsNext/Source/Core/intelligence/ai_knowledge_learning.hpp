@@ -529,6 +529,37 @@ public:
     return result;
   }
 
+  // Explicit reviewer-driven upgrade for an existing unverified record.
+  // Model submissions cannot call this safely without a trusted human-review UI.
+  bool promote_verified(std::string_view id, std::string reviewer,
+                        std::string evidence, std::uint64_t verified_tick) {
+    if (id.empty() || reviewer.empty() || reviewer.size() > 128 ||
+        evidence.empty() || evidence.size() > 8192 || verified_tick == 0)
+      return false;
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto it = std::find_if(records_.begin(), records_.end(),
+      [&](const auto& r) { return r.id == id; });
+    if (it == records_.end() || it->verified) return false;
+
+    AlgorithmLearningRecord upgraded = *it;
+    const std::string audit = "\n[VERIFICATION] reviewer=" + reviewer +
+      "; tick=" + std::to_string(verified_tick) + "; evidence=" + evidence;
+    if (upgraded.provenance.size() + audit.size() > kMaxField) return false;
+    upgraded.provenance += audit;
+    upgraded.verified = true;
+    upgraded.tick = verified_tick;
+    upgraded.content_id = learning_detail::hex64(
+      learning_detail::fnv1a64(canonical(upgraded)));
+    if (!valid(upgraded)) return false;
+    for (auto other = records_.begin(); other != records_.end(); ++other) {
+      if (other != it && (other->content_id == upgraded.content_id ||
+                          other->id == upgraded.id))
+        return false;
+    }
+    *it = std::move(upgraded);
+    return true;
+  }
+
   bool save_to_file(const std::filesystem::path& path) const {
     std::lock_guard<std::mutex> lock(mutex_);
     for (const auto& r : records_) if (!valid(r)) return false;
