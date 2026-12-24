@@ -4,6 +4,7 @@
 #include "render_validation.hpp"
 #include "enlargement_validation.hpp"
 #include <atomic>
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <numeric>
@@ -120,6 +121,18 @@ struct ReuseCheck {
 };
 // CPU preparation time only. A separate GPU copy and readback validates
 // each changing vertex buffer before any timing can grant eligibility.
+// A mapped write can finish within one Windows performance-counter tick.
+// Bound the operation by the first distinct reading. Never repeat a write,
+// invent a duration, or wait indefinitely for a stalled clock.
+template<class Clock>
+inline double upload_elapsed_us(typename Clock::time_point start){
+    for(unsigned i=0;i<8;++i){
+        const auto end=Clock::now();
+        if(end!=start)return std::chrono::duration<double,std::micro>(end-start).count();
+    }
+    return 0;
+}
+
 struct VertexTrial {
     Race::Samples fresh,stream;
     unsigned verified=0;

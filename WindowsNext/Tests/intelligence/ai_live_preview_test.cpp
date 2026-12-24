@@ -54,6 +54,29 @@ static void test_draw_identity(){
     std::cout<<"PASS texture order, UV changes, geometry, draw boundaries, repaint and heartbeat\n";
 }
 
+struct ScriptedCounter {
+    using time_point=std::chrono::steady_clock::time_point;
+    static inline int reads=0,repeat=0,ns=0;
+    static time_point now(){
+        return time_point{}+std::chrono::duration_cast<time_point::duration>(
+            std::chrono::nanoseconds(++reads<=repeat?0:ns));
+    }
+};
+static void test_upload_clock(){
+    using Clock=ScriptedCounter;
+    const auto measure=[](int tied,int ns){
+        Clock::reads=0;
+        Clock::repeat=tied;
+        Clock::ns=ns;
+        return gpu::upload_elapsed_us<Clock>({});
+    };
+    CHECK(measure(0,2000)==2&&Clock::reads==1);
+    CHECK(std::abs(measure(3,100)-0.1)<1e-9&&Clock::reads==4);
+    CHECK(measure(8,100)==0&&Clock::reads==8);
+    CHECK(measure(0,-1000)<0&&Clock::reads==1);
+    std::cout<<"PASS same-tick upload timing, stalled and reversed clock rejection\n";
+}
+
 static void test_live_uploads(){
     using namespace std::chrono;
     gpu::UploadTuner tuner(false);
@@ -163,6 +186,6 @@ static void test_stream_exclusion(){
 }
 
 int main(){
-    try{test_draw_identity();test_live_uploads();test_live_recall();test_stream_exclusion();}
+    try{test_upload_clock();test_draw_identity();test_live_uploads();test_live_recall();test_stream_exclusion();}
     catch(const std::exception& e){std::cerr<<"live preview check failed: "<<e.what()<<std::endl;return 1;}
 }

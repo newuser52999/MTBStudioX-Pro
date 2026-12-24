@@ -57,7 +57,7 @@ inline ai::v2::gpu::VertexTrial measure_vertices(Dx12Device& d,bool stream_first
    auto& out=reuse?retained:fresh;
    const auto start=Clock::now();
    const bool ok=reuse&&n?write_vertices_after_fence(batch,out,&fault):upload(device,batch,out,&fault);
-   const double us=std::chrono::duration<double,std::micro>(Clock::now()-start).count();
+   const double us=ai::v2::gpu::upload_elapsed_us<Clock>(start);
    if(!ok||out.view.SizeInBytes!=bytes||out.view.StrideInBytes!=sizeof(Vertex)){
     result.allocation_failed=fault==ai::v2::gpu::Fault::Allocation;
     result.failed=reuse&&n&&!result.allocation_failed;

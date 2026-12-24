@@ -81,7 +81,7 @@ public:
         decision_=conserve_?tuner_.conserve(count,reusable):tuner_.next(count,reusable);
         const auto start=Tuner::Clock::now();
         bool ok=decision_.stream?rewrite(batch,buffer_,&fault):upload(device,batch,buffer_,&fault);
-        elapsed_=std::chrono::duration<double,std::micro>(Tuner::Clock::now()-start).count();
+        elapsed_=ai::v2::gpu::upload_elapsed_us<Tuner::Clock>(start);
         if(ok)return true;
         pressure_=fault==Fault::Allocation;
         if(FAILED(device->GetDeviceRemovedReason()))return false;
