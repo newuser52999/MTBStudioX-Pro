@@ -1,0 +1,30 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE P2 PATCH 07
+Persistent Learning Memory and Curated Model-Improvement Dataset
+
+PURPOSE
+Keep the reason behind every algorithm decision, not just the winning score. Build a durable,
+auditable record of observations, hypotheses, outcomes, evidence references and generalizable
+lessons so the AI can retrieve prior experience and later improve its model.
+
+IMPLEMENTED
+- Append-only binary journal with per-record FNV-1a integrity checksum.
+- Records include observation, hypothesis, reason for outcome, generalizable lesson, evidence
+  reference, evaluator version, measured quality/latency and review gates.
+- Corrupt or truncated tail is reported; existing records are never rewritten by the loader.
+- Curated model records require verified evidence, reviewed lesson, privacy review and explicit
+  model-use designation.
+- Standalone C++20 test harness and strict compiler warning flags.
+
+MODEL LEARNING POLICY
+1. Store every evaluated outcome and its explanation, including failed approaches.
+2. Retrieve relevant prior lessons to guide future algorithm selection and test design.
+3. Only verified, reviewed, privacy-cleared, generalizable examples may enter a training
+   candidate dataset. Raw user content, secrets, credentials and private project data are excluded.
+4. Retrieval memory can improve responses immediately without changing model weights.
+5. Fine-tuning or weight updates are a separate, versioned, offline process with held-out
+   evaluation, regression tests, rollback and explicit owner approval. No silent self-training.
+
+LIMITATIONS
+This patch is a local journal and dataset gate, not an integrated vector database, embedding
+retriever, training pipeline or production model adapter. Tests are authored but not executed
+in this environment. No target Windows/MSVC or AMD hardware validation is claimed.
