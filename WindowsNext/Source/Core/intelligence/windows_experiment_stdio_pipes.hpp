@@ -17,6 +17,8 @@ struct ChildOutputPipe {
     UniqueHandle child_write;
 };
 
+inline DWORD create_child_output_pipe(ChildOutputPipe& out) noexcept;
+
 struct ChildStandardPipes {
     ChildOutputPipe stdout_pipe;
     ChildOutputPipe stderr_pipe;
