@@ -37,9 +37,11 @@ public:
     explicit ExperimentLedgerReader(std::wstring path,
         std::uint64_t maximum_file_bytes = 256ull * 1024ull * 1024ull,
         std::size_t maximum_record_bytes = 1024u * 1024u,
-        std::size_t maximum_records = (std::numeric_limits<std::size_t>::max)())
+        std::size_t maximum_records = (std::numeric_limits<std::size_t>::max)(),
+        std::size_t maximum_payload_bytes = (std::numeric_limits<std::size_t>::max)())
         : path_(std::move(path)), maximum_file_bytes_(maximum_file_bytes),
-          maximum_record_bytes_(maximum_record_bytes), maximum_records_(maximum_records) {}
+          maximum_record_bytes_(maximum_record_bytes), maximum_records_(maximum_records),
+          maximum_payload_bytes_(maximum_payload_bytes) {}
 
     LedgerLoadResult load() const {
         LedgerLoadResult result;
@@ -84,6 +86,7 @@ public:
         };
         try {
             std::unordered_set<std::string> record_ids;
+            auto remaining_payload = maximum_payload_bytes_;
             std::string line;
             std::size_t pending = 0;
             bool oversized = false;
@@ -129,6 +132,10 @@ public:
                         result.detail += ": " + reason;
                         return result;
                     }
+                    if (!charge_finding_payload(finding, remaining_payload)) {
+                        fail(ERROR_FILE_TOO_LARGE, "ledger exceeds configured decoded payload limit");
+                        return result;
+                    }
                     if (!record_ids.insert(finding.record_id).second) {
                         fail(ERROR_DUP_NAME, "duplicate record_id in experiment ledger");
                         return result;
@@ -159,6 +166,7 @@ private:
     std::uint64_t maximum_file_bytes_;
     std::size_t maximum_record_bytes_;
     std::size_t maximum_records_;
+    std::size_t maximum_payload_bytes_;
 };
 
 } // namespace mtb::ai::v2::learning

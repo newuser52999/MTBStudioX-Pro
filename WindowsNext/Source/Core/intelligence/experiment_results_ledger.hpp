@@ -14,6 +14,7 @@
 #include <unordered_set>
 #include <cmath>
 #include <cstdint>
+#include <cstddef>
 #include <iomanip>
 #include <locale>
 #include <sstream>
@@ -58,6 +59,28 @@ struct ExperimentFinding final {
     std::string evidence_based_lesson;
     std::string limitations;
 };
+
+// Logical retained payload, not a heap/RSS or allocator-overhead bound.
+// Subtract each field before addition to avoid wraparound on any size_t width.
+inline bool charge_finding_payload(const ExperimentFinding& f,
+                                    std::size_t& remaining) noexcept {
+    auto available = remaining;
+    if (sizeof(ExperimentFinding) > available) return false;
+    available -= sizeof(ExperimentFinding);
+    const std::string* const fields[] = {
+        &f.record_id, &f.experiment_id, &f.task_class, &f.algorithm_id,
+        &f.algorithm_version, &f.baseline_revision, &f.candidate_revision,
+        &f.source_uri, &f.source_license_spdx, &f.repository_commit,
+        &f.stdout_sha256, &f.stderr_sha256, &f.failure_reason,
+        &f.evidence_based_lesson, &f.limitations
+    };
+    for (const auto* field : fields) {
+        if (field->size() > available) return false;
+        available -= field->size();
+    }
+    remaining = available;
+    return true;
+}
 
 struct LedgerResult final {
     bool success = false;

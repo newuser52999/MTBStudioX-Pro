@@ -6,6 +6,7 @@
 
 #include <cstddef>
 #include <iterator>
+#include <limits>
 #include <new>
 #include <stdexcept>
 #include <string>
@@ -35,8 +36,9 @@ struct IndexedRetrievalResult final {
 
 class ExperimentKnowledgeIndex final {
 public:
-    explicit ExperimentKnowledgeIndex(std::size_t maximum_records = 1000000)
-        : maximum_records_(maximum_records) {}
+    explicit ExperimentKnowledgeIndex(std::size_t maximum_records = 1000000,
+        std::size_t maximum_payload_bytes = (std::numeric_limits<std::size_t>::max)())
+        : maximum_records_(maximum_records), maximum_payload_bytes_(maximum_payload_bytes) {}
 
     KnowledgeIndexBuildResult rebuild_from_ledger(
         const std::wstring& ledger_path,
@@ -44,7 +46,7 @@ public:
         // Drop the previous snapshot before allocating the next ledger.
         clear();
         ExperimentLedgerReader reader(ledger_path, maximum_file_bytes,
-            1024u * 1024u, maximum_records_);
+            1024u * 1024u, maximum_records_, maximum_payload_bytes_);
         LedgerLoadResult loaded = reader.load();
         if (!loaded.success) {
             return {false, loaded.win32_error, loaded.detail, 0, 0, 0};
@@ -108,7 +110,10 @@ private:
         }
         try {
             std::unordered_set<std::string> ids;
-            records_.reserve(count);
+            auto remaining_payload = maximum_payload_bytes_;
+            // A finite byte budget must not reserve space for unadmitted records.
+            if (maximum_payload_bytes_ == (std::numeric_limits<std::size_t>::max)())
+                records_.reserve(count);
             for (auto it = first; it != last; ++it) {
                 const auto& record = *it;
                 std::string reason;
@@ -119,6 +124,11 @@ private:
                 if (!ids.insert(record.record_id).second) {
                     ++duplicate_ids_;
                     continue;
+                }
+                if (!charge_finding_payload(record, remaining_payload)) {
+                    clear();
+                    return {false, ERROR_FILE_TOO_LARGE,
+                        "knowledge index exceeds configured decoded payload limit", 0, 0, 0};
                 }
                 const std::size_t index = records_.size();
                 records_.push_back(*it);
@@ -142,6 +152,7 @@ private:
     }
 
     std::size_t maximum_records_;
+    std::size_t maximum_payload_bytes_;
     std::vector<ExperimentFinding> records_;
     std::unordered_map<std::string, std::vector<std::size_t>> task_index_;
     // Retained for future multi-key queries and diagnostics.

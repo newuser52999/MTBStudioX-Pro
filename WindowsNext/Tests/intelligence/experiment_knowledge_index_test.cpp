@@ -126,6 +126,33 @@ int main() {
             DeleteFileW(temp_file); return 14;
         }
     }
+    // A large decoded lesson cannot bypass a small record-count limit.
+    std::size_t remaining = (std::numeric_limits<std::size_t>::max)();
+    const auto initial = remaining;
+    for (std::size_t i = 0; i < 5; ++i) {
+        if (!charge_finding_payload(records[i], remaining)) return 22;
+    }
+    const auto exact_bytes = initial - remaining;
+    ExperimentKnowledgeIndex exact_payload(5, exact_bytes);
+    if (!exact_payload.rebuild_from_ledger(temp_file).success ||
+        exact_payload.size() != 5) return 23;
+    ExperimentKnowledgeIndex short_payload(5, exact_bytes - 1);
+    if (!short_payload.rebuild({records.front()}).success) return 24;
+    const auto short_disk = short_payload.rebuild_from_ledger(temp_file);
+    if (short_disk.success || short_disk.ledger_error != ERROR_FILE_TOO_LARGE ||
+        short_disk.detail != "ledger exceeds configured decoded payload limit" ||
+        short_payload.ready() || short_payload.size() != 0) return 25;
+    auto big = records.front();
+    big.evidence_based_lesson.assign(16384, 'x');
+    const auto short_direct = short_payload.rebuild({big});
+    if (short_direct.success || short_direct.ledger_error != ERROR_FILE_TOO_LARGE ||
+        short_payload.ready() || short_payload.size() != 0) return 26;
+    ExperimentKnowledgeIndex empty_payload(5, 0);
+    if (!empty_payload.rebuild({}).success || empty_payload.size() != 0 ||
+        empty_payload.rebuild({records.front()}).success || empty_payload.ready()) return 27;
+    std::size_t zero_remaining = 0;
+    if (charge_finding_payload(big, zero_remaining) || zero_remaining != 0) return 28;
+
     ExperimentKnowledgeIndex zero(0);
     const auto zero_build = zero.rebuild_from_ledger(temp_file);
     DeleteFileW(temp_file);
