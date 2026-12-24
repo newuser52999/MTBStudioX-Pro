@@ -19,7 +19,8 @@
 #include <QVBoxLayout>
 
 namespace mtb::editor {
-bool preview_local_mesh(QWidget* parent,const QString& output,LocalMesh provider){
+bool preview_local_mesh(QWidget* parent,const QString& output,LocalMesh provider,QByteArray& approvedBytes){
+ approvedBytes.clear();
  using namespace mtb::geometry;
  const bool trellis=provider==LocalMesh::Trellis;
  const QString title=trellis?"Trellis2-GGUF":"Hunyuan3D-2mv";
@@ -119,7 +120,10 @@ bool preview_local_mesh(QWidget* parent,const QString& output,LocalMesh provider
  QFile file(output);
  if(!file.open(QIODevice::ReadOnly)||file.size()<=0||file.size()>128*1024*1024)
   return fail(QObject::tr("Missing or oversized generated GLB."));
- const auto bytes=file.readAll();
+ const auto size=file.size();
+ const auto bytes=file.read(128*1024*1024+1);
+ if(bytes.size()!=size||!file.atEnd()||file.error()!=QFile::NoError)
+  return fail(QObject::tr("Could not read the complete generated GLB."));
  file.close();
  const auto id=trellis?Provider::Trellis2GGUF:Provider::Hunyuan3D2mv;
  auto adapters=catalogue();
@@ -142,6 +146,8 @@ bool preview_local_mesh(QWidget* parent,const QString& output,LocalMesh provider
  QObject::connect(confirm,&QDialogButtonBox::accepted,&preview,&QDialog::accept);
  QObject::connect(confirm,&QDialogButtonBox::rejected,&preview,&QDialog::reject);
  layout.addWidget(confirm);
- return preview.exec()==QDialog::Accepted;
+ if(preview.exec()!=QDialog::Accepted)return false;
+ approvedBytes=bytes;
+ return true;
 }
 }

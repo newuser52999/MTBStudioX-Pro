@@ -99,6 +99,7 @@ public:
 
  // Copies a file into <project>/Assets/<kind>/ and registers it in the catalog.
  bool import_asset(const QString& file,sim_make::AssetKind kind,std::uint64_t* id_out=nullptr);
+ bool import_previewed_glb(const QString& name,const QByteArray& bytes,std::uint64_t* id_out);
  std::uint64_t next_asset_id()const;
  // Copies parts of another project into this one (Clone input and Clone Mode).
  bool clone_from(const QString& source_file,bool stage,bool character,bool timeline,bool assets);
@@ -121,6 +122,7 @@ Q_SIGNALS:
  void render_status(const QString& text);   // native viewport state, for the shell
 
 private:
+ bool store_asset(const QString& source,sim_make::AssetKind kind,const QByteArray& bytes,std::uint64_t* id_out);
  void touch();
  QString editor_state_path(const QString& project_file)const;
  bool write_editor_state(const QString& project_file);

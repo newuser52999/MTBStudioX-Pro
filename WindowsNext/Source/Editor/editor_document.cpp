@@ -203,6 +203,22 @@ bool EditorDocument::import_asset(const QString& source,sim_make::AssetKind kind
  if(!is_open()||path_.isEmpty())return fail(tr("Save the project before importing assets."));
  QFileInfo info(source);
  if(!info.isFile())return fail(tr("%1 is not a file.").arg(source));
+ QFile in(source);
+ if(!in.open(QIODevice::ReadOnly))return fail(tr("Could not read %1.").arg(source));
+ const QByteArray bytes=in.readAll();
+ if(in.error()!=QFile::NoError)return fail(tr("Could not read %1.").arg(source));
+ return store_asset(source,kind,bytes,id_out);
+}
+
+bool EditorDocument::import_previewed_glb(const QString& name,const QByteArray& bytes,std::uint64_t* id_out){
+ if(!is_open()||path_.isEmpty())return fail(tr("Save the project before importing assets."));
+ if(!name.endsWith(".glb")||bytes.isEmpty()||bytes.size()>128*1024*1024)
+  return fail(tr("Invalid previewed GLB."));
+ return store_asset(name,sim_make::AssetKind::Character,bytes,id_out);
+}
+
+bool EditorDocument::store_asset(const QString& source,sim_make::AssetKind kind,const QByteArray& bytes,std::uint64_t* id_out){
+ QFileInfo info(source);
  const QString relative_dir=QStringLiteral("Assets/%1").arg(kind_folder(kind));
  QDir root(folder());
  if(!root.mkpath(relative_dir))return fail(tr("Could not create %1.").arg(relative_dir));
@@ -211,9 +227,6 @@ bool EditorDocument::import_asset(const QString& source,sim_make::AssetKind kind
  QString relative=relative_dir+"/"+base;
  for(int n=2;QFileInfo::exists(root.absoluteFilePath(relative));++n)
   relative=relative_dir+QStringLiteral("/%1_%2").arg(n).arg(base);
- QFile in(source);
- if(!in.open(QIODevice::ReadOnly))return fail(tr("Could not read %1.").arg(source));
- const QByteArray bytes=in.readAll();
  QSaveFile out(root.absoluteFilePath(relative));
  if(!out.open(QIODevice::WriteOnly)||out.write(bytes)!=bytes.size()||!out.commit())return fail(tr("Could not copy %1 into the project.").arg(source));
  sim_make::AssetRecord record;

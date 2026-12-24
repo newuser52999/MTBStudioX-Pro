@@ -182,9 +182,10 @@ public:
    QTemporaryDir temp;
    if(!temp.isValid()){QMessageBox::warning(this,tr("3D model"),tr("Cannot create temporary folder."));return;}
    const auto output=temp.filePath(provider==LocalMesh::Trellis?"Trellis2-GGUF.glb":"Hunyuan3D-2mv.glb");
-   if(!preview_local_mesh(this,output,provider))return;
+   QByteArray reviewed;
+   if(!preview_local_mesh(this,output,provider,reviewed))return;
    std::uint64_t id=0;
-   if(doc_->import_asset(output,AssetKind::Character,&id)){
+   if(doc_->import_previewed_glb(QFileInfo(output).fileName(),reviewed,&id)){
     refresh();models_->setCurrentIndex(models_->findData(QVariant::fromValue<qulonglong>(id)));
    }
   };
@@ -354,6 +355,16 @@ public:
   {QFile f(glb);f.open(QIODevice::WriteOnly);f.write(box);}
   {QFile f(bad);f.open(QIODevice::WriteOnly);f.write(box.left(box.size()-40));}
   std::uint64_t id=0;
+  // The file at this name has already been replaced by a damaged GLB.
+  // Import must persist the reviewed bytes without reopening that path.
+  std::uint64_t reviewed_id=0;
+  if(!doc_->import_previewed_glb(bad,box,&reviewed_id))return false;
+  const auto* reviewed=doc_->session().assets().find(reviewed_id);
+  if(!reviewed)return false;
+  QFile stored(doc_->absolute_asset_path(*reviewed));
+  if(!stored.open(QIODevice::ReadOnly)||stored.readAll()!=box)return false;
+  stored.close();
+  log+="Character: imported the exact previewed GLB bytes\n";
   const bool imported=doc_->import_asset(glb,AssetKind::Character,&id);
   const bool refused=!doc_->import_asset(bad,AssetKind::Character);
   GlbMesh probe;const bool reader_refuses=!read_glb_mesh(box.left(box.size()-40),probe);
