@@ -29,6 +29,8 @@ struct ExperimentRecord {
     std::string algorithm_version;
     std::string benchmark_version;
     std::string source_revision;
+    std::string hardware_profile = "unspecified";
+    std::string runtime_configuration = "unspecified";
     std::string output_hash;
     std::string evidence_reference;
     std::string lesson;
@@ -46,8 +48,11 @@ struct AlgorithmAssessment {
     std::size_t failures = 0;
     std::size_t cancelled = 0;
     bool mixed_implementation = false;
+    bool mixed_hardware_configuration = false;
     std::string implementation_version;
     std::string source_revision;
+    std::string hardware_profile;
+    std::string runtime_configuration;
     double mean_score = 0.0;
     double score_variance = 0.0;
     std::vector<std::string> lessons;
@@ -103,6 +108,8 @@ public:
             !bounded(record.algorithm_version, 128) ||
             !bounded(record.benchmark_version, 128) ||
             !bounded(record.source_revision, 128) ||
+            !bounded(record.hardware_profile, 256) ||
+            !bounded(record.runtime_configuration, 256) ||
             !bounded(record.output_hash, 256) ||
             !bounded(record.evidence_reference, 1024) ||
             !bounded(record.lesson, kMaxText, false) ||
@@ -130,9 +137,15 @@ public:
             if (result.samples == 0) {
                 result.implementation_version = record.algorithm_version;
                 result.source_revision = record.source_revision;
-            } else if (result.implementation_version != record.algorithm_version ||
-                       result.source_revision != record.source_revision) {
-                result.mixed_implementation = true;
+                result.hardware_profile = record.hardware_profile;
+                result.runtime_configuration = record.runtime_configuration;
+            } else {
+                if (result.implementation_version != record.algorithm_version ||
+                    result.source_revision != record.source_revision)
+                    result.mixed_implementation = true;
+                if (result.hardware_profile != record.hardware_profile ||
+                    result.runtime_configuration != record.runtime_configuration)
+                    result.mixed_hardware_configuration = true;
             }
             ++result.samples;
             if (record.outcome == ExperimentOutcome::Succeeded) {
@@ -161,6 +174,8 @@ public:
             result.warnings.push_back("No comparable experiment evidence exists.");
         if (result.mixed_implementation)
             result.warnings.push_back("Evidence spans multiple algorithm versions or source revisions; split the benchmark before comparing or reviewing.");
+        if (result.mixed_hardware_configuration)
+            result.warnings.push_back("Evidence spans multiple hardware profiles or runtime configurations; split the benchmark before comparing or reviewing.");
         if (result.partials != 0)
             result.warnings.push_back("Partial outcomes are retained and are not counted as successes.");
         if (result.failures != 0)
@@ -181,6 +196,15 @@ public:
         result.baseline_samples = b.successes;
         if (a.mixed_implementation || b.mixed_implementation) {
             result.reason = "Mixed algorithm versions or source revisions cannot be pooled into one comparison.";
+            return result;
+        }
+        if (a.mixed_hardware_configuration || b.mixed_hardware_configuration) {
+            result.reason = "Mixed hardware profiles or runtime configurations cannot be pooled into one comparison.";
+            return result;
+        }
+        if (a.hardware_profile != b.hardware_profile ||
+            a.runtime_configuration != b.runtime_configuration) {
+            result.reason = "Candidate and baseline must use the same hardware profile and runtime configuration.";
             return result;
         }
         if (candidate == baseline || a.successes == 0 || b.successes == 0) {
