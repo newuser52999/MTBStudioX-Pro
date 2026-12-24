@@ -137,7 +137,7 @@ ModelView::ModelView(QWidget* parent):QWidget(parent){
  message_=tr("Import a .glb character model to see it here.");
 }
 
-void ModelView::clear(const QString& message){native_model_.reset();backend_.clear();tris_.clear();caption_.clear();message_=message;drawn_=0;update();}
+void ModelView::clear(const QString& message){native_model_.reset();textures_.clear();backend_.clear();tris_.clear();caption_.clear();message_=message;drawn_=0;update();}
 
 void ModelView::set_mesh(const GlbMesh* mesh,const QString& caption){
  pan_={};tris_.clear();caption_=caption;message_.clear();
@@ -150,6 +150,9 @@ void ModelView::set_mesh(const GlbMesh* mesh,const QString& caption){
  const std::size_t total=mesh->triangles(),step=std::max<std::size_t>(1,(total+119999)/120000);
  tris_.reserve((total/step+1)*3);
  if(!std::isfinite(scale)||scale<=0){clear(tr("Model bounds exceed preview limits."));return;}
+#ifdef _WIN32
+ textures_=mesh->textures;
+#endif
  floor_=(mesh->min.y()-centre.y())*scale;
  std::size_t range=0;
  for(std::size_t t=0;t<total;t+=step){
@@ -157,7 +160,9 @@ void ModelView::set_mesh(const GlbMesh* mesh,const QString& caption){
   const auto surface=range<mesh->materials.size()?mesh->materials[range].surface:model::Surface{};
   for(int k=0;k<3;++k){
    const auto v=(mesh->positions[mesh->indices[t*3+k]]-centre)*scale;
-   tris_.push_back({v.x(),v.y(),v.z(),surface});
+   const auto index=mesh->indices[t*3+k];
+   const auto uv=index<mesh->uv.size()?mesh->uv[index]:QVector2D{};
+   tris_.push_back({v.x(),v.y(),v.z(),surface,uv.x(),uv.y()});
   }
  }
 #ifdef _WIN32
@@ -185,7 +190,10 @@ void ModelView::paintEvent(QPaintEvent*){
  }
  auto& native=*native_model_;
  if(!native.failed){
-  if(!native.uploaded)native.uploaded=native.renderer.upload(tris_);
+  if(!native.uploaded){
+   native.uploaded=native.renderer.upload(tris_,textures_);
+   textures_.clear();
+  }
   const qreal ratio=std::min(devicePixelRatioF(),2048./std::max(width(),height()));
   QImage image(std::max(1,qRound(width()*ratio)),std::max(1,qRound(height()*ratio)),QImage::Format_RGBA8888);
   model::Camera camera{yaw_,pitch_,distance_,float(pan_.x()*ratio),float(pan_.y()*ratio),

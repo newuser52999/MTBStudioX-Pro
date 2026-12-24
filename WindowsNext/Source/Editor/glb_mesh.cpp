@@ -1,5 +1,8 @@
 #include "glb_mesh.hpp"
 #include <QFile>
+#include <QBuffer>
+#include <QImageReader>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -20,6 +23,41 @@ struct Reader {
  const QJsonObject& gltf;const QByteArray& bin;const GlbLimits& limits;GlbMesh& out;QString* error;
  QJsonArray accessors,views,meshes,nodes;
 
+ // Decode only referenced BIN images. Never resolve filesystem or network URIs.
+ QHash<int,unsigned> decoded;
+ qint64 remaining=64*1024*1024;
+ unsigned texture(const QJsonObject& info){
+  const int i=info.value("index").toInt(-1);
+  if(i<0||info.value("texCoord").toInt(0)!=0)return 0;
+  const auto source=gltf.value("textures").toArray().at(i).toObject().value("source").toInt(-1);
+  if(source<0)return 0;
+  if(decoded.contains(source))return decoded.value(source);
+  if(decoded.size()>=64)return 0;
+  decoded.insert(source,0);
+  const auto image=gltf.value("images").toArray().at(source).toObject();
+  const auto mime=image.value("mimeType").toString();
+  if(image.contains("uri")||(mime!="image/png"&&mime!="image/jpeg"))return 0;
+  const auto view=views.at(image.value("bufferView").toInt(-1)).toObject();
+  const int start=view.value("byteOffset").toInt(0),length=view.value("byteLength").toInt(-1);
+  if(view.value("buffer").toInt(-1)!=0||start<0||length<1||start>bin.size()-length)return 0;
+  auto bytes=QByteArray::fromRawData(bin.constData()+start,length);
+  QBuffer stream(&bytes);
+  if(!stream.open(QIODevice::ReadOnly))return 0;
+  QImageReader reader(&stream,mime=="image/png"?"png":"jpeg");
+  reader.setAutoDetectImageFormat(false);
+  const QSize size=reader.size();
+  if(size.isEmpty()||size.width()>8192||size.height()>8192)return 0;
+  const qint64 cost=qint64(size.width())*size.height()*4;
+  if(cost>remaining)return 0;
+  remaining-=cost;
+  const auto rgba=reader.read().convertToFormat(QImage::Format_RGBA8888);
+  if(rgba.isNull()||rgba.size()!=size)return 0;
+  model::Texture texture{unsigned(size.width()),unsigned(size.height()),{}};
+  texture.rgba.assign(rgba.constBits(),rgba.constBits()+cost);
+  out.textures.push_back(std::move(texture));
+  return decoded[source]=unsigned(out.textures.size());
+ }
+
  // Returns a pointer and element stride for an accessor, or nullptr.
  const char* accessor(int index,int want_components,bool float_only,int& component_type,std::size_t& count,std::size_t& stride){
   if(index<0||index>=accessors.size())return nullptr;
@@ -31,7 +69,7 @@ struct Reader {
   if(v.value("buffer").toInt(0)!=0)return nullptr;
   component_type=a.value("componentType").toInt();
   const QString type=a.value("type").toString();
-  const int components=type=="VEC3"?3:type=="SCALAR"?1:0;
+  const int components=type=="VEC3"?3:type=="VEC2"?2:type=="SCALAR"?1:0;
   if(components!=want_components)return nullptr;
   int size=0;
   switch(component_type){case 5126:case 5125:size=4;break;case 5123:size=2;break;case 5121:size=1;break;default:return nullptr;}
@@ -39,7 +77,7 @@ struct Reader {
   const double count_d=a.value("count").toDouble(-1);
   const double view_offset=v.value("byteOffset").toDouble(0),view_length=v.value("byteLength").toDouble(-1);
   const double acc_offset=a.value("byteOffset").toDouble(0),stride_d=v.value("byteStride").toDouble(0);
-  if(count_d<1||count_d>1e9||view_offset<0||view_length<1||acc_offset<0||stride_d<0||stride_d>252)return nullptr;
+  if(acc_offset>double(bin.size())||count_d<1||count_d>1e9||view_offset<0||view_length<1||acc_offset<0||stride_d<0||stride_d>252)return nullptr;
   count=std::size_t(count_d);
   const std::size_t element=std::size_t(size)*std::size_t(components);
   stride=stride_d>0?std::size_t(stride_d):element;
@@ -80,6 +118,25 @@ struct Reader {
    for(std::size_t i=0;i<count;++i)out.indices.push_back(base+unsigned(i));
   }
   if(out.indices.size()>first){
+   const int uvIndex=p.value("attributes").toObject().value("TEXCOORD_0").toInt(-1);
+   int kind=0;std::size_t uvCount=0,uvStride=0;
+   const auto* coordinates=accessor(uvIndex,2,false,kind,uvCount,uvStride);
+   bool valid=coordinates&&uvCount==count&&(kind==5126||
+      ((kind==5121||kind==5123)&&accessors.at(uvIndex).toObject().value("normalized").toBool()));
+   if(valid){
+    out.uv.resize(out.positions.size());
+    for(std::size_t j=0;j<count;++j){
+     const auto* src=coordinates+j*uvStride;
+     float pair[2];
+     if(kind==5126)std::memcpy(pair,src,sizeof pair);
+     else if(kind==5123){
+      std::uint16_t n[2];std::memcpy(n,src,sizeof n);
+      pair[0]=n[0]/65535.f;pair[1]=n[1]/65535.f;
+     }else{pair[0]=std::uint8_t(src[0])/255.f;pair[1]=std::uint8_t(src[1])/255.f;}
+     if(!std::isfinite(pair[0])||!std::isfinite(pair[1])){valid=false;break;}
+     out.uv[base+j]={pair[0],pair[1]};
+    }
+   }
    model::Surface surface;
    const int index=p.value("material").toInt(-1);
    const auto materials=gltf.value("materials").toArray();
@@ -89,6 +146,12 @@ struct Reader {
     const auto factor=[](const QJsonValue& v){return float(std::clamp(v.toDouble(1),0.,1.));};
     surface={factor(rgb.at(0)),factor(rgb.at(1)),factor(rgb.at(2)),
              factor(pbr.value("metallicFactor")),factor(pbr.value("roughnessFactor"))};
+    if(valid){
+     const auto normal=materials.at(index).toObject().value("normalTexture").toObject();
+     surface.colorMap=texture(pbr.value("baseColorTexture").toObject());
+     surface.normalMap=texture(normal);
+     surface.normalScale=float(std::clamp(normal.value("scale").toDouble(1),-32.,32.));
+    }
    }
    out.materials.push_back({out.indices.size(),surface});
   }
@@ -182,7 +245,7 @@ bool read_glb_mesh_file(const QString& path,GlbMesh& out,QString* error,const Gl
  return read_glb_mesh(f.readAll(),out,error,limits);
 }
 
-QByteArray make_box_glb(float sx,float sy,float sz,const model::Surface* surface){
+QByteArray make_box_glb(float sx,float sy,float sz,const model::Surface* surface,bool textured){
  const float x=sx/2,y=sy/2,z=sz/2;
  const float v[]={-x,-y,-z, x,-y,-z, x,y,-z, -x,y,-z, -x,-y,z, x,-y,z, x,y,z, -x,y,z};
  const std::uint16_t idx[]={0,2,1,0,3,2, 4,5,6,4,6,7, 0,1,5,0,5,4, 3,7,6,3,6,2, 0,4,7,0,7,3, 1,2,6,1,6,5};
@@ -206,6 +269,44 @@ QByteArray make_box_glb(float sx,float sy,float sz,const model::Surface* surface
   const QJsonObject pbr{{"baseColorFactor",QJsonArray{surface->r,surface->g,surface->b,1}},
                         {"metallicFactor",surface->metal},{"roughnessFactor",surface->roughness}};
   gltf.insert("materials",QJsonArray{QJsonObject{{"pbrMetallicRoughness",pbr}}});
+ }
+ if(textured&&surface){
+  // Synthetic embedded maps for editor regression tests. Reuse the box positions.
+  auto views=gltf.value("bufferViews").toArray();
+  auto append=[&](const QByteArray& bytes){
+   views.append(QJsonObject{{"buffer",0},{"byteOffset",bin.size()},{"byteLength",bytes.size()}});
+   bin.append(bytes);while(bin.size()%4)bin.append('\0');
+  };
+  const float uv[]={0,1,1,1,1,0,0,0, 1,1,2,1,2,0,1,0};
+  append(QByteArray(reinterpret_cast<const char*>(uv),sizeof uv));
+  auto accessors=gltf.value("accessors").toArray();
+  accessors.append(QJsonObject{{"bufferView",2},{"componentType",5126},{"count",8},{"type","VEC2"}});
+  gltf["accessors"]=accessors;
+  QImage color(128,128,QImage::Format_RGB32),normal(128,128,QImage::Format_RGB32);
+  for(int row=0;row<128;++row)for(int col=0;col<128;++col){
+   const int x=col%32-16,y=row%32-16;
+   const int r=x*x+y*y;
+   color.setPixel(col,row,r<126?qRgb(246,192,98):qRgb(36,116,154));
+   normal.setPixel(col,row,r<144?qRgb(128+8*x,128+8*y,224):qRgb(128,128,255));
+  }
+  for(const auto* img:{&color,&normal}){
+   QByteArray bytes;QBuffer stream(&bytes);stream.open(QIODevice::WriteOnly);
+   if(!img->save(&stream,"PNG"))return {};
+   append(bytes);
+  }
+  gltf["buffers"]=QJsonArray{QJsonObject{{"byteLength",bin.size()}}};
+  gltf["bufferViews"]=views;
+  gltf["images"]=QJsonArray{QJsonObject{{"bufferView",3},{"mimeType","image/png"}},
+                            QJsonObject{{"bufferView",4},{"mimeType","image/png"}}};
+  gltf["textures"]=QJsonArray{QJsonObject{{"source",0}},QJsonObject{{"source",1}}};
+  primitive["attributes"]=QJsonObject{{"POSITION",0},{"TEXCOORD_0",2}};
+  gltf["meshes"]=QJsonArray{QJsonObject{{"primitives",QJsonArray{primitive}}}};
+  auto mat=gltf.value("materials").toArray().at(0).toObject();
+  auto pbr=mat.value("pbrMetallicRoughness").toObject();
+  pbr["baseColorTexture"]=QJsonObject{{"index",0}};
+  mat["pbrMetallicRoughness"]=pbr;
+  mat["normalTexture"]=QJsonObject{{"index",1},{"scale",.85}};
+  gltf["materials"]=QJsonArray{mat};
  }
  QByteArray json=QJsonDocument(gltf).toJson(QJsonDocument::Compact);
  while(json.size()%4)json.append(' ');

@@ -55,6 +55,7 @@ private:
  bool shadow_=true,light_right_=false;
  float floor_=0;
  void overlay(QPainter& painter);
+ std::vector<model::Texture> textures_;
  std::vector<model::Vertex> tris_;   // 3 points per triangle, centred and unit-scaled
  QString caption_,message_;
  float yaw_=30,pitch_=15,distance_=2.6f;

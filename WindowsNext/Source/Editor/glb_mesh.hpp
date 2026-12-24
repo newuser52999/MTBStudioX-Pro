@@ -8,12 +8,15 @@
 #include <QByteArray>
 #include <QString>
 #include <QVector3D>
+#include <QVector2D>
 #include <vector>
 
 namespace mtb::editor {
 
 struct GlbMesh {
  std::vector<QVector3D> positions;            // world space (node transforms applied)
+ std::vector<QVector2D> uv;
+ std::vector<model::Texture> textures;
  std::vector<unsigned> indices;               // triangle list into positions
  struct MaterialRange {std::size_t end_index;model::Surface surface;};
  std::vector<MaterialRange> materials;
@@ -31,5 +34,5 @@ bool read_glb_mesh_file(const QString& path,GlbMesh& out,QString* error=nullptr,
 
 // Writes a small valid GLB (a unit cube, or a box with the given size) for
 // tests and as an example model.
-QByteArray make_box_glb(float sx=1,float sy=1,float sz=1,const model::Surface* surface=nullptr);
+QByteArray make_box_glb(float sx=1,float sy=1,float sz=1,const model::Surface* surface=nullptr,bool textured=false);
 }

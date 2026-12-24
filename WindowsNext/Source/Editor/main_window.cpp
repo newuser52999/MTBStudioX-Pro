@@ -1130,6 +1130,34 @@ int MainWindow::run_self_test(const QString& folder){
   const bool panned=preview.grab().toImage()!=original;
   mouse(QEvent::MouseButtonDblClick,{120,120},Qt::LeftButton);
   step("shift drag and reset model camera",panned&&preview.grab().toImage()==original);
+  const model::Surface enamel{1,1,1,.15f,.38f};
+  const auto mapped=make_box_glb(1,1,1,&enamel,true);
+  GlbMesh textured;
+  const bool maps=read_glb_mesh(mapped,textured)&&textured.uv.size()==8&&textured.uv[5].x()==2
+    &&textured.textures.size()==2&&textured.textures[0].rgba.size()==128*128*4
+    &&textured.materials.size()==1&&textured.materials[0].surface.colorMap==1
+    &&textured.materials[0].surface.normalMap==2&&textured.materials[0].surface.normalScale==.85f;
+  step("embedded GLB color, normal and UV mapping",maps);
+  auto broken=mapped;
+  broken.replace(R"("bufferView":3)",R"("bufferView":9)");
+  GlbMesh partial;
+  step("bad image view preserves remaining maps",read_glb_mesh(broken,partial)&&partial.materials.size()==1
+       &&partial.materials[0].surface.colorMap==0&&partial.materials[0].surface.normalMap==1);
+#ifdef _WIN32
+  if(maps){
+   preview.set_mesh(&textured,tr("Mapped enamel"));
+   const auto shaded=preview.grab().toImage();
+   shaded.save(root.absoluteFilePath("screens/Model mapped.png"));
+   textured.materials[0].surface.normalMap=0;
+   preview.set_mesh(&textured,tr("Mapped enamel"));
+   const auto flat=preview.grab().toImage();
+   textured.materials[0].surface.colorMap=0;
+   preview.set_mesh(&textured,tr("Mapped enamel"));
+   const auto plain=preview.grab().toImage();
+   step("DX12 UV and normal maps change shaded pixels",preview.backend().startsWith("DX12")
+       &&shaded.copy(middle)!=flat.copy(middle)&&plain.copy(middle)!=flat.copy(middle));
+  }
+#endif
  }
  step("native cinema model and timeline",cinema::smoke(report));
  // 2. Every workspace in the required order, each running its own action
