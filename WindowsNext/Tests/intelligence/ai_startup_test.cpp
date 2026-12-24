@@ -58,6 +58,16 @@ int main() {
            req.body.find("texture too large")==std::string::npos)return ai::LocalHttpResponse{};
         return ai::LocalHttpResponse{200,R"({"choices":[{"message":{"content":"live transport fixture"}}]})"};
     };
+    auto discovery=profile.config();
+    discovery.model_id.clear();
+    ai::LocalLlmProvider listing(discovery,transport);
+    CHECK(listing.list_models().models==std::vector<std::string>{"mtb-test"});
+    CHECK(!listing.ready() && listing.probe_models().status==ai::LocalModelProbeStatus::InvalidConfig);
+    CHECK(probes==1 && !requests);
+    discovery.base_url="http://remote.test:80";
+    ai::LocalLlmProvider remote(discovery,transport);
+    CHECK(remote.list_models().status==ai::LocalModelProbeStatus::InvalidConfig && probes==1);
+    probes=0;
     Connection empty(profile,transport);
     empty.open(dir);
     CHECK(empty.status==ai::LocalModelProbeStatus::Ready && probes==1 && requests==0);

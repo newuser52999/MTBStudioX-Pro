@@ -785,6 +785,11 @@ if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
 endif()
 
 
+if(BUILD_TESTING)
+ find_package(Threads REQUIRED)
+ include(Tests/intelligence/ai_startup_tests.cmake)
+endif()
+
 # Windows-only process CPU sampling verification.
 if(WIN32 AND BUILD_TESTING)
  add_executable(cpu_monitor_test Tests/cpu_monitor_test.cpp)

@@ -12,11 +12,14 @@ class LocalAiPanel {
  using Connection=ai::startup::Connection;
  using Preferences=ai::startup::Preferences;
  using StoreStatus=ai::startup::StoreStatus;
- enum : int {
+public:
+ enum Control : int {
   Server=3101, Model, Remember, Connect, Disconnect, Folder,
-  Status, Stores, Prompt, Ask, Answer, Sources, EnableProject
+  Status, Stores, Prompt, Ask, Answer, Sources, EnableProject, Discover
  };
+private:
  hybrid::HybridEngine& engine_;
+ ai::LocalHttpExchangeFn exchange_;
  HWND owner_=nullptr,window_=nullptr;
  HFONT font_=nullptr;
  std::filesystem::path directory_;
@@ -24,12 +27,13 @@ class LocalAiPanel {
  std::shared_ptr<Connection> connection_;
  std::future<std::shared_ptr<Connection>> opening_;
  std::future<ai::AiTaskResponse> answering_;
- std::wstring status_=L"Disconnected. Start a local server, then enter its address and model ID.";
+ std::future<ai::LocalModelProbeResult> listing_;
+ std::wstring status_=L"Start a local server, then use Find models or enter its model ID.";
  std::wstring stores_;
  bool initial_project_=true;
  bool discard_reply_=false;
  bool reply_failed_=false;
- bool busy()const{return opening_.valid()||answering_.valid();}
+ bool busy()const{return opening_.valid()||answering_.valid()||listing_.valid();}
 
  static std::wstring wide(const std::string& text) {
   if(text.empty())return {};
@@ -60,10 +64,20 @@ class LocalAiPanel {
   const auto& policy=engine_.project().ai();
   return engine_.project().open()&&policy.enabled()&&policy.provider()==sim_make::AiProvider::Local;
  }
+ bool matches_connection()const {
+  return connection_&&read(Server)==connection_->preferences.endpoint&&
+         read(Model)==connection_->preferences.model;
+ }
+ void fields_changed() {
+  if(!window_||busy()||!connection_)return;
+  const bool current=matches_connection();
+  enable(Ask,current&&local_project());
+  set(Status,current?status_:L"Press Reconnect to use the edited settings.");
+ }
  void refresh() {
   const bool connected=connection_!=nullptr;
   const bool project_ok=local_project();
-  const auto label=opening_.valid()?L"Local AI  (connecting)":answering_.valid()?L"Local AI  (working)":
+  const auto label=listing_.valid()?L"Local AI  (finding models)":opening_.valid()?L"Local AI  (connecting)":answering_.valid()?L"Local AI  (working)":
       !connected?L"&Local AI":!project_ok?L"Local AI  (project off)":
       connection_->provider.ready()&&!reply_failed_?L"&Local AI  (ready)":L"&Local AI  (offline)";
   if(const auto menu=GetMenu(owner_)){
@@ -71,16 +85,16 @@ class LocalAiPanel {
    DrawMenuBar(owner_);
   }
   if(!window_)return;
-  for(int id:{Server,Model,Remember,Connect})enable(id,!busy());
+  for(int id:{Server,Model,Remember,Connect,Discover})enable(id,!busy());
   enable(Disconnect,!busy()&&(connected||profile_.connect_on_start));
-  enable(Ask,!busy()&&connected&&project_ok);
+  enable(Ask,!busy()&&project_ok&&matches_connection());
   enable(Prompt,!busy());
   ShowWindow(GetDlgItem(window_,EnableProject),
              connected&&!project_ok&&engine_.project().open()?SW_SHOWNA:SW_HIDE);
-  enable(EnableProject,!busy());
+  enable(EnableProject,!busy()&&connected&&!project_ok&&engine_.project().open());
   set(Connect,connected?L"Reconnect":L"Connect");
   set(Ask,answering_.valid()?L"Working...":L"Ask");
-  set(Status,status_);
+  set(Status,listing_.valid()?L"Looking for models on the local server...":status_);
   set(Stores,connected&&!project_ok?L"This project has local AI turned off. Enable it to send a question.":stores_);
  }
  static std::wstring describe(StoreStatus state,std::size_t count) {
@@ -98,11 +112,50 @@ class LocalAiPanel {
   runtime.learning().attach(nullptr);
   connection_.reset();
  }
+ void update_models(const std::vector<std::string>& models,bool suggest) {
+  if(!window_)return;
+  const auto field=GetDlgItem(window_,Model);
+  const auto previous=read(Model);
+  SendMessageW(field,CB_RESETCONTENT,0,0);
+  for(const auto& name:models){
+   if(SendMessageW(field,CB_GETCOUNT,0,0)>=128)break;
+   const auto text=wide(name);
+   SendMessageW(field,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(text.c_str()));
+  }
+  set(Model,wide(suggest&&models.size()==1?models.front():previous));
+ }
+ void discover() {
+  Preferences input;
+  input.endpoint=read(Server);
+  if(!input.valid_endpoint()){
+   set(Status,L"Enter a loopback HTTP address and port. Omit /v1.");return;
+  }
+  if(!SetTimer(owner_,Timer,100,nullptr))throw std::runtime_error("Local AI timer");
+  listing_=std::async(std::launch::async,[config=input.config(),exchange=exchange_]{
+   return ai::LocalLlmProvider(config,exchange).list_models();
+  });
+  refresh();
+ }
+ void finish_discovery() {
+  const auto result=listing_.get();
+  if(result.status==ai::LocalModelProbeStatus::Ready)update_models(result.models,true);
+  refresh();
+  if(result.status!=ai::LocalModelProbeStatus::Ready){
+   set(Status,L"Could not list models. Check the address and local server.");return;
+  }
+  if(result.models.empty())set(Status,L"The server listed no models.");
+  else if(result.models.size()==1)set(Status,L"Found one model. Press Connect or Reconnect to use it.");
+  else{
+   set(Status,result.models.size()>128?L"Choose from the first 128 models or type an ID.":
+                                       L"Select a model ID and connect.");
+   if(IsWindowVisible(window_))SendDlgItemMessageW(window_,Model,CB_SHOWDROPDOWN,TRUE,0);
+  }
+ }
  void start_connect() {
   if(busy())return;
   if(!SetTimer(owner_,Timer,100,nullptr))throw std::runtime_error("Local AI timer");
-  opening_=std::async(std::launch::async,[profile=profile_,path=directory_]{
-   auto next=std::make_shared<Connection>(profile);
+  opening_=std::async(std::launch::async,[profile=profile_,path=directory_,exchange=exchange_]{
+   auto next=std::make_shared<Connection>(profile,exchange);
    next->open(path);
    return next;
   });
@@ -119,6 +172,7 @@ class LocalAiPanel {
   reply_failed_=false;
   runtime.learning()=connection_->learning;
   runtime.register_provider(&connection_->provider);
+  update_models(connection_->provider.discovered_models(),false);
   if(initial_project_&&!engine_.project().ai().enabled())
    engine_.project().configure_ai(sim_make::AiProvider::Local,true,false);
   switch(connection_->status){
@@ -135,7 +189,7 @@ class LocalAiPanel {
   if(!connection_->provider.ready())stores_+=L"     Offline guidance only";
  }
  void ask() {
-  if(busy()||!connection_||!local_project())return;
+  if(busy()||!local_project()||!matches_connection())return;
   ai::AiTaskRequest request;
   request.prompt=read(Prompt);
   if(request.prompt.find_first_not_of(" \r\n\t")==std::string::npos||request.prompt.size()>16384){
@@ -187,6 +241,7 @@ class LocalAiPanel {
    return;
   }
   if(busy())return;
+  if(id==Discover){discover();return;}
   if(id==Remember){
    const bool checked=IsDlgButtonChecked(window_,Remember)==BST_CHECKED;
    if(checked&&(profile_.endpoint!=read(Server)||profile_.model!=read(Model)||!connection_)){
@@ -226,7 +281,7 @@ class LocalAiPanel {
    status_=saved?L"Disconnected. Automatic connection is off.":
       L"Disconnected for this session. Could not update the startup preference.";
    stores_.clear();refresh();
-  }else if(id==EnableProject&&connection_){
+  }else if(id==EnableProject&&connection_&&!local_project()){
    if(!engine_.project().configure_ai(sim_make::AiProvider::Local,true,false))
     status_=L"The project did not allow local AI.";
    refresh();
@@ -246,12 +301,16 @@ class LocalAiPanel {
   constexpr DWORD edit=WS_TABSTOP|ES_AUTOHSCROLL;
   constexpr DWORD multi=WS_TABSTOP|ES_MULTILINE|WS_VSCROLL|ES_AUTOVSCROLL;
   constexpr DWORD button=WS_TABSTOP|BS_PUSHBUTTON;
-  control(L"STATIC",L"Local server  (OpenAI-compatible)",0,0,18,14,370,24);
+  control(L"STATIC",L"Local server",0,0,18,14,214,24);
   control(L"STATIC",L"Model ID",0,0,396,14,286,24);
-  const auto server=control(L"EDIT",wide(profile_.endpoint).c_str(),Server,edit,18,40,364,30);
-  const auto model=control(L"EDIT",wide(profile_.model).c_str(),Model,edit,396,40,286,30);
+  const auto server=control(L"EDIT",wide(profile_.endpoint).c_str(),Server,edit,18,40,236,30);
+  control(L"BUTTON",L"Find models",Discover,button,262,40,122,30);
+  const auto model=control(L"COMBOBOX",L"",Model,WS_TABSTOP|WS_VSCROLL|CBS_DROPDOWN|
+                           CBS_AUTOHSCROLL,396,40,286,244);
+  set(Model,wide(profile_.model));
+  if(connection_)update_models(connection_->provider.discovered_models(),false);
   SendMessageW(server,EM_SETLIMITTEXT,128,0);
-  SendMessageW(model,EM_SETLIMITTEXT,256,0);
+  SendMessageW(model,CB_LIMITTEXT,128,0);
   control(L"BUTTON",L"Connect on startup",Remember,WS_TABSTOP|BS_AUTOCHECKBOX,18,82,204,32);
   CheckDlgButton(window_,Remember,profile_.connect_on_start?BST_CHECKED:BST_UNCHECKED);
   control(L"BUTTON",L"Connect",Connect,button,230,82,122,32);
@@ -279,6 +338,12 @@ class LocalAiPanel {
   }
   if(self)try{
    if(msg==WM_CREATE){self->build();return 0;}
+   if(msg==WM_COMMAND&&((LOWORD(a)==Server&&HIWORD(a)==EN_CHANGE)||
+      (LOWORD(a)==Model&&(HIWORD(a)==CBN_EDITCHANGE||HIWORD(a)==CBN_SELCHANGE)))){
+    // The combo edit text is updated after CBN_SELCHANGE returns.
+    PostMessageW(w,WM_APP+1,0,0);return 0;
+   }
+   if(msg==WM_APP+1){self->fields_changed();return 0;}
    if(msg==WM_COMMAND&&HIWORD(a)==BN_CLICKED){self->command(LOWORD(a));return 0;}
    if(msg==WM_CLOSE){ShowWindow(w,SW_HIDE);return 0;}
    if(msg==WM_NCDESTROY){
@@ -295,7 +360,10 @@ class LocalAiPanel {
  }
 public:
  static constexpr UINT Menu=250,Timer=51;
- explicit LocalAiPanel(hybrid::HybridEngine& engine):engine_(engine){}
+ explicit LocalAiPanel(hybrid::HybridEngine& engine,ai::LocalHttpExchangeFn exchange={})
+  :engine_(engine),exchange_(std::move(exchange)){}
+ LocalAiPanel(const LocalAiPanel&)=delete;
+ LocalAiPanel& operator=(const LocalAiPanel&)=delete;
  void initialize(HWND owner,const std::filesystem::path& settings) {
   owner_=owner;
   const auto menu=CreateMenu();
@@ -334,6 +402,11 @@ public:
  void poll() {
   using namespace std::chrono_literals;
   try{
+   if(listing_.valid()&&listing_.wait_for(0ms)==std::future_status::ready){
+    KillTimer(owner_,Timer);
+    finish_discovery();
+    return;
+   }
    if(opening_.valid()&&opening_.wait_for(0ms)==std::future_status::ready)finish_connect();
    else if(answering_.valid()&&answering_.wait_for(0ms)==std::future_status::ready)finish_answer();
    else if(busy())return;

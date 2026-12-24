@@ -45,7 +45,4 @@ set_tests_properties(learning_write PROPERTIES FIXTURES_SETUP stored_learning)
 set_tests_properties(learning_read learning_recover PROPERTIES FIXTURES_REQUIRED stored_learning)
 set_tests_properties(learning_recover PROPERTIES DEPENDS learning_read)
 
-add_executable(ai_startup_test ../ai_startup_test.cpp)
-target_compile_features(ai_startup_test PRIVATE cxx_std_17)
-target_link_libraries(ai_startup_test PRIVATE Threads::Threads)
-add_test(NAME ai_startup_test COMMAND ai_startup_test)
+include(../ai_startup_tests.cmake)

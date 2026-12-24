@@ -25,11 +25,13 @@ struct Preferences {
   cfg.max_tokens=256;
   return cfg;
  }
- bool valid()const {
+ bool valid_endpoint()const {
   std::string host,path;
   std::uint16_t port=0;
-  return local_llm_detail::parse_loopback_url(endpoint,host,port,path)&&path.empty()&&
-         local_llm_detail::valid_model_id(model)&&model.find_first_not_of(' ')!=std::string::npos;
+  return local_llm_detail::parse_loopback_url(endpoint,host,port,path)&&path.empty();
+ }
+ bool valid()const {
+  return valid_endpoint()&&local_llm_detail::valid_model_id(model)&&model.find_first_not_of(' ')!=std::string::npos;
  }
 };
 

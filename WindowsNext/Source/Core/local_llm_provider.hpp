@@ -154,19 +154,22 @@ inline bool valid_model_id(const std::string& model) {
  return true;
 }
 
-inline bool valid_config(const LocalLlmConfig& cfg) {
+inline bool valid_server_config(const LocalLlmConfig& cfg) {
  if(cfg.device_provider!=Provider::LocalNpu&&
     cfg.device_provider!=Provider::LocalGpu&&
     cfg.device_provider!=Provider::LocalCpu)return false;
  std::string host,base_path;
  std::uint16_t port=0;
  if(!parse_loopback_url(cfg.base_url,host,port,base_path))return false;
- if(!valid_model_id(cfg.model_id))return false;
  if(cfg.timeout_ms<100||cfg.timeout_ms>60000)return false;
  if(cfg.max_tokens<1||cfg.max_tokens>4096)return false;
  if(!std::isfinite(cfg.temperature)||cfg.temperature<0.0||cfg.temperature>2.0)return false;
  if(cfg.max_response_bytes<1024||cfg.max_response_bytes>2097152)return false;
  return true;
+}
+
+inline bool valid_config(const LocalLlmConfig& cfg) {
+ return valid_model_id(cfg.model_id)&&valid_server_config(cfg);
 }
 
 inline std::string json_escape(const std::string& s) {
@@ -715,17 +718,14 @@ public:
   return true;
  }
 
- LocalModelProbeResult probe_models() {
+ // Discovery is read-only and does not select a model or change readiness.
+ LocalModelProbeResult list_models()const {
   LocalModelProbeResult result;
   if(!config_.enabled){
-   discovered_ready_=false;
-   discovered_models_.clear();
    result.status=LocalModelProbeStatus::Disabled;
    return result;
   }
-  if(!local_llm_detail::valid_config(config_)||!exchange_){
-   discovered_ready_=false;
-   discovered_models_.clear();
+  if(!local_llm_detail::valid_server_config(config_)||!exchange_){
    result.status=LocalModelProbeStatus::InvalidConfig;
    return result;
   }
@@ -733,24 +733,29 @@ public:
   try{
    reply=exchange_({"GET",endpoint_url("/v1/models"),{},config_.timeout_ms,config_.max_response_bytes});
   }catch(...){
-   discovered_ready_=false;
-   discovered_models_.clear();
    result.status=LocalModelProbeStatus::Offline;
    return result;
   }
   if(reply.status!=200){
-   discovered_ready_=false;
-   discovered_models_.clear();
    result.status=LocalModelProbeStatus::Offline;
    return result;
   }
   if(reply.body.size()>config_.max_response_bytes||
      !local_llm_detail::parse_models_response(reply.body,result.models)){
-   discovered_ready_=false;
-   discovered_models_.clear();
    result.status=LocalModelProbeStatus::InvalidResponse;
    return result;
   }
+  result.status=LocalModelProbeStatus::Ready;
+  return result;
+ }
+
+ LocalModelProbeResult probe_models() {
+  discovered_ready_=false;
+  discovered_models_.clear();
+  if(config_.enabled&&!local_llm_detail::valid_model_id(config_.model_id))
+   return {LocalModelProbeStatus::InvalidConfig,{}};
+  auto result=list_models();
+  if(result.status!=LocalModelProbeStatus::Ready)return result;
   discovered_models_=result.models;
   const bool has_model=std::find(discovered_models_.begin(),discovered_models_.end(),config_.model_id)!=discovered_models_.end();
   discovered_ready_=has_model;
