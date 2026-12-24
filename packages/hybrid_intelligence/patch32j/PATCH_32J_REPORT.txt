@@ -1,0 +1,11 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE PATCH 32J
+Persistent Development Coordinator State
+
+- Adds save/load for Patch 32I coordinator Run records.
+- Persists policy switches, network-use declaration, research/licence/source/build/test/benchmark/learning references, stage, approval and decision reason.
+- Versioned MTBHCOR1 format with FNV-1a 64 accidental-corruption detection.
+- Atomic temp-file replacement (MoveFileExW write-through on Windows; rename on POSIX).
+- 1 MiB file and 4 KiB per-string limits.
+- Loads to a temporary object and only replaces caller state after checksum, parsing and stage-invariant validation.
+- Standalone CMake/CTest target reuses Patch 32I and has 10 regression checks.
+Limitations: FNV-1a is not cryptographic authentication; no encryption, access control, locking, backup recovery or schema migration. Evidence references and approval flags are caller-supplied. Compilation/CTest not run. This is persistence infrastructure, not GUI/runtime wiring.
