@@ -55,10 +55,20 @@ int main() {
     if (!archive_storage::save(primary, second, &save_result) ||
         !save_result.success || !save_result.backup_updated) return 5;
 
+    // A corrupt current primary must not replace the previously verified backup
+    // when a new archive is saved over it.
+    if (!write_bytes(primary, "interrupted/corrupt primary")) return 17;
+    CreativeKnowledgeArchive third("MTBStudioX-Pro");
+    if (!third.upsert(record("episode-1", "First successful lesson.")) ||
+        !third.upsert(record("episode-2", "Second successful lesson.")) ||
+        !third.upsert(record("episode-3", "Third successful lesson."))) return 18;
+    if (!archive_storage::save(primary, third, &save_result) ||
+        !save_result.success || save_result.backup_updated) return 19;
+
     CreativeKnowledgeArchive restored("MTBStudioX-Pro");
     auto loaded = archive_storage::load(primary, restored);
     if (!loaded.success || loaded.source != archive_storage::LoadSource::Primary ||
-        restored.records().size() != 2) return 6;
+        restored.records().size() != 3) return 6;
 
     // A truncated/corrupt primary must recover the prior verified archive.
     if (!write_bytes(primary, "truncated primary")) return 7;
