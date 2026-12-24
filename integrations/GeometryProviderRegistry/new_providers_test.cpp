@@ -5,6 +5,14 @@
 using namespace mtb::geometry;
 int main() {
  auto c=catalogue();
+ Request single;single.id=Provider::Trellis2GGUF;
+ assert(choose(c,single)==Status::Disabled);
+ single.enabled=true;assert(choose(c,single)==Status::LicenseDenied);
+ single.license_approved=true;assert(choose(c,single)==Status::Unsupported);
+ single.use_gpu=true;assert(choose(c,single)==Status::NotInstalled);
+ for(auto& a:c)if(a.id==single.id)a.installed=a.ready=true;
+ assert(choose(c,single)==Status::Ready);
+ single.task=Task::MeshTexture;assert(choose(c,single)==Status::Unsupported);
  Request mv;
  mv.id=Provider::Hunyuan3D2mv;
  assert(choose(c,mv)==Status::Disabled);

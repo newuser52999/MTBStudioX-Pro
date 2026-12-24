@@ -21,7 +21,7 @@ add_executable(mtbstudiox_editor
  project_wizard.cpp project_wizard.hpp
  editor_document.cpp editor_document.hpp
  workspaces.cpp workspaces.hpp
- hunyuan.cpp hunyuan.hpp
+ local_mesh.cpp local_mesh.hpp
  editor_views.cpp editor_views.hpp
  glb_mesh.cpp glb_mesh.hpp
  shell_widgets.cpp shell_widgets.hpp

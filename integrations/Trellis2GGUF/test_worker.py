@@ -1,0 +1,104 @@
+"""Offline adapter checks using synthetic PNGs and meshes, without CUDA."""
+import hashlib
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+import numpy as np
+from PIL import Image
+import trimesh
+import worker
+
+
+class TrellisTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.png = self.root / "test image.png"
+        image = Image.new("RGBA", (64, 64), (0, 255, 0, 0))
+        image.paste((255, 0, 0, 255), (10, 12, 42, 52))
+        image.save(self.png)
+
+    def test_mask(self):
+        image, digest = worker.prepare(self.png)
+        self.assertEqual(image.mode, "RGB")
+        self.assertEqual(image.size, (44, 44))
+        self.assertEqual(image.getpixel((0, 0)), (0, 0, 0))
+        self.assertEqual(len(digest), 64)
+        for alpha in (0, 255):
+            Image.new("RGBA", (32, 32), (0, 0, 0, alpha)).save(self.png)
+            with self.assertRaises(ValueError):
+                worker.prepare(self.png)
+
+    def test_precision(self):
+        for q in worker.QUANTS:
+            files = worker.required_files(q)
+            gguf = [name for name in files if name.endswith(".gguf")]
+            self.assertEqual(len(gguf), 2)
+            self.assertTrue(all(name.endswith(f"_{q}.gguf") for name in gguf))
+            self.assertEqual(len(files), 12)
+        with self.assertRaises(ValueError):
+            worker.required_files("FP16")
+
+    def test_integrity(self):
+        file = self.root / "shape" / "checkpoint.json"
+        file.parent.mkdir()
+        file.write_bytes(b"{}")
+        with patch.object(worker, "FILES", {"shape/checkpoint.json": hashlib.sha256(b"{}").hexdigest()}):
+            worker.verify(self.root, "Q6_K")
+            duplicate = self.root / file.name
+            duplicate.write_bytes(b"{}")
+            with self.assertRaises(ValueError):
+                worker.verify(self.root, "Q6_K")
+            duplicate.unlink()
+            file.write_bytes(b"changed")
+            with self.assertRaises(ValueError):
+                worker.verify(self.root, "Q6_K")
+
+    def test_pipeline(self):
+        factory = Mock()
+        pipe = factory.from_pretrained.return_value
+        pipe.run.return_value = ["mesh"]
+        image, _ = worker.prepare(self.png)
+        self.assertEqual(worker.run_pipeline(factory, self.root, image, "Q5_K_M"), "mesh")
+        factory.from_pretrained.assert_called_once_with(
+            str(self.root), enable_gguf=True, gguf_quant="Q5_K_M", keep_models_loaded=False)
+        pipe.cuda.assert_called_once()
+        self.assertTrue(pipe.low_vram)
+        self.assertFalse(pipe.run.call_args.kwargs["generate_texture_slat"])
+        self.assertEqual(pipe.run.call_args.kwargs["pipeline_type"], "512")
+
+    def test_job(self):
+        box = trimesh.creation.box(extents=(1, 2, 3))
+        dest = self.root / "model.glb"
+        argv = ["worker", "--approved", "--model", str(self.root), "--front", str(self.png),
+                "--output", str(dest), "--quant", "Q8_0"]
+        with patch.object(sys, "argv", argv), patch.object(
+                worker, "generate", return_value=(box.vertices, box.faces)):
+            worker.main()
+            with self.assertRaises(FileExistsError):
+                worker.main()
+        data = dest.read_bytes()
+        tree = json.loads(data[20:20+int.from_bytes(data[12:16], "little")])
+        self.assertIn(worker.REVISION, str(tree))
+        self.assertIn("Q8_0", str(tree))
+        mesh = trimesh.load(dest, force="mesh")
+        np.testing.assert_allclose(mesh.extents, (1, 3, 2))
+        self.assertTrue(mesh.is_volume)
+
+    def test_invalid_geometry(self):
+        v = np.eye(3)
+        for f in [np.array([[0, 1, 3]]), np.array([[-1, 1, 2]]), np.zeros((1, 3))]:
+            with self.assertRaises(ValueError):
+                worker.encode(v, f, "hash", "Q8_0")
+        v[0, 0] = np.nan
+        with self.assertRaises(ValueError):
+            worker.encode(v, np.array([[0, 1, 2]]), "hash", "Q8_0")
+
+
+if __name__ == "__main__":
+    unittest.main()

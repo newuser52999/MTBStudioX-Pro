@@ -32,7 +32,7 @@ The worker validates both SHA-256 digests on every job, requests offline mode fo
 
 ## Generate and review
 
-Save your project. Open **Character Studio → 3D model → Hunyuan3D-2mv**. Select a front view and one to three distinct left, back or right views. Use consistent framing and transparent PNG backgrounds, at most 16 megapixels and 32 MiB per image. Confirm eligibility and select **Generate locally**. Cancel to discard the job. A job times out after 30 minutes.
+Save your project. Open **Character Studio → 3D model → Generate locally → Hunyuan3D-2mv**. Select a front view and one to three distinct left, back or right views. Use consistent framing and transparent PNG backgrounds, at most 16 megapixels and 32 MiB per image. Confirm eligibility and select **Generate locally**. Cancel to discard the job. A job times out after 30 minutes.
 
 Orbit the preview and select **Import model** to copy the GLB into project assets. Cancel leaves the project unchanged. The GLB includes model revision, license name, weight digest and input pixel digests. There is no automatic rigging or texturing. Save the project after import.
 

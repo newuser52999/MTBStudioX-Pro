@@ -1,5 +1,6 @@
 #include "workspaces.hpp"
-#include "hunyuan.hpp"
+#include "local_mesh.hpp"
+#include <QMenu>
 #include <QTemporaryDir>
 #include <QMessageBox>
 #include "cinema_dialog.hpp"
@@ -174,16 +175,23 @@ public:
    std::uint64_t id=0;
    if(!f.isEmpty()&&doc_->import_asset(f,AssetKind::Character,&id)){refresh();models_->setCurrentIndex(models_->findData(QVariant::fromValue<qulonglong>(id)));}
   }));
-  mrow->addWidget(button(tr("Hunyuan3D-2mv..."),this,[this]{
+  auto* generate=new QPushButton(tr("Generate locally"));
+  auto* providers=new QMenu(generate);
+  auto generate_mesh=[this](LocalMesh provider){
    if(doc_->path().isEmpty()){QMessageBox::information(this,tr("3D model"),tr("Save the project first."));return;}
    QTemporaryDir temp;
    if(!temp.isValid()){QMessageBox::warning(this,tr("3D model"),tr("Cannot create temporary folder."));return;}
-   if(!preview_hunyuan(this,temp.path()))return;
+   const auto output=temp.filePath(provider==LocalMesh::Trellis?"Trellis2-GGUF.glb":"Hunyuan3D-2mv.glb");
+   if(!preview_local_mesh(this,output,provider))return;
    std::uint64_t id=0;
-   if(doc_->import_asset(temp.filePath("Hunyuan3D-2mv.glb"),AssetKind::Character,&id)){
+   if(doc_->import_asset(output,AssetKind::Character,&id)){
     refresh();models_->setCurrentIndex(models_->findData(QVariant::fromValue<qulonglong>(id)));
    }
-  }));
+  };
+  providers->addAction(tr("Trellis2-GGUF (single image)"),this,[generate_mesh]{generate_mesh(LocalMesh::Trellis);});
+  providers->addAction(tr("Hunyuan3D-2mv (multiple views)"),this,[generate_mesh]{generate_mesh(LocalMesh::Hunyuan);});
+  generate->setMenu(providers);
+  mrow->addWidget(generate);
   model_=new ModelView;
   ml->addLayout(mrow);ml->addWidget(model_,1);
   connect(models_,QOverload<int>::of(&QComboBox::currentIndexChanged),this,[this]{load_model();});
