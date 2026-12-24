@@ -118,7 +118,122 @@ bool batch_tests(){
           <<extreme_compared<<" extreme-coordinate predicate comparisons, limits and buffer reuse PASS\n";
  return true;
 }
+bool axis_tests(){
+ constexpr std::size_t n=64;
+ std::vector<std::size_t> scratch(n);
+ std::vector<OverlapPair> out(n*(n-1)/2);
+ // A vertically sparse scene should not exhaust a budget on its dense X
+ // projections. Mirror the geometry to ensure both orientations work.
+ for(bool vertical:{false,true}){
+  Scene spaced,chain;
+  for(std::size_t i=0;i<n;++i){
+   const auto id=static_cast<std::uint64_t>(n-i);
+   const double v=double(i);
+   const Bounds a=vertical?Bounds{0,v*3,2,2}:Bounds{v*3,0,2,2};
+   const Bounds b=vertical?Bounds{0,v,2,2}:Bounds{v,0,2,2};
+   if(!spaced.add({id,a})||!chain.add({id,b}))return false;
+  }
+  const auto dense_axis=vertical?SweepAxis::X:SweepAxis::Y;
+  const auto sparse_axis=vertical?SweepAxis::Y:SweepAxis::X;
+  auto r=spaced.overlap_pairs(scratch,out,0);
+  if(r.status!=PairQueryStatus::Complete||r.count||r.candidates_tested)return false;
+  r=spaced.overlap_pairs_on_axis(scratch,out,0,dense_axis);
+  if(r.status!=PairQueryStatus::CandidateLimit||r.count||r.candidates_tested)return false;
+  r=chain.overlap_pairs(scratch,out,n-1);
+  if(r.status!=PairQueryStatus::Complete||r.count!=n-1||r.candidates_tested!=n-1)return false;
+  for(std::size_t i=0;i<n-1;++i)if(!(out[i]==OverlapPair{i+1,i+2}))return false;
+  r=chain.overlap_pairs(scratch,out,n-2);
+  if(r.status!=PairQueryStatus::CandidateLimit||r.count||r.candidates_tested!=n-2)return false;
+  r=chain.overlap_pairs_on_axis(scratch,out,n*(n-1)/2,dense_axis);
+  if(r.status!=PairQueryStatus::Complete||r.count!=n-1||r.candidates_tested!=n*(n-1)/2)return false;
+  r=chain.overlap_pairs_on_axis(scratch,out,n-1,sparse_axis);
+  if(r.status!=PairQueryStatus::Complete||r.count!=n-1||r.candidates_tested!=n-1)return false;
+  out.resize(n-2);
+  r=chain.overlap_pairs(scratch,out,n-1);
+  if(r.status!=PairQueryStatus::OutputLimit||r.count||r.candidates_tested!=n-1)return false;
+  out.resize(n*(n-1)/2);
+  r=chain.overlap_pairs_on_axis(scratch,out,n,static_cast<SweepAxis>(99));
+  if(r.status!=PairQueryStatus::InvalidAxis||r.count||r.candidates_tested)return false;
+ }
+ // Exact projection counts and pair identities against a separate integer
+ // cell oracle, with mixed sizes, ties, visibility, and collidability.
+ std::uint64_t state=0x7f4a7c159e3779b9ULL;
+ const auto next=[&](){state=state*6364136223846793005ULL+1442695040888963407ULL;return state>>32;};
+ std::size_t compared=0;
+ for(int trial=0;trial<160;++trial){
+  struct Rect{int x,y,w,h;bool collidable;};
+  std::vector<Rect> rects;
+  Scene scene,reverse;
+  for(std::size_t i=0;i<n;++i){
+   const Rect b{static_cast<int>(next()%31)-15,static_cast<int>(next()%31)-15,
+    static_cast<int>(next()%9),static_cast<int>(next()%9),next()%7!=0};
+   rects.push_back(b);
+   if(!scene.add({i+1,{double(b.x),double(b.y),double(b.w),double(b.h)},0.5,next()%2!=0,b.collidable}))return false;
+  }
+  for(std::size_t i=n;i>0;--i){
+   const auto& b=rects[i-1];
+   if(!reverse.add({i,{double(b.x),double(b.y),double(b.w),double(b.h)},0.5,true,b.collidable}))return false;
+  }
+  std::size_t cx=0,cy=0;
+  std::vector<OverlapPair> oracle;
+  for(std::size_t i=0;i<n;++i)for(std::size_t j=i+1;j<n;++j){
+   ++compared;
+   const auto& a=rects[i];const auto& b=rects[j];
+   if(!a.collidable||!b.collidable||!a.w||!a.h||!b.w||!b.h)continue;
+   bool x=false,y=false;
+   for(int k=a.x;k<a.x+a.w;++k)if(k>=b.x&&k<b.x+b.w)x=true;
+   for(int k=a.y;k<a.y+a.h;++k)if(k>=b.y&&k<b.y+b.h)y=true;
+   if(x)++cx;
+   if(y)++cy;
+   if(x&&y)oracle.push_back({i+1,j+1});
+  }
+  const auto minimum=(std::min)(cx,cy);
+  for(const auto axis:{SweepAxis::X,SweepAxis::Y,SweepAxis::Adaptive}){
+   const auto expected=axis==SweepAxis::X?cx:axis==SweepAxis::Y?cy:minimum;
+   const auto r=scene.overlap_pairs_on_axis(scratch,out,expected,axis);
+   if(r.status!=PairQueryStatus::Complete||r.candidates_tested!=expected||r.count!=oracle.size()||
+      !std::equal(oracle.begin(),oracle.end(),out.begin()))return false;
+  }
+  const auto r=reverse.overlap_pairs(scratch,out,minimum);
+  if(r.status!=PairQueryStatus::Complete||r.count!=oracle.size()||r.candidates_tested!=minimum||
+     !std::equal(oracle.begin(),oracle.end(),out.begin()))return false;
+ }
+ std::cout<<"Axis selection: "<<compared<<" independent projection comparisons, 640 exact query/ordering checks, limits PASS\n";
+ return true;
+}
 #if defined(MTB_SCENE_BENCHMARK)
+bool axis_benchmark(){
+ using Clock=std::chrono::steady_clock;
+ constexpr std::size_t n=8000;
+ for(bool vertical:{false,true}){
+  Scene s;
+  for(std::size_t i=0;i<n;++i){
+   const Bounds b=vertical?Bounds{0,double(i),2,2}:Bounds{double(i%100)*3,double(i/100)*3,4,4};
+   if(!s.add({i+1,b}))return false;
+  }
+  std::vector<std::size_t> scratch(n);
+  std::vector<OverlapPair> fixed(n*4),adaptive(n*4);
+  std::array<double,5> fixed_ms{},adaptive_ms{};
+  std::size_t pairs=0,x_candidates=0,adaptive_candidates=0;
+  for(std::size_t k=0;k<fixed_ms.size();++k){
+   const auto start=Clock::now();
+   const auto x=s.overlap_pairs_on_axis(scratch,fixed,n*(n-1)/2,SweepAxis::X);
+   const auto middle=Clock::now();
+   const auto a=s.overlap_pairs(scratch,adaptive,n*(n-1)/2);
+   const auto finish=Clock::now();
+   if(x.status!=PairQueryStatus::Complete||a.status!=PairQueryStatus::Complete||x.count!=a.count||
+      !std::equal(fixed.begin(),fixed.begin()+static_cast<std::ptrdiff_t>(x.count),adaptive.begin()))return false;
+   pairs=x.count;x_candidates=x.candidates_tested;adaptive_candidates=a.candidates_tested;
+   fixed_ms[k]=std::chrono::duration<double,std::milli>(middle-start).count();
+   adaptive_ms[k]=std::chrono::duration<double,std::milli>(finish-middle).count();
+  }
+  std::sort(fixed_ms.begin(),fixed_ms.end());std::sort(adaptive_ms.begin(),adaptive_ms.end());
+  std::cout<<"Axis benchmark: "<<(vertical?"vertical chain":"regular grid")<<" objects="<<n<<" pairs="<<pairs
+           <<" fixed X candidates="<<x_candidates<<" adaptive candidates="<<adaptive_candidates
+           <<" fixed X median ms="<<fixed_ms[2]<<" adaptive median ms="<<adaptive_ms[2]<<'\n';
+ }
+ return true;
+}
 bool benchmark(){
  using Clock=std::chrono::steady_clock;
  constexpr std::size_t n=8000;
@@ -212,8 +327,9 @@ int main(){
   if(a.intersects(b)!=expected)return 18;
  }
  if(!batch_tests())return 19;
+ if(!axis_tests())return 22;
 #if defined(MTB_SCENE_BENCHMARK)
- if(!benchmark())return 21;
+ if(!benchmark()||!axis_benchmark())return 21;
 #endif
  return 0;
 }
