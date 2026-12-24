@@ -40,5 +40,27 @@ int main() {
  if(!has_joint(insect.rig,"left_wing_root")||!has_joint(insect.rig,"left_wing_tip")||
     !has_joint(insect.rig,"right_wing_root")||!has_joint(insect.rig,"right_wing_tip")) return 10;
  if(!character::validate_creature_rig(bird.rig)||!character::validate_creature_rig(insect.rig)) return 11;
- std::cout<<"creature_rig_tests: 11 checks passed\n"; return 0;
+ const auto joint_by_name=[](const procgen::CharacterRig& rig,const std::string& name) {
+  for(const auto& joint:rig.joints) if(joint.name==name) return &joint;
+  return static_cast<const procgen::Joint*>(nullptr);
+ };
+ const auto separated=[&](const procgen::CharacterRig& rig,const std::string& prefix) {
+  const auto* lower=joint_by_name(rig,prefix+"_lower");
+  const auto* foot=joint_by_name(rig,prefix+"_foot");
+  if(lower==nullptr||foot==nullptr) return false;
+  const double dx=lower->bind_position.x-foot->bind_position.x;
+  const double dy=lower->bind_position.y-foot->bind_position.y;
+  const double dz=lower->bind_position.z-foot->bind_position.z;
+  return dx*dx+dy*dy+dz*dz>1.0e-8;
+ };
+ character::CreatureRecipe quad_recipe{};
+ const auto quad=character::generate_creature_rig(quad_recipe);
+ if(!quad.status||!separated(quad.rig,"front_left")||
+    !separated(quad.rig,"front_right")||!separated(quad.rig,"rear_left")||
+    !separated(quad.rig,"rear_right")) return 12;
+ if(!separated(bird.rig,"left_leg")||!separated(bird.rig,"right_leg")) return 13;
+ for(const auto* side_name:{"left_leg_0","left_leg_1","left_leg_2",
+                            "right_leg_0","right_leg_1","right_leg_2"})
+  if(!separated(insect.rig,side_name)) return 14;
+ std::cout<<"creature_rig_tests: 14 checks passed\n"; return 0;
 }

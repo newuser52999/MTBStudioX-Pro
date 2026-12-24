@@ -1,0 +1,17 @@
+MTBSTUDIOX PRO — PATCH 40 REPAIR
+Separate Creature Lower-Leg and Foot Bind Positions
+
+DEFECT
+The Patch 39 non-insect leg generator placed the lower joint at y - length and the foot joint at the same y coordinate. Their X/Z offsets differ slightly, but the vertical segment collapses, producing a malformed knee-to-foot section. This affects quadrupeds and birds.
+
+REPAIR
+- Place non-insect upper joints at 45% of leg length and lower joints at 82%.
+- Keep foot joints at 100% of leg length with the existing foot offset.
+- Preserve insect three-part leg proportions at 1/3, 2/3 and full length.
+- Add regression checks for all four quadruped legs, both bird legs and all six insect legs.
+
+SCOPE
+Only Patch 39 creature_rig.cpp and creature_rig_tests.cpp are changed. No Editor, AppShell, root CMakeLists.txt or CI files touched.
+
+VERIFICATION
+Source inspection confirms lower and foot joint positions now differ. Fourteen test checks are authored, including per-leg non-collapse assertions. Tests have not been compiled or executed. Run Patch 39 standalone CMake/CTest and Windows MSVC /W4 /WX before merge.

@@ -25,10 +25,11 @@ void add_chain(procgen::CharacterRig& rig,const std::string& prefix,std::int32_t
 }
 void add_leg(procgen::CharacterRig& rig,const std::string& name,std::int32_t parent,
              double x,double y,double z,double length,bool insect) {
- const double segment=length/(insect?3.0:2.0);
- add_joint(rig,name+"_upper",parent,{x,y-segment,z});
+ const double upper_fraction=insect?(1.0/3.0):0.45;
+ const double lower_fraction=insect?(2.0/3.0):0.82;
+ add_joint(rig,name+"_upper",parent,{x,y-length*upper_fraction,z});
  const auto upper=index_of(rig);
- add_joint(rig,name+"_lower",upper,{x+(x<0.0?-0.10:0.10),y-2.0*segment,z});
+ add_joint(rig,name+"_lower",upper,{x+(x<0.0?-0.10:0.10),y-length*lower_fraction,z});
  const auto lower=index_of(rig);
  if(insect) add_joint(rig,name+"_foot",lower,{x+(x<0.0?-0.18:0.18),y-length,z});
  else add_joint(rig,name+"_foot",lower,{x,y-length,z+0.12});
