@@ -2,6 +2,7 @@
 #include "../Source/Core/video_scene_analysis_pipeline.hpp"
 
 #include <cstdint>
+#include <limits>
 
 namespace {
 mtb::RgbaImage solid(std::uint8_t r, std::uint8_t g, std::uint8_t b)
@@ -98,6 +99,33 @@ int main()
         pipeline.analysis.boundaries.size() != 1 ||
         pipeline.analysis.boundaries[0].timestamp_ms != 1000 ||
         thumbnail_count != 2) return 11;
+
+    // The first scene starts at the first accepted source timestamp, not zero.
+    // This also covers reset, exact-duration acceptance and later boundaries.
+    for (const std::uint64_t start : {5000ULL,
+             (std::numeric_limits<unsigned long long>::max)() - 3000ULL}) {
+        detector.reset();
+        if (detector.add_frame(start - 1, malformed) ||
+            !detector.add_frame(start, dark) ||
+            !detector.add_frame(start + 999, bright) ||
+            !detector.finish().boundaries.empty()) return 12;
+        if (!detector.add_frame(start + 1000, dark) ||
+            !detector.add_frame(start + 1999, bright) ||
+            !detector.add_frame(start + 2000, dark)) return 13;
+        const auto shifted = detector.finish();
+        if (!shifted.complete || shifted.frames_analyzed != 5 ||
+            shifted.boundaries.size() != 2 ||
+            shifted.boundaries[0].timestamp_ms != start + 1000 ||
+            shifted.boundaries[1].timestamp_ms != start + 2000) return 14;
+    }
+
+    // Zero minimum duration still allows the first subsequent cut.
+    auto zero = options;
+    zero.minimum_scene_duration_ms = 0;
+    VideoSceneChangeDetector immediate(zero);
+    if (!immediate.add_frame(5000, dark) ||
+        !immediate.add_frame(5001, bright) ||
+        immediate.finish().boundaries.size() != 1) return 15;
 
     return 0;
 }
