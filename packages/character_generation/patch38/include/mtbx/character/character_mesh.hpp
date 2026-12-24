@@ -54,4 +54,12 @@ struct Result {
 [[nodiscard]] bool validate_skin_weights(const CharacterMesh&) noexcept;
 [[nodiscard]] bool validate_character_mesh(const CharacterMesh&) noexcept;
 [[nodiscard]] std::vector<MeshDiagnostic> inspect_character_mesh(const CharacterMesh&);
+struct MeshRepairResult {
+ bool success{false};
+ CharacterMesh repaired_mesh{};
+ std::string detail;
+};
+// Conservative repair: rebuild normals from valid triangle winding. All other
+// vertex attributes and topology are preserved; failure returns no modified mesh.
+[[nodiscard]] MeshRepairResult rebuild_vertex_normals(const CharacterMesh&);
 } // namespace mtbx::character
