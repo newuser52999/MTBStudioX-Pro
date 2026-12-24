@@ -145,18 +145,24 @@ inline bool save(const std::filesystem::path& primary,
             if (result) *result = local;
             return false;
         }
-        if (!write_verified(staged_backup, old_bytes, &local.error)) {
-            std::filesystem::remove(staged, ec);
-            std::filesystem::remove(staged_backup, ec);
-            if (result) *result = local;
-            return false;
+        // Never overwrite a known-good backup with a corrupt/truncated primary.
+        // Validate the old primary with a temporary archive using the same
+        // repository identity before promoting it to the recovery slot.
+        CreativeKnowledgeArchive prior_archive(archive.repository_id());
+        if (prior_archive.load(old_bytes)) {
+            if (!write_verified(staged_backup, old_bytes, &local.error)) {
+                std::filesystem::remove(staged, ec);
+                std::filesystem::remove(staged_backup, ec);
+                if (result) *result = local;
+                return false;
+            }
+            if (!atomic_replace(staged_backup, backup)) {
+                std::filesystem::remove(staged, ec);
+                std::filesystem::remove(staged_backup, ec);
+                return fail("Unable to atomically publish previous verified archive as backup.");
+            }
+            local.backup_updated = true;
         }
-        if (!atomic_replace(staged_backup, backup)) {
-            std::filesystem::remove(staged, ec);
-            std::filesystem::remove(staged_backup, ec);
-            return fail("Unable to atomically publish previous archive as backup.");
-        }
-        local.backup_updated = true;
     }
 
     if (!atomic_replace(staged, primary)) {
