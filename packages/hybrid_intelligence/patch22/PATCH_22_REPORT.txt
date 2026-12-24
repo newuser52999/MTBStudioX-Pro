@@ -1,0 +1,31 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE PATCH 22
+Canonical LearningRecord Encoding and SHA-256 Content IDs
+
+IMPLEMENTED
+- Version/domain-separated canonical byte encoding for LearningRecord schema V1.
+- Fixed field ordering, explicit little-endian integer encoding, length-prefixed UTF-8 byte strings and IEEE-754 binary64 bit encoding.
+- record_id is deliberately excluded from its own content hash.
+- -0.0 is normalized to +0.0 for stable numeric identity; non-finite numeric values are rejected.
+- Per-field 1 MiB and total-record 8 MiB safety bounds.
+- assign_content_id() and verify_content_id() helpers.
+- Standalone regression test source for repeatability, mutation detection, numeric canonicalization, invalid confidence and digest format.
+
+COMPATIBILITY / SAFETY
+- Existing LearningRecord schema V1 is unchanged. This patch adds a canonical identity representation; it does not rewrite old journal frames or migrate records.
+- Existing arbitrary record_id values remain readable by the existing Patch 20 journal. Callers can explicitly assign IDs to newly created records; migration/backfill requires a separate reviewed patch.
+- Encoding is byte-stable for the same field values and schema. String values are hashed as supplied UTF-8 bytes; Unicode normalization is intentionally not performed.
+- SHA-256 is a content fingerprint, not encryption, authentication or authorization.
+- No duplicate database, search index, embeddings, retrieval API, network ingestion, model training or production runtime integration is claimed.
+
+TEST STATUS
+- Ten logical checks are represented in the standalone test program. Tests are authored, not compiled or executed in this environment.
+
+NEXT
+1. Add compatibility fixtures for existing V1 journal files and a safe ID backfill utility.
+2. Integrate identity verification at journal append/read boundaries without breaking old entries.
+3. Build bounded local duplicate lookup and retrieval interfaces.
+
+BOUNDARIES
+- Isolated branch based on Patch 21.
+- No main branch, Editor, AppShell, root CMakeLists.txt or CI changes.
+- No external source code copied; original project implementation using standard C++20 facilities.
