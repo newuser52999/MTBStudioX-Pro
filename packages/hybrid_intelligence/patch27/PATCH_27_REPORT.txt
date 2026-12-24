@@ -9,7 +9,7 @@ ADDED
 - Correctness gate, minimum repeated sample count and candidate-variance gate.
 - Configurable material-improvement threshold.
 - Lower-is-better and higher-is-better metric support.
-- Ten standalone regression checks and CMake/CTest target.
+- Eleven standalone regression checks and CMake/CTest target.
 
 IMPORTANT INTERPRETATION
 - Output is a candidate recommendation, never an automatic production promotion.
