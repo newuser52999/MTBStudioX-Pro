@@ -183,6 +183,7 @@ jobs:
           stage_zoom_anchor_test
           studio_layout_test
           subtitle_overlay_test
+          survival_bridge_direct_test
           survival_bridge_motion_test
           survival_inventory_fuzz_test
           survival_play_edge_test

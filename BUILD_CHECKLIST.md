@@ -566,6 +566,23 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
     - Windows PC: in modern controls push the stick nearly straight up and
       lean it slightly; the character should drift that way, not snap to
       straight ahead. A resting stick should not creep.
+  Survival MTBX1 provider, direct coverage by Claude: `BridgeMotion`
+  (`Source/Core/survival_bridge_motion.hpp`) was reached only through
+  `SurvivalPlay`. New `Tests/survival_bridge_direct_test.cpp` (CMake foreach
+  list and smoke list) drives it alone: matches the built-in scene motion on
+  open floor, stops flush at a wall and slides along it, no catch on the
+  seams of touching tiles, a door opening between steps, a host teleport not
+  undone, a size change re-attaching the body, refused steps (bad frame
+  time, size or pose) leaving the pose untouched, zero-sized solids skipped,
+  install as MTBX1, and 12,000 random steps in a walled room in both control
+  styles never inside a wall. No defect found; the header is unchanged.
+  Noted, not changed: a body the host places inside a wall passes through it
+  on the bridge, while the scene fallback only lets it walk out; play mode
+  never places the player inside a wall today.
+    - Tests run on Linux: the new test and `survival_bridge_motion` with g++
+      C++17 `-fsanitize=address,undefined -UNDEBUG`; the new test with C++20
+      `-Wall -Wextra -Werror`.
+    - Windows PC: nothing new beyond the Survival Horror hardware pass above.
   Character builder wardrobe (fd68d60, after 7cf3c28), load pass by Claude:
   `Source/Core/character_model.hpp` now saves measures with all 17 digits and
   restores the caller's stream precision (before, reopening rounded e.g. a

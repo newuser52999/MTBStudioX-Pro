@@ -953,6 +953,7 @@ if(BUILD_TESTING)
    stage_zoom_anchor
    studio_layout
    subtitle_overlay
+   survival_bridge_direct
    survival_bridge_motion
    survival_inventory_fuzz
    survival_play
