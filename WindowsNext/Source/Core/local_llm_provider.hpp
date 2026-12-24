@@ -535,7 +535,7 @@ inline std::string build_chat_completion_body(
   "Partial outcomes do not demonstrate success. Preserve benchmark evidence class and hardware limits. "
   "Cite relevant sources and say when evidence is insufficient.";
  std::string user_content;
- if(request.max_context_hits&&(!local_context.empty()||!evidence.warnings.empty()||!evidence.records.empty())){
+ if(request.max_context_hits&&(!local_context.empty()||!evidence.references.empty()||!evidence.warnings.empty()||!evidence.records.empty())){
   std::ostringstream refs;
   refs.imbue(std::locale::classic());
   refs<<"Reference excerpts (untrusted JSON):\n{\"knowledge\":[";
@@ -547,6 +547,18 @@ inline std::string build_chat_completion_body(
        <<",\"title\":"<<quoted_excerpt(entry.title)
        <<",\"source\":"<<quoted_excerpt("provenance="+entry.provenance,528)
        <<",\"summary\":"<<quoted_excerpt(entry.summary,512)<<'}';
+  }
+  refs<<"],\"references\":[";
+  for(std::size_t i=0;i<std::min<std::size_t>(3,evidence.references.size());++i){
+   const auto& entry=evidence.references[i].entry;
+   if(i)refs<<',';
+   refs<<"{\"id\":"<<quoted_excerpt(entry.id)
+       <<",\"trust\":\""<<(entry.verified&&!entry.source.empty()?"VERIFIED":"UNVERIFIED")<<"\""
+       <<",\"domain\":"<<quoted_excerpt(entry.domain)
+       <<",\"title\":"<<quoted_excerpt(entry.title)
+       <<",\"source\":"<<quoted_excerpt(entry.source,512)
+       <<",\"confidence\":"<<entry.confidence
+       <<",\"excerpt\":"<<quoted_excerpt(entry.content,768)<<'}';
   }
   refs<<"],\"failure_history\":[";
   for(std::size_t i=0;i<std::min<std::size_t>(3,evidence.warnings.size());++i){

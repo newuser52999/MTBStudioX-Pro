@@ -81,13 +81,25 @@ static int write_evidence(const fs::path& path) {
         r.verified = true;
         if (!store.record(r)) return 8;
     }
+    v2::EnhancedKnowledgeBase knowledge;
+    if (!knowledge.upsert({"manual:shared","shared","Retopology rules",
+            "Keep open boundaries intact.",{},"shared-handbook",true,95,100}) ||
+        !knowledge.upsert({"manual:game","game","Retopology limits",
+            "Check polygon count.",{},"game-handbook",true,94,101}) ||
+        !knowledge.upsert({"manual:movie","movie","Retopology draft",
+            "Test seams.",{},"movie-draft",false,30,103})) return 28;
+    auto refs = path;
+    refs += ".references";
+    if (!knowledge.save_to_file(refs) || !knowledge.save_to_file(refs)) return 29;
     // Leave a complete backup for a second process to recover.
     return store.save_to_file(path) && store.save_to_file(path) ? 0 : 9;
 }
 
 static int read_evidence(const fs::path& path) {
     ai::LocalAiRuntime runtime;
-    if (!runtime.learning().load(path)) return 10;
+    auto refs = path;
+    refs += ".references";
+    if (!runtime.learning().load(path, refs)) return 10;
     ai::LocalLlmConfig config;
     config.enabled = true;
     config.device_provider = ai::Provider::LocalCpu;
@@ -134,6 +146,18 @@ static int read_evidence(const fs::path& path) {
     request.prompt = "mesh";
     if (runtime.learning().load(path.string()+".missing") ||
         runtime.execute(request).local_evidence_ids.size()!=3) return 21;
+    if (runtime.learning().load(path, refs.string()+".missing")) return 30;
+    request.prompt = "retopology";
+    if (runtime.execute(request).local_evidence_ids.size()!=2 ||
+        !contains("shared-handbook") || !contains("game-handbook") || contains("movie-draft"))
+        return 31;
+    request.domain = "movie";
+    if (runtime.execute(request).local_evidence_ids.size()!=2 || contains("game-handbook") ||
+        !contains("movie-draft") || !contains("UNVERIFIED")) return 32;
+    request.domain = "game";
+    request.prompt = "mesh retopology";
+    if (runtime.execute(request).local_evidence_ids.size()!=3 ||
+        !contains("mesh-trial-42") || !contains("handbook")) return 33;
     runtime.learning().attach(nullptr);
     if (!runtime.execute(request).local_evidence_ids.empty() || contains("mesh-trial-42")) return 22;
     auto attached = std::make_shared<v2::EnhancedEpisodicMemoryStore>();
@@ -156,6 +180,7 @@ int main(int argc,char** argv) {
     if (std::string(argv[1]) == "read") return read_evidence(path);
     if (std::string(argv[1]) == "recover") {
         std::ofstream(path, std::ios::binary | std::ios::trunc) << "truncated";
+        std::ofstream(path.string()+".references", std::ios::binary | std::ios::trunc) << "truncated";
         v2::EnhancedEpisodicMemoryStore direct;
         if (direct.load_from_file(path)) return 25;
         const int status = read_evidence(path);

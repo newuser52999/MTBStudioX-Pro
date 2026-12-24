@@ -153,13 +153,11 @@ public:
    if(!provider)break;
    std::string text,prov;
    if(!evidence){
-    evidence.emplace();
-    if(request.max_context_hits){
-     evidence->warnings=reasoning.warnings;
-     evidence->records=learning_.recall(request.prompt,target_studio,request.max_context_hits);
-    }
+    evidence=learning_.recall(request.prompt,target_studio,request.max_context_hits);
+    if(request.max_context_hits)evidence->warnings=reasoning.warnings;
    }
    if(provider->execute_local(request,hits,*evidence,text,prov)&&!text.empty()){
+    for(const auto& ref:evidence->references)response.local_evidence_ids.push_back(ref.entry.id);
     for(const auto& record:evidence->records)response.local_evidence_ids.push_back(record.id);
     health_.record_success(chosen);
     response.ok=true;
