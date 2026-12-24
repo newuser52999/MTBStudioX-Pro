@@ -26,7 +26,7 @@ bool safe_component(const std::string& s) {
 bool valid_limits(const Limits& l) {
  return l.timeout_ms>0u&&l.timeout_ms<=3600000u&&l.memory_bytes>=16u*1024u*1024u&&
   l.memory_bytes<=64ull*1024ull*1024ull*1024ull&&l.cpu_seconds>0u&&l.cpu_seconds<=3600u&&
-  l.file_bytes>0u&&l.process_count>0u&&l.process_count<=4096u&&
+  l.file_bytes>0u&&
   l.output_bytes>0u&&l.output_bytes<=64u*1024u*1024u;
 }
 #if defined(__linux__)
@@ -92,7 +92,7 @@ Result execute(const Request& request) {
   const auto mem=static_cast<rlim_t>(request.limits.memory_bytes);
   if(!set_limit(RLIMIT_AS,mem)||!set_limit(RLIMIT_CPU,static_cast<rlim_t>(request.limits.cpu_seconds))||
      !set_limit(RLIMIT_FSIZE,static_cast<rlim_t>(request.limits.file_bytes))||
-     !set_limit(RLIMIT_NOFILE,64u)||!set_limit(RLIMIT_NPROC,static_cast<rlim_t>(request.limits.process_count)))
+     !set_limit(RLIMIT_NOFILE,64u))
    _exit(126);
   std::vector<std::string> args;
   args.emplace_back(bwrap.string());
