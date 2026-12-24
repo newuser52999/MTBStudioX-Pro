@@ -77,3 +77,10 @@ These are source-level changes only. The new test still requires C++20 compilati
 Added configurable wall-slide and wall-jump helpers to the existing-motion adapter. They require an explicit host collision-query result and a horizontal wall normal; the adapter does not infer contact from proximity. Wall sliding clamps downward speed, while wall jumping applies an outward horizontal impulse and upward velocity, clears coyote/jump-buffer timers, and commits only after finite-state validation. Regression assertions cover the clamp, direction, and rejection when contact is absent.
 
 Still pending: compile/run this updated test in the repository's C++20 CTest workflow and wire the contact result from the MTBX-backed character collision step. The adapter alone does not yet implement wall geometry or production collision queries.
+
+
+### Wall-slide correctness refinement (2026-12-24)
+
+The first wall-slide helper clamped velocity symmetrically. Because the shared platformer uses positive-Y-down coordinates, that would incorrectly limit upward movement as well as downward sliding. Corrected it to cap only positive (downward) velocity and preserve negative (upward) velocity. Added a conversion helper for the existing stage resolver's `hit_left`/`hit_right` flags into a horizontal wall normal; simultaneous or absent side hits are treated as ambiguous and rejected. Added assertions for both mappings, ambiguous contacts, downward clamping, and upward-velocity preservation.
+
+Still awaiting coordinated C++20 test compilation/execution; these assertions are committed but not claimed as passing.
