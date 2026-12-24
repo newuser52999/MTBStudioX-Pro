@@ -15,3 +15,16 @@ else()
 endif()
 
 add_test(NAME user_override_policy_test COMMAND user_override_policy_test)
+
+add_executable(override_command_parser_test
+  ../override_command_parser_test.cpp
+)
+target_compile_features(override_command_parser_test PRIVATE cxx_std_20)
+
+if(MSVC)
+  target_compile_options(override_command_parser_test PRIVATE /W4 /WX /permissive-)
+else()
+  target_compile_options(override_command_parser_test PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+
+add_test(NAME override_command_parser_test COMMAND override_command_parser_test)
