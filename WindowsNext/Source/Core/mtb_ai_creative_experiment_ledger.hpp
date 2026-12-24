@@ -270,8 +270,8 @@ public:
             result.reason = "Complete reproduction metadata is required for a comparable benchmark.";
             return result;
         }
-        if (candidate == baseline || a.successes == 0 || b.successes == 0) {
-            result.reason = "Distinct algorithms with successful comparable samples are required.";
+        if (candidate == baseline || a.successes < 2 || b.successes < 2) {
+            result.reason = "Distinct algorithms with at least two successful samples each are required to estimate uncertainty.";
             return result;
         }
         result.candidate_mean = a.mean_score;
