@@ -1,5 +1,6 @@
 #include "../../Source/Core/local_ai_startup.hpp"
 #include "../../Source/Core/intelligence/automatic_learning.hpp"
+#include "../../Source/Core/intelligence/ai_research_learning_bridge.hpp"
 #include <chrono>
 #include <iostream>
 
@@ -188,5 +189,52 @@ int main() {
     std::size_t changed=0;
     CHECK(!tiny.record_and_save({automatic::observation(Failure::ModelStart)},dir/"small",changed,true));
     CHECK(!fs::exists(dir/"small") && tiny.retired_count()==0);
+    // Change only relevant local material. Previously verified trials remain
+    // stable, but a new reviewed input must trigger a fresh model proposal.
+    const auto research_dir=dir/"reviewed";
+    CHECK(automatic::enable(research_dir,true));
+    work={};
+    work.benchmark=true;
+    auto study=[&]{
+        return automatic::run(research_dir,policy,model,&kb,work,cancelled);
+    };
+    choice="Point";
+    auto first=study();
+    CHECK(first.tested && first.changed==3 && study().cached);
+    CHECK(kb.upsert({"new","shared","Alpha","Changed material",{"rgba"},"manual:v2",true,98,4}));
+    auto new_source=study();
+    CHECK(new_source.tested && new_source.changed==1 && body.find("Changed material")!=std::string::npos);
+    CHECK(kb.upsert({"excluded","shared","Alpha","Untrusted addition",{"rgba"},"manual:v3",false,98,4}));
+    CHECK(study().cached);
+    using namespace v2::research;
+    ResearchQuarantine quarantine;
+    ResearchEvidence input;
+    input.id="fixture-alpha";
+    input.title="Alpha filtering";
+    input.body="Investigate opacity weighting for sprite reduction.";
+    input.kind=EvidenceKind::Algorithm;
+    input.studio_scope="Shared";
+    input.source_url="https://example.org/alpha";
+    input.source_title="Lab fixture";
+    input.source_version="test-1";
+    input.source_publisher="Test publisher";
+    input.retrieved_utc="2026-12-24T00:00:00Z";
+    input.provider="Test";
+    input.model_revision="1";
+    CHECK(quarantine.capture(input).accepted && quarantine.mark_parsed(input.id));
+    const auto study_file=research_dir/"learning.mtblearn";
+    CHECK(!promote_approved_research(quarantine,input.id,*new_source.snapshot,study_file,5).persisted);
+    CHECK(study().cached);
+    CHECK(quarantine.verify_provenance(input.id,VerificationAuthority::TrustedResolver,std::string(64,'a')));
+    CHECK(quarantine.verify_licence(input.id,VerificationAuthority::TrustedResolver,
+          "MIT","https://example.org/licence",std::string(64,'b')));
+    CHECK(quarantine.approve_for_knowledge(input.id,VerificationAuthority::HumanReviewer,"Test fixture"));
+    CHECK(promote_approved_research(quarantine,input.id,*new_source.snapshot,study_file,6).persisted);
+    auto reviewed=study();
+    CHECK(reviewed.tested && reviewed.changed==1 && reviewed.proposal.sources.size()==3);
+    CHECK(body.find("Investigate opacity weighting")!=std::string::npos &&
+          body.find("UNVERIFIED")!=std::string::npos && body.find("Untrusted addition")==std::string::npos);
+    CHECK(study().cached);
+    std::cout<<"PASS fresh research on relevant reference and approved research changes only\n";
     std::cout<<"PASS policy, local research, failure learning, replay, persistence and recovery\n";
 }

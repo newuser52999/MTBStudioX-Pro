@@ -9,7 +9,7 @@ The C++ runtime can retrieve reviewed research, reference material, algorithm co
 1. Put the Windows x64 CPU build of `llama-server.exe` and its DLLs in a folder named `LocalAI` beside `MTBStudioX Pro.exe`. Use a trusted installation. The [tested llama.cpp build](https://github.com/ggml-org/llama.cpp/releases/download/b6500/llama-b6500-bin-win-cpu-x64.zip) is b6500. Skip this step if the package already includes the server.
 2. Open **Local AI** in the main menu. Select **Start llama.cpp**. The panel suggests `LocalAI\model.gguf` if present. Otherwise use **Browse GGUF** to select a model on a local drive. For the [tested Qwen model](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q5_k_m.gguf), allow about 500 MiB of disk space for the weights.
 3. Keep **Connect on startup** checked and press **Start** or **Reconnect**. The suggested address is `http://127.0.0.1:18080` and the alias is `mtb-local`. Managed mode accepts only `127.0.0.1` and ports 1024 through 65535. The model ID is an alias starting with an ASCII letter or digit. Further characters can also include dots, dashes and underscores.
-4. Wait for **Local AI (ready)**. On future launches the editor starts the server in the background without opening the panel. It waits up to 90 seconds for health checks and then verifies the model ID. It never downloads weights or sends a question at startup.
+4. Wait for **Local AI (ready)**. On future launches the editor starts the server in the background without opening the panel. It waits up to 90 seconds for health checks and then verifies the model ID. It never downloads weights. Automatic study prompts require the separate learning opt-in.
 5. **Reconnect** reloads the evidence and reuses a healthy child when its settings match. Closing the panel hides it. **Disconnect** stops the managed server and clears automatic startup. Closing the editor stops its server and preserves the startup choice. **Cancel** during loading stops that launch and clears automatic startup. Clearing **Start llama.cpp** disconnects a configured managed server and switches the saved profile back to manual mode.
 
 The editor uses a Windows job to own the server. It launches a fixed executable without a shell and uses a local GGUF path from your Windows profile. It checks the listener's process ID before sending requests. If the selected port is occupied, choose another port or use the manual connection below. A stopped server can be started again with **Reconnect**. If you move the model, select its new path and reconnect. Some Windows server builds read filenames using a legacy code page. The editor tries a relative path or an equivalent short name. If neither works, use the filename `model.gguf` inside `LocalAI` and select it again.
@@ -32,6 +32,27 @@ Enter a question and press **Ask**. **Sources** distinguishes a model reply from
 
 Only HTTP loopback addresses with an explicit port are accepted. The WinHTTP client bypasses proxies and disables redirects. The chosen local service receives the question and retrieved context, so check how that service handles data. Discovery uses a two-second network timeout. Generation uses a 30-second network timeout and requests up to 256 tokens. Local AI does not fall back to a remote provider. In offline mode a matching verified, attributed reference takes priority over built-in recommendations.
 
+### Learn from failures and test improvements
+
+After the model is ready, select **Auto-learn locally**. This turns on local research for the current project and remembers your choice for the initial untitled project on this Windows account. A newly created or opened project still needs its own local AI and research permissions. Select **Results** to see both studies and **Back to chat** to restore the question and answer. **Retest** repeats the studies. Clearing the checkbox stops automatic learning and keeps the existing evidence and the project's registered research sources.
+
+The first run performs two small CPU experiments in a background worker. Each study can send a research prompt to the configured loopback model. The editor searches Shared knowledge for up to two relevant verified references with sources. It also considers one relevant Shared research item that passed the existing review process. Reviewed ideas stay unverified. The prompt includes the synthetic test problem and relevant reference excerpts. It excludes the open image, project files and chat history. No websites are fetched. Use a trusted local server.
+
+| Observed problem | Experiment | Required evidence |
+| --- | --- | --- |
+| Color bleeds across transparent edges or details disappear when shrinking sprites | Compare the editor's bilinear CPU path with point sampling, a box average, binary alpha masking and alpha-weighted area averaging. The model suggests which to try first. | Select on discovery inputs. On 12 other panels, require repeatable output, no channel errors, a failing baseline and a ledger score gain whose 95% lower bound is at least 0.02. |
+| A complete output frame exceeds a test memory budget | Ask the model to propose a strip height, then search the permitted row counts. Adjust the calibrated cap for the width of each new image. | Match the original CPU output byte for byte twice on each of 12 held-out shapes. Require at least 25% less output buffer storage on every shape and at most 4,096 bytes per strip. |
+
+The first test checks integer 2× to 5× RGBA8 reduction using a generated corpus. It checks average alpha and alpha-weighted color, rounds halves upward and requires zero color in empty footprints. Each panel has five tiles. The ledger gives the same structural score to equal-shaped outputs and counts both channel accuracy and complete correctness. Timing and memory contribute zero to both quality scores. The statistical bound is a screening rule for these panels. It cannot establish quality on every image.
+
+The second study uses a consumer that accepts rows in order. Storage refers to the logical output pixel buffer, excluding the source, comparison image, allocator, consumer and GPU resources. It does not measure total application RAM. The budget is a small test constraint independent of available memory on the user's machine.
+
+While connected and opted in, a failed resize schedules the quality study and a rejected memory check schedules the strip study. These reproduce related problems on generated data. They do not establish the cause of a particular job failure. Model startup, unexpected server exits and failed model replies are stored as separate observations. Cancellations and discarded image jobs are excluded.
+
+The model can return a method name or a bounded integer. Code and other free text are never run. If the proposal is unusable, the local search uses its own starting point. Missing or invalid proposals cannot verify a method. Only deterministic checks can do that. Study results are scoped to the stated conditions. They become available to future local answers. The editor's production renderer, memory limits and model weights remain unchanged.
+
+On startup and reconnect, the editor checks the study version, CPU architecture, toolchain, model ID and selected research inputs. A new relevant reference or reviewed proposal can trigger another experiment. Unchanged completed studies use the saved results. Use **Retest** if you replace the model behind the same server ID. Identical observations are deduplicated. Proposal records are retained for audit and filtered out of ordinary model recall.
+
 ### Files and recovery
 
 **Open AI folder** opens `%LOCALAPPDATA%\MTBStudioX\WindowsNext\AI`. The folder is shared by projects for the current Windows user. Use it only for knowledge appropriate to share across those projects.
@@ -39,10 +60,12 @@ Only HTTP loopback addresses with an explicit port are accepted. The WinHTTP cli
 | File | Purpose |
 | --- | --- |
 | `connection.cfg` | Server address, model ID, startup preference and optional local GGUF path. A missing or invalid profile disables automatic connection. |
+| `automatic.cfg` | Opt-in for local studies. Missing or damaged preferences disable automatic learning. |
+| `automatic.lock` | Coordinates writers across editor instances. The operating system releases the lock on exit. |
 | `knowledge.mtbknowledge` | Optional reference library saved by `EnhancedKnowledgeBase::save_to_file`. |
 | `learning.mtblearn` | Optional experiment and failure records saved by `EnhancedEpisodicMemoryStore::save_to_file`. |
 
-Use **Reconnect** to reload evidence or apply edited settings. The panel checks each store independently and reports whether it used a `.bak` copy. A missing or damaged store does not block the other store. Backup recovery leaves the files on disk unchanged. The panel does not persist chat history or promote model answers to verified evidence.
+Automatic updates refuse to replace a damaged or backup-only learning file or evict existing records. Restore the checked backup to the primary path with all editors closed before resuming writes. Use **Reconnect** to reload evidence or apply edited settings. The panel checks each store independently and reports whether it used a `.bak` copy. A missing or damaged store does not block the other store. Backup recovery leaves the files on disk unchanged. The panel does not persist chat history or promote model answers to verified evidence.
 
 ## Connect a store from C++
 
@@ -122,7 +145,7 @@ cmake --build build --config Release --parallel --target mtbstudiox_pro ai_manag
 .\build\Release\ai_managed_gui_live_test.exe ".\build\Release\MTBStudioX Pro.exe" ".\Qwen test.gguf"
 ```
 
-The driver checks that the server belongs to the editor, verifies two different references across a full process restart and asks about a saved failure. A fallback reply fails the model checks. Further checks cover normal exit, disconnect, cancellation, missing models and occupied ports. An optional third argument names a new directory for panel screenshots. Inference uses the actual Windows executable and WinHTTP.
+The driver checks that the server belongs to the editor, verifies two different references across a full process restart and asks about a saved failure. It enables learning, checks the durable experiment records and requires the model to name both measured improvements after restart. It adds a relevant reference, checks the new proposal and confirms that a second reconnect reuses the result. A fallback reply fails the model checks. Further checks cover normal exit, disconnect, cancellation, missing models and occupied ports. An optional third argument names a new directory for panel screenshots and the synthetic learning file. Inference uses the actual Windows executable and WinHTTP.
 
 ### Opt-in Windows test with a running model
 
@@ -134,4 +157,4 @@ Keep the example server running. From the repository root after building the sta
 
 This test uses the actual panel, model discovery and WinHTTP transport. It asks the same question twice with different saved evidence, checks for `LANTERN-742` then `COBALT-915`, requires the model and evidence ID in the source list, and verifies that disconnect survives reopening. A model that ignores the evidence fails the test. To verify full application startup separately, close WindowsNext after connecting with **Connect on startup** checked, relaunch it, and check **Local AI** for the ready status and store counts before asking a question.
 
-Research review and benchmark execution remain separate from the desktop question panel.
+The desktop studies use built-in CPU algorithms. Approval of outside research, general-purpose benchmarks and deployment of implementation changes remain separate operations.

@@ -6,6 +6,8 @@ MTBStudioX Pro is the creative application. Hybrid Engine is the shared main run
 
 Open **Local AI**, select **Start llama.cpp**, choose a GGUF and press **Start**. Keep **Connect on startup** checked to launch the server with the editor. Install the server and DLLs under `LocalAI` beside the executable. You can also connect to an existing local server. See [AI v2 setup, evidence files and native Windows verification](docs/AI_KNOWLEDGE_LEARNING_V2.md).
 
+Once connected, select **Auto-learn locally** to save failure observations and compare CPU image algorithms using generated data. Open **Results** to inspect the measured improvements. The editor keeps its current rendering implementation.
+
 ## Windows build profiles
 
 Run from Visual Studio 2022 Developer PowerShell or a shell with CMake and the Windows SDK available.

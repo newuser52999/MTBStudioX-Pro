@@ -88,21 +88,57 @@ inline std::optional<lab::Filter> parse_choice(const std::string& text) {
     return {};
 }
 
-inline Proposal research(LocalLlmProvider& provider, const EnhancedKnowledgeBase* kb,
-                         const lab::Score& observed) {
-    Proposal result;
-    LocalInferenceEvidence context;
+// Bind each local research attempt to the particular model ID and matching
+// material. A new reviewed source can trigger new experiments on reconnect.
+// This identity is a cache key only. It grants no trust or authority.
+struct Inputs {
+    LocalInferenceEvidence evidence;
+    std::vector<std::string> ids;
+    std::string key;
+    void annotate(Record& note,bool replied) const {
+        if(replied)note.tags.push_back(key);
+        note.parameters_summary=key;
+        for(const auto& id:ids)
+            note.provenance+="; reference="+intelligence_detail::utf8_prefix(id,128);
+    }
+};
+
+inline Inputs inputs(const std::string& query, const std::string& study,
+                     const LocalLlmProvider& model, const EnhancedKnowledgeBase* kb,
+                     const Store& store) {
+    Inputs inputs;
+    std::ostringstream identity;
+    identity.imbue(std::locale::classic());
+    identity<<std::quoted(study)<<std::quoted(model.config().model_id)
+            <<static_cast<unsigned>(model.config().runtime);
     if(kb) {
-        for(auto& hit:kb->search_bm25("rgba downsampling alpha image resizing sprite area",
-                                     StudioDomain::Shared,true,4,true)) {
-            if(hit.entry.source.empty()) continue;
-            result.sources.push_back(hit.entry.id);
-            context.references.push_back(std::move(hit));
-            if(context.references.size()==2) break;
+        for(auto& hit:kb->search_bm25(query,StudioDomain::Shared,true,4,true)) {
+            const auto& entry=hit.entry;
+            if(entry.source.empty())continue;
+            inputs.ids.push_back(entry.id);
+            identity<<std::quoted(entry.id)<<std::quoted(entry.source)<<std::quoted(entry.title)
+                    <<std::quoted(entry.content)<<entry.confidence;
+            inputs.evidence.references.push_back(std::move(hit));
+            if(inputs.evidence.references.size()==2)break;
         }
     }
+    // Reviewed excerpts remain partial hypotheses, including formulas.
+    // The model cannot cause any text in an excerpt to run.
+    inputs.evidence.records=store.recall(query,StudioDomain::Shared,1,false,RecallPurpose::ReviewedResearch);
+    for(const auto& r:inputs.evidence.records) {
+        inputs.ids.push_back(r.id);
+        identity<<std::quoted(r.id)<<std::quoted(r.content_id);
+    }
+    inputs.key="study:"+learning_detail::hex64(learning_detail::fnv1a64(identity.str()));
+    return inputs;
+}
+
+inline Proposal research(LocalLlmProvider& provider, const Inputs& inputs,
+                         const lab::Score& observed) {
+    Proposal result;
+    result.sources=inputs.ids;
     AiTaskRequest request;
-    request.max_context_hits=context.references.size();
+    request.max_context_hits=inputs.ids.size();
     request.prompt="Research an RGBA sprite reduction failure. The editor's bilinear filter missed "+
         std::to_string(observed.errors)+" of "+std::to_string(observed.channels)+
         " channel checks. W3C Compositing and Blending defines premultiplied color as opacity times color. "
@@ -111,7 +147,7 @@ inline Proposal research(LocalLlmProvider& provider, const EnhancedKnowledgeBase
         "Mask ignores fully transparent colors. Coverage averages opacity and weights RGB by opacity. "
         "Reply with exactly one name: Point, Box, Mask or Coverage.";
     std::string answer;
-    result.replied=provider.execute_local(request,{},context,answer,result.provider);
+    result.replied=provider.execute_local(request,{},inputs.evidence,answer,result.provider);
     if(result.replied) result.choice=parse_choice(answer);
     return result;
 }
@@ -164,14 +200,14 @@ struct Result {
 // Derive all verification fields from a local execution. Neither a model
 // recommendation nor an existing saved score is a verification input.
 inline std::vector<Record> experiment(LocalLlmProvider& provider,
-                                     const EnhancedKnowledgeBase* kb, Result& result) {
+                                     const Inputs& material, Result& result) {
     const auto discovery=lab::corpus(lab::discovery_seed,0);
     const auto observed=lab::measure(discovery,lab::Filter::Baseline,lab::reduce);
     if(!observed.score.errors) {
         result.detail="No baseline mismatch reproduced.";
         return {};
     }
-    result.proposal=research(provider,kb,observed.score);
+    result.proposal=research(provider,material,observed.score);
     const auto& proposal=result.proposal;
     const auto search=lab::search(proposal.choice.value_or(lab::Filter::Point));
     result.tested=true;
@@ -201,9 +237,9 @@ inline std::vector<Record> experiment(LocalLlmProvider& provider,
     note.provenance=proposal.replied ? proposal.provider : "built-in search";
     note.provenance+="; https://www.w3.org/TR/compositing-1/#simplealphacompositing"
         "; https://docs.opencv.org/4.x/da/d54/group__imgproc__transform.html (INTER_AREA)";
-    for(const auto& id:proposal.sources) note.provenance+="; reference="+intelligence_detail::utf8_prefix(id,128);
+    material.annotate(note,proposal.replied);
     note.id="proposal:"+suffix()+":"+learning_detail::hex64(
-        learning_detail::fnv1a64(note.provenance+note.why_explanation));
+        learning_detail::fnv1a64(material.key+note.provenance+note.why_explanation));
     batch.push_back(std::move(note));
     const auto report=lab::validate(search.winner,lab::reduce);
     if(!report.verified) {
@@ -258,7 +294,8 @@ inline unsigned proposed_rows(const std::string& answer) {
 
 // A physical allocation in the reference computation exceeded the artificial
 // test limit. Nothing here diagnoses the user's machine or its available RAM.
-inline void study_memory(LocalLlmProvider& provider,Result& result,std::vector<Record>& batch) {
+inline void study_memory(LocalLlmProvider& provider,const Inputs& material,Result& result,
+                         std::vector<Record>& batch) {
     const strip_lab::Panel test({91,137,64,96},4004);
     const auto count=static_cast<unsigned>(test.reference.size());
     if(count<=strip_lab::budget)return;
@@ -275,12 +312,12 @@ inline void study_memory(LocalLlmProvider& provider,Result& result,std::vector<R
     batch.push_back(std::move(failure));
 
     AiTaskRequest request;
-    request.max_context_hits=0;
+    request.max_context_hits=material.ids.size();
     request.prompt="Research a streaming scanline buffer. A full 64 by 96 pixel image exceeds a 4096 byte "
         "output buffer. Each RGBA pixel takes 4 bytes. A strip must contain whole rows. "
         "Propose the most rows fitting in one strip. Reply with just one integer from 1 to 64.";
     std::string answer,provider_name;
-    const bool replied=provider.execute(request,{},answer,provider_name);
+    const bool replied=provider.execute_local(request,{},material.evidence,answer,provider_name);
     result.rows=replied ? proposed_rows(answer) : 0;
     std::string audit;
     const auto cap=strip_lab::tune(test,result.rows ? result.rows : 1,audit);
@@ -293,8 +330,9 @@ inline void study_memory(LocalLlmProvider& provider,Result& result,std::vector<R
         (replied ? "Unrecognized proposal" : "Model unavailable");
     note.why_explanation+=". Search trace: "+audit;
     note.provenance=replied ? provider_name : "built-in search";
+    material.annotate(note,replied);
     note.id="proposal:"+strip_id()+":"+learning_detail::hex64(
-        learning_detail::fnv1a64(note.provenance+note.why_explanation));
+        learning_detail::fnv1a64(material.key+note.provenance+note.why_explanation));
     batch.push_back(std::move(note));
 
     const auto report=strip_lab::validate(cap,[](const auto& panel,unsigned rows){return panel.evaluate(rows);});
@@ -391,19 +429,22 @@ inline Result run(const fs::path& dir, const sim_make::AiPolicy& policy, LocalLl
         std::vector<Record> batch;
         for(auto event:request.events) batch.push_back(observation(event));
         if(request.benchmark && provider.ready()) {
-            if(!request.repeat && completed(*current)) {
+            auto material=inputs("rgba downsampling alpha image resizing sprite area",suffix(),provider,kb,*current);
+            if(!request.repeat && completed(*current) && current->has_proposal(material.key)) {
                 result.cached=true;
                 result.verified=true;
                 result.detail="Verified resize test loaded";
             } else {
-                auto generated=experiment(provider,kb,result);
+                auto generated=experiment(provider,material,result);
                 for(auto& item:generated) batch.push_back(std::move(item));
             }
         }
         if(cancelled || !enabled(dir)) return fail("Learning cancelled.");
         if(request.memory && provider.ready()) {
-            if(!request.repeat && stream_complete(*current)) result.stream_verified=true;
-            else study_memory(provider,result,batch);
+            auto material=inputs("scanline streaming row buffer memory budget strip",strip_id(),provider,kb,*current);
+            if(!request.repeat && stream_complete(*current) && current->has_proposal(material.key))
+                result.stream_verified=true;
+            else study_memory(provider,material,result,batch);
             if(result.stream_verified) {
                 if(!result.detail.empty())result.detail+=" | ";
                 result.detail+="RowStream verified";

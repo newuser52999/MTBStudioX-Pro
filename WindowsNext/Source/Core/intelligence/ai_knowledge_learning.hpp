@@ -39,7 +39,8 @@ enum class BenchmarkEvidenceKind : std::uint8_t {
 enum class RecallPurpose : std::uint8_t {
   CandidateAlgorithms,
   FailureLessons,
-  AllEvidence
+  AllEvidence,
+  ReviewedResearch
 };
 
 namespace learning_detail {
@@ -804,6 +805,14 @@ public:
     std::lock_guard<std::mutex> lock(mutex_);
     return records_.size();
   }
+  bool has_proposal(std::string_view key) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (const auto& r : records_) {
+      if (r.outcome==LearningOutcome::Partial && !r.verified && r.id.find("proposal:")==0 &&
+          std::find(r.tags.begin(),r.tags.end(),key)!=r.tags.end()) return true;
+    }
+    return false;
+  }
   bool lookup(std::string_view id, AlgorithmLearningRecord& result) const {
     std::lock_guard<std::mutex> lock(mutex_);
     for (const auto& record : records_) {
@@ -821,7 +830,7 @@ private:
       RecallPurpose purpose, const HardwareBenchmarkTarget* target) const {
     if (limit == 0 || !learning_detail::valid_domain(studio) ||
         static_cast<unsigned>(purpose) >
-          static_cast<unsigned>(RecallPurpose::AllEvidence)) return {};
+          static_cast<unsigned>(RecallPurpose::ReviewedResearch)) return {};
     // Deduplicate query terms: repeating a word must not increase its weight.
     const auto q = learning_detail::unique_terms(query);
     std::lock_guard<std::mutex> lock(mutex_);
@@ -843,6 +852,10 @@ private:
       // as candidate solutions or failure advice in future model requests.
       if (purpose != RecallPurpose::AllEvidence &&
           std::find(r.tags.begin(),r.tags.end(),"audit-only")!=r.tags.end()) continue;
+      if (purpose == RecallPurpose::ReviewedResearch &&
+          (r.outcome != LearningOutcome::Partial || r.verified || r.provenance.empty() ||
+           r.licence.empty() || r.id.find("research:") != 0 ||
+           std::find(r.tags.begin(),r.tags.end(),"research-approved")==r.tags.end())) continue;
       if (purpose == RecallPurpose::CandidateAlgorithms &&
           r.outcome == LearningOutcome::Failed) continue;
       if (purpose == RecallPurpose::FailureLessons &&
