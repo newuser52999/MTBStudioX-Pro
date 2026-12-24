@@ -35,10 +35,10 @@ inline Quaternion quaternion_from_euler_degrees(double pitch,double yaw,double r
  const double cp=std::cos(hp),sp=std::sin(hp);
  const double cy=std::cos(hy),sy=std::sin(hy);
  const double cr=std::cos(hr),sr=std::sin(hr);
- return normalized({sr*cp*cy-cr*sp*sy,
-                    cr*sp*cy+sr*cp*sy,
-                    cr*cp*sy-sr*sp*cy,
-                    cr*cp*cy+sr*sp*sy});
+ return normalized({sp*cy*cr-cp*sy*sr,
+                    cp*sy*cr+sp*cy*sr,
+                    cp*cy*sr-sp*sy*cr,
+                    cp*cy*cr+sp*sy*sr});
 }
 inline procgen::Vec3 rotate(Quaternion q,procgen::Vec3 v) noexcept {
  const Quaternion p{v.x,v.y,v.z,0.0};
