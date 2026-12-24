@@ -79,7 +79,7 @@ public:
     // Construct a DACL for one newly-created job directory. Only the current
     // interactive user and this AppContainer receive access; no broad Users/Everyone ACE.
     HRESULT make_workspace_security(WorkspaceSecurity& workspace,
-                                    DWORD appcontainer_access=FILE_GENERIC_READ|FILE_GENERIC_WRITE|DELETE) const {
+                                    DWORD appcontainer_access=FILE_GENERIC_READ|FILE_GENERIC_WRITE|FILE_GENERIC_EXECUTE|DELETE) const {
         if(!sid_)return E_HANDLE;
         HANDLE raw_token=nullptr;
         if(!OpenProcessToken(GetCurrentProcess(),TOKEN_QUERY,&raw_token))
