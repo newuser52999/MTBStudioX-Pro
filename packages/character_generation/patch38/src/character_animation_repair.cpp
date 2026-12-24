@@ -1,5 +1,6 @@
 #include "mtbx/character/character_animation_repair.hpp"
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace mtbx::character {
