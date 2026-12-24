@@ -209,6 +209,33 @@ public:
             return {false, error, "read ledger size before append"};
         }
 
+        // A handle with GENERIC_WRITE is not append-only even if FILE_APPEND_DATA
+        // is also requested. Position explicitly under the exclusive lock.
+        // Refuse an interrupted pre-existing tail; appending after it would
+        // turn the reader's recoverable final fragment into a corrupt record.
+        const auto abort_before_write = [&](DWORD error, const char* detail) {
+            UnlockFileEx(file, 0, MAXDWORD, MAXDWORD, &lock);
+            CloseHandle(file);
+            return LedgerResult{false, error, detail};
+        };
+        if (original_size.QuadPart < 0)
+            return abort_before_write(ERROR_INVALID_DATA, "negative ledger size");
+        if (original_size.QuadPart > 0) {
+            LARGE_INTEGER last_byte{};
+            last_byte.QuadPart = original_size.QuadPart - 1;
+            if (!SetFilePointerEx(file, last_byte, nullptr, FILE_BEGIN))
+                return abort_before_write(GetLastError(), "seek existing ledger tail");
+            char tail = '\0';
+            DWORD read = 0;
+            if (!ReadFile(file, &tail, 1, &read, nullptr))
+                return abort_before_write(GetLastError(), "read existing ledger tail");
+            if (read != 1 || tail != '\n')
+                return abort_before_write(ERROR_INVALID_DATA,
+                    "interrupted ledger tail; recover explicitly before append");
+        }
+        if (!SetFilePointerEx(file, original_size, nullptr, FILE_BEGIN))
+            return abort_before_write(GetLastError(), "seek ledger append position");
+
         DWORD written = 0;
         std::size_t offset = 0;
         DWORD error = ERROR_SUCCESS;
