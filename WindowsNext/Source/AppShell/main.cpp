@@ -17,7 +17,7 @@
 #include "../Core/stage_package.hpp"
 #include "../Core/stage_zip.hpp"
 #include "../Core/asset_decode_queue.hpp"
-#include <codecvt>
+#include "utf8_config_file.hpp"
 #include <stdexcept>
 #include <locale>
 #include "../Core/fighting_dynamic_hitboxes.hpp"
@@ -363,7 +363,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"STATIC",L"Depth 0-100",WS_CHILD|WS_VISIBLE,330,1540,150,24,w,nullptr,nullptr,nullptr);
 
  for(unsigned team=0;team<2;++team)CreateWindowW(L"BUTTON",team?L"Assign P2 roster asset":L"Assign P1 roster asset",WS_CHILD|WS_VISIBLE,20+270*team,1500,250,24,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(178+team)),nullptr,nullptr);
- try{auto p=config_path();if(!p.empty()){std::wifstream in(p.parent_path()/L"fighter_roster.cfg");in.imbue(std::locale(std::locale::classic(),new std::codecvt_utf8_utf16<wchar_t>));if(in)mtb::fighting::load_roster(in,roster_config);}}catch(...){}
+ try{auto p=config_path();if(!p.empty()){mtb::shell::utf8_config::load(p.parent_path()/L"fighter_roster.cfg",roster_config,mtb::fighting::load_roster);}}catch(...){}
 
  CreateWindowW(L"STATIC",L"Animation ranges: idle / walk / run / attack (first, count)",WS_CHILD|WS_VISIBLE,20,1410,550,20,w,nullptr,nullptr,nullptr);
  for(unsigned team=0;team<2;++team){
@@ -1069,7 +1069,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  auto source=stage_config;source.camera_x=stage_camera.x;source.camera_y=stage_camera.y;source.zoom=stage_zoom;
  auto directory=std::filesystem::path(file);directory+=L".package";mtb::stage::StageConfig packaged;
  if(mtb::stage::package_assets(source,directory,packaged)){
- bool saved=false;try{std::wofstream out(directory/std::filesystem::path(file).filename());out.imbue(std::locale(std::locale::classic(),new std::codecvt_utf8_utf16<wchar_t>));saved=mtb::stage::save_config(out,packaged);out.close();saved=saved&&bool(out);}catch(...){}
+ bool saved=false;try{saved=mtb::shell::utf8_config::save(directory/std::filesystem::path(file).filename(),packaged,mtb::stage::save_config);}catch(...){}
  if(saved&&!zip){MessageBoxW(w,directory.c_str(),L"Portable stage exported",MB_OK);return 0;}
  if(saved&&zip){auto dest=std::filesystem::path(file);dest.replace_extension(L".zip");auto tmp=dest;tmp+=L".tmp";bool ok=false;try{if(!std::filesystem::exists(dest)&&!std::filesystem::exists(tmp)){std::ofstream archive(tmp,std::ios::binary);ok=mtb::stage::write_stage_zip(directory,archive);archive.close();ok=ok&&bool(archive)&&MoveFileExW(tmp.c_str(),dest.c_str(),MOVEFILE_WRITE_THROUGH);if(!ok){std::error_code ec;std::filesystem::remove(tmp,ec);}}}catch(...){}if(ok){std::error_code ec;std::filesystem::remove_all(directory,ec);MessageBoxW(w,dest.c_str(),L"Stage ZIP exported",MB_OK);return 0;}}
  std::error_code ec;std::filesystem::remove_all(directory,ec);
@@ -1080,18 +1080,18 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  stage_config.camera_x=stage_camera.x;stage_config.camera_y=stage_camera.y;stage_config.zoom=stage_zoom;
  wchar_t stage_file[32768]=L"stage.mtbStage";OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=w;dialog.lpstrFile=stage_file;dialog.nMaxFile=32768;dialog.lpstrFilter=L"MTB Stage\0*.mtbStage\0All files\0*.*\0";dialog.lpstrDefExt=L"mtbStage";dialog.Flags=OFN_OVERWRITEPROMPT|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST;if(!GetSaveFileNameW(&dialog))return 0;
 
- try{auto p=config_path();if(!p.empty()){std::filesystem::create_directories(p.parent_path());auto dest=std::filesystem::path(stage_file);auto tmp=dest;tmp+=L".tmp";auto backup=dest;backup+=L".bak";std::wofstream out(tmp);out.imbue(std::locale(std::locale::classic(),new std::codecvt_utf8_utf16<wchar_t>));auto portable=stage_config;
+ try{auto p=config_path();if(!p.empty()){std::filesystem::create_directories(p.parent_path());auto dest=std::filesystem::path(stage_file);auto tmp=dest;tmp+=L".tmp";auto backup=dest;backup+=L".bak";auto portable=stage_config;
  for(auto& layer:portable.layers)if(!layer.path.empty()){auto asset=std::filesystem::path(layer.path);if(asset.is_absolute()){auto relative=asset.lexically_relative(dest.parent_path());if(!relative.empty()&&*relative.begin()!=L"..")layer.path=relative.wstring();}}
- bool ok=mtb::stage::save_config(out,portable);out.close();if(ok&&out){if(std::filesystem::exists(dest)&&!CopyFileW(dest.c_str(),backup.c_str(),FALSE))throw std::runtime_error("stage backup failed");if(MoveFileExW(tmp.c_str(),dest.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))return 0;}}}catch(...){}
+ if(mtb::shell::utf8_config::save(tmp,portable,mtb::stage::save_config)){if(std::filesystem::exists(dest)&&!CopyFileW(dest.c_str(),backup.c_str(),FALSE))throw std::runtime_error("stage backup failed");if(MoveFileExW(tmp.c_str(),dest.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))return 0;}}}catch(...){}
  MessageBoxW(w,L"Stage save failed.",L"Stage",MB_OK|MB_ICONWARNING);return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==197&&HIWORD(a)==BN_CLICKED){
  if(!character_mode||!frame_ok||stage_layers){MessageBoxW(w,L"Start an empty character preview before loading a stage.",L"Stage",MB_OK);return 0;}
  wchar_t stage_file[32768]{};OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=w;dialog.lpstrFile=stage_file;dialog.nMaxFile=32768;dialog.lpstrFilter=L"MTB Stage\0*.mtbStage\0All files\0*.*\0";dialog.Flags=OFN_FILEMUSTEXIST|OFN_NOCHANGEDIR;if(!GetOpenFileNameW(&dialog))return 0;
  mtb::stage::StageConfig next;bool loaded=false;
- try{auto p=config_path();if(!p.empty()){std::wifstream in{std::filesystem::path(stage_file)};in.imbue(std::locale(std::locale::classic(),new std::codecvt_utf8_utf16<wchar_t>));loaded=mtb::stage::load_config(in,next);}}catch(...){}
+ try{auto p=config_path();if(!p.empty()){loaded=mtb::shell::utf8_config::load(stage_file,next,mtb::stage::load_config);}}catch(...){}
  if(!loaded&&MessageBoxW(w,L"Stage load failed. Try the previous backup?",L"Stage recovery",MB_YESNO|MB_ICONWARNING)==IDYES){
- try{auto backup=std::filesystem::path(stage_file);backup+=L".bak";std::wifstream in(backup);in.imbue(std::locale(std::locale::classic(),new std::codecvt_utf8_utf16<wchar_t>));loaded=mtb::stage::load_config(in,next);}catch(...){}
+ try{auto backup=std::filesystem::path(stage_file);backup+=L".bak";loaded=mtb::shell::utf8_config::load(backup,next,mtb::stage::load_config);}catch(...){}
  }
  if(!loaded){MessageBoxW(w,L"Stage configuration could not be loaded.",L"Stage",MB_OK|MB_ICONWARNING);return 0;}
  for(auto& layer:next.layers)if(!layer.path.empty()){auto asset=std::filesystem::path(layer.path);if(asset.is_relative())layer.path=(std::filesystem::path(stage_file).parent_path()/asset).lexically_normal().wstring();}
@@ -1131,7 +1131,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  wchar_t file[32768]{};OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=w;dialog.lpstrFile=file;dialog.nMaxFile=32768;dialog.Flags=OFN_FILEMUSTEXIST|OFN_NOCHANGEDIR;
  if(!GetOpenFileNameW(&dialog))return 0;
  auto next=roster_config;next[team][slot].path=file;
- try{auto p=config_path();if(!p.empty()){std::filesystem::create_directories(p.parent_path());auto dest=p.parent_path()/L"fighter_roster.cfg";auto tmp=dest;tmp+=L".tmp";std::wofstream out(tmp);out.imbue(std::locale(std::locale::classic(),new std::codecvt_utf8_utf16<wchar_t>));bool ok=mtb::fighting::save_roster(out,next);out.close();if(ok&&out&&MoveFileExW(tmp.c_str(),dest.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){roster_config=std::move(next);return 0;}}}catch(...){}
+ try{auto p=config_path();if(!p.empty()){std::filesystem::create_directories(p.parent_path());auto dest=p.parent_path()/L"fighter_roster.cfg";auto tmp=dest;tmp+=L".tmp";if(mtb::shell::utf8_config::save(tmp,next,mtb::fighting::save_roster)&&MoveFileExW(tmp.c_str(),dest.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)){roster_config=std::move(next);return 0;}}}catch(...){}
  MessageBoxW(w,L"Roster assignment could not be saved.",L"Roster",MB_OK|MB_ICONERROR);return 0;
  }
  if(m==WM_COMMAND&&(LOWORD(a)==176||LOWORD(a)==177)&&HIWORD(a)==BN_CLICKED){
