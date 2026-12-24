@@ -126,7 +126,7 @@ Result generate_humanoid_mesh(const procgen::CharacterRecipe& recipe,
   for(std::uint32_t lat=0;lat<settings.latitude_rings;++lat) {
    for(std::uint32_t lon=0;lon<settings.longitude_segments;++lon) {
     const std::uint32_t a=base+lat*stride+lon,b=a+stride,c=a+1U,d=b+1U;
-    out.mesh.indices.insert(out.mesh.indices.end(),{a,b,c,c,b,d});
+    out.mesh.indices.insert(out.mesh.indices.end(),{a,c,b,b,c,d});
    }
   }
  }
