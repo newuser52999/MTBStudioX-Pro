@@ -1,4 +1,4 @@
-# A = 92b5515, B = 1a48ca0.
+# Default: A = 92b5515, B = 1a48ca0. With -Streaming: A = 1a48ca0, B = eef5f08.
 # Use a fresh disposable interactive Windows account. Pass two unpacked
 # release directories. The same verified driver controls both editors.
 [CmdletBinding()]
@@ -6,7 +6,8 @@ param(
     [Parameter(Mandatory)][string]$Previous,
     [Parameter(Mandatory)][string]$Current,
     [Parameter(Mandatory)][string]$Output,
-    [switch]$Software
+    [switch]$Software,
+    [switch]$Streaming
 )
 $ErrorActionPreference = 'Stop'
 function Check-Payload([string]$File, [string]$Expected) {
@@ -18,7 +19,15 @@ $root = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'MTBStu
 if ((Test-Path -LiteralPath $root) -or (Test-Path -LiteralPath $Output)) { throw 'Use a fresh Windows test account and a new result folder.' }
 $dirs = @{ A=(Resolve-Path -LiteralPath $Previous).Path; B=(Resolve-Path -LiteralPath $Current).Path }
 $editors = @{ A='987c44a8e35a10d86122d4d3768bf49173262df1ec5fca58e8d7fd77aaf5b62c'; B='462e87e9b4bbd3661de1940fed2a3f4161fcb4da57b0ae04a4bbd2b431cbd966' }
-$driver = Join-Path $dirs.B 'Diagnostics\ai_managed_gui_live_test.exe'
+# Keep the 1a48ca0 driver constant in both experiments.
+$reference = $dirs.B
+$order = @('A','B','B','A','B','A','A','B')
+if ($Streaming) {
+    $reference = $dirs.A
+    $editors = @{ A=$editors.B; B='38e913670bd74c3f03a6d20b935dba278d7d039f41a1144e6feeb95652da09d0' }
+    $order = @('A','B','B','A')
+}
+$driver = Join-Path $reference 'Diagnostics\ai_managed_gui_live_test.exe'
 $driverHash = Check-Payload $driver '0e97bf47f927b7d34cfc0047c847c426d2191d61586692f5ddcab390d06a5c8f'
 $model = Join-Path $dirs.B 'LocalAI\model.gguf'
 $modelHash = Check-Payload $model '041474553fcabfc2a2d67903f9d2c2e50bd92528e670da4f33b5d0ce6e59fd55'
@@ -38,11 +47,11 @@ try {
     $controllers = @(Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion)
     [ordered]@{ session=$session; host=$env:COMPUTERNAME; os=[Environment]::OSVersion.VersionString
         cpu=(Get-CimInstance Win32_Processor | Select-Object -First 1).Name; ram=$installed
-        controllers=$controllers; mode=$mode; driver=$driverHash; model=$modelHash
+        controllers=$controllers; mode=$mode; streaming=[bool]$Streaming; driver=$driverHash; model=$modelHash
     } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath "$Output/host.json" -Encoding UTF8
-    # Mirror the first four passes to balance cold start and chronological drift.
+    # Balance the two possible orders across adjacent pairs.
     $number = 0
-    foreach ($key in @('A','B','B','A','B','A','A','B')) {
+    foreach ($key in $order) {
         $number++
         $label = "$number-$key"
         $exe = Join-Path $dirs[$key] 'MTBStudioX Pro.exe'
