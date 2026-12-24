@@ -57,5 +57,11 @@ int main() {
     Motion falling; falling.vy=base.max_fall_speed;
     if(!ori::step(falling,ori,base,{0.0,false,false},false,1.0/120.0)||
        falling.vy!=base.max_fall_speed) return 30;
+    double defeated=0.0;
+    const double energy_before=combat.energy;
+    if(melee_hit(combat,28.0,1.0,shards,defeated,ori)||combat.energy!=energy_before) return 31;
+    if(spike(combat,165.0,shards,defeated,ori)||combat.energy!=energy_before) return 32;
+    auto bad_tuning=ori; bad_tuning.grapple_detach_pop=-1.0;
+    if(grapple_detach(p,bad_tuning)) return 33;
     return 0;
 }
