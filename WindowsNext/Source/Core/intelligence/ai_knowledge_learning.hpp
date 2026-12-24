@@ -347,6 +347,35 @@ public:
     return hits;
   }
 
+  std::vector<AlgorithmLearningRecord> recall_for_hardware(
+      std::string_view query, StudioDomain studio, std::size_t limit,
+      bool verified_only, RecallPurpose purpose,
+      const HardwareBenchmarkTarget& target) const {
+    if (limit == 0 || target.vendor.empty() || target.architecture.empty()) return {};
+    // Retrieve all lexical candidates before hardware filtering so a high-ranked
+    // incompatible device result cannot hide a lower-ranked compatible record.
+    auto candidates = recall(query, studio,
+        std::numeric_limits<std::size_t>::max(), verified_only, purpose);
+    candidates.erase(std::remove_if(candidates.begin(), candidates.end(),
+        [&](const AlgorithmLearningRecord& r) {
+          if (r.benchmark_evidence != BenchmarkEvidenceKind::Measured &&
+              r.benchmark_evidence != BenchmarkEvidenceKind::IndependentlyReproduced)
+            return true;
+          const auto same = [](std::string_view a, std::string_view b) {
+            return learning_detail::normalize(a) == learning_detail::normalize(b);
+          };
+          if (!same(r.hardware_vendor, target.vendor) ||
+              !same(r.hardware_architecture, target.architecture)) return true;
+          if (!target.driver_version.empty() &&
+              !same(r.hardware_driver_version, target.driver_version)) return true;
+          if (!target.runtime_version.empty() &&
+              !same(r.hardware_runtime_version, target.runtime_version)) return true;
+          return r.hardware_memory_bytes < target.minimum_memory_bytes;
+        }), candidates.end());
+    if (candidates.size() > limit) candidates.resize(limit);
+    return candidates;
+  }
+
   bool save_to_file(const std::filesystem::path& path) const {
     std::lock_guard<std::mutex> lock(mutex_);
     std::ostringstream payload;
@@ -417,6 +446,11 @@ struct AlgorithmLearningRecord {
   double metric_value = 0.0;
   BenchmarkEvidenceKind benchmark_evidence = BenchmarkEvidenceKind::NotRecorded;
   std::string hardware_backend;
+  std::string hardware_vendor;
+  std::string hardware_architecture;
+  std::string hardware_driver_version;
+  std::string hardware_runtime_version;
+  std::uint64_t hardware_memory_bytes = 0;
   double quality_score = 0.0;
   std::uint64_t tick = 0;
   bool verified = false;
@@ -425,6 +459,15 @@ struct AlgorithmLearningRecord {
   std::string provenance;
   std::string licence;
   std::vector<std::string> tags;
+};
+
+// Exact hardware constraints for benchmark-aware candidate retrieval.
+struct HardwareBenchmarkTarget {
+  std::string vendor;
+  std::string architecture;
+  std::string driver_version;
+  std::string runtime_version;
+  std::uint64_t minimum_memory_bytes = 0;
 };
 
 class EnhancedEpisodicMemoryStore final {
@@ -448,7 +491,9 @@ class EnhancedEpisodicMemoryStore final {
   static bool valid(const AlgorithmLearningRecord& r) {
     const auto fields = {r.id.size(), r.algorithm_id.size(), r.profile_name.size(),
       r.parameters_summary.size(), r.root_cause.size(), r.why_explanation.size(),
-      r.metric_name.size(), r.hardware_backend.size(), r.formula.size(),
+      r.metric_name.size(), r.hardware_backend.size(), r.hardware_vendor.size(),
+      r.hardware_architecture.size(), r.hardware_driver_version.size(),
+      r.hardware_runtime_version.size(), r.formula.size(),
       r.implementation_reference.size(), r.provenance.size(), r.licence.size()};
     if (r.id.empty() || r.id.size() > 192 || r.algorithm_id.empty() ||
         static_cast<unsigned>(r.studio) > static_cast<unsigned>(StudioDomain::Simulation) ||
@@ -461,6 +506,10 @@ class EnhancedEpisodicMemoryStore final {
           r.benchmark_evidence != BenchmarkEvidenceKind::NotRecorded) ||
         (!r.metric_name.empty() &&
           r.benchmark_evidence == BenchmarkEvidenceKind::NotRecorded) ||
+        ((r.benchmark_evidence == BenchmarkEvidenceKind::Measured ||
+          r.benchmark_evidence == BenchmarkEvidenceKind::IndependentlyReproduced) &&
+         (r.hardware_backend.empty() || r.hardware_vendor.empty() ||
+          r.hardware_architecture.empty())) ||
         r.tags.size() > 64)
       return false;
     for (auto n : fields) if (n > kMaxField) return false;
@@ -472,7 +521,7 @@ class EnhancedEpisodicMemoryStore final {
     std::ostringstream out;
     // V2 adds explicit benchmark evidence classification. The loader still
     // accepts the legacy unversioned record payload as V1.
-    out << "V2 " << records.size() << ' ' << retired << '\n';
+    out << "V3 " << records.size() << ' ' << retired << '\n';
     for (const auto& r : records) {
       out << std::quoted(r.id) << ' ' << std::quoted(r.content_id) << ' '
           << static_cast<unsigned>(r.studio) << ' ' << std::quoted(r.algorithm_id) << ' '
@@ -482,6 +531,11 @@ class EnhancedEpisodicMemoryStore final {
           << std::setprecision(17) << r.metric_value << ' '
           << static_cast<unsigned>(r.benchmark_evidence) << ' '
           << std::quoted(r.hardware_backend) << ' '
+          << std::quoted(r.hardware_vendor) << ' '
+          << std::quoted(r.hardware_architecture) << ' '
+          << std::quoted(r.hardware_driver_version) << ' '
+          << std::quoted(r.hardware_runtime_version) << ' '
+          << r.hardware_memory_bytes << ' '
           << r.quality_score << ' ' << r.tick << ' ' << static_cast<int>(r.verified) << ' '
           << std::quoted(r.formula) << ' ' << std::quoted(r.implementation_reference) << ' '
           << std::quoted(r.provenance) << ' ' << std::quoted(r.licence) << ' ' << r.tags.size() << '\n';
@@ -496,7 +550,8 @@ class EnhancedEpisodicMemoryStore final {
     std::size_t count = 0;
     std::string payload_version;
     if (!(in >> payload_version)) return false;
-    const bool version2 = payload_version == "V2";
+    const bool version2 = payload_version == "V2" || payload_version == "V3";
+    const bool version3 = payload_version == "V3";
     if (version2) {
       if (!(in >> count >> retired)) return false;
     } else {
@@ -520,7 +575,13 @@ class EnhancedEpisodicMemoryStore final {
         std::quoted(r.why_explanation) >> std::quoted(r.metric_name) >> r.metric_value))
         return false;
       if (version2 && !(in >> benchmark_evidence)) return false;
-      if (!(in >> std::quoted(r.hardware_backend) >> r.quality_score >> r.tick >> verified >>
+      if (!(in >> std::quoted(r.hardware_backend))) return false;
+      if (version3 && !(in >> std::quoted(r.hardware_vendor) >>
+          std::quoted(r.hardware_architecture) >>
+          std::quoted(r.hardware_driver_version) >>
+          std::quoted(r.hardware_runtime_version) >> r.hardware_memory_bytes))
+        return false;
+      if (!(in >> r.quality_score >> r.tick >> verified >>
         std::quoted(r.formula) >> std::quoted(r.implementation_reference) >>
         std::quoted(r.provenance) >> std::quoted(r.licence) >> tag_count) ||
         studio > static_cast<unsigned>(StudioDomain::Simulation) ||
