@@ -24,7 +24,7 @@ void put_u64(std::vector<std::uint8_t>& out,std::uint64_t value){
 bool put_string(std::vector<std::uint8_t>& out,const std::string& value){
     if(value.size()>kMaxFieldBytes || value.size()>std::numeric_limits<std::uint32_t>::max()) return false;
     put_u32(out,static_cast<std::uint32_t>(value.size()));
-    for(const unsigned char byte:value) out.push_back(static_cast<std::uint8_t>(byte));
+    for(const char raw_byte:value) out.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(raw_byte)));
     return out.size()<=kMaxRecordBytes;
 }
 std::uint64_t canonical_double(double value) noexcept {
@@ -46,7 +46,7 @@ CanonicalRecordResult canonical_record_bytes(const LearningRecord& record) {
     CanonicalRecordResult result{};
     auto& out=result.bytes;
     out.reserve(512u);
-    for(const unsigned char byte:kDomain) out.push_back(static_cast<std::uint8_t>(byte));
+    for(const char raw_byte:kDomain) out.push_back(static_cast<std::uint8_t>(static_cast<unsigned char>(raw_byte)));
     put_u8(out,0u);
     put_u32(out,record.schema_version);
     const std::string* fields[]={
