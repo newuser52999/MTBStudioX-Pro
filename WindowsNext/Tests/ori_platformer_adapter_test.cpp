@@ -26,5 +26,16 @@ int main() {
     if(!regenerate(combat,ori)) return 14;
     Motion invalid;
     if(ori::step(invalid,ori,base,{0.0,false,false},false,-1.0)) return 15;
+    // Numeric overflow must reject without partially mutating the live state.
+    Motion overflow; overflow.x=1.0e308; overflow.vx=1.0e308;
+    const Motion before=overflow;
+    mtb::platformer::Tuning no_accel=base; no_accel.acceleration=0;
+    no_accel.gravity=0; no_accel.max_fall_speed=1.0e308;
+    if(ori::step(overflow,ori,no_accel,{0.0,false,false},false,0.05)) return 16;
+    if(overflow.x!=before.x||overflow.vx!=before.vx) return 17;
+    Motion grapple_overflow; grapple_overflow.x=1.0e308;
+    const Motion grapple_before=grapple_overflow;
+    if(ori::grapple_reel(grapple_overflow,-1.0e308,0.0,1.0/120.0,ori)) return 18;
+    if(grapple_overflow.x!=grapple_before.x||grapple_overflow.y!=grapple_before.y) return 19;
     return 0;
 }
