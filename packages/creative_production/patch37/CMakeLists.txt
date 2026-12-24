@@ -77,6 +77,16 @@ if(TARGET mtb_stage_glb AND EXISTS "${MTB_V9_CORE_DIR}/sim_make_asset_catalog.hp
   endif()
 endif()
 
+option(MTB_V9E_TEST_EGL "Draw V9E fixtures with Python ModernGL and software EGL" OFF)
+if(MTB_V9E_TEST_EGL)
+  if(NOT TARGET stage_glb_tests)
+    message(FATAL_ERROR "EGL tests require the V9C manager and GeometryProviderRegistry")
+  endif()
+  find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+  add_test(NAME stage_glb_render COMMAND "${Python3_EXECUTABLE}" -B
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/render_stage_glb.py" "$<TARGET_FILE:stage_glb_tests>" "$<TARGET_FILE:stage_recipe_tests>")
+  set_tests_properties(stage_glb_render PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1" TIMEOUT 60)
+endif()
 if(TARGET stage_glb_tests)
   find_package(Python3 3.8 QUIET COMPONENTS Interpreter)
   if(Python3_Interpreter_FOUND)

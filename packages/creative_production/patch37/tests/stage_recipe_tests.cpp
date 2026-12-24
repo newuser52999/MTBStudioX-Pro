@@ -1,10 +1,13 @@
 #include "mtbx/production/stage_glb.hpp"
 #include <algorithm>
+#include <array>
+#include <barrier>
 #include <cmath>
 #include <fstream>
 #include <iostream>
 #include <limits>
 #include <string_view>
+#include <thread>
 
 using namespace mtbx::production;
 using Bytes=std::vector<unsigned char>;
@@ -17,6 +20,11 @@ int main(int argc,char** argv) {
  s.stage_id="ridge";
  s.terrain={43,29,101.5,93.25,-0.0,17.5,0.1723,7,0.625,0xffffffffffffffffULL};
  s.scatter={101,1.25,98.5,2.75,91.0,0.375,0xfedcba9876543210ULL};
+ // Even the packed vertex/index block exceeds this limit. Reject before
+ // reserving terrain storage or evaluating the procedural generator.
+ constexpr auto binary=43U*29U*32U+42U*28U*24U;
+ if(build_editable_stage(s,pool,binary).glb.status.error!=Error::MemoryBudgetExceeded||
+    pool->telemetry().peak_allocated_bytes!=0U) return 24;
  auto created=build_editable_stage(s,pool,limit);
  if(!created) return 2;
  const auto input=created.glb;
@@ -69,6 +77,30 @@ int main(int argc,char** argv) {
      p.max_z!=91.0||p.min_spacing!=0.375||p.seed!=s.scatter.seed) return 13;
  }
  if(pool->telemetry().cpu_allocated_bytes!=held) return 14;
+ // Eight consumers of a single saved asset contend for one terrain slot.
+ // Keep the winner live until all other admissions have completed.
+ {
+  std::array<EditableStage,8> edits{};
+  std::barrier start(8);
+  {
+   std::array<std::jthread,8> readers;
+   for(std::size_t i=0;i<readers.size();++i) {
+    readers[i]=std::jthread([&,i]{
+     start.arrive_and_wait();
+     edits[i]=restore_editable_stage(input,s.stage_id,budget,pool);
+    });
+   }
+  }
+  unsigned admitted=0;
+  for(const auto& edit:edits) {
+   if(edit) {
+    ++admitted;
+    if(edit.glb.bytes!=input.bytes||edit.bundle->terrain.heights!=heights) return 25;
+   } else if(edit.glb.status.error!=Error::SharedMemoryDenied||edit.bundle||edit.glb.bytes) return 26;
+  }
+  if(admitted!=1U||pool->telemetry().cpu_allocated_bytes!=held+plan.payload_bytes) return 27;
+ }
+ if(pool->telemetry().cpu_allocated_bytes!=held) return 28;
  if(!pool->update_platform_snapshot({})) return 15;
  constexpr std::string_view prefix="mtbxRecipeV1\":\"";
  const auto it=std::search(bytes.begin(),bytes.end(),prefix.begin(),prefix.end());

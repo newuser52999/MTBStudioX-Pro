@@ -73,6 +73,13 @@ int main(int argc,char** argv) {
  s.terrain.base_height=std::numeric_limits<float>::max();
  auto limit_case=prepare_stage(s);
  if(!limit_case.status||limit_case.bundle.placements.empty()) return 20;
+ // The preview computes (min+max)/2 and max-min in binary32. Both
+ // operations must stay finite even if the local cell edges are safe.
+ if(stage_terrain_glb(limit_case.bundle,pool,limit).status.error!=Error::InvalidBundle) return 29;
+ s.terrain.base_height=-std::numeric_limits<float>::max();
+ if(build_editable_stage(s,pool,limit).glb.status.error!=Error::InvalidBundle) return 30;
+ s.terrain.base_height=std::numeric_limits<float>::max()/2.0;
+ if(!build_editable_stage(s,pool,limit)) return 31;
  auto& pos_y=limit_case.bundle.placements.front().position.y;
  pos_y=std::nextafter(pos_y,std::numeric_limits<double>::infinity());
  if(!validate_stage_bundle(limit_case.bundle)||
@@ -94,6 +101,19 @@ int main(int argc,char** argv) {
  b.terrain_mesh.bounds.maximum.y=b.terrain.heights[0]=b.terrain_mesh.vertices[0].position.y=top;
  b.terrain_mesh.bounds.minimum.y=b.terrain.heights[1]=b.terrain_mesh.vertices[1].position.y=-top;
  if(!validate_stage_bundle(b)||stage_terrain_glb(b,pool,limit).status.error!=Error::InvalidBundle) return 24;
+ s.terrain.size_x=s.scatter.max_x=1.0;
+ s.terrain.size_z=s.scatter.max_z=1.0;
+ auto span=prepare_stage(s);
+ if(!span.status) return 32;
+ auto& grid=span.bundle;
+ for(std::size_t i=0;i<grid.terrain.heights.size();++i) {
+  const auto y=(grid.terrain_mesh.vertices[i].u-0.5)*1.5*top;
+  grid.terrain.heights[i]=grid.terrain_mesh.vertices[i].position.y=y;
+ }
+ grid.terrain_mesh.bounds.minimum.y=grid.terrain.heights.front();
+ grid.terrain_mesh.bounds.maximum.y=grid.terrain.heights.back();
+ if(!validate_stage_bundle(grid)||
+    stage_terrain_glb(grid,pool,limit).status.error!=Error::InvalidBundle) return 33;
  if(pool->telemetry().cpu_allocated_bytes!=charge+total) return 14;
  if(argc>=2) {
   std::ofstream output(argv[1],std::ios::binary);

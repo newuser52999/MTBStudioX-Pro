@@ -16,6 +16,14 @@ constexpr auto largest=static_cast<double>(std::numeric_limits<float>::max());
 constexpr auto smallest=static_cast<double>(std::numeric_limits<float>::min());
 bool in_range(double v) noexcept { return std::abs(v)<=largest; }
 bool renderable(const StageBundle& b) noexcept {
+ // ModelView centres with (min+max)/2 and scales by max-min in float.
+ // X and Z start at zero. Height can have a large offset or span even
+ // when every individual edge is representable. Check rounded endpoints.
+ const auto& bounds=b.terrain_mesh.bounds;
+ if(!in_range(bounds.minimum.y)||!in_range(bounds.maximum.y)) return false;
+ const double low=static_cast<float>(bounds.minimum.y);
+ const double high=static_cast<float>(bounds.maximum.y);
+ if(!in_range(low+high)||!in_range(high-low)) return false;
  // Placement surface agreement is tolerant in double precision. Check
  // the actual metadata values separately before any narrowing conversion.
  for(const auto& placement:b.placements) {
@@ -177,6 +185,11 @@ StagedGlb encode(const StageBundle& b,const StageBuildSettings* recipe,
  return {{},std::shared_ptr<const Bytes>(owner,&owner->data)};
 }
 
+// Call only after plan_stage has bounded dimensions and index counts.
+std::uint64_t binary_size(const StageBuildSettings& settings) noexcept {
+ const std::uint64_t x=settings.terrain.samples_x,z=settings.terrain.samples_z;
+ return 32U*x*z+24U*(x-1U)*(z-1U);
+}
 EditableStage generate(const StageBuildSettings& settings,
  std::shared_ptr<mtb::memory::MtbUmaMemoryManager> manager,std::uint64_t limit,
  const StagedGlb* original) {
@@ -195,6 +208,12 @@ StagedGlb stage_terrain_glb(const StageBundle& b,
 
 EditableStage build_editable_stage(const StageBuildSettings& settings,
  std::shared_ptr<mtb::memory::MtbUmaMemoryManager> manager,std::uint64_t max_output_bytes) {
+ const auto plan=plan_stage(settings);
+ if(!plan.status) return {{},{},{plan.status,{}}};
+ // Headers and BIN alone provide a lower bound. The exact check in encode
+ // includes the variable-length JSON and accepted scatter placements.
+ if(28U+binary_size(settings)>max_output_bytes)
+  return {{},{},{{Error::MemoryBudgetExceeded,"terrain cannot fit GLB output budget"},{}}};
  return generate(settings,std::move(manager),max_output_bytes,nullptr);
 }
 
@@ -215,8 +234,7 @@ EditableStage restore_editable_stage(const StagedGlb& asset,const std::string& s
  const auto plan=plan_stage(settings);
  if(!plan.status) return {{},{},{plan.status,{}}};
  // Check the BIN size before any terrain allocation or noise evaluation.
- const std::uint64_t x=settings.terrain.samples_x,z=settings.terrain.samples_z;
- const auto binary=32U*x*z+24U*(x-1U)*(z-1U);
+ const auto binary=binary_size(settings);
  if(binary!=mtb::geometry::glb_u32(bytes,bin)||bin+8U+binary!=bytes.size()) return invalid();
  return generate(settings,std::move(manager),bytes.size(),&asset);
 }

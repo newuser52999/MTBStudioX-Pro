@@ -26,9 +26,15 @@ non-Windows hosts, OpenSSL Crypto when available. Python 3.8+ enables the
 independent GLB decode test. Run ctest -N to check which suites were included.
 The standalone configuration has five suites. The complete configuration
 has ten, including stage_uma_tests, stage_glb_tests, stage_recipe_tests,
-stage_store_tests and
-stage_glb_decode. The native project file test is enabled within stage_store_tests
+stage_store_tests and stage_glb_decode.
+The native project file test is enabled within stage_store_tests
 on Windows because HybridProjectSession includes Windows Imaging Component.
+
+For an eleventh test on Linux with Mesa EGL and the Python moderngl package,
+add -DMTB_V9E_TEST_EGL=ON to the full configure command. stage_glb_render
+requests software rendering, draws all three generated fixtures with backface
+culling, then checks every pixel for coverage, UVs, upward normals and finite
+height. Use ctest -V to see the reported OpenGL renderer and measured errors.
 
 Host integration
 
@@ -48,6 +54,8 @@ Host integration
    new numeric asset ID. It checks the mapped game profile and Game studio,
    writes a new Assets/Stages/stage_<id>.glb, and asks the existing project
    writer to save the V9 catalog. Reusing an existing ID or file fails.
+   Refresh asset browser pages after a successful save. If the writer reports
+   failure the original catalog storage and borrowed record pointers survive.
    WindowsNext currently maps Fighting, Platformer, SurvivalHorror and
    TransportTycoon to their corresponding game profiles.
 5. Use reopen_project_stage with a trusted project path and ID. Only switch
@@ -62,8 +70,9 @@ The original declaration order issue in generation.hpp is resolved. The
 stage samples the two indexed triangles of each cell. GLB export recomputes
 placements on the rounded float grid. In the first mesh node, extras.mtbxPlacements
 stores decimal string IDs and positions. These are markers without prop meshes.
-GLB contains positions, normals, UVs and triangle indices. Reopening restores
-the asset reference and exported mesh bytes.
+GLB contains positions, normals, UVs and triangle indices. The encoder checks
+the rounded height bounds used by the preview's float centre and size math.
+Reopening restores the asset reference and exported mesh bytes.
 
 Editable stages
 

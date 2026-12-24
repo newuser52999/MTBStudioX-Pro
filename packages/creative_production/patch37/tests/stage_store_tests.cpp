@@ -145,7 +145,40 @@ int main() {
      reopen_project_stage(moved,7U,pool,1U).project) return 30;
   auto backup=std::make_unique<sim::HybridProjectSession>();
   if(!sim::load_project_file(root/"stage.mtbx.bak1",*backup)||backup->assets().find(7U)) return 31;
-  std::cout<<"Project V9 saved, rolled back, moved, reloaded and backup verified\n";
+  // Create a separately approved revision and exercise the browser's borrowed
+  // records across a failed save. The original must remain usable.
+  auto revised=editor.settings;
+  revised.stage_id="forest-stage-revision";
+  ++revised.terrain.seed;
+  auto next=build_editable_stage(revised,pool,limit);
+  if(!next) return 44;
+  auto approval=provenance;
+  approval.artifact_id=revised.stage_id;
+  const auto digest=stage_glb_hash(next.glb);
+  if(digest==hash||!publish_stage(*next.bundle,approval,digest,stage_glb_path(9U),
+     {studio::Studio::Game},{studio::GameProfile::PlatformerMetroidvania},registry)) return 45;
+  const auto page=restored.project->search_assets({});
+  if(page.items.size()!=1U||page.items.front()->id!=7U) return 46;
+  const auto original_address=reinterpret_cast<std::uintptr_t>(page.items.front());
+  const auto revise=[&] {
+   return save_project_stage(moved,*restored.project,next.glb,registry,revised.stage_id,9U);
+  };
+  fs::create_directory(root/"stage.mtbx.tmp");
+  if(revise().error!=ProjectStageError::SaveFailed||fs::exists(root/stage_glb_path(9U))||
+     restored.project->assets().find(9U)) return 47;
+  if(reinterpret_cast<std::uintptr_t>(restored.project->assets().find(7U))!=original_address) return 48;
+  fs::remove(root/"stage.mtbx.tmp");
+  if(!revise()) return 49;
+  const auto previous=reopen_project_stage(root/"stage.mtbx.bak1",7U,pool,limit);
+  if(!previous.project||previous.project->assets().find(9U)||*previous.glb.bytes!=*glb.bytes) return 50;
+  const auto current=reopen_project_stage(moved,9U,pool,limit);
+  if(!current.project||!current.project->assets().find(7U)||stage_glb_hash(current.glb)!=digest)
+   return 51;
+  const auto revision=restore_editable_stage(current.glb,current.project->assets().find(9U)->logical_name,
+                                              settings.budget,pool);
+  if(!revision||revision.settings.terrain.seed!=revised.terrain.seed||
+     revision.bundle->terrain.heights!=next.bundle->terrain.heights) return 52;
+  std::cout<<"Project V9 rollback, move, approved revision and previous backup verified\n";
  }
 #endif
  const auto charged=pool->telemetry().total_allocated_bytes;

@@ -1,6 +1,8 @@
 #pragma once
 #include "mtbx/production/stage_asset_store.hpp"
 #include "Core/hybrid_project_files.hpp"
+#include <type_traits>
+#include <utility>
 
 namespace mtbx::production {
 enum class ProjectStageError {
@@ -26,12 +28,18 @@ struct ProjectStageResult {
   return {ProjectStageError::InvalidProject};
  const auto root=project.parent_path();
  const auto target=root/stage_glb_path(id);
- const auto result=store_stage_glb(root,glb,registry,stage_id,id,session.setup().engine,session.assets());
+ // Browser pages borrow pointers into the live catalog. Inserting and then
+ // erasing a row can invalidate those pointers even when the save fails.
+ // Stage the metadata separately and keep the original storage for rollback.
+ static_assert(std::is_nothrow_swappable_v<mtb::sim_make::AssetCatalog>);
+ auto staged=session.assets();
+ const auto result=store_stage_glb(root,glb,registry,stage_id,id,session.setup().engine,staged);
  if(result!=StoreError::None) return {ProjectStageError::AssetRejected,result};
+ std::swap(session.assets(),staged);
  if(mtb::sim_make::save_project_file(project,session,backups)) return {};
+ std::swap(session.assets(),staged);
  std::error_code ec;
- const bool detached=session.assets().remove(id);
- if(!detached||!fs::remove(target,ec)||ec) return {ProjectStageError::CleanupFailed};
+ if(!fs::remove(target,ec)||ec) return {ProjectStageError::CleanupFailed};
  return {ProjectStageError::SaveFailed};
 }
 
