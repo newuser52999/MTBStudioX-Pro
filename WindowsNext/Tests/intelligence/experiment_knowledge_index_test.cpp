@@ -97,9 +97,42 @@ int main() {
     }
     ExperimentKnowledgeIndex from_disk;
     const auto disk_build = from_disk.rebuild_from_ledger(temp_file);
-    DeleteFileW(temp_file);
     if (!disk_build.success || from_disk.size() != 5 ||
-        from_disk.retrieve(query).retrieval.findings.empty()) return 8;
+        from_disk.retrieve(query).retrieval.findings.empty()) { DeleteFileW(temp_file); return 8; }
+
+    // The cap must be enforced by the reader, not after loading the full ledger.
+    if (!too_small.rebuild(std::vector<ExperimentFinding>{records.front()}).success) {
+        DeleteFileW(temp_file); return 10;
+    }
+    const auto disk_rejected = too_small.rebuild_from_ledger(temp_file);
+    if (disk_rejected.success || disk_rejected.ledger_error != ERROR_FILE_TOO_LARGE ||
+        disk_rejected.detail != "ledger exceeds configured record count limit" ||
+        too_small.ready() || too_small.size() != 0 ||
+        too_small.retrieve(query).index_ready) { DeleteFileW(temp_file); return 11; }
+    ExperimentKnowledgeIndex exact(5);
+    const auto exact_build = exact.rebuild_from_ledger(temp_file);
+    if (!exact_build.success || !exact.ready() || exact.size() != 5) {
+        DeleteFileW(temp_file); return 12;
+    }
+    const auto disk_ranked = exact.retrieve(query);
+    if (disk_ranked.retrieval.findings.size() != local.retrieval.findings.size()) {
+        DeleteFileW(temp_file); return 13;
+    }
+    for (std::size_t i = 0; i < local.retrieval.findings.size(); ++i) {
+        const auto& a = disk_ranked.retrieval.findings[i];
+        const auto& b = local.retrieval.findings[i];
+        if (a.source_index != b.source_index || a.relevance_score != b.relevance_score ||
+            a.high_confidence != b.high_confidence || a.rationale != b.rationale) {
+            DeleteFileW(temp_file); return 14;
+        }
+    }
+    ExperimentKnowledgeIndex zero(0);
+    const auto zero_build = zero.rebuild_from_ledger(temp_file);
+    DeleteFileW(temp_file);
+    if (zero_build.success || zero_build.ledger_error != ERROR_FILE_TOO_LARGE ||
+        zero.ready() || zero.size() != 0) return 15;
+    if (!too_small.rebuild(std::vector<ExperimentFinding>{records.front()}).success ||
+        !too_small.ready() || too_small.size() != 1) return 16;
 
     index.clear();
     if (index.ready() || index.size() != 0) return 9;

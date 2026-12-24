@@ -5,6 +5,9 @@
 #include "experiment_knowledge_retriever.hpp"
 
 #include <cstddef>
+#include <iterator>
+#include <new>
+#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -38,46 +41,22 @@ public:
     KnowledgeIndexBuildResult rebuild_from_ledger(
         const std::wstring& ledger_path,
         std::uint64_t maximum_file_bytes = 256ull * 1024ull * 1024ull) {
-        ExperimentLedgerReader reader(ledger_path, maximum_file_bytes);
+        // Drop the previous snapshot before allocating the next ledger.
+        clear();
+        ExperimentLedgerReader reader(ledger_path, maximum_file_bytes,
+            1024u * 1024u, maximum_records_);
         LedgerLoadResult loaded = reader.load();
         if (!loaded.success) {
-            clear();
             return {false, loaded.win32_error, loaded.detail, 0, 0, 0};
         }
-        return rebuild(loaded.records);
+        // The loader owns these records, so transfer their strings into the index.
+        return rebuild_range(std::make_move_iterator(loaded.records.begin()),
+            std::make_move_iterator(loaded.records.end()), loaded.records.size());
     }
 
     KnowledgeIndexBuildResult rebuild(
         const std::vector<ExperimentFinding>& source_records) {
-        clear();
-        if (source_records.size() > maximum_records_) {
-            return {false, ERROR_FILE_TOO_LARGE,
-                "record count exceeds configured knowledge-index limit", 0, 0, 0};
-        }
-
-        std::unordered_set<std::string> ids;
-        records_.reserve(source_records.size());
-        task_index_.reserve(source_records.size());
-        for (const auto& record : source_records) {
-            std::string reason;
-            if (!validate_finding(record, reason)) {
-                ++rejected_invalid_;
-                continue;
-            }
-            if (!ids.insert(record.record_id).second) {
-                ++duplicate_ids_;
-                continue;
-            }
-            const std::size_t index = records_.size();
-            records_.push_back(record);
-            task_index_[record.task_class].push_back(index);
-            algorithm_index_[record.algorithm_id].push_back(index);
-            studio_index_[static_cast<unsigned>(record.studio)].push_back(index);
-        }
-
-        ready_ = true;
-        return {true, ERROR_SUCCESS, "knowledge index rebuilt from validated records",
-            records_.size(), rejected_invalid_, duplicate_ids_};
+        return rebuild_range(source_records.begin(), source_records.end(), source_records.size());
     }
 
     IndexedRetrievalResult retrieve(const KnowledgeQuery& query) const {
@@ -122,7 +101,7 @@ public:
     }
 
     void clear() noexcept {
-        records_.clear();
+        std::vector<ExperimentFinding>().swap(records_);
         task_index_.clear();
         algorithm_index_.clear();
         studio_index_.clear();
@@ -137,6 +116,48 @@ public:
     std::size_t duplicate_ids() const noexcept { return duplicate_ids_; }
 
 private:
+    template<class Iterator>
+    KnowledgeIndexBuildResult rebuild_range(Iterator first, Iterator last, std::size_t count) {
+        clear();
+        if (count > maximum_records_) {
+            return {false, ERROR_FILE_TOO_LARGE,
+                "record count exceeds configured knowledge-index limit", 0, 0, 0};
+        }
+        try {
+            std::unordered_set<std::string> ids;
+            records_.reserve(count);
+            for (auto it = first; it != last; ++it) {
+                const auto& record = *it;
+                std::string reason;
+                if (!validate_finding(record, reason)) {
+                    ++rejected_invalid_;
+                    continue;
+                }
+                if (!ids.insert(record.record_id).second) {
+                    ++duplicate_ids_;
+                    continue;
+                }
+                const std::size_t index = records_.size();
+                records_.push_back(*it);
+                const auto& stored = records_.back();
+                task_index_[stored.task_class].push_back(index);
+                algorithm_index_[stored.algorithm_id].push_back(index);
+                studio_index_[static_cast<unsigned>(stored.studio)].push_back(index);
+            }
+            KnowledgeIndexBuildResult result{true, ERROR_SUCCESS,
+                "knowledge index rebuilt from validated records",
+                records_.size(), rejected_invalid_, duplicate_ids_};
+            ready_ = true;
+            return result;
+        } catch (const std::bad_alloc&) {
+            clear();
+            return {false, ERROR_NOT_ENOUGH_MEMORY, "allocate knowledge index", 0, 0, 0};
+        } catch (const std::length_error&) {
+            clear();
+            return {false, ERROR_NOT_ENOUGH_MEMORY, "knowledge index exceeds container limit", 0, 0, 0};
+        }
+    }
+
     std::size_t maximum_records_;
     std::vector<ExperimentFinding> records_;
     std::unordered_map<std::string, std::vector<std::size_t>> task_index_;
