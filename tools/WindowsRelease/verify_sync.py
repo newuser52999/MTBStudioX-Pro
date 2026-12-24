@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tempfile
 
+REPORT_NAME = 'sync-windows.json'
 SECONDS = 7 * 3600
 FIXTURE = Path(__file__).resolve().parents[2] / 'WindowsNext/Tests/fixtures/timeline_sound.mp4'
 
@@ -67,18 +68,28 @@ def verify(probe, ffmpeg, folder):
     return report
 
 
-def main():
+def write_report(text):
+    # Keep the replacement on the same filesystem. Never open an existing
+    # destination for writing, since it could link to an unrelated file.
+    with tempfile.TemporaryDirectory(dir='.', prefix='.mtb-sync-') as staging:
+        pending = Path(staging) / REPORT_NAME
+        pending.write_text(text + '\n', encoding='utf-8')
+        pending.replace(REPORT_NAME)
+
+
+def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--probe', type=Path, required=True)
     p.add_argument('--ffmpeg', type=Path, default=shutil.which('ffmpeg'))
-    p.add_argument('--output', type=Path, required=True)
-    args = p.parse_args()
+    p.add_argument('--output', choices=(REPORT_NAME,), required=True,
+                   help='write sync-windows.json in the current working directory')
+    args = p.parse_args(argv)
     with tempfile.TemporaryDirectory(prefix='mtb av ') as tmp:
         if shutil.disk_usage(tmp).free < 3 * 1024**3:
             raise OSError('A/V verification needs 3 GiB of temporary storage')
         report = verify(args.probe.resolve(), args.ffmpeg.resolve(), Path(tmp))
     text = json.dumps(report, indent=2)
-    args.output.write_text(text+'\n', encoding='utf-8')
+    write_report(text)
     print(text)
 
 

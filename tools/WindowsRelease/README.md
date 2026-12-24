@@ -30,6 +30,10 @@ python tools/WindowsRelease/verify_sync.py --probe av/Release/mtb_av_soak.exe --
 python -B tools/WindowsRelease/test_release.py
 ```
 
+The verifier only accepts `--output sync-windows.json`. It replaces that file
+in the current working directory after verification succeeds. Move the report
+afterward if you want to keep it elsewhere.
+
 The accelerated check uses the existing one-second test asset. It trims AAC
 padding before repeating the audio and constructs a constant-rate video with
 [FFmpeg setts](https://ffmpeg.org/ffmpeg-bitstream-filters.html#setts).
