@@ -272,8 +272,27 @@ struct Editor {
   };
   dimension(3201,expected.width);
   dimension(3202,expected.height);
-  PostMessageW(main,WM_COMMAND,107,0);
+  const auto button=[&](int id){
+   const auto h=GetDlgItem(main,id);
+   wchar_t kind[32]{};
+   require(h&&GetClassNameW(h,kind,32)&&!lstrcmpiW(kind,L"Button"),"resize or project control ID collision");
+   return h;
+  };
+  for(int id:{104,105,107,108,160,161,162})require(IsWindowEnabled(button(id)),"control disabled before resize");
+  for(int id=3260;id<3276;++id){
+   wchar_t kind[32]{};
+   require(GetClassNameW(GetDlgItem(main,id),kind,32)&&!lstrcmpiW(kind,L"Edit"),"animation clip edit missing");
+  }
+  DWORD_PTR response=0;
+  require(SendMessageTimeoutW(main,WM_COMMAND,107,0,SMTO_ABORTIFHUNG,5000,&response)!=0,"resize command");
+  // A timer collects completion. If the test host was descheduled during
+  // that interval, do not mistake a completed job for a live one.
+  const bool guarded=!IsWindowEnabled(button(161))&&!IsWindowEnabled(button(162))&&
+                     !IsWindowEnabled(button(105))&&IsWindowEnabled(button(160));
+  require(guarded||IsWindowEnabled(button(107)),"source replacement enabled during resize");
   dialog_result(status);
+  for(int id:{104,105,107,108,161,162})require(IsWindowEnabled(button(id)),"control stayed disabled after resize");
+  if(guarded)std::wcout<<L"PASS project load and autosave restore guarded during resize, controls restored"<<std::endl;
   // Some Windows shells retain the editor's proposed name. Only collect
   // a new export in the disposable fixture directories, never an old file.
   const fs::path defaults[]={path.parent_path()/L"MTB-LSR.png",app_directory/L"MTB-LSR.png"};

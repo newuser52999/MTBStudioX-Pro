@@ -56,6 +56,11 @@ struct ResizeResult {
 };
 static mtb::BackgroundJob<ResizeResult> resize_job;
 static bool resizing=false;
+// Load and Recover can replace imported_image while a worker reads it.
+// Keep the source stable until the result is collected, even on discard.
+static constexpr int resize_controls[]={104,105,107,108,161,162};
+// The clip fields used to overlap project buttons and audio selectors.
+static constexpr int clip_field_base=3260;
 static void record_resize(unsigned w,unsigned h,mtb::settings::Compute actual,double ms,bool ok);
 static bool discard_resize=false;
 static HWND image_preview=nullptr;
@@ -161,7 +166,7 @@ static HWND sim_make_engine_control=nullptr;
 static HWND project_name_control=nullptr;
 static std::filesystem::path active_project_file;
 static bool restore_project_image_preview(){
- if(active_project_file.empty()||!hybrid_project_session.open())return false;
+ if(resizing||active_project_file.empty()||!hybrid_project_session.open())return false;
  MEMORYSTATUSEX memory{};memory.dwLength=sizeof(memory);
  if(!GlobalMemoryStatusEx(&memory))return false;
  const auto hr=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
@@ -473,6 +478,10 @@ static void refresh_calibration(HWND w){
  CheckDlgButton(w,139,controller_profiles[p].mapping.invert_y?BST_CHECKED:BST_UNCHECKED);
 }
 static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
+ // Disabled buttons do not cancel an already posted command.
+ if(resizing&&m==WM_COMMAND&&HIWORD(a)==BN_CLICKED){
+  for(int id:resize_controls)if(LOWORD(a)==id)return 0;
+ }
  if(m==WM_COMMAND&&LOWORD(a)==local_ai.Menu){local_ai.show();return 0;}
  if(m==WM_TIMER&&a==local_ai.Timer){
   local_ai.poll();
@@ -533,7 +542,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
 
  CreateWindowW(L"STATIC",L"Animation ranges: idle / walk / run / attack (first, count)",WS_CHILD|WS_VISIBLE,20,1410,550,20,w,nullptr,nullptr,nullptr);
  for(unsigned team=0;team<2;++team){
- for(unsigned i=0;i<8;++i)CreateWindowW(L"EDIT",i%2?L"1":L"0",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,20+55*i,1435+30*team,50,24,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(160+team*8+i)),nullptr,nullptr);
+ for(unsigned i=0;i<8;++i)CreateWindowW(L"EDIT",i%2?L"1":L"0",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,20+55*i,1435+30*team,50,24,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(clip_field_base+team*8+i)),nullptr,nullptr);
  CreateWindowW(L"BUTTON",team?L"Apply P2":L"Apply P1",WS_CHILD|WS_VISIBLE,465,1435+30*team,100,24,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(176+team)),nullptr,nullptr);
  }
  CreateWindowW(L"BUTTON",L"Import P2 sprite",WS_CHILD|WS_VISIBLE,20,1360,180,24,w,reinterpret_cast<HMENU>(152),nullptr,nullptr);
@@ -584,7 +593,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  try{auto p=config_path();if(!p.empty()){std::ifstream in(p.parent_path()/L"controllers.cfg");if(in)mtb::input::load_profiles(in,controller_profiles);}}catch(...){}
  for(unsigned i=0;i<4;++i){custom_calibration[i]=controller_profiles[i].axes;player_providers.select(i,controller_profiles[i].provider);SendDlgItemMessageW(w,128+i,CB_SETCURSEL,static_cast<WPARAM>(controller_profiles[i].provider),0);}
  try{auto p=config_path();if(!p.empty()){std::ifstream in(p.parent_path()/L"fighter_animation.cfg");if(in)mtb::fighting::load_animation_config(in,fighter_config);}}catch(...){}
- for(unsigned team=0;team<2;++team)for(unsigned i=0;i<4;++i){SetDlgItemInt(w,160+team*8+i*2,fighter_config[team][i].first,FALSE);SetDlgItemInt(w,161+team*8+i*2,fighter_config[team][i].count,FALSE);}
+ for(unsigned team=0;team<2;++team)for(unsigned i=0;i<4;++i){SetDlgItemInt(w,clip_field_base+team*8+i*2,fighter_config[team][i].first,FALSE);SetDlgItemInt(w,clip_field_base+1+team*8+i*2,fighter_config[team][i].count,FALSE);}
  refresh_remap(w,0);refresh_calibration(w);
  CreateWindowW(L"BUTTON",L"Custom HID (vendor FF00/1)",WS_CHILD|WS_VISIBLE|BS_AUTOCHECKBOX,20,1020,300,24,w,reinterpret_cast<HMENU>(127),nullptr,nullptr);
  input_diagnostics=CreateWindowW(L"STATIC",L"Controllers: scanning",WS_CHILD|WS_VISIBLE,20,995,550,24,w,nullptr,nullptr,nullptr);
@@ -1266,7 +1275,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  return result;
  });
  if(!resizing){KillTimer(w,2);if(frame_ok)SetTimer(w,1,16,nullptr);return 0;}
- for(int id:{104,105,107,108})EnableWindow(GetDlgItem(w,id),FALSE);
+ for(int id:resize_controls)EnableWindow(GetDlgItem(w,id),FALSE);
  EnableWindow(GetDlgItem(w,109),TRUE);
  SetWindowTextW(GetDlgItem(w,107),L"Processing...");
  return 0;
@@ -1345,7 +1354,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_COMMAND&&(LOWORD(a)==176||LOWORD(a)==177)&&HIWORD(a)==BN_CLICKED){
  unsigned team=LOWORD(a)-176;if(!character_mode)return 0;
  std::array<mtb::fighting::AnimationRange,4> ranges{};
- for(unsigned i=0;i<4;++i){BOOL a_ok=FALSE,b_ok=FALSE;ranges[i].first=GetDlgItemInt(w,160+team*8+i*2,&a_ok,FALSE);ranges[i].count=GetDlgItemInt(w,161+team*8+i*2,&b_ok,FALSE);if(!a_ok||!b_ok)return 0;}
+ for(unsigned i=0;i<4;++i){BOOL a_ok=FALSE,b_ok=FALSE;ranges[i].first=GetDlgItemInt(w,clip_field_base+team*8+i*2,&a_ok,FALSE);ranges[i].count=GetDlgItemInt(w,clip_field_base+1+team*8+i*2,&b_ok,FALSE);if(!a_ok||!b_ok)return 0;}
  const auto& source=team==1&&opponent_loaded?opponent_atlas:preview_atlas;
  if(fighter_clips[team].configure(source,ranges)){fighter_clips_ready[team]=true;fighter_config[team]=ranges;fighting_animations.clear();
  try{auto p=config_path();if(!p.empty()){std::filesystem::create_directories(p.parent_path());auto dest=p.parent_path()/L"fighter_animation.cfg";auto tmp=dest;tmp+=L".tmp";std::ofstream out(tmp);bool ok=mtb::fighting::save_animation_config(out,fighter_config);out.close();if(!ok||!out||!MoveFileExW(tmp.c_str(),dest.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))MessageBoxW(w,L"Animation settings could not be saved.",L"Animation clips",MB_OK|MB_ICONWARNING);}}catch(...){MessageBoxW(w,L"Animation settings could not be saved.",L"Animation clips",MB_OK|MB_ICONWARNING);}
@@ -1396,7 +1405,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  std::optional<ResizeResult> result;
  if(!resize_job.poll(result))return 0;
  KillTimer(w,2);resizing=false;
- for(int id:{104,105,107,108})EnableWindow(GetDlgItem(w,id),TRUE);
+ for(int id:resize_controls)EnableWindow(GetDlgItem(w,id),TRUE);
  SetWindowTextW(GetDlgItem(w,107),L"Resize image");
  EnableWindow(GetDlgItem(w,109),FALSE);
  if(!discard_resize&&result&&result->ok){resized_image=std::move(result->image);make_thumb(resized_image,processed_thumb);InvalidateRect(image_preview,nullptr,TRUE);}
