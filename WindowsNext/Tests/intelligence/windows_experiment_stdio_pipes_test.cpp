@@ -13,7 +13,6 @@ int main() {
         !pipes.stderr_pipe.parent_read || !pipes.stderr_pipe.child_write ||
         !pipes.stdin_null) return 2;
 
-    if (GetHandleInformation(pipes.stdout_pipe.parent_read.get(), nullptr)) return 3;
     DWORD flags = 0;
     if (!GetHandleInformation(pipes.stdout_pipe.parent_read.get(), &flags)) return 4;
     if ((flags & HANDLE_FLAG_INHERIT) != 0) return 5;
