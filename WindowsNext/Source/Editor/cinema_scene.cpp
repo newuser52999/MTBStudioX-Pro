@@ -165,6 +165,15 @@ bool Scene::build(Recipe input){
  settings.start_x=settings.start_z=4;
  settings.playback_rate=input.speed;
  settings.contact.sole_clearance=0;
+ if(input.studio()){
+  const style::Build cut(m,input.appearance);
+  const float shoulder=joints[10].bind.x()/scale;
+  const float extent=std::max(cut.chest,cut.waist)+.84f*cut.arm;
+  // At mid-chest, the relaxed arm already slopes out nine degrees.
+  const float angle=std::atan2(extent-shoulder,.155f)*180.f/std::numbers::pi_v<float>;
+  armClearance=std::clamp(angle-9.f,0.f,30.f);
+  settings.arm_clearance_degrees=armClearance;
+ }
  constexpr std::array<GaitSegment,7> journey{{
   {Gait::Idle,2},{Gait::Walk,2},{Gait::Walk,2},{Gait::Run,2},
   {Gait::Run,4},{Gait::Walk,2},{Gait::Idle,2}

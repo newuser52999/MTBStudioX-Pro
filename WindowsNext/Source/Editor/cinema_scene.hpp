@@ -31,6 +31,7 @@ struct Recipe {
 struct Vertex {
  QVector3D position,normal,color;
  float joint,glass,light;
+ float secondary=0,blend=0;
 };
 struct Joint {
  QString name;
@@ -50,7 +51,7 @@ struct Scene {
  std::vector<quint32> indices;
  std::vector<Joint> joints;
  std::vector<Pose> poses;
- float scale=1;
+ float scale=1,armClearance=0;
  bool build(Recipe input);
  QByteArray glb()const;
  QMatrix4x4 camera(int frame,QVector3D& eye)const;

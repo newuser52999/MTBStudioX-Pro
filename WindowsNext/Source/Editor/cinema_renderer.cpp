@@ -58,10 +58,11 @@ QString Renderer::init(QOffscreenSurface& surface,const Scene& scene,QSize size)
  const auto source=file.readAll();
  auto compile=[&](Program& p,QByteArray stage){
   const QByteArray header="#version 330\n#define "+stage+"\n";
-  if(!p.addShaderFromSourceCode(QOpenGLShader::Vertex,header+"#define VERTEX\n"+source)||
+  if(!p.addShaderFromSourceCode(QOpenGLShader::Vertex,header+"#define VERTEX\n#define WEIGHTED_SKIN\n"+source)||
      !p.addShaderFromSourceCode(QOpenGLShader::Fragment,header+"#define FRAGMENT\n"+source))return false;
   p.bindAttributeLocation("point",0);p.bindAttributeLocation("normal",1);
   p.bindAttributeLocation("color",2);p.bindAttributeLocation("joint",3);p.bindAttributeLocation("surface",4);
+  p.bindAttributeLocation("influence",5);
   return p.link();
  };
  if(!compile(r.actor,"ACTOR")||!compile(r.cast,"CAST")||!compile(r.land,"LAND"))
@@ -76,7 +77,7 @@ QString Renderer::init(QOffscreenSurface& surface,const Scene& scene,QSize size)
  };
  attribute(0,offsetof(Vertex,position),3);attribute(1,offsetof(Vertex,normal),3);
  attribute(2,offsetof(Vertex,color),3);attribute(3,offsetof(Vertex,joint),1);
- attribute(4,offsetof(Vertex,glass),2);
+ attribute(4,offsetof(Vertex,glass),2);attribute(5,offsetof(Vertex,secondary),2);
  r.vao.release();
  r.shadow=std::make_unique<Fbo>(512,512);
  QOpenGLFramebufferObjectFormat target;

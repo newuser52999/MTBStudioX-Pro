@@ -21,7 +21,25 @@ struct Tailor {
  Scene& scene;
  const CharacterModel& m;
  const QJsonObject& o;
- C paint(style::Dye d)const{return style::color(m,o,d);}
+ C paint(style::Dye d)const{
+  const C base=style::color(m,o,d);
+  if(!d.roots&&QLatin1StringView(d.key)!="skin")return base;
+  // Two-dimensional pigment ramp, evaluated once per material. Bake into
+  // vertex colours so the preview, shader and standalone GLB agree.
+  const float density=style::amount(o,d.roots?"hairDensity":"melanin");
+  const float red=style::amount(o,d.roots?"copper":"redness",0);
+  const C pale=d.roots?C(239,213,159):C(255,231,211);
+  const C dark=d.roots?C(21,16,22):C(59,30,23);
+  const C warm=d.roots?C(197,76,24):C(222,86,73);
+  const C end=density<.5f?pale:dark;
+  const float pigment=std::abs(2*density-1);
+  auto channel=[&](int a,int b,int c){
+   const float plain=std::lerp(float(a),float(b),pigment);
+   return int(std::lround(std::lerp(plain,float(c),red*(d.roots?.68f:.31f)*(1-.55f*density))));
+  };
+  return {channel(base.red(),end.red(),warm.red()),channel(base.green(),end.green(),warm.green()),
+          channel(base.blue(),end.blue(),warm.blue())};
+ }
  float body(Body b)const{return float(m.body(b));}
  float face(Face f)const{return float(m.face(f));}
  float morph(Morph f)const{return float(m.morph(f));}
@@ -318,14 +336,10 @@ struct Tailor {
   const C accent=paint(style::trim),footwear=paint(style::shoe);
   const int top=style::index(m,Slot::Upper,style::tops),lower=style::index(m,Slot::Lower,style::bottoms);
   const int shoe=style::index(m,Slot::Shoes,style::shoes);
-  const float fit=.94f+.17f*style::amount(o,"fit");
-  const float bulk=.74f+.18f*body(Body::Mass)+.15f*body(Body::OverallSize)+.13f*body(Body::Fat)+.12f*body(Body::Muscle);
-  const float chest=(.141f+.084f*body(Body::Chest))*fit*bulk;
-  const float waist=(.137f+.064f*body(Body::Waist))*fit*bulk;
+  const auto [chest,waist,arm,bulk]=style::Build(m,o);
   const float shoulder=joint(10).x(),hip=joint(18).x(),drop=joint(3).y()-joint(1).y();
   const float thigh=hip*(.54f+.38f*body(Body::Thighs))*(.88f+.14f*bulk);
   const float calf=(.045f+.045f*body(Body::Calves))*bulk;
-  const float arm=(.049f+.046f*body(Body::Arms))*bulk;
   const float seat=hip+thigh;
   oval(1,joint(1),{seat,.129f,.127f},pants,0,2);
   const V base=joint(3);
@@ -419,6 +433,31 @@ struct Tailor {
 void fit_character(Scene& scene){
  Tailor design{scene,scene.recipe.model,scene.recipe.appearance};
  design.outfit();
+ // Both ends of a seam use the same bind-space weight field. The GLB,
+ // lit pass and shadow pass all consume these two normalized influences.
+ const auto smooth=[](float t){
+  t=std::clamp(t,0.f,1.f);
+  return t*t*(3-2*t);
+ };
+ for(auto& v:scene.vertices){
+  const int j=int(v.joint);
+  const V p=v.position/scene.scale;
+  if(j==3){
+   const float above=p.y()-design.joint(1).y();
+   v.blend=1-smooth((above-.04f)/.29f);
+   v.secondary=1;
+  }else if(j>=6&&j<22&&(j-6)%4<2){
+   const int upper=j-(j-6)%4;
+   const V hinge=design.joint(upper+1);
+   const V axis=(hinge-design.joint(upper)).normalized();
+   const float span=upper<14?.083f:.104f;
+   const float weight=smooth(.5f+.5f*V::dotProduct(p-hinge,axis)/span);
+   v.secondary=float(j==upper?upper+1:upper);
+   v.blend=j==upper?weight:1-weight;
+  }
+  if(v.blend==0)v.secondary=0;
+  if(v.blend==1){v.joint=v.secondary;v.secondary=v.blend=0;}
+ }
  design.portrait();
 }
 }

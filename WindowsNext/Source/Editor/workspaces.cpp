@@ -43,6 +43,7 @@
 #include <QProcess>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QRegularExpressionValidator>
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QSpinBox>
@@ -99,7 +100,7 @@ QString tmp_dir(){return QDir::temp().absoluteFilePath("MTBStudioX-editor-selfte
 
 // ======================================================= Character Studio
 class CharacterWorkspace final : public Workspace {
- QLineEdit* name_;QComboBox* type_;QSpinBox* seed_;QSlider* variation_;CharacterView* view_;
+ QLineEdit* name_;QComboBox* type_;QLineEdit* seed_;QSlider* variation_;CharacterView* view_;
  QTabWidget* views_;ModelView* model_;QComboBox* models_;GlbMesh mesh_;QString shown_model_;
  // Rig / Skeleton tab
  RigView* rig_view_;QTreeWidget* bones_;std::array<QSlider*,3> rot_{};std::array<QLabel*,3> rot_label_{};Bones rig_;int bone_=-1;
@@ -113,7 +114,10 @@ public:
   auto* top=new QFormLayout;
   name_=new QLineEdit;type_=new QComboBox;
   for(const char* t:{"Slim","Athletic","Curvy","Muscular","Large"})type_->addItem(tr(t));
-  seed_=new QSpinBox;seed_->setRange(1,999999);seed_->setValue(1);
+  seed_=new QLineEdit("1");
+  seed_->setValidator(new QRegularExpressionValidator(QRegularExpression("[0-9]{1,20}"),seed_));
+  seed_->setToolTip(tr("Seed from 0 to 18446744073709551615"));
+  seed_->setAccessibleName(tr("Character seed"));
   variation_=new QSlider(Qt::Horizontal);variation_->setRange(0,100);variation_->setValue(15);
   top->addRow(tr("Name"),name_);top->addRow(tr("Body type"),type_);top->addRow(tr("Seed"),seed_);top->addRow(tr("Variation"),variation_);
   form->addLayout(top);
@@ -205,12 +209,20 @@ public:
   character::GenerationRequest request;
   request.name=name_->text().trimmed().isEmpty()?std::wstring(L"Generated character"):name_->text().trimmed().toStdWString();
   request.type=static_cast<character::BodyType>(type_->currentIndex());
-  request.seed=std::uint32_t(seed_->value());
+  bool valid=false;
+  request.seed=seed_->text().toULongLong(&valid);
+  if(!valid){
+   QMessageBox::warning(this,tr("Character seed"),seed_->toolTip());
+   seed_->setFocus();seed_->selectAll();return false;
+  }
   request.variation=variation_->value()/100.0;
   character::CharacterModel next;
   if(!character::generate_character(request,next))return false;
   return doc_->apply(tr("Generate character"),[&]{
    // A new shape keeps the wardrobe, hair, expression and visibility choices.
+   // JSON numbers can lose low bits above 2^53.
+   doc_->state()["characterSeed"]=QString::number(qulonglong(request.seed));
+   doc_->state()["characterVariation"]=variation_->value();
    auto& current=doc_->character();
    current.apply_body_type(next.body_type());
    current.set_name(next.name());
@@ -300,6 +312,12 @@ public:
   const auto& m=doc_->character();
   if(!name_->hasFocus())name_->setText(QString::fromStdWString(m.name()));
   type_->setCurrentIndex(int(m.body_type()));
+  const auto savedSeed=doc_->state().value("characterSeed").toString("1");
+  const int savedVariation=doc_->state().value("characterVariation").toInt(15);
+  if(seed_->property("storedSeed")!=savedSeed||variation_->property("storedVariation")!=savedVariation){
+   seed_->setProperty("storedSeed",savedSeed);seed_->setText(savedSeed);
+   variation_->setProperty("storedVariation",savedVariation);variation_->setValue(savedVariation);
+  }
   panel_->refresh();
   updating_=false;
  }
@@ -307,12 +325,17 @@ public:
   const auto plan=interpret_prompt(text,doc_->framework());
   character::CharacterModel next;
   if(!character::generate_character(plan.character,next))return {};
-  if(!doc_->apply(tr("Character from prompt"),[&]{doc_->character()=next;return true;}))return {};
+  if(!doc_->apply(tr("Character from prompt"),[&]{
+   doc_->character()=next;
+   doc_->state()["characterSeed"]=QString::number(qulonglong(plan.character.seed));
+   doc_->state()["characterVariation"]=int(std::lround(plan.character.variation*100));
+   return true;
+  }))return {};
   return plan.summary;
  }
  bool self_test(QString& log)override{
-  type_->setCurrentIndex(int(character::BodyType::Muscular));seed_->setValue(7);
-  if(!generate()){log+="Character: generate failed\n";return false;}
+  type_->setCurrentIndex(int(character::BodyType::Muscular));seed_->setText("18446744073709551615");
+  if(!generate()||doc_->state().value("characterSeed").toString()!="18446744073709551615"){log+="Character: generate failed\n";return false;}
   const double h=doc_->character().body(character::Body::Height);
   panel_->findChild<QSlider*>("Body0")->setValue(2000);
   const bool set=std::abs(doc_->character().body(character::Body::Height)-2.0)<0.01;

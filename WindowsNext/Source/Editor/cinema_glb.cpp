@@ -43,8 +43,8 @@ QByteArray Scene::glb()const{
  for(const auto& v:vertices){
   for(int k=0;k<3;++k){lo[k]=std::min(lo[k],v.position[k]);hi[k]=std::max(hi[k],v.position[k]);}
   append(position,v.position);append(normal,v.normal);append(color,v.color);
-  ids.insert(ids.end(),{quint16(v.joint),0,0,0});
-  weights.insert(weights.end(),{1,0,0,0});
+  ids.insert(ids.end(),{quint16(v.joint),quint16(v.secondary),0,0});
+  weights.insert(weights.end(),{1-v.blend,v.blend,0,0});
  }
  const Obj attributes{
   {"POSITION",bin.add(position,3,"VEC3",5126,34962,xyz(lo),xyz(hi))},

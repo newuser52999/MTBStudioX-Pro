@@ -7,12 +7,20 @@ In **Character Studio**, start with **Apply body type** or use a seed and **Gene
 | Tab | What you can edit |
 | --- | --- |
 | Body | Height from 1.2 to 2.4 m, build, mass, muscle, fat, chest, waist, hips, shoulders, arms, leg proportions and arm length |
-| Face | Oval, round or angular starting shapes, 11 facial measurements, iris size, eye tilt, brows, freckles, blush and skin, iris and lip colours |
-| Hair | Sweep, bob, curls, ponytail, top knot, buzz or bald, with root colour, highlights, length and volume where applicable |
+| Face | Oval, round or angular starting shapes, 11 facial measurements, iris size, eye tilt, brows, freckles, blush, melanin, redness and skin, iris and lip colours |
+| Hair | Sweep, bob, curls, ponytail, top knot, buzz or bald, with root colour, dark pigment, copper, highlights, length and volume where applicable |
 | Outfit | Four tops, three bottoms, three footwear styles, glasses and scarf, fit, stripe width and garment colours |
 | Mood | Smile, frown, independent blinks, brow movement and mouth opening |
 
 Drag in **3D preview** to turn the character. Scroll to zoom and double-click to reset. Switch between **Portrait** and **Full body** and inspect materials under studio, sunset or cool light. These lights are for inspection. Cinema uses its own scene lighting. Save the project to retain your design.
+
+### Reproducing a shape
+
+Enter a seed from 0 through 18446744073709551615. **Generate** records the seed as text so project JSON preserves every bit. Reuse the same body type, seed and variation to reproduce the generated measurements. A variation of zero gives the selected body preset and neutral face. Hair, clothing, colours and expressions remain editable. Old projects retain their stored measurements, although generating again with an old seed now produces a different shape.
+
+The generator uses independent SplitMix64 counter ranges for body and face. A bounded inverse-normal lookup and integer accumulation mix six body and seven facial principal components. These components describe controls fitted to ten authored examples per group. They are not a scan-based human population model. Run `python tools/CharacterStudio/fit_priors.py` with NumPy to rebuild the checked-in basis. Changing this basis changes seed results.
+
+The rig uses the chosen body proportions to scale stride and solve two-bone foot contact. Chest, waist and sleeve dimensions adjust relaxed arm clearance. The native vertex shader, shadow pass and GLB share two-bone skin weights around the elbows, knees and waist. Pigment controls are baked into vertex colours for portable playback. The design preview uses a relaxed pose.
 
 ## Animate and export
 

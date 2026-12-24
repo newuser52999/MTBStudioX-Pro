@@ -38,7 +38,7 @@ QImage preview(const cinema::Scene& scene,QSize size,float yaw,float zoom,bool f
  const V key=(lighting==1?V(.94f,.4f,.22f):lighting==2?V(-.86f,.6f,.3f):V(-.64f,.65f,.85f)).normalized();
  const V tint=lighting==1?V(1.38f,.63f,.32f):lighting==2?V(.53f,.82f,1.28f):V(1.03f,.99f,.96f);
  const V edge=lighting==1?V(1.f,.49f,.18f):V(.55f,.81f,1.f);
- const auto right=QQuaternion::fromAxisAndAngle(0,0,1,-29);
+ const auto right=QQuaternion::fromAxisAndAngle(0,0,1,-29+scene.armClearance);
  const auto left=right.conjugated();
  for(const auto& v:scene.vertices){
   V pos=v.position/scale,n=v.normal;

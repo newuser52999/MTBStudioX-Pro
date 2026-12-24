@@ -18,9 +18,21 @@ void main() {
 in vec3 point;
 in float joint;
 uniform mat4 bones[52];
+#ifdef WEIGHTED_SKIN
+in vec2 influence;
+#endif
+mat4 skinMatrix() {
+    mat4 primary = bones[int(joint)];
+#ifdef WEIGHTED_SKIN
+    if (influence.y > 0.) {
+        return primary * (1. - influence.y) + bones[int(influence.x)] * influence.y;
+    }
+#endif
+    return primary;
+}
 #ifdef CAST
 void main() {
-    vec3 p=(bones[int(joint)]*vec4(point,1.)).xyz;
+    vec3 p=(skinMatrix()*vec4(point,1.)).xyz;
     p-=sun*p.y/sun.y;
     gl_Position=vec4(shadowUV(p)*2.-1.,0.,1.);
 }
@@ -31,7 +43,7 @@ in vec2 surface;
 out vec3 world, n, albedo;
 out vec2 finish;
 void main() {
-    mat4 skin=bones[int(joint)];
+    mat4 skin=skinMatrix();
     world=(skin*vec4(point,1.)).xyz;
     n=mat3(skin)*normal;
     albedo=color;

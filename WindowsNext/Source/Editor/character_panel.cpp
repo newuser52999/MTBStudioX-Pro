@@ -163,6 +163,7 @@ CharacterPanel::CharacterPanel(EditorDocument& doc,CharacterView& view):doc_(doc
    [=](Model& m,QJsonObject&,double x){m.set_face(f,x);});
  }
  property(face,tr("Iris size"),"irisSize");property(face,tr("Eye tilt"),"eyeTilt");
+ property(face,tr("Melanin"),"melanin");property(face,tr("Redness"),"redness",0);
  property(face,tr("Blush"),"blush",.25f);
  property(face,tr("Brow weight"),"brow");property(face,tr("Brow tilt"),"browTilt");
  property(face,tr("Freckles"),"freckles",0);
@@ -175,11 +176,11 @@ CharacterPanel::CharacterPanel(EditorDocument& doc,CharacterView& view):doc_(doc
  dye(hair,style::hairBase);dye(hair,style::highlight);
  property(hair,tr("Length"),"length");property(hair,tr("Volume"),"volume");
  property(hair,tr("Highlight mix"),"streak",.36f);
+ property(hair,tr("Dark pigment"),"hairDensity");property(hair,tr("Copper"),"copper",0);
  sync_.push_back([hair](const Model& m,const QJsonObject&){
   const int cut=style::index(m,Slot::Hair,style::hair);
   // Roots also colour the brows on a shaved head.
-  for(int i=2;i<hair->rowCount();++i)
-   hair->setRowVisible(i,cut<5&&m.part_shown(Part::Hair));
+  for(int i=2;i<6;++i)hair->setRowVisible(i,cut<5&&m.part_shown(Part::Hair));
  });
  auto* clothing=section(tr("Outfit"));
  choice(clothing,tr("Top"),Slot::Upper,style::tops,Material::Cloth);
@@ -265,12 +266,16 @@ bool CharacterPanel::smoke(QString& report){
   sample.appearance={{"volume",fraction},{"length",fraction},{"reach",fraction},{"fit",fraction},{"eyes","#FFFFFF"}};
   if(!scene.build(sample)||scene.joints.size()!=52||scene.indices.empty())return failure(__LINE__);
   for(auto index:scene.indices)if(index>=scene.vertices.size())return failure(__LINE__);
+  int weighted=0;
   for(const auto& v:scene.vertices){
+   if(!(v.blend>=0&&v.blend<=1&&v.secondary>=0&&v.secondary<52))return failure(__LINE__);
+   if(v.blend>0&&v.secondary!=v.joint)++weighted;
    if(!std::isfinite(v.position.lengthSquared())||!(std::abs(v.normal.lengthSquared()-1)<.001f)||
       v.joint<0||v.joint>=52)return failure(__LINE__);
    for(int channel=0;channel<3;++channel)
     if(!(v.color[channel]>=0&&v.color[channel]<=1))return failure(__LINE__);
   }
+  if(weighted==0)return failure(__LINE__);
  }
  report+="Character: seven hairstyles, body and face extremes, indices and rig passed\n";
  const auto styled=doc_.snapshot();

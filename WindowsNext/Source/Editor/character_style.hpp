@@ -21,6 +21,19 @@ inline int index(const CharacterModel& m,Slot slot,const QStringList& list){
 inline float amount(const QJsonObject& o,const char* key,float fallback=.5f){
  return std::clamp(float(o.value(key).toDouble(fallback)),0.f,1.f);
 }
+// Shared cross sections for garment cutting and arm clearance.
+struct Build {
+ float chest,waist,arm,bulk;
+ Build(const CharacterModel& m,const QJsonObject& appearance){
+  auto body=[&](character::Body b){return float(m.body(b));};
+  using character::Body;
+  const float fit=.94f+.17f*amount(appearance,"fit");
+  bulk=.74f+.18f*body(Body::Mass)+.15f*body(Body::OverallSize)+.13f*body(Body::Fat)+.12f*body(Body::Muscle);
+  chest=(.141f+.084f*body(Body::Chest))*fit*bulk;
+  waist=(.137f+.064f*body(Body::Waist))*fit*bulk;
+  arm=(.049f+.046f*body(Body::Arms))*bulk;
+ }
+};
 struct Dye {const char* key;const char* name;const char* initial;bool roots=false;};
 inline constexpr Dye skin{"skin","Skin","#BD7952"},eyes{"eyes","Iris","#25898F"},
  lips{"lips","Lips","#903F41"},hairBase{"hair","Roots","#785032",true},
