@@ -47,7 +47,7 @@ int main() {
         stored.state == ResearchReviewState::Proposed,
         "Model-supplied approval and licence claims are forcibly reset");
 
-  check(intake.approve_and_promote("qwen-restir-1", "reviewer", knowledge).code ==
+  check(intake.approve_and_promote("qwen-restir-1", "reviewer", 1000, knowledge).code ==
         ResearchIntakeCode::SourceEvidenceMissing,
         "Cannot promote without independent source and licence review");
 
@@ -76,14 +76,14 @@ int main() {
         "https://opensource.org/license/mit",
         ResearchLicenceDisposition::CommercialCompatible, "reviewer").ok(),
         "Commercial-compatible licence recorded only by reviewer");
-  check(intake.approve_and_promote("deepseek-restir-1", "reviewer", knowledge).code ==
+  check(intake.approve_and_promote("deepseek-restir-1", "reviewer", 2000, knowledge).code ==
         ResearchIntakeCode::BenchmarkEvidenceMissing,
         "Source review alone cannot promote without benchmark evidence");
   check(intake.record_benchmark("deepseek-restir-1", true,
         "Deterministic benchmark: regression suite passed; quality metric recorded.",
         "benchmark-reviewer").ok(),
         "Passing benchmark evidence recorded");
-  check(intake.approve_and_promote("deepseek-restir-1", "final-reviewer", knowledge).ok(),
+  check(intake.approve_and_promote("deepseek-restir-1", "final-reviewer", 2000, knowledge).ok(),
         "Human approval promotes fully reviewed research into knowledge base");
   check(knowledge.size() == 1, "Only approved contribution enters knowledge base");
   const auto hits = knowledge.search_bm25("reservoir spatio temporal resampling",
@@ -98,7 +98,7 @@ int main() {
   check(intake.submit(rejected).ok(), "Second Qwen proposal accepted");
   check(intake.reject("qwen-rejected", "reviewer", "No credible primary source.").ok(),
         "Reviewer can reject with a retained reason");
-  check(intake.approve_and_promote("qwen-rejected", "reviewer", knowledge).code ==
+  check(intake.approve_and_promote("qwen-rejected", "reviewer", 3000, knowledge).code ==
         ResearchIntakeCode::InvalidTransition,
         "Rejected contribution cannot later be promoted");
 
