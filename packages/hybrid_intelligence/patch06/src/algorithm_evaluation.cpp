@@ -58,11 +58,15 @@ Evaluation compare(const AlgorithmProfile& active, const BenchmarkEvidence& a,
         out.explanation = "Challenger failure rate exceeds policy.";
         return out;
     }
-    if (out.quality_delta < -p.maximum_quality_regression ||
-        out.latency_delta_ratio > p.maximum_latency_regression ||
+    if (out.quality_delta < -p.maximum_quality_regression) {
+        out.decision = Decision::CandidateForRetirement;
+        out.explanation = "Challenger is materially worse on measured quality; mark it for retirement review, never automatic deletion.";
+        return out;
+    }
+    if (out.latency_delta_ratio > p.maximum_latency_regression ||
         out.memory_delta_ratio > p.maximum_memory_regression) {
         out.decision = Decision::KeepFallback;
-        out.explanation = "Challenger regresses a protected quality, latency, or memory dimension; retain as fallback only if useful.";
+        out.explanation = "Challenger regresses latency or memory; retain as fallback only if it has a specialist workload advantage.";
         return out;
     }
     if (out.quality_delta >= p.minimum_quality_gain &&
@@ -70,11 +74,6 @@ Evaluation compare(const AlgorithmProfile& active, const BenchmarkEvidence& a,
         out.memory_delta_ratio <= p.maximum_memory_regression) {
         out.decision = Decision::CandidateForReplacement;
         out.explanation = "Evidence supports a replacement candidate; production switch still requires separate approval and staged rollout.";
-        return out;
-    }
-    if (out.quality_delta <= -p.maximum_quality_regression) {
-        out.decision = Decision::CandidateForRetirement;
-        out.explanation = "Active algorithm is materially better on measured workload; challenger should not replace it.";
         return out;
     }
     out.decision = Decision::KeepActive;
