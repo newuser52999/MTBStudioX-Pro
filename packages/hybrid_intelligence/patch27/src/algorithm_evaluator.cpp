@@ -23,6 +23,8 @@ Summary summarize(const std::vector<double>& samples) {
     const long double variance=squared/static_cast<long double>(sorted.size());
     const double mean_value=static_cast<double>(mean);
     const double sd=std::sqrt(static_cast<double>(variance));
+    if(!std::isfinite(mean_value)||!std::isfinite(sd))
+        return {false,"sample statistics exceed supported numeric range",0u,0.0,0.0,0.0,0.0,0.0};
     const std::size_t mid=sorted.size()/2u;
     const double median=sorted.size()%2u==0u
         ? sorted[mid-1u]/2.0+sorted[mid]/2.0 : sorted[mid];
@@ -63,9 +65,9 @@ EvaluationResult compare(const BenchmarkSeries& baseline,const BenchmarkSeries& 
         out.decision=Decision::InsufficientSamples;
         out.reason="insufficient repeated measurements"; return out;
     }
-    if(out.baseline.median<=0.0) {
+    if(out.baseline.median<=0.0||out.candidate.median<=0.0) {
         out.decision=Decision::Incomparable;
-        out.reason="baseline median must be greater than zero for relative comparison"; return out;
+        out.reason="baseline and candidate medians must be greater than zero for relative comparison"; return out;
     }
     if(out.candidate.coefficient_of_variation>options.maximum_candidate_cv) {
         out.decision=Decision::InsufficientSamples;
