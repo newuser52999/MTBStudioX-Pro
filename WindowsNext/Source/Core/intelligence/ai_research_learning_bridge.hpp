@@ -119,35 +119,14 @@ inline PromotionResult promote_approved_research(
         return result;
     }
 
-    // Record() can return false for an already-present unchanged duplicate.
-    // In either case, save the store: a prior in-memory record may still need flushing.
-    const auto expected_id = record.id;
-    const auto target_studio = record.studio;
-    const bool recorded = store.record(std::move(record));
-    bool existing_record_found = recorded;
-    if (!recorded) {
-        const auto existing = store.recall(expected_id, target_studio,
-            16384, false, RecallPurpose::AllEvidence);
-        for (const auto& item : existing) {
-            if (item.id == expected_id) {
-                existing_record_found = true;
-                break;
-            }
-        }
-    }
-    if (!existing_record_found) {
-        result.reason = "Learning store rejected the record; no matching durable entry exists.";
+    std::size_t changed = 0;
+    if (!store.record_and_save({std::move(record)}, durable_store_path, changed)) {
+        result.reason = "Learning record rejected or durable write failed. No changes committed.";
         return result;
     }
+    const bool recorded = changed != 0;
     result.duplicate_or_unchanged = !recorded;
     result.accepted_for_learning = recorded;
-    if (!store.save_to_file(durable_store_path)) {
-        result.reason = recorded
-            ? "Accepted in memory, but durable save failed; retry save before shutdown."
-            : "Record was unchanged or duplicate, and durable save failed.";
-        return result;
-    }
-
     result.persisted = true;
     result.reason = recorded
         ? "Approved research mapped into the durable learning store; correctness remains unverified."

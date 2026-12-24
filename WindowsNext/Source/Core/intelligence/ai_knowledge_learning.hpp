@@ -626,6 +626,9 @@ public:
     if (r.content_id.empty()) r.content_id = hash;
     else if (r.content_id != hash) return false;
     std::lock_guard<std::mutex> lock(mutex_);
+    // Reject an ID collision before any matching-content promotion can occur.
+    for (const auto& old : records_)
+      if (old.id == r.id && old.content_id != r.content_id) return false;
     for (auto& current : records_) {
       if (current.content_id == r.content_id) {
         if (deduped) *deduped = true;
@@ -659,7 +662,6 @@ public:
         current.tick = std::max(current.tick, r.tick);
         return true;
       }
-      if (current.id == r.id) return false;
     }
     if (records_.size() >= capacity_) {
       // Keep verified failures preferentially. Retire the lowest-value record:
@@ -695,6 +697,33 @@ public:
       ++retired_;
     }
     records_.push_back(std::move(r));
+    return true;
+  }
+
+  // Commit a reviewed batch to disk before making it visible to inference.
+  // An unchanged record is idempotent only when its durable identity agrees.
+  bool record_and_save(std::vector<AlgorithmLearningRecord> batch,
+                       const std::filesystem::path& path, std::size_t& changed) {
+    changed = 0;
+    if (batch.empty() || batch.size() > capacity_ || path.empty()) return false;
+    std::lock_guard<std::mutex> lock(mutex_);
+    EnhancedEpisodicMemoryStore next(capacity_);
+    next.records_ = records_;
+    next.retired_ = retired_;
+    std::unordered_set<std::string> required;
+    std::size_t updates = 0;
+    for (auto& r : batch) {
+      if (!required.insert(r.id).second) return false;
+      bool duplicate = false;
+      if (next.record(std::move(r), &duplicate)) ++updates;
+      else if (!duplicate) return false;
+    }
+    // Capacity eviction must not silently discard another item in this batch.
+    for (const auto& item : next.records_) required.erase(item.id);
+    if (!required.empty() || !next.save_to_file(path)) return false;
+    records_.swap(next.records_);
+    retired_ = next.retired_;
+    changed = updates;
     return true;
   }
 

@@ -78,6 +78,25 @@ int main() {
     const auto invalid_scope = persist_failure_lessons(summaries, "UnknownStudio",
         reloaded, path, 78);
     if (invalid_scope.persisted) return 12;
+    auto cancelled = summary;
+    cancelled.failures = cancelled.partials = cancelled.successes = 0;
+    cancelled.cancelled = cancelled.total_runs;
+    if (persist_failure_lessons({cancelled}, "Game", reloaded, path, 79).persisted)
+        return 13;
+    auto second = summary;
+    second.experiment_ids.front() = "new-trial";
+    if (persist_failure_lessons({second, cancelled}, "Asset3D", reloaded, path, 80).persisted ||
+        reloaded.size() != 1) return 14;
+    auto impossible = path / "child.learn";
+    if (persist_failure_lessons({second}, "Asset3D", reloaded, impossible, 81).persisted ||
+        reloaded.size() != 1) return 15;
+    const auto stored = persist_failure_lessons({second}, "Asset3D", reloaded, path, 82);
+    if (!stored.persisted || stored.stored != 1 || reloaded.size() != 2) return 16;
+    const auto unchanged = persist_failure_lessons({second}, "Asset3D", reloaded, path, 82);
+    if (!unchanged.persisted || unchanged.stored != 0 || reloaded.size() != 2) return 17;
+    EnhancedEpisodicMemoryStore tiny(1);
+    if (persist_failure_lessons({summary,second}, "Game", tiny, path, 83).persisted ||
+        tiny.size() != 0 || !reloaded.load_from_file(path) || reloaded.size() != 2) return 18;
 
     std::filesystem::remove(path, ignored);
     std::filesystem::remove(backup, ignored);

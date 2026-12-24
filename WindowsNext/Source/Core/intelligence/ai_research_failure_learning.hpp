@@ -169,15 +169,24 @@ inline FailureLessonPersistenceResult persist_failure_lessons(
         result.reason = "Unknown studio scope; refusing to store failure lessons.";
         return result;
     }
+    std::vector<AlgorithmLearningRecord> batch;
     for (const auto& s : summaries) {
-        if (s.total_runs == 0 || s.algorithm_id.empty() ||
+        if (s.total_runs == 0 || s.total_runs != s.experiment_ids.size() ||
+            s.cancelled >= s.total_runs || s.failures > s.total_runs - s.cancelled ||
+            s.partials > s.total_runs - s.cancelled - s.failures ||
+            s.successes != s.total_runs - s.cancelled - s.failures - s.partials ||
+            s.algorithm_id.empty() ||
             s.task_fingerprint.empty() || s.benchmark_version.empty()) {
             result.reason = "Failure summary is missing identity or experiment evidence.";
             return result;
         }
         AlgorithmLearningRecord record;
-        record.id = "failure:" + s.algorithm_id + ":" +
-            s.task_fingerprint + ":" + s.benchmark_version;
+        // Separate experiment cohorts must survive subsequent learning rounds.
+        std::ostringstream identity;
+        identity << std::quoted(studio_scope) << std::quoted(s.algorithm_id)
+                 << std::quoted(s.task_fingerprint) << std::quoted(s.benchmark_version);
+        for (const auto& id : s.experiment_ids) identity << std::quoted(id);
+        record.id = "failure:" + learning_detail::hex64(learning_detail::fnv1a64(identity.str()));
         record.studio = studio;
         record.algorithm_id = s.algorithm_id;
         record.profile_name = s.task_fingerprint;
@@ -210,15 +219,15 @@ inline FailureLessonPersistenceResult persist_failure_lessons(
         record.provenance += "; evidence_references=";
         for (const auto& ref : s.evidence_references) record.provenance += ref + ",";
         record.licence = "Experiment evidence licence/provenance is inherited from each referenced source; verify before redistributing implementation code.";
-        if (record.id.size() > 256 || record.why_explanation.size() > 65536 ||
+        if (record.why_explanation.size() > 65536 ||
             record.provenance.size() > 65536 || record.parameters_summary.size() > 65536) {
             result.reason = "Failure lesson exceeds durable learning-store field limits.";
             return result;
         }
-        if (store.record(std::move(record))) ++result.stored;
+        batch.push_back(std::move(record));
     }
-    if (!store.save_to_file(path)) {
-        result.reason = "Failure lessons were accepted in memory but durable save failed.";
+    if (!store.record_and_save(std::move(batch), path, result.stored)) {
+        result.reason = "Learning batch rejected or durable write failed. No changes committed.";
         return result;
     }
     result.persisted = true;
