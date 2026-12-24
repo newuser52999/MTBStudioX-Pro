@@ -1,5 +1,8 @@
 #include "../Source/Core/mtb_uma_memory_manager.hpp"
 #include <cstdlib>
+#include <array>
+#include <atomic>
+#include <thread>
 #include <iostream>
 #include <limits>
 #include <type_traits>
@@ -71,7 +74,7 @@ void lifecycle() {
     track(m,2,D::GpuRender,P::High,2*G);
     track(m,3,D::NpuWeights,P::CriticalPinned,3*G);
     track(m,4,D::MediaCodec,P::LowCache,4*G);
-    const auto& t=m.telemetry();
+    const auto t=m.telemetry();
     CHECK(t.total_allocated_bytes==10*G && t.active_allocations==4);
     CHECK(t.cpu_allocated_bytes==G && t.gpu_allocated_bytes==2*G &&
           t.npu_allocated_bytes==3*G && t.media_allocated_bytes==4*G);
@@ -95,7 +98,9 @@ void lifecycle() {
     CHECK(error_is(m.update_platform_snapshot(invalid),E::InvalidArgument));
     CHECK(m.budget().effective_app_budget_bytes==26*G);
     release(m,1);release(m,2);release(m,3);release(m,4);
-    CHECK(t.total_allocated_bytes==0 && t.active_allocations==0 && t.peak_allocated_bytes==10*G);
+    const auto after=m.telemetry();
+    CHECK(after.total_allocated_bytes==0 && after.active_allocations==0 && after.peak_allocated_bytes==10*G);
+    CHECK(t.total_allocated_bytes==10*G && t.active_allocations==4); // immutable snapshot
     CHECK(m.initialize({}));
     track(m,1,D::CpuHost,P::Normal,G);
     CHECK(*m.allocation_serial(1)!=old);
@@ -173,8 +178,63 @@ void pressure() {
     bad.exit_critical_ratio=0.0;
     CHECK(error_is(m.initialize(bad),E::InvalidArgument));
 }
+void concurrent_admission() {
+    MtbUmaMemoryManager m;
+    UmaManagerConfig cfg{};
+    cfg.platform.physical_ram_bytes=4;
+    cfg.platform.os_reserved_floor_bytes=0;
+    cfg.platform.estimated_gpu_cap_bytes=2;
+    CHECK(m.initialize(cfg));
+    constexpr std::size_t n=16;
+    std::array<UmaAllocationIdentity,n> tokens{};
+    std::array<std::thread,n> workers{};
+    std::atomic<bool> start{false};
+    for (std::size_t i=0;i<n;++i) {
+        workers[i]=std::thread([&,i]{
+            while (!start.load(std::memory_order_acquire)) std::this_thread::yield();
+            const auto res=m.reserve_allocation("concurrent",D::GpuRender,P::CriticalPinned,1);
+            if(res) tokens[i]=res.value();
+        });
+    }
+    start.store(true,std::memory_order_release);
+    for(auto& w:workers) w.join();
+    const auto snapshot=m.allocations();
+    CHECK(snapshot.size()==2 && m.telemetry().gpu_allocated_bytes==2);
+    std::size_t accepted=0;
+    for(std::size_t i=0;i<n;++i) {
+        if(!tokens[i].id) continue;
+        ++accepted;
+        CHECK(tokens[i].serial!=0);
+        for(std::size_t j=i+1;j<n;++j)
+            if(tokens[j].id) CHECK(tokens[i].id!=tokens[j].id && tokens[i].serial!=tokens[j].serial);
+        CHECK(m.release_allocation(tokens[i].id,tokens[i].serial));
+    }
+    CHECK(accepted==2 && m.telemetry().total_allocated_bytes==0 && m.allocations().empty());
+    CHECK(snapshot.size()==2);
+    // Reused automatic ID has a different lifetime serial.
+    const auto old=m.reserve_allocation("old",D::CpuHost,P::Normal,1);
+    CHECK(old);
+    CHECK(m.release_allocation(old.value().id,old.value().serial));
+    const auto next=m.reserve_allocation("next",D::CpuHost,P::Normal,1);
+    CHECK(next && next.value().id==old.value().id && next.value().serial!=old.value().serial);
+    CHECK(error_is(m.release_allocation(old.value().id,old.value().serial),E::StaleAllocation));
+    CHECK(m.release_allocation(next.value().id,next.value().serial));
+
+    std::atomic<unsigned> errors{0};
+    for(auto& w:workers) w=std::thread([&]{
+        for(unsigned k=0;k<200;++k) {
+            const auto res=m.reserve_allocation("churn",D::CpuHost,P::CriticalPinned,1);
+            const auto tele=m.telemetry();
+            if(tele.total_allocated_bytes>4 || tele.active_allocations>4) ++errors;
+            if(res && !m.release_allocation(res.value().id,res.value().serial)) ++errors;
+            if(!res && res.error().code!=E::BudgetExceeded) ++errors;
+        }
+    });
+    for(auto& w:workers) w.join();
+    CHECK(errors.load()==0 && m.telemetry().total_allocated_bytes==0 && m.allocations().empty());
+}
 }
 int main() {
-    budgets(); lifecycle(); eviction(); dual_constraints(); pressure();
+    budgets(); lifecycle(); eviction(); dual_constraints(); pressure(); concurrent_admission();
     std::cout<<"PASS: "<<checks<<" UMA checks\n";
 }
