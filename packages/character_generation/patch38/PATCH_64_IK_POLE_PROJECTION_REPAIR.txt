@@ -1,0 +1,19 @@
+MTBSTUDIOX PRO — FAST REPAIR 64
+Normalize IK Pole Before Bend-Plane Projection
+
+DEFECT
+Patch 63 made vector lengths overflow-safe, but solve_two_bone_ik still projected the raw pole offset onto the target direction before normalization. For large finite pole coordinates, the dot product can overflow even though the direction is valid, causing a false solver failure.
+
+REPAIR
+- Validate the pole-root offset.
+- Compute its length with std::hypot.
+- Normalize the pole offset before taking the projection dot product.
+- Project the normalized vector into the plane perpendicular to the target direction.
+- Retain deterministic fallback-axis handling when the pole is parallel to the target direction.
+- Add a regression using a finite pole at 1.7e308 on all three axes and a diagonal target.
+
+SCOPE
+Only two_bone_ik.hpp, character_mesh_tests.cpp and this note changed. No Editor, AppShell, root CMakeLists.txt or CI files touched.
+
+VERIFICATION
+Source inspection confirms normalization occurs before the projection dot product. Test source reports 77 checks and includes the extreme finite pole regression. Compilation and CTest have not been run.
