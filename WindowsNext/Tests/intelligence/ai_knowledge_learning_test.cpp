@@ -580,6 +580,41 @@ int main() {
         measured_recall.front().benchmark_evidence == BenchmarkEvidenceKind::Measured,
     "Benchmark evidence classification survives save and reload");
 
+  // Rebuild lexical data when records move, and read current trust metadata.
+  {
+    EnhancedEpisodicMemoryStore cache(1);
+    AlgorithmLearningRecord entry;
+    entry.id = "first";
+    entry.algorithm_id = "aquamarine";
+    entry.tick = 1;
+    const auto matching = [&](const char* term, bool verified = false) {
+      return cache.recall(term, StudioDomain::Game, 1, verified).size();
+    };
+    const auto fixture = dir / "term-cache.mtblearn";
+    check(cache.record(entry) && matching("aquamarine") == 1 &&
+        cache.save_to_file(fixture), "Populate search cache before replacement");
+    entry.id = "second";
+    entry.algorithm_id = "peridot";
+    entry.tick = 2;
+    check(cache.record(entry) && matching("peridot") == 1 && !matching("aquamarine"),
+        "Eviction replaces cached terms at the same index");
+    entry.verified = true;
+    check(!matching("peridot", true) && cache.record(entry) && matching("peridot", true) == 1,
+        "Metadata promotion is reflected in warm search");
+    check(cache.load_from_file(fixture) && matching("aquamarine") == 1 && !matching("peridot"),
+        "Load invalidates cached terms even with identical record counts");
+    std::size_t changed = 0;
+    check(cache.record_and_save({entry}, fixture, changed) && changed == 1 &&
+        matching("peridot") == 1 && !matching("aquamarine"),
+        "Successful batch commit refreshes search terms");
+    entry.id = "third";
+    entry.algorithm_id = "quartz";
+    entry.tick = 3;
+    check(!cache.record_and_save({entry}, fixture / "nested", changed) && !changed &&
+        matching("peridot") == 1 && !matching("quartz"),
+        "Failed batch leaves warmed search results intact");
+  }
+
   std::atomic_bool thread_failed{false};
   EnhancedEpisodicMemoryStore concurrent(256);
   std::thread writer([&] {

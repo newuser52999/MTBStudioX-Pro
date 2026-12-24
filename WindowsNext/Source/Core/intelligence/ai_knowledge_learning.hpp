@@ -449,6 +449,46 @@ class EnhancedEpisodicMemoryStore final {
   std::size_t capacity_;
   static constexpr std::size_t kMaxField = 65536;
 
+  // Only the lexical data is cached. Trust, ranking and hardware filters are
+  // always evaluated on the current records while holding the store mutex.
+  struct TermCounts {
+    std::vector<std::pair<std::string,std::size_t>> counts;
+    std::size_t length = 0;
+    std::size_t bytes = 0;
+    std::size_t frequency(const std::string& word) const {
+      const auto it = std::lower_bound(counts.begin(), counts.end(), word,
+          [](const auto& pair, const auto& key) { return pair.first < key; });
+      return it != counts.end() && it->first == word ? it->second : 0;
+    }
+  };
+  static constexpr std::size_t kTermCacheBytes = 16u * 1024u * 1024u;
+  mutable std::vector<TermCounts> term_cache_;
+  mutable std::size_t term_cache_bytes_ = 0;
+  void invalidate_terms() {
+    term_cache_.clear();
+    term_cache_bytes_ = 0;
+  }
+  static TermCounts build_terms(const AlgorithmLearningRecord& r) {
+    std::string corpus = r.content_id + " " + r.algorithm_id + " " +
+      r.profile_name + " " + r.parameters_summary + " " + r.root_cause + " " +
+      r.why_explanation + " " + r.metric_name + " " + r.hardware_backend + " " +
+      r.formula + " " + r.implementation_reference + " " + r.provenance + " " +
+      r.licence;
+    for (const auto& tag : r.tags) corpus += " " + tag;
+    auto words = learning_detail::terms(corpus);
+    std::sort(words.begin(), words.end());
+    TermCounts result;
+    result.length = words.size();
+    for (auto& word : words) {
+      if (result.counts.empty() || result.counts.back().first != word) {
+        result.bytes += word.capacity() + 1;
+        result.counts.emplace_back(std::move(word), 1);
+      } else ++result.counts.back().second;
+    }
+    result.bytes += result.counts.capacity() * sizeof(result.counts.front());
+    return result;
+  }
+
   static std::string canonical(const AlgorithmLearningRecord& r) {
     std::ostringstream s;
     s << static_cast<unsigned>(r.studio) << '|' << r.algorithm_id << '|'
@@ -694,6 +734,7 @@ public:
           !lower_priority(*victim, r)) return false;
 
       records_.erase(victim);
+      invalidate_terms();
       ++retired_;
     }
     records_.push_back(std::move(r));
@@ -722,6 +763,7 @@ public:
     for (const auto& item : next.records_) required.erase(item.id);
     if (!required.empty() || !next.save_to_file(path)) return false;
     records_.swap(next.records_);
+    invalidate_terms();
     retired_ = next.retired_;
     changed = updates;
     return true;
@@ -735,9 +777,10 @@ public:
     std::lock_guard<std::mutex> lock(mutex_);
     return retired_;
   }
-  std::vector<AlgorithmLearningRecord> recall(std::string_view query,
+private:
+  std::vector<AlgorithmLearningRecord> recall_impl(std::string_view query,
       StudioDomain studio, std::size_t limit, bool verified_only,
-      RecallPurpose purpose = RecallPurpose::CandidateAlgorithms) const {
+      RecallPurpose purpose, const HardwareBenchmarkTarget* target) const {
     if (limit == 0 || !learning_detail::valid_domain(studio) ||
         static_cast<unsigned>(purpose) >
           static_cast<unsigned>(RecallPurpose::AllEvidence)) return {};
@@ -747,12 +790,16 @@ public:
 
     struct Doc {
       const AlgorithmLearningRecord* record = nullptr;
-      std::vector<std::string> terms;
       double length = 0.0;
+      std::vector<std::pair<std::size_t,std::size_t>> matches;
     };
     std::vector<Doc> docs;
     docs.reserve(records_.size());
-    for (const auto& r : records_) {
+    std::vector<std::size_t> df(q.size(), 0);
+    double avg_len = 0.0;
+    term_cache_.resize(records_.size());
+    for (std::size_t i = 0; i < records_.size(); ++i) {
+      const auto& r = records_[i];
       if (verified_only && !r.verified) continue;
       if (purpose == RecallPurpose::CandidateAlgorithms &&
           r.outcome == LearningOutcome::Failed) continue;
@@ -760,43 +807,43 @@ public:
           r.outcome != LearningOutcome::Failed) continue;
       if (r.studio != studio && r.studio != StudioDomain::Shared) continue;
 
-      // Search all durable reference fields, not only the short explanation.
-      std::string corpus = r.content_id + " " + r.algorithm_id + " " +
-        r.profile_name + " " + r.parameters_summary + " " + r.root_cause + " " +
-        r.why_explanation + " " + r.metric_name + " " + r.hardware_backend + " " +
-        r.formula + " " + r.implementation_reference + " " + r.provenance + " " +
-        r.licence;
-      for (const auto& tag : r.tags) corpus += " " + tag;
+      auto& cached = term_cache_[i];
+      TermCounts temporary;
+      if (!cached.bytes && !q.empty()) {
+        temporary = build_terms(r);
+        if (temporary.bytes <= kTermCacheBytes - term_cache_bytes_) {
+          term_cache_bytes_ += temporary.bytes;
+          cached = std::move(temporary);
+        }
+      }
+      const auto& terms = cached.bytes ? cached : temporary;
       Doc doc;
       doc.record = &r;
-      doc.terms = learning_detail::terms(corpus);
-      doc.length = static_cast<double>(doc.terms.size());
-      docs.push_back(std::move(doc));
-    }
-
-    std::vector<std::size_t> df(q.size(), 0);
-    double avg_len = 0.0;
-    for (const auto& doc : docs) {
+      doc.length = static_cast<double>(terms.length);
       avg_len += doc.length;
       for (std::size_t j = 0; j < q.size(); ++j) {
-        if (std::find(doc.terms.begin(), doc.terms.end(), q[j]) != doc.terms.end())
+        const auto tf = terms.frequency(q[j]);
+        if (tf) {
           ++df[j];
+          doc.matches.emplace_back(j, tf);
+        }
       }
+      docs.push_back(std::move(doc));
     }
     const double document_count = static_cast<double>(docs.size());
     avg_len = document_count > 0.0 ? avg_len / document_count : 1.0;
 
-    struct Item { AlgorithmLearningRecord record; double score; };
+    struct Item { const AlgorithmLearningRecord* record; double score; };
     std::vector<Item> ranked;
     ranked.reserve(docs.size());
     for (const auto& doc : docs) {
       const auto& r = *doc.record;
+      if (target && !matches_hardware(r, *target)) continue;
       double score = 0.0;
       if (!q.empty()) {
-        for (std::size_t j = 0; j < q.size(); ++j) {
-          const double tf = static_cast<double>(
-              std::count(doc.terms.begin(), doc.terms.end(), q[j]));
-          if (tf <= 0.0) continue;
+        for (const auto& match : doc.matches) {
+          const auto j = match.first;
+          const double tf = static_cast<double>(match.second);
           const double frequency = static_cast<double>(df[j]);
           const double idf = std::log(1.0 + (document_count - frequency + 0.5) /
                                                 (frequency + 0.5));
@@ -818,48 +865,50 @@ public:
           r.outcome == LearningOutcome::Failed) score += 0.05;
       if (r.studio == StudioDomain::Shared && studio != StudioDomain::Shared)
         score *= 0.90;
-      ranked.push_back({r, score});
+      ranked.push_back({&r, score});
     }
-
-    std::sort(ranked.begin(), ranked.end(), [](const auto& a, const auto& b) {
+    const auto count = std::min(limit, ranked.size());
+    std::partial_sort(ranked.begin(), ranked.begin() + count, ranked.end(),
+        [](const auto& a, const auto& b) {
       if (a.score != b.score) return a.score > b.score;
-      if (a.record.tick != b.record.tick) return a.record.tick > b.record.tick;
-      return a.record.id < b.record.id;
+      if (a.record->tick != b.record->tick) return a.record->tick > b.record->tick;
+      return a.record->id < b.record->id;
     });
     std::vector<AlgorithmLearningRecord> result;
-    result.reserve(std::min(limit, ranked.size()));
-    for (std::size_t i = 0; i < std::min(limit, ranked.size()); ++i)
-      result.push_back(std::move(ranked[i].record));
+    result.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) result.push_back(*ranked[i].record);
     return result;
+  }
+
+  static bool matches_hardware(const AlgorithmLearningRecord& r,
+                               const HardwareBenchmarkTarget& target) {
+    if (r.benchmark_evidence != BenchmarkEvidenceKind::Measured &&
+        r.benchmark_evidence != BenchmarkEvidenceKind::IndependentlyReproduced)
+      return false;
+    const auto same = [](std::string_view a, std::string_view b) {
+      const auto normalized = learning_detail::normalize(a);
+      return !normalized.empty() && normalized == learning_detail::normalize(b);
+    };
+    return same(r.hardware_vendor, target.vendor) &&
+        same(r.hardware_architecture, target.architecture) &&
+        (target.driver_version.empty() || same(r.hardware_driver_version, target.driver_version)) &&
+        (target.runtime_version.empty() || same(r.hardware_runtime_version, target.runtime_version)) &&
+        r.hardware_memory_bytes >= target.minimum_memory_bytes;
+  }
+
+public:
+  std::vector<AlgorithmLearningRecord> recall(std::string_view query,
+      StudioDomain studio, std::size_t limit, bool verified_only,
+      RecallPurpose purpose = RecallPurpose::CandidateAlgorithms) const {
+    return recall_impl(query, studio, limit, verified_only, purpose, nullptr);
   }
 
   std::vector<AlgorithmLearningRecord> recall_for_hardware(
       std::string_view query, StudioDomain studio, std::size_t limit,
       bool verified_only, RecallPurpose purpose,
       const HardwareBenchmarkTarget& target) const {
-    if (limit == 0 || target.vendor.empty() || target.architecture.empty()) return {};
-    // Retrieve all lexical candidates before hardware filtering so a high-ranked
-    // incompatible device result cannot hide a lower-ranked compatible record.
-    auto candidates = recall(query, studio,
-        std::numeric_limits<std::size_t>::max(), verified_only, purpose);
-    candidates.erase(std::remove_if(candidates.begin(), candidates.end(),
-        [&](const AlgorithmLearningRecord& r) {
-          if (r.benchmark_evidence != BenchmarkEvidenceKind::Measured &&
-              r.benchmark_evidence != BenchmarkEvidenceKind::IndependentlyReproduced)
-            return true;
-          const auto same = [](std::string_view a, std::string_view b) {
-            return learning_detail::normalize(a) == learning_detail::normalize(b);
-          };
-          if (!same(r.hardware_vendor, target.vendor) ||
-              !same(r.hardware_architecture, target.architecture)) return true;
-          if (!target.driver_version.empty() &&
-              !same(r.hardware_driver_version, target.driver_version)) return true;
-          if (!target.runtime_version.empty() &&
-              !same(r.hardware_runtime_version, target.runtime_version)) return true;
-          return r.hardware_memory_bytes < target.minimum_memory_bytes;
-        }), candidates.end());
-    if (candidates.size() > limit) candidates.resize(limit);
-    return candidates;
+    if (target.vendor.empty() || target.architecture.empty()) return {};
+    return recall_impl(query, studio, limit, verified_only, purpose, &target);
   }
 
   bool save_to_file(const std::filesystem::path& path) const {
@@ -877,6 +926,7 @@ public:
     if (!deserialise(payload, next, retired, capacity_)) return false;
     std::lock_guard<std::mutex> lock(mutex_);
     records_ = std::move(next);
+    invalidate_terms();
     retired_ = retired;
     return true;
   }

@@ -136,6 +136,16 @@ static int read_evidence(const fs::path& path) {
         runtime.execute(request).local_evidence_ids.size()!=3) return 21;
     runtime.learning().attach(nullptr);
     if (!runtime.execute(request).local_evidence_ids.empty() || contains("mesh-trial-42")) return 22;
+    auto attached = std::make_shared<v2::EnhancedEpisodicMemoryStore>();
+    runtime.learning().attach(attached);
+    v2::AlgorithmLearningRecord settings;
+    settings.id = "preferences";
+    settings.algorithm_id = "settings";
+    settings.provenance = "settings-manual";
+    settings.licence = "MIT";
+    request.prompt = "settings";
+    if (!attached->record(settings) || runtime.execute(request).local_evidence_ids.size()!=1 ||
+        !contains("settings-manual")) return 27;
     return 0;
 }
 

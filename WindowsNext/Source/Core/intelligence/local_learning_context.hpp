@@ -46,12 +46,16 @@ public:
   if(!store_||!limit||prompt.empty()||prompt.size()>16384)return {};
   // Empty queries mean "all records" to the store. Never browse by accident.
   std::string query;
-  std::size_t count=0;
-  for(const auto& term:v2::learning_detail::unique_terms(prompt)){
-   if(intelligence_detail::is_stopword(term))continue;
+  // The store stems words during scoring. Stemming here as well changes
+  // words like "settings" to "sett" on their second pass.
+  std::istringstream words(v2::learning_detail::normalize(prompt));
+  std::unordered_set<std::string> seen;
+  std::string term;
+  while(words>>term){
+   if(term.size()<2||intelligence_detail::is_stopword(term)||!seen.insert(term).second)continue;
    if(!query.empty())query+=' ';
    query+=term;
-   if(++count==32)break;
+   if(seen.size()==32)break;
   }
   if(query.empty())return {};
   limit=std::min<std::size_t>(3,limit);
