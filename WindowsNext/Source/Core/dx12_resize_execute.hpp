@@ -1,6 +1,7 @@
 #pragma once
 #include "dx12_device.hpp"
 #include "intelligence/gpu_fault.hpp"
+#include "intelligence/radeon_uma.hpp"
 #include "dx12_dispatch_clock.hpp"
 #include "dx12_resize_pipeline.hpp"
 #include "dx12_resize_resources.hpp"
@@ -40,13 +41,8 @@ class Dx12ResizeSession {
  }
 public:
  static bool cacheable(unsigned w,unsigned h,unsigned dw,unsigned dh){
-  if(!w||!h||!dw||!dh||w>16384||h>16384||dw>16384||dh>16384)return false;
-  // Padded upload and readback plus both textures. Leave room for heap
-  // alignment and metadata. Larger jobs still use one-shot resources.
-  const auto bytes=[](unsigned x,unsigned y){
-   return std::uint64_t(y)*(x*4+((x*4+255)&~255u));
-  };
-  return bytes(w,h)+bytes(dw,dh)<=60ull*1024*1024;
+  const auto bytes=ai::v2::gpu::uma_resize_bytes(w,h,dw,dh);
+  return bytes&&bytes<=64*ai::v2::gpu::mib;
  }
  bool matches(const Dx12Device& d,unsigned w,unsigned h,unsigned dw,unsigned dh)const{
   return ready_&&device_.Get()==d.device()&&d.active()&&w==w_&&h==h_&&dw==dw_&&dh==dh_&&
@@ -54,13 +50,15 @@ public:
  }
  bool run(Dx12Device& d,const Dx12ResizePipeline& pipeline,const Pixels& src,
           unsigned w,unsigned h,unsigned dw,unsigned dh,Pixels& dst,double* dispatch_us=nullptr,
-          Fault* failure=nullptr,bool* hit=nullptr){
+          Fault* failure=nullptr,bool* hit=nullptr,bool require_hit=false){
   if(hit)*hit=false;
   if(failure)*failure=Fault::None;
   if(dispatch_us)*dispatch_us=0;
   if(!d.active()||!pipeline.pipeline()||!w||!h||!dw||!dh||w>16384||h>16384||
      dw>16384||dh>16384||src.size()!=std::size_t(w)*h*4)return false;
   const bool reuse=matches(d,w,h,dw,dh);
+  // Admission at the incremental cost must never create a fresh session.
+  if(require_hit&&!reuse){if(failure)*failure=Fault::Budget;return false;}
   ready_=false;
   if(!reuse){
    if(failure)*failure=Fault::Setup;

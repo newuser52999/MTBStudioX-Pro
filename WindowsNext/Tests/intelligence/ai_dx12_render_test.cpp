@@ -489,10 +489,34 @@ int main(int argc,char** argv){
                      <<" verified "<<actual.size()<<" channels per study"<<std::endl;
         }
         REQUIRE(!mtb::Dx12ResizeSession::cacheable(8192,8192,16384,16384));
+        // A reduced allowance must never allocate when the promised
+        // session is absent, released or the dimensions no longer match.
+        {
+            mtb::Dx12ResizeSession reusable;
+            gpu::Bytes out{1,2,3};
+            gpu::Fault stage=gpu::Fault::None;
+            bool hit=false;
+            inject(TestPoint::Resources,E_OUTOFMEMORY);
+            REQUIRE(!reusable.run(device,pipeline,sample,12,8,24,16,out,nullptr,&stage,&hit,true));
+            REQUIRE(!visits&&stage==gpu::Fault::Budget&&!hit&&out.size()==3);
+            inject(TestPoint::Off,S_OK);
+            REQUIRE(reusable.run(device,pipeline,sample,12,8,24,16,out,nullptr,&stage,&hit));
+            REQUIRE(out==reference&&!hit);
+            inject(TestPoint::Resources,E_OUTOFMEMORY);
+            REQUIRE(!reusable.run(device,pipeline,sample,12,8,23,16,out,nullptr,&stage,&hit,true));
+            REQUIRE(!visits&&stage==gpu::Fault::Budget&&!hit&&out==reference);
+            REQUIRE(reusable.run(device,pipeline,sample,12,8,24,16,out,nullptr,&stage,&hit,true));
+            REQUIRE(!visits&&hit&&out==reference);
+            inject(TestPoint::Off,S_OK);
+        }
+        unsigned resident_hits=0;
         for(const auto* pass:{&study,&wide}){
             for(const auto& race:pass->races){
                 const auto s=race.shape;
                 unsigned hits=0;
+                const auto index=gpu::bucket(s)+(s.dw<s.w?2:0);
+                const bool expect_reuse=pass->reuse[index].faster();
+                gpu::UmaMemory cap{32768*gpu::mib,2052*gpu::mib+4ull*s.dw*s.dh,8192*gpu::mib,7676*gpu::mib};
                 for(unsigned n=0;n<4;++n){
                     auto src=gpu::fixture(s,100+n);
                     gpu::Bytes ref,actual;
@@ -500,16 +524,32 @@ int main(int argc,char** argv){
                     else REQUIRE(mtb::upscale::alpha_linear_2x(src,s.w,s.h,ref));
                     bool hit=false;
                     gpu::Fault fault=gpu::Fault::None;
-                    REQUIRE(pass->filters->execute(device,s,src,actual,fault,&hit));
+                    if(n==1&&expect_reuse){
+                        REQUIRE(pass->filters->execute(device,s,src,actual,fault,&hit,&cap));
+                        REQUIRE(hit);
+                        ++resident_hits;
+                    }else{
+                        if(n==2){
+                            REQUIRE(!pass->filters->execute(device,s,src,actual,fault,&hit,&cap));
+                            REQUIRE(fault==gpu::Fault::Budget&&!hit&&actual.empty());
+                        }
+                        REQUIRE(pass->filters->execute(device,s,src,actual,fault,&hit));
+                    }
                     REQUIRE(actual==ref&&fault==gpu::Fault::None);
                     hits+=hit;
                     if(n==1)pass->filters->release_idle();
                 }
-                const auto index=gpu::bucket(s)+(s.dw<s.w?2:0);
-                REQUIRE(hits==(pass->reuse[index].faster()?2u:0u));
+                REQUIRE(hits==(expect_reuse?2u:0u));
+                ++cap.usage;
+                const auto src=gpu::fixture(s,150);
+                gpu::Bytes unchanged{42};
+                gpu::Fault refused=gpu::Fault::None;
+                REQUIRE(!pass->filters->execute(device,s,src,unchanged,refused,nullptr,&cap));
+                REQUIRE(refused==gpu::Fault::Budget&&unchanged.size()==1&&unchanged[0]==42);
                 std::cout<<"PASS session "<<s.dw<<"x"<<s.dh<<" changing inputs, reset and reuse hits "<<hits<<std::endl;
             }
         }
+        std::cout<<"PASS simulated resident memory limit, cold and changed sizes refused, verified hits "<<resident_hits<<std::endl;
         REQUIRE(study.filters->verified(device,{61,53,23,19}));
         REQUIRE(!study.filters->verified(device,{61,53,61,53}));
         REQUIRE(!study.filters->verified(device,{1021,1021,512,512}));

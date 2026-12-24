@@ -99,9 +99,11 @@ public:
   session_=Dx12ResizeSession{};
  }
  bool execute(Dx12Device& device,gpu_lab::Shape s,const Bytes& src,Bytes& output,
-              gpu_lab::Fault& fault,bool* reused=nullptr)const{
+              gpu_lab::Fault& fault,bool* reused=nullptr,
+              const gpu_lab::UmaMemory* additional_limit=nullptr)const{
   using gpu_lab::Fault;
   if(reused)*reused=false;
+  fault=Fault::None;
   const auto* chosen=verified(device,s);
   if(!chosen)return false;
   const unsigned index=gpu_lab::bucket(s)+(s.dw<s.w?2:0);
@@ -109,14 +111,35 @@ public:
   {
    std::lock_guard<std::mutex> lock(session_mutex_);
    const bool eligible=s.supports(Method::Direct)||s.supports(Method::Half);
-   if(!conserving()&&!disable_reuse_&&eligible&&reuse_[index]&&Dx12ResizeSession::cacheable(s.w,s.h,s.dw,s.dh)){
-    const bool warm=session_.matches(device,s.w,s.h,s.dw,s.dh);
-    if(session_.run(device,*chosen,src,s.w,s.h,s.dw,s.dh,output,nullptr,&fault,reused))return true;
+   bool retain=!conserving()&&!disable_reuse_&&eligible&&reuse_[index]&&
+               Dx12ResizeSession::cacheable(s.w,s.h,s.dw,s.dh);
+   bool warm=retain&&session_.matches(device,s.w,s.h,s.dw,s.dh);
+   // Test admission under the same lock as use. A fresh operation always
+   // includes the driver-reported footprint. A diagnostic can only tighten it.
+   auto fits=[&](bool resident){
+    if(!radeon_&&!additional_limit)return true;
+    const auto bytes=resident?0:dx12_uma_bytes(device.device(),UmaWork::Resize,s.w,s.h,s.dw,s.dh);
+    if(bytes>64*gpu_lab::mib)retain=false;
+    auto admits=[&](const gpu_lab::UmaMemory& ram){
+     return gpu_lab::admits_resize(ram,bytes,s.dw,s.dh,resident);
+    };
+    return (!radeon_||admits(read_uma_memory(device)))&&(!additional_limit||admits(*additional_limit));
+   };
+   if(!warm||!fits(true)){
+    // Re-read after releasing a mismatched or unaffordable working set.
     session_=Dx12ResizeSession{};
-    if(!warm||fault==Fault::Allocation||!device.active())return false;
+    warm=false;
+    if(!fits(false)){fault=Fault::Budget;return false;}
+   }
+   if(retain){
+    if(session_.run(device,*chosen,src,s.w,s.h,s.dw,s.dh,output,nullptr,&fault,reused,warm))return true;
+    session_=Dx12ResizeSession{};
+    if(!warm||fault==Fault::Budget||fault==Fault::Allocation||!device.active())return false;
     disable_reuse_=true;
+    // A failed warm update cannot transfer its reduced allowance to a retry.
+    if(!fits(false)){fault=Fault::Reuse;return false;}
     retry=true;
-   }else session_=Dx12ResizeSession{};
+   }
   }
   const bool ok=execute_dx12_resize(device,*chosen,src,s.w,s.h,s.dw,s.dh,output,nullptr,&fault);
   if(ok&&retry)fault=Fault::Reuse;

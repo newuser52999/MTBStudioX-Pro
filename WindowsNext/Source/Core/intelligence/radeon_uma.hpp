@@ -61,6 +61,15 @@ inline std::uint64_t uma_resize_bytes(unsigned w,unsigned h,unsigned dw,unsigned
     const auto input=uma_texture_pair(w,h),output=uma_texture_pair(dw,dh);
     return input&&output?input+output+4*mib:0;
 }
+// A fence-complete matching session already owns both textures, upload
+// and readback buffers. DXGI usage and available RAM already reflect them.
+// Still reserve overhead and the new CPU result, even on a warm hit.
+inline bool admits_resize(const UmaMemory& memory,std::uint64_t fresh_bytes,
+                          unsigned dw,unsigned dh,bool resident){
+    if(!dw||!dh||dw>16384||dh>16384)return false;
+    const auto additional=resident?4*mib:fresh_bytes;
+    return additional&&memory.permits(additional,4ull*dw*dh);
+}
 // Image preview keeps its filtered texture on the GPU, so it needs no
 // output readback. A CPU reduction needs only the *smaller* upload pair
 // plus a temporary RGBA result in system RAM.

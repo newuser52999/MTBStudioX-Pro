@@ -33,16 +33,18 @@ inline bool execute_dx12_provider(
   DXGI_QUERY_VIDEO_MEMORY_INFO info{};
   // A deferred study has no filters. Protect the original shader as well.
   const bool unified=filters?filters->radeon():is_radeon_890m(d);
-  if(unified){
-   // UMA staging, readback and the destination vector use system memory.
-   // Recheck after releasing a completed working set. This guard applies
-   // even to a shape for which the original shader is still selected.
+  // Verified candidates perform admission while holding their session
+  // lock. The original path always needs a fresh working set.
+  auto original_fits=[&]{
    const auto bytes=dx12_uma_bytes(d.device(),UmaWork::Resize,a,b,c,e);
-   const auto fits=[&]{return bytes&&read_uma_memory(d).permits(bytes,image_bytes(c,e));};
-   if(!fits()){
-    if(filters)filters->release_idle();
-    if(!filters||!fits()){report(gpu_lab::Fault::Budget);return false;}
-   }
+   auto fits=[&]{return gpu_lab::admits_resize(read_uma_memory(d),bytes,c,e,false);};
+   if(fits())return true;
+   if(!filters)return false;
+   filters->release_idle();
+   return fits();
+  };
+  if(unified){
+   if(!candidate&&!original_fits()){report(gpu_lab::Fault::Budget);return false;}
   }else if(d.memory(DXGI_MEMORY_SEGMENT_GROUP_LOCAL,info)){
    auto free=info.Budget>info.CurrentUsage?info.Budget-info.CurrentUsage:0;
    const auto need=image_bytes(a,b)+image_bytes(c,e)+64ull*1024*1024;
@@ -64,9 +66,10 @@ inline bool execute_dx12_provider(
    // the original pipeline cannot fix a capability or allocator failure.
    if(stage==gpu_lab::Fault::Setup&&d.active())return false;
    report(stage==gpu_lab::Fault::None?gpu_lab::Fault::Dispatch:stage);
-   if(!d.active()||(unified&&stage==gpu_lab::Fault::Allocation))return false;
+   if(!d.active()||stage==gpu_lab::Fault::Budget||stage==gpu_lab::Fault::Reuse||
+      (unified&&stage==gpu_lab::Fault::Allocation))return false;
    // Automatic should preserve the alpha-aware result when possible.
-   if(allow_cpu_fallback)return false;
+   if(allow_cpu_fallback||(unified&&!original_fits()))return false;
   }
   gpu_lab::Fault stage=gpu_lab::Fault::None;
   const bool ok=execute_dx12_resize(d,p,input,a,b,c,e,output,nullptr,&stage);
