@@ -56,6 +56,7 @@ if(TARGET mtb_stage_uma AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../../integra
   target_include_directories(mtb_stage_glb PRIVATE ../../..)
   mtb_stage_warnings(mtb_stage_glb)
   mtb_stage_test(stage_glb_tests mtb_stage_glb)
+  mtb_stage_test(stage_draw_tests mtb_stage_glb)
   mtb_stage_test(stage_recipe_tests mtb_stage_glb)
   target_include_directories(stage_glb_tests PRIVATE ../../..)
   # Exact recipe replay spans generation, placement sampling and GLB encoding.
@@ -103,7 +104,8 @@ if(MTB_V9E_TEST_EGL)
   endif()
   find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
   add_test(NAME stage_glb_render COMMAND "${Python3_EXECUTABLE}" -B
-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/render_stage_glb.py" "$<TARGET_FILE:stage_glb_tests>" "$<TARGET_FILE:stage_recipe_tests>")
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests/render_stage_glb.py" "$<TARGET_FILE:stage_glb_tests>" "$<TARGET_FILE:stage_recipe_tests>"
+    "$<TARGET_FILE:stage_draw_tests>")
   set_tests_properties(stage_glb_render PROPERTIES ENVIRONMENT "LIBGL_ALWAYS_SOFTWARE=1" TIMEOUT 60)
 endif()
 if(TARGET stage_glb_tests)

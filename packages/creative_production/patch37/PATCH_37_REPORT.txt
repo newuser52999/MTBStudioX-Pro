@@ -25,14 +25,14 @@ WindowsNext Core headers. The catalog adapter uses Windows BCrypt or, on
 non-Windows hosts, OpenSSL Crypto when available. Python 3.8+ enables the
 independent GLB decode test. Run ctest -N to check which suites were included.
 The standalone configuration has five suites. The complete configuration
-has ten, including stage_uma_tests, stage_glb_tests, stage_recipe_tests,
+has eleven, including stage_uma_tests, stage_glb_tests, stage_draw_tests, stage_recipe_tests,
 stage_store_tests and stage_glb_decode.
 The native project file test is enabled within stage_store_tests
 on Windows because HybridProjectSession includes Windows Imaging Component.
 
-For an eleventh test on Linux with Mesa EGL and the Python moderngl package,
+For an additional test on Linux with Mesa EGL and the Python moderngl package,
 add -DMTB_V9E_TEST_EGL=ON to the full configure command. stage_glb_render
-requests software rendering, draws all three generated fixtures with backface
+requests software rendering, draws three exports and one draw packet with backface
 culling, then checks every pixel for coverage, UVs, upward normals and finite
 height. Use ctest -V to see the reported OpenGL renderer and measured errors.
 
@@ -75,6 +75,17 @@ stores decimal string IDs and positions. These are markers without prop meshes.
 GLB contains positions, normals, UVs and triangle indices. The encoder checks
 the rounded height bounds used by the preview's float centre and size math.
 Reopening restores the asset reference and exported mesh bytes.
+
+Renderer handoff
+
+Include mtbx/production/stage_draw.hpp. Call prepare_stage_draw once for an
+editable stage or pass the original bundle and preview GLB, with the shared
+manager. The worker validates the full byte stream and prepares marker data
+on the rounded mesh. Retain the packet through the final upload read. Its
+two byte spans refer directly to the GLB. The terrain owner can be dropped.
+Vertex stride is 32 bytes, with float position, normal and UV offsets 0, 12
+and 24. The index span contains little-endian uint32 triangle indices.
+Markers retain 64-bit IDs. The host supplies prop geometry and GPU resources.
 
 Editable stages
 

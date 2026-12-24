@@ -1,4 +1,4 @@
-#include "mtbx/production/stage_glb.hpp"
+#include "mtbx/production/stage_draw.hpp"
 #include "integrations/GeometryProviderRegistry/glb.hpp"
 #include "stage_surface.hpp"
 #include "stage_recipe.hpp"
@@ -94,6 +94,13 @@ struct Json {
   number(static_cast<float>(v.y)); text(","); number(static_cast<float>(v.z)); text("]");
  }
 };
+StageDrawMarker draw_marker(const StageBundle& stage,const procgen::Placement& p) {
+ // Re-project after rounding X/Z. Rounding the original Y separately can
+ // float a marker above a steep, narrow cell.
+ const auto x=static_cast<float>(p.position.x),z=static_cast<float>(p.position.z);
+ const auto y=detail::sample_height<float>(stage.terrain,stage.terrain_mesh,x,z);
+ return {p.stable_id,x,static_cast<float>(y),z};
+}
 void metadata(Json& j,const StageBundle& stage,const StageBuildSettings* recipe) {
  const auto& m=stage.terrain_mesh;
  const auto n=m.vertices.size(),k=m.indices.size();
@@ -115,10 +122,8 @@ void metadata(Json& j,const StageBundle& stage,const StageBuildSettings* recipe)
   first=false;
   // Decimal strings keep 64-bit identifiers exact for JavaScript readers.
   j.text(R"({"id":")"); j.number(p.stable_id);
-  // Re-project at the rounded X/Z. Retaining the original Y can float a
-  // marker over a steep, narrow cell after narrowing the mesh to binary32.
-  const double x=static_cast<float>(p.position.x),z=static_cast<float>(p.position.z);
-  const double y=static_cast<float>(detail::sample_height<float>(stage.terrain,m,x,z));
+  const auto marker=draw_marker(stage,p);
+  const double x=marker.x,y=marker.y,z=marker.z;
   // Format the rounded values as doubles for JSON consumers using binary64.
   j.text(R"(","position":[)"); j.number(x); j.text(","); j.number(y);
   j.text(","); j.number(z); j.text("]}");
@@ -185,6 +190,40 @@ StagedGlb encode(const StageBundle& b,const StageBuildSettings* recipe,
  return {{},std::shared_ptr<const Bytes>(owner,&owner->data)};
 }
 
+StageDrawResult prepare_draw(const StageBundle& b,const StagedGlb& asset,
+ const StageBuildSettings* settings,std::shared_ptr<mtb::memory::MtbUmaMemoryManager> manager) {
+ if(!asset.status||!asset.bytes)
+  return {{Error::InvalidBundle,"missing stage GLB"},{}};
+ if(!manager) return {{Error::SharedMemoryDenied,"missing shared UMA manager"},{}};
+ // Public bundles and GLB handles can be mixed by a caller. Check the full
+ // stream before exposing offsets, even if the GLB container alone is valid.
+ const auto verified=encode(b,settings,&asset,{},asset.bytes->size());
+ if(!verified.status) return {verified.status,{}};
+ using Storage=detail::StageStorage<StageDrawPacket>;
+ const auto count=b.placements.size();
+ auto owner=count==0U?std::make_shared<Storage>():
+  Storage::reserve(std::move(manager),"V9E-render-markers",count*sizeof(StageDrawMarker));
+ if(!owner) return {{Error::SharedMemoryDenied,"draw marker reservation denied"},{}};
+ auto& packet=owner->data;
+ packet.markers.reserve(count);
+ if(packet.markers.capacity()>count)
+  return {{Error::MemoryBudgetExceeded,"draw marker capacity exceeds reservation"},{}};
+ for(const auto& p:b.placements) packet.markers.push_back(draw_marker(b,p));
+ const auto& mesh=b.terrain_mesh;
+ const auto vec=[](const procgen::Vec3& p) {
+  return std::array{static_cast<float>(p.x),static_cast<float>(p.y),static_cast<float>(p.z)};
+ };
+ packet.minimum=vec(mesh.bounds.minimum);
+ packet.maximum=vec(mesh.bounds.maximum);
+ packet.backing=asset.bytes;
+ const auto start=28U+mtb::geometry::glb_u32(*packet.backing,12U);
+ const auto binary=std::span<const unsigned char>(*packet.backing).subspan(start);
+ const auto vertex_bytes=mesh.vertices.size()*StageDrawPacket::vertex_stride;
+ packet.vertices=binary.first(vertex_bytes);
+ packet.indices=binary.subspan(vertex_bytes);
+ return {{},std::shared_ptr<const StageDrawPacket>(owner,&packet)};
+}
+
 // Call only after plan_stage has bounded dimensions and index counts.
 std::uint64_t binary_size(const StageBuildSettings& settings) noexcept {
  const std::uint64_t x=settings.terrain.samples_x,z=settings.terrain.samples_z;
@@ -200,6 +239,18 @@ EditableStage generate(const StageBuildSettings& settings,
  return {settings,std::move(resident.bundle),std::move(glb)};
 }
 } // namespace
+
+StageDrawResult prepare_stage_draw(const StageBundle& b,const StagedGlb& preview,
+ std::shared_ptr<mtb::memory::MtbUmaMemoryManager> manager) {
+ return prepare_draw(b,preview,nullptr,std::move(manager));
+}
+
+StageDrawResult prepare_stage_draw(const EditableStage& stage,
+ std::shared_ptr<mtb::memory::MtbUmaMemoryManager> manager) {
+ if(!stage||stage.settings.stage_id!=stage.bundle->stage_id)
+  return {{Error::InvalidBundle,"inconsistent editable stage"},{}};
+ return prepare_draw(*stage.bundle,stage.glb,&stage.settings,std::move(manager));
+}
 
 StagedGlb stage_terrain_glb(const StageBundle& b,
  std::shared_ptr<mtb::memory::MtbUmaMemoryManager> manager,std::uint64_t max_output_bytes) {

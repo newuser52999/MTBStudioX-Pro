@@ -1,0 +1,39 @@
+#pragma once
+#include "mtbx/production/stage_glb.hpp"
+#include <array>
+#include <span>
+
+namespace mtbx::production {
+struct StageDrawMarker {
+ std::uint64_t stable_id;
+ float x,y,z;
+};
+
+// Prepare once on a worker. Keep the shared packet through the last CPU
+// upload read. The views reference the verified GLB's BIN chunk directly.
+// Float32 position, normal, UV at byte offsets 0,12,24. Triangle indices
+// are unsigned 32-bit. Both views use GLB little-endian storage.
+struct StageDrawPacket {
+ StageDrawPacket()=default;
+ StageDrawPacket(const StageDrawPacket&)=delete;
+ StageDrawPacket& operator=(const StageDrawPacket&)=delete;
+ static constexpr std::size_t vertex_stride=32U;
+ static constexpr std::size_t index_stride=4U;
+ std::shared_ptr<const std::vector<unsigned char>> backing;
+ std::span<const unsigned char> vertices,indices;
+ std::array<float,3> minimum{},maximum{};
+ std::vector<StageDrawMarker> markers;
+};
+struct StageDrawResult {
+ Status status;
+ std::shared_ptr<const StageDrawPacket> packet;
+};
+
+// Use the corresponding overload for a canonical preview or editable export.
+// Neither overload accepts an arbitrary external mesh. The host retains
+// responsibility for delivery to the graphics API and device memory.
+[[nodiscard]] StageDrawResult prepare_stage_draw(const StageBundle&,const StagedGlb&,
+ std::shared_ptr<mtb::memory::MtbUmaMemoryManager>);
+[[nodiscard]] StageDrawResult prepare_stage_draw(const EditableStage&,
+ std::shared_ptr<mtb::memory::MtbUmaMemoryManager>);
+} // namespace mtbx::production

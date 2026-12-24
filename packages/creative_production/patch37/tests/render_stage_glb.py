@@ -12,7 +12,7 @@ import moderngl as gl
 from verify_stage_glb import require
 
 
-def draw(ctx, program, target, path):
+def draw(ctx, program, target, path, packet=None):
     data = path.read_bytes()
     size, = struct.unpack_from("<I", data, 12)
     doc = json.loads(data[20:20 + size])
@@ -21,11 +21,23 @@ def draw(ctx, program, target, path):
     width, _, depth = doc["accessors"][0]["max"]
     program["extent"].value = (width, depth)
 
-    def upload(view):
+    def stream(view):
         start = 28 + size + view.get("byteOffset", 0)
-        return ctx.buffer(memoryview(data)[start:start + view["byteLength"]])
+        return memoryview(data)[start:start + view["byteLength"]]
 
-    vbo, ibo = upload(vertices), upload(indices)
+    vertex_data, index_data = stream(vertices), stream(indices)
+    if packet:
+        raw_vertices, raw_indices, raw_markers = packet
+        # Use the actual draw packet after the C++ terrain owner was dropped.
+        require(raw_vertices == vertex_data and raw_indices == index_data, "draw stream mismatch")
+        vertex_data, index_data = raw_vertices, raw_indices
+        markers = doc["nodes"][0]["extras"]["mtbxPlacements"]
+        require(len(raw_markers) == len(markers) == 64, "marker count")
+        for line, marker in zip(raw_markers, markers):
+            identity, *coords = line.split()
+            require(identity == marker["id"] and list(map(float, coords)) == marker["position"],
+                    "draw marker differs from saved GLB")
+    vbo, ibo = ctx.buffer(vertex_data), ctx.buffer(index_data)
     mesh = ctx.vertex_array(program, [(vbo, "3f 3f 2f", "pos", "normal", "uv")],
                             ibo, index_element_size=4)
     target.clear(-1, -1, -1, -1)
@@ -55,6 +67,8 @@ if __name__ == "__main__":
         paths = [Path(root) / name for name in ("stage.glb", "fine.glb", "editable.glb")]
         subprocess.run([sys.argv[1], *paths[:2]], check=True)
         subprocess.run([sys.argv[2], paths[2]], check=True)
+        packet = [Path(root) / name for name in ("draw.glb", "vertices.bin", "indices.bin", "markers.txt")]
+        subprocess.run([sys.argv[3], *packet], check=True)
         ctx = gl.create_standalone_context(require=330, backend="egl")
         print(ctx.info["GL_VERSION"], ctx.info["GL_RENDERER"])
         program = ctx.program(vertex_shader="""#version 330
@@ -77,3 +91,5 @@ if __name__ == "__main__":
         ctx.enable(gl.CULL_FACE)
         for path in paths:
             draw(ctx, program, target, path)
+        draw(ctx, program, target, packet[0], (packet[1].read_bytes(), packet[2].read_bytes(),
+                                              packet[3].read_text().splitlines()))
