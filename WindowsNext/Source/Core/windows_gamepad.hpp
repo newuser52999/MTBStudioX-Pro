@@ -2,7 +2,7 @@
 #include "gamepad_mapping.hpp"
 #ifdef _WIN32
 #include <windows.h>
-#include <Xinput.h>
+#include <xinput.h>
 namespace mtb::input {
 class XInputDevices {
  HMODULE library_=nullptr;

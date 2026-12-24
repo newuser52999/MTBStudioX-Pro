@@ -1,0 +1,31 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE PATCH 31
+Append-Only Algorithm Learning Ledger
+
+PURPOSE
+Preserve durable explanations and evidence when algorithms fail, are rejected, superseded or retired, so executable code can be removed without discarding useful lessons.
+
+ADDED
+- Versioned learning record schema with algorithm/version, workload, platform, evidence reference and timestamp.
+- Outcome and artifact-state fields distinguish accepted, rejected, failed, superseded and retired implementations.
+- Required reason and lesson; optional limitations, replacement and restoration condition.
+- Append-only length-prefixed record serialization.
+- FNV-1a checksum for accidental corruption detection (not cryptographic authenticity).
+- Twelve standalone regression checks and CMake/CTest target.
+
+SAFETY
+- This component records supplied claims; it does not verify benchmark evidence itself.
+- Evidence references must resolve to immutable benchmark/evaluation artifacts in a future integration.
+- No automatic source deletion, model training, algorithm promotion or production runtime mutation.
+- File appends are not a transactional database and concurrent writers need external serialization.
+- No encryption, access control, tamper-proof signatures, parser/recovery tool or schema migration yet.
+- Source/tests authored but not compiled or executed here.
+
+NEXT
+- Add a strict reader/parser and checksum verification.
+- Add stable links to Patch 27 evaluation, Patch 28 benchmark and Patch 29 telemetry records.
+- Add privacy/retention controls and safe compaction without losing lesson history.
+- Integrate with Patch 30 as shadow-mode recommendations only.
+
+BOUNDARIES
+- Isolated Patch 31 branch stacked on Patch 30.
+- No main, Editor, AppShell, root CMakeLists.txt or CI changes.

@@ -11,9 +11,8 @@
 #include <sapi.h>
 #include <wrl/client.h>
 #include <cstdint>
-#include <filesystem>
-#include <fstream>
-#include <iterator>
+#include <cstring>
+#include <ole2.h>
 #include <string>
 #include <vector>
 #ifdef _MSC_VER
@@ -86,31 +85,45 @@ public:
    Ptr<ISpObjectToken> token;
    if(!find_token(mtb::text::utf8_to_wide(request.voice_id),token)||FAILED(voice->SetVoice(token.Get())))return false;
   }
-  wchar_t folder[MAX_PATH+1]{};
-  if(!GetTempPathW(MAX_PATH+1,folder))return false;
-  wchar_t file[MAX_PATH+1]{};
-  if(!GetTempFileNameW(folder,L"mtv",0,file))return false;   // creates a unique empty file
-  struct Remove{const wchar_t* path;~Remove(){DeleteFileW(path);}} remove{file};
+  // Route SAPI directly to PCM in memory. Neither Preview nor Keep needs
+  // a writable TEMP folder, a file-backed SAPI stream or an output device.
+  Ptr<IStream> pcm;
+  if(FAILED(CreateStreamOnHGlobal(nullptr,TRUE,pcm.GetAddressOf())))return false;
   WAVEFORMATEX format{};
   format.wFormatTag=WAVE_FORMAT_PCM;format.nChannels=1;format.nSamplesPerSec=22050;format.wBitsPerSample=16;
   format.nBlockAlign=static_cast<WORD>(format.nChannels*format.wBitsPerSample/8);
   format.nAvgBytesPerSec=format.nSamplesPerSec*format.nBlockAlign;
   Ptr<ISpStream> stream;
   if(FAILED(CoCreateInstance(CLSID_SpStream,nullptr,CLSCTX_ALL,IID_PPV_ARGS(&stream)))||
-     FAILED(stream->BindToFile(file,SPFM_CREATE_ALWAYS,&SPDFID_WaveFormatEx,&format,0))||
-     FAILED(voice->SetOutput(stream.Get(),TRUE)))return false;
+     FAILED(stream->SetBaseStream(pcm.Get(),SPDFID_WaveFormatEx,&format))||
+     FAILED(voice->SetOutput(stream.Get(),FALSE)))return false;
   // SPF_IS_NOT_XML: the line is spoken as written, never parsed as markup.
   const HRESULT spoken=voice->Speak(text.c_str(),SPF_IS_NOT_XML|SPF_PURGEBEFORESPEAK,nullptr);
-  voice->SetOutput(nullptr,FALSE);
-  const HRESULT closed=stream->Close();
-  stream.Reset();voice.Reset();
-  if(FAILED(spoken)||FAILED(closed))return false;
-  std::ifstream in(std::filesystem::path(file),std::ios::binary);
-  if(!in)return false;
-  encoded_audio.assign(std::istreambuf_iterator<char>(in),{});
-  if(encoded_audio.size()<=44||encoded_audio[0]!='R'||encoded_audio[1]!='I'||encoded_audio[2]!='F'||encoded_audio[3]!='F'){
-   encoded_audio.clear();return false;
-  }
+  voice.Reset();
+  if(FAILED(spoken)||FAILED(stream->Close()))return false;
+  stream.Reset();
+
+  // SetBaseStream writes raw samples, unlike BindToFile. Wrap exactly the
+  // reported byte count (HGLOBAL capacity can exceed the stream length).
+  STATSTG stat{};
+  constexpr ULONG max_bytes=2U*64U*1024U*1024U; // decoder limit for mono PCM16
+  if(FAILED(pcm->Stat(&stat,STATFLAG_NONAME))||!stat.cbSize.QuadPart||
+     stat.cbSize.QuadPart>max_bytes||stat.cbSize.QuadPart%format.nBlockAlign||
+     FAILED(pcm->Seek({},STREAM_SEEK_SET,nullptr)))return false;
+  const auto size=static_cast<ULONG>(stat.cbSize.QuadPart);
+  std::vector<std::uint8_t> wav(44U+size);
+  ULONG read=0;
+  if(FAILED(pcm->Read(wav.data()+44,size,&read))||read!=size)return false;
+  // Windows is little endian. PCM fmt stores the first 16 bytes of WAVEFORMATEX.
+  const DWORD riff_size=36U+size,fmt_size=16U;
+  std::memcpy(wav.data(),"RIFF",4);
+  std::memcpy(wav.data()+4,&riff_size,4);
+  std::memcpy(wav.data()+8,"WAVEfmt ",8);
+  std::memcpy(wav.data()+16,&fmt_size,4);
+  std::memcpy(wav.data()+20,&format,fmt_size);
+  std::memcpy(wav.data()+36,"data",4);
+  std::memcpy(wav.data()+40,&size,4);
+  encoded_audio.swap(wav);
   return true;
  }
 };

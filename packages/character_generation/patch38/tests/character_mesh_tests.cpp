@@ -150,6 +150,18 @@ int main() {
  // Reject collapsed geometry, then test weight calculation on intact triangles.
  if(character::generate_humanoid_mesh(recipe,distant_rig).status.error!=
     character::Error::NonFiniteGeometry) return 80;
+ for(const auto& joint:distant_rig.joints) {
+  auto point=joint.bind_position;
+  point.z=1.0e154;
+  character::SkinInfluence skin{};
+  if(!character::compute_skin_weights(point,distant_rig,skin)) return 18;
+  double sum=0.0;
+  for(std::size_t slot=0;slot<4U;++slot) {
+   if(skin.weights[slot]<=0.0||skin.joints[slot]>=distant_rig.joints.size()) return 19;
+   sum+=skin.weights[slot];
+  }
+  if(!std::isfinite(sum)||std::abs(sum-1.0)>1.0e-8) return 19;
+ }
  const auto distant_mesh=character::rebuild_skin_weights(mesh.mesh,distant_rig);
  if(!distant_mesh.success||!character::validate_skin_weights(distant_mesh.repaired_mesh)) return 18;
  for(const auto& vertex:distant_mesh.repaired_mesh.vertices) {

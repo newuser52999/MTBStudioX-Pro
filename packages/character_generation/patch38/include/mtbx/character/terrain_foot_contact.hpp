@@ -25,10 +25,10 @@ inline bool sample_terrain_surface(const procgen::Terrain& terrain,double x,doub
  if(count>1'048'576ULL||terrain.heights.size()!=static_cast<std::size_t>(count)) return false;
  constexpr double epsilon=1.0e-9;
  if(x< -epsilon||z< -epsilon||x>terrain.size_x+epsilon||z>terrain.size_z+epsilon) return false;
- const double gx=std::clamp(x,0.0,terrain.size_x)*
-  static_cast<double>(terrain.samples_x-1U)/terrain.size_x;
- const double gz=std::clamp(z,0.0,terrain.size_z)*
-  static_cast<double>(terrain.samples_z-1U)/terrain.size_z;
+ const double gx=std::clamp(x,0.0,terrain.size_x)/terrain.size_x*
+  static_cast<double>(terrain.samples_x-1U);
+ const double gz=std::clamp(z,0.0,terrain.size_z)/terrain.size_z*
+  static_cast<double>(terrain.samples_z-1U);
  const auto ix=static_cast<std::uint32_t>(std::min(std::floor(gx),
   static_cast<double>(terrain.samples_x-2U)));
  const auto iz=static_cast<std::uint32_t>(std::min(std::floor(gz),

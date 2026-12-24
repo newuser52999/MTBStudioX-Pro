@@ -1,14 +1,33 @@
+from contextlib import chdir
+import io
 import json
 import tempfile
 import subprocess
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 from PIL import Image, ImageDraw
-from generate import publish, request, WIDTH, HEIGHT
+from generate import publish, request, worker, WIDTH, HEIGHT
 
 
 class VideoTests(unittest.TestCase):
+    def test_worker_uses_editor_folder_only(self):
+        job = request("test scene", 42, 49)
+        payload = json.dumps({k: job[k] for k in ("prompt", "seed", "frames")}).encode()
+        with tempfile.TemporaryDirectory() as folder, chdir(folder):
+            selected = Path.cwd()
+            with (
+                patch("generate.sys.stdin") as stdin,
+                patch("generate.infer", return_value=[]),
+                patch("generate.publish") as save,
+                patch("generate.os.startfile", create=True),
+                patch("builtins.print"),
+            ):
+                stdin.buffer = io.BytesIO(payload)
+                worker()
+                save.assert_called_once_with(selected, job, [])
+
     def test_export(self):
         job = request("synthetic moving circle", 42, 49)
         job.update(model="test fixture", revision=None, license=None)

@@ -1,0 +1,42 @@
+MTBSTUDIOX PRO — PATCH 33
+Stage, Character and Asset Generation Contracts
+
+SCOPE
+This patch explicitly adds the three missing creative-production domains:
+1. Stage/environment generation.
+2. Character creation and animation preparation.
+3. Reusable asset ingestion, normalization and packaging.
+
+STAGE PIPELINE REQUIRED GATES
+Concept, geometry, materials, terrain, collision, navigation, lighting, LOD, validation.
+Supports dependencies for terrain/world assembly, collision, navmesh and lighting.
+Future generators should emit terrain/mesh data, modular props, foliage, set dressing,
+collision meshes, navigation data, lighting setups and streaming/LOD metadata.
+
+CHARACTER PIPELINE REQUIRED GATES
+Concept, geometry, topology, UV layout, materials, rigging, skinning, animation, validation.
+Future generators should emit body/proportion variants, meshes, topology, UVs, PBR materials,
+skeletons, skin weights, facial rigs, retarget maps, locomotion/combat animation and LODs.
+
+ASSET PIPELINE REQUIRED GATES
+Source ingest, import, normalize, materials, LOD, validation, package.
+Future adapters should cover image, texture, mesh, model, rig, animation, audio, video,
+VFX, shader, scene and prefab assets, with format conversion and dependency manifests.
+
+COMMON CONTRACT
+- Explicit resource budgets for vertices, triangles, texture bytes and memory.
+- Deterministic stage IDs and dependency graph validation (missing edges and cycles rejected).
+- Artifact provenance: source, generator version, seed, licence and evidence references.
+- Licence approval and validation evidence required before artifact acceptance.
+- Production approval remains a separate explicit gate.
+- C++20 standalone library and 16 regression checks.
+
+LIMITATIONS
+This patch implements pipeline contracts and validation, not the actual mesh, terrain,
+character, rigging, texture or asset-generation algorithms. No model download or third-party
+source is bundled. Tests are authored but have not been compiled or executed here.
+No GUI, Editor, AppShell, root CMakeLists.txt or CI changes.
+
+NEXT
+Implement concrete generators/adapters behind these stable contracts, then connect them to
+Studio Game, 3D Asset, Animation, Movie and Simulation workflows and the six gameplay profiles.

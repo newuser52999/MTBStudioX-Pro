@@ -1,0 +1,39 @@
+MTBSTUDIOX PRO — PATCH 34
+Five-Studio Shared Asset Registry and Assignment Contracts
+
+STUDIOS
+Game, 3D Asset, Animation, Movie, Simulation.
+
+GAME PROFILES
+AAA Racing, Survival Horror, Platformer/Metroidvania, Beat 'em Up/Fighting,
+SIM MAKE, AAA FPS. Profiles are optional for non-game studio use.
+
+SHARED ASSET TYPES
+Mesh, character, skeleton, animation clip, material, texture, terrain, stage,
+collision, navigation, audio, video, VFX, shader and prefab.
+
+ADDED
+- Shared asset registry with unique artifact IDs.
+- Explicit studio and game-profile compatibility allowlists.
+- Artifact provenance and validation gate reuse from Patch 33.
+- Requires approved licence, validation evidence and separate production approval before publishing.
+- Memory-budget check at assignment time.
+- 17 standalone regression checks and CMake/CTest target.
+
+LIMITATIONS
+- Registry is currently in-memory; no persistence, version migration, content-addressed storage,
+  dependency graph resolution, import/export adapter or GUI integration.
+- Hash is required metadata but this package does not calculate or verify cryptographic hashes.
+- Asset kind and target compatibility policy require production review.
+- No actual generation, rendering, animation retargeting or export is implemented here.
+- Tests authored but not compiled or executed in this environment.
+
+NEXT
+- Add persistent content-addressed asset storage and versioned dependency manifests.
+- Add studio-specific generator adapters and game-profile export validation.
+- Connect project V9 asset records and existing Studio ReCreate/ReEdit workflows without
+  replacing or bypassing their approved clone/edit semantics.
+
+BOUNDARIES
+- Isolated Patch 34 branch stacked on Patch 33.
+- No main, Editor, AppShell, root CMakeLists.txt or CI changes.

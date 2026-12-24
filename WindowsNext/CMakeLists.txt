@@ -9,6 +9,28 @@ add_executable(mtbstudiox_pro WIN32 Source/AppShell/main.cpp)
 target_compile_definitions(mtbstudiox_pro PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
 target_link_libraries(mtbstudiox_pro PRIVATE user32 gdi32 shell32 ole32 uuid dxgi d3d12 psapi windowscodecs comdlg32 d3dcompiler dbghelp winmm sapi)
 target_sources(mtbstudiox_pro PRIVATE Source/Core/audio_optional_codec_decoder.cpp)
+target_compile_definitions(mtbstudiox_pro PRIVATE MTB_GROUNDED_PREVIEW)
+# Compile the generator with the application's own MSVC runtime selection.
+target_sources(mtbstudiox_pro PRIVATE Source/Core/grounded_preview.cpp
+  "${CMAKE_CURRENT_SOURCE_DIR}/../packages/character_generation/patch38/src/skeleton_pose.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../packages/character_generation/patch38/src/two_bone_ik.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../packages/procedural_generation/patch35/src/generation.cpp")
+target_include_directories(mtbstudiox_pro PRIVATE
+  "${CMAKE_CURRENT_SOURCE_DIR}/../packages/character_generation/patch38/include"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../packages/procedural_generation/patch35/include")
+if(MINGW)
+  target_link_options(mtbstudiox_pro PRIVATE -municode)
+  target_sources(mtbstudiox_pro PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../packages/mingw_windows_guids.cpp")
+  target_link_libraries(mtbstudiox_pro PRIVATE msimg32 mfplat mfreadwrite mfuuid ksuser)
+  set(MTB_RESIZE_CSO "" CACHE FILEPATH "Precompiled resize_rgba.cso for MinGW packaging")
+  if(MTB_RESIZE_CSO)
+    add_custom_target(mtb_copy_resize_shader
+      COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:mtbstudiox_pro>"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${MTB_RESIZE_CSO}"
+        "$<TARGET_FILE_DIR:mtbstudiox_pro>/resize_rgba.cso" VERBATIM)
+    add_dependencies(mtbstudiox_pro mtb_copy_resize_shader)
+  endif()
+endif()
 set_target_properties(mtbstudiox_pro PROPERTIES OUTPUT_NAME "MTBStudioX Pro")
 # Build version stamped into the executable (Properties > Details). The
 # full-regression workflow sets it; local builds stay 0.0.0.0.
@@ -87,6 +109,10 @@ endfunction()
 
 # Full regression is opt-in; routine development uses a focused smoke suite.
 option(MTB_FULL_TEST_SUITE "Build every MTBStudioX regression test" OFF)
+# The packages entry point already adds these targets before WindowsNext.
+if(WIN32 AND BUILD_TESTING AND MTB_FULL_TEST_SUITE AND NOT TARGET mtb_grounded_character)
+ add_subdirectory(../packages pro_modules)
+endif()
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(settings_test Tests/settings_test.cpp)
  add_test(NAME settings_test COMMAND settings_test)

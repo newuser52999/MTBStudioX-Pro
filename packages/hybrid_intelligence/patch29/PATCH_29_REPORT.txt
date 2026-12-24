@@ -1,0 +1,27 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE PATCH 29
+Hardware Resource Telemetry Model and Budget Assessment
+
+ADDED
+- Normalized optional CPU/GPU utilization, process/GPU memory, temperature and power metrics.
+- Unsupported sensors are absent, never fabricated as zero.
+- Validation for percentages and finite non-negative temperature/power values.
+- Configurable process-memory, GPU-memory, thermal and power budgets.
+- WithinBudget / NearBudget / OverBudget / Unknown / Invalid assessment.
+- Bounded 256-sample history, newest lookup and peak-memory queries.
+- Thirteen deterministic regression checks and standalone CMake/CTest target.
+
+LIMITATIONS
+- This patch defines the telemetry model and budget logic; it does NOT yet read actual Windows, Linux, AMD GPU, HIP, Vulkan or sensor APIs.
+- UMA allocation semantics differ from dedicated VRAM; platform providers must document what each measurement represents.
+- Source/tests are authored but have not been compiled or executed here.
+- No production runtime integration or automatic throttling/algorithm selection.
+
+NEXT
+- Implement separate Windows/Linux process and system providers.
+- Add AMD GPU telemetry through supported interfaces with graceful unavailable status.
+- Correlate resource samples with Patch 28 benchmark IDs and Patch 27 evaluation records.
+- Add conservative scheduler recommendations without automatically changing live workloads.
+
+BOUNDARIES
+- Isolated Patch 29 branch stacked on Patch 28.
+- No main, Editor, AppShell, root CMakeLists.txt or CI changes.
