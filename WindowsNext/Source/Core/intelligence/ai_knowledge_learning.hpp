@@ -30,6 +30,11 @@ namespace mtb::ai::v2 {
 
 enum class StudioDomain : std::uint8_t { Shared, Game, Asset3D, Animation, Movie, Simulation };
 enum class LearningOutcome : std::uint8_t { Succeeded, Partial, Failed };
+// Provenance class for numeric benchmark evidence; never infer this from `verified`.
+enum class BenchmarkEvidenceKind : std::uint8_t {
+  NotRecorded, Estimated, Simulated, Measured, IndependentlyReproduced,
+  LegacyUnclassified
+};
 // Controls whether recall returns candidate implementations or learning lessons.
 enum class RecallPurpose : std::uint8_t {
   CandidateAlgorithms,
@@ -410,6 +415,7 @@ struct AlgorithmLearningRecord {
   std::string why_explanation;
   std::string metric_name;
   double metric_value = 0.0;
+  BenchmarkEvidenceKind benchmark_evidence = BenchmarkEvidenceKind::NotRecorded;
   std::string hardware_backend;
   double quality_score = 0.0;
   std::uint64_t tick = 0;
@@ -448,7 +454,14 @@ class EnhancedEpisodicMemoryStore final {
         static_cast<unsigned>(r.studio) > static_cast<unsigned>(StudioDomain::Simulation) ||
         static_cast<unsigned>(r.outcome) > static_cast<unsigned>(LearningOutcome::Failed) ||
         !std::isfinite(r.metric_value) || !std::isfinite(r.quality_score) ||
-        r.quality_score < 0.0 || r.quality_score > 1.0 || r.tags.size() > 64)
+        r.quality_score < 0.0 || r.quality_score > 1.0 ||
+        static_cast<unsigned>(r.benchmark_evidence) >
+          static_cast<unsigned>(BenchmarkEvidenceKind::LegacyUnclassified) ||
+        (r.metric_name.empty() &&
+          r.benchmark_evidence != BenchmarkEvidenceKind::NotRecorded) ||
+        (!r.metric_name.empty() &&
+          r.benchmark_evidence == BenchmarkEvidenceKind::NotRecorded) ||
+        r.tags.size() > 64)
       return false;
     for (auto n : fields) if (n > kMaxField) return false;
     for (const auto& t : r.tags) if (t.empty() || t.size() > 128) return false;
@@ -457,14 +470,18 @@ class EnhancedEpisodicMemoryStore final {
   static std::string serialise(const std::vector<AlgorithmLearningRecord>& records,
                                std::size_t retired) {
     std::ostringstream out;
-    out << records.size() << ' ' << retired << '\n';
+    // V2 adds explicit benchmark evidence classification. The loader still
+    // accepts the legacy unversioned record payload as V1.
+    out << "V2 " << records.size() << ' ' << retired << '\n';
     for (const auto& r : records) {
       out << std::quoted(r.id) << ' ' << std::quoted(r.content_id) << ' '
           << static_cast<unsigned>(r.studio) << ' ' << std::quoted(r.algorithm_id) << ' '
           << std::quoted(r.profile_name) << ' ' << std::quoted(r.parameters_summary) << ' '
           << static_cast<unsigned>(r.outcome) << ' ' << std::quoted(r.root_cause) << ' '
           << std::quoted(r.why_explanation) << ' ' << std::quoted(r.metric_name) << ' '
-          << std::setprecision(17) << r.metric_value << ' ' << std::quoted(r.hardware_backend) << ' '
+          << std::setprecision(17) << r.metric_value << ' '
+          << static_cast<unsigned>(r.benchmark_evidence) << ' '
+          << std::quoted(r.hardware_backend) << ' '
           << r.quality_score << ' ' << r.tick << ' ' << static_cast<int>(r.verified) << ' '
           << std::quoted(r.formula) << ' ' << std::quoted(r.implementation_reference) << ' '
           << std::quoted(r.provenance) << ' ' << std::quoted(r.licence) << ' ' << r.tags.size() << '\n';
@@ -477,27 +494,46 @@ class EnhancedEpisodicMemoryStore final {
                           std::size_t& retired, std::size_t cap) {
     std::istringstream in{std::string(payload)};
     std::size_t count = 0;
-    if (!(in >> count >> retired) || count > cap) return false;
+    std::string payload_version;
+    if (!(in >> payload_version)) return false;
+    const bool version2 = payload_version == "V2";
+    if (version2) {
+      if (!(in >> count >> retired)) return false;
+    } else {
+      std::istringstream legacy_count(payload_version);
+      if (!(legacy_count >> count)) return false;
+      legacy_count >> std::ws;
+      if (!legacy_count.eof() || !(in >> retired)) return false;
+    }
+    if (count > cap) return false;
     std::vector<AlgorithmLearningRecord> next;
     next.reserve(count);
     std::unordered_set<std::string> ids, hashes;
     for (std::size_t i=0; i<count; ++i) {
       AlgorithmLearningRecord r;
-      unsigned studio = 0, outcome = 0;
+      unsigned studio = 0, outcome = 0, benchmark_evidence = 0;
       int verified = 0;
       std::size_t tag_count = 0;
       if (!(in >> std::quoted(r.id) >> std::quoted(r.content_id) >> studio >>
         std::quoted(r.algorithm_id) >> std::quoted(r.profile_name) >>
         std::quoted(r.parameters_summary) >> outcome >> std::quoted(r.root_cause) >>
-        std::quoted(r.why_explanation) >> std::quoted(r.metric_name) >> r.metric_value >>
-        std::quoted(r.hardware_backend) >> r.quality_score >> r.tick >> verified >>
+        std::quoted(r.why_explanation) >> std::quoted(r.metric_name) >> r.metric_value))
+        return false;
+      if (version2 && !(in >> benchmark_evidence)) return false;
+      if (!(in >> std::quoted(r.hardware_backend) >> r.quality_score >> r.tick >> verified >>
         std::quoted(r.formula) >> std::quoted(r.implementation_reference) >>
         std::quoted(r.provenance) >> std::quoted(r.licence) >> tag_count) ||
         studio > static_cast<unsigned>(StudioDomain::Simulation) ||
         outcome > static_cast<unsigned>(LearningOutcome::Failed) ||
+        benchmark_evidence >
+          static_cast<unsigned>(BenchmarkEvidenceKind::LegacyUnclassified) ||
         (verified != 0 && verified != 1) || tag_count > 64) return false;
       r.studio = static_cast<StudioDomain>(studio);
       r.outcome = static_cast<LearningOutcome>(outcome);
+      r.benchmark_evidence = version2
+          ? static_cast<BenchmarkEvidenceKind>(benchmark_evidence)
+          : (r.metric_name.empty() ? BenchmarkEvidenceKind::NotRecorded
+                                   : BenchmarkEvidenceKind::LegacyUnclassified);
       r.verified = verified != 0;
       r.tags.resize(tag_count);
       for (auto& t : r.tags) if (!(in >> std::quoted(t))) return false;
@@ -533,13 +569,27 @@ public:
         // verification, quality and observation tick are evolving evidence.
         // Promote an existing record when stronger evidence arrives instead
         // of discarding that update as a duplicate.
+        const auto evidence_rank = [](BenchmarkEvidenceKind kind) {
+          switch (kind) {
+            case BenchmarkEvidenceKind::Estimated: return 1;
+            case BenchmarkEvidenceKind::Simulated: return 2;
+            case BenchmarkEvidenceKind::Measured: return 3;
+            case BenchmarkEvidenceKind::IndependentlyReproduced: return 4;
+            case BenchmarkEvidenceKind::NotRecorded:
+            case BenchmarkEvidenceKind::LegacyUnclassified: return 0;
+          }
+          return 0;
+        };
+        const bool evidence_improved =
+            evidence_rank(r.benchmark_evidence) >
+            evidence_rank(current.benchmark_evidence);
         const bool improved =
-            (r.verified && !current.verified) ||
-            r.quality_score > current.quality_score ||
-            r.tick > current.tick;
+            (r.verified && !current.verified) || evidence_improved ||
+            r.quality_score > current.quality_score || r.tick > current.tick;
         if (!improved) return false;
 
         current.verified = current.verified || r.verified;
+        if (evidence_improved) current.benchmark_evidence = r.benchmark_evidence;
         current.quality_score = std::max(current.quality_score, r.quality_score);
         current.tick = std::max(current.tick, r.tick);
         return true;

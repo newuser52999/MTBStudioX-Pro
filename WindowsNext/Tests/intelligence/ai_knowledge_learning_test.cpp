@@ -162,12 +162,62 @@ int main() {
   failure.why_explanation = "Integral windup oscillated violently off-track after hairpin apex.";
   failure.metric_name = "lateral_error_m";
   failure.metric_value = 4.7;
+  failure.benchmark_evidence = BenchmarkEvidenceKind::Measured;
   failure.hardware_backend = "cpu";
   failure.quality_score = 0.1;
   failure.tick = 1;
   failure.verified = true;
   failure.tags = {"racing", "pid", "oscillation"};
   check(store.record(failure), "Record verified failure with root cause and explanation");
+
+  AlgorithmLearningRecord unclassified_metric = failure;
+  unclassified_metric.id = "lr:unclassified-metric";
+  unclassified_metric.metric_name = "frame_time_ms";
+  unclassified_metric.metric_value = 16.7;
+  unclassified_metric.benchmark_evidence = BenchmarkEvidenceKind::NotRecorded;
+  check(!store.record(unclassified_metric),
+    "Reject numeric benchmark metrics without an explicit evidence classification");
+
+  EnhancedEpisodicMemoryStore evidence_store(2);
+  AlgorithmLearningRecord estimated_metric = failure;
+  estimated_metric.id = "lr:estimated-metric";
+  estimated_metric.metric_name = "estimated_frame_time_ms";
+  estimated_metric.metric_value = 12.0;
+  estimated_metric.benchmark_evidence = BenchmarkEvidenceKind::Estimated;
+  check(evidence_store.record(estimated_metric),
+    "Accept explicitly classified estimated benchmark evidence");
+  AlgorithmLearningRecord invalid_evidence = failure;
+  invalid_evidence.id = "lr:invalid-evidence";
+  invalid_evidence.benchmark_evidence = static_cast<BenchmarkEvidenceKind>(255);
+  check(!evidence_store.record(invalid_evidence),
+    "Reject invalid benchmark evidence classifications");
+  auto independently_reproduced = estimated_metric;
+  independently_reproduced.id = "lr:independently-reproduced-metric";
+  independently_reproduced.benchmark_evidence =
+      BenchmarkEvidenceKind::IndependentlyReproduced;
+  bool evidence_deduped = false;
+  check(evidence_store.record(independently_reproduced, &evidence_deduped) &&
+        evidence_deduped && evidence_store.size() == 1,
+    "Duplicate benchmark record is promoted when evidence is independently reproduced");
+  const auto promoted_benchmark = evidence_store.recall(
+      "estimated frame time", StudioDomain::Game, 1, false,
+      RecallPurpose::AllEvidence);
+  check(!promoted_benchmark.empty() &&
+        promoted_benchmark.front().benchmark_evidence ==
+          BenchmarkEvidenceKind::IndependentlyReproduced,
+    "Higher benchmark evidence classification survives duplicate promotion");
+  const auto evidence_file = dir / "benchmark-evidence.mtblearn";
+  check(evidence_store.save_to_file(evidence_file),
+    "Persist explicit benchmark evidence classification");
+  EnhancedEpisodicMemoryStore evidence_reloaded(2);
+  check(evidence_reloaded.load_from_file(evidence_file),
+    "Reload benchmark evidence classification");
+  const auto estimated_reloaded = evidence_reloaded.recall(
+      "estimated frame time", StudioDomain::Game, 2, false,
+      RecallPurpose::AllEvidence);
+  check(!estimated_reloaded.empty() &&
+        estimated_reloaded.front().benchmark_evidence == BenchmarkEvidenceKind::Estimated,
+    "Estimated benchmark provenance survives persistence round-trip");
 
   auto duplicate = failure;
   duplicate.id = "lr:fail-pid-duplicate";
@@ -387,6 +437,13 @@ int main() {
   check(restored.load_from_file_with_backup(file) && restored.size() == 4,
     "Backup recovery restores prior verified learning records");
   check(restored.retired_count() == 3, "Retired-record count persists");
+
+  const auto measured_recall = restored.recall(
+      "lateral error", StudioDomain::Game, 4, false,
+      RecallPurpose::FailureLessons);
+  check(!measured_recall.empty() &&
+        measured_recall.front().benchmark_evidence == BenchmarkEvidenceKind::Measured,
+    "Benchmark evidence classification survives save and reload");
 
   std::atomic_bool thread_failed{false};
   EnhancedEpisodicMemoryStore concurrent(256);
