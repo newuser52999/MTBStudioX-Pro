@@ -71,7 +71,7 @@ bool build_environment_block(const std::vector<EnvironmentVariable>& variables,
 }
 
 namespace {
-Result fail(Status s,const wchar_t* message,DWORD error=0u){Result r{};r.status=s;r.message=message;r.native_error=error;return r;}
+Result fail(Status s,const wchar_t* message,std::uint32_t error=0u){Result r{};r.status=s;r.message=message;r.native_error=error;return r;}
 #if defined(_WIN32)
 struct LocalMem { void* p{nullptr};~LocalMem(){if(p)LocalFree(p);} };
 struct Handle { HANDLE h{nullptr};~Handle(){if(h&&h!=INVALID_HANDLE_VALUE)CloseHandle(h);} };
@@ -107,11 +107,6 @@ public:
 private:
  std::wstring path_;PSECURITY_DESCRIPTOR descriptor_{nullptr};PACL old_acl_{nullptr};bool active_{false};
 };
-bool safe_profile_name(const std::wstring& s) noexcept {
- if(s.empty()||s.size()>64u)return false;
- for(wchar_t c:s)if(!((c>=L'a'&&c<=L'z')||(c>=L'A'&&c<=L'Z')||(c>=L'0'&&c<=L'9')||c==L'.'||c==L'-'||c==L'_'))return false;
- return true;
-}
 bool within_or_equal(const std::filesystem::path& root,const std::filesystem::path& child) {
  const auto relative=child.lexically_relative(root);
  if(relative.empty())return child==root;
