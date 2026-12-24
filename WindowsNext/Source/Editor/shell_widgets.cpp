@@ -15,6 +15,7 @@ bool draw_symbol(QPainter& p,char16_t id){
  auto box=[&](int x,int y,int w,int h){p.drawRoundedRect(QRectF(x,y,w,h),1.6,1.6);};
  auto ring=[&](int x,int y,int r){p.drawEllipse(QPointF(x,y),r,r);};
  switch(id){
+ case search: ring(10,10,7);line({{15,15},{21,21}});break;
  case home: line({{2,11},{12,3},{22,11}});line({{5,9},{5,21},{10,21},{10,14},{14,14},{14,21},{19,21},{19,9}});break;
  case game:{
   QPainterPath pad;pad.moveTo(8,6);pad.lineTo(16,6);

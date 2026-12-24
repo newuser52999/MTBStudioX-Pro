@@ -93,6 +93,8 @@ private:
  QDockWidget* prompt_dock_=nullptr;QDockWidget* code_dock_=nullptr;QDockWidget* log_dock_=nullptr;
  QDockWidget* diagnostics_dock_=nullptr;QDockWidget* backups_dock_=nullptr;
  QDockWidget* system_dock_=nullptr;SystemPanel* system_panel_=nullptr;QLabel* hardware_label_=nullptr;
+ void filter_explorer();
+ QLineEdit* explorer_filter_=nullptr;
  QTreeWidget* explorer_=nullptr;
  QTreeWidget* asset_tree_=nullptr;QLineEdit* asset_filter_=nullptr;
  QComboBox* prompt_target_=nullptr;QPlainTextEdit* prompt_=nullptr;QListWidget* prompt_history_=nullptr;

@@ -1,4 +1,8 @@
 #include "main_window.hpp"
+#include "editor_views.hpp"
+#include "glb_mesh.hpp"
+#include <QKeyEvent>
+#include <QMouseEvent>
 #include "cinema_dialog.hpp"
 #include "project_wizard.hpp"
 #include "shell_widgets.hpp"
@@ -25,6 +29,10 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
+#include <QImageReader>
+#include <QPixmapCache>
+#include <QStyledItemDelegate>
+#include <QStyle>
 #include <QKeySequence>
 #include <QLabel>
 #include <QLayout>
@@ -54,6 +62,70 @@
 
 namespace mtb::editor {
 namespace {
+QKeySequence studio_shortcut(int i){
+ return i<10?QKeySequence(Qt::CTRL|Qt::Key(Qt::Key_0+(i+1)%10)):QKeySequence(Qt::CTRL|Qt::SHIFT|Qt::Key_1);
+}
+
+QIcon studio_icon(char16_t id){
+ using namespace glyph;
+ QColor tint("#abbcff");
+ switch(id){
+ case character:case game:case motion:tint=QColor("#ffbb89");break;
+ case cube:case assets:case texture:case code:tint=QColor("#72d6fa");break;
+ case stage:case world:case build:tint=QColor("#72e1bf");break;
+ case audio:case voice:case movie:tint=QColor("#f3a7cf");break;
+ case ai:case blueprint:tint=QColor("#c4a7ff");break;
+ }
+ auto icon=glyph_icon(id,tint);
+ const auto active=glyph_icon(id,Qt::white);
+ for(int scale:{1,2,3})icon.addPixmap(active.pixmap(QSize(18,18),qreal(scale)),QIcon::Normal,QIcon::On);
+ return icon;
+}
+
+QLineEdit* search_box(const QString& label){
+ auto* box=new QLineEdit;
+ box->setPlaceholderText(label);box->setAccessibleName(label);box->setClearButtonEnabled(true);
+ box->addAction(glyph_icon(glyph::search,QColor("#98accc"),16),QLineEdit::LeadingPosition);
+ return box;
+}
+
+// Only decode visible rows. Keep the type icon for missing or oversized images.
+QPixmap thumbnail(const QString& path){
+ const QFileInfo info(path);
+ if(!info.isFile()||info.size()>8*1024*1024)return {};
+ const QString key=QStringLiteral("asset:%1:%2:%3").arg(info.lastModified().toMSecsSinceEpoch()).arg(info.size()).arg(path);
+ QPixmap result;
+ if(QPixmapCache::find(key,&result))return result;
+ QImageReader reader(path);
+ const auto size=reader.size();
+ if(!size.isValid()||size.isEmpty()||qint64(size.width())*size.height()>4096000)return {};
+ const QSize target=size.scaled(72,72,Qt::KeepAspectRatio).expandedTo(QSize(1,1));
+ reader.setScaledSize(target);
+ reader.setAutoTransform(true);
+ result=QPixmap::fromImage(reader.read());
+ if(!result.isNull())QPixmapCache::insert(key,result);
+ return result;
+}
+
+class AssetDelegate final:public QStyledItemDelegate {
+public:
+ using QStyledItemDelegate::QStyledItemDelegate;
+ void paint(QPainter* painter,const QStyleOptionViewItem& option,const QModelIndex& index)const override{
+  const auto path=index.data(Qt::UserRole).toString();
+  if(!path.isEmpty()){
+   const auto image=thumbnail(path);
+   if(!image.isNull()){
+    auto style=option;
+    initStyleOption(&style,index);
+    style.icon=QIcon(image);
+    (option.widget?option.widget->style():QApplication::style())->drawControl(QStyle::CE_ItemViewItem,&style,painter,option.widget);
+    return;
+   }
+  }
+  QStyledItemDelegate::paint(painter,option,index);
+ }
+};
+
 enum Panel { NoPanel, CodePanel, PromptPanel };
 const std::vector<StudioGroup>& groups(){
  static const std::vector<StudioGroup> list={
@@ -183,7 +255,7 @@ void MainWindow::build_rows(){
  const auto& list=groups();
  for(int g=0;g<int(list.size());++g){
   auto* b=new QToolButton;b->setObjectName(g==int(list.size())-1?"BuildTab":"StudioTab");
-  b->setText(tr(list[g].name));b->setToolTip(b->text());b->setIcon(glyph_icon(list[g].icon));b->setCheckable(true);
+  b->setText(tr(list[g].name));b->setToolTip(b->text());b->setAccessibleName(b->text());b->setIcon(studio_icon(list[g].icon));b->setCheckable(true);
   b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
   group_buttons_->addButton(b,g);
   if(g==int(list.size())-1){auto* spacer=new QWidget;spacer->setSizePolicy(QSizePolicy::Expanding,QSizePolicy::Preferred);studio_bar_->addWidget(spacer);}
@@ -198,9 +270,9 @@ void MainWindow::build_rows(){
  studio_buttons_=new QButtonGroup(this);studio_buttons_->setExclusive(true);
  for(int i=0;i<studio_count;++i){
   auto* b=new QToolButton;b->setObjectName("WorkspaceTab");
-  b->setText(tr(studio_name(Studio(i))));b->setIcon(glyph_icon(studio_icons[i],QColor(190,200,240),16));
+  b->setText(tr(studio_name(Studio(i))));b->setAccessibleName(b->text());b->setIcon(studio_icon(studio_icons[i]));
   b->setCheckable(true);b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-  b->setToolTip(tr("%1 (Ctrl+%2)").arg(tr(studio_name(Studio(i)))).arg((i+1)%10));
+  b->setToolTip(tr("%1 (%2)").arg(b->text(),studio_shortcut(i).toString(QKeySequence::NativeText)));
   studio_buttons_->addButton(b,i);workspace_bar_->addWidget(b);
  }
  connect(studio_buttons_,&QButtonGroup::idClicked,this,&MainWindow::select_studio);
@@ -263,7 +335,13 @@ void MainWindow::build_docks(){
   else if(kind=="backups"){backups_dock_->show();backups_dock_->raise();}
   else if(kind=="folder"&&doc_.is_open())QDesktopServices::openUrl(QUrl::fromLocalFile(doc_.folder()));
  });
- explorer_dock_=make(tr("Project Explorer"),"ExplorerDock",explorer_,Qt::LeftDockWidgetArea);
+ auto* browser=new QWidget;
+ auto* layout=new QVBoxLayout(browser);layout->setContentsMargins(6,6,6,6);
+ explorer_filter_=search_box(tr("Find in project"));
+ layout->addWidget(explorer_filter_);layout->addWidget(explorer_);
+ explorer_->setIndentation(14);
+ connect(explorer_filter_,&QLineEdit::textChanged,this,&MainWindow::filter_explorer);
+ explorer_dock_=make(tr("Project Explorer"),"ExplorerDock",browser,Qt::LeftDockWidgetArea);
  explorer_->setMinimumWidth(190);   // stays readable on 1280-px-wide screens
 
  // System information (left, below the explorer)
@@ -321,12 +399,15 @@ void MainWindow::build_docks(){
 
  // Shared Asset Database (right, below Panel Manager)
  auto* assets=new QWidget;auto* al=new QVBoxLayout(assets);
- asset_filter_=new QLineEdit;asset_filter_->setPlaceholderText(tr("Search assets"));asset_filter_->setClearButtonEnabled(true);
+ asset_filter_=search_box(tr("Search assets"));
  asset_tree_=new QTreeWidget;asset_tree_->setHeaderLabels({tr("Asset"),tr("ID")});asset_tree_->header()->setStretchLastSection(false);
  asset_tree_->header()->setSectionResizeMode(0,QHeaderView::Stretch);
+ asset_tree_->header()->setSectionResizeMode(1,QHeaderView::ResizeToContents);
+ asset_tree_->setIndentation(12);asset_tree_->setIconSize(QSize(24,24));
+ asset_tree_->setItemDelegateForColumn(0,new AssetDelegate(asset_tree_));
  al->addWidget(asset_filter_);al->addWidget(asset_tree_,1);
  connect(asset_filter_,&QLineEdit::textChanged,this,&MainWindow::refresh_asset_dock);
- asset_dock_=make(tr("AssetDatabase (Shared)"),"AssetDatabaseDock",assets,Qt::RightDockWidgetArea);
+ asset_dock_=make(tr("Shared Assets"),"AssetDatabaseDock",assets,Qt::RightDockWidgetArea);
  splitDockWidget(panels_dock_,asset_dock_,Qt::Vertical);
 
  // Universal Prompt Workspace
@@ -453,7 +534,7 @@ void MainWindow::build_menus(){
  auto* ws=menuBar()->addMenu(tr("&Workspace"));
  for(int i=0;i<studio_count;++i){
   auto* a=ws->addAction(glyph_icon(studio_icons[i]),tr(studio_name(Studio(i))),this,[this,i]{if(doc_.is_open())select_studio(i);});
-  a->setShortcut(QKeySequence(Qt::CTRL|Qt::Key(Qt::Key_0+(i+1)%10)));
+  a->setShortcut(studio_shortcut(i));
  }
  auto* help=menuBar()->addMenu(tr("&Help"));
  help->addAction(tr("&About and licences"),this,[this]{
@@ -663,7 +744,11 @@ void MainWindow::refresh_asset_dock(){
  asset_tree_->clear();
  if(!doc_.is_open())return;
  static const char* kinds[]={"Characters","Stages","Backgrounds","Animations","Audio","Effects","Tile sets","Buildings","Roads","Vehicles","User interface","Images","Videos","Frame sequences"};
+ static const char16_t icons[]={glyph::character,glyph::stage,glyph::texture,glyph::motion,glyph::audio,glyph::ai,
+  glyph::assets,glyph::home,glyph::world,glyph::cube,glyph::layout,glyph::texture,glyph::movie,glyph::motion};
+ QIcon type_icons[14];
  QTreeWidgetItem* group_items[14]{};
+ const auto root=QDir(doc_.folder()).canonicalPath();
  const QString filter=asset_filter_->text().trimmed();
  for(const auto& r:doc_.session().assets().records()){
   const QString name=QString::fromStdString(r.logical_name);
@@ -672,8 +757,32 @@ void MainWindow::refresh_asset_dock(){
   if(!group_items[k]){group_items[k]=new QTreeWidgetItem(asset_tree_,{tr(kinds[k])});group_items[k]->setExpanded(true);group_items[k]->setIcon(0,glyph_icon(glyph::folder,QColor(167,139,250),16));}
   auto* item=new QTreeWidgetItem(group_items[k],{name,QString::number(r.id)});
   item->setToolTip(0,QString::fromStdString(r.relative_source));
+  if(type_icons[k].isNull())type_icons[k]=studio_icon(icons[k]);
+  item->setIcon(0,type_icons[k]);
+  const QFileInfo file(doc_.absolute_asset_path(r));
+  const auto ext=file.suffix().toLower();
+  if(!root.isEmpty()&&(ext=="png"||ext=="jpg"||ext=="jpeg"||ext=="bmp")){
+   const auto path=file.canonicalFilePath();
+   if(path.startsWith(root+'/'))item->setData(0,Qt::UserRole,path);
+  }
  }
  for(int k=0;k<14;++k)if(group_items[k])group_items[k]->setText(0,QStringLiteral("%1 (%2)").arg(tr(kinds[k])).arg(group_items[k]->childCount()));
+}
+
+void MainWindow::filter_explorer(){
+ const auto query=explorer_filter_->text().trimmed();
+ for(int i=0;i<explorer_->topLevelItemCount();++i){
+  auto* group=explorer_->topLevelItem(i);
+  const bool all=query.isEmpty()||group->text(0).contains(query,Qt::CaseInsensitive);
+  bool visible=all;
+  for(int j=0;j<group->childCount();++j){
+   auto* child=group->child(j);
+   const bool match=all||child->text(0).contains(query,Qt::CaseInsensitive);
+   child->setHidden(!match);visible|=match;
+  }
+  group->setHidden(!visible);
+  if(visible&&!query.isEmpty())group->setExpanded(true);
+ }
 }
 
 void MainWindow::refresh_explorer(){
@@ -706,6 +815,7 @@ void MainWindow::refresh_explorer(){
  node(data,tr("Stage: %1 objects").arg(s.stage_objects().size()),glyph::stage,"workspace",int(Studio::Stage));
  node(data,tr("Timeline: %1 clips, %2 dialogue lines").arg(s.media_timeline().clips().size()).arg(s.dialogue().size()),glyph::movie,"workspace",int(Studio::Movie));
  node(data,tr("Backups / Recovery: %1 files").arg(doc_.recovery_files().size()),glyph::backup,"backups");
+ filter_explorer();
 }
 
 void MainWindow::refresh_diagnostics(){
@@ -941,7 +1051,7 @@ int MainWindow::run_self_test(const QString& folder){
               glyph::code,glyph::ai,glyph::build,glyph::character,glyph::assets,glyph::texture,
               glyph::stage,glyph::world,glyph::voice,glyph::clone,glyph::folder,glyph::save,
               glyph::eye,glyph::repair,glyph::layout,glyph::diagnostics,glyph::backup,
-              glyph::engine,glyph::check,glyph::settings,glyph::blueprint}){
+              glyph::engine,glyph::check,glyph::settings,glyph::blueprint,glyph::search}){
   const auto icon=glyph_icon(id);
   for(int scale:{1,2,3}){
    const QImage pixels=icon.pixmap(QSize(18,18),qreal(scale)).toImage();
@@ -951,7 +1061,7 @@ int MainWindow::run_self_test(const QString& folder){
    symbols=symbols&&ink;
   }
  }
- step("27 editor icons render at 1x, 2x and 3x",symbols);
+ step("28 editor icons render at 1x, 2x and 3x",symbols);
 
  // 1. Wizard -> project
  resize(1600,940);
@@ -968,6 +1078,41 @@ int MainWindow::run_self_test(const QString& folder){
  if(!doc_.is_open()){report+=doc_.last_error()+"\n";goto done;}
  step("prompt generated character and stage",doc_.character().name()==L"Rex"&&doc_.session().stage_objects().size()==24);
 
+ {
+  explorer_filter_->setText("bLuEpRiNt");refresh_explorer();
+  auto* group=explorer_->topLevelItem(2);
+  const bool found=!group->isHidden()&&group->child(0)->isHidden()&&!group->child(10)->isHidden();
+  explorer_filter_->clear();
+  step("project filter survives refresh and clears",found&&!group->child(0)->isHidden());
+  bool unique=true;
+  for(int i=0;i<studio_count;++i)for(int j=0;j<i;++j)unique&=studio_shortcut(i)!=studio_shortcut(j);
+  step("distinct workspace shortcuts",unique);
+  QImage fixture(160,80,QImage::Format_RGB32);fixture.fill(Qt::cyan);
+  const auto file=root.absoluteFilePath("preview.png");
+  step("asset thumbnail preserves aspect ratio",fixture.save(file)&&thumbnail(file).size()==QSize(72,36));
+ }
+ {
+  GlbMesh mesh;
+  const bool loaded=read_glb_mesh(make_box_glb(),mesh);
+  ModelView preview;preview.resize(420,400);
+  preview.set_mesh(&mesh,tr("Preview"));
+  const auto original=preview.grab().toImage();
+  QKeyEvent finish(QEvent::KeyPress,Qt::Key_M,Qt::NoModifier);
+  QApplication::sendEvent(&preview,&finish);
+  const QRect middle=QRect(original.rect().center()-QPoint(50,50),QSize(100,100));
+  const auto metal=preview.grab().toImage();
+  step("clay and metal shade geometry differently",loaded&&original.copy(middle)!=metal.copy(middle));
+  QApplication::sendEvent(&preview,&finish);
+  auto mouse=[&](QEvent::Type type,QPointF point,Qt::MouseButton button){
+   QMouseEvent e(type,point,point,button,Qt::LeftButton,Qt::ShiftModifier);
+   QApplication::sendEvent(&preview,&e);
+  };
+  mouse(QEvent::MouseButtonPress,{80,80},Qt::LeftButton);
+  mouse(QEvent::MouseMove,{120,120},Qt::NoButton);
+  const bool panned=preview.grab().toImage()!=original;
+  mouse(QEvent::MouseButtonDblClick,{120,120},Qt::LeftButton);
+  step("shift drag and reset model camera",panned&&preview.grab().toImage()==original);
+ }
  step("native cinema model and timeline",cinema::smoke(report));
  // 2. Every workspace in the required order, each running its own action
  for(int i=0;i<studio_count;++i){

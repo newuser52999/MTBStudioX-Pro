@@ -44,11 +44,13 @@ protected:
  void mouseMoveEvent(QMouseEvent*)override;
  void mouseDoubleClickEvent(QMouseEvent*)override;
  void wheelEvent(QWheelEvent*)override;
+ void keyPressEvent(QKeyEvent*)override;
 private:
  std::vector<QVector3D> tris_;   // 3 points per triangle, centred and unit-scaled
  QString caption_,message_;
  float yaw_=30,pitch_=-15,distance_=2.6f;
- QPointF last_;
+ QPointF last_,pan_;
+ bool metallic_=false;
  int drawn_=0;
 };
 

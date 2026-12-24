@@ -4,6 +4,7 @@
 #include "../Core/stage_play.hpp"
 #include <QApplication>
 #include <QMatrix4x4>
+#include <QKeyEvent>
 #include <QWheelEvent>
 #include <QFileInfo>
 #include <QMouseEvent>
@@ -123,13 +124,15 @@ void CharacterView::paintEvent(QPaintEvent*){
 // ---------------------------------------------------------------- Model
 ModelView::ModelView(QWidget* parent):QWidget(parent){
  setMinimumSize(240,320);setAttribute(Qt::WA_OpaquePaintEvent);
+ setFocusPolicy(Qt::StrongFocus);
+ setToolTip(tr("Drag to orbit · Shift-drag to pan · Wheel to zoom · Double-click to reset · M to switch preview finish"));
  message_=tr("Import a .glb character model to see it here.");
 }
 
 void ModelView::clear(const QString& message){tris_.clear();caption_.clear();message_=message;drawn_=0;update();}
 
 void ModelView::set_mesh(const GlbMesh* mesh,const QString& caption){
- tris_.clear();caption_=caption;message_.clear();
+ pan_={};tris_.clear();caption_=caption;message_.clear();
  if(!mesh||mesh->empty()){clear(tr("This model has no triangles to show."));return;}
  // Centre and scale to a unit box; keep at most ~120k triangles for a
  // responsive software preview (every Nth triangle beyond that).
@@ -151,36 +154,71 @@ void ModelView::paintEvent(QPaintEvent*){
  if(tris_.empty()){p.setPen(QColor(200,205,215));p.drawText(rect().adjusted(12,12,-12,-12),Qt::AlignCenter|Qt::TextWordWrap,message_);return;}
  QMatrix4x4 view;view.translate(0,0,-distance_);view.rotate(pitch_,1,0,0);view.rotate(yaw_,0,1,0);
  const float focal=0.9f*std::min(width(),height());
- const QPointF centre(width()/2.0,height()/2.0);
+ const QPointF centre=QPointF(width()/2.0,height()/2.0)+pan_;
  const QVector3D light=QVector3D(-0.4f,0.6f,0.7f).normalized();
- struct Face{float depth;QPointF pts[3];int shade;};
+ const auto halfway=(light+QVector3D(0,0,1)).normalized();
+ struct Face{float depth;QPointF pts[3];QColor shade;};
+ double left=width(),right=0,bottom=0;
  std::vector<Face> faces;faces.reserve(tris_.size()/3);
  for(std::size_t i=0;i+2<tris_.size();i+=3){
   const QVector3D a=view.map(tris_[i]),b=view.map(tris_[i+1]),c=view.map(tris_[i+2]);
   if(a.z()>-0.05f||b.z()>-0.05f||c.z()>-0.05f)continue;          // behind the camera
   QVector3D n=QVector3D::crossProduct(b-a,c-a);
   const float len=n.length();if(len<=0)continue;n/=len;
-  const float lit=0.25f+0.75f*std::abs(QVector3D::dotProduct(n,light));   // two-sided
-  Face f;f.depth=(a.z()+b.z()+c.z())/3;f.shade=int(255*lit);
+  // Face-forward normals keep two-sided imports lit consistently.
+  if(n.z()<0)n=-n;
+  const float diffuse=std::max(0.f,QVector3D::dotProduct(n,light));
+  const float rim=1.f-n.z();
+  const float gloss=std::max(0.f,QVector3D::dotProduct(n,halfway));
+  const float spec=metallic_?155.f*std::pow(gloss,36.f):16.f*std::pow(gloss,8.f);
+  const float base=42.f+(metallic_?100.f:155.f)*diffuse+spec;
+  const float edge=(metallic_?95.f:36.f)*rim*rim;
+  Face f;f.depth=(a.z()+b.z()+c.z())/3;
+  f.shade=QColor(std::min(255,int(base+edge*0.45f)),std::min(255,int(base+10+edge*0.8f)),std::min(255,int(base+24+edge)));
   const QVector3D v[3]={a,b,c};
   for(int k=0;k<3;++k)f.pts[k]=centre+QPointF(v[k].x()/-v[k].z()*focal,-v[k].y()/-v[k].z()*focal);
+  for(const auto& pt:f.pts){
+   left=std::min(left,pt.x());right=std::max(right,pt.x());bottom=std::max(bottom,pt.y());
+  }
   faces.push_back(f);
  }
  std::sort(faces.begin(),faces.end(),[](const Face& x,const Face& y){return x.depth<y.depth;});   // far first
  p.setPen(Qt::NoPen);
- for(const auto& f:faces){p.setBrush(QColor(f.shade*170/255+20,f.shade*185/255+20,f.shade*215/255+25));p.drawPolygon(f.pts,3);}
+ if(right>left&&!faces.empty()){
+  // Soft screen-space contact shadow, for the preview only.
+  QRadialGradient shadow(0,0,1);
+  shadow.setColorAt(0,QColor(0,3,12,175));shadow.setColorAt(1,Qt::transparent);
+  p.save();p.translate((left+right)/2,bottom);p.scale((right-left)*0.6,12);
+  p.setBrush(shadow);p.drawEllipse(QPointF(),1,1);p.restore();
+ }
+ for(const auto& f:faces){p.setBrush(f.shade);p.drawPolygon(f.pts,3);}
  drawn_=int(faces.size());
  p.setPen(QColor(200,205,215));
  p.drawText(QRectF(8,6,width()-16,18),Qt::AlignLeft,caption_);
- p.drawText(QRectF(8,height()-22,width()-16,18),Qt::AlignLeft,tr("Drag to orbit, wheel to zoom, double-click to reset"));
+ p.drawText(QRectF(8,height()-42,width()-16,38),Qt::AlignLeft|Qt::TextWordWrap,
+  tr("%1 [M] · Drag to orbit · Shift-drag to pan · Wheel to zoom · Double-click to reset").arg(metallic_?tr("Metal"):tr("Clay")));
 }
 void ModelView::mousePressEvent(QMouseEvent* e){last_=e->position();}
 void ModelView::mouseMoveEvent(QMouseEvent* e){
  const QPointF d=e->position()-last_;last_=e->position();
- yaw_+=float(d.x())*0.5f;pitch_=std::clamp(pitch_+float(d.y())*0.5f,-89.0f,89.0f);update();
+ if(e->modifiers()&Qt::ShiftModifier){
+  pan_+=d;
+  pan_.setX(std::clamp(pan_.x(),-width()/2.,width()/2.));
+  pan_.setY(std::clamp(pan_.y(),-height()/2.,height()/2.));
+ }else{
+  yaw_+=float(d.x())*0.5f;pitch_=std::clamp(pitch_+float(d.y())*0.5f,-89.0f,89.0f);
+ }
+ update();
 }
-void ModelView::mouseDoubleClickEvent(QMouseEvent*){yaw_=30;pitch_=-15;distance_=2.6f;update();}
-void ModelView::wheelEvent(QWheelEvent* e){distance_=std::clamp(distance_*(e->angleDelta().y()>0?0.9f:1.1f),1.2f,12.0f);update();}
+void ModelView::keyPressEvent(QKeyEvent* e){
+ if(e->key()==Qt::Key_M&&e->modifiers()==Qt::NoModifier){
+  if(!e->isAutoRepeat()){metallic_=!metallic_;update();}
+  return;
+ }
+ QWidget::keyPressEvent(e);
+}
+void ModelView::mouseDoubleClickEvent(QMouseEvent*){pan_={};yaw_=30;pitch_=-15;distance_=2.6f;update();}
+void ModelView::wheelEvent(QWheelEvent* e){distance_=std::clamp(distance_*std::pow(0.9f,e->angleDelta().y()/120.f),1.2f,12.0f);update();}
 
 // ---------------------------------------------------------------- Rig
 RigView::RigView(QWidget* parent):QWidget(parent){setMinimumSize(240,320);setAttribute(Qt::WA_OpaquePaintEvent);}
@@ -289,6 +327,14 @@ void StageView::paintEvent(QPaintEvent*){
   return;
  }
  const QTransform t=view_transform();
+ // Keep grid lines aligned with world coordinates as the fitted bounds change.
+ if(t.m11()>0&&std::isfinite(t.m11())){
+  double spacing=64*t.m11();
+  while(spacing<24)spacing*=2;
+  p.setPen(QPen(QColor(161,198,245,23),1));
+  for(double x=std::fmod(t.dx(),spacing);x<width();x+=spacing)p.drawLine(QLineF(x,0,x,height()));
+  for(double y=std::fmod(t.dy(),spacing);y<height();y+=spacing)p.drawLine(QLineF(0,y,width(),y));
+ }
  static const QColor colors[]={QColor(96,140,80),QColor(230,200,60),QColor(170,110,70),QColor(90,160,210),QColor(150,120,200),QColor(220,70,60)};
  for(const auto& o:objects_.objects()){
   const auto& b=o.visual.bounds;
@@ -296,8 +342,14 @@ void StageView::paintEvent(QPaintEvent*){
   QColor c=colors[std::min<unsigned>(static_cast<unsigned>(o.kind),5)];
   if(!o.enabled)c.setAlpha(80);
   if(dragging_&&o.visual.id==held_object_&&!lift_end_&&!key_)c.setAlpha(70);
-  p.setPen(o.visual.id==selected_?QPen(Qt::white,2):QPen(c.darker(140),1));
-  p.setBrush(c);p.drawRect(r);
+  if(o.visual.id==selected_){
+   p.setBrush(Qt::NoBrush);p.setPen(QPen(QColor(43,194,255,110),6));p.drawRect(r);
+  }
+  p.setPen(o.visual.id==selected_?QPen(QColor("#bcf4ff"),2):QPen(c.darker(140),1));
+  QLinearGradient surface(r.topLeft(),r.bottomLeft());
+  surface.setColorAt(0,c.lighter(130));surface.setColorAt(0.12,c.lighter(108));
+  surface.setColorAt(1,c.darker(135));
+  p.setBrush(surface);p.drawRect(r);
   // The corner to drag to resize it.
   if(o.visual.id==selected_&&!dragging_){p.setPen(QPen(Qt::black,1));p.setBrush(Qt::white);p.drawRect(handle(r));}
  }
