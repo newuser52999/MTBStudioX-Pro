@@ -2,6 +2,7 @@
 #include "mtbx/character/hand_pose.hpp"
 #include "mtbx/character/hand_pose_binding.hpp"
 #include "mtbx/character/skeletal_pose.hpp"
+#include "mtbx/character/two_bone_ik.hpp"
 #include <cmath>
 #include <iostream>
 #include <limits>
@@ -263,5 +264,34 @@ int main() {
     !character::evaluate_skeleton_pose(rig.rig,hand_pose_rotations,root_motion,world_pose)) return 57;
  const auto right_thumb_joint=joint_index("right_thumb_1");
  if(std::abs(world_pose[right_thumb_joint].rotation.w-1.0)<1.0e-6) return 58;
- std::cout<<"character_mesh_tests: 58 checks passed\n"; return 0;
+ character::TwoBoneIkInput ik_input{};
+ ik_input.root={0.0,0.0,0.0}; ik_input.target={1.0,1.0,0.0};
+ ik_input.pole={0.0,0.0,2.0}; ik_input.upper_length=1.0; ik_input.lower_length=1.0;
+ character::TwoBoneIkSolution ik_solution{};
+ if(!character::solve_two_bone_ik(ik_input,ik_solution)) return 59;
+ const auto upper_error=std::abs(character::ik_length(character::ik_sub(
+  ik_solution.middle,ik_input.root))-1.0);
+ const auto lower_error=std::abs(character::ik_length(character::ik_sub(
+  ik_solution.end,ik_solution.middle))-1.0);
+ if(upper_error>1.0e-6||lower_error>1.0e-6) return 60;
+ if(ik_solution.middle.z<=0.0) return 61;
+ ik_input.target={10.0,0.0,0.0};
+ if(!character::solve_two_bone_ik(ik_input,ik_solution)||
+    !ik_solution.target_clamped||ik_solution.solved_distance>=2.0) return 62;
+ ik_input.target={0.0,0.0,0.0};
+ if(!character::solve_two_bone_ik(ik_input,ik_solution)||
+    !ik_solution.target_clamped||!character::finite_ik_vec3(ik_solution.middle)) return 63;
+ ik_input.target={1.0,0.0,0.0}; ik_input.pole={2.0,0.0,0.0};
+ if(!character::solve_two_bone_ik(ik_input,ik_solution)||
+    !character::finite_ik_vec3(ik_solution.middle)) return 64;
+ character::TwoBoneIkSolution preserved_ik{};
+ preserved_ik.middle.x=17.0;
+ ik_input.upper_length=0.0;
+ if(character::solve_two_bone_ik(ik_input,preserved_ik)||
+    preserved_ik.middle.x!=17.0) return 65;
+ ik_input.upper_length=1.0;
+ ik_input.target.x=std::numeric_limits<double>::quiet_NaN();
+ if(character::solve_two_bone_ik(ik_input,preserved_ik)||
+    preserved_ik.middle.x!=17.0) return 66;
+ std::cout<<"character_mesh_tests: 66 checks passed\n"; return 0;
 }
