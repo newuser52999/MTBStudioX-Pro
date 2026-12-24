@@ -1,5 +1,6 @@
 #include "mtbx/production/stage_builder.hpp"
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cmath>
 #include <limits>
@@ -69,7 +70,8 @@ bool valid_bundle(const StageBundle& b) noexcept {
    if(!finite_vec(v.position)||!finite_vec(v.normal)||!finite_vec(t.normals[i])||
       !std::isfinite(t.heights[i])||v.position.y!=t.heights[i]||!same_vec(v.normal,t.normals[i])||
       v.position.x!=px||v.position.z!=pz||
-      !std::isfinite(v.u)||!std::isfinite(v.v)||v.u<0.0||v.u>1.0||v.v<0.0||v.v>1.0) return false;
+      v.u!=static_cast<double>(x)/static_cast<double>(sx-1U)||
+      v.v!=static_cast<double>(z)/static_cast<double>(sz-1U)) return false;
    if((x==0U&&px!=0.0)||(x==sx-1U&&px!=t.size_x)||
       (x>0U&&px<=m.vertices[x-1U].position.x)||
       (z==0U&&pz!=0.0)||(z==sz-1U&&pz!=t.size_z)||
@@ -86,6 +88,12 @@ bool valid_bundle(const StageBundle& b) noexcept {
       m.indices[k++]!=c||m.indices[k++]!=b0||m.indices[k++]!=d) return false;
   }
  }
+ // The generator assigns a distinct ID to every accepted attempt.
+ std::array<std::uint64_t,4096> ids;
+ auto end=ids.begin();
+ for(const auto& placement:b.placements) *end++=placement.stable_id;
+ std::sort(ids.begin(),end);
+ if(std::adjacent_find(ids.begin(),end)!=end) return false;
  for(const auto& placement:b.placements) {
   const auto& p=placement.position;
   if(!finite_vec(p)||p.x<0.0||p.x>t.size_x||p.z<0.0||p.z>t.size_z) return false;
@@ -97,8 +105,8 @@ bool valid_bundle(const StageBundle& b) noexcept {
  return true;
 }
 }
-StageResult prepare_stage(const StageBuildSettings& settings) {
- StageResult out{};
+StagePlan plan_stage(const StageBuildSettings& settings) {
+ StagePlan out{};
  if(settings.stage_id.empty()) {
   out.status={Error::MissingStageId,"stage ID is required"}; return out;
  }
@@ -139,6 +147,13 @@ StageResult prepare_stage(const StageBuildSettings& settings) {
  if(planned_bytes>settings.budget.max_memory_bytes) {
   out.status={Error::MemoryBudgetExceeded,"planned stage exceeds configured memory budget"}; return out;
  }
+ out.payload_bytes=planned_bytes;
+ return out;
+}
+StageResult prepare_stage(const StageBuildSettings& settings) {
+ const auto plan=plan_stage(settings);
+ if(!plan.status) return {plan.status,{}};
+ StageResult out{};
  auto terrain=procgen::generate_terrain(settings.terrain);
  if(!terrain.status) {
   out.status={Error::TerrainGenerationFailed,terrain.status.detail}; return out;
