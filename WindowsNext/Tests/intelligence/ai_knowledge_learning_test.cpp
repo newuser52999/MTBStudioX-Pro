@@ -1,0 +1,121 @@
+#include "../../Source/Core/intelligence/ai_knowledge_learning.hpp"
+
+#include <atomic>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <string>
+#include <thread>
+#include <vector>
+
+namespace {
+int failures = 0;
+void check(bool ok, const char* label) {
+  if (!ok) { ++failures; std::cerr << "FAIL: " << label << '\n'; }
+}
+}
+
+int main() {
+  using namespace mtb::ai::v2;
+
+  EnhancedKnowledgeBase kb;
+  kb.seed_defaults();
+  check(kb.upsert({"doc:racing-pid", "game", "AAA Racing PID Steering",
+    "PID steering PID damping PID gains keep racing vehicles locked on track apex.",
+    {"racing", "pid", "steering"}, "local:manual", true, 3, 100}),
+    "Insert knowledge document");
+  check(kb.upsert({"doc:generic-long", "shared", "Long General Notes",
+    "A general note covering camera, audio, lighting, export, menus, icons, folders, shaders, UI, and briefly mentioning steering once among many unrelated words.",
+    {"misc"}, "local:notes", false, 0, 100}),
+    "Insert noisy comparison document");
+  const auto hits = kb.search_bm25("PID racing steering", StudioDomain::Game, false, 3, true);
+  check(!hits.empty() && hits.front().entry.id == "doc:racing-pid" &&
+        !hits.front().match_explanation.empty(),
+    "BM25 prefers relevant term frequency and returns match explanation");
+
+  EnhancedEpisodicMemoryStore store(4);
+  AlgorithmLearningRecord failure;
+  failure.id = "lr:fail-pid";
+  failure.studio = StudioDomain::Game;
+  failure.algorithm_id = "algo:racing-pid-unclamped";
+  failure.profile_name = "AAA Racing";
+  failure.parameters_summary = "kp=8.0,kd=0.0,ki=1.5";
+  failure.outcome = LearningOutcome::Failed;
+  failure.root_cause = "integral-windup";
+  failure.why_explanation = "Integral windup oscillated violently off-track after hairpin apex.";
+  failure.metric_name = "lateral_error_m";
+  failure.metric_value = 4.7;
+  failure.hardware_backend = "cpu";
+  failure.quality_score = 0.1;
+  failure.tick = 1;
+  failure.verified = true;
+  failure.tags = {"racing", "pid", "oscillation"};
+  check(store.record(failure), "Record verified failure with root cause and explanation");
+
+  auto duplicate = failure;
+  duplicate.id = "lr:fail-pid-duplicate";
+  bool deduped = false;
+  check(!store.record(duplicate, &deduped) && deduped,
+    "Canonical content hash deduplicates records independently of record ID");
+
+  for (int i=0; i<6; ++i) {
+    AlgorithmLearningRecord r;
+    r.id = "lr:ok-" + std::to_string(i);
+    r.studio = StudioDomain::Game;
+    r.algorithm_id = "algo:racing-pid-clamped";
+    r.outcome = LearningOutcome::Succeeded;
+    r.why_explanation = "Clamped integral kept apex drift minimal run " + std::to_string(i);
+    r.tick = static_cast<std::uint64_t>(10+i);
+    r.verified = false;
+    check(store.record(r), "Insert success and exercise bounded retention");
+  }
+  check(store.size() == 4 && store.retired_count() == 3,
+    "Bounded retention retires older low-evidence records");
+  const auto recalled = store.recall("racing pid", StudioDomain::Game, 4, true);
+  check(recalled.size() == 1 && recalled.front().root_cause == "integral-windup",
+    "Verified failure explanation survives retention pressure");
+
+  const auto dir = std::filesystem::temp_directory_path() / "mtb_ai_knowledge_learning_test";
+  std::error_code ec;
+  std::filesystem::remove_all(dir, ec);
+  const auto file = dir / "learning.mtblearn";
+  check(store.save_to_file(file) && store.save_to_file(file),
+    "Atomic persistence writes primary and backup");
+  {
+    std::ofstream bad(file, std::ios::binary | std::ios::trunc);
+    bad << "MTBLEARN 1 0000000000000000\n0 0\n";
+  }
+  EnhancedEpisodicMemoryStore restored(4);
+  check(!restored.load_from_file(file), "Corrupt checksum is rejected");
+  check(restored.load_from_file_with_backup(file) && restored.size() == 4,
+    "Backup recovery restores prior verified learning records");
+  check(restored.retired_count() == 3, "Retired-record count persists");
+
+  std::atomic_bool thread_failed{false};
+  EnhancedEpisodicMemoryStore concurrent(256);
+  std::thread writer([&] {
+    for (int i=0; i<100; ++i) {
+      AlgorithmLearningRecord r;
+      r.id = "thread:" + std::to_string(i);
+      r.algorithm_id = "algo:sim-transit";
+      r.studio = StudioDomain::Simulation;
+      r.outcome = LearningOutcome::Succeeded;
+      r.why_explanation = "Concurrent learning record " + std::to_string(i);
+      r.tick = static_cast<std::uint64_t>(i);
+      if (!concurrent.record(std::move(r))) thread_failed.store(true);
+    }
+  });
+  std::thread reader([&] {
+    for (int i=0; i<100; ++i)
+      (void)concurrent.recall("simulation transit", StudioDomain::Simulation, 8, false);
+  });
+  writer.join();
+  reader.join();
+  check(!thread_failed.load() && concurrent.size() == 100,
+    "Concurrent learning writes and retrieval are mutex protected");
+
+  std::filesystem::remove_all(dir, ec);
+  std::cout << "ai_knowledge_learning_test: " << (failures == 0 ? "PASS" : "FAIL")
+            << " (" << failures << " failures)\n";
+  return failures == 0 ? 0 : 1;
+}
