@@ -42,12 +42,13 @@ python tools/CinemaWebCheck/test_browser.py build-browser/web --mp4
 
 The Qt play test uses a pre-rendered 7 × 3 RGBA sheet so that drawing the explorer does not require a live GL context. Cell zero is idle. The other cells are one 20-frame running cycle. The jump uses the two flight poses from that cycle. The landscape is a separate camera pass with the actor and its shadow disabled.
 
-After building the exporter, run this command from the repository root with Python Playwright and Chromium available. Use the path to the built export_cinema executable on your system.
+Build the exporter in `build-browser` as above. Use Python 3.9+ with Playwright and Chromium. The script uses Chromium on PATH or the Chromium installed by Playwright. For the open-face sheet, put Qt 6's `rcc` on PATH. Run these commands from the repository root.
 
 ```sh
-python tools/CinemaWebCheck/bake_stage.py build-browser/export_cinema --browser /usr/bin/chromium
+python tools/CinemaWebCheck/bake_stage.py
+python tools/CinemaWebCheck/bake_stage.py --portrait
 ```
 
-The script checks for empty or clipped cells before writing ember.png and basin.jpg under WindowsNext/Source/Editor/resources. To compare a new bake without overwriting the packaged assets, supply an alternate directory with `--output`.
+Both commands check the rendered cells for clipping and empty frames. Their default destination is `build-browser/stage-preview`. Append `--write` to replace the corresponding art under `WindowsNext/Source/Editor/resources`. The first command creates ember.png and basin.jpg. The second builds a temporary Qt resource bundle from the local mesh and creates ember-face.png.
 
-For the optional unhelmeted sheet, append `--portrait /path/to/qt6/libexec/rcc` to the same command. This builds a temporary Qt resource bundle from the local editor resources and writes only ember-face.png. The open-face model and images use an adapted CC BY 3.0 head scan. See the [editor credit](../../WindowsNext/Source/Editor/THIRD_PARTY_NOTICES.txt) for attribution when publishing.
+The open-face model and images use an adapted CC BY 3.0 head scan. See the [editor credit](../../WindowsNext/Source/Editor/THIRD_PARTY_NOTICES.txt) for attribution when publishing.

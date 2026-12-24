@@ -2,7 +2,9 @@
 import argparse
 import base64
 from pathlib import Path
+import shutil
 import subprocess
+import sys
 import tempfile
 from xml.sax.saxutils import escape
 
@@ -11,24 +13,31 @@ from playwright.sync_api import sync_playwright
 here = Path(__file__).resolve().parent
 root = here.parents[1]
 args = argparse.ArgumentParser()
-args.add_argument("exporter", type=Path, help="Built export_cinema executable")
-args.add_argument("--browser")
-args.add_argument("--portrait", type=Path, metavar="RCC", help="Bake the open face using the Qt rcc executable")
-args.add_argument("--output", type=Path, default=root / "WindowsNext/Source/Editor/resources")
+args.add_argument("--portrait", action="store_true", help="Bake the open-face sheet")
+args.add_argument("--write", action="store_true", help="Replace the packaged art after validation")
 options = args.parse_args()
+resources = root / "WindowsNext/Source/Editor/resources"
+build = root / "build-browser"
+exporter = build / ("export_cinema.exe" if sys.platform == "win32" else "export_cinema")
+if not exporter.is_file():
+    exporter = build / "Release" / exporter.name
+if not exporter.is_file() or not exporter.resolve().is_relative_to(root):
+    args.error("Build export_cinema in build-browser first")
 with tempfile.TemporaryDirectory() as folder:
     mesh = Path(folder) / "stage.bin"
-    command = [options.exporter.resolve(), mesh, "--stage"]
+    command = [exporter, mesh, "--stage"]
     maps = []
     if options.portrait:
-        resources = root / "WindowsNext/Source/Editor/resources"
+        rcc = shutil.which("rcc")
+        if not rcc:
+            args.error("Add the Qt 6 resource compiler to PATH for --portrait")
         bundle = Path(folder) / "portrait.rcc"
         # Only register our own locally built asset bundle in the exporter.
         manifest = Path(folder) / "resources.qrc"
         path = escape((resources / "portrait.mesh").as_posix())
         manifest.write_text('<RCC><qresource prefix="/editor"><file alias="portrait.mesh">'
                             + path + '</file></qresource></RCC>', encoding="utf-8")
-        subprocess.run([options.portrait, "--binary", manifest, "-o", bundle], check=True)
+        subprocess.run([rcc, "--binary", manifest, "-o", bundle], check=True)
         command.append(bundle)
         maps = [base64.b64encode((resources / name).read_bytes()).decode()
                 for name in ("skin.jpg", "skin-normal.jpg")]
@@ -36,7 +45,7 @@ with tempfile.TemporaryDirectory() as folder:
     data = base64.b64encode(mesh.read_bytes()).decode()
 
 with sync_playwright() as engine:
-    browser = engine.chromium.launch(executable_path=options.browser, headless=True,
+    browser = engine.chromium.launch(executable_path=shutil.which("chromium"), headless=True,
                                      args=["--enable-unsafe-swiftshader"])
     page = browser.new_page()
     page.set_content('<canvas width="256" height="256"></canvas>')
@@ -76,7 +85,14 @@ with sync_playwright() as engine:
       return [sheet.toDataURL(),sky];
     }""", [data, shader, maps])
     browser.close()
-options.output.mkdir(parents=True, exist_ok=True)
+destination = resources if options.write else build / "stage-preview"
+if not destination.resolve().is_relative_to(root):
+    args.error("Stage output must be inside the project")
+destination.mkdir(parents=True, exist_ok=True)
 names = ["ember-face.png"] if options.portrait else ["ember.png", "basin.jpg"]
 for name, image in zip(names, images):
-    (options.output / name).write_bytes(base64.b64decode(image.split(",")[1]))
+    # Replace the destination entry atomically without following a file symlink.
+    with tempfile.TemporaryDirectory(dir=destination) as folder:
+        output = Path(folder) / name
+        output.write_bytes(base64.b64decode(image.split(",")[1], validate=True))
+        output.replace(destination / name)
