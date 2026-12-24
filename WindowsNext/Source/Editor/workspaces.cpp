@@ -1,4 +1,7 @@
 #include "workspaces.hpp"
+#include "hunyuan.hpp"
+#include <QTemporaryDir>
+#include <QMessageBox>
 #include "cinema_dialog.hpp"
 #include "movie_picture.hpp"
 #include "cinema_project.hpp"
@@ -170,6 +173,16 @@ public:
    const QString f=QFileDialog::getOpenFileName(this,tr("Import character model"),{},tr("glTF binary (*.glb)"));
    std::uint64_t id=0;
    if(!f.isEmpty()&&doc_->import_asset(f,AssetKind::Character,&id)){refresh();models_->setCurrentIndex(models_->findData(QVariant::fromValue<qulonglong>(id)));}
+  }));
+  mrow->addWidget(button(tr("Hunyuan3D-2mv..."),this,[this]{
+   if(doc_->path().isEmpty()){QMessageBox::information(this,tr("3D model"),tr("Save the project first."));return;}
+   QTemporaryDir temp;
+   if(!temp.isValid()){QMessageBox::warning(this,tr("3D model"),tr("Cannot create temporary folder."));return;}
+   if(!preview_hunyuan(this,temp.path()))return;
+   std::uint64_t id=0;
+   if(doc_->import_asset(temp.filePath("Hunyuan3D-2mv.glb"),AssetKind::Character,&id)){
+    refresh();models_->setCurrentIndex(models_->findData(QVariant::fromValue<qulonglong>(id)));
+   }
   }));
   model_=new ModelView;
   ml->addLayout(mrow);ml->addWidget(model_,1);

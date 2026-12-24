@@ -3,7 +3,7 @@
 #include <string>
 #include <vector>
 namespace mtb::geometry {
-enum class Provider { ForMesh3D, Hunyuan3D2, Img2ThreeJS, StableDreamFusion, Unique3D, TripoSG, Magic123 };
+enum class Provider { ForMesh3D, Hunyuan3D2, Img2ThreeJS, StableDreamFusion, Unique3D, TripoSG, Magic123, Hunyuan3D2mv };
 enum class Task { ImageToMesh, MeshTexture, ThreeJSReconstruct, TextToMesh };
 enum class License { Permissive, Restricted, Unknown, ApprovedSpecific };
 enum class Status { Disabled, LicenseDenied, NotInstalled, Unsupported, Ready };
@@ -42,6 +42,7 @@ inline std::vector<Adapter> catalogue() {
          // MIT repo NOTICE lists BRIA and Tencent community-licensed dependencies.
          {Provider::TripoSG,Task::ImageToMesh,License::Restricted,false,false,false,false},
          // Apache-2.0 repository; diffusion and Zero123 weights have separate usage terms.
-         {Provider::Magic123,Task::ImageToMesh,License::Unknown,false,false,false,false}};
+         {Provider::Magic123,Task::ImageToMesh,License::Unknown,false,false,false,false},
+         {Provider::Hunyuan3D2mv,Task::ImageToMesh,License::Restricted,false,false,false,true}};
 }
 }

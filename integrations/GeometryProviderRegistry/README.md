@@ -2,7 +2,7 @@
 
 This is an independent C++17 contract layer only; no actual mesh-generating inference or full Windows AppShell integrations have been verified.
 
-The registry currently identifies six optional providers: ForMesh3D, Hunyuan3D-2, img2threejs, Stable DreamFusion, Unique3D and TripoSG. Per-provider feature selection, hardware readiness and license gates apply. Restricted/unknown licences are disabled until separately approved; user approval of MTBStudioX Pro alone cannot override upstream licences.
+The registry currently identifies ForMesh3D, Hunyuan3D-2, img2threejs, Stable DreamFusion, Unique3D, TripoSG, Magic123 and [Hunyuan3D-2mv](../Hunyuan3D2/README.md). Per-provider feature selection, hardware readiness and license gates apply. Restricted/unknown licences are disabled until separately approved; user approval of MTBStudioX Pro alone cannot override upstream licences.
 
 Core implementation:
 - `provider.hpp`: provider/task/device and licence eligibility; disabled until opt-in.

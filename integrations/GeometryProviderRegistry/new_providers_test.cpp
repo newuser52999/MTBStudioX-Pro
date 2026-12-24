@@ -5,7 +5,19 @@
 using namespace mtb::geometry;
 int main() {
  auto c=catalogue();
- assert(c.size()==9);
+ Request mv;
+ mv.id=Provider::Hunyuan3D2mv;
+ assert(choose(c,mv)==Status::Disabled);
+ mv.enabled=true;
+ assert(choose(c,mv)==Status::LicenseDenied);
+ mv.license_approved=true;
+ assert(choose(c,mv)==Status::Unsupported);
+ mv.use_gpu=true;
+ assert(choose(c,mv)==Status::NotInstalled);
+ for(auto& a:c)if(a.id==mv.id)a.installed=a.ready=true;
+ assert(choose(c,mv)==Status::Ready);
+ mv.commercial=true;
+ assert(choose(c,mv)==Status::LicenseDenied);
  for(auto provider:{Provider::StableDreamFusion,Provider::Unique3D,Provider::TripoSG,Provider::Magic123}) {
   Request r; r.enabled=true; r.id=provider;
   if(provider==Provider::StableDreamFusion)r.task=Task::TextToMesh;
