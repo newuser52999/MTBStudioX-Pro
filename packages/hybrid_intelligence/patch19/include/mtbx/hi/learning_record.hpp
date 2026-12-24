@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -70,12 +71,14 @@ struct Validation {
         return {false, "licence and provenance are required"};
     if (record.outcome == Outcome::Unknown) return {false, "outcome must be classified"};
     if (record.evidence == EvidenceKind::Unknown) return {false, "evidence strength must be classified"};
-    if (record.root_cause_confidence < 0.0 || record.root_cause_confidence > 1.0)
+    if (!std::isfinite(record.root_cause_confidence) ||
+        record.root_cause_confidence < 0.0 || record.root_cause_confidence > 1.0)
         return {false, "root-cause confidence must be within [0,1]"};
     if (record.outcome == Outcome::Failure && record.failure_class == FailureClass::None)
         return {false, "failure records require a failure class"};
     if (!record.measurement.metric.empty()) {
-        if (!has_text(record.measurement.unit) || record.measurement.sample_count == 0)
+        if (!has_text(record.measurement.unit) || record.measurement.sample_count == 0 ||
+            !std::isfinite(record.measurement.value))
             return {false, "measurements require units and a nonzero sample count"};
     }
     return {true, "valid"};
