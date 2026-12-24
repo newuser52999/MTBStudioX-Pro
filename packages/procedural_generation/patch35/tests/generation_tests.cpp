@@ -23,7 +23,24 @@ int main() {
  ts.persistence=0.5; ts.seed=43;
  const auto c=generate_terrain(ts); if(!c.status||c.terrain.heights==a.terrain.heights) return 10;
  CharacterRecipe cr{}; const auto rig=generate_humanoid_rig(cr);
- if(!rig.status||rig.rig.joints.size()!=16u) return 11;
+ if(!rig.status||rig.rig.joints.size()!=20u) return 11;
+ const auto joint_index=[&rig](const char* name) {
+  for(std::size_t i=0;i<rig.rig.joints.size();++i)
+   if(rig.rig.joints[i].name==name) return static_cast<std::int32_t>(i);
+  return static_cast<std::int32_t>(-1);
+ };
+ const auto left_hip=joint_index("left_hip"),left_knee=joint_index("left_knee");
+ const auto left_ankle=joint_index("left_ankle"),left_foot=joint_index("left_foot");
+ const auto right_hip=joint_index("right_hip"),right_knee=joint_index("right_knee");
+ const auto right_ankle=joint_index("right_ankle"),right_foot=joint_index("right_foot");
+ if(left_hip<0||left_knee<0||left_ankle<0||left_foot<0||
+    right_hip<0||right_knee<0||right_ankle<0||right_foot<0) return 22;
+ if(rig.rig.joints[static_cast<std::size_t>(left_knee)].parent!=left_hip||
+    rig.rig.joints[static_cast<std::size_t>(left_ankle)].parent!=left_knee||
+    rig.rig.joints[static_cast<std::size_t>(left_foot)].parent!=left_ankle||
+    rig.rig.joints[static_cast<std::size_t>(right_knee)].parent!=right_hip||
+    rig.rig.joints[static_cast<std::size_t>(right_ankle)].parent!=right_knee||
+    rig.rig.joints[static_cast<std::size_t>(right_foot)].parent!=right_ankle) return 23;
  for(std::size_t i=0;i<rig.rig.joints.size();++i) {
   const auto parent=rig.rig.joints[i].parent;
   if(parent>=static_cast<std::int32_t>(i)||parent< -1) return 12;
@@ -50,5 +67,5 @@ int main() {
  if(generate_scatter(ss).status.error!=Error::InvalidScatterBounds) return 20;
  ss.max_x=100.0; ss.requested_count=5000;
  if(generate_scatter(ss).status.error!=Error::ResourceLimit) return 21;
- std::cout<<"generation_tests: 21 checks passed\n"; return 0;
+ std::cout<<"generation_tests: 23 checks passed\n"; return 0;
 }

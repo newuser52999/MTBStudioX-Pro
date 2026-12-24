@@ -102,7 +102,9 @@ CharacterResult generate_humanoid_rig(const CharacterRecipe& r) {
  const double shoulder_y=std::min(r.height*0.78,pelvis_y+r.height*0.42);
  const double elbow_y=shoulder_y-r.arm_length*0.48;
  const double hand_y=shoulder_y-r.arm_length;
- const std::array<Joint,15> joints{{
+ const double knee_y=r.leg_length*0.52;
+ const double ankle_y=r.leg_length*0.08;
+ const std::array<Joint,19> joints{{
   {"root",-1,{0,0,0}}, {"pelvis",0,{0,pelvis_y,0}},
   {"spine",1,{0,pelvis_y+r.height*0.22,0}}, {"chest",2,{0,shoulder_y,0}},
   {"neck",3,{0,shoulder_y+r.height*0.06,0}}, {"head",4,{0,shoulder_y+r.height*0.18,0}},
@@ -113,11 +115,15 @@ CharacterResult generate_humanoid_rig(const CharacterRecipe& r) {
   {"right_elbow",9,{half_shoulder+r.arm_length*0.48,elbow_y,0}},
   {"right_hand",10,{half_shoulder+r.arm_length,hand_y,0}},
   {"left_hip",1,{-half_hip,pelvis_y,0}},
-  {"left_foot",12,{-half_hip,0,0}},
-  {"right_hip",1,{half_hip,pelvis_y,0}}
+  {"left_knee",12,{-half_hip,knee_y,0}},
+  {"left_ankle",13,{-half_hip,ankle_y,0}},
+  {"left_foot",14,{-half_hip,0,0}},
+  {"right_hip",1,{half_hip,pelvis_y,0}},
+  {"right_knee",16,{half_hip,knee_y,0}},
+  {"right_ankle",17,{half_hip,ankle_y,0}}
  }};
  out.rig.joints.assign(joints.begin(),joints.end());
- out.rig.joints.push_back({"right_foot",14,{half_hip,0,0}});
+ out.rig.joints.push_back({"right_foot",18,{half_hip,0,0}});
  return out;
 }
 ScatterResult generate_scatter(const ScatterSettings& s) {
