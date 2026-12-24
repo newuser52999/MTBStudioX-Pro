@@ -27,5 +27,64 @@ int main(){
  if(valid_config_assets(stage,root,pending,mtb::sim_make::EngineId::Platformer))return 9;
  stage.layers[0].path=(root.parent_path()/"outside_stage_asset.png").wstring();
  if(valid_config_assets(stage,root,catalog,mtb::sim_make::EngineId::Platformer))return 10;
+ // Project-relative layer paths: images inside the project folder become
+ // relative, images outside stay absolute, and resolving restores the full path.
+ StageConfig editor;editor.camera_x=9;
+ editor.layers[0].path=(root/"Stages"/"sky.png").wstring();
+ editor.layers[1].path=(root.parent_path()/"shared_sky.png").wstring();
+ editor.layers[2].path=L"Stages/already.png";
+ editor.layers[3].path=(root/"Stages"/".."/".."/"escaped.png").wstring();
+ StageConfig portable;
+ if(!make_project_relative(editor,root,portable)||portable.layers[0].path!=L"Stages/sky.png"||
+    portable.layers[1].path!=editor.layers[1].path||portable.layers[2].path!=L"Stages/already.png"||
+    portable.layers[3].path!=editor.layers[3].path||portable.camera_x!=9)return 14;
+ StageConfig resolved;
+ if(!resolve_project_paths(portable,root,resolved)||
+    fs::path(resolved.layers[0].path)!=(root/"Stages"/"sky.png").lexically_normal()||
+    fs::path(resolved.layers[2].path)!=(root/"Stages"/"already.png").lexically_normal()||
+    resolved.layers[1].path!=editor.layers[1].path||resolved.camera_x!=9)return 15;
+ StageConfig escaping;escaping.layers[0].path=L"Stages/../../outside.png";
+ StageConfig untouched=resolved;
+ if(resolve_project_paths(escaping,root,untouched)||untouched.layers[0].path!=resolved.layers[0].path)return 16;
+ if(make_project_relative(editor,fs::path("relative_root"),portable)||resolve_project_paths(portable,fs::path(),resolved))return 17;
+ StageConfig invalid=editor;invalid.zoom=0;
+ if(make_project_relative(invalid,root,portable)||resolve_project_paths(invalid,root,resolved))return 18;
+
+ // A project-relative symlink must not be allowed to resolve outside the
+ // project root. Some Windows environments do not grant symlink privileges;
+ // run this security regression whenever the filesystem permits creation.
+ const auto outside_target=root.parent_path()/"mtb_stage_outside_target.txt";
+ const auto outside_link=root/"linked_outside.txt";
+ {std::ofstream out(outside_target);out<<"outside";}
+ std::error_code symlink_error;
+ fs::create_symlink(outside_target,outside_link,symlink_error);
+ if(!symlink_error){
+  StageConfig linked;linked.layers[0].path=L"linked_outside.txt";
+  StageConfig preserved=resolved;
+  if(resolve_project_paths(linked,root,preserved)||
+     preserved.layers[0].path!=resolved.layers[0].path)return 19;
+
+  StageConfig absolute_link;absolute_link.layers[0].path=outside_link.wstring();
+  StageConfig portable_link;
+  if(!make_project_relative(absolute_link,root,portable_link)||
+     portable_link.layers[0].path!=absolute_link.layers[0].path)return 20;
+ }
+ {std::error_code ec;fs::remove(outside_target,ec);}
+ // A project opened through a linked folder (like a short name or a mapped
+ // drive) keeps that folder in its paths, and the escape check still works.
+ const auto alias=root.parent_path()/(root.filename().string()+"_alias");
+ std::error_code alias_error;fs::create_directory_symlink(root,alias,alias_error);
+ if(!alias_error){
+  StageConfig opened;opened.layers[0].path=(alias/"sky.png").wstring();opened.layers[1].path=(root/"sky.png").wstring();
+  StageConfig stored,reopened;
+  const bool same=make_project_relative(opened,alias,stored)&&stored.layers[0].path==L"sky.png"&&stored.layers[1].path==L"sky.png"&&
+   resolve_project_paths(stored,alias,reopened)&&fs::path(reopened.layers[0].path)==alias/"sky.png";
+  StageConfig linked;linked.layers[0].path=L"linked_outside.txt";
+  {std::ofstream out(outside_target);out<<"outside";}
+  const bool escaped=!symlink_error&&resolve_project_paths(linked,alias,reopened);
+  std::error_code ec;fs::remove(outside_target,ec);fs::remove(alias,ec);
+  if(!same)return 21;
+  if(escaped)return 22;
+ }
  return 0;
 }

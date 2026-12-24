@@ -1,0 +1,24 @@
+MTBSTUDIOX PRO — PATCH 55
+Wrist and Articulated Finger Skeletons
+
+CHANGE
+The generated humanoid rig previously ended each arm at a single hand joint. It had no wrist articulation and no individual finger joints, preventing per-finger animation and detailed grip/interaction poses.
+
+IMPLEMENTATION
+- Add left and right wrist joints between elbow and palm/hand joints.
+- Add five named fingers per hand: thumb, index, middle, ring and little.
+- Give each finger three articulated segments with explicit parent-child chains.
+- Place thumb segments on a distinct angled path to support opposition poses.
+- Add dedicated wrist, thumb and finger procedural mesh radii.
+- Expand the generated humanoid rig from 20 to 52 joints.
+- Update procedural-generation tests to check wrist hierarchy and every finger segment's parent chain.
+- Update character-mesh tests to expect all 52 joints.
+
+COMPATIBILITY
+The rig joint count and indices change. Consumers must resolve joints by stable names or consume the rig's parent indices; do not hard-code 20 or 52. Repository default-branch code search returned no matches for generate_humanoid_mesh / CharacterRig consumers or fixed joint_count patterns, but this is not a complete audit of every active branch or downstream package. Full consumer audit is required before merge.
+
+SCOPE
+Only procedural_generation/patch35 generation source/tests, character_generation/patch38 mesh source/tests and this note are changed. No Editor, AppShell, root CMakeLists.txt or CI files touched.
+
+VERIFICATION
+Source inspection confirms 52 declared joints: the original torso/leg rig, two wrists and 30 finger segments. Tests assert both wrist-to-hand chains and all five three-segment finger chains on both hands; generation test output reports 26 checks. Character mesh tests now expect 52 joints. Compilation and CTest have not been run. Run both Patch 35 and Patch 38 standalone CMake/CTest suites with Windows MSVC /W4 /WX before merge.

@@ -1,0 +1,27 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE PATCH 32
+Deterministic Knowledge Retrieval Engine
+
+ADDED
+- In-memory searchable knowledge entries for formulas, algorithms, source references, benchmarks, failure lessons and design decisions.
+- Deterministic token normalization and Dice-overlap ranking with tag boosts.
+- Filters for reviewed/verified trust, approved licence, correctness status and retired artifacts.
+- Stable tie-break by entry ID and caller-defined result cap.
+- Evidence/source/replacement references retained in returned entry records.
+- Fourteen standalone regression checks and CMake/CTest target.
+
+SAFETY / LIMITATIONS
+- This is a retrieval primitive, not persistent storage or an embedding/vector database.
+- The caller supplies entries; no automatic GitHub/web ingestion, crawling, source download or file writes.
+- Search ranking is lexical and deterministic; it does not infer semantic equivalence or validate formulas/code.
+- Licence, trust and correctness fields are metadata claims and must be verified by upstream review/evaluation.
+- It does not execute retrieved code, train models, approve dependencies or mutate production choices.
+- Source/tests authored but not compiled or executed here.
+
+NEXT
+- Add persistent indexed storage with safe schema versioning and bounded memory.
+- Add adapters for Patch 31 ledger and Patch 28 benchmark / Patch 29 telemetry evidence.
+- Add provenance verification and a shadow-mode retrieval evaluation suite.
+
+BOUNDARIES
+- Isolated Patch 32 branch stacked on Patch 31.
+- No main, Editor, AppShell, root CMakeLists.txt or CI changes.

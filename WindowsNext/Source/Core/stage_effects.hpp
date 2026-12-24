@@ -1,5 +1,6 @@
 #pragma once
 #include "stage_objects.hpp"
+#include "frame_countdown.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -23,7 +24,7 @@ public:
  }
  bool advance(double dt,double gravity=980){
  if(!std::isfinite(dt)||dt<0||dt>.25||!std::isfinite(gravity)||std::abs(gravity)>100000)return false;
- for(auto& e:effects_)if(e.active){e.age+=dt;e.vy+=gravity*dt;e.x+=e.vx*dt;e.y+=e.vy*dt;if(e.age>=e.life)e.active=false;}
+ for(auto& e:effects_)if(e.active){e.age+=dt;e.vy+=gravity*dt;e.x+=e.vx*dt;e.y+=e.vy*dt;if(mtb::gameplay::reached(e.age,e.life))e.active=false;}
  effects_.erase(std::remove_if(effects_.begin(),effects_.end(),[](const auto& e){return !e.active;}),effects_.end());return true;
  }
  bool emit_destruction(const InteractiveObject& object,unsigned count=12,double speed=160,double life=1.2){return burst(EffectKind::Debris,object.visual.id,object.visual.bounds.x+object.visual.bounds.width*.5,object.visual.bounds.y+object.visual.bounds.height*.5,count,speed,life);}

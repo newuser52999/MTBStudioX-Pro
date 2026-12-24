@@ -1,0 +1,27 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE PATCH 30
+Evidence-Gated Hardware-Aware Algorithm Selection
+
+ADDED
+- Candidate evaluation for CPU, AMD HIP Wave32 and AMD HIP Wave64 backends.
+- Requires benchmark evidence with configurable minimum sample count and freshness window.
+- Rejects failed correctness, non-deterministic candidates when determinism is required, low quality, invalid measurements and memory-budget violations.
+- Deterministic selection: lowest measured p95 latency, then lower peak memory, then stable algorithm ID/backend tie-break.
+- Explicit rejection reasons retained for audit and learning.
+- Fifteen standalone regression checks with CMake/CTest.
+
+SAFETY / LIMITATIONS
+- Selection only consumes supplied capability and benchmark evidence; it does not probe hardware or run benchmarks itself.
+- No automatic live workload switching, training, network calls or code changes.
+- Candidate quality score is caller-supplied and must be backed by the upstream evaluation harness; it is not a claim of model quality.
+- Backend availability and memory budget must come from trusted platform telemetry (Patch 29) and validated runtime capability detection.
+- Source/tests authored but not compiled or executed in this environment.
+- Standalone package; no production runtime integration or main build registration.
+
+NEXT
+- Connect Patch 29 telemetry and Patch 28 benchmark evidence through explicit adapters.
+- Persist decisions, rejected alternatives and evidence into the Hybrid learning ledger.
+- Add shadow-mode recommendations and compare against the current production choice before any approved switch.
+
+BOUNDARIES
+- Isolated Patch 30 branch stacked on Patch 29.
+- No main, Editor, AppShell, root CMakeLists.txt or CI modifications.

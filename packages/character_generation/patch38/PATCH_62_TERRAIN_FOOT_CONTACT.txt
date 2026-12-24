@@ -1,0 +1,24 @@
+MTBSTUDIOX PRO — PATCH 62
+Terrain Surface Sampling and Foot Contact Placement
+
+PURPOSE
+The character pipeline now has full-body skeleton evaluation and a two-bone limb IK solver. It still needs a terrain query layer so feet can find the ground height and slope before animation/IK solves their pose.
+
+IMPLEMENTATION
+- Add terrain_foot_contact.hpp as a renderer- and physics-independent CPU reference layer.
+- Bilinearly sample the regular mtbx::procgen::Terrain height grid.
+- Derive the surface normal and slope from the local bilinear height gradient.
+- Reject malformed grid dimensions, excessive sample counts, incorrect height storage, non-finite inputs and non-finite sampled heights.
+- Reject samples outside the terrain's [0,size_x] x [0,size_z] coordinate domain.
+- Place a foot at the sampled surface plus configurable sole clearance.
+- Enforce a configurable maximum slope; steep or invalid terrain contacts fail without changing caller output.
+- Add tests for bilinear height, 45-degree slope and normal, sole clearance, steep-slope rejection, out-of-bounds rejection, malformed height storage, NaN heights, invalid slope settings and flat-terrain contact.
+
+COORDINATE CONTRACT
+Terrain sample coordinates use the procedural terrain grid's local domain: x in [0,size_x], z in [0,size_z]. This is a height-field sampler, not a general mesh collider. It does not yet perform footstep timing, left/right gait scheduling, pelvis compensation, collision sweeps or physics contact response.
+
+SCOPE
+Only adds character_generation/patch38/include/mtbx/character/terrain_foot_contact.hpp, updates character_mesh_tests.cpp and adds this note. No Editor, AppShell, root CMakeLists.txt or CI files touched.
+
+VERIFICATION
+Source inspection confirms bilinear sampling, gradient-derived normals/slope, bounds and storage validation, maximum-slope rejection and transactional output. Test source reports 75 checks. Compilation and CTest have not been run. Run Patch 38 standalone CMake/CTest and Windows MSVC /W4 /WX before merge.

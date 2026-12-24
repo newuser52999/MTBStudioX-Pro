@@ -1,0 +1,18 @@
+MTBSTUDIOX PRO — PATCH 51 REPAIR
+Remove Degenerate Ellipsoid Pole Triangles
+
+DEFECT
+The latitude/longitude ellipsoid grid emitted two triangles for every quad, including at both poles. At the north pole, adjacent longitude vertices share the same position, making the first triangle zero-area. At the south pole, the next-latitude vertices coincide, making the second triangle zero-area. These degenerate faces waste index bandwidth and can cause inconsistent normal/tangent generation and downstream mesh processing.
+
+REPAIR
+- Omit the first triangle on the north-pole ring (lat == 0).
+- Omit the second triangle on the south-pole ring (lat + 1 == latitude_rings).
+- Preserve the existing outward winding for all retained faces.
+- Extend validate_character_mesh() to reject non-finite or near-zero-area triangles.
+- Add tests asserting the exact reduced triangle count and that every emitted triangle has nonzero area.
+
+SCOPE
+Only Patch 38 character_mesh.cpp, character_mesh_tests.cpp and this repair note are changed. No Editor, AppShell, root CMakeLists.txt or CI files touched.
+
+VERIFICATION
+Source inspection confirms pole triangles are omitted and the full mesh validator rejects degenerate triangles. Regression tests assert no generated triangle has area squared <= 1e-20 and verify the expected triangle count after removing two triangles per longitude segment per ellipsoid. Test output reports 30 checks. Compilation and CTest have not been run. Run Patch 38 standalone CMake/CTest and Windows MSVC /W4 /WX before merge.

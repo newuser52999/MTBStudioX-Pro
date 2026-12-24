@@ -28,6 +28,8 @@ int main(){
  const auto stops_before_fallback=vlc.stops;
  r=router.play("music.wav");
  if(!r.played||!r.used_fallback||r.provider!=ProviderKind::Native||native.plays!=2||vlc.stops!=stops_before_fallback+1)return 6;
+ if(!router.pause()||!native.paused||vlc.paused||!router.resume()||native.paused)return 15;
+ if(!router.seek(2345)||router.position_ms()!=2345||native.seeks!=1||vlc.seeks!=1)return 16;
  router.set_fallback_enabled(false);
  r=router.play("broken.wav");
  if(r.played||r.used_fallback||native.plays!=2)return 7;
@@ -38,6 +40,7 @@ int main(){
  r=router.play("fallback.wav");
  if(!r.played||!r.used_fallback||r.provider!=ProviderKind::Native)return 10;
  router.stop();
+ if(router.pause()||router.resume()||router.seek(0)||router.position_ms()!=-1)return 17;
  if(native.stops==0||vlc.stops==0)return 11;
  r=router.play("");
  if(r.played)return 12;

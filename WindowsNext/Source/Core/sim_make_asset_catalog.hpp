@@ -7,7 +7,9 @@
 #include <vector>
 
 namespace mtb::sim_make {
-enum class AssetKind : std::uint8_t { Character, Stage, Background, Animation, Audio, Effect, TileSet, Building, Road, Vehicle, UserInterface };
+// Saved by number in project files: never reorder, only add at the end. The
+// last three have the numbers pull request 92 uses, so its files open here.
+enum class AssetKind : std::uint8_t { Character, Stage, Background, Animation, Audio, Effect, TileSet, Building, Road, Vehicle, UserInterface, Image, Video, FrameSequence };
 enum class AssetState : std::uint8_t { Pending, Imported, Failed };
 struct AssetRecord {
  std::uint64_t id=0;
@@ -38,7 +40,7 @@ class AssetCatalog {
  }
  static bool valid(const AssetRecord& item) {
   return item.id&&static_cast<unsigned>(item.engine)<engines.size()&&
-   static_cast<unsigned>(item.kind)<=static_cast<unsigned>(AssetKind::UserInterface)&&
+   static_cast<unsigned>(item.kind)<=static_cast<unsigned>(AssetKind::FrameSequence)&&
    static_cast<unsigned>(item.state)<=static_cast<unsigned>(AssetState::Failed)&&
    !item.logical_name.empty()&&item.logical_name.size()<=128&&
    safe_relative_path(item.relative_source)&&item.content_hash.size()<=128;

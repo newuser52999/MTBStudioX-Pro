@@ -1,0 +1,27 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE PATCH 17
+Deterministic Workload Benchmark Orchestrator
+
+IMPLEMENTED
+- Dependency-free C++20 benchmark harness for scalar CPU, SIMD CPU, AMD HIP Wave32 and AMD HIP Wave64 backend labels.
+- A backend is only measured when a real implementation callback is supplied; absent HIP/SIMD implementations report MissingImplementation, never fabricated performance.
+- Identical workload ID, iteration count and output checksum are required for comparisons.
+- Warmup is excluded from measured samples.
+- Uses steady_clock and retains each repeated sample.
+- Reports median, mean, sample standard deviation and coefficient of variation.
+- Bounded iterations (1..1e9), warmup (0..1e9), repetitions (3..100).
+- Compares equivalent output and configurable speedup/stability thresholds.
+- 15 authored regression checks.
+- No third-party dependency; compatible with offline builds.
+
+RESEARCH BASIS
+- Google Benchmark guidance supports warmup, repeated runs and mean/median/standard-deviation/CV reporting.
+- AMD ROCm guidance recommends baseline profiling, identifying compute vs memory bottlenecks, collecting kernel time/bandwidth/occupancy/CU utilisation, then re-profiling to verify.
+- This harness provides the common deterministic comparison core; ROCm hardware counters, memory telemetry, OS CPU affinity and GPU event timing require platform-specific adapters and are not claimed implemented here.
+
+SAFETY / LIMITATIONS
+- No benchmark implementation is fabricated; this package orchestrates caller-supplied real implementations.
+- The checksum equality contract is for workloads whose backends must produce identical deterministic output; approximate workloads need a separately specified tolerance/quality metric.
+- Does not yet capture peak memory, CPU frequency, thermal state, power, hardware counters or GPU asynchronous completion; adapters must be added before using results for production algorithm retirement.
+- Does not train models, activate candidates or delete old implementations.
+- 15 checks authored, not yet compiled or executed.
+- No Windows/MSVC, full-project CTest or AMD Radeon 890M validation claimed.

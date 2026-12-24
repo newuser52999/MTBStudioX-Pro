@@ -31,7 +31,7 @@ public:
    for(std::size_t i=0;i<config.layers.size();++i){
     const auto& layer=config.layers[i];if(layer.path.empty()||!layer.visible)continue;
     const auto full=fs::weakly_canonical(fs::path(layer.path));
-    const auto relative=full.lexically_relative(root).generic_string();
+    const auto relative=mtb::path_generic_utf8(full.lexically_relative(root));
     const sim_make::AssetRecord* record=nullptr;
     for(const auto& item:catalog.records()){
      if(item.engine==engine&&item.relative_source==relative&&
@@ -49,9 +49,9 @@ public:
   }catch(...){return false;}
   config_=config;background_=std::move(next);ready_=true;return true;
  }
- std::vector<mtb::sprites::RenderSprite> render_commands(mtb::parallax::Position camera,double zoom)const{
+ std::vector<mtb::sprites::RenderSprite> render_commands(mtb::parallax::Position camera,double zoom,mtb::parallax::Position pivot={})const{
   if(!ready_)return {};
-  return background_.commands(camera,zoom);
+  return background_.commands(camera,zoom,pivot);
  }
  void clear(){config_=StageConfig{};background_=Background{};ready_=false;}
 };

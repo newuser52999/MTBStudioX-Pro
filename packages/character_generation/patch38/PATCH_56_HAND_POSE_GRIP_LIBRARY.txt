@@ -1,0 +1,22 @@
+MTBSTUDIOX PRO — PATCH 56
+Reusable Hand Pose and Grip Library
+
+CHANGE
+The humanoid rig now contains wrist joints and three-segment fingers, but no reusable data model for expressing poses or blending between them. Animation, game interaction and cinematic systems would otherwise each invent their own finger-angle conventions.
+
+IMPLEMENTATION
+- Add header-only hand_pose.hpp with a stable five-finger enum and three flexion values per finger.
+- Store per-finger spread plus wrist pitch/yaw/roll and thumb opposition.
+- Add deterministic presets: Neutral, Relaxed, Fist, Grip, Point and Pinch.
+- Validate all values for finiteness and conservative supported angle limits.
+- Add blend_hand_pose() with input validation, [0,1] blend amount and transactional output assignment.
+- Add regressions for all presets, expected pointing/fist/pinch relationships, midpoint blending, invalid blend amount, NaN flexion and out-of-range wrist rotation.
+
+ARCHITECTURE
+Pose data is independent of renderer, physics and skeleton storage. This patch does not yet apply local rotations to the 52-joint rig, perform collision-aware gripping, or solve object contact. Those are later integration tasks; this is the reusable pose representation and validation layer.
+
+SCOPE
+Only adds character_generation/patch38/include/mtbx/character/hand_pose.hpp and updates character_mesh_tests.cpp. No Editor, AppShell, root CMakeLists.txt or CI files touched.
+
+VERIFICATION
+Source inspection confirms six deterministic presets, five fingers with three flexion channels each, spread, wrist axes, thumb opposition, finite/range validation and validated interpolation. Test source reports 41 checks, including the new preset and blend cases. Compilation and CTest have not been run. Run Patch 38 standalone CMake/CTest and Windows MSVC /W4 /WX before merge.

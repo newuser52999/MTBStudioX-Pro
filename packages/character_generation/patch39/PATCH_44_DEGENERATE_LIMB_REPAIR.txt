@@ -1,0 +1,18 @@
+MTBSTUDIOX PRO — PATCH 44 REPAIR
+Reject Degenerate Limb Lengths for Legged Creature Types
+
+DEFECT
+CreatureRecipe accepted leg_length == 0 for quadrupeds, birds and insects because the general dimension guard only rejected negative values. The generator then emitted nominal upper/lower/foot joints with zero nominal vertical limb length, yielding a malformed bind pose whose small lateral offsets are not a valid substitute for an actual limb.
+
+REPAIR
+- Classify quadruped, bird and insect recipes as legged.
+- Require leg_length > 0.05 for those three creature kinds.
+- Continue rejecting negative leg lengths for all kinds.
+- Preserve zero leg_length for serpents, which do not generate legs.
+- Add boundary regression cases for zero and exactly 0.05 on all three legged kinds, plus a serpent zero-leg-length acceptance check.
+
+SCOPE
+Only Patch 39 creature_rig.cpp, creature_rig_tests.cpp and this repair note are changed. No Editor, AppShell, root CMakeLists.txt or CI files touched.
+
+VERIFICATION
+Source inspection confirms legged creature kinds reject leg_length <= 0.05 before rig generation. Seven new boundary assertions are authored; test output reports 25 checks. Compilation and CTest have not been run. Run standalone Patch 39 CMake/CTest and Windows MSVC /W4 /WX before merge.

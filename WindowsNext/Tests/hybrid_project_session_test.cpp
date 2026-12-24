@@ -1,4 +1,5 @@
 #include "../Source/Core/hybrid_project_session.hpp"
+#include "../Source/Core/stage_generation_session.hpp"
 int main(){
  using namespace mtb::sim_make;
  HybridProjectSession session;
@@ -29,7 +30,38 @@ int main(){
  if(!session.select_engine(EngineId::Fighting)||
     session.setup().physics!=mtb::stage::PhysicsProvider::MTBX)return 11;
  if(session.assets().count(EngineId::TransportTycoon)!=1||session.assets().count(EngineId::Fighting)!=1)return 12;
+ // The stage editor updates the project's stage directly; images need not be catalog assets.
+ mtb::stage::StageConfig editor_stage;editor_stage.layers[0].path=L"D:/Art/sky.png";editor_stage.zoom=2;
+ if(!session.update_stage_config(editor_stage)||session.stage_config().layers[0].path!=editor_stage.layers[0].path||session.stage_config().zoom!=2)return 14;
+ auto invalid_stage=editor_stage;invalid_stage.zoom=0;
+ if(session.update_stage_config(invalid_stage)||session.stage_config().zoom!=2)return 15;
+ // Interactive stage objects and checkpoints belong to the open project.
+ mtb::stage::InteractiveStage objects;mtb::stage::InteractiveObject door;door.visual.id=40;door.visual.bounds={0,0,10,40};door.kind=mtb::stage::ObjectKind::Door;
+ mtb::stage::StageCheckpointSystem checkpoints;
+ if(!objects.add(door)||!checkpoints.add(7,32,64)||!checkpoints.activate(7))return 16;
+ if(!session.restore_stage_state(objects,checkpoints)||session.stage_objects().size()!=1||session.stage_checkpoints().active_id()!=7)return 17;
+ HybridProjectSession closed;
+ if(closed.update_stage_config(editor_stage)||closed.restore_stage_state(objects,checkpoints))return 18;
+ ProjectSetup fresh;fresh.project_name="Fresh";fresh.engine=EngineId::Platformer;
+ HybridProjectSession reused;
+ if(!reused.create(fresh)||!reused.update_stage_config(editor_stage)||!reused.restore_stage_state(objects,checkpoints))return 19;
+ if(!reused.create(fresh)||reused.stage_objects().size()!=0||reused.stage_checkpoints().size()!=0||!reused.stage_config().layers[0].path.empty())return 20;
  ProjectSetup bad;bad.project_name="bad";bad.engine=EngineId::TransportTycoon;
  if(session.create(bad))return 13;
+ // Generated terrain must not overwrite project data without permission.
+ mtb::stage::StageGenerationRequest request;request.segments=8;
+ if(mtb::stage::generate_project_stage(closed,request))return 21;
+ if(!mtb::stage::generate_project_stage(reused,request)||reused.stage_objects().size()!=8)return 22;
+ if(!reused.stage_checkpoints().add(9,32,64))return 23;
+ request.segments=4;
+ if(mtb::stage::generate_project_stage(reused,request)||reused.stage_objects().size()!=8||reused.stage_checkpoints().size()!=1)return 24;
+ request.segments=0;
+ if(mtb::stage::generate_project_stage(reused,request,true)||reused.stage_objects().size()!=8||reused.stage_checkpoints().size()!=1)return 25;
+ request.segments=4;
+ if(!mtb::stage::generate_project_stage(reused,request,true)||reused.stage_objects().size()!=4||reused.stage_checkpoints().size()!=0)return 26;
+ mtb::stage::StagePlay play;
+ if(mtb::stage::load_project_stage_play(closed,play))return 27;
+ if(!mtb::stage::load_project_stage_play(reused,play)||play.stage().size()!=4)return 28;
+ if(!play.update(1.0/60.0,mtb::stage::PlayInput{})||!play.restart()||play.stage().size()!=4)return 29;
  return 0;
 }

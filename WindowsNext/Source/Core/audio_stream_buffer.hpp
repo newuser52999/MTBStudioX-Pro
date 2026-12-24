@@ -1,6 +1,7 @@
 #pragma once
 #include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
@@ -44,7 +45,8 @@ public:
   const auto count=std::min(frames,capacity_frames()-static_cast<std::size_t>((w-r)/channels_));
   for(std::size_t f=0;f<count;++f)for(unsigned c=0;c<channels_;++c){
    const auto slot=static_cast<std::size_t>((w/channels_+f)&mask_)*channels_+c;
-   samples_[slot]=std::max(-1.0f,std::min(1.0f,input[f*channels_+c]));
+   const float value=input[f*channels_+c];
+   samples_[slot]=std::isfinite(value)?(std::max)(-1.0f,(std::min)(1.0f,value)):0.0f;
   }
   write_.store(w+count*channels_,std::memory_order_release);return count;
  }
@@ -53,8 +55,12 @@ public:
   if(!valid())return StreamRead::End;
   const auto r=read_.load(std::memory_order_relaxed),w=write_.load(std::memory_order_acquire);
   if(w-r<channels_){
-   if(finished_.load(std::memory_order_acquire)){return StreamRead::End;}
-   underruns_.fetch_add(1,std::memory_order_relaxed);left=right=0;return StreamRead::Underflow;
+   if(finished_.load(std::memory_order_acquire)){
+    // The producer may have published its last frame after our first load.
+    if(write_.load(std::memory_order_acquire)==r)return StreamRead::End;
+   }else{
+    underruns_.fetch_add(1,std::memory_order_relaxed);left=right=0;return StreamRead::Underflow;
+   }
   }
   const auto slot=static_cast<std::size_t>((r/channels_)&mask_)*channels_;
   left=samples_[slot];right=channels_==1?left:samples_[slot+1];

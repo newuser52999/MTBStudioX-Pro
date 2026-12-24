@@ -1,0 +1,32 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE PATCH 12
+Append-Only Scientific Knowledge and Experiment Learning Repository
+
+IMPLEMENTED
+- Versioned line-oriented append-only knowledge log.
+- Records preserve algorithm ID/version, workload, source reference, evidence digest, licence ID, outcome, baseline/candidate/stability scores, memory usage, lesson, failure reason and timestamp.
+- Successful and failed experiments are both retained.
+- Percent-encoding protects tabs, newlines and delimiters in stored text fields.
+- Input bounds, normalized finite score checks, schema checks and read limits.
+- Corrupt records are skipped and counted; valid records remain readable.
+- Workload-filtered retrieval.
+- Duplicate event-ID guard: retries with an existing valid event ID return `DuplicateEvent`, including retries with conflicting payloads; no second record is appended.
+- Interrupted-tail boundary recovery: when the existing log ends without a newline, append a separator before the next record so a torn record remains isolated and subsequent valid records remain readable. This preserves evidence; it does not repair or discard the damaged record.
+- Tests extended with duplicate, conflicting-retry, reopened-repository, and torn-tail recovery cases (14 checks authored; execution pending).
+- Standalone CMake target with strict warnings-as-errors.
+
+LOCAL VERIFICATION
+- GNU C++ 14.2, C++20 Release.
+- Strict warnings-as-errors.
+- CMake configure/build succeeded.
+- Base Patch 12 revision: CTest 1/1 passed; test executable reported 9 checks.
+- Patch 13 revision: 14 checks are authored, including the new duplicate and torn-tail cases; these additions have NOT yet been compiled or executed.
+- Host CPU only; no Windows/MSVC or AMD Radeon 890M validation.
+
+LIMITATIONS / NEXT HARDENING
+- This is a local append-only log, not a tamper-evident ledger: no per-record cryptographic hash chain or signature yet.
+- Mutex protects one repository object in one process; cross-process writer locking and coordination across multiple repository objects sharing one path are not implemented.
+- Crash-safe transactional writes/fsync are not implemented. Event-ID deduplication is best-effort within one repository instance and does not provide cross-process exactly-once semantics; malformed/corrupt existing lines cannot establish duplicate identity.
+- Torn-tail recovery only inserts a line boundary before the next append; it does not recover the lost bytes or guarantee durability after power loss.
+- Evidence digest and licence strings are recorded, not independently verified by this storage layer.
+- No model training or weight updates occur; the repository stores learning evidence for later evaluation.
+- Connect the Patch 11 evaluator to this repository only after integration review. Never auto-delete or auto-replace production algorithms.

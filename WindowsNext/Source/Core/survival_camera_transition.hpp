@@ -1,6 +1,7 @@
 #pragma once
 // Original, self-contained survival horror camera transitions.
 // No proprietary game content, game hooks, injection or external runtime.
+#include "frame_countdown.hpp"
 #include <algorithm>
 #include <cmath>
 namespace mtb::survival {
@@ -37,8 +38,11 @@ public:
  bool advance(double seconds){
   if(!std::isfinite(seconds)||seconds<0)return false;
   if(!playing_)return true;
-  elapsed_=elapsed_+(std::min)(duration_-elapsed_,seconds);
-  if(elapsed_>=duration_)playing_=false;
+  // Ends on the frame that reaches its length, give or take a microsecond of
+  // rounding residue (before, many lengths and frame rates ran one frame over).
+  const double elapsed=elapsed_+seconds;
+  if(mtb::gameplay::reached(elapsed,duration_)){elapsed_=duration_;playing_=false;}
+  else elapsed_=elapsed;
   return true;
  }
  void finish(){elapsed_=duration_;playing_=false;}

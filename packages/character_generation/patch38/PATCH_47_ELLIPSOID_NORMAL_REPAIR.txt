@@ -1,0 +1,17 @@
+MTBSTUDIOX PRO — PATCH 47 REPAIR
+Correct Ellipsoid Surface Normals
+
+DEFECT
+Character ellipsoids use non-uniform radii rx, ry and rz, but the generator previously stored the unit-sphere normal unchanged. For a scaled ellipsoid this is not perpendicular to the actual surface, causing incorrect diffuse/specular lighting and shading artefacts.
+
+REPAIR
+- Transform sphere normals by the inverse transpose of the ellipsoid scale: (nx/rx, ny/ry, nz/rz).
+- Normalize the transformed vector and reject non-finite/degenerate results.
+- Keep vertex positions, UVs, triangle winding, skinning weights and bounds unchanged.
+- Add a regression sweep across every generated joint ellipsoid, comparing each normal against the analytic surface gradient (dx/rx², dy/ry², dz/rz²).
+
+SCOPE
+Only Patch 38 character_mesh.cpp, character_mesh_tests.cpp and this repair note are changed. No Editor, AppShell, root CMakeLists.txt or CI files touched.
+
+VERIFICATION
+Source inspection confirms inverse-scale normal transformation and finite normalization. Tests now check analytic normal alignment across every generated joint surface; the test output reports 17 checks. Compilation and CTest have not been run. Run Patch 38 standalone CMake/CTest and Windows MSVC /W4 /WX before merge.

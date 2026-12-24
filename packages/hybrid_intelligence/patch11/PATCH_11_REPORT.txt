@@ -1,0 +1,26 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE P2 PATCH 11
+Gated Algorithm Discovery and Improvement Evaluation
+
+IMPLEMENTED
+- Candidate identity/version and workload scoping.
+- Verified source URI, evidence digest and isolated-sandbox requirements.
+- Commercial licence approval gate.
+- Regression-pass gate.
+- Normalized finite baseline/candidate/stability scores and policy threshold validation.
+- Minimum improvement, stability and UMA/memory-budget checks.
+- Reusable lesson required before a candidate can be forwarded.
+- Structured learning record preserves identity, workload, evidence digest, outcome, reason, scores and lesson.
+- Successful evaluation only advances to AwaitingApproval. It never activates, installs, deletes or replaces an algorithm automatically.
+
+LOCAL VERIFICATION ACTUALLY RUN
+- GNU C++14.2 compiler, C++20 mode.
+- CMake Release configure and build succeeded.
+- Strict warnings-as-errors: -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow -Werror.
+- CTest: 1/1 passed.
+- Test executable covers 12 checks, including workload mismatch, source/evidence provenance, licence, regression, stability, memory, improvement threshold, lesson preservation and sandbox isolation.
+- Host CPU only. Windows/MSVC and AMD Radeon 890M not tested.
+
+LIMITATIONS
+- This is a policy/evaluation core, not a web crawler or autonomous code-writing agent.
+- Source discovery connectors, benchmark execution harness, cryptographic evidence verification, durable learning-record storage, sandbox process isolation and studio-specific workload profiles remain to be integrated.
+- A human approval and production rollback gate remains mandatory.

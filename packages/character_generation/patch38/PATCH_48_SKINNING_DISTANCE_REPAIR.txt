@@ -1,0 +1,19 @@
+MTBSTUDIOX PRO — PATCH 48 REPAIR
+Overflow-Safe Character Skinning Distance Calculation
+
+DEFECT
+The skinning influence selector computed squared Euclidean distance as dx*dx + dy*dy + dz*dz. Valid finite joint/vertex coordinates can have separations above sqrt(DBL_MAX), making every squared distance infinite. The selector then leaves default influence entries untouched and emits zero-total weights, causing mesh generation to fail despite finite geometry.
+
+REPAIR
+- Use three-argument std::hypot to compute Euclidean distance without intermediate square overflow.
+- Reject non-finite distances explicitly.
+- Handle an exact joint-position match as a deterministic one-hot influence.
+- Compute bounded relative inverse-square weights using (minimum_distance / distance)^2, avoiding reciprocal overflow.
+- Normalize only the active influence slots and preserve canonical zero padding.
+- Add regression coverage with finite joint coordinates around 1e155, where direct squared distances overflow double.
+
+SCOPE
+Only Patch 38 character_mesh.cpp, character_mesh_tests.cpp and this repair note are changed. No Editor, AppShell, root CMakeLists.txt or CI files touched.
+
+VERIFICATION
+Source inspection confirms hypot-based distance calculation, finite checks, exact-match handling and bounded ratio weights. Regression test covers finite large-coordinate rigs and normalized skin weights; test output reports 19 checks. Compilation and CTest have not been run. Run Patch 38 standalone CMake/CTest and Windows MSVC /W4 /WX before merge.

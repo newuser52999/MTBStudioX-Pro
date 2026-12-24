@@ -1,0 +1,19 @@
+MTBSTUDIOX PRO — PATCH 49 REPAIR
+Canonical Padding for Underflowed Skinning Influences
+
+DEFECT
+Patch 48 computes relative inverse-square weights safely, but an extremely distant fourth-nearest joint can still produce a mathematically negligible weight that underflows to exactly zero in double precision. The previous loop wrote that joint index into the influence slot before storing the zero weight. validate_skin_weights correctly rejects a zero-weight padding slot whose joint index is nonzero, so a valid finite mesh with extreme but representable joint separation could still fail generation.
+
+REPAIR
+- Compute each candidate relative inverse-square weight before writing its output slot.
+- Skip candidates whose weight underflows to zero.
+- Compact positive influences into contiguous leading slots.
+- Leave remaining slots canonical zero-initialized (joint index 0, weight 0).
+- Normalize only the compacted active influences.
+- Add a two-joint regression with 1e200 separation, checking generation, canonical padding and normalized active weights.
+
+SCOPE
+Only Patch 38 character_mesh.cpp, character_mesh_tests.cpp and this repair note are changed. No Editor, AppShell, root CMakeLists.txt or CI files touched.
+
+VERIFICATION
+Source inspection confirms zero-underflow candidates are skipped before output assignment and active influences are compacted. The regression test covers extreme finite separation and validates padding order and normalized sums; test output reports 23 checks. Compilation and CTest have not been run. Run Patch 38 standalone CMake/CTest and Windows MSVC /W4 /WX before merge.

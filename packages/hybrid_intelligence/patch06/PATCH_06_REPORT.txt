@@ -1,0 +1,31 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE P2 PATCH 06
+Algorithm Intelligence: Evaluation, Learning Evidence and Safe Retirement
+Branch: codex/hi-p2-algorithm-evaluation-20261224
+
+PURPOSE
+Allow Hybrid Intelligence to evaluate algorithms, learn and record why one performs better,
+preserve useful specialist fallbacks, and identify genuinely obsolete candidates without
+automatically deleting production source.
+
+IMPLEMENTED
+- Same-domain and same-compatibility-contract validation before comparison.
+- Multi-dimensional evidence: quality, latency, peak memory, failure rate, determinism,
+  workload coverage, sample count, correctness, safety, licence and reproducibility.
+- Decisions: KeepActive, KeepFallback, RunMoreTests, CandidateForReplacement,
+  CandidateForRetirement, RejectChallenger, InvalidEvidence.
+- Explicit retirement gate requires owner approval, verified replacement, rollback snapshot,
+  and fallback/migration verification.
+- Standalone C++20 test harness and strict warning flags.
+
+POLICY
+A faster algorithm is not automatically better. Preserve lower-performing algorithms where
+they offer platform compatibility, deterministic behavior, low-memory operation, unusual
+workload strengths, or a safe emergency fallback. Retire only when evidence shows redundancy
+or inferiority across the supported workload matrix and the owner approves the change.
+The AI may produce an explanation and recommend a change; it may not silently delete source,
+rewrite production selection, or discard history.
+
+LIMITATIONS
+This patch is a deterministic evidence evaluator, not a trained AI model, benchmark runner,
+automatic code generator, or production registry integration. Tests are authored but not run
+in this environment. No Windows/MSVC or AMD hardware validation is claimed.

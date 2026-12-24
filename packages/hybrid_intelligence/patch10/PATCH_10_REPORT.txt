@@ -1,0 +1,24 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE P2 PATCH 10
+Workload-Aware Algorithm Comparison and Selection
+
+IMPLEMENTED
+- Normalized utility metrics for quality, latency, memory, stability, portability and energy.
+- Workload-specific policies define required metrics, weights, score floor and stability floor.
+- Rejects mismatched workloads, missing/invalid evidence, failed regression suites, duplicate/out-of-range metrics and invalid policy thresholds.
+- Deterministic weighted score with stable algorithm-ID tie breaking.
+- Pareto dominance identifies non-dominated trade-offs rather than falsely declaring one algorithm universally best.
+- Candidate ranking is explicitly workload-specific; score does not claim cross-domain superiority.
+- No automatic model-weight changes, downloads, deletion or network access.
+
+VERIFICATION
+- Local GNU C++14.2 compiler, C++20 mode, Release configuration.
+- Strict warnings: -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow -Werror.
+- CMake configure/build succeeded.
+- CTest 1/1 passed; executable reports 11 policy, evidence, Pareto and deterministic ranking checks.
+- Host CPU verification only; no Windows/MSVC or AMD Radeon 890M test.
+
+LIMITATIONS / NEXT INTEGRATION
+- Evidence ingestion and benchmark harness must populate normalized utilities with provenance and reproducible conditions.
+- Workload taxonomy and default weights require owner-reviewed calibration per studio/profile.
+- This package is a standalone decision core, not yet wired into the production Hybrid Intelligence GUI, model router or Patch 09 retirement manager.
+- Production decisions should retain raw measurements and normalization metadata; do not use manually fabricated normalized scores as proof.

@@ -1,0 +1,32 @@
+MTBSTUDIOX PRO — PATCH 35
+Deterministic Procedural Generation Primitives
+
+IMPLEMENTED SOURCE
+1. Terrain heightfield generator: seeded multi-octave smooth value noise, bounded samples,
+   deterministic output, central/one-sided finite-difference normals.
+2. Humanoid rig descriptor generator: parameterized proportions and a stable 16-joint hierarchy.
+   This is a skeleton/guide, not a production mesh, skin weights, face rig or animation system.
+3. Deterministic scatter placement: seeded candidates, minimum-spacing rejection, stable IDs,
+   bounded attempts and a 4096-placement cap.
+
+VALIDATION
+- Finite/range checks, sample/memory bound, octave and persistence checks.
+- Scatter bounds/spacing/count checks.
+- Parent-before-child rig hierarchy checks in regression tests.
+- 21 standalone regression checks and strict-warning CMake target.
+
+LIMITATIONS
+- Terrain is a heightfield, not volumetric terrain, erosion, caves, roads or a finished stage.
+- No mesh extraction, UVs, PBR texture synthesis, buildings, vegetation species models,
+  collision/navmesh baking, LOD generation, import/export or editor integration.
+- Humanoid rig is a minimal skeleton guide; no generated character mesh, skinning weights,
+  facial rig, animal rig or motion retargeting.
+- Scatter is bounded dart-throwing and may return fewer placements than requested at dense spacing.
+- Floating-point output is repeatable for a given build/platform under ordinary IEEE-754 behavior,
+  but not promised bit-identical across every compiler/architecture.
+- Tests authored but not compiled/executed in this environment.
+
+INTEGRATION
+- Standalone C++20 library; no root CMake, Editor, AppShell or CI changes.
+- Next: connect generated outputs to Patch 33 validation/provenance and Patch 34 shared registry,
+  then add mesh/texture/building/vegetation/animal/animation adapters.

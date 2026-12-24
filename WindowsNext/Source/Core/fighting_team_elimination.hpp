@@ -38,7 +38,7 @@ public:
   if(state_!=RoundState::Fighting||team<1||team>2||slot>=count_||!alive(team,slot))return false;
   unsigned& active_slot=team==1?active_one_:active_two_;
   const auto& roster=team==1?one_:two_;
-  if(auto_advance_||active_slot<count_&&roster[active_slot])return false;
+  if(auto_advance_||(active_slot<count_&&roster[active_slot]))return false;
   active_slot=slot;
   return true;
  }

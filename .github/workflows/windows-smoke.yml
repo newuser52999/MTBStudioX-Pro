@@ -7,17 +7,216 @@ on:
       - 'WindowsNext/Tests/**'
       - 'WindowsNext/CMakeLists.txt'
       - '.github/workflows/windows-smoke.yml'
+  pull_request:
+    branches:
+      - codex/windows-integrated
+      - main
+    paths:
+      - 'WindowsNext/Source/**'
+      - 'WindowsNext/Tests/**'
+      - 'WindowsNext/CMakeLists.txt'
+      - '.github/workflows/windows-smoke.yml'
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CFLAGS: /MP
+  CXXFLAGS: /MP
 jobs:
   build:
-    runs-on: windows-latest
+    # GitHub's Windows machines (free while the repository is public). Never
+    # point a public repository at a self-hosted runner: pull requests from
+    # strangers would run on that PC. WINDOWS_RUNNER overrides this if set.
+    runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-latest' }}
     steps:
       - uses: actions/checkout@v4
       - name: Configure focused smoke suite
         run: cmake -S WindowsNext -B build-smoke -A x64 -DBUILD_TESTING=ON -DMTB_FULL_TEST_SUITE=OFF
       - name: Build smoke test executables only
-        run: cmake --build build-smoke --config Release --parallel 8 --target npu_detection_test stage_objects_test capabilities_test settings_test backend_registry_test engine_services_test image_budget_test hybrid_engine_test stage_background_test parallax_rig_test hybrid_asset_pipeline_test sim_make_asset_catalog_test fighting_roster_assets_test sprite_character_set_test sprite_atlas_test stage_config_test stage_package_test stage_zip_test hybrid_project_files_test audio_asset_importer_test hybrid_audio_integration_test voice_line_player_test speech_generation_service_test fighting_stage_runtime_test dialogue_track_test sim_make_asset_browser_test stage_editor_runtime_bridge_test sim_make_character_model_import_test media_playback_router_test media_timeline_playback_test audio_mixer_test audio_waveform_test media_timeline_audio_sync_test media_timeline_video_sync_test media_timeline_subtitle_sync_test media_timeline_image_sync_test media_timeline_editing_test media_timeline_mixer_sink_test character_skeleton_test hybrid_project_session_test hybrid_project_persistence_test character_skeleton_persistence_test sprite_playback_test character_animation_persistence_test sim_make_ai_policy_test processing_stats_test cpu_monitor_test
+        # One target per line, in alphabetical order, so branches that add tests merge.
+        run: >-
+          cmake --build build-smoke --config Release --parallel 8 --target
+          assert_enabled_test
+          atomic_file_test
+          audio_asset_importer_test
+          audio_mixer_test
+          audio_waveform_test
+          av_drift_monitor_test
+          backend_registry_test
+          blueprint_debugger_profiler_test
+          blueprint_execution_hooks_test
+          blueprint_executor_errors_test
+          blueprint_executor_test
+          blueprint_graph_document_test
+          blueprint_graph_serialization_test
+          blueprint_profiler_heat_test
+          blueprint_profiler_tests
+          build_info_test
+          capabilities_test
+          character_animation_persistence_test
+          character_generation_test
+          character_model_load_edge_test
+          character_model_test
+          character_skeleton_persistence_test
+          character_skeleton_test
+          character_voice_assignment_test
+          clone_mode_workspace_test
+          clone_scene_panel_test
+          clone_scene_preview_test
+          clone_scene_find_job_test
+          clone_scene_model_test
+          cpu_monitor_test
+          crash_prune_test
+          crash_report_test
+          crash_self_test_flag_test
+          dialogue_edit_test
+          dialogue_persistence_test
+          dialogue_playhead_extent_test
+          dialogue_track_test
+          dialogue_voice_binding_test
+          dialogue_voice_generation_workflow_test
+          dialogue_voice_test
+          engine_services_test
+          fighting_command_repress_test
+          fighting_hit_report_test
+          fighting_input_buffer_fuzz_test
+          fighting_knockback_test
+          fighting_knockback_fuzz_test
+          fighting_movement_contact_test
+          fighting_movement_test
+          fighting_physics_rollback_test
+          fighting_preview_moves_test
+          fighting_preview_soak_test
+          fighting_roster_assets_test
+          fighting_stage_runtime_test
+          fixed_step_frame_pacing_test
+          gameplay_frame_timer_test
+          hybrid_asset_pipeline_test
+          hybrid_audio_integration_test
+          hybrid_engine_test
+          hybrid_project_files_test
+          hybrid_project_persistence_test
+          hybrid_project_session_test
+          image_budget_test
+          import_outcome_test
+          main_control_ids_test
+          media_foundation_runtime_test
+          media_import_job_test
+          media_playback_router_test
+          media_timeline_audio_sync_test
+          media_timeline_editing_test
+          media_timeline_image_sync_test
+          media_timeline_mixer_sink_test
+          media_timeline_playback_test
+          media_timeline_subtitle_sync_test
+          media_timeline_video_sync_test
+          mp4_audio_timing_test
+          npu_detection_test
+          panel_layout_test
+          panel_sections_test
+          parallax_rig_test
+          path_within_test
+          physics_character_cancel_test
+          physics_provider_exception_test
+          platformer_ability_timing_test
+          play_camera_bounds_test
+          play_camera_fuzz_test
+          play_camera_test
+          play_exit_gesture_test
+          play_input_map_test
+          processing_stats_test
+          project_asset_removal_test
+          project_video_asset_resolver_test
+          project_wav_dialogue_audio_source_test
+          settings_test
+          sim_make_ai_policy_test
+          sim_make_asset_browser_test
+          sim_make_asset_catalog_test
+          sim_make_character_model_import_test
+          sim_make_runtime_test
+          speech_generation_service_test
+          sprite_atlas_test
+          sprite_character_set_test
+          sprite_face_toward_test
+          sprite_playback_test
+          stage_background_test
+          stage_camera_transition_cancel_test
+          stage_ceiling_landing_test
+          stage_collision_resolve_fuzz_test
+          stage_config_test
+          stage_edit_history_edge_test
+          stage_editor_document_test
+          stage_editor_runtime_bridge_test
+          stage_generation_test
+          stage_lift_key_drag_test
+          stage_object_checked_edit_test
+          stage_object_editor_test
+          stage_object_place_test
+          stage_objects_test
+          stage_one_way_platform_fuzz_test
+          stage_lift_ride_fuzz_test
+          stage_lift_obstacle_fuzz_test
+          stage_editor_edit_fuzz_test
+          stage_package_test
+          stage_physics_basic_test
+          stage_play_editor_soak_test
+          stage_play_hazard_test
+          stage_play_heal_test
+          stage_play_lift_test
+          stage_play_pickup_test
+          stage_play_recovery_test
+          stage_play_respawn_test
+          stage_play_start_test
+          stage_projectile_order_test
+          stage_play_test
+          stage_start_point_blocked_test
+          stage_start_point_place_test
+          stage_state_fuzz_test
+          stage_transition_timing_test
+          stage_view_drag_test
+          stage_zip_test
+          stage_zip_reference_test
+          stage_zoom_anchor_test
+          studio_layout_test
+          subtitle_overlay_test
+          survival_bridge_motion_test
+          survival_inventory_fuzz_test
+          survival_play_edge_test
+          survival_play_soak_test
+          survival_play_test
+          survival_stalker_give_up_test
+          survival_stalker_sight_test
+          survival_wall_contact_test
+          survival_won_input_test
+          system_info_test
+          theme_test
+          timeline_audio_test
+          timeline_edit_test
+          timeline_viewport_shared_decoder_test
+          timeline_viewport_test
+          timeline_viewport_windows_video_test
+          transport_transit_test
+          transport_world_test
+          transport_world_reference_test
+          utf8_text_file_test
+          video_frame_sequence_extractor_test
+          video_scene_asset_binding_test
+          video_scene_autosave_test
+          video_scene_change_detector_test
+          video_scene_list_test
+          video_scene_persistence_test
+          video_scene_preview_controller_test
+          video_scene_timeline_editor_test
+          video_scene_timeline_layout_test
+          video_source_asset_resolver_test
+          voice_asset_store_test
+          voice_audio_buffer_test
+          voice_line_player_test
+          voice_parameters_test
+          window_self_test_test
+          windows_speech_provider_test
       - name: Run smoke tests
         run: ctest --test-dir build-smoke -C Release --output-on-failure
       - name: Report failing test return codes
