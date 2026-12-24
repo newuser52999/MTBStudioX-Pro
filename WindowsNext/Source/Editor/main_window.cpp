@@ -1068,6 +1068,7 @@ int MainWindow::run_self_test(const QString& folder){
   const QString file=doc_.path();
   const QString saved_text=doc_.project_text();
   const auto saved_character=doc_.character().name();
+  const auto saved_height=doc_.character().body(character::Body::Height);
   const auto keys=doc_.motion_keys().size();
   step("save",doc_.save()&&!doc_.dirty());
   doc_.apply(QStringLiteral("unsaved edit"),[&]{return doc_.character().set_name(L"Recovered");});
@@ -1078,6 +1079,7 @@ int MainWindow::run_self_test(const QString& folder){
   QFile::remove(file+".autosave.mtbx");QFile::remove(file+".autosave.mtbx.editor.json");
   doc_.close();
   step("reopen saved project",open_project(file)&&doc_.project_text()==saved_text&&doc_.character().name()==saved_character&&doc_.motion_keys().size()==keys);
+  step("character height persisted",doc_.character().body(character::Body::Height)==saved_height);
   doc_.apply(QStringLiteral("second save"),[&]{return doc_.character().set_name(L"Second");});
   doc_.save();
   refresh_backups();

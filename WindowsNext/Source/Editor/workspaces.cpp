@@ -7,6 +7,7 @@
 #include "zip_writer.hpp"
 #include "timeline_player.hpp"
 #include "rig.hpp"
+#include "character_runtime.hpp"
 #include "clone_scene_model.hpp"
 #include "../AppShell/stage_object_editor.hpp"
 #include <QTreeWidget>
@@ -97,6 +98,8 @@ QString tmp_dir(){return QDir::temp().absoluteFilePath("MTBStudioX-editor-selfte
 class CharacterWorkspace final : public Workspace {
  QLineEdit* name_;QComboBox* type_;QSpinBox* seed_;QSlider* variation_;CharacterView* view_;
  QTabWidget* views_;ModelView* model_;QComboBox* models_;GlbMesh mesh_;QString shown_model_;
+ CharacterRuntime* runtime_;
+ QDoubleSpinBox* height_;
  // Rig / Skeleton tab
  RigView* rig_view_;QTreeWidget* bones_;std::array<QSlider*,3> rot_{};std::array<QLabel*,3> rot_label_{};Bones rig_;int bone_=-1;
  std::vector<QSlider*> body_,face_;
@@ -129,7 +132,22 @@ public:
    for(unsigned i=0;i<count;++i){
     auto* s=new QSlider(Qt::Horizontal);s->setRange(0,1000);
     const QString label=QString::fromWCharArray(body?character::body_name(character::Body(i)):character::face_name(character::Face(i)));
-    f->addRow(label,s);
+    if(body&&i==unsigned(character::Body::Height)){
+     const auto range=character::body_range(character::Body::Height);
+     height_=new QDoubleSpinBox;
+     height_->setDecimals(3);height_->setRange(range.low,range.high);
+     height_->setSingleStep(.01);height_->setSuffix(tr(" m"));height_->setKeyboardTracking(false);
+     height_->setAccessibleName(tr("Character height in metres"));
+     auto* fields=new QHBoxLayout;fields->addWidget(s,1);fields->addWidget(height_);
+     f->addRow(label,fields);
+     connect(height_,&QDoubleSpinBox::valueChanged,this,[this](double metres){
+      if(!updating_)doc_->apply(tr("Set height"),[&]{return doc_->character().set_body(character::Body::Height,metres);});
+     });
+     connect(s,&QSlider::valueChanged,this,[this,range](int v){
+      if(updating_)return;
+      const QSignalBlocker block(height_);height_->setValue(from_slider(v,range));
+     });
+    }else f->addRow(label,s);
     (body?body_:face_).push_back(s);
     connect(s,&QSlider::valueChanged,this,[this,s,i,body,label](int v){
      if(updating_)return;
@@ -197,6 +215,8 @@ public:
   connect(bones_,&QTreeWidget::currentItemChanged,this,[this](QTreeWidgetItem* item){select_bone(item?item->data(0,Qt::UserRole).toInt():-1);});
   connect(rig_view_,&RigView::bone_clicked,this,[this](int i){select_bone(i);});
   views_=new QTabWidget;views_->addTab(view_,tr("Body preview"));views_->addTab(model_page,tr("3D model"));views_->addTab(rig_page,tr("Rig / Skeleton"));
+  runtime_=new CharacterRuntime;
+  views_->addTab(runtime_,tr("Live runtime"));
   split->addWidget(left);split->addWidget(views_);split->setStretchFactor(1,1);
   auto* layout=new QVBoxLayout(this);layout->setContentsMargins(0,0,0,0);layout->addWidget(split);
  }
@@ -298,7 +318,9 @@ public:
   if(!name_->hasFocus())name_->setText(QString::fromStdWString(m.name()));
   for(unsigned i=0;i<body_.size();++i)body_[i]->setValue(to_slider(m.body(character::Body(i)),character::body_range(character::Body(i))));
   for(unsigned i=0;i<face_.size();++i)face_[i]->setValue(int(std::lround(m.face(character::Face(i))*1000)));
+  height_->setValue(m.body(character::Body::Height));
   view_->set_model(m);
+  runtime_->configure(m);
   updating_=false;
  }
  QString handle_prompt(const QString& text)override{
@@ -356,7 +378,14 @@ public:
    views_->grab().save(QDir(tmp_dir()).absoluteFilePath("rig.png"));
    doc_->undo_stack()->undo();doc_->undo_stack()->undo();
   }
-  views_->setCurrentIndex(0);
+  height_->setValue(1.2);
+  if(doc_->character().body(character::Body::Height)!=1.2||body_[0]->value()!=0)return false;
+  body_[0]->setValue(1000);
+  if(doc_->character().body(character::Body::Height)!=3.2||height_->value()!=3.2)return false;
+  log+="PASS Character height from 1.2 to 3.2 m\n";
+  const auto undo_index=doc_->undo_stack()->index();
+  views_->setCurrentWidget(runtime_);
+  if(!runtime_->self_test(log)||doc_->undo_stack()->index()!=undo_index)return false;
   log+=QStringLiteral("Character: rig %1 (%2 bones), pose moves hand %3 m, undo %4, hierarchy change refused by Core %5\n")
    .arg(rigged?"ok":"FAILED").arg(rig_.size()).arg((hand_posed-hand_rest).length(),0,'f',2).arg(pose_undone?"ok":"FAILED").arg(bad_refused?"yes":"NO");
   if(!(rigged&&posed&&pose_undone&&bad_refused))return false;

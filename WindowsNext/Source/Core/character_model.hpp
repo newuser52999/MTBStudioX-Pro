@@ -41,7 +41,7 @@ inline constexpr unsigned lod_count=4;
 struct Range { double low=0,high=1,standard=0.5; };
 // Height is in metres; every other measure is a fraction of its own range.
 inline Range body_range(Body which){
- return which==Body::Height?Range{1.2,2.4,1.7}:Range{0,1,0.5};
+ return which==Body::Height?Range{1.2,3.2,1.7}:Range{0,1,0.5};
 }
 inline const wchar_t* body_name(Body which){
  switch(which){

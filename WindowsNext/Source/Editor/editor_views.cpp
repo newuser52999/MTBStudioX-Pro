@@ -38,9 +38,9 @@ void CharacterView::paintEvent(QPaintEvent*){
  for(int y=height()-40;y>0;y-=32)p.drawLine(0,y,width(),y);
  const auto b=[&](Body f){return model_.body(f);};
  const auto f=[&](Face x){return model_.face(x);};
- // Height in metres scales the figure against a fixed 2.4 m frame.
+ // Keep the full height range in frame even at maximum overall size.
  const double floor_y=height()-40;
- const double px_per_m=(height()-80)/2.4;
+ const double px_per_m=std::min((height()-80)/1.1,width()/0.68)/character::body_range(Body::Height).high;
  const double total=b(Body::Height)*px_per_m*(0.9+0.2*b(Body::OverallSize));
  const double cx=width()/2.0;
  const double head_h=total*0.13*(0.85+0.3*f(Face::Height));

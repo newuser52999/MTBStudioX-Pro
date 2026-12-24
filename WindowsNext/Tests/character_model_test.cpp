@@ -22,10 +22,17 @@ int main(){
  for(unsigned i=0;i<face_count;++i)assert(std::wstring(face_name(static_cast<Face>(i))).size()>2);
  assert(std::abs(character.body(Body::Height)-1.7)<1e-9);
 
- // Height is in metres and refuses anything outside human range; the rest are
+ // Height is in metres and refuses anything outside the supported range; the rest are
  // fractions.
+ for(double height:{1.2,2.4,3.0,3.2}){
+  assert(character.set_body(Body::Height,height));
+  std::stringstream stream;
+  CharacterModel copy;
+  assert(character.save(stream)&&CharacterModel::load(stream,copy));
+  assert(std::abs(copy.body(Body::Height)-height)<1e-9);
+ }
  assert(character.set_body(Body::Height,1.95)&&std::abs(character.body(Body::Height)-1.95)<1e-9);
- assert(!character.set_body(Body::Height,0.4)&&!character.set_body(Body::Height,3.0));
+ assert(!character.set_body(Body::Height,1.199)&&!character.set_body(Body::Height,3.201));
  assert(std::abs(character.body(Body::Height)-1.95)<1e-9);
  assert(character.set_body(Body::Waist,0.33)&&!character.set_body(Body::Waist,1.4));
  assert(!character.set_body(Body::Waist,std::nan("")));

@@ -5,6 +5,28 @@
 # can be replaced by the user. Only Qt Core, Gui and Widgets are used.
 find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets)
 
+# Keep package test projects out of the editor's own test profiles.
+function(mtb_link_character_runtime)
+ set(BUILD_TESTING OFF)
+ add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../../../packages/character_generation/patch38"
+                  "${CMAKE_CURRENT_BINARY_DIR}/character_runtime" EXCLUDE_FROM_ALL)
+endfunction()
+if(NOT TARGET mtb_character_generation)
+ mtb_link_character_runtime()
+endif()
+
+add_library(mtb_character_preview STATIC
+ character_session.cpp character_session.hpp
+ character_runtime.cpp character_runtime.hpp character_canvas.cpp)
+target_link_libraries(mtb_character_preview PUBLIC Qt6::Widgets mtb_character_generation)
+target_compile_definitions(mtb_character_preview PUBLIC QT_NO_KEYWORDS)
+mtb_character_warnings(mtb_character_preview)
+if(BUILD_TESTING)
+ add_executable(character_runtime_widget_test ../../Tests/character_runtime_widget_test.cpp)
+ target_link_libraries(character_runtime_widget_test PRIVATE mtb_character_preview)
+ add_test(NAME character_runtime_widget_test COMMAND character_runtime_widget_test -platform offscreen)
+endif()
+
 add_executable(mtbstudiox_editor
  editor_main.cpp
  main_window.cpp main_window.hpp
@@ -27,7 +49,7 @@ set_target_properties(mtbstudiox_editor PROPERTIES
  OUTPUT_NAME "MTBStudioX Editor"
  AUTOMOC ON AUTORCC ON
  WIN32_EXECUTABLE ON)
-target_link_libraries(mtbstudiox_editor PRIVATE Qt6::Widgets)
+target_link_libraries(mtbstudiox_editor PRIVATE mtb_character_preview)
 # Core uses names such as "slots"; keep Qt's keyword macros out of the way.
 target_compile_definitions(mtbstudiox_editor PRIVATE QT_NO_KEYWORDS)
 
