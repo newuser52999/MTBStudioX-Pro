@@ -4,6 +4,8 @@
 #include <cwctype>
 #include <filesystem>
 #include <limits>
+#include <map>
+#include <cwchar>
 #include <memory>
 #include <utility>
 #if defined(_WIN32)
@@ -13,7 +15,64 @@
 #include <aclapi.h>
 #include <sddl.h>
 #endif
-namespace mtbx::hi::appcontainer {
+namespace mtbx::hi::appcontainer {\nnamespace {
+bool equal_folded(const std::wstring& a,const std::wstring& b) noexcept {
+ if(a.size()!=b.size())return false;
+ for(std::size_t i=0;i<a.size();++i){
+  wchar_t x=a[i],y=b[i];
+  if(x>=L'a'&&x<=L'z')x=static_cast<wchar_t>(x-(L'a'-L'A'));
+  if(y>=L'a'&&y<=L'z')y=static_cast<wchar_t>(y-(L'a'-L'A'));
+  if(x!=y)return false;
+ }
+ return true;
+}
+bool allowed_environment_name(const std::wstring& name) noexcept {
+ static const wchar_t* const allowed[]={
+  L"PATH",L"INCLUDE",L"LIB",L"LIBPATH",L"VCToolsInstallDir",L"VCINSTALLDIR",
+  L"WindowsSdkDir",L"WindowsSDKVersion",L"CMAKE_PREFIX_PATH",L"CMAKE_GENERATOR",
+  L"NUMBER_OF_PROCESSORS",L"SYSTEMROOT",L"WINDIR",L"TEMP",L"TMP"
+ };
+ for(const auto* item:allowed)if(equal_folded(name,item))return true;
+ return false;
+}
+}
+bool build_environment_block(const std::vector<EnvironmentVariable>& variables,
+ std::vector<wchar_t>& output) noexcept {
+ try {
+  if(variables.size()>32u)return false;
+  std::vector<EnvironmentVariable> sorted=variables;
+  for(std::size_t i=0;i<sorted.size();++i){
+   const auto& v=sorted[i];
+   if(v.name.empty()||v.name.size()>128u||v.value.size()>8192u||
+      v.name.find(L'=')!=std::wstring::npos||v.name.find(L'\\0')!=std::wstring::npos||
+      v.value.find(L'\\0')!=std::wstring::npos||!allowed_environment_name(v.name))return false;
+   for(std::size_t j=0;j<i;++j)if(equal_folded(v.name,sorted[j].name))return false;
+  }
+  const auto less=[](const EnvironmentVariable& a,const EnvironmentVariable& b){
+   const auto n=std::min(a.name.size(),b.name.size());
+   for(std::size_t i=0;i<n;++i){
+    wchar_t x=a.name[i],y=b.name[i];
+    if(x>=L'a'&&x<=L'z')x=static_cast<wchar_t>(x-(L'a'-L'A'));
+    if(y>=L'a'&&y<=L'z')y=static_cast<wchar_t>(y-(L'a'-L'A'));
+    if(x!=y)return x<y;
+   }
+   return a.name.size()<b.name.size();
+  };
+  std::sort(sorted.begin(),sorted.end(),less);
+  std::vector<wchar_t> block;block.reserve(2u);
+  for(const auto& v:sorted){
+   const std::size_t needed=v.name.size()+1u+v.value.size()+1u;
+   if(needed>32767u||block.size()>32767u-needed)return false;
+   block.insert(block.end(),v.name.begin(),v.name.end());block.push_back(L'=');
+   block.insert(block.end(),v.value.begin(),v.value.end());block.push_back(L'\\0');
+  }
+  if(block.size()>32765u)return false;
+  block.push_back(L'\\0');
+  if(sorted.empty())block.push_back(L'\\0');
+  output=std::move(block);return true;
+ } catch(...) {return false;}
+}
+
 namespace {
 Result fail(Status s,const wchar_t* message,DWORD error=0u){Result r{};r.status=s;r.message=message;r.native_error=error;return r;}
 #if defined(_WIN32)
@@ -78,6 +137,11 @@ bool validate_request(const Request& r) noexcept {
  if(r.workspace_root.empty()||r.executable_relative_path.empty()||
     r.profile_name.empty()||r.timeout_ms==0u||r.timeout_ms>3600000u||
     r.arguments.size()>128u||!windows_job::validate_limits(r.limits))return false;
+ for(const auto& v:r.environment)
+  if(equal_folded(v.name,L"SYSTEMROOT")||equal_folded(v.name,L"WINDIR")||
+     equal_folded(v.name,L"TEMP")||equal_folded(v.name,L"TMP"))return false;
+ std::vector<wchar_t> checked_environment;
+ if(!build_environment_block(r.environment,checked_environment))return false;
  for(const auto& a:r.arguments)if(a.size()>32768u||a.find(L'\0')!=std::wstring::npos)return false;
 for(wchar_t c:r.profile_name)if(!((c>=L'a'&&c<=L'z')||(c>=L'A'&&c<=L'Z')||
    (c>=L'0'&&c<=L'9')||c==L'.'||c==L'-'||c==L'_'))return false;
@@ -131,6 +195,23 @@ Result execute(const Request& r) noexcept {
    return fail(Status::AttributeSetupFailed,L"could not apply AppContainer security capabilities",e);
   }
   STARTUPINFOEXW startup{};startup.StartupInfo.cb=sizeof(startup);startup.lpAttributeList=attributes;
+  std::vector<wchar_t> windows_directory(32768u,L'\\0');
+  const UINT windows_length=GetWindowsDirectoryW(windows_directory.data(),static_cast<UINT>(windows_directory.size()));
+  if(windows_length==0u||windows_length>=windows_directory.size()){
+   DeleteProcThreadAttributeList(attributes);HeapFree(GetProcessHeap(),0u,attributes);
+   return fail(Status::ProcessCreateFailed,L"could not resolve Windows system directory",GetLastError());
+  }
+  const std::wstring system_root(windows_directory.data(),windows_length);
+  std::vector<EnvironmentVariable> environment=r.environment;
+  environment.push_back({L"SystemRoot",system_root});
+  environment.push_back({L"WINDIR",system_root});
+  environment.push_back({L"TEMP",root.wstring()});
+  environment.push_back({L"TMP",root.wstring()});
+  std::vector<wchar_t> environment_block;
+  if(!build_environment_block(environment,environment_block)){
+   DeleteProcThreadAttributeList(attributes);HeapFree(GetProcessHeap(),0u,attributes);
+   return fail(Status::InvalidRequest,L"could not construct bounded child environment");
+  }
   std::wstring command=quote(exe.wstring());
   for(const auto& arg:r.arguments){command.push_back(L' ');command+=quote(arg);}
   if(command.size()>32767u){
@@ -141,7 +222,7 @@ Result execute(const Request& r) noexcept {
   PROCESS_INFORMATION pi{};
   const BOOL created=CreateProcessW(exe.c_str(),mutable_command.data(),nullptr,nullptr,FALSE,
    CREATE_SUSPENDED|EXTENDED_STARTUPINFO_PRESENT|CREATE_UNICODE_ENVIRONMENT|CREATE_NO_WINDOW,
-   nullptr,cwd.c_str(),&startup.StartupInfo,&pi);
+   environment_block.data(),cwd.c_str(),&startup.StartupInfo,&pi);
   const DWORD create_error=created?0u:GetLastError();
   DeleteProcThreadAttributeList(attributes);HeapFree(GetProcessHeap(),0u,attributes);
   if(!created)return fail(Status::ProcessCreateFailed,L"AppContainer process creation failed",create_error);
