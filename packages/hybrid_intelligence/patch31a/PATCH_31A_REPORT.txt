@@ -1,0 +1,29 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE PATCH 31A
+Paired Benchmark Confidence Gate
+
+PURPOSE
+Extend the existing Patch 27 evaluator, Patch 28 controlled runner and Patch 30 selector without duplicating them. Independent medians can hide run-to-run environmental drift; this extension compares baseline and candidate on matched workload blocks.
+
+ADDED
+- Matched baseline/candidate sample pairs with unique workload block IDs.
+- Same-workload/platform/compiler/metric/unit/direction validation.
+- Correctness gate before performance recommendation.
+- Paired relative improvement for lower-is-better and higher-is-better metrics.
+- Exact distribution-free order-statistic confidence interval for the median paired improvement.
+- Minimum six matched pairs for a 95% interval; explicit InsufficientPairs when the requested confidence cannot be supported.
+- Candidate recommendation only when the confidence interval's lower bound clears the configured material-improvement threshold.
+- NoMaterialImprovement when the upper bound is below threshold; Inconclusive when the interval overlaps it.
+- Bounded input sizes and finite, positive measurements.
+- Eleven standalone regression checks and a standalone CMake/CTest target.
+
+METHODOLOGY
+The block IDs establish pairing: baseline[i] and candidate[i] must use the same workload seed/input and machine-state block. Callers must randomize or counterbalance execution order within blocks and keep preparation outside the timed region. The interval is exact under independent, identically distributed paired blocks; it does not correct dishonest metadata, thermal confounding, adaptive repeated peeking or multiple-comparison bias.
+
+SAFETY
+This emits a recommendation only. It does not switch production algorithms, train model weights, delete implementations, or retire baselines. Existing CPU fallback and explicit promotion/rollback controls remain authoritative.
+
+LIMITATIONS
+Source and tests are authored; compilation and CTest have not yet been executed in this environment. No hardware benchmark results are claimed. No production runtime wiring, GUI, AppShell, root CMakeLists.txt or CI changes.
+
+NEXT
+Run Windows MSVC /W4 /WX and GCC/Clang strict builds, then integrate paired evidence into the existing benchmark record and learning ledger only after the stacked patches are reviewed.
