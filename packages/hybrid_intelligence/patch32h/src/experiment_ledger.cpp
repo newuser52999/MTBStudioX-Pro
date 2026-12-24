@@ -26,9 +26,7 @@ template<class T> struct BitsType<T,true> { using type=std::conditional_t<sizeof
 struct Writer {
  std::vector<unsigned char> data;
  template<class T> void number(T value) {
-  using U=std::conditional_t<std::is_floating_point_v<T>,
-    std::conditional_t<sizeof(T)==8u,std::uint64_t,std::uint32_t>,
-    std::make_unsigned_t<T>>;
+  using U=typename BitsType<T>::type;
   U bits{};
   if constexpr(std::is_floating_point_v<T>) bits=std::bit_cast<U>(value);
   else bits=static_cast<U>(value);
@@ -43,9 +41,7 @@ struct Writer {
 struct Reader {
  const std::vector<unsigned char>& data;std::size_t pos{0};bool ok{true};
  template<class T> T number() {
-  using U=std::conditional_t<std::is_floating_point_v<T>,
-    std::conditional_t<sizeof(T)==8u,std::uint64_t,std::uint32_t>,
-    std::make_unsigned_t<T>>;
+  using U=typename BitsType<T>::type;
   if(data.size()-pos<sizeof(T)){ok=false;return T{};}
   U bits=0;for(std::size_t i=0;i<sizeof(T);++i) bits|=static_cast<U>(data[pos++])<<(i*8u);
   if constexpr(std::is_floating_point_v<T>) return std::bit_cast<T>(bits);
