@@ -22,8 +22,8 @@ def verify_assets(root):
     return len(files)
 
 
-def run(export, fixture, ffmpeg, verifier, target):
-    staging = Path('demo-staging').absolute()
+def run(export, fixture, ffmpeg, verifier, target, mode):
+    staging = Path('demo-staging-' + mode).absolute()
     staging.mkdir()
     project = staging / 'Cinema'
     shutil.copytree(export, project)
@@ -39,12 +39,12 @@ def run(export, fixture, ffmpeg, verifier, target):
     subprocess.run([ffmpeg, '-nostdin', '-v', 'error', '-xerror', '-i', fixture, '-map', '0:a:0',
                     '-af', 'atrim=end_sample=48000', '-ar', '48000', '-ac', '1', '-c:a', 'pcm_s16le',
                     '-bitexact', audio], check=True, timeout=30)
-    subprocess.run([verifier, digest(audio)], cwd=project, check=True, timeout=90)
+    subprocess.run([verifier, mode, digest(audio)], cwd=project, check=True, timeout=90)
     if verify_assets(project) != 3:
         raise ValueError('Missing cut-check audio')
     manifest = project / 'manifest.json'
     meta = json.loads(manifest.read_text(encoding='utf-8'))
-    meta.update(asset_files_copied=3, assets=3, timeline_clips=5)
+    meta.update(asset_files_copied=3, assets=3, timeline_clips=3 if mode == 'continuous' else 5)
     manifest.write_text(json.dumps(meta, indent=4)+'\n', encoding='utf-8')
     guide = Path(__file__).with_name('Playback.txt')
     shutil.copy2(guide, staging / 'Playback.txt')
@@ -53,7 +53,7 @@ def run(export, fixture, ffmpeg, verifier, target):
         for file in sorted(staging.rglob('*')):
             if file.is_file():
                 out.write(file, file.relative_to(staging))
-    relocated = Path('Playback test - Ünicode 旅').absolute()
+    relocated = (Path('Playback test - Ünicode 旅') / mode).absolute()
     with zipfile.ZipFile(target) as z:
         if z.testzip() is not None or len(z.namelist()) != 8:
             raise ValueError(z.namelist())
@@ -61,9 +61,11 @@ def run(export, fixture, ffmpeg, verifier, target):
     root = relocated / 'Cinema'
     if verify_assets(root) != 3:
         raise ValueError('Moved project references did not survive extraction')
-    subprocess.run([verifier], cwd=root, check=True, timeout=90)
+    subprocess.run([verifier, mode], cwd=root, check=True, timeout=90)
     print('Verified movable project', digest(target), target.name)
 
 
 if __name__ == '__main__':
-    run(*(Path(arg).resolve() for arg in sys.argv[1:]))
+    for mode in ('split', 'continuous'):
+        target = Path(sys.argv[5]).resolve() / ('Cinema-' + mode + '.zip')
+        run(*(Path(arg).resolve() for arg in sys.argv[1:5]), target, mode)

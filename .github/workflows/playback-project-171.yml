@@ -54,22 +54,24 @@ jobs:
       - name: Save, relocate, reopen and check both cuts through the mixer and Media Foundation
         shell: pwsh
         run: |
-          python -B tools/PCChecks171/demo/prepare.py movie/Cinema original/WindowsNext/Tests/fixtures/timeline_sound.mp4 "$env:APP/media/ffmpeg.exe" check/Release/checkdemo.exe out/MTBStudioX-171-Cinema-Playback.zip | Tee-Object -FilePath play-evidence/checks.txt
+          python -B tools/PCChecks171/demo/prepare.py movie/Cinema original/WindowsNext/Tests/fixtures/timeline_sound.mp4 "$env:APP/media/ffmpeg.exe" check/Release/checkdemo.exe out | Tee-Object -FilePath play-evidence/checks.txt
           if ($LASTEXITCODE) { throw 'Playback project validation failed' }
       - name: Play the relocated project using the installed Movie Studio controls
         shell: pwsh
         run: |
-          $project = (Resolve-Path 'Playback test - Ünicode 旅/Cinema/Cinema.mtbx').Path
-          $hash = (Get-FileHash $project).Hash
-          powershell.exe -NoProfile -NonInteractive -File tools/PCChecks171/demo/play.ps1 -Editor "$env:APP/MTBStudioX Editor.exe" -Project "$project"
-          if ($LASTEXITCODE -ne 0 -or (Get-FileHash $project).Hash -ne $hash) { throw 'Desktop playback failed or modified the project' }
+          foreach ($mode in @('split','continuous')) {
+            $project = (Resolve-Path "Playback test - Ünicode 旅/$mode/Cinema/Cinema.mtbx").Path
+            $hash = (Get-FileHash $project).Hash
+            powershell.exe -NoProfile -NonInteractive -File tools/PCChecks171/demo/play.ps1 -Editor "$env:APP/MTBStudioX Editor.exe" -Project "$project" -Mode $mode
+            if ($LASTEXITCODE -ne 0 -or (Get-FileHash $project).Hash -ne $hash) { throw "Desktop playback failed or modified the $mode project" }
+          }
       - name: Remove the editor and check the saved project is still present
         if: always() && env.APP != ''
         shell: pwsh
         run: |
           $uninstall = Start-Process "$env:APP/unins000.exe" -ArgumentList '/VERYSILENT','/NORESTART' -Wait -PassThru
           if ($uninstall.ExitCode -or (Test-Path "$env:APP/MTBStudioX Editor.exe")) { throw 'Uninstall failed' }
-          if ((Test-Path out) -and !(Test-Path -LiteralPath 'Playback test - Ünicode 旅/Cinema/Cinema.mtbx')) { throw 'Missing saved project' }
+          if ((Test-Path out) -and !(Test-Path -LiteralPath 'Playback test - Ünicode 旅/continuous/Cinema/Cinema.mtbx')) { throw 'Missing saved project' }
       - uses: actions/upload-artifact@v6
         if: always()
         with:
@@ -79,6 +81,6 @@ jobs:
       - uses: actions/upload-artifact@v6
         with:
           name: MTBStudioX-171-Cinema-Playback
-          path: out/MTBStudioX-171-Cinema-Playback.zip
+          path: out/*.zip
           compression-level: 0
           if-no-files-found: error

@@ -27,7 +27,7 @@ struct Apartment {
  ~Apartment(){CoUninitialize();}
 };
 #endif
-static void test(const std::string& hash){
+static void test(const std::string& hash,bool continuous){
  const fs::path project=fs::absolute("Cinema.mtbx");
  if(!hash.empty()){
   HybridProjectSession base;
@@ -35,6 +35,12 @@ static void test(const std::string& hash){
   const auto& clips=base.media_timeline().clips();
   require(clips.size()==3 && clips[0].end_ms()==3000 && clips[1].end_ms()==5000 &&
           clips[2].end_ms()==9000 && base.assets().records().size()==2,"unexpected shot layout");
+  if(continuous){
+   // One movie file already contains the three shots. Do not reopen its
+   // decoder at either camera cut in the continuous playback comparison.
+   for(unsigned id:{1u,2u,3u})require(base.remove_media_clip(id),"remove split");
+   require(base.add_media_clip({1,1,2,MediaClipKind::Video,0,0,9000,{}}),"continuous movie");
+  }
   require(base.add_asset({3,base.setup().engine,AssetKind::Audio,"Cut check","Assets/Audio/Cut.wav",
                          hash,AssetState::Imported}),"register WAV");
   require(base.add_media_clip({4,2,3,MediaClipKind::Audio,2500,0,1000,{}}),"first cut");
@@ -43,7 +49,7 @@ static void test(const std::string& hash){
  }
  HybridProjectSession saved;
  require(load_project_file(project,saved),"reopen saved project");
- require(saved.assets().records().size()==3 && saved.media_timeline().clips().size()==5,"reopen counts");
+ require(saved.assets().records().size()==3 && saved.media_timeline().clips().size()==(continuous?3:5),"reopen counts");
  for(const auto& a:saved.assets().records())
   require(fs::is_regular_file(fs::absolute(a.relative_source)),"missing asset after relocation");
  auto& clock=saved.media_playback();
@@ -96,6 +102,6 @@ static void test(const std::string& hash){
  std::cout<<"PASS saved timeline, 3 shots, 2 audio cues, stop and reopen\n";
 }
 int main(int argc,char** argv){
- try{test(argc==2?argv[1]:"");return 0;}
+ try{test(argc==3?argv[2]:"",argc>=2&&std::string(argv[1])=="continuous");return 0;}
  catch(const std::exception& x){std::cerr<<x.what()<<"\n";return 1;}
 }

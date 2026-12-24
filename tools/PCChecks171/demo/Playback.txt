@@ -3,7 +3,8 @@ MTBStudioX Pro   |   Build 171   |   Cinema playback check
 1. Extract the whole ZIP to a writable folder. Keep Assets next to Cinema.mtbx.
 2. Open the editor, then choose Open project and select Cinema/Cinema.mtbx.
 3. Select Movie Studio (Ctrl+7). Lower the volume on the default Windows
-   playback device. Press Stop to rewind, then Play.
+   playback device. If space is tight, select View > Hide all panels.
+   Press Stop to rewind, then Play. View > Reset layout restores the panels.
 
 The nine-second film has three camera shots. Listen for a short cue at
 each cut. The close-up begins at 3 seconds. The next shot starts at 5
