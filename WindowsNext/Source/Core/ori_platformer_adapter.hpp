@@ -70,6 +70,7 @@ inline bool step_unchecked(Motion& s,const Tuning& ori,const platformer::Tuning&
     if(!finite(ori)||!finite(s)||!std::isfinite(dt)||dt<=0||dt>0.05||
        !std::isfinite(input.move)||!std::isfinite(base.run_speed)||
        !std::isfinite(base.acceleration)||!std::isfinite(base.jump_speed)||
+       !std::isfinite(base.max_fall_speed)||base.max_fall_speed<0||
        !std::isfinite(base.coyote_seconds)||!std::isfinite(base.jump_buffer_seconds)||
        !std::isfinite(base.dash_speed)||!std::isfinite(base.dash_seconds)||
        base.run_speed<0||base.acceleration<0||base.jump_speed<0||
@@ -111,6 +112,7 @@ inline bool step_unchecked(Motion& s,const Tuning& ori,const platformer::Tuning&
             s.vy+=ori.gravity_up*dt;
         else
             s.vy+=ori.gravity_down*dt;
+        s.vy=std::min(base.max_fall_speed,s.vy);
     }
     s.x+=s.vx*dt; s.y+=s.vy*dt;
     return finite(s);
