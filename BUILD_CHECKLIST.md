@@ -583,6 +583,27 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
       C++17 `-fsanitize=address,undefined -UNDEBUG`; the new test with C++20
       `-Wall -Wextra -Werror`.
     - Windows PC: nothing new beyond the Survival Horror hardware pass above.
+  Play window picture fit (Claude, 2026-12-24): both play windows scaled their
+  fixed view with a floating-point factor that truncated, so for about one
+  window size in 25 the picture came out a pixel short on the side that
+  should touch the window edge (a 388x218 window showed 387x217, leaving a
+  black strip along the bottom). The sizing now lives in
+  `Source/AppShell/play_view_fit.hpp` (no `<windows.h>`): integer maths, the
+  limiting side always equals the window side, the picture is centred, and the
+  picture plus four bars cover the window exactly once. A minimised window, a
+  zero or negative size or a view too thin to show paints one black bar and
+  skips StretchBlt; very large sizes use 64-bit products.
+  `Source/AppShell/play_window_view.hpp` uses it. New `play_view_fit_test`
+  (CMake foreach list and `windows-smoke.yml`) checks exact fit and pixel
+  tiling for every window up to 90x90 with five view shapes, a sweep of common
+  sizes, broken and huge sizes, and 4,000 random cases; check 3 fails on the
+  old formula. Ran under g++ C++17 ASan/UBSan `-UNDEBUG`, a C++20
+  `-Wpedantic -Wconversion -Werror` syntax check and a Linux CMake Release
+  ctest; both play window headers and `main.cpp` passed a MinGW g++ C++20
+  `-fsyntax-only` check. `check_test_registration.py` clean.
+  - [ ] Hardware: resize each play window to odd sizes and maximise it; the
+    picture should touch both edges on its limiting side with no thin black
+    line, and minimising and restoring should not flicker or error.
   Character builder wardrobe (fd68d60, after 7cf3c28), load pass by Claude:
   `Source/Core/character_model.hpp` now saves measures with all 17 digits and
   restores the caller's stream precision (before, reopening rounded e.g. a

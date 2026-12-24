@@ -897,6 +897,7 @@ if(BUILD_TESTING)
    play_camera_fuzz
    play_exit_gesture
    play_input_map
+   play_view_fit
    processing_stats
    project_asset_removal
    project_video_asset_resolver
