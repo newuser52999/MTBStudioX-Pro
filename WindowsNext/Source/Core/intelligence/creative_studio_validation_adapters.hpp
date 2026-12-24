@@ -5,6 +5,7 @@
 #include "stage_config.hpp"
 #include "intelligence/creative_repair_contract.hpp"
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace mtb::ai::repair::studio {
