@@ -103,8 +103,8 @@ class SourceIndexer {
         if (i >= line.size() || line[i++] != '#') return false;
         while (i < line.size() && (line[i] == ' ' || line[i] == '\t')) ++i;
         constexpr char keyword[] = "include";
-        for (char c : keyword) {
-            if (i >= line.size() || line[i++] != c) return false;
+        for (std::size_t k = 0; k < 7; ++k) {
+            if (i >= line.size() || line[i++] != keyword[k]) return false;
         }
         if (i < line.size() && (line[i] == '_' ||
             (line[i] >= 'a' && line[i] <= 'z') ||
