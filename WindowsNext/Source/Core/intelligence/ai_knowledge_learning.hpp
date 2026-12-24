@@ -511,15 +511,25 @@ public:
         if (x.outcome == LearningOutcome::Partial) return 1;
         return 0;
       };
+      const auto lower_priority = [&](const AlgorithmLearningRecord& a,
+                                      const AlgorithmLearningRecord& b) {
+        const int rank_a = rank(a);
+        const int rank_b = rank(b);
+        if (rank_a != rank_b) return rank_a < rank_b;
+        if (a.quality_score != b.quality_score)
+          return a.quality_score < b.quality_score;
+        return a.tick < b.tick;
+      };
       auto victim = std::min_element(records_.begin(), records_.end(),
-        [&](const auto& a, const auto& b) {
-          const int ra = rank(a), rb = rank(b);
-          if (ra != rb) return ra < rb;
-          if (a.quality_score != b.quality_score) return a.quality_score < b.quality_score;
-          return a.tick < b.tick;
-        });
-      if (victim == records_.end() || (rank(*victim) == 4 &&
-          r.outcome == LearningOutcome::Failed && r.verified)) return false;
+          lower_priority);
+
+      // Capacity pressure is not permission to discard better evidence.
+      // The incoming record must strictly outrank the selected victim on
+      // outcome/verification tier, then measured quality, then recency.
+      // Verified failures are retained as durable negative-learning evidence.
+      if (victim == records_.end() || rank(*victim) == 4 ||
+          !lower_priority(*victim, r)) return false;
+
       records_.erase(victim);
       ++retired_;
     }
