@@ -38,6 +38,9 @@ struct LocomotionSettings {
  double heading_degrees{};
  double playback_rate{1.0};
  FootContactSettings contact{};
+ // Additional outward rotation for bulky torsos, measured from the normal
+ // relaxed pose. Zero retains existing suit and gameplay motion.
+ double arm_clearance_degrees{};
 };
 
 struct FootState {

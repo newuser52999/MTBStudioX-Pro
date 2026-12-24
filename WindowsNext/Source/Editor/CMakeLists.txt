@@ -11,6 +11,8 @@ endif()
 
 add_executable(mtbstudiox_editor
  editor_main.cpp
+ character_panel.cpp character_panel.hpp
+ character_view.cpp character_mesh.cpp character_style.hpp
  cinema_scene.cpp cinema_scene.hpp cinema_glb.cpp
  cinema_renderer.cpp cinema_renderer.hpp
  cinema_project.cpp cinema_project.hpp

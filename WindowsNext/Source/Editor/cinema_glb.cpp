@@ -131,8 +131,8 @@ QByteArray Scene::glb()const{
      }
     }
     else append(color,v.color);
-    ids.insert(ids.end(),{quint16(v.joint),0,0,0});
-    weights.insert(weights.end(),{1,0,0,0});
+    ids.insert(ids.end(),{quint16(v.joint),quint16(v.secondary),0,0});
+    weights.insert(weights.end(),{1-v.blend,v.blend,0,0});
    }
    index=local[index];
   }

@@ -27,6 +27,22 @@ proc::Terrain terrain(bool rolling) {
  return t;
 }
 
+bool clearance() {
+ const auto rig=proc::generate_humanoid_rig({}).rig;
+ const auto ground=terrain(false);
+ LocomotionSettings settings{};
+ settings.gait=Gait::Idle;
+ LocomotionFrame relaxed,wide;
+ CHECK(sample_locomotion(rig,ground,settings,0,relaxed));
+ settings.arm_clearance_degrees=20;
+ CHECK(sample_locomotion(rig,ground,settings,0,wide));
+ CHECK(wide.pose.world[7].position.x<relaxed.pose.world[7].position.x);
+ CHECK(wide.pose.world[11].position.x>relaxed.pose.world[11].position.x);
+ for(unsigned i=0;i<2;++i)
+  CHECK(distance(relaxed.feet[i].sole,wide.feet[i].sole)<tolerance);
+ return true;
+}
+
 bool exercise(Gait gait,bool rolling) {
  const proc::CharacterRecipe recipe{};
  const auto rig=proc::generate_humanoid_rig(recipe).rig;
@@ -185,6 +201,11 @@ bool boundaries() {
  CHECK(!sample_locomotion(rig,invalid,s,0,frame));
  const proc::Terrain steep{2,2,16,16,{0,32,0,32},{}};
  CHECK(!sample_locomotion(rig,steep,s,0,frame));
+ s.arm_clearance_degrees=std::numeric_limits<double>::quiet_NaN();
+ CHECK(!sample_locomotion(rig,t,s,0,frame));
+ s.arm_clearance_degrees=37;
+ CHECK(!sample_locomotion(rig,t,s,0,frame));
+ s.arm_clearance_degrees=0;
  s.playback_rate=0;
  CHECK(!sample_locomotion(rig,t,s,0,frame));
  CHECK(distance(saved,frame.motion.translation)==0.0&&distance(saved_sole,frame.feet[0].sole)==0.0);
@@ -202,5 +223,5 @@ int main() {
    }
   }
  }
- return scaled_stride()&&boundaries()?0:2;
+ return clearance()&&scaled_stride()&&boundaries()?0:2;
 }

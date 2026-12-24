@@ -85,6 +85,18 @@ bool smoke(QString& report){
   report+="Cinema: open-face GLB materials or geometry missing\n";
   return false;
  }
+ // Switching to a custom character must clear any stale explorer face
+ // setting and preserve the Studio rig's secondary joint weights.
+ auto custom=openFace;
+ custom.palette=int(palettes.indexOf("studio"));
+ Scene studio;
+ if(!studio.build(custom)||studio.recipe.portrait||!studio.blinkOffsets.empty())return false;
+ bool blended=false;
+ for(const auto& v:studio.vertices)blended|=v.blend>0&&v.secondary!=v.joint;
+ const auto studioGlb=studio.glb();
+ GlbMesh customMesh;
+ if(!blended||studioGlb.contains("CC BY 3.0")||!read_glb_mesh(studioGlb,customMesh)||
+    customMesh.triangles()!=studio.indices.size()/3)return false;
  const auto after=doc.snapshot();
  doc.undo_stack()->undo();
  if(doc.snapshot()!=before)return false;
@@ -130,7 +142,11 @@ int test(const QString& output,int quality,bool require_gpu){
  VERIFY(doc.create(spec));
  VERIFY(doc.character().set_name(L"Ember"));
  VERIFY(doc.character().set_body(character::Body::Height,1.85));
- auto r=Recipe::from(doc.character(),{});
+ // Exercise the studio mesh on the installed editor, including the actual
+ // animated GLB and decoded timeline. The smoke fixture still tests the suit.
+ VERIFY(doc.character().wear(character::Slot::Hair,L"Ponytail",character::Material::Hair));
+ VERIFY(doc.character().set_morph(character::Morph::Smile,.8));
+ auto r=Recipe::from(doc.character(),{{"palette","studio"}});
  VERIFY(r.name=="Ember"&&r.height==1.85);
  r.shots="wide:0";VERIFY(!r.validate());
  r.shots="track:720,reveal:2";VERIFY(!r.validate());

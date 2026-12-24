@@ -125,10 +125,10 @@ bool valid_side(const procgen::CharacterRig& rig,const Side& side,std::size_t pe
 }
 
 void swing_arm(std::vector<LocalJointTransform>& local,const Side& side,
-               double sign,double swing,double flex) {
+               double sign,double swing,double flex,double clearance) {
  // Lower the diagonal bind arm, then swing and flex in the sagittal plane.
- const auto lower=quaternion_from_euler_degrees(0,0,-sign*36.0);
- const auto undo=quaternion_from_euler_degrees(0,0,sign*36.0);
+ const auto lower=quaternion_from_euler_degrees(0,0,-sign*(36.0-clearance));
+ const auto undo=quaternion_from_euler_degrees(0,0,sign*(36.0-clearance));
  local[side.shoulder].rotation=multiply(quaternion_from_euler_degrees(swing,0,0),lower);
  local[side.elbow].rotation=multiply(undo,multiply(quaternion_from_euler_degrees(-flex,0,0),lower));
 }
@@ -248,7 +248,7 @@ bool sample_locomotion(const procgen::CharacterRig& rig,const procgen::Terrain& 
 bool sample_locomotion(const procgen::CharacterRig& rig,const procgen::Terrain& terrain,
  const LocomotionSettings& settings,const LocomotionTrack& track,double seconds,
  LocomotionFrame& output) {
- if(!valid(settings.gait)||
+ if(!valid(settings.gait)||!(settings.arm_clearance_degrees>=0&&settings.arm_clearance_degrees<=36)||
     !std::isfinite(seconds)||seconds<0.0||!std::isfinite(settings.playback_rate)||
     settings.playback_rate<=0.0||!std::isfinite(settings.heading_degrees)||
     !std::isfinite(settings.start_x)||!std::isfinite(settings.start_z)||
@@ -315,7 +315,7 @@ bool sample_locomotion(const procgen::CharacterRig& rig,const procgen::Terrain& 
   const auto hip=ik_add_scaled(motion.translation,rotate(heading,joints[side.hip].bind_position),1.0);
   plan.targets[i].knee_pole=ik_add_scaled(hip,forward,length);
   const double flex=plan.flex;
-  swing_arm(local,side,sign,flex*0.5-lean-sign*plan.swing+plan.arm_bias,flex);
+  swing_arm(local,side,sign,flex*0.5-lean-sign*plan.swing+plan.arm_bias,flex,settings.arm_clearance_degrees);
  }
  if(!detail::solve_leg_targets(rig,local,plan.targets,frame.pose)) return false;
  output=std::move(frame);

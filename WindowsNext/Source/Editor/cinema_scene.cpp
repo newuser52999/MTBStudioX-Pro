@@ -1,6 +1,7 @@
 #include "cinema_scene.hpp"
 #include "cinema_materials.hpp"
 #include "cinema_portrait.hpp"
+#include "character_style.hpp"
 #include "mtbx/character/locomotion.hpp"
 #include <algorithm>
 #include <cmath>
@@ -17,6 +18,7 @@ QSize Recipe::size()const{
 }
 bool Recipe::validate(){
  cuts.clear();frames=0;
+ if(studio())portrait=false;
  if(name.trimmed().isEmpty()||name.size()>128||shots.size()>512||
     palette<0||palette>=palettes.size()||gait<0||gait>=gaits.size()||
     quality<0||quality>=qualities.size()||!(height>=1.2&&height<=2.4&&build>=.85&&build<=1.2&&
@@ -38,6 +40,7 @@ QJsonObject Recipe::settings()const{
 }
 Recipe Recipe::from(const character::CharacterModel& model,const QJsonObject& o){
  Recipe r;
+ r.model=model;
  r.name=QString::fromStdWString(model.name());
  r.height=model.body(character::Body::Height);
  r.build=.85+.35*model.body(character::Body::Shoulders);
@@ -316,7 +319,12 @@ bool Scene::build(Recipe input){
  using namespace mtbx::character;
  if(!input.validate())return false;
  const double h=input.height;
- const auto result=mtbx::procgen::generate_humanoid_rig({h,h*.28*input.build,h*.14*input.build,h*.29,h*input.legs});
+ const auto& m=input.model;
+ const double hip=input.studio()?.115+.048*m.body(character::Body::Hips):.14*input.build;
+ const double reach=input.studio()?.255+.07*style::amount(input.appearance,"reach"):.29;
+ const bool human=input.studio()&&input.appearance.value("human").toBool(true);
+ const double width=human?.238:.28;
+ const auto result=mtbx::procgen::generate_humanoid_rig({h,h*width*input.build,h*hip,h*reach,h*input.legs});
  if(!result.status||result.rig.joints.size()!=52)return false;
  *this=Scene{};
  recipe=input;scale=float(h/1.8);
@@ -327,6 +335,15 @@ bool Scene::build(Recipe input){
  settings.start_x=settings.start_z=4;
  settings.playback_rate=input.speed;
  settings.contact.sole_clearance=0;
+ if(input.studio()){
+  const style::Build cut(m,input.appearance);
+  const float shoulder=joints[10].bind.x()/scale;
+  const float extent=std::max(cut.chest,cut.waist)+.84f*cut.arm;
+  // At mid-chest, the relaxed arm already slopes out nine degrees.
+  const float angle=std::atan2(extent-shoulder,.155f)*180.f/std::numbers::pi_v<float>;
+  armClearance=std::clamp(angle-9.f,0.f,30.f);
+  settings.arm_clearance_degrees=armClearance;
+ }
  constexpr std::array<GaitSegment,7> journey{{
   {Gait::Idle,2},{Gait::Walk,2},{Gait::Walk,2},{Gait::Run,2},
   {Gait::Run,4},{Gait::Walk,2},{Gait::Idle,2}
@@ -343,6 +360,17 @@ bool Scene::build(Recipe input){
    poses[i][j]={vec({t.position.x-4,t.position.y,t.position.z-4}),
                 QQuaternion(float(q.w),float(q.x),float(q.y),float(q.z)).normalized()};
   }
+ }
+ if(input.studio()){
+  fit_character(*this);
+  // Keep Studio's vertex colors and two-joint weights independent of
+  // the explorer's optional textured face and eyelid morph target.
+  constexpr auto id=std::size_t(Finish::Studio);
+  for(auto& v:vertices){
+   v.material=float(id);
+   v.roughness=surfaces[id].roughness;
+  }
+  return !vertices.empty()&&!indices.empty();
  }
  fit_suit(*this);
  return !recipe.portrait||fit_portrait(*this);

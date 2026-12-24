@@ -56,8 +56,9 @@ class Dialog final:public QDialog {
  void update_scene(){
   debounce.stop();pause();
   auto r=Recipe::from(doc.character(),{});
-  r.portrait=face->isChecked();
+  r.appearance=doc.state().value("appearance").toObject();
   r.palette=suit->currentIndex();r.gait=gait->currentIndex();r.quality=quality->currentIndex();
+  r.portrait=!r.studio()&&face->isChecked();
   r.shots=shots->text();r.speed=speed->value();
   preview.reset();
   const bool valid=scene.build(r);
@@ -116,10 +117,11 @@ public:
  quint64 model_id=0;
  Dialog(EditorDocument& document,QWidget* parent):QDialog(parent),doc(document){
   setWindowTitle(tr("Character cinema"));
-  auto r=Recipe::from(doc.character(),doc.state()["cinema"].toObject());
+  auto r=Recipe::from(doc.character(),doc.state().value("cinema").toObject());
   if(!r.validate())r=Recipe::from(doc.character(),{});
+  if(!doc.state().value("cinema").toObject().contains("palette"))r.palette=3;
   auto* layout=new QVBoxLayout(this);
-  auto* title=new QLabel(tr("%1    ·    %2 m    ·    Explorer").arg(r.name).arg(r.height,0,'f',2));
+  auto* title=new QLabel(tr("%1    ·    %2 m").arg(r.name).arg(r.height,0,'f',2));
   title->setTextFormat(Qt::PlainText);title->setWordWrap(true);title->setObjectName("Heading");
   layout->addWidget(title);
   picture=new QLabel;picture->setObjectName("CinemaPreview");picture->setFixedSize(640,360);picture->setAlignment(Qt::AlignCenter);
@@ -135,7 +137,7 @@ public:
    auto* box=new QComboBox;box->addItems(values);box->setCurrentIndex(index);
    options->addWidget(new QLabel(titleText));options->addWidget(box,1);return box;
   };
-  suit=combo(tr("Suit"),palettes,r.palette);gait=combo(tr("Gait"),gaits,r.gait);
+  suit=combo(tr("Look"),{tr("Ember suit"),tr("Polar suit"),tr("Lagoon suit"),tr("Studio character")},r.palette);gait=combo(tr("Gait"),gaits,r.gait);
   speed=new QDoubleSpinBox;speed->setRange(.5,1.5);speed->setSingleStep(.05);speed->setValue(r.speed);speed->setSuffix("×");
   options->addWidget(speed);
   quality=combo(tr("Output"),{"360p","720p","1080p","1440p","4K UHD","8K UHD"},r.quality);
@@ -150,6 +152,10 @@ public:
   });
   face=new QCheckBox(tr("Show face"));face->setChecked(r.portrait);
   face->setToolTip(tr("Adapted LPS Head, Lee Perry-Smith (CC BY 3.0). Include the credit from Third-Party Notices when publishing."));
+  // Studio characters have their own face and hairstyle controls.
+  auto updateFaceOption=[this]{face->setVisible(suit->currentIndex()!=palettes.indexOf("studio"));};
+  connect(suit,&QComboBox::currentIndexChanged,this,updateFaceOption);
+  updateFaceOption();
   shot_row->addWidget(face);
   shot_row->addWidget(append);inputs->addLayout(shot_row);layout->addWidget(controls);
   status=new QLabel;status->setTextFormat(Qt::PlainText);status->setWordWrap(true);status->setMaximumWidth(640);layout->addWidget(status);

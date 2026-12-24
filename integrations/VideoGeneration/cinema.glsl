@@ -18,10 +18,22 @@ void main() {
 in vec3 point;
 in float joint;
 uniform mat4 bones[52];
+#ifdef WEIGHTED_SKIN
+in vec2 influence;
+#endif
+mat4 skinMatrix() {
+    mat4 primary = bones[int(joint)];
+#ifdef WEIGHTED_SKIN
+    if (influence.y > 0.) {
+        return primary * (1. - influence.y) + bones[int(influence.x)] * influence.y;
+    }
+#endif
+    return primary;
+}
 #ifdef CAST
 out float elevation;
 void main() {
-    vec3 p=(bones[int(joint)]*vec4(point,1.)).xyz;
+    vec3 p=(skinMatrix()*vec4(point,1.)).xyz;
     elevation=clamp(p.y/(2.4*scale),0.,1.);
     p-=sun*p.y/sun.y;
     gl_Position=vec4(shadowUV(p)*2.-1.,1.-2.*elevation,1.);
@@ -33,7 +45,7 @@ in vec2 surface;
 out vec3 world, n, albedo, rest;
 out vec2 finish;
 void main() {
-    mat4 skin=bones[int(joint)];
+    mat4 skin=skinMatrix();
     world=(skin*vec4(point,1.)).xyz;
     n=mat3(skin)*normal;
     rest=point;
@@ -203,7 +215,7 @@ void main() {
     // Older Python meshes supply a glass flag and an emissive flag.
     bool lit=surfaceID==5 || finish.y>.99;
     float rough=finish.y>0. && finish.y<.99?finish.y:(visor?.105:.32);
-    float metallic=surfaceID==0?.12:visor?.88:surfaceID==2?.92:surfaceID==6?.85:0.;
+    float metallic=surfaceID==0?.12:visor?.88:surfaceID==2?.92:surfaceID==6?.85:surfaceID==10?.15:0.;
     // Object-space grain and filtered weave stay attached to the moving rig.
     vec2 uv=(rest.xy+rest.z*vec2(.64,-.81))/scale;
     float grain=texture(field,uv*1.8).r-.5;

@@ -1,13 +1,39 @@
 # Character cinema in the Qt editor
 
-1. Open a project in **MTBStudioX Editor**. In Character Studio, generate a character or edit its name, height, shoulder width and leg size. These settings fit the explorer suit to the project's character. The helmet covers the face. The procedural suit uses the 52-joint runtime rig and independent motion presets, so it does not transfer custom face, mesh, rig-tab poses or Motion Studio keys.
-2. Open **Character cinema** from Character Studio or Movie Studio. Choose the suit, gait, playback rate and output size from 360p through 8K UHD. 4K uses 3840 × 2160 and 8K uses 7680 × 4320. The preview stays at 640 × 360. The film is rendered at the selected size. Use Play or scrub to inspect the shot. Edit the shot list or append a shot. Each item gives the camera and number of frames, for example `wide:72,portrait:48,reveal:96`. The four moves are wide, portrait, track and reveal. Each shot lasts at least two frames. A take supports 32 shots and 720 frames at 24 fps.
+## Design a character
+
+In **Character Studio**, start with **Apply body type** or use a seed and **Generate**. Then refine your character in the five tabs. Type an exact value or drag a slider. A drag previews live and makes one undo step on release.
+
+| Tab | What you can edit |
+| --- | --- |
+| Body | Height from 1.2 to 2.4 m, build, mass, muscle, fat, chest, waist, hips, shoulders, arms, leg proportions and arm length |
+| Face | Oval, round or angular starting shapes, 11 facial measurements, iris size, eye tilt, brows, freckles, blush, melanin, redness and skin, iris and lip colours |
+| Hair | Sweep, bob, curls, ponytail, top knot, buzz or bald, with root colour, dark pigment, copper, highlights, length and volume where applicable |
+| Outfit | Four tops, three bottoms, three footwear styles, glasses and scarf, fit, stripe width and garment colours |
+| Mood | Smile, frown, independent blinks, brow movement and mouth opening |
+
+Under **Face**, **Human anatomy** uses an adapted MakeHuman head with eyelid and mouth deformations. Turn it off for the original stylized look. The choice travels with the project and applies to new Cinema takes. Both designs use procedural hair and clothing.
+
+Drag in **3D preview** to turn the character. Scroll to zoom and double-click to reset. Switch between **Portrait** and **Full body** and inspect materials under studio, sunset or cool light. These lights are for inspection. Cinema uses its own scene lighting. Save the project to retain your design.
+
+### Reproducing a shape
+
+Enter a seed from 0 through 18446744073709551615. **Generate** records the seed as text so project JSON preserves every bit. Reuse the same body type, seed and variation to reproduce the generated measurements. A variation of zero gives the selected body preset and neutral face. Hair, clothing, colours and expressions remain editable. Old projects retain their stored measurements, although generating again with an old seed now produces a different shape.
+
+The generator uses independent SplitMix64 counter ranges for body and face. A bounded inverse-normal lookup and integer accumulation mix six body and seven facial principal components. These components describe controls fitted to ten authored examples per group. They are not a scan-based human population model. Run `python tools/CharacterStudio/fit_priors.py` with NumPy to rebuild the checked-in basis. Changing this basis changes seed results.
+
+The rig uses the chosen body proportions to scale stride and solve two-bone foot contact. Chest, waist and sleeve dimensions adjust relaxed arm clearance. The native vertex shader, shadow pass and GLB share two-bone skin weights around the elbows, knees and waist. Pigment controls are baked into vertex colours for portable playback. The design preview uses a relaxed pose.
+
+## Animate and export
+
+1. **Studio character** uses your saved proportions, appearance and current expression on the 52-joint locomotion rig. Facial controls set a fixed expression for the take. Hair and clothing move with the skeleton. Choose **Ember suit**, **Polar suit** or **Lagoon suit** for the explorer. Select **Show face** to remove the helmet and enable the explorer’s separate textured head and blink animation. When publishing the open-face explorer, include the [LPS Head credit](../Source/Editor/THIRD_PARTY_NOTICES.txt). In the Stage Studio play test, press **H** to switch between the two baked explorer appearances. Existing projects retain their selected look. Imported GLBs, manual Rig / Skeleton poses and Motion Studio keys are separate from this procedural character.
+2. Open **Character cinema** from Character Studio or Movie Studio. Choose the look, gait, playback rate and output size from 360p through 8K UHD. 4K uses 3840 × 2160 and 8K uses 7680 × 4320. The preview stays at 640 × 360. The film is rendered at the selected size. Use Play or scrub to inspect the shot. Edit the shot list or append a shot. Each item gives the camera and number of frames, for example `wide:72,portrait:48,reveal:96`. The four moves are wide, portrait, track and reveal. Each shot lasts at least two frames. A take supports 32 shots and 720 frames at 24 fps.
 3. **Add animated GLB** creates a skinned model. **Render to timeline** also creates a silent H.264 MP4 and appends individually editable shot clips after the last video clip. The character and film are under `Assets/Cinema/Take-…` in the project. The 3D model tab displays the bind pose. Open Movie Studio to play, scrub, split or move the clips. **Import MP4** adds an existing video at its detected duration.
 4. Save the project to retain the settings and timeline. Undo removes the take from the catalog and timeline in one step. The files stay on disk for redo and backups. Export Package includes the registered files.
 
 ## Dependencies
 
-The Qt editor builds the character runtime and embeds the cinema shader. No Python, model download or separate character application is required. Use Qt 6.4+ with Widgets and OpenGL, CMake 3.21+ and C++20. Preview and rendering need a desktop OpenGL 3.3 driver. The Windows installer and portable ZIP include FFmpeg and ffprobe. Extract the whole ZIP before launching. The editor only starts the helpers in its own `media` directory. No system installation, PATH change or runtime download is needed. Non-Windows development builds use FFmpeg with libx264 and ffprobe on PATH.
+The Qt editor builds the character runtime and embeds the cinema shader. No Python, model download or separate character application is required. Use Qt 6.4+ with Widgets and OpenGL, CMake 3.21+ and C++20. Character Studio’s design preview runs on the CPU. Cinema preview and rendering need a desktop OpenGL 3.3 driver. The Windows installer and portable ZIP include FFmpeg and ffprobe. Extract the whole ZIP before launching. The editor only starts the helpers in its own `media` directory. No system installation, PATH change or runtime download is needed. Non-Windows development builds use FFmpeg with libx264 and ffprobe on PATH.
 
 The Windows build fetches the pinned FFmpeg Essentials ZIP and checks its SHA-256. For offline builds supply `-DMTB_FFMPEG_ARCHIVE=C:/downloads/ffmpeg-9.1-essentials_build.zip` to CMake. See THIRD_PARTY_NOTICES.txt for sources, version and licensing.
 

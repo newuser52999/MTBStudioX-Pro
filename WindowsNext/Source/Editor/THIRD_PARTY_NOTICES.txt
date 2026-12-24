@@ -37,6 +37,16 @@ FFmpeg 9.1 Essentials for Windows x64 (Gyan Doshi builds)
   https://www.gyan.dev/ffmpeg/builds/#libraries
   Run media\ffmpeg.exe -buildconf for the exact build configuration.
 
+Character Studio human head and facial expressions
+  Adapted from MakeHuman hm08, released under CC0 1.0 in September 2020.
+  Original expression targets by Manuel Bastioni (2014).
+  Copyright (C) 2020 Data Collection AB, Joel Palmius and Jonas Hauquier.
+  https://creativecommons.org/publicdomain/zero/1.0/
+  https://github.com/makehumancommunity/makehuman/tree/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/makehuman/data
+  Sources include 3dobjs/base.obj and the CC0 expression targets for eye
+  closure, mouth corner pull, mouth depression and mouth opening. The head
+  is cropped, reindexed, quantized and adapted to the Cinema skeleton.
+
 Character Cinema optional open-face explorer
   "LPS Head" by Lee Perry-Smith, Infinite-Realities, © I-R Entertainment Ltd.
   Creative Commons Attribution 3.0 https://creativecommons.org/licenses/by/3.0/
