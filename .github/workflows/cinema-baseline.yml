@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-          ref: a83dd2c1c8c6f5511e279939b638186396306bc9
+          ref: ce014ac4cb8583c858d4f474510833ecfea9e158
       - uses: actions/download-artifact@v6
         with:
           github-token: ${{ github.token }}
