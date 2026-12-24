@@ -1,0 +1,27 @@
+#pragma once
+namespace mtb::trace {
+inline constexpr char computeSource[]=R"MTBSHADER(
+struct Face { float3 a; uint paint; float3 u; uint kind; float3 v; uint pad; };
+struct Node { float3 lo; uint end; float3 hi; uint start; uint count,pad0,pad1,pad2; };
+struct Camera {
+    uint width,height,skyWidth,skyHeight;
+    float eyeX,eyeY,eyeZ,lens;
+    float cs,sn,focal,horizon;
+    float amplitude,phase,frequency,sunX;
+    uint nodeCount,samples,pad0,pad1;
+    float lampX,lampY,lampZ,lampPower;
+};
+cbuffer Frame : register(b0) { Camera cam; }
+StructuredBuffer<Face> faces : register(t0);
+StructuredBuffer<Node> nodes : register(t1);
+StructuredBuffer<uint> sky : register(t2);
+RWStructuredBuffer<uint> outputPixels : register(u0);
+#define RT_CONST
+@MTB_TRACE_KERNEL@
+[numthreads(8,8,1)]
+void main(uint3 tid : SV_DispatchThreadID){
+    if(tid.x<cam.width && tid.y<cam.height)
+        outputPixels[tid.y*cam.width+tid.x]=renderPixel(tid.x,tid.y);
+}
+)MTBSHADER";
+}

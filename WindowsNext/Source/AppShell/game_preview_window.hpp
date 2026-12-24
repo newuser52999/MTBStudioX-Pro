@@ -190,7 +190,7 @@ class GamePreviewWindow {
             SetBrushOrgEx(dc,0,0,nullptr);
             StretchBlt(dc,(availableW-tw)/2,(availableH-th)/2,tw,th,back,0,0,bw,bh,SRCCOPY);
         }catch(...){
-            game_->pause();alpine_.overhead=true;
+            game_->pause();alpine_.stopPhoto();alpine_.overhead=true;
             SetWindowTextW(w,L"MTBStudioX Pro - Preview paused after rendering error");
         }
         SelectObject(back,oldFont);
@@ -209,6 +209,7 @@ class GamePreviewWindow {
             if(k==VK_DOWN)g.keys.down=down;
         }
         if(!down||repeated)return;
+        if(g.racing() && (k=='P'||k=='C'||k=='R'||k=='N'))alpine_.stopPhoto();
         if(k=='P' && !g.finished()){
             if(g.paused){g.paused=false;last_=Clock::now();}
             else g.pause();
@@ -217,6 +218,9 @@ class GamePreviewWindow {
         if(g.racing()){
             if(k=='C')alpine_.overhead=!alpine_.overhead;
             if(k=='Q')alpine_.quality();
+            if(k=='T')alpine_.toggleTrace();
+            if(k=='B' && alpine_.photo() && !alpine_.copyPhoto(window_))MessageBeep(MB_ICONWARNING);
+            if(k=='L'){g.pause();alpine_.togglePhoto();}
             if(k==VK_F11)fullscreen();
         }
         if(k=='A' && g.racing())g.race.assist=!g.race.assist;
@@ -249,7 +253,7 @@ class GamePreviewWindow {
                 if(self->window_)InvalidateRect(w,nullptr,FALSE);
                 return 0;
             }
-            if(msg==WM_NCDESTROY){g.pause();self->window_=nullptr;}
+            if(msg==WM_NCDESTROY){self->alpine_.stopPhoto();g.pause();self->window_=nullptr;}
         }
         return DefWindowProcW(w,msg,a,b);
     }
@@ -283,7 +287,9 @@ public:
         SetFocus(window_);
     }
     void update(const input::GamepadState& pad){
-        if(!window_ || game_->paused || game_->finished())return;
+        if(!window_)return;
+        if(alpine_.ready() && !IsIconic(window_))InvalidateRect(window_,nullptr,FALSE);
+        if(game_->paused || game_->finished())return;
         if(GetFocus()!=window_ || IsIconic(window_)){game_->pause();return;}
         const auto now=Clock::now();
         game_->advance(std::chrono::duration<double>(now-last_).count(),pad);

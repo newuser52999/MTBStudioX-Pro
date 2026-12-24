@@ -1,6 +1,9 @@
 #pragma once
 #include "../../../studio_pipeline/game_preview.hpp"
 #include "alpine_renderer.hpp"
+#include "path_capture.hpp"
+#include "trace_compute.hpp"
+#include <memory>
 #include <windows.h>
 #include <wincodec.h>
 #include <wrl/client.h>
@@ -39,23 +42,81 @@ class AlpineView {
     alpine::Sky sky_;
     bool attempted_=false;
     int quality_=1;
+    bool tracing_=true,probe_=true,explicitCPU_=false,photo_=false;
+    std::unique_ptr<trace::Compute> gpu_;
+    std::unique_ptr<trace::Capture> capture_;
+    std::vector<alpine::Pixel> computePixels_;
+    const std::vector<alpine::Pixel>& frame(const preview::Race& race,int width,int height){
+        if(photo_){
+            if(!capture_)capture_=std::make_unique<trace::Capture>(
+                renderer_.prepare(race,sky_,width,height),sky_.pixels);
+            if(capture_->ready())capture_->finishPass();
+            capture_->next();
+            if(capture_->count())return capture_->image();
+            return renderer_.render(race,sky_,width,height);
+        }
+        if(tracing_ && probe_){
+            probe_=false;
+            auto gpu=std::make_unique<trace::Compute>();
+            if(gpu->open())gpu_=std::move(gpu);
+            else tracing_=false;
+        }
+        if(tracing_ && gpu_){
+            if(gpu_->run(renderer_.prepare(race,sky_,width,height),sky_.pixels,computePixels_))
+                return computePixels_;
+            gpu_.reset();
+            tracing_=false;
+        }
+        if(tracing_ && explicitCPU_)return renderer_.traceFrame(race,sky_,width,height);
+        return renderer_.render(race,sky_,width,height);
+    }
 public:
     bool overhead=false;
     bool skyLoaded()const{return sky_.valid();}
-    void quality(){quality_=(quality_+1)%3;}
+    void quality(){capture_.reset();quality_=(quality_+1)%3;}
+    bool tracing()const{return tracing_;}
+    bool photo()const{return photo_;}
+    bool ready()const{return capture_ && capture_->ready();}
+    bool copyPhoto(HWND owner)const{
+        if(!capture_||!capture_->count())return false;
+        const auto& data=capture_->image();
+        BITMAPINFOHEADER header{};
+        header.biSize=sizeof(header);header.biWidth=resolution();
+        header.biHeight=-resolution()*9/16;
+        header.biPlanes=1;header.biBitCount=32;header.biCompression=BI_RGB;
+        const auto bytes=data.size()*sizeof(alpine::Pixel);
+        auto block=GlobalAlloc(GMEM_MOVEABLE,sizeof(header)+bytes);
+        if(!block)return false;
+        auto* dst=static_cast<BYTE*>(GlobalLock(block));
+        if(!dst){GlobalFree(block);return false;}
+        std::memcpy(dst,&header,sizeof(header));
+        std::memcpy(dst+sizeof(header),data.data(),bytes);
+        GlobalUnlock(block);
+        if(!OpenClipboard(owner)){GlobalFree(block);return false;}
+        const bool copied=EmptyClipboard() && SetClipboardData(CF_DIB,block);
+        CloseClipboard();
+        if(!copied)GlobalFree(block);
+        return copied;
+    }
+    void stopPhoto(){capture_.reset();photo_=false;}
+    void togglePhoto(){photo_=!photo_;overhead=false;capture_.reset();}
+    void toggleTrace(){
+        stopPhoto();overhead=false;tracing_=!tracing_;
+        explicitCPU_=tracing_&&!gpu_;
+    }
     int resolution()const{return quality_==2?3840:quality_==1?1920:1280;}
     void draw(HDC dc,int w,int h,const preview::Session& game){
         if(!attempted_){load_alpine_sky(sky_);attempted_=true;}
         const int width=resolution(),height=width*9/16;
         const auto& race=game.race;
-        const auto& frame=renderer_.render(race,sky_,width,height);
+        const auto& image=frame(race,width,height);
         BITMAPINFO info{};
         info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
         info.bmiHeader.biWidth=width;info.bmiHeader.biHeight=-height;
         info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;info.bmiHeader.biCompression=BI_RGB;
         SetStretchBltMode(dc,HALFTONE);
         SetBrushOrgEx(dc,0,0,nullptr);
-        StretchDIBits(dc,0,0,w,h,0,0,width,height,frame.data(),&info,DIB_RGB_COLORS,SRCCOPY);
+        StretchDIBits(dc,0,0,w,h,0,0,width,height,image.data(),&info,DIB_RGB_COLORS,SRCCOPY);
         const auto& player=race.cars[0];
         const double scale=std::min(w/1280.,h/720.);
         const auto px=[&](double x){return int(x*scale);};
@@ -76,7 +137,16 @@ public:
         };
         constexpr COLORREF black=RGB(13,21,29),gray=RGB(184,201,214),white=RGB(250,252,255),
             teal=RGB(67,247,216),amber=RGB(255,189,71),pink=RGB(255,100,129);
+        if(photo_){
+            rect(24,656,826,40,black);
+            text(38,665,17,L"PATH TRACE   /   CPU     "+std::to_wstring(capture_->count())+
+                L" / 64 spp       B   Copy image       Q   Resolution       L   Back       P   Drive",teal);
+            return;
+        }
         const COLORREF colors[]{teal,amber,pink};
+        rect(988,85,268,28,black);
+        text(1004,89,15,tracing_?(gpu_?L"GPU RAY TRACING":L"CPU RAY TRACING"):L"RASTER",teal);
+        text(1150,89,15,L"T   Switch",gray);
         rect(24,24,235,55,black);rect(24,24,5,55,teal);
         text(42,32,31,L"P"+std::to_wstring(race.place(0))+L" / 3",white);
         text(146,32,14,L"ALPINE",teal);text(146,50,15,L"SPRINT  120 m",gray);
@@ -108,7 +178,7 @@ public:
             const int x=int(std::clamp(race.cars[i].body.x/preview::Race::length,0.,1.)*1268);
             rect(x,671,12,9,colors[i]);
         }
-        text(25,688,16,L"P   Play / pause       Arrows   Drive       A   Assist       C   Camera       Q   Quality       F11   Fullscreen",gray);
+        text(25,688,16,L"P   Play      Arrows   Drive      A   Assist      C   Camera      Q   Quality      T   Rays      L   Path trace      F11   Fullscreen",gray);
         text(948,688,16,L"R   Restart       N   Layout       Esc   Exit",white);
         if(game.paused || game.finished() || player.finish){
             rect(480,197,320,51,black);rect(480,197,5,51,teal);

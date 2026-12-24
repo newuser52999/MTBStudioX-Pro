@@ -21,7 +21,14 @@ int main(){
             UpdateWindow(panel);
             if(ui.view().overhead)return 15;
             key('Q');
+            const bool tracing=ui.view().tracing();
+            key('T');
+            if(ui.view().tracing()==tracing)return 18;
+            key('T');
+            key('L');UpdateWindow(panel);
+            if(!ui.view().photo()||!game->paused)return 19;
             key('C');
+            if(ui.view().photo())return 20;
             if(!ui.view().overhead || ui.view().resolution()!=1280)return 16;
             UpdateWindow(panel);
             key('C');

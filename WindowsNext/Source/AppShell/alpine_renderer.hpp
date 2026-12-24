@@ -1,6 +1,7 @@
 #pragma once
 #include "../../../studio_pipeline/race.hpp"
 #include <vector>
+#include "trace_scene.hpp"
 #include <future>
 #include <thread>
 #include <cstdint>
@@ -56,6 +57,12 @@ class Renderer {
     const Sky* reflection=nullptr;
     double glossCentre=0,glossScale=0;
     bool chassis=false;
+    trace::Scene scene;
+    bool collecting=false;
+    void emit(Point a,Point b,Point c,Pixel color,trace::Surface kind){
+        auto v=[](Point p){return trace::float3(float(p.x),float(p.y),float(p.z));};
+        scene.add(v(a),v(b),v(c),color,kind);
+    }
     std::vector<Pixel> pixels;
     Screen project(Point p)const{
         const double dx=p.x-cx,dy=p.y-cy;
@@ -108,12 +115,17 @@ class Renderer {
             }
         }
     }
-    void quad(Point a,Point b,Point c,Point d,Pixel color){
+    void quad(Point a,Point b,Point c,Point d,Pixel color,trace::Surface kind=trace::Structure){
+        if(collecting){
+            emit(a,b,c,color,kind);
+            emit(a,c,d,color,kind);
+            return;
+        }
         const auto s=project(a),t=project(b),u=project(c),v=project(d);
         triangle(s,t,u,color);triangle(s,u,v,color);
     }
     void glow(Screen p,double radius,int r,int g,int b){
-        if(p.d<=0||radius<1)return;
+        if(collecting||p.d<=0||radius<1)return;
         const double scale=1/(radius*radius);
         for(int y=std::max(0,int(p.y-radius));y<std::min(h,int(p.y+radius));++y)
             for(int x=std::max(0,int(p.x-radius));x<std::min(w,int(p.x+radius));++x){
@@ -213,6 +225,23 @@ class Renderer {
                 if(seed%5<3){
                     const double treeY=y+side*(2+seed%8);
                     const double size=2+(seed>>12)%540*.01;
+                    if(collecting){
+                        // Crossed boughs are visible to both primary and reflected rays.
+                        for(int tier=0;tier<10;++tier){
+                            const double t=(tier+1)*.1;
+                            const double z=size*(.955-.91*t);
+                            const double radius=size*(.052+.146*t);
+                            const Pixel needles=mix(0x0c2024,0x526050,int((seed>>tier)&63));
+                            for(int j=0;j<3;++j){
+                                const double angle=j*1.0472+.29*tier;
+                                const double dx=radius*std::cos(angle),dy=radius*std::sin(angle);
+                                emit({s-dx,treeY-dy,z},{s+dx,treeY+dy,z},{s,treeY,std::min(size,z+.22*size)},
+                                     needles,trace::Foliage);
+                            }
+                        }
+                        quad({s,treeY-.09,0},{s,treeY+.09,0},{s,treeY+.09,size*.4},{s,treeY-.09,size*.4},0x322522);
+                        continue;
+                    }
                     auto p=project({s,treeY,size});
                     if(p.d<2||p.x<-w*.4||p.x>w*1.4)continue;
                     const double high=focal*size/p.d;
@@ -289,7 +318,7 @@ class Renderer {
                     const double diff=std::abs(v)-.51;
                     const double light=(1-(std::abs(u+2.37)*.58))/(1+23*diff*diff);
                     const double ripple=(hash(unsigned(int(dx*113))+unsigned(int(dy*175))*341u)&63)/96.;
-                    sample=mix(sample,0xff2911,int((car.braking?99:53)*light*(.32+ripple)));
+                    sample=mix(sample,0xff2911,int((car.brakeLights?99:53)*light*(.32+ripple)));
                 }
             }
         }
@@ -297,22 +326,31 @@ class Renderer {
     void vehicle(const preview::Car& car,Pixel paint){
         const auto& b=car.body;
         const double c=std::cos(b.heading),s=std::sin(b.heading);
-        auto at=[&](double x,double y,double z){return Point{b.x+c*x-s*y,b.y+s*x+c*y,z};};
+        auto fixed=[&](double x,double y,double z){return Point{b.x+c*x-s*y,b.y+s*x+c*y,z};};
+        auto at=[&](double x,double y,double z){
+            const double arm=z-.31;
+            return fixed(x-car.pitch*arm,y-car.roll*arm,z+car.pitch*x+car.roll*y);
+        };
         const auto centre=project(at(0,0,0));
-        if(centre.d<2.6||centre.x<-w*.4||centre.x>w*1.4)return;
+        if(!collecting&&(centre.d<2.6||centre.x<-w*.4||centre.x>w*1.4))return;
         glossCentre=centre.x;
         glossScale=centre.d/focal;
         const Pixel ink=0x0c1017,rubber=0x0c0b10,chrome=0xd3e6f0;
         auto tint=[&](int light){return light>0?mix(paint,0xfff3df,light):mix(paint,0x040915,-light);};
         auto panel=[&](double x,double left,double right,double z,double top,Pixel color){
-            quad(at(x,left,z),at(x,right,z),at(x,right,top),at(x,left,top),color);
+            const bool tail=color==0xfc152d||color==0xff463a||color==0xff1317||color==0xffccc6;
+            if(collecting && tail && !car.brakeLights)color=mix(color,0x340007,79);
+            quad(at(x,left,z),at(x,right,z),at(x,right,top),at(x,left,top),color,tail?trace::Light:trace::Structure);
         };
         for(double side:{-1.,1.}){
             for(double axle:{-1.17,1.12}){
                 for(int i=0;i<24;++i){
                     auto wheel=[&](int j,double radius,double y){
-                        const double a=j*.2617993878;
-                        return at(axle+radius*std::cos(a),side*y,.324+radius*std::sin(a));
+                        const double a=j*.2617993878-car.spin;
+                        const double turn=axle>0?car.steer:0;
+                        const double dx=radius*std::cos(a),dy=side*(y-.71);
+                        return fixed(axle+dx*std::cos(turn)-dy*std::sin(turn),
+                                     side*.71+dx*std::sin(turn)+dy*std::cos(turn),.324+radius*std::sin(a));
                     };
                     quad(wheel(i,.323,.58),wheel(i,.323,.84),wheel(i+1,.323,.84),wheel(i+1,.323,.58),
                          mix(rubber,0x3e444a,int(60+50*std::sin(i*.2618))));
@@ -350,7 +388,10 @@ class Renderer {
                     window?0x182131u:tint(24),window?0x354254u:tint(-35),
                     glass?mix(0x0d1a29,0x88a2be,i==5?135:45):tint(i==6?103:33),
                     glass?0x24364au:0xf4eee4u,glass?0x213144u:0x1b2632u};
-                for(int j=0;j<11;++j)quad(left[j],right[j],right[j+1],left[j+1],shade[j]);
+                for(int j=0;j<11;++j){
+                    const bool pane=(window&&(j==6||j==7))||(glass&&j>=8);
+                    quad(left[j],right[j],right[j+1],left[j+1],shade[j],pane?trace::Glass:trace::Paint);
+                }
             }
             for(double x:{-.72,.37}){
                 quad(at(x,.68*side,.72),at(x+.055,.68*side,.72),at(x+.055,.54*side,1.11),at(x,.54*side,1.11),ink);
@@ -370,6 +411,8 @@ class Renderer {
         quad(at(-1.94,-.88,.994),at(-1.65,-.88,.949),at(-1.65,.88,.949),at(-1.94,.88,.994),0x141c27);
         panel(-1.94,-.883,.883,.96,.994,0x0f141a);
         panel(-1.943,-.87,.87,.988,.999,0xffd7aa);
+        // The undertray seals the chassis in low-angle wet-road reflections.
+        quad(at(-1.85,-.67,.13),at(1.83,-.67,.13),at(1.83,.67,.13),at(-1.85,.67,.13),ink);
         panel(1.83,-.68,.68,.13,.44,tint(-60));
         panel(-1.85,-.70,.70,.13,.66,tint(-78));
         panel(-1.855,-.705,.705,.47,.65,ink);
@@ -398,15 +441,13 @@ class Renderer {
                 }
             }
             auto lamp=project(at(-1.895,.52*side,.554));
-            glow(lamp,focal*(car.braking?.38:.239)/lamp.d,car.braking?165:94,6,1);
+            glow(lamp,focal*(car.brakeLights?.38:.239)/lamp.d,car.brakeLights?165:94,6,1);
         }
     }
-public:
-    // Returns top-down BGRX for the Win32 DIB and the headless regression harness.
-    const std::vector<Pixel>& render(const preview::Race& race,const Sky& sky,int width,int height){
+    void camera(const preview::Race& race,int width,int height){
         if(width<320||height<180||width>3840||height>2160)throw std::invalid_argument("racing view dimensions");
         w=width;h=height;
-        pixels.resize(w*h);depth.resize(w*h);
+
         const auto& b=race.cars[0].body;
         const double tangent=b.tangent(b.x+2);
         lens=std::clamp(tangent*.72+std::clamp(b.heading,-.65,.65)*.28,-.61,.61);
@@ -414,6 +455,47 @@ public:
         cx=b.x-7.7*cs;cy=b.y-7.7*sn;
         focal=w*.75;horizon=h*.366;
         sun=(.53-lens*.195)*w/.70;
+    }
+public:
+    // Build a frame-local scene from the exact body panels and course quads.
+    const trace::Scene& prepare(const preview::Race& race,const Sky& sky,int width,int height,bool supersample=false){
+        camera(race,width,height);
+        const auto& b=race.cars[0].body;
+        scene.camera={unsigned(w),unsigned(h),sky.valid()?unsigned(sky.width):0,sky.valid()?unsigned(sky.height):0,
+            float(cx),float(cy),float(cameraHeight),float(lens),float(cs),float(sn),float(focal),float(horizon),
+            float(b.amplitude),float(b.phase),float(b.frequency),float((sun-w*.5)/focal),0,supersample?2u:1u,0,0,0,0,0,0};
+        const auto& driver=race.cars[0];
+        const auto lamps=project({b.x-1.895*std::cos(b.heading),b.y-1.895*std::sin(b.heading),.554-1.895*driver.pitch});
+        scene.camera.lampX=float(lamps.x);
+        scene.camera.lampY=float(lamps.y);
+        scene.camera.lampZ=float(focal/lamps.d);
+        scene.camera.lampPower=driver.brakeLights?1.f:.38f;
+        scene.faces.clear();
+        collecting=true;
+        course(b);
+        constexpr Pixel colors[]{0x03cebf,0xff980a,0xde193c};
+        for(int i=0;i<3;++i)
+            if(!i || !race.cars[i].finish)vehicle(race.cars[i],colors[i]);
+        collecting=false;
+        scene.build();
+        return scene;
+    }
+    const std::vector<Pixel>& traceFrame(const preview::Race& race,const Sky& sky,int width,int height,bool supersample=false){
+        prepare(race,sky,width,height,supersample);
+        pixels.resize(w*h);
+        const trace::Kernel kernel(scene,sky.pixels.data());
+        bands(0,h,[&](int first,int last){
+            for(int y=first;y<last;++y)
+                for(int x=0;x<w;++x)pixels[y*w+x]=kernel.renderPixel(x,y);
+        });
+        return pixels;
+    }
+    // Returns top-down BGRX for the Win32 DIB and the headless regression harness.
+    const std::vector<Pixel>& render(const preview::Race& race,const Sky& sky,int width,int height){
+        camera(race,width,height);
+        collecting=false;
+        pixels.resize(w*h);depth.resize(w*h);
+        const auto& b=race.cars[0].body;
         reflection=sky.valid()?&sky:nullptr;
         // Sky sampling is cheap. Give the first band the sky and a fraction of the road.
         const int ground=int(horizon)+1;

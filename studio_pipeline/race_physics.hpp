@@ -24,6 +24,24 @@ struct Car {
     int passing=-1;
     bool braking=false,edge=false;
     int pinned=0;
+    // Visual suspension is driven at the fixed physics rate. It never changes
+    // the tyre contact positions, the collision hull or the trained observation.
+    double spin=0,steer=0,pitch=0,roll=0,pitchRate=0,rollRate=0;
+    bool brakeLights=false;
+    void animate(double before,double heading,double steering){
+        const double dt=lab::dt;
+        spin=std::fmod(spin+body.speed*dt/.323,6.283185307179586);
+        steer+=(std::clamp(steering,-1.,1.)*.35-steer)*(dt*18);
+        const double lateral=body.speed*(body.heading-heading)/dt;
+        const double accel=(body.speed-before)/dt;
+        brakeLights=braking || accel<-1.;
+        auto spring=[dt](double target,double& value,double& rate){
+            rate+=dt*(196*(target-value)-22*rate);
+            value+=dt*rate;
+        };
+        spring(std::clamp(accel*.0019,-.021,.014),pitch,pitchRate);
+        spring(std::clamp(lateral*.003,-.046,.046),roll,rollRate);
+    }
     explicit Car(const lab::Circuit& road):body(road){}
     Vector2 pos()const{return {body.x,body.y};}
     Vector2 forward()const{return {std::cos(body.heading),std::sin(body.heading)};}
@@ -42,6 +60,7 @@ struct Car {
         if(flash)--flash;
         // Retain the training bicycle model for drive forces. Contact adds transient
         // lateral motion and spin, damped by tyre grip on subsequent steps.
+        const double before=body.speed,heading=body.heading;
         body.tick(drive);
         if(pinned>30){
             body.heading+=(body.tangent(body.x)-body.heading)*.06;
@@ -52,6 +71,7 @@ struct Car {
         slip*=.94;
         yaw*=.95;
         if(body.speed>body.limit(body.x)+2.5)body.speed-=12*lab::dt;
+        animate(before,heading,drive[0]);
     }
 };
 
