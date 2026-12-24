@@ -425,7 +425,7 @@ inline std::string build_chat_completion_body(
     const std::vector<LocalKnowledgeMatch>& local_context) {
  std::ostringstream system_prompt;
  system_prompt<<"You are MTBStudioX Pro's local offline AI assistant. Answer concisely using verified MTB Studio facts.";
- const auto aaa_context=quality::build_aaa_review_context(request.domain,request.prompt);
+ const auto aaa_context=v2::quality::build_aaa_review_context(request.domain,request.prompt);
  if(!aaa_context.empty())system_prompt<<" "<<aaa_context;
  const std::size_t max_ctx=std::min<std::size_t>(3,local_context.size());
  for(std::size_t i=0;i<max_ctx;++i){
