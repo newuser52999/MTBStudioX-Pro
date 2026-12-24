@@ -174,6 +174,15 @@ Entry to_entry(const learning::Record& record) {
 
 LedgerReadResult load_learning_ledger(const std::string& path,LedgerReadLimits limits) {
     LedgerReadResult result{};
+    struct AllOrErrorGuard {
+        LedgerReadResult& value;
+        ~AllOrErrorGuard() {
+            if(value.status!=LedgerReadStatus::Ok) {
+                value.entries.clear();
+                value.records_loaded=0u;
+            }
+        }
+    } guard{result};
     if(path.empty()||limits.maximum_file_bytes==0u||limits.maximum_record_bytes<kPrefix.size()+20u||
        limits.maximum_records==0u) {
         result.status=LedgerReadStatus::InvalidRecord;
