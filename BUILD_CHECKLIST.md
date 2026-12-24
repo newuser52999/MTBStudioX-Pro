@@ -1,5 +1,18 @@
 # Windows build checklist
 
+## Integration pass — 25 Dec 2026 (Claude, `claude-integration/graphics-reconcile-20261219`)
+
+- [x] Stage 10 (`f2b6069`): `claude-physics-development` `6b56deb` merged (survival tank axes and stick dead zone, all-or-nothing checkpoint respawn). Conflict in `windows-smoke.yml`: kept `mtb_all_tests` and the NTFS junction opt-in; the new tests are in the CMake smoke list.
+- [x] Fence-safe retirement (`866ae6a`): new `Core/gpu_fence_retirement.hpp` holds a retired resource until its real fence value completes, then hands the allocation back to the existing `MtbUmaMemoryManager` (no second ledger). `Dx12Fence` gained non-blocking `signal()`/`completed_value()`. Tests `gpu_fence_retirement_test` (85 checks, 8/8 mutants killed) and `gpu_fence_retirement_dx12_test` (real fence on WARP, queue held on a gate fence). Not yet used by the app renderer.
+- [x] Temporal history (`e017f94`): new `Core/lsr_temporal_history.hpp`, immutable double-buffered history with depth/normal/motion rejection and colour-box clamp. `lsr_temporal_history_test` (702 checks, 13/13 mutants killed). CPU reference, not wired.
+- [x] HDR10 output (`4d7c2e6`): new `Core/hdr_output.hpp`, HUD composited in linear light before ST 2084 PQ, roll-off to display peak, full-size HUD required. `hdr_output_test` (575 checks, 7/7 mutants killed; caught and fixed a roll-off overflow). CPU reference; no swap-chain colour space or HDR display.
+- [x] Linux Release, `MTB_FULL_TEST_SUITE=ON` (Ubuntu 24.04, GCC 13.3, CPU only): **390/390**. New tests also pass under ASan/UBSan, GCC `-Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror` and a Clang `-Werror` syntax check.
+- [x] Windows CI (MSVC 19.52, CI runner, **not AMD hardware**):
+  - `f2b6069`: full regression [51659730402](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/51659730402) **409/409**; fast build 51659733535, Qt editor 51659737181, FidelityFX 51659706425 success.
+  - `e017f94`: full regression [51661657448](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/51661657448) **412/412**; smoke 51661562197 **313/313**; fast build 51661659902, Qt editor 51661662727, FidelityFX 51661562285 success.
+  - `4d7c2e6`: full regression [51663627386](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/51663627386) (`publish=false`, publish jobs skipped) **413/413**, `gpu_fence_retirement_dx12_test` passed on WARP; smoke [51663629304](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/51663629304) **313/313** with `MTB_TEST_NTFS_JUNCTION=1` (`clone_working_file_store_safety_test` passed); FidelityFX SDK binding 51663629324 success (records on WARP, not executed).
+- [ ] Still open: scaled render path using the governor's render size and retiring its targets through the queue; DXR BLAS/TLAS/SBT; GPU temporal pass; HDR swap-chain colour space and peak query; any Radeon 890M run.
+
 ## Integration pass — 20 Dec 2026 (Claude, `claude-integration/graphics-reconcile-20261219`)
 
 - [x] Stage 9 (`a1589e9`): `claude-physics-development` `5e958fc` merged (MP4 edit-list reader test). Conflicts: `CMakeLists.txt` test list (kept both, alphabetical), `windows-smoke.yml` (kept `mtb_all_tests`).
