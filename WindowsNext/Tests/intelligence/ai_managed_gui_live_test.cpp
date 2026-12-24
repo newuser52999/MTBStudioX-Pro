@@ -49,7 +49,8 @@ struct Editor {
  DWORD id=0;
  HANDLE process=nullptr,child=nullptr;
  HWND main=nullptr,panel=nullptr;
- explicit Editor(const fs::path& exe){
+ fs::path app_directory;
+ explicit Editor(const fs::path& exe):app_directory(exe.parent_path()){
   STARTUPINFOW start{};
   start.cb=sizeof(start);
   PROCESS_INFORMATION info{};
@@ -135,7 +136,12 @@ struct Editor {
   // edit to retain the chosen absolute path before accepting the dialog.
   Sleep(500);
   until([&]{
-   require(SendMessageW(edit,WM_SETTEXT,0,reinterpret_cast<LPARAM>(path.c_str()))!=0,"file path");
+   if(control==108){
+    // EM_REPLACESEL sends the edit notification used by the shell to
+    // update the suggested file name in the Save As dialog.
+    SendMessageW(edit,EM_SETSEL,0,-1);
+    SendMessageW(edit,EM_REPLACESEL,FALSE,reinterpret_cast<LPARAM>(path.c_str()));
+   }else require(SendMessageW(edit,WM_SETTEXT,0,reinterpret_cast<LPARAM>(path.c_str()))!=0,"file path");
    Sleep(250);
    wchar_t text[2048]{};
    SendMessageW(edit,WM_GETTEXT,std::size(text),reinterpret_cast<LPARAM>(text));
@@ -160,7 +166,18 @@ struct Editor {
   dimension(3202,expected.height);
   PostMessageW(main,WM_COMMAND,107,0);
   dialog_result(status);
+  // Some Windows shells retain the editor's proposed name. Only collect
+  // a new export in the disposable fixture directories, never an old file.
+  const fs::path defaults[]={path.parent_path()/L"MTB-LSR.png",app_directory/L"MTB-LSR.png"};
+  require(!fs::exists(path),"capture already exists");
+  for(const auto& file:defaults)require(!fs::exists(file),"use clean export directories");
   file_command(108,path);
+  for(const auto& file:defaults){
+   if(!fs::exists(path)&&fs::is_regular_file(file)&&!fs::is_symlink(file)){
+    std::wcout<<L"Collecting default export as "<<path.filename().wstring()<<std::endl;
+    fs::rename(file,path);
+   }
+  }
   mtb::RgbaImage image;
   until([&]{return fs::is_regular_file(path);},4000,"exported PNG not at selected path");
   require(mtb::load_image(factory,path.c_str(),image),"decode editor PNG");
