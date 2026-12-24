@@ -3,6 +3,8 @@
 #include <functional>
 #include <dxgi1_4.h>
 #include <array>
+#include <vector>
+#include <cstring>
 namespace mtb {
 class Dx12Viewport {
  Microsoft::WRL::ComPtr<IDXGISwapChain3> chain_;
@@ -17,7 +19,36 @@ class Dx12Viewport {
  double gpu_ms_=-1;
  UINT stride_=0;
  bool failed_=false;
+ Microsoft::WRL::ComPtr<ID3D12Resource> capture_;
+ D3D12_PLACED_SUBRESOURCE_FOOTPRINT layout_{};
+ UINT64 capture_bytes_=0;
 public:
+ bool begin_capture(Dx12Device& d,UINT& width,UINT& height){
+  if(!frame_ready()||capture_||!d.active())return false;
+  auto desc=buffers_[0]->GetDesc();
+  d.device()->GetCopyableFootprints(&desc,0,1,0,&layout_,nullptr,nullptr,&capture_bytes_);
+  D3D12_HEAP_PROPERTIES heap{};heap.Type=D3D12_HEAP_TYPE_READBACK;
+  D3D12_RESOURCE_DESC buffer{};
+  buffer.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;
+  buffer.Width=capture_bytes_;buffer.Height=1;buffer.DepthOrArraySize=1;
+  buffer.MipLevels=1;buffer.SampleDesc.Count=1;buffer.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+  width=layout_.Footprint.Width;height=layout_.Footprint.Height;
+  return SUCCEEDED(d.device()->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&buffer,
+   D3D12_RESOURCE_STATE_COPY_DEST,nullptr,IID_PPV_ARGS(capture_.GetAddressOf())));
+ }
+ void end_capture(){capture_.Reset();}
+ bool copy_frame(std::vector<unsigned char>& pixels){
+  if(!capture_||!frame_ready())return false;
+  auto& f=layout_.Footprint;
+  const size_t row=size_t(f.Width)*4;
+  pixels.resize(row*f.Height);
+  void* data=nullptr;D3D12_RANGE read{0,SIZE_T(capture_bytes_)};
+  if(FAILED(capture_->Map(0,&read,&data)))return false;
+  for(UINT y=0;y<f.Height;++y)
+   std::memcpy(pixels.data()+row*y,static_cast<unsigned char*>(data)+layout_.Offset+size_t(f.RowPitch)*y,row);
+  D3D12_RANGE written{0,0};capture_->Unmap(0,&written);
+  return true;
+ }
  bool start(Dx12Device& d,HWND hwnd,UINT width,UINT height){
   if(chain_||!d.active()||!hwnd||!width||!height)return false;
   Microsoft::WRL::ComPtr<IDXGIFactory2> factory;
@@ -59,9 +90,22 @@ public:
    D3D12_RECT scissor{0,0,LONG(desc.Width),LONG(desc.Height)};
    list_->OMSetRenderTargets(1,&h,FALSE,nullptr);
    list_->RSSetViewports(1,&viewport);list_->RSSetScissorRects(1,&scissor);
-   if(!record(list_.Get())){list_->Close();return false;}
+   if(!record(list_.Get())){
+    if(FAILED(list_->Close()))failed_=true;
+    return false;
+   }
   }
-  b.Transition.StateBefore=D3D12_RESOURCE_STATE_RENDER_TARGET;b.Transition.StateAfter=D3D12_RESOURCE_STATE_PRESENT;list_->ResourceBarrier(1,&b);
+  b.Transition.StateBefore=D3D12_RESOURCE_STATE_RENDER_TARGET;
+  if(capture_){
+   b.Transition.StateAfter=D3D12_RESOURCE_STATE_COPY_SOURCE;
+   list_->ResourceBarrier(1,&b);
+   D3D12_TEXTURE_COPY_LOCATION dst{},src{};
+   dst.pResource=capture_.Get();dst.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;dst.PlacedFootprint=layout_;
+   src.pResource=buffers_[i].Get();src.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+   list_->CopyTextureRegion(&dst,0,0,0,&src,nullptr);
+   b.Transition.StateBefore=D3D12_RESOURCE_STATE_COPY_SOURCE;
+  }
+  b.Transition.StateAfter=D3D12_RESOURCE_STATE_PRESENT;list_->ResourceBarrier(1,&b);
   if(monitor&&timestamps_){list_->EndQuery(timestamps_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);list_->ResolveQueryData(timestamps_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,2,readback_.Get(),0);}
   if(FAILED(list_->Close())){failed_=true;return false;}
   ID3D12CommandList* lists[]={list_.Get()};d.queue()->ExecuteCommandLists(1,lists);
@@ -75,6 +119,7 @@ public:
   if(!width||!height)return true;
   const auto current=buffers_[0]?buffers_[0]->GetDesc():D3D12_RESOURCE_DESC{};
   if(current.Width==width&&current.Height==height)return true;
+  if(capture_)return false;
   if(!fence_.wait_idle(d)){failed_=true;return false;}
   for(auto& buffer:buffers_)buffer.Reset();
   if(FAILED(chain_->ResizeBuffers(2,width,height,DXGI_FORMAT_UNKNOWN,0))){failed_=true;return false;}
@@ -90,9 +135,9 @@ public:
  }
  // Caller must ensure GPU work has completed before releasing buffers.
  double gpu_ms()const{return gpu_ms_;}
- void stop(){timestamps_.Reset();readback_.Reset();frequency_=0;gpu_ms_=-1;fence_.stop();list_.Reset();allocator_.Reset();rtv_.Reset();for(auto& b:buffers_)b.Reset();chain_.Reset();}
- bool active()const{return chain_.Get()!=nullptr;}
+ void stop(){end_capture();timestamps_.Reset();readback_.Reset();frequency_=0;gpu_ms_=-1;fence_.stop();list_.Reset();allocator_.Reset();rtv_.Reset();for(auto& b:buffers_)b.Reset();chain_.Reset();}
+ bool active()const{return chain_&&buffers_[0]&&buffers_[1];}
  bool frame_ready()const{return active()&&!failed_;}
- HRESULT present(){return chain_?chain_->Present(1,0):E_FAIL;}
+ HRESULT present(){return chain_?chain_->Present(capture_?0:1,0):E_FAIL;}
 };
 }
