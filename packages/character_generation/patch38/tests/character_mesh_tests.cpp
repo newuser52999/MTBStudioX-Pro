@@ -84,6 +84,10 @@ int main() {
  if(mesh.mesh.indices.size()!=expected_triangles*3U) return 30;
  for(std::size_t joint_index=0;joint_index<rig.rig.joints.size();++joint_index) {
   const auto& joint=rig.rig.joints[joint_index];
+  auto center=joint.bind_position;
+  if(joint.name=="root") {
+   center.y=(rig.rig.joints[1].bind_position.y+rig.rig.joints[2].bind_position.y)*0.5;
+  }
   double radius=recipe.height*0.07;
   const auto& name=joint.name;
   if(name=="pelvis") radius=recipe.hip_width*0.52;
@@ -100,9 +104,9 @@ int main() {
   const double rz=radius*0.78;
   for(std::size_t local=0;local<vertices_per_joint;++local) {
    const auto& vertex=mesh.mesh.vertices[joint_index*vertices_per_joint+local];
-   const double gx=(vertex.position.x-joint.bind_position.x)/(rx*rx);
-   const double gy=(vertex.position.y-joint.bind_position.y)/(ry*ry);
-   const double gz=(vertex.position.z-joint.bind_position.z)/(rz*rz);
+   const double gx=(vertex.position.x-center.x)/(rx*rx);
+   const double gy=(vertex.position.y-center.y)/(ry*ry);
+   const double gz=(vertex.position.z-center.z)/(rz*rz);
    const double gl=std::sqrt(gx*gx+gy*gy+gz*gz);
    if(!std::isfinite(gl)||gl<=0.0) return 16;
    const double alignment=(vertex.normal.x*gx+vertex.normal.y*gy+vertex.normal.z*gz)/gl;

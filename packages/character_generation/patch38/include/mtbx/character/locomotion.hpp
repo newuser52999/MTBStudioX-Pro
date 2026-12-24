@@ -1,0 +1,39 @@
+#pragma once
+#include "mtbx/character/terrain_leg_ik.hpp"
+#include <array>
+
+namespace mtbx::character {
+
+enum class Gait { Walk, Run };
+
+// Straight-line travel in terrain coordinates. Heading zero faces +Z,
+// positive heading turns toward +X. Playback rate scales time and speed together.
+struct LocomotionSettings {
+ Gait gait{Gait::Walk};
+ double start_x{1.0},start_z{1.0};
+ double heading_degrees{};
+ double playback_rate{1.0};
+ FootContactSettings contact{};
+};
+
+struct FootState {
+ std::size_t joint{};
+ bool planted{};
+ procgen::Vec3 sole{};
+ TerrainSurfaceSample ground{};
+};
+
+struct LocomotionFrame {
+ SkeletonRootMotion motion{};
+ std::array<FootState,2> feet{}; // left, right
+ CharacterPose pose;
+};
+
+// Absolute time from left touchdown. The generated humanoid's proportions
+// determine stride and sole offsets. Invalid, out-of-bounds or unreachable
+// frames leave output unchanged. No previous sample or fixed tick is needed.
+[[nodiscard]] bool sample_locomotion(const procgen::CharacterRig& rig,
+ const procgen::Terrain& terrain,const LocomotionSettings& settings,
+ double seconds,LocomotionFrame& output);
+
+} // namespace mtbx::character

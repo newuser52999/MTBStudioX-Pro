@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 namespace mtbx::character {
+// The generated foot is an ellipsoid centered at the foot joint.
+inline constexpr double foot_radius_ratio=0.12;
 struct SkinInfluence {
  std::array<std::uint16_t,4> joints{};
  std::array<double,4> weights{};

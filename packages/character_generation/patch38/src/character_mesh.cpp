@@ -25,7 +25,7 @@ double radius_for(const std::string& name,const procgen::CharacterRecipe& r) noe
  if(name.find("hip")!=std::string::npos) return r.hip_width*0.23;
  if(name.find("knee")!=std::string::npos) return r.leg_length*0.095;
  if(name.find("ankle")!=std::string::npos) return r.leg_length*0.065;
- if(name.find("foot")!=std::string::npos) return r.leg_length*0.12;
+ if(name.find("foot")!=std::string::npos) return r.leg_length*foot_radius_ratio;
  if(name=="neck") return r.height*0.045;
  return r.height*0.07;
 }
@@ -124,6 +124,16 @@ Result generate_humanoid_mesh(const procgen::CharacterRecipe& recipe,
  constexpr double pi=3.1415926535897932384626433832795;
  for(std::size_t joint_index=0;joint_index<rig.joints.size();++joint_index) {
   const auto& joint=rig.joints[joint_index];
+  // Root is a motion control at ground level. Keep the stable vertex block
+  // layout, but use its surface for the waist between pelvis and spine.
+  const bool waist=joint_index==0U&&joint.name=="root"&&rig.joints.size()>2U&&
+                   rig.joints[1].name=="pelvis"&&rig.joints[2].name=="spine";
+  auto center=joint.bind_position;
+  if(waist) {
+   const auto& a=rig.joints[1].bind_position;
+   const auto& b=rig.joints[2].bind_position;
+   center={std::lerp(a.x,b.x,0.5),std::lerp(a.y,b.y,0.5),std::lerp(a.z,b.z,0.5)};
+  }
   const double radius=radius_for(joint.name,recipe);
   const double rx=radius;
   const double ry=(joint.name=="head"||joint.name=="chest"||joint.name=="pelvis")?radius*1.25:radius;
@@ -137,8 +147,8 @@ Result generate_humanoid_mesh(const procgen::CharacterRecipe& recipe,
     const double u=static_cast<double>(lon)/static_cast<double>(settings.longitude_segments);
     const double theta=2.0*pi*u;
     const procgen::Vec3 unit_sphere_normal{ring*std::cos(theta),sy,ring*std::sin(theta)};
-    const procgen::Vec3 position{joint.bind_position.x+rx*unit_sphere_normal.x,
-     joint.bind_position.y+ry*unit_sphere_normal.y,joint.bind_position.z+rz*unit_sphere_normal.z};
+    const procgen::Vec3 position{center.x+rx*unit_sphere_normal.x,
+     center.y+ry*unit_sphere_normal.y,center.z+rz*unit_sphere_normal.z};
     // Transform the sphere normal by the inverse transpose of the ellipsoid scale.
     const double gx=unit_sphere_normal.x/rx;
     const double gy=unit_sphere_normal.y/ry;
@@ -152,9 +162,13 @@ Result generate_humanoid_mesh(const procgen::CharacterRecipe& recipe,
      out.status={Error::NonFiniteGeometry,"generated character contains non-finite vertices"}; return out;
     }
     SkinInfluence skin{};
-    // Generated feet are separate rigid surfaces. Proximity weighting here
-    // would pull the planted sole toward the root and the opposite ankle.
-    if(joint.name=="left_foot"||joint.name=="right_foot") {
+    // Keep the separate shoe, ankle and pelvic shells attached to their
+    // joints. Cross-leg blending can invert these faces at full stride.
+    if(waist) {
+     skin.joints={1,2,0,0};
+     skin.weights={0.5,0.5,0,0};
+    } else if(joint.name=="pelvis"||joint.name=="left_ankle"||joint.name=="right_ankle"||
+              joint.name=="left_foot"||joint.name=="right_foot") {
      skin.joints[0]=static_cast<std::uint16_t>(joint_index);
      skin.weights[0]=1.0;
     } else if(!weights_for(position,rig,skin)) {
