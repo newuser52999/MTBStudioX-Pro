@@ -79,6 +79,7 @@ using Fetch=std::function<Download(unsigned,const std::atomic<bool>&)>;
 #ifdef _WIN32
 inline Download network_error(DWORD code) {
     switch(code){
+        case WSAETIMEDOUT: // Some WinHTTP implementations surface the socket timeout directly.
         case ERROR_WINHTTP_TIMEOUT:
         case ERROR_WINHTTP_NAME_NOT_RESOLVED:
         case ERROR_WINHTTP_CANNOT_CONNECT:
@@ -88,6 +89,55 @@ inline Download network_error(DWORD code) {
         default:return {};
     }
 }
+// Borrow an already opened request. Only download() chooses a destination.
+// The Windows regression test uses a loopback request and the same transfer path.
+inline Download transfer(HINTERNET request,const std::atomic<bool>& cancelled) {
+    DWORD flags=WINHTTP_DISABLE_COOKIES|WINHTTP_DISABLE_REDIRECTS|WINHTTP_DISABLE_AUTHENTICATION;
+    if(!request||!WinHttpSetOption(request,WINHTTP_OPTION_DISABLE_FEATURE,&flags,sizeof(flags))||
+       cancelled)return {};
+    if(!WinHttpSendRequest(request,nullptr,0,nullptr,0,0,0)||
+       !WinHttpReceiveResponse(request,nullptr))return network_error(GetLastError());
+    DWORD status=0,size=sizeof(status);
+    if(!WinHttpQueryHeaders(request,WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,
+       nullptr,&status,&size,nullptr))return network_error(GetLastError());
+    if(status!=200){
+        // Defer to the next user-initiated study if the server requests a delay.
+        size=0;
+        const bool no_delay=!WinHttpQueryHeaders(request,WINHTTP_QUERY_CUSTOM,L"Retry-After",
+            nullptr,&size,nullptr)&&GetLastError()==ERROR_WINHTTP_HEADER_NOT_FOUND;
+        return Download::http(status,!no_delay);
+    }
+    // A clean EOF can still be a truncated page. Never cache an anchor from
+    // that prefix. A missing length is normal for streamed responses.
+    wchar_t length[32]{};
+    size=sizeof(length);
+    const bool declared=WinHttpQueryHeaders(request,WINHTTP_QUERY_CONTENT_LENGTH,
+        nullptr,length,&size,nullptr)!=FALSE;
+    std::size_t expected=0;
+    if(declared){
+        if(!size)return {};
+        for(wchar_t ch:std::wstring_view(length,size/sizeof(wchar_t))){
+            if(ch<L'0'||ch>L'9')return {};
+            expected=expected*10+static_cast<unsigned>(ch-L'0');
+            if(expected>byte_limit)return Download::State::Oversize;
+        }
+    }else if(GetLastError()!=ERROR_WINHTTP_HEADER_NOT_FOUND)return {};
+    std::string body;
+    const auto start=GetTickCount64();
+    while(!cancelled && GetTickCount64()-start<8000) {
+        char chunk[16384];
+        DWORD got=0;
+        if(!WinHttpReadData(request,chunk,sizeof(chunk),&got))return network_error(GetLastError());
+        if(body.size()+got>byte_limit)return Download::State::Oversize;
+        if(!got){
+            if(declared&&body.size()!=expected)return Download::State::Temporary;
+            return body;
+        }
+        body.append(chunk,got);
+    }
+    return cancelled?Download{}:Download{Download::State::Temporary};
+}
+
 inline Download download(unsigned index,const std::atomic<bool>& cancelled) {
     if(index>=std::size(sources)||cancelled)return {};
     struct Internet {
@@ -104,32 +154,7 @@ inline Download download(unsigned index,const std::atomic<bool>& cancelled) {
     if(!connection.handle)return network_error(GetLastError());
     Internet request{WinHttpOpenRequest(connection.handle,L"GET",widen(source.path).c_str(),
         nullptr,WINHTTP_NO_REFERER,WINHTTP_DEFAULT_ACCEPT_TYPES,WINHTTP_FLAG_SECURE)};
-    DWORD flags=WINHTTP_DISABLE_COOKIES|WINHTTP_DISABLE_REDIRECTS|WINHTTP_DISABLE_AUTHENTICATION;
-    if(!request.handle||!WinHttpSetOption(request.handle,WINHTTP_OPTION_DISABLE_FEATURE,&flags,sizeof(flags))||
-       cancelled)return {};
-    if(!WinHttpSendRequest(request.handle,nullptr,0,nullptr,0,0,0)||
-       !WinHttpReceiveResponse(request.handle,nullptr))return network_error(GetLastError());
-    DWORD status=0,size=sizeof(status);
-    if(!WinHttpQueryHeaders(request.handle,WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,
-       nullptr,&status,&size,nullptr))return network_error(GetLastError());
-    if(status!=200){
-        // Defer to the next user-initiated study if the server requests a delay.
-        size=0;
-        const bool no_delay=!WinHttpQueryHeaders(request.handle,WINHTTP_QUERY_CUSTOM,L"Retry-After",
-            nullptr,&size,nullptr)&&GetLastError()==ERROR_WINHTTP_HEADER_NOT_FOUND;
-        return Download::http(status,!no_delay);
-    }
-    std::string body;
-    const auto start=GetTickCount64();
-    while(!cancelled && GetTickCount64()-start<8000) {
-        char chunk[16384];
-        DWORD got=0;
-        if(!WinHttpReadData(request.handle,chunk,sizeof(chunk),&got))return network_error(GetLastError());
-        if(body.size()+got>byte_limit)return Download::State::Oversize;
-        if(!got)return body;
-        body.append(chunk,got);
-    }
-    return cancelled?Download{}:Download{Download::State::Temporary};
+    return transfer(request.handle,cancelled);
 }
 #else
 inline Download download(unsigned,const std::atomic<bool>&){return {};}

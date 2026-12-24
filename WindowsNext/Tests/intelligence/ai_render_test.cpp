@@ -11,7 +11,13 @@ using mtb::upscale::RenderPlan;
 using lab::Bytes;
 #define CHECK(x) do { if(!(x)){std::cerr<<"Failed line "<<__LINE__<<": " #x "\n";return 1;} } while(false)
 
+#ifdef _WIN32
+int research_http_test();
+int main(int argc,char** argv){
+    if(argc==2 && std::string_view(argv[1])=="--winhttp")return research_http_test();
+#else
 int main(){
+#endif
     const auto enlargement=lab::validate_enlargement();
     CHECK(enlargement.verified && enlargement.candidate.errors==0 && enlargement.baseline.errors>0);
     CHECK(!lab::validate_enlargement({}).verified);
