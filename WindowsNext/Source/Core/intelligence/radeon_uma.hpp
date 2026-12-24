@@ -132,11 +132,18 @@ public:
     bool waiting()const{return waiting_;}
     template<class Read>
     bool ready(Clock::time_point now,Read read){
+        return ready(now,read,[](const UmaMemory&){return true;});
+    }
+    // Only sample extra job requirements once per interval. Use the
+    // same budget snapshot for the global and job-specific checks.
+    template<class Read,class Fits>
+    bool ready(Clock::time_point now,Read read,Fits fits){
         using namespace std::chrono;
         if(!waiting_||now<next_)return false;
         if(now>=next_+seconds(1))good_=0;
         next_=now+seconds(1);
-        if(!read().can_resume()){good_=0;return false;}
+        const auto memory=read();
+        if(!memory.can_resume()||!fits(memory)){good_=0;return false;}
         if(++good_<4)return false;
         cancel();
         return true;

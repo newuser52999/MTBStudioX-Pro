@@ -211,6 +211,29 @@ static void study_recovery(){
         CHECK(!poll(expected)&&!poll(expected+1000)&&!poll(expected+2000));
         CHECK(poll(expected+3000)&&!retry.waiting()&&reads==before+4);
     }
+    // 128 MiB of spare local budget clears the generic study threshold
+    // but still cannot hold a 4096-square texture, staging and overhead.
+    const auto upload=uma_preview_bytes(4096,4096);
+    CHECK(value.can_resume()&&!value.permits(upload));
+    retry.arm(start);
+    unsigned estimates=0;
+    auto preview=[&](unsigned ms){
+        return retry.ready(start+milliseconds(ms),[&]{return value;},[&](const UmaMemory& m){
+            ++estimates;
+            return m.permits(upload);
+        });
+    };
+    for(unsigned i=0;i<5000;++i)CHECK(!preview(i));
+    CHECK(estimates==4&&retry.waiting());
+    value.usage=value.budget-value.local_reserve()-upload;
+    for(unsigned i=5;i<=7;++i)CHECK(!preview(i*1000));
+    ++value.usage;
+    CHECK(!preview(8000)&&value.can_resume());
+    --value.usage;
+    CHECK(!preview(9000)&&!preview(10000)&&!preview(11000));
+    CHECK(preview(12000)&&!retry.waiting()&&estimates==12);
+    CHECK(!preview(13000)&&estimates==12);
+    std::cout<<"PASS preview waits for four image-sized samples before its sole retry\n";
     std::cout<<"PASS deferred study recovery checks RAM and DXGI, skips gaps, cancels and fires once\n";
 }
 

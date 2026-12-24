@@ -8,6 +8,23 @@
 #include "intelligence/gpu_live.hpp"
 
 namespace mtb::sprites {
+// Check the current image and viewport, since a new filter plan or a
+// window resize can change the cheapest upload while memory is scarce.
+inline bool preview_upload_fits(ID3D12Device* device,const gpu_lab::UmaMemory& memory,
+                                UINT w,UINT h,UINT width,UINT height,upscale::RenderPlan plan){
+ const auto original=dx12_uma_bytes(device,UmaWork::Preview,w,h);
+ if(original&&memory.permits(original))return true;
+ // Compute needs the full source plus its output. Only a supported CPU
+ // reduction can fit a smaller working set than the original upload.
+ mtb::images::FitResult fit;
+ if(!plan.coverage||!mtb::images::fit_image(w,h,width,height,mtb::images::FitMode::contain,fit))return false;
+ const auto dw=static_cast<UINT>(std::round(fit.destination.width));
+ const auto dh=static_cast<UINT>(std::round(fit.destination.height));
+ if(!upscale::area_supported(w,h,dw,dh))return false;
+ const auto upload=dx12_uma_bytes(device,UmaWork::Preview,dw,dh);
+ return upload&&memory.permits(upload,4ull*dw*dh);
+}
+
 class ImagePreview {
  Dx12SpriteCache cache_;
  Dx12SpritePipeline pipeline_;
@@ -149,7 +166,9 @@ public:
   if(!width||!height||!viewport.frame_ready()||!device.active())return false;
   const auto now=gpu_lab::UmaGuard::Clock::now();
   const bool retry=recovery_.waiting();
-  if(retry&&!recovery_.ready(now,[&]{return read_uma_memory(device);})){
+  if(retry&&!recovery_.ready(now,[&]{return read_uma_memory(device);},[&](const auto& memory){
+   return image.pixels.empty()||preview_upload_fits(device.device(),memory,image.width,image.height,width,height,plan);
+  })){
    held_=true;
    return true;
   }

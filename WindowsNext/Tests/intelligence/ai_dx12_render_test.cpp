@@ -326,6 +326,28 @@ static void verify_texture_edits(mtb::Dx12Device& device,const std::shared_ptr<c
     viewport.invalidate();
     REQUIRE(viewport.gpu_ms()<0&&!viewport.presented_revision());
     std::cout<<"PASS viewport timestamp gaps on unavailable readback, monitoring off and invalidation"<<std::endl;
+    // Query real D3D12 texture layouts without allocating a large image.
+    // Use a synthetic limit that passes the generic recovery threshold
+    // but falls one byte short of a full-size upload.
+    const auto full=mtb::dx12_uma_bytes(device.device(),mtb::UmaWork::Preview,4096,4096);
+    REQUIRE(full>128*mib&&full<1024*mib);
+    UmaMemory tight{32768*mib,8192*mib,8192*mib,7680*mib-full+1};
+    REQUIRE(tight.can_resume());
+    auto fits=[&](UINT side,mtb::upscale::RenderPlan plan){
+        return preview_upload_fits(device.device(),tight,4096,4096,side,side,plan);
+    };
+    REQUIRE(!fits(2048,{})&&!fits(2048,{false,true}));
+    REQUIRE(!fits(512,{true})&&fits(2048,{true}));
+    REQUIRE(!fits(4096,{true})&&!fits(8192,{false,true}));
+    --tight.usage;
+    REQUIRE(fits(512,{}));
+    const auto smaller=mtb::dx12_uma_bytes(device.device(),mtb::UmaWork::Preview,2048,2048);
+    tight.usage=7680*mib-smaller;
+    tight.available=2048*mib+smaller+16*mib;
+    REQUIRE(fits(2048,{true}));
+    --tight.available;
+    REQUIRE(!fits(2048,{true}));
+    std::cout<<"PASS simulated preview retry limit, exact 4096 upload and smaller CPU path including host pixels"<<std::endl;
     // Recover a refused compute texture through a verified CPU reduction.
     // The first frame reports pressure. Further draws do not report it again.
     ImagePreview reduced;
