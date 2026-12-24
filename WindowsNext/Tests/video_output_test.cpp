@@ -1,4 +1,6 @@
 #include "../Source/Core/video_output.hpp"
+#include "../Source/Core/recording_audio.hpp"
+#include <sstream>
 #include <cassert>
 #include <iostream>
 using namespace mtb::video;
@@ -7,7 +9,26 @@ static std::wstring value(const Args& args,const std::wstring& key){
  assert(i!=args.end()&&i+1!=args.end());
  return *(i+1);
 }
+static void recording_audio_test(){
+ RecordingAudio track;
+ std::ostringstream pcm;
+ std::vector<float> input(4*480*2);
+ for(size_t i=0;i<input.size();++i)input[i]=float(i)/input.size();
+ for(int block=0;block<4;++block)
+  assert(track.append(pcm,input.data()+block*960,480,48000,2,block*20));
+ assert(track.frames()==1920);
+ assert(pcm.str()==std::string(reinterpret_cast<const char*>(input.data()),input.size()*sizeof(float)));
+ assert(track.append(pcm,input.data(),480,48000,2,41500));
+ assert(track.frames()==2400);
+ track.reset();
+ std::ostringstream mono;
+ for(int block=0;block<441;++block)
+  assert(track.append(mono,input.data(),100,44100,1,block*1000000ull/441));
+ assert(track.frames()==48000&&mono.str().size()==48000*2*sizeof(float));
+ assert(!track.append(mono,nullptr,480,48000,2,0));
+}
 int main(int argc,char** argv){
+ recording_audio_test();
  Settings s;s.input=L"original.mp4";
  // Test driver for the FFmpeg round-trip check, using the actual application arguments.
  if(argc==3){

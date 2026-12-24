@@ -1,5 +1,6 @@
 #pragma once
 #include "video_process.hpp"
+#include "../Core/recording_audio.hpp"
 #include "../Core/dx12_viewport.hpp"
 #include "../Core/windows_wasapi_backend.hpp"
 #include <mutex>
@@ -20,7 +21,7 @@ class Session {
  Clock::time_point epoch;
  std::atomic<bool> stop{false},cancel{false},queued{false};
  std::ofstream pcm;
- std::uint64_t samples=0;
+ RecordingAudio track;
  bool audio_error=false;
  Path temp,raw,packed;
  bool pump(Process& encoder,unsigned fps){
@@ -55,7 +56,7 @@ class Session {
   Path result=temp;
   if(live){
    if(!stop||audio_error)return false;
-   if(samples){
+   if(track.frames()){
     Process join;
     if(!join.start(mux(temp.wstring(),raw.wstring(),packed.wstring()),log)||!join.finish(cancel))return false;
     result=packed;
@@ -81,15 +82,7 @@ public:
  void audio(const float* data,size_t count,const audio::AudioFormat& f){
   if(!recording()||!f.sample_rate||!f.channels||audio_error)return;
   auto elapsed=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-epoch).count();
-  auto begin=std::uint64_t(elapsed)*48000/1000000;
-  auto length=(count*48000ull+f.sample_rate/2)/f.sample_rate;
-  if(begin>samples){pcm.seekp(std::streamoff(begin*2*sizeof(float)));samples=begin;}
-  for(;samples<begin+length;++samples){
-   const float* src=data+((samples-begin)*f.sample_rate/48000)*f.channels;
-   float pair[]={src[0],src[f.channels>1?1:0]};
-   pcm.write(reinterpret_cast<const char*>(pair),sizeof(pair));
-  }
-  audio_error=!pcm;
+  audio_error=!track.append(pcm,data,count,f.sample_rate,f.channels,elapsed);
  }
  void start(HWND window,const Settings& config,const Path& out){
   GUID id{};wchar_t suffix[40]{};
@@ -98,7 +91,7 @@ public:
   auto base=out.wstring()+suffix;
   temp=base+L".video.mp4";raw=base+L".pcm";packed=base+L".mux.mp4";log=base+L".log";
   live=config.source==Source::Preview;
-  total=repeated=samples=0;stop=false;cancel=false;queued=false;success=false;audio_error=false;
+  track.reset();total=repeated=0;stop=false;cancel=false;queued=false;success=false;audio_error=false;
   if(live){
    pcm.open(raw,std::ios::binary);
    if(!pcm)throw std::runtime_error("temporary audio");
