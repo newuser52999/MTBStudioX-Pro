@@ -73,7 +73,8 @@ void read_plan(Reader& r,ExperimentPlan& p) {
  p.budget.max_wall_time_ms=r.number<std::uint64_t>();p.budget.max_memory_bytes=r.number<std::uint64_t>();
  p.budget.max_cpu_threads=r.number<std::uint32_t>();p.budget.max_repetitions=r.number<std::uint32_t>();
  const auto net=r.number<std::uint8_t>(),approved=r.number<std::uint8_t>();
- if(net>1u||approved>1u) { r.ok=false; }\n p.budget.network_allowed=net==1u;p.user_approved=approved==1u;
+ if(net>1u||approved>1u) { r.ok=false; }
+ p.budget.network_allowed=net==1u;p.user_approved=approved==1u;
 }
 void write_evidence(Writer& w,const BenchmarkEvidence& e) {
  (void)w.string(e.algorithm_id);(void)w.string(e.workload_id);(void)w.string(e.metric_id);
@@ -92,7 +93,9 @@ void read_evidence(Reader& r,BenchmarkEvidence& e) {
 }
 bool valid_record(const Record& r) {
  if(validate_plan(r.plan).status!=Status::Ok||r.evidence.size()>kMaxEvidence)return false;
- if(r.sandbox.executor_id.size()>kMaxString||r.sandbox.run_id.size()>kMaxString||\n    r.evaluation.explanation.size()>kMaxString||r.failure_reason.size()>kMaxString||\n    static_cast<unsigned>(r.state)>static_cast<unsigned>(State::Cancelled)||
+ if(r.sandbox.executor_id.size()>kMaxString||r.sandbox.run_id.size()>kMaxString||
+    r.evaluation.explanation.size()>kMaxString||r.failure_reason.size()>kMaxString||
+    static_cast<unsigned>(r.state)>static_cast<unsigned>(State::Cancelled)||
     static_cast<unsigned>(r.evaluation.decision)>static_cast<unsigned>(Decision::RejectCandidate))return false;
  for(const auto& e:r.evidence) if(e.algorithm_id.empty()||e.algorithm_id.size()>kMaxString||
    e.workload_id.empty()||e.metric_id.empty()||e.metric_unit.empty()||e.hardware_id.empty()||
@@ -112,7 +115,10 @@ LedgerResult save_ledger_atomic(const std::string& path,const Record& record) {
  w.number<std::uint8_t>(record.sandbox.resource_limits_enforced?1u:0u);
  w.number<std::uint8_t>(record.sandbox.protected_paths_excluded?1u:0u);
  w.number<std::uint32_t>(static_cast<std::uint32_t>(record.evidence.size()));
- for(const auto& e:record.evidence) {\n  write_evidence(w,e);\n  if(w.data.size()>kMaxFile) return ret(LedgerStatus::LimitExceeded,"ledger exceeds 16 MiB");\n }
+ for(const auto& e:record.evidence) {
+  write_evidence(w,e);
+  if(w.data.size()>kMaxFile) return ret(LedgerStatus::LimitExceeded,"ledger exceeds 16 MiB");
+ }
  w.number<std::uint8_t>(static_cast<std::uint8_t>(record.evaluation.decision));
  w.number(record.evaluation.baseline_mean);w.number(record.evaluation.candidate_mean);
  w.number(record.evaluation.relative_change);w.number(record.evaluation.baseline_samples);
