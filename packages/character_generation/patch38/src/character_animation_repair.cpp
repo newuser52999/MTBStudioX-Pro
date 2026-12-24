@@ -291,4 +291,103 @@ AnimationRepairResult repair_foot_lock_drift(
   :"Bounded global translation corrections were applied to contact samples; run animation QA before approval.";
  return result;
 }
+
+AnimationRepairResult repair_ground_penetration(
+ const CharacterMesh& mesh,const std::vector<AnimationPoseSample>& samples,
+ const AnimationRepairLimits& limits) {
+ AnimationRepairResult result;
+ if(samples.empty()||samples.size()>limits.max_samples||
+    !std::isfinite(limits.ground_penetration_tolerance)||
+    limits.ground_penetration_tolerance<0.0||
+    !std::isfinite(limits.maximum_vertical_correction)||
+    limits.maximum_vertical_correction<=0.0) {
+  result.detail="Ground repair requires a non-empty bounded sequence and valid correction limits.";
+  return result;
+ }
+ const auto joint_count=samples.front().joints.size();
+ if(joint_count==0U) {
+  result.detail="Ground repair requires at least one joint.";
+  return result;
+ }
+ for(std::size_t i=0;i<samples.size();++i) {
+  const auto& sample=samples[i];
+  if(sample.joints.size()!=joint_count||
+     (i>0U&&sample.frame_index<=samples[i-1U].frame_index)||
+     !std::isfinite(sample.ground_height)) {
+   result.detail="Ground repair rejected inconsistent joints, invalid frame ordering or non-finite ground height.";
+   return result;
+  }
+  if((sample.left_foot_in_contact&&sample.left_foot_vertex>=mesh.vertices.size())||
+     (sample.right_foot_in_contact&&sample.right_foot_vertex>=mesh.vertices.size())) {
+   result.detail="Ground repair rejected an invalid contact foot vertex.";
+   return result;
+  }
+ }
+ result.repaired_samples=samples;
+ for(std::size_t i=0;i<samples.size();++i) {
+  const auto& sample=samples[i];
+  auto deformation=evaluate_character_deformation(mesh,sample.joints);
+  if(!deformation.valid) {
+   result.repaired_samples.clear();
+   result.detail="Ground repair rejected a sample that failed deformation validation.";
+   return result;
+  }
+  double required_lift=0.0;
+  bool has_contact=false;
+  const auto inspect=[&](bool contact,std::size_t vertex) {
+   if(!contact) return;
+   has_contact=true;
+   const double penetration=sample.ground_height-deformation.positions[vertex].y;
+   if(std::isfinite(penetration))
+    required_lift=std::max(required_lift,penetration-limits.ground_penetration_tolerance);
+   else
+    required_lift=std::numeric_limits<double>::infinity();
+  };
+  inspect(sample.left_foot_in_contact,sample.left_foot_vertex);
+  inspect(sample.right_foot_in_contact,sample.right_foot_vertex);
+  if(!has_contact) continue;
+  if(!std::isfinite(required_lift)) {
+   result.repaired_samples.clear();
+   result.detail="Ground penetration measurement is non-finite.";
+   return result;
+  }
+  if(required_lift<=0.0) continue;
+  if(required_lift>limits.maximum_vertical_correction) {
+   result.repaired_samples.clear();
+   result.detail="Required vertical correction exceeds the configured safety bound.";
+   return result;
+  }
+  for(auto& joint:result.repaired_samples[i].joints) {
+   joint.translation.y+=required_lift;
+   if(!finite_vec(joint.translation)) {
+    result.repaired_samples.clear();
+    result.detail="Ground correction produced a non-finite joint translation.";
+    return result;
+   }
+  }
+  const auto corrected=evaluate_character_deformation(mesh,result.repaired_samples[i].joints);
+  if(!corrected.valid) {
+   result.repaired_samples.clear();
+   result.detail="Corrected sample failed deformation validation.";
+   return result;
+  }
+  const auto remains_below=[&](bool contact,std::size_t vertex) {
+   return contact&&corrected.positions[vertex].y<
+      sample.ground_height-limits.ground_penetration_tolerance-1.0e-9;
+  };
+  if(remains_below(sample.left_foot_in_contact,sample.left_foot_vertex)||
+     remains_below(sample.right_foot_in_contact,sample.right_foot_vertex)) {
+   result.repaired_samples.clear();
+   result.detail="Corrected contact foot remains below the ground tolerance.";
+   return result;
+  }
+  ++result.foot_lock_corrected_samples;
+  result.repaired_sample_indices.push_back(i);
+ }
+ result.success=true;
+ result.detail=result.foot_lock_corrected_samples==0U
+  ?"No planted contact foot penetrated the supplied ground plane beyond tolerance."
+  :"Bounded vertical offsets corrected contact-foot penetration; review full-body motion and run animation QA before approval.";
+ return result;
+}
 } // namespace mtbx::character
