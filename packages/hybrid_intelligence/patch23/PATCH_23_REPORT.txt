@@ -1,0 +1,31 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE PATCH 23
+Content-ID-Aware Append-Only Learning Journal Adapter
+
+IMPLEMENTED
+- IdentifiedLearningJournal wraps the existing Patch 20 V1 journal without changing its frame format.
+- New appends receive deterministic SHA-256 content IDs automatically.
+- Exact duplicate content IDs are rejected after scanning existing journal records.
+- Reads classify valid SHA-256 IDs as VerifiedContentId and older/noncanonical IDs as LegacyUnverified.
+- Digest-shaped but content-mismatched IDs are counted as invalid identities and are not silently trusted.
+- Append refuses to proceed if the existing journal has an incomplete/corrupt tail.
+- Standalone filesystem regression test source covers append, verified readback, duplicate rejection and distinct record acceptance.
+
+COMPATIBILITY
+- Existing Patch 20 records and journal framing are preserved; no destructive migration or backfill is performed.
+- Legacy records remain readable and are explicitly marked unverified. They can be migrated only by a separately reviewed copy-and-verify tool.
+- This adapter performs a linear scan for duplicate detection. It is appropriate as a correctness-first foundation, not yet a large-journal index.
+- Concurrent multi-process append is not made safe by this adapter; callers must serialize writers until a dedicated locking/transaction design is added.
+- The underlying journal checksum remains FNV-1a; SHA-256 content IDs complement it but do not provide authentication.
+
+TEST STATUS
+- Six logical checks are represented in the standalone test program. Tests are authored, not compiled or executed in this environment.
+
+NEXT
+1. Add an explicit, dry-run-first legacy journal migration tool that writes a new file and verifies every copied record.
+2. Add a bounded on-disk ID index to avoid O(n) scans.
+3. Add single-writer locking and crash-tail recovery tests.
+
+BOUNDARIES
+- Isolated branch based on Patch 22.
+- No main branch, Editor, AppShell, root CMakeLists.txt or CI changes.
+- No production integration, online ingestion or model training claimed.
