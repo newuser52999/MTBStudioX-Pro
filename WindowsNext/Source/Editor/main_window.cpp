@@ -1169,6 +1169,22 @@ int MainWindow::run_self_test(const QString& folder){
 #endif
  }
  {
+  // Exercise the preview upload preparation without drawing overlapping faces.
+  GlbMesh dense;
+  dense.positions={{0,0,0},{1,0,0},{0,1,0}};
+  dense.max={1,1,0};
+  dense.indices.resize(3*120001);
+  for(unsigned i=0;i<dense.indices.size();++i)dense.indices[i]=i%3;
+  dense.materials={{3,{}},{dense.indices.size(),{}}};
+  ModelView probe;
+  probe.set_mesh(&dense,"Dense");
+  step("indexed preview retains 120001 faces and splits material seams",
+       probe.preview_triangles()==120001&&probe.preview_vertices()==6);
+  dense.indices.back()=3;
+  probe.set_mesh(&dense,"Invalid");
+  step("bad final index clears the preview",!probe.preview_vertices()&&!probe.preview_triangles());
+ }
+ {
   GlbMesh study;
   const bool loaded=read_glb_mesh(fixture::material_study(),study);
   step("GLB material names track primitive IDs",loaded&&study.materialNames.value(2)=="Glaze"
@@ -1201,6 +1217,10 @@ int MainWindow::run_self_test(const QString& folder){
     step(QString("DX12 preview control %1").arg(QKeySequence(key).toString()),
          changed!=studio&&capture("")==studio);
    }
+   press(Qt::Key_T);
+   const auto timed=capture("Render timings");
+   press(Qt::Key_T);
+   step("timing overlay toggles without changing the model",timed!=studio&&capture("")==studio);
    const bool targeted=view.set_skin_target(2)&&!view.set_skin_target(999);
    const auto selectedSkin=capture("Skin material");
    press(Qt::Key_K);

@@ -20,7 +20,12 @@ struct Camera {
  float exposure=0; // stops
  float environmentYaw=0;
  unsigned skinMaterial=0; // zero applies the preview to the whole mesh
+ bool profile=false;
  bool operator==(const Camera&)const=default;
+};
+struct FrameTimes {
+ double depth=0,shade=0,copy=0;
+ double milliseconds()const{return depth+shade+copy;}
 };
 
 // Offscreen target so that the same shaded mesh works in Qt docks, modal
@@ -42,6 +47,28 @@ class Renderer {
  D3D12_PLACED_SUBRESOURCE_FOOTPRINT layout_{};
  UINT count_=0,indexCount_=0,w_=0,h_=0;
  bool failed_=false;
+ // Bound to the direct queue. Only allocated on a timing request.
+ Ptr<ID3D12QueryHeap> queries_;
+ Ptr<ID3D12Resource> ticks_;
+ UINT64 frequency_=0;
+ FrameTimes times_{};
+ bool startTiming(){
+  if(queries_)return true;
+  D3D12_QUERY_HEAP_DESC desc{};desc.Type=D3D12_QUERY_HEAP_TYPE_TIMESTAMP;desc.Count=4;
+  return SUCCEEDED(device_.queue()->GetTimestampFrequency(&frequency_))&&frequency_&&
+   buffer(4*sizeof(UINT64),false,ticks_)&&
+   SUCCEEDED(device_.device()->CreateQueryHeap(&desc,IID_PPV_ARGS(&queries_)));
+ }
+ void readTiming(){
+  void* ptr=nullptr;D3D12_RANGE read{0,4*sizeof(UINT64)};
+  if(FAILED(ticks_->Map(0,&read,&ptr)))return;
+  UINT64 t[4];std::memcpy(t,ptr,sizeof t);
+  D3D12_RANGE none{0,0};ticks_->Unmap(0,&none);
+  if(t[0]<=t[1]&&t[1]<=t[2]&&t[2]<=t[3]){
+   const double ms=1000./double(frequency_);
+   times_={double(t[1]-t[0])*ms,double(t[2]-t[1])*ms,double(t[3]-t[2])*ms};
+  }
+ }
  static constexpr char shader[]=R"hlsl(
 cbuffer Camera : register(b0) {
  float4 rotation; // cos/sin yaw, cos/sin pitch
@@ -435,9 +462,14 @@ public:
   indexCount_=UINT(indices.size());
   maps_=std::move(images);vertices_=std::move(next);count_=UINT(mesh.size());return true;
  }
+ FrameTimes timings()const{return times_;}
  bool render(UINT w,UINT h,const Camera& c,unsigned char* rgba,size_t stride){
+  times_={};
   if(!count_||failed_||!rgba||!w||!h||w>4096||h>4096||stride<size_t(w)*4||!device_.active()||!targets(w,h))return false;
   if(FAILED(allocator_->Reset())||FAILED(list_->Reset(allocator_.Get(),pipeline_.Get())))return false;
+  const bool timing=c.profile&&startTiming();
+  auto stamp=[&](UINT i){if(timing)list_->EndQuery(queries_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,i);};
+  stamp(0);
   auto rt=rtv_->GetCPUDescriptorHandleForHeapStart(),ds=dsv_->GetCPUDescriptorHandleForHeapStart();
   const float clear[4]={};
   list_->ClearRenderTargetView(rt,clear,0,nullptr);
@@ -483,6 +515,7 @@ public:
   };
   if(c.shadow)depthPass(shadow_.Get(),shadowDepth_->GetCPUDescriptorHandleForHeapStart(),shadowSize,shadowSize,2);
   if(c.ao)depthPass(cameraDepth_.Get(),cameraDSV_->GetCPUDescriptorHandleForHeapStart(),w,h,0);
+  stamp(1);
   params[11]=0;
   list_->OMSetRenderTargets(1,&rt,FALSE,&ds);
   list_->RSSetViewports(1,&vp);list_->RSSetScissorRects(1,&rect);
@@ -498,6 +531,7 @@ public:
    list_->SetGraphicsRoot32BitConstant(0,0x3f800000,11);
    draw();
   }
+  stamp(2);
   D3D12_RESOURCE_BARRIER barrier{};barrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
   barrier.Transition={color_.Get(),0,D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_COPY_SOURCE};
   list_->ResourceBarrier(1,&barrier);
@@ -506,9 +540,12 @@ public:
   src.pResource=color_.Get();src.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
   list_->CopyTextureRegion(&dst,0,0,0,&src,nullptr);
   std::swap(barrier.Transition.StateBefore,barrier.Transition.StateAfter);list_->ResourceBarrier(1,&barrier);
+  stamp(3);
+  if(timing)list_->ResolveQueryData(queries_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,4,ticks_.Get(),0);
   if(FAILED(list_->Close()))return false;
   ID3D12CommandList* commands[]={list_.Get()};device_.queue()->ExecuteCommandLists(1,commands);
   if(!fence_.wait_idle(device_)){failed_=true;return false;}
+  if(timing)readTiming();
   void* data=nullptr;
   if(FAILED(readback_->Map(0,nullptr,&data)))return false;
   for(UINT y=0;y<h;++y)std::memcpy(rgba+y*stride,static_cast<unsigned char*>(data)+layout_.Offset+

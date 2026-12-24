@@ -1,11 +1,57 @@
 #include "../Source/Core/dx12_model.hpp"
 #include <iostream>
+#include <string_view>
 #include <limits>
 
-int main(){
+// A regular 256 x 256 grid exceeds the old 120,000 triangle cutoff.
+// Report direct queue work separately from CPU overhead and display timing.
+static int measure(mtb::model::Renderer& renderer,bool warp){
+ using namespace mtb::model;
+ std::vector<Vertex> grid;
+ std::vector<unsigned> indices;
+ constexpr unsigned side=256,w=640,h=480;
+ for(unsigned y=0;y<=side;++y)for(unsigned x=0;x<=side;++x){
+  const float u=float(x)/side,v=float(y)/side;
+  const float z=.07f*std::sin(12*u)*std::cos(12*v);
+  grid.push_back({u-.5f,v-.5f,z,{},u,v});
+  if(x<side&&y<side){
+   const auto a=y*(side+1)+x,b=a+side+1;
+   indices.insert(indices.end(),{a,a+1,b,a+1,b+1,b});
+  }
+ }
+ if(!renderer.upload(grid,{},indices))return 36;
+ Camera camera;camera.profile=true;camera.distance=1.7f;
+ std::vector<unsigned char> pixels(w*h*4);
+ std::vector<double> samples;
+ const int frames=warp?12:60;
+ for(int i=-3;i<frames;++i){
+  camera.yaw=8.f+.25f*i;
+  if(!renderer.render(w,h,camera,pixels.data(),w*4)||pixels[4*((h/2)*w+w/2)+3]!=255)return 37;
+  const auto ms=renderer.timings().milliseconds();
+  if(i>=0&&ms>0)samples.push_back(ms);
+ }
+ if(int(samples.size())!=frames)return 38;
+ std::sort(samples.begin(),samples.end());
+ std::cout<<"DX12 model timing backend="<<(warp?"WARP":"hardware")
+          <<" vertices="<<grid.size()<<" triangles="<<indices.size()/3
+          <<" resolution=640x480 warmup=3 samples="<<samples.size()
+          <<" queue_median_ms="<<.5*(samples[frames/2-1]+samples[frames/2])
+          <<" queue_p95_ms="<<samples[(frames*95+99)/100-1]<<"\n";
+ camera.profile=false;
+ if(!renderer.render(w,h,camera,pixels.data(),w*4)||renderer.timings().milliseconds()!=0)return 39;
+ return 0;
+}
+
+int main(int argc,char** argv){
  using namespace mtb::model;
  Renderer renderer;
- if(!renderer.start(true))return 1;
+ const bool hardware=argc==2&&std::string_view(argv[1])=="--hardware";
+ if(argc!=1&&!hardware)return 40;
+ if(!renderer.start(!hardware)){
+  std::cerr<<"Cannot initialize "<<(hardware?"hardware DX12":"WARP")<<" model renderer\n";
+  return 1;
+ }
+ if(hardware)return measure(renderer,false);
  const Surface red{1,0,0,0,.65f},green{0,1,0,0,.65f};
  // Draw the nearer triangle first. Painter order would give a green center.
  std::vector<Vertex> mesh={{-.5f,-.5f,.2f,red},{.5f,-.5f,.2f,red},{0,.5f,.2f,red},
@@ -123,4 +169,5 @@ int main(){
           <<occluded<<" vs "<<lit<<" (lit red channel)\n";
  std::cout<<"DX12 WARP model passed depth, material, light, "<<shadows
           <<" projected shadow pixels, resize, padded rows and invalid input\n";
+ return measure(renderer,true);
 }

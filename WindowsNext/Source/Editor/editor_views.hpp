@@ -8,8 +8,8 @@
 #include "../Core/stage_checkpoint.hpp"
 #include "../Core/stage_objects.hpp"
 #include "../Core/stage_config.hpp"
-#include <QImage>
 #include <QMap>
+#include <QImage>
 #include <QVector3D>
 #include <QWidget>
 #include <memory>
@@ -38,6 +38,8 @@ public:
  explicit ModelView(QWidget* parent=nullptr);
  ~ModelView()override;
  QString backend()const{return backend_;}
+ std::size_t preview_vertices()const{return vertices_.size();}
+ std::size_t preview_triangles()const{return indices_.size()/3;}
  unsigned rendered_frames()const{return frames_;}
  bool load_environment(const QString& path);
  bool set_skin_target(unsigned material);
@@ -58,7 +60,7 @@ private:
  std::unique_ptr<NativeModel> native_model_;
  QString backend_;
  bool shadow_=true,light_right_=false;
- bool ao_=true,skin_=false,antialias_=true,interacting_=false;
+ bool ao_=true,skin_=false,antialias_=true,interacting_=false,profile_=false;
  unsigned frames_=0;
  float exposure_=0,environmentYaw_=0;
  QString environmentName_;

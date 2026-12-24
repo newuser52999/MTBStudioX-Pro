@@ -206,6 +206,7 @@ void ModelView::lighting_menu(const QPoint& global){
  toggle(tr("Shadows\tS"),Qt::Key_S,shadow_);
  toggle(tr("Ambient occlusion\tO"),Qt::Key_O,ao_,dx);
  toggle(tr("Anti-aliasing\tA"),Qt::Key_A,antialias_,dx);
+ toggle(tr("Show render timings\tT"),Qt::Key_T,profile_,dx);
  menu.addSeparator();
  auto* load=menu.addAction(tr("Open HDR panorama…"));load->setEnabled(dx);
  auto* reset=menu.addAction(tr("Use studio lighting"));reset->setEnabled(dx&&!environmentName_.isEmpty());
@@ -320,7 +321,7 @@ void ModelView::paintEvent(QPaintEvent*){
   const qreal ratio=std::min(devicePixelRatioF()*(antialias_&&!interacting_?2:1),2048./std::max(width(),height()));
   const QSize sizePx(std::max(1,qRound(width()*ratio)),std::max(1,qRound(height()*ratio)));
   model::Camera camera{yaw_,pitch_,distance_,float(pan_.x()*ratio),float(pan_.y()*ratio),
-                       floor_,light_right_?.55f:-.55f,metallic_,shadow_,ao_,skin_,exposure_,environmentYaw_,skinMaterial_};
+                       floor_,light_right_?.55f:-.55f,metallic_,shadow_,ao_,skin_,exposure_,environmentYaw_,skinMaterial_,profile_};
   // Repainting a dock or closing the menu must not repeat GPU readback.
   // New meshes and panorama changes explicitly invalidate this cache.
   if(native.uploaded&&(native.resolved.isNull()||native.renderSize!=sizePx||
@@ -401,6 +402,26 @@ void ModelView::overlay(QPainter& p){
  const auto step=sampleStep_*(dx?1:1+(indices_.size()/3-1)/120000);
  const auto sampling=step>1?tr(" · 1 in %1").arg(step):QString();
  p.drawText(QRectF(8,8,available,18),Qt::AlignLeft,p.fontMetrics().elidedText(backend_+sampling+" · "+caption_,Qt::ElideRight,available));
+#ifdef _WIN32
+ if(dx&&profile_&&native_model_){
+  const auto& native=*native_model_;
+  const auto times=native.renderer.timings();
+  const auto size=native.renderSize;
+  p.save();
+  p.setPen(Qt::NoPen);p.setBrush(QColor(10,15,25,225));
+  p.drawRoundedRect(QRectF(8,34,210,94),6,6);
+  p.setPen(QColor(135,220,245));
+  p.drawText(18,52,tr("%1 · %2 × %3").arg(backend_).arg(size.width()).arg(size.height()));
+  p.setPen(QColor(226,233,244));
+  if(times.milliseconds()>0){
+   p.drawText(18,69,tr("Depth and shadows   %1 ms").arg(times.depth,0,'f',2));
+   p.drawText(18,86,tr("Shading   %1 ms").arg(times.shade,0,'f',2));
+   p.drawText(18,103,tr("Readback copy   %1 ms").arg(times.copy,0,'f',2));
+   p.drawText(18,120,tr("Last draw   %1 ms").arg(times.milliseconds(),0,'f',2));
+  }else p.drawText(18,74,tr("Queue timing unavailable"));
+  p.restore();
+ }
+#endif
  const QString material=metallic_?tr("Metal"):skin_?(skinMaterial_?tr("Skin %1").arg(skinMaterial_):tr("Skin")):tr("Model");
  QString status=tr("%1 [M] · Light [L] · Shadows [S]").arg(material);
  if(dx){
@@ -439,6 +460,7 @@ bool ModelView::adjust(int key){
   case Qt::Key_R:
    if(environmentName_.isEmpty())return false;
    environmentYaw_=std::fmod(environmentYaw_+30.f,360.f);break;
+  case Qt::Key_T:profile_=!profile_;break;
   case Qt::Key_O:ao_=!ao_;break;
   case Qt::Key_A:antialias_=!antialias_;break;
   case Qt::Key_BracketLeft:exposure_=std::max(-5.f,exposure_-.5f);break;

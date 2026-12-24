@@ -77,3 +77,23 @@ cmake --build build-model --config Release --target dx12_model_test
 This test uses WARP. The Windows Qt editor self-test also loads a synthetic
 bronze GLB and a patterned enamel GLB. It checks that the two maps independently
 change the rendered pixels and captures the finishes in its report.
+
+## Measuring preview performance
+
+Press **T** or choose **Show render timings** from Lighting. The overlay
+reports the last DX12 draw at the indicated internal resolution. Queue
+timestamps separate clears and depth passes, shading including the ground
+shadow, and the copy to readback memory. Cached repaints keep the last
+measurement. CPU processing, Qt downsampling and display time are excluded.
+
+The test above also measures a 131,072-triangle grid at 640 × 480 with
+shadows and ambient occlusion. It discards three warmup draws and reports
+median and 95th-percentile queue time for 12 WARP draws. To measure 60
+draws on physical hardware, run the following command on a Windows GPU host.
+
+```powershell
+.\build-model\Release\dx12_model_test.exe --hardware
+```
+
+This mode fails if no hardware adapter is available. WARP runs on the CPU
+and its measurements cannot predict hardware frame rates.
