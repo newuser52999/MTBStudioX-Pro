@@ -92,5 +92,14 @@ int main() {
   const double right_foot_dx=right_foot->bind_position.x-right_lower->bind_position.x;
   if(!(left_knee<0.0&&right_knee>0.0&&left_foot_dx<0.0&&right_foot_dx>0.0)) return 16;
  }
- std::cout<<"creature_rig_tests: 18 checks passed\n"; return 0;
+ for(const auto kind:{character::CreatureKind::Quadruped,
+                       character::CreatureKind::Bird,character::CreatureKind::Insect}) {
+  bad=character::CreatureRecipe{}; bad.kind=kind; bad.leg_length=0.0;
+  if(character::generate_creature_rig(bad).status.error!=character::CreatureError::InvalidDimensions) return 19;
+  bad.leg_length=0.05;
+  if(character::generate_creature_rig(bad).status.error!=character::CreatureError::InvalidDimensions) return 20;
+ }
+ bad=character::CreatureRecipe{}; bad.kind=character::CreatureKind::Serpent; bad.leg_length=0.0;
+ if(!character::generate_creature_rig(bad).status) return 21;
+ std::cout<<"creature_rig_tests: 25 checks passed\n"; return 0;
 }
