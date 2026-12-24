@@ -132,12 +132,31 @@ int main(){
  const auto aaa_game_reply=ai_host.query_ai({"AAA readiness review for the game engine","game"});
  if(!aaa_game_reply.ok||captured_engine_body.find("game.frame_pacing")==std::string::npos||
     captured_engine_body.find("core.crash_recovery")==std::string::npos||
-    captured_engine_body.find("audio.clipping_noise")!=std::string::npos)return 44;
+    captured_engine_body.find("audio.clipping_noise")!=std::string::npos||
+    captured_engine_body.find("model-generated identifiers or claims are not evidence")==std::string::npos||
+    captured_engine_body.find("Without a trusted artifact verifier")==std::string::npos)return 44;
+ const auto aaa_inferred_reply=ai_host.query_ai({"Is the game engine AAA-ready?",""});
+ if(!aaa_inferred_reply.ok||captured_engine_body.find("game.frame_pacing")==std::string::npos||
+    captured_engine_body.find("audio.clipping_noise")!=std::string::npos)return 48;
+ const auto aaa_multidomain_reply=ai_host.query_ai({"AAA readiness of video and music","shared"});
+ if(!aaa_multidomain_reply.ok||captured_engine_body.find("video.frame_integrity")==std::string::npos||
+    captured_engine_body.find("audio.clipping_noise")==std::string::npos||
+    captured_engine_body.find("game.frame_pacing")!=std::string::npos)return 49;
  const auto aaa_all_reply=ai_host.query_ai({"AAA readiness review for all engines","shared"});
  if(!aaa_all_reply.ok||captured_engine_body.find("anime.motion_continuity")==std::string::npos||
     captured_engine_body.find("audio.clipping_noise")==std::string::npos||
     captured_engine_body.find("video.frame_integrity")==std::string::npos||
     captured_engine_body.find("export.package_reopen")==std::string::npos)return 45;
+
+ const auto release_review=ai_host.query_ai({"Is the whole build ready for release?","shared"});
+ if(!release_review.ok||captured_engine_body.find("export.package_reopen")==std::string::npos||
+    captured_engine_body.find("physics.determinism_stability")==std::string::npos||
+    captured_engine_body.find("ai.knowledge_provenance")==std::string::npos)return 64;
+ const auto mtbx_review=ai_host.query_ai({"Production-ready?","MTBX"});
+ if(!mtbx_review.ok||captured_engine_body.find("physics.determinism_stability")==std::string::npos||
+    captured_engine_body.find("audio.clipping_noise")!=std::string::npos)return 65;
+ // Restore the all-domain prompt capture for the later assertions.
+ if(!ai_host.query_ai({"AAA readiness review for all engines","shared"}).ok)return 66;
 
  // AAA quality understanding: the Hybrid Engine must not label a domain release-ready
  // until every SharedCore + selected Game gate has target/build-matched evidence.
@@ -168,14 +187,97 @@ int main(){
   aaa_assessments.push_back({spec.id,GateOutcome::Pass,std::move(evidence),
                              "HybridEngine focused evidence fixture."});
  }
- const auto aaa_ready=evaluate_aaa_readiness(aaa_profile,aaa_assessments);
+ // Test-only verifier represents a trusted fixture registry, not real build artifacts.
+ const EvidenceVerifier aaa_fixture=[](const AaaProfile& p,const RequirementSpec& spec,
+                                        const GateAssessment& a){
+  return a.requirement==spec.id&&std::all_of(a.evidence.begin(),a.evidence.end(),
+   [&](const EvidenceRecord& e){
+    return e.reference==std::string("hybrid-engine-test:")+spec.key&&
+           e.target_id==p.target_id&&e.build_revision==p.build_revision;
+   });
+ };
+ const auto evaluate_fixture=[&](const AaaProfile& p,const std::vector<GateAssessment>& a){
+  return evaluate_aaa_readiness(p,a,aaa_fixture);
+ };
+ // Exercise the actual binding adapter using an independent synthetic snapshot.
+ const auto trusted_aaa_snapshot=aaa_assessments;
+ const auto bound_aaa=make_bound_evidence_verifier(
+  [&](const AaaProfile&,const RequirementSpec& spec,ResolvedGateAssessment& resolved){
+   for(const auto& a:trusted_aaa_snapshot)if(a.requirement==spec.id){
+    resolved={aaa_profile.profile_id,aaa_profile.target_id,aaa_profile.build_revision,a,aaa_profile.required_domains};
+    return true;
+   }
+   return false;
+  });
+ if(evaluate_aaa_readiness(aaa_profile,aaa_assessments,bound_aaa).readiness!=Readiness::ReadyForRelease)return 54;
+ auto replay=aaa_profile;replay.profile_id="other-profile";
+ if(evaluate_aaa_readiness(replay,aaa_assessments,bound_aaa).readiness!=Readiness::InvalidEvidence)return 55;
+ auto relabel=aaa_assessments;relabel.front().evidence.front().kind=EvidenceKind::MeasuredBenchmark;
+ if(evaluate_aaa_readiness(aaa_profile,relabel,bound_aaa).readiness!=Readiness::InvalidEvidence)return 56;
+ auto altered_outcome=aaa_assessments;altered_outcome.front().outcome=GateOutcome::Fail;
+ if(evaluate_aaa_readiness(aaa_profile,altered_outcome,bound_aaa).readiness!=Readiness::InvalidEvidence)return 57;
+ auto narrowed=aaa_profile;narrowed.required_domains={EngineDomain::SharedCore};
+ std::vector<GateAssessment> core_claims;
+ for(const auto& a:aaa_assessments)
+  if(find_requirement(a.requirement)->domain==EngineDomain::SharedCore)core_claims.push_back(a);
+ const auto narrowed_result=evaluate_aaa_readiness(narrowed,core_claims,bound_aaa);
+ if(narrowed_result.readiness!=Readiness::InvalidEvidence||narrowed_result.passed_gates!=0)return 58;
+ auto equivalent_scope=aaa_profile;
+ equivalent_scope.required_domains={EngineDomain::SharedCore,EngineDomain::Game,EngineDomain::Game};
+ if(evaluate_aaa_readiness(equivalent_scope,aaa_assessments,bound_aaa).readiness!=Readiness::ReadyForRelease)return 59;
+ if(captured_engine_body.find("full domain scope")==std::string::npos||
+    captured_engine_body.find("attestation proves origin")==std::string::npos)return 60;
+ auto weaker_spec=kRequirements[0];weaker_spec.acceptance="Any test is enough";
+ if(bound_aaa(aaa_profile,weaker_spec,aaa_assessments.front()))return 61;
+ const auto direct_throw=make_bound_evidence_verifier(
+  [](const AaaProfile&,const RequirementSpec&,ResolvedGateAssessment&)->bool{throw 1;});
+ if(direct_throw(aaa_profile,kRequirements[0],aaa_assessments.front()))return 62;
+ if(captured_engine_body.find("without substituting weaker criteria")==std::string::npos)return 63;
+ auto oversized_evidence=aaa_assessments;
+ oversized_evidence.front().evidence.resize(kMaxGateEvidenceRecords+1, oversized_evidence.front().evidence.front());
+ unsigned oversized_calls=0;
+ const auto oversized_result=evaluate_aaa_readiness(aaa_profile,oversized_evidence,
+  [&](const AaaProfile&,const RequirementSpec& spec,const GateAssessment&){
+   if(spec.id==oversized_evidence.front().requirement)++oversized_calls;
+   return true;
+  });
+ if(oversized_result.readiness!=Readiness::InvalidEvidence||
+    oversized_result.invalid_evidence_gates!=1||oversized_calls!=0)return 67;
+ const auto no_verifier=evaluate_aaa_readiness(aaa_profile,aaa_assessments);
+ if(no_verifier.readiness!=Readiness::Incomplete||no_verifier.passed_gates!=0||
+    no_verifier.incomplete_gates!=no_verifier.required_gates)return 52;
+ auto forged=aaa_assessments;
+ forged.front().evidence.front().reference="model-invented-reference";
+ const auto forged_result=evaluate_fixture(aaa_profile,forged);
+ if(forged_result.readiness!=Readiness::InvalidEvidence||
+    forged_result.invalid_evidence_gates!=1||forged_result.results.front().evidence_sufficient)return 53;
+ const auto aaa_ready=evaluate_fixture(aaa_profile,aaa_assessments);
  if(aaa_ready.readiness!=Readiness::ReadyForRelease||
     aaa_ready.required_gates!=aaa_ready.passed_gates)return 41;
  auto aaa_incomplete=aaa_assessments;
  aaa_incomplete.pop_back();
- if(evaluate_aaa_readiness(aaa_profile,aaa_incomplete).readiness!=Readiness::Incomplete)return 42;
+ if(evaluate_fixture(aaa_profile,aaa_incomplete).readiness!=Readiness::Incomplete)return 42;
  auto aaa_wrong_build=aaa_assessments;
  aaa_wrong_build.front().evidence.front().build_revision="stale-build";
- if(evaluate_aaa_readiness(aaa_profile,aaa_wrong_build).readiness!=Readiness::InvalidEvidence)return 43;
+ if(evaluate_fixture(aaa_profile,aaa_wrong_build).readiness!=Readiness::InvalidEvidence)return 43;
+ auto aaa_blank_reference=aaa_assessments;
+ aaa_blank_reference.front().evidence.front().reference=" \t\r\n";
+ if(evaluate_fixture(aaa_profile,aaa_blank_reference).readiness!=Readiness::InvalidEvidence)return 46;
+ auto aaa_blank_profile=aaa_profile;
+ aaa_blank_profile.build_revision=" \t";
+ if(evaluate_fixture(aaa_blank_profile,aaa_assessments).readiness!=Readiness::InvalidProfile)return 47;
+ auto aaa_duplicate=aaa_assessments;
+ aaa_duplicate.push_back(aaa_duplicate.front());
+ const auto duplicate_result=evaluate_fixture(aaa_profile,aaa_duplicate);
+ if(duplicate_result.readiness!=Readiness::InvalidEvidence||
+    duplicate_result.invalid_evidence_gates!=1||
+    duplicate_result.passed_gates+1!=duplicate_result.required_gates||
+    duplicate_result.results.front().outcome!=GateOutcome::Inconclusive)return 50;
+ auto aaa_bad_outcome=aaa_assessments;
+ aaa_bad_outcome.front().outcome=static_cast<GateOutcome>(255);
+ const auto bad_outcome_result=evaluate_fixture(aaa_profile,aaa_bad_outcome);
+ if(bad_outcome_result.readiness!=Readiness::InvalidEvidence||
+    bad_outcome_result.invalid_evidence_gates!=1||
+    bad_outcome_result.passed_gates+1!=bad_outcome_result.required_gates)return 51;
  return 0;
 }
