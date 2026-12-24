@@ -86,13 +86,13 @@ void lifecycle() {
     CHECK(error_is(m.track_allocation(5,"overflow",D::CpuHost,P::Normal,
                     (std::numeric_limits<std::uint64_t>::max)()),E::ArithmeticOverflow));
     CHECK(error_is(m.confirm_eviction(3,*m.allocation_serial(3)),E::InvalidArgument));
-    CHECK(t.total_allocated_bytes==10*G && t.eviction_count==0);
+    CHECK(m.telemetry().total_allocated_bytes==10*G && m.telemetry().eviction_count==0);
     const auto old=*m.allocation_serial(1);
     release(m,1);
     track(m,1,D::CpuHost,P::Normal,G);
     CHECK(error_is(m.confirm_eviction(1,old),E::StaleAllocation));
     CHECK(error_is(m.release_allocation(1,old),E::StaleAllocation));
-    CHECK(t.total_allocated_bytes==10*G);
+    CHECK(m.telemetry().total_allocated_bytes==10*G);
     UmaPlatformSnapshot invalid{};
     invalid.physical_ram_bytes=0;
     CHECK(error_is(m.update_platform_snapshot(invalid),E::InvalidArgument));
