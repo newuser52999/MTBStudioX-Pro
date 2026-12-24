@@ -55,21 +55,36 @@ bool TimelinePlayer::load(std::uint64_t id,audio::DecodedWav& decoded)const{
  return true;
 }
 
+void TimelinePlayer::output_lost(){
+ service_.stop();
+ output_tried_=false; // retry enumeration on the next play
+ output_=tr("audio device unavailable");
+ Q_EMIT status(tr("Audio output stopped. Continuing silently until next play."));
+}
+
+void TimelinePlayer::flush_output(){
+#ifdef _WIN32
+ if(output_running()&&!backend_.flush_playback())output_lost();
+#endif
+}
+
 bool TimelinePlayer::play(double from_s){
  if(!doc_->is_open())return false;
  auto& clock=doc_->session().media_playback();
  const auto from=std::uint64_t(std::llround(std::max(0.0,from_s)*1000));
  if(!clock.seek(from)||!clock.play()){Q_EMIT status(tr("Nothing to play from here."));return false;}
+ flush_output();
  const bool sound=ensure_output();
  audio_ok_=true;
  Q_EMIT status(sound?tr("Playing through %1").arg(output_):tr("Playing silently: %1").arg(output_));
- last_ms_=0;clock_.start();
+ last_ms_=last_progress_ms_=0;played_ms_=0;clock_.start();
  timer_.start();
  return true;
 }
 
 void TimelinePlayer::pause(){
  timer_.stop();
+ flush_output();
  if(!doc_->is_open())return;
  doc_->session().media_playback().pause();
  audio_->update(doc_->session().media_timeline(),doc_->session().media_playback(),[this](std::uint64_t id,audio::DecodedWav& d){return load(id,d);});
@@ -78,6 +93,7 @@ void TimelinePlayer::pause(){
 
 void TimelinePlayer::stop(){
  timer_.stop();
+ flush_output();
  if(audio_)audio_->stop();
  if(doc_->is_open())doc_->session().media_playback().stop();
 }
@@ -90,11 +106,27 @@ bool TimelinePlayer::pump(){
  auto& session=doc_->session();
  auto& clock=session.media_playback();
  const qint64 now=clock_.elapsed();
- clock.advance(std::uint64_t(std::max<qint64>(0,now-last_ms_)));
+ auto elapsed=std::uint64_t(std::max<qint64>(0,now-last_ms_));
+#ifdef _WIN32
+ // Drive the playhead from consumed audio, including on UI stalls. The
+ // monotonic timer remains the fallback if the endpoint stops responding.
+ if(output_running()){
+  std::uint64_t played=0;
+  if(!backend_.playback_ms(played)||played<played_ms_||
+     (played==played_ms_&&now-last_progress_ms_>500)){
+   output_lost();
+  }else{
+   elapsed=played-played_ms_;
+   if(elapsed)last_progress_ms_=now;
+   played_ms_=played;
+  }
+ }
+#endif
+ clock.advance(elapsed);
  last_ms_=now;
  const bool ok=audio_->update(session.media_timeline(),clock,[this](std::uint64_t id,audio::DecodedWav& d){return load(id,d);});
  if(!ok&&audio_ok_){audio_ok_=false;Q_EMIT status(tr("Some timeline audio could not be played (unsupported or missing file)."));}
- if(output_running())service_.render_available(mixer_);
+ if(output_running()&&clock.playing()&&!service_.render_available(mixer_))output_lost();
  Q_EMIT position_changed(clock.position_ms()/1000.0);
  if(!clock.playing()){timer_.stop();audio_->stop();Q_EMIT finished();}
  return ok;

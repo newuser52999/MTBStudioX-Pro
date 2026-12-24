@@ -23,6 +23,7 @@ class WindowsWasapiBackend final:public AudioBackend {
  ComPtr<IAudioClient> client_;
  ComPtr<IAudioRenderClient> render_;
  AudioFormat format_{};
+ OutputFrameClock output_clock_;
  UINT32 buffer_frames_=0;
  bool started_=false;
  std::uint64_t generation_=0;
@@ -126,7 +127,23 @@ public:
  // left for the destructor to release after COM has been uninitialized (that
  // crashed MTBStudioX Pro on exit). ensure_enumerator() recreates it on demand.
  void close()noexcept override{
-  stop();render_.Reset();client_.Reset();device_.Reset();enumerator_.Reset();buffer_frames_=0;
+  stop();render_.Reset();client_.Reset();device_.Reset();enumerator_.Reset();buffer_frames_=0;output_clock_={};
+ }
+ // Called on the playback thread, like write(). Shared-mode render padding
+ // counts frames in the client format, including when WASAPI resamples it.
+ bool playback_ms(std::uint64_t& ms)const{
+  UINT32 pending=0;
+  return started_&&SUCCEEDED(client_->GetCurrentPadding(&pending))&&
+         output_clock_.position_ms(pending,format_.sample_rate,ms);
+ }
+ bool flush_playback(){
+  if(!started_)return false;
+  if(!output_clock_.submitted)return true;
+  if(FAILED(client_->Stop()))return false;
+  started_=false;
+  if(FAILED(client_->Reset()))return false;
+  output_clock_={};
+  return start();
  }
  bool writable_frames(std::size_t& frames)override{
   UINT32 padding=0;
@@ -149,6 +166,7 @@ public:
    }
   }
   if(FAILED(render_->ReleaseBuffer((UINT32)frames,0)))return false;
+  output_clock_.submitted+=frames;
   if(on_rendered)on_rendered(samples,frames,format_);
   return true;
  }

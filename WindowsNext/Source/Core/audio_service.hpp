@@ -27,6 +27,18 @@ struct AudioDevice {
  bool is_output=true;
  AudioFormat preferred{};
 };
+// Total frames released to the device minus the frames still queued. Convert
+// the cumulative count exactly once so fractional milliseconds do not get
+// discarded at every UI tick. Reset on a new stream or a flushed queue.
+struct OutputFrameClock {
+ std::uint64_t submitted=0;
+ bool position_ms(std::uint64_t pending,unsigned rate,std::uint64_t& ms)const noexcept{
+  if(!rate||pending>submitted)return false;
+  const auto consumed=submitted-pending;
+  ms=(consumed/rate)*1000+(consumed%rate)*1000/rate;
+  return true;
+ }
+};
 class AudioBackend {
 public:
  virtual ~AudioBackend()=default;

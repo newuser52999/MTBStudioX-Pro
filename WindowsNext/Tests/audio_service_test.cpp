@@ -24,6 +24,26 @@ public:
   ++writes;last_sample=samples[0];return true;}
 };
 int main(){
+ // Simulate seven hours with a 100 ppm fast endpoint, a changing queue
+ // and nonintegral frames per UI tick. Absolute conversion must never drift.
+ for(unsigned rate:{44100u,48000u,96000u,192000u}){
+  OutputFrameClock clock;
+  std::uint64_t prior=0,total=0;
+  for(std::uint64_t tick=1;tick<=2520000;++tick){
+   const auto consumed=tick*rate*10001/1000000;
+   const auto pending=rate/50+tick%97;
+   clock.submitted=consumed+pending;
+   std::uint64_t position=0;
+   if(!clock.position_ms(pending,rate,position)||position<prior)return 30;
+   total+=position-prior;
+   if(total!=consumed*1000/rate)return 31;
+   prior=position;
+  }
+  if(total!=25202520)return 32;
+  clock={};
+  if(clock.position_ms(1,rate,total)||clock.position_ms(0,0,total)||
+     !clock.position_ms(0,rate,total)||total)return 33;
+ }
  FakeAudio backend;AudioService audio(&backend);
  if(!audio.available()||audio.devices().size()!=1)return 1;
  AudioFormat format;

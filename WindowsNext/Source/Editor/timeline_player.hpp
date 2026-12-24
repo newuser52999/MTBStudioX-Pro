@@ -40,6 +40,8 @@ Q_SIGNALS:
  void status(const QString& text);
 private:
  bool ensure_output();
+ void flush_output();
+ void output_lost();
  bool load(std::uint64_t id,audio::DecodedWav& decoded)const;
  EditorDocument* doc_;
  // Destruction order matters: TimelineAudio before the mixer, the service
@@ -52,7 +54,8 @@ private:
  std::unique_ptr<app::TimelineAudio> audio_;
  QTimer timer_;
  QElapsedTimer clock_;
- qint64 last_ms_=0;
+ qint64 last_ms_=0,last_progress_ms_=0;
+ std::uint64_t played_ms_=0;
  QString output_;
  bool output_tried_=false,audio_ok_=true;
 };

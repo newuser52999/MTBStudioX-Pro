@@ -28,17 +28,25 @@ def verify(probe, ffmpeg, folder):
         minute = pcm * 60
         for _ in range(SECONDS // 60):
             f.writeframesraw(minute)
-    decode('-stream_loop', SECONDS - 1, '-i', FIXTURE, '-map', '0:v:0', '-c:v', 'copy', 'video.mp4')
+    # Loop only the video. AAC padding in the original container can change
+    # the loop duration across FFmpeg releases. This fixture has no B frames.
+    decode('-i', FIXTURE, '-map', '0:v:0', '-c:v', 'copy', 'picture.mp4')
+    decode('-stream_loop', SECONDS - 1, '-i', 'picture.mp4', '-c:v', 'copy',
+           '-bsf:v', 'setts=ts=N/(10*TB):duration=1/(10*TB)', 'video.mp4')
     # Independently check every presentation timestamp in integer timebase units.
     ffprobe = Path(ffmpeg).with_name('ffprobe.exe' if os.name == 'nt' else 'ffprobe')
     entries = subprocess.check_output([ffprobe, '-v', 'error', '-select_streams', 'v:0',
                                       '-show_entries', 'stream=time_base:packet=pts',
-                                      '-of', 'csv=p=0', 'video.mp4'], cwd=folder, timeout=180, text=True)
-    *timestamps, base = entries.strip().splitlines()
+                                      '-of', 'json', 'video.mp4'], cwd=folder, timeout=180)
+    data = json.loads(entries)
+    base = data['streams'][0]['time_base']
+    timestamps = [packet['pts'] for packet in data['packets']]
     num, den = map(int, base.split('/'))
-    if len(timestamps) != 10 * SECONDS or any(10 * pts * num != i * den
-                                              for i, pts in enumerate(sorted(map(int, timestamps)))):
-        raise ValueError('video presentation timestamps drifted, skipped or repeated')
+    if len(timestamps) != 10 * SECONDS:
+        raise ValueError(f'expected {10 * SECONDS} frames, got {len(timestamps)}')
+    for i, pts in enumerate(map(int, timestamps)):
+        if 10 * pts * num != i * den:
+            raise ValueError(f'frame {i} at {pts} * {base}, expected {i}/10 seconds')
     pixels = decode('-i', 'video.mp4', '-vf', 'format=rgb24,crop=1:1:32:16',
                     '-fps_mode', 'passthrough', '-f', 'rawvideo', '-')
     frames = bytearray()

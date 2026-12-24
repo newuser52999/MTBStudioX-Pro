@@ -19,6 +19,8 @@ on:
       - 'WindowsNext/CMakeLists.txt'
       - 'WindowsNext/tools/*cinema*.ps1'
       - 'tools/CinemaSetup/**'
+      - 'tools/WindowsRelease/**'
+      - 'WindowsNext/tools/av_soak.cpp'
       - 'WindowsNext/tools/run_editor_self_test.ps1'
       - '.github/workflows/windows-qt-editor.yml'
   pull_request:
@@ -30,6 +32,8 @@ on:
       - 'WindowsNext/CMakeLists.txt'
       - 'WindowsNext/tools/*cinema*.ps1'
       - 'tools/CinemaSetup/**'
+      - 'tools/WindowsRelease/**'
+      - 'WindowsNext/tools/av_soak.cpp'
       - 'WindowsNext/tools/run_editor_self_test.ps1'
       - '.github/workflows/windows-qt-editor.yml'
 permissions:
@@ -147,6 +151,8 @@ jobs:
       - name: Verify seven hours of timeline playback with bundled codecs
         shell: pwsh
         run: |
+          python -B tools/WindowsRelease/test_release.py
+          if ($LASTEXITCODE -ne 0) { throw 'Release gate unit tests failed' }
           cmake --build build-editor --config Release --parallel --target mtb_av_soak
           if ($LASTEXITCODE -ne 0) { throw 'A/V probe build failed' }
           python tools/WindowsRelease/verify_sync.py --probe build-editor/Release/mtb_av_soak.exe --ffmpeg "${{ steps.package.outputs.app }}/media/ffmpeg.exe" --output sync-windows.json
