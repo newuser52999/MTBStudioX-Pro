@@ -191,6 +191,18 @@ int main() {
   invalid_evidence.benchmark_evidence = static_cast<BenchmarkEvidenceKind>(255);
   check(!evidence_store.record(invalid_evidence),
     "Reject invalid benchmark evidence classifications");
+  const auto evidence_file = dir / "benchmark-evidence.mtblearn";
+  check(evidence_store.save_to_file(evidence_file),
+    "Persist explicit benchmark evidence classification");
+  EnhancedEpisodicMemoryStore evidence_reloaded(2);
+  check(evidence_reloaded.load_from_file(evidence_file),
+    "Reload benchmark evidence classification");
+  const auto estimated_reloaded = evidence_reloaded.recall(
+      "estimated frame time", StudioDomain::Game, 2, false,
+      RecallPurpose::AllEvidence);
+  check(!estimated_reloaded.empty() &&
+        estimated_reloaded.front().benchmark_evidence == BenchmarkEvidenceKind::Estimated,
+    "Estimated benchmark provenance survives persistence round-trip");
 
   auto duplicate = failure;
   duplicate.id = "lr:fail-pid-duplicate";
