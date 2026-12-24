@@ -43,7 +43,7 @@ int main() {
     config.platform.os_reserved_floor_bytes = 4 * MiB;
     config.platform.estimated_gpu_cap_bytes = 12 * MiB;
     if (!manager.initialize(config)) return 1;
-    const KnowledgeUmaBudget policy{8, 64 * 1024, 4 * MiB, 2 * MiB};
+    const KnowledgeUmaBudget policy{8, 64 * 1024, 4 * MiB, 2 * MiB, 2};
     const std::vector<ExperimentFinding> records{finding()};
     KnowledgeQuery query;
     query.task_class = "pathfinding";
@@ -83,12 +83,12 @@ int main() {
     }
     if (manager.telemetry().total_allocated_bytes != 0) return 12;
     {
-        UmaAdmittedExperimentKnowledgeIndex invalid(manager, {8, 64 * 1024, 64 * 1024, MiB});
+        UmaAdmittedExperimentKnowledgeIndex invalid(manager, {8, 64 * 1024, 64 * 1024, MiB, 2});
         if (invalid.rebuild(records).success || invalid.has_reservation() ||
             manager.telemetry().active_allocations != 0) return 13;
     }
     {
-        UmaAdmittedExperimentKnowledgeIndex limited(manager, {8, 1, 4 * MiB, MiB});
+        UmaAdmittedExperimentKnowledgeIndex limited(manager, {8, 1, 4 * MiB, MiB, 2});
         if (limited.rebuild(records).success || limited.has_reservation() ||
             limited.ready() || manager.telemetry().active_allocations != 0) return 14;
     }
@@ -147,7 +147,55 @@ int main() {
     if (remaining.size() != 1 || remaining.front().tag != "other-owner" ||
         !manager.release_allocation(remaining.front().allocation_id, remaining.front().serial) ||
         manager.telemetry().active_allocations != 0) return 26;
-    std::cout << "Shared UMA knowledge admission: 26 checks passed.\n";
+    // A caller must not be able to turn bounded retrieval into a full-index
+    // result allocation by supplying an arbitrarily large max_results.
+    {
+        UmaAdmittedExperimentKnowledgeIndex bounded(manager, policy);
+        std::vector<ExperimentFinding> all_studios;
+        const Studio studios[] = {Studio::Game, Studio::Asset3D, Studio::Animation,
+                                  Studio::Movie, Studio::Simulation, Studio::Shared};
+        for (std::size_t i = 0; i < 6; ++i) {
+            auto f = finding();
+            f.record_id += std::to_string(i);
+            f.studio = studios[i];
+            all_studios.push_back(std::move(f));
+        }
+        if (!bounded.rebuild(all_studios).success) return 27;
+        auto excessive = query;
+        excessive.max_results = (std::numeric_limits<std::size_t>::max)();
+        const auto denied = bounded.retrieve(excessive);
+        if (!denied.index_ready || denied.total_indexed_records != 6 ||
+            denied.candidate_records_examined != 0 || !denied.retrieval.findings.empty() ||
+            denied.detail != "knowledge query exceeds configured result limit") return 28;
+        if (!bounded.ready() || !bounded.has_reservation() ||
+            manager.telemetry().cpu_allocated_bytes != 4 * MiB) return 29;
+        for (std::size_t i = 0; i < 5; ++i) {
+            auto local = query;
+            local.requesting_studio = studios[i];
+            local.max_results = 2;
+            local.allow_cross_studio = false;
+            const auto ranked = bounded.retrieve(local);
+            if (ranked.candidate_records_examined != 2 || ranked.retrieval.findings.size() != 2 ||
+                ranked.retrieval.findings[0].source_index != i ||
+                ranked.retrieval.findings[1].source_index != 5) return 30;
+            local.allow_cross_studio = true;
+            const auto cross = bounded.retrieve(local);
+            if (cross.candidate_records_examined != 6 || cross.retrieval.findings.size() != 2 ||
+                cross.retrieval.findings[0].source_index != i ||
+                cross.retrieval.findings[1].source_index != 5) return 31;
+        }
+        excessive.max_results = 3;
+        if (bounded.retrieve(excessive).candidate_records_examined != 0 ||
+            !bounded.retrieve(excessive).retrieval.findings.empty()) return 32;
+        if (!bounded.clear() || manager.telemetry().active_allocations != 0) return 33;
+    }
+    {
+        UmaAdmittedExperimentKnowledgeIndex unspecified(manager, {8, 64 * 1024, 4 * MiB, MiB});
+        UmaAdmittedExperimentKnowledgeIndex excessive(manager, {8, 64 * 1024, 4 * MiB, MiB, 9});
+        if (unspecified.rebuild(records).success || excessive.rebuild(records).success ||
+            manager.telemetry().active_allocations != 0) return 34;
+    }
+    std::cout << "Shared UMA knowledge admission: 34 checks passed (five studio queries).\n";
     return 0;
 }
 #else

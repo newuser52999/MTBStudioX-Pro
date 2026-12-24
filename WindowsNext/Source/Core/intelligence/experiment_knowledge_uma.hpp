@@ -19,6 +19,7 @@ struct KnowledgeUmaBudget final {
     std::size_t maximum_payload_bytes;
     std::uint64_t reservation_bytes;
     std::uint64_t maximum_file_bytes;
+    std::size_t maximum_query_results = 0; // Explicit policy required.
 };
 
 // Owner serializes rebuild/retrieve/clear, and the shared manager must outlive
@@ -26,6 +27,8 @@ struct KnowledgeUmaBudget final {
 // estimate reservation_bytes for retained index AND peak rebuild scratch;
 // decoded payload is bounded separately, not an allocator/physical RAM cap.
 // Caller-owned input records and returned query buffers are separate budgets.
+// The per-query result count is capped, but caller-retained results are not
+// charged to this reservation. This is not an allocator byte cap.
 class UmaAdmittedExperimentKnowledgeIndex final {
 public:
     UmaAdmittedExperimentKnowledgeIndex(memory::MtbUmaMemoryManager& manager,
@@ -55,6 +58,13 @@ public:
     }
 
     IndexedRetrievalResult retrieve(const KnowledgeQuery& query) const {
+        if (query.max_results > budget_.maximum_query_results) {
+            IndexedRetrievalResult result;
+            result.index_ready = index_.ready();
+            result.total_indexed_records = index_.size();
+            result.detail = "knowledge query exceeds configured result limit";
+            return result;
+        }
         return index_.retrieve(query);
     }
 
@@ -76,6 +86,8 @@ private:
         return budget_.maximum_records > 0 && budget_.maximum_payload_bytes > 0 &&
             budget_.maximum_payload_bytes != (std::numeric_limits<std::size_t>::max)() &&
             budget_.maximum_file_bytes > 0 &&
+            budget_.maximum_query_results > 0 &&
+            budget_.maximum_query_results <= budget_.maximum_records &&
             budget_.reservation_bytes > budget_.maximum_payload_bytes;
     }
 
