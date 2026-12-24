@@ -30,7 +30,7 @@ int main() {
         OutputKind::Character, ExperimentOutcome::Succeeded, "humanoid-v1", 0.95))) return 1;
     if (!archive.upsert(make_record("animation-animal", Studio::Animation,
         OutputKind::Animal, ExperimentOutcome::Partial, "humanoid-v1", 0.80))) return 2;
-    if (!archive.upsert(make_record("failed-lesson", Studio::Game,
+    if (!archive.upsert(make_record("failed-lesson", Studio::Movie,
         OutputKind::Character, ExperimentOutcome::Failed, "humanoid-v1", 0.90))) return 3;
     if (!archive.upsert(make_record("same-studio", Studio::Game,
         OutputKind::Character, ExperimentOutcome::Succeeded, "humanoid-v1", 0.99))) return 4;
