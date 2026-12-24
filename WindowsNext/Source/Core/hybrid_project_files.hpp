@@ -480,6 +480,15 @@ inline bool save_project_file(const std::filesystem::path& target,
  if(guard.handle==INVALID_HANDLE_VALUE)return false;
 #endif
  if(!project_file_detail::check_regular_file(target,target_exists))return false;
+#ifndef _WIN32
+ // POSIX rename can replace a read-only file in a writable directory.
+ // Respect explicit read-only project permissions before rotating backups.
+ if(target_exists){
+  using P=std::filesystem::perms;
+  auto permissions=std::filesystem::status(target,ec).permissions();
+  if(ec||(permissions&(P::owner_write|P::group_write|P::others_write))==P::none)return false;
+ }
+#endif
  const auto temp=project_file_detail::suffixed_path(target,".tmp");
  // Journal repair may remove a completed write that had not been published.
  if(project_file_detail::readable_snapshot(temp)&&
