@@ -2,6 +2,7 @@
 #include "../../../studio_pipeline/race.hpp"
 #include <vector>
 #include <future>
+#include <thread>
 #include <cstdint>
 
 namespace mtb::alpine {
@@ -29,6 +30,29 @@ class Renderer {
     double cx=0,cy=0,cs=1,sn=0,horizon=0,focal=0,lens=0,sun=0;
     static constexpr double cameraHeight=2.35;
     std::vector<float> depth;
+    std::vector<Pixel> filtered;
+    // Scanline ranges are disjoint. Finish each stage before depth-tested
+    // geometry or filtering touches its source. MSVC schedules async via its pool.
+    template<class Work> void bands(int first,int last,Work work){
+        static const int available=int(std::clamp(std::thread::hardware_concurrency(),1u,8u));
+        const int n=std::min(available,1+w/512);
+        std::array<std::future<void>,7> workers;
+        auto edge=[&](int i){return first+(last-first)*i/n;};
+        for(int i=1;i<n;++i)
+            workers[i-1]=std::async(std::launch::async|std::launch::deferred,work,edge(i),edge(i+1));
+        work(first,edge(1));
+        for(int i=1;i<n;++i)workers[i-1].get();
+    }
+    // A filtered, world-anchored grain tile fades towards the vanishing point.
+    // Storing the tile once avoids fresh per-frame random noise on the asphalt.
+    static const auto& aggregate(){
+        static const auto data=[]{
+            std::array<int,256*256> values{};
+            for(unsigned i=0;i<values.size();++i)values[i]=int(hash(i)&255)-128;
+            return values;
+        }();
+        return data;
+    }
     const Sky* reflection=nullptr;
     double glossCentre=0,glossScale=0;
     bool chassis=false;
@@ -42,23 +66,21 @@ class Renderer {
     // Rasterize with reciprocal camera depth. Both faces of the thin bodywork
     // are visible. The terrain is written first with its own depth.
     Pixel material(Pixel base,int x,int y)const{
-        if(base==0x21212b || base==0x0b0e15)
-            return mix(pixels[y*w+x],0x090914,base==0x21212b?96:176);
         if(!reflection)return base;
         const auto& sky=*reflection;
         const double relative=(x-glossCentre)*glossScale;
         const double v=(y-horizon)/h;
         const double stripe=relative*relative;
         const int u=int(std::clamp(.5+.33*relative+lens*.28,.01,.99)*sky.width);
-        const int row=int((.40+.24*stripe+v)*sky.height)%sky.height;
+        const int row=int((.20+.29*stripe+.67*v)*sky.height)%sky.height;
         const auto env=sky.pixels[row*sky.width+u];
         const unsigned r=(base>>16)&255,g=(base>>8)&255,b=base&255;
         if(b>r && b>=40 && b<150 && g<120){
-            const int sy=int(std::clamp(1.17-v*2.4+stripe*.45,.01,.99)*sky.height);
-            return mix(base,sky.pixels[sy*sky.width+u],83);
+            const int sy=int(std::clamp(1.23-v*2.4+stripe*.20,.01,.99)*sky.height);
+            return mix(base,sky.pixels[sy*sky.width+u],99);
         }
         if(r+g+b<135 || r+g+b>610 || (r>220&&g<75))return base;
-        const int strength=int(35+45*std::min(stripe,1.));
+        const int strength=int(48+57*std::min(stripe,1.));
         const Pixel reflected=mix(base,env,strength);
         const double gleam=(relative-.68)*14;
         return mix(reflected,0xffe3b4,int(103/(1+gleam*gleam)));
@@ -125,7 +147,9 @@ class Renderer {
             const double startX=d*cs+w*.5*pitch*sn,startY=cy+d*sn-w*.5*pitch*cs;
             const float inv=float(1/d);
             const int fog=int(std::clamp((d-28)*1.6,0.,218.));
-            const int level=int(15*std::min(1.,18/d));
+            const int level=int(std::clamp(13.-d*.66,0.,9.));
+            const auto& texture=aggregate();
+            const float dxLight=1.f/w;
             const int gr=int(26+29*std::min(1.,d*.024));
             double dx=startX,y=startY;
             for(int x=0;x<w;++x,dx-=pitch*sn,y+=pitch*cs){
@@ -135,21 +159,26 @@ class Renderer {
                 const int station=int(pos);
                 const double s=cx+dx,t=y-(centres[station]+(pos-station)*(centres[station+1]-centres[station]));
                 const double lateral=std::abs(t);
-                const unsigned rnd=hash(unsigned(int(s*57))*6719u+unsigned(int(y*57)));
-                const int noise=(int(rnd&31)-16)*level/16;
-                const double light=(x-sun)/w;
-                const int sheen=int((15+double(rnd>>27))/(1+light*light*95));
+                const unsigned rowId=unsigned(int((s+80)*37))&255;
+                const unsigned colId=unsigned(int((y+2048)*37))&255;
+                const int grain=texture[(rowId<<8)|colId];
+                const int noise=grain*level/128;
+                const float light=float(x-sun)*dxLight;
+                const float scatter=light*light;
+                const int sheen=int((28+noise)/(1+scatter*112)+(54+noise*3)/(1+scatter*1590));
                 Pixel color;
                 if(lateral<4.7){
                     const double tire=std::abs(std::abs(lateral-(lateral>1.34?2.65:0.))-.62);
-                    const int a=gr+noise+(tire<.21?-7:0);
-                    color=rgb(a+sheen+4,a+sheen*2/3+9,a+sheen/3+16);
+                    const int rubber=int(std::max(0.,10-45*tire));
+                    const int a=gr+noise-rubber;
+                    const int shade=int(std::clamp((d-4)*.8,0.,20.));
+                    color=rgb(a+sheen+shade+4,a+sheen*2/3+shade+9,a+sheen/3+shade+19);
                     if((lateral>4.43&&lateral<4.56)||
                        (std::abs(lateral-1.325)<.049 && (int(s+160)%6)<3))
                         color=mix(color,0xfff4d5,174+noise);
                     if(s>=120&&s<121)color=((int((t+6)*2)+int((s-120)*2))&1)?0x191b21:0xfff4df;
                 }else if(lateral<5.19){
-                    color=mix(int(s+160)%3?0xf0ded2:0xcc3924,0x262635,20+int(rnd&63));
+                    color=mix(int(s+160)%3?0xf0ded2:0xcc3924,0x262635,23+(grain&15));
                 }else{
                     color=rgb(57+noise*2,67+noise*2,47+noise);
                 }
@@ -194,17 +223,19 @@ class Renderer {
                     for(int row=start;row<end;++row){
                         const double fraction=std::clamp((row-p.y)/high,0.,1.);
                         const auto key=hash(seed+unsigned(fraction*180));
-                        const double width=breadth*(.05+.82*fraction)*(.58+.42*(key&63)/63.);
+                        const double branch=fraction*11;
+                        const double tooth=branch-int(branch);
+                        const double width=breadth*(.05+fraction)*(.46+.36*tooth+.26*(key&63)/63.);
                         const int l=std::max(0,int(p.x-width)),r=std::min(w,int(p.x+width));
                         for(int x=l;x<r;++x){
                             const int i=row*w+x;
                             if(depth[i]>1/p.d)continue;
-                            const auto twig=hash(key+unsigned((x-l)*107/std::max(1.,breadth)));
+                            const auto twig=hash(key+unsigned((x-l)*181/std::max(1.,breadth)));
                             const double f=std::abs(x-p.x)/width;
                             if(f>.62 && (twig&255)<(f-.62)*380)continue;
                             const int shade=(twig>>8)&15;
-                            const int gold=x>p.x&&f>.68?int((twig>>18)&63):0;
-                            const Pixel tree=rgb(8+shade+gold,25+shade+gold/2,27+shade);
+                            const int gold=(sun-p.x)*(x-p.x)>0&&f>.45?int(((twig>>18)&63)*f):0;
+                            const Pixel tree=rgb(8+shade+gold,22+shade+gold/2,24+shade);
                             pixels[i]=mix(tree,0xbda497,fog);
                             depth[i]=float(1/p.d);
                         }
@@ -229,6 +260,40 @@ class Renderer {
             quad({119.98,v,z},{119.98,v+.3,z},{119.98,v+.3,z+.3},{119.98,v,z+.3},0xffeed5);
         }
     }
+    void shadow(const preview::Car& car){
+        const auto& b=car.body;
+        const auto p=project({b.x,b.y,0});
+        if(p.d<2.6)return;
+        const double c=std::cos(b.heading),s=std::sin(b.heading);
+        const auto f=project({b.x+2.2,b.y,0}),r=project({b.x-4.2,b.y,0});
+        const int top=std::max(int(horizon+1),int(f.y)-4);
+        const int bottom=std::min(h,int(r.y)+5);
+        for(int row=top;row<bottom;++row){
+            const double d=cameraHeight*focal/(row-horizon),k=d/focal;
+            const double centre=w*.5+(b.y-cy-d*sn)/(k*cs);
+            const int start=std::max(0,int(centre-2.8/k)),end=std::min(w,int(centre+2.8/k));
+            for(int x=start;x<end;++x){
+                const int index=row*w+x;
+                if(depth[index]>1/d+.0001)continue;
+                const double lateral=(x-w*.5)*k;
+                const double dx=cx+d*cs-lateral*sn-b.x,dy=cy+d*sn+lateral*cs-b.y;
+                const double u=c*dx+s*dy,v=c*dy-s*dx;
+                const double contact=std::max(std::abs(u)-1.59,std::abs(v)-.68);
+                const double cast=std::max(std::abs(u+1.1)-2.33,std::abs(v+.31)-.75);
+                const double occlusion=std::max(0.,std::min(211.,158-320*contact));
+                const double coverage=std::max(0.,std::min(112.,85-116*cast));
+                auto& sample=pixels[index];
+                sample=mix(sample,0x070c17,int(std::max(occlusion,coverage)));
+                // Red specular streaks on the damp surface behind the rear lights.
+                if(u<-1.8 && u>-4){
+                    const double diff=std::abs(v)-.51;
+                    const double light=(1-(std::abs(u+2.37)*.58))/(1+23*diff*diff);
+                    const double ripple=(hash(unsigned(int(dx*113))+unsigned(int(dy*175))*341u)&63)/96.;
+                    sample=mix(sample,0xff2911,int((car.braking?99:53)*light*(.32+ripple)));
+                }
+            }
+        }
+    }
     void vehicle(const preview::Car& car,Pixel paint){
         const auto& b=car.body;
         const double c=std::cos(b.heading),s=std::sin(b.heading);
@@ -242,12 +307,6 @@ class Renderer {
         auto panel=[&](double x,double left,double right,double z,double top,Pixel color){
             quad(at(x,left,z),at(x,right,z),at(x,right,top),at(x,left,top),color);
         };
-        // A contact patch and a softer shadow beneath the floor.
-        for(int k=0;k<2;++k){
-            double wide=.94-k*.09;
-            quad(at(-2.24+k*.23,-wide-.18,.009+k*.01),at(1.63,-wide,.009+k*.01),
-                 at(1.63,wide,.009+k*.01),at(-2.24+k*.23,wide,.009+k*.01),k?0x0b0e15:0x21212b);
-        }
         for(double side:{-1.,1.}){
             for(double axle:{-1.17,1.12}){
                 for(int i=0;i<24;++i){
@@ -356,14 +415,15 @@ public:
         focal=w*.75;horizon=h*.366;
         sun=(.53-lens*.195)*w/.70;
         reflection=sky.valid()?&sky:nullptr;
-        const int split=int(h*.68);
-        if(w>=960){
-            auto upper=std::async(std::launch::async,[&]{landscape(b,sky,0,split);});
-            landscape(b,sky,split,h);
-            upper.get();
-        }else landscape(b,sky,0,h);
+        // Sky sampling is cheap. Give the first band the sky and a fraction of the road.
+        const int ground=int(horizon)+1;
+        bands(ground,h,[&](int first,int last){landscape(b,sky,first==ground?0:first,last);});
         course(b);
         glow({sun,horizon*.394,100},w*.185,80,37,12);
+        for(int i=0;i<3;++i){
+            const auto& car=race.cars[i];
+            if(!i||(!car.finish&&car.body.x>=b.x-2.2))shadow(car);
+        }
         chassis=true;
         const Pixel colors[]{0x03cebf,0xff980a,0xde193c};
         for(int i=2;i>=0;--i){
@@ -373,7 +433,26 @@ public:
         }
         chassis=false;
         reflection=nullptr;
-        return pixels;
+        // Directional smoothing only at high contrast geometric edges. Use an
+        // immutable input so that both scan directions give the same result.
+        filtered=pixels;
+        bands(1,h-1,[&](int first,int last){
+          for(int y=first;y<last;++y){
+            int i=y*w+1;
+            for(int x=1;x<w-1;++x,++i){
+                const auto green=[&](int n){return int((pixels[n]>>8)&255);};
+                const int across=std::abs(green(i-1)-green(i+1));
+                const int vertical=std::abs(green(i-w)-green(i+w));
+                if(across+vertical<57)continue;
+                const int axis=across>vertical?w:1;
+                const auto along=mix(pixels[i-axis],pixels[i+axis],128);
+                const auto cross=mix(pixels[i-1],pixels[i+1],128);
+                const auto up=mix(pixels[i-w],pixels[i+w],128);
+                filtered[i]=mix(mix(pixels[i],along,78),mix(cross,up,128),36);
+            }
+          }
+        });
+        return filtered;
     }
 };
 } // namespace mtb::alpine
