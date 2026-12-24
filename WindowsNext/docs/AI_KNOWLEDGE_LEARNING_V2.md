@@ -66,15 +66,33 @@ On startup and reconnect, the editor checks the study version, CPU architecture,
 | Coverage | Both RGBA8 dimensions shrink, with each reduction at most 5×. Fractional ratios are allowed. | The integer experiment must pass. A separate check subdivides source pixels on 12 additional grids, compares Area Box and bilinear, and requires zero Coverage channel errors and identical replay. |
 | AlphaLinear | Both dimensions grow by exactly 2×. | Compare the integer implementation with an independent floating point tent filter on 12 generated images. Require a failing baseline, exact replay, zero errors, identical opacity and unchanged opaque results. |
 
-Both filters weight color by alpha and return straight RGBA8. Color channels are evaluated in the input encoding. The checks measure agreement with these mathematical references. They make no speed, linear-light or universal visual-quality claim. Explicit GPU and NPU preferences and unsupported dimensions use the existing path. Automatic can select the CPU for verified operations. Turning on these filters can change pixel-art appearance and processing time.
+Both filters weight color by alpha and return straight RGBA8. Color channels are evaluated in the input encoding. The checks measure agreement with these mathematical references. They make no speed, linear-light or universal visual-quality claim. Explicit GPU uses the original shader unless GPU tests also pass. Explicit NPU and unsupported dimensions keep the existing path. Automatic can select the CPU for verified operations. Turning on these filters can change pixel-art appearance and processing time.
 
 The editor repeats render verification in the background on startup, reconnect, retest and the relevant failure study. A saved score cannot select a render path. Failed checks, cancellation or failed evidence writes prevent activation. Successful measurements, implementation versions and input/output fingerprints are saved in the shared evidence store.
 
+### DirectX 12 shader experiments
+
+Choose **GPU tests** in Local AI after enabling **Auto-learn**. Open **Results** to see the model proposal, adapter, shader fingerprint, channel errors and timing. The study also works offline. **Web sources** adds the Microsoft HLSL reference. **Apply verified** controls whether passing results are used. With that setting on, choose **GPU** or **Automatic** for the DirectX 12 still-image preview and PNG resize jobs. The editor keeps the preview output in GPU memory between frames. CPU, NPU, character animation and unrelated render passes keep their own paths.
+
+The local model proposes Direct or Tiled as the first candidate and an 8×8 or 16×8 thread group for Tiled. These are the only accepted layouts. Unknown replies fall back to Direct first and 8×8. The editor compiles only the embedded HLSL. Neither model responses nor downloaded excerpts provide code, compiler flags, paths or URLs.
+
+| Shader | How it works | Limits |
+| --- | --- | --- |
+| AreaCS | Sums exact pixel overlaps with opacity-weighted color using integer arithmetic. | Both axes shrink by up to 5×. Divide each input dimension by its greatest common divisor with the output dimension. The product must fit within 65,535 to keep accumulation in range. |
+| DirectCS | Reads four clamped neighbors and interpolates opacity and associated color. | Exactly 2× enlargement. |
+| TiledCS | Shares input texels across a thread group, including a border. | Exactly 2×. An 8×8 group loads 36 texels for 64 outputs. A 16×8 group loads 60 for 128. |
+
+Each candidate must correct a baseline error, match all channels of an independent reference on 12 generated cases and repeat exactly. For two passing enlargement shaders, the editor checks a larger fixture, warms up and alternates dispatch order across seven timed pairs. Tiled needs at least six wins and a median below 95% of Direct to replace it. Timings measure dispatch on a 129×97 to 258×194 workload. They exclude transfers, allocation and inference. Performance on other workloads can differ.
+
+The first complete ratio for each layout is stored by adapter description, vendor, device, revision, reported driver and shader version. A subsequent study tries the unmeasured layout. After both have run, a clear historical advantage guides the next experiment. The model also receives the previous numeric ratios. Every activation requires a new run on the current DirectX device and a successful update of the evidence store. Restart, reconnect, **Retest** and an observed resize failure trigger verification. Turning off **GPU tests** clears the live pipelines and retains the records. Turning off **Apply verified** restores original output on subsequent jobs. A completed export stays unchanged.
+
+The default editor excludes Microsoft virtual display adapters and remote or software devices. An explicit test launch with `--verify-dx12-warp` uses Microsoft's software renderer. WARP results are identified separately and cannot establish hardware speed or physical compatibility.
+
 ### Public research and privacy
 
-The background worker makes direct, unauthenticated HTTPS GET requests to two fixed locations for [OpenCV area resampling](https://raw.githubusercontent.com/opencv/opencv/4.x/modules/imgproc/include/opencv2/imgproc.hpp) and [W3C alpha compositing](https://www.w3.org/TR/compositing-1/). These sites see ordinary connection metadata including the public IP. Requests carry no prompt, project name, asset, model output, cookie or custom query. Redirects are disabled. The limit is 512 KiB per response and 180 characters per topical excerpt.
+The background worker makes direct, unauthenticated HTTPS GET requests to fixed locations for [OpenCV area resampling](https://raw.githubusercontent.com/opencv/opencv/4.x/modules/imgproc/include/opencv2/imgproc.hpp) and [W3C alpha compositing](https://www.w3.org/TR/compositing-1/). With **GPU tests** enabled, it also checks [Microsoft HLSL groupshared memory](https://raw.githubusercontent.com/MicrosoftDocs/win32/docs/desktop-src/direct3dhlsl/dx-graphics-hlsl-variable-syntax.md). These sites see ordinary connection metadata including the public IP. Requests carry no prompt, project name, asset, model output, cookie or custom query. Redirects are disabled. The limit is 512 KiB per response and 180 characters per topical excerpt.
 
-The local model receives the excerpts as unverified data. It can suggest the first candidate to try. The editor tests its compiled candidates and records the proposal separately from evidence. It never downloads executable filters, installs dependencies or runs source text. Each successful excerpt is cached for 24 hours. Startup and reconnect reuse fresh excerpts. A changed passage changes the research key. **Retest** requests a fresh copy. If either source is unavailable, local tests can still run. Public excerpts stay outside the verified reference library.
+The local model receives the excerpts as unverified data. It can suggest the first candidate to try. The editor tests its compiled candidates and records the proposal separately from evidence. It never downloads executable filters, installs dependencies or runs source text. Each successful excerpt is cached for 24 hours. Startup and reconnect reuse fresh excerpts. A changed passage changes the research key. **Retest** requests a fresh copy. If a source is unavailable, local tests can still run. Public excerpts stay outside the verified reference library.
 
 ### Files and recovery
 
@@ -85,7 +103,8 @@ The local model receives the excerpts as unverified data. It can suggest the fir
 | `connection.cfg` | Server address, model ID, startup preference and optional local GGUF path. A missing or invalid profile disables automatic connection. |
 | `automatic.cfg` | Opt-in for local studies. Missing or damaged preferences disable automatic learning. |
 | `render.cfg` | Separate preferences for Web sources and Apply verified. Both default to off. |
-| `opencv.excerpt`, `w3c.excerpt` | Short unverified passages with retrieval timestamps. Can be deleted with the editor closed. |
+| `gpu.cfg` | GPU test preference. Missing or damaged settings disable the test. |
+| `opencv.excerpt`, `w3c.excerpt`, `microsoft.excerpt` | Short unverified passages with retrieval timestamps. Can be deleted with the editor closed. |
 | `automatic.lock` | Coordinates writers across editor instances. The operating system releases the lock on exit. |
 | `knowledge.mtbknowledge` | Optional reference library saved by `EnhancedKnowledgeBase::save_to_file`. |
 | `learning.mtblearn` | Optional experiment and failure records saved by `EnhancedEpisodicMemoryStore::save_to_file`. |
@@ -167,11 +186,16 @@ Run the driver only in a disposable Windows user account. It refuses to overwrit
 ```powershell
 cmake -S WindowsNext -B build -A x64 -DBUILD_TESTING=OFF
 cmake --build build --config Release --parallel --target mtbstudiox_pro ai_managed_gui_live_test ai_dx12_render_test
-.\build\Release\ai_dx12_render_test.exe
-.\build\Release\ai_managed_gui_live_test.exe ".\build\Release\MTBStudioX Pro.exe" ".\Qwen test.gguf" "new-captures" --online
+.\build\Release\ai_dx12_render_test.exe --probe
+.\build\Release\ai_dx12_render_test.exe .\build\Release\resize_rgba.cso --hardware
+.\build\Release\ai_managed_gui_live_test.exe ".\build\Release\MTBStudioX Pro.exe" ".\Qwen test.gguf" "new-captures" --online --hardware
 ```
 
-The driver checks that the server belongs to the editor, verifies two different references across a full process restart and asks about a saved failure. It enables learning, checks the durable experiment records and requires the model to name both measured improvements after restart. It adds a relevant reference, checks the new proposal and confirms that a second reconnect reuses the result. A fallback reply fails the model checks. Further checks cover normal exit, disconnect, cancellation, missing models and occupied ports. The third argument enables real GUI image import, resize, PNG export, restart and rollback checks and names a new directory for screenshots, images and the synthetic learning file. With `--online`, the driver also requires both live downloads, an attributed local model proposal and a cache hit on restart. Leave off this last flag for a fully offline run. The separate Direct3D 12 test reads back offscreen preview pixels from the Microsoft WARP software adapter. Inference uses the actual Windows executable and WinHTTP.
+The hardware run requires a DX12 graphics adapter, the bundled Qwen test model and internet access to the documentation sources. In the packaged Qwen edition run `.\Test-PhysicalGpu.ps1` from a clean interactive Windows account to perform both tests and collect logs, adapter details, PNGs and learning records in Documents. The model runs on CPU through llama.cpp. The GPU executes the rendering kernels. A software adapter fails the hardware diagnostic.
+
+For software checks omit `--hardware` from the render test and replace it with `--warp` on the GUI driver. To exercise only local CPU learning in the GUI, omit both `--online` and `--hardware`. The DirectX GUI runs require three attributed excerpts, a local model reply, both tile layouts across a restart, correct exports and rollback.
+
+The driver checks that the server belongs to the editor, verifies two different references across a full process restart and asks about a saved failure. It enables learning, checks the durable experiment records and requires the model to name both measured improvements after restart. It adds a relevant reference, checks the new proposal and confirms that a second reconnect reuses the result. A fallback reply fails the model checks. Further checks cover normal exit, disconnect, cancellation, missing models and occupied ports. The third argument enables real GUI image import, resize, PNG export, restart and rollback checks and names a new directory for screenshots, images and the synthetic learning file. The separate Direct3D 12 test reads back offscreen preview pixels and compares larger fixtures with CPU references. Inference uses the actual Windows executable and WinHTTP.
 
 ### Opt-in Windows test with a running model
 
@@ -183,4 +207,4 @@ Keep the example server running. From the repository root after building the sta
 
 This test uses the actual panel, model discovery and WinHTTP transport. It asks the same question twice with different saved evidence, checks for `LANTERN-742` then `COBALT-915`, requires the model and evidence ID in the source list, and verifies that disconnect survives reopening. A model that ignores the evidence fails the test. To verify full application startup separately, close WindowsNext after connecting with **Connect on startup** checked, relaunch it, and check **Local AI** for the ready status and store counts before asking a question.
 
-The desktop studies use built-in CPU algorithms. Approval of outside research, general-purpose benchmarks and deployment of implementation changes remain separate operations.
+The desktop studies use built-in CPU algorithms and approved DirectX 12 shader templates. Approval of outside research, general-purpose benchmarks and deployment of implementation changes remain separate operations.

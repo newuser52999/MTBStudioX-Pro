@@ -10,27 +10,37 @@ inline std::vector<Model> dx12_catalogue(const Dx12Device& d,const Dx12ResizePip
  for(auto& m:models)if(m.id=="mtb-lsr-native")m.gpu=d.active()&&p.pipeline()!=nullptr;
  return models;
 }
-inline bool execute_dx12_provider(Dx12Device& d,const Dx12ResizePipeline& p,const settings::UpscaleSelection& selection,bool allow_cpu_fallback,const std::vector<std::uint8_t>& src,unsigned w,unsigned h,unsigned dw,unsigned dh,std::vector<std::uint8_t>& dst,settings::Compute& actual,RenderPlan plan={},bool* applied=nullptr,
+inline bool execute_dx12_provider(
+ Dx12Device& d,const Dx12ResizePipeline& p,const settings::UpscaleSelection& selection,
+ bool allow_cpu_fallback,const std::vector<std::uint8_t>& src,unsigned w,unsigned h,unsigned dw,unsigned dh,
+ std::vector<std::uint8_t>& dst,settings::Compute& actual,RenderPlan plan={},bool* applied=nullptr,
  const std::shared_ptr<const GpuFilters>& filters={},gpu_lab::Method* method=nullptr,bool* shader_failed=nullptr){
  if(method)*method=gpu_lab::Method::Original;
  if(shader_failed)*shader_failed=false;
  if(applied)*applied=false;
  const auto* candidate=filters&&selection.device==settings::Compute::GPU?filters->verified(d,{w,h,dw,dh}):nullptr;
- ResizeAdapter gpu=[&](const auto& input,unsigned a,unsigned b,unsigned c,unsigned e,auto& output){DXGI_QUERY_VIDEO_MEMORY_INFO info{};
- if(d.memory(DXGI_MEMORY_SEGMENT_GROUP_LOCAL,info)){
- const auto free=info.Budget>info.CurrentUsage?info.Budget-info.CurrentUsage:0;
- const auto need=image_bytes(a,b)+image_bytes(c,e)+64ull*1024*1024;
- if(free<need)return false;
- }
- if(candidate){
-  if(execute_dx12_resize(d,*candidate,input,a,b,c,e,output)){
-   if(method)*method=filters->select(d,{a,b,c,e});
-   return true;
+ ResizeAdapter gpu=[&](const auto& input,unsigned a,unsigned b,unsigned c,unsigned e,auto& output){
+  DXGI_QUERY_VIDEO_MEMORY_INFO info{};
+  if(d.memory(DXGI_MEMORY_SEGMENT_GROUP_LOCAL,info)){
+   const auto free=info.Budget>info.CurrentUsage?info.Budget-info.CurrentUsage:0;
+   const auto need=image_bytes(a,b)+image_bytes(c,e)+64ull*1024*1024;
+   if(free<need)return false;
   }
-  if(shader_failed)*shader_failed=true;
- }
- return execute_dx12_resize(d,p,input,a,b,c,e,output);};
- if(candidate&&execute(selection,gpu,{},src,w,h,dw,dh,dst)){actual=selection.device;return true;}
+  if(candidate){
+   if(execute_dx12_resize(d,*candidate,input,a,b,c,e,output)){
+    if(method)*method=filters->select(d,{a,b,c,e});
+    return true;
+   }
+   if(shader_failed)*shader_failed=true;
+  }
+  return execute_dx12_resize(d,p,input,a,b,c,e,output);
+ };
+ const auto dispatch=[&]{
+  if(!execute(selection,gpu,{},src,w,h,dw,dh,dst))return false;
+  actual=selection.device;
+  return true;
+ };
+ if(candidate&&dispatch())return true;
  // Only Automatic and explicit CPU may use the verified CPU implementation.
  if((allow_cpu_fallback||selection.device==settings::Compute::CPU)&&
     selection.result.status==Status::Ready&&selection.result.backend==Backend::NativeLSR&&
@@ -39,9 +49,11 @@ inline bool execute_dx12_provider(Dx12Device& d,const Dx12ResizePipeline& p,cons
   if(applied)*applied=true;
   return true;
  }
- if(!candidate&&execute(selection,gpu,{},src,w,h,dw,dh,dst)){actual=selection.device;return true;}
- if(!allow_cpu_fallback||selection.result.status!=Status::Ready||selection.result.backend!=Backend::NativeLSR||selection.device==settings::Compute::CPU)return false;
+ if(!candidate&&dispatch())return true;
+ if(!allow_cpu_fallback||selection.result.status!=Status::Ready||
+    selection.result.backend!=Backend::NativeLSR||selection.device==settings::Compute::CPU)return false;
  if(!resize_rgba(src,w,h,dw,dh,dst))return false;
- actual=settings::Compute::CPU;return true;
+ actual=settings::Compute::CPU;
+ return true;
 }
 }

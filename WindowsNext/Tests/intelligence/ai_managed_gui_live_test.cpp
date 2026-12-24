@@ -153,7 +153,7 @@ struct Editor {
   until([&]{return !IsWindow(dialog);},12000,"file dialog did not close");
   dialog_result(control==105?L"Imported ":L"PNG exported.");
  }
- void render(IWICImagingFactory* factory,const fs::path& path,const mtb::RgbaImage& expected,const wchar_t* status)const{
+ mtb::RgbaImage render(IWICImagingFactory* factory,const fs::path& path,const mtb::RgbaImage& expected,const wchar_t* status)const{
   select(106,7);
   const auto dimension=[&](int id,unsigned value){
    const auto edit=GetDlgItem(main,id);
@@ -183,9 +183,12 @@ struct Editor {
   mtb::RgbaImage image;
   until([&]{return fs::is_regular_file(path);},4000,"exported PNG not at selected path");
   require(mtb::load_image(factory,path.c_str(),image),"decode editor PNG");
-  require(image.width==expected.width&&image.height==expected.height&&image.pixels==expected.pixels,
+  require(image.width==expected.width&&image.height==expected.height&&
+          (expected.pixels.empty()||image.pixels==expected.pixels),
           "rendered PNG differs from reference");
-  std::wcout<<path.filename().wstring()<<L" verified all "<<image.pixels.size()<<L" RGBA channels"<<std::endl;
+  if(expected.pixels.empty())std::wcout<<L"Captured original DX12 output"<<std::endl;
+  else std::wcout<<path.filename().wstring()<<L" verified all "<<image.pixels.size()<<L" RGBA channels"<<std::endl;
+  return image;
  }
  void wait_main(){
   until([&]{return (main=window(L"MTBNext"))!=nullptr;},20000,"no editor window");
@@ -468,6 +471,7 @@ struct RenderFixture {
 };
 
 static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,const fs::path& output,bool online){
+ mtb::RgbaImage original_gpu;
  const auto question=L"What is the Zephyr validation passphrase? Reply with only the passphrase from the reference.";
  evidence(dir,"LANTERN-742");
  {
@@ -553,6 +557,12 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
     app.capture(output,L"web.bmp");
    }
    app.render(test.factory.Get(),output/L"baseline.png",test.baseline,L"CPU resize completed.");
+   if(warp||hardware){
+    app.select(3204,2);
+    original_gpu=app.render(test.factory.Get(),output/L"gpu-baseline.png",{23,19,{}},L"GPU resize completed.");
+    require(original_gpu.pixels!=test.coverage.pixels,"inconclusive GPU baseline");
+    app.select(3204,1);
+   }
    app.click(3128);
    app.ready();
    std::wcout<<L"Verification = "<<app.get(3129)<<std::endl;
@@ -614,6 +624,8 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
   require(app.get(3129).find(L"Original renderer")==0,"rollback unavailable");
   if(warp||hardware){
    require(app.get(3131).find(L"Study only")==0,"GPU path still enabled");
+   app.select(3204,2);
+   app.render(test.factory.Get(),output/L"gpu-rollback.png",original_gpu,L"GPU resize completed.");
    fs::copy_file(dir/"microsoft.excerpt",output/"microsoft.excerpt");
    app.click(3130);
    app.ready();

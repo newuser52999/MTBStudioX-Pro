@@ -129,6 +129,28 @@ int main(int argc,char** argv){
         std::cout<<"Dispatch medians (us) DirectCS "<<study.timing.direct_us
                  <<", TiledCS "<<study.timing.tiled_us<<", valid pairs "<<study.timing.pairs
                  <<", tile wins "<<study.timing.tile_wins<<", selection "<<gpu::name(study.enlargement)<<std::endl;
+        // Independent production CPU implementations also cover larger
+        // fixtures, the uint32 accumulator boundary, and partial groups.
+        for(const gpu::Shape shape:std::array<gpu::Shape,4>{{
+            {1920,1080,1280,720},{959,539,1918,1078},{255,257,128,129},{2048,1,4096,2}
+        }}){
+            auto src=gpu::fixture(shape,43);
+            gpu::Bytes reference,actual;
+            if(shape.w==255){
+                std::fill(src.begin(),src.end(),255);
+                src.front()=0;
+            }
+            if(shape.dw<shape.w)
+                REQUIRE(mtb::upscale::area_resize(src,shape.w,shape.h,shape.dw,shape.dh,reference,true));
+            else REQUIRE(mtb::upscale::alpha_linear_2x(src,shape.w,shape.h,reference));
+            for(const auto& filters:{wide.filters,study.filters}){
+                const auto* shader=filters->verified(device,shape);
+                REQUIRE(shader&&mtb::execute_dx12_resize(device,*shader,src,shape.w,shape.h,shape.dw,shape.dh,actual));
+                REQUIRE(actual==reference);
+            }
+            std::cout<<"PASS DX12 stress "<<shape.w<<"x"<<shape.h<<" to "<<shape.dw<<"x"<<shape.dh
+                     <<" verified "<<actual.size()<<" channels per study"<<std::endl;
+        }
         REQUIRE(study.filters->verified(device,{61,53,23,19}));
         REQUIRE(!study.filters->verified(device,{61,53,61,53}));
         REQUIRE(!study.filters->verified(device,{1021,1021,512,512}));

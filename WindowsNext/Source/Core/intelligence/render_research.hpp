@@ -109,7 +109,7 @@ inline std::string extract(const Source& source,std::string_view page) {
 struct Findings {
     std::vector<KnowledgeMatch> references;
     std::string audit;
-    unsigned downloaded=0,cached=0;
+    unsigned downloaded=0,cached=0,unavailable=0;
 };
 
 inline Findings gather(const fs::path& dir,const std::atomic<bool>& cancelled,bool refresh,
@@ -137,6 +137,7 @@ inline Findings gather(const fs::path& dir,const std::atomic<bool>& cancelled,bo
             try{excerpt=extract(source,fetch(i,cancelled));}catch(...){excerpt.clear();}
             if(cancelled||!options(dir).online)return {};
             if(excerpt.empty()){
+                ++result.unavailable;
                 result.audit+="Unavailable: "+source.url()+"\r\n";
                 continue;
             }

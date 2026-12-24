@@ -529,6 +529,13 @@ inline void study_gpu(LocalLlmProvider& provider,const Inputs& material,const Re
         result.gpu_message+="\r\n"+summary;
         const auto key=learning_detail::hex64(learning_detail::fnv1a64(study.identity+summary+t->manifest));
         auto record=measurement("dx12:v1:"+key,gpu::name(t->method),{t->after,t->channels});
+        if(!t->passed){
+            // A failed compilation or readback provides no complete score.
+            // Never present zero completed channels as zero errors.
+            record.benchmark_evidence=BenchmarkEvidenceKind::NotRecorded;
+            record.metric_name.clear();
+            record.metric_value=record.quality_score=0;
+        }
         record.verified=t->passed;
         record.outcome=t->passed?LearningOutcome::Succeeded:LearningOutcome::Failed;
         record.profile_name="DX12 RGBA8 compute";
@@ -692,7 +699,13 @@ inline Result run(const fs::path& dir, const sim_make::AiPolicy& policy, LocalLl
             current=writable_snapshot(path);
             if(!current) return fail("Learning file needs recovery. No changes saved.");
             if(cancelled || !enabled(dir)) return fail("Learning cancelled.");
-            if(!current->record_and_save(std::move(batch),path,result.changed,true))
+            // A concurrent worker may have saved the first timing for
+            // this layout while inference was in flight. Keep that sample.
+            batch.erase(std::remove_if(batch.begin(),batch.end(),[&](const Record& r){
+                Record saved;
+                return r.id.find("dx12-time:v1:")==0&&current->lookup(r.id,saved);
+            }),batch.end());
+            if(!batch.empty()&&!current->record_and_save(std::move(batch),path,result.changed,true))
                 return fail("Learning update failed. Check space and file permissions.");
         }
         if(cancelled || !enabled(dir))return fail("Learning cancelled.");

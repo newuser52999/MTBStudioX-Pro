@@ -317,7 +317,7 @@ private:
    if(options_.online&&online_allowed()){
     research_status_=std::to_wstring(result.web.downloaded)+L" downloaded, "+
         std::to_wstring(result.web.cached)+L" cached, "+
-        std::to_wstring((gpu_enabled_?3u:2u)-result.web.references.size())+L" unavailable";
+        std::to_wstring(result.web.unavailable)+L" unavailable";
     render_report_+=L"\r\n\r\nPublic sources    /    Unverified\r\n"+wide(result.web.audit);
    }
    render_report_+=L"\r\n\r\n";
