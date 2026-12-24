@@ -235,15 +235,21 @@ public:
           current.confidence == e.confidence && current.timestamp == e.timestamp;
       if (unchanged) return true;
 
-      // An ID is a stable knowledge identity, not permission to overwrite
-      // stronger evidence. Verification outranks confidence; within the same
-      // verification tier, confidence then timestamp must strictly improve.
+      // IDs identify one durable knowledge concept. Reusing an ID for a
+      // different studio/domain or title is an identity collision, not an update.
+      if (current.domain != e.domain || current.title != e.title) return false;
+
+      // Evidence is monotonic on both axes: a newer timestamp cannot compensate
+      // for lower confidence, and higher confidence cannot resurrect stale data.
+      // Verification may be promoted, never downgraded.
       if (current.verified && !e.verified) return false;
-      if (current.verified == e.verified) {
-        if (e.confidence < current.confidence) return false;
-        if (e.confidence == current.confidence &&
-            e.timestamp <= current.timestamp) return false;
-      }
+      if (e.confidence < current.confidence ||
+          e.timestamp < current.timestamp) return false;
+      const bool verification_promoted = !current.verified && e.verified;
+      const bool evidence_advanced =
+          e.confidence > current.confidence || e.timestamp > current.timestamp ||
+          verification_promoted;
+      if (!evidence_advanced) return false;
 
       current = e;
       return true;
