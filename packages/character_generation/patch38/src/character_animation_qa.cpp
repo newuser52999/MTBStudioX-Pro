@@ -1,5 +1,7 @@
 #include "mtbx/character/character_animation_qa.hpp"
+#include <algorithm>
 #include <cmath>
+#include <utility>
 #include <limits>
 
 namespace mtbx::character {
