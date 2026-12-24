@@ -77,9 +77,13 @@ def publish(folder, job, frames):
 
 
 def worker():
+    # Only the editor selects the output directory. Keep model and tool
+    # lookups out of that directory, even when it contains other files.
+    folder = Path.cwd()
+    os.chdir(Path(__file__).resolve().parent)
     data = json.load(sys.stdin.buffer)
     job = request(data["prompt"], data["seed"], data["frames"])
-    output = publish(Path(data["folder"]), job, infer(job))
+    output = publish(folder, job, infer(job))
     print("Saved", output, flush=True)
     if sys.platform == "win32":
         os.startfile(str(output))
@@ -168,8 +172,8 @@ def editor():
                     "Allow model downloads from Hugging Face if needed? Your prompt stays local and is saved beside the video."):
                 return
             process = subprocess.Popen([sys.executable, "-I", str(Path(__file__).resolve()), "--worker"],
-                                       stdin=subprocess.PIPE)
-            process.stdin.write(json.dumps(dict(job, folder=folder)).encode())
+                                       cwd=folder, stdin=subprocess.PIPE)
+            process.stdin.write(json.dumps(job).encode())
             process.stdin.close()
             button.config(state="disabled")
             status.set("Generating… See console for progress. Two-hour timeout.")
