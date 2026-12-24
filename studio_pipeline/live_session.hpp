@@ -2,6 +2,8 @@
 #include "lab_replay.hpp"
 #include "policy.hpp"
 #include <iomanip>
+#include <string>
+#include <vector>
 
 namespace mtb::live {
 struct Input {
