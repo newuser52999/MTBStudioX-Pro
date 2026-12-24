@@ -1,6 +1,7 @@
 #include "mtbx/production/stage_builder.hpp"
 #include <algorithm>
 #include <cstddef>
+#include <cmath>
 #include <limits>
 #include <utility>
 namespace mtbx::production {
@@ -11,21 +12,37 @@ bool add_bytes(std::uint64_t& total,std::uint64_t count,std::uint64_t element) n
  if(total>std::numeric_limits<std::uint64_t>::max()-bytes) return false;
  total+=bytes; return true;
 }
-double sample_height(const procgen::Terrain& terrain,double x,double z) noexcept {
- const double gx=std::clamp(x/terrain.size_x,0.0,1.0)*
-  static_cast<double>(terrain.samples_x-1U);
- const double gz=std::clamp(z/terrain.size_z,0.0,1.0)*
-  static_cast<double>(terrain.samples_z-1U);
- const auto x0=static_cast<std::uint32_t>(gx), z0=static_cast<std::uint32_t>(gz);
- const auto x1=std::min(x0+1U,terrain.samples_x-1U);
- const auto z1=std::min(z0+1U,terrain.samples_z-1U);
- const double tx=gx-static_cast<double>(x0), tz=gz-static_cast<double>(z0);
- const auto at=[&](std::uint32_t ix,std::uint32_t iz) {
-  return terrain.heights[static_cast<std::size_t>(iz)*terrain.samples_x+ix];
+// Locate the actual generated mesh cell, not an idealized grid coordinate.
+template<class Coordinate>
+std::uint32_t cell_index(std::uint32_t count,double p,Coordinate coordinate) noexcept {
+ std::uint32_t lo=0U, hi=count-1U;
+ while(hi-lo>1U) {
+  const auto mid=lo+(hi-lo)/2U;
+  if(coordinate(mid)<=p) lo=mid; else hi=mid;
+ }
+ return lo;
+}
+double sample_height(const procgen::Terrain& terrain,const procgen::TerrainMesh& mesh,
+ double x,double z) noexcept {
+ const auto at=[&](std::uint32_t ix,std::uint32_t iz)->const procgen::Vec3& {
+  return mesh.vertices[static_cast<std::size_t>(iz)*terrain.samples_x+ix].position;
  };
- const double a=at(x0,z0)+(at(x1,z0)-at(x0,z0))*tx;
- const double b=at(x0,z1)+(at(x1,z1)-at(x0,z1))*tx;
- return a+(b-a)*tz;
+ const auto ix=cell_index(terrain.samples_x,x,[&](std::uint32_t i){return at(i,0U).x;});
+ const auto iz=cell_index(terrain.samples_z,z,[&](std::uint32_t i){return at(0U,i).z;});
+ const auto& a=at(ix,iz); const auto& b=at(ix,iz+1U);
+ const auto& c=at(ix+1U,iz); const auto& d=at(ix+1U,iz+1U);
+ const double u=std::clamp((x-a.x)/(c.x-a.x),0.0,1.0);
+ const double v=std::clamp((z-a.z)/(b.z-a.z),0.0,1.0);
+ // Mesh indices are a,b,c and c,b,d. Interpolate the shared diagonal
+ // and then toward the opposite vertex; bounded lerps avoid height overflow.
+ const double sum=u+v;
+ if(sum<=1.0) {
+  if(sum==0.0) return a.y;
+  return std::lerp(a.y,std::lerp(c.y,b.y,v/sum),sum);
+ }
+ const double s=(1.0-u)+(1.0-v);
+ if(s==0.0) return d.y;
+ return std::lerp(d.y,std::lerp(b.y,c.y,(1.0-v)/s),s);
 }
 }
 StageResult prepare_stage(const StageBuildSettings& settings) {
@@ -106,7 +123,7 @@ StageResult prepare_stage(const StageBuildSettings& settings) {
   out.status={Error::MemoryBudgetExceeded,"stage exceeds configured memory budget"}; return out;
  }
  for(auto& placement:scatter.placements)
-  placement.position.y=sample_height(terrain.terrain,placement.position.x,placement.position.z);
+  placement.position.y=sample_height(terrain.terrain,mesh.mesh,placement.position.x,placement.position.z);
  out.bundle.stage_id=settings.stage_id;
  out.bundle.terrain=std::move(terrain.terrain);
  out.bundle.terrain_mesh=std::move(mesh.mesh);
