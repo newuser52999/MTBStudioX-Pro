@@ -1,58 +1,71 @@
-# MTBStudioX Pro — Persistent Knowledge & Algorithm Learning V2
+# MTBStudioX Pro local AI learning
 
-## Scope
+The C++ runtime can retrieve reviewed research, reference material, algorithm comparisons and failure lessons before sending a request to a local model. This changes the context supplied to the model. Model weights and production algorithms remain unchanged.
 
-This module is the durable reference-knowledge and algorithm-learning layer for Hybrid Intelligence. It complements the existing mtb_ai_intelligence.hpp retrieval/episodic foundation; it does not replace it.
+## Connect a store
 
-Header: WindowsNext/Source/Core/intelligence/ai_knowledge_learning.hpp
+The host chooses the paths and the lifetime of the stores. Loading is opt-in. No directory is scanned on startup. With a configured `HybridEngine` and a registered `LocalLlmProvider`, a host can load two snapshots before querying the active project.
 
-## Three separate layers
+```cpp
+auto& learning = engine.ai_runtime().learning();
+if (!learning.load(learning_path, knowledge_path)) {
+    // A failed load preserves the old stores. Detach when switching projects.
+    learning.attach(nullptr);
+    return;
+}
+mtb::ai::AiTaskRequest request;
+request.prompt = "Which mesh simplification trials failed?";
+request.max_context_hits = 3;
+const auto answer = engine.query_ai(request);
+```
 
-1. **Knowledge references** — algorithm descriptions, equations/formulas, source references, provenance, licences, hardware context, benchmark evidence, limitations and match explanations.
-2. **Learning records** — outcomes, parameter summaries, metrics, root causes, why an approach failed or succeeded, verification state and deduplicated content identity.
-3. **Executable implementations** — remain in separately reviewed source modules. This store never executes code retrieved from knowledge records.
+Use `load(learning_path)` for the experiment store alone or `load({}, knowledge_path)` for the reference library alone. Reload snapshots after writing new evidence. For immediate updates, attach the same store objects that the research and evaluation code writes.
 
-Model weights are not trained or changed by this component. The initial learning loop is retrieval, evaluation, evidence capture, deduplication and feedback.
+```cpp
+auto store = std::make_shared<mtb::ai::v2::EnhancedEpisodicMemoryStore>();
+auto references = std::make_shared<mtb::ai::v2::EnhancedKnowledgeBase>();
+engine.ai_runtime().learning().attach(store, references);
+```
 
-## Retrieval
+Configure the runtime between requests. Store methods synchronize reads and writes within a process. The runtime retains its attached stores until replaced or detached. Use a separate runtime for each private workspace. The application must choose whether to share data across projects.
 
-EnhancedKnowledgeBase::search_bm25 uses BM25 with k1=1.5 and b=0.75, title-match weighting, optional studio filtering, verified-only filtering and an explanation of matched terms. Shared-domain references can be retrieved across studios.
+## How a request uses evidence
 
-Knowledge references also support checksummed file persistence, temporary-file staging, backup creation, strict schema validation and backup recovery. Search and load operations return value copies.
+- `HybridEngine::query_ai` uses the project's studio when the request omits a domain. Direct runtime calls default to Shared. Each studio sees its own AI v2 records and Shared records.
+- Local providers that implement `accepts_local_evidence()` and `execute_local()` can consume the additional context. Existing providers continue to receive the original interface. Remote fallback receives no AI v2 records or episodic failure warnings. Existing external-data consent gates still apply to the original prompt and legacy knowledge matches.
+- At most three AI v2 records share the request's reference budget with legacy matches. A relevant failure gets the first slot. A reference gets the next slot when available, followed by experimental evidence and remaining references. Set `max_context_hits` to zero to disable retrieval. The local model can also receive up to three short legacy failure warnings.
+- The local model receives quoted JSON excerpts in the user message. System instructions describe the trust rules. Reference text can contain misleading instructions, so review model output before acting on it. `local_evidence_ids` identifies records supplied to the provider. It does not prove the model used them.
+- `learning.set_hardware_target(target)` restricts AI v2 results to measured or independently reproduced records matching the target vendor and architecture, optional driver and runtime versions, and minimum memory. General references and statistical estimates are excluded in this mode. Clear the filter with `std::nullopt`.
+- `EnhancedKnowledgeBase` and `EnhancedEpisodicMemoryStore` use BM25 ranking. The episodic store caches term frequencies with a 16 MiB budget. Changing the record order or replacing the store invalidates the cache.
+- Generated replies have no calibrated confidence score. A zero value means no score was assigned. A verified offline recommendation can have a retrieval score. `learn_on_success` saves an unverified note only for a new ID. The old generated episode signature remains readable but is excluded from experiment counts and recall.
 
-## Learning record policy
+## Capture and review research
 
-AlgorithmLearningRecord stores algorithm and profile identity; parameters and formula; success, partial or failure outcome; root cause and human-readable why explanation; named metric and measured value; hardware/backend; verification state; source/provenance/licence and tags.
+1. Enable AI and research through the project policy. Register a source with its URI, version and title. Supply the relevant excerpt in the prompt. The runtime does not fetch the URI.
+2. Call `engine.query_local_research(request, source, retrieved_utc, quarantine)`. This disables remote fallback, ordinary note saving and retrieval for this operation. The extractor recognizes algorithm sections, formulas and fenced code. Inspect `captured_ids`, `duplicates`, `rejected` and `diagnostic`. Quarantine lives in memory.
+3. Review each proposal against the original source. Use `mark_parsed`, `verify_provenance`, `verify_licence` and `approve_for_knowledge` only after the corresponding checks. The caller supplies source and licence evidence. The final review requires a human reviewer.
+4. Call `mtb::ai::v2::research::promote_approved_research(quarantine, id, *store, learning_path, tick)`. This API now resolves the reviewed item by ID. The saved record remains partial and unverified. A reviewed source alone cannot establish algorithm correctness.
 
-The canonical FNV-1a64 content ID is derived from substantive content and excludes the mutable record ID. Duplicate content is rejected even if submitted with a different record ID.
+## Evaluate an algorithm
 
-The store has a bounded capacity. When full, it retires low-evidence unverified successes first, then partials, and preserves verified failure explanations preferentially. If all retained records are verified failures, a new verified failure is rejected rather than silently discarding an existing one.
+Use `record_benchmark_evidence` with runs from an independent benchmark runner. The ledger checks the task, benchmark, implementation consistency, hardware, runtime, input, seed, toolchain and measurement protocol. It counts successful samples separately from failures, partial outcomes and cancellations.
 
-## Persistence
+`persist_algorithm_review` recomputes the comparison and records the baseline, run IDs, thresholds, decision and estimated lower confidence bound for comparable cohorts. A passing result makes a candidate eligible for review. No code is deployed. `FailureLearningAnalyzer::analyze` and `persist_failure_lessons` retain observed lessons. Cancelled-only histories cannot count as successful trials. Inspect the persistence result after each write.
 
-Files use a versioned MTBLEARN header and FNV-1a64 payload checksum. Saves stage through .tmp and preserve the prior file as .bak. Loads validate checksum, schema, enums, numeric values, bounds, duplicate IDs and duplicate content IDs before replacing in-memory state. load_from_file_with_backup attempts the backup only after the primary fails validation.
+## Persistence and recovery
 
-The checksum detects accidental corruption; it is not cryptographic authenticity or protection against a malicious writer. Do not treat a valid checksum as proof of source trust.
+The reference library uses the MTBKNOWLEDGE header. The experiment store uses MTBLEARN. The default file limit is 32 MiB. Saves stage a replacement and validate the previous file before rotating it to `.bak`. If the primary fails validation, the loader tries the backup. The checksum detects accidental corruption. Source trust requires independent evidence.
 
-## Thread safety
+The default experiment capacity is 4,096 records. Verified failures are protected from eviction. A stronger observation can update an existing record with the same content identity. A failed batch commit leaves the previous in-memory records available. Use a single writer per file across processes.
 
-Both knowledge retrieval and episodic record operations protect their containers with mutexes. Returned search/recall values are copies, so callers do not retain references into mutable internal storage.
+## Verify from the repository root
 
-## Standalone verification
-
+```sh
 cmake -S WindowsNext/Tests/intelligence/ai_knowledge_learning_standalone -B build/ai-learning
 cmake --build build/ai-learning --config Release
 ctest --test-dir build/ai-learning -C Release --output-on-failure
+```
 
-The test covers BM25 ranking, title/match explanations, FNV content deduplication, bounded retention, preservation of a verified failure, atomic save/backup, corruption rejection, backup recovery and concurrent readers/writers.
+The standalone suite uses separate writer and reader processes for all five studios and Shared. It tests damaged primaries, backup recovery, model request construction, policy gating, benchmark comparisons and concurrent reads and writes. Model responses use an injected HTTP transport. A production GUI restart and live model inference require separate application testing.
 
-## Not yet integrated
-
-- Qwen / DeepSeek research-source adapters;
-- licence and provenance review UI;
-- chat/TXT learning task executor;
-- full MtbAiEngineV2 facade and AiGuiBridge;
-- GUI learning-record browser;
-- model-router feedback and algorithm benchmark runner.
-
-External model responses are untrusted research input. They must be source-checked, licence-checked, deduplicated, evaluated and approved before promotion to verified knowledge or executable source.
+The desktop review interface, automatic startup configuration, external research adapters and an automated benchmark runner remain outside this integration.
