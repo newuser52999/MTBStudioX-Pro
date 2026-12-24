@@ -47,7 +47,7 @@ int main(int argc,char** argv){
  recording_audio_test();
  Settings s;s.input=L"original.mp4";
  // Test driver for the FFmpeg round-trip check, using the actual application arguments.
- if(argc==3){
+ if(argc==3||argc==4){
   std::string mode=argv[1];
   s.fps=std::stoul(argv[2]);
   s.width=64;s.height=64;
@@ -56,7 +56,8 @@ int main(int argc,char** argv){
   if(mode=="youtube")s.youtube=true;
   if(mode=="slow"){s.fps=60;s.slow=2;}
   if(mode=="hevc"||mode=="av1"){s.hdr=true;s.codec=mode=="hevc"?Codec::HEVC:Codec::AV1;}
-  for(auto& part:mode=="mux"?mux(L"source.mp4",L"sound.pcm",L"result.mp4"):encode(s,L"result.mp4"))
+  const auto frames=argc==4?std::stoull(argv[3]):s.fps;
+  for(auto& part:mode=="mux"?mux(L"source.mp4",L"sound.pcm",L"result.mp4",frames,s.fps):encode(s,L"result.mp4"))
    std::wcout<<part<<L'\n';
   return 0;
  }
@@ -67,10 +68,17 @@ int main(int argc,char** argv){
   assert(nearest_frame(30000050000ull,fps)==30*fps);
   // Five renders at 10 ms take six slots at 120 FPS, three at 60.
   assert(nearest_frame(50000000,fps)==fps/20);
+  const auto joined=mux(L"video.mp4",L"audio.pcm",L"out.mp4",fps*90,fps);
+  assert(value(joined,L"-af")==L"apad=whole_len=4320000,atrim=end_sample=4320000");
+  assert(value(joined,L"-movie_timescale")==L"48000"&&value(joined,L"-c:v")==L"copy");
+  assert(std::find(joined.begin(),joined.end(),L"-shortest")==joined.end());
   s.fps=fps;
   auto args=encode(s,L"output.mp4");
   assert(value(args,L"-vf").find(L"fps="+std::to_wstring(fps)+L",")==0);
  }
+ try{mux(L"v",L"a",L"o",1,0);return 3;}catch(const std::invalid_argument&){}
+ try{mux(L"v",L"a",L"o",0,60);return 4;}catch(const std::invalid_argument&){}
+ try{mux(L"v",L"a",L"o",UINT64_MAX,120);return 5;}catch(const std::invalid_argument&){}
  s.youtube=true;s.codec=Codec::AV1;
  auto yt=encode(s,L"output.mp4");
  assert(value(yt,L"-vf").find(L"fps=60,")==0&&value(yt,L"-c:v")==L"libx264");

@@ -86,8 +86,17 @@ inline Args encode(Settings s,const std::wstring& out){
  a.insert(a.end(),{L"-c:a",L"aac",L"-ar",L"48000",L"-b:a",L"192k",L"-movflags",L"+faststart",L"-f",L"mp4",out});
  return a;
 }
-inline Args mux(const std::wstring& movie,const std::wstring& pcm,const std::wstring& out){
+inline Args mux(const std::wstring& movie,const std::wstring& pcm,const std::wstring& out,
+                std::uint64_t frames,unsigned fps){
+ // With stream-copied video, -shortest can discard the final AAC packet.
+ // Every supported rate divides 48 kHz exactly. Include repeated frames
+ // and use the same clock for MP4 edits, even for fractional seconds.
+ if(!valid_rate(fps)||!frames||frames>INT64_MAX/(48000u/fps))
+  throw std::invalid_argument("recording duration");
+ const auto samples=std::to_wstring(frames*(48000u/fps));
  return {L"-nostdin",L"-loglevel",L"error",L"-n",L"-i",movie,L"-f",L"f32le",L"-ar",L"48000",L"-ac",L"2",L"-i",pcm,
- L"-map",L"0:v",L"-map",L"1:a",L"-c:v",L"copy",L"-c:a",L"aac",L"-b:a",L"192k",L"-af",L"apad",L"-shortest",L"-movflags",L"+faststart",out};
+ L"-map",L"0:v",L"-map",L"1:a",L"-c:v",L"copy",L"-c:a",L"aac",L"-b:a",L"192k",
+ L"-af",L"apad=whole_len="+samples+L",atrim=end_sample="+samples,
+ L"-movie_timescale",L"48000",L"-movflags",L"+faststart",out};
 }
 }

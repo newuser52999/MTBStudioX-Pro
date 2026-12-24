@@ -107,7 +107,7 @@ class Session {
    if(!stop||audio_error)return false;
    if(track.frames()){
     Process join;
-    if(!join.start(mux(temp.wstring(),raw.wstring(),packed.wstring()),log)||!join.finish(cancel))return false;
+    if(!join.start(mux(temp.wstring(),raw.wstring(),packed.wstring(),total,config.fps),log)||!join.finish(cancel))return false;
     result=packed;
    }
   }
