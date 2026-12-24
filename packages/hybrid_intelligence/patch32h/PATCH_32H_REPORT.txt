@@ -1,0 +1,18 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE PATCH 32H
+Persistent Experiment Evidence Ledger
+
+IMPLEMENTED
+- Versioned binary ledger format (MTBHIEX1) for experiment plans, approval state, sandbox attestation, benchmark evidence, evaluations and failure reasons.
+- FNV-1a 64-bit integrity trailer; corruption and unsupported format are rejected.
+- Bounded 16 MiB file size, 4 KiB strings and 10,000 evidence records.
+- Atomic temporary-file replacement (MoveFileExW write-through on Windows; rename on POSIX).
+- Loads into a temporary record and only replaces caller state after complete checksum, parse and invariant validation.
+- Standalone CMake target reuses Patch 32F experiment governance.
+- Seven regression checks for round-trip, evidence retention, overwrite, tamper detection, truncated input and invalid record rejection.
+
+LIMITATIONS
+- FNV-1a detects accidental corruption, not malicious tampering; it is not a cryptographic authenticity signature.
+- The ledger stores evidence references and caller-supplied claims; it does not independently verify benchmark provenance or licence status.
+- No encryption, access-control policy, multi-process locking, crash recovery backup, or schema migration beyond rejecting unknown versions.
+- Atomic replacement guarantees depend on the underlying filesystem; POSIX directory fsync is not currently performed.
+- Compilation and CTest have not yet run.
