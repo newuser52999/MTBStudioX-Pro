@@ -9,6 +9,7 @@ Details, measurements and sources: [WindowsNext/docs/TEMPORAL_UPSCALING.md](Wind
 - [x] New `Core/lsr_temporal_upscale.hpp` (CPU reference), `Shaders/lsr_temporal_upscale.hlsl` and `Core/dx12_temporal_upscale.hpp`. Analytical, no neural network.
 - [x] Linux, GCC 13.3, `-Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror`: `lsr_temporal_upscale_test` 3288 checks, 0 failures; the same under ASan/UBSan. Beats bilinear in all 21 scene and scale cases.
 - [x] The HLSL, built with glslang and run on a software Vulkan GPU (llvmpipe, 32-bit float history): 0 of 1,290,240 pixels differ from the CPU reference by more than 2/255.
+- [x] Windows CI on `2949283` (MSVC, WARP, **not AMD hardware**): smoke [51679857887](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/51679857887) **315/315**, including `dx12_temporal_upscale_test`: 392 of 1,290,240 pixels (0.03%) differ from the CPU reference by more than 2/255 with half-float history. FidelityFX binding [51679857967](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/51679857967) 6/6; on WARP the runtime offers FSR 3.1.6 and 2.3.4, as expected without an AMD GPU.
 - [ ] Give the app's renderer a depth buffer, motion vectors and camera jitter. FSR 4 and this upscaler both need them; neither draws a frame in the app yet.
 - [ ] Turn on `MTB_ENABLE_FIDELITYFX_SDK` in a release workflow (ships AMD's signed DLLs and licence notice; owner's decision).
 - [ ] Time FSR 4.1.2 and the new pass on the Ryzen AI 9 HX 470.
