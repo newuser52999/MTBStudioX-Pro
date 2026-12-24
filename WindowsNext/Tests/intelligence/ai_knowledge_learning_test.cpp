@@ -162,12 +162,34 @@ int main() {
   failure.why_explanation = "Integral windup oscillated violently off-track after hairpin apex.";
   failure.metric_name = "lateral_error_m";
   failure.metric_value = 4.7;
+  failure.benchmark_evidence = BenchmarkEvidenceKind::Measured;
   failure.hardware_backend = "cpu";
   failure.quality_score = 0.1;
   failure.tick = 1;
   failure.verified = true;
   failure.tags = {"racing", "pid", "oscillation"};
   check(store.record(failure), "Record verified failure with root cause and explanation");
+
+  AlgorithmLearningRecord unclassified_metric = failure;
+  unclassified_metric.id = "lr:unclassified-metric";
+  unclassified_metric.metric_name = "frame_time_ms";
+  unclassified_metric.metric_value = 16.7;
+  unclassified_metric.benchmark_evidence = BenchmarkEvidenceKind::NotRecorded;
+  check(!store.record(unclassified_metric),
+    "Reject numeric benchmark metrics without an explicit evidence classification");
+
+  AlgorithmLearningRecord estimated_metric = failure;
+  estimated_metric.id = "lr:estimated-metric";
+  estimated_metric.metric_name = "estimated_frame_time_ms";
+  estimated_metric.metric_value = 12.0;
+  estimated_metric.benchmark_evidence = BenchmarkEvidenceKind::Estimated;
+  check(store.record(estimated_metric),
+    "Accept explicitly classified estimated benchmark evidence");
+  AlgorithmLearningRecord invalid_evidence = failure;
+  invalid_evidence.id = "lr:invalid-evidence";
+  invalid_evidence.benchmark_evidence = static_cast<BenchmarkEvidenceKind>(255);
+  check(!store.record(invalid_evidence),
+    "Reject invalid benchmark evidence classifications");
 
   auto duplicate = failure;
   duplicate.id = "lr:fail-pid-duplicate";
@@ -387,6 +409,13 @@ int main() {
   check(restored.load_from_file_with_backup(file) && restored.size() == 4,
     "Backup recovery restores prior verified learning records");
   check(restored.retired_count() == 3, "Retired-record count persists");
+
+  const auto measured_recall = restored.recall(
+      "lateral error", StudioDomain::Game, 4, false,
+      RecallPurpose::FailureLessons);
+  check(!measured_recall.empty() &&
+        measured_recall.front().benchmark_evidence == BenchmarkEvidenceKind::Measured,
+    "Benchmark evidence classification survives save and reload");
 
   std::atomic_bool thread_failed{false};
   EnhancedEpisodicMemoryStore concurrent(256);
