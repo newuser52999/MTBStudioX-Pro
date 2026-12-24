@@ -6,6 +6,7 @@
 
 #include "override_command_parser.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <limits>
 #include <mutex>
