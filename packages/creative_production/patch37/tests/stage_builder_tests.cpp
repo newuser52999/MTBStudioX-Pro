@@ -161,8 +161,21 @@ int main() {
  if(publish(malformed).error!=studio::Error::InvalidKind||fresh.size()!=0U) return 47;
  malformed=a.bundle; malformed.terrain_mesh.vertices.back().v=0.5;
  if(publish(malformed).error!=studio::Error::InvalidKind||fresh.size()!=0U) return 48;
+ // Matching copies alone are insufficient when the normal is malformed.
+ for(const auto normal:{procgen::Vec3{},procgen::Vec3{0.0,-1.0,0.0},
+                        procgen::Vec3{0.0,1.5,0.0},procgen::Vec3{1e250,1.0,0.0}}) {
+  malformed=a.bundle;
+  malformed.terrain_mesh.vertices[0].normal=malformed.terrain.normals[0]=normal;
+  if(publish(malformed).error!=studio::Error::InvalidKind||fresh.size()!=0U) return 49;
+ }
+ // A shifted interior column still looks monotonic, but is no longer at u*width.
+ malformed=a.bundle;
+ for(std::size_t i=1;i<malformed.terrain_mesh.vertices.size();i+=malformed.terrain.samples_x)
+  malformed.terrain_mesh.vertices[i].position.x*=0.75;
+ malformed.placements.clear();
+ if(publish(malformed).error!=studio::Error::InvalidKind||fresh.size()!=0U) return 50;
  if(!publish(a.bundle)||fresh.size()!=1U) return 44;
  if(fresh.assign({a.bundle.stage_id,studio::Studio::Game,studio::GameProfile::PlatformerMetroidvania},
                  a.bundle.estimated_memory_bytes-1U).error!=studio::Error::MemoryBudgetExceeded) return 45;
- std::cout<<"stage_builder_tests: 48 numbered checks passed\n"; return 0;
+ std::cout<<"stage_builder_tests: 50 numbered checks passed\n"; return 0;
 }

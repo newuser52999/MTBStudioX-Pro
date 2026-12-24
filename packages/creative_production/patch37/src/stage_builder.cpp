@@ -48,6 +48,12 @@ double sample_height(const procgen::Terrain& terrain,const procgen::TerrainMesh&
 bool finite_vec(const procgen::Vec3& v) noexcept {
  return std::isfinite(v.x)&&std::isfinite(v.y)&&std::isfinite(v.z);
 }
+bool unit_upward(const procgen::Vec3& n) noexcept {
+ // Reject overlarge components before squaring. The terrain generator
+ // normalizes in double and always emits the upward-facing hemisphere.
+ if(!finite_vec(n)||n.y<=0.0||std::max({std::abs(n.x),n.y,std::abs(n.z)})>2.0) return false;
+ return std::abs(n.x*n.x+n.y*n.y+n.z*n.z-1.0)<=32.0*std::numeric_limits<double>::epsilon();
+}
 bool same_vec(const procgen::Vec3& a,const procgen::Vec3& b) noexcept {
  return a.x==b.x&&a.y==b.y&&a.z==b.z;
 }
@@ -67,11 +73,12 @@ bool valid_bundle(const StageBundle& b) noexcept {
    const auto& v=m.vertices[i];
    const double px=m.vertices[x].position.x;
    const double pz=m.vertices[static_cast<std::size_t>(z)*sx].position.z;
-   if(!finite_vec(v.position)||!finite_vec(v.normal)||!finite_vec(t.normals[i])||
+   if(!finite_vec(v.position)||!unit_upward(v.normal)||
       !std::isfinite(t.heights[i])||v.position.y!=t.heights[i]||!same_vec(v.normal,t.normals[i])||
       v.position.x!=px||v.position.z!=pz||
       v.u!=static_cast<double>(x)/static_cast<double>(sx-1U)||
-      v.v!=static_cast<double>(z)/static_cast<double>(sz-1U)) return false;
+      v.v!=static_cast<double>(z)/static_cast<double>(sz-1U)||
+      px!=t.size_x*v.u||pz!=t.size_z*v.v) return false;
    if((x==0U&&px!=0.0)||(x==sx-1U&&px!=t.size_x)||
       (x>0U&&px<=m.vertices[x-1U].position.x)||
       (z==0U&&pz!=0.0)||(z==sz-1U&&pz!=t.size_z)||
@@ -198,10 +205,7 @@ StageResult prepare_stage(const StageBuildSettings& settings) {
  out.bundle.estimated_memory_bytes=bytes;
  return out;
 }
-studio::Result publish_stage(const StageBundle& bundle,
- const creative::ArtifactProvenance& provenance,const std::string& content_hash,
- const std::string& storage_uri,const std::vector<studio::Studio>& studios,
- const std::vector<studio::GameProfile>& profiles,studio::SharedAssetRegistry& registry) {
+studio::Result validate_stage_bundle(const StageBundle& bundle) {
  if(!valid_bundle(bundle))
   return {studio::Error::InvalidKind,"stage bundle geometry or placements are inconsistent"};
  std::uint64_t bytes=0U;
@@ -212,6 +216,13 @@ studio::Result publish_stage(const StageBundle& bundle,
     !add_bytes(bytes,bundle.placements.capacity(),sizeof(procgen::Placement))||
     bytes>bundle.estimated_memory_bytes)
   return {studio::Error::MemoryBudgetExceeded,"stage memory estimate is below retained vector storage"};
+ return {};
+}
+studio::Result publish_stage(const StageBundle& bundle,
+ const creative::ArtifactProvenance& provenance,const std::string& content_hash,
+ const std::string& storage_uri,const std::vector<studio::Studio>& studios,
+ const std::vector<studio::GameProfile>& profiles,studio::SharedAssetRegistry& registry) {
+ if(auto checked=validate_stage_bundle(bundle); !checked) return checked;
  if(provenance.artifact_id!=bundle.stage_id)
   return {studio::Error::InvalidArtifact,"provenance artifact ID must match stage ID"};
  studio::SharedAsset asset{};
