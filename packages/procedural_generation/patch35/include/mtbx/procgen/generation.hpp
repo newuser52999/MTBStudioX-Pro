@@ -28,6 +28,15 @@ struct Terrain {
 struct MeshVertex { Vec3 position{}; Vec3 normal{}; double u{0.0}; double v{0.0}; };
 struct Bounds { Vec3 minimum{}; Vec3 maximum{}; };
 struct TerrainMesh { std::vector<MeshVertex> vertices; std::vector<std::uint32_t> indices; Bounds bounds{}; };
+enum class Error : std::uint8_t {
+ None, InvalidDimensions, ResourceLimit, InvalidNumber, InvalidOctaves,
+ InvalidPersistence, InvalidCharacter, InvalidScatterBounds, InvalidSpacing
+};
+struct Status {
+ Error error{Error::None};
+ std::string detail;
+ [[nodiscard]] explicit operator bool() const noexcept { return error==Error::None; }
+};
 struct MeshResult { Status status{}; TerrainMesh mesh{}; };
 [[nodiscard]] MeshResult build_terrain_mesh(const Terrain&);
 struct Joint {
