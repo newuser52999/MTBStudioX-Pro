@@ -33,6 +33,8 @@ The Full HD command uses the Windows desktop and your OpenGL driver. It renders 
 
 ## Windows verification
 
+For installation and testing in one step, download **MTBStudioX-Cinema-GPU-Setup-x64** from a successful Windows Qt editor run. Extract the ZIP and run **MTBStudioX-Cinema-GPU-Setup.exe**. The [setup guide](../../tools/CinemaSetup/README.md) covers installation, playback, hardware checks, results and command-line options.
+
 Double-click **Test Cinema GPU.cmd** beside the editor. It runs the packaged editor at 1080p, 1440p, 4K and 8K, then opens a local folder containing the test reports, projects, screenshots and exported films. No results are uploaded. The first three tests use 216 frames and the 8K test uses 24 frames across three shots. The reports identify the OpenGL renderer and H.264 encoder separately. An unknown or software renderer fails this hardware check. A report can show GPU rendering with CPU encoding.
 
 For a single test, the switches are `--cinema-test-1080p`, `--cinema-test-1440p`, `--cinema-test-4k` and `--cinema-test-8k`, each followed by a fresh directory. The verification script accepts `-Resolution 1080p`, `1440p`, `4k` or `8k`. It clears the encoder search path and verifies the downloaded portable application with the bundled binaries. Hosted Windows runners without GPU adapters use a temporary copy with checksum-verified Mesa llvmpipe. That driver is excluded from the installer and portable ZIP.
