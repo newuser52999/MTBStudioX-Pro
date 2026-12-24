@@ -37,6 +37,8 @@ int main(int argc,char** argv){
     if(match.set_guard(0,true)||match.set_guard(3,true))return 6;
     std::cout<<"Normal hit 100, guarded hit 25, controller input unchanged\n";
 
+    // Retain the original repeating-jab regression for the selectable baseline.
+    bout.set_defense(false);
     for(bool player_wins:{false,true}){
         bout.restart();
         if(!bout.paused || positions[1].x!=500 || hp(match,1)!=1000)return 7;
@@ -53,6 +55,21 @@ int main(int argc,char** argv){
         if(hp(match,1)+hp(match,2)!=remaining || bout.moving(1))return 9;
     }
     std::cout<<"Both win paths and restart verified\n";
+    // A player who waits for a committed attack can punish recovery.
+    bout.set_defense(true);
+    bout.paused=false;
+    int due=-1;
+    for(int i=0;i<2400&&!bout.finished();++i){
+        bout.keys={};
+        bout.keys.right=positions[1].x-positions[0].x>80;
+        const auto id=mtb::martial::current(match,2);
+        bout.keys.block=id&&match.move_age(2)<=mtb::martial::moves[id].begin;
+        if(i==due){bout.keys.attack=true;bout.keys.block=false;}
+        const auto before=hp(match,1);
+        bout.advance(frame_seconds,{});
+        if(before>hp(match,1))due=i+5;
+    }
+    if(match.roster().round().state()!=RoundState::TeamOneWins)return 14;
     bout.restart();
     std::swap(positions[0],positions[1]);
     bout.paused=false;

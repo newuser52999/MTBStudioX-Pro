@@ -53,6 +53,11 @@ class SparringWindow {
         d.label(405,2,bout_.finished()?(winner?L"Player wins":L"AI wins"):
               bout_.paused?L"Paused    /    P to play":L"Sparring    /    120 Hz");
         d.label(394,24,stage_.status(),dim);
+        d.rect(0,457,width,29,ink);
+        d.label(17,459,bout_.defense_enabled()?L"D    Defense on    /    100 demos":L"D    Defense off    /    Original policy",blue);
+        d.label(380,459,L"AI blocks   "+std::to_wstring(bout_.blocks())+
+            L"        Counters landed   "+std::to_wstring(bout_.counters()));
+        d.label(792,459,L"D resets round",dim);
         d.label(17,489,L"Arrows   Move      Z   Jab      X   Guard      C   Roundhouse      V   Uppercut      N   Spinning heel      J   Side kick");
         d.label(17,513,L"P   Play / pause      R   Reset      Q   Quality      T   Rays      L   Path trace      M   12K export      F11   Fullscreen      Esc   Exit",dim);
     }
@@ -112,6 +117,7 @@ class SparringWindow {
             if(code=='M'&&!stage_.master.active()){pause();stage_.save(window_,studio::Mode::Fighting,&bout_,world_,nullptr);}
             if(code=='P'||code=='R')stage_.stopPhoto();
             if(code=='R'){pause();bout_.restart();}
+            if(code=='D'){stage_.stopPhoto();pause();bout_.set_defense(!bout_.defense_enabled());}
             if(code=='P'&&!bout_.finished()){
                 if(bout_.paused){bout_.paused=false;last_=Clock::now();}
                 else pause();
@@ -161,6 +167,7 @@ public:
     static constexpr UINT Menu=251;
     SparringWindow(fighting::MatchRuntime& match,sparring::Positions& positions):bout_(match,positions){}
     bool active()const{return window_!=nullptr;}
+    bool defense_enabled()const{return bout_.defense_enabled();}
     bool playing()const{return window_&&!bout_.paused&&!bout_.finished();}
     bool moving(unsigned i)const{return bout_.moving(i);}
     void close(){if(window_)DestroyWindow(window_);}

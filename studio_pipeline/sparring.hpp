@@ -1,10 +1,15 @@
 #pragma once
 #include "lab_replay.hpp"
-#include "martial.hpp"
+#include "defense.hpp"
 #include "../WindowsNext/Source/Core/fighting_match_runtime.hpp"
 #include "../WindowsNext/Source/Core/fighting_dynamic_hitboxes.hpp"
 #include <string>
 
+namespace mtb::defense {
+inline constexpr Node learned[]={
+#include "defense_tree.inc"
+};
+}
 namespace mtb::sparring {
 using Positions=std::array<scene2d::Bounds,2>;
 using Pad=input::GamepadState;
@@ -37,8 +42,28 @@ class Opponent {
     int next_=0;
     unsigned count_=0;
     Pad held_{};
+    bool blocked_=false,launched_=false,counter_pending_=false;
+    unsigned blocks_=0,counters_=0;
+    bool defense_=true;
 public:
     bool custom=false;
+    bool defense_enabled()const{return defense_;}
+    void set_defense(bool enabled){defense_=enabled;reset();}
+    unsigned blocks()const{return blocks_;}
+    unsigned counters()const{return counters_;}
+    void observe_damage(const fighting::MatchRuntime& match,bool hurt_player,bool hurt_bot){
+        const auto h=match.roster().active_health(2);
+        if(hurt_bot&&h&&h->blocking){
+            ++blocks_;
+            blocked_=true;
+        }
+        if(counter_pending_&&hurt_player){
+            const auto player=match.roster().active_health(1);
+            if(!player||!player->blocking)++counters_;
+            counter_pending_=false;
+        }
+        if(!match.attacking(2))counter_pending_=false;
+    }
     void load(const std::filesystem::path& directory){
         const auto path=directory/"active-combat.mtb";
         const bool found=!directory.empty() && std::filesystem::exists(path);
@@ -47,6 +72,8 @@ public:
         reset();
     }
     void reset(){
+        blocked_=launched_=counter_pending_=false;
+        blocks_=counters_=0;
         count_=0;recovery_=next_=0;
         previous_attack_=false;
         held_={};
@@ -59,6 +86,23 @@ public:
         const bool windup=attacking&&!previous_attack_;
         previous_attack_=attacking;
         if(recovery_>0)--recovery_;
+        // Do not wait for the slower neutral policy while an attack is visible.
+        // Contact is observed after each tick. P1 input is never an observation.
+        if(!attacking||match.move_age(1)==1)blocked_=launched_=false;
+        if(defense_&&attacking){
+            const auto state=defense::observe(match,positions,blocked_);
+            if(!launched_&&(blocked_||state[defense::ActiveLeft]>0)){
+                next_=0;held_={};held_.connected=true;
+                if(match.attacking(2))return held_;
+                const auto action=defense::predict(defense::learned,state);
+                if(defense::counter(action)){
+                    if(!blocked_)return held_;
+                    launched_=counter_pending_=true;
+                    recovery_=60;
+                }
+                return defense::pad(action,positions);
+            }
+        }
         held_.buttons&=~martial::attacks; // a command is a press, never a latched button
         if(next_>0 && !windup){--next_;return held_;}
         next_=11;
@@ -120,6 +164,7 @@ class Bout {
         const auto old=positions_;
         const unsigned before[]{hp(1),hp(2)};
         martial::step(match_,positions_,++frame_,pads_);
+        opponent_.observe_damage(match_,hp(1)<before[0],hp(2)<before[1]);
         for(int i=0;i<2;++i){
             const unsigned after=hp(i+1);
             reaction_[i].step(before[i]>after?before[i]-after:0);
@@ -151,6 +196,10 @@ public:
     void pause(){paused=true;keys={};debt_=0;}
     std::uint64_t frames()const{return frame_;}
     bool custom()const{return opponent_.custom;}
+    bool defense_enabled()const{return opponent_.defense_enabled();}
+    void set_defense(bool enabled){opponent_.set_defense(enabled);restart();}
+    unsigned blocks()const{return opponent_.blocks();}
+    unsigned counters()const{return opponent_.counters();}
     bool finished()const{return match_.roster().round().state()!=fighting::RoundState::Fighting;}
     bool moving(unsigned i)const{return !paused&&!finished()&&i<2&&std::abs(pads_[i].lx)>.15;}
     double recoil(unsigned i)const{return reaction_[i].offset;}

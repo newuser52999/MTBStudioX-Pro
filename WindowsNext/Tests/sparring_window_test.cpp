@@ -33,6 +33,10 @@ int main(){
         ui.update({});
         if(positions[1].x!=frozen)return 6;
         SetFocus(panel);
+        key('D');
+        if(ui.defense_enabled()||ui.playing()||positions[0].x!=100)return 9;
+        key('D');
+        if(!ui.defense_enabled()||ui.playing())return 10;
         key('R');
         if(positions[1].x!=500 || positions[0].x!=100)return 7;
         key(VK_ESCAPE);
