@@ -84,15 +84,22 @@ class CreativeResearchRegistry {
     static bool bounded(const std::string& s, std::size_t max, bool required = true) {
         return (!required || !s.empty()) && s.size() <= max;
     }
-    static bool safe_https_url(const std::string& url) {
-        if (url.size() < 9 || url.size() > 2048 || url.compare(0, 8, "https://") != 0)
-            return false;
-        if (url.find_first_of(" \t\r\n") != std::string::npos) return false;
-        const auto host_start = 8u;
-        const auto host_end = url.find_first_of("/:?#", host_start);
-        const auto host = url.substr(host_start, host_end == std::string::npos
-            ? std::string::npos : host_end - host_start);
-        return !host.empty() && host.find('@') == std::string::npos;
+    static bool safe_source_locator(const std::string& url, bool allow_web) {
+        if (url.empty() || url.size() > 2048 ||
+            url.find_first_of(" \t\r\n") != std::string::npos) return false;
+        if (url.compare(0, 8, "https://") == 0) {
+            if (!allow_web) return false;
+            const auto host_end = url.find_first_of("/:?#", 8);
+            const auto host = url.substr(8, host_end == std::string::npos
+                ? std::string::npos : host_end - 8);
+            return !host.empty() && host.find('@') == std::string::npos;
+        }
+        if (url.compare(0, 8, "local://") == 0) {
+            const auto path = url.substr(8);
+            return !path.empty() && path.find("..") == std::string::npos &&
+                path.front() != '/' && path.find('\\') == std::string::npos;
+        }
+        return false;
     }
     std::size_t task_index(const std::string& id) const {
         for (std::size_t i = 0; i < tasks_.size(); ++i)
@@ -161,7 +168,7 @@ public:
     bool add_source(const ResearchSourceRecord& source) {
         const auto i = task_index(source.task_id);
         if (i == tasks_.size() || !bounded(source.source_id, 128) ||
-            !bounded(source.title, 512) || !safe_https_url(source.canonical_url) ||
+            !bounded(source.title, 512) || !safe_source_locator(source.canonical_url,\n                tasks_[i].access == ResearchAccess::ApprovedWebResearch) ||
             !bounded(source.publisher, 256, false) ||
             !bounded(source.publication_date, 64, false) ||
             !bounded(source.retrieved_date, 64) ||
@@ -177,13 +184,13 @@ public:
             return false;
         const auto& task = tasks_[i];
         if (task.state != ResearchTaskState::Researching) return false;
-        if (task.access == ResearchAccess::OfflineOnly) return false;
+        if (task.access == ResearchAccess::OfflineOnly &&\n            source.canonical_url.compare(0, 8, "local://") != 0) return false;\n        if (task.access == ResearchAccess::ApprovedWebResearch &&\n            source.canonical_url.compare(0, 8, "https://") != 0) return false;
         if (sources_.size() > 0) {
             std::size_t count = 0;
             for (const auto& old : sources_) if (old.task_id == source.task_id) ++count;
             if (count >= task.max_sources) return false;
         }
-        if (!task.permitted_domains.empty()) {
+        if (source.canonical_url.compare(0, 8, "https://") == 0 &&\n            !task.permitted_domains.empty()) {
             bool allowed = false;
             for (const auto& domain : task.permitted_domains) {
                 if (source.canonical_url.find("https://" + domain) == 0) {
