@@ -38,10 +38,14 @@ int main() {
  if(complete(missing,1,1,1).status!=Status::EvidenceIncomplete) return 13;
  Record cancelled{};cancelled.plan=plan();approve(cancelled,true);
  if(cancel(cancelled).status!=Status::Ok||cancelled.state!=State::Cancelled) return 14;
+ Record mismatch{};mismatch.plan=plan();approve(mismatch,true);start(mismatch,good);
+ auto ma=a;auto mb=b;mb.compiler_id="different-compiler";
+ add_evidence(mismatch,ma);add_evidence(mismatch,mb);
+ if(complete(mismatch,100,100,1).status!=Status::EvidenceRejected) return 17;
  Record invalid{};invalid.plan=plan();invalid.plan.budget.max_repetitions=2;
  if(validate_plan(invalid.plan).status!=Status::ResourceLimitInvalid) return 15;
  Record failed{};failed.plan=plan();approve(failed,true);start(failed,good);
  if(fail(failed,"candidate crashes on contact manifold").status!=Status::Ok||
     failed.state!=State::Failed||failed.failure_reason.empty()) return 16;
- std::cout<<"experiment_governance_tests: 16 checks passed\n";return 0;
+ std::cout<<"experiment_governance_tests: 17 checks passed\n";return 0;
 }
