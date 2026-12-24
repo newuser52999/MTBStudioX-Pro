@@ -76,9 +76,9 @@ int main() {
     if (!read_ok || read != bytes.size()) return 12;
     const std::string persisted(bytes.begin(), bytes.end());
     if (persisted.find("\"record_id\":\"record-001\"") == std::string::npos ||
-        persisted.back() != '\\n') return 13;
+        persisted.back() != '\n') return 13;
 
-    std::cout << "Experiment results ledger tests passed.\\n";
+    std::cout << "Experiment results ledger tests passed.\n";
     return 0;
 }
 #else
