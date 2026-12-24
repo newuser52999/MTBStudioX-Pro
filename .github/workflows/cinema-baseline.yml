@@ -1,0 +1,39 @@
+name: Windows setup baseline
+on:
+  push:
+    branches: [test/cinema-setup-326]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  baseline:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: MTBStudioX-Pro-Editor-Setup-x64
+          path: dist
+          run-id: 51581806548
+          github-token: ${{ github.token }}
+      - name: Build and run original setup twice
+        shell: pwsh
+        run: |
+          ./tools/CinemaSetup/Build.ps1 -Installer (Get-ChildItem dist -Filter '*setup.exe').FullName
+          foreach ($i in 1..2) {
+            $p = Start-Process tools/CinemaSetup/MTBStudioX-Cinema-GPU-Setup.exe -ArgumentList '--unattended' -PassThru
+            $null = $p.Handle
+            $timer = [Diagnostics.Stopwatch]::StartNew()
+            while (!$p.WaitForExit(15000)) {
+              Get-Process | Where-Object MainWindowTitle | Format-Table Name,MainWindowTitle
+              if ($timer.Elapsed.TotalSeconds -gt 130) { throw 'Timeout' }
+            }
+            "Exit $($p.ExitCode)"
+            $dir = Get-ChildItem "$env:LOCALAPPDATA/MTBStudioX/GPU-Test-*" | Sort-Object CreationTime | Select-Object -Last 1
+            Get-Content "$dir/Results.txt"
+            Get-Content "$dir/1080p/cinema-test.txt"
+            if ($p.ExitCode -gt 1) { throw 'setup failed' }
+          }
