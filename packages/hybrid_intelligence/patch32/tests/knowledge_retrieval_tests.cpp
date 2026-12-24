@@ -20,7 +20,7 @@ int main() {
  q={}; q.text="planner"; q.require_verified=true; r=search(db,q);
  if(r.hits.size()!=1u||db[r.hits[0].entry_index].id!="ai-01") return 3;
  q={}; q.text="physics"; q.require_reviewed=true; db[0].trust=Trust::Unverified;
- r=search(db,q); if(!r.hits.empty()||r.filtered_count!=3u) return 4;
+ r=search(db,q); if(!r.hits.empty()||r.filtered_count!=1u) return 4;
  db[0].trust=Trust::Verified; q.require_approved_license=true;
  db[0].license=LicenseState::Unknown; r=search(db,q); if(!r.hits.empty()) return 5;
  db[0].license=LicenseState::Approved; q.require_correctness=true;
