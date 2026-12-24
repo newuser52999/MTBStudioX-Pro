@@ -1,12 +1,8 @@
 #include "mtbx/hi/appcontainer_launcher.hpp"
 #include <algorithm>
 #include <cstddef>
-#include <cwctype>
 #include <filesystem>
 #include <limits>
-#include <map>
-#include <cwchar>
-#include <memory>
 #include <utility>
 #if defined(_WIN32)
 #define NOMINMAX
