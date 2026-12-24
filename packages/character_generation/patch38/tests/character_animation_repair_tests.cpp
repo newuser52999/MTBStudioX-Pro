@@ -45,6 +45,31 @@ int main() {
  if(!repaired.success||repaired.repaired_joint_translations!=0U) return 9;
  AnimationRepairLimits capped; capped.max_samples=2U;
  if(repair_isolated_translation_spikes(spike,capped).success) return 10;
+
+ std::vector<AnimationPoseSample> rotation_spike{
+  sample(0U,0.0),sample(1U,1.0),sample(2U,2.0)};
+ rotation_spike[1].joints[0].rotation={0.0,0.0,1.0,0.0};
+ const auto original_rotation=rotation_spike[1].joints[0].rotation;
+ auto rotation_fixed=repair_isolated_rotation_spikes(rotation_spike);
+ if(!rotation_fixed.success||rotation_fixed.repaired_joint_rotations!=1U) return 11;
+ if(std::abs(rotation_fixed.repaired_samples[1].joints[0].rotation[2])>1.0e-12||
+    std::abs(rotation_fixed.repaired_samples[1].joints[0].rotation[3]-1.0)>1.0e-12) return 12;
+ if(rotation_spike[1].joints[0].rotation!=original_rotation) return 13;
+ if(rotation_fixed.repaired_samples[1].joints[0].translation.x!=1.0||
+    rotation_fixed.repaired_samples[1].left_foot_in_contact!=rotation_spike[1].left_foot_in_contact) return 14;
+ auto sign_equivalent=std::vector<AnimationPoseSample>{
+  sample(0U,0.0),sample(1U,1.0),sample(2U,2.0)};
+ sign_equivalent[0].joints[0].rotation={0.0,0.0,0.0,1.0};
+ sign_equivalent[1].joints[0].rotation={0.0,0.0,0.0,-1.0};
+ sign_equivalent[2].joints[0].rotation={0.0,0.0,0.0,1.0};
+ rotation_fixed=repair_isolated_rotation_spikes(sign_equivalent);
+ if(!rotation_fixed.success||rotation_fixed.repaired_joint_rotations!=0U) return 15;
+ auto invalid_rotation=rotation_spike;
+ invalid_rotation[1].joints[0].rotation={0.0,0.0,0.0,2.0};
+ if(repair_isolated_rotation_spikes(invalid_rotation).success) return 16;
+ AnimationRepairLimits invalid_angle;
+ invalid_angle.rotation_spike_threshold_radians=4.0;
+ if(repair_isolated_rotation_spikes(rotation_spike,invalid_angle).success) return 17;
  std::cout<<"character_animation_repair_tests passed\n";
  return EXIT_SUCCESS;
 }
