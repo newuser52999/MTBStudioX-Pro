@@ -155,7 +155,11 @@ Result generate_humanoid_mesh(const procgen::CharacterRecipe& recipe,
   for(std::uint32_t lat=0;lat<settings.latitude_rings;++lat) {
    for(std::uint32_t lon=0;lon<settings.longitude_segments;++lon) {
     const std::uint32_t a=base+lat*stride+lon,b=a+stride,c=a+1U,d=b+1U;
-    out.mesh.indices.insert(out.mesh.indices.end(),{a,c,b,b,c,d});
+    // The first triangle collapses at the north pole (a == c in position),
+    // and the second collapses at the south pole (b == d in position).
+    if(lat>0U) out.mesh.indices.insert(out.mesh.indices.end(),{a,c,b});
+    if(lat+1U<settings.latitude_rings)
+     out.mesh.indices.insert(out.mesh.indices.end(),{b,c,d});
    }
   }
  }
@@ -186,6 +190,18 @@ bool validate_skin_weights(const CharacterMesh& mesh) noexcept {
   if(!finite(total)||std::abs(total-1.0)>1.0e-8) return false;
  }
  for(const auto index:mesh.indices) if(index>=mesh.vertices.size()) return false;
+ for(std::size_t tri=0;tri<mesh.indices.size();tri+=3U) {
+  const auto& a=mesh.vertices[mesh.indices[tri]].position;
+  const auto& b=mesh.vertices[mesh.indices[tri+1U]].position;
+  const auto& c=mesh.vertices[mesh.indices[tri+2U]].position;
+  const double abx=b.x-a.x,aby=b.y-a.y,abz=b.z-a.z;
+  const double acx=c.x-a.x,acy=c.y-a.y,acz=c.z-a.z;
+  const double nx=aby*acz-abz*acy;
+  const double ny=abz*acx-abx*acz;
+  const double nz=abx*acy-aby*acx;
+  const double area=std::hypot(nx,ny,nz);
+  if(!finite(area)||area<=1.0e-12) return false;
+ }
  return true;
 }
 bool validate_character_mesh(const CharacterMesh& mesh) noexcept {
