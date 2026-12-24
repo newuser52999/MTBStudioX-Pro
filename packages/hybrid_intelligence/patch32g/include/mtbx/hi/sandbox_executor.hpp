@@ -16,6 +16,7 @@ struct Request {
  std::string workspace_root;
  std::string working_directory{"."};
  std::string executable_relative_path;
+ bool workspace_is_disposable{false};
  std::vector<std::string> arguments;
  Limits limits{};
  bool network_disabled{true};
