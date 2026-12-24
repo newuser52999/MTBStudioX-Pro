@@ -1,4 +1,5 @@
 #include "mtbx/hi/ledger_retrieval_bridge.hpp"
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <cstdint>
