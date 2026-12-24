@@ -1,4 +1,5 @@
 #include "cinema_scene.hpp"
+#include "character_style.hpp"
 #include "mtbx/character/locomotion.hpp"
 #include <algorithm>
 #include <cmath>
@@ -36,6 +37,7 @@ QJsonObject Recipe::settings()const{
 }
 Recipe Recipe::from(const character::CharacterModel& model,const QJsonObject& o){
  Recipe r;
+ r.model=model;
  r.name=QString::fromStdWString(model.name());
  r.height=model.body(character::Body::Height);
  r.build=.85+.35*model.body(character::Body::Shoulders);
@@ -149,7 +151,10 @@ bool Scene::build(Recipe input){
  using namespace mtbx::character;
  if(!input.validate())return false;
  const double h=input.height;
- const auto result=mtbx::procgen::generate_humanoid_rig({h,h*.28*input.build,h*.14*input.build,h*.29,h*input.legs});
+ const auto& m=input.model;
+ const double hip=input.studio()?.115+.048*m.body(character::Body::Hips):.14*input.build;
+ const double reach=input.studio()?.255+.07*style::amount(input.appearance,"reach"):.29;
+ const auto result=mtbx::procgen::generate_humanoid_rig({h,h*.28*input.build,h*hip,h*reach,h*input.legs});
  if(!result.status||result.rig.joints.size()!=52)return false;
  *this=Scene{};
  recipe=input;scale=float(h/1.8);
@@ -177,7 +182,7 @@ bool Scene::build(Recipe input){
                 QQuaternion(float(q.w),float(q.x),float(q.y),float(q.z)).normalized()};
   }
  }
- fit_suit(*this);
+ if(input.studio())fit_character(*this);else fit_suit(*this);
  return true;
 }
 

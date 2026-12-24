@@ -1,5 +1,6 @@
 #include "workspaces.hpp"
 #include "cinema_dialog.hpp"
+#include "character_panel.hpp"
 #include "movie_picture.hpp"
 #include "cinema_project.hpp"
 #include "editor_views.hpp"
@@ -102,14 +103,12 @@ class CharacterWorkspace final : public Workspace {
  QTabWidget* views_;ModelView* model_;QComboBox* models_;GlbMesh mesh_;QString shown_model_;
  // Rig / Skeleton tab
  RigView* rig_view_;QTreeWidget* bones_;std::array<QSlider*,3> rot_{};std::array<QLabel*,3> rot_label_{};Bones rig_;int bone_=-1;
- std::vector<QSlider*> body_,face_;
+ CharacterPanel* panel_;
  bool updating_=false;
- static int to_slider(double v,character::Range r){return int(std::lround((v-r.low)/(r.high-r.low)*1000));}
- static double from_slider(int v,character::Range r){return r.low+v/1000.0*(r.high-r.low);}
 public:
  CharacterWorkspace(EditorDocument* doc,QWidget* parent):Workspace(doc,Studio::Character,parent){
   auto* split=new QSplitter(this);
-  auto* left=new QWidget;left->setMinimumWidth(330);auto* form=new QVBoxLayout(left);
+  auto* left=new QWidget;left->setMinimumWidth(365);auto* form=new QVBoxLayout(left);
   form->addWidget(heading(tr("Character"),left));
   auto* top=new QFormLayout;
   name_=new QLineEdit;type_=new QComboBox;
@@ -129,38 +128,14 @@ public:
    const auto id=cinema::edit(*doc_,this);
    if(id){refresh();models_->setCurrentIndex(models_->findData(QVariant::fromValue<qulonglong>(id)));views_->setCurrentIndex(1);}
   }));
-  auto* scroll=new QScrollArea;scroll->setWidgetResizable(true);
-  auto* sliders=new QWidget;auto* sl=new QVBoxLayout(sliders);
-  auto add_group=[&](const QString& title,unsigned count,bool body){
-   auto* box=new QGroupBox(title);auto* f=new QFormLayout(box);
-   for(unsigned i=0;i<count;++i){
-    auto* s=new QSlider(Qt::Horizontal);s->setRange(0,1000);
-    const QString label=QString::fromWCharArray(body?character::body_name(character::Body(i)):character::face_name(character::Face(i)));
-    f->addRow(label,s);
-    (body?body_:face_).push_back(s);
-    connect(s,&QSlider::valueChanged,this,[this,s,i,body,label](int v){
-     if(updating_)return;
-     auto preview=doc_->character();
-     if(body)preview.set_body(character::Body(i),from_slider(v,character::body_range(character::Body(i))));
-     else preview.set_face(character::Face(i),v/1000.0);
-     view_->set_model(preview);
-     if(!s->isSliderDown())commit(i,body,v,label);
-    });
-    connect(s,&QSlider::sliderReleased,this,[this,s,i,body,label]{commit(i,body,s->value(),label);});
-   }
-   sl->addWidget(box);
-  };
-  add_group(tr("Body"),character::body_count,true);
-  add_group(tr("Face"),character::face_count,false);
-  sl->addStretch();
-  scroll->setWidget(sliders);
-  form->addWidget(scroll,1);
+  view_=new CharacterView;
+  panel_=new CharacterPanel(*doc_,*view_);
+  form->addWidget(panel_,1);
   connect(name_,&QLineEdit::editingFinished,this,[this]{
    const auto text=name_->text().trimmed();
    if(text.isEmpty()||text.toStdWString()==doc_->character().name())return;
    doc_->apply(tr("Rename character"),[&]{return doc_->character().set_name(text.toStdWString());});
   });
-  view_=new CharacterView;
   // 3D model tab: imported .glb character models (validated by Core).
   auto* model_page=new QWidget;auto* ml=new QVBoxLayout(model_page);ml->setContentsMargins(0,0,0,0);
   auto* mrow=new QHBoxLayout;
@@ -203,15 +178,23 @@ public:
   rl->addLayout(rig_side);rl->addWidget(rig_view_,1);
   connect(bones_,&QTreeWidget::currentItemChanged,this,[this](QTreeWidgetItem* item){select_bone(item?item->data(0,Qt::UserRole).toInt():-1);});
   connect(rig_view_,&RigView::bone_clicked,this,[this](int i){select_bone(i);});
-  views_=new QTabWidget;views_->addTab(view_,tr("Body preview"));views_->addTab(model_page,tr("3D model"));views_->addTab(rig_page,tr("Rig / Skeleton"));
-  split->addWidget(left);split->addWidget(views_);split->setStretchFactor(1,1);
-  auto* layout=new QVBoxLayout(this);layout->setContentsMargins(0,0,0,0);layout->addWidget(split);
- }
- void commit(unsigned i,bool body,int v,const QString& label){
-  doc_->apply(tr("Set %1").arg(label),[&]{
-   return body?doc_->character().set_body(character::Body(i),from_slider(v,character::body_range(character::Body(i))))
-              :doc_->character().set_face(character::Face(i),v/1000.0);
+  auto* design=new QWidget;
+  auto* stage=new QVBoxLayout(design);
+  stage->setContentsMargins(0,0,0,0);
+  stage->addWidget(view_,1);
+  auto* bar=new QHBoxLayout;
+  bar->addWidget(button(tr("Full body"),this,[this]{view_->focus_portrait(false);}));
+  bar->addWidget(button(tr("Portrait"),this,[this]{view_->focus_portrait(true);}));
+  bar->addStretch();
+  bar->addWidget(button(tr("Front view"),this,[this]{view_->reset_angle();}));
+  stage->addLayout(bar);
+  connect(panel_,&QTabWidget::currentChanged,this,[this](int index){
+   views_->setCurrentIndex(0);
+   view_->focus_portrait(index==1||index==2||index==4);
   });
+  views_=new QTabWidget;views_->addTab(design,tr("3D preview"));views_->addTab(model_page,tr("3D model"));views_->addTab(rig_page,tr("Rig / Skeleton"));
+  split->addWidget(left);split->addWidget(views_);split->setStretchFactor(1,1);split->setSizes({390,730});
+  auto* layout=new QVBoxLayout(this);layout->setContentsMargins(0,0,0,0);layout->addWidget(split);
  }
  bool generate(){
   character::GenerationRequest request;
@@ -221,7 +204,15 @@ public:
   request.variation=variation_->value()/100.0;
   character::CharacterModel next;
   if(!character::generate_character(request,next))return false;
-  return doc_->apply(tr("Generate character"),[&]{doc_->character()=next;return true;});
+  return doc_->apply(tr("Generate character"),[&]{
+   // A new shape keeps the wardrobe, hair, expression and visibility choices.
+   auto& current=doc_->character();
+   current.apply_body_type(next.body_type());
+   current.set_name(next.name());
+   for(unsigned i=0;i<character::body_count;++i)current.set_body(character::Body(i),next.body(character::Body(i)));
+   for(unsigned i=0;i<character::face_count;++i)current.set_face(character::Face(i),next.face(character::Face(i)));
+   return true;
+  });
  }
  // ---- rig
  void show_rig(const Bones& bones){
@@ -303,9 +294,8 @@ public:
   updating_=true;
   const auto& m=doc_->character();
   if(!name_->hasFocus())name_->setText(QString::fromStdWString(m.name()));
-  for(unsigned i=0;i<body_.size();++i)body_[i]->setValue(to_slider(m.body(character::Body(i)),character::body_range(character::Body(i))));
-  for(unsigned i=0;i<face_.size();++i)face_[i]->setValue(int(std::lround(m.face(character::Face(i))*1000)));
-  view_->set_model(m);
+  type_->setCurrentIndex(int(m.body_type()));
+  panel_->refresh();
   updating_=false;
  }
  QString handle_prompt(const QString& text)override{
@@ -319,12 +309,13 @@ public:
   type_->setCurrentIndex(int(character::BodyType::Muscular));seed_->setValue(7);
   if(!generate()){log+="Character: generate failed\n";return false;}
   const double h=doc_->character().body(character::Body::Height);
-  body_[0]->setValue(to_slider(2.0,character::body_range(character::Body::Height)));
+  panel_->findChild<QSlider*>("Body0")->setValue(2000);
   const bool set=std::abs(doc_->character().body(character::Body::Height)-2.0)<0.01;
   doc_->undo_stack()->undo();
   const bool undone=std::abs(doc_->character().body(character::Body::Height)-h)<1e-9;
   doc_->undo_stack()->redo();
   const bool redone=std::abs(doc_->character().body(character::Body::Height)-2.0)<0.01;
+  if(!panel_->smoke(log)){log+="Character: design checks failed\n";return false;}
   // 3D model: a generated box imports through Core's GLB check and draws;
   // a damaged copy is refused by Core and by the reader.
   QDir().mkpath(tmp_dir());
@@ -364,6 +355,7 @@ public:
    doc_->undo_stack()->undo();doc_->undo_stack()->undo();
   }
   views_->setCurrentIndex(0);
+  panel_->setCurrentIndex(1);
   log+=QStringLiteral("Character: rig %1 (%2 bones), pose moves hand %3 m, undo %4, hierarchy change refused by Core %5\n")
    .arg(rigged?"ok":"FAILED").arg(rig_.size()).arg((hand_posed-hand_rest).length(),0,'f',2).arg(pose_undone?"ok":"FAILED").arg(bad_refused?"yes":"NO");
   if(!(rigged&&posed&&pose_undone&&bad_refused))return false;
@@ -1253,7 +1245,7 @@ public:
   return check.assign(rig_)&&check.apply_local_pose(pose)?pose:rig_;
  }
  void preview(double t){
-  view_->set_model(evaluate(t));
+  view_->set_model(evaluate(t),doc_->state().value("appearance").toObject());
   const Bones pose=evaluate_pose(t);
   std::vector<int> parents;QStringList names;
   for(const auto& b:pose){parents.push_back(b.parent);names<<QString::fromStdString(b.name);}

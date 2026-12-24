@@ -10,11 +10,14 @@
 namespace mtb::editor::cinema {
 constexpr int fps=24;
 inline const QStringList moves{"wide","portrait","track","reveal"};
-inline const QStringList palettes{"ember","polar","lagoon"};
+inline const QStringList palettes{"ember","polar","lagoon","studio"};
 inline const QStringList gaits{"idle","walk","run","journey"};
 inline const QStringList qualities{"draft","hd","full","qhd","uhd","8k"};
 struct Shot { int move,start,count; };
 struct Recipe {
+ character::CharacterModel model;
+ QJsonObject appearance;
+ bool studio()const{return palette==3;}
  QString name,shots="wide:72,portrait:48,reveal:96";
  int palette=0,gait=3,quality=1;
  double height=1.8,build=1,legs=.51,speed=.85;
@@ -39,6 +42,8 @@ struct Transform {
  QQuaternion rotation;
 };
 using Pose=std::array<Transform,52>;
+struct Scene;
+void fit_character(Scene& scene);
 struct Scene {
  Recipe recipe;
  std::vector<Vertex> vertices;

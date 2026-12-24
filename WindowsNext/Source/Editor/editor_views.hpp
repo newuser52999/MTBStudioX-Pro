@@ -8,6 +8,7 @@
 #include "../Core/stage_objects.hpp"
 #include "../Core/stage_config.hpp"
 #include <QImage>
+#include <QJsonObject>
 #include <QVector3D>
 #include <QWidget>
 #include <memory>
@@ -15,17 +16,29 @@
 
 namespace mtb::editor {
 struct GlbMesh;
+namespace cinema {struct Scene;}
 
 class CharacterView : public QWidget {
  Q_OBJECT
 public:
  explicit CharacterView(QWidget* parent=nullptr);
- void set_model(const character::CharacterModel& model){model_=model;update();}
+ void set_model(const character::CharacterModel& model,const QJsonObject& appearance);
+ void focus_portrait(bool portrait);
+ void reset_angle();
  QSize sizeHint()const override{return {360,520};}
 protected:
  void paintEvent(QPaintEvent*)override;
 private:
- character::CharacterModel model_;
+ std::shared_ptr<cinema::Scene> scene_;
+ QImage image_;
+ bool portrait_=false;
+ float yaw_=-12,zoom_=1;
+ QPointF last_;
+ void invalidate(){image_=QImage();update();}
+ void mouseMoveEvent(QMouseEvent*)override;
+ void mousePressEvent(QMouseEvent*)override;
+ void mouseDoubleClickEvent(QMouseEvent*)override;
+ void wheelEvent(QWheelEvent*)override;
 };
 
 // Orbitable, flat-shaded preview of a triangle mesh (imported .glb). Drag to
