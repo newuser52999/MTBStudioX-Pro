@@ -7,6 +7,7 @@
 #define NOMINMAX
 #endif
 #include <Windows.h>
+#include <utility>
 #include "windows_job_object_containment.hpp"
 
 namespace mtb::ai::v2::experiment::windows {
@@ -15,6 +16,29 @@ struct ChildOutputPipe {
     UniqueHandle parent_read;
     UniqueHandle child_write;
 };
+
+struct ChildStandardPipes {
+    ChildOutputPipe stdout_pipe;
+    ChildOutputPipe stderr_pipe;
+    UniqueHandle stdin_null;
+};
+
+inline DWORD create_child_standard_pipes(ChildStandardPipes& out) noexcept {
+    ChildStandardPipes candidate;
+    DWORD error = create_child_output_pipe(candidate.stdout_pipe);
+    if (error != ERROR_SUCCESS) return error;
+    error = create_child_output_pipe(candidate.stderr_pipe);
+    if (error != ERROR_SUCCESS) return error;
+    SECURITY_ATTRIBUTES security{};
+    security.nLength = sizeof(security);
+    security.bInheritHandle = TRUE;
+    HANDLE input = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+        &security, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (input == INVALID_HANDLE_VALUE) return GetLastError();
+    candidate.stdin_null.reset(input);
+    out = std::move(candidate);
+    return ERROR_SUCCESS;
+}
 
 inline DWORD create_child_output_pipe(ChildOutputPipe& out) noexcept {
     SECURITY_ATTRIBUTES security{};
@@ -46,8 +70,8 @@ inline DWORD configure_child_standard_output(
     startup.StartupInfo.dwFlags |= STARTF_USESTDHANDLES;
     startup.StartupInfo.hStdOutput = child_stdout;
     startup.StartupInfo.hStdError = child_stderr;
-    startup.StartupInfo.hStdInput = child_stdin != nullptr
-        ? child_stdin : GetStdHandle(STD_INPUT_HANDLE);
+    if (child_stdin == nullptr) return ERROR_INVALID_HANDLE;
+    startup.StartupInfo.hStdInput = child_stdin;
     return ERROR_SUCCESS;
 }
 
