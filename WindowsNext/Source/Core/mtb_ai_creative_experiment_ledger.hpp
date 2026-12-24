@@ -77,6 +77,8 @@ struct ExperimentComparison {
     double candidate_mean = 0.0;
     double baseline_mean = 0.0;
     double difference = 0.0;
+    double standard_error = 0.0;
+    double lower_confidence_bound_95 = 0.0;
     std::size_t candidate_samples = 0;
     std::size_t baseline_samples = 0;
 };
@@ -109,6 +111,20 @@ class CreativeExperimentLedger {
         return q.visual_quality * 0.25 + q.structural_quality * 0.25 +
             q.functional_quality * 0.25 + q.performance_score * 0.15 +
             q.resource_efficiency * 0.10;
+    }
+
+    // Two-sided 95% Student-t critical values, indexed by degrees of freedom
+    // 1..30. For larger samples the normal limit (1.96) is conservative enough
+    // for this bounded score comparison. Using min(nA,nB)-1 is conservative
+    // relative to the Welch-Satterthwaite degrees of freedom.
+    static double t_critical_95(std::size_t df) {
+        static constexpr double values[] = {
+            0.0, 12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365,
+            2.306, 2.262, 2.228, 2.201, 2.179, 2.160, 2.145, 2.131,
+            2.120, 2.110, 2.101, 2.093, 2.086, 2.080, 2.074, 2.069,
+            2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042
+        };
+        return df <= 30 ? values[df] : 1.96;
     }
 
 public:
@@ -254,15 +270,28 @@ public:
             result.reason = "Complete reproduction metadata is required for a comparable benchmark.";
             return result;
         }
-        if (candidate == baseline || a.successes == 0 || b.successes == 0) {
-            result.reason = "Distinct algorithms with successful comparable samples are required.";
+        if (candidate == baseline || a.successes < 2 || b.successes < 2) {
+            result.reason = "Distinct algorithms with at least two successful samples each are required to estimate uncertainty.";
             return result;
         }
         result.candidate_mean = a.mean_score;
         result.baseline_mean = b.mean_score;
         result.difference = a.mean_score - b.mean_score;
+        // Convert population variances retained by assess() to unbiased sample
+        // variances before estimating uncertainty in the difference of means.
+        const double var_a = a.successes > 1
+            ? a.score_variance * static_cast<double>(a.successes) /
+                static_cast<double>(a.successes - 1) : 0.0;
+        const double var_b = b.successes > 1
+            ? b.score_variance * static_cast<double>(b.successes) /
+                static_cast<double>(b.successes - 1) : 0.0;
+        result.standard_error = std::sqrt(var_a / static_cast<double>(a.successes) +
+            var_b / static_cast<double>(b.successes));
+        const auto df = std::min(a.successes, b.successes) - 1;
+        result.lower_confidence_bound_95 = result.difference -
+            t_critical_95(df) * result.standard_error;
         result.comparable = true;
-        result.reason = "Scores use the same task fingerprint and benchmark version.";
+        result.reason = "Comparable scores include a conservative two-sided 95% Student-t lower confidence bound.";
         return result;
     }
 
@@ -301,8 +330,8 @@ public:
             return fail("Candidate failure rate exceeds policy.");
         if (assessment.score_variance > policy.maximum_score_variance)
             return fail("Candidate score variance exceeds policy.");
-        if (comparison.difference < policy.minimum_improvement)
-            return fail("Measured improvement is below the configured threshold.");
+        if (comparison.lower_confidence_bound_95 < policy.minimum_improvement)
+            return fail("The 95% lower confidence bound does not meet the configured improvement threshold.");
         if (reason) reason->clear();
         return true;
     }
