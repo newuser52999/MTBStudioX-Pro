@@ -1,6 +1,8 @@
 #include "main_window.hpp"
 #include "editor_views.hpp"
 #include "glb_mesh.hpp"
+#include "model_preview_fixture.hpp"
+#include <QWheelEvent>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include "cinema_dialog.hpp"
@@ -1156,6 +1158,47 @@ int MainWindow::run_self_test(const QString& folder){
    const auto plain=preview.grab().toImage();
    step("DX12 UV and normal maps change shaded pixels",preview.backend().startsWith("DX12")
        &&shaded.copy(middle)!=flat.copy(middle)&&plain.copy(middle)!=flat.copy(middle));
+  }
+#endif
+ }
+ {
+  GlbMesh study;
+  const bool loaded=read_glb_mesh(fixture::material_study(),study);
+  const auto sample=std::size_t(33*64+8*64);
+  step("smooth normals follow non-uniform node scale",loaded&&study.normals.size()==4*33*64
+       &&std::abs(study.normals[sample].x()/study.normals[sample].y()-1.16f)<.001f);
+#ifdef _WIN32
+  if(loaded){
+   ModelView view;view.resize(800,580);view.set_mesh(&study,tr("Material study"));
+   QWheelEvent zoom({400,290},{400,290},{},{0,7*120},Qt::NoButton,Qt::NoModifier,Qt::NoScrollPhase,false);
+   QApplication::sendEvent(&view,&zoom);
+   auto capture=[&](const QString& name){
+    const auto image=view.grab().toImage();
+    if(!name.isEmpty())image.save(root.absoluteFilePath("screens/"+name+".png"));
+    const auto dpr=image.devicePixelRatio();
+    return image.copy(0,int(50*dpr),image.width(),image.height()-int(100*dpr));
+   };
+   const auto studio=capture("Studio");
+   auto press=[&](int key){
+    QKeyEvent event(QEvent::KeyPress,key,Qt::NoModifier);
+    QApplication::sendEvent(&view,&event);
+   };
+   for(auto key:{Qt::Key_A,Qt::Key_O,Qt::Key_K,Qt::Key_BracketRight}){
+    press(key);
+    const auto changed=capture(key==Qt::Key_K?"Skin":"");
+    press(key==Qt::Key_BracketRight?Qt::Key_0:key);
+    step(QString("DX12 preview control %1").arg(QKeySequence(key).toString()),
+         changed!=studio&&capture("")==studio);
+   }
+   QFile hdr(root.absoluteFilePath("Loft.hdr"));
+   const auto bytes=fixture::loft();
+   const bool written=hdr.open(QIODevice::WriteOnly)&&hdr.write(bytes)==bytes.size();
+   hdr.close();
+   const bool light=written&&view.load_environment(hdr.fileName());
+   const auto loft=capture("Loft");
+   step("HDR panorama changes lighting and survives a failed load",
+        light&&loft!=studio&&!view.load_environment(root.absoluteFilePath("missing.hdr"))
+        &&capture("")==loft&&view.load_environment({})&&capture("")==studio);
   }
 #endif
  }

@@ -3,6 +3,12 @@
 #include "../AppShell/stage_object_editor.hpp"
 #include "../Core/stage_play.hpp"
 #include <QApplication>
+#include <QFile>
+#include <QFileDialog>
+#include <QMenu>
+#include <QMessageBox>
+#include <QToolButton>
+#include <QVBoxLayout>
 #include <QMatrix4x4>
 #include <QKeyEvent>
 #include <QWheelEvent>
@@ -134,10 +140,77 @@ ModelView::ModelView(QWidget* parent):QWidget(parent){
  setMinimumSize(240,320);setAttribute(Qt::WA_OpaquePaintEvent);
  setFocusPolicy(Qt::StrongFocus);
  setToolTip(tr("Drag to orbit · Shift-drag to pan · Wheel to zoom · Double-click to reset · M to switch finish · L to move the light · S to toggle shadows"));
+#ifdef _WIN32
+ auto* bar=new QVBoxLayout(this);bar->setContentsMargins(6,5,6,0);
+ auto* settings=new QToolButton(this);
+ settings->setText(tr("Lighting ▾"));settings->setFocusPolicy(Qt::NoFocus);
+ settings->setAccessibleName(tr("Model lighting and quality"));
+ settings->setToolTip(tr("Material, HDR lighting, shadows and anti-aliasing"));
+ bar->addWidget(settings,0,Qt::AlignTop|Qt::AlignRight);bar->addStretch();
+ connect(settings,&QToolButton::clicked,this,[this,settings]{
+  lighting_menu(settings->mapToGlobal(QPoint(0,settings->height())));
+ });
+#endif
  message_=tr("Import a .glb character model to see it here.");
 }
 
-void ModelView::clear(const QString& message){native_model_.reset();textures_.clear();backend_.clear();tris_.clear();caption_.clear();message_=message;drawn_=0;update();}
+bool ModelView::load_environment(const QString& path){
+#ifdef _WIN32
+ if(!native_model_||native_model_->failed)return false;
+ if(path.isEmpty()){
+  if(!native_model_->renderer.environment(nullptr))return false;
+  environmentName_.clear();
+ }else{
+  QFile file(path);
+  constexpr qint64 limit=128*1024*1024;
+  if(!QFileInfo(path).isFile()||!file.open(QIODevice::ReadOnly)||file.size()>limit)return false;
+  const auto data=file.read(limit+1);
+  model::Environment env;
+  if(file.error()!=QFile::NoError||!env.load({data.constData(),size_t(data.size())})||
+     !native_model_->renderer.environment(&env))return false;
+  environmentName_=QFileInfo(path).fileName();
+ }
+ update();return true;
+#else
+ Q_UNUSED(path);
+ return false;
+#endif
+}
+
+void ModelView::lighting_menu(const QPoint& global){
+ QMenu menu(this);
+ const bool dx=backend_.startsWith("DX12");
+ auto toggle=[&](const QString& label,int key,bool on,bool enabled=true){
+  auto* action=menu.addAction(label);
+  action->setCheckable(true);action->setChecked(on);action->setEnabled(enabled);
+  connect(action,&QAction::triggered,this,[this,key]{adjust(key);});
+ };
+ toggle(tr("Metal finish\tM"),Qt::Key_M,metallic_);
+ toggle(tr("Skin shading\tK"),Qt::Key_K,skin_,dx);
+ menu.addSeparator();
+ toggle(tr("Light from right\tL"),Qt::Key_L,light_right_);
+ toggle(tr("Shadows\tS"),Qt::Key_S,shadow_);
+ toggle(tr("Ambient occlusion\tO"),Qt::Key_O,ao_,dx);
+ toggle(tr("Anti-aliasing\tA"),Qt::Key_A,antialias_,dx);
+ menu.addSeparator();
+ auto* load=menu.addAction(tr("Open HDR panorama…"));load->setEnabled(dx);
+ auto* reset=menu.addAction(tr("Use studio lighting"));reset->setEnabled(dx&&!environmentName_.isEmpty());
+ auto* down=menu.addAction(tr("Darker\t["));down->setEnabled(dx&&exposure_>-5);
+ auto* up=menu.addAction(tr("Brighter\t]"));up->setEnabled(dx&&exposure_<5);
+ auto* zero=menu.addAction(tr("Reset exposure\t0"));zero->setEnabled(dx&&exposure_!=0);
+ const auto selected=menu.exec(global);
+ if(selected==load){
+  const auto path=QFileDialog::getOpenFileName(this,tr("Environment lighting"),{},tr("Radiance panoramas (*.hdr *.rgbe)"));
+  if(!path.isEmpty()&&!load_environment(path))
+   QMessageBox::warning(this,tr("Environment lighting"),tr("Could not load this panorama. Choose a standard -Y +X Radiance RGBE file up to 8192 × 4096 and 128 MiB."));
+ }else if(selected==reset)load_environment({});
+ else if(selected==down)adjust(Qt::Key_BracketLeft);
+ else if(selected==up)adjust(Qt::Key_BracketRight);
+ else if(selected==zero)adjust(Qt::Key_0);
+ setFocus();
+}
+
+void ModelView::clear(const QString& message){native_model_.reset();environmentName_.clear();textures_.clear();backend_.clear();tris_.clear();caption_.clear();message_=message;drawn_=0;update();}
 
 void ModelView::set_mesh(const GlbMesh* mesh,const QString& caption){
  pan_={};tris_.clear();caption_=caption;message_.clear();
@@ -162,7 +235,8 @@ void ModelView::set_mesh(const GlbMesh* mesh,const QString& caption){
    const auto v=(mesh->positions[mesh->indices[t*3+k]]-centre)*scale;
    const auto index=mesh->indices[t*3+k];
    const auto uv=index<mesh->uv.size()?mesh->uv[index]:QVector2D{};
-   tris_.push_back({v.x(),v.y(),v.z(),surface,uv.x(),uv.y()});
+   const auto n=index<mesh->normals.size()?mesh->normals[index]:QVector3D{};
+   tris_.push_back({v.x(),v.y(),v.z(),surface,uv.x(),uv.y(),n.x(),n.y(),n.z()});
   }
  }
 #ifdef _WIN32
@@ -194,13 +268,19 @@ void ModelView::paintEvent(QPaintEvent*){
    native.uploaded=native.renderer.upload(tris_,textures_);
    textures_.clear();
   }
-  const qreal ratio=std::min(devicePixelRatioF(),2048./std::max(width(),height()));
+  // Supersample within the same allocation cap. Premultiply before resolving
+  // to keep the transparent silhouette and translucent shadow free of fringes.
+  const qreal ratio=std::min(devicePixelRatioF()*(antialias_?2:1),2048./std::max(width(),height()));
   QImage image(std::max(1,qRound(width()*ratio)),std::max(1,qRound(height()*ratio)),QImage::Format_RGBA8888);
   model::Camera camera{yaw_,pitch_,distance_,float(pan_.x()*ratio),float(pan_.y()*ratio),
-                       floor_,light_right_?.55f:-.55f,metallic_,shadow_};
+                       floor_,light_right_?.55f:-.55f,metallic_,shadow_,ao_,skin_,exposure_};
   if(native.uploaded&&!image.isNull()&&native.renderer.render(image.width(),image.height(),camera,image.bits(),image.bytesPerLine())){
    backend_=native.warp?QStringLiteral("DX12 WARP"):QStringLiteral("DX12");
    drawn_=int(tris_.size()/3);
+   if(ratio>devicePixelRatioF()){
+    const QSize target=(QSizeF(size())*devicePixelRatioF()).toSize();
+    image=image.convertToFormat(QImage::Format_ARGB32_Premultiplied).scaled(target,Qt::IgnoreAspectRatio,Qt::SmoothTransformation);
+   }
    p.drawImage(rect(),image);overlay(p);return;
   }
   native.failed=true;
@@ -256,9 +336,17 @@ void ModelView::paintEvent(QPaintEvent*){
 }
 void ModelView::overlay(QPainter& p){
  p.setPen(QColor(200,205,215));
- p.drawText(QRectF(8,6,width()-16,18),Qt::AlignLeft,p.fontMetrics().elidedText(backend_+" · "+caption_,Qt::ElideRight,width()-16));
- p.drawText(QRectF(8,height()-42,width()-16,38),Qt::AlignLeft|Qt::TextWordWrap,
-  tr("%1 [M] · Light [L] · Shadows [S]\nDrag to orbit · Shift-drag to pan").arg(metallic_?tr("Metal"):tr("Model")));
+ const bool dx=backend_.startsWith("DX12");
+ const int available=width()-(dx?110:16);
+ p.drawText(QRectF(8,8,available,18),Qt::AlignLeft,p.fontMetrics().elidedText(backend_+" · "+caption_,Qt::ElideRight,available));
+ const QString material=metallic_?tr("Metal"):skin_?tr("Skin"):tr("Model");
+ QString status=tr("%1 [M] · Light [L] · Shadows [S]").arg(material);
+ if(dx){
+  const QString lighting=environmentName_.isEmpty()?tr("Studio"):environmentName_;
+  status=tr("%1 · %2 EV · %3").arg(material).arg(exposure_,0,'f',1).arg(lighting);
+ }
+ p.drawText(QRectF(8,height()-42,width()-16,18),Qt::AlignLeft,p.fontMetrics().elidedText(status,Qt::ElideRight,width()-16));
+ p.drawText(QRectF(8,height()-23,width()-16,18),Qt::AlignLeft,tr("Drag to orbit · Shift-drag to pan"));
 }
 void ModelView::mousePressEvent(QMouseEvent* e){last_=e->position();}
 void ModelView::mouseMoveEvent(QMouseEvent* e){
@@ -272,18 +360,27 @@ void ModelView::mouseMoveEvent(QMouseEvent* e){
  }
  update();
 }
-void ModelView::keyPressEvent(QKeyEvent* e){
- if(e->modifiers()==Qt::NoModifier&&(e->key()==Qt::Key_L||e->key()==Qt::Key_S)){
-  if(!e->isAutoRepeat()){
-   if(e->key()==Qt::Key_L)light_right_=!light_right_;else shadow_=!shadow_;
-   update();
+bool ModelView::adjust(int key){
+ switch(key){
+ case Qt::Key_L:light_right_=!light_right_;break;
+ case Qt::Key_S:shadow_=!shadow_;break;
+ case Qt::Key_M:metallic_=!metallic_;skin_=false;break;
+ default:
+  if(!backend_.startsWith("DX12"))return false;
+  switch(key){
+  case Qt::Key_K:skin_=!skin_;metallic_=false;break;
+  case Qt::Key_O:ao_=!ao_;break;
+  case Qt::Key_A:antialias_=!antialias_;break;
+  case Qt::Key_BracketLeft:exposure_=std::max(-5.f,exposure_-.5f);break;
+  case Qt::Key_BracketRight:exposure_=std::min(5.f,exposure_+.5f);break;
+  case Qt::Key_0:exposure_=0;break;
+  default:return false;
   }
-  return;
  }
- if(e->key()==Qt::Key_M&&e->modifiers()==Qt::NoModifier){
-  if(!e->isAutoRepeat()){metallic_=!metallic_;update();}
-  return;
- }
+ update();return true;
+}
+void ModelView::keyPressEvent(QKeyEvent* e){
+ if(e->modifiers()==Qt::NoModifier&&!e->isAutoRepeat()&&adjust(e->key()))return;
  QWidget::keyPressEvent(e);
 }
 void ModelView::mouseDoubleClickEvent(QMouseEvent*){pan_={};yaw_=30;pitch_=15;distance_=2.6f;update();}

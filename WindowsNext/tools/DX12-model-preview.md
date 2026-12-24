@@ -13,11 +13,35 @@ after fence completion and composited with the background and controls.
 The preview samples meshes above 120,000 triangles and caps DX12 targets at
 2,048 pixels per side.
 
-DX12 uses a depth buffer and two-sided face normals. Lighting combines a
+On Windows open **Lighting** in the upper right of a loaded preview.
+The controls apply only to this preview.
+
+| Control | Shortcut | Effect |
+| --- | --- | --- |
+| Open HDR panorama | Menu | Load a local equirectangular Radiance RGBE panorama for diffuse lighting and reflections |
+| Use studio lighting | Menu | Return to the built-in studio |
+| Darker, brighter, reset | `[`, `]`, `0` | Change exposure in half stops from −5 to +5 EV |
+| Skin shading | `K` | Compare a warm dielectric finish with a wider red diffuse lobe and soft backlighting |
+| Ambient occlusion | `O` | Toggle contact shading from a twelve-sample camera depth pass |
+| Anti-aliasing | `A` | Toggle up to four samples per display pixel within the target size limit |
+
+The skin preset approximates light scattering across the entire model.
+It preserves albedo detail and does not identify skin regions automatically.
+Screen-space occlusion uses only geometry visible to the camera.
+The renderer uses smooth float glTF normals transformed by the inverse transpose
+of each node, with geometric normals for missing or unusable data.
+
+Use a standard `-Y +X` Radiance `.hdr` or `.rgbe` image up to 8192 × 4096
+and 128 MiB. Flat RGBE and scanline RLE are supported. The reader keeps a
+256 × 128 linear panorama and seven filtered levels for rough surfaces.
+The key light and its shadows remain separately adjustable. The display
+is tone-mapped to SDR. Invalid selections preserve the previous lighting.
+
+DX12 uses a depth buffer and two-sided shading. Lighting combines a
 directional key, sky fill, rim and roughness-dependent specular response.
 A 1024 × 1024 light-space depth map with nine comparison samples shades
 occluded surfaces. A separate projected silhouette grounds the model.
-The reflection shader approximates a studio with sky, floor and softboxes.
+The default reflection shader approximates a studio with sky, floor and softboxes.
 It uses the viewing angle, metallic factor and roughness to vary reflection
 strength and blur. It does not trace other objects in the scene.
 

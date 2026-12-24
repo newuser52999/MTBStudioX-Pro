@@ -37,6 +37,7 @@ public:
  explicit ModelView(QWidget* parent=nullptr);
  ~ModelView()override;
  QString backend()const{return backend_;}
+ bool load_environment(const QString& path);
  void set_mesh(const GlbMesh* mesh,const QString& caption);
  void clear(const QString& message);
  int drawn_triangles()const{return drawn_;}
@@ -53,6 +54,11 @@ private:
  std::unique_ptr<NativeModel> native_model_;
  QString backend_;
  bool shadow_=true,light_right_=false;
+ bool ao_=true,skin_=false,antialias_=true;
+ float exposure_=0;
+ QString environmentName_;
+ bool adjust(int key);
+ void lighting_menu(const QPoint& global);
  float floor_=0;
  void overlay(QPainter& painter);
  std::vector<model::Texture> textures_;

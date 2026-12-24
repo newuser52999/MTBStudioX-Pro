@@ -118,6 +118,24 @@ struct Reader {
    for(std::size_t i=0;i<count;++i)out.indices.push_back(base+unsigned(i));
   }
   if(out.indices.size()>first){
+   const int normalIndex=p.value("attributes").toObject().value("NORMAL").toInt(-1);
+   std::size_t normalCount=0,normalStride=0;
+   int normalType=0;
+   const auto* normals=accessor(normalIndex,3,true,normalType,normalCount,normalStride);
+   if(normals&&normalCount==count){
+    // The inverse transpose preserves perpendicularity under non-uniform scale.
+    bool invertible=false;
+    const auto transform=m.inverted(&invertible).transposed();
+    if(invertible){
+     out.normals.resize(out.positions.size());
+     for(std::size_t j=0;j<count;++j){
+      float xyz[3];std::memcpy(xyz,normals+j*normalStride,sizeof xyz);
+      const auto n=transform.mapVector({xyz[0],xyz[1],xyz[2]});
+      if(std::isfinite(n.lengthSquared())&&n.lengthSquared()>1.e-16f)
+       out.normals[base+j]=n.normalized();
+     }
+    }
+   }
    const int uvIndex=p.value("attributes").toObject().value("TEXCOORD_0").toInt(-1);
    int kind=0;std::size_t uvCount=0,uvStride=0;
    const auto* coordinates=accessor(uvIndex,2,false,kind,uvCount,uvStride);

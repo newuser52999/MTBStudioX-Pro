@@ -16,6 +16,7 @@ namespace mtb::editor {
 struct GlbMesh {
  std::vector<QVector3D> positions;            // world space (node transforms applied)
  std::vector<QVector2D> uv;
+ std::vector<QVector3D> normals;
  std::vector<model::Texture> textures;
  std::vector<unsigned> indices;               // triangle list into positions
  struct MaterialRange {std::size_t end_index;model::Surface surface;};
