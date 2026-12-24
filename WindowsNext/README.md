@@ -6,7 +6,7 @@ MTBStudioX Pro is the creative application. Hybrid Engine is the shared main run
 
 Open **Local AI**, select **Start llama.cpp**, choose a GGUF and press **Start**. Keep **Connect on startup** checked to launch the server with the editor. Install the server and DLLs under `LocalAI` beside the executable. You can also connect to an existing local server. See [AI v2 setup, evidence files and native Windows verification](docs/AI_KNOWLEDGE_LEARNING_V2.md).
 
-Once connected, select **Auto-learn locally** to save failure observations and compare CPU image algorithms using generated data. Open **Results** to inspect the measured improvements. The editor keeps its current rendering implementation.
+Once connected, select **Auto-learn** to save failure observations and test CPU image filters. For public references, choose **Connectivity → Online optional** and enable **Web sources** in Local AI. Select **Apply verified** to use passing filters in Resize image and the Direct3D image preview. **Results** shows local measurements and source status. Read the [scope and rollback instructions](docs/AI_KNOWLEDGE_LEARNING_V2.md#apply-verified-image-filters).
 
 ## Windows build profiles
 

@@ -2,6 +2,7 @@
 #include "../local_llm_provider.hpp"
 #include "strip_experiment.hpp"
 #include "render_validation.hpp"
+#include "enlargement_validation.hpp"
 #include "render_research.hpp"
 #include <optional>
 #ifndef _WIN32
@@ -486,7 +487,24 @@ inline Result run(const fs::path& dir, const sim_make::AiPolicy& policy, LocalLl
                     result.render_message=record.why_explanation;
                     batch.push_back(std::move(record));
                     result.plan.coverage=apply;
-                }else result.render_message="Render checks failed. Using the original renderer.";
+                }else result.render_message="Coverage failed verification.";
+                const auto enlarged=lab::validate_enlargement();
+                if(enlarged.verified) {
+                    auto record=measurement("render:alpha-linear-v1:"+suffix(),"AlphaLinear",enlarged.candidate);
+                    record.verified=true;
+                    record.outcome=LearningOutcome::Succeeded;
+                    record.profile_name="CPU 2x enlargement";
+                    record.implementation_reference="Source/Core/alpha_linear.hpp alpha_linear_2x";
+                    record.parameters_summary="RGBA8, exactly 2x, seed 52972";
+                    record.why_explanation="2x enlargement, 12 images. Bilinear missed "+
+                        std::to_string(enlarged.baseline.errors)+" of "+std::to_string(enlarged.baseline.channels)+
+                        " channels. AlphaLinear missed none. Opaque images and alpha matched the baseline.";
+                    record.provenance+="; input, bilinear, AlphaLinear fingerprints\n"+enlarged.manifest;
+                    record.tags={"audit-only","run-manifest"};
+                    result.render_message+="\r\n"+record.why_explanation;
+                    batch.push_back(std::move(record));
+                    result.plan.alpha_linear=apply;
+                }else result.render_message+="\r\nAlphaLinear failed verification.";
             }
         }
         if(cancelled || !enabled(dir)) return fail("Learning cancelled.");
@@ -513,7 +531,7 @@ inline Result run(const fs::path& dir, const sim_make::AiPolicy& policy, LocalLl
                 return fail("Learning update failed. Check space and file permissions.");
         }
         if(cancelled || !enabled(dir))return fail("Learning cancelled.");
-        if(result.plan.coverage && !render_research::options(dir).apply)result.plan={};
+        if(result.checked_render && !render_research::options(dir).apply)result.plan={};
         result.snapshot=std::move(current);
         if(result.detail.empty())
             result.detail=result.changed ? "Failure observation saved" : "No new observations";

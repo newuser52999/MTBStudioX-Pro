@@ -61,6 +61,7 @@ jobs:
         if: failure()
         shell: pwsh
         run: |
+          Get-ChildItem -Path panel-captures,"Studio Ω" -Filter *.png | Select-Object Name,Length
           foreach ($file in 'MTBStudioX-crash.txt','MTBStudioX-startup-error.txt') {
             $path = Join-Path $env:TEMP $file
             if (Test-Path $path) { Get-Content $path }

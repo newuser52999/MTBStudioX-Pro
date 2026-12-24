@@ -7,6 +7,7 @@
 #include "../../Source/Core/intelligence/ai_knowledge_learning.hpp"
 #include "../../Source/Core/image_wic.hpp"
 #include "../../Source/Core/intelligence/render_validation.hpp"
+#include "../../Source/Core/intelligence/enlargement_validation.hpp"
 #include <iostream>
 #include <stdexcept>
 
@@ -130,19 +131,38 @@ struct Editor {
    return fields.filename!=nullptr;
   },12000,"file dialog missing filename field");
   const auto edit=fields.filename;
-  require(SendMessageW(edit,WM_SETTEXT,0,reinterpret_cast<LPARAM>(path.c_str()))!=0,"file path");
+  // Explorer populates its suggested name asynchronously. Wait for the
+  // edit to retain the chosen absolute path before accepting the dialog.
+  Sleep(500);
+  until([&]{
+   require(SendMessageW(edit,WM_SETTEXT,0,reinterpret_cast<LPARAM>(path.c_str()))!=0,"file path");
+   Sleep(250);
+   wchar_t text[2048]{};
+   SendMessageW(edit,WM_GETTEXT,std::size(text),reinterpret_cast<LPARAM>(text));
+   return path.native()==text;
+  },5000,"filename changed during navigation");
   PostMessageW(GetDlgItem(dialog,IDOK),BM_CLICK,0,0);
   until([&]{return !IsWindow(dialog);},12000,"file dialog did not close");
   dialog_result(control==105?L"Imported ":L"PNG exported.");
  }
- void render(IWICImagingFactory* factory,const fs::path& path,const mtb::RgbaImage& expected,bool active)const{
+ void render(IWICImagingFactory* factory,const fs::path& path,const mtb::RgbaImage& expected,const wchar_t* status)const{
   select(106,7);
-  require(SetDlgItemInt(main,3201,expected.width,FALSE)&&SetDlgItemInt(main,3202,expected.height,FALSE),
-          "custom output dimensions");
+  const auto dimension=[&](int id,unsigned value){
+   const auto edit=GetDlgItem(main,id);
+   const auto text=std::to_wstring(value);
+   require(IsWindowEnabled(edit)&&SendMessageW(edit,WM_SETTEXT,0,reinterpret_cast<LPARAM>(text.c_str())),
+           "custom output dimensions");
+   wchar_t result[32]{};
+   SendMessageW(edit,WM_GETTEXT,32,reinterpret_cast<LPARAM>(result));
+   require(text==result,"output dimension did not persist");
+  };
+  dimension(3201,expected.width);
+  dimension(3202,expected.height);
   PostMessageW(main,WM_COMMAND,107,0);
-  dialog_result(active?L"Verified Coverage":L"CPU resize completed.");
+  dialog_result(status);
   file_command(108,path);
   mtb::RgbaImage image;
+  until([&]{return fs::is_regular_file(path);},4000,"exported PNG not at selected path");
   require(mtb::load_image(factory,path.c_str(),image),"decode editor PNG");
   require(image.width==expected.width&&image.height==expected.height&&image.pixels==expected.pixels,
           "rendered PNG differs from reference");
@@ -354,8 +374,11 @@ static void check_render_evidence(const fs::path& dir,bool online){
  using namespace mtb::ai::v2;
  EnhancedEpisodicMemoryStore store;
  require(store.load_from_file(dir/"learning.mtblearn"),"load render evidence");
- bool measured=false,researched=false;
+ bool measured=false,researched=false,linear=false;
  for(const auto& r:store.recall("",StudioDomain::Shared,32,false,RecallPurpose::AllEvidence)){
+  if(r.id.find("render:alpha-linear-v1:")==0)
+   linear=r.verified&&r.benchmark_evidence==BenchmarkEvidenceKind::Measured&&r.metric_value==0&&
+          r.algorithm_id=="AlphaLinear";
   if(r.id.find("render:rgba-area-v2:")==0)
    measured=r.verified&&r.benchmark_evidence==BenchmarkEvidenceKind::Measured&&r.metric_value==0&&
             r.algorithm_id=="Coverage"&&r.provenance.find("31x29")!=std::string::npos;
@@ -364,7 +387,7 @@ static void check_render_evidence(const fs::path& dir,bool online){
      r.provenance.find("reference=web:opencv:")!=std::string::npos &&
      r.provenance.find("reference=web:w3c:")!=std::string::npos)researched=true;
  }
- require(measured&&researched==online,"missing measurement or real model web proposal");
+ require(measured&&linear&&researched==online,"missing measurement or real model web proposal");
 }
 
 struct RenderFixture {
@@ -398,7 +421,6 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
   app.wait_main();
   app.open_panel();
   require(!app.child_id(),"unexpected first-run process");
-  if(online)app.select(3203,1); // Online optional for the next untitled project.
   app.click(3115); // Start llama.cpp, including startup opt-in
   if(model==exe.parent_path()/L"LocalAI"/L"model.gguf"){
    require(fs::equivalent(fs::path(app.get(3116)),model),"bundled GGUF was not selected");
@@ -465,9 +487,10 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
    RenderFixture test(output);
    app.select(3204,1); // deterministic CPU comparison even if a GPU is present
    app.file_command(105,output/L"source.png");
-   app.render(test.factory.Get(),output/L"baseline.png",test.baseline,false);
    require(!fs::exists(dir/"render.cfg")&&!fs::exists(dir/"opencv.excerpt"),"unexpected web access");
    if(online){
+    require(!IsWindowEnabled(app.field(3127)),"web enabled while offline");
+    app.select(3203,1); // Online optional on the current untitled project.
     app.click(3127);
     app.ready();
     std::wcout<<L"Web study = "<<app.get(3129)<<L" / "<<app.get(3120)<<std::endl;
@@ -475,15 +498,24 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
     require(app.get(3129).find(L"Original renderer")==0,"web research enabled rendering");
     app.capture(output,L"web.bmp");
    }
+   app.render(test.factory.Get(),output/L"baseline.png",test.baseline,L"CPU resize completed.");
    app.click(3128);
    app.ready();
    std::wcout<<L"Verification = "<<app.get(3129)<<std::endl;
-   require(app.get(3129).find(L"Coverage active")==0,"render checks failed");
+   require(app.get(3129).find(L"Coverage + AlphaLinear")==0,"render checks failed");
    app.click(3121);
    std::wcout<<L"Render results = "<<app.get(3122)<<std::endl;
    app.capture(output,L"render.bmp");
    check_render_evidence(dir,online);
-   app.render(test.factory.Get(),output/L"verified.png",test.coverage,true);
+   app.render(test.factory.Get(),output/L"verified.png",test.coverage,L"Verified Coverage");
+   mtb::RgbaImage small{14,11,{}};
+   std::mt19937 rng(772);
+   for(unsigned i=0;i<14*11*4;++i)small.pixels.push_back(static_cast<std::uint8_t>(rng()));
+   const auto enlarged=mtb::ai::v2::resize_lab::tent_reference(small.pixels,14,11);
+   const auto file=output/L"detail.png";
+   require(mtb::save_png(test.factory.Get(),file.c_str(),small),"save enlargement source");
+   app.file_command(105,file);
+   app.render(test.factory.Get(),output/L"enlarged.png",{28,22,enlarged},L"Verified AlphaLinear");
   }else app.click(3105);
   app.close();
   app.stopped();
@@ -495,17 +527,17 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
   app.open_panel();
   app.ready();
   std::wcout<<L"Render restart = "<<app.get(3129)<<std::endl;
-  require(app.get(3129).find(L"Coverage active")==0,"render improvement lost on restart");
+  require(app.get(3129).find(L"Coverage + AlphaLinear")==0,"render improvement lost on restart");
   if(online)require(app.get(3129).find(L"2 cached")!=std::wstring::npos,"missing research cache");
   RenderFixture test(output);
   app.select(3204,0);
   app.file_command(105,output/L"source.png");
-  app.render(test.factory.Get(),output/L"restart.png",test.coverage,true);
+  app.render(test.factory.Get(),output/L"restart.png",test.coverage,L"Verified Coverage");
   app.click(3128);
   app.ready();
   require(app.get(3129).find(L"Original renderer")==0,"rollback unavailable");
   app.select(3204,1);
-  app.render(test.factory.Get(),output/L"rollback.png",test.baseline,false);
+  app.render(test.factory.Get(),output/L"rollback.png",test.baseline,L"CPU resize completed.");
   if(online){
    app.click(3127);
    app.ready();
@@ -534,7 +566,7 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
   require(!app.child_id()&&app.get(3107).find(L"Choose an existing GGUF")==0,"missing model handling");
   app.set(3116,model.c_str());
   occupied_port(app);
-  check_evidence(dir,true,true,output.empty()?0:online?2:1);
+  check_evidence(dir,true,true,output.empty()?0:online?3:2);
   if(!output.empty())fs::copy_file(dir/"learning.mtblearn",output/"learning.mtblearn");
  }
 }

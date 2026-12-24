@@ -12,6 +12,18 @@ using lab::Bytes;
 #define CHECK(x) do { if(!(x)){std::cerr<<"Failed line "<<__LINE__<<": " #x "\n";return 1;} } while(false)
 
 int main(){
+    const auto enlargement=lab::validate_enlargement();
+    CHECK(enlargement.verified && enlargement.candidate.errors==0 && enlargement.baseline.errors>0);
+    CHECK(!lab::validate_enlargement({}).verified);
+    std::cout<<"AlphaLinear "<<enlargement.baseline.errors<<" -> 0 of "<<enlargement.baseline.channels<<"\n";
+    const RenderPlan linear{false,true};
+    Bytes edge{255,0,0,255,0,255,0,0},result;
+    CHECK(!linear.try_enlarge(edge,2,1,6,3,result));
+    CHECK(!linear.try_enlarge(edge,2,1,4,1,result));
+    CHECK(!linear.try_enlarge({},2,1,4,2,result));
+    CHECK(linear.try_enlarge(edge,2,1,4,2,result));
+    const Bytes row{255,0,0,255,255,0,0,191,255,0,0,64,0,0,0,0};
+    CHECK(std::equal(row.begin(),row.end(),result.begin()));
     const auto measured=lab::validate_render();
     CHECK(measured.verified && measured.coverage.errors==0 && measured.baseline.errors>0);
     CHECK(measured.box.errors>0 && measured.coverage.channels==measured.baseline.channels);
@@ -94,7 +106,7 @@ int main(){
     }
     CHECK(web::save(dir,{true,true}));
     const auto cached=run();
-    CHECK(cached.plan.coverage && cached.cached && cached.checked_render && cached.web.cached==2);
+    CHECK(cached.plan.coverage && cached.plan.alpha_linear && cached.cached && cached.checked_render && cached.web.cached==2);
     CHECK(downloads==2 && posts==2 && cached.changed==0);
     learning::Record record;
     CHECK(cached.snapshot->lookup("render:"+learning::suffix(),record) && record.verified &&

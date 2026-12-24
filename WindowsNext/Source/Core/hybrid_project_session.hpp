@@ -159,6 +159,11 @@ public:
   if(!open_||asset.engine!=setup_.engine)return false;
   return assets_.add(asset);
  }
+ bool set_connectivity(bool online) {
+  if(!open_||(!online&&ai_.online_enabled()))return false;
+  setup_.online_enabled=online;
+  return true;
+ }
  bool configure_ai(AiProvider provider,bool enabled,bool online) {
   if(!open_||(!setup_.online_enabled&&online))return false;
   return ai_.configure(provider,enabled,online);

@@ -128,9 +128,11 @@ private:
   enable(Online,connected&&studying_allowed()&&(!busy()||studying_.valid())&&
          (online_allowed()||(engine_.preferences().online&&engine_.project().setup().online_enabled)));
   enable(Apply,connected&&studying_allowed()&&(!busy()||studying_.valid()));
-  std::wstring render=render_plan().coverage?L"Coverage active (CPU/Auto)":L"Original renderer";
+  const auto plan=render_plan();
+  std::wstring render=plan.coverage ? (plan.alpha_linear ? L"Coverage + AlphaLinear" : L"Coverage active") :
+    plan.alpha_linear ? L"AlphaLinear active" : L"Original renderer";
   if(studying_allowed()){
-   if(!engine_.preferences().online)render+=L"   |   Web off. Choose Online optional, then restart.";
+   if(!engine_.preferences().online)render+=L"   |   Web off. Choose Online optional in Connectivity.";
    else if(!engine_.project().setup().online_enabled)render+=L"   |   Web off for this project. Start a new project.";
    else if(options_.online&&online_allowed())render+=L"   |   "+(research_status_.empty()?std::wstring(L"Checking sources..."):research_status_);
    else render+=L"   |   Web sources off (OpenCV and W3C)";
@@ -285,12 +287,12 @@ private:
   }
   if(result.checked_render){
    plan_=result.plan;
-   render_report_=L"03    Render checks\r\n"+wide(result.render_message);
+   render_report_=L"Render checks    /    CPU and Automatic\r\n"+wide(result.render_message);
    if(options_.online&&online_allowed()){
     research_status_=std::to_wstring(result.web.downloaded)+L" downloaded, "+
         std::to_wstring(result.web.cached)+L" cached, "+
         std::to_wstring(std::size(ai::v2::render_research::sources)-result.web.references.size())+L" unavailable";
-    render_report_+=L"\r\n"+wide(result.web.audit);
+    render_report_+=L"\r\n\r\nPublic sources    /    Unverified\r\n"+wide(result.web.audit);
    }
    render_report_+=L"\r\n\r\n";
   }
@@ -308,7 +310,7 @@ private:
    automatic::Record failure,win;
    findings_=render_report_;
    if(result.snapshot->lookup(automatic::failure_id(),failure))
-    findings_+=L"01    Sprite color and transparency\r\n"+wide(failure.why_explanation);
+    findings_+=L"Sprite color and transparency\r\n"+wide(failure.why_explanation);
    if(result.snapshot->lookup(automatic::win_id(),win)&&win.verified){
     findings_+=L"\r\n"+wide(win.why_explanation)+L"\r\n"+wide(win.formula);
    }
@@ -737,6 +739,24 @@ public:
  void clear_conversation() {
   discard_reply_=true;
   set(Prompt,L"");set(Answer,L"");set(Sources,L"");
+ }
+ // The initial untitled session follows the Connectivity control. Never
+ // change a loaded project's network policy with an account preference.
+ bool change_connectivity(bool online) {
+  auto prefs=engine_.preferences();
+  const bool previous=engine_.project().setup().online_enabled;
+  prefs.online=online;
+  if(initial_project_&&!engine_.project().set_connectivity(online))return false;
+  if(!engine_.update_preferences(prefs)){
+   if(initial_project_)engine_.project().set_connectivity(previous);
+   return false;
+  }
+  if(options_.online){
+   stop_study();
+   schedule_study();
+  }
+  refresh();
+  return true;
  }
  void project_changed() {
   initial_project_=false;

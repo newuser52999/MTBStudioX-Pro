@@ -1,5 +1,5 @@
 #pragma once
-#include "cpu_upscale.hpp"
+#include "alpha_linear.hpp"
 
 namespace mtb::upscale {
 using RgbaBytes=std::vector<std::uint8_t>;
@@ -49,7 +49,11 @@ inline bool area_resize(const RgbaBytes& src,unsigned w,unsigned h,unsigned dw,u
 // Jobs capture this value at submission. A failure never exposes a partial
 // result or prevents the normal device/CPU route from being attempted.
 struct RenderPlan {
-    bool coverage=false;
+    bool coverage=false,alpha_linear=false;
+    bool try_enlarge(const RgbaBytes& src,unsigned w,unsigned h,unsigned dw,unsigned dh,
+                     RgbaBytes& dst) const {
+        return alpha_linear && dw==2*w && dh==2*h && alpha_linear_2x(src,w,h,dst);
+    }
     bool try_area(const RgbaBytes& src,unsigned w,unsigned h,unsigned dw,unsigned dh,
                   RgbaBytes& dst) const {
         return coverage && area_resize(src,w,h,dw,dh,dst,true);

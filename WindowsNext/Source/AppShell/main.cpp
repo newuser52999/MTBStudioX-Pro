@@ -43,7 +43,7 @@ static mtb::ProcessingStats processing_stats;
 #include <algorithm>
 static mtb::RgbaImage imported_image, resized_image;
 #include "../Core/background_job.hpp"
-struct ResizeResult {mtb::RgbaImage image;mtb::settings::Compute actual=mtb::settings::Compute::Automatic;bool ok=false,coverage=false;double elapsed_ms=0;};
+struct ResizeResult {mtb::RgbaImage image;mtb::settings::Compute actual=mtb::settings::Compute::Automatic;bool ok=false,filtered=false;double elapsed_ms=0;};
 static mtb::BackgroundJob<ResizeResult> resize_job;
 static bool resizing=false;
 static void record_resize(unsigned w,unsigned h,mtb::settings::Compute actual,double ms,bool ok);
@@ -1063,7 +1063,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  resizing=resize_job.start([sel,fallback,dw,dh,plan=local_ai.render_plan()]{
  const auto started=std::chrono::steady_clock::now();
  ResizeResult result;result.image.width=dw;result.image.height=dh;
- result.ok=mtb::upscale::execute_dx12_provider(dx12,resize_pipeline,sel,fallback,imported_image.pixels,imported_image.width,imported_image.height,dw,dh,result.image.pixels,result.actual,plan,&result.coverage);
+ result.ok=mtb::upscale::execute_dx12_provider(dx12,resize_pipeline,sel,fallback,imported_image.pixels,imported_image.width,imported_image.height,dw,dh,result.image.pixels,result.actual,plan,&result.filtered);
  result.elapsed_ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();
  return result;
  });
@@ -1207,7 +1207,9 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(result&&!discard_resize&&preferences.monitoring)record_resize(result->image.width,result->image.height,result->actual,result->elapsed_ms,result->ok);
  std::wstring report=discard_resize?L"Processing result discarded.":L"Resize failed.";
  if(!discard_resize&&result&&result->ok){
- report=result->coverage?L"CPU resize completed. Verified Coverage.":result->actual==mtb::settings::Compute::GPU?L"GPU resize completed.":L"CPU resize completed.";
+ report=result->filtered ?
+  (resized_image.width>imported_image.width ? L"CPU resize completed. Verified AlphaLinear." : L"CPU resize completed. Verified Coverage.") :
+  result->actual==mtb::settings::Compute::GPU?L"GPU resize completed.":L"CPU resize completed.";
  report+=L"\nElapsed milliseconds: "+std::to_wstring(result->elapsed_ms);
  if(preferences.monitoring&&processing_stats.add(result->actual,resized_image.width,resized_image.height,result->elapsed_ms)){
  const auto& stats=processing_stats.providers[static_cast<unsigned>(result->actual)];
@@ -1495,7 +1497,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   }else if(source==controls[3]){
    p.online=SendMessageW(controls[3],CB_GETCURSEL,0,0)==1;
   }else return 0;
-  if(!hybrid_engine.update_preferences(p)){
+  if(!(source==controls[3]?local_ai.change_connectivity(p.online):hybrid_engine.update_preferences(p))){
    for(unsigned i=0;i<4;++i){
     const int value=i==0?static_cast<int>(preferences.graphics):i==1?static_cast<int>(preferences.physics):i==2?static_cast<int>(preferences.compute):(preferences.online?1:0);
     SendMessageW(controls[i],CB_SETCURSEL,static_cast<WPARAM>(value),0);

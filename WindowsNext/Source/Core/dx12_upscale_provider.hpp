@@ -14,7 +14,7 @@ inline bool execute_dx12_provider(Dx12Device& d,const Dx12ResizePipeline& p,cons
  // Only Automatic and explicit CPU may use the verified CPU implementation.
  if((allow_cpu_fallback||selection.device==settings::Compute::CPU)&&
     selection.result.status==Status::Ready&&selection.result.backend==Backend::NativeLSR&&
-    plan.try_area(src,w,h,dw,dh,dst)){
+    (plan.try_area(src,w,h,dw,dh,dst)||plan.try_enlarge(src,w,h,dw,dh,dst))){
   actual=settings::Compute::CPU;
   if(applied)*applied=true;
   return true;

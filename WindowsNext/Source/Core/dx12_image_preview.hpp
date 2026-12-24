@@ -10,7 +10,8 @@ class ImagePreview {
  Dx12SpritePipeline pipeline_;
  Dx12SpriteBuffer buffer_;
  VertexBatch batch_;
- bool ready_=false,attempted_=false,filtered_=false;
+ bool ready_=false,attempted_=false;
+ upscale::RenderPlan active_;
  UINT width_=0,height_=0;
  RgbaImage reduced_;
 
@@ -22,14 +23,15 @@ public:
   attempted_=true;
   width_=width;
   height_=height;
-  filtered_=plan.coverage;
+  active_=plan;
   if(!pipeline_.start(device.device(),DXGI_FORMAT_R8G8B8A8_UNORM)||!cache_.start(device.device(),1))return false;
   mtb::images::FitResult fit;
   if(!mtb::images::fit_image(image.width,image.height,width,height,mtb::images::FitMode::contain,fit))return false;
   const auto& dst=fit.destination;
   const auto w=static_cast<unsigned>(std::round(dst.width));
   const auto h=static_cast<unsigned>(std::round(dst.height));
-  if(plan.try_area(image.pixels,image.width,image.height,w,h,reduced_.pixels)){
+  if(plan.try_area(image.pixels,image.width,image.height,w,h,reduced_.pixels)||
+     plan.try_enlarge(image.pixels,image.width,image.height,w,h,reduced_.pixels)){
    reduced_.width=w;
    reduced_.height=h;
   }
@@ -54,7 +56,7 @@ public:
   if(!width||!height||!viewport.frame_ready())return false;
   // A successful clear_frame waits for its fence. Never release cached
   // resources on a failed submission or timed-out viewport.
-  if(ready_&&(plan.coverage!=filtered_||width!=width_||height!=height_))reset();
+  if(ready_&&(plan.coverage!=active_.coverage||plan.alpha_linear!=active_.alpha_linear||width!=width_||height!=height_))reset();
   if(ready_)return present_sprites(viewport,device,pipeline_,buffer_,batch_,cache_.textures(),cache_.slots(),monitor);
   if(!prepare(device,image,width,height,plan))return viewport.clear_frame(device,monitor);
   bool uploaded=false;
@@ -69,7 +71,7 @@ public:
  void reset(){
   cache_.reset_after_fence();
   pipeline_={};buffer_={};batch_={};reduced_={};
-  ready_=attempted_=filtered_=false;
+  ready_=attempted_=false;active_={};
  }
 };
 }
