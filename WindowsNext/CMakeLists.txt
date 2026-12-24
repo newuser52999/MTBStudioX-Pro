@@ -802,6 +802,9 @@ endif()
 
 # Opt-in live application test. Only run on a disposable Windows profile.
 if(WIN32)
+ add_executable(ai_dx12_render_test EXCLUDE_FROM_ALL Tests/intelligence/ai_dx12_render_test.cpp)
+ target_compile_definitions(ai_dx12_render_test PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
+ target_link_libraries(ai_dx12_render_test PRIVATE d3d12 dxgi d3dcompiler windowscodecs ole32)
  add_executable(ai_managed_gui_live_test EXCLUDE_FROM_ALL Tests/intelligence/ai_managed_gui_live_test.cpp)
  target_compile_definitions(ai_managed_gui_live_test PRIVATE UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN)
  target_link_libraries(ai_managed_gui_live_test PRIVATE windowscodecs user32 gdi32 shell32 ole32 uuid ws2_32)

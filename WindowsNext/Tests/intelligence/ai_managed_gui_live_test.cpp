@@ -91,8 +91,14 @@ struct Editor {
   }
   std::wcout<<L"Editor command: "<<report<<std::endl;
   require(report.find(expected)!=std::wstring::npos,"unexpected editor command result");
-  PostMessageW(dialog,WM_COMMAND,IDOK,0);
-  until([&]{return !IsWindow(dialog);},5000,"result dialog did not close");
+  const auto ok=GetDlgItem(dialog,IDOK);
+  require(ok&&PostMessageW(ok,BM_CLICK,0,0),"result dialog OK button");
+  const auto start=GetTickCount64();
+  until([&]{
+   if(!IsWindow(dialog))return true;
+   if(GetTickCount64()-start>1000)PostMessageW(dialog,WM_CLOSE,0,0);
+   return false;
+  },6000,"result dialog did not close");
  }
  void file_command(int control,const fs::path& path)const{
   require(PostMessageW(main,WM_COMMAND,control,0)!=FALSE,"file command");

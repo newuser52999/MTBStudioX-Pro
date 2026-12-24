@@ -134,7 +134,6 @@ static bool frame_ok=false;
 static mtb::Dx12Device dx12;
 static mtb::hybrid::HybridEngine hybrid_engine;
 static mtb::shell::LocalAiPanel local_ai(hybrid_engine);
-static mtb::upscale::RenderPlan thumbnail_plan(){return local_ai.render_plan();}
 static mtb::audio::WindowsWasapiBackend wasapi_audio_backend;
 static HWND audio_device_control=nullptr;
 static HWND audio_event_control=nullptr;
@@ -246,6 +245,11 @@ static bool start_resize_pipeline(){
  }catch(...){return false;}
 }
 static mtb::settings::Preferences preferences;
+static mtb::upscale::RenderPlan thumbnail_plan(){
+ using mtb::settings::Compute;
+ return preferences.compute==Compute::Automatic||preferences.compute==Compute::CPU ?
+  local_ai.render_plan() : mtb::upscale::RenderPlan{};
+}
 static HWND controls[4]{};
 static void refresh_status(){
  using namespace mtb::settings;
@@ -1411,7 +1415,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  frame_ok=mtb::sprites::update_characters(fighters,animation_delta)&&character_preview.stage_frame(viewport,dx12,stage_background,stage_camera,stage_zoom,scene,fighters,bindings,preview_rect.right,preview_rect.bottom,monitoring);
  }
  else if(character_mode){frame_ok=mtb::sprites::update_characters(preview_characters,character_playing?animation_delta:0)&&character_preview.frame(viewport,dx12,character_scene,preview_characters,{{1,1,preview_atlas.width,preview_atlas.height}},preview_rect.right,preview_rect.bottom,monitoring);}
-  else frame_ok=gpu_preview.frame(viewport,dx12,imported_image,UINT(preview_rect.right),UINT(preview_rect.bottom),monitoring);
+  else frame_ok=gpu_preview.frame(viewport,dx12,imported_image,UINT(preview_rect.right),UINT(preview_rect.bottom),monitoring,thumbnail_plan());
   if(character_mode&&frame_ok&&!preview_characters.empty()){
    const auto frame=preview_atlas.frame_for(preview_characters.front().facing,preview_characters.front().binding.time_ms);
    const auto count=preview_atlas.frames.size()/character_facings;

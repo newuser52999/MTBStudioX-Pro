@@ -21,7 +21,7 @@ jobs:
         run: |
           cmake -S WindowsNext -B build -A x64 -DBUILD_TESTING=OFF
           if ($LASTEXITCODE) { throw 'Configuration failed' }
-          cmake --build build --config Release --parallel --target mtbstudiox_pro ai_managed_gui_live_test
+          cmake --build build --config Release --parallel --target mtbstudiox_pro ai_managed_gui_live_test ai_dx12_render_test
       - name: Fetch and verify the pinned CPU server and Qwen model
         shell: pwsh
         run: |
@@ -51,6 +51,12 @@ jobs:
           $env:LLAMA_API_KEY = 'fixture-only'
           & './build/Release/ai_managed_gui_live_test.exe' "$editorDir\MTBStudioX Pro.exe" "$editorDir\LocalAI\model.gguf" 'panel-captures' --online | Tee-Object -FilePath native-inference.txt
           if ($LASTEXITCODE) { throw "Live GUI test failed with exit code $LASTEXITCODE" }
+      - name: Verify Direct3D 12 preview pixels with WARP
+        if: always() && hashFiles('build/Release/ai_dx12_render_test.exe') != ''
+        shell: pwsh
+        run: |
+          & ./build/Release/ai_dx12_render_test.exe | Tee-Object -FilePath native-render.txt
+          if ($LASTEXITCODE) { throw "Render verification failed" }
       - name: Report editor shutdown diagnostics
         if: failure()
         shell: pwsh
@@ -75,6 +81,7 @@ jobs:
             build/Release/MTBStudioX Pro.exe
             build/Release/resize_rgba.cso
             native-inference.txt
+            native-render.txt
             panel-captures/*.bmp
             panel-captures/*.png
             panel-captures/*.excerpt
