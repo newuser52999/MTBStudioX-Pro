@@ -106,6 +106,30 @@ int main() {
         DeleteFileW(temp_file); return 22;
     }
 
+    // Reject malformed input before opening or modifying the ledger.
+    const std::vector<std::string> malformed_utf8 = {
+        "\x80", "\xc0\x80", "\xc1\xbf", "\xc2", "\xc2" "A",
+        "\xe0\x9f\xbf", "\xed\xa0\x80", "\xe1\x80", "\xe1\x80" "A",
+        "\xf0\x8f\xbf\xbf", "\xf4\x90\x80\x80", "\xf5\x80\x80\x80",
+        "\xf1\x80\x80", "\xff"
+    };
+    for (const auto& bytes : malformed_utf8) {
+        invalid = finding;
+        invalid.record_id = "invalid-utf8";
+        invalid.evidence_based_lesson = bytes;
+        const auto bad = ledger.append(invalid);
+        if (bad.success || bad.win32_error != ERROR_INVALID_DATA) {
+            DeleteFileW(temp_file); return 23;
+        }
+    }
+    const std::string boundary_utf8 =
+        "\x7f\xc2\x80\xdf\xbf\xe0\xa0\x80\xed\x9f\xbf"
+        "\xee\x80\x80\xef\xbf\xbf\xf0\x90\x80\x80\xf4\x8f\xbf\xbf";
+    ExperimentFinding unicode = finding;
+    unicode.record_id = "record-unicode";
+    unicode.evidence_based_lesson = boundary_utf8;
+    if (!ledger.append(unicode).success) { DeleteFileW(temp_file); return 24; }
+
     // Simulate a process interrupted before writing the final newline.
     const std::string torn = "{\"record_id\":";
     HANDLE tail_file = CreateFileW(temp_file, FILE_APPEND_DATA, 0,
@@ -140,7 +164,8 @@ int main() {
     if (!read_ok || read != bytes.size()) return 12;
     const std::string persisted(bytes.begin(), bytes.end());
     const std::string expected = serialize_finding_jsonl(finding) + "\r\n" +
-        serialize_finding_jsonl(second) + "\r\n" + torn;
+        serialize_finding_jsonl(second) + "\r\n" +
+        serialize_finding_jsonl(unicode) + "\r\n" + torn;
     if (persisted != expected) return 13;
 
     std::cout << "Experiment results ledger tests passed.\n";

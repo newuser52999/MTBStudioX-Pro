@@ -93,6 +93,36 @@ inline bool is_hex_digest(const std::string& value) noexcept {
     return true;
 }
 
+// Accept only shortest-form UTF-8 encodings of Unicode scalar values.
+// ASCII controls are allowed here; the JSON writer escapes them separately.
+inline bool valid_ledger_utf8(const std::string& value) noexcept {
+    std::size_t i = 0;
+    while (i < value.size()) {
+        const auto lead = static_cast<unsigned char>(value[i++]);
+        if (lead <= 0x7f) continue;
+        std::size_t remaining = 0;
+        unsigned char lower = 0x80, upper = 0xbf;
+        if (lead >= 0xc2 && lead <= 0xdf) remaining = 1;
+        else if (lead >= 0xe0 && lead <= 0xef) {
+            remaining = 2;
+            if (lead == 0xe0) lower = 0xa0;
+            if (lead == 0xed) upper = 0x9f;
+        } else if (lead >= 0xf0 && lead <= 0xf4) {
+            remaining = 3;
+            if (lead == 0xf0) lower = 0x90;
+            if (lead == 0xf4) upper = 0x8f;
+        } else return false;
+        if (remaining > value.size() - i) return false;
+        const auto first = static_cast<unsigned char>(value[i++]);
+        if (first < lower || first > upper) return false;
+        for (std::size_t j = 1; j < remaining; ++j) {
+            const auto next = static_cast<unsigned char>(value[i++]);
+            if (next < 0x80 || next > 0xbf) return false;
+        }
+    }
+    return true;
+}
+
 inline bool validate_finding(const ExperimentFinding& f,
                              std::string& reason) {
     const auto required = [](const std::string& value) { return !value.empty(); };
@@ -125,7 +155,22 @@ inline bool validate_finding(const ExperimentFinding& f,
     else if (f.outcome == ExperimentOutcome::Failed &&
              f.failure_reason.empty() && f.evidence_based_lesson.empty())
         reason = "failed outcome requires a reason or evidence-based lesson";
-    else return true;
+    else {
+        const std::string* const fields[] = {
+            &f.record_id, &f.experiment_id, &f.task_class, &f.algorithm_id,
+            &f.algorithm_version, &f.baseline_revision, &f.candidate_revision,
+            &f.source_uri, &f.source_license_spdx, &f.repository_commit,
+            &f.stdout_sha256, &f.stderr_sha256, &f.failure_reason,
+            &f.evidence_based_lesson, &f.limitations
+        };
+        for (const auto* field : fields) {
+            if (!valid_ledger_utf8(*field)) {
+                reason = "invalid UTF-8 in experiment finding";
+                return false;
+            }
+        }
+        return true;
+    }
     return false;
 }
 

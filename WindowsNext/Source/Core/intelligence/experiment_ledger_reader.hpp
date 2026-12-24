@@ -63,6 +63,7 @@ public:
     explicit FlatObjectParser(const std::string& input) : input_(input) {}
 
     bool parse(Fields& fields) {
+        if (!valid_ledger_utf8(input_)) return false;
         skip_ws();
         if (!take('{')) return false;
         skip_ws();

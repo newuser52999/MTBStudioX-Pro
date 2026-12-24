@@ -108,6 +108,43 @@ int main() {
             DeleteFileW(temp_file); return 13;
         }
     }
+    const std::vector<std::string> malformed_utf8 = {
+        "\x80", "\xc0\x80", "\xc1\xbf", "\xc2", "\xc2" "A",
+        "\xe0\x9f\xbf", "\xed\xa0\x80", "\xe1\x80", "\xe1\x80" "A",
+        "\xf0\x8f\xbf\xbf", "\xf4\x90\x80\x80", "\xf5\x80\x80\x80",
+        "\xf1\x80\x80", "\xff"
+    };
+    for (const auto& bytes : malformed_utf8) {
+        const auto malformed = changed(R"("limitations":"")",
+            "\"limitations\":\"" + bytes + "\"");
+        if (malformed.empty() || !write_text(path, good + "\r\n" + malformed + "\r\n")) {
+            DeleteFileW(temp_file); return 17;
+        }
+        loaded = reader.load();
+        if (loaded.success || loaded.win32_error != ERROR_INVALID_DATA || !loaded.records.empty()) {
+            DeleteFileW(temp_file); return 18;
+        }
+    }
+    // Unknown fields must not bypass encoding validation.
+    const auto malformed_key = good.substr(0, good.size() - 1) + ",\"\x80\":0}";
+    if (!write_text(path, malformed_key + "\r\n")) { DeleteFileW(temp_file); return 19; }
+    loaded = reader.load();
+    if (loaded.success || !loaded.records.empty()) { DeleteFileW(temp_file); return 20; }
+
+    const std::string boundary_utf8 =
+        "\x7f\xc2\x80\xdf\xbf\xe0\xa0\x80\xed\x9f\xbf"
+        "\xee\x80\x80\xef\xbf\xbf\xf0\x90\x80\x80\xf4\x8f\xbf\xbf";
+    auto unicode = sample("unicode");
+    unicode.limitations = boundary_utf8;
+    if (!write_text(path, "") || !writer.append(unicode).success) {
+        DeleteFileW(temp_file); return 21;
+    }
+    loaded = reader.load();
+    if (!loaded.success || loaded.records.size() != 1 ||
+        loaded.records[0].limitations != boundary_utf8) {
+        DeleteFileW(temp_file); return 22;
+    }
+
     auto valid = changed(R"("baseline_median_ns":100)", R"("baseline_median_ns":1.25e+2)");
     const auto marker = valid.find(R"("limitations":"")");
     if (marker == std::string::npos) { DeleteFileW(temp_file); return 14; }
