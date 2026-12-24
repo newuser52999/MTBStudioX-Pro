@@ -34,6 +34,25 @@ public:
     static constexpr std::int64_t max_frame_ns=50000000;
     struct State { std::uint64_t ticks=0, phase=0; };
     struct Advance { bool ok; unsigned steps; std::uint64_t dropped_ns; };
+    struct Nanoseconds { bool ok; std::uint64_t value; };
+    // Convert accepted elapsed time, not wall time lost to the frame clamp.
+    // Quotient/remainder arithmetic avoids overflow from ns * 120.
+    static constexpr State from_elapsed_nanoseconds(std::uint64_t ns) noexcept {
+        const auto scaled=(ns%denominator)*120;
+        return {(ns/denominator)*120+scaled/denominator,scaled%denominator};
+    }
+    // Exact inverse only for integral-nanosecond states; no silent rounding.
+    static constexpr Nanoseconds elapsed_nanoseconds(State s) noexcept {
+        if(s.phase>=denominator) return {false,0};
+        const auto tail=(s.ticks%120)*denominator+s.phase;
+        if(tail%120!=0) return {false,0};
+        return join_nanoseconds(s.ticks/120,tail/120);
+    }
+    // First integral nanosecond at or after the requested tick boundary.
+    static constexpr Nanoseconds deadline_nanoseconds(std::uint64_t tick) noexcept {
+        const auto tail=(tick%120)*denominator;
+        return join_nanoseconds(tick/120,(tail+119)/120);
+    }
     constexpr State state() const noexcept { return state_; }
     constexpr bool restore(State s) noexcept {
         if(s.phase>=denominator) return false;
@@ -51,6 +70,12 @@ public:
         return {true,static_cast<unsigned>(steps),static_cast<std::uint64_t>(ns-accepted)};
     }
 private:
+    static constexpr Nanoseconds join_nanoseconds(std::uint64_t seconds,
+                                                   std::uint64_t tail) noexcept {
+        const auto limit=(std::numeric_limits<std::uint64_t>::max)();
+        if(seconds>(limit-tail)/denominator) return {false,0};
+        return {true,seconds*denominator+tail};
+    }
     State state_{};
 };
 }
