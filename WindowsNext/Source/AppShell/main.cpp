@@ -1550,7 +1550,22 @@ static LONG WINAPI mtb_startup_exception_filter(EXCEPTION_POINTERS* info) noexce
   const DWORD code=(info&&info->ExceptionRecord)?info->ExceptionRecord->ExceptionCode:0;
   const void* address=(info&&info->ExceptionRecord)?info->ExceptionRecord->ExceptionAddress:nullptr;
   std::ofstream log(std::filesystem::temp_directory_path()/L"MTBStudioX-crash.txt",std::ios::app);
-  log<<"unhandled exception code=0x"<<std::hex<<code<<" address="<<address<<"\n";
+  log<<"unhandled exception code=0x"<<std::hex<<code<<" address="<<address<<std::endl;
+  // Record module-relative offsets so a Release crash can be matched to the
+  // exact build map despite address randomization. Never log arguments.
+  const auto describe=[&](const void* pc){
+   HMODULE module=nullptr;
+   if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                          reinterpret_cast<LPCWSTR>(pc),&module))return;
+   wchar_t name[MAX_PATH]{};
+   if(GetModuleFileNameW(module,name,MAX_PATH)>=MAX_PATH)return;
+   log<<std::filesystem::path(name).filename().u8string()<<"+0x"<<
+    (reinterpret_cast<std::uintptr_t>(pc)-reinterpret_cast<std::uintptr_t>(module))<<std::endl;
+  };
+  if(address)describe(address);
+  void* trace[32]{};
+  const auto depth=CaptureStackBackTrace(0,32,trace,nullptr);
+  for(USHORT i=0;i<depth;++i)describe(trace[i]);
  } catch(...) {}
  return EXCEPTION_EXECUTE_HANDLER;
 }

@@ -144,7 +144,9 @@ struct Editor {
   PostMessageW(main,WM_CLOSE,0,0);
   require(WaitForSingleObject(process,10000)==WAIT_OBJECT_0,"editor did not close");
   DWORD exit_code=1;
-  require(GetExitCodeProcess(process,&exit_code)&&exit_code==0,"editor failed on close");
+  require(GetExitCodeProcess(process,&exit_code)!=FALSE,"cannot read editor exit code");
+  std::wcout<<L"Editor exit code 0x"<<std::hex<<exit_code<<std::dec<<std::endl;
+  require(exit_code==0,"editor failed on close");
  }
 };
 
