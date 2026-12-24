@@ -59,6 +59,27 @@ int main() {
     const auto appended = ledger.append(finding);
     if (!appended.success) { DeleteFileW(temp_file); return 9; }
 
+    ExperimentFinding second = finding;
+    second.record_id = "record-002";
+    if (!ledger.append(second).success) { DeleteFileW(temp_file); return 14; }
+
+    // Simulate a process interrupted before writing the final newline.
+    const std::string torn = "{\"record_id\":";
+    HANDLE tail_file = CreateFileW(temp_file, FILE_APPEND_DATA, 0,
+        nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (tail_file == INVALID_HANDLE_VALUE) { DeleteFileW(temp_file); return 15; }
+    DWORD tail_written = 0;
+    const bool tail_ok = WriteFile(tail_file, torn.data(),
+        static_cast<DWORD>(torn.size()), &tail_written, nullptr) != FALSE;
+    CloseHandle(tail_file);
+    if (!tail_ok || tail_written != torn.size()) { DeleteFileW(temp_file); return 16; }
+    ExperimentFinding third = finding;
+    third.record_id = "record-003";
+    const auto refused = ledger.append(third);
+    if (refused.success || refused.win32_error != ERROR_INVALID_DATA) {
+        DeleteFileW(temp_file); return 17;
+    }
+
     HANDLE file = CreateFileW(temp_file, GENERIC_READ, FILE_SHARE_READ,
         nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE) { DeleteFileW(temp_file); return 10; }
@@ -75,8 +96,9 @@ int main() {
     DeleteFileW(temp_file);
     if (!read_ok || read != bytes.size()) return 12;
     const std::string persisted(bytes.begin(), bytes.end());
-    if (persisted.find("\"record_id\":\"record-001\"") == std::string::npos ||
-        persisted.back() != '\n') return 13;
+    const std::string expected = serialize_finding_jsonl(finding) + "\r\n" +
+        serialize_finding_jsonl(second) + "\r\n" + torn;
+    if (persisted != expected) return 13;
 
     std::cout << "Experiment results ledger tests passed.\n";
     return 0;
