@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 0
       - name: Check application sources match the verified build
         shell: pwsh
         run: |
@@ -147,7 +147,13 @@ jobs:
         shell: pwsh
         run: |
           $setup = Get-ChildItem dist -Filter '*-setup.exe' | Select-Object -First 1
-          if ($setup.VersionInfo.FileVersion -ne '${{ steps.version.outputs.version }}') { throw "Setup version mismatch: $($setup.VersionInfo.FileVersion)" }
+          # Inno pads the display string with spaces. Verify the fixed numeric fields as well.
+          $expected = '${{ steps.version.outputs.version }}'
+          $vi = $setup.VersionInfo
+          $fileVersion = $vi.FileMajorPart,$vi.FileMinorPart,$vi.FileBuildPart,$vi.FilePrivatePart -join '.'
+          $productVersion = $vi.ProductMajorPart,$vi.ProductMinorPart,$vi.ProductBuildPart,$vi.ProductPrivatePart -join '.'
+          "Setup file $fileVersion, product $productVersion, display '$($vi.FileVersion)'"
+          if ($fileVersion -ne $expected -or $productVersion -ne $expected -or $vi.FileVersion.TrimEnd() -ne $expected) { throw 'Setup version mismatch' }
           $hash = (Get-FileHash -LiteralPath $setup.FullName).Hash
           "$hash  $($setup.Name)" | Tee-Object -FilePath dist/checksum.txt
           "Signature: $((Get-AuthenticodeSignature -LiteralPath $setup.FullName).Status)"
@@ -169,7 +175,9 @@ jobs:
           $exe = Join-Path $dir 'MTBStudioX Pro.exe'
           if ((Get-FileHash $exe).Hash -ne (Get-FileHash 'verified/MTBStudioX Pro.exe').Hash) { throw 'Installed runtime differs from build 171' }
           $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'MTBStudioX Test Cinema GPU.lnk'
-          if ((New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath -ne (Join-Path $dir 'Test Cinema GPU.cmd')) { throw 'GPU shortcut target mismatch' }
+          $target = (New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath
+          "GPU shortcut target: $target"
+          if ($target -ne (Join-Path $dir 'Test Cinema GPU.cmd')) { throw 'GPU shortcut target mismatch' }
           $env:MTB_SELF_TEST_MP4 = (Resolve-Path 'WindowsNext/Tests/fixtures/timeline_colors.mp4').Path
           $log = Join-Path $env:TEMP 'MTBStudioX-window-self-test.txt'
           Remove-Item -LiteralPath $log -ErrorAction SilentlyContinue
