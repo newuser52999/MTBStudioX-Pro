@@ -43,8 +43,8 @@ bool put_string(std::vector<std::uint8_t>& out, const std::string& s) {
 }
 bool get_string(const std::vector<std::uint8_t>& in, std::size_t& p, std::string& s) {
     if (in.size()-p < 2u) return false;
-    const auto n=static_cast<std::uint16_t>(in[p]) |
-        static_cast<std::uint16_t>(static_cast<std::uint16_t>(in[p+1u]) << 8u);
+    const std::uint16_t n=static_cast<std::uint16_t>(static_cast<std::uint16_t>(in[p]) |
+        static_cast<std::uint16_t>(static_cast<std::uint16_t>(in[p+1u]) << 8u));
     p+=2u; if (in.size()-p < n) return false;
     s.assign(reinterpret_cast<const char*>(in.data()+p), n); p+=n; return true;
 }
