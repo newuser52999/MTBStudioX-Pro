@@ -87,6 +87,12 @@ inline double studio_transfer_weight(StudioDomain source,StudioDomain target) {
 }
 
 namespace intelligence_detail {
+inline std::string utf8_prefix(const std::string& value,std::size_t limit) {
+ if(value.size()<=limit)return value;
+ while(limit>0&&(static_cast<unsigned char>(value[limit])&0xc0)==0x80)--limit;
+ return value.substr(0,limit);
+}
+
 inline std::string fnv1a64_hex(const std::string& bytes) {
  std::uint64_t hash=14695981039346656037ull;
  for(unsigned char b:bytes){hash^=b;hash*=1099511628211ull;}

@@ -1,6 +1,8 @@
 #pragma once
 #include "mtb_ai_intelligence.hpp"
+#ifdef _WIN32
 #include "npu_detection.hpp"
+#endif
 #include "sim_make_ai_policy.hpp"
 #include "../../../integrations/HybridAI/provider_selector.hpp"
 #include <cstdint>
@@ -17,6 +19,7 @@ struct AiTaskRequest {
  bool allow_remote=false;
  bool learn_on_success=false;
  std::string learn_entry_id;
+ std::vector<std::string> local_failure_warnings;
 };
 
 struct AiTaskResponse {
@@ -131,6 +134,8 @@ public:
   auto caps=probe_capabilities(request.domain,npu_hardware_detected);
 
   // Try local providers first (with immediate per-request fallback across NPU -> GPU -> CPU).
+  AiTaskRequest local_request=request;
+  local_request.local_failure_warnings=reasoning.warnings;
   for(int attempt=0;attempt<4;++attempt){
    const Provider local_preferred=(preferred!=Provider::Claude)?preferred:Provider::None;
    const Provider chosen=select_resilient(caps,health_,tick_,Policy{false,false,false},local_preferred);
@@ -138,7 +143,7 @@ public:
    AiInferenceProvider* provider=find_provider(chosen);
    if(!provider)break;
    std::string text,prov;
-   if(provider->execute(request,hits,text,prov)&&!text.empty()){
+   if(provider->execute(local_request,hits,text,prov)&&!text.empty()){
     health_.record_success(chosen);
     response.ok=true;
     response.provider=chosen;
@@ -148,14 +153,14 @@ public:
     response.provenance=prov.empty()?"local-provider":std::move(prov);
     for(const auto& h:hits)intelligence_.knowledge().record_use(h.entry.id);
     if(request.learn_on_success&&!request.learn_entry_id.empty()){
-     intelligence_.knowledge().upsert({request.learn_entry_id,request.domain.empty()?"learned":request.domain,
-      request.prompt.substr(0,128),response.text,{"learned","local"},response.provenance,false,1});
-     intelligence_.learn_from_outcome({
-      request.learn_entry_id+":ep",target_studio,
-      request.prompt.size()>512?request.prompt.substr(0,512):request.prompt,
-      request.learn_entry_id,EpisodeOutcome::Succeeded,
-      response.text.size()>2048?response.text.substr(0,2048):response.text,
-      {"learned","local"},0.85,tick_,{}},false);
+     // A reply is a candidate note. Only explicit outcome reports count as evidence.
+     auto& kb=intelligence_.knowledge();
+     if(kb.find(request.learn_entry_id)){
+      response.warnings.push_back("Skipped saving generated note because the knowledge ID already exists.");
+     }else if(!kb.upsert({request.learn_entry_id,request.domain.empty()?"learned":request.domain,
+       intelligence_detail::utf8_prefix(request.prompt,128),response.text,{"learned","local"},response.provenance,false,1})){
+      response.warnings.push_back("Could not save generated note to local knowledge.");
+     }
     }
     return response;
    }
