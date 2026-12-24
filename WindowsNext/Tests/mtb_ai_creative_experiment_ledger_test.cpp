@@ -1,4 +1,5 @@
 #include "../Source/Core/mtb_ai_creative_experiment_ledger.hpp"
+#include <limits>
 
 static mtb::ai::creative::ExperimentRecord sample(
     const char* id, const char* algorithm, double score,
@@ -34,10 +35,12 @@ int main() {
     if (!ledger.add(failed)) return 2;
     auto partial = sample("candidate-partial", "candidate", 0.1, ExperimentOutcome::Partial);
     if (!ledger.add(partial)) return 3;
+    auto cancelled = sample("candidate-cancelled", "candidate", 0.1, ExperimentOutcome::Cancelled);
+    if (!ledger.add(cancelled)) return 18;
 
     const auto assessment = ledger.assess("candidate", "character-humanoid-v2", "quality-suite-2");
-    if (assessment.samples != 8 || assessment.successes != 6 ||
-        assessment.failures != 1 || assessment.partials != 1 ||
+    if (assessment.samples != 9 || assessment.successes != 6 ||
+        assessment.failures != 1 || assessment.partials != 1 || assessment.cancelled != 1 ||
         assessment.lessons.empty()) return 4;
 
     const auto comparison = ledger.compare("candidate", "baseline",
@@ -53,6 +56,30 @@ int main() {
     std::string reason;
     if (!ledger.eligible_for_review("candidate", "baseline",
         "character-humanoid-v2", "quality-suite-2", policy, &reason)) return 6;
+
+    // Invalid policy values must never make eligibility checks permissive.
+    auto invalid_policy = policy;
+    invalid_policy.minimum_samples = 0;
+    if (ledger.eligible_for_review("candidate", "baseline", "character-humanoid-v2",
+        "quality-suite-2", invalid_policy, &reason) || reason.empty()) return 19;
+    invalid_policy = policy;
+    invalid_policy.minimum_improvement = std::numeric_limits<double>::quiet_NaN();
+    if (ledger.eligible_for_review("candidate", "baseline", "character-humanoid-v2",
+        "quality-suite-2", invalid_policy, &reason)) return 20;
+    invalid_policy = policy;
+    invalid_policy.maximum_failure_rate = std::numeric_limits<double>::infinity();
+    if (ledger.eligible_for_review("candidate", "baseline", "character-humanoid-v2",
+        "quality-suite-2", invalid_policy, &reason)) return 21;
+    invalid_policy = policy;
+    invalid_policy.maximum_score_variance = -0.01;
+    if (ledger.eligible_for_review("candidate", "baseline", "character-humanoid-v2",
+        "quality-suite-2", invalid_policy, &reason)) return 22;
+
+    // A cancelled run must not dilute the completed-run failure rate.
+    auto strict_failure_policy = policy;
+    strict_failure_policy.maximum_failure_rate = 0.12;
+    if (ledger.eligible_for_review("candidate", "baseline", "character-humanoid-v2",
+        "quality-suite-2", strict_failure_policy, &reason)) return 23;
 
     if (ledger.compare("candidate", "baseline", "other-task", "quality-suite-2").comparable) return 7;
     if (ledger.compare("candidate", "baseline", "character-humanoid-v2", "other-suite").comparable) return 8;
