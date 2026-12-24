@@ -134,6 +134,13 @@ int main(){
     captured_engine_body.find("core.crash_recovery")==std::string::npos||
     captured_engine_body.find("audio.clipping_noise")!=std::string::npos||
     captured_engine_body.find("model-generated identifiers or claims are not evidence")==std::string::npos)return 44;
+ const auto aaa_inferred_reply=ai_host.query_ai({"Is the game engine AAA-ready?",""});
+ if(!aaa_inferred_reply.ok||captured_engine_body.find("game.frame_pacing")==std::string::npos||
+    captured_engine_body.find("audio.clipping_noise")!=std::string::npos)return 48;
+ const auto aaa_multidomain_reply=ai_host.query_ai({"AAA readiness of video and music","shared"});
+ if(!aaa_multidomain_reply.ok||captured_engine_body.find("video.frame_integrity")==std::string::npos||
+    captured_engine_body.find("audio.clipping_noise")==std::string::npos||
+    captured_engine_body.find("game.frame_pacing")!=std::string::npos)return 49;
  const auto aaa_all_reply=ai_host.query_ai({"AAA readiness review for all engines","shared"});
  if(!aaa_all_reply.ok||captured_engine_body.find("anime.motion_continuity")==std::string::npos||
     captured_engine_body.find("audio.clipping_noise")==std::string::npos||
@@ -184,5 +191,18 @@ int main(){
  auto aaa_blank_profile=aaa_profile;
  aaa_blank_profile.build_revision=" \t";
  if(evaluate_aaa_readiness(aaa_blank_profile,aaa_assessments).readiness!=Readiness::InvalidProfile)return 47;
+ auto aaa_duplicate=aaa_assessments;
+ aaa_duplicate.push_back(aaa_duplicate.front());
+ const auto duplicate_result=evaluate_aaa_readiness(aaa_profile,aaa_duplicate);
+ if(duplicate_result.readiness!=Readiness::InvalidEvidence||
+    duplicate_result.invalid_evidence_gates!=1||
+    duplicate_result.passed_gates+1!=duplicate_result.required_gates||
+    duplicate_result.results.front().outcome!=GateOutcome::Inconclusive)return 50;
+ auto aaa_bad_outcome=aaa_assessments;
+ aaa_bad_outcome.front().outcome=static_cast<GateOutcome>(255);
+ const auto bad_outcome_result=evaluate_aaa_readiness(aaa_profile,aaa_bad_outcome);
+ if(bad_outcome_result.readiness!=Readiness::InvalidEvidence||
+    bad_outcome_result.invalid_evidence_gates!=1||
+    bad_outcome_result.passed_gates+1!=bad_outcome_result.required_gates)return 51;
  return 0;
 }

@@ -3,7 +3,6 @@
 // WindowsNext C++17. No universal "AAA score": release readiness requires
 // target-specific evidence for every required gate in the selected profile.
 #include <algorithm>
-#include <cctype>
 #include <sstream>
 #include <cstdint>
 #include <string>
@@ -176,6 +175,8 @@ struct AaaReadinessReport {
     std::size_t incomplete_gates = 0;
     std::size_t invalid_evidence_gates = 0;
     std::vector<RequirementResult> results;
+    // Extra records with unknown or unselected IDs are not required gates.
+    std::size_t rejected_assessments = 0;
 };
 
 inline const RequirementSpec* find_requirement(RequirementId id) noexcept {
@@ -184,56 +185,65 @@ inline const RequirementSpec* find_requirement(RequirementId id) noexcept {
     return nullptr;
 }
 
-inline std::string lower_ascii(std::string value) {
-    for (auto& ch : value)
-        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
-    return value;
+// Normalize ASCII tokens with space boundaries. In particular, "detail"
+// is not AI, "right" is not rig, and an embedded identifier is not AAA.
+inline std::string review_tokens(const std::string& value) {
+    std::string out(" ");
+    for (const auto raw : value) {
+        const auto ch = static_cast<unsigned char>(raw);
+        if (ch >= 'A' && ch <= 'Z') out.push_back(static_cast<char>(ch - 'A' + 'a'));
+        else if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9'))
+            out.push_back(static_cast<char>(ch));
+        else if (out.back() != ' ') out.push_back(' ');
+    }
+    if (out.back() != ' ') out.push_back(' ');
+    return out;
+}
+
+inline bool review_has(const std::string& tokens, const char* phrase) {
+    return tokens.find(std::string(" ") + phrase + " ") != std::string::npos;
 }
 
 inline bool is_aaa_review_request(const std::string& prompt) {
-    const auto text = lower_ascii(prompt);
-    return text.find("aaa") != std::string::npos ||
-           text.find("production readiness") != std::string::npos ||
-           text.find("quality audit") != std::string::npos ||
-           text.find("engine audit") != std::string::npos ||
-           text.find("release readiness") != std::string::npos;
+    const auto text = review_tokens(prompt);
+    return review_has(text, "aaa") || review_has(text, "production readiness") ||
+           review_has(text, "quality audit") || review_has(text, "engine audit") ||
+           review_has(text, "release readiness");
 }
 
 inline bool requests_all_engines(const std::string& prompt) {
-    const auto text = lower_ascii(prompt);
-    return text.find("all engines") != std::string::npos ||
-           text.find("all studios") != std::string::npos ||
-           text.find("whole product") != std::string::npos ||
-           text.find("entire product") != std::string::npos;
+    const auto text = review_tokens(prompt);
+    return review_has(text, "all engines") || review_has(text, "all studios") ||
+           review_has(text, "whole product") || review_has(text, "entire product");
 }
 
+inline std::vector<EngineDomain> domains_from_review_text(const std::string& value) {
+    const auto text = review_tokens(value);
+    const auto has = [&](const char* phrase) { return review_has(text, phrase); };
+    std::vector<EngineDomain> domains;
+    if (has("anime") || has("animation") || has("animations") || has("animeanimation")) domains.push_back(EngineDomain::AnimeAnimation);
+    if (has("character") || has("characters") || has("rig") || has("rigging"))
+        domains.push_back(EngineDomain::Character);
+    if (has("stage") || has("world") || has("terrain") || has("stageworld")) domains.push_back(EngineDomain::StageWorld);
+    if (has("audio") || has("music") || has("musicaudio")) domains.push_back(EngineDomain::MusicAudio);
+    if (has("film") || has("cinema") || has("movie") || has("filmcinema")) domains.push_back(EngineDomain::FilmCinema);
+    if (has("video")) domains.push_back(EngineDomain::Video);
+    if (has("render") || has("rendering") || has("graphics")) domains.push_back(EngineDomain::Rendering);
+    if (has("physics")) domains.push_back(EngineDomain::Physics);
+    if (has("simulation") || has("sim make")) domains.push_back(EngineDomain::Simulation);
+    if (has("asset") || has("assets") || has("3d") || has("assetpipeline")) domains.push_back(EngineDomain::AssetPipeline);
+    if (has("ai") || has("hybrid") || has("intelligence") || has("hybridai")) domains.push_back(EngineDomain::HybridAI);
+    if (has("export") || has("package") || has("packaging")) domains.push_back(EngineDomain::Export);
+    if (has("game") || has("games") || has("fps") || has("racing") || has("horror") ||
+        has("platformer") || has("fighting") || has("metroidvania"))
+        domains.push_back(EngineDomain::Game);
+    return domains;
+}
+
+// Preserve the single-domain helper for callers using a specific routing label.
 inline EngineDomain domain_from_task_string(const std::string& task) {
-    const auto text = lower_ascii(task);
-    if (text.find("anime") != std::string::npos) return EngineDomain::AnimeAnimation;
-    if (text.find("character") != std::string::npos || text.find("rig") != std::string::npos)
-        return EngineDomain::Character;
-    if (text.find("stage") != std::string::npos || text.find("world") != std::string::npos ||
-        text.find("terrain") != std::string::npos) return EngineDomain::StageWorld;
-    if (text.find("audio") != std::string::npos || text.find("music") != std::string::npos)
-        return EngineDomain::MusicAudio;
-    if (text.find("film") != std::string::npos || text.find("cinema") != std::string::npos ||
-        text.find("movie") != std::string::npos) return EngineDomain::FilmCinema;
-    if (text.find("video") != std::string::npos) return EngineDomain::Video;
-    if (text.find("render") != std::string::npos || text.find("graphics") != std::string::npos)
-        return EngineDomain::Rendering;
-    if (text.find("physics") != std::string::npos) return EngineDomain::Physics;
-    if (text.find("simulation") != std::string::npos) return EngineDomain::Simulation;
-    if (text.find("asset") != std::string::npos || text.find("3d") != std::string::npos)
-        return EngineDomain::AssetPipeline;
-    if (text.find("ai") != std::string::npos || text.find("hybrid") != std::string::npos)
-        return EngineDomain::HybridAI;
-    if (text.find("export") != std::string::npos || text.find("package") != std::string::npos)
-        return EngineDomain::Export;
-    if (text.find("game") != std::string::npos || text.find("fps") != std::string::npos ||
-        text.find("racing") != std::string::npos || text.find("horror") != std::string::npos)
-        return EngineDomain::Game;
-    if (text.find("animation") != std::string::npos) return EngineDomain::AnimeAnimation;
-    return EngineDomain::SharedCore;
+    const auto domains = domains_from_review_text(task);
+    return domains.empty() ? EngineDomain::SharedCore : domains.front();
 }
 
 // Prompt context is generated from the same acceptance criteria used by the
@@ -242,15 +252,23 @@ inline EngineDomain domain_from_task_string(const std::string& task) {
 inline std::string build_aaa_review_context(const std::string& task_domain,
                                            const std::string& prompt) {
     if (!is_aaa_review_request(prompt)) return {};
-    const bool all = requests_all_engines(prompt);
-    const auto selected = domain_from_task_string(task_domain);
+    const bool all = requests_all_engines(prompt) || requests_all_engines(task_domain) ||
+                     review_tokens(task_domain) == " all ";
+    auto selected = domains_from_review_text(task_domain);
+    // Explicit engine routing wins; shared/default/unrecognized routing uses
+    // the actual user request. Multiple requested domains are not collapsed.
+    if (selected.empty()) selected = domains_from_review_text(prompt);
     std::ostringstream out;
     out << "AAA REVIEW MODE: Do not claim AAA readiness without target/build-specific evidence. "
         << "Separate implemented, compiled, test-passed, runtime-verified, human-reviewed and release-packaged states. "
         << "Missing or inconclusive mandatory gates mean NOT VERIFIED. SharedCore gates always apply. "
         << "Verify artifact references against actual records; model-generated identifiers or claims are not evidence. ";
+    if (!all && selected.empty())
+        out << "Review scope is unspecified; ask which engine/profile is being evaluated "
+            << "before making a domain or product readiness claim. ";
     for (const auto& spec : kRequirements) {
-        if (spec.domain != EngineDomain::SharedCore && !all && spec.domain != selected) continue;
+        if (spec.domain != EngineDomain::SharedCore && !all &&
+            std::find(selected.begin(), selected.end(), spec.domain) == selected.end()) continue;
         out << spec.key << " — " << spec.acceptance << " Evidence policy: ";
         switch (spec.evidence_policy) {
         case EvidencePolicy::AutomatedOrMeasured:
@@ -346,32 +364,27 @@ inline AaaReadinessReport evaluate_aaa_readiness(
         [](EngineDomain a, EngineDomain b) { return static_cast<unsigned>(a) < static_cast<unsigned>(b); });
     domains.erase(std::unique(domains.begin(), domains.end()), domains.end());
 
-    std::vector<RequirementId> seen;
     bool any_failure = false;
     bool any_incomplete = false;
     bool any_invalid = false;
-    // Reject unknown, out-of-profile and duplicate assessments rather than
-    // silently ignoring malformed evidence supplied by an AI/provider.
+    // Extra records are rejected separately from the required-gate accounting.
     for (const auto& assessment : assessments) {
         const auto* spec = find_requirement(assessment.requirement);
         if (spec == nullptr ||
-            static_cast<unsigned>(assessment.outcome) >
-                static_cast<unsigned>(GateOutcome::Inconclusive) ||
-            std::find(domains.begin(), domains.end(), spec->domain) == domains.end() ||
-            std::find(seen.begin(), seen.end(), assessment.requirement) != seen.end()) {
+            std::find(domains.begin(), domains.end(), spec->domain) == domains.end()) {
+            ++report.rejected_assessments;
             any_invalid = true;
-            continue;
         }
-        seen.push_back(assessment.requirement);
     }
     for (const auto& spec : kRequirements) {
         if (std::find(domains.begin(), domains.end(), spec.domain) == domains.end()) continue;
         ++report.required_gates;
         const GateAssessment* found = nullptr;
+        bool duplicate = false;
         for (const auto& assessment : assessments) {
             if (assessment.requirement != spec.id) continue;
             if (found != nullptr) {
-                any_invalid = true;
+                duplicate = true;
                 break;
             }
             found = &assessment;
@@ -383,11 +396,20 @@ inline AaaReadinessReport evaluate_aaa_readiness(
                 false, "Required AAA gate has no assessment."});
             continue;
         }
+        if (duplicate || static_cast<unsigned>(found->outcome) >
+                         static_cast<unsigned>(GateOutcome::Inconclusive)) {
+            ++report.invalid_evidence_gates;
+            any_invalid = true;
+            report.results.push_back({spec.id, spec.domain, GateOutcome::Inconclusive, false,
+                duplicate ? "Duplicate assessments for required AAA gate."
+                          : "Invalid outcome for required AAA gate."});
+            continue;
+        }
         if (!valid_evidence_identity(found->evidence, profile)) {
             ++report.invalid_evidence_gates;
             any_invalid = true;
-            report.results.push_back({spec.id, spec.domain, found->outcome,
-                false, "Evidence is missing or belongs to a different target/build revision."});
+            report.results.push_back({spec.id, spec.domain, GateOutcome::Inconclusive,
+                false, "Evidence is missing or invalid for this target/build revision."});
             continue;
         }
         if (found->outcome == GateOutcome::Fail) {

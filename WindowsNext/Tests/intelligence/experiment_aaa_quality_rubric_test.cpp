@@ -129,6 +129,14 @@ int main() {
     report = evaluate_aaa_readiness(profile, duplicate);
     check(report.readiness == Readiness::InvalidEvidence,
           "Duplicate gate assessments are rejected", failures);
+    check(report.invalid_evidence_gates == 1 && report.passed_gates + 1 == report.required_gates &&
+          !report.results.front().evidence_sufficient &&
+          report.results.front().outcome == GateOutcome::Inconclusive,
+          "Duplicate assessments cannot count as passed or sufficient", failures);
+    std::reverse(duplicate.begin(), duplicate.end());
+    report = evaluate_aaa_readiness(profile, duplicate);
+    check(report.invalid_evidence_gates == 1 && report.passed_gates + 1 == report.required_gates,
+          "Duplicate assessment rejection is order-independent", failures);
 
     auto unknown_requirement = assessments;
     unknown_requirement.push_back({static_cast<RequirementId>(65535),
@@ -137,12 +145,19 @@ int main() {
     report = evaluate_aaa_readiness(profile, unknown_requirement);
     check(report.readiness == Readiness::InvalidEvidence,
           "Unknown requirement identifiers are rejected", failures);
+    check(report.rejected_assessments == 1 && report.invalid_evidence_gates == 0 &&
+          report.passed_gates == report.required_gates,
+          "Unknown extras do not corrupt required gate counts", failures);
 
     auto unknown_outcome = assessments;
     unknown_outcome.front().outcome = static_cast<GateOutcome>(255);
     report = evaluate_aaa_readiness(profile, unknown_outcome);
     check(report.readiness == Readiness::InvalidEvidence,
           "Unknown gate outcomes are rejected", failures);
+    check(report.invalid_evidence_gates == 1 && report.passed_gates + 1 == report.required_gates &&
+          report.results.front().outcome == GateOutcome::Inconclusive &&
+          !report.results.front().evidence_sufficient,
+          "Invalid enum outcomes cannot count as passed or sufficient", failures);
 
     auto no_provenance = assessments;
     for (auto& item : no_provenance) {
@@ -180,6 +195,9 @@ int main() {
     report = evaluate_aaa_readiness(game_only, out_of_profile);
     check(report.readiness == Readiness::InvalidEvidence,
           "One unselected engine gate is rejected in an otherwise valid profile", failures);
+    check(report.rejected_assessments == 1 && report.passed_gates == report.required_gates &&
+          report.invalid_evidence_gates == 0,
+          "Out-of-profile records are counted separately", failures);
 
     auto blank_reference = assessments;
     blank_reference.front().evidence.front().reference = " \t\r\n";
@@ -203,6 +221,34 @@ int main() {
           game_context.find("core.crash_recovery") != std::string::npos &&
           game_context.find("audio.clipping_noise") == std::string::npos,
           "AI prompt context includes selected engine and shared core only", failures);
+    const auto inferred_game = build_aaa_review_context("", "Is the game engine AAA-ready?");
+    check(inferred_game.find("game.frame_pacing") != std::string::npos &&
+          inferred_game.find("audio.clipping_noise") == std::string::npos,
+          "An omitted task domain uses the requested engine", failures);
+    const auto multi_context = build_aaa_review_context("shared", "AAA readiness of video and music");
+    check(multi_context.find("video.frame_integrity") != std::string::npos &&
+          multi_context.find("audio.clipping_noise") != std::string::npos &&
+          multi_context.find("game.frame_pacing") == std::string::npos,
+          "Shared or ambiguous routing includes all explicitly requested domains", failures);
+    const auto ambiguous = build_aaa_review_context("detail", "AAA readiness review");
+    check(ambiguous.find("ai.knowledge_provenance") == std::string::npos &&
+          ambiguous.find("scope is unspecified") != std::string::npos,
+          "Unrecognized scope is explicit rather than mistaken for AI", failures);
+    const auto explicit_domain = build_aaa_review_context("game", "AAA readiness and audio latency");
+    check(explicit_domain.find("game.frame_pacing") != std::string::npos &&
+          explicit_domain.find("audio.clipping_noise") == std::string::npos,
+          "Explicit engine routing has precedence over prompt keywords", failures);
+    check(build_aaa_review_context("game", "Read ID xAAA123 and open a project").empty(),
+          "Embedded AAA substring is not a review request", failures);
+    const auto animation_context = build_aaa_review_context("animation", "AAA readiness");
+    check(animation_context.find("anime.motion_continuity") != std::string::npos,
+          "Animation alias selects anime/animation", failures);
+    check(build_aaa_review_context("MusicAudio", "AAA readiness").find("audio.clipping_noise") != std::string::npos &&
+          build_aaa_review_context("AssetPipeline", "AAA readiness").find("asset.import_roundtrip") != std::string::npos &&
+          build_aaa_review_context("HybridAI", "AAA readiness").find("ai.knowledge_provenance") != std::string::npos,
+          "Canonical compound engine identifiers remain recognized", failures);
+    check(build_aaa_review_context("all engines", "AAA readiness").find("export.package_reopen") != std::string::npos,
+          "Explicit all-engine routing is respected", failures);
     const auto all_context = build_aaa_review_context("shared", "AAA readiness for all engines");
     check(all_context.find("game.frame_pacing") != std::string::npos &&
           all_context.find("anime.motion_continuity") != std::string::npos &&
