@@ -87,7 +87,7 @@ contact. Time zero is left touchdown.
 - The sampler adjusts pelvis height within reach. Invalid rigs, excessive
   landing slopes, missing terrain and unreachable steps return `false` and
   preserve the previous frame. The caller controls stopping or changing track.
-  This API samples a single gait and heading. It does not blend between tracks.
+  This basic overload samples a single gait and heading. It does not blend between tracks.
 
 The [locomotion test](patch38/tests/locomotion_tests.cpp) checks timing,
 support, foot drift, skinned shoe clearance, bone lengths, seeking and error
@@ -97,3 +97,52 @@ The generated mesh keeps its joint and vertex indexing. The root control's
 vertex block now forms the waist between the pelvis and spine. The pelvic
 and ankle surfaces follow their joints rigidly to avoid folding at full stride.
 Regenerate older procedural meshes to pick up the updated weights and geometry.
+
+## Gait transitions, jumping and landing
+
+Use the track overload to change gait while keeping one continuous stride
+clock. The following sequence starts at rest, accelerates into a walk,
+runs, jumps, then slows to a walk and stops.
+
+```cpp
+#include "mtbx/character/locomotion.hpp"
+#include <array>
+
+bool sample_track(const mtbx::procgen::CharacterRig& rig,
+                  const mtbx::procgen::Terrain& terrain, double seconds,
+                  mtbx::character::LocomotionFrame& frame) {
+    using namespace mtbx::character;
+    const LocomotionSettings settings{Gait::Idle, 5.0, 4.0, 0.0};
+    constexpr std::array<GaitSegment, 7> segments{{
+        {Gait::Idle, 2}, {Gait::Walk, 2}, {Gait::Walk, 2},
+        {Gait::Run, 2}, {Gait::Run, 4}, {Gait::Walk, 2}, {Gait::Idle, 2}
+    }};
+    constexpr std::array<Jump, 1> jumps{{{4.06, 4.58}}};
+    return sample_locomotion(rig, terrain, settings, {segments, jumps}, seconds, frame);
+}
+```
+
+Each segment blends to its target over a positive number of alternating
+steps. Repeating the current gait holds it. The nominal step time is 0.5 s
+for idle or walk and 0.35 s for run. A blend uses the average of the
+two step times. The final gait continues after the track ends. Both spans
+are non-owning, so keep their arrays alive while sampling.
+
+Jump times are in track seconds. Playback rate scales the whole track.
+Each jump needs a supported takeoff and landing, 0.22 s of preparation and
+0.26 s of recovery. Schedule events in order with disjoint windows.
+The root follows a 9.81 m/s² ballistic arc between the terrain-adjusted
+endpoints. Flight duration determines height. Both feet leave contact in
+flight and the knees compress during recovery. Read `frame.jump_phase` to
+distinguish this action from the brief unsupported part of a running step.
+`frame.forward_speed` reports speed along the heading in terrain units per
+playback second.
+
+A failed sample leaves the caller's frame intact. The sampler checks the
+active jump's endpoints and terrain beneath each sampled sole. It does
+not sweep between samples or resolve collisions with scene objects.
+
+The [transition tests](patch38/tests/locomotion_transition_tests.cpp)
+cover acceleration, stopping, foot locking and a running jump on rolling
+terrain. The [jump tests](patch38/tests/jump_tests.cpp) cover the flight arc,
+landing, skinned clearance, invalid events and terrain elevation changes.

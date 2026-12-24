@@ -73,6 +73,27 @@ bool transitions(bool rolling) {
   for(std::size_t i=0;i<rig.joints.size();++i)
    CHECK(ik_length(ik_sub(a.pose.world[i].position,b.pose.world[i].position))<1e-5);
  }
+ // Keep the same stride clock across a running jump and return to idle.
+ const std::array<Jump,1> jumps{{{4.06,4.58}}};
+ const LocomotionTrack track{segments,jumps};
+ for(int i=0;i<=480;++i) {
+  LocomotionFrame frame;
+  const double time=static_cast<double>(i)/60.0;
+  if(!sample_locomotion(rig,terrain,settings,track,time,frame)) {
+   std::cerr<<"Combined track failed at "<<time<<'\n';
+   return false;
+  }
+  if(time>=4.06&&time<4.58) {
+   CHECK(frame.jump_phase==JumpPhase::Flight);
+   CHECK(!frame.feet[0].planted&&!frame.feet[1].planted);
+  }
+  if(time>4.84) {
+   LocomotionFrame expected;
+   CHECK(sample(time,expected));
+   CHECK(ik_length(ik_sub(expected.motion.translation,frame.motion.translation))<1e-9);
+  }
+  if(time>=3.84&&time<=4.84) CHECK(evaluate_character_deformation(mesh.mesh,frame.pose.skinning).valid);
+ }
  const std::array<GaitSegment,1> invalid{{{Gait::Walk,0}}};
  CHECK(!sample_locomotion(rig,terrain,settings,{invalid},1.0,prev));
  CHECK(prev.feet[0].planted&&prev.feet[1].planted&&prev.forward_speed==0);
