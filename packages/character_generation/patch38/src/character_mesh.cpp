@@ -107,9 +107,18 @@ Result generate_humanoid_mesh(const procgen::CharacterRecipe& recipe,
    for(std::uint32_t lon=0;lon<=settings.longitude_segments;++lon) {
     const double u=static_cast<double>(lon)/static_cast<double>(settings.longitude_segments);
     const double theta=2.0*pi*u;
-    const procgen::Vec3 normal{ring*std::cos(theta),sy,ring*std::sin(theta)};
-    const procgen::Vec3 position{joint.bind_position.x+rx*normal.x,
-     joint.bind_position.y+ry*normal.y,joint.bind_position.z+rz*normal.z};
+    const procgen::Vec3 unit_sphere_normal{ring*std::cos(theta),sy,ring*std::sin(theta)};
+    const procgen::Vec3 position{joint.bind_position.x+rx*unit_sphere_normal.x,
+     joint.bind_position.y+ry*unit_sphere_normal.y,joint.bind_position.z+rz*unit_sphere_normal.z};
+    // Transform the sphere normal by the inverse transpose of the ellipsoid scale.
+    const double gx=unit_sphere_normal.x/rx;
+    const double gy=unit_sphere_normal.y/ry;
+    const double gz=unit_sphere_normal.z/rz;
+    const double gradient_length=std::sqrt(gx*gx+gy*gy+gz*gz);
+    if(!finite(gradient_length)||gradient_length<=0.0) {
+     out.status={Error::NonFiniteGeometry,"generated character contains an invalid surface normal"}; return out;
+    }
+    const procgen::Vec3 normal{gx/gradient_length,gy/gradient_length,gz/gradient_length};
     if(!finite(position.x)||!finite(position.y)||!finite(position.z)) {
      out.status={Error::NonFiniteGeometry,"generated character contains non-finite vertices"}; return out;
     }
