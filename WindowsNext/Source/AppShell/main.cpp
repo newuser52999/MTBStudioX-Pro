@@ -2775,19 +2775,47 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    // the tiles do not. With MTB_SELF_TEST_SCREENSHOTS set, each page is
    // saved as a BMP there (CI keeps them with the build).
    case Step::StudioPages:{
-    if(!studio_mode){window_self_test_runner.note("classic layout: skipped");ok=true;break;}
+    // Exercise the View menu from the normal Classic startup, then put it
+    // back so the stage, speech and timeline steps still run in Classic.
+    RECT original{};
+    if(studio_mode||!GetWindowRect(w,&original)||!GetMenu(w))break;
+    const auto panels_match=[&](const mtb::app::studio::Page* page){
+     bool found=false;
+     for(const auto& child:window_children){
+      if(GetParent(child.window)!=w)continue;
+      const auto* band=mtb::app::studio::section_of(panel_sections,child.y);
+      if(!band)continue;
+      const bool expected=page?(!page->dashboard&&page->panel==band->id):panel_layout.visible(band->id);
+      if((IsWindowVisible(child.window)!=FALSE)!=expected){
+       window_self_test_runner.note("unexpected visibility for control "+std::to_string(GetDlgCtrlID(child.window)));
+       return false;
+      }
+      if(expected)found=true;
+     }
+     return !page||page->dashboard||found;
+    };
+    if(!panels_match(nullptr))break;
+    const UINT resize_flags=SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE;
+    if(!SetWindowPos(w,nullptr,0,0,mtb::app::studio::default_window_width+GetSystemMetrics(SM_CXVSCROLL),
+                     mtb::app::studio::default_window_height,resize_flags))break;
+    SendMessageW(w,WM_COMMAND,panel_menu_studio,0);
     wchar_t folder[32768]{};
     const DWORD length=GetEnvironmentVariableW(L"MTB_SELF_TEST_SCREENSHOTS",folder,32768);
     const bool shots=length&&length<32768;
     const auto pages=mtb::app::studio::pages(panel_sections);
-    ok=pages.size()==studio_nav.size();
-    unsigned saved=0;
+    ok=studio_mode&&pages.size()>1&&pages.size()==studio_nav.size()&&studio_tiles.size()+1==pages.size();
+    std::size_t checked=0,saved=0;
     for(std::size_t i=0;ok&&i<pages.size();++i){
      SendMessageW(w,WM_COMMAND,MAKEWPARAM(static_cast<WORD>(studio_nav_base+i),BN_CLICKED),reinterpret_cast<LPARAM>(studio_nav[i]));
-     ok=studio_page==pages[i]&&IsWindowVisible(studio_nav[i]);
+     ok=studio_page==pages[i]&&IsWindowVisible(studio_nav[i])&&panels_match(&pages[i]);
      for(std::size_t t=0;ok&&t<studio_tiles.size();++t)ok=IsWindowVisible(studio_tiles[t])==(pages[i].dashboard?TRUE:FALSE);
      // One known control per page where there is one: the dialogue list.
      if(ok)ok=(IsWindowVisible(GetDlgItem(w,303))!=FALSE)==(!pages[i].dashboard&&pages[i].panel==mtb::app::PanelId::TextEditor);
+     if(!ok){
+      window_self_test_runner.note("failed page "+mtb::text::wide_to_utf8(mtb::app::studio::page_title(pages[i])));
+      break;
+     }
+     ++checked;
      if(ok&&shots){
       RedrawWindow(w,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
       RECT rc{};GetClientRect(w,&rc);
@@ -2797,7 +2825,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
       void* bits=nullptr;HBITMAP bmp=CreateDIBSection(screen,&info,DIB_RGB_COLORS,&bits,nullptr,0);
       if(bmp&&bits){
        HGDIOBJ old_bmp=SelectObject(mem,bmp);
-       PrintWindow(w,mem,PW_CLIENTONLY|PW_RENDERFULLCONTENT);
+       const BOOL rendered=PrintWindow(w,mem,PW_CLIENTONLY|PW_RENDERFULLCONTENT);
        SelectObject(mem,old_bmp);
        const DWORD stride=((static_cast<DWORD>(rc.right)*3+3)&~3u),size=stride*static_cast<DWORD>(rc.bottom);
        BITMAPFILEHEADER head{};head.bfType=0x4D42;head.bfOffBits=sizeof(head)+sizeof(info.bmiHeader);head.bfSize=head.bfOffBits+size;
@@ -2806,14 +2834,23 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
        out.write(reinterpret_cast<const char*>(&head),sizeof(head));
        out.write(reinterpret_cast<const char*>(&info.bmiHeader),sizeof(info.bmiHeader));
        out.write(static_cast<const char*>(bits),size);
-       if(out)++saved;
+       out.close();
+       if(rendered&&out)++saved;
       }
       if(bmp)DeleteObject(bmp);
       DeleteDC(mem);ReleaseDC(w,screen);
      }
     }
-    window_self_test_runner.note(std::to_string(pages.size())+" pages"+(shots?", "+std::to_string(saved)+" screenshots":""));
-    show_studio_page(w,{});                                          // back to the Dashboard
+    window_self_test_runner.note(std::to_string(checked)+"/"+std::to_string(pages.size())+" Studio pages checked"+
+                                 (shots?", "+std::to_string(saved)+" screenshots":""));
+    if(studio_mode){
+     show_studio_page(w,{});
+     SendMessageW(w,WM_COMMAND,panel_menu_studio,0);
+    }
+    const BOOL restored=SetWindowPos(w,nullptr,0,0,original.right-original.left,original.bottom-original.top,resize_flags);
+    ok=ok&&checked==pages.size()&&(!shots||saved==checked)&&restored&&!studio_mode&&panels_match(nullptr);
+    for(HWND nav:studio_nav)if(IsWindowVisible(nav))ok=false;
+    for(HWND tile:studio_tiles)if(IsWindowVisible(tile))ok=false;
     break;}
    // The fighting preview's match runs on the 10 ms input timer: tick its
    // box as a click would, then check frames advanced before unticking.
