@@ -43,7 +43,10 @@ int main() {
   check(!may_promote(p), "Never promote an untested proposal");
   check(transition(p, RepairStage::Isolated), "Move proposal into isolated workspace");
   p.tests = TestOutcome::Failed;
-  check(!transition(p, RepairStage::Tested), "Reject failed test completion transition");
+  check(transition(p, RepairStage::Tested), "Record failed isolated test outcome");
+  check(!transition(p, RepairStage::AwaitingApproval),
+        "Failed repair cannot advance to approval");
+  check(transition(p, RepairStage::Isolated), "Return failed candidate to isolated repair");
   p.tests = TestOutcome::Passed;
   check(transition(p, RepairStage::Tested), "Accept passing isolated tests");
   check(transition(p, RepairStage::AwaitingApproval),
