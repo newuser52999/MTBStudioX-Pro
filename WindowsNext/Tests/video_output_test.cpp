@@ -15,17 +15,23 @@ static void recording_audio_test(){
  std::vector<float> input(4*480*2);
  for(size_t i=0;i<input.size();++i)input[i]=float(i)/input.size();
  for(int block=0;block<4;++block)
-  assert(track.append(pcm,input.data()+block*960,480,48000,2,block*20));
+  assert(track.append(pcm,input.data()+block*960,480,48000,2,block*20,1));
  assert(track.frames()==1920);
  assert(pcm.str()==std::string(reinterpret_cast<const char*>(input.data()),input.size()*sizeof(float)));
- assert(track.append(pcm,input.data(),480,48000,2,41500));
+ assert(track.append(pcm,input.data(),480,48000,2,41500,1));
  assert(track.frames()==2400);
+ // A 44 ms delay followed by a burst must not shift the rest of the audio.
+ for(int i=0;i<4;++i)
+  assert(track.append(pcm,input.data()+i*960,480,48000,2,94000+i*20,1));
+ assert(track.frames()==4320);
+ assert(pcm.str().substr(4800*sizeof(float))==
+        std::string(reinterpret_cast<const char*>(input.data()),input.size()*sizeof(float)));
  // A real pause advances the file position and retains the complete next block.
  std::string padded(6000*2*sizeof(float),char(0));
  std::ostringstream after_gap(padded);
  track.reset();
- assert(track.append(after_gap,input.data(),480,48000,2,0));
- assert(track.append(after_gap,input.data()+960,480,48000,2,100000));
+ assert(track.append(after_gap,input.data(),480,48000,2,0,1));
+ assert(track.append(after_gap,input.data()+960,480,48000,2,100000,2));
  assert(track.frames()==5280);
  assert(after_gap.str().substr(960*sizeof(float),8640*sizeof(float))==std::string(8640*sizeof(float),char(0)));
  assert(after_gap.str().substr(9600*sizeof(float),960*sizeof(float))==
@@ -33,9 +39,9 @@ static void recording_audio_test(){
  track.reset();
  std::ostringstream mono;
  for(int block=0;block<441;++block)
-  assert(track.append(mono,input.data(),100,44100,1,block*1000000ull/441));
+  assert(track.append(mono,input.data(),100,44100,1,block*1000000ull/441,1));
  assert(track.frames()==48000&&mono.str().size()==48000*2*sizeof(float));
- assert(!track.append(mono,nullptr,480,48000,2,0));
+ assert(!track.append(mono,nullptr,480,48000,2,0,1));
 }
 int main(int argc,char** argv){
  recording_audio_test();

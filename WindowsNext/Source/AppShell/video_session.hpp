@@ -124,10 +124,10 @@ public:
   return true;
  }
  // Called on the application thread for each accepted WASAPI block.
- void audio(const float* data,size_t count,const audio::AudioFormat& f){
+ void audio(const float* data,size_t count,const audio::AudioFormat& f,std::uint64_t generation=0){
   if(!recording()||!f.sample_rate||!f.channels||audio_error)return;
   auto elapsed=std::chrono::duration_cast<std::chrono::microseconds>(Clock::now()-epoch).count();
-  audio_error=!track.append(pcm,data,count,f.sample_rate,f.channels,elapsed);
+  audio_error=!track.append(pcm,data,count,f.sample_rate,f.channels,elapsed,generation);
  }
  void start(HWND window,const Settings& config,const Path& out){
   GUID id{};wchar_t suffix[40]{};
