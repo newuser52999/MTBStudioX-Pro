@@ -12,7 +12,7 @@ constexpr int fps=24;
 inline const QStringList moves{"wide","portrait","track","reveal"};
 inline const QStringList palettes{"ember","polar","lagoon"};
 inline const QStringList gaits{"idle","walk","run","journey"};
-inline const QStringList qualities{"draft","hd","full"};
+inline const QStringList qualities{"draft","hd","full","qhd","uhd","8k"};
 struct Shot { int move,start,count; };
 struct Recipe {
  QString name,shots="wide:72,portrait:48,reveal:96";

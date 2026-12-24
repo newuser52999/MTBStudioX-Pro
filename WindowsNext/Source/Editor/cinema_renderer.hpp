@@ -7,6 +7,7 @@
 
 namespace mtb::editor::cinema {
 QSurfaceFormat format();
+QString media_tool(const QString& name);
 // The surface is created/destroyed by the GUI. Each renderer and context
 // lives on the one thread which uses it.
 class Renderer {
@@ -19,6 +20,10 @@ public:
  QString driver()const;
  QImage frame(const Scene& scene,int index);
 };
+struct RenderInfo {
+ QString driver,codec;
+ bool hardware()const;
+};
 QString encode_movie(QOffscreenSurface& surface,const Scene& scene,const QString& output,
-                     const std::function<void(int)>& progress);
+                     RenderInfo& info,const std::function<void(int,const QString&)>& progress);
 }

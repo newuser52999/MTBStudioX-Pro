@@ -1,6 +1,10 @@
 @echo off
 setlocal
 cd /d "%~dp0"
+if exist "media\ffmpeg.exe" (
+  cd /d "%~dp0media"
+  goto verify
+)
 if exist "ffmpeg.exe" goto verify
 echo This downloads the Gyan.FFmpeg Windows package via Microsoft WinGet.
 echo Only ffmpeg.exe is copied beside MTBStudioX. No PATH changes are made.

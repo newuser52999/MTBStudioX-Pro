@@ -4,8 +4,9 @@ class QWidget;
 namespace mtb::editor {
 class EditorDocument;
 namespace cinema {
-quint64 edit(EditorDocument& doc,QWidget* parent);
+struct RenderInfo;
+quint64 edit(EditorDocument& doc,QWidget* parent,RenderInfo* report=nullptr);
 bool smoke(QString& report);
-int test(const QString& output,bool full_hd);
+int test(const QString& output,int quality,bool require_gpu=false);
 }
 }

@@ -30,7 +30,7 @@ class Menu {
  void launch(HWND w,UINT command,Dx12Viewport& view,Dx12Device& device,bool ready){
   std::error_code ec;
   if(!std::filesystem::is_regular_file(ffmpeg(),ec)){
-   info(w,L"Install a trusted Windows FFmpeg build as ffmpeg.exe beside MTBStudioX Pro.exe. See VIDEO.md.");return;
+   info(w,L"Missing media/ffmpeg.exe. Repair the installation or extract the complete portable ZIP.");return;
   }
   auto s=options;
   const bool live=command<41010;

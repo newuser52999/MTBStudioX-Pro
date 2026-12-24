@@ -23,7 +23,7 @@ inline std::uint64_t frame_ns(std::uint64_t index,unsigned fps){
  return index/fps*1000000000ull+(index%fps)*1000000000ull/fps;
 }
 inline std::wstring encoder_name(Codec codec,Encoder encoder){
- const wchar_t* software[]={L"libx264",L"libx265",L"libsvtav1"};
+ const wchar_t* software[]={L"libx264",L"libx265",L"libaom-av1"};
  const wchar_t* prefix[]={L"h264",L"hevc",L"av1"};
  const wchar_t* suffix[]={L"",L"_amf",L"_nvenc",L"_qsv"};
  auto i=static_cast<unsigned>(codec),j=static_cast<unsigned>(encoder);
@@ -71,8 +71,9 @@ inline Args encode(Settings s,const std::wstring& out){
  a.insert(a.end(),{L"-vf",filter,L"-c:v",encoder_name(s.codec,s.encoder),
   L"-pix_fmt",s.hdr?(s.encoder==Encoder::CPU?L"yuv420p10le":L"p010le"):L"yuv420p"});
  if(s.encoder==Encoder::CPU){
-  a.insert(a.end(),{L"-preset",s.codec==Codec::AV1?L"10":live?L"ultrafast":L"fast",
-                   L"-crf",s.codec==Codec::AV1?L"26":L"18"});
+  if(s.codec==Codec::AV1)
+   a.insert(a.end(),{L"-cpu-used",L"8",L"-row-mt",L"1",L"-b:v",L"0",L"-crf",L"26"});
+  else a.insert(a.end(),{L"-preset",live?L"ultrafast":L"fast",L"-crf",L"18"});
  }else a.insert(a.end(),{L"-b:v",s.fps==60?L"20M":s.fps==120?L"40M":L"80M"});
  if(s.hdr&&s.encoder==Encoder::CPU&&s.codec==Codec::HEVC)a.insert(a.end(),{L"-x265-params",L"colorprim=9:transfer=16:colormatrix=9"});
  if(s.hdr)a.insert(a.end(),{L"-color_primaries",L"bt2020",L"-color_trc",L"smpte2084",L"-colorspace",L"bt2020nc"});
