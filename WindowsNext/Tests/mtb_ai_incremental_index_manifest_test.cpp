@@ -15,7 +15,7 @@ static mtb::ai::architecture::IndexedFileRecord record(
 
 int main() {
     using namespace mtb::ai::architecture;
-    IncrementalIndexManifest manifest("rev-manifest");
+    IncrementalIndexManifest manifest("newuser52999/MTBStudioX-Pro", "rev-manifest");
     const auto a = record("src/game.cpp",
         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
     const auto b = record("src/physics.cpp",
@@ -49,7 +49,7 @@ int main() {
     if (!report.valid || report.removed != 1 || removed_deltas.size() != 3) return 5;
 
     const auto serialized = manifest.serialize();
-    IncrementalIndexManifest restored("rev-manifest");
+    IncrementalIndexManifest restored("newuser52999/MTBStudioX-Pro", "rev-manifest");
     std::string error;
     if (!restored.load(serialized, &error) || !error.empty() ||
         restored.records().size() != manifest.records().size()) return 6;
@@ -58,10 +58,10 @@ int main() {
     auto tampered = serialized;
     const auto marker = tampered.find("src");
     if (marker != std::string::npos) tampered[marker] = 'x';
-    IncrementalIndexManifest rejected("rev-manifest");
+    IncrementalIndexManifest rejected("newuser52999/MTBStudioX-Pro", "rev-manifest");
     if (rejected.load(tampered, &error)) return 8;
 
-    IncrementalIndexManifest wrong_revision("rev-other");
+    IncrementalIndexManifest wrong_revision("another/repository", "rev-other");
     if (wrong_revision.load(serialized, &error)) return 9;
 
     auto unsafe = record("../escape.cpp",
@@ -75,8 +75,8 @@ int main() {
     const auto invalid = manifest.compare(duplicate, report);
     if (report.valid || !invalid.empty() || report.error.empty()) return 12;
 
-    auto trailing = serialized + "garbage";
-    IncrementalIndexManifest trailing_rejected("rev-manifest");
-    if (trailing_rejected.load(trailing, &error)) return 13;
+    // A new commit loads the previous manifest, compares hashes, then upserts only changed files.\n    IncrementalIndexManifest next_commit("newuser52999/MTBStudioX-Pro", "rev-next");\n    if (!next_commit.load(serialized, &error)) return 14;\n    auto next_a = a;\n    next_a.source_revision = "rev-next";\n    auto next_changed = changed;\n    next_changed.source_revision = "rev-next";\n    ManifestReport next_report;\n    const auto next_delta = next_commit.compare({next_a, next_changed}, next_report);\n    if (!next_report.valid || next_report.unchanged != 2 || next_report.removed != 1) return 15;\n    if (!next_commit.upsert(next_a) || !next_commit.upsert(next_changed)) return 16;\n\n    auto trailing = serialized + "garbage";
+    IncrementalIndexManifest trailing_rejected("newuser52999/MTBStudioX-Pro", "rev-manifest");
+    if (trailing_rejected.load(trailing, &error)) return 17;
     return 0;
 }
