@@ -1,6 +1,7 @@
 #pragma once
 #include "ai_knowledge_learning.hpp"
 #include "../mtb_ai_intelligence.hpp"
+#include "build_recall.hpp"
 #include <memory>
 #include <optional>
 
@@ -15,6 +16,7 @@ struct LocalInferenceEvidence {
 };
 
 class LocalLearningContext {
+ std::filesystem::path builds_;
  std::shared_ptr<const v2::EnhancedEpisodicMemoryStore> store_;
  std::shared_ptr<const v2::EnhancedKnowledgeBase> knowledge_;
  std::optional<v2::HardwareBenchmarkTarget> target_;
@@ -30,6 +32,10 @@ class LocalLearningContext {
   }
  }
 public:
+ void set_build_history(std::filesystem::path file) {builds_=std::move(file);}
+ std::optional<v2::KnowledgeMatch> build_match(const std::string& prompt)const {
+  return build_recall::find(builds_,prompt);
+ }
  void attach(std::shared_ptr<const v2::EnhancedEpisodicMemoryStore> store,
              std::shared_ptr<const v2::EnhancedKnowledgeBase> knowledge={}) {
   store_=std::move(store);

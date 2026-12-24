@@ -12,6 +12,8 @@ struct Preferences {
  std::string endpoint="http://127.0.0.1:8080";
  std::string model;
 
+ bool offline_only()const {return model=="@offline";}
+
  LocalLlmConfig config()const {
   LocalLlmConfig cfg;
   cfg.runtime=LocalModelRuntimeKind::GenericOpenAICompat;
@@ -19,7 +21,7 @@ struct Preferences {
   cfg.device_provider=Provider::LocalCpu;
   cfg.base_url=endpoint;
   cfg.model_id=model;
-  cfg.enabled=true;
+  cfg.enabled=!offline_only();
   cfg.require_discovered_model=true;
   cfg.timeout_ms=30000;
   cfg.max_tokens=256;
@@ -115,8 +117,9 @@ struct Connection {
   references=load_store(directory/"knowledge.mtbknowledge",knowledge);
   lesson_count=memory?memory->size():0;
   reference_count=knowledge?knowledge->size():0;
+  learning.set_build_history(directory/"build_lessons.tsv");
   learning.attach(std::move(memory),std::move(knowledge));
-  status=provider.probe_models().status;
+  status=preferences.offline_only()?LocalModelProbeStatus::Disabled:provider.probe_models().status;
  }
 
  // Run on a private snapshot. A project may have other providers registered,
@@ -127,7 +130,7 @@ struct Connection {
   runtime.configure_policy(true,false,false,false);
   runtime.register_provider(&provider);
   auto result=runtime.execute(request,false,Provider::LocalCpu,domain);
-  if(result.ok&&!result.used_offline_fallback)return result;
+  if(result.ok&&(!result.used_offline_fallback||!result.local_evidence_ids.empty()))return result;
 
   // Without a model, prefer an attributed excerpt to generic built-in advice.
   const auto evidence=learning.recall(request.prompt,domain,request.max_context_hits);

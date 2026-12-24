@@ -28,7 +28,7 @@ private:
  std::future<std::shared_ptr<Connection>> opening_;
  std::future<ai::AiTaskResponse> answering_;
  std::future<ai::LocalModelProbeResult> listing_;
- std::wstring status_=L"Start a local server, then use Find models or enter its model ID.";
+ std::wstring status_=L"Use Find models or enter @offline to search saved guidance without a server.";
  std::wstring stores_;
  bool initial_project_=true;
  bool discard_reply_=false;
@@ -176,6 +176,8 @@ private:
   if(initial_project_&&!engine_.project().ai().enabled())
    engine_.project().configure_ai(sim_make::AiProvider::Local,true,false);
   switch(connection_->status){
+   case ai::LocalModelProbeStatus::Disabled:
+    status_=L"Offline mode. Ask about a test name, file or compiler error.";break;
    case ai::LocalModelProbeStatus::Ready:
     status_=L"Ready  |  "+wide(connection_->preferences.model);break;
    case ai::LocalModelProbeStatus::ModelUnavailable:

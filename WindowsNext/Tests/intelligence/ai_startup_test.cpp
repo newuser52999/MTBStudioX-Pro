@@ -122,5 +122,52 @@ int main() {
     CHECK(partial.references==StoreStatus::Recovered && partial.reference_count==1);
     CHECK(partial.learning.recall("Zephyr",ai::StudioDomain::Game,1).references.size()==1);
     CHECK(requests==1);
+    // Use a fixture written after connection, just like an in-progress build.
+    const auto index=dir/"build_lessons.tsv";
+    const std::string header="MTBBUILD 1\n";
+    const std::string row="build:0123456789abcdef\tmesh_compile_test\tlocal 1 -> 2\tC2220 mesh.cpp\t";
+    const std::string broad="build:fedcba9876543210\tcompile\tlocal 1 -> 4\tC2220 mesh.cpp C3861 more.cpp\tBroad fix.\n";
+    std::ofstream(index,std::ios::binary)<<header<<broad<<row<<"Check the index type.\n";
+    question.prompt="Why did mesh_compile_test fail with C2220?";
+    CHECK(missing.answer(runtime,question,ai::StudioDomain::Game).local_evidence_ids.empty());
+    question.max_context_hits=1;
+    const auto build=missing.answer(runtime,question,ai::StudioDomain::Game);
+    CHECK(build.ok && build.used_offline_fallback && !build.used_remote);
+    CHECK(build.local_evidence_ids==std::vector<std::string>{"build:0123456789abcdef"});
+    CHECK(build.text.find("index type")!=std::string::npos);
+    CHECK(missing.learning.build_match("C2220")->entry.id==build.local_evidence_ids.front());
+    CHECK(missing.learning.build_match("C3861")->entry.id=="build:fedcba9876543210");
+    auto offlineProfile=profile;
+    offlineProfile.model="@offline";
+    const auto previousProbes=probes;
+    Connection noServer(offlineProfile,transport);
+    noServer.open(dir);
+    CHECK(noServer.status==ai::LocalModelProbeStatus::Disabled && !noServer.provider.ready());
+    CHECK(noServer.answer(runtime,question,ai::StudioDomain::Game).text==build.text);
+    CHECK(probes==previousProbes && requests==1);
+    CHECK(!missing.learning.build_match("Draw a mesh with a character"));
+    CHECK(!missing.learning.build_match("Why did my build fail?"));
+    std::ofstream(index,std::ios::binary)<<header<<row<<"Recheck \"width\" after rebuild.\n";
+    CHECK(missing.learning.build_match(question.prompt)->entry.content.find("Recheck")==0);
+    bool delivered=false;
+    Connection loopback(profile,[&](const ai::LocalHttpRequest& req){
+        if(req.method=="GET")return transport(req);
+        delivered=req.body.find("UNVERIFIED")!=std::string::npos &&
+            req.body.find("Recheck")!=std::string::npos && req.body.find("build:0123456789abcdef")!=std::string::npos;
+        return ai::LocalHttpResponse{200,R"({"choices":[{"message":{"content":"model fixture"}}]})"};
+    });
+    loopback.open(dir);
+    runtime.learning()=loopback.learning;
+    CHECK(runtime.register_provider(&loopback.provider));
+    question.learn_on_success=true;
+    question.learn_entry_id="private-note";
+    const auto reply=runtime.execute(question,false);
+    CHECK(delivered && reply.ok && !reply.used_offline_fallback && !reply.used_remote);
+    CHECK(reply.local_evidence_ids==build.local_evidence_ids && !runtime.knowledge().find("private-note"));
+    runtime.clear_providers();
+    for(const auto& bad:{header+row+"truncated",header+row+"bad\textra\n",std::string(524289,'x')}){
+        std::ofstream(index,std::ios::binary)<<bad;
+        CHECK(!missing.learning.build_match(question.prompt));
+    }
     return 0;
 }

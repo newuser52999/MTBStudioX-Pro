@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.20)
+project(ask_build LANGUAGES CXX)
+find_package(Threads REQUIRED)
+add_executable(ask_build ask.cpp)
+target_compile_features(ask_build PRIVATE cxx_std_17)
+target_link_libraries(ask_build PRIVATE Threads::Threads)

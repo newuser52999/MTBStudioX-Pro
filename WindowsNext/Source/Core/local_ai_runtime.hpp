@@ -148,6 +148,7 @@ public:
   auto caps=probe_capabilities(request.domain,npu_hardware_detected);
 
   // Try local providers first (with immediate per-request fallback across NPU -> GPU -> CPU).
+  const auto build=request.max_context_hits?learning_.build_match(request.prompt):std::nullopt;
   std::optional<LocalInferenceEvidence> evidence;
   std::vector<LocalKnowledgeMatch> local_hits;
   for(int attempt=0;attempt<4;++attempt){
@@ -159,11 +160,13 @@ public:
    std::string text,prov;
    const bool accepts_evidence=provider->accepts_local_evidence();
    if(accepts_evidence&&!evidence){
-    evidence=learning_.recall(request.prompt,target_studio,request.max_context_hits);
+    const auto budget=std::min<std::size_t>(request.max_context_hits,3);
+    evidence=learning_.recall(request.prompt,target_studio,budget-(build?1u:0u));
+    if(build)evidence->references.insert(evidence->references.begin(),*build);
     if(request.max_context_hits)evidence->warnings=reasoning.warnings;
     // Share the caller's reference budget across durable and legacy stores.
     const auto used=evidence->records.size()+evidence->references.size();
-    const auto remaining=request.max_context_hits-used;
+    const auto remaining=budget-used;
     local_hits.assign(hits.begin(),hits.begin()+std::min(remaining,hits.size()));
    }
    const bool answered=accepts_evidence?
@@ -182,7 +185,10 @@ public:
     response.text=std::move(text);
     response.provenance=prov.empty()?"local-provider":std::move(prov);
     for(const auto& h:response.context_hits)intelligence_.knowledge().record_use(h.entry.id);
-    if(request.learn_on_success&&!request.learn_entry_id.empty()){
+    // A build-derived answer must never enter the legacy store used by remote fallback.
+    if(build&&accepts_evidence&&request.learn_on_success){
+     response.warnings.push_back("Build guidance stays local and is not saved as general knowledge.");
+    }else if(request.learn_on_success&&!request.learn_entry_id.empty()){
      // A reply is a candidate note. Only explicit outcome reports count as evidence.
      auto& kb=intelligence_.knowledge();
      if(kb.find(request.learn_entry_id)){
@@ -197,6 +203,17 @@ public:
    health_.record_failure(chosen,tick_);
    for(auto& c:caps)if(c.provider==chosen)c.ready=false;
    if(chosen==preferred)preferred=Provider::None;
+  }
+
+  // Keep build questions with matching evidence local even on provider failure.
+  if(build){
+   response.ok=true;
+   response.used_offline_fallback=true;
+   response.context_hits.clear();
+   response.local_evidence_ids.push_back(build->entry.id);
+   response.provenance=build->entry.source;
+   response.text="[Build history, unverified] "+build->entry.title+"\n"+build->entry.content;
+   return response;
   }
 
   // Only attempt remote provider if explicitly allowed by both project policy and request.
