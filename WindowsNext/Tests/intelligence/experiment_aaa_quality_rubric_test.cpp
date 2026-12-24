@@ -71,6 +71,39 @@ int main() {
         return evaluate_aaa_readiness(p, a, fixture_verifier);
     };
     auto assessments = complete_profile();
+    // Independent immutable synthetic authority. It never receives the claim.
+    const auto trusted_snapshot = assessments;
+    const auto bound = make_bound_evidence_verifier(
+        [&](const AaaProfile&, const RequirementSpec& spec, ResolvedGateAssessment& resolved) {
+            const auto it = std::find_if(trusted_snapshot.begin(), trusted_snapshot.end(),
+                [&](const GateAssessment& a) { return a.requirement == spec.id; });
+            if (it == trusted_snapshot.end()) return false;
+            resolved = {profile.profile_id, profile.target_id, profile.build_revision, *it};
+            return true;
+        });
+    check(evaluate_aaa_readiness(profile, assessments, bound).readiness == Readiness::ReadyForRelease,
+          "Independent bound synthetic snapshot matches the complete gate set", failures);
+    auto changed_claim = assessments;
+    changed_claim.front().outcome = GateOutcome::Fail;
+    check(evaluate_aaa_readiness(profile, changed_claim, bound).readiness == Readiness::InvalidEvidence,
+          "Cannot substitute another outcome for an independently verified outcome", failures);
+    changed_claim = assessments;
+    changed_claim.front().evidence.front().kind = EvidenceKind::MeasuredBenchmark;
+    check(evaluate_aaa_readiness(profile, changed_claim, bound).readiness == Readiness::InvalidEvidence,
+          "Cannot relabel an authentic test as a benchmark", failures);
+    changed_claim = assessments;
+    changed_claim.front().evidence.push_back(changed_claim.front().evidence.front());
+    check(evaluate_aaa_readiness(profile, changed_claim, bound).readiness == Readiness::InvalidEvidence,
+          "Cannot add evidence to a verified snapshot", failures);
+    changed_claim = assessments;
+    for (auto& a : changed_claim) std::reverse(a.evidence.begin(), a.evidence.end());
+    check(evaluate_aaa_readiness(profile, changed_claim, bound).readiness == Readiness::ReadyForRelease,
+          "Evidence order does not change snapshot identity", failures);
+    auto replay_profile = profile;
+    replay_profile.profile_id = "different-profile";
+    check(evaluate_aaa_readiness(replay_profile, assessments, bound).readiness == Readiness::InvalidEvidence,
+          "Cannot replay a verified gate across profile IDs", failures);
+    check(!make_bound_evidence_verifier({}), "Missing resolver cannot confer trust", failures);
     auto unverified = evaluate_aaa_readiness(profile, assessments);
     check(unverified.readiness == Readiness::Incomplete &&
           unverified.passed_gates == 0 &&

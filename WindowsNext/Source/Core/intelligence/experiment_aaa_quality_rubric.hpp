@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <string>
 #include <vector>
+#include <utility>
 
 namespace mtb::ai::v2::quality {
 
@@ -264,7 +265,8 @@ inline std::string build_aaa_review_context(const std::string& task_domain,
         << "Separate implemented, compiled, test-passed, runtime-verified, human-reviewed and release-packaged states. "
         << "Missing or inconclusive mandatory gates mean NOT VERIFIED. SharedCore gates always apply. "
         << "Verify artifact references against actual records; model-generated identifiers or claims are not evidence. "
-        << "Without a trusted artifact verifier, report the gate as unverified, even if IDs and evidence types match. ";
+        << "Without a trusted artifact verifier, report the gate as unverified, even if IDs and evidence types match. "
+        << "Require independently resolved profile, target, revision, gate, outcome and complete evidence set; never reuse another gate or build as proof. ";
     if (!all && selected.empty())
         out << "Review scope is unspecified; ask which engine/profile is being evaluated "
             << "before making a domain or product readiness claim. ";
@@ -351,6 +353,47 @@ inline bool satisfies_evidence_policy(const RequirementSpec& spec,
 using EvidenceVerifier = std::function<bool(const AaaProfile&,
                                             const RequirementSpec&,
                                             const GateAssessment&)>;
+
+// Adapter for the application-owned artifact/review authority. The resolver
+// must independently authenticate artifacts and evaluate the full criterion,
+// and must return the authoritative gate snapshot, not echo a model claim.
+// This adapter binds that snapshot to the submitted assessment; it does not
+// implement cryptographic authentication or confer trust on a learning ledger.
+struct ResolvedGateAssessment {
+    std::string profile_id;
+    std::string target_id;
+    std::string build_revision;
+    GateAssessment assessment;
+};
+
+using GateAssessmentResolver = std::function<bool(const AaaProfile&,
+    const RequirementSpec&, ResolvedGateAssessment&)>;
+
+inline EvidenceVerifier make_bound_evidence_verifier(GateAssessmentResolver resolver) {
+    if (!resolver) return {};
+    return [resolve = std::move(resolver)](const AaaProfile& profile,
+        const RequirementSpec& spec, const GateAssessment& claim) {
+        // Bound the comparison of evidence sets, independent of input order.
+        constexpr std::size_t max_records = 256;
+        if (claim.requirement != spec.id || claim.evidence.size() > max_records ||
+            !valid_evidence_identity(claim.evidence, profile)) return false;
+        ResolvedGateAssessment authoritative;
+        if (!resolve(profile, spec, authoritative) ||
+            authoritative.profile_id != profile.profile_id ||
+            authoritative.target_id != profile.target_id ||
+            authoritative.build_revision != profile.build_revision) return false;
+        const auto& actual = authoritative.assessment;
+        if (actual.requirement != spec.id || actual.outcome != claim.outcome ||
+            actual.evidence.size() != claim.evidence.size() ||
+            !valid_evidence_identity(actual.evidence, profile)) return false;
+        return std::is_permutation(claim.evidence.begin(), claim.evidence.end(),
+            actual.evidence.begin(), actual.evidence.end(),
+            [](const EvidenceRecord& a, const EvidenceRecord& b) {
+                return a.kind == b.kind && a.reference == b.reference &&
+                       a.target_id == b.target_id && a.build_revision == b.build_revision;
+            });
+    };
+}
 
 inline AaaReadinessReport evaluate_aaa_readiness(
     const AaaProfile& profile,

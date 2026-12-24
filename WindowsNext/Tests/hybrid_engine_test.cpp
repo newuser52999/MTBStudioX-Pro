@@ -189,6 +189,23 @@ int main(){
  const auto evaluate_fixture=[&](const AaaProfile& p,const std::vector<GateAssessment>& a){
   return evaluate_aaa_readiness(p,a,aaa_fixture);
  };
+ // Exercise the actual binding adapter using an independent synthetic snapshot.
+ const auto trusted_aaa_snapshot=aaa_assessments;
+ const auto bound_aaa=make_bound_evidence_verifier(
+  [&](const AaaProfile&,const RequirementSpec& spec,ResolvedGateAssessment& resolved){
+   for(const auto& a:trusted_aaa_snapshot)if(a.requirement==spec.id){
+    resolved={aaa_profile.profile_id,aaa_profile.target_id,aaa_profile.build_revision,a};
+    return true;
+   }
+   return false;
+  });
+ if(evaluate_aaa_readiness(aaa_profile,aaa_assessments,bound_aaa).readiness!=Readiness::ReadyForRelease)return 54;
+ auto replay=aaa_profile;replay.profile_id="other-profile";
+ if(evaluate_aaa_readiness(replay,aaa_assessments,bound_aaa).readiness!=Readiness::InvalidEvidence)return 55;
+ auto relabel=aaa_assessments;relabel.front().evidence.front().kind=EvidenceKind::MeasuredBenchmark;
+ if(evaluate_aaa_readiness(aaa_profile,relabel,bound_aaa).readiness!=Readiness::InvalidEvidence)return 56;
+ auto altered_outcome=aaa_assessments;altered_outcome.front().outcome=GateOutcome::Fail;
+ if(evaluate_aaa_readiness(aaa_profile,altered_outcome,bound_aaa).readiness!=Readiness::InvalidEvidence)return 57;
  const auto no_verifier=evaluate_aaa_readiness(aaa_profile,aaa_assessments);
  if(no_verifier.readiness!=Readiness::Incomplete||no_verifier.passed_gates!=0||
     no_verifier.incomplete_gates!=no_verifier.required_gates)return 52;
