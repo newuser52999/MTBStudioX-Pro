@@ -42,6 +42,34 @@ StageResult prepare_stage(const StageBuildSettings& settings) {
     settings.scatter.max_z>settings.terrain.size_z) {
   out.status={Error::InvalidScatterBounds,"scatter bounds must remain inside terrain extents"}; return out;
  }
+ // Match the generator's hard limits before computing mesh counts.
+ const auto sx=settings.terrain.samples_x, sz=settings.terrain.samples_z;
+ const auto planned_vertices=static_cast<std::uint64_t>(sx)*sz;
+ if(sx<2U||sz<2U||planned_vertices>1'048'576ULL) {
+  out.status={Error::TerrainGenerationFailed,"terrain dimensions exceed generator limits"}; return out;
+ }
+ if(settings.scatter.requested_count>4096U) {
+  out.status={Error::ScatterGenerationFailed,"scatter count exceeds generator limit"}; return out;
+ }
+ const auto planned_indices=static_cast<std::uint64_t>(sx-1U)*(sz-1U)*6U;
+ if(planned_vertices>settings.budget.max_vertices) {
+  out.status={Error::VertexBudgetExceeded,"planned terrain exceeds vertex budget"}; return out;
+ }
+ if(planned_indices/3U>settings.budget.max_triangles) {
+  out.status={Error::TriangleBudgetExceeded,"planned terrain exceeds triangle budget"}; return out;
+ }
+ // Include the scatter reservation even if spacing prevents filling it.
+ std::uint64_t planned_bytes=0U;
+ if(!add_bytes(planned_bytes,planned_vertices,sizeof(procgen::MeshVertex))||
+    !add_bytes(planned_bytes,planned_indices,sizeof(std::uint32_t))||
+    !add_bytes(planned_bytes,planned_vertices,sizeof(double))||
+    !add_bytes(planned_bytes,planned_vertices,sizeof(procgen::Vec3))||
+    !add_bytes(planned_bytes,settings.scatter.requested_count,sizeof(procgen::Placement))) {
+  out.status={Error::SizeOverflow,"planned stage memory estimate overflowed"}; return out;
+ }
+ if(planned_bytes>settings.budget.max_memory_bytes) {
+  out.status={Error::MemoryBudgetExceeded,"planned stage exceeds configured memory budget"}; return out;
+ }
  auto terrain=procgen::generate_terrain(settings.terrain);
  if(!terrain.status) {
   out.status={Error::TerrainGenerationFailed,terrain.status.detail}; return out;
@@ -63,14 +91,14 @@ StageResult prepare_stage(const StageBuildSettings& settings) {
   out.status={Error::TriangleBudgetExceeded,"generated terrain exceeds triangle budget"}; return out;
  }
  std::uint64_t bytes=0U;
- if(!add_bytes(bytes,vertices,static_cast<std::uint64_t>(sizeof(procgen::MeshVertex)))||
-    !add_bytes(bytes,static_cast<std::uint64_t>(mesh.mesh.indices.size()),
+ if(!add_bytes(bytes,static_cast<std::uint64_t>(mesh.mesh.vertices.capacity()),static_cast<std::uint64_t>(sizeof(procgen::MeshVertex)))||
+    !add_bytes(bytes,static_cast<std::uint64_t>(mesh.mesh.indices.capacity()),
                static_cast<std::uint64_t>(sizeof(std::uint32_t)))||
-    !add_bytes(bytes,static_cast<std::uint64_t>(terrain.terrain.heights.size()),
+    !add_bytes(bytes,static_cast<std::uint64_t>(terrain.terrain.heights.capacity()),
                static_cast<std::uint64_t>(sizeof(double)))||
-    !add_bytes(bytes,static_cast<std::uint64_t>(terrain.terrain.normals.size()),
+    !add_bytes(bytes,static_cast<std::uint64_t>(terrain.terrain.normals.capacity()),
                static_cast<std::uint64_t>(sizeof(procgen::Vec3)))||
-    !add_bytes(bytes,static_cast<std::uint64_t>(scatter.placements.size()),
+    !add_bytes(bytes,static_cast<std::uint64_t>(scatter.placements.capacity()),
                static_cast<std::uint64_t>(sizeof(procgen::Placement)))) {
   out.status={Error::SizeOverflow,"stage memory estimate overflowed"}; return out;
  }
