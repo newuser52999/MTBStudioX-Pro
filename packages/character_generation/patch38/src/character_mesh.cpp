@@ -1,0 +1,151 @@
+#include "mtbx/character/character_mesh.hpp"
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <string>
+#include <utility>
+namespace mtbx::character {
+namespace {
+bool finite(double v) noexcept { return std::isfinite(v); }
+double radius_for(const std::string& name,const procgen::CharacterRecipe& r) noexcept {
+ if(name=="pelvis") return r.hip_width*0.52;
+ if(name=="spine"||name=="chest") return r.shoulder_width*0.48;
+ if(name=="head") return r.height*0.105;
+ if(name.find("shoulder")!=std::string::npos) return r.shoulder_width*0.20;
+ if(name.find("elbow")!=std::string::npos) return r.arm_length*0.105;
+ if(name.find("hand")!=std::string::npos) return r.arm_length*0.095;
+ if(name.find("hip")!=std::string::npos) return r.hip_width*0.23;
+ if(name.find("foot")!=std::string::npos) return r.leg_length*0.12;
+ if(name=="neck") return r.height*0.045;
+ return r.height*0.07;
+}
+bool valid_rig(const procgen::CharacterRig& rig) noexcept {
+ if(rig.joints.size()<2U||rig.joints.size()>256U) return false;
+ for(std::size_t i=0;i<rig.joints.size();++i) {
+  const auto& j=rig.joints[i];
+  if(j.name.empty()||!finite(j.bind_position.x)||!finite(j.bind_position.y)||
+     !finite(j.bind_position.z)) return false;
+  if(i==0U) { if(j.parent!=-1) return false; }
+  else if(j.parent<0||static_cast<std::size_t>(j.parent)>=i) return false;
+  for(std::size_t k=0;k<i;++k) if(rig.joints[k].name==j.name) return false;
+ }
+ return true;
+}
+SkinInfluence weights_for(const procgen::Vec3& p,const procgen::CharacterRig& rig) noexcept {
+ std::array<std::pair<double,std::uint16_t>,4> nearest{{
+  {std::numeric_limits<double>::max(),0U},
+  {std::numeric_limits<double>::max(),0U},
+  {std::numeric_limits<double>::max(),0U},
+  {std::numeric_limits<double>::max(),0U}}};
+ for(std::size_t i=0;i<rig.joints.size();++i) {
+  const auto& q=rig.joints[i].bind_position;
+  const double dx=p.x-q.x,dy=p.y-q.y,dz=p.z-q.z;
+  const double d2=dx*dx+dy*dy+dz*dz;
+  for(std::size_t slot=0;slot<nearest.size();++slot) {
+   if(d2<nearest[slot].first) {
+    for(std::size_t move=nearest.size()-1U;move>slot;--move) nearest[move]=nearest[move-1U];
+    nearest[slot]={d2,static_cast<std::uint16_t>(i)}; break;
+   }
+  }
+ }
+ SkinInfluence out{};
+ double total=0.0;
+ for(std::size_t i=0;i<nearest.size();++i) {
+  out.joints[i]=nearest[i].second;
+  const double w=1.0/std::max(nearest[i].first,1.0e-8);
+  out.weights[i]=w; total+=w;
+ }
+ if(total>0.0) for(auto& w:out.weights) w/=total;
+ return out;
+}
+}
+Result generate_humanoid_mesh(const procgen::CharacterRecipe& recipe,
+ const procgen::CharacterRig& rig,const MeshSettings& settings) {
+ Result out{};
+ if(!finite(recipe.height)||!finite(recipe.shoulder_width)||!finite(recipe.hip_width)||
+    !finite(recipe.arm_length)||!finite(recipe.leg_length)||recipe.height<0.5||
+    recipe.height>4.0||recipe.shoulder_width<=0.0||recipe.hip_width<=0.0||
+    recipe.arm_length<=0.0||recipe.leg_length<=0.0) {
+  out.status={Error::InvalidRecipe,"character recipe contains invalid dimensions"}; return out;
+ }
+ if(!valid_rig(rig)) {
+  out.status={Error::InvalidSkeleton,"skeleton must have unique names and parent-before-child joints"}; return out;
+ }
+ if(settings.latitude_rings<3U||settings.longitude_segments<6U||
+    settings.latitude_rings>64U||settings.longitude_segments>128U||settings.max_vertices==0U) {
+  out.status={Error::InvalidResolution,"mesh resolution or vertex cap is outside supported bounds"}; return out;
+ }
+ const std::uint64_t per_joint=(static_cast<std::uint64_t>(settings.latitude_rings)+1ULL)*
+  (static_cast<std::uint64_t>(settings.longitude_segments)+1ULL);
+ const std::uint64_t vertices=per_joint*static_cast<std::uint64_t>(rig.joints.size());
+ const std::uint64_t triangles=static_cast<std::uint64_t>(settings.latitude_rings)*
+  settings.longitude_segments*2ULL*static_cast<std::uint64_t>(rig.joints.size());
+ if(vertices>settings.max_vertices||vertices>UINT32_MAX||triangles>UINT32_MAX/3ULL) {
+  out.status={Error::ResourceLimit,"character mesh exceeds configured vertex or index limits"}; return out;
+ }
+ out.mesh.vertices.reserve(static_cast<std::size_t>(vertices));
+ out.mesh.indices.reserve(static_cast<std::size_t>(triangles*3ULL));
+ out.mesh.joint_count=static_cast<std::uint32_t>(rig.joints.size());
+ out.mesh.bounds.minimum={std::numeric_limits<double>::max(),std::numeric_limits<double>::max(),std::numeric_limits<double>::max()};
+ out.mesh.bounds.maximum={std::numeric_limits<double>::lowest(),std::numeric_limits<double>::lowest(),std::numeric_limits<double>::lowest()};
+ constexpr double pi=3.1415926535897932384626433832795;
+ for(std::size_t joint_index=0;joint_index<rig.joints.size();++joint_index) {
+  const auto& joint=rig.joints[joint_index];
+  const double radius=radius_for(joint.name,recipe);
+  const double rx=radius;
+  const double ry=(joint.name=="head"||joint.name=="chest"||joint.name=="pelvis")?radius*1.25:radius;
+  const double rz=radius*0.78;
+  const auto base=static_cast<std::uint32_t>(out.mesh.vertices.size());
+  for(std::uint32_t lat=0;lat<=settings.latitude_rings;++lat) {
+   const double v=static_cast<double>(lat)/settings.latitude_rings;
+   const double phi=pi*v;
+   const double sy=std::cos(phi), ring=std::sin(phi);
+   for(std::uint32_t lon=0;lon<=settings.longitude_segments;++lon) {
+    const double u=static_cast<double>(lon)/settings.longitude_segments;
+    const double theta=2.0*pi*u;
+    const procgen::Vec3 normal{ring*std::cos(theta),sy,ring*std::sin(theta)};
+    const procgen::Vec3 position{joint.bind_position.x+rx*normal.x,
+     joint.bind_position.y+ry*normal.y,joint.bind_position.z+rz*normal.z};
+    if(!finite(position.x)||!finite(position.y)||!finite(position.z)) {
+     out.status={Error::NonFiniteGeometry,"generated character contains non-finite vertices"}; return out;
+    }
+    out.mesh.vertices.push_back({position,normal,u,v,weights_for(position,rig)});
+    out.mesh.bounds.minimum.x=std::min(out.mesh.bounds.minimum.x,position.x);
+    out.mesh.bounds.minimum.y=std::min(out.mesh.bounds.minimum.y,position.y);
+    out.mesh.bounds.minimum.z=std::min(out.mesh.bounds.minimum.z,position.z);
+    out.mesh.bounds.maximum.x=std::max(out.mesh.bounds.maximum.x,position.x);
+    out.mesh.bounds.maximum.y=std::max(out.mesh.bounds.maximum.y,position.y);
+    out.mesh.bounds.maximum.z=std::max(out.mesh.bounds.maximum.z,position.z);
+   }
+  }
+  const std::uint32_t stride=settings.longitude_segments+1U;
+  for(std::uint32_t lat=0;lat<settings.latitude_rings;++lat) {
+   for(std::uint32_t lon=0;lon<settings.longitude_segments;++lon) {
+    const std::uint32_t a=base+lat*stride+lon,b=a+stride,c=a+1U,d=b+1U;
+    out.mesh.indices.insert(out.mesh.indices.end(),{a,b,c,c,b,d});
+   }
+  }
+ }
+ if(!validate_skin_weights(out.mesh)) {
+  out.status={Error::InvalidSkeleton,"generated skin weights failed normalization or joint-index validation"};
+  out.mesh={}; return out;
+ }
+ return out;
+}
+bool validate_skin_weights(const CharacterMesh& mesh) noexcept {
+ if(mesh.joint_count==0U||mesh.vertices.empty()||mesh.indices.empty()||mesh.indices.size()%3U!=0U) return false;
+ for(const auto& v:mesh.vertices) {
+  double total=0.0;
+  for(std::size_t i=0;i<4U;++i) {
+   if(v.skin.joints[i]>=mesh.joint_count||!finite(v.skin.weights[i])||v.skin.weights[i]<0.0) return false;
+   total+=v.skin.weights[i];
+  }
+  if(!finite(total)||std::abs(total-1.0)>1.0e-8) return false;
+ }
+ for(const auto index:mesh.indices) if(index>=mesh.vertices.size()) return false;
+ return true;
+}
+} // namespace mtbx::character
