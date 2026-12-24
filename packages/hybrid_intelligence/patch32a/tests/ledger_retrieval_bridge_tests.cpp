@@ -39,16 +39,27 @@ int main() {
     const auto found=search(loaded.entries,q);
     if(found.hits.size()!=1u||found.hits[0].entry_index!=0u) return 5;
 
+    learning::Record sparse=rejected;
+    sparse.record_id="lesson-optional-empty";
+    sparse.replacement_id.clear();
+    sparse.limitations.clear();
+    sparse.restoration_condition.clear();
+    sparse.created_at_ns=123456u;
+    if(learning::append_record(path,sparse)!=learning::AppendStatus::Appended) return 6;
+    loaded=load_learning_ledger(path);
+    if(loaded.status!=LedgerReadStatus::Ok||loaded.records_loaded!=2u||
+       !loaded.entries[1].replacement_id.empty()) return 7;
+
     learning::Record active=rejected;
     active.record_id="lesson-002";
     active.outcome=learning::Outcome::Accepted;
     active.artifact_state=learning::ArtifactState::Active;
     active.lesson="new solver is faster on large meshes";
     active.created_at_ns=123457u;
-    if(learning::append_record(path,active)!=learning::AppendStatus::Appended) return 6;
+    if(learning::append_record(path,active)!=learning::AppendStatus::Appended) return 8;
     loaded=load_learning_ledger(path);
-    if(loaded.status!=LedgerReadStatus::Ok||loaded.records_loaded!=2u||loaded.entries.size()!=2u) return 7;
-    if(loaded.entries[1].kind!=Kind::Algorithm||loaded.entries[1].retired) return 8;
+    if(loaded.status!=LedgerReadStatus::Ok||loaded.records_loaded!=3u||loaded.entries.size()!=3u) return 9;
+    if(loaded.entries[2].kind!=Kind::Algorithm||loaded.entries[2].retired) return 10;
 
     LedgerReadLimits tiny{};
     tiny.maximum_file_bytes=16u;
