@@ -1,4 +1,5 @@
 #include <windows.h>
+#include "video_menu.hpp"
 #include "../Core/cpp20_check.hpp"
 #include "../Core/utf8_path.hpp"
 #include <shellapi.h>
@@ -1185,6 +1186,9 @@ static std::wstring studio_inspector_text(){
 }
 static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  static int scroll_y=0;
+ static mtb::video::Menu video_menu;
+ if(video_menu.handle(w,m,a,b,viewport,dx12,frame_ok&&!resizing&&IsWindowVisible(viewport_window)))return 0;
+ if(video_menu.recording()&&m==WM_COMMAND&&(LOWORD(a)==111||LOWORD(a)==107)){MessageBoxW(w,L"Stop recording before changing graphics or resizing.",L"Video",MB_OK);return 0;}
  if(studio_mode&&m==WM_SIZE){apply_studio_layout(w);return 0;}
  if(studio_mode&&m==WM_VSCROLL&&b==0){
   SCROLLINFO si{sizeof(si),SIF_ALL};if(!GetScrollInfo(w,SB_VERT,&si))return 0;
@@ -1521,6 +1525,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  // Snapshot only after all classic controls exist. Earlier snapshots leave
  // later controls on top of every Studio page and outside the View menu.
  build_menu(w);
+ video_menu.install(w,wasapi_audio_backend);
  snapshot_children(w);
  {
   std::vector<HWND> buttons;
@@ -3712,6 +3717,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   return 0;
  }
  if(m==WM_TIMER&&a==1){
+  if(video_menu.recording()&&!b)return 0;
   if(viewport_window&&!IsWindowVisible(viewport_window))return 0; // the scene panel is hidden
   if(resizing){character_tick=std::chrono::steady_clock::now();return 0;}
   if(IsIconic(w)){character_tick=std::chrono::steady_clock::now();frames=0;fps=0;sample_start=std::chrono::steady_clock::now();cpu_monitor.reset();return 0;}

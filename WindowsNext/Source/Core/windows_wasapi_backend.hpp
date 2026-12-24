@@ -11,6 +11,7 @@
 #include <wrl/client.h>
 #include <string>
 #include <vector>
+#include <functional>
 #include <cstring>
 #include <algorithm>
 
@@ -57,6 +58,7 @@ class WindowsWasapiBackend final:public AudioBackend {
   return SUCCEEDED(hr);
  }
 public:
+ std::function<void(const float*,std::size_t,const AudioFormat&)> on_rendered;
  std::vector<AudioDevice> enumerate_outputs()override{
   std::vector<AudioDevice> result;
   if(!ensure_enumerator())return result;
@@ -144,7 +146,9 @@ public:
     out[i]=(std::int16_t)(v<0?v*32768.0f:v*32767.0f);
    }
   }
-  return SUCCEEDED(render_->ReleaseBuffer((UINT32)frames,0));
+  if(FAILED(render_->ReleaseBuffer((UINT32)frames,0)))return false;
+  if(on_rendered)on_rendered(samples,frames,format_);
+  return true;
  }
 };
 } // namespace mtb::audio
