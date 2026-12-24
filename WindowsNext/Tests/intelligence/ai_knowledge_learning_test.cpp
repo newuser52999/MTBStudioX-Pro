@@ -127,6 +127,27 @@ int main() {
   check(!evidence_kb.upsert(stale_reference),
     "Older same-confidence update cannot replace newer knowledge");
 
+  auto identity_collision = improved_reference;
+  identity_collision.title = "Different concept under reused ID";
+  identity_collision.timestamp = 500;
+  identity_collision.confidence = 100;
+  check(!evidence_kb.upsert(identity_collision),
+    "Reject title/domain identity collisions even when incoming evidence is stronger");
+
+  auto stale_high_confidence = improved_reference;
+  stale_high_confidence.content = "Stale high-confidence replacement.";
+  stale_high_confidence.confidence = 100;
+  stale_high_confidence.timestamp = 99;
+  check(!evidence_kb.upsert(stale_high_confidence),
+    "Higher confidence cannot override an older evidence timestamp");
+
+  auto fresh_low_confidence = improved_reference;
+  fresh_low_confidence.content = "Fresh but lower-confidence replacement.";
+  fresh_low_confidence.confidence = 97;
+  fresh_low_confidence.timestamp = 102;
+  check(!evidence_kb.upsert(fresh_low_confidence),
+    "Newer timestamp cannot override a lower confidence score");
+
   const auto concurrent_file = dir / "concurrent.mtblearn";
   std::atomic_bool write_failed{false};
   std::vector<std::thread> file_writers;
