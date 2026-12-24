@@ -871,6 +871,7 @@ if(BUILD_TESTING)
    hybrid_project_persistence
    hybrid_project_session
    image_budget
+   intelligence_provider_contract
    import_outcome
    main_control_ids
    media_foundation_runtime
