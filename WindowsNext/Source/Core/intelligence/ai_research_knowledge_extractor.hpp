@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace mtb::ai::v2::research {
@@ -25,6 +26,32 @@ struct ExtractionReport {
  std::size_t rejected_oversize=0, rejected_empty=0, rejected_limit=0;
  bool input_truncated=false;
 };
+inline ResearchEvidence to_quarantined_evidence(
+    const ExtractedResearchCandidate& candidate, std::string record_id) {
+ ResearchEvidence evidence;
+ evidence.id=std::move(record_id);
+ evidence.title=candidate.title;
+ evidence.body=candidate.body;
+ evidence.kind=candidate.kind;
+ evidence.studio_scope=candidate.source.studio_scope;
+ evidence.source_url=candidate.source.source_url;
+ evidence.source_title=candidate.source.source_title;
+ evidence.source_publisher=candidate.source.source_publisher;
+ evidence.source_version=candidate.source.source_version;
+ evidence.retrieved_utc=candidate.source.retrieved_utc;
+ evidence.source_content_sha256=candidate.source.source_content_sha256;
+ evidence.licence_spdx=candidate.source.licence_spdx;
+ evidence.licence_evidence_url=candidate.source.licence_evidence_url;
+ evidence.licence_evidence_sha256=candidate.source.licence_evidence_sha256;
+ evidence.provider=candidate.source.provider;
+ evidence.model_revision=candidate.source.model_revision;
+ evidence.evidence_notes="Extracted deterministically from source byte range " +
+   std::to_string(candidate.source_offset) + " length " +
+   std::to_string(candidate.source_length) + "; extractor fingerprint=" +
+   candidate.fingerprint + ". Requires independent provenance/licence review.";
+ return evidence;
+}
+
 class ResearchKnowledgeExtractor final {
 public:
  static constexpr std::size_t kMaxInputBytes=1024u*1024u, kMaxCandidates=256,
