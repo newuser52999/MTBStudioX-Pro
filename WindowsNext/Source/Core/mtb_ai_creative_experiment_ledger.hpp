@@ -202,6 +202,11 @@ public:
             result.reason = "Mixed hardware profiles or runtime configurations cannot be pooled into one comparison.";
             return result;
         }
+        if (a.hardware_profile != b.hardware_profile ||
+            a.runtime_configuration != b.runtime_configuration) {
+            result.reason = "Candidate and baseline must use the same hardware profile and runtime configuration.";
+            return result;
+        }
         if (candidate == baseline || a.successes == 0 || b.successes == 0) {
             result.reason = "Distinct algorithms with successful comparable samples are required.";
             return result;
