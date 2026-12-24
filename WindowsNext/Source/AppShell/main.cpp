@@ -147,7 +147,7 @@ static unsigned selected_character_facing=0;
 static auto character_tick=std::chrono::steady_clock::now();
 static mtb::Dx12ResizePipeline resize_pipeline;
 static HWND viewport_window=nullptr;
-static bool frame_ok=false;
+static bool frame_ok=false,renderer_restart_pending=false;
 static mtb::Dx12Device dx12;
 static mtb::hybrid::HybridEngine hybrid_engine;
 static mtb::shell::LocalAiPanel local_ai(hybrid_engine);
@@ -378,7 +378,16 @@ static void refresh_calibration(HWND w){
 }
 static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_COMMAND&&LOWORD(a)==local_ai.Menu){local_ai.show();return 0;}
- if(m==WM_TIMER&&a==local_ai.Timer){local_ai.poll();return 0;}
+ if(m==WM_TIMER&&a==local_ai.Timer){
+  local_ai.poll();
+  if(renderer_restart_pending&&!local_ai.study_in_flight()){
+   renderer_restart_pending=false;
+   EnableWindow(GetDlgItem(w,111),TRUE);
+   EnableWindow(controls[0],TRUE);
+   if(!PostMessageW(w,WM_COMMAND,MAKEWPARAM(111,BN_CLICKED),0))refresh_status();
+  }
+  return 0;
+ }
  static int scroll_y=0;
  if(m==WM_SIZE){RECT rc{};GetClientRect(w,&rc);SCROLLINFO si{sizeof(si),SIF_RANGE|SIF_PAGE|SIF_POS,0,2160,static_cast<UINT>((std::max)(0L,rc.bottom)),scroll_y,0};SetScrollInfo(w,SB_VERT,&si,TRUE);si.fMask=SIF_POS;GetScrollInfo(w,SB_VERT,&si);if(si.nPos!=scroll_y){ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;}return 0;}
  if(m==WM_VSCROLL&&b==0){SCROLLINFO si{sizeof(si),SIF_ALL};if(!GetScrollInfo(w,SB_VERT,&si))return 0;int pos=scroll_y;switch(LOWORD(a)){case SB_LINEUP:pos-=30;break;case SB_LINEDOWN:pos+=30;break;case SB_PAGEUP:pos-=int(si.nPage);break;case SB_PAGEDOWN:pos+=int(si.nPage);break;case SB_THUMBTRACK:case SB_THUMBPOSITION:pos=si.nTrackPos;break;case SB_TOP:pos=0;break;case SB_BOTTOM:pos=si.nMax;break;default:return 0;}si.fMask=SIF_POS;si.nPos=pos;SetScrollInfo(w,SB_VERT,&si,TRUE);GetScrollInfo(w,SB_VERT,&si);ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;return 0;}
@@ -1034,12 +1043,37 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  if(m==WM_COMMAND&&LOWORD(a)==111&&HIWORD(a)==BN_CLICKED){
  if(resizing){MessageBoxW(w,L"Wait for image processing to finish.",L"Renderer recovery",MB_OK);return 0;}
- if(dx12.device()&&SUCCEEDED(dx12.health())){
-  MessageBoxW(w,L"Device still healthy. Restart the application if preview has stopped.",L"Renderer recovery",MB_OK);return 0;
+ if(renderer_restart_pending)return 0;
+ if(dx12.active()){
+  // A failed upload before submission leaves the viewport fence complete.
+  // Never reset a viewport with an outstanding or uncertain submission.
+  if(!frame_ok&&viewport.frame_ready()){
+   viewport.invalidate();
+   history.reset();cpu_monitor.reset();frames=0;fps=0;
+   sample_start=character_tick=std::chrono::steady_clock::now();
+   frame_ok=SetTimer(w,1,16,nullptr)!=0;
+   refresh_status();
+   if(!frame_ok)MessageBoxW(w,L"Could not restart preview timer.",L"Renderer recovery",MB_OK|MB_ICONWARNING);
+   return 0;
+  }
+  MessageBoxW(w,frame_ok?L"Preview is already running.":L"The viewport could not confirm completion. Restart the application.",
+              L"Renderer recovery",MB_OK);return 0;
  }
  KillTimer(w,1);frame_ok=false;
- character_mode=false;CheckDlgButton(w,112,BST_UNCHECKED);opponent_loaded=false;stage_background={};stage_layers=0;stage_slots={};stage_config={};stage_camera={};stage_zoom=1;roster_loaded={};roster_attempted={};++roster_generation;fighter_clips_ready={};character_preview.reset_after_fence();gpu_preview.reset();held_images=0;viewport.stop();local_ai.bind_gpu({});resize_pipeline.stop();
- const auto activation=hybrid_engine.change_graphics(preferences.graphics);
+ // A worker holds its own reference to the device. Cancel and let the
+ // existing AI polling timer collect its result without blocking the UI.
+ local_ai.detach_gpu(dx12.device()!=nullptr);
+ if(local_ai.study_in_flight()){
+  renderer_restart_pending=true;
+  EnableWindow(GetDlgItem(w,111),FALSE);
+  EnableWindow(controls[0],FALSE);
+  SetWindowTextW(status_label,L"Waiting for GPU tests to stop before restarting the renderer.");
+  return 0;
+ }
+ character_mode=false;CheckDlgButton(w,112,BST_UNCHECKED);opponent_loaded=false;stage_background={};stage_layers=0;stage_slots={};stage_config={};stage_camera={};stage_zoom=1;roster_loaded={};roster_attempted={};++roster_generation;fighter_clips_ready={};character_preview.reset_after_fence();gpu_preview.reset();held_images=0;viewport.stop();resize_pipeline.stop();
+ if(verify_warp)dx12.stop();
+ const auto activation=verify_warp?(dx12.start_warp()?mtb::Activation::Active:mtb::Activation::Failed):
+                                   hybrid_engine.restart_graphics();
  if(activation!=mtb::Activation::Active&&activation!=mtb::Activation::AlreadyActive){
   refresh_status();MessageBoxW(w,L"Selected graphics API could not be activated.",L"Renderer recovery",MB_OK|MB_ICONWARNING);return 0;
  }
@@ -1048,9 +1082,9 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   if(viewport_window&&viewport.start(dx12,viewport_window,580,240))frame_ok=viewport.clear_frame(dx12,monitoring);
  }
  history.reset();cpu_monitor.reset();frames=0;fps=0;sample_start=std::chrono::steady_clock::now();
- if(frame_ok)SetTimer(w,1,16,nullptr);
+ if(frame_ok)frame_ok=SetTimer(w,1,16,nullptr)!=0;
  refresh_status();if(graph_window)InvalidateRect(graph_window,nullptr,FALSE);
- MessageBoxW(w,frame_ok?L"Preview restored.":L"Preview unavailable; check renderer selection or restart the application.",L"Renderer recovery",MB_OK);
+ MessageBoxW(w,frame_ok?L"Preview restored. Use Local AI > Retest to check paused GPU features.":L"Preview unavailable. Check renderer selection or restart the application.",L"Renderer recovery",MB_OK);
  return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==110&&HIWORD(a)==BN_CLICKED){

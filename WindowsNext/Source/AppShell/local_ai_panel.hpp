@@ -751,6 +751,21 @@ public:
   return window_&&IsWindowVisible(window_)&&(window_==message.hwnd||IsChild(window_,message.hwnd))&&
          IsDialogMessageW(window_,&message);
  }
+ bool study_in_flight()const{return studying_.valid();}
+ void detach_gpu(bool removed){
+  // The user can request recovery before the next preview timer observes
+  // device removal. Persist the pause before losing the adapter identity.
+  if(removed&&gpu_enabled_&&connection_&&studying_allowed()&&!gpu_device_.empty()){
+   health_unsaved_=true;
+   try{
+    const auto state=ai::v2::gpu::Health::load(directory_,gpu_device_);
+    if(state.paused()||automatic::protect(directory_,
+       {ai::v2::gpu::Fault::DeviceLost,ai::v2::gpu::Method::Original,0,gpu_device_}))
+     health_unsaved_=false;
+   }catch(...){ /* Keep the explicit Retest requirement. */ }
+  }
+  bind_gpu({});
+ }
  void bind_gpu(ai::v2::gpu::Evaluate evaluate,std::string device={}){
   if(!device.empty()&&!gpu_device_.empty()&&device!=gpu_device_)health_unsaved_=false;
   live_observed_=false;

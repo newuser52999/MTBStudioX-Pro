@@ -24,7 +24,7 @@ int main(){
  auto runtime_preferences=prefs;runtime_preferences.compute=settings::Compute::CPU;
  if(!host.update_preferences(runtime_preferences))return 20;
  if(host.start_renderer()!=Activation::Active)return 21;
- if(host.change_graphics(settings::Graphics::OpenGL)!=Activation::Busy)return 22;
+ if(host.change_graphics(settings::Graphics::OpenGL)!=Activation::Busy||host.restart_graphics()!=Activation::Busy)return 22;
  if(host.start_physics()!=Activation::Active||!host.physics_running()||!host.running())return 8;
  if(host.change_physics(settings::Physics::MTBX3)!=Activation::Active||
     host.services().physics().current()!=Backend::MTBX3)return 23;
@@ -57,6 +57,28 @@ int main(){
     graphics_rollback.preferences().graphics!=settings::Graphics::DirectX12||
     !graphics_rollback.running())return 27;
  if(!graphics_rollback.shutdown())return 28;
+
+ {
+  int starts=0,stops=0;
+  bool available=true,fail_stop=false;
+  hybrid::HybridEngine recovery;
+  if(recovery.restart_graphics()!=Activation::Invalid)return 46;
+  if(!recovery.services().graphics().add(Backend::DirectX12,[&]{return available;},
+     [&]{return ++starts!=2;},[&]{if(fail_stop)throw 1;++stops;}))return 47;
+  if(!recovery.create_project(graphics_project)||recovery.start_graphics()!=Activation::Active)return 48;
+  if(recovery.change_graphics(settings::Graphics::DirectX12)!=Activation::AlreadyActive||starts!=1||stops)return 49;
+  if(recovery.restart_graphics()!=Activation::Failed||recovery.running()||starts!=2||stops!=1||
+     recovery.services().graphics().current()!=Backend::Count)return 50;
+  available=false;
+  if(recovery.restart_graphics()!=Activation::Unavailable||starts!=2||stops!=1)return 51;
+  available=true;
+  if(recovery.restart_graphics()!=Activation::Active||!recovery.running()||starts!=3||stops!=1)return 52;
+  fail_stop=true;
+  if(recovery.restart_graphics()!=Activation::Failed||!recovery.running()||starts!=3||stops!=1)return 53;
+  fail_stop=false;
+  if(recovery.restart_graphics()!=Activation::Active||!recovery.running()||starts!=4||stops!=2)return 54;
+  if(!recovery.project().open()||!recovery.shutdown()||stops!=3)return 55;
+ }
 
  hybrid::HybridEngine physics_rollback;
  physics_rollback.services().physics().add(Backend::MTBX1,yes,yes,stop);

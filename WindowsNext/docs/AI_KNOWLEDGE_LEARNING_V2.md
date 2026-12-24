@@ -108,6 +108,12 @@ The viewport can retain an unchanged image for up to 160 ms. Animation and input
 
 A failed Stream rewrite retries the current frame with a new buffer before submission. The editor records the failure and blocks vertex streaming across launches. Resize shader and resize working-set exclusions are independent. Choose **Retest** to rerun the copy, readback and timing checks. A device loss still requires graphics recovery.
 
+### Recovering a removed device
+
+**Retry renderer** releases the old preview resources, waits for any cancelled AI study to finish and restarts the selected graphics provider. The editor keeps the project open. Device recovery clears the character preview, so reopen that preview after the renderer starts. If the device is still healthy and a failed upload stopped the preview before submission, Retry can restart its timer without rebuilding the device. A viewport that cannot confirm GPU completion needs an application restart.
+
+Recreating the device does not clear its saved failure history. Choose **Retest** in Local AI after recovery. Only fresh tests can restore the previously blocked paths. The Windows software diagnostic deliberately removes a private WARP device and compares a new readback after restart. Hardware and hardware-probe runs skip this removal test.
+
 ### Radeon 890M shared memory
 
 With **Apply verified** enabled and a tested GPU plan, the editor recognizes a local AMD adapter with a Radeon 890M name and D3D12 unified memory support. Every second of active preview it checks available system RAM and the DXGI local budget. The two limits overlap. A 32 GiB machine cannot allocate all 32 GiB to DirectX. These limits are conservative defaults pending physical measurements.

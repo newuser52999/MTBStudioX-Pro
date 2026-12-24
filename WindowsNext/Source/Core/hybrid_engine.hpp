@@ -637,6 +637,19 @@ public:
   renderer_started_=result==Activation::Active||result==Activation::AlreadyActive;
   return result;
  }
+ // Explicit recovery only. The registry knows which provider was selected,
+ // but AlreadyActive cannot tell us whether its D3D device was removed.
+ // The caller must release all preview and study resources first.
+ Activation restart_graphics() {
+  if(!project_.open())return Activation::Invalid;
+  if(renderer_started_)return Activation::Busy;
+  if(graphics_started_){
+   if(services_.probe_graphics(preferences_.graphics)!=Activation::AlreadyActive)return Activation::Invalid;
+   if(!services_.graphics().deactivate())return Activation::Failed;
+   graphics_started_=false;
+  }else if(services_.graphics().current()!=Backend::Count)return Activation::Busy;
+  return start_graphics();
+ }
  Activation change_graphics(settings::Graphics graphics) {
   if(!project_.open())return Activation::Invalid;
   if(renderer_started_)return Activation::Busy;

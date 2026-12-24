@@ -14,6 +14,7 @@ bool accept_allocation(){
 #include "../../Source/Core/intelligence/render_validation.hpp"
 #include "../../Source/Core/dx12_verified_filters.hpp"
 #include "../../Source/Core/dx12_live_sprites.hpp"
+#include "../../Source/Core/hybrid_engine.hpp"
 #include <iostream>
 #include <fstream>
 #include <stdexcept>
@@ -208,6 +209,37 @@ static void verify_animation(mtb::Dx12Device& device,bool simulate_pressure=fals
              <<" rounds "<<rounds<<" switches "<<switches<<std::endl;
 }
 
+// Exercise the same restart path as the editor on an isolated WARP device.
+// Never request device removal from a physical or externally supplied adapter.
+static void verify_warp_recovery(){
+    using namespace mtb;
+    Dx12Device warp;
+    auto host=std::make_unique<hybrid::HybridEngine>();
+    sim_make::ProjectSetup setup;
+    setup.project_name="WARP recovery";
+    REQUIRE(host->create_project(setup));
+    REQUIRE(host->services().graphics().add(Backend::DirectX12,[]{return true;},
+            [&]{return warp.start_warp();},[&]{warp.stop();}));
+    REQUIRE(host->start_graphics()==Activation::Active);
+    DXGI_ADAPTER_DESC1 desc{};
+    LARGE_INTEGER driver{};
+    REQUIRE(warp.describe(desc,driver)&&(desc.Flags&DXGI_ADAPTER_FLAG_SOFTWARE));
+    const auto before=draw_target(warp,[](auto*){return true;});
+    REQUIRE(before.size()==width*height*4);
+    {
+        ComPtr<ID3D12Device5> private_device;
+        REQUIRE(SUCCEEDED(warp.device()->QueryInterface(IID_PPV_ARGS(&private_device))));
+        private_device->RemoveDevice();
+        REQUIRE(FAILED(warp.health())&&!warp.active());
+    }
+    REQUIRE(!warp.start());
+    REQUIRE(host->restart_graphics()==Activation::Active&&warp.active());
+    REQUIRE(warp.describe(desc,driver)&&(desc.Flags&DXGI_ADAPTER_FLAG_SOFTWARE));
+    REQUIRE(draw_target(warp,[](auto*){return true;})==before);
+    REQUIRE(host->shutdown()&&!warp.device());
+    std::cout<<"PASS explicit WARP device removal, engine restart and 320 pixels after recovery"<<std::endl;
+}
+
 int main(int argc,char** argv){
     try{
         mtb::Dx12Device device;
@@ -218,7 +250,10 @@ int main(int argc,char** argv){
                 std::cout<<"NO HARDWARE: no eligible Direct3D 12 adapter. WARP is excluded."<<std::endl;
                 return probe?0:2;
             }
-        }else REQUIRE(device.start_warp());
+        }else{
+            verify_warp_recovery();
+            REQUIRE(device.start_warp());
+        }
         DXGI_ADAPTER_DESC1 desc{};
         LARGE_INTEGER driver{};
         REQUIRE(device.describe(desc,driver));

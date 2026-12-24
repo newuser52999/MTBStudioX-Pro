@@ -25,7 +25,7 @@ public:
   device_=device;queue_=queue;return true;
  }
  bool start(){
-  if(device_)return true;
+  if(device_)return active();
   Microsoft::WRL::ComPtr<IDXGIFactory1> factory;
   if(FAILED(CreateDXGIFactory1(IID_PPV_ARGS(factory.GetAddressOf()))))return false;
   // The packaged hardware diagnostic can explicitly target an integrated
