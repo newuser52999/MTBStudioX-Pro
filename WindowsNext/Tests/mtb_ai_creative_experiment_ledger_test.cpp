@@ -107,5 +107,36 @@ int main() {
     policy.maximum_score_variance = 0.001;
     if (noisy.eligible_for_review("candidate", "baseline",
         "character-humanoid-v2", "quality-suite-2", policy, &reason)) return 17;
+
+    // Evidence from different code versions/revisions must not be pooled.
+    CreativeExperimentLedger mixed_revision;
+    for (int i = 0; i < 6; ++i) {
+        auto candidate_version = sample(("candidate-version-" + std::to_string(i)).c_str(),
+            "candidate", 0.95);
+        auto baseline_version = sample(("baseline-version-" + std::to_string(i)).c_str(),
+            "baseline", 0.70);
+        if (i == 5) candidate_version.source_revision = "rev-different";
+        if (!mixed_revision.add(candidate_version) || !mixed_revision.add(baseline_version)) return 24;
+    }
+    const auto mixed_assessment = mixed_revision.assess("candidate",
+        "character-humanoid-v2", "quality-suite-2");
+    if (!mixed_assessment.mixed_implementation ||
+        mixed_assessment.warnings.empty()) return 25;
+    if (mixed_revision.compare("candidate", "baseline", "character-humanoid-v2",
+        "quality-suite-2").comparable) return 26;
+    if (mixed_revision.eligible_for_review("candidate", "baseline",
+        "character-humanoid-v2", "quality-suite-2", policy, &reason)) return 27;
+
+    CreativeExperimentLedger mixed_version;
+    for (int i = 0; i < 6; ++i) {
+        auto candidate_version = sample(("candidate-algorithm-version-" + std::to_string(i)).c_str(),
+            "candidate", 0.95);
+        auto baseline_version = sample(("baseline-algorithm-version-" + std::to_string(i)).c_str(),
+            "baseline", 0.70);
+        if (i == 5) candidate_version.algorithm_version = "2.0";
+        if (!mixed_version.add(candidate_version) || !mixed_version.add(baseline_version)) return 28;
+    }
+    if (mixed_version.compare("candidate", "baseline", "character-humanoid-v2",
+        "quality-suite-2").comparable) return 29;
     return 0;
 }
