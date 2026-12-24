@@ -306,6 +306,11 @@ int main() {
       "quartz", static_cast<StudioDomain>(255), 4, false);
   check(invalid_studio_hits.empty(),
     "Invalid studio enum is rejected by algorithm recall");
+  const auto invalid_purpose_hits = retrieval_store.recall(
+      "quartz", StudioDomain::Animation, 4, false,
+      static_cast<RecallPurpose>(255));
+  check(invalid_purpose_hits.empty(),
+    "Invalid recall purpose is rejected safely");
   AlgorithmLearningRecord successful_alternative = implementation_record;
   successful_alternative.id = "lr:successful-alternative";
   successful_alternative.algorithm_id = "algo:successful-alternative";
