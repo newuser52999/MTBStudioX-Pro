@@ -1,12 +1,14 @@
 #include "mtbx/hi/knowledge_quality.hpp"
 #include "mtbx/hi/text_import.hpp"
 
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -83,8 +85,6 @@ int import_text(const std::string& snapshot, const std::string& document_id,
                   << snapshot_status_name(existing.status) << "\n";
         return 3;
     }
-    const std::vector<Entry> current = std::move(existing.entries);
-
     std::size_t saved = 0;
     for (const auto& draft : preview.drafts) {
         Entry candidate{};
@@ -99,7 +99,13 @@ int import_text(const std::string& snapshot, const std::string& document_id,
         candidate.source_ref = draft.source_ref;
         candidate.evidence_ref = draft.evidence_ref;
 
-        const auto duplicates = find_duplicates(current, candidate);
+        const auto latest = load_snapshot(snapshot);
+        if (latest.status != SnapshotStatus::Ok &&
+            latest.status != SnapshotStatus::OpenError) {
+            std::cerr << "Snapshot changed or became invalid during import; stopping.\\n";
+            return 3;
+        }
+        const auto duplicates = find_duplicates(latest.entries, candidate);
         std::cout << "\n[" << kind_name(draft.kind) << "] " << draft.title
                   << "\nID: " << draft.id
                   << "\nSource: " << draft.source_ref << "\n";
