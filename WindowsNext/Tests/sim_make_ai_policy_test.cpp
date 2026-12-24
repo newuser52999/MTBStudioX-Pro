@@ -209,6 +209,25 @@ int main(){
  if(!reloaded_mem.load_from_file_with_backup(mem_file)||reloaded_mem.size()!=4||
     !reloaded_mem.track_record("strategy:direct-mesh-load",mtb::ai::StudioDomain::Game).known_pitfall)return 27;
 
+ // A previously generated reply must not become evidence after restart.
+ {
+  mtb::ai::EpisodicMemoryStore old;
+  const auto legacy_path=root/"legacy-generated.mtbmem";
+  if(!old.record({"tip:ep",mtb::ai::StudioDomain::Game,"Zeolite sampling","tip",
+       mtb::ai::EpisodeOutcome::Succeeded,"Untested model output",{"learned","local"},0.85,1,{}})||
+     !old.save_to_file(legacy_path))return 67;
+  mtb::ai::LocalAiRuntime fresh;
+  if(!fresh.memory().load_from_file(legacy_path)||!fresh.memory().find("tip:ep")||
+     fresh.memory().track_record("tip").successes!=0||
+     !fresh.memory().recall("Zeolite",mtb::ai::StudioDomain::Game).empty())return 68;
+  if(!fresh.learn({"trial1",mtb::ai::StudioDomain::Game,"Zeolite sampling","tip",
+       mtb::ai::EpisodeOutcome::Succeeded,"Observed success",{"experiment"},0.85,2,{}})||
+     fresh.knowledge().find("tip")||fresh.memory().track_record("tip").successes!=1)return 69;
+  if(!fresh.learn({"trial2",mtb::ai::StudioDomain::Game,"Zeolite sampling","tip",
+       mtb::ai::EpisodeOutcome::Succeeded,"Repeated success",{"experiment"},0.85,3,{}})||
+     !fresh.knowledge().find("tip")||!fresh.knowledge().find("tip")->verified)return 70;
+ }
+
  // Verify all five studios have baseline offline guidance retrievable.
  for(auto studio:{mtb::ai::StudioDomain::Game,mtb::ai::StudioDomain::Asset3D,
                   mtb::ai::StudioDomain::Animation,mtb::ai::StudioDomain::Movie,

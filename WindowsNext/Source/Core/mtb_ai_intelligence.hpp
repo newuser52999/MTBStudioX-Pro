@@ -458,6 +458,14 @@ struct MemoryEpisode {
  double quality_score=1.0;
  std::uint64_t tick=0;
  std::string superseded_by;
+
+ // Older LocalAiRuntime builds saved every generated reply with this exact
+ // signature. Preserve it for inspection without counting it as an experiment.
+ bool legacy_generated_reply()const {
+  return outcome==EpisodeOutcome::Succeeded&&quality_score==0.85&&
+         tags.size()==2&&tags[0]=="learned"&&tags[1]=="local"&&
+         superseded_by.empty()&&id==strategy+":ep";
+ }
 };
 
 struct StrategyTrackRecord {
@@ -520,7 +528,7 @@ public:
   double weighted_quality=0.0;
   double total_weight=0.0;
   for(const auto& ep:episodes_){
-   if(ep.strategy!=strategy)continue;
+   if(ep.strategy!=strategy||ep.legacy_generated_reply())continue;
    const double w=studio_transfer_weight(ep.studio,target_studio);
    if(ep.outcome==EpisodeOutcome::Succeeded){
     ++record.successes;
@@ -548,6 +556,7 @@ public:
   struct Scored { MemoryEpisode ep; double score; };
   std::vector<Scored> ranked;
   for(const auto& ep:episodes_){
+   if(ep.legacy_generated_reply())continue;
    std::string corpus=ep.goal+" "+ep.strategy+" "+ep.lesson;
    for(const auto& t:ep.tags){corpus.push_back(' ');corpus+=t;}
    const auto terms=intelligence_detail::tokenize_terms(corpus);
@@ -827,13 +836,14 @@ public:
 
  bool learn_from_outcome(const MemoryEpisode& ep,bool promote_verified_knowledge=true) {
   if(!memory_.record(ep))return false;
-  if(promote_verified_knowledge&&ep.outcome==EpisodeOutcome::Succeeded&&ep.quality_score>=0.7){
+  if(promote_verified_knowledge&&!ep.legacy_generated_reply()&&
+     ep.outcome==EpisodeOutcome::Succeeded&&ep.quality_score>=0.7){
    const auto track=memory_.track_record(ep.strategy,ep.studio);
    if(track.successes>=2&&!track.known_pitfall&&!knowledge_.find(ep.strategy)){
     knowledge_.upsert({
      ep.strategy,
      studio_domain_name(ep.studio),
-     ep.goal.size()>256?ep.goal.substr(0,256):ep.goal,
+     intelligence_detail::utf8_prefix(ep.goal,256),
      ep.lesson,
      ep.tags,
      "learned:episodic-memory",
