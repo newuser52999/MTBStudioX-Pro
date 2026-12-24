@@ -11,7 +11,7 @@ SECONDS = 7 * 3600
 FIXTURE = Path(__file__).resolve().parents[2] / 'WindowsNext/Tests/fixtures/timeline_sound.mp4'
 
 
-def verify(probe, ffmpeg, folder):
+def verify(probe, ffmpeg, folder, *, timeout=900):
     def decode(*args):
         return subprocess.check_output([ffmpeg, '-nostdin', '-v', 'error', '-xerror', *map(str, args)],
                                        cwd=folder, timeout=600)
@@ -59,7 +59,7 @@ def verify(probe, ffmpeg, folder):
         else:
             raise ValueError(f'wrong reference colour at frame {i//3}')
     (folder / 'frames.txt').write_bytes(frames)
-    report = json.loads(subprocess.check_output([probe], cwd=folder, timeout=900))
+    report = json.loads(subprocess.check_output([probe], cwd=folder, timeout=timeout))
     if os.name == 'nt' and report['windows_viewport_checks'] != 30:
         raise ValueError('native Windows seek checks missing')
     report['mode'] = 'accelerated offline timeline and mixer'

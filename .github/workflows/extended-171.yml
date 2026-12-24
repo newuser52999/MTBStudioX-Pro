@@ -1,0 +1,57 @@
+name: Build 171 timed Windows playback
+on:
+  push:
+    branches: [codex/verify-171-extended]
+    paths:
+      - '.github/workflows/extended-171.yml'
+      - 'tools/PCChecks171/pace.cpp'
+      - 'tools/PCChecks171/CMakeLists.txt'
+      - 'tools/PCChecks171/run_paced.py'
+      - 'tools/WindowsRelease/verify_sync.py'
+permissions:
+  actions: read
+  contents: read
+jobs:
+  paced:
+    runs-on: windows-latest
+    timeout-minutes: 54
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Check out the original application and fixture
+        uses: actions/checkout@v6
+        with:
+          ref: 13f1d1c3b4dfe06d72e3f5c8ea3dae3a9ec64478
+          path: original
+          persist-credentials: false
+      - name: Compile a test program against the unchanged 171 timeline headers
+        shell: pwsh
+        run: |
+          if ((git -C original rev-parse HEAD) -ne '13f1d1c3b4dfe06d72e3f5c8ea3dae3a9ec64478') { throw 'Wrong source revision' }
+          cmake -S tools/PCChecks171 -B build-171 -A x64 "-DBUILD171=$PWD/original"
+          if ($LASTEXITCODE) { throw 'Configuration failed' }
+          cmake --build build-171 --config Release --parallel
+      - uses: actions/download-artifact@v6
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51603567422
+          artifact-ids: 17776780949
+          merge-multiple: true
+          path: verified
+      - name: Check the build and its bundled codecs
+        shell: pwsh
+        run: |
+          if ((Get-FileHash 'verified/MTBStudioX Pro.exe').Hash -ne '992d71dc0de1ee98c0769c29e082f5145ded24b300d8cf1885f3a5d5c14b8bc3') { throw 'Wrong runtime' }
+          if ((Get-FileHash 'verified/media/ffmpeg.exe').Hash -ne 'ed8f66cb877087a96f5bbb40a2944f0e764f2ad8870d5cb647360d912e62bc07') { throw 'Wrong encoder' }
+          if ((Get-FileHash 'verified/media/ffprobe.exe').Hash -ne 'df0199f606faa88e9ad192732a7c3987acfb647663534c297772e17730611a08') { throw 'Wrong probe' }
+      - name: Pace 45 minutes of streaming playback and verify 30 Windows seeks
+        run: python -B tools/PCChecks171/run_paced.py build-171/Release/timeline171.exe verified/media/ffmpeg.exe
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: build-171-paced-timeline
+          path: |
+            paced-evidence/result.json
+            paced-evidence/progress.csv
+          if-no-files-found: warn
