@@ -226,7 +226,8 @@ public:
         STARTUPINFOEXW startup{};
         startup.StartupInfo.cb = sizeof(startup);
         startup.lpAttributeList = attributes.get();
-        error = configure_child_handle_allowlist(startup, pipes);
+        HANDLE inherited_handles[3]{};
+        error = configure_child_handle_allowlist(startup, pipes, inherited_handles);
         if (error != ERROR_SUCCESS)
             return failure(error, L"restrict inherited experiment handles");
         error = configure_child_standard_output(startup,
