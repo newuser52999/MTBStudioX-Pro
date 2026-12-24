@@ -1,0 +1,20 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE PATCH 32I
+Autonomous Development Workflow Coordinator (policy/state-machine core)
+
+IMPLEMENTED
+- Explicit, ordered lifecycle: Draft -> Research -> Candidate -> Build -> Correctness Tests -> Benchmark -> Learning -> Integration Review.
+- Every stage requires a bounded evidence reference before transition.
+- Internet research is rejected unless internet permission is enabled on the run.
+- Candidate cannot advance without approved licence evidence.
+- Build evidence required before correctness tests; passing tests required before benchmark.
+- Comparable benchmark evidence required before learning and integration review.
+- Failed/rejected/cancelled runs retain a reason; production integration is a distinct approval.
+- Even with approval, this module does not execute a merge or write production files.
+- Standalone CMake/CTest target with 24 regression checks.
+
+LIMITATIONS
+- This is a deterministic workflow coordinator, not an autonomous process runner.
+- It does not itself invoke Google AI, search the web, create branches, compile, test, benchmark, or persist records.
+- Evidence references and licence/correctness/comparability booleans are caller-supplied and must be verified by trusted adapters.
+- It does not replace the Windows/Linux sandbox work.
+- Compilation and CTest have not been run.
