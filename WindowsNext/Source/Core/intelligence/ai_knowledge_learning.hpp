@@ -492,12 +492,17 @@ class EnhancedEpisodicMemoryStore final {
     term_cache_bytes_ = 0;
   }
   static TermCounts build_terms(const AlgorithmLearningRecord& r) {
-    std::string corpus = r.content_id + " " + r.algorithm_id + " " +
+    // Automatic tests opt into a focused index. Incidental phrases such
+    // as "from the reference" and run hashes must not create matches.
+    const bool focused = std::find(r.tags.begin(),r.tags.end(),"topic-index")!=r.tags.end();
+    std::string corpus = focused ? (r.algorithm_id + " " + r.profile_name) :
+      r.content_id + " " + r.algorithm_id + " " +
       r.profile_name + " " + r.parameters_summary + " " + r.root_cause + " " +
       r.why_explanation + " " + r.metric_name + " " + r.hardware_backend + " " +
       r.formula + " " + r.implementation_reference + " " + r.provenance + " " +
       r.licence;
-    for (const auto& tag : r.tags) corpus += " " + tag;
+    for (const auto& tag : r.tags)
+      if (tag!="topic-index" && tag!="run-manifest") corpus += " " + tag;
     auto words = learning_detail::terms(corpus);
     std::sort(words.begin(), words.end());
     TermCounts result;

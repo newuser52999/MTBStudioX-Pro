@@ -143,6 +143,78 @@ static void exercise(const fs::path& dir,const ai::startup::Preferences& cfg,boo
  check(live||(probes==3&&posts==3),"unexpected transport call count");
 }
 
+// Drive the real controls with a transport that deliberately gives a poor
+// proposal, fails an ordinary answer and runs across a project transition.
+static void exercise_learning(const fs::path& dir,const ai::startup::Preferences& cfg){
+ namespace automatic=ai::v2::automatic;
+ using Failure=automatic::Failure;
+ const auto root=dir/"AI",file=root/"learning.mtblearn";
+ unsigned probes=0,studies=0,requests=0;
+ ai::LocalHttpExchangeFn exchange=[&](const ai::LocalHttpRequest& req){
+  if(req.method=="GET"){
+   ++probes;
+   return ai::LocalHttpResponse{200,R"({"data":[{"id":"fixture"}]})"};
+  }
+  std::string answer;
+  if(req.body.find("Research an RGBA")!=std::string::npos)answer="Point";
+  else if(req.body.find("Research a streaming")!=std::string::npos)answer="59";
+  else{++requests;return ai::LocalHttpResponse{503,{}};}
+  ++studies;
+  return ai::LocalHttpResponse{200,std::string(R"({"choices":[{"message":{"content":")")+answer+R"("}}]})"};
+ };
+ check(ai::startup::save_profile(root,cfg),"save automatic profile");
+ {
+  Host host(dir,exchange);
+  check(!fs::exists(file)&&!studies&&host.enabled(Panel::Learn),"unexpected background research");
+  host.click(Panel::Learn);
+  host.wait();
+  check(automatic::enabled(root)&&studies==2&&requests==0,"enabling auto-learning");
+  check(host.enabled(Panel::Findings)&&host.enabled(Panel::Retest),"learning controls");
+  host.click(Panel::Findings);
+  check(host.read(Panel::Report).find(L"Coverage")!=std::wstring::npos&&
+        host.read(Panel::Report).find(L"RowStream")!=std::wstring::npos,"test results");
+  host.click(Panel::Findings);
+  host.ask();
+  host.wait();
+  automatic::Record item;
+  automatic::Store memory;
+  check(requests==1&&memory.load_from_file(file)&&memory.lookup("observed:v1:model-inference",item)&&
+        !item.verified&&item.outcome==ai::v2::LearningOutcome::Failed,"inference failure not captured");
+  host.panel.observe_failure(Failure::Budget);
+  host.wait();
+  check(studies==3&&memory.load_from_file(file)&&memory.lookup("observed:v1:resize-memory-budget",item),
+        "memory rejection should run only the buffer study");
+  host.panel.observe_failure(Failure::Resize);
+  host.wait();
+  check(studies==4&&memory.load_from_file(file)&&memory.lookup("observed:v1:resize-job",item),
+        "resize failure should run only the quality study");
+  host.click(Panel::Retest);
+  host.wait();
+  check(studies==6&&memory.load_from_file(file)&&memory.size()==9,"retest grew identical evidence");
+ }
+ {
+  Host host(dir,exchange);
+  check(probes==2&&studies==6&&host.enabled(Panel::Findings),"cached startup issued more queries");
+  mtb::sim_make::ProjectSetup other;
+  other.project_name="No research project";
+  check(host.engine.create_project(other),"second project");
+  host.panel.project_changed();
+  host.click(Panel::EnableProject);
+  host.wait();
+  host.panel.observe_failure(Failure::Resize);
+  host.wait();
+  check(studies==6&&!host.enabled(Panel::Findings)&&!host.enabled(Panel::Retest),"project research leakage");
+  host.click(Panel::Learn);
+  host.wait();
+  check(host.enabled(Panel::Retest)&&studies==6,"explicit research opt-in");
+  host.click(Panel::Learn);
+  host.panel.observe_failure(Failure::Resize);
+  host.wait();
+  check(!automatic::enabled(root)&&studies==6&&!host.enabled(Panel::Retest),"opt-out ignored");
+ }
+ std::cout<<"PASS auto-learning UI, cached restart, failure routing and project consent\n";
+}
+
 int main(int argc,char** argv){
  try{
   const bool live=argc==4&&std::string(argv[1])=="--live";
@@ -157,6 +229,7 @@ int main(int argc,char** argv){
    ~Cleanup(){std::error_code ec;fs::remove_all(path,ec);}
   } cleanup{dir};
   exercise(dir,prefs,live);
+  if(!live)exercise_learning(dir/"automatic",prefs);
   std::cout<<(live?"Live model":"Injected transport")<<" GUI test passed\n";
   return 0;
  }catch(const std::exception& e){std::cerr<<e.what()<<"\n";return 1;}

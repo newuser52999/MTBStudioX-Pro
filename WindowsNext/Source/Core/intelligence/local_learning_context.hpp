@@ -66,7 +66,7 @@ public:
   std::unordered_set<std::string> seen;
   std::string term;
   while(words>>term){
-   if(term.size()<2||term=="only"||term=="from"||intelligence_detail::is_stopword(term)||!seen.insert(term).second)continue;
+   if(term.size()<2||intelligence_detail::is_stopword(term)||!seen.insert(term).second)continue;
    if(!query.empty())query+=' ';
    query+=term;
    if(seen.size()==32)break;

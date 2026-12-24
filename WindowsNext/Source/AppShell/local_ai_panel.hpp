@@ -19,7 +19,7 @@ public:
  enum Control : int {
   Server=3101, Model, Remember, Connect, Disconnect, Folder,
   Status, Stores, Prompt, Ask, Answer, Sources, EnableProject, Discover, Managed, ModelFile, Browse,
-  Learn, Retest, Learning, Findings
+  Learn, Retest, Learning, Findings, Report, QuestionLabel, AnswerLabel, SourcesLabel, ReportLabel
  };
 private:
  hybrid::HybridEngine& engine_;
@@ -39,7 +39,7 @@ private:
  bool initial_project_=true;
  bool discard_reply_=false;
  bool reply_failed_=false;
- bool automatic_enabled_=false;
+ bool automatic_enabled_=false,show_results_=false;
  automatic::Request pending_;
  std::future<automatic::Result> studying_;
  std::shared_ptr<std::atomic<bool>> cancel_study_;
@@ -117,6 +117,13 @@ private:
   enable(Learn,connected&&project_ok&&(!busy()||studying_.valid()));
   enable(Retest,!busy()&&studying_allowed()&&matches_connection()&&connection_->provider.ready());
   enable(Findings,!busy()&&project_ok&&!findings_.empty());
+  if(!project_ok||findings_.empty())show_results_=false;
+  set(Findings,show_results_?L"Back to chat":L"Results");
+  for(int id:{QuestionLabel,Prompt,AnswerLabel,Ask,Answer,SourcesLabel,Sources})
+   ShowWindow(GetDlgItem(window_,id),show_results_?SW_HIDE:SW_SHOWNA);
+  for(int id:{Report,ReportLabel})
+   ShowWindow(GetDlgItem(window_,id),show_results_?SW_SHOWNA:SW_HIDE);
+  if(show_results_)set(Report,findings_);
   set(Learning,study_status_.empty()?L"Optional. Test resize methods and save evidence locally across projects.":study_status_);
   ShowWindow(GetDlgItem(window_,EnableProject),
              connected&&!project_ok&&engine_.project().open()?SW_SHOWNA:SW_HIDE);
@@ -209,6 +216,8 @@ private:
   pending_={};
   study_status_.clear();
   findings_.clear();
+  set(Report,L"");
+  show_results_=false;
  }
  void launch_study() {
   if(pending_.empty()||busy()||!connection_||!studying_allowed())return;
@@ -222,14 +231,14 @@ private:
     work=pending_,cancel=cancel_study_]{
     return automatic::run(path,policy,connection->provider,connection->knowledge.get(),work,*cancel);
    });
-  study_status_=pending_.benchmark?L"Researching and testing resize methods locally...":L"Saving a failure observation...";
+  study_status_=(pending_.benchmark||pending_.memory)?L"Researching and testing resize methods locally...":L"Saving a failure observation...";
   pending_={};
   refresh();
  }
  void schedule_study(bool repeat=false) {
   if(!connection_||!studying_allowed())return;
   if(connection_->provider.ready()){
-   pending_.benchmark=true;
+   pending_.benchmark=pending_.memory=true;
    pending_.repeat|=repeat;
   }else pending_.observe(automatic::Failure::ModelStart);
   launch_study();
@@ -244,16 +253,20 @@ private:
   study_status_=wide(result.detail);
   if(result.tested) {
    study_status_+=result.proposal.choice?
-    L"  |  Model suggested "+wide(ai::v2::resize_lab::name(*result.proposal.choice)):
+    L" | Model: "+wide(ai::v2::resize_lab::name(*result.proposal.choice)):
     result.proposal.replied?L"  |  Unrecognized proposal":L"  |  Built-in search";
   }
-  if(result.tested||result.cached){
+  if(result.rows)study_status_+=(result.tested?L", ":L" | Model: ")+std::to_wstring(result.rows)+L" rows";
+  if(result.tested||result.cached||result.stream_verified){
    automatic::Record failure,win;
    findings_.clear();
    if(result.snapshot->lookup(automatic::failure_id(),failure))
-    findings_=wide(failure.why_explanation);
-   if(result.verified&&result.snapshot->lookup(automatic::win_id(),win)){
-    findings_+=L"\r\n\r\n"+wide(win.why_explanation)+L"\r\n"+wide(win.formula);
+    findings_=L"01    Sprite color and transparency\r\n"+wide(failure.why_explanation);
+   if(result.snapshot->lookup(automatic::win_id(),win)&&win.verified){
+    findings_+=L"\r\n"+wide(win.why_explanation)+L"\r\n"+wide(win.formula);
+   }
+   if(result.snapshot->lookup("verified:"+automatic::strip_id(),win)&&win.verified){
+    findings_+=L"\r\n\r\n02    Output buffer memory\r\n"+wide(win.why_explanation)+L"\r\n"+wide(win.formula);
    }
   }
  }
@@ -329,7 +342,7 @@ private:
          wide(connection_->preferences.model);
  }
  void ask() {
-  if(busy()||!local_project()||!matches_connection())return;
+  if(busy()||show_results_||!local_project()||!matches_connection())return;
   ai::AiTaskRequest request;
   request.prompt=read(Prompt);
   if(request.prompt.find_first_not_of(" \r\n\t")==std::string::npos||request.prompt.size()>16384){
@@ -408,8 +421,8 @@ private:
    return;
   }
   if(id==Findings&&local_project()&&!findings_.empty()){
-   set(Answer,findings_);
-   set(Sources,L"Local resize benchmark  |  Generated RGBA8 samples  |  learning.mtblearn");
+   show_results_=!show_results_;
+   refresh();
    return;
   }
   if(id==Managed){
@@ -517,15 +530,18 @@ private:
   control(L"BUTTON",L"Retest",Retest,button,230,220,122,30);
   control(L"BUTTON",L"Results",Findings,button,362,220,132,30);
   control(L"STATIC",L"",Learning,SS_NOPREFIX|SS_ENDELLIPSIS,18,255,664,24);
-  control(L"STATIC",L"Question",0,0,18,285,150,24);
+  control(L"STATIC",L"Question",QuestionLabel,0,18,285,150,24);
   control(L"BUTTON",L"Enable local AI for project",EnableProject,button,416,280,266,32);
   const auto prompt=control(L"EDIT",L"",Prompt,multi|ES_WANTRETURN,18,312,664,62);
   SendMessageW(prompt,EM_SETLIMITTEXT,16384,0);
   control(L"BUTTON",L"Ask",Ask,button,544,382,138,34);
-  control(L"STATIC",L"Answer",0,0,18,393,150,24);
+  control(L"STATIC",L"Answer",AnswerLabel,0,18,393,150,24);
   control(L"EDIT",L"",Answer,multi|ES_READONLY,18,424,664,124);
-  control(L"STATIC",L"Sources",0,0,18,553,150,24);
+  control(L"STATIC",L"Sources",SourcesLabel,0,18,553,150,24);
   control(L"EDIT",L"",Sources,multi|ES_READONLY,18,580,664,60);
+  control(L"STATIC",L"Local experiments   /   Generated CPU tests   /   learning.mtblearn",
+          ReportLabel,SS_NOPREFIX,18,285,664,24);
+  control(L"EDIT",L"",Report,multi|ES_READONLY,18,312,664,328);
   refresh();
  }
  static LRESULT CALLBACK procedure(HWND w,UINT msg,WPARAM a,LPARAM b) {
@@ -594,7 +610,7 @@ public:
   }
   ShowWindow(window_,SW_RESTORE);
   SetForegroundWindow(window_);
-  SetFocus(GetDlgItem(window_,connection_?Prompt:Model));
+  SetFocus(GetDlgItem(window_,show_results_?Report:connection_?Prompt:Model));
  }
  bool translate(MSG& message)const {
   return window_&&IsWindowVisible(window_)&&(window_==message.hwnd||IsChild(window_,message.hwnd))&&
@@ -605,7 +621,7 @@ public:
    if(!connection_||!studying_allowed())return;
    pending_.observe(failure);
    launch_study();
-  }catch(...){ /* Optional telemetry must not interrupt an editor job. */ }
+  }catch(...){ /* Optional learning must not interrupt an editor job. */ }
  }
  void poll() {
   using namespace std::chrono_literals;
@@ -623,6 +639,7 @@ public:
    if(listing_.valid()&&listing_.wait_for(0ms)==std::future_status::ready){
     KillTimer(owner_,Timer);
     finish_discovery();
+    launch_study();
     return;
    }
    if(opening_.valid()&&opening_.wait_for(0ms)==std::future_status::ready)finish_connect();

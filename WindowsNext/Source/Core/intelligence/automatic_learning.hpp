@@ -1,6 +1,6 @@
 #pragma once
 #include "../local_llm_provider.hpp"
-#include "resize_experiment.hpp"
+#include "strip_experiment.hpp"
 #include <optional>
 #ifndef _WIN32
 #include <fcntl.h>
@@ -45,6 +45,8 @@ inline Record observation(Failure event) {
         r.why_explanation="A local inference request produced no usable model reply. Check the server before retrying.";
         break;
     }
+    r.tags={"topic-index",event==Failure::Resize||event==Failure::Budget ?
+        "image resize memory" : "llama.cpp server connection inference"};
     r.id="observed:v1:"+r.algorithm_id;
     return r;
 }
@@ -143,7 +145,8 @@ inline Record measurement(const std::string& id, const std::string& algorithm, l
     r.parameters_summary=std::string(lab::version)+", generated RGBA8 sprite tiles, CPU, half-up rounding";
     r.provenance="MTBStudioX deterministic resize checks";
     r.licence="Generated test data. No external code imported.";
-    r.tags={"image","resize","sprite","alpha","downsampling"};
+    r.tags={"topic-index","image","resize","sprite","alpha","downsampling",
+            "transparent transparency edge bleeding RGBA color filtering"};
     return r;
 }
 
@@ -152,6 +155,8 @@ struct Result {
     std::size_t changed=0;
     bool tested=false, verified=false, cached=false;
     Proposal proposal;
+    unsigned rows=0;
+    bool stream_verified=false;
     std::string error;
     std::string detail;
 };
@@ -229,6 +234,94 @@ inline std::vector<Record> experiment(LocalLlmProvider& provider,
 }
 
 
+inline std::string strip_id() {
+    return std::string(strip_lab::version)+":"+learning_detail::hex64(
+        learning_detail::fnv1a64(lab::architecture()+"/"+lab::toolchain()));
+}
+inline bool stream_complete(const Store& store) {
+    Record r;
+    return store.lookup("verified:"+strip_id(),r) && r.verified &&
+        r.outcome==LearningOutcome::Succeeded && r.benchmark_evidence==BenchmarkEvidenceKind::Measured &&
+        store.lookup("failure:"+strip_id(),r) && r.outcome==LearningOutcome::Failed;
+}
+
+inline unsigned proposed_rows(const std::string& answer) {
+    if(answer.size()>64)return 0;
+    const auto start=answer.find_first_not_of(" \t\r\n");
+    if(start==std::string::npos)return 0;
+    const auto number=answer.substr(start,answer.find_last_not_of(" \t\r\n")-start+1);
+    if(number.size()>2 || number.find_first_not_of("0123456789")!=std::string::npos)return 0;
+    unsigned value=0;
+    for(auto digit:number)value=value*10+(digit-'0');
+    return value<=64 ? value : 0;
+}
+
+// A physical allocation in the reference computation exceeded the artificial
+// test limit. Nothing here diagnoses the user's machine or its available RAM.
+inline void study_memory(LocalLlmProvider& provider,Result& result,std::vector<Record>& batch) {
+    const strip_lab::Panel test({91,137,64,96},4004);
+    const auto count=static_cast<unsigned>(test.reference.size());
+    if(count<=strip_lab::budget)return;
+    auto failure=measurement("failure:"+strip_id(),"FullFrame",{});
+    failure.profile_name="row streaming output buffer";
+    failure.metric_name="output_pixel_bytes";
+    failure.metric_value=count;
+    failure.tags={"topic-index","memory","buffer","rows","budget","streaming","strip scanline pixel storage"};
+    failure.parameters_summary="RGBA8 CPU, generated 64 x 96 output, 4096 byte output pixel limit";
+    failure.outcome=LearningOutcome::Failed;
+    failure.why_explanation="A whole frame required "+std::to_string(count)+
+        " output bytes, over the synthetic 4096 byte limit.";
+    failure.provenance="row-stream-v1: seed 4004, CPU reference "+lab::fingerprint(test.reference);
+    batch.push_back(std::move(failure));
+
+    AiTaskRequest request;
+    request.max_context_hits=0;
+    request.prompt="Research a streaming scanline buffer. A full 64 by 96 pixel image exceeds a 4096 byte "
+        "output buffer. Each RGBA pixel takes 4 bytes. A strip must contain whole rows. "
+        "Propose the most rows fitting in one strip. Reply with just one integer from 1 to 64.";
+    std::string answer,provider_name;
+    const bool replied=provider.execute(request,{},answer,provider_name);
+    result.rows=replied ? proposed_rows(answer) : 0;
+    std::string audit;
+    const auto cap=strip_lab::tune(test,result.rows ? result.rows : 1,audit);
+    Record note;
+    note.algorithm_id="strip-search";
+    note.profile_name="pixel buffer";
+    note.tags={"audit-only"};
+    note.outcome=LearningOutcome::Partial;
+    note.why_explanation=result.rows ? "Unverified proposed rows: "+std::to_string(result.rows) :
+        (replied ? "Unrecognized proposal" : "Model unavailable");
+    note.why_explanation+=". Search trace: "+audit;
+    note.provenance=replied ? provider_name : "built-in search";
+    note.id="proposal:"+strip_id()+":"+learning_detail::hex64(
+        learning_detail::fnv1a64(note.provenance+note.why_explanation));
+    batch.push_back(std::move(note));
+
+    const auto report=strip_lab::validate(cap,[](const auto& panel,unsigned rows){return panel.evaluate(rows);});
+    if(!report.verified) {
+        result.detail+=" | Strip checks failed";
+        return;
+    }
+    auto win=measurement("verified:"+strip_id(),"RowStream",{});
+    win.profile_name="row streaming output buffer";
+    win.tags={"topic-index","memory","buffer","rows","budget","streaming","strip scanline pixel storage","run-manifest"};
+    win.metric_name="peak_output_pixel_bytes";
+    win.metric_value=report.peak;
+    win.quality_score=1;
+    win.verified=true;
+    win.outcome=LearningOutcome::Succeeded;
+    win.parameters_summary="CPU RGBA8, 12 generated shapes, whole-row sink, 4096 byte pixel buffer limit";
+    win.formula="rows = min(height, "+std::to_string(cap)+", floor(4096 / (4 * width)))";
+    win.implementation_reference="strip_experiment.hpp stream";
+    win.why_explanation="RowStream matched all 12 reference images byte for byte. Peak output pixel storage fell from "+
+        std::to_string(report.baseline_peak)+" to "+std::to_string(report.peak)+
+        " bytes. This excludes the input and sink and requires a streaming consumer.";
+    win.provenance="row-stream-v1, seeds 11897..11908, replay matched. Minimum saving "+
+        std::to_string(report.minimum_reduction)+". Panel, input/output hashes, rows and bytes\n"+report.audit;
+    batch.push_back(std::move(win));
+    result.stream_verified=true;
+}
+
 // Serialize automatic read-modify-write cycles across editor instances.
 // The OS releases this lock if an editor exits during a write.
 class Writer {
@@ -259,14 +352,15 @@ public:
 };
 
 struct Request {
-    bool benchmark=false;
+    bool benchmark=false, memory=false;
     bool repeat=false;
     std::vector<Failure> events;
     void observe(Failure item) {
         if(std::find(events.begin(),events.end(),item)==events.end()) events.push_back(item);
-        if(item==Failure::Resize || item==Failure::Budget) benchmark=repeat=true;
+        if(item==Failure::Resize) benchmark=repeat=true;
+        if(item==Failure::Budget) memory=repeat=true;
     }
-    bool empty() const { return !benchmark && events.empty(); }
+    bool empty() const { return !benchmark && !memory && events.empty(); }
 };
 
 inline std::shared_ptr<Store> writable_snapshot(const fs::path& file) {
@@ -304,6 +398,15 @@ inline Result run(const fs::path& dir, const sim_make::AiPolicy& policy, LocalLl
             } else {
                 auto generated=experiment(provider,kb,result);
                 for(auto& item:generated) batch.push_back(std::move(item));
+            }
+        }
+        if(cancelled || !enabled(dir)) return fail("Learning cancelled.");
+        if(request.memory && provider.ready()) {
+            if(!request.repeat && stream_complete(*current)) result.stream_verified=true;
+            else study_memory(provider,result,batch);
+            if(result.stream_verified) {
+                if(!result.detail.empty())result.detail+=" | ";
+                result.detail+="RowStream verified";
             }
         }
         if(cancelled || !enabled(dir)) return fail("Learning cancelled.");

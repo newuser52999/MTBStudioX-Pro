@@ -241,8 +241,17 @@ static void check_evidence(const fs::path& dir,bool startup_failure=false){
  require(store.load_from_file(dir/"learning.mtblearn"),"unreadable learning store");
  AlgorithmLearningRecord item;
  require(store.lookup("test:orion",item),"existing lesson lost");
- bool verified=false,observed=false,proposal=false;
+ bool verified=false,observed=false,proposal=false,strip=false,over=false,rows=false;
  for(const auto& entry:store.recall("",StudioDomain::Shared,16,false,RecallPurpose::AllEvidence)){
+  if(entry.id.find("verified:row-stream-v1:")==0)
+   strip=entry.verified&&entry.outcome==LearningOutcome::Succeeded&&
+    entry.benchmark_evidence==BenchmarkEvidenceKind::Measured&&entry.metric_value>0&&
+    entry.metric_value<=4096&&entry.algorithm_id=="RowStream";
+  if(entry.id.find("failure:row-stream-v1:")==0)
+   over=entry.outcome==LearningOutcome::Failed&&entry.metric_value>4096;
+  if(entry.id.find("proposal:row-stream-v1:")==0)
+   rows=!entry.verified&&entry.outcome==LearningOutcome::Partial&&
+    entry.provenance.find("local-llm:llama-cpp/mtb-local")==0;
   if(entry.id.find("verified:rgba-area-v1:")==0){
    verified=entry.verified&&entry.outcome==LearningOutcome::Succeeded&&
     entry.benchmark_evidence==BenchmarkEvidenceKind::Measured&&entry.metric_value==0&&
@@ -255,7 +264,8 @@ static void check_evidence(const fs::path& dir,bool startup_failure=false){
     entry.provenance.find("local-llm:llama-cpp/mtb-local")==0;
  }
  require(observed&&verified&&proposal,"missing experiment, verified outcome or local model proposal");
- require(store.size()==(startup_failure?5u:4u),"lost data or duplicate learning records");
+ require(strip&&over&&rows,"missing strip experiment, model proposal or verified improvement");
+ require(store.size()==(startup_failure?8u:7u),"lost data or duplicate learning records");
  if(startup_failure)require(store.lookup("observed:v1:model-start",item)&&!item.verified&&
     item.outcome==LearningOutcome::Failed,"missing startup observation");
  std::wcout<<L"Checked durable records = "<<store.size()<<L" including verified measurements and separate proposal"<<std::endl;
@@ -285,8 +295,12 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
   std::wcout<<L"Learning = "<<app.get(3120)<<std::endl;
   check_evidence(dir);
   app.click(3121);
-  std::wcout<<L"Experiment = "<<app.get(3111)<<std::endl;
+  require(IsWindowVisible(app.field(3122))&&!IsWindowVisible(app.field(3110)),"missing results view");
+  std::wcout<<L"Experiment = "<<app.get(3122)<<std::endl;
   app.capture(output,L"results.bmp");
+  app.click(3121);
+  require(IsWindowVisible(app.field(3110))&&app.get(3111).find(L"LANTERN-742")!=std::wstring::npos,
+          "results view lost the chat");
   app.click(3104);
   app.ready(); // Reuse the child when refreshing evidence
   app.close();
@@ -304,12 +318,16 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
   require(app.get(3120).find(L"Verified resize test loaded")==0,"automatic recall failed");
   check_evidence(dir);
   app.ask(question,L"COBALT-915",L"manual:zephyr");
+  require(app.get(3112).find(L"verified:")==std::wstring::npos,"unrelated experiment in response");
   app.capture(output,L"restart.bmp");
   app.ask(L"Why did Orion fail? Use the saved failure observation.",L"texture was too large",L"test:orion");
   app.capture(output,L"failure-lesson.bmp");
   app.ask(L"What is the verified sprite resize method? Reply only with its name from the verified record.",
           L"Coverage",L"verified:rgba-area-v1:");
   app.capture(output,L"learned.bmp");
+  app.ask(L"What is the name of the verified row streaming buffer algorithm? Reply with the algorithm name only.",
+          L"RowStream",L"verified:row-stream-v1:");
+  app.capture(output,L"stream.bmp");
   app.click(3105);
   app.stopped();
   app.close();

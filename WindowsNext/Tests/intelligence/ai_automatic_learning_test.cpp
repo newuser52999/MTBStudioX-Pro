@@ -50,6 +50,30 @@ int main() {
     CHECK(!automatic::parse_choice(std::string(4096,'x')));
     CHECK(!automatic::parse_choice(std::string("Mask\0",5)));
 
+    namespace strips=v2::strip_lab;
+    CHECK(automatic::proposed_rows(" 16\n")==16);
+    for(const auto* bad:{"0","-1","65","2.2","8 rows","999999999","8 && run",""})
+        CHECK(automatic::proposed_rows(bad)==0);
+    const strips::Panel calibration({91,137,64,96},4004);
+    for(unsigned first:{1u,2u,16u,17u,64u}) {
+        std::string audit;
+        CHECK(strips::tune(calibration,first,audit)==16 && !audit.empty());
+    }
+    CHECK(strips::fitting_rows(0)==0 && strips::fitting_rows(1025)==0);
+    const auto strip_report=strips::validate(16,[](const auto& test,unsigned rows){return test.evaluate(rows);});
+    CHECK(strip_report.verified && strip_report.checks==12 && strip_report.peak<=strips::budget);
+    CHECK(strip_report.baseline_peak>strip_report.peak && strip_report.minimum_reduction>=0.25);
+    CHECK(!strips::validate(16,[](const auto& test,unsigned rows){
+        auto measured=test.evaluate(rows);
+        if(test.shape.w==1)measured.exact=false;
+        return measured;
+    }).verified);
+    auto wrong=calibration.reference;
+    wrong.back()^=1;
+    CHECK(!strips::stream(calibration.shape,calibration.input,wrong,7).exact);
+    std::cout<<"Strip buffer "<<strip_report.baseline_peak<<" -> "<<strip_report.peak
+             <<" bytes, replayed identical images "<<strip_report.checks<<"\n";
+
     const auto dir=fs::temp_directory_path()/("mtb-auto-"+std::to_string(
         std::chrono::steady_clock::now().time_since_epoch().count()));
     CHECK(fs::create_directory(dir));
@@ -129,6 +153,22 @@ int main() {
     CHECK(run().tested && run().changed==0);
     work={};
     work.observe(Failure::ModelExit);
+    work.observe(Failure::Budget);
+    CHECK(work.memory && !work.benchmark);
+    offline=false;
+    choice="64"; // deliberately too large
+    auto budget=run();
+    CHECK(budget.rows==64 && budget.stream_verified && budget.changed==5);
+    CHECK(automatic::stream_complete(*budget.snapshot));
+    CHECK(budget.snapshot->lookup("verified:"+automatic::strip_id(),win));
+    CHECK(win.formula.find("16")!=std::string::npos && win.metric_value<=4096);
+    CHECK(body.find("64 by 96")!=std::string::npos);
+    CHECK(context.load(path));
+    CHECK(context.recall("Reply only with the passphrase from the reference.",ai::StudioDomain::Game,3).records.empty());
+    const auto streams=context.recall("How do I limit the row buffer?",ai::StudioDomain::Shared,3);
+    CHECK(streams.records.size()==2 && streams.records.back().algorithm_id=="RowStream");
+    work={};
+    work.observe(Failure::ModelStart);
     const auto preserved=contents(path);
     {
         automatic::Writer guard(dir/"automatic.lock");
