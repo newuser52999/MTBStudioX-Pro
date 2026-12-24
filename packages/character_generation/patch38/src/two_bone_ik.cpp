@@ -57,7 +57,7 @@ TwoBoneIkResult solve_two_bone_ik(const TwoBoneIkInput& input) {
   return result;
  }
  const double distance=std::clamp(requested,minimum,maximum);
- result.target_clamped=std::abs(distance-requested)>input.minimum_reach_epsilon;
+ result.target_clamped=requested<minimum||requested>maximum;
  result.solved_distance=distance;
  const Vec pole_offset=sub(input.pole,input.root);
  const Vec projected=sub(pole_offset,mul(direction,dot(pole_offset,direction)));
