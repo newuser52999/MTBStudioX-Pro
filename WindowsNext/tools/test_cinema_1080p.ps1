@@ -4,7 +4,7 @@ param(
   [Parameter(Mandatory)][string]$Exe,
   [Parameter(Mandatory)][string]$Folder,
   [string]$Archive,
-  [switch]$AllSizes,
+  [ValidateSet('1080p','1440p','4k','8k')][string]$Resolution = '1080p',
   [switch]$Software
 )
 $ErrorActionPreference = 'Stop'
@@ -40,7 +40,7 @@ $probeTool = Join-Path $media 'ffprobe.exe'
 # The editor and verification must both work without FFmpeg on PATH.
 $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
 & $encoder -version | Select-Object -First 1
-function Test-Resolution([string]$Label, [int]$Width, [int]$Height) {
+function Test-Resolution([string]$Label, [int]$Width, [int]$Height, [int]$Frames) {
   $take = Join-Path $Folder $Label
   Write-Host "Rendering $Width x $Height"
   $report = Join-Path $take 'cinema-test.txt'
@@ -63,27 +63,26 @@ function Test-Resolution([string]$Label, [int]$Width, [int]$Height) {
   $films = @(Get-ChildItem $project -Recurse -Filter preview.mp4)
   if ($films.Count -ne 1) { throw 'Expected one film in the exported project' }
   $film = $films[0].FullName
-  $probe = & $probeTool -v error -count_frames -show_streams -of json $film | ConvertFrom-Json
+  $probe = & $probeTool -v error -threads 4 -count_frames -show_streams -of json $film | ConvertFrom-Json
   if ($LASTEXITCODE -ne 0 -or $probe.streams.Count -ne 1) { throw 'Expected one stream' }
   $v = $probe.streams[0]
   $v | Select-Object codec_name,width,height,pix_fmt,avg_frame_rate,nb_read_frames,duration | Format-List
   if ($v.codec_name -ne 'h264' -or $v.width -ne $Width -or $v.height -ne $Height -or
       $v.pix_fmt -ne 'yuv420p' -or $v.avg_frame_rate -ne '24/1' -or
-      $v.nb_read_frames -ne '216' -or [double]$v.duration -ne 9) { throw "Unexpected $Label output" }
+      $v.nb_read_frames -ne $Frames -or [double]$v.duration -ne ($Frames / 24)) { throw "Unexpected $Label output" }
   # Decode every frame strictly. Count distinct decoded pictures to catch frozen output.
-  $hashes = & $encoder -v error -xerror -i $film -f framemd5 - | Where-Object { $_ -match '^0,' } | ForEach-Object { $_.Split(',')[-1].Trim() }
-  if ($LASTEXITCODE -ne 0 -or $hashes.Count -ne 216 -or ($hashes | Sort-Object -Unique).Count -lt 210) {
+  $hashes = & $encoder -v error -xerror -threads 4 -i $film -f framemd5 - | Where-Object { $_ -match '^0,' } | ForEach-Object { $_.Split(',')[-1].Trim() }
+  if ($LASTEXITCODE -ne 0 -or $hashes.Count -ne $Frames -or ($hashes | Sort-Object -Unique).Count -ne $Frames) {
     throw "Corrupt or frozen $Label output"
   }
-  Write-Host "Verified 216 frames of ${Width}x${Height} H.264 at 24 fps"
+  Write-Host "Verified $Frames frames of ${Width}x${Height} H.264 at 24 fps"
   if ($Archive) {
-    $output = $Archive
-    if ($AllSizes) { $output = Join-Path $Archive "MTBStudioX-Cinema-$Label.zip" }
-    Compress-Archive -LiteralPath $project,$report,(Join-Path $take 'cinema.png'),(Join-Path $take 'timeline.png') -DestinationPath $output
+    Compress-Archive -LiteralPath $project,$report,(Join-Path $take 'cinema.png'),(Join-Path $take 'timeline.png') -DestinationPath $Archive
   }
 }
-Test-Resolution '1080p' 1920 1080
-if ($AllSizes) {
-  Test-Resolution '1440p' 2560 1440
-  Test-Resolution '4k' 3840 2160
+switch ($Resolution) {
+  '1080p' { Test-Resolution $Resolution 1920 1080 216 }
+  '1440p' { Test-Resolution $Resolution 2560 1440 216 }
+  '4k'    { Test-Resolution $Resolution 3840 2160 216 }
+  '8k'    { Test-Resolution $Resolution 7680 4320 24 }
 }

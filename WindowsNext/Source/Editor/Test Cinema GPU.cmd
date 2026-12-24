@@ -1,14 +1,14 @@
 @echo off
 setlocal
 set "output=%LOCALAPPDATA%\MTBStudioX\GPU-Test-%RANDOM%-%RANDOM%"
-echo Rendering 1080p, 1440p and 4K using the Windows OpenGL driver.
+echo Rendering 1080p, 1440p, 4K and 8K using the Windows OpenGL driver.
 echo Reports and exported projects will stay on this computer.
 echo %output%
 set "QT_QPA_PLATFORM=windows"
 set "QT_OPENGL=desktop"
 start "" /wait "%~dp0MTBStudioX Editor.exe" --cinema-gpu-test "%output%"
 set "result=%errorlevel%"
-for %%R in (1080p 1440p 4k) do (
+for %%R in (1080p 1440p 4k 8k) do (
   if exist "%output%\%%R\cinema-test.txt" type "%output%\%%R\cinema-test.txt"
 )
 if "%result%"=="0" (

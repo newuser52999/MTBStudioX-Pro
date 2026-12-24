@@ -12,6 +12,8 @@ on:
     paths:
       - 'WindowsNext/Source/**'
       - 'WindowsNext/CMakeLists.txt'
+      - 'WindowsNext/tools/*cinema*.ps1'
+      - 'WindowsNext/tools/run_editor_self_test.ps1'
       - '.github/workflows/windows-qt-editor.yml'
   pull_request:
     branches:
@@ -20,6 +22,8 @@ on:
     paths:
       - 'WindowsNext/Source/**'
       - 'WindowsNext/CMakeLists.txt'
+      - 'WindowsNext/tools/*cinema*.ps1'
+      - 'WindowsNext/tools/run_editor_self_test.ps1'
       - '.github/workflows/windows-qt-editor.yml'
 permissions:
   contents: read
@@ -156,9 +160,14 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: MTBStudioX-Pro-Editor-x64
-          path: |
-            dist/*.zip
-            dist/*-setup.exe
+          path: dist/*-portable.zip
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MTBStudioX-Pro-Editor-Setup-x64
+          path: dist/*-setup.exe
+          compression-level: 0
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
@@ -168,3 +177,37 @@ jobs:
             ${{ runner.temp }}/editor*/editor-self-test.txt
             ${{ runner.temp }}/editor*/screens/*.png
           if-no-files-found: warn
+
+  cinema:
+    needs: editor
+    runs-on: ${{ vars.WINDOWS_RUNNER || 'windows-latest' }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        resolution: ['1080p', '1440p', '4k', '8k']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: MTBStudioX-Pro-Editor-x64
+          path: dist
+      - name: Render and independently decode every frame with bundled FFmpeg
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem dist -Filter '*-portable.zip' | Select-Object -First 1
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath dist
+          $exe = Join-Path $PWD 'dist/MTBStudioX Pro Editor/MTBStudioX Editor.exe'
+          $out = Join-Path $env:RUNNER_TEMP "cinema $([char]0x6D4B)$([char]0x8BD5)"
+          $drivers = @(Get-CimInstance Win32_VideoController | Select-Object -ExpandProperty Name)
+          Write-Host "Windows display adapters: $($drivers -join ', ')"
+          $software = !($drivers -match 'NVIDIA|AMD|Radeon|Intel|Adreno')
+          ./WindowsNext/tools/test_cinema_1080p.ps1 -Exe $exe -Folder $out -Resolution '${{ matrix.resolution }}' -Software:$software -Archive "dist/MTBStudioX-Cinema-${{ matrix.resolution }}.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MTBStudioX-Cinema-${{ matrix.resolution }}
+          path: dist/MTBStudioX-Cinema-*.zip
+          if-no-files-found: error
+          compression-level: 0

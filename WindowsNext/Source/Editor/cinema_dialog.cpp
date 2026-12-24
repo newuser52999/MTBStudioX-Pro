@@ -135,7 +135,7 @@ public:
   suit=combo(tr("Suit"),palettes,r.palette);gait=combo(tr("Gait"),gaits,r.gait);
   speed=new QDoubleSpinBox;speed->setRange(.5,1.5);speed->setSingleStep(.05);speed->setValue(r.speed);speed->setSuffix("×");
   options->addWidget(speed);
-  quality=combo(tr("Output"),{"360p","720p","1080p","1440p","4K UHD"},r.quality);
+  quality=combo(tr("Output"),{"360p","720p","1080p","1440p","4K UHD","8K UHD"},r.quality);
   inputs->addLayout(options);
   auto* shot_row=new QHBoxLayout;
   shots=new QLineEdit(r.shots);shots->setMaxLength(512);shots->setObjectName("CinemaShots");

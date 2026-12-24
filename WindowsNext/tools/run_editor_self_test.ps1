@@ -32,9 +32,3 @@ if (Test-Path -LiteralPath $report) { Get-Content -LiteralPath $report -Encoding
 Write-Host ("Platform {0}: exit code {1} after {2:N1} s" -f $Platform, $app.ExitCode, $watch.Elapsed.TotalSeconds)
 if ($app.ExitCode -ne 0) { throw "The editor self-test ($Platform) exited with code $($app.ExitCode)." }
 if (-not (Test-Path -LiteralPath $report) -or -not (Select-String -LiteralPath $report -Pattern '^RESULT PASS' -Quiet)) { throw 'The self-test report does not say RESULT PASS.' }
-
-# Exercise the complete output range on the Windows desktop.
-if ($Platform -eq 'windows' -and $env:GITHUB_ACTIONS -eq 'true') {
-  pwsh -NoProfile -File (Join-Path $PSScriptRoot 'test_cinema_1080p.ps1') -Exe $Exe -Folder (Join-Path $Folder 'cinema') -Software -AllSizes -Archive (Join-Path $PWD 'dist')
-  if ($LASTEXITCODE -ne 0) { throw 'Windows cinema verification failed' }
-}

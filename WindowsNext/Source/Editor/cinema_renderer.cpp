@@ -80,7 +80,8 @@ QString Renderer::init(QOffscreenSurface& surface,const Scene& scene,QSize size)
  r.shadow=std::make_unique<Fbo>(512,512);
  QOpenGLFramebufferObjectFormat target;
  target.setAttachment(Fbo::Depth);
- target.setSamples(4);
+ // At 8K four multisamples alone would exceed 1 GiB of color/depth buffers.
+ target.setSamples(size.height()>2160?0:4);
  r.screen=std::make_unique<Fbo>(size,target);
  if(!r.shadow->isValid()||!r.screen->isValid())return QObject::tr("Could not allocate the cinema frame.");
  gl->glBindTexture(GL_TEXTURE_2D,r.shadow->texture());
@@ -144,8 +145,7 @@ bool RenderInfo::hardware()const{
  return false;
 }
 
-namespace {
-QString tool(const QString& name){
+QString media_tool(const QString& name){
 #ifdef _WIN32
  // Never search the project, current directory or PATH for Windows helpers.
  const QDir app(QCoreApplication::applicationDirPath());
@@ -156,8 +156,17 @@ QString tool(const QString& name){
 #endif
 }
 
+namespace {
 QStringList codec_options(const QString& codec,QSize size){
- if(codec=="libx264")return {"-c:v",codec,"-crf","17","-pix_fmt","yuv420p"};
+ if(codec=="libx264"){
+  QStringList args{"-c:v",codec,"-crf","17","-pix_fmt","yuv420p"};
+  if(size.height()>=2160){
+   // Bound lookahead and rate for UHD, including a 30 s take under 128 MiB.
+   args<<"-preset"<<"veryfast"<<"-threads"<<"4"<<"-x264-params"<<"ref=2:rc-lookahead=6:keyint=24"
+       <<"-maxrate"<<"32M"<<"-bufsize"<<"32M";
+  }
+  return args;
+ }
  const QString bitrate=size.height()>=2160?"30M":size.height()>=1440?"20M":"12M";
  return {"-c:v",codec,"-b:v",bitrate,"-pix_fmt","nv12"};
 }
@@ -196,8 +205,8 @@ QString choose_encoder(const QString& exe,const QString& dimensions,QSize size,c
 QString encode_movie(QOffscreenSurface& surface,const Scene& scene,const QString& output,
                      RenderInfo& info,const std::function<void(int,const QString&)>& progress){
  info={};
- const auto encoder=tool("ffmpeg");
- const auto probe=tool("ffprobe");
+ const auto encoder=media_tool("ffmpeg");
+ const auto probe=media_tool("ffprobe");
 #ifdef _WIN32
  if(encoder.isEmpty()||probe.isEmpty())return QObject::tr("Missing media/ffmpeg.exe or media/ffprobe.exe. Repair the editor installation or extract the entire portable ZIP.");
 #else
@@ -238,7 +247,7 @@ QString encode_movie(QOffscreenSurface& surface,const Scene& scene,const QString
  if(!process.waitForFinished(60000)||process.exitStatus()!=QProcess::NormalExit||process.exitCode())
   return abort(QObject::tr("Encoding failed."));
  if(QFileInfo(output).size()>128*1024*1024)return QObject::tr("Film exceeds 128 MiB. Choose a lower resolution.");
- process.start(probe,{"-v","error","-count_frames","-show_entries",
+ process.start(probe,{"-v","error","-threads","4","-count_frames","-show_entries",
   "stream=codec_name,width,height,nb_read_frames,pix_fmt,avg_frame_rate","-of","json",output});
  if(!process.waitForFinished(60000)||process.exitStatus()!=QProcess::NormalExit||process.exitCode())
   return abort(QObject::tr("Video verification failed."));

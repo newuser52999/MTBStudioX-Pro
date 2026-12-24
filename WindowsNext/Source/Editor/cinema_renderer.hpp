@@ -7,6 +7,7 @@
 
 namespace mtb::editor::cinema {
 QSurfaceFormat format();
+QString media_tool(const QString& name);
 // The surface is created/destroyed by the GUI. Each renderer and context
 // lives on the one thread which uses it.
 class Renderer {

@@ -1,12 +1,12 @@
 #include "movie_picture.hpp"
 #include "editor_document.hpp"
+#include "cinema_renderer.hpp"
 #include <QFileInfo>
 #include <QTimer>
 #ifdef _WIN32
 #include "../Core/windows_video_preview.hpp"
-#else
-#include <QProcess>
 #endif
+#include <QProcess>
 
 namespace mtb::editor {
 struct MoviePicture::Decoder {
@@ -15,18 +15,19 @@ struct MoviePicture::Decoder {
 #ifdef _WIN32
  media::WindowsVideoPreview preview;
  QTimer poll;
-#else
+ bool use_ffmpeg=false;
+#endif
  QProcess process;
  quint64 decoding=0;
  bool pending=false;
  void next(){
   if(!pending||!clip||process.state()!=QProcess::NotRunning)return;
   pending=false;decoding=revision;
-  process.start("ffmpeg",{"-nostdin","-v","error","-ss",QString::number(last/1000.,'f',3),
+  process.start(cinema::media_tool("ffmpeg"),{"-nostdin","-v","error","-threads","4",
+   "-protocol_whitelist","file","-f","mov","-ss",QString::number(last/1000.,'f',3),
    "-i",path,"-frames:v","1","-vf","scale=640:360:force_original_aspect_ratio=decrease",
    "-f","image2pipe","-vcodec","png","pipe:1"});
  }
-#endif
 };
 
 MoviePicture::MoviePicture(QWidget* parent):QLabel(parent),decoder(std::make_unique<Decoder>()){
@@ -46,10 +47,14 @@ MoviePicture::MoviePicture(QWidget* parent):QLabel(parent),decoder(std::make_uni
   if(!state.preview.take(result)||result.clip_id!=state.clip)return;
   state.poll.stop();
   const auto& f=result.frame;
-  if(!result.ok||f.pixels.size()!=size_t(f.width)*f.height*4){show_frame({});return;}
+  if(!result.ok||f.pixels.size()!=size_t(f.width)*f.height*4){
+   // Decode a scaled frame with the bundled tools when Windows rejects 8K.
+   state.use_ffmpeg=true;
+   state.pending=true;state.next();return;
+  }
   show_frame(QImage(f.pixels.data(),int(f.width),int(f.height),QImage::Format_RGBA8888));
  });
-#else
+#endif
  connect(&d.process,&QProcess::finished,this,[this,show_frame](int code,QProcess::ExitStatus status){
   auto& state=*decoder;
   const auto png=state.process.readAllStandardOutput();
@@ -59,25 +64,21 @@ MoviePicture::MoviePicture(QWidget* parent):QLabel(parent),decoder(std::make_uni
   state.next();
  });
  connect(&d.process,&QProcess::errorOccurred,this,[this](QProcess::ProcessError error){
-  if(error==QProcess::FailedToStart)setText(tr("Install FFmpeg for movie playback."));
+  if(error==QProcess::FailedToStart)setText(tr("FFmpeg is unavailable. Check the editor installation."));
  });
-#endif
 }
 MoviePicture::~MoviePicture(){
-#ifndef _WIN32
  auto& p=decoder->process;
  p.disconnect(this);
  if(p.state()!=QProcess::NotRunning){p.kill();p.waitForFinished(3000);}
-#endif
 }
 void MoviePicture::reset(){
  auto& d=*decoder;
  if(d.clip){
 #ifdef _WIN32
-  d.preview.reset();d.poll.stop();
-#else
-  d.pending=false;
+  d.preview.reset();d.poll.stop();d.use_ffmpeg=false;
 #endif
+  d.pending=false;
   ++d.revision;d.clip=0;d.path.clear();
  }
  clear();hide();
@@ -102,11 +103,11 @@ void MoviePicture::position(EditorDocument& doc,quint64 ms,bool seek){
  }else if(d.last/16==source/16)return;
  d.last=source;
 #ifdef _WIN32
- if(d.preview.request(to_path(d.path),d.clip,source,d.revision)){
+ if(!d.use_ffmpeg&&d.preview.request(to_path(d.path),d.clip,source,d.revision)){
   if(!d.poll.isActive())d.poll.start();
- }else setText(tr("Cannot request a video frame."));
-#else
- d.pending=true;d.next();
+  return;
+ }
 #endif
+ d.pending=true;d.next();
 }
 }

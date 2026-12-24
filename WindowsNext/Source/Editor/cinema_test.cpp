@@ -88,7 +88,8 @@ bool smoke(QString& report){
 }
 
 int test(const QString& output,int quality,bool require_gpu){
- const bool production=quality>=2;
+ // The 8K smoke clip covers all three angles in one second.
+ const bool production=quality>=2&&quality<=4;
  QDir root(output);
  if(output.isEmpty()||!root.mkpath("."))return 1;
  QFile report(root.absoluteFilePath("cinema-test.txt"));
@@ -109,7 +110,7 @@ int test(const QString& output,int quality,bool require_gpu){
  if(production){
   r.shots="wide:72,portrait:48,reveal:96";r.quality=quality;r.gait=3;
  }else{
-  r.shots="wide:7,portrait:9,reveal:8";r.quality=0;r.gait=2;
+  r.shots="wide:7,portrait:9,reveal:8";r.quality=quality;r.gait=2;
  }
  const quint64 duration_ms=production?9000:1000;
  const quint64 portrait_ms=production?3000:292;
@@ -142,7 +143,7 @@ int test(const QString& output,int quality,bool require_gpu){
    for(auto* label:dialog->findChildren<QLabel*>())
     if(!label->text().isEmpty())log<<label->text()<<Qt::endl;
    dialog->reject();
-  }else if(!timed_out&&elapsed.elapsed()>(production?1200000:90000)){
+  }else if(!timed_out&&elapsed.elapsed()>(quality>=2?1200000:90000)){
    timed_out=true;
    log<<"Render timed out"<<Qt::endl;
    dialog->reject();

@@ -44,7 +44,9 @@ int main(int argc,char** argv){
  parser.addOption(cinema_full);
  QCommandLineOption cinema_qhd("cinema-test-1440p","Render and verify a 2560 x 1440 project.","folder");
  QCommandLineOption cinema_uhd("cinema-test-4k","Render and verify a 3840 x 2160 project.","folder");
- QCommandLineOption cinema_gpu("cinema-gpu-test","Test hardware OpenGL rendering at 1080p, 1440p and 4K.","folder");
+ QCommandLineOption cinema_8k("cinema-test-8k","Render and verify a 7680 x 4320 three-shot sample.","folder");
+ parser.addOption(cinema_8k);
+ QCommandLineOption cinema_gpu("cinema-gpu-test","Test hardware OpenGL rendering at 1080p, 1440p, 4K and 8K.","folder");
  parser.addOption(cinema_qhd);
  parser.addOption(cinema_uhd);
  parser.addOption(cinema_gpu);
@@ -64,13 +66,14 @@ int main(int argc,char** argv){
 
  if(parser.isSet(cinema_gpu)){
   const QDir root(parser.value(cinema_gpu));
-  for(int i=2;i<=4;++i){
-   const auto folder=root.filePath(i==2?"1080p":i==3?"1440p":"4k");
+  for(int i=2;i<=5;++i){
+   const auto folder=root.filePath(i==2?"1080p":i==3?"1440p":i==4?"4k":"8k");
    const auto code=mtb::editor::cinema::test(folder,i,true);
    if(code)return code;
   }
   return 0;
  }
+ if(parser.isSet(cinema_8k))return mtb::editor::cinema::test(parser.value(cinema_8k),5);
  if(parser.isSet(cinema_uhd))return mtb::editor::cinema::test(parser.value(cinema_uhd),4);
  if(parser.isSet(cinema_qhd))return mtb::editor::cinema::test(parser.value(cinema_qhd),3);
  if(parser.isSet(cinema_full))return mtb::editor::cinema::test(parser.value(cinema_full),2);
