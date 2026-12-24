@@ -76,9 +76,9 @@ PairedResult compare_paired(const BenchmarkSeries& baseline,
         return result;
     }
     result.pair_count=block_ids.size();
-    if(result.pair_count<options.minimum_pairs) {
+    if(result.pair_count<options.minimum_pairs||result.pair_count>4096u) {
         result.decision=PairedDecision::InsufficientPairs;
-        result.reason="not enough matched workload blocks for the requested confidence interval";
+        result.reason="matched workload block count is outside the supported range";
         return result;
     }
     std::unordered_set<std::string> unique_ids;
