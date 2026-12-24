@@ -580,7 +580,9 @@ public:
   std::vector<AlgorithmLearningRecord> recall(std::string_view query,
       StudioDomain studio, std::size_t limit, bool verified_only,
       RecallPurpose purpose = RecallPurpose::CandidateAlgorithms) const {
-    if (limit == 0 || !learning_detail::valid_domain(studio)) return {};
+    if (limit == 0 || !learning_detail::valid_domain(studio) ||
+        static_cast<unsigned>(purpose) >
+          static_cast<unsigned>(RecallPurpose::AllEvidence)) return {};
     // Deduplicate query terms: repeating a word must not increase its weight.
     const auto q = learning_detail::unique_terms(query);
     std::lock_guard<std::mutex> lock(mutex_);
