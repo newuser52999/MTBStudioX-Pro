@@ -61,16 +61,21 @@ bool weights_for(const procgen::Vec3& p,const procgen::CharacterRig& rig,
   return true;
  }
  double total=0.0;
+ std::size_t active_count=0U;
  for(std::size_t i=0;i<influence_count;++i) {
-  out.joints[i]=nearest[i].second;
   const double ratio=nearest[0].first/nearest[i].first;
   const double weight=ratio*ratio;
   if(!finite(weight)||weight<0.0) return false;
-  out.weights[i]=weight;
+  // Extremely distant joints can underflow to zero; omit them rather than
+  // leaving a non-canonical zero-weight slot with a nonzero joint index.
+  if(weight==0.0) continue;
+  out.joints[active_count]=nearest[i].second;
+  out.weights[active_count]=weight;
   total+=weight;
+  ++active_count;
  }
- if(!finite(total)||total<=0.0) return false;
- for(std::size_t i=0;i<influence_count;++i) out.weights[i]/=total;
+ if(active_count==0U||!finite(total)||total<=0.0) return false;
+ for(std::size_t i=0;i<active_count;++i) out.weights[i]/=total;
  return true;
 }
 }
