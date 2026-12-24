@@ -162,7 +162,8 @@ int main() {
         protected_recall[1].id != "protected:unverified-success",
     "Verified success and failure lessons remain available under retention pressure");
 
-  EnhancedEpisodicMemoryStore upgrade_store(8);
+  // Promotion must default-deny unless the application supplies its trusted verifier.
+  EnhancedEpisodicMemoryStore untrusted_upgrade_store(8);
   AlgorithmLearningRecord candidate;
   candidate.id = "upgrade:qwen-pid";
   candidate.studio = StudioDomain::Game;
@@ -172,6 +173,20 @@ int main() {
   candidate.why_explanation = "Qwen-proposed PID gain adjustment; not yet benchmark verified.";
   candidate.provenance = "provider=Qwen; model=qwen-model-id";
   candidate.tick = 20;
+  check(untrusted_upgrade_store.record(candidate),
+    "Store unverified candidate without a configured approval authority");
+  check(!untrusted_upgrade_store.promote_verified(candidate.id, "self-declared-reviewer",
+    "Self-asserted benchmark passed.", 30),
+    "Promotion is denied when no trusted approval verifier is configured");
+
+  EnhancedEpisodicMemoryStore upgrade_store(8,
+    [](const AlgorithmLearningRecord& proposed, std::string_view reviewer,
+       std::string_view evidence, std::uint64_t tick) {
+      return proposed.id == "upgrade:qwen-pid" &&
+             reviewer == "human-reviewer" &&
+             evidence.find("Benchmark suite B-104 passed") != std::string_view::npos &&
+             tick == 31;
+    });
   check(upgrade_store.record(candidate), "Store unverified model research candidate");
   check(!upgrade_store.promote_verified(candidate.id, "", "benchmark report", 30),
     "Reject promotion without a named reviewer");
