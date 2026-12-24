@@ -1,0 +1,18 @@
+MTBSTUDIOX PRO — FAST REPAIR 65
+Correct Extreme-Value Regression and Terrain Height-Field Numerics
+
+REPAIR A — IK TEST EXPECTATION
+The Patch 64 regression used pole=(1.7e308,1.7e308,1.7e308). Its Euclidean magnitude exceeds DBL_MAX, so rejecting it is correct; the test incorrectly expected success. Change the components to 1.0e308, whose three-dimensional magnitude is representable, to test the intended normalization-before-projection behaviour.
+
+REPAIR B — TERRAIN SAMPLER
+The terrain sampler used h0+(h1-h0)*t for bilinear interpolation and sqrt(dx*dx+1+dz*dz) for normal length. These intermediate expressions can overflow for finite, representable values.
+- Use C++20 std::lerp for the two interpolation stages.
+- Use three-argument std::hypot for normal length.
+- Use std::hypot for horizontal gradient magnitude before atan slope conversion.
+- Add regressions for a finite 1e200 height gradient and constant 1e308 terrain heights.
+
+SCOPE
+Only terrain_foot_contact.hpp, character_mesh_tests.cpp and this repair note are changed relative to the Patch 64 stack. No Editor, AppShell, root CMakeLists.txt or CI files touched.
+
+VERIFICATION
+Source inspection confirms the oversized IK test now uses representable coordinates and terrain interpolation/normal/slope calculations use overflow-resistant standard-library operations. Test source reports 79 checks. Compilation and CTest have not been run.

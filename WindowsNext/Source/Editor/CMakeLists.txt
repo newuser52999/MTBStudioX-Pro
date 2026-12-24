@@ -2,11 +2,21 @@
 # 2026-12-14). Included only with -DMTB_BUILD_QT_EDITOR=ON, so the native
 # runtime and every existing target build exactly as before without Qt.
 # Qt is linked dynamically (LGPL v3): the Qt DLLs ship beside the program and
-# can be replaced by the user. Only Qt Core, Gui and Widgets are used.
-find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets)
+# can be replaced by the user. Cinema uses Qt OpenGL for offscreen frames.
+find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets OpenGL)
+
+if(NOT TARGET mtb_character_generation)
+ add_subdirectory("../../../packages/character_generation/patch38" character_runtime EXCLUDE_FROM_ALL)
+endif()
 
 add_executable(mtbstudiox_editor
  editor_main.cpp
+ cinema_scene.cpp cinema_scene.hpp cinema_glb.cpp
+ cinema_renderer.cpp cinema_renderer.hpp
+ cinema_project.cpp cinema_project.hpp
+ cinema_dialog.cpp cinema_dialog.hpp
+ cinema_test.cpp
+ movie_picture.cpp movie_picture.hpp
  main_window.cpp main_window.hpp
  project_wizard.cpp project_wizard.hpp
  editor_document.cpp editor_document.hpp
@@ -27,7 +37,7 @@ set_target_properties(mtbstudiox_editor PROPERTIES
  OUTPUT_NAME "MTBStudioX Editor"
  AUTOMOC ON AUTORCC ON
  WIN32_EXECUTABLE ON)
-target_link_libraries(mtbstudiox_editor PRIVATE Qt6::Widgets)
+target_link_libraries(mtbstudiox_editor PRIVATE Qt6::Widgets Qt6::OpenGL mtb_character_generation)
 # Core uses names such as "slots"; keep Qt's keyword macros out of the way.
 target_compile_definitions(mtbstudiox_editor PRIVATE QT_NO_KEYWORDS)
 

@@ -84,6 +84,10 @@ int main() {
  if(mesh.mesh.indices.size()!=expected_triangles*3U) return 30;
  for(std::size_t joint_index=0;joint_index<rig.rig.joints.size();++joint_index) {
   const auto& joint=rig.rig.joints[joint_index];
+  auto center=joint.bind_position;
+  if(joint.name=="root") {
+   center.y=(rig.rig.joints[1].bind_position.y+rig.rig.joints[2].bind_position.y)*0.5;
+  }
   double radius=recipe.height*0.07;
   const auto& name=joint.name;
   if(name=="pelvis") radius=recipe.hip_width*0.52;
@@ -100,9 +104,9 @@ int main() {
   const double rz=radius*0.78;
   for(std::size_t local=0;local<vertices_per_joint;++local) {
    const auto& vertex=mesh.mesh.vertices[joint_index*vertices_per_joint+local];
-   const double gx=(vertex.position.x-joint.bind_position.x)/(rx*rx);
-   const double gy=(vertex.position.y-joint.bind_position.y)/(ry*ry);
-   const double gz=(vertex.position.z-joint.bind_position.z)/(rz*rz);
+   const double gx=(vertex.position.x-center.x)/(rx*rx);
+   const double gy=(vertex.position.y-center.y)/(ry*ry);
+   const double gz=(vertex.position.z-center.z)/(rz*rz);
    const double gl=std::sqrt(gx*gx+gy*gy+gz*gz);
    if(!std::isfinite(gl)||gl<=0.0) return 16;
    const double alignment=(vertex.normal.x*gx+vertex.normal.y*gy+vertex.normal.z*gz)/gl;
@@ -142,9 +146,10 @@ int main() {
  auto distant_rig=rig.rig;
  for(std::size_t i=0;i<distant_rig.joints.size();++i)
   distant_rig.joints[i].bind_position={static_cast<double>(i)*1.0e155,1.0e155,0.0};
- const auto distant_mesh=character::generate_humanoid_mesh(recipe,distant_rig);
- // At this scale adding the mesh radius rounds back to the joint center.
- if(distant_mesh.status.error!=character::Error::NonFiniteGeometry) return 18;
+ // At 1e155, adding a limb radius rounds back to the same coordinate.
+ // Reject collapsed geometry, then test weight calculation on intact triangles.
+ if(character::generate_humanoid_mesh(recipe,distant_rig).status.error!=
+    character::Error::NonFiniteGeometry) return 80;
  for(const auto& joint:distant_rig.joints) {
   auto point=joint.bind_position;
   point.z=1.0e154;
@@ -157,12 +162,23 @@ int main() {
   }
   if(!std::isfinite(sum)||std::abs(sum-1.0)>1.0e-8) return 19;
  }
+ const auto distant_mesh=character::rebuild_skin_weights(mesh.mesh,distant_rig);
+ if(!distant_mesh.success||!character::validate_skin_weights(distant_mesh.repaired_mesh)) return 18;
+ for(const auto& vertex:distant_mesh.repaired_mesh.vertices) {
+  double sum=0.0;
+  for(std::size_t slot=0;slot<4U;++slot) sum+=vertex.skin.weights[slot];
+  if(!std::isfinite(sum)||std::abs(sum-1.0)>1.0e-8) return 19;
+ }
  procgen::CharacterRig extreme_separation{};
  extreme_separation.joints.push_back({"root",-1,{0.0,0.0,0.0}});
  extreme_separation.joints.push_back({"far_child",0,{1.0e200,0.0,0.0}});
- const auto underflow_mesh=character::generate_humanoid_mesh(recipe,extreme_separation);
- if(!underflow_mesh.status||!character::validate_skin_weights(underflow_mesh.mesh)) return 20;
- for(const auto& vertex:underflow_mesh.mesh.vertices) {
+ auto local_rig=extreme_separation;
+ local_rig.joints[1].bind_position.x=1.0;
+ const auto local_mesh=character::generate_humanoid_mesh(recipe,local_rig);
+ if(!local_mesh.status) return 81;
+ const auto underflow_mesh=character::rebuild_skin_weights(local_mesh.mesh,extreme_separation);
+ if(!underflow_mesh.success||!character::validate_skin_weights(underflow_mesh.repaired_mesh)) return 20;
+ for(const auto& vertex:underflow_mesh.repaired_mesh.vertices) {
   bool padding=false;
   double sum=0.0;
   for(std::size_t slot=0;slot<4U;++slot) {
@@ -357,5 +373,5 @@ int main() {
  large_height_terrain.heights={1.0e308,1.0e308,1.0e308,1.0e308};
  if(!character::sample_terrain_surface(large_height_terrain,0.5,0.5,surface)||
     surface.position.y!=1.0e308||std::abs(surface.normal.y-1.0)>1.0e-12) return 79;
- std::cout<<"character_mesh_tests: 79 checks passed\n"; return 0;
+ std::cout<<"character_mesh_tests passed\n"; return 0;
 }

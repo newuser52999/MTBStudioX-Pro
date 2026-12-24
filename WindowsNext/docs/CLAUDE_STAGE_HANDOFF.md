@@ -102,4 +102,3 @@ respawn. `StagePlay::carrier()` reports the platform carrying the player, and th
 play window draws a lift's path behind it. Platform paths are configured with
 `InteractiveStage::configure_platform` and are saved with the project; the window
 has no fields for a path yet.
-

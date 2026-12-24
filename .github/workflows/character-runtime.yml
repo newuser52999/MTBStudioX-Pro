@@ -1,0 +1,31 @@
+name: Character runtime on Windows
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'packages/character_generation/**'
+      - 'packages/procedural_generation/patch35/**'
+      - '.github/workflows/character-runtime.yml'
+  pull_request:
+    paths:
+      - 'packages/character_generation/**'
+      - 'packages/procedural_generation/patch35/**'
+      - '.github/workflows/character-runtime.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  character-runtime:
+    runs-on: windows-2022
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Configure the character, creature and terrain targets
+        run: cmake -S packages/character_generation/patch39 -B build-character -G "Visual Studio 17 2022" -A x64 -DBUILD_TESTING=ON
+      - name: Build with MSVC /W4 /WX
+        run: cmake --build build-character --parallel --config Release
+      - name: Test Release
+        run: ctest --test-dir build-character -C Release --output-on-failure --no-tests=error

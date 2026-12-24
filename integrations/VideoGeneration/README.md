@@ -1,5 +1,11 @@
 # MTBStudioX Pro video companion
 
+## Character cinema
+
+Follow [Character cinema](CINEMA.md) to build the character runtime bridge and launch `Cinema.cmd`. This separate workflow creates an animated GLB and a silent, multi-shot MP4 from the same explorer. It needs the source packages listed in that guide.
+
+## Wan text-to-video
+
 Extract the entire folder on Windows. Install 64-bit Python 3.11 with Tk and the py launcher, an NVIDIA driver compatible with CUDA 12.8, and FFmpeg with ffprobe and libx264 on PATH. Run Setup.cmd once, then Generate.cmd. Setup uses a separate environment in LocalAppData. This preset requires native BF16 CUDA support, ample system memory and space for multi-GB weights. No cloud generation or paid retries.
 
 Describe a scene, choose 49 or 81 frames and a seed, click Generate and preview, and choose an output folder. Approve the initial model download only if you want it. Progress appears in the console. At 15 fps the silent clips last about 3.27 or 5.4 seconds. The tool verifies the H.264 stream and opens preview.mp4 in the system player. Each run creates its own folder. Delete that folder to discard the result. Keep generation.json private if your prompt is sensitive. This companion does not modify an editor project or automatically add a timeline clip.

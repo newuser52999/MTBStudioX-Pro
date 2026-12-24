@@ -2,6 +2,8 @@ from contextlib import chdir
 import io
 import json
 import tempfile
+import subprocess
+import sys
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -12,7 +14,7 @@ from generate import publish, request, worker, WIDTH, HEIGHT
 class VideoTests(unittest.TestCase):
     def test_worker_uses_editor_folder_only(self):
         job = request("test scene", 42, 49)
-        payload = json.dumps(dict(job, folder="../other")).encode()
+        payload = json.dumps({k: job[k] for k in ("prompt", "seed", "frames")}).encode()
         with tempfile.TemporaryDirectory() as folder, chdir(folder):
             selected = Path.cwd()
             with (
@@ -42,6 +44,17 @@ class VideoTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 publish(Path(folder), job, frames[:-1])
             self.assertEqual(list(Path(folder).iterdir()), [path.parent])
+
+    def test_worker_rejects_output_path_in_job(self):
+        script = Path(__file__).resolve().with_name("generate.py")
+        with tempfile.TemporaryDirectory() as folder:
+            data = dict(prompt="walk", seed=1, frames=49, folder="../alternate")
+            result = subprocess.run([sys.executable, "-I", str(script), "--worker"],
+                                    cwd=folder, input=json.dumps(data), text=True,
+                                    capture_output=True, timeout=10)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Unexpected worker settings", result.stderr)
+            self.assertEqual(list(Path(folder).iterdir()), [])
 
     def test_camera(self):
         from camera_path import MOVES, trajectory

@@ -112,4 +112,3 @@ Added `Source/Core/blueprint_graph_serialization.hpp` and its focused regression
 - The format is deliberately a data-contract serializer, not yet the final project-file container or a schema migration system. Future schema versions require explicit migration handlers rather than silent reinterpretation.
 
 Verification: the Blueprint C++20 workflow passed all four focused executables on GCC 15.2.0 with `-Wall -Wextra -Wpedantic`: debugger/profiler, execution hooks, graph document validation, and graph serialization. A first serialization run exposed incorrectly escaped whitespace character literals; this was corrected and the subsequent workflow passed.
-

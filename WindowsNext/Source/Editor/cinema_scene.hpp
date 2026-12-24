@@ -1,0 +1,53 @@
+#pragma once
+#include "../Core/character_model.hpp"
+#include <QJsonObject>
+#include <QMatrix4x4>
+#include <QSize>
+#include <QStringList>
+#include <array>
+#include <vector>
+
+namespace mtb::editor::cinema {
+constexpr int fps=24;
+inline const QStringList moves{"wide","portrait","track","reveal"};
+inline const QStringList palettes{"ember","polar","lagoon"};
+inline const QStringList gaits{"idle","walk","run","journey"};
+inline const QStringList qualities{"draft","hd","full"};
+struct Shot { int move,start,count; };
+struct Recipe {
+ QString name,shots="wide:72,portrait:48,reveal:96";
+ int palette=0,gait=3,quality=1;
+ double height=1.8,build=1,legs=.51,speed=.85;
+ int frames=0;
+ std::vector<Shot> cuts;
+ QSize size()const;
+ bool validate();
+ QJsonObject settings()const;
+ static Recipe from(const character::CharacterModel& model,const QJsonObject& settings);
+};
+struct Vertex {
+ QVector3D position,normal,color;
+ float joint,glass,light;
+};
+struct Joint {
+ QString name;
+ int parent;
+ QVector3D bind;
+};
+struct Transform {
+ QVector3D position;
+ QQuaternion rotation;
+};
+using Pose=std::array<Transform,52>;
+struct Scene {
+ Recipe recipe;
+ std::vector<Vertex> vertices;
+ std::vector<quint32> indices;
+ std::vector<Joint> joints;
+ std::vector<Pose> poses;
+ float scale=1;
+ bool build(Recipe input);
+ QByteArray glb()const;
+ QMatrix4x4 camera(int frame,QVector3D& eye)const;
+};
+}

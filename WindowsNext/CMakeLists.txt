@@ -12,6 +12,8 @@ target_sources(mtbstudiox_pro PRIVATE Source/Core/audio_optional_codec_decoder.c
 target_compile_definitions(mtbstudiox_pro PRIVATE MTB_GROUNDED_PREVIEW)
 # Compile the generator with the application's own MSVC runtime selection.
 target_sources(mtbstudiox_pro PRIVATE Source/Core/grounded_preview.cpp
+  "${CMAKE_CURRENT_SOURCE_DIR}/../packages/character_generation/patch38/src/skeleton_pose.cpp"
+  "${CMAKE_CURRENT_SOURCE_DIR}/../packages/character_generation/patch38/src/two_bone_ik.cpp"
   "${CMAKE_CURRENT_SOURCE_DIR}/../packages/procedural_generation/patch35/src/generation.cpp")
 target_include_directories(mtbstudiox_pro PRIVATE
   "${CMAKE_CURRENT_SOURCE_DIR}/../packages/character_generation/patch38/include"
