@@ -192,6 +192,9 @@ int main() {
     "Reject promotion without a named reviewer");
   check(!upgrade_store.promote_verified(candidate.id, "reviewer", "", 30),
     "Reject promotion without evidence");
+  check(!upgrade_store.promote_verified(candidate.id, "self-declared-reviewer",
+    "Benchmark suite B-104 passed; source and licence checked.", 31),
+    "Trusted verifier rejects a self-declared reviewer identity");
   check(!upgrade_store.recall("qwen pid", StudioDomain::Game, 4, true).size(),
     "Unverified model candidate excluded from verified-only recall");
   check(upgrade_store.promote_verified(candidate.id, "human-reviewer",
