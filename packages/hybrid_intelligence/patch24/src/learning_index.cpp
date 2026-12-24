@@ -11,14 +11,15 @@ std::vector<std::string> tokenize(std::string_view text, std::size_t max_token_l
                                   std::size_t max_tokens) {
     std::vector<std::string> result;
     std::string token;
-    const auto flush=[&]() mutable {
+    auto flush=[&]() {
         if(!token.empty()) {
             if(token.size()<=max_token_length) result.push_back(token);
             token.clear();
         }
     };
-    for(const unsigned char raw:text) {
-        const char ch=static_cast<char>(raw);
+    for(const char raw:text) {
+        const auto byte=static_cast<unsigned char>(raw);
+        const char ch=static_cast<char>(byte);
         if((ch>='a'&&ch<='z')||(ch>='A'&&ch<='Z')||(ch>='0'&&ch<='9')||ch=='_') {
             token.push_back((ch>='A'&&ch<='Z')?static_cast<char>(ch-'A'+'a'):ch);
         } else {
