@@ -180,6 +180,20 @@ int main() {
     check(report.readiness == Readiness::ReadyForRelease,
           "Single-engine profile only requires shared core and selected engine gates", failures);
 
+    const auto game_context = build_aaa_review_context("game", "AAA readiness review");
+    check(game_context.find("game.frame_pacing") != std::string::npos &&
+          game_context.find("core.crash_recovery") != std::string::npos &&
+          game_context.find("audio.clipping_noise") == std::string::npos,
+          "AI prompt context includes selected engine and shared core only", failures);
+    const auto all_context = build_aaa_review_context("shared", "AAA readiness for all engines");
+    check(all_context.find("game.frame_pacing") != std::string::npos &&
+          all_context.find("anime.motion_continuity") != std::string::npos &&
+          all_context.find("audio.clipping_noise") != std::string::npos &&
+          all_context.find("export.package_reopen") != std::string::npos,
+          "All-engine AI prompt context includes every creative domain", failures);
+    check(build_aaa_review_context("game", "How do I open a project?").empty(),
+          "Ordinary prompts do not receive unnecessary AAA context", failures);
+
     std::cout << "AAA quality rubric tests: " << (failures == 0 ? "PASS" : "FAIL") << '\n';
     return failures == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }
