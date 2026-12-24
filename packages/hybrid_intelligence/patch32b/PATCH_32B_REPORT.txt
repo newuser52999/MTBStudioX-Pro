@@ -1,0 +1,33 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE PATCH 32B
+Persistent Knowledge Snapshot Store
+
+PURPOSE
+Persist the Patch 32 knowledge-entry metadata between application sessions. This is a standalone storage component and does not change runtime/editor wiring.
+
+FEATURES
+- Deterministic UTF-8 length-prefixed record format, schema MTBHI_KNOWLEDGE_V1.
+- Round-trips kind, trust, licence state, title, summary, content, tags, evidence/source references, replacement links, correctness flag and retired state.
+- Per-record FNV-1a checksum detects accidental corruption (not authenticity).
+- Bounded file bytes, record bytes, entry count and tag count.
+- Duplicate-ID rejection.
+- All-or-error load: malformed or corrupt snapshots expose no partial entry collection.
+- Same-directory temporary file followed by atomic replacement (POSIX rename; Windows MoveFileExW with replace/write-through).
+- Read-only loader; writer only mutates the requested snapshot destination.
+- Persists knowledge metadata only, never executable implementation code or model weights.
+- Reuses Patch 32 retrieval API after load; no separate search semantics.
+- Sixteen standalone regression checks and CMake/CTest target.
+
+SAFETY / LIMITATIONS
+- FNV-1a is not a cryptographic signature; an attacker able to modify the file can recompute it.
+- No encryption or access-control layer; callers must protect the local knowledge directory.
+- Concurrent writers to one path must be serialized by the caller.
+- Temporary-file replacement is atomic at the filesystem rename boundary; portable C++ stream flush does not guarantee hardware power-loss durability of file contents on every filesystem.
+- No schema migration beyond V1, no incremental WAL, no cross-process locking, no content-addressed blob store.
+- This does not yet import Patch 31 learning ledger records automatically; Patch 32A remains the separate read-only bridge.
+- Source/tests authored; compilation and CTest are not yet verified on target MSVC/GCC.
+- No production runtime, GUI, Editor, AppShell, root CMake or CI edits.
+
+NEXT
+- Add snapshot generation IDs, schema migration and verified backup/restore.
+- Add SHA-256 identity/provenance integration and content deduplication.
+- Connect Patch 31A/32A ledger ingestion to explicit "Learn this"/"Learn this TXT" approval workflow.
