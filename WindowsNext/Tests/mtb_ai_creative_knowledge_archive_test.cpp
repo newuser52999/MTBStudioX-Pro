@@ -30,7 +30,17 @@ int main() {
     if (!archive.upsert(make_record("partial-1", ExperimentOutcome::Partial, 0.6))) return 2;
     if (!archive.upsert(make_record("success-low", ExperimentOutcome::Succeeded, 0.75))) return 3;
     if (!archive.upsert(make_record("success-high", ExperimentOutcome::Succeeded, 0.95))) return 4;
-    if (archive.upsert(make_record("success-high", ExperimentOutcome::Succeeded, 0.95))) return 5;
+    auto duplicate_success = make_record("success-high", ExperimentOutcome::Failed, 0.01);
+    duplicate_success.lesson = "Attempted overwrite must not replace the original success record.";
+    if (archive.upsert(duplicate_success)) return 5;
+    const auto& immutable_records = archive.records();
+    bool original_success_preserved = false;
+    for (const auto& record : immutable_records)
+        if (record.experiment_id == "success-high")
+            original_success_preserved = record.outcome == ExperimentOutcome::Succeeded &&
+                record.quality.visual_quality == 0.95 &&
+                record.lesson == "Stable proportions and deformation.";
+    if (!original_success_preserved) return 22;
 
     KnowledgeQuery query;
     query.studio = Studio::Asset3D;
