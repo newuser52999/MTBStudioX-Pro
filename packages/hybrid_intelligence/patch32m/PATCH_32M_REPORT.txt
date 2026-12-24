@@ -1,0 +1,16 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE PATCH 32M
+Approved Experiment → Sandbox Execution Adapter
+
+IMPLEMENTED
+- Connects approved experiment governance records to the Patch 32G sandbox executor.
+- Rejects invalid plans, non-approved/draft runs, network-enabled plans, non-disposable workspaces, invalid paths and unsupported wall-time/memory budgets before process launch.
+- Maps the approved wall-time and memory budgets into sandbox timeout and address-space limits; enforces bounded output capture and file-size limits.
+- Uses network-disabled execution only; no unsandboxed fallback.
+- Standalone CMake/CTest target with 10 request-policy regression checks.
+
+IMPORTANT LIMITATIONS
+- Patch 32G currently implements Linux Bubblewrap only. Windows returns PlatformUnsupported; this adapter does not add a Windows sandbox.
+- The executor does not yet enforce max_cpu_threads. The mapped RLIMIT_CPU is a CPU-time ceiling derived from the wall-time budget, not a thread-count limit.
+- A successful process result is not a cryptographic sandbox attestation. This adapter does not call experiment::start, manufacture SandboxAttestation, create benchmark evidence, or complete the experiment.
+- Workspace must already be created and disposable by a trusted host; this adapter does not create Git worktrees or prove protected paths are excluded.
+- No compilation or CTest execution has been performed.
