@@ -4,7 +4,7 @@
 // It cannot affect the editor or turn a software device into physical hardware.
 #include <windows.h>
 namespace {
-enum class TestPoint { Off, Resources, Timing, TimingMap, SpriteUpload };
+enum class TestPoint { Off, Resources, Timing, TimingMap, SpriteUpload, FenceWait };
 TestPoint target_point=TestPoint::Off;
 HRESULT test_status=S_OK;
 unsigned stop_at=0,visits=0;
@@ -258,7 +258,45 @@ static void verify_warp_recovery(){
 
 // Use a private hidden swap chain to exercise the editor's queue, including
 // texture changes that must never present an intermediate clear.
-static void verify_texture_edits(mtb::Dx12Device& device,const std::shared_ptr<const mtb::GpuFilters>& filters){
+static void verify_late_upload(mtb::Dx12Device& device,mtb::Dx12Viewport& viewport){
+    // Hold only the diagnostic's own software queue. The signal is real,
+    // with a test-only zero wait to avoid a five-second stall on the CPU.
+    DXGI_ADAPTER_DESC1 desc{};
+    LARGE_INTEGER driver{};
+    REQUIRE(device.describe(desc,driver)&&(desc.Flags&DXGI_ADAPTER_FLAG_SOFTWARE));
+    mtb::Dx12Device other;
+    REQUIRE(other.start_warp()&&other.queue()!=device.queue());
+    const auto presents=viewport.present_calls();
+    for(unsigned i=0;i<12;++i){
+        struct Gate {
+            ComPtr<ID3D12Fence> fence;
+            ~Gate(){if(fence)fence->Signal(1);}
+        } gate;
+        REQUIRE(SUCCEEDED(device.device()->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&gate.fence))));
+        REQUIRE(SUCCEEDED(device.queue()->Wait(gate.fence.Get(),1)));
+        inject(TestPoint::FenceWait,E_FAIL);
+        REQUIRE(!viewport.submit_upload(device,[](auto*){return true;}));
+        REQUIRE(visits==1&&!viewport.frame_ready()&&viewport.completion_pending());
+        inject(TestPoint::Off,S_OK);
+        REQUIRE(!viewport.recover_completed(device)&&!viewport.presented_revision());
+        REQUIRE(!viewport.submit_upload(device,[](auto*){return true;}));
+        REQUIRE(!viewport.clear_frame(device)&&!viewport.resize(device,width,height));
+        REQUIRE(SUCCEEDED(gate.fence->Signal(1)));
+        // A second fence confirms that the first submission finished, yet
+        // passing a different queue must not allow the viewport to restart.
+        mtb::Dx12Fence drained;
+        REQUIRE(drained.start(device)&&drained.wait_idle(device));
+        REQUIRE(!viewport.recover_completed(other)&&!viewport.frame_ready());
+        REQUIRE(viewport.recover_completed(device)&&viewport.frame_ready());
+        REQUIRE(!viewport.completion_pending()&&!viewport.recover_completed(device));
+        REQUIRE(!viewport.presented_revision()&&viewport.gpu_ms()<0&&!viewport.stages().valid(60000));
+        REQUIRE(viewport.submit_upload(device,[](auto*){return true;}));
+    }
+    REQUIRE(viewport.present_calls()==presents&&viewport.clear_frame(device));
+    std::cout<<"PASS 12 delayed WARP submissions, early and wrong-queue recovery refused, redraw restored"<<std::endl;
+}
+
+static void verify_texture_edits(mtb::Dx12Device& device,const std::shared_ptr<const mtb::GpuFilters>& filters,bool software){
     using namespace mtb::sprites;
     using namespace mtb::gpu_lab;
     struct Window {
@@ -363,6 +401,7 @@ static void verify_texture_edits(mtb::Dx12Device& device,const std::shared_ptr<c
     REQUIRE(reduced.frame(viewport,device,large,width,height,true,{true},filters,&event));
     REQUIRE(!event);
     std::cout<<"PASS simulated texture failure, no pressure on preflight, recovered preview reported exactly once"<<std::endl;
+    if(software)verify_late_upload(device,viewport);
     std::cout<<"PASS 16 texture replacements, simulated UMA limit, zero intermediate presents and 320 uploaded pixels"<<std::endl;
 }
 
@@ -582,7 +621,7 @@ int main(int argc,char** argv){
         if(physical)REQUIRE(other.start_warp());
         REQUIRE(!study.filters->verified(other,{61,53,23,19}));
         REQUIRE(!study.filters->live_preview(other));
-        verify_texture_edits(device,study.filters);
+        verify_texture_edits(device,study.filters,!physical);
         verify_animation(device);
         verify_animation(device,true);
         cancelled=true;

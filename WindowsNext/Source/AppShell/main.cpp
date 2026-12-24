@@ -310,10 +310,19 @@ static void record_resize(unsigned w,unsigned h,mtb::settings::Compute actual,do
  }catch(...){}
 }
 
+// Caller has confirmed completion or device removal. Invalidate decoded
+// roster results from the previous preview as well as its GPU resources.
+static void reset_character_after_fence(){
+ opponent_loaded=false;stage_background={};stage_layers=0;stage_slots={};stage_config={};
+ stage_camera={};stage_zoom=1;roster_loaded={};roster_attempted={};++roster_generation;
+ fighter_clips_ready={};character_preview.reset_after_fence();
+}
 static bool add_preview_texture(std::uint64_t id,const mtb::RgbaImage& image){
  using namespace mtb::gpu_lab;
  Fault fault=Fault::None;
  if(character_preview.add_texture(viewport,dx12,id,image,nullptr,&fault))return true;
+ // Menu and file-dialog commands may run before the next timer tick.
+ if(!viewport.frame_ready())frame_ok=false;
  // A preflight limit, invalid input or occupied slot is not an allocation
  // failure. Only a driver memory error can extend the learned cooldown.
  if(fault==Fault::Allocation&&dx12.active()){
@@ -1115,8 +1124,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_COMMAND&&LOWORD(a)==112&&HIWORD(a)==BN_CLICKED){
   character_mode=false;
   if(IsDlgButtonChecked(w,112)==BST_CHECKED){
-   if(!frame_ok||resizing||imported_image.pixels.empty()){CheckDlgButton(w,112,BST_UNCHECKED);return 0;}
-   opponent_loaded=false;stage_background={};stage_layers=0;stage_slots={};stage_config={};stage_camera={};stage_zoom=1;roster_loaded={};roster_attempted={};++roster_generation;fighter_clips_ready={};character_preview.reset_after_fence();
+   if(!frame_ok||!viewport.frame_ready()||resizing||imported_image.pixels.empty()){CheckDlgButton(w,112,BST_UNCHECKED);return 0;}
+   reset_character_after_fence();
    BOOL c_ok=FALSE,r_ok=FALSE,t_ok=FALSE;
    const UINT columns=GetDlgItemInt(w,113,&c_ok,FALSE),rows=GetDlgItemInt(w,114,&r_ok,FALSE),duration=GetDlgItemInt(w,115,&t_ok,FALSE);
    if(!c_ok||!r_ok||!t_ok||!mtb::sprites::directional_grid_atlas(imported_image.width,imported_image.height,columns,rows,duration,character_facings,preview_atlas)){CheckDlgButton(w,112,BST_UNCHECKED);MessageBoxW(w,L"Enter a valid sprite grid and frame duration. Image dimensions must divide evenly.",L"Character preview",MB_OK);return 0;}
@@ -1132,11 +1141,17 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(resizing){MessageBoxW(w,L"Wait for image processing to finish.",L"Renderer recovery",MB_OK);return 0;}
  if(renderer_restart_pending)return 0;
  if(dx12.active()){
-  // A failed upload before submission leaves the viewport fence complete.
+  if(!frame_ok&&viewport.recover_completed(dx12)){
+   // An upload may have completed after its caller rejected the texture.
+   // Discard those bindings before letting a new preview use the viewport.
+   character_mode=false;
+   CheckDlgButton(w,112,BST_UNCHECKED);
+   reset_character_after_fence();
+  }
   // Never reset a viewport with an outstanding or uncertain submission.
   if(!frame_ok&&viewport.frame_ready()){
    viewport.invalidate();
-   if(!character_mode)gpu_preview.reset();
+   if(!character_mode){gpu_preview.reset();held_images=0;}
    history.reset();cpu_monitor.reset();frames=0;fps=0;
    sample_start=character_tick=std::chrono::steady_clock::now();
    frame_ok=SetTimer(w,1,16,nullptr)!=0;
@@ -1144,7 +1159,9 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    if(!frame_ok)MessageBoxW(w,L"Could not restart preview timer.",L"Renderer recovery",MB_OK|MB_ICONWARNING);
    return 0;
   }
-  MessageBoxW(w,frame_ok?L"Preview is already running.":L"The viewport could not confirm completion. Restart the application.",
+  MessageBoxW(w,frame_ok?L"Preview is already running.":
+              viewport.completion_pending()?L"Waiting for the graphics queue. Retry after it finishes.":
+              L"The viewport could not confirm completion. Restart the application.",
               L"Renderer recovery",MB_OK);return 0;
  }
  KillTimer(w,1);frame_ok=false;
@@ -1158,7 +1175,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   SetWindowTextW(status_label,L"Waiting for GPU tests to stop before restarting the renderer.");
   return 0;
  }
- character_mode=false;CheckDlgButton(w,112,BST_UNCHECKED);opponent_loaded=false;stage_background={};stage_layers=0;stage_slots={};stage_config={};stage_camera={};stage_zoom=1;roster_loaded={};roster_attempted={};++roster_generation;fighter_clips_ready={};character_preview.reset_after_fence();gpu_preview.reset();held_images=0;viewport.stop();resize_pipeline.stop();
+ character_mode=false;CheckDlgButton(w,112,BST_UNCHECKED);reset_character_after_fence();gpu_preview.reset();held_images=0;viewport.stop();resize_pipeline.stop();
  if(verify_warp)dx12.stop();
  const auto activation=verify_warp?(dx12.start_warp()?mtb::Activation::Active:mtb::Activation::Failed):
                                    hybrid_engine.restart_graphics();
@@ -1357,7 +1374,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  {Microsoft::WRL::ComPtr<IWICImagingFactory> factory;
  if(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory))))ok=mtb::load_image(factory.Get(),path,imported_image);}
  CoUninitialize();
- if(ok){character_mode=false;CheckDlgButton(w,112,BST_UNCHECKED);if(frame_ok){opponent_loaded=false;stage_background={};stage_layers=0;stage_slots={};stage_config={};stage_camera={};stage_zoom=1;roster_loaded={};roster_attempted={};++roster_generation;fighter_clips_ready={};character_preview.reset_after_fence();gpu_preview.reset();held_images=0;}resized_image={};processed_thumb={};make_thumb(imported_image,original_thumb);InvalidateRect(image_preview,nullptr,TRUE);}
+ if(ok){character_mode=false;CheckDlgButton(w,112,BST_UNCHECKED);if(frame_ok&&viewport.frame_ready()){reset_character_after_fence();gpu_preview.reset();held_images=0;}resized_image={};processed_thumb={};make_thumb(imported_image,original_thumb);InvalidateRect(image_preview,nullptr,TRUE);}
  auto msg=ok?L"Imported "+std::to_wstring(imported_image.width)+L" x "+std::to_wstring(imported_image.height):std::wstring(L"Image import failed; previous image preserved.");
  MessageBoxW(w,msg.c_str(),L"Import image",MB_OK|(ok?MB_ICONINFORMATION:MB_ICONERROR));return 0;
  }
@@ -1757,7 +1774,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  for(auto& session:custom_sessions)session.disconnect(custom_bridge);custom_bridge.enable(false);
  if(custom_registered){RAWINPUTDEVICE rid{0xff00,1,RIDEV_REMOVE,nullptr};RegisterRawInputDevices(&rid,1,sizeof(rid));}
  KillTimer(w,1);
- if(frame_ok||!dx12.active()){opponent_loaded=false;stage_background={};stage_layers=0;stage_slots={};stage_config={};stage_camera={};stage_zoom=1;roster_loaded={};roster_attempted={};++roster_generation;fighter_clips_ready={};character_preview.reset_after_fence();gpu_preview.reset();}
+ if(viewport.frame_ready()||!dx12.active()){reset_character_after_fence();gpu_preview.reset();}
  viewport.stop();
  resize_pipeline.stop();
  if(!active_project_file.empty()&&!hybrid_engine.save_project_file(active_project_file,3))
