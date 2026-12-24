@@ -34,14 +34,15 @@ int main() {
     if(ori::step(overflow,ori,no_accel,{0.0,false,false},false,0.05)) return 16;
     if(overflow.x!=before.x||overflow.vx!=before.vx) return 17;
     int wall_normal=0;
-    if(!wall_normal_from_resolution(false,true,wall_normal)||wall_normal!=1) return 24;
-    if(!wall_normal_from_resolution(true,false,wall_normal)||wall_normal!=-1) return 25;
+    if(!wall_normal_from_resolution(false,true,wall_normal)||wall_normal!=-1) return 24;
+    if(!wall_normal_from_resolution(true,false,wall_normal)||wall_normal!=1) return 25;
     if(wall_normal_from_resolution(true,true,wall_normal)||
        wall_normal_from_resolution(false,false,wall_normal)) return 26;
     Motion wall; wall.vy=30.0; wall.grounded=false;
     if(!wall_slide(wall,true,-1,ori)||wall.vy!=ori.wall_slide_speed) return 20;
     if(!wall_jump(wall,true,-1,ori)||wall.vx!=-ori.wall_jump_horizontal_speed||
        wall.vy!=-ori.wall_jump_vertical_speed) return 21;
+    if(!wall_jump(wall,true,1,ori)||wall.vx!=ori.wall_jump_horizontal_speed) return 28;
     const Motion wall_before=wall;
     Motion rising_wall; rising_wall.vy=-12.0; rising_wall.grounded=false;
     if(!wall_slide(rising_wall,true,1,ori)||rising_wall.vy!=-12.0) return 27;
@@ -51,5 +52,7 @@ int main() {
     const Motion grapple_before=grapple_overflow;
     if(ori::grapple_reel(grapple_overflow,-1.0e308,0.0,1.0/120.0,ori)) return 18;
     if(grapple_overflow.x!=grapple_before.x||grapple_overflow.y!=grapple_before.y) return 19;
+    Motion huge; TargetMotion huge_target;
+    if(bash_release(huge,huge_target,1.7e308,1.7e308,ori)) return 29;
     return 0;
 }
