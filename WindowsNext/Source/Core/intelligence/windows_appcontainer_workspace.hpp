@@ -12,6 +12,7 @@
 #include <sddl.h>
 
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace mtb::ai::v2::experiment::windows {
@@ -33,6 +34,12 @@ public:
     void reset(HLOCAL v=nullptr) noexcept { if(value_) LocalFree(value_); value_=v; }
 private:
     HLOCAL value_=nullptr;
+};
+
+struct WorkspaceSecurity {
+    LocalMemory descriptor;
+    LocalMemory acl;
+    SECURITY_ATTRIBUTES attributes{};
 };
 
 class AppContainerIdentity final {
@@ -67,8 +74,7 @@ public:
 
     // Construct a DACL for one newly-created job directory. Only the current
     // interactive user and this AppContainer receive access; no broad Users/Everyone ACE.
-    HRESULT make_workspace_security(SECURITY_ATTRIBUTES& attributes,
-                                    LocalMemory& descriptor,
+    HRESULT make_workspace_security(WorkspaceSecurity& workspace,
                                     DWORD appcontainer_access=FILE_GENERIC_READ|FILE_GENERIC_WRITE|DELETE) const {
         if(!sid_)return E_HANDLE;
         HANDLE raw_token=nullptr;
@@ -112,12 +118,13 @@ public:
         if(!SetSecurityDescriptorDacl(raw_sd,TRUE,raw_acl,FALSE))
             return HRESULT_FROM_WIN32(GetLastError());
 
-        // SECURITY_ATTRIBUTES references the descriptor, so transfer ownership
-        // to the caller and keep the descriptor alive through directory creation.
-        descriptor.reset(sd_memory.release());
-        attributes.nLength=sizeof(SECURITY_ATTRIBUTES);
-        attributes.lpSecurityDescriptor=descriptor.get();
-        attributes.bInheritHandle=FALSE;
+        // SECURITY_DESCRIPTOR contains a pointer to the ACL. Keep both allocations
+        // alive in the returned object for the full directory-creation operation.
+        workspace.acl=std::move(acl);
+        workspace.descriptor=std::move(sd_memory);
+        workspace.attributes.nLength=sizeof(SECURITY_ATTRIBUTES);
+        workspace.attributes.lpSecurityDescriptor=workspace.descriptor.get();
+        workspace.attributes.bInheritHandle=FALSE;
         return S_OK;
     }
 
