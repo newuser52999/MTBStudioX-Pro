@@ -162,14 +162,14 @@ int main(){
  // and reject isolated or mismatched surrogate code units.
  {
   std::string decoded;
-  const std::string valid_pair="{\\\"choices\\\":[{\\\"message\\\":{\\\"content\\\":\\\"\\\\uD83D\\\\uDE00\\\"}}]}";
+  const std::string valid_pair="{\"choices\":[{\"message\":{\"content\":\"\\uD83D\\uDE00\"}}]}";
   if(!mtb::ai::local_llm_detail::parse_chat_completion_response(valid_pair,decoded)||
-     decoded!=std::string("\\xF0\\x9F\\x98\\x80"))return 42;
-  const std::string lone_high="{\\\"choices\\\":[{\\\"message\\\":{\\\"content\\\":\\\"\\\\uD83D\\\"}}]}";
+     decoded!=std::string("\xF0\x9F\x98\x80"))return 42;
+  const std::string lone_high="{\"choices\":[{\"message\":{\"content\":\"\\uD83D\"}}]}";
   if(mtb::ai::local_llm_detail::parse_chat_completion_response(lone_high,decoded))return 43;
-  const std::string lone_low="{\\\"choices\\\":[{\\\"message\\\":{\\\"content\\\":\\\"\\\\uDE00\\\"}}]}";
+  const std::string lone_low="{\"choices\":[{\"message\":{\"content\":\"\\uDE00\"}}]}";
   if(mtb::ai::local_llm_detail::parse_chat_completion_response(lone_low,decoded))return 44;
-  const std::string mismatched="{\\\"choices\\\":[{\\\"message\\\":{\\\"content\\\":\\\"\\\\uD83D\\\\u0041\\\"}}]}";
+  const std::string mismatched="{\"choices\":[{\"message\":{\"content\":\"\\uD83D\\u0041\"}}]}";
   if(mtb::ai::local_llm_detail::parse_chat_completion_response(mismatched,decoded))return 45;
  }
 
