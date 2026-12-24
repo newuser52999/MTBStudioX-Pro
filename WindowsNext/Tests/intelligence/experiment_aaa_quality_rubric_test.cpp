@@ -23,11 +23,18 @@ std::vector<GateAssessment> complete_profile() {
         case EvidencePolicy::AutomatedOrMeasured:
             items.push_back(evidence(EvidenceKind::AutomatedTest));
             break;
-        case EvidencePolicy::AutomatedAndHumanReview:
+        case EvidencePolicy::AutomatedAndVisualReview:
             items.push_back(evidence(EvidenceKind::AutomatedTest));
-            items.push_back(evidence(spec.domain == EngineDomain::MusicAudio ||
-                                     spec.domain == EngineDomain::Video
-                                     ? EvidenceKind::AudioReview : EvidenceKind::VisualReview));
+            items.push_back(evidence(EvidenceKind::VisualReview));
+            break;
+        case EvidencePolicy::AutomatedAndAudioReview:
+            items.push_back(evidence(EvidenceKind::AutomatedTest));
+            items.push_back(evidence(EvidenceKind::AudioReview));
+            break;
+        case EvidencePolicy::AutomatedAndVisualAudioReview:
+            items.push_back(evidence(EvidenceKind::AutomatedTest));
+            items.push_back(evidence(EvidenceKind::VisualReview));
+            items.push_back(evidence(EvidenceKind::AudioReview));
             break;
         case EvidencePolicy::ProvenanceAudit:
             items.push_back(evidence(EvidenceKind::ProvenanceAudit));
@@ -81,7 +88,9 @@ int main() {
     auto weak_human = assessments;
     for (auto& item : weak_human) {
         const auto* spec = find_requirement(item.requirement);
-        if (spec && spec->evidence_policy == EvidencePolicy::AutomatedAndHumanReview) {
+        if (spec && (spec->evidence_policy == EvidencePolicy::AutomatedAndVisualReview ||
+             spec->evidence_policy == EvidencePolicy::AutomatedAndAudioReview ||
+             spec->evidence_policy == EvidencePolicy::AutomatedAndVisualAudioReview)) {
             item.evidence = {evidence(EvidenceKind::AutomatedTest)};
             break;
         }
