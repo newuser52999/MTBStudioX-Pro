@@ -1,4 +1,5 @@
 #include "../../Source/Core/intelligence/ai_research_knowledge_extractor.hpp"
+#include <algorithm>
 #include <iostream>
 #include <string>
 
@@ -42,9 +43,18 @@ int main() {
    if(c.kind==EvidenceKind::CodeExcerpt)code=c.body.find("float score")!=std::string::npos;
  }
  if(!algorithm||!formula||!code||!inline_formula)return 5;
+ ResearchQuarantine quarantine;
+ const auto code_it=std::find_if(report.candidates.begin(),report.candidates.end(),
+   [](const auto& item){return item.kind==EvidenceKind::CodeExcerpt;});
+ if(code_it==report.candidates.end())return 6;
+ auto queued=to_quarantined_evidence(*code_it,"extracted:code:001");
+ const auto captured=quarantine.capture(std::move(queued));
+ if(!captured.accepted||captured.duplicate)return 7;
+ if(quarantine.find("extracted:code:001")->state!=ReviewState::Captured)return 8;
+ if(!quarantine.approved_for_studio("Game").empty())return 9;
  const std::string oversized(ResearchKnowledgeExtractor::kMaxInputBytes+1,'x');
  const auto bounded=extractor.extract(oversized,source);
- if(!bounded.input_truncated)return 6;
+ if(!bounded.input_truncated)return 10;
  std::cout<<"Research extraction tests passed.\n";
  return 0;
 }
