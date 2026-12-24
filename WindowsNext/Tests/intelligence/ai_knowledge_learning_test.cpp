@@ -126,6 +126,65 @@ int main() {
   }
   check(store.size() == 4 && store.retired_count() == 3,
     "Bounded retention retires older low-evidence records");
+
+  EnhancedEpisodicMemoryStore protected_store(2);
+  AlgorithmLearningRecord verified_success;
+  verified_success.id = "lr:verified-success";
+  verified_success.algorithm_id = "algo:verified-pathfinder";
+  verified_success.outcome = LearningOutcome::Succeeded;
+  verified_success.verified = true;
+  verified_success.quality_score = 0.95;
+  verified_success.tick = 100;
+  verified_success.why_explanation = "Verified pathfinder benchmark passed.";
+  check(protected_store.record(verified_success),
+    "Insert verified success into retention test");
+
+  AlgorithmLearningRecord verified_failure;
+  verified_failure.id = "lr:verified-failure";
+  verified_failure.algorithm_id = "algo:verified-failure-case";
+  verified_failure.outcome = LearningOutcome::Failed;
+  verified_failure.verified = true;
+  verified_failure.quality_score = 0.9;
+  verified_failure.tick = 90;
+  verified_failure.root_cause = "known-regression";
+  verified_failure.why_explanation = "Verified regression must remain searchable.";
+  check(protected_store.record(verified_failure),
+    "Insert verified failure into retention test");
+
+  AlgorithmLearningRecord weak_new_success;
+  weak_new_success.id = "lr:unverified-new-success";
+  weak_new_success.algorithm_id = "algo:unverified-new";
+  weak_new_success.outcome = LearningOutcome::Succeeded;
+  weak_new_success.verified = false;
+  weak_new_success.quality_score = 1.0;
+  weak_new_success.tick = 10000;
+  weak_new_success.why_explanation = "New but not independently verified.";
+  check(!protected_store.record(weak_new_success) &&
+        protected_store.size() == 2 && protected_store.retired_count() == 0,
+    "Unverified success cannot evict verified success or verified failure");
+
+  EnhancedEpisodicMemoryStore tier_store(1);
+  AlgorithmLearningRecord lower_quality;
+  lower_quality.id = "lr:lower-quality";
+  lower_quality.algorithm_id = "algo:tested";
+  lower_quality.outcome = LearningOutcome::Succeeded;
+  lower_quality.verified = true;
+  lower_quality.quality_score = 0.6;
+  lower_quality.tick = 10;
+  lower_quality.why_explanation = "Lower-quality verified result.";
+  check(tier_store.record(lower_quality), "Insert initial verified result");
+
+  auto better_quality = lower_quality;
+  better_quality.id = "lr:better-quality";
+  better_quality.algorithm_id = "algo:tested-better";
+  better_quality.quality_score = 0.8;
+  better_quality.tick = 11;
+  better_quality.why_explanation = "Higher-quality verified result.";
+  check(tier_store.record(better_quality) && tier_store.size() == 1 &&
+        tier_store.retired_count() == 1 &&
+        tier_store.recall("higher quality verified result",
+          StudioDomain::Shared, 1, true).front().id == "lr:better-quality",
+    "Same-tier replacement requires and accepts strictly better quality evidence");
   const auto recalled = store.recall("racing pid", StudioDomain::Game, 4, true);
   check(recalled.size() == 1 && recalled.front().root_cause == "integral-windup",
     "Verified failure explanation survives retention pressure");
