@@ -32,7 +32,8 @@ enum class RequirementId : std::uint16_t {
 };
 
 enum class EvidencePolicy : std::uint8_t {
-    AutomatedOrMeasured, AutomatedAndHumanReview, ProvenanceAudit
+    AutomatedOrMeasured, AutomatedAndVisualReview, AutomatedAndAudioReview,
+    AutomatedAndVisualAudioReview, ProvenanceAudit
 };
 
 enum class EvidenceKind : std::uint8_t {
@@ -66,9 +67,9 @@ inline constexpr RequirementSpec kRequirements[] = {
     {RequirementId::VideoFrameIntegrity, EngineDomain::Video, "video.frame_integrity",
      "Decode/render/export tests show no unexplained dropped, duplicated or corrupt frames.", EvidencePolicy::AutomatedOrMeasured, true},
     {RequirementId::VideoAudioSync, EngineDomain::Video, "video.audio_sync",
-     "Audio/video timestamps, frame cadence and sync error meet the selected delivery profile.", EvidencePolicy::AutomatedAndHumanReview, true},
+     "Audio/video timestamps, frame cadence and sync error meet the selected delivery profile.", EvidencePolicy::AutomatedAndVisualAudioReview, true},
     {RequirementId::VideoColorExport, EngineDomain::Video, "video.color_export",
-     "Color-managed preview and exported media match the declared transfer, gamut, bit depth and codec profile.", EvidencePolicy::AutomatedAndHumanReview, true},
+     "Color-managed preview and exported media match the declared transfer, gamut, bit depth and codec profile.", EvidencePolicy::AutomatedAndVisualReview, true},
 
     {RequirementId::GameFramePacing, EngineDomain::Game, "game.frame_pacing",
      "Target-hardware p50/p95/p99 frame time, memory and load-time budgets are met.", EvidencePolicy::AutomatedOrMeasured, true},
@@ -82,31 +83,31 @@ inline constexpr RequirementSpec kRequirements[] = {
     {RequirementId::AudioTimingLatency, EngineDomain::MusicAudio, "audio.timing_latency",
      "Sample accuracy, synchronization, underrun rate and interactive latency meet the target profile.", EvidencePolicy::AutomatedOrMeasured, true},
     {RequirementId::AudioMixSpatial, EngineDomain::MusicAudio, "audio.mix_spatial",
-     "Mix translation, channel routing, spatialisation and listening review meet the delivery profile.", EvidencePolicy::AutomatedAndHumanReview, true},
+     "Mix translation, channel routing, spatialisation and listening review meet the delivery profile.", EvidencePolicy::AutomatedAndAudioReview, true},
 
     {RequirementId::FilmColorPipeline, EngineDomain::FilmCinema, "film.color_pipeline",
-     "Scene-linear/compositing and display transforms are colour-managed and round-trip validated.", EvidencePolicy::AutomatedAndHumanReview, true},
+     "Scene-linear/compositing and display transforms are colour-managed and round-trip validated.", EvidencePolicy::AutomatedAndVisualReview, true},
     {RequirementId::FilmTimelineCompositing, EngineDomain::FilmCinema, "film.timeline_compositing",
-     "Multi-track edits, transitions, masks, effects and compositing render deterministically within tolerance.", EvidencePolicy::AutomatedAndHumanReview, true},
+     "Multi-track edits, transitions, masks, effects and compositing render deterministically within tolerance.", EvidencePolicy::AutomatedAndVisualReview, true},
     {RequirementId::FilmRenderDelivery, EngineDomain::FilmCinema, "film.render_delivery",
      "Final renders meet declared resolution, frame rate, audio, bit-depth and delivery-format requirements.", EvidencePolicy::AutomatedOrMeasured, true},
 
     {RequirementId::AnimeMotionContinuity, EngineDomain::AnimeAnimation, "anime.motion_continuity",
-     "Rig, deformation, retargeting, timing and motion continuity pass sequence QA and visual review.", EvidencePolicy::AutomatedAndHumanReview, true},
+     "Rig, deformation, retargeting, timing and motion continuity pass sequence QA and visual review.", EvidencePolicy::AutomatedAndVisualReview, true},
     {RequirementId::AnimeFacialLipSync, EngineDomain::AnimeAnimation, "anime.facial_lip_sync",
-     "Facial poses, expressions, mouth shapes and dialogue timing pass automated sync and artist review.", EvidencePolicy::AutomatedAndHumanReview, true},
+     "Facial poses, expressions, mouth shapes and dialogue timing pass automated sync and artist review.", EvidencePolicy::AutomatedAndVisualAudioReview, true},
 
     {RequirementId::CharacterTopologySkinning, EngineDomain::Character, "character.topology_skinning",
      "Mesh topology, normals, UVs, material slots, skin weights and LODs validate for the target pipeline.", EvidencePolicy::AutomatedOrMeasured, true},
     {RequirementId::CharacterDeformationRig, EngineDomain::Character, "character.deformation_rig",
-     "Skeleton hierarchy, joint limits, deformation, IK, retargeting and sampled poses pass rig QA.", EvidencePolicy::AutomatedAndHumanReview, true},
+     "Skeleton hierarchy, joint limits, deformation, IK, retargeting and sampled poses pass rig QA.", EvidencePolicy::AutomatedAndVisualReview, true},
 
     {RequirementId::StageNavigationCollision, EngineDomain::StageWorld, "stage.navigation_collision",
      "Stage geometry, collision, navigation, spawn/accessibility and world bounds validate.", EvidencePolicy::AutomatedOrMeasured, true},
     {RequirementId::StageStreamingBudget, EngineDomain::StageWorld, "stage.streaming_budget",
      "World partitioning, asset streaming, memory residency and LOD transitions meet target budgets.", EvidencePolicy::AutomatedOrMeasured, true},
     {RequirementId::StageLightingVisual, EngineDomain::StageWorld, "stage.lighting_visual",
-     "Lighting, shadows, materials, atmosphere and visual composition pass image comparison and artist review.", EvidencePolicy::AutomatedAndHumanReview, true},
+     "Lighting, shadows, materials, atmosphere and visual composition pass image comparison and artist review.", EvidencePolicy::AutomatedAndVisualReview, true},
 
     {RequirementId::AssetImportRoundTrip, EngineDomain::AssetPipeline, "asset.import_roundtrip",
      "Supported source assets import, validate, save and export/reopen without silent loss.", EvidencePolicy::AutomatedOrMeasured, true},
@@ -114,7 +115,7 @@ inline constexpr RequirementSpec kRequirements[] = {
      "LOD, texture, material, rig and dependency references remain valid across target platforms.", EvidencePolicy::AutomatedOrMeasured, true},
 
     {RequirementId::RenderImageStability, EngineDomain::Rendering, "render.image_stability",
-     "Raster, ray/hybrid/path-traced outputs meet defined image-difference, temporal-stability and artifact limits.", EvidencePolicy::AutomatedAndHumanReview, true},
+     "Raster, ray/hybrid/path-traced outputs meet defined image-difference, temporal-stability and artifact limits.", EvidencePolicy::AutomatedAndVisualReview, true},
     {RequirementId::RenderHdrUpscalingFallback, EngineDomain::Rendering, "render.hdr_upscaling_fallback",
      "HDR/SDR colour, upscaling, frame pacing, quality modes and mandatory CPU/compatible GPU fallbacks are validated.", EvidencePolicy::AutomatedOrMeasured, true},
 
@@ -208,10 +209,16 @@ inline bool satisfies_evidence_policy(const RequirementSpec& spec,
         return has_kind(evidence, EvidenceKind::AutomatedTest) ||
                has_kind(evidence, EvidenceKind::MeasuredBenchmark) ||
                has_kind(evidence, EvidenceKind::Reproduction);
-    case EvidencePolicy::AutomatedAndHumanReview:
+    case EvidencePolicy::AutomatedAndVisualReview:
         return has_kind(evidence, EvidenceKind::AutomatedTest) &&
-            (has_kind(evidence, EvidenceKind::VisualReview) ||
-             has_kind(evidence, EvidenceKind::AudioReview));
+               has_kind(evidence, EvidenceKind::VisualReview);
+    case EvidencePolicy::AutomatedAndAudioReview:
+        return has_kind(evidence, EvidenceKind::AutomatedTest) &&
+               has_kind(evidence, EvidenceKind::AudioReview);
+    case EvidencePolicy::AutomatedAndVisualAudioReview:
+        return has_kind(evidence, EvidenceKind::AutomatedTest) &&
+               has_kind(evidence, EvidenceKind::VisualReview) &&
+               has_kind(evidence, EvidenceKind::AudioReview);
     case EvidencePolicy::ProvenanceAudit:
         return has_kind(evidence, EvidenceKind::ProvenanceAudit);
     }
