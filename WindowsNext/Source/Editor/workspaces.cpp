@@ -186,6 +186,11 @@ public:
   bar->addWidget(button(tr("Full body"),this,[this]{view_->focus_portrait(false);}));
   bar->addWidget(button(tr("Portrait"),this,[this]{view_->focus_portrait(true);}));
   bar->addStretch();
+  auto* lights=new QComboBox;
+  lights->addItems({tr("Studio light"),tr("Sunset light"),tr("Cool light")});
+  lights->setAccessibleName(tr("Preview lighting"));
+  connect(lights,&QComboBox::currentIndexChanged,view_,&CharacterView::set_lighting);
+  bar->addWidget(lights);
   bar->addWidget(button(tr("Front view"),this,[this]{view_->reset_angle();}));
   stage->addLayout(bar);
   connect(panel_,&QTabWidget::currentChanged,this,[this](int index){

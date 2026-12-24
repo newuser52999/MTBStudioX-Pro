@@ -24,6 +24,7 @@ public:
  explicit CharacterView(QWidget* parent=nullptr);
  void set_model(const character::CharacterModel& model,const QJsonObject& appearance);
  void focus_portrait(bool portrait);
+ void set_lighting(int lighting){lighting_=lighting;invalidate();}
  void reset_angle();
  QSize sizeHint()const override{return {360,520};}
 protected:
@@ -32,6 +33,7 @@ private:
  std::shared_ptr<cinema::Scene> scene_;
  QImage image_;
  bool portrait_=false;
+ int lighting_=0;
  float yaw_=-12,zoom_=1;
  QPointF last_;
  void invalidate(){image_=QImage();update();}

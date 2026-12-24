@@ -13,16 +13,17 @@ struct Point {float x,y,z; V rgb;};
 
 // Orthographic software preview also works on machines without OpenGL.
 // Shade shared vertices once, then interpolate colour and depth per pixel.
-QImage preview(const cinema::Scene& scene,QSize size,float yaw,float zoom,bool face){
+QImage preview(const cinema::Scene& scene,QSize size,float yaw,float zoom,bool face,int lighting){
  const int w=size.width(),h=size.height();
  QImage image(w,h,QImage::Format_RGB32);
  QPainter p(&image);
  QRadialGradient bg(w*.48,h*.38,std::max(w,h)*.82);
- bg.setColorAt(0,QColor("#46566b"));bg.setColorAt(1,QColor("#121923"));
+ bg.setColorAt(0,QColor(lighting==1?"#a15c47":lighting==2?"#356989":"#46566b"));
+ bg.setColorAt(1,QColor(lighting==1?"#27152a":"#121923"));
  p.fillRect(image.rect(),bg);
  const float scale=scene.scale;
- const float factor=zoom*(face?std::min(w/.66f,h/.69f):std::min(w/1.42f,h/2.16f));
- const float center=face?1.62f:.96f;
+ const float factor=zoom*(face?std::min(w/.66f,h/.69f):std::min(w/1.53f,h/2.28f)*(.77f+.23f*scale));
+ const float center=face?1.64f:1.f/(.77f+.23f*scale);
  if(!face){
   const float floor=h*.5f+center*factor;
   QRadialGradient shadow(w*.5f,0,factor*.42f);
@@ -34,22 +35,26 @@ QImage preview(const cinema::Scene& scene,QSize size,float yaw,float zoom,bool f
  std::vector<Point> points;
  points.reserve(scene.vertices.size());
  const auto turn=QQuaternion::fromAxisAndAngle(0,1,0,yaw);
- const V key=V(-.5f,.7f,.85f).normalized();
+ const V key=(lighting==1?V(.94f,.4f,.22f):lighting==2?V(-.86f,.6f,.3f):V(-.64f,.65f,.85f)).normalized();
+ const V tint=lighting==1?V(1.38f,.63f,.32f):lighting==2?V(.53f,.82f,1.28f):V(1.03f,.99f,.96f);
+ const V edge=lighting==1?V(1.f,.49f,.18f):V(.55f,.81f,1.f);
  const auto right=QQuaternion::fromAxisAndAngle(0,0,1,-29);
  const auto left=right.conjugated();
  for(const auto& v:scene.vertices){
   V pos=v.position/scale,n=v.normal;
-  if(v.joint>=6&&v.joint<14){
-   const bool r=v.joint>=10;
+  // Finger bones follow the same shoulder rotation as their hand.
+  if((v.joint>=6&&v.joint<14)||v.joint>=22){
+   const bool r=v.joint>=22?v.joint>=37:v.joint>=10;
    const auto pivot=scene.joints[r?10:6].bind/scale;
    const auto rot=r?right:left;
    pos=pivot+rot.rotatedVector(pos-pivot);
    n=rot.rotatedVector(n);
   }
   pos=turn.rotatedVector(pos);n=turn.rotatedVector(n);
-  const float light=.40f+.77f*std::max(0.f,V::dotProduct(n,key));
-  const float rim=.095f*std::pow(1.f-std::abs(n.z()),3.f);
-  V rgb=v.color*light+V(.6f,.81f,1.f)*rim;
+  const float light=std::max(0.f,.19f+.77f*V::dotProduct(n,key));
+  const float rim=std::pow(std::max(0.f,1.f-std::abs(n.z())),3.f)*(.10f+.31f*std::max(0.f,n.x()+n.y()*.5f));
+  const float sheen=.075f*std::pow(std::max(0.f,V::dotProduct(n,(key+V(0,0,1)).normalized())),24.f);
+  V rgb=v.color*(V(.28f,.29f,.36f)+tint*light)+edge*rim+tint*sheen;
   for(int i=0;i<3;++i)rgb[i]=255*std::pow(std::clamp(rgb[i],0.f,1.f),1.f/2.2f);
   points.push_back({w*.5f+pos.x()*factor,h*.5f+(center-pos.y())*factor,pos.z(),rgb});
  }
@@ -73,6 +78,27 @@ QImage preview(const cinema::Scene& scene,QSize size,float yaw,float zoom,bool f
     const V color=t*a.rgb+u*b.rgb+v*c.rgb;
     line[x]=qRgb(int(color.x()),int(color.y()),int(color.z()));
    }
+  }
+ }
+ // Estimate contact shadows from opposing depth samples. Subtracting
+ // the local slope avoids darkening flat surfaces at grazing angles.
+ const int radius=std::clamp(int(.018f*factor),2,std::max(2,std::min(w,h)/4));
+ const int offsets[]={radius,radius*w,(radius/2)*(w+1),(radius/2)*(w-1)};
+ for(int y=radius;y<h-radius;++y){
+  auto* line=reinterpret_cast<QRgb*>(image.scanLine(y));
+  for(int x=radius;x<w-radius;++x){
+   const auto i=size_t(y)*w+x;
+   if(depths[i]<-90)continue;
+   float shade=0;
+   for(int offset:offsets){
+    auto sample=[&](int delta){
+     const float gap=depths[i+delta]-depths[i];
+     return std::clamp((.072f-std::abs(gap))*24,0.f,1.f)*std::clamp(gap*52,-1.f,1.f);
+    };
+    shade+=std::max(0.f,sample(offset)+sample(-offset));
+   }
+   const float ao=1-.048f*shade;
+   line[x]=qRgb(int(qRed(line[x])*ao),int(qGreen(line[x])*ao),int(qBlue(line[x])*ao));
   }
  }
  return image;
@@ -106,7 +132,7 @@ void CharacterView::paintEvent(QPaintEvent*){
  QPainter p(this);
  if(!scene_){p.fillRect(rect(),QColor("#182131"));return;}
  const auto target=(size()*2).scaled(1500,1500,Qt::KeepAspectRatio).boundedTo(size()*2);
- if(image_.size()!=target)image_=preview(*scene_,target,yaw_,zoom_,portrait_);
+ if(image_.size()!=target)image_=preview(*scene_,target,yaw_,zoom_,portrait_,lighting_);
  p.setRenderHint(QPainter::SmoothPixmapTransform);
  p.drawImage(rect(),image_);
  p.setPen(QColor("#deebf6"));

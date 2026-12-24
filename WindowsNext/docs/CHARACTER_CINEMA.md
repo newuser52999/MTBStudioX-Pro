@@ -1,13 +1,29 @@
 # Character cinema in the Qt editor
 
-1. Open a project in **MTBStudioX Editor**. In Character Studio, generate a character or edit its name, height, shoulder width and leg size. These settings fit the explorer suit to the project's character. The helmet covers the face. The procedural suit uses the 52-joint runtime rig and independent motion presets, so it does not transfer custom face, mesh, rig-tab poses or Motion Studio keys.
-2. Open **Character cinema** from Character Studio or Movie Studio. Choose the suit, gait, playback rate and output size from 360p through 8K UHD. 4K uses 3840 × 2160 and 8K uses 7680 × 4320. The preview stays at 640 × 360. The film is rendered at the selected size. Use Play or scrub to inspect the shot. Edit the shot list or append a shot. Each item gives the camera and number of frames, for example `wide:72,portrait:48,reveal:96`. The four moves are wide, portrait, track and reveal. Each shot lasts at least two frames. A take supports 32 shots and 720 frames at 24 fps.
+## Design a character
+
+In **Character Studio**, start with **Apply body type** or use a seed and **Generate**. Then refine your character in the five tabs. Type an exact value or drag a slider. A drag previews live and makes one undo step on release.
+
+| Tab | What you can edit |
+| --- | --- |
+| Body | Height from 1.2 to 2.4 m, build, mass, muscle, fat, chest, waist, hips, shoulders, arms, leg proportions and arm length |
+| Face | Oval, round or angular starting shapes, 11 facial measurements, iris size, eye tilt, brows, freckles, blush and skin, iris and lip colours |
+| Hair | Sweep, bob, curls, ponytail, top knot, buzz or bald, with root colour, highlights, length and volume where applicable |
+| Outfit | Four tops, three bottoms, three footwear styles, glasses and scarf, fit, stripe width and garment colours |
+| Mood | Smile, frown, independent blinks, brow movement and mouth opening |
+
+Drag in **3D preview** to turn the character. Scroll to zoom and double-click to reset. Switch between **Portrait** and **Full body** and inspect materials under studio, sunset or cool light. These lights are for inspection. Cinema uses its own scene lighting. Save the project to retain your design.
+
+## Animate and export
+
+1. **Studio character** uses your saved proportions, appearance and current expression on the 52-joint locomotion rig. Facial controls set a fixed expression for the take. Hair and clothing move with the skeleton. The three explorer suits remain available and cover the face. Existing projects retain their selected look. Imported GLBs, manual Rig / Skeleton poses and Motion Studio keys are separate from this procedural character.
+2. Open **Character cinema** from Character Studio or Movie Studio. Choose the look, gait, playback rate and output size from 360p through 8K UHD. 4K uses 3840 × 2160 and 8K uses 7680 × 4320. The preview stays at 640 × 360. The film is rendered at the selected size. Use Play or scrub to inspect the shot. Edit the shot list or append a shot. Each item gives the camera and number of frames, for example `wide:72,portrait:48,reveal:96`. The four moves are wide, portrait, track and reveal. Each shot lasts at least two frames. A take supports 32 shots and 720 frames at 24 fps.
 3. **Add animated GLB** creates a skinned model. **Render to timeline** also creates a silent H.264 MP4 and appends individually editable shot clips after the last video clip. The character and film are under `Assets/Cinema/Take-…` in the project. The 3D model tab displays the bind pose. Open Movie Studio to play, scrub, split or move the clips. **Import MP4** adds an existing video at its detected duration.
 4. Save the project to retain the settings and timeline. Undo removes the take from the catalog and timeline in one step. The files stay on disk for redo and backups. Export Package includes the registered files.
 
 ## Dependencies
 
-The Qt editor builds the character runtime and embeds the cinema shader. No Python, model download or separate character application is required. Use Qt 6.4+ with Widgets and OpenGL, CMake 3.21+ and C++20. Preview and rendering need a desktop OpenGL 3.3 driver. The Windows installer and portable ZIP include FFmpeg and ffprobe. Extract the whole ZIP before launching. The editor only starts the helpers in its own `media` directory. No system installation, PATH change or runtime download is needed. Non-Windows development builds use FFmpeg with libx264 and ffprobe on PATH.
+The Qt editor builds the character runtime and embeds the cinema shader. No Python, model download or separate character application is required. Use Qt 6.4+ with Widgets and OpenGL, CMake 3.21+ and C++20. Character Studio’s design preview runs on the CPU. Cinema preview and rendering need a desktop OpenGL 3.3 driver. The Windows installer and portable ZIP include FFmpeg and ffprobe. Extract the whole ZIP before launching. The editor only starts the helpers in its own `media` directory. No system installation, PATH change or runtime download is needed. Non-Windows development builds use FFmpeg with libx264 and ffprobe on PATH.
 
 The Windows build fetches the pinned FFmpeg Essentials ZIP and checks its SHA-256. For offline builds supply `-DMTB_FFMPEG_ARCHIVE=C:/downloads/ffmpeg-9.1-essentials_build.zip` to CMake. See THIRD_PARTY_NOTICES.txt for sources, version and licensing.
 

@@ -21,14 +21,14 @@ inline int index(const CharacterModel& m,Slot slot,const QStringList& list){
 inline float amount(const QJsonObject& o,const char* key,float fallback=.5f){
  return std::clamp(float(o.value(key).toDouble(fallback)),0.f,1.f);
 }
-struct Dye {const char* key;const char* name;const char* initial;};
+struct Dye {const char* key;const char* name;const char* initial;bool roots=false;};
 inline constexpr Dye skin{"skin","Skin","#BD7952"},eyes{"eyes","Iris","#25898F"},
- lips{"lips","Lips","#903F41"},hairBase{"hair","Roots","#785032"},
+ lips{"lips","Lips","#903F41"},hairBase{"hair","Roots","#785032",true},
  highlight{"highlight","Highlights","#D99257"},top{"top","Top","#226379"},
  bottom{"bottom","Bottoms","#344056"},trim{"trim","Trim","#F6B74C"},
  shoe{"shoe","Footwear","#283041"};
 inline QColor color(const CharacterModel& m,const QJsonObject& o,Dye dye){
- if(dye.key==hairBase.key){
+ if(dye.roots){
   const auto c=m.hair_colour();
   return {c.r,c.g,c.b};
  }
