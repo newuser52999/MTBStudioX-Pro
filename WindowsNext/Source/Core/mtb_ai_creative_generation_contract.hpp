@@ -154,8 +154,8 @@ public:
             errors.push_back("LocalNative mode must use native algorithms only.");
         if (job.mode == GenerationMode::LocalAI && (!local || external))
             errors.push_back("LocalAI mode requires a local model and forbids external services.");
-        if (job.mode == GenerationMode::Hybrid && !native && !local)
-            errors.push_back("Hybrid mode requires native algorithms and/or a local model.");
+        if (job.mode == GenerationMode::Hybrid && (!native || !local))
+            errors.push_back("Hybrid mode requires both native algorithms and a local AI model.");
         return errors.empty();
     }
 
