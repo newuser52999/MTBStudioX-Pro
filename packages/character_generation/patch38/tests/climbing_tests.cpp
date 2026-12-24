@@ -25,6 +25,9 @@ bool sequence(double scale,double height,double gap,double yaw) {
   CHECK(sample_climb(rig,path,i/120.0,frame));
   const auto& joints=frame.pose.world;
   CHECK(joints.size()==rig.joints.size());
+  // Never release the last grip until a foot has landed above the lip.
+  CHECK(frame.hands[0]==Support::Ledge||frame.hands[1]==Support::Ledge||
+        frame.feet[0]==Support::Floor||frame.feet[1]==Support::Ledge);
   if(i==0||i==120) {
    const auto center=i==0?path.origin:ik_add_scaled(edge,forward,.44*length);
    LocomotionFrame idle;

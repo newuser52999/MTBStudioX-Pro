@@ -68,7 +68,7 @@ bool sample_climb(const procgen::CharacterRig& rig,const ClimbPath& path,
  // corner before advancing either sole across the edge.
  const Key hip=sample({{0,-d,standing,0},{.21,-.40,.86,16},{.31,-.42,.92,14},
   {.46,-.38,h-.13,20},{.56,-.29,h+.20,45},{.65,-.20,h+.41,61},
-  {.73,.02,h+.54,55},{.86,.32,h+.67,37},{1,.44,h+standing,0}},t);
+  {.73,-.06,h+.43,62},{.86,.32,h+.67,37},{1,.44,h+standing,0}},t);
  const auto point=[&](double x,double y,double z) {
   return ik_add_scaled(path.origin,rotate(heading,{x,y*length,(d+z)*length}),1);
  };
@@ -86,10 +86,12 @@ bool sample_climb(const procgen::CharacterRig& rig,const ClimbPath& path,
  if(!base.success) return false;
 
  std::array<detail::LimbTarget,4> targets{};
- const double hold=ramp(t,0,.21)-ramp(t,.65,.94);
  const double spread=ramp(t,0,.21)-ramp(t,.83,1);
  for(std::size_t i=0;i<2;++i) {
   const bool left=i==0;
+  // Keep one hand locked until the leading foot lands on top.
+  const double release_hand=left?.74:.65;
+  const double hold=ramp(t,0,.21)-ramp(t,release_hand,.94);
   const double side=left?-1.0:1.0;
   const std::size_t shoulder=6+4*i,wrist=shoulder+2,hand=wrist+1;
   const auto origin=base.world[shoulder].position;
@@ -100,25 +102,25 @@ bool sample_climb(const procgen::CharacterRig& rig,const ClimbPath& path,
                                             quaternion_from_euler_degrees(0,0,-side*45)));
   const auto orientation=blend(rest[wrist].rotation,grip,hold);
   const auto offset=local[hand].translation;
-  const auto palm=point(joints[shoulder].bind_position.x+side*.10*length,h+.08,.09);
+  const auto palm=point(joints[shoulder].bind_position.x+side*.10*length,h+.08,left?.16:.09);
   const auto fixed=ik_sub(palm,rotate(grip,offset));
   const auto free=ik_add_scaled(origin,relative(wrist),1);
   auto pivot=ik_add_scaled(free,ik_sub(fixed,free),hold);
   const double arc=4*hold*(1-hold);
   pivot.y+=length*(.27+.18*hold)*arc;
-  if(t<.21) pivot=ik_add_scaled(pivot,rotate(heading,{side*1.1,0,-1}),.20*length*arc);
-  const auto elbow=ik_add_scaled(relative(shoulder+1),rotate(heading,{side*.90,-.15,-.48}),hold*length);
+  if(t<.21) pivot=ik_add_scaled(pivot,rotate(heading,{side*1.1,0,-1}),(left?.20+.135*hold:.20)*length*arc);
+  const auto elbow=ik_add_scaled(relative(shoulder+1),rotate(heading,{side*.90,-.15,-.62}),hold*length);
   targets[2+i]={hand,ik_add_scaled(origin,elbow,1),ik_add_scaled(pivot,rotate(orientation,offset),1),{},orientation};
-  if(t>=.21&&t<=.65) frame.hands[i]=Support::Ledge;
+  if(t>=.21&&t<=release_hand) frame.hands[i]=Support::Ledge;
 
   const std::size_t foot=17+4*i;
-  const double start=left?.31:.20,brace=left?.46:.31,release=left?.56:.46,land=left?.89:.73;
-  const Key wall{brace,-foot_radius_ratio,h-(left?.32:.58),-90};
+  const double start=left?.31:.20,brace=left?.46:.31,release=left?.74:.46,land=left?.89:.73;
+  const Key wall{brace,-foot_radius_ratio,h-(left?.21:.58),-90};
   const Key placed{land,.44,h+shoe,0};
   const Key shoe_pose=sample({{0,-d,shoe,0},{start,-d,shoe,0},wall,
    {release,wall.forward,wall.height,wall.angle},
-   {left?.70:.59,-.18,h+(left?-.035:.03),-64},
-   {left?.79:.65,-.13,h+.16,-16},placed},t);
+   {left?.77:.59,-.18,h+(left?-.035:.03),-64},
+   {left?.81:.65,-.13,h+.16,-16},placed},t);
   const double pitch=shoe_pose.angle*std::numbers::pi/180;
   const auto up=rotate(heading,{0,std::cos(pitch),std::sin(pitch)});
   const double lane=joints[foot].bind_position.x;
