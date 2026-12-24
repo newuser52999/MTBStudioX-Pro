@@ -21,5 +21,20 @@ int main(){
  if(timeline.split(10,750,13,assets)||timeline.split(10,1750,10,assets))return 11;
  if(!timeline.remove(12)||timeline.find(12)||timeline.size()!=2)return 12;
  if(!timeline.move(11,100,assets)||timeline.clips()[0].id!=11)return 13;
+ // Same start times are ordered by track, then ID, even after edits.
+ MediaTimeline ordered;
+ for(auto id:{9u,5u,7u,1u,3u}){
+  if(!ordered.add({id,id==1?2u:1u,0,MediaClipKind::Subtitle,100,0,200,"Caption"},assets))return 14;
+ }
+ auto sequence=[&](std::initializer_list<unsigned> expected){
+  return ordered.size()==expected.size()&&std::equal(expected.begin(),expected.end(),ordered.clips().begin(),
+   [](unsigned id,const auto& item){return id==item.id;});
+ };
+ if(!sequence({3,5,7,9,1}))return 15;
+ if(!ordered.move(9,50,assets)||!sequence({9,3,5,7,1}))return 16;
+ if(!ordered.trim(9,150,0,200,assets)||!sequence({3,5,7,1,9}))return 17;
+ if(!ordered.split(3,150,4,assets)||!sequence({3,5,7,1,4,9}))return 18;
+ if(ordered.find(3)->duration_ms!=50||ordered.find(4)->source_in_ms!=50)return 19;
+ if(!ordered.move(9,100,assets)||!sequence({3,5,7,9,1,4}))return 20;
  return 0;
 }

@@ -1,0 +1,25 @@
+MTBSTUDIOX PRO — PATCH 59
+Deterministic Full-Body Skeletal Pose Evaluation
+
+PURPOSE
+Patch 57/58 bind hand pose channels to local joint rotations. This patch adds the next missing foundation: evaluate a complete hierarchical CharacterRig into world-space joint transforms so animation, skinning, IK and physics can consume one consistent result.
+
+IMPLEMENTATION
+- Add skeletal_pose.hpp with quaternion rotation and world-space joint transform types.
+- Convert local Euler channels to normalized quaternions using a documented pitch/yaw/roll composition.
+- Compose child orientation with parent orientation.
+- Transform each child bind-space offset by the parent world orientation and add it to the parent world position.
+- Support root translation and root pitch/yaw/roll motion.
+- Require exactly one local rotation per joint, a valid root at index zero, parent-before-child ordering, finite bind positions and finite bounded rotation channels.
+- Reject malformed hierarchy, invalid sizes, non-finite values and unreasonable rotation magnitudes.
+- Build evaluated transforms in a temporary vector and swap only on full success.
+- Add regressions for output size, root translation, rotated child position, wrong input size, invalid hierarchy, NaN rotation and evaluation of a hand pose bound onto the humanoid rig.
+
+CORRECTNESS NOTE
+The implementation uses normalized quaternions for orientation composition; bind positions are treated as absolute positions in the rig's bind space, and child offsets are derived from child minus parent bind positions. This is a deterministic CPU reference evaluator, not a skinning/deformation system and not a physics solver.
+
+SCOPE
+Only adds character_generation/patch38/include/mtbx/character/skeletal_pose.hpp, updates character_mesh_tests.cpp and adds this note. No Editor, AppShell, root CMakeLists.txt or CI files touched.
+
+VERIFICATION
+Source inspection confirms deterministic topological evaluation, quaternion composition, root motion, hierarchy/input validation and transactional output. Test source reports 58 checks. Compilation and CTest have not been run; no workflow run was returned for this commit. Run Patch 38 standalone CMake/CTest and Windows MSVC /W4 /WX before merge.

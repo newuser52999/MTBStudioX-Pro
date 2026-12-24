@@ -1,0 +1,27 @@
+MTBSTUDIOX PRO — PATCH 60
+Deterministic Two-Bone Limb Inverse Kinematics
+
+PURPOSE
+The full-body evaluator can propagate local rotations, but animation still needs a stable way to place elbows and knees so a hand or foot can reach a target. This patch adds a reusable positional two-bone solver for arms and legs.
+
+IMPLEMENTATION
+- Add two_bone_ik.hpp with a renderer-independent CPU solver.
+- Inputs: root, target, pole point, upper segment length and lower segment length.
+- Output: solved middle-joint position, reachable end position, solved distance and target-clamped flag.
+- Use the law of cosines to compute the middle-joint location.
+- Project the pole vector onto the plane perpendicular to the root-target direction to select a deterministic bend plane.
+- If the pole is parallel/degenerate, choose a deterministic fallback axis.
+- Clamp unreachable targets to the supported interval between the minimum and maximum reach.
+- Reject non-finite inputs, non-positive or excessive segment lengths and non-finite results.
+- Verify both solved segment lengths before committing output.
+- Preserve caller output unchanged on failure.
+- Add regressions for ordinary reach, segment-length accuracy, pole direction, overreach, underreach, degenerate pole fallback, invalid lengths, NaN target and transactional failure behavior.
+
+LIMITATIONS
+This is positional two-bone IK. It does not yet write solved positions back into skeleton local rotations, enforce joint angular limits, solve twist/roll, handle contact friction, or coordinate a multi-joint full-body balance solver. Those remain follow-up integration work.
+
+SCOPE
+Only adds character_generation/patch38/include/mtbx/character/two_bone_ik.hpp, updates character_mesh_tests.cpp and adds this note. No Editor, AppShell, root CMakeLists.txt or CI files touched.
+
+VERIFICATION
+Source inspection confirms law-of-cosines solving, deterministic pole-plane selection and fallback, reach clamping, finite/range validation, segment-length postchecks and transactional output. Test source reports 66 checks. Compilation and CTest have not been run. Run Patch 38 standalone CMake/CTest and Windows MSVC /W4 /WX before merge.

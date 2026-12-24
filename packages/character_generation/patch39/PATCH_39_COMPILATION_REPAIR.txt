@@ -1,0 +1,18 @@
+MTBSTUDIOX PRO — PATCH 39 COMPILATION REPAIR
+Bird and Insect Wing Joint Name Construction
+
+DEFECT
+The Patch 39 bird and insect branches selected wing prefixes as const char pointers and then attempted pointer-plus-string-literal expressions (wing + "_root", name + "_tip"). These expressions are not valid C++ string concatenation and prevent compilation.
+
+REPAIR
+- Store both selected wing prefixes as std::string.
+- Preserve exact left/right naming and parent relationships.
+- Add focused assertions for bird left/right wing roots and first/last chain joints.
+- Add focused assertions for insect left/right wing roots and tips.
+- Revalidate generated bird and insect hierarchies.
+
+SCOPE
+Only Patch 39 creature_rig.cpp and creature_rig_tests.cpp are changed. No Editor, AppShell, root CMakeLists.txt or CI files touched.
+
+VERIFICATION
+Source inspection confirms both prefixes now use std::string and the unsafe pointer declarations are absent. Regression tests are authored but have not been compiled or executed. Run standalone Patch 39 CMake/CTest and Windows MSVC /W4 /WX before merge.

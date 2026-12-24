@@ -1,0 +1,17 @@
+MTBSTUDIOX PRO — PATCH 46 REPAIR
+Outward Triangle Winding for Generated Character Meshes
+
+DEFECT
+The ellipsoid sphere parameterisation emits vertices with outward normals, but triangle indices were ordered {a,b,c,c,b,d}, where b advances latitude and c advances longitude. This order produces inward-facing geometric face normals for the generated surface. Back-face culling and lighting can therefore disagree with the authored vertex normals, causing invisible surfaces or incorrect shading in renderers.
+
+REPAIR
+- Reverse each quad's triangle winding to {a,c,b,b,c,d}.
+- Keep vertex positions, UVs, skinning weights, bounds and normal generation unchanged.
+- Add a regression sweep over every non-degenerate generated triangle; require the geometric face normal to have a positive dot product with the sum of its vertex normals.
+- Skip only near-zero-area pole triangles, whose face normal is undefined.
+
+SCOPE
+Only Patch 38 character_mesh.cpp, character_mesh_tests.cpp and this repair note are changed. No Editor, AppShell, root CMakeLists.txt or CI files touched.
+
+VERIFICATION
+Source inspection confirms triangle winding is reversed. A regression sweep over generated triangles is authored; test output reports 15 checks. Compilation and CTest have not been run. Run Patch 38 standalone CMake/CTest and Windows MSVC /W4 /WX before merge.

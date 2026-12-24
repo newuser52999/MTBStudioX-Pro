@@ -1,0 +1,24 @@
+MTBSTUDIOX PRO — PATCH 54
+Humanoid Knee and Ankle Joint Chains
+
+CHANGE
+The generated humanoid rig previously connected each hip directly to its foot. This omitted knee and ankle articulation points, limiting realistic leg bending, foot placement, gait animation and lower-body IK.
+
+IMPLEMENTATION
+- Add left/right knee joints at 52% of leg length from the ground.
+- Add left/right ankle joints at 8% of leg length.
+- Build explicit hip -> knee -> ankle -> foot parent chains on both legs.
+- Preserve all existing torso, head and arm joints.
+- Increase the generated humanoid rig from 16 to 20 joints.
+- Give knee and ankle mesh regions distinct procedural radii.
+- Update character mesh tests to expect the 20-joint rig.
+- Add procedural generation tests for joint existence and exact parent-chain relationships.
+
+COMPATIBILITY
+This changes the generated humanoid rig's joint count and indices after the existing arm joints. Consumers must use joint names and parent indices from the rig rather than hard-coded 16-joint assumptions. Patch 38's tests and mesh radius mapping are updated in this change. Other consumers of generate_humanoid_rig() must be audited before merge.
+
+SCOPE
+Only procedural_generation/patch35 generation source/tests, character_generation/patch38 mesh source/tests, and this note are changed. No Editor, AppShell, root CMakeLists.txt or CI files touched.
+
+VERIFICATION
+Source inspection confirms 20 joints, both six-joint leg chains (hip/knee/ankle/foot per side), updated mesh sizing and tests for hierarchy. Test counts in source: generation_tests 23; character_mesh_tests retains its existing count. Compilation and CTest have not been run. Run both standalone CMake/CTest suites with Windows MSVC /W4 /WX before merge, and audit all other consumers for 16-joint assumptions.

@@ -1,0 +1,18 @@
+MTBSTUDIOX PRO — PATCH 52 REPAIR
+Reject Inward-Facing Character Mesh Triangles
+
+DEFECT
+The mesh validator rejected degenerate and non-finite triangles, but did not verify that triangle winding agreed with the generated vertex normals. A mesh with inverted face indices could pass validation and later render incorrectly under back-face culling or normal-based lighting.
+
+REPAIR
+- Retain finite/nonzero triangle-area validation.
+- Compute each triangle's geometric face normal from its indexed positions.
+- Compare the face normal with the sum of the three vertex normals.
+- Reject non-finite or non-positive alignment.
+- Add a regression that swaps two indices in a valid generated triangle and requires validation to reject the resulting inverted face.
+
+SCOPE
+Only Patch 38 character_mesh.cpp, character_mesh_tests.cpp and this repair note are changed. No Editor, AppShell, root CMakeLists.txt or CI files touched.
+
+VERIFICATION
+Source inspection confirms the production validator checks face/vertex-normal alignment. A valid-mesh acceptance check remains, and a reversed-triangle negative regression is added; test output reports 31 checks. Compilation and CTest have not been run. Run Patch 38 standalone CMake/CTest and Windows MSVC /W4 /WX before merge.

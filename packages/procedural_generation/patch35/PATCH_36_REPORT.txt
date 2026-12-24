@@ -1,0 +1,21 @@
+MTBSTUDIOX PRO — PATCH 36
+Terrain-to-Mesh Generation
+
+ADDED
+- Converts a validated terrain heightfield into indexed triangle mesh data.
+- Emits vertex positions, terrain normals and normalized UV coordinates.
+- Emits two triangles per grid quad with 32-bit indices.
+- Calculates axis-aligned bounds.
+- Enforces sample and index limits and validates dimensions, array lengths and finite values.
+- Adds a separate mesh regression executable with 13 checks.
+
+NOT CLAIMED
+- This is not a complete mesh authoring system or production terrain renderer.
+- No UV seam/material tiling strategy, mesh simplification, meshlets, collision mesh,
+  navmesh, erosion, caves, overhangs, foliage, structures, export format or GUI integration.
+- Tests are authored but not compiled/executed in this environment.
+
+INTEGRATION
+- Extends Patch 35 procedural-generation API and library.
+- Isolated branch stacked on Patch 35.
+- No Editor, AppShell, root CMakeLists.txt or CI changes.

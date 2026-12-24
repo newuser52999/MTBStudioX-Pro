@@ -1,0 +1,23 @@
+#pragma once
+#include "cinema_scene.hpp"
+#include <QImage>
+#include <QOffscreenSurface>
+#include <functional>
+#include <memory>
+
+namespace mtb::editor::cinema {
+QSurfaceFormat format();
+// The surface is created/destroyed by the GUI. Each renderer and context
+// lives on the one thread which uses it.
+class Renderer {
+ struct Data;
+ std::unique_ptr<Data> d;
+public:
+ Renderer();
+ ~Renderer();
+ QString init(QOffscreenSurface& surface,const Scene& scene,QSize size);
+ QImage frame(const Scene& scene,int index);
+};
+QString encode_movie(QOffscreenSurface& surface,const Scene& scene,const QString& output,
+                     const std::function<void(int)>& progress);
+}

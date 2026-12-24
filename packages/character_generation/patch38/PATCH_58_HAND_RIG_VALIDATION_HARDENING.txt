@@ -1,0 +1,20 @@
+MTBSTUDIOX PRO — PATCH 58
+Harden Hand-Pose Rig Binding Validation
+
+DEFECT
+Patch 57 resolved hand joints by name but accepted the first matching name if duplicates existed. It also accepted any non-root wrist parent instead of requiring the actual elbow, and an invalid HandSide enum value silently selected the right hand.
+
+REPAIR
+- Reject HandSide values other than Left and Right.
+- Resolve each required joint name uniquely; duplicate matches are treated as missing/ambiguous.
+- Require wrist.parent == elbow index.
+- Require hand.parent == wrist index.
+- Apply unique-name resolution to every finger segment.
+- Preserve transactional output: failure must leave the caller's existing rotation vector unchanged.
+- Add regressions for duplicate finger-joint names, a wrist with an invalid parent, and an invalid HandSide value.
+
+SCOPE
+Only hand_pose_binding.hpp, character_mesh_tests.cpp and this repair note are changed. No Editor, AppShell, root CMakeLists.txt or CI files touched.
+
+VERIFICATION
+Source inspection confirms unique name resolution, explicit elbow-to-wrist-to-hand hierarchy checks, invalid enum rejection and transactional output assignment. Test source reports 48 checks, including the three new negative cases. Compilation and CTest have not been run. Run Patch 38 standalone CMake/CTest and Windows MSVC /W4 /WX before merge.

@@ -26,7 +26,8 @@ public:
    const std::size_t end=(bucket+1)*clip.frames/bucket_count;
    if(end<=begin)return false;
    WaveformPeak peak{};
-   peak.minimum=1.0f;peak.maximum=-1.0f;
+   peak.minimum=clip.samples[begin*clip.channels];
+   peak.maximum=peak.minimum;
    long double squares=0.0;
    std::size_t count=0;
    for(std::size_t frame=begin;frame<end;++frame){

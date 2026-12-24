@@ -19,6 +19,12 @@ int main(){
  if(boundary.size()!=1||boundary[0]->id!=2)return 6;
  if(track.active_subtitles(4000).size()!=0)return 7;
  if(!track.find(2)||!track.remove(2)||track.remove(2)||track.find(2)||track.size()!=2)return 8;
+ if(track.update({1,8,8,"Invalid","en",0})||track.find(1)->text!="First line")return 10;
+ if(track.update({99,0,100,"Unknown","en",0}))return 11;
+ if(!track.update({1,7000,8000,"Edited","en-AU",42})||
+    track.size()!=2||track.cues()[0].id!=3||track.cues()[1].id!=1||
+    track.find(1)->voice_asset_id!=42||!track.active_subtitles(0).empty()||
+    track.active_subtitles(7500).size()!=1)return 12;
  track.clear();if(track.size()!=0||!track.active_subtitles(0).empty())return 9;
  return 0;
 }

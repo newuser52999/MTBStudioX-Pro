@@ -1,0 +1,22 @@
+MTBSTUDIOX PRO — PATCH 50 REPAIR
+Complete Character Mesh Integrity Validation
+
+DEFECT
+The character mesh generator's final validation called validate_skin_weights(), which checked skin weights and index ranges but did not validate the rest of the vertex payload. A mesh could therefore pass final validation while containing non-finite positions/normals/UVs, non-unit normals, UVs outside the supported [0,1] range, or invalid bounds.
+
+REPAIR
+- Add public validate_character_mesh().
+- Retain validate_skin_weights() as the focused skinning validator.
+- Validate finite positions, normals, UVs and bounds.
+- Require unit-length normals within 1e-6.
+- Require UV coordinates in [0,1].
+- Require ordered finite bounds and every vertex to lie inside them.
+- Reuse skin-weight and index validation.
+- Make mesh generation run the complete validator before returning success.
+- Add negative tests for NaN position, NaN normal, out-of-range UV and inverted bounds.
+
+SCOPE
+Only Patch 38 character_mesh.hpp, character_mesh.cpp, character_mesh_tests.cpp and this repair note are changed. No Editor, AppShell, root CMakeLists.txt or CI files touched.
+
+VERIFICATION
+Source inspection confirms the full validator is declared and implemented, and generation calls it before success. Tests include one valid-mesh acceptance check and four invalid-mesh rejection cases; the test output reports 28 checks. Compilation and CTest have not been run. Run Patch 38 standalone CMake/CTest and Windows MSVC /W4 /WX before merge.
