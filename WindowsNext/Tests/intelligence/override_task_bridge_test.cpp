@@ -87,10 +87,12 @@ int main() {
   const auto full3 = bridge.submit(command, RequestSource::Chat, 9002, no_network, confirmed);
   check(full1.ok() && full2.ok() && full3.ok(), "Grant table accepts entries up to configured cap");
   const auto full4 = bridge.submit(command, RequestSource::Chat, 9003, no_network, confirmed);
-  check(full4.code == SubmissionCode::GrantCapacityReached,
+  check(full4.ok(), "Grant table accepts its final available slot");
+  const auto full5 = bridge.submit(command, RequestSource::Chat, 9004, no_network, confirmed);
+  check(full5.code == SubmissionCode::GrantCapacityReached,
         "Grant table rejects overflow instead of growing without bound");
-  check(bridge.prune(70000) >= 3, "Expired grants can be pruned");
-  check(bridge.pending_count() <= 1, "Pruning bounds retained grant state");
+  check(bridge.prune(70000) >= 4, "Expired grants can be pruned");
+  check(bridge.pending_count() == 0, "Pruning bounds retained grant state");
 
   std::cout << "override_task_bridge_test: " << (failures == 0 ? "PASS" : "FAIL")
             << " (" << failures << " failures)\n";
