@@ -138,5 +138,41 @@ int main() {
     }
     if (mixed_version.compare("candidate", "baseline", "character-humanoid-v2",
         "quality-suite-2").comparable) return 29;
+
+    // Benchmark samples from different hardware/runtime configurations are
+    // not comparable even when the task and benchmark suite labels match.
+    CreativeExperimentLedger mixed_hardware;
+    for (int i = 0; i < 6; ++i) {
+        auto candidate_hardware = sample(("candidate-hardware-" + std::to_string(i)).c_str(),
+            "candidate", 0.95);
+        auto baseline_hardware = sample(("baseline-hardware-" + std::to_string(i)).c_str(),
+            "baseline", 0.70);
+        if (i == 5) candidate_hardware.hardware_profile = "AMD-Radeon-890M-32GB-UMA";
+        if (i == 4) candidate_hardware.runtime_configuration = "HIP-Wave32";
+        if (!mixed_hardware.add(candidate_hardware) || !mixed_hardware.add(baseline_hardware)) return 30;
+    }
+    const auto hardware_assessment = mixed_hardware.assess("candidate",
+        "character-humanoid-v2", "quality-suite-2");
+    if (!hardware_assessment.mixed_hardware_configuration ||
+        hardware_assessment.warnings.empty()) return 31;
+    if (mixed_hardware.compare("candidate", "baseline", "character-humanoid-v2",
+        "quality-suite-2").comparable) return 32;
+    if (mixed_hardware.eligible_for_review("candidate", "baseline",
+        "character-humanoid-v2", "quality-suite-2", policy, &reason)) return 33;
+
+    CreativeExperimentLedger fixed_hardware;
+    for (int i = 0; i < 6; ++i) {
+        auto candidate_hardware = sample(("candidate-fixed-hardware-" + std::to_string(i)).c_str(),
+            "candidate", 0.95);
+        auto baseline_hardware = sample(("baseline-fixed-hardware-" + std::to_string(i)).c_str(),
+            "baseline", 0.70);
+        candidate_hardware.hardware_profile = "AMD-Radeon-890M-32GB-UMA";
+        baseline_hardware.hardware_profile = "AMD-Radeon-890M-32GB-UMA";
+        candidate_hardware.runtime_configuration = "CPU-Deterministic";
+        baseline_hardware.runtime_configuration = "CPU-Deterministic";
+        if (!fixed_hardware.add(candidate_hardware) || !fixed_hardware.add(baseline_hardware)) return 34;
+    }
+    if (!fixed_hardware.compare("candidate", "baseline", "character-humanoid-v2",
+        "quality-suite-2").comparable) return 35;
     return 0;
 }
