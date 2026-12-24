@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdint>
 #include <iomanip>
+#include <locale>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -96,6 +97,11 @@ inline bool validate_finding(const ExperimentFinding& f,
                              std::string& reason) {
     const auto required = [](const std::string& value) { return !value.empty(); };
     if (f.schema_version != 1) reason = "unsupported schema_version";
+    else if (static_cast<std::uint8_t>(f.studio) > static_cast<std::uint8_t>(Studio::Shared))
+        reason = "unknown studio";
+    else if (static_cast<std::uint8_t>(f.outcome) >
+             static_cast<std::uint8_t>(ExperimentOutcome::Inconclusive))
+        reason = "unknown outcome";
     else if (!required(f.record_id) || !required(f.experiment_id))
         reason = "record_id and experiment_id are required";
     else if (!required(f.task_class) || !required(f.algorithm_id) ||
@@ -125,7 +131,9 @@ inline bool validate_finding(const ExperimentFinding& f,
 
 inline std::string json_escape(const std::string& value) {
     std::ostringstream out;
-    for (unsigned char c : value) {
+    out.imbue(std::locale::classic());
+    for (char byte : value) {
+        const auto c = static_cast<unsigned char>(byte);
         switch (c) {
         case '"': out << "\\\""; break;
         case '\\': out << "\\\\"; break;
@@ -146,6 +154,8 @@ inline std::string json_escape(const std::string& value) {
 
 inline std::string serialize_finding_jsonl(const ExperimentFinding& f) {
     std::ostringstream out;
+    // JSON numbers and escape sequences must not depend on the UI locale.
+    out.imbue(std::locale::classic());
     out << std::setprecision(17)
         << "{\"schema_version\":" << f.schema_version
         << ",\"record_id\":\"" << json_escape(f.record_id)
