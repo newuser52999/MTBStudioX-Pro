@@ -91,8 +91,10 @@ struct Editor {
   }
   std::wcout<<L"Editor command: "<<report<<std::endl;
   require(report.find(expected)!=std::wstring::npos,"unexpected editor command result");
-  const auto ok=GetDlgItem(dialog,IDOK);
-  require(ok&&PostMessageW(ok,BM_CLICK,0,0),"result dialog OK button");
+  // A single-button MessageBox can expose IDCANCEL for the OK button.
+  const auto ok=FindWindowExW(dialog,nullptr,L"Button",nullptr);
+  if(ok)PostMessageW(ok,BM_CLICK,0,0);
+  else PostMessageW(dialog,WM_CLOSE,0,0);
   const auto start=GetTickCount64();
   until([&]{
    if(!IsWindow(dialog))return true;
