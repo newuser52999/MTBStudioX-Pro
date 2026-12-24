@@ -329,4 +329,75 @@ std::vector<MeshDiagnostic> inspect_character_mesh(const CharacterMesh& mesh) {
  }
  return findings;
 }
+
+MeshRepairResult rebuild_vertex_normals(const CharacterMesh& input) {
+ MeshRepairResult result;
+ if(!validate_skin_weights(input)) {
+  result.detail="Cannot rebuild normals: topology, triangle area or skin weights are invalid.";
+  return result;
+ }
+ const auto finite_vec=[](const procgen::Vec3& v) noexcept {
+  return finite(v.x)&&finite(v.y)&&finite(v.z);
+ };
+ if(!finite_vec(input.bounds.minimum)||!finite_vec(input.bounds.maximum)||
+    input.bounds.minimum.x>input.bounds.maximum.x||
+    input.bounds.minimum.y>input.bounds.maximum.y||
+    input.bounds.minimum.z>input.bounds.maximum.z) {
+  result.detail="Cannot rebuild normals: mesh bounds are invalid.";
+  return result;
+ }
+ for(const auto& vertex:input.vertices) {
+  if(!finite_vec(vertex.position)||!finite(vertex.u)||!finite(vertex.v)||
+     vertex.u<0.0||vertex.u>1.0||vertex.v<0.0||vertex.v>1.0||
+     vertex.position.x<input.bounds.minimum.x-1.0e-9||
+     vertex.position.y<input.bounds.minimum.y-1.0e-9||
+     vertex.position.z<input.bounds.minimum.z-1.0e-9||
+     vertex.position.x>input.bounds.maximum.x+1.0e-9||
+     vertex.position.y>input.bounds.maximum.y+1.0e-9||
+     vertex.position.z>input.bounds.maximum.z+1.0e-9) {
+   result.detail="Cannot rebuild normals: positions, UVs or bounds are invalid.";
+   return result;
+  }
+ }
+ std::vector<procgen::Vec3> accumulated(input.vertices.size());
+ for(std::size_t tri=0;tri<input.indices.size();tri+=3U) {
+  const auto& a=input.vertices[input.indices[tri]].position;
+  const auto& b=input.vertices[input.indices[tri+1U]].position;
+  const auto& c=input.vertices[input.indices[tri+2U]].position;
+  const double abx=b.x-a.x,aby=b.y-a.y,abz=b.z-a.z;
+  const double acx=c.x-a.x,acy=c.y-a.y,acz=c.z-a.z;
+  const procgen::Vec3 face{aby*acz-abz*acy,abz*acx-abx*acz,abx*acy-aby*acx};
+  if(!finite_vec(face)) {
+   result.detail="Cannot rebuild normals: face normal overflowed.";
+   return result;
+  }
+  for(const auto index:{input.indices[tri],input.indices[tri+1U],input.indices[tri+2U]}) {
+   auto& sum=accumulated[index];
+   sum.x+=face.x; sum.y+=face.y; sum.z+=face.z;
+   if(!finite_vec(sum)) {
+    result.detail="Cannot rebuild normals: accumulated vertex normal overflowed.";
+    return result;
+   }
+  }
+ }
+ CharacterMesh candidate=input;
+ for(std::size_t i=0;i<candidate.vertices.size();++i) {
+  const double length=std::hypot(accumulated[i].x,accumulated[i].y,accumulated[i].z);
+  if(!finite(length)||length<=1.0e-12) {
+   result.detail="Cannot rebuild normals: a vertex is isolated or its adjacent faces cancel.";
+   return result;
+  }
+  candidate.vertices[i].normal={accumulated[i].x/length,
+                                accumulated[i].y/length,
+                                accumulated[i].z/length};
+ }
+ if(!validate_character_mesh(candidate)) {
+  result.detail="Rebuilt mesh failed full validation; original mesh was not changed.";
+  return result;
+ }
+ result.success=true;
+ result.repaired_mesh=std::move(candidate);
+ result.detail="Vertex normals rebuilt from area-weighted triangle faces; topology, positions, UVs, skin weights and bounds preserved.";
+ return result;
+}
 } // namespace mtbx::character
