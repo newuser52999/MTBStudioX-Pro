@@ -7,6 +7,7 @@
 #include <sstream>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <utility>
 
@@ -266,7 +267,7 @@ inline std::string build_aaa_review_context(const std::string& task_domain,
         << "Missing or inconclusive mandatory gates mean NOT VERIFIED. SharedCore gates always apply. "
         << "Verify artifact references against actual records; model-generated identifiers or claims are not evidence. "
         << "Without a trusted artifact verifier, report the gate as unverified, even if IDs and evidence types match. "
-        << "Require independently resolved profile ID, full domain scope, target, revision, gate, outcome and complete evidence set; never reuse another gate, scope or build as proof. A signed build attestation proves origin, not measured performance or artistic quality. ";
+        << "Require independently resolved profile ID, full domain scope, target, revision, gate, outcome and complete evidence set; never reuse another gate, scope or build as proof. A signed build attestation proves origin, not measured performance or artistic quality. Apply the registered acceptance criterion and evidence policy without substituting weaker criteria. ";
     if (!all && selected.empty())
         out << "Review scope is unspecified; ask which engine/profile is being evaluated "
             << "before making a domain or product readiness claim. ";
@@ -307,6 +308,12 @@ inline bool has_kind(const std::vector<EvidenceRecord>& evidence,
 // not the authenticity of the referenced artifact (which the caller must verify).
 inline bool has_nonblank_identity(const std::string& value) noexcept {
     return value.find_first_not_of(" \t\r\n\f\v") != std::string::npos;
+}
+
+inline bool valid_profile_identity(const AaaProfile& profile) noexcept {
+    return has_nonblank_identity(profile.profile_id) &&
+           has_nonblank_identity(profile.target_id) &&
+           has_nonblank_identity(profile.build_revision);
 }
 
 inline bool valid_evidence_identity(const std::vector<EvidenceRecord>& evidence,
@@ -385,6 +392,17 @@ struct ResolvedGateAssessment {
 using GateAssessmentResolver = std::function<bool(const AaaProfile&,
     const RequirementSpec&, ResolvedGateAssessment&)>;
 
+// Direct adapter callers must use the same registered criterion as the evaluator.
+inline bool matches_registered_requirement(const RequirementSpec& spec) noexcept {
+    const auto* canonical = find_requirement(spec.id);
+    return canonical && spec.key && spec.acceptance &&
+           spec.domain == canonical->domain &&
+           spec.evidence_policy == canonical->evidence_policy &&
+           spec.critical == canonical->critical &&
+           std::string_view(spec.key) == canonical->key &&
+           std::string_view(spec.acceptance) == canonical->acceptance;
+}
+
 inline EvidenceVerifier make_bound_evidence_verifier(GateAssessmentResolver resolver) {
     if (!resolver) return {};
     return [resolve = std::move(resolver)](const AaaProfile& profile,
@@ -393,13 +411,22 @@ inline EvidenceVerifier make_bound_evidence_verifier(GateAssessmentResolver reso
         constexpr std::size_t max_records = 256;
         const auto scope = aaa_domain_mask(profile.required_domains);
         const auto domain = static_cast<unsigned>(spec.domain);
-        if (!scope || domain > static_cast<unsigned>(EngineDomain::Export) ||
+        if (!valid_profile_identity(profile) || !scope ||
+            domain > static_cast<unsigned>(EngineDomain::Export) ||
             !(scope & (std::uint32_t{1} << domain)) ||
+            !matches_registered_requirement(spec) ||
             claim.requirement != spec.id || claim.evidence.size() > max_records ||
-            !valid_evidence_identity(claim.evidence, profile)) return false;
+            (claim.outcome != GateOutcome::Pass && claim.outcome != GateOutcome::Fail) ||
+            !valid_evidence_identity(claim.evidence, profile) ||
+            (claim.outcome == GateOutcome::Pass &&
+             !satisfies_evidence_policy(spec, claim.evidence))) return false;
         ResolvedGateAssessment authoritative;
-        if (!resolve(profile, spec, authoritative) ||
-            authoritative.profile_id != profile.profile_id ||
+        try {
+            if (!resolve(profile, *find_requirement(spec.id), authoritative)) return false;
+        } catch (...) {
+            return false;
+        }
+        if (authoritative.profile_id != profile.profile_id ||
             authoritative.target_id != profile.target_id ||
             authoritative.build_revision != profile.build_revision ||
             aaa_domain_mask(authoritative.required_domains) != scope) return false;
@@ -421,8 +448,7 @@ inline AaaReadinessReport evaluate_aaa_readiness(
     const std::vector<GateAssessment>& assessments,
     const EvidenceVerifier& verifier = {}) {
     AaaReadinessReport report;
-    if (!has_nonblank_identity(profile.profile_id) || !has_nonblank_identity(profile.target_id) ||
-        !has_nonblank_identity(profile.build_revision) || profile.required_domains.empty()) {
+    if (!valid_profile_identity(profile) || profile.required_domains.empty()) {
         report.readiness = Readiness::InvalidProfile;
         return report;
     }

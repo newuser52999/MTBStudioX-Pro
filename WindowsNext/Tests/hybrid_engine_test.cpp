@@ -217,6 +217,12 @@ int main(){
  if(evaluate_aaa_readiness(equivalent_scope,aaa_assessments,bound_aaa).readiness!=Readiness::ReadyForRelease)return 59;
  if(captured_engine_body.find("full domain scope")==std::string::npos||
     captured_engine_body.find("attestation proves origin")==std::string::npos)return 60;
+ auto weaker_spec=kRequirements[0];weaker_spec.acceptance="Any test is enough";
+ if(bound_aaa(aaa_profile,weaker_spec,aaa_assessments.front()))return 61;
+ const auto direct_throw=make_bound_evidence_verifier(
+  [](const AaaProfile&,const RequirementSpec&,ResolvedGateAssessment&)->bool{throw 1;});
+ if(direct_throw(aaa_profile,kRequirements[0],aaa_assessments.front()))return 62;
+ if(captured_engine_body.find("without substituting weaker criteria")==std::string::npos)return 63;
  const auto no_verifier=evaluate_aaa_readiness(aaa_profile,aaa_assessments);
  if(no_verifier.readiness!=Readiness::Incomplete||no_verifier.passed_gates!=0||
     no_verifier.incomplete_gates!=no_verifier.required_gates)return 52;

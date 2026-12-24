@@ -135,6 +135,63 @@ int main() {
     invalid_scope.required_domains.push_back(static_cast<EngineDomain>(255));
     check(evaluate_aaa_readiness(invalid_scope, assessments, bound).readiness == Readiness::InvalidProfile,
           "Invalid profile domain fails closed before evaluation", failures);
+    // Direct callers must not bypass canonical acceptance criteria or profile validation.
+    auto altered_spec = kRequirements[0];
+    altered_spec.acceptance = "Any test is sufficient";
+    check(!bound(profile, altered_spec, assessments.front()),
+          "Direct verifier rejects substituted acceptance text", failures);
+    altered_spec = kRequirements[0];
+    altered_spec.key = "core.other";
+    check(!bound(profile, altered_spec, assessments.front()),
+          "Direct verifier rejects substituted gate key", failures);
+    altered_spec = kRequirements[0];
+    altered_spec.domain = EngineDomain::Game;
+    check(!bound(profile, altered_spec, assessments.front()),
+          "Direct verifier rejects substituted domain", failures);
+    altered_spec = kRequirements[0];
+    altered_spec.evidence_policy = EvidencePolicy::ProvenanceAudit;
+    check(!bound(profile, altered_spec, assessments.front()),
+          "Direct verifier rejects substituted policy", failures);
+    altered_spec = kRequirements[0];
+    altered_spec.critical = false;
+    check(!bound(profile, altered_spec, assessments.front()),
+          "Direct verifier rejects substituted criticality", failures);
+    altered_spec = kRequirements[0];
+    altered_spec.acceptance = nullptr;
+    check(!bound(profile, altered_spec, assessments.front()),
+          "Direct verifier rejects null criterion", failures);
+    altered_spec = kRequirements[0];
+    check(bound(profile, altered_spec, assessments.front()),
+          "Equivalent registered criterion copy remains valid", failures);
+    int resolver_calls = 0;
+    const auto echo_fixture = make_bound_evidence_verifier(
+        [&](const AaaProfile& p, const RequirementSpec& spec, ResolvedGateAssessment& resolved) {
+            ++resolver_calls;
+            resolved = {p.profile_id, p.target_id, p.build_revision,
+                        {spec.id, GateOutcome::Pass, {evidence(EvidenceKind::AutomatedTest)}, {}},
+                        p.required_domains};
+            return true;
+        });
+    auto invalid_identity = profile;
+    invalid_identity.profile_id = " ";
+    check(!echo_fixture(invalid_identity, kRequirements[0], assessments.front()) && resolver_calls == 0,
+          "Blank profile cannot reach the resolver", failures);
+    auto weak_review = pass(RequirementId::VideoColorExport, {evidence(EvidenceKind::AutomatedTest)});
+    check(!echo_fixture(profile, *find_requirement(weak_review.requirement), weak_review) && resolver_calls == 0,
+          "Direct pass without required human review cannot reach resolver", failures);
+    auto inconclusive_claim = assessments.front();
+    inconclusive_claim.outcome = GateOutcome::Inconclusive;
+    check(!echo_fixture(profile, kRequirements[0], inconclusive_claim) && resolver_calls == 0,
+          "Inconclusive claim cannot reach resolver", failures);
+    inconclusive_claim.outcome = static_cast<GateOutcome>(255);
+    check(!echo_fixture(profile, kRequirements[0], inconclusive_claim) && resolver_calls == 0,
+          "Unknown outcome cannot reach resolver", failures);
+    const auto throwing_resolver = make_bound_evidence_verifier(
+        [](const AaaProfile&, const RequirementSpec&, ResolvedGateAssessment&) -> bool { throw 1; });
+    bool direct_throw_rejected = false;
+    try { direct_throw_rejected = !throwing_resolver(profile, kRequirements[0], assessments.front()); }
+    catch (...) {}
+    check(direct_throw_rejected, "Direct resolver exception fails closed", failures);
     check(!make_bound_evidence_verifier({}), "Missing resolver cannot confer trust", failures);
     auto unverified = evaluate_aaa_readiness(profile, assessments);
     check(unverified.readiness == Readiness::Incomplete &&
