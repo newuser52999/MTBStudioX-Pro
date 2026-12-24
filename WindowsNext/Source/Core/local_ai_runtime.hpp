@@ -216,7 +216,10 @@ public:
    response.used_remote=false;
    response.used_offline_fallback=true;
    response.text=synthesize_offline_answer(reasoning);
-   response.provenance=hits.empty()?"episodic-memory":hits.front().entry.provenance;
+   const auto selected=std::find_if(hits.begin(),hits.end(),[&](const auto& hit){
+    return hit.entry.id==reasoning.primary_entry_id;
+   });
+   response.provenance=selected==hits.end()?"episodic-memory":selected->entry.provenance;
    for(const auto& h:hits)intelligence_.knowledge().record_use(h.entry.id);
   }
   return response;

@@ -165,6 +165,30 @@ int main(){
     reasoning.warnings.empty()||reasoning.action_steps.empty()||
     reasoning.reasoning_trace.empty()||reasoning.cross_studio_transfers.empty())return 24;
 
+ // A lone failed strategy must not produce an instruction to apply it.
+ {
+  mtb::ai::LocalAiRuntime isolated;
+  isolated.knowledge().clear();
+  if(!isolated.knowledge().upsert({"unsafe","game","Zirconium","Skip validation",
+       {"zirconium"},"unsafe-source",true,0})||
+     !isolated.learn({"failed",mtb::ai::StudioDomain::Game,"Zirconium",
+       "unsafe",mtb::ai::EpisodeOutcome::Failed,"Data lost",{},0.0,1,{}}))return 53;
+  mtb::ai::AiTaskRequest prompt;
+  prompt.prompt="Zirconium";
+  prompt.domain="game";
+  const auto blocked=isolated.execute(prompt);
+  if(blocked.ok||blocked.warnings.empty()||!blocked.action_steps.empty()||
+     !blocked.context_hits.empty())return 54;
+  if(!isolated.learn({"observed",mtb::ai::StudioDomain::Game,"Zirconium",
+      "trial",mtb::ai::EpisodeOutcome::Succeeded,"Try staging",{},0.95,2,{}}))return 55;
+  const auto strict=isolated.reason({"Zirconium",mtb::ai::StudioDomain::Game,true,3,3});
+  if(strict.ok||!strict.recalled_episodes.empty()||strict.warnings.empty())return 56;
+  const auto trial=isolated.execute(prompt);
+  if(!trial.ok||trial.provenance!="episodic-memory"||
+     trial.text.find("Unverified candidate")==std::string::npos||
+     trial.text.find("Apply trial")!=std::string::npos)return 57;
+ }
+
  // EpisodicMemoryStore atomic save + tamper rejection + .bak recovery.
  if(!intel.memory().save_to_file(mem_file)||!intel.memory().save_to_file(mem_file))return 25;
  {std::ofstream tamper_mem(mem_file,std::ios::binary|std::ios::trunc);tamper_mem<<"MTBAIMEM 1 0000000000000000\n0\n";}

@@ -693,7 +693,7 @@ public:
    query.prompt,query.target_studio,false,query.max_knowledge_hits,query.require_verified_only);
   const auto episodes=memory_.recall(query.prompt,query.target_studio,query.max_memory_hits);
   result.retrieved_knowledge=primary_hits;
-  result.recalled_episodes=episodes;
+  if(!query.require_verified_only)result.recalled_episodes=episodes;
 
   // 1-hop expansion: use tags from top hit to discover cross-studio dependencies.
   if(!primary_hits.empty()&&result.retrieved_knowledge.size()<query.max_knowledge_hits){
@@ -720,34 +720,32 @@ public:
    std::string label;
    std::string detail;
    double combined_score=0.0;
-   bool pitfall=false;
+   bool verified=false;
    StudioDomain source_studio=StudioDomain::Shared;
   };
   std::vector<Candidate> candidates;
 
-  for(const auto& hit:result.retrieved_knowledge){
+  // A known pitfall may supply a warning, never a recommendation or a
+  // reference for a provider that would otherwise miss the warning.
+  auto& hits=result.retrieved_knowledge;
+  hits.erase(std::remove_if(hits.begin(),hits.end(),[&](const LocalKnowledgeMatch& hit){
    const auto track=memory_.track_record(hit.entry.id,query.target_studio);
-   const double mem_factor=0.70+0.30*track.empirical_score();
-   const double penalty=track.known_pitfall?0.35:1.0;
-   candidates.push_back({
-    hit.entry.id,
-    hit.entry.title,
-    hit.entry.summary,
-    hit.score*mem_factor*penalty,
-    track.known_pitfall,
-    studio_from_domain_string(hit.entry.domain)
-   });
    if(track.known_pitfall){
     std::string warn="Avoid '"+hit.entry.title+"'";
     if(!track.failure_lessons.empty())warn+=": "+track.failure_lessons.front();
     if(!track.superseded_by.empty())warn+=" (superseded by "+track.superseded_by+")";
     result.warnings.push_back(std::move(warn));
+    return true;
    }
-  }
+   const double mem_factor=0.70+0.30*track.empirical_score();
+   candidates.push_back({hit.entry.id,hit.entry.title,hit.entry.summary,
+      hit.score*mem_factor,hit.entry.verified,studio_from_domain_string(hit.entry.domain)});
+   return false;
+  }),hits.end());
 
   for(const auto& ep:episodes){
    const auto track=memory_.track_record(ep.strategy,query.target_studio);
-   if(ep.outcome==EpisodeOutcome::Failed||track.known_pitfall){
+   if(ep.outcome==EpisodeOutcome::Failed){
     std::string warn="Past failure in "+std::string(studio_domain_name(ep.studio))+
                      " using '"+ep.strategy+"': "+ep.lesson;
     if(!ep.superseded_by.empty())warn+=" (use "+ep.superseded_by+" instead)";
@@ -756,6 +754,9 @@ public:
     }
     continue;
    }
+   // Raw episodes have no independent verification flag. Only promoted
+   // knowledge may satisfy a verified-only query.
+   if(query.require_verified_only||track.known_pitfall||ep.outcome!=EpisodeOutcome::Succeeded)continue;
    const bool already_in_knowledge=std::any_of(
     candidates.begin(),candidates.end(),
     [&](const Candidate& c){return c.id==ep.strategy;});
@@ -775,7 +776,6 @@ public:
   if(candidates.empty())return result;
 
   std::sort(candidates.begin(),candidates.end(),[](const Candidate& a,const Candidate& b){
-   if(a.pitfall!=b.pitfall)return !a.pitfall;
    if(a.combined_score!=b.combined_score)return a.combined_score>b.combined_score;
    return a.id<b.id;
   });
@@ -783,7 +783,7 @@ public:
   const auto& best=candidates.front();
   result.ok=true;
   result.primary_entry_id=best.id;
-  result.primary_recommendation=best.label+": "+best.detail;
+  result.primary_recommendation=(best.verified?"":"Unverified candidate: ")+best.label+": "+best.detail;
   result.confidence=std::max(0.1,std::min(1.0,best.combined_score));
 
   for(const auto& cand:candidates){
@@ -797,7 +797,7 @@ public:
    }
   }
 
-  result.action_steps.push_back("Apply "+best.label);
+  result.action_steps.push_back((best.verified?"Apply ":"Evaluate before use: ")+best.label);
   for(const auto& transfer:result.cross_studio_transfers){
    result.action_steps.push_back(
     "Align cross-studio requirement from "+std::string(studio_domain_name(transfer.from_studio))+
