@@ -39,6 +39,8 @@ int main(int argc,char** argv){
  parser.addOption(self_test);
  QCommandLineOption cinema_test("cinema-test","Render and verify a cinema project in a new folder.","folder");
  parser.addOption(cinema_test);
+ QCommandLineOption cinema_full("cinema-test-1080p","Render and verify a 9-second Full HD cinema project.","folder");
+ parser.addOption(cinema_full);
  QCommandLineOption startup_check(QStringLiteral("startup-check"),QStringLiteral("Print the time until the first window is painted, then exit."));
  parser.addOption(startup_check);
  parser.addPositionalArgument(QStringLiteral("project"),QStringLiteral("Project (.mtbx) to open."));
@@ -53,7 +55,8 @@ int main(int argc,char** argv){
  QFile theme(QStringLiteral(":/editor/darktheme.qss"));
  if(theme.open(QIODevice::ReadOnly))app.setStyleSheet(QString::fromUtf8(theme.readAll()));
 
- if(parser.isSet(cinema_test))return mtb::editor::cinema::test(parser.value(cinema_test));
+ if(parser.isSet(cinema_full))return mtb::editor::cinema::test(parser.value(cinema_full),true);
+ if(parser.isSet(cinema_test))return mtb::editor::cinema::test(parser.value(cinema_test),false);
  const qint64 app_ms=since_start.elapsed();
  mtb::editor::MainWindow window;
  const qint64 built_ms=since_start.elapsed();

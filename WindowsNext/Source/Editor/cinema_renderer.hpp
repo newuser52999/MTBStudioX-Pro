@@ -16,6 +16,7 @@ public:
  Renderer();
  ~Renderer();
  QString init(QOffscreenSurface& surface,const Scene& scene,QSize size);
+ QString driver()const;
  QImage frame(const Scene& scene,int index);
 };
 QString encode_movie(QOffscreenSurface& surface,const Scene& scene,const QString& output,

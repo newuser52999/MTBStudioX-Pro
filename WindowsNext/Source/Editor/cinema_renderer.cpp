@@ -26,6 +26,7 @@ QSurfaceFormat format(){
 
 struct Renderer::Data {
  QOpenGLContext context;
+ QString driver;
  QOffscreenSurface* surface=nullptr;
  QOpenGLFunctions* gl=nullptr;
  Program actor,cast,land;
@@ -39,6 +40,7 @@ struct Renderer::Data {
 };
 Renderer::Renderer():d(std::make_unique<Data>()){}
 Renderer::~Renderer()=default;
+QString Renderer::driver()const{return d->driver;}
 
 QString Renderer::init(QOffscreenSurface& surface,const Scene& scene,QSize size){
  auto& r=*d;
@@ -47,6 +49,7 @@ QString Renderer::init(QOffscreenSurface& surface,const Scene& scene,QSize size)
     r.context.isOpenGLES()||r.context.format().version()<qMakePair(3,3))
   return QObject::tr("Cinema requires a desktop OpenGL 3.3 driver. GLB export is still available.");
  auto* gl=r.gl=r.context.functions();
+ r.driver=QString::fromLatin1(reinterpret_cast<const char*>(gl->glGetString(GL_RENDERER)));
  QFile file(":/editor/cinema.glsl");
  if(!file.open(QIODevice::ReadOnly))return file.errorString();
  const auto source=file.readAll();

@@ -67,6 +67,7 @@ class Dialog final:public QDialog {
   auto renderer=std::make_unique<Renderer>();
   const auto error=renderer->init(preview_surface,scene,{640,360});
   if(!error.isEmpty()){picture->setText(error);return;}
+  picture->setToolTip(renderer->driver());
   preview=std::move(renderer);
   movie->setEnabled(true);play->setEnabled(true);scrub->setEnabled(true);
   status->setText(tr("Render adds the model and one video clip per shot to this project."));
@@ -113,7 +114,7 @@ public:
   auto* title=new QLabel(tr("%1    ·    %2 m    ·    Explorer").arg(r.name).arg(r.height,0,'f',2));
   title->setTextFormat(Qt::PlainText);title->setWordWrap(true);title->setObjectName("Heading");
   layout->addWidget(title);
-  picture=new QLabel;picture->setFixedSize(640,360);picture->setAlignment(Qt::AlignCenter);
+  picture=new QLabel;picture->setObjectName("CinemaPreview");picture->setFixedSize(640,360);picture->setAlignment(Qt::AlignCenter);
   picture->setWordWrap(true);layout->addWidget(picture,0,Qt::AlignCenter);
   controls=new QWidget;
   auto* inputs=new QVBoxLayout(controls);inputs->setContentsMargins(0,0,0,0);

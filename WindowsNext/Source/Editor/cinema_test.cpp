@@ -12,6 +12,8 @@
 #include <QLabel>
 #include <QElapsedTimer>
 #include <QThread>
+#include <QSysInfo>
+#include <QProgressBar>
 #include <QApplication>
 #include <QDialog>
 #include <QDir>
@@ -84,12 +86,13 @@ bool smoke(QString& report){
  return true;
 }
 
-int test(const QString& output){
+int test(const QString& output,bool full_hd){
  QDir root(output);
  if(output.isEmpty()||!root.mkpath("."))return 1;
  QFile report(root.absoluteFilePath("cinema-test.txt"));
  if(!report.open(QIODevice::WriteOnly|QIODevice::NewOnly))return 2;
  QTextStream log(&report);
+ log<<QSysInfo::prettyProductName()<<" / "<<QApplication::platformName()<<Qt::endl;
  #define VERIFY(expr) do{if(!(expr)){log<<"FAIL "<<#expr<<Qt::endl;return 3;}log<<"PASS "<<#expr<<Qt::endl;}while(false)
  EditorDocument doc;
  NewProjectSpec spec;
@@ -101,33 +104,63 @@ int test(const QString& output){
  VERIFY(r.name=="Ember"&&r.height==1.85);
  r.shots="wide:0";VERIFY(!r.validate());
  r.shots="track:720,reveal:2";VERIFY(!r.validate());
- r.shots="wide:7,portrait:9,reveal:8";r.quality=0;r.gait=2;
+ if(full_hd){
+  r.shots="wide:72,portrait:48,reveal:96";r.quality=2;r.gait=3;
+ }else{
+  r.shots="wide:7,portrait:9,reveal:8";r.quality=0;r.gait=2;
+ }
+ const quint64 duration_ms=full_hd?9000:1000;
+ const quint64 portrait_ms=full_hd?3000:292;
+ const quint64 reveal_ms=full_hd?5000:667;
  VERIFY(r.validate());
  doc.apply("Set shots",[&]{doc.state()["cinema"]=r.settings();return true;});
  const auto before=doc.snapshot();
- QTimer timeout;
- timeout.setSingleShot(true);
- QObject::connect(&timeout,&QTimer::timeout,[]{if(auto* d=qobject_cast<QDialog*>(QApplication::activeModalWidget()))d->reject();});
- timeout.start(90000);
- QTimer::singleShot(150,[&]{
-  auto* dialog=QApplication::activeModalWidget();
+ QElapsedTimer elapsed;
+ elapsed.start();
+ QTimer monitor;
+ bool started=false,timed_out=false;
+ int last_frame=-1;
+ QObject::connect(&monitor,&QTimer::timeout,[&]{
+  auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget());
   if(!dialog)return;
-  dialog->findChild<QSlider*>()->setValue(10);
-  dialog->grab().save(root.absoluteFilePath("cinema.png"));
   auto* render=dialog->findChild<QPushButton*>("RenderFilm");
-  if(render&&render->isEnabled())render->click();else dialog->close();
+  auto* progress=dialog->findChild<QProgressBar*>();
+  if(!started){
+   started=true;
+   if(auto* slider=dialog->findChild<QSlider*>())slider->setValue(full_hd?91:10);
+   if(auto* preview=dialog->findChild<QLabel*>("CinemaPreview"))
+    log<<"Renderer "<<preview->toolTip()<<Qt::endl;
+   dialog->grab().save(root.absoluteFilePath("cinema.png"));
+   if(render&&render->isEnabled())render->click();
+  }
+  if(!render||render->isEnabled()){
+   // Success accepts the dialog. If it stays open, surface the real error.
+   for(auto* label:dialog->findChildren<QLabel*>())
+    if(!label->text().isEmpty())log<<label->text()<<Qt::endl;
+   dialog->reject();
+  }else if(!timed_out&&elapsed.elapsed()>(full_hd?900000:90000)){
+   timed_out=true;
+   log<<"Render timed out"<<Qt::endl;
+   dialog->reject();
+  }else if(progress&&progress->value()/24>last_frame){
+   last_frame=progress->value()/24;
+   log<<"Frame "<<progress->value()<<" / "<<progress->maximum()<<Qt::endl;
+  }
  });
+ monitor.start(200);
  const auto id=edit(doc,nullptr);
- timeout.stop();
+ monitor.stop();
+ log<<"Render dialog elapsed "<<elapsed.elapsed()<<" ms"<<Qt::endl;
+ VERIFY(!timed_out);
  VERIFY(id!=0);
  VERIFY(doc.session().assets().records().size()==2);
  const auto* model=doc.session().assets().find(id);
  GlbMesh mesh;
  VERIFY(model&&read_glb_mesh_file(doc.absolute_asset_path(*model),mesh)&&mesh.triangles()>10000);
  const auto clips=doc.session().media_timeline().clips();
- VERIFY(clips.size()==3&&clips.front().start_ms==0&&clips.back().end_ms()==1000);
+ VERIFY(clips.size()==3&&clips.front().start_ms==0&&clips.back().end_ms()==duration_ms);
  VERIFY(clips[0].end_ms()==clips[1].start_ms&&clips[1].end_ms()==clips[2].start_ms);
- VERIFY(clips[1].source_in_ms==292&&clips[2].source_in_ms==667);
+ VERIFY(clips[1].source_in_ms==portrait_ms&&clips[2].source_in_ms==reveal_ms);
  const auto* video=doc.session().assets().find(clips.front().asset_id);
  VERIFY(video&&video->kind==sim_make::AssetKind::Video);
  const auto film=doc.absolute_asset_path(*video);
@@ -151,15 +184,16 @@ int test(const QString& output){
    return wait_picture(picture);
   };
   const auto first=seek(0);
-  const auto second=seek(.4);
+  const auto second=seek(full_hd?4.0:.4);
   VERIFY(!first.isNull()&&!second.isNull()&&first!=second);
   VERIFY(movie->grab().save(root.absoluteFilePath("timeline.png")));
   VERIFY(seek(0)==first);
-  timeline->set_playhead(1.0);Q_EMIT timeline->playhead_moved(1.);
+  const double end=double(duration_ms)/1000;
+  timeline->set_playhead(end);Q_EMIT timeline->playhead_moved(end);
   VERIFY(picture->isHidden());
  }
  VERIFY(import_movie(doc,film).isEmpty());
- VERIFY(doc.session().media_timeline().clips().back().start_ms==1000);
+ VERIFY(doc.session().media_timeline().clips().back().start_ms==duration_ms);
  doc.undo_stack()->undo();
  QString package;
  VERIFY(doc.export_package(&package));
