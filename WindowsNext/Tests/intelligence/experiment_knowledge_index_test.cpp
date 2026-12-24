@@ -214,6 +214,26 @@ int main() {
         }
     }
 
+    // A cleared or failed rebuild must not expose any previous task bucket.
+    mixed_index.clear();
+    query.task_class = "pathfinding";
+    query.max_results = 1;
+    if (mixed_index.ready() || mixed_index.size() != 0 ||
+        mixed_index.retrieve(query).index_ready) return 29;
+    if (!mixed_index.rebuild({records[1]}).success || !mixed_index.ready() ||
+        mixed_index.size() != 1 ||
+        mixed_index.retrieve(query).candidate_records_examined != 0) return 30;
+    query.task_class = "animation";
+    query.requesting_studio = Studio::Animation;
+    query.algorithm_id = "algorithm-animation";
+    if (mixed_index.retrieve(query).retrieval.findings.size() != 1) return 31;
+    if (mixed_index.rebuild(std::vector<ExperimentFinding>(129, records[1])).success ||
+        mixed_index.ready() || mixed_index.size() != 0 ||
+        mixed_index.retrieve(query).index_ready) return 32;
+    if (!mixed_index.rebuild({}).success || !mixed_index.ready() ||
+        mixed_index.size() != 0 ||
+        mixed_index.retrieve(query).candidate_records_examined != 0) return 33;
+
     index.clear();
     if (index.ready() || index.size() != 0) return 9;
 

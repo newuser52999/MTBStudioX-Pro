@@ -8,6 +8,7 @@
 #include <iterator>
 #include <limits>
 #include <new>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
@@ -65,7 +66,7 @@ public:
         IndexedRetrievalResult result;
         result.total_indexed_records = records_.size();
         result.index_ready = ready_;
-        if (!ready_) {
+        if (!ready_ || !task_index_) {
             result.detail = "knowledge index has not been built";
             return result;
         }
@@ -73,8 +74,8 @@ public:
             result.detail = "empty task query or zero result limit";
             return result;
         }
-        const auto bucket = task_index_.find(query.task_class);
-        if (bucket == task_index_.end()) {
+        const auto bucket = task_index_->find(query.task_class);
+        if (bucket == task_index_->end()) {
             result.detail = "no indexed records for requested task class";
             return result;
         }
@@ -87,9 +88,9 @@ public:
 
     void clear() noexcept {
         std::vector<ExperimentFinding>().swap(records_);
-        task_index_.clear();
-        algorithm_index_.clear();
-        studio_index_.clear();
+        // Destroy the map, including its bucket array, without constructing
+        // a replacement map in this noexcept operation.
+        task_index_.reset();
         rejected_invalid_ = 0;
         duplicate_ids_ = 0;
         ready_ = false;
@@ -109,6 +110,7 @@ private:
                 "record count exceeds configured knowledge-index limit", 0, 0, 0};
         }
         try {
+            task_index_.emplace();
             std::unordered_set<std::string> ids;
             auto remaining_payload = maximum_payload_bytes_;
             // A finite byte budget must not reserve space for unadmitted records.
@@ -133,9 +135,7 @@ private:
                 const std::size_t index = records_.size();
                 records_.push_back(*it);
                 const auto& stored = records_.back();
-                task_index_[stored.task_class].push_back(index);
-                algorithm_index_[stored.algorithm_id].push_back(index);
-                studio_index_[static_cast<unsigned>(stored.studio)].push_back(index);
+                (*task_index_)[stored.task_class].push_back(index);
             }
             KnowledgeIndexBuildResult result{true, ERROR_SUCCESS,
                 "knowledge index rebuilt from validated records",
@@ -154,10 +154,7 @@ private:
     std::size_t maximum_records_;
     std::size_t maximum_payload_bytes_;
     std::vector<ExperimentFinding> records_;
-    std::unordered_map<std::string, std::vector<std::size_t>> task_index_;
-    // Retained for future multi-key queries and diagnostics.
-    std::unordered_map<std::string, std::vector<std::size_t>> algorithm_index_;
-    std::unordered_map<unsigned, std::vector<std::size_t>> studio_index_;
+    std::optional<std::unordered_map<std::string, std::vector<std::size_t>>> task_index_;
     std::size_t rejected_invalid_ = 0;
     std::size_t duplicate_ids_ = 0;
     bool ready_ = false;
