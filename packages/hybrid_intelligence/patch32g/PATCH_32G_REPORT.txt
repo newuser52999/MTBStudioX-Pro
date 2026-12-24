@@ -1,0 +1,27 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE PATCH 32G
+Fail-Closed Native Sandbox Execution Adapter
+
+IMPLEMENTED
+- C++20 sandbox execution API and bounded request/argument validation.
+- Linux backend invokes bubblewrap (/usr/bin/bwrap) without a shell.
+- bubblewrap uses --unshare-all (including network namespace), --die-with-parent, --new-session, read-only system runtime mounts and a workspace-only writable bind.
+- Child process receives RLIMIT_AS, RLIMIT_CPU, RLIMIT_FSIZE, RLIMIT_NOFILE and RLIMIT_NPROC caps plus PR_SET_NO_NEW_PRIVS.
+- Wall-clock timeout kills the process group.
+- stdout/stderr are captured with per-stream output caps.
+- Executable and working directory must resolve inside the selected workspace.
+- No unsandboxed fallback: missing runtime or unsupported platform fails closed.
+- Standalone CMake target and 10 request-policy regression checks.
+
+IMPORTANT LIMITATIONS
+- This patch currently implements only a Linux bubblewrap backend. Windows returns PlatformUnsupported; do not use it for Windows execution.
+- Bubblewrap must be installed and configured by the host. The runtime mount set may need adaptation for target distributions.
+- Workspace is writable by the experiment process; callers must create a disposable isolated worktree and exclude protected paths before invoking.
+- Network namespace isolation depends on host kernel/user namespace policy. Bubblewrap failure exits without running the candidate.
+- This API does not itself create a temporary worktree, verify source licences, compile code, run tests, persist results or approve production changes.
+- CPU/memory/process limits use Linux rlimits; enforcement varies by kernel and does not replace cgroups for strict aggregate accounting.
+- Compilation and CTest have not yet run.
+
+NEXT
+- Add Windows backend using restricted token, Job Objects and Windows Sandbox/network policy; fail closed until isolation is verified.
+- Add host-side disposable worktree provisioner and artifact allowlist.
+- Integrate correctness/build/benchmark stages and persist evidence.
