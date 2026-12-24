@@ -43,4 +43,5 @@ struct Result {
 [[nodiscard]] Result generate_humanoid_mesh(const procgen::CharacterRecipe&,
  const procgen::CharacterRig&,const MeshSettings& = {});
 [[nodiscard]] bool validate_skin_weights(const CharacterMesh&) noexcept;
+[[nodiscard]] bool validate_character_mesh(const CharacterMesh&) noexcept;
 } // namespace mtbx::character

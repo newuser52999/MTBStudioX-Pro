@@ -159,8 +159,8 @@ Result generate_humanoid_mesh(const procgen::CharacterRecipe& recipe,
    }
   }
  }
- if(!validate_skin_weights(out.mesh)) {
-  out.status={Error::InvalidSkeleton,"generated skin weights failed normalization or joint-index validation"};
+ if(!validate_character_mesh(out.mesh)) {
+  out.status={Error::NonFiniteGeometry,"generated character mesh failed geometry, bounds, normal, UV or skin validation"};
   out.mesh={}; return out;
  }
  return out;
@@ -186,6 +186,32 @@ bool validate_skin_weights(const CharacterMesh& mesh) noexcept {
   if(!finite(total)||std::abs(total-1.0)>1.0e-8) return false;
  }
  for(const auto index:mesh.indices) if(index>=mesh.vertices.size()) return false;
+ return true;
+}
+bool validate_character_mesh(const CharacterMesh& mesh) noexcept {
+ if(!validate_skin_weights(mesh)) return false;
+ const auto finite_vec=[](const procgen::Vec3& v) noexcept {
+  return finite(v.x)&&finite(v.y)&&finite(v.z);
+ };
+ if(!finite_vec(mesh.bounds.minimum)||!finite_vec(mesh.bounds.maximum)||
+    mesh.bounds.minimum.x>mesh.bounds.maximum.x||
+    mesh.bounds.minimum.y>mesh.bounds.maximum.y||
+    mesh.bounds.minimum.z>mesh.bounds.maximum.z) return false;
+ constexpr double normal_tolerance=1.0e-6;
+ constexpr double bounds_tolerance=1.0e-9;
+ for(const auto& vertex:mesh.vertices) {
+  if(!finite_vec(vertex.position)||!finite_vec(vertex.normal)||
+     !finite(vertex.u)||!finite(vertex.v)||vertex.u<0.0||vertex.u>1.0||
+     vertex.v<0.0||vertex.v>1.0) return false;
+  const double normal_length=std::hypot(vertex.normal.x,vertex.normal.y,vertex.normal.z);
+  if(!finite(normal_length)||std::abs(normal_length-1.0)>normal_tolerance) return false;
+  if(vertex.position.x<mesh.bounds.minimum.x-bounds_tolerance||
+     vertex.position.y<mesh.bounds.minimum.y-bounds_tolerance||
+     vertex.position.z<mesh.bounds.minimum.z-bounds_tolerance||
+     vertex.position.x>mesh.bounds.maximum.x+bounds_tolerance||
+     vertex.position.y>mesh.bounds.maximum.y+bounds_tolerance||
+     vertex.position.z>mesh.bounds.maximum.z+bounds_tolerance) return false;
+ }
  return true;
 }
 } // namespace mtbx::character
