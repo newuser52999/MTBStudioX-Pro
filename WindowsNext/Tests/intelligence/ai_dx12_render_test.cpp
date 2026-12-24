@@ -200,6 +200,34 @@ static void verify_animation(mtb::Dx12Device& device,bool simulate_pressure=fals
     REQUIRE(live.reuses()==1&&!live.tuner().rounds());
     REQUIRE(live.prepare_after_fence(device.device(),duplicate,revision));
     REQUIRE(live.held()&&!live.pressure());
+    // Force a real redraw for every texture change and damage event. Neither
+    // allocation nor Map is permitted while the vertex bytes are identical.
+    auto refuse_map=[](const VertexBatch&,Dx12SpriteBuffer&,Fault*){return false;};
+    for(unsigned i=0;i<128;++i){
+        live.conserve(i>=32&&i<96);
+        auto current=duplicate;
+        const bool green=(i/2)%2==0;
+        current.ranges.front().texture_id=green?2:1;
+        // Even passes switch texture. Odd passes invalidate the same draw.
+        REQUIRE(live.prepare_after_fence(device.device(),current,i%2?0:revision,refuse_map,decline));
+        REQUIRE(!live.held()&&!live.failed()&&!live.pressure()&&live.buffer().resource.Get()==previous);
+        auto pixels=draw_target(device,[&](auto* list){
+            return record_sprites(list,pipe,live.buffer(),current,cache.textures(),cache.slots());
+        });
+        REQUIRE(pixels.size()==width*height*4);
+        for(std::size_t j=0;j<pixels.size();j+=4)
+            REQUIRE(pixels[j]==(green?0:255)&&pixels[j+1]==(green?255:0)&&pixels[j+2]==0&&pixels[j+3]==255);
+        live.presented(std::move(current),++revision);
+    }
+    REQUIRE(live.redraws_without_upload()==128&&live.uploads()==1&&live.reuses()==1&&!live.tuner().rounds());
+    // A changed batch that never reached Present invalidates the old association.
+    auto abandoned=duplicate;
+    abandoned.vertices.front().x+=0.5f;
+    live.conserve(true);
+    REQUIRE(live.prepare_after_fence(device.device(),abandoned,revision));
+    REQUIRE(!live.prepare_after_fence(device.device(),duplicate,revision,refuse_map,decline));
+    REQUIRE(!live.held()&&live.redraws_without_upload()==128);
+    std::cout<<"PASS 128 redraws without upload, 40960 pixels, texture changes, damage and abandoned geometry"<<std::endl;
     LiveSprites empty;
     empty.configure(true,false);
     REQUIRE(!empty.prepare_after_fence(device.device(),duplicate,revision,write_vertices_after_fence,decline));

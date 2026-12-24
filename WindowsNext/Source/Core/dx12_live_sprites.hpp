@@ -15,8 +15,8 @@ class LiveSprites {
     Tuner::Decision decision_{};
     double elapsed_=0;
     bool active_=false,held_=false,failed_=false,conserve_=false;
-    bool pressure_=false,reserve_=false;
-    unsigned uploads_=0,reuses_=0,holds_=0,rescued_=0;
+    bool pressure_=false,reserve_=false,unchanged_=false;
+    unsigned uploads_=0,reuses_=0,holds_=0,rescued_=0,redraws_=0;
 public:
     const Dx12SpriteBuffer& buffer()const{return buffer_;}
     bool held()const{return held_;}
@@ -27,6 +27,7 @@ public:
     unsigned uploads()const{return uploads_;}
     unsigned reuses()const{return reuses_;}
     unsigned holds()const{return holds_;}
+    unsigned redraws_without_upload()const{return redraws_;}
     const Tuner& tuner()const{return tuner_;}
 
     void configure(bool enabled,bool prefer_stream,bool reserve=false){
@@ -35,28 +36,38 @@ public:
         hold_={};
         tuner_=Tuner(prefer_stream);
         previous_={};
-        failed_=held_=conserve_=pressure_=false;
-        uploads_=reuses_=holds_=rescued_=0;
+        failed_=held_=conserve_=pressure_=unchanged_=false;
+        uploads_=reuses_=holds_=rescued_=redraws_=0;
     }
 
     using Rewrite=bool(*)(const VertexBatch&,Dx12SpriteBuffer&,Fault*);
     using Upload=bool(*)(ID3D12Device*,const VertexBatch&,Dx12SpriteBuffer&,Fault*);
     bool prepare_after_fence(ID3D12Device* device,const VertexBatch& batch,std::uint64_t revision,
                              Rewrite rewrite=write_vertices_after_fence,Upload upload=nullptr){
-        pressure_=held_=false;
+        pressure_=held_=unchanged_=false;
         if(!device||batch.vertices.empty())return false;
         // Retain only a bounded amount of scene data. Large scenes keep
         // their original path without pinning a second copy of the geometry.
         const bool eligible=active_&&!failed_&&batch.vertices.size()<=live_vertices;
-        if(eligible&&hold_.current(revision)&&ai::v2::gpu::same_draw(previous_,batch)){
-            held_=true;
-            ++holds_;
+        if(eligible&&buffer_.resource&&ai::v2::gpu::same_vertices(previous_,batch)){
+            if(hold_.current(revision)&&ai::v2::gpu::same_ranges(previous_,batch)){
+                held_=true;
+                ++holds_;
+            }else{
+                // Damage, a heartbeat or a binding change still requires a
+                // draw. Use the current ranges and the completed vertex view.
+                hold_={};
+                unchanged_=true;
+            }
+            if(conserve_)tuner_.conserve(batch.vertices.size(),true);
             return true;
         }
         hold_={};
+        // A successful upload can be followed by a rejected command list.
+        // Never associate its new contents with the last presented geometry.
+        previous_={};
         Fault fault=Fault::None;
         if(!eligible){
-            previous_={};
             decision_={};
             // An unverified, excluded or oversized batch always takes the
             // exact fresh path. Its allocation failures still matter.
@@ -95,9 +106,14 @@ public:
     }
     void presented(VertexBatch&& batch,std::uint64_t revision){
         if(held_||!active_||failed_||batch.vertices.size()>live_vertices)return;
-        ++uploads_;
-        if(decision_.stream)++reuses_;
-        tuner_.completed(decision_,elapsed_);
+        if(unchanged_){
+            // No upload took place, so this cannot complete a timing pair.
+            ++redraws_;
+        }else{
+            ++uploads_;
+            if(decision_.stream)++reuses_;
+            tuner_.completed(decision_,elapsed_);
+        }
         previous_=std::move(batch);
         hold_.mark(revision);
     }

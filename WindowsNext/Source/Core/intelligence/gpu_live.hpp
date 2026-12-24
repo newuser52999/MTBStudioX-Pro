@@ -24,15 +24,24 @@ struct FrameHold {
 
 // GPU vertex bytes plus the exact texture sequence and draw boundaries.
 // A frame number, bounding box or short hash would miss valid pixel changes.
-inline bool same_draw(const sprites::VertexBatch& a,const sprites::VertexBatch& b){
+// Identical geometry can be submitted again with different texture bindings.
+// Retaining the old picture additionally requires identical draw commands.
+inline bool same_vertices(const sprites::VertexBatch& a,const sprites::VertexBatch& b){
     static_assert(sizeof(sprites::Vertex)==4*sizeof(float),"vertex layout changed");
-    if(a.vertices.size()!=b.vertices.size()||a.ranges.size()!=b.ranges.size())return false;
+    return a.vertices.size()==b.vertices.size()&&(a.vertices.empty()||
+        !std::memcmp(a.vertices.data(),b.vertices.data(),a.vertices.size()*sizeof(sprites::Vertex)));
+}
+inline bool same_ranges(const sprites::VertexBatch& a,const sprites::VertexBatch& b){
+    if(a.ranges.size()!=b.ranges.size())return false;
     for(std::size_t i=0;i<a.ranges.size();++i){
         const auto& x=a.ranges[i];
         const auto& y=b.ranges[i];
         if(x.texture_id!=y.texture_id||x.first!=y.first||x.count!=y.count)return false;
     }
-    return a.vertices.empty()||!std::memcmp(a.vertices.data(),b.vertices.data(),a.vertices.size()*sizeof(sprites::Vertex));
+    return true;
+}
+inline bool same_draw(const sprites::VertexBatch& a,const sprites::VertexBatch& b){
+    return same_vertices(a,b)&&same_ranges(a,b);
 }
 
 // One pair per eight matching uploads in the first round, then one per 32.

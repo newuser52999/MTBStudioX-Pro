@@ -396,6 +396,8 @@ static void refresh_status(){
    text+=L" | uploads "+std::to_wstring(live.uploads())+L" reused "+std::to_wstring(live.reuses())+
          L" held "+std::to_wstring(live.holds())+L" rounds "+std::to_wstring(live.tuner().rounds())+
          L" switches "+std::to_wstring(live.tuner().switches());
+   if(live.redraws_without_upload())
+    text+=L" | redraws without upload "+std::to_wstring(live.redraws_without_upload());
    if(live.rescued())text+=L" | upload allocation recoveries "+std::to_wstring(live.rescued());
   }else if(!imported_image.pixels.empty()){
    counters=L"Live DX12   /   Image   /   "+std::to_wstring(held_images)+L" redraws saved";
