@@ -51,7 +51,7 @@ bool parse_fields(std::string_view payload,
     std::size_t position=kPrefix.size();
     for(auto& field:fields) {
         const std::size_t colon=payload.find(':',position);
-        if(colon==std::string_view::npos||colon==position) return false;
+        if(colon==std::string_view::npos) return false;
         std::uint64_t length=0u;
         if(!parse_unsigned(payload.substr(position,colon-position),length)||
            length>static_cast<std::uint64_t>(payload.size())) return false;
