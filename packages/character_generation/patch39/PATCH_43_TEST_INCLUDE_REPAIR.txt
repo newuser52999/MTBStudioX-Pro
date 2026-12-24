@@ -1,0 +1,19 @@
+MTBSTUDIOX PRO — PATCH 43 REPAIR
+Creature Rig Test Include Directive
+
+DEFECT
+The Patch 39 test source contained a literal backslash-n sequence between two #include directives:
+#include <cmath>\n#include <iostream>
+The preprocessor sees this as one malformed directive rather than two include lines, so the test translation unit cannot compile.
+
+REPAIR
+- Replace the literal backslash-n with an actual source newline.
+- Preserve the existing <cmath>, <iostream> and <string> headers.
+- Preserve all 18 existing creature rig checks and their assertions.
+- Inspect the companion source, public header and CMake file for the same malformed literal sequence; none was found.
+
+SCOPE
+Only packages/character_generation/patch39/tests/creature_rig_tests.cpp and this repair note are changed. No Editor, AppShell, root CMakeLists.txt or CI files touched.
+
+VERIFICATION
+GitHub source inspection confirms the include directives are now on separate physical lines and the 18-check test body remains present. The remaining "\\n" in the std::cout message is a valid C++ string escape. Compilation and CTest have not been run; execute the standalone Patch 39 CMake/CTest target and Windows MSVC /W4 /WX before merge.

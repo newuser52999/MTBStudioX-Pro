@@ -1,5 +1,6 @@
 #include "mtbx/character/creature_rig.hpp"
-#include <cmath>\n#include <iostream>
+#include <cmath>
+#include <iostream>
 #include <string>
 using namespace mtbx;
 int main() {
