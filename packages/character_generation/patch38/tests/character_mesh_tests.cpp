@@ -267,6 +267,8 @@ int main() {
     !character::evaluate_skeleton_pose(rig.rig,hand_pose_rotations,root_motion,world_pose)) return 57;
  const auto right_thumb_joint=joint_index("right_thumb_1");
  if(std::abs(world_pose[right_thumb_joint].rotation.w-1.0)<1.0e-6) return 58;
+ if(std::abs(character::ik_length({1.0e200,1.0e200,0.0})-
+    std::hypot(1.0e200,1.0e200))>1.0e185) return 76;
  character::TwoBoneIkInput ik_input{};
  ik_input.root={0.0,0.0,0.0}; ik_input.target={1.0,1.0,0.0};
  ik_input.pole={0.0,0.0,2.0}; ik_input.upper_length=1.0; ik_input.lower_length=1.0;
@@ -330,5 +332,5 @@ int main() {
  if(!character::place_foot_on_terrain(flat_terrain,2.0,2.0,contact,surface)||
     std::abs(surface.position.y-2.1)>1.0e-9||
     std::abs(surface.normal.y-1.0)>1.0e-9) return 75;
- std::cout<<"character_mesh_tests: 75 checks passed\n"; return 0;
+ std::cout<<"character_mesh_tests: 76 checks passed\n"; return 0;
 }
