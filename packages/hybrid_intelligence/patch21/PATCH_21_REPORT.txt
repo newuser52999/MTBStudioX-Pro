@@ -1,0 +1,29 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE PATCH 21
+SHA-256 Content Identity Primitive
+
+IMPLEMENTED
+- Dependency-free C++20 SHA-256 implementation using fixed-width arithmetic and std::rotr.
+- Digest API for byte spans and lowercase hexadecimal encoding.
+- Text convenience API hashes exact UTF-8 bytes supplied by caller; no implicit Unicode normalization is performed.
+- Six known-answer tests authored: empty input, "abc", standard quick-brown-fox vectors, 1000-byte input and binary input.
+- Standalone CMake/CTest target with strict warnings.
+
+IMPORTANT BOUNDARIES
+- SHA-256 provides content identity/integrity fingerprints, not encryption, authentication or authorization.
+- Callers must define canonical serialization before hashing structured LearningRecord values; this patch deliberately does not claim canonical record encoding.
+- No schema migration is implemented in this patch. Patch 19 LearningRecord schema remains version 1; migration is a separate compatibility task and must preserve old records.
+- No persistence integration, journal frame change, index, embeddings, retrieval API, GitHub ingestion, GPT/MTB Hybrid connection or model training is implemented here.
+- Tests are authored but have not been compiled or executed in this environment. No production or hardware validation claimed.
+
+NEXT
+1. Define canonical, versioned LearningRecord serialization and derive stable SHA-256 record IDs.
+2. Add explicit schema migration with v1 fixture compatibility tests.
+3. Integrate IDs into the append-only journal with backward-compatible read support.
+4. Build a local search/index and provider-neutral retrieval API.
+
+LICENSING
+- Original project implementation; SHA-256 is a standardized algorithm (FIPS 180-4). No external source code copied.
+
+BOUNDARIES
+- Isolated branch based on Patch 20.
+- No main branch, Editor, AppShell, root CMakeLists.txt or CI changes.
