@@ -4,6 +4,7 @@
 // NativeViewport is the bridge to the native renderer: on Windows it hands
 // its own HWND to Core's DX12 device and swap chain.
 #include "../Core/character_model.hpp"
+#include "../Core/model_surface.hpp"
 #include "../Core/stage_checkpoint.hpp"
 #include "../Core/stage_objects.hpp"
 #include "../Core/stage_config.hpp"
@@ -28,12 +29,14 @@ private:
  character::CharacterModel model_;
 };
 
-// Orbitable, flat-shaded preview of a triangle mesh (imported .glb). Drag to
+// Depth-tested DX12 GLB preview with a QPainter fallback. Drag to
 // orbit, wheel to zoom, double-click to reset. Painted only on change.
 class ModelView : public QWidget {
  Q_OBJECT
 public:
  explicit ModelView(QWidget* parent=nullptr);
+ ~ModelView()override;
+ QString backend()const{return backend_;}
  void set_mesh(const GlbMesh* mesh,const QString& caption);
  void clear(const QString& message);
  int drawn_triangles()const{return drawn_;}
@@ -46,9 +49,15 @@ protected:
  void wheelEvent(QWheelEvent*)override;
  void keyPressEvent(QKeyEvent*)override;
 private:
- std::vector<QVector3D> tris_;   // 3 points per triangle, centred and unit-scaled
+ struct NativeModel;
+ std::unique_ptr<NativeModel> native_model_;
+ QString backend_;
+ bool shadow_=true,light_right_=false;
+ float floor_=0;
+ void overlay(QPainter& painter);
+ std::vector<model::Vertex> tris_;   // 3 points per triangle, centred and unit-scaled
  QString caption_,message_;
- float yaw_=30,pitch_=-15,distance_=2.6f;
+ float yaw_=30,pitch_=15,distance_=2.6f;
  QPointF last_,pan_;
  bool metallic_=false;
  int drawn_=0;

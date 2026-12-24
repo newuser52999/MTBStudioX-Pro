@@ -6,6 +6,7 @@
 #include <QMatrix4x4>
 #include <QObject>
 #include <QQuaternion>
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <limits>
@@ -77,6 +78,19 @@ struct Reader {
    if(count%3){++out.skipped_primitives;out.positions.resize(base);return true;}
    if(out.triangles()+count/3>limits.max_triangles)return fail(error,QObject::tr("The model has more than %1 triangles.").arg(limits.max_triangles));
    for(std::size_t i=0;i<count;++i)out.indices.push_back(base+unsigned(i));
+  }
+  if(out.indices.size()>first){
+   model::Surface surface;
+   const int index=p.value("material").toInt(-1);
+   const auto materials=gltf.value("materials").toArray();
+   if(index>=0&&index<materials.size()&&materials.at(index).isObject()){
+    const auto pbr=materials.at(index).toObject().value("pbrMetallicRoughness").toObject();
+    const auto rgb=pbr.value("baseColorFactor").toArray();
+    const auto factor=[](const QJsonValue& v){return float(std::clamp(v.toDouble(1),0.,1.));};
+    surface={factor(rgb.at(0)),factor(rgb.at(1)),factor(rgb.at(2)),
+             factor(pbr.value("metallicFactor")),factor(pbr.value("roughnessFactor"))};
+   }
+   out.materials.push_back({out.indices.size(),surface});
   }
   ++out.primitives;return true;
  }
@@ -153,6 +167,8 @@ bool read_glb_mesh(const QByteArray& bytes,GlbMesh& out,QString* error,const Glb
  out.min=out.max=out.positions[out.indices.front()];
  for(const auto i:out.indices){
   const auto& p=out.positions[i];
+  if(!std::isfinite(p.x())||!std::isfinite(p.y())||!std::isfinite(p.z()))
+   return fail(error,QObject::tr("A node transform produces non-finite coordinates."));
   out.min=QVector3D(std::min(out.min.x(),p.x()),std::min(out.min.y(),p.y()),std::min(out.min.z(),p.z()));
   out.max=QVector3D(std::max(out.max.x(),p.x()),std::max(out.max.y(),p.y()),std::max(out.max.z(),p.z()));
  }
@@ -166,24 +182,31 @@ bool read_glb_mesh_file(const QString& path,GlbMesh& out,QString* error,const Gl
  return read_glb_mesh(f.readAll(),out,error,limits);
 }
 
-QByteArray make_box_glb(float sx,float sy,float sz){
+QByteArray make_box_glb(float sx,float sy,float sz,const model::Surface* surface){
  const float x=sx/2,y=sy/2,z=sz/2;
  const float v[]={-x,-y,-z, x,-y,-z, x,y,-z, -x,y,-z, -x,-y,z, x,-y,z, x,y,z, -x,y,z};
  const std::uint16_t idx[]={0,2,1,0,3,2, 4,5,6,4,6,7, 0,1,5,0,5,4, 3,7,6,3,6,2, 0,4,7,0,7,3, 1,2,6,1,6,5};
  QByteArray bin(reinterpret_cast<const char*>(v),sizeof v);
  bin.append(reinterpret_cast<const char*>(idx),sizeof idx);
  while(bin.size()%4)bin.append('\0');
- const QJsonObject gltf{
+ QJsonObject primitive{{"attributes",QJsonObject{{"POSITION",0}}},{"indices",1}};
+ if(surface)primitive.insert("material",0);
+ QJsonObject gltf{
   {"asset",QJsonObject{{"version","2.0"},{"generator","MTBStudioX Editor"}}},
   {"scene",0},{"scenes",QJsonArray{QJsonObject{{"nodes",QJsonArray{0}}}}},
   {"nodes",QJsonArray{QJsonObject{{"mesh",0}}}},
-  {"meshes",QJsonArray{QJsonObject{{"primitives",QJsonArray{QJsonObject{{"attributes",QJsonObject{{"POSITION",0}}},{"indices",1}}}}}}},
+  {"meshes",QJsonArray{QJsonObject{{"primitives",QJsonArray{primitive}}}}},
   {"buffers",QJsonArray{QJsonObject{{"byteLength",bin.size()}}}},
   {"bufferViews",QJsonArray{QJsonObject{{"buffer",0},{"byteOffset",0},{"byteLength",int(sizeof v)}},
                             QJsonObject{{"buffer",0},{"byteOffset",int(sizeof v)},{"byteLength",int(sizeof idx)}}}},
   {"accessors",QJsonArray{QJsonObject{{"bufferView",0},{"componentType",5126},{"count",8},{"type","VEC3"},
                                        {"min",QJsonArray{-x,-y,-z}},{"max",QJsonArray{x,y,z}}},
                           QJsonObject{{"bufferView",1},{"componentType",5123},{"count",36},{"type","SCALAR"}}}}};
+ if(surface){
+  const QJsonObject pbr{{"baseColorFactor",QJsonArray{surface->r,surface->g,surface->b,1}},
+                        {"metallicFactor",surface->metal},{"roughnessFactor",surface->roughness}};
+  gltf.insert("materials",QJsonArray{QJsonObject{{"pbrMetallicRoughness",pbr}}});
+ }
  QByteArray json=QJsonDocument(gltf).toJson(QJsonDocument::Compact);
  while(json.size()%4)json.append(' ');
  QByteArray out;

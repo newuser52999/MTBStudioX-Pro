@@ -1093,15 +1093,33 @@ int MainWindow::run_self_test(const QString& folder){
  }
  {
   GlbMesh mesh;
-  const bool loaded=read_glb_mesh(make_box_glb(),mesh);
+  const model::Surface bronze{.78f,.26f,.08f,.65f,.35f};
+  const bool loaded=read_glb_mesh(make_box_glb(1,1,1,&bronze),mesh);
+  step("GLB material factors",loaded&&mesh.materials.size()==1&&mesh.materials.front().end_index==36
+       &&mesh.materials.front().surface.r==bronze.r&&mesh.materials.front().surface.g==bronze.g
+       &&mesh.materials.front().surface.b==bronze.b&&mesh.materials.front().surface.metal==bronze.metal
+       &&mesh.materials.front().surface.roughness==bronze.roughness);
   ModelView preview;preview.resize(420,400);
   preview.set_mesh(&mesh,tr("Preview"));
   const auto original=preview.grab().toImage();
+  report+="Model renderer: "+preview.backend()+"\n";
+#ifdef _WIN32
+  step("native DX12 GLB preview",preview.backend().startsWith("DX12"));
+#endif
+  original.save(root.absoluteFilePath("screens/Model bronze.png"));
+  for(auto key:{Qt::Key_L,Qt::Key_S}){
+   QKeyEvent toggle(QEvent::KeyPress,key,Qt::NoModifier);
+   QApplication::sendEvent(&preview,&toggle);
+   const bool changed=preview.grab().toImage()!=original;
+   QApplication::sendEvent(&preview,&toggle);
+   step(key==Qt::Key_L?"model light direction":"model shadow toggle",changed&&preview.grab().toImage()==original);
+  }
   QKeyEvent finish(QEvent::KeyPress,Qt::Key_M,Qt::NoModifier);
   QApplication::sendEvent(&preview,&finish);
   const QRect middle=QRect(original.rect().center()-QPoint(50,50),QSize(100,100));
   const auto metal=preview.grab().toImage();
-  step("clay and metal shade geometry differently",loaded&&original.copy(middle)!=metal.copy(middle));
+  metal.save(root.absoluteFilePath("screens/Model metal.png"));
+  step("model and metal shade geometry differently",loaded&&original.copy(middle)!=metal.copy(middle));
   QApplication::sendEvent(&preview,&finish);
   auto mouse=[&](QEvent::Type type,QPointF point,Qt::MouseButton button){
    QMouseEvent e(type,point,point,button,Qt::LeftButton,Qt::ShiftModifier);

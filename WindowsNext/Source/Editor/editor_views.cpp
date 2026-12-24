@@ -16,6 +16,7 @@
 
 #ifdef _WIN32
 #include "../Core/dx12_character_preview.hpp"
+#include "../Core/dx12_model.hpp"
 #include "../Core/dx12_device.hpp"
 #include "../Core/dx12_viewport.hpp"
 #include <map>
@@ -122,26 +123,46 @@ void CharacterView::paintEvent(QPaintEvent*){
 }
 
 // ---------------------------------------------------------------- Model
+struct ModelView::NativeModel {
+#ifdef _WIN32
+ model::Renderer renderer;
+ bool uploaded=false,failed=false,warp=false;
+#endif
+};
+ModelView::~ModelView()=default;
 ModelView::ModelView(QWidget* parent):QWidget(parent){
  setMinimumSize(240,320);setAttribute(Qt::WA_OpaquePaintEvent);
  setFocusPolicy(Qt::StrongFocus);
- setToolTip(tr("Drag to orbit · Shift-drag to pan · Wheel to zoom · Double-click to reset · M to switch preview finish"));
+ setToolTip(tr("Drag to orbit · Shift-drag to pan · Wheel to zoom · Double-click to reset · M to switch finish · L to move the light · S to toggle shadows"));
  message_=tr("Import a .glb character model to see it here.");
 }
 
-void ModelView::clear(const QString& message){tris_.clear();caption_.clear();message_=message;drawn_=0;update();}
+void ModelView::clear(const QString& message){native_model_.reset();backend_.clear();tris_.clear();caption_.clear();message_=message;drawn_=0;update();}
 
 void ModelView::set_mesh(const GlbMesh* mesh,const QString& caption){
  pan_={};tris_.clear();caption_=caption;message_.clear();
  if(!mesh||mesh->empty()){clear(tr("This model has no triangles to show."));return;}
  // Centre and scale to a unit box; keep at most ~120k triangles for a
  // responsive software preview (every Nth triangle beyond that).
- const QVector3D centre=(mesh->min+mesh->max)/2;
+ const QVector3D centre=mesh->min*.5f+mesh->max*.5f;
  const QVector3D size=mesh->max-mesh->min;
  const float scale=1.0f/std::max({size.x(),size.y(),size.z(),1e-6f});
  const std::size_t total=mesh->triangles(),step=std::max<std::size_t>(1,(total+119999)/120000);
  tris_.reserve((total/step+1)*3);
- for(std::size_t t=0;t<total;t+=step)for(int k=0;k<3;++k)tris_.push_back((mesh->positions[mesh->indices[t*3+k]]-centre)*scale);
+ if(!std::isfinite(scale)||scale<=0){clear(tr("Model bounds exceed preview limits."));return;}
+ floor_=(mesh->min.y()-centre.y())*scale;
+ std::size_t range=0;
+ for(std::size_t t=0;t<total;t+=step){
+  while(range<mesh->materials.size()&&mesh->materials[range].end_index<=3*t)++range;
+  const auto surface=range<mesh->materials.size()?mesh->materials[range].surface:model::Surface{};
+  for(int k=0;k<3;++k){
+   const auto v=(mesh->positions[mesh->indices[t*3+k]]-centre)*scale;
+   tris_.push_back({v.x(),v.y(),v.z(),surface});
+  }
+ }
+#ifdef _WIN32
+ if(native_model_)native_model_->uploaded=false;
+#endif
  caption_=QStringLiteral("%1  -  %2 triangles%3").arg(caption).arg(total).arg(step>1?tr(" (preview shows 1 in %1)").arg(step):QString());
  update();
 }
@@ -152,16 +173,42 @@ void ModelView::paintEvent(QPaintEvent*){
  p.fillRect(rect(),bg);
  drawn_=0;
  if(tris_.empty()){p.setPen(QColor(200,205,215));p.drawText(rect().adjusted(12,12,-12,-12),Qt::AlignCenter|Qt::TextWordWrap,message_);return;}
+ backend_=QStringLiteral("CPU");
+#ifdef _WIN32
+ if(!native_model_){
+  native_model_=std::make_unique<NativeModel>();
+  if(!native_model_->renderer.start()){
+   native_model_=std::make_unique<NativeModel>();
+   native_model_->warp=true;
+   native_model_->failed=!native_model_->renderer.start(true);
+  }
+ }
+ auto& native=*native_model_;
+ if(!native.failed){
+  if(!native.uploaded)native.uploaded=native.renderer.upload(tris_);
+  const qreal ratio=std::min(devicePixelRatioF(),2048./std::max(width(),height()));
+  QImage image(std::max(1,qRound(width()*ratio)),std::max(1,qRound(height()*ratio)),QImage::Format_RGBA8888);
+  model::Camera camera{yaw_,pitch_,distance_,float(pan_.x()*ratio),float(pan_.y()*ratio),
+                       floor_,light_right_?.55f:-.55f,metallic_,shadow_};
+  if(native.uploaded&&!image.isNull()&&native.renderer.render(image.width(),image.height(),camera,image.bits(),image.bytesPerLine())){
+   backend_=native.warp?QStringLiteral("DX12 WARP"):QStringLiteral("DX12");
+   drawn_=int(tris_.size()/3);
+   p.drawImage(rect(),image);overlay(p);return;
+  }
+  native.failed=true;
+ }
+#endif
  QMatrix4x4 view;view.translate(0,0,-distance_);view.rotate(pitch_,1,0,0);view.rotate(yaw_,0,1,0);
  const float focal=0.9f*std::min(width(),height());
  const QPointF centre=QPointF(width()/2.0,height()/2.0)+pan_;
- const QVector3D light=QVector3D(-0.4f,0.6f,0.7f).normalized();
+ const QVector3D light=QVector3D(light_right_?.4f:-.4f,0.6f,0.7f).normalized();
  const auto halfway=(light+QVector3D(0,0,1)).normalized();
  struct Face{float depth;QPointF pts[3];QColor shade;};
  double left=width(),right=0,bottom=0;
  std::vector<Face> faces;faces.reserve(tris_.size()/3);
  for(std::size_t i=0;i+2<tris_.size();i+=3){
-  const QVector3D a=view.map(tris_[i]),b=view.map(tris_[i+1]),c=view.map(tris_[i+2]);
+  const auto point=[&](const model::Vertex& v){return view.map(QVector3D(v.x,v.y,v.z));};
+  const QVector3D a=point(tris_[i]),b=point(tris_[i+1]),c=point(tris_[i+2]);
   if(a.z()>-0.05f||b.z()>-0.05f||c.z()>-0.05f)continue;          // behind the camera
   QVector3D n=QVector3D::crossProduct(b-a,c-a);
   const float len=n.length();if(len<=0)continue;n/=len;
@@ -170,11 +217,16 @@ void ModelView::paintEvent(QPaintEvent*){
   const float diffuse=std::max(0.f,QVector3D::dotProduct(n,light));
   const float rim=1.f-n.z();
   const float gloss=std::max(0.f,QVector3D::dotProduct(n,halfway));
-  const float spec=metallic_?155.f*std::pow(gloss,36.f):16.f*std::pow(gloss,8.f);
+  const auto& mat=tris_[i].surface;
+  const float spec=metallic_?155.f*std::pow(gloss,36.f):(16.f+95.f*mat.metal)*std::pow(gloss,4.f+40.f*(1-mat.roughness));
   const float base=42.f+(metallic_?100.f:155.f)*diffuse+spec;
   const float edge=(metallic_?95.f:36.f)*rim*rim;
   Face f;f.depth=(a.z()+b.z()+c.z())/3;
   f.shade=QColor(std::min(255,int(base+edge*0.45f)),std::min(255,int(base+10+edge*0.8f)),std::min(255,int(base+24+edge)));
+  if(!metallic_){
+   auto channel=[&](float factor){return std::min(255,int(base*std::sqrt(factor)+edge));};
+   f.shade=QColor(channel(mat.r),channel(mat.g),channel(mat.b));
+  }
   const QVector3D v[3]={a,b,c};
   for(int k=0;k<3;++k)f.pts[k]=centre+QPointF(v[k].x()/-v[k].z()*focal,-v[k].y()/-v[k].z()*focal);
   for(const auto& pt:f.pts){
@@ -184,7 +236,7 @@ void ModelView::paintEvent(QPaintEvent*){
  }
  std::sort(faces.begin(),faces.end(),[](const Face& x,const Face& y){return x.depth<y.depth;});   // far first
  p.setPen(Qt::NoPen);
- if(right>left&&!faces.empty()){
+ if(shadow_&&right>left&&!faces.empty()){
   // Soft screen-space contact shadow, for the preview only.
   QRadialGradient shadow(0,0,1);
   shadow.setColorAt(0,QColor(0,3,12,175));shadow.setColorAt(1,Qt::transparent);
@@ -192,11 +244,13 @@ void ModelView::paintEvent(QPaintEvent*){
   p.setBrush(shadow);p.drawEllipse(QPointF(),1,1);p.restore();
  }
  for(const auto& f:faces){p.setBrush(f.shade);p.drawPolygon(f.pts,3);}
- drawn_=int(faces.size());
+ drawn_=int(faces.size());overlay(p);
+}
+void ModelView::overlay(QPainter& p){
  p.setPen(QColor(200,205,215));
- p.drawText(QRectF(8,6,width()-16,18),Qt::AlignLeft,caption_);
+ p.drawText(QRectF(8,6,width()-16,18),Qt::AlignLeft,p.fontMetrics().elidedText(backend_+" · "+caption_,Qt::ElideRight,width()-16));
  p.drawText(QRectF(8,height()-42,width()-16,38),Qt::AlignLeft|Qt::TextWordWrap,
-  tr("%1 [M] · Drag to orbit · Shift-drag to pan · Wheel to zoom · Double-click to reset").arg(metallic_?tr("Metal"):tr("Clay")));
+  tr("%1 [M] · Light [L] · Shadows [S]\nDrag to orbit · Shift-drag to pan").arg(metallic_?tr("Metal"):tr("Model")));
 }
 void ModelView::mousePressEvent(QMouseEvent* e){last_=e->position();}
 void ModelView::mouseMoveEvent(QMouseEvent* e){
@@ -211,13 +265,20 @@ void ModelView::mouseMoveEvent(QMouseEvent* e){
  update();
 }
 void ModelView::keyPressEvent(QKeyEvent* e){
+ if(e->modifiers()==Qt::NoModifier&&(e->key()==Qt::Key_L||e->key()==Qt::Key_S)){
+  if(!e->isAutoRepeat()){
+   if(e->key()==Qt::Key_L)light_right_=!light_right_;else shadow_=!shadow_;
+   update();
+  }
+  return;
+ }
  if(e->key()==Qt::Key_M&&e->modifiers()==Qt::NoModifier){
   if(!e->isAutoRepeat()){metallic_=!metallic_;update();}
   return;
  }
  QWidget::keyPressEvent(e);
 }
-void ModelView::mouseDoubleClickEvent(QMouseEvent*){pan_={};yaw_=30;pitch_=-15;distance_=2.6f;update();}
+void ModelView::mouseDoubleClickEvent(QMouseEvent*){pan_={};yaw_=30;pitch_=15;distance_=2.6f;update();}
 void ModelView::wheelEvent(QWheelEvent* e){distance_=std::clamp(distance_*std::pow(0.9f,e->angleDelta().y()/120.f),1.2f,12.0f);update();}
 
 // ---------------------------------------------------------------- Rig
