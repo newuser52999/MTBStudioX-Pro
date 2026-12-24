@@ -172,6 +172,51 @@ int main(){
  }
  if(regressions){std::fprintf(stderr,"projectile eligibility/scale regressions: %d\n",regressions);return 17;}
  std::puts("85 projectile eligibility/scale regression scenarios passed");
+ // 20. Independent integer 1D batch oracle: multiple moving pickups,
+ // disabled/ghost boxes, arbitrary IDs and ties, live health changes.
+ {
+  Rng r{0x907a2ba3d39e381bull};
+  for(int round=0;round<200;++round){
+   InteractiveStage s;
+   struct P{int from,to,y;unsigned damage;bool collidable;std::uint64_t id;bool hit=false;};
+   struct T{int x,y,w;unsigned health;bool collidable;std::uint64_t id;};
+   std::vector<P> ps;std::vector<T> ts;
+   // Alternate insertion, using noncontiguous IDs and several coincident boxes.
+   for(std::uint64_t i=0;i<20;++i){
+    const int x=int(r.next()%21),y=int(r.next()%3)*5,w=1+int(r.next()%4);
+    const unsigned hp=20u+unsigned(r.next()%81);
+    const bool active=r.next()%5!=0,collidable=r.next()%4!=0;
+    auto t=box(1000-7*i,x,y,w,2,hp);t.enabled=active;t.visual.collidable=collidable;
+    if(!s.add(t))return failed(20);
+    ts.push_back({x,y,w,hp,active&&collidable,t.visual.id});
+    if(i>=12)continue;
+    const int from=int(r.next()%31)-5,to=int(r.next()%31)-5,py=int(r.next()%3)*5;
+    const unsigned d=1u+unsigned(r.next()%100);
+    auto p=pickup(2000+11*i,from,py,to,py,2,2,d);p.visual.collidable=r.next()%5!=0;
+    if(!s.add(p)||!s.set_motion(p.visual.id,from<=to?1:-1,0))return failed(20);
+    ps.push_back({from,to,py,d,p.visual.collidable,p.visual.id});
+   }
+   unsigned expected=0;
+   for(auto& p:ps){
+    if(!p.collidable)continue;
+    int best=1000;T* target=nullptr;
+    for(auto& t:ts){
+     if(!t.collidable||t.health==0||p.y!=t.y)continue;
+     const int lo=t.x-2,hi=t.x+t.w;
+     int distance=0;
+     if(p.to>p.from){if(p.from>=hi||p.to<=lo)continue;distance=(std::max)(0,lo-p.from);}
+     else if(p.to<p.from){if(p.from<=lo||p.to>=hi)continue;distance=(std::max)(0,p.from-hi);}
+     else if(p.from<=lo||p.from>=hi)continue;
+     if(distance<best){best=distance;target=&t;}
+    }
+    if(target){target->health=target->health>p.damage?target->health-p.damage:0;p.hit=true;++expected;}
+   }
+   if(s.resolve_projectile_impacts()!=expected)return failed(20);
+   for(const auto& t:ts)if(health(s,t.id)!=t.health||(t.health==0&&s.find(t.id)->enabled))return failed(20);
+   for(const auto& p:ps)if((s.find(p.id)->vx==0)!=p.hit)return failed(20);
+  }
+ }
+ std::puts("200 multi-projectile integer-oracle batches passed");
  std::puts("stage projectile order test passed");
  return 0;
 }

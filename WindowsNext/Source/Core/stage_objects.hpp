@@ -93,25 +93,31 @@ public:
  for(auto& o:objects_)if(o.visual.id==projectile){o.vx=o.vy=0;break;}return true;
  }
  unsigned resolve_projectile_impacts(){
- std::vector<std::uint64_t> projectiles,targets;
- for(const auto& o:objects_)if(o.enabled&&!o.carrier&&o.kind==ObjectKind::Pickup&&o.visual.collidable&&(o.vx!=0||o.vy!=0))projectiles.push_back(o.visual.id);
- for(const auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Destructible&&o.visual.collidable)targets.push_back(o.visual.id);
+ // This operation changes health/enabled/velocity only; objects_ is never
+ // resized or reordered. Store indices in insertion order to avoid an ID
+ // lookup through the entire stage for every candidate pair.
+ std::vector<std::size_t> projectiles,targets;
+ for(std::size_t i=0;i<objects_.size();++i){
+  const auto& o=objects_[i];
+  if(o.enabled&&!o.carrier&&o.kind==ObjectKind::Pickup&&o.visual.collidable&&(o.vx!=0||o.vy!=0))projectiles.push_back(i);
+  if(o.enabled&&o.kind==ObjectKind::Destructible&&o.visual.collidable)targets.push_back(i);
+ }
  // Each moving projectile hits the target its path reaches first, not the
  // first one in the object list: a crate thrown past a near box into a far
  // one breaks the near box. Equal times keep list order.
  unsigned hits=0;
  for(auto projectile:projectiles){
-  const auto* p=find(projectile);if(!p||(p->vx==0&&p->vy==0))continue;
+  const auto* p=&objects_[projectile];if(p->vx==0&&p->vy==0)continue;
   std::uint64_t best=0;double best_when=2;
   for(auto target:targets){
-   const auto* t=find(target);if(!t||!t->enabled||!t->health)continue;
+   const auto* t=&objects_[target];if(!t->enabled||!t->health)continue;
    double when=2;
    if(moved_this_frame(*p)){if(!sweep_entry(*p,*t,when))continue;}
    else if(p->visual.bounds.intersects(t->visual.bounds))when=0;else continue;
-   if(when<best_when){best_when=when;best=target;}
+   if(when<best_when){best_when=when;best=t->visual.id;}
   }
   bool destroyed=false;
-  if(best&&swept_impact(projectile,best,p->impact_damage,destroyed))++hits;
+  if(best&&swept_impact(p->visual.id,best,p->impact_damage,destroyed))++hits;
  }
  return hits;
  }
