@@ -29,6 +29,17 @@ class PlaybackRouter {
  PlaybackProvider* provider(ProviderKind kind)const{
   return kind==ProviderKind::LibVlc?libvlc_:native_;
  }
+ // A provider may open a stream before returning false or throwing.
+ // Preserve the original exception and release any partial start.
+ static bool try_start(PlaybackProvider& output,const std::string& source,bool is_uri){
+  struct StartGuard {
+   PlaybackProvider& provider;
+   bool started=false;
+   ~StartGuard()noexcept{if(!started)provider.stop();}
+  } guard{output};
+  guard.started=output.play(source,is_uri);
+  return guard.started;
+ }
 public:
  void set_native_provider(PlaybackProvider* value){if(native_!=value&&(selected_==ProviderKind::Native||(active_&&active_==native_)))stop();native_=value;}
  void set_libvlc_provider(PlaybackProvider* value){if(libvlc_!=value&&(selected_==ProviderKind::LibVlc||(active_&&active_==libvlc_)))stop();libvlc_=value;}
@@ -51,15 +62,12 @@ public:
   if(active_&&(active_!=selected||!selected_available))active_->stop();
   active_=nullptr;
   if(selected_available){
-   if(selected->play(source,is_uri)){active_=selected;result.played=true;return result;}
-   // A provider may have partially opened a stream before reporting failure.
-   // Stop it before starting fallback to avoid overlapping playback.
-   selected->stop();
+   if(try_start(*selected,source,is_uri)){active_=selected;result.played=true;return result;}
   }
   if(selected_!=ProviderKind::Native&&fallback_enabled_&&native_&&native_->available()){
-   if(native_->play(source,is_uri)){
+   if(try_start(*native_,source,is_uri)){
     active_=native_;result.provider=ProviderKind::Native;result.played=true;result.used_fallback=true;
-   }else native_->stop();
+   }
   }
   return result;
  }
