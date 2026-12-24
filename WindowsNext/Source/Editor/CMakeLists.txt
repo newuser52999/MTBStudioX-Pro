@@ -3,7 +3,6 @@
 # runtime and every existing target build exactly as before without Qt.
 # Qt is linked dynamically (LGPL v3): the Qt DLLs ship beside the program and
 # can be replaced by the user. Only Qt Core, Gui and Widgets are used.
-find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets)
 
 # Keep package test projects out of the editor's own test profiles.
 function(mtb_link_character_runtime)
@@ -21,11 +20,6 @@ add_library(mtb_character_preview STATIC
 target_link_libraries(mtb_character_preview PUBLIC Qt6::Widgets mtb_character_generation)
 target_compile_definitions(mtb_character_preview PUBLIC QT_NO_KEYWORDS)
 mtb_character_warnings(mtb_character_preview)
-if(BUILD_TESTING)
- add_executable(character_runtime_widget_test ../../Tests/character_runtime_widget_test.cpp)
- target_link_libraries(character_runtime_widget_test PRIVATE mtb_character_preview)
- add_test(NAME character_runtime_widget_test COMMAND character_runtime_widget_test -platform offscreen)
-endif()
 
 add_executable(mtbstudiox_editor
  editor_main.cpp

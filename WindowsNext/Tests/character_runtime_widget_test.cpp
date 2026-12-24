@@ -13,6 +13,26 @@ int main(int argc,char** argv){
  for(double h:{1.2,1.7,2.,2.4,3.2}){
   mtb::character::CharacterModel m;
   if(!m.set_body(mtb::character::Body::Height,h))return 4;
+  // Exercise the whole clip between the frames sampled by the GUI checks.
+  using Session=mtb::editor::CharacterSession;
+  using Scene=Session::Scene;
+  Session session;
+  if(session.step({})||!session.configure(m))return 5;
+  bool wall=false;
+  for(int tick=0;tick<250;++tick){
+   if(!session.step({0,1,true}))return 6;
+   wall|=session.contacts().wall;
+  }
+  if(!wall||session.body().feet.z>4.6*session.scale())return 7;
+  for(auto scene:{Scene::Rolling,Scene::Uphill,Scene::Level,Scene::Climb}){
+   if(!session.reset(scene))return 8;
+   for(int tick=1;tick<=session.duration();++tick){
+    if(!session.step({})||session.tick()!=tick){
+     std::cerr<<h<<" m, scene "<<int(scene)<<", frame "<<tick<<'\n';
+     return 9;
+    }
+   }
+  }
   preview.configure(m);app.processEvents();
   QString report;
   if(!preview.self_test(report)){std::cerr<<h<<" m\n"<<report.toStdString();return 1;}

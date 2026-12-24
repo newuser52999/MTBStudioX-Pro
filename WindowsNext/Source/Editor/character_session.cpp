@@ -90,6 +90,7 @@ bool CharacterSession::seek(int tick) {
 }
 
 bool CharacterSession::step(Input input) {
+ if(rig_.joints.empty()) return false;
  if(scene_!=Scene::Live) return seek(tick_==duration()?0:tick_+1);
  const double s=scale();
  auto& platform=solids_[1];

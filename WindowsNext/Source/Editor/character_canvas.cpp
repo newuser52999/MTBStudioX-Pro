@@ -173,7 +173,12 @@ void CharacterCanvas::paintEvent(QPaintEvent*){
   for(int i=-14;i<=14;++i){
    line({i*.5*s,y,-7*s},{i*.5*s,y,7*s});line({-7*s,y,i*.5*s},{7*s,y,i*.5*s});
   }
-  for(const auto& box:sim_.solids())if(box.id!=1&&(physics||box.id<6))draw_box(p,camera,box,physics);
+  std::vector<const rt::Solid3D*> boxes;
+  for(const auto& box:sim_.solids())if(box.id!=1&&(physics||box.id<6))boxes.push_back(&box);
+  std::stable_sort(boxes.begin(),boxes.end(),[&](auto* a,auto* b){
+   return rt::ik_dot(a->center,camera.eye)<rt::ik_dot(b->center,camera.eye);
+  });
+  for(const auto* box:boxes)draw_box(p,camera,*box,physics);
  }else{
   const auto& terrain=sim_.terrain();
   auto vertex=[&](int i,double x){return Vec{x*s,terrain.heights[std::size_t(2*i)],i*.25*s};};
@@ -226,6 +231,13 @@ void CharacterCanvas::paintEvent(QPaintEvent*){
  const QRect label(12,12,p.fontMetrics().horizontalAdvance(state)+28,28);
  p.setPen(Qt::NoPen);p.setBrush(QColor(7,13,34,225));p.drawRoundedRect(label,7,7);
  p.setPen(cyan);p.drawText(label,Qt::AlignCenter,state);
+ const auto heightText=QStringLiteral("%1 m").arg(1.8*s,0,'f',3);
+ const int textWidth=p.fontMetrics().horizontalAdvance(heightText)+28;
+ const QRect metres(width()-12-textWidth,12,textWidth,28);
+ if(metres.left()>label.right()+8){
+  p.setPen(Qt::NoPen);p.drawRoundedRect(metres,7,7);
+  p.setPen(QColor("#c2d3ed"));p.drawText(metres,Qt::AlignCenter,heightText);
+ }
  if(hasFocus()){p.setBrush(Qt::NoBrush);p.setPen(QColor("#7875d8"));p.drawRect(rect().adjusted(0,0,-1,-1));}
 }
 }

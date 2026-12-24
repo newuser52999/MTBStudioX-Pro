@@ -1014,7 +1014,13 @@ endif()
 # headers; OFF by default so the native runtime and all tests are unchanged.
 option(MTB_BUILD_QT_EDITOR "Build the optional Qt 6 editor (MTBStudioX Editor.exe)" OFF)
 if(MTB_BUILD_QT_EDITOR)
+ find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets)
  add_subdirectory(Source/Editor)
+ if(BUILD_TESTING)
+  add_executable(character_runtime_widget_test Tests/character_runtime_widget_test.cpp)
+  target_link_libraries(character_runtime_widget_test PRIVATE mtb_character_preview)
+  add_test(NAME character_runtime_widget_test COMMAND character_runtime_widget_test -platform offscreen)
+ endif()
 endif()
 
 # Codex's focused profiler suite (2026-12-15), kept as Codex wrote it (strict

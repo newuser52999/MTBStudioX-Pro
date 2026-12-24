@@ -80,8 +80,11 @@ CharacterRuntime::CharacterRuntime(QWidget* parent):QWidget(parent){
 }
 
 void CharacterRuntime::configure(const character::CharacterModel& model){
+ const bool first=sim_.rig().joints.empty();
  if(!sim_.configure(model)){
   error_=tr("Unable to build the preview rig.");set_playing(false);
+ }else if(first){
+  error_.clear();set_playing(true);
  }
  sync();
 }
@@ -98,7 +101,7 @@ void CharacterRuntime::hideEvent(QHideEvent* event){
 
 void CharacterRuntime::set_playing(bool on){
  playing_=on;timer_.stop();elapsed_.start();accumulator_=0;
- if(on&&isVisible())timer_.start();
+ if(on&&isVisible()&&!sim_.rig().joints.empty())timer_.start();
  play_->setText(on?tr("Pause"):tr("Play"));
 }
 
