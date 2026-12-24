@@ -69,5 +69,32 @@ int main()
     if (load_video_scenes(trailing, restored) ||
         restored.scenes().size() != before) return 10;
 
+    // Reverse order with tied timestamps must match incremental insertion.
+    const auto batch = [](bool duplicate_last) {
+        std::ostringstream stream;
+        stream << "MTBVIDEO_SCENES 1\n10000\n";
+        for (unsigned id = 10000; id > 0; --id) {
+            stream << (duplicate_last && id == 1 ? 10000U : id)
+                   << " 77 0 100 " << (id - 1U) / 4U
+                   << " \"Scene\" \"\"\n";
+        }
+        return stream.str();
+    };
+    std::istringstream repeated(batch(true));
+    if (load_video_scenes(repeated, restored) || restored.scenes().size() != before ||
+        !restored.find(101U) || restored.find(101U)->name != first.name) return 11;
+    std::istringstream full(batch(false));
+    if (!load_video_scenes(full, restored) || restored.scenes().size() != 10000U)
+        return 12;
+    for (std::size_t i = 0; i < restored.scenes().size(); ++i) {
+        if (restored.scenes()[i].id != i + 1U ||
+            restored.scenes()[i].timeline_start_ms != i / 4U) return 13;
+    }
+    std::istringstream over("MTBVIDEO_SCENES 1\n10001\n");
+    if (load_video_scenes(over, restored) || restored.scenes().size() != 10000U)
+        return 14;
+    std::istringstream empty("MTBVIDEO_SCENES 1\n0\n");
+    if (!load_video_scenes(empty, restored) || !restored.scenes().empty()) return 15;
+
     return 0;
 }
