@@ -416,6 +416,7 @@ struct Request {
     bool repeat=false;
     render_research::Options options;
     gpu::Evaluate evaluate_gpu;
+    std::string device;
     std::vector<Failure> events;
     void observe(Failure item) {
         if(std::find(events.begin(),events.end(),item)==events.end()) events.push_back(item);
@@ -425,8 +426,54 @@ struct Request {
     bool empty() const { return !benchmark && !memory && events.empty(); }
 };
 
-inline void study_gpu(LocalLlmProvider& provider,const Inputs& material,const gpu::Evaluate& evaluate,
+// Historical observations guide which variant to benchmark, never activation.
+inline std::string comparison_id(const std::string& device,gpu::Layout layout){
+    return "dx12-time:v1:"+learning_detail::hex64(learning_detail::fnv1a64(device))+
+        (layout==gpu::Layout::Wide?":16":":8");
+}
+
+struct GpuHistory {
+    double square=0,wide=0;
+    bool has(gpu::Layout layout)const{return (layout==gpu::Layout::Wide?wide:square)>0;}
+    std::string guidance()const{
+        if(!wide&&!square)return {};
+        std::ostringstream info;
+        info.imbue(std::locale::classic());
+        info<<"Earlier tiled/direct dispatch time ratios on this device (lower is better). ";
+        if(square)info<<"Width 8 was "<<square<<". ";
+        if(wide)info<<"Width 16 was "<<wide<<". ";
+        return info.str();
+    }
+    std::string explore(gpu::Proposal& proposal)const{
+        if(!square&&!wide)return {};
+        if(!square||!wide){
+            proposal.layout=square?gpu::Layout::Wide:gpu::Layout::Square;
+            return "Testing the other tile layout on this device.";
+        }
+        // Use the better historical sample for a fresh check. A near tie
+        // leaves the choice with the model and its latest research.
+        if(wide<square*0.95)proposal.layout=gpu::Layout::Wide;
+        else if(square<wide*0.95)proposal.layout=gpu::Layout::Square;
+        return "Both layouts measured previously. Rechecking on this device.";
+    }
+};
+
+inline GpuHistory gpu_history(const Store& store,const std::string& device){
+    if(device.empty())return {};
+    auto ratio=[&](gpu::Layout layout){
+        Record r;
+        if(!store.lookup(comparison_id(device,layout),r)||r.hardware_runtime_version!=device||
+           r.algorithm_id!="TiledCS"||r.metric_name!="tiled_over_direct_dispatch_time"||
+           r.benchmark_evidence!=BenchmarkEvidenceKind::Measured||!r.verified||
+           r.outcome!=LearningOutcome::Succeeded||!std::isfinite(r.metric_value)||r.metric_value<=0)return 0.;
+        return r.metric_value;
+    };
+    return {ratio(gpu::Layout::Square),ratio(gpu::Layout::Wide)};
+}
+
+inline void study_gpu(LocalLlmProvider& provider,const Inputs& material,const Request& work,const Store& store,
                       const std::atomic<bool>& cancelled,Result& result,std::vector<Record>& batch){
+    const auto& evaluate=work.evaluate_gpu;
     if(!evaluate){result.gpu_message="DX12 device or baseline unavailable.";return;}
     AiTaskRequest request;
     request.max_context_hits=material.ids.size();
@@ -444,7 +491,8 @@ inline void study_gpu(LocalLlmProvider& provider,const Inputs& material,const gp
     trim(reply);
     const bool tiled=replied&&(reply=="Tiled"||reply=="tiled");
     const bool direct=replied&&(reply=="Direct"||reply=="direct");
-    request.prompt="Choose the width of a DirectX compute thread group to test for 2x enlargement. "
+    const auto history=gpu_history(store,work.device);
+    request.prompt=history.guidance()+"Choose the width of a DirectX compute thread group to test for 2x enlargement. "
         "The height is 8. Width 8 uses 36 shared texels for 64 outputs. "
         "Width 16 uses 60 shared texels for 128 outputs. Wider groups may reduce occupancy. "
         "Which width should we test to reduce texture reads per output? Reply with just 8 or 16.";
@@ -452,7 +500,7 @@ inline void study_gpu(LocalLlmProvider& provider,const Inputs& material,const gp
     const bool proposed=provider.execute_local(request,{},material.evidence,width,origin);
     if(cancelled)return;
     trim(width);
-    const gpu::Proposal proposal{tiled,proposed&&width=="16"?gpu::Layout::Wide:gpu::Layout::Square};
+    gpu::Proposal proposal{tiled,proposed&&width=="16"?gpu::Layout::Wide:gpu::Layout::Square};
     note.algorithm_id="dx12-search";
     note.profile_name="GPU shader study";
     note.tags={"audit-only"};
@@ -468,6 +516,8 @@ inline void study_gpu(LocalLlmProvider& provider,const Inputs& material,const gp
         learning_detail::fnv1a64(material.key+note.provenance+note.why_explanation));
     result.gpu_message=note.why_explanation;
     batch.push_back(std::move(note));
+    const auto reason=history.explore(proposal);
+    if(!reason.empty())result.gpu_message+="\r\n"+reason;
     auto& study=result.shader;
     try{study=evaluate(proposal,cancelled);}
     catch(...){study.diagnostic="Device test interrupted.";}
@@ -499,6 +549,29 @@ inline void study_gpu(LocalLlmProvider& provider,const Inputs& material,const gp
         time<<"\r\nMedian dispatch (us)   Direct "<<timing.direct_us<<"   Tiled "<<timing.tiled_us
             <<"   Tiled wins "<<timing.tile_wins<<"/7";
         result.gpu_message+=time.str();
+        if(!work.device.empty()&&study.direct.passed&&study.tiled.passed&&
+           study.identity==work.device+" / tile "+std::to_string(proposal.width())+"x8"&&
+           timing.direct_us>0&&timing.tiled_us>0&&std::isfinite(timing.tiled_us/timing.direct_us)&&
+           !history.has(proposal.layout)){
+            // Keep the first full comparison for each layout. No growing
+            // log of tiny timing fluctuations on subsequent application starts.
+            auto r=measurement(comparison_id(work.device,proposal.layout),"TiledCS",{0,1});
+            r.verified=true;
+            r.outcome=LearningOutcome::Succeeded;
+            r.profile_name="DX12 dispatch comparison";
+            r.hardware_backend=study.software?"WARP software":"DirectX 12";
+            r.hardware_architecture="Shader Model 5.0";
+            r.hardware_vendor=study.adapter;
+            r.hardware_runtime_version=work.device;
+            r.metric_name="tiled_over_direct_dispatch_time";
+            r.metric_value=timing.tiled_us/timing.direct_us;
+            r.parameters_summary="129x97 to 258x194, one warmup and seven alternating pairs";
+            r.implementation_reference="Source/Shaders/verified_resize.hpp";
+            r.why_explanation=time.str();
+            r.provenance=study.identity+" / D3D12 queue timestamps";
+            r.tags={"audit-only","gpu","dispatch"};
+            batch.push_back(std::move(r));
+        }
     }else result.gpu_message+="\r\nNo complete timing comparison.";
 }
 
@@ -595,7 +668,7 @@ inline Result run(const fs::path& dir, const sim_make::AiPolicy& policy, LocalLl
             }
             if(!cancelled&&render_research::gpu_enabled(dir)){
                 const auto refs=inputs("dx12 compute shader groupshared alpha","dx12-v2",provider,kb,*current,shader);
-                study_gpu(provider,refs,request.evaluate_gpu,cancelled,result,batch);
+                study_gpu(provider,refs,request,*current,cancelled,result,batch);
                 if(!apply)result.shader.filters.reset();
             }
         }

@@ -389,12 +389,12 @@ static void check_evidence(const fs::path& dir,bool revised=false,bool startup_f
  std::wcout<<L"Checked durable records = "<<store.size()<<L" including verified measurements and separate proposal"<<std::endl;
 }
 
-static unsigned check_gpu_evidence(const fs::path& dir){
+static unsigned check_gpu_evidence(const fs::path& dir,bool restarted=false){
  using namespace mtb::ai::v2;
  EnhancedEpisodicMemoryStore store;
  require(store.load_from_file(dir/"learning.mtblearn"),"load GPU evidence");
  bool proposal=false,area=false,direct=false,tiled=false;
- unsigned records=0;
+ unsigned records=0,comparisons=0;
  for(const auto& r:store.recall("",StudioDomain::Shared,64,false,RecallPurpose::AllEvidence)){
   if(r.id.find("proposal:dx12-v2:")==0){
    ++records;
@@ -402,6 +402,12 @@ static unsigned check_gpu_evidence(const fs::path& dir){
    proposal|=r.provenance.find("local-llm:llama-cpp/mtb-local")==0&&
              r.provenance.find("reference=web:microsoft:")!=std::string::npos&&
              r.provenance.find("layout=local-llm:")!=std::string::npos;
+  }
+  if(r.id.find("dx12-time:v1:")==0){
+   ++records;
+   ++comparisons;
+   require(r.verified&&r.metric_name=="tiled_over_direct_dispatch_time"&&r.metric_value>0&&
+           r.benchmark_evidence==BenchmarkEvidenceKind::Measured,"invalid tile comparison");
   }
   if(r.id.find("dx12:v1:")!=0)continue;
   ++records;
@@ -412,6 +418,8 @@ static unsigned check_gpu_evidence(const fs::path& dir){
   direct|=r.algorithm_id=="DirectCS";
   tiled|=r.algorithm_id=="TiledCS";
  }
+ require(comparisons==(restarted?2u:1u),"missing device-bound comparison");
+ std::wcout<<L"Verified tile configurations = "<<comparisons<<std::endl;
  require(proposal&&area&&direct&&tiled,"missing research or GPU experiment");
  return records;
 }
@@ -590,6 +598,13 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
   std::wcout<<L"Render restart = "<<app.get(3129)<<std::endl;
   require(app.get(3129).find(L"Coverage + AlphaLinear")==0,"render improvement lost on restart");
   if(online)require(app.get(3129).find((warp||hardware)?L"3 cached":L"2 cached")!=std::wstring::npos,"missing research cache");
+  if(warp||hardware){
+   check_gpu_evidence(dir,true);
+   app.click(3121);
+   std::wcout<<L"DX12 restart = "<<app.get(3122)<<std::endl;
+   require(app.get(3122).find(L"other tile layout")!=std::wstring::npos,"missing adaptive tile study");
+   app.capture(output,L"gpu-restart.bmp");
+  }
   RenderFixture test(output);
   app.select(3204,0);
   app.file_command(105,output/L"source.png");
@@ -634,7 +649,7 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
   require(!app.child_id()&&app.get(3107).find(L"Choose an existing GGUF")==0,"missing model handling");
   app.set(3116,model.c_str());
   occupied_port(app);
-  check_evidence(dir,true,true,(output.empty()?0:online?3:2)+((warp||hardware)?check_gpu_evidence(dir):0));
+  check_evidence(dir,true,true,(output.empty()?0:online?3:2)+((warp||hardware)?check_gpu_evidence(dir,true):0));
   if(!output.empty())fs::copy_file(dir/"learning.mtblearn",output/"learning.mtblearn");
  }
 }

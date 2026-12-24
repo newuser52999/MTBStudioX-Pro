@@ -47,13 +47,11 @@ public:
   const auto m=select(d,s);
   return m==Method::Original?nullptr:&pipeline(m);
  }
- static gpu_lab::Study evaluate(Dx12Device d,const Dx12ResizePipeline& original,
-                                gpu_lab::Proposal proposal,const std::atomic<bool>& cancelled){
-  using namespace gpu_lab;
-  Study result;
+ static gpu_lab::Study describe(const Dx12Device& d){
+  gpu_lab::Study result;
   DXGI_ADAPTER_DESC1 desc{};
   LARGE_INTEGER driver{};
-  if(cancelled||!original.pipeline()||!d.describe(desc,driver)){
+  if(!d.describe(desc,driver)){
    result.diagnostic="No usable DX12 adapter or baseline.";return result;
   }
   result.software=(desc.Flags&DXGI_ADAPTER_FLAG_SOFTWARE)!=0;
@@ -65,8 +63,16 @@ public:
   label<<result.adapter<<" / vendor "<<std::hex<<desc.VendorId<<" device "<<desc.DeviceId
        <<" revision "<<desc.Revision<<" driver "<<driver.QuadPart<<" / shader "
        <<ai::v2::learning_detail::hex64(ai::v2::learning_detail::fnv1a64(gpu_shader::program))
-       <<" / tile "<<std::dec<<proposal.width()<<"x8";
+       <<" / lab v2";
   result.identity=label.str();
+  return result;
+ }
+ static gpu_lab::Study evaluate(Dx12Device d,const Dx12ResizePipeline& original,
+                                gpu_lab::Proposal proposal,const std::atomic<bool>& cancelled){
+  using namespace gpu_lab;
+  auto result=describe(d);
+  if(cancelled||!original.pipeline()||result.identity.empty())return result;
+  result.identity+=" / tile "+std::to_string(proposal.width())+"x8";
   auto filters=std::shared_ptr<GpuFilters>(new GpuFilters);
   filters->owner_=d.device();
   auto run=[&](Method m,Shape s,const Bytes& src,Bytes& dst){

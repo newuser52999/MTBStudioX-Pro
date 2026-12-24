@@ -45,6 +45,7 @@ private:
  upscale::RenderPlan plan_;
  bool gpu_enabled_=false;
  ai::v2::gpu::Evaluate evaluator_;
+ std::string gpu_device_;
  std::shared_ptr<const GpuFilters> gpu_filters_;
  std::wstring gpu_status_;
  std::wstring research_status_,render_report_;
@@ -268,7 +269,7 @@ private:
   policy.configure(sim_make::AiProvider::Local,true,pending_.options.online);
   if(pending_.benchmark){
    plan_={};gpu_filters_.reset();gpu_status_.clear();
-   if(gpu_enabled_)pending_.evaluate_gpu=evaluator_;
+   if(gpu_enabled_){pending_.evaluate_gpu=evaluator_;pending_.device=gpu_device_;}
   }
   studying_=std::async(std::launch::async,
    [connection=connection_,path=directory_,policy,
@@ -724,7 +725,8 @@ public:
   return window_&&IsWindowVisible(window_)&&(window_==message.hwnd||IsChild(window_,message.hwnd))&&
          IsDialogMessageW(window_,&message);
  }
- void bind_gpu(ai::v2::gpu::Evaluate evaluate){
+ void bind_gpu(ai::v2::gpu::Evaluate evaluate,std::string device={}){
+  gpu_device_=std::move(device);
   const bool replace=bool(evaluator_);
   evaluator_=std::move(evaluate);
   if(gpu_enabled_&&(replace||connection_)){
@@ -741,6 +743,9 @@ public:
  void observe_failure(automatic::Failure failure) noexcept {
   try{
    if(!connection_||!studying_allowed())return;
+   if(failure==automatic::Failure::Resize){
+    gpu_filters_.reset();gpu_status_.clear();
+   }
    pending_.observe(failure);
    launch_study();
   }catch(...){ /* Optional learning must not interrupt an editor job. */ }

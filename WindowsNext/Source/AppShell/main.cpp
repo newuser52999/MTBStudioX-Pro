@@ -245,7 +245,7 @@ static bool start_resize_pipeline(){
  if(!resize_pipeline.start(dx12.device(),bytes.data(),bytes.size()))return false;
  local_ai.bind_gpu([device=dx12,baseline=resize_pipeline](mtb::gpu_lab::Proposal proposal,const std::atomic<bool>& stop){
   return mtb::GpuFilters::evaluate(device,baseline,proposal,stop);
- });
+ },mtb::GpuFilters::describe(dx12).identity);
  return true;
  }catch(...){return false;}
 }
