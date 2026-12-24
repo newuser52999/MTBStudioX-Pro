@@ -341,13 +341,16 @@ struct AlgorithmLearningRecord {
 };
 
 class EnhancedEpisodicMemoryStore final {
+public:
+  using ApprovalVerifier = std::function<bool(
+      const AlgorithmLearningRecord&, std::string_view, std::string_view, std::uint64_t)>;
+
+private:
   mutable std::mutex mutex_;
   std::vector<AlgorithmLearningRecord> records_;
   std::size_t retired_ = 0;
   std::size_t capacity_;
   // Supplied only by the trusted application host; absent means promotion is denied.
-  using ApprovalVerifier = std::function<bool(
-      const AlgorithmLearningRecord&, std::string_view, std::string_view, std::uint64_t)>;
   ApprovalVerifier approval_verifier_;
   static constexpr std::size_t kMaxField = 65536;
 
