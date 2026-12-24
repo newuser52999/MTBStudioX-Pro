@@ -15,8 +15,19 @@ struct GaitSegment {
  std::uint32_t steps{2};
 };
 
+// Times are in track seconds, before playback-rate scaling. Both endpoints
+// need at least one planted foot. Leave 0.22 s before and 0.26 s after each
+// flight for preparation and landing. These windows must not overlap.
+struct Jump {
+ double takeoff{};
+ double landing{};
+};
+
+enum class JumpPhase { None, Preparation, Flight, Landing };
+
 struct LocomotionTrack {
  std::span<const GaitSegment> segments{};
+ std::span<const Jump> jumps{};
 };
 
 // Straight-line travel in terrain coordinates. Heading zero faces +Z,
@@ -40,6 +51,7 @@ struct LocomotionFrame {
  SkeletonRootMotion motion{};
  std::array<FootState,2> feet{}; // left, right
  CharacterPose pose;
+ JumpPhase jump_phase{JumpPhase::None};
  double forward_speed{}; // terrain units per playback second
 };
 

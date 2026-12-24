@@ -1,7 +1,7 @@
 #include "mtbx/character/locomotion.hpp"
 #include "mtbx/character/two_bone_ik.hpp"
 #include "generated_pose.hpp"
-#include "leg_targets.hpp"
+#include "locomotion_plan.hpp"
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -132,53 +132,23 @@ void swing_arm(std::vector<LocalJointTransform>& local,const Side& side,
  local[side.shoulder].rotation=multiply(quaternion_from_euler_degrees(swing,0,0),lower);
  local[side.elbow].rotation=multiply(undo,multiply(quaternion_from_euler_degrees(-flex,0,0),lower));
 }
-} // namespace
-
-bool sample_locomotion(const procgen::CharacterRig& rig,const procgen::Terrain& terrain,
- const LocomotionSettings& settings,double seconds,LocomotionFrame& output) {
- return sample_locomotion(rig,terrain,settings,{},seconds,output);
-}
-
-bool sample_locomotion(const procgen::CharacterRig& rig,const procgen::Terrain& terrain,
- const LocomotionSettings& settings,const LocomotionTrack& track,double seconds,
- LocomotionFrame& output) {
- if(!valid(settings.gait)||
-    !std::isfinite(seconds)||seconds<0.0||!std::isfinite(settings.playback_rate)||
-    settings.playback_rate<=0.0||!std::isfinite(settings.heading_degrees)||
-    !std::isfinite(settings.start_x)||!std::isfinite(settings.start_z)||
-    rig.joints.empty()||rig.joints.size()>SkeletonPoseLimits{}.max_joints) return false;
- for(const auto& segment:track.segments)
-  if(!valid(segment.target)||segment.steps==0) return false;
- const StrideClock clock{settings.gait,track.segments};
- const double time=clock.phase_at(seconds*settings.playback_rate);
+bool ground_plan(const procgen::CharacterRig& rig,const procgen::Terrain& terrain,
+                 const LocomotionSettings& settings,const StrideClock& clock,
+                 const std::array<Side,2>& sides,double length,double seconds,
+                 detail::PosePlan& plan) {
+ const auto& joints=rig.joints;
+ const double time=clock.phase_at(seconds);
  if(!std::isfinite(time)) return false;
  const auto state=clock.at(time);
  const auto gait_blend=[&](double walking,double running) {
   return std::lerp(walking,running,state.running);
  };
- const auto id=[&](std::string_view name) { return find_joint(rig,name); };
- const auto pelvis=id("pelvis"),spine=id("spine"),chest=id("chest"),neck=id("neck");
- const std::array<Side,2> sides{{
-  {id("left_hip"),id("left_knee"),id("left_ankle"),id("left_foot"),
-   id("left_shoulder"),id("left_elbow")},
-  {id("right_hip"),id("right_knee"),id("right_ankle"),id("right_foot"),
-   id("right_shoulder"),id("right_elbow")}
- }};
- const auto& joints=rig.joints;
- if(id("root")!=0||pelvis>=joints.size()||spine>=joints.size()||chest>=joints.size()||
-    neck>=joints.size()||joints[pelvis].parent!=0||
-    joints[spine].parent!=static_cast<std::int32_t>(pelvis)||
-    joints[chest].parent!=static_cast<std::int32_t>(spine)||
-    joints[neck].parent!=static_cast<std::int32_t>(chest)) return false;
- for(const auto& side:sides) if(!valid_side(rig,side,pelvis,chest)) return false;
- const double length=joints[pelvis].bind_position.y;
- if(!std::isfinite(length)||length<=1.0e-8) return false;
  const double radius=length*foot_radius_ratio;
  const double phase=time-std::floor(time);
  const double angle=2*pi*(phase-state.stance()*0.5);
  const double step=std::cos(2*angle);
  const double swing=-state.moving*std::sin(angle);
- LocomotionFrame frame;
+ auto& frame=plan.frame;
  frame.forward_speed=state.speed*length*settings.playback_rate;
  if(!std::isfinite(frame.forward_speed)) return false;
  auto& motion=frame.motion;
@@ -196,7 +166,7 @@ bool sample_locomotion(const procgen::CharacterRig& rig,const procgen::Terrain& 
  const double compression=std::lerp(0.035,gait_blend(0.073-0.035*step,0.125+0.055*step),state.moving);
  motion.translation.y=ground.position.y+settings.contact.sole_clearance+radius-length*compression;
 
- std::array<detail::LegTarget,2> targets{};
+ auto& targets=plan.targets;
  double minimum_y=ground.position.y+settings.contact.sole_clearance+radius-0.42*length;
  for(std::size_t i=0;i<sides.size();++i) {
   const auto& side=sides[i];
@@ -248,12 +218,10 @@ bool sample_locomotion(const procgen::CharacterRig& rig,const procgen::Terrain& 
   const auto& ankle=joints[side.ankle].bind_position;
   const double ankle_height=ik_length(ik_sub(ankle,joints[side.foot].bind_position));
   const double reach=0.995*(ik_length(ik_sub(hip,knee))+ik_length(ik_sub(knee,ankle)));
-  const auto hip_world=ik_add_scaled(motion.translation,rotate(heading,hip),1.0);
+  plan.legs[i]={rotate(heading,hip),reach,ankle_height};
   const auto ankle_target=ik_add_scaled(foot.sole,up,radius+ankle_height);
-  const double horizontal=std::hypot(ankle_target.x-hip_world.x,ankle_target.z-hip_world.z);
-  if(!std::isfinite(horizontal)||horizontal>=reach) return false;
-  // Lower the pelvis enough to reach both targets without stretching a leg.
-  const double vertical=std::sqrt((reach-horizontal)*(reach+horizontal));
+  const double vertical=plan.legs[i].vertical(motion.translation,ankle_target);
+  if(vertical<0.0) return false;
   // Smooth the switch to the reach limit to avoid a velocity discontinuity.
   const double ceiling=ankle_target.y+vertical-hip.y;
   const double band=0.03*length;
@@ -263,10 +231,80 @@ bool sample_locomotion(const procgen::CharacterRig& rig,const procgen::Terrain& 
   targets[i]={side.foot,{},ik_add_scaled(foot.sole,up,radius),up};
  }
  if(motion.translation.y<minimum_y) return false;
+ plan.minimum_y=minimum_y;
+ plan.lean=state.moving*gait_blend(4.0,11.0);
+ plan.twist=-gait_blend(5.0,9.0)*swing;
+ plan.flex=std::lerp(10.0,gait_blend(walk.elbow_flex,run.elbow_flex),state.moving);
+ plan.swing=gait_blend(walk.arm_swing,run.arm_swing)*swing;
+ return true;
+}
+} // namespace
+
+bool sample_locomotion(const procgen::CharacterRig& rig,const procgen::Terrain& terrain,
+ const LocomotionSettings& settings,double seconds,LocomotionFrame& output) {
+ return sample_locomotion(rig,terrain,settings,{},seconds,output);
+}
+
+bool sample_locomotion(const procgen::CharacterRig& rig,const procgen::Terrain& terrain,
+ const LocomotionSettings& settings,const LocomotionTrack& track,double seconds,
+ LocomotionFrame& output) {
+ if(!valid(settings.gait)||
+    !std::isfinite(seconds)||seconds<0.0||!std::isfinite(settings.playback_rate)||
+    settings.playback_rate<=0.0||!std::isfinite(settings.heading_degrees)||
+    !std::isfinite(settings.start_x)||!std::isfinite(settings.start_z)||
+    rig.joints.empty()||rig.joints.size()>SkeletonPoseLimits{}.max_joints) return false;
+ for(const auto& segment:track.segments)
+  if(!valid(segment.target)||segment.steps==0) return false;
+ const StrideClock clock{settings.gait,track.segments};
+ const auto id=[&](std::string_view name) { return find_joint(rig,name); };
+ const auto pelvis=id("pelvis"),spine=id("spine"),chest=id("chest"),neck=id("neck");
+ const std::array<Side,2> sides{{
+  {id("left_hip"),id("left_knee"),id("left_ankle"),id("left_foot"),
+   id("left_shoulder"),id("left_elbow")},
+  {id("right_hip"),id("right_knee"),id("right_ankle"),id("right_foot"),
+   id("right_shoulder"),id("right_elbow")}
+ }};
+ const auto& joints=rig.joints;
+ if(id("root")!=0||pelvis>=joints.size()||spine>=joints.size()||chest>=joints.size()||
+    neck>=joints.size()||joints[pelvis].parent!=0||
+    joints[spine].parent!=static_cast<std::int32_t>(pelvis)||
+    joints[chest].parent!=static_cast<std::int32_t>(spine)||
+    joints[neck].parent!=static_cast<std::int32_t>(chest)) return false;
+ for(const auto& side:sides) if(!valid_side(rig,side,pelvis,chest)) return false;
+ const double length=joints[pelvis].bind_position.y;
+ if(!std::isfinite(length)||length<=1.0e-8) return false;
+ const double time=seconds*settings.playback_rate;
+ if(!std::isfinite(time)) return false;
+ const Jump* active=nullptr;
+ double ready=0;
+ for(const auto& jump:track.jumps) {
+  const double begin=jump.takeoff-detail::preparation_seconds;
+  const double finish=jump.landing+detail::recovery_seconds;
+  if(!std::isfinite(begin)||!std::isfinite(finish)||begin<ready||
+     jump.landing<=jump.takeoff) return false;
+  if(time>=begin&&time<=finish) active=&jump;
+  ready=finish;
+ }
+ const auto ground=[&](double t,detail::PosePlan& result) {
+  return ground_plan(rig,terrain,settings,clock,sides,length,t,result);
+ };
+ detail::PosePlan plan;
+ if(!active||time<active->takeoff||time>=active->landing) {
+  if(!ground(time,plan)) return false;
+ }
+ if(active) {
+  detail::PosePlan start,end;
+  if(!ground(active->takeoff,start)||!ground(active->landing,end)||
+     !detail::apply_jump(terrain,settings,*active,time,length,start,end,plan)) return false;
+ }
+ auto& frame=plan.frame;
+ const auto& motion=frame.motion;
+ const auto heading=quaternion_from_euler_degrees(0,motion.yaw_degrees,0);
+ const auto forward=rotate(heading,{0,0,1});
  std::vector<JointLocalRotation> rotations(joints.size());
- const double lean=state.moving*gait_blend(4.0,11.0);
+ const double lean=plan.lean;
  rotations[spine].pitch_degrees=lean;
- rotations[chest].yaw_degrees=-gait_blend(5.0,9.0)*swing;
+ rotations[chest].yaw_degrees=plan.twist;
  rotations[neck].pitch_degrees=-lean;
  rotations[neck].yaw_degrees=-rotations[chest].yaw_degrees;
  std::vector<LocalJointTransform> local;
@@ -275,11 +313,11 @@ bool sample_locomotion(const procgen::CharacterRig& rig,const procgen::Terrain& 
   const auto& side=sides[i];
   const double sign=i==0?-1.0:1.0;
   const auto hip=ik_add_scaled(motion.translation,rotate(heading,joints[side.hip].bind_position),1.0);
-  targets[i].knee_pole=ik_add_scaled(hip,forward,length);
-  const double flex=std::lerp(10.0,gait_blend(walk.elbow_flex,run.elbow_flex),state.moving);
-  swing_arm(local,side,sign,flex*0.5-lean-sign*gait_blend(walk.arm_swing,run.arm_swing)*swing,flex);
+  plan.targets[i].knee_pole=ik_add_scaled(hip,forward,length);
+  const double flex=plan.flex;
+  swing_arm(local,side,sign,flex*0.5-lean-sign*plan.swing+plan.arm_bias,flex);
  }
- if(!detail::solve_leg_targets(rig,local,targets,frame.pose)) return false;
+ if(!detail::solve_leg_targets(rig,local,plan.targets,frame.pose)) return false;
  output=std::move(frame);
  return true;
 }
