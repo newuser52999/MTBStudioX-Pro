@@ -123,7 +123,7 @@ struct ReuseCheck {
 struct VertexTrial {
     Race::Samples fresh,stream;
     unsigned verified=0;
-    bool failed=false,allocation_failed=false;
+    bool failed=false,allocation_failed=false,reserve=false;
     bool complete()const{return !failed&&!allocation_failed&&verified==16&&fresh.complete()&&stream.complete();}
     bool faster()const{
         return complete()&&stream.wins(fresh)>=6&&stream.median()<0.95*fresh.median();
@@ -135,7 +135,7 @@ struct VertexTrial {
         s.imbue(std::locale::classic());
         s<<"Live preview CPU upload us   fresh "<<fresh.median()<<"   stream "<<stream.median()
          <<"   wins "<<stream.wins(fresh)<<"/7   "<<(faster()?"stream":"fresh")
-         <<"   GPU checks "<<verified;
+         <<"   GPU checks "<<verified<<(reserve?"   64-sprite capacity":"   exact capacity");
         return s.str();
     }
 };

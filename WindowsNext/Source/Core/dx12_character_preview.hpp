@@ -21,10 +21,10 @@ class CharacterPreview {
   if(enabled!=enabled_||plan_.lock()!=filters){
    plan_=filters;
    enabled_=enabled;
-   live_.configure(enabled,enabled&&filters->prefer_stream());
+   live_.configure(enabled,enabled&&filters->prefer_stream(),enabled&&filters->reserve_vertices());
   }
   if(batch.vertices.empty()){
-   live_.configure(enabled,enabled&&filters->prefer_stream());
+   live_.configure(enabled,enabled&&filters->prefer_stream(),enabled&&filters->reserve_vertices());
    return viewport.clear_frame(device,monitor);
   }
   live_.conserve(enabled&&filters->conserving());
@@ -32,8 +32,9 @@ class CharacterPreview {
   const auto prepared=live_.prepare_after_fence(device.device(),batch,viewport.presented_revision());
   if(incident&&filters&&!failed&&live_.failed())
    *incident={gpu_lab::Fault::VertexStream,gpu_lab::Method::Original,0,filters->identity()};
-  else if(incident&&filters&&live_.pressure())
-   *incident={gpu_lab::Fault::Allocation,gpu_lab::Method::Original,0,filters->identity()};
+  else if(incident&&live_.pressure()&&device.active())
+   *incident={gpu_lab::Fault::Allocation,gpu_lab::Method::Original,0,
+              filters?filters->identity():GpuFilters::describe(device).identity,false,true};
   if(!prepared)return false;
   if(live_.held())return true;
   if(!present_sprites(viewport,device,pipeline_,live_.buffer(),batch,cache_.textures(),cache_.slots(),monitor))return false;

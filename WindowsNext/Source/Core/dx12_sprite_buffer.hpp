@@ -27,16 +27,41 @@ inline bool write_vertices_after_fence(const VertexBatch& batch,Dx12SpriteBuffer
  out.view={out.resource->GetGPUVirtualAddress(),bytes,static_cast<UINT>(sizeof(Vertex))};
  return true;
 }
-inline bool upload_vertices(ID3D12Device* device,const VertexBatch& batch,Dx12SpriteBuffer& output,
-                            ai::v2::gpu::Fault* fault=nullptr){
- if(!device||batch.vertices.empty()||batch.vertices.size()>(std::numeric_limits<UINT>::max)()/sizeof(Vertex))return false;
- const auto bytes=static_cast<UINT>(batch.vertices.size()*sizeof(Vertex));
- D3D12_HEAP_PROPERTIES heap{};heap.Type=D3D12_HEAP_TYPE_UPLOAD;heap.CreationNodeMask=1;heap.VisibleNodeMask=1;
+inline constexpr UINT live_vertices=64*6;
+inline D3D12_RESOURCE_DESC vertex_description(UINT bytes){
  D3D12_RESOURCE_DESC desc{};desc.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;desc.Width=bytes;desc.Height=1;desc.DepthOrArraySize=1;desc.MipLevels=1;desc.SampleDesc.Count=1;desc.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+ return desc;
+}
+// Ask once during the device study. Never increase a committed allocation
+// to keep room for a growing batch. Unknown and invalid sizes opt out.
+inline bool same_vertex_allocation(ID3D12Device* device){
+ if(!device)return false;
+ const auto small=vertex_description(6*sizeof(Vertex));
+ const auto large=vertex_description(live_vertices*sizeof(Vertex));
+ const auto a=device->GetResourceAllocationInfo(0,1,&small);
+ const auto b=device->GetResourceAllocationInfo(0,1,&large);
+ return a.SizeInBytes>=large.Width&&a.SizeInBytes!=(std::numeric_limits<UINT64>::max)()&&
+        a.SizeInBytes==b.SizeInBytes&&a.Alignment==b.Alignment&&a.Alignment;
+}
+inline bool allocate_vertices(ID3D12Device* device,const VertexBatch& batch,Dx12SpriteBuffer& output,
+                              ai::v2::gpu::Fault* fault,bool reserve){
+ if(!device||batch.vertices.empty()||batch.vertices.size()>(std::numeric_limits<UINT>::max)()/sizeof(Vertex))return false;
+ const auto count=batch.vertices.size();
+ const auto bytes=static_cast<UINT>((reserve&&count<=live_vertices?live_vertices:count)*sizeof(Vertex));
+ D3D12_HEAP_PROPERTIES heap{};heap.Type=D3D12_HEAP_TYPE_UPLOAD;heap.CreationNodeMask=1;heap.VisibleNodeMask=1;
+ const auto desc=vertex_description(bytes);
  Dx12SpriteBuffer next;
  if(dx12_failed(device->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&desc,D3D12_RESOURCE_STATE_GENERIC_READ,nullptr,IID_PPV_ARGS(next.resource.GetAddressOf())),fault))return false;
  next.capacity=bytes;
  if(!write_vertices_after_fence(batch,next,fault))return false;
  output=std::move(next);return true;
+}
+inline bool upload_vertices(ID3D12Device* device,const VertexBatch& batch,Dx12SpriteBuffer& output,
+                            ai::v2::gpu::Fault* fault=nullptr){
+ return allocate_vertices(device,batch,output,fault,false);
+}
+inline bool upload_reserved_vertices(ID3D12Device* device,const VertexBatch& batch,Dx12SpriteBuffer& output,
+                                     ai::v2::gpu::Fault* fault){
+ return allocate_vertices(device,batch,output,fault,true);
 }
 }

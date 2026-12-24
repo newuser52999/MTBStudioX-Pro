@@ -29,7 +29,7 @@ inline ai::v2::gpu::VertexTrial measure_vertices(Dx12Device& d,bool stream_first
  heap.CreationNodeMask=heap.VisibleNodeMask=1;
  D3D12_RESOURCE_DESC desc{};
  desc.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;
- desc.Width=64*6*sizeof(Vertex);
+ desc.Width=live_vertices*sizeof(Vertex);
  desc.Height=desc.DepthOrArraySize=desc.MipLevels=desc.SampleDesc.Count=1;
  desc.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
  if(failed(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,IID_PPV_ARGS(&allocator)))||
@@ -39,7 +39,11 @@ inline ai::v2::gpu::VertexTrial measure_vertices(Dx12Device& d,bool stream_first
         D3D12_RESOURCE_STATE_COPY_DEST,nullptr,IID_PPV_ARGS(&readback))))return result;
 
  Dx12SpriteBuffer retained;
- const unsigned counts[]={64,1,2,32,64,1,16,64};
+ result.reserve=same_vertex_allocation(device);
+ // Exercise growth from the smallest possible sprite when the allocator
+ // can reserve the full verified range for the same committed size.
+ const unsigned counts[]={result.reserve?1u:64u,64,2,32,64,1,16,64};
+ const auto upload=result.reserve?upload_reserved_vertices:upload_vertices;
  for(unsigned n=0;n<8;++n){
   VertexBatch batch;
   for(unsigned j=0;j<counts[n]*6;++j)
@@ -52,7 +56,7 @@ inline ai::v2::gpu::VertexTrial measure_vertices(Dx12Device& d,bool stream_first
    Dx12SpriteBuffer fresh;
    auto& out=reuse?retained:fresh;
    const auto start=Clock::now();
-   const bool ok=reuse&&n?write_vertices_after_fence(batch,out,&fault):upload_vertices(device,batch,out,&fault);
+   const bool ok=reuse&&n?write_vertices_after_fence(batch,out,&fault):upload(device,batch,out,&fault);
    const double us=std::chrono::duration<double,std::micro>(Clock::now()-start).count();
    if(!ok||out.view.SizeInBytes!=bytes||out.view.StrideInBytes!=sizeof(Vertex)){
     result.allocation_failed=fault==ai::v2::gpu::Fault::Allocation;

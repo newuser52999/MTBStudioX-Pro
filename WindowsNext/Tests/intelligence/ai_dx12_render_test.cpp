@@ -124,7 +124,7 @@ static lab::Bytes draw(mtb::Dx12Device& device,const mtb::RgbaImage& input,mtb::
 
 // Drive the same vertex path as CharacterPreview. Compare every resulting
 // pixel with a simple independent rectangle oracle on the actual DX12 queue.
-static void verify_animation(mtb::Dx12Device& device,bool simulate_pressure=false){
+static void verify_animation(mtb::Dx12Device& device,bool simulate_pressure=false,bool reserve=false){
     using namespace mtb::sprites;
     Dx12SpriteCache cache;
     Dx12SpritePipeline pipe;
@@ -220,6 +220,51 @@ static void verify_animation(mtb::Dx12Device& device,bool simulate_pressure=fals
     for(std::size_t i=0;i<fallback.size();i+=4)
         REQUIRE(!fallback[i]&&fallback[i+1]==255&&!fallback[i+2]&&fallback[i+3]==255);
     std::cout<<"PASS simulated vertex map failure, same-frame fallback, 320 pixels"<<std::endl;
+    // An excluded stream and a batch above the verified bound must use
+    // fresh memory, without losing evidence of a transient allocation fault.
+    REQUIRE(!live.prepare_after_fence(device.device(),duplicate,revision,write_vertices_after_fence,decline));
+    REQUIRE(live.pressure()&&live.failed()&&!live.held());
+    LiveSprites changing;
+    changing.configure(true,true,reserve);
+    VertexBatch oversized;
+    REQUIRE(prepare_batch(build_quads(std::vector<RenderSprite>(65,red),width,height),oversized));
+    REQUIRE(!changing.prepare_after_fence(device.device(),oversized,revision,write_vertices_after_fence,decline));
+    REQUIRE(changing.pressure()&&!changing.failed()&&!changing.held());
+    REQUIRE(changing.prepare_after_fence(device.device(),oversized,revision));
+    REQUIRE(!changing.pressure()&&changing.buffer().capacity==65*6*sizeof(Vertex));
+    std::cout<<"PASS simulated allocation failures on excluded stream and oversized batch"<<std::endl;
+    if(reserve){
+        // The first frame replaces an oversized buffer with a one-sprite
+        // view. With no more allocations permitted, vary the actual
+        // geometry and compare every pixel, including the uncovered area.
+        changing.conserve(true);
+        ID3D12Resource* first=nullptr;
+        constexpr unsigned varying=128;
+        for(unsigned f=0;f<varying;++f){
+            const unsigned count=f%2?64:1+(f/2)%63;
+            std::vector<RenderSprite> commands;
+            for(unsigned i=0;i<count;++i)
+                commands.push_back({{i+1,{double(i%width),double(i/width),1,1},{0,0,1,1,1,0}},1+(i+f)%2,0,0,1,1});
+            VertexBatch next;
+            REQUIRE(prepare_batch(build_quads(commands,width,height),next));
+            LiveSprites::Upload allocator=decline;
+            REQUIRE(changing.prepare_after_fence(device.device(),next,revision,write_vertices_after_fence,f?allocator:nullptr));
+            if(!f)first=changing.buffer().resource.Get();
+            REQUIRE(first&&first==changing.buffer().resource.Get()&&!changing.held()&&!changing.pressure());
+            REQUIRE(changing.buffer().capacity==live_vertices*sizeof(Vertex));
+            REQUIRE(changing.buffer().view.SizeInBytes==count*6*sizeof(Vertex));
+            const auto pixels=draw_target(device,[&](auto* list){
+                return record_sprites(list,pipe,changing.buffer(),next,cache.textures(),cache.slots());
+            });
+            for(unsigned i=0;i<width*height;++i){
+                auto* p=pixels.data()+4*i;
+                REQUIRE(p[0]==(i<count&&(i+f)%2==0?255:0)&&p[1]==(i<count&&(i+f)%2?255:0)&&!p[2]&&p[3]==255);
+            }
+            changing.presented(std::move(next),++revision);
+        }
+        REQUIRE(changing.uploads()==varying&&changing.reuses()==varying-1&&!changing.rescued());
+        std::cout<<"PASS 1-64 sprites, 128 changing draws, one allocation, 127 rewrites, 40960 pixels"<<std::endl;
+    }
     std::cout<<"PASS live sprite draws "<<frames<<" pixels "<<frames*width*height
              <<" streamed "<<reused<<" fresh "<<frames-reused<<" held "<<held
              <<" rounds "<<rounds<<" switches "<<switches<<std::endl;
@@ -572,6 +617,8 @@ int main(int argc,char** argv){
             std::cout<<pass->vertices.report()<<std::endl;
             REQUIRE(pass->vertices.complete()&&pass->filters->live_preview(device));
             REQUIRE(pass->filters->prefer_stream()==pass->vertices.faster());
+            REQUIRE(pass->filters->reserve_vertices()==pass->vertices.reserve);
+            REQUIRE(pass->vertices.reserve==mtb::sprites::same_vertex_allocation(device.device()));
             REQUIRE(pass->half.passed&&pass->quad.passed);
             for(std::size_t i=0;i<pass->races.size();++i){
                 const auto& race=pass->races[i];
@@ -680,7 +727,7 @@ int main(int argc,char** argv){
         REQUIRE(!study.filters->verified(other,{61,53,23,19}));
         REQUIRE(!study.filters->live_preview(other));
         verify_texture_edits(device,study.filters,!physical);
-        verify_animation(device);
+        verify_animation(device,false,study.filters->reserve_vertices());
         verify_animation(device,true);
         cancelled=true;
         REQUIRE(!mtb::GpuFilters::evaluate(device,pipeline,{},cancelled).filters);

@@ -18,7 +18,7 @@ class GpuFilters final {
  using Bytes=gpu_lab::Bytes;
  Microsoft::WRL::ComPtr<ID3D12Device> owner_;
  Dx12ResizePipeline area_,direct_,tiled_,half_,quad_;
- bool area_ok_=false,live_ok_=false,stream_first_=false;
+ bool area_ok_=false,live_ok_=false,stream_first_=false,reserve_=false;
  std::array<Method,2> enlarge_{},halve_{};
  std::string identity_;
  unsigned tile_width_=0;
@@ -62,6 +62,7 @@ public:
   return live_ok_&&d.active()&&owner_.Get()==d.device();
  }
  bool prefer_stream()const{return stream_first_;}
+ bool reserve_vertices()const{return reserve_;}
  bool radeon()const{return radeon_;}
  bool conserving()const{return conserve_.load(std::memory_order_relaxed);}
  // The UI reports this same incident immediately after frame() returns.
@@ -323,6 +324,7 @@ public:
    if(result.vertices.allocation_failed){result.interrupt(Fault::Allocation,d.active());return result;}
    filters->live_ok_=result.vertices.complete();
    filters->stream_first_=result.vertices.faster();
+   filters->reserve_=filters->live_ok_&&result.vertices.reserve;
   }
   if(verified||filters->live_ok_)result.filters=std::move(filters);
   }catch(const std::bad_alloc&){

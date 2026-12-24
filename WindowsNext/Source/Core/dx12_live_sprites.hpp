@@ -15,7 +15,7 @@ class LiveSprites {
     Tuner::Decision decision_{};
     double elapsed_=0;
     bool active_=false,held_=false,failed_=false,conserve_=false;
-    bool pressure_=false;
+    bool pressure_=false,reserve_=false;
     unsigned uploads_=0,reuses_=0,holds_=0,rescued_=0;
 public:
     const Dx12SpriteBuffer& buffer()const{return buffer_;}
@@ -29,7 +29,8 @@ public:
     unsigned holds()const{return holds_;}
     const Tuner& tuner()const{return tuner_;}
 
-    void configure(bool enabled,bool prefer_stream){
+    void configure(bool enabled,bool prefer_stream,bool reserve=false){
+        reserve_=enabled&&reserve;
         active_=enabled;
         hold_={};
         tuner_=Tuner(prefer_stream);
@@ -41,28 +42,33 @@ public:
     using Rewrite=bool(*)(const VertexBatch&,Dx12SpriteBuffer&,Fault*);
     using Upload=bool(*)(ID3D12Device*,const VertexBatch&,Dx12SpriteBuffer&,Fault*);
     bool prepare_after_fence(ID3D12Device* device,const VertexBatch& batch,std::uint64_t revision,
-                             Rewrite rewrite=write_vertices_after_fence,Upload upload=upload_vertices){
+                             Rewrite rewrite=write_vertices_after_fence,Upload upload=nullptr){
         pressure_=held_=false;
         if(!device||batch.vertices.empty())return false;
         // Retain only a bounded amount of scene data. Large scenes keep
         // their original path without pinning a second copy of the geometry.
-        const bool eligible=active_&&!failed_&&batch.vertices.size()<=64*6;
+        const bool eligible=active_&&!failed_&&batch.vertices.size()<=live_vertices;
         if(eligible&&hold_.current(revision)&&ai::v2::gpu::same_draw(previous_,batch)){
             held_=true;
             ++holds_;
             return true;
         }
         hold_={};
+        Fault fault=Fault::None;
         if(!eligible){
             previous_={};
             decision_={};
-            return upload_vertices(device,batch,buffer_);
+            // An unverified, excluded or oversized batch always takes the
+            // exact fresh path. Its allocation failures still matter.
+            const bool ok=(upload?upload:upload_vertices)(device,batch,buffer_,&fault);
+            pressure_=!ok&&fault==Fault::Allocation;
+            return ok;
         }
+        if(!upload)upload=reserve_?upload_reserved_vertices:upload_vertices;
         const auto count=batch.vertices.size();
-        const bool reusable=buffer_.resource&&buffer_.capacity<=64*6*sizeof(Vertex)&&buffer_.capacity>=count*sizeof(Vertex);
+        const bool reusable=buffer_.resource&&buffer_.capacity<=live_vertices*sizeof(Vertex)&&buffer_.capacity>=count*sizeof(Vertex);
         decision_=conserve_?tuner_.conserve(count,reusable):tuner_.next(count,reusable);
         const auto start=Tuner::Clock::now();
-        Fault fault=Fault::None;
         bool ok=decision_.stream?rewrite(batch,buffer_,&fault):upload(device,batch,buffer_,&fault);
         elapsed_=std::chrono::duration<double,std::micro>(Tuner::Clock::now()-start).count();
         if(ok)return true;
@@ -81,12 +87,14 @@ public:
             // A failed rewrite can use an independent upload on this frame.
             failed_=!pressure_;
             decision_=tuner_.conserve(count,false);
+            fault=Fault::None;
             ok=upload(device,batch,buffer_,&fault);
+            pressure_=pressure_||(!ok&&fault==Fault::Allocation);
         }
         return ok;
     }
     void presented(VertexBatch&& batch,std::uint64_t revision){
-        if(held_||!active_||failed_||batch.vertices.size()>64*6)return;
+        if(held_||!active_||failed_||batch.vertices.size()>live_vertices)return;
         ++uploads_;
         if(decision_.stream)++reuses_;
         tuner_.completed(decision_,elapsed_);
