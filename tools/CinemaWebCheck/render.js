@@ -137,9 +137,17 @@ export function renderer(gl, scene, source) {
       gl.bindFramebuffer(fb,null);
       while (objects.length>base) objects.pop()();
     }
-    function prepare(width,height) {
+    function prepare(width,height,movie=false) {
       release();
-      const output=target(width,height,true);
+      // WebCodecs captures the canvas. In export mode render at the native
+      // dimensions directly into that buffer and blit only the check image.
+      if(movie){
+        gl.canvas.width=width;gl.canvas.height=height;
+        if(gl.drawingBufferWidth!==width||gl.drawingBufferHeight!==height)
+          throw Error('Resolution above device limit');
+      }
+      const output=movie?null:target(width,height,true).frame;
+      const preview=movie?target(w,h,false).frame:null;
       gl.bindTexture(tex,shadow.color);
       return f => {
         gl.disable(gl.DEPTH_TEST);
@@ -147,7 +155,7 @@ export function renderer(gl, scene, source) {
         gl.viewport(0,0,512,512);
         gl.clear(gl.COLOR_BUFFER_BIT);
         cast(f);draw();
-        gl.bindFramebuffer(fb,output.frame);
+        gl.bindFramebuffer(fb,output);
         gl.viewport(0,0,width,height);
         gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
         land(f);gl.drawArrays(gl.TRIANGLES,0,3);
@@ -155,10 +163,11 @@ export function renderer(gl, scene, source) {
         actor(f);draw();
         // The render target is full resolution. Downsample only for display
         // and readback to avoid allocating another 127 MiB per 8K frame.
-        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,null);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER,preview);
         gl.blitFramebuffer(0,0,width,height,0,0,w,h,gl.COLOR_BUFFER_BIT,gl.LINEAR);
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER,null);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER,preview);
         gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+        gl.bindFramebuffer(fb,null);
         check();
         let hash=2166136261, lo=255, hi=0;
         for (let i=0;i<pixels.length;i+=4) {

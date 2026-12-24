@@ -16,10 +16,24 @@ cmake --build build-browser --config Release --target web
 python -m http.server --bind 127.0.0.1 --directory build-browser/web 8080
 ```
 
-Open http://127.0.0.1:8080 and select **Run 1080p through 8K**. The static build runs locally. **Save browser report** downloads a JSON summary. The sharing control is hidden in the static build. A private host may explicitly enable it with a same-origin report receiver. It only sends test metadata when enabled and checked.
+Open http://127.0.0.1:8080 and select **Render only**. The static build runs locally. **Save browser report** downloads a JSON summary. The sharing control is hidden in the static build. A private host may explicitly enable it with a same-origin report receiver. It only sends test metadata when enabled and checked.
 
 Run the optional browser regression check with Python Playwright and Chromium installed. Pass a system Chromium executable as the second argument if needed.
 
 ```sh
 python tools/CinemaWebCheck/test_browser.py build-browser/web
+```
+
+## Verify browser MP4 exports
+
+Add `-DCINEMA_WEB_MP4=ON` to the CMake configure command and rebuild the web target. This downloads a checksum-pinned [Mediabunny 1.66.8](https://www.npmjs.com/package/mediabunny/v/1.66.8) archive at build time. The site serves the browser bundle and its MPL 2.0 license locally. The default graphics-only build works offline.
+
+Open the site on localhost or HTTPS in a WebCodecs-capable browser. Select **Render and verify MP4s** and keep the tab visible. Save the files before starting another test. The browser writes silent 24 fps video from the full-size WebGL canvas. Each MP4 is demultiplexed and decoded locally. Verification checks the codec, dimensions, frame timestamps, duration, decoded count and a downsampled image of every decoded frame for blank or repeated pictures.
+
+The test requests hardware encoding in order of H.264, AV1, HEVC and VP9 support at each size. If unavailable or the encode fails verification, it can retry with a software preference for H.264 or VP9. VP9 allows 8K MP4 output on browsers with a lower H.264 limit. WebCodecs exposes a preference, so the results cannot establish the actual hardware encoder. For AMD AMF, NVIDIA NVENC or Intel Quick Sync verification use the Windows test above.
+
+Run the browser MP4 regression check with FFmpeg and ffprobe on PATH. It independently checks every downloaded MP4 and covers cancellation and unavailable WebCodecs. Add `--full` to run all 672 frames.
+
+```sh
+python tools/CinemaWebCheck/test_browser.py build-browser/web --mp4
 ```

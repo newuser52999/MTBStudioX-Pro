@@ -3,15 +3,35 @@ import argparse
 import functools
 import http.server
 import json
+import subprocess
 import threading
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
 
-def run(url, executable, full):
+def verify_movie(path, row):
+    assert path.stat().st_size == row["bytes"] > 0
+    assert row["decoded"] == row["target"]
+    assert row["preference"] in ("hardware", "software")
+    probe = subprocess.check_output([
+        "ffprobe", "-v", "error", "-show_streams", "-of", "json", str(path)
+    ])
+    stream, = json.loads(probe)["streams"]
+    assert (stream["width"], stream["height"]) == (row["w"], row["h"])
+    assert stream["codec_name"] == {"avc": "h264", "vp9": "vp9", "hevc": "hevc", "av1": "av1"}[row["codec"]]
+    assert abs(float(stream["duration"]) - row["target"] / 24) < .001
+    frames = subprocess.check_output([
+        "ffmpeg", "-nostdin", "-v", "error", "-xerror", "-threads", "4", "-i", str(path),
+        "-f", "framemd5", "-"
+    ], text=True)
+    hashes = [line.split(",")[-1].strip() for line in frames.splitlines() if line.startswith("0,")]
+    assert len(set(hashes)) == len(hashes) == row["target"]
+
+
+def run(url, executable, full, mp4):
     with sync_playwright() as engine:
-        browser = engine.chromium.launch(executable_path=executable, headless=True)
+        browser = engine.chromium.launch(executable_path=executable, headless=True, args=["--enable-unsafe-swiftshader"])
         page = browser.new_page()
         errors, requests = [], []
         page.on("pageerror", lambda error: errors.append(str(error)))
@@ -25,27 +45,45 @@ def run(url, executable, full):
         }""") == ["Hardware reported", "Software", "Software", "Unconfirmed"]
         if not full:
             page.locator("#quick").check()
-        page.locator("#run").click()
+        button = "#mp4" if mp4 else "#run"
+        page.locator(button).click()
         page.locator("#run:enabled").wait_for(timeout=3600000 if full else 240000)
         with page.expect_download() as response:
             page.locator("#download").click()
         report = json.loads(response.value.path().read_text(encoding="utf-8"))
         print(json.dumps(report, indent=2))
-        assert report["kind"] == "webgl2" and report["phase"] == "finished"
+        assert report["kind"] == ("webgl2-mp4" if mp4 else "webgl2")
+        assert report["phase"] == "finished"
         rows = report["rows"]
         assert [(r["w"], r["h"]) for r in rows] == [
             (1920, 1080), (2560, 1440), (3840, 2160), (7680, 4320)
         ]
         assert [r["frames"] for r in rows] == ([216, 216, 216, 24] if full else [3]*4)
-        assert all(r["state"] == "Rendered" and not r["error"] for r in rows)
+        success = "Verified" if mp4 else "Rendered"
+        assert all(r["state"] == success and not r["error"] for r in rows)
+        if mp4:
+            links = page.locator("#films a").all()
+            assert len(links) == 4
+            for link, row in zip(links, rows):
+                with page.expect_download() as movie:
+                    link.click()
+                verify_movie(movie.value.path(), row)
+            assert page.locator("#still").is_visible()
         page.locator("#quick").uncheck()
-        page.locator("#run").click()
+        page.locator(button).click()
         page.locator("#stop").click()
         page.locator("#run:enabled").wait_for()
         assert "Stopped" in page.locator("#message").inner_text()
+        assert not page.locator("#films a").count()
+        if mp4:
+            page.add_init_script("delete window.VideoEncoder")
+            page.reload()
+            page.locator("#mp4").click()
+            page.locator("#mp4:enabled").wait_for()
+            assert page.get_by_text("WebCodecs unavailable", exact=True).count() == 4
         page.add_init_script("HTMLCanvasElement.prototype.getContext = () => null")
         page.reload()
-        page.locator("#run").click()
+        page.locator(button).click()
         page.locator("#run:enabled").wait_for()
         assert page.get_by_text("WebGL 2 unavailable", exact=True).count() == 4
         assert all(method == "GET" and src.startswith((url, "blob:", "data:"))
@@ -59,11 +97,12 @@ if __name__ == "__main__":
     args.add_argument("site", type=Path)
     args.add_argument("browser", nargs="?")
     args.add_argument("--full", action="store_true")
+    args.add_argument("--mp4", action="store_true")
     options = args.parse_args()
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=options.site)
     with http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            run(f"http://127.0.0.1:{server.server_port}/", options.browser, options.full)
+            run(f"http://127.0.0.1:{server.server_port}/", options.browser, options.full, options.mp4)
         finally:
             server.shutdown()

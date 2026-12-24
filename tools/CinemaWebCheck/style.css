@@ -28,3 +28,10 @@ span{font-variant-numeric:tabular-nums}
 .pass{color:var(--mint)}.fail{color:#ffba83}
 footer{margin-top:24px;padding-top:18px;border-top:1px solid var(--line)}
 @media(max-width:760px){main{padding:0 16px 24px}.results{grid-template-columns:1fr}.controls{gap:10px}header span{font-size:10px}.row{padding:12px 15px}}
+
+#mp4{border-color:var(--mint);color:var(--mint)}
+canvas[hidden],#mp4[hidden]{display:none}
+#mp4info{font-size:14px}
+#films{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:12px}
+#films a{color:var(--mint)}
+.row{overflow-wrap:anywhere}
