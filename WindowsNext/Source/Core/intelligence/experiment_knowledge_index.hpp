@@ -77,25 +77,8 @@ public:
             return result;
         }
 
-        std::vector<ExperimentFinding> candidates;
-        std::vector<std::size_t> original_indices;
-        candidates.reserve(bucket->second.size());
-        original_indices.reserve(bucket->second.size());
-        for (const std::size_t index : bucket->second) {
-            if (index >= records_.size()) continue;
-            const auto& record = records_[index];
-            if (!query.allow_cross_studio &&
-                record.studio != query.requesting_studio &&
-                record.studio != Studio::Shared) continue;
-            candidates.push_back(record);
-            original_indices.push_back(index);
-        }
-        result.candidate_records_examined = candidates.size();
-        result.retrieval = retrieve_experiment_knowledge(candidates, query);
-        for (auto& ranked : result.retrieval.findings) {
-            if (ranked.source_index < original_indices.size())
-                ranked.source_index = original_indices[ranked.source_index];
-        }
+        result.retrieval = retrieve_experiment_knowledge_impl(
+            records_, query, &bucket->second, &result.candidate_records_examined);
         result.detail = "indexed task bucket searched; source indices refer to the rebuilt ledger snapshot";
         return result;
     }

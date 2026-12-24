@@ -134,6 +134,59 @@ int main() {
     if (!too_small.rebuild(std::vector<ExperimentFinding>{records.front()}).success ||
         !too_small.ready() || too_small.size() != 1) return 16;
 
+    // Compare bounded queries to the complete ranking across all studios,
+    // including tied scores, failure lessons and excluded evidence.
+    std::vector<ExperimentFinding> mixed;
+    for (std::size_t i = 0; i < 128; ++i) {
+        auto f = make_finding("mixed-" + std::to_string(i), "pathfinding",
+            static_cast<Studio>(i % 6));
+        if (i % 7 == 0) {
+            f.outcome = ExperimentOutcome::Failed;
+            f.failure_reason = "fixture failure";
+        } else if (i % 7 == 1) {
+            f.stdout_truncated = true;
+        } else if (i % 7 == 2) {
+            f.outcome = ExperimentOutcome::Inconclusive;
+        }
+        if (i % 3 == 0) f.algorithm_id = "alternative";
+        mixed.push_back(std::move(f));
+    }
+    ExperimentKnowledgeIndex mixed_index(128);
+    if (!mixed_index.rebuild(mixed).success) return 17;
+    for (unsigned studio = 0; studio < 6; ++studio) {
+        for (bool cross : {false, true}) {
+            for (bool failures : {false, true}) {
+                query.requesting_studio = static_cast<Studio>(studio);
+                query.allow_cross_studio = cross;
+                query.include_failed_lessons = failures;
+                query.max_results = mixed.size();
+                const auto full = mixed_index.retrieve(query);
+                for (std::size_t k : {0u, 1u, 3u, 20u, 128u, 256u}) {
+                    query.max_results = k;
+                    const auto bounded = mixed_index.retrieve(query);
+                    const auto direct = retrieve_experiment_knowledge(mixed, query);
+                    const auto expected = (std::min)(k, full.retrieval.findings.size());
+                    if (bounded.retrieval.findings.size() != expected ||
+                        direct.findings.size() != expected) return 18;
+                    for (std::size_t j = 0; j < expected; ++j) {
+                        const auto& a = full.retrieval.findings[j];
+                        for (const auto* b : {&bounded.retrieval.findings[j], &direct.findings[j]}) {
+                            if (a.source_index != b->source_index ||
+                                a.relevance_score != b->relevance_score ||
+                                a.high_confidence != b->high_confidence ||
+                                a.rationale != b->rationale) return 19;
+                        }
+                    }
+                    if (k != 0 && (bounded.candidate_records_examined != full.candidate_records_examined ||
+                        bounded.retrieval.rejected_inconclusive != full.retrieval.rejected_inconclusive ||
+                        bounded.retrieval.rejected_truncated != full.retrieval.rejected_truncated)) return 20;
+                    if (k == 1 && (bounded.retrieval.findings.capacity() > 8 ||
+                        direct.findings.capacity() > 8)) return 21;
+                }
+            }
+        }
+    }
+
     index.clear();
     if (index.ready() || index.size() != 0) return 9;
 
