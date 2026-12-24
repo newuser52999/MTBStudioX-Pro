@@ -53,6 +53,7 @@ jobs:
             Stop-Process -Id $app.Id -Force
             throw "GUI process started but did not expose a main window."
           }
+          ./WindowsNext/tools/check_sparring.ps1 -Editor $app
           $null = $app.CloseMainWindow()
           if (-not $app.WaitForExit(5000)) {
             Stop-Process -Id $app.Id -Force

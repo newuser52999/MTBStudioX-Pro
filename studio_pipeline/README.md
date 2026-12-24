@@ -2,6 +2,16 @@
 
 Choose an **Agent** in Local AI and press **Replay agent** to run a bundled model offline. Choose **Train agent** after setup to retrain only that mode. Each run is stored separately. Replay runs headlessly. Live play opens an interactive simulation. Neither changes the active project. **Make movie** currently accepts Jump only.
 
+## AI sparring in the editor
+
+Choose **AI sparring** on the main menu. Finish any open **Fighting test** before starting. The fight uses the existing preview's two fighters, 640-unit stage, hitboxes, attack command, guard damage and health rules. The practice window shows the match without requiring sprite files. If you already have a character preview open, its stage shows the same match. No saved project changes are required.
+
+- Press **P** to play or pause. Left and Right move. Tap **Z** to strike. Hold **X** to guard. The first controller can use the left stick and the default A and B button masks.
+- Focusing another window pauses the fight. Press **R** to restart in the paused state or **Esc** to return to the normal preview. One-on-one sparring leaves the regular team format settings alone.
+- To change the opponent, open **Local AI**, choose **Combat**, use **Live play** to save a successful demonstration with **T**, and select **Train agent**. Close and reopen sparring after training. The opponent label identifies the bundled or locally trained policy. A malformed or wrong-mode active policy prevents startup. Move that file aside to restore the bundled model.
+- The agent observes distance, health, its attack recovery and the onset of an opponent animation. It acts through a temporary P2 pad, never the controller provider. The preview runs at its own fixed 100 Hz. The policy chooses every ten steps and reacts to a newly visible attack. Training drills use 120 Hz. Their win rates do not predict results against a human.
+- Sparring matches do not generate training data. Use **Live play** to record demonstrations. Pressing P2 buttons cannot override a running AI bout.
+
 ## Live play and teaching
 
 Select a mode in **Local AI** and choose **Live play**. Each window starts paused with the current policy loaded. Press **P** to play or pause, **M** to switch between AI and player control, **H** for half speed, **R** to retry the same layout, **N** for another layout, or **Esc** to close. Switching away pauses play. Close and reopen after retraining to load new weights.

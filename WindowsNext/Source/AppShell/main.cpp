@@ -10,6 +10,7 @@
 #include "../Core/hybrid_project_session.hpp"
 #include "../Core/hybrid_engine.hpp"
 #include "local_ai_panel.hpp"
+#include "sparring_window.hpp"
 #include "../Core/windows_wasapi_backend.hpp"
 #include "../Core/fighting_animation_config.hpp"
 #include "../Core/fighting_roster_config.hpp"
@@ -288,6 +289,7 @@ static std::array<mtb::scene2d::Bounds,2> fighting_positions{{{100,0,40,100},{50
 #ifdef MTB_ENABLE_SDL3
 static mtb::input::SdlGamepads sdl_devices;
 #endif
+static mtb::shell::SparringWindow sparring_window(fighting_preview,fighting_positions);
 static std::array<mtb::input::GamepadState,4> selected_inputs{};
 static std::array<mtb::survival::ControlInput,4> mapped_inputs{};
 static mtb::input::HardwareBridge custom_bridge;
@@ -316,6 +318,19 @@ static void refresh_calibration(HWND w){
  CheckDlgButton(w,139,controller_profiles[p].mapping.invert_y?BST_CHECKED:BST_UNCHECKED);
 }
 static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
+ if(m==WM_COMMAND&&LOWORD(a)==mtb::shell::SparringWindow::Menu){
+  if(fighting_preview_active){
+   MessageBoxW(w,L"Stop Fighting test first. Your current match is still running.",L"AI sparring",MB_OK);
+   return 0;
+  }
+  try{
+   if(!sparring_window.active())fighting_animations.clear();
+   sparring_window.show(w,config_path());
+  }catch(...){
+   MessageBoxW(w,L"Could not open AI sparring. Check AI/Training/active-combat.mtb or move it aside to use the bundled agent.",L"AI sparring",MB_OK|MB_ICONWARNING);
+  }
+  return 0;
+ }
  if(m==WM_COMMAND&&LOWORD(a)==local_ai.Menu){local_ai.show();return 0;}
  if(m==WM_TIMER&&a==local_ai.Timer){local_ai.poll();return 0;}
  static int scroll_y=0;
@@ -443,6 +458,10 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   return -1;
  }
  try{local_ai.initialize(w,config_path());}catch(...){ /* AI is optional at startup. */ }
+ if(auto menu=GetMenu(w)){
+  AppendMenuW(menu,MF_STRING,mtb::shell::SparringWindow::Menu,L"AI &sparring");
+  DrawMenuBar(w);
+ }
  const wchar_t* graphics[]={L"DirectX 12 (requested)",L"Vulkan (not connected)",L"OpenGL (not connected)"};
  const wchar_t* physics[]={L"MTBX V1 (not connected)",L"MTBX V2 Pro (not connected)",L"MTBX V3 Evolution (not connected)",L"PhysX (not connected)"};
  const wchar_t* compute[]={L"Automatic",L"CPU",L"GPU",L"NPU"};
@@ -1223,6 +1242,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)==142&&HIWORD(a)==BN_CLICKED){
+ if(sparring_window.active()){CheckDlgButton(w,142,BST_UNCHECKED);return 0;}
  fighting_preview_active=IsDlgButtonChecked(w,142)==BST_CHECKED;
  if(fighting_preview_active){fighting_preview={};auto format=SendDlgItemMessageW(w,144,CB_GETCURSEL,0,0);fighting_preview.reset(format==2?mtb::fighting::TeamSize::Six:format==1?mtb::fighting::TeamSize::Trio:mtb::fighting::TeamSize::Solo,1000,IsDlgButtonChecked(w,145)==BST_CHECKED);fighting_animations.clear();fighting_preview_frame=0;fighting_accumulator=0;fighting_clock=std::chrono::steady_clock::now();fighting_positions={{{100,0,40,100},{500,0,40,100}}};for(unsigned team=1;team<=2;++team){mtb::fighting::InputCommand c;c.steps.push_back({0x1000,0,1,0,false});fighting_preview.add_command(team,{1,1,c});fighting_preview.add_move(team,{1,20,3,8});}}
  for(int id=150;id<=151;++id)InvalidateRect(GetDlgItem(w,id),nullptr,FALSE);
@@ -1316,7 +1336,9 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     hybrid_engine.play_sound_event(mtb::audio::SpecialistAudioEngine::SimMake,mtb::audio::SoundEvent::SimMakeConstruction);
    previous_primary=actions.primary;previous_jump=actions.jump;previous_interact=actions.interact;
   }
- if(fighting_preview_active&&fighting_preview.roster().round().state()==mtb::fighting::RoundState::Fighting){
+ if(sparring_window.active()){
+  sparring_window.update(selected_inputs[0]);
+ }else if(fighting_preview_active&&fighting_preview.roster().round().state()==mtb::fighting::RoundState::Fighting){
  mtb::fighting::HitboxWorld world;
  std::array<mtb::input::GamepadState,2> pads{{selected_inputs[0],selected_inputs[1]}};
  const auto now=std::chrono::steady_clock::now();
@@ -1364,7 +1386,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   auto start=std::chrono::steady_clock::now();
   RECT preview_rect{};GetClientRect(viewport_window,&preview_rect);
   const double animation_delta=(std::min)(250.0,std::chrono::duration<double,std::milli>(start-character_tick).count());character_tick=start;
-  if(character_mode&&fighting_preview_active&&!preview_characters.empty()){
+  if(character_mode&&(fighting_preview_active||sparring_window.active())&&!preview_characters.empty()){
  std::uint64_t decoded_id=0;std::optional<mtb::RgbaImage> decoded;
  if(roster_queue.poll(decoded_id,decoded)&&decoded&&roster_job_generation==roster_generation&&decoded_id>=3&&decoded_id<15){
  unsigned team=static_cast<unsigned>((decoded_id-3)/6),slot=static_cast<unsigned>((decoded_id-3)%6);
@@ -1395,7 +1417,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  const bool roster_asset=slot<6&&roster_loaded[i][slot];
  if(roster_asset){auto* atlas=&roster_atlases[i][slot];fighters[i].animations={atlas,atlas,atlas,atlas};}
 
- fighters[i].moving=selected_inputs[i].connected&&std::abs(selected_inputs[i].lx)>0.15;
+ fighters[i].moving=sparring_window.active()?sparring_window.moving(i):
+   selected_inputs[i].connected&&std::abs(selected_inputs[i].lx)>0.15;
  fighters[i].facing=(i==1&&opponent_loaded)||character_facings==1?0:(fighting_positions[i].x<fighting_positions[1-i].x?0:character_facings/2);
  if(roster_asset){auto count=roster_atlases[i][slot].facings;fighters[i].facing=fighting_positions[i].x<fighting_positions[1-i].x?0:count/2;}
  if(fighting_preview.attacking(i+1)){if(!fighters[i].controller.attack_active())fighters[i].controller.begin_attack();}else if(fighters[i].controller.attack_active())fighters[i].controller.finish_attack(fighters[i].moving,false);
@@ -1497,6 +1520,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   return 0;
  }
  if(m==WM_DESTROY){
+  sparring_window.close();
   local_ai.shutdown();
 #ifdef MTB_ENABLE_SDL3
  sdl_devices.stop();

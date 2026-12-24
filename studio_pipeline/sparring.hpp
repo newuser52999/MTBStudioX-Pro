@@ -1,0 +1,143 @@
+#pragma once
+#include "lab_replay.hpp"
+#include "../WindowsNext/Source/Core/fighting_match_runtime.hpp"
+#include "../WindowsNext/Source/Core/fighting_dynamic_hitboxes.hpp"
+#include <string>
+
+namespace mtb::sparring {
+using Positions=std::array<scene2d::Bounds,2>;
+using Pad=input::GamepadState;
+constexpr unsigned strike=0x1000;
+constexpr unsigned guard=0x2000;
+constexpr double reach=60;
+constexpr double frame_seconds=.01;
+
+struct Keyboard {
+    bool left=false,right=false,attack=false,block=false;
+    Pad combine(Pad pad)const{
+        if(!pad.connected)pad={};
+        if(left||right)pad.lx=double(right)-double(left);
+        if(attack)pad.buttons|=strike;
+        if(block)pad.buttons|=guard;
+        pad.connected=true;
+        if(pad.buttons&guard)pad.buttons&=~strike;
+        return pad;
+    }
+};
+
+// The policy sees stage geometry, health and visible attack animations.
+// It never reads the opponent's pending inputs or writes to a physical pad.
+class Opponent {
+    lab::Model model_=lab::bundled(lab::Task::Combat);
+    int recovery_=0;
+    bool previous_attack_=false;
+    int next_=0;
+    Pad held_{};
+public:
+    bool custom=false;
+    void load(const std::filesystem::path& directory){
+        const auto path=directory/"active-combat.mtb";
+        const bool found=!directory.empty() && std::filesystem::exists(path);
+        model_=found?lab::Model::load(lab::Task::Combat,path):lab::bundled(lab::Task::Combat);
+        custom=found;
+        reset();
+    }
+    void reset(){
+        recovery_=next_=0;
+        previous_attack_=false;
+        held_={};
+    }
+    Pad choose(const fighting::MatchRuntime& match,const Positions& positions){
+        const auto p1=match.roster().active_health(1);
+        const auto p2=match.roster().active_health(2);
+        if(!p1||!p2||match.roster().round().state()!=fighting::RoundState::Fighting)return {};
+        const bool attacking=match.attacking(1);
+        const bool windup=attacking&&!previous_attack_;
+        previous_attack_=attacking;
+        if(recovery_>0)--recovery_;
+        held_.buttons&=~strike; // a command is a press, never a latched button
+        if(next_>0 && !windup){--next_;return held_;}
+        next_=9;
+        const bool to_right=positions[0].x>positions[1].x;
+        const auto& left=positions[to_right?1:0];
+        const auto& right=positions[to_right?0:1];
+        const double distance=std::max(0.,right.x-left.x-left.width);
+        // Map the preview's 60-unit strike reach to the training drill's 1.5 m.
+        const auto observation=lab::duel_state(std::clamp(1.5*distance/reach,.75,5.),
+            windup?1:6,(recovery_+9)/10,p2->hp/10,p1->hp/10);
+        const auto scores=model_.predict(observation);
+        const auto action=std::max_element(scores.begin(),scores.end())-scores.begin();
+        held_={};
+        held_.connected=true;
+        if(match.attacking(2))return held_;
+        if(action==1){
+            held_.buttons=guard;
+        }else if(action==2 && distance<reach && !recovery_){
+            held_.buttons=strike;
+            recovery_=50;
+        }else if(distance>reach*.65){
+            held_.lx=to_right?1.:-1.;
+        }
+        return held_;
+    }
+};
+
+class Bout {
+    fighting::MatchRuntime& match_;
+    Positions& positions_;
+    Opponent opponent_;
+    double debt_=0;
+    std::uint64_t frame_=0;
+    std::array<Pad,2> pads_{};
+    void tick(const Pad& player){
+        pads_={player,opponent_.choose(match_,positions_)};
+        fighting::move_fighters(positions_,pads_,640,180,frame_seconds);
+        fighting::HitboxWorld world;
+        if(!fighting::build_fighter_hitboxes(positions_,reach,world))throw std::runtime_error("fighter bounds");
+        for(unsigned i=0;i<2;++i)match_.set_guard(i+1,(pads_[i].buttons&guard)!=0);
+        ++frame_;
+        match_.tick(1,frame_,pads_[0],world,1,4,100);
+        if(!finished())match_.tick(2,frame_,pads_[1],world,3,2,100);
+    }
+public:
+    Keyboard keys{};
+    bool paused=true;
+    Bout(fighting::MatchRuntime& match,Positions& positions):match_(match),positions_(positions){}
+    void start(const std::filesystem::path& directory){
+        opponent_.load(directory);
+        restart();
+    }
+    void restart(){
+        fighting::MatchRuntime fresh;
+        fresh.reset(fighting::TeamSize::Solo,1000,true);
+        for(unsigned team=1;team<=2;++team){
+            fighting::InputCommand command;
+            command.steps.push_back({strike,0,1,0,false});
+            fresh.add_command(team,{1,1,command});
+            fresh.add_move(team,{1,20,3,8});
+        }
+        match_=std::move(fresh);
+        positions_={{{100,0,40,100},{500,0,40,100}}};
+        opponent_.reset();
+        frame_=0;
+        pads_={};
+        pause();
+    }
+    void pause(){paused=true;keys={};debt_=0;}
+    std::uint64_t frames()const{return frame_;}
+    bool custom()const{return opponent_.custom;}
+    bool finished()const{return match_.roster().round().state()!=fighting::RoundState::Fighting;}
+    bool moving(unsigned i)const{return !paused&&!finished()&&i<2&&std::abs(pads_[i].lx)>.15;}
+    const Positions& positions()const{return positions_;}
+    const fighting::MatchRuntime& match()const{return match_;}
+    void advance(double elapsed,const Pad& physical){
+        if(paused||finished()||!std::isfinite(elapsed)||elapsed<=0)return;
+        debt_+=std::min(.08,elapsed);
+        const auto player=keys.combine(physical);
+        while(debt_+1e-10>=frame_seconds&&!finished()){
+            debt_-=frame_seconds;
+            tick(player);
+        }
+    }
+};
+} // namespace mtb::sparring

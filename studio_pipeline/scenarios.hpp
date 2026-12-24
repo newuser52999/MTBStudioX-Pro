@@ -41,6 +41,12 @@ inline unsigned strike(double distance, unsigned hp, unsigned damage, bool block
     return targets[0].health.hp;
 }
 
+// Shared observation layout for the training drill and the live fighting preview.
+inline State duel_state(double gap,int windup,int recovery,unsigned player,unsigned enemy){
+    return {float(gap-1.5),float(windup)/10,float(windup==1),float(recovery)/5,
+            float(recovery==0),float(player)/100,float(enemy)/100,float(gap<1.5)};
+}
+
 struct Duel {
     double gap;
     int windup, recovery=0;
@@ -48,8 +54,7 @@ struct Duel {
     bool guarding=false;
     explicit Duel(Random& rng):gap(2+3*rng.unit()),windup(4+int(5*rng.unit())){}
     State observe()const{
-        return {float(gap-1.5),float(windup)/10,float(windup==1),float(recovery)/5,
-                float(recovery==0),float(player)/100,float(enemy)/100,float(gap<1.5)};
+        return duel_state(gap,windup,recovery,player,enemy);
     }
     int advance(const Controls& controls,Random& rng,int& progress){
         const auto action=std::max_element(controls.begin(),controls.end())-controls.begin();
