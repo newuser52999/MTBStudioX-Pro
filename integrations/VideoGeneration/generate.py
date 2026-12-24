@@ -7,6 +7,8 @@ import subprocess
 import sys
 import tempfile
 import uuid
+from fractions import Fraction
+from threading import Timer
 
 MODEL = "Wan-AI/Wan2.1-T2V-1.3B-Diffusers"
 REVISION = "0fad780a534b6463e45facd96134c9f345acfa5b"
@@ -38,41 +40,70 @@ def infer(job):
                 generator=generator, output_type="pil").frames[0]
 
 
-def publish(folder, job, frames):
-    if len(frames) != job["frames"]:
-        raise ValueError("Incomplete video.")
-    with tempfile.TemporaryDirectory(dir=folder) as work:
-        root = Path(work)
-        raw = root / "frames.rgb"
-        with raw.open("wb") as stream:
-            for frame in frames:
-                if frame.size != (WIDTH, HEIGHT):
-                    raise ValueError("Unexpected frame dimensions.")
-                stream.write(frame.convert("RGB").tobytes())
-        video = root / "preview.mp4"
-        subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "rawvideo",
-                        "-pix_fmt", "rgb24", "-s", f"{WIDTH}x{HEIGHT}", "-r", str(FPS),
-                        "-i", str(raw), "-c:v", "libx264", "-pix_fmt", "yuv420p",
-                        "-movflags", "+faststart", str(video)], check=True, timeout=120)
-        probe = subprocess.check_output(["ffprobe", "-v", "error", "-count_frames",
-                "-select_streams", "v:0", "-show_entries", "stream=codec_name,width,height,nb_read_frames",
-                "-of", "json", str(video)], timeout=60)
-        info = json.loads(probe)["streams"][0]
-        if (info["codec_name"], info["width"], info["height"], int(info["nb_read_frames"])) != (
-                "h264", WIDTH, HEIGHT, job["frames"]):
-            raise ValueError("Encoded video failed verification.")
-        metadata = dict(job, sha256=hashlib.sha256(video.read_bytes()).hexdigest())
-        record = root / "generation.json"
-        record.write_text(json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf8")
-        dest = folder / ("MTB-Video-" + uuid.uuid4().hex[:12])
-        dest.mkdir()
+def encode_frames(video, job, frames):
+    """Stream RGB to the encoder and reject short or overlong iterators."""
+    width, height, fps = job["width"], job["height"], job["fps"]
+    command = ["ffmpeg", "-nostdin", "-v", "error", "-f", "rawvideo",
+               "-pixel_format", "rgb24", "-video_size", f"{width}x{height}",
+               "-framerate", str(fps), "-i", "pipe:0", "-an", "-c:v", "libx264",
+               "-crf", "17", "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(video)]
+    with subprocess.Popen(command, stdin=subprocess.PIPE) as process:
+        watchdog = Timer(max(120, job["frames"]*2), process.kill)
+        watchdog.start()
         try:
-            record.rename(dest / record.name)
-            video.rename(dest / video.name)
-        except OSError:
-            (dest / record.name).unlink(missing_ok=True)
-            dest.rmdir()
+            count = 0
+            for frame in frames:
+                if count >= job["frames"] or frame.size != (width, height):
+                    raise ValueError("Unexpected frame count or dimensions.")
+                process.stdin.write(frame.convert("RGB").tobytes())
+                count += 1
+            if count != job["frames"]:
+                raise ValueError("Incomplete video.")
+            process.stdin.close()
+            if process.wait():
+                raise RuntimeError("FFmpeg encoding failed or timed out.")
+        except BaseException:
+            process.kill()
             raise
+        finally:
+            watchdog.cancel()
+
+
+def verify_video(video, job):
+    if video.stat().st_size > 128*1024*1024:
+        raise ValueError("Video exceeds the 128 MiB timeline import limit.")
+    probe = subprocess.check_output(["ffprobe", "-v", "error", "-count_frames",
+            "-show_entries", "stream=codec_name,width,height,nb_read_frames,pix_fmt,avg_frame_rate",
+            "-of", "json", str(video)], timeout=60)
+    streams = json.loads(probe)["streams"]
+    if len(streams) != 1:
+        raise ValueError("Expected a single video stream.")
+    info = streams[0]
+    if (info["codec_name"], info["width"], info["height"], int(info["nb_read_frames"]),
+            info["pix_fmt"], Fraction(info["avg_frame_rate"])) != (
+            "h264", job["width"], job["height"], job["frames"], "yuv420p", job["fps"]):
+        raise ValueError("Encoded video failed verification.")
+
+
+def publish(folder, job, frames, *, character=None):
+    # Stage all files on the destination volume. Publish the directory in
+    # one rename only after the encoder, decoder and metadata have succeeded.
+    with tempfile.TemporaryDirectory(dir=folder) as work:
+        root = Path(work) / "take"
+        root.mkdir()
+        video = root / "preview.mp4"
+        encode_frames(video, job, frames)
+        verify_video(video, job)
+        with video.open("rb") as stream:
+            metadata = dict(job, sha256=hashlib.file_digest(stream, "sha256").hexdigest())
+        if character is not None:
+            (root / "character.glb").write_bytes(character)
+            metadata["character_sha256"] = hashlib.sha256(character).hexdigest()
+        record = root / "generation.json"
+        record.write_text(json.dumps(metadata, ensure_ascii=False, indent=2, allow_nan=False),
+                          encoding="utf8")
+        dest = folder / ("MTB-Video-" + uuid.uuid4().hex[:12])
+        root.rename(dest)
         return dest / video.name
 
 

@@ -305,6 +305,18 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
 
 ### Next handoff
 
+- Character cinema on `codex/character-cinema` adds a standalone companion under
+  [VideoGeneration](integrations/VideoGeneration/CINEMA.md). The bridge uses
+  `generate_humanoid_rig` and `sample_locomotion` from the existing package.
+  No WindowsNext CMake, AppShell or CI edits. Windows verification requested
+  for SetupCinema.cmd, Cinema.cmd, MP4 timeline import, seek across both cuts,
+  save and reopen. Optional AppShell integration can launch Cinema.cmd.
+  Linux GCC release CTest passed all 14 cases. The ten companion tests passed
+  with Mesa EGL and FFmpeg. A Tk smoke run changed gait and palette, scrubbed
+  across a cut and exported a film. Khronos validation reported zero errors
+  and warnings on the 216-frame sample's GLB. Windows and Wan inference remain
+  unverified in this change.
+
 - ~~ChatGPT: make the project keep its dialogue.~~ Taken over by Claude at the
   owner's request (2026-12-14), so ChatGPT does not need to do it. Please
   merge `claude-physics-development` before touching
