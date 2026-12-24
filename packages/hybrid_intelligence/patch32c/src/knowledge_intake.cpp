@@ -1,6 +1,8 @@
 #include "mtbx/hi/knowledge_intake.hpp"
 #include <algorithm>
 #include <cctype>
+#include <filesystem>
+#include <system_error>
 #include <unordered_set>
 
 namespace mtbx::hi::knowledge {
@@ -17,7 +19,7 @@ bool bounded_text(const std::string& text,std::size_t maximum,bool required) noe
 bool valid_kind(Kind kind) noexcept {
     return static_cast<unsigned int>(kind)<=static_cast<unsigned int>(Kind::DesignDecision);
 }
-bool valid_draft(const IntakeDraft& draft,const IntakeLimits& limits) noexcept {
+bool valid_draft(const IntakeDraft& draft,const IntakeLimits& limits) {
     if(!bounded_text(draft.id,256u,true)||!valid_kind(draft.kind)||
        !bounded_text(draft.title,limits.maximum_title_bytes,true)||
        !bounded_text(draft.summary,limits.maximum_summary_bytes,true)||
@@ -55,8 +57,15 @@ IntakeResult approve_and_store(const std::string& snapshot_path,const IntakeDraf
     SnapshotResult loaded=load_snapshot(snapshot_path,snapshot_limits);
     std::vector<Entry> entries;
     if(loaded.status==SnapshotStatus::OpenError) {
-        // A missing file is a valid first-use state only when the parent path exists
-        // and the caller deliberately supplies the destination.
+        std::error_code exists_error;
+        const bool already_exists=std::filesystem::exists(
+            std::filesystem::u8path(snapshot_path),exists_error);
+        if(exists_error||already_exists) {
+            result.status=IntakeStatus::SnapshotUnavailable;
+            result.message="existing snapshot could not be opened; refusing to treat it as an empty database";
+            return result;
+        }
+        // A confirmed absent path is the only valid first-use empty state.
         entries.clear();
     } else if(loaded.status!=SnapshotStatus::Ok) {
         result.status=IntakeStatus::SnapshotUnavailable;
