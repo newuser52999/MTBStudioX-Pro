@@ -36,6 +36,10 @@ int main(int argc,char** argv){
  assert(encoder_name(Codec::HEVC,Encoder::AMD)==L"hevc_amf");
  assert(encoder_name(Codec::AV1,Encoder::Intel)==L"av1_qsv");
  assert(encoder_name(Codec::H264,Encoder::Nvidia)==L"h264_nvenc");
+ auto av1=s;av1.youtube=false;
+ const auto av1_args=encode(av1,L"out.mp4");
+ assert(value(av1_args,L"-c:v")==L"libaom-av1"&&value(av1_args,L"-cpu-used")==L"8");
+ assert(std::find(av1_args.begin(),av1_args.end(),L"-preset")==av1_args.end());
  assert(!sequence(s,L"plain.png"));
  assert(sequence(s,L"100%/scene0012.png")&&s.first==12&&s.input==L"100%%/scene%04d.png");
  s.youtube=false;s.fps=0;

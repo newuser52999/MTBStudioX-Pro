@@ -1,5 +1,6 @@
 """Run with the built video_output_test path. Requires FFmpeg and ffprobe."""
-import json, os, pathlib, subprocess, sys, tempfile, wave
+from contextlib import chdir
+import json, pathlib, subprocess, sys, tempfile, wave
 driver = pathlib.Path(sys.argv[1]).resolve()
 def run(mode, fps, data=None):
     args = subprocess.check_output([driver, mode, str(fps)], text=True).splitlines()
@@ -23,8 +24,8 @@ def run(mode, fps, data=None):
         assert video['codec_name']=='h264' and content.index(b'moov')<content.index(b'mdat')
     print(mode, video['codec_name'], video['avg_frame_rate'], video['nb_frames'], flush=True)
     result.replace("source.mp4" if mode=="live" else "original.mp4" if mode=="mux" else "checked.mp4")
-with tempfile.TemporaryDirectory() as tmp:
-    os.chdir(tmp)
+# Windows cannot remove the current working directory. Leave it before cleanup.
+with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
     for fps in (60,240,120):
         run('live',fps,b''.join(bytes((n,50,180,255))*64*64 for n in range(fps)))
     pathlib.Path("sound.pcm").write_bytes(bytes(48000*8))

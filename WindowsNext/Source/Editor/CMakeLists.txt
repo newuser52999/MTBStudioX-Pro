@@ -72,3 +72,16 @@ else()
 endif()
 
 install(TARGETS mtbstudiox_editor RUNTIME DESTINATION .)
+
+if(WIN32)
+ add_custom_target(mtbstudiox_editor_media
+  COMMAND "${CMAKE_COMMAND}" -E copy_directory
+          "$<TARGET_FILE_DIR:mtbstudiox_pro>/media" "$<TARGET_FILE_DIR:mtbstudiox_editor>/media"
+  COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+          "${CMAKE_CURRENT_SOURCE_DIR}/Test Cinema GPU.cmd" "$<TARGET_FILE_DIR:mtbstudiox_editor>/"
+  VERBATIM)
+ add_dependencies(mtbstudiox_editor_media mtbstudiox_media)
+ add_dependencies(mtbstudiox_editor mtbstudiox_editor_media)
+ install(DIRECTORY "$<TARGET_FILE_DIR:mtbstudiox_editor>/media" DESTINATION .)
+ install(FILES "Test Cinema GPU.cmd" DESTINATION .)
+endif()

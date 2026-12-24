@@ -1,4 +1,5 @@
 #include "cinema_project.hpp"
+#include "cinema_renderer.hpp"
 #include "editor_document.hpp"
 #include "../Core/path_within.hpp"
 #ifdef _WIN32
@@ -106,15 +107,18 @@ QString import_movie(EditorDocument& doc,const QString& source){
 #ifdef _WIN32
  media::VideoMetadata info;
  if(media::probe_timeline_video(to_path(file.absoluteFilePath()),info))duration=info.duration_ms;
-#else
- QProcess probe;
- probe.start("ffprobe",{"-v","error","-select_streams","v:0","-show_entries","stream=duration",
-  "-of","default=nw=1:nk=1",file.absoluteFilePath()});
- if(probe.waitForFinished(10000)&&probe.exitStatus()==QProcess::NormalExit&&!probe.exitCode()){
-  const double seconds=probe.readAllStandardOutput().trimmed().toDouble();
-  if(seconds>0&&seconds<=86400)duration=quint64(std::ceil(seconds*1000));
- }
 #endif
+ // Windows Media Foundation may reject UHD H.264 levels or aligned frames.
+ if(!duration){
+  QProcess probe;
+  probe.start(media_tool("ffprobe"),{"-v","error","-protocol_whitelist","file","-f","mov",
+   "-select_streams","v:0","-show_entries","stream=duration",
+   "-of","default=nw=1:nk=1",file.absoluteFilePath()});
+  if(probe.waitForFinished(10000)&&probe.exitStatus()==QProcess::NormalExit&&!probe.exitCode()){
+   const double seconds=probe.readAllStandardOutput().trimmed().toDouble();
+   if(seconds>0&&seconds<=86400)duration=quint64(std::ceil(seconds*1000));
+  }
+ }
  if(!duration)return QObject::tr("Could not decode the video or determine its duration.");
  return stage(doc,nullptr,{},source,duration,nullptr);
 }

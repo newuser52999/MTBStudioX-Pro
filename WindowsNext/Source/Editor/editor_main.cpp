@@ -10,6 +10,7 @@
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QFile>
+#include <QDir>
 #include <QSettings>
 #include <QStyleFactory>
 #include <QElapsedTimer>
@@ -41,6 +42,14 @@ int main(int argc,char** argv){
  parser.addOption(cinema_test);
  QCommandLineOption cinema_full("cinema-test-1080p","Render and verify a 9-second Full HD cinema project.","folder");
  parser.addOption(cinema_full);
+ QCommandLineOption cinema_qhd("cinema-test-1440p","Render and verify a 2560 x 1440 project.","folder");
+ QCommandLineOption cinema_uhd("cinema-test-4k","Render and verify a 3840 x 2160 project.","folder");
+ QCommandLineOption cinema_8k("cinema-test-8k","Render and verify a 7680 x 4320 three-shot sample.","folder");
+ parser.addOption(cinema_8k);
+ QCommandLineOption cinema_gpu("cinema-gpu-test","Test hardware OpenGL rendering at 1080p, 1440p, 4K and 8K.","folder");
+ parser.addOption(cinema_qhd);
+ parser.addOption(cinema_uhd);
+ parser.addOption(cinema_gpu);
  QCommandLineOption startup_check(QStringLiteral("startup-check"),QStringLiteral("Print the time until the first window is painted, then exit."));
  parser.addOption(startup_check);
  parser.addPositionalArgument(QStringLiteral("project"),QStringLiteral("Project (.mtbx) to open."));
@@ -55,8 +64,20 @@ int main(int argc,char** argv){
  QFile theme(QStringLiteral(":/editor/darktheme.qss"));
  if(theme.open(QIODevice::ReadOnly))app.setStyleSheet(QString::fromUtf8(theme.readAll()));
 
- if(parser.isSet(cinema_full))return mtb::editor::cinema::test(parser.value(cinema_full),true);
- if(parser.isSet(cinema_test))return mtb::editor::cinema::test(parser.value(cinema_test),false);
+ if(parser.isSet(cinema_gpu)){
+  const QDir root(parser.value(cinema_gpu));
+  for(int i=2;i<=5;++i){
+   const auto folder=root.filePath(i==2?"1080p":i==3?"1440p":i==4?"4k":"8k");
+   const auto code=mtb::editor::cinema::test(folder,i,true);
+   if(code)return code;
+  }
+  return 0;
+ }
+ if(parser.isSet(cinema_8k))return mtb::editor::cinema::test(parser.value(cinema_8k),5);
+ if(parser.isSet(cinema_uhd))return mtb::editor::cinema::test(parser.value(cinema_uhd),4);
+ if(parser.isSet(cinema_qhd))return mtb::editor::cinema::test(parser.value(cinema_qhd),3);
+ if(parser.isSet(cinema_full))return mtb::editor::cinema::test(parser.value(cinema_full),2);
+ if(parser.isSet(cinema_test))return mtb::editor::cinema::test(parser.value(cinema_test),0);
  const qint64 app_ms=since_start.elapsed();
  mtb::editor::MainWindow window;
  const qint64 built_ms=since_start.elapsed();

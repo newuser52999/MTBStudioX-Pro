@@ -37,6 +37,12 @@ jobs:
         run: cmake -S WindowsNext -B build-next -A x64 -DBUILD_TESTING=ON -DMTB_FULL_TEST_SUITE=ON "-DMTB_BUILD_VERSION=${{ steps.version.outputs.version }}" "-DMTB_BUILD_COMMIT=${{ github.sha }}"
       - name: Build full regression suite and application
         run: cmake --build build-next --config Release --parallel 8
+      - name: Exercise bundled codecs with the native video export arguments
+        shell: pwsh
+        run: |
+          $env:PATH = "$(Resolve-Path 'build-next/Release/media');$env:PATH"
+          python WindowsNext/Tests/video_roundtrip.py build-next/Release/video_output_test.exe
+          if ($LASTEXITCODE -ne 0) { throw 'Bundled codec export failed' }
       - name: Check the version stamped into the executable
         shell: pwsh
         run: |
@@ -118,6 +124,7 @@ jobs:
           path: |
             build-next/Release/MTBStudioX Pro.exe
             build-next/Release/resize_rgba.cso
+            build-next/Release/media/**
           if-no-files-found: error
       # Debug symbols for reading crash dumps from this exact build. Published
       # as a separate ZIP; never inside the download players use.
@@ -196,7 +203,7 @@ jobs:
           MTBStudioX Pro ${BUILD_VERSION}
           Branch ${GITHUB_REF_NAME}, commit ${GITHUB_SHA}
 
-          Run "MTBStudioX Pro.exe". Keep resize_rgba.cso in the same folder.
+          Run "MTBStudioX Pro.exe". Keep resize_rgba.cso and the media directory in the same folder.
 
           Needs Windows 10 or 11 (64-bit) and a DirectX 12 graphics card.
           The Visual C++ runtime is built in; nothing else to install.
@@ -209,7 +216,7 @@ jobs:
           Copyright 2026 MTBSTUDIOX. All rights reserved.
           README
           sed -i 's/^          //' artifact/app/README.txt
-          (cd artifact/app && zip -q -9 "../../$out/MTBStudioX-Pro-$version-x64.zip" "MTBStudioX Pro.exe" resize_rgba.cso README.txt)
+          (cd artifact/app && zip -q -9 -r "../../$out/MTBStudioX-Pro-$version-x64.zip" "MTBStudioX Pro.exe" resize_rgba.cso README.txt media)
           (cd artifact/symbols && zip -q -9 "../../$out/MTBStudioX-Pro-$version-symbols.zip" "MTBStudioX Pro.pdb")
           git archive --format=zip -9 -o "$out/source.zip" "$GITHUB_SHA"
           cp artifact/tests/ctest-results.xml artifact/tests/ctest-log.txt "$out/"

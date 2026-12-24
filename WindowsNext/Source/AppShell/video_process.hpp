@@ -19,7 +19,11 @@ inline Path ffmpeg(){
  wchar_t path[32768]{};
  auto n=GetModuleFileNameW(nullptr,path,32768);
  if(!n||n>=32768)return {};
- return Path(path).parent_path()/L"ffmpeg.exe";
+ const auto folder=Path(path).parent_path();
+ const auto bundled=folder/L"media"/L"ffmpeg.exe";
+ std::error_code ec;
+ // Older portable releases used an app-local executable at the root.
+ return std::filesystem::is_regular_file(bundled,ec)?bundled:folder/L"ffmpeg.exe";
 }
 class Process {
  Handle process,pipe;

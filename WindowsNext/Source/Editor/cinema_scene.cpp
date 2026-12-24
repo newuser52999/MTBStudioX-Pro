@@ -8,7 +8,10 @@ namespace mtb::editor::cinema {
 using V=QVector3D;
 
 QSize Recipe::size()const{
- return quality==2?QSize(1920,1080):quality==1?QSize(1280,720):QSize(640,360);
+ static constexpr std::array<QSize,6> sizes{{
+  {640,360},{1280,720},{1920,1080},{2560,1440},{3840,2160},{7680,4320}
+ }};
+ return quality>=0&&quality<int(sizes.size())?sizes[quality]:QSize{};
 }
 bool Recipe::validate(){
  cuts.clear();frames=0;

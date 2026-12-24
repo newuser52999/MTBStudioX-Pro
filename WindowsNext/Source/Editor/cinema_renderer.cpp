@@ -1,4 +1,6 @@
 #include "cinema_renderer.hpp"
+#include <QCoreApplication>
+#include <QDir>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -78,7 +80,8 @@ QString Renderer::init(QOffscreenSurface& surface,const Scene& scene,QSize size)
  r.shadow=std::make_unique<Fbo>(512,512);
  QOpenGLFramebufferObjectFormat target;
  target.setAttachment(Fbo::Depth);
- target.setSamples(4);
+ // At 8K four multisamples alone would exceed 1 GiB of color/depth buffers.
+ target.setSamples(size.height()>2160?0:4);
  r.screen=std::make_unique<Fbo>(size,target);
  if(!r.shadow->isValid()||!r.screen->isValid())return QObject::tr("Could not allocate the cinema frame.");
  gl->glBindTexture(GL_TEXTURE_2D,r.shadow->texture());
@@ -133,19 +136,96 @@ QImage Renderer::frame(const Scene& scene,int index){
  return ok?image:QImage{};
 }
 
+bool RenderInfo::hardware()const{
+ const auto name=driver.toLower();
+ for(const auto* cpu:{"llvmpipe","softpipe","swrast","software","swiftshader","basic render","warp","gdi generic"})
+  if(name.contains(cpu))return false;
+ for(const auto* gpu:{"nvidia","geforce","quadro","radeon","amd","intel","arc(tm)","adreno"})
+  if(name.contains(gpu))return true;
+ return false;
+}
+
+QString media_tool(const QString& name){
+#ifdef _WIN32
+ // Never search the project, current directory or PATH for Windows helpers.
+ const QDir app(QCoreApplication::applicationDirPath());
+ const QFileInfo file(app.filePath("media/"+name+".exe"));
+ return file.isFile()&&file.isExecutable()?file.absoluteFilePath():QString{};
+#else
+ return QStandardPaths::findExecutable(name);
+#endif
+}
+
+namespace {
+QStringList codec_options(const QString& codec,QSize size){
+ if(codec=="libx264"){
+  QStringList args{"-c:v",codec,"-crf","17","-pix_fmt","yuv420p"};
+  if(size.height()>=2160){
+   // Bound lookahead and rate for UHD, including a 30 s take under 128 MiB.
+   args<<"-preset"<<"veryfast"<<"-threads"<<"4"<<"-x264-params"<<"ref=2:rc-lookahead=6:keyint=24"
+       <<"-maxrate"<<"32M"<<"-bufsize"<<"32M";
+  }
+  return args;
+ }
+ const QString bitrate=size.height()>=2160?"30M":size.height()>=1440?"20M":"12M";
+ return {"-c:v",codec,"-b:v",bitrate,"-pix_fmt","nv12"};
+}
+
+QString choose_encoder(const QString& exe,const QString& dimensions,QSize size,const RenderInfo& info){
+#ifdef _WIN32
+ if(info.hardware()){
+  QStringList candidates{"h264_nvenc","h264_qsv","h264_amf"};
+  if(info.driver.contains("Intel",Qt::CaseInsensitive))candidates.move(1,0);
+  else if(info.driver.contains("Radeon",Qt::CaseInsensitive)||info.driver.contains("AMD",Qt::CaseInsensitive))
+   candidates.move(2,0);
+  // A listed encoder can be missing its driver or reject UHD. Encode a
+  // frame at the actual size before committing to a hardware session.
+  for(const auto& codec:candidates){
+   if(QThread::currentThread()->isInterruptionRequested())break;
+   QProcess check;
+   QStringList args{"-nostdin","-v","error","-f","lavfi","-i","color=size="+dimensions+":rate=24",
+                    "-frames:v","1","-an"};
+   args+=codec_options(codec,size);
+   args<< "-f"<<"null"<<"-";
+   check.start(exe,args);
+   if(!check.waitForFinished(10000)){check.kill();check.waitForFinished(2000);continue;}
+   if(check.exitStatus()==QProcess::NormalExit&&check.exitCode()==0)return codec;
+  }
+ }
+#else
+ Q_UNUSED(exe)
+ Q_UNUSED(dimensions)
+ Q_UNUSED(size)
+ Q_UNUSED(info)
+#endif
+ return "libx264";
+}
+}
+
 QString encode_movie(QOffscreenSurface& surface,const Scene& scene,const QString& output,
-                     const std::function<void(int)>& progress){
- const auto encoder=QStandardPaths::findExecutable("ffmpeg");
- const auto probe=QStandardPaths::findExecutable("ffprobe");
+                     RenderInfo& info,const std::function<void(int,const QString&)>& progress){
+ info={};
+ const auto encoder=media_tool("ffmpeg");
+ const auto probe=media_tool("ffprobe");
+#ifdef _WIN32
+ if(encoder.isEmpty()||probe.isEmpty())return QObject::tr("Missing media/ffmpeg.exe or media/ffprobe.exe. Repair the editor installation or extract the entire portable ZIP.");
+#else
  if(encoder.isEmpty()||probe.isEmpty())return QObject::tr("Install FFmpeg with libx264 and ffprobe on PATH to render MP4.");
+#endif
  const auto size=scene.recipe.size();
  Renderer renderer;
  auto error=renderer.init(surface,scene,size);
  if(!error.isEmpty())return error;
+ info.driver=renderer.driver();
+ const auto dimensions=QString("%1x%2").arg(size.width()).arg(size.height());
+ info.codec=choose_encoder(encoder,dimensions,size,info);
+ progress(0,info.codec);
  QProcess process;
- process.start(encoder,{"-nostdin","-v","error","-f","rawvideo","-pixel_format","rgb24",
-   "-video_size",QString("%1x%2").arg(size.width()).arg(size.height()),"-framerate",QString::number(fps),
-   "-i","pipe:0","-an","-c:v","libx264","-crf","17","-pix_fmt","yuv420p","-movflags","+faststart",output});
+ QStringList args{"-nostdin","-v","error","-f","rawvideo","-pixel_format","rgb24",
+   "-video_size",dimensions,"-framerate",QString::number(fps),"-i","pipe:0","-an"};
+ args+=codec_options(info.codec,size);
+ args<<"-movflags"<<"+faststart"<<output;
+ process.start(encoder,args);
  if(!process.waitForStarted())return process.errorString();
  auto abort=[&](QString reason){
   process.kill();process.waitForFinished(5000);
@@ -161,13 +241,13 @@ QString encode_movie(QOffscreenSurface& surface,const Scene& scene,const QString
   // Bound the pipe even if encoding falls behind the GPU.
   while(process.bytesToWrite()>0)
    if(!process.waitForBytesWritten(15000))return abort(QObject::tr("Encoder stopped responding."));
-  progress(i+1);
+  progress(i+1,info.codec);
  }
  process.closeWriteChannel();
  if(!process.waitForFinished(60000)||process.exitStatus()!=QProcess::NormalExit||process.exitCode())
   return abort(QObject::tr("Encoding failed."));
  if(QFileInfo(output).size()>128*1024*1024)return QObject::tr("Film exceeds 128 MiB. Choose a lower resolution.");
- process.start(probe,{"-v","error","-count_frames","-show_entries",
+ process.start(probe,{"-v","error","-threads","4","-count_frames","-show_entries",
   "stream=codec_name,width,height,nb_read_frames,pix_fmt,avg_frame_rate","-of","json",output});
  if(!process.waitForFinished(60000)||process.exitStatus()!=QProcess::NormalExit||process.exitCode())
   return abort(QObject::tr("Video verification failed."));

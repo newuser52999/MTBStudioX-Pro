@@ -1,6 +1,6 @@
 # MTBStudioX Pro video
 
-Extract the Windows package to a writable folder. Run **Setup-Video.cmd** once to download FFmpeg with WinGet, or place a trusted static Windows x64 build of ffmpeg.exe beside MTBStudioX Pro.exe. FFmpeg is a separate dependency. The app never downloads software or uploads recordings. The setup helper uses the Gyan.FFmpeg package and checks for libx264. Optional software codecs use libx265 and libsvtav1.
+Extract the whole Windows package. The editor and runtime use the included `media/ffmpeg.exe` and `media/ffprobe.exe` without a separate installation. Keep the media folder beside the programs. Setup-Video.cmd is only needed for older standalone builds. The app never downloads software or uploads recordings. CPU encoders are libx264, libx265 and libaom-av1.
 
 ## Record the DirectX preview
 

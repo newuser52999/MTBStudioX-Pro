@@ -1,6 +1,7 @@
 // Exercises the same dialog, GL driver, worker, H.264 encoder and project
 // transactions as the editor. Run --cinema-test in a fresh output folder.
 #include "cinema_dialog.hpp"
+#include "cinema_renderer.hpp"
 #include "cinema_project.hpp"
 #include "editor_document.hpp"
 #include "glb_mesh.hpp"
@@ -28,7 +29,7 @@ namespace mtb::editor::cinema {
 namespace {
 QImage wait_picture(QLabel* picture){
  QElapsedTimer elapsed;elapsed.start();
- while(picture->pixmap().isNull()&&elapsed.elapsed()<5000){
+ while(picture->pixmap().isNull()&&elapsed.elapsed()<15000){
   QApplication::processEvents(QEventLoop::AllEvents,20);QThread::msleep(5);
  }
  return picture->pixmap().toImage();
@@ -86,7 +87,9 @@ bool smoke(QString& report){
  return true;
 }
 
-int test(const QString& output,bool full_hd){
+int test(const QString& output,int quality,bool require_gpu){
+ // The 8K smoke clip covers all three angles in one second.
+ const bool production=quality>=2&&quality<=4;
  QDir root(output);
  if(output.isEmpty()||!root.mkpath("."))return 1;
  QFile report(root.absoluteFilePath("cinema-test.txt"));
@@ -104,15 +107,17 @@ int test(const QString& output,bool full_hd){
  VERIFY(r.name=="Ember"&&r.height==1.85);
  r.shots="wide:0";VERIFY(!r.validate());
  r.shots="track:720,reveal:2";VERIFY(!r.validate());
- if(full_hd){
-  r.shots="wide:72,portrait:48,reveal:96";r.quality=2;r.gait=3;
+ if(production){
+  r.shots="wide:72,portrait:48,reveal:96";r.quality=quality;r.gait=3;
  }else{
-  r.shots="wide:7,portrait:9,reveal:8";r.quality=0;r.gait=2;
+  r.shots="wide:7,portrait:9,reveal:8";r.quality=quality;r.gait=2;
  }
- const quint64 duration_ms=full_hd?9000:1000;
- const quint64 portrait_ms=full_hd?3000:292;
- const quint64 reveal_ms=full_hd?5000:667;
+ const quint64 duration_ms=production?9000:1000;
+ const quint64 portrait_ms=production?3000:292;
+ const quint64 reveal_ms=production?5000:667;
  VERIFY(r.validate());
+ VERIFY(Recipe::from(doc.character(),r.settings()).quality==quality);
+ log<<"Resolution "<<r.size().width()<<" x "<<r.size().height()<<Qt::endl;
  doc.apply("Set shots",[&]{doc.state()["cinema"]=r.settings();return true;});
  const auto before=doc.snapshot();
  QElapsedTimer elapsed;
@@ -127,7 +132,7 @@ int test(const QString& output,bool full_hd){
   auto* progress=dialog->findChild<QProgressBar*>();
   if(!started){
    started=true;
-   if(auto* slider=dialog->findChild<QSlider*>())slider->setValue(full_hd?91:10);
+   if(auto* slider=dialog->findChild<QSlider*>())slider->setValue(production?91:10);
    if(auto* preview=dialog->findChild<QLabel*>("CinemaPreview"))
     log<<"Renderer "<<preview->toolTip()<<Qt::endl;
    dialog->grab().save(root.absoluteFilePath("cinema.png"));
@@ -138,7 +143,7 @@ int test(const QString& output,bool full_hd){
    for(auto* label:dialog->findChildren<QLabel*>())
     if(!label->text().isEmpty())log<<label->text()<<Qt::endl;
    dialog->reject();
-  }else if(!timed_out&&elapsed.elapsed()>(full_hd?900000:90000)){
+  }else if(!timed_out&&elapsed.elapsed()>(quality>=2?1200000:90000)){
    timed_out=true;
    log<<"Render timed out"<<Qt::endl;
    dialog->reject();
@@ -148,11 +153,15 @@ int test(const QString& output,bool full_hd){
   }
  });
  monitor.start(200);
- const auto id=edit(doc,nullptr);
+ RenderInfo info;
+ const auto id=edit(doc,nullptr,&info);
  monitor.stop();
  log<<"Render dialog elapsed "<<elapsed.elapsed()<<" ms"<<Qt::endl;
  VERIFY(!timed_out);
+ log<<"Film renderer "<<info.driver<<Qt::endl;
+ log<<"Encoder "<<info.codec<<Qt::endl;
  VERIFY(id!=0);
+ if(require_gpu)VERIFY(info.hardware());
  VERIFY(doc.session().assets().records().size()==2);
  const auto* model=doc.session().assets().find(id);
  GlbMesh mesh;
@@ -184,7 +193,7 @@ int test(const QString& output,bool full_hd){
    return wait_picture(picture);
   };
   const auto first=seek(0);
-  const auto second=seek(full_hd?4.0:.4);
+  const auto second=seek(production?4.0:.4);
   VERIFY(!first.isNull()&&!second.isNull()&&first!=second);
   log<<"Timeline picture "<<second.width()<<" x "<<second.height()<<Qt::endl;
   // Allow one pixel for Qt scaling. A 1088-row H.264 storage buffer

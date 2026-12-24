@@ -1040,6 +1040,18 @@ if(BUILD_TESTING)
  endforeach()
 endif()
 
+# One verified download for both the native runtime and the Qt editor.
+if(WIN32)
+ set(MTB_FFMPEG_ARCHIVE "" CACHE FILEPATH "Optional offline copy of ffmpeg-9.1-essentials_build.zip")
+ add_custom_target(mtbstudiox_media
+  COMMAND "${CMAKE_COMMAND}" "-Darchive=${MTB_FFMPEG_ARCHIVE}"
+          "-Dcache=${CMAKE_CURRENT_BINARY_DIR}/codec-cache"
+          "-Ddestination=$<TARGET_FILE_DIR:mtbstudiox_pro>"
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/Source/Editor/bundle_ffmpeg.cmake"
+  VERBATIM)
+ add_dependencies(mtbstudiox_pro mtbstudiox_media)
+endif()
+
 # Optional Qt 6 editor (owner-approved 2026-12-14, see
 # docs/CLAUDE_QT_GUI_HANDOFF.md). A separate executable over the same Core
 # headers; OFF by default so the native runtime and all tests are unchanged.
