@@ -13,6 +13,7 @@ on:
       - 'WindowsNext/Source/**'
       - 'WindowsNext/CMakeLists.txt'
       - 'WindowsNext/tools/*cinema*.ps1'
+      - 'tools/CinemaSetup/**'
       - 'WindowsNext/tools/run_editor_self_test.ps1'
       - '.github/workflows/windows-qt-editor.yml'
   pull_request:
@@ -23,6 +24,7 @@ on:
       - 'WindowsNext/Source/**'
       - 'WindowsNext/CMakeLists.txt'
       - 'WindowsNext/tools/*cinema*.ps1'
+      - 'tools/CinemaSetup/**'
       - 'WindowsNext/tools/run_editor_self_test.ps1'
       - '.github/workflows/windows-qt-editor.yml'
 permissions:
@@ -211,3 +213,59 @@ jobs:
           path: dist/MTBStudioX-Cinema-*.zip
           if-no-files-found: error
           compression-level: 0
+
+  setup:
+    needs: editor
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v6
+        with:
+          name: MTBStudioX-Pro-Editor-x64
+          path: dist
+      - uses: actions/download-artifact@v6
+        with:
+          name: MTBStudioX-Pro-Editor-Setup-x64
+          path: dist
+      - name: Bundle the tested installer and generate its file manifest
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem dist -Filter '*-portable.zip'
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath dist
+          $installer = Get-ChildItem dist -Filter '*-setup.exe'
+          ./tools/CinemaSetup/Build.ps1 -Installer $installer.FullName -App 'dist/MTBStudioX Pro Editor' -Output 'dist/MTBStudioX-Cinema-GPU-Setup.exe'
+      - uses: actions/upload-artifact@v6
+        with:
+          name: MTBStudioX-Cinema-GPU-Setup-x64
+          path: dist/MTBStudioX-Cinema-GPU-Setup.exe
+          if-no-files-found: error
+          compression-level: 0
+
+  setup-check:
+    needs: setup
+    runs-on: windows-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        resolution: ['1080p', '1440p', '4k', '8k']
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v6
+        with:
+          name: MTBStudioX-Cinema-GPU-Setup-x64
+          path: dist
+      - name: Test Windows desktop setup, repeat run, film verification and uninstall
+        shell: pwsh
+        run: ./tools/CinemaSetup/Test-Windows.ps1 -Setup dist/MTBStudioX-Cinema-GPU-Setup.exe -Resolution '${{ matrix.resolution }}'
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: setup-check-${{ matrix.resolution }}
+          path: evidence/*.zip
+          if-no-files-found: warn

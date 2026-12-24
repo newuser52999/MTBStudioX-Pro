@@ -10,21 +10,9 @@ param(
 $ErrorActionPreference = 'Stop'
 $Exe = (Resolve-Path -LiteralPath $Exe).Path
 $Folder = (New-Item -ItemType Directory -Path $Folder).FullName
-function Expand-TestDependency($Url, $Sha256, $Name) {
-  $file = Join-Path $Folder ($Url.Split('/')[-1])
-  curl.exe --fail --silent --show-error --location --retry 3 --max-time 180 -o $file $Url
-  if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $file).Hash -ne $Sha256) {
-    throw "Failed to download or verify $Name"
-  }
-  $dest = Join-Path $Folder $Name
-  7z.exe x -y "-o$dest" $file | Out-Null
-  if ($LASTEXITCODE -ne 0) { throw "Could not extract $Name" }
-  return $dest
-}
 if ($Software) {
-  $mesa = Expand-TestDependency 'https://github.com/pal1000/mesa-dist-win/releases/download/26.3.2/mesa3d-26.3.2-release-msvc.7z' 'c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08' 'mesa'
-  $gl = Get-ChildItem $mesa -Recurse -Filter opengl32.dll | Where-Object { $_.Directory.Name -eq 'x64' } | Select-Object -First 1
-  if (!$gl) { throw 'Missing x64 OpenGL' }
+  . "$PSScriptRoot/cinema_mesa.ps1"
+  $gl = Get-CinemaTestDriver -Folder $Folder
   $app = Join-Path $Folder 'editor'
   Copy-Item -LiteralPath (Split-Path $Exe) -Destination $app -Recurse
   Copy-Item -Path (Join-Path $gl.DirectoryName '*.dll') -Destination $app
