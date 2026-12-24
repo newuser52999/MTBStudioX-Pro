@@ -298,4 +298,49 @@ int main(){
     CHECK(tuning.snapshot&&!state().mask&&prompt.find("three slow resize jobs")!=std::string::npos);
     CHECK(tuning.gpu_message.find("Automatic performance review")!=std::string::npos);
     std::cout<<"PASS device loss, damaged cache and explicit recovery\n";
+
+    // Force just the learning-file backup rotation to fail in this
+    // disposable profile. The smaller, separate health store is writable.
+    const auto backup=dir/"learning.mtblearn.bak";
+    if(fs::exists(backup))fs::rename(backup,dir/"earlier.bak");
+    CHECK(fs::create_directory(backup));
+    work.device="Test adapter / blocked learning store";
+    work.slowdown=Method::Original;
+    work.evaluate_gpu=[&](gpu::Proposal proposal,const auto&){
+        ++calls;
+        gpu::Study s;
+        s.identity=work.device+" / tile "+std::to_string(proposal.width())+"x8";
+        s.device_lost=true;
+        return s;
+    };
+    const auto lost_write=run();
+    CHECK(!lost_write.snapshot&&lost_write.error.find("Learning update failed")!=std::string::npos);
+    CHECK(state().paused()&&state().revision==1);
+    // A mixed retest passes one old exclusion and discovers a new one.
+    // Both must stay blocked until the successful observations are durable.
+    work.explicit_retest=true;
+    work.gpu_event={Fault::Allocation,Method::Original,0,work.device};
+    work.evaluate_gpu=[&](gpu::Proposal proposal,const auto&){
+        ++calls;
+        gpu::Study s;
+        s.identity=work.device+" / tile "+std::to_string(proposal.width())+"x8";
+        s.adapter="fixture";
+        s.area={Method::Area,12,50,10,0,true,{},"",Fault::None};
+        s.quad={Method::Quad,0,0,0,0,false,{},"mismatch",Fault::Mismatch};
+        return s;
+    };
+    const auto mixed=run();
+    CHECK(!mixed.snapshot&&mixed.error.find("Learning update failed")!=std::string::npos);
+    CHECK(state().paused()&&(state().mask&gpu::bit(Method::Quad))&&state().revision==2);
+    const auto held=state();
+    CHECK(!run().snapshot&&held.same(state()));
+    CHECK(fs::remove(backup));
+    work.explicit_retest=false;
+    work.gpu_event={};
+    count=calls;
+    CHECK(run().snapshot&&calls==count&&held.same(state()));
+    work.explicit_retest=true;
+    CHECK(run().snapshot&&calls==count+1&&state().mask==gpu::bit(Method::Quad));
+    CHECK(state().revision==3);
+    std::cout<<"PASS device and shader exclusions survive a failed learning save and release only after successful retest\n";
 }

@@ -980,11 +980,25 @@ inline Result run(const fs::path& dir, const sim_make::AiPolicy& policy, LocalLl
             // the latest disk snapshot, even if a second window learned first.
             Writer writer(dir/"automatic.lock");
             if(!writer.acquired()) return fail("Learning file busy. Retry the test.");
-            current=writable_snapshot(path);
-            if(!current) return fail("Learning file needs recovery. No changes saved.");
             if(cancelled || !enabled(dir)) return fail("Learning cancelled.");
-            if(result.checked_gpu&&!gpu::Health::load(dir,request.device).same(result.before))
+            auto protected_state=result.before;
+            if(result.checked_gpu&&!gpu::Health::load(dir,request.device).same(protected_state))
                 return fail("GPU incident during testing. No shaders activated. Retest required.");
+            // A full or unwritable learning store must not forget a new
+            // device or shader fault. Persist only stricter limits first.
+            // Keep prior exclusions until all retest observations commit.
+            if(result.checked_gpu&&!protected_state.damaged&&(result.after.mask&~protected_state.mask)){
+                if(cancelled||!enabled(dir)||!render_research::gpu_enabled(dir))
+                    return fail("Learning cancelled.");
+                protected_state.mask|=result.after.mask;
+                ++protected_state.revision;
+                if(!protected_state.save(dir,request.device))
+                    return fail("Cannot save GPU health. No shaders activated.");
+                result.after.revision=protected_state.revision;
+            }
+            current=writable_snapshot(path);
+            if(!current) return fail("Learning file needs recovery. No observations saved.");
+            if(cancelled || !enabled(dir)) return fail("Learning cancelled.");
             if(result.study_pressure){
                 if(!render_research::gpu_enabled(dir)||cancelled)return fail("Learning cancelled.");
                 if(!gpu::record_pressure(dir,request.device,gpu::PressureHistory::utc(),&result.retry_delay))
@@ -1006,7 +1020,7 @@ inline Result run(const fs::path& dir, const sim_make::AiPolicy& policy, LocalLl
             }),batch.end());
             if(!batch.empty()&&!current->record_and_save(std::move(batch),path,result.changed,true))
                 return fail("Learning update failed. Check space and file permissions.");
-            if(result.checked_gpu&&!result.after.same(result.before)){
+            if(result.checked_gpu&&!result.after.same(protected_state)){
                 if(cancelled||!enabled(dir)||!render_research::gpu_enabled(dir))
                     return fail("Learning cancelled.");
                 ++result.after.revision;

@@ -221,6 +221,8 @@ Use `record_benchmark_evidence` with runs from an independent benchmark runner. 
 
 ## Persistence and recovery
 
+When a GPU study finds a new device or shader fault, it writes the exclusion to the separate health file before saving observations. If the learning store is full or its backup cannot be replaced, existing and newly recorded exclusions stay in force. An explicit **Retest** can clear a restriction only after its results are saved.
+
 The reference library uses the MTBKNOWLEDGE header. The experiment store uses MTBLEARN. The default file limit is 32 MiB. Saves stage a replacement and validate the previous file before rotating it to `.bak`. If the primary fails validation, the loader tries the backup. The checksum detects accidental corruption. Source trust requires independent evidence.
 
 The default experiment capacity is 4,096 records. Verified failures are protected from eviction. A stronger observation can update an existing record with the same content identity. A failed batch commit leaves the previous in-memory records available. Use a single writer per file across processes.
