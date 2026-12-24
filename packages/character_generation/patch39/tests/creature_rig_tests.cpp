@@ -59,6 +59,19 @@ int main() {
     !separated(quad.rig,"front_right")||!separated(quad.rig,"rear_left")||
     !separated(quad.rig,"rear_right")) return 12;
  if(!separated(bird.rig,"left_leg")||!separated(bird.rig,"right_leg")) return 13;
+ const auto foot_faces_forward=[&](const procgen::CharacterRig& rig,const std::string& prefix) {
+  const auto* upper=joint_by_name(rig,prefix+"_upper");
+  const auto* foot=joint_by_name(rig,prefix+"_foot");
+  if(upper==nullptr||foot==nullptr) return false;
+  return std::abs((foot->bind_position.x-upper->bind_position.x)-0.12)<1.0e-9&&
+         std::abs(foot->bind_position.z-upper->bind_position.z)<1.0e-9;
+ };
+ if(!foot_faces_forward(quad.rig,"front_left")||
+    !foot_faces_forward(quad.rig,"front_right")||
+    !foot_faces_forward(quad.rig,"rear_left")||
+    !foot_faces_forward(quad.rig,"rear_right")) return 17;
+ if(!foot_faces_forward(bird.rig,"left_leg")||
+    !foot_faces_forward(bird.rig,"right_leg")) return 18;
  for(const auto* side_name:{"left_leg_0","left_leg_1","left_leg_2",
                             "right_leg_0","right_leg_1","right_leg_2"})
   if(!separated(insect.rig,side_name)) return 14;
@@ -78,5 +91,5 @@ int main() {
   const double right_foot_dx=right_foot->bind_position.x-right_lower->bind_position.x;
   if(!(left_knee<0.0&&right_knee>0.0&&left_foot_dx<0.0&&right_foot_dx>0.0)) return 16;
  }
- std::cout<<"creature_rig_tests: 16 checks passed\n"; return 0;
+ std::cout<<"creature_rig_tests: 18 checks passed\n"; return 0;
 }

@@ -33,7 +33,7 @@ void add_leg(procgen::CharacterRig& rig,const std::string& name,std::int32_t par
  add_joint(rig,name+"_lower",upper,{x+bend_sign*0.10,y-length*lower_fraction,z});
  const auto lower=index_of(rig);
  if(insect) add_joint(rig,name+"_foot",lower,{x+bend_sign*0.18,y-length,z});
- else add_joint(rig,name+"_foot",lower,{x,y-length,z+0.12});
+ else add_joint(rig,name+"_foot",lower,{x+0.12,y-length,z});
 }
 }
 bool validate_creature_rig(const procgen::CharacterRig& rig) noexcept {
