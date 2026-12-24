@@ -147,6 +147,7 @@ public:
     explicit CreativeKnowledgeArchive(std::string repository_id)
         : repository_id_(std::move(repository_id)) {}
     const std::vector<CreativeKnowledgeRecord>& records() const noexcept { return records_; }
+    const std::string& repository_id() const noexcept { return repository_id_; }
 
     // Experiment IDs are immutable audit identities. Re-importing an ID is
     // rejected rather than overwriting its original outcome, evidence or lesson.
