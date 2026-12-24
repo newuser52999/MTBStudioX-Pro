@@ -4,6 +4,8 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iomanip>
+#include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -516,6 +518,51 @@ int main() {
   check(restored.load_from_file_with_backup(file) && restored.size() == 4,
     "Backup recovery restores prior verified learning records");
   check(restored.retired_count() == 3, "Retired-record count persists");
+
+  // V2 payload fixture: measured metric has no hardware identity. Loading
+  // must migrate it to LegacyUnclassified before V3 hardware validation.
+  {
+    std::ostringstream legacy_canonical;
+    legacy_canonical << 1 << '|' << "algo:legacy" << '|'
+      << "AAA Racing" << '|' << "legacy parameters" << '|'
+      << 0 << '|' << "" << '|' << "Legacy measured benchmark" << '|'
+      << "frame_time_ms" << '|' << std::setprecision(17) << 16.0 << '|'
+      << "amd-igpu" << '|' << "" << '|' << "" << '|' << "legacy" << '|' << "MIT";
+    const auto legacy_hash = learning_detail::hex64(
+        learning_detail::fnv1a64(legacy_canonical.str()));
+    std::ostringstream legacy_payload;
+    legacy_payload << "V2 1 0\n"
+      << std::quoted(std::string("lr:legacy-v2")) << ' '
+      << std::quoted(legacy_hash) << ' ' << 1 << ' '
+      << std::quoted(std::string("algo:legacy")) << ' '
+      << std::quoted(std::string("AAA Racing")) << ' '
+      << std::quoted(std::string("legacy parameters")) << ' '
+      << 0 << ' ' << std::quoted(std::string()) << ' '
+      << std::quoted(std::string("Legacy measured benchmark")) << ' '
+      << std::quoted(std::string("frame_time_ms")) << ' '
+      << 16.0 << ' ' << static_cast<unsigned>(BenchmarkEvidenceKind::Measured) << ' '
+      << std::quoted(std::string("amd-igpu")) << ' '
+      << 0.8 << ' ' << 5 << ' ' << 1 << ' '
+      << std::quoted(std::string()) << ' '
+      << std::quoted(std::string()) << ' '
+      << std::quoted(std::string("legacy source")) << ' '
+      << std::quoted(std::string("MIT")) << ' ' << 0 << '\n';
+    const auto legacy_file = dir / "legacy-v2.mtblearn";
+    {
+      std::ofstream out(legacy_file, std::ios::binary | std::ios::trunc);
+      out << learning_detail::wrap("MTBLEARN", legacy_payload.str());
+    }
+    EnhancedEpisodicMemoryStore migrated(4);
+    check(migrated.load_from_file(legacy_file),
+      "V2 measured benchmark without device identity migrates instead of failing load");
+    const auto legacy_records = migrated.recall(
+        "legacy measured benchmark", StudioDomain::Game, 2, false,
+        RecallPurpose::AllEvidence);
+    check(legacy_records.size() == 1 &&
+          legacy_records.front().benchmark_evidence ==
+            BenchmarkEvidenceKind::LegacyUnclassified,
+      "Migrated V2 benchmark is not falsely treated as measured hardware evidence");
+  }
 
   const auto measured_recall = restored.recall(
       "lateral error", StudioDomain::Game, 4, false,
