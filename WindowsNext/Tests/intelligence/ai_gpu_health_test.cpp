@@ -152,7 +152,7 @@ int main(){
     work.gpu_event=failed;
     unsigned calls=0,blocked=0;
     unsigned pressure=0;
-    bool bad=false,competing=false,defer=false,allocation=false,wrong_device=false;
+    bool bad=false,competing=false,defer=false,allocation=false,wrong_device=false,setup=false;
     work.evaluate_gpu=[&](gpu::Proposal proposal,const auto&){
         ++calls;
         blocked=proposal.blocked;
@@ -168,7 +168,7 @@ int main(){
                 s.timing.pairs=7;
                 s.races[0].winner=Method::Direct;
                 s.enlargement=Method::Direct;
-                s.interrupt(Fault::Allocation,true);
+                s.interrupt(setup?Fault::Setup:Fault::Allocation,true);
                 if(wrong_device)s.identity="another adapter";
             }else s.admit_uma({},true);
         }
@@ -219,6 +219,17 @@ int main(){
     gpu::Study removed;
     removed.interrupt(Fault::Allocation,false);
     CHECK(removed.device_lost&&!removed.memory_deferred&&!removed.allocation_failed);
+    allocation=setup=work.explicit_retest=true;
+    const auto unavailable=run();
+    CHECK(unavailable.snapshot&&unavailable.shader.setup_failed&&!unavailable.shader.memory_deferred);
+    CHECK(!unavailable.retry_when_ready&&!unavailable.study_pressure&&!unavailable.shader.timing.pairs);
+    CHECK(unavailable.gpu_message.find("setup unavailable")!=std::string::npos);
+    CHECK(!gpu::load_pressure(dir,work.device).strikes&&state().same(saved));
+    gpu::Health no_blame;
+    no_blame.observe({Fault::Setup,Method::Quad,8,work.device});
+    CHECK(!no_blame.mask);
+    setup=work.explicit_retest=false;
+    std::cout<<"PASS setup failure cannot grant a retest, add memory pressure or exclude a shader\n";
     allocation=wrong_device=true;
     const auto alien=run();
     CHECK(alien.snapshot&&!alien.retry_when_ready&&!alien.study_pressure&&!gpu::load_pressure(dir,work.device).strikes);

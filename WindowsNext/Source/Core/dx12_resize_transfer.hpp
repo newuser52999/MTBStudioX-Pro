@@ -11,20 +11,20 @@ class Dx12ResizeTransfer {
  Microsoft::WRL::ComPtr<ID3D12Resource> upload_,readback_;
  D3D12_PLACED_SUBRESOURCE_FOOTPRINT src_{},dst_{};
  UINT64 src_bytes_=0,dst_bytes_=0;
- static bool buffer(ID3D12Device* d,UINT64 size,D3D12_HEAP_TYPE type,D3D12_RESOURCE_STATES state,Microsoft::WRL::ComPtr<ID3D12Resource>& out){
+ static bool buffer(ID3D12Device* d,UINT64 size,D3D12_HEAP_TYPE type,D3D12_RESOURCE_STATES state,Microsoft::WRL::ComPtr<ID3D12Resource>& out,ai::v2::gpu::Fault* fault){
   D3D12_HEAP_PROPERTIES p{};p.Type=type;p.CreationNodeMask=p.VisibleNodeMask=1;
   D3D12_RESOURCE_DESC r{};r.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;r.Width=size;r.Height=1;r.DepthOrArraySize=1;r.MipLevels=1;r.SampleDesc.Count=1;r.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
-  return SUCCEEDED(d->CreateCommittedResource(&p,D3D12_HEAP_FLAG_NONE,&r,state,nullptr,IID_PPV_ARGS(&out)));
+  return !dx12_failed(d->CreateCommittedResource(&p,D3D12_HEAP_FLAG_NONE,&r,state,nullptr,IID_PPV_ARGS(&out)),fault);
  }
 public:
- bool start(ID3D12Device* d,ID3D12Resource* input,ID3D12Resource* output,const std::vector<std::uint8_t>& rgba,bool readback=true){
+ bool start(ID3D12Device* d,ID3D12Resource* input,ID3D12Resource* output,const std::vector<std::uint8_t>& rgba,bool readback=true,ai::v2::gpu::Fault* fault=nullptr){
   if(!d||!input||!output)return false;
   auto a=input->GetDesc(),b=output->GetDesc();
   if(a.Format!=DXGI_FORMAT_R8G8B8A8_UNORM||b.Format!=a.Format||a.Width>16384||a.Height>16384||b.Width>16384||b.Height>16384||rgba.size()!=a.Width*a.Height*4)return false;
   d->GetCopyableFootprints(&a,0,1,0,&src_,nullptr,nullptr,&src_bytes_);
   d->GetCopyableFootprints(&b,0,1,0,&dst_,nullptr,nullptr,&dst_bytes_);
-  if(!buffer(d,src_bytes_,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ,upload_)||(readback&&!buffer(d,dst_bytes_,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST,readback_)))return false;
-  return write(rgba);
+  if(!buffer(d,src_bytes_,D3D12_HEAP_TYPE_UPLOAD,D3D12_RESOURCE_STATE_GENERIC_READ,upload_,fault)||(readback&&!buffer(d,dst_bytes_,D3D12_HEAP_TYPE_READBACK,D3D12_RESOURCE_STATE_COPY_DEST,readback_,fault)))return false;
+  return write(rgba,fault);
  }
  // Safe only before submission or after the last fence has completed.
  bool write(const std::vector<std::uint8_t>& rgba,ai::v2::gpu::Fault* fault=nullptr)const{

@@ -103,8 +103,8 @@ struct ReuseCheck {
     Race::Samples fresh,retained;
     bool failed=false,invalid_fresh=false;
     unsigned hits=0;
-    bool allocation_failed=false;
-    bool complete()const{return !failed&&!allocation_failed&&hits==7&&fresh.complete()&&retained.complete();}
+    bool allocation_failed=false,setup_failed=false;
+    bool complete()const{return !failed&&!setup_failed&&!allocation_failed&&hits==7&&fresh.complete()&&retained.complete();}
     bool faster()const{
         return complete()&&retained.wins(fresh)>=6&&retained.median()<fresh.median()*0.95;
     }
@@ -173,21 +173,23 @@ struct Study {
     Timing timing;
     Method enlargement=Method::Original;
     std::shared_ptr<const GpuFilters> filters;
-    bool uma_guarded=false,allocation_failed=false;
+    bool uma_guarded=false,allocation_failed=false,setup_failed=false;
     void interrupt(Fault reason,bool active){
         device_lost=!active;
-        memory_deferred=active;
+        setup_failed=active&&reason==Fault::Setup;
+        memory_deferred=active&&!setup_failed;
         allocation_failed=active&&reason==Fault::Allocation;
         filters.reset();
         timing={};
         races={};
         enlargement=Method::Original;
         if(!active)diagnostic+="Adapter unavailable. ";
+        else if(setup_failed)diagnostic+="DX12 resource setup unavailable. Check device support and Retest. ";
         else if(allocation_failed)diagnostic+="GPU study stopped after an allocation failure. ";
     }
     bool admit_uma(const UmaMemory& memory,bool active){
         uma_guarded=true;
-        if(device_lost||memory_deferred)return false;
+        if(device_lost||setup_failed||memory_deferred)return false;
         if(active&&memory.can_resume())return true;
         interrupt(Fault::Budget,active);
         if(active)diagnostic+=memory.valid()?"Radeon 890M GPU study deferred for memory headroom. ":

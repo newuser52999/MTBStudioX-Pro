@@ -168,7 +168,7 @@ public:
    return ok;
   };
   auto test=[&](Method m,const char* entry,Dx12ResizePipeline& pipeline,Trial& trial){
-   if(cancelled||result.memory_deferred||result.device_lost||!d.active())return;
+   if(cancelled||result.memory_deferred||result.setup_failed||result.device_lost||!d.active())return;
    if(proposal.blocked&bit(m)){result.skipped|=bit(m);return;}
    trial.method=m;
    stage=Fault::None;baseline_failed=false;
@@ -181,7 +181,7 @@ public:
      else if(trial.reason!="no measured improvement")trial.fault=Fault::Mismatch;
     }
    }else{trial.reason="pipeline unavailable";trial.fault=Fault::Compile;}
-   if(stage==Fault::Allocation&&!cancelled){
+   if((stage==Fault::Allocation||stage==Fault::Setup)&&!cancelled){
     trial.fault=stage;
     result.interrupt(stage,d.active());
    }
@@ -193,7 +193,7 @@ public:
   test(Method::Half,"halfCS",filters->half_,result.half);
   test(Method::Quad,"quadCS",filters->quad_,result.quad);
   if(cancelled||!d.active()){result.device_lost=!d.active();return result;}
-  if(result.memory_deferred||result.device_lost)return result;
+  if(result.memory_deferred||result.setup_failed||result.device_lost)return result;
 
   if(filters->radeon_&&!result.admit_uma(read_uma_memory(d),d.active()))return result;
   // Each candidate has passed independent small reference images. Compare
@@ -223,7 +223,7 @@ public:
           shape.dw,shape.dh,pixels,&us,&stage)||pixels!=reference){
      trial.fault=stage==Fault::None?Fault::Mismatch:stage;
      trial.passed=false;
-     if(stage==Fault::Allocation){result.interrupt(stage,d.active());return false;}
+     if(stage==Fault::Allocation||stage==Fault::Setup){result.interrupt(stage,d.active());return false;}
      trial.reason="benchmark dispatch or pixel mismatch";
     }else if(n)race.entries[i].elapsed[n-1]=us;
    }
@@ -260,6 +260,7 @@ public:
     auto& check=result.reuse[i];
     check=measure_dx12_reuse(d,filters->pipeline(race.winner),race.shape,cancelled);
     if(cancelled||!d.active()){result.device_lost=!d.active();return result;}
+    if(check.setup_failed){result.interrupt(Fault::Setup,d.active());return result;}
     if(check.allocation_failed){result.interrupt(Fault::Allocation,d.active());return result;}
     if(check.invalid_fresh){
      for(auto* t:{&result.direct,&result.tiled,&result.area,&result.half,&result.quad})

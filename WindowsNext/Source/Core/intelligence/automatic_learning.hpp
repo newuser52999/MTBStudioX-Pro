@@ -680,7 +680,7 @@ inline void study_gpu(const fs::path& dir,LocalLlmProvider& provider,const Input
         result.gpu_message+="\r\n"+health.status();
         return;
     }
-    if(study.memory_deferred){
+    if(study.memory_deferred||study.setup_failed){
         // Never count a partial benchmark as a successful retest. Keep any
         // hard failure already observed before the memory check interrupted it.
         study.filters.reset();
@@ -696,10 +696,10 @@ inline void study_gpu(const fs::path& dir,LocalLlmProvider& provider,const Input
             // reading alone must not continually extend the cooldown.
             result.study_pressure=study.allocation_failed;
             if(result.study_pressure)batch.push_back(study_shortage(work.device));
-            result.retry_when_ready=study.uma_guarded&&!work.memory_retry&&!work.explicit_retest&&!health.paused();
+            result.retry_when_ready=study.memory_deferred&&study.uma_guarded&&!work.memory_retry&&!work.explicit_retest&&!health.paused();
         }
         result.health_message=health.status();
-        result.gpu_message+=result.retry_when_ready?
+        if(study.memory_deferred)result.gpu_message+=result.retry_when_ready?
             "Will retry once after four healthy memory samples.":"Free memory and select Retest.";
         if(!result.health_message.empty())result.gpu_message+="\r\n"+result.health_message;
         return;

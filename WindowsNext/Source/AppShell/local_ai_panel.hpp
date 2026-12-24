@@ -324,14 +324,15 @@ private:
     gpu_filters_=study.filters;
     if(result.retry_when_ready)recovery_.arm(std::chrono::steady_clock::now(),result.retry_delay);
     gpu_status_=gpu_filters_?L"Active   ":!options_.apply?L"Study only   ":L"Inactive   ";
-    if(!study.memory_deferred&&result.checked_gpu&&!result.after.paused()&&(study.area.passed||study.direct.passed||study.tiled.passed||study.half.passed||study.quad.passed))health_unsaved_=false;
+    if(!study.device_lost&&!study.setup_failed&&!study.memory_deferred&&result.checked_gpu&&!result.after.paused()&&(study.area.passed||study.direct.passed||study.tiled.passed||study.half.passed||study.quad.passed))health_unsaved_=false;
     if(study.adapter.empty())gpu_status_=!result.health_message.empty()?wide(result.health_message):
       health_unsaved_?L"Could not save GPU failure. Retest required.":L"DX12 unavailable. See Results.";
     else{
-     if(study.memory_deferred)gpu_status_=result.retry_when_ready?
+     if(study.setup_failed)gpu_status_=L"DX12 setup failed. Retest required.   |   ";
+     else if(study.memory_deferred)gpu_status_=result.retry_when_ready?
        L"Waiting for free memory   |   ":L"Memory check deferred. Retest required.   |   ";
      else if(study.area.passed)gpu_status_+=L"AreaCS   ";
-     if(!study.memory_deferred&&study.enlargement!=ai::v2::gpu::Method::Original)
+     if(!study.setup_failed&&!study.memory_deferred&&study.enlargement!=ai::v2::gpu::Method::Original)
       gpu_status_+=wide(ai::v2::gpu::name(study.enlargement))+L"   ";
      gpu_status_+=wide(study.adapter);
      if(!result.health_message.empty())gpu_status_=L"Restricted   |   "+wide(result.health_message);

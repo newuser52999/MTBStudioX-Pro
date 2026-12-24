@@ -29,14 +29,14 @@ class Dx12ResizeSession {
   b.Transition={r,D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,before,after};
   list->ResourceBarrier(1,&b);
  }
- bool create(Dx12Device& d,const Pixels& src,unsigned w,unsigned h,unsigned dw,unsigned dh){
+ bool create(Dx12Device& d,const Pixels& src,unsigned w,unsigned h,unsigned dw,unsigned dh,Fault* failure){
   device_=d.device();
   w_=w;h_=h;dw_=dw;dh_=dh;
-  return resources_.start(device_.Get(),w,h,dw,dh)&&
-   transfer_.start(device_.Get(),resources_.input(),resources_.output(),src)&&
-   SUCCEEDED(device_->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,IID_PPV_ARGS(&alloc_)))&&
-   SUCCEEDED(device_->CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,alloc_.Get(),nullptr,IID_PPV_ARGS(&list_)))&&
-   SUCCEEDED(device_->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&fence_)));
+  return resources_.start(device_.Get(),w,h,dw,dh,failure)&&
+   transfer_.start(device_.Get(),resources_.input(),resources_.output(),src,true,failure)&&
+   !dx12_failed(device_->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,IID_PPV_ARGS(&alloc_)),failure)&&
+   !dx12_failed(device_->CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,alloc_.Get(),nullptr,IID_PPV_ARGS(&list_)),failure)&&
+   !dx12_failed(device_->CreateFence(0,D3D12_FENCE_FLAG_NONE,IID_PPV_ARGS(&fence_)),failure);
  }
 public:
  static bool cacheable(unsigned w,unsigned h,unsigned dw,unsigned dh){
@@ -62,14 +62,14 @@ public:
      dw>16384||dh>16384||src.size()!=std::size_t(w)*h*4)return false;
   const bool reuse=matches(d,w,h,dw,dh);
   ready_=false;
-  if(failure)*failure=Fault::Allocation;
   if(!reuse){
+   if(failure)*failure=Fault::Setup;
    if(device_)*this=Dx12ResizeSession{};
 #ifdef MTB_DX12_TEST_ALLOCATION
    // Only the native diagnostic can reject a synthetic working set.
-   if(!MTB_DX12_TEST_ALLOCATION(w,h,dw,dh))return false;
+   if(!MTB_DX12_TEST_ALLOCATION(w,h,dw,dh)){if(failure)*failure=Fault::Allocation;return false;}
 #endif
-   if(!create(d,src,w,h,dw,dh))return false;
+   if(!create(d,src,w,h,dw,dh,failure))return false;
   }else{
    if(failure)*failure=Fault::Dispatch;
    if(!transfer_.write(src,failure)||dx12_failed(alloc_->Reset(),failure)||
@@ -84,7 +84,15 @@ public:
   transition(list_.Get(),resources_.input(),D3D12_RESOURCE_STATE_COPY_DEST,
              D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
   DispatchClock clock;
-  const bool timed=dispatch_us&&clock.start(d);
+  // Missing timestamp support only invalidates the timing. An actual
+  // allocation failure, even in an optional query, stops the whole study.
+  auto timing_failed=[&]{
+   if(failure)*failure=Fault::Allocation;
+   return false;
+  };
+  Fault timing=Fault::None;
+  const bool timed=dispatch_us&&clock.start(d,&timing);
+  if(timing==Fault::Allocation)return timing_failed();
   if(timed)clock.begin(list_.Get());
   if(!pipeline.record(list_.Get(),resources_.heap(),resources_.srv(),resources_.uav(),w,h,dw,dh))return false;
   if(timed)clock.end(list_.Get());
@@ -101,7 +109,10 @@ public:
    while(fence_->GetCompletedValue()<signal&&d.active())Sleep(1);
   if(fence_->GetCompletedValue()!=signal||!d.active())return false;
   completed_=signal;
-  if(timed)*dispatch_us=clock.microseconds();
+  if(timed){
+   *dispatch_us=clock.microseconds(&timing);
+   if(timing==Fault::Allocation)return timing_failed();
+  }
   if(!transfer_.read(dst,failure))return false;
   ready_=true;
   if(hit)*hit=reuse;

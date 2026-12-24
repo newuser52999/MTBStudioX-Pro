@@ -8,6 +8,7 @@ inline const char* diagnosis(Fault kind){
     switch(kind){
     case Fault::VertexStream:return "Vertex upload reuse failed validation or mapping";
     case Fault::Reuse:return "Repeated resize working set failed verification";
+    case Fault::Setup:return "DX12 resource setup unavailable";
     case Fault::Budget:return "Local video memory budget too low";
     case Fault::Allocation:return "DX12 buffer allocation or staging failed";
     case Fault::Dispatch:return "DX12 execution or readback failed";
@@ -64,7 +65,7 @@ struct Health {
         proposal.blocked=excluded(proposal.width());
     }
     void observe(const Incident& fault){
-        if(!fault||fault.transient())return;
+        if(!fault||fault.transient()||fault.kind==Fault::Setup)return;
         if(fault.kind==Fault::DeviceLost)mask|=device_bit;
         else if(fault.kind==Fault::VertexStream)mask|=stream_bit;
         else if(fault.kind==Fault::Reuse)mask|=reuse_bit;

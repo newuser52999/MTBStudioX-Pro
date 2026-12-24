@@ -60,6 +60,9 @@ inline bool execute_dx12_provider(
     if(method)*method=proposed;
     return true;
    }
+   // Shared resource setup precedes shader execution. Repeating it on
+   // the original pipeline cannot fix a capability or allocator failure.
+   if(stage==gpu_lab::Fault::Setup&&d.active())return false;
    report(stage==gpu_lab::Fault::None?gpu_lab::Fault::Dispatch:stage);
    if(!d.active()||(unified&&stage==gpu_lab::Fault::Allocation))return false;
    // Automatic should preserve the alpha-aware result when possible.

@@ -2,13 +2,28 @@
 // Run the editor's actual upload, vertex, pixel, blending and draw commands.
 // This translation unit alone can decline a working set before allocation.
 // It cannot affect the editor or turn a software device into physical hardware.
+#include <windows.h>
 namespace {
+enum class TestPoint { Off, Resources, Timing, TimingMap };
+TestPoint target_point=TestPoint::Off;
+HRESULT test_status=S_OK;
+unsigned stop_at=0,visits=0;
+void inject(TestPoint point,HRESULT status,unsigned nth=1){
+    target_point=point;
+    test_status=status;
+    visits=0;
+    stop_at=nth;
+}
+HRESULT diagnostic_result(TestPoint point){
+    return point==target_point&&++visits==stop_at?test_status:S_OK;
+}
 unsigned allocation_number=0,decline_at=0;
 bool accept_allocation(){
     if(!decline_at)return true;
     return ++allocation_number!=decline_at;
 }
 }
+#define MTB_DX12_TEST_STATUS(point) diagnostic_result(TestPoint::point)
 #define MTB_DX12_TEST_ALLOCATION(w,h,dw,dh) accept_allocation()
 #include "../../Source/Core/dx12_image_preview.hpp"
 #include "../../Source/Core/intelligence/render_validation.hpp"
@@ -306,6 +321,34 @@ int main(int argc,char** argv){
             if(nth>=53)REQUIRE(interrupted.reuse[0].allocation_failed&&!interrupted.reuse[0].failed);
         }
         std::cout<<"PASS simulated allocation stops at baseline, candidate, timing, fresh and retained reuse"<<std::endl;
+        for(unsigned nth:{1u,2u,37u,53u,54u}){
+            inject(TestPoint::Resources,DXGI_ERROR_UNSUPPORTED,nth);
+            const auto unavailable=mtb::GpuFilters::evaluate(device,pipeline,isolated,cancelled);
+            REQUIRE(visits==nth&&unavailable.setup_failed&&!unavailable.memory_deferred);
+            REQUIRE(!unavailable.allocation_failed&&!unavailable.filters&&!unavailable.timing.pairs);
+            REQUIRE(!unavailable.device_lost&&!unavailable.reuse[0].failed);
+            if(nth>=53)REQUIRE(unavailable.reuse[0].setup_failed);
+        }
+        for(auto point:{TestPoint::Resources,TestPoint::Timing,TestPoint::TimingMap}){
+            inject(point,point==TestPoint::TimingMap?HRESULT_FROM_WIN32(ERROR_COMMITMENT_LIMIT):E_OUTOFMEMORY);
+            const auto interrupted=mtb::GpuFilters::evaluate(device,pipeline,isolated,cancelled);
+            REQUIRE(visits==1&&interrupted.memory_deferred&&interrupted.allocation_failed);
+            REQUIRE(!interrupted.setup_failed&&!interrupted.filters&&!interrupted.timing.pairs);
+            REQUIRE(interrupted.enlargement==gpu::Method::Original);
+        }
+        // An unavailable optional timer must leave the pixels unchanged.
+        const auto sample=gpu::fixture({12,8,24,16},63);
+        gpu::Bytes reference,untimed;
+        REQUIRE(mtb::execute_dx12_resize(device,pipeline,sample,12,8,24,16,reference));
+        for(auto point:{TestPoint::Timing,TestPoint::TimingMap}){
+            inject(point,E_NOTIMPL);
+            double us=1;
+            auto reason=gpu::Fault::Dispatch;
+            REQUIRE(mtb::execute_dx12_resize(device,pipeline,sample,12,8,24,16,untimed,&us,&reason));
+            REQUIRE(visits==1&&us==0&&reason==gpu::Fault::None&&untimed==reference);
+        }
+        inject(TestPoint::Off,S_OK);
+        std::cout<<"PASS simulated setup errors, timer allocation and readback pressure, unsupported timing preserves pixels"<<std::endl;
         const auto wide=mtb::GpuFilters::evaluate(device,pipeline,{false,gpu::Layout::Wide},cancelled);
         std::cout<<wide.identity<<" "<<wide.diagnostic<<" "<<gpu::summary(wide.tiled)<<std::endl;
         REQUIRE(wide.filters&&wide.tiled.passed&&wide.direct.passed&&wide.area.passed);

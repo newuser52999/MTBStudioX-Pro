@@ -36,7 +36,8 @@ inline ai::v2::gpu::ReuseCheck measure_dx12_reuse(
     // A fresh-path failure invalidates timing too. Only a specific reuse
     // failure is grounds to disable the optimization across restarts.
     result.allocation_failed=!ok&&fault==Fault::Allocation;
-    result.failed=reuse&&!result.allocation_failed;
+    result.setup_failed=!ok&&fault==Fault::Setup;
+    result.failed=reuse&&!result.allocation_failed&&!result.setup_failed;
     result.invalid_fresh=!reuse&&ok&&expected!=output;
     return result;
    }
