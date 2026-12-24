@@ -165,4 +165,50 @@ public:
     }
 };
 
+
+// Policy wrapper for production callers that require evidence-gated promotion.
+// Keep raw IntelligenceCore available for backward compatibility, but route
+// new verified-learning workflows through this facade.
+class EvidenceGatedIntelligence {
+    IntelligenceCore core_;
+    StrategyEvidenceLedger evidence_;
+
+public:
+    IntelligenceCore& core() noexcept { return core_; }
+    const IntelligenceCore& core() const noexcept { return core_; }
+    StrategyEvidenceLedger& evidence() noexcept { return evidence_; }
+    const StrategyEvidenceLedger& evidence() const noexcept { return evidence_; }
+
+    bool record_outcome(const MemoryEpisode& episode) {
+        // Outcomes remain episodic experience; they are not test evidence.
+        return core_.learn_from_outcome(episode, false);
+    }
+
+    bool record_evidence(const StrategyEvidence& item) {
+        return evidence_.record(item);
+    }
+
+    EvidenceAssessment assess(const std::string& strategy_id,
+                              StudioDomain target_studio,
+                              std::size_t minimum_independent_passes = 3,
+                              std::size_t minimum_distinct_suites = 2) const {
+        return evidence_.assess(strategy_id, target_studio,
+                                minimum_independent_passes,
+                                minimum_distinct_suites);
+    }
+
+    bool promote_if_verified(const LocalKnowledgeEntry& candidate,
+                             StudioDomain target_studio,
+                             std::size_t minimum_independent_passes = 3,
+                             std::size_t minimum_distinct_suites = 2) {
+        if (!candidate.verified || candidate.id.empty() ||
+            studio_from_domain_string(candidate.domain) != target_studio) return false;
+        const auto assessment = assess(candidate.id, target_studio,
+                                       minimum_independent_passes,
+                                       minimum_distinct_suites);
+        if (!assessment.eligible_for_verified_promotion) return false;
+        return core_.knowledge().upsert(candidate);
+    }
+};
+
 } // namespace mtb::ai
