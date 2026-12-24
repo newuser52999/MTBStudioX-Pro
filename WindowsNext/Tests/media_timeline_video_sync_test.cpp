@@ -126,6 +126,25 @@ int main(){
  if(!assets.add({1,EngineId::Fighting,AssetKind::Background,"Scene","scene.mp4","v",AssetState::Imported})||
     !assets.add({2,EngineId::Fighting,AssetKind::Background,"Cutscene","cut.mp4","c",AssetState::Imported})||
     !assets.add({3,EngineId::Fighting,AssetKind::Audio,"Music","music.wav","a",AssetState::Imported}))return 1;
+ // A three-shot movie with non-zero source trim stays continuous at both
+ // splits. Rewinds, gaps, overlaps and unrelated sources must reset it.
+ {
+  MediaTimeline film;
+  if(!film.add({1,1,1,MediaClipKind::Video,0,250,9000,{}},assets)||
+     !film.split(1,3000,2,assets)||!film.split(2,5000,3,assets))return 130;
+  const auto& a=*film.find(1);
+  const auto& b=*film.find(2);
+  const auto& c=*film.find(3);
+  if(!continues_video_source(a,b)||!continues_video_source(b,c)||
+     continues_video_source(b,a)||continues_video_source(a,c))return 131;
+  auto changed=b;
+  changed.source_in_ms=0;if(continues_video_source(a,changed))return 132;
+  changed=b;++changed.start_ms;if(continues_video_source(a,changed))return 133;
+  changed=b;--changed.start_ms;if(continues_video_source(a,changed))return 134;
+  changed=b;changed.asset_id=2;if(continues_video_source(a,changed))return 135;
+  changed=b;changed.track_id=2;if(continues_video_source(a,changed))return 136;
+  changed=b;changed.kind=MediaClipKind::Audio;if(continues_video_source(a,changed))return 137;
+ }
  MediaTimeline timeline;
  if(!timeline.add({10,1,1,MediaClipKind::Video,0,250,4000,{}},assets)||
     !timeline.add({11,2,2,MediaClipKind::Video,1000,500,2000,{}},assets)||

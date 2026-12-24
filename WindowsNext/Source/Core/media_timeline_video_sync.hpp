@@ -5,6 +5,14 @@
 #include <unordered_map>
 
 namespace mtb::sim_make {
+// A split changes clip IDs without changing which frame comes next. Only
+// validated neighbouring clips on the same track can share a decoder.
+inline bool continues_video_source(const MediaTimelineClip& left,const MediaTimelineClip& right){
+ return left.kind==MediaClipKind::Video&&right.kind==MediaClipKind::Video&&
+        left.asset_id&&left.asset_id==right.asset_id&&left.track_id==right.track_id&&
+        left.end_ms()==right.start_ms&&left.source_in_ms+left.duration_ms==right.source_in_ms;
+}
+
 struct MediaVideoCommand {
  std::uint64_t clip_id=0,asset_id=0,source_position_ms=0;
 };
