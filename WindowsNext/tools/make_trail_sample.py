@@ -37,7 +37,7 @@ for side, sign in [("left_", -1), ("right_", 1)]:
 
 def shell(color, bone, rings, z=0, arm=0, blend=None):
     # Each ring specifies axial position and two radii. Cap centres double
-    # as exact floor and wrist landmarks for the contact tests.
+    # as exact floor and hand landmarks for the contact tests.
     vertices, indices = parts[color]
     n = 12
     base = len(vertices)
@@ -84,7 +84,7 @@ for i, sign in [(0,-1), (4,1)]:
     shell(0,7+i,[(.475,.078,.079),(.56,.089,.088),(.725,.066,.066)],arm=sign)
     shell(2,7+i,[(.58,.092,.09),(.72,.074,.074),(.775,.067,.065)],arm=sign,blend=(8+i,.68,.1))
     shell(5,8+i,[(.74,.075,.073),(.79,.073,.071)],arm=sign)
-    shell(0,9+i,[(.785,.062,.063),(.87,.074,.064),(.954,.043,.041)],arm=sign)
+    shell(0,9+i,[(.785,.062,.063),(.88,.074,.064),(.954,.043,.041)],arm=sign)
     shell(3,14+i,[(.468,.087,.09),(.81,.113,.12),(.953,.103,.092)],blend=(15+i,.565,-.12))
     shell(0,15+i,[(.364,.085,.085),(.47,.10,.101),(.54,.082,.086)])
     shell(5,15+i,[(.417,.061,.04),(.504,.064,.04)], .076)
@@ -113,7 +113,8 @@ matrices = b"".join(struct.pack("<16f", 1,0,0,0, 0,1,0,0, 0,0,1,0, -x,-y,-z,1)
                     for x,y,z in reversed(pivots))
 ibm = accessor(view(matrices), count, "MAT4", 5126)
 for material, (verts, idx) in enumerate(parts):
-    data = b"".join(struct.pack("<3f8B", *v[:3], count-1-v[3], count-1-v[4], *v[5:]) for v in verts)
+    data = b"".join(struct.pack("<3f8B", *v[:3], count-1-v[3] if v[7] else 0,
+                                count-1-v[4] if v[8] else 0, *v[5:]) for v in verts)
     stream = view(data, byteStride=20, target=34962)
     columns = list(zip(*verts))[:3]
     position = accessor(stream, len(verts), "VEC3", 5126, min=list(map(min, columns)), max=list(map(max, columns)))

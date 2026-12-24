@@ -50,7 +50,34 @@ bool reader_checks(const std::shared_ptr<GlbMesh>& mesh){
  auto unknown=std::make_shared<GlbMesh>(*mesh);
  for(auto& node:unknown->nodes)node.name="unknown";
  if(surface.bind(unknown,session)||surface.source()||surface.deform(session.pose(),points))return false;
+ // A second naming convention must produce the same binding. Strip the
+ // authored weights as a separate test of automatic T-pose fitting.
+ auto other=std::make_shared<GlbMesh>(*mesh);
+ other->nodes[1].name="mixamorig:Hips";
+ other->nodes[6].name="mixamorig:LeftArm";
+ other->nodes[7].name="mixamorig:LeftForeArm";
+ other->nodes[14].name="mixamorig:LeftUpLeg";
+ other->nodes[15].name="mixamorig:LeftLeg";
+ if(!surface.bind(other,session)||!surface.deform(session.pose(),points))return false;
+ auto alternate=points;
  if(!surface.bind(mesh,session)||!surface.deform(session.pose(),points))return false;
+ for(std::size_t i=0;i<points.size();++i)
+  if(rt::ik_length(rt::ik_sub(points[i],alternate[i]))>1.e-6)return false;
+ auto automatic=std::make_shared<GlbMesh>(*mesh);
+ automatic->skin.clear();
+ LiveMesh fitted;
+ if(!fitted.bind(automatic,session)||!fitted.deform(session.pose(),alternate))return false;
+ const auto idle=alternate;
+ auto flex=session.pose();
+ flex.world[15].position.x+=.3;
+ if(!fitted.deform(flex,alternate))return false;
+ bool bent=false,stationary=false;
+ for(std::size_t i=0;i<alternate.size();++i){
+  const double move=alternate[i].x-idle[i].x;
+  bent|=move>.15;
+  stationary|=move==0;
+ }
+ if(!bent||!stationary)return false;
  // Moving only one parent must produce a proportional displacement, not
  // a rigid jump to the dominant joint.
  auto pose=session.pose();
@@ -66,9 +93,11 @@ bool reader_checks(const std::shared_ptr<GlbMesh>& mesh){
 
 bool height_sweep(const std::shared_ptr<GlbMesh>& mesh){
  std::vector<Vec> points;
+ std::array<std::vector<std::size_t>,2> palms;
  std::array<std::size_t,2> soles{mesh->positions.size(),mesh->positions.size()};
  for(std::size_t i=0;i<mesh->positions.size();++i){
   const auto& p=mesh->positions[i];
+  if(std::abs(std::abs(p.x())-.88)<1.e-6)palms[p.x()>0?1:0].push_back(i);
   if(std::abs(p.y())<1.e-6&&std::abs(p.z()-.049)<1.e-6)soles[p.x()>0?1:0]=i;
  }
  for(auto i:soles)if(i==mesh->positions.size())return false;
@@ -102,8 +131,14 @@ bool height_sweep(const std::shared_ptr<GlbMesh>& mesh){
    }
    if(!contacts)return false;
   }
-  if(!session.reset(Scene::Climb)||!session.seek(62)||!frame()||
-     session.climb().hands[0]!=rt::Support::Ledge)return false;
+  if(!session.reset(Scene::Climb)||!session.seek(62)||!frame())return false;
+  for(std::size_t side=0;side<2;++side){
+   if(session.climb().hands[side]!=rt::Support::Ledge||palms[side].size()!=12)return false;
+   Vec center{};
+   for(auto i:palms[side])center=rt::ik_add_scaled(center,points[i],1./12);
+   const auto target=session.pose().world[9+4*side].position;
+   if(rt::ik_length(rt::ik_sub(center,target))>1.e-5)return false;
+  }
  }
  std::cout<<"Imported mesh passed all 2001 heights from 1.200 to 3.200 m\n";
  return true;
