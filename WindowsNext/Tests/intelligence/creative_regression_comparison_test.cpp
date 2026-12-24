@@ -49,14 +49,14 @@ int main() {
       ssim_policy).status == RegressionStatus::Regressed,
       "Lower image similarity is a regression under higher-is-better policy");
 
-  RegressionPolicy sync_policy{MetricId::VideoAVSyncErrorMs,
+  RegressionPolicy sync_policy{MetricId::VideoA_VSyncErrorMs,
       QualityDirection::CloserToTargetIsBetter, 0.5, 0.0, 0.0, "ms"};
   OutputDescriptor video_a{ArtifactKind::Video, "asset:film", "rev:a"};
   OutputDescriptor video_b{ArtifactKind::Video, "asset:film", "rev:b"};
   check(compare_output(video_a,
-      observation(MetricId::VideoAVSyncErrorMs, 2.0, "ms"),
+      observation(MetricId::VideoA_VSyncErrorMs, 2.0, "ms"),
       video_b,
-      observation(MetricId::VideoAVSyncErrorMs, 0.1, "ms"),
+      observation(MetricId::VideoA_VSyncErrorMs, 0.1, "ms"),
       sync_policy).status == RegressionStatus::Improved,
       "A/V sync closer to zero target is an improvement");
 
