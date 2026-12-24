@@ -22,13 +22,13 @@ int main() {
   req.task_id = "learn-algorithms-001";
   req.reason = "User explicitly requested learning this algorithm topic";
   req.now_ms = 1000;
-  req.user_confirmed = true;
   req.explicit_scope = true;
+  AuthorizationContext confirmed{true, false};
 
   check(policy.mode() == OverrideMode::Protected, "Protected is the default mode");
   check(!policy.evaluate(req, {}).granted, "Request fails closed until selected mode matches");
   policy.set_mode(OverrideMode::Selective);
-  auto d = policy.evaluate(req, {});
+  auto d = policy.evaluate(req, {}, confirmed);
   check(d.granted && d.temporary && d.expires_at_ms == 1000,
         "Chat request grants only one task/request scope");
   check(policy.is_active(d, 1000) && !policy.is_active(d, 1001),
@@ -38,7 +38,7 @@ int main() {
   req.mode = OverrideMode::Temporary;
   req.duration_ms = 60000;
   policy.set_mode(OverrideMode::Temporary);
-  d = policy.evaluate(req, {});
+  d = policy.evaluate(req, {}, confirmed);
   check(d.granted && d.expires_at_ms == 61000 && policy.is_active(d, 60000),
         "Temporary override expires at its requested bounded time");
   req.duration_ms = kMaxTemporaryOverrideMs + 1;
@@ -50,12 +50,11 @@ int main() {
   req.duration_ms = 0;
   req.scope = OverrideScope::ProjectOwnedProtection;
   req.boundary = BoundaryClass::UserOwnedProjectProtection;
-  req.project_owner_authorized = false;
   policy.set_mode(OverrideMode::Unprotect);
   check(policy.evaluate(req, {}).code == DecisionCode::DeniedOwnerAuthority,
         "User-owned project protection requires owner authorization");
-  req.project_owner_authorized = true;
-  check(policy.evaluate(req, {}).granted, "Authorized user-owned project protection can be overridden");
+  AuthorizationContext owner_confirmed{true, true};
+  check(policy.evaluate(req, {}, owner_confirmed).granted, "Authorized user-owned project protection can be overridden");
   req.boundary = BoundaryClass::MtbOwnedWorkflow;
   check(policy.evaluate(req, {}).code == DecisionCode::DeniedOutOfScope,
         "Project protection cannot be disguised as generic workflow override");
@@ -94,11 +93,10 @@ int main() {
   req.scope = OverrideScope::LearningApproval;
   req.boundary = BoundaryClass::MtbOwnedWorkflow;
   req.duration_ms = 0;
-  req.user_confirmed = false;
-  check(policy.evaluate(req, permissions).code == DecisionCode::DeniedNotConfirmed,
+  AuthorizationContext unconfirmed{};
+  check(policy.evaluate(req, permissions, unconfirmed).code == DecisionCode::DeniedNotConfirmed,
         "Advanced override still requires explicit user confirmation");
 
-  req.user_confirmed = true;
   req.task_id.clear();
   check(policy.evaluate(req, permissions).code == DecisionCode::DeniedInvalidRequest,
         "Empty task identifiers are rejected");
