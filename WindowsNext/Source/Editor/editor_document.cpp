@@ -1,5 +1,6 @@
 #include "editor_document.hpp"
 #include "prompt_interpreter.hpp"
+#include "project_clone.hpp"
 
 #include <QCryptographicHash>
 #include <QDateTime>
@@ -9,6 +10,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSaveFile>
+#include <QTemporaryDir>
 #include <QUndoCommand>
 #include <locale>
 #include <sstream>
@@ -176,7 +178,8 @@ QString EditorDocument::editor_state_path(const QString& project_file)const{retu
 bool EditorDocument::write_editor_state(const QString& project_file){
  QSaveFile file(editor_state_path(project_file));
  if(!file.open(QIODevice::WriteOnly))return false;
- file.write(QJsonDocument(state_with_character()).toJson());
+ const auto data=QJsonDocument(state_with_character()).toJson();
+ if(file.write(data)!=data.size())return false;
  return file.commit();
 }
 
@@ -259,22 +262,31 @@ bool EditorDocument::create(const NewProjectSpec& spec){
  sim_make::HybridProjectSession next;
  if(!next.create(setup))return fail(tr("Core rejected the project setup."));
 
+ const QJsonObject initial{{"framework",static_cast<int>(spec.framework)},{"mode",static_cast<int>(spec.mode)},
+  {"input",static_cast<int>(spec.input)},{"prompt",spec.input_text},
+  {"created",QDateTime::currentDateTimeUtc().toString(Qt::ISODate)}};
+ if(spec.input==InputSource::Clone){
+  if(spec.input_path.isEmpty())return fail(tr("Choose a source project."));
+  EditorDocument candidate;
+  candidate.session_=std::move(next);
+  candidate.state_=initial;
+  candidate.path_=file;
+  ProjectClone copy(QFileInfo(spec.input_path).absolutePath(),candidate.folder());
+  if(!candidate.prepare_clone(copy,spec.input_path,true,true,true,true))return fail(candidate.last_error());
+  return publish_copy(copy,candidate);
+ }
+
  close();
  session_=std::move(next);
  character_=character::CharacterModel{};
- state_=QJsonObject{{"framework",static_cast<int>(spec.framework)},{"mode",static_cast<int>(spec.mode)},
-  {"input",static_cast<int>(spec.input)},{"prompt",spec.input_text},
-  {"created",QDateTime::currentDateTimeUtc().toString(Qt::ISODate)}};
+ state_=initial;
  path_=file;
  restoring_=true;  // creation steps below are the baseline, not undo entries
 
  bool ok=true;
  QString detail;
  const bool generate=spec.mode!=CreationMode::Manual;
- if(spec.input==InputSource::Clone&&!spec.input_path.isEmpty()){
-  ok=clone_from(spec.input_path,true,true,true,true);
-  detail=ok?tr("Cloned from %1").arg(QFileInfo(spec.input_path).fileName()):error_;
- }else if(generate&&(spec.input==InputSource::Prompt||spec.input==InputSource::Text)){
+ if(generate&&(spec.input==InputSource::Prompt||spec.input==InputSource::Text)){
   const auto plan=interpret_prompt(spec.input_text,spec.framework);
   character::CharacterModel model;
   ok=character::generate_character(plan.character,model);
@@ -308,44 +320,90 @@ bool EditorDocument::create(const NewProjectSpec& spec){
  return true;
 }
 
-bool EditorDocument::clone_from(const QString& source_file,bool stage,bool character,bool timeline,bool assets){
- if(!is_open())return fail(tr("Open a project first."));
+// Prepare on a detached document. Validation and file errors never enter apply(),
+// which would otherwise replace the specific error and dirty the live document.
+bool EditorDocument::prepare_clone(ProjectClone& copy,const QString& source_file,bool stage,bool character,bool timeline,bool assets){
  sim_make::HybridProjectSession source;
  if(!sim_make::load_project_file(to_path(source_file),source))return fail(tr("%1 is not a readable MTBStudioX project.").arg(source_file));
- const QDir source_dir=QFileInfo(source_file).absoluteDir();
- auto next=session_;
- if(assets){
-  for(const auto& record:source.assets().records()){
-   if(next.assets().find(record.id))continue;
-   auto copy=record;copy.engine=next.setup().engine;
-   const QString from=source_dir.absoluteFilePath(QString::fromStdString(record.relative_source));
-   if(!path_.isEmpty()&&QFileInfo::exists(from)){
-    const QString to=QDir(folder()).absoluteFilePath(QString::fromStdString(record.relative_source));
-    QDir().mkpath(QFileInfo(to).absolutePath());
-    if(!QFileInfo::exists(to))QFile::copy(from,to);
-   }
-   if(!next.add_asset(copy))return fail(tr("Asset %1 could not be cloned.").arg(QString::fromStdString(record.logical_name)));
-  }
+ if(character&&QFileInfo::exists(editor_state_path(source_file))){
+  const auto previous=state_;
+  if(!read_editor_state(source_file))return fail(tr("Cannot read character and motion from %1.").arg(editor_state_path(source_file)));
+  const auto motion=state_.value("motion");
+  state_=previous;
+  if(!motion.isUndefined())state_.insert("motion",motion);
  }
- if(stage){
-  if(!next.restore_stage_state(source.stage_objects(),source.stage_checkpoints())||
-     !next.restore_stage_config(source.stage_config()))return fail(tr("The stage could not be cloned."));
+ if(!copy.merge(source,session_,stage,timeline,assets))return fail(copy.error());
+ return true;
+}
+
+bool EditorDocument::clone_from(const QString& source_file,bool stage,bool character,bool timeline,bool assets){
+ if(!is_open()||path_.isEmpty())return fail(tr("Open a project first."));
+ if(!stage&&!character&&!timeline&&!assets)return fail(tr("Select something to clone."));
+ EditorDocument candidate;
+ candidate.session_=session_;
+ candidate.character_=character_;
+ candidate.state_=state_;
+ candidate.path_=path_;
+ ProjectClone copy(QFileInfo(source_file).absolutePath(),folder());
+ if(!candidate.prepare_clone(copy,source_file,stage,character,timeline,assets))return fail(candidate.last_error());
+ if(candidate.project_text().isEmpty())return fail(tr("The combined project cannot be saved."));
+ const bool ok=apply(tr("Clone from %1").arg(QFileInfo(source_file).fileName()),[&]{
+  session_=std::move(candidate.session_);
+  character_=std::move(candidate.character_);
+  state_=std::move(candidate.state_);
+  return true;
+ });
+ if(ok)copy.commit();
+ return ok;
+}
+
+bool EditorDocument::duplicate_to(const QString& file){
+ if(!is_open()||path_.isEmpty()||file.isEmpty())return fail(tr("Choose a new project file."));
+ EditorDocument candidate;
+ candidate.path_=QFileInfo(file).absoluteFilePath();
+ candidate.character_=character_;
+ candidate.state_=state_;
+ candidate.session_=session_;
+ // Preserve setup, bindings and editor changes, but rebuild the file-backed
+ // collections so timeline audio snapshots also use the new filenames.
+ auto& next=candidate.session_;
+ next.assets()={};
+ next.restore_stage_config({});
+ next.media_timeline()={};
+ next.dialogue().clear();
+ next.video_scenes().clear();
+ ProjectClone copy(folder(),candidate.folder());
+ if(!copy.merge(session_,next,true,true,true))return fail(copy.error());
+ return publish_copy(copy,candidate);
+}
+
+bool EditorDocument::publish_copy(ProjectClone& copy,EditorDocument& candidate){
+ const auto file=candidate.path_;
+ const auto state=editor_state_path(file);
+ for(const auto& path:{file,state,file+".autosave.mtbx"}){
+  const QFileInfo info(path);
+  if(info.exists()||info.isSymbolicLink())return fail(tr("Choose a new project name. %1 already exists.").arg(path));
  }
- if(timeline){
-  for(const auto& clip:source.media_timeline().clips())if(!next.media_timeline().find(clip.id))next.add_media_clip(clip);
-  for(const auto& cue:source.dialogue().cues())next.dialogue().add(cue);
+ // Stage both files privately. Publish the project last, with no replacement
+ // of existing files or interference with another project's backup chain.
+ QTemporaryDir staging(QDir(candidate.folder()).filePath(".clone-XXXXXX"));
+ if(!staging.isValid())return fail(tr("Cannot create temporary files in %1.").arg(candidate.folder()));
+ const auto temp=staging.filePath("project.mtbx");
+ if(!sim_make::save_project_file(to_path(temp),candidate.session_,0)||
+    !candidate.write_editor_state(temp))return fail(tr("Cannot save the copied project at %1.").arg(file));
+ if(!QFile::rename(editor_state_path(temp),state))return fail(tr("Cannot write %1.").arg(state));
+ if(!QFile::rename(temp,file)){
+  QFile::remove(state);
+  return fail(tr("Cannot write %1.").arg(file));
  }
- session_=std::move(next);
- if(character){
-  QFile file(editor_state_path(source_file));
-  if(file.open(QIODevice::ReadOnly)){
-   const auto object=QJsonDocument::fromJson(file.readAll()).object();
-   character::CharacterModel model;
-   const auto text=object.value("character").toString().toStdString();
-   if(!text.empty()&&character::load_character_document(text,model))character_=std::move(model);
-   if(object.contains("motion"))state_.insert("motion",object.value("motion"));
-  }
- }
+ candidate.session_.media_timeline().bind_audio_root(to_path(candidate.folder()));
+ copy.commit();
+ close();
+ session_=std::move(candidate.session_);
+ character_=std::move(candidate.character_);
+ state_=std::move(candidate.state_);
+ path_=file;
+ Q_EMIT opened();Q_EMIT changed();Q_EMIT message(tr("Created %1").arg(file));
  return true;
 }
 
