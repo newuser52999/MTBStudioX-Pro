@@ -22,10 +22,12 @@ The Qt editor converts a single masked PNG into an untextured, static Y-up GLB u
    ```powershell
    & $env:MTB_TRELLIS_PYTHON -I -c "import torch, xformers, gguf, trimesh; assert torch.cuda.is_available()"
    & $env:MTB_TRELLIS_PYTHON .\setup_models.py $env:MTB_TRELLIS_COMFYUI --quant Q4_K_M --download
+   & $env:MTB_TRELLIS_PYTHON -I -X utf8 .\worker.py --check-runtime --model $env:MTB_TRELLIS_COMFYUI --quant Q4_K_M
+   if ($LASTEXITCODE -ne 0) { throw "Resolve the setup errors above before launching." }
    & 'C:\Apps\MTBStudioX\MTBStudioX Editor.exe'
    ```
 
-   The editor reads these environment variables at startup. Start it in the same session. Removing the variables disables access. Use only trusted code, as the local process runs with your account permissions. Offline flags for Hugging Face libraries are not a network sandbox.
+   The runtime check verifies the selected files, imports the pipeline in isolated Python and identifies the CUDA device. It runs no inference and cannot confirm available GPU memory is sufficient. Use the same precision in setup, verification and the editor. The editor reads these environment variables at startup. Start it in the same session. Removing the variables disables access. Use only trusted code, as the local process runs with your account permissions. Offline flags for Hugging Face libraries are not a network sandbox.
 
 | Precision | Total model files, including DINOv3 |
 | --- | ---: |

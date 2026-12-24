@@ -82,13 +82,12 @@ def run_pipeline(factory, root, image, quant):
                     use_tiled=True, sampler="euler")[0]
 
 
-def generate(comfy, image, quant):
+def load_runtime(comfy):
     extension = comfy / "custom_nodes" / "ComfyUI-Trellis2-GGUF"
     root = comfy / "models" / "Trellis2"
     for path in (comfy / "folder_paths.py", extension / "trellis2_gguf" / "pipelines" / "__init__.py"):
         if not path.is_file():
             raise FileNotFoundError(f"Missing local runtime file: {path}")
-    verify(root, quant)
     os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1",
                       ATTN_BACKEND="xformers", SPARSE_ATTN_BACKEND="xformers")
     # ComfyUI reads process arguments at import time. Do not pass editor flags.
@@ -101,6 +100,41 @@ def generate(comfy, image, quant):
     if Path(folder_paths.models_dir).resolve() != root.parent.resolve():
         raise RuntimeError("ComfyUI models directory differs from the verified directory.")
     from trellis2_gguf.pipelines import Trellis2ImageTo3DPipeline
+    return torch, Trellis2ImageTo3DPipeline
+
+
+def check_runtime(comfy, quant):
+    """Collect independent local setup failures without starting inference."""
+    from importlib import import_module
+    root = comfy / "models" / "Trellis2"
+    errors = []
+    missing = [name for name in required_files(quant) if not (root / name).is_file()]
+    if missing:
+        errors.append("Missing model files: " + ", ".join(missing))
+    else:
+        try:
+            verify(root, quant)
+        except (ValueError, OSError) as exc:
+            errors.append(str(exc))
+    for name in ("PIL.Image", "numpy", "trimesh", "gguf", "xformers.ops"):
+        try:
+            import_module(name)
+        except Exception as exc:
+            errors.append(f"{name}: {exc}")
+    try:
+        torch, _ = load_runtime(comfy)
+        device = torch.cuda.get_device_name()
+    except Exception as exc:
+        errors.append(f"Local runtime: {exc}")
+    if errors:
+        raise RuntimeError("\n".join(errors))
+    print(f"Verified {quant} files and loaded pipeline dependencies on {device}. Inference not run.")
+
+
+def generate(comfy, image, quant):
+    root = comfy / "models" / "Trellis2"
+    verify(root, quant)
+    torch, Trellis2ImageTo3DPipeline = load_runtime(comfy)
     with torch.no_grad():
         mesh = run_pipeline(Trellis2ImageTo3DPipeline, root, image, quant)
         return mesh.vertices.detach().cpu().float().numpy(), mesh.faces.detach().cpu().numpy()
@@ -129,12 +163,21 @@ def encode(vertices, faces, digest, quant):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--approved", action="store_true", required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--approved", action="store_true")
+    mode.add_argument("--check-runtime", action="store_true", help="Check local setup without inference")
     parser.add_argument("--model", type=Path, required=True, help="Trusted ComfyUI root")
-    parser.add_argument("--front", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--front", type=Path)
+    parser.add_argument("--output", type=Path)
     parser.add_argument("--quant", choices=QUANTS, required=True)
     args = parser.parse_args()
+    if args.check_runtime:
+        if args.front or args.output:
+            parser.error("Runtime check takes no input or output files")
+        check_runtime(args.model.resolve(), args.quant)
+        return
+    if not args.front or not args.output:
+        parser.error("Generation requires --front and --output")
     image, digest = prepare(args.front)
     vertices, faces = generate(args.model.resolve(), image, args.quant)
     data = encode(vertices, faces, digest, args.quant)

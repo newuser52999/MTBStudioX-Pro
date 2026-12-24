@@ -90,6 +90,26 @@ class TrellisTest(unittest.TestCase):
         np.testing.assert_allclose(mesh.extents, (1, 3, 2))
         self.assertTrue(mesh.is_volume)
 
+    def test_runtime_check_never_generates(self):
+        argv = ["worker", "--check-runtime", "--model", str(self.root), "--quant", "Q4_K_M"]
+        runtime = Mock()
+        runtime.cuda.get_device_name.return_value = "test GPU"
+        with patch.object(sys, "argv", argv), patch.object(worker, "generate") as generate, \
+                patch.object(worker, "required_files", return_value={}), \
+                patch.object(worker, "load_runtime", return_value=(runtime, Mock())), \
+                patch("builtins.print") as output, patch("importlib.import_module"):
+            worker.main()
+            generate.assert_not_called()
+            self.assertIn("Inference not run", output.call_args.args[0])
+
+    def test_runtime_check_lists_independent_failures(self):
+        with patch.object(worker, "load_runtime", side_effect=RuntimeError("No CUDA")), \
+                patch("importlib.import_module", side_effect=ImportError("missing dependency")):
+            with self.assertRaises(RuntimeError) as caught:
+                worker.check_runtime(self.root, "Q6_K")
+        for message in ("pipeline.json", "Q6_K.gguf", "No CUDA", "missing dependency"):
+            self.assertIn(message, str(caught.exception))
+
     def test_invalid_geometry(self):
         v = np.eye(3)
         for f in [np.array([[0, 1, 3]]), np.array([[-1, 1, 2]]), np.zeros((1, 3))]:
