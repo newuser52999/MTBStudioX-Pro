@@ -136,7 +136,7 @@ public:
             report.output_capture_status = "Unavailable; no output drain session attached.";
         }
 
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION extended{}
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION extended{};
         if (!QueryInformationJobObject(run.job.get(), JobObjectExtendedLimitInformation,
                 &extended, sizeof(extended), nullptr)) {
             report.status = SupervisedRunStatus::AccountingError;
