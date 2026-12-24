@@ -2,13 +2,17 @@
 #include <cstdio>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <string>
 
 using namespace mtbx::hi::knowledge;
 
 int main() {
     const std::string path="mtb_hi_ledger_bridge_test.log";
+    const std::string corrupt_path="mtb_hi_ledger_bridge_corrupt_test.log";
     std::remove(path.c_str());
+    std::remove(corrupt_path.c_str());
+
     learning::Record rejected{};
     rejected.record_id="lesson-001";
     rejected.algorithm_id="solver-old";
@@ -44,7 +48,6 @@ int main() {
     sparse.replacement_id.clear();
     sparse.limitations.clear();
     sparse.restoration_condition.clear();
-    sparse.created_at_ns=123456u;
     if(learning::append_record(path,sparse)!=learning::AppendStatus::Appended) return 6;
     loaded=load_learning_ledger(path);
     if(loaded.status!=LedgerReadStatus::Ok||loaded.records_loaded!=2u||
@@ -63,23 +66,33 @@ int main() {
 
     LedgerReadLimits tiny{};
     tiny.maximum_file_bytes=16u;
-    if(load_learning_ledger(path,tiny).status!=LedgerReadStatus::FileLimitExceeded) return 9;
+    if(load_learning_ledger(path,tiny).status!=LedgerReadStatus::FileLimitExceeded) return 11;
     LedgerReadLimits short_record{};
     short_record.maximum_record_bytes=32u;
-    if(load_learning_ledger(path,short_record).status!=LedgerReadStatus::RecordTooLarge) return 10;
+    if(load_learning_ledger(path,short_record).status!=LedgerReadStatus::RecordTooLarge) return 12;
     LedgerReadLimits one_record{};
     one_record.maximum_records=1u;
-    if(load_learning_ledger(path,one_record).status!=LedgerReadStatus::RecordLimitExceeded) return 11;
+    if(load_learning_ledger(path,one_record).status!=LedgerReadStatus::RecordLimitExceeded) return 13;
+    LedgerReadLimits invalid_limits{};
+    invalid_limits.maximum_records=0u;
+    if(load_learning_ledger(path,invalid_limits).status!=LedgerReadStatus::InvalidRecord) return 14;
 
+    std::ifstream input(path,std::ios::binary);
+    std::string bytes((std::istreambuf_iterator<char>(input)),{});
+    const auto marker=bytes.find('#');
+    if(marker==std::string::npos||marker+1u>=bytes.size()) return 15;
+    bytes[marker+1u]=(bytes[marker+1u]=='0')?'1':'0';
     {
-        std::ofstream out(path,std::ios::binary|std::ios::app);
-        out<<"corrupt";
+        std::ofstream output(corrupt_path,std::ios::binary|std::ios::trunc);
+        output.write(bytes.data(),static_cast<std::streamsize>(bytes.size()));
+        if(!output.good()) return 16;
     }
-    if(load_learning_ledger(path).status!=LedgerReadStatus::InvalidRecord) return 12;
-    std::remove(path.c_str());
+    if(load_learning_ledger(corrupt_path).status!=LedgerReadStatus::ChecksumMismatch) return 17;
 
     const std::string missing="mtb_hi_missing_ledger_dir/file.log";
-    if(load_learning_ledger(missing).status!=LedgerReadStatus::OpenError) return 13;
-    std::cout<<"ledger_retrieval_bridge_tests: 13 checks passed\n";
+    if(load_learning_ledger(missing).status!=LedgerReadStatus::OpenError) return 18;
+    std::remove(path.c_str());
+    std::remove(corrupt_path.c_str());
+    std::cout<<"ledger_retrieval_bridge_tests: 18 checks passed\n";
     return 0;
 }
