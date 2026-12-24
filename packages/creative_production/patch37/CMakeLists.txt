@@ -49,6 +49,16 @@ if(TARGET mtb_stage_uma AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../../integra
   mtb_stage_test(stage_glb_tests mtb_stage_glb)
   mtb_stage_test(stage_recipe_tests mtb_stage_glb)
   target_include_directories(stage_glb_tests PRIVATE ../../..)
+  # Exact recipe replay spans generation, placement sampling and GLB encoding.
+  # A fused operation can change a stored float after cancellation. Keep the
+  # policy private to this build, including its local Patch 35 target.
+  foreach(target IN ITEMS mtb_procedural_generation mtb_creative_production mtb_stage_glb)
+    if(MSVC)
+      target_compile_options(${target} PRIVATE /fp:strict)
+    elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+      target_compile_options(${target} PRIVATE -fno-fast-math -ffp-contract=off)
+    endif()
+  endforeach()
 endif()
 
 # AssetCatalog is portable. The full V9 session additionally includes Windows WIC.

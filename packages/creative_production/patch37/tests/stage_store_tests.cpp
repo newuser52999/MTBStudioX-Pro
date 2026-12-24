@@ -66,6 +66,37 @@ int main() {
  StagedGlb changed{{},std::make_shared<const std::vector<unsigned char>>(std::move(altered))};
  if(store_stage_glb(root,changed,registry,settings.stage_id,7U,engine,catalog)!=StoreError::NotApproved||
     !catalog.records().empty()) return 9;
+ // A pending import can reserve the same Windows path before its file exists.
+ // A project created on a case-sensitive host must still move to Windows.
+ for(const auto* alias:{"Assets/Stages/stage_7.glb",R"(Assets\Stages\stage_7.glb)",
+                        "assets/stages/STAGE_7.GLB"}) {
+  sim::AssetCatalog occupied;
+  if(!occupied.add({42U,engine,sim::AssetKind::Stage,"pending",alias,"",sim::AssetState::Pending}))
+   return 53;
+  if(store_stage_glb(root,glb,registry,settings.stage_id,7U,engine,occupied)!=StoreError::AlreadyExists||
+     occupied.records().size()!=1U||fs::exists(root/"Assets")) return 54;
+ }
+ // Each existing project engine can consume only its approved game profile.
+ using Profile=studio::GameProfile;
+ constexpr std::array profiles={Profile::BeatEmUpFighting,Profile::PlatformerMetroidvania,
+                                Profile::SurvivalHorror,Profile::SimMake};
+ for(std::size_t i=0;i<profiles.size();++i) {
+  studio::SharedAssetRegistry scoped;
+  if(!publish_stage(*stage.bundle,provenance,hash,relative,{studio::Studio::Game},{profiles[i]},scoped))
+   return 55;
+  for(const auto& descriptor:sim::engines) {
+   const auto folder=tmp/("engine-"+std::to_string(i)+"-"+std::to_string(static_cast<unsigned>(descriptor.id)));
+   fs::create_directory(folder);
+   sim::AssetCatalog target;
+   const auto result=store_stage_glb(folder,glb,scoped,settings.stage_id,7U,descriptor.id,target);
+   if(i==static_cast<std::size_t>(descriptor.id)) {
+    if(result!=StoreError::None||!target.find(7U)) return 56;
+    const auto loaded=reopen_stage_glb(folder,*target.find(7U),pool,limit);
+    if(!loaded.status||*loaded.bytes!=*glb.bytes) return 57;
+   } else if(result!=StoreError::NotApproved||!target.records().empty()||!fs::is_empty(folder))
+    return 58;
+  }
+ }
  std::error_code ec;
  const auto outside=tmp/"outside";
  fs::create_directory(outside);

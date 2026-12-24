@@ -130,5 +130,13 @@ int main(int argc,char** argv) {
  bad.resize(23U);
  if(!rejected(bad)) return 22;
  if(build_editable_stage(s,pool,bytes.size()-1U)||pool->telemetry().cpu_allocated_bytes!=held) return 23;
+ // This offset cancels the rounded height at (1,1) exactly. Contracting
+ // noise arithmetic into FMAs produced 2^-55 instead, changing one GLB
+ // byte and making a recipe from the non-FMA build fail exact replay.
+ StageBuildSettings cross;
+ cross.stage_id="cross";
+ cross.terrain={4,3,100.0,100.0,0x1.f190fea213576p-4,12.0,0.035,5,0.5,1};
+ const auto reference=build_editable_stage(cross,pool,limit);
+ if(!reference||reference.bundle->terrain.heights.at(5)!=0.0) return 29;
  std::cout<<"Editable recipe, exact regeneration and budget checks passed\n";
 }

@@ -30,6 +30,19 @@ bool valid_label(const std::string& value) {
  for(char c:value) if(static_cast<unsigned char>(c)<32U) return false;
  return true;
 }
+// Stage filenames are ASCII. Reserve their Windows spelling even when
+// editing a portable project on a case-sensitive filesystem. Never use
+// the alternate spelling to open a file.
+bool same_stage_path(const std::string& stored,const std::string& expected) noexcept {
+ if(stored.size()!=expected.size()) return false;
+ const auto fold=[](char c) {
+  if(c=='\\') return '/';
+  return c>='A'&&c<='Z'?static_cast<char>(c-'A'+'a'):c;
+ };
+ for(std::size_t i=0;i<stored.size();++i)
+  if(fold(stored[i])!=fold(expected[i])) return false;
+ return true;
+}
 // A project asset path never comes from an arbitrary catalog string. Check
 // each existing component before creating children or reading a target.
 std::optional<fs::path> location(const fs::path& root,std::uint64_t id,bool create) {
@@ -104,7 +117,8 @@ StoreError store_stage_glb(const fs::path& root,const StagedGlb& glb,
  if(!published||published->kind!=studio::AssetKind::Stage||published->storage_uri!=relative||
     !registry.assign({stage_id,studio::Studio::Game,*target_profile},published->estimated_memory_bytes)||
     published->content_hash!=stage_glb_hash(glb)) return StoreError::NotApproved;
- for(const auto& item:catalog.records()) if(item.relative_source==relative) return StoreError::AlreadyExists;
+ for(const auto& item:catalog.records())
+  if(same_stage_path(item.relative_source,relative)) return StoreError::AlreadyExists;
  const sim::AssetRecord record{id,engine,sim::AssetKind::Stage,stage_id,relative,
                                published->content_hash,sim::AssetState::Imported};
  const auto path=location(root,id,true);

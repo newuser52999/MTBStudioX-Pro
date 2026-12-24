@@ -54,6 +54,8 @@ Host integration
    new numeric asset ID. It checks the mapped game profile and Game studio,
    writes a new Assets/Stages/stage_<id>.glb, and asks the existing project
    writer to save the V9 catalog. Reusing an existing ID or file fails.
+   A pending catalog entry also reserves the path across ASCII case changes
+   and slash directions, so a project can move to Windows without a collision.
    Refresh asset browser pages after a successful save. If the writer reports
    failure the original catalog storage and borrowed record pointers survive.
    WindowsNext currently maps Fighting, Platformer, SurvivalHorror and
@@ -88,7 +90,10 @@ record's logical_name, the host's current budget and the same shared manager.
 Restore regenerates the stage and checks each emitted byte against the saved
 asset without allocating a second GLB. The original preview stays available
 if an older file lacks the recipe or a different generator or serializer
-cannot reproduce it exactly. To keep the previous version, edit a copy of
+cannot reproduce it exactly. This GLB build disables floating-point contraction
+in its generator, stage and encoder targets. Fusing multiply-add operations can
+change saved bytes near zero. Other compilers and library versions can still
+differ. To keep the previous version, edit a copy of
 the recovered settings, choose fresh stage and asset IDs, rebuild, obtain
 approval for the new digest and save it separately.
 
