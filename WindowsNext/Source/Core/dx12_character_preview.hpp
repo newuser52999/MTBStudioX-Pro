@@ -3,6 +3,9 @@
 #include "dx12_sprite_frame.hpp"
 #include "fighting_sprite_assets.hpp"
 #include "stage_background.hpp"
+#ifdef MTB_GROUNDED_PREVIEW
+#include "grounded_preview.hpp"
+#endif
 namespace mtb::sprites {
 class CharacterPreview {
  Dx12SpriteCache cache_;
@@ -31,6 +34,19 @@ public:
  bool frame(Dx12Viewport& viewport,Dx12Device& device,const mtb::scene2d::Scene& scene,const std::vector<CharacterAnimation>& characters,const std::vector<TextureBinding>& bindings,double width,double height,bool monitor=true){
   if(!ready_)return false;
   for(const auto& binding:bindings)if(!cache_.contains(binding.texture_id))return false;
+#ifdef MTB_GROUNDED_PREVIEW
+  if(!characters.empty() && (GetKeyState(VK_F8)&0x8000) && device.active() && viewport.frame_ready()){
+   constexpr auto rig_texture=std::numeric_limits<std::uint64_t>::max();
+   if(cache_.contains(rig_texture)||add_texture(viewport,device,rig_texture,RgbaImage{1,1,{55,224,190,255}})){
+    VertexBatch batch;
+    if(prepare_character_batch(scene,characters,bindings,width,height,batch)&&
+       append_grounded_preview(characters.front().binding,width,height,rig_texture,batch)){
+     if(!upload_vertices(device.device(),batch,buffer_))return false;
+     return present_sprites(viewport,device,pipeline_,buffer_,batch,cache_.textures(),cache_.slots(),monitor);
+    }
+   }
+  }
+#endif
   return present_characters(viewport,device,pipeline_,buffer_,scene,characters,bindings,cache_.textures(),cache_.slots(),width,height,monitor);
  }
  bool stage_frame(Dx12Viewport& viewport,Dx12Device& device,const mtb::stage::Background& background,mtb::parallax::Position camera,double zoom,const mtb::scene2d::Scene& scene,const std::vector<CharacterAnimation>& characters,const std::vector<TextureBinding>& bindings,double width,double height,bool monitor=true,const std::vector<RenderSprite>& overlay={}){

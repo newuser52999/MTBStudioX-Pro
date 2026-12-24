@@ -1,4 +1,5 @@
 #include "grounded_character.hpp"
+#include "grounded_preview.hpp"
 #include "hybrid_project_persistence.hpp"
 #include "mtbx/production/stage_builder.hpp"
 #include <sstream>
@@ -80,5 +81,31 @@ int main() {
  motion.translation={5,4,5};
  if(mtb::characters::grounded_character_pose(recipe,frame,motion,terrain,{},pose)||
     !planted(pose,terrain)) return 10;
+ // The actual viewport uses these same vertices when F8 is held.
+ actor.animations.idle=&atlas;
+ std::vector<mtb::sprites::CharacterAnimation> actors{actor};
+ mtb::sprites::VertexBatch batch;
+ const auto draw=[&] {
+  batch={};
+  return mtb::sprites::append_grounded_preview(actors.front().binding,640,480,99,batch)
+   &&batch.ranges.size()==1&&batch.ranges.front().count==batch.vertices.size()
+   &&batch.vertices.size()>60;
+ };
+ if(!draw()) return 11;
+ const auto start=batch.vertices;
+ const auto same=[&] {
+  return std::equal(start.begin(),start.end(),batch.vertices.begin(),batch.vertices.end(),
+   [](const auto& a,const auto& b){return a.x==b.x&&a.y==b.y;});
+ };
+ if(!mtb::sprites::update_characters(actors,50)||!draw()||same()) return 12;
+ actors.front().playback.pause();
+ if(!mtb::sprites::update_characters(actors,50)||!draw()||same()) return 13;
+ actors.front().playback.play();
+ if(!mtb::sprites::update_characters(actors,50)||!draw()||!same()) return 14;
+ if(!actors.front().playback.seek(50,100)||!mtb::sprites::update_characters(actors,0)||
+    !draw()||same()) return 15;
+ const auto size=batch.vertices.size();
+ if(mtb::sprites::append_grounded_preview({},640,480,99,batch)||
+    batch.vertices.size()!=size) return 16;
  return 0;
 }
