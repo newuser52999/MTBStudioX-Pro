@@ -1,6 +1,7 @@
 #include "mtbx/production/stage_glb.hpp"
 #include "integrations/GeometryProviderRegistry/glb.hpp"
 #include "stage_surface.hpp"
+#include "stage_recipe.hpp"
 #include <bit>
 #include <charconv>
 #include <cmath>
@@ -53,12 +54,25 @@ bool renderable(const StageBundle& b) noexcept {
 
 // Use the same locale-independent writer to measure and emit metadata.
 // The measurement pass makes no heap-sized copy of the placement list.
+// During restore compare against the existing payload as we emit it.
+// No second GLB allocation, and a mismatched byte never escapes as an edit.
+struct Sink {
+ Bytes* output{};
+ const Bytes* expected{};
+ std::size_t offset{};
+ bool match{true};
+ void byte(unsigned char value) {
+  if(output) output->push_back(value);
+  if(expected&&(offset>=expected->size()||(*expected)[offset]!=value)) match=false;
+  ++offset;
+ }
+};
 struct Json {
- Bytes* out{};
+ Sink* out{};
  std::size_t count{};
  bool valid{true};
  void text(std::string_view part) {
-  if(out) out->insert(out->end(),part.begin(),part.end());
+  if(out) for(char c:part) out->byte(static_cast<unsigned char>(c));
   count+=part.size();
  }
  template<class T> void number(T value) {
@@ -72,10 +86,21 @@ struct Json {
   number(static_cast<float>(v.y)); text(","); number(static_cast<float>(v.z)); text("]");
  }
 };
-void metadata(Json& j,const StageBundle& stage) {
+void metadata(Json& j,const StageBundle& stage,const StageBuildSettings* recipe) {
  const auto& m=stage.terrain_mesh;
  const auto n=m.vertices.size(),k=m.indices.size();
- j.text(R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0,"extras":{"mtbxPlacements":[)");
+ j.text(detail::glb_start);
+ if(recipe) {
+  j.text(detail::recipe_key);
+  for(auto w:detail::recipe_words(*recipe)) {
+   char field[16];
+   for(unsigned i=0;i<16U;++i)
+    field[i]="0123456789abcdef"[(w>>(60U-4U*i))&15U];
+   j.text({field,sizeof(field)});
+  }
+  j.text(R"("})");
+ }
+ j.text(R"(},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0,"extras":{"mtbxPlacements":[)");
  bool first=true;
  for(const auto& p:stage.placements) {
   if(!first) j.text(",");
@@ -104,33 +129,39 @@ void metadata(Json& j,const StageBundle& stage) {
  j.text("}]}");
  while(j.count%4U) j.text(" ");
 }
-void word(Bytes& bytes,std::uint32_t value) {
- for(unsigned shift=0;shift<32;shift+=8) bytes.push_back(static_cast<unsigned char>(value>>shift));
+void word(Sink& bytes,std::uint32_t value) {
+ for(unsigned shift=0;shift<32;shift+=8) bytes.byte(static_cast<unsigned char>(value>>shift));
 }
-}
-
-StagedGlb stage_terrain_glb(const StageBundle& b,
+StagedGlb encode(const StageBundle& b,const StageBuildSettings* recipe,
+ const StagedGlb* original,
  std::shared_ptr<mtb::memory::MtbUmaMemoryManager> manager,std::uint64_t max_output_bytes) {
  if(!validate_stage_bundle(b)||!renderable(b))
   return {{Error::InvalidBundle,"stage cannot be represented as a float terrain mesh"},{}};
  const auto& m=b.terrain_mesh;
  Json size;
- metadata(size,b);
+ metadata(size,b,recipe);
  // Counts are bounded by validate_stage_bundle before any size arithmetic.
  const auto binary=m.vertices.size()*32U+m.indices.size()*4U;
  const auto total=28U+size.count+binary;
  if(!size.valid||total>128U*1024U*1024U||total>max_output_bytes)
   return {{Error::MemoryBudgetExceeded,"GLB exceeds output budget"},{}};
- auto owner=detail::StageStorage<Bytes>::reserve(std::move(manager),"V9E-GLB",total);
- if(!owner) return {{Error::SharedMemoryDenied,"shared UMA reservation denied"},{}};
- auto& bytes=owner->data;
- bytes.reserve(total);
- if(bytes.capacity()>total)
-  return {{Error::MemoryBudgetExceeded,"GLB capacity exceeds reservation"},{}};
+ std::shared_ptr<detail::StageStorage<Bytes>> owner;
+ Sink bytes;
+ if(original) {
+  if(original->bytes->size()!=total) return {{Error::InvalidBundle,"recipe size mismatch"},{}};
+  bytes.expected=original->bytes.get();
+ } else {
+  owner=detail::StageStorage<Bytes>::reserve(std::move(manager),"V9E-GLB",total);
+  if(!owner) return {{Error::SharedMemoryDenied,"shared UMA reservation denied"},{}};
+  owner->data.reserve(total);
+  if(owner->data.capacity()>total)
+   return {{Error::MemoryBudgetExceeded,"GLB capacity exceeds reservation"},{}};
+  bytes.output=&owner->data;
+ }
  word(bytes,0x46546c67U); word(bytes,2U); word(bytes,static_cast<std::uint32_t>(total));
  word(bytes,static_cast<std::uint32_t>(size.count)); word(bytes,0x4e4f534aU);
  Json json{&bytes};
- metadata(json,b);
+ metadata(json,b,recipe);
  if(!json.valid||json.count!=size.count) return {{Error::InvalidBundle,"GLB metadata mismatch"},{}};
  word(bytes,static_cast<std::uint32_t>(binary)); word(bytes,0x004e4942U);
  for(const auto& v:m.vertices) {
@@ -138,8 +169,55 @@ StagedGlb stage_terrain_glb(const StageBundle& b,
    word(bytes,std::bit_cast<std::uint32_t>(static_cast<float>(value)));
  }
  for(auto i:m.indices) word(bytes,i);
- if(bytes.size()!=total||!mtb::geometry::glb_container_valid(bytes))
+ if(!bytes.match||bytes.offset!=total)
+  return {{Error::InvalidBundle,"saved GLB differs from regenerated terrain"},{}};
+ if(original) return *original;
+ if(!mtb::geometry::glb_container_valid(owner->data))
   return {{Error::InvalidBundle,"GLB container validation failed"},{}};
- return {{},std::shared_ptr<const Bytes>(owner,&bytes)};
+ return {{},std::shared_ptr<const Bytes>(owner,&owner->data)};
+}
+
+EditableStage generate(const StageBuildSettings& settings,
+ std::shared_ptr<mtb::memory::MtbUmaMemoryManager> manager,std::uint64_t limit,
+ const StagedGlb* original) {
+ auto resident=prepare_resident_stage(settings,manager);
+ if(!resident.status) return {{},{},{std::move(resident.status),{}}};
+ auto glb=encode(*resident.bundle,&settings,original,std::move(manager),limit);
+ if(!glb.status) return {{},{},std::move(glb)};
+ return {settings,std::move(resident.bundle),std::move(glb)};
+}
+} // namespace
+
+StagedGlb stage_terrain_glb(const StageBundle& b,
+ std::shared_ptr<mtb::memory::MtbUmaMemoryManager> manager,std::uint64_t max_output_bytes) {
+ return encode(b,nullptr,nullptr,std::move(manager),max_output_bytes);
+}
+
+EditableStage build_editable_stage(const StageBuildSettings& settings,
+ std::shared_ptr<mtb::memory::MtbUmaMemoryManager> manager,std::uint64_t max_output_bytes) {
+ return generate(settings,std::move(manager),max_output_bytes,nullptr);
+}
+
+EditableStage restore_editable_stage(const StagedGlb& asset,const std::string& stage_id,
+ const creative::Budget& budget,std::shared_ptr<mtb::memory::MtbUmaMemoryManager> manager) {
+ const auto invalid=[]()->EditableStage {
+  return {{},{},{{Error::InvalidBundle,"missing or invalid V9E recipe"}, {}}};
+ };
+ if(!asset.status||!asset.bytes||!mtb::geometry::glb_container_valid(*asset.bytes)) return invalid();
+ const auto& bytes=*asset.bytes;
+ const auto length=mtb::geometry::glb_u32(bytes,12);
+ const auto bin=20U+length;
+ if(bytes.size()<bin+8U||mtb::geometry::glb_u32(bytes,bin+4U)!=0x004e4942U) return invalid();
+ StageBuildSettings settings;
+ settings.stage_id=stage_id;
+ settings.budget=budget;
+ if(!detail::read_recipe({reinterpret_cast<const char*>(bytes.data()+20U),length},settings)) return invalid();
+ const auto plan=plan_stage(settings);
+ if(!plan.status) return {{},{},{plan.status,{}}};
+ // Check the BIN size before any terrain allocation or noise evaluation.
+ const std::uint64_t x=settings.terrain.samples_x,z=settings.terrain.samples_z;
+ const auto binary=32U*x*z+24U*(x-1U)*(z-1U);
+ if(binary!=mtb::geometry::glb_u32(bytes,bin)||bin+8U+binary!=bytes.size()) return invalid();
+ return generate(settings,std::move(manager),bytes.size(),&asset);
 }
 } // namespace mtbx::production

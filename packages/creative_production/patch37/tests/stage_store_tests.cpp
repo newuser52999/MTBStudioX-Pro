@@ -31,10 +31,11 @@ int main() {
  if(!pool->initialize({})) return 2;
  StageBuildSettings settings;
  settings.stage_id="forest-stage";
- auto stage=prepare_resident_stage(settings,pool);
- if(!stage.status) return 3;
  constexpr auto limit=128U*1024U*1024U;
- auto glb=stage_terrain_glb(*stage.bundle,pool,limit);
+ settings.terrain.seed=0xfedcba9876543210ULL;
+ auto stage=build_editable_stage(settings,pool,limit);
+ if(!stage) return 3;
+ auto& glb=stage.glb;
  const auto hash=stage_glb_hash(glb);
  if(hash.size()!=71U||hash.substr(0,7)!="sha256:") return 4;
  const auto relative=stage_glb_path(7U);
@@ -137,6 +138,9 @@ int main() {
   auto restored=reopen_project_stage(moved,7U,pool,limit);
   if(!restored.project||!restored.glb.status||*restored.glb.bytes!=*glb.bytes) return 18;
   record=*restored.project->assets().find(7U);
+  const auto editor=restore_editable_stage(restored.glb,record.logical_name,settings.budget,pool);
+  if(!editor||editor.settings.terrain.seed!=settings.terrain.seed||
+     editor.bundle->terrain.heights!=stage.bundle->terrain.heights) return 41;
   if(reopen_project_stage(moved,8U,pool,limit).project||
      reopen_project_stage(moved,7U,pool,1U).project) return 30;
   auto backup=std::make_unique<sim::HybridProjectSession>();
@@ -148,6 +152,16 @@ int main() {
  {
   auto read=reopen_stage_glb(root,record,pool,glb.bytes->size());
   if(!read.status||*read.bytes!=*glb.bytes||stage_glb_hash(read)!=hash) return 19;
+  const auto editable=restore_editable_stage(read,record.logical_name,settings.budget,pool);
+  if(!editable||editable.glb.bytes!=read.bytes||
+     editable.bundle->terrain.heights!=stage.bundle->terrain.heights) return 42;
+  auto edited=editable.settings;
+  ++edited.terrain.seed;
+  edited.stage_id="forest-stage-v2";
+  const auto next=build_editable_stage(edited,pool,limit);
+  if(!next||stage_glb_hash(next.glb)==hash||
+     store_stage_glb(root,next.glb,registry,edited.stage_id,8U,engine,catalog)!=StoreError::NotApproved)
+   return 43;
  }
  if(pool->telemetry().total_allocated_bytes!=charged) return 20;
  if(reopen_stage_glb(root,record,pool,glb.bytes->size()-1U).status.error!=Error::MemoryBudgetExceeded) return 21;

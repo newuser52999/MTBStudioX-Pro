@@ -62,6 +62,16 @@ def decode(blob, width, depth, expected_markers):
     ids = [m["id"] for m in markers]
     require(len(set(ids)) == len(ids) == expected_markers, "marker identity")
     require(all(isinstance(s, str) and s.isdecimal() and int(s) < 2**64 for s in ids), "ID precision")
+    if width == 43:
+        # Unpack the independent, fixed-width lossless recipe including
+        # negative zero and seeds too large for JSON binary64 numbers.
+        recipe = doc["asset"]["extras"]["mtbxRecipeV1"]
+        expected = struct.pack(">QQdddddQdQQdddddQ",
+                               43, 29, 101.5, 93.25, -0.0, 17.5, 0.1723, 7, 0.625,
+                               2**64-1, 101, 1.25, 98.5, 2.75, 91.0, 0.375, 0xfedcba9876543210)
+        require(recipe == expected.hex(), "lossless terrain recipe")
+    else:
+        require("mtbxRecipeV1" not in doc["asset"].get("extras", {}), "unexpected recipe")
     # Barycentric test uses only the exported float data and actual indices.
     heights = [False] * len(markers)
     for i in range(0, len(indices), 3):
@@ -86,4 +96,7 @@ if __name__ == "__main__":
         subprocess.run([sys.argv[1], str(output), str(dense)], check=True)
         decode(output.read_bytes(), 23, 11, 20)
         decode(dense.read_bytes(), 4097, 2, 64)
-        print("Verified GLB geometry, bounds, normals, UVs, winding and 84 placements")
+        editable = Path(root) / "editable.glb"
+        subprocess.run([sys.argv[2], str(editable)], check=True)
+        decode(editable.read_bytes(), 43, 29, 101)
+        print("Verified GLB geometry, bounds, normals, UVs, winding, recipe and 185 placements")

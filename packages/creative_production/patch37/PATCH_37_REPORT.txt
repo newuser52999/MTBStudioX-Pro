@@ -25,7 +25,8 @@ WindowsNext Core headers. The catalog adapter uses Windows BCrypt or, on
 non-Windows hosts, OpenSSL Crypto when available. Python 3.8+ enables the
 independent GLB decode test. Run ctest -N to check which suites were included.
 The standalone configuration has five suites. The complete configuration
-has nine, including stage_uma_tests, stage_glb_tests, stage_store_tests and
+has ten, including stage_uma_tests, stage_glb_tests, stage_recipe_tests,
+stage_store_tests and
 stage_glb_decode. The native project file test is enabled within stage_store_tests
 on Windows because HybridProjectSession includes Windows Imaging Component.
 
@@ -62,7 +63,25 @@ stage samples the two indexed triangles of each cell. GLB export recomputes
 placements on the rounded float grid. In the first mesh node, extras.mtbxPlacements
 stores decimal string IDs and positions. These are markers without prop meshes.
 GLB contains positions, normals, UVs and triangle indices. Reopening restores
-the asset reference and exported mesh bytes. The procedural recipe stays separate.
+the asset reference and exported mesh bytes.
+
+Editable stages
+
+For editable projects use build_editable_stage(settings, manager, byte_limit)
+in place of steps 1 and 2. Check the result before publishing its bundle and
+saving its glb as in steps 3 and 4. The GLB asset.extras.mtbxRecipeV1 string
+encodes all ten terrain and seven scatter parameters as 16 hex digits each,
+in declaration order. Floating values use their IEEE binary64 bit patterns.
+The project stays at V9 and the approved digest covers the recipe and mesh.
+
+After step 5, call restore_editable_stage with the verified GLB, the catalog
+record's logical_name, the host's current budget and the same shared manager.
+Restore regenerates the stage and checks each emitted byte against the saved
+asset without allocating a second GLB. The original preview stays available
+if an older file lacks the recipe or a different generator or serializer
+cannot reproduce it exactly. To keep the previous version, edit a copy of
+the recovered settings, choose fresh stage and asset IDs, rebuild, obtain
+approval for the new digest and save it separately.
 
 On ordinary save failure the wrapper removes its new catalog row and file.
 CleanupFailed requires checking the project directory. An abrupt process stop

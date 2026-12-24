@@ -47,6 +47,7 @@ if(TARGET mtb_stage_uma AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../../integra
   target_include_directories(mtb_stage_glb PRIVATE ../../..)
   mtb_stage_warnings(mtb_stage_glb)
   mtb_stage_test(stage_glb_tests mtb_stage_glb)
+  mtb_stage_test(stage_recipe_tests mtb_stage_glb)
   target_include_directories(stage_glb_tests PRIVATE ../../..)
 endif()
 
@@ -80,6 +81,6 @@ if(TARGET stage_glb_tests)
   find_package(Python3 3.8 QUIET COMPONENTS Interpreter)
   if(Python3_Interpreter_FOUND)
     add_test(NAME stage_glb_decode COMMAND "${Python3_EXECUTABLE}"
-      "${CMAKE_CURRENT_SOURCE_DIR}/tests/verify_stage_glb.py" "$<TARGET_FILE:stage_glb_tests>")
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/verify_stage_glb.py" "$<TARGET_FILE:stage_glb_tests>" "$<TARGET_FILE:stage_recipe_tests>")
   endif()
 endif()
