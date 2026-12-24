@@ -156,7 +156,7 @@ int main() {
   weak_arrival.verified = false;
   check(!protected_store.record(weak_arrival) && protected_store.size() == 2,
     "Unverified success cannot evict verified records even with newer tick and higher claimed score");
-  const auto protected_recall = protected_store.recall("controller gain", StudioDomain::Game, 4, true);
+  const auto protected_recall = protected_store.recall("controller", StudioDomain::Game, 4, true);
   check(protected_recall.size() == 2 &&
         protected_recall[0].id != "protected:unverified-success" &&
         protected_recall[1].id != "protected:unverified-success",
