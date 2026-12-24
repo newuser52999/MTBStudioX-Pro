@@ -1,6 +1,6 @@
 #pragma once
 #include <algorithm>
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__linux__)
 #include "recording_recovery.hpp"
 #endif
 #include "../Core/project_snapshot_names.hpp"
@@ -82,7 +82,7 @@ template<class Loader>
 std::filesystem::path restore_copy(const std::vector<RecoveryCopy>& copies,Loader load){
  for(const auto& copy:copies){
   if(load(copy.path))return copy.path;
-#ifdef _WIN32
+#if defined(_WIN32) || defined(__linux__)
   // Only the explicit fallback path may finish an interrupted recording.
   // Merely listing recovery candidates does not touch the filesystem.
   if(recording_detail::restore_recording(copy.path,recovery_owner(copy.path),load))return copy.path;

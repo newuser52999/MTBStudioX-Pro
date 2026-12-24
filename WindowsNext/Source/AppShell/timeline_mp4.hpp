@@ -1,7 +1,12 @@
 #pragma once
 #include "../Core/hybrid_project_session.hpp"
 #include "../Core/utf8_path.hpp"
+#ifdef _WIN32
 #include "../Core/windows_video_reader.hpp"
+#else
+#include "../Core/linux_timeline_media.hpp"
+#include <chrono>
+#endif
 #include <fstream>
 #include <cstdio>
 
@@ -42,7 +47,12 @@ inline bool import_mp4(sim_make::HybridProjectSession& session,
  if(ec||!size||size>128ull*1024*1024)return false;
  std::uint64_t id=1;
  while(session.assets().find(id))++id;
- const auto name="MTB-Video-"+std::to_string(id)+"-"+std::to_string(GetTickCount64())+".mp4";
+#ifdef _WIN32
+ const auto tick=GetTickCount64();
+#else
+ const auto tick=std::chrono::steady_clock::now().time_since_epoch().count();
+#endif
+ const auto name="MTB-Video-"+std::to_string(id)+"-"+std::to_string(tick)+".mp4";
  const auto dest=project.parent_path()/name;
  if(!fs::copy_file(source,dest,fs::copy_options::none,ec)||ec)return false;
  struct Rollback{

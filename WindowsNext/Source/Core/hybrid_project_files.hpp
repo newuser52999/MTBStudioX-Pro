@@ -16,6 +16,8 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#else
+#include <unistd.h>
 #endif
 
 namespace mtb::sim_make {
@@ -480,6 +482,16 @@ inline bool save_project_file(const std::filesystem::path& target,
  if(guard.handle==INVALID_HANDLE_VALUE)return false;
 #endif
  if(!project_file_detail::check_regular_file(target,target_exists))return false;
+#ifndef _WIN32
+ // POSIX rename checks directory permissions, not write access to the
+ // existing project. Respect a read-only primary before rotating backups.
+ if(target_exists){
+  using perms=std::filesystem::perms;
+  const auto mode=std::filesystem::status(target,ec).permissions();
+  constexpr auto writable=perms::owner_write|perms::group_write|perms::others_write;
+  if(ec||(mode&writable)==perms::none||::access(target.c_str(),W_OK)!=0)return false;
+ }
+#endif
  const auto temp=project_file_detail::suffixed_path(target,".tmp");
  // Journal repair may remove a completed write that had not been published.
  if(project_file_detail::readable_snapshot(temp)&&
