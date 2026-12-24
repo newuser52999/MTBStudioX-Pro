@@ -62,4 +62,8 @@ struct MeshRepairResult {
 // Conservative repair: rebuild normals from valid triangle winding. All other
 // vertex attributes and topology are preserved; failure returns no modified mesh.
 [[nodiscard]] MeshRepairResult rebuild_vertex_normals(const CharacterMesh&);
+// Rebuild four-influence skinning from the supplied, validated bind-pose rig.
+// The original mesh is never modified; all non-skin vertex data is preserved.
+[[nodiscard]] MeshRepairResult rebuild_skin_weights(
+    const CharacterMesh&, const procgen::CharacterRig&);
 } // namespace mtbx::character
