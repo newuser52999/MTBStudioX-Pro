@@ -12,10 +12,27 @@ jobs:
         run: cmake --build build-next --config Release --parallel 8
       - name: Run tests
         run: ctest --test-dir build-next -C Release --output-on-failure
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Train and validate the desktop policy on Windows
+        shell: pwsh
+        run: |
+          python -m pip install -r studio_pipeline/requirements.txt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $dest = "build-next/Release/studio_pipeline"
+          New-Item -ItemType Directory -Force "$dest/bin", "agent-check/run" | Out-Null
+          Get-ChildItem studio_pipeline -File | Copy-Item -Destination $dest
+          Copy-Item build-next/Release/mtb_course.dll "$dest/bin/"
+          python "$dest/desktop.py" train agent-check/run
+          $status = $LASTEXITCODE
+          Get-Content agent-check/run/job.log
+          if ($status -or !(Test-Path agent-check/active.mtb)) { throw "Desktop training failed" }
       - uses: actions/upload-artifact@v4
         with:
           name: MTBStudioX-Pro-WindowsNext-x64
           path: |
             build-next/Release/MTBStudioX Pro.exe
             build-next/Release/resize_rgba.cso
+            build-next/Release/studio_pipeline/**
           if-no-files-found: error

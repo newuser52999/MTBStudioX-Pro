@@ -801,3 +801,10 @@ if(WIN32 AND BUILD_TESTING)
  target_compile_features(npu_detection_test PRIVATE cxx_std_17)
  add_test(NAME npu_detection_test COMMAND npu_detection_test)
 endif()
+
+# Desktop training uses the same physics and policy evaluator as Local AI.
+add_library(mtb_course SHARED ../studio_pipeline/bridge.cpp)
+if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
+  add_executable(agent_policy_test Tests/agent_policy_test.cpp)
+  add_test(NAME agent_policy_test COMMAND agent_policy_test)
+endif()

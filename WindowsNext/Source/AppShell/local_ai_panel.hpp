@@ -5,6 +5,7 @@
 #include <future>
 #include <stdexcept>
 #include <shellapi.h>
+#include "agent_lab.hpp"
 
 namespace mtb::shell {
 
@@ -15,7 +16,7 @@ class LocalAiPanel {
 public:
  enum Control : int {
   Server=3101, Model, Remember, Connect, Disconnect, Folder,
-  Status, Stores, Prompt, Ask, Answer, Sources, EnableProject, Discover
+  Status, Stores, Prompt, Ask, Answer, Sources, EnableProject, Discover, TrainAgent, ReplayAgent, RenderAgent, AgentRuns
  };
 private:
  hybrid::HybridEngine& engine_;
@@ -23,6 +24,7 @@ private:
  HWND owner_=nullptr,window_=nullptr;
  HFONT font_=nullptr;
  std::filesystem::path directory_;
+ AgentLab lab_;
  Preferences profile_;
  std::shared_ptr<Connection> connection_;
  std::future<std::shared_ptr<Connection>> opening_;
@@ -33,7 +35,7 @@ private:
  bool initial_project_=true;
  bool discard_reply_=false;
  bool reply_failed_=false;
- bool busy()const{return opening_.valid()||answering_.valid()||listing_.valid();}
+ bool busy()const{return lab_.running()||opening_.valid()||answering_.valid()||listing_.valid();}
 
  static std::wstring wide(const std::string& text) {
   if(text.empty())return {};
@@ -85,7 +87,7 @@ private:
    DrawMenuBar(owner_);
   }
   if(!window_)return;
-  for(int id:{Server,Model,Remember,Connect,Discover})enable(id,!busy());
+  for(int id:{Server,Model,Remember,Connect,Discover,TrainAgent,ReplayAgent,RenderAgent})enable(id,!busy());
   enable(Disconnect,!busy()&&(connected||profile_.connect_on_start));
   enable(Ask,!busy()&&project_ok&&matches_connection());
   enable(Prompt,!busy());
@@ -242,7 +244,26 @@ private:
         nullptr,nullptr,SW_SHOWNORMAL))<=32)set(Status,L"Could not open the local AI folder.");
    return;
   }
+  if(id==AgentRuns){
+   const auto dir=lab_.run.empty()?directory_/L"Training":lab_.run;
+   if(directory_.empty()||!is_directory(dir)||reinterpret_cast<INT_PTR>(
+        ShellExecuteW(window_,L"open",dir.c_str(),nullptr,nullptr,SW_SHOWNORMAL))<=32)
+    set(Status,L"Run the agent first to create a folder.");
+   return;
+  }
   if(busy())return;
+  if(id==TrainAgent||id==ReplayAgent||id==RenderAgent){
+   try{
+    if(!SetTimer(owner_,Timer,200,nullptr))throw std::runtime_error("timer");
+    set(Answer,lab_.start(directory_,id==TrainAgent,id==RenderAgent));
+   }catch(...){
+    set(Answer,L"Could not run the agent. Check the training folder, active policy and setup.");
+   }
+   if(!lab_.running())KillTimer(owner_,Timer);
+   set(Sources,lab_.run.wstring());
+   refresh();
+   return;
+  }
   if(id==Discover){discover();return;}
   if(id==Remember){
    const bool checked=IsDlgButtonChecked(window_,Remember)==BST_CHECKED;
@@ -325,7 +346,10 @@ private:
   const auto prompt=control(L"EDIT",L"",Prompt,multi|ES_WANTRETURN,18,234,664,76);
   SendMessageW(prompt,EM_SETLIMITTEXT,16384,0);
   control(L"BUTTON",L"Ask",Ask,button,544,320,138,34);
-  control(L"STATIC",L"Answer",0,0,18,331,150,24);
+  control(L"BUTTON",L"Train agent",TrainAgent,button,18,320,124,34);
+  control(L"BUTTON",L"Replay agent",ReplayAgent,button,149,320,124,34);
+  control(L"BUTTON",L"Make movie",RenderAgent,button,280,320,124,34);
+  control(L"BUTTON",L"Run folder",AgentRuns,button,411,320,124,34);
   control(L"EDIT",L"",Answer,multi|ES_READONLY,18,362,664,172);
   control(L"STATIC",L"Sources",0,0,18,548,150,24);
   control(L"EDIT",L"",Sources,multi|ES_READONLY,18,574,664,62);
@@ -404,6 +428,12 @@ public:
  void poll() {
   using namespace std::chrono_literals;
   try{
+   if(lab_.running()){
+    auto result=lab_.poll();
+    if(result.empty())return;
+    set(Answer,result);
+    set(Sources,lab_.run.wstring());
+   }
    if(listing_.valid()&&listing_.wait_for(0ms)==std::future_status::ready){
     KillTimer(owner_,Timer);
     finish_discovery();

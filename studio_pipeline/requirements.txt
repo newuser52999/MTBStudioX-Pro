@@ -1,0 +1,5 @@
+# Python 3.12, CPU training. PyTorch offers separate platform-specific wheel indexes.
+torch==2.8.0
+onnx==1.19.1
+onnxruntime==1.23.2
+numpy==2.3.5

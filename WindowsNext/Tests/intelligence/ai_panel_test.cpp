@@ -95,6 +95,11 @@ static void exercise(const fs::path& dir,const ai::startup::Preferences& cfg,boo
   Host host(dir,exchange);
   if(!pass){
    check(!host.enabled(Panel::Ask)&&!probes&&!posts,"unexpected automatic connection");
+   host.click(Panel::ReplayAgent);
+   check(host.read(Panel::Answer).find(L"5/5")!=std::wstring::npos,"bundled policy failed");
+   const fs::path run=host.read(Panel::Sources);
+   check(run.parent_path()==ai_dir/"Training"&&fs::exists(run/"trace.csv")&&
+         fs::exists(run/"episode.json")&&!probes&&!posts,"local replay output");
    SetDlgItemTextA(host.window,Panel::Server,cfg.endpoint.c_str());
    host.click(Panel::Discover);
    host.wait();

@@ -1,22 +1,79 @@
 #pragma once
-#include <vector>
-#include <cstdint>
-#include <cstddef>
 #include <algorithm>
-#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
 namespace mtb::upscale {
-inline bool resize_rgba(const std::vector<std::uint8_t>& src,unsigned w,unsigned h,unsigned dw,unsigned dh,std::vector<std::uint8_t>& dst){
- if(!w||!h||!dw||!dh||w>16384||h>16384||dw>16384||dh>16384)return false;
- if(src.size()!=std::size_t(w)*h*4)return false;
- try{
- std::vector<std::uint8_t> out(std::size_t(dw)*dh*4);
- for(unsigned y=0;y<dh;++y)for(unsigned x=0;x<dw;++x){
- double sx=std::clamp((x+0.5)*w/dw-0.5,0.0,double(w-1)),sy=std::clamp((y+0.5)*h/dh-0.5,0.0,double(h-1));
- unsigned x0=unsigned(sx),y0=unsigned(sy),x1=std::min(x0+1,w-1),y1=std::min(y0+1,h-1);
- double fx=sx-x0,fy=sy-y0;
- for(unsigned c=0;c<4;++c){auto p=[&](unsigned a,unsigned b){return double(src[(std::size_t(b)*w+a)*4+c]);};out[(std::size_t(y)*dw+x)*4+c]=std::uint8_t(std::lround((p(x0,y0)*(1-fx)+p(x1,y0)*fx)*(1-fy)+(p(x0,y1)*(1-fx)+p(x1,y1)*fx)*fy));}
- }
- dst.swap(out);return true;
- }catch(...){return false;}
+namespace resize_detail {
+struct Tap {
+    unsigned index;
+    unsigned weight;
+};
+using Filter = std::vector<std::vector<Tap>>;
+
+// Shrinking integrates a complete source footprint. Expanding interpolates
+// around the pixel center. Use integer coordinates so a boundary is exact.
+inline Filter filters(unsigned src, unsigned dst) {
+    Filter result(dst);
+    for (unsigned i = 0; i < dst; ++i) {
+        auto& row = result[i];
+        if (src > dst) {
+            const unsigned left = i * src, right = left + src;
+            for (unsigned j = left / dst; j * dst < right; ++j) {
+                const auto overlap = (std::min)(right, (j + 1) * dst) - (std::max)(left, j * dst);
+                row.push_back({j, overlap});
+            }
+        } else {
+            const int scale = int(2 * dst);
+            const int center = std::clamp(int((2 * i + 1) * src) - int(dst), 0, int(src - 1) * scale);
+            const auto j = unsigned(center / scale);
+            const auto fraction = unsigned(center % scale);
+            row.push_back({j, unsigned(scale) - fraction});
+            if (fraction) row.push_back({j + 1, fraction});
+        }
+    }
+    return result;
 }
+} // namespace resize_detail
+
+inline bool resize_rgba(const std::vector<std::uint8_t>& src, unsigned w, unsigned h,
+                        unsigned dw, unsigned dh, std::vector<std::uint8_t>& dst) {
+    if (!w || !h || !dw || !dh || w > 16384 || h > 16384 || dw > 16384 || dh > 16384) return false;
+    if (src.size() != std::size_t(w) * h * 4) return false;
+    try {
+        const auto horizontal = resize_detail::filters(w, dw);
+        const auto vertical = resize_detail::filters(h, dh);
+        const bool reducing = dw < w || dh < h;
+        std::vector<std::uint8_t> out(std::size_t(dw) * dh * 4);
+        for (unsigned y = 0; y < dh; ++y) {
+            for (unsigned x = 0; x < dw; ++x) {
+                // Each axis has total weight <= 32768. Even with color and
+                // alpha factors the largest sum is below 2^46.
+                std::uint64_t rgb[3]{}, alpha = 0, weight = 0;
+                for (auto v : vertical[y]) {
+                    for (auto u : horizontal[x]) {
+                        const auto* p = src.data() + (std::size_t(v.index) * w + u.index) * 4;
+                        const auto area = std::uint64_t(v.weight) * u.weight;
+                        weight += area;
+                        alpha += area * p[3];
+                        // Preserve straight-channel bilinear enlargement. For
+                        // reductions weight RGB by coverage to avoid fringes.
+                        const auto coverage = reducing ? area * p[3] : area;
+                        for (unsigned c = 0; c < 3; ++c) rgb[c] += coverage * p[c];
+                    }
+                }
+                auto* pixel = out.data() + (std::size_t(y) * dw + x) * 4;
+                const auto divisor = reducing ? alpha : weight;
+                for (unsigned c = 0; c < 3; ++c)
+                    pixel[c] = divisor ? std::uint8_t((rgb[c] + divisor / 2) / divisor) : std::uint8_t{0};
+                pixel[3] = std::uint8_t((alpha + weight / 2) / weight);
+            }
+        }
+        dst.swap(out);
+        return true;
+    } catch (...) {
+        return false;
+    }
 }
+} // namespace mtb::upscale
