@@ -14,6 +14,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <thread>
 #include <utility>
 
@@ -62,10 +63,16 @@ public:
         } catch (...) {
             // Closing read handles wakes a blocked ReadFile where supported;
             // if a thread was created, join it before returning.
+            if (stdout_thread_.joinable()) {
+                CancelSynchronousIo(stdout_thread_.native_handle());
+                stdout_thread_.join();
+            }
+            if (stderr_thread_.joinable()) {
+                CancelSynchronousIo(stderr_thread_.native_handle());
+                stderr_thread_.join();
+            }
             stdout_read_.reset();
             stderr_read_.reset();
-            if (stdout_thread_.joinable()) stdout_thread_.join();
-            if (stderr_thread_.joinable()) stderr_thread_.join();
             joined_ = true;
             return ERROR_NOT_ENOUGH_MEMORY;
         }
