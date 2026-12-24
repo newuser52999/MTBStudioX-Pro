@@ -54,7 +54,7 @@ int main(int argc,char** argv){
   if(mode=="live")s.source=Source::Preview;
   if(mode=="images"){sequence(s,L"shot0001.png");s.audio=L"silence.wav";}
   if(mode=="youtube")s.youtube=true;
-  if(mode=="slow"){s.fps=60;s.slow=2;}
+  if(mode=="slow"||mode=="quarter"){s.fps=60;s.slow=mode=="slow"?2:4;}
   if(mode=="hevc"||mode=="av1"){s.hdr=true;s.codec=mode=="hevc"?Codec::HEVC:Codec::AV1;}
   const auto frames=argc==4?std::stoull(argv[3]):s.fps;
   for(auto& part:mode=="mux"?mux(L"source.mp4",L"sound.pcm",L"result.mp4",frames,s.fps):encode(s,L"result.mp4"))

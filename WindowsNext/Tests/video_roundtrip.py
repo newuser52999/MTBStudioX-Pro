@@ -12,12 +12,12 @@ def run(mode, fps, data=None, frames=None):
     result = pathlib.Path("result.mp4")
     probe = json.loads(subprocess.check_output(['ffprobe','-v','error','-show_streams','-of','json',result]))
     video = probe['streams'][0]
-    target = 60 if mode in ('youtube','slow') else fps
-    duration = 2 if mode=='slow' else 1
+    target = 60 if mode in ('youtube','slow','quarter') else fps
+    duration = {'slow': 2, 'quarter': 4}.get(mode, 1)
     assert video['avg_frame_rate']==f'{target}/1', video
     expected = frames or duration*target
     assert int(video['nb_frames'])==expected, video
-    if mode in ('mux','youtube','images','slow'):
+    if mode in ('mux','youtube','images','slow','quarter'):
         audio = probe['streams'][1]
         assert audio['codec_name']=='aac', audio
         if mode == 'mux':
@@ -52,10 +52,13 @@ with tempfile.TemporaryDirectory() as tmp, chdir(tmp):
     run('movie',60)
     run('movie',120)
     run('slow',120)
-    with wave.open('silence.wav','wb') as f:
-        f.setparams((2,2,48000,48000,'NONE',''))
-        f.writeframes(bytes(48000*4))
+    run('quarter',120)
     subprocess.run(['ffmpeg','-v','error','-i','original.mp4','-frames:v','60','shot%04d.png'],check=True)
-    run('images',60)
+    # Exercise both a padded soundtrack and one ending at the last frame.
+    for samples in (12000, 48000):
+        with wave.open('silence.wav','wb') as f:
+            f.setparams((2,2,48000,samples,'NONE',''))
+            f.writeframes(bytes(samples*4))
+        run('images',60)
     run('hevc',60)
     run('av1',60)

@@ -65,10 +65,16 @@ inline Args encode(Settings s,const std::wstring& out){
  else a.insert(a.end(),{L"-i",s.input});
  if(!s.audio.empty())a.insert(a.end(),{L"-i",s.audio});
  a.insert(a.end(),{L"-map",L"0:v:0"});
- if(!s.audio.empty())a.insert(a.end(),{L"-map",L"1:a:0",L"-af",L"apad",L"-shortest"});
+ // Limit how much silence FFmpeg can queue before -shortest sees video EOF.
+ // Its default 4096-sample padding blocks can leave a long AAC tail.
+ const std::wstring padding=L"apad=packet_size=128";
+ if(!s.audio.empty())a.insert(a.end(),{L"-map",L"1:a:0",L"-af",padding,L"-shortest"});
  else if(s.source==Source::Movie){
   a.insert(a.end(),{L"-map",L"0:a:0?"});
-  if(s.slow!=1)a.insert(a.end(),{L"-af",s.slow==2?L"atempo=0.5,apad":L"atempo=0.5,atempo=0.5,apad",L"-shortest"});
+  if(s.slow!=1){
+   const auto tempo=s.slow==2?L"atempo=0.5,":L"atempo=0.5,atempo=0.5,";
+   a.insert(a.end(),{L"-af",tempo+padding,L"-shortest"});
+  }
  }
  std::wstring filter=s.slow==1?L"":L"setpts="+std::to_wstring(s.slow)+L"*(PTS-STARTPTS),";
  filter+=L"fps="+fps+L",pad=ceil(iw/2)*2:ceil(ih/2)*2";
