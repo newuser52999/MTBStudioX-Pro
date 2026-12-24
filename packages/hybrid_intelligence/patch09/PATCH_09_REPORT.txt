@@ -1,0 +1,15 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE P2 PATCH 09
+Storage-Aware Algorithm Retirement
+
+IMPLEMENTED
+- Retirement eligibility policy blocks pinned, unique-capability, dependency-required and useful fallback implementations.
+- A replacement must be available, pass its regression suite and be strictly better for the declared workload.
+- Verified evidence digest, workload conditions, explicit replacement reason and non-empty lesson are mandatory.
+- Storage-pressure and minimum-reclaim thresholds prevent pointless removal.
+- Retirement executor persists a compact learning record, verifies it, and only then asks the storage adapter to remove the artifact.
+- Failure to persist or verify the lesson prevents deletion. Removal failure leaves the lesson and restore URI intact.
+- Store interface requires idempotent removal and durable record semantics from concrete platform implementations.
+- Standalone C++20 tests cover 10 decision/order/failure cases.
+
+SAFETY / LIMITATIONS
+This patch does not itself implement filesystem deletion, content-addressed archive, compression, model retraining or storage telemetry. Those belong in concrete store adapters and integration. The replacement ID is currently a placeholder field and must be supplied by the trusted evaluation layer before production wiring; do not use the placeholder as a real model identifier. The test fake checks call ordering only. Tests are authored but have not been executed in this environment. No Windows/MSVC, AMD hardware, UMA or production integration verification is claimed.
