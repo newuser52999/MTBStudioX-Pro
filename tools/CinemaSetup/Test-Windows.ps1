@@ -28,6 +28,10 @@ function Invoke-SetupTest([string]$Name, [string[]]$Options, [int]$Timeout) {
                 Where-Object { $_.FullName -notin $before } | Select-Object -First 1
         }
         if ($folder -and !$Options -and (Test-Path "$folder/GPU-report.zip")) {
+            if ($Resolution -eq '1080p' -and !(Test-Path 'evidence/PC-report.zip')) {
+                powershell.exe -NoProfile -NonInteractive -File "$PSScriptRoot/Test-Audio.ps1" -ProcessId $process.Id -Folder $folder.FullName
+                if ($LASTEXITCODE -ne 0) { throw 'Interactive audio check failed' }
+            }
             $null = $process.CloseMainWindow()
         }
         if ($timer.Elapsed.TotalSeconds -gt $Timeout) {
@@ -56,7 +60,7 @@ function Invoke-SetupTest([string]$Name, [string[]]$Options, [int]$Timeout) {
     return $report
 }
 
-$report = Invoke-SetupTest -Name desktop -Timeout 100
+$report = Invoke-SetupTest -Name desktop -Timeout 540
 if ($report -notmatch 'Installed and verified build' -or
     ([regex]::Matches($report,'Desktop OpenGL 3.3 unavailable')).Count -ne 4 -or
     $report -notmatch '0 of 4 GPU tests passed') { throw 'Driver failure did not surface for all four tests' }

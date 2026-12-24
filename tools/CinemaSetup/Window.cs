@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Linq;
 using System.Windows.Forms;
 
@@ -13,10 +14,10 @@ internal sealed class Window : Form {
     readonly Check run=new Check();
     readonly Label title,status,foot;
     readonly Label[] state=new Label[4],detail=new Label[4];
-    readonly Button action,open;
+    readonly Button action,open,audio;
     readonly Button[] play=new Button[4];
     readonly ToolTip tip=new ToolTip();
-    bool finished,started;
+    bool finished,started,checkingAudio;
     int result=2;
     Label TextAt(string text,int x,int y,int w,int h,float size,Color color,bool bold=false){
         var l=new Label{Text=text,ForeColor=color,BackColor=Color.Transparent,AutoEllipsis=true,
@@ -37,7 +38,7 @@ internal sealed class Window : Form {
         BackColor=Background;Font=new Font("Segoe UI",10);
         ClientSize=new Size(760,550);MaximizeBox=false;StartPosition=FormStartPosition.CenterScreen;
         FormBorderStyle=FormBorderStyle.FixedSingle;
-        TextAt("MTBSTUDIOX     /     CINEMA GPU CHECK",32,21,550,24,10,Mint,true);
+        TextAt("MTBSTUDIOX     /     GPU AND AUDIO CHECK",32,21,550,24,10,Mint,true);
         TextAt("BUILD   "+Package.Build,638,21,100,24,9,Grey,true);
         title=TextAt("Preparing your editor",30,55,700,44,21,White,true);
         status=TextAt("Installing for your Windows account",33,103,695,46,10.5f,Grey);
@@ -64,6 +65,8 @@ internal sealed class Window : Form {
         }
         foot=TextAt("Keep the PC awake. Results stay on this computer.",33,412,695,58,10,Grey);
         open=ControlButton("Open editor",32,152,false);open.Visible=false;
+        audio=ControlButton("Test audio",196,152,false);audio.Visible=false;
+        audio.Click+=TestAudio;
         action=ControlButton("Stop after this test",517,211,true);action.Enabled=false;
         open.Click+=delegate{Launch(run.EditorPath);};
         action.Click+=delegate{
@@ -71,6 +74,11 @@ internal sealed class Window : Form {
             else{run.Stop=true;action.Enabled=false;action.Text="Stopping after test";}
         };
         FormClosing+=delegate(object sender,FormClosingEventArgs e){
+            if(checkingAudio&&e.CloseReason==CloseReason.UserClosing){
+                e.Cancel=true;
+                foot.Text="Please wait for the editor to finish the audio check.";
+                return;
+            }
             if(!finished&&e.CloseReason==CloseReason.UserClosing){
                 e.Cancel=true;
                 run.Stop=true;action.Enabled=false;action.Text="Stopping after step";
@@ -78,6 +86,33 @@ internal sealed class Window : Form {
             }
         };
         AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;
+    }
+    async void TestAudio(object sender,EventArgs args){
+        if(checkingAudio||!finished||!run.Installed)return;
+        checkingAudio=true;
+        audio.Enabled=open.Enabled=action.Enabled=false;
+        foot.Text="Listen for a short tone. The editor will open, test playback and close automatically.";
+        try {
+            var report=await Task.Run(()=>{
+                if(!Check.ValidPackage(run.App))throw new InvalidDataException("The installed files changed. Restart setup.");
+                return AudioCheck.Run(run.EditorPath,Package.Version);
+            });
+            if(report.Output){
+                var answer=MessageBox.Show(this,"Did you hear the short tone from Movie Studio? Choose Cancel if unsure.",
+                    "Confirm playback",MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button3);
+                if(answer!=DialogResult.Cancel)report.Heard=answer==DialogResult.Yes;
+            }
+            report.Save(run.Report,Package.Version);
+            foot.Text=report.Status+"  ·  Voice WAV "+(report.Voice?"created":"unverified")+
+                (report.EditorPassed?"":"  ·  Editor check incomplete")+
+                "\r\nOpen results to review PC-report.zip. Only text logs are included.";
+            audio.Text="Retest audio";
+        } catch(Exception error){
+            foot.Text="Audio check incomplete. "+error.Message+" No new report was saved.";
+        } finally {
+            checkingAudio=false;
+            audio.Enabled=open.Enabled=action.Enabled=true;
+        }
     }
     void Launch(string file){
         try{Process.Start(new ProcessStartInfo(file){UseShellExecute=true});}
@@ -108,7 +143,8 @@ internal sealed class Window : Form {
                     status.Text=result==0?"All films rendered and decoded at their requested resolutions.":run.Stop?"Stopped after the current test.":"Open Results.txt for details on tests that need attention.";
                     for(int i=0;i<4;i++)if(state[i].Text=="Waiting")state[i].Text="Skipped";
                 }else if(error!=null){title.Text="Setup needs attention";status.Text=error;}
-                foot.Text=File.Exists(run.Report)?"Open results to view the videos and test logs. Share GPU-report.zip for help. It contains text reports only.":"No automatic uploads. Review the error above and try again.";
+                audio.Visible=run.Installed&&File.Exists(run.Report);
+                foot.Text=audio.Visible?"The films are silent. Lower your volume, then choose Test audio to hear a short tone. The editor will open and close. Results stay on this PC.":"No automatic uploads. Review the error above and try again.";
                 action.Text="Open results";action.Enabled=Directory.Exists(run.Folder);
                 open.Visible=run.Installed;
             }));

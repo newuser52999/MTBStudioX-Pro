@@ -36,7 +36,7 @@ internal static class Package {
         "/win32manifest:$PSScriptRoot\app.manifest" "/out:$Output" "/resource:$Installer,Setup" `
         "/resource:$work\checksums.txt,Checksums" /r:System.Windows.Forms.dll /r:System.Drawing.dll `
         /r:System.Management.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll `
-        "$work\Package.cs" "$PSScriptRoot\CinemaCheck.cs" "$PSScriptRoot\Window.cs"
+        "$work\Package.cs" "$PSScriptRoot\CinemaCheck.cs" "$PSScriptRoot\Window.cs" "$PSScriptRoot\AudioCheck.cs"
     if ($LASTEXITCODE) { throw 'Launcher compilation failed' }
     "Bundled editor $version with $($files.Count) verified files"
     Get-FileHash -LiteralPath $Output -Algorithm SHA256 | Format-List

@@ -1,0 +1,78 @@
+name: Windows 171 GPU and audio check
+on:
+  push:
+    branches: [codex/pc-check-171]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Test live, offline and incomplete audio evidence
+        shell: pwsh
+        run: |
+          $compiler = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          & $compiler /nologo /warnaserror+ /out:AudioTests.exe /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll tools/CinemaSetup/AudioCheck.cs tools/CinemaSetup/AudioCheckTests.cs
+          if ($LASTEXITCODE) { throw 'Audio checks failed to compile' }
+          ./AudioTests.exe
+          if ($LASTEXITCODE) { throw 'Audio tests failed' }
+      - name: Fetch installer, matching portable files and installed hashes from the verified 171 run
+        uses: actions/download-artifact@v6
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51611315082
+          artifact-ids: 17778052920,17778751515,17778591994
+          merge-multiple: true
+          path: verified
+      - name: Check every input and bundle the original installer
+        shell: pwsh
+        run: |
+          $installer = Resolve-Path 'verified/MTBStudioX-Pro-Editor-2026.12.24.171-x64-setup.exe'
+          if ((Get-FileHash $installer).Hash -ne '1f79e77c8bab44d9f140c45911b28ef9cbd6a856b8415f371095c512e3bb6914') { throw 'Wrong installer' }
+          Expand-Archive -LiteralPath 'verified/MTBStudioX-Pro-Editor-2026.12.24.171-x64-portable.zip' -DestinationPath verified
+          $app = 'verified/MTBStudioX Pro Editor'
+          $files = @(Get-ChildItem $app -File -Recurse)
+          $hashes = @(Get-Content 'verified/installed-files.txt')
+          if ($files.Count -ne 26 -or $hashes.Count -ne 26) { throw 'Incomplete package' }
+          foreach ($file in $files) {
+            $path = [IO.Path]::GetRelativePath((Resolve-Path $app).Path,$file.FullName)
+            if ("$((Get-FileHash -LiteralPath $file.FullName).Hash)  $path" -notin $hashes) { throw "Wrong file $path" }
+          }
+          Write-Host 'Original installer and 26 files verified'
+          ./tools/CinemaSetup/Build.ps1 -Installer $installer.Path -App $app -Output 'MTBStudioX-Pro-171-PC-Setup-x64.exe'
+      - uses: actions/upload-artifact@v6
+        with:
+          name: MTBStudioX-Pro-171-PC-Setup-x64
+          path: MTBStudioX-Pro-171-PC-Setup-x64.exe
+          if-no-files-found: error
+          compression-level: 0
+  installed:
+    needs: package
+    runs-on: windows-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        resolution: ['1080p', '1440p', '4k', '8k']
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v6
+        with:
+          name: MTBStudioX-Pro-171-PC-Setup-x64
+          path: dist
+      - name: Test installation, desktop buttons, render verification and uninstall
+        shell: pwsh
+        run: ./tools/CinemaSetup/Test-Windows.ps1 -Setup dist/MTBStudioX-Pro-171-PC-Setup-x64.exe -Resolution '${{ matrix.resolution }}'
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: pc-check-${{ matrix.resolution }}
+          path: evidence/*.zip
+          if-no-files-found: warn
