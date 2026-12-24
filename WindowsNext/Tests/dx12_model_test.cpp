@@ -163,6 +163,19 @@ int main(int argc,char** argv){
  const auto dull=pixels[center];
  orm.rgba[1]=32;
  if(!renderer.upload(mesh,{orm})||!draw()||pixels[center]==dull)return 32;
+ // At extreme minification black/white checks should match their linear
+ // average (sRGB 188), independently of the subpixel texture phase.
+ for(auto& v:mesh){v.surface=white;v.surface.colorMap=1;v.u*=129;v.v*=129;}
+ Texture checks{16,16,{}};
+ for(unsigned i=0;i<256;++i){
+  const auto b=static_cast<unsigned char>(((i/16+i)%2)*255);
+  checks.rgba.insert(checks.rgba.end(),{b,b,b,255});
+ }
+ if(!renderer.upload(mesh,{checks})||!draw())return 41;
+ const auto filtered=pixels;
+ Texture gray{1,1,{188,188,188,255}};
+ if(!renderer.upload(mesh,{gray})||!draw()||pixels!=filtered)return 42;
+ std::cout<<"DX12 model passed linear-light texture minification\n";
  std::cout<<"DX12 model passed packed occlusion, roughness and metallic channels\n";
  std::cout<<"DX12 model passed HDR, smooth normals, exposure, skin and "<<darkened<<" AO pixels\n";
  std::cout<<"DX12 model passed UV color, tangent normal, roughness and self-shadow "

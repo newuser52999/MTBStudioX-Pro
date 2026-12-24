@@ -57,8 +57,12 @@ The viewer reads opaque glTF base color, metallic and roughness factors.
 DX12 reads embedded PNG and JPEG base color, normal, occlusion and
 metallic-roughness maps on TEXCOORD_0. Occlusion uses red, roughness uses
 green and metallic uses blue. Shared images are decoded once. The strength
-setting controls how much baked occlusion affects indirect lighting. The sampler uses repeat wrapping and bilinear filtering.
-Color is decoded from sRGB before filtering. Normal data stays linear.
+setting controls how much baked occlusion affects indirect lighting. The sampler uses
+repeat wrapping and trilinear filtering. Screen-space UV derivatives select
+the mip levels to reduce shimmer in distant patterns. Mips average base
+colors in linear light and preserve linear normal and material data.
+When an image supplies both color and data, the two views share the original
+pixels and use separate lower levels. The 64 MiB input limit excludes mips.
 Tangents are derived from the triangle and its UVs. Missing maps and
 degenerate UVs fall back to material factors or geometric normals.
 The loader never fetches external images. Each dimension is limited to

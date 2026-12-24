@@ -1,6 +1,6 @@
 #pragma once
 #include "dx12_fence.hpp"
-#include "model_surface.hpp"
+#include "model_texture.hpp"
 #include "hdr_environment.hpp"
 #include <d3dcompiler.h>
 #include <algorithm>
@@ -147,14 +147,27 @@ float3 fetchRGB(uint base,uint2 size,int2 xy,bool srgb){
  if(!srgb)return c;
  return lerp(c/12.92,pow((c+.055)/1.055,2.4),step(.04045,c));
 }
-// Repeat addressing and bilinear filtering in linear space.
-float3 sampleMap(uint id,float2 uv,bool srgb){
- uint base=texels.Load(id*4);
- uint2 size=texels.Load2(base);
+// Repeat addressing. Blend in linear space, including across mip levels.
+float3 mapLevel(uint header,uint2 size,uint level,float2 uv,bool srgb){
+ uint base=texels.Load(header+12+8*level+(srgb?4:0));
+ size=max(uint2(1,1),size>>level);
  float2 f=frac(uv)*size-.5;
  int2 xy=int2(floor(f)); f=frac(f);
- return lerp(lerp(fetchRGB(base+8,size,xy,srgb),fetchRGB(base+8,size,xy+int2(1,0),srgb),f.x),
-             lerp(fetchRGB(base+8,size,xy+int2(0,1),srgb),fetchRGB(base+8,size,xy+1,srgb),f.x),f.y);
+ return lerp(lerp(fetchRGB(base,size,xy,srgb),fetchRGB(base,size,xy+int2(1,0),srgb),f.x),
+             lerp(fetchRGB(base,size,xy+int2(0,1),srgb),fetchRGB(base,size,xy+1,srgb),f.x),f.y);
+}
+float3 sampleMap(uint id,float2 uv,float2 du,float2 dv,bool srgb){
+ uint header=texels.Load(id*4);
+ uint3 info=texels.Load3(header);
+ du*=info.xy;dv*=info.xy;
+ float lod=min(float(info.z),.5*log2(max(1.,max(dot(du,du),dot(dv,dv)))));
+ uint level=uint(lod);
+ float3 a=mapLevel(header,info.xy,level,uv,srgb);
+ [branch] if(lod>level){
+  float3 b=mapLevel(header,info.xy,min(level+1,info.z),uv,srgb);
+  return lerp(a,b,lod-level);
+ }
+ return a;
 }
 float visibility(float3 pos,float nl){
  if(shadows==0)return 1;
@@ -209,7 +222,7 @@ float4 ps(P p):SV_TARGET {
   T*=rsqrt(max(dot(T,T),1e-24));
   float3 B=cross(N,T);
   if(dot(B,(dy*du.x-dx*dv.x)*sign(det))<0)B=-B;
-  float3 localN=sampleMap(p.maps.y,p.uv,false)*2-1;
+  float3 localN=sampleMap(p.maps.y,p.uv,du,dv,false)*2-1;
   localN.xy*=p.scale;
   if(dot(localN,localN)>.00001)N=normalize(T*localN.x+B*localN.y+N*localN.z);
  }
@@ -219,15 +232,15 @@ float4 ps(P p):SV_TARGET {
  // glTF metallic-roughness and occlusion are linear data, even when
  // packed into the same source image as another material channel.
  float3 orm=float3(1,1,1);
- if(p.packedMaps.x!=0)orm=sampleMap(p.packedMaps.x,p.uv,false);
+ if(p.packedMaps.x!=0)orm=sampleMap(p.packedMaps.x,p.uv,du,dv,false);
  if(p.packedMaps.y!=0&&aoEnabled>0){
-  float baked=p.packedMaps.x==p.packedMaps.y?orm.r:sampleMap(p.packedMaps.y,p.uv,false).r;
+  float baked=p.packedMaps.x==p.packedMaps.y?orm.r:sampleMap(p.packedMaps.y,p.uv,du,dv,false).r;
   ao*=lerp(1,baked,p.strength);
  }
  float rough=metalOverride>0?.23:clamp(p.mr.y*orm.g,.08,1);
  float metal=metalOverride>0?1:saturate(p.mr.x*orm.b);
  float3 base=metalOverride>0?float3(.63,.72,.84):p.rgb;
- if(metalOverride==0&&p.maps.x!=0)base*=sampleMap(p.maps.x,p.uv,true);
+ if(metalOverride==0&&p.maps.x!=0)base*=sampleMap(p.maps.x,p.uv,du,dv,true);
  bool skinHere=skin>0&&(skinMaterial==0||p.materialId==skinMaterial);
  if(skinHere){
   metal=0;rough=.48;
@@ -426,26 +439,12 @@ public:
   if(indices.empty()&&mesh.size()%3)return false;
   if(indices.size()%3||indices.size()/3>maxPreviewTriangles)return false;
   for(unsigned index:indices)if(index>=mesh.size())return false;
-  if(textures.size()>64)return false;
   for(const auto& v:mesh)
-   if(v.surface.mrMap>textures.size()||v.surface.aoMap>textures.size()||
-      !std::isfinite(v.surface.aoStrength)||v.surface.aoStrength<0||v.surface.aoStrength>1||
-      !std::isfinite(v.nx)||!std::isfinite(v.ny)||!std::isfinite(v.nz)||v.surface.colorMap>textures.size()||v.surface.normalMap>textures.size()||
+   if(!std::isfinite(v.surface.aoStrength)||v.surface.aoStrength<0||v.surface.aoStrength>1||
+      !std::isfinite(v.nx)||!std::isfinite(v.ny)||!std::isfinite(v.nz)||
       !std::isfinite(v.u)||!std::isfinite(v.v)||!std::isfinite(v.x)||!std::isfinite(v.y)||!std::isfinite(v.z))return false;
-  // Offset table, then width, height and tightly packed RGBA8 for each image.
-  std::vector<UINT> packed(textures.size()+1);
-  // Valid neutral entry even if the shader compiler flattens a branch.
-  packed[0]=UINT(packed.size()*4);
-  packed.insert(packed.end(),{1u,1u,0xffffffffu});
-  size_t id=0,total=0;
-  for(const auto& t:textures){
-   if(!t.width||!t.height||t.width>8192||t.height>8192||
-      t.rgba.size()!=size_t(t.width)*t.height*4||(total+=t.rgba.size())>64u*1024*1024)return false;
-   packed[++id]=UINT(packed.size()*4);
-   packed.push_back(t.width);packed.push_back(t.height);
-   const auto start=packed.size();packed.resize(start+t.rgba.size()/4);
-   std::memcpy(packed.data()+start,t.rgba.data(),t.rgba.size());
-  }
+  std::vector<unsigned> packed;
+  if(!pack_textures(mesh,textures,packed))return false;
   Ptr<ID3D12Resource> images;
   if(!buffer(packed.size()*4,true,images))return false;
   const UINT bytes=UINT(mesh.size()*sizeof(Vertex));
