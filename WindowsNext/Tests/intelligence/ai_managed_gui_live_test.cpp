@@ -243,7 +243,10 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
   app.open_panel();
   require(!app.child_id(),"unexpected first-run process");
   app.click(3115); // Start llama.cpp, including startup opt-in
-  app.set(3116,model.c_str());
+  if(model==exe.parent_path()/L"LocalAI"/L"model.gguf"){
+   require(fs::equivalent(fs::path(app.get(3116)),model),"bundled GGUF was not selected");
+   std::wcout<<L"Bundled model selected automatically"<<std::endl;
+  }else app.set(3116,model.c_str());
   app.click(3104);
   app.wait_child();
   app.ready();

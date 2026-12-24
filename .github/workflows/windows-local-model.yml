@@ -40,10 +40,16 @@ jobs:
         shell: pwsh
         run: |
           [Environment]::OSVersion.VersionString
-          Get-FileHash 'build/Release/MTBStudioX Pro.exe'
+          # Exercise the portable layout in a path with spaces and a Unicode character.
+          $editorDir = Join-Path $PWD 'Studio Ω'
+          New-Item -ItemType Directory -Path $editorDir | Out-Null
+          Copy-Item -LiteralPath 'build/Release/MTBStudioX Pro.exe','build/Release/resize_rgba.cso' -Destination $editorDir
+          Move-Item -LiteralPath 'build/Release/LocalAI' -Destination $editorDir
+          Move-Item -LiteralPath 'Qwen test.gguf' -Destination "$editorDir\LocalAI\model.gguf"
+          Get-FileHash "$editorDir\MTBStudioX Pro.exe"
           # A dummy shell setting must not enable authentication on the managed child.
           $env:LLAMA_API_KEY = 'fixture-only'
-          & './build/Release/ai_managed_gui_live_test.exe' './build/Release/MTBStudioX Pro.exe' 'Qwen test.gguf' 'panel-captures' | Tee-Object -FilePath native-inference.txt
+          & './build/Release/ai_managed_gui_live_test.exe' "$editorDir\MTBStudioX Pro.exe" "$editorDir\LocalAI\model.gguf" 'panel-captures' | Tee-Object -FilePath native-inference.txt
           if ($LASTEXITCODE) { throw "Live GUI test failed with exit code $LASTEXITCODE" }
       - name: Report editor shutdown diagnostics
         if: failure()

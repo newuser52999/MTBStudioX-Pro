@@ -83,6 +83,30 @@ class ManagedLlamaServer final {
   return false;
  }
 
+ // Some Windows llama.cpp distributions read narrow argv even though
+ // CreateProcessW receives Unicode. Prefer a lossless ASCII path, keeping
+ // the server directory as the working directory for DLL resolution.
+ static std::wstring model_argument(const std::filesystem::path& file,
+                                   const std::filesystem::path& directory) {
+  const auto ascii=[](const std::wstring& s){
+   return !s.empty()&&std::all_of(s.begin(),s.end(),[](wchar_t c){return c<128;});
+  };
+  const auto path=file.wstring();
+  if(ascii(path)||GetACP()==CP_UTF8)return path;
+  std::error_code ec;
+  auto relative=file.lexically_relative(directory);
+  if(!relative.empty()&&ascii(relative.wstring())&&
+     std::filesystem::equivalent(directory/relative,file,ec))return L".\\"+relative.wstring();
+  const DWORD capacity=GetShortPathNameW(path.c_str(),nullptr,0);
+  if(!capacity)return {};
+  std::wstring short_path(capacity,L'\0');
+  const auto size=GetShortPathNameW(path.c_str(),short_path.data(),capacity);
+  if(!size||size>=capacity)return {};
+  short_path.resize(size);
+  if(ascii(short_path)&&std::filesystem::equivalent(short_path,file,ec))return short_path;
+  return {};
+ }
+
  bool launch() {
   const auto exe=executable();
   const auto model=std::filesystem::u8path(settings_.gguf);
@@ -96,6 +120,8 @@ class ManagedLlamaServer final {
   char magic[4]{};
   if(!input.read(magic,4)||std::string_view(magic,4)!="GGUF")
    return fail(L"The selected file is not a readable GGUF model.");
+  const auto argument=model_argument(model,exe.parent_path());
+  if(argument.empty())return fail(L"Use a simple filename such as LocalAI\\model.gguf and select it again.");
   const auto existing=listener();
   if(existing==Listener::Unknown)return fail(L"Could not verify the local port. No server started.");
   if(existing!=Listener::Absent)return fail(L"Port already in use. Change the port or turn off Start llama.cpp.");
@@ -107,7 +133,7 @@ class ManagedLlamaServer final {
   const std::wstring alias(settings_.model.begin(),settings_.model.end());
   // Both paths end in a filename, quotes are forbidden, and the model alias
   // is restricted to simple ASCII. Never use a shell or search PATH.
-  auto args=L"\""+exe.wstring()+L"\" --model \""+model.wstring()+L"\" --host 127.0.0.1 --port "+
+  auto args=L"\""+exe.wstring()+L"\" --model \""+argument+L"\" --host 127.0.0.1 --port "+
             std::to_wstring(port_)+L" --alias "+alias+L" -c 4096 -np 1 --no-webui";
   STARTUPINFOW info{};
   info.cb=sizeof(info);
