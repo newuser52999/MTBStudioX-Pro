@@ -21,6 +21,12 @@ struct InteractiveObject {
 };
 class InteractiveStage {
  std::vector<InteractiveObject> objects_;
+ // A stopped projectile must not reuse its previous swept path. The same
+ // eligibility rules apply to direct, swept and automatic damage.
+ static bool can_impact(const InteractiveObject* p,const InteractiveObject* t,unsigned amount){
+  return p&&t&&amount&&p->enabled&&!p->carrier&&p->kind==ObjectKind::Pickup&&p->visual.collidable&&
+   (p->vx!=0||p->vy!=0)&&t->enabled&&t->health&&t->kind==ObjectKind::Destructible&&t->visual.collidable;
+ }
 public:
  const InteractiveObject* find(std::uint64_t id)const{for(const auto& o:objects_)if(o.visual.id==id)return &o;return nullptr;}
  bool add(const InteractiveObject& o){
@@ -68,26 +74,27 @@ public:
  const double minx=t.visual.bounds.x-p.visual.bounds.width,maxx=t.visual.bounds.x+t.visual.bounds.width;
  const double miny=t.visual.bounds.y-p.visual.bounds.height,maxy=t.visual.bounds.y+t.visual.bounds.height;
  double enter=0,leave=1;
- auto slab=[&](double origin,double delta,double lo,double hi){if(std::abs(delta)<1e-12)return origin>lo&&origin<hi;double a=(lo-origin)/delta,b=(hi-origin)/delta;if(a>b)std::swap(a,b);enter=(std::max)(enter,a);leave=(std::min)(leave,b);return enter<leave;};
+ auto slab=[&](double origin,double delta,double lo,double hi){if(delta==0)return origin>lo&&origin<hi;double a=(lo-origin)/delta,b=(hi-origin)/delta;if(a>b)std::swap(a,b);enter=(std::max)(enter,a);leave=(std::min)(leave,b);return enter<leave;};
  if(!slab(p.previous_x,dx,minx,maxx)||!slab(p.previous_y,dy,miny,maxy)||leave<=0||enter>=1)return false;
  when=enter;return true;
  }
  bool moved_this_frame(const InteractiveObject& p)const{return p.previous_x!=p.visual.bounds.x||p.previous_y!=p.visual.bounds.y;}
  bool swept_impact(std::uint64_t projectile,std::uint64_t target,unsigned amount,bool& destroyed){
  destroyed=false;auto* p=[&]()->InteractiveObject*{for(auto& o:objects_)if(o.visual.id==projectile)return &o;return nullptr;}();const auto* t=find(target);
- if(!p||!t||!p->enabled||p->carrier||p->kind!=ObjectKind::Pickup||!p->visual.collidable||!t->enabled||!t->visual.collidable||t->kind!=ObjectKind::Destructible||!amount||!moved_this_frame(*p))return impact(projectile,target,amount,destroyed);
+ if(!can_impact(p,t,amount))return false;
+ if(!moved_this_frame(*p))return impact(projectile,target,amount,destroyed);
  double when=0;if(!sweep_entry(*p,*t,when))return false;
  if(!damage(target,amount,destroyed))return false;p->vx=p->vy=0;return true;
  }
  bool impact(std::uint64_t projectile,std::uint64_t target,unsigned amount,bool& destroyed){
  destroyed=false;const auto* p=find(projectile);const auto* t=find(target);
- if(!p||!t||!p->enabled||p->carrier||p->kind!=ObjectKind::Pickup||(p->vx==0&&p->vy==0)||!p->visual.bounds.intersects(t->visual.bounds))return false;
+ if(!can_impact(p,t,amount)||!p->visual.bounds.intersects(t->visual.bounds))return false;
  if(!damage(target,amount,destroyed))return false;
  for(auto& o:objects_)if(o.visual.id==projectile){o.vx=o.vy=0;break;}return true;
  }
  unsigned resolve_projectile_impacts(){
  std::vector<std::uint64_t> projectiles,targets;
- for(const auto& o:objects_)if(o.enabled&&!o.carrier&&o.kind==ObjectKind::Pickup&&(o.vx!=0||o.vy!=0))projectiles.push_back(o.visual.id);
+ for(const auto& o:objects_)if(o.enabled&&!o.carrier&&o.kind==ObjectKind::Pickup&&o.visual.collidable&&(o.vx!=0||o.vy!=0))projectiles.push_back(o.visual.id);
  for(const auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Destructible&&o.visual.collidable)targets.push_back(o.visual.id);
  // Each moving projectile hits the target its path reaches first, not the
  // first one in the object list: a crate thrown past a near box into a far
@@ -99,7 +106,7 @@ public:
   for(auto target:targets){
    const auto* t=find(target);if(!t||!t->enabled||!t->health)continue;
    double when=2;
-   if(p->visual.collidable&&moved_this_frame(*p)){if(!sweep_entry(*p,*t,when))continue;}
+   if(moved_this_frame(*p)){if(!sweep_entry(*p,*t,when))continue;}
    else if(p->visual.bounds.intersects(t->visual.bounds))when=0;else continue;
    if(when<best_when){best_when=when;best=target;}
   }
