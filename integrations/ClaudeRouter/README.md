@@ -4,11 +4,11 @@ Third-party inspiration: https://github.com/claude-opus-55/claude-opus-5-5-free
 
 The upstream project consists of a minimal Python model selector and cost estimator; it does **not** provide free model access, an official API implementation, or credentials. Its MIT licence is copyright (c) 2026 gurpal46. No upstream code has been copied into this independent C++17 routing implementation.
 
-The upstream README's claims on prices/limits are not a substitute for current Anthropic pricing. Official model IDs verified from https://platform.claude.com/docs/en/models/overview: `claude-opus-5-5` and `claude-sonnet-5-5`.
+The upstream README's claims on prices/limits are not a substitute for current Anthropic pricing. The [official Anthropic SDK v2.25.0](https://github.com/anthropics/anthropic-sdk-python/blob/v2.25.0/src/anthropic/types/model_param.py) lists the supported IDs. Availability depends on the authorized account. New settings use `claude-opus-5-6` and `claude-sonnet-5-6`. Existing explicit 5.5 IDs remain valid. Users can also select `claude-haiku-5-5`.
 
 ## This module
 - Disabled by default; explicitly opt in, authorize, and allow potentially paid API requests.
-- Explicit quota-threshold fallback from Opus 5.5 to Sonnet 5.5, only when user enables it.
+- Fallback is disabled until the user explicitly enables it. Nonfinite quota and threshold inputs never select a model.
 - No keys, network requests, hidden proxy, credential handling, model downloads, or auto-payments.
 - Safe invalid-input handling; optionally estimate cost from manually supplied rates.
 - The router only chooses an API model ID. A separate authorized Anthropic API transport, user consent, billing, usage tracking, errors/rate limits, data privacy, and full Prompt Workspace integration are still required. No free-access claim.
