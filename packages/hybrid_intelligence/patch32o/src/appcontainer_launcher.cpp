@@ -86,6 +86,8 @@ for(wchar_t c:r.profile_name)if(!((c>=L'a'&&c<=L'z')||(c>=L'A'&&c<=L'Z')||
   !std::filesystem::path(r.working_directory_relative_path).is_absolute();
 }
 Result execute(const Request& r) noexcept {
+ if(!r.explicitly_approved)return fail(Status::ApprovalRequired,L"explicit experiment approval is required");
+ if(!r.workspace_is_disposable)return fail(Status::NotDisposable,L"workspace must be explicitly designated disposable");
  if(!validate_request(r))return fail(Status::InvalidRequest,L"request is invalid or outside bounded policy");
 #if defined(_WIN32)
  try {
