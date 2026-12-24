@@ -9,7 +9,6 @@ struct Limits {
  std::uint64_t memory_bytes{512u*1024u*1024u};
  std::uint64_t cpu_seconds{30u};
  std::uint64_t file_bytes{64u*1024u*1024u};
- std::uint32_t process_count{32u};
  std::size_t output_bytes{1024u*1024u};
 };
 struct Request {
