@@ -1,0 +1,32 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE PATCH 28
+Controlled Benchmark Runner (C++20)
+
+ADDED
+- Reusable benchmark runner using an injected monotonic clock.
+- Configurable warm-up and measured iteration counts.
+- Per-iteration workload preparation outside the timed region.
+- Nanosecond samples compatible with Patch 27 BenchmarkSeries.
+- Cooperative cancellation between iterations.
+- Workload failure and independent post-run correctness validation gates.
+- Fake-clock tests for deterministic timing and runner failure paths.
+- Standalone CMake/CTest target which reuses Patch 27 evaluator.
+
+SAFETY / INTERPRETATION
+- A benchmark run is marked correctness_passed only after independent validation.
+- Failed, cancelled or invalid runs cannot be treated as candidate recommendations.
+- Workload setup is excluded from measured time; callers must decide whether setup belongs in the measured workload.
+- This runner does not automatically promote, replace or delete algorithms.
+- The caller must supply truthful platform/compiler/workload metadata.
+- No benchmark performance figures are claimed.
+
+LIMITATIONS
+- Source and tests are authored but have not been compiled or executed in this environment.
+- No hardware discovery, CPU affinity, thermal/frequency telemetry, memory accounting or AMD HIP event timing yet.
+- No production Hybrid runtime wiring.
+- No changes to main, Editor, AppShell, root CMakeLists.txt or CI.
+
+NEXT
+- Add hardware/environment metadata and repeated multi-process runs.
+- Add resource sampling (peak RSS/working set and UMA/GPU allocation where available).
+- Add correctness-output hashes and workload corpus identities.
+- Connect immutable benchmark records to the Hybrid learning journal.
