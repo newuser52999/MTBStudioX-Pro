@@ -100,6 +100,63 @@ int main(){
  if(!remote_res.ok||!remote_res.used_remote||remote_res.provider!=mtb::ai::Provider::Claude||
     remote_ok.calls!=1)return 19;
 
+ // Intelligence Core: EpisodicMemoryStore persistence, pitfall avoidance, cross-studio transfer,
+ // and learning promotion so MTB AI uses what it has learned across all five studios.
+ const auto mem_file=root/"episodic_memory.mtbmem";
+ mtb::ai::IntelligenceCore intel;
+ // Record two repeated failures for a risky strategy and two successes for a safer strategy.
+ if(!intel.learn_from_outcome({
+     "ep:fail1",mtb::ai::StudioDomain::Asset3D,"Import oversized unvalidated mesh",
+     "strategy:direct-mesh-load",mtb::ai::EpisodeOutcome::Failed,
+     "Direct mesh import without budget check caused out-of-memory crash.",
+     {"mesh","asset3d","memory","budget"},0.1,10,"strategy:staged-mesh-budget"})||
+    !intel.learn_from_outcome({
+     "ep:fail2",mtb::ai::StudioDomain::Game,"Import oversized unvalidated mesh in stage",
+     "strategy:direct-mesh-load",mtb::ai::EpisodeOutcome::Failed,
+     "Skipped LOD and budget check stalled Game runtime.",
+     {"mesh","game","budget"},0.1,11,"strategy:staged-mesh-budget"}))return 20;
+ if(!intel.learn_from_outcome({
+     "ep:ok1",mtb::ai::StudioDomain::Asset3D,"Import mesh with memory budget",
+     "strategy:staged-mesh-budget",mtb::ai::EpisodeOutcome::Succeeded,
+     "Stage GLB with FNV-1a hash and enforce memory budget before Game handoff.",
+     {"mesh","asset3d","budget","glb"},0.95,12,{}})||
+    !intel.learn_from_outcome({
+     "ep:ok2",mtb::ai::StudioDomain::Animation,"Bind staged character mesh to skeleton",
+     "strategy:staged-mesh-budget",mtb::ai::EpisodeOutcome::Succeeded,
+     "Verified staged character mesh bound cleanly to bone hierarchy.",
+     {"mesh","animation","skeleton","budget"},0.92,13,{} }))return 21;
+ // Repeatedly successful strategy should be promoted to verified LocalKnowledgeBase.
+ if(!intel.knowledge().find("strategy:staged-mesh-budget"))return 22;
+
+ // Add the failing strategy as an unverified knowledge entry too, to verify reasoning
+ // demotes it and attaches explicit pitfall warnings.
+ if(!intel.knowledge().upsert({
+     "strategy:direct-mesh-load","game","Direct Mesh Load",
+     "Load mesh directly into game scene without budget staging.",
+     {"mesh","game"},"legacy-note",false,0}))return 23;
+
+ const auto reasoning=intel.reason({"How should I import a character mesh with memory budget for Game?",
+                                    mtb::ai::StudioDomain::Game,false,5,5});
+ if(!reasoning.ok||reasoning.primary_entry_id=="strategy:direct-mesh-load"||
+    reasoning.warnings.empty()||reasoning.action_steps.empty()||
+    reasoning.reasoning_trace.empty()||reasoning.cross_studio_transfers.empty())return 24;
+
+ // EpisodicMemoryStore atomic save + tamper rejection + .bak recovery.
+ if(!intel.memory().save_to_file(mem_file)||!intel.memory().save_to_file(mem_file))return 25;
+ {std::ofstream tamper_mem(mem_file,std::ios::binary|std::ios::trunc);tamper_mem<<"MTBAIMEM 1 0000000000000000\n0\n";}
+ mtb::ai::EpisodicMemoryStore reloaded_mem;
+ if(reloaded_mem.load_from_file(mem_file))return 26;
+ if(!reloaded_mem.load_from_file_with_backup(mem_file)||reloaded_mem.size()!=4||
+    !reloaded_mem.track_record("strategy:direct-mesh-load",mtb::ai::StudioDomain::Game).known_pitfall)return 27;
+
+ // Verify all five studios have baseline offline guidance retrievable.
+ for(auto studio:{mtb::ai::StudioDomain::Game,mtb::ai::StudioDomain::Asset3D,
+                  mtb::ai::StudioDomain::Animation,mtb::ai::StudioDomain::Movie,
+                  mtb::ai::StudioDomain::Simulation}){
+  const auto res=intel.reason({"workflow runtime validation",studio,false,3,3});
+  if(!res.ok)return 28;
+ }
+
  std::filesystem::remove_all(root,ec);
  return 0;
 }

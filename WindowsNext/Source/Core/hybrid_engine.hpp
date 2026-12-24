@@ -717,5 +717,15 @@ public:
      const std::string& query,const std::string& domain={},std::size_t max_results=5)const {
   return ai_runtime_.knowledge().search(query,domain,max_results,false);
  }
+ ai::ReasoningResult reason_offline(
+     const std::string& prompt,ai::StudioDomain studio=ai::StudioDomain::Shared,
+     bool require_verified_only=false)const {
+  const ai::StudioDomain resolved=(studio==ai::StudioDomain::Shared&&project_.open())?
+      ai::studio_from_engine(project_.setup().engine):studio;
+  return ai_runtime_.reason({prompt,resolved,require_verified_only,5,5});
+ }
+ bool record_ai_outcome(const ai::MemoryEpisode& episode,bool promote_verified_knowledge=true) {
+  return ai_runtime_.learn(episode,promote_verified_knowledge);
+ }
 };
 } // namespace mtb::hybrid

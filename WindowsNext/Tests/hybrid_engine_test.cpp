@@ -91,5 +91,20 @@ int main(){
  const auto ai_reply=ai_host.query_ai({"How do project backups recover?"});
  if(!ai_reply.ok||ai_reply.used_remote||!ai_reply.used_offline_fallback)return 35;
  if(ai_host.query_offline_knowledge("asset integrity","assets").empty())return 36;
+
+ // Cross-studio episodic learning and offline reasoning via HybridEngine.
+ if(!ai_host.record_ai_outcome({
+     "ep:movie-sync",ai::StudioDomain::Movie,"Sync timeline subtitle and audio",
+     "strategy:sample-accurate-timeline",ai::EpisodeOutcome::Succeeded,
+     "Align audio and subtitle clips using MediaTimeline sample boundaries.",
+     {"timeline","audio","subtitle","movie"},0.96,1,{} })||
+    !ai_host.record_ai_outcome({
+     "ep:game-fail",ai::StudioDomain::Game,"Skip physics bridge reset",
+     "strategy:skip-physics-reset",ai::EpisodeOutcome::Failed,
+     "Skipping physics bridge reset left stale fighter positions between rounds.",
+     {"fighting","physics","stage","reset"},0.1,2,"strategy:checkpoint-reset"}))return 37;
+ const auto reasoned=ai_host.reason_offline("fighting physics stage reset");
+ if(!reasoned.ok||reasoned.target_studio!=ai::StudioDomain::Game||
+    reasoned.warnings.empty()||reasoned.action_steps.empty())return 38;
  return 0;
 }
