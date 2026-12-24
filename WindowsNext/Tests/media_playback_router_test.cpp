@@ -44,5 +44,25 @@ int main(){
  if(native.stops==0||vlc.stops==0)return 11;
  r=router.play("");
  if(r.played)return 12;
+ // Availability can disappear while a provider still owns a stream.
+ vlc.ready=true;
+ if(!router.play("first.mp4").played||!router.pause())return 18;
+ vlc.ready=false;
+ const auto unavailable_vlc_stops=vlc.stops;
+ r=router.play("second.wav");
+ if(!r.played||!r.used_fallback||vlc.stops!=unavailable_vlc_stops+1||vlc.paused)return 19;
+ if(!router.select(ProviderKind::Native)||!router.play("first.wav").played||!router.pause())return 20;
+ native.ready=false;
+ const auto unavailable_native_stops=native.stops;
+ r=router.play("second.wav");
+ if(r.played||native.stops!=unavailable_native_stops+1||native.paused||router.position_ms()!=-1)return 21;
+ // With fallback disabled, the unavailable active provider still stops.
+ vlc.ready=true;
+ if(!router.select(ProviderKind::LibVlc)||!router.play("first.mp4").played||!router.pause())return 22;
+ router.set_fallback_enabled(false);
+ vlc.ready=false;
+ const auto disabled_stops=vlc.stops;
+ r=router.play("second.mp4");
+ if(r.played||r.used_fallback||vlc.stops!=disabled_stops+1||vlc.paused)return 23;
  return 0;
 }

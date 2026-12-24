@@ -44,10 +44,13 @@ public:
  PlaybackResult play(const std::string& source,bool is_uri=false){
   PlaybackResult result;result.provider=selected_;
   if(source.empty())return result;
-  if(active_&&active_!=provider(selected_))active_->stop();
-  active_=nullptr;
   auto* selected=provider(selected_);
-  if(selected&&selected->available()){
+  const bool selected_available=selected&&selected->available();
+  // An unavailable provider can still own an open stream. Stop it before
+  // dropping the active pointer, including when falling back to Native.
+  if(active_&&(active_!=selected||!selected_available))active_->stop();
+  active_=nullptr;
+  if(selected_available){
    if(selected->play(source,is_uri)){active_=selected;result.played=true;return result;}
    // A provider may have partially opened a stream before reporting failure.
    // Stop it before starting fallback to avoid overlapping playback.
