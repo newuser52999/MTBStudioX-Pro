@@ -107,20 +107,28 @@ class CreativeKnowledgeArchive {
     static std::uint32_t quantize(double v) {
         return static_cast<std::uint32_t>(std::llround(v * 1000000.0));
     }
-    static double dequantize(const std::string& s, bool& ok) {
-        try {
-            std::size_t used = 0;
-            const auto value = std::stoul(s, &used);
-            if (used != s.size() || value > 1000000u) { ok = false; return 0.0; }
-            return static_cast<double>(value) / 1000000.0;
-        } catch (...) { ok = false; return 0.0; }
-    }
+    // Accept canonical unsigned decimal digits only. The standard string
+    // conversion routines also accept signs/leading whitespace, which can
+    // turn a serialized "-1" into UINT64_MAX on common implementations.
     static bool parse_u64(const std::string& s, std::uint64_t& value) {
-        try {
-            std::size_t used = 0;
-            value = std::stoull(s, &used);
-            return used == s.size();
-        } catch (...) { return false; }
+        if (s.empty()) return false;
+        std::uint64_t parsed = 0;
+        for (const unsigned char c : s) {
+            if (c < '0' || c > '9') return false;
+            const auto digit = static_cast<std::uint64_t>(c - '0');
+            if (parsed > (UINT64_MAX - digit) / 10u) return false;
+            parsed = parsed * 10u + digit;
+        }
+        value = parsed;
+        return true;
+    }
+    static double dequantize(const std::string& s, bool& ok) {
+        std::uint64_t value = 0;
+        if (!parse_u64(s, value) || value > 1000000u) {
+            ok = false;
+            return 0.0;
+        }
+        return static_cast<double>(value) / 1000000.0;
     }
     static std::vector<std::string> split_tabs(const std::string& line) {
         std::vector<std::string> fields;
