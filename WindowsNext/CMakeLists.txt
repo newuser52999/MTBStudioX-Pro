@@ -959,6 +959,7 @@ if(BUILD_TESTING)
    survival_stalker_give_up
    survival_stalker_sight
    survival_tank_axes
+   survival_stick_radial
    survival_wall_contact
    survival_won_input
    theme

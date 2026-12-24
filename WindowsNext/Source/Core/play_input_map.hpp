@@ -5,7 +5,8 @@
 // the pad state it read through XInput.
 //
 // Pad rules shared by both modes:
-//  - A stick past the dead zone replaces the keyboard axis; a d-pad press
+//  - A stick past the dead zone replaces the keyboard axis (Survival: one
+//    round zone, see survival()); a d-pad press
 //    replaces both (it is the most deliberate input).
 //  - A stick reading that is not a finite number counts as centred, so the
 //    keyboard keeps working and nothing NaN reaches the game.
@@ -107,8 +108,17 @@ SurvivalFrame survival(KeyDown&& down,const mtb::input::GamepadState& pad){
     in.swap_controls=down(vk::tab);
     f.restart=down('R');
     if(pad.connected){
-        if(const double s=stick(pad.lx,survival_dead_zone);s!=0)in.move_x=s;
-        if(const double s=stick(pad.ly,survival_dead_zone);s!=0)in.move_y=s;
+        // The stick is judged as one round dead zone, not one per axis: a
+        // per-axis cut made a cross where pushing nearly straight up could
+        // not lean left or right in modern controls, and a small diagonal
+        // push did nothing. Once off centre, an axis whose key is up takes
+        // the stick value as it is (ControlPolicy shapes it); a held key
+        // gives way only to a clear push on its own axis.
+        const double sx=stick(pad.lx,0),sy=stick(pad.ly,0);
+        if(std::hypot(sx,sy)>survival_dead_zone){
+            if(in.move_x==0||std::abs(sx)>survival_dead_zone)in.move_x=sx;
+            if(in.move_y==0||std::abs(sy)>survival_dead_zone)in.move_y=sy;
+        }
         // The d-pad moves too: up/down walk, left/right turn (tank) or strafe (modern).
         if(const int d=dpad_axis(pad.buttons,pad_button::dpad_left,pad_button::dpad_right);d!=0)in.move_x=d;
         if(const int d=dpad_axis(pad.buttons,pad_button::dpad_down,pad_button::dpad_up);d!=0)in.move_y=d;

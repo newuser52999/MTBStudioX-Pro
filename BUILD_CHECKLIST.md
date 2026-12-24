@@ -545,6 +545,27 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
       smoke targets).
     - Windows PC: in tank controls hold W+D (and the d-pad diagonal); the
       character should walk at full speed while turning at full rate.
+    Stick dead zone (Claude, 2026-12-24, next run): `play_input::survival`
+    zeroed each stick axis under 0.2 on its own before `ControlPolicy`, so
+    in modern controls pushing nearly straight up could not lean left or
+    right (a cross-shaped dead zone) and a small diagonal push did nothing.
+    `Source/Core/play_input_map.hpp` now judges the stick as one round zone
+    (0.2); once off centre, an axis whose key is up takes the stick value as
+    it is (`ControlPolicy` shapes it per style), and a held key gives way
+    only to a clear push on its own axis. Drift inside the circle still
+    leaves the keys alone; the d-pad still wins. New
+    `Tests/survival_stick_radial_test.cpp` (CMake foreach list and smoke
+    list): lean and small diagonal reach the game, drift is centred, keys
+    against the stick, bad and over-range axes, disconnected pad, and the
+    test level in modern controls moving sideways from the lean. Fails on
+    the old header (check 1).
+    - Tests run on Linux: the new test, `play_input_map` and
+      `survival_tank_axes` with g++ C++17 `-fsanitize=address,undefined
+      -UNDEBUG`; the new test with C++20 `-Wall -Wextra -Werror`
+      (`-Wno-misleading-indentation` for the existing one-line stage headers).
+    - Windows PC: in modern controls push the stick nearly straight up and
+      lean it slightly; the character should drift that way, not snap to
+      straight ahead. A resting stick should not creep.
   Character builder wardrobe (fd68d60, after 7cf3c28), load pass by Claude:
   `Source/Core/character_model.hpp` now saves measures with all 17 digits and
   restores the caller's stream precision (before, reopening rounded e.g. a
