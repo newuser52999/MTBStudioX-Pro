@@ -1,0 +1,27 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE PATCH 32P
+Sanitized Windows AppContainer Child Environment
+
+SCOPE
+Hardens the existing Patch 32O launcher. It does not replace the AppContainer boundary or claim the launcher is a complete VM.
+
+CHANGES
+- Replaces inherited parent environment with a caller-supplied, bounded Unicode environment block.
+- Accepts only explicit build/toolchain keys: PATH, INCLUDE, LIB, LIBPATH, VCToolsInstallDir, VCINSTALLDIR, WindowsSdkDir, WindowsSDKVersion, CMAKE_PREFIX_PATH, CMAKE_GENERATOR and NUMBER_OF_PROCESSORS.
+- Launcher supplies SYSTEMROOT, WINDIR, TEMP and TMP. Caller cannot override these reserved values; TEMP/TMP point to the designated workspace.
+- Environment names are case-insensitively deduplicated and sorted as required by Windows environment-block conventions.
+- Rejects malformed names, '=' in keys, embedded NULs, excessive key/value/count/total sizes and unknown keys.
+- Adds 21 policy and environment regression checks.
+- Makes the launcher's status helper use a platform-neutral integer type so non-Windows policy tests can compile.
+
+SECURITY VALUE
+Ambient host variables (including unrelated API keys and user-specific environment settings) are no longer inherited by the child process. Only the explicit allowlisted variables cross the process boundary. Allowlisted values remain caller-controlled and must be reviewed; a PATH or SDK path can still reference host-installed tools.
+
+NOT INCLUDED
+- No stdout/stderr capture, executable hash/signature verification, disposable workspace creation, benchmark evidence, or crash-recovery cleanup.
+- No guarantee against Windows kernel vulnerabilities or all brokered OS capabilities.
+- This is not a full virtual machine.
+
+VERIFICATION
+- 21 regression checks authored.
+- GitHub Actions returned no workflow runs for the inspected head commit.
+- Compilation and CTest have not been executed; Windows runtime behavior requires a provisioned Windows fixture.
