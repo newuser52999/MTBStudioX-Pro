@@ -189,6 +189,36 @@ int main() {
         DeleteFileW(temp_file); return 11;
     }
 
+    // Cross the streaming buffer boundary and preserve CRLF at the record cap.
+    auto large = sample("large");
+    large.limitations.assign(140000, 'x');
+    const auto large_line = serialize_finding_jsonl(large);
+    const std::string tail(200000, 'z');
+    const auto large_complete = large_line + "\r\n";
+    ExperimentLedgerReader bounded(path, 1024u * 1024u, large_line.size());
+    if (!write_text(path, large_complete + tail)) { DeleteFileW(temp_file); return 23; }
+    loaded = bounded.load();
+    if (!loaded.success || loaded.records.size() != 1 ||
+        loaded.records[0].limitations != large.limitations ||
+        loaded.ignored_incomplete_tail_bytes != tail.size() ||
+        loaded.bytes_read != large_complete.size() + tail.size()) {
+        DeleteFileW(temp_file); return 24;
+    }
+    if (!write_text(path, large_complete + tail + "\n")) { DeleteFileW(temp_file); return 25; }
+    loaded = bounded.load();
+    if (loaded.success || loaded.win32_error != ERROR_INVALID_DATA || !loaded.records.empty()) {
+        DeleteFileW(temp_file); return 26;
+    }
+    if (!write_text(path, large_complete + large_complete)) { DeleteFileW(temp_file); return 27; }
+    loaded = bounded.load();
+    if (loaded.success || loaded.win32_error != ERROR_DUP_NAME || !loaded.records.empty()) {
+        DeleteFileW(temp_file); return 28;
+    }
+    if (!write_text(path, "")) { DeleteFileW(temp_file); return 29; }
+    loaded = bounded.load();
+    if (!loaded.success || !loaded.records.empty() || loaded.bytes_read != 0 ||
+        loaded.ignored_incomplete_tail_bytes != 0) { DeleteFileW(temp_file); return 30; }
+
     DeleteFileW(temp_file);
     std::cout << "Experiment ledger restart reader tests passed.\n";
     return 0;
