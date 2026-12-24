@@ -38,3 +38,17 @@ The target is standalone and does not modify WindowsNext CMake, AppShell, Editor
 
 ## Limitations
 No Qwen, DeepSeek, Gemma or Llama model was downloaded or invoked by this contract. No model weights, inference runtime, internet transport, quality benchmark, hardware benchmark or studio GUI wiring is included. Production adapters must enforce transport, credentials, licence, prompt-injection and privacy controls. Review results must be persisted with model/version/provenance by a separately reviewed adapter.
+
+
+## Trust-hardening follow-up
+
+The MAIC hardening follow-up adds fail-closed validation before reviewer selection and after provider invocation:
+- Model family/locality enums, model IDs, task masks and memory estimates are validated.
+- Duplicate model IDs are not counted as independent reviewers, even if incorrectly labelled as different families.
+- Workload and evidence-reference metadata are bounded before being sent to an adapter.
+- Combined response bytes are bounded across summary, risks, suggested tests and model version; the accounting avoids size_t overflow.
+- Unknown verdict enum values become abstentions and cannot count toward approval.
+- A throwing cancellation callback is treated as cancellation; no further model dispatch occurs.
+- Native evidence is explicitly included in each review prompt.
+
+Six additional regression cases cover combined response limits, invalid verdicts, cancellation callback exceptions, evidence forwarding, oversized model IDs and duplicate model IDs. These tests are authored but must be compiled and run in CI before the hardening is considered verified.
