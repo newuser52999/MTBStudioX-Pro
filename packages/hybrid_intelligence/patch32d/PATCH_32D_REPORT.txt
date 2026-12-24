@@ -1,0 +1,29 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE PATCH 32D
+Bounded TXT Structural Import Preview
+
+PURPOSE
+Deterministic, bounded UTF-8 text ingestion for the future "Learn this TXT" workflow. Produces reviewable IntakeDraft objects; does not save automatically.
+
+FEATURES
+- UTF-8 validation and optional BOM handling.
+- CRLF/LF line handling and unsupported control-byte rejection.
+- Markdown and underline-style heading section boundaries.
+- Configurable document, line, line-count, section-count and section-size limits.
+- Preserves each section's source text and caller-supplied source reference.
+- Stable section IDs derived from caller document ID and section order.
+- Heuristic type suggestions for formula, source, algorithm and design decision.
+- Each draft requires separate Patch 32C approval before storage.
+- No network, code execution, model training or automatic trust/licence promotion.
+- Sixteen regression checks and standalone CMake/CTest target.
+
+LIMITATIONS
+- API receives UTF-8 text; file picker and disk reading remain future host/UI work.
+- Structural parser only; no OCR, PDF/Word parsing, AST extraction, formula parsing, semantic AI extraction, malware scanning or licence verification.
+- Classification is heuristic and must be reviewed.
+- Compilation and CTest have not yet been run.
+- No protected Editor, AppShell, root CMake or CI changes.
+
+NEXT
+- Add cryptographic content identity and near-duplicate suggestions.
+- Add edit/review APIs before approval.
+- Add file-picker integration after parser verification.
