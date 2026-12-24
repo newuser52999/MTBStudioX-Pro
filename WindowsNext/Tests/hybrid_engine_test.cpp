@@ -118,7 +118,9 @@ int main(){
  engine_llm_cfg.base_url="http://localhost:52625";
  engine_llm_cfg.model_id="llama3.2:1b";
  engine_llm_cfg.enabled=true;
- ai::LocalLlmProvider engine_llm(engine_llm_cfg,[](const ai::LocalHttpRequest& r)->ai::LocalHttpResponse{
+ std::string captured_engine_body;
+ ai::LocalLlmProvider engine_llm(engine_llm_cfg,[&](const ai::LocalHttpRequest& r)->ai::LocalHttpResponse{
+  captured_engine_body=r.body;
   if(r.url!="http://localhost:52625/v1/chat/completions")return {404,""};
   return {200,"{\"choices\":[{\"message\":{\"content\":\"Local model grounded game stage guidance.\"}}]}"};
  });
@@ -127,6 +129,15 @@ int main(){
  if(!engine_llm_reply.ok||engine_llm_reply.used_remote||engine_llm_reply.used_offline_fallback||
     engine_llm_reply.provider!=ai::Provider::LocalCpu||
     engine_llm_reply.provenance!="local-llm:fastflowlm/llama3.2:1b")return 40;
+ const auto aaa_game_reply=ai_host.query_ai({"AAA readiness review for the game engine","game"});
+ if(!aaa_game_reply.ok||captured_engine_body.find("game.frame_pacing")==std::string::npos||
+    captured_engine_body.find("core.crash_recovery")==std::string::npos||
+    captured_engine_body.find("audio.clipping_noise")!=std::string::npos)return 44;
+ const auto aaa_all_reply=ai_host.query_ai({"AAA readiness review for all engines","shared"});
+ if(!aaa_all_reply.ok||captured_engine_body.find("anime.motion_continuity")==std::string::npos||
+    captured_engine_body.find("audio.clipping_noise")==std::string::npos||
+    captured_engine_body.find("video.frame_integrity")==std::string::npos||
+    captured_engine_body.find("export.package_reopen")==std::string::npos)return 45;
 
  // AAA quality understanding: the Hybrid Engine must not label a domain release-ready
  // until every SharedCore + selected Game gate has target/build-matched evidence.
