@@ -112,17 +112,10 @@ Result<BudgetToken> reserve_budget(detail::Session& session,std::size_t n,
         return fail<BudgetToken>(HipErrorCode::BudgetRejected,"UMA reservation rejected.");
     };
     try {
-        if(!session.budget->is_initialized()) return reject();
-        std::uint64_t highest=0;
-        for(const auto& a:session.budget->allocations()) highest=(std::max)(highest,a.allocation_id);
-        if(highest==(std::numeric_limits<std::uint64_t>::max)()) return reject();
-        const auto id=highest+1;
-        const auto tracked=session.budget->track_allocation(id,tag,domain,
+        const auto tracked=session.budget->reserve_allocation(tag,domain,
             memory::EvictionPriority::CriticalPinned,static_cast<std::uint64_t>(n));
         if(!tracked) return reject();
-        const auto serial=session.budget->allocation_serial(id);
-        if(!serial) return reject(); // fail closed, never remove an unknown lifetime
-        return Result<BudgetToken>::make_value({id,*serial});
+        return Result<BudgetToken>::make_value({tracked.value().id,tracked.value().serial});
     } catch(...) { return reject(); }
 }
 void release_budget(detail::Session& session,BudgetToken token) noexcept {
