@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <fstream>
 #include <iomanip>
 #include <limits>
@@ -344,6 +345,10 @@ class EnhancedEpisodicMemoryStore final {
   std::vector<AlgorithmLearningRecord> records_;
   std::size_t retired_ = 0;
   std::size_t capacity_;
+  // Supplied only by the trusted application host; absent means promotion is denied.
+  using ApprovalVerifier = std::function<bool(
+      const AlgorithmLearningRecord&, std::string_view, std::string_view, std::uint64_t)>;
+  ApprovalVerifier approval_verifier_;
   static constexpr std::size_t kMaxField = 65536;
 
   static std::string canonical(const AlgorithmLearningRecord& r) {
@@ -432,8 +437,10 @@ class EnhancedEpisodicMemoryStore final {
   }
 
 public:
-  explicit EnhancedEpisodicMemoryStore(std::size_t capacity = 4096)
-      : capacity_(std::max<std::size_t>(1, capacity)) {}
+  explicit EnhancedEpisodicMemoryStore(
+      std::size_t capacity = 4096, ApprovalVerifier approval_verifier = {})
+      : capacity_(std::max<std::size_t>(1, capacity)),
+        approval_verifier_(std::move(approval_verifier)) {}
 
   bool record(AlgorithmLearningRecord r, bool* deduped = nullptr) {
     if (deduped) *deduped = false;
@@ -535,14 +542,31 @@ public:
   bool promote_verified(std::string_view id, std::string reviewer,
                         std::string evidence, std::uint64_t verified_tick) {
     if (id.empty() || reviewer.empty() || reviewer.size() > 128 ||
-        evidence.empty() || evidence.size() > 8192 || verified_tick == 0)
+        evidence.empty() || evidence.size() > 8192 || verified_tick == 0 ||
+        !approval_verifier_)
       return false;
+
+    // Snapshot first, then ask the host's trusted reviewer/authentication layer.
+    // The verifier sees the exact candidate content that is about to be promoted.
+    AlgorithmLearningRecord upgraded;
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      auto it = std::find_if(records_.begin(), records_.end(),
+        [&](const auto& r) { return r.id == id; });
+      if (it == records_.end() || it->verified) return false;
+      upgraded = *it;
+    }
+    try {
+      if (!approval_verifier_(upgraded, reviewer, evidence, verified_tick)) return false;
+    } catch (...) {
+      return false;
+    }
+
     std::lock_guard<std::mutex> lock(mutex_);
     auto it = std::find_if(records_.begin(), records_.end(),
       [&](const auto& r) { return r.id == id; });
-    if (it == records_.end() || it->verified) return false;
-
-    AlgorithmLearningRecord upgraded = *it;
+    if (it == records_.end() || it->verified ||
+        it->content_id != upgraded.content_id) return false;
     const std::string audit = "\n[VERIFICATION] reviewer=" + reviewer +
       "; tick=" + std::to_string(verified_tick) + "; evidence=" + evidence;
     if (upgraded.provenance.size() + audit.size() > kMaxField) return false;
