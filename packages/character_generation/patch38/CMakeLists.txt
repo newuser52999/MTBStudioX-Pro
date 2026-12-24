@@ -26,6 +26,7 @@ add_library(mtb_character_generation
  src/locomotion.cpp
  src/jump.cpp
  src/climbing.cpp
+ src/physics_3d.cpp
 )
 target_compile_features(mtb_character_generation PUBLIC cxx_std_20)
 target_include_directories(mtb_character_generation PUBLIC include)
@@ -35,7 +36,7 @@ mtb_character_warnings(mtb_character_generation)
 if(BUILD_TESTING)
  foreach(name IN ITEMS character_mesh character_mesh_repair character_deformation
                        character_animation_qa character_animation_repair
-                       skeleton_pose two_bone_ik rig_chain_ik terrain_leg_ik locomotion locomotion_transition jump climbing)
+                       skeleton_pose two_bone_ik rig_chain_ik terrain_leg_ik locomotion locomotion_transition jump climbing physics_3d)
   add_executable(${name}_tests tests/${name}_tests.cpp)
   target_link_libraries(${name}_tests PRIVATE mtb_character_generation)
   mtb_character_warnings(${name}_tests)
