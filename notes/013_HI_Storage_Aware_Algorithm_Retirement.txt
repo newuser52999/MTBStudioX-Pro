@@ -1,0 +1,48 @@
+MTBSTUDIOX PRO — NOTE 013
+Date: 2026-12-24
+Topic: Hybrid Intelligence Patch 09 — Storage-Aware Algorithm Retirement
+
+USER REQUIREMENT
+MTB AI may remove older algorithm implementations when they consume unnecessary storage, but must first learn and preserve why they were inferior. The saved learning must remain useful for future model improvements.
+
+POLICY
+- Keep old algorithms when pinned, needed by active dependencies, uniquely capable, or demonstrated useful as a fallback.
+- Consider retirement only when storage pressure justifies the reclaimed space.
+- Require an explicit replacement algorithm ID/version.
+- Require the replacement to pass regression tests and be demonstrably better for the declared workload.
+- Require verified evidence, workload conditions, replacement reason, limitations/lesson, and a restoration URI.
+- Persist the compact learning record and verify its digest before removing the old artifact.
+- If persistence or verification fails, do not delete.
+- If removal fails, keep the saved lesson and restoration reference.
+- Never treat a benchmark win in one workload as universal superiority.
+
+IMPLEMENTATION
+Added packages/hybrid_intelligence/patch09:
+- include/mtbx/hi/storage_retirement.hpp
+- src/storage_retirement.cpp
+- tests/storage_retirement_tests.cpp
+- CMakeLists.txt
+- PATCH_09_REPORT.txt
+
+VERIFICATION PERFORMED
+- Local GNU C++14.2 compiler in C++20 mode.
+- CMake Release configure/build passed.
+- Strict warnings: -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow -Werror.
+- CTest: 1/1 test passed.
+- Test executable covers 10 policy and failure-order checks.
+- This is host CPU verification only, not Windows/MSVC or AMD Radeon 890M validation.
+
+GITHUB
+Draft PR #115: https://github.com/newuser52999/MTBStudioX-Pro/pull/115
+Base: codex/hi-scientific-knowledge-20261224
+Head: codex/hi-storage-retirement-20261224
+No merge performed.
+
+NOT YET COMPLETE FOR PRODUCTION
+- Concrete durable filesystem/content-addressed storage adapter.
+- Crash-consistent write/readback/hash verification and deletion.
+- Real dependency graph and storage telemetry integration.
+- Archive/restore implementation and recovery tests.
+- Windows/MSVC and target AMD hardware verification.
+- End-to-end integration with the Hybrid Intelligence model-learning pipeline.
+No production automatic deletion is enabled by this policy-only patch.
