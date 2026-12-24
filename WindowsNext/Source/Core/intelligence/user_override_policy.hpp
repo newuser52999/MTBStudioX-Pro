@@ -70,9 +70,14 @@ struct OverrideRequest final {
   std::string reason;
   std::uint64_t now_ms = 0;
   std::uint64_t duration_ms = 0; // zero means one-request scope, never permanent
-  bool user_confirmed = false;
-  bool project_owner_authorized = false;
   bool explicit_scope = false;
+};
+
+// These values must come from trusted application UI/identity services, never
+// from parsed chat text or imported TXT content.
+struct AuthorizationContext final {
+  bool user_confirmed_in_trusted_ui = false;
+  bool project_owner_authorized = false;
 };
 
 struct OverrideDecision final {
@@ -131,7 +136,8 @@ public:
   [[nodiscard]] OverrideMode mode() const noexcept { return mode_; }
 
   [[nodiscard]] OverrideDecision evaluate(
-      const OverrideRequest& r, const PermissionSnapshot& permissions) {
+      const OverrideRequest& r, const PermissionSnapshot& permissions,
+      const AuthorizationContext& authorization = {}) {
     OverrideDecision result;
     if (!valid_enum(r) || r.task_id.empty() || r.task_id.size() > kMaxTaskIdBytes ||
         r.reason.empty() || r.reason.size() > kMaxReasonBytes || r.now_ms == 0 ||
@@ -141,7 +147,7 @@ public:
     } else if (non_overridable(r.boundary)) {
       result = deny(DecisionCode::DeniedNonOverridableBoundary,
                     "This boundary cannot be disabled by an application override.");
-    } else if (!r.user_confirmed) {
+    } else if (!authorization.user_confirmed_in_trusted_ui) {
       result = deny(DecisionCode::DeniedNotConfirmed,
                     "The user must explicitly confirm this task-scoped override.");
     } else if ((r.scope == OverrideScope::ProjectOwnedProtection) !=
@@ -149,7 +155,7 @@ public:
       result = deny(DecisionCode::DeniedOutOfScope,
                     "Project-protection overrides must use the user-owned project boundary.");
     } else if (r.boundary == BoundaryClass::UserOwnedProjectProtection &&
-               !r.project_owner_authorized) {
+               !authorization.project_owner_authorized) {
       result = deny(DecisionCode::DeniedOwnerAuthority,
                     "Authorisation for the user-owned project protection was not established.");
     } else if (r.scope == OverrideScope::InternetAccess && !permissions.internet_enabled) {
