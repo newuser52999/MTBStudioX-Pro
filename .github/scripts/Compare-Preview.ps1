@@ -1,3 +1,4 @@
+# A = 92b5515, B = 1a48ca0.
 # Use a fresh disposable interactive Windows account. Pass two unpacked
 # release directories. The same verified driver controls both editors.
 [CmdletBinding()]
@@ -16,9 +17,9 @@ function Check-Payload([string]$File, [string]$Expected) {
 $root = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'MTBStudioX\WindowsNext'
 if ((Test-Path -LiteralPath $root) -or (Test-Path -LiteralPath $Output)) { throw 'Use a fresh Windows test account and a new result folder.' }
 $dirs = @{ A=(Resolve-Path -LiteralPath $Previous).Path; B=(Resolve-Path -LiteralPath $Current).Path }
-$editors = @{ A='24a2e960a5a42e734c5a497f71c784b59b4526ae7a2b2c5b4bb5d7f28fa4150b'; B='987c44a8e35a10d86122d4d3768bf49173262df1ec5fca58e8d7fd77aaf5b62c' }
+$editors = @{ A='987c44a8e35a10d86122d4d3768bf49173262df1ec5fca58e8d7fd77aaf5b62c'; B='462e87e9b4bbd3661de1940fed2a3f4161fcb4da57b0ae04a4bbd2b431cbd966' }
 $driver = Join-Path $dirs.B 'Diagnostics\ai_managed_gui_live_test.exe'
-$driverHash = Check-Payload $driver 'e42f127318a5e2b504d2e7c7a634cf533711ed6ebf293bf304a5b03a08803c27'
+$driverHash = Check-Payload $driver '0e97bf47f927b7d34cfc0047c847c426d2191d61586692f5ddcab390d06a5c8f'
 $model = Join-Path $dirs.B 'LocalAI\model.gguf'
 $modelHash = Check-Payload $model '041474553fcabfc2a2d67903f9d2c2e50bd92528e670da4f33b5d0ce6e59fd55'
 foreach ($folder in $dirs.Values) {
@@ -39,9 +40,9 @@ try {
         cpu=(Get-CimInstance Win32_Processor | Select-Object -First 1).Name; ram=$installed
         controllers=$controllers; mode=$mode; driver=$driverHash; model=$modelHash
     } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath "$Output/host.json" -Encoding UTF8
-    # Reverse the second pair to balance cold start and chronological drift.
+    # Mirror the first four passes to balance cold start and chronological drift.
     $number = 0
-    foreach ($key in @('A','B','B','A')) {
+    foreach ($key in @('A','B','B','A','B','A','A','B')) {
         $number++
         $label = "$number-$key"
         $exe = Join-Path $dirs[$key] 'MTBStudioX Pro.exe'
