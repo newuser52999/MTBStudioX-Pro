@@ -13,6 +13,9 @@ namespace mtbx::hi::patch05 {
 inline constexpr std::size_t kMaxPromptBytes = 1u * 1024u * 1024u;
 inline constexpr std::size_t kMaxModelCount = 256u;
 inline constexpr std::size_t kMaxResponseBytes = 4u * 1024u * 1024u;
+inline constexpr std::string_view kHealthPath = "/health";
+inline constexpr std::string_view kModelsPath = "/v1/models?installed=true";
+inline constexpr std::string_view kChatCompletionsPath = "/v1/chat/completions";
 enum class RuntimeStatus : std::uint8_t { Ok, Disabled, PermissionDenied, InvalidEndpoint, ServiceUnavailable, ModelNotFound, InvalidRequest, Cancelled, Timeout, TransportError, ResponseTooLarge };
 struct RuntimeConfig { bool enabled{false}; bool task_approved{false}; std::string base_url{"http://127.0.0.1:52625"}; std::chrono::milliseconds timeout{30000}; };
 struct ModelInfo { std::string id{}; std::string architecture{}; std::uint64_t estimated_memory_bytes{0}; };
