@@ -87,6 +87,9 @@ public:
             return report;
         }
 
+        const auto initial_symbols = index_.symbols().size();
+        const auto initial_edges = index_.edges().size();
+
         for (const auto& command : entries) {
             AstUnitResult unit;
             unit.file = command.file;
@@ -124,8 +127,8 @@ public:
             }
         }
 
-        report.symbols_added = index_.symbols().size();
-        report.edges_added = index_.edges().size();
+        report.symbols_added = index_.symbols().size() - initial_symbols;
+        report.edges_added = index_.edges().size() - initial_edges;
         report.complete_for_input = report.units_run == entries.size() &&
             report.units_passed == entries.size() && report.units_failed == 0 &&
             report.units_skipped == 0;
