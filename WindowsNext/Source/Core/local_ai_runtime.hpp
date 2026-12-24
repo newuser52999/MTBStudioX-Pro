@@ -132,7 +132,7 @@ public:
 
   // Try local providers first (with immediate per-request fallback across NPU -> GPU -> CPU).
   for(int attempt=0;attempt<4;++attempt){
-   const Provider local_preferred=(preferred!=Provider::Claude)?preferred:Provider::None;
+   const Provider local_preferred=is_local_provider(preferred)?preferred:Provider::None;
    const Provider chosen=select_resilient(caps,health_,tick_,Policy{false,false,false},local_preferred);
    if(chosen==Provider::None)break;
    AiInferenceProvider* provider=find_provider(chosen);
@@ -164,26 +164,28 @@ public:
    if(chosen==preferred)preferred=Provider::None;
   }
 
-  // Only attempt remote provider if explicitly allowed by both project policy and request.
-  if(remote_permitted&&!health_.in_cooldown(Provider::Claude,tick_)){
-   for(const auto& c:caps){
-    if(c.provider==Provider::Claude&&provider_allowed(c,policy)){
-     AiInferenceProvider* remote=find_provider(Provider::Claude);
-     if(remote){
-      std::string text,prov;
-      if(remote->execute(request,hits,text,prov)&&!text.empty()){
-       health_.record_success(Provider::Claude);
-       response.ok=true;
-       response.provider=Provider::Claude;
-       response.used_remote=true;
-       response.text=std::move(text);
-       response.provenance=prov.empty()?"remote-claude":std::move(prov);
-       return response;
-      }
-      health_.record_failure(Provider::Claude,tick_);
-     }
-     break;
+  // External research providers are considered only after local NPU/GPU/CPU routes
+  // fail, and only when all project, provider and per-request consent gates allow them.
+  if(remote_permitted){
+   Provider external_preferred=is_external_provider(preferred)?preferred:Provider::None;
+   for(int attempt=0;attempt<4;++attempt){
+    const Provider chosen=select_external_resilient(caps,health_,tick_,policy,external_preferred);
+    if(chosen==Provider::None)break;
+    external_preferred=Provider::None;
+    AiInferenceProvider* remote=find_provider(chosen);
+    if(!remote)break;
+    std::string text,prov;
+    if(remote->execute(request,hits,text,prov)&&!text.empty()){
+     health_.record_success(chosen);
+     response.ok=true;
+     response.provider=chosen;
+     response.used_remote=true;
+     response.text=std::move(text);
+     response.provenance=prov.empty()?std::string("remote-")+provider_name(chosen):std::move(prov);
+     return response;
     }
+    health_.record_failure(chosen,tick_);
+    for(auto& capability:caps)if(capability.provider==chosen)capability.ready=false;
    }
   }
 
