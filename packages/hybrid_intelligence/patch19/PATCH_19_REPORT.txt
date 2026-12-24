@@ -1,0 +1,32 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE PATCH 19
+Shared Learning Evidence Contract
+
+IMPLEMENTED IN THIS PATCH
+- Approved shared-learning architecture specification.
+- Separate knowledge, executable implementation and approved training-dataset lifecycle.
+- Failure/evaluation record schema requirements and evidence-quality rules.
+- Dependency-free C++20 LearningRecord contract.
+- Validation of provenance, algorithm identity, workload/environment, expected/observed result, lesson, licence, outcome, evidence strength and measurement units/sample count.
+- Explicit distinction between observations, reproduced results and verified evidence.
+- Conservative implementation-retirement gate requiring dependency review, replacement correctness, regression pass, comparative evidence, rollback reference and reviewer approval.
+- Standalone CMake/CTest target with 16 authored checks.
+
+IMPORTANT LIMITATIONS
+- Tests authored but not compiled or executed in this environment.
+- No durable database/file persistence, content-addressed storage, search index, embeddings, retrieval service, GitHub ingestion, telemetry ingestion or GPT/MTB Hybrid runtime connection yet.
+- No model weights trained or fine-tuned.
+- No implementation may be automatically retired by this contract; it only evaluates whether the required approval conditions are all present.
+- No production integration or full product build claimed.
+
+NEXT IMPLEMENTATION STEPS
+1. Add versioned local persistence with checksums and schema migrations.
+2. Add append-only evidence ingestion from test/benchmark reports and Git commits.
+3. Add local search/index and a provider-neutral retrieval API.
+4. Connect MTB Hybrid and GPT-assisted workflows through explicit permission-scoped adapters.
+5. Add equivalent-workload algorithm comparison and evidence scoring.
+6. Add separately approved dataset curation and model-training jobs only if/when needed.
+
+BOUNDARIES
+- New isolated branch based on Patch 18.
+- No main branch edits, no Editor/AppShell/root CMake/CI changes.
+- Knowledge records are retained separately from source implementations.
