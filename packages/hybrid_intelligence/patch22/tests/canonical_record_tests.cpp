@@ -31,7 +31,7 @@ int main(){
     if(!verify_content_id(a).valid) return 3;
     auto b=a;
     b.record_id="different-existing-id";
-    if(!verify_content_id(b).valid) return 4;
+    if(!assign_content_id(b).valid || b.record_id!=id) return 4;
     b.useful_lesson+=" Changed.";
     if(verify_content_id(b).valid) return 5;
     b=a;
@@ -52,6 +52,6 @@ int main(){
     if(!verify_content_id(b).valid) return 10;
     b.record_id[0]='Z';
     if(verify_content_id(b).valid) return 11;
-    std::cout<<"canonical_record_tests: 10 checks passed\n";
+    std::cout<<"canonical_record_tests: 11 checks passed\n";
     return 0;
 }
