@@ -69,6 +69,57 @@ int main() {
         DeleteFileW(temp_file); return 4;
     }
 
+    // Each malformed complete record must fail without exposing earlier records.
+    const std::string good = serialize_finding_jsonl(first);
+    const auto changed = [&](const std::string& from, const std::string& to) {
+        auto line = good;
+        const auto pos = line.find(from);
+        if (pos == std::string::npos) return std::string{};
+        line.replace(pos, from.size(), to);
+        return line;
+    };
+    const std::vector<std::string> invalid = {
+        changed(R"("schema_version":1)", R"("schema_version":"1")"),
+        changed(R"("schema_version":1)", R"("schema_version":01)"),
+        changed(R"("schema_version":1)", R"("schema_version":+1)"),
+        changed(R"("record_id":"record-1")", R"("record_id":null)"),
+        changed(R"("record_id":"record-1")", R"("record_id":42)"),
+        changed(R"("correctness_parity_verified":true)", R"("correctness_parity_verified":"true")"),
+        changed(R"("tests_passed":4)", R"("tests_passed":4294967296)"),
+        changed(R"("tests_passed":4)", R"("tests_passed":18446744073709551616)"),
+        changed(R"("baseline_median_ns":100)", R"("baseline_median_ns":"100")"),
+        changed(R"("baseline_median_ns":100)", R"("baseline_median_ns":0x1p6)"),
+        changed(R"("baseline_median_ns":100)", R"("baseline_median_ns":1.)"),
+        changed(R"("baseline_median_ns":100)", R"("baseline_median_ns":.1)"),
+        changed(R"("baseline_median_ns":100)", R"("baseline_median_ns":1e)"),
+        changed(R"("baseline_median_ns":100)", R"("baseline_median_ns":1e999)"),
+        changed(R"("baseline_median_ns":100)", R"("baseline_median_ns":1e-999)"),
+        changed(R"("limitations":"")", R"("limitations":"\uDC00")"),
+        changed(R"("limitations":"")", R"("limitations":"\uD800")"),
+        changed(R"("limitations":"")", R"("limitations":"\uD800\u0041")"),
+        changed(R"("limitations":"")", R"("limitations":false)")
+    };
+    for (const auto& line : invalid) {
+        if (line.empty() || !write_text(path, good + "\r\n" + line + "\r\n")) {
+            DeleteFileW(temp_file); return 12;
+        }
+        loaded = reader.load();
+        if (loaded.success || loaded.win32_error != ERROR_INVALID_DATA || !loaded.records.empty()) {
+            DeleteFileW(temp_file); return 13;
+        }
+    }
+    auto valid = changed(R"("baseline_median_ns":100)", R"("baseline_median_ns":1.25e+2)");
+    const auto marker = valid.find(R"("limitations":"")");
+    if (marker == std::string::npos) { DeleteFileW(temp_file); return 14; }
+    valid.replace(marker, std::string(R"("limitations":"")").size(), R"("limitations":"\uD83D\uDE00")");
+    if (!write_text(path, valid + "\r\n")) { DeleteFileW(temp_file); return 15; }
+    loaded = reader.load();
+    if (!loaded.success || loaded.records.size() != 1 ||
+        loaded.records[0].baseline_median_ns != 125.0 ||
+        loaded.records[0].limitations != "\xf0\x9f\x98\x80") {
+        DeleteFileW(temp_file); return 16;
+    }
+
     const std::string complete = serialize_finding_jsonl(first) + "\r\n";
     if (!write_text(path, complete + "{\"partial\":")) {
         DeleteFileW(temp_file); return 5;

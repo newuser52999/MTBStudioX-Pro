@@ -12,7 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <cstdlib>
+#include <charconv>
 #include <limits>
 #include <string>
 #include <unordered_map>
@@ -32,7 +32,15 @@ struct LedgerLoadResult final {
 
 namespace ledger_json_detail {
 
+enum class FieldKind { String, Number, Boolean, Null };
+struct Field final {
+    std::string text;
+    FieldKind kind = FieldKind::String;
+};
+using Fields = std::unordered_map<std::string, Field>;
+
 inline bool append_utf8(std::string& out, std::uint32_t cp) {
+    if (cp >= 0xd800 && cp <= 0xdfff) return false;
     if (cp <= 0x7f) out.push_back(static_cast<char>(cp));
     else if (cp <= 0x7ff) {
         out.push_back(static_cast<char>(0xc0 | (cp >> 6)));
@@ -54,19 +62,20 @@ class FlatObjectParser final {
 public:
     explicit FlatObjectParser(const std::string& input) : input_(input) {}
 
-    bool parse(std::unordered_map<std::string, std::string>& fields) {
+    bool parse(Fields& fields) {
         skip_ws();
         if (!take('{')) return false;
         skip_ws();
         if (take('}')) { skip_ws(); return pos_ == input_.size(); }
         for (;;) {
-            std::string key, value;
+            std::string key;
+            Field value;
             if (!parse_string(key)) return false;
             skip_ws();
             if (!take(':')) return false;
             skip_ws();
             if (pos_ < input_.size() && input_[pos_] == '"') {
-                if (!parse_string(value)) return false;
+                if (!parse_string(value.text)) return false;
             } else {
                 const std::size_t start = pos_;
                 while (pos_ < input_.size() && input_[pos_] != ',' &&
@@ -74,9 +83,12 @@ public:
                        input_[pos_] != '\t' && input_[pos_] != '\r' &&
                        input_[pos_] != '\n') ++pos_;
                 if (start == pos_) return false;
-                value.assign(input_, start, pos_ - start);
-                if (value != "true" && value != "false" &&
-                    value != "null" && !is_number(value)) return false;
+                value.text.assign(input_, start, pos_ - start);
+                if (value.text == "true" || value.text == "false")
+                    value.kind = FieldKind::Boolean;
+                else if (value.text == "null") value.kind = FieldKind::Null;
+                else if (is_number(value.text)) value.kind = FieldKind::Number;
+                else return false;
             }
             if (!fields.emplace(std::move(key), std::move(value)).second) return false;
             skip_ws();
@@ -89,11 +101,27 @@ public:
     }
 
 private:
+    // JSON number grammar, independent of the process locale.
     static bool is_number(const std::string& s) {
-        if (s.empty()) return false;
-        char* end = nullptr;
-        std::strtod(s.c_str(), &end);
-        return end == s.c_str() + s.size();
+        std::size_t i = 0;
+        const auto digit = [&] { return i < s.size() && s[i] >= '0' && s[i] <= '9'; };
+        const auto take = [&](char c) {
+            if (i < s.size() && s[i] == c) { ++i; return true; }
+            return false;
+        };
+        take('-');
+        if (!digit()) return false;
+        if (!take('0')) { while (digit()) ++i; }
+        if (take('.')) {
+            if (!digit()) return false;
+            while (digit()) ++i;
+        }
+        if (take('e') || take('E')) {
+            if (!take('+')) take('-');
+            if (!digit()) return false;
+            while (digit()) ++i;
+        }
+        return i == s.size();
     }
     void skip_ws() {
         while (pos_ < input_.size() && (input_[pos_] == ' ' ||
@@ -159,41 +187,42 @@ private:
     std::size_t pos_ = 0;
 };
 
-inline bool get(const std::unordered_map<std::string, std::string>& m,
-                const char* key, std::string& value) {
+inline bool get(const Fields& m, const char* key, std::string& value,
+                FieldKind kind = FieldKind::String) {
     const auto it = m.find(key);
-    if (it == m.end()) return false;
-    value = it->second;
+    if (it == m.end() || it->second.kind != kind) return false;
+    value = it->second.text;
     return true;
 }
-inline bool get_u32(const std::unordered_map<std::string, std::string>& m,
-                    const char* key, std::uint32_t& value) {
+inline bool get_u32(const Fields& m, const char* key, std::uint32_t& value) {
     std::string s;
-    if (!get(m, key, s) || s.empty() || s[0] == '-') return false;
-    char* end = nullptr;
-    const unsigned long v = std::strtoul(s.c_str(), &end, 10);
-    if (end != s.c_str() + s.size() || v > (std::numeric_limits<std::uint32_t>::max)()) return false;
-    value = static_cast<std::uint32_t>(v);
+    if (!get(m, key, s, FieldKind::Number)) return false;
+    std::uint32_t parsed = 0;
+    const auto r = std::from_chars(s.data(), s.data() + s.size(), parsed);
+    if (r.ec != std::errc{} || r.ptr != s.data() + s.size()) return false;
+    value = parsed;
     return true;
 }
-inline bool get_double(const std::unordered_map<std::string, std::string>& m,
-                       const char* key, double& value) {
+inline bool get_double(const Fields& m, const char* key, double& value) {
     std::string s;
-    if (!get(m, key, s)) return false;
-    char* end = nullptr;
-    value = std::strtod(s.c_str(), &end);
-    return end == s.c_str() + s.size() && std::isfinite(value);
+    if (!get(m, key, s, FieldKind::Number)) return false;
+    double parsed = 0.0;
+    const auto r = std::from_chars(s.data(), s.data() + s.size(), parsed,
+                                   std::chars_format::general);
+    if (r.ec != std::errc{} || r.ptr != s.data() + s.size() ||
+        !std::isfinite(parsed)) return false;
+    value = parsed;
+    return true;
 }
-inline bool get_bool(const std::unordered_map<std::string, std::string>& m,
-                     const char* key, bool& value) {
+inline bool get_bool(const Fields& m, const char* key, bool& value) {
     std::string s;
-    if (!get(m, key, s) || (s != "true" && s != "false")) return false;
+    if (!get(m, key, s, FieldKind::Boolean)) return false;
     value = s == "true";
     return true;
 }
 inline bool parse_finding(const std::string& line, ExperimentFinding& f,
                           std::string& reason) {
-    std::unordered_map<std::string, std::string> m;
+    Fields m;
     FlatObjectParser parser(line);
     if (!parser.parse(m)) { reason = "invalid JSON object"; return false; }
     std::string studio, outcome;
@@ -270,10 +299,12 @@ public:
             return result;
         }
         LARGE_INTEGER size{};
-        if (!GetFileSizeEx(file, &size) || size.QuadPart < 0 ||
-            static_cast<std::uint64_t>(size.QuadPart) > maximum_file_bytes_) {
-            result.win32_error = GetLastError();
-            if (result.win32_error == ERROR_SUCCESS) result.win32_error = ERROR_FILE_TOO_LARGE;
+        const bool size_ok = GetFileSizeEx(file, &size) != 0;
+        if (!size_ok || size.QuadPart < 0 ||
+            static_cast<std::uint64_t>(size.QuadPart) > maximum_file_bytes_ ||
+            static_cast<std::uint64_t>(size.QuadPart) >
+                (std::numeric_limits<std::size_t>::max)()) {
+            result.win32_error = !size_ok ? GetLastError() : ERROR_FILE_TOO_LARGE;
             result.detail = "ledger exceeds configured size limit or size query failed";
             UnlockFileEx(file, 0, MAXDWORD, MAXDWORD, &ledger_lock);
             CloseHandle(file);
