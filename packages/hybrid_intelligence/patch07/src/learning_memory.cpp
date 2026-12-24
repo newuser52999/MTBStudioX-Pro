@@ -1,5 +1,7 @@
 #include "mtbx/hi/learning_memory.hpp"
 #include <cmath>
+#include <cstring>
+#include <utility>
 #include <fstream>
 #include <limits>
 #include <type_traits>
@@ -29,7 +31,7 @@ bool get_string(const std::string& in,std::size_t& p,std::string& s){
 }
 void put_double(std::string& out,double d){
     static_assert(sizeof(double)==sizeof(std::uint64_t));
-    std::uint64_t bits=0;__builtin_memcpy(&bits,&d,sizeof(bits));put(out,bits);
+    std::uint64_t bits=0;std::memcpy(&bits,&d,sizeof(bits));put(out,bits);
 }
 bool get_double(const std::string& in,std::size_t& p,double& d){
     std::uint64_t bits=0;if(!get(in,p,bits))return false;__builtin_memcpy(&d,&bits,sizeof(d));return true;
