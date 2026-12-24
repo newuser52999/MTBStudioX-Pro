@@ -84,5 +84,15 @@ int main() {
     if(vertex.skin.weights[slot]!=0.0||vertex.skin.joints[slot]!=0U) return 14;
   }
  }
- std::cout<<"character_mesh_tests: 17 checks passed\n"; return 0;
+ auto distant_rig=rig.rig;
+ for(std::size_t i=0;i<distant_rig.joints.size();++i)
+  distant_rig.joints[i].bind_position={static_cast<double>(i)*1.0e155,1.0e155,0.0};
+ const auto distant_mesh=character::generate_humanoid_mesh(recipe,distant_rig);
+ if(!distant_mesh.status||!character::validate_skin_weights(distant_mesh.mesh)) return 18;
+ for(const auto& vertex:distant_mesh.mesh.vertices) {
+  double sum=0.0;
+  for(std::size_t slot=0;slot<4U;++slot) sum+=vertex.skin.weights[slot];
+  if(!std::isfinite(sum)||std::abs(sum-1.0)>1.0e-8) return 19;
+ }
+ std::cout<<"character_mesh_tests: 19 checks passed\n"; return 0;
 }
