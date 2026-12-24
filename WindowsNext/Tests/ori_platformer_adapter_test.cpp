@@ -27,7 +27,7 @@ int main() {
     Motion invalid;
     if(ori::step(invalid,ori,base,{0.0,false,false},false,-1.0)) return 15;
     // Numeric overflow must reject without partially mutating the live state.
-    Motion overflow; overflow.x=1.0e308; overflow.vx=1.0e308;
+    Motion overflow; overflow.x=1.79e308; overflow.vx=1.0e308;
     const Motion before=overflow;
     mtb::platformer::Tuning no_accel=base; no_accel.acceleration=0;
     no_accel.gravity=0; no_accel.max_fall_speed=1.0e308;
