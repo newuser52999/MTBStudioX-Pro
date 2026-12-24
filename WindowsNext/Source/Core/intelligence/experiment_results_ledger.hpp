@@ -189,7 +189,7 @@ public:
         if (line.size() > 1024u * 1024u)
             return {false, ERROR_FILE_TOO_LARGE, "ledger record exceeds 1 MiB"};
 
-        HANDLE file = CreateFileW(path_.c_str(), FILE_APPEND_DATA | GENERIC_READ,
+        HANDLE file = CreateFileW(path_.c_str(), FILE_APPEND_DATA | GENERIC_READ | GENERIC_WRITE,
             FILE_SHARE_READ, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (file == INVALID_HANDLE_VALUE)
             return {false, GetLastError(), "open append-only experiment ledger"};
@@ -199,6 +199,14 @@ public:
             const DWORD error = GetLastError();
             CloseHandle(file);
             return {false, error, "lock experiment ledger"};
+        }
+
+        LARGE_INTEGER original_size{};
+        if (!GetFileSizeEx(file, &original_size)) {
+            const DWORD error = GetLastError();
+            UnlockFileEx(file, 0, MAXDWORD, MAXDWORD, &lock);
+            CloseHandle(file);
+            return {false, error, "read ledger size before append"};
         }
 
         DWORD written = 0;
@@ -217,6 +225,16 @@ public:
         }
         if (error == ERROR_SUCCESS && !FlushFileBuffers(file))
             error = GetLastError();
+
+        // If a write/flush fails, roll back the partial tail so the JSONL file
+        // never silently retains a malformed final record.
+        if (error != ERROR_SUCCESS) {
+            LARGE_INTEGER rollback{};
+            rollback.QuadPart = original_size.QuadPart;
+            if (!SetFilePointerEx(file, rollback, nullptr, FILE_BEGIN) ||
+                !SetEndOfFile(file) || !FlushFileBuffers(file))
+                error = GetLastError() == ERROR_SUCCESS ? ERROR_WRITE_FAULT : GetLastError();
+        }
 
         UnlockFileEx(file, 0, MAXDWORD, MAXDWORD, &lock);
         CloseHandle(file);
