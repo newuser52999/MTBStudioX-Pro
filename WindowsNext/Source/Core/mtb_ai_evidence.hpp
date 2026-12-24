@@ -99,7 +99,8 @@ public:
             bool passed = false;
             bool failed = false;
             double quality = 0.0;
-            std::string suite;
+            std::string run_key;
+            std::set<std::string> suites;
             StudioDomain studio = StudioDomain::Shared;
         };
         std::vector<RunSummary> runs;
@@ -109,17 +110,18 @@ public:
             if (affinity < 0.40) continue;
             // Keep run identity explicit; no evidence row can manufacture an
             // additional independent pass by changing its evidence_id.
-            const auto key = e.run_id + "\x1f" + e.suite + "\x1f" +
+            const auto key = e.run_id + "\x1f" +
                 std::to_string(static_cast<unsigned>(e.studio));
             auto found = std::find_if(runs.begin(), runs.end(),
-                [&](const RunSummary& r) { return r.suite == key; });
+                [&](const RunSummary& r) { return r.run_key == key; });
             if (found == runs.end()) {
-                runs.push_back({false, false, 0.0, key, e.studio});
+                runs.push_back({false, false, 0.0, key, {}, e.studio});
                 found = std::prev(runs.end());
             }
             found->passed = found->passed || e.outcome == EvidenceOutcome::Passed;
             found->failed = found->failed || e.outcome == EvidenceOutcome::Failed;
             found->quality = std::max(found->quality, e.quality_score * affinity);
+            if (e.outcome == EvidenceOutcome::Passed) found->suites.insert(e.suite);
         }
 
         std::set<std::string> passing_suites;
@@ -129,13 +131,11 @@ public:
             if (run.failed) {
                 ++result.independent_failures;
                 beta += 1.0;
-                result.warnings.push_back("Independent run failed: " + run.suite.substr(0, run.suite.find('\x1f')));
+                result.warnings.push_back("Independent run failed: " + run.run_key.substr(0, run.run_key.find('\x1f')));
             } else if (run.passed) {
                 ++result.independent_passes;
                 alpha += std::max(0.25, run.quality);
-                const auto first = run.suite.find('\x1f');
-                const auto second = run.suite.find('\x1f', first + 1);
-                passing_suites.insert(run.suite.substr(first + 1, second - first - 1));
+                passing_suites.insert(run.suites.begin(), run.suites.end());
             } else {
                 beta += 0.5;
             }
