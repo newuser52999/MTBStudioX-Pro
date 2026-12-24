@@ -63,6 +63,21 @@ int main() {
   check(!kb_reloaded.search_bm25("BM25 retrieval", StudioDomain::Shared, false, 2, true).empty(),
     "Reloaded knowledge remains searchable after serialization round-trip");
 
+  // Atomic writer must replace the primary and retain the prior generation as backup.
+  const auto atomic_file = dir / "atomic-replace.mtblearn";
+  check(learning_detail::atomic_write(atomic_file, "generation-one"),
+    "Atomic writer creates initial knowledge generation");
+  check(learning_detail::atomic_write(atomic_file, "generation-two"),
+    "Atomic writer replaces existing knowledge generation");
+  {
+    std::ifstream primary(atomic_file, std::ios::binary);
+    std::ifstream backup(atomic_file.string() + ".bak", std::ios::binary);
+    const std::string primary_text((std::istreambuf_iterator<char>(primary)), {});
+    const std::string backup_text((std::istreambuf_iterator<char>(backup)), {});
+    check(primary_text == "generation-two" && backup_text == "generation-one",
+      "Atomic replacement publishes new primary and preserves previous backup");
+  }
+
   EnhancedEpisodicMemoryStore store(4);
   AlgorithmLearningRecord failure;
   failure.id = "lr:fail-pid";
