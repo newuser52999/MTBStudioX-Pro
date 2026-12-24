@@ -8,6 +8,7 @@
 #include <locale>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 #ifdef _WIN32
@@ -129,8 +130,26 @@ inline bool parse_loopback_url(const std::string& url,std::string& host_out,
  return true;
 }
 
+// JSON strings may contain raw UTF-8 as well as escaped UTF-16. Reject
+// overlong sequences, encoded surrogates and values above U+10FFFF.
+inline bool valid_utf8(std::string_view bytes) {
+ for(std::size_t i=0;i<bytes.size();){
+  const auto first=static_cast<unsigned char>(bytes[i++]);
+  if(first<0x80)continue;
+  if(first<0xc2||first>0xf4)return false;
+  const std::size_t remaining=first<0xe0?1:first<0xf0?2:3;
+  if(bytes.size()-i<remaining)return false;
+  const auto second=static_cast<unsigned char>(bytes[i]);
+  if((first==0xe0&&second<0xa0)||(first==0xed&&second>=0xa0)||
+     (first==0xf0&&second<0x90)||(first==0xf4&&second>=0x90))return false;
+  for(std::size_t j=0;j<remaining;++j)
+   if((static_cast<unsigned char>(bytes[i++])&0xc0)!=0x80)return false;
+ }
+ return true;
+}
+
 inline bool valid_model_id(const std::string& model) {
- if(model.empty()||model.size()>128)return false;
+ if(model.empty()||model.size()>128||!valid_utf8(model))return false;
  for(unsigned char ch:model)if(ch<32||ch==127)return false;
  return true;
 }
@@ -201,13 +220,13 @@ class JsonReader {
   return true;
  }
  static bool append_utf8(std::string& out,unsigned code_point) {
+  if(code_point>=0xd800u&&code_point<=0xdfffu)return false;
   if(code_point<=0x7fu) {
    out.push_back(static_cast<char>(code_point));
   } else if(code_point<=0x7ffu) {
    out.push_back(static_cast<char>(0xc0u|(code_point>>6)));
    out.push_back(static_cast<char>(0x80u|(code_point&0x3fu)));
-  } else if(code_point<=0xffffu&&
-            !(code_point>=0xd800u&&code_point<=0xdfffu)) {
+  } else if(code_point<=0xffffu) {
    out.push_back(static_cast<char>(0xe0u|(code_point>>12)));
    out.push_back(static_cast<char>(0x80u|((code_point>>6)&0x3fu)));
    out.push_back(static_cast<char>(0x80u|(code_point&0x3fu)));
@@ -327,7 +346,7 @@ public:
   return false;
  }
  bool valid_document() {
-  if(data_.empty()||data_.size()>2097152)return false;
+  if(data_.empty()||data_.size()>2097152||!valid_utf8(data_))return false;
   if(!skip_value(0))return false;
   skip_ws();
   return pos_==data_.size();
@@ -346,6 +365,7 @@ public:
 
 inline bool parse_models_response(const std::string& body,std::vector<std::string>& models_out) {
  models_out.clear();
+ std::vector<std::string> parsed;
  if(!JsonReader(body).valid_document())return false;
  JsonReader reader(body);
  if(!reader.consume_char('{'))return false;
@@ -355,18 +375,21 @@ inline bool parse_models_response(const std::string& body,std::vector<std::strin
  while(reader.read_string(key)){
   if(!reader.consume_char(':'))return false;
   if(key=="data"){
+   if(found_data)return false;
    found_data=true;
    if(!reader.consume_char('['))return false;
    if(reader.peek_non_ws()!=']'){
     while(true){
      if(!reader.consume_char('{'))return false;
      std::string model_id;
+     bool found_id=false;
      if(reader.peek_non_ws()!='}'){
       std::string item_key;
       while(reader.read_string(item_key)){
        if(!reader.consume_char(':'))return false;
        if(item_key=="id"){
-        if(!reader.read_string(model_id))return false;
+        if(found_id||!reader.read_string(model_id))return false;
+        found_id=true;
        } else {
         if(!reader.skip_value())return false;
        }
@@ -375,7 +398,7 @@ inline bool parse_models_response(const std::string& body,std::vector<std::strin
       }
      }
      if(!reader.consume_char('}'))return false;
-     if(valid_model_id(model_id))models_out.push_back(std::move(model_id));
+     if(valid_model_id(model_id))parsed.push_back(std::move(model_id));
      if(reader.peek_non_ws()==']')break;
      if(!reader.consume_char(','))return false;
     }
@@ -387,11 +410,15 @@ inline bool parse_models_response(const std::string& body,std::vector<std::strin
   if(reader.peek_non_ws()=='}')break;
   if(!reader.consume_char(','))return false;
  }
- return found_data&&reader.consume_char('}');
+ if(!found_data||!reader.consume_char('}'))return false;
+ models_out=std::move(parsed);
+ return true;
 }
 
 inline bool parse_chat_completion_response(const std::string& body,std::string& content_out) {
  content_out.clear();
+ std::string content;
+ bool choices=false,message=false,has_content=false,has_text=false;
  if(!JsonReader(body).valid_document())return false;
  JsonReader reader(body);
  if(!reader.consume_char('{'))return false;
@@ -400,6 +427,8 @@ inline bool parse_chat_completion_response(const std::string& body,std::string& 
  while(reader.read_string(key)){
   if(!reader.consume_char(':'))return false;
   if(key=="choices"){
+   if(choices)return false;
+   choices=true;
    if(!reader.consume_char('['))return false;
    if(reader.peek_non_ws()==']')return false;
    if(!reader.consume_char('{'))return false;
@@ -407,12 +436,15 @@ inline bool parse_chat_completion_response(const std::string& body,std::string& 
    while(reader.read_string(choice_key)){
     if(!reader.consume_char(':'))return false;
     if(choice_key=="message"){
+     if(message)return false;
+     message=true;
      if(!reader.consume_char('{'))return false;
      std::string msg_key;
      while(reader.read_string(msg_key)){
       if(!reader.consume_char(':'))return false;
       if(msg_key=="content"){
-       if(!reader.read_string(content_out))return false;
+       if(has_content||!reader.read_string(content))return false;
+       has_content=true;
       } else {
        if(!reader.skip_value())return false;
       }
@@ -420,8 +452,11 @@ inline bool parse_chat_completion_response(const std::string& body,std::string& 
       if(!reader.consume_char(','))return false;
      }
      if(!reader.consume_char('}'))return false;
-    } else if(choice_key=="text"&&content_out.empty()){
-     if(!reader.read_string(content_out))return false;
+    } else if(choice_key=="text"){
+     std::string legacy;
+     if(has_text||!reader.read_string(legacy))return false;
+     has_text=true;
+     if(!has_content)content=std::move(legacy);
     } else {
      if(!reader.skip_value())return false;
     }
@@ -439,7 +474,9 @@ inline bool parse_chat_completion_response(const std::string& body,std::string& 
   if(reader.peek_non_ws()=='}')break;
   if(!reader.consume_char(','))return false;
  }
- return reader.consume_char('}')&&!content_out.empty();
+ if(!reader.consume_char('}')||content.find_first_not_of(" \t\r\n")==std::string::npos)return false;
+ content_out=std::move(content);
+ return true;
 }
 
 inline const char* evidence_kind(v2::BenchmarkEvidenceKind kind) {
@@ -591,23 +628,26 @@ inline LocalHttpResponse winhttp_loopback_exchange(const LocalHttpRequest& req) 
  HINTERNET hreq=conn?pOpenReq(conn,wmethod.c_str(),wpath.c_str(),nullptr,WINHTTP_NO_REFERER,WINHTTP_DEFAULT_ACCEPT_TYPES,0):nullptr;
  if(hreq){
   const int to=static_cast<int>(req.timeout_ms);
-  pTimeouts(hreq,to,to,to,to);
+  const bool timeouts_set=pTimeouts(hreq,to,to,to,to)!=FALSE;
   DWORD disable_redirects=WINHTTP_DISABLE_REDIRECTS;
-  pOption(hreq,WINHTTP_OPTION_DISABLE_FEATURE,&disable_redirects,sizeof(disable_redirects));
+  const bool redirects_disabled=pOption(hreq,WINHTTP_OPTION_DISABLE_FEATURE,
+      &disable_redirects,sizeof(disable_redirects))!=FALSE;
   const wchar_t* headers=req.body.empty()?WINHTTP_NO_ADDITIONAL_HEADERS:L"Content-Type: application/json\r\n";
   const DWORD header_len=req.body.empty()?0:static_cast<DWORD>(-1L);
   const LPVOID body_ptr=req.body.empty()?WINHTTP_NO_REQUEST_DATA:const_cast<char*>(req.body.data());
   const DWORD body_len=static_cast<DWORD>(req.body.size());
-  if(pSend(hreq,headers,header_len,body_ptr,body_len,body_len,0)&&pRecv(hreq,nullptr)){
+  if(timeouts_set&&redirects_disabled&&pSend(hreq,headers,header_len,body_ptr,body_len,body_len,0)&&pRecv(hreq,nullptr)){
    DWORD status=0,status_sz=sizeof(status);
    if(pQueryHeaders(hreq,WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,WINHTTP_HEADER_NAME_BY_INDEX,&status,&status_sz,WINHTTP_NO_HEADER_INDEX)){
     resp.status=static_cast<int>(status);
     DWORD avail=0;
-    while(pQueryData(hreq,&avail)&&avail>0){
+    for(;;){
+     if(!pQueryData(hreq,&avail)){resp={};break;}
+     if(avail==0)break;
      if(resp.body.size()+avail>req.max_response_bytes){resp={};break;}
      std::string chunk(avail,'\0');
      DWORD read=0;
-     if(!pReadData(hreq,chunk.data(),avail,&read)){resp={};break;}
+     if(!pReadData(hreq,chunk.data(),avail,&read)||read==0||read>avail){resp={};break;}
      chunk.resize(read);
      resp.body+=chunk;
     }
@@ -692,7 +732,8 @@ public:
    result.status=LocalModelProbeStatus::Offline;
    return result;
   }
-  if(!local_llm_detail::parse_models_response(reply.body,result.models)){
+  if(reply.body.size()>config_.max_response_bytes||
+     !local_llm_detail::parse_models_response(reply.body,result.models)){
    discovered_ready_=false;
    discovered_models_.clear();
    result.status=LocalModelProbeStatus::InvalidResponse;
@@ -723,13 +764,14 @@ public:
   provenance_out.clear();
   if(!ready()||request.prompt.empty()||request.prompt.size()>16384)return false;
   const std::string req_body=local_llm_detail::build_chat_completion_body(config_,request,local_context,evidence);
+  if(!local_llm_detail::valid_utf8(req_body))return false;
   LocalHttpResponse reply;
   try{
    reply=exchange_({"POST",endpoint_url("/v1/chat/completions"),req_body,config_.timeout_ms,config_.max_response_bytes});
   }catch(...){
    return false;
   }
-  if(reply.status!=200)return false;
+  if(reply.status!=200||reply.body.size()>config_.max_response_bytes)return false;
   std::string parsed;
   if(!local_llm_detail::parse_chat_completion_response(reply.body,parsed))return false;
   response_text=std::move(parsed);

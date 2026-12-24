@@ -218,6 +218,27 @@ int main(){
   if(mtb::ai::local_llm_detail::parse_chat_completion_response(lone_low,decoded))return 44;
   const std::string mismatched="{\"choices\":[{\"message\":{\"content\":\"\\uD83D\\u0041\"}}]}";
   if(mtb::ai::local_llm_detail::parse_chat_completion_response(mismatched,decoded))return 45;
+  const auto completion=[](const std::string& content){
+   return "{\"choices\":[{\"message\":{\"content\":\""+content+"\"}}]}";
+  };
+  const std::string boundaries="\xc2\x80\xdf\xbf\xe0\xa0\x80\xed\x9f\xbf"
+                               "\xee\x80\x80\xef\xbf\xbf\xf0\x90\x80\x80\xf4\x8f\xbf\xbf";
+  if(!mtb::ai::local_llm_detail::parse_chat_completion_response(completion(boundaries),decoded)||
+     decoded!=boundaries)return 58;
+  for(const std::string& invalid:std::vector<std::string>{"\x80","\xc0\xaf","\xc1\xbf","\xc2",
+      "\xe0\x9f\xbf","\xed\xa0\x80","\xed\xbf\xbf","\xf0\x8f\xbf\xbf",
+      "\xf4\x90\x80\x80","\xf5\x80\x80\x80","\xf0\x90\x80","\xe2\x28\xa1"}){
+   if(mtb::ai::local_llm_detail::parse_chat_completion_response(completion(invalid),decoded)||
+      !decoded.empty()||mtb::ai::local_llm_detail::valid_model_id(invalid))return 59;
+  }
+  if(mtb::ai::local_llm_detail::parse_chat_completion_response(completion(" \\t\\n"),decoded)||
+     !decoded.empty())return 60;
+  const std::string duplicate=R"({"choices":[{"message":{"content":"ok","content":"next"}}]})";
+  if(mtb::ai::local_llm_detail::parse_chat_completion_response(duplicate,decoded)||
+     !decoded.empty())return 61;
+  const std::string ambiguous=R"({"data":[{"id":"one"},{"id":"two","id":"three"}]})";
+  std::vector<std::string> ids;
+  if(mtb::ai::local_llm_detail::parse_models_response(ambiguous,ids)||!ids.empty())return 62;
  }
 
  // Retrieved knowledge must carry trust/provenance labels and cannot be elevated by prompt wording.
@@ -257,6 +278,27 @@ int main(){
 
  // Default loopback transport must reject non-loopback hosts without network calls.
  if(mtb::ai::make_default_loopback_transport()({"GET","https://example.test/v1/models",{},500,4096}).status!=0)return 32;
+
+ // Custom transports must also honor the configured response limit.
+ {
+  mtb::ai::LocalLlmConfig limited;
+  limited.enabled=true;
+  limited.max_response_bytes=1024;
+  int exchanges=0;
+  mtb::ai::LocalLlmProvider provider(limited,[&](const mtb::ai::LocalHttpRequest& request){
+   ++exchanges;
+   const std::string valid=request.method=="GET"?R"({"data":[{"id":"llama3.2:1b"}]})":
+       R"({"choices":[{"message":{"content":"ok"}}]})";
+   return mtb::ai::LocalHttpResponse{200,valid+std::string(1024,' ')};
+  });
+  std::string answer,source;
+  mtb::ai::AiTaskRequest prompt;
+  prompt.prompt="test";
+  if(provider.probe_models().status!=mtb::ai::LocalModelProbeStatus::InvalidResponse||
+     provider.execute(prompt,{},answer,source)||!answer.empty()||exchanges!=2)return 63;
+  prompt.prompt="\xed\xa0\x80";
+  if(provider.execute(prompt,{},answer,source)||exchanges!=2)return 64;
+ }
 
  // Probe /v1/models states: Disabled -> Offline -> InvalidResponse -> ModelUnavailable -> Ready.
  mtb::ai::LocalLlmConfig flm_cfg;
