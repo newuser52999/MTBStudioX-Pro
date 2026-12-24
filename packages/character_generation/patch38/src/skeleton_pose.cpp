@@ -1,4 +1,4 @@
-#include "mtbx/character/skeleton_pose.hpp"
+#include "generated_pose.hpp"
 #include <cmath>
 
 namespace mtbx::character {
@@ -68,10 +68,10 @@ SkeletonPoseResult evaluate_skeleton_pose(
  result.detail="Forward kinematics evaluated all joints in parent-before-child order.";
  return result;
 }
-bool evaluate_skeleton_pose(const procgen::CharacterRig& rig,
+bool detail::build_local_pose(const procgen::CharacterRig& rig,
  const std::vector<JointLocalRotation>& local_rotations,
  const SkeletonRootMotion& root_motion,
- std::vector<WorldJointTransform>& output) {
+ std::vector<LocalJointTransform>& local) {
  const std::size_t count=rig.joints.size();
  if(count==0U||count>SkeletonPoseLimits{}.max_joints||local_rotations.size()!=count||!finite_vec3(root_motion.translation)||
     !std::isfinite(root_motion.pitch_degrees)||!std::isfinite(root_motion.yaw_degrees)||
@@ -88,7 +88,7 @@ bool evaluate_skeleton_pose(const procgen::CharacterRig& rig,
   if(i==0U) { if(joint.parent!=-1) return false; }
   else if(joint.parent<0||static_cast<std::size_t>(joint.parent)>=i) return false;
  }
- std::vector<LocalJointTransform> local(count);
+ local.resize(count);
  const Quaternion root_rotation=quaternion_from_euler_degrees(
   root_motion.pitch_degrees,root_motion.yaw_degrees,root_motion.roll_degrees);
  for(std::size_t i=0;i<count;++i) {
@@ -105,6 +105,15 @@ bool evaluate_skeleton_pose(const procgen::CharacterRig& rig,
                          joint.bind_position.z-parent.z};
   }
  }
+ return true;
+}
+
+bool evaluate_skeleton_pose(const procgen::CharacterRig& rig,
+ const std::vector<JointLocalRotation>& local_rotations,
+ const SkeletonRootMotion& root_motion,
+ std::vector<WorldJointTransform>& output) {
+ std::vector<LocalJointTransform> local;
+ if(!detail::build_local_pose(rig,local_rotations,root_motion,local)) return false;
  auto pose=evaluate_skeleton_pose(local);
  if(!pose.success) return false;
  output.swap(pose.world);

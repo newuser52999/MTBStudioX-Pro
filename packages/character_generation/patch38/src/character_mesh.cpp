@@ -152,7 +152,12 @@ Result generate_humanoid_mesh(const procgen::CharacterRecipe& recipe,
      out.status={Error::NonFiniteGeometry,"generated character contains non-finite vertices"}; return out;
     }
     SkinInfluence skin{};
-    if(!weights_for(position,rig,skin)) {
+    // Generated feet are separate rigid surfaces. Proximity weighting here
+    // would pull the planted sole toward the root and the opposite ankle.
+    if(joint.name=="left_foot"||joint.name=="right_foot") {
+     skin.joints[0]=static_cast<std::uint16_t>(joint_index);
+     skin.weights[0]=1.0;
+    } else if(!weights_for(position,rig,skin)) {
      out.status={Error::NonFiniteGeometry,"generated character contains invalid skinning distances"}; return out;
     }
     out.mesh.vertices.push_back({position,normal,u,v,skin});
