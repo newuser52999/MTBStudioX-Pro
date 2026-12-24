@@ -23,6 +23,10 @@
 
 namespace mtb::ai::v2::experiment::windows {
 
+inline constexpr NTSTATUS kExperimentInvalidParameter = static_cast<NTSTATUS>(0xC000000Du);
+inline constexpr NTSTATUS kExperimentInvalidHandle = static_cast<NTSTATUS>(0xC0000008u);
+inline constexpr NTSTATUS kExperimentIntegerOverflow = static_cast<NTSTATUS>(0xC0000095u);
+
 struct LogEvidence {
     std::string excerpt;
     std::string sha256_captured_bytes;
@@ -49,7 +53,7 @@ public:
         status = BCryptGetProperty(algorithm_, BCRYPT_OBJECT_LENGTH,
             reinterpret_cast<PUCHAR>(&object_length), sizeof(object_length),
             &result_length, 0);
-        if (status < 0 || object_length == 0) { reset(); return status < 0 ? status : STATUS_INVALID_PARAMETER; }
+        if (status < 0 || object_length == 0) { reset(); return status < 0 ? status : kExperimentInvalidParameter; }
         object_.resize(object_length);
         status = BCryptCreateHash(algorithm_, &hash_, object_.data(),
             object_length, nullptr, 0, 0);
@@ -67,7 +71,7 @@ public:
     }
 
     NTSTATUS finish(std::string& hex) {
-        if (hash_ == nullptr) return STATUS_INVALID_HANDLE;
+        if (hash_ == nullptr) return kExperimentInvalidHandle;
         std::vector<UCHAR> digest(32);
         const NTSTATUS status = BCryptFinishHash(hash_, digest.data(),
             static_cast<ULONG>(digest.size()), 0);
@@ -105,7 +109,7 @@ public:
         if (finalized_) return STATUS_INVALID_HANDLE;
         if (data == nullptr && size != 0) return STATUS_INVALID_PARAMETER;
         if (size > (std::numeric_limits<std::uint64_t>::max)() - evidence_.bytes_observed)
-            return STATUS_INTEGER_OVERFLOW;
+            return kExperimentIntegerOverflow;
         evidence_.bytes_observed += static_cast<std::uint64_t>(size);
         const std::size_t remaining = evidence_.excerpt.size() >= maximum_capture_bytes_
             ? 0 : maximum_capture_bytes_ - evidence_.excerpt.size();
