@@ -1,0 +1,18 @@
+MTBSTUDIOX PRO — PATCH 42 REPAIR
+Forward Toe Orientation for Quadruped and Bird Rigs
+
+DEFECT
+The non-insect creature foot generator applied its toe offset to positive Z. In this rig convention, body/head placement advances along X while left/right separation is along Z. Applying the same positive Z offset to both feet shifts them laterally instead of orienting toes forward, creating left/right asymmetry.
+
+REPAIR
+- Apply the 0.12 toe offset along positive X.
+- Preserve the nominal leg's lateral Z coordinate.
+- Keep the insect foot construction unchanged.
+- Add regression checks for all four quadruped feet and both bird feet.
+- Verify forward X offset and unchanged Z alignment relative to each leg's upper joint.
+
+SCOPE
+Only Patch 39 creature_rig.cpp, creature_rig_tests.cpp and this repair note are changed. No Editor, AppShell, root CMakeLists.txt or CI files touched.
+
+VERIFICATION
+Source inspection confirms non-insect feet now use x+0.12 and preserve z. Eighteen checks are authored, including forward-toe and lateral-alignment assertions. Tests have not been compiled or executed. Run standalone Patch 39 CMake/CTest and Windows MSVC /W4 /WX before merge.
