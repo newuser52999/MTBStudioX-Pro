@@ -102,28 +102,62 @@ CharacterResult generate_humanoid_rig(const CharacterRecipe& r) {
  const double shoulder_y=std::min(r.height*0.78,pelvis_y+r.height*0.42);
  const double elbow_y=shoulder_y-r.arm_length*0.48;
  const double hand_y=shoulder_y-r.arm_length;
+ const double wrist_x=half_shoulder+r.arm_length*0.82;
  const double knee_y=r.leg_length*0.52;
  const double ankle_y=r.leg_length*0.08;
- const std::array<Joint,19> joints{{
+ const double finger_step=r.arm_length*0.075;
+ const std::array<Joint,52> joints{{
   {"root",-1,{0,0,0}}, {"pelvis",0,{0,pelvis_y,0}},
   {"spine",1,{0,pelvis_y+r.height*0.22,0}}, {"chest",2,{0,shoulder_y,0}},
   {"neck",3,{0,shoulder_y+r.height*0.06,0}}, {"head",4,{0,shoulder_y+r.height*0.18,0}},
   {"left_shoulder",3,{-half_shoulder,shoulder_y,0}},
   {"left_elbow",6,{-half_shoulder-r.arm_length*0.48,elbow_y,0}},
-  {"left_hand",7,{-half_shoulder-r.arm_length,hand_y,0}},
+  {"left_wrist",7,{-wrist_x,shoulder_y-r.arm_length*0.82,0}},
+  {"left_hand",8,{-half_shoulder-r.arm_length,hand_y,0}},
   {"right_shoulder",3,{half_shoulder,shoulder_y,0}},
-  {"right_elbow",9,{half_shoulder+r.arm_length*0.48,elbow_y,0}},
-  {"right_hand",10,{half_shoulder+r.arm_length,hand_y,0}},
+  {"right_elbow",10,{half_shoulder+r.arm_length*0.48,elbow_y,0}},
+  {"right_wrist",11,{wrist_x,shoulder_y-r.arm_length*0.82,0}},
+  {"right_hand",12,{half_shoulder+r.arm_length,hand_y,0}},
   {"left_hip",1,{-half_hip,pelvis_y,0}},
-  {"left_knee",12,{-half_hip,knee_y,0}},
-  {"left_ankle",13,{-half_hip,ankle_y,0}},
-  {"left_foot",14,{-half_hip,0,0}},
+  {"left_knee",14,{-half_hip,knee_y,0}},
+  {"left_ankle",15,{-half_hip,ankle_y,0}},
+  {"left_foot",16,{-half_hip,0,0}},
   {"right_hip",1,{half_hip,pelvis_y,0}},
-  {"right_knee",16,{half_hip,knee_y,0}},
-  {"right_ankle",17,{half_hip,ankle_y,0}}
+  {"right_knee",18,{half_hip,knee_y,0}},
+  {"right_ankle",19,{half_hip,ankle_y,0}},
+  {"right_foot",20,{half_hip,0,0}},
+  {"left_thumb_1",9,{-half_shoulder-r.arm_length-finger_step*0.55,hand_y,0.06}},
+  {"left_thumb_2",22,{-half_shoulder-r.arm_length-finger_step*1.05,hand_y,0.12}},
+  {"left_thumb_3",23,{-half_shoulder-r.arm_length-finger_step*1.45,hand_y,0.18}},
+  {"left_index_1",9,{-half_shoulder-r.arm_length-finger_step,hand_y,0.045}},
+  {"left_index_2",25,{-half_shoulder-r.arm_length-finger_step*2,hand_y,0.045}},
+  {"left_index_3",26,{-half_shoulder-r.arm_length-finger_step*3,hand_y,0.045}},
+  {"left_middle_1",9,{-half_shoulder-r.arm_length-finger_step,hand_y,0.015}},
+  {"left_middle_2",28,{-half_shoulder-r.arm_length-finger_step*2,hand_y,0.015}},
+  {"left_middle_3",29,{-half_shoulder-r.arm_length-finger_step*3,hand_y,0.015}},
+  {"left_ring_1",9,{-half_shoulder-r.arm_length-finger_step,hand_y,-0.015}},
+  {"left_ring_2",31,{-half_shoulder-r.arm_length-finger_step*2,hand_y,-0.015}},
+  {"left_ring_3",32,{-half_shoulder-r.arm_length-finger_step*3,hand_y,-0.015}},
+  {"left_little_1",9,{-half_shoulder-r.arm_length-finger_step,hand_y,-0.045}},
+  {"left_little_2",34,{-half_shoulder-r.arm_length-finger_step*2,hand_y,-0.045}},
+  {"left_little_3",35,{-half_shoulder-r.arm_length-finger_step*3,hand_y,-0.045}},
+  {"right_thumb_1",13,{half_shoulder+r.arm_length+finger_step*0.55,hand_y,0.06}},
+  {"right_thumb_2",37,{half_shoulder+r.arm_length+finger_step*1.05,hand_y,0.12}},
+  {"right_thumb_3",38,{half_shoulder+r.arm_length+finger_step*1.45,hand_y,0.18}},
+  {"right_index_1",13,{half_shoulder+r.arm_length+finger_step,hand_y,0.045}},
+  {"right_index_2",40,{half_shoulder+r.arm_length+finger_step*2,hand_y,0.045}},
+  {"right_index_3",41,{half_shoulder+r.arm_length+finger_step*3,hand_y,0.045}},
+  {"right_middle_1",13,{half_shoulder+r.arm_length+finger_step,hand_y,0.015}},
+  {"right_middle_2",43,{half_shoulder+r.arm_length+finger_step*2,hand_y,0.015}},
+  {"right_middle_3",44,{half_shoulder+r.arm_length+finger_step*3,hand_y,0.015}},
+  {"right_ring_1",13,{half_shoulder+r.arm_length+finger_step,hand_y,-0.015}},
+  {"right_ring_2",46,{half_shoulder+r.arm_length+finger_step*2,hand_y,-0.015}},
+  {"right_ring_3",47,{half_shoulder+r.arm_length+finger_step*3,hand_y,-0.015}},
+  {"right_little_1",13,{half_shoulder+r.arm_length+finger_step,hand_y,-0.045}},
+  {"right_little_2",49,{half_shoulder+r.arm_length+finger_step*2,hand_y,-0.045}},
+  {"right_little_3",50,{half_shoulder+r.arm_length+finger_step*3,hand_y,-0.045}}
  }};
  out.rig.joints.assign(joints.begin(),joints.end());
- out.rig.joints.push_back({"right_foot",18,{half_hip,0,0}});
  return out;
 }
 ScatterResult generate_scatter(const ScatterSettings& s) {
