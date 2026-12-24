@@ -18,7 +18,7 @@ Model weights are not trained or changed by this component. The initial learning
 
 EnhancedKnowledgeBase::search_bm25 uses BM25 with k1=1.5 and b=0.75, title-match weighting, optional studio filtering, verified-only filtering and an explanation of matched terms. Shared-domain references can be retrieved across studios.
 
-Knowledge references also support checksummed file persistence, temporary-file staging, backup creation, strict schema validation and backup recovery. Search and load operations return value copies.
+Knowledge references also support checksummed file persistence, temporary-file staging, backup creation, strict schema validation and backup recovery. Replacement uses the platform's atomic file-replace operation (MoveFileExW with replace/write-through on Windows; rename on POSIX); a failed replacement does not delete the existing primary. Search and load operations return value copies.
 
 ## Learning record policy
 
@@ -46,7 +46,7 @@ cmake -S WindowsNext/Tests/intelligence/ai_knowledge_learning_standalone -B buil
 cmake --build build/ai-learning --config Release
 ctest --test-dir build/ai-learning -C Release --output-on-failure
 
-The test covers BM25 ranking and repeated-term frequency, title/match explanations, FNV content deduplication, evidence-ranked bounded retention, preservation of verified successes and failures, reviewer-driven promotion of an existing candidate, default-deny promotion without an approval verifier, rejection of verifier-denied/incomplete/repeated promotion, persistence of verification evidence, atomic save/backup, corruption rejection, backup recovery and concurrent readers/writers.
+The test covers BM25 ranking and repeated-term frequency, title/match explanations, FNV content deduplication, evidence-ranked bounded retention, preservation of verified successes and failures, reviewer-driven promotion of an existing candidate, default-deny promotion without an approval verifier, rejection of verifier-denied/incomplete/repeated promotion, persistence of verification evidence, atomic replacement and backup preservation, corruption rejection, backup recovery and concurrent readers/writers.
 
 ## Not yet integrated
 
