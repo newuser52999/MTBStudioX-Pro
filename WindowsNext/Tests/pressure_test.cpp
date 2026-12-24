@@ -62,6 +62,24 @@ int main(){
         CHECK(total==(mode==0?220u:mode==1?25u:0u));
         CHECK(!plan.active());
     }
+    for(bool escape:{true,false}){
+        fighting::MatchRuntime m;
+        CHECK(m.reset(fighting::TeamSize::Solo));martial::install(m);
+        sparring::Positions p{{{100,0,40,100},{180,0,40,100}}};
+        pressure::Reads history;
+        history.record({25,true,false});
+        for(unsigned t=0;t<martial::moves[martial::palm].duration;++t){
+            sparring::Pad target{},attacker{};
+            target.connected=attacker.connected=true;
+            target.buttons=martial::guard;
+            if(escape)target.lx=-1.;
+            if(t==0)attacker.buttons=martial::moves[martial::palm].button;
+            const auto hits=martial::step(m,p,t+1,{target,attacker});
+            history.trackPalm(m,hits[1]);
+        }
+        CHECK(history.decide(42)==(escape?Plan::SideKick:Plan::Palm));
+        CHECK(history.decide(42)==Plan::Palm);
+    }
     // An enemy may turn a step-in into a retreat. Both sides can see the tell.
     fighting::MatchRuntime match;
     sparring::Positions pos{};

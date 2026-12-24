@@ -15,6 +15,8 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#else
+#include <unistd.h>
 #endif
 
 namespace mtb::sim_make {
@@ -428,6 +430,16 @@ inline bool save_project_file(const std::filesystem::path& target,
  bool target_exists=false;
  if(!project_file_detail::check_regular_file(target,target_exists))return false;
  std::error_code ec;
+#ifndef _WIN32
+ // POSIX rename checks the parent directory. Respect a read-only project
+ // before opening a temp file or changing its backup history.
+ if(target_exists){
+  using perms=std::filesystem::perms;
+  const auto mode=std::filesystem::status(target,ec).permissions();
+  constexpr auto writes=perms::owner_write|perms::group_write|perms::others_write;
+  if(ec||(mode&writes)==perms::none||::access(target.c_str(),W_OK)!=0)return false;
+ }
+#endif
  const auto parent=target.parent_path();
  if(!parent.empty()){
   std::filesystem::create_directories(parent,ec);

@@ -49,6 +49,8 @@ excluded. Reads reset each round. The five possible plans are a jab, a side
 kick, a jab followed by a side kick only after an unguarded hit, a palm break
 and a footwork feint. The feint advances five ticks and withdraws nine ticks.
 A visible threat can interrupt a plan before its next move begins.
+When a palm misses, a longer side kick can replace the next palm attempt
+so repeated backsteps do not trap the policy in a loop.
 
 The C++ trainer tests all five plans against 256 matched situations in each
 of 20 contexts, for 25,600 exchanges. Each runs for 84 fixed ticks. The score
@@ -112,3 +114,12 @@ It uses 100 rounds per repeated move across five approach distances and
 and sides. Move 0 in the report means mixed. Each round has a 20 second
 limit. Damage-based block rates exclude KOs because HP clips at zero.
 Wins against scripted players cannot predict win rates against people.
+
+## Stress test
+
+Build and run sparring_endurance_test for 2,400 additional bouts across
+all four levels. The player scripts punish recovery, bait guard breaks or
+switch from guard to rush. The test checks that neither fighter overlaps
+the other and that each match finishes within 30 simulated seconds.
+A pass does not require the AI to win. The original 100 demonstrations,
+the attack training exchanges and the evaluation scripts serve separate roles.

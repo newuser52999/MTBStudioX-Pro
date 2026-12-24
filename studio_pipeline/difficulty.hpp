@@ -35,10 +35,19 @@ inline Plan best(unsigned guards,double gap,bool rush){
 class Reads {
     std::array<unsigned,4> guarded_{};
     unsigned used_=0,index_=0,quiet_=120;
+    bool palmHit_=false,palmMissed_=false;
 public:
     void watch(const fighting::MatchRuntime& match){
         if(quiet_<120)++quiet_;
         if(match.move_age(1)==1&&!match.attacking(2))quiet_=0;
+    }
+    void trackPalm(const fighting::MatchRuntime& match,const martial::Impact& hit){
+        if(martial::current(match,2)!=martial::palm)return;
+        const auto age=match.move_age(2);
+        if(age==1)palmHit_=false;
+        if(hit.damage)palmHit_=true;
+        // Count a miss only after the last active frame, never on startup.
+        if(age==martial::moves[martial::palm].end)palmMissed_=!palmHit_;
     }
     void record(const martial::Impact& hit){
         if(!hit.damage)return;
@@ -51,6 +60,13 @@ public:
         for(auto g:guarded_)count+=g;
         return used_?(4*count+used_/2)/used_:0;
     }
-    Plan decide(double distance)const{return best(guardQuarters(),distance,quiet_<75);}
+    Plan decide(double distance){
+        const Plan chosen=best(guardQuarters(),distance,quiet_<75);
+        // A retreat can make the contact history stale. Probe with longer
+        // reach once before committing to another short-range break.
+        const bool chase=palmMissed_&&chosen==Plan::Palm;
+        palmMissed_=false;
+        return chase?Plan::SideKick:chosen;
+    }
 };
 }

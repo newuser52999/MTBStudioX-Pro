@@ -88,9 +88,13 @@ class HybridEngine {
  settings::Preferences preferences_{};
  ai::LocalAiRuntime ai_runtime_;
  bool local_npu_ready()const {
+#ifdef _WIN32
   const auto status=detect_npu();
   return status==NpuStatus::Detected||
       (preferences_.compute==settings::Compute::NPU&&status!=NpuStatus::NotDetected);
+#else
+  return false; // The DXCore device probe is only available on Windows.
+#endif
  }
  bool graphics_started_=false;
  bool renderer_started_=false;

@@ -56,6 +56,7 @@ public:
     unsigned counters()const{return counters_;}
     unsigned breaks()const{return breaks_;}
     void observe_damage(const fighting::MatchRuntime& match,const martial::Impacts& hits){
+        reads_.trackPalm(match,hits[1]);
         if(hits[0].blocked)++blocks_;
         if(hits[1].broken)++breaks_;
         if(response_.pending()){
