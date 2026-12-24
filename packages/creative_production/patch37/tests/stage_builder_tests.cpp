@@ -122,5 +122,41 @@ int main() {
   for(const auto& placement:single.bundle.placements)
    if(!on_mesh(single.bundle,placement)) return 30;
  }
- std::cout<<"stage_builder_tests: 30 numbered checks passed\n"; return 0;
+ // Mutated public bundles must not bypass validation or budget accounting.
+ studio::SharedAssetRegistry fresh;
+ const auto publish=[&](const production::StageBundle& candidate) {
+  return production::publish_stage(candidate,p,"sha256:test","project://stage",
+   {studio::Studio::Game},{studio::GameProfile::PlatformerMetroidvania},fresh);
+ };
+ auto malformed=a.bundle;
+ malformed.terrain.heights.pop_back();
+ if(publish(malformed).error!=studio::Error::InvalidKind||fresh.size()!=0U) return 31;
+ malformed=a.bundle; malformed.terrain_mesh.indices[0]=0xffffffffU;
+ if(publish(malformed).error!=studio::Error::InvalidKind||fresh.size()!=0U) return 32;
+ malformed=a.bundle; malformed.terrain_mesh.indices[0]=1U;
+ if(publish(malformed).error!=studio::Error::InvalidKind||fresh.size()!=0U) return 33;
+ malformed=a.bundle; malformed.terrain_mesh.vertices[0].position.y=std::nan("");
+ if(publish(malformed).error!=studio::Error::InvalidKind||fresh.size()!=0U) return 34;
+ malformed=a.bundle; malformed.terrain_mesh.vertices[1].position.x=0.0;
+ if(publish(malformed).error!=studio::Error::InvalidKind||fresh.size()!=0U) return 35;
+ malformed=a.bundle; malformed.terrain_mesh.bounds.maximum.y+=1.0;
+ if(publish(malformed).error!=studio::Error::InvalidKind||fresh.size()!=0U) return 36;
+ malformed=a.bundle; malformed.placements[0].position.x=-1.0;
+ if(publish(malformed).error!=studio::Error::InvalidKind||fresh.size()!=0U) return 37;
+ malformed=a.bundle; malformed.placements[0].position.y+=1.0;
+ if(publish(malformed).error!=studio::Error::InvalidKind||fresh.size()!=0U) return 38;
+ malformed=a.bundle; malformed.estimated_memory_bytes=0U;
+ if(publish(malformed).error!=studio::Error::MemoryBudgetExceeded||fresh.size()!=0U) return 39;
+ malformed=a.bundle; malformed.placements.reserve(10000U);
+ if(publish(malformed).error!=studio::Error::MemoryBudgetExceeded||fresh.size()!=0U) return 40;
+ malformed=a.bundle; malformed.terrain.samples_x=0xffffffffU;
+ if(publish(malformed).error!=studio::Error::InvalidKind||fresh.size()!=0U) return 41;
+ malformed=a.bundle; malformed.terrain_mesh.vertices[0].normal.x=std::nan("");
+ if(publish(malformed).error!=studio::Error::InvalidKind||fresh.size()!=0U) return 42;
+ malformed=a.bundle; malformed.terrain_mesh.vertices[0].u=2.0;
+ if(publish(malformed).error!=studio::Error::InvalidKind||fresh.size()!=0U) return 43;
+ if(!publish(a.bundle)||fresh.size()!=1U) return 44;
+ if(fresh.assign({a.bundle.stage_id,studio::Studio::Game,studio::GameProfile::PlatformerMetroidvania},
+                 a.bundle.estimated_memory_bytes-1U).error!=studio::Error::MemoryBudgetExceeded) return 45;
+ std::cout<<"stage_builder_tests: 45 numbered checks passed\n"; return 0;
 }
