@@ -7,12 +7,13 @@
 #endif
 #include <Windows.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <iomanip>
 #include <sstream>
 #include <string>
-#include <vector>
+#include <utility>
 
 namespace mtb::ai::v2::learning {
 
