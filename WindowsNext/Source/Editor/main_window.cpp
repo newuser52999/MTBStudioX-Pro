@@ -1,4 +1,5 @@
 #include "main_window.hpp"
+#include "cinema_dialog.hpp"
 #include "project_wizard.hpp"
 #include "shell_widgets.hpp"
 #include "system_panel.hpp"
@@ -924,6 +925,7 @@ int MainWindow::run_self_test(const QString& folder){
  if(!doc_.is_open()){report+=doc_.last_error()+"\n";goto done;}
  step("prompt generated character and stage",doc_.character().name()==L"Rex"&&doc_.session().stage_objects().size()==24);
 
+ step("native cinema model and timeline",cinema::smoke(report));
  // 2. Every workspace in the required order, each running its own action
  for(int i=0;i<studio_count;++i){
   select_studio(i);

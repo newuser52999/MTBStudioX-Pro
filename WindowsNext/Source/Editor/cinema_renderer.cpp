@@ -169,8 +169,9 @@ QString encode_movie(QOffscreenSurface& surface,const Scene& scene,const QString
  if(!process.waitForFinished(60000)||process.exitStatus()!=QProcess::NormalExit||process.exitCode())
   return abort(QObject::tr("Video verification failed."));
  const auto streams=QJsonDocument::fromJson(process.readAllStandardOutput()).object()["streams"].toArray();
+ if(streams.size()!=1)return QObject::tr("Expected a single video stream.");
  const auto video=streams.at(0).toObject();
- if(streams.size()!=1||video["codec_name"]!="h264"||video["width"].toInt()!=size.width()||
+ if(video["codec_name"]!="h264"||video["width"].toInt()!=size.width()||
     video["height"].toInt()!=size.height()||video["pix_fmt"]!="yuv420p"||
     video["nb_read_frames"].toString().toInt()!=scene.recipe.frames||video["avg_frame_rate"]!="24/1")
   return QObject::tr("The decoded video does not match the requested film.");

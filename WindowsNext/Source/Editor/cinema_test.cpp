@@ -6,6 +6,9 @@
 #include "glb_mesh.hpp"
 #include "workspaces.hpp"
 #include "editor_views.hpp"
+#include "movie_picture.hpp"
+#include <QTemporaryDir>
+#include <QStandardPaths>
 #include <QLabel>
 #include <QElapsedTimer>
 #include <QThread>
@@ -20,6 +23,67 @@
 #include <QTimer>
 
 namespace mtb::editor::cinema {
+namespace {
+QImage wait_picture(QLabel* picture){
+ QElapsedTimer elapsed;elapsed.start();
+ while(picture->pixmap().isNull()&&elapsed.elapsed()<5000){
+  QApplication::processEvents(QEventLoop::AllEvents,20);QThread::msleep(5);
+ }
+ return picture->pixmap().toImage();
+}
+}
+
+// The portable and installed copies run this without a hardware GL context.
+// The 1 s fixture has a red upper half until 500 ms, then a green one.
+bool smoke(QString& report){
+ QTemporaryDir dir;
+ if(!dir.isValid())return false;
+ EditorDocument doc;
+ NewProjectSpec spec;
+ spec.name="Cinema smoke";spec.parent_folder=dir.path();spec.framework=Framework::Movie;
+ if(!doc.create(spec))return false;
+ auto recipe=Recipe::from(doc.character(),{});
+ recipe.shots="wide:12,portrait:12";recipe.gait=1;
+ Scene scene;
+ if(!scene.build(recipe))return false;
+ const auto path=dir.filePath("fixture.mp4");
+ if(!QFile::copy(":/editor/timeline_colors.mp4",path))return false;
+ const auto before=doc.snapshot();
+ quint64 model_id=0;
+ const auto error=insert_take(doc,scene.recipe,scene.glb(),path,&model_id);
+ if(!error.isEmpty()){report+=error+"\n";return false;}
+ const auto* record=doc.session().assets().find(model_id);
+ GlbMesh mesh;
+ if(!record||!read_glb_mesh_file(doc.absolute_asset_path(*record),mesh)||mesh.triangles()<10000)return false;
+ const auto after=doc.snapshot();
+ doc.undo_stack()->undo();
+ if(doc.snapshot()!=before)return false;
+ doc.undo_stack()->redo();
+ if(doc.snapshot()!=after||!doc.save())return false;
+ const auto file=doc.path();
+ doc.close();
+ if(!doc.open(file,false)||doc.snapshot()!=after)return false;
+ report+="Cinema: native rig, animated GLB, two clips, undo, redo and reopen passed\n";
+#ifndef _WIN32
+ if(QStandardPaths::findExecutable("ffmpeg").isEmpty()){
+  report+="Cinema: skipped movie decode (FFmpeg unavailable)\n";return true;
+ }
+#endif
+ MoviePicture picture(nullptr);
+ picture.resize(400,240);
+ for(quint64 t:{100,750,200}){
+  picture.position(doc,t,true);
+  const auto image=wait_picture(&picture);
+  if(image.isNull()){report+="Cinema: "+picture.text()+"\n";return false;}
+  const auto color=image.pixelColor(image.width()/2,image.height()/4);
+  const bool red=color.red()>150&&color.green()<100;
+  const bool green=color.green()>150&&color.red()<100;
+  if(t<500?!red:!green){report+=QString("Cinema: unexpected %1 at %2 ms\n").arg(color.name()).arg(t);return false;}
+ }
+ report+="Cinema: video seek red / green / red passed\n";
+ return true;
+}
+
 int test(const QString& output){
  QDir root(output);
  if(output.isEmpty()||!root.mkpath("."))return 1;
@@ -84,11 +148,7 @@ int test(const QString& output){
   VERIFY(picture&&timeline);
   auto seek=[&](double t){
    timeline->set_playhead(t);Q_EMIT timeline->playhead_moved(t);
-   QElapsedTimer elapsed;elapsed.start();
-   while(picture->pixmap().isNull()&&elapsed.elapsed()<5000){
-    QApplication::processEvents(QEventLoop::AllEvents,20);QThread::msleep(5);
-   }
-   return picture->pixmap().toImage();
+   return wait_picture(picture);
   };
   const auto first=seek(0);
   const auto second=seek(.4);

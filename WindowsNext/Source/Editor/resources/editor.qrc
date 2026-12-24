@@ -3,5 +3,6 @@
   <qresource prefix="/editor">
     <file>darktheme.qss</file>
     <file alias="cinema.glsl">../../../../integrations/VideoGeneration/cinema.glsl</file>
+    <file alias="timeline_colors.mp4">../../../Tests/fixtures/timeline_colors.mp4</file>
   </qresource>
 </RCC>
