@@ -49,6 +49,11 @@ inline std::string architecture() {
 #endif
 }
 
+inline std::string study_key(const std::string& version_name) {
+    return version_name+":"+learning_detail::hex64(
+        learning_detail::fnv1a64(architecture()+"/"+toolchain()));
+}
+
 struct Tile {
     unsigned width, height, factor; // output size and integer reduction ratio
     Bytes pixels;

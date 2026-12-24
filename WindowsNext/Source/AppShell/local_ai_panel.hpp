@@ -490,7 +490,7 @@ private:
  void finish_answer() {
   const auto answer=answering_.get();
   if(discard_reply_||!local_project())return;
-  if(connection_->provider.ready()){
+  if(!answer.used_verified_measurement&&connection_->provider.ready()){
    reply_failed_=!answer.ok||answer.used_offline_fallback;
    if(reply_failed_&&studying_allowed())pending_.observe(automatic::Failure::Inference);
    status_=reply_failed_?L"No model reply. Check the server or try again.":
@@ -507,7 +507,8 @@ private:
    body+=(ch==L'\0'?L'\ufffd':ch);
   }
   set(Answer,body);
-  std::wstring sources=answer.used_offline_fallback?L"Offline guidance  |  ":L"Model reply  |  ";
+  std::wstring sources=answer.used_verified_measurement?L"Verified measurement  |  ":
+                        answer.used_offline_fallback?L"Offline guidance  |  ":L"Model reply  |  ";
   sources+=wide(answer.provenance);
   for(const auto& id:answer.local_evidence_ids)sources+=L"  |  "+wide(id);
   for(const auto& hit:answer.context_hits)sources+=L"  |  "+wide(hit.entry.id);

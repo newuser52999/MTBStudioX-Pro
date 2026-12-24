@@ -5,6 +5,7 @@
 #include <shlobj.h>
 #include <tlhelp32.h>
 #include "../../Source/Core/local_ai_startup.hpp"
+#include "measurement_questions.hpp"
 #include "../../Source/Core/intelligence/automatic_learning.hpp"
 #include "../../Source/Core/image_wic.hpp"
 #include "../../Source/Core/intelligence/render_validation.hpp"
@@ -770,12 +771,22 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
   app.capture(output,L"restart.bmp");
   app.ask(L"Why did Orion fail? Use the saved failure observation.",L"texture was too large",L"test:orion");
   app.capture(output,L"failure-lesson.bmp");
-  app.ask(L"What is the verified sprite resize method? Reply only with its name from the verified record.",
-          L"Coverage",L"verified:rgba-area-v2:");
-  app.capture(output,L"learned.bmp");
-  app.ask(L"What is the name of the verified row streaming buffer algorithm? Reply with the algorithm name only.",
-          L"RowStream",L"verified:row-stream-v1:");
-  app.capture(output,L"stream.bmp");
+  unsigned checked=0;
+  for(const auto& q:measurement_tests::questions){
+   auto wide=[](const char* ascii){const std::string value(ascii);return std::wstring(value.begin(),value.end());};
+   app.set(3109,wide(q.prompt).c_str());
+   app.click(3110);
+   app.wait_idle();
+   const auto answer=app.get(3111),source=app.get(3112);
+   std::wcout<<L"Measured = "<<answer<<L" / "<<source<<std::endl;
+   require(source.find(L"Verified measurement  |  CPU replay, ")==0&&
+           source.find(wide(q.source))!=std::wstring::npos,"wrong CPU measurement source");
+   require(answer==wide(q.expected),"wrong CPU measurement answer");
+   if(++checked==1)app.capture(output,L"learned.bmp");
+   if(checked==2)app.capture(output,L"stream.bmp");
+  }
+  app.ready();
+  std::wcout<<L"PASS "<<checked<<L" direct CPU measurement answers after restart, managed server still ready"<<std::endl;
   mtb::ai::v2::EnhancedKnowledgeBase kb;
   const auto library=dir/"knowledge.mtbknowledge";
   require(kb.load_from_file(library)&&kb.upsert({"manual:pixel-area","shared","RGBA downsampling",

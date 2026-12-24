@@ -1,5 +1,6 @@
 #pragma once
 #include "local_llm_provider.hpp"
+#include "intelligence/verified_measurement.hpp"
 #include <array>
 #include <filesystem>
 #include <fstream>
@@ -160,6 +161,21 @@ struct Connection {
  // Run on a private snapshot. A project may have other providers registered,
  // but the Local AI window must never forward a question to them.
  AiTaskResponse answer(LocalAiRuntime runtime,const AiTaskRequest& request,StudioDomain domain) {
+  if(request.max_context_hits){
+   if(const auto field=v2::measurements::question(request.prompt)){
+    const auto evidence=learning.recall(request.prompt,domain,request.max_context_hits);
+    for(const auto& record:evidence.records){
+     if(const auto fact=v2::measurements::read(*field,record)){
+      AiTaskResponse answer;
+      answer.ok=answer.used_verified_measurement=true;
+      answer.text=fact->value;
+      answer.provenance="CPU replay, "+fact->unit;
+      answer.local_evidence_ids.push_back(record.id);
+      return answer;
+     }
+    }
+   }
+  }
   runtime.clear_providers();
   runtime.learning()=learning;
   runtime.configure_policy(true,false,false,false);

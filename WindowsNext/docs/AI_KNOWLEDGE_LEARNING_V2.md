@@ -28,7 +28,11 @@ Enter `http://127.0.0.1:18080` without `/v1`. Use **Find models**, select an ID 
 
 The initial untitled project can use the connection directly. New, opened and recovered projects keep their own AI policy. Use **Enable local AI for project** to switch the active project to local AI. This setting is part of the project when saved. Switching projects or studios clears the panel and discards any pending reply.
 
-Enter a question and press **Ask**. **Sources** distinguishes a model reply from offline guidance and shows the provider and reference IDs. The IDs describe context supplied to the model. They cannot prove the model used it. Verify generated advice before applying it.
+Enter a question and press **Ask**. **Sources** labels each answer as **Verified measurement**, **Model reply** or **Offline guidance**. For model replies, the reference IDs show what the editor supplied to the model. Check generated advice before applying it.
+
+For a direct English question such as “In the verified row streaming study, what was peak output pixel storage in bytes before the improvement?”, the editor can read the saved CPU study without contacting the model. The first lookup replays the experiment on generated images. Each lookup checks the stored outcome, study version, CPU architecture, toolchain, final measurement and test fingerprints. The source line identifies the measurement and its units. Ask about the original and final values separately.
+
+This covers the selected resize and buffer methods, baseline and final channel errors or peak output pixel bytes, and the two sample counts. These are CPU benchmarks on generated images. They say nothing about Radeon frame rate or total system memory. Other questions and lookups without matching evidence use the existing model and offline guidance paths.
 
 Only HTTP loopback addresses with an explicit port are accepted. The WinHTTP client bypasses proxies and disables redirects. The chosen local service receives the question and retrieved context, so check how that service handles data. Discovery uses a two-second network timeout. Generation uses a 30-second network timeout and requests up to 256 tokens. Local AI does not fall back to a remote provider. In offline mode a matching verified, attributed reference takes priority over built-in recommendations.
 

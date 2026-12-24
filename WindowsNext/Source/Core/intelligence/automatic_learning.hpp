@@ -169,8 +169,7 @@ inline Proposal research(LocalLlmProvider& provider, const Inputs& inputs,
 }
 
 inline std::string suffix() {
-    return std::string(lab::version)+":"+learning_detail::hex64(
-        learning_detail::fnv1a64(lab::architecture()+"/"+lab::toolchain()));
+    return lab::study_key(lab::version);
 }
 inline std::string win_id() { return "verified:"+suffix(); }
 inline std::string failure_id() { return "failure:"+suffix(); }
@@ -297,8 +296,7 @@ inline std::vector<Record> experiment(LocalLlmProvider& provider,
 
 
 inline std::string strip_id() {
-    return std::string(strip_lab::version)+":"+learning_detail::hex64(
-        learning_detail::fnv1a64(lab::architecture()+"/"+lab::toolchain()));
+    return lab::study_key(strip_lab::version);
 }
 inline bool stream_complete(const Store& store) {
     Record r;

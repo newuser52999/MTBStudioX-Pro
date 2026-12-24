@@ -35,6 +35,7 @@ struct AiTaskResponse {
  std::vector<std::string> warnings;
  std::vector<std::string> action_steps;
  std::vector<std::string> local_evidence_ids;
+ bool used_verified_measurement=false;
 };
 
 class AiInferenceProvider {
