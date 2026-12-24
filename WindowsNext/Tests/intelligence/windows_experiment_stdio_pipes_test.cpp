@@ -35,7 +35,11 @@ int main() {
     STARTUPINFOEXW startup{};
     startup.StartupInfo.cb = sizeof(startup);
     startup.lpAttributeList = attribute_list;
-    if (configure_child_handle_allowlist(startup, pipes) != ERROR_SUCCESS) return 17;
+    HANDLE inherited_handles[3]{};
+    if (configure_child_handle_allowlist(startup, pipes, inherited_handles) != ERROR_SUCCESS) return 17;
+    if (inherited_handles[0] != pipes.stdout_pipe.child_write.get() ||
+        inherited_handles[1] != pipes.stderr_pipe.child_write.get() ||
+        inherited_handles[2] != pipes.stdin_null.get()) return 22;
     if (configure_child_standard_output(startup,
         pipes.stdout_pipe.child_write.get(),
         pipes.stderr_pipe.child_write.get(),

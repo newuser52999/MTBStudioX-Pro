@@ -3,9 +3,14 @@
 #if defined(_WIN32)
 #include <iostream>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 using namespace mtb::ai::v2::experiment::windows;
+
+static_assert(std::is_move_constructible_v<RunningExperiment>);
+static_assert(std::is_move_assignable_v<RunningExperiment>);
+static_assert(!std::is_copy_constructible_v<RunningExperiment>);
 
 int main() {
     if (!is_local_absolute_path(L"C:\\MTB\\runner.exe")) return 1;

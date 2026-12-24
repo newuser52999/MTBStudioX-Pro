@@ -51,7 +51,7 @@ int main() {
     ExperimentOutputDrain capped(32, 32);
     if (capped.start(std::move(capped_pipes)) != ERROR_SUCCESS) return 11;
     capped.join();
-    if (!capped.complete()) return 12;
+    if (!capped.drained_to_eof() || capped.complete()) return 12;
     if (capped.stdout_evidence().bytes_observed != noisy.size() ||
         capped.stdout_evidence().bytes_captured != 32 ||
         !capped.stdout_evidence().truncated) return 13;

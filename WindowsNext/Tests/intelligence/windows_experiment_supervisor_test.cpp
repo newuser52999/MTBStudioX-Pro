@@ -22,7 +22,7 @@ int main() {
 
     // This contract test intentionally does not launch a process. End-to-end
     // timeout, Job Object accounting and cancellation require Windows runtime CI.
-    if (invalid.output_capture_status.find("Not implemented") == std::string::npos)
+    if (invalid.output_capture_status.find("Unavailable") == std::string::npos)
         return 4;
 
     std::cout << "Windows experiment supervisor validation tests passed.\n";

@@ -97,11 +97,17 @@ public:
     const PipeDrainResult& stderr_result() const noexcept { return stderr_result_; }
     NTSTATUS stdout_finalize_status() const noexcept { return stdout_finalize_status_; }
     NTSTATUS stderr_finalize_status() const noexcept { return stderr_finalize_status_; }
-    bool complete() const noexcept {
+    bool drained_to_eof() const noexcept {
         return joined_ && started_ && stdout_result_.reached_eof &&
             stderr_result_.reached_eof && stdout_finalize_status_ >= 0 &&
             stderr_finalize_status_ >= 0 && !stdout_result_.evidence_error &&
             !stderr_result_.evidence_error;
+    }
+
+    // "Complete" means the entire stream was retained, not merely drained.
+    bool complete() const noexcept {
+        return drained_to_eof() && !stdout_evidence_.evidence().truncated &&
+            !stderr_evidence_.evidence().truncated;
     }
 
 private:

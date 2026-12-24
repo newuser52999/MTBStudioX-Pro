@@ -31,7 +31,16 @@ struct SupervisedRunReport {
     std::uint32_t active_processes_at_sample = 0;
     bool process_tree_termination_requested = false;
     bool process_signalled = false;
-    std::string output_capture_status = "Not implemented: stdout/stderr pipes are not connected.";
+    bool output_streams_drained_to_eof = false;
+    bool output_capture_complete = false;
+    bool descendant_processes_terminated = false;
+    std::uint64_t stdout_bytes_observed = 0;
+    std::uint64_t stderr_bytes_observed = 0;
+    bool stdout_truncated = false;
+    bool stderr_truncated = false;
+    std::string stdout_sha256;
+    std::string stderr_sha256;
+    std::string output_capture_status = "Unavailable";
 };
 
 class WindowsExperimentSupervisor final {
@@ -89,6 +98,51 @@ public:
             report.status = SupervisedRunStatus::AccountingError;
             report.win32_error = GetLastError();
             return report;
+        }
+
+        // A primary process may leave descendants holding inherited pipe writers.
+        // Stop any remaining job members before joining the output readers so EOF
+        // is guaranteed and a child cannot outlive its experiment record.
+        JOBOBJECT_BASIC_ACCOUNTING_INFORMATION pre_output_accounting{};
+        if (!QueryInformationJobObject(run.job.get(), JobObjectBasicAccountingInformation,
+                &pre_output_accounting, sizeof(pre_output_accounting), nullptr)) {
+            report.status = SupervisedRunStatus::AccountingError;
+            report.win32_error = GetLastError();
+            return report;
+        }
+        if (pre_output_accounting.ActiveProcesses > 0) {
+            const auto terminated_descendants = run.cancel(ERROR_PROCESS_ABORTED);
+            if (!terminated_descendants.success) {
+                report.status = SupervisedRunStatus::TerminationError;
+                report.win32_error = terminated_descendants.win32_error;
+                return report;
+            }
+            report.descendant_processes_terminated = true;
+        }
+        if (run.output) {
+            run.output->join();
+            const auto& out = run.output->stdout_evidence();
+            const auto& err = run.output->stderr_evidence();
+            report.stdout_bytes_observed = out.bytes_observed;
+            report.stderr_bytes_observed = err.bytes_observed;
+            report.stdout_truncated = out.truncated;
+            report.stderr_truncated = err.truncated;
+            report.stdout_sha256 = out.sha256_captured_bytes;
+            report.stderr_sha256 = err.sha256_captured_bytes;
+            report.output_streams_drained_to_eof = run.output->drained_to_eof();
+            report.output_capture_complete = run.output->complete();
+            if (report.output_capture_complete) {
+                report.output_capture_status =
+                    "Complete; all stream bytes retained and SHA-256 digests cover complete streams.";
+            } else if (report.output_streams_drained_to_eof) {
+                report.output_capture_status =
+                    "Drained to EOF but truncated; SHA-256 digests cover captured bytes only.";
+            } else {
+                report.output_capture_status =
+                    "Incomplete; inspect per-stream drain errors and finalisation status.";
+            }
+        } else {
+            report.output_capture_status = "Unavailable; no output drain session attached.";
         }
 
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION extended{};
