@@ -31,7 +31,7 @@ public:
    Microsoft::WRL::ComPtr<IDXGIAdapter1> adapter;
    if(FAILED(factory->EnumAdapters1(i,adapter.GetAddressOf())))break;
    DXGI_ADAPTER_DESC1 desc{};
-   if(FAILED(adapter->GetDesc1(&desc))||(desc.Flags&(DXGI_ADAPTER_FLAG_SOFTWARE|DXGI_ADAPTER_FLAG_REMOTE)))continue;
+   if(FAILED(adapter->GetDesc1(&desc))||!desc.VendorId||!desc.DeviceId||desc.VendorId==0x1414||(desc.Flags&(DXGI_ADAPTER_FLAG_SOFTWARE|DXGI_ADAPTER_FLAG_REMOTE)))continue;
    Microsoft::WRL::ComPtr<ID3D12Device> candidate;
    if(FAILED(D3D12CreateDevice(adapter.Get(),D3D_FEATURE_LEVEL_11_0,IID_PPV_ARGS(candidate.GetAddressOf()))))continue;
    D3D12_COMMAND_QUEUE_DESC q{};q.Type=D3D12_COMMAND_LIST_TYPE_DIRECT;
