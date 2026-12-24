@@ -1,0 +1,32 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE PATCH 18
+Resource Telemetry Foundation
+
+IMPLEMENTED
+- Dependency-free C++20 telemetry sample contract.
+- Process working-set and peak-working-set fields.
+- System available/total memory fields.
+- GPU memory used/total with explicit memory domain: system-shared, unified UMA or dedicated VRAM.
+- Optional GPU utilization, temperature and power readings.
+- Input validation for missing, non-finite, out-of-range and internally inconsistent values.
+- Derived system/GPU memory pressure and GPU memory headroom.
+- Windows process memory provider via GetProcessMemoryInfo; unsupported platforms report Unsupported.
+- 18 authored regression checks and standalone CMake/CTest target.
+
+RESEARCH BASIS
+- Microsoft GetProcessMemoryInfo / PROCESS_MEMORY_COUNTERS_EX: process working-set and peak working-set measurements.
+- Microsoft QueryPerformanceCounter documentation: high-resolution Windows timing. Core timestamps use steady_clock; platform-specific QPC timing can be added if required.
+- AMD SMI exposes GPU activity, memory, temperature, clocks and power metrics through AMD SMI APIs. This patch deliberately defines an external provider contract and does not invent a working AMD SMI binding.
+- AMD SMI and ROCm support vary by platform, driver and GPU. Radeon integrated UMA may not expose dedicated VRAM metrics; use the UnifiedUma domain and report unavailable fields rather than fabricating them.
+
+LIMITATIONS
+- AMD SMI C API adapter not yet implemented; no GPU sensor values are fabricated.
+- Windows process memory adapter authored but not compiled or run on Windows in this task.
+- Linux/macOS process providers not implemented.
+- No polling scheduler, telemetry persistence, power/thermal throttling analysis or 32 GiB UMA admission integration yet.
+- 18 checks authored, not compiled or executed.
+- No full product build, Windows/MSVC or AMD HX 470/Radeon 890M validation claimed.
+
+SAFETY
+- Read-only telemetry; no power cap, clock, fan, voltage or performance-state controls.
+- Does not upload measurements to external services.
+- Telemetry can later accompany benchmark evidence and algorithm failure reports; it does not itself train or approve models.
