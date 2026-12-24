@@ -159,7 +159,7 @@ struct Reader {
  // Embedded images only. Read dimensions and enforce a shared decoded
  // pixel budget before asking Qt to allocate a raster.
  bool texture(int id,const QJsonObject& info,const QJsonObject& attributes,
-              std::size_t base,std::size_t count,int& slot){
+              std::size_t base,std::size_t count,int& slot,std::vector<QVector2D>& result){
   const auto textures=gltf.value("textures").toArray();
   if(id<0||id>=textures.size())return false;
   const auto tex=textures[id].toObject();
@@ -214,13 +214,13 @@ struct Reader {
   const auto scale=transform.value("scale").toArray(),offset=transform.value("offset").toArray();
   const auto angle=transform.value("rotation").toDouble();
   const double c=std::cos(angle),s=std::sin(angle);
-  out.uv.resize(base+count);
+  result.resize(base+count);
   for(std::size_t i=0;i<count;++i){
    const double x=uv.value(i,0)/denom*scale.at(0).toDouble(1);
    const double y=uv.value(i,1)/denom*scale.at(1).toDouble(1);
    const double u=c*x-s*y+offset.at(0).toDouble(),v=c*y+s*x+offset.at(1).toDouble();
    if(!std::isfinite(u)||!std::isfinite(v)||std::abs(u)>1.e7||std::abs(v)>1.e7)return false;
-   out.uv[base+i]={float(u),float(v)};
+   result[base+i]={float(u),float(v)};
   }
   return true;
  }
@@ -418,12 +418,46 @@ struct Reader {
   if(!bind(p.value("attributes").toObject(),joints,base,count))
    return fail(error,QObject::tr("Invalid skin attributes. Use one set of up to four joint weights per vertex."));
   const auto material=p.value("material").toInt(-1);
-  const auto info=gltf.value("materials").toArray().at(material).toObject()
-    .value("pbrMetallicRoughness").toObject().value("baseColorTexture");
-  int slot=-1;
-  if(!info.isUndefined()&&!texture(info.toObject().value("index").toInt(-1),info.toObject(),
-                                    p.value("attributes").toObject(),base,count,slot))
-   return fail(error,QObject::tr("Invalid embedded PNG/JPEG texture or UV coordinates."));
+  const auto mat=gltf.value("materials").toArray().at(material).toObject();
+  const auto pbr=mat.value("pbrMetallicRoughness").toObject();
+  GlbPart part;
+  part.first=unsigned(first);
+  part.count=unsigned(out.indices.size()-first);
+  const auto mode=mat.value("alphaMode").toString("OPAQUE");
+  if(mode=="MASK")part.alpha=GlbAlpha::Mask;
+  else if(mode=="BLEND")part.alpha=GlbAlpha::Blend;
+  else if(mode!="OPAQUE")return fail(error,QObject::tr("Invalid alpha mode."));
+  part.two_sided=mat.value("doubleSided").toBool();
+  const auto normal=mat.value("normalTexture"),ao=mat.value("occlusionTexture");
+  const auto factor=[](QJsonValue v,float& value,float low=0,float high=1){
+   if(v.isUndefined())return true;
+   const double number=v.toDouble(std::numeric_limits<double>::quiet_NaN());
+   if(!(number>=low&&number<=high))return false;
+   value=float(number);return true;
+  };
+  const auto vector=[&](QJsonValue v,auto& values){
+   if(v.isUndefined())return true;
+   const auto array=v.toArray();
+   if(std::size_t(array.size())!=values.size())return false;
+   for(std::size_t i=0;i<values.size();++i)if(!factor(array.at(int(i)),values[i]))return false;
+   return true;
+  };
+  if(!vector(pbr.value("baseColorFactor"),part.base)||!vector(mat.value("emissiveFactor"),part.emission)||
+     !factor(pbr.value("metallicFactor"),part.metallic)||!factor(pbr.value("roughnessFactor"),part.roughness)||
+     !factor(normal.toObject().value("scale"),part.normal_scale,-1.e5f,1.e5f)||
+     !factor(ao.toObject().value("strength"),part.occlusion)||!factor(mat.value("alphaCutoff"),part.cutoff,0,1.e5f))
+   return fail(error,QObject::tr("Invalid PBR material factors."));
+  const std::array<QJsonValue,5> maps{pbr.value("baseColorTexture"),pbr.value("metallicRoughnessTexture"),
+                                      normal,ao,mat.value("emissiveTexture")};
+  for(std::size_t i=0;i<maps.size();++i){
+   if(maps[i].isUndefined())continue;
+   const auto info=maps[i].toObject();
+   if(!texture(info.value("index").toInt(-1),info,p.value("attributes").toObject(),base,count,
+               part.maps[i],i?out.extra_uv[i-1]:out.uv))
+    return fail(error,QObject::tr("Invalid embedded PNG/JPEG texture or UV coordinates."));
+  }
+  const int slot=part.maps[0];
+  out.parts.push_back(part);
   if(!morphs(p,m,joints,base,count,node_info))return fail(error,QObject::tr("Invalid morph target data."));
   out.texture_ids.insert(out.texture_ids.end(),(out.indices.size()-first)/3,slot);
   out.colors.insert(out.colors.end(),(out.indices.size()-first)/3,color(p));

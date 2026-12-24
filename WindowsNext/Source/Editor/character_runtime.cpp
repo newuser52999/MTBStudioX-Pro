@@ -81,6 +81,27 @@ CharacterRuntime::CharacterRuntime(QWidget* parent):QWidget(parent){
  shapes->addWidget(weight_text_);shapes->addWidget(automatic_);
  layout->addWidget(morph_row_);morph_row_->hide();
 
+ lighting_=new QWidget;
+ auto* lights=new QHBoxLayout(lighting_);lights->setContentsMargins(0,0,0,0);
+ pbr_=new QCheckBox(tr("PBR"));pbr_->setChecked(true);
+ pbr_->setToolTip(tr("Physically based lighting on the graphics device"));
+ shadows_=new QCheckBox(tr("Shadows"));shadows_->setChecked(true);
+ sun_=new QSlider(Qt::Horizontal);sun_->setAccessibleName(tr("Sun azimuth"));
+ sun_->setRange(-180,180);sun_->setValue(canvas_->sun_degrees);
+ auto* angle=new QLabel;
+ const auto updateSun=[this,angle](int value){
+  canvas_->sun_degrees=value;angle->setText(QStringLiteral("%1°").arg(value));canvas_->update();
+ };
+ updateSun(sun_->value());
+ lights->addWidget(pbr_);lights->addWidget(shadows_);lights->addWidget(new QLabel(tr("Sun")));
+ lights->addWidget(sun_,1);lights->addWidget(angle);
+ layout->addWidget(lighting_);lighting_->hide();
+ connect(pbr_,&QCheckBox::toggled,this,[this](bool on){
+  canvas_->pbr=on;shadows_->setEnabled(on);sun_->setEnabled(on);canvas_->update();canvas_->setFocus();
+ });
+ connect(shadows_,&QCheckBox::toggled,this,[this](bool on){canvas_->shadows=on;canvas_->update();canvas_->setFocus();});
+ connect(sun_,&QSlider::valueChanged,this,updateSun);
+ connect(sun_,&QSlider::sliderReleased,this,[this]{canvas_->setFocus();});
  connect(texture_,&QCheckBox::toggled,this,[this](bool on){canvas_->textures=on;canvas_->update();canvas_->setFocus();});
  connect(clip_,&QComboBox::currentIndexChanged,this,[this](int index){
   playback_.clip=index-1;
@@ -207,6 +228,7 @@ void CharacterRuntime::reset(){
 
 bool CharacterRuntime::sync_mesh(){
  const bool on=canvas_->show_mesh&&canvas_->mesh.source();
+ lighting_->setVisible(on);
  clip_row_->setVisible(on&&(!mesh_->textures.empty()||!mesh_->clips.empty()));
  morph_row_->setVisible(on&&!mesh_->morphs.empty());
  canvas_->posed={};
@@ -318,6 +340,21 @@ bool CharacterRuntime::self_test(QString& log){
   if(!check(clip_->count()>=3&&morph_->count()>=2&&!mesh_->textures.empty(),"embedded assets"))return false;
   clip_->setCurrentIndex(0);
   const auto textured=canvas_->grab().toImage();
+#ifdef Q_OS_WIN
+  if(!check(canvas_->rendered_pbr,"PBR "+canvas_->gpu.backend()+" "+canvas_->gpu.adapter()))return false;
+#endif
+  if(canvas_->rendered_pbr){
+   shadows_->setChecked(false);
+   if(!check(textured!=canvas_->grab().toImage(),"dynamic shadows"))return false;
+   shadows_->setChecked(true);
+   sun_->setValue(92);
+   if(!check(textured!=canvas_->grab().toImage(),"sun rotation"))return false;
+   sun_->setValue(-38);
+   pbr_->setChecked(false);
+   const auto fallback=canvas_->grab().toImage();
+   if(!check(mesh_visible()&&!canvas_->rendered_pbr&&textured!=fallback,"CPU fallback"))return false;
+   pbr_->setChecked(true);
+  }
   texture_->setChecked(false);
   if(!check(mesh_visible()&&textured!=canvas_->grab().toImage(),"textured triangles"))return false;
   texture_->setChecked(true);

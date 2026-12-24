@@ -29,7 +29,7 @@ QRgb GlbTexture::sample(double u,double v)const{
   const auto f=[&](QRgb rgb){return double((rgb>>shift)&255U);};
   return int(std::lerp(std::lerp(f(a),f(b),dx),std::lerp(f(c),f(d),dx),dy)+.5);
  };
- return qRgb(blend(16),blend(8),blend(0));
+ return qRgba(blend(16),blend(8),blend(0),blend(24));
 }
 
 GlbSurface::GlbSurface(QSize viewport):viewport_(viewport),
@@ -56,10 +56,14 @@ bool GlbSurface::triangle(const GlbMesh& mesh,std::size_t face,Screen a,Screen b
  const auto cost=std::size_t(x1-x0)*std::size_t(y1-y0);
  if(cost>budget_)return false;
  budget_-=cost;
+ // Approximate transparent hair with screen-door coverage on the CPU.
+ const auto part=std::lower_bound(mesh.parts.begin(),mesh.parts.end(),3*face,
+    [](const GlbPart& item,std::size_t index){return item.first+item.count<=index;});
+ const bool alpha=part!=mesh.parts.end()&&part->alpha!=GlbAlpha::Opaque;
  const auto base=mesh.colors[face];
  const auto shade=[&](int value){return std::clamp(int(value*intensity),0,255);};
  const auto rgb=qRgb(shade(qRed(base)),shade(qGreen(base)),shade(qBlue(base)));
- const int slot=textures&&!mesh.texture_ids.empty()?mesh.texture_ids[face]:-1;
+ const int slot=(textures||alpha)&&!mesh.texture_ids.empty()?mesh.texture_ids[face]:-1;
  const auto* texture=slot<0?nullptr:&mesh.textures[std::size_t(slot)];
  QVector2D ta,tb,tc;
  if(texture){
@@ -74,11 +78,17 @@ bool GlbSurface::triangle(const GlbMesh& mesh,std::size_t face,Screen a,Screen b
    const double z=a.z+u*(b.z-a.z)+v*(c.z-a.z);
    auto& nearest=depths_[std::size_t(y*w+x)];
    if(z<=nearest)continue;
-   nearest=z;drawn_=true;
-   if(!texture){row[x]=rgb;continue;}
+
    const double f=(1-u-v)*a.inv_w,g=u*b.inv_w,k=v*c.inv_w;
-   const auto color=texture->sample((f*ta.x()+g*tb.x()+k*tc.x())/(f+g+k),
+   const auto color=!texture?qRgb(255,255,255):texture->sample((f*ta.x()+g*tb.x()+k*tc.x())/(f+g+k),
                                      (f*ta.y()+g*tb.y()+k*tc.y())/(f+g+k));
+   if(alpha){
+    const float coverage=part->base[3]*float(qAlpha(color))/255.f;
+    if(part->alpha==GlbAlpha::Mask?coverage<part->cutoff:
+       coverage<=float((x*13+y*7)%16)/16.f)continue;
+   }
+   nearest=z;drawn_=true;
+   if(!textures||!texture){row[x]=rgb;continue;}
    row[x]=qRgb(shade(qRed(color)*qRed(base)/255),shade(qGreen(color)*qGreen(base)/255),
                shade(qBlue(color)*qBlue(base)/255));
   }

@@ -1014,7 +1014,7 @@ endif()
 # headers; OFF by default so the native runtime and all tests are unchanged.
 option(MTB_BUILD_QT_EDITOR "Build the optional Qt 6 editor (MTBStudioX Editor.exe)" OFF)
 if(MTB_BUILD_QT_EDITOR)
- find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets)
+ find_package(Qt6 6.9 REQUIRED COMPONENTS Widgets ShaderTools GuiPrivate)
  add_subdirectory(Source/Editor)
  if(BUILD_TESTING)
   add_executable(character_runtime_widget_test Tests/character_runtime_widget_test.cpp)

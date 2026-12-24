@@ -26,6 +26,7 @@ public:
  bool evaluate(const CharacterSession&,const Playback&,Frame&)const;
  bool bind(std::shared_ptr<const GlbMesh> mesh,const CharacterSession& session);
  bool deform(const mtbx::character::CharacterPose& pose,std::vector<Vec>& output,std::span<const float> weights={})const;
+ const auto& asset()const{return source_;}
  const GlbMesh* source()const{return source_.get();}
  const QString& status()const{return status_;}
 private:

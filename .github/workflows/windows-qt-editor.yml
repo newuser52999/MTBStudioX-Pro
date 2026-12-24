@@ -62,6 +62,7 @@ jobs:
           host: windows
           target: desktop
           arch: win64_msvc2022_64
+          modules: qtshadertools
           cache: true
       - name: Configure (native runtime + optional Qt editor)
         run: cmake -S WindowsNext -B build-editor -A x64 -DBUILD_TESTING=ON -DMTB_BUILD_QT_EDITOR=ON "-DMTB_BUILD_VERSION=${{ steps.version.outputs.version }}" "-DMTB_BUILD_COMMIT=${{ github.sha }}"

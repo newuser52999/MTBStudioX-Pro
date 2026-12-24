@@ -57,13 +57,40 @@ Use embedded GLB 2.0 triangle meshes with Y up, canonical MTB or common
 humanoid/Mixamo joint names and one set of up to four influences per vertex.
 Helper joints inherit the closest mapped ancestor. Unmatched joints with no
 mapped ancestor disable skinning. Hover over the disabled control for details.
+
+### Lighting in Live runtime
+
+**PBR** enables the graphics renderer. Drag **Sun** to rotate the directional
+light and toggle **Shadows** to compare the cast and self-shadows. Orbit behind
+Trail to see the layered copper hair. Its strands use the base texture alpha.
+The light follows the same world axes when you move the camera.
+
+The renderer uses a GGX metallic-roughness model with a warm key light, sky
+and ground fill, environment highlights and filmic tone mapping. It reads
+glTF base color, metallic-roughness, normal, occlusion and emissive maps with
+independent UV transforms. Opaque and alpha-cutout surfaces write depth.
+Alpha-blended triangles draw back to front with depth testing, including
+double-sided hair cards. Intersecting transparent triangles can show sorting
+artifacts. Character shadows use a filtered light-space depth map and follow
+the terrain, ledge and moving platform. The grid and physics overlays stay 2D.
+
+Windows uses Direct3D 11 through Qt 6.9 QRhi. The Linux widget test uses
+desktop OpenGL 3.3. Both can run on software graphics drivers. The editor
+keeps pose evaluation, skinning and normal reconstruction on the CPU and
+reads the rendered frame back for widget compositing. The viewport badge
+shows the active API or **CPU preview** when disabled or unavailable.
+The preview bounds uploads to 32 million pixels, 512 textures and 2,048
+primitives. To build the optional editor, install Qt 6.9 with its matching
+Gui private headers and Qt Shader Tools. On headless Linux run the widget
+test with a GLX display such as Xvfb to include graphics checks.
+
 ### Textures, clips and morphs
 
 Both views sample embedded PNG and JPEG base-color textures using the material's
 UV set, base color, wrap modes and texture transform. Toggle **Texture** in the
-live view to inspect the material tint alone. The software preview uses
-opaque, two-sided lighting. It does not load external files, full PBR maps or
-compressed geometry. The animation limit is 200,000 vertices and 400,000 triangles.
+live view to inspect the material factors while preserving alpha coverage.
+The static viewer and CPU fallback use simplified two-sided shading and
+screen-door transparency. External assets and compressed geometry are unsupported. The animation limit is 200,000 vertices and 400,000 triangles.
 
 Choose **Wave** or **Scan** on Trail, or select a clip from another GLB. The
 clip loops at the simulation speed. Use its time slider to pause and scrub

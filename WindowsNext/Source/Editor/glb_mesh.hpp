@@ -64,7 +64,21 @@ struct GlbWeights {
  std::array<float,4> weights{};
 };
 
+enum class GlbAlpha { Opaque, Mask, Blend };
+struct GlbPart {
+ unsigned first=0,count=0;
+ std::array<float,4> base{1,1,1,1};
+ std::array<float,3> emission{};
+ float metallic=1,roughness=1,normal_scale=1,occlusion=1,cutoff=.5f;
+ GlbAlpha alpha=GlbAlpha::Opaque;
+ bool two_sided=false;
+ // Base color, metallic-roughness, normal, occlusion, emissive.
+ std::array<int,5> maps{-1,-1,-1,-1,-1};
+};
+
 struct GlbMesh {
+ std::vector<GlbPart> parts;
+ std::array<std::vector<QVector2D>,4> extra_uv;
  std::vector<GlbNode> nodes;
  std::vector<GlbMorph> morphs;
  std::vector<GlbClip> clips;

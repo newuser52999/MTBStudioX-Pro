@@ -8,7 +8,7 @@ import zlib
 out = Path(__file__).resolve().parents[1] / "Source/Editor/resources/Trail.glb"
 nodes, pivots, primitives, views, accessors = [], [], [], [], []
 binary = bytearray()
-colors = ["1c2942", "f8ad37", "ecf5ff", "29708c", "38eddc", "f5603f"]
+colors = ["1c2942", "f8ad37", "ecf5ff", "29708c", "38eddc", "f5603f", "ffffff"]
 parts = [([], []) for _ in colors]
 
 
@@ -95,6 +95,27 @@ for i, sign in [(0,-1), (4,1)]:
     shell(4,17+i,[(.015,.091,.156),(.032,.094,.16)], .049)
 
 
+# Layered ponytail cards anchored to the helmet and moving with the head.
+hair_uv = []
+hair, triangles = parts[6]
+for layer in range(7):
+    root = len(hair)
+    angle = layer*pi/7
+    for row in range(11):
+        t = row/10
+        radius = .039+.04*sin(pi*t)
+        for u in (0, 1):
+            w = (2*u-1)*radius
+            x = .041*sin(layer*2.4)*t + w*cos(angle)
+            y = 1.705+.051*sin(pi*t)-(.43+.055*cos(layer))*t*t+w*sin(angle)*(1-t)
+            z = -.113-.33*t+.035*sin(6*t+layer)*t+w*sin(angle)*t
+            hair.append((x, y, z, 5, 0, 0, 0, 255, 0, 0, 0))
+            hair_uv.extend((u, t))
+        if row:
+            a = root+2*row
+            triangles.extend((a-2, a-1, a, a-1, a+1, a))
+
+
 def view(data, **extra):
     binary.extend(bytes(-len(binary) % 4))
     views.append(dict(buffer=0, byteOffset=len(binary), byteLength=len(data), **extra))
@@ -134,9 +155,22 @@ def chunk(kind, data):
     return struct.pack(">I", len(data))+kind+data+struct.pack(">I", zlib.crc32(kind+data))
 
 
-def atlas():
-    raw = b"".join(b"\0"+bytes(k for x in range(128) for k in jacket(x, y)) for y in range(128))
-    header = struct.pack(">IIBBBBB", 128, 128, 8, 2, 0, 0, 0)
+def strands(x, y):
+    u = x+3*sin(.05*y)+1.4*sin(.04*x+.08*y)
+    sheen = .5+.26*sin(1.46*u)+.24*sin(.38*u+.4)
+    opacity = min(1, (64-abs(u-64))/17, (102+25*sheen-y)/22)
+    alpha = round(max(0, opacity)*(.22+.76*sheen)*255)
+    return round(139+104*sheen), round(37+102*sheen), round(22+41*sheen), alpha
+
+
+def fabric(x, y):
+    # Occlusion, roughness and metallic share RGB.
+    return (228+20*(x % 2), 88, 213) if jacket(x, y)[1] > 200 else (225, 195, 12)
+
+
+def atlas(pixel):
+    raw = b"".join(b"\0"+bytes(k for x in range(128) for k in pixel(x, y)) for y in range(128))
+    header = struct.pack(">IIBBBBB", 128, 128, 8, 6 if pixel == strands else 2, 0, 0, 0)
     return (b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR", header)
             +chunk(b"IDAT", zlib.compress(raw))+chunk(b"IEND", b""))
 
@@ -224,19 +258,28 @@ for material, (verts, idx) in enumerate(parts):
             else:
                 uv.extend((.5+x*2, (1.48-y)*2.5))
         attributes["TEXCOORD_0"] = floats(uv, "VEC2", vertex=True)
+    if material == 6:
+        attributes["TEXCOORD_0"] = floats(hair_uv, "VEC2", vertex=True)
     primitives.append(dict(attributes=attributes, indices=indices, material=material,
                            targets=[morph(verts, 0), morph(verts, 1)]))
 nodes.append(dict(name="Trail", mesh=0, skin=0))
 materials = [dict(pbrMetallicRoughness=dict(baseColorFactor=[(x/255)**2.2 for x in bytes.fromhex(c)]+[1],
                                              metallicFactor=0)) for c in colors]
 materials[1]["pbrMetallicRoughness"].update(baseColorFactor=[1, 1, 1, 1], baseColorTexture=dict(index=0))
-image = view(atlas())
+materials[1]["pbrMetallicRoughness"].update(metallicFactor=1, metallicRoughnessTexture=dict(index=1))
+materials[1]["occlusionTexture"] = dict(index=1, strength=.7)
+materials[2]["pbrMetallicRoughness"].update(metallicFactor=.48, roughnessFactor=.28)
+materials[3]["pbrMetallicRoughness"].update(metallicFactor=.32, roughnessFactor=.46)
+materials[4]["emissiveFactor"] = [.02, .51, .38]
+materials[6].update(name="Copper hair", alphaMode="BLEND", doubleSided=True)
+materials[6]["pbrMetallicRoughness"].update(baseColorTexture=dict(index=2), roughnessFactor=.47)
+images = [view(atlas(fn)) for fn in (jacket, fabric, strands)]
 animations = clips()
 model = dict(asset=dict(version="2.0"), scene=0, scenes=[dict(nodes=[count,0])],
              nodes=nodes, meshes=[dict(primitives=primitives, weights=[0, 0],
                                        extras=dict(targetNames=["Backpack", "Helmet"]))],
-             materials=materials, images=[dict(bufferView=image, mimeType="image/png")],
-             textures=[dict(source=0, sampler=0)], samplers=[dict(wrapS=33071, wrapT=33071, magFilter=9729)],
+             materials=materials, images=[dict(bufferView=image, mimeType="image/png") for image in images],
+             textures=[dict(source=i, sampler=0) for i in range(len(images))], samplers=[dict(wrapS=33071, wrapT=33071, magFilter=9729)],
              animations=animations,
              skins=[dict(joints=list(reversed(range(count))), skeleton=0, inverseBindMatrices=ibm)],
              buffers=[dict(byteLength=len(binary))], bufferViews=views, accessors=accessors)

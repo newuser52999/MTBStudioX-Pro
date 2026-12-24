@@ -1,5 +1,5 @@
 #pragma once
-#include "live_mesh.hpp"
+#include "character_gpu.hpp"
 #include <QElapsedTimer>
 #include <QSet>
 #include <QTimer>
@@ -17,6 +17,9 @@ public:
  explicit CharacterCanvas(const CharacterSession& session,QWidget* parent);
  void home();
  double yaw() const {return yaw_;}
+ CharacterGpu gpu;
+ bool pbr=true,shadows=true,rendered_pbr=false;
+ int sun_degrees=-38;
  LiveMesh mesh;
  LiveMesh::Frame posed;
  bool textures=true,skeleton=false,physics=true,show_mesh=false,drawn_mesh=false;
@@ -50,6 +53,9 @@ private:
  bool sync_mesh();
  LiveMesh::Playback playback_;
  double clip_offset_=0;
+ QWidget* lighting_;
+ QCheckBox *pbr_,*shadows_;
+ QSlider* sun_;
  QWidget *clip_row_,*morph_row_;
  QComboBox *clip_,*morph_;
  QSlider *clip_seek_,*weight_;

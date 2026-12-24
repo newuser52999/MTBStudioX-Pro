@@ -2,7 +2,7 @@
 # 2026-12-14). Included only with -DMTB_BUILD_QT_EDITOR=ON, so the native
 # runtime and every existing target build exactly as before without Qt.
 # Qt is linked dynamically (LGPL v3): the Qt DLLs ship beside the program and
-# can be replaced by the user. Only Qt Core, Gui and Widgets are used.
+# can be replaced by the user. ShaderTools bakes the shaders at build time.
 
 # Keep package test projects out of the editor's own test profiles.
 function(mtb_link_character_runtime)
@@ -15,10 +15,15 @@ if(NOT TARGET mtb_character_generation)
 endif()
 
 add_library(mtb_character_preview STATIC
+ character_gpu.cpp character_gpu.hpp
  glb_mesh.cpp glb_mesh.hpp glb_playback.cpp glb_surface.cpp glb_surface.hpp live_mesh.cpp live_mesh.hpp
  character_session.cpp character_session.hpp
  character_runtime.cpp character_runtime.hpp character_canvas.cpp)
 target_link_libraries(mtb_character_preview PUBLIC Qt6::Widgets mtb_character_generation)
+target_link_libraries(mtb_character_preview PRIVATE Qt6::GuiPrivate)
+qt_add_shaders(mtb_character_preview mtb_character_shaders
+ PREFIX "/" DEPENDS shaders/material.glsl GLSL "330" HLSL 50 NOMSL
+ FILES shaders/character.vert shaders/character.frag shaders/shadow.frag)
 target_compile_definitions(mtb_character_preview PUBLIC QT_NO_KEYWORDS)
 mtb_character_warnings(mtb_character_preview)
 

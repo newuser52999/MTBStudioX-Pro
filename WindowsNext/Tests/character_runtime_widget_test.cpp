@@ -42,7 +42,7 @@ bool reader_checks(const std::shared_ptr<GlbMesh>& mesh){
     !refuses(source,binary,QByteArray::fromHex("0000c07f")))return false;
  const auto cycle=source.indexOf("\"children\":[1]");
  if(cycle<0||!refuses(source,cycle+12,"0"))return false;
- if(mesh->skin.size()!=mesh->positions.size()||mesh->primitives!=6)return false;
+ if(mesh->skin.size()!=mesh->positions.size()||mesh->primitives!=7)return false;
  if(std::abs(mesh->min.y())>1.e-5||std::abs(mesh->max.y()-1.8)>1.e-5)return false;
  CharacterSession session;
  LiveMesh surface;
@@ -96,9 +96,12 @@ bool reader_checks(const std::shared_ptr<GlbMesh>& mesh){
 }
 
 bool asset_checks(const std::shared_ptr<GlbMesh>& mesh){
- if(mesh->textures.size()!=1||mesh->uv.size()!=mesh->positions.size()||
+ if(mesh->textures.size()!=3||mesh->uv.size()!=mesh->positions.size()||
     mesh->clips.size()!=2||mesh->morphs.size()!=2||mesh->clips[0].name!="Wave"||
     mesh->clips[1].name!="Scan"||mesh->clips[0].duration!=3)return false;
+ if(mesh->parts.size()!=7||mesh->parts[6].alpha!=GlbAlpha::Blend||!mesh->parts[6].two_sided||
+    mesh->parts[6].maps[0]!=2||mesh->parts[1].maps[1]!=1||mesh->parts[1].maps[3]!=1||
+    mesh->parts[2].roughness!=.28f||mesh->parts[2].metallic!=.48f||mesh->parts[4].emission[1]!=.51f)return false;
  const auto& texture=mesh->textures.front();
  if(texture.image.width()!=128||texture.sample(.5,.5)!=qRgb(27,44,70))return false;
  auto repeated=texture;repeated.wrap_s=10497;
@@ -144,7 +147,7 @@ bool asset_checks(const std::shared_ptr<GlbMesh>& mesh){
  if(!file.open(QIODevice::ReadOnly))return false;
  const auto bytes=file.readAll();
  for(const auto& [from,to]:std::initializer_list<std::pair<QByteArray,QByteArray>>{
-      {"CUBICSPLINE","BAD_SPLINES"},{"image/png","image/bad"},
+      {"BLEND","OTHER"},{"\"metallicFactor\":1","\"metallicFactor\":2"},{"CUBICSPLINE","BAD_SPLINES"},{"image/png","image/bad"},
       {"\"type\":\"VEC2\"","\"type\":\"VEC3\""},{"\x89PNG","xPNG"}}){
   if(!bytes.contains(from)||from.size()!=to.size())return false;
   auto bad=bytes;bad.replace(from,to);
@@ -205,6 +208,64 @@ bool textured(const GlbMesh& mesh,const std::vector<Vec>& points,double height){
  return dark&&orange;
 }
 
+bool graphics_enabled(){
+#ifdef Q_OS_WIN
+ return true;
+#else
+ return QApplication::platformName()!="offscreen"||!qEnvironmentVariableIsEmpty("DISPLAY");
+#endif
+}
+
+bool render_checks(CharacterGpu& gpu,const std::shared_ptr<GlbMesh>& mesh,const CharacterSession& session,
+                   const std::vector<Vec>& points,int mm){
+ CharacterGpu::View view{{128,144},session.pose().world[1].position,{0,0,1},{.28,.96,0},{-.96,.28,0},
+                         65/session.scale(),-26,true,true};
+ const auto frame=gpu.render(session,mesh,points,view);
+ if(frame.isNull()){std::cerr<<"RHI frame unavailable\n";return false;}
+ int solid=0,hair=0,shadow=0;
+ const auto shade=[](QRgb c){return qAlpha(c)>0&&!qRed(c)&&!qBlue(c)&&!qGreen(c);};
+ for(int y=0;y<frame.height();++y)for(int x=0;x<frame.width();++x){
+  const auto c=frame.pixel(x,y);
+  if(shade(c))++shadow;
+  else if(qAlpha(c)==255)++solid;
+  else if(qAlpha(c)>0&&qRed(c)>qBlue(c))++hair;
+ }
+ if(solid<900||shadow<10||hair<5){
+  std::cerr<<mm<<" mm: body "<<solid<<" shadow "<<shadow<<" hair "<<hair<<'\n';return false;
+ }
+ if(mm!=1200&&mm!=1800&&mm!=3200)return true;
+ std::cout<<mm<<" mm "<<gpu.backend().toStdString()<<" "<<gpu.adapter().toStdString()
+          <<": body "<<solid<<" shadow "<<shadow<<" translucent "<<hair<<'\n';
+ view.shadows=false;
+ const auto flat=gpu.render(session,mesh,points,view);
+ view.shadows=true;view.sun_degrees=136;
+ const auto sunset=gpu.render(session,mesh,points,view);
+ view.shadows=false;view.sun_degrees=-26;
+ auto altered=std::make_shared<GlbMesh>(*mesh);
+ altered->parts[2].metallic=1;altered->parts[2].roughness=.9f;
+ const auto metal=gpu.render(session,altered,points,view);
+ auto masked=std::make_shared<GlbMesh>(*mesh);
+ masked->parts.back().alpha=GlbAlpha::Mask;
+ const auto cut=gpu.render(session,masked,points,view);
+ if(flat.isNull()||sunset.isNull()||metal.isNull()||cut.isNull())return false;
+ int moved=0,relit=0,changed=0,holes=0,covered=0;
+ for(int y=0;y<frame.height();++y)for(int x=0;x<frame.width();++x){
+  const auto a=flat.pixel(x,y),b=cut.pixel(x,y),c=sunset.pixel(x,y);
+  if(shade(a)||(qAlpha(b)>0&&qAlpha(b)<255))return false;
+  moved+=shade(frame.pixel(x,y))!=shade(c);
+  relit+=qAlpha(a)==255&&a!=c;
+  changed+=a!=metal.pixel(x,y);
+  if(qAlpha(a)>0&&qAlpha(a)<255){
+   holes+=qAlpha(b)==0;covered+=qAlpha(b)==255;
+  }
+ }
+ if(moved<10||relit<100||changed<30||!holes||!covered){
+  std::cerr<<"Shadow/light/material/cutout "<<moved<<" "<<relit<<" "<<changed<<" "<<holes<<" "<<covered<<'\n';
+  return false;
+ }
+ return true;
+}
+
 bool height_sweep(const std::shared_ptr<GlbMesh>& mesh){
  std::vector<Vec> points;
  std::array<std::vector<std::size_t>,2> palms;
@@ -215,6 +276,9 @@ bool height_sweep(const std::shared_ptr<GlbMesh>& mesh){
   if(std::abs(p.y())<1.e-6&&std::abs(p.z()-.049)<1.e-6)soles[p.x()>0?1:0]=i;
  }
  for(auto i:soles)if(i==mesh->positions.size())return false;
+ CharacterGpu gpu;
+ const bool graphics=graphics_enabled();
+ if(!graphics)std::cout<<"No display. Skipping QRhi pixel checks.\n";
  for(int mm=1200;mm<=3200;++mm){
   const double h=mm*.001;
   mtb::character::CharacterModel model;
@@ -236,6 +300,7 @@ bool height_sweep(const std::shared_ptr<GlbMesh>& mesh){
   playback={0,1.25,{}};
   if(!frame()||rt::ik_length(rt::ik_sub(animated.pose.world[9].position,session.pose().world[9].position))<.15*h||
      std::abs(animated.weights[1]-.6)>.00001)return false;
+  if(graphics&&!render_checks(gpu,mesh,session,points,mm))return false;
   if(!textured(*mesh,points,h))return false;
   const auto start=points.front();
   if(!session.step({})||!frame()||session.body().support!=2||

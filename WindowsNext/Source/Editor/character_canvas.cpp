@@ -216,14 +216,20 @@ void CharacterCanvas::paintEvent(QPaintEvent*){
  }
  const auto& body=sim_.body();
  const bool live=sim_.scene()==Scene::Live;
- if(live&&!sim_.ragdoll()){
+ std::vector<Vec> deformed;
+ const auto& pose=show_mesh&&!posed.pose.world.empty()?posed.pose:sim_.pose();
+ const bool ready=show_mesh&&mesh.deform(pose,deformed,posed.weights);
+ QImage frame;
+ if(ready&&pbr)frame=gpu.render(sim_,mesh.asset(),deformed,
+   {size(),pelvis,camera.right,camera.up,camera.eye,pixels,sun_degrees,textures,shadows});
+ rendered_pbr=!frame.isNull();
+ if(rendered_pbr)p.drawImage(rect(),frame);
+ if(!rendered_pbr&&live&&!sim_.ragdoll()){
   const double floor=body.support==2?sim_.solids()[1].center.y+.17*s:-.7*s;
   p.setPen(Qt::NoPen);p.setBrush(QColor(6,10,26,90));
   p.drawEllipse(camera({body.feet.x,floor,body.feet.z}),.49*pixels*s,.48*pixels*s*sp);
  }
- std::vector<Vec> deformed;
- const auto& pose=show_mesh&&!posed.pose.world.empty()?posed.pose:sim_.pose();
- drawn_mesh=show_mesh&&mesh.deform(pose,deformed,posed.weights)&&draw_surface(p,camera,*mesh.source(),deformed,size(),textures);
+ drawn_mesh=rendered_pbr||(ready&&draw_surface(p,camera,*mesh.source(),deformed,size(),textures));
  if(!drawn_mesh)draw_rig(p,sim_,camera);
  if(skeleton)draw_bones(p,sim_,camera,pose);
  const QColor cyan("#59f2d2"),orange("#ffae58");
@@ -265,6 +271,11 @@ void CharacterCanvas::paintEvent(QPaintEvent*){
  if(metres.left()>label.right()+8){
   p.setPen(Qt::NoPen);p.drawRoundedRect(metres,7,7);
   p.setPen(QColor("#c2d3ed"));p.drawText(metres,Qt::AlignCenter,heightText);
+ }
+ if(drawn_mesh){
+  const auto labelText=rendered_pbr?QStringLiteral("PBR   /   ")+gpu.backend():tr("CPU preview");
+  p.setPen(QColor("#c2d3ed"));
+  p.drawText(rect().adjusted(16,0,-16,-12),Qt::AlignLeft|Qt::AlignBottom,labelText);
  }
  if(hasFocus()){p.setBrush(Qt::NoBrush);p.setPen(QColor("#7875d8"));p.drawRect(rect().adjusted(0,0,-1,-1));}
 }
