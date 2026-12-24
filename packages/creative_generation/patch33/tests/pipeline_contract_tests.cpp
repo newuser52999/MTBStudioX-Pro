@@ -27,6 +27,9 @@ int main() {
  p=stage_pipeline(); p.stages[2].depends_on={"validate"};
  if(validate_pipeline(p).error!=Error::DependencyCycle) return 7;
  p=stage_pipeline(); p.stages.erase(p.stages.begin()+3);
+ // The deleted terrain node also leaves collision with a dangling edge.
+ if(validate_pipeline(p).error!=Error::MissingDependency) return 17;
+ p.stages[3].depends_on={"materials"};
  if(validate_pipeline(p).error!=Error::MissingRequiredStage) return 8;
  p=stage_pipeline(); p.budget.max_vertices=0;
  if(validate_pipeline(p).error!=Error::InvalidBudget) return 9;
@@ -49,5 +52,5 @@ int main() {
  art.license_approved=false; if(validate_artifact(art,false).error!=Error::UnapprovedLicense) return 15;
  art.license_approved=true; art.validation_passed=false;
  if(validate_artifact(art,false).error!=Error::ValidationFailed) return 16;
- std::cout<<"pipeline_contract_tests: 16 checks passed\n"; return 0;
+ std::cout<<"pipeline_contract_tests: 17 checks passed\n"; return 0;
 }
