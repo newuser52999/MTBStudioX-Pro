@@ -11,8 +11,10 @@
 
 #include "windows_appcontainer_workspace.hpp"
 #include "windows_job_object_containment.hpp"
+#include "windows_experiment_output_drain.hpp"
 
 #include <cstddef>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -129,12 +131,16 @@ struct ProcessWaitResult {
 };
 
 struct RunningExperiment final {
+    // Output is declared first so Job Object destruction kills any remaining
+    // descendants before the drain destructor waits for pipe EOF.
+    std::unique_ptr<ExperimentOutputDrain> output;
     UniqueHandle process;
     JobObjectContainment job;
 
     RunningExperiment() = default;
-    RunningExperiment(UniqueHandle p, JobObjectContainment j) noexcept
-        : process(std::move(p)), job(std::move(j)) {}
+    RunningExperiment(UniqueHandle p, JobObjectContainment j,
+                      std::unique_ptr<ExperimentOutputDrain> capture) noexcept
+        : output(std::move(capture)), process(std::move(p)), job(std::move(j)) {}
     RunningExperiment(const RunningExperiment&) = delete;
     RunningExperiment& operator=(const RunningExperiment&) = delete;
     RunningExperiment(RunningExperiment&&) noexcept = default;
@@ -183,8 +189,13 @@ public:
         if (!build_windows_command_line(executable, arguments, command_line))
             return failure(ERROR_INVALID_PARAMETER, L"build bounded Windows argv command line");
 
+        ChildStandardPipes pipes;
+        DWORD error = create_child_standard_pipes(pipes);
+        if (error != ERROR_SUCCESS)
+            return failure(error, L"create experiment stdout/stderr pipes");
+
         AttributeList attributes;
-        DWORD error = attributes.initialize(1);
+        error = attributes.initialize(2);
         if (error != ERROR_SUCCESS)
             return failure(error, L"initialize process attribute list");
 
@@ -202,12 +213,20 @@ public:
         STARTUPINFOEXW startup{};
         startup.StartupInfo.cb = sizeof(startup);
         startup.lpAttributeList = attributes.get();
+        error = configure_child_handle_allowlist(startup, pipes);
+        if (error != ERROR_SUCCESS)
+            return failure(error, L"restrict inherited experiment handles");
+        error = configure_child_standard_output(startup,
+            pipes.stdout_pipe.child_write.get(), pipes.stderr_pipe.child_write.get(),
+            pipes.stdin_null.get());
+        if (error != ERROR_SUCCESS)
+            return failure(error, L"configure experiment standard streams");
 
         PROCESS_INFORMATION process_info{};
         const DWORD flags = CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT |
                             CREATE_UNICODE_ENVIRONMENT | CREATE_NO_WINDOW;
         if (!CreateProcessW(executable.c_str(), command_line.data(),
-                nullptr, nullptr, FALSE, flags, nullptr,
+                nullptr, nullptr, TRUE, flags, nullptr,
                 working_directory.c_str(),
                 &startup.StartupInfo, &process_info))
             return failure(GetLastError(), L"CreateProcessW AppContainer suspended");
@@ -221,6 +240,15 @@ public:
             TerminateProcess(process.get(), assign_error);
             WaitForSingleObject(process.get(), 5000);
             return failure(assign_error, L"assign suspended process to Job Object");
+        }
+
+        auto output = std::make_unique<ExperimentOutputDrain>(
+            4u * 1024u * 1024u, 4u * 1024u * 1024u);
+        error = output->start(std::move(pipes));
+        if (error != ERROR_SUCCESS) {
+            job.terminate(error);
+            WaitForSingleObject(process.get(), 5000);
+            return failure(error, L"start concurrent stdout/stderr evidence drain");
         }
 
         if (ResumeThread(thread.get()) == static_cast<DWORD>(-1)) {
@@ -237,7 +265,8 @@ public:
         result.success = true;
         result.win32_error = ERROR_SUCCESS;
         result.operation = L"AppContainer process resumed after Job Object assignment";
-        result.running = RunningExperiment(std::move(process), std::move(job));
+        result.running = RunningExperiment(std::move(process), std::move(job),
+                                            std::move(output));
         return result;
     }
 
