@@ -175,6 +175,18 @@ inline std::string json_escape(const std::string& s) {
  return out;
 }
 
+inline std::string json_escape_reference_text(const std::string& s) {
+ std::string out=json_escape(s);
+ std::string safe;
+ safe.reserve(out.size());
+ for(char ch:out){
+  if(ch=='<')safe+="\\u003c";
+  else if(ch=='>')safe+="\\u003e";
+  else safe.push_back(ch);
+ }
+ return safe;
+}
+
 class JsonReader {
  const std::string& data_;
  std::size_t pos_=0;
@@ -436,11 +448,12 @@ inline std::string build_chat_completion_body(
  for(std::size_t i=0;i<max_ctx;++i){
   const auto& entry=local_context[i].entry;
   const std::string trimmed=entry.summary.size()>512?entry.summary.substr(0,512):entry.summary;
-  system_prompt<<"\n{\"id\":\""<<json_escape(entry.id)
+  system_prompt<<"\n{\"id\":\""<<json_escape_reference_text(entry.id)
                <<"\",\"evidence\":\""<<(entry.verified?"verified":"unverified")
-               <<"\",\"domain\":\""<<json_escape(entry.domain)
-               <<"\",\"title\":\""<<json_escape(entry.title)
-               <<"\",\"summary\":\""<<json_escape(trimmed)<<"\"}";
+               <<"\",\"domain\":\""<<json_escape_reference_text(entry.domain)
+               <<"\",\"title\":\""<<json_escape_reference_text(entry.title)
+               <<"\",\"source\":\""<<json_escape_reference_text(entry.provenance)
+               <<"\",\"summary\":\""<<json_escape_reference_text(trimmed)<<"\"}";
  }
  if(max_ctx>0)system_prompt<<"\n</untrusted_reference_records>";
  std::ostringstream body;
