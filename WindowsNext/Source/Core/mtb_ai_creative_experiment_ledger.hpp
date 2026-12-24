@@ -44,6 +44,7 @@ struct AlgorithmAssessment {
     std::size_t successes = 0;
     std::size_t partials = 0;
     std::size_t failures = 0;
+    std::size_t cancelled = 0;
     double mean_score = 0.0;
     double score_variance = 0.0;
     std::vector<std::string> lessons;
@@ -87,10 +88,6 @@ class CreativeExperimentLedger {
         return q.visual_quality * 0.25 + q.structural_quality * 0.25 +
             q.functional_quality * 0.25 + q.performance_score * 0.15 +
             q.resource_efficiency * 0.10;
-    }
-    static bool same_benchmark(const ExperimentRecord& a, const ExperimentRecord& b) {
-        return a.task_fingerprint == b.task_fingerprint &&
-            a.benchmark_version == b.benchmark_version;
     }
 
 public:
@@ -137,6 +134,8 @@ public:
                 ++result.partials;
             } else if (record.outcome == ExperimentOutcome::Failed) {
                 ++result.failures;
+            } else if (record.outcome == ExperimentOutcome::Cancelled) {
+                ++result.cancelled;
             }
             if (!record.lesson.empty() &&
                 std::find(result.lessons.begin(), result.lessons.end(), record.lesson) == result.lessons.end())
@@ -154,6 +153,8 @@ public:
             result.warnings.push_back("Partial outcomes are retained and are not counted as successes.");
         if (result.failures != 0)
             result.warnings.push_back("Failed outcomes and lessons must be reviewed before selection.");
+        if (result.cancelled != 0)
+            result.warnings.push_back("Cancelled experiments are retained but excluded from completed-run failure-rate calculations.");
         return result;
     }
 
@@ -185,14 +186,28 @@ public:
                              const ExperimentPolicy& policy,
                              std::string* reason = nullptr) const {
         auto fail = [&](const char* why) { if (reason) *reason = why; return false; };
+        // Reject malformed policy values before any evidence comparison. NaN
+        // thresholds make ordinary relational checks false and could otherwise
+        // accidentally permit a weak candidate.
+        if (policy.minimum_samples == 0 || policy.minimum_samples > kMaxExperiments ||
+            !std::isfinite(policy.minimum_improvement) ||
+            policy.minimum_improvement < 0.0 || policy.minimum_improvement > 1.0 ||
+            !std::isfinite(policy.maximum_failure_rate) ||
+            policy.maximum_failure_rate < 0.0 || policy.maximum_failure_rate > 1.0 ||
+            !std::isfinite(policy.maximum_score_variance) ||
+            policy.maximum_score_variance < 0.0 || policy.maximum_score_variance > 0.25)
+            return fail("Experiment review policy contains invalid thresholds.");
         const auto comparison = compare(candidate, baseline, task_fingerprint, benchmark_version);
         if (!comparison.comparable) return fail("Insufficient comparable baseline or candidate evidence.");
         if (comparison.candidate_samples < policy.minimum_samples ||
             comparison.baseline_samples < policy.minimum_samples)
             return fail("Minimum successful sample count not met.");
         const auto assessment = assess(candidate, task_fingerprint, benchmark_version);
-        const double failure_rate = assessment.samples == 0 ? 1.0 :
-            static_cast<double>(assessment.failures) / static_cast<double>(assessment.samples);
+        const auto completed_samples = assessment.successes + assessment.partials + assessment.failures;
+        // Cancelled runs remain in the ledger and are surfaced as warnings, but
+        // are not completed attempts and must not dilute the failure rate.
+        const double failure_rate = completed_samples == 0 ? 1.0 :
+            static_cast<double>(assessment.failures) / static_cast<double>(completed_samples);
         if (failure_rate > policy.maximum_failure_rate)
             return fail("Candidate failure rate exceeds policy.");
         if (assessment.score_variance > policy.maximum_score_variance)
