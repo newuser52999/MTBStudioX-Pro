@@ -573,6 +573,16 @@ if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
 endif()
 
 
+function(mtb_enable_test_assertions target)
+ if(MSVC)
+  # Release already passes /DNDEBUG. Undo it before the first include
+  # without giving MSVC conflicting command-line options (D9025).
+  target_compile_options(${target} PRIVATE "/FI${CMAKE_CURRENT_FUNCTION_LIST_DIR}/Tests/enable_assertions.hpp")
+ else()
+  target_compile_options(${target} PRIVATE -UNDEBUG)
+ endif()
+endfunction()
+
 # Routine verification: 41 focused checks spanning core, image, stage runtime, dialogue/subtitles, shared asset catalog, character sprite bindings, fighting roster, speech generation routing, voice playback, asset import, audio and project persistence.
 if(BUILD_TESTING AND NOT MTB_FULL_TEST_SUITE)
  foreach(test_name capabilities stage_objects settings backend_registry engine_services image_budget hybrid_engine stage_background parallax_rig hybrid_asset_pipeline sim_make_asset_catalog fighting_roster_assets sprite_character_set sprite_atlas stage_config stage_package stage_zip hybrid_project_files audio_asset_importer hybrid_audio_integration voice_line_player speech_generation_service fighting_stage_runtime dialogue_track sim_make_asset_browser stage_editor_runtime_bridge sim_make_character_model_import media_playback_router media_timeline_playback audio_mixer audio_waveform media_timeline_audio_sync media_timeline_video_sync media_timeline_subtitle_sync media_timeline_image_sync media_timeline_editing media_timeline_mixer_sink character_skeleton hybrid_project_session hybrid_project_persistence character_skeleton_persistence sprite_playback character_animation_persistence sim_make_ai_policy processing_stats)
@@ -583,11 +593,7 @@ if(BUILD_TESTING AND NOT MTB_FULL_TEST_SUITE)
   endif()
   target_compile_features(${test_name}_test PRIVATE cxx_std_17)
   add_test(NAME ${test_name}_test COMMAND ${test_name}_test)
-  if(MSVC)
-   target_compile_options(${test_name}_test PRIVATE /UNDEBUG)
-  else()
-   target_compile_options(${test_name}_test PRIVATE -UNDEBUG)
-  endif()
+  mtb_enable_test_assertions(${test_name}_test)
  endforeach()
 endif()
 
@@ -595,11 +601,7 @@ endif()
 # Keep assertion-based regression checks enabled in Release builds.
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  foreach(t settings_test backend_registry_test engine_services_test upscale_selection_test cpu_upscale_test upscale_runtime_test parallax_camera_test parallax_rig_test image_fit_test sprite_animation_controller_test sprite_animation_binding_test sprite_character_set_test)
-  if(MSVC)
-   target_compile_options(${t} PRIVATE /UNDEBUG)
-  else()
-   target_compile_options(${t} PRIVATE -UNDEBUG)
-  endif()
+  mtb_enable_test_assertions(${t})
  endforeach()
 endif()
 
