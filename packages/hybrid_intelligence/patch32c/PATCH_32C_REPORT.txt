@@ -1,0 +1,32 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE PATCH 32C
+Explicitly Approved Knowledge Intake
+
+PURPOSE
+Provide the safe intake boundary for future "Learn this" and "Learn this TXT" UI commands. This standalone component accepts a caller-prepared knowledge draft, requires explicit approval for each save, and persists it through Patch 32B.
+
+BEHAVIOUR
+- Explicit per-draft approval gate; a false approval never writes a snapshot.
+- Bounded title, summary, content, source/evidence references and tag counts/lengths.
+- Rejects NUL, disallowed control bytes, empty required fields and duplicate normalized tags.
+- Requires caller-supplied stable entry IDs; no random or misleading pseudo-hash IDs.
+- Duplicate entry IDs rejected before writing.
+- Saves through Patch 32B atomic snapshot replacement.
+- Imported material is always Trust::Unverified and LicenseState::Unknown.
+- Correctness is always false until independently tested and reviewed.
+- User approval authorizes storage only; it does not approve copyright/licensing, factual correctness, provenance or executable use.
+- Supplied code/text is inert reference content. This module never compiles, executes, trains on or promotes it.
+- Thirteen standalone regression checks and CMake/CTest target.
+
+LIMITATIONS
+- This is the intake/storage boundary, not a TXT/PDF parser, OCR, source-code extractor, malware scanner, licence verifier or automatic deduplicator.
+- The calling UI/workflow must prepare a draft and collect explicit user approval; no AppShell/UI wiring is included.
+- A missing snapshot is treated as first-use empty state; parent directory creation/permissions remain caller responsibilities.
+- Snapshot load/save is a read-modify-write sequence; callers must serialize concurrent writers and avoid lost updates.
+- FNV-1a remains accidental-corruption detection, not cryptographic authenticity.
+- Source/tests authored; compile and CTest execution not yet performed.
+- No protected Editor, AppShell, root CMake or CI changes.
+
+NEXT
+- Add safe text-file decoding and bounded TXT ingestion with explicit source provenance.
+- Add cryptographic content identity and near-duplicate review suggestions.
+- Wire user-facing "Learn this" / "Learn this TXT" controls after the intake API is independently verified.
