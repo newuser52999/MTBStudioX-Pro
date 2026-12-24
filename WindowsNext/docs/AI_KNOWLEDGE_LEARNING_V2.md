@@ -24,7 +24,7 @@ Knowledge references also support checksummed file persistence, temporary-file s
 
 AlgorithmLearningRecord stores algorithm and profile identity; parameters and formula; success, partial or failure outcome; root cause and human-readable why explanation; named metric and measured value; hardware/backend; verification state; source/provenance/licence and tags.
 
-The canonical FNV-1a64 content ID is derived from substantive content and excludes the mutable record ID. Duplicate content is rejected even if submitted with a different record ID.
+The canonical FNV-1a64 content ID is derived from substantive content and excludes the mutable record ID. Every variable-width field and tag uses an unambiguous length-prefixed encoding, preventing embedded delimiters or newlines from creating field-boundary collisions. Duplicate content is rejected even if submitted with a different record ID.
 
 The store has a bounded capacity and evidence-ranked admission. Lower-ranked arrivals cannot evict higher-ranked records; within the same tier, replacement requires better quality or a newer tick. Verified failure and success lessons are protected from unverified arrivals. If no retained record is weaker than the incoming record, admission is rejected rather than silently discarding stronger evidence.
 
