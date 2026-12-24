@@ -29,7 +29,10 @@ bool utf8_ok(std::string_view s) noexcept {
  return true;
 }
 bool controls_ok(std::string_view s) noexcept {
- for(unsigned char c:s) if((c<0x20u&&c!='\n'&&c!='\r'&&c!='\t')||c==0x7fu) return false;
+ for(char raw:s) {
+  const auto c=static_cast<unsigned char>(raw);
+  if((c<0x20u&&c!='\n'&&c!='\r'&&c!='\t')||c==0x7fu) return false;
+ }
  return true;
 }
 std::string_view trim(std::string_view s) noexcept {
