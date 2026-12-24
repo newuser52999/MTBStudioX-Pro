@@ -114,6 +114,32 @@ int main() {
     if (noisy.eligible_for_review("candidate", "baseline",
         "character-humanoid-v2", "quality-suite-2", policy, &reason)) return 17;
 
+    // A positive average improvement is not enough when its uncertainty is
+    // large: the lower 95% confidence bound must clear the policy threshold.
+    CreativeExperimentLedger uncertain_improvement;
+    for (int i = 0; i < 6; ++i) {
+        const double candidate_score = i % 2 ? 0.99 : 0.71;
+        if (!uncertain_improvement.add(sample(("uncertain-c-" + std::to_string(i)).c_str(),
+            "candidate", candidate_score))) return 49;
+        if (!uncertain_improvement.add(sample(("uncertain-b-" + std::to_string(i)).c_str(),
+            "baseline", 0.70))) return 50;
+    }
+    const auto uncertain_comparison = uncertain_improvement.compare("candidate", "baseline",
+        "character-humanoid-v2", "quality-suite-2");
+    if (!uncertain_comparison.comparable ||
+        uncertain_comparison.standard_error <= 0.0 ||
+        uncertain_comparison.lower_confidence_bound_95 >= uncertain_comparison.difference) return 51;
+    policy.maximum_score_variance = 0.25;
+    policy.minimum_improvement = 0.05;
+    if (uncertain_improvement.eligible_for_review("candidate", "baseline",
+        "character-humanoid-v2", "quality-suite-2", policy, &reason) ||
+        reason.find("confidence bound") == std::string::npos) return 52;
+
+    // Identical deterministic results have zero estimated variance and retain
+    // the expected improvement lower bound.
+    if (comparison.standard_error != 0.0 ||
+        comparison.lower_confidence_bound_95 != comparison.difference) return 53;
+
     // Evidence from different code versions/revisions must not be pooled.
     CreativeExperimentLedger mixed_revision;
     for (int i = 0; i < 6; ++i) {
