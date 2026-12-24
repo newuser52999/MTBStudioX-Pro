@@ -18,6 +18,8 @@ Model weights are not trained or changed by this component. The initial learning
 
 EnhancedKnowledgeBase::search_bm25 uses BM25 with k1=1.5 and b=0.75, title-match weighting, optional studio filtering, verified-only filtering and an explanation of matched terms. Shared-domain references can be retrieved across studios.
 
+Knowledge references also support checksummed file persistence, temporary-file staging, backup creation, strict schema validation and backup recovery. Search and load operations return value copies.
+
 ## Learning record policy
 
 AlgorithmLearningRecord stores algorithm and profile identity; parameters and formula; success, partial or failure outcome; root cause and human-readable why explanation; named metric and measured value; hardware/backend; verification state; source/provenance/licence and tags.
