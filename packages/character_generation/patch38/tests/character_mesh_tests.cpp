@@ -11,6 +11,9 @@ int main() {
  if(!mesh.status) { std::cerr<<mesh.status.detail<<'\n'; return 2; }
  if(mesh.mesh.vertices.empty()||mesh.mesh.indices.empty()||mesh.mesh.joint_count!=16U) return 3;
  if(!character::validate_character_mesh(mesh.mesh)) return 24;
+ auto inward_face=mesh.mesh;
+ std::swap(inward_face.indices[1],inward_face.indices[2]);
+ if(character::validate_character_mesh(inward_face)) return 31;
  const double nan=std::numeric_limits<double>::quiet_NaN();
  auto bad_position=mesh.mesh; bad_position.vertices.front().position.x=nan;
  if(character::validate_character_mesh(bad_position)) return 25;
@@ -130,5 +133,5 @@ int main() {
   }
   if(std::abs(sum-1.0)>1.0e-8) return 23;
  }
- std::cout<<"character_mesh_tests: 30 checks passed\n"; return 0;
+ std::cout<<"character_mesh_tests: 31 checks passed\n"; return 0;
 }
