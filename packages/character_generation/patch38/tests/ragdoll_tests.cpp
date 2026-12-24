@@ -31,6 +31,7 @@ bool fall(bool wall,bool moving) {
   for(auto& box:world) box.center=ik_add_scaled(box.center,box.displacement,1);
   const auto& pose=rag.pose();
   CHECK(pose.world.size()==rig.joints.size());
+  CHECK(distance(pose.world[1].position,pose.world[5].position)>.58);
   for(std::size_t j=1;j<rig.joints.size();++j) {
    const auto parent=static_cast<std::size_t>(rig.joints[j].parent);
    const auto p=pose.world[j].position;
@@ -78,6 +79,12 @@ bool fall(bool wall,bool moving) {
  for(std::size_t j=0;j<rig.joints.size();++j)
   CHECK(distance(idle.pose.world[j].position,rag.pose().world[j].position)<1e-6);
  Contacts3D hit;
+ constexpr std::array<GaitSegment,1> walk{{{Gait::Walk,2}}};
+ LocomotionFrame first;
+ CHECK(sample_body_gait(rig,body,Gait::Idle,walk,0,physics_step,first));
+ CHECK(first.forward_speed>0&&first.forward_speed<.01);
+ for(std::size_t j=0;j<rig.joints.size();++j)
+  CHECK(distance(first.pose.world[j].position,rag.pose().world[j].position)<.01);
  body.velocity.x=1;
  CHECK(advance_character_3d(world,body,hit)&&body.support==1);
  return true;

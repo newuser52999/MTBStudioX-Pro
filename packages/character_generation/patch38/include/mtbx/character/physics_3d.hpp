@@ -35,4 +35,7 @@ struct Contacts3D {
 // caller advances gait time from actual travel and chooses heading in degrees.
 [[nodiscard]] bool sample_body_gait(const procgen::CharacterRig&,const CharacterBody&,
  Gait,double heading,double seconds,LocomotionFrame&);
+// An idle-to-walk segment blends out of the exact recovered pose.
+[[nodiscard]] bool sample_body_gait(const procgen::CharacterRig&,const CharacterBody&,
+ Gait,std::span<const GaitSegment>,double heading,double seconds,LocomotionFrame&);
 }

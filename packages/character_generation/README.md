@@ -226,7 +226,9 @@ false with unchanged outputs. Stop or redirect the obstructed platform.
 For level ground use `sample_body_gait` with actual gait time, heading and
 the resolved body. It preserves the sampler's sway while placing travel
 under physics control. Advance gait time according to distance travelled
-relative to support. Use the terrain sampler for heightfield foot alignment.
+relative to support. For a smooth return to walking, use the overload taking
+a span of gait segments with initial gait `Gait::Idle` and a first segment of
+`{Gait::Walk, 2}`. Use the terrain sampler for heightfield foot alignment.
 The 3D sweep supports ramps and fixed orientations during a tick. It does
 not sweep rotating platforms or arbitrary triangle meshes.
 

@@ -168,6 +168,7 @@ bool advance_character_3d(World3D world,CharacterBody& body,Contacts3D& contacts
  }
  if(!finite_vec3(bottom)||!finite_vec3(velocity)) return false;
  body.feet=add(bottom,{0,-radius,0});
+ if(support&&velocity.y<0) velocity.y=0;
  body.velocity=velocity;
  body.support=support;
  contacts=result;
@@ -176,14 +177,24 @@ bool advance_character_3d(World3D world,CharacterBody& body,Contacts3D& contacts
 
 bool sample_body_gait(const procgen::CharacterRig& rig,const CharacterBody& body,Gait gait,
                       double heading,double seconds,LocomotionFrame& output) {
+ return sample_body_gait(rig,body,gait,{},heading,seconds,output);
+}
+
+bool sample_body_gait(const procgen::CharacterRig& rig,const CharacterBody& body,Gait gait,
+                      std::span<const GaitSegment> segments,double heading,double seconds,
+                      LocomotionFrame& output) {
  if(!valid_body(body)||!std::isfinite(seconds)||seconds<0) return false;
- const procgen::Terrain plane{2,2,64,64,{0,0,0,0},{}};
+ const double phase=segments.empty()?std::fmod(seconds,gait==Gait::Run?.7:1.):seconds;
+ // Leave room for the longest supported stride and its next contact.
+ const double origin=32+phase*12;
+ const procgen::Terrain plane{2,2,2*origin,2*origin,{0,0,0,0},{}};
  LocomotionFrame frame;
- const double phase=std::fmod(seconds,gait==Gait::Run?.7:1.);
- if(!sample_locomotion(rig,plane,{gait,32,32,heading},phase,frame)) return false;
+ if(!sample_locomotion(rig,plane,{gait,origin,origin,heading},{segments},phase,frame)) return false;
  const auto root=frame.motion.translation;
  const auto forward=rotate(quaternion_from_euler_degrees(0,frame.motion.yaw_degrees,0),{0,0,1});
- const auto center=ik_add_scaled(Vec{32,0,32},forward,frame.forward_speed*phase);
+ // Remove only forward travel. Keep lateral sway and vertical compression.
+ const Vec start{origin,0,origin};
+ const auto center=ik_add_scaled(start,forward,ik_dot(ik_sub(root,start),forward));
  const auto shift=ik_sub(body.feet,center);
  frame.motion.translation=add(root,shift);
  for(auto& foot:frame.feet) {

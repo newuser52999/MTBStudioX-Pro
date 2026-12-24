@@ -65,7 +65,7 @@ bool Ragdoll::start(const procgen::CharacterRig& rig,const CharacterPose& input,
  next.pose_=input;
  const auto& joints=rig.joints;
  const double scale=joints[1].bind_position.y/.92;
- next.radius_={0,.21,.18,.265,.085,.238,.09,.071,.05,.17,.09,.071,.05,.17,
+ next.radius_={0,.21,.18,.265,.085,.238,.09,.071,.05,.185,.09,.071,.05,.185,
                .09,.094,.067,.111,.09,.094,.067,.111};
  next.weight_={0,.2,.3,.2,.6,.4,.5,.8,1,1,.5,.8,1,1,.4,.55,.9,.9,.4,.55,.9,.9};
  for(std::size_t i=0;i<joints.size();++i) {
@@ -94,10 +94,12 @@ bool Ragdoll::start(const procgen::CharacterRig& rig,const CharacterPose& input,
  // flexion without freezing the elbows, knees or spine.
  link(14,18);link(6,10);link(14,2);link(18,2);link(6,4);link(10,4);
  link(6,2);link(10,2);link(1,3,.97);link(3,5,.91);
+ // Limit bending across the chest-neck junction as well as within the neck.
+ link(2,4,.94);link(1,4,.96);link(2,5,.90);link(1,5,.90);
  link(14,6,.86);link(18,10,.86);
  for(std::size_t side:{0U,4U}) {
   link(6+side,8+side,.29);link(7+side,9+side,.77);
-  link(14+side,16+side,.33);link(15+side,17+side,.87);
+  link(14+side,16+side,.48);link(3,15+side,.61);link(15+side,17+side,.87);
  }
  next.body_.height*=scale;
  next.body_.radius*=scale;
