@@ -2449,6 +2449,31 @@ full suite still need verification after GitHub Actions billing is restored.
   - Windows PC: nothing to see by hand (BasicPhysics never refuses); Windows
     CI runs the new test.
 
+### Fighter roster and animation files: a minus sign loaded a wrong value (Claude, 2026-12-24)
+- [x] `load_roster` and `load_animation_config` read numbers with a plain
+  `>> unsigned`, which takes "-80" as 4294967216 and "-4294967295" as 1. A
+  hand-edited `fighter_roster.cfg` with a frame time of -80 loaded a 50-day
+  frame (the fighter froze on its first picture), and a negative column, row,
+  facing or animation range could load as a small valid number. Numbers must
+  now be plain digits; a sign or other prefix refuses the file and keeps the
+  current settings. Paths with a minus sign still load.
+  - Files: new `Source/Core/plain_count.hpp`; `fighting_roster_config.hpp`,
+    `fighting_animation_config.hpp`.
+  - New `Tests/fighting_config_sign_test.cpp` (CMake foreach list and
+    windows-smoke list): signed frame time, columns, rows and facings, `+4`,
+    hex and overflow refused with settings unchanged; minus signs in paths and
+    extra whitespace still load; animation first and count with signs
+    refused; 20,000 random edits of a good roster file (a refusal changes
+    nothing, a load saves and loads back the same). Fails on the old headers
+    (checks 3-7, 22-24, 32).
+  - Tests run on Linux: the new test plus `fighting_roster_config_test`,
+    `fighting_animation_config_test` and `utf8_text_file_test` with g++ C++17
+    `-fsanitize=address,undefined -UNDEBUG`; C++20 `-Wpedantic -Werror` syntax
+    check; Linux CMake configure, build and CTest of the new target;
+    `check_test_registration.py` clean (275 files, 182 smoke targets).
+  - Windows PC: nothing to see by hand (the app only writes the path; the
+    numbers come from hand-edited files). Windows CI runs the new test.
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave

@@ -851,6 +851,7 @@ if(BUILD_TESTING)
    dialogue_voice_generation_workflow
    engine_services
    fighting_command_repress
+   fighting_config_sign
    fighting_hit_report
    fighting_input_buffer_fuzz
    fighting_knockback

@@ -80,6 +80,7 @@ jobs:
           dialogue_voice_test
           engine_services_test
           fighting_command_repress_test
+          fighting_config_sign_test
           fighting_hit_report_test
           fighting_input_buffer_fuzz_test
           fighting_knockback_test
