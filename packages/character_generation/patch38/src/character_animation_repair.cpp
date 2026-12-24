@@ -177,4 +177,118 @@ AnimationRepairResult repair_isolated_rotation_spikes(
   :"Isolated interior quaternion rotation spikes were replaced by shortest-arc SLERP; all other pose data was preserved.";
  return result;
 }
+
+AnimationRepairResult repair_foot_lock_drift(
+ const CharacterMesh& mesh,const std::vector<AnimationPoseSample>& samples,
+ const AnimationRepairLimits& limits) {
+ AnimationRepairResult result;
+ if(samples.size()<2U||samples.size()>limits.max_samples||
+    !std::isfinite(limits.foot_lock_drift_threshold)||
+    limits.foot_lock_drift_threshold<0.0||
+    !std::isfinite(limits.maximum_root_correction)||
+    limits.maximum_root_correction<=0.0) {
+  result.detail="Foot-lock repair requires at least two samples and valid bounded correction limits.";
+  return result;
+ }
+ const auto joint_count=samples.front().joints.size();
+ if(joint_count==0U) {
+  result.detail="Foot-lock repair requires at least one joint.";
+  return result;
+ }
+ for(std::size_t i=0;i<samples.size();++i) {
+  if(samples[i].joints.size()!=joint_count||
+     (i>0U&&samples[i].frame_index<=samples[i-1U].frame_index)) {
+   result.detail="Foot-lock sequence has inconsistent joint counts or non-monotonic frame indices.";
+   return result;
+  }
+  if((samples[i].left_foot_in_contact&&samples[i].left_foot_vertex>=mesh.vertices.size())||
+     (samples[i].right_foot_in_contact&&samples[i].right_foot_vertex>=mesh.vertices.size())) {
+   result.detail="Contact sample references a missing foot vertex.";
+   return result;
+  }
+ }
+ result.repaired_samples=samples;
+ std::vector<DeformationReport> evaluated;
+ evaluated.reserve(samples.size());
+ for(const auto& sample:samples) {
+  auto pose=evaluate_character_deformation(mesh,sample.joints);
+  if(!pose.valid) {
+   result.repaired_samples.clear();
+   result.detail="Foot-lock repair rejected a sample that failed deformation validation.";
+   return result;
+  }
+  evaluated.push_back(std::move(pose));
+ }
+ for(std::size_t i=1U;i<samples.size();++i) {
+  procgen::Vec3 correction{};
+  std::size_t anchors=0U;
+  const auto collect=[&](bool active,std::size_t vertex,std::size_t previous_vertex) {
+   if(!active) return;
+   const auto& current=evaluated[i].positions[vertex];
+   const auto& previous=evaluated[i-1U].positions[previous_vertex];
+   correction.x+=previous.x-current.x;
+   correction.z+=previous.z-current.z;
+   ++anchors;
+  };
+  if(samples[i].left_foot_in_contact&&samples[i-1U].left_foot_in_contact&&
+     samples[i].left_foot_vertex==samples[i-1U].left_foot_vertex)
+   collect(true,samples[i].left_foot_vertex,samples[i-1U].left_foot_vertex);
+  if(samples[i].right_foot_in_contact&&samples[i-1U].right_foot_in_contact&&
+     samples[i].right_foot_vertex==samples[i-1U].right_foot_vertex)
+   collect(true,samples[i].right_foot_vertex,samples[i-1U].right_foot_vertex);
+  if(anchors==0U) continue;
+  correction.x/=static_cast<double>(anchors);
+  correction.z/=static_cast<double>(anchors);
+  const double magnitude=std::hypot(correction.x,correction.z);
+  if(!std::isfinite(magnitude)||magnitude>limits.maximum_root_correction) {
+   result.repaired_samples.clear();
+   result.detail="Required foot-lock correction exceeds the configured safety bound.";
+   return result;
+  }
+  if(magnitude<=limits.foot_lock_drift_threshold) continue;
+  // Translation is a global offset in this evaluator: applying the same
+  // correction to every joint moves the entire skinned character coherently.
+  for(auto& joint:result.repaired_samples[i].joints) {
+   joint.translation.x+=correction.x;
+   joint.translation.z+=correction.z;
+   if(!finite_vec(joint.translation)) {
+    result.repaired_samples.clear();
+    result.detail="Foot-lock correction produced a non-finite joint translation.";
+    return result;
+   }
+  }
+  ++result.foot_lock_corrected_samples;
+  evaluated[i]=evaluate_character_deformation(mesh,result.repaired_samples[i].joints);
+  if(!evaluated[i].valid) {
+   result.repaired_samples.clear();
+   result.detail="Corrected sample failed deformation validation.";
+   return result;
+  }
+  const auto residual=[&](bool active,std::size_t vertex,std::size_t previous_vertex) {
+   if(!active) return 0.0;
+   return std::hypot(evaluated[i].positions[vertex].x-evaluated[i-1U].positions[previous_vertex].x,
+                     evaluated[i].positions[vertex].z-evaluated[i-1U].positions[previous_vertex].z);
+  };
+  double maximum_residual=0.0;
+  if(samples[i].left_foot_in_contact&&samples[i-1U].left_foot_in_contact&&
+     samples[i].left_foot_vertex==samples[i-1U].left_foot_vertex)
+   maximum_residual=std::max(maximum_residual,residual(true,samples[i].left_foot_vertex,
+                                                        samples[i-1U].left_foot_vertex));
+  if(samples[i].right_foot_in_contact&&samples[i-1U].right_foot_in_contact&&
+     samples[i].right_foot_vertex==samples[i-1U].right_foot_vertex)
+   maximum_residual=std::max(maximum_residual,residual(true,samples[i].right_foot_vertex,
+                                                        samples[i-1U].right_foot_vertex));
+  if(!std::isfinite(maximum_residual)||
+     maximum_residual>limits.foot_lock_drift_threshold) {
+   result.repaired_samples.clear();
+   result.detail="Multiple contact anchors disagree; candidate rejected rather than distorting the gait.";
+   return result;
+  }
+ }
+ result.success=true;
+ result.detail=result.foot_lock_corrected_samples==0U
+  ?"No persistent contact drift exceeded the configured threshold."
+  :"Bounded global translation corrections were applied to contact samples; run animation QA before approval.";
+ return result;
+}
 } // namespace mtbx::character
