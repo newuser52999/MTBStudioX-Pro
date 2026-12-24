@@ -21,25 +21,25 @@ $files = Get-ChildItem -LiteralPath $App -Recurse -File | Sort-Object FullName |
     (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant() + '  ' + $path
 }
 $sha = (Get-FileHash -LiteralPath $Installer -Algorithm SHA256).Hash.ToLowerInvariant()
-$work = New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid()))
+[string]$work = (New-Item -ItemType Directory -Path (Join-Path ([IO.Path]::GetTempPath()) ([guid]::NewGuid()))).FullName
 try {
-    $files | Set-Content -LiteralPath "$work/checksums.txt" -Encoding utf8
+    $files | Set-Content -LiteralPath "$work\checksums.txt" -Encoding utf8
     @"
 internal static class Package {
     public const string Version = "$version";
     public const string Build = "$($version.Revision)";
     public const string SetupHash = "$sha";
 }
-"@ | Set-Content -LiteralPath "$work/Package.cs" -Encoding utf8
+"@ | Set-Content -LiteralPath "$work\Package.cs" -Encoding utf8
     $compiler = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
     & $compiler /nologo /target:winexe /platform:x64 /optimize+ /codepage:65001 /warnaserror+ `
-        "/win32manifest:$PSScriptRoot/app.manifest" "/out:$Output" "/resource:$Installer,Setup" `
-        "/resource:$work/checksums.txt,Checksums" /r:System.Windows.Forms.dll /r:System.Drawing.dll `
+        "/win32manifest:$PSScriptRoot\app.manifest" "/out:$Output" "/resource:$Installer,Setup" `
+        "/resource:$work\checksums.txt,Checksums" /r:System.Windows.Forms.dll /r:System.Drawing.dll `
         /r:System.Management.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll `
-        "$work/Package.cs" "$PSScriptRoot/CinemaCheck.cs" "$PSScriptRoot/Window.cs"
+        "$work\Package.cs" "$PSScriptRoot\CinemaCheck.cs" "$PSScriptRoot\Window.cs"
     if ($LASTEXITCODE) { throw 'Launcher compilation failed' }
     "Bundled editor $version with $($files.Count) verified files"
     Get-FileHash -LiteralPath $Output -Algorithm SHA256 | Format-List
 } finally {
-    Remove-Item -LiteralPath $work.FullName -Recurse -Force
+    Remove-Item -LiteralPath $work -Recurse -Force
 }
