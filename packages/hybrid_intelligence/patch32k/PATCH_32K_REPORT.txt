@@ -1,0 +1,18 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE PATCH 32K
+Experiment Governance → Development Coordinator Bridge
+
+IMPLEMENTED
+- Imports completed experiment::Record objects into the Patch 32I development coordinator.
+- Requires user-approved completed experiment, valid plan, verified sandbox attestation, research/licence/learning references and approved licence review.
+- Revalidates evidence algorithm IDs, workload, metric, units, correctness/licence flags, isolated-run flag, samples, hardware/compiler/build provenance.
+- Recomputes weighted baseline/candidate means and relative change and compares them to the stored evaluation before import.
+- Only CandidatePromising with a recomputed improvement can enter the coordinator.
+- Imports through coordinator's ordered transitions into LearningRecorded. Production integration remains a separate approval and production-write policy.
+- Destination is only replaced after all validations/transitions pass.
+- Standalone CMake/CTest target reuses Patch 32F and Patch 32I; 13 regression checks.
+
+LIMITATIONS
+- Metadata licence approval and research/learning references are caller-supplied and require trusted upstream review services.
+- Experiment evidence is only as trustworthy as the experiment executor and persisted record source; this bridge is not a cryptographic attestation verifier.
+- No direct file loading, process execution, sandbox launch, compiler invocation, benchmark scheduling or GUI wiring.
+- Compilation and CTest have not been run.
