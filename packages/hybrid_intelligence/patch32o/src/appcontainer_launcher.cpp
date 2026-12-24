@@ -79,13 +79,11 @@ bool validate_request(const Request& r) noexcept {
     r.profile_name.empty()||r.timeout_ms==0u||r.timeout_ms>3600000u||
     r.arguments.size()>128u||!windows_job::validate_limits(r.limits))return false;
  for(const auto& a:r.arguments)if(a.size()>32768u||a.find(L'\0')!=std::wstring::npos)return false;
-#if defined(_WIN32)
- return safe_profile_name(r.profile_name)&&
+for(wchar_t c:r.profile_name)if(!((c>=L'a'&&c<=L'z')||(c>=L'A'&&c<=L'Z')||
+   (c>=L'0'&&c<=L'9')||c==L'.'||c==L'-'||c==L'_'))return false;
+ return r.profile_name.size()<=64u&&
   !std::filesystem::path(r.executable_relative_path).is_absolute()&&
   !std::filesystem::path(r.working_directory_relative_path).is_absolute();
-#else
- return false;
-#endif
 }
 Result execute(const Request& r) noexcept {
  if(!validate_request(r))return fail(Status::InvalidRequest,L"request is invalid or outside bounded policy");
