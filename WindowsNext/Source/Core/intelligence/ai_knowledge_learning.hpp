@@ -585,7 +585,12 @@ public:
     auto it = std::find_if(records_.begin(), records_.end(),
       [&](const auto& r) { return r.id == id; });
     if (it == records_.end() || it->verified ||
-        it->content_id != upgraded.content_id) return false;
+        it->id != upgraded.id ||
+        it->content_id != upgraded.content_id ||
+        canonical(*it) != canonical(upgraded) ||
+        it->quality_score != upgraded.quality_score ||
+        it->tick != upgraded.tick ||
+        it->verified != upgraded.verified) return false;
     const std::string audit = "\n[VERIFICATION] reviewer=" + reviewer +
       "; tick=" + std::to_string(verified_tick) + "; evidence=" + evidence;
     if (upgraded.provenance.size() + audit.size() > kMaxField) return false;
