@@ -190,15 +190,16 @@ StagedGlb encode(const StageBundle& b,const StageBuildSettings* recipe,
  return {{},std::shared_ptr<const Bytes>(owner,&owner->data)};
 }
 
-StageDrawResult prepare_draw(const StageBundle& b,const StagedGlb& asset,
- const StageBuildSettings* settings,std::shared_ptr<mtb::memory::MtbUmaMemoryManager> manager) {
- if(!asset.status||!asset.bytes)
-  return {{Error::InvalidBundle,"missing stage GLB"},{}};
- if(!manager) return {{Error::SharedMemoryDenied,"missing shared UMA manager"},{}};
+Status check_stream(const StageBundle& b,const StagedGlb& asset,const StageBuildSettings* settings) {
+ if(!asset.status||!asset.bytes) return {Error::InvalidBundle,"missing stage GLB"};
  // Public bundles and GLB handles can be mixed by a caller. Check the full
  // stream before exposing offsets, even if the GLB container alone is valid.
- const auto verified=encode(b,settings,&asset,{},asset.bytes->size());
- if(!verified.status) return {verified.status,{}};
+ return encode(b,settings,&asset,{},asset.bytes->size()).status;
+}
+
+StageDrawResult prepare_draw(const StageBundle& b,const StagedGlb& asset,
+ std::shared_ptr<mtb::memory::MtbUmaMemoryManager> manager) {
+ if(!manager) return {{Error::SharedMemoryDenied,"missing shared UMA manager"},{}};
  using Storage=detail::StageStorage<StageDrawPacket>;
  const auto count=b.placements.size();
  auto owner=count==0U?std::make_shared<Storage>():
@@ -240,16 +241,30 @@ EditableStage generate(const StageBuildSettings& settings,
 }
 } // namespace
 
+Status validate_editable_stage(const EditableStage& stage) {
+ if(!stage||stage.settings.stage_id!=stage.bundle->stage_id)
+  return {Error::InvalidBundle,"inconsistent editable stage"};
+ const auto plan=plan_stage(stage.settings);
+ if(!plan.status) return plan.status;
+ const auto& b=*stage.bundle;
+ if(stage.settings.terrain.samples_x!=b.terrain.samples_x||
+    stage.settings.terrain.samples_z!=b.terrain.samples_z||
+    stage.settings.terrain.size_x!=b.terrain.size_x||stage.settings.terrain.size_z!=b.terrain.size_z||
+    stage.settings.scatter.requested_count<b.placements.size()||b.estimated_memory_bytes>plan.payload_bytes)
+  return {Error::InvalidBundle,"stage geometry differs from its recipe or reserved size"};
+ return check_stream(b,stage.glb,&stage.settings);
+}
+
 StageDrawResult prepare_stage_draw(const StageBundle& b,const StagedGlb& preview,
  std::shared_ptr<mtb::memory::MtbUmaMemoryManager> manager) {
- return prepare_draw(b,preview,nullptr,std::move(manager));
+ if(auto checked=check_stream(b,preview,nullptr);!checked) return {std::move(checked),{}};
+ return prepare_draw(b,preview,std::move(manager));
 }
 
 StageDrawResult prepare_stage_draw(const EditableStage& stage,
  std::shared_ptr<mtb::memory::MtbUmaMemoryManager> manager) {
- if(!stage||stage.settings.stage_id!=stage.bundle->stage_id)
-  return {{Error::InvalidBundle,"inconsistent editable stage"},{}};
- return prepare_draw(*stage.bundle,stage.glb,&stage.settings,std::move(manager));
+ if(auto checked=validate_editable_stage(stage);!checked) return {std::move(checked),{}};
+ return prepare_draw(*stage.bundle,stage.glb,std::move(manager));
 }
 
 StagedGlb stage_terrain_glb(const StageBundle& b,

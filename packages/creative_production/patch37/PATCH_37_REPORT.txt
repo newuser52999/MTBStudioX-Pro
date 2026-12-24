@@ -46,9 +46,14 @@ Host integration
    Keep the returned bytes alive while previewing or saving. Retained CPU vector
    capacities are charged separately for terrain and GLB. Manager telemetry does
    not measure allocator overhead, file cache, driver memory or GPU allocations.
-3. Review the export. Supply stage_glb_hash(glb) and stage_glb_path(id) to
-   publish_stage with the matching stage ID, approved provenance, evidence,
-   intended studios and game profiles. A digest alone cannot confer approval.
+3. For an editable export, use build_editable_stage for steps 1 and 2.
+   Record stage_glb_hash(stage.glb) during review. Pass the editable stage,
+   approved provenance, previously reviewed digest, new numeric asset ID,
+   studios, profiles and registry to publish_editable_stage. It checks the
+   recipe, terrain stream, budget and digest before publishing. Keep the
+   review record separate from the incoming file. A digest cannot confer
+   approval. The lower-level publish_stage accepts a caller-supplied digest
+   for bundles without an attached file. Its caller must verify that binding.
 4. Under exclusive project ownership, use save_project_stage with the absolute
    .mtbx or .mtb project path, the open session, GLB, registry, stage ID and
    new numeric asset ID. It checks the mapped game profile and Game studio,

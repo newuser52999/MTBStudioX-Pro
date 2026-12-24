@@ -20,6 +20,9 @@ struct EditableStage {
   return glb.status&&glb.bytes&&bundle;
  }
 };
+// Check the live recipe, current host budget and canonical GLB together.
+// Use restore_editable_stage to regenerate a saved asset before editing.
+[[nodiscard]] Status validate_editable_stage(const EditableStage&);
 [[nodiscard]] EditableStage build_editable_stage(const StageBuildSettings&,
  std::shared_ptr<mtb::memory::MtbUmaMemoryManager>,std::uint64_t max_output_bytes);
 // Pass an integrity-checked asset. If the recipe cannot reproduce the mesh,

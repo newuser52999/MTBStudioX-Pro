@@ -1,4 +1,5 @@
 #include "mtbx/production/stage_asset_store.hpp"
+#include "stage_fields.hpp"
 #include "Core/path_within.hpp"
 #include "AppShell/atomic_file.hpp"
 #include "integrations/GeometryProviderRegistry/glb.hpp"
@@ -26,9 +27,7 @@ std::optional<studio::GameProfile> profile(sim::EngineId engine) {
  return std::nullopt;
 }
 bool valid_label(const std::string& value) {
- if(value.empty()||value.size()>128U) return false;
- for(char c:value) if(static_cast<unsigned char>(c)<32U) return false;
- return true;
+ return value.size()<=128U&&detail::stage_reference(value);
 }
 // Stage filenames are ASCII. Reserve their Windows spelling even when
 // editing a portable project on a case-sensitive filesystem. Never use
@@ -106,6 +105,19 @@ std::string stage_glb_hash(const StagedGlb& glb) {
  return hash;
 }
 
+studio::Result publish_editable_stage(const EditableStage& stage,
+ const creative::ArtifactProvenance& provenance,const std::string& reviewed_digest,std::uint64_t asset_id,
+ const std::vector<studio::Studio>& studios,const std::vector<studio::GameProfile>& profiles,
+ studio::SharedAssetRegistry& registry) {
+ if(!asset_id||!valid_label(stage.settings.stage_id)||provenance.artifact_id!=stage.settings.stage_id||
+    !creative::validate_artifact(provenance,true)||!detail::stage_digest(reviewed_digest))
+  return {studio::Error::InvalidArtifact,"invalid stage approval or catalog identity"};
+ if(!validate_editable_stage(stage)||stage_glb_hash(stage.glb)!=reviewed_digest)
+  return {studio::Error::InvalidArtifact,"editable stage differs from reviewed export"};
+ return publish_stage(*stage.bundle,provenance,reviewed_digest,stage_glb_path(asset_id),
+                      studios,profiles,registry);
+}
+
 namespace {
 StoreError approved_record(const studio::SharedAssetRegistry& registry,const std::string& stage_id,
  std::uint64_t id,sim::EngineId engine,const sim::AssetCatalog& catalog,sim::AssetRecord& record) {
@@ -115,6 +127,10 @@ StoreError approved_record(const studio::SharedAssetRegistry& registry,const std
  const auto* published=registry.find(stage_id);
  const auto relative=stage_glb_path(id);
  if(!published||published->kind!=studio::AssetKind::Stage||published->storage_uri!=relative||
+    !detail::stage_digest(published->content_hash)||
+    !detail::stage_reference(published->provenance.evidence_ref)||
+    !detail::stage_reference(published->provenance.license_id)||
+    !detail::stage_reference(published->provenance.generator_version)||
     !registry.assign({stage_id,studio::Studio::Game,*target_profile},published->estimated_memory_bytes))
   return StoreError::NotApproved;
  for(const auto& item:catalog.records())
@@ -173,7 +189,7 @@ StagedGlb reopen_stage_glb(const fs::path& root,const sim::AssetRecord& record,
  std::shared_ptr<mtb::memory::MtbUmaMemoryManager> manager,std::uint64_t max_output_bytes) {
  if(!record.id||!profile(record.engine)||record.kind!=sim::AssetKind::Stage||
     record.state!=sim::AssetState::Imported||!valid_label(record.logical_name)||
-    record.relative_source!=stage_glb_path(record.id)||record.content_hash.size()!=71U)
+    record.relative_source!=stage_glb_path(record.id)||!detail::stage_digest(record.content_hash))
   return {{Error::InvalidBundle,"invalid V9 stage record"},{}};
  const auto path=location(root,record.id,false);
  std::error_code ec;

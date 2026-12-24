@@ -177,5 +177,24 @@ int main() {
  if(!publish(a.bundle)||fresh.size()!=1U) return 44;
  if(fresh.assign({a.bundle.stage_id,studio::Studio::Game,studio::GameProfile::PlatformerMetroidvania},
                  a.bundle.estimated_memory_bytes-1U).error!=studio::Error::MemoryBudgetExceeded) return 45;
- std::cout<<"stage_builder_tests: 50 numbered checks passed\n"; return 0;
+ for(const auto& invalid:{std::string("    "),std::string("a\0b",3),std::string("x\ny")}) {
+  auto incorrect=settings();
+  incorrect.stage_id=invalid;
+  if(production::plan_stage(incorrect).status.error!=production::Error::MissingStageId) return 51;
+  studio::SharedAssetRegistry empty;
+  const auto submit=[&](const creative::ArtifactProvenance& evidence,
+                        const std::string& digest,const std::string& path) {
+   return production::publish_stage(a.bundle,evidence,digest,path,{studio::Studio::Game},
+             {studio::GameProfile::PlatformerMetroidvania},empty);
+  };
+  auto changed=p;
+  changed.evidence_ref=invalid;
+  if(submit(changed,"hash","path")) return 52;
+  changed=p; changed.generator_version=invalid;
+  if(submit(changed,"hash","path")) return 53;
+  changed=p; changed.license_id=invalid;
+  if(submit(changed,"hash","path")) return 54;
+  if(submit(p,invalid,"path")||submit(p,"hash",invalid)||empty.size()!=0U) return 55;
+ }
+ std::cout<<"stage_builder_tests: 55 numbered checks passed\n"; return 0;
 }

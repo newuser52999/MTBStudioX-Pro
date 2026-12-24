@@ -1,5 +1,6 @@
 #include "mtbx/production/stage_builder.hpp"
 #include "stage_surface.hpp"
+#include "stage_fields.hpp"
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -31,7 +32,7 @@ bool valid_bundle(const StageBundle& b) noexcept {
  const auto& t=b.terrain; const auto& m=b.terrain_mesh;
  const auto sx=t.samples_x,sz=t.samples_z;
  const auto n=static_cast<std::uint64_t>(sx)*sz;
- if(b.stage_id.empty()||sx<2U||sz<2U||n>1'048'576ULL||
+ if(!detail::stage_reference(b.stage_id)||sx<2U||sz<2U||n>1'048'576ULL||
     !std::isfinite(t.size_x)||!std::isfinite(t.size_z)||t.size_x<=0.0||t.size_z<=0.0||
     t.heights.size()!=n||t.normals.size()!=n||m.vertices.size()!=n||b.placements.size()>4096U||
     m.indices.size()!=static_cast<std::uint64_t>(sx-1U)*(sz-1U)*6U) return false;
@@ -83,7 +84,7 @@ bool valid_bundle(const StageBundle& b) noexcept {
 }
 StagePlan plan_stage(const StageBuildSettings& settings) {
  StagePlan out{};
- if(settings.stage_id.empty()) {
+ if(!detail::stage_reference(settings.stage_id)) {
   out.status={Error::MissingStageId,"stage ID is required"}; return out;
  }
  if(settings.budget.max_vertices==0U||settings.budget.max_triangles==0U||
@@ -192,8 +193,11 @@ studio::Result publish_stage(const StageBundle& bundle,
  const std::string& storage_uri,const std::vector<studio::Studio>& studios,
  const std::vector<studio::GameProfile>& profiles,studio::SharedAssetRegistry& registry) {
  if(auto checked=validate_stage_bundle(bundle); !checked) return checked;
- if(provenance.artifact_id!=bundle.stage_id)
-  return {studio::Error::InvalidArtifact,"provenance artifact ID must match stage ID"};
+ if(provenance.artifact_id!=bundle.stage_id||!detail::stage_reference(provenance.generator_version)||
+    !detail::stage_reference(provenance.license_id)||!detail::stage_reference(provenance.evidence_ref))
+  return {studio::Error::InvalidArtifact,"stage identity or approval references are invalid"};
+ if(!detail::stage_reference(content_hash)) return {studio::Error::MissingHash,"missing stage digest"};
+ if(!detail::stage_reference(storage_uri)) return {studio::Error::MissingStorage,"missing stage location"};
  studio::SharedAsset asset{};
  asset.provenance=provenance;
  asset.kind=studio::AssetKind::Stage;

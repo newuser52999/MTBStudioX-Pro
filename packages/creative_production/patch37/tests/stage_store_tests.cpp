@@ -1,4 +1,5 @@
 #include "mtbx/production/stage_asset_store.hpp"
+#include "mtbx/production/stage_draw.hpp"
 #ifdef MTB_STAGE_PROJECT_ROUNDTRIP
 #include "mtbx/production/stage_project.hpp"
 #endif
@@ -48,7 +49,7 @@ int main() {
  provenance.validation_passed=provenance.license_approved=true;
  provenance.evidence_ref="fixture";
  auto publish=[&](const std::string& digest) {
-  return publish_stage(*stage.bundle,provenance,digest,relative,{studio::Studio::Game},
+  return publish_editable_stage(stage,provenance,digest,7U,{studio::Studio::Game},
    {studio::GameProfile::PlatformerMetroidvania},registry);
  };
  sim::AssetCatalog catalog;
@@ -57,6 +58,28 @@ int main() {
  };
  if(publish(hash)||save()!=StoreError::NotApproved||fs::exists(root/"Assets")) return 5;
  provenance.production_approved=true;
+ {
+  auto other=settings;
+  ++other.terrain.seed;
+  const auto alternate=build_editable_stage(other,pool,limit);
+  if(!alternate||publish(stage_glb_hash(alternate.glb))) return 80;
+  const auto rejected_stage=[&](const EditableStage& candidate,const std::string& digest) {
+   return !publish_editable_stage(candidate,provenance,digest,7U,{studio::Studio::Game},
+            {studio::GameProfile::PlatformerMetroidvania},registry)&&registry.size()==0U;
+  };
+  auto mixed=stage;
+  mixed.glb=alternate.glb;
+  if(!rejected_stage(mixed,stage_glb_hash(mixed.glb))) return 81;
+  mixed=stage; mixed.bundle=alternate.bundle;
+  if(!rejected_stage(mixed,hash)) return 82;
+  mixed=stage; ++mixed.settings.scatter.seed;
+  if(!rejected_stage(mixed,hash)) return 83;
+  mixed=stage; mixed.settings.budget.max_vertices=1U;
+  if(validate_editable_stage(mixed).error!=Error::VertexBudgetExceeded||
+     !rejected_stage(mixed,hash)||prepare_stage_draw(mixed,pool).packet) return 84;
+  if(publish_editable_stage(stage,provenance,hash,0U,{studio::Studio::Game},
+      {studio::GameProfile::PlatformerMetroidvania},registry)||registry.size()!=0U) return 85;
+ }
  if(!publish(hash)) return 6;
  if(store_stage_glb(root,glb,registry,settings.stage_id,7U,sim::EngineId::Fighting,catalog)!=
     StoreError::NotApproved) return 7;
@@ -82,7 +105,7 @@ int main() {
                                 Profile::SurvivalHorror,Profile::SimMake};
  for(std::size_t i=0;i<profiles.size();++i) {
   studio::SharedAssetRegistry scoped;
-  if(!publish_stage(*stage.bundle,provenance,hash,relative,{studio::Studio::Game},{profiles[i]},scoped))
+  if(!publish_editable_stage(stage,provenance,hash,7U,{studio::Studio::Game},{profiles[i]},scoped))
    return 55;
   for(const auto& descriptor:sim::engines) {
    const auto folder=tmp/("engine-"+std::to_string(i)+"-"+std::to_string(static_cast<unsigned>(descriptor.id)));
@@ -225,7 +248,7 @@ int main() {
   auto approval=provenance;
   approval.artifact_id=revised.stage_id;
   const auto digest=stage_glb_hash(next.glb);
-  if(digest==hash||!publish_stage(*next.bundle,approval,digest,stage_glb_path(9U),
+  if(digest==hash||!publish_editable_stage(next,approval,digest,9U,
      {studio::Studio::Game},{studio::GameProfile::PlatformerMetroidvania},registry)) return 45;
   const auto page=restored.project->search_assets({});
   if(page.items.size()!=1U||page.items.front()->id!=7U) return 46;
@@ -331,6 +354,9 @@ int main() {
     pool->telemetry().total_allocated_bytes!=charged) return 39;
  if(!pool->update_platform_snapshot(mtb::memory::UmaPlatformSnapshot{})) return 40;
  auto bad=record;
+ bad.content_hash[7]='z';
+ if(reopen_stage_glb(root,bad,{},limit).status.error!=Error::InvalidBundle) return 86;
+ bad=record;
  bad.relative_source="../stage_7.glb";
  if(reopen_stage_glb(root,bad,pool,limit).status) return 23;
  bad=record; bad.state=sim::AssetState::Pending;

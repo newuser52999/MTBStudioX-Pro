@@ -14,6 +14,12 @@ enum class StoreError : std::uint8_t {
 [[nodiscard]] std::string stage_glb_hash(const StagedGlb&);
 [[nodiscard]] std::string stage_glb_path(std::uint64_t id);
 
+// The digest must come from the reviewed export. No registry mutation if
+// any part of the editable stage has changed since that review.
+[[nodiscard]] studio::Result publish_editable_stage(const EditableStage&,
+ const creative::ArtifactProvenance&,const std::string& reviewed_digest,std::uint64_t asset_id,
+ const std::vector<studio::Studio>&,const std::vector<studio::GameProfile>&,studio::SharedAssetRegistry&);
+
 // Host owns exclusive project mutation. Register only after the new file is
 // complete. Persist the updated catalog with the existing V9 project writer.
 [[nodiscard]] StoreError store_stage_glb(const std::filesystem::path& root,
