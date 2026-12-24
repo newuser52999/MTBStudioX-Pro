@@ -1,6 +1,5 @@
 #include "mtbx/hi/local_inference_runtime.hpp"
 #include <algorithm>
-
 namespace mtbx::hi::patch05 {
 bool LocalInferenceRuntime::is_loopback_endpoint(std::string_view url) noexcept {
     return url == "http://127.0.0.1:52625" || url == "http://localhost:52625";
@@ -9,8 +8,7 @@ RuntimeStatus LocalInferenceRuntime::validate_config(const RuntimeConfig& config
     if (!config.enabled) return RuntimeStatus::Disabled;
     if (!config.task_approved) return RuntimeStatus::PermissionDenied;
     if (!is_loopback_endpoint(config.base_url)) return RuntimeStatus::InvalidEndpoint;
-    if (config.timeout.count() <= 0 || config.timeout > std::chrono::minutes(5))
-        return RuntimeStatus::InvalidRequest;
+    if (config.timeout.count() <= 0 || config.timeout > std::chrono::minutes(5)) return RuntimeStatus::InvalidRequest;
     return RuntimeStatus::Ok;
 }
 RuntimeResult LocalInferenceRuntime::discover_models(const RuntimeConfig& config) noexcept {
@@ -18,43 +16,31 @@ RuntimeResult LocalInferenceRuntime::discover_models(const RuntimeConfig& config
     if (valid != RuntimeStatus::Ok) return RuntimeResult{valid, {}};
     RuntimeResult result = transport_.list_models(config.base_url, config.timeout, kMaxModelCount);
     if (result.models.size() > kMaxModelCount) {
-        result.models.clear();
-        result.status = RuntimeStatus::ResponseTooLarge;
-        return result;
+        result.models.clear(); result.status = RuntimeStatus::ResponseTooLarge; return result;
     }
     if (result.status == RuntimeStatus::Ok) {
         for (const ModelInfo& model : result.models) {
-            if (model.id.empty()) {
-                result.models.clear();
-                result.status = RuntimeStatus::TransportError;
-                break;
-            }
+            if (model.id.empty()) { result.models.clear(); result.status = RuntimeStatus::TransportError; break; }
         }
     }
     return result;
 }
-InferenceResponse LocalInferenceRuntime::run(
-    const RuntimeConfig& config, const InferenceRequest& request,
-    const std::vector<ModelInfo>& discovered_models,
-    const volatile bool* cancellation_flag) noexcept {
+InferenceResponse LocalInferenceRuntime::run(const RuntimeConfig& config, const InferenceRequest& request,
+    const std::vector<ModelInfo>& discovered_models, const std::atomic_bool* cancellation_flag) noexcept {
     const RuntimeStatus valid = validate_config(config);
     if (valid != RuntimeStatus::Ok) return InferenceResponse{valid, {}, 0u, 0u};
-    if (cancellation_flag != nullptr && *cancellation_flag)
+    if (cancellation_flag != nullptr && cancellation_flag->load(std::memory_order_acquire))
         return InferenceResponse{RuntimeStatus::Cancelled, {}, 0u, 0u};
-    if (request.model_id.empty() || request.prompt.empty() ||
-        request.prompt.size() > kMaxPromptBytes || request.max_output_tokens == 0u ||
-        request.max_output_tokens > 32768u)
+    if (request.model_id.empty() || request.prompt.empty() || request.prompt.size() > kMaxPromptBytes ||
+        request.max_output_tokens == 0u || request.max_output_tokens > 32768u)
         return InferenceResponse{RuntimeStatus::InvalidRequest, {}, 0u, 0u};
     const bool known_model = std::any_of(discovered_models.begin(), discovered_models.end(),
         [&request](const ModelInfo& model) { return model.id == request.model_id; });
     if (!known_model) return InferenceResponse{RuntimeStatus::ModelNotFound, {}, 0u, 0u};
-    InferenceResponse response = transport_.infer(
-        config.base_url, request, config.timeout, kMaxResponseBytes, cancellation_flag);
+    InferenceResponse response = transport_.infer(config.base_url, request, config.timeout, kMaxResponseBytes, cancellation_flag);
     if (response.text.size() > kMaxResponseBytes) {
-        response.text.clear();
-        response.status = RuntimeStatus::ResponseTooLarge;
-        response.prompt_tokens = 0u;
-        response.output_tokens = 0u;
+        response.text.clear(); response.status = RuntimeStatus::ResponseTooLarge;
+        response.prompt_tokens = 0u; response.output_tokens = 0u;
     }
     return response;
 }
