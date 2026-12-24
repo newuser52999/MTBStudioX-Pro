@@ -25,9 +25,10 @@ std::string ContextualLearningSearch::compose_query(const TaskContext& context,
         &context.compiler,&context.constraints,&context.error_signature};
     for(const auto* field:fields) {
         if(field->empty()||query.size()>=max_characters) continue;
-        const std::size_t separator=query.empty()?0u:1u;
-        if(separator>max_characters-query.size()) break;
-        query.push_back(' ');
+        if(!query.empty()) {
+            if(query.size()>=max_characters) break;
+            query.push_back(' ');
+        }
         const std::size_t remaining=max_characters-query.size();
         query.append(field->substr(0,remaining));
     }
