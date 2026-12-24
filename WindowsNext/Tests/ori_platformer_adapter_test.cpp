@@ -33,6 +33,13 @@ int main() {
     no_accel.gravity=0; no_accel.max_fall_speed=1.0e308;
     if(ori::step(overflow,ori,no_accel,{0.0,false,false},false,0.05)) return 16;
     if(overflow.x!=before.x||overflow.vx!=before.vx) return 17;
+    Motion wall; wall.vy=30.0; wall.grounded=false;
+    if(!wall_slide(wall,true,-1,ori)||wall.vy!=ori.wall_slide_speed) return 20;
+    if(!wall_jump(wall,true,-1,ori)||wall.vx!=-ori.wall_jump_horizontal_speed||
+       wall.vy!=-ori.wall_jump_vertical_speed) return 21;
+    const Motion wall_before=wall;
+    if(wall_jump(wall,false,-1,ori)) return 22;
+    if(wall.vx!=wall_before.vx||wall.vy!=wall_before.vy) return 23;
     Motion grapple_overflow; grapple_overflow.x=1.0e308;
     const Motion grapple_before=grapple_overflow;
     if(ori::grapple_reel(grapple_overflow,-1.0e308,0.0,1.0/120.0,ori)) return 18;
