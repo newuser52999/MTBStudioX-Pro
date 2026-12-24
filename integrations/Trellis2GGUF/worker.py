@@ -115,8 +115,6 @@ def load_runtime(comfy, quant):
     for path in (comfy / "folder_paths.py", manager_file, extension / "trellis2_gguf" / "pipelines" / "__init__.py"):
         if not path.is_file():
             raise FileNotFoundError(f"Missing local runtime file: {path}")
-    os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1",
-                      ATTN_BACKEND="xformers", SPARSE_ATTN_BACKEND="xformers")
     # ComfyUI reads process arguments at import time. Do not pass editor flags.
     sys.argv = [sys.argv[0]]
     sys.path[:0] = [str(comfy), str(extension)]
@@ -219,6 +217,10 @@ def main():
     parser.add_argument("--output", type=Path)
     parser.add_argument("--quant", choices=QUANTS, required=True)
     args = parser.parse_args()
+    # Libraries can cache Hub settings on first import, including during the
+    # runtime check. Keep this inside the CLI so setup_models can opt in online.
+    os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1",
+                      ATTN_BACKEND="xformers", SPARSE_ATTN_BACKEND="xformers")
     if args.check_runtime:
         if args.front or args.output:
             parser.error("Runtime check takes no input or output files")
@@ -226,6 +228,10 @@ def main():
         return
     if not args.front or not args.output:
         parser.error("Generation requires --front and --output")
+    # Avoid loading weights for a job that cannot publish its result. Keep
+    # exclusive creation below in case another file appears during inference.
+    if args.output.exists() or args.output.is_symlink():
+        raise FileExistsError(f"Output already exists: {args.output}")
     image, digest = prepare(args.front)
     vertices, faces = generate(args.model.resolve(), image, args.quant)
     data = encode(vertices, faces, digest, args.quant)

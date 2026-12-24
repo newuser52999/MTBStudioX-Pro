@@ -1,6 +1,7 @@
 """Offline adapter checks using synthetic PNGs and meshes, without CUDA."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -15,6 +16,9 @@ import worker
 
 class TrellisTest(unittest.TestCase):
     def setUp(self):
+        env = patch.dict(os.environ)
+        env.start()
+        self.addCleanup(env.stop)
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
@@ -78,10 +82,11 @@ class TrellisTest(unittest.TestCase):
         argv = ["worker", "--approved", "--model", str(self.root), "--front", str(self.png),
                 "--output", str(dest), "--quant", "Q8_0"]
         with patch.object(sys, "argv", argv), patch.object(
-                worker, "generate", return_value=(box.vertices, box.faces)):
+                worker, "generate", return_value=(box.vertices, box.faces)) as generate:
             worker.main()
             with self.assertRaises(FileExistsError):
                 worker.main()
+            generate.assert_called_once()
         data = dest.read_bytes()
         tree = json.loads(data[20:20+int.from_bytes(data[12:16], "little")])
         self.assertIn(worker.REVISION, str(tree))
@@ -110,6 +115,35 @@ class TrellisTest(unittest.TestCase):
         manager.resolve_local_path.return_value = ("config.json", "fallback.gguf", True)
         with self.assertRaisesRegex(RuntimeError, "Unexpected Aero-Ex model selection"):
             worker.check_resolution(manager, self.root, "Q6_K")
+
+    def test_offline_before_dependency_imports(self):
+        argv = ["worker", "--check-runtime", "--model", str(self.root), "--quant", "Q4_K_M"]
+        keys = ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE", "HF_HUB_DISABLE_TELEMETRY")
+        os.environ.update(dict.fromkeys(keys, "0"))
+        observed = []
+        def observe(name):
+            observed.append((name, tuple(os.environ[key] for key in keys)))
+
+        with patch.object(sys, "argv", argv), patch.object(worker, "load_runtime", return_value=(Mock(), Mock())), \
+                patch.object(worker, "required_files", return_value={}), patch("builtins.print"), \
+                patch("importlib.import_module", side_effect=observe):
+            worker.main()
+        self.assertTrue(observed)
+        for name, flags in observed:
+            self.assertEqual(flags, ("1", "1", "1"), name)
+
+    def test_output_created_during_generation_is_preserved(self):
+        dest = self.root / "new.glb"
+        argv = ["worker", "--approved", "--model", str(self.root), "--front", str(self.png),
+                "--output", str(dest), "--quant", "Q6_K"]
+        def generate(*args):
+            dest.write_bytes(b"other job")
+            box = trimesh.creation.box()
+            return box.vertices, box.faces
+        with patch.object(sys, "argv", argv), patch.object(worker, "generate", side_effect=generate):
+            with self.assertRaises(FileExistsError):
+                worker.main()
+        self.assertEqual(dest.read_bytes(), b"other job")
 
     def test_runtime_check_never_generates(self):
         argv = ["worker", "--check-runtime", "--model", str(self.root), "--quant", "Q4_K_M"]
