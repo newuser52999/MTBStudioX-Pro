@@ -107,7 +107,8 @@ Result execute(const Request& request) {
   args.push_back(executable.string().replace(0,root.string().size(),"/workspace"));
   args.insert(args.end(),request.arguments.begin(),request.arguments.end());
   std::vector<char*> argv;argv.reserve(args.size()+1u);
-  for(auto& a:args) { argv.push_back(a.data()); }\n  argv.push_back(nullptr);
+  for(auto& a:args) { argv.push_back(a.data()); }
+  argv.push_back(nullptr);
   char env_path[]="PATH=/usr/bin:/bin";char env_home[]="HOME=/workspace";char env_lang[]="LANG=C";
   char* envp[]{env_path,env_home,env_lang,nullptr};
   execve(bwrap.c_str(),argv.data(),envp);
