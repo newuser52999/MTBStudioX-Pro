@@ -76,10 +76,11 @@ int main() {
   downgraded_reference.verified = false;
   downgraded_reference.confidence = 100;
   downgraded_reference.timestamp = 1000;
+  const auto retained_verified = evidence_kb.search_bm25(
+      "verified formula benchmark", StudioDomain::Shared, false, 1, true);
   check(!evidence_kb.upsert(downgraded_reference) &&
-        evidence_kb.search_bm25("verified formula benchmark", StudioDomain::Shared,
-                                false, 1, true).front().entry.content ==
-          verified_reference.content,
+        !retained_verified.empty() &&
+        retained_verified.front().entry.content == verified_reference.content,
     "Unverified update cannot overwrite an existing verified knowledge record");
 
   auto weaker_confidence = verified_reference;
@@ -93,10 +94,11 @@ int main() {
   improved_reference.content = "Improved verified formula and benchmark evidence.";
   improved_reference.confidence = 98;
   improved_reference.timestamp = 101;
-  check(evidence_kb.upsert(improved_reference) &&
-        evidence_kb.search_bm25("improved verified formula", StudioDomain::Shared,
-                                false, 1, true).front().entry.content ==
-          improved_reference.content,
+  const bool improved_upsert = evidence_kb.upsert(improved_reference);
+  const auto improved_hits = evidence_kb.search_bm25(
+      "improved verified formula", StudioDomain::Shared, false, 1, true);
+  check(improved_upsert && !improved_hits.empty() &&
+        improved_hits.front().entry.content == improved_reference.content,
     "Higher-confidence verified update replaces older knowledge");
 
   auto stale_reference = improved_reference;
