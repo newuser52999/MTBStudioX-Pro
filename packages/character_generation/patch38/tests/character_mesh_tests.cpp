@@ -24,6 +24,36 @@ int main() {
   const double sz=a.normal.z+b.normal.z+c.normal.z;
   if(nx*sx+ny*sy+nz*sz<=0.0) return 15;
  }
+ const std::size_t vertices_per_joint=
+  static_cast<std::size_t>(character::MeshSettings{}.latitude_rings+1U)*
+  static_cast<std::size_t>(character::MeshSettings{}.longitude_segments+1U);
+ for(std::size_t joint_index=0;joint_index<rig.rig.joints.size();++joint_index) {
+  const auto& joint=rig.rig.joints[joint_index];
+  double radius=recipe.height*0.07;
+  const auto& name=joint.name;
+  if(name=="pelvis") radius=recipe.hip_width*0.52;
+  else if(name=="spine"||name=="chest") radius=recipe.shoulder_width*0.48;
+  else if(name=="head") radius=recipe.height*0.105;
+  else if(name.find("shoulder")!=std::string::npos) radius=recipe.shoulder_width*0.20;
+  else if(name.find("elbow")!=std::string::npos) radius=recipe.arm_length*0.105;
+  else if(name.find("hand")!=std::string::npos) radius=recipe.arm_length*0.095;
+  else if(name.find("hip")!=std::string::npos) radius=recipe.hip_width*0.23;
+  else if(name.find("foot")!=std::string::npos) radius=recipe.leg_length*0.12;
+  else if(name=="neck") radius=recipe.height*0.045;
+  const double rx=radius;
+  const double ry=(name=="head"||name=="chest"||name=="pelvis")?radius*1.25:radius;
+  const double rz=radius*0.78;
+  for(std::size_t local=0;local<vertices_per_joint;++local) {
+   const auto& vertex=mesh.mesh.vertices[joint_index*vertices_per_joint+local];
+   const double gx=(vertex.position.x-joint.bind_position.x)/(rx*rx);
+   const double gy=(vertex.position.y-joint.bind_position.y)/(ry*ry);
+   const double gz=(vertex.position.z-joint.bind_position.z)/(rz*rz);
+   const double gl=std::sqrt(gx*gx+gy*gy+gz*gz);
+   if(!std::isfinite(gl)||gl<=0.0) return 16;
+   const double alignment=(vertex.normal.x*gx+vertex.normal.y*gy+vertex.normal.z*gz)/gl;
+   if(alignment<1.0-1.0e-8) return 17;
+  }
+ }
  for(const auto& v:mesh.mesh.vertices) {
   const double n=std::sqrt(v.normal.x*v.normal.x+v.normal.y*v.normal.y+v.normal.z*v.normal.z);
   if(!std::isfinite(n)||std::abs(n-1.0)>1.0e-8) return 5;
@@ -54,5 +84,5 @@ int main() {
     if(vertex.skin.weights[slot]!=0.0||vertex.skin.joints[slot]!=0U) return 14;
   }
  }
- std::cout<<"character_mesh_tests: 15 checks passed\n"; return 0;
+ std::cout<<"character_mesh_tests: 17 checks passed\n"; return 0;
 }
