@@ -1,0 +1,27 @@
+#pragma once
+#include "mtbx/production/stage_glb.hpp"
+#include "Core/sim_make_asset_catalog.hpp"
+#include <filesystem>
+
+namespace mtbx::production {
+enum class StoreError : std::uint8_t {
+ None, InvalidRecord, NotApproved, InvalidRoot, AlreadyExists, WriteFailed, CatalogRejected
+};
+
+// Use these exact values as the content hash and storage URI in publish_stage.
+// An empty hash means the GLB or digest operation was invalid.
+[[nodiscard]] std::string stage_glb_hash(const StagedGlb&);
+[[nodiscard]] std::string stage_glb_path(std::uint64_t id);
+
+// Host owns exclusive project mutation. Register only after the new file is
+// complete. Persist the updated catalog with the existing V9 project writer.
+[[nodiscard]] StoreError store_stage_glb(const std::filesystem::path& root,
+ const StagedGlb&,const studio::SharedAssetRegistry&,const std::string& stage_id,
+ std::uint64_t id,mtb::sim_make::EngineId,mtb::sim_make::AssetCatalog&);
+
+// Load only an imported stage at the fixed relative path for this record.
+// Digest verification detects corruption. Project metadata must be trusted.
+[[nodiscard]] StagedGlb reopen_stage_glb(const std::filesystem::path& root,
+ const mtb::sim_make::AssetRecord&,std::shared_ptr<mtb::memory::MtbUmaMemoryManager>,
+ std::uint64_t max_output_bytes);
+} // namespace mtbx::production

@@ -1,0 +1,159 @@
+#include "mtbx/production/stage_asset_store.hpp"
+#include "Core/path_within.hpp"
+#include "AppShell/atomic_file.hpp"
+#include "integrations/GeometryProviderRegistry/glb.hpp"
+#include <array>
+#include <fstream>
+#include <optional>
+#ifdef _WIN32
+#include <bcrypt.h>
+#else
+#include <openssl/evp.h>
+#endif
+
+namespace mtbx::production {
+namespace {
+namespace fs=std::filesystem;
+namespace sim=mtb::sim_make;
+using Bytes=std::vector<unsigned char>;
+std::optional<studio::GameProfile> profile(sim::EngineId engine) {
+ switch(engine) {
+ case sim::EngineId::Fighting: return studio::GameProfile::BeatEmUpFighting;
+ case sim::EngineId::Platformer: return studio::GameProfile::PlatformerMetroidvania;
+ case sim::EngineId::SurvivalHorror: return studio::GameProfile::SurvivalHorror;
+ case sim::EngineId::TransportTycoon: return studio::GameProfile::SimMake;
+ }
+ return std::nullopt;
+}
+bool valid_label(const std::string& value) {
+ if(value.empty()||value.size()>128U) return false;
+ for(char c:value) if(static_cast<unsigned char>(c)<32U) return false;
+ return true;
+}
+// A project asset path never comes from an arbitrary catalog string. Check
+// each existing component before creating children or reading a target.
+std::optional<fs::path> location(const fs::path& root,std::uint64_t id,bool create) {
+ std::error_code ec;
+ if(!root.is_absolute()||!fs::is_directory(root,ec)||ec) return {};
+ const auto base=fs::canonical(root,ec);
+ if(ec) return {};
+ auto dir=base;
+ for(const char* name:{"Assets","Stages"}) {
+  dir/=name;
+  if(create) {
+   fs::create_directory(dir,ec);
+   if(ec) return {};
+  }
+  if(fs::symlink_status(dir,ec).type()!=fs::file_type::directory||ec) return {};
+  const auto actual=fs::canonical(dir,ec);
+  if(ec||!mtb::path_is_within(actual,base)||actual!=dir) return {};
+ }
+ return dir/fs::path(stage_glb_path(id)).filename();
+}
+bool place_new(const fs::path& temp,const fs::path& target) {
+#ifdef _WIN32
+ return MoveFileW(temp.c_str(),target.c_str())!=0;
+#else
+ // Plain POSIX rename would replace a file created after the existence check.
+ std::error_code ec;
+ fs::create_hard_link(temp,target,ec);
+ if(ec) return false;
+ fs::remove(temp,ec);
+ return true;
+#endif
+}
+}
+
+std::string stage_glb_path(std::uint64_t id) {
+ return "Assets/Stages/stage_"+std::to_string(id)+".glb";
+}
+std::string stage_glb_hash(const StagedGlb& glb) {
+ if(!glb.status||!glb.bytes||!mtb::geometry::glb_container_valid(*glb.bytes)) return {};
+ const auto& bytes=*glb.bytes;
+ std::array<unsigned char,32> digest{};
+#ifdef _WIN32
+ BCRYPT_ALG_HANDLE handle=nullptr;
+ if(BCryptOpenAlgorithmProvider(&handle,BCRYPT_SHA256_ALGORITHM,nullptr,0)<0) return {};
+ // BCryptHash's input buffer is read-only despite the legacy PUCHAR signature.
+ const auto status=BCryptHash(handle,nullptr,0,const_cast<PUCHAR>(bytes.data()),
+  static_cast<ULONG>(bytes.size()),digest.data(),static_cast<ULONG>(digest.size()));
+ BCryptCloseAlgorithmProvider(handle,0);
+ if(status<0) return {};
+#else
+ unsigned int count=0;
+ if(EVP_Digest(bytes.data(),bytes.size(),digest.data(),&count,EVP_sha256(),nullptr)!=1||
+    count!=digest.size()) return {};
+#endif
+ constexpr char hex[]="0123456789abcdef";
+ std::string hash="sha256:";
+ for(auto byte:digest) {
+  hash+=hex[byte>>4U];
+  hash+=hex[byte&15U];
+ }
+ return hash;
+}
+
+StoreError store_stage_glb(const fs::path& root,const StagedGlb& glb,
+ const studio::SharedAssetRegistry& registry,const std::string& stage_id,
+ std::uint64_t id,sim::EngineId engine,sim::AssetCatalog& catalog) {
+ const auto target_profile=profile(engine);
+ if(!id||!target_profile||!valid_label(stage_id)||!glb.status||!glb.bytes) return StoreError::InvalidRecord;
+ if(catalog.find(id)||catalog.find_by_name(engine,stage_id)) return StoreError::AlreadyExists;
+ const auto* published=registry.find(stage_id);
+ const auto relative=stage_glb_path(id);
+ if(!published||published->kind!=studio::AssetKind::Stage||published->storage_uri!=relative||
+    !registry.assign({stage_id,studio::Studio::Game,*target_profile},published->estimated_memory_bytes)||
+    published->content_hash!=stage_glb_hash(glb)) return StoreError::NotApproved;
+ for(const auto& item:catalog.records()) if(item.relative_source==relative) return StoreError::AlreadyExists;
+ const sim::AssetRecord record{id,engine,sim::AssetKind::Stage,stage_id,relative,
+                               published->content_hash,sim::AssetState::Imported};
+ const auto path=location(root,id,true);
+ if(!path) return StoreError::InvalidRoot;
+ std::error_code ec;
+ const auto type=fs::symlink_status(*path,ec).type();
+ if(type!=fs::file_type::not_found) return StoreError::AlreadyExists;
+ const auto writer=[&](const fs::path& temp) {
+  std::ofstream out(temp,std::ios::binary);
+  out.write(reinterpret_cast<const char*>(glb.bytes->data()),static_cast<std::streamsize>(glb.bytes->size()));
+  out.close();
+  return out.good();
+ };
+ if(!mtb::app::save_atomically(*path,writer,place_new)) return StoreError::WriteFailed;
+ try {
+  if(catalog.add(record)) return StoreError::None;
+ } catch(...) {
+  fs::remove(*path,ec);
+  throw;
+ }
+ fs::remove(*path,ec);
+ return StoreError::CatalogRejected;
+}
+
+StagedGlb reopen_stage_glb(const fs::path& root,const sim::AssetRecord& record,
+ std::shared_ptr<mtb::memory::MtbUmaMemoryManager> manager,std::uint64_t max_output_bytes) {
+ if(!record.id||!profile(record.engine)||record.kind!=sim::AssetKind::Stage||
+    record.state!=sim::AssetState::Imported||!valid_label(record.logical_name)||
+    record.relative_source!=stage_glb_path(record.id)||record.content_hash.size()!=71U)
+  return {{Error::InvalidBundle,"invalid V9 stage record"},{}};
+ const auto path=location(root,record.id,false);
+ std::error_code ec;
+ if(!path||fs::symlink_status(*path,ec).type()!=fs::file_type::regular||ec)
+  return {{Error::InvalidBundle,"stage asset missing or unsafe"},{}};
+ const auto size=fs::file_size(*path,ec);
+ if(ec||size<24U||size>128U*1024U*1024U||size>max_output_bytes)
+  return {{Error::MemoryBudgetExceeded,"invalid stage asset size or budget"},{}};
+ auto owner=detail::StageStorage<Bytes>::reserve(std::move(manager),"V9E-reopen",size);
+ if(!owner) return {{Error::SharedMemoryDenied,"shared UMA reservation denied"},{}};
+ auto& bytes=owner->data;
+ bytes.resize(static_cast<std::size_t>(size));
+ if(bytes.capacity()>size) return {{Error::MemoryBudgetExceeded,"stage capacity exceeds reservation"},{}};
+ std::ifstream in(*path,std::ios::binary);
+ if(!in.read(reinterpret_cast<char*>(bytes.data()),static_cast<std::streamsize>(size))||
+    in.peek()!=std::char_traits<char>::eof()||in.bad())
+  return {{Error::InvalidBundle,"stage file changed or read failed"},{}};
+ StagedGlb loaded{{},std::shared_ptr<const Bytes>(owner,&bytes)};
+ if(stage_glb_hash(loaded)!=record.content_hash)
+  return {{Error::InvalidBundle,"stage GLB or content hash mismatch"},{}};
+ return loaded;
+}
+} // namespace mtbx::production
