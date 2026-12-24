@@ -8,6 +8,7 @@ add_library(mtb_hi_appcontainer_launcher
  ../patch32n/src/windows_job_controls.cpp)
 target_include_directories(mtb_hi_appcontainer_launcher PUBLIC include ../patch32n/include)
 if(WIN32)
+ target_compile_definitions(mtb_hi_appcontainer_launcher PRIVATE _WIN32_WINNT=0x0A00 WINVER=0x0A00)
  target_link_libraries(mtb_hi_appcontainer_launcher PRIVATE userenv advapi32)
 endif()
 if(MSVC)
