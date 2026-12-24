@@ -60,5 +60,33 @@ int main() {
  const auto denied=registry.assign({"forest-stage-v1",studio::Studio::Movie,
   studio::GameProfile::None},a.bundle.estimated_memory_bytes);
  if(denied.error!=studio::Error::StudioNotPermitted) return 18;
- std::cout<<"stage_builder_tests: 18 checks passed\n"; return 0;
+ // Sparse scatter still retains its requested allocation.
+ s=settings(); s.scatter.min_spacing=1000.0;
+ const auto sparse=production::prepare_stage(s);
+ if(!sparse.status||sparse.bundle.placements.size()!=1U) return 19;
+ const auto& bundle=sparse.bundle;
+ const auto allocated=static_cast<std::uint64_t>(bundle.terrain_mesh.vertices.capacity())*sizeof(procgen::MeshVertex)+
+  static_cast<std::uint64_t>(bundle.terrain_mesh.indices.capacity())*sizeof(std::uint32_t)+
+  static_cast<std::uint64_t>(bundle.terrain.heights.capacity())*sizeof(double)+
+  static_cast<std::uint64_t>(bundle.terrain.normals.capacity())*sizeof(procgen::Vec3)+
+  static_cast<std::uint64_t>(bundle.placements.capacity())*sizeof(procgen::Placement);
+ if(bundle.estimated_memory_bytes!=allocated) return 20;
+ s.budget.max_memory_bytes=allocated;
+ if(!production::prepare_stage(s).status) return 21;
+ s.budget.max_memory_bytes=allocated-1U;
+ const auto rejected=production::prepare_stage(s);
+ if(rejected.status.error!=production::Error::MemoryBudgetExceeded||
+    !rejected.bundle.stage_id.empty()||!rejected.bundle.terrain.heights.empty()) return 22;
+ // A budget rejection must precede generator parameter evaluation.
+ s=settings(); s.terrain.frequency=0.0; s.budget.max_vertices=10U;
+ if(production::prepare_stage(s).status.error!=production::Error::VertexBudgetExceeded) return 23;
+ s=settings(); s.terrain.frequency=0.0; s.budget.max_triangles=10U;
+ if(production::prepare_stage(s).status.error!=production::Error::TriangleBudgetExceeded) return 24;
+ s=settings(); s.terrain.frequency=0.0; s.budget.max_memory_bytes=10U;
+ if(production::prepare_stage(s).status.error!=production::Error::MemoryBudgetExceeded) return 25;
+ s=settings(); s.terrain.samples_x=0xffffffffU; s.terrain.samples_z=0xffffffffU;
+ if(production::prepare_stage(s).status.error!=production::Error::TerrainGenerationFailed) return 26;
+ s=settings(); s.scatter.requested_count=4097U;
+ if(production::prepare_stage(s).status.error!=production::Error::ScatterGenerationFailed) return 27;
+ std::cout<<"stage_builder_tests: 27 numbered checks passed\n"; return 0;
 }
