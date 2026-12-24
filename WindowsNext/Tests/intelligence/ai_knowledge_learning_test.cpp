@@ -63,6 +63,48 @@ int main() {
   check(!kb_reloaded.search_bm25("BM25 retrieval", StudioDomain::Shared, false, 2, true).empty(),
     "Reloaded knowledge remains searchable after serialization round-trip");
 
+  EnhancedKnowledgeBase evidence_kb;
+  const KnowledgeEntry verified_reference{
+    "doc:stable-evidence", "shared", "Verified algorithm reference",
+    "Verified formula and benchmark evidence must not be silently downgraded.",
+    {"verified", "algorithm"}, "test:verified", true, 95, 100};
+  check(evidence_kb.upsert(verified_reference),
+    "Insert verified knowledge reference");
+  auto downgraded_reference = verified_reference;
+  downgraded_reference.content = "Unverified replacement with weaker evidence.";
+  downgraded_reference.source = "test:unverified";
+  downgraded_reference.verified = false;
+  downgraded_reference.confidence = 100;
+  downgraded_reference.timestamp = 1000;
+  check(!evidence_kb.upsert(downgraded_reference) &&
+        evidence_kb.search_bm25("verified formula benchmark", StudioDomain::Shared,
+                                false, 1, true).front().entry.content ==
+          verified_reference.content,
+    "Unverified update cannot overwrite an existing verified knowledge record");
+
+  auto weaker_confidence = verified_reference;
+  weaker_confidence.content = "Lower confidence verified replacement.";
+  weaker_confidence.confidence = 94;
+  weaker_confidence.timestamp = 200;
+  check(!evidence_kb.upsert(weaker_confidence),
+    "Lower-confidence verified update is rejected");
+
+  auto improved_reference = verified_reference;
+  improved_reference.content = "Improved verified formula and benchmark evidence.";
+  improved_reference.confidence = 98;
+  improved_reference.timestamp = 101;
+  check(evidence_kb.upsert(improved_reference) &&
+        evidence_kb.search_bm25("improved verified formula", StudioDomain::Shared,
+                                false, 1, true).front().entry.content ==
+          improved_reference.content,
+    "Higher-confidence verified update replaces older knowledge");
+
+  auto stale_reference = improved_reference;
+  stale_reference.content = "Stale timestamp replacement.";
+  stale_reference.timestamp = 100;
+  check(!evidence_kb.upsert(stale_reference),
+    "Older same-confidence update cannot replace newer knowledge");
+
   const auto concurrent_file = dir / "concurrent.mtblearn";
   std::atomic_bool write_failed{false};
   std::vector<std::thread> file_writers;
