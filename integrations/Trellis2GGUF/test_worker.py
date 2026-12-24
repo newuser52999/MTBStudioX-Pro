@@ -110,6 +110,24 @@ class TrellisTest(unittest.TestCase):
         for message in ("pipeline.json", "Q6_K.gguf", "No CUDA", "missing dependency"):
             self.assertIn(message, str(caught.exception))
 
+    def test_collapsed_triangles(self):
+        vertices = np.array([[0, 0, 0], [1, 0, 0], [2, 0, 0], [1, 1, 0],
+                             [1 + 1e-10, 1, 0]], dtype=float)
+        for face in ([0, 0, 1], [0, 1, 2], [0, 3, 4]):
+            with self.assertRaisesRegex(ValueError, "non-degenerate"):
+                worker.encode(vertices, [face], "test", "Q4_K_M")
+
+    def test_mixed_mesh_across_chunk_boundary(self):
+        vertices = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [90, 0, 0]])
+        faces = np.zeros((65537, 3), dtype=np.int32)
+        faces[-1] = [0, 1, 2]
+        dest = self.root / "clean.glb"
+        dest.write_bytes(worker.encode(vertices, faces, "test", "Q6_K"))
+        mesh = trimesh.load(dest, force="mesh", process=False)
+        self.assertEqual(len(mesh.faces), 1)
+        self.assertEqual(len(mesh.vertices), 3)
+        np.testing.assert_allclose(mesh.extents, [1, 0, 1])
+
     def test_invalid_geometry(self):
         v = np.eye(3)
         for f in [np.array([[0, 1, 3]]), np.array([[-1, 1, 2]]), np.zeros((1, 3))]:

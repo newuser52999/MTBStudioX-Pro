@@ -143,15 +143,29 @@ def generate(comfy, image, quant):
 def encode(vertices, faces, digest, quant):
     import numpy as np
     import trimesh
-    if not (0 < len(vertices) <= 2_000_000 and 0 < len(faces) <= 4_000_000
+    vertices, faces = np.asarray(vertices), np.asarray(faces)
+    if not (vertices.ndim == faces.ndim == 2 and vertices.dtype.kind in "fiu"
+            and 0 < len(vertices) <= 2_000_000 and 0 < len(faces) <= 4_000_000
             and vertices.shape[1:] == faces.shape[1:] == (3,) and np.isfinite(vertices).all()
             and np.max(np.abs(vertices)) <= 100 and np.issubdtype(faces.dtype, np.integer)
             and faces.min() >= 0 and faces.max() < len(vertices)):
         raise ValueError("Invalid or oversized generated mesh.")
     # Rotate Z-up to glTF Y-up without reflecting the triangle winding.
-    xyz = vertices[:, [0, 2, 1]].copy()
+    xyz = vertices[:, [0, 2, 1]].astype(np.float32)
     xyz[:, 2] *= -1
-    scene = trimesh.Scene(trimesh.Trimesh(vertices=xyz, faces=faces, process=False))
+    # Test the coordinates at GLB precision. A valid double-precision triangle
+    # can become a line on export. Bound temporary arrays on large meshes.
+    keep = np.empty(len(faces), dtype=bool)
+    for start in range(0, len(faces), 65536):
+        chunk = faces[start:start + 65536]
+        triangles = xyz[chunk].astype(np.float64)
+        a, b, c = triangles.transpose(1, 0, 2)
+        keep[start:start + len(chunk)] = np.any(np.cross(b - a, c - a) != 0, axis=1)
+    if not keep.any():
+        raise ValueError("Generated mesh has no non-degenerate triangles.")
+    mesh = trimesh.Trimesh(vertices=xyz, faces=faces[keep], process=False)
+    mesh.remove_unreferenced_vertices()
+    scene = trimesh.Scene(mesh)
     scene.metadata.update(model=MODEL, revision=REVISION, quantization=quant,
                           vision_revision=DINO_REVISION, rgba_sha256=digest,
                           licenses=["MIT", "DINOv3"])
