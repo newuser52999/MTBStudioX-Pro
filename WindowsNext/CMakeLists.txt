@@ -232,6 +232,11 @@ if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
+ add_executable(game_formulas_test Tests/game_formulas_test.cpp)
+ add_test(NAME game_formulas_test COMMAND game_formulas_test)
+endif()
+
+if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(survival_camera_test Tests/survival_camera_test.cpp)
  add_test(NAME survival_camera_test COMMAND survival_camera_test)
 endif()
