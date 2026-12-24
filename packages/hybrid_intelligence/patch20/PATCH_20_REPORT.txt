@@ -1,0 +1,31 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE PATCH 20
+Append-Only Local Learning Journal
+
+IMPLEMENTED IN THIS SLICE
+- Version-1 framed binary journal for Patch 19 LearningRecord values.
+- Explicit little-endian record header, format version, bounded payload length and FNV-1a-32 corruption-detection checksum.
+- Append-only record writes with flush/error reporting.
+- Recovery reader validates each complete frame, payload checksum, enum ranges and Patch 19 record contract.
+- Reader preserves all valid preceding records and stops at the first truncated, corrupt, unsupported or invalid frame; it does not silently skip damage or mutate the journal.
+- 7 standalone regression checks authored, including round-trip, multiple records, invalid record rejection and truncated-tail recovery.
+- Standalone CMake/CTest target.
+
+LIMITATIONS / NOT CLAIMED
+- This is a local journal primitive, not yet the production shared knowledge service.
+- No file locking or multi-process writer coordination.
+- No fsync/durable power-loss guarantee; stream flush is not equivalent to stable-media commit.
+- No compaction, encryption, compression, schema migration, content-addressed blob store, search/index, embeddings, GitHub ingestion or GPT/MTB Hybrid runtime connection.
+- FNV-1a is corruption detection only, not cryptographic integrity or authenticity.
+- Tests are authored but have not been compiled or executed here.
+- No full product build or target-hardware validation claimed.
+
+NEXT
+1. Add writer locking and crash-safe transaction semantics appropriate to Windows/Linux.
+2. Add schema migration and canonical cryptographic content IDs.
+3. Add local search/index and provider-neutral retrieval API.
+4. Add permission-scoped GitHub/benchmark ingestion and shared GPT/MTB Hybrid adapter.
+5. Add evaluation and feedback pipeline. Model training remains separate and opt-in.
+
+BOUNDARIES
+- Isolated branch based on Patch 19.
+- No main-branch, Editor, AppShell, root CMakeLists.txt or CI changes.
