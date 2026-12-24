@@ -291,5 +291,20 @@ int main() {
     }
     if (missing_protocol.compare("candidate", "baseline", "character-humanoid-v2",
         "quality-suite-2").comparable) return 48;
+    CreativeExperimentLedger unspecified_device;
+    CreativeExperimentLedger many;
+    for (int i = 0; i < 32; ++i) {
+        auto x = sample(("large-c-" + std::to_string(i)).c_str(), "candidate", i%2 ? 0.9 : 0.7);
+        auto y = sample(("large-b-" + std::to_string(i)).c_str(), "baseline", 0.6);
+        if (!many.add(x) || !many.add(y)) return 54;
+        x.hardware_profile = y.hardware_profile = "unspecified";
+        if (!unspecified_device.add(x) || !unspecified_device.add(y)) return 55;
+    }
+    if (unspecified_device.compare("candidate","baseline","character-humanoid-v2",
+        "quality-suite-2").comparable) return 56;
+    const auto large = many.compare("candidate","baseline","character-humanoid-v2","quality-suite-2");
+    // A 31-degree-of-freedom 95% two-sided critical value exceeds 2.039.
+    if (!large.comparable || large.standard_error <= 0.0 ||
+        large.lower_confidence_bound_95 > large.difference - 2.039 * large.standard_error) return 57;
     return 0;
 }

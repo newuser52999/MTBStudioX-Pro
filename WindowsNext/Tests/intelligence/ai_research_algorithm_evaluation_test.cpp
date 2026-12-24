@@ -1,5 +1,7 @@
 #include "../../Source/Core/intelligence/ai_research_algorithm_evaluation.hpp"
 
+#include "../../Source/Core/local_llm_provider.hpp"
+#include <chrono>
 #include <iostream>
 #include <string>
 
@@ -61,6 +63,51 @@ int main() {
         review.comparison.baseline_samples != 5) return 5;
     if (review.comparison.lower_confidence_bound_95 < 0.02) return 6;
 
+    const auto path = std::filesystem::temp_directory_path() /
+        ("mtb-review-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) +
+         ".mtblearn");
+    namespace v2 = mtb::ai::v2;
+    v2::EnhancedEpisodicMemoryStore store;
+    auto save = [&](const auto& runs, const auto& thresholds) {
+        return persist_algorithm_review(runs, "candidate", "baseline", "render:denoise:scene-01",
+            "denoise-bench-v2", thresholds, v2::StudioDomain::Movie, store, path, 44);
+    };
+    auto invalid_policy = policy;
+    invalid_policy.minimum_improvement = std::numeric_limits<double>::quiet_NaN();
+    if (save(ledger, invalid_policy).persisted || store.size()) return 10;
+    const auto approved = save(ledger, policy);
+    if (!approved.persisted || !approved.review.eligible_for_review ||
+        !save(ledger, policy).persisted || store.size()!=1) return 11;
+    auto stricter = policy;
+    stricter.minimum_improvement = 0.5;
+    const auto below = save(ledger, stricter);
+    if (!below.persisted || below.review.eligible_for_review ||
+        approved.record_id == below.record_id || store.size()!=2) return 12;
+    mtb::ai::LocalAiRuntime runtime;
+    if (!runtime.learning().load(path)) return 13;
+    std::string body;
+    mtb::ai::LocalLlmConfig config;
+    config.enabled = true;
+    config.device_provider = mtb::ai::Provider::LocalCpu;
+    mtb::ai::LocalLlmProvider provider(config,[&](const mtb::ai::LocalHttpRequest& request){
+        body = request.body;
+        return mtb::ai::LocalHttpResponse{200,R"({"choices":[{"message":{"content":"ok"}}]})"};
+    });
+    if (!runtime.register_provider(&provider)) return 14;
+    mtb::ai::AiTaskRequest request;
+    request.prompt = "denoise";
+    request.domain = "movie";
+    const auto response = runtime.execute(request);
+    if (!response.ok || response.local_evidence_ids.size()!=2 ||
+        body.find("review_eligible=yes")==std::string::npos ||
+        body.find("review_eligible=no")==std::string::npos ||
+        body.find("score_difference_lower_bound_95")==std::string::npos ||
+        body.find("candidate_run=cand-0")==std::string::npos ||
+        body.find("baseline_run=base-0")==std::string::npos ||
+        body.find("estimated")==std::string::npos ||
+        body.find("UNVERIFIED")==std::string::npos ||
+        body.find("AMD-gfx1150-32GiB")==std::string::npos) return 15;
+    if (!store.recall("denoise", v2::StudioDomain::Movie, 5, true).empty()) return 16;
     auto mixed_seed = ledger;
     if (!record_benchmark_evidence(candidate, make_run("seed", "candidate", 0.99, 999),
             mixed_seed).accepted ||
@@ -75,6 +122,11 @@ int main() {
         "render:denoise:scene-01", "denoise-bench-v2", policy);
     if (rejected.eligible_for_review || rejected.comparison.comparable) return 8;
 
+    if (save(ledger, policy).persisted || store.size()!=2) return 17;
+    std::filesystem::remove(path);
+    auto backup = path;
+    backup += ".bak";
+    std::filesystem::remove(backup);
     std::cout << "Research algorithm evaluation bridge tests passed.\n";
     return 0;
 }

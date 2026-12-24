@@ -114,8 +114,8 @@ class CreativeExperimentLedger {
     }
 
     // Two-sided 95% Student-t critical values, indexed by degrees of freedom
-    // 1..30. For larger samples the normal limit (1.96) is conservative enough
-    // for this bounded score comparison. Using min(nA,nB)-1 is conservative
+    // 1..30. For larger samples use the df=30 upper bound rather than the
+    // asymptotic normal value. Using min(nA,nB)-1 is conservative
     // relative to the Welch-Satterthwaite degrees of freedom.
     static double t_critical_95(std::size_t df) {
         static constexpr double values[] = {
@@ -124,7 +124,7 @@ class CreativeExperimentLedger {
             2.120, 2.110, 2.101, 2.093, 2.086, 2.080, 2.074, 2.069,
             2.064, 2.060, 2.056, 2.052, 2.048, 2.045, 2.042
         };
-        return df <= 30 ? values[df] : 1.96;
+        return values[std::min<std::size_t>(df, 30)] + 0.001;
     }
 
 public:
@@ -219,6 +219,9 @@ public:
         if (result.mixed_reproduction_contract)
             result.warnings.push_back("Evidence spans different inputs, random seeds, toolchains or measurement protocols; split the benchmark before comparing or reviewing.");
         result.reproducible = result.samples != 0 && !result.mixed_reproduction_contract &&
+            !result.mixed_implementation && !result.mixed_hardware_configuration &&
+            result.hardware_profile != "unspecified" && result.runtime_configuration != "unspecified" &&
+            result.source_revision != "unspecified" && result.implementation_version != "unspecified" &&
             result.input_fingerprint != "unspecified" && result.toolchain_fingerprint != "unspecified" &&
             result.measurement_protocol != "unspecified";
         if (!result.reproducible)
@@ -294,6 +297,16 @@ public:
         return result;
     }
 
+    static bool valid_policy(const ExperimentPolicy& policy) {
+        return !(policy.minimum_samples == 0 || policy.minimum_samples > kMaxExperiments ||
+            !std::isfinite(policy.minimum_improvement) ||
+            policy.minimum_improvement < 0.0 || policy.minimum_improvement > 1.0 ||
+            !std::isfinite(policy.maximum_failure_rate) ||
+            policy.maximum_failure_rate < 0.0 || policy.maximum_failure_rate > 1.0 ||
+            !std::isfinite(policy.maximum_score_variance) ||
+            policy.maximum_score_variance < 0.0 || policy.maximum_score_variance > 0.25);
+    }
+
     bool eligible_for_review(const std::string& candidate,
                              const std::string& baseline,
                              const std::string& task_fingerprint,
@@ -304,13 +317,7 @@ public:
         // Reject malformed policy values before any evidence comparison. NaN
         // thresholds make ordinary relational checks false and could otherwise
         // accidentally permit a weak candidate.
-        if (policy.minimum_samples == 0 || policy.minimum_samples > kMaxExperiments ||
-            !std::isfinite(policy.minimum_improvement) ||
-            policy.minimum_improvement < 0.0 || policy.minimum_improvement > 1.0 ||
-            !std::isfinite(policy.maximum_failure_rate) ||
-            policy.maximum_failure_rate < 0.0 || policy.maximum_failure_rate > 1.0 ||
-            !std::isfinite(policy.maximum_score_variance) ||
-            policy.maximum_score_variance < 0.0 || policy.maximum_score_variance > 0.25)
+        if (!valid_policy(policy))
             return fail("Experiment review policy contains invalid thresholds.");
         const auto comparison = compare(candidate, baseline, task_fingerprint, benchmark_version);
         if (!comparison.comparable) return fail("Insufficient comparable baseline or candidate evidence.");

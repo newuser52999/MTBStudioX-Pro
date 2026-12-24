@@ -3,6 +3,8 @@
 // It records measurements supplied by a benchmark runner; it does not execute algorithms.
 #include "../mtb_ai_creative_experiment_ledger.hpp"
 #include "ai_research_knowledge_extractor.hpp"
+#include "ai_knowledge_learning.hpp"
+#include <locale>
 
 #include <cmath>
 #include <cstdint>
@@ -116,6 +118,83 @@ inline AlgorithmReviewResult evaluate_against_baseline(
         result.reason = "Evidence meets review thresholds. This is review eligibility only, not automatic production promotion.";
     else if (result.reason.empty())
         result.reason = result.comparison.reason;
+    return result;
+}
+
+struct SavedAlgorithmReview {
+    AlgorithmReviewResult review;
+    std::string record_id;
+    bool persisted = false;
+};
+
+// Recompute from the ledger instead of trusting a caller-supplied verdict.
+// Review eligibility is a screening result. It cannot promote an implementation.
+inline SavedAlgorithmReview persist_algorithm_review(
+    const creative::CreativeExperimentLedger& ledger,
+    const std::string& candidate, const std::string& baseline,
+    const std::string& task, const std::string& benchmark,
+    const creative::ExperimentPolicy& policy, StudioDomain studio,
+    EnhancedEpisodicMemoryStore& store, const std::filesystem::path& path,
+    std::uint64_t tick) {
+    SavedAlgorithmReview result;
+    result.review = evaluate_against_baseline(ledger, candidate, baseline, task, benchmark, policy);
+    const auto& comparison = result.review.comparison;
+    if (!comparison.comparable || !creative::CreativeExperimentLedger::valid_policy(policy))
+        return result;
+
+    const auto a = ledger.assess(candidate, task, benchmark);
+    const auto b = ledger.assess(baseline, task, benchmark);
+    AlgorithmLearningRecord entry;
+    entry.studio = studio;
+    entry.algorithm_id = candidate;
+    entry.profile_name = task;
+    entry.outcome = LearningOutcome::Partial;
+    entry.verified = false;
+    entry.tick = tick;
+    entry.metric_name = "score_difference_lower_bound_95";
+    entry.metric_value = comparison.lower_confidence_bound_95;
+    entry.benchmark_evidence = BenchmarkEvidenceKind::Estimated;
+    entry.tags = {"algorithm-comparison", result.review.eligible_for_review ?
+        "review-eligible" : "review-rejected"};
+
+    std::ostringstream details;
+    details.imbue(std::locale::classic());
+    details << std::setprecision(17) << "baseline=" << baseline
+            << "; review_eligible=" << (result.review.eligible_for_review ? "yes" : "no")
+            << "; candidate_mean=" << comparison.candidate_mean
+            << "; baseline_mean=" << comparison.baseline_mean
+            << "; successful_samples=" << a.successes << "/" << b.successes
+            << "; candidate_failures=" << a.failures << "; candidate_partials=" << a.partials
+            << "; candidate_cancelled=" << a.cancelled << "; baseline_failures=" << b.failures
+            << "; baseline_partials=" << b.partials << "; baseline_cancelled=" << b.cancelled
+            << "; " << result.review.reason;
+    entry.why_explanation = details.str();
+    std::ostringstream conditions;
+    conditions.imbue(std::locale::classic());
+    conditions << std::setprecision(17) << "hardware=" << a.hardware_profile
+               << "; runtime=" << a.runtime_configuration << "; benchmark=" << benchmark
+               << "; input=" << a.input_fingerprint << "; seed=" << a.random_seed
+               << "; toolchain=" << a.toolchain_fingerprint << "; protocol=" << a.measurement_protocol
+               << "; min_samples=" << policy.minimum_samples << "; min_gain=" << policy.minimum_improvement
+               << "; max_failure_rate=" << policy.maximum_failure_rate
+               << "; max_variance=" << policy.maximum_score_variance;
+    entry.parameters_summary = conditions.str();
+    entry.licence = "Consult the linked experiment sources before reusing code.";
+    entry.provenance = "candidate=" + a.implementation_version + "@" + a.source_revision +
+        "; baseline=" + b.implementation_version + "@" + b.source_revision;
+    for (const auto& run : ledger.records()) {
+        if ((run.algorithm_id != candidate && run.algorithm_id != baseline) ||
+            run.task_fingerprint != task || run.benchmark_version != benchmark) continue;
+        entry.provenance += (run.algorithm_id == candidate ? "; candidate_run=" : "; baseline_run=") +
+            run.experiment_id + " " + run.evidence_reference;
+        if (entry.provenance.size() > 65536) return result;
+    }
+    const std::string identity = std::to_string(static_cast<unsigned>(studio)) + "|" +
+        candidate + "|" + baseline + "|" + task + "|" + entry.parameters_summary + "|" + entry.provenance;
+    entry.id = "comparison:" + learning_detail::hex64(learning_detail::fnv1a64(identity));
+    result.record_id = entry.id;
+    std::size_t changed = 0;
+    result.persisted = store.record_and_save({std::move(entry)}, path, changed);
     return result;
 }
 
