@@ -540,14 +540,17 @@ static std::vector<ChildPlacement> window_children;
 static void snapshot_children(HWND w){
  window_children.clear();
  EnumChildWindows(w,[](HWND child,LPARAM state)->BOOL{
-  auto* list=reinterpret_cast<std::vector<ChildPlacement>*>(state);
+  // EnumChildWindows also visits descendants. Only siblings can share
+  // a DeferWindowPos batch, and nested controls use their own coordinates.
+  const auto parent=reinterpret_cast<HWND>(state);
+  if(GetParent(child)!=parent)return TRUE;
   RECT rc{};
   if(!GetWindowRect(child,&rc))return TRUE;
   POINT corner{rc.left,rc.top};
-  if(!ScreenToClient(GetParent(child),&corner))return TRUE;
-  list->push_back({child,corner.x,corner.y,rc.right-rc.left,rc.bottom-rc.top});
+  if(!ScreenToClient(parent,&corner))return TRUE;
+  window_children.push_back({child,corner.x,corner.y,rc.right-rc.left,rc.bottom-rc.top});
   return TRUE;
- },reinterpret_cast<LPARAM>(&window_children));
+ },reinterpret_cast<LPARAM>(w));
 }
 // ---- Studio layout (owner's GUI concepts): workspace list | page | inspector ----
 static bool studio_mode=false;                   // View > Studio layout; off by default until the owner's designs are confirmed
@@ -1390,41 +1393,6 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  input_diagnostics=CreateWindowW(L"STATIC",L"Controllers: scanning",WS_CHILD|WS_VISIBLE,20,1145,550,24,w,nullptr,nullptr,nullptr);
  SetTimer(w,3,10,nullptr);
  SetTimer(w,4,60000,nullptr);refresh_timeline(w); // one-minute project recovery checkpoint
- // The panel manager, as it was left last time, on the screens that are here now.
- build_menu(w);
- snapshot_children(w);
- {
-  std::vector<HWND> buttons;
-  for(const auto& child:window_children){
-   wchar_t name[32]{};
-   if(GetClassNameW(child.window,name,32)&&!lstrcmpiW(name,L"BUTTON"))buttons.push_back(child.window);
-  }
-  app_theme::own_buttons(buttons);
- }
- app_theme::dark_title_bar(w);
- // Studio layout controls, created after the snapshot so they are placed by
- // the studio layout rather than as classic controls.
- {
-  const auto pages=mtb::app::studio::pages(panel_sections);
-  int unplaced=0;   // apply_studio_layout places these for the window's size
-  studio_brand=CreateWindowW(L"STATIC",L"MTBStudioX Pro",WS_CHILD|SS_NOPREFIX,unplaced,unplaced,unplaced,unplaced,w,nullptr,nullptr,nullptr);
-  studio_workspace_label=CreateWindowW(L"STATIC",L"WORKSPACE",WS_CHILD|SS_NOPREFIX,unplaced,unplaced,unplaced,unplaced,w,nullptr,nullptr,nullptr);
-  for(std::size_t i=0;i<pages.size();++i)
-   studio_nav.push_back(CreateWindowW(L"BUTTON",mtb::app::studio::page_title(pages[i]),WS_CHILD|BS_OWNERDRAW,unplaced,unplaced,unplaced,unplaced,w,
-     reinterpret_cast<HMENU>(static_cast<INT_PTR>(studio_nav_base+i)),nullptr,nullptr));
-  for(std::size_t i=1;i<pages.size();++i)
-   studio_tiles.push_back(CreateWindowW(L"BUTTON",mtb::app::studio::page_title(pages[i]),WS_CHILD|BS_OWNERDRAW,unplaced,unplaced,unplaced,unplaced,w,
-     reinterpret_cast<HMENU>(static_cast<INT_PTR>(studio_tile_base+i-1)),nullptr,nullptr));
-  studio_inspector_label=CreateWindowW(L"STATIC",L"INSPECTOR",WS_CHILD|SS_NOPREFIX,unplaced,unplaced,unplaced,unplaced,w,nullptr,nullptr,nullptr);
-  studio_inspector=CreateWindowW(L"STATIC",L"",WS_CHILD|SS_NOPREFIX|SS_LEFT,unplaced,unplaced,unplaced,unplaced,w,
-     reinterpret_cast<HMENU>(static_cast<INT_PTR>(studio_inspector_id)),nullptr,nullptr);
-  if(HFONT font=reinterpret_cast<HFONT>(SendMessageW(w,WM_GETFONT,0,0))){
-   for(HWND h:studio_nav)SendMessageW(h,WM_SETFONT,reinterpret_cast<WPARAM>(font),FALSE);
-  }
- }
- load_panel_layout();
- apply_panel_layout(w,0);
- refresh_menu(w);
  hardware=mtb::settings::detect_windows();
  // CPU, RAM, adapters and NPU are detected off the UI thread; the NPU
  // capability is set from that result in collect_hardware().
@@ -1550,6 +1518,42 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"Export PNG",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,440,815,160,28,w,reinterpret_cast<HMENU>(108),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Import image",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,280,815,150,28,w,reinterpret_cast<HMENU>(105),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Test selected upscaler",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,20,815,240,28,w,reinterpret_cast<HMENU>(104),nullptr,nullptr);
+ // Snapshot only after all classic controls exist. Earlier snapshots leave
+ // later controls on top of every Studio page and outside the View menu.
+ build_menu(w);
+ snapshot_children(w);
+ {
+  std::vector<HWND> buttons;
+  for(const auto& child:window_children){
+   wchar_t name[32]{};
+   if(GetClassNameW(child.window,name,32)&&!lstrcmpiW(name,L"BUTTON"))buttons.push_back(child.window);
+  }
+  app_theme::own_buttons(buttons);
+ }
+ app_theme::dark_title_bar(w);
+ // Studio layout controls, created after the snapshot so they are placed by
+ // the studio layout rather than as classic controls.
+ {
+  const auto pages=mtb::app::studio::pages(panel_sections);
+  int unplaced=0;   // apply_studio_layout places these for the window's size
+  studio_brand=CreateWindowW(L"STATIC",L"MTBStudioX Pro",WS_CHILD|SS_NOPREFIX,unplaced,unplaced,unplaced,unplaced,w,nullptr,nullptr,nullptr);
+  studio_workspace_label=CreateWindowW(L"STATIC",L"WORKSPACE",WS_CHILD|SS_NOPREFIX,unplaced,unplaced,unplaced,unplaced,w,nullptr,nullptr,nullptr);
+  for(std::size_t i=0;i<pages.size();++i)
+   studio_nav.push_back(CreateWindowW(L"BUTTON",mtb::app::studio::page_title(pages[i]),WS_CHILD|BS_OWNERDRAW,unplaced,unplaced,unplaced,unplaced,w,
+     reinterpret_cast<HMENU>(static_cast<INT_PTR>(studio_nav_base+i)),nullptr,nullptr));
+  for(std::size_t i=1;i<pages.size();++i)
+   studio_tiles.push_back(CreateWindowW(L"BUTTON",mtb::app::studio::page_title(pages[i]),WS_CHILD|BS_OWNERDRAW,unplaced,unplaced,unplaced,unplaced,w,
+     reinterpret_cast<HMENU>(static_cast<INT_PTR>(studio_tile_base+i-1)),nullptr,nullptr));
+  studio_inspector_label=CreateWindowW(L"STATIC",L"INSPECTOR",WS_CHILD|SS_NOPREFIX,unplaced,unplaced,unplaced,unplaced,w,nullptr,nullptr,nullptr);
+  studio_inspector=CreateWindowW(L"STATIC",L"",WS_CHILD|SS_NOPREFIX|SS_LEFT,unplaced,unplaced,unplaced,unplaced,w,
+     reinterpret_cast<HMENU>(static_cast<INT_PTR>(studio_inspector_id)),nullptr,nullptr);
+  if(HFONT font=reinterpret_cast<HFONT>(SendMessageW(w,WM_GETFONT,0,0))){
+   for(HWND h:studio_nav)SendMessageW(h,WM_SETFONT,reinterpret_cast<WPARAM>(font),FALSE);
+  }
+ }
+ load_panel_layout();
+ apply_panel_layout(w,0);
+ refresh_menu(w);
  return 0;}
  if(m==WM_COMMAND&&LOWORD(a)==239&&HIWORD(a)==BN_CLICKED){
   const auto list=GetDlgItem(w,232);const auto index=SendMessageW(list,LB_GETCURSEL,0,0);
