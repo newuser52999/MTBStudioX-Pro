@@ -528,6 +528,30 @@ int main() {
     "Backup recovery restores prior verified learning records");
   check(restored.retired_count() == 3, "Retired-record count persists");
 
+  // A repair save must not rotate a damaged primary into the recovery slot.
+  check(restored.save_to_file(file), "Repair primary after backup recovery");
+  EnhancedEpisodicMemoryStore recovery_probe(4);
+  auto backup_file = file;
+  backup_file += ".bak";
+  check(recovery_probe.load_from_file(backup_file) && recovery_probe.size() == 4,
+      "Valid backup survives resaving after primary damage");
+  {
+    std::ofstream broken(file, std::ios::binary | std::ios::trunc);
+    broken << learning_detail::wrap("MTBLEARN", "V3 1 0\ninvalid record\n");
+  }
+  check(!recovery_probe.load_from_file(file) && restored.save_to_file(file) &&
+      recovery_probe.load_from_file(backup_file) && recovery_probe.size() == 4,
+      "Malformed records with a matching checksum cannot replace a healthy backup");
+  {
+    std::ofstream broken(knowledge_file, std::ios::binary | std::ios::trunc);
+    broken << "MTBKNOWLEDGE 1 0000000000000000 extra\n0\n";
+  }
+  auto knowledge_backup = knowledge_file;
+  knowledge_backup += ".bak";
+  check(kb_reloaded.load_from_file_with_backup(knowledge_file) &&
+      kb_reloaded.save_to_file(knowledge_file) && kb_reloaded.load_from_file(knowledge_backup),
+      "Knowledge backup also survives recovery followed by a save");
+
   // V2 payload fixture: measured metric has no hardware identity. Loading
   // must migrate it to LegacyUnclassified before V3 hardware validation.
   {

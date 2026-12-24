@@ -91,8 +91,22 @@ inline std::vector<std::string> unique_terms(std::string_view text) {
 inline bool valid_domain(StudioDomain d) noexcept {
   return static_cast<unsigned>(d) <= static_cast<unsigned>(StudioDomain::Simulation);
 }
-inline bool atomic_write(const std::filesystem::path& path, std::string_view bytes) {
-  if (path.empty() || bytes.size() > static_cast<std::size_t>(
+inline constexpr std::uintmax_t kMaxStoreBytes = 32ull * 1024ull * 1024ull;
+
+inline bool replace_staged(const std::filesystem::path& from, const std::filesystem::path& to) {
+#if defined(_WIN32)
+  return MoveFileExW(from.c_str(), to.c_str(),
+      MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
+#else
+  std::error_code ec;
+  std::filesystem::rename(from, to, ec);
+  return !ec;
+#endif
+}
+
+inline bool atomic_write(const std::filesystem::path& path, std::string_view bytes,
+                         const std::function<bool(const std::filesystem::path&)>& valid_backup = {}) {
+  if (path.empty() || bytes.size() > kMaxStoreBytes || bytes.size() > static_cast<std::size_t>(
       std::numeric_limits<std::streamsize>::max())) return false;
 
   // Serialise writers in this process. Unique staging names prevent unrelated
@@ -114,18 +128,20 @@ inline bool atomic_write(const std::filesystem::path& path, std::string_view byt
   auto bak = path;
   bak += ".bak";
 
+  auto staged_backup = tmp;
+  staged_backup += ".bak";
   const auto cleanup_tmp = [&]() noexcept {
     std::error_code ignored;
     std::filesystem::remove(tmp, ignored);
+    std::filesystem::remove(staged_backup, ignored);
   };
 
   {
     std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
     if (!out) return false;
     out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-    out.flush();
+    out.close();
     if (!out) {
-      out.close();
       cleanup_tmp();
       return false;
     }
@@ -137,46 +153,52 @@ inline bool atomic_write(const std::filesystem::path& path, std::string_view byt
     return false;
   }
   if (destination_exists) {
-    std::filesystem::copy_file(path, bak,
-        std::filesystem::copy_options::overwrite_existing, ec);
-    if (ec) {
+    // Never rotate a damaged primary over the only usable recovery copy.
+    if (!std::filesystem::is_regular_file(path, ec) || ec) {
+      cleanup_tmp();
+      return false;
+    }
+    const auto previous_size = std::filesystem::file_size(path, ec);
+    if (ec || previous_size > kMaxStoreBytes ||
+        !std::filesystem::copy_file(path, staged_backup, ec)) {
+      cleanup_tmp();
+      return false;
+    }
+    if (valid_backup && !valid_backup(staged_backup)) {
+      std::filesystem::remove(staged_backup, ec);
+      if (ec) {
+        cleanup_tmp();
+        return false;
+      }
+    } else if (!replace_staged(staged_backup, bak)) {
       cleanup_tmp();
       return false;
     }
   }
-
-#if defined(_WIN32)
-  // Replace in one filesystem operation. Never delete the previous good file
-  // as a fallback: a failed replacement must leave it intact.
-  const DWORD flags = MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH;
-  if (!MoveFileExW(tmp.c_str(), path.c_str(), flags)) {
+  if (!replace_staged(tmp, path)) {
     cleanup_tmp();
     return false;
   }
-#else
-  std::filesystem::rename(tmp, path, ec);
-  if (ec) {
-    cleanup_tmp();
-    return false;
-  }
-#endif
   return true;
 }
 inline bool read_checked(const std::filesystem::path& path, std::string_view magic,
-                         std::string& payload, std::uintmax_t max_bytes = 32ull*1024ull*1024ull) {
+                         std::string& payload, std::uintmax_t max_bytes = learning_detail::kMaxStoreBytes) {
   std::error_code ec;
   if (!std::filesystem::is_regular_file(path, ec) || ec) return false;
   const auto size = std::filesystem::file_size(path, ec);
-  if (ec || size < magic.size() || size > max_bytes) return false;
+  if (ec || size < magic.size() || size > max_bytes ||
+      size > static_cast<std::uintmax_t>(std::numeric_limits<std::streamsize>::max())) return false;
   std::ifstream in(path, std::ios::binary);
-  std::string header_magic, checksum;
-  unsigned version = 0;
-  if (!(in >> header_magic >> version >> checksum) || header_magic != magic ||
-      version != 1 || checksum.size() != 16) return false;
-  std::string ignored;
-  std::getline(in, ignored);
-  std::ostringstream rest; rest << in.rdbuf();
-  auto candidate = rest.str();
+  // Read exactly the inspected size, even if another process replaces the file.
+  std::string candidate(static_cast<std::size_t>(size), '\0');
+  if (!in.read(candidate.data(), static_cast<std::streamsize>(size)) ||
+      in.peek() != std::char_traits<char>::eof() || in.bad()) return false;
+  const std::string prefix = std::string(magic) + " 1 ";
+  const auto newline = prefix.size() + 16;
+  if (candidate.size() <= newline || candidate.compare(0, prefix.size(), prefix) != 0 ||
+      candidate[newline] != '\n') return false;
+  const auto checksum = candidate.substr(prefix.size(), 16);
+  candidate.erase(0, newline + 1);
   if (hex64(fnv1a64(candidate)) != checksum) return false;
   payload = std::move(candidate);
   return true;
@@ -362,11 +384,12 @@ public:
       payload << '\n';
     }
     const auto body = payload.str();
-    return learning_detail::atomic_write(path, learning_detail::wrap("MTBKNOWLEDGE", body));
+    return learning_detail::atomic_write(path, learning_detail::wrap("MTBKNOWLEDGE", body),
+        [](const auto& old) { return EnhancedKnowledgeBase{}.load_from_file(old); });
   }
 
   bool load_from_file(const std::filesystem::path& path,
-                      std::uintmax_t max_bytes = 32ull*1024ull*1024ull) {
+                      std::uintmax_t max_bytes = learning_detail::kMaxStoreBytes) {
     std::string payload;
     if (!learning_detail::read_checked(path, "MTBKNOWLEDGE", payload, max_bytes)) return false;
     std::istringstream in(payload);
@@ -397,7 +420,7 @@ public:
   }
 
   bool load_from_file_with_backup(const std::filesystem::path& path,
-                      std::uintmax_t max_bytes = 32ull*1024ull*1024ull) {
+                      std::uintmax_t max_bytes = learning_detail::kMaxStoreBytes) {
     if (load_from_file(path, max_bytes)) return true;
     auto backup = path; backup += ".bak";
     return load_from_file(backup, max_bytes);
@@ -915,10 +938,11 @@ public:
     std::lock_guard<std::mutex> lock(mutex_);
     for (const auto& r : records_) if (!valid(r)) return false;
     const auto payload = serialise(records_, retired_);
-    return learning_detail::atomic_write(path, learning_detail::wrap("MTBLEARN", payload));
+    return learning_detail::atomic_write(path, learning_detail::wrap("MTBLEARN", payload),
+        [this](const auto& old) { return EnhancedEpisodicMemoryStore(capacity_).load_from_file(old); });
   }
   bool load_from_file(const std::filesystem::path& path,
-                      std::uintmax_t max_bytes = 32ull*1024ull*1024ull) {
+                      std::uintmax_t max_bytes = learning_detail::kMaxStoreBytes) {
     std::string payload;
     if (!learning_detail::read_checked(path, "MTBLEARN", payload, max_bytes)) return false;
     std::vector<AlgorithmLearningRecord> next;
@@ -931,7 +955,7 @@ public:
     return true;
   }
   bool load_from_file_with_backup(const std::filesystem::path& path,
-                      std::uintmax_t max_bytes = 32ull*1024ull*1024ull) {
+                      std::uintmax_t max_bytes = learning_detail::kMaxStoreBytes) {
     if (load_from_file(path, max_bytes)) return true;
     auto backup = path; backup += ".bak";
     return load_from_file(backup, max_bytes);
