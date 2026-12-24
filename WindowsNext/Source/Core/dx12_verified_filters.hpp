@@ -153,9 +153,9 @@ public:
   for(auto* t:{&result.direct,&result.tiled,&result.area,&result.half,&result.quad})
    if(t->passed)verified|=bit(t->method);
   for(auto& race:result.races)race.finish(verified);
-  const auto& small=result.races.front().entries;
-  if(result.direct.passed&&result.tiled.passed&&small[0].complete()&&small[1].complete()){
-   result.timing={7,small[1].wins(small[0]),small[0].median(),small[1].median()};
+  const auto& compactEntries=result.races.front().entries;
+  if(result.direct.passed&&result.tiled.passed&&compactEntries[0].complete()&&compactEntries[1].complete()){
+   result.timing={7,compactEntries[1].wins(compactEntries[0]),compactEntries[0].median(),compactEntries[1].median()};
   }
   filters->area_ok_=result.area.passed;
   for(unsigned i=0;i<2;++i){
