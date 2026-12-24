@@ -31,7 +31,7 @@ const std::vector<BroadPhasePair> sentinel{{90,91}};
 const std::vector<BroadPhasePair> contact{{0,1}};
 
 struct Device final : PhysicsDeviceExecutor {
-    enum class Fault { None, IntegrationError, QueryError, QueryThrow, InvalidPair, InvalidParticle };
+    enum class Fault { None, IntegrationError, QueryError, QueryThrow, InvalidPair, MissingPair, InvalidParticle };
     Fault fault{Fault::None};
     unsigned steps=0,queries=0;
     std::vector<Aabb3f> last_bounds;
@@ -54,6 +54,8 @@ struct Device final : PhysicsDeviceExecutor {
         if(fault==Fault::QueryThrow) throw std::runtime_error("query failure");
         if(fault==Fault::InvalidPair)
             return Result<std::vector<BroadPhasePair>>::make_value({{0,2}});
+        if(fault==Fault::MissingPair)
+            return Result<std::vector<BroadPhasePair>>::make_value({});
         PhysicsLimits l{}; l.max_output_pairs=cap;
         return broadphase_collide_cpu_reference(in,l);
     }
@@ -98,7 +100,7 @@ void device_faults(bool fallback) {
     CHECK(adapter.initialize_simulated(cfg,std::move(device)));
     const auto original=fixture();
     for(auto fault:{Device::Fault::None,Device::Fault::IntegrationError,Device::Fault::InvalidParticle,
-                    Device::Fault::QueryError,Device::Fault::QueryThrow,Device::Fault::InvalidPair}) {
+                    Device::Fault::QueryError,Device::Fault::QueryThrow,Device::Fault::InvalidPair,Device::Fault::MissingPair}) {
         mock->fault=fault;
         auto p=original; auto pairs=sentinel;
         const auto t=adapter.telemetry();
@@ -123,6 +125,7 @@ void device_faults(bool fallback) {
             CHECK(after.last_execution_path==PhysicsExecutionPath::None);
             CHECK(mock->queries==queries+(first?0u:1u));
             if(fault==Device::Fault::QueryError) CHECK(r.error().native_code==73);
+            if(fault==Device::Fault::MissingPair) CHECK(r.error().code==PhysicsErrorCode::InvalidOutput);
         }
     }
 }

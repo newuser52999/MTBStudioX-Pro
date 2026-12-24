@@ -56,7 +56,7 @@ struct BroadPhasePair {
 struct IntegrationParams { float dt_sec{1.0f/60.0f}; Vec3f gravity{0,-9.81f,0}; float linear_damping{0.995f}; };
 struct PhysicsLimits {
     std::uint32_t max_particles{1024u*1024u};
-    std::uint32_t max_candidate_pairs{8u*1024u*1024u}; // bounds O(n^2) work
+    std::uint32_t max_candidate_pairs{8u*1024u*1024u}; // worst-case N*(N-1)/2 preflight
     std::uint32_t max_output_pairs{1024u*1024u};       // bounds output memory
 };
 struct AdapterConfig {
@@ -97,12 +97,17 @@ struct PhysicsAdapterTelemetry {
 
 [[nodiscard]] Result<void> integrate_particles_cpu_reference(
     std::vector<ParticleState>&,const IntegrationParams&,const PhysicsLimits& limits={});
+// Inclusive AABB overlap, including zero-width/touching bounds. Canonical
+// complete pairs or an error; no partial output. Adaptive CPU sweep retains
+// the worst-case comparison preflight and falls back to ID-order brute force.
 [[nodiscard]] Result<std::vector<BroadPhasePair>> broadphase_collide_cpu_reference(
     const std::vector<Aabb3f>&,const PhysicsLimits& limits={});
 
 // Executor must not mutate input, retain references, or publish state itself.
 // It must complete its work before returning. Explicit simulation never
-// counts as real HIP hardware. The adapter checks candidate output before commit.
+// counts as real HIP hardware. The adapter verifies exact broadphase set
+// completeness on CPU before committing any device output, even in strict
+// device mode (validation is not permission to execute CPU fallback).
 class PhysicsDeviceExecutor {
 public:
     virtual ~PhysicsDeviceExecutor()=default;
