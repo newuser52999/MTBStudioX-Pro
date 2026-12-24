@@ -9,6 +9,8 @@
 #include <Windows.h>
 #include "experiment_results_ledger.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <limits>
@@ -260,12 +262,20 @@ public:
             result.detail = "open experiment ledger";
             return result;
         }
+        OVERLAPPED ledger_lock{};
+        if (!LockFileEx(file, 0, 0, MAXDWORD, MAXDWORD, &ledger_lock)) {
+            result.win32_error = GetLastError();
+            result.detail = "lock experiment ledger for consistent read";
+            CloseHandle(file);
+            return result;
+        }
         LARGE_INTEGER size{};
         if (!GetFileSizeEx(file, &size) || size.QuadPart < 0 ||
             static_cast<std::uint64_t>(size.QuadPart) > maximum_file_bytes_) {
             result.win32_error = GetLastError();
             if (result.win32_error == ERROR_SUCCESS) result.win32_error = ERROR_FILE_TOO_LARGE;
             result.detail = "ledger exceeds configured size limit or size query failed";
+            UnlockFileEx(file, 0, MAXDWORD, MAXDWORD, &ledger_lock);
             CloseHandle(file);
             return result;
         }
@@ -279,11 +289,13 @@ public:
                 result.win32_error = GetLastError();
                 if (result.win32_error == ERROR_SUCCESS) result.win32_error = ERROR_HANDLE_EOF;
                 result.detail = "read experiment ledger";
+                UnlockFileEx(file, 0, MAXDWORD, MAXDWORD, &ledger_lock);
                 CloseHandle(file);
                 return result;
             }
             offset += read;
         }
+        UnlockFileEx(file, 0, MAXDWORD, MAXDWORD, &ledger_lock);
         CloseHandle(file);
         result.bytes_read = offset;
 
