@@ -1,6 +1,12 @@
 <!DOCTYPE RCC>
 <RCC version="1.0">
   <qresource prefix="/editor">
+    <file>portrait.mesh</file>
+    <file>skin.jpg</file>
+    <file>skin-normal.jpg</file>
+    <file>ember-face.png</file>
+    <file>ember.png</file>
+    <file>basin.jpg</file>
     <file>darktheme.qss</file>
     <file alias="cinema.glsl">../../../../integrations/VideoGeneration/cinema.glsl</file>
     <file alias="timeline_colors.mp4">../../../Tests/fixtures/timeline_colors.mp4</file>

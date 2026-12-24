@@ -49,9 +49,10 @@ class Renderer:
         self.scale = self.bind[5, 1]/1.728
         self.screen = ctx.simple_framebuffer(size, samples=min(4, ctx.max_samples))
         self.output = ctx.simple_framebuffer(size)
-        self.shadow = ctx.texture((512, 512), 1)
+        self.shadow = ctx.texture((1024, 1024), 4)
         self.shadow.repeat_x = self.shadow.repeat_y = False
-        self.shadow_fb = ctx.framebuffer([self.shadow])
+        self.shadow.filter = (gl.NEAREST, gl.NEAREST)
+        self.shadow_fb = ctx.framebuffer([self.shadow], ctx.depth_renderbuffer(self.shadow.size))
         self.sun = unit(np.array([.89, .32, .45]))
         vertices, indices = mesh
         source = (Path(__file__).with_name('cinema.glsl')).read_text(encoding="utf8")
@@ -75,6 +76,8 @@ class Renderer:
         self.noise.build_mipmaps()
         self.land['field'] = 1
         self.land['shade'] = 0
+        self.actor['shade'] = 0
+        self.actor['field'] = 1
 
     def frame(self, pose, shot, u):
         w, h = self.size
@@ -88,13 +91,14 @@ class Renderer:
             shader['sun'] = tuple(self.sun)
         for shader in (self.actor, self.cast):
             shader['bones'].write(bones)
-        for shader in (self.cast, self.land):
+        for shader in (self.cast, self.land, self.actor):
             shader['travel'] = float(travel)
             shader['scale'] = float(self.scale)
-        self.ctx.disable(gl.DEPTH_TEST)
+        self.ctx.enable(gl.DEPTH_TEST)
         self.shadow_fb.use()
         self.shadow_fb.clear()
         self.cast_vao.render()
+        self.ctx.disable(gl.DEPTH_TEST)
         self.screen.use()
         self.screen.clear()
         self.shadow.use(0)
