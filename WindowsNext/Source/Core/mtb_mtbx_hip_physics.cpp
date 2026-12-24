@@ -4,6 +4,7 @@
 #include <cmath>
 #include <limits>
 #include <new>
+#include <numeric>
 #include <stdexcept>
 
 namespace mtb::physics::hip_adapter {
@@ -45,6 +46,86 @@ bool overlap(const Aabb3f& a,const Aabb3f& b) noexcept {
         a.min_pt.y<=b.max_pt.y && a.max_pt.y>=b.min_pt.y &&
         a.min_pt.z<=b.max_pt.z && a.max_pt.z>=b.min_pt.z;
 }
+float axis_value(const Vec3f& p,unsigned axis) noexcept {
+    return axis==0u?p.x:axis==1u?p.y:p.z;
+}
+// Enumerate the complete set once, with inclusive touching semantics.
+// Called only after pair_capacity has validated all bounds and capped N*(N-1)/2.
+// For larger sets, count 1D candidates exactly on each axis. Choose the
+// sparsest axis (x/y/z tie order), then sweep it. Dense/small sets use the
+// original ID-order loop. The visitor can stop before publishing a partial
+// result. All temporary storage is bounded O(N) and local to the call.
+enum class VisitResult { CompleteCanonical, CompleteUnordered, Stopped };
+template<class Visit>
+VisitResult visit_overlaps(const std::vector<Aabb3f>& boxes,Visit&& visit) {
+    const auto n=static_cast<std::uint32_t>(boxes.size());
+    const auto brute=[&]() {
+        for(std::uint32_t i=0;i<n;++i)
+            for(std::uint32_t j=i+1;j<n;++j)
+                if(overlap(boxes[i],boxes[j]) && !visit(BroadPhasePair{i,j})) return VisitResult::Stopped;
+        return VisitResult::CompleteCanonical;
+    };
+    if(n<=32u) return brute();
+    // Allocate sorting scratch only if an axis has separating intervals.
+    // If all intervals on an axis share a common point, its candidate count
+    // is exactly all pairs and sorting that axis cannot improve the sweep.
+    std::vector<std::uint32_t> order,best_order;
+    std::vector<float> ends;
+    const auto all=static_cast<std::uint64_t>(n)*(n-1u)/2u;
+    auto best_count=all;
+    unsigned best_axis=0;
+    for(unsigned axis=0;axis<3u;++axis) {
+        auto max_start=axis_value(boxes.front().min_pt,axis);
+        auto min_end=axis_value(boxes.front().max_pt,axis);
+        for(const auto& box:boxes) {
+            max_start=(std::max)(max_start,axis_value(box.min_pt,axis));
+            min_end=(std::min)(min_end,axis_value(box.max_pt,axis));
+        }
+        if(max_start<=min_end) continue;
+        if(order.empty()) {
+            order.resize(n);
+            ends.resize(n);
+            std::iota(order.begin(),order.end(),std::uint32_t{0});
+        }
+        std::sort(order.begin(),order.end(),[&](std::uint32_t a,std::uint32_t b) {
+            const auto av=axis_value(boxes[a].min_pt,axis);
+            const auto bv=axis_value(boxes[b].min_pt,axis);
+            return av<bv || (av==bv && a<b);
+        });
+        for(std::size_t i=0;i<ends.size();++i)
+            ends[i]=axis_value(boxes[i].max_pt,axis);
+        std::sort(ends.begin(),ends.end());
+        std::uint64_t count=0;
+        std::size_t expired=0;
+        for(std::size_t j=0;j<order.size();++j) {
+            const auto start=axis_value(boxes[order[j]].min_pt,axis);
+            // Because each interval is valid, every expired end belongs to
+            // an earlier start. Equality is a candidate, not an expiration.
+            while(expired<j && ends[expired]<start) ++expired;
+            count+=static_cast<std::uint64_t>(j-expired);
+        }
+        if(count==0) return VisitResult::CompleteCanonical;
+        if(count<best_count) {
+            best_count=count;
+            best_axis=axis;
+            best_order=order;
+        }
+    }
+    // A dense sweep would repeat nearly all comparisons and require
+    // noncanonical output ordering. Keep the cheaper ID-ordered path.
+    if(best_count>=all/2u) return brute();
+    for(std::size_t i=0;i<best_order.size();++i) {
+        const auto a=best_order[i];
+        const auto end=axis_value(boxes[a].max_pt,best_axis);
+        for(std::size_t j=i+1;j<best_order.size();++j) {
+            const auto b=best_order[j];
+            if(axis_value(boxes[b].min_pt,best_axis)>end) break;
+            if(overlap(boxes[a],boxes[b]) &&
+               !visit(BroadPhasePair{(std::min)(a,b),(std::max)(a,b)})) return VisitResult::Stopped;
+        }
+    }
+    return VisitResult::CompleteUnordered;
+}
 bool ordered(const BroadPhasePair& a,const BroadPhasePair& b) noexcept {
     return a.body_a<b.body_a || (a.body_a==b.body_a && a.body_b<b.body_b);
 }
@@ -81,12 +162,24 @@ bool valid_integration_output(const std::vector<ParticleState>& original,const s
     }
     return true;
 }
-bool validate_and_sort_pairs(const std::vector<Aabb3f>& boxes,std::vector<BroadPhasePair>& pairs,std::uint32_t cap) noexcept {
+bool validate_and_sort_pairs(const std::vector<Aabb3f>& boxes,std::vector<BroadPhasePair>& pairs,std::uint32_t cap) {
     if(pairs.size()>cap) return false;
     for(const auto p:pairs)
         if(p.body_a>=p.body_b || p.body_b>=boxes.size() || !overlap(boxes[p.body_a],boxes[p.body_b])) return false;
     std::sort(pairs.begin(),pairs.end(),ordered);
-    return std::adjacent_find(pairs.begin(),pairs.end())==pairs.end();
+    if(std::adjacent_find(pairs.begin(),pairs.end())!=pairs.end()) return false;
+    // A sorted, unique subset of valid pairs is not necessarily complete.
+    // Count every actual overlap independently of the device output; equal
+    // cardinality plus the checks above proves exact set equality. No second
+    // O(pair_count) result allocation is needed. Reject as soon as one more
+    // actual overlap exists than the device returned.
+    std::size_t seen=0;
+    const auto complete=visit_overlaps(boxes,[&](BroadPhasePair) {
+        if(seen==pairs.size()) return false;
+        ++seen;
+        return true;
+    });
+    return complete!=VisitResult::Stopped && seen==pairs.size();
 }
 }
 bool Vec3f::finite() const noexcept { return std::isfinite(x)&&std::isfinite(y)&&std::isfinite(z); }
@@ -116,14 +209,15 @@ Result<std::vector<BroadPhasePair>> broadphase_collide_cpu_reference(const std::
     if(!cap) return Result<std::vector<BroadPhasePair>>::make_error(cap.error());
     try {
         std::vector<BroadPhasePair> pairs;
-        const auto n=static_cast<std::uint32_t>(boxes.size());
-        for(std::uint32_t i=0;i<n;++i)
-            for(std::uint32_t j=i+1;j<n;++j)
-                if(overlap(boxes[i],boxes[j])) {
-                    if(pairs.size()>=cap.value())
-                        return fail<std::vector<BroadPhasePair>>(PhysicsErrorCode::CapacityExceeded,"Broadphase output limit exceeded.");
-                    pairs.push_back({i,j});
-                }
+        const auto complete=visit_overlaps(boxes,[&](BroadPhasePair pair) {
+            if(pairs.size()>=cap.value()) return false;
+            pairs.push_back(pair);
+            return true;
+        });
+        if(complete==VisitResult::Stopped)
+            return fail<std::vector<BroadPhasePair>>(PhysicsErrorCode::CapacityExceeded,"Broadphase output limit exceeded.");
+        if(complete==VisitResult::CompleteUnordered)
+            std::sort(pairs.begin(),pairs.end(),ordered);
         return Result<std::vector<BroadPhasePair>>::make_value(std::move(pairs));
     } catch(const std::bad_alloc&) { return fail<std::vector<BroadPhasePair>>(PhysicsErrorCode::AllocationFailed,"Broadphase allocation failed."); }
 }

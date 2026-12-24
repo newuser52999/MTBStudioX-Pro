@@ -59,11 +59,29 @@ int main(int argc,char** argv) {
     const auto cpu=broadphase_collide_cpu_reference(boxes,cfg.limits);
     require(gpu && cpu && gpu.value()==cpu.value() && gpu.value().size()==3,"ordered broadphase parity");
     require(t.hip_operations==2,"native broadphase telemetry");
+    // Larger than one recommended workgroup: all x/z intervals overlap,
+    // only two y contacts survive. This exercises the adaptive CPU
+    // completeness verifier against the native device result, including
+    // inclusive touching of zero-width intervals at nonadjacent body IDs.
+    std::vector<Aabb3f> sparse(257);
+    for(std::size_t i=0;i<sparse.size();++i) {
+        const auto y=static_cast<float>(i)*4.0f;
+        sparse[i]={{0,y,0},{1,y+1.0f,1}};
+    }
+    sparse[256]={{0,1,0},{1,1,1}};
+    sparse[255]={{0,4,0},{1,4,1}};
+    const std::vector<BroadPhasePair> expected_sparse{{0,256},{1,255}};
+    const auto gpu_sparse=adapter.detect_broadphase_pairs(sparse);
+    const auto cpu_sparse=broadphase_collide_cpu_reference(sparse,cfg.limits);
+    require(gpu_sparse && cpu_sparse && gpu_sparse.value()==expected_sparse &&
+            cpu_sparse.value()==expected_sparse,"native sparse completeness");
+    require(t.hip_operations==3 && t.last_execution_path==t.active_path,"native sparse telemetry");
+
     // Dense overlaps exceed output capacity. No truncation is permitted.
     const std::vector<Aabb3f> dense(16,{{0,0,0},{1,1,1}});
     const auto exceeded=adapter.detect_broadphase_pairs(dense);
     require(!exceeded && exceeded.error().code==PhysicsErrorCode::CapacityExceeded,"native capacity overflow");
-    require(t.last_execution_path==PhysicsExecutionPath::None && t.hip_operations==2 &&
+    require(t.last_execution_path==PhysicsExecutionPath::None && t.hip_operations==3 &&
             t.cpu_fallback_steps==0 && t.simulated_operations==0,"failure and fallback telemetry");
     std::cout<<"PASS: native MTBX parity and overflow on "<<t.device_name<<" ("<<t.gcn_arch_name
              <<", wave "<<static_cast<unsigned>(t.wavefront.hardware_wave_mode)<<")\n";
