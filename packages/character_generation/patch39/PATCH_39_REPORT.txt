@@ -1,0 +1,22 @@
+MTBSTUDIOX PRO — PATCH 39
+Procedural Creature Rig Generation
+
+IMPLEMENTED
+- Deterministic, recipe-driven skeleton generation for quadrupeds, birds, serpents and insects.
+- Configurable body, neck and tail segmentation; appendage span; and body proportions.
+- Quadruped four-leg hierarchy, bird wings and legs, serpent spine/tail, insect six-leg and antenna hierarchy.
+- Parent-before-child indices, unique joint names, finite bind positions and 128-joint hard cap.
+- Eight regression checks covering all creature families, repeatability and invalid inputs.
+
+LIMITATIONS
+- Produces skeleton guides only; no creature surface mesh, skin weights, feathers, fur,
+  scales, materials, animation clips, gait generation, IK, collision, LOD, persistence,
+  renderer, GUI or export.
+- Creature dimensions and joint placements are generic procedural starting points,
+  not biologically validated anatomy.
+- Tests are authored but not compiled or executed in this environment.
+- No proprietary game source or assets are copied.
+
+NEXT
+- Generate creature meshes from these rigs with topology-aware surfaces and skin weights.
+- Add gait profiles, foot contacts, wing motion and tail dynamics.
