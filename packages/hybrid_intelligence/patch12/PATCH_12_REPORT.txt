@@ -18,7 +18,8 @@ LOCAL VERIFICATION
 - GNU C++ 14.2, C++20 Release.
 - Strict warnings-as-errors.
 - CMake configure/build succeeded.
-- CTest 1/1 passed; test executable reports 9 checks.
+- Base Patch 12 revision: CTest 1/1 passed; test executable reported 9 checks.
+- Patch 13 revision: 14 checks are authored, including the new duplicate and torn-tail cases; these additions have NOT yet been compiled or executed.
 - Host CPU only; no Windows/MSVC or AMD Radeon 890M validation.
 
 LIMITATIONS / NEXT HARDENING
