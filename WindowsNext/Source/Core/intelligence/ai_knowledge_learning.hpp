@@ -479,7 +479,9 @@ class EnhancedEpisodicMemoryStore final {
           << std::quoted(r.profile_name) << ' ' << std::quoted(r.parameters_summary) << ' '
           << static_cast<unsigned>(r.outcome) << ' ' << std::quoted(r.root_cause) << ' '
           << std::quoted(r.why_explanation) << ' ' << std::quoted(r.metric_name) << ' '
-          << std::setprecision(17) << r.metric_value << ' ' << std::quoted(r.hardware_backend) << ' '
+          << std::setprecision(17) << r.metric_value << ' '
+          << static_cast<unsigned>(r.benchmark_evidence) << ' '
+          << std::quoted(r.hardware_backend) << ' '
           << r.quality_score << ' ' << r.tick << ' ' << static_cast<int>(r.verified) << ' '
           << std::quoted(r.formula) << ' ' << std::quoted(r.implementation_reference) << ' '
           << std::quoted(r.provenance) << ' ' << std::quoted(r.licence) << ' ' << r.tags.size() << '\n';
@@ -524,7 +526,7 @@ class EnhancedEpisodicMemoryStore final {
         studio > static_cast<unsigned>(StudioDomain::Simulation) ||
         outcome > static_cast<unsigned>(LearningOutcome::Failed) ||
         benchmark_evidence >
-          static_cast<unsigned>(BenchmarkEvidenceKind::IndependentlyReproduced) ||
+          static_cast<unsigned>(BenchmarkEvidenceKind::LegacyUnclassified) ||
         (verified != 0 && verified != 1) || tag_count > 64) return false;
       r.studio = static_cast<StudioDomain>(studio);
       r.outcome = static_cast<LearningOutcome>(outcome);
