@@ -43,6 +43,7 @@ struct PerceptionMemory {
     Vec2f last_known_position{};
     std::uint32_t last_seen_tick = 0;
     std::uint32_t last_heard_tick = 0;
+    std::uint32_t last_contact_tick = 0;
     float confidence = 0.0F;     // [0, 1], deterministic tick-based decay.
 };
 
@@ -88,6 +89,7 @@ public:
             memory.target_id = target.id;
             memory.last_known_position = target.position;
             memory.last_seen_tick = tick;
+            memory.last_contact_tick = tick;
             memory.confidence = 1.0F;
         }
 
@@ -125,15 +127,16 @@ public:
                 memory.target_id = best_source;
                 memory.last_known_position = best_position;
                 memory.last_heard_tick = tick;
+                memory.last_contact_tick = tick;
                 memory.confidence = std::max(memory.confidence, std::clamp(best_strength, 0.0F, 1.0F));
             } else {
                 memory.last_heard_tick = tick;
+                memory.last_contact_tick = tick;
             }
         }
 
-        if (memory.has_last_known_position && tick >= memory.last_seen_tick &&
-            tick - memory.last_seen_tick > kMemoryTicks &&
-            (!memory.has_heard_contact || tick - memory.last_heard_tick > kMemoryTicks)) {
+        if (memory.has_last_known_position && tick >= memory.last_contact_tick &&
+            tick - memory.last_contact_tick > kMemoryTicks) {
             memory.has_last_known_position = false;
             memory.confidence = 0.0F;
         }
@@ -154,8 +157,8 @@ private:
                a.vision_cos_half_fov >= -1.0F && a.vision_cos_half_fov <= 1.0F;
     }
     static float decay(const PerceptionMemory& m, std::uint32_t tick) noexcept {
-        if (!m.has_last_known_position || tick < m.last_seen_tick) return 0.0F;
-        const std::uint32_t age = tick - m.last_seen_tick;
+        if (!m.has_last_known_position || tick < m.last_contact_tick) return 0.0F;
+        const std::uint32_t age = tick - m.last_contact_tick;
         if (age >= kMemoryTicks) return 0.0F;
         return std::clamp(m.confidence * (1.0F - static_cast<float>(age) /
                                            static_cast<float>(kMemoryTicks)), 0.0F, 1.0F);
