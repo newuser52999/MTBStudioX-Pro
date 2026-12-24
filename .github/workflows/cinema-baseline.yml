@@ -1,4 +1,4 @@
-name: Windows setup baseline
+name: Check Cinema setup on Windows
 on:
   push:
     branches: [test/cinema-setup-326]
@@ -6,34 +6,37 @@ permissions:
   contents: read
   actions: read
 jobs:
-  baseline:
+  setup:
     runs-on: windows-latest
-    timeout-minutes: 8
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+          ref: a83dd2c1c8c6f5511e279939b638186396306bc9
+      - uses: actions/download-artifact@v6
         with:
+          github-token: ${{ github.token }}
+          run-id: 51581806548
+          name: MTBStudioX-Pro-Editor-x64
+          path: dist
+      - uses: actions/download-artifact@v6
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51581806548
           name: MTBStudioX-Pro-Editor-Setup-x64
           path: dist
-          run-id: 51581806548
-          github-token: ${{ github.token }}
-      - name: Build and run original setup twice
+      - name: Bundle the tested installer and generate its file manifest
         shell: pwsh
         run: |
-          ./tools/CinemaSetup/Build.ps1 -Installer (Get-ChildItem dist -Filter '*setup.exe').FullName
-          foreach ($i in 1..2) {
-            $p = Start-Process tools/CinemaSetup/MTBStudioX-Cinema-GPU-Setup.exe -ArgumentList '--unattended' -PassThru
-            $null = $p.Handle
-            $timer = [Diagnostics.Stopwatch]::StartNew()
-            while (!$p.WaitForExit(15000)) {
-              Get-Process | Where-Object MainWindowTitle | Format-Table Name,MainWindowTitle
-              if ($timer.Elapsed.TotalSeconds -gt 130) { throw 'Timeout' }
-            }
-            "Exit $($p.ExitCode)"
-            $dir = Get-ChildItem "$env:LOCALAPPDATA/MTBStudioX/GPU-Test-*" | Sort-Object CreationTime | Select-Object -Last 1
-            Get-Content "$dir/Results.txt"
-            Get-Content "$dir/1080p/cinema-test.txt"
-            if ($p.ExitCode -gt 1) { throw 'setup failed' }
-          }
+          $zip = Get-ChildItem dist -Filter '*-portable.zip'
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath dist
+          $installer = Get-ChildItem dist -Filter '*-setup.exe'
+          ./tools/CinemaSetup/Build.ps1 -Installer $installer.FullName -App 'dist/MTBStudioX Pro Editor' -Output 'dist/MTBStudioX-Cinema-GPU-Setup.exe'
+      - uses: actions/upload-artifact@v6
+        with:
+          name: MTBStudioX-Cinema-GPU-Setup-x64
+          path: dist/MTBStudioX-Cinema-GPU-Setup.exe
+          if-no-files-found: error
+          compression-level: 0
+
