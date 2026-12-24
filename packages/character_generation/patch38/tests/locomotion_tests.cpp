@@ -108,6 +108,48 @@ bool exercise(Gait gait,bool rolling) {
  return true;
 }
 
+bool scaled_stride() {
+ proc::CharacterRecipe recipe;
+ recipe.height=1.44;
+ recipe.hip_width=0.256;
+ recipe.shoulder_width=0.352;
+ recipe.arm_length=0.496;
+ recipe.leg_length=0.736;
+ const auto rig=proc::generate_humanoid_rig(recipe).rig;
+ const auto mesh=generate_humanoid_mesh(recipe,rig);
+ CHECK(mesh.status);
+ // The left foot crosses the crest halfway between two level anchors.
+ const double stride=1.20*recipe.leg_length;
+ const double crest=2.0*stride;
+ proc::Terrain ridge{2,9,4,4.0*stride,{},{}};
+ for(int i=0;i<9;++i) ridge.heights.insert(ridge.heights.end(),2U,i==4?0.10:0.0);
+ LocomotionSettings settings{Gait::Walk,2.0,crest-0.8*stride};
+ settings.contact.sole_clearance=0.035;
+ LocomotionFrame start,mid,end;
+ CHECK(sample_locomotion(rig,ridge,settings,0.0,start));
+ CHECK(sample_locomotion(rig,ridge,settings,0.8,mid));
+ CHECK(sample_locomotion(rig,ridge,settings,1.0,end));
+ CHECK(std::abs(end.motion.translation.z-start.motion.translation.z-stride)<tolerance);
+ CHECK(std::abs(start.feet[0].sole.y-settings.contact.sole_clearance)<tolerance);
+ CHECK(std::abs(end.feet[0].sole.y-settings.contact.sole_clearance)<tolerance);
+ CHECK(!mid.feet[0].planted&&mid.feet[1].planted);
+ CHECK(std::abs(mid.feet[0].sole.z-crest)<tolerance);
+ CHECK(std::abs(mid.feet[0].ground.position.y-0.10)<tolerance);
+ CHECK(mid.feet[0].sole.y>0.10+settings.contact.sole_clearance+0.08);
+ for(int i=0;i<=50;++i) {
+  LocomotionFrame frame;
+  CHECK(sample_locomotion(rig,ridge,settings,static_cast<double>(i)/50.0,frame));
+  const auto deformed=evaluate_character_deformation(mesh.mesh,frame.pose.skinning);
+  CHECK(deformed.valid);
+  for(const auto& p:deformed.positions) {
+   TerrainSurfaceSample sample;
+   CHECK(sample_terrain_surface(ridge,p.x,p.z,sample));
+   CHECK(p.y>=sample.position.y-tolerance);
+  }
+ }
+ return true;
+}
+
 bool boundaries() {
  const auto rig=proc::generate_humanoid_rig({}).rig;
  const auto t=terrain(true);
@@ -160,5 +202,5 @@ int main() {
    }
   }
  }
- return boundaries()?0:2;
+ return scaled_stride()&&boundaries()?0:2;
 }
