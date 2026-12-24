@@ -232,6 +232,8 @@ internal sealed class Check {
         var renderer=Field(text,"Film renderer");
         var codec=Field(text,"Encoder");
         Note("OpenGL    "+renderer+"\nH.264    "+Encoder(codec)+"\nTime    "+Field(text,"Render dialog elapsed"));
+        var fallback=Field(text,"Encoder fallback");
+        if(fallback.Length>0)Note("Hardware encoder retry    "+fallback);
         if(exit!=0||!Regex.IsMatch(text,@"(?m)^RESULT PASS\r?$")){
             if(text.Contains("OpenGL 3.3")||text.Contains("driver. GLB"))
                 throw new Exception("Desktop OpenGL 3.3 unavailable. Update your GPU driver and run from your Windows desktop.");

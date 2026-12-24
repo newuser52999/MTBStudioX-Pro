@@ -14,6 +14,7 @@
 #include <QProcess>
 #include <QStandardPaths>
 #include <QThread>
+#include <QTemporaryDir>
 #include <random>
 
 namespace mtb::editor::cinema {
@@ -138,7 +139,7 @@ QImage Renderer::frame(const Scene& scene,int index){
 
 bool RenderInfo::hardware()const{
  const auto name=driver.toLower();
- for(const auto* cpu:{"llvmpipe","softpipe","swrast","software","swiftshader","basic render","warp","gdi generic"})
+ for(const auto* cpu:{"llvmpipe","softpipe","swrast","software","swiftshader","basic render","warp","gdi generic","virtualbox","vmware","virgl"})
   if(name.contains(cpu))return false;
  for(const auto* gpu:{"nvidia","geforce","quadro","radeon","amd","intel","arc(tm)","adreno"})
   if(name.contains(gpu))return true;
@@ -183,7 +184,7 @@ QString choose_encoder(const QString& exe,const QString& dimensions,QSize size,c
   for(const auto& codec:candidates){
    if(QThread::currentThread()->isInterruptionRequested())break;
    QProcess check;
-   QStringList args{"-nostdin","-v","error","-f","lavfi","-i","color=size="+dimensions+":rate=24",
+   QStringList args{"-nostdin","-v","error","-f","lavfi","-i","color=size="+dimensions+":rate=24,format=rgb24",
                     "-frames:v","1","-an"};
    args+=codec_options(codec,size);
    args<< "-f"<<"null"<<"-";
@@ -199,6 +200,84 @@ QString choose_encoder(const QString& exe,const QString& dimensions,QSize size,c
  Q_UNUSED(info)
 #endif
  return "libx264";
+}
+
+using FrameSource=std::function<QImage(int)>;
+using Progress=std::function<void(int,const QString&)>;
+
+QString encode_attempt(const QString& encoder,const QString& probe,const QString& output,
+                       QSize size,int frames,const FrameSource& frame,const Progress& progress,
+                       const RenderInfo& info,bool& retryable){
+ const auto dimensions=QString("%1x%2").arg(size.width()).arg(size.height());
+ progress(0,info.codec);
+ QProcess process;
+ QStringList args{"-nostdin","-v","error","-f","rawvideo","-pixel_format","rgb24",
+   "-video_size",dimensions,"-framerate",QString::number(fps),"-i","pipe:0","-an"};
+ args+=codec_options(info.codec,size);
+ args<<"-movflags"<<"+faststart"<<output;
+ process.start(encoder,args);
+ if(!process.waitForStarted())return process.errorString();
+ auto abort=[&](QString reason,bool encoder_error=false){
+  retryable=encoder_error;
+  if(process.state()!=QProcess::NotRunning){process.kill();process.waitForFinished(5000);}
+  return reason+" "+QString::fromLocal8Bit(process.readAllStandardError()).left(400);
+ };
+ for(int i=0;i<frames;++i){
+  if(QThread::currentThread()->isInterruptionRequested())return abort(QObject::tr("Render cancelled."));
+  const auto image=frame(i);
+  if(image.size()!=size||image.format()!=QImage::Format_RGB888||image.bytesPerLine()!=size.width()*3)return abort(QObject::tr("Rendering failed."));
+  const auto bytes=image.sizeInBytes();
+  if(process.write(reinterpret_cast<const char*>(image.constBits()),bytes)!=bytes)
+   return abort(QObject::tr("Cannot write video frame."),true);
+  // Bound the pipe even if encoding falls behind the GPU.
+  while(process.bytesToWrite()>0)
+   if(!process.waitForBytesWritten(15000))return abort(QObject::tr("Encoder stopped responding."),true);
+  progress(i+1,info.codec);
+ }
+ process.closeWriteChannel();
+ if(!process.waitForFinished(60000)||process.exitStatus()!=QProcess::NormalExit||process.exitCode())
+  return abort(QObject::tr("Encoding failed."),true);
+ if(QFileInfo(output).size()>128*1024*1024)return QObject::tr("Film exceeds 128 MiB. Choose a lower resolution.");
+ process.start(probe,{"-v","error","-threads","4","-count_frames","-show_entries",
+  "stream=codec_name,width,height,nb_read_frames,pix_fmt,avg_frame_rate","-of","json",output});
+ if(!process.waitForFinished(60000)||process.exitStatus()!=QProcess::NormalExit||process.exitCode())
+  return abort(QObject::tr("Video verification failed."),true);
+ if(!process.readAllStandardError().trimmed().isEmpty())
+  return abort(QObject::tr("The decoder reported a damaged video stream."),true);
+ const auto streams=QJsonDocument::fromJson(process.readAllStandardOutput()).object()["streams"].toArray();
+ if(streams.size()!=1)return abort(QObject::tr("Expected a single video stream."),true);
+ const auto video=streams.at(0).toObject();
+ if(video["codec_name"]!="h264"||video["width"].toInt()!=size.width()||
+    video["height"].toInt()!=size.height()||video["pix_fmt"]!="yuv420p"||
+    video["nb_read_frames"].toString().toInt()!=frames||video["avg_frame_rate"]!="24/1")
+  return abort(QObject::tr("The decoded video does not match the requested film."),true);
+ return {};
+}
+
+// A successful one-frame probe does not guarantee the driver will accept a
+// full encode. Keep each attempt private until all frames have been decoded.
+QString write_film(const QString& encoder,const QString& probe,const QString& output,
+                   QSize size,int frames,const FrameSource& frame,const Progress& progress,
+                   RenderInfo& info){
+ QTemporaryDir staging(QFileInfo(output).absoluteDir().filePath("encode-XXXXXX"));
+ if(!staging.isValid())return staging.errorString();
+ auto path=staging.filePath("first.mp4");
+ bool retryable=false;
+ auto error=encode_attempt(encoder,probe,path,size,frames,frame,progress,info,retryable);
+ if(QThread::currentThread()->isInterruptionRequested())return QObject::tr("Render cancelled.");
+ if(!error.isEmpty()&&retryable&&info.codec!="libx264"){
+  info.fallback=info.codec+": "+error.simplified();
+  QFile::remove(path); // Free space held by an incomplete hardware encode.
+  info.codec="libx264";
+  path=staging.filePath("retry.mp4");
+  error=encode_attempt(encoder,probe,path,size,frames,frame,progress,info,retryable);
+  if(QThread::currentThread()->isInterruptionRequested())return QObject::tr("Render cancelled.");
+  if(!error.isEmpty())return info.fallback+" / libx264: "+error;
+ }
+ if(!error.isEmpty())return error;
+ QFile film(path);
+ if(!film.rename(output))return film.errorString();
+ return {};
 }
 }
 
@@ -219,45 +298,43 @@ QString encode_movie(QOffscreenSurface& surface,const Scene& scene,const QString
  info.driver=renderer.driver();
  const auto dimensions=QString("%1x%2").arg(size.width()).arg(size.height());
  info.codec=choose_encoder(encoder,dimensions,size,info);
- progress(0,info.codec);
- QProcess process;
- QStringList args{"-nostdin","-v","error","-f","rawvideo","-pixel_format","rgb24",
-   "-video_size",dimensions,"-framerate",QString::number(fps),"-i","pipe:0","-an"};
- args+=codec_options(info.codec,size);
- args<<"-movflags"<<"+faststart"<<output;
- process.start(encoder,args);
- if(!process.waitForStarted())return process.errorString();
- auto abort=[&](QString reason){
-  process.kill();process.waitForFinished(5000);
-  return reason+" "+QString::fromLocal8Bit(process.readAllStandardError()).left(400);
+ return write_film(encoder,probe,output,size,scene.recipe.frames,
+                   [&](int i){return renderer.frame(scene,i);},progress,info);
+}
+
+bool test_encoder_recovery(QString& report){
+ const auto encoder=media_tool("ffmpeg"),probe=media_tool("ffprobe");
+#ifndef _WIN32
+ if(encoder.isEmpty()||probe.isEmpty())return true;
+#endif
+ if(encoder.isEmpty()||probe.isEmpty())return false;
+ QTemporaryDir dir;
+ if(!dir.isValid())return false;
+ const auto output=dir.filePath("short clip.mp4");
+ // Exercise the real FFmpeg pipe without requiring an available hardware codec.
+ RenderInfo info;
+ info.codec="missing_encoder_for_self_test";
+ QStringList attempts;
+ const auto progress=[&](int n,const QString& codec){if(n==0)attempts<<codec;};
+ const QSize size(64,48);
+ auto frame=[&](int n){
+  QImage image(size,QImage::Format_RGB888);
+  image.fill(n%2?Qt::red:Qt::green);
+  return image;
  };
- for(int i=0;i<scene.recipe.frames;++i){
-  if(QThread::currentThread()->isInterruptionRequested())return abort(QObject::tr("Render cancelled."));
-  const auto image=renderer.frame(scene,i);
-  if(image.isNull()||image.bytesPerLine()!=size.width()*3)return abort(QObject::tr("Rendering failed."));
-  const auto bytes=image.sizeInBytes();
-  if(process.write(reinterpret_cast<const char*>(image.constBits()),bytes)!=bytes)
-   return abort(QObject::tr("Cannot write video frame."));
-  // Bound the pipe even if encoding falls behind the GPU.
-  while(process.bytesToWrite()>0)
-   if(!process.waitForBytesWritten(15000))return abort(QObject::tr("Encoder stopped responding."));
-  progress(i+1,info.codec);
+ const auto error=write_film(encoder,probe,output,size,3,frame,progress,info);
+ if(!error.isEmpty()||info.fallback.isEmpty()||info.codec!="libx264"||
+    attempts!=QStringList{"missing_encoder_for_self_test","libx264"}||QFileInfo(output).size()<=0){
+  report+="Cinema encoder recovery failed: "+error+"\n";return false;
  }
- process.closeWriteChannel();
- if(!process.waitForFinished(60000)||process.exitStatus()!=QProcess::NormalExit||process.exitCode())
-  return abort(QObject::tr("Encoding failed."));
- if(QFileInfo(output).size()>128*1024*1024)return QObject::tr("Film exceeds 128 MiB. Choose a lower resolution.");
- process.start(probe,{"-v","error","-threads","4","-count_frames","-show_entries",
-  "stream=codec_name,width,height,nb_read_frames,pix_fmt,avg_frame_rate","-of","json",output});
- if(!process.waitForFinished(60000)||process.exitStatus()!=QProcess::NormalExit||process.exitCode())
-  return abort(QObject::tr("Video verification failed."));
- const auto streams=QJsonDocument::fromJson(process.readAllStandardOutput()).object()["streams"].toArray();
- if(streams.size()!=1)return QObject::tr("Expected a single video stream.");
- const auto video=streams.at(0).toObject();
- if(video["codec_name"]!="h264"||video["width"].toInt()!=size.width()||
-    video["height"].toInt()!=size.height()||video["pix_fmt"]!="yuv420p"||
-    video["nb_read_frames"].toString().toInt()!=scene.recipe.frames||video["avg_frame_rate"]!="24/1")
-  return QObject::tr("The decoded video does not match the requested film.");
- return {};
+ // A failed GL frame is not an encoder error. Never mask it by retrying.
+ attempts.clear();
+ info.codec="missing_encoder_for_self_test";
+ info.fallback.clear();
+ const auto bad=dir.filePath("failed.mp4");
+ if(write_film(encoder,probe,bad,size,3,[](int){return QImage{};},progress,info).isEmpty()||
+    attempts.size()!=1||!info.fallback.isEmpty()||QFileInfo::exists(bad))return false;
+ report+="Cinema: failed encoder recovered, decoded 3 frames and rejected a failed render\n";
+ return true;
 }
 }

@@ -67,6 +67,22 @@ foreach ($key in '1080p','1440p','4k','8k') {
 }
 if (!(Test-Path 'HKCU:\Software\Classes\MTBStudioX.Project')) { throw 'Missing project registration' }
 
+# The command shipped beside the editor must keep going after a failed
+# first resolution and still return a failure to its caller.
+if ($Resolution -eq '1080p') {
+    $suite = Join-Path $env:RUNNER_TEMP 'GPU suite'
+    $editor = Start-Process "$app/MTBStudioX Editor.exe" -ArgumentList '--cinema-gpu-test',("`"$suite`"") -PassThru
+    $null = $editor.Handle
+    if (!$editor.WaitForExit(60000)) { $editor.Kill($true); throw 'GPU suite stalled without a driver' }
+    if ($editor.ExitCode -ne 3) { throw "Expected a failed hardware check, received $($editor.ExitCode)" }
+    foreach ($key in '1080p','1440p','4k','8k') {
+        if (!(Select-String -LiteralPath "$suite/$key/cinema-test.txt" -Pattern 'OpenGL 3.3' -Quiet)) {
+            throw "Standalone GPU suite missed $key"
+        }
+    }
+    Write-Host 'Standalone GPU suite reported all four failures without stalling'
+}
+
 # Only the test instance gets Mesa. All 26 application files must still pass their original checksums.
 . "$PSScriptRoot/../../WindowsNext/tools/cinema_mesa.ps1"
 $mesa = Get-CinemaTestDriver -Folder $env:RUNNER_TEMP
