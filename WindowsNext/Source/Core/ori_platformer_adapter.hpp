@@ -123,6 +123,15 @@ inline bool step(Motion& state,const Tuning& ori,const ::mtb::platformer::Tuning
     return true;
 }
 
+// Convert the existing stage resolver's side-hit flags into a wall normal.
+ // hit_left means the character contacted a wall on its left; hit_right means
+ // the wall is on its right. Simultaneous side hits are ambiguous and rejected.
+inline bool wall_normal_from_resolution(bool hit_left,bool hit_right,int& normal_x) noexcept {
+    if(hit_left==hit_right)return false;
+    normal_x=hit_left?-1:1;
+    return true;
+}
+
 // Contact is supplied by the host's collision query; normal_x is -1 for a
 // wall on the left and +1 for a wall on the right. No geometry is guessed here.
 inline bool wall_slide(Motion& player,bool touching_wall,int normal_x,
@@ -130,7 +139,9 @@ inline bool wall_slide(Motion& player,bool touching_wall,int normal_x,
     if(!finite(t)||!finite(player)||normal_x < -1||normal_x > 1)return false;
     if(!touching_wall||normal_x==0||player.grounded)return true;
     Motion next=player;
-    next.vy=std::clamp(next.vy,-t.wall_slide_speed,t.wall_slide_speed);
+    // Engine coordinates are Y-down: only limit downward speed. Preserve
+    // upward velocity so a rising character is not pulled back toward the wall.
+    next.vy=(std::min)(next.vy,t.wall_slide_speed);
     next.grounded=false;
     if(!finite(next))return false;
     player=next;
