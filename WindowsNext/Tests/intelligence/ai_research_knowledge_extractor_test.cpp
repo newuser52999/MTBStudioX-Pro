@@ -55,6 +55,13 @@ int main() {
  const std::string oversized(ResearchKnowledgeExtractor::kMaxInputBytes+1,'x');
  const auto bounded=extractor.extract(oversized,source);
  if(!bounded.input_truncated)return 10;
+ const std::string mixed="```text\n$inside code$\n```\n"
+                         "Price \\$5 and $x$.\n$unclosed\n$y+z$\n";
+ const auto snippets=extractor.extract(mixed,source);
+ if(snippets.candidates.size()!=3||snippets.candidates[1].body!="x"||
+    snippets.candidates[2].body!="y+z")return 11;
+ for(const auto& c:snippets.candidates)
+   if(c.kind==EvidenceKind::Formula&&mixed.substr(c.source_offset,c.source_length)!=c.body)return 12;
  std::cout<<"Research extraction tests passed.\n";
  return 0;
 }

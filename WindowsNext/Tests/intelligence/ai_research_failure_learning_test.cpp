@@ -4,6 +4,8 @@
 #include <iostream>
 #include <string>
 
+namespace creative = mtb::ai::creative;
+using namespace mtb::ai::v2;
 using namespace mtb::ai::v2::research;
 
 int main() {

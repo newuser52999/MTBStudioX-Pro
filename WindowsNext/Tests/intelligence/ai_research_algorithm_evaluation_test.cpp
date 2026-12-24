@@ -45,8 +45,8 @@ int main() {
     if (record_benchmark_evidence(candidate, invalid, ledger).accepted) return 1;
 
     for (int i = 0; i < 5; ++i) {
-        const auto baseline = make_run("base-" + std::to_string(i), "baseline", 0.50, 100u + i);
-        const auto proposed = make_run("cand-" + std::to_string(i), "candidate", 0.80, 100u + i);
+        const auto baseline = make_run("base-" + std::to_string(i), "baseline", 0.50, 100u);
+        const auto proposed = make_run("cand-" + std::to_string(i), "candidate", 0.80, 100u);
         if (!record_benchmark_evidence(candidate, baseline, ledger).accepted) return 2;
         if (!record_benchmark_evidence(candidate, proposed, ledger).accepted) return 3;
     }
@@ -61,8 +61,14 @@ int main() {
         review.comparison.baseline_samples != 5) return 5;
     if (review.comparison.lower_confidence_bound_95 < 0.02) return 6;
 
+    auto mixed_seed = ledger;
+    if (!record_benchmark_evidence(candidate, make_run("seed", "candidate", 0.99, 999),
+            mixed_seed).accepted ||
+        evaluate_against_baseline(mixed_seed, "candidate", "baseline",
+            "render:denoise:scene-01", "denoise-bench-v2", policy).comparison.comparable) return 9;
+
     // Same algorithm/task/benchmark but mismatched inputs must not be pooled.
-    auto mismatch = make_run("mismatch", "candidate", 0.99, 999);
+    auto mismatch = make_run("mismatch", "candidate", 0.99, 100);
     mismatch.input_fingerprint = "different-scene";
     if (!record_benchmark_evidence(candidate, mismatch, ledger).accepted) return 7;
     const auto rejected = evaluate_against_baseline(ledger, "candidate", "baseline",

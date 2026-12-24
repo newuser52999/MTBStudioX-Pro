@@ -1,7 +1,7 @@
 #pragma once
 
 // MTBStudioX Pro — durable Hybrid Intelligence knowledge and algorithm-learning store.
-// C++20, standard library only. Knowledge is reference data, not executable code.
+// C++17, standard library only. Knowledge is reference data, not executable code.
 #include <algorithm>
 #include <atomic>
 #include <cmath>
@@ -69,9 +69,9 @@ inline std::vector<std::string> terms(std::string_view text) {
   std::istringstream in(normalize(text));
   std::string word;
   while (in >> word) {
-    if (word.size() > 3 && word.ends_with("ies")) word.replace(word.size()-3,3,"y");
-    else if (word.size() > 4 && word.ends_with("ing")) word.erase(word.size()-3);
-    else if (word.size() > 3 && word.ends_with('s')) word.pop_back();
+    if (word.size() > 3 && word.compare(word.size()-3,3,"ies")==0) word.replace(word.size()-3,3,"y");
+    else if (word.size() > 4 && word.compare(word.size()-3,3,"ing")==0) word.erase(word.size()-3);
+    else if (word.size() > 3 && word.back()=='s') word.pop_back();
     if (word.size() < 2) continue;
     // Preserve every occurrence: BM25 needs true within-document term frequency.
     out.push_back(std::move(word));

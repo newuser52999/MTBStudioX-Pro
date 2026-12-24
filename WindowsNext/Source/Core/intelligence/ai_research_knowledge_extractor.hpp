@@ -109,6 +109,19 @@ public:
        if(!found){++r.rejected_empty;break;}
        add(r,EvidenceKind::Formula,"Display formula",trim(input.substr(start,close-start)),start,close-start,source);continue;
      }
+     // Parse inline math only on ordinary lines outside fenced blocks.
+     const auto text=input.substr(p,e-p);
+     std::size_t open=std::string_view::npos;
+     for(std::size_t i=0;i<text.size();++i){
+       if(text[i]=='\\'&&i+1<text.size()){++i;continue;}
+       if(text[i]!='$')continue;
+       if(i+1<text.size()&&text[i+1]=='$'){open=std::string_view::npos;++i;continue;}
+       if(open==std::string_view::npos){open=i;continue;}
+       const auto length=i-open-1;
+       if(length>0&&length<=2048)
+         add(r,EvidenceKind::Formula,"Inline formula",trim(text.substr(open+1,length)),p+open+1,length,source);
+       open=std::string_view::npos;
+     }
      p=e<input.size()?e+1:e;
    }
    p=0;
@@ -126,18 +139,6 @@ public:
          add(r,EvidenceKind::Algorithm,title,trim(input.substr(start,end-start)),start,end-start,source);
      }
      p=e<input.size()?e+1:e;
-   }
-   p=0;
-   while(p<input.size()) {
-     if(input[p]=='$'&&(p+1>=input.size()||input[p+1]!='$')) {
-       auto q=input.find('$',p+1);
-       if(q!=std::string_view::npos&&q-p>2&&q-p<=2048) {
-         auto body=trim(input.substr(p+1,q-p-1));
-         if(body.find('\n')==std::string::npos)add(r,EvidenceKind::Formula,"Inline formula",body,p+1,q-p-1,source);
-         p=q+1;continue;
-       }
-     }
-     ++p;
    }
    return r;
  }

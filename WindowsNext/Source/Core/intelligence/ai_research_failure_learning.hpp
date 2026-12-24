@@ -192,7 +192,7 @@ inline FailureLessonPersistenceResult persist_failure_lessons(
         record.quality_score = 0.0;
         record.tick = tick;
         record.tags = {"failure-learning", "observed-experiment-evidence"};
-        record.why_explanation = "Observed experiment summary; root cause is not inferred. " +
+        record.why_explanation = "Observed experiment summary; root cause is not inferred. "
             "runs=" + std::to_string(s.total_runs) +
             "; successes=" + std::to_string(s.successes) +
             "; partials=" + std::to_string(s.partials) +

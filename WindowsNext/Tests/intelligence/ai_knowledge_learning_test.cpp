@@ -287,16 +287,25 @@ int main() {
     "Store same algorithm benchmark separately for a different device architecture");
   check(hardware_store.size() == 4,
     "Hardware identity prevents cross-device benchmark deduplication");
+  auto estimate_only = estimated_metric;
+  estimate_only.id = "lr:estimate-only";
+  estimate_only.metric_name = "forecast_latency";
+  check(evidence_store.record(estimate_only), "Store a separate unpromoted estimate");
   const auto evidence_file = dir / "benchmark-evidence.mtblearn";
   check(evidence_store.save_to_file(evidence_file),
     "Persist explicit benchmark evidence classification");
   EnhancedEpisodicMemoryStore evidence_reloaded(2);
   check(evidence_reloaded.load_from_file(evidence_file),
     "Reload benchmark evidence classification");
-  const auto estimated_reloaded = evidence_reloaded.recall(
+  const auto reproduced_reloaded = evidence_reloaded.recall(
       "estimated frame time", StudioDomain::Game, 2, false,
       RecallPurpose::AllEvidence);
-  check(!estimated_reloaded.empty() &&
+  check(reproduced_reloaded.size() == 1 &&
+        reproduced_reloaded.front().benchmark_evidence == BenchmarkEvidenceKind::IndependentlyReproduced,
+    "Upgraded evidence survives persistence round-trip");
+  const auto estimated_reloaded = evidence_reloaded.recall(
+      "forecast latency", StudioDomain::Game, 2, false, RecallPurpose::AllEvidence);
+  check(estimated_reloaded.size() == 1 &&
         estimated_reloaded.front().benchmark_evidence == BenchmarkEvidenceKind::Estimated,
     "Estimated benchmark provenance survives persistence round-trip");
 
@@ -527,7 +536,7 @@ int main() {
       << "AAA Racing" << '|' << "legacy parameters" << '|'
       << 0 << '|' << "" << '|' << "Legacy measured benchmark" << '|'
       << "frame_time_ms" << '|' << std::setprecision(17) << 16.0 << '|'
-      << "amd-igpu" << '|' << "" << '|' << "" << '|' << "legacy" << '|' << "MIT";
+      << "amd-igpu" << '|' << "" << '|' << "" << '|' << "legacy source" << '|' << "MIT";
     const auto legacy_hash = learning_detail::hex64(
         learning_detail::fnv1a64(legacy_canonical.str()));
     std::ostringstream legacy_payload;

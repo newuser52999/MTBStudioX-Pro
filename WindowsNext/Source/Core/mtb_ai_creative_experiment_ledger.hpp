@@ -161,7 +161,7 @@ public:
                                const std::string& benchmark_version) const {
         AlgorithmAssessment result;
         result.algorithm_id = algorithm_id;
-        double sum = 0.0, sum_squares = 0.0;
+        double squared_deviations = 0.0;
         for (const auto& record : records_) {
             if (record.algorithm_id != algorithm_id ||
                 record.task_fingerprint != task_fingerprint ||
@@ -192,8 +192,10 @@ public:
             if (record.outcome == ExperimentOutcome::Succeeded) {
                 ++result.successes;
                 const double value = score(record.quality);
-                sum += value;
-                sum_squares += value * value;
+                // Welford's update avoids cancellation for near-identical scores.
+                const double delta = value - result.mean_score;
+                result.mean_score += delta / static_cast<double>(result.successes);
+                squared_deviations += delta * (value - result.mean_score);
             } else if (record.outcome == ExperimentOutcome::Partial) {
                 ++result.partials;
             } else if (record.outcome == ExperimentOutcome::Failed) {
@@ -206,10 +208,7 @@ public:
                 result.lessons.push_back(record.lesson);
         }
         if (result.successes != 0) {
-            result.mean_score = sum / static_cast<double>(result.successes);
-            result.score_variance = std::max(0.0,
-                sum_squares / static_cast<double>(result.successes) -
-                result.mean_score * result.mean_score);
+            result.score_variance = squared_deviations / static_cast<double>(result.successes);
         }
         if (result.samples == 0)
             result.warnings.push_back("No comparable experiment evidence exists.");
