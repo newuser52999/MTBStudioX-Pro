@@ -1,0 +1,73 @@
+# MTBStudioX Pro — AAA Engine Research and Source Candidate Register
+
+Date: 2026-12-24  
+Status: Research register only. No third-party source has been copied, vendored, linked or enabled by this document.
+
+## Decision rule
+
+MTBStudioX Pro remains an original, modular product. Reuse a library only after checking the exact release's licence files, transitive dependencies, platform support, build footprint, export obligations and measured compatibility with Windows/Linux and the AMD-first, zero-CUDA policy. Keep source provenance and SPDX identifiers per component. Do not assume a repository's top-level licence covers every SDK binary, sample, codec or optional module.
+
+## High-value candidates
+
+| Area | Candidate and source | Licence / caution | Potential use in MTB |
+|---|---|---|---|
+| Modular real-time engine reference | [Open 3D Engine](https://github.com/o3de/o3de) | Apache-2.0 repository; inspect each Gem and bundled dependency. Full engine is large and should not be imported wholesale. | Study modular Gems, asset processing, PBR/Atom renderer, animation integration, Recast navigation and networking. Reuse small isolated components only after compatibility and licence review. |
+| Rigid-body physics | [Jolt Physics](https://github.com/jrouwe/JoltPhysics) | MIT. Verify the exact commit and included third-party notices. | Benchmark broadphase, island building, constraints, CCD, multithreaded job scheduling and collision queries against MTBX. Prefer adapter experiments over replacing deterministic MTBX without parity evidence. |
+| AMD rendering effects | [AMD FidelityFX SDK](https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK) and [GPUOpen manuals](https://gpuopen.com/manuals/fidelityfx_sdk/getting-started/index/) | SDK documentation describes open-source effects; some newer prebuilt signed API/effect DLLs have separate binary-only terms. Check each effect, DLL and release's exact licence before redistribution. | Evaluate CACAO, denoising, SSSR, CAS, downsampling, FSR upscaling/frame generation, VRS and GPU breadcrumbs. DX12/Vulkan paths are relevant; benchmark on Radeon 890M and retain CPU/compatible fallbacks. |
+| Scene interchange and streaming | [OpenUSD](https://github.com/PixarAnimationStudios/OpenUSD) | Apache-2.0 main project; audit third-party notices and plugins. | Scene graph, time-sampled data, composition, variants, references, large-scene interchange and cross-studio asset round-tripping. Use as an interchange boundary, not a forced replacement of Project V9. |
+| Colour management | [OpenColorIO](https://github.com/AcademySoftwareFoundation/OpenColorIO) | BSD-3-Clause. Preserve notices. | Consistent scene-linear/display transforms across Video, Film, Animation and Rendering; validate Rec.709, HDR10/PQ and Rec.2020 workflows. |
+| HDR image interchange | [OpenEXR](https://github.com/AcademySoftwareFoundation/openexr) | BSD-3-Clause. Preserve notices. | Multi-channel, high-dynamic-range image sequences, render passes and compositing interchange. |
+| Non-linear video/audio timeline framework | [MLT Framework](https://github.com/mltframework/mlt) | Core is LGPL-2.1; optional modules may be GPL-2.0. Module-by-module build and distribution audit is mandatory. | Study multitrack timelines, filters, transitions, keyframes, time remapping, audio mixing, GPU processing and render graph design. Avoid GPL modules in a closed-source redistributable unless the product's legal model explicitly permits them. |
+| Media codec and mux/demux layer | [FFmpeg](https://ffmpeg.org/) | LGPL/GPL configuration varies with build flags and enabled codecs; patent and codec rights are separate from copyright licence. The existing MTB release review already identified a CUDA/NVENC/NVDEC-enabled GPL build as unacceptable for the current zero-CUDA release policy. | Use a deliberately configured, audited CPU/AMD-compatible build. Generate a feature and licence manifest; fail release if CUDA/NVIDIA components or unapproved GPL components are present. |
+
+## Algorithm families to benchmark
+
+### Rendering
+- Physically based BRDF/BSDF shading; clustered/forward+ and deferred light culling.
+- Reversed-Z depth, cascaded/virtual shadowing, temporal anti-aliasing and motion-vector validation.
+- Screen-space and ray-traced reflections; denoising; reservoir-based spatio-temporal importance resampling (ReSTIR) where the memory/latency budget justifies it.
+- Meshlet/cluster culling, hierarchical-Z occlusion, GPU-driven indirect draws and LOD selection.
+- Temporal super-resolution and optical-flow frame generation; compare image quality, ghosting, latency and power, not FPS alone.
+- HDR scene-linear rendering, exposure, tone mapping and display transforms.
+
+### Character, animation and stages
+- Linear blend skinning baseline plus dual-quaternion skinning where twist deformation benefits.
+- Two-bone/full-body IK, FABRIK/CCD alternatives, joint limits, pose-space deformation, motion matching and animation graph blending.
+- Retargeting with rest-pose calibration, contact-aware foot planting and deformation QA.
+- BVH/SAH acceleration structures, navmesh generation, hierarchical pathfinding, streamed world partitioning and terrain LOD.
+- Mesh validation, retopology/LOD generation, UV/material validation and asset dependency graphs.
+
+### Physics and simulation
+- Broadphase sweep-and-prune or dynamic AABB trees; narrowphase SAT/GJK/EPA where appropriate.
+- Sequential impulse constraints, warm starting, CCD and fixed-step accumulation.
+- XPBD for cloth/soft-body constraints; deterministic replay and bounded solver iteration.
+- Benchmark stability, determinism, CPU time and memory against existing MTBX before adopting alternatives.
+
+### Video, film and music
+- Frame-accurate timeline scheduling, rational time bases, colour-managed compositing, optical flow and scene-change detection.
+- Resampling, oversampling, dynamics processing, equalisation, convolution, limiter/true-peak analysis and spatial audio.
+- Measure latency, sync error, clipping, loudness, image differences and export round-trip integrity.
+
+### Hybrid Intelligence
+- Retrieval with provenance-aware ranking (BM25 plus optional vector/hybrid retrieval).
+- Evidence ledger, reproducible benchmark harness, algorithm versioning, regression comparisons and failure lessons.
+- Native-first routing, optional local model specialists, external providers only with explicit permission.
+- Sandboxed experiments with resource limits, output capture, cancellation, approval and rollback.
+- Keep durable knowledge, executable code and approved training datasets as separate stores.
+
+## Required adoption workflow
+
+1. Record source URL, exact commit/tag, download hash, SPDX licence and all third-party notices.
+2. Check platform/API support, C++ standard, dependencies, binary size and AMD 32 GB UMA memory budget.
+3. Build a small isolated adapter or benchmark; do not fork/replace an entire engine.
+4. Compare against the existing MTB implementation using correctness parity and target-hardware benchmarks.
+5. Run strict compiler warnings, unit tests, sanitizers where available, deterministic/repeatability tests and asset/media regression tests.
+6. Preserve failure reasons and measured limitations in Hybrid Intelligence.
+7. Promote only after licence review, target compatibility, quality evidence and explicit production approval.
+
+## Current evidence gaps
+
+- The source candidates above are research leads, not approved dependencies or completed integrations.
+- No AAA quality claim is made from a library's marketing description.
+- Every selected engine profile must pass the corresponding evidence gates in experiment_aaa_quality_rubric.hpp on the exact build and target hardware.
+- The six-hour acceleration window is not proof of six-hour product completion. Full product readiness requires integrated builds, end-to-end tests, performance captures, artist review and release-package audit.
