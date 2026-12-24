@@ -1,5 +1,6 @@
 #include "mtbx/character/creature_rig.hpp"
 #include <iostream>
+#include <string>
 using namespace mtbx;
 int main() {
  for(const auto kind:{character::CreatureKind::Quadruped,character::CreatureKind::Bird,
