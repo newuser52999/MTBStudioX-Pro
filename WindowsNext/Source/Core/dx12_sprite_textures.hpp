@@ -1,5 +1,6 @@
 #pragma once
 #include <d3d12.h>
+#include "dx12_failure.hpp"
 #include <wrl/client.h>
 #include <vector>
 #include <cstdint>
@@ -9,10 +10,10 @@ class Dx12SpriteTextures {
  std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> resources_;
  UINT stride_=0;
 public:
- bool start(ID3D12Device* device,UINT capacity){
+ bool start(ID3D12Device* device,UINT capacity,ai::v2::gpu::Fault* fault=nullptr){
   if(!device||!capacity||capacity>65536||heap_)return false;
   D3D12_DESCRIPTOR_HEAP_DESC d{};d.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;d.NumDescriptors=capacity;d.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-  if(FAILED(device->CreateDescriptorHeap(&d,IID_PPV_ARGS(heap_.GetAddressOf()))))return false;
+  if(dx12_failed(device->CreateDescriptorHeap(&d,IID_PPV_ARGS(heap_.GetAddressOf())),fault))return false;
   stride_=device->GetDescriptorHandleIncrementSize(d.Type);resources_.resize(capacity);return true;
  }
  bool bind(ID3D12Device* device,UINT slot,ID3D12Resource* texture){

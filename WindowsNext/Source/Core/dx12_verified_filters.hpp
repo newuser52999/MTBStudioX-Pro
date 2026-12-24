@@ -64,6 +64,10 @@ public:
  bool prefer_stream()const{return stream_first_;}
  bool radeon()const{return radeon_;}
  bool conserving()const{return conserve_.load(std::memory_order_relaxed);}
+ // The UI reports this same incident immediately after frame() returns.
+ unsigned preview_backoff(gpu_lab::UmaGuard::Clock::time_point now)const{
+  return gpu_lab::PressureHistory::delay(guard_.next_strikes(now));
+ }
  const gpu_lab::UmaMemory& last_memory()const{return guard_.last();}
  void update_memory(const Dx12Device& device,bool pressure=false)const{
   if(!radeon_||owner_.Get()!=device.device())return;

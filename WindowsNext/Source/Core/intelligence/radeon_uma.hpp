@@ -179,10 +179,13 @@ public:
     }
     // Budget and allocation failures are reversible. Back off repeated
     // incidents within a minute without blacklisting a correct shader.
+    unsigned next_strikes(Clock::time_point now)const{
+        if(failures_&&now>retry_+std::chrono::minutes(1))return 1;
+        return std::min(PressureHistory::limit,failures_+1);
+    }
     void pressure(Clock::time_point now){
         using namespace std::chrono;
-        if(failures_&&now>retry_+minutes(1))failures_=0;
-        failures_=std::min(PressureHistory::limit,failures_+1);
+        failures_=next_strikes(now);
         retry_=now+seconds(PressureHistory::delay(failures_));
         conserve_=true;
         good_=0;

@@ -24,7 +24,8 @@ class ImagePreview {
  Dx12SpriteTextures filtered_;
  gpu_lab::Shape shape_{};
  gpu_lab::FrameHold hold_;
- bool held_=false,limited_=false;
+ bool held_=false,limited_=false,unified_=false;
+ gpu_lab::Fault upload_fault_=gpu_lab::Fault::None;
  gpu_lab::UmaStudyRecovery recovery_;
 
  bool dispatch(ID3D12GraphicsCommandList* list){
@@ -65,7 +66,8 @@ public:
   shape_={image.width,image.height,w,h};
   // Read only on a new upload. A diagnostic cap can tighten admission,
   // never bypass an actual Radeon budget or authorize a new shader.
-  const bool unified=filters_?filters_->radeon():is_radeon_890m(device);
+  unified_=filters_?filters_->radeon():is_radeon_890m(device);
+  const bool unified=unified_;
   auto memory=unified?read_uma_memory(device):gpu_lab::UmaMemory{};
   auto estimate=[&](UINT a,UINT b,UINT c=0,UINT e=0){
    return unified||additional_limit?dx12_uma_bytes(device.device(),UmaWork::Preview,a,b,c,e):0;
@@ -86,25 +88,41 @@ public:
     memory=read_uma_memory(device);
    }
    if(shader&&!fits(need))limited_=true;
-   if(shader&&!limited_&&resources_.start(d,image.width,image.height,w,h)&&
-      transfer_.start(d,resources_.input(),resources_.output(),image.pixels,false)&&
-      filtered_.start(d,1)&&filtered_.bind(d,0,resources_.output()))shader_=shader;
-   else{resources_={};transfer_={};filtered_={};}
+   if(shader&&!limited_&&resources_.start(d,image.width,image.height,w,h,&upload_fault_)&&
+      transfer_.start(d,resources_.input(),resources_.output(),image.pixels,false,&upload_fault_)&&
+      filtered_.start(d,1,&upload_fault_)&&filtered_.bind(d,0,resources_.output()))shader_=shader;
+   else{
+    resources_={};transfer_={};filtered_={};
+    if(upload_fault_==gpu_lab::Fault::Allocation){
+     limited_=true;
+     if(!device.active())return false;
+     if(unified){
+      filters_->release_idle();
+      memory=read_uma_memory(device);
+     }
+    }
+   }
   }
-  if(!shader_&&(plan.coverage||plan.alpha_linear)&&fits(estimate(w,h),4ull*w*h)&&
+  const bool refused=unified&&upload_fault_==gpu_lab::Fault::Allocation;
+  if(!shader_&&(!refused||4ull*w*h<image.pixels.size())&&
+     (plan.coverage||plan.alpha_linear)&&fits(estimate(w,h),4ull*w*h)&&
      (plan.try_area(image.pixels,image.width,image.height,w,h,reduced_.pixels)||
      plan.try_enlarge(image.pixels,image.width,image.height,w,h,reduced_.pixels))){
    reduced_.width=w;
    reduced_.height=h;
   }
   const auto& texture=reduced_.pixels.empty()?image:reduced_;
-  if(!shader_&&reduced_.pixels.empty()&&!fits(estimate(texture.width,texture.height))){
+  // If the driver already rejected a working set, avoid immediately
+  // retrying the full input upload on UMA. A reduced CPU result can fit.
+  if(!shader_&&reduced_.pixels.empty()&&
+     (refused||!fits(estimate(texture.width,texture.height)))){
    limited_=true;
    return false;
   }
-  if(!pipeline_.start(device.device(),DXGI_FORMAT_R8G8B8A8_UNORM)||!cache_.start(device.device(),1))return false;
+  if(!pipeline_.start(device.device(),DXGI_FORMAT_R8G8B8A8_UNORM,&upload_fault_))return false;
+  if(!shader_&&!cache_.start(device.device(),1,Dx12SpriteCache::default_budget,&upload_fault_))return false;
   RenderSprite sprite{{1,{dst.x,dst.y,dst.width,dst.height},{0,0,shader_?w:texture.width,shader_?h:texture.height,1,0}},1,0,0,1,1};
-  return prepare_batch(build_quads({sprite},width,height),batch_)&&upload_vertices(device.device(),batch_,buffer_);
+  return prepare_batch(build_quads({sprite},width,height),batch_)&&upload_vertices(device.device(),batch_,buffer_,&upload_fault_);
  }
 
  // The viewport and offscreen renderer use the same texture and draw path.
@@ -117,7 +135,7 @@ public:
   }
   if(!cache_.contains(1)){
    const auto& texture=reduced_.pixels.empty()?source:reduced_;
-   if(!cache_.add(device.device(),list,1,texture))return false;
+   if(!cache_.add(device.device(),list,1,texture,&upload_fault_))return false;
    reduced_={}; // record_texture_upload has copied the pixels into staging.
   }
   return record_sprites(list,pipeline_,buffer_,batch_,cache_.textures(),cache_.slots());
@@ -149,22 +167,34 @@ public:
    return ok;
   }
   if(image.pixels.empty())return viewport.clear_frame(device,monitor);
-  if(!prepare(device,image,width,height,plan,filters)){
-   // Nothing was submitted. Release partial resources and clear the old
-   // image just once. A further failure requires an explicit Retry.
-   const bool wait=limited_&&!retry;
+  auto report_allocation=[&]{
+   if(incident&&upload_fault_==gpu_lab::Fault::Allocation&&device.active()){
+    *incident={upload_fault_,gpu_lab::Method::Original,0,
+               filters_?filters_->identity():GpuFilters::describe(device).identity,true};
+   }
+  };
+  auto rejected=[&]{
+   // Only enter after failed preparation or an unsubmitted recording.
+   // A lost device or an uncertain fence must retain its resources.
+   if(!viewport.frame_ready()||!device.active())return false;
+   report_allocation();
+   const bool allocation=upload_fault_==gpu_lab::Fault::Allocation;
+   const bool wait=!retry&&(allocation?unified_:limited_);
    reset();
    if(!wait){viewport.clear_frame(device,monitor);return false;}
-   recovery_.arm(now);
+   const auto cooldown=filters?filters->preview_backoff(now):gpu_lab::PressureHistory::delay(1);
+   recovery_.arm(now,allocation?cooldown:0);
    return viewport.clear_frame(device,monitor);
-  }
-  bool uploaded=false;
+  };
+  if(!prepare(device,image,width,height,plan,filters))return rejected();
   const bool ok=viewport.clear_frame(device,monitor,[&](ID3D12GraphicsCommandList* list){
-   uploaded=record(device,list,image);
+   const bool uploaded=record(device,list,image);
    // A rejected recording may reference a partially bound texture.
    // Never submit it or present the empty clear in its place.
    return uploaded;
   });
+  if(!ok&&!record_failed_)return rejected();
+  if(ok)report_allocation(); // Count even a completely recovered upload once.
   if(incident&&record_failed_&&filters_){
    *incident={gpu_lab::Fault::Preview,filters_->select(device,shape_),filters_->tile_width(),filters_->identity()};
   }
@@ -182,7 +212,8 @@ public:
   cache_.reset_after_fence();
   filters_.reset();shader_=nullptr;resources_={};transfer_={};filtered_={};
   pipeline_={};buffer_={};batch_={};reduced_={};
-  hold_={};held_=limited_=false;recovery_.cancel();
+  hold_={};held_=limited_=unified_=false;recovery_.cancel();
+  upload_fault_=gpu_lab::Fault::None;
   ready_=attempted_=record_failed_=false;active_={};
  }
 };

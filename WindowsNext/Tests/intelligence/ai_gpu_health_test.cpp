@@ -138,7 +138,10 @@ int main(){
     }
     CHECK(lab::protect(dir,shortage));
     CHECK(gpu::load_pressure(dir,work.device).strikes==1);
-    CHECK(lab::protect(dir,{Fault::Allocation,Method::Area,8,work.device}));
+    const gpu::Incident texture{Fault::Allocation,Method::Original,0,work.device,true};
+    CHECK(texture.transient()&&texture.summary().find("Preview texture")!=std::string::npos);
+    CHECK(!lab::gpu_failure(texture).verified);
+    CHECK(lab::protect(dir,texture));
     CHECK(!state().mask);
     CHECK(lab::protect(dir,failed));
     CHECK(state().excluded(8)==gpu::bit(Method::Quad));

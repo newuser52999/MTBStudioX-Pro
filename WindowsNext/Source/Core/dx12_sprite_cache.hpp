@@ -11,15 +11,16 @@ class Dx12SpriteCache {
  std::vector<TextureSlot> slots_;
  Microsoft::WRL::ComPtr<ID3D12Device> device_;
  UINT capacity_=0;
- std::uint64_t budget_=256ull*1024*1024, used_=0;
+ std::uint64_t budget_=default_budget, used_=0;
 public:
- bool start(ID3D12Device* device,UINT capacity,std::uint64_t budget=256ull*1024*1024){
+ static constexpr std::uint64_t default_budget=256ull*1024*1024;
+ bool start(ID3D12Device* device,UINT capacity,std::uint64_t budget=default_budget,ai::v2::gpu::Fault* fault=nullptr){
   if(!budget)return false;
-  if(!textures_.start(device,capacity))return false;
+  if(!textures_.start(device,capacity,fault))return false;
   slots_.reserve(capacity);
   device_=device;capacity_=capacity;budget_=budget;return true;
  }
- bool add(ID3D12Device* device,ID3D12GraphicsCommandList* list,std::uint64_t id,const RgbaImage& image){
+ bool add(ID3D12Device* device,ID3D12GraphicsCommandList* list,std::uint64_t id,const RgbaImage& image,ai::v2::gpu::Fault* fault=nullptr){
   if(!id||!capacity_||uploads_.count(id)||slots_.size()>=capacity_)return false;
   if(!device||device!=device_.Get()||!list||!image.width||!image.height||image.width>16384||image.height>16384)return false;
   Microsoft::WRL::ComPtr<ID3D12Device> owner;
@@ -30,7 +31,7 @@ public:
   UINT slot=0;for(;slot<capacity_;++slot)if(std::none_of(slots_.begin(),slots_.end(),[slot](const auto& entry){return entry.slot==slot;}))break;
   if(slot==capacity_)return false;
   auto& upload=uploads_[id];
-  if(!upload_image(device,list,image,upload)||!textures_.bind(device,slot,upload.texture.Get())){
+  if(!upload_image(device,list,image,upload,fault)||!textures_.bind(device,slot,upload.texture.Get())){
    uploads_.erase(id);
    return false;
   }

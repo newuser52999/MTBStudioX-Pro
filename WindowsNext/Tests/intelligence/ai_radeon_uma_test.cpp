@@ -102,12 +102,14 @@ static void pressure(){
     CHECK(g.conserving());
     sample=ok;
     for(unsigned duration:{4u,8u,16u,32u,64u,64u}){
+        CHECK(PressureHistory::delay(g.next_strikes(now))==duration);
         g.pressure(now);
         for(unsigned i=0;i<duration+3;++i){step();CHECK(g.conserving());}
         step();
         CHECK(!g.conserving());
     }
     now+=minutes(2);
+    CHECK(g.next_strikes(now)==1);
     g.pressure(now);
     CHECK(g.failures()==1);
     std::cout<<"PASS one driver query per second, recovery hysteresis and capped failure cooldown\n";

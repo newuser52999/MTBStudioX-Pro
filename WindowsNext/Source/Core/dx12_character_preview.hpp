@@ -49,7 +49,8 @@ public:
   ready_=true;return true;
  }
  bool add_texture(Dx12Viewport& viewport,Dx12Device& device,std::uint64_t id,const RgbaImage& image,
-                  const gpu_lab::UmaMemory* additional_limit=nullptr){
+                  const gpu_lab::UmaMemory* additional_limit=nullptr,gpu_lab::Fault* fault=nullptr){
+  if(fault)*fault=gpu_lab::Fault::None;
   if(!ready_||!viewport.frame_ready()||!device.active()||cache_.contains(id))return false;
   // Budget the temporary upload as well as the resident texture. The
   // cache checks its own total cap independently of the shared UMA limit.
@@ -63,7 +64,7 @@ public:
    }
   }
   if(!viewport.submit_upload(device,[&](ID3D12GraphicsCommandList* list){
-   return cache_.add(device.device(),list,id,image);
+   return cache_.add(device.device(),list,id,image,fault);
   }))return false;
   cache_.release_staging_after_fence();
   return true;

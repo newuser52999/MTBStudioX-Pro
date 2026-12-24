@@ -4,7 +4,7 @@
 // It cannot affect the editor or turn a software device into physical hardware.
 #include <windows.h>
 namespace {
-enum class TestPoint { Off, Resources, Timing, TimingMap };
+enum class TestPoint { Off, Resources, Timing, TimingMap, SpriteUpload };
 TestPoint target_point=TestPoint::Off;
 HRESULT test_status=S_OK;
 unsigned stop_at=0,visits=0;
@@ -258,7 +258,7 @@ static void verify_warp_recovery(){
 
 // Use a private hidden swap chain to exercise the editor's queue, including
 // texture changes that must never present an intermediate clear.
-static void verify_texture_edits(mtb::Dx12Device& device){
+static void verify_texture_edits(mtb::Dx12Device& device,const std::shared_ptr<const mtb::GpuFilters>& filters){
     using namespace mtb::sprites;
     using namespace mtb::gpu_lab;
     struct Window {
@@ -279,9 +279,15 @@ static void verify_texture_edits(mtb::Dx12Device& device){
     const auto bytes=mtb::dx12_uma_bytes(device.device(),mtb::UmaWork::Preview,1,1);
     REQUIRE(bytes&&bytes<7680*mib);
     UmaMemory cap{32768*mib,8192*mib,8192*mib,7680*mib-bytes+1};
-    REQUIRE(!preview.add_texture(viewport,device,1,image,&cap));
+    Fault fault=Fault::Allocation;
+    inject(TestPoint::SpriteUpload,E_OUTOFMEMORY);
+    REQUIRE(!preview.add_texture(viewport,device,1,image,&cap,&fault));
+    REQUIRE(fault==Fault::None&&!visits);
     REQUIRE(viewport.frame_ready()&&viewport.presented_revision()==initial);
     --cap.usage;
+    REQUIRE(!preview.add_texture(viewport,device,1,image,&cap,&fault));
+    REQUIRE(fault==Fault::Allocation&&visits==1&&viewport.frame_ready()&&viewport.present_calls()==1);
+    inject(TestPoint::Off,S_OK);
     for(unsigned id=1;id<=16;++id){
         REQUIRE(preview.add_texture(viewport,device,id,image,&cap));
         REQUIRE(!viewport.presented_revision());
@@ -310,6 +316,19 @@ static void verify_texture_edits(mtb::Dx12Device& device){
     REQUIRE(viewport.present_calls()==1);
     REQUIRE(present_sprites(viewport,device,pipe,buffer,batch,cache.textures(),cache.slots()));
     REQUIRE(viewport.present_calls()==2);
+    // Recover a refused compute texture through a verified CPU reduction.
+    // The first frame reports pressure. Further draws do not report it again.
+    ImagePreview reduced;
+    Incident event;
+    mtb::RgbaImage large{60,48,fixture({60,48,width,height},71)};
+    inject(TestPoint::Resources,E_OUTOFMEMORY);
+    REQUIRE(reduced.frame(viewport,device,large,width,height,true,{true},filters,&event));
+    REQUIRE(visits==1&&event&&event.transient()&&event.preview_upload&&event.device==filters->identity());
+    REQUIRE(reduced.limited()&&!reduced.uses_compute()&&!reduced.waiting());
+    inject(TestPoint::Off,S_OK);
+    REQUIRE(reduced.frame(viewport,device,large,width,height,true,{true},filters,&event));
+    REQUIRE(!event);
+    std::cout<<"PASS simulated texture failure, no pressure on preflight, recovered preview reported exactly once"<<std::endl;
     std::cout<<"PASS 16 texture replacements, simulated UMA limit, zero intermediate presents and 320 uploaded pixels"<<std::endl;
 }
 
@@ -489,7 +508,7 @@ int main(int argc,char** argv){
         if(physical)REQUIRE(other.start_warp());
         REQUIRE(!study.filters->verified(other,{61,53,23,19}));
         REQUIRE(!study.filters->live_preview(other));
-        verify_texture_edits(device);
+        verify_texture_edits(device,study.filters);
         verify_animation(device);
         verify_animation(device,true);
         cancelled=true;

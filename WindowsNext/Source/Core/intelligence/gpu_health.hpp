@@ -24,10 +24,11 @@ struct Incident {
     Method method=Method::Original;
     unsigned width=0;
     std::string device;
+    bool preview_upload=false;
     bool transient()const{return kind==Fault::Budget||kind==Fault::Allocation;}
     explicit operator bool()const{return kind!=Fault::None&&!device.empty();}
     std::string summary()const{
-        std::string label=kind==Fault::VertexStream?"Live preview":kind==Fault::Reuse?"Buffer reuse":kind==Fault::DeviceLost?"Adapter":name(method);
+        std::string label=preview_upload?"Preview texture":kind==Fault::VertexStream?"Live preview":kind==Fault::Reuse?"Buffer reuse":kind==Fault::DeviceLost?"Adapter":name(method);
         if(method==Method::Tiled)label+=" "+std::to_string(width)+"x8";
         return label+" - "+diagnosis(kind);
     }
