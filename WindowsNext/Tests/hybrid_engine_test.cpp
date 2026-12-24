@@ -132,7 +132,8 @@ int main(){
  const auto aaa_game_reply=ai_host.query_ai({"AAA readiness review for the game engine","game"});
  if(!aaa_game_reply.ok||captured_engine_body.find("game.frame_pacing")==std::string::npos||
     captured_engine_body.find("core.crash_recovery")==std::string::npos||
-    captured_engine_body.find("audio.clipping_noise")!=std::string::npos)return 44;
+    captured_engine_body.find("audio.clipping_noise")!=std::string::npos||
+    captured_engine_body.find("model-generated identifiers or claims are not evidence")==std::string::npos)return 44;
  const auto aaa_all_reply=ai_host.query_ai({"AAA readiness review for all engines","shared"});
  if(!aaa_all_reply.ok||captured_engine_body.find("anime.motion_continuity")==std::string::npos||
     captured_engine_body.find("audio.clipping_noise")==std::string::npos||
@@ -177,5 +178,11 @@ int main(){
  auto aaa_wrong_build=aaa_assessments;
  aaa_wrong_build.front().evidence.front().build_revision="stale-build";
  if(evaluate_aaa_readiness(aaa_profile,aaa_wrong_build).readiness!=Readiness::InvalidEvidence)return 43;
+ auto aaa_blank_reference=aaa_assessments;
+ aaa_blank_reference.front().evidence.front().reference=" \t\r\n";
+ if(evaluate_aaa_readiness(aaa_profile,aaa_blank_reference).readiness!=Readiness::InvalidEvidence)return 46;
+ auto aaa_blank_profile=aaa_profile;
+ aaa_blank_profile.build_revision=" \t";
+ if(evaluate_aaa_readiness(aaa_blank_profile,aaa_assessments).readiness!=Readiness::InvalidProfile)return 47;
  return 0;
 }
