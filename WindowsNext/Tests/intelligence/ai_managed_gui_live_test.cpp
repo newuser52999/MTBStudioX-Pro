@@ -4,7 +4,8 @@
 #include <windows.h>
 #include <shlobj.h>
 #include <tlhelp32.h>
-#include "../../Source/Core/intelligence/ai_knowledge_learning.hpp"
+#include "../../Source/Core/local_ai_startup.hpp"
+#include "../../Source/Core/intelligence/automatic_learning.hpp"
 #include "../../Source/Core/image_wic.hpp"
 #include "../../Source/Core/intelligence/render_validation.hpp"
 #include "../../Source/Core/intelligence/enlargement_validation.hpp"
@@ -392,14 +393,45 @@ static void check_evidence(const fs::path& dir,bool revised=false,bool startup_f
  std::wcout<<L"Checked durable records = "<<store.size()<<L" including verified measurements and separate proposal"<<std::endl;
 }
 
+// The editor is closed. Record a synthetic dispatch failure through the
+// production guard and event writer. No driver reset or forced timeout.
+static std::string simulate_failure(const fs::path& dir){
+ using namespace mtb::ai::v2;
+ automatic::Store store;
+ require(store.load_from_file(dir/"learning.mtblearn"),"read adapter from study");
+ std::string identity;
+ for(const auto& r:store.recall("",StudioDomain::Shared,64,false,RecallPurpose::AllEvidence))
+  if(r.id.find("dx12-time:v1:")==0)identity=r.hardware_runtime_version;
+ require(!identity.empty(),"missing test adapter");
+ automatic::Request event;
+ event.gpu_event={gpu::Fault::Dispatch,gpu::Method::Half,0,identity};
+ require(automatic::protect(dir,event.gpu_event),"save simulated fault");
+ mtb::sim_make::AiPolicy policy;
+ require(policy.configure(mtb::sim_make::AiProvider::Local,true,false)&&policy.set_research_enabled(true),
+         "fixture policy");
+ mtb::ai::LocalLlmProvider offline;
+ std::atomic<bool> cancel{false};
+ auto result=automatic::run(dir,policy,offline,nullptr,event,cancel);
+ require(result.snapshot&&result.changed==1,"GPU incident audit");
+ std::wcout<<L"SIMULATED HalfCS dispatch failure saved while editor closed"<<std::endl;
+ return identity;
+}
+
 static unsigned check_gpu_evidence(const fs::path& dir,bool restarted=false){
  using namespace mtb::ai::v2;
  EnhancedEpisodicMemoryStore store;
  require(store.load_from_file(dir/"learning.mtblearn"),"load GPU evidence");
- bool proposal=false,area=false,direct=false,tiled=false,half=false,quad=false;
+ bool fault=false,informed=false,proposal=false,area=false,direct=false,tiled=false,half=false,quad=false;
  unsigned records=0,comparisons=0,benchmarks=0;
  for(const auto& r:store.recall("",StudioDomain::Shared,64,false,RecallPurpose::AllEvidence)){
+  if(r.id.find("gpu-fault:v1:")==0){
+   ++records;
+   fault=!r.verified&&r.outcome==LearningOutcome::Failed&&
+          r.benchmark_evidence==BenchmarkEvidenceKind::NotRecorded;
+  }
   if(r.id.find("proposal:dx12-v2:")==0){
+   informed|=r.provenance.find("prior fault context=Paused until Retest: HalfCS")!=std::string::npos&&
+             r.provenance.find("local-llm:llama-cpp/mtb-local")==0;
    ++records;
    require(!r.verified&&r.outcome==LearningOutcome::Partial,"promoted model proposal");
    proposal|=r.provenance.find("local-llm:llama-cpp/mtb-local")==0&&
@@ -431,6 +463,7 @@ static unsigned check_gpu_evidence(const fs::path& dir,bool restarted=false){
  }
  require(comparisons==(restarted?2u:1u),"missing device-bound comparison");
  std::wcout<<L"Verified tile configurations = "<<comparisons<<std::endl;
+ require((fault&&informed)==restarted,"missing local model failure research");
  require(benchmarks==comparisons*4,"missing per-workload evidence");
  require(proposal&&area&&direct&&tiled&&half&&quad,"missing research or GPU experiment");
  return records;
@@ -612,6 +645,7 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
   app.stopped();
  }
  if(!output.empty()){
+  const auto identity=(warp||hardware)?simulate_failure(dir):std::string{};
   Editor app(exe);
   app.wait_main();
   app.wait_child();
@@ -626,6 +660,27 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
    std::wcout<<L"DX12 restart = "<<app.get(3122)<<std::endl;
    require(app.get(3122).find(L"other tile layout")!=std::wstring::npos,"missing adaptive tile study");
    app.capture(output,L"gpu-restart.bmp");
+   const auto restricted=app.get(3122);
+   require(restricted.find(L"Paused until Retest: HalfCS")!=std::wstring::npos&&
+           restricted.find(L"\r\nHalfCS ")==std::wstring::npos,"failed shader was retried at startup");
+   RenderFixture test(output);
+   app.select(3204,2);
+   app.file_command(105,output/L"enlarged.png");
+   mtb::RgbaImage detail;
+   require(mtb::load_image(test.factory.Get(),(output/L"enlarged.png").c_str(),detail),"reload detail");
+   const auto half=mtb::ai::v2::resize_lab::reference_grid(detail.pixels,28,22,14,11);
+   app.render(test.factory.Get(),output/L"gpu-fallback.png",{14,11,half},L"Verified AreaCS");
+   app.click(3119);
+   app.ready();
+   const auto recovered=app.get(3122);
+   std::wcout<<L"DX12 recovery = "<<recovered<<std::endl;
+   require(recovered.find(L"Retest passed. GPU restrictions cleared.")!=std::wstring::npos&&
+           recovered.find(L"HalfCS ")!=std::wstring::npos,"explicit GPU recovery");
+   const auto health=mtb::ai::v2::gpu::Health::load(dir,identity);
+   require(!health.mask&&!health.damaged,"persistent recovery");
+   app.capture(output,L"gpu-recovery.bmp");
+   app.render(test.factory.Get(),output/L"gpu-recovered.png",{14,11,half},L"GPU resize completed. Verified");
+   std::wcout<<L"PASS simulated fault, native fallback, explicit retest and restored eligibility"<<std::endl;
   }
   RenderFixture test(output);
   app.select(3204,0);

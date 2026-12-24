@@ -83,24 +83,35 @@ public:
                                 gpu_lab::Proposal proposal,const std::atomic<bool>& cancelled){
   using namespace gpu_lab;
   auto result=describe(d);
-  if(cancelled||!original.pipeline()||result.identity.empty())return result;
+  if(cancelled||!original.pipeline()||result.identity.empty()){result.device_lost=!d.active();return result;}
   const auto identity=result.identity;
   result.identity+=" / tile "+std::to_string(proposal.width())+"x8";
   auto filters=std::shared_ptr<GpuFilters>(new GpuFilters);
   filters->owner_=d.device();
   filters->identity_=identity;
   filters->tile_width_=proposal.width();
+  Fault stage=Fault::None;
+  bool baseline_failed=false;
   auto run=[&](Method m,Shape s,const Bytes& src,Bytes& dst){
-   return !cancelled&&execute_dx12_resize(d,m==Method::Original?original:filters->pipeline(m),
-       src,s.w,s.h,s.dw,s.dh,dst);
+   const bool ok=!cancelled&&execute_dx12_resize(d,m==Method::Original?original:filters->pipeline(m),
+       src,s.w,s.h,s.dw,s.dh,dst,nullptr,&stage);
+   if(!ok&&m==Method::Original)baseline_failed=true;
+   return ok;
   };
   auto test=[&](Method m,const char* entry,Dx12ResizePipeline& pipeline,Trial& trial){
+   if(cancelled||!d.active())return;
    if(proposal.blocked&bit(m)){result.skipped|=bit(m);return;}
    trial.method=m;
+   stage=Fault::None;baseline_failed=false;
    if(!cancelled&&compile(d.device(),entry,pipeline,result.diagnostic,
-                           m==Method::Tiled?proposal.width():8,m==Method::Quad))
+                           m==Method::Tiled?proposal.width():8,m==Method::Quad)){
     trial=validate(m,run,cancelled);
-   else trial.reason="pipeline unavailable";
+    if(!trial.passed&&!cancelled){
+     if(baseline_failed)trial.reason="original shader unavailable";
+     else if(stage!=Fault::None)trial.fault=stage;
+     else if(trial.reason!="no measured improvement")trial.fault=Fault::Mismatch;
+    }
+   }else{trial.reason="pipeline unavailable";trial.fault=Fault::Compile;}
   };
   const auto direct=[&]{test(Method::Direct,"directCS",filters->direct_,result.direct);};
   const auto tiled=[&]{test(Method::Tiled,"tiledCS",filters->tiled_,result.tiled);};
@@ -108,7 +119,7 @@ public:
   test(Method::Area,"areaCS",filters->area_,result.area);
   test(Method::Half,"halfCS",filters->half_,result.half);
   test(Method::Quad,"quadCS",filters->quad_,result.quad);
-  if(cancelled||!d.active())return result;
+  if(cancelled||!d.active()){result.device_lost=!d.active();return result;}
 
   // Each candidate has passed independent small reference images. Compare
   // those candidates again on representative workloads against CPU pixels.
@@ -133,7 +144,8 @@ public:
     Bytes pixels;
     double us=0;
     if(!execute_dx12_resize(d,filters->pipeline(trial.method),src,shape.w,shape.h,
-          shape.dw,shape.dh,pixels,&us)||pixels!=reference){
+          shape.dw,shape.dh,pixels,&us,&stage)||pixels!=reference){
+     trial.fault=stage==Fault::None?Fault::Mismatch:stage;
      trial.passed=false;
      trial.reason="benchmark dispatch or pixel mismatch";
     }else if(n)race.entries[i].elapsed[n-1]=us;
@@ -145,7 +157,7 @@ public:
   if(!compete(result.races[0],{129,97,258,194},up)||
      !compete(result.races[1],{512,288,1024,576},up)||
      !compete(result.races[2],{258,194,129,97},down)||
-     !compete(result.races[3],{1024,576,512,288},down)||cancelled||!d.active())return result;
+     !compete(result.races[3],{1024,576,512,288},down)||cancelled||!d.active()){result.device_lost=!d.active();return result;}
 
   // Recompute every choice after the largest fixture, since a later failure
   // disqualifies the same pipeline for smaller jobs as well.

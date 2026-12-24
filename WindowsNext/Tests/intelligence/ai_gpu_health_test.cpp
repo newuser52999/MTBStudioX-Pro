@@ -1,0 +1,140 @@
+#include "../../Source/Core/local_ai_startup.hpp"
+#include "../../Source/Core/intelligence/automatic_learning.hpp"
+#include <iostream>
+#include <limits>
+
+namespace ai=mtb::ai;
+namespace gpu=ai::v2::gpu;
+namespace lab=ai::v2::automatic;
+namespace web=ai::v2::render_research;
+namespace fs=std::filesystem;
+using gpu::Fault;
+using gpu::Method;
+#define CHECK(...) do{if(!(__VA_ARGS__)){std::cerr<<"failure on line "<<__LINE__<<": " #__VA_ARGS__ "\n";return 1;}}while(false)
+
+int main(){
+    CHECK(gpu::bucket({1,1,512,256})==0&&gpu::bucket({1,1,513,256})==1);
+    gpu::Race race;
+    auto& direct=race.entries[0];
+    auto& tiled=race.entries[1];
+    auto& quad=race.entries[2];
+    direct.method=Method::Direct;
+    direct.elapsed.fill(100);
+    tiled.method=Method::Tiled;
+    tiled.elapsed.fill(94);
+    quad.method=Method::Quad;
+    quad.elapsed.fill(78);
+    race.finish(gpu::kernels);
+    CHECK(race.winner==Method::Quad);
+    quad.elapsed.fill(93);
+    race.finish(gpu::kernels);
+    CHECK(race.winner==Method::Tiled);
+    quad.elapsed.fill(78);
+    quad.elapsed[0]=quad.elapsed[1]=105;
+    race.finish(gpu::kernels);
+    CHECK(race.winner==Method::Tiled);
+    tiled.elapsed.fill(95);
+    race.finish(gpu::kernels);
+    CHECK(race.winner==Method::Direct);
+    quad.elapsed.fill(31);
+    quad.elapsed[1]=std::numeric_limits<double>::quiet_NaN();
+    race.finish(gpu::kernels);
+    CHECK(race.winner==Method::Direct);
+    race.finish(gpu::bit(Method::Tiled));
+    CHECK(race.winner==Method::Tiled);
+    race.finish(0);
+    CHECK(race.winner==Method::Original);
+    std::cout<<"PASS incomplete timing, noisy measurements, 5 percent margin and eligibility\n";
+
+    const auto dir=fs::temp_directory_path()/("mtb-health-"+std::to_string(
+        std::chrono::steady_clock::now().time_since_epoch().count()));
+    CHECK(fs::create_directory(dir));
+    struct Cleanup{fs::path p;~Cleanup(){std::error_code e;fs::remove_all(p,e);}} cleanup{dir};
+    std::atomic<bool> stop{false};
+    std::string prompt;
+    ai::startup::Preferences prefs{true,"http://127.0.0.1:18080","fixture"};
+    ai::LocalLlmProvider model(prefs.config(),[&](const ai::LocalHttpRequest& req){
+        if(req.method=="GET")return ai::LocalHttpResponse{200,R"({"data":[{"id":"fixture"}]})"};
+        prompt=req.body;
+        return ai::LocalHttpResponse{200,R"({"choices":[{"message":{"content":"16"}}]})"};
+    });
+    CHECK(model.probe_models().status==ai::LocalModelProbeStatus::Ready);
+    mtb::sim_make::AiPolicy policy;
+    CHECK(policy.configure(mtb::sim_make::AiProvider::Local,true,false)&&policy.set_research_enabled(true));
+    lab::Request work;
+    work.device="Test adapter / driver 1";
+    work.benchmark=true;
+    const gpu::Incident failed{Fault::Dispatch,Method::Quad,8,work.device};
+    auto state=[&]{return gpu::Health::load(dir,work.device);};
+    CHECK(!lab::protect(dir,failed));
+    CHECK(lab::enable(dir,true)&&web::save_gpu(dir,true));
+    CHECK(lab::protect(dir,{Fault::Budget,Method::Area,8,work.device}));
+    CHECK(lab::protect(dir,{Fault::Allocation,Method::Area,8,work.device}));
+    CHECK(!state().mask);
+    CHECK(lab::protect(dir,failed));
+    CHECK(state().excluded(8)==gpu::bit(Method::Quad));
+    CHECK(!gpu::Health::load(dir,"Test adapter / driver 2").mask);
+    CHECK(lab::protect(dir,{Fault::Mismatch,Method::Tiled,16,work.device}));
+    gpu::Proposal proposed{false,gpu::Layout::Wide};
+    state().route(proposed,false);
+    CHECK(proposed.width()==8&&proposed.blocked==gpu::bit(Method::Quad));
+    state().route(proposed,true);
+    CHECK(proposed.width()==16&&proposed.blocked==0);
+    work.gpu_event=failed;
+    unsigned calls=0,blocked=0;
+    bool bad=false,competing=false;
+    work.evaluate_gpu=[&](gpu::Proposal proposal,const auto&){
+        ++calls;
+        blocked=proposal.blocked;
+        if(competing&&!lab::protect(dir,failed))throw std::runtime_error("write failed");
+        gpu::Study s;
+        s.identity=work.device+" / tile "+std::to_string(proposal.width())+"x8";
+        s.adapter="fixture";
+        for(auto m:{Method::Quad,Method::Tiled}){
+            if(blocked&gpu::bit(m))continue;
+            auto& trial=m==Method::Quad?s.quad:s.tiled;
+            trial.method=m;
+            trial.passed=!bad;
+            trial.fault=bad?Fault::Mismatch:Fault::None;
+            trial.reason=bad?"reference mismatch":"";
+            if(!bad){trial.before=10;trial.channels=50;trial.panels=12;}
+        }
+        return s;
+    };
+    auto run=[&]{return lab::run(dir,policy,model,nullptr,work,stop);};
+    const auto restricted=run();
+    CHECK(restricted.snapshot&&blocked==gpu::bit(Method::Quad));
+    CHECK(prompt.find("Previous GPU failures")!=std::string::npos);
+    lab::Record fault;
+    CHECK(restricted.snapshot->lookup(lab::gpu_failure(failed).id,fault)&&!fault.verified&&
+          fault.outcome==ai::v2::LearningOutcome::Failed&&
+          fault.benchmark_evidence==ai::v2::BenchmarkEvidenceKind::NotRecorded);
+    work.gpu_event={};
+    work.repeat=true; // automatic resize failure is not an operator retest
+    CHECK(run().snapshot&&blocked==gpu::bit(Method::Quad));
+    work.explicit_retest=true;
+    bad=true;
+    CHECK(run().snapshot&&blocked==0&&(state().mask&gpu::bit(Method::Quad)));
+    bad=false;
+    stop=true;
+    CHECK(!run().snapshot&&state().mask);
+    stop=false;
+    competing=true;
+    CHECK(!run().snapshot&&state().mask);
+    competing=false;
+    CHECK(run().snapshot&&!state().mask);
+    std::cout<<"PASS durable per-driver exclusions, alternate layout, cancellation and concurrent incident\n";
+
+    CHECK(lab::protect(dir,{Fault::DeviceLost,Method::Original,0,work.device}));
+    work.explicit_retest=false;
+    auto count=calls;
+    CHECK(run().snapshot&&calls==count&&state().paused());
+    work.explicit_retest=true;
+    CHECK(run().snapshot&&calls==count+1&&!state().paused());
+    std::ofstream(gpu::Health::path(dir,work.device))<<"unchecked";
+    work.explicit_retest=false;
+    CHECK(state().damaged&&run().snapshot&&calls==count+1);
+    work.explicit_retest=true;
+    CHECK(run().snapshot&&!state().paused());
+    std::cout<<"PASS device loss, damaged cache and explicit recovery\n";
+}

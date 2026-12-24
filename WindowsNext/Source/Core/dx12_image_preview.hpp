@@ -4,6 +4,7 @@
 #include "image_fit.hpp"
 #include "area_resize.hpp"
 #include "dx12_verified_filters.hpp"
+#include "intelligence/gpu_health.hpp"
 
 namespace mtb::sprites {
 class ImagePreview {
@@ -11,7 +12,7 @@ class ImagePreview {
  Dx12SpritePipeline pipeline_;
  Dx12SpriteBuffer buffer_;
  VertexBatch batch_;
- bool ready_=false,attempted_=false;
+ bool ready_=false,attempted_=false,record_failed_=false;
  upscale::RenderPlan active_;
  UINT width_=0,height_=0;
  RgbaImage reduced_;
@@ -78,7 +79,11 @@ public:
  // The viewport and offscreen renderer use the same texture and draw path.
  bool record(Dx12Device& device,ID3D12GraphicsCommandList* list,const RgbaImage& source){
   if(!buffer_.resource||!list)return false;
-  if(shader_)return dispatch(list);
+  if(shader_){
+   const bool submitted=dispatch(list);
+   if(!submitted)record_failed_=true;
+   return submitted;
+  }
   if(!cache_.contains(1)){
    const auto& texture=reduced_.pixels.empty()?source:reduced_;
    if(!cache_.add(device.device(),list,1,texture))return false;
@@ -88,7 +93,9 @@ public:
  }
 
  bool frame(Dx12Viewport& viewport,Dx12Device& device,const RgbaImage& image,UINT width,UINT height,
-            bool monitor,upscale::RenderPlan plan={},std::shared_ptr<const GpuFilters> filters={}){
+            bool monitor,upscale::RenderPlan plan={},std::shared_ptr<const GpuFilters> filters={},
+            gpu_lab::Incident* incident=nullptr){
+  if(incident)*incident={};
   if(!width||!height||!viewport.frame_ready())return false;
   // A successful clear_frame waits for its fence. Never release cached
   // resources on a failed submission or timed-out viewport.
@@ -101,6 +108,9 @@ public:
    uploaded=record(device,list,image);
    return uploaded||(!shader_&&!cache_.contains(1));
   });
+  if(incident&&record_failed_&&filters_){
+   *incident={gpu_lab::Fault::Preview,filters_->select(device,shape_),filters_->tile_width(),filters_->identity()};
+  }
   if(ok){
    cache_.release_staging_after_fence();
    transfer_={};resources_={}; // filtered_ owns the output until reset
@@ -113,7 +123,7 @@ public:
   cache_.reset_after_fence();
   filters_.reset();shader_=nullptr;resources_={};transfer_={};filtered_={};
   pipeline_={};buffer_={};batch_={};reduced_={};
-  ready_=attempted_=false;active_={};
+  ready_=attempted_=record_failed_=false;active_={};
  }
 };
 }

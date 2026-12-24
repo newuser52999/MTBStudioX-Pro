@@ -4,7 +4,7 @@
 #include "render_validation.hpp"
 #include "enlargement_validation.hpp"
 #include "render_research.hpp"
-#include "gpu_experiment.hpp"
+#include "gpu_health.hpp"
 #include <optional>
 #ifndef _WIN32
 #include <fcntl.h>
@@ -212,6 +212,9 @@ struct Result {
     render_research::Findings web;
     gpu::Study shader;
     std::string gpu_message;
+    gpu::Health before,after;
+    bool checked_gpu=false;
+    std::string health_message;
     bool checked_render=false;
     upscale::RenderPlan plan;
     std::string render_message;
@@ -411,11 +414,42 @@ public:
     Writer& operator=(const Writer&)=delete;
 };
 
+// Persist a runtime exclusion before scheduling another model call. This
+// also invalidates an older study still running in another editor window.
+inline bool protect(const fs::path& dir,const gpu::Incident& fault){
+    if(!fault||fault.transient())return true;
+    if(!enabled(dir)||!render_research::gpu_enabled(dir))return false;
+    Writer writer(dir/"automatic.lock");
+    if(!writer.acquired())return false;
+    auto state=gpu::Health::load(dir,fault.device);
+    state.observe(fault);
+    ++state.revision;
+    return state.save(dir,fault.device);
+}
+
+inline Record gpu_failure(const gpu::Incident& incident){
+    Record r;
+    r.algorithm_id="dx12-incident";
+    r.id="gpu-fault:v1:"+learning_detail::hex64(
+        learning_detail::fnv1a64(incident.device+" / "+incident.summary()));
+    r.outcome=LearningOutcome::Failed;
+    r.profile_name="DirectX 12 runtime";
+    r.provenance=incident.device;
+    r.hardware_runtime_version=incident.device;
+    r.why_explanation=incident.summary()+". "+(incident.transient()?
+        "Reduce allocation pressure. Shader eligibility unchanged.":
+        "Do not use this path until a fresh Retest passes.");
+    r.tags={"audit-only","gpu","failure"};
+    return r;
+}
+
 struct Request {
     bool benchmark=false, memory=false;
     bool repeat=false;
     render_research::Options options;
     gpu::Evaluate evaluate_gpu;
+    gpu::Incident gpu_event;
+    bool explicit_retest=false;
     std::string device;
     std::vector<Failure> events;
     void observe(Failure item) {
@@ -423,7 +457,7 @@ struct Request {
         if(item==Failure::Resize) benchmark=repeat=true;
         if(item==Failure::Budget) memory=repeat=true;
     }
-    bool empty() const { return !benchmark && !memory && events.empty(); }
+    bool empty() const { return !benchmark && !memory && events.empty() && !gpu_event; }
 };
 
 // Historical observations guide which variant to benchmark, never activation.
@@ -474,10 +508,18 @@ inline GpuHistory gpu_history(const Store& store,const std::string& device){
 inline void study_gpu(LocalLlmProvider& provider,const Inputs& material,const Request& work,const Store& store,
                       const std::atomic<bool>& cancelled,Result& result,std::vector<Record>& batch){
     const auto& evaluate=work.evaluate_gpu;
+    result.checked_gpu=!work.device.empty();
+    auto& health=result.after;
+    if(health.paused()&&!work.explicit_retest){
+        result.health_message=health.status();
+        result.gpu_message=health.status();
+        return;
+    }
     if(!evaluate){result.gpu_message="DX12 device or baseline unavailable.";return;}
     AiTaskRequest request;
     request.max_context_hits=material.ids.size();
-    request.prompt="Research alpha-aware 2x enlargement in DirectX 12. Direct reads four texels per pixel. "
+    const auto guidance=health.mask?"Previous GPU failures on this adapter. "+health.status()+" ":std::string{};
+    request.prompt=guidance+"Research alpha-aware 2x enlargement in DirectX 12. Direct reads four texels per pixel. "
         "Tiled loads 36 texels for 64 outputs in groupshared memory and requires a barrier. "
         "Which compute shader should we benchmark first? Reply with one word, Direct or Tiled.";
     Record note;
@@ -492,7 +534,7 @@ inline void study_gpu(LocalLlmProvider& provider,const Inputs& material,const Re
     const bool tiled=replied&&(reply=="Tiled"||reply=="tiled");
     const bool direct=replied&&(reply=="Direct"||reply=="direct");
     const auto history=gpu_history(store,work.device);
-    request.prompt=history.guidance()+"Choose the width of a DirectX compute thread group to test for 2x enlargement. "
+    request.prompt=guidance+history.guidance()+"Choose the width of a DirectX compute thread group to test for 2x enlargement. "
         "The height is 8. Width 8 uses 36 shared texels for 64 outputs. "
         "Width 16 uses 60 shared texels for 128 outputs. Wider groups may reduce occupancy. "
         "Which width should we test to reduce texture reads per output? Reply with just 8 or 16.";
@@ -511,18 +553,50 @@ inline void study_gpu(LocalLlmProvider& provider,const Inputs& material,const Re
     note.why_explanation+=proposed&&(width=="8"||width=="16")?
         ". Proposed tile "+width+"x8.":". Fallback tile 8x8.";
     if(proposed)note.provenance+="; layout="+origin;
+    if(health.mask)note.provenance+="; prior fault context="+health.status();
     material.annotate(note,replied);
     note.id="proposal:dx12-v2:"+learning_detail::hex64(
         learning_detail::fnv1a64(material.key+note.provenance+note.why_explanation));
     result.gpu_message=note.why_explanation;
     batch.push_back(std::move(note));
     const auto reason=history.explore(proposal);
+    health.route(proposal,work.explicit_retest);
     if(!reason.empty())result.gpu_message+="\r\n"+reason;
     auto& study=result.shader;
     try{study=evaluate(proposal,cancelled);}
     catch(...){study.diagnostic="Device test interrupted.";}
     if(cancelled)return;
     result.gpu_message+="\r\n"+study.identity+" "+study.diagnostic;
+    const auto expected=work.device+" / tile "+std::to_string(proposal.width())+"x8";
+    if(study.device_lost){
+        gpu::Incident event{gpu::Fault::DeviceLost,gpu::Method::Original,0,work.device};
+        health.observe(event);
+        study.filters.reset();
+        if(event&&!work.gpu_event)batch.push_back(gpu_failure(event));
+        result.health_message=health.status();
+        result.gpu_message+="\r\n"+health.status();
+        return;
+    }
+    if(study.identity==expected&&result.checked_gpu){
+        bool passed=false;
+        for(auto* trial:{&study.area,&study.direct,&study.tiled,&study.half,&study.quad}){
+            if(trial->method==gpu::Method::Original)continue;
+            if(trial->passed){
+                passed=true;
+                if(work.explicit_retest)health.mask&=~gpu::key_bit(trial->method,proposal.width());
+            }else if(trial->fault!=gpu::Fault::None){
+                health.observe({trial->fault,trial->method,proposal.width(),work.device});
+            }
+        }
+        if(work.explicit_retest&&passed){
+            health.mask&=~gpu::device_bit;
+            health.damaged=false;
+        }
+    }else study.filters.reset();
+    result.health_message=health.status();
+    if(!result.health_message.empty())result.gpu_message+="\r\n"+result.health_message;
+    if(work.explicit_retest&&(result.before.mask||result.before.damaged)&&
+       !health.mask&&!health.damaged)result.gpu_message+="\r\nRetest passed. GPU restrictions cleared.";
     for(const auto& race:study.races){
         if(!race.shape.dw)continue;
         result.gpu_message+="\r\n"+race.report();
@@ -640,6 +714,10 @@ inline Result run(const fs::path& dir, const sim_make::AiPolicy& policy, LocalLl
         if(!current) return fail("Learning file needs recovery. No changes saved.");
         std::vector<Record> batch;
         for(auto event:request.events) batch.push_back(observation(event));
+        if(request.gpu_event&&render_research::gpu_enabled(dir)){
+            batch.push_back(gpu_failure(request.gpu_event));
+            result.detail=request.gpu_event.summary();
+        }
         if(request.benchmark && provider.ready()) {
             const auto saved=render_research::options(dir);
             const bool online=request.options.online && saved.online && policy.online_enabled();
@@ -705,7 +783,9 @@ inline Result run(const fs::path& dir, const sim_make::AiPolicy& policy, LocalLl
             }
             if(!cancelled&&render_research::gpu_enabled(dir)){
                 const auto refs=inputs("dx12 compute shader groupshared alpha","dx12-v2",provider,kb,*current,shader);
+                result.before=result.after=gpu::Health::load(dir,request.device);
                 study_gpu(provider,refs,request,*current,cancelled,result,batch);
+                if(request.gpu_event)result.gpu_message=request.gpu_event.summary()+"\r\n"+result.gpu_message;
                 if(!apply)result.shader.filters.reset();
             }
         }
@@ -721,7 +801,7 @@ inline Result run(const fs::path& dir, const sim_make::AiPolicy& policy, LocalLl
             }
         }
         if(cancelled || !enabled(dir)) return fail("Learning cancelled.");
-        if(!batch.empty()) {
+        if(!batch.empty()||result.checked_gpu) {
             // Do not hold the writer lock across model inference. Merge against
             // the latest disk snapshot, even if a second window learned first.
             Writer writer(dir/"automatic.lock");
@@ -729,6 +809,8 @@ inline Result run(const fs::path& dir, const sim_make::AiPolicy& policy, LocalLl
             current=writable_snapshot(path);
             if(!current) return fail("Learning file needs recovery. No changes saved.");
             if(cancelled || !enabled(dir)) return fail("Learning cancelled.");
+            if(result.checked_gpu&&!gpu::Health::load(dir,request.device).same(result.before))
+                return fail("GPU incident during testing. No shaders activated. Retest required.");
             // A concurrent worker may have saved the first timing for
             // this layout while inference was in flight. Keep that sample.
             batch.erase(std::remove_if(batch.begin(),batch.end(),[&](const Record& r){
@@ -737,6 +819,13 @@ inline Result run(const fs::path& dir, const sim_make::AiPolicy& policy, LocalLl
             }),batch.end());
             if(!batch.empty()&&!current->record_and_save(std::move(batch),path,result.changed,true))
                 return fail("Learning update failed. Check space and file permissions.");
+            if(result.checked_gpu&&!result.after.same(result.before)){
+                if(cancelled||!enabled(dir)||!render_research::gpu_enabled(dir))
+                    return fail("Learning cancelled.");
+                ++result.after.revision;
+                if(!result.after.save(dir,request.device))
+                    return fail("Cannot save GPU health. No shaders activated.");
+            }
         }
         if(cancelled || !enabled(dir))return fail("Learning cancelled.");
         if(result.checked_render && !render_research::options(dir).apply)result.plan={};

@@ -1,4 +1,5 @@
 #pragma once
+#include "gpu_fault.hpp"
 #include "render_validation.hpp"
 #include "enlargement_validation.hpp"
 #include <atomic>
@@ -43,6 +44,7 @@ struct Trial {
     unsigned panels=0,channels=0,before=0,after=0;
     bool passed=false;
     std::string manifest,reason;
+    Fault fault=Fault::None;
 };
 struct Timing {
     unsigned pairs=0,tile_wins=0;
@@ -76,13 +78,12 @@ struct Race {
     Method winner=Method::Original;
     // If no optimization clears both gates keep the simplest valid kernel.
     void finish(unsigned verified){
-        const Samples* first=nullptr;
         const Samples* best=nullptr;
         for(const auto& entry:entries){
             if(entry.method==Method::Original||!(verified&bit(entry.method)))continue;
-            if(!first){first=best=&entry;continue;}
-            if(first->complete()&&entry.complete()&&entry.wins(*first)>=6&&
-               entry.median()<first->median()*0.95&&entry.median()<best->median())best=&entry;
+            if(!best){best=&entry;continue;}
+            if(best->complete()&&entry.complete()&&entry.wins(*best)>=6&&
+               entry.median()<best->median()*0.95)best=&entry;
         }
         winner=best?best->method:Method::Original;
     }
@@ -98,7 +99,7 @@ struct Race {
     }
 };
 struct Study {
-    bool software=false;
+    bool software=false,device_lost=false;
     std::string adapter,identity,diagnostic;
     Trial area,direct,tiled,half,quad;
     std::array<Race,4> races{};

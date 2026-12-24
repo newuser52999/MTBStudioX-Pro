@@ -43,7 +43,7 @@ private:
  bool automatic_enabled_=false,show_results_=false;
  ai::v2::render_research::Options options_;
  upscale::RenderPlan plan_;
- bool gpu_enabled_=false;
+ bool gpu_enabled_=false,health_unsaved_=false;
  ai::v2::gpu::Evaluate evaluator_;
  std::string gpu_device_;
  std::shared_ptr<const GpuFilters> gpu_filters_;
@@ -269,7 +269,9 @@ private:
   policy.configure(sim_make::AiProvider::Local,true,pending_.options.online);
   if(pending_.benchmark){
    plan_={};gpu_filters_.reset();gpu_status_.clear();
-   if(gpu_enabled_){pending_.evaluate_gpu=evaluator_;pending_.device=gpu_device_;}
+   if(gpu_enabled_&&(!health_unsaved_||pending_.explicit_retest)){
+    pending_.evaluate_gpu=evaluator_;pending_.device=gpu_device_;
+   }
   }
   studying_=std::async(std::launch::async,
    [connection=connection_,path=directory_,policy,
@@ -286,6 +288,7 @@ private:
   if(connection_->provider.ready()){
    pending_.benchmark=pending_.memory=true;
    pending_.repeat|=repeat;
+   pending_.explicit_retest|=repeat;
   }else pending_.observe(automatic::Failure::ModelStart);
   launch_study();
  }
@@ -304,12 +307,16 @@ private:
     const auto& study=result.shader;
     gpu_filters_=study.filters;
     gpu_status_=gpu_filters_?L"Active   ":!options_.apply?L"Study only   ":L"Inactive   ";
-    if(study.adapter.empty())gpu_status_=L"DX12 unavailable. See Results.";
+    if(result.checked_gpu&&!result.after.paused()&&(study.area.passed||study.direct.passed||study.tiled.passed||study.half.passed||study.quad.passed))health_unsaved_=false;
+    if(study.adapter.empty())gpu_status_=!result.health_message.empty()?wide(result.health_message):
+      health_unsaved_?L"Could not save GPU failure. Retest required.":L"DX12 unavailable. See Results.";
     else{
      if(study.area.passed)gpu_status_+=L"AreaCS   ";
      if(study.enlargement!=ai::v2::gpu::Method::Original)
       gpu_status_+=wide(ai::v2::gpu::name(study.enlargement))+L"   ";
      gpu_status_+=wide(study.adapter);
+     if(!result.health_message.empty())gpu_status_=L"Restricted   |   "+wide(result.health_message);
+
     }
     render_report_=L"DirectX 12   /   "+gpu_status_+L"\r\n"+wide(result.gpu_message)+L"\r\n\r\n";
    }
@@ -726,6 +733,7 @@ public:
          IsDialogMessageW(window_,&message);
  }
  void bind_gpu(ai::v2::gpu::Evaluate evaluate,std::string device={}){
+  if(!device.empty()&&!gpu_device_.empty()&&device!=gpu_device_)health_unsaved_=false;
   gpu_device_=std::move(device);
   const bool replace=bool(evaluator_);
   evaluator_=std::move(evaluate);
@@ -739,6 +747,30 @@ public:
  }
  upscale::RenderPlan render_plan()const {
   return connection_&&studying_allowed()&&options_.apply ? plan_ : upscale::RenderPlan{};
+ }
+ void observe_gpu_fault(ai::v2::gpu::Incident event) noexcept {
+  if(!connection_||!gpu_enabled_||!studying_allowed())return;
+  try{
+   if(event.device.empty())event.device=gpu_device_;
+   if(!event||event.device!=gpu_device_)return;
+   if(!event.transient()){
+    // Drop the capability even if the model is busy or persistence fails.
+    gpu_filters_.reset();
+    health_unsaved_=true;
+    if(cancel_study_)cancel_study_->store(true);
+    if(!automatic::protect(directory_,event)){
+     gpu_status_=L"GPU paused. Could not save the failure. Retest required.";
+     refresh();
+     return;
+    }
+    health_unsaved_=false;
+    gpu_status_=wide(event.summary());
+    pending_.benchmark=true;
+    pending_.explicit_retest=false;
+   }
+   pending_.gpu_event=std::move(event);
+   launch_study();
+  }catch(...){ /* Leave affected pipelines disabled. */ }
  }
  void observe_failure(automatic::Failure failure) noexcept {
   try{

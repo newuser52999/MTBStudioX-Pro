@@ -4,6 +4,7 @@
 #include "image_budget.hpp"
 #include "area_resize.hpp"
 #include "dx12_verified_filters.hpp"
+#include "intelligence/gpu_health.hpp"
 namespace mtb::upscale {
 inline std::vector<Model> dx12_catalogue(const Dx12Device& d,const Dx12ResizePipeline& p){
  auto models=runtime_catalogue();
@@ -14,24 +15,34 @@ inline bool execute_dx12_provider(
  Dx12Device& d,const Dx12ResizePipeline& p,const settings::UpscaleSelection& selection,
  bool allow_cpu_fallback,const std::vector<std::uint8_t>& src,unsigned w,unsigned h,unsigned dw,unsigned dh,
  std::vector<std::uint8_t>& dst,settings::Compute& actual,RenderPlan plan={},bool* applied=nullptr,
- const std::shared_ptr<const GpuFilters>& filters={},gpu_lab::Method* method=nullptr,bool* shader_failed=nullptr){
+ const std::shared_ptr<const GpuFilters>& filters={},gpu_lab::Method* method=nullptr,gpu_lab::Incident* incident=nullptr){
  if(method)*method=gpu_lab::Method::Original;
- if(shader_failed)*shader_failed=false;
+ if(incident)*incident={};
  if(applied)*applied=false;
  const auto* candidate=filters&&selection.device==settings::Compute::GPU?filters->verified(d,{w,h,dw,dh}):nullptr;
+ const auto proposed=candidate?filters->select(d,{w,h,dw,dh}):gpu_lab::Method::Original;
+ auto report=[&](gpu_lab::Fault fault){
+  if(incident&&filters)*incident={d.active()?fault:gpu_lab::Fault::DeviceLost,
+      proposed,filters->tile_width(),filters->identity()};
+ };
+ if(filters&&selection.device==settings::Compute::GPU&&!d.active())report(gpu_lab::Fault::DeviceLost);
  ResizeAdapter gpu=[&](const auto& input,unsigned a,unsigned b,unsigned c,unsigned e,auto& output){
   DXGI_QUERY_VIDEO_MEMORY_INFO info{};
   if(d.memory(DXGI_MEMORY_SEGMENT_GROUP_LOCAL,info)){
    const auto free=info.Budget>info.CurrentUsage?info.Budget-info.CurrentUsage:0;
    const auto need=image_bytes(a,b)+image_bytes(c,e)+64ull*1024*1024;
-   if(free<need)return false;
+   if(free<need){report(gpu_lab::Fault::Budget);return false;}
   }
   if(candidate){
-   if(execute_dx12_resize(d,*candidate,input,a,b,c,e,output)){
-    if(method)*method=filters->select(d,{a,b,c,e});
+   gpu_lab::Fault stage=gpu_lab::Fault::None;
+   if(execute_dx12_resize(d,*candidate,input,a,b,c,e,output,nullptr,&stage)){
+    if(method)*method=proposed;
     return true;
    }
-   if(shader_failed)*shader_failed=true;
+   report(stage==gpu_lab::Fault::None?gpu_lab::Fault::Dispatch:stage);
+   if(!d.active())return false;
+   // Automatic should preserve the alpha-aware result when possible.
+   if(allow_cpu_fallback)return false;
   }
   return execute_dx12_resize(d,p,input,a,b,c,e,output);
  };

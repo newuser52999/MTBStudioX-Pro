@@ -44,7 +44,7 @@ static mtb::ProcessingStats processing_stats;
 static mtb::RgbaImage imported_image, resized_image;
 #include "../Core/background_job.hpp"
 static bool verify_warp=false;
-struct ResizeResult {mtb::gpu_lab::Method shader=mtb::gpu_lab::Method::Original;bool shader_failed=false;mtb::RgbaImage image;mtb::settings::Compute actual=mtb::settings::Compute::Automatic;bool ok=false,filtered=false;double elapsed_ms=0;};
+struct ResizeResult {mtb::gpu_lab::Method shader=mtb::gpu_lab::Method::Original;mtb::gpu_lab::Incident incident;mtb::RgbaImage image;mtb::settings::Compute actual=mtb::settings::Compute::Automatic;bool ok=false,filtered=false;double elapsed_ms=0;};
 static mtb::BackgroundJob<ResizeResult> resize_job;
 static bool resizing=false;
 static void record_resize(unsigned w,unsigned h,mtb::settings::Compute actual,double ms,bool ok);
@@ -1068,7 +1068,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  resizing=resize_job.start([sel,fallback,dw,dh,plan=local_ai.render_plan(),filters=local_ai.gpu_filters()]{
  const auto started=std::chrono::steady_clock::now();
  ResizeResult result;result.image.width=dw;result.image.height=dh;
- result.ok=mtb::upscale::execute_dx12_provider(dx12,resize_pipeline,sel,fallback,imported_image.pixels,imported_image.width,imported_image.height,dw,dh,result.image.pixels,result.actual,plan,&result.filtered,filters,&result.shader,&result.shader_failed);
+ result.ok=mtb::upscale::execute_dx12_provider(dx12,resize_pipeline,sel,fallback,imported_image.pixels,imported_image.width,imported_image.height,dw,dh,result.image.pixels,result.actual,plan,&result.filtered,filters,&result.shader,&result.incident);
  result.elapsed_ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();
  return result;
  });
@@ -1208,7 +1208,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  EnableWindow(GetDlgItem(w,109),FALSE);
  if(!discard_resize&&result&&result->ok){resized_image=std::move(result->image);make_thumb(resized_image,processed_thumb);InvalidateRect(image_preview,nullptr,TRUE);}
  if(frame_ok){frames=0;sample_start=std::chrono::steady_clock::now();SetTimer(w,1,16,nullptr);}
- if(!discard_resize&&(!result||!result->ok||result->shader_failed))local_ai.observe_failure(mtb::ai::v2::automatic::Failure::Resize);
+ if(result&&result->incident)local_ai.observe_gpu_fault(result->incident);
+ else if(!discard_resize&&(!result||!result->ok))local_ai.observe_failure(mtb::ai::v2::automatic::Failure::Resize);
  if(result&&!discard_resize&&preferences.monitoring)record_resize(result->image.width,result->image.height,result->actual,result->elapsed_ms,result->ok);
  std::wstring report=discard_resize?L"Processing result discarded.":L"Resize failed.";
  if(!discard_resize&&result&&result->ok){
@@ -1220,7 +1221,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   report=L"GPU resize completed. Verified "+std::wstring(name.begin(),name.end())+L".";
   if(verify_warp)report+=L" WARP software.";
  }
- if(result->shader_failed)report+=L"\nShader failed. Original path used.";
+ if(result->incident)report+=result->incident.transient()?
+  L"\nGPU memory pressure. Fallback used.":L"\nDX12 fault. Fallback used. Check Local AI results.";
  report+=L"\nElapsed milliseconds: "+std::to_wstring(result->elapsed_ms);
  if(preferences.monitoring&&processing_stats.add(result->actual,resized_image.width,resized_image.height,result->elapsed_ms)){
  const auto& stats=processing_stats.providers[static_cast<unsigned>(result->actual)];
@@ -1428,9 +1430,15 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  frame_ok=mtb::sprites::update_characters(fighters,animation_delta)&&character_preview.stage_frame(viewport,dx12,stage_background,stage_camera,stage_zoom,scene,fighters,bindings,preview_rect.right,preview_rect.bottom,monitoring);
  }
  else if(character_mode){frame_ok=mtb::sprites::update_characters(preview_characters,character_playing?animation_delta:0)&&character_preview.frame(viewport,dx12,character_scene,preview_characters,{{1,1,preview_atlas.width,preview_atlas.height}},preview_rect.right,preview_rect.bottom,monitoring);}
-  else frame_ok=gpu_preview.frame(viewport,dx12,imported_image,UINT(preview_rect.right),UINT(preview_rect.bottom),monitoring,thumbnail_plan(),
+  else {
+   mtb::gpu_lab::Incident incident;
+   frame_ok=gpu_preview.frame(viewport,dx12,imported_image,UINT(preview_rect.right),UINT(preview_rect.bottom),monitoring,thumbnail_plan(),
    preferences.compute==mtb::settings::Compute::GPU||preferences.compute==mtb::settings::Compute::Automatic?
-    local_ai.gpu_filters():nullptr);
+    local_ai.gpu_filters():nullptr,&incident);
+   if(incident&&dx12.active())local_ai.observe_gpu_fault(incident);
+  }
+  if(!frame_ok&&dx12.device()&&!dx12.active())
+   local_ai.observe_gpu_fault({mtb::gpu_lab::Fault::DeviceLost,mtb::gpu_lab::Method::Original,0,{}});
   if(character_mode&&frame_ok&&!preview_characters.empty()){
    const auto frame=preview_atlas.frame_for(preview_characters.front().facing,preview_characters.front().binding.time_ms);
    const auto count=preview_atlas.frames.size()/character_facings;
