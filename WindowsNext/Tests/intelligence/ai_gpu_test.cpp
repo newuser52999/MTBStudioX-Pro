@@ -25,10 +25,10 @@ int main(){
     std::atomic<bool> stop{false};
     auto dispatch=[](Method method,Shape s,const Bytes& src,Bytes& out){
         if(method==Method::Original){out.assign(4*s.dw*s.dh,0);return true;}
-        if(method==Method::Area)return mtb::upscale::area_resize(src,s.w,s.h,s.dw,s.dh,out,true);
+        if(method==Method::Area||method==Method::Half)return mtb::upscale::area_resize(src,s.w,s.h,s.dw,s.dh,out,true);
         return mtb::upscale::alpha_linear_2x(src,s.w,s.h,out);
     };
-    for(const auto m:{Method::Area,Method::Direct,Method::Tiled}){
+    for(const auto m:{Method::Area,Method::Direct,Method::Tiled,Method::Half,Method::Quad}){
         const auto ok=gpu::validate(m,dispatch,stop);
         CHECK(ok.passed&&ok.panels==12&&ok.before&&!ok.after&&!ok.manifest.empty());
         unsigned calls=0;

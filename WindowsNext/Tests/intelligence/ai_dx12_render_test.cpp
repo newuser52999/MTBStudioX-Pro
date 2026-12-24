@@ -122,17 +122,27 @@ int main(int argc,char** argv){
         REQUIRE(wide.filters&&wide.tiled.passed&&wide.direct.passed&&wide.area.passed);
         const auto study=mtb::GpuFilters::evaluate(device,pipeline,{true,gpu::Layout::Square},cancelled);
         std::cout<<study.identity<<"\n"<<study.diagnostic<<"\n";
-        for(const auto& trial:{study.area,study.direct,study.tiled})
+        for(const auto& trial:{study.area,study.direct,study.tiled,study.half,study.quad})
             std::cout<<gpu::summary(trial)<<" panels="<<trial.panels<<std::endl;
         REQUIRE(study.filters&&study.area.passed&&study.direct.passed&&study.tiled.passed);
         REQUIRE(study.software!=physical);
+        for(const auto* pass:{&study,&wide}){
+            REQUIRE(pass->half.passed&&pass->quad.passed);
+            for(const auto& race:pass->races){
+                std::cout<<"DX12 fit "<<race.report()<<std::endl;
+                REQUIRE(race.winner!=gpu::Method::Original);
+                REQUIRE(pass->filters->select(device,race.shape)==race.winner);
+                for(const auto& entry:race.entries)if(entry.method!=gpu::Method::Original)
+                    REQUIRE(entry.complete());
+            }
+        }
         std::cout<<"Dispatch medians (us) DirectCS "<<study.timing.direct_us
                  <<", TiledCS "<<study.timing.tiled_us<<", valid pairs "<<study.timing.pairs
                  <<", tile wins "<<study.timing.tile_wins<<", selection "<<gpu::name(study.enlargement)<<std::endl;
         // Independent production CPU implementations also cover larger
         // fixtures, the uint32 accumulator boundary, and partial groups.
-        for(const gpu::Shape shape:std::array<gpu::Shape,4>{{
-            {1920,1080,1280,720},{959,539,1918,1078},{255,257,128,129},{2048,1,4096,2}
+        for(const gpu::Shape shape:std::array<gpu::Shape,6>{{
+            {1920,1080,1280,720},{959,539,1918,1078},{255,257,128,129},{2048,1,4096,2},{1920,1080,960,540},{34,26,17,13}
         }}){
             auto src=gpu::fixture(shape,43);
             gpu::Bytes reference,actual;

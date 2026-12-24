@@ -523,7 +523,37 @@ inline void study_gpu(LocalLlmProvider& provider,const Inputs& material,const Re
     catch(...){study.diagnostic="Device test interrupted.";}
     if(cancelled)return;
     result.gpu_message+="\r\n"+study.identity+" "+study.diagnostic;
-    for(const auto* t:{&study.area,&study.direct,&study.tiled}){
+    for(const auto& race:study.races){
+        if(!race.shape.dw)continue;
+        result.gpu_message+="\r\n"+race.report();
+        if(!study.filters||race.winner==gpu::Method::Original)continue;
+        const auto key="dx12-bench:v1:"+learning_detail::hex64(learning_detail::fnv1a64(
+            study.identity+" / "+std::to_string(race.shape.dw)+"x"+std::to_string(race.shape.dh)));
+        Record previous;
+        if(store.lookup(key,previous))continue;
+        for(const auto& entry:race.entries){
+            if(entry.method!=race.winner||!entry.complete())continue;
+            // Historical dispatch cost is audit data. Never activate a
+            // pipeline from a previous device's reported performance.
+            auto sample=measurement(key,gpu::name(race.winner),{0,1});
+            sample.verified=true;
+            sample.outcome=LearningOutcome::Succeeded;
+            sample.profile_name="DX12 resize cost";
+            sample.hardware_backend=study.software?"WARP software":"DirectX 12";
+            sample.hardware_vendor=study.adapter;
+            sample.hardware_architecture="Shader Model 5.0";
+            sample.hardware_runtime_version=work.device;
+            sample.metric_name="median_dispatch_us";
+            sample.metric_value=entry.median();
+            sample.parameters_summary="One warmup and seven interleaved rounds";
+            sample.why_explanation=race.report();
+            sample.provenance=study.identity+" / D3D12 queue timestamps";
+            sample.tags={"audit-only","gpu","dispatch"};
+            sample.implementation_reference="Source/Shaders/verified_resize.hpp";
+            batch.push_back(std::move(sample));
+        }
+    }
+    for(const auto* t:{&study.area,&study.direct,&study.tiled,&study.half,&study.quad}){
         if(t->method==gpu::Method::Original)continue;
         const auto summary=gpu::summary(*t);
         result.gpu_message+="\r\n"+summary;
@@ -703,7 +733,7 @@ inline Result run(const fs::path& dir, const sim_make::AiPolicy& policy, LocalLl
             // this layout while inference was in flight. Keep that sample.
             batch.erase(std::remove_if(batch.begin(),batch.end(),[&](const Record& r){
                 Record saved;
-                return r.id.find("dx12-time:v1:")==0&&current->lookup(r.id,saved);
+                return (r.id.find("dx12-time:v1:")==0||r.id.find("dx12-bench:v1:")==0)&&current->lookup(r.id,saved);
             }),batch.end());
             if(!batch.empty()&&!current->record_and_save(std::move(batch),path,result.changed,true))
                 return fail("Learning update failed. Check space and file permissions.");

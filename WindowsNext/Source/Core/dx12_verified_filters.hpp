@@ -14,15 +14,23 @@ class GpuFilters final {
  using Shape=gpu_lab::Shape;
  using Bytes=gpu_lab::Bytes;
  Microsoft::WRL::ComPtr<ID3D12Device> owner_;
- Dx12ResizePipeline area_,direct_,tiled_;
+ Dx12ResizePipeline area_,direct_,tiled_,half_,quad_;
  bool area_ok_=false;
- Method enlargement_=Method::Original;
+ std::array<Method,2> enlarge_{},halve_{};
+ std::string identity_;
+ unsigned tile_width_=0;
 
  const Dx12ResizePipeline& pipeline(Method m)const{
-  return m==Method::Area?area_:m==Method::Direct?direct_:tiled_;
+  switch(m){
+  case Method::Half:return half_;
+  case Method::Quad:return quad_;
+  case Method::Area:return area_;
+  case Method::Direct:return direct_;
+  default:return tiled_;
+  }
  }
  static bool compile(ID3D12Device* device,const char* entry,Dx12ResizePipeline& pipeline,
-                     std::string& diagnostic,unsigned width){
+                     std::string& diagnostic,unsigned width,bool quad){
   const D3D_SHADER_MACRO defines[]={{"GROUP_WIDTH",width==16?"16":"8"},{nullptr,nullptr}};
   Microsoft::WRL::ComPtr<ID3DBlob> blob,errors;
   if(FAILED(D3DCompile(gpu_shader::program,sizeof(gpu_shader::program)-1,nullptr,defines,nullptr,
@@ -32,16 +40,20 @@ class GpuFilters final {
                                 std::min<std::size_t>(errors->GetBufferSize(),256));
    return false;
   }
-  if(pipeline.start(device,blob->GetBufferPointer(),blob->GetBufferSize(),width))return true;
+  if(pipeline.start(device,blob->GetBufferPointer(),blob->GetBufferSize(),width,quad))return true;
   diagnostic+=std::string(entry)+" unavailable. ";
   return false;
  }
  GpuFilters()=default;
 public:
+ const std::string& identity()const{return identity_;}
+ unsigned tile_width()const{return tile_width_;}
  Method select(const Dx12Device& d,Shape s)const{
   if(!d.active()||owner_.Get()!=d.device())return Method::Original;
+  const auto index=gpu_lab::bucket(s);
+  if(s.supports(Method::Half)&&halve_[index]!=Method::Original)return halve_[index];
   if(area_ok_&&s.supports(Method::Area))return Method::Area;
-  return s.supports(enlargement_)?enlargement_:Method::Original;
+  return s.supports(enlarge_[index])?enlarge_[index]:Method::Original;
  }
  const Dx12ResizePipeline* verified(const Dx12Device& d,Shape s)const{
   const auto m=select(d,s);
@@ -63,7 +75,7 @@ public:
   label<<result.adapter<<" / vendor "<<std::hex<<desc.VendorId<<" device "<<desc.DeviceId
        <<" revision "<<desc.Revision<<" driver "<<driver.QuadPart<<" / shader "
        <<ai::v2::learning_detail::hex64(ai::v2::learning_detail::fnv1a64(gpu_shader::program))
-       <<" / lab v2";
+       <<" / lab v3";
   result.identity=label.str();
   return result;
  }
@@ -72,17 +84,21 @@ public:
   using namespace gpu_lab;
   auto result=describe(d);
   if(cancelled||!original.pipeline()||result.identity.empty())return result;
+  const auto identity=result.identity;
   result.identity+=" / tile "+std::to_string(proposal.width())+"x8";
   auto filters=std::shared_ptr<GpuFilters>(new GpuFilters);
   filters->owner_=d.device();
+  filters->identity_=identity;
+  filters->tile_width_=proposal.width();
   auto run=[&](Method m,Shape s,const Bytes& src,Bytes& dst){
    return !cancelled&&execute_dx12_resize(d,m==Method::Original?original:filters->pipeline(m),
        src,s.w,s.h,s.dw,s.dh,dst);
   };
   auto test=[&](Method m,const char* entry,Dx12ResizePipeline& pipeline,Trial& trial){
+   if(proposal.blocked&bit(m)){result.skipped|=bit(m);return;}
    trial.method=m;
    if(!cancelled&&compile(d.device(),entry,pipeline,result.diagnostic,
-                           m==Method::Tiled?proposal.width():8))
+                           m==Method::Tiled?proposal.width():8,m==Method::Quad))
     trial=validate(m,run,cancelled);
    else trial.reason="pipeline unavailable";
   };
@@ -90,43 +106,64 @@ public:
   const auto tiled=[&]{test(Method::Tiled,"tiledCS",filters->tiled_,result.tiled);};
   if(proposal.tiled_first){tiled();direct();}else{direct();tiled();}
   test(Method::Area,"areaCS",filters->area_,result.area);
+  test(Method::Half,"halfCS",filters->half_,result.half);
+  test(Method::Quad,"quadCS",filters->quad_,result.quad);
   if(cancelled||!d.active())return result;
-  if(result.direct.passed&&result.tiled.passed){
-   const Shape shape{129,97,258,194};
+
+  // Each candidate has passed independent small reference images. Compare
+  // those candidates again on representative workloads against CPU pixels.
+  auto compete=[&](Race& race,Shape shape,std::array<Trial*,3> candidates){
+   race.shape=shape;
    const auto src=fixture(shape,19);
    Bytes reference;
-   if(!upscale::alpha_linear_2x(src,shape.w,shape.h,reference))return result;
-   std::array<double,7> directTimes{},tileTimes{};
-   for(unsigned n=0;n<8&&!cancelled;++n){
-    double a=0,b=0;
-    const auto timed=[&](Method method,double& us,Trial& trial){
-     Bytes pixels;
-     if(!execute_dx12_resize(d,filters->pipeline(method),src,shape.w,shape.h,
+   const bool down=shape.dw<shape.w;
+   if(!(down?upscale::area_resize(src,shape.w,shape.h,shape.dw,shape.dh,reference,true):
+        upscale::alpha_linear_2x(src,shape.w,shape.h,reference)))return false;
+   unsigned count=0;
+   for(auto* trial:candidates)if(trial&&trial->passed)candidates[count++]=trial;
+   if(!count)return true;
+   for(unsigned i=0;i<count;++i)race.entries[i].method=candidates[i]->method;
+   // One warmup followed by seven interleaved comparisons. Reverse order
+   // on alternating rounds to avoid consistently favoring the first kernel.
+   for(unsigned n=0;n<8;++n)for(unsigned k=0;k<count;++k){
+    if(cancelled||!d.active())return false;
+    const unsigned i=n%2?count-1-k:k;
+    auto& trial=*candidates[i];
+    if(!trial.passed)continue;
+    Bytes pixels;
+    double us=0;
+    if(!execute_dx12_resize(d,filters->pipeline(trial.method),src,shape.w,shape.h,
           shape.dw,shape.dh,pixels,&us)||pixels!=reference){
-      trial.passed=false;trial.reason="large panel mismatch";
-     }
-    };
-    if(n%2)timed(Method::Tiled,b,result.tiled);
-    timed(Method::Direct,a,result.direct);
-    if(!(n%2))timed(Method::Tiled,b,result.tiled);
-    if(!result.direct.passed||!result.tiled.passed)break;
-    if(n&&a>0&&b>0){
-     directTimes[n-1]=a;tileTimes[n-1]=b;
-     ++result.timing.pairs;
-     result.timing.tile_wins+=b<a;
-    }
+     trial.passed=false;
+     trial.reason="benchmark dispatch or pixel mismatch";
+    }else if(n)race.entries[i].elapsed[n-1]=us;
    }
-   if(result.timing.pairs==7){
-    std::sort(directTimes.begin(),directTimes.end());
-    std::sort(tileTimes.begin(),tileTimes.end());
-    result.timing.direct_us=directTimes[3];
-    result.timing.tiled_us=tileTimes[3];
-   }
+   return true;
+  };
+  const std::array<Trial*,3> up{&result.direct,&result.tiled,&result.quad};
+  const std::array<Trial*,3> down{&result.area,&result.half,nullptr};
+  if(!compete(result.races[0],{129,97,258,194},up)||
+     !compete(result.races[1],{512,288,1024,576},up)||
+     !compete(result.races[2],{258,194,129,97},down)||
+     !compete(result.races[3],{1024,576,512,288},down)||cancelled||!d.active())return result;
+
+  // Recompute every choice after the largest fixture, since a later failure
+  // disqualifies the same pipeline for smaller jobs as well.
+  unsigned verified=0;
+  for(auto* t:{&result.direct,&result.tiled,&result.area,&result.half,&result.quad})
+   if(t->passed)verified|=bit(t->method);
+  for(auto& race:result.races)race.finish(verified);
+  const auto& small=result.races.front().entries;
+  if(result.direct.passed&&result.tiled.passed&&small[0].complete()&&small[1].complete()){
+   result.timing={7,small[1].wins(small[0]),small[0].median(),small[1].median()};
   }
-  if(cancelled||!d.active())return result;
   filters->area_ok_=result.area.passed;
-  filters->enlargement_=result.enlargement=choose(result);
-  if(filters->area_ok_||result.enlargement!=Method::Original)result.filters=std::move(filters);
+  for(unsigned i=0;i<2;++i){
+   filters->enlarge_[i]=result.races[i].winner;
+   filters->halve_[i]=result.races[2+i].winner;
+  }
+  result.enlargement=filters->enlarge_[0];
+  if(verified)result.filters=std::move(filters);
   return result;
  }
 };
