@@ -164,10 +164,23 @@ public:
   held_=false;
   if(incident)*incident={};
   if(!width||!height||!viewport.frame_ready()||!device.active())return false;
+  // An empty editor needs the background on initial display, damage and
+  // the same bounded refresh as a still image. Never retain old content
+  // on a transition to empty, even when an upload was waiting for RAM.
+  if(image.pixels.empty()){
+   if(attempted_||recovery_.waiting())reset();
+   if(hold_.current(viewport.presented_revision())){
+    held_=true;
+    return true;
+   }
+   if(!viewport.clear_frame(device,monitor))return false;
+   hold_.mark(viewport.presented_revision());
+   return true;
+  }
   const auto now=gpu_lab::UmaGuard::Clock::now();
   const bool retry=recovery_.waiting();
   if(retry&&!recovery_.ready(now,[&]{return read_uma_memory(device);},[&](const auto& memory){
-   return image.pixels.empty()||preview_upload_fits(device.device(),memory,image.width,image.height,width,height,plan);
+   return preview_upload_fits(device.device(),memory,image.width,image.height,width,height,plan);
   })){
    held_=true;
    return true;
@@ -185,7 +198,6 @@ public:
    if(ok)hold_.mark(viewport.presented_revision());
    return ok;
   }
-  if(image.pixels.empty())return viewport.clear_frame(device,monitor);
   auto report_allocation=[&]{
    if(incident&&upload_fault_==gpu_lab::Fault::Allocation&&device.active()){
     *incident={upload_fault_,gpu_lab::Method::Original,0,

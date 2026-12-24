@@ -759,6 +759,17 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
   check_evidence(dir,true);
   if(!output.empty()){
    RenderFixture test(output);
+   if(warp||hardware){
+    wchar_t text[2048]{};
+    unsigned long held=0,ticks=0;
+    until([&]{
+     SendMessageW(GetDlgItem(app.main,3221),WM_GETTEXT,std::size(text),reinterpret_cast<LPARAM>(text));
+     const auto* start=std::wcsstr(text,L"Idle redraws saved ");
+     return start&&std::swscanf(start,L"Idle redraws saved %lu of %lu",&held,&ticks)==2&&held>0;
+    },12000,"no idle DX12 holds");
+    require(held<ticks,"missing initial empty presentation");
+    std::wcout<<L"PASS editor idle skipped "<<held<<L" of "<<ticks<<L" empty redraws"<<std::endl;
+   }
    app.select(3204,1); // deterministic CPU comparison even if a GPU is present
    app.file_command(105,output/L"source.png");
    require(!fs::exists(dir/"render.cfg")&&!fs::exists(dir/"opencv.excerpt"),"unexpected web access");

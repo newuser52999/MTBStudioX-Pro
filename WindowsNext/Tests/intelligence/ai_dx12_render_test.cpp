@@ -401,6 +401,29 @@ static void verify_texture_edits(mtb::Dx12Device& device,const std::shared_ptr<c
     REQUIRE(reduced.frame(viewport,device,large,width,height,true,{true},filters,&event));
     REQUIRE(!event);
     std::cout<<"PASS simulated texture failure, no pressure on preflight, recovered preview reported exactly once"<<std::endl;
+    // Clear the previous image exactly once, then hold only a visible
+    // presentation. Some hosted desktops occlude a hidden swap chain.
+    const mtb::RgbaImage empty;
+    auto calls=viewport.present_calls();
+    REQUIRE(reduced.frame(viewport,device,empty,width,height,true)&&!reduced.held());
+    REQUIRE(!reduced.limited()&&!reduced.waiting()&&viewport.present_calls()==calls+1);
+    unsigned held=0;
+    for(int i=0;i<100;++i){
+        const auto visible=viewport.presented_revision();
+        calls=viewport.present_calls();
+        REQUIRE(reduced.frame(viewport,device,empty,width,height,true));
+        if(reduced.held()){
+            REQUIRE(visible&&visible==viewport.presented_revision()&&viewport.present_calls()==calls);
+            ++held;
+        }else REQUIRE(viewport.present_calls()==calls+1);
+    }
+    calls=viewport.present_calls();
+    viewport.invalidate();
+    REQUIRE(reduced.frame(viewport,device,empty,width,height,false)&&!reduced.held());
+    REQUIRE(viewport.present_calls()==calls+1);
+    REQUIRE(reduced.frame(viewport,device,image,width,height,true)&&!reduced.held());
+    REQUIRE(viewport.present_calls()==calls+2);
+    std::cout<<"PASS idle transition, invalidation and fresh image, skipped "<<held<<" of 100 empty redraws"<<std::endl;
     if(software)verify_late_upload(device,viewport);
     std::cout<<"PASS 16 texture replacements, simulated UMA limit, zero intermediate presents and 320 uploaded pixels"<<std::endl;
 }

@@ -117,7 +117,7 @@ static HWND resolution_control=nullptr,width_control=nullptr,height_control=null
 static constexpr unsigned sizes[][2]={{1280,720},{1920,1080},{2560,1440},{3840,2160},{7680,4320},{10240,5760},{11520,6480}};
 static mtb::Dx12Viewport viewport;
 static WNDPROC previous_viewport_proc=nullptr;
-static std::uint64_t held_images=0;
+static std::uint64_t held_images=0,idle_ticks=0,idle_holds=0;
 static LRESULT CALLBACK preview_window_proc(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_PAINT||m==WM_SIZE||m==WM_SHOWWINDOW||m==WM_ERASEBKGND||m==WM_DISPLAYCHANGE)
   viewport.invalidate();
@@ -379,6 +379,10 @@ static void refresh_status(){
  else text+=frame_ok?L" | DX12 preview presented":dx12.active()?L" | Preview stopped. Retry renderer.":L" | No active graphics device";
  const auto filters=local_ai.gpu_filters();
  std::wstring counters;
+ if(frame_ok&&!character_mode&&imported_image.pixels.empty()){
+  text+=L" | Idle redraws saved "+std::to_wstring(idle_holds)+L" of "+std::to_wstring(idle_ticks);
+  counters=L"DX12   /   Idle   /   "+std::to_wstring(idle_holds)+L" redraws saved";
+ }
  if(frame_ok&&filters&&filters->live_preview(dx12)&&
     (preferences.compute==Compute::GPU||preferences.compute==Compute::Automatic)){
   if(character_mode){
@@ -1664,7 +1668,10 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    local_ai.observe_gpu_fault(incident);
   }
   const bool retained=frame_ok&&(character_mode?character_preview.live().held():gpu_preview.held());
-  if(retained&&!character_mode&&!gpu_preview.waiting())++held_images;
+  if(frame_ok&&!character_mode&&imported_image.pixels.empty()){
+   ++idle_ticks;
+   if(retained)++idle_holds;
+  }else if(retained&&!character_mode&&!gpu_preview.waiting())++held_images;
   if(character_mode&&frame_ok&&!incident&&filters&&!filters->conserving()&&!retained&&character_preview.live().tuner().rounds())
    local_ai.observe_live_window(filters,character_preview.live().tuner().window());
   if(!frame_ok&&dx12.device()&&!dx12.active())
