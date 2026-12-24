@@ -2,6 +2,7 @@
 
 // MTBStudioX Pro — quarantined research evidence boundary.
 // C++20, standard library only. This is a review gate, not an executor.
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -73,6 +74,13 @@ class ResearchQuarantine final {
         for (int i = 15; i >= 0; --i) { out[static_cast<std::size_t>(i)] = digits[hash & 0xfu]; hash >>= 4u; }
         return out;
     }
+    static bool is_sha256(const std::string& value) {
+        if (value.size() != 64) return false;
+        for (unsigned char c : value)
+            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') ||
+                  (c >= 'A' && c <= 'F'))) return false;
+        return true;
+    }
     static bool valid(const ResearchEvidence& item) {
         return bounded(item.id, 192, true) &&
             bounded(item.title, kMaxFieldBytes, true) &&
@@ -130,7 +138,7 @@ public:
         auto* item = find(id);
         if (!item || item->state != ReviewState::Parsed ||
             authority == VerificationAuthority::None ||
-            item->source_url.empty() || item->source_title.empty() ||
+            !is_sha256(source_hash) || item->source_url.empty() || item->source_title.empty() ||
             item->retrieved_utc.empty() || source_hash.size() != 64)
             return false;
         item->source_content_sha256 = source_hash;
@@ -145,7 +153,7 @@ public:
         auto* item = find(id);
         if (!item || item->state != ReviewState::ProvenanceChecked ||
             authority == VerificationAuthority::None || spdx.empty() ||
-            evidence_url.empty() || evidence_hash.size() != 64 ||
+            evidence_url.empty() || !is_sha256(evidence_hash) ||
             spdx.size() > 128 || evidence_url.size() > kMaxFieldBytes)
             return false;
         item->licence_spdx = spdx;
