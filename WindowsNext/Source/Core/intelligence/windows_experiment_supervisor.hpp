@@ -63,6 +63,7 @@ public:
             }
             const DWORD after_termination =
                 WaitForSingleObject(run.process.get(), termination_grace_ms);
+            report.elapsed_milliseconds = static_cast<std::uint64_t>(GetTickCount64() - start);
             report.process_signalled = after_termination == WAIT_OBJECT_0;
             if (!report.process_signalled) {
                 report.status = SupervisedRunStatus::TerminationError;
