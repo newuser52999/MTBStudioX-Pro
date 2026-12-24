@@ -164,5 +164,5 @@ int main() {
   }
   if(std::abs(sum-1.0)>1.0e-8) return 23;
  }
- std::cout<<"character_mesh_tests: 33 checks passed\n"; return 0;
+ std::cout<<"character_mesh_tests: 35 checks passed\n"; return 0;
 }
