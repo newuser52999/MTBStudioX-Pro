@@ -437,10 +437,22 @@ inline void study_gpu(LocalLlmProvider& provider,const Inputs& material,const gp
     std::string reply;
     const bool replied=provider.execute_local(request,{},material.evidence,reply,note.provenance);
     if(cancelled)return;
-    const auto start=reply.find_first_not_of(" \t\r\n");
-    if(start!=std::string::npos)reply=reply.substr(start,reply.find_last_not_of(" \t\r\n")-start+1);
+    auto trim=[](std::string& word){
+        const auto start=word.find_first_not_of(" \t\r\n");
+        if(start!=std::string::npos)word=word.substr(start,word.find_last_not_of(" \t\r\n")-start+1);
+    };
+    trim(reply);
     const bool tiled=replied&&(reply=="Tiled"||reply=="tiled");
     const bool direct=replied&&(reply=="Direct"||reply=="direct");
+    request.prompt="Choose the width of a DirectX compute thread group to test for 2x enlargement. "
+        "The height is 8. Width 8 uses 36 shared texels for 64 outputs. "
+        "Width 16 uses 60 shared texels for 128 outputs. Wider groups may reduce occupancy. "
+        "Which width should we test to reduce texture reads per output? Reply with just 8 or 16.";
+    std::string width,origin;
+    const bool proposed=provider.execute_local(request,{},material.evidence,width,origin);
+    if(cancelled)return;
+    trim(width);
+    const gpu::Proposal proposal{tiled,proposed&&width=="16"?gpu::Layout::Wide:gpu::Layout::Square};
     note.algorithm_id="dx12-search";
     note.profile_name="GPU shader study";
     note.tags={"audit-only"};
@@ -448,13 +460,16 @@ inline void study_gpu(LocalLlmProvider& provider,const Inputs& material,const gp
     note.why_explanation=std::string("Unverified DX12 test order from model: ")+
         (tiled?"Tiled":direct?"Direct":replied?"unrecognized reply":"unavailable");
     if(!replied)note.provenance="built-in order";
+    note.why_explanation+=proposed&&(width=="8"||width=="16")?
+        ". Proposed tile "+width+"x8.":". Fallback tile 8x8.";
+    if(proposed)note.provenance+="; layout="+origin;
     material.annotate(note,replied);
-    note.id="proposal:dx12-v1:"+learning_detail::hex64(
+    note.id="proposal:dx12-v2:"+learning_detail::hex64(
         learning_detail::fnv1a64(material.key+note.provenance+note.why_explanation));
     result.gpu_message=note.why_explanation;
     batch.push_back(std::move(note));
     auto& study=result.shader;
-    try{study=evaluate(tiled,cancelled);}
+    try{study=evaluate(proposal,cancelled);}
     catch(...){study.diagnostic="Device test interrupted.";}
     if(cancelled)return;
     result.gpu_message+="\r\n"+study.identity+" "+study.diagnostic;
@@ -579,7 +594,7 @@ inline Result run(const fs::path& dir, const sim_make::AiPolicy& policy, LocalLl
                 }else result.render_message+="\r\nAlphaLinear failed verification.";
             }
             if(!cancelled&&render_research::gpu_enabled(dir)){
-                const auto refs=inputs("dx12 compute shader groupshared alpha","dx12-v1",provider,kb,*current,shader);
+                const auto refs=inputs("dx12 compute shader groupshared alpha","dx12-v2",provider,kb,*current,shader);
                 study_gpu(provider,refs,request.evaluate_gpu,cancelled,result,batch);
                 if(!apply)result.shader.filters.reset();
             }

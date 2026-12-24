@@ -396,11 +396,12 @@ static unsigned check_gpu_evidence(const fs::path& dir){
  bool proposal=false,area=false,direct=false,tiled=false;
  unsigned records=0;
  for(const auto& r:store.recall("",StudioDomain::Shared,64,false,RecallPurpose::AllEvidence)){
-  if(r.id.find("proposal:dx12-v1:")==0){
+  if(r.id.find("proposal:dx12-v2:")==0){
    ++records;
    require(!r.verified&&r.outcome==LearningOutcome::Partial,"promoted model proposal");
    proposal|=r.provenance.find("local-llm:llama-cpp/mtb-local")==0&&
-             r.provenance.find("reference=web:microsoft:")!=std::string::npos;
+             r.provenance.find("reference=web:microsoft:")!=std::string::npos&&
+             r.provenance.find("layout=local-llm:")!=std::string::npos;
   }
   if(r.id.find("dx12:v1:")!=0)continue;
   ++records;

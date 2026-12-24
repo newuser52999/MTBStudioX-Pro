@@ -22,6 +22,20 @@ jobs:
           cmake -S WindowsNext -B build -A x64 -DBUILD_TESTING=OFF
           if ($LASTEXITCODE) { throw 'Configuration failed' }
           cmake --build build --config Release --parallel --target mtbstudiox_pro ai_managed_gui_live_test ai_dx12_render_test
+      - name: Check Windows GPU diagnostic and detect physical adapters
+        id: adapter
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $null = [scriptblock]::Create((Get-Content -Raw WindowsNext/tools/Test-PhysicalGpu.ps1))
+          $probe = & ./build/Release/ai_dx12_render_test.exe --probe
+          $probe
+          if ($LASTEXITCODE) { throw 'Adapter probe failed' }
+          if ($probe -match '^HARDWARE:') {
+            'mode=--hardware' >> $env:GITHUB_OUTPUT
+          } elseif ($probe -match '^NO HARDWARE:') {
+            'mode=--warp' >> $env:GITHUB_OUTPUT
+          } else { throw 'Unknown adapter' }
       - name: Fetch and verify the pinned CPU server and Qwen model
         shell: pwsh
         run: |
@@ -49,7 +63,23 @@ jobs:
           Get-FileHash "$editorDir\MTBStudioX Pro.exe"
           # A dummy shell setting must not enable authentication on the managed child.
           $env:LLAMA_API_KEY = 'fixture-only'
-          & './build/Release/ai_managed_gui_live_test.exe' "$editorDir\MTBStudioX Pro.exe" "$editorDir\LocalAI\model.gguf" 'panel-captures' --online --warp | Tee-Object -FilePath native-inference.txt
+          $mode = '${{ steps.adapter.outputs.mode }}'
+          if ($mode -eq '--warp') {
+            New-Item -ItemType Directory -Path "$editorDir\Diagnostics" | Out-Null
+            Copy-Item build/Release/ai_*test.exe -Destination "$editorDir\Diagnostics"
+            $rejected = $false
+            try {
+              & ./WindowsNext/tools/Test-PhysicalGpu.ps1 -EditorDirectory $editorDir -OutputDirectory "$PWD\hardware-check"
+            } catch {
+              if ($_.Exception.Message -notlike 'Physical DX12 adapter*') { throw }
+              $rejected = $true
+            }
+            if (!$rejected -or !(Select-String -Quiet -Path hardware-check/render.txt -Pattern '^NO HARDWARE:')) {
+              throw 'Hardware-only test did not reject the software adapter'
+            }
+            Write-Host 'PASS hardware-only diagnostic rejected software rendering'
+          }
+          & './build/Release/ai_managed_gui_live_test.exe'  "$editorDir\MTBStudioX Pro.exe" "$editorDir\LocalAI\model.gguf" 'panel-captures' --online $mode | Tee-Object -FilePath native-inference.txt
           if ($LASTEXITCODE) { throw "Live GUI test failed with exit code $LASTEXITCODE" }
       - name: Verify Direct3D 12 preview pixels with WARP
         if: always() && hashFiles('build/Release/ai_dx12_render_test.exe') != ''
@@ -57,6 +87,10 @@ jobs:
         run: |
           & ./build/Release/ai_dx12_render_test.exe --probe | Tee-Object -FilePath native-render.txt
           if ($LASTEXITCODE) { throw "Adapter probe failed" }
+          if ('${{ steps.adapter.outputs.mode }}' -eq '--hardware') {
+            & ./build/Release/ai_dx12_render_test.exe ./build/Release/resize_rgba.cso --hardware | Tee-Object -Append -FilePath native-render.txt
+            if ($LASTEXITCODE) { throw 'Hardware verification failed' }
+          }
           & ./build/Release/ai_dx12_render_test.exe ./build/Release/resize_rgba.cso | Tee-Object -Append -FilePath native-render.txt
           if ($LASTEXITCODE) { throw "Render verification failed" }
       - name: Report editor shutdown diagnostics

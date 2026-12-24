@@ -22,16 +22,17 @@ class GpuFilters final {
   return m==Method::Area?area_:m==Method::Direct?direct_:tiled_;
  }
  static bool compile(ID3D12Device* device,const char* entry,Dx12ResizePipeline& pipeline,
-                     std::string& diagnostic){
+                     std::string& diagnostic,unsigned width){
+  const D3D_SHADER_MACRO defines[]={{"GROUP_WIDTH",width==16?"16":"8"},{nullptr,nullptr}};
   Microsoft::WRL::ComPtr<ID3DBlob> blob,errors;
-  if(FAILED(D3DCompile(gpu_shader::program,sizeof(gpu_shader::program)-1,nullptr,nullptr,nullptr,
+  if(FAILED(D3DCompile(gpu_shader::program,sizeof(gpu_shader::program)-1,nullptr,defines,nullptr,
                        entry,"cs_5_0",D3DCOMPILE_OPTIMIZATION_LEVEL3,0,&blob,&errors))){
    diagnostic+=std::string(entry)+" compile failed. ";
    if(errors)diagnostic.append(static_cast<const char*>(errors->GetBufferPointer()),
                                 std::min<std::size_t>(errors->GetBufferSize(),256));
    return false;
   }
-  if(pipeline.start(device,blob->GetBufferPointer(),blob->GetBufferSize()))return true;
+  if(pipeline.start(device,blob->GetBufferPointer(),blob->GetBufferSize(),width))return true;
   diagnostic+=std::string(entry)+" unavailable. ";
   return false;
  }
@@ -47,7 +48,7 @@ public:
   return m==Method::Original?nullptr:&pipeline(m);
  }
  static gpu_lab::Study evaluate(Dx12Device d,const Dx12ResizePipeline& original,
-                                bool tiled_first,const std::atomic<bool>& cancelled){
+                                gpu_lab::Proposal proposal,const std::atomic<bool>& cancelled){
   using namespace gpu_lab;
   Study result;
   DXGI_ADAPTER_DESC1 desc{};
@@ -63,7 +64,8 @@ public:
   label.imbue(std::locale::classic());
   label<<result.adapter<<" / vendor "<<std::hex<<desc.VendorId<<" device "<<desc.DeviceId
        <<" revision "<<desc.Revision<<" driver "<<driver.QuadPart<<" / shader "
-       <<ai::v2::learning_detail::hex64(ai::v2::learning_detail::fnv1a64(gpu_shader::program));
+       <<ai::v2::learning_detail::hex64(ai::v2::learning_detail::fnv1a64(gpu_shader::program))
+       <<" / tile "<<std::dec<<proposal.width()<<"x8";
   result.identity=label.str();
   auto filters=std::shared_ptr<GpuFilters>(new GpuFilters);
   filters->owner_=d.device();
@@ -73,13 +75,14 @@ public:
   };
   auto test=[&](Method m,const char* entry,Dx12ResizePipeline& pipeline,Trial& trial){
    trial.method=m;
-   if(!cancelled&&compile(d.device(),entry,pipeline,result.diagnostic))
+   if(!cancelled&&compile(d.device(),entry,pipeline,result.diagnostic,
+                           m==Method::Tiled?proposal.width():8))
     trial=validate(m,run,cancelled);
    else trial.reason="pipeline unavailable";
   };
   const auto direct=[&]{test(Method::Direct,"directCS",filters->direct_,result.direct);};
   const auto tiled=[&]{test(Method::Tiled,"tiledCS",filters->tiled_,result.tiled);};
-  if(tiled_first){tiled();direct();}else{direct();tiled();}
+  if(proposal.tiled_first){tiled();direct();}else{direct();tiled();}
   test(Method::Area,"areaCS",filters->area_,result.area);
   if(cancelled||!d.active())return result;
   if(result.direct.passed&&result.tiled.passed){

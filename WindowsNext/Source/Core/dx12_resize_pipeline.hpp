@@ -7,8 +7,10 @@ namespace mtb {
 class Dx12ResizePipeline {
  Microsoft::WRL::ComPtr<ID3D12RootSignature> root_;
  Microsoft::WRL::ComPtr<ID3D12PipelineState> pipeline_;
+ unsigned group_width_=8;
 public:
- bool start(ID3D12Device* device,const void* code,std::size_t size){
+ bool start(ID3D12Device* device,const void* code,std::size_t size,unsigned group_width=8){
+  if(group_width!=8&&group_width!=16)return false;
   if(!device||!code||!size)return false;
   D3D12_DESCRIPTOR_RANGE ranges[2]{};
   ranges[0].RangeType=D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
@@ -34,7 +36,7 @@ public:
   p.pRootSignature=root.Get();p.CS={code,size};
   Microsoft::WRL::ComPtr<ID3D12PipelineState> pipeline;
   if(FAILED(device->CreateComputePipelineState(&p,IID_PPV_ARGS(&pipeline))))return false;
-  root_=root;pipeline_=pipeline;return true;
+  root_=root;pipeline_=pipeline;group_width_=group_width;return true;
  }
  ID3D12RootSignature* root()const{return root_.Get();}
  ID3D12PipelineState* pipeline()const{return pipeline_.Get();}
@@ -51,7 +53,7 @@ public:
   const auto gx=std::gcd(w,dw),gy=std::gcd(h,dh);
   const unsigned dims[]={w,h,dw,dh,dw/gx,dh/gy,w/gx,h/gy};
   list->SetComputeRoot32BitConstants(2,8,dims,0);
-  list->Dispatch((dw+7)/8,(dh+7)/8,1);
+  list->Dispatch((dw+group_width_-1)/group_width_,(dh+7)/8,1);
   return true;
  }
  void stop(){pipeline_.Reset();root_.Reset();}

@@ -53,7 +53,15 @@ struct Study {
     Method enlargement=Method::Original;
     std::shared_ptr<const GpuFilters> filters;
 };
-using Evaluate=std::function<Study(bool,const std::atomic<bool>&)>;
+// The entire boundary between model proposals and shader compilation.
+// A model can propose a predefined layout. It cannot specify HLSL or flags.
+enum class Layout { Square, Wide };
+struct Proposal {
+    bool tiled_first=false;
+    Layout layout=Layout::Square;
+    unsigned width()const{return layout==Layout::Wide?16:8;}
+};
+using Evaluate=std::function<Study(Proposal,const std::atomic<bool>&)>;
 
 // A proposal controls test order only. Prefer the simpler implementation
 // unless tiled dispatch wins both the paired and the median comparison.

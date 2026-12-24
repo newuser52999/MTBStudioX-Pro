@@ -116,8 +116,11 @@ int main(int argc,char** argv){
         mtb::Dx12ResizePipeline pipeline;
         REQUIRE(pipeline.start(device.device(),code.data(),code.size()));
         std::atomic<bool> cancelled{false};
-        const auto study=mtb::GpuFilters::evaluate(device,pipeline,true,cancelled);
         namespace gpu=mtb::ai::v2::gpu;
+        const auto wide=mtb::GpuFilters::evaluate(device,pipeline,{false,gpu::Layout::Wide},cancelled);
+        std::cout<<wide.identity<<" "<<wide.diagnostic<<" "<<gpu::summary(wide.tiled)<<std::endl;
+        REQUIRE(wide.filters&&wide.tiled.passed&&wide.direct.passed&&wide.area.passed);
+        const auto study=mtb::GpuFilters::evaluate(device,pipeline,{true,gpu::Layout::Square},cancelled);
         std::cout<<study.identity<<"\n"<<study.diagnostic<<"\n";
         for(const auto& trial:{study.area,study.direct,study.tiled})
             std::cout<<gpu::summary(trial)<<" panels="<<trial.panels<<std::endl;
@@ -134,7 +137,7 @@ int main(int argc,char** argv){
         if(physical)REQUIRE(other.start_warp());
         REQUIRE(!study.filters->verified(other,{61,53,23,19}));
         cancelled=true;
-        REQUIRE(!mtb::GpuFilters::evaluate(device,pipeline,true,cancelled).filters);
+        REQUIRE(!mtb::GpuFilters::evaluate(device,pipeline,{},cancelled).filters);
         mtb::RgbaImage input{60,48,{}};
         // Each 3x3 region contains six opaque cyan samples and hidden magenta.
         for(unsigned y=0;y<input.height;++y)for(unsigned x=0;x<input.width;++x){
