@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <utility>
 #include <vector>
@@ -150,8 +151,12 @@ public:
     } else if (!authorization.user_confirmed_in_trusted_ui) {
       result = deny(DecisionCode::DeniedNotConfirmed,
                     "The user must explicitly confirm this task-scoped override.");
-    } else if ((r.scope == OverrideScope::ProjectOwnedProtection) !=
-               (r.boundary == BoundaryClass::UserOwnedProjectProtection)) {
+    } else if (((r.scope == OverrideScope::ProjectOwnedProtection) !=
+                (r.boundary == BoundaryClass::UserOwnedProjectProtection)) ||
+               ((r.scope == OverrideScope::InternetAccess ||
+                 r.scope == OverrideScope::ExternalProviderUse ||
+                 r.scope == OverrideScope::ExternalDataDisclosure) !=
+                (r.boundary == BoundaryClass::ExternalConnectivity))) {
       result = deny(DecisionCode::DeniedOutOfScope,
                     "Project-protection overrides must use the user-owned project boundary.");
     } else if (r.boundary == BoundaryClass::UserOwnedProjectProtection &&
@@ -174,7 +179,7 @@ public:
     } else if ((r.mode == OverrideMode::Temporary && r.duration_ms == 0) ||
                r.duration_ms > kMaxTemporaryOverrideMs ||
                (r.duration_ms != 0 && r.now_ms >
-                    UINT64_MAX - r.duration_ms)) {
+                    std::numeric_limits<std::uint64_t>::max() - r.duration_ms)) {
       result = deny(DecisionCode::DeniedInvalidRequest,
                     "The requested override duration is invalid or exceeds 24 hours.");
     } else {
