@@ -142,6 +142,7 @@ jobs:
           path: |
             build-next/Release/MTBStudioX Pro.exe
             build-next/Release/resize_rgba.cso
+            build-next/Release/media/**
             build-next/Release/MTBStudioX Pro.map
             build-next/Release/MTBStudioX Pro.pdb
             build-next/diagnostics/**

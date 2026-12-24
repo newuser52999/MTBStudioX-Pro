@@ -74,13 +74,13 @@ endif()
 install(TARGETS mtbstudiox_editor RUNTIME DESTINATION .)
 
 if(WIN32)
- set(MTB_FFMPEG_ARCHIVE "" CACHE FILEPATH "Optional offline copy of ffmpeg-9.1-essentials_build.zip")
  add_custom_target(mtbstudiox_editor_media
-  COMMAND "${CMAKE_COMMAND}" "-Darchive=${MTB_FFMPEG_ARCHIVE}"
-          "-Dcache=${CMAKE_CURRENT_BINARY_DIR}/codec-cache"
-          "-Ddestination=$<TARGET_FILE_DIR:mtbstudiox_editor>"
-          -P "${CMAKE_CURRENT_SOURCE_DIR}/bundle_ffmpeg.cmake"
+  COMMAND "${CMAKE_COMMAND}" -E copy_directory
+          "$<TARGET_FILE_DIR:mtbstudiox_pro>/media" "$<TARGET_FILE_DIR:mtbstudiox_editor>/media"
+  COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+          "${CMAKE_CURRENT_SOURCE_DIR}/Test Cinema GPU.cmd" "$<TARGET_FILE_DIR:mtbstudiox_editor>/"
   VERBATIM)
+ add_dependencies(mtbstudiox_editor_media mtbstudiox_media)
  add_dependencies(mtbstudiox_editor mtbstudiox_editor_media)
  install(DIRECTORY "$<TARGET_FILE_DIR:mtbstudiox_editor>/media" DESTINATION .)
  install(FILES "Test Cinema GPU.cmd" DESTINATION .)

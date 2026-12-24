@@ -16,4 +16,3 @@ file(ARCHIVE_EXTRACT INPUT "${archive}" DESTINATION "${cache}" PATTERNS
      "${build}/bin/ffmpeg.exe" "${build}/bin/ffprobe.exe" "${build}/LICENSE" "${build}/README.txt")
 file(COPY "${cache}/${build}/bin/ffmpeg.exe" "${cache}/${build}/bin/ffprobe.exe"
           "${cache}/${build}/LICENSE" "${cache}/${build}/README.txt" DESTINATION "${destination}/media")
-file(COPY "${CMAKE_CURRENT_LIST_DIR}/Test Cinema GPU.cmd" DESTINATION "${destination}")

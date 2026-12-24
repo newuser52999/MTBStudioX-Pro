@@ -727,7 +727,7 @@ if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_test(NAME hybrid_engine_test COMMAND hybrid_engine_test)
 endif()
 
-if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
+if(WIN32 AND BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(hybrid_asset_pipeline_test Tests/hybrid_asset_pipeline_test.cpp Source/Core/audio_optional_codec_decoder.cpp)
  target_compile_features(hybrid_asset_pipeline_test PRIVATE cxx_std_20)
  add_test(NAME hybrid_asset_pipeline_test COMMAND hybrid_asset_pipeline_test)
@@ -997,6 +997,7 @@ if(BUILD_TESTING)
    transport_world_reference
    utf8_text_file
    video_frame_sequence_extractor
+   video_output
    video_scene_asset_binding
    video_scene_autosave
    video_scene_change_detector
@@ -1013,10 +1014,14 @@ if(BUILD_TESTING)
    window_self_test
    windows_speech_provider
  )
+  # WAV publication recovery exercises Win32 exclusive handles.
+  if(NOT WIN32 AND test_name STREQUAL "hybrid_asset_pipeline")
+   continue()
+  endif()
   if(TARGET ${test_name}_test)
    continue()
   endif()
-  if(test_name STREQUAL "audio_asset_importer" OR test_name STREQUAL "hybrid_audio_integration" OR test_name STREQUAL "speech_generation_service" OR test_name STREQUAL "hybrid_asset_pipeline" OR test_name STREQUAL "timeline_viewport_windows_video" OR test_name STREQUAL "windows_speech_provider" OR test_name STREQUAL "dialogue_voice" OR test_name STREQUAL "project_wav_dialogue_audio_source" OR test_name STREQUAL "dialogue_voice_generation_workflow" OR test_name STREQUAL "timeline_audio")
+  if(test_name STREQUAL "audio_asset_importer" OR test_name STREQUAL "hybrid_audio_integration" OR test_name STREQUAL "speech_generation_service" OR test_name STREQUAL "hybrid_asset_pipeline" OR test_name STREQUAL "timeline_viewport" OR test_name STREQUAL "timeline_viewport_windows_video" OR test_name STREQUAL "windows_speech_provider" OR test_name STREQUAL "dialogue_voice" OR test_name STREQUAL "project_wav_dialogue_audio_source" OR test_name STREQUAL "dialogue_voice_generation_workflow" OR test_name STREQUAL "timeline_audio")
    add_executable(${test_name}_test Tests/${test_name}_test.cpp Source/Core/audio_optional_codec_decoder.cpp)
   else()
    add_executable(${test_name}_test Tests/${test_name}_test.cpp)
@@ -1033,6 +1038,18 @@ if(BUILD_TESTING)
   add_test(NAME ${test_name}_test COMMAND ${test_name}_test)
   mtb_keep_asserts(${test_name}_test)
  endforeach()
+endif()
+
+# One verified download for both the native runtime and the Qt editor.
+if(WIN32)
+ set(MTB_FFMPEG_ARCHIVE "" CACHE FILEPATH "Optional offline copy of ffmpeg-9.1-essentials_build.zip")
+ add_custom_target(mtbstudiox_media
+  COMMAND "${CMAKE_COMMAND}" "-Darchive=${MTB_FFMPEG_ARCHIVE}"
+          "-Dcache=${CMAKE_CURRENT_BINARY_DIR}/codec-cache"
+          "-Ddestination=$<TARGET_FILE_DIR:mtbstudiox_pro>"
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/Source/Editor/bundle_ffmpeg.cmake"
+  VERBATIM)
+ add_dependencies(mtbstudiox_pro mtbstudiox_media)
 endif()
 
 # Optional Qt 6 editor (owner-approved 2026-12-14, see
