@@ -101,6 +101,9 @@ Result complete(Record& r,std::uint64_t wall,std::uint64_t memory,std::uint32_t 
   r.state=State::Failed;r.failure_reason="at least three valid samples for both algorithms are required";
   return result(Status::EvidenceIncomplete,r.failure_reason.c_str());
  }
+ if(!compatible(*base_ref,*candidate_ref)) {
+  return result(Status::EvidenceRejected,"baseline and candidate must use identical workload, metric, units, hardware, compiler, build and metric direction");
+ }
  auto& ev=r.evaluation;
  ev.baseline_samples=base_n;ev.candidate_samples=candidate_n;
  ev.baseline_mean=static_cast<double>(base_sum/static_cast<long double>(base_n));
