@@ -27,7 +27,7 @@ The Qt editor converts a single masked PNG into an untextured, static Y-up GLB u
    & 'C:\Apps\MTBStudioX\MTBStudioX Editor.exe'
    ```
 
-   The runtime check verifies the selected files, imports the pipeline in isolated Python and identifies the CUDA device. It runs no inference and cannot confirm available GPU memory is sufficient. Use the same precision in setup, verification and the editor. The editor reads these environment variables at startup. Start it in the same session. Removing the variables disables access. Use only trusted code, as the local process runs with your account permissions. Offline flags for Hugging Face libraries are not a network sandbox.
+   The runtime check verifies the selected files, confirms that Aero-Ex resolves both decoders and both GGUF models to those files, imports the pipeline in isolated Python and identifies the CUDA device. It runs no inference and cannot confirm available GPU memory is sufficient. Use the same precision in setup, verification and the editor. The editor reads these environment variables at startup. Start it in the same session. Removing the variables disables access. Use only trusted code, as the local process runs with your account permissions. Offline flags for Hugging Face libraries are not a network sandbox.
 
 | Precision | Total model files, including DINOv3 |
 | --- | ---: |

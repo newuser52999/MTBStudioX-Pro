@@ -82,10 +82,29 @@ def run_pipeline(factory, root, image, quant):
                     use_tiled=True, sampler="euler")[0]
 
 
-def load_runtime(comfy):
+def check_resolution(manager, root, quant):
+    """Confirm the runtime will actually use the verified configuration and weights."""
+    manager.CURRENT_MODELNAME = "Trellis2"
+    for name in required_files(quant):
+        if not name.startswith(("decoders/", "refiner/", "shape/")) or not name.endswith(".json"):
+            continue
+        config = root / name
+        gguf = not name.startswith("decoders/")
+        weights = config.with_name(f"{config.stem}_{quant}.gguf") if gguf else config.with_suffix(".safetensors")
+        cfg, model, actual_gguf = manager.resolve_local_path(
+            config.stem, enable_gguf=gguf, gguf_quant=quant)
+        if (actual_gguf != gguf or Path(cfg).resolve() != config.resolve()
+                or Path(model).resolve() != weights.resolve()):
+            raise RuntimeError(f"Unexpected Aero-Ex model selection for {config.stem}. "
+                               "Check the extension revision and model layout.")
+
+
+def load_runtime(comfy, quant):
+    import importlib.util
     extension = comfy / "custom_nodes" / "ComfyUI-Trellis2-GGUF"
     root = comfy / "models" / "Trellis2"
-    for path in (comfy / "folder_paths.py", extension / "trellis2_gguf" / "pipelines" / "__init__.py"):
+    manager_file = extension / "model_manager.py"
+    for path in (comfy / "folder_paths.py", manager_file, extension / "trellis2_gguf" / "pipelines" / "__init__.py"):
         if not path.is_file():
             raise FileNotFoundError(f"Missing local runtime file: {path}")
     os.environ.update(HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", HF_HUB_DISABLE_TELEMETRY="1",
@@ -99,6 +118,13 @@ def load_runtime(comfy):
     import folder_paths
     if Path(folder_paths.models_dir).resolve() != root.parent.resolve():
         raise RuntimeError("ComfyUI models directory differs from the verified directory.")
+    # The pinned extension loads this module lazily at the first model call.
+    # Use its own module key so generation reuses the resolver checked here.
+    spec = importlib.util.spec_from_file_location("trellis2_model_manager", manager_file)
+    manager = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = manager
+    spec.loader.exec_module(manager)
+    check_resolution(manager, root, quant)
     from trellis2_gguf.pipelines import Trellis2ImageTo3DPipeline
     return torch, Trellis2ImageTo3DPipeline
 
@@ -122,7 +148,7 @@ def check_runtime(comfy, quant):
         except Exception as exc:
             errors.append(f"{name}: {exc}")
     try:
-        torch, _ = load_runtime(comfy)
+        torch, _ = load_runtime(comfy, quant)
         device = torch.cuda.get_device_name()
     except Exception as exc:
         errors.append(f"Local runtime: {exc}")
@@ -134,7 +160,7 @@ def check_runtime(comfy, quant):
 def generate(comfy, image, quant):
     root = comfy / "models" / "Trellis2"
     verify(root, quant)
-    torch, Trellis2ImageTo3DPipeline = load_runtime(comfy)
+    torch, Trellis2ImageTo3DPipeline = load_runtime(comfy, quant)
     with torch.no_grad():
         mesh = run_pipeline(Trellis2ImageTo3DPipeline, root, image, quant)
         return mesh.vertices.detach().cpu().float().numpy(), mesh.faces.detach().cpu().numpy()

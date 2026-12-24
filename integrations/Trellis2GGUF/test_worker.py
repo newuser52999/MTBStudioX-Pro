@@ -90,6 +90,27 @@ class TrellisTest(unittest.TestCase):
         np.testing.assert_allclose(mesh.extents, (1, 3, 2))
         self.assertTrue(mesh.is_volume)
 
+    def test_runtime_resolution(self):
+        for quant in worker.QUANTS:
+            files = [self.root / name for name in worker.required_files(quant)]
+            def resolve(stem, enable_gguf, gguf_quant):
+                cfg, = [p for p in files if p.name == stem + ".json"]
+                model, = [p for p in files if p.name.startswith(stem) and p != cfg]
+                self.assertEqual(gguf_quant, quant)
+                self.assertEqual(enable_gguf, model.suffix == ".gguf")
+                return cfg, model, enable_gguf
+
+            manager = Mock()
+            manager.resolve_local_path.side_effect = resolve
+            worker.check_resolution(manager, self.root, quant)
+            self.assertEqual(manager.resolve_local_path.call_count, 4)
+
+    def test_runtime_rejects_fallback(self):
+        manager = Mock()
+        manager.resolve_local_path.return_value = ("config.json", "fallback.gguf", True)
+        with self.assertRaisesRegex(RuntimeError, "Unexpected Aero-Ex model selection"):
+            worker.check_resolution(manager, self.root, "Q6_K")
+
     def test_runtime_check_never_generates(self):
         argv = ["worker", "--check-runtime", "--model", str(self.root), "--quant", "Q4_K_M"]
         runtime = Mock()
