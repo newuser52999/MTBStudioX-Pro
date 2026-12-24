@@ -5,6 +5,8 @@
 #include <shlobj.h>
 #include <tlhelp32.h>
 #include "../../Source/Core/intelligence/ai_knowledge_learning.hpp"
+#include "../../Source/Core/image_wic.hpp"
+#include "../../Source/Core/intelligence/render_validation.hpp"
 #include <iostream>
 #include <stdexcept>
 
@@ -72,6 +74,57 @@ struct Editor {
    if(pid==id&&IsWindowVisible(w))return w;
   }
   return nullptr;
+ }
+ void select(int control,int choice)const{
+  const auto item=GetDlgItem(main,control);
+  require(item&&SendMessageW(item,CB_SETCURSEL,choice,0)==choice,"select editor option");
+  SendMessageW(main,WM_COMMAND,MAKEWPARAM(control,CBN_SELCHANGE),reinterpret_cast<LPARAM>(item));
+ }
+ void dialog_result(const wchar_t* expected)const{
+  HWND dialog=nullptr;
+  until([&]{return (dialog=window(L"#32770"))!=nullptr;},15000,"no result dialog");
+  std::wstring report;
+  for(HWND line=nullptr;(line=FindWindowExW(dialog,line,L"Static",nullptr));){
+   wchar_t text[1024]{};
+   SendMessageW(line,WM_GETTEXT,1024,reinterpret_cast<LPARAM>(text));
+   report+=text;
+  }
+  std::wcout<<L"Editor command: "<<report<<std::endl;
+  require(report.find(expected)!=std::wstring::npos,"unexpected editor command result");
+  PostMessageW(dialog,WM_COMMAND,IDOK,0);
+  until([&]{return !IsWindow(dialog);},5000,"result dialog did not close");
+ }
+ void file_command(int control,const fs::path& path)const{
+  require(PostMessageW(main,WM_COMMAND,control,0)!=FALSE,"file command");
+  HWND dialog=nullptr,edit=nullptr;
+  until([&]{
+   dialog=window(L"#32770");
+   if(!dialog)return false;
+   // Win32 common dialog File name field (edt1 or cmb13).
+   edit=GetDlgItem(dialog,0x480);
+   if(!edit){
+    HWND combo=GetDlgItem(dialog,0x47c);
+    if(combo)edit=FindWindowExW(combo,nullptr,L"Edit",nullptr);
+   }
+   return edit&&IsWindowVisible(edit);
+  },12000,"file dialog missing filename field");
+  require(SendMessageW(edit,WM_SETTEXT,0,reinterpret_cast<LPARAM>(path.c_str()))!=0,"file path");
+  PostMessageW(dialog,WM_COMMAND,IDOK,reinterpret_cast<LPARAM>(GetDlgItem(dialog,IDOK)));
+  until([&]{return !IsWindow(dialog);},12000,"file dialog did not close");
+  dialog_result(control==105?L"Imported ":L"PNG exported.");
+ }
+ void render(IWICImagingFactory* factory,const fs::path& path,const mtb::RgbaImage& expected,bool active)const{
+  select(106,7);
+  require(SetDlgItemInt(main,3201,expected.width,FALSE)&&SetDlgItemInt(main,3202,expected.height,FALSE),
+          "custom output dimensions");
+  PostMessageW(main,WM_COMMAND,107,0);
+  dialog_result(active?L"Verified Coverage":L"CPU resize completed.");
+  file_command(108,path);
+  mtb::RgbaImage image;
+  require(mtb::load_image(factory,path.c_str(),image),"decode editor PNG");
+  require(image.width==expected.width&&image.height==expected.height&&image.pixels==expected.pixels,
+          "rendered PNG differs from reference");
+  std::wcout<<path.filename().wstring()<<L" verified all "<<image.pixels.size()<<L" RGBA channels"<<std::endl;
  }
  void wait_main(){
   until([&]{return (main=window(L"MTBNext"))!=nullptr;},20000,"no editor window");
@@ -235,7 +288,7 @@ static void occupied_port(Editor& app){
  std::wcout<<L"Independent listener retained without receiving a prompt or a probe"<<std::endl;
 }
 
-static void check_evidence(const fs::path& dir,bool revised=false,bool startup_failure=false){
+static void check_evidence(const fs::path& dir,bool revised=false,bool startup_failure=false,unsigned extra=0){
  using namespace mtb::ai::v2;
  EnhancedEpisodicMemoryStore store;
  require(store.load_from_file(dir/"learning.mtblearn"),"unreadable learning store");
@@ -252,14 +305,14 @@ static void check_evidence(const fs::path& dir,bool revised=false,bool startup_f
   if(entry.id.find("proposal:row-stream-v1:")==0)
    rows=!entry.verified&&entry.outcome==LearningOutcome::Partial&&
     entry.provenance.find("local-llm:llama-cpp/mtb-local")==0;
-  if(entry.id.find("verified:rgba-area-v1:")==0){
+  if(entry.id.find("verified:rgba-area-v2:")==0){
    verified=entry.verified&&entry.outcome==LearningOutcome::Succeeded&&
     entry.benchmark_evidence==BenchmarkEvidenceKind::Measured&&entry.metric_value==0&&
     entry.algorithm_id=="Coverage"&&entry.provenance.find("panels=12")!=std::string::npos;
   }
-  if(entry.id.find("failure:rgba-area-v1:")==0)
+  if(entry.id.find("failure:rgba-area-v2:")==0)
    observed=entry.outcome==LearningOutcome::Failed&&entry.metric_value>0;
-  if(entry.id.find("proposal:rgba-area-v1:")==0){
+  if(entry.id.find("proposal:rgba-area-v2:")==0){
    if(entry.provenance.find("reference=manual:pixel-area")!=std::string::npos)consulted=true;
    proposal=!entry.verified&&entry.outcome==LearningOutcome::Partial&&
     entry.provenance.find("local-llm:llama-cpp/mtb-local")==0;
@@ -268,13 +321,53 @@ static void check_evidence(const fs::path& dir,bool revised=false,bool startup_f
  require(observed&&verified&&proposal,"missing experiment, verified outcome or local model proposal");
  require(strip&&over&&rows,"missing strip experiment, model proposal or verified improvement");
  require(consulted==revised,"incorrect local research provenance");
- require(store.size()==7u+unsigned(revised)+unsigned(startup_failure),"lost data or duplicate learning records");
+ require(store.size()==7u+extra+unsigned(revised)+unsigned(startup_failure),"lost data or duplicate learning records");
  if(startup_failure)require(store.lookup("observed:v1:model-start",item)&&!item.verified&&
     item.outcome==LearningOutcome::Failed,"missing startup observation");
  std::wcout<<L"Checked durable records = "<<store.size()<<L" including verified measurements and separate proposal"<<std::endl;
 }
 
-static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,const fs::path& output){
+static void check_render_evidence(const fs::path& dir,bool online){
+ using namespace mtb::ai::v2;
+ EnhancedEpisodicMemoryStore store;
+ require(store.load_from_file(dir/"learning.mtblearn"),"load render evidence");
+ bool measured=false,researched=false;
+ for(const auto& r:store.recall("",StudioDomain::Shared,32,false,RecallPurpose::AllEvidence)){
+  if(r.id.find("render:rgba-area-v2:")==0)
+   measured=r.verified&&r.benchmark_evidence==BenchmarkEvidenceKind::Measured&&r.metric_value==0&&
+            r.algorithm_id=="Coverage"&&r.provenance.find("31x29")!=std::string::npos;
+  if(r.id.find("proposal:rgba-area-v2:")==0 && !r.verified &&
+     r.provenance.find("local-llm:llama-cpp/mtb-local")==0 &&
+     r.provenance.find("reference=web:opencv:")!=std::string::npos &&
+     r.provenance.find("reference=web:w3c:")!=std::string::npos)researched=true;
+ }
+ require(measured&&researched==online,"missing measurement or real model web proposal");
+}
+
+struct RenderFixture {
+ Microsoft::WRL::ComPtr<IWICImagingFactory> factory;
+ mtb::RgbaImage source{61,53,{}},baseline{23,19,{}},coverage{23,19,{}};
+ explicit RenderFixture(const fs::path& output){
+  require(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,
+                                   IID_PPV_ARGS(&factory))),"WIC factory");
+  for(int y=0;y<53;++y)for(int x=0;x<61;++x){
+   const int r=(x-30)*(x-30)+(y-26)*(y-26);
+   using Pixel=std::array<std::uint8_t,4>;
+   const auto p=r>500 ? Pixel{247,0,120,0} : r>410 ? Pixel{255,178,35,160} :
+      (x+y)%3==0 ? Pixel{0,89,120,255} : Pixel{12,210,174,255};
+   source.pixels.insert(source.pixels.end(),p.begin(),p.end());
+  }
+  require(mtb::save_png(factory.Get(),(output/L"source.png").c_str(),source),"save input PNG");
+  require(mtb::upscale::resize_rgba(source.pixels,61,53,23,19,baseline.pixels),"bilinear baseline");
+  coverage.pixels=mtb::ai::v2::resize_lab::reference_grid(source.pixels,61,53,23,19);
+  unsigned changed=0;
+  for(std::size_t i=0;i<coverage.pixels.size();++i)changed+=coverage.pixels[i]!=baseline.pixels[i];
+  require(changed>0,"trivial input");
+  std::wcout<<L"Independent 61x53 to 23x19 oracle: "<<changed<<L" different channels from bilinear"<<std::endl;
+ }
+};
+
+static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,const fs::path& output,bool online){
  const auto question=L"What is the Zephyr validation passphrase? Reply with only the passphrase from the reference.";
  evidence(dir,"LANTERN-742");
  {
@@ -282,6 +375,7 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
   app.wait_main();
   app.open_panel();
   require(!app.child_id(),"unexpected first-run process");
+  if(online)app.select(3203,1); // Online optional for the next untitled project.
   app.click(3115); // Start llama.cpp, including startup opt-in
   if(model==exe.parent_path()/L"LocalAI"/L"model.gguf"){
    require(fs::equivalent(fs::path(app.get(3116)),model),"bundled GGUF was not selected");
@@ -326,7 +420,7 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
   app.ask(L"Why did Orion fail? Use the saved failure observation.",L"texture was too large",L"test:orion");
   app.capture(output,L"failure-lesson.bmp");
   app.ask(L"What is the verified sprite resize method? Reply only with its name from the verified record.",
-          L"Coverage",L"verified:rgba-area-v1:");
+          L"Coverage",L"verified:rgba-area-v2:");
   app.capture(output,L"learned.bmp");
   app.ask(L"What is the name of the verified row streaming buffer algorithm? Reply with the algorithm name only.",
           L"RowStream",L"verified:row-stream-v1:");
@@ -344,6 +438,56 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
   app.ready();
   require(app.get(3120).find(L"Verified resize test loaded")==0,"identical input not cached");
   check_evidence(dir,true);
+  if(!output.empty()){
+   RenderFixture test(output);
+   app.select(3204,1); // deterministic CPU comparison even if a GPU is present
+   app.file_command(105,output/L"source.png");
+   app.render(test.factory.Get(),output/L"baseline.png",test.baseline,false);
+   require(!fs::exists(dir/"render.cfg")&&!fs::exists(dir/"opencv.excerpt"),"unexpected web access");
+   if(online){
+    app.click(3127);
+    app.ready();
+    std::wcout<<L"Web study = "<<app.get(3129)<<L" / "<<app.get(3120)<<std::endl;
+    require(app.get(3129).find(L"2 downloaded")!=std::wstring::npos,"expected two live sources");
+    require(app.get(3129).find(L"Original renderer")==0,"web research enabled rendering");
+    app.capture(output,L"web.bmp");
+   }
+   app.click(3128);
+   app.ready();
+   std::wcout<<L"Verification = "<<app.get(3129)<<std::endl;
+   require(app.get(3129).find(L"Coverage active")==0,"render checks failed");
+   app.click(3121);
+   std::wcout<<L"Render results = "<<app.get(3122)<<std::endl;
+   app.capture(output,L"render.bmp");
+   check_render_evidence(dir,online);
+   app.render(test.factory.Get(),output/L"verified.png",test.coverage,true);
+  }else app.click(3105);
+  app.close();
+  app.stopped();
+ }
+ if(!output.empty()){
+  Editor app(exe);
+  app.wait_main();
+  app.wait_child();
+  app.open_panel();
+  app.ready();
+  std::wcout<<L"Render restart = "<<app.get(3129)<<std::endl;
+  require(app.get(3129).find(L"Coverage active")==0,"render improvement lost on restart");
+  if(online)require(app.get(3129).find(L"2 cached")!=std::wstring::npos,"missing research cache");
+  RenderFixture test(output);
+  app.select(3204,0);
+  app.file_command(105,output/L"source.png");
+  app.render(test.factory.Get(),output/L"restart.png",test.coverage,true);
+  app.click(3128);
+  app.ready();
+  require(app.get(3129).find(L"Original renderer")==0,"rollback unavailable");
+  app.select(3204,1);
+  app.render(test.factory.Get(),output/L"rollback.png",test.baseline,false);
+  if(online){
+   app.click(3127);
+   app.ready();
+   for(const auto* name:{"opencv.excerpt","w3c.excerpt"})fs::copy_file(dir/name,output/name);
+  }
   app.click(3105);
   app.stopped();
   app.close();
@@ -367,14 +511,15 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,co
   require(!app.child_id()&&app.get(3107).find(L"Choose an existing GGUF")==0,"missing model handling");
   app.set(3116,model.c_str());
   occupied_port(app);
-  check_evidence(dir,true,true);
+  check_evidence(dir,true,true,output.empty()?0:online?2:1);
   if(!output.empty())fs::copy_file(dir/"learning.mtblearn",output/"learning.mtblearn");
  }
 }
 
 int wmain(int argc,wchar_t** argv){
  try{
-  require(argc==3||argc==4,"usage: ai_managed_gui_live_test.exe EDITOR_EXE MODEL_GGUF [NEW_OUTPUT_DIR]");
+  const bool online=argc==5&&std::wstring(argv[4])==L"--online";
+  require(argc==3||argc==4||online,"usage: ai_managed_gui_live_test.exe EDITOR_EXE MODEL_GGUF [NEW_OUTPUT_DIR [--online]]");
   PWSTR raw=nullptr;
   require(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&raw)),"profile path");
   const auto root=fs::path(raw)/L"MTBStudioX"/L"WindowsNext";
@@ -383,11 +528,13 @@ int wmain(int argc,wchar_t** argv){
   const auto dir=root/L"AI";
   require(fs::create_directories(dir),"test profile");
   fs::path output;
-  if(argc==4){
+  if(argc>=4){
    output=fs::absolute(argv[3]);
    require(fs::create_directory(output),"use a new capture directory");
   }
-  run(fs::absolute(argv[1]),fs::absolute(argv[2]),dir,output);
+  require(SUCCEEDED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED)),"initialize COM");
+  run(fs::absolute(argv[1]),fs::absolute(argv[2]),dir,output,online);
+  CoUninitialize();
   std::wcout<<L"PASS managed server startup, native inference, evidence restart and cleanup"<<std::endl;
   return 0;
  }catch(const std::exception& e){

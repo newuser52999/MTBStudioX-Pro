@@ -43,7 +43,7 @@ static mtb::ProcessingStats processing_stats;
 #include <algorithm>
 static mtb::RgbaImage imported_image, resized_image;
 #include "../Core/background_job.hpp"
-struct ResizeResult {mtb::RgbaImage image;mtb::settings::Compute actual=mtb::settings::Compute::Automatic;bool ok=false;double elapsed_ms=0;};
+struct ResizeResult {mtb::RgbaImage image;mtb::settings::Compute actual=mtb::settings::Compute::Automatic;bool ok=false,coverage=false;double elapsed_ms=0;};
 static mtb::BackgroundJob<ResizeResult> resize_job;
 static bool resizing=false;
 static void record_resize(unsigned w,unsigned h,mtb::settings::Compute actual,double ms,bool ok);
@@ -54,13 +54,15 @@ static mtb::RgbaImage asset_browser_thumb;
 static std::size_t asset_browser_offset=0;
 static bool asset_browser_navigating=false;
 static mtb::RgbaImage original_thumb,processed_thumb;
+static mtb::upscale::RenderPlan thumbnail_plan();
 static void make_thumb(const mtb::RgbaImage& src,mtb::RgbaImage& dst){
  dst={};
  if(!src.width||!src.height)return;
  double scale=(std::min)(1.0,(std::min)(512.0/src.width,512.0/src.height));
  mtb::RgbaImage temp;
  temp.width=(std::max)(1u,unsigned(src.width*scale));temp.height=(std::max)(1u,unsigned(src.height*scale));
- if(mtb::upscale::resize_rgba(src.pixels,src.width,src.height,temp.width,temp.height,temp.pixels)){
+ if(thumbnail_plan().try_area(src.pixels,src.width,src.height,temp.width,temp.height,temp.pixels)||
+    mtb::upscale::resize_rgba(src.pixels,src.width,src.height,temp.width,temp.height,temp.pixels)){
  for(std::size_t i=0;i<temp.pixels.size();i+=4)std::swap(temp.pixels[i],temp.pixels[i+2]);
  dst=std::move(temp);
  }
@@ -132,6 +134,7 @@ static bool frame_ok=false;
 static mtb::Dx12Device dx12;
 static mtb::hybrid::HybridEngine hybrid_engine;
 static mtb::shell::LocalAiPanel local_ai(hybrid_engine);
+static mtb::upscale::RenderPlan thumbnail_plan(){return local_ai.render_plan();}
 static mtb::audio::WindowsWasapiBackend wasapi_audio_backend;
 static HWND audio_device_control=nullptr;
 static HWND audio_event_control=nullptr;
@@ -448,6 +451,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  const wchar_t* compute[]={L"Automatic",L"CPU",L"GPU",L"NPU"};
  const wchar_t* online[]={L"Offline",L"Online optional"};
  controls[0]=combo(w,20,L"Graphics API",graphics,3);controls[1]=combo(w,60,L"Physics provider",physics,4);controls[2]=combo(w,100,L"Compute preference",compute,4);controls[3]=combo(w,140,L"Connectivity",online,2);
+ SetWindowLongPtrW(controls[3],GWLP_ID,3203);
+ SetWindowLongPtrW(controls[2],GWLP_ID,3204);
  SendMessageW(controls[0],CB_SETCURSEL,static_cast<int>(preferences.graphics),0);
  SendMessageW(controls[1],CB_SETCURSEL,static_cast<int>(preferences.physics),0);
  SendMessageW(controls[2],CB_SETCURSEL,static_cast<int>(preferences.compute),0);
@@ -537,8 +542,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  resolution_control=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|CBS_DROPDOWNLIST,20,705,180,220,w,reinterpret_cast<HMENU>(106),nullptr,nullptr);
  for(auto label:{L"720p",L"1080p",L"1440p",L"4K",L"8K",L"10K",L"12K",L"Custom"})SendMessageW(resolution_control,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(label));
  SendMessageW(resolution_control,CB_SETCURSEL,1,0);
- width_control=CreateWindowW(L"EDIT",L"1920",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,210,705,90,26,w,nullptr,nullptr,nullptr);
- height_control=CreateWindowW(L"EDIT",L"1080",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,310,705,90,26,w,nullptr,nullptr,nullptr);
+ width_control=CreateWindowW(L"EDIT",L"1920",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,210,705,90,26,w,reinterpret_cast<HMENU>(3201),nullptr,nullptr);
+ height_control=CreateWindowW(L"EDIT",L"1080",WS_CHILD|WS_VISIBLE|WS_BORDER|ES_NUMBER,310,705,90,26,w,reinterpret_cast<HMENU>(3202),nullptr,nullptr);
  EnableWindow(width_control,FALSE);EnableWindow(height_control,FALSE);
  CreateWindowW(L"BUTTON",L"Resize image",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,420,705,180,28,w,reinterpret_cast<HMENU>(107),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Cancel result",WS_CHILD|WS_VISIBLE|BS_PUSHBUTTON,440,935,160,26,w,reinterpret_cast<HMENU>(109),nullptr,nullptr);
@@ -1051,10 +1056,10 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  const bool fallback=preferences.compute==Compute::Automatic;
  if(!SetTimer(w,2,50,nullptr))return 0;
  KillTimer(w,1);
- resizing=resize_job.start([sel,fallback,dw,dh]{
+ resizing=resize_job.start([sel,fallback,dw,dh,plan=local_ai.render_plan()]{
  const auto started=std::chrono::steady_clock::now();
  ResizeResult result;result.image.width=dw;result.image.height=dh;
- result.ok=mtb::upscale::execute_dx12_provider(dx12,resize_pipeline,sel,fallback,imported_image.pixels,imported_image.width,imported_image.height,dw,dh,result.image.pixels,result.actual);
+ result.ok=mtb::upscale::execute_dx12_provider(dx12,resize_pipeline,sel,fallback,imported_image.pixels,imported_image.width,imported_image.height,dw,dh,result.image.pixels,result.actual,plan,&result.coverage);
  result.elapsed_ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-started).count();
  return result;
  });
@@ -1198,7 +1203,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(result&&!discard_resize&&preferences.monitoring)record_resize(result->image.width,result->image.height,result->actual,result->elapsed_ms,result->ok);
  std::wstring report=discard_resize?L"Processing result discarded.":L"Resize failed.";
  if(!discard_resize&&result&&result->ok){
- report=result->actual==mtb::settings::Compute::GPU?L"GPU resize completed.":L"CPU resize completed.";
+ report=result->coverage?L"CPU resize completed. Verified Coverage.":result->actual==mtb::settings::Compute::GPU?L"GPU resize completed.":L"CPU resize completed.";
  report+=L"\nElapsed milliseconds: "+std::to_wstring(result->elapsed_ms);
  if(preferences.monitoring&&processing_stats.add(result->actual,resized_image.width,resized_image.height,result->elapsed_ms)){
  const auto& stats=processing_stats.providers[static_cast<unsigned>(result->actual)];

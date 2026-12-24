@@ -2,7 +2,7 @@ name: Native Windows local model
 on:
   workflow_dispatch:
   push:
-    branches: [codex-ai-v2-managed-server-20261224-development, codex-ai-v2-verified-learning-20261224-development]
+    branches: [codex-ai-v2-managed-server-20261224-development, codex-ai-v2-verified-learning-20261224-development, codex-ai-v2-online-render-20261224-development]
     paths:
       - 'WindowsNext/**'
       - '.github/workflows/windows-local-model.yml'
@@ -49,7 +49,7 @@ jobs:
           Get-FileHash "$editorDir\MTBStudioX Pro.exe"
           # A dummy shell setting must not enable authentication on the managed child.
           $env:LLAMA_API_KEY = 'fixture-only'
-          & './build/Release/ai_managed_gui_live_test.exe' "$editorDir\MTBStudioX Pro.exe" "$editorDir\LocalAI\model.gguf" 'panel-captures' | Tee-Object -FilePath native-inference.txt
+          & './build/Release/ai_managed_gui_live_test.exe' "$editorDir\MTBStudioX Pro.exe" "$editorDir\LocalAI\model.gguf" 'panel-captures' --online | Tee-Object -FilePath native-inference.txt
           if ($LASTEXITCODE) { throw "Live GUI test failed with exit code $LASTEXITCODE" }
       - name: Report editor shutdown diagnostics
         if: failure()
@@ -76,5 +76,7 @@ jobs:
             build/Release/resize_rgba.cso
             native-inference.txt
             panel-captures/*.bmp
+            panel-captures/*.png
+            panel-captures/*.excerpt
             panel-captures/learning.mtblearn
           if-no-files-found: error

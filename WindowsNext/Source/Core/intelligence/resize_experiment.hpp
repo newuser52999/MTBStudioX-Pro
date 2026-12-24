@@ -1,7 +1,7 @@
 #pragma once
 // Reproduce image reduction failures on generated inputs only. Neither the
 // model nor the evidence store can supply executable code or file paths.
-#include "../cpu_upscale.hpp"
+#include "../area_resize.hpp"
 #include "../mtb_ai_creative_experiment_ledger.hpp"
 #include "ai_knowledge_learning.hpp"
 #include <array>
@@ -15,7 +15,7 @@ enum class Filter { Baseline, Point, Box, Mask, Coverage };
 inline constexpr std::array<Filter,4> candidates{
     Filter::Point, Filter::Box, Filter::Mask, Filter::Coverage};
 inline constexpr char task[] = "sprite-rgba-reduction";
-inline constexpr char version[] = "rgba-area-v1";
+inline constexpr char version[] = "rgba-area-v2";
 inline constexpr unsigned samples = 12;
 inline constexpr unsigned discovery_seed = 4253, validation_seed = 79031;
 
@@ -75,7 +75,7 @@ inline std::vector<Tile> corpus(unsigned seed, unsigned index) {
     return result;
 }
 
-// Bounded experimental kernels, separate from the production resize path.
+// Exercise the shipping kernels on small, reproducible fixtures.
 inline Bytes reduce(const Tile& t, Filter filter) {
     const auto f=t.factor, w=t.width*f, h=t.height*f;
     if(!t.width || !t.height || t.width>32 || t.height>32 || f<2 || f>5 ||
@@ -86,14 +86,18 @@ inline Bytes reduce(const Tile& t, Filter filter) {
             throw std::runtime_error("CPU baseline unavailable");
         return out;
     }
+    if(filter==Filter::Coverage || filter==Filter::Box) {
+        if(!upscale::area_resize(t.pixels,w,h,t.width,t.height,out,filter==Filter::Coverage))
+            throw std::runtime_error("Area kernel unavailable");
+        return out;
+    }
     for(unsigned y=0; y<t.height; ++y) for(unsigned x=0; x<t.width; ++x) {
         unsigned sum[3]{}, weights=0, opacity=0;
         for(unsigned j=0; j<f; ++j) for(unsigned i=0; i<f; ++i) {
             if(filter==Filter::Point && (j!=f/2 || i!=f/2)) continue;
             const auto p=4*((y*f+j)*w+x*f+i);
             const unsigned a=t.pixels[p+3];
-            const unsigned weight=filter==Filter::Coverage ? a :
-                filter==Filter::Mask ? unsigned(a!=0) : 1u;
+            const unsigned weight=filter==Filter::Mask ? unsigned(a!=0) : 1u;
             for(unsigned c=0; c<3; ++c) sum[c]+=weight*t.pixels[p+c];
             weights+=weight;
             opacity+=a;
@@ -203,7 +207,8 @@ inline void add_run(creative::CreativeExperimentLedger& ledger, const Trial& run
     record.algorithm_version=version;
     record.benchmark_version=version;
     record.source_revision=filter==Filter::Baseline ? "cpu_upscale.hpp:resize_rgba-v1" :
-        "resize_experiment.hpp:reduce-v1";
+        (filter==Filter::Coverage || filter==Filter::Box ? "area_resize.hpp:area_resize-v1" :
+         "resize_experiment.hpp:reduce-v1");
     record.hardware_profile="CPU/"+architecture();
     record.runtime_configuration="scalar RGBA8, integer reduction";
     record.input_fingerprint=corpus_id;

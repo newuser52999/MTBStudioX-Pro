@@ -19,7 +19,8 @@ public:
  enum Control : int {
   Server=3101, Model, Remember, Connect, Disconnect, Folder,
   Status, Stores, Prompt, Ask, Answer, Sources, EnableProject, Discover, Managed, ModelFile, Browse,
-  Learn, Retest, Learning, Findings, Report, QuestionLabel, AnswerLabel, SourcesLabel, ReportLabel
+  Learn, Retest, Learning, Findings, Report, QuestionLabel, AnswerLabel, SourcesLabel, ReportLabel,
+  Online, Apply, RenderStatus
  };
 private:
  hybrid::HybridEngine& engine_;
@@ -40,6 +41,13 @@ private:
  bool discard_reply_=false;
  bool reply_failed_=false;
  bool automatic_enabled_=false,show_results_=false;
+ ai::v2::render_research::Options options_;
+ upscale::RenderPlan plan_;
+ std::wstring research_status_,render_report_;
+ bool online_allowed()const{
+  return studying_allowed()&&engine_.preferences().online&&engine_.project().setup().online_enabled&&
+         (initial_project_||engine_.project().ai().online_enabled());
+ }
  automatic::Request pending_;
  std::future<automatic::Result> studying_;
  std::shared_ptr<std::atomic<bool>> cancel_study_;
@@ -115,6 +123,19 @@ private:
   enable(Prompt,!busy());
   CheckDlgButton(window_,Learn,studying_allowed()?BST_CHECKED:BST_UNCHECKED);
   enable(Learn,connected&&project_ok&&(!busy()||studying_.valid()));
+  CheckDlgButton(window_,Online,options_.online&&online_allowed()?BST_CHECKED:BST_UNCHECKED);
+  CheckDlgButton(window_,Apply,options_.apply&&studying_allowed()?BST_CHECKED:BST_UNCHECKED);
+  enable(Online,connected&&studying_allowed()&&(!busy()||studying_.valid())&&
+         (online_allowed()||(engine_.preferences().online&&engine_.project().setup().online_enabled)));
+  enable(Apply,connected&&studying_allowed()&&(!busy()||studying_.valid()));
+  std::wstring render=render_plan().coverage?L"Coverage active (CPU/Auto)":L"Original renderer";
+  if(studying_allowed()){
+   if(!engine_.preferences().online)render+=L"   |   Web off. Choose Online optional, then restart.";
+   else if(!engine_.project().setup().online_enabled)render+=L"   |   Web off for this project. Start a new project.";
+   else if(options_.online&&online_allowed())render+=L"   |   "+(research_status_.empty()?std::wstring(L"Checking sources..."):research_status_);
+   else render+=L"   |   Web sources off (OpenCV and W3C)";
+  }
+  set(RenderStatus,render);
   enable(Retest,!busy()&&studying_allowed()&&matches_connection()&&connection_->provider.ready());
   enable(Findings,!busy()&&project_ok&&!findings_.empty());
   if(!project_ok||findings_.empty())show_results_=false;
@@ -218,6 +239,9 @@ private:
   findings_.clear();
   set(Report,L"");
   show_results_=false;
+  plan_={};
+  render_report_.clear();
+  research_status_.clear();
  }
  void launch_study() {
   if(pending_.empty()||busy()||!connection_||!studying_allowed())return;
@@ -226,12 +250,20 @@ private:
    return;
   }
   cancel_study_=std::make_shared<std::atomic<bool>>(false);
+  pending_.options=options_;
+  pending_.options.online=options_.online&&online_allowed();
+  auto policy=engine_.project().ai();
+  // Public documentation is a separate permission from remote inference.
+  // The untitled project uses the account's explicit Web sources choice.
+  policy.configure(sim_make::AiProvider::Local,true,pending_.options.online);
+  if(pending_.benchmark)plan_={};
   studying_=std::async(std::launch::async,
-   [connection=connection_,path=directory_,policy=engine_.project().ai(),
+   [connection=connection_,path=directory_,policy,
     work=pending_,cancel=cancel_study_]{
     return automatic::run(path,policy,connection->provider,connection->knowledge.get(),work,*cancel);
    });
-  study_status_=(pending_.benchmark||pending_.memory)?L"Researching and testing resize methods locally...":L"Saving a failure observation...";
+  study_status_=pending_.benchmark&&pending_.options.online?L"Checking OpenCV and W3C, then testing local filters...":
+     (pending_.benchmark||pending_.memory)?L"Researching and testing resize methods locally...":L"Saving a failure observation...";
   pending_={};
   refresh();
  }
@@ -246,7 +278,22 @@ private:
  void finish_study() {
   auto result=studying_.get();
   if(*cancel_study_||!connection_||!studying_allowed())return;
-  if(!result.error.empty()){study_status_=wide(result.error);return;}
+  if(!result.error.empty()){
+   plan_={};
+   research_status_=L"Study interrupted";
+   study_status_=wide(result.error);return;
+  }
+  if(result.checked_render){
+   plan_=result.plan;
+   render_report_=L"03    Render checks\r\n"+wide(result.render_message);
+   if(options_.online&&online_allowed()){
+    research_status_=std::to_wstring(result.web.downloaded)+L" downloaded, "+
+        std::to_wstring(result.web.cached)+L" cached, "+
+        std::to_wstring(std::size(ai::v2::render_research::sources)-result.web.references.size())+L" unavailable";
+    render_report_+=L"\r\n"+wide(result.web.audit);
+   }
+   render_report_+=L"\r\n\r\n";
+  }
   connection_->refresh_lessons(result.snapshot);
   engine_.ai_runtime().learning()=connection_->learning;
   update_counts();
@@ -259,9 +306,9 @@ private:
   if(result.rows)study_status_+=(result.tested?L", ":L" | Model: ")+std::to_wstring(result.rows)+L" rows";
   if(result.tested||result.cached||result.stream_verified){
    automatic::Record failure,win;
-   findings_.clear();
+   findings_=render_report_;
    if(result.snapshot->lookup(automatic::failure_id(),failure))
-    findings_=L"01    Sprite color and transparency\r\n"+wide(failure.why_explanation);
+    findings_+=L"01    Sprite color and transparency\r\n"+wide(failure.why_explanation);
    if(result.snapshot->lookup(automatic::win_id(),win)&&win.verified){
     findings_+=L"\r\n"+wide(win.why_explanation)+L"\r\n"+wide(win.formula);
    }
@@ -269,6 +316,25 @@ private:
     findings_+=L"\r\n\r\n02    Output buffer memory\r\n"+wide(win.why_explanation)+L"\r\n"+wide(win.formula);
    }
   }
+ }
+ void toggle_render(int id) {
+  if(!connection_||!studying_allowed())return;
+  auto next=options_;
+  const bool on=IsDlgButtonChecked(window_,id)==BST_CHECKED;
+  if(id==Online){
+   if(on&&(!engine_.preferences().online||!engine_.project().setup().online_enabled)){refresh();return;}
+   next.online=on;
+  }else next.apply=on;
+  if(!ai::v2::render_research::save(directory_,next)){
+   study_status_=L"Could not save the rendering preference.";
+   refresh();return;
+  }
+  if(id==Online&&!initial_project_)
+   engine_.project().configure_ai(sim_make::AiProvider::Local,true,on);
+  options_=next;
+  stop_study();
+  schedule_study();
+  refresh();
  }
  void toggle_learning() {
   if(!connection_||!local_project())return;
@@ -411,6 +477,7 @@ private:
         nullptr,nullptr,SW_SHOWNORMAL))<=32)set(Status,L"Could not open the local AI folder.");
    return;
   }
+  if((id==Online||id==Apply)&&(!busy()||studying_.valid())){toggle_render(id);return;}
   if(id==Learn&&(!busy()||studying_.valid())){toggle_learning();return;}
   if(id==Disconnect&&server_&&opening_.valid()){
    cancel_open_=true;
@@ -526,22 +593,25 @@ private:
   control(L"BUTTON",L"Open AI folder",Folder,button,504,120,178,32);
   control(L"STATIC",L"",Status,SS_NOPREFIX|SS_ENDELLIPSIS,18,164,664,25);
   control(L"STATIC",L"",Stores,SS_NOPREFIX,18,190,664,26);
-  control(L"BUTTON",L"Auto-learn locally",Learn,WS_TABSTOP|BS_AUTOCHECKBOX,18,220,210,30);
-  control(L"BUTTON",L"Retest",Retest,button,230,220,122,30);
-  control(L"BUTTON",L"Results",Findings,button,362,220,132,30);
+  control(L"BUTTON",L"Auto-learn",Learn,WS_TABSTOP|BS_AUTOCHECKBOX,18,220,126,30);
+  control(L"BUTTON",L"Web sources",Online,WS_TABSTOP|BS_AUTOCHECKBOX,148,220,136,30);
+  control(L"BUTTON",L"Apply verified",Apply,WS_TABSTOP|BS_AUTOCHECKBOX,292,220,156,30);
+  control(L"STATIC",L"",RenderStatus,SS_NOPREFIX|SS_ENDELLIPSIS,18,281,664,24);
+  control(L"BUTTON",L"Retest",Retest,button,451,220,92,30);
+  control(L"BUTTON",L"Results",Findings,button,550,220,132,30);
   control(L"STATIC",L"",Learning,SS_NOPREFIX|SS_ENDELLIPSIS,18,255,664,24);
-  control(L"STATIC",L"Question",QuestionLabel,0,18,285,150,24);
-  control(L"BUTTON",L"Enable local AI for project",EnableProject,button,416,280,266,32);
-  const auto prompt=control(L"EDIT",L"",Prompt,multi|ES_WANTRETURN,18,312,664,62);
+  control(L"STATIC",L"Question",QuestionLabel,0,18,339,150,24);
+  control(L"BUTTON",L"Enable local AI for project",EnableProject,button,416,307,266,32);
+  const auto prompt=control(L"EDIT",L"",Prompt,multi|ES_WANTRETURN,18,339,664,62);
   SendMessageW(prompt,EM_SETLIMITTEXT,16384,0);
-  control(L"BUTTON",L"Ask",Ask,button,544,382,138,34);
-  control(L"STATIC",L"Answer",AnswerLabel,0,18,393,150,24);
-  control(L"EDIT",L"",Answer,multi|ES_READONLY,18,424,664,124);
-  control(L"STATIC",L"Sources",SourcesLabel,0,18,553,150,24);
-  control(L"EDIT",L"",Sources,multi|ES_READONLY,18,580,664,60);
+  control(L"BUTTON",L"Ask",Ask,button,544,409,138,34);
+  control(L"STATIC",L"Answer",AnswerLabel,0,18,420,150,24);
+  control(L"EDIT",L"",Answer,multi|ES_READONLY,18,451,664,124);
+  control(L"STATIC",L"Sources",SourcesLabel,0,18,607,150,24);
+  control(L"EDIT",L"",Sources,multi|ES_READONLY,18,607,664,60);
   control(L"STATIC",L"Local experiments   /   Generated CPU tests   /   learning.mtblearn",
-          ReportLabel,SS_NOPREFIX,18,285,664,24);
-  control(L"EDIT",L"",Report,multi|ES_READONLY,18,312,664,328);
+          ReportLabel,SS_NOPREFIX,18,339,664,24);
+  control(L"EDIT",L"",Report,multi|ES_READONLY,18,339,664,328);
   refresh();
  }
  static LRESULT CALLBACK procedure(HWND w,UINT msg,WPARAM a,LPARAM b) {
@@ -588,6 +658,7 @@ public:
   }
   if(!settings.empty())directory_=settings.parent_path()/L"AI";
   automatic_enabled_=automatic::enabled(directory_);
+  options_=ai::v2::render_research::options(directory_);
   if(ai::startup::read_profile(directory_,profile_)==ai::startup::ProfileStatus::Invalid){
    status_=L"Invalid or unavailable local settings. Automatic connection is off.";
   }else if(profile_.connect_on_start)start_connect();
@@ -603,7 +674,7 @@ public:
    wc.lpszClassName=L"MTBLocalAI";
    if(!RegisterClassW(&wc)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)return;
    constexpr DWORD style=WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX;
-   RECT r{0,0,700,654};
+   RECT r{0,0,700,681};
    AdjustWindowRect(&r,style,FALSE);
    if(!CreateWindowW(wc.lpszClassName,L"MTBStudioX Pro - Local AI",style,
      CW_USEDEFAULT,CW_USEDEFAULT,r.right-r.left,r.bottom-r.top,owner_,nullptr,wc.hInstance,this))return;
@@ -615,6 +686,9 @@ public:
  bool translate(MSG& message)const {
   return window_&&IsWindowVisible(window_)&&(window_==message.hwnd||IsChild(window_,message.hwnd))&&
          IsDialogMessageW(window_,&message);
+ }
+ upscale::RenderPlan render_plan()const {
+  return connection_&&studying_allowed()&&options_.apply ? plan_ : upscale::RenderPlan{};
  }
  void observe_failure(automatic::Failure failure) noexcept {
   try{
@@ -632,6 +706,7 @@ public:
     // process that subsequently binds the same address.
     connection_->provider.configure(connection_->preferences.config());
     stop_server();
+    plan_={};
     status_=L"llama.cpp stopped. Press Reconnect to start it again.";
     stores_+=L"     Offline guidance only";
     if(studying_allowed())pending_.observe(automatic::Failure::ModelExit);

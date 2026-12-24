@@ -1,6 +1,8 @@
 #pragma once
 #include "../local_llm_provider.hpp"
 #include "strip_experiment.hpp"
+#include "render_validation.hpp"
+#include "render_research.hpp"
 #include <optional>
 #ifndef _WIN32
 #include <fcntl.h>
@@ -100,17 +102,25 @@ struct Inputs {
         note.parameters_summary=key;
         for(const auto& id:ids)
             note.provenance+="; reference="+intelligence_detail::utf8_prefix(id,128);
+        for(const auto& hit:evidence.references)
+            if(hit.entry.id.find("web:")==0)
+                note.provenance+="; unverified="+intelligence_detail::utf8_prefix(hit.entry.source,200);
     }
 };
 
 inline Inputs inputs(const std::string& query, const std::string& study,
                      const LocalLlmProvider& model, const EnhancedKnowledgeBase* kb,
-                     const Store& store) {
+                     const Store& store, const render_research::Findings& web={}) {
     Inputs inputs;
     std::ostringstream identity;
     identity.imbue(std::locale::classic());
     identity<<std::quoted(study)<<std::quoted(model.config().model_id)
             <<static_cast<unsigned>(model.config().runtime);
+    for(const auto& hit:web.references) {
+        inputs.evidence.references.push_back(hit);
+        inputs.ids.push_back(hit.entry.id);
+        identity<<std::quoted(hit.entry.id)<<std::quoted(hit.entry.source)<<std::quoted(hit.entry.content);
+    }
     if(kb) {
         for(auto& hit:kb->search_bm25(query,StudioDomain::Shared,true,4,true)) {
             const auto& entry=hit.entry;
@@ -119,7 +129,7 @@ inline Inputs inputs(const std::string& query, const std::string& study,
             identity<<std::quoted(entry.id)<<std::quoted(entry.source)<<std::quoted(entry.title)
                     <<std::quoted(entry.content)<<entry.confidence;
             inputs.evidence.references.push_back(std::move(hit));
-            if(inputs.evidence.references.size()==2)break;
+            if(inputs.evidence.references.size()==(web.references.empty()?2u:3u))break;
         }
     }
     // Reviewed excerpts remain partial hypotheses, including formulas.
@@ -139,10 +149,14 @@ inline Proposal research(LocalLlmProvider& provider, const Inputs& inputs,
     result.sources=inputs.ids;
     AiTaskRequest request;
     request.max_context_hits=inputs.ids.size();
+    const bool online=!inputs.ids.empty() && inputs.ids.front().find("web:")==0;
+    const std::string context=online ?
+        "Consider the unverified online excerpts about area sampling and alpha. " :
+        "W3C Compositing and Blending defines premultiplied color as opacity times color. "
+        "Pixel area resampling averages over the output footprint. ";
     request.prompt="Research an RGBA sprite reduction failure. The editor's bilinear filter missed "+
         std::to_string(observed.errors)+" of "+std::to_string(observed.channels)+
-        " channel checks. W3C Compositing and Blending defines premultiplied color as opacity times color. "
-        "Pixel area resampling averages over the output footprint. Hidden RGB should not bleed into visible edges. "
+        " channel checks. "+context+"Hidden RGB should not bleed into visible edges. "
         "Which method should we test first? Point samples the middle. Box averages RGBA channels separately. "
         "Mask ignores fully transparent colors. Coverage averages opacity and weights RGB by opacity. "
         "Reply with exactly one name: Point, Box, Mask or Coverage.";
@@ -193,6 +207,10 @@ struct Result {
     Proposal proposal;
     unsigned rows=0;
     bool stream_verified=false;
+    render_research::Findings web;
+    bool checked_render=false;
+    upscale::RenderPlan plan;
+    std::string render_message;
     std::string error;
     std::string detail;
 };
@@ -250,12 +268,12 @@ inline std::vector<Record> experiment(LocalLlmProvider& provider,
     win.tags.push_back("run-manifest");
     win.outcome=LearningOutcome::Succeeded;
     win.verified=true;
-    win.implementation_reference="Source/Core/intelligence/resize_experiment.hpp reduce";
+    win.implementation_reference="Source/Core/area_resize.hpp area_resize";
     win.parameters_summary+=", integer 2x-5x reduction, holdout seed "+std::to_string(lab::validation_seed);
     win.why_explanation="Verified sprite resize method: "+win.algorithm_id+
         ". Held-out channel errors fell from "+std::to_string(report.baseline.errors)+" to "+
         std::to_string(report.candidate.errors)+" of "+std::to_string(report.candidate.channels)+
-        " versus Bilinear. Applies only to the integer RGBA8 reduction tests. The editor still uses its original filter.";
+        " versus Bilinear. This measurement covers integer RGBA8 reduction. Rendering requires separate approval and validation.";
     if(search.winner==lab::Filter::Coverage)
         win.formula="Average alpha over the block. RGB = sum(alpha * RGB) / sum(alpha), or zero for empty coverage.";
     win.provenance+="; panels="+std::to_string(lab::samples)+
@@ -392,6 +410,7 @@ public:
 struct Request {
     bool benchmark=false, memory=false;
     bool repeat=false;
+    render_research::Options options;
     std::vector<Failure> events;
     void observe(Failure item) {
         if(std::find(events.begin(),events.end(),item)==events.end()) events.push_back(item);
@@ -413,7 +432,8 @@ inline std::shared_ptr<Store> writable_snapshot(const fs::path& file) {
 }
 
 inline Result run(const fs::path& dir, const sim_make::AiPolicy& policy, LocalLlmProvider& provider,
-                  const EnhancedKnowledgeBase* kb, const Request& request, const std::atomic<bool>& cancelled) {
+                  const EnhancedKnowledgeBase* kb, const Request& request, const std::atomic<bool>& cancelled,
+                  const render_research::Fetch& fetch=render_research::download) {
     Result result;
     auto fail=[](const char* message) {
         Result failed;
@@ -429,7 +449,12 @@ inline Result run(const fs::path& dir, const sim_make::AiPolicy& policy, LocalLl
         std::vector<Record> batch;
         for(auto event:request.events) batch.push_back(observation(event));
         if(request.benchmark && provider.ready()) {
-            auto material=inputs("rgba downsampling alpha image resizing sprite area",suffix(),provider,kb,*current);
+            const auto saved=render_research::options(dir);
+            const bool online=request.options.online && saved.online && policy.online_enabled();
+            const bool apply=request.options.apply && saved.apply;
+            if(online)result.web=render_research::gather(dir,cancelled,request.repeat,fetch);
+            if(cancelled || !enabled(dir))return fail("Learning cancelled.");
+            auto material=inputs("rgba downsampling alpha image resizing sprite area",suffix(),provider,kb,*current,result.web);
             if(!request.repeat && completed(*current) && current->has_proposal(material.key)) {
                 result.cached=true;
                 result.verified=true;
@@ -437,6 +462,31 @@ inline Result run(const fs::path& dir, const sim_make::AiPolicy& policy, LocalLl
             } else {
                 auto generated=experiment(provider,material,result);
                 for(auto& item:generated) batch.push_back(std::move(item));
+            }
+            if((apply||online) && !cancelled) {
+                // A loaded win alone can never enable a render path. Replay
+                // the compiled filter and measure fractional shapes afresh.
+                result.checked_render=true;
+                const bool integer_ok=result.verified && (!result.cached ||
+                    lab::validate(lab::Filter::Coverage,lab::reduce).verified);
+                const auto check=lab::validate_render();
+                if(integer_ok && check.verified) {
+                    auto record=measurement("render:"+suffix(),"Coverage",check.coverage);
+                    record.verified=true;
+                    record.outcome=LearningOutcome::Succeeded;
+                    record.profile_name="CPU area reduction";
+                    record.implementation_reference="Source/Core/area_resize.hpp area_resize";
+                    record.parameters_summary="RGBA8, both axes shrink by at most 5x, seed 673201";
+                    record.why_explanation="Area reduction, 12 shapes including fractional scales. Errors out of "+
+                        std::to_string(check.coverage.channels)+" channels: Bilinear "+
+                        std::to_string(check.baseline.errors)+", Area Box "+std::to_string(check.box.errors)+
+                        ", Coverage "+std::to_string(check.coverage.errors)+". Exact replay.";
+                    record.provenance+="; input, bilinear, box, coverage fingerprints\n"+check.manifest;
+                    record.tags={"audit-only","run-manifest"};
+                    result.render_message=record.why_explanation;
+                    batch.push_back(std::move(record));
+                    result.plan.coverage=apply;
+                }else result.render_message="Render checks failed. Using the original renderer.";
             }
         }
         if(cancelled || !enabled(dir)) return fail("Learning cancelled.");
@@ -462,6 +512,8 @@ inline Result run(const fs::path& dir, const sim_make::AiPolicy& policy, LocalLl
             if(!current->record_and_save(std::move(batch),path,result.changed,true))
                 return fail("Learning update failed. Check space and file permissions.");
         }
+        if(cancelled || !enabled(dir))return fail("Learning cancelled.");
+        if(result.plan.coverage && !render_research::options(dir).apply)result.plan={};
         result.snapshot=std::move(current);
         if(result.detail.empty())
             result.detail=result.changed ? "Failure observation saved" : "No new observations";
