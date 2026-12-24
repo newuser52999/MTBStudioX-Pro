@@ -1,5 +1,7 @@
 #include "mtbx/hi/experiment_coordinator_bridge.hpp"
+#include <algorithm>
 #include <cmath>
+#include <utility>
 #include <limits>
 namespace mtbx::hi::bridge {
 namespace {
@@ -55,7 +57,7 @@ BridgeResult import_completed_experiment(const experiment::Record& record,const 
   *count+=e.samples;*sum+=static_cast<long double>(e.value)*static_cast<long double>(e.samples);
   *selected=&e;
  }
- if(!baseline||!candidate||baseline_n<3u||candidate_n<3u||
+ if(!baseline||!candidate||baseline_n<3u||candidate_n<3u||\n    baseline_n>record.plan.budget.max_repetitions||candidate_n>record.plan.budget.max_repetitions||
     !compatible(*baseline,*candidate)||baseline_n!=record.evaluation.baseline_samples||
     candidate_n!=record.evaluation.candidate_samples)
   return result(BridgeStatus::EvidenceMismatch,"baseline/candidate evidence counts or provenance do not match evaluation");
