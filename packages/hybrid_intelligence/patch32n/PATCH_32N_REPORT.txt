@@ -1,0 +1,18 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE PATCH 32N
+Windows Native Job Object Resource Controls
+
+IMPLEMENTED
+- Adds a Windows Job Object controller with RAII handle ownership and move-only semantics.
+- Configures per-process and job memory ceilings, per-process user CPU-time limit, one-active-process limit, kill-on-job-close and unhandled-exception termination.
+- Applies a hard CPU-rate cap (1–100 percent).
+- Supports assignment of a process handle, with an explicit contract that the caller creates the process suspended and resumes only after successful assignment.
+- Query API reads back and validates configured limits.
+- Non-Windows builds fail closed with PlatformUnsupported.
+- Standalone CMake/CTest target; 12 checks cover limit validation, unsupported-platform behavior and Windows create/query/move behavior.
+
+SECURITY BOUNDARY
+- A Job Object is resource/lifecycle control, not a complete security sandbox.
+- This patch does NOT provide AppContainer/restricted-token isolation, filesystem ACL isolation, network isolation, executable trust verification, process creation, pipe capture or Windows sandbox execution.
+- Do not treat this controller alone as safe to execute untrusted code. Integrate only with a future Windows launcher that creates a suspended, restricted/AppContainer process, assigns it to the job, and resumes it after all controls succeed.
+- No production CMake, AppShell, Editor or CI files changed.
+- Compilation and CTest have not been run.
