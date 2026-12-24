@@ -102,14 +102,14 @@ bool sample_climb(const procgen::CharacterRig& rig,const ClimbPath& path,
                                             quaternion_from_euler_degrees(0,0,-side*45)));
   const auto orientation=blend(rest[wrist].rotation,grip,hold);
   const auto offset=local[hand].translation;
-  const auto palm=point(joints[shoulder].bind_position.x+side*.10*length,h+.08,left?.16:.09);
+  const auto palm=point(joints[shoulder].bind_position.x+side*.10*length,h+.08,left?.13:.09);
   const auto fixed=ik_sub(palm,rotate(grip,offset));
   const auto free=ik_add_scaled(origin,relative(wrist),1);
   auto pivot=ik_add_scaled(free,ik_sub(fixed,free),hold);
   const double arc=4*hold*(1-hold);
   pivot.y+=length*(.27+.18*hold)*arc;
   if(t<.21) pivot=ik_add_scaled(pivot,rotate(heading,{side*1.1,0,-1}),(left?.20+.135*hold:.20)*length*arc);
-  const auto elbow=ik_add_scaled(relative(shoulder+1),rotate(heading,{side*.90,-.15,-.62}),hold*length);
+  const auto elbow=ik_add_scaled(relative(shoulder+1),rotate(heading,{side*.90,-.15,-.93}),hold*length);
   targets[2+i]={hand,ik_add_scaled(origin,elbow,1),ik_add_scaled(pivot,rotate(orientation,offset),1),{},orientation};
   if(t>=.21&&t<=release_hand) frame.hands[i]=Support::Ledge;
 

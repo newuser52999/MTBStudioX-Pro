@@ -190,3 +190,72 @@ blocked attempts, climbing, hazards, provider refusal, walking off and falling
 after support disappears. The [pose test](patch38/tests/climbing_tests.cpp)
 checks both ends against idle and verifies bone lengths, contacts and mesh
 clearance through the climb.
+
+## 3D character collision and platforms
+
+Link `mtb_character_generation` and include `mtbx/character/physics_3d.hpp`.
+The world is Y-up in metres. A `World3D` is a non-owning view of oriented
+boxes with positive half extents, unit rotations and unique nonzero IDs.
+Set each box's centre at the beginning of the tick and its displacement
+over the next 1/60 s. Use a zero displacement for fixed scenery.
+
+```cpp
+#include "mtbx/character/physics_3d.hpp"
+#include "mtbx/character/two_bone_ik.hpp"
+
+bool tick_rider(mtbx::character::CharacterBody& rider,
+                mtbx::character::Solid3D& platform) {
+    using namespace mtbx::character;
+    Contacts3D hit;
+    if (!advance_character_3d({&platform, 1}, rider, hit)) return false;
+    platform.center = ik_add_scaled(platform.center, platform.displacement, 1);
+    return true;
+}
+```
+
+For multiple actors, simulate all against the same starting world, then
+commit the box displacements once. Use copies to discard a rejected tick.
+The capsule starts clear of solids with its bottom at `feet`. Set velocity
+in X and Z for travel and positive Y to jump. Gravity is automatic.
+The sweep uses relative motion, resolves sliding and reports wall, ceiling
+and support contacts. A nonzero `support` carries the rider by that box's
+translation on the next tick. Jumping releases the rider. Removing the
+support lets the character fall. A crush or unresolved overlap returns
+false with unchanged outputs. Stop or redirect the obstructed platform.
+
+For level ground use `sample_body_gait` with actual gait time, heading and
+the resolved body. It preserves the sampler's sway while placing travel
+under physics control. Advance gait time according to distance travelled
+relative to support. Use the terrain sampler for heightfield foot alignment.
+The 3D sweep supports ramps and fixed orientations during a tick. It does
+not sweep rotating platforms or arbitrary triangle meshes.
+
+## Ragdoll and return to control
+
+Include `mtbx/character/ragdoll.hpp`. Use the generated humanoid layout
+and regenerate the mesh for the revised joint weights.
+
+1. Call `rag.start(rig, frame.pose, world_velocity)` on a persistent
+   `Ragdoll`. Add a local impact with `rag.impact(joint_index, delta_velocity)`.
+   Use world coordinates for both velocities. Drive only the ragdoll while
+   it owns the pose. The standing capsule is inactive during the fall.
+2. Call `rag.advance(world)` once per physics tick and render `rag.pose()`.
+   Four substeps simulate 21 joint particles with gravity, joint distance
+   and bend constraints, partial self-collision, swept sphere contacts and
+   friction. The skeleton evaluator restores exact bone lengths for skinning.
+   The root controls the pose and the fingers follow each hand.
+3. After 12 quiet ticks on support the state becomes `Resting`. Call
+   `rag.recover(world, heading_degrees)` to request a one-second rise.
+   A level support beneath the pelvis, clearance for the standing capsule
+   and a clear path to idle are required. A refused request leaves the
+   character resting. A new impact can wake it.
+4. Continue advancing through `Recovering`. Each tick rechecks the scene
+   and follows support translation. If a tick fails, retain the previous
+   world and pose and retry after resolving the obstruction. For a lost
+   support restart the fall from the last pose. At `Recovered`, copy
+   `rag.body()` into the active controller and resume gait sampling.
+
+The solver uses approximate joint volumes and a procedural blend to idle.
+It does not model joint torques or apply reaction forces to world solids.
+See [collision and riding tests](patch38/tests/physics_3d_tests.cpp) and
+[ragdoll tests](patch38/tests/ragdoll_tests.cpp) for complete sequences.

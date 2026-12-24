@@ -169,6 +169,10 @@ Result generate_humanoid_mesh(const procgen::CharacterRecipe& recipe,
      skin.joints={1,2,0,0};
      skin.weights={0.5,0.5,0,0};
     } else if(joint.name=="pelvis"||joint.name=="spine"||joint.name=="chest"||
+              joint.name=="left_shoulder"||joint.name=="right_shoulder"||
+              joint.name=="left_elbow"||joint.name=="right_elbow"||
+              joint.name=="left_wrist"||joint.name=="right_wrist"||
+              joint.name=="neck"||joint.name=="left_hip"||joint.name=="right_hip"||
               joint.name=="head"||joint.name=="left_knee"||joint.name=="right_knee"||
               joint.name=="left_ankle"||joint.name=="right_ankle"||
               joint.name=="left_foot"||joint.name=="right_foot") {

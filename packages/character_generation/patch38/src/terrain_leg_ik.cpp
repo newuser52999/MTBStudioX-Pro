@@ -10,9 +10,11 @@ namespace {
 using Vec=procgen::Vec3;
 Quaternion inverse_unit(Quaternion q) { return {-q.x,-q.y,-q.z,q.w}; }
 
+} // namespace
+
 // Swing an existing joint orientation to point its bone along a new
 // direction, retaining the twist of the animation about the bone.
-bool aim(Quaternion current,Vec from,Vec to,Quaternion& result) {
+bool detail::aim(Quaternion current,Vec from,Vec to,Quaternion& result) {
  const double a=ik_length(from),b=ik_length(to);
  if(!std::isfinite(a)||!std::isfinite(b)||a<=1.0e-8||b<=1.0e-8) return false;
  from={from.x/a,from.y/a,from.z/a};
@@ -27,6 +29,7 @@ bool aim(Quaternion current,Vec from,Vec to,Quaternion& result) {
  return true;
 }
 
+namespace {
 bool solve_limb(const procgen::CharacterRig& rig,const detail::LimbTarget& target,
  const std::vector<WorldJointTransform>& world,
  std::vector<LocalJointTransform>& local,std::vector<bool>& claimed) {
@@ -64,14 +67,14 @@ bool solve_limb(const procgen::CharacterRig& rig,const detail::LimbTarget& targe
  std::array<Quaternion,4> desired{};
  for(std::size_t i=0;i<2;++i) {
   const auto& joint=world[limb[i]];
-  if(!aim(joint.rotation,ik_sub(world[limb[i+1]].position,joint.position),
+  if(!detail::aim(joint.rotation,ik_sub(world[limb[i+1]].position,joint.position),
           ik_sub(points[i+1],points[i]),desired[i])) return false;
  }
  if(target.wrist) {
   desired[2]=*target.wrist;
   desired[3]=*target.wrist;
- } else if(!aim(world[end].rotation,offset,ik_sub(tip_target,end_target),desired[2])||
-    !aim(world[tip].rotation,rotate(world[tip].rotation,{0,1,0}),target.up,desired[3]))
+ } else if(!detail::aim(world[end].rotation,offset,ik_sub(tip_target,end_target),desired[2])||
+    !detail::aim(world[tip].rotation,rotate(world[tip].rotation,{0,1,0}),target.up,desired[3]))
   return false;
 
  // Convert the world targets back to parent-relative rotations. Re-running

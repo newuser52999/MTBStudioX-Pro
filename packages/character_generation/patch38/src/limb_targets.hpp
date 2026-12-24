@@ -3,6 +3,8 @@
 #include <optional>
 
 namespace mtbx::character::detail {
+bool aim(Quaternion current,procgen::Vec3 from,procgen::Vec3 to,Quaternion& result);
+
 // Four joints from hip to foot or shoulder to hand. A grip specifies
 // the wrist orientation, while a shoe aligns with the surface normal.
 struct LimbTarget {
