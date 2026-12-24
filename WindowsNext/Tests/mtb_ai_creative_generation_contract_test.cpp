@@ -32,6 +32,10 @@ int main() {
     external.external_data_upload_permitted = true;
     if (!GenerationContract::validate_job(external, errors)) return 4;
 
+    auto incomplete_hybrid = job;
+    incomplete_hybrid.backends.pop_back();
+    if (GenerationContract::validate_job(incomplete_hybrid, errors)) return 16;
+
     auto native_only = job;
     native_only.mode = GenerationMode::LocalNative;
     native_only.backends.resize(1);
