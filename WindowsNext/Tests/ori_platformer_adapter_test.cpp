@@ -3,12 +3,12 @@
 int main() {
     using namespace mtb::platformer;
     using namespace mtb::platformer::ori;
-    Tuning ori; mtb::platformer::Tuning base; base.jump_speed=16.5; base.run_speed=11.5;
+    mtb::platformer::ori::Tuning ori; mtb::platformer::Tuning base; base.jump_speed=16.5; base.run_speed=11.5;
     Motion p; p.grounded=true; p.has_double_jump=true;
-    if(!step(p,ori,base,{0.0,true,false},false,1.0/120.0)) return 1;
+    if(!ori::step(p,ori,base,{0.0,true,false},false,1.0/120.0)) return 1;
     if(p.grounded||p.vy>=0||p.jump_buffer_left!=0) return 2;
     const double rising=p.vy;
-    if(!step(p,ori,base,{0.0,false,false},true,1.0/120.0)) return 3;
+    if(!ori::step(p,ori,base,{0.0,false,false},true,1.0/120.0)) return 3;
     if(!(p.vy>rising)) return 4; // jump cut reduces upward velocity magnitude
     Motion bash_player; bash_player.grounded=true; TargetMotion target;
     if(!bash_release(bash_player,target,0.0,1.0,ori)) return 5;
@@ -25,6 +25,6 @@ int main() {
     if(!spike(combat,165.0,shards,hp,ori)||hp!=749.0) return 13;
     if(!regenerate(combat,ori)) return 14;
     Motion invalid;
-    if(step(invalid,ori,base,{0.0,false,false},false,-1.0)) return 15;
+    if(ori::step(invalid,ori,base,{0.0,false,false},false,-1.0)) return 15;
     return 0;
 }
