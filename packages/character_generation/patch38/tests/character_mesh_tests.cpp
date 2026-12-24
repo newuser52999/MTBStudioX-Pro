@@ -339,5 +339,18 @@ int main() {
  if(!character::place_foot_on_terrain(flat_terrain,2.0,2.0,contact,surface)||
     std::abs(surface.position.y-2.1)>1.0e-9||
     std::abs(surface.normal.y-1.0)>1.0e-9) return 75;
- std::cout<<"character_mesh_tests: 77 checks passed\n"; return 0;
+ procgen::Terrain steep_finite_terrain{};
+ steep_finite_terrain.samples_x=2U; steep_finite_terrain.samples_z=2U;
+ steep_finite_terrain.size_x=1.0; steep_finite_terrain.size_z=1.0;
+ steep_finite_terrain.heights={0.0,1.0e200,0.0,1.0e200};
+ if(!character::sample_terrain_surface(steep_finite_terrain,0.5,0.5,surface)||
+    !std::isfinite(surface.normal.x)||!std::isfinite(surface.normal.y)||
+    !std::isfinite(surface.slope_degrees)||surface.normal.y<=0.0) return 78;
+ procgen::Terrain large_height_terrain{};
+ large_height_terrain.samples_x=2U; large_height_terrain.samples_z=2U;
+ large_height_terrain.size_x=1.0; large_height_terrain.size_z=1.0;
+ large_height_terrain.heights={1.0e308,1.0e308,1.0e308,1.0e308};
+ if(!character::sample_terrain_surface(large_height_terrain,0.5,0.5,surface)||
+    surface.position.y!=1.0e308||std::abs(surface.normal.y-1.0)>1.0e-12) return 79;
+ std::cout<<"character_mesh_tests: 79 checks passed\n"; return 0;
 }
