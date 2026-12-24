@@ -1,0 +1,48 @@
+name: Build 171 install, repair and upgrade
+on:
+  push:
+    branches: [codex/verify-171-extended]
+    paths:
+      - '.github/workflows/install-cycle-171.yml'
+      - 'tools/PCChecks171/install-cycle.ps1'
+jobs:
+  desktop:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v6
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51611315082
+          artifact-ids: 17778052920,17778591994
+          merge-multiple: true
+          path: installers
+      - uses: actions/download-artifact@v6
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51682595903
+          artifact-ids: 17808025242
+          merge-multiple: true
+          path: installers
+      - uses: actions/download-artifact@v6
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51627680028
+          artifact-ids: 17785249471
+          merge-multiple: true
+          path: installers
+      - name: Test the exact distributed builds on a clean Windows desktop
+        shell: pwsh
+        run: ./tools/PCChecks171/install-cycle.ps1
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          path: cycle-evidence/*.txt
+          name: installation-cycle
+          if-no-files-found: warn
