@@ -83,6 +83,12 @@ int main() {
     bad_options.confidence_level=0.5;
     if(compare_paired(baseline,faster,block_ids,bad_options).decision!=PairedDecision::Invalid) return 11;
 
-    std::cout<<"paired_algorithm_evaluator_tests: 11 checks passed\n";
+    auto oversized_ids=ids(4097);
+    auto oversized_base=make_series("base",std::vector<double>(4097,100.0));
+    auto oversized_candidate=make_series("candidate",std::vector<double>(4097,90.0));
+    if(compare_paired(oversized_base,oversized_candidate,oversized_ids).decision!=
+       PairedDecision::InsufficientPairs) return 12;
+
+    std::cout<<"paired_algorithm_evaluator_tests: 12 checks passed\n";
     return 0;
 }
