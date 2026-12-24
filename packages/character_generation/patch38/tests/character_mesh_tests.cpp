@@ -2,6 +2,7 @@
 #include <cmath>
 #include <iostream>
 #include <limits>
+#include <string>
 #include <utility>
 using namespace mtbx;
 int main() {
@@ -10,6 +11,27 @@ int main() {
  if(!rig.status||rig.rig.joints.size()!=52U) return 1;
  const auto mesh=character::generate_humanoid_mesh(recipe,rig.rig);
  if(!mesh.status) { std::cerr<<mesh.status.detail<<'\n'; return 2; }
+ const character::MeshSettings default_mesh_settings{};
+ const std::size_t vertices_per_joint=
+  static_cast<std::size_t>(default_mesh_settings.latitude_rings+1U)*
+  static_cast<std::size_t>(default_mesh_settings.longitude_segments+1U);
+ const std::size_t equator_vertex=
+  static_cast<std::size_t>(default_mesh_settings.latitude_rings/2U)*
+  static_cast<std::size_t>(default_mesh_settings.longitude_segments+1U);
+ for(const char* side:{"left","right"}) {
+  for(const char* finger:{"thumb","index","middle","ring","little"}) {
+   const std::string joint_name=std::string(side)+"_"+finger+"_1";
+   std::size_t index=rig.rig.joints.size();
+   for(std::size_t i=0;i<rig.rig.joints.size();++i)
+    if(rig.rig.joints[i].name==joint_name) { index=i; break; }
+   if(index>=rig.rig.joints.size()) return 34;
+   const double expected_radius=recipe.arm_length*
+    (std::string(finger)=="thumb"?0.03:0.025);
+   const auto& vertex=mesh.mesh.vertices[index*vertices_per_joint+equator_vertex];
+   const double actual_radius=vertex.position.x-rig.rig.joints[index].bind_position.x;
+   if(std::abs(actual_radius-expected_radius)>1.0e-9) return 35;
+  }
+ }
  auto collapsed_rig=rig.rig;
  collapsed_rig.joints[1].bind_position=collapsed_rig.joints[0].bind_position;
  if(character::generate_humanoid_mesh(recipe,collapsed_rig).status.error!=character::Error::InvalidSkeleton) return 32;
