@@ -46,3 +46,12 @@ Character Studio human head and facial expressions
   Sources include 3dobjs/base.obj and the CC0 expression targets for eye
   closure, mouth corner pull, mouth depression and mouth opening. The head
   is cropped, reindexed, quantized and adapted to the Cinema skeleton.
+
+Character Cinema optional open-face explorer
+  "LPS Head" by Lee Perry-Smith, Infinite-Realities, © I-R Entertainment Ltd.
+  Creative Commons Attribution 3.0 https://creativecommons.org/licenses/by/3.0/
+  https://casual-effects.com/g3d/data10/research/model/lpshead/info.js
+  glTF conversion and maps via https://github.com/mrdoob/three.js/tree/dev/examples/models/gltf/LeePerrySmith
+  The mesh is cropped, reshaped and rigged, with added eyes, hair and clothing.
+  This credit applies to the scan and its maps. Include it when sharing
+  the open-face model or footage featuring it, for example in video credits.

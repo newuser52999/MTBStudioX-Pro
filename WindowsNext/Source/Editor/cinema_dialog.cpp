@@ -4,6 +4,7 @@
 #include "editor_document.hpp"
 #include "glb_mesh.hpp"
 #include <QComboBox>
+#include <QCheckBox>
 #include <QDialog>
 #include <QDir>
 #include <QDoubleSpinBox>
@@ -31,6 +32,7 @@ class Dialog final:public QDialog {
  QTimer debounce,playback;
  QWidget* controls;
  QLabel *picture,*status,*position;
+ QCheckBox* face;
  QComboBox *suit,*gait,*quality;
  QDoubleSpinBox* speed;
  QLineEdit* shots;
@@ -56,6 +58,7 @@ class Dialog final:public QDialog {
   auto r=Recipe::from(doc.character(),{});
   r.appearance=doc.state().value("appearance").toObject();
   r.palette=suit->currentIndex();r.gait=gait->currentIndex();r.quality=quality->currentIndex();
+  r.portrait=!r.studio()&&face->isChecked();
   r.shots=shots->text();r.speed=speed->value();
   preview.reset();
   const bool valid=scene.build(r);
@@ -147,6 +150,13 @@ public:
    if(i>0)shots->setText(shots->text()+(shots->text().isEmpty()?"":",")+moves.at(i-1)+":48");
    append->setCurrentIndex(0);
   });
+  face=new QCheckBox(tr("Show face"));face->setChecked(r.portrait);
+  face->setToolTip(tr("Adapted LPS Head, Lee Perry-Smith (CC BY 3.0). Include the credit from Third-Party Notices when publishing."));
+  // Studio characters have their own face and hairstyle controls.
+  auto updateFaceOption=[this]{face->setVisible(suit->currentIndex()!=palettes.indexOf("studio"));};
+  connect(suit,&QComboBox::currentIndexChanged,this,updateFaceOption);
+  updateFaceOption();
+  shot_row->addWidget(face);
   shot_row->addWidget(append);inputs->addLayout(shot_row);layout->addWidget(controls);
   status=new QLabel;status->setTextFormat(Qt::PlainText);status->setWordWrap(true);status->setMaximumWidth(640);layout->addWidget(status);
   progress=new QProgressBar;progress->hide();layout->addWidget(progress);
@@ -172,6 +182,7 @@ public:
   });
   debounce.setSingleShot(true);
   auto schedule=[this]{pause();model->setEnabled(false);movie->setEnabled(false);debounce.start(180);};
+  connect(face,&QCheckBox::toggled,this,schedule);
   for(auto* box:{suit,gait,quality})connect(box,&QComboBox::currentIndexChanged,this,schedule);
   connect(speed,&QDoubleSpinBox::valueChanged,this,schedule);
   connect(shots,&QLineEdit::textChanged,this,schedule);

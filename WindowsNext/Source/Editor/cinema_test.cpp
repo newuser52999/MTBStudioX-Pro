@@ -2,6 +2,7 @@
 // transactions as the editor. Run --cinema-test in a fresh output folder.
 #include "cinema_dialog.hpp"
 #include "cinema_renderer.hpp"
+#include "cinema_materials.hpp"
 #include "cinema_project.hpp"
 #include "editor_document.hpp"
 #include "glb_mesh.hpp"
@@ -40,6 +41,13 @@ QImage wait_picture(QLabel* picture){
 // The 1 s fixture has a red upper half until 500 ms, then a green one.
 bool smoke(QString& report){
  if(!test_encoder_recovery(report))return false;
+ const QImage player(":/editor/ember.png"),backdrop(":/editor/basin.jpg");
+ const QImage faceSheet(":/editor/ember-face.png");
+ if(faceSheet.size()!=player.size()||!faceSheet.hasAlphaChannel()||faceSheet==player||
+    player.size()!=QSize(7*256,3*256)||!player.hasAlphaChannel()||backdrop.size()!=QSize(1920,1080)){
+  report+="Stage: missing or invalid baked art\n";
+  return false;
+ }
  QTemporaryDir dir;
  if(!dir.isValid())return false;
  EditorDocument doc;
@@ -59,6 +67,36 @@ bool smoke(QString& report){
  const auto* record=doc.session().assets().find(model_id);
  GlbMesh mesh;
  if(!record||!read_glb_mesh_file(doc.absolute_asset_path(*record),mesh)||mesh.triangles()<10000)return false;
+ if(mesh.primitives!=int(Finish::Skin)||mesh.skipped_primitives||
+    mesh.triangles()!=scene.indices.size()/3||mesh.positions.size()!=scene.vertices.size()){
+  report+="Cinema: material split lost or duplicated geometry\n";
+  return false;
+ }
+ auto openFace=recipe;
+ openFace.shots="portrait:48";
+ openFace.portrait=true;
+ Scene portrait;
+ GlbMesh human;
+ if(!Recipe::from(doc.character(),openFace.settings()).portrait||!portrait.build(openFace))return false;
+ const auto glb=portrait.glb();
+ if(portrait.blink(36)!=1.f||portrait.blink(40)!=0.f||!glb.contains("targets"))return false;
+ if(!glb.contains("CC BY 3.0")||!glb.contains("normalTexture")||!glb.contains("TANGENT")||
+    !read_glb_mesh(glb,human)||human.skipped_primitives||human.triangles()!=portrait.indices.size()/3){
+  report+="Cinema: open-face GLB materials or geometry missing\n";
+  return false;
+ }
+ // Switching to a custom character must clear any stale explorer face
+ // setting and preserve the Studio rig's secondary joint weights.
+ auto custom=openFace;
+ custom.palette=int(palettes.indexOf("studio"));
+ Scene studio;
+ if(!studio.build(custom)||studio.recipe.portrait||!studio.blinkOffsets.empty())return false;
+ bool blended=false;
+ for(const auto& v:studio.vertices)blended|=v.blend>0&&v.secondary!=v.joint;
+ const auto studioGlb=studio.glb();
+ GlbMesh customMesh;
+ if(!blended||studioGlb.contains("CC BY 3.0")||!read_glb_mesh(studioGlb,customMesh)||
+    customMesh.triangles()!=studio.indices.size()/3)return false;
  const auto after=doc.snapshot();
  doc.undo_stack()->undo();
  if(doc.snapshot()!=before)return false;

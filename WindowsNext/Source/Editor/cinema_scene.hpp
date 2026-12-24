@@ -21,6 +21,9 @@ struct Recipe {
  QString name,shots="wide:72,portrait:48,reveal:96";
  int palette=0,gait=3,quality=1;
  double height=1.8,build=1,legs=.51,speed=.85;
+ bool portrait=false,hair=true;
+ float faceWidth=1,faceHeight=1,jaw=0;
+ QVector3D hairTint{.18f,.08f,.035f};
  int frames=0;
  std::vector<Shot> cuts;
  QSize size()const;
@@ -30,7 +33,7 @@ struct Recipe {
 };
 struct Vertex {
  QVector3D position,normal,color;
- float joint,glass,light;
+ float joint,material,roughness;
  float secondary=0,blend=0;
 };
 struct Joint {
@@ -49,6 +52,10 @@ struct Scene {
  Recipe recipe;
  std::vector<Vertex> vertices;
  std::vector<quint32> indices;
+ // Sparse in the scene. Only the contiguous skin block can blink.
+ std::size_t skinStart=0;
+ std::vector<QVector3D> blinkOffsets;
+ float blink(int frame)const;
  std::vector<Joint> joints;
  std::vector<Pose> poses;
  float scale=1,armClearance=0;
