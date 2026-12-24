@@ -1,6 +1,7 @@
 #include "mtbx/character/character_mesh.hpp"
 #include <cmath>
 #include <iostream>
+#include <limits>
 using namespace mtbx;
 int main() {
  procgen::CharacterRecipe recipe{};
@@ -9,6 +10,16 @@ int main() {
  const auto mesh=character::generate_humanoid_mesh(recipe,rig.rig);
  if(!mesh.status) { std::cerr<<mesh.status.detail<<'\n'; return 2; }
  if(mesh.mesh.vertices.empty()||mesh.mesh.indices.empty()||mesh.mesh.joint_count!=16U) return 3;
+ if(!character::validate_character_mesh(mesh.mesh)) return 24;
+ const double nan=std::numeric_limits<double>::quiet_NaN();
+ auto bad_position=mesh.mesh; bad_position.vertices.front().position.x=nan;
+ if(character::validate_character_mesh(bad_position)) return 25;
+ auto bad_normal=mesh.mesh; bad_normal.vertices.front().normal.y=nan;
+ if(character::validate_character_mesh(bad_normal)) return 26;
+ auto bad_uv=mesh.mesh; bad_uv.vertices.front().u=1.5;
+ if(character::validate_character_mesh(bad_uv)) return 27;
+ auto bad_bounds=mesh.mesh; bad_bounds.bounds.minimum.x=bad_bounds.bounds.maximum.x+1.0;
+ if(character::validate_character_mesh(bad_bounds)) return 28;
  if(mesh.mesh.indices.size()%3U!=0U||!character::validate_skin_weights(mesh.mesh)) return 4;
  for(std::size_t tri=0;tri<mesh.mesh.indices.size();tri+=3U) {
   const auto& a=mesh.mesh.vertices[mesh.mesh.indices[tri]];
@@ -113,5 +124,5 @@ int main() {
   }
   if(std::abs(sum-1.0)>1.0e-8) return 23;
  }
- std::cout<<"character_mesh_tests: 23 checks passed\n"; return 0;
+ std::cout<<"character_mesh_tests: 28 checks passed\n"; return 0;
 }
