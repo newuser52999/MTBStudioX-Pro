@@ -47,7 +47,7 @@ inline bool finite(const Tuning& t) noexcept {
         t.apex_band>=0&&t.apex_scale>=0&&t.jump_cut_scale>=0&&
         t.jump_cut_scale<=1&&t.wall_slide_speed>=0&&
         t.wall_jump_horizontal_speed>=0&&t.wall_jump_vertical_speed>=0&&t.bash_speed>=0&&t.target_deflect_speed>=0&&
-        t.grapple_reel_speed>=0&&t.launch_speed>=0&&t.launch_energy_cost>=0&&
+        t.grapple_reel_speed>=0&&t.grapple_detach_pop>=0&&t.launch_speed>=0&&t.launch_energy_cost>=0&&
         t.max_energy>=0&&t.melee_energy_gain>=0&&t.spike_energy_cost>=0&&
         t.heal_energy_cost>=0&&t.heal_life_gain>=0&&t.max_life>=0;
 }
@@ -243,7 +243,7 @@ inline double damage(double base,double combo,const Shards& shards,
 }
 inline bool melee_hit(CombatState& c,double base,double combo,const Shards& shards,
                      double& target_hp,const Tuning& t,bool flying=false) noexcept {
-    if(!finite(t)||!finite(c,t)||!std::isfinite(target_hp)||target_hp<0||
+    if(!finite(t)||!finite(c,t)||!std::isfinite(target_hp)||target_hp<=0||
        !valid_damage_input(base,combo,shards,1.0,flying)||
        !std::isfinite(shards.melee_energy_bonus)||shards.melee_energy_bonus < -1.0)return false;
     const double next_hp=std::max(0.0,target_hp-damage(base,combo,shards,1.0,flying));
@@ -255,7 +255,7 @@ inline bool melee_hit(CombatState& c,double base,double combo,const Shards& shar
 }
 inline bool spike(CombatState& c,double base,const Shards& shards,double& target_hp,
                   const Tuning& t,bool flying=false) noexcept {
-    if(!finite(t)||!finite(c,t)||!std::isfinite(target_hp)||target_hp<0||
+    if(!finite(t)||!finite(c,t)||!std::isfinite(target_hp)||target_hp<=0||
        !valid_damage_input(base,1.0,shards,1.0,flying)||
        c.energy<t.spike_energy_cost)return false;
     const double next_hp=std::max(0.0,target_hp-damage(base,1.0,shards,1.0,flying));
