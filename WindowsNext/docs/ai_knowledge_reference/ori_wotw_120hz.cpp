@@ -196,6 +196,13 @@ int main() {
     Player healer; healer.energy=2.0;
     assert(sim.regenerate(healer));
     assert(healer.life==83.0);
+    Player launcher; assert(sim.launch(launcher,{3.0,4.0}));
+    assert(std::abs(launcher.velocity.length()-20.0)<1e-9);
+    Player grappler; assert(sim.grapple_step(grappler,{10.0,0.0},false));
+    assert(grappler.grappling && grappler.position.x>0.0);
+    assert(sim.grapple_step(grappler,{10.0,0.0},true));
+    Shards flying_shard; flying_shard.damage_bonus=0.35; flying_shard.flying_target_bonus=0.25;
+    assert(Simulation::damage(100.0,1.0,flying_shard,1.0,true)==160.0);
     assert(peak>=0.0 && hp>=0.0 && target.velocity.finite());
     Player invalid; assert(!sim.step(invalid,2.0,false,false));
     return 0;
