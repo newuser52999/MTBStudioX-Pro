@@ -4,7 +4,7 @@ MTBStudioX Pro is the creative application. Hybrid Engine is the shared main run
 
 ## Local AI
 
-Start an OpenAI-compatible model server on this PC. Open **Local AI**, enter its loopback address and port, choose **Find models**, then **Connect**. Select **Connect on startup** to reconnect on future launches. See [AI v2 setup, evidence files and live Windows test](docs/AI_KNOWLEDGE_LEARNING_V2.md).
+Open **Local AI**, select **Start llama.cpp**, choose a GGUF and press **Start**. Keep **Connect on startup** checked to launch the server with the editor. Install the server and DLLs under `LocalAI` beside the executable. You can also connect to an existing local server. See [AI v2 setup, evidence files and native Windows verification](docs/AI_KNOWLEDGE_LEARNING_V2.md).
 
 ## Windows build profiles
 

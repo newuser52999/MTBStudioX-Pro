@@ -5,7 +5,8 @@
 #include <iphlpapi.h>
 #include <atomic>
 #include <chrono>
-#include <thread>
+#include <cwchar>
+#include <string_view>
 
 namespace mtb::ai::startup {
 
@@ -27,6 +28,28 @@ class ManagedLlamaServer final {
   if(!length||length>=path.size())return {};
   path.resize(length);
   return std::filesystem::path(path).parent_path()/L"LocalAI"/L"llama-server.exe";
+ }
+
+ // The server accepts model URLs, other backends, and credentials through
+ // its environment. Inherit only Windows runtime settings so an editor
+ // launched from a developer shell still performs local-only inference.
+ static std::vector<wchar_t> child_environment() {
+  std::vector<wchar_t> block;
+  for(const auto name:{L"APPDATA",L"LOCALAPPDATA",L"PATH",L"PROGRAMDATA",L"SYSTEMDRIVE",
+                       L"SYSTEMROOT",L"TEMP",L"TMP",L"USERPROFILE",L"WINDIR"}){
+   const DWORD capacity=GetEnvironmentVariableW(name,nullptr,0);
+   if(!capacity)continue;
+   std::wstring value(capacity,L'\0');
+   const DWORD count=GetEnvironmentVariableW(name,value.data(),capacity);
+   if(!count||count>=capacity)continue;
+   block.insert(block.end(),name,name+std::wcslen(name));
+   block.push_back(L'=');
+   block.insert(block.end(),value.begin(),value.begin()+count);
+   block.push_back(L'\0');
+  }
+  if(block.empty())block.push_back(L'\0');
+  block.push_back(L'\0');
+  return block;
  }
 
  Listener listener()const {
@@ -90,8 +113,10 @@ class ManagedLlamaServer final {
   info.cb=sizeof(info);
   PROCESS_INFORMATION child{};
   if(stopped_)return false;
-  if(!CreateProcessW(exe.c_str(),args.data(),nullptr,nullptr,FALSE,CREATE_SUSPENDED|CREATE_NO_WINDOW,
-                     nullptr,exe.parent_path().c_str(),&info,&child))
+  auto env=child_environment();
+  if(!CreateProcessW(exe.c_str(),args.data(),nullptr,nullptr,FALSE,
+                     CREATE_SUSPENDED|CREATE_NO_WINDOW|CREATE_UNICODE_ENVIRONMENT,
+                     env.data(),exe.parent_path().c_str(),&info,&child))
    return fail(L"Could not launch llama-server.exe. Check its installation.");
   process_=child.hProcess;
   pid_=child.dwProcessId;
@@ -106,6 +131,13 @@ class ManagedLlamaServer final {
  }
 
 public:
+ static std::wstring bundled_model() {
+  const auto exe=executable();
+  if(exe.empty())return {};
+  const auto file=exe.parent_path()/L"model.gguf";
+  std::error_code ec;
+  return std::filesystem::is_regular_file(file,ec)?file.wstring():std::wstring{};
+ }
  explicit ManagedLlamaServer(Preferences settings):settings_(std::move(settings)) {
   std::string host,path;
   std::uint16_t port=0;
@@ -147,11 +179,12 @@ public:
   if(!process_&&!launch())return false;
   using namespace std::chrono_literals;
   const auto deadline=std::chrono::steady_clock::now()+90s;
+  const auto health="http://127.0.0.1:"+std::to_string(port_)+"/health";
   while(!stopped_&&std::chrono::steady_clock::now()<deadline){
    if(!alive())return fail(L"llama.cpp exited. Check the GGUF, available memory and server DLLs.");
    const auto state=listener();
    if(state==Listener::Busy)return fail(L"Port conflict. Choose another local port.");
-   if(state==Listener::Owned&&exchange({"GET",settings_.endpoint+"/health",{},1000,16384}).status==200)
+   if(state==Listener::Owned&&exchange({"GET",health,{},1000,16384}).status==200)
     return true;
    WaitForSingleObject(process_,200);
   }

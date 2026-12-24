@@ -276,6 +276,22 @@ private:
   for(const auto& hit:answer.context_hits)sources+=L"  |  "+wide(hit.entry.id);
   set(Sources,sources);
  }
+ void disconnect(bool clear_managed=false) {
+  auto disabled=profile_;
+  disabled.connect_on_start=false;
+  if(clear_managed)disabled.gguf.clear();
+  const bool saved=ai::startup::save_profile(directory_,disabled);
+  stop_server();
+  release_connection();
+  clear_conversation();
+  if(saved)profile_=std::move(disabled);
+  CheckDlgButton(window_,Remember,profile_.connect_on_start?BST_CHECKED:BST_UNCHECKED);
+  CheckDlgButton(window_,Managed,profile_.managed()?BST_CHECKED:BST_UNCHECKED);
+  status_=saved?L"Disconnected. Automatic connection is off.":
+     L"Disconnected for this session. Could not update the startup preference.";
+  stores_.clear();
+  refresh();
+ }
  void command(int id) {
   if(id==IDCANCEL){ShowWindow(window_,SW_HIDE);return;}
   if(id==Folder){
@@ -290,14 +306,20 @@ private:
    stop_server();
   }else if(busy())return;
   if(id==Managed){
+   if(!managed()&&profile_.managed()){
+    disconnect(true);
+    return;
+   }
    if(managed()){
     if(read(Server)=="http://127.0.0.1:8080")set(Server,L"http://127.0.0.1:18080");
     if(read(Model).empty())set(Model,L"mtb-local");
+    if(read(ModelFile).empty())set(ModelFile,ai::startup::ManagedLlamaServer::bundled_model());
     CheckDlgButton(window_,Remember,BST_CHECKED);
    }
    refresh();
    fields_changed();
-   if(managed())set(Status,L"Choose a GGUF file and press Start or Reconnect to apply settings.");
+   if(managed())set(Status,read(ModelFile).empty()?L"Choose a GGUF file, then start the local server.":
+                               L"Press Start or Reconnect to apply the selected model.");
    return;
   }
   if(id==Browse){if(managed())choose_model();return;}
@@ -305,7 +327,8 @@ private:
   if(id==Remember){
    const bool checked=IsDlgButtonChecked(window_,Remember)==BST_CHECKED;
    if(checked&&(!matches_files(profile_)||profile_.endpoint!=read(Server)||profile_.model!=read(Model)||!connection_)){
-    set(Status,L"Apply the connection to save the startup settings.");return;
+    set(Status,managed()?L"Press Start or Reconnect to save the startup settings.":
+                         L"Press Connect or Reconnect to save the startup settings.");return;
    }
    auto updated=profile_;
    updated.connect_on_start=checked;
@@ -339,17 +362,7 @@ private:
    profile_=std::move(value);
    start_connect();
   }else if(id==Disconnect){
-   auto disabled=profile_;
-   disabled.connect_on_start=false;
-   const bool saved=ai::startup::save_profile(directory_,disabled);
-   stop_server();
-   release_connection();
-   clear_conversation();
-   if(saved)profile_=disabled;
-   CheckDlgButton(window_,Remember,profile_.connect_on_start?BST_CHECKED:BST_UNCHECKED);
-   status_=saved?L"Disconnected. Automatic connection is off.":
-      L"Disconnected for this session. Could not update the startup preference.";
-   stores_.clear();refresh();
+   disconnect();
   }else if(id==EnableProject&&connection_&&!local_project()){
    if(!engine_.project().configure_ai(sim_make::AiProvider::Local,true,false))
     status_=L"The project did not allow local AI.";
@@ -382,9 +395,9 @@ private:
   SendMessageW(model,CB_LIMITTEXT,128,0);
   control(L"BUTTON",L"Start llama.cpp",Managed,WS_TABSTOP|BS_AUTOCHECKBOX,18,80,172,30);
   CheckDlgButton(window_,Managed,profile_.managed()?BST_CHECKED:BST_UNCHECKED);
-  auto file=control(L"EDIT",wide(profile_.gguf).c_str(),ModelFile,edit,192,80,362,30);
+  auto file=control(L"EDIT",wide(profile_.gguf).c_str(),ModelFile,edit,192,80,336,30);
   SendMessageW(file,EM_SETLIMITTEXT,3072,0);
-  control(L"BUTTON",L"GGUF...",Browse,button,564,80,118,30);
+  control(L"BUTTON",L"Browse GGUF...",Browse,button,538,80,144,30);
   control(L"BUTTON",L"Connect on startup",Remember,WS_TABSTOP|BS_AUTOCHECKBOX,18,120,204,32);
   CheckDlgButton(window_,Remember,profile_.connect_on_start?BST_CHECKED:BST_UNCHECKED);
   control(L"BUTTON",L"Connect",Connect,button,230,120,122,32);
@@ -449,6 +462,7 @@ public:
   if(ai::startup::read_profile(directory_,profile_)==ai::startup::ProfileStatus::Invalid){
    status_=L"Invalid or unavailable local settings. Automatic connection is off.";
   }else if(profile_.connect_on_start)start_connect();
+  else if(profile_.managed())status_=L"Press Start to load the selected GGUF. Automatic startup is off.";
  }
  void show() {
   if(!window_){
@@ -476,6 +490,15 @@ public:
  void poll() {
   using namespace std::chrono_literals;
   try{
+   if(!busy()&&server_&&connection_&&connection_->provider.ready()){
+    if(server_->alive())return;
+    // Clear discovery before showing offline guidance. Never adopt another
+    // process that subsequently binds the same address.
+    connection_->provider.configure(connection_->preferences.config());
+    stop_server();
+    status_=L"llama.cpp stopped. Press Reconnect to start it again.";
+    stores_+=L"     Offline guidance only";
+   }
    if(listing_.valid()&&listing_.wait_for(0ms)==std::future_status::ready){
     KillTimer(owner_,Timer);
     finish_discovery();
@@ -485,10 +508,15 @@ public:
    else if(answering_.valid()&&answering_.wait_for(0ms)==std::future_status::ready)finish_answer();
    else if(busy())return;
   }catch(...){
+   stop_server();
+   release_connection();
    status_=L"Local AI operation failed. Please reconnect.";
    set(Sources,L"");
   }
-  if(!busy())KillTimer(owner_,Timer);
+  if(!busy()){
+   if(server_&&connection_&&connection_->provider.ready())SetTimer(owner_,Timer,1000,nullptr);
+   else KillTimer(owner_,Timer);
+  }
   refresh();
  }
  void clear_conversation() {

@@ -41,7 +41,9 @@ jobs:
         run: |
           [Environment]::OSVersion.VersionString
           Get-FileHash 'build/Release/MTBStudioX Pro.exe'
-          & './build/Release/ai_managed_gui_live_test.exe' './build/Release/MTBStudioX Pro.exe' 'Qwen test.gguf' | Tee-Object -FilePath native-inference.txt
+          # A dummy shell setting must not enable authentication on the managed child.
+          $env:LLAMA_API_KEY = 'fixture-only'
+          & './build/Release/ai_managed_gui_live_test.exe' './build/Release/MTBStudioX Pro.exe' 'Qwen test.gguf' 'panel-captures' | Tee-Object -FilePath native-inference.txt
           if ($LASTEXITCODE) { throw "Live GUI test failed with exit code $LASTEXITCODE" }
       - name: Report editor shutdown diagnostics
         if: failure()
@@ -67,4 +69,5 @@ jobs:
             build/Release/MTBStudioX Pro.exe
             build/Release/resize_rgba.cso
             native-inference.txt
+            panel-captures/*.bmp
           if-no-files-found: error

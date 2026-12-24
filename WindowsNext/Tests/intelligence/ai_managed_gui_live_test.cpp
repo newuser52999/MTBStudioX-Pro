@@ -136,6 +136,56 @@ struct Editor {
   require(sources.find(source)!=std::wstring::npos,"missing evidence");
   require(reply.find(expected)!=std::wstring::npos,"incorrect reply");
  }
+ // Only the test editor's client area, with synthetic prompts. The text
+ // and process checks above are authoritative even on a headless runner.
+ void capture(const fs::path& output,const wchar_t* name)const{
+  if(output.empty())return;
+  RECT area{};
+  if(!GetClientRect(panel,&area)||area.right<=0||area.bottom<=0)return;
+  HDC dc=CreateCompatibleDC(nullptr);
+  if(!dc)return;
+  BITMAPINFO info{};
+  auto& header=info.bmiHeader;
+  header.biSize=sizeof(header);
+  header.biWidth=area.right;
+  header.biHeight=-area.bottom;
+  header.biPlanes=1;
+  header.biBitCount=32;
+  header.biSizeImage=area.right*area.bottom*4;
+  void* pixels=nullptr;
+  HBITMAP bmp=CreateDIBSection(dc,&info,DIB_RGB_COLORS,&pixels,nullptr,0);
+  if(bmp){
+   const auto previous=SelectObject(dc,bmp);
+   // Some non-interactive sessions return success with a blank bitmap.
+   const auto populated=[&]{
+    GdiFlush();
+    const auto image=static_cast<const DWORD*>(pixels);
+    return std::any_of(image,image+header.biSizeImage/4,[&](DWORD pixel){
+     return (pixel&0xffffff)!=(image[0]&0xffffff);
+    });
+   };
+   if(!PrintWindow(panel,dc,PW_CLIENTONLY)||!populated()){
+    HDC source=GetDC(panel);
+    if(source){
+     BitBlt(dc,0,0,area.right,area.bottom,source,0,0,SRCCOPY);
+     ReleaseDC(panel,source);
+    }
+   }
+   if(populated()){
+    BITMAPFILEHEADER file{};
+    file.bfType=0x4d42;
+    file.bfOffBits=sizeof(file)+sizeof(header);
+    file.bfSize=file.bfOffBits+header.biSizeImage;
+    std::ofstream out(output/name,std::ios::binary);
+    out.write(reinterpret_cast<const char*>(&file),sizeof(file));
+    out.write(reinterpret_cast<const char*>(&header),sizeof(header));
+    out.write(static_cast<const char*>(pixels),header.biSizeImage);
+   }
+   SelectObject(dc,previous);
+   DeleteObject(bmp);
+  }
+  DeleteDC(dc);
+ }
  void stopped(){
   require(child&&WaitForSingleObject(child,8000)==WAIT_OBJECT_0,"orphaned server");
   std::wcout<<L"Confirmed server exit"<<std::endl;
@@ -150,7 +200,41 @@ struct Editor {
  }
 };
 
-static void run(const fs::path& exe,const fs::path& model,const fs::path& dir){
+static void occupied_port(Editor& app){
+ // Keep the listener in this driver, independent of the editor job.
+ WSADATA data{};
+ require(WSAStartup(MAKEWORD(2,2),&data)==0,"Winsock startup");
+ const SOCKET listener=socket(AF_INET,SOCK_STREAM,IPPROTO_TCP);
+ require(listener!=INVALID_SOCKET,"test listener");
+ sockaddr_in address{};
+ address.sin_family=AF_INET;
+ address.sin_addr.s_addr=htonl(INADDR_LOOPBACK);
+ int length=sizeof(address);
+ require(bind(listener,reinterpret_cast<sockaddr*>(&address),length)==0&&
+         listen(listener,1)==0&&
+         getsockname(listener,reinterpret_cast<sockaddr*>(&address),&length)==0,"bind test port");
+ const auto endpoint=L"http://127.0.0.1:"+std::to_wstring(ntohs(address.sin_port));
+ app.set(3101,endpoint.c_str());
+ app.click(3104);
+ app.wait_idle();
+ require(app.get(3107).find(L"Port already in use")==0&&!app.child_id(),"occupied port was not rejected");
+ app.set(3109,L"Zephyr validation");
+ app.click(3110);
+ app.wait_idle();
+ require(app.get(3112).find(L"Offline guidance")==0,"expected offline guidance on conflict");
+ app.click(3105);
+ app.close();
+ fd_set readset;
+ FD_ZERO(&readset);
+ FD_SET(listener,&readset);
+ timeval timeout{};
+ require(select(0,&readset,nullptr,nullptr,&timeout)==0,"unrelated listener was contacted or closed");
+ closesocket(listener);
+ WSACleanup();
+ std::wcout<<L"Independent listener retained without receiving a prompt or a probe"<<std::endl;
+}
+
+static void run(const fs::path& exe,const fs::path& model,const fs::path& dir,const fs::path& output){
  const auto question=L"What is the Zephyr validation passphrase? Reply with only the passphrase from the reference.";
  evidence(dir,"LANTERN-742");
  {
@@ -164,6 +248,7 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir){
   app.wait_child();
   app.ready();
   app.ask(question,L"LANTERN-742",L"manual:zephyr");
+  app.capture(output,L"first.bmp");
   app.click(3104);
   app.ready(); // Reuse the child when refreshing evidence
   app.close();
@@ -178,7 +263,9 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir){
   app.open_panel();
   app.ready();
   app.ask(question,L"COBALT-915",L"manual:zephyr");
+  app.capture(output,L"restart.bmp");
   app.ask(L"Why did Orion fail? Use the saved failure observation.",L"texture was too large",L"test:orion");
+  app.capture(output,L"failure-lesson.bmp");
   app.click(3105);
   app.stopped();
   app.close();
@@ -189,13 +276,25 @@ static void run(const fs::path& exe,const fs::path& model,const fs::path& dir){
   app.open_panel();
   app.wait_idle();
   require(!app.child_id()&&!IsWindowEnabled(app.field(3110)),"disconnect did not persist");
-  app.close();
+  app.click(3104);
+  app.click(3105); // cancel the opening operation
+  app.wait_idle();
+  until([&]{return !app.child_id();},5000,"cancel left a running model");
+  require(!IsWindowEnabled(app.field(3110)),"cancelled connection became active");
+  std::wcout<<L"Startup cancellation left no child"<<std::endl;
+  const auto missing=model.parent_path()/L"missing-test-model.gguf";
+  app.set(3116,missing.c_str());
+  app.click(3104);
+  app.wait_idle();
+  require(!app.child_id()&&app.get(3107).find(L"Choose an existing GGUF")==0,"missing model handling");
+  app.set(3116,model.c_str());
+  occupied_port(app);
  }
 }
 
 int wmain(int argc,wchar_t** argv){
  try{
-  require(argc==3,"usage: ai_managed_gui_live_test.exe EDITOR_EXE MODEL_GGUF");
+  require(argc==3||argc==4,"usage: ai_managed_gui_live_test.exe EDITOR_EXE MODEL_GGUF [NEW_OUTPUT_DIR]");
   PWSTR raw=nullptr;
   require(SUCCEEDED(SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&raw)),"profile path");
   const auto root=fs::path(raw)/L"MTBStudioX"/L"WindowsNext";
@@ -203,7 +302,12 @@ int wmain(int argc,wchar_t** argv){
   require(!fs::exists(root),"use an isolated Windows account with no editor profile");
   const auto dir=root/L"AI";
   require(fs::create_directories(dir),"test profile");
-  run(fs::absolute(argv[1]),fs::absolute(argv[2]),dir);
+  fs::path output;
+  if(argc==4){
+   output=fs::absolute(argv[3]);
+   require(fs::create_directory(output),"use a new capture directory");
+  }
+  run(fs::absolute(argv[1]),fs::absolute(argv[2]),dir,output);
   std::wcout<<L"PASS managed server startup, native inference, evidence restart and cleanup"<<std::endl;
   return 0;
  }catch(const std::exception& e){

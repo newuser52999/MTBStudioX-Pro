@@ -4,16 +4,31 @@ The C++ runtime can retrieve reviewed research, reference material, algorithm co
 
 ## Use Local AI in WindowsNext
 
-1. Start a trusted OpenAI-compatible server on this computer. It must support `GET /v1/models` and non-streaming `POST /v1/chat/completions`. For example, with llama.cpp and an existing Qwen2.5 0.5B Instruct GGUF file, run
+### Let the editor start llama.cpp
 
-   ```powershell
-   llama-server.exe -m ".\qwen2.5-0.5b-instruct-q5_k_m.gguf" --host 127.0.0.1 --port 18080 -a mtb-qwen -c 4096
-   ```
+1. Put the Windows x64 CPU build of `llama-server.exe` and its DLLs in a folder named `LocalAI` beside `MTBStudioX Pro.exe`. Use a trusted installation. The [tested llama.cpp build](https://github.com/ggml-org/llama.cpp/releases/download/b6500/llama-b6500-bin-win-cpu-x64.zip) is b6500. Skip this step if the package already includes the server.
+2. Open **Local AI** in the main menu. Select **Start llama.cpp**. The panel suggests `LocalAI\model.gguf` if present. Otherwise use **Browse GGUF** to select a model on a local drive. For the [tested Qwen model](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q5_k_m.gguf), allow about 500 MiB of disk space for the weights.
+3. Keep **Connect on startup** checked and press **Start** or **Reconnect**. The suggested address is `http://127.0.0.1:18080` and the alias is `mtb-local`. Managed mode accepts only `127.0.0.1` and ports 1024 through 65535. The model ID is an alias starting with an ASCII letter or digit. Further characters can also include dots, dashes and underscores.
+4. Wait for **Local AI (ready)**. On future launches the editor starts the server in the background without opening the panel. It waits up to 90 seconds for health checks and then verifies the model ID. It never downloads weights or sends a question at startup.
+5. **Reconnect** reloads the evidence and reuses a healthy child when its settings match. Closing the panel hides it. **Disconnect** stops the managed server and clears automatic startup. Closing the editor stops its server and preserves the startup choice. **Cancel** during loading stops that launch and clears automatic startup. Clearing **Start llama.cpp** disconnects a configured managed server and switches the saved profile back to manual mode.
 
-2. Open **Local AI** in the main menu. Enter `http://127.0.0.1:18080` without `/v1`. Use **Find models** to fill in a single model or select an ID from the list. You can type the exact ID instead. Listing models leaves connection settings untouched.
-3. Check **Connect on startup** if desired and press **Connect**. The default is off. Startup checks the saved model ID and loads available evidence on a worker. The application does not download weights, start a server or send a question automatically. **Disconnect** removes the provider and turns off the startup preference. Closing the panel simply hides it.
-4. The initial untitled project can use the connection directly. New, opened and recovered projects keep their own AI policy. Use **Enable local AI for project** to switch the active project to local AI. This setting is part of the project when saved. Switching projects or studios clears the panel and discards any pending reply.
-5. Enter a question and press **Ask**. **Sources** distinguishes a model reply from offline guidance and shows the provider and reference IDs. The IDs describe context supplied to the model. They cannot prove the model used it. Verify generated advice before applying it.
+The editor uses a Windows job to own the server. It launches a fixed executable without a shell and uses a local GGUF path from your Windows profile. It checks the listener's process ID before sending requests. If the selected port is occupied, choose another port or use the manual connection below. A stopped server can be started again with **Reconnect**. If you move the model, select its new path and reconnect.
+
+### Connect to a server you run yourself
+
+Leave **Start llama.cpp** unchecked. Use an OpenAI-compatible server on this PC that supports `GET /v1/models` and non-streaming `POST /v1/chat/completions`. For example, you can run
+
+```powershell
+llama-server.exe -m ".\qwen2.5-0.5b-instruct-q5_k_m.gguf" --host 127.0.0.1 --port 18080 -a mtb-qwen -c 4096
+```
+
+Enter `http://127.0.0.1:18080` without `/v1`. Use **Find models**, select an ID and press **Connect**. **Connect on startup** reconnects to the service you run. Previous connection profiles remain in this mode. Disconnecting or exiting the editor leaves that service running.
+
+### Ask a question
+
+The initial untitled project can use the connection directly. New, opened and recovered projects keep their own AI policy. Use **Enable local AI for project** to switch the active project to local AI. This setting is part of the project when saved. Switching projects or studios clears the panel and discards any pending reply.
+
+Enter a question and press **Ask**. **Sources** distinguishes a model reply from offline guidance and shows the provider and reference IDs. The IDs describe context supplied to the model. They cannot prove the model used it. Verify generated advice before applying it.
 
 Only HTTP loopback addresses with an explicit port are accepted. The WinHTTP client bypasses proxies and disables redirects. The chosen local service receives the question and retrieved context, so check how that service handles data. Discovery uses a two-second network timeout. Generation uses a 30-second network timeout and requests up to 256 tokens. Local AI does not fall back to a remote provider. In offline mode a matching verified, attributed reference takes priority over built-in recommendations.
 
@@ -23,7 +38,7 @@ Only HTTP loopback addresses with an explicit port are accepted. The WinHTTP cli
 
 | File | Purpose |
 | --- | --- |
-| `connection.cfg` | Server address, model ID and startup preference. A missing or invalid profile disables automatic connection. |
+| `connection.cfg` | Server address, model ID, startup preference and optional local GGUF path. A missing or invalid profile disables automatic connection. |
 | `knowledge.mtbknowledge` | Optional reference library saved by `EnhancedKnowledgeBase::save_to_file`. |
 | `learning.mtblearn` | Optional experiment and failure records saved by `EnhancedEpisodicMemoryStore::save_to_file`. |
 
@@ -94,6 +109,20 @@ ctest --test-dir build/ai-learning -C Release --output-on-failure
 ```
 
 The standalone suite uses separate writer and reader processes for all five studios and Shared. It covers damaged primaries, backup recovery, model request construction, policy gating, benchmark comparisons and concurrent reads and writes. Its Windows panel test uses an injected transport by default. It creates and destroys isolated GUI instances in a temporary directory, leaving the editor profile alone.
+
+### Native Windows test of the full editor
+
+The [Native Windows local model workflow](../../.github/workflows/windows-local-model.yml) builds the editor and the optional `ai_managed_gui_live_test` target on a fresh Windows Server 2022 runner. The workflow verifies the server and GGUF SHA-256 digests before using either file. The editor launches the server itself.
+
+Run the driver only in a disposable Windows user account. It refuses to overwrite an existing WindowsNext profile and leaves its synthetic test profile in the disposable account for inspection. With `LocalAI` installed beside the built editor, use these commands from the repository root.
+
+```powershell
+cmake -S WindowsNext -B build -A x64 -DBUILD_TESTING=OFF
+cmake --build build --config Release --parallel --target mtbstudiox_pro ai_managed_gui_live_test
+.\build\Release\ai_managed_gui_live_test.exe ".\build\Release\MTBStudioX Pro.exe" ".\Qwen test.gguf"
+```
+
+The driver checks that the server belongs to the editor, verifies two different references across a full process restart and asks about a saved failure. A fallback reply fails the model checks. Further checks cover normal exit, disconnect, cancellation, missing models and occupied ports. An optional third argument names a new directory for panel screenshots. Inference uses the actual Windows executable and WinHTTP.
 
 ### Opt-in Windows test with a running model
 
