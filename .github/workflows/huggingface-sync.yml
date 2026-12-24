@@ -8,16 +8,25 @@ permissions:
 
 jobs:
   connection-test:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/requirements/huggingface-upload.txt
+          sparse-checkout-cone-mode: false
+
+      # Share the release workflow's Python 3.12 lock without exposing HF_TOKEN to pip.
       - name: Install Hugging Face
-        run: pip install huggingface_hub
+        run: |
+          python3.12 -I -m venv "$RUNNER_TEMP/hf"
+          "$RUNNER_TEMP/hf/bin/python" -I -m pip install --require-hashes --only-binary :all: -r .github/requirements/huggingface-upload.txt
 
       - name: Test upload
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
-          python - <<'PY'
+          "$RUNNER_TEMP/hf/bin/python" -I - <<'PY'
           from huggingface_hub import HfApi
           import os
 
