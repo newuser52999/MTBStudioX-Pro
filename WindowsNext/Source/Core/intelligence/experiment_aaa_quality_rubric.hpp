@@ -245,6 +245,20 @@ inline AaaReadinessReport evaluate_aaa_readiness(
     bool any_failure = false;
     bool any_incomplete = false;
     bool any_invalid = false;
+    // Reject unknown, out-of-profile and duplicate assessments rather than
+    // silently ignoring malformed evidence supplied by an AI/provider.
+    for (const auto& assessment : assessments) {
+        const auto* spec = find_requirement(assessment.requirement);
+        if (spec == nullptr ||
+            static_cast<unsigned>(assessment.outcome) >
+                static_cast<unsigned>(GateOutcome::Inconclusive) ||
+            std::find(domains.begin(), domains.end(), spec->domain) == domains.end() ||
+            std::find(seen.begin(), seen.end(), assessment.requirement) != seen.end()) {
+            any_invalid = true;
+            continue;
+        }
+        seen.push_back(assessment.requirement);
+    }
     for (const auto& spec : kRequirements) {
         if (std::find(domains.begin(), domains.end(), spec.domain) == domains.end()) continue;
         ++report.required_gates;
@@ -257,11 +271,6 @@ inline AaaReadinessReport evaluate_aaa_readiness(
             }
             found = &assessment;
         }
-        if (std::find(seen.begin(), seen.end(), spec.id) != seen.end()) {
-            any_invalid = true;
-            continue;
-        }
-        seen.push_back(spec.id);
         if (found == nullptr) {
             ++report.incomplete_gates;
             any_incomplete = true;
