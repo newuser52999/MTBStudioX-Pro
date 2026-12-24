@@ -14,7 +14,7 @@ ADDED
 - Failure/rejection/retirement records become FailureLesson entries; accepted/superseded records remain algorithm knowledge.
 - Original evidence reference, replacement identifier, workload/platform, reason, lesson, limitations and restoration condition retained.
 - Correctness verification does not imply provenance review or licence approval: imported trust remains Unverified and licence remains Unknown.
-- Fifteen standalone regression checks and CMake/CTest target.
+- Eighteen standalone regression checks and CMake/CTest target.
 - Read-only operation: no ledger repair, truncation, mutation or execution of retrieved code.
 
 SECURITY / LIMITATIONS
