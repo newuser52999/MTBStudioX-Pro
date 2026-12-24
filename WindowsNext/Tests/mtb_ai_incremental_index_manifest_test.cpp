@@ -75,7 +75,19 @@ int main() {
     const auto invalid = manifest.compare(duplicate, report);
     if (report.valid || !invalid.empty() || report.error.empty()) return 12;
 
-    // A new commit loads the previous manifest, compares hashes, then upserts only changed files.\n    IncrementalIndexManifest next_commit("newuser52999/MTBStudioX-Pro", "rev-next");\n    if (!next_commit.load(serialized, &error)) return 14;\n    auto next_a = a;\n    next_a.source_revision = "rev-next";\n    auto next_changed = changed;\n    next_changed.source_revision = "rev-next";\n    ManifestReport next_report;\n    const auto next_delta = next_commit.compare({next_a, next_changed}, next_report);\n    if (!next_report.valid || next_report.unchanged != 2 || next_report.removed != 1) return 15;\n    if (!next_commit.upsert(next_a) || !next_commit.upsert(next_changed)) return 16;\n\n    auto trailing = serialized + "garbage";
+    // A new commit loads the previous manifest, compares hashes, then upserts only changed files.
+    IncrementalIndexManifest next_commit("newuser52999/MTBStudioX-Pro", "rev-next");
+    if (!next_commit.load(serialized, &error)) return 14;
+    auto next_a = a;
+    next_a.source_revision = "rev-next";
+    auto next_changed = changed;
+    next_changed.source_revision = "rev-next";
+    ManifestReport next_report;
+    const auto next_delta = next_commit.compare({next_a, next_changed}, next_report);
+    if (!next_report.valid || next_report.unchanged != 2 || next_report.removed != 1) return 15;
+    if (!next_commit.upsert(next_a) || !next_commit.upsert(next_changed)) return 16;
+
+    auto trailing = serialized + "garbage";
     IncrementalIndexManifest trailing_rejected("newuser52999/MTBStudioX-Pro", "rev-manifest");
     if (trailing_rejected.load(trailing, &error)) return 17;
     return 0;
