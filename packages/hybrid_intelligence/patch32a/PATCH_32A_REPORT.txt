@@ -1,0 +1,32 @@
+MTBSTUDIOX PRO — HYBRID INTELLIGENCE PATCH 32A
+Patch 31 Learning Ledger → Patch 32 Searchable Knowledge Bridge
+
+PURPOSE
+Connect the existing append-only Patch 31 learning ledger to the deterministic Patch 32 retrieval engine. Preserve failure lessons and evidence references in searchable knowledge without promoting their trust or licence status.
+
+ADDED
+- Strict bounded reader for Patch 31 length-prefixed records.
+- FNV-1a checksum verification before parsing.
+- Schema, enum, numeric and record validation through the Patch 31 validator.
+- Limits for total file bytes, individual record bytes and record count.
+- Explicit statuses for checksum mismatch, truncation, unsupported version, malformed data, I/O and capacity errors.
+- Mapping from ledger records to Patch 32 knowledge entries.
+- Failure/rejection/retirement records become FailureLesson entries; accepted/superseded records remain algorithm knowledge.
+- Original evidence reference, replacement identifier, workload/platform, reason, lesson, limitations and restoration condition retained.
+- Correctness verification does not imply provenance review or licence approval: imported trust remains Unverified and licence remains Unknown.
+- Thirteen standalone regression checks and CMake/CTest target.
+- Read-only operation: no ledger repair, truncation, mutation or execution of retrieved code.
+
+SECURITY / LIMITATIONS
+- FNV-1a is accidental-corruption detection, not cryptographic authenticity or tamper resistance.
+- This is a bounded loader/adapter, not an indexed on-disk database. Patch 32's current retrieval search still runs over caller-owned in-memory entries.
+- The reader does not authenticate evidence URLs, source licences or correctness claims.
+- Import is all-or-error for the selected ledger; callers must not treat a failed partial result as a complete knowledge snapshot.
+- Concurrent ledger writers still require external serialization as documented by Patch 31.
+- Source/tests authored; compilation and CTest have not yet been run on this branch.
+- No production runtime, GUI, Editor, AppShell, root CMake or CI modifications.
+
+NEXT
+- Add persistent snapshot/index storage with atomic replacement and crash recovery.
+- Add stronger cryptographic content identity/provenance integration using the project's existing SHA-256 identity layer.
+- Connect ingestion to explicit "Learn this"/"Learn this TXT" user approval workflow.
