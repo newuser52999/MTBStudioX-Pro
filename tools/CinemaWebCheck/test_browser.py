@@ -15,15 +15,22 @@ def verify_movie(path, row):
     assert row["decoded"] == row["target"]
     assert row["preference"] in ("hardware", "software")
     probe = subprocess.check_output([
-        "ffprobe", "-v", "error", "-show_streams", "-of", "json", str(path)
+        "ffprobe", "-v", "error", "-show_streams", "-show_packets",
+        "-show_entries", "stream=width,height,codec_name,duration:packet=pts_time", "-of", "json", str(path)
     ])
-    stream, = json.loads(probe)["streams"]
+    metadata = json.loads(probe)
+    stream, = metadata["streams"]
+    # Packet order can differ from display order when the encoder uses B-frames.
+    timestamps = sorted(float(packet["pts_time"]) for packet in metadata["packets"])
+    assert len(timestamps) == row["target"]
+    for index, timestamp in enumerate(timestamps):
+        assert abs(timestamp - index / 24) <= .001, (path, index, timestamp)
     assert (stream["width"], stream["height"]) == (row["w"], row["h"])
     assert stream["codec_name"] == {"avc": "h264", "vp9": "vp9", "hevc": "hevc", "av1": "av1"}[row["codec"]]
     assert abs(float(stream["duration"]) - row["target"] / 24) < .001
     frames = subprocess.check_output([
         "ffmpeg", "-nostdin", "-v", "error", "-xerror", "-threads", "4", "-i", str(path),
-        "-f", "framemd5", "-"
+        "-fps_mode", "passthrough", "-f", "framemd5", "-"
     ], text=True)
     hashes = [line.split(",")[-1].strip() for line in frames.splitlines() if line.startswith("0,")]
     assert len(set(hashes)) == len(hashes) == row["target"]
