@@ -1,0 +1,26 @@
+#version 440
+layout(local_size_x=64) in;
+layout(std430,binding=0) buffer Topology { uvec2 pair[]; } faces;
+layout(std430,binding=1) buffer Positions { vec4 point[]; } posed;
+layout(std430,binding=2) buffer Surface { float attributeData[]; } surface;
+
+void main() {
+    uint v=gl_GlobalInvocationID.x;
+    if (v>=faces.pair[0].x) return;
+    vec3 p=posed.point[v].xyz;
+    vec3 n=vec3(0);
+    uvec2 range=faces.pair[v+1u];
+    for (uint i=0u;i<range.y;++i) {
+        uvec2 edge=faces.pair[range.x+i];
+        n+=cross(posed.point[edge.x].xyz-p,posed.point[edge.y].xyz-p);
+    }
+    n=dot(n,n)>1.e-20 ? normalize(n) : vec3(0,1,0);
+    // Interleaved position and normal feed both graphics passes directly.
+    uint k=6u*v;
+    surface.attributeData[k]=p.x;
+    surface.attributeData[k+1u]=p.y;
+    surface.attributeData[k+2u]=p.z;
+    surface.attributeData[k+3u]=n.x;
+    surface.attributeData[k+4u]=n.y;
+    surface.attributeData[k+5u]=n.z;
+}

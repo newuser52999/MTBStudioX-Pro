@@ -18,6 +18,8 @@ public:
  void home();
  double yaw() const {return yaw_;}
  CharacterGpu gpu;
+ SecondaryMotion motion;
+ bool computed=false;
  bool pbr=true,shadows=true,rendered_pbr=false;
  int sun_degrees=-38;
  LiveMesh mesh;
@@ -54,7 +56,7 @@ private:
  LiveMesh::Playback playback_;
  double clip_offset_=0;
  QWidget* lighting_;
- QCheckBox *pbr_,*shadows_;
+ QCheckBox *pbr_,*shadows_,*motion_;
  QSlider* sun_;
  QWidget *clip_row_,*morph_row_;
  QComboBox *clip_,*morph_;

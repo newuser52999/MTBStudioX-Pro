@@ -1,5 +1,5 @@
 #pragma once
-#include "live_mesh.hpp"
+#include "secondary_motion.hpp"
 
 namespace mtb::editor {
 
@@ -16,11 +16,21 @@ public:
  };
  CharacterGpu();
  ~CharacterGpu();
+ struct Skin {
+  const LiveMesh& mesh;
+  const LiveMesh::Frame& pose;
+  const SecondaryMotion& motion;
+ };
+ bool hardware()const;
+ // Optional capture reads back world positions only in validation runs.
+ QImage render(const CharacterSession&,const Skin&,const View&,std::vector<LiveMesh::Vec>* capture=nullptr);
  QString backend()const;
  QString adapter()const;
  QImage render(const CharacterSession&,const std::shared_ptr<const GlbMesh>&,
                const std::vector<LiveMesh::Vec>&,const View&);
 private:
+ QImage render_frame(const CharacterSession&,const std::shared_ptr<const GlbMesh>&,
+                     const std::vector<LiveMesh::Vec>&,const View&,const Skin*,std::vector<LiveMesh::Vec>*);
  struct Device;
  std::unique_ptr<Device> device_;
 };

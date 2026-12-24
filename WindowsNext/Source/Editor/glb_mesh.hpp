@@ -65,7 +65,9 @@ struct GlbWeights {
 };
 
 enum class GlbAlpha { Opaque, Mask, Blend };
+enum class GlbMotion { Fixed, Hair, Cloth };
 struct GlbPart {
+ GlbMotion motion=GlbMotion::Fixed;
  unsigned first=0,count=0;
  std::array<float,4> base{1,1,1,1};
  std::array<float,3> emission{};

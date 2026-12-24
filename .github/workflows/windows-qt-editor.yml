@@ -67,7 +67,7 @@ jobs:
       - name: Configure (native runtime + optional Qt editor)
         run: cmake -S WindowsNext -B build-editor -A x64 -DBUILD_TESTING=ON -DMTB_BUILD_QT_EDITOR=ON "-DMTB_BUILD_VERSION=${{ steps.version.outputs.version }}" "-DMTB_BUILD_COMMIT=${{ github.sha }}"
       - name: Build editor and native runtime
-        run: cmake --build build-editor --config Release --parallel --target mtbstudiox_editor mtbstudiox_pro character_runtime_widget_test character_model_test character_model_load_edge_test character_generation_test
+        run: cmake --build build-editor --config Release --parallel --target mtbstudiox_editor mtbstudiox_pro character_benchmark character_runtime_widget_test character_model_test character_model_load_edge_test character_generation_test
       - name: Exercise live controls, height boundaries and persistence
         env:
           QT_FORCE_STDERR_LOGGING: "1"
@@ -89,7 +89,7 @@ jobs:
           $dist = Join-Path $PWD 'dist'
           $app = Join-Path $dist 'MTBStudioX Pro Editor'
           New-Item -ItemType Directory -Force -Path $app | Out-Null
-          Copy-Item -LiteralPath 'build-editor/Source/Editor/Release/MTBStudioX Editor.exe','build-editor/Release/MTBStudioX Pro.exe','build-editor/Release/resize_rgba.cso' -Destination $app
+          Copy-Item -LiteralPath 'build-editor/Source/Editor/Release/MTBStudioX Editor.exe','build-editor/Source/Editor/Release/character_benchmark.exe','build-editor/Release/MTBStudioX Pro.exe','build-editor/Release/resize_rgba.cso' -Destination $app
           # Only the Qt pieces the editor uses: no translations, no software
           # OpenGL, no D3D compiler; the C++ runtime is copied app-locally below.
           & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --release --no-translations --no-system-d3d-compiler --no-opengl-sw --no-compiler-runtime --no-quick-import --skip-plugin-types generic,networkinformation,tls,qmltooling (Join-Path $app 'MTBStudioX Editor.exe')
@@ -107,6 +107,12 @@ jobs:
           "app=$app" >> $env:GITHUB_OUTPUT
       # Runs the packaged copy (not the build folder) so a missing DLL or
       # plugin fails here. Path has spaces and non-English characters.
+      - name: Compare CPU and compute deformation on the available adapter
+        shell: pwsh
+        run: |
+          $bench = Join-Path '${{ steps.package.outputs.app }}' 'character_benchmark.exe'
+          & $bench -platform offscreen --quick --allow-software --output (Join-Path $env:RUNNER_TEMP 'character-benchmark.json')
+          if ($LASTEXITCODE -ne 0) { throw "Character benchmark failed" }
       - name: Editor self-test (offscreen)
         shell: pwsh
         run: pwsh -NoProfile -File WindowsNext/tools/run_editor_self_test.ps1 -Exe (Join-Path '${{ steps.package.outputs.app }}' 'MTBStudioX Editor.exe') -Folder (Join-Path $env:RUNNER_TEMP "editor offscreen $([char]0x00DC)n$([char]0x00EF)code") -Platform offscreen
@@ -178,6 +184,7 @@ jobs:
         with:
           name: editor-self-test-report
           path: |
+            ${{ runner.temp }}/character-benchmark.json
             ${{ runner.temp }}/editor*/editor-self-test.txt
             ${{ runner.temp }}/editor*/screens/*.png
           if-no-files-found: warn

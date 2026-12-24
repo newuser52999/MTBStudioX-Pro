@@ -1,0 +1,38 @@
+#version 440
+layout(local_size_x=64) in;
+layout(std140,binding=0) uniform Pose {
+    mat4 joint[52];
+    vec4 morph[256];
+    vec4 parameters;
+} pose;
+// Storage buffers use raw UAVs on D3D11. Do not qualify them readonly,
+// which would cause the HLSL translation to require SRVs instead.
+layout(std430,binding=1) buffer Bind { vec4 data[]; } rest;
+layout(std430,binding=2) buffer Motion { vec4 shift[]; } motion;
+layout(std430,binding=3) buffer Positions { vec4 point[]; } result;
+
+void main() {
+    uint v=gl_GlobalInvocationID.x;
+    if (v>=uint(pose.parameters.x)) return;
+    uint start=7u*v;
+    ivec4 bones=ivec4(rest.data[start]);
+    vec4 weights=rest.data[start+1u];
+    uvec3 range=uvec3(rest.data[start+2u].xyz);
+    vec3 a=rest.data[start+3u].xyz, b=rest.data[start+4u].xyz;
+    vec3 c=rest.data[start+5u].xyz, d=rest.data[start+6u].xyz;
+    // Sparse displacements are fitted per influence, before joint scaling.
+    for (uint i=0u;i<range.y;i++) {
+        uint j=range.x+4u*i;
+        uint target=uint(rest.data[j].w);
+        float w=pose.morph[target/4u][target%4u];
+        a+=w*rest.data[j].xyz;
+        b+=w*rest.data[j+1u].xyz;
+        c+=w*rest.data[j+2u].xyz;
+        d+=w*rest.data[j+3u].xyz;
+    }
+    vec4 p=weights.x*(pose.joint[bones.x]*vec4(a,1));
+    if (weights.y>0) p+=weights.y*(pose.joint[bones.y]*vec4(b,1));
+    if (weights.z>0) p+=weights.z*(pose.joint[bones.z]*vec4(c,1));
+    if (weights.w>0) p+=weights.w*(pose.joint[bones.w]*vec4(d,1));
+    result.point[v]=vec4(p.xyz+motion.shift[range.z].xyz,1);
+}

@@ -8,7 +8,7 @@ import zlib
 out = Path(__file__).resolve().parents[1] / "Source/Editor/resources/Trail.glb"
 nodes, pivots, primitives, views, accessors = [], [], [], [], []
 binary = bytearray()
-colors = ["1c2942", "f8ad37", "ecf5ff", "29708c", "38eddc", "f5603f", "ffffff"]
+colors = ["1c2942", "f8ad37", "ecf5ff", "29708c", "38eddc", "f5603f", "ffffff", "e34929"]
 parts = [([], []) for _ in colors]
 
 
@@ -114,6 +114,20 @@ for layer in range(7):
         if row:
             a = root+2*row
             triangles.extend((a-2, a-1, a, a-1, a+1, a))
+
+
+# Shoulder cape with a fixed upper seam and flared hem.
+cape, faces = parts[7]
+for row in range(13):
+    t = row/12
+    for col in range(13):
+        u = (col-6)/6
+        cape.append((u*(.185+.105*t), 1.423-.64*t-.04*t*(1-u*u),
+                     -.139-.18*t-.08*sin(pi*t)+.015*cos(3*pi*u),
+                     3, 0, 0, 0, 255, 0, 0, 0))
+        if col and row:
+            k = row*13+col
+            faces.extend((k-14, k-13, k, k-14, k, k-1))
 
 
 def view(data, **extra):
@@ -271,7 +285,8 @@ materials[1]["occlusionTexture"] = dict(index=1, strength=.7)
 materials[2]["pbrMetallicRoughness"].update(metallicFactor=.48, roughnessFactor=.28)
 materials[3]["pbrMetallicRoughness"].update(metallicFactor=.32, roughnessFactor=.46)
 materials[4]["emissiveFactor"] = [.02, .51, .38]
-materials[6].update(name="Copper hair", alphaMode="BLEND", doubleSided=True)
+materials[7].update(name="Trail cape", doubleSided=True, extras=dict(mtbMotion="cloth"))
+materials[6].update(name="Copper hair", extras=dict(mtbMotion="hair"), alphaMode="BLEND", doubleSided=True)
 materials[6]["pbrMetallicRoughness"].update(baseColorTexture=dict(index=2), roughnessFactor=.47)
 images = [view(atlas(fn)) for fn in (jacket, fabric, strands)]
 animations = clips()

@@ -1,4 +1,5 @@
 #include "character_runtime.hpp"
+#include "mtbx/character/two_bone_ik.hpp"
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
@@ -95,6 +96,10 @@ CharacterRuntime::CharacterRuntime(QWidget* parent):QWidget(parent){
  updateSun(sun_->value());
  lights->addWidget(pbr_);lights->addWidget(shadows_);lights->addWidget(new QLabel(tr("Sun")));
  lights->addWidget(sun_,1);lights->addWidget(angle);
+ motion_=new QCheckBox(tr("Hair + cloth"));motion_->setChecked(true);
+ motion_->setToolTip(tr("Simulate hair and cloth on tagged GLB materials"));
+ lights->addWidget(motion_);
+ connect(motion_,&QCheckBox::toggled,this,[this]{canvas_->motion={};sync();canvas_->setFocus();});
  layout->addWidget(lighting_);lighting_->hide();
  connect(pbr_,&QCheckBox::toggled,this,[this](bool on){
   canvas_->pbr=on;shadows_->setEnabled(on);sun_->setEnabled(on);canvas_->update();canvas_->setFocus();
@@ -181,6 +186,10 @@ void CharacterRuntime::set_mesh(std::shared_ptr<const GlbMesh> mesh,const QStrin
   for(const auto& target:mesh_->morphs)morph_->addItem(target.name);
   playback_.overrides.resize(mesh_->morphs.size());
  }
+ motion_->setVisible(mesh_&&std::any_of(mesh_->parts.begin(),mesh_->parts.end(),[](const GlbPart& p){
+  return p.motion!=GlbMotion::Fixed;
+ }));
+ canvas_->motion={};
  texture_->setVisible(mesh_&&!mesh_->textures.empty());
  clip_->setVisible(mesh_&&!mesh_->clips.empty());
  bind_mesh();
@@ -223,7 +232,7 @@ void CharacterRuntime::reset(){
  clear_input();error_.clear();clip_offset_=0;
  const bool ok=sim_.reset(static_cast<Scene>(scene_->currentIndex()));
  if(!ok)error_=tr("Unable to initialise this scene.");
- canvas_->home();set_playing(ok);sync();
+ canvas_->motion.reset();canvas_->home();set_playing(ok);sync();
 }
 
 bool CharacterRuntime::sync_mesh(){
@@ -232,7 +241,7 @@ bool CharacterRuntime::sync_mesh(){
  clip_row_->setVisible(on&&(!mesh_->textures.empty()||!mesh_->clips.empty()));
  morph_row_->setVisible(on&&!mesh_->morphs.empty());
  canvas_->posed={};
- if(!on)return true;
+ if(!on){canvas_->motion.reset();return true;}
  const bool selected=playback_.clip>=0;
  clip_seek_->setVisible(selected);clip_time_->setVisible(selected);
  if(selected){
@@ -250,6 +259,7 @@ bool CharacterRuntime::sync_mesh(){
   canvas_->posed={};
   return false;
  }
+ if(motion_->isChecked()&&!canvas_->motion.update(sim_,canvas_->mesh,canvas_->posed))return false;
  if(morph_->currentIndex()>=0){
   const auto i=std::size_t(morph_->currentIndex());
   const QSignalBlocker lock_weight(weight_),lock_auto(automatic_);
@@ -341,6 +351,7 @@ bool CharacterRuntime::self_test(QString& log){
   clip_->setCurrentIndex(0);
   const auto textured=canvas_->grab().toImage();
 #ifdef Q_OS_WIN
+  if(!check(canvas_->computed,"compute skinning and morphs"))return false;
   if(!check(canvas_->rendered_pbr,"PBR "+canvas_->gpu.backend()+" "+canvas_->gpu.adapter()))return false;
 #endif
   if(canvas_->rendered_pbr){
@@ -374,6 +385,17 @@ bool CharacterRuntime::self_test(QString& log){
  const double x=sim_.body().feet.x;
  for(int i=0;i<10;++i)advance();
  if(!check(sim_.body().support==2&&sim_.body().feet.x>x,"platform carry"))return false;
+ if(mesh_&&!motion_->isHidden()){
+  bool hair=false,cloth=false;
+  for(const auto& particle:canvas_->motion.particles()){
+   if(rt::ik_length(rt::ik_sub(particle.position,particle.target))<.001*sim_.scale())continue;
+   hair|=particle.kind==GlbMotion::Hair;cloth|=particle.kind==GlbMotion::Cloth;
+  }
+  if(!check(hair&&cloth,"hair and cloth dynamics"))return false;
+  motion_->setChecked(false);
+  if(!check(canvas_->motion.particles().empty(),"disable secondary motion"))return false;
+  motion_->setChecked(true);
+ }
  key(Qt::Key_W);advance();
  const double walk=sim_.animation().forward_speed;
  key(Qt::Key_Shift);advance();

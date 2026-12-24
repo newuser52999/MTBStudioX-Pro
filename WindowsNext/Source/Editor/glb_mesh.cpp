@@ -421,6 +421,9 @@ struct Reader {
   const auto mat=gltf.value("materials").toArray().at(material).toObject();
   const auto pbr=mat.value("pbrMetallicRoughness").toObject();
   GlbPart part;
+  const auto motion=mat.value("extras").toObject().value("mtbMotion").toString();
+  if(motion=="hair")part.motion=GlbMotion::Hair;
+  if(motion=="cloth")part.motion=GlbMotion::Cloth;
   part.first=unsigned(first);
   part.count=unsigned(out.indices.size()-first);
   const auto mode=mat.value("alphaMode").toString("OPAQUE");

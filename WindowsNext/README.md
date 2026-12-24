@@ -75,14 +75,46 @@ artifacts. Character shadows use a filtered light-space depth map and follow
 the terrain, ledge and moving platform. The grid and physics overlays stay 2D.
 
 Windows uses Direct3D 11 through Qt 6.9 QRhi. The Linux widget test uses
-desktop OpenGL 3.3. Both can run on software graphics drivers. The editor
-keeps pose evaluation, skinning and normal reconstruction on the CPU and
-reads the rendered frame back for widget compositing. The viewport badge
+desktop OpenGL 4.3. Both can run on software graphics drivers. **Compute**
+in the viewport badge means sparse morph blending, four-influence skeletal
+skinning and normal reconstruction run in two compute passes. Lighting and
+shadow draws share the resulting vertex buffer. Pose evaluation, IK, secondary
+motion and transparent triangle sorting use the CPU. The final image is read
+back for widget compositing. CPU skinning remains available without compute. The viewport badge
 shows the active API or **CPU preview** when disabled or unavailable.
 The preview bounds uploads to 32 million pixels, 512 textures and 2,048
 primitives. To build the optional editor, install Qt 6.9 with its matching
 Gui private headers and Qt Shader Tools. On headless Linux run the widget
 test with a GLX display such as Xvfb to include graphics checks.
+
+### Hair and clothing
+
+**Hair + cloth** toggles the simulated ponytail and cape on Trail. For another
+GLB, tag dedicated material primitives with `extras.mtbMotion` set to `"hair"`
+or `"cloth"` on the glTF material. Model the attachment seam at the top in
+Y-up bind space. The top 16% of hair and 4.5% of cloth are pinned. Mobility
+increases towards the bottom. Untagged geometry keeps normal skinning.
+
+The 60 Hz solver applies gravity, wind, damped inertia, triangle edge constraints
+and collision against body capsules, solids and terrain. It uses skinned targets
+for loose vertices and passes their displacements to the compute shader. This
+is an approximation without self-collision or strand-to-strand contact. Pause
+preserves the state. Rewinds, scene changes and discontinuous seeks reset it.
+
+### Character benchmark
+
+Run `character_benchmark.exe --output results.json` from a terminal in the
+Windows package, choosing a writable output location. The benchmark requires
+a recognized hardware adapter by default. `--allow-software` permits diagnostic
+runs on other adapters. Check the reported adapter and `hardware_verified`
+field before comparing devices.
+
+Both runs use the same PBR shaders and shadows. The CPU deformation run
+feeds CPU vertices and normals to the renderer. The compute run uses the
+device buffers. Each measures 240 frames after 60 warm-up frames at 1.2,
+1.8 and 3.2 m. `--quick` uses 32 measured and 8 warm-up frames per case.
+Timings include the animation, physics, 1280 × 720 rendering and image
+readback. They exclude window presentation and are specific to Trail.
 
 ### Textures, clips and morphs
 

@@ -218,10 +218,15 @@ void CharacterCanvas::paintEvent(QPaintEvent*){
  const bool live=sim_.scene()==Scene::Live;
  std::vector<Vec> deformed;
  const auto& pose=show_mesh&&!posed.pose.world.empty()?posed.pose:sim_.pose();
- const bool ready=show_mesh&&mesh.deform(pose,deformed,posed.weights);
+ const CharacterGpu::View view{size(),pelvis,camera.right,camera.up,camera.eye,pixels,sun_degrees,textures,shadows};
  QImage frame;
- if(ready&&pbr)frame=gpu.render(sim_,mesh.asset(),deformed,
-   {size(),pelvis,camera.right,camera.up,camera.eye,pixels,sun_degrees,textures,shadows});
+ if(show_mesh&&pbr)frame=gpu.render(sim_,{mesh,posed,motion},view);
+ computed=!frame.isNull();
+ const bool ready=show_mesh&&!computed&&mesh.deform(pose,deformed,posed.weights);
+ if(ready){
+  motion.apply(deformed);
+  if(pbr)frame=gpu.render(sim_,mesh.asset(),deformed,view);
+ }
  rendered_pbr=!frame.isNull();
  if(rendered_pbr)p.drawImage(rect(),frame);
  if(!rendered_pbr&&live&&!sim_.ragdoll()){
@@ -273,7 +278,7 @@ void CharacterCanvas::paintEvent(QPaintEvent*){
   p.setPen(QColor("#c2d3ed"));p.drawText(metres,Qt::AlignCenter,heightText);
  }
  if(drawn_mesh){
-  const auto labelText=rendered_pbr?QStringLiteral("PBR   /   ")+gpu.backend():tr("CPU preview");
+  const auto labelText=rendered_pbr?QStringLiteral("PBR   /   ")+gpu.backend()+(computed?tr("   /   Compute"):tr("   /   CPU skin")):tr("CPU preview");
   p.setPen(QColor("#c2d3ed"));
   p.drawText(rect().adjusted(16,0,-16,-12),Qt::AlignLeft|Qt::AlignBottom,labelText);
  }

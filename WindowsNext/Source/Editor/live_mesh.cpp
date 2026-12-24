@@ -3,6 +3,7 @@
 #include <QHash>
 #include <QQuaternion>
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 
 namespace mtb::editor {
@@ -199,14 +200,22 @@ bool LiveMesh::bind(std::shared_ptr<const GlbMesh> mesh,const CharacterSession& 
  }
  // Displacement vectors use the same bone-space fitting as the base
  // positions but exclude pivot translations and sole offsets.
- for(const auto& shape:mesh->morphs){
-  auto& offsets=morphs_.emplace_back();
+ unsigned count=0;
+ for(const auto& shape:mesh->morphs)for(const auto& d:shape.deltas){
+  if(d.vertex>=vertices_.size()||count>=2000000)return fail("Invalid morph range.");
+  ++vertices_[d.vertex].count;++count;
+ }
+ morphs_.resize(count);
+ unsigned first=0;
+ for(auto& v:vertices_){v.first=first;first+=v.count;v.count=0;}
+ for(unsigned target=0;target<mesh->morphs.size();++target){
+  const auto& shape=mesh->morphs[target];
   for(const auto& d:shape.deltas){
-   const auto& v=vertices_[d.vertex];
+   auto& v=vertices_[d.vertex];
    const auto delta=facing.rotatedVector(d.displacement)*units_;
    if(!std::isfinite(delta.length())||delta.length()>height*10)return fail("Invalid morph dimensions.");
-   auto& entry=offsets.emplace_back();
-   entry.vertex=d.vertex;
+   auto& entry=morphs_[v.first+v.count++];
+   entry.target=target;
    for(std::size_t k=0;k<4;++k){
     if(!v.skin.weights[k])continue;
     const auto j=v.skin.joints[k];
@@ -221,39 +230,40 @@ bool LiveMesh::bind(std::shared_ptr<const GlbMesh> mesh,const CharacterSession& 
   }
  }
  status_=mesh->skin.empty()?"Auto-fit":guessed?"Skin + auto-fit":"GLB skin";
+ static std::atomic_uint64_t serial{0};
+ generation_=++serial;
  source_=std::move(mesh);
  return true;
 }
 
-bool LiveMesh::deform(const rt::CharacterPose& pose,std::vector<Vec>& output,std::span<const float> weights)const{
- if(!source_||pose.world.size()!=52||(!weights.empty()&&weights.size()!=morphs_.size()))return false;
- output.resize(vertices_.size());
- std::vector<std::array<Vec,4>> deltas;
- for(std::size_t t=0;t<morphs_.size();++t){
-  const float weight=weights.empty()?source_->morphs[t].weight:weights[t];
-  if(weight==0)continue;
+bool LiveMesh::position(unsigned index,const rt::CharacterPose& pose,std::span<const float> weights,Vec& point)const{
+ if(!source_||index>=vertices_.size()||pose.world.size()!=52||
+    (!weights.empty()&&weights.size()!=source_->morphs.size()))return false;
+ const auto& v=vertices_[index];
+ auto offsets=v.offsets;
+ for(unsigned i=0;i<v.count;++i){
+  const auto& d=morphs_[v.first+i];
+  const float weight=weights.empty()?source_->morphs[d.target].weight:weights[d.target];
   if(!std::isfinite(weight))return false;
-  if(deltas.empty())deltas.resize(vertices_.size());
-  for(const auto& entry:morphs_[t]){
-   auto& d=deltas[entry.vertex];
-   for(std::size_t k=0;k<4;++k)d[k]=rt::ik_add_scaled(d[k],vec(entry.offsets[k]),weight);
-  }
+  if(weight==0)continue;
+  for(unsigned k=0;k<4;++k)offsets[k]=rt::ik_add_scaled(offsets[k],vec(d.offsets[k]),weight);
  }
- for(std::size_t i=0;i<vertices_.size();++i){
-  const auto& v=vertices_[i];
-  Vec point{};
-  for(std::size_t k=0;k<4;++k){
-   if(!v.skin.weights[k])continue;
-   const auto& joint=pose.world[v.skin.joints[k]];
-   auto offset=v.offsets[k];
-   if(!deltas.empty())offset=rt::ik_add_scaled(offset,deltas[i][k],1);
-   offset={offset.x*joint.scale.x,offset.y*joint.scale.y,offset.z*joint.scale.z};
-   const auto moved=rt::ik_add_scaled(joint.position,rt::rotate(joint.rotation,offset),1);
-   point=rt::ik_add_scaled(point,moved,v.skin.weights[k]);
-  }
-  if(!rt::finite_vec3(point))return false;
-  output[i]=point;
+ point={};
+ for(std::size_t k=0;k<4;++k){
+  if(!v.skin.weights[k])continue;
+  const auto& joint=pose.world[v.skin.joints[k]];
+  const auto o=offsets[k];
+  const Vec offset{o.x*joint.scale.x,o.y*joint.scale.y,o.z*joint.scale.z};
+  const auto moved=rt::ik_add_scaled(joint.position,rt::rotate(joint.rotation,offset),1);
+  point=rt::ik_add_scaled(point,moved,v.skin.weights[k]);
  }
+ return rt::finite_vec3(point);
+}
+
+bool LiveMesh::deform(const rt::CharacterPose& pose,std::vector<Vec>& output,std::span<const float> weights)const{
+ if(!source_)return false;
+ output.resize(vertices_.size());
+ for(unsigned i=0;i<vertices_.size();++i)if(!position(i,pose,weights,output[i]))return false;
  return true;
 }
 }

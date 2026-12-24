@@ -29,16 +29,23 @@ public:
  const auto& asset()const{return source_;}
  const GlbMesh* source()const{return source_.get();}
  const QString& status()const{return status_;}
-private:
- struct Binding {int joint;QQuaternion basis,axes;};
- struct MorphOffset {unsigned vertex;std::array<QVector3D,4> offsets;};
- std::vector<Binding> bindings_;
- std::vector<std::vector<MorphOffset>> morphs_;
- float units_=1;
+ // The compute and CPU paths consume identical fitted offsets.
+ struct MorphOffset {unsigned target;std::array<QVector3D,4> offsets;};
  struct Vertex {
   mtbx::character::SkinInfluence skin;
   std::array<Vec,4> offsets{};
+  unsigned first=0,count=0;
  };
+ const auto& vertices()const{return vertices_;}
+ const auto& deltas()const{return morphs_;}
+ std::uint64_t generation()const{return generation_;}
+ bool position(unsigned index,const mtbx::character::CharacterPose&,std::span<const float>,Vec&)const;
+private:
+ std::uint64_t generation_=0;
+ struct Binding {int joint;QQuaternion basis,axes;};
+ std::vector<Binding> bindings_;
+ std::vector<MorphOffset> morphs_;
+ float units_=1;
  std::shared_ptr<const GlbMesh> source_;
  QString status_;
  std::vector<Vertex> vertices_;

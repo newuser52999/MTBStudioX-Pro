@@ -16,6 +16,8 @@ endif()
 
 add_library(mtb_character_preview STATIC
  character_gpu.cpp character_gpu.hpp
+ character_compute.cpp character_compute.hpp
+ secondary_motion.cpp secondary_motion.hpp
  glb_mesh.cpp glb_mesh.hpp glb_playback.cpp glb_surface.cpp glb_surface.hpp live_mesh.cpp live_mesh.hpp
  character_session.cpp character_session.hpp
  character_runtime.cpp character_runtime.hpp character_canvas.cpp)
@@ -24,6 +26,9 @@ target_link_libraries(mtb_character_preview PRIVATE Qt6::GuiPrivate)
 qt_add_shaders(mtb_character_preview mtb_character_shaders
  PREFIX "/" DEPENDS shaders/material.glsl GLSL "330" HLSL 50 NOMSL
  FILES shaders/character.vert shaders/character.frag shaders/shadow.frag)
+qt_add_shaders(mtb_character_preview mtb_compute_shaders
+ PREFIX "/" GLSL "430" HLSL 50 NOMSL
+ FILES shaders/skin.comp shaders/normals.comp)
 target_compile_definitions(mtb_character_preview PUBLIC QT_NO_KEYWORDS)
 mtb_character_warnings(mtb_character_preview)
 
@@ -83,3 +88,11 @@ else()
 endif()
 
 install(TARGETS mtbstudiox_editor RUNTIME DESTINATION .)
+
+add_executable(character_benchmark character_benchmark.cpp)
+target_link_libraries(character_benchmark PRIVATE mtb_character_preview)
+target_compile_definitions(character_benchmark PRIVATE "MTB_BENCHMARK_COMMIT=\"${MTB_BUILD_COMMIT}\"")
+qt_add_resources(character_benchmark benchmark_sample PREFIX "/benchmark"
+ BASE resources FILES resources/Trail.glb)
+mtb_character_warnings(character_benchmark)
+install(TARGETS character_benchmark RUNTIME DESTINATION .)

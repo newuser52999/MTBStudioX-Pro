@@ -42,7 +42,7 @@ bool reader_checks(const std::shared_ptr<GlbMesh>& mesh){
     !refuses(source,binary,QByteArray::fromHex("0000c07f")))return false;
  const auto cycle=source.indexOf("\"children\":[1]");
  if(cycle<0||!refuses(source,cycle+12,"0"))return false;
- if(mesh->skin.size()!=mesh->positions.size()||mesh->primitives!=7)return false;
+ if(mesh->skin.size()!=mesh->positions.size()||mesh->primitives!=8)return false;
  if(std::abs(mesh->min.y())>1.e-5||std::abs(mesh->max.y()-1.8)>1.e-5)return false;
  CharacterSession session;
  LiveMesh surface;
@@ -99,7 +99,7 @@ bool asset_checks(const std::shared_ptr<GlbMesh>& mesh){
  if(mesh->textures.size()!=3||mesh->uv.size()!=mesh->positions.size()||
     mesh->clips.size()!=2||mesh->morphs.size()!=2||mesh->clips[0].name!="Wave"||
     mesh->clips[1].name!="Scan"||mesh->clips[0].duration!=3)return false;
- if(mesh->parts.size()!=7||mesh->parts[6].alpha!=GlbAlpha::Blend||!mesh->parts[6].two_sided||
+ if(mesh->parts.size()!=8||mesh->parts[6].alpha!=GlbAlpha::Blend||!mesh->parts[6].two_sided||
     mesh->parts[6].maps[0]!=2||mesh->parts[1].maps[1]!=1||mesh->parts[1].maps[3]!=1||
     mesh->parts[2].roughness!=.28f||mesh->parts[2].metallic!=.48f||mesh->parts[4].emission[1]!=.51f)return false;
  const auto& texture=mesh->textures.front();
@@ -245,7 +245,7 @@ bool render_checks(CharacterGpu& gpu,const std::shared_ptr<GlbMesh>& mesh,const 
  altered->parts[2].metallic=1;altered->parts[2].roughness=.9f;
  const auto metal=gpu.render(session,altered,points,view);
  auto masked=std::make_shared<GlbMesh>(*mesh);
- masked->parts.back().alpha=GlbAlpha::Mask;
+ masked->parts[6].alpha=GlbAlpha::Mask;
  const auto cut=gpu.render(session,masked,points,view);
  if(flat.isNull()||sunset.isNull()||metal.isNull()||cut.isNull())return false;
  int moved=0,relit=0,changed=0,holes=0,covered=0;
@@ -266,6 +266,67 @@ bool render_checks(CharacterGpu& gpu,const std::shared_ptr<GlbMesh>& mesh,const 
  return true;
 }
 
+// Exercise the actual device buffers, including the normal pass's final
+// vertex layout. Never accept a CPU fallback in a graphics-enabled run.
+bool compute_checks(CharacterGpu* gpu,CharacterSession& session,LiveMesh& mesh,int mm,double& worst){
+ SecondaryMotion motion;
+ LiveMesh::Frame frame;
+ const bool extended=mm==1200||mm==1800||mm==3200;
+ if(!session.reset(Scene::Rolling)||!session.seek(185))return false;
+ for(int i=0;i<=(extended?118:4);++i){
+  if(i&&!session.step({}))return false;
+  if(!mesh.evaluate(session,{0,1.25+double(i)/60,{}},frame)||!motion.update(session,mesh,frame))return false;
+  bool hair=false,cloth=false,roots=false,seam=false;
+  for(const auto& p:motion.particles()){
+   const double d=rt::ik_length(rt::ik_sub(p.position,p.target))/session.scale();
+   if(!std::isfinite(d)||d>.55)return false;
+   if(!p.mobility){
+    if(d>1.e-9)return false;
+    roots|=p.kind==GlbMotion::Hair;seam|=p.kind==GlbMotion::Cloth;
+   }else if(d>.001){
+    hair|=p.kind==GlbMotion::Hair;cloth|=p.kind==GlbMotion::Cloth;
+   }
+  }
+  if(!roots||!seam||(i==4&&(!hair||!cloth)))return false;
+  if(i!=4&&!(extended&&(i==0||i==70||i==118)))continue;
+  std::vector<Vec> expected,device;
+  if(!mesh.deform(frame.pose,expected,frame.weights))return false;
+  motion.apply(expected);
+  if(!motion.update(session,mesh,frame))return false;
+  for(const auto& p:motion.particles())
+   if(rt::ik_length(rt::ik_sub(p.position,expected[p.vertex]))>1.e-10)return false;
+  if(!gpu)continue;
+  const CharacterGpu::View view{{128,144},session.pose().world[1].position,{0,0,1},{.28,.96,0},{-.96,.28,0},
+                               65/session.scale(),-26,true,true};
+  const auto image=gpu->render(session,{mesh,frame,motion},view,&device);
+  if(image.isNull()||device.size()!=expected.size()){
+   std::cerr<<"Missing compute output on "<<gpu->backend().toStdString()<<" "<<gpu->adapter().toStdString()<<"\n";
+   return false;
+  }
+  for(std::size_t v=0;v<expected.size();++v){
+   const double error=rt::ik_length(rt::ik_sub(device[v],expected[v]));
+   if(!std::isfinite(error)||error>2.e-5){
+    std::cerr<<"Vertex "<<v<<" CPU/compute difference "<<error<<" m\n";return false;
+   }
+   worst=std::max(worst,error);
+  }
+  if(extended){
+   const auto reference=gpu->render(session,mesh.asset(),expected,view);
+   if(reference.isNull())return false;
+   int differences=0;
+   for(int y=0;y<image.height();++y)for(int x=0;x<image.width();++x){
+    const auto a=image.pixel(x,y),b=reference.pixel(x,y);
+    differences+=std::abs(qRed(a)-qRed(b))+std::abs(qGreen(a)-qGreen(b))+std::abs(qBlue(a)-qBlue(b))>12;
+   }
+   if(differences>60){std::cerr<<"Device normal or shadow mismatch "<<differences<<" pixels\n";return false;}
+  }
+ }
+ // Rewind and discontinuous seeks must not retain future momentum.
+ if(!session.seek(3)||!mesh.evaluate(session,{},frame)||!motion.update(session,mesh,frame))return false;
+ for(const auto& p:motion.particles())if(rt::ik_length(rt::ik_sub(p.position,p.target))>1.e-9)return false;
+ return true;
+}
+
 bool height_sweep(const std::shared_ptr<GlbMesh>& mesh){
  std::vector<Vec> points;
  std::array<std::vector<std::size_t>,2> palms;
@@ -277,6 +338,7 @@ bool height_sweep(const std::shared_ptr<GlbMesh>& mesh){
  }
  for(auto i:soles)if(i==mesh->positions.size())return false;
  CharacterGpu gpu;
+ double worst=0;
  const bool graphics=graphics_enabled();
  if(!graphics)std::cout<<"No display. Skipping QRhi pixel checks.\n";
  for(int mm=1200;mm<=3200;++mm){
@@ -321,6 +383,9 @@ bool height_sweep(const std::shared_ptr<GlbMesh>& mesh){
    }
    if(!contacts)return false;
   }
+  if(!compute_checks(graphics?&gpu:nullptr,session,surface,mm,worst)){
+   std::cerr<<"Compute or secondary motion failed at "<<mm<<" mm\n";return false;
+  }
   if(!session.reset(Scene::Climb)||!session.seek(62)||!frame())return false;
   for(std::size_t side=0;side<2;++side){
    if(session.climb().hands[side]!=rt::Support::Ledge||palms[side].size()!=12)return false;
@@ -330,6 +395,7 @@ bool height_sweep(const std::shared_ptr<GlbMesh>& mesh){
    if(rt::ik_length(rt::ik_sub(center,target))>1.e-5)return false;
   }
  }
+ if(graphics)std::cout<<"Maximum device position error "<<worst<<" m\n";
  std::cout<<"Imported mesh passed all 2001 heights from 1.200 to 3.200 m\n";
  return true;
 }
@@ -360,9 +426,16 @@ int main(int argc,char** argv){
   if(!surface.bind(mesh,session))return 13;
   std::vector<Vec> points;
   LiveMesh::Frame frame;
+  SecondaryMotion motion;
   const auto deform=[&]{
    LiveMesh::Playback playback{session.scene()==Scene::Uphill?1:0,std::fmod(session.tick()/60.,3.),{}};
-   return surface.evaluate(session,playback,frame)&&surface.deform(frame.pose,points,frame.weights);
+   if(!surface.evaluate(session,playback,frame)||!surface.deform(frame.pose,points,frame.weights)||
+      !motion.update(session,surface,frame))return false;
+   for(const auto& p:motion.particles()){
+    if(!rt::finite_vec3(p.position))return false;
+    if(!p.mobility&&rt::ik_length(rt::ik_sub(p.position,points[p.vertex]))>1.e-8)return false;
+   }
+   return true;
   };
   bool wall=false;
   for(int tick=0;tick<250;++tick){
