@@ -1,0 +1,25 @@
+cmake_minimum_required(VERSION 3.20)
+project(mtb_hi_experiment_coordinator_bridge LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+add_library(mtb_hi_experiment_coordinator_bridge
+ src/experiment_coordinator_bridge.cpp
+ ../patch32i/src/development_coordinator.cpp
+ ../patch32f/src/experiment_governance.cpp)
+target_include_directories(mtb_hi_experiment_coordinator_bridge PUBLIC
+ include ../patch32i/include ../patch32f/include)
+if(MSVC)
+ target_compile_options(mtb_hi_experiment_coordinator_bridge PRIVATE /W4 /WX /permissive- /utf-8)
+else()
+ target_compile_options(mtb_hi_experiment_coordinator_bridge PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow -Werror)
+endif()
+add_executable(experiment_coordinator_bridge_tests tests/experiment_coordinator_bridge_tests.cpp)
+target_link_libraries(experiment_coordinator_bridge_tests PRIVATE mtb_hi_experiment_coordinator_bridge)
+if(MSVC)
+ target_compile_options(experiment_coordinator_bridge_tests PRIVATE /W4 /WX /permissive- /utf-8)
+else()
+ target_compile_options(experiment_coordinator_bridge_tests PRIVATE -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -Wshadow -Werror)
+endif()
+enable_testing()
+add_test(NAME experiment_coordinator_bridge_tests COMMAND experiment_coordinator_bridge_tests)
