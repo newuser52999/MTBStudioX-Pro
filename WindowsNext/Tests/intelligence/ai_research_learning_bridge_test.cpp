@@ -72,7 +72,7 @@ int main() {
 
     // Re-promoting the same evidence is idempotent and leaves one durable record.
     const auto duplicate = promote_approved_research(
-        *quarantine.find(evidence.id), restarted_store, path, 43);
+        *quarantine.find(evidence.id), restarted_store, path, 42);
     if (duplicate.accepted_for_learning || !duplicate.duplicate_or_unchanged ||
         !duplicate.persisted) return 14;
 
