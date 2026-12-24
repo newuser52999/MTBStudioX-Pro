@@ -569,13 +569,27 @@ public:
         // verification, quality and observation tick are evolving evidence.
         // Promote an existing record when stronger evidence arrives instead
         // of discarding that update as a duplicate.
+        const auto evidence_rank = [](BenchmarkEvidenceKind kind) {
+          switch (kind) {
+            case BenchmarkEvidenceKind::Estimated: return 1;
+            case BenchmarkEvidenceKind::Simulated: return 2;
+            case BenchmarkEvidenceKind::Measured: return 3;
+            case BenchmarkEvidenceKind::IndependentlyReproduced: return 4;
+            case BenchmarkEvidenceKind::NotRecorded:
+            case BenchmarkEvidenceKind::LegacyUnclassified: return 0;
+          }
+          return 0;
+        };
+        const bool evidence_improved =
+            evidence_rank(r.benchmark_evidence) >
+            evidence_rank(current.benchmark_evidence);
         const bool improved =
-            (r.verified && !current.verified) ||
-            r.quality_score > current.quality_score ||
-            r.tick > current.tick;
+            (r.verified && !current.verified) || evidence_improved ||
+            r.quality_score > current.quality_score || r.tick > current.tick;
         if (!improved) return false;
 
         current.verified = current.verified || r.verified;
+        if (evidence_improved) current.benchmark_evidence = r.benchmark_evidence;
         current.quality_score = std::max(current.quality_score, r.quality_score);
         current.tick = std::max(current.tick, r.tick);
         return true;
