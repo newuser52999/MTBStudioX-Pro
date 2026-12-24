@@ -175,7 +175,10 @@ struct Tailor {
       const float white=std::clamp((r-.97f)*9.f,0.f,1.f);
       v.color=eyeColor*(1-white)+v.color*white;
      }
+     // A bright iris can exceed glTF's normalized COLOR_0 range after
+     // shading. Keep the hue by scaling all three channels together.
      v.color*=1-.34f*std::max(y,0.f);
+     v.color/=std::max({1.f,v.color.x(),v.color.y(),v.color.z()});
     }
     oval(5,rim(-s*.18f,.35f*lid,.0105f),{eye*.12f,eye*.12f*open,.0018f},C(255,255,255));
     oval(5,rim(s*.22f,-.38f*lid,.0105f),{eye*.06f,eye*.06f*open,.0013f},C(193,241,255));
@@ -202,7 +205,8 @@ struct Tailor {
    }
    if(accessories&1){
     detail(5,ink,56,[&](float t){
-     const float a=t*tau;
+     // Overlap the tapered ends at the hinge for a continuous frame.
+     const float a=(t*1.05f-.025f)*tau;
      return std::tuple{c+V(s*(gap+lens*std::cos(a)),-.006f+lens*.84f*std::sin(a),.143f),.0024f,.003f};
     });
     detail(5,ink,16,[&](float t){

@@ -262,12 +262,15 @@ bool CharacterPanel::smoke(QString& report){
   model.wear(Slot::Upper,style::tops.at(i%style::tops.size()).toStdWString(),Material::Cloth);
   model.wear(Slot::Lower,style::bottoms.at(i%style::bottoms.size()).toStdWString(),Material::Fabric);
   auto sample=cinema::Recipe::from(model,recipe.settings());
-  sample.appearance={{"volume",fraction},{"length",fraction},{"reach",fraction},{"fit",fraction}};
+  sample.appearance={{"volume",fraction},{"length",fraction},{"reach",fraction},{"fit",fraction},{"eyes","#FFFFFF"}};
   if(!scene.build(sample)||scene.joints.size()!=52||scene.indices.empty())return failure(__LINE__);
   for(auto index:scene.indices)if(index>=scene.vertices.size())return failure(__LINE__);
-  for(const auto& v:scene.vertices)
+  for(const auto& v:scene.vertices){
    if(!std::isfinite(v.position.lengthSquared())||!(std::abs(v.normal.lengthSquared()-1)<.001f)||
       v.joint<0||v.joint>=52)return failure(__LINE__);
+   for(int channel=0;channel<3;++channel)
+    if(!(v.color[channel]>=0&&v.color[channel]<=1))return failure(__LINE__);
+  }
  }
  report+="Character: seven hairstyles, body and face extremes, indices and rig passed\n";
  const auto styled=doc_.snapshot();
