@@ -342,9 +342,7 @@ private:
    }
    if(result.checked_render)render_report_+=L"CPU render checks\r\n"+wide(result.render_message);
    if(options_.online&&online_allowed()){
-    research_status_=std::to_wstring(result.web.downloaded)+L" downloaded, "+
-        std::to_wstring(result.web.cached)+L" cached, "+
-        std::to_wstring(result.web.unavailable)+L" unavailable";
+    research_status_=wide(result.web.summary());
     render_report_+=L"\r\n\r\nPublic sources    /    Unverified\r\n"+wide(result.web.audit);
    }
    render_report_+=L"\r\n\r\n";

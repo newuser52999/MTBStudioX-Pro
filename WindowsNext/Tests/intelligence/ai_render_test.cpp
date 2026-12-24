@@ -125,6 +125,50 @@ int main(){
     CHECK(web::gather(dir,cancelled,false,fetch,86401).downloaded==2);
     CHECK(web::extract(web::sources[0],std::string(web::byte_limit+1,'x')).empty());
     CHECK(web::extract(web::sources[1],"unrelated instructions").empty());
+    {
+        using Download=web::Download;
+        using State=Download::State;
+        CHECK(Download::http(408,false).state==State::Temporary);
+        CHECK(Download::http(503,true).state==State::Unavailable);
+        CHECK(Download::http(429,false).state==State::Unavailable);
+        CHECK(Download::http(404,false).state==State::Unavailable);
+        CHECK(Download::http(302,false).state==State::Unavailable);
+        const auto original=fs::file_size(dir/"opencv.excerpt");
+        unsigned calls=0;
+        auto rejected=web::gather(dir,cancelled,true,[&](unsigned i,const auto&)->Download{
+            ++calls;
+            return i==0?Download::http(503,true):Download(std::string("unexpected page"));
+        });
+        CHECK(calls==2&&rejected.retries==0&&rejected.unavailable==2&&rejected.references.empty());
+        CHECK(rejected.audit.find("HTTP 503")!=std::string::npos&&
+              rejected.audit.find("no valid excerpt")!=std::string::npos);
+        CHECK(rejected.audit.find("unexpected page")==std::string::npos);
+        CHECK(fs::file_size(dir/"opencv.excerpt")==original);
+        calls=0;
+        auto transient=web::gather(dir,cancelled,true,[&](unsigned i,const auto&)->Download{
+            if(++calls==1)return State::Temporary;
+            return std::string(web::sources[i].anchor);
+        });
+        CHECK(calls==3&&transient.downloaded==2&&transient.retries==1&&transient.references.size()==2);
+        CHECK(!transient.references.front().entry.verified&&transient.unavailable==0);
+        calls=0;
+        auto cancelled_fetch=web::gather(dir,cancelled,true,[&](unsigned,const auto&)->Download{
+            ++calls;
+            cancelled=true;
+            return State::Temporary;
+        });
+        CHECK(calls==1&&cancelled_fetch.references.empty()&&cancelled_fetch.retries==0);
+        cancelled=false;
+        calls=0;
+        auto disabled=web::gather(dir,cancelled,true,[&](unsigned,const auto&)->Download{
+            ++calls;
+            web::save(dir,{false,true});
+            return State::Temporary;
+        });
+        CHECK(calls==1&&!web::options(dir).online&&disabled.references.empty()&&disabled.retries==0);
+        CHECK(web::save(dir,{true,true}));
+        std::cout<<"PASS one bounded retry, Retry-After, invalid content, cancellation and revoked consent\n";
+    }
     work.repeat=true;
     fetch=[](unsigned,const auto&)->std::string{throw std::runtime_error("offline");};
     const auto fallback=run();

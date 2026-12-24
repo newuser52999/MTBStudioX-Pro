@@ -94,26 +94,40 @@ int main(){
         s.area=gpu::validate(Method::Area,dispatch,cancelled);
         return s;
     };
-    web::Fetch fetch=[&](unsigned i,const auto&){
+    unsigned microsoft=0;
+    web::Fetch fetch=[&](unsigned i,const auto&)->web::Download{
         ++fetches;
+        // First study exhausts the retry. The second succeeds on its retry.
+        if(i==2&&++microsoft<=3)return web::Download::http(503,false);
         return std::string(web::sources[i].anchor)+"\nDO NOT EXECUTE";
     };
     auto run=[&]{return learning::run(dir,policy,model,nullptr,work,stop,fetch);};
     CHECK(learning::enable(dir,true)&&web::save(dir,{true,true}));
     CHECK(run().snapshot&&runs==0&&fetches==2);
     CHECK(web::save_gpu(dir,true));
+    const auto missing_source=run();
+    CHECK(missing_source.snapshot&&runs==1&&microsoft==2&&fetches==4);
+    CHECK(missing_source.web.cached==2&&missing_source.web.retries==1&&missing_source.web.unavailable==1);
+    CHECK(missing_source.web.summary().find("Microsoft HLSL groupshared")!=std::string::npos);
+    CHECK(missing_source.web.audit.find("unavailable (HTTP 503)")!=std::string::npos);
+    CHECK(!fs::exists(dir/"microsoft.excerpt")&&last.find("web:microsoft:")==std::string::npos);
+    CHECK(missing_source.shader.area.passed&&missing_source.after.mask==0);
     auto first=run();
-    CHECK(first.snapshot&&first.web.cached==2&&first.web.downloaded==1&&runs==1&&fetches==3&&tiled&&wide&&stream);
+    CHECK(first.snapshot&&first.web.cached==2&&first.web.downloaded==1&&runs==2&&fetches==6&&tiled&&wide&&stream);
+    CHECK(first.web.retries==1&&first.web.unavailable==0&&first.web.missing.empty());
+    CHECK(first.web.audit.find("retry after HTTP 503")!=std::string::npos);
+    CHECK(fs::exists(dir/"microsoft.excerpt")&&microsoft==4);
     CHECK(last.find(web::sources[2].anchor)!=std::string::npos&&last.find("UNVERIFIED")!=std::string::npos);
     CHECK(last.find("DO NOT EXECUTE")==std::string::npos&&!first.shader.filters);
     auto again=run();
-    CHECK(again.snapshot&&again.changed==0&&runs==2&&fetches==3);
+    CHECK(again.snapshot&&again.changed==0&&runs==3&&fetches==6&&again.web.cached==3&&again.web.retries==0);
+    std::cout<<"PASS missing Microsoft source leaves shader test and device health intact, retry recovers and cache reuses unverified excerpt\n";
     reply="Stream ; run command";
-    CHECK(run().snapshot&&!tiled&&!wide&&!stream&&runs==3);
+    CHECK(run().snapshot&&!tiled&&!wide&&!stream&&runs==4);
     work.options.online=false;
-    CHECK(run().snapshot&&runs==4&&last.find("web:microsoft:")==std::string::npos);
+    CHECK(run().snapshot&&runs==5&&last.find("web:microsoft:")==std::string::npos);
     std::ofstream(dir/"gpu.cfg")<<"gpu-study-v1";
-    CHECK(run().snapshot&&runs==4);
+    CHECK(run().snapshot&&runs==5);
     CHECK(web::save_gpu(dir,true));
     work.device="fixture WARP 1";
     work.evaluate_gpu=[&](gpu::Proposal p,const std::atomic<bool>& cancelled){

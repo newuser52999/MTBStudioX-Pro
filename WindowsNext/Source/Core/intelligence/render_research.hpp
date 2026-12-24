@@ -2,6 +2,7 @@
 #include "ai_knowledge_learning.hpp"
 #include <chrono>
 #include <functional>
+#include <thread>
 #ifdef _WIN32
 #include <winhttp.h>
 #endif
@@ -52,10 +53,42 @@ inline constexpr Source sources[]={
      "Microsoft HLSL groupshared","Mark a variable for thread-group-shared memory for compute shaders."}
 };
 inline constexpr std::size_t byte_limit=512*1024;
-using Fetch=std::function<std::string(unsigned,const std::atomic<bool>&)>;
+// Keep transport failures distinct from an invalid or unrelated document.
+// Never put a response body, an exception or a redirect URL in diagnostics.
+struct Download {
+    enum class State { Received, Unavailable, Temporary, Oversize };
+    State state=State::Unavailable;
+    std::string page;
+    unsigned status=0;
+    Download()=default;
+    Download(std::string body):state(State::Received),page(std::move(body)) {}
+    Download(State kind,unsigned code=0):state(kind),status(code) {}
+    static Download http(unsigned code,bool retry_after) {
+        const bool temporary=code==408||code==500||code==502||code==503||code==504;
+        return {temporary&&!retry_after?State::Temporary:State::Unavailable,code};
+    }
+    std::string reason() const {
+        if(status)return "HTTP "+std::to_string(status);
+        if(state==State::Oversize||page.size()>byte_limit)return "response too large";
+        if(state==State::Received)return "no valid excerpt";
+        return state==State::Temporary?"temporary network error":"request failed";
+    }
+};
+using Fetch=std::function<Download(unsigned,const std::atomic<bool>&)>;
 
 #ifdef _WIN32
-inline std::string download(unsigned index,const std::atomic<bool>& cancelled) {
+inline Download network_error(DWORD code) {
+    switch(code){
+        case ERROR_WINHTTP_TIMEOUT:
+        case ERROR_WINHTTP_NAME_NOT_RESOLVED:
+        case ERROR_WINHTTP_CANNOT_CONNECT:
+        case ERROR_WINHTTP_CONNECTION_ERROR:
+        case ERROR_WINHTTP_RESEND_REQUEST:
+            return Download::State::Temporary;
+        default:return {};
+    }
+}
+inline Download download(unsigned index,const std::atomic<bool>& cancelled) {
     if(index>=std::size(sources)||cancelled)return {};
     struct Internet {
         HINTERNET handle;
@@ -68,29 +101,38 @@ inline std::string download(unsigned index,const std::atomic<bool>& cancelled) {
     if(!session.handle||!WinHttpSetTimeouts(session.handle,3000,3000,3000,4000))return {};
     Internet connection{WinHttpConnect(session.handle,widen(source.host).c_str(),
                                        INTERNET_DEFAULT_HTTPS_PORT,0)};
-    if(!connection.handle)return {};
+    if(!connection.handle)return network_error(GetLastError());
     Internet request{WinHttpOpenRequest(connection.handle,L"GET",widen(source.path).c_str(),
         nullptr,WINHTTP_NO_REFERER,WINHTTP_DEFAULT_ACCEPT_TYPES,WINHTTP_FLAG_SECURE)};
     DWORD flags=WINHTTP_DISABLE_COOKIES|WINHTTP_DISABLE_REDIRECTS|WINHTTP_DISABLE_AUTHENTICATION;
     if(!request.handle||!WinHttpSetOption(request.handle,WINHTTP_OPTION_DISABLE_FEATURE,&flags,sizeof(flags))||
-       cancelled||!WinHttpSendRequest(request.handle,nullptr,0,nullptr,0,0,0)||
-       !WinHttpReceiveResponse(request.handle,nullptr))return {};
+       cancelled)return {};
+    if(!WinHttpSendRequest(request.handle,nullptr,0,nullptr,0,0,0)||
+       !WinHttpReceiveResponse(request.handle,nullptr))return network_error(GetLastError());
     DWORD status=0,size=sizeof(status);
     if(!WinHttpQueryHeaders(request.handle,WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,
-       nullptr,&status,&size,nullptr)||status!=200)return {};
+       nullptr,&status,&size,nullptr))return network_error(GetLastError());
+    if(status!=200){
+        // Defer to the next user-initiated study if the server requests a delay.
+        size=0;
+        const bool no_delay=!WinHttpQueryHeaders(request.handle,WINHTTP_QUERY_CUSTOM,L"Retry-After",
+            nullptr,&size,nullptr)&&GetLastError()==ERROR_WINHTTP_HEADER_NOT_FOUND;
+        return Download::http(status,!no_delay);
+    }
     std::string body;
     const auto start=GetTickCount64();
     while(!cancelled && GetTickCount64()-start<8000) {
         char chunk[16384];
         DWORD got=0;
-        if(!WinHttpReadData(request.handle,chunk,sizeof(chunk),&got)||body.size()+got>byte_limit)return {};
+        if(!WinHttpReadData(request.handle,chunk,sizeof(chunk),&got))return network_error(GetLastError());
+        if(body.size()+got>byte_limit)return Download::State::Oversize;
         if(!got)return body;
         body.append(chunk,got);
     }
-    return {};
+    return cancelled?Download{}:Download{Download::State::Temporary};
 }
 #else
-inline std::string download(unsigned,const std::atomic<bool>&){return {};}
+inline Download download(unsigned,const std::atomic<bool>&){return {};}
 #endif
 
 // Extract a short printable passage, never headers, scripts or whole pages.
@@ -109,7 +151,15 @@ inline std::string extract(const Source& source,std::string_view page) {
 struct Findings {
     std::vector<KnowledgeMatch> references;
     std::string audit;
-    unsigned downloaded=0,cached=0,unavailable=0;
+    unsigned downloaded=0,cached=0,unavailable=0,retries=0;
+    std::string missing;
+    std::string summary() const {
+        auto text=std::to_string(downloaded)+" downloaded, "+std::to_string(cached)+
+            " cached, "+std::to_string(unavailable)+" unavailable";
+        if(!missing.empty())text+=" ("+missing+")";
+        if(retries)text+=" / retries "+std::to_string(retries);
+        return text;
+    }
 };
 
 inline Findings gather(const fs::path& dir,const std::atomic<bool>& cancelled,bool refresh,
@@ -119,6 +169,7 @@ inline Findings gather(const fs::path& dir,const std::atomic<bool>& cancelled,bo
     for(unsigned i=0;i<std::size(sources);++i) {
         if(cancelled||!options(dir).online)return {};
         if(i==2&&!gpu_enabled(dir))break;
+        const auto permitted=[&]{return !cancelled&&options(dir).online&&(i!=2||gpu_enabled(dir));};
         const auto& source=sources[i];
         const auto path=dir/(std::string(source.id)+".excerpt");
         std::string excerpt,payload;
@@ -134,11 +185,28 @@ inline Findings gather(const fs::path& dir,const std::atomic<bool>& cancelled,bo
         }
         std::string state="cached";
         if(excerpt.empty()){
-            try{excerpt=extract(source,fetch(i,cancelled));}catch(...){excerpt.clear();}
-            if(cancelled||!options(dir).online)return {};
+            auto request=[&]()->Download{
+                try{return fetch(i,cancelled);}catch(...){return {};}
+            };
+            if(!permitted())return {};
+            auto response=request();
+            if(!permitted())return {};
+            if(response.state==Download::State::Temporary){
+                for(unsigned tick=0;tick<10&&!cancelled;++tick)
+                    std::this_thread::sleep_for(std::chrono::milliseconds(25));
+                if(!permitted())return {};
+                ++result.retries;
+                result.audit+=std::string(source.title)+" retry after "+response.reason()+"\r\n";
+                response=request();
+                if(!permitted())return {};
+            }
+            if(response.state==Download::State::Received)excerpt=extract(source,response.page);
             if(excerpt.empty()){
                 ++result.unavailable;
-                result.audit+="Unavailable: "+source.url()+"\r\n";
+                if(!result.missing.empty())result.missing+=", ";
+                result.missing+=source.title;
+                result.audit+=std::string(source.title)+" unavailable ("+response.reason()+")\r\n"+
+                    source.url()+"\r\n";
                 continue;
             }
             std::ostringstream out;

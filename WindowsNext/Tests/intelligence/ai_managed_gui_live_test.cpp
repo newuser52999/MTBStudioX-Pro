@@ -604,7 +604,7 @@ static unsigned check_gpu_evidence(const fs::path& dir,bool online,bool restarte
  require(store.load_from_file(dir/"learning.mtblearn"),"load GPU evidence");
  bool dispatch_fault=false,stream_fault=false,informed=false,proposal=false,area=false,direct=false,tiled=false,half=false,quad=false;
  unsigned records=0,comparisons=0,benchmarks=0,vertices=0,incidents=0;
- bool vertex_proposal=false,live_recalled=false;
+ bool vertex_proposal=false,live_recalled=false,model_layout=false;
  unsigned live=0;
  for(const auto& r:store.recall("",StudioDomain::Shared,64,false,RecallPurpose::AllEvidence)){
   if(r.id.find("dx12-live:v1:")==0){
@@ -639,9 +639,12 @@ static unsigned check_gpu_evidence(const fs::path& dir,bool online,bool restarte
              r.provenance.find("local-llm:llama-cpp/mtb-local")==0;
    ++records;
    require(!r.verified&&r.outcome==LearningOutcome::Partial,"promoted model proposal");
-   proposal|=r.provenance.find("local-llm:llama-cpp/mtb-local")==0&&
-             (r.provenance.find("reference=web:microsoft:")!=std::string::npos)==online&&
-             r.provenance.find("layout=local-llm:")!=std::string::npos;
+   const bool model=r.provenance.find("local-llm:llama-cpp/mtb-local")==0&&
+       r.provenance.find("layout=local-llm:")!=std::string::npos;
+   const bool referenced=r.provenance.find("reference=web:microsoft:")!=std::string::npos;
+   require(online||!referenced,"unexpected Microsoft HLSL reference in offline DX12 study");
+   model_layout|=model;
+   proposal|=model&&referenced==online;
   }
   if(r.id.find("dx12-bench:v1:")==0){
    ++records;
@@ -672,7 +675,11 @@ static unsigned check_gpu_evidence(const fs::path& dir,bool online,bool restarte
  std::wcout<<L"Verified tile configurations = "<<comparisons<<std::endl;
  require(dispatch_fault==restarted&&stream_fault==restarted&&informed==restarted,"missing local model failure research");
  require(benchmarks==comparisons*4,"missing per-workload evidence");
- require(proposal&&area&&direct&&tiled&&half&&quad,"missing research or GPU experiment");
+ require(area&&direct&&tiled&&half&&quad,"missing verified DX12 shader measurements");
+ require(model_layout,"missing local model DX12 shader or tile layout proposal");
+ require(proposal,"online DX12 research missing Microsoft HLSL attribution. Check public sources and Retest.");
+ std::wcout<<L"PASS verified DX12 shaders and local layout proposal, Microsoft HLSL reference "
+           <<(online?L"attributed":L"disabled")<<std::endl;
  return records;
 }
 
