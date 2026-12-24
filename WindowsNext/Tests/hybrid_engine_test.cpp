@@ -145,9 +145,14 @@ int main(){
    make_evidence(EvidenceKind::ProvenanceAudit);
   } else {
    make_evidence(EvidenceKind::AutomatedTest);
-   if(spec.evidence_policy==EvidencePolicy::AutomatedAndHumanReview)
-    make_evidence(spec.domain==EngineDomain::MusicAudio?
-                  EvidenceKind::AudioReview:EvidenceKind::VisualReview);
+   if(spec.evidence_policy==EvidencePolicy::AutomatedAndVisualReview)
+    make_evidence(EvidenceKind::VisualReview);
+   else if(spec.evidence_policy==EvidencePolicy::AutomatedAndAudioReview)
+    make_evidence(EvidenceKind::AudioReview);
+   else if(spec.evidence_policy==EvidencePolicy::AutomatedAndVisualAudioReview) {
+    make_evidence(EvidenceKind::VisualReview);
+    make_evidence(EvidenceKind::AudioReview);
+   }
   }
   aaa_assessments.push_back({spec.id,GateOutcome::Pass,std::move(evidence),
                              "HybridEngine focused evidence fixture."});
