@@ -39,6 +39,7 @@ QImage wait_picture(QLabel* picture){
 // The portable and installed copies run this without a hardware GL context.
 // The 1 s fixture has a red upper half until 500 ms, then a green one.
 bool smoke(QString& report){
+ if(!test_encoder_recovery(report))return false;
  QTemporaryDir dir;
  if(!dir.isValid())return false;
  EditorDocument doc;
@@ -151,7 +152,7 @@ int test(const QString& output,int quality,bool require_gpu){
    timed_out=true;
    log<<"Render timed out"<<Qt::endl;
    dialog->reject();
-  }else if(progress&&progress->value()/24>last_frame){
+  }else if(progress&&progress->value()/24!=last_frame){
    last_frame=progress->value()/24;
    log<<"Frame "<<progress->value()<<" / "<<progress->maximum()<<Qt::endl;
   }
@@ -164,6 +165,7 @@ int test(const QString& output,int quality,bool require_gpu){
  VERIFY(!timed_out);
  log<<"Film renderer "<<info.driver<<Qt::endl;
  log<<"Encoder "<<info.codec<<Qt::endl;
+ if(!info.fallback.isEmpty())log<<"Encoder fallback "<<info.fallback<<Qt::endl;
  VERIFY(id!=0);
  if(require_gpu)VERIFY(info.hardware());
  VERIFY(doc.session().assets().records().size()==2);

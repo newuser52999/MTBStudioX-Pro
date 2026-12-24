@@ -66,12 +66,13 @@ int main(int argc,char** argv){
 
  if(parser.isSet(cinema_gpu)){
   const QDir root(parser.value(cinema_gpu));
+  int result=0;
   for(int i=2;i<=5;++i){
    const auto folder=root.filePath(i==2?"1080p":i==3?"1440p":i==4?"4k":"8k");
    const auto code=mtb::editor::cinema::test(folder,i,true);
-   if(code)return code;
+   if(code&&!result)result=code; // Keep testing the remaining resolutions.
   }
-  return 0;
+  return result;
  }
  if(parser.isSet(cinema_8k))return mtb::editor::cinema::test(parser.value(cinema_8k),5);
  if(parser.isSet(cinema_uhd))return mtb::editor::cinema::test(parser.value(cinema_uhd),4);
