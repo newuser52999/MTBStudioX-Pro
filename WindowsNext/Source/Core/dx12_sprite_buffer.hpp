@@ -36,11 +36,11 @@ inline D3D12_RESOURCE_DESC vertex_description(UINT bytes){
 // to keep room for a growing batch. Unknown and invalid sizes opt out.
 inline bool same_vertex_allocation(ID3D12Device* device){
  if(!device)return false;
- const auto small=vertex_description(6*sizeof(Vertex));
- const auto large=vertex_description(live_vertices*sizeof(Vertex));
- const auto a=device->GetResourceAllocationInfo(0,1,&small);
- const auto b=device->GetResourceAllocationInfo(0,1,&large);
- return a.SizeInBytes>=large.Width&&a.SizeInBytes!=(std::numeric_limits<UINT64>::max)()&&
+ const auto single_sprite=vertex_description(6*sizeof(Vertex));
+ const auto full_batch=vertex_description(live_vertices*sizeof(Vertex));
+ const auto a=device->GetResourceAllocationInfo(0,1,&single_sprite);
+ const auto b=device->GetResourceAllocationInfo(0,1,&full_batch);
+ return a.SizeInBytes>=full_batch.Width&&a.SizeInBytes!=(std::numeric_limits<UINT64>::max)()&&
         a.SizeInBytes==b.SizeInBytes&&a.Alignment==b.Alignment&&a.Alignment;
 }
 inline bool allocate_vertices(ID3D12Device* device,const VertexBatch& batch,Dx12SpriteBuffer& output,
