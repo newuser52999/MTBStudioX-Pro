@@ -70,9 +70,12 @@ Result execute(const Request& request) {
  const auto bwrap=fs::path("/usr/bin/bwrap");
  if(!fs::exists(bwrap)) {result.status=Status::RuntimeUnavailable;result.message="bubblewrap (/usr/bin/bwrap) is required; no unsandboxed fallback is permitted";return result;}
  int out_pipe[2]{-1,-1},err_pipe[2]{-1,-1};
- if(pipe2(out_pipe,O_CLOEXEC|O_NONBLOCK)!=0||pipe2(err_pipe,O_CLOEXEC|O_NONBLOCK)!=0) {
-  if(out_pipe[0]>=0){close(out_pipe[0]);close(out_pipe[1]);}
-  result.status=Status::LaunchFailed;result.message="failed to create output pipes";return result;
+ if(pipe2(out_pipe,O_CLOEXEC|O_NONBLOCK)!=0) {
+  result.status=Status::LaunchFailed;result.message="failed to create stdout pipe";return result;
+ }
+ if(pipe2(err_pipe,O_CLOEXEC|O_NONBLOCK)!=0) {
+  close(out_pipe[0]);close(out_pipe[1]);
+  result.status=Status::LaunchFailed;result.message="failed to create stderr pipe";return result;
  }
  const auto started=std::chrono::steady_clock::now();
  const pid_t pid=fork();
