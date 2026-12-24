@@ -13,6 +13,7 @@ namespace mtb::platformer::ori {
 struct Tuning {
     double gravity_up=36.0, gravity_down=52.0, apex_band=2.2, apex_scale=0.45;
     double jump_cut_scale=0.5;
+    double wall_slide_speed=5.0, wall_jump_horizontal_speed=9.0, wall_jump_vertical_speed=15.0;
     double bash_speed=23.5, target_deflect_speed=12.0;
     double grapple_reel_speed=18.0, grapple_detach_pop=5.0;
     double launch_speed=20.0, launch_energy_cost=1.0;
@@ -34,7 +35,9 @@ struct Shards {
 inline bool finite(const Tuning& t) noexcept {
     return std::isfinite(t.gravity_up)&&std::isfinite(t.gravity_down)&&
         std::isfinite(t.apex_band)&&std::isfinite(t.apex_scale)&&
-        std::isfinite(t.jump_cut_scale)&&std::isfinite(t.bash_speed)&&
+        std::isfinite(t.jump_cut_scale)&&std::isfinite(t.wall_slide_speed)&&
+        std::isfinite(t.wall_jump_horizontal_speed)&&std::isfinite(t.wall_jump_vertical_speed)&&
+        std::isfinite(t.bash_speed)&&
         std::isfinite(t.target_deflect_speed)&&std::isfinite(t.grapple_reel_speed)&&
         std::isfinite(t.grapple_detach_pop)&&std::isfinite(t.launch_speed)&&
         std::isfinite(t.launch_energy_cost)&&std::isfinite(t.max_energy)&&
@@ -42,7 +45,8 @@ inline bool finite(const Tuning& t) noexcept {
         std::isfinite(t.heal_energy_cost)&&std::isfinite(t.heal_life_gain)&&
         std::isfinite(t.max_life)&&t.gravity_up>=0&&t.gravity_down>=0&&
         t.apex_band>=0&&t.apex_scale>=0&&t.jump_cut_scale>=0&&
-        t.jump_cut_scale<=1&&t.bash_speed>=0&&t.target_deflect_speed>=0&&
+        t.jump_cut_scale<=1&&t.wall_slide_speed>=0&&
+        t.wall_jump_horizontal_speed>=0&&t.wall_jump_vertical_speed>=0&&t.bash_speed>=0&&t.target_deflect_speed>=0&&
         t.grapple_reel_speed>=0&&t.launch_speed>=0&&t.launch_energy_cost>=0&&
         t.max_energy>=0&&t.melee_energy_gain>=0&&t.spike_energy_cost>=0&&
         t.heal_energy_cost>=0&&t.heal_life_gain>=0&&t.max_life>=0;
@@ -116,6 +120,34 @@ inline bool step(Motion& state,const Tuning& ori,const ::mtb::platformer::Tuning
     Motion candidate=state;
     if(!step_unchecked(candidate,ori,base,input,jump_released,dt))return false;
     state=candidate;
+    return true;
+}
+
+// Contact is supplied by the host's collision query; normal_x is -1 for a
+// wall on the left and +1 for a wall on the right. No geometry is guessed here.
+inline bool wall_slide(Motion& player,bool touching_wall,int normal_x,
+                       const Tuning& t) noexcept {
+    if(!finite(t)||!finite(player)||normal_x < -1||normal_x > 1)return false;
+    if(!touching_wall||normal_x==0||player.grounded)return true;
+    Motion next=player;
+    next.vy=std::clamp(next.vy,-t.wall_slide_speed,t.wall_slide_speed);
+    next.grounded=false;
+    if(!finite(next))return false;
+    player=next;
+    return true;
+}
+inline bool wall_jump(Motion& player,bool touching_wall,int normal_x,
+                      const Tuning& t) noexcept {
+    if(!finite(t)||!finite(player)||normal_x < -1||normal_x > 1)return false;
+    if(!touching_wall||normal_x==0||player.grounded)return false;
+    Motion next=player;
+    next.vx=static_cast<double>(normal_x)*t.wall_jump_horizontal_speed;
+    next.vy=-t.wall_jump_vertical_speed;
+    next.grounded=false;
+    next.coyote_left=0;
+    next.jump_buffer_left=0;
+    if(!finite(next))return false;
+    player=next;
     return true;
 }
 
