@@ -87,7 +87,9 @@ int main() {
         output.write(bytes.data(),static_cast<std::streamsize>(bytes.size()));
         if(!output.good()) return 16;
     }
-    const auto corrupt_result=load_learning_ledger(corrupt_path);\n    if(corrupt_result.status!=LedgerReadStatus::ChecksumMismatch||\n       !corrupt_result.entries.empty()||corrupt_result.records_loaded!=0u) return 17;
+    const auto corrupt_result=load_learning_ledger(corrupt_path);
+    if(corrupt_result.status!=LedgerReadStatus::ChecksumMismatch||
+       !corrupt_result.entries.empty()||corrupt_result.records_loaded!=0u) return 17;
 
     const std::string missing="mtb_hi_missing_ledger_dir/file.log";
     if(load_learning_ledger(missing).status!=LedgerReadStatus::OpenError) return 18;
