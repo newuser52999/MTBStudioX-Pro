@@ -31,11 +31,11 @@ int main() {
  if(preview_txt("doc","src","# A\nx\n# B\ny",sections).status!=TextImportStatus::TooManySections) return 11;
  TextImportLimits section{}; section.maximum_section_bytes=4;
  if(preview_txt("doc","src","# A\nlong text",section).status!=TextImportStatus::SectionTooLarge) return 12;
- if(preview_txt("doc","src",std::string("bad\\xff",4)).status!=TextImportStatus::InvalidUtf8) return 13;
- if(preview_txt("doc","src",std::string("a\\0b",3)).status!=TextImportStatus::UnsupportedControl) return 14;
+ if(preview_txt("doc","src",std::string("bad\xff",4)).status!=TextImportStatus::InvalidUtf8) return 13;
+ if(preview_txt("doc","src",std::string("a\0b",3)).status!=TextImportStatus::UnsupportedControl) return 14;
  if(preview_txt("doc","src"," \r\n\t").status!=TextImportStatus::EmptyDocument) return 15;
  if(preview_txt("","src","x").status!=TextImportStatus::InvalidInput) return 16;
  std::remove(path.c_str());
- std::cout<<"text_import_tests: 16 checks passed\\n";
+ std::cout<<"text_import_tests: 16 checks passed\n";
  return 0;
 }
