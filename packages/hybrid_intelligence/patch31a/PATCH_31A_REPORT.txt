@@ -14,7 +14,8 @@ ADDED
 - Candidate recommendation only when the confidence interval's lower bound clears the configured material-improvement threshold.
 - NoMaterialImprovement when the upper bound is below threshold; Inconclusive when the interval overlaps it.
 - Bounded input sizes and finite, positive measurements.
-- Eleven standalone regression checks and a standalone CMake/CTest target.
+- Twelve standalone regression checks and a standalone CMake/CTest target.
+- Hard maximum of 4,096 matched blocks before allocating comparison buffers.
 
 METHODOLOGY
 The block IDs establish pairing: baseline[i] and candidate[i] must use the same workload seed/input and machine-state block. Callers must randomize or counterbalance execution order within blocks and keep preparation outside the timed region. The interval is exact under independent, identically distributed paired blocks; it does not correct dishonest metadata, thermal confounding, adaptive repeated peeking or multiple-comparison bias.
