@@ -25,7 +25,7 @@ struct BuildFeedbackReport {
 class BuildFeedbackLoop {
     const BuildPlan& plan_;
     diagnostics::DefectTriage& triage_;
-    ai::EvidenceGatedIntelligence& intelligence_;
+    ::mtb::ai::EvidenceGatedIntelligence& intelligence_;
 
     static const char* stage_name(Stage stage) {
         switch (stage) {
@@ -40,18 +40,18 @@ class BuildFeedbackLoop {
 public:
     BuildFeedbackLoop(const BuildPlan& plan,
                       diagnostics::DefectTriage& triage,
-                      ai::EvidenceGatedIntelligence& intelligence)
+                      ::mtb::ai::EvidenceGatedIntelligence& intelligence)
         : plan_(plan), triage_(triage), intelligence_(intelligence) {}
 
     BuildFeedbackReport record(const BuildJob& job,
                                const JobResult& result,
                                const std::vector<diagnostics::NormalizedDiagnostic>& normalized,
-                               ai::StudioDomain studio,
+                               ::mtb::ai::StudioDomain studio,
                                const std::string& run_id,
                                std::uint64_t recorded_tick) {
         BuildFeedbackReport report;
         if (run_id.empty() || run_id.size() > 128 ||
-            static_cast<unsigned>(studio) > static_cast<unsigned>(ai::StudioDomain::Simulation)) {
+            static_cast<unsigned>(studio) > static_cast<unsigned>(::mtb::ai::StudioDomain::Simulation)) {
             report.reason = "Invalid run ID or studio domain.";
             return report;
         }
@@ -81,18 +81,18 @@ public:
             if (ingested.duplicate) ++report.duplicate_diagnostics;
         }
 
-        ai::StrategyEvidence evidence;
+        ::mtb::ai::StrategyEvidence evidence;
         evidence.evidence_id = "build:" + run_id + ":" + job.job_id;
         evidence.strategy_id = "build-pipeline:" + job.executable + ":" + stage_name(job.stage);
         evidence.studio = studio;
         evidence.kind = job.stage == Stage::StaticAnalysis
-            ? ai::EvidenceKind::StaticAnalysis
-            : (job.stage == Stage::Test ? ai::EvidenceKind::IntegrationTest
-                                        : ai::EvidenceKind::UnitTest);
+            ? ::mtb::ai::EvidenceKind::StaticAnalysis
+            : (job.stage == Stage::Test ? ::mtb::ai::EvidenceKind::IntegrationTest
+                                        : ::mtb::ai::EvidenceKind::UnitTest);
         evidence.outcome = result.state == JobState::Passed
-            ? ai::EvidenceOutcome::Passed
+            ? ::mtb::ai::EvidenceOutcome::Passed
             : (result.state == JobState::Failed || result.state == JobState::TimedOut
-                ? ai::EvidenceOutcome::Failed : ai::EvidenceOutcome::Partial);
+                ? ::mtb::ai::EvidenceOutcome::Failed : ::mtb::ai::EvidenceOutcome::Partial);
         evidence.run_id = run_id;
         evidence.suite = stage_name(job.stage);
         evidence.source_revision = job.source_revision;
