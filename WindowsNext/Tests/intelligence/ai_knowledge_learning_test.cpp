@@ -258,6 +258,46 @@ int main() {
   check(recalled.size() == 1 && recalled.front().root_cause == "integral-windup",
     "Verified failure explanation remains available in failure-lesson retrieval");
 
+  EnhancedEpisodicMemoryStore promotion_store(4);
+  AlgorithmLearningRecord experimental;
+  experimental.id = "lr:promotion-experiment";
+  experimental.studio = StudioDomain::Game;
+  experimental.algorithm_id = "algo:adaptive-pathfinder";
+  experimental.outcome = LearningOutcome::Succeeded;
+  experimental.verified = false;
+  experimental.quality_score = 0.55;
+  experimental.tick = 10;
+  experimental.why_explanation = "Adaptive pathfinder benchmark candidate.";
+  check(promotion_store.record(experimental),
+    "Record initial unverified algorithm experiment");
+
+  auto verified_promotion = experimental;
+  verified_promotion.id = "lr:promotion-verified";
+  verified_promotion.verified = true;
+  verified_promotion.quality_score = 0.92;
+  verified_promotion.tick = 20;
+  bool promotion_deduped = false;
+  check(promotion_store.record(verified_promotion, &promotion_deduped) &&
+        promotion_deduped && promotion_store.size() == 1,
+    "Same implementation is promoted in place when stronger evidence arrives");
+  const auto promoted = promotion_store.recall(
+      "adaptive pathfinder", StudioDomain::Game, 4, true,
+      RecallPurpose::CandidateAlgorithms);
+  check(promoted.size() == 1 && promoted.front().verified &&
+        promoted.front().quality_score == 0.92 && promoted.front().tick == 20,
+    "Verified promotion is visible to candidate retrieval without duplicate records");
+
+  auto weaker_replay = experimental;
+  weaker_replay.id = "lr:promotion-stale-replay";
+  weaker_replay.tick = 5;
+  weaker_replay.quality_score = 0.4;
+  bool stale_deduped = false;
+  check(!promotion_store.record(weaker_replay, &stale_deduped) &&
+        stale_deduped && promotion_store.size() == 1 &&
+        promotion_store.recall("adaptive pathfinder", StudioDomain::Game, 1, true,
+          RecallPurpose::CandidateAlgorithms).front().quality_score == 0.92,
+    "Stale duplicate cannot downgrade promoted verification or quality evidence");
+
   EnhancedEpisodicMemoryStore retrieval_store(8);
   AlgorithmLearningRecord implementation_record;
   implementation_record.id = "lr:implementation-reference";
