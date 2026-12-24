@@ -1,5 +1,8 @@
 #include "../Source/Core/hybrid_engine.hpp"
 #include "../Source/Core/local_llm_provider.hpp"
+#include "../Source/Core/intelligence/experiment_aaa_quality_rubric.hpp"
+#include <utility>
+#include <vector>
 int main(){
  using namespace mtb;
  hybrid::HybridEngine host;
@@ -115,7 +118,9 @@ int main(){
  engine_llm_cfg.base_url="http://localhost:52625";
  engine_llm_cfg.model_id="llama3.2:1b";
  engine_llm_cfg.enabled=true;
- ai::LocalLlmProvider engine_llm(engine_llm_cfg,[](const ai::LocalHttpRequest& r)->ai::LocalHttpResponse{
+ std::string captured_engine_body;
+ ai::LocalLlmProvider engine_llm(engine_llm_cfg,[&](const ai::LocalHttpRequest& r)->ai::LocalHttpResponse{
+  captured_engine_body=r.body;
   if(r.url!="http://localhost:52625/v1/chat/completions")return {404,""};
   return {200,"{\"choices\":[{\"message\":{\"content\":\"Local model grounded game stage guidance.\"}}]}"};
  });
@@ -124,5 +129,53 @@ int main(){
  if(!engine_llm_reply.ok||engine_llm_reply.used_remote||engine_llm_reply.used_offline_fallback||
     engine_llm_reply.provider!=ai::Provider::LocalCpu||
     engine_llm_reply.provenance!="local-llm:fastflowlm/llama3.2:1b")return 40;
+ const auto aaa_game_reply=ai_host.query_ai({"AAA readiness review for the game engine","game"});
+ if(!aaa_game_reply.ok||captured_engine_body.find("game.frame_pacing")==std::string::npos||
+    captured_engine_body.find("core.crash_recovery")==std::string::npos||
+    captured_engine_body.find("audio.clipping_noise")!=std::string::npos)return 44;
+ const auto aaa_all_reply=ai_host.query_ai({"AAA readiness review for all engines","shared"});
+ if(!aaa_all_reply.ok||captured_engine_body.find("anime.motion_continuity")==std::string::npos||
+    captured_engine_body.find("audio.clipping_noise")==std::string::npos||
+    captured_engine_body.find("video.frame_integrity")==std::string::npos||
+    captured_engine_body.find("export.package_reopen")==std::string::npos)return 45;
+
+ // AAA quality understanding: the Hybrid Engine must not label a domain release-ready
+ // until every SharedCore + selected Game gate has target/build-matched evidence.
+ using namespace ai::v2::quality;
+ AaaProfile aaa_profile{"game-aaa", "AMD-890M-32GB-Windows-DX12",
+                        "hybrid-test-build", {EngineDomain::Game}};
+ std::vector<GateAssessment> aaa_assessments;
+ for(const auto& spec:kRequirements) {
+  if(spec.domain!=EngineDomain::SharedCore&&spec.domain!=EngineDomain::Game)continue;
+  std::vector<EvidenceRecord> evidence;
+  const auto make_evidence=[&](EvidenceKind kind) {
+   evidence.push_back({kind,std::string("hybrid-engine-test:")+spec.key,
+                       aaa_profile.target_id,aaa_profile.build_revision});
+  };
+  if(spec.evidence_policy==EvidencePolicy::ProvenanceAudit) {
+   make_evidence(EvidenceKind::ProvenanceAudit);
+  } else {
+   make_evidence(EvidenceKind::AutomatedTest);
+   if(spec.evidence_policy==EvidencePolicy::AutomatedAndVisualReview)
+    make_evidence(EvidenceKind::VisualReview);
+   else if(spec.evidence_policy==EvidencePolicy::AutomatedAndAudioReview)
+    make_evidence(EvidenceKind::AudioReview);
+   else if(spec.evidence_policy==EvidencePolicy::AutomatedAndVisualAudioReview) {
+    make_evidence(EvidenceKind::VisualReview);
+    make_evidence(EvidenceKind::AudioReview);
+   }
+  }
+  aaa_assessments.push_back({spec.id,GateOutcome::Pass,std::move(evidence),
+                             "HybridEngine focused evidence fixture."});
+ }
+ const auto aaa_ready=evaluate_aaa_readiness(aaa_profile,aaa_assessments);
+ if(aaa_ready.readiness!=Readiness::ReadyForRelease||
+    aaa_ready.required_gates!=aaa_ready.passed_gates)return 41;
+ auto aaa_incomplete=aaa_assessments;
+ aaa_incomplete.pop_back();
+ if(evaluate_aaa_readiness(aaa_profile,aaa_incomplete).readiness!=Readiness::Incomplete)return 42;
+ auto aaa_wrong_build=aaa_assessments;
+ aaa_wrong_build.front().evidence.front().build_revision="stale-build";
+ if(evaluate_aaa_readiness(aaa_profile,aaa_wrong_build).readiness!=Readiness::InvalidEvidence)return 43;
  return 0;
 }
