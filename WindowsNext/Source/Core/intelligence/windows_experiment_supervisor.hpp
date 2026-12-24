@@ -31,6 +31,7 @@ struct SupervisedRunReport {
     std::uint32_t active_processes_at_sample = 0;
     bool process_tree_termination_requested = false;
     bool process_signalled = false;
+    bool output_streams_drained_to_eof = false;
     bool output_capture_complete = false;
     bool descendant_processes_terminated = false;
     std::uint64_t stdout_bytes_observed = 0;
@@ -128,10 +129,18 @@ public:
             report.stderr_truncated = err.truncated;
             report.stdout_sha256 = out.sha256_captured_bytes;
             report.stderr_sha256 = err.sha256_captured_bytes;
+            report.output_streams_drained_to_eof = run.output->drained_to_eof();
             report.output_capture_complete = run.output->complete();
-            report.output_capture_status = report.output_capture_complete
-                ? "Complete; both streams reached EOF and SHA-256 finalised."
-                : "Incomplete; inspect per-stream drain errors and finalisation status.";
+            if (report.output_capture_complete) {
+                report.output_capture_status =
+                    "Complete; all stream bytes retained and SHA-256 digests cover complete streams.";
+            } else if (report.output_streams_drained_to_eof) {
+                report.output_capture_status =
+                    "Drained to EOF but truncated; SHA-256 digests cover captured bytes only.";
+            } else {
+                report.output_capture_status =
+                    "Incomplete; inspect per-stream drain errors and finalisation status.";
+            }
         } else {
             report.output_capture_status = "Unavailable; no output drain session attached.";
         }
