@@ -790,6 +790,10 @@ if(WIN32 AND BUILD_TESTING)
  add_executable(cpu_monitor_test Tests/cpu_monitor_test.cpp)
  target_compile_features(cpu_monitor_test PRIVATE cxx_std_17)
  add_test(NAME cpu_monitor_test COMMAND cpu_monitor_test)
+endif()
+
+# NPU detection header must compile and run on every supported platform.
+if(BUILD_TESTING)
  add_executable(npu_detection_test Tests/npu_detection_test.cpp)
  target_compile_features(npu_detection_test PRIVATE cxx_std_17)
  add_test(NAME npu_detection_test COMMAND npu_detection_test)
