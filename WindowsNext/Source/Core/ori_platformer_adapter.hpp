@@ -128,12 +128,12 @@ inline bool step(Motion& state,const Tuning& ori,const ::mtb::platformer::Tuning
  // the wall is on its right. Simultaneous side hits are ambiguous and rejected.
 inline bool wall_normal_from_resolution(bool hit_left,bool hit_right,int& normal_x) noexcept {
     if(hit_left==hit_right)return false;
-    normal_x=hit_left?-1:1;
+    normal_x=hit_left?1:-1;
     return true;
 }
 
-// Contact is supplied by the host's collision query; normal_x is -1 for a
-// wall on the left and +1 for a wall on the right. No geometry is guessed here.
+// Contact is supplied by the host's collision query; normal_x is +1 for a
+// wall on the left and -1 for a wall on the right. No geometry is guessed here.
 inline bool wall_slide(Motion& player,bool touching_wall,int normal_x,
                        const Tuning& t) noexcept {
     if(!finite(t)||!finite(player)||normal_x < -1||normal_x > 1)return false;
@@ -170,7 +170,7 @@ inline bool bash_release(Motion& player,TargetMotion& target,
        !std::isfinite(target.vy)||!std::isfinite(aim_x)||!std::isfinite(aim_y))
         return false;
     const double n=std::hypot(aim_x,aim_y);
-    if(n<1e-9)return false;
+    if(!std::isfinite(n)||n<1e-9)return false;
     const double ux=aim_x/n, uy=aim_y/n;
     Motion next_player=player;
     TargetMotion next_target=target;
@@ -190,7 +190,7 @@ inline bool launch(Motion& player,CombatState& combat,double dx,double dy,
        !std::isfinite(dx)||!std::isfinite(dy)||combat.energy<t.launch_energy_cost)
         return false;
     const double n=std::hypot(dx,dy);
-    if(n<1e-9)return false;
+    if(!std::isfinite(n)||n<1e-9)return false;
     CombatState next_combat=combat;
     Motion next_player=player;
     next_combat.energy-=t.launch_energy_cost;
@@ -208,6 +208,7 @@ inline bool grapple_reel(Motion& player,double anchor_x,double anchor_y,
         return false;
     const double dx=anchor_x-player.x,dy=anchor_y-player.y;
     const double n=std::hypot(dx,dy);
+    if(!std::isfinite(n))return false;
     if(n<1e-9)return true;
     const double distance=std::min(n,t.grapple_reel_speed*dt);
     Motion next=player;
