@@ -194,7 +194,7 @@ int main(){
  const auto bound_aaa=make_bound_evidence_verifier(
   [&](const AaaProfile&,const RequirementSpec& spec,ResolvedGateAssessment& resolved){
    for(const auto& a:trusted_aaa_snapshot)if(a.requirement==spec.id){
-    resolved={aaa_profile.profile_id,aaa_profile.target_id,aaa_profile.build_revision,a};
+    resolved={aaa_profile.profile_id,aaa_profile.target_id,aaa_profile.build_revision,a,aaa_profile.required_domains};
     return true;
    }
    return false;
@@ -206,6 +206,17 @@ int main(){
  if(evaluate_aaa_readiness(aaa_profile,relabel,bound_aaa).readiness!=Readiness::InvalidEvidence)return 56;
  auto altered_outcome=aaa_assessments;altered_outcome.front().outcome=GateOutcome::Fail;
  if(evaluate_aaa_readiness(aaa_profile,altered_outcome,bound_aaa).readiness!=Readiness::InvalidEvidence)return 57;
+ auto narrowed=aaa_profile;narrowed.required_domains={EngineDomain::SharedCore};
+ std::vector<GateAssessment> core_claims;
+ for(const auto& a:aaa_assessments)
+  if(find_requirement(a.requirement)->domain==EngineDomain::SharedCore)core_claims.push_back(a);
+ const auto narrowed_result=evaluate_aaa_readiness(narrowed,core_claims,bound_aaa);
+ if(narrowed_result.readiness!=Readiness::InvalidEvidence||narrowed_result.passed_gates!=0)return 58;
+ auto equivalent_scope=aaa_profile;
+ equivalent_scope.required_domains={EngineDomain::SharedCore,EngineDomain::Game,EngineDomain::Game};
+ if(evaluate_aaa_readiness(equivalent_scope,aaa_assessments,bound_aaa).readiness!=Readiness::ReadyForRelease)return 59;
+ if(captured_engine_body.find("full domain scope")==std::string::npos||
+    captured_engine_body.find("attestation proves origin")==std::string::npos)return 60;
  const auto no_verifier=evaluate_aaa_readiness(aaa_profile,aaa_assessments);
  if(no_verifier.readiness!=Readiness::Incomplete||no_verifier.passed_gates!=0||
     no_verifier.incomplete_gates!=no_verifier.required_gates)return 52;

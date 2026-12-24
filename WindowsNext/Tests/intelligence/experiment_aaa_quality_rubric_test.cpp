@@ -78,7 +78,7 @@ int main() {
             const auto it = std::find_if(trusted_snapshot.begin(), trusted_snapshot.end(),
                 [&](const GateAssessment& a) { return a.requirement == spec.id; });
             if (it == trusted_snapshot.end()) return false;
-            resolved = {profile.profile_id, profile.target_id, profile.build_revision, *it};
+            resolved = {profile.profile_id, profile.target_id, profile.build_revision, *it, profile.required_domains};
             return true;
         });
     check(evaluate_aaa_readiness(profile, assessments, bound).readiness == Readiness::ReadyForRelease,
@@ -103,6 +103,38 @@ int main() {
     replay_profile.profile_id = "different-profile";
     check(evaluate_aaa_readiness(replay_profile, assessments, bound).readiness == Readiness::InvalidEvidence,
           "Cannot replay a verified gate across profile IDs", failures);
+    // Same identity strings cannot authorize narrowing a full release to a
+    // smaller gate set. Only the independently recorded scope can do that.
+    auto narrowed = profile;
+    narrowed.required_domains = {EngineDomain::Game};
+    std::vector<GateAssessment> narrowed_claims;
+    for (const auto& a : assessments) {
+        const auto* spec = find_requirement(a.requirement);
+        if (spec->domain == EngineDomain::Game || spec->domain == EngineDomain::SharedCore)
+            narrowed_claims.push_back(a);
+    }
+    const auto narrowed_result = evaluate_aaa_readiness(narrowed, narrowed_claims, bound);
+    check(narrowed_result.readiness == Readiness::InvalidEvidence &&
+          narrowed_result.passed_gates == 0 &&
+          narrowed_result.invalid_evidence_gates == narrowed_result.required_gates,
+          "Same profile ID cannot replay a full-scope authority into a smaller profile", failures);
+    auto reordered = profile;
+    std::reverse(reordered.required_domains.begin(), reordered.required_domains.end());
+    reordered.required_domains.push_back(EngineDomain::SharedCore);
+    reordered.required_domains.push_back(EngineDomain::Game);
+    check(evaluate_aaa_readiness(reordered, assessments, bound).readiness == Readiness::ReadyForRelease,
+          "Canonical scope tolerates order, duplicates and explicit SharedCore", failures);
+    const auto unscoped = make_bound_evidence_verifier(
+        [&](const AaaProfile&, const RequirementSpec&, ResolvedGateAssessment& resolved) {
+            resolved = {profile.profile_id, profile.target_id, profile.build_revision, assessments.front(), {}};
+            return true;
+        });
+    check(!unscoped(profile, kRequirements[0], assessments.front()),
+          "Authority omitting its scope is rejected", failures);
+    auto invalid_scope = profile;
+    invalid_scope.required_domains.push_back(static_cast<EngineDomain>(255));
+    check(evaluate_aaa_readiness(invalid_scope, assessments, bound).readiness == Readiness::InvalidProfile,
+          "Invalid profile domain fails closed before evaluation", failures);
     check(!make_bound_evidence_verifier({}), "Missing resolver cannot confer trust", failures);
     auto unverified = evaluate_aaa_readiness(profile, assessments);
     check(unverified.readiness == Readiness::Incomplete &&

@@ -266,7 +266,7 @@ inline std::string build_aaa_review_context(const std::string& task_domain,
         << "Missing or inconclusive mandatory gates mean NOT VERIFIED. SharedCore gates always apply. "
         << "Verify artifact references against actual records; model-generated identifiers or claims are not evidence. "
         << "Without a trusted artifact verifier, report the gate as unverified, even if IDs and evidence types match. "
-        << "Require independently resolved profile, target, revision, gate, outcome and complete evidence set; never reuse another gate or build as proof. ";
+        << "Require independently resolved profile ID, full domain scope, target, revision, gate, outcome and complete evidence set; never reuse another gate, scope or build as proof. A signed build attestation proves origin, not measured performance or artistic quality. ";
     if (!all && selected.empty())
         out << "Review scope is unspecified; ask which engine/profile is being evaluated "
             << "before making a domain or product readiness claim. ";
@@ -359,11 +359,27 @@ using EvidenceVerifier = std::function<bool(const AaaProfile&,
 // and must return the authoritative gate snapshot, not echo a model claim.
 // This adapter binds that snapshot to the submitted assessment; it does not
 // implement cryptographic authentication or confer trust on a learning ledger.
+// Canonical semantic scope: order and repeated domains are immaterial,
+// SharedCore is implicit, and invalid or empty scopes fail closed.
+inline std::uint32_t aaa_domain_mask(const std::vector<EngineDomain>& domains) noexcept {
+    static_assert(static_cast<unsigned>(EngineDomain::Export) < 32, "AAA domain mask width");
+    if (domains.empty()) return 0;
+    std::uint32_t mask = std::uint32_t{1} << static_cast<unsigned>(EngineDomain::SharedCore);
+    for (const auto domain : domains) {
+        const auto index = static_cast<unsigned>(domain);
+        if (index > static_cast<unsigned>(EngineDomain::Export)) return 0;
+        mask |= std::uint32_t{1} << index;
+    }
+    return mask;
+}
+
 struct ResolvedGateAssessment {
     std::string profile_id;
     std::string target_id;
     std::string build_revision;
     GateAssessment assessment;
+    // Independently resolved full profile scope, never copied from the claim.
+    std::vector<EngineDomain> required_domains;
 };
 
 using GateAssessmentResolver = std::function<bool(const AaaProfile&,
@@ -375,13 +391,18 @@ inline EvidenceVerifier make_bound_evidence_verifier(GateAssessmentResolver reso
         const RequirementSpec& spec, const GateAssessment& claim) {
         // Bound the comparison of evidence sets, independent of input order.
         constexpr std::size_t max_records = 256;
-        if (claim.requirement != spec.id || claim.evidence.size() > max_records ||
+        const auto scope = aaa_domain_mask(profile.required_domains);
+        const auto domain = static_cast<unsigned>(spec.domain);
+        if (!scope || domain > static_cast<unsigned>(EngineDomain::Export) ||
+            !(scope & (std::uint32_t{1} << domain)) ||
+            claim.requirement != spec.id || claim.evidence.size() > max_records ||
             !valid_evidence_identity(claim.evidence, profile)) return false;
         ResolvedGateAssessment authoritative;
         if (!resolve(profile, spec, authoritative) ||
             authoritative.profile_id != profile.profile_id ||
             authoritative.target_id != profile.target_id ||
-            authoritative.build_revision != profile.build_revision) return false;
+            authoritative.build_revision != profile.build_revision ||
+            aaa_domain_mask(authoritative.required_domains) != scope) return false;
         const auto& actual = authoritative.assessment;
         if (actual.requirement != spec.id || actual.outcome != claim.outcome ||
             actual.evidence.size() != claim.evidence.size() ||
@@ -406,18 +427,11 @@ inline AaaReadinessReport evaluate_aaa_readiness(
         return report;
     }
 
-    std::vector<EngineDomain> domains = profile.required_domains;
-    if (std::find(domains.begin(), domains.end(), EngineDomain::SharedCore) == domains.end())
-        domains.push_back(EngineDomain::SharedCore);
-    for (const auto domain : domains) {
-        if (static_cast<unsigned>(domain) > static_cast<unsigned>(EngineDomain::Export)) {
-            report.readiness = Readiness::InvalidProfile;
-            return report;
-        }
-    }
-    std::sort(domains.begin(), domains.end(),
-        [](EngineDomain a, EngineDomain b) { return static_cast<unsigned>(a) < static_cast<unsigned>(b); });
-    domains.erase(std::unique(domains.begin(), domains.end()), domains.end());
+    const auto scope = aaa_domain_mask(profile.required_domains);
+    if (!scope) return report;
+    const auto selected = [scope](EngineDomain domain) {
+        return (scope & (std::uint32_t{1} << static_cast<unsigned>(domain))) != 0;
+    };
 
     bool any_failure = false;
     bool any_incomplete = false;
@@ -426,13 +440,13 @@ inline AaaReadinessReport evaluate_aaa_readiness(
     for (const auto& assessment : assessments) {
         const auto* spec = find_requirement(assessment.requirement);
         if (spec == nullptr ||
-            std::find(domains.begin(), domains.end(), spec->domain) == domains.end()) {
+            !selected(spec->domain)) {
             ++report.rejected_assessments;
             any_invalid = true;
         }
     }
     for (const auto& spec : kRequirements) {
-        if (std::find(domains.begin(), domains.end(), spec.domain) == domains.end()) continue;
+        if (!selected(spec.domain)) continue;
         ++report.required_gates;
         const GateAssessment* found = nullptr;
         bool duplicate = false;
