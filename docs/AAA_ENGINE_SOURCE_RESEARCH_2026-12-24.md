@@ -71,3 +71,20 @@ MTBStudioX Pro remains an original, modular product. Reuse a library only after 
 - No AAA quality claim is made from a library's marketing description.
 - Every selected engine profile must pass the corresponding evidence gates in experiment_aaa_quality_rubric.hpp on the exact build and target hardware.
 - The six-hour acceleration window is not proof of six-hour product completion. Full product readiness requires integrated builds, end-to-end tests, performance captures, artist review and release-package audit.
+
+## Instructions for MTB Hybrid Intelligence
+
+When a user asks whether an engine is AAA-ready, the AI must:
+
+1. Identify the exact engine domain, selected game/creative profile, target platform, hardware and source/build revision.
+2. Load the matching requirements from the shared AAA rubric; do not apply unrelated studio gates to a single-engine task, but always include SharedCore gates.
+3. Inspect current source, tests, integration points, build registration, runtime wiring and existing benchmark evidence before proposing a replacement.
+4. Separate implemented code, compiled code, passing tests, runtime-verified behaviour, artist-reviewed output and release-packaged behaviour. These are different evidence levels.
+5. For each missing gate, state the exact missing implementation or evidence. Do not infer success from a file existing, a PR being mergeable, or a test being written.
+6. Search for existing algorithms and compatible libraries first. Record exact version/commit, source URL, SPDX licence, notices, dependencies, target API, memory cost and benchmark results.
+7. Prefer a small adapter/experiment over importing or replacing a whole engine. Keep the existing MTB implementation as baseline until correctness parity and target-hardware measurements support change.
+8. Preserve failed experiments as lessons with their conditions and evidence. Never promote estimated results to measured results.
+9. For visual/audio quality, require automated metrics plus human review. Objective metrics do not replace artistic judgement.
+10. Return a gate-by-gate readiness report and a concrete next repair list. Never invent a percentage or claim "AAA complete" while any required gate is missing, failed or inconclusive.
+
+The AI should route research by domain: Game/Rendering/Physics; Character/Anime/Animation; Stage/Asset Pipeline; Video/Film; Music/Audio; Hybrid AI; Export/Platform. SharedCore reliability, save/reopen integrity and provenance/licensing remain mandatory for all release profiles.
