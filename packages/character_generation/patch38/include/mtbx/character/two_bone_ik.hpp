@@ -45,6 +45,7 @@ inline bool solve_two_bone_ik(const TwoBoneIkInput& input,
     input.lower_length<=epsilon||input.upper_length>1.0e6||
     input.lower_length>1.0e6) return false;
  const procgen::Vec3 to_target=ik_sub(input.target,input.root);
+ if(!finite_ik_vec3(to_target)) return false;
  const double raw_distance=ik_length(to_target);
  if(!std::isfinite(raw_distance)) return false;
  procgen::Vec3 direction=raw_distance>epsilon?
@@ -55,11 +56,16 @@ inline bool solve_two_bone_ik(const TwoBoneIkInput& input,
  if(minimum>maximum) return false;
  const double distance=std::clamp(raw_distance,minimum,maximum);
  procgen::Vec3 bend=ik_sub(input.pole,input.root);
- const double projection=ik_dot(bend,direction);
- if(!std::isfinite(projection)) return false;
- bend={bend.x-direction.x*projection,bend.y-direction.y*projection,
-       bend.z-direction.z*projection};
  if(!finite_ik_vec3(bend)) return false;
+ const double raw_bend_length=ik_length(bend);
+ if(!std::isfinite(raw_bend_length)) return false;
+ if(raw_bend_length>epsilon) {
+  bend={bend.x/raw_bend_length,bend.y/raw_bend_length,bend.z/raw_bend_length};
+  const double projection=ik_dot(bend,direction);
+  if(!std::isfinite(projection)) return false;
+  bend={bend.x-direction.x*projection,bend.y-direction.y*projection,
+        bend.z-direction.z*projection};
+ }
  double bend_length=ik_length(bend);
  if(!std::isfinite(bend_length)) return false;
  if(bend_length<=epsilon) {
