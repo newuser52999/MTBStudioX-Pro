@@ -5,7 +5,7 @@ IMPLEMENTED
 - C++20 sandbox execution API and bounded request/argument validation.
 - Linux backend invokes bubblewrap (/usr/bin/bwrap) without a shell.
 - bubblewrap uses --unshare-all (including network namespace), --die-with-parent, --new-session, read-only system runtime mounts and a workspace-only writable bind.
-- Child process receives RLIMIT_AS, RLIMIT_CPU, RLIMIT_FSIZE, RLIMIT_NOFILE and RLIMIT_NPROC caps plus PR_SET_NO_NEW_PRIVS.
+- Child process receives per-process RLIMIT_AS, RLIMIT_CPU, RLIMIT_FSIZE and RLIMIT_NOFILE caps plus PR_SET_NO_NEW_PRIVS.
 - Wall-clock timeout kills the process group.
 - stdout/stderr are captured with per-stream output caps.
 - Executable and working directory must resolve inside the selected workspace.
@@ -18,7 +18,7 @@ IMPORTANT LIMITATIONS
 - Workspace is writable by the experiment process; callers must create a disposable isolated worktree and exclude protected paths before invoking.
 - Network namespace isolation depends on host kernel/user namespace policy. Bubblewrap failure exits without running the candidate.
 - This API does not itself create a temporary worktree, verify source licences, compile code, run tests, persist results or approve production changes.
-- CPU/memory/process limits use Linux rlimits; enforcement varies by kernel and does not replace cgroups for strict aggregate accounting.
+- CPU/memory/file limits are per-process Linux rlimits; they do not provide strict aggregate accounting across a process tree. A cgroup-backed pids/memory/CPU controller remains required for strict aggregate limits.
 - Compilation and CTest have not yet run.
 
 NEXT
