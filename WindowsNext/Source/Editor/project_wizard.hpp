@@ -21,6 +21,7 @@ Q_SIGNALS:
 private:
  void update_input_page();
  void remember()const;
+ QString read_spec(NewProjectSpec& s)const;
  QLineEdit* name_;QLineEdit* folder_;
  QButtonGroup* framework_;QButtonGroup* mode_;QButtonGroup* input_;
  QComboBox* dimension_;QSpinBox* players_;

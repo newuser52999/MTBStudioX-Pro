@@ -25,6 +25,7 @@
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QImage>
 #include <QInputDialog>
 #include <QKeySequence>
 #include <QLabel>
@@ -933,6 +934,52 @@ int MainWindow::run_self_test(const QString& folder){
  auto shot=[&](const QString& name){QApplication::processEvents();grab().save(root.absoluteFilePath(QStringLiteral("screens/%1.png").arg(name)));};
  connect(&doc_,&EditorDocument::message,this,[&report](const QString& m){report+="  log: "+m+"\n";});
 
+ // Exercise the real Create button without opening a project for each case.
+ {
+  ProjectWizard probe;
+  auto* create=probe.findChild<QPushButton*>("Primary");
+  step("wizard Create button available",create!=nullptr);
+  if(create){
+   NewProjectSpec input,submitted;
+   input.name="Input check";input.parent_folder=folder;
+   int requests=0;
+   connect(&probe,&ProjectWizard::create_requested,&probe,[&](const NewProjectSpec& s){++requests;submitted=s;});
+   auto click=[&](InputSource source,const QString& path,int expected){
+    input.input=source;input.input_path=path;
+    probe.set_spec(input);requests=0;create->click();
+    return requests==expected;
+   };
+   const auto previous=QSettings().value("wizard/folder");
+   step("wizard rejects empty file selection",click(InputSource::Text,"   ",0));
+   step("wizard rejects directory",click(InputSource::Image,folder,0));
+   step("wizard rejects missing model",click(InputSource::Model,root.filePath("missing.glb"),0));
+   step("wizard rejects missing clone",click(InputSource::Clone,root.filePath("missing.mtbx"),0));
+   const auto path=root.absoluteFilePath(QStringLiteral("brief-\u6d4b\u8bd5.txt"));
+   auto text_case=[&](const QByteArray& bytes,int expected){
+    QFile file(path);
+    if(!file.open(QIODevice::WriteOnly)||file.write(bytes)!=bytes.size()||!file.flush())return false;
+    file.close();
+    return click(InputSource::Text,"  "+path+"  ",expected);
+   };
+   step("wizard rejects empty TXT",text_case({},0));
+   step("wizard rejects blank TXT",text_case(" \t\r\n",0));
+   step("wizard rejects invalid UTF-8",text_case(QByteArray::fromHex("61ff"),0));
+   step("wizard rejects truncated UTF-8",text_case(QByteArray::fromHex("61e282"),0));
+   step("wizard rejects 1 MiB TXT",text_case(QByteArray(1024*1024,'x'),0));
+   step("wizard leaves preferences intact on error",QSettings().value("wizard/folder")==previous);
+   const auto brief=QStringLiteral("  \u00c9toile \u5c71\n ");
+   step("wizard accepts BOM and preserves Unicode and spaces",
+        text_case(QByteArray::fromHex("efbbbf")+brief.toUtf8(),1)&&submitted.input_path==path&&
+        submitted.input_text==brief&&probe.spec().input_text==brief);
+   step("wizard accepts TXT just below 1 MiB",text_case(QByteArray(1024*1024-1,'x'),1)&&submitted.input_text.size()==1024*1024-1);
+   const auto image=root.absoluteFilePath("example.png");
+   QImage pixel(1,1,QImage::Format_RGB32);pixel.fill(Qt::black);
+   step("wizard accepts image",pixel.save(image)&&click(InputSource::Image,image,1)&&submitted.input_path==image);
+   step("wizard accepts blank manual prompt after error",click(InputSource::Text,"",0)&&
+        click(InputSource::Prompt,"",1)&&submitted.input_text.isEmpty());
+  }
+ }
+
  // 1. Wizard -> project
  resize(1600,940);
  shot(QStringLiteral("00 Home"));
@@ -943,7 +990,7 @@ int MainWindow::run_self_test(const QString& folder){
  spec.input_text=QStringLiteral("A muscular brawler named Rex crossing rolling hills");
  wizard_->set_spec(spec);
  shot(QStringLiteral("00 Project wizard"));
- Q_EMIT wizard_->create_requested(wizard_->spec());
+ if(auto* create=wizard_->findChild<QPushButton*>("Primary"))create->click();
  step("wizard creates project",doc_.is_open()&&pages_->currentIndex()==StudioPage&&QFileInfo::exists(doc_.path()));
  if(!doc_.is_open()){report+=doc_.last_error()+"\n";goto done;}
  step("prompt generated character and stage",doc_.character().name()==L"Rex"&&doc_.session().stage_objects().size()==24);

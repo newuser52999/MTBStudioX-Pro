@@ -4,6 +4,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QFormLayout>
 #include <QGridLayout>
 #include <QGroupBox>
@@ -17,6 +18,7 @@
 #include <QSpinBox>
 #include <QStackedWidget>
 #include <QStandardPaths>
+#include <QStringDecoder>
 #include <QVBoxLayout>
 
 namespace mtb::editor {
@@ -68,7 +70,7 @@ ProjectWizard::ProjectWizard(QWidget* parent):QWidget(parent){
  input_page_=new QStackedWidget;
  prompt_=new QPlainTextEdit;prompt_->setPlaceholderText(tr("e.g. A muscular brawler named Rex fighting across rolling hills"));
  auto* file_page=new QWidget;auto* fl=new QVBoxLayout(file_page);
- file_=new QLineEdit;file_hint_=new QLabel;
+ file_=new QLineEdit;file_hint_=new QLabel;file_hint_->setWordWrap(true);
  auto* pick=new QPushButton(tr("Choose file..."));
  auto* fr=new QHBoxLayout;fr->addWidget(file_,1);fr->addWidget(pick);
  fl->addWidget(file_hint_);fl->addLayout(fr);fl->addStretch();
@@ -102,7 +104,13 @@ ProjectWizard::ProjectWizard(QWidget* parent):QWidget(parent){
   summary_->setText(QString::fromUtf8(f.note));
  });
  connect(back,&QPushButton::clicked,this,&ProjectWizard::cancelled);
- connect(create,&QPushButton::clicked,this,[this]{remember();Q_EMIT create_requested(spec());});
+ connect(file_,&QLineEdit::textChanged,this,[this]{update_input_page();});
+ connect(create,&QPushButton::clicked,this,[this]{
+  NewProjectSpec s;
+  const QString error=read_spec(s);
+  if(!error.isEmpty()){file_hint_->setText(error);file_->setFocus();return;}
+  remember();Q_EMIT create_requested(s);
+ });
  Q_EMIT framework_->idClicked(framework_->checkedId());
  update_input_page();
 }
@@ -127,16 +135,34 @@ void ProjectWizard::reset_name(){name_->clear();name_->setFocus();}
 
 NewProjectSpec ProjectWizard::spec()const{
  NewProjectSpec s;
+ read_spec(s);
+ return s;
+}
+
+// A single Create click validates and submits the same snapshot of the file.
+QString ProjectWizard::read_spec(NewProjectSpec& s)const{
+ s={};
  s.name=name_->text().trimmed();s.parent_folder=folder_->text().trimmed();
  s.framework=Framework(framework_->checkedId());s.mode=CreationMode(mode_->checkedId());s.input=InputSource(input_->checkedId());
  s.dimension=sim_make::WorldDimension(dimension_->currentIndex());s.players=unsigned(players_->value());
- if(s.input==InputSource::Prompt)s.input_text=prompt_->toPlainText();
- else if(s.input==InputSource::Text){
-  QFile f(file_->text());
-  if(f.open(QIODevice::ReadOnly)&&f.size()<1024*1024)s.input_text=QString::fromUtf8(f.readAll());
-  s.input_path=file_->text();
- }else s.input_path=file_->text().trimmed();
- return s;
+ if(s.input==InputSource::Prompt){s.input_text=prompt_->toPlainText();return {};}
+
+ s.input_path=file_->text().trimmed();
+ if(s.input_path.isEmpty())return tr("Choose an input file first.");
+ QFile f(s.input_path);
+ if(!QFileInfo(s.input_path).isFile()||!f.open(QIODevice::ReadOnly))
+  return tr("That file cannot be read. Choose an existing, readable file.");
+ if(s.input!=InputSource::Text)return {};
+ constexpr qint64 limit=1024*1024;
+ const QByteArray bytes=f.read(limit);
+ if(f.error()!=QFileDevice::NoError)return tr("The text file could not be read. Try again or choose another file.");
+ if(bytes.size()>=limit)return tr("The text file must be smaller than 1 MiB.");
+ QStringDecoder decoder(QStringDecoder::Utf8,QStringConverter::Flag::Stateless);
+ const QString text=decoder.decode(bytes);
+ if(decoder.hasError())return tr("The text file is not valid UTF-8. Save it as UTF-8 and choose it again.");
+ if(text.trimmed().isEmpty())return tr("The text file is empty. Add a description or choose another file.");
+ s.input_text=text;
+ return {};
 }
 
 void ProjectWizard::set_spec(const NewProjectSpec& s){
