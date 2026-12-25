@@ -142,6 +142,7 @@ jobs:
           play_view_fit_test
           processing_stats_test
           project_asset_removal_test
+          project_snapshot_preserve_test
           project_video_asset_resolver_test
           project_wav_dialogue_audio_source_test
           recording_space_test

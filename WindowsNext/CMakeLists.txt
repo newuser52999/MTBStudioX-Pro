@@ -905,6 +905,7 @@ if(BUILD_TESTING)
    play_view_fit
    processing_stats
    project_asset_removal
+   project_snapshot_preserve
    project_video_asset_resolver
    project_wav_dialogue_audio_source
    recording_space
