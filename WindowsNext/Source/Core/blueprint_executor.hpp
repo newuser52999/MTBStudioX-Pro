@@ -32,6 +32,7 @@
 #include <string>
 #include <unordered_map>
 #include <utility>
+#include <optional>
 #include <variant>
 #include <vector>
 
@@ -338,6 +339,18 @@ public:
         const auto it = g->outputs.find(key(node, pin));
         return it == g->outputs.end() ? Value{} : it->second;
     }
+    // For the watch panel: the last value written to an output pin by any
+    // node, pure nodes included (their last evaluation). nullopt when the pin
+    // has not been written since load().
+    [[nodiscard]] std::optional<Value> last_value(GraphId graph, NodeId node, PinId pin) const
+    {
+        std::lock_guard lock(mutex_);
+        const auto* g = find(graph);
+        if (!g) return std::nullopt;
+        if (const auto it = g->outputs.find(key(node, pin)); it != g->outputs.end()) return it->second;
+        if (const auto it = g->pure_last.find(key(node, pin)); it != g->pure_last.end()) return it->second;
+        return std::nullopt;
+    }
 
 private:
     friend class NodeContext;
@@ -358,6 +371,7 @@ private:
         std::atomic<bool> cancel{false};
         // Per-dispatch scratch for pure nodes.
         std::map<Key, Value> pure_values;
+        std::map<Key, Value> pure_last;                     // last pure output, kept for inspection
         std::vector<NodeId> evaluating;
     };
 
@@ -450,8 +464,8 @@ private:
     }
     void write_output(Runtime& g, NodeId node, PinId pin, Value v)
     {
-        if (g.pure.count(node)) { g.pure_values[key(node, pin)] = std::move(v); return; }
         std::lock_guard lock(mutex_);
+        if (g.pure.count(node)) { g.pure_last[key(node, pin)] = v; g.pure_values[key(node, pin)] = std::move(v); return; }
         g.outputs[key(node, pin)] = std::move(v);
     }
 

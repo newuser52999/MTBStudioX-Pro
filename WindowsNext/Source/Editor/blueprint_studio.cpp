@@ -23,6 +23,7 @@
 #include <QPainter>
 #include <QPainterPath>
 #include <QPlainTextEdit>
+#include <QPolygonF>
 #include <QPushButton>
 #include <QSaveFile>
 #include <QShortcut>
@@ -301,6 +302,11 @@ void BlueprintCanvas::paintEvent(QPaintEvent*)
   p.setPen(Qt::white);p.setFont(font());
   p.drawText(QRectF(r.left()+10,r.top(),r.width()-30,header_h),Qt::AlignVCenter,i?tr(i->name):tr("Unknown %1").arg(n.type_id));
   if(layout_.breakpoints.count(n.id)){p.setBrush(QColor(239,68,68));p.setPen(Qt::white);p.drawEllipse(QPointF(r.right()-12,r.top()+header_h/2),5,5);}
+  if(watched_.count(n.id)){   // watched outputs: a cyan diamond beside the breakpoint dot
+   const QPointF c(r.right()-26,r.top()+header_h/2);
+   p.setBrush(QColor(56,189,248));p.setPen(Qt::white);
+   p.drawPolygon(QPolygonF({c+QPointF(0,-5),c+QPointF(5,0),c+QPointF(0,5),c+QPointF(-5,0)}));
+  }
   p.setFont(pin_font);
   for(const auto& pin:n.pins){
    const QPointF at=pin_pos(n,pin.id);const bool input=pin.direction==PinDirection::Input;
@@ -490,6 +496,8 @@ void BlueprintCanvas::contextMenuEvent(QContextMenuEvent* e)
  // offer only to remove a breakpoint an older layout put there.
  if(!has&&!blueprint::can_hold_breakpoint(doc_,id)){bp->setEnabled(false);bp->setText(tr("Add breakpoint (data-only nodes run inside their reader)"));}
  QAction* set=n&&n->type_id==bp_types::Integer?m.addAction(tr("Set value...")):nullptr;
+ auto* watch=m.addAction(watched_.count(id)?tr("Stop watching outputs"):tr("Watch outputs"));
+ watch->setEnabled(watched_.count(id)||!PinWatchList::data_outputs(doc_,id).empty());
  m.addSeparator();auto* copy=m.addAction(tr("Copy (Ctrl+C)"));auto* dup=m.addAction(tr("Duplicate (Ctrl+D)"));
  m.addSeparator();auto* del=m.addAction(group?tr("Delete %1 nodes").arg(sel_.size()):tr("Delete node"));
  auto* chosen=m.exec(e->globalPos());
@@ -497,6 +505,7 @@ void BlueprintCanvas::contextMenuEvent(QContextMenuEvent* e)
  else if(set&&chosen==set){bool ok=false;
   const int v=QInputDialog::getInt(this,tr("Integer"),tr("Value"),int(layout_.values[id]),-1000000000,1000000000,1,&ok);
   if(ok){Q_EMIT edit_started();layout_.values[id]=v;update();Q_EMIT edited();}}
+ else if(chosen==watch)Q_EMIT watch_toggled(id);
  else if(chosen==copy)copy_selected();
  else if(chosen==dup)duplicate_selected();
  else if(chosen==del)remove_selected();
@@ -507,6 +516,7 @@ class BlueprintWorkspace final : public Workspace {
  GraphDocument graph_;BlueprintLayout layout_;QString name_;
  BlueprintCanvas* canvas_;QComboBox* graphs_;QListWidget* palette_;QLabel* state_;
  QPlainTextEdit* output_;QListWidget* trace_;QTableWidget* profile_;QCheckBox* heat_map_;QPushButton* export_csv_;
+ QTableWidget* watch_table_;QLabel* watch_hint_;QPushButton *watch_remove_,*watch_clear_;PinWatchList watch_;
  QPushButton *run_,*pause_,*resume_,*step_node_,*step_graph_,*stop_,*undo_,*redo_;
  QLineEdit* find_;QLabel* find_count_;
  BlueprintEditHistory<BlueprintLayoutEdit> history_;
@@ -554,7 +564,18 @@ public:
   export_csv_=new QPushButton(tr("Export CSV…"));
   profile_bar->addWidget(heat_map_);profile_bar->addStretch(1);profile_bar->addWidget(export_csv_);
   profile_box->addLayout(profile_bar);profile_box->addWidget(profile_,1);
-  tabs->addTab(output_,tr("Output"));tabs->addTab(trace_,tr("Trace"));tabs->addTab(profile_page,tr("Profiler"));
+  // Watch (Core blueprint_pin_watch.hpp): chosen data outputs with the last
+  // value the executor wrote, refreshed after every tick, pause and step.
+  auto* watch_page=new QWidget;auto* watch_box=new QVBoxLayout(watch_page);watch_box->setContentsMargins(0,0,0,0);
+  auto* watch_bar=new QHBoxLayout;
+  watch_hint_=new QLabel;watch_hint_->setWordWrap(true);
+  watch_remove_=new QPushButton(tr("Remove"));watch_clear_=new QPushButton(tr("Clear"));
+  watch_bar->addWidget(watch_hint_,1);watch_bar->addWidget(watch_remove_);watch_bar->addWidget(watch_clear_);
+  watch_table_=new QTableWidget(0,4);watch_table_->setHorizontalHeaderLabels({tr("Node"),tr("Pin"),tr("Value"),tr("Changes")});
+  watch_table_->verticalHeader()->hide();watch_table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+  watch_table_->setSelectionBehavior(QAbstractItemView::SelectRows);watch_table_->horizontalHeader()->setStretchLastSection(true);
+  watch_box->addLayout(watch_bar);watch_box->addWidget(watch_table_,1);
+  tabs->addTab(output_,tr("Output"));tabs->addTab(trace_,tr("Trace"));tabs->addTab(profile_page,tr("Profiler"));tabs->addTab(watch_page,tr("Watch"));
   split->addWidget(palette_);split->addWidget(canvas_);split->addWidget(tabs);
   split->setStretchFactor(1,1);split->setSizes({150,700,280});
   root->addWidget(split,1);
@@ -591,6 +612,12 @@ public:
    bool ok=false;const QString n=QInputDialog::getText(this,tr("New graph"),tr("Name"),QLineEdit::Normal,tr("Graph %1").arg(graphs_->count()+1),&ok);
    if(ok&&!n.trimmed().isEmpty())new_graph(n.trimmed());});
   connect(heat_map_,&QCheckBox::toggled,this,[this]{update_state();});
+  connect(canvas_,&BlueprintCanvas::watch_toggled,this,[this](NodeId n){toggle_watch(n);});
+  connect(watch_clear_,&QPushButton::clicked,this,[this]{watch_.clear();update_state();});
+  connect(watch_remove_,&QPushButton::clicked,this,[this]{remove_watch_rows();});
+  connect(watch_table_,&QTableWidget::itemSelectionChanged,this,[this]{watch_remove_->setEnabled(!watch_table_->selectedItems().isEmpty());});
+  connect(watch_table_,&QTableWidget::cellDoubleClicked,this,[this](int row,int){
+   if(row>=0&&std::size_t(row)<watch_.size()){const NodeId n=watch_.entries()[std::size_t(row)].node;canvas_->select(n);canvas_->centre_on(n);}});
   connect(export_csv_,&QPushButton::clicked,this,[this]{
    const QString start=QDir(doc_->is_open()?doc_->folder():QDir::homePath()).filePath(name_+QStringLiteral("_profile.csv"));
    const QString path=QFileDialog::getSaveFileName(this,tr("Export profiler CSV"),start,tr("CSV files (*.csv)"));
@@ -613,7 +640,7 @@ public:
   const QString dir=folder();
   const QSignalBlocker b(graphs_);
   graphs_->clear();
-  if(dir.isEmpty()){name_.clear();graph_={};layout_={};history_.clear();canvas_->forget_missing();update_state();return;}
+  if(dir.isEmpty()){name_.clear();graph_={};layout_={};history_.clear();watch_.clear();canvas_->forget_missing();update_state();return;}
   for(const auto& f:QDir(dir).entryList({QStringLiteral("*.mtbbp")},QDir::Files,QDir::Name))graphs_->addItem(f.chopped(6));
   if(graphs_->count()==0){new_graph(tr("Main"));return;}
   const int keep=graphs_->findText(name_);
@@ -693,6 +720,53 @@ private:
   return f.commit();
  }
 
+ // ---- watch (Core blueprint_pin_watch.hpp)
+ // Node menu: watch all of a node's data outputs, or stop when all are watched.
+ bool toggle_watch(NodeId n){
+  if(!loaded())return false;
+  const bool was=watch_.watches_node(graph_,n);
+  const bool now=watch_.toggle_node(graph_,n);
+  if(!was&&!now&&!PinWatchList::data_outputs(graph_,n).empty())
+   output_->appendPlainText(tr("The watch list is full (%1 pins). Remove some to watch node %2.").arg(watch_.limit()).arg(n));
+  update_state();
+  return now;
+ }
+ void remove_watch_rows(){
+  std::vector<std::pair<NodeId,PinId>> gone;
+  for(const auto& r:watch_table_->selectionModel()->selectedRows())
+   if(r.row()>=0&&std::size_t(r.row())<watch_.size()){const auto& w=watch_.entries()[std::size_t(r.row())];gone.emplace_back(w.node,w.pin);}
+  for(const auto& [n,p]:gone)watch_.remove(n,p);
+  update_state();
+ }
+ // Drops pins that left the graph, reads the executor, refills the table.
+ void update_watch(){
+  watch_.prune(graph_);
+  if(loaded_id_)watch_.refresh([this](NodeId n,PinId p){return executor_.last_value(graph_.id,n,p);});
+  watch_table_->setRowCount(int(watch_.size()));
+  std::set<NodeId> nodes;
+  for(int r=0;r<int(watch_.size());++r){
+   const auto& w=watch_.entries()[std::size_t(r)];
+   if(watch_.watches_node(graph_,w.node))nodes.insert(w.node);
+   const auto* n=blueprint::detail::find_node(graph_,w.node);
+   const auto* i=n?info(n->type_id):nullptr;
+   const auto* pi=n?pin_info(n->type_id,w.pin):nullptr;
+   const QStringList cells={QStringLiteral("%1 %2").arg(w.node).arg(i?tr(i->name):QString()),
+    pi&&*pi->label?tr(pi->label):QStringLiteral("#%1").arg(w.pin),
+    w.has_value?QString::fromStdString(format_watch_value(w.value)):tr("not run yet"),QString::number(w.changes)};
+   for(int c=0;c<cells.size();++c){
+    auto* item=new QTableWidgetItem(cells[c]);
+    if(w.changed){QFont f=item->font();f.setBold(true);item->setFont(f);}
+    if(c==2&&w.has_value)item->setToolTip(QString::fromStdString(format_watch_value(w.value,2000)));
+    watch_table_->setItem(r,c,item);
+   }
+  }
+  canvas_->set_watched(std::move(nodes));
+  watch_hint_->setText(watch_.empty()?tr("Right-click a node and choose Watch outputs."):
+   tr("%1 of %2 pins · bold: changed since the last update").arg(watch_.size()).arg(watch_.limit()));
+  watch_clear_->setEnabled(!watch_.empty());
+  watch_remove_->setEnabled(!watch_table_->selectedItems().isEmpty());
+ }
+
  void build_registry(){
   auto add=[this](std::uint32_t t,NodeFunction f){registry_.add(t,{info(t)->name,std::move(f)});};
   add(bp_types::OnStart,[](NodeContext& c){c.fire(1);return NodeStatus::Ok;});
@@ -712,7 +786,7 @@ private:
   save();
   GraphId id=1;
   for(int i=0;i<graphs_->count();++i){GraphDocument g;if(read_graph(graph_path(graphs_->itemText(i)),g))id=std::max(id,g.id+1);}
-  graph_={};graph_.id=id;layout_={};name_=n;history_.clear();
+  graph_={};graph_.id=id;layout_={};name_=n;history_.clear();watch_.clear();
   save();
   const QSignalBlocker b(graphs_);
   if(graphs_->findText(n)<0)graphs_->addItem(n);
@@ -728,7 +802,7 @@ private:
   save();
   GraphDocument g;
   if(!read_graph(graph_path(n),g)){Q_EMIT doc_->message(tr("Blueprint %1 could not be read").arg(n));return false;}
-  graph_=std::move(g);layout_={};name_=n;history_.clear();
+  graph_=std::move(g);layout_={};name_=n;history_.clear();watch_.clear();
   QFile lf(graph_path(n)+QStringLiteral(".layout.json"));
   if(lf.open(QIODevice::ReadOnly)){
    const auto o=QJsonDocument::fromJson(lf.readAll()).object();
@@ -774,7 +848,7 @@ private:
  void reset_run(){
   ticker_.stop();
   if(loaded_id_)executor_.unload(loaded_id_);
-  loaded_id_=0;counters_.clear();canvas_->set_run_marks(0,0);
+  loaded_id_=0;counters_.clear();canvas_->set_run_marks(0,0);watch_.forget_values();
  }
  bool run(){
   if(!loaded())return false;
@@ -852,6 +926,7 @@ private:
    for(int c=0;c<cells.size();++c)profile_->setItem(r,c,new QTableWidgetItem(cells[c]));
   }
   canvas_->set_heat(heat_map_->isChecked()?compute_node_heat(profiles):std::vector<NodeHeat>{});
+  update_watch();
   export_csv_->setEnabled(ok&&!profiles.empty());
  }
 };
@@ -969,14 +1044,30 @@ bool BlueprintWorkspace::self_test(QString& log)
  canvas_->fit();
  output_->clear();
  const bool ran=run()&&output_->toPlainText().contains(QStringLiteral("\n5"));
+ // Watch: Add's sum and the Integer 2 show after the run; Print has no data
+ // outputs to watch; the canvas marks watched nodes.
+ bool watch_ok=toggle_watch(add)&&toggle_watch(a)&&!toggle_watch(print)&&watch_.size()==2&&
+  canvas_->watched()==std::set<NodeId>{a,add}&&watch_table_->rowCount()==2;
+ watch_ok=watch_ok&&watch_.get(add,3)&&watch_.get(add,3)->value==Value(std::int64_t(5))&&
+  watch_.get(a,1)&&watch_.get(a,1)->value==Value(std::int64_t(2));
+ for(int r=0;r<watch_table_->rowCount();++r)
+  if(watch_.entries()[std::size_t(r)].node==add)watch_ok=watch_ok&&watch_table_->item(r,2)&&watch_table_->item(r,2)->text()==QStringLiteral("5");
  // Breakpoint on Print: holds before it; Step node prints.
  layout_.breakpoints.insert(print);
  output_->clear();
  const bool started=run();
  const bool held=started&&executor_.state(graph_.id)==GraphRunState::Paused&&executor_.paused_at(graph_.id)==print&&
   !output_->toPlainText().contains(QStringLiteral("\n5"));
+ // Held before Print: the run started afresh, so Add (read by Print) has
+ // not been evaluated yet.
+ watch_ok=watch_ok&&watch_.get(add,3)&&!watch_.get(add,3)->has_value;
  step_node_->click();
  const bool stepped=output_->toPlainText().contains(QStringLiteral("\n5"));
+ watch_ok=watch_ok&&watch_.get(add,3)->has_value&&watch_.get(add,3)->value==Value(std::int64_t(5));
+ // Stop watching Add from the node menu path; Clear empties the tab.
+ watch_ok=watch_ok&&!toggle_watch(add)&&watch_.size()==1&&canvas_->watched()==std::set<NodeId>{a};
+ watch_clear_->click();
+ watch_ok=watch_ok&&watch_.empty()&&watch_table_->rowCount()==0&&canvas_->watched().empty();
  layout_.breakpoints.clear();
  NodeProfile p;
  const bool profiled=hooks_.profiler().find(graph_.id,add,p)&&p.calls>=2&&!hooks_.debugger().events_for(graph_.id).empty()&&trace_->count()>0;
@@ -1008,10 +1099,10 @@ bool BlueprintWorkspace::self_test(QString& log)
   layout_.values[a]==2&&layout_.values[b]==3&&QFile::exists(graph_path(QStringLiteral("SelfTest")));
  canvas_->fit();
  const bool drawn=!canvas_->grab().isNull();
- log+=QStringLiteral("Blueprint: wire %1, run prints 5 %2, breakpoint holds %3, step node %4, trace/profiler %5, missing input refused %6, save/reopen %7, heat map %8, profiler CSV %9, undo/redo %10, copy/paste %11, find %12, multi-select %13\n")
+ log+=QStringLiteral("Blueprint: wire %1, run prints 5 %2, breakpoint holds %3, step node %4, trace/profiler %5, missing input refused %6, save/reopen %7, heat map %8, profiler CSV %9, undo/redo %10, copy/paste %11, find %12, multi-select %13, watch %14\n")
   .arg(wired?"ok":"FAILED",ran?"ok":"FAILED",held?"ok":"FAILED",stepped?"ok":"FAILED",profiled?"ok":"FAILED",refused?"ok":"FAILED",(saved_ok&&reopened)?"ok":"FAILED",
-   (heat_ok&&heat_off)?"ok":"FAILED",csv_ok?"ok":"FAILED").arg(undo_ok?"ok":"FAILED",paste_ok?"ok":"FAILED",find_ok?"ok":"FAILED",multi_ok?"ok":"FAILED");
- return wired&&undo_ok&&paste_ok&&find_ok&&multi_ok&&ran&&held&&stepped&&profiled&&refused&&saved_ok&&reopened&&drawn&&heat_ok&&heat_off&&csv_ok;
+   (heat_ok&&heat_off)?"ok":"FAILED",csv_ok?"ok":"FAILED").arg(undo_ok?"ok":"FAILED",paste_ok?"ok":"FAILED",find_ok?"ok":"FAILED",multi_ok?"ok":"FAILED",watch_ok?"ok":"FAILED");
+ return wired&&watch_ok&&undo_ok&&paste_ok&&find_ok&&multi_ok&&ran&&held&&stepped&&profiled&&refused&&saved_ok&&reopened&&drawn&&heat_ok&&heat_off&&csv_ok;
 }
 
 Workspace* create_blueprint_workspace(EditorDocument* doc,QWidget* parent){return new BlueprintWorkspace(doc,parent);}

@@ -11,6 +11,7 @@
 #include "../Core/blueprint_clipboard.hpp"
 #include "../Core/blueprint_node_search.hpp"
 #include "../Core/blueprint_selection.hpp"
+#include "../Core/blueprint_pin_watch.hpp"
 #include <QPointF>
 #include <QWidget>
 #include <map>
@@ -88,7 +89,12 @@ public:
  bool has_clipboard()const{return !clipboard_.fragment.empty();}
  std::vector<blueprint::NodeId> paste(std::optional<QPointF> at=std::nullopt);
  std::vector<blueprint::NodeId> duplicate_selected();
+ // Nodes whose data outputs are all on the Watch tab (marked on the canvas;
+ // the node menu offers "Stop watching" for them).
+ void set_watched(std::set<blueprint::NodeId> nodes){watched_=std::move(nodes);update();}
+ const std::set<blueprint::NodeId>& watched()const{return watched_;}
 Q_SIGNALS:
+ void watch_toggled(blueprint::NodeId node);    // node menu: Watch outputs / Stop watching
  void edit_started();                            // about to change graph or layout (undo "before")
  void edited();                                  // graph or layout changed
  void breakpoint_toggled(blueprint::NodeId node,bool on);
@@ -115,6 +121,7 @@ private:
  blueprint::NodeSelection sel_;
  blueprint::NodeId paused_=0,failed_=0;
  std::map<blueprint::NodeId,float> heat_;
+ std::set<blueprint::NodeId> watched_;
  bool fit_pending_=false;
  enum class Drag{None,Node,Pan,Wire,Box} drag_=Drag::None;
  QPointF drag_last_;PinHit wire_from_;QPointF wire_end_;

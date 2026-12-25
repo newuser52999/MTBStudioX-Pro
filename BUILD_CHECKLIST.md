@@ -2956,8 +2956,9 @@ Approved product decisions are recorded in [WindowsNext/docs/BLUEPRINT_STUDIO_SP
 ### Claude — GUI, compiler and Windows integration
 - [ ] Implement Blueprint Studio canvas, node palette, properties, tabs and resizable panels.
 - [ ] Add graph editing, copy/paste, undo/redo, search and debug UI.
-  Undo/redo, copy/paste, node search and multi-node selection done (Claude,
-  2026-12-25); debug UI beyond breakpoints/step/trace still open.
+  Undo/redo, copy/paste, node search, multi-node selection and a pin Watch
+  panel done (Claude, 2026-12-25); further debug UI (variables, call stack)
+  still open.
   New `Source/Core/blueprint_edit_history.hpp` (Qt-free): the editor records
   the whole graph plus node positions and Integer values before each edit.
   A click that moves nothing or a dialog left unchanged adds no step, and a
@@ -3081,6 +3082,47 @@ Approved product decisions are recorded in [WindowsNext/docs/BLUEPRINT_STUDIO_SP
     move; Ctrl+Z puts them back in one step. Ctrl+C, Ctrl+V: the copies keep
     their wires to each other. Delete removes all three; Ctrl+Z brings them
     back with wires. Ctrl+A then Esc. A plain drag on empty canvas still pans.
+  Watch panel (Claude, 2026-12-25), the first debug view past
+  breakpoints/step/trace: new `Source/Core/blueprint_pin_watch.hpp`
+  (Qt-free). `PinWatchList` keeps up to 64 watched data outputs sorted by
+  node and pin (no ids of 0, no duplicates, execution pins and inputs never
+  kept by `prune`); watching a node is all its data outputs or nothing.
+  `refresh` reads each pin and flags a change (the first value counts; a pin
+  with no value keeps the last one shown); a new run forgets values.
+  `format_watch_value` gives short, valid UTF-8 text (floats to 6 digits,
+  NaN/inf, quoted strings cut with "...", control characters as spaces,
+  damaged bytes as '?'). The executor (`blueprint_executor.hpp`) gains
+  `last_value(graph, node, pin)`: the last value an output was given,
+  including data-only nodes (kept from their last evaluation, which
+  `output()` never showed); stop keeps it, unload drops it. Blueprint Studio:
+  right-click a node, "Watch outputs" (or "Stop watching outputs"); a cyan
+  diamond marks it on the canvas. A new Watch tab lists Node, Pin, Value and
+  Changes, bold when the value changed since the last update, refreshed on
+  every tick, pause and step; double-click a row to find the node; Remove and
+  Clear. Watches follow undo and delete (pins that leave the graph go) and are
+  cleared when another graph opens. Not an undo step. The editor self-test
+  watches Add and the Integer 2 after a run (5 and 2), checks Add shows "not
+  run yet" while held before Print and 5 after Step node, stops watching Add
+  and clears; its log gains "watch".
+  - Tests run on Linux: new `blueprint_pin_watch_test` (8 groups: basics and
+    limit, node outputs and toggle incl. all-or-nothing at the limit, prune,
+    refresh and change flags, formatting incl. UTF-8 cuts at every limit 0-39,
+    executor last_value over three runs, stop and unload, a faulted run, 300
+    random rounds) with g++ C++20, -Wpedantic -Wconversion -Wshadow -Werror,
+    ASan/UBSan, -UNDEBUG, and under TSan; it fails when pure values are not
+    kept. `blueprint_executor_test` (also TSan), `blueprint_executor_errors_test`,
+    `blueprint_clipboard_test` and `blueprint_edit_history_test` still pass;
+    pin watch and executor tests through CMake Release and CTest. Registered
+    in the CMake Blueprint foreach, the smoke list and `blueprint-cxx20.yml`;
+    `check_test_registration.py` clean (293 files, 200 smoke targets). The
+    workspace self-test ran under Qt 6.4 offscreen with ASan/UBSan (stub
+    document and Workspace base): all items ok, including watch.
+  - [ ] Windows PC, Blueprint Studio: build On Start -> Print(Add(Integer 2,
+    Integer 3)). Right-click Add, Watch outputs: a cyan diamond appears and
+    the Watch tab shows "not run yet". Run: the row shows 5 in bold. Put a
+    breakpoint on Print and run again: Add shows "not run yet" until Step
+    node, then 5. Right-click Add, Stop watching outputs; delete a watched
+    node and Ctrl+Z (its row goes and does not come back by itself).
 - [ ] Own CMake/toolchain and native C++ graph compilation integration.
 - [ ] Connect compile/run/debug controls and studio-specific node libraries.
 - [ ] Integrate optional AI assistance with preview/approval and local-first provider routing.
