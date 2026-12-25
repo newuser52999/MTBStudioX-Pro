@@ -18,5 +18,14 @@ int main(){
  if(c.x!=d.x||c.y!=d.y||c.z!=d.z)return 6;
  auto miss=intersect({{0,0,0},{0,0,0}},scene[0],0,100,h);
  if(miss)return 7;
+ const Sphere s{{0,0,0},1,{}};
+ if(!intersect({{-2,1,0},{1,0,0}},s,0,10,h)||std::abs(h.t-2)>1e-12)return 8;
+ if(!intersect({{0,0,0},{2,0,0}},s,0,10,h)||std::abs(h.t-0.5)>1e-12)return 9;
+ if(!intersect({{-3,0,0},{1,0,0}},s,3,10,h)||std::abs(h.t-4)>1e-12)return 10;
+ const double nan=std::numeric_limits<double>::quiet_NaN();
+ if(intersect({{nan,0,0},{1,0,0}},s,0,10,h))return 11;
+ if(intersect({{-3,0,0},{nan,0,0}},s,0,10,h))return 12;
+ if(intersect({{-3,0,0},{1,0,0}},s,nan,10,h))return 13;
+ if(intersect({{-2,1.0001,0},{1,0,0}},s,0,10,h))return 14;
  return 0;
 }
