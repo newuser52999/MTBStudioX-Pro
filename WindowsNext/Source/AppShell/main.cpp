@@ -549,7 +549,12 @@ static double fps=0,frame_ms=0;
 // once per presented preview frame from graphics_quality_tick().
 #include "../Core/dx12_adapter_facts.hpp"
 #include "../Core/mtb_fidelityfx_upscaler.hpp"
+#include "../Core/dx12_hdr_output_probe.hpp"
 static mtb::graphics::GraphicsQualitySession graphics_quality;
+// What the display and swap chain would allow for HDR10, from real queries
+// (Core/dx12_hdr_output_probe.hpp). Reported only: the preview swap chain is
+// 8-bit SDR and its colour space is not changed.
+static std::wstring hdr_status_line;
 static ID3D12Device* graphics_quality_device=nullptr;
 static std::uint64_t graphics_quality_frame=0;
 // Latest measurements from refresh_status(), reused for every frame until the
@@ -862,6 +867,7 @@ static void refresh_status(){
  if(npu_status==mtb::NpuStatus::Detected)text+=L" (NPU runtime unverified)";
  if(av_drift.active())text+=L"\n"+av_drift.text();
  if(graphics_quality.started())text+=L"\n"+graphics_quality.status_text();
+ if(graphics_quality.started()&&!hdr_status_line.empty())text+=L" | "+hdr_status_line;
  if(status_label)SetWindowTextW(status_label,text.c_str());
 }
 // One governor update per presented preview frame: frame numbers only rise,
@@ -877,6 +883,11 @@ static void graphics_quality_tick(unsigned width,unsigned height){
   const auto facts=mtb::graphics::query_adapter_facts(dx12.device());
   if(!graphics_quality.start(facts,output))return;
   graphics_quality_device=dx12.device();
+  {
+   mtb::hdr::HdrPreferences ask;ask.hdr_requested=true; // report availability, not a choice
+   const auto facts=mtb::hdr::query_display_facts(viewport_window,viewport.swap_chain());
+   hdr_status_line=mtb::hdr::status_text(mtb::hdr::decide_output(facts,ask));
+  }
   // Ask the FSR SDK runtime (opt-in build, DLL next to the exe) what it
   // would run here; report its own answer. Not kept: no scaled render path yet.
   auto runtime=mtb::lsr::make_fidelityfx_upscaler_runtime(dx12.device(),dx12.queue());

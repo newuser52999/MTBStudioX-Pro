@@ -92,6 +92,7 @@ public:
  double gpu_ms()const{return gpu_ms_;}
  void stop(){timestamps_.Reset();readback_.Reset();frequency_=0;gpu_ms_=-1;fence_.stop();list_.Reset();allocator_.Reset();rtv_.Reset();for(auto& b:buffers_)b.Reset();chain_.Reset();}
  bool active()const{return chain_.Get()!=nullptr;}
+ IDXGISwapChain3* swap_chain()const{return chain_.Get();}
  bool frame_ready()const{return active()&&!failed_;}
  HRESULT present(){return chain_?chain_->Present(1,0):E_FAIL;}
 };
