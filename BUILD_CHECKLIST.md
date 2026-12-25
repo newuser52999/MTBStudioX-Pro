@@ -2525,6 +2525,31 @@ full suite still need verification after GitHub Actions billing is restored.
   - Windows PC: nothing to see by hand (the app only writes the path; the
     numbers come from hand-edited files). Windows CI runs the new test.
 
+### Sound event WAV import wrote over files it did not own (Claude, 2026-12-25)
+- [x] `HybridEngine::import_sound_event` opened its destination with
+  `trunc`, so a file already at that name was overwritten, and when the
+  binding then failed it deleted the file. Two projects saved in one folder
+  share `.assets/audio`, and the editor names files by the next asset ID, so
+  importing into the second project replaced the first one's `1.wav`. The
+  import now refuses a name that is already on disk (a link included) or
+  that matches an asset of this project in another letter case or slash,
+  before writing anything. The editor tries `<id>.wav`, then `<id>_2.wav` and
+  on up to `_100`, and says so if none is free.
+  - Files: `Source/Core/hybrid_engine.hpp` (`same_asset_file`, checks in
+    `import_sound_event`), `Source/AppShell/main.cpp` (free name).
+  - New `Tests/sound_event_import_overwrite_test.cpp` (CMake foreach list with
+    the codec source, windows-smoke list): a file of another project is left
+    as it was; `.assets/AUDIO/2.WAV`, `.assets\audio\2.wav` and
+    `.Assets/Audio/2.wav` are refused when `2.wav` is listed; a failed binding
+    removes only the file it wrote. Fails on the old header (check 3).
+  - Tests run: MinGW-w64 C++20 builds under Wine 9 of the new test,
+    `hybrid_audio_integration_test`, `project_asset_removal_test` and
+    `hybrid_engine_test`, all pass; main.cpp MinGW C++20 syntax check clean;
+    `check_test_registration.py` clean (280 files, 187 smoke targets). The
+    header needs `<windows.h>`, so there is no Linux sanitizer run.
+  - [ ] Windows PC: save two projects in one folder, import a WAV for a sound
+    event in each, and play both events after reopening each project.
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave

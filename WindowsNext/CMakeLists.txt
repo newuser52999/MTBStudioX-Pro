@@ -909,6 +909,7 @@ if(BUILD_TESTING)
    sim_make_asset_catalog
    sim_make_character_model_import
    sim_make_runtime
+   sound_event_import_overwrite
    speech_generation_service
    sprite_atlas
    sprite_character_set
@@ -998,7 +999,7 @@ if(BUILD_TESTING)
   if(TARGET ${test_name}_test)
    continue()
   endif()
-  if(test_name STREQUAL "audio_asset_importer" OR test_name STREQUAL "hybrid_audio_integration" OR test_name STREQUAL "speech_generation_service" OR test_name STREQUAL "hybrid_asset_pipeline" OR test_name STREQUAL "timeline_viewport_windows_video" OR test_name STREQUAL "windows_speech_provider" OR test_name STREQUAL "dialogue_voice" OR test_name STREQUAL "project_wav_dialogue_audio_source" OR test_name STREQUAL "dialogue_voice_generation_workflow" OR test_name STREQUAL "timeline_audio")
+  if(test_name STREQUAL "audio_asset_importer" OR test_name STREQUAL "hybrid_audio_integration" OR test_name STREQUAL "sound_event_import_overwrite" OR test_name STREQUAL "speech_generation_service" OR test_name STREQUAL "hybrid_asset_pipeline" OR test_name STREQUAL "timeline_viewport_windows_video" OR test_name STREQUAL "windows_speech_provider" OR test_name STREQUAL "dialogue_voice" OR test_name STREQUAL "project_wav_dialogue_audio_source" OR test_name STREQUAL "dialogue_voice_generation_workflow" OR test_name STREQUAL "timeline_audio")
    add_executable(${test_name}_test Tests/${test_name}_test.cpp Source/Core/audio_optional_codec_decoder.cpp)
   else()
    add_executable(${test_name}_test Tests/${test_name}_test.cpp)

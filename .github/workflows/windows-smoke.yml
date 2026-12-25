@@ -139,6 +139,7 @@ jobs:
           sim_make_asset_catalog_test
           sim_make_character_model_import_test
           sim_make_runtime_test
+          sound_event_import_overwrite_test
           speech_generation_service_test
           sprite_atlas_test
           sprite_character_set_test
