@@ -1,0 +1,154 @@
+name: Build 390 repeated installed editor tests
+on:
+  push:
+    branches: [codex/check-movie-preview]
+    paths: ['.github/workflows/repeat-installed-390.yml']
+permissions:
+  contents: read
+  actions: read
+env:
+  CFLAGS: /MP
+  CXXFLAGS: /MP
+jobs:
+  installed:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [1, 2]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify the pull request and wait for its installer
+        id: source
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $api = 'repos/newuser52999/MTBStudioX-Pro/actions/runs/51695920077'
+          $run = gh api $api | ConvertFrom-Json
+          $pr = $run.pull_requests | Where-Object { $_.number -eq 312 }
+          if ($run.event -ne 'pull_request' -or $run.run_number -ne 390 -or $run.run_attempt -ne 1 -or
+              $run.path -ne '.github/workflows/windows-qt-editor.yml' -or
+              $run.head_sha -ne '44df2684882a6e9ea4b495155f9f28fa744d13de' -or
+              $pr.base.sha -ne '32f10facf496d25d766c4438237ebc902d6e97c4') { throw 'Wrong PR or revision' }
+          $timeout = [DateTime]::UtcNow.AddMinutes(20)
+          do {
+            $items = (gh api "$api/artifacts" | ConvertFrom-Json).artifacts
+            $found = @($items | Where-Object { $_.name -eq 'MTBStudioX-Pro-Editor-Setup-x64' -and !$_.expired })
+            if ($found.Count -eq 1) { break }
+            if ([DateTime]::UtcNow -gt $timeout) { throw 'No editor installer in PR build 390' }
+            $editor = (gh api "$api/jobs" | ConvertFrom-Json).jobs | Where-Object { $_.name -eq 'editor' }
+            if ($editor.status -eq 'completed' -and $editor.conclusion -ne 'success') { throw 'PR editor job failed' }
+            Start-Sleep -Seconds 30
+          } while ($true)
+          "installer=$($found[0].id)" >> $env:GITHUB_OUTPUT
+          Write-Host "Installer archive $($found[0].id) $($found[0].digest)"
+      - uses: actions/download-artifact@v6
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51695920077
+          artifact-ids: ${{ steps.source.outputs.installer }}
+          merge-multiple: true
+          path: dist
+      - name: Install the original PR artifact on a fresh Windows profile
+        id: package
+        shell: pwsh
+        run: |
+          $installer = (Resolve-Path 'dist/MTBStudioX-Pro-Editor-2026.12.25.390-x64-setup.exe').Path
+          if ((Get-FileHash -LiteralPath $installer).Hash -ne '0c40bde426139c21f4afcb90ad2d057d4ed07d6e7fc0365f4f707be901921926') { throw 'Installer hash mismatch' }
+          $app = Join-Path $env:RUNNER_TEMP 'PR 312 Editor'
+          New-Item -ItemType Directory play-evidence | Out-Null
+          "$( (Get-FileHash $installer).Hash )  $(Split-Path $installer -Leaf)" | Set-Content play-evidence/installer.sha256
+          $proc = Start-Process $installer -ArgumentList '/CURRENTUSER','/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$app`"" -Wait -PassThru
+          if ($proc.ExitCode -ne 0) { throw 'Install failed' }
+          "app=$app" >> $env:GITHUB_OUTPUT
+          foreach ($file in @('MTBStudioX Editor.exe','MTBStudioX Pro.exe','resize_rgba.cso','Qt6Network.dll','tls/qschannelbackend.dll','media/ffmpeg.exe','media/ffprobe.exe')) {
+            if (!(Test-Path -LiteralPath (Join-Path $app $file))) { throw "Missing $file" }
+          }
+          Get-ChildItem -LiteralPath $app -File -Recurse | Where-Object { $_.Name -notlike 'unins*' } | ForEach-Object {
+            "$((Get-FileHash $_.FullName).Hash)  $([IO.Path]::GetRelativePath($app, $_.FullName))"
+          } | Set-Content play-evidence/installed-files.txt
+      - name: Load the same desktop test used against the original 171 installation
+        uses: actions/checkout@v6
+        with:
+          ref: 37c9eb8f4befeffe29653488b527509e05d1f4ab
+          path: baseline
+          sparse-checkout: tools/PCChecks171/demo
+          persist-credentials: false
+      - name: Fetch both comparison projects by artifact ID
+        uses: actions/download-artifact@v6
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51687974469
+          artifact-ids: 17810057007
+          merge-multiple: true
+          path: projects
+      - name: Check both films at the original cuts with real desktop controls
+        shell: pwsh
+        run: |
+          $exe = Join-Path '${{ steps.package.outputs.app }}' 'MTBStudioX Editor.exe'
+          $expected = @{
+            split='36ddb24232c3c2cb2cb98a844743ed8d9957ca34fcfdc7bbcd83d973d11bc77c'
+            continuous='d4192201b01aa057bda0e17ff66ed4174f7ed812a7801de248a79d20325b5027'
+          }
+          foreach ($mode in @('split','continuous')) {
+            $zip = "projects/Cinema-$mode.zip"
+            if ((Get-FileHash $zip).Hash -ne $expected[$mode]) { throw 'Project digest mismatch' }
+            Expand-Archive -LiteralPath $zip -DestinationPath "Playback test - Ünicode 旅/$mode"
+            $project = (Resolve-Path "Playback test - Ünicode 旅/$mode/Cinema/Cinema.mtbx").Path
+            $before = (Get-FileHash $project).Hash
+            powershell.exe -NoProfile -NonInteractive -File baseline/tools/PCChecks171/demo/play.ps1 -Editor $exe -Project "$project" -Mode $mode
+            if ($LASTEXITCODE -ne 0 -or (Get-FileHash $project).Hash -ne $before) { throw "Playback or saved file error for $mode" }
+            $samples = @(Import-Csv "play-evidence/$mode/samples.csv")
+            if ($samples.Count -lt 30 -or @($samples | Where-Object { $_.visible -ne 'True' }).Count -gt 0) { throw "Empty frames for $mode" }
+          }
+      - name: Run both editor self-tests from the deployed application
+        shell: pwsh
+        run: |
+          $exe = Join-Path '${{ steps.package.outputs.app }}' 'MTBStudioX Editor.exe'
+          $evidence = (Resolve-Path play-evidence).Path
+          foreach ($round in 1..4) {
+            foreach ($platform in @('offscreen','windows')) {
+              $folder = Join-Path $env:RUNNER_TEMP "editor 测试 $platform"
+              $file = Join-Path $evidence "$round-$platform"
+              $observer = Start-Job -ArgumentList $exe,$folder,$file -ScriptBlock {
+                param($exe,$folder,$file)
+                for ($i = 0; $i -lt 95; ++$i) {
+                  Start-Sleep -Seconds 2
+                  $p = Get-Process -Name 'MTBStudioX Editor' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }
+                  if ($p) {
+                    $last = Get-ChildItem -LiteralPath "$folder/screens" -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTimeUtc | Select-Object -Last 1
+                    "$([DateTime]::UtcNow.ToString('o')) CPU=$($p.CPU) responding=$($p.Responding) title=$($p.MainWindowTitle) last=$($last.Name)" | Add-Content "$file-progress.txt"
+                  }
+                }
+              }
+              try {
+                pwsh -NoProfile -File WindowsNext/tools/run_editor_self_test.ps1 -Exe $exe -Folder $folder -Platform $platform
+                if ($LASTEXITCODE -ne 0) { throw "Editor failed $platform" }
+              } finally {
+                Stop-Job $observer
+                Remove-Job $observer
+                if (Test-Path "$folder/editor-self-test.txt") { Copy-Item "$folder/editor-self-test.txt" "$file.txt" }
+                Get-ChildItem -LiteralPath "$folder/screens" -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTimeUtc | Select-Object Name,Length,LastWriteTimeUtc | Out-File "$file-stages.txt"
+              }
+            }
+          }
+      - name: Uninstall and confirm the projects survived
+        if: always() && steps.package.outputs.app != ''
+        shell: pwsh
+        run: |
+          $app = '${{ steps.package.outputs.app }}'
+          $proc = Start-Process (Join-Path $app 'unins000.exe') -ArgumentList '/VERYSILENT','/NORESTART' -Wait -PassThru
+          if ($proc.ExitCode -or (Test-Path (Join-Path $app 'MTBStudioX Editor.exe'))) { throw 'Uninstall failed' }
+          foreach ($mode in @('split','continuous')) {
+            if (!(Test-Path -LiteralPath "Playback test - Ünicode 旅/$mode/Cinema/Cinema.mtbx")) { throw 'Project missing after uninstall' }
+          }
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: installed-390-profile-${{ matrix.profile }}
+          path: play-evidence
+          if-no-files-found: warn
