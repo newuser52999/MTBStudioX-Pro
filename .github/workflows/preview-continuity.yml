@@ -16,7 +16,11 @@ jobs:
       publish: false
   installed:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 28
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [1, 2]
     steps:
       - uses: actions/checkout@v6
         with:
@@ -27,19 +31,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $api = 'repos/newuser52999/MTBStudioX-Pro/actions/runs/51695920077'
+          $api = 'repos/newuser52999/MTBStudioX-Pro/actions/runs/51698320006'
           $run = gh api $api | ConvertFrom-Json
           $pr = $run.pull_requests | Where-Object { $_.number -eq 312 }
-          if ($run.event -ne 'pull_request' -or $run.run_number -ne 390 -or $run.run_attempt -ne 1 -or
+          if ($run.event -ne 'pull_request' -or $run.run_number -ne 395 -or $run.run_attempt -ne 1 -or
               $run.path -ne '.github/workflows/windows-qt-editor.yml' -or
-              $run.head_sha -ne '44df2684882a6e9ea4b495155f9f28fa744d13de' -or
+              $run.head_sha -ne 'e07a831654d2c5c92ce783d53c08e678c141eb43' -or
               $pr.base.sha -ne '32f10facf496d25d766c4438237ebc902d6e97c4') { throw 'Wrong PR or revision' }
           $timeout = [DateTime]::UtcNow.AddMinutes(20)
           do {
             $items = (gh api "$api/artifacts" | ConvertFrom-Json).artifacts
             $found = @($items | Where-Object { $_.name -eq 'MTBStudioX-Pro-Editor-Setup-x64' -and !$_.expired })
             if ($found.Count -eq 1) { break }
-            if ([DateTime]::UtcNow -gt $timeout) { throw 'No editor installer in PR build 390' }
+            if ([DateTime]::UtcNow -gt $timeout) { throw 'No editor installer in PR build 395' }
             $editor = (gh api "$api/jobs" | ConvertFrom-Json).jobs | Where-Object { $_.name -eq 'editor' }
             if ($editor.status -eq 'completed' -and $editor.conclusion -ne 'success') { throw 'PR editor job failed' }
             Start-Sleep -Seconds 30
@@ -49,7 +53,7 @@ jobs:
       - uses: actions/download-artifact@v6
         with:
           github-token: ${{ github.token }}
-          run-id: 51695920077
+          run-id: 51698320006
           artifact-ids: ${{ steps.source.outputs.installer }}
           merge-multiple: true
           path: dist
@@ -57,14 +61,14 @@ jobs:
         id: package
         shell: pwsh
         run: |
-          $installer = (Resolve-Path 'dist/MTBStudioX-Pro-Editor-2026.12.25.390-x64-setup.exe').Path
+          $installer = (Resolve-Path 'dist/MTBStudioX-Pro-Editor-2026.12.25.395-x64-setup.exe').Path
           $app = Join-Path $env:RUNNER_TEMP 'PR 312 Editor'
           New-Item -ItemType Directory play-evidence | Out-Null
           "$( (Get-FileHash $installer).Hash )  $(Split-Path $installer -Leaf)" | Set-Content play-evidence/installer.sha256
           $proc = Start-Process $installer -ArgumentList '/CURRENTUSER','/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"$app`"" -Wait -PassThru
           if ($proc.ExitCode -ne 0) { throw 'Install failed' }
           "app=$app" >> $env:GITHUB_OUTPUT
-          foreach ($file in @('MTBStudioX Editor.exe','MTBStudioX Pro.exe','resize_rgba.cso','Qt6Network.dll','tls/qschannelbackend.dll','media/ffmpeg.exe','media/ffprobe.exe')) {
+          foreach ($file in @('MTBStudioX Editor.exe','MTBStudioX Pro.exe','resize_rgba.cso','Qt6Network.dll','tls/qschannelbackend.dll','platforms/qoffscreen.dll','platforms/qwindows.dll','media/ffmpeg.exe','media/ffprobe.exe')) {
             if (!(Test-Path -LiteralPath (Join-Path $app $file))) { throw "Missing $file" }
           }
           Get-ChildItem -LiteralPath $app -File -Recurse | Where-Object { $_.Name -notlike 'unins*' } | ForEach-Object {
@@ -104,15 +108,59 @@ jobs:
             $samples = @(Import-Csv "play-evidence/$mode/samples.csv")
             if ($samples.Count -lt 30 -or @($samples | Where-Object { $_.visible -ne 'True' }).Count -gt 0) { throw "Empty frames for $mode" }
           }
+      - name: Verify missing plugin diagnosis before starting the editor
+        shell: pwsh
+        run: |
+          $app = '${{ steps.package.outputs.app }}'
+          $plugin = Join-Path $app 'platforms/qoffscreen.dll'
+          $hash = (Get-FileHash $plugin).Hash
+          $hidden = Join-Path $env:RUNNER_TEMP 'qoffscreen.dll.saved'
+          Move-Item -LiteralPath $plugin -Destination $hidden
+          try {
+            $message = ''
+            try {
+              & ./WindowsNext/tools/run_editor_self_test.ps1 -Exe "$app/MTBStudioX Editor.exe" -Folder "$env:RUNNER_TEMP/self-test guard" -Platform offscreen -TimeoutSeconds 15
+            } catch {
+              $message = $_.Exception.Message
+            }
+            if (!$message.StartsWith('Missing packaged Qt platform plugin:') -or !$message.EndsWith('qoffscreen.dll')) { throw "Unexpected preflight result: $message" }
+            'PASS Missing offscreen plugin was reported before launch' | Set-Content play-evidence/preflight.txt
+          } finally {
+            Move-Item -LiteralPath $hidden -Destination $plugin
+          }
+          if ((Get-FileHash $plugin).Hash -ne $hash) { throw 'Plugin restoration failed' }
       - name: Run both editor self-tests from the deployed application
         shell: pwsh
         run: |
           $exe = Join-Path '${{ steps.package.outputs.app }}' 'MTBStudioX Editor.exe'
-          foreach ($platform in @('offscreen','windows')) {
-            $folder = Join-Path $env:RUNNER_TEMP "editor 测试 $platform"
-            pwsh -NoProfile -File WindowsNext/tools/run_editor_self_test.ps1 -Exe $exe -Folder $folder -Platform $platform
-            if ($LASTEXITCODE -ne 0) { throw "Editor failed $platform" }
-            Copy-Item "$folder/editor-self-test.txt" "play-evidence/$platform.txt"
+          if ($env:QT_ROOT_DIR -or $env:QT_PLUGIN_PATH) { throw 'Expected a clean machine with no Qt SDK environment' }
+          $evidence = (Resolve-Path play-evidence).Path
+          foreach ($round in 1..4) {
+            $platforms = if (${{ matrix.profile }} -eq 1) { @('offscreen','windows') } else { @('windows','offscreen') }
+            foreach ($platform in $platforms) {
+              $folder = Join-Path $env:RUNNER_TEMP "editor 测试 $platform"
+              $file = Join-Path $evidence "$round-$platform"
+              $observer = Start-Job -ArgumentList $exe,$folder,$file -ScriptBlock {
+                param($exe,$folder,$file)
+                for ($i = 0; $i -lt 95; ++$i) {
+                  Start-Sleep -Seconds 2
+                  $p = Get-Process -Name 'MTBStudioX Editor' -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq $exe }
+                  if ($p) {
+                    $last = Get-ChildItem -LiteralPath "$folder/screens" -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTimeUtc | Select-Object -Last 1
+                    "$([DateTime]::UtcNow.ToString('o')) CPU=$($p.CPU) responding=$($p.Responding) title=$($p.MainWindowTitle) last=$($last.Name)" | Add-Content "$file-progress.txt"
+                  }
+                }
+              }
+              try {
+                pwsh -NoProfile -File WindowsNext/tools/run_editor_self_test.ps1 -Exe $exe -Folder $folder -Platform $platform
+                if ($LASTEXITCODE -ne 0) { throw "Editor failed $platform" }
+              } finally {
+                Stop-Job $observer
+                Remove-Job $observer
+                if (Test-Path "$folder/editor-self-test.txt") { Copy-Item "$folder/editor-self-test.txt" "$file.txt" }
+                Get-ChildItem -LiteralPath "$folder/screens" -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTimeUtc | Select-Object Name,Length,LastWriteTimeUtc | Out-File "$file-stages.txt"
+              }
+            }
           }
       - name: Uninstall and confirm the projects survived
         if: always() && steps.package.outputs.app != ''
@@ -127,6 +175,6 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: preview-continuity-evidence
+          name: installed-395-profile-${{ matrix.profile }}
           path: play-evidence
           if-no-files-found: warn

@@ -10,6 +10,14 @@ $ErrorActionPreference = 'Stop'
 if (-not (Test-Path -LiteralPath $Exe)) { throw "Editor not found: $Exe" }
 # Verify the helper pair in the packaged and installed copies independently.
 $root = Split-Path (Resolve-Path -LiteralPath $Exe).Path
+# Check the packaged copy before Qt can fall back to the build machine's SDK
+# or open an unattended platform error dialog on a clean Windows machine.
+$plugins = Join-Path $root 'platforms'
+$plugin = Join-Path $plugins "q$Platform.dll"
+if (-not (Test-Path -LiteralPath $plugin -PathType Leaf) -or (Get-Item -LiteralPath $plugin).Length -eq 0) {
+  throw "Missing packaged Qt platform plugin: $plugin"
+}
+$env:QT_QPA_PLATFORM_PLUGIN_PATH = $plugins
 foreach ($binary in 'ffmpeg.exe','ffprobe.exe') {
   $path = Join-Path $root "media/$binary"
   if (!(Test-Path -LiteralPath $path)) { throw "Missing $path" }

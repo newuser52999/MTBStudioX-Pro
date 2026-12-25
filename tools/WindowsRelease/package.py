@@ -9,7 +9,7 @@ import zipfile
 APP = "MTBStudioX Pro Editor/"
 REQUIRED = ("MTBStudioX Editor.exe", "MTBStudioX Pro.exe", "resize_rgba.cso",
             "Qt6Widgets.dll", "Qt6Network.dll", "tls/qschannelbackend.dll",
-            "platforms/qwindows.dll", "media/ffmpeg.exe",
+            "platforms/qwindows.dll", "platforms/qoffscreen.dll", "media/ffmpeg.exe",
             "media/ffprobe.exe", "THIRD_PARTY_NOTICES.txt", "Test Cinema GPU.cmd",
             "LICENSE.LGPL-3.0.txt", "LICENSE.GPL-3.0.txt")
 GPU = "MTBStudioX-Cinema-GPU-Setup.exe"
