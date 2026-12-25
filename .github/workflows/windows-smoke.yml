@@ -146,6 +146,7 @@ jobs:
           sprite_atlas_test
           sprite_character_set_test
           sprite_face_toward_test
+          sprite_frame_timing_test
           sprite_playback_test
           stage_background_test
           stage_camera_transition_cancel_test

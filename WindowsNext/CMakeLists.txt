@@ -916,6 +916,7 @@ if(BUILD_TESTING)
    sprite_atlas
    sprite_character_set
    sprite_face_toward
+   sprite_frame_timing
    sprite_playback
    stage_background
    stage_camera_transition_cancel

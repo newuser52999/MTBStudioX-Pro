@@ -2691,6 +2691,31 @@ full suite still need verification after GitHub Actions billing is restored.
   - [ ] Windows PC: in the platformer take a hit, then press R while the
     screen is still shaking; the restart should start still, with no red edge.
 
+### Sprite animation frames flip on their frame (Claude, 2026-12-25)
+- [x] `Playback::step` added delta times speed a frame, so sprite time carried
+  the same rounding residue as the gameplay timers above. Frame durations are
+  whole milliseconds, and a boundary reached as 99.99999999999999 ms showed the
+  old frame one frame longer: 1,737 of 102,456 frame checks over 15 rates and
+  18 frame lengths were a frame late, and a one-shot animation such as an
+  attack ended a frame late in 33 of 270 pairs. Within a microsecond of a whole
+  millisecond now counts as on it, and a loop within a microsecond of its end
+  wraps to 0. Other times (0.25 ms steps, seeks to 42.5 ms) are untouched.
+  - Files: `Source/Core/sprite_playback.hpp` (`Playback::snap`, `step`).
+  - New `Tests/sprite_frame_timing_test.cpp` (CMake foreach list and
+    windows-smoke list): every frame of 4 s at each rate and frame length
+    matches whole-millisecond time; one-shot ends on its frame; a 100 ms attack
+    at 60 Hz completes on frame 6 and returns to idle at 0; ten minutes at
+    60 Hz lands back on 0 exactly; half speed; zero and fractional steps; bad
+    steps refused. Fails on the old header (4 failed checks).
+  - Tests run on Linux with g++ C++17 `-fsanitize=address,undefined
+    -UNDEBUG`: the new test, `sprite_playback`, `sprite_animation_binding`,
+    `sprite_animation_controller`, `sprite_scene`, and `sprite_character_set`
+    (C++20), all pass; C++20 `-Wpedantic -Werror` syntax check;
+    `check_test_registration.py` clean (286 files, 193 smoke targets).
+  - [ ] Windows PC: in the character preview, play a walk cycle and an attack
+    at 60 Hz and 144 Hz; frames should change evenly and the attack should
+    hand back to idle without a held last frame.
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave

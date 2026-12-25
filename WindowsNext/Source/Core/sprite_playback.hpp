@@ -26,12 +26,23 @@ public:
   return true;
  }
  double time_ms()const{return time_;}
+ // Frame durations are whole milliseconds, but time grows by delta*speed a
+ // frame, so 1000/60 ms steps leave rounding residue: 99.99999999999999 ms
+ // shows frame 0 of a 100 ms frame one frame late, and a one-shot attack ran a
+ // frame over (frame_countdown.hpp has the same fix for gameplay timers).
+ // Within a microsecond of a whole millisecond counts as on it.
+ static constexpr double snap_below_ms=1e-3;
+ static double snap(double value){
+  const double whole=std::round(value);
+  return std::fabs(value-whole)<=snap_below_ms?whole:value;
+ }
  bool step(double delta,double duration){
   if(!std::isfinite(delta)||delta<0||!std::isfinite(duration)||duration<=0)return false;
-  const double next=time_+delta*speed_;
+  double next=time_+delta*speed_;
   if(!std::isfinite(next))return false;
-  if(loop_)time_=std::fmod(next,duration);
-  else if(next>=duration){time_=duration;playing_=false;}
+  if(delta>0)next=snap(next);
+  if(loop_){time_=std::fmod(next,duration);if(duration-time_<=snap_below_ms)time_=0;}
+  else if(next>=duration-snap_below_ms){time_=duration;playing_=false;}
   else time_=next;
   return true;
  }
