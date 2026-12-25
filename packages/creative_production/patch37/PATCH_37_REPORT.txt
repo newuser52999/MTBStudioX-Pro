@@ -161,6 +161,19 @@ stage_knowledge_snapshot test recomputes both inbox IDs and reloads good
 and malformed files in new processes. It uses a temporary folder. Keep the
 user's own ledger separate. This format check cannot authenticate a file.
 
+Recover the reviewed pairs in an explicit directory from this trusted checkout.
+Run these commands from patch37 with Python 3.8 or newer. The second command
+requires the existing inbox tool from #273 in its own checkout.
+
+    python -B learning/restore_stage_lessons.py --home ../v9e-inbox
+    python -B path/to/learning_inbox.py --home ../v9e-inbox export
+
+The first command checks the companion snapshot and both IDs before inserting
+sources and reviews in one SQLite transaction. Repeating it is safe. A conflict
+on an existing ID rolls back the transaction. It never overwrites an export.
+Keep this directory separate so the #273 export contains only V9E topics.
+Use the checked-in snapshot directly for read-only access without SQLite.
+
 Include mtbx/production/stage_lessons.hpp for opt-in retrieval. Pass a trusted
 snapshot path, the shared manager, KnowledgeUmaBudget and a source reservation
 to StageLessons::load. Require a non-null result before replacing an active book.
