@@ -8,7 +8,7 @@ import sqlite3
 
 
 # Bind the import to the reviewed companion file. Trust the checkout itself.
-SNAPSHOT_SHA256 = "ecf92e3a1247ff369632ec731ed5cd310c9a9ca3123cf21ea113e8c710f98af4"
+SNAPSHOT_SHA256 = "0b41bfdc17fdf0acda016785258aa639434655bb6cad7e0510fd66f0cce77253"
 SOURCE = "https://github.com/newuser52999/MTBStudioX-Pro/commit/"
 
 
