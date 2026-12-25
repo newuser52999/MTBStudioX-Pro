@@ -554,7 +554,32 @@ static mtb::graphics::GraphicsQualitySession graphics_quality;
 #include "../Core/dx12_preview_output.hpp"
 static mtb::hdr::PreviewOutput preview_output;
 static bool hdr_opt_in=false;
-static constexpr UINT hdr_menu_item=7101;
+static constexpr UINT hdr_menu_item=7101,ray_menu_item=7102;
+static bool ray_shadows_requested=false;
+
+// Window self-test only. Run a moving, half-resolution quad on WARP without
+// changing the user's display colour space or touching the project.
+static bool temporal_preview_self_test(){
+ mtb::Dx12Device warp;
+ if(!warp.start_warp())return false;
+ HWND window=CreateWindowW(L"STATIC",L"Temporal check",WS_POPUP,0,0,96,64,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
+ if(!window)return false;
+ mtb::Dx12Viewport view;
+ mtb::sprites::CharacterPreview preview;
+ mtb::stage::Background background;
+ mtb::scene2d::Scene scene;
+ mtb::RgbaImage tex{1,1,{255,120,40,255}};
+ bool ok=view.start(warp,window,96,64,DXGI_FORMAT_R10G10B10A2_UNORM)&&
+  preview.start_hdr(warp,96,64,{200.f,200.f,1000.f,.75f},4)&&preview.add_texture(view,warp,1,tex)&&
+  preview.set_render_scale(.5f);
+ for(unsigned i=0;ok&&i<4;++i){
+  const std::vector<mtb::sprites::RenderSprite> overlay{{{1,{10.+i,8,32,32},{0,0,1,1,1,0}},1,0,0,1,1}};
+  ok=preview.stage_frame(view,warp,background,{0,0},1.,scene,{},{},96,64,false,overlay)&&
+     preview.temporal_active()&&preview.render_width()==48&&preview.render_height()==32;
+ }
+ if(view.frame_ready()||!warp.active())preview.reset_after_fence();
+ view.stop();DestroyWindow(window);return ok;
+}
 static ID3D12Device* graphics_quality_device=nullptr;
 static std::uint64_t graphics_quality_frame=0;
 // Latest measurements from refresh_status(), reused for every frame until the
@@ -761,6 +786,7 @@ static void build_menu(HWND w){
  AppendMenuW(view,MF_STRING,panel_menu_studio,L"Studio layout (workspace, page, inspector)");
  AppendMenuW(view,MF_SEPARATOR,0,nullptr);
  AppendMenuW(view,MF_STRING|(hdr_opt_in?MF_CHECKED:MF_UNCHECKED),hdr_menu_item,L"HDR10 character and stage preview");
+ AppendMenuW(view,MF_STRING|(ray_shadows_requested?MF_CHECKED:MF_UNCHECKED),ray_menu_item,L"DXR layer shadows (HDR, rectangular proxies)");
  AppendMenuW(bar,MF_POPUP,reinterpret_cast<UINT_PTR>(view),L"&View");
  if(!SetMenu(w,bar))DestroyMenu(bar);
 }
@@ -870,7 +896,11 @@ static void refresh_status(){
  if(av_drift.active())text+=L"\n"+av_drift.text();
  if(graphics_quality.started())text+=L"\n"+graphics_quality.status_text();
  if(!preview_output.status().empty())text+=L" | "+preview_output.status();
- if(character_preview.hdr())text+=L" | HDR scene "+std::to_wstring(character_preview.render_width())+L"x"+std::to_wstring(character_preview.render_height())+L" (DX12 linear)";
+ if(character_preview.hdr())text+=L" | HDR scene "+std::to_wstring(character_preview.render_width())+L"x"+std::to_wstring(character_preview.render_height())+(character_preview.temporal_active()?L" (LSR temporal)":L" (DX12 spatial)");
+ if(character_preview.hdr()){
+  if(ray_shadows_requested)text+=character_preview.ray_shadows_active()?L" | DXR layer shadows":L" | DXR inactive";
+  if(character_preview.preview_uma_bytes())text+=L" | Preview UMA KiB "+std::to_wstring(character_preview.preview_uma_bytes()/1024);
+ }
  if(status_label)SetWindowTextW(status_label,text.c_str());
 }
 // One governor update per presented preview frame: frame numbers only rise,
@@ -2431,6 +2461,11 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   for(auto& c:preview_characters){if(LOWORD(a)==116)c.playback.play();else if(LOWORD(a)==117)c.playback.pause();else {c.playback.stop();c.binding.time_ms=0;}}
   return 0;
  }
+ if(m==WM_COMMAND&&b==0&&LOWORD(a)==ray_menu_item){
+  ray_shadows_requested=!ray_shadows_requested;
+  CheckMenuItem(GetMenu(w),ray_menu_item,MF_BYCOMMAND|(ray_shadows_requested?MF_CHECKED:MF_UNCHECKED));
+  return 0;
+ }
  if(m==WM_COMMAND&&b==0&&LOWORD(a)==hdr_menu_item){
   hdr_opt_in=!hdr_opt_in;
   CheckMenuItem(GetMenu(w),hdr_menu_item,MF_BYCOMMAND|(hdr_opt_in?MF_CHECKED:MF_UNCHECKED));
@@ -3710,6 +3745,9 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
        hardware.npu==(system_info.npu==mtb::system::Detection::Detected)&&
        hardware_line.find(L"NPU: ")!=std::wstring::npos&&shown.find(L"Hardware: ")!=std::wstring::npos;
     window_self_test_runner.note(mtb::text::wide_to_utf8(hardware_line));
+    const bool temporal_ok=temporal_preview_self_test();
+    window_self_test_runner.note(temporal_ok?"WARP HDR temporal 48x32 to 96x64: four frames passed":"WARP HDR temporal failed");
+    ok=ok&&temporal_ok;
     // The graphics quality governor: never more than one update per frame.
     if(graphics_quality.started()){
      ok=ok&&graphics_quality.refused_updates()==0&&graphics_quality.governor_updates()>0;
@@ -4175,6 +4213,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   if(preview_rect.right<=0||preview_rect.bottom<=0)return 0;
   if(character_mode&&graphics_quality.started())
    character_preview.set_render_scale((std::min)(1.f,graphics_quality.plan().config.render_scale));
+  character_preview.request_ray_shadows(ray_shadows_requested&&graphics_quality.started()&&
+   graphics_quality.plan().config.raytracing.tier!=mtb::RtTier::Disabled);
   if(!preview_output.update(viewport_window,viewport,dx12,character_preview,character_mode&&hdr_opt_in,
                             UINT(preview_rect.right),UINT(preview_rect.bottom))){
    frame_ok=false;KillTimer(w,1);refresh_status();return 0;

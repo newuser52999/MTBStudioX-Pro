@@ -4,6 +4,7 @@
 #include <memory>
 #include "dx12_sprite_frame.hpp"
 #include "dx12_hdr_sprite_frame.hpp"
+#include "dx12_preview_temporal.hpp"
 #include "fighting_sprite_assets.hpp"
 #include "stage_background.hpp"
 namespace mtb::sprites {
@@ -24,6 +25,8 @@ class CharacterPreview {
  using Resource=Microsoft::WRL::ComPtr<ID3D12Resource>;
  using Budget=graphics::PreviewTargetBudget<Resource>;
  std::unique_ptr<Budget> budget_;
+ graphics::TemporalPreview temporal_;
+ bool request_rays_=false;
  bool reserve_target(Dx12Device& device,UINT w,UINT h){
   if(!budget_)return true;
   DXGI_QUERY_VIDEO_MEMORY_INFO info{};
@@ -51,6 +54,7 @@ class CharacterPreview {
   if(!signal&&fits)return true; // First frame on a new chain, no retirement fence yet.
   const auto now=GetTickCount64();
   if(fits&&now<retry_after_)return true;
+  if(!temporal_.release(viewport,budget_.get()))return false;
   if(!reserve_target(device,w,h)){retry_after_=now+1000;return fits;}
   Resource old=scene_frame_.scene();
   if(!scene_frame_.try_resize_after_fence(device.device(),w,h)){
@@ -64,6 +68,9 @@ class CharacterPreview {
  bool present(Dx12Viewport& viewport,Dx12Device& device,const VertexBatch& batch,bool monitor){
   if(!hdr_)return present_sprites(viewport,device,pipeline_,buffer_,batch,cache_.textures(),cache_.slots(),monitor);
   if(viewport.format()!=mtb::hdr::Dx12HdrEncodePass::kOutputFormat||!follow_back_buffer(viewport,device))return false;
+  if(temporal_.present(viewport,device,scene_frame_,hdr_settings_,batch,buffer_,cache_.textures(),
+     cache_.slots(),budget_.get(),monitor,request_rays_))return true;
+  if(!viewport.frame_ready())return false;
   return present_sprites_hdr(viewport,device,scene_frame_,hdr_settings_,pipeline_,buffer_,batch,cache_.textures(),cache_.slots(),monitor,true);
  }
  bool present_empty(Dx12Viewport& viewport,Dx12Device& device,bool monitor){
@@ -97,7 +104,7 @@ public:
   Dx12SpritePipeline next;
   if(!settings){
    if(!next.start(device.device(),DXGI_FORMAT_R8G8B8A8_UNORM))return false;
-   scene_frame_.stop();budget_.reset();hdr_=false;hdr_settings_={};
+   temporal_={};scene_frame_.stop();budget_.reset();hdr_=false;hdr_settings_={};
   }else{
    if(hdr_||!mtb::hdr::valid(*settings))return false;
    const auto w=graphics::preview_side(width,scale_),h=graphics::preview_side(height,scale_);
@@ -108,7 +115,7 @@ public:
    Resource empty;
    if(!reserve_target(device,w,h)||!scene_frame_.start(device.device(),w,h)||
       (budget_&&!budget_->commit(empty,0,0))){
-    scene_frame_.stop();budget_.reset();return false;
+    temporal_={};scene_frame_.stop();budget_.reset();return false;
    }
    hdr_settings_=*settings;hdr_=true;
   }
@@ -122,6 +129,10 @@ public:
  }
  UINT render_width()const{return scene_frame_.width();}
  UINT render_height()const{return scene_frame_.height();}
+ void request_ray_shadows(bool enabled){request_rays_=enabled;}
+ bool temporal_active()const{return temporal_.active();}
+ bool ray_shadows_active()const{return temporal_.ray_active();}
+ std::uint64_t preview_uma_bytes()const{return budget_?budget_->live_bytes():0;}
  bool hdr()const{return hdr_;}
  const mtb::hdr::OutputSettings& hdr_settings()const{return hdr_settings_;}
  // New paper white, HUD level or peak (for example after the window moves to
@@ -137,6 +148,7 @@ public:
    added=cache_.add(device.device(),list,id,image);return true;
   },!hdr_); // Upload and fence without presenting an unencoded clear on a PQ chain.
   if(ok)cache_.release_staging_after_fence();
+  if(added)temporal_.invalidate();
   return ok&&added;
  }
  bool add_fighter_texture(Dx12Viewport& viewport,Dx12Device& device,const mtb::fighting::FighterSpriteAsset& asset,const RgbaImage& image){
@@ -172,9 +184,10 @@ public:
  if(!ready_||!viewport.frame_ready()||!device.active()||!cache_.contains(id))return false;
  if(!hdr_&&!viewport.clear_frame(device,false))return false;
  if(hdr_&&viewport.completed_signal()!=viewport.last_signal())return false;
+ temporal_.invalidate();
  return cache_.remove_after_fence(id);
  }
  // Caller must confirm queue completion or device removal before reset.
- void reset_after_fence(){cache_.reset_after_fence();scene_frame_.stop();budget_.reset();scale_=1.f;retry_after_=0;pipeline_={};buffer_={};hdr_settings_={};hdr_=false;ready_=false;}
+ void reset_after_fence(){cache_.reset_after_fence();temporal_={};scene_frame_.stop();budget_.reset();scale_=1.f;retry_after_=0;pipeline_={};buffer_={};hdr_settings_={};hdr_=false;ready_=false;}
 };
 }
