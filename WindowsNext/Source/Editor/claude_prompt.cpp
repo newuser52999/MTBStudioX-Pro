@@ -1,4 +1,6 @@
 #include "claude_prompt.hpp"
+#include <QApplication>
+#include <QClipboard>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFormLayout>
@@ -43,8 +45,9 @@ QString response_error(int code){
 void populate(QComboBox& box){
  box.setObjectName("PromptModel");
  box.setAccessibleName(QObject::tr("Prompt model"));
- box.setToolTip(QObject::tr("Offline runs locally. Claude requires review and explicit paid consent."));
+ box.setToolTip(QObject::tr("Copy and paste needs no key. Direct API requests require paid consent."));
  box.addItem(QObject::tr("Offline"),QString());
+ box.addItem(QObject::tr("Claude · Copy and paste"),clipboard_mode);
  add_models(box);
  box.setCurrentIndex(0);
 }
@@ -63,12 +66,27 @@ Review::Review(QWidget* parent,QNetworkAccessManager& network,const QString& mod
  resize(570,555);
  auto* layout=new QVBoxLayout(this);
  layout->setSpacing(10);
- heading_=new QLabel(tr("Refine your prompt"));
+ const bool manual=model==clipboard_mode;
+ heading_=new QLabel(manual?tr("Copy and paste with Claude"):tr("Refine your prompt"));
  heading_->setObjectName("Heading");
  layout->addWidget(heading_);
- note_=new QLabel(tr("Anthropic will receive this text and a fixed prompt-writing instruction. No project files or history are attached. Limit of 512 output tokens."));
+ note_=new QLabel(manual
+  ?tr("Copy your prompt into Claude. Ask for one plain-text character or stage description, then copy the answer and choose Paste reply.")
+  :tr("Copy and paste without a key, or use Send once to send the text and a fixed instruction to Anthropic. No project files or history are attached. Limit of 512 output tokens."));
  note_->setWordWrap(true);layout->addWidget(note_);
- text_=new QPlainTextEdit(prompt);text_->setAccessibleName(tr("Prompt to send"));layout->addWidget(text_,1);
+ text_=new QPlainTextEdit(prompt);text_->setAccessibleName(tr("Your prompt"));layout->addWidget(text_,1);
+ text_->setPlaceholderText(tr("Enter your prompt here, or paste a reply you already have."));
+ auto* manual_buttons=new QHBoxLayout;
+ copy_=new QPushButton(tr("Copy prompt"));paste_=new QPushButton(tr("Paste reply"));
+ for(auto* b:{copy_,paste_}){b->setAutoDefault(false);manual_buttons->addWidget(b);}
+ manual_buttons->addStretch();layout->addLayout(manual_buttons);
+ reply_=new QPlainTextEdit;reply_->setReadOnly(true);reply_->setAccessibleName(tr("Claude suggestion"));
+ reply_->hide();layout->addWidget(reply_,2);
+ connect(copy_,&QPushButton::clicked,this,[this]{
+  QApplication::clipboard()->setText(copy_text());
+  status_->setText(tr("Prompt copied. Paste it into Claude, then copy the reply."));
+ });
+ connect(paste_,&QPushButton::clicked,this,[this]{paste_reply(QApplication::clipboard()->text());});
  rule_=new QCheckBox(tr("Set a manual quota rule"));layout->addWidget(rule_);
  ruleBox_=new QWidget;
  auto* grid=new QFormLayout(ruleBox_);grid->setContentsMargins(0,0,0,0);
@@ -107,6 +125,7 @@ Review::Review(QWidget* parent,QNetworkAccessManager& network,const QString& mod
  connect(key_,&QLineEdit::textChanged,this,edited);
  connect(text_,&QPlainTextEdit::textChanged,this,edited);
  connect(consent_,&QCheckBox::toggled,this,&Review::refresh);
+ if(manual)hide_api();
  refresh();
 }
 
@@ -127,15 +146,54 @@ mtbx::ai::RoutingChoice Review::choice() const{
  return mtbx::ai::ModelRouter(s).choose(rule_->isChecked()?remaining_->value():100);
 }
 
+void Review::hide_api(){
+ send_->setEnabled(false);
+ for(QWidget* w:QList<QWidget*>{rule_,ruleBox_,route_,key_,consent_,send_})w->hide();
+}
+
+QString Review::copy_text() const{
+ return text_->toPlainText();
+}
+
+void Review::paste_reply(const QString& reply){
+ if(!paste_->isEnabled()||pending_)return;
+ if(reply.size()>max_prompt||reply.toUtf8().size()>max_prompt){
+  status_->setText(tr("Copy a shorter reply of 16 KiB or less."));return;
+ }
+ if(reply.trimmed().isEmpty()||reply.contains(QChar::Null)){
+  status_->setText(tr("Copy a plain-text reply first, then choose Paste reply."));return;
+ }
+ preview(reply);
+}
+
+void Review::preview(const QString& reply){
+ copy_->setEnabled(false);paste_->setEnabled(false);
+ copy_->hide();paste_->hide();
+ key_->clear();consent_->setChecked(false);hide_api();
+ heading_->setText(tr("Review suggestion"));
+ note_->setText(text_->toPlainText().isEmpty()?tr("Check the pasted reply before using it."):
+  tr("Compare your prompt above with the suggestion below. Nothing has been applied."));
+ text_->setReadOnly(true);
+ text_->setVisible(!text_->toPlainText().isEmpty());
+ reply_->setPlainText(reply);reply_->show();reply_->setFocus();
+ accept_->show();
+ status_->setText(tr("Use suggestion puts the reply in the offline prompt. Choose Generate there to change your project."));
+}
+
 void Review::refresh(){
+ if(pending_||!reply_->isHidden())return;
+ copy_->setEnabled(!copy_text().trimmed().isEmpty());
+ if(primary_==clipboard_mode){
+  status_->setText(tr("No API key needed. The editor sends nothing online."));
+  return;
+ }
  const bool low=rule_->isChecked()&&remaining_->value()<=threshold_->value();
  route_->setText(low?(fallback_->currentIndex()?tr("Fallback   ·   %1").arg(fallback_->currentText())
                           :tr("Quota threshold reached. Sending is blocked.")):tr("Send to   ·   %1").arg(primary_));
  const auto size=text_->toPlainText().trimmed().toUtf8().size();
  const auto decision=choice();
  const bool ready=decision.ready&&size>0&&size<=max_prompt;
- send_->setEnabled(!pending_&&ready);
- if(pending_)return;
+ send_->setEnabled(ready);
  if(!size)status_->setText(tr("Enter a prompt first."));
  else if(size>max_prompt)status_->setText(tr("Shorten the prompt to 16 KiB or less."));
  else if(!valid_key(key_->text())&&!key_->text().isEmpty())status_->setText(tr("Check the API key for spaces or invalid characters."));
@@ -144,6 +202,7 @@ void Review::refresh(){
 }
 
 void Review::submit(){
+ if(primary_==clipboard_mode||!reply_->isHidden())return;
  const auto decision=choice();
  const auto prompt=text_->toPlainText().trimmed();
  if(pending_||!send_->isEnabled()||!decision.ready||prompt.isEmpty()||prompt.toUtf8().size()>max_prompt)return;
@@ -160,6 +219,7 @@ void Review::submit(){
  request.setRawHeader("anthropic-version","2026-10-21");
  request.setRawHeader("Authorization",QByteArray("Bearer ")+key_->text().toLatin1());
  request.setTransferTimeout(30000);
+ copy_->setEnabled(false);paste_->setEnabled(false);send_->setEnabled(false);
  bytes_.clear();
  pending_=network_.post(request,QJsonDocument(body).toJson(QJsonDocument::Compact));
  pending_->setReadBufferSize(max_response+1);
@@ -191,7 +251,7 @@ void Review::finish(const QString& error){
  reply->disconnect(this);
  if(!reply->isFinished())reply->abort();
  reply->deleteLater();
- for(QWidget* w:QList<QWidget*>{rule_,ruleBox_,key_,consent_,send_})w->hide();
+ hide_api();copy_->hide();paste_->hide();
  if(!error.isEmpty()){status_->setText(error);return;}
  const auto object=QJsonDocument::fromJson(bytes_).object();
  QStringList parts;
@@ -204,13 +264,10 @@ void Review::finish(const QString& error){
     object.value("stop_reason")!="end_turn"||answer.toUtf8().size()>max_prompt){
   status_->setText(tr("Claude did not return a complete text suggestion. No changes were made."));return;
  }
- note_->setText(tr("This is a suggestion from Claude. Nothing in the project has changed."));
- heading_->setText(tr("Review suggestion"));text_->setAccessibleName(tr("Claude suggestion"));
- text_->setPlainText(answer);accept_->show();
- status_->setText(tr("Use suggestion copies this into the offline prompt. Choose Generate there to change your project."));
+ preview(answer);
 }
 
 QString Review::suggestion() const{
- return accept_->isHidden()?QString():text_->toPlainText();
+ return result()==QDialog::Accepted&&!accept_->isHidden()?reply_->toPlainText():QString();
 }
 }

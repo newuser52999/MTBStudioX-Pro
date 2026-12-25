@@ -14,6 +14,7 @@ class QPushButton;
 class QSpinBox;
 
 namespace mtb::editor::claude {
+inline constexpr char clipboard_mode[]="manual-clipboard";
 void populate(QComboBox& selector);
 QString review(QWidget* parent,const QString& model,const QString& prompt);
 bool self_test(QComboBox& selector,const QString& screenshot);
@@ -28,6 +29,10 @@ private:
  friend bool self_test(QComboBox&,const QString&);
  mtbx::ai::RoutingChoice choice() const;
  void refresh();
+ void hide_api();
+ QString copy_text() const;
+ void paste_reply(const QString& reply);
+ void preview(const QString& reply);
  void submit();
  void receive();
  void finish(const QString& error);
@@ -35,13 +40,13 @@ private:
  QPointer<QNetworkReply> pending_;
  QByteArray bytes_;
  QString primary_;
- QPlainTextEdit* text_;
+ QPlainTextEdit *text_,*reply_;
  QComboBox* fallback_;
  QSpinBox *remaining_,*threshold_;
  QLineEdit* key_;
  QCheckBox *rule_,*consent_;
  QWidget* ruleBox_;
  QLabel *route_,*status_,*heading_,*note_;
- QPushButton *send_,*accept_;
+ QPushButton *copy_,*paste_,*send_,*accept_;
 };
 }

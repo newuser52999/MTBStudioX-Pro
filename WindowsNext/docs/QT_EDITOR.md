@@ -100,6 +100,22 @@ Open a project and choose **AI Workspace**. The model menu starts on
 **Offline**. **Generate** uses local keywords for body type, name, stage
 preset and length. The wizard also stays offline. No API key is required.
 
+To work with Claude in another app, choose **Claude · Copy and paste**
+and **Review prompt**. **Copy prompt** copies only the text you see in
+the prompt box. Paste it in Claude and ask for a single character or stage
+description. Copy the answer and choose **Paste reply**. You can also
+start with an empty prompt and paste an existing answer. The editor reads
+the clipboard only on that click. This option needs no key and makes no
+API request. Replies must be plain text of up to 16 KiB in UTF-8.
+
+Review the reply and choose **Use suggestion** to place it in the offline
+prompt. **Cancel** leaves the draft alone. Choose **Generate** when ready.
+Activating a history entry restores its text and target without generating.
+
+For C++ changes, ask for a unified diff against the intended source commit
+and review it in a development checkout. Code Studio accepts serialized
+MTBStudioX project text. It cannot apply patches or run C++.
+
 For optional online refinement, pick a Claude model, enter a prompt and
 choose **Review prompt**. The review shows exactly which model will be used.
 A manual quota rule can block sending or select an explicit fallback before

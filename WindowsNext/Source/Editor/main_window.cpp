@@ -339,7 +339,14 @@ void MainWindow::build_docks(){
  prompt_model_=new QComboBox;
  claude::populate(*prompt_model_);
  auto update_mode=[this,run]{
-  const bool local=prompt_model_->currentData().toString().isEmpty();
+  const auto model=prompt_model_->currentData().toString();
+  if(model==claude::clipboard_mode){
+   run->setText(tr("Review prompt…"));
+   run->setToolTip(tr("Copy your prompt or paste a reply from Claude. No API key required."));
+   prompt_->setPlaceholderText(tr("Enter a prompt, or choose Review prompt to paste a reply from Claude."));
+   return;
+  }
+  const bool local=model.isEmpty();
   run->setText(local?tr("Generate"):tr("Review prompt…"));
   run->setToolTip(local?tr("Generate locally (Ctrl+Enter)"):tr("Review before sending. No automatic requests."));
   prompt_->setPlaceholderText(local?tr("Describe a character or stage. Runs offline."):tr("Describe a character or stage for Claude to refine. Review before sending."));
@@ -352,7 +359,16 @@ void MainWindow::build_docks(){
  prompt_history_=new QListWidget;prompt_history_->setMaximumHeight(80);
  prl->addLayout(pr);prl->addWidget(prompt_,1);prl->addWidget(prompt_history_);
  connect(run,&QPushButton::clicked,this,&MainWindow::run_prompt);
- connect(prompt_history_,&QListWidget::itemActivated,this,[this](QListWidgetItem* i){prompt_->setPlainText(i->data(Qt::UserRole).toString());});
+ connect(prompt_history_,&QListWidget::itemActivated,this,[this](QListWidgetItem* item){
+  if(!item)return;
+  prompt_->setPlainText(item->data(Qt::UserRole).toString());
+  bool valid=false;
+  const int target=item->data(Qt::UserRole+1).toInt(&valid);
+  if(valid&&target>=0){
+   const int index=prompt_target_->findData(target);
+   if(index>=0)prompt_target_->setCurrentIndex(index);
+  }
+ });
  prompt_dock_=make(tr("AI Prompt Workspace"),"PromptDock",prompt,Qt::BottomDockWidgetArea);
  // Editable copy/paste code panel (the Core project text)
  auto* code=new QWidget;auto* cl=new QVBoxLayout(code);
@@ -852,12 +868,13 @@ void MainWindow::load_code_panel(){
 }
 
 void MainWindow::run_prompt(){
- const QString text=prompt_->toPlainText().trimmed();
  if(!doc_.is_open())return;
- if(text.isEmpty()){prompt_->setFocus();statusBar()->showMessage(tr("Enter a prompt first."),4000);return;}
  const auto model=prompt_model_->currentData().toString();
+ const QString draft=prompt_->toPlainText();
+ const QString text=draft.trimmed();
+ if(text.isEmpty()&&model!=claude::clipboard_mode){prompt_->setFocus();statusBar()->showMessage(tr("Enter a prompt first."),4000);return;}
  if(!model.isEmpty()){
-  const auto suggestion=claude::review(this,model,text);
+  const auto suggestion=claude::review(this,model,draft);
   if(!suggestion.isEmpty()){
    prompt_model_->setCurrentIndex(0);
    prompt_->selectAll();prompt_->insertPlainText(suggestion);prompt_->setFocus();
@@ -872,7 +889,8 @@ void MainWindow::run_prompt(){
  if(result.isEmpty()){log(tr("%1 has no prompt action; try Character Studio or Stage Studio.").arg(tr(studio_name(Studio(target)))));return;}
  select_studio(target);
  auto* item=new QListWidgetItem(QStringLiteral("%1 -> %2").arg(text.left(60),result));
- item->setData(Qt::UserRole,text);prompt_history_->insertItem(0,item);
+ item->setData(Qt::UserRole,text);item->setData(Qt::UserRole+1,target);
+ prompt_history_->insertItem(0,item);
  log(tr("Prompt applied to %1: %2").arg(tr(studio_name(Studio(target))),result));
 }
 
@@ -1116,13 +1134,13 @@ int MainWindow::run_self_test(const QString& folder){
   shot(QStringLiteral("11 Shell"));
 
   // 4. Universal prompt and code panel round trip
-  step("Claude selector, consent, fallback, offline preview and TLS",claude::self_test(*prompt_model_,root.absoluteFilePath("screens/Claude.png")));
-  prompt_target_->setCurrentIndex(prompt_target_->findData(int(Studio::Stage)));
+  step("Claude manual copy and paste, preview, paid consent, fallback and TLS",claude::self_test(*prompt_model_,root.absoluteFilePath("screens/Claude.png")));
+  prompt_target_->setCurrentIndex(prompt_target_->findData(-1));
   prompt_->setPlainText(QStringLiteral("a short temple arena"));
   {
    const auto original=doc_.project_text();
    const int count=prompt_history_->count();
-   prompt_model_->setCurrentIndex(1);
+   prompt_model_->setCurrentIndex(prompt_model_->findData(claude::clipboard_mode));
    bool reviewed=false;
    QTimer dismiss;
    dismiss.setSingleShot(true);
@@ -1140,6 +1158,21 @@ int MainWindow::run_self_test(const QString& folder){
   }
   run_prompt();
   step("prompt workspace drives Stage Studio",doc_.session().stage_objects().size()==8);
+  {
+   const auto project=doc_.project_text();
+   const int undo=doc_.undo_stack()->index(),count=doc_.undo_stack()->count(),entries=prompt_history_->count();
+   select_studio(int(Studio::Character));
+   prompt_target_->setCurrentIndex(prompt_target_->findData(int(Studio::Character)));
+   prompt_->setPlainText("other draft");
+   const int model=prompt_model_->currentIndex();
+   if(entries)Q_EMIT prompt_history_->itemActivated(prompt_history_->item(0));
+   step("prompt history restores resolved target without generating",entries>0&&
+        prompt_->toPlainText()=="a short temple arena"&&prompt_target_->currentData().toInt()==int(Studio::Stage)&&
+        studio_buttons_->checkedId()==int(Studio::Character)&&prompt_model_->currentIndex()==model&&
+        doc_.project_text()==project&&doc_.undo_stack()->index()==undo&&doc_.undo_stack()->count()==count&&
+        prompt_history_->count()==entries);
+   select_studio(int(Studio::Stage));
+  }
   load_code_panel();
   const QString text=code_->toPlainText();
   step("code panel apply round trip",!text.isEmpty()&&doc_.apply_project_text(text)&&doc_.project_text()==text);
