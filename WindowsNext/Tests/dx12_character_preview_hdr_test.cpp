@@ -152,8 +152,10 @@ int main() {
         REQUIRE(sdr.start(d, 4) && !sdr.hdr(), 60);
         REQUIRE(!sdr.set_hdr_settings(settings), 61);
         REQUIRE(sdr.add_texture(v8, d, 7, solid(8, 8, 200, 64, 16, 255)), 62);
-        REQUIRE(sdr.stage_frame(v8, d, background, {0, 0}, 1.0, scene, {}, {}, 96, 64, false, overlay), 63);
-        REQUIRE(!sdr.stage_frame(v10, d, background, {0, 0}, 1.0, scene, {}, {}, 64, 48, false, overlay), 64);
+        // Texture 7 only: the overlay's texture 8 is the HDR preview's, not this one's.
+        const std::vector<mtb::sprites::RenderSprite> own{overlay[0]};
+        REQUIRE(sdr.stage_frame(v8, d, background, {0, 0}, 1.0, scene, {}, {}, 96, 64, false, own), 63);
+        REQUIRE(!sdr.stage_frame(v10, d, background, {0, 0}, 1.0, scene, {}, {}, 64, 48, false, own), 64);
         REQUIRE(v10.frame_ready(), 65);
         sdr.reset_after_fence();
     }
