@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <random>
+#include <limits>
 #include <vector>
 
 using namespace mtb::stage;
@@ -152,6 +153,106 @@ int main(){
    body=r.bounds;
   }
   check(body.x>2.1+1.7*40-1e-6,"walking body did not get across the tiles",2);
+ }
+ // Represented-area guards shared with scene2d: positive stored sizes may
+ // round back to their origin. Such objects have no collision area.
+ {
+  const double x=1e20;
+  const double ulp=std::nextafter(x,(std::numeric_limits<double>::infinity)())-x;
+  InteractiveStage stage;
+  InteractiveObject wall;wall.visual.id=100;wall.kind=ObjectKind::Static;
+  wall.visual.bounds={x,-2,1,4};
+  check(wall.visual.bounds.valid()&&!wall.visual.bounds.has_area()&&stage.add(wall),"collapsed wall setup",3);
+  const Bounds left{x-16*ulp,0,2*ulp,1},right{x+16*ulp,0,2*ulp,1};
+  check(left.has_area()&&right.has_area(),"represented character setup",3);
+  PhysicsBridge::CharacterResolution r;
+  check(bridge.resolve_character_motion(stage,1,left,right,1.0/120.0,r)&&
+        !r.hit_right&&r.bounds.x==right.x,"collapsed wall blocked rightward motion",3);
+  check(bridge.resolve_character_motion(stage,1,right,left,1.0/120.0,r)&&
+        !r.hit_left&&r.bounds.x==left.x,"collapsed wall blocked leftward motion",3);
+  // A true positive represented wall at the same scale still blocks.
+  check(stage.remove(100),"collapsed wall removal",3);
+  wall.visual.bounds.width=2*ulp;
+  check(wall.visual.bounds.has_area()&&stage.add(wall),"represented wall setup",3);
+  check(bridge.resolve_character_motion(stage,1,left,right,1.0/120.0,r)&&
+        r.hit_right&&r.bounds.x==x-left.width,"represented wall stopped blocking",3);
+
+  InteractiveStage platforms;
+  InteractiveObject platform;platform.visual.id=101;platform.kind=ObjectKind::Platform;
+  platform.visual.bounds={-10,x,20,1};
+  check(platform.visual.bounds.valid()&&!platform.visual.bounds.has_area()&&platforms.add(platform),"collapsed platform setup",4);
+  const Bounds above{0,x-16*ulp,1,2*ulp},below{0,x+16*ulp,1,2*ulp};
+  check(bridge.resolve_character_motion(platforms,1,above,below,1.0/120.0,r)&&
+        !r.grounded&&r.support_platform==0&&r.bounds.y==below.y,"collapsed platform supported a landing",4);
+  const bool attached=bridge.attach_character_to_platform(platforms,1,101,{0,x-2*ulp,1,2*ulp});
+  check(!attached,"attached to a collapsed platform",4);
+  if(attached)bridge.detach_character_from_platform(1);
+  check(platforms.remove(101),"collapsed platform removal",4);
+  platform.visual.bounds.height=2*ulp;
+  check(platform.visual.bounds.has_area()&&platforms.add(platform),"represented platform setup",4);
+  check(bridge.resolve_character_motion(platforms,1,above,below,1.0/120.0,r)&&
+        r.grounded&&r.support_platform==101&&r.bounds.y==x-above.height,"represented platform stopped supporting landings",4);
+
+  InteractiveStage decorative;
+  platform.visual.id=102;platform.visual.bounds={0,10,100,10};platform.visual.collidable=false;
+  check(decorative.add(platform),"decorative platform setup",5);
+  const bool decoration_attached=bridge.attach_character_to_platform(decorative,1,102,{1,8,1,2});
+  check(!decoration_attached,"attached to a noncollidable platform",5);
+  if(decoration_attached)bridge.detach_character_from_platform(1);
+
+  // A previously attached platform can collapse when its origin changes.
+  // Refuse before carrying, and rollback a platform that collapses during
+  // the same step without publishing a passenger displacement.
+  PhysicsBodyState original_body{},after_body{};
+  check(bridge.read_character(1,original_body),"passenger state setup",5);
+  InteractiveStage riding;
+  platform.visual.id=104;platform.visual.collidable=true;platform.visual.bounds={0,10,100,10};
+  check(riding.add(platform)&&bridge.attach_character_to_platform(riding,1,104,{1,8,1,2}),"real platform attachment setup",5);
+  check(riding.move(104,x,10)&&!riding.find(104)->visual.bounds.has_area(),"existing platform collapse setup",5);
+  check(!bridge.advance_platforms_with_passengers(riding,0)&&bridge.read_character(1,after_body)&&
+        after_body.x==original_body.x&&after_body.y==original_body.y,"carried passenger on already collapsed geometry",5);
+  check(bridge.detach_character_from_platform(1),"detach after rejected carry",5);
+  InteractiveStage moving;
+  const double end=std::ldexp(1.0,53),start=end-2;
+  platform.visual.id=105;platform.visual.bounds={start,10,1,1};
+  check(platform.visual.bounds.has_area()&&moving.add(platform)&&
+        moving.configure_platform(105,start,10,end,10,8,false)&&
+        bridge.set_character_position(1,start,9)&&
+        bridge.attach_character_to_platform(moving,1,105,{start,9,1,1}),"moving platform collapse setup",5);
+  check(!bridge.advance_platforms_with_passengers(moving,.25)&&
+        moving.find(105)->visual.bounds.x==start&&moving.find(105)->progress==0&&
+        bridge.read_character(1,after_body)&&after_body.x==start&&after_body.y==9,
+        "platform/passenger transaction published collapsed destination",5);
+  check(bridge.detach_character_from_platform(1)&&bridge.set_character_position(1,original_body.x,original_body.y),"restore passenger after rejection",5);
+
+  InteractiveStage empty;
+  const Bounds collapsed{x,0,1,2};
+  PhysicsBridge::CharacterContact contact;
+  contact.object_id=999;contact.hazards={888};
+  check(!bridge.query_character_contacts(empty,1,collapsed,1.0/120.0,contact)&&
+        contact.object_id==999&&contact.hazards==std::vector<std::uint64_t>{888},"collapsed contact query published a result",6);
+  r.bounds={42,43,1,1};r.support_platform=777;
+  check(!bridge.resolve_character_motion(empty,1,collapsed,collapsed,1.0/120.0,r)&&
+        r.bounds.x==42&&r.support_platform==777,"collapsed motion published a result",6);
+  const double max=(std::numeric_limits<double>::max)();
+  const Bounds far_left{-max*.75,0,max*.001,1},far_right{max*.75,0,max*.001,1};
+  check(far_left.has_area()&&far_right.has_area(),"finite endpoint setup",6);
+  r.bounds={42,43,1,1};r.support_platform=777;
+  check(!bridge.resolve_character_motion(empty,1,far_left,far_right,1.0/120.0,r)&&
+        r.bounds.x==42&&r.support_platform==777,"overflowing displacement published a result",6);
+  // Existing public stage configuration can place a platform where its
+  // finite origin + finite stored extent overflows. Refuse queries against
+  // this malformed collidable geometry rather than silently skipping it.
+  InteractiveStage malformed;
+  platform.visual.id=103;platform.visual.collidable=true;platform.visual.bounds={0,0,max*.5,1};
+  check(malformed.add(platform)&&malformed.configure_platform(103,max,0,max,0,1,false)&&
+        !malformed.find(103)->visual.bounds.valid(),"invalid stage endpoint setup",7);
+  contact.object_id=999;contact.hazards={888};
+  check(!bridge.query_character_contacts(malformed,1,{0,0,1,1},1.0/120.0,contact)&&
+        contact.object_id==999&&contact.hazards==std::vector<std::uint64_t>{888},"invalid collidable geometry accepted in contact query",7);
+  r.bounds={42,43,1,1};r.support_platform=777;
+  check(!bridge.resolve_character_motion(malformed,1,{0,0,1,1},{1,1,1,1},1.0/120.0,r)&&
+        r.bounds.x==42&&r.support_platform==777,"invalid collidable geometry accepted in motion query",7);
  }
  std::printf("stage_collision_resolve_fuzz: %u stages, %u moves, %u stopped by a block, %d failures\n",stages,moves,blocked_moves,failures);
  if(moves<50000||blocked_moves<1000){std::fprintf(stderr,"stage_collision_resolve_fuzz: too few moves exercised\n");return 2;}
