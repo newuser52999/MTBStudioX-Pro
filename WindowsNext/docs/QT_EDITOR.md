@@ -94,11 +94,30 @@ Editor-only state (framework, mode, prompt, character, motion keys) is kept in
 `<project>.mtbx.editor.json` next to the project. Undo/redo snapshots the whole
 document per edit (QUndoStack, 200 steps).
 
-## Prompt planning
-`prompt_interpreter.hpp` is offline and deterministic: keywords choose body
-type, stage preset and length; "named X" sets the character name; the seed is
-a hash of the prompt. No network and no paid service. A local model can
-replace it behind `PromptPlan`.
+## AI Prompt Workspace
+
+Open a project and choose **AI Workspace**. The model menu starts on
+**Offline**. **Generate** uses local keywords for body type, name, stage
+preset and length. The wizard also stays offline. No API key is required.
+
+For optional online refinement, pick a Claude model, enter a prompt and
+choose **Review prompt**. The review shows exactly which model will be used.
+A manual quota rule can block sending or select an explicit fallback before
+the request. Its percentages are estimates you enter, with no account lookup.
+
+Check the text, enter an Anthropic API key in the masked field and authorize
+one paid request. **Send once** sends only this prompt and a fixed rewriting
+instruction to Anthropic over HTTPS. Never put credentials in the prompt.
+Edits clear consent. Selecting a model, opening review or pressing Ctrl+Enter
+in the dock cannot send a paid request. The editor never saves the key or
+payment consent. Closing a pending request cannot guarantee a refund.
+
+Review the returned text and choose **Use suggestion** to copy it back to
+the offline prompt. You can edit it before **Generate** applies it in
+Character Studio or Stage Studio. Cancel leaves the project unchanged.
+An error or incomplete response leaves the original prompt in the dock.
+There is no automatic retry. The Windows package includes Qt Network and
+the Schannel TLS backend, using the Windows trust store.
 
 ## Not done yet / honest gaps
 - Racing and Simulation are shown as "planned" and refused: Core has no

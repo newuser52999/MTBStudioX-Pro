@@ -94,6 +94,7 @@ private:
  QDockWidget* system_dock_=nullptr;SystemPanel* system_panel_=nullptr;QLabel* hardware_label_=nullptr;
  QTreeWidget* explorer_=nullptr;
  QTreeWidget* asset_tree_=nullptr;QLineEdit* asset_filter_=nullptr;
+ QComboBox* prompt_model_=nullptr;
  QComboBox* prompt_target_=nullptr;QPlainTextEdit* prompt_=nullptr;QListWidget* prompt_history_=nullptr;
  QPlainTextEdit* code_=nullptr;QPlainTextEdit* log_=nullptr;
  QListWidget* diagnostics_=nullptr;QTableWidget* backups_=nullptr;
