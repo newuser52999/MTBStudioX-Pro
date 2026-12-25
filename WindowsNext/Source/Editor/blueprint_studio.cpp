@@ -330,6 +330,18 @@ void BlueprintCanvas::select(NodeId id)
 {
  selected_=blueprint::detail::find_node(doc_,id)?id:0;update();
 }
+void BlueprintCanvas::centre_on(NodeId id)
+{
+ const auto* n=blueprint::detail::find_node(doc_,id);
+ if(!n)return;
+ pan_=QPointF(width()/2.0,height()/2.0)-node_rect(*n).center()*zoom_;
+ fit_pending_=false;update();
+}
+bool BlueprintCanvas::node_visible(NodeId id)const
+{
+ const auto* n=blueprint::detail::find_node(doc_,id);
+ return n&&QRectF(0,0,width(),height()).contains(to_screen(node_rect(*n).center()));
+}
 
 bool BlueprintCanvas::copy_selected()
 {
@@ -430,6 +442,7 @@ class BlueprintWorkspace final : public Workspace {
  BlueprintCanvas* canvas_;QComboBox* graphs_;QListWidget* palette_;QLabel* state_;
  QPlainTextEdit* output_;QListWidget* trace_;QTableWidget* profile_;QCheckBox* heat_map_;QPushButton* export_csv_;
  QPushButton *run_,*pause_,*resume_,*step_node_,*step_graph_,*stop_,*undo_,*redo_;
+ QLineEdit* find_;QLabel* find_count_;
  BlueprintEditHistory<BlueprintLayoutEdit> history_;
  NodeRegistry registry_;BlueprintExecutionHooks hooks_;GraphExecutor executor_{registry_,hooks_};
  QTimer ticker_,save_timer_;std::map<NodeId,std::int64_t> counters_;bool has_tick_events_=false;
@@ -446,6 +459,11 @@ public:
   undo_=new QPushButton(tr("Undo"));redo_=new QPushButton(tr("Redo"));
   undo_->setToolTip(tr("Undo the last graph edit (Ctrl+Z)"));redo_->setToolTip(tr("Redo (Ctrl+Y or Ctrl+Shift+Z)"));
   bar->addWidget(undo_);bar->addWidget(redo_);
+  find_=new QLineEdit;find_->setPlaceholderText(tr("Find node (Ctrl+F)"));find_->setClearButtonEnabled(true);
+  find_->setMaximumWidth(180);
+  find_->setToolTip(tr("Name, category, value or #id. Enter or F3: next match; Shift+F3: previous; Esc: back to the graph"));
+  find_count_=new QLabel;find_count_->setMinimumWidth(56);
+  bar->addWidget(find_);bar->addWidget(find_count_);
   bar->addSpacing(12);
   run_=new QPushButton(tr("▶ Run"));run_->setObjectName("BuildButton");
   pause_=new QPushButton(tr("Pause"));resume_=new QPushButton(tr("Resume"));
@@ -488,6 +506,18 @@ public:
   connect(undo_keys,&QShortcut::activated,this,[this]{undo();});
   auto* redo_keys=new QShortcut(QKeySequence::Redo,this);redo_keys->setContext(Qt::WidgetWithChildrenShortcut);
   connect(redo_keys,&QShortcut::activated,this,[this]{redo();});
+  // Find (Core blueprint_node_search.hpp): typing jumps to the best match;
+  // Enter and F3 step on, Shift+F3 steps back, both wrapping.
+  connect(find_,&QLineEdit::textChanged,this,[this]{find(true,true);});
+  connect(find_,&QLineEdit::returnPressed,this,[this]{find(true,false);});
+  auto* find_keys=new QShortcut(QKeySequence::Find,this);find_keys->setContext(Qt::WidgetWithChildrenShortcut);
+  connect(find_keys,&QShortcut::activated,this,[this]{find_->setFocus(Qt::ShortcutFocusReason);find_->selectAll();});
+  auto* next_keys=new QShortcut(QKeySequence::FindNext,this);next_keys->setContext(Qt::WidgetWithChildrenShortcut);
+  connect(next_keys,&QShortcut::activated,this,[this]{find(true,false);});
+  auto* prev_keys=new QShortcut(QKeySequence::FindPrevious,this);prev_keys->setContext(Qt::WidgetWithChildrenShortcut);
+  connect(prev_keys,&QShortcut::activated,this,[this]{find(false,false);});
+  auto* find_escape=new QShortcut(QKeySequence(Qt::Key_Escape),find_);find_escape->setContext(Qt::WidgetShortcut);
+  connect(find_escape,&QShortcut::activated,this,[this]{find_->clear();canvas_->setFocus(Qt::ShortcutFocusReason);});
   connect(canvas_,&BlueprintCanvas::breakpoint_toggled,this,[this](NodeId n,bool on){
    if(on)hooks_.debugger().add_breakpoint(graph_.id,n);else hooks_.debugger().remove_breakpoint(graph_.id,n);});
   connect(graphs_,&QComboBox::currentTextChanged,this,[this](const QString& n){if(!n.isEmpty()&&n!=name_)open_graph(n);});
@@ -546,6 +576,41 @@ private:
  // moved to the other stack, so Undo/Redo would show the old availability.
  bool undo(){const bool done=history_.undo(edit_state(),[this](const auto& s){return show_edit_state(s);});update_state();return done;}
  bool redo(){const bool done=history_.redo(edit_state(),[this](const auto& s){return show_edit_state(s);});update_state();return done;}
+ // ---- find (Core blueprint_node_search.hpp)
+ // One entry per node with its palette name and category as shown; the
+ // English name is listed too when a translation differs, so either finds it.
+ std::vector<NodeSearchEntry> search_entries()const{
+  std::vector<NodeSearchEntry> out;out.reserve(graph_.nodes.size());
+  for(const auto& n:graph_.nodes){
+   const auto* i=info(n.type_id);
+   NodeSearchEntry e;e.id=n.id;
+   e.name=i?tr(i->name).toStdString():tr("Unknown node").toStdString();
+   e.category=i?tr(i->category).toStdString():std::string();
+   if(const auto v=layout_.values.find(n.id);v!=layout_.values.end()&&n.type_id==bp_types::Integer)e.value=std::int64_t(v->second);
+   out.push_back(e);
+   if(i&&e.name!=i->name){e.name=i->name;e.category=i->category;out.push_back(std::move(e));}
+  }
+  return out;
+ }
+ // restart: the best match (as the text changes). Otherwise the match after
+ // (or before) the selected node. Returns the node found, or 0.
+ NodeId find(bool forward,bool restart){
+  const std::string text=find_->text().toStdString();
+  const auto hits=loaded()?search_nodes(search_entries(),text):std::vector<NodeSearchHit>{};
+  if(hits.empty()){find_count_->setText(text.find_first_not_of(" \t")==std::string::npos?QString():tr("No match"));return 0;}
+  const NodeId target=restart?hits.front().id:next_match(hits,canvas_->selected(),forward);
+  canvas_->select(target);canvas_->centre_on(target);
+  find_count_->setText(tr("%1 of %2").arg(match_position(hits,target)).arg(hits.size()));
+  return target;
+ }
+ // After an edit or another graph: the count follows without moving the view.
+ void refresh_find_count(){
+  const std::string text=find_->text().toStdString();
+  if(text.find_first_not_of(" \t")==std::string::npos){find_count_->clear();return;}
+  const auto hits=loaded()?search_nodes(search_entries(),text):std::vector<NodeSearchHit>{};
+  const auto at=match_position(hits,canvas_->selected());
+  find_count_->setText(hits.empty()?tr("No match"):at?tr("%1 of %2").arg(at).arg(hits.size()):tr("%1 found").arg(hits.size()));
+ }
  QString folder()const{
   if(!doc_->is_open())return {};
   QDir d(doc_->folder());d.mkpath(QStringLiteral("Blueprints"));
@@ -699,6 +764,7 @@ private:
   stop_->setEnabled(loaded_id_!=0&&s!=GraphRunState::Stopped);
   palette_->setEnabled(ok);
   undo_->setEnabled(ok&&history_.can_undo());redo_->setEnabled(ok&&history_.can_redo());
+  find_->setEnabled(ok);refresh_find_count();
   // Trace and profiler from the shared Core debugger/profiler.
   static const char* kinds[]={"started","completed","FAILED","breakpoint","paused","resumed","stopped"};
   trace_->clear();
@@ -768,6 +834,28 @@ bool BlueprintWorkspace::self_test(QString& log)
  paste_ok=paste_ok&&third.size()==1&&layout_.values[third.front()]==2;
  undo_->click();undo_->click();undo_->click();undo_->click();
  paste_ok=paste_ok&&graph_.nodes.size()==nodes_all&&graph_.connections.size()==wires_all&&layout_.values[a]==2;
+ // Find: typing selects and shows the best match, Enter and Shift+F3 step
+ // through the matches (wrapping), a value or #id finds one node, and text
+ // that matches nothing leaves the selection where it was.
+ canvas_->resize(std::max(canvas_->width(),400),std::max(canvas_->height(),300));
+ find_->setText(QStringLiteral("integer"));
+ bool find_ok=canvas_->selected()==std::min(a,b)&&canvas_->node_visible(std::min(a,b))&&find_count_->text()==tr("%1 of %2").arg(1).arg(2);
+ Q_EMIT find_->returnPressed();
+ find_ok=find_ok&&canvas_->selected()==std::max(a,b)&&canvas_->node_visible(std::max(a,b))&&find_count_->text()==tr("%1 of %2").arg(2).arg(2);
+ Q_EMIT find_->returnPressed();
+ find_ok=find_ok&&canvas_->selected()==std::min(a,b);
+ find_ok=find_ok&&find(false,false)==std::max(a,b);
+ find_->setText(QStringLiteral("3"));                      // Integer b: value 3 (and id 3)
+ find_ok=find_ok&&canvas_->selected()==b;
+ find_->setText(QStringLiteral("#%1").arg(print));
+ find_ok=find_ok&&canvas_->selected()==print&&canvas_->node_visible(print);
+ find_->setText(QStringLiteral("no such node"));
+ find_ok=find_ok&&canvas_->selected()==print&&find_count_->text()==tr("No match");
+ find_->setText(QStringLiteral("math add"));
+ find_ok=find_ok&&canvas_->selected()==add;
+ find_->clear();
+ find_ok=find_ok&&find_count_->text().isEmpty()&&canvas_->selected()==add;
+ canvas_->fit();
  output_->clear();
  const bool ran=run()&&output_->toPlainText().contains(QStringLiteral("\n5"));
  // Breakpoint on Print: holds before it; Step node prints.
@@ -809,10 +897,10 @@ bool BlueprintWorkspace::self_test(QString& log)
   layout_.values[a]==2&&layout_.values[b]==3&&QFile::exists(graph_path(QStringLiteral("SelfTest")));
  canvas_->fit();
  const bool drawn=!canvas_->grab().isNull();
- log+=QStringLiteral("Blueprint: wire %1, run prints 5 %2, breakpoint holds %3, step node %4, trace/profiler %5, missing input refused %6, save/reopen %7, heat map %8, profiler CSV %9, undo/redo %10, copy/paste %11\n")
+ log+=QStringLiteral("Blueprint: wire %1, run prints 5 %2, breakpoint holds %3, step node %4, trace/profiler %5, missing input refused %6, save/reopen %7, heat map %8, profiler CSV %9, undo/redo %10, copy/paste %11, find %12\n")
   .arg(wired?"ok":"FAILED",ran?"ok":"FAILED",held?"ok":"FAILED",stepped?"ok":"FAILED",profiled?"ok":"FAILED",refused?"ok":"FAILED",(saved_ok&&reopened)?"ok":"FAILED",
-   (heat_ok&&heat_off)?"ok":"FAILED",csv_ok?"ok":"FAILED").arg(undo_ok?"ok":"FAILED",paste_ok?"ok":"FAILED");
- return wired&&undo_ok&&paste_ok&&ran&&held&&stepped&&profiled&&refused&&saved_ok&&reopened&&drawn&&heat_ok&&heat_off&&csv_ok;
+   (heat_ok&&heat_off)?"ok":"FAILED",csv_ok?"ok":"FAILED").arg(undo_ok?"ok":"FAILED",paste_ok?"ok":"FAILED",find_ok?"ok":"FAILED");
+ return wired&&undo_ok&&paste_ok&&find_ok&&ran&&held&&stepped&&profiled&&refused&&saved_ok&&reopened&&drawn&&heat_ok&&heat_off&&csv_ok;
 }
 
 Workspace* create_blueprint_workspace(EditorDocument* doc,QWidget* parent){return new BlueprintWorkspace(doc,parent);}

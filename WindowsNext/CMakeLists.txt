@@ -1063,7 +1063,7 @@ if(BUILD_TESTING)
  foreach(test_name blueprint_debugger_profiler blueprint_execution_hooks
                    blueprint_graph_document blueprint_graph_serialization blueprint_executor
                    blueprint_executor_errors blueprint_profiler_heat blueprint_edit_history
-                   blueprint_clipboard)
+                   blueprint_clipboard blueprint_node_search)
   add_executable(${test_name}_test Tests/${test_name}_test.cpp)
   target_compile_features(${test_name}_test PRIVATE cxx_std_20)
   target_link_libraries(${test_name}_test PRIVATE Threads::Threads)

@@ -2956,8 +2956,8 @@ Approved product decisions are recorded in [WindowsNext/docs/BLUEPRINT_STUDIO_SP
 ### Claude — GUI, compiler and Windows integration
 - [ ] Implement Blueprint Studio canvas, node palette, properties, tabs and resizable panels.
 - [ ] Add graph editing, copy/paste, undo/redo, search and debug UI.
-  Undo/redo and copy/paste done (Claude, 2026-12-25); search and multi-node
-  selection still open.
+  Undo/redo, copy/paste and node search done (Claude, 2026-12-25);
+  multi-node selection still open.
   New `Source/Core/blueprint_edit_history.hpp` (Qt-free): the editor records
   the whole graph plus node positions and Integer values before each edit.
   A click that moves nothing or a dialog left unchanged adds no step, and a
@@ -3018,6 +3018,37 @@ Approved product decisions are recorded in [WindowsNext/docs/BLUEPRINT_STUDIO_SP
     to the right. Ctrl+D on a wired node gives an unwired copy. Right-click
     empty canvas, Paste here: the copy lands under the mouse. Ctrl+Z removes
     each paste in turn. Copy in one graph, switch graph, paste.
+  Find a node (Claude, 2026-12-25): new `Source/Core/blueprint_node_search.hpp`
+  (Qt-free). Every word typed must match the node's name, category, whole
+  value ("2" finds the Integer 2, not 12) or id ("7" or "#7"); A-Z ignore
+  case, other UTF-8 text matches as typed. Hits rank whole name, name start,
+  word start, inside the name, then category/value/id only; ties go to the
+  lower id. `next_match` steps on or back and wraps. Blueprint Studio gets a
+  "Find node (Ctrl+F)" box next to Undo/Redo: typing selects the best match
+  and pans it to the middle (zoom kept), Enter or F3 goes to the next match,
+  Shift+F3 to the previous, Esc clears and returns to the graph, and a count
+  ("2 of 5", "No match") follows edits and graph switches. A translated
+  palette name and the English one both find a node. Searching is not an
+  edit (no undo step). The editor self-test finds "integer" (first, Enter to
+  the second, wrap, Shift back), a value, a #id, a miss that keeps the
+  selection, and "math add"; its log gains "find".
+  - Tests run on Linux: new `blueprint_node_search_test` (10 groups: empty
+    queries, case and id order, rank order, all words must match, whole
+    values incl. int64 limits, ids incl. "#07" and the largest id, id 0 and
+    duplicates, UTF-8, stepping and wrap, 300 random graphs checking order,
+    uniqueness and entry-order independence) with g++ C++17 and C++20,
+    -Wpedantic -Wconversion -Wshadow -Werror, ASan/UBSan, -UNDEBUG, and
+    through CMake Release and CTest. It fails on two broken copies (value
+    matched as a substring; name start ranked as inside). Registered in the
+    CMake Blueprint foreach, the smoke list and `blueprint-cxx20.yml`;
+    `check_test_registration.py` clean (291 files, 198 smoke targets). The
+    workspace self-test ran on Linux under Qt 6.4 offscreen with ASan/UBSan
+    (stub document and Workspace base): all items ok, including find.
+  - [ ] Windows PC, Blueprint Studio: with a few nodes (two Integers), press
+    Ctrl+F, type "int": the first Integer is selected and centred, the box
+    shows "1 of 2". Enter, F3 and Shift+F3 move between them; type a value
+    or "#3"; type nonsense ("No match", selection stays); Esc returns to the
+    canvas so Delete removes the node again.
 - [ ] Own CMake/toolchain and native C++ graph compilation integration.
 - [ ] Connect compile/run/debug controls and studio-specific node libraries.
 - [ ] Integrate optional AI assistance with preview/approval and local-first provider routing.

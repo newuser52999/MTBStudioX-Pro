@@ -9,6 +9,7 @@
 #include "../Core/blueprint_profiler_heat.hpp"
 #include "../Core/blueprint_edit_history.hpp"
 #include "../Core/blueprint_clipboard.hpp"
+#include "../Core/blueprint_node_search.hpp"
 #include <QPointF>
 #include <QWidget>
 #include <map>
@@ -55,6 +56,11 @@ public:
  blueprint::NodeId selected()const{return selected_;}
  // Select a node of the graph (0 or an unknown id clears the selection).
  void select(blueprint::NodeId id);
+ // Pan (zoom kept) so the node's middle is at the middle of the canvas, as
+ // Find does. Unknown ids do nothing.
+ void centre_on(blueprint::NodeId id);
+ // The node's middle is inside the visible canvas.
+ bool node_visible(blueprint::NodeId id)const;
  // After undo or redo replaced the graph: drop a selection, run mark or drag
  // that names a node no longer there.
  void forget_missing();
