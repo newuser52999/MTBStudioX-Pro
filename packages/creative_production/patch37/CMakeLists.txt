@@ -59,12 +59,13 @@ endif()
 
 # Keep partial package checkouts usable without copying WindowsNext dependencies.
 if(TARGET mtb_stage_uma AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../../integrations/GeometryProviderRegistry/glb.hpp")
-  add_library(mtb_stage_glb src/stage_glb.cpp)
+  add_library(mtb_stage_glb src/stage_glb.cpp src/stage_preview.cpp)
   target_link_libraries(mtb_stage_glb PUBLIC mtb_stage_uma)
   target_include_directories(mtb_stage_glb PRIVATE ../../..)
   mtb_stage_warnings(mtb_stage_glb)
   mtb_stage_test(stage_glb_tests mtb_stage_glb)
   mtb_stage_test(stage_draw_tests mtb_stage_glb)
+  mtb_stage_test(stage_preview_tests mtb_stage_glb)
   mtb_stage_test(stage_recipe_tests mtb_stage_glb)
   target_include_directories(stage_glb_tests PRIVATE ../../..)
   # Exact recipe replay spans generation, placement sampling and GLB encoding.

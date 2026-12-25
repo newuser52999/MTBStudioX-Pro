@@ -22,6 +22,7 @@ struct StageDrawPacket {
  std::shared_ptr<const std::vector<unsigned char>> backing;
  std::span<const unsigned char> vertices,indices;
  std::array<float,3> minimum{},maximum{};
+ std::uint32_t samples_x{},samples_z{};
  std::vector<StageDrawMarker> markers;
 };
 struct StageDrawResult {
@@ -36,4 +37,11 @@ struct StageDrawResult {
  std::shared_ptr<mtb::memory::MtbUmaMemoryManager>);
 [[nodiscard]] StageDrawResult prepare_stage_draw(const EditableStage&,
  std::shared_ptr<mtb::memory::MtbUmaMemoryManager>);
+
+// A trusted stored V9E export can be previewed without the original bundle
+// or terrain regeneration. Supply immutable bytes from reopen_stage_glb.
+// The preview budget covers the existing GLB plus additional marker storage.
+// No approval or editing privileges are inferred from this structural check.
+[[nodiscard]] StageDrawResult prepare_saved_stage_draw(const StagedGlb&,
+ const creative::Budget&,std::shared_ptr<mtb::memory::MtbUmaMemoryManager>);
 } // namespace mtbx::production

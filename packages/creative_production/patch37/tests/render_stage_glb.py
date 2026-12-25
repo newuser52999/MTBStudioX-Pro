@@ -93,3 +93,7 @@ if __name__ == "__main__":
             draw(ctx, program, target, path)
         draw(ctx, program, target, packet[0], (packet[1].read_bytes(), packet[2].read_bytes(),
                                               packet[3].read_text().splitlines()))
+        saved = [Path(root) / name for name in ("saved.glb", "v.bin", "i.bin", "points.txt")]
+        subprocess.run([sys.argv[3], *saved, "stored"], check=True)
+        draw(ctx, program, target, saved[0], (saved[1].read_bytes(), saved[2].read_bytes(),
+                                             saved[3].read_text().splitlines()))

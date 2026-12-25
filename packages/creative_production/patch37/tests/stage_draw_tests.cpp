@@ -88,7 +88,15 @@ int main(int argc,char** argv) {
  if(!adjusted) return 14;
  stage={};
  if(pool->telemetry().cpu_allocated_bytes!=glb_bytes+marker_bytes) return 15;
- if(argc==5) {
+ if(argc==6) {
+  // Keep only the stored bytes. The original terrain and the first draw
+  // packet have both been released when rebuilding the renderer views.
+  StagedGlb keep{{},packet->backing};
+  packet.reset();
+  packet=prepare_saved_stage_draw(keep,s.budget,pool).packet;
+  if(!packet||packet->backing!=keep.bytes) return 21;
+ }
+ if(argc==5||argc==6) {
   if(!save(argv[1],*packet->backing)||!save(argv[2],packet->vertices)||!save(argv[3],packet->indices))
    return 16;
   std::ofstream file(argv[4]);

@@ -2,7 +2,7 @@
 #include "integrations/GeometryProviderRegistry/glb.hpp"
 #include "stage_surface.hpp"
 #include "stage_arithmetic.hpp"
-#include "stage_recipe.hpp"
+#include "stage_stream.hpp"
 #include <bit>
 #include <charconv>
 #include <cmath>
@@ -13,18 +13,10 @@ namespace mtbx::production {
 namespace {
 using Bytes=std::vector<unsigned char>;
 static_assert(sizeof(float)==4 && std::numeric_limits<float>::is_iec559);
-constexpr auto largest=static_cast<double>(std::numeric_limits<float>::max());
-constexpr auto smallest=static_cast<double>(std::numeric_limits<float>::min());
-bool in_range(double v) noexcept { return std::abs(v)<=largest; }
+using namespace detail::stream;
 bool renderable(const StageBundle& b) noexcept {
- // ModelView centres with (min+max)/2 and scales by max-min in float.
- // X and Z start at zero. Height can have a large offset or span even
- // when every individual edge is representable. Check rounded endpoints.
  const auto& bounds=b.terrain_mesh.bounds;
- if(!in_range(bounds.minimum.y)||!in_range(bounds.maximum.y)) return false;
- const double low=static_cast<float>(bounds.minimum.y);
- const double high=static_cast<float>(bounds.maximum.y);
- if(!in_range(low+high)||!in_range(high-low)) return false;
+ if(!safe_bounds(bounds.minimum.y,bounds.maximum.y)) return false;
  // Placement surface agreement is tolerant in double precision. Check
  // the actual metadata values separately before any narrowing conversion.
  for(const auto& placement:b.placements) {
@@ -37,64 +29,11 @@ bool renderable(const StageBundle& b) noexcept {
   const auto& v=vertices[i];
   const auto& p=v.position;
   if(!in_range(p.x)||!in_range(p.y)||!in_range(p.z)||v.normal.y<smallest) return false;
-  // Check the projected triangle area after conversion. Subnormal spacing
-  // can be flushed to zero on a GPU even when CPU coordinates are distinct.
-  if(i>=width&&i%width!=0U) {
-   const double dx=static_cast<double>(static_cast<float>(p.x))-
-                   static_cast<float>(vertices[i-1U].position.x);
-   const double dz=static_cast<double>(static_cast<float>(p.z))-
-                   static_cast<float>(vertices[i-width].position.z);
-   if(dx<smallest||dz<smallest||dx*dz<smallest||dx*dz>largest) return false;
-   // All four corners have passed the range test in row-major order.
-   // Evaluate differences in double after rounding endpoints to float.
-   const auto y=[&](std::size_t k)->double {
-    return static_cast<float>(vertices[k].position.y);
-   };
-   const auto a=y(i-width-1U),left=y(i-1U),above=y(i-width),d=y(i);
-   const auto edge_ok=[](double dy,double span) {
-    return in_range(dy)&&in_range(dy*span);
-   };
-   if(!in_range(left-above)||!edge_ok(a-left,dx)||!edge_ok(above-d,dx)||
-      !edge_ok(a-above,dz)||!edge_ok(left-d,dz)) return false;
-  }
+  if(!safe_cell(i,width,[&](std::size_t k){return vertices[k].position;})) return false;
  }
  return true;
 }
 
-// Use the same locale-independent writer to measure and emit metadata.
-// The measurement pass makes no heap-sized copy of the placement list.
-// During restore compare against the existing payload as we emit it.
-// No second GLB allocation, and a mismatched byte never escapes as an edit.
-struct Sink {
- Bytes* output{};
- const Bytes* expected{};
- std::size_t offset{};
- bool match{true};
- void byte(unsigned char value) {
-  if(output) output->push_back(value);
-  if(expected&&(offset>=expected->size()||(*expected)[offset]!=value)) match=false;
-  ++offset;
- }
-};
-struct Json {
- Sink* out{};
- std::size_t count{};
- bool valid{true};
- void text(std::string_view part) {
-  if(out) for(char c:part) out->byte(static_cast<unsigned char>(c));
-  count+=part.size();
- }
- template<class T> void number(T value) {
-  char data[64];
-  const auto result=std::to_chars(data,data+sizeof(data),value);
-  if(result.ec!=std::errc{}) { valid=false; return; }
-  text({data,static_cast<std::size_t>(result.ptr-data)});
- }
- void xyz(const procgen::Vec3& v) {
-  text("["); number(static_cast<float>(v.x)); text(",");
-  number(static_cast<float>(v.y)); text(","); number(static_cast<float>(v.z)); text("]");
- }
-};
 StageDrawMarker draw_marker(const StageBundle& stage,const procgen::Placement& p) {
  // Re-project after rounding X/Z. Rounding the original Y separately can
  // float a marker above a steep, narrow cell.
@@ -105,43 +44,14 @@ StageDrawMarker draw_marker(const StageBundle& stage,const procgen::Placement& p
 void metadata(Json& j,const StageBundle& stage,const StageBuildSettings* recipe) {
  const auto& m=stage.terrain_mesh;
  const auto n=m.vertices.size(),k=m.indices.size();
- j.text(detail::glb_start);
- if(recipe) {
-  j.text(detail::recipe_key);
-  for(auto w:detail::recipe_words(*recipe)) {
-   char field[16];
-   for(unsigned i=0;i<16U;++i)
-    field[i]="0123456789abcdef"[(w>>(60U-4U*i))&15U];
-   j.text({field,sizeof(field)});
-  }
-  j.text(R"("})");
- }
- j.text(R"(},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0,"extras":{"mtbxPlacements":[)");
+ metadata_start(j,recipe);
  bool first=true;
  for(const auto& p:stage.placements) {
   if(!first) j.text(",");
   first=false;
-  // Decimal strings keep 64-bit identifiers exact for JavaScript readers.
-  j.text(R"({"id":")"); j.number(p.stable_id);
-  const auto marker=draw_marker(stage,p);
-  const double x=marker.x,y=marker.y,z=marker.z;
-  // Format the rounded values as doubles for JSON consumers using binary64.
-  j.text(R"(","position":[)"); j.number(x); j.text(","); j.number(y);
-  j.text(","); j.number(z); j.text("]}");
+  metadata_marker(j,draw_marker(stage,p));
  }
- j.text(R"(]}}],"meshes":[{"primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3}]}],)");
- j.text(R"("buffers":[{"byteLength":)"); j.number(n*32U+k*4U);
- j.text(R"(}],"bufferViews":[{"buffer":0,"byteStride":32,"target":34962,"byteLength":)"); j.number(n*32U);
- j.text(R"(},{"buffer":0,"target":34963,"byteOffset":)"); j.number(n*32U);
- j.text(R"(,"byteLength":)"); j.number(k*4U);
- j.text(R"(}],"accessors":[{"bufferView":0,"componentType":5126,"type":"VEC3","count":)"); j.number(n);
- j.text(R"(,"min":)"); j.xyz(m.bounds.minimum);
- j.text(R"(,"max":)"); j.xyz(m.bounds.maximum);
- j.text(R"(},{"bufferView":0,"byteOffset":12,"componentType":5126,"type":"VEC3","count":)"); j.number(n);
- j.text(R"(},{"bufferView":0,"byteOffset":24,"componentType":5126,"type":"VEC2","count":)"); j.number(n);
- j.text(R"(},{"bufferView":1,"componentType":5125,"type":"SCALAR","count":)"); j.number(k);
- j.text("}]}");
- while(j.count%4U) j.text(" ");
+ metadata_end(j,n,k,m.bounds.minimum,m.bounds.maximum);
 }
 void word(Sink& bytes,std::uint32_t value) {
  for(unsigned shift=0;shift<32;shift+=8) bytes.byte(static_cast<unsigned char>(value>>shift));
@@ -221,6 +131,8 @@ StageDrawResult prepare_draw(const StageBundle& b,const StagedGlb& asset,
  };
  packet.minimum=vec(mesh.bounds.minimum);
  packet.maximum=vec(mesh.bounds.maximum);
+ packet.samples_x=b.terrain.samples_x;
+ packet.samples_z=b.terrain.samples_z;
  packet.backing=asset.bytes;
  const auto start=28U+mtb::geometry::glb_u32(*packet.backing,12U);
  const auto binary=std::span<const unsigned char>(*packet.backing).subspan(start);

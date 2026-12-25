@@ -1,5 +1,5 @@
 #pragma once
-#include "mtbx/production/stage_glb.hpp"
+#include "mtbx/production/stage_draw.hpp"
 #include "Core/sim_make_asset_catalog.hpp"
 #include <filesystem>
 
@@ -39,4 +39,10 @@ enum class StoreError : std::uint8_t {
 [[nodiscard]] StagedGlb reopen_stage_glb(const std::filesystem::path& root,
  const mtb::sim_make::AssetRecord&,std::shared_ptr<mtb::memory::MtbUmaMemoryManager>,
  std::uint64_t max_output_bytes);
+
+// Check the trusted project record and digest before exposing a stored view.
+// The caller owns the project lock. No registry changes or generator calls.
+[[nodiscard]] StageDrawResult reopen_stage_draw(const std::filesystem::path& root,
+ const mtb::sim_make::AssetRecord&,const creative::Budget&,
+ std::shared_ptr<mtb::memory::MtbUmaMemoryManager>,std::uint64_t max_output_bytes);
 } // namespace mtbx::production

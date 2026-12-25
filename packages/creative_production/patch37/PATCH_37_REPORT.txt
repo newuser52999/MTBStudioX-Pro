@@ -24,15 +24,16 @@ The full checkout supplies the GeometryProviderRegistry GLB validator and
 WindowsNext Core headers. The catalog adapter uses Windows BCrypt or, on
 non-Windows hosts, OpenSSL Crypto when available. Python 3.8+ enables the
 independent GLB decode test. Run ctest -N to check which suites were included.
-The standalone configuration has five suites. The complete configuration
-has eleven, including stage_uma_tests, stage_glb_tests, stage_draw_tests, stage_recipe_tests,
+The standalone configuration has five suites. The full configuration
+has twelve, including stage_uma_tests, stage_glb_tests, stage_draw_tests,
+stage_preview_tests, stage_recipe_tests,
 stage_store_tests and stage_glb_decode.
 The native project file test is enabled within stage_store_tests
 on Windows because HybridProjectSession includes Windows Imaging Component.
 
 For an additional test on Linux with Mesa EGL and the Python moderngl package,
 add -DMTB_V9E_TEST_EGL=ON to the full configure command. stage_glb_render
-requests software rendering, draws three exports and one draw packet with backface
+requests software rendering, draws three exports and two draw packets with backface
 culling, then checks every pixel for coverage, UVs, upward normals and finite
 height. Use ctest -V to see the reported OpenGL renderer and measured errors.
 
@@ -120,6 +121,22 @@ preview fallback. Other compilers and library versions can still differ.
 To keep the previous version, edit a copy of
 the recovered settings, choose fresh stage and asset IDs, rebuild, obtain
 approval for the new digest and save it separately.
+
+Preview without regenerating the terrain
+
+After verifying the record, use reopen_stage_draw(project_root, record,
+budget, manager, byte_limit) to check the file digest and obtain a draw packet.
+When an immutable GLB from reopen_stage_glb is already held, use
+prepare_saved_stage_draw(glb, budget, manager). This checks the actual
+V9E layout, dimensions, triangle order, normals, UVs, float bounds and marker
+heights. It works on exports with or without the optional recipe. It never
+regenerates terrain or grants editing or approval rights.
+
+The preview checks the host vertex and triangle limits and charges only
+additional marker storage. Its budget.max_memory_bytes covers both the file
+and markers. Retain the returned packet through the final upload read.
+A generic GLB or a file with inconsistent geometry is rejected. Use the
+separate editable API only if regeneration under the current budget succeeds.
 
 Recovery after interruption
 

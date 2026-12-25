@@ -370,6 +370,16 @@ int main() {
 #endif
  const auto charged=pool->telemetry().total_allocated_bytes;
  {
+  const auto saved=reopen_stage_draw(root,record,settings.budget,pool,limit);
+  if(!saved.packet||*saved.packet->backing!=*glb.bytes||
+     saved.packet->markers.size()!=stage.bundle->placements.size()) return 93;
+  if(reopen_stage_draw(root,record,settings.budget,pool,glb.bytes->size()-1U).packet) return 94;
+  auto wrong=record;
+  wrong.content_hash.back()=wrong.content_hash.back()=='0'?'1':'0';
+  if(reopen_stage_draw(root,wrong,settings.budget,pool,limit).packet) return 95;
+ }
+ if(pool->telemetry().total_allocated_bytes!=charged) return 96;
+ {
   auto read=reopen_stage_glb(root,record,pool,glb.bytes->size());
   if(!read.status||*read.bytes!=*glb.bytes||stage_glb_hash(read)!=hash) return 19;
   const auto editable=restore_editable_stage(read,record.logical_name,settings.budget,pool);
