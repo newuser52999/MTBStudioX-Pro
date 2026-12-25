@@ -4,6 +4,8 @@
 #include <span>
 
 namespace mtbx::production {
+enum class StagePreviewMode { Exact, RecoverCompactMarkers };
+
 struct StageDrawMarker {
  std::uint64_t stable_id;
  float x,y,z;
@@ -24,6 +26,8 @@ struct StageDrawPacket {
  std::array<float,3> minimum{},maximum{};
  std::uint32_t samples_x{},samples_z{};
  std::vector<StageDrawMarker> markers;
+ // Only the explicit compact preview path can correct legacy marker Y.
+ std::size_t corrected_heights{};
 };
 struct StageDrawResult {
  Status status;
@@ -43,5 +47,6 @@ struct StageDrawResult {
 // The preview budget covers the existing GLB plus additional marker storage.
 // No approval or editing privileges are inferred from this structural check.
 [[nodiscard]] StageDrawResult prepare_saved_stage_draw(const StagedGlb&,
- const creative::Budget&,std::shared_ptr<mtb::memory::MtbUmaMemoryManager>);
+ const creative::Budget&,std::shared_ptr<mtb::memory::MtbUmaMemoryManager>,
+ StagePreviewMode=StagePreviewMode::Exact);
 } // namespace mtbx::production

@@ -89,11 +89,12 @@ inline void metadata_start(Json& j,const StageBuildSettings* recipe) {
  j.text(R"(},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0,"extras":{"mtbxPlacements":[)");
 }
 
+template<class Scalar=double>
 inline void metadata_marker(Json& j,const StageDrawMarker& marker) {
   // Decimal strings keep 64-bit identifiers exact for JavaScript readers.
   j.text(R"({"id":")"); j.number(marker.stable_id);
-  const double x=marker.x,y=marker.y,z=marker.z;
-  // Format the rounded values as doubles for JSON consumers using binary64.
+  const Scalar x=marker.x,y=marker.y,z=marker.z;
+  // Current files use double formatting. Old compact previews used float.
   j.text(R"(","position":[)"); j.number(x); j.text(","); j.number(y);
   j.text(","); j.number(z); j.text("]}");
 }

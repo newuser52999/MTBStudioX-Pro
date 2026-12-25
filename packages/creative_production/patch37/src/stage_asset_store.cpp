@@ -231,10 +231,10 @@ StagedGlb reopen_stage_glb(const fs::path& root,const sim::AssetRecord& record,
 
 StageDrawResult reopen_stage_draw(const fs::path& root,const sim::AssetRecord& record,
  const creative::Budget& budget,std::shared_ptr<mtb::memory::MtbUmaMemoryManager> manager,
- std::uint64_t max_output_bytes) {
+ std::uint64_t max_output_bytes,StagePreviewMode mode) {
  const auto limit=std::min(max_output_bytes,budget.max_memory_bytes);
  auto stored=reopen_stage_glb(root,record,manager,limit);
  if(!stored.status) return {std::move(stored.status),{}};
- return prepare_saved_stage_draw(stored,budget,std::move(manager));
+ return prepare_saved_stage_draw(stored,budget,std::move(manager),mode);
 }
 } // namespace mtbx::production

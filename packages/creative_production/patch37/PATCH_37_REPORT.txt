@@ -138,6 +138,14 @@ and markers. Retain the returned packet through the final upload read.
 A generic GLB or a file with inconsistent geometry is rejected. Use the
 separate editable API only if regeneration under the current budget succeeds.
 
+The default StagePreviewMode::Exact rejects mismatched marker heights.
+For a trusted older export without a recipe, pass the optional final argument
+StagePreviewMode::RecoverCompactMarkers. This accepts the older compact
+float coordinate encoding only after comparing every field in the layout.
+The packet reports corrected_heights. Only displayed heights are recomputed.
+The original GLB, review digest and catalog remain untouched. This option
+does not recover malformed current-format coordinates or grant edit rights.
+
 Recovery after interruption
 
 Normal save remains create-only. On ordinary project save failure the wrapper

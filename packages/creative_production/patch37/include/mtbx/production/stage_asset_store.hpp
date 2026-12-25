@@ -44,5 +44,6 @@ enum class StoreError : std::uint8_t {
 // The caller owns the project lock. No registry changes or generator calls.
 [[nodiscard]] StageDrawResult reopen_stage_draw(const std::filesystem::path& root,
  const mtb::sim_make::AssetRecord&,const creative::Budget&,
- std::shared_ptr<mtb::memory::MtbUmaMemoryManager>,std::uint64_t max_output_bytes);
+ std::shared_ptr<mtb::memory::MtbUmaMemoryManager>,std::uint64_t max_output_bytes,
+ StagePreviewMode=StagePreviewMode::Exact);
 } // namespace mtbx::production

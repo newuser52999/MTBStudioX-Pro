@@ -1,7 +1,8 @@
 #include "mtbx/production/stage_draw.hpp"
 #include <array>
 #include <barrier>
-#include <bit>
+#include <charconv>
+#include <stdexcept>
 #include <iostream>
 #include <string_view>
 #include <thread>
@@ -10,6 +11,38 @@ using namespace mtbx::production;
 using Bytes=std::vector<unsigned char>;
 static void set_word(Bytes& target,std::size_t pos,std::uint32_t word) {
  for(unsigned i=0;i<4;++i) target.at(pos+i)=static_cast<unsigned char>(word>>(8*i));
+}
+// Reproduce the older writer independently. It rounded the original Y to
+// float instead of evaluating the rounded mesh at the new X/Z.
+static StagedGlb compact_fixture(const StageBundle& stage,const StagedGlb& file,bool duplicate) {
+ const auto& src=*file.bytes;
+ const auto start=src.size()-32U*stage.terrain_mesh.vertices.size()-4U*stage.terrain_mesh.indices.size();
+ std::string text(reinterpret_cast<const char*>(src.data()+20U),start-28U);
+ const auto begin=text.find(R"({"id":)");
+ const auto end=text.find(R"(]}}],"meshes":[)");
+ const auto first=stage.placements.front().stable_id;
+ std::string body;
+ for(const auto& p:stage.placements) {
+  if(!body.empty()) body+=',';
+  body+=R"({"id":")"+std::to_string(duplicate?first:p.stable_id)+R"(","position":[)";
+  for(double x:{p.position.x,p.position.y,p.position.z}) {
+   char tmp[64];
+   const auto r=std::to_chars(tmp,tmp+sizeof(tmp),static_cast<float>(x));
+   if(r.ec!=std::errc{}) throw std::runtime_error("fixture formatting");
+   body.append(tmp,r.ptr);
+   body+=',';
+  }
+  body.back()=']';body+='}';
+ }
+ text.replace(begin,end-begin,body);
+ while(text.back()==' ') text.pop_back();
+ while(text.size()%4U) text+=' ';
+ auto out=std::make_shared<Bytes>(src.begin(),src.begin()+20);
+ out->insert(out->end(),text.begin(),text.end());
+ out->insert(out->end(),src.begin()+static_cast<std::ptrdiff_t>(start-8U),src.end());
+ set_word(*out,8U,static_cast<std::uint32_t>(out->size()));
+ set_word(*out,12U,static_cast<std::uint32_t>(text.size()));
+ return {{},out};
 }
 int main() {
  using namespace mtb::memory;
@@ -25,6 +58,27 @@ int main() {
  auto stage=build_editable_stage(settings,pool,limit);
  if(!stage) return 2;
  auto legacy=stage_terrain_glb(*stage.bundle,pool,limit);
+ if(!legacy.status||stage.bundle->placements.size()!=24U) return 22;
+ {
+  const auto compact=compact_fixture(*stage.bundle,legacy,false);
+  const auto before=*compact.bytes;
+  const auto recovery=StagePreviewMode::RecoverCompactMarkers;
+  if(prepare_saved_stage_draw(compact,settings.budget,pool).packet) return 23;
+  const auto loaded=prepare_saved_stage_draw(compact,settings.budget,pool,recovery);
+  const auto expected=prepare_stage_draw(stage,pool);
+  if(!loaded.packet||!expected.packet||!loaded.packet->corrected_heights||
+     loaded.packet->markers.size()!=expected.packet->markers.size()||*compact.bytes!=before||
+     loaded.packet->backing!=compact.bytes) return 24;
+  for(std::size_t i=0;i<expected.packet->markers.size();++i) {
+   const auto& a=expected.packet->markers[i];
+   const auto& b=loaded.packet->markers[i];
+   if(a.x!=b.x||a.y!=b.y||a.z!=b.z||a.stable_id!=b.stable_id) return 25;
+  }
+  const auto duplicate=compact_fixture(*stage.bundle,legacy,true);
+  if(prepare_saved_stage_draw(duplicate,settings.budget,pool,recovery).packet||
+     prepare_saved_stage_draw(legacy,settings.budget,pool,static_cast<StagePreviewMode>(99)).packet)
+   return 26;
+ }
  auto stored=stage.glb;
  const auto marker_bytes=stage.bundle->placements.size()*sizeof(StageDrawMarker);
  const auto vertices=stage.bundle->terrain_mesh.vertices.size();
@@ -92,7 +146,8 @@ int main() {
  const auto y=20U+json.find(',',json.find("position\":["))+1U;
  auto& digit=changed.at(y+(changed.at(y)=='-'?1U:0U));
  digit=digit=='7'?'6':'7';
- if(!rejected(std::move(changed))) return 17;
+ if(prepare_saved_stage_draw({{},std::make_shared<const Bytes>(changed)},budget,pool,
+      StagePreviewMode::RecoverCompactMarkers).packet||!rejected(std::move(changed))) return 17;
  std::array<StageDrawResult,8> results;
  std::barrier start(8);
  {

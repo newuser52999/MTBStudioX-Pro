@@ -16,7 +16,7 @@ using Point=procgen::Vec3;
 
 struct StoredGrid {
  const Bytes& file;
- std::size_t start,vertices,indices;
+ std::size_t start,vertices;
  std::uint32_t width,depth;
  double field(std::size_t i,std::size_t offset) const noexcept {
   return std::bit_cast<float>(glb_u32(file,start+i*32U+offset));
@@ -58,10 +58,9 @@ struct StoredGrid {
   }
   return pos==file.size();
  }
- bool on_surface(const StageDrawMarker& m,const Point& high) const noexcept {
-  if(m.x<0.0F||m.z<0.0F||m.x>high.x||m.z>high.z) return false;
+ float height(const StageDrawMarker& m) const noexcept {
   const auto at=[&](std::uint32_t x,std::uint32_t z){return position(z*width+x);};
-  return static_cast<float>(detail::grid_height(width,depth,m.x,m.z,at))==m.y;
+  return static_cast<float>(detail::grid_height(width,depth,m.x,m.z,at));
  }
 };
 
@@ -92,7 +91,7 @@ bool marker(std::string_view& text,StageDrawMarker& m) noexcept {
 } // namespace
 
 StageDrawResult prepare_saved_stage_draw(const StagedGlb& asset,const creative::Budget& budget,
- std::shared_ptr<mtb::memory::MtbUmaMemoryManager> manager) {
+ std::shared_ptr<mtb::memory::MtbUmaMemoryManager> manager,StagePreviewMode mode) {
  using namespace detail::stream;
  const auto invalid=[]()->StageDrawResult {
   return {{Error::InvalidBundle,"invalid stored V9E terrain or marker data"},{}};
@@ -100,6 +99,7 @@ StageDrawResult prepare_saved_stage_draw(const StagedGlb& asset,const creative::
  const detail::StageArithmetic arithmetic;
  if(!arithmetic||!asset.status||!asset.bytes||!mtb::geometry::glb_container_valid(*asset.bytes))
   return invalid();
+ if(mode!=StagePreviewMode::Exact&&mode!=StagePreviewMode::RecoverCompactMarkers) return invalid();
  if(!manager) return {{Error::SharedMemoryDenied,"missing shared UMA manager"},{}};
  const auto& file=*asset.bytes;
  const auto length=glb_u32(file,12U);
@@ -142,7 +142,7 @@ StageDrawResult prepare_saved_stage_draw(const StagedGlb& asset,const creative::
  const auto charge=count*sizeof(StageDrawMarker);
  if(file.size()+charge>budget.max_memory_bytes)
   return {{Error::MemoryBudgetExceeded,"stored preview exceeds budget"},{}};
- StoredGrid grid{file,start,n,k,width,depth};
+ StoredGrid grid{file,start,n,width,depth};
  Point low,high;
  if(!grid.validate(low,high)) return invalid();
  using Storage=detail::StageStorage<StageDrawPacket>;
@@ -153,24 +153,45 @@ StageDrawResult prepare_saved_stage_draw(const StagedGlb& asset,const creative::
  packet.markers.reserve(count);
  if(packet.markers.capacity()>count)
   return {{Error::MemoryBudgetExceeded,"marker capacity exceeds reservation"},{}};
+ // A legacy file has no recipe and formats every coordinate as binary32.
+ // Recreate both encodings. Never repair an off-surface modern document,
+ // even when compact compatibility was requested.
+ const bool legacy=!has_recipe&&mode==StagePreviewMode::RecoverCompactMarkers;
+ auto compact_sink=sink;
+ Json compact{&compact_sink,canonical.count};
  std::array<std::uint64_t,4096> ids;
  auto last=ids.begin();
  for(std::size_t i=0;i<count;++i) {
   if(i) {
    if(!consume(text,",")) return invalid();
    canonical.text(",");
+   if(legacy) compact.text(",");
   }
   StageDrawMarker m{};
-  if(!marker(text,m)||!grid.on_surface(m,high)) return invalid();
+  if(!marker(text,m)||m.x<0.0F||m.z<0.0F||m.x>high.x||m.z>high.z||
+     m.y<low.y||m.y>high.y) return invalid();
   metadata_marker(canonical,m);
-  if(!sink.match) return invalid();
+  if(legacy) metadata_marker<float>(compact,m);
+  if(!sink.match&&(!legacy||!compact_sink.match)) return invalid();
+  const auto y=grid.height(m);
+  if(y!=m.y) {
+   if(!legacy||!compact_sink.match) return invalid();
+   ++packet.corrected_heights;
+   m.y=y;
+  }
   *last++=m.stable_id;
   packet.markers.push_back(m);
  }
  std::sort(ids.begin(),last);
  if(std::adjacent_find(ids.begin(),last)!=last) return invalid();
  metadata_end(canonical,n,k,low,high);
- if(!canonical.valid||!sink.match||canonical.count!=length) return invalid();
+ if(canonical.valid&&sink.match&&canonical.count==length) {
+  if(packet.corrected_heights) return invalid();
+ } else {
+  if(!legacy) return invalid();
+  metadata_end(compact,n,k,low,high);
+  if(!compact.valid||!compact_sink.match||compact.count!=length) return invalid();
+ }
  packet.samples_x=width; packet.samples_z=depth;
  packet.backing=asset.bytes;
  packet.vertices=std::span<const unsigned char>(file).subspan(start,bytes);
