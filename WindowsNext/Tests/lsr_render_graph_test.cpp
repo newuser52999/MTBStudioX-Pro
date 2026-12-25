@@ -57,6 +57,10 @@ void random_graphs() {
   std::vector<RgResource> res(1 + rng() % 6);
   for (auto& r : res) r = {"r", 1 + rng() % 100, rng() % 4 == 0, S::Common,
                            static_cast<std::uint8_t>(rng() % 2)};
+  for (auto& r : res) {
+   if (r.imported && rng() % 2) r.persistent = true;
+   else if (rng() % 4 == 0) r.decays = true;
+  }
   std::vector<RgPass> passes(1 + rng() % 12);
   std::vector<char> written(res.size(), 0);
   for (auto& p : passes) {
@@ -92,7 +96,8 @@ void random_graphs() {
    for (std::size_t j = 0; j < i; ++j)
     for (auto a : passes[plan.steps[i].pass].accesses)
      for (auto b : passes[plan.steps[j].pass].accesses)
-      if (a.resource == b.resource && (a.state != b.state || rg_is_write(a.state)))
+      if (a.resource == b.resource &&
+          (rg_is_write(a.state) || rg_is_write(b.state) || (a.state != b.state && !res[a.resource].decays)))
        check(hb[i][j] != 0, "hazard ordered");
   // Replay barriers in submission order.
   std::vector<S> state(res.size(), S::Common);
@@ -115,8 +120,13 @@ void random_graphs() {
    apply(st, st.pre);
    for (auto a : passes[st.pass].accesses) check(state[a.resource] == a.state, "state at use");
    apply(st, st.post);
+   for (std::size_t r = 0; r < res.size(); ++r)
+    if (res[r].decays) state[r] = res[r].initial;
   }
-  for (std::size_t r = 0; r < res.size(); ++r) check(state[r] == res[r].initial, "state restored");
+  for (std::size_t r = 0; r < res.size(); ++r) {
+   check(state[r] == plan.final_states[r], "final state reported");
+   if (!res[r].persistent) check(state[r] == res[r].initial, "state restored");
+  }
   // Resources sharing a block never have unordered lifetimes.
   for (const auto& x : plan.placements)
    for (const auto& y : plan.placements) {

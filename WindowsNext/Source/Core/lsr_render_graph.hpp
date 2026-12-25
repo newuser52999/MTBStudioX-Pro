@@ -10,7 +10,9 @@
 //   using the same state.
 // - Each queue runs its passes in declared order. `waits` name the pass on the
 //   other queue whose fence must be reached first.
-// - Every resource is returned to its initial state at the end of the frame.
+// - Resources return to their initial state at the end of the frame, except
+//   `persistent` imports, which keep their last state (see final_states), and
+//   `decays` resources (D3D12 buffers), which the API resets after every step.
 //   The caller must also fence one frame against the next.
 // - ShaderRead means non-pixel shader access; PixelRead is graphics-only.
 #include <algorithm>
@@ -39,6 +41,8 @@ struct RgResource {
  bool imported = false;               // owned outside the graph; never aliased
  RgState initial = RgState::Common;
  std::uint8_t heap_class = 0;       // only equal classes may share memory
+ bool persistent = false;           // imported only: state carries to the next frame
+ bool decays = false;               // back to `initial` after every step (buffers)
 };
 struct RgAccess { std::uint32_t resource = 0; RgState state = RgState::Common; };
 struct RgPass {
@@ -67,6 +71,7 @@ struct RgPlan {
  std::vector<RgStep> steps;
  std::vector<RgPlacement> placements; // live transient resources only
  std::vector<std::uint64_t> block_bytes;
+ std::vector<RgState> final_states;   // state of each resource after the frame
 };
 
 inline RgPlan rg_compile(const std::vector<RgResource>& resources, const std::vector<RgPass>& passes) {
@@ -75,6 +80,8 @@ inline RgPlan rg_compile(const std::vector<RgResource>& resources, const std::ve
  const auto fail = [&](std::string why) { RgPlan p; p.error = std::move(why); return p; };
  const std::size_t np = passes.size(), nr = resources.size();
  if (np >= none || nr >= none) return fail("graph too large");
+ for (const auto& r : resources)
+  if (r.persistent && (!r.imported || r.decays)) return fail(r.name + ": only an imported texture can persist");
 
  // Merge each pass's accesses, validate, and record data (read-after-write) edges.
  struct Use { std::uint32_t resource; RgState state; bool read, write; };
@@ -132,6 +139,18 @@ inline RgPlan rg_compile(const std::vector<RgResource>& resources, const std::ve
   RgStep& step = plan.steps[s];
   for (const auto& u : uses[step.pass]) {
    const std::uint32_t r = u.resource;
+   if (resources[r].decays) {
+    // Each step starts from the initial state, so only writes order readers.
+    if (owner[r] != none) deps[s].push_back(owner[r]);
+    if (resources[r].initial != u.state)
+     step.pre.push_back({RgBarrierKind::Transition, r, resources[r].initial, u.state});
+    if (u.write) {
+     deps[s].insert(deps[s].end(), users[r].begin(), users[r].end());
+     owner[r] = s; users[r].clear();
+    } else users[r].push_back(s);
+    all_users[r].push_back(s);
+    continue;
+   }
    const bool change = state[r] != u.state;
    if (owner[r] != none) deps[s].push_back(owner[r]);
    if (u.write || change) {
@@ -144,7 +163,7 @@ inline RgPlan rg_compile(const std::vector<RgResource>& resources, const std::ve
        return fail(resources[r].name + ": needs a graphics pass before compute use");
       plan.steps[all_users[r].back()].post.push_back(b);
      } else step.pre.push_back(b);
-    } else if (u.state == RgState::UnorderedAccess && !all_users[r].empty()) {
+    } else if (u.state == RgState::UnorderedAccess && (!all_users[r].empty() || resources[r].persistent)) {
      step.pre.push_back({RgBarrierKind::Uav, r, u.state, u.state});
     }
     owner[r] = s; users[r].clear(); state[r] = u.state;
@@ -155,7 +174,7 @@ inline RgPlan rg_compile(const std::vector<RgResource>& resources, const std::ve
 
  // Return resources to their initial state after every user has finished.
  for (std::uint32_t r = 0; r < nr; ++r) {
-  if (state[r] == resources[r].initial || all_users[r].empty()) continue;
+  if (resources[r].persistent || state[r] == resources[r].initial || all_users[r].empty()) continue;
   const std::uint32_t last = all_users[r].back();
   RgStep& step = plan.steps[last];
   if (step.queue == RgQueue::Compute &&
@@ -165,6 +184,9 @@ inline RgPlan rg_compile(const std::vector<RgResource>& resources, const std::ve
   if (owner[r] != last) deps[last].push_back(owner[r]);
   step.post.push_back({RgBarrierKind::Transition, r, state[r], resources[r].initial});
  }
+
+ for (std::size_t r = 0; r < nr; ++r)
+  plan.final_states.push_back(resources[r].persistent ? state[r] : resources[r].initial);
 
  // before[b][a]: step a is guaranteed to finish before step b starts.
  std::vector<std::vector<char>> before(ns, std::vector<char>(ns, 0));

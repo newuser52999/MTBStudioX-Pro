@@ -161,7 +161,7 @@ int main() {
  if (red_block != green_block) { std::printf("FAIL: render targets did not alias\n"); return 3; }
 
  for (int frame = 0; frame < 3; ++frame) {
-  if (!graph.execute(graphics.Get(), compute.Get())) {
+  if (graph.execute(graphics.Get(), compute.Get()) != RgStatus::Ok || graph.wait_idle() != RgStatus::Ok) {
    std::printf("execute: %s\n", graph.error().c_str());
    return 4;
   }
