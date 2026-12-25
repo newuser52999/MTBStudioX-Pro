@@ -138,7 +138,7 @@ public:
             if(defense_&&(count_%3>=3-tuning.adaptivePerThree||useRead)){
                 ++count_;
                 auto plan=reads_.decide(distance);
-                if(habits)plan=players::adjust(*habits,plan,useRead);
+                if(habits)plan=players::adjust(*habits,plan,useRead,exchange_.heldTwice());
                 sequence_.start(plan,habits&&habits->palmMiss.likely(2));
                 recovery_=tuning.restTicks;
                 return sequence_.step(match,positions);

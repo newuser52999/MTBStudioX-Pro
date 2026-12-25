@@ -40,6 +40,7 @@ counters and which counters connect. After a block, a jab, uppercut or side
 kick started within 24 ticks that lands unguarded can also teach a reply.
 Repeated guards invite a palm break. Repeated misses encourage stepping in,
 and dropping guard to bait the palm can prompt a jab combination instead.
+Two fresh guards without recent pressure invite another try even after a bait.
 The AI checks reach and recovery before copying a counter. A moving opponent
 can still dodge. Health, damage and reaction delays stay fixed for the level.
 

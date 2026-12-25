@@ -58,7 +58,7 @@ int main(int argc,char** argv){
         teach(bout,true);
         const auto& h=memory.get(level);
         CHECK(h.guard.likely(2)&&h.replies[0].likely(2));
-        CHECK(players::adjust(h,pressure::Plan::Jab,true)==pressure::Plan::Palm);
+        CHECK(players::adjust(h,pressure::Plan::Jab,true,false)==pressure::Plan::Palm);
         defense::Observation close{};
         close[defense::Gap]=140;close[defense::Remaining]=24;
         CHECK(defense::reply({},2,close,defense::Jab)==defense::Uppercut);
@@ -76,6 +76,14 @@ int main(int argc,char** argv){
         bout.attach(&loaded);bout.restart();bout.paused=false;
         bout.keys.block=true;
         for(int tick=0;tick<550&&!bout.finished();++tick)bout.advance(martial::dt,{});
+        CHECK(bout.breaks()>0);
+        // If opponents used to release guard on palms but now hold it,
+        // the AI must eventually test the new behavior on every tier.
+        loaded.learn(level,[](players::Habits& data){
+            data.palmRelease={2,2};
+        });
+        bout.restart();bout.paused=false;bout.keys.block=true;
+        for(int tick=0;tick<900&&!bout.finished();++tick)bout.advance(martial::dt,{});
         CHECK(bout.breaks()>0);
         bout.attach(&memory);
         std::cout<<"Level "<<level+1<<" keyboard and controller replies reloaded, guard broken\n";
