@@ -475,11 +475,13 @@ private:
    if(blueprint::can_hold_breakpoint(graph_,*it)){++it;continue;}
    hooks_.debugger().remove_breakpoint(graph_.id,*it);it=layout_.breakpoints.erase(it);
   }
-  canvas_->forget_missing();save_timer_.start();update_state();
+  canvas_->forget_missing();save_timer_.start();
   return true;
  }
- bool undo(){return history_.undo(edit_state(),[this](const auto& s){return show_edit_state(s);})||(update_state(),false);}
- bool redo(){return history_.redo(edit_state(),[this](const auto& s){return show_edit_state(s);})||(update_state(),false);}
+ // update_state() after the history call: inside apply the step has not yet
+ // moved to the other stack, so Undo/Redo would show the old availability.
+ bool undo(){const bool done=history_.undo(edit_state(),[this](const auto& s){return show_edit_state(s);});update_state();return done;}
+ bool redo(){const bool done=history_.redo(edit_state(),[this](const auto& s){return show_edit_state(s);});update_state();return done;}
  QString folder()const{
   if(!doc_->is_open())return {};
   QDir d(doc_->folder());d.mkpath(QStringLiteral("Blueprints"));

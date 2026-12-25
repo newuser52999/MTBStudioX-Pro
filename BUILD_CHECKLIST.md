@@ -2975,9 +2975,13 @@ Approved product decisions are recorded in [WindowsNext/docs/BLUEPRINT_STUDIO_SP
     commit without begin, undo mid-drag, refused apply, aliasing, limit,
     `same_graph` fields, clear) with g++ C++20 and C++17, -Wconversion
     -Wshadow -Werror, ASan/UBSan, -UNDEBUG; it and `blueprint_profiler_heat_test`
-    through CMake Release and CTest. `blueprint_studio.cpp` syntax-checked
-    against Qt 6.4 headers with a stub document. Registered in the CMake
-    Blueprint foreach, the smoke list and `blueprint-cxx20.yml`.
+    through CMake Release and CTest. Registered in the CMake Blueprint
+    foreach, the smoke list and `blueprint-cxx20.yml`.
+  - The workspace self-test ran on Linux under Qt 6.4 offscreen with ASan and
+    UBSan, using a stub document and Workspace base. All items passed,
+    including undo/redo. The first push (e8136264) failed the Windows Qt
+    editor self-test because Redo stayed disabled after an Undo: the buttons
+    were refreshed before the step moved stacks. Fixed in the next commit.
   - [ ] Windows PC, Blueprint Studio: add three nodes, wire them, drag one,
     set an Integer value, delete a node. Press Ctrl+Z repeatedly: each
     edit comes back in reverse order, and a drag comes back as one step.
