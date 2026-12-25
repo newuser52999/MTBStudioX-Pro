@@ -4,6 +4,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QContextMenuEvent>
+#include <QCoreApplication>
 #include <QDir>
 #include <QFileDialog>
 #include <QFile>
@@ -13,6 +14,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -122,7 +124,7 @@ NodeId BlueprintCanvas::add_node(std::uint32_t type,QPointF at)
  doc_.nodes.push_back(std::move(n));
  layout_.positions[id]=at;
  if(type==bp_types::Integer)layout_.values[id]=0;
- selected_=id;update();Q_EMIT edited();
+ sel_.set_only(id);update();Q_EMIT edited();
  return id;
 }
 
@@ -154,9 +156,43 @@ void BlueprintCanvas::remove_node(NodeId id)
  doc_.nodes.erase(std::remove_if(doc_.nodes.begin(),doc_.nodes.end(),[id](const GraphNode& n){return n.id==id;}),doc_.nodes.end());
  layout_.positions.erase(id);layout_.values.erase(id);
  if(layout_.breakpoints.erase(id))Q_EMIT breakpoint_toggled(id,false);
- if(selected_==id)selected_=0;
+ sel_.remove(id);
  update();Q_EMIT edited();
 }
+
+std::size_t BlueprintCanvas::remove_selected()
+{
+ sel_.prune(doc_);
+ if(sel_.empty())return 0;
+ const auto ids=sel_.ids();
+ Q_EMIT edit_started();
+ const auto removed=blueprint::remove_nodes(doc_,ids);
+ for(const auto id:ids){
+  layout_.positions.erase(id);layout_.values.erase(id);
+  if(layout_.breakpoints.erase(id))Q_EMIT breakpoint_toggled(id,false);
+ }
+ sel_.clear();
+ update();Q_EMIT edited();
+ return removed;
+}
+
+bool BlueprintCanvas::move_selected(QPointF by)
+{
+ sel_.prune(doc_);
+ if(sel_.empty()||by.isNull()||!std::isfinite(by.x())||!std::isfinite(by.y()))return false;
+ Q_EMIT edit_started();
+ for(const auto id:sel_.ids())layout_.positions[id]+=by;
+ update();Q_EMIT edited();
+ return true;
+}
+
+void BlueprintCanvas::select_nodes(const std::vector<NodeId>& ids,bool additive)
+{
+ std::vector<NodeId> known;
+ for(const auto id:ids)if(blueprint::detail::find_node(doc_,id))known.push_back(id);
+ sel_.choose(std::move(known),additive);update();
+}
+void BlueprintCanvas::select_all(){sel_.select_all(doc_);update();}
 
 void BlueprintCanvas::fit()
 {
@@ -173,10 +209,10 @@ void BlueprintCanvas::set_run_marks(NodeId paused,NodeId failed){paused_=paused;
 void BlueprintCanvas::forget_missing()
 {
  const auto gone=[this](NodeId id){return id&&!blueprint::detail::find_node(doc_,id);};
- if(gone(selected_))selected_=0;
+ sel_.prune(doc_);
  if(gone(paused_))paused_=0;
  if(gone(failed_))failed_=0;
- if(drag_==Drag::Node||drag_==Drag::Wire)drag_=Drag::None;
+ if(drag_==Drag::Node||drag_==Drag::Wire||drag_==Drag::Box)drag_=Drag::None;
  update();
 }
 void BlueprintCanvas::set_heat(const std::vector<NodeHeat>& heat)
@@ -256,7 +292,7 @@ void BlueprintCanvas::paintEvent(QPaintEvent*)
  for(const auto& n:doc_.nodes){
   const auto* i=info(n.type_id);const QRectF r=node_rect(n);
   QColor outline(60,70,120);double width_pen=1.2;
-  if(n.id==selected_){outline=QColor(120,160,255);width_pen=2;}
+  if(sel_.contains(n.id)){outline=n.id==sel_.primary()?QColor(150,185,255):QColor(110,145,235);width_pen=n.id==sel_.primary()?2.6:2;}
   if(n.id==paused_){outline=QColor(251,191,36);width_pen=3;}
   if(n.id==failed_){outline=QColor(239,68,68);width_pen=3;}
   p.setPen(QPen(outline,width_pen));p.setBrush(QColor(24,28,56,235));p.drawRoundedRect(r,6,6);
@@ -289,6 +325,11 @@ void BlueprintCanvas::paintEvent(QPaintEvent*)
    p.drawText(QRectF(r.left()+10,r.bottom()-row_h-4,r.width()-20,row_h),Qt::AlignVCenter,tr("= %1   (right-click to set)").arg(v));
   }
  }
+ if(drag_==Drag::Box){
+  const auto b=blueprint::selection_box(box_from_.x(),box_from_.y(),box_to_.x(),box_to_.y());
+  p.setPen(QPen(QColor(120,160,255),1.0/zoom_,Qt::DashLine));p.setBrush(QColor(120,160,255,40));
+  p.drawRect(QRectF(QPointF(b.left,b.top),QPointF(b.right,b.bottom)));
+ }
 }
 
 void BlueprintCanvas::mousePressEvent(QMouseEvent* e)
@@ -298,15 +339,26 @@ void BlueprintCanvas::mousePressEvent(QMouseEvent* e)
  if(e->button()==Qt::MiddleButton||(e->button()==Qt::LeftButton&&e->modifiers().testFlag(Qt::AltModifier))){drag_=Drag::Pan;drag_last_=e->position();return;}
  if(e->button()!=Qt::LeftButton)return;
  if(const auto hit=pin_at(w);hit.node){drag_=Drag::Wire;wire_from_=hit;wire_end_=w;return;}
- selected_=node_at(w);
- drag_=selected_?Drag::Node:Drag::Pan;drag_last_=e->position();
- if(selected_)Q_EMIT edit_started();             // a drag that moves nothing adds no undo step
+ const bool ctrl=e->modifiers().testFlag(Qt::ControlModifier);
+ const NodeId hit=node_at(w);
+ drag_moved_=false;drag_last_=e->position();
+ if(!hit&&e->modifiers().testFlag(Qt::ShiftModifier)){
+  // Box select: Shift replaces, Ctrl+Shift adds.
+  drag_=Drag::Box;box_from_=box_to_=w;box_additive_=ctrl;update();return;
+ }
+ const bool drags=sel_.press(hit,ctrl);
+ if(drags){drag_=Drag::Node;Q_EMIT edit_started();}  // a drag that moves nothing adds no undo step
+ else drag_=hit||ctrl?Drag::None:Drag::Pan;
  update();
 }
 void BlueprintCanvas::mouseMoveEvent(QMouseEvent* e)
 {
  if(drag_==Drag::Pan){pan_+=e->position()-drag_last_;drag_last_=e->position();update();}
- else if(drag_==Drag::Node&&selected_){layout_.positions[selected_]+=(e->position()-drag_last_)/zoom_;drag_last_=e->position();update();}
+ else if(drag_==Drag::Node&&!sel_.empty()){
+  const QPointF by=(e->position()-drag_last_)/zoom_;
+  if(!by.isNull()){drag_moved_=true;for(const auto id:sel_.ids())layout_.positions[id]+=by;}
+  drag_last_=e->position();update();}
+ else if(drag_==Drag::Box){box_to_=to_world(e->position());update();}
  else if(drag_==Drag::Wire){wire_end_=to_world(e->position());update();}
 }
 void BlueprintCanvas::mouseReleaseEvent(QMouseEvent* e)
@@ -317,7 +369,14 @@ void BlueprintCanvas::mouseReleaseEvent(QMouseEvent* e)
    if(wire_from_.output)connect_pins(wire_from_.node,wire_from_.pin,hit.node,hit.pin);
    else connect_pins(hit.node,hit.pin,wire_from_.node,wire_from_.pin);
   }
- }else if(drag_==Drag::Node)Q_EMIT edited();
+ }else if(drag_==Drag::Node){sel_.release(drag_moved_);Q_EMIT edited();}
+ else if(drag_==Drag::Box){
+  box_to_=to_world(e->position());
+  const auto box=blueprint::selection_box(box_from_.x(),box_from_.y(),box_to_.x(),box_to_.y());
+  std::vector<blueprint::NodeBox> boxes;
+  for(const auto& n:doc_.nodes){const QRectF r=node_rect(n);boxes.push_back({n.id,{r.left(),r.top(),r.right(),r.bottom()}});}
+  sel_.choose(blueprint::nodes_in_box(boxes,box),box_additive_);
+ }
  drag_=Drag::None;update();
 }
 void BlueprintCanvas::wheelEvent(QWheelEvent* e)
@@ -328,7 +387,7 @@ void BlueprintCanvas::wheelEvent(QWheelEvent* e)
 }
 void BlueprintCanvas::select(NodeId id)
 {
- selected_=blueprint::detail::find_node(doc_,id)?id:0;update();
+ sel_.set_only(blueprint::detail::find_node(doc_,id)?id:0);update();
 }
 void BlueprintCanvas::centre_on(NodeId id)
 {
@@ -345,8 +404,9 @@ bool BlueprintCanvas::node_visible(NodeId id)const
 
 bool BlueprintCanvas::copy_selected()
 {
- if(!selected_||!blueprint::detail::find_node(doc_,selected_))return false;
- Clipboard c;c.fragment=blueprint::copy_fragment(doc_,{selected_});
+ sel_.prune(doc_);
+ if(sel_.empty())return false;
+ Clipboard c;c.fragment=blueprint::copy_fragment(doc_,sel_.ids());
  if(c.fragment.empty())return false;
  for(const auto& n:c.fragment.nodes){
   if(const auto p=layout_.positions.find(n.id);p!=layout_.positions.end())c.positions[n.id]=p->second;
@@ -377,7 +437,7 @@ std::vector<NodeId> BlueprintCanvas::paste(std::optional<QPointF> at)
   added.push_back(new_id);
  }
  if(!at)++clipboard_.pastes;
- selected_=added.front();update();Q_EMIT edited();
+ sel_.choose(added,false);sel_.add(added.front());update();Q_EMIT edited();
  return added;
 }
 
@@ -393,7 +453,9 @@ std::vector<NodeId> BlueprintCanvas::duplicate_selected()
 
 void BlueprintCanvas::keyPressEvent(QKeyEvent* e)
 {
- if((e->key()==Qt::Key_Delete||e->key()==Qt::Key_Backspace)&&selected_){remove_node(selected_);return;}
+ if((e->key()==Qt::Key_Delete||e->key()==Qt::Key_Backspace)&&!sel_.empty()){remove_selected();return;}
+ if(e->matches(QKeySequence::SelectAll)){select_all();return;}
+ if(e->key()==Qt::Key_Escape&&!sel_.empty()&&drag_==Drag::None){sel_.clear();update();return;}
  if(e->matches(QKeySequence::Copy)){copy_selected();return;}
  if(e->matches(QKeySequence::Paste)){paste();return;}
  if(e->key()==Qt::Key_D&&(e->modifiers()&Qt::ControlModifier)){duplicate_selected();return;}
@@ -415,7 +477,11 @@ void BlueprintCanvas::contextMenuEvent(QContextMenuEvent* e)
   if(m.exec(e->globalPos())==here)paste(w);
   return;
  }
- selected_=id;update();
+ // Right-click inside the selection keeps the group for Copy, Duplicate
+ // and Delete; elsewhere it chooses that node alone.
+ if(!sel_.contains(id))sel_.set_only(id);else sel_.add(id);
+ update();
+ const bool group=sel_.size()>1;
  const auto* n=blueprint::detail::find_node(doc_,id);
  QMenu m(this);
  const bool has=layout_.breakpoints.count(id)!=0;
@@ -425,7 +491,7 @@ void BlueprintCanvas::contextMenuEvent(QContextMenuEvent* e)
  if(!has&&!blueprint::can_hold_breakpoint(doc_,id)){bp->setEnabled(false);bp->setText(tr("Add breakpoint (data-only nodes run inside their reader)"));}
  QAction* set=n&&n->type_id==bp_types::Integer?m.addAction(tr("Set value...")):nullptr;
  m.addSeparator();auto* copy=m.addAction(tr("Copy (Ctrl+C)"));auto* dup=m.addAction(tr("Duplicate (Ctrl+D)"));
- m.addSeparator();auto* del=m.addAction(tr("Delete node"));
+ m.addSeparator();auto* del=m.addAction(group?tr("Delete %1 nodes").arg(sel_.size()):tr("Delete node"));
  auto* chosen=m.exec(e->globalPos());
  if(chosen==bp){if(has)layout_.breakpoints.erase(id);else layout_.breakpoints.insert(id);Q_EMIT breakpoint_toggled(id,!has);update();Q_EMIT edited();}
  else if(set&&chosen==set){bool ok=false;
@@ -433,7 +499,7 @@ void BlueprintCanvas::contextMenuEvent(QContextMenuEvent* e)
   if(ok){Q_EMIT edit_started();layout_.values[id]=v;update();Q_EMIT edited();}}
  else if(chosen==copy)copy_selected();
  else if(chosen==dup)duplicate_selected();
- else if(chosen==del)remove_node(id);
+ else if(chosen==del)remove_selected();
 }
 
 // ------------------------------------------------------------ workspace
@@ -855,6 +921,51 @@ bool BlueprintWorkspace::self_test(QString& log)
  find_ok=find_ok&&canvas_->selected()==add;
  find_->clear();
  find_ok=find_ok&&find_count_->text().isEmpty()&&canvas_->selected()==add;
+ // Multi-select through the real mouse and keys: Shift+drag a box over the
+ // two Integers, Ctrl+click Add, drag the three together (one undo step),
+ // copy and paste the group with its two inner wires, delete the pasted
+ // group (one undo step), Ctrl+A and Esc, and a click inside a group.
+ const auto mouse=[&](QEvent::Type t,QPointF world,Qt::KeyboardModifiers mods){
+  const QPointF at=canvas_->world_to_screen(world);
+  QMouseEvent ev(t,at,canvas_->mapToGlobal(at),Qt::LeftButton,t==QEvent::MouseButtonRelease?Qt::NoButton:Qt::LeftButton,mods);
+  QCoreApplication::sendEvent(canvas_,&ev);};
+ const auto key=[&](int k,Qt::KeyboardModifiers mods){QKeyEvent ev(QEvent::KeyPress,k,mods);QCoreApplication::sendEvent(canvas_,&ev);};
+ const auto centre_of=[&](NodeId id){return layout_.positions[id]+QPointF(88,30);};
+ canvas_->select(0);
+ mouse(QEvent::MouseButtonPress,{-20,100},Qt::ShiftModifier);
+ mouse(QEvent::MouseMove,{100,300},Qt::ShiftModifier);
+ mouse(QEvent::MouseButtonRelease,{100,300},Qt::ShiftModifier);
+ bool multi_ok=canvas_->selection().ids()==std::vector<NodeId>{std::min(a,b),std::max(a,b)};
+ mouse(QEvent::MouseButtonPress,centre_of(add),Qt::ControlModifier);
+ mouse(QEvent::MouseButtonRelease,centre_of(add),Qt::ControlModifier);
+ multi_ok=multi_ok&&canvas_->selection().size()==3&&canvas_->selected()==add;
+ const QPointF pa=layout_.positions[a],pb=layout_.positions[b],padd=layout_.positions[add],pstart=layout_.positions[start];
+ const QPointF grab=centre_of(a);
+ mouse(QEvent::MouseButtonPress,grab,Qt::NoModifier);
+ mouse(QEvent::MouseMove,grab+QPointF(40,10),Qt::NoModifier);
+ mouse(QEvent::MouseButtonRelease,grab+QPointF(40,10),Qt::NoModifier);
+ const QPointF moved=layout_.positions[a]-pa;
+ multi_ok=multi_ok&&canvas_->selection().size()==3&&!moved.isNull()&&
+  layout_.positions[b]-pb==moved&&layout_.positions[add]-padd==moved&&layout_.positions[start]==pstart;
+ undo_->click();
+ multi_ok=multi_ok&&layout_.positions[a]==pa&&layout_.positions[b]==pb&&layout_.positions[add]==padd;
+ canvas_->select_nodes({a,b,add});
+ multi_ok=multi_ok&&canvas_->copy_selected();
+ const auto group=canvas_->paste();
+ multi_ok=multi_ok&&group.size()==3&&graph_.nodes.size()==nodes_all+3&&graph_.connections.size()==wires_all+2&&
+  canvas_->selection().size()==3&&canvas_->selection().contains(group.back());
+ multi_ok=multi_ok&&canvas_->remove_selected()==3&&graph_.nodes.size()==nodes_all&&graph_.connections.size()==wires_all&&canvas_->selection().empty();
+ undo_->click();
+ multi_ok=multi_ok&&graph_.nodes.size()==nodes_all+3&&graph_.connections.size()==wires_all+2;
+ redo_->click();
+ multi_ok=multi_ok&&graph_.nodes.size()==nodes_all&&graph_.connections.size()==wires_all;
+ key(Qt::Key_A,Qt::ControlModifier);
+ multi_ok=multi_ok&&canvas_->selection().size()==graph_.nodes.size();
+ mouse(QEvent::MouseButtonPress,centre_of(print),Qt::NoModifier);
+ mouse(QEvent::MouseButtonRelease,centre_of(print),Qt::NoModifier);
+ multi_ok=multi_ok&&canvas_->selection().ids()==std::vector<NodeId>{print}&&layout_.positions[print]==QPointF(440,20);
+ key(Qt::Key_A,Qt::ControlModifier);key(Qt::Key_Escape,Qt::NoModifier);
+ multi_ok=multi_ok&&canvas_->selection().empty()&&canvas_->selected()==0;
  canvas_->fit();
  output_->clear();
  const bool ran=run()&&output_->toPlainText().contains(QStringLiteral("\n5"));
@@ -897,10 +1008,10 @@ bool BlueprintWorkspace::self_test(QString& log)
   layout_.values[a]==2&&layout_.values[b]==3&&QFile::exists(graph_path(QStringLiteral("SelfTest")));
  canvas_->fit();
  const bool drawn=!canvas_->grab().isNull();
- log+=QStringLiteral("Blueprint: wire %1, run prints 5 %2, breakpoint holds %3, step node %4, trace/profiler %5, missing input refused %6, save/reopen %7, heat map %8, profiler CSV %9, undo/redo %10, copy/paste %11, find %12\n")
+ log+=QStringLiteral("Blueprint: wire %1, run prints 5 %2, breakpoint holds %3, step node %4, trace/profiler %5, missing input refused %6, save/reopen %7, heat map %8, profiler CSV %9, undo/redo %10, copy/paste %11, find %12, multi-select %13\n")
   .arg(wired?"ok":"FAILED",ran?"ok":"FAILED",held?"ok":"FAILED",stepped?"ok":"FAILED",profiled?"ok":"FAILED",refused?"ok":"FAILED",(saved_ok&&reopened)?"ok":"FAILED",
-   (heat_ok&&heat_off)?"ok":"FAILED",csv_ok?"ok":"FAILED").arg(undo_ok?"ok":"FAILED",paste_ok?"ok":"FAILED",find_ok?"ok":"FAILED");
- return wired&&undo_ok&&paste_ok&&find_ok&&ran&&held&&stepped&&profiled&&refused&&saved_ok&&reopened&&drawn&&heat_ok&&heat_off&&csv_ok;
+   (heat_ok&&heat_off)?"ok":"FAILED",csv_ok?"ok":"FAILED").arg(undo_ok?"ok":"FAILED",paste_ok?"ok":"FAILED",find_ok?"ok":"FAILED",multi_ok?"ok":"FAILED");
+ return wired&&undo_ok&&paste_ok&&find_ok&&multi_ok&&ran&&held&&stepped&&profiled&&refused&&saved_ok&&reopened&&drawn&&heat_ok&&heat_off&&csv_ok;
 }
 
 Workspace* create_blueprint_workspace(EditorDocument* doc,QWidget* parent){return new BlueprintWorkspace(doc,parent);}

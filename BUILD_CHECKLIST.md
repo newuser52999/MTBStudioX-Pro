@@ -2956,8 +2956,8 @@ Approved product decisions are recorded in [WindowsNext/docs/BLUEPRINT_STUDIO_SP
 ### Claude — GUI, compiler and Windows integration
 - [ ] Implement Blueprint Studio canvas, node palette, properties, tabs and resizable panels.
 - [ ] Add graph editing, copy/paste, undo/redo, search and debug UI.
-  Undo/redo, copy/paste and node search done (Claude, 2026-12-25);
-  multi-node selection still open.
+  Undo/redo, copy/paste, node search and multi-node selection done (Claude,
+  2026-12-25); debug UI beyond breakpoints/step/trace still open.
   New `Source/Core/blueprint_edit_history.hpp` (Qt-free): the editor records
   the whole graph plus node positions and Integer values before each edit.
   A click that moves nothing or a dialog left unchanged adds no step, and a
@@ -3049,6 +3049,38 @@ Approved product decisions are recorded in [WindowsNext/docs/BLUEPRINT_STUDIO_SP
     shows "1 of 2". Enter, F3 and Shift+F3 move between them; type a value
     or "#3"; type nonsense ("No match", selection stays); Esc returns to the
     canvas so Delete removes the node again.
+  Multi-node selection (Claude, 2026-12-25): new
+  `Source/Core/blueprint_selection.hpp` (Qt-free). `NodeSelection` keeps the
+  chosen ids sorted with a primary node (the one Find and menus use). Click
+  picks one node; Ctrl+click adds or removes; a click on empty canvas clears
+  (Ctrl keeps); pressing a chosen node keeps the group so it can be dragged,
+  and a click there without moving leaves that node alone. Shift+drag on empty
+  canvas draws a box (touching counts) that replaces the selection, Ctrl+Shift
+  adds; Ctrl+A chooses all, Esc clears. A drag moves every chosen node as one
+  undo step; Delete removes them all with their wires as one step
+  (`remove_nodes`); Copy, Ctrl+D and the node menu take the whole group with
+  the wires between them; a paste selects all pasted nodes. Right-click inside
+  a group keeps it ("Delete N nodes"). Plain drag on empty canvas still pans.
+  The editor self-test drives the real mouse and keys: box over the two
+  Integers, Ctrl+click Add, drag the three (one undo), copy/paste the group
+  (two inner wires), delete it (one undo/redo), Ctrl+A, a click inside the
+  group, Esc. Its log gains "multi-select".
+  - Tests run on Linux: new `blueprint_selection_test` (basics, choose and
+    select all, prune, mouse press/release rules, boxes incl. edges and
+    non-finite corners, removal, group copy, 300 random rounds checking the
+    invariants) with g++ C++17 and C++20, -Wpedantic -Wconversion -Wshadow
+    -Werror, ASan/UBSan, -UNDEBUG, and through CMake Release and CTest. It
+    fails on two broken copies (no collapse on click; box edges exclusive).
+    Registered in the CMake Blueprint foreach, the smoke list and
+    `blueprint-cxx20.yml`; `check_test_registration.py` clean (292 files, 199
+    smoke targets). The workspace self-test ran under Qt 6.4 offscreen with
+    ASan/UBSan (stub document and Workspace base): all items ok, including
+    multi-select; it reports FAILED when box selection is disabled.
+  - [ ] Windows PC, Blueprint Studio: Shift+drag a box over two nodes, then
+    Ctrl+click a third: three outlines, the last brighter. Drag one: all three
+    move; Ctrl+Z puts them back in one step. Ctrl+C, Ctrl+V: the copies keep
+    their wires to each other. Delete removes all three; Ctrl+Z brings them
+    back with wires. Ctrl+A then Esc. A plain drag on empty canvas still pans.
 - [ ] Own CMake/toolchain and native C++ graph compilation integration.
 - [ ] Connect compile/run/debug controls and studio-specific node libraries.
 - [ ] Integrate optional AI assistance with preview/approval and local-first provider routing.

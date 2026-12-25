@@ -10,6 +10,7 @@
 #include "../Core/blueprint_edit_history.hpp"
 #include "../Core/blueprint_clipboard.hpp"
 #include "../Core/blueprint_node_search.hpp"
+#include "../Core/blueprint_selection.hpp"
 #include <QPointF>
 #include <QWidget>
 #include <map>
@@ -51,11 +52,25 @@ public:
  void set_heat(const std::vector<blueprint::NodeHeat>& heat);
  const std::map<blueprint::NodeId,float>& heat()const{return heat_;}
  QPointF view_centre()const;
+ // Canvas pixel of a world point (self-test drives the mouse with it).
+ QPointF world_to_screen(QPointF world)const{return to_screen(world);}
  // Zoom and pan so every node is visible (zoom never above 100%).
  void fit();
- blueprint::NodeId selected()const{return selected_;}
+ // The primary chosen node (Find, menus); 0 when nothing is chosen.
+ blueprint::NodeId selected()const{return sel_.primary();}
+ // Every chosen node (Core blueprint_selection.hpp): Ctrl+click adds or
+ // removes one, Shift+drag on empty canvas boxes nodes (Ctrl+Shift adds),
+ // Ctrl+A chooses all, Esc clears. A drag moves them all, Delete removes them
+ // all, copy and duplicate take them all; each is one undo step.
+ const blueprint::NodeSelection& selection()const{return sel_;}
  // Select a node of the graph (0 or an unknown id clears the selection).
  void select(blueprint::NodeId id);
+ void select_nodes(const std::vector<blueprint::NodeId>& ids,bool additive=false);
+ void select_all();
+ // Deletes the chosen nodes and their wires as one undo step.
+ std::size_t remove_selected();
+ // Moves the chosen nodes by a world offset as one undo step (as a drag does).
+ bool move_selected(QPointF by);
  // Pan (zoom kept) so the node's middle is at the middle of the canvas, as
  // Find does. Unknown ids do nothing.
  void centre_on(blueprint::NodeId id);
@@ -97,11 +112,14 @@ private:
  blueprint::GraphDocument& doc_;
  BlueprintLayout& layout_;
  QPointF pan_{40,40};double zoom_=1.0;
- blueprint::NodeId selected_=0,paused_=0,failed_=0;
+ blueprint::NodeSelection sel_;
+ blueprint::NodeId paused_=0,failed_=0;
  std::map<blueprint::NodeId,float> heat_;
  bool fit_pending_=false;
- enum class Drag{None,Node,Pan,Wire} drag_=Drag::None;
+ enum class Drag{None,Node,Pan,Wire,Box} drag_=Drag::None;
  QPointF drag_last_;PinHit wire_from_;QPointF wire_end_;
+ QPointF box_from_,box_to_;bool box_additive_=false;   // world units
+ bool drag_moved_=false;
  struct Clipboard{
   blueprint::GraphFragment fragment;
   std::map<blueprint::NodeId,QPointF> positions;   // by the copied (old) ids

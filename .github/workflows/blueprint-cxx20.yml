@@ -100,6 +100,14 @@ jobs:
             -o blueprint_node_search_test
       - name: Run node search regression
         run: ./blueprint_node_search_test
+      - name: Build multi-node selection regression (with sanitizers)
+        run: |
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -pthread \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            WindowsNext/Tests/blueprint_selection_test.cpp \
+            -o blueprint_selection_test
+      - name: Run multi-node selection regression
+        run: ./blueprint_selection_test
       - name: Executor regression under ThreadSanitizer
         run: |
           g++ -std=c++20 -O1 -g -pthread -fsanitize=thread \

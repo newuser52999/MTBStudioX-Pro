@@ -56,6 +56,7 @@ jobs:
           blueprint_graph_serialization_test
           blueprint_node_search_test
           blueprint_profiler_heat_test
+          blueprint_selection_test
           blueprint_profiler_tests
           build_info_test
           capabilities_test
