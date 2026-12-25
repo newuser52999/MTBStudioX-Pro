@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <iosfwd>
 #include <string>
 #include <utility>
 #include <vector>
@@ -57,15 +58,21 @@ class VideoSceneList final {
              safe_thumbnail_path(scene.thumbnail_relative_path));
     }
 
+    // The transactional loader validates a bounded batch before publishing.
+    friend bool load_video_scenes(std::istream&, VideoSceneList&);
+
+    static bool earlier(const EditableVideoScene& a,
+                        const EditableVideoScene& b) noexcept
+    {
+        if (a.timeline_start_ms != b.timeline_start_ms)
+            return a.timeline_start_ms < b.timeline_start_ms;
+        return a.id < b.id;
+    }
+
     void insert_ordered(EditableVideoScene scene)
     {
         const auto position = std::lower_bound(
-            scenes_.begin(), scenes_.end(), scene,
-            [](const auto& a, const auto& b) {
-                if (a.timeline_start_ms != b.timeline_start_ms)
-                    return a.timeline_start_ms < b.timeline_start_ms;
-                return a.id < b.id;
-            });
+            scenes_.begin(), scenes_.end(), scene, earlier);
         scenes_.insert(position, std::move(scene));
     }
 

@@ -77,6 +77,52 @@ class VideoSceneRecoveryStore final {
     std::filesystem::path root_;
     static constexpr std::uintmax_t max_snapshot_bytes = 8U * 1024U * 1024U;
 
+    // Rotation and recovery must agree on what constitutes a usable copy.
+    bool read_snapshot(const std::filesystem::path& file,
+                       VideoSceneList& destination,
+                       VideoSceneWorkspaceState* restored_workspace) const
+    {
+        namespace fs = std::filesystem;
+        try {
+            if (!fs::exists(file)) return false;
+            const auto canonical_file = fs::canonical(file);
+            if (!path_is_within(canonical_file, root_) ||
+                !fs::is_regular_file(canonical_file) ||
+                fs::file_size(canonical_file) > max_snapshot_bytes)
+                return false;
+            std::ifstream input(canonical_file, std::ios::binary);
+            if (!input) return false;
+            VideoSceneList candidate;
+            VideoSceneWorkspaceState workspace;
+            std::string magic;
+            unsigned version = 0U;
+            if (!(input >> magic)) return false;
+            if (magic == "MTBVIDEO_RECOVERY") {
+                if (!(input >> version) || version != 1U ||
+                    !(input >> workspace.selected_scene_id
+                           >> workspace.timeline_scroll_ms
+                           >> workspace.preview_position_ms
+                           >> workspace.timeline_zoom)) return false;
+                std::string scene_text;
+                if (!(input >> std::quoted(scene_text))) return false;
+                input >> std::ws;
+                if (!input.eof()) return false;
+                std::istringstream scene_input(scene_text);
+                if (!load_video_scenes(scene_input, candidate) ||
+                    !workspace.valid(candidate)) return false;
+            } else {
+                input.clear();
+                input.seekg(0);
+                if (!load_video_scenes(input, candidate)) return false;
+            }
+            destination = std::move(candidate);
+            if (restored_workspace) *restored_workspace = workspace;
+            return true;
+        } catch (...) {
+            return false;
+        }
+    }
+
 public:
     explicit VideoSceneRecoveryStore(const std::filesystem::path& project_root)
     {
@@ -116,22 +162,40 @@ public:
         const auto destination = directory / "video_scenes.autosave";
         const auto temporary = directory / "video_scenes.autosave.tmp";
         const auto backup = directory / "video_scenes.autosave.bak";
+        bool owns_temporary = false;
         try {
             fs::create_directories(directory);
-            const auto canonical_directory = fs::canonical(directory);
-            if (!path_is_within(canonical_directory, root_) ||
-                fs::exists(temporary)) return false;
+            if (!fs::is_directory(fs::symlink_status(directory)) ||
+                !path_is_within(fs::canonical(directory), root_) ||
+                fs::symlink_status(temporary).type() != fs::file_type::not_found)
+                return false;
+
+            const auto primary_status = fs::symlink_status(destination);
+            const auto backup_status = fs::symlink_status(backup);
+            for (const auto& status : {primary_status, backup_status}) {
+                if (status.type() != fs::file_type::not_found &&
+                    !fs::is_regular_file(status)) return false;
+            }
+
+            // Following fallback recovery the primary may still be corrupt.
+            // Keep the existing backup in place unless the primary can
+            // actually serve as its replacement, even across store reopens.
+            bool rotate = fs::is_regular_file(primary_status);
+            if (rotate && fs::is_regular_file(backup_status)) {
+                VideoSceneList previous;
+                rotate = read_snapshot(destination, previous, nullptr);
+            }
 
             {
                 std::ofstream output(temporary, std::ios::binary |
                                                    std::ios::out |
                                                    std::ios::trunc);
                 if (!output) return false;
+                owns_temporary = true;
                 output.write(data.data(),
                     static_cast<std::streamsize>(data.size()));
-                output.flush();
+                output.close();
                 if (!output) {
-                    output.close();
                     std::error_code ignored;
                     fs::remove(temporary, ignored);
                     return false;
@@ -139,9 +203,7 @@ public:
             }
 
             std::error_code ec;
-            if (fs::exists(destination)) {
-                if (fs::exists(backup)) fs::remove(backup, ec);
-                ec.clear();
+            if (rotate) {
                 fs::rename(destination, backup, ec);
                 if (ec) {
                     fs::remove(temporary, ec);
@@ -151,7 +213,7 @@ public:
             ec.clear();
             fs::rename(temporary, destination, ec);
             if (ec) {
-                if (fs::exists(backup)) {
+                if (rotate) {
                     std::error_code rollback;
                     fs::rename(backup, destination, rollback);
                 }
@@ -162,7 +224,7 @@ public:
             return true;
         } catch (...) {
             std::error_code ignored;
-            fs::remove(temporary, ignored);
+            if (owns_temporary) fs::remove(temporary, ignored);
             return false;
         }
     }
@@ -178,44 +240,7 @@ public:
             directory / "video_scenes.autosave.bak"
         };
         for (const auto& file : candidates) {
-            try {
-                if (!fs::exists(file)) continue;
-                const auto canonical_file = fs::canonical(file);
-                if (!path_is_within(canonical_file, root_) ||
-                    !fs::is_regular_file(canonical_file) ||
-                    fs::file_size(canonical_file) > max_snapshot_bytes)
-                    continue;
-                std::ifstream input(canonical_file, std::ios::binary);
-                if (!input) continue;
-                VideoSceneList candidate;
-                VideoSceneWorkspaceState workspace;
-                std::string magic;
-                unsigned version = 0U;
-                if (!(input >> magic)) continue;
-                if (magic == "MTBVIDEO_RECOVERY") {
-                    if (!(input >> version) || version != 1U ||
-                        !(input >> workspace.selected_scene_id
-                               >> workspace.timeline_scroll_ms
-                               >> workspace.preview_position_ms
-                               >> workspace.timeline_zoom)) continue;
-                    std::string scene_text;
-                    if (!(input >> std::quoted(scene_text))) continue;
-                    input >> std::ws;
-                    if (!input.eof()) continue;
-                    std::istringstream scene_input(scene_text);
-                    if (!load_video_scenes(scene_input, candidate) ||
-                        !workspace.valid(candidate)) continue;
-                } else {
-                    input.clear();
-                    input.seekg(0);
-                    if (!load_video_scenes(input, candidate)) continue;
-                }
-                destination = std::move(candidate);
-                if (restored_workspace) *restored_workspace = workspace;
-                return true;
-            } catch (...) {
-                // Try the previous committed snapshot after a corrupt primary.
-            }
+            if (read_snapshot(file, destination, restored_workspace)) return true;
         }
         return false;
     }
@@ -225,12 +250,27 @@ public:
         if (!ready()) return false;
         namespace fs = std::filesystem;
         try {
-            const auto file = snapshot_path();
-            if (!fs::exists(file)) return true;
-            const auto canonical_file = fs::canonical(file);
-            if (!path_is_within(canonical_file, root_) ||
-                !fs::is_regular_file(canonical_file)) return false;
-            return fs::remove(canonical_file);
+            const auto directory = snapshot_path().parent_path();
+            const auto status = fs::symlink_status(directory);
+            if (status.type() == fs::file_type::not_found) return true;
+            if (!fs::is_directory(status) ||
+                !path_is_within(fs::canonical(directory), root_)) return false;
+
+            // Retire the fallback before the primary. Validate both entries
+            // before removing either; never follow links or remove directories.
+            // As with save/restore, the caller must serialize workspace access.
+            const fs::path candidates[] = {
+                directory / "video_scenes.autosave.bak",
+                snapshot_path()
+            };
+            for (const auto& file : candidates) {
+                const auto entry = fs::symlink_status(file);
+                if (entry.type() == fs::file_type::not_found) continue;
+                if (!fs::is_regular_file(entry) ||
+                    !path_is_within(fs::canonical(file), root_)) return false;
+            }
+            for (const auto& file : candidates) fs::remove(file);
+            return true;
         } catch (...) {
             return false;
         }
