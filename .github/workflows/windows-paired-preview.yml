@@ -2,6 +2,10 @@ name: Windows paired preview comparison
 on:
   workflow_dispatch:
     inputs:
+      adaptive:
+        description: Compare eef5f08 with scheduled and adaptive timing under WARP
+        type: boolean
+        default: true
       clock:
         description: Compare eef5f08 with waitable and scheduled presentation
         type: boolean
@@ -25,7 +29,8 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 30
     env:
-      CLOCK: ${{ github.event_name == 'push' || inputs.clock }}
+      ADAPTIVE: ${{ github.event_name == 'push' || inputs.adaptive }}
+      CLOCK: ${{ inputs.clock }}
       PACING: ${{ inputs.pacing }}
       STREAMING: ${{ inputs.streaming }}
     steps:
@@ -46,7 +51,10 @@ jobs:
             if ($LASTEXITCODE -or (Get-FileHash -LiteralPath $file).Hash -ne $sha) { throw "Invalid $file" }
           }
           $base = "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/artifacts"
-          if ($env:CLOCK -eq 'true') {
+          if ($env:ADAPTIVE -eq 'true') {
+            Fetch "$base/17809945425/zip" A.zip '41c089161599c3c779a40a306d1b8ba82d77a1f465f60fa5caad5d097f3c09eb' -Artifact
+            Fetch "$base/17812932739/zip" B.zip '7a6c77eccf0f68a91bfe7ecc81d840121e090b2d090927d133de0285a3f82a13' -Artifact
+          } elseif ($env:CLOCK -eq 'true') {
             Fetch "$base/17809945425/zip" A.zip '41c089161599c3c779a40a306d1b8ba82d77a1f465f60fa5caad5d097f3c09eb' -Artifact
             Fetch "$base/17812512222/zip" B.zip '520020e8eb57717f9360d4a7f0c55f0c9f4f9da0a19a2e2d6e928ab96e0cc0e4' -Artifact
           } elseif ($env:PACING -eq 'true') {
@@ -72,10 +80,11 @@ jobs:
       - name: Compare the verified pair in one Windows session
         shell: pwsh
         run: |
-          $clock = $env:CLOCK -eq 'true'
-          $pacing = !$clock -and $env:PACING -eq 'true'
-          $streaming = !$clock -and !$pacing -and $env:STREAMING -eq 'true'
-          ./.github/scripts/Compare-Preview.ps1 -Previous A/build/Release -Current B/build/Release -Output results -Software -Streaming:$streaming -Pacing:$pacing -Clock:$clock
+          $adaptive = $env:ADAPTIVE -eq 'true'
+          $clock = !$adaptive -and $env:CLOCK -eq 'true'
+          $pacing = !$adaptive -and !$clock -and $env:PACING -eq 'true'
+          $streaming = !$adaptive -and !$clock -and !$pacing -and $env:STREAMING -eq 'true'
+          ./.github/scripts/Compare-Preview.ps1 -Previous A/build/Release -Current B/build/Release -Output results -Software -Streaming:$streaming -Pacing:$pacing -Clock:$clock -Adaptive:$adaptive
       - uses: actions/upload-artifact@v4
         if: always()
         with:
