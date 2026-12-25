@@ -3044,6 +3044,173 @@ Approved product decisions are recorded in [WindowsNext/docs/BLUEPRINT_STUDIO_SP
 ### Claude — GUI, compiler and Windows integration
 - [ ] Implement Blueprint Studio canvas, node palette, properties, tabs and resizable panels.
 - [ ] Add graph editing, copy/paste, undo/redo, search and debug UI.
+  Undo/redo, copy/paste, node search, multi-node selection and a pin Watch
+  panel done (Claude, 2026-12-25); further debug UI (variables, call stack)
+  still open.
+  New `Source/Core/blueprint_edit_history.hpp` (Qt-free): the editor records
+  the whole graph plus node positions and Integer values before each edit.
+  A click that moves nothing or a dialog left unchanged adds no step, and a
+  drag is one step. Undo in the middle of a drag drops that drag. If a step
+  cannot be shown, both stacks stay as they were. The history keeps 100
+  steps and is cleared when another graph opens. Blueprint Studio
+  (`Source/Editor/blueprint_studio.cpp/.hpp`) gets Undo and Redo buttons and
+  the standard keys (Ctrl+Z; Ctrl+Y or Ctrl+Shift+Z). These cover adding,
+  deleting and moving nodes, wiring, disconnecting and setting values.
+  Breakpoints are not undo steps; an undo that removes a node drops its
+  breakpoint. The editor self-test now undoes and redoes a wire, then
+  deletes the Add node and undoes that (nodes, three wires and values come
+  back). Its log line gains "undo/redo".
+  - Tests run on Linux: new `blueprint_edit_history_test` (11 groups: walk
+    back and forward, redo branch dropped, no-op edits, drag coalescing,
+    commit without begin, undo mid-drag, refused apply, aliasing, limit,
+    `same_graph` fields, clear) with g++ C++20 and C++17, -Wconversion
+    -Wshadow -Werror, ASan/UBSan, -UNDEBUG; it and `blueprint_profiler_heat_test`
+    through CMake Release and CTest. Registered in the CMake Blueprint
+    foreach, the smoke list and `blueprint-cxx20.yml`.
+  - The workspace self-test ran on Linux under Qt 6.4 offscreen with ASan and
+    UBSan, using a stub document and Workspace base. All items passed,
+    including undo/redo. The first push (e8136264) failed the Windows Qt
+    editor self-test because Redo stayed disabled after an Undo: the buttons
+    were refreshed before the step moved stacks. Fixed in the next commit.
+  - [ ] Windows PC, Blueprint Studio: add three nodes, wire them, drag one,
+    set an Integer value, delete a node. Press Ctrl+Z repeatedly: each
+    edit comes back in reverse order, and a drag comes back as one step.
+    Then press Ctrl+Y to redo them. Make an edit after an undo; Redo should
+    be disabled. Switch graphs: Undo should be disabled.
+  Copy and paste (Claude, 2026-12-25): new `Source/Core/blueprint_clipboard.hpp`
+  (Qt-free). `copy_fragment` takes chosen nodes and only the wires between
+  them; `paste_fragment` adds them under fresh ids above the graph's highest
+  (never into a gap) and returns old -> new ids. A paste is whole or nothing:
+  refused with the graph untouched for an empty or damaged fragment
+  (duplicate or zero ids, wires to missing nodes or pins, wrong-way or
+  mismatched wires), node or wire limits, or no ids left. Blueprint Studio:
+  Ctrl+C copies the selected node, Ctrl+V pastes 32 units along (further each
+  time), Ctrl+D duplicates without touching the clipboard; the node menu has
+  Copy and Duplicate and the empty canvas has Paste here. Integer values come
+  along, breakpoints do not; the clipboard stays across graphs of the project
+  (not the system clipboard). Each paste is one undo step and a refused paste
+  adds none. The editor self-test copies and pastes the Integer 2 twice,
+  duplicates Add, pastes again and undoes all four; its log gains "copy/paste".
+  - Tests run on Linux: new `blueprint_clipboard_test` (inner wires only,
+    fresh ids, pin ids kept, paste into an empty or gappy graph, ten refusal
+    cases with the graph unchanged, last free id, an older invalid graph not
+    made worse, paste as one undo step, 300 random copy/paste rounds stay
+    valid) with g++ C++17 and C++20, -Wconversion -Wshadow -Werror,
+    ASan/UBSan, -UNDEBUG; it and `blueprint_edit_history_test` through CMake
+    Release and CTest. Registered in the CMake Blueprint foreach, the smoke
+    list and `blueprint-cxx20.yml`; `check_test_registration.py` clean (290
+    files, 197 smoke targets). The workspace self-test ran on Linux under Qt
+    6.4 offscreen with ASan/UBSan (stub document and Workspace base): all
+    items ok, including copy/paste.
+  - [ ] Windows PC, Blueprint Studio: select an Integer node with a value,
+    press Ctrl+C then Ctrl+V twice: two copies with the value appear down and
+    to the right. Ctrl+D on a wired node gives an unwired copy. Right-click
+    empty canvas, Paste here: the copy lands under the mouse. Ctrl+Z removes
+    each paste in turn. Copy in one graph, switch graph, paste.
+  Find a node (Claude, 2026-12-25): new `Source/Core/blueprint_node_search.hpp`
+  (Qt-free). Every word typed must match the node's name, category, whole
+  value ("2" finds the Integer 2, not 12) or id ("7" or "#7"); A-Z ignore
+  case, other UTF-8 text matches as typed. Hits rank whole name, name start,
+  word start, inside the name, then category/value/id only; ties go to the
+  lower id. `next_match` steps on or back and wraps. Blueprint Studio gets a
+  "Find node (Ctrl+F)" box next to Undo/Redo: typing selects the best match
+  and pans it to the middle (zoom kept), Enter or F3 goes to the next match,
+  Shift+F3 to the previous, Esc clears and returns to the graph, and a count
+  ("2 of 5", "No match") follows edits and graph switches. A translated
+  palette name and the English one both find a node. Searching is not an
+  edit (no undo step). The editor self-test finds "integer" (first, Enter to
+  the second, wrap, Shift back), a value, a #id, a miss that keeps the
+  selection, and "math add"; its log gains "find".
+  - Tests run on Linux: new `blueprint_node_search_test` (10 groups: empty
+    queries, case and id order, rank order, all words must match, whole
+    values incl. int64 limits, ids incl. "#07" and the largest id, id 0 and
+    duplicates, UTF-8, stepping and wrap, 300 random graphs checking order,
+    uniqueness and entry-order independence) with g++ C++17 and C++20,
+    -Wpedantic -Wconversion -Wshadow -Werror, ASan/UBSan, -UNDEBUG, and
+    through CMake Release and CTest. It fails on two broken copies (value
+    matched as a substring; name start ranked as inside). Registered in the
+    CMake Blueprint foreach, the smoke list and `blueprint-cxx20.yml`;
+    `check_test_registration.py` clean (291 files, 198 smoke targets). The
+    workspace self-test ran on Linux under Qt 6.4 offscreen with ASan/UBSan
+    (stub document and Workspace base): all items ok, including find.
+  - [ ] Windows PC, Blueprint Studio: with a few nodes (two Integers), press
+    Ctrl+F, type "int": the first Integer is selected and centred, the box
+    shows "1 of 2". Enter, F3 and Shift+F3 move between them; type a value
+    or "#3"; type nonsense ("No match", selection stays); Esc returns to the
+    canvas so Delete removes the node again.
+  Multi-node selection (Claude, 2026-12-25): new
+  `Source/Core/blueprint_selection.hpp` (Qt-free). `NodeSelection` keeps the
+  chosen ids sorted with a primary node (the one Find and menus use). Click
+  picks one node; Ctrl+click adds or removes; a click on empty canvas clears
+  (Ctrl keeps); pressing a chosen node keeps the group so it can be dragged,
+  and a click there without moving leaves that node alone. Shift+drag on empty
+  canvas draws a box (touching counts) that replaces the selection, Ctrl+Shift
+  adds; Ctrl+A chooses all, Esc clears. A drag moves every chosen node as one
+  undo step; Delete removes them all with their wires as one step
+  (`remove_nodes`); Copy, Ctrl+D and the node menu take the whole group with
+  the wires between them; a paste selects all pasted nodes. Right-click inside
+  a group keeps it ("Delete N nodes"). Plain drag on empty canvas still pans.
+  The editor self-test drives the real mouse and keys: box over the two
+  Integers, Ctrl+click Add, drag the three (one undo), copy/paste the group
+  (two inner wires), delete it (one undo/redo), Ctrl+A, a click inside the
+  group, Esc. Its log gains "multi-select".
+  - Tests run on Linux: new `blueprint_selection_test` (basics, choose and
+    select all, prune, mouse press/release rules, boxes incl. edges and
+    non-finite corners, removal, group copy, 300 random rounds checking the
+    invariants) with g++ C++17 and C++20, -Wpedantic -Wconversion -Wshadow
+    -Werror, ASan/UBSan, -UNDEBUG, and through CMake Release and CTest. It
+    fails on two broken copies (no collapse on click; box edges exclusive).
+    Registered in the CMake Blueprint foreach, the smoke list and
+    `blueprint-cxx20.yml`; `check_test_registration.py` clean (292 files, 199
+    smoke targets). The workspace self-test ran under Qt 6.4 offscreen with
+    ASan/UBSan (stub document and Workspace base): all items ok, including
+    multi-select; it reports FAILED when box selection is disabled.
+  - [ ] Windows PC, Blueprint Studio: Shift+drag a box over two nodes, then
+    Ctrl+click a third: three outlines, the last brighter. Drag one: all three
+    move; Ctrl+Z puts them back in one step. Ctrl+C, Ctrl+V: the copies keep
+    their wires to each other. Delete removes all three; Ctrl+Z brings them
+    back with wires. Ctrl+A then Esc. A plain drag on empty canvas still pans.
+  Watch panel (Claude, 2026-12-25), the first debug view past
+  breakpoints/step/trace: new `Source/Core/blueprint_pin_watch.hpp`
+  (Qt-free). `PinWatchList` keeps up to 64 watched data outputs sorted by
+  node and pin (no ids of 0, no duplicates, execution pins and inputs never
+  kept by `prune`); watching a node is all its data outputs or nothing.
+  `refresh` reads each pin and flags a change (the first value counts; a pin
+  with no value keeps the last one shown); a new run forgets values.
+  `format_watch_value` gives short, valid UTF-8 text (floats to 6 digits,
+  NaN/inf, quoted strings cut with "...", control characters as spaces,
+  damaged bytes as '?'). The executor (`blueprint_executor.hpp`) gains
+  `last_value(graph, node, pin)`: the last value an output was given,
+  including data-only nodes (kept from their last evaluation, which
+  `output()` never showed); stop keeps it, unload drops it. Blueprint Studio:
+  right-click a node, "Watch outputs" (or "Stop watching outputs"); a cyan
+  diamond marks it on the canvas. A new Watch tab lists Node, Pin, Value and
+  Changes, bold when the value changed since the last update, refreshed on
+  every tick, pause and step; double-click a row to find the node; Remove and
+  Clear. Watches follow undo and delete (pins that leave the graph go) and are
+  cleared when another graph opens. Not an undo step. The editor self-test
+  watches Add and the Integer 2 after a run (5 and 2), checks Add shows "not
+  run yet" while held before Print and 5 after Step node, stops watching Add
+  and clears; its log gains "watch".
+  - Tests run on Linux: new `blueprint_pin_watch_test` (8 groups: basics and
+    limit, node outputs and toggle incl. all-or-nothing at the limit, prune,
+    refresh and change flags, formatting incl. UTF-8 cuts at every limit 0-39,
+    executor last_value over three runs, stop and unload, a faulted run, 300
+    random rounds) with g++ C++20, -Wpedantic -Wconversion -Wshadow -Werror,
+    ASan/UBSan, -UNDEBUG, and under TSan; it fails when pure values are not
+    kept. `blueprint_executor_test` (also TSan), `blueprint_executor_errors_test`,
+    `blueprint_clipboard_test` and `blueprint_edit_history_test` still pass;
+    pin watch and executor tests through CMake Release and CTest. Registered
+    in the CMake Blueprint foreach, the smoke list and `blueprint-cxx20.yml`;
+    `check_test_registration.py` clean (293 files, 200 smoke targets). The
+    workspace self-test ran under Qt 6.4 offscreen with ASan/UBSan (stub
+    document and Workspace base): all items ok, including watch.
+  - [ ] Windows PC, Blueprint Studio: build On Start -> Print(Add(Integer 2,
+    Integer 3)). Right-click Add, Watch outputs: a cyan diamond appears and
+    the Watch tab shows "not run yet". Run: the row shows 5 in bold. Put a
+    breakpoint on Print and run again: Add shows "not run yet" until Step
+    node, then 5. Right-click Add, Stop watching outputs; delete a watched
+    node and Ctrl+Z (its row goes and does not come back by itself).
 - [x] Own CMake/toolchain and native C++ graph compilation integration.
 - [ ] Connect compile/run/debug controls and studio-specific node libraries.
 - [ ] Integrate optional AI assistance with preview/approval and local-first provider routing.
