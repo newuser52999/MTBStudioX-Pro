@@ -3,6 +3,7 @@
 #include <barrier>
 #include <atomic>
 #include <iostream>
+#include <limits>
 #include <thread>
 
 int main() {
@@ -29,6 +30,29 @@ int main() {
  bad.scatter.min_spacing=-1.0;
  if(prepare_resident_stage(bad,pool).status.error!=Error::ScatterGenerationFailed||
     pool->telemetry().total_allocated_bytes!=0U) return 6;
+ if(pool->telemetry().peak_allocated_bytes!=0U) return 19;
+ // Even when a valid full-size stage would exceed this pool, malformed
+ // inputs must fail on their settings, without requesting a reservation.
+ const auto reject=[&](auto change,Error error) {
+  auto x=s;
+  x.terrain.samples_x=x.terrain.samples_z=1024U;
+  x.scatter.requested_count=4096U;
+  change(x);
+  const auto invalid=plan_stage(x);
+  return invalid.status.error==error&&invalid.payload_bytes==0U&&
+         prepare_resident_stage(x,pool).status.error==error&&
+         pool->telemetry().peak_allocated_bytes==0U;
+ };
+ constexpr auto terrain_error=Error::TerrainGenerationFailed;
+ constexpr auto scatter_error=Error::ScatterGenerationFailed;
+ if(!reject([](auto& x){x.terrain.octaves=13U;},terrain_error)||
+    !reject([](auto& x){x.terrain.frequency=std::numeric_limits<double>::max();},terrain_error)||
+    !reject([](auto& x){x.terrain.persistence=std::numeric_limits<double>::quiet_NaN();},terrain_error)||
+    !reject([](auto& x){x.terrain.base_height=std::numeric_limits<double>::infinity();},terrain_error)||
+    !reject([](auto& x){x.terrain.amplitude=-1.0;},terrain_error)) return 20;
+ if(!reject([](auto& x){x.scatter.min_spacing=-1.0;},scatter_error)||
+    !reject([](auto& x){x.scatter.max_z=x.scatter.min_z;},scatter_error)||
+    !reject([](auto& x){x.scatter.min_x=std::numeric_limits<double>::quiet_NaN();},scatter_error)) return 21;
  const auto gpu=pool->reserve_allocation("renderer",UmaDomain::GpuRender,EvictionPriority::High,1U);
  if(!gpu||prepare_resident_stage(s,pool).status.error!=Error::SharedMemoryDenied||
     pool->telemetry().total_allocated_bytes!=1U) return 7;
@@ -74,5 +98,5 @@ int main() {
  if(weak.expired()) return 15;
  live.bundle.reset();
  if(!weak.expired()) return 16;
- std::cout<<"stage_uma_tests: 18 checks passed\n";
+ std::cout<<"stage_uma_tests: preflight, admission and release passed\n";
 }

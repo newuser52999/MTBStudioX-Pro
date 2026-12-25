@@ -124,6 +124,29 @@ StagePlan plan_stage(const StageBuildSettings& settings) {
  if(planned_bytes>settings.budget.max_memory_bytes) {
   out.status={Error::MemoryBudgetExceeded,"planned stage exceeds configured memory budget"}; return out;
  }
+ // Retain the existing budget error priority. Reject invalid settings
+ // before admitting the whole terrain or generating its vertex arrays.
+ const auto& t=settings.terrain;
+ if(!std::isfinite(t.size_x)||!std::isfinite(t.size_z)||!std::isfinite(t.base_height)||
+    !std::isfinite(t.amplitude)||!std::isfinite(t.frequency)||!std::isfinite(t.persistence)||
+    t.size_x<=0.0||t.size_z<=0.0||t.amplitude<0.0||t.frequency<=0.0||
+    t.persistence<=0.0||t.persistence>1.0||t.octaves==0U||t.octaves>12U) {
+  out.status={Error::TerrainGenerationFailed,"invalid terrain parameters"}; return out;
+ }
+ // Match Patch 35's exact lattice and spacing constraints. The generator
+ // still checks values that depend on the sampled heights and normals.
+ const double last=static_cast<double>(std::max(sx,sz)-1U);
+ if(t.frequency>std::ldexp(0x1p52/last,-static_cast<int>(t.octaves-1U))||
+    t.size_x/static_cast<double>(sx-1U)<=0.0||t.size_z/static_cast<double>(sz-1U)<=0.0) {
+  out.status={Error::TerrainGenerationFailed,"unrepresentable terrain lattice or spacing"}; return out;
+ }
+ // Reuse the generator's bounds and spacing checks without sampling.
+ auto probe=settings.scatter;
+ probe.requested_count=0U;
+ const auto check=procgen::generate_scatter(probe);
+ if(!check.status) {
+  out.status={Error::ScatterGenerationFailed,check.status.detail}; return out;
+ }
  out.payload_bytes=planned_bytes;
  return out;
 }
