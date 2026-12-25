@@ -49,8 +49,11 @@ public:
  // Carrying is not flight. Begin the sweep at the release location.
  o.previous_x=x;o.previous_y=y;o.vx=vx;o.vy=vy;return true;}return false;
  }
+ static bool valid_motion(double vx,double vy)noexcept{
+  return std::isfinite(vx)&&std::isfinite(vy)&&std::abs(vx)<=10000&&std::abs(vy)<=10000;
+ }
  bool set_motion(std::uint64_t id,double vx,double vy){
- if(!std::isfinite(vx)||!std::isfinite(vy)||std::abs(vx)>10000||std::abs(vy)>10000)return false;
+ if(!valid_motion(vx,vy))return false;
  for(auto& o:objects_)if(o.visual.id==id){o.vx=vx;o.vy=vy;return true;}return false;
  }
  bool snapshot_motion(){for(auto& o:objects_){o.previous_x=o.visual.bounds.x;o.previous_y=o.visual.bounds.y;}return true;}

@@ -1,6 +1,9 @@
 #include "../Source/Core/stage_physics_basic.hpp"
 #include "../Source/Core/platformer_physics_character.hpp"
 #include <cmath>
+#include <cstdio>
+#include <limits>
+#include <stdexcept>
 using namespace mtb;
 
 // One 60 Hz frame: controller, world step, then collision response.
@@ -75,7 +78,73 @@ static bool preserve_provider_step(){
            bridge.advance_stage(world,1.0/60.0)&&world.find(4)->visual.bounds.x==2;
 }
 
+// A provider can reject a step, or fail after the first pickup read.
+// The old frame must remain visible. Retrying the same interval must
+// reach the first target once, without skipping ahead by a second tick.
+static bool rejected_pickup_frame(unsigned fault,bool can_reposition){
+    stage::BasicPhysics physics;
+    stage::PhysicsBridge bridge;
+    stage::InteractiveStage world;
+    stage::InteractiveObject ball;
+    ball.kind=stage::ObjectKind::Pickup;
+    ball.visual.id=11;ball.visual.bounds={0,0,1,1};ball.vx=60;
+    ball.previous_x=-3;ball.previous_y=-4;
+    if(!world.add(ball))return false;
+    ball.visual.id=12;ball.visual.bounds.y=10;
+    if(!world.add(ball))return false;
+    stage::InteractiveObject target;
+    target.visual.id=13;target.kind=stage::ObjectKind::Destructible;
+    target.visual.bounds={1.5,0,1,1};
+    if(!world.add(target))return false;
+
+    auto callbacks=physics.callbacks();
+    if(!can_reposition)callbacks.set_position={};
+    bool fail=true;
+    const auto read=callbacks.read_body;
+    callbacks.read_body=[&](std::uint64_t id,stage::PhysicsBodyState& state){
+        if(!read(id,state))return false;
+        if(fail&&id==12){
+            if(fault==0)return false;
+            if(fault==1)throw std::runtime_error("late read");
+            if(fault==2)state.object_id=11;
+            if(fault==3)state.x=std::numeric_limits<double>::infinity();
+            if(fault==4)state.vy=10001;
+        }
+        return true;
+    };
+    const auto step=callbacks.step;
+    callbacks.step=[&](double dt){
+        if(fail&&fault==5)return false;
+        if(fail&&fault==6){step(dt);throw std::runtime_error("after step");}
+        return step(dt);
+    };
+    if(!bridge.select(stage::PhysicsProvider::External,callbacks))return false;
+    const double tick=1.0/60.0;
+    if(bridge.advance_stage(world,fault==7?-tick:tick))return false;
+    for(auto id:{11U,12U}){
+        const auto* o=world.find(id);
+        if(!o||o->visual.bounds.x!=0||o->previous_x!=-3||o->previous_y!=-4||
+           o->vx!=60||o->vy!=0)return false;
+    }
+    if(world.find(13)->health!=100||(fault==7&&physics.size()!=0))return false;
+    fail=false;
+    if(!bridge.advance_stage(world,tick)||physics.size()!=2||
+       world.find(11)->visual.bounds.x!=1||world.find(12)->visual.bounds.x!=1||
+       world.find(11)->vx!=0||world.find(13)->health!=75)return false;
+    return bridge.advance_stage(world,tick)&&world.find(11)->visual.bounds.x==1&&
+           world.find(12)->visual.bounds.x==2&&world.find(13)->health==75;
+}
+
 int main(){
+    int rejected=0;
+    for(bool can_reposition:{false,true})for(unsigned fault=0;fault<8;++fault){
+        if(!rejected_pickup_frame(fault,can_reposition)){
+            std::fprintf(stderr,"rejected pickup frame fault %u, reposition %d failed\n",
+                         fault,static_cast<int>(can_reposition));
+            ++rejected;
+        }
+    }
+    if(rejected)return 40+rejected;
     stage::BasicPhysics physics;stage::PhysicsBridge bridge;
     if(!bridge.select(stage::PhysicsProvider::External,physics.callbacks()))return 1;
 

@@ -27,7 +27,12 @@ class PhysicsBridge {
  double accumulator_=0;
  // Compare against the last stage pose, not a live provider read. The
  // provider may already have stepped independently since the last sync.
- struct StageBody {std::uint64_t id;double x,y;};
+ struct StageBody {
+  std::uint64_t id;
+  double x,y;
+  double vx=0,vy=0;
+  bool needs_pose=false;
+ };
  std::vector<StageBody> stage_bodies_;
  auto stage_body(std::uint64_t id){
   return std::find_if(stage_bodies_.begin(),stage_bodies_.end(),
@@ -286,10 +291,10 @@ public:
  if(body!=stage_bodies_.end()){
   // A pickup can be carried and released between two syncs. Its ID
   // survives, but integrating from its old position creates a false hit.
-  if(body->x!=bounds.x||body->y!=bounds.y){
+  if(body->needs_pose||body->x!=bounds.x||body->y!=bounds.y){
    if(callbacks_.set_position){
     if(!callbacks_.set_position(id,bounds.x,bounds.y))return false;
-    body->x=bounds.x;body->y=bounds.y;
+    body->x=bounds.x;body->y=bounds.y;body->needs_pose=false;
    }else{
     // Providers without teleport support need a new pickup body. Forget
     // the old registration only after removal so a failed add can retry.
@@ -318,15 +323,41 @@ public:
  }catch(...){return false;}
  }
  bool advance_stage(InteractiveStage& stage,double dt){
- if(!stage.snapshot_motion()||!sync_stage(stage)||!advance(dt))return false;
- for(const auto& o:stage.objects())if(o.enabled&&!o.carrier&&o.kind==ObjectKind::Pickup){
- auto body=stage_body(o.visual.id);
- if(body==stage_bodies_.end())return false;
- PhysicsBodyState state;if(!read(o.visual.id,state)||!stage.move(o.visual.id,state.x,state.y)||!stage.set_motion(o.visual.id,state.vx,state.vy))return false;
- body->x=state.x;body->y=state.y;
- }
- stage.resolve_projectile_impacts();
- return true;
+  if(!std::isfinite(dt)||dt<0||dt>.25||!sync_stage(stage))return false;
+  const double prior_time=accumulator_;
+  const auto reject=[&](){
+   // A provider can step before failing. Re-seed every pickup from the
+   // last published stage before retrying, even if its ID did not change.
+   accumulator_=prior_time;
+   for(auto& body:stage_bodies_)body.needs_pose=true;
+   return false;
+  };
+  if(!advance(dt))return reject();
+
+  // Stage all readbacks in existing registrations. Until all are valid,
+  // preserve both live positions and the previous sweep on the stage.
+  for(const auto& o:stage.objects()){
+   if(!o.enabled||o.carrier||o.kind!=ObjectKind::Pickup)continue;
+   auto body=stage_body(o.visual.id);
+   PhysicsBodyState state;
+   if(body==stage_bodies_.end()||!read(o.visual.id,state)||
+      !InteractiveStage::valid_motion(state.vx,state.vy))return reject();
+   auto bounds=o.visual.bounds;
+   bounds.x=state.x;bounds.y=state.y;
+   if(!bounds.valid())return reject();
+   body->x=state.x;body->y=state.y;
+   body->vx=state.vx;body->vy=state.vy;
+  }
+
+  // No provider callbacks occur during publication. Each ID and both
+  // setter preconditions were checked above under exclusive stage access.
+  stage.snapshot_motion();
+  for(const auto& body:stage_bodies_){
+   if(!stage.move(body.id,body.x,body.y)||
+      !stage.set_motion(body.id,body.vx,body.vy))return reject();
+  }
+  stage.resolve_projectile_impacts();
+  return true;
  }
  void reset(){if(provider_!=PhysicsProvider::None&&callbacks_.clear)try{callbacks_.clear();}catch(...){}provider_=PhysicsProvider::None;callbacks_={};stage_bodies_.clear();character_body_ids_.clear();platform_passengers_.clear();platform_rises_.clear();platform_rises_fresh_=false;accumulator_=0;}
 };
