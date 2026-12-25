@@ -2956,7 +2956,8 @@ Approved product decisions are recorded in [WindowsNext/docs/BLUEPRINT_STUDIO_SP
 ### Claude — GUI, compiler and Windows integration
 - [ ] Implement Blueprint Studio canvas, node palette, properties, tabs and resizable panels.
 - [ ] Add graph editing, copy/paste, undo/redo, search and debug UI.
-  Undo/redo done (Claude, 2026-12-25); copy/paste and search still open.
+  Undo/redo and copy/paste done (Claude, 2026-12-25); search and multi-node
+  selection still open.
   New `Source/Core/blueprint_edit_history.hpp` (Qt-free): the editor records
   the whole graph plus node positions and Integer values before each edit.
   A click that moves nothing or a dialog left unchanged adds no step, and a
@@ -2987,6 +2988,36 @@ Approved product decisions are recorded in [WindowsNext/docs/BLUEPRINT_STUDIO_SP
     edit comes back in reverse order, and a drag comes back as one step.
     Then press Ctrl+Y to redo them. Make an edit after an undo; Redo should
     be disabled. Switch graphs: Undo should be disabled.
+  Copy and paste (Claude, 2026-12-25): new `Source/Core/blueprint_clipboard.hpp`
+  (Qt-free). `copy_fragment` takes chosen nodes and only the wires between
+  them; `paste_fragment` adds them under fresh ids above the graph's highest
+  (never into a gap) and returns old -> new ids. A paste is whole or nothing:
+  refused with the graph untouched for an empty or damaged fragment
+  (duplicate or zero ids, wires to missing nodes or pins, wrong-way or
+  mismatched wires), node or wire limits, or no ids left. Blueprint Studio:
+  Ctrl+C copies the selected node, Ctrl+V pastes 32 units along (further each
+  time), Ctrl+D duplicates without touching the clipboard; the node menu has
+  Copy and Duplicate and the empty canvas has Paste here. Integer values come
+  along, breakpoints do not; the clipboard stays across graphs of the project
+  (not the system clipboard). Each paste is one undo step and a refused paste
+  adds none. The editor self-test copies and pastes the Integer 2 twice,
+  duplicates Add, pastes again and undoes all four; its log gains "copy/paste".
+  - Tests run on Linux: new `blueprint_clipboard_test` (inner wires only,
+    fresh ids, pin ids kept, paste into an empty or gappy graph, ten refusal
+    cases with the graph unchanged, last free id, an older invalid graph not
+    made worse, paste as one undo step, 300 random copy/paste rounds stay
+    valid) with g++ C++17 and C++20, -Wconversion -Wshadow -Werror,
+    ASan/UBSan, -UNDEBUG; it and `blueprint_edit_history_test` through CMake
+    Release and CTest. Registered in the CMake Blueprint foreach, the smoke
+    list and `blueprint-cxx20.yml`; `check_test_registration.py` clean (290
+    files, 197 smoke targets). The workspace self-test ran on Linux under Qt
+    6.4 offscreen with ASan/UBSan (stub document and Workspace base): all
+    items ok, including copy/paste.
+  - [ ] Windows PC, Blueprint Studio: select an Integer node with a value,
+    press Ctrl+C then Ctrl+V twice: two copies with the value appear down and
+    to the right. Ctrl+D on a wired node gives an unwired copy. Right-click
+    empty canvas, Paste here: the copy lands under the mouse. Ctrl+Z removes
+    each paste in turn. Copy in one graph, switch graph, paste.
 - [ ] Own CMake/toolchain and native C++ graph compilation integration.
 - [ ] Connect compile/run/debug controls and studio-specific node libraries.
 - [ ] Integrate optional AI assistance with preview/approval and local-first provider routing.

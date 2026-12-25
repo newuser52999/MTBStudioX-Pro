@@ -84,6 +84,14 @@ jobs:
             -o blueprint_edit_history_test
       - name: Run edit history (undo/redo) regression
         run: ./blueprint_edit_history_test
+      - name: Build copy and paste regression (with sanitizers)
+        run: |
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -pthread \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            WindowsNext/Tests/blueprint_clipboard_test.cpp \
+            -o blueprint_clipboard_test
+      - name: Run copy and paste regression
+        run: ./blueprint_clipboard_test
       - name: Executor regression under ThreadSanitizer
         run: |
           g++ -std=c++20 -O1 -g -pthread -fsanitize=thread \

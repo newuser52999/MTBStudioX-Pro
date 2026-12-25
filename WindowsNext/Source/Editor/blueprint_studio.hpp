@@ -8,10 +8,13 @@
 #include "../Core/blueprint_executor.hpp"
 #include "../Core/blueprint_profiler_heat.hpp"
 #include "../Core/blueprint_edit_history.hpp"
+#include "../Core/blueprint_clipboard.hpp"
 #include <QPointF>
 #include <QWidget>
 #include <map>
+#include <optional>
 #include <set>
+#include <vector>
 
 namespace mtb::editor {
 
@@ -50,9 +53,20 @@ public:
  // Zoom and pan so every node is visible (zoom never above 100%).
  void fit();
  blueprint::NodeId selected()const{return selected_;}
+ // Select a node of the graph (0 or an unknown id clears the selection).
+ void select(blueprint::NodeId id);
  // After undo or redo replaced the graph: drop a selection, run mark or drag
  // that names a node no longer there.
  void forget_missing();
+ // Copy and paste (Core blueprint_clipboard.hpp). The clipboard belongs to the
+ // editor, so a node can be pasted into another graph of the project. Values
+ // come along; breakpoints do not. A paste is one undo step and selects the
+ // first pasted node. Paste with no point lands 32 units right and down from
+ // the copy, and further each time; with a point the copy's top-left goes there.
+ bool copy_selected();
+ bool has_clipboard()const{return !clipboard_.fragment.empty();}
+ std::vector<blueprint::NodeId> paste(std::optional<QPointF> at=std::nullopt);
+ std::vector<blueprint::NodeId> duplicate_selected();
 Q_SIGNALS:
  void edit_started();                            // about to change graph or layout (undo "before")
  void edited();                                  // graph or layout changed
@@ -82,6 +96,12 @@ private:
  bool fit_pending_=false;
  enum class Drag{None,Node,Pan,Wire} drag_=Drag::None;
  QPointF drag_last_;PinHit wire_from_;QPointF wire_end_;
+ struct Clipboard{
+  blueprint::GraphFragment fragment;
+  std::map<blueprint::NodeId,QPointF> positions;   // by the copied (old) ids
+  std::map<blueprint::NodeId,qint64> values;
+  int pastes=0;
+ } clipboard_;
 };
 
 class BlueprintWorkspace;

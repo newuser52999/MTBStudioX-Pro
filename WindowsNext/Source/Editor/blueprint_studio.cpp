@@ -326,9 +326,65 @@ void BlueprintCanvas::wheelEvent(QWheelEvent* e)
  zoom_=std::clamp(zoom_*(e->angleDelta().y()>0?1.12:1/1.12),0.3,2.5);
  pan_=e->position()-before*zoom_;update();
 }
+void BlueprintCanvas::select(NodeId id)
+{
+ selected_=blueprint::detail::find_node(doc_,id)?id:0;update();
+}
+
+bool BlueprintCanvas::copy_selected()
+{
+ if(!selected_||!blueprint::detail::find_node(doc_,selected_))return false;
+ Clipboard c;c.fragment=blueprint::copy_fragment(doc_,{selected_});
+ if(c.fragment.empty())return false;
+ for(const auto& n:c.fragment.nodes){
+  if(const auto p=layout_.positions.find(n.id);p!=layout_.positions.end())c.positions[n.id]=p->second;
+  if(const auto v=layout_.values.find(n.id);v!=layout_.values.end())c.values[n.id]=v->second;
+ }
+ clipboard_=std::move(c);
+ return true;
+}
+
+std::vector<NodeId> BlueprintCanvas::paste(std::optional<QPointF> at)
+{
+ if(clipboard_.fragment.empty())return {};
+ // Offset: the copy's top-left moves to `at`, or 32 units further per paste.
+ QPointF top_left(0,0);bool first=true;
+ for(const auto& [id,p]:clipboard_.positions){
+  if(first){top_left=p;first=false;}else{top_left.setX(std::min(top_left.x(),p.x()));top_left.setY(std::min(top_left.y(),p.y()));}
+ }
+ const QPointF shift=at?*at-top_left:QPointF(32,32)*double(clipboard_.pastes+1);
+ Q_EMIT edit_started();
+ const auto map=blueprint::paste_fragment(doc_,clipboard_.fragment);
+ if(!map){Q_EMIT edited();return {};}            // refused: unchanged, so no undo step
+ std::vector<NodeId> added;
+ for(const auto& [old_id,new_id]:*map){
+  const auto p=clipboard_.positions.find(old_id);
+  layout_.positions[new_id]=(p!=clipboard_.positions.end()?p->second:top_left)+shift;
+  if(const auto v=clipboard_.values.find(old_id);v!=clipboard_.values.end())layout_.values[new_id]=v->second;
+  else if(const auto* n=blueprint::detail::find_node(doc_,new_id);n&&n->type_id==bp_types::Integer)layout_.values[new_id]=0;
+  added.push_back(new_id);
+ }
+ if(!at)++clipboard_.pastes;
+ selected_=added.front();update();Q_EMIT edited();
+ return added;
+}
+
+std::vector<NodeId> BlueprintCanvas::duplicate_selected()
+{
+ // Keeps what was copied before: duplicating is not copying.
+ Clipboard keep=clipboard_;
+ if(!copy_selected())return {};
+ auto added=paste();
+ clipboard_=std::move(keep);
+ return added;
+}
+
 void BlueprintCanvas::keyPressEvent(QKeyEvent* e)
 {
  if((e->key()==Qt::Key_Delete||e->key()==Qt::Key_Backspace)&&selected_){remove_node(selected_);return;}
+ if(e->matches(QKeySequence::Copy)){copy_selected();return;}
+ if(e->matches(QKeySequence::Paste)){paste();return;}
+ if(e->key()==Qt::Key_D&&(e->modifiers()&Qt::ControlModifier)){duplicate_selected();return;}
  QWidget::keyPressEvent(e);
 }
 void BlueprintCanvas::contextMenuEvent(QContextMenuEvent* e)
@@ -341,7 +397,12 @@ void BlueprintCanvas::contextMenuEvent(QContextMenuEvent* e)
    update();Q_EMIT edited();}
   return;
  }
- const NodeId id=node_at(w);if(!id)return;
+ const NodeId id=node_at(w);
+ if(!id){
+  QMenu m(this);auto* here=m.addAction(tr("Paste here (Ctrl+V)"));here->setEnabled(has_clipboard());
+  if(m.exec(e->globalPos())==here)paste(w);
+  return;
+ }
  selected_=id;update();
  const auto* n=blueprint::detail::find_node(doc_,id);
  QMenu m(this);
@@ -351,12 +412,15 @@ void BlueprintCanvas::contextMenuEvent(QContextMenuEvent* e)
  // offer only to remove a breakpoint an older layout put there.
  if(!has&&!blueprint::can_hold_breakpoint(doc_,id)){bp->setEnabled(false);bp->setText(tr("Add breakpoint (data-only nodes run inside their reader)"));}
  QAction* set=n&&n->type_id==bp_types::Integer?m.addAction(tr("Set value...")):nullptr;
+ m.addSeparator();auto* copy=m.addAction(tr("Copy (Ctrl+C)"));auto* dup=m.addAction(tr("Duplicate (Ctrl+D)"));
  m.addSeparator();auto* del=m.addAction(tr("Delete node"));
  auto* chosen=m.exec(e->globalPos());
  if(chosen==bp){if(has)layout_.breakpoints.erase(id);else layout_.breakpoints.insert(id);Q_EMIT breakpoint_toggled(id,!has);update();Q_EMIT edited();}
  else if(set&&chosen==set){bool ok=false;
   const int v=QInputDialog::getInt(this,tr("Integer"),tr("Value"),int(layout_.values[id]),-1000000000,1000000000,1,&ok);
   if(ok){Q_EMIT edit_started();layout_.values[id]=v;update();Q_EMIT edited();}}
+ else if(chosen==copy)copy_selected();
+ else if(chosen==dup)duplicate_selected();
  else if(chosen==del)remove_node(id);
 }
 
@@ -685,6 +749,25 @@ bool BlueprintWorkspace::self_test(QString& log)
  undo_ok=undo_ok&&graph_.nodes.size()==nodes_all-1&&graph_.connections.size()==wires_all-3;
  undo_->click();
  undo_ok=undo_ok&&graph_.nodes.size()==nodes_all&&graph_.connections.size()==wires_all&&layout_.positions.count(add)&&layout_.values[a]==2;
+ // Copy and paste: the Integer 2 comes back as a new node with its value,
+ // 32 units along; a second paste goes further; each paste is one undo step.
+ canvas_->select(a);
+ bool paste_ok=canvas_->copy_selected();
+ const auto pasted=canvas_->paste();
+ paste_ok=paste_ok&&pasted.size()==1&&pasted.front()!=a&&graph_.nodes.size()==nodes_all+1&&
+  layout_.values[pasted.front()]==2&&layout_.positions[pasted.front()]==layout_.positions[a]+QPointF(32,32)&&
+  canvas_->selected()==pasted.front();
+ const auto again=canvas_->paste();
+ paste_ok=paste_ok&&again.size()==1&&layout_.positions[again.front()]==layout_.positions[a]+QPointF(64,64);
+ // Duplicate the Add node: no wires come along (its sources were not copied).
+ canvas_->select(add);
+ const auto dup=canvas_->duplicate_selected();
+ paste_ok=paste_ok&&dup.size()==1&&graph_.nodes.size()==nodes_all+3&&graph_.connections.size()==wires_all;
+ // Duplicate kept the clipboard: the next paste is the Integer again.
+ const auto third=canvas_->paste();
+ paste_ok=paste_ok&&third.size()==1&&layout_.values[third.front()]==2;
+ undo_->click();undo_->click();undo_->click();undo_->click();
+ paste_ok=paste_ok&&graph_.nodes.size()==nodes_all&&graph_.connections.size()==wires_all&&layout_.values[a]==2;
  output_->clear();
  const bool ran=run()&&output_->toPlainText().contains(QStringLiteral("\n5"));
  // Breakpoint on Print: holds before it; Step node prints.
@@ -726,10 +809,10 @@ bool BlueprintWorkspace::self_test(QString& log)
   layout_.values[a]==2&&layout_.values[b]==3&&QFile::exists(graph_path(QStringLiteral("SelfTest")));
  canvas_->fit();
  const bool drawn=!canvas_->grab().isNull();
- log+=QStringLiteral("Blueprint: wire %1, run prints 5 %2, breakpoint holds %3, step node %4, trace/profiler %5, missing input refused %6, save/reopen %7, heat map %8, profiler CSV %9, undo/redo %10\n")
+ log+=QStringLiteral("Blueprint: wire %1, run prints 5 %2, breakpoint holds %3, step node %4, trace/profiler %5, missing input refused %6, save/reopen %7, heat map %8, profiler CSV %9, undo/redo %10, copy/paste %11\n")
   .arg(wired?"ok":"FAILED",ran?"ok":"FAILED",held?"ok":"FAILED",stepped?"ok":"FAILED",profiled?"ok":"FAILED",refused?"ok":"FAILED",(saved_ok&&reopened)?"ok":"FAILED",
-   (heat_ok&&heat_off)?"ok":"FAILED",csv_ok?"ok":"FAILED").arg(undo_ok?"ok":"FAILED");
- return wired&&undo_ok&&ran&&held&&stepped&&profiled&&refused&&saved_ok&&reopened&&drawn&&heat_ok&&heat_off&&csv_ok;
+   (heat_ok&&heat_off)?"ok":"FAILED",csv_ok?"ok":"FAILED").arg(undo_ok?"ok":"FAILED",paste_ok?"ok":"FAILED");
+ return wired&&undo_ok&&paste_ok&&ran&&held&&stepped&&profiled&&refused&&saved_ok&&reopened&&drawn&&heat_ok&&heat_off&&csv_ok;
 }
 
 Workspace* create_blueprint_workspace(EditorDocument* doc,QWidget* parent){return new BlueprintWorkspace(doc,parent);}
