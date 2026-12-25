@@ -236,6 +236,14 @@ if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
   target_link_libraries(dx12_hdr_scene_frame_test PRIVATE d3d12 dxgi d3dcompiler user32)
   add_test(NAME dx12_hdr_scene_frame_test COMMAND dx12_hdr_scene_frame_test)
   set_tests_properties(dx12_hdr_scene_frame_test PROPERTIES SKIP_RETURN_CODE 77)
+
+  # Sprites through the scene frame: sRGB texels decoded to linear light,
+  # blended there and encoded to HDR10 (WARP; no HDR display or AMD hardware).
+  add_executable(dx12_hdr_sprite_frame_test Tests/dx12_hdr_sprite_frame_test.cpp)
+  target_compile_definitions(dx12_hdr_sprite_frame_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+  target_link_libraries(dx12_hdr_sprite_frame_test PRIVATE d3d12 dxgi d3dcompiler user32)
+  add_test(NAME dx12_hdr_sprite_frame_test COMMAND dx12_hdr_sprite_frame_test)
+  set_tests_properties(dx12_hdr_sprite_frame_test PROPERTIES SKIP_RETURN_CODE 77)
  endif()
 endif()
 
