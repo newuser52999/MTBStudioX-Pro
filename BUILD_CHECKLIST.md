@@ -2796,6 +2796,34 @@ full suite still need verification after GitHub Actions billing is restored.
   - [ ] Windows PC: nothing new to try by hand (a refused step needs a faulty
     provider); Windows CI runs the new smoke target.
 
+### Platformer AABB adapter: walls and floors at fractional positions (Claude, 2026-12-25)
+- [x] Physics/stage gap. `platformer::advance_with_collision`, the AABB adapter
+  the physics provider can replace, still computed a stop as a distance,
+  `old + (face - old - extent)`, which can round one step past the face. The
+  next frame judged the body as already past that face and ignored the solid:
+  on random fractional stages (touching floor tiles ending in a wall) 130 of
+  about 2,900 runs dropped through the floor and some walked through the wall.
+  The bridge and Survival adapters had this fixed on 2026-12-19; this one was
+  missed. Stops are now positions placed at or just short of the face, and
+  edges within 1e-7 count as touching, so a body already grazing a face stops
+  there. Integer stages and unobstructed moves are exactly as before.
+  - Files: `Source/Core/platformer_controller.hpp` (`advance_with_collision`).
+  - New `Tests/platformer_controller_rounding_test.cpp` (CMake foreach list and
+    windows-smoke list): 3,000 random fractional stages run right for a minute
+    (never inside a tile or the wall, never falls, ends flush with the wall,
+    stays grounded over tile seams); ten seconds standing on ground at
+    y=235.7496; bodies an ulp inside a wall (both sides) or a floor top are
+    held or land; a jump into a fractional ceiling; integer flush stops,
+    landings and free moves unchanged; one land sound per landing. Fails on
+    the old header (6 failed checks).
+  - Tests run on Linux with g++ C++17 `-fsanitize=address,undefined -UNDEBUG`:
+    the new test, `platformer_controller` and `gameplay_runtime_audio`, all
+    pass; C++20 `-Wpedantic -Werror` syntax check; Linux CMake Release build
+    and CTest of the new target; `check_test_registration.py` clean (295
+    files, 202 smoke targets).
+  - [ ] Windows PC: nothing new by hand (play mode uses the physics bridge,
+    fixed earlier); Windows CI runs the new smoke target.
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave

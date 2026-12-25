@@ -893,6 +893,7 @@ if(BUILD_TESTING)
    physics_character_cancel
    physics_provider_exception
    platformer_ability_timing
+   platformer_controller_rounding
    play_camera
    play_camera_bounds
    play_camera_fuzz
