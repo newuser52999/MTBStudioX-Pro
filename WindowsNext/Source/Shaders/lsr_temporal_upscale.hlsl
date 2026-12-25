@@ -202,10 +202,16 @@ float4 Resolve(uint2 id) {
                min(total, lerp(MaxWeightStatic, MaxWeightMoving, moving)));
 }
 
+// Direct3D may truncate when storing into a half-float texture. History is fed
+// back every frame, so truncation darkens it a little each time (badly for
+// bright HDR). Rounding to half precision here makes the store exact.
+// History is never negative.
+float4 RoundToHalf(float4 v) { return asfloat((asuint(v) + 0x1000u) & 0xffffe000u); }
+
 [numthreads(8, 8, 1)]
 void main(uint3 id : SV_DispatchThreadID) {
  if (any(id.xy >= OutputSize)) return;
  float4 t = Resolve(id.xy);
- NextHistory[id.xy] = t;
+ NextHistory[id.xy] = RoundToHalf(max(t, 0.0));
  OutputColor[id.xy] = float4((Flags & FLAG_HDR) != 0u ? ToneUnmap(t.rgb) / Exposure : t.rgb, 1.0);
 }
