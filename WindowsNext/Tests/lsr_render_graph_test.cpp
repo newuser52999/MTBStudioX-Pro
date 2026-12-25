@@ -55,7 +55,8 @@ void random_graphs() {
  long compiled = 0, aliased = 0;
  for (int round = 0; round < 20000; ++round) {
   std::vector<RgResource> res(1 + rng() % 6);
-  for (auto& r : res) r = {"r", 1 + rng() % 100, rng() % 4 == 0, S::Common};
+  for (auto& r : res) r = {"r", 1 + rng() % 100, rng() % 4 == 0, S::Common,
+                           static_cast<std::uint8_t>(rng() % 2)};
   std::vector<RgPass> passes(1 + rng() % 12);
   std::vector<char> written(res.size(), 0);
   for (auto& p : passes) {
@@ -121,6 +122,7 @@ void random_graphs() {
    for (const auto& y : plan.placements) {
     if (x.resource == y.resource || x.block != y.block) continue;
     ++aliased;
+    check(res[x.resource].heap_class == res[y.resource].heap_class, "one heap class per block");
     std::vector<std::size_t> ux, uy;
     for (std::size_t i = 0; i < n; ++i)
      for (auto a : passes[plan.steps[i].pass].accesses) {

@@ -38,6 +38,7 @@ struct RgResource {
  std::uint64_t bytes = 0;
  bool imported = false;               // owned outside the graph; never aliased
  RgState initial = RgState::Common;
+ std::uint8_t heap_class = 0;       // only equal classes may share memory
 };
 struct RgAccess { std::uint32_t resource = 0; RgState state = RgState::Common; };
 struct RgPass {
@@ -192,7 +193,7 @@ inline RgPlan rg_compile(const std::vector<RgResource>& resources, const std::ve
    if (resources[r].imported || all_users[r].front() != s) continue;
    std::size_t chosen = blocks.size();
    for (std::size_t b = 0; b < blocks.size() && chosen == blocks.size(); ++b) {
-    bool free = true;
+    bool free = resources[blocks[b].front()].heap_class == resources[r].heap_class;
     for (auto other : blocks[b])
      for (auto x : all_users[other])
       for (auto y : all_users[r]) free = free && before[y][x];

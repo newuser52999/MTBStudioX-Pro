@@ -198,6 +198,20 @@ if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_test(NAME lsr_path_reference_test COMMAND lsr_path_reference_test)
 endif()
 
+# Render graph scheduling and its DX12 adapter. In the default suite so CI builds both.
+if(BUILD_TESTING)
+ add_executable(lsr_render_graph_test Tests/lsr_render_graph_test.cpp)
+ add_test(NAME lsr_render_graph_test COMMAND lsr_render_graph_test)
+ if(WIN32)
+  # Real D3D12 queues on WARP (software adapter; no hardware or timing claim).
+  add_executable(dx12_render_graph_test Tests/dx12_render_graph_test.cpp)
+  target_compile_definitions(dx12_render_graph_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+  target_link_libraries(dx12_render_graph_test PRIVATE d3d12 dxgi)
+  add_test(NAME dx12_render_graph_test COMMAND dx12_render_graph_test)
+  set_tests_properties(dx12_render_graph_test PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
+ endif()
+endif()
+
 # Path-tracing CPU reference components (BVH; dielectric, GGX and MIS).
 # Verified baselines for repairing the Gemini path-tracing drafts by component.
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
@@ -207,8 +221,6 @@ if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_test(NAME lsr_path_bsdf_test COMMAND lsr_path_bsdf_test)
  add_executable(lsr_temporal_history_test Tests/lsr_temporal_history_test.cpp)
  add_test(NAME lsr_temporal_history_test COMMAND lsr_temporal_history_test)
- add_executable(lsr_render_graph_test Tests/lsr_render_graph_test.cpp)
- add_test(NAME lsr_render_graph_test COMMAND lsr_render_graph_test)
  add_executable(hdr_output_test Tests/hdr_output_test.cpp)
  add_test(NAME hdr_output_test COMMAND hdr_output_test)
  add_executable(hdr_display_policy_test Tests/hdr_display_policy_test.cpp)
