@@ -2824,6 +2824,35 @@ full suite still need verification after GitHub Actions billing is restored.
   - [ ] Windows PC: nothing new by hand (play mode uses the physics bridge,
     fixed earlier); Windows CI runs the new smoke target.
 
+### Fighting match soak: whole rounds in every team size (Claude, 2026-12-25)
+- [x] Gameplay after 7cf3c28 follow-up: `MatchRuntime` (with `RosterHealth`
+  and `TeamElimination` under it) had one hand-written test, one hit per
+  round. New soak plays 240 rounds to the end (Solo, Trio and Six, automatic
+  and manual tag-in, 40 seeds each) with random punch/kick presses, pads that
+  drop out, attack boxes that reach or miss, and teams taking turns going first.
+  Each tick it checks: health only drops, by exactly what `last_hit` reports;
+  a hit lands only while that team's box reaches, at most once per move (a
+  fighter tagging in is not hit by the same move); `knocked_out` exactly at 0;
+  the next fighter comes in at full health (automatic) or nobody is active
+  until `select_next` picks a living slot, never the fallen one, and a living
+  fighter cannot be swapped out (manual); the round ends exactly when a team's
+  last fighter falls, with the right winner, and after that ticks and
+  `select_next` change nothing; a reset mid-round restores everyone. No bug
+  found; the soak catches seven seeded faults (stale `last_hit`, wrong reported
+  damage, no once-per-move rule, no `begin_move` on a new move, a victim's
+  move left running, manual tag-in left active, wrap-around tag-in order).
+  - Files: new `Tests/fighting_match_soak_test.cpp` (CMake foreach list and
+    windows-smoke list). No source change.
+  - Tests run on Linux with g++ C++17 `-fsanitize=address,undefined -UNDEBUG`:
+    the new test, `fighting_match_runtime`, `fighting_damage`,
+    `fighting_roster_health`, `fighting_team_elimination` and
+    `fighting_hit_report` all pass; C++20 `-Wpedantic -Werror` syntax check;
+    Linux CMake Release build and CTest of the new target;
+    `check_test_registration.py` clean (296 files, 203 smoke targets).
+  - [ ] Windows PC: nothing new by hand; Windows CI runs the new smoke target.
+    Open: a blocked hit under 4 damage deals 0 yet counts as landed (sound
+    and knockback play); decide whether chip damage should be at least 1.
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave

@@ -91,6 +91,7 @@ jobs:
           fighting_input_buffer_fuzz_test
           fighting_knockback_test
           fighting_knockback_fuzz_test
+          fighting_match_soak_test
           fighting_movement_contact_test
           fighting_movement_test
           fighting_physics_rollback_test

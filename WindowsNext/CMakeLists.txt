@@ -857,6 +857,7 @@ if(BUILD_TESTING)
    fighting_input_buffer_fuzz
    fighting_knockback
    fighting_knockback_fuzz
+   fighting_match_soak
    fighting_movement
    fighting_movement_contact
    fighting_physics_rollback
