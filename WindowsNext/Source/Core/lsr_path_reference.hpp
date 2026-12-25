@@ -25,10 +25,18 @@ inline bool intersect(const Ray& ray,const Sphere& sphere,double near_t,double f
  if(!(sphere.radius>0)||!(far_t>near_t))return false;
  Vec3 oc=ray.origin-sphere.center;
  double a=dot(ray.direction,ray.direction),b=dot(oc,ray.direction),c=dot(oc,oc)-sphere.radius*sphere.radius;
+ if(!(a>0)||!std::isfinite(a)||!std::isfinite(b)||!std::isfinite(c))return false;
+ const double scale=(std::max)({a,std::abs(b),std::abs(c)});
+ a/=scale;b/=scale;c/=scale;
  if(!(a>0))return false;
- double discriminant=b*b-a*c;if(discriminant<0)return false;
- double sd=std::sqrt(discriminant),t=(-b-sd)/a;
- if(t<near_t||t>far_t){t=(-b+sd)/a;if(t<near_t||t>far_t)return false;}
+ const double discriminant=std::fma(b,b,-a*c);
+ if(!(discriminant>=0)||!std::isfinite(discriminant))return false;
+ const double sd=std::sqrt(discriminant),q=-b-std::copysign(sd,b);
+ double t0=q==0?-b/a:q/a,t1=q==0?t0:c/q;
+ if(t1<t0)std::swap(t0,t1);
+ const auto valid=[&](double t){return std::isfinite(t)&&t>=near_t&&t<=far_t;};
+ double t=valid(t0)?t0:t1;
+ if(!valid(t))return false;
  hit.t=t;hit.point=ray.origin+ray.direction*t;hit.normal=unit((hit.point-sphere.center)/sphere.radius);hit.material=sphere.material;
  return true;
 }
