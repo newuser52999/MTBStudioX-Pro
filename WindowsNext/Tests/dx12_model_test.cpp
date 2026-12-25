@@ -149,7 +149,7 @@ static int measure(mtb::model::Renderer& renderer,bool warp){
  return 0;
 }
 
-int main(int argc,char** argv){
+static int run(int argc,char** argv){
  using namespace mtb::model;
  Renderer renderer;
  const bool hardware=argc==2&&std::string_view(argv[1])=="--hardware";
@@ -158,9 +158,6 @@ int main(int argc,char** argv){
   std::cerr<<"Cannot initialize "<<(hardware?"hardware DX12":"WARP")<<" model renderer\n";
   return 1;
  }
- if(const int status=skinEdge(renderer))return status;
- if(const int status=resolveAndCache(renderer))return status;
- if(hardware)return measure(renderer,false);
  const Surface red{1,0,0,0,.65f},green{0,1,0,0,.65f};
  // Draw the nearer triangle first. Painter order would give a green center.
  std::vector<Vertex> mesh={{-.5f,-.5f,.2f,red},{.5f,-.5f,.2f,red},{0,.5f,.2f,red},
@@ -170,7 +167,12 @@ int main(int argc,char** argv){
  constexpr size_t stride=w*4+8,center=(h/2)*stride+(w/2)*4;
  std::vector<unsigned char> pixels(h*stride,73);
  auto draw=[&]{return renderer.render(w,h,c,pixels.data(),stride);};
- if(draw()||renderer.upload({})||!renderer.upload(mesh)||!draw())return 2;
+ // Exercise the empty renderer before any fixture uploads its own geometry.
+ if(draw()||renderer.upload({}))return 2;
+ if(const int status=skinEdge(renderer))return status;
+ if(const int status=resolveAndCache(renderer))return status;
+ if(hardware)return measure(renderer,false);
+ if(!renderer.upload(mesh)||!draw())return 65;
  if(pixels[center]<=pixels[center+1]||pixels[center+3]!=255||pixels[w*4]!=73)return 3;
  const auto first=pixels;
  if(renderer.upload(mesh,{}, {0,1,6})||renderer.upload(mesh,{}, {0,1}))return 35;
@@ -309,4 +311,10 @@ int main(int argc,char** argv){
  std::cout<<"DX12 WARP model passed depth, material, light, "<<shadows
           <<" projected shadow pixels, resize, padded rows and invalid input\n";
  return measure(renderer,true);
+}
+
+int main(int argc,char** argv){
+ const int status=run(argc,argv);
+ if(status)std::cerr<<"DX12 model check failed with code "<<status<<"\n";
+ return status;
 }
