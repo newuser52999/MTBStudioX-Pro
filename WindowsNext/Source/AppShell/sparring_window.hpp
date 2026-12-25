@@ -9,6 +9,9 @@ namespace mtb::shell {
 class SparringWindow {
     using Clock=std::chrono::steady_clock;
     HWND window_=nullptr;
+    players::Memory memory_;
+    std::filesystem::path training_;
+    bool loaded_=false;
     sparring::Bout bout_;
     Clock::time_point last_{};
     bool tapped_=false;
@@ -65,6 +68,15 @@ class SparringWindow {
         d.label(405,2,bout_.finished()?(winner?L"Player wins":L"AI wins"):
               bout_.paused?L"Paused    /    P to play":L"Sparring    /    120 Hz");
         d.label(394,24,stage_.status(),dim);
+        const auto& habits=memory_.get(unsigned(bout_.difficulty()));
+        d.rect(0,49,width,27,RGB(19,33,48));
+        const wchar_t* state=memory_.damaged()?L"Unreadable history":memory_.failed()?L"Save failed":
+            !bout_.defense_enabled()?L"Original / no learning":!memory_.enabled()?L"Learning off":
+            memory_.temporary()?L"Session learning":L"Learning locally";
+        d.label(17,50,state,memory_.damaged()||memory_.failed()?amber:blue);
+        d.label(230,50,L"Observations   "+std::to_wstring(habits.events));
+        d.label(499,50,L"F2   Learning on / off",dim);
+        d.label(729,50,L"F3   Clear this level",dim);
         d.rect(0,448,width,38,ink);
         for(unsigned i=0;i<std::size(sparring::profiles);++i){
             const bool chosen=bout_.defense_enabled()&&i==unsigned(bout_.difficulty());
@@ -126,7 +138,7 @@ class SparringWindow {
         DeleteDC(buffer);
         EndPaint(window,&ps);
     }
-    void pause(){bout_.pause();tapped_=false;pending_=0;}
+    void pause(){bout_.pause();tapped_=false;pending_=0;memory_.flush();}
     void selectLevel(unsigned i){
         if(i>=std::size(sparring::profiles))return;
         stage_.stopPhoto();
@@ -147,6 +159,22 @@ class SparringWindow {
         if(code==VK_ESCAPE&&down){close();return;}
         if(down&&!repeated){
             if(code>='1'&&code<='4'){selectLevel(unsigned(code-'1'));return;}
+            if(code==VK_F2||code==VK_F3){
+                pause();stage_.stopPhoto();
+                if(memory_.damaged()){
+                    MessageBoxW(window_,L"Learning paused. Move sparring-habits.v1 out of AI/Training and reopen the editor. The unreadable file was preserved.",L"AI sparring",MB_OK|MB_ICONWARNING);
+                }else if(code==VK_F2){
+                    memory_.enable(!memory_.enabled());
+                    bout_.restart();
+                }else if(MessageBoxW(window_,L"Clear learned player habits on this difficulty and reset the round? Other levels stay unchanged.",
+                                      L"AI sparring",MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION)==IDYES){
+                    memory_.clear(unsigned(bout_.difficulty()));
+                    bout_.restart();
+                }
+                memory_.flush();
+                InvalidateRect(window_,nullptr,FALSE);
+                return;
+            }
             if(code==VK_F11)size_.fullscreen(window_);
             if(code=='T')stage_.toggleTrace();
             if(code=='L'){pause();stage_.togglePhoto();}
@@ -208,13 +236,21 @@ public:
     SparringWindow(fighting::MatchRuntime& match,sparring::Positions& positions):bout_(match,positions){}
     bool active()const{return window_!=nullptr;}
     sparring::Difficulty difficulty()const{return bout_.difficulty();}
+    bool learning()const{return memory_.enabled()&&bout_.defense_enabled();}
+    unsigned observations()const{return memory_.get(unsigned(bout_.difficulty())).events;}
     bool defense_enabled()const{return bout_.defense_enabled();}
     bool playing()const{return window_&&!bout_.paused&&!bout_.finished();}
     bool moving(unsigned i)const{return bout_.moving(i);}
     void close(){if(window_)DestroyWindow(window_);}
     void show(HWND owner,const std::filesystem::path& settings){
         if(window_){ShowWindow(window_,SW_RESTORE);SetForegroundWindow(window_);return;}
-        bout_.start(settings.empty()?std::filesystem::path{}:settings.parent_path()/L"AI"/L"Training");
+        const auto directory=settings.empty()?std::filesystem::path{}:settings.parent_path()/L"AI"/L"Training";
+        bout_.start(directory);
+        if(!loaded_||directory!=training_){
+            memory_.open(directory);
+            loaded_=true;training_=directory;
+        }
+        bout_.attach(&memory_);
         WNDCLASSW wc{};
         wc.lpfnWndProc=procedure;
         wc.hInstance=GetModuleHandleW(nullptr);
@@ -261,6 +297,7 @@ public:
         if(tapped_)bout_.keys.attack=true;
         const auto before=bout_.frames();
         bout_.advance(elapsed,player);
+        if(bout_.finished())memory_.flush();
         bout_.keys.attack=held;bout_.keys.technique=heldMove;
         if(bout_.frames()!=before){
             tapped_=false;pending_=0;

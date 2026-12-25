@@ -19,6 +19,11 @@ int main(){
         UpdateWindow(panel);
         auto key=[&](WPARAM code){SendMessageW(panel,WM_KEYDOWN,code,0);SendMessageW(panel,WM_KEYUP,code,0);};
         using sparring::Difficulty;
+        if(!ui.learning())return 25;
+        key(VK_F2);
+        if(ui.learning()||ui.playing())return 26;
+        key(VK_F2);
+        if(!ui.learning()||ui.playing())return 27;
         if(ui.difficulty()!=(i?Difficulty::Hard:Difficulty::Normal))return 11;
         for(unsigned level=0;level<4;++level){
             key('1'+level);
@@ -76,6 +81,16 @@ int main(){
         if(match.attacking(1))return 22;
         key('K');Sleep(24);ui.update({});
         if(match.move_id(1)!=martial::palm)return 23;
+        key('R');
+        key('P');
+        SendMessageW(panel,WM_KEYDOWN,'X',0);
+        for(int j=0;j<100&&ui.observations()==0;++j){Sleep(18);ui.update({});}
+        SendMessageW(panel,WM_KEYUP,'X',0);
+        if(!ui.observations())return 28;
+        key('2');
+        if(ui.observations())return 29;
+        key('3');
+        if(!ui.observations())return 30;
         key(VK_ESCAPE);
         if(ui.active() || !IsWindowEnabled(toggle) || IsWindow(panel))return 8;
     }

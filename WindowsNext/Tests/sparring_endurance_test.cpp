@@ -7,13 +7,18 @@ int main(int argc,char** argv){
     fighting::MatchRuntime m;
     sparring::Positions boxes{};
     sparring::Bout bout(m,boxes);
-    bout.start(argc>1?argv[1]:"");
-    if(bout.custom()!=(argc>1))return 1;
+    const bool live=argc>1&&std::string(argv[argc-1])=="--learn";
+    const bool custom=argc==(live?3:2);
+    bout.start(custom?argv[1]:"");
+    if(bout.custom()!=custom)return 1;
+    players::Memory memory;
+    if(live)bout.attach(&memory);
     std::cout<<"level,script,wins,losses,timeouts,blocked,counters,breaks\n";
     unsigned timeouts=0;
     for(unsigned level=0;level<4;++level)for(unsigned style=0;style<3;++style){
         unsigned won=0,lost=0,timed=0,blocks=0,counters=0,breaks=0;
         bout.set_difficulty(sparring::Difficulty(level));
+        const auto events=memory.get(level).events;
         for(unsigned n=0;n<200;++n){
             bout.restart();bout.paused=false;
             if(n%2)std::swap(boxes[0],boxes[1]);
@@ -65,6 +70,7 @@ int main(int argc,char** argv){
             else ++lost;
             blocks+=bout.blocks();counters+=bout.counters();breaks+=bout.breaks();
         }
+        if(live&&memory.get(level).events<=events)return 4;
         timeouts+=timed;
         std::cout<<level+1<<','<<(style==0?"reaction":style==1?"guard bait":"guard then rush")
             <<','<<won<<','<<lost<<','<<timed<<','<<blocks<<','<<counters<<','<<breaks<<std::endl;

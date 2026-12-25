@@ -1,6 +1,6 @@
 #pragma once
 #include "lab_replay.hpp"
-#include "difficulty.hpp"
+#include "player_adaptation.hpp"
 #include "../WindowsNext/Source/Core/fighting_match_runtime.hpp"
 #include "../WindowsNext/Source/Core/fighting_dynamic_hitboxes.hpp"
 #include <string>
@@ -40,10 +40,16 @@ class Opponent {
     defense::Response response_;
     pressure::Sequence sequence_;
     pressure::Reads reads_;
+    players::Memory* memory_=nullptr;
+    players::Exchange exchange_;
+    const players::Habits* history()const{
+        return memory_&&memory_->enabled()&&defense_?&memory_->get(unsigned(level_)):nullptr;
+    }
     unsigned blocks_=0,counters_=0,breaks_=0;
     bool defense_=true;
     Difficulty level_=Difficulty::Normal;
 public:
+    void attach(players::Memory* memory){memory_=memory;exchange_={};}
     bool custom=false;
     bool defense_enabled()const{return defense_;}
     void set_defense(bool enabled){defense_=enabled;}
@@ -55,7 +61,9 @@ public:
     unsigned blocks()const{return blocks_;}
     unsigned counters()const{return counters_;}
     unsigned breaks()const{return breaks_;}
-    void observe_damage(const fighting::MatchRuntime& match,const martial::Impacts& hits){
+    void observe_damage(const fighting::MatchRuntime& match,const martial::Impacts& hits,
+                        const Positions& old,const Positions& now){
+        if(history())exchange_.record(*memory_,unsigned(level_),match,old,now,hits,response_.pending());
         reads_.trackPalm(match,hits[1]);
         if(hits[0].blocked)++blocks_;
         if(hits[1].broken)++breaks_;
@@ -73,7 +81,7 @@ public:
         reset();
     }
     void reset(){
-        response_={};sequence_={};reads_={};
+        response_={};sequence_={};reads_={};exchange_={};
         blocks_=counters_=breaks_=0;
         count_=0;recovery_=next_=0;
         previous_attack_=false;
@@ -90,7 +98,7 @@ public:
         const auto& tuning=profile(level_);
         if(defense_){
             reads_.watch(match);
-            const auto react=response_.choose(match,positions,tuning.timing);
+            const auto react=response_.choose(match,positions,tuning.timing,history());
             if(react){
                 // A visible threat overrides uncommitted plans. An attack already
                 // in progress must finish normally, just as it does for P1.
@@ -125,9 +133,13 @@ public:
         }else if(action==2 && distance<reach && !recovery_){
             // The neutral network decides when to attack. Higher levels
             // consult the rollout scores more often when choosing how.
-            if(defense_&&count_%3>=3-tuning.adaptivePerThree){
+            const auto* habits=history();
+            const bool useRead=habits&&players::exploit(unsigned(level_),count_)&&habits->guard.likely(2);
+            if(defense_&&(count_%3>=3-tuning.adaptivePerThree||useRead)){
                 ++count_;
-                sequence_.start(reads_.decide(distance));
+                auto plan=reads_.decide(distance);
+                if(habits)plan=players::adjust(*habits,plan,useRead);
+                sequence_.start(plan,habits&&habits->palmMiss.likely(2));
                 recovery_=tuning.restTicks;
                 return sequence_.step(match,positions);
             }
@@ -172,7 +184,7 @@ class Bout {
         const auto old=positions_;
         const unsigned before[]{hp(1),hp(2)};
         const auto hits=martial::step(match_,positions_,++frame_,pads_);
-        opponent_.observe_damage(match_,hits);
+        opponent_.observe_damage(match_,hits,old,positions_);
         for(int i=0;i<2;++i){
             const unsigned after=hp(i+1);
             reaction_[i].step(before[i]>after?before[i]-after:0);
@@ -185,6 +197,9 @@ public:
     Keyboard keys{};
     bool paused=true;
     Bout(fighting::MatchRuntime& match,Positions& positions):match_(match),positions_(positions){}
+    // Only the interactive sparring window opts in. Offline trainers and
+    // benchmarks never modify a real player's profile.
+    void attach(players::Memory* memory){opponent_.attach(memory);}
     void start(const std::filesystem::path& directory){
         opponent_.load(directory);
         restart();

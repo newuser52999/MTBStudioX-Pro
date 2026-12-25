@@ -19,9 +19,10 @@ inline unsigned context(unsigned guardQuarters,double distance,bool rush){
 class Sequence {
     Plan plan_=Plan::Count;
     unsigned age_=0;
+    bool closePalm_=false;
     bool struck_=false,confirmed_=false;
 public:
-    void start(Plan plan){*this={};plan_=plan;}
+    void start(Plan plan,bool closePalm=false){*this={};plan_=plan;closePalm_=closePalm;}
     void stop(){plan_=Plan::Count;}
     bool active()const{return plan_!=Plan::Count;}
     void observe(const martial::Impact& hit){
@@ -45,6 +46,10 @@ public:
         }
         const unsigned id=plan_==Plan::Palm?martial::palm:
             plan_==Plan::SideKick||plan_==Plan::Feint?5u:1u;
+        if(closePalm_&&id==martial::palm&&distance>24&&age_<=24){
+            pad.lx=toward;
+            return pad;
+        }
         if(distance>=martial::moves[id].reach){
             if(age_<=18)pad.lx=toward;
             else stop();

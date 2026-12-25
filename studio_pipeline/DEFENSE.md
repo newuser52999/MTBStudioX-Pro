@@ -25,9 +25,39 @@ an open opponent. The range is 49 stage units, compared with 60 for a jab.
 It takes 46 ticks to complete. A guarded jab still deals 25 HP. The HUD counts
 the opponent's blocks, landed defense counters and successful guard breaks.
 
+## Learning from live players
+
+Learning starts on in AI sparring. Play with a keyboard or controller and watch
+**Observations**. This counts resolved events, not frames or rounds. Each level
+has its own history shared by everyone using that Windows profile. **F2** pauses
+and restarts with learning switched off or on for all levels. Off preserves the
+history and ignores it. **F3** asks before clearing just the selected level.
+**D** bypasses player learning while the original opponent is selected.
+
+The game observes committed actions after each simulation tick. It tracks
+guard frequency, whether palms miss or catch an open guard, retreats during
+counters and which counters connect. After a block, a jab, uppercut or side
+kick started within 24 ticks that lands unguarded can also teach a reply.
+Repeated guards invite a palm break. Repeated misses encourage stepping in,
+and dropping guard to bait the palm can prompt a jab combination instead.
+The AI checks reach and recovery before copying a counter. A moving opponent
+can still dodge. Health, damage and reaction delays stay fixed for the level.
+
+Each rate halves the old counts after 32 samples so new tactics can take over.
+These local statistics change decisions immediately without retraining model
+weights. No names, raw button logs, recordings or uploads are involved.
+The game saves on pause, focus loss, round end, restart, level change and close
+in `%LOCALAPPDATA%\MTBStudioX\WindowsNext\AI\Training\sparring-habits.v1`.
+A session without a settings directory uses RAM. An unreadable file disables
+learning and stays untouched. Move it aside and reopen the editor to start fresh.
+
+Run CTest with `-R "^(player_memory|player_learning|sparring_endurance)_test$"`
+for persistence, reply timing and two matched sets of 2,400 scripted bouts
+with learning on and off. Tests use isolated data and never seed live profiles.
+
 ## Difficulty
 
-| Level | First defensive read in ticks | Counter delay after block | Target chance to try a counter | Learned attack choices |
+| Level | First defensive read in ticks | Counter delay after block | Target chance to try a counter | Baseline rollout choices |
 | --- | --- | --- | --- | --- |
 | Easy | 10 to 18 | 9 | 30% | None |
 | Normal | 7 to 18 | 5 | 80% | 1 in 3 |
@@ -45,7 +75,7 @@ It cannot read future controller input. Training and evaluation use scripts.
 The neutral network picks an attack opportunity. The attack selector uses
 the last four initiated contacts and recent enemy activity to estimate guard
 frequency, range and whether to expect pressure. Forced counter hits are
-excluded. Reads reset each round. The five possible plans are a jab, a side
+excluded. These short-term reads reset each round. The separate player history persists. The five possible plans are a jab, a side
 kick, a jab followed by a side kick only after an unguarded hit, a palm break
 and a footwork feint. The feint advances five ticks and withdraws nine ticks.
 A visible threat can interrupt a plan before its next move begins.
@@ -64,7 +94,7 @@ file against pressure_scores.inc. The level benchmark covers 100 patient,
 against a custom neutral model, give difficulty_test the directory containing
 active-combat.mtb.
 
-## What the AI learned
+## Baseline training
 
 The trainer plays 100 scripted exchanges in MTB's MatchRuntime with the same
 controllers, hitboxes, move timings, movement and damage as live sparring.
