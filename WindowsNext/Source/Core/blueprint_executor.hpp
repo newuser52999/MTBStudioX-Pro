@@ -75,6 +75,14 @@ struct ExecutionLimits {
     std::size_t max_pending = 100000U;         // guards fan-out explosions
 };
 
+// One node waiting to run, with the execution output that queued it (for the
+// editor's run stack). `from` is 0 for a node queued by trigger() (an event).
+struct PendingWork {
+    NodeId node = 0;
+    NodeId from = 0;
+    PinId via = 0;
+};
+
 struct ExecutionError {
     NodeId node = 0U;
     std::string message;
@@ -223,11 +231,11 @@ public:
         auto* g = find(graph);
         if (!g || !g->nodes.count(entry) || g->pure.count(entry)) return false;
         if (g->state == GraphRunState::Stopped || g->state == GraphRunState::Faulted) {
-            g->state = GraphRunState::Idle; g->error = {}; g->outputs.clear();
+            g->state = GraphRunState::Idle; g->error = {}; g->outputs.clear(); g->clear_path();
             hooks_.debugger().resume(graph);   // leave the stop (or a faulted step) behind here too
         }
         if (g->pending.size() >= limits_.max_pending) return false;
-        g->pending.insert(g->pending.begin(), entry);  // after anything queued
+        g->pending.insert(g->pending.begin(), PendingWork{entry, 0, 0});  // after anything queued
         return true;
     }
 
@@ -251,11 +259,11 @@ public:
                 if (g->state == GraphRunState::Paused) {
                     // Record the node actually held (pause may have arrived
                     // while the previous node was still running).
-                    g->paused_at = g->pending.back();
+                    g->paused_at = g->pending.back().node;
                     if (!g->resume_past) g->resume_past = g->paused_at;
                     return TickResult::Paused;
                 }
-                node = g->pending.back();
+                node = g->pending.back().node;
                 // A breakpoint stops before the node; continuing from it runs
                 // the node once without stopping on it again.
                 if (g->resume_past != node && hooks_.debugger().has_breakpoint(graph, node)) {
@@ -266,6 +274,7 @@ public:
                 if (g->state == GraphRunState::Idle) g->state = GraphRunState::Running;
                 g->resume_past = 0; g->paused_at = 0;
                 g->pending.pop_back();
+                g->note_ran(node);
             }
             if (++dispatched > limits_.max_nodes_per_tick) {
                 return fault(*g, node, "more than " + std::to_string(limits_.max_nodes_per_tick) + " nodes in one tick (possible endless loop)");
@@ -284,12 +293,12 @@ public:
                         g->state = GraphRunState::Faulted; g->error = {node, "too many pending nodes"}; g->pending.clear();
                         return TickResult::Faulted;
                     }
-                    g->pending.push_back(*t);
+                    g->pending.push_back(PendingWork{*t, node, *pin});
                 }
             }
             if (g->state == GraphRunState::StepNode) {   // one node, then hold
                 g->state = GraphRunState::Paused;
-                g->paused_at = g->pending.empty() ? 0 : g->pending.back();
+                g->paused_at = g->pending.empty() ? 0 : g->pending.back().node;
                 g->resume_past = g->paused_at;   // already held here: a breakpoint on it must not hold it again
                 if (!g->pending.empty()) return TickResult::Paused;
             }
@@ -297,6 +306,7 @@ public:
         std::lock_guard lock(mutex_);
         if (!any) return TickResult::Idle;
         hooks_.graph_tick_finished(graph);
+        g->clear_path();   // tick boundary: nothing is under way any more
         if (g->state == GraphRunState::StepGraph) g->state = GraphRunState::Paused;   // hold at the next tick
         else if (g->state == GraphRunState::Running) g->state = GraphRunState::Idle;
         return TickResult::Completed;
@@ -305,7 +315,7 @@ public:
     // Controls (any thread). They mirror into the debugger's event trace.
     void pause(GraphId graph) { control(graph, [&](Runtime& g) {
         if (g.state == GraphRunState::Stopped || g.state == GraphRunState::Faulted) return;
-        g.state = GraphRunState::Paused; g.paused_at = g.pending.empty() ? 0 : g.pending.back();
+        g.state = GraphRunState::Paused; g.paused_at = g.pending.empty() ? 0 : g.pending.back().node;
         g.resume_past = g.paused_at;
         hooks_.pause(graph, g.paused_at); }); }
     void resume(GraphId graph) { control(graph, [&](Runtime& g) {
@@ -330,6 +340,36 @@ public:
     [[nodiscard]] NodeId paused_at(GraphId graph) const { std::lock_guard lock(mutex_); const auto* g = find(graph); return g ? g->paused_at : 0; }
     [[nodiscard]] std::size_t pending(GraphId graph) const { std::lock_guard lock(mutex_); const auto* g = find(graph); return g ? g->pending.size() : 0; }
     [[nodiscard]] ExecutionError error(GraphId graph) const { std::lock_guard lock(mutex_); const auto* g = find(graph); return g ? g->error : ExecutionError{}; }
+    // For the run stack: nodes waiting to run, the next one first (when held,
+    // the first is the node held before). Empty for an unknown graph.
+    [[nodiscard]] std::vector<PendingWork> run_queue(GraphId graph) const
+    {
+        std::lock_guard lock(mutex_);
+        const auto* g = find(graph);
+        if (!g) return {};
+        return {g->pending.rbegin(), g->pending.rend()};
+    }
+    // Execution nodes run since the last tick boundary, oldest first: at most
+    // the last `max_path` of them, `path_dropped` counting earlier ones. Kept
+    // through a pause and a fault (it shows how execution got there); cleared
+    // when a tick completes, by stop() and by a restart after stop or fault.
+    static constexpr std::size_t max_path = 32;
+    [[nodiscard]] std::vector<NodeId> recent_path(GraphId graph) const
+    {
+        std::lock_guard lock(mutex_);
+        const auto* g = find(graph);
+        if (!g) return {};
+        std::vector<NodeId> out;
+        out.reserve(g->path.size());
+        for (std::size_t i = 0; i < g->path.size(); ++i) out.push_back(g->path[(g->path_start + i) % g->path.size()]);
+        return out;
+    }
+    [[nodiscard]] std::uint64_t path_dropped(GraphId graph) const
+    {
+        std::lock_guard lock(mutex_);
+        const auto* g = find(graph);
+        return g ? g->path_dropped : 0;
+    }
     // Last value an impure node wrote to an output pin.
     [[nodiscard]] Value output(GraphId graph, NodeId node, PinId pin) const
     {
@@ -364,7 +404,16 @@ private:
         std::map<Key, GraphEndpoint> data_source;          // data input -> connected output
         std::unordered_set<NodeId> pure;                    // nodes with no Execution pins
         std::map<Key, Value> outputs;                       // impure node outputs
-        std::vector<NodeId> pending;                        // stack: back() runs next
+        std::vector<PendingWork> pending;                   // stack: back() runs next
+        std::vector<NodeId> path;                           // ring of the last max_path nodes run
+        std::size_t path_start = 0;
+        std::uint64_t path_dropped = 0;
+        void note_ran(NodeId n)
+        {
+            if (path.size() < max_path) { path.push_back(n); return; }
+            path[path_start] = n; path_start = (path_start + 1) % max_path; ++path_dropped;
+        }
+        void clear_path() noexcept { path.clear(); path_start = 0; path_dropped = 0; }
         GraphRunState state = GraphRunState::Idle;
         NodeId paused_at = 0, resume_past = 0;
         ExecutionError error;
@@ -384,6 +433,7 @@ private:
     static void discard(Runtime& g, GraphRunState to)
     {
         g.pending.clear(); g.paused_at = 0; g.resume_past = 0; g.state = to;
+        if (to == GraphRunState::Stopped) g.clear_path();
     }
     TickResult fault(Runtime& g, NodeId node, std::string message)
     {

@@ -1,6 +1,7 @@
 #include "blueprint_studio.hpp"
 #include "editor_document.hpp"
 #include "../Core/blueprint_graph_serialization.hpp"
+#include "../Core/blueprint_run_stack.hpp"
 #include <QCheckBox>
 #include <QComboBox>
 #include <QContextMenuEvent>
@@ -516,6 +517,7 @@ class BlueprintWorkspace final : public Workspace {
  GraphDocument graph_;BlueprintLayout layout_;QString name_;
  BlueprintCanvas* canvas_;QComboBox* graphs_;QListWidget* palette_;QLabel* state_;
  QPlainTextEdit* output_;QListWidget* trace_;QTableWidget* profile_;QCheckBox* heat_map_;QPushButton* export_csv_;
+ QListWidget* run_stack_;std::vector<NodeId> run_stack_nodes_;
  QTableWidget* watch_table_;QLabel* watch_hint_;QPushButton *watch_remove_,*watch_clear_;PinWatchList watch_;
  QPushButton *run_,*pause_,*resume_,*step_node_,*step_graph_,*stop_,*undo_,*redo_;
  QLineEdit* find_;QLabel* find_count_;
@@ -575,7 +577,12 @@ public:
   watch_table_->verticalHeader()->hide();watch_table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
   watch_table_->setSelectionBehavior(QAbstractItemView::SelectRows);watch_table_->horizontalHeader()->setStretchLastSection(true);
   watch_box->addLayout(watch_bar);watch_box->addWidget(watch_table_,1);
+  // Run stack (Core blueprint_run_stack.hpp): the held node, what runs next
+  // and which output queued it, then the nodes already run in this tick.
+  run_stack_=new QListWidget;
+  run_stack_->setToolTip(tr("Where the graph is held, what runs next, and what ran in this tick (newest first). Double-click a row to show the node."));
   tabs->addTab(output_,tr("Output"));tabs->addTab(trace_,tr("Trace"));tabs->addTab(profile_page,tr("Profiler"));tabs->addTab(watch_page,tr("Watch"));
+  tabs->addTab(run_stack_,tr("Run stack"));
   split->addWidget(palette_);split->addWidget(canvas_);split->addWidget(tabs);
   split->setStretchFactor(1,1);split->setSizes({150,700,280});
   root->addWidget(split,1);
@@ -614,6 +621,11 @@ public:
   connect(heat_map_,&QCheckBox::toggled,this,[this]{update_state();});
   connect(canvas_,&BlueprintCanvas::watch_toggled,this,[this](NodeId n){toggle_watch(n);});
   connect(watch_clear_,&QPushButton::clicked,this,[this]{watch_.clear();update_state();});
+  connect(run_stack_,&QListWidget::itemDoubleClicked,this,[this](QListWidgetItem* it){
+   const int row=run_stack_->row(it);
+   if(row<0||std::size_t(row)>=run_stack_nodes_.size())return;
+   const NodeId n=run_stack_nodes_[std::size_t(row)];
+   if(n&&blueprint::detail::find_node(graph_,n)){canvas_->select(n);canvas_->centre_on(n);}});
   connect(watch_remove_,&QPushButton::clicked,this,[this]{remove_watch_rows();});
   connect(watch_table_,&QTableWidget::itemSelectionChanged,this,[this]{watch_remove_->setEnabled(!watch_table_->selectedItems().isEmpty());});
   connect(watch_table_,&QTableWidget::cellDoubleClicked,this,[this](int row,int){
@@ -765,6 +777,25 @@ private:
    tr("%1 of %2 pins · bold: changed since the last update").arg(watch_.size()).arg(watch_.limit()));
   watch_clear_->setEnabled(!watch_.empty());
   watch_remove_->setEnabled(!watch_table_->selectedItems().isEmpty());
+ }
+
+ // Run stack tab: one row per held, queued or run node (Core blueprint_run_stack.hpp).
+ void update_run_stack(){
+  run_stack_->clear();run_stack_nodes_.clear();
+  const auto view=loaded_id_?build_run_stack(snapshot_run_stack(executor_,graph_.id)):RunStackView{};
+  const NodeNameFn name_of=[this](NodeId id)->std::string{
+   const auto* n=blueprint::detail::find_node(graph_,id);
+   const auto* i=n?info(n->type_id):nullptr;
+   return i?tr(i->name).toStdString():std::string();};
+  for(const auto& r:view.rows){
+   auto* item=new QListWidgetItem(QString::fromStdString(describe_run_row(r,name_of)));
+   if(r.kind==RunRowKind::Held||r.kind==RunRowKind::Faulted){QFont f=item->font();f.setBold(true);item->setFont(f);}
+   run_stack_->addItem(item);run_stack_nodes_.push_back(r.kind==RunRowKind::More?0:r.node);
+  }
+  if(view.empty()){
+   auto* item=new QListWidgetItem(tr("Nothing is under way. Pause, step or stop at a breakpoint to see what runs next."));
+   item->setFlags(Qt::NoItemFlags);run_stack_->addItem(item);run_stack_nodes_.push_back(0);
+  }
  }
 
  void build_registry(){
@@ -927,6 +958,7 @@ private:
   }
   canvas_->set_heat(heat_map_->isChecked()?compute_node_heat(profiles):std::vector<NodeHeat>{});
   update_watch();
+  update_run_stack();
   export_csv_->setEnabled(ok&&!profiles.empty());
  }
 };
@@ -1061,7 +1093,15 @@ bool BlueprintWorkspace::self_test(QString& log)
  // Held before Print: the run started afresh, so Add (read by Print) has
  // not been evaluated yet.
  watch_ok=watch_ok&&watch_.get(add,3)&&!watch_.get(add,3)->has_value;
+ // Run stack: held before Print (queued by On Start's output), On Start ran.
+ const auto row_text=[this](int r){return run_stack_->item(r)?run_stack_->item(r)->text():QString();};
+ const QString print_name=QString::fromStdString(run_node_label(print,[this](NodeId id){const auto* n=blueprint::detail::find_node(graph_,id);const auto* i=n?info(n->type_id):nullptr;return i?tr(i->name).toStdString():std::string();}));
+ bool stack_ok=run_stack_->count()==2&&row_text(0).startsWith(QStringLiteral("Held before %1 ").arg(print_name))&&
+  row_text(0).contains(QStringLiteral("after #%1 ").arg(start))&&row_text(1).startsWith(QStringLiteral("Ran #%1").arg(start))&&
+  run_stack_nodes_==std::vector<NodeId>{print,start};
  step_node_->click();
+ // The tick finished: nothing is under way, one placeholder row.
+ stack_ok=stack_ok&&run_stack_->count()==1&&run_stack_nodes_==std::vector<NodeId>{0}&&!(run_stack_->item(0)->flags()&Qt::ItemIsEnabled);
  const bool stepped=output_->toPlainText().contains(QStringLiteral("\n5"));
  watch_ok=watch_ok&&watch_.get(add,3)->has_value&&watch_.get(add,3)->value==Value(std::int64_t(5));
  // Stop watching Add from the node menu path; Clear empties the tab.
@@ -1099,10 +1139,10 @@ bool BlueprintWorkspace::self_test(QString& log)
   layout_.values[a]==2&&layout_.values[b]==3&&QFile::exists(graph_path(QStringLiteral("SelfTest")));
  canvas_->fit();
  const bool drawn=!canvas_->grab().isNull();
- log+=QStringLiteral("Blueprint: wire %1, run prints 5 %2, breakpoint holds %3, step node %4, trace/profiler %5, missing input refused %6, save/reopen %7, heat map %8, profiler CSV %9, undo/redo %10, copy/paste %11, find %12, multi-select %13, watch %14\n")
+ log+=QStringLiteral("Blueprint: wire %1, run prints 5 %2, breakpoint holds %3, step node %4, trace/profiler %5, missing input refused %6, save/reopen %7, heat map %8, profiler CSV %9, undo/redo %10, copy/paste %11, find %12, multi-select %13, watch %14, run stack %15\n")
   .arg(wired?"ok":"FAILED",ran?"ok":"FAILED",held?"ok":"FAILED",stepped?"ok":"FAILED",profiled?"ok":"FAILED",refused?"ok":"FAILED",(saved_ok&&reopened)?"ok":"FAILED",
-   (heat_ok&&heat_off)?"ok":"FAILED",csv_ok?"ok":"FAILED").arg(undo_ok?"ok":"FAILED",paste_ok?"ok":"FAILED",find_ok?"ok":"FAILED",multi_ok?"ok":"FAILED",watch_ok?"ok":"FAILED");
- return wired&&watch_ok&&undo_ok&&paste_ok&&find_ok&&multi_ok&&ran&&held&&stepped&&profiled&&refused&&saved_ok&&reopened&&drawn&&heat_ok&&heat_off&&csv_ok;
+   (heat_ok&&heat_off)?"ok":"FAILED",csv_ok?"ok":"FAILED").arg(undo_ok?"ok":"FAILED",paste_ok?"ok":"FAILED",find_ok?"ok":"FAILED",multi_ok?"ok":"FAILED",watch_ok?"ok":"FAILED",stack_ok?"ok":"FAILED");
+ return wired&&stack_ok&&watch_ok&&undo_ok&&paste_ok&&find_ok&&multi_ok&&ran&&held&&stepped&&profiled&&refused&&saved_ok&&reopened&&drawn&&heat_ok&&heat_off&&csv_ok;
 }
 
 Workspace* create_blueprint_workspace(EditorDocument* doc,QWidget* parent){return new BlueprintWorkspace(doc,parent);}

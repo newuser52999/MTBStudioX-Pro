@@ -3090,9 +3090,9 @@ Approved product decisions are recorded in [WindowsNext/docs/BLUEPRINT_STUDIO_SP
 ### Claude — GUI, compiler and Windows integration
 - [ ] Implement Blueprint Studio canvas, node palette, properties, tabs and resizable panels.
 - [ ] Add graph editing, copy/paste, undo/redo, search and debug UI.
-  Undo/redo, copy/paste, node search, multi-node selection and a pin Watch
-  panel done (Claude, 2026-12-25); further debug UI (variables, call stack)
-  still open.
+  Undo/redo, copy/paste, node search, multi-node selection, a pin Watch
+  panel and a Run stack tab done (Claude, 2026-12-25); a variables view is
+  still open (graphs have no variables yet).
   New `Source/Core/blueprint_edit_history.hpp` (Qt-free): the editor records
   the whole graph plus node positions and Integer values before each edit.
   A click that moves nothing or a dialog left unchanged adds no step, and a
@@ -3284,6 +3284,41 @@ Approved product decisions are recorded in [WindowsNext/docs/BLUEPRINT_STUDIO_SP
     clean (297 files, 204 smoke targets).
   - [ ] Windows PC, Blueprint Studio: open a large saved graph (thousands of
     nodes); it opens without the window stopping responding.
+  Run stack (Claude, 2026-12-25), the debugger's "call stack": graphs have no
+  functions, so it shows where execution is and how it got there. The executor
+  (`blueprint_executor.hpp`) now keeps, with each waiting node, the execution
+  output that queued it (`PendingWork`; 0 for an event) and the last 32
+  execution nodes run since the tick boundary (`run_queue`, `recent_path`,
+  `path_dropped`). The path survives a pause and a fault, and is cleared when
+  a tick completes, by Stop and by a restart. New Qt-free
+  `Source/Core/blueprint_run_stack.hpp` builds the rows (Faulted at, Held
+  before, Next, Then, Ran newest first, "... N more" past 50 queued / 32 run)
+  and their text ("Held before #5 Print (after #1 On Start, exec pin 1)";
+  names cut to valid UTF-8). Blueprint Studio gets a **Run stack** tab, the
+  held and faulted rows in bold, double-click centres the node, and a
+  placeholder row when nothing is under way. The editor self-test checks the
+  tab while held before Print and after Step node; its log gains "run stack".
+  - Files: `Source/Core/blueprint_executor.hpp`, new
+    `Source/Core/blueprint_run_stack.hpp`, `Source/Editor/blueprint_studio.cpp`,
+    new `Tests/blueprint_run_stack_test.cpp` (CMake Blueprint foreach, smoke
+    list, `blueprint-cxx20.yml` with sanitizers).
+  - Tests run on Linux: the new test (7 groups: unknown graph, held/step/
+    resume/stop, fault keeps the path and a restart clears it, a 41-node chain
+    capped at 32 with the dropped count, snapshot limits, labels and UTF-8
+    cuts, 300 random graphs checking queue = pending and the held node first)
+    with g++ C++20 `-Wpedantic -Wconversion -Wshadow -Werror` ASan/UBSan
+    `-UNDEBUG` and under TSan; `blueprint_executor` (also TSan),
+    `blueprint_executor_errors`, `blueprint_pin_watch` and
+    `blueprint_execution_hooks` still pass; new test and executor test through
+    CMake Release and CTest; `check_test_registration.py` clean (300 files,
+    207 smoke targets). The workspace self-test ran under Qt 6.4 offscreen
+    with ASan/UBSan (stub document and Workspace base): all items ok,
+    including run stack.
+  - [ ] Windows PC, Blueprint Studio: build On Start -> Sequence-like chain or
+    On Start -> Print, put a breakpoint on Print and Run. The Run stack tab
+    shows "Held before #N Print (after #M On Start, exec pin 1)" in bold and
+    "Ran #M On Start"; double-click a row to centre the node. Step node: the
+    tab shows the placeholder. Make a node fail: "Faulted at" comes first.
 - [ ] Own CMake/toolchain and native C++ graph compilation integration.
 - [ ] Connect compile/run/debug controls and studio-specific node libraries.
 - [ ] Integrate optional AI assistance with preview/approval and local-first provider routing.

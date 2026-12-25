@@ -1070,7 +1070,7 @@ if(BUILD_TESTING)
                    blueprint_graph_validation_scale blueprint_executor
                    blueprint_executor_errors blueprint_profiler_heat blueprint_edit_history
                    blueprint_clipboard blueprint_node_search blueprint_selection
-                   blueprint_pin_watch)
+                   blueprint_pin_watch blueprint_run_stack)
   add_executable(${test_name}_test Tests/${test_name}_test.cpp)
   target_compile_features(${test_name}_test PRIVATE cxx_std_20)
   target_link_libraries(${test_name}_test PRIVATE Threads::Threads)

@@ -124,6 +124,14 @@ jobs:
             -o blueprint_pin_watch_test
       - name: Run pin watch regression
         run: ./blueprint_pin_watch_test
+      - name: Build run stack regression (with sanitizers)
+        run: |
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -pthread \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            WindowsNext/Tests/blueprint_run_stack_test.cpp \
+            -o blueprint_run_stack_test
+      - name: Run run stack regression
+        run: ./blueprint_run_stack_test
       - name: Executor regression under ThreadSanitizer
         run: |
           g++ -std=c++20 -O1 -g -pthread -fsanitize=thread \

@@ -60,6 +60,7 @@ jobs:
           blueprint_selection_test
           blueprint_pin_watch_test
           blueprint_profiler_tests
+          blueprint_run_stack_test
           build_info_test
           capabilities_test
           character_animation_persistence_test
