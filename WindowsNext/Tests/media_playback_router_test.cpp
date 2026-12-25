@@ -3,10 +3,12 @@
 using namespace mtb::media;
 class FakeProvider final:public PlaybackProvider{
 public:
+ struct StartError {};
+ bool throw_on_play=false,stream_open=false;
  bool ready=true,accept=true,paused=false;std::int64_t position=0;unsigned plays=0,stops=0,seeks=0;std::string last;
  bool available()const override{return ready;}
- bool play(const std::string& source,bool)override{++plays;last=source;return accept;}
- void stop()noexcept override{++stops;paused=false;}
+ bool play(const std::string& source,bool)override{++plays;last=source;stream_open=true;if(throw_on_play)throw StartError{};return accept;}
+ void stop()noexcept override{++stops;stream_open=false;paused=false;}
  bool pause()override{paused=true;return true;}
  bool resume()override{paused=false;return true;}
  bool seek(std::int64_t value)override{if(value<0)return false;position=value;++seeks;return true;}
@@ -44,5 +46,45 @@ int main(){
  if(native.stops==0||vlc.stops==0)return 11;
  r=router.play("");
  if(r.played)return 12;
+ // Availability can disappear while a provider still owns a stream.
+ vlc.ready=true;
+ if(!router.play("first.mp4").played||!router.pause())return 18;
+ vlc.ready=false;
+ const auto unavailable_vlc_stops=vlc.stops;
+ r=router.play("second.wav");
+ if(!r.played||!r.used_fallback||vlc.stops!=unavailable_vlc_stops+1||vlc.paused)return 19;
+ if(!router.select(ProviderKind::Native)||!router.play("first.wav").played||!router.pause())return 20;
+ native.ready=false;
+ const auto unavailable_native_stops=native.stops;
+ r=router.play("second.wav");
+ if(r.played||native.stops!=unavailable_native_stops+1||native.paused||router.position_ms()!=-1)return 21;
+ // With fallback disabled, the unavailable active provider still stops.
+ vlc.ready=true;
+ if(!router.select(ProviderKind::LibVlc)||!router.play("first.mp4").played||!router.pause())return 22;
+ router.set_fallback_enabled(false);
+ vlc.ready=false;
+ const auto disabled_stops=vlc.stops;
+ r=router.play("second.mp4");
+ if(r.played||r.used_fallback||vlc.stops!=disabled_stops+1||vlc.paused)return 23;
+ // A start can throw after opening the stream. Preserve the exception,
+ // stop the partial start exactly once and leave no active transport.
+ native.ready=true;vlc.ready=true;router.set_fallback_enabled(true);
+ for(const bool fallback:{false,true}){
+  vlc.accept=!fallback;
+  auto& failing=fallback?native:vlc;
+  if(!router.play("prior.wav").played||!router.pause())return 24;
+  const auto stops=failing.stops;
+  const auto attempts=native.plays;
+  failing.throw_on_play=true;
+  try{(void)router.play("interrupted.wav");return 25;}
+  catch(const FakeProvider::StartError&){}
+  failing.throw_on_play=false;
+  // Replacing an active fallback first closes the previous native stream.
+  if(failing.stops!=stops+(fallback?2u:1u)||native.stream_open||vlc.stream_open)return 26;
+  if(native.plays!=attempts+(fallback?1u:0u)||router.pause()||router.position_ms()!=-1)return 27;
+  r=router.play("retry.wav");
+  if(!r.played||r.used_fallback!=fallback||!router.seek(42)||router.position_ms()!=42)return 28;
+  router.stop();
+ }
  return 0;
 }
