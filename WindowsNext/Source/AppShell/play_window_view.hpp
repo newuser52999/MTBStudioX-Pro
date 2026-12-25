@@ -2,7 +2,7 @@
 // What the play windows (platformer stage and Survival Horror) share: drawing
 // a fixed-size view scaled to the window with black bars, and reading a key.
 #include <windows.h>
-#include <algorithm>
+#include "play_view_fit.hpp"
 
 namespace mtb::app::play_window {
 inline bool key(int code){return (GetAsyncKeyState(code)&0x8000)!=0;}
@@ -19,15 +19,19 @@ inline void paint_scaled(HWND window,int view_width,int view_height,Draw&& draw)
     if(bitmap){
         const auto previous=SelectObject(buffer,bitmap);
         draw(buffer);
-        const double scale=(std::min)(double(client.right)/view_width,double(client.bottom)/view_height);
-        const int w=static_cast<int>(view_width*scale),h=static_cast<int>(view_height*scale);
-        const int x=(client.right-w)/2,y=(client.bottom-h)/2;
+        const ViewFit fit=fit_view(client.right,client.bottom,view_width,view_height);
         HBRUSH black=static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
-        RECT bars[4]={{0,0,client.right,y},{0,y+h,client.right,client.bottom},
-                      {0,y,x,y+h},{x+w,y,client.right,y+h}};
-        for(const auto& bar:bars)FillRect(target,&bar,black);
-        SetStretchBltMode(target,COLORONCOLOR);
-        StretchBlt(target,x,y,w,h,buffer,0,0,view_width,view_height,SRCCOPY);
+        for(const auto& bar:fit.bars){
+            if(empty(bar))continue;
+            const RECT r{bar.left,bar.top,bar.right,bar.bottom};
+            FillRect(target,&r,black);
+        }
+        if(!empty(fit.picture)){
+            SetStretchBltMode(target,COLORONCOLOR);
+            StretchBlt(target,fit.picture.left,fit.picture.top,
+                       fit.picture.right-fit.picture.left,fit.picture.bottom-fit.picture.top,
+                       buffer,0,0,view_width,view_height,SRCCOPY);
+        }
         SelectObject(buffer,previous);
         DeleteObject(bitmap);
     }

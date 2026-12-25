@@ -1,5 +1,6 @@
 #pragma once
 #include "fighting_sprite_assets.hpp"
+#include "plain_count.hpp"
 #include <istream>
 #include <ostream>
 #include <string>
@@ -18,7 +19,7 @@ inline bool save_animation_config(std::ostream& out,const AnimationConfig& confi
 inline bool load_animation_config(std::istream& in,AnimationConfig& config){
  std::string magic;if(!(in>>magic)||magic!="MTB_FIGHTER_ANIM_1")return false;
  AnimationConfig next{};
- for(auto& team:next)for(auto& range:team)if(!(in>>range.first>>range.count))return false;
+ for(auto& team:next)for(auto& range:team)if(!mtb::text::read_plain_count(in,range.first)||!mtb::text::read_plain_count(in,range.count))return false;
  in>>std::ws;if(!in.eof()||!valid_animation_config(next))return false;
  config=next;return true;
 }
