@@ -102,6 +102,13 @@ public:
  bool active()const{return chain_.Get()!=nullptr;}
  DXGI_FORMAT format()const{return format_;}
  IDXGISwapChain3* swap_chain()const{return chain_.Get();}
+ // The back buffer being recorded and its RTV, for a FrameRecorder that
+ // draws through an offscreen target first (Core/dx12_hdr_scene_frame.hpp).
+ // Inside clear_frame's recorder it is in RENDER_TARGET.
+ ID3D12Resource* back_buffer()const{return chain_?buffers_[chain_->GetCurrentBackBufferIndex()].Get():nullptr;}
+ D3D12_CPU_DESCRIPTOR_HANDLE back_buffer_rtv()const{
+  D3D12_CPU_DESCRIPTOR_HANDLE h{};if(!chain_||!rtv_)return h;
+  h=rtv_->GetCPUDescriptorHandleForHeapStart();h.ptr+=SIZE_T(chain_->GetCurrentBackBufferIndex())*stride_;return h;}
  bool frame_ready()const{return active()&&!failed_;}
  HRESULT present(){return chain_?chain_->Present(1,0):E_FAIL;}
 };
