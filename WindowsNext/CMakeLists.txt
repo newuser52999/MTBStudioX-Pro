@@ -947,6 +947,7 @@ if(BUILD_TESTING)
    stage_platform_timing
    stage_physics_basic
    stage_physics_step_failure
+   stage_physics_sync_edge
    stage_play
    stage_play_editor_soak
    stage_play_hazard

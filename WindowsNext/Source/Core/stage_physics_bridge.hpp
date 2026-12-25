@@ -255,12 +255,19 @@ public:
  }
  // Dynamic pickup synchronization. Callbacks must be backed by the selected
  // engine runtime; this adapter does not emulate or implement MTBX itself.
+ // A pickup whose id is a registered character's body is left out: it stays
+ // where the stage has it. Before, adding it was refused every frame, so no
+ // pickup on the stage moved again, and had a provider taken it, collecting
+ // it would have removed the character's body.
+ // A removal the provider refuses because the body is already gone (it can
+ // no longer be read) is let go; before, every later sync failed on it.
  bool sync_stage(InteractiveStage& stage){
  if(provider_==PhysicsProvider::None)return false;
  std::vector<std::uint64_t> current;
  try{
  for(const auto& o:stage.objects()){
  if(!o.enabled||o.carrier||o.kind!=ObjectKind::Pickup)continue;
+ if(std::find(character_body_ids_.begin(),character_body_ids_.end(),o.visual.id)!=character_body_ids_.end())continue;
  current.push_back(o.visual.id);
  if(std::find(stage_body_ids_.begin(),stage_body_ids_.end(),o.visual.id)==stage_body_ids_.end()){
  if(!add_body({o.visual.id,o.visual.bounds.x,o.visual.bounds.y,o.vx,o.vy}))return false;
@@ -269,12 +276,16 @@ public:
  }
  for(auto i=stage_body_ids_.begin();i!=stage_body_ids_.end();){
  if(std::find(current.begin(),current.end(),*i)==current.end()){
- if(!callbacks_.remove_body(*i))return false;i=stage_body_ids_.erase(i);
+ if(!callbacks_.remove_body(*i)&&body_exists(*i))return false;i=stage_body_ids_.erase(i);
  }else ++i;
  }
  return true;
  }catch(...){return false;}
  }
+ private:
+ // The provider still holds this body. A read that throws counts as held.
+ bool body_exists(std::uint64_t id)const{try{PhysicsBodyState b;return callbacks_.read_body(id,b);}catch(...){return true;}}
+ public:
  bool advance_stage(InteractiveStage& stage,double dt){
  if(!stage.snapshot_motion()||!sync_stage(stage)||!advance(dt))return false;
  for(const auto& o:stage.objects())if(o.enabled&&!o.carrier&&o.kind==ObjectKind::Pickup&&std::find(stage_body_ids_.begin(),stage_body_ids_.end(),o.visual.id)!=stage_body_ids_.end()){
