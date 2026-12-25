@@ -31,8 +31,15 @@ The controls apply only to this preview.
 
 The editor uses native resolution during orbit and pan. It restores supersampling
 on release and reuses the last rendered frame when the preview is unchanged.
+With exactly two samples across and two down, a DX12 pass premultiplies
+alpha and averages each 2 × 2 block before readback. This cuts the pixel
+payload by 75% (row alignment can affect the allocated buffer size).
+At fractional scales the editor still uses Qt to downsample.
 
 The skin preset approximates light scattering on the selected surfaces.
+At grazing angles the shader uses light-space depth separation to soften
+shallow self-shadowing across adjacent triangles. Deep blockers retain
+their shadows. This is an approximation in normalized model space.
 It preserves albedo detail and does not identify skin regions automatically.
 Screen-space occlusion uses only geometry visible to the camera.
 The renderer uses smooth float glTF normals transformed by the inverse transpose
@@ -85,10 +92,19 @@ change the rendered pixels and captures the finishes in its report.
 
 ## Measuring preview performance
 
+The renderer copies static geometry, texture and panorama buffers to DX12
+default heaps once per upload, keeping staging buffers until the fence
+completes. It can still draw from upload memory if the allocation fails.
+Position-only shaders draw depth maps and the ground silhouette.
+
+Material and exposure edits reuse both depth maps. Changing the key light
+updates shadow depth only. Zoom, pitch, pan and resize update camera depth
+only. Yaw or new geometry invalidates both.
+
 Press **T** or choose **Show render timings** from Lighting. The overlay
 reports the last DX12 draw at the indicated internal resolution. Queue
-timestamps separate clears and depth passes, shading including the ground
-shadow, and the copy to readback memory. Cached repaints keep the last
+timestamps separate staging, clears and depth passes from shading
+(including ground shadow and GPU resolve) and the copy to readback memory. Cached repaints keep the last
 measurement. CPU processing, Qt downsampling and display time are excluded.
 
 The test above also measures a 131,072-triangle grid at 640 × 480 with
@@ -99,6 +115,11 @@ draws on physical hardware, run the following command on a Windows GPU host.
 ```powershell
 .\build-model\Release\dx12_model_test.exe --hardware
 ```
+
+Both modes also time paired skin and exposure edits with and without
+forced depth redraws. They alternate draw order, require byte-identical
+results, and report medians. These measurements isolate depth reuse and
+do not estimate the frame rate during orbit.
 
 This mode fails if no hardware adapter is available. WARP runs on the CPU
 and its measurements cannot predict hardware frame rates.

@@ -327,11 +327,12 @@ void ModelView::paintEvent(QPaintEvent*){
   if(native.uploaded&&(native.resolved.isNull()||native.renderSize!=sizePx||
       native.dpr!=devicePixelRatioF()||!(native.camera==camera))){
    native.resolved={};
-   QImage image(sizePx,QImage::Format_RGBA8888);
-   if(!image.isNull()&&native.renderer.render(image.width(),image.height(),camera,image.bits(),image.bytesPerLine())){
+   const QSize target=(QSizeF(size())*devicePixelRatioF()).toSize();
+   const bool gpuResolve=sizePx==target*2;
+   QImage image(gpuResolve?target:sizePx,gpuResolve?QImage::Format_RGBA8888_Premultiplied:QImage::Format_RGBA8888);
+   if(!image.isNull()&&native.renderer.render(sizePx.width(),sizePx.height(),camera,image.bits(),image.bytesPerLine(),gpuResolve)){
     ++frames_;
-    if(ratio>devicePixelRatioF()){
-     const QSize target=(QSizeF(size())*devicePixelRatioF()).toSize();
+    if(!gpuResolve&&ratio>devicePixelRatioF()){
      image=image.convertToFormat(QImage::Format_ARGB32_Premultiplied).scaled(target,Qt::IgnoreAspectRatio,Qt::SmoothTransformation);
     }
     native.resolved=std::move(image);native.camera=camera;
@@ -414,7 +415,11 @@ void ModelView::overlay(QPainter& p){
   p.drawText(18,52,tr("%1 · %2 × %3").arg(backend_).arg(size.width()).arg(size.height()));
   p.setPen(QColor(226,233,244));
   if(times.milliseconds()>0){
-   p.drawText(18,69,tr("Depth and shadows   %1 ms").arg(times.depth,0,'f',2));
+   const auto passes=native.renderer.depthPasses();
+   const auto depthLabel=native.renderer.stagedCopies()?tr("Setup and depth"):
+     passes.camera&&passes.shadow?tr("Depth and shadows"):
+     passes.camera?tr("Camera depth"):passes.shadow?tr("Shadow depth"):tr("Clears");
+   p.drawText(18,69,tr("%1   %2 ms").arg(depthLabel).arg(times.depth,0,'f',2));
    p.drawText(18,86,tr("Shading   %1 ms").arg(times.shade,0,'f',2));
    p.drawText(18,103,tr("Readback copy   %1 ms").arg(times.copy,0,'f',2));
    p.drawText(18,120,tr("Last draw   %1 ms").arg(times.milliseconds(),0,'f',2));

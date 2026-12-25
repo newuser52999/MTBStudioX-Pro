@@ -3,6 +3,88 @@
 #include <string_view>
 #include <limits>
 
+// Probe the transition from a shallow skin fold to a deep shadow. Move
+// the blocker along the light ray so its projected footprint stays fixed.
+static int skinEdge(mtb::model::Renderer& renderer){
+ using namespace mtb::model;
+ Camera c;c.yaw=c.pitch=0;c.ao=false;c.skin=true;c.skinMaterial=3;
+ Surface s{.7f,.32f,.23f,0,.48f};s.material=3;
+ constexpr unsigned size=301;
+ std::vector<unsigned char> image(size*size*4);
+ std::vector<Vertex> mesh={{-.5f,-.5f,0,s},{.5f,-.5f,0,s},{0,.5f,0,s}};
+ for(auto& v:mesh){v.ny=-.48f;v.nz=1;}
+ auto read=[&]()->int{
+  if(!renderer.upload(mesh)||!renderer.render(size,size,c,image.data(),size*4))return -1;
+  return image[4*(size*size/2)];
+ };
+ const int bright=read();
+ if(bright<1)return 47;
+ int last=bright,steps=0,largest=0;
+ for(int i=2;i<=14;++i){
+  const float y=.01f*i,x=c.keyX*y,z=.48f*y;
+  mesh.resize(3);
+  mesh.insert(mesh.end(),{{x-.035f,y-.012f,z,{}},{x+.035f,y-.012f,z,{}},{x,y+.022f,z,{}}});
+  const int red=read();
+  if(red<0||red>last+1)return 48;
+  largest=std::max(largest,last-red);
+  if(red<last)++steps;
+  last=red;
+ }
+ std::cout<<"DX12 skin shadow red="<<bright<<".."<<last<<" steps="<<steps<<" max_step="<<largest<<"\n";
+ if(bright-last<6||steps<4||largest*2>bright-last)return 49;
+ c.shadow=false;
+ if(read()!=bright)return 50;
+ return 0;
+}
+
+static int resolveAndCache(mtb::model::Renderer& renderer){
+ using namespace mtb::model;
+ constexpr unsigned w=512,h=384,pitch=w*2+16;
+ Camera c;c.yaw=12;c.pitch=18;
+ std::vector<Vertex> mesh={{-.5f,-.5f,0,{}},{.5f,-.5f,0,{}},{0,.5f,0,{}}};
+ std::vector<unsigned char> full(w*h*4),small(pitch*(h/2),73);
+ const DepthPasses all{true,true},nothing{},shadow{true,false},view{false,true};
+ auto frame=[&](DepthPasses expected){
+  return renderer.render(w,h,c,full.data(),w*4)&&renderer.depthPasses()==expected;
+ };
+ if(!renderer.upload(mesh)||!frame(all)||renderer.stagedCopies()!=2)return 51;
+ c.skin=true;c.exposure=.5f;
+ if(!frame(nothing)||renderer.stagedCopies())return 52;
+ c.keyX=.55f;
+ if(!frame(shadow))return 53;
+ c.pitch-=7;
+ if(!frame(view))return 54;
+ c.yaw+=1;
+ if(!frame(all))return 55;
+ const auto bytes=renderer.readbackBytes();
+ if(renderer.render(w-1,h,c,small.data(),pitch,true)||renderer.render(w,h,c,small.data(),w*2-1,true))return 56;
+ auto resolve=[&]{return renderer.render(w,h,c,small.data(),pitch,true);};
+ if(!resolve()||renderer.depthPasses()!=view||renderer.readbackBytes()*4!=bytes)return 57;
+ int edges=0,ground=0;
+ for(unsigned y=0;y<h/2;++y){
+  if(small[y*pitch+2*w]!=73)return 58;
+  for(unsigned x=0;x<w/2;++x){
+   const unsigned at=y*pitch+4*x;
+   unsigned accum[4]={};
+   for(unsigned dy=0;dy<2;++dy)for(unsigned dx=0;dx<2;++dx){
+    const auto i=4*((2*y+dy)*w+2*x+dx);
+    for(unsigned k=0;k<3;++k)accum[k]+=full[i+k]*full[i+3];
+    accum[3]+=255*full[i+3];
+    if(full[i+3]>0&&full[i+3]<255)++ground;
+   }
+   for(unsigned k=0;k<4;++k){
+    const int reference=int((accum[k]+510)/1020);
+    if(std::abs(int(small[at+k])-reference)>1)return 59;
+   }
+   if(small[at+3]&&small[at+3]!=255)++edges;
+  }
+ }
+ if(!ground||!edges||!resolve()||renderer.depthPasses()!=nothing)return 60;
+ std::cout<<"DX12 resolve passed "<<w*h/4<<" pixels including "<<edges
+          <<" translucent, readback bytes="<<bytes<<" -> "<<renderer.readbackBytes()<<"\n";
+ return 0;
+}
+
 // A regular 256 x 256 grid exceeds the old 120,000 triangle cutoff.
 // Report direct queue work separately from CPU overhead and display timing.
 static int measure(mtb::model::Renderer& renderer,bool warp){
@@ -37,6 +119,31 @@ static int measure(mtb::model::Renderer& renderer,bool warp){
           <<" resolution=640x480 warmup=3 samples="<<samples.size()
           <<" queue_median_ms="<<.5*(samples[frames/2-1]+samples[frames/2])
           <<" queue_p95_ms="<<samples[(frames*95+99)/100-1]<<"\n";
+ // Interleave two draws of precisely the same material edit on this queue.
+ // Force both depth passes in the control, then check every byte for parity.
+ std::vector<double> control,reused;
+ std::vector<unsigned char> comparison(pixels.size());
+ for(int i=-2;i<frames;++i){
+  camera.exposure=(i%2)?.5f:0.f;
+  camera.skin=i%3==0;
+  for(int j=0;j<2;++j){
+   const bool refresh=(i%2==0)==(j==0);
+   if(refresh)renderer.invalidateDepth();
+   if(!renderer.render(w,h,camera,(refresh?pixels:comparison).data(),w*4))return 61;
+   if(renderer.depthPasses()!=DepthPasses{refresh,refresh}||renderer.stagedCopies())return 62;
+   const auto ms=renderer.timings().milliseconds();
+   if(ms<=0)return 63;
+   if(i>=0)(refresh?control:reused).push_back(ms);
+  }
+  if(pixels!=comparison)return 64;
+ }
+ auto median=[&](std::vector<double>& values){
+  std::sort(values.begin(),values.end());
+  return .5*(values[frames/2-1]+values[frames/2]);
+ };
+ std::cout<<"DX12 material edit backend="<<(warp?"WARP":"hardware")<<" pairs="<<frames
+          <<" forced_depth_median_ms="<<median(control)<<" reused_depth_median_ms="<<median(reused)
+          <<" identical_pixels=yes\n";
  camera.profile=false;
  if(!renderer.render(w,h,camera,pixels.data(),w*4)||renderer.timings().milliseconds()!=0)return 39;
  return 0;
@@ -51,6 +158,8 @@ int main(int argc,char** argv){
   std::cerr<<"Cannot initialize "<<(hardware?"hardware DX12":"WARP")<<" model renderer\n";
   return 1;
  }
+ if(const int status=skinEdge(renderer))return status;
+ if(const int status=resolveAndCache(renderer))return status;
  if(hardware)return measure(renderer,false);
  const Surface red{1,0,0,0,.65f},green{0,1,0,0,.65f};
  // Draw the nearer triangle first. Painter order would give a green center.
@@ -139,7 +248,7 @@ int main(int argc,char** argv){
  Environment env;
  if(renderer.environment(&env)||!env.load(std::string("#?RGBE\nFORMAT=32-bit_rle_rgbe\n\n-Y 1 +X 1\n")+
      std::string("\010\050\200\203",4))||!renderer.environment(&env))return 25;
- if(!draw()||pixels[center+2]<=pixels[center]+30)return 26;
+ if(!draw()||pixels[center+2]<=pixels[center]+30||renderer.stagedCopies()!=1)return 26;
  if(!renderer.environment(nullptr)||!draw()||pixels[center]!=plain)return 27;
  for(auto& v:mesh){v.nx=-.5f;v.ny=.65f;v.nz=.5f;}
  if(!renderer.upload(mesh)||!draw()||pixels[center]==plain)return 28;

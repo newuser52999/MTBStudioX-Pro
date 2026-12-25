@@ -1,6 +1,7 @@
 #pragma once
 #include "dx12_fence.hpp"
 #include "model_texture.hpp"
+#include "model_depth_cache.hpp"
 #include "hdr_environment.hpp"
 #include <d3dcompiler.h>
 #include <algorithm>
@@ -12,17 +13,6 @@
 #include <vector>
 
 namespace mtb::model {
-struct Camera {
- float yaw=30,pitch=15,distance=2.6f,panX=0,panY=0;
- float floor=-.5f,keyX=-.55f;
- bool metal=false,shadow=true;
- bool ao=true,skin=false;
- float exposure=0; // stops
- float environmentYaw=0;
- unsigned skinMaterial=0; // zero applies the preview to the whole mesh
- bool profile=false;
- bool operator==(const Camera&)const=default;
-};
 struct FrameTimes {
  double depth=0,shade=0,copy=0;
  double milliseconds()const{return depth+shade+copy;}
@@ -37,16 +27,39 @@ class Renderer {
  Ptr<ID3D12CommandAllocator> allocator_;
  Ptr<ID3D12GraphicsCommandList> list_;
  Ptr<ID3D12RootSignature> root_;
- Ptr<ID3D12PipelineState> pipeline_,shadowPipeline_;
+ Ptr<ID3D12PipelineState> pipeline_,shadowPipeline_,floorPipeline_;
  Ptr<ID3D12DescriptorHeap> shadowView_,shadowDepth_;
  Ptr<ID3D12Resource> shadow_,maps_,cameraDepth_,panorama_;
  Ptr<ID3D12DescriptorHeap> cameraDSV_;
  static constexpr UINT shadowSize=1024;
  Ptr<ID3D12DescriptorHeap> rtv_,dsv_;
+ Ptr<ID3D12PipelineState> resolvePipeline_;
+ Ptr<ID3D12Resource> resolved_;
+ D3D12_CPU_DESCRIPTOR_HANDLE resolvedRTV_{};
+ D3D12_GPU_DESCRIPTOR_HANDLE sourceSRV_{};
+ UINT64 readbackBytes_=0;
  Ptr<ID3D12Resource> color_,depth_,readback_,vertices_;
  D3D12_PLACED_SUBRESOURCE_FOOTPRINT layout_{};
  UINT count_=0,indexCount_=0,w_=0,h_=0;
  bool failed_=false;
+ DepthCache cache_;
+ DepthPasses passes_{};
+ // Static assets are staged once. Keep the sources alive through the fence.
+ Ptr<ID3D12Resource> vertexUpload_,mapUpload_,environmentUpload_;
+ bool meshPending_=false,environmentPending_=false;
+ unsigned copies_=0;
+ void stage(Ptr<ID3D12Resource>& asset,Ptr<ID3D12Resource>& upload,D3D12_RESOURCE_STATES state){
+  const auto desc=asset->GetDesc();
+  D3D12_HEAP_PROPERTIES heap{};heap.Type=D3D12_HEAP_TYPE_DEFAULT;
+  Ptr<ID3D12Resource> local;
+  if(FAILED(device_.device()->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&desc,
+       D3D12_RESOURCE_STATE_COPY_DEST,nullptr,IID_PPV_ARGS(&local))))return; // upload remains usable
+  list_->CopyBufferRegion(local.Get(),0,asset.Get(),0,desc.Width);
+  D3D12_RESOURCE_BARRIER barrier{};barrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+  barrier.Transition={local.Get(),0,D3D12_RESOURCE_STATE_COPY_DEST,state};
+  list_->ResourceBarrier(1,&barrier);
+  upload=std::move(asset);asset=std::move(local);++copies_;
+ }
  // Bound to the direct queue. Only allocated on a timing request.
  Ptr<ID3D12QueryHeap> queries_;
  Ptr<ID3D12Resource> ticks_;
@@ -169,7 +182,7 @@ float3 sampleMap(uint id,float2 uv,float2 du,float2 dv,bool srgb){
  }
  return a;
 }
-float visibility(float3 pos,float nl){
+float visibility(float3 pos,float nl,bool skinHere){
  if(shadows==0)return 1;
  uint w,h;depths.GetDimensions(w,h);
  float2 pixel=(pos.xy*float2(.5,-.5)+.5)*float2(w,h);
@@ -180,6 +193,13 @@ float visibility(float3 pos,float nl){
  float2 slope=abs(plane.z)>1e-7?-plane.xy/plane.z:float2(0,0);
  int2 at=int2(floor(pixel));
  float bias=.0006+.0008*(1-nl);
+ // A hard comparison on back-facing skin cuts through the wrapped
+ // diffuse lobe along individual triangle edges. Approximate attenuation
+ // through a thin layer using the separation along the light ray. Fade
+ // the receiver gradient before the projected plane becomes singular.
+ float grazing=1-smoothstep(0,.35,nl);
+ float thickness=lerp(.009,.085,grazing);
+ if(skinHere)slope*=1-grazing;
  float sum=0,weight=0;
  [unroll] for(int y=-1;y<=1;++y)[unroll] for(int x=-1;x<=1;++x){
   int2 sampleAt=clamp(at+int2(x,y),int2(0,0),int2(w,h)-1);
@@ -188,33 +208,50 @@ float visibility(float3 pos,float nl){
   float2 tent=max(0,1.5-abs(delta));
   float tap=tent.x*tent.y;
   weight+=tap;
-  sum+=tap*step(z,depths.Load(int3(sampleAt,0)));
+  float gap=z-depths.Load(int3(sampleAt,0));
+  float lit=skinHere?1-smoothstep(0,thickness,gap):step(gap,0);
+  sum+=tap*lit;
  }
  return weight>0?saturate(sum/weight):1;
 }
 float3 pitch(float3 p){
  return float3(p.x,rotation.z*p.y-rotation.w*p.z,rotation.w*p.y+rotation.z*p.z);
 }
+float3 orbit(float3 p){
+ return float3(rotation.x*p.x+rotation.y*p.z,p.y,rotation.x*p.z-rotation.y*p.x);
+}
+float3 lightSpace(float3 q){
+ return float3((q.xz-q.y*float2(frame.z,.48))/1.35,.5-.8*q.y);
+}
+float4 projectView(float3 v){
+ float w=-v.z;
+ return float4(v.xy*lens.xy+lens.zw*w,w-.05,w);
+}
+// Position-only passes do not fetch UVs, normals or material attributes.
+float4 depthVS(float3 pos:POSITION):SV_POSITION{
+ float3 q=orbit(pos);
+ if(frame.w==2)return float4(lightSpace(q),1);
+ return projectView(pitch(q)-float3(0,0,frame.x));
+}
+float4 floorVS(float3 pos:POSITION):SV_POSITION{
+ float3 q=orbit(pos);
+ q-=(q.y-frame.y)*float3(frame.z,1,.48);
+ float4 clip=projectView(pitch(q)-float3(0,0,frame.x));
+ clip.z=clip.w*.9999;
+ return clip;
+}
+float4 floorPS():SV_TARGET{return float4(.012,.019,.039,.64);}
 P vs(InputVertex v){
- float3 q=float3(rotation.x*v.pos.x+rotation.y*v.pos.z,v.pos.y,
-                 rotation.x*v.pos.z-rotation.y*v.pos.x);
- // Orthographic coordinates along the key ray. Higher y is closer to the light.
- float3 lp=float3((q.xz-q.y*float2(frame.z,.48))/1.35,.5-.8*q.y);
- // Project each triangle along the key light onto the model's support plane.
- if(frame.w>0)q-=(q.y-frame.y)*float3(frame.z,1,.48);
+ float3 q=orbit(v.pos);
  P o;o.view=pitch(q)-float3(0,0,frame.x);
- float w=-o.view.z;
- o.pos=float4(o.view.xy*lens.xy+lens.zw*w,frame.w>0?w*.9999:w-.05,w);
- if(frame.w==2)o.pos=float4(lp,1);
- o.lightPos=lp;o.uv=v.uv;o.maps=v.maps;o.scale=v.scale;
- o.normal=pitch(float3(rotation.x*v.normal.x+rotation.y*v.normal.z,v.normal.y,
-                        rotation.x*v.normal.z-rotation.y*v.normal.x));
+ o.pos=projectView(o.view);
+ o.lightPos=lightSpace(q);o.uv=v.uv;o.maps=v.maps;o.scale=v.scale;
+ o.normal=pitch(orbit(v.normal));
  o.packedMaps=v.packedMaps;o.strength=v.strength;o.materialId=v.materialId;
  o.rgb=v.rgb;o.mr=v.mr;
  return o;
 }
 float4 ps(P p):SV_TARGET {
- if(frame.w>0)return float4(.012,.019,.039,.64);
  float3 dx=ddx(p.view),dy=ddy(p.view);
  float2 du=ddx(p.uv),dv=ddy(p.uv);
  float3 N=normalize(cross(dx,dy));
@@ -265,7 +302,7 @@ float4 ps(P p):SV_TARGET {
  float k=(rough+1)*(rough+1)/8;
  float spec=a2/max(.00001,12.56637*d*d*lerp(nl,1,k)*lerp(nv,1,k));
  float3 key=((1-F)*(1-metal)*base*.64+F*spec)*nl*float3(1.45,1.32,1.18);
- float visible=visibility(p.lightPos,nl);
+ float visible=visibility(p.lightPos,nl,skinHere);
  key*=visible;
  if(skinHere){
   // Approximate shallow scattering with wider red than blue diffuse lobes
@@ -298,11 +335,28 @@ float4 ps(P p):SV_TARGET {
  c*=exp2(exposure);
  return float4(pow(saturate(c/(1+c)),1/2.2),1);
 }
+
+// An exact 2x2 resolve in Qt's premultiplied output representation. This
+// preserves partial coverage over the editor background and ground shadow.
+Texture2D<float4> sourceColor:register(t4);
+float4 resolveVS(uint id:SV_VertexID):SV_POSITION{
+ float2 uv=float2((id<<1)&2,id&2);
+ return float4(uv*float2(2,-2)+float2(-1,1),0,1);
+}
+float4 resolvePS(float4 pos:SV_POSITION):SV_TARGET{
+ int2 start=int2(pos.xy)*2;
+ float4 sum=0;
+ [unroll] for(int y=0;y<2;++y)[unroll] for(int x=0;x<2;++x){
+  float4 c=sourceColor.Load(int3(start+int2(x,y),0));
+  sum+=float4(c.rgb*c.a,c.a);
+ }
+ return sum*.25;
+}
 )hlsl";
 
  bool compile(){
   auto* d=device_.device();
-  D3D12_ROOT_PARAMETER params[4]{};
+  D3D12_ROOT_PARAMETER params[5]{};
   params[0].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
   params[0].Constants={0,0,21};
   params[1].ParameterType=D3D12_ROOT_PARAMETER_TYPE_SRV;
@@ -316,7 +370,11 @@ float4 ps(P p):SV_TARGET {
   params[3].ParameterType=D3D12_ROOT_PARAMETER_TYPE_SRV;
   params[3].Descriptor.ShaderRegister=3;
   params[3].ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
-  signature.NumParameters=4;signature.pParameters=params;
+  D3D12_DESCRIPTOR_RANGE source{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,1,4,0,0};
+  params[4].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+  params[4].DescriptorTable={1,&source};
+  params[4].ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
+  signature.NumParameters=5;signature.pParameters=params;
   Ptr<ID3DBlob> blob,vs,ps;
   if(FAILED(D3D12SerializeRootSignature(&signature,D3D_ROOT_SIGNATURE_VERSION_1,&blob,nullptr))||
      FAILED(d->CreateRootSignature(0,blob->GetBufferPointer(),blob->GetBufferSize(),IID_PPV_ARGS(&root_))))return false;
@@ -356,6 +414,23 @@ float4 ps(P p):SV_TARGET {
   p.NumRenderTargets=1;p.RTVFormats[0]=DXGI_FORMAT_R8G8B8A8_UNORM;p.DSVFormat=DXGI_FORMAT_D32_FLOAT;
   const auto hr=d->CreateGraphicsPipelineState(&p,IID_PPV_ARGS(&pipeline_));
   if(FAILED(hr)){std::fprintf(stderr,"Model pipeline failed: %08lx\n",static_cast<unsigned long>(hr));return false;}
+  Ptr<ID3DBlob> depthVS,floorVS,floorPS;
+  if(!build("depthVS","vs_5_0",&depthVS)||!build("floorVS","vs_5_0",&floorVS)||
+     !build("floorPS","ps_5_0",&floorPS))return false;
+  p.InputLayout={inputs,1};
+  p.VS={floorVS->GetBufferPointer(),floorVS->GetBufferSize()};
+  p.PS={floorPS->GetBufferPointer(),floorPS->GetBufferSize()};
+  if(FAILED(d->CreateGraphicsPipelineState(&p,IID_PPV_ARGS(&floorPipeline_))))return false;
+  Ptr<ID3DBlob> resolveVS,resolvePS;
+  if(!build("resolveVS","vs_5_0",&resolveVS)||!build("resolvePS","ps_5_0",&resolvePS))return false;
+  auto resolve=p;
+  resolve.InputLayout={};resolve.DSVFormat=DXGI_FORMAT_UNKNOWN;
+  resolve.DepthStencilState.DepthEnable=FALSE;
+  resolve.DepthStencilState.DepthWriteMask=D3D12_DEPTH_WRITE_MASK_ZERO;
+  resolve.VS={resolveVS->GetBufferPointer(),resolveVS->GetBufferSize()};
+  resolve.PS={resolvePS->GetBufferPointer(),resolvePS->GetBufferSize()};
+  if(FAILED(d->CreateGraphicsPipelineState(&resolve,IID_PPV_ARGS(&resolvePipeline_))))return false;
+  p.VS={depthVS->GetBufferPointer(),depthVS->GetBufferSize()};
   p.PS={};p.NumRenderTargets=0;p.RTVFormats[0]=DXGI_FORMAT_UNKNOWN;
   return SUCCEEDED(d->CreateGraphicsPipelineState(&p,IID_PPV_ARGS(&shadowPipeline_)));
  }
@@ -364,7 +439,7 @@ float4 ps(P p):SV_TARGET {
   D3D12_DESCRIPTOR_HEAP_DESC h{};h.NumDescriptors=1;h.Type=D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
   if(FAILED(d->CreateDescriptorHeap(&h,IID_PPV_ARGS(&shadowDepth_))))return false;
   if(FAILED(d->CreateDescriptorHeap(&h,IID_PPV_ARGS(&cameraDSV_))))return false;
-  h.NumDescriptors=2;
+  h.NumDescriptors=3;
   h.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;h.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
   if(FAILED(d->CreateDescriptorHeap(&h,IID_PPV_ARGS(&shadowView_))))return false;
   D3D12_HEAP_PROPERTIES heap{};heap.Type=D3D12_HEAP_TYPE_DEFAULT;
@@ -388,9 +463,9 @@ float4 ps(P p):SV_TARGET {
   return SUCCEEDED(device_.device()->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&desc,
    upload?D3D12_RESOURCE_STATE_GENERIC_READ:D3D12_RESOURCE_STATE_COPY_DEST,nullptr,IID_PPV_ARGS(result.ReleaseAndGetAddressOf())));
  }
- bool targets(UINT w,UINT h){
-  if(w==w_&&h==h_)return true;
-  w_=h_=0;
+ bool targets(UINT w,UINT h,bool halfSize){
+  if(w==w_&&h==h_&&halfSize==(resolved_.Get()!=nullptr))return true;
+  w_=h_=0;cache_.resize();
   auto* d=device_.device();
   D3D12_HEAP_PROPERTIES heap{};heap.Type=D3D12_HEAP_TYPE_DEFAULT;
   D3D12_RESOURCE_DESC desc{};desc.Dimension=D3D12_RESOURCE_DIMENSION_TEXTURE2D;
@@ -398,9 +473,22 @@ float4 ps(P p):SV_TARGET {
   desc.Format=DXGI_FORMAT_R8G8B8A8_UNORM;desc.Flags=D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
   if(FAILED(d->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&desc,D3D12_RESOURCE_STATE_RENDER_TARGET,
     nullptr,IID_PPV_ARGS(color_.ReleaseAndGetAddressOf()))))return false;
-  UINT64 bytes=0;
-  d->GetCopyableFootprints(&desc,0,1,0,&layout_,nullptr,nullptr,&bytes);
-  if(!buffer(bytes,false,readback_))return false;
+  resolved_.Reset();
+  auto output=desc;
+  if(halfSize){
+   output.Width/=2;output.Height/=2;
+   if(FAILED(d->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&output,D3D12_RESOURCE_STATE_RENDER_TARGET,
+       nullptr,IID_PPV_ARGS(&resolved_))))return false;
+   resolvedRTV_=rtv_->GetCPUDescriptorHandleForHeapStart();
+   resolvedRTV_.ptr+=d->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
+   d->CreateRenderTargetView(resolved_.Get(),nullptr,resolvedRTV_);
+   const auto offset=2*d->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+   auto cpu=shadowView_->GetCPUDescriptorHandleForHeapStart();cpu.ptr+=offset;
+   sourceSRV_=shadowView_->GetGPUDescriptorHandleForHeapStart();sourceSRV_.ptr+=offset;
+   d->CreateShaderResourceView(color_.Get(),nullptr,cpu);
+  }
+  d->GetCopyableFootprints(&output,0,1,0,&layout_,nullptr,nullptr,&readbackBytes_);
+  if(!buffer(readbackBytes_,false,readback_))return false;
   desc.Format=DXGI_FORMAT_D32_FLOAT;desc.Flags=D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
   if(FAILED(d->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&desc,D3D12_RESOURCE_STATE_DEPTH_WRITE,
     nullptr,IID_PPV_ARGS(depth_.ReleaseAndGetAddressOf()))))return false;
@@ -422,9 +510,9 @@ public:
  bool start(bool warp=false){
   if(device_.active()||!(warp?device_.start_warp():device_.start()))return false;
   auto* d=device_.device();
-  D3D12_DESCRIPTOR_HEAP_DESC heap{};heap.NumDescriptors=1;heap.Type=D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
+  D3D12_DESCRIPTOR_HEAP_DESC heap{};heap.NumDescriptors=2;heap.Type=D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
   if(FAILED(d->CreateDescriptorHeap(&heap,IID_PPV_ARGS(&rtv_))))return false;
-  heap.Type=D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
+  heap.NumDescriptors=1;heap.Type=D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
   return SUCCEEDED(d->CreateDescriptorHeap(&heap,IID_PPV_ARGS(&dsv_)))&&compile()&&createShadow()&&fence_.start(device_)&&
    SUCCEEDED(d->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,IID_PPV_ARGS(&allocator_)))&&
    SUCCEEDED(d->CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,allocator_.Get(),pipeline_.Get(),IID_PPV_ARGS(&list_)))&&
@@ -432,7 +520,7 @@ public:
  }
  bool environment(const Environment* map){
   if(failed_||!list_)return false;
-  if(!map){panorama_.Reset();return true;}
+  if(!map){panorama_.Reset();environmentPending_=false;return true;}
   if(!map->valid())return false;
   Ptr<ID3D12Resource> next;
   const auto bytes=map->rgb.size()*sizeof(float);
@@ -442,7 +530,7 @@ public:
   std::memcpy(data,map->rgb.data(),bytes);
   std::memcpy(static_cast<unsigned char*>(data)+bytes,map->diffuse.data(),sizeof(map->diffuse));
   next->Unmap(0,nullptr);
-  panorama_=std::move(next);return true;
+  environmentPending_=true;panorama_=std::move(next);return true;
  }
  bool upload(const std::vector<Vertex>& mesh,const std::vector<Texture>& textures={},
              const std::vector<unsigned>& indices={}){
@@ -469,17 +557,36 @@ public:
   std::memcpy(data,mesh.data(),bytes);
   if(indexBytes)std::memcpy(static_cast<unsigned char*>(data)+bytes,indices.data(),indexBytes);
   next->Unmap(0,nullptr);
+  meshPending_=true;cache_.invalidate();
   indexCount_=UINT(indices.size());
   maps_=std::move(images);vertices_=std::move(next);count_=UINT(mesh.size());return true;
  }
+ DepthPasses depthPasses()const{return passes_;}
+ void invalidateDepth(){cache_.invalidate();}
+ unsigned stagedCopies()const{return copies_;}
  FrameTimes timings()const{return times_;}
- bool render(UINT w,UINT h,const Camera& c,unsigned char* rgba,size_t stride){
-  times_={};
-  if(!count_||failed_||!rgba||!w||!h||w>4096||h>4096||stride<size_t(w)*4||!device_.active()||!targets(w,h))return false;
+ UINT64 readbackBytes()const{return readbackBytes_;}
+ // w/h specify internal size. With resolve2x, emit half-width, half-height
+ // premultiplied RGBA. The default keeps the straight-alpha API.
+ bool render(UINT w,UINT h,const Camera& c,unsigned char* rgba,size_t stride,bool resolve2x=false){
+  times_={};passes_={};copies_=0;
+  if(resolve2x&&((w|h)&1))return false;
+  const UINT outW=resolve2x?w/2:w,outH=resolve2x?h/2:h;
+  if(!count_||failed_||!rgba||!w||!h||w>4096||h>4096||stride<size_t(outW)*4||
+     !device_.active()||!targets(w,h,resolve2x))return false;
   if(FAILED(allocator_->Reset())||FAILED(list_->Reset(allocator_.Get(),pipeline_.Get())))return false;
   const bool timing=c.profile&&startTiming();
   auto stamp=[&](UINT i){if(timing)list_->EndQuery(queries_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,i);};
   stamp(0);
+  if(meshPending_){
+   stage(vertices_,vertexUpload_,D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER|D3D12_RESOURCE_STATE_INDEX_BUFFER);
+   stage(maps_,mapUpload_,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+   meshPending_=false;
+  }
+  if(environmentPending_){
+   stage(panorama_,environmentUpload_,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+   environmentPending_=false;
+  }
   auto rt=rtv_->GetCPUDescriptorHandleForHeapStart(),ds=dsv_->GetCPUDescriptorHandleForHeapStart();
   const float clear[4]={};
   list_->ClearRenderTargetView(rt,clear,0,nullptr);
@@ -523,8 +630,9 @@ public:
    std::swap(transition.Transition.StateBefore,transition.Transition.StateAfter);
    list_->ResourceBarrier(1,&transition);
   };
-  if(c.shadow)depthPass(shadow_.Get(),shadowDepth_->GetCPUDescriptorHandleForHeapStart(),shadowSize,shadowSize,2);
-  if(c.ao)depthPass(cameraDepth_.Get(),cameraDSV_->GetCPUDescriptorHandleForHeapStart(),w,h,0);
+  const auto required=cache_.required(c);
+  if(required.shadow)depthPass(shadow_.Get(),shadowDepth_->GetCPUDescriptorHandleForHeapStart(),shadowSize,shadowSize,2);
+  if(required.camera)depthPass(cameraDepth_.Get(),cameraDSV_->GetCPUDescriptorHandleForHeapStart(),w,h,0);
   stamp(1);
   params[11]=0;
   list_->OMSetRenderTargets(1,&rt,FALSE,&ds);
@@ -538,28 +646,45 @@ public:
   list_->SetGraphicsRoot32BitConstants(0,20,params,0);
   draw();
   if(c.shadow){
-   list_->SetGraphicsRoot32BitConstant(0,0x3f800000,11);
+   list_->SetPipelineState(floorPipeline_.Get());
    draw();
   }
-  stamp(2);
+  auto* output=color_.Get();
   D3D12_RESOURCE_BARRIER barrier{};barrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-  barrier.Transition={color_.Get(),0,D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_COPY_SOURCE};
+  if(resolve2x){
+   list_->OMSetRenderTargets(1,&resolvedRTV_,FALSE,nullptr);
+   barrier.Transition={color_.Get(),0,D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE};
+   list_->ResourceBarrier(1,&barrier);
+   D3D12_VIEWPORT small{0,0,float(outW),float(outH),0,1};
+   D3D12_RECT region{0,0,LONG(outW),LONG(outH)};
+   list_->RSSetViewports(1,&small);list_->RSSetScissorRects(1,&region);
+   list_->SetPipelineState(resolvePipeline_.Get());
+   list_->SetGraphicsRootDescriptorTable(4,sourceSRV_);
+   list_->DrawInstanced(3,1,0,0);
+   std::swap(barrier.Transition.StateBefore,barrier.Transition.StateAfter);
+   list_->ResourceBarrier(1,&barrier);
+   output=resolved_.Get();
+  }
+  stamp(2);
+  barrier.Transition={output,0,D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_COPY_SOURCE};
   list_->ResourceBarrier(1,&barrier);
   D3D12_TEXTURE_COPY_LOCATION dst{},src{};
   dst.pResource=readback_.Get();dst.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;dst.PlacedFootprint=layout_;
-  src.pResource=color_.Get();src.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+  src.pResource=output;src.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
   list_->CopyTextureRegion(&dst,0,0,0,&src,nullptr);
   std::swap(barrier.Transition.StateBefore,barrier.Transition.StateAfter);list_->ResourceBarrier(1,&barrier);
   stamp(3);
   if(timing)list_->ResolveQueryData(queries_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,4,ticks_.Get(),0);
-  if(FAILED(list_->Close()))return false;
+  if(FAILED(list_->Close())){failed_=true;return false;}
   ID3D12CommandList* commands[]={list_.Get()};device_.queue()->ExecuteCommandLists(1,commands);
   if(!fence_.wait_idle(device_)){failed_=true;return false;}
+  vertexUpload_.Reset();mapUpload_.Reset();environmentUpload_.Reset();
+  cache_.complete(c,required);passes_=required;
   if(timing)readTiming();
   void* data=nullptr;
   if(FAILED(readback_->Map(0,nullptr,&data)))return false;
-  for(UINT y=0;y<h;++y)std::memcpy(rgba+y*stride,static_cast<unsigned char*>(data)+layout_.Offset+
-    size_t(y)*layout_.Footprint.RowPitch,w*4);
+  for(UINT y=0;y<outH;++y)std::memcpy(rgba+y*stride,static_cast<unsigned char*>(data)+layout_.Offset+
+    size_t(y)*layout_.Footprint.RowPitch,outW*4);
   D3D12_RANGE none{0,0};readback_->Unmap(0,&none);
   return true;
  }
