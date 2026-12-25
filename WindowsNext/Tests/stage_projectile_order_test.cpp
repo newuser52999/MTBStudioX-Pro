@@ -217,6 +217,50 @@ int main(){
   }
  }
  std::puts("200 multi-projectile integer-oracle batches passed");
+ // 21. A stored width of one at 2^54 collapses to zero represented
+ // area. The first target is invisible to overlap queries, so a sweep
+ // must pass through it to the later, representable box on either axis.
+ const double far=std::ldexp(1.0,54);
+ int bad=0;
+ for(bool vertical:{false,true})for(bool batch:{false,true}){
+  InteractiveStage s;
+  auto p=pickup(1,far-32,0,far+32,0,8,8);
+  auto flat=box(2,far,0,1,8);
+  auto solid=box(3,far+16,0,8,8);
+  if(vertical){
+   for(auto* obj:{&p,&flat,&solid}){
+    auto& b=obj->visual.bounds;
+    std::swap(b.x,b.y);std::swap(b.width,b.height);
+    std::swap(obj->previous_x,obj->previous_y);
+   }
+  }
+  if(flat.visual.bounds.has_area()||!solid.visual.bounds.has_area()||
+     !s.add(p)||!s.add(flat)||!s.add(solid)||!s.set_motion(1,vertical?0:1,vertical?1:0))return failed(21);
+  bool destroyed=false;
+  if(batch){
+   if(s.resolve_projectile_impacts()!=1||health(s,2)!=100||health(s,3)!=60)++bad;
+  }else if(s.swept_impact(1,2,40,destroyed)||destroyed||health(s,2)!=100||
+           !s.swept_impact(1,3,40,destroyed)||health(s,3)!=60)++bad;
+ }
+ // Check the flying object's area as well. Its Y extent rounds to
+ // zero throughout the horizontal sweep, inside a larger target.
+ {
+  InteractiveStage s;
+  const auto p=pickup(1,0,far,32,far,4,1);
+  const auto t=box(2,12,far-8,4,16);
+  double when=-1;
+  if(!s.add(p)||!s.add(t)||!s.set_motion(1,1,0))return failed(21);
+  if(InteractiveStage::sweep_entry(p,t,when)||when!=-1||
+     s.resolve_projectile_impacts()!=0||health(s,2)!=100)++bad;
+ }
+ // 22. A release starts a fresh path even before the next snapshot.
+ {
+  InteractiveStage s;
+  if(!s.add(pickup(1,0,0,0,0))||!s.add(box(2,40,0,4,4))||
+     !s.pickup(1,7,{0,0,4,4})||!s.release(7,100,0,60,0))return failed(22);
+  if(s.resolve_projectile_impacts()!=0||health(s,2)!=100||s.find(1)->vx!=60)++bad;
+ }
+ if(bad){std::fprintf(stderr,"invalid sweep/release cases: %d\n",bad);return failed(21);}
  std::puts("stage projectile order test passed");
  return 0;
 }

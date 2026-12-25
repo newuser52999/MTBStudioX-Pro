@@ -45,7 +45,9 @@ public:
  }
  bool release(std::uint64_t actor,double x,double y,double vx=0,double vy=0){
  if(!actor||!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(vx)||!std::isfinite(vy)||std::abs(vx)>10000||std::abs(vy)>10000)return false;
- for(auto& o:objects_)if(o.carrier==actor){auto bounds=o.visual.bounds;bounds.x=x;bounds.y=y;if(!bounds.valid())return false;o.carrier=0;o.visual.bounds=bounds;o.vx=vx;o.vy=vy;return true;}return false;
+ for(auto& o:objects_)if(o.carrier==actor){auto bounds=o.visual.bounds;bounds.x=x;bounds.y=y;if(!bounds.valid())return false;o.carrier=0;o.visual.bounds=bounds;
+ // Carrying is not flight. Begin the sweep at the release location.
+ o.previous_x=x;o.previous_y=y;o.vx=vx;o.vy=vy;return true;}return false;
  }
  bool set_motion(std::uint64_t id,double vx,double vy){
  if(!std::isfinite(vx)||!std::isfinite(vy)||std::abs(vx)>10000||std::abs(vy)>10000)return false;
@@ -64,11 +66,17 @@ public:
  }return false;
  }
  bool set_impact_damage(std::uint64_t id,unsigned damage){if(!damage||damage>100000)return false;for(auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Pickup){o.impact_damage=damage;return true;}return false;}
+private:
+ static bool sweep_geometry(const InteractiveObject& p){
+  const auto& end=p.visual.bounds;
+  const scene2d::Bounds start{p.previous_x,p.previous_y,end.width,end.height};
+  return start.has_area()&&end.has_area();
+ }
  // When during this frame's move (previous position to current) projectile p
  // first overlaps t, as a fraction 0..1 of the move. Touching an edge or a
  // corner is not overlapping, as in Bounds::intersects, so a pickup sliding
  // along the top of a crate does not hit it.
- static bool sweep_entry(const InteractiveObject& p,const InteractiveObject& t,double& when){
+ static bool sweep_entry_checked_geometry(const InteractiveObject& p,const InteractiveObject& t,double& when){
  const double dx=p.visual.bounds.x-p.previous_x,dy=p.visual.bounds.y-p.previous_y;
  if(!std::isfinite(dx)||!std::isfinite(dy))return false;
  const double minx=t.visual.bounds.x-p.visual.bounds.width,maxx=t.visual.bounds.x+t.visual.bounds.width;
@@ -77,6 +85,10 @@ public:
  auto slab=[&](double origin,double delta,double lo,double hi){if(delta==0)return origin>lo&&origin<hi;double a=(lo-origin)/delta,b=(hi-origin)/delta;if(a>b)std::swap(a,b);enter=(std::max)(enter,a);leave=(std::min)(leave,b);return enter<leave;};
  if(!slab(p.previous_x,dx,minx,maxx)||!slab(p.previous_y,dy,miny,maxy)||leave<=0||enter>=1)return false;
  when=enter;return true;
+ }
+public:
+ static bool sweep_entry(const InteractiveObject& p,const InteractiveObject& t,double& when){
+  return t.visual.bounds.has_area()&&sweep_geometry(p)&&sweep_entry_checked_geometry(p,t,when);
  }
  bool moved_this_frame(const InteractiveObject& p)const{return p.previous_x!=p.visual.bounds.x||p.previous_y!=p.visual.bounds.y;}
  bool swept_impact(std::uint64_t projectile,std::uint64_t target,unsigned amount,bool& destroyed){
@@ -99,8 +111,10 @@ public:
  std::vector<std::size_t> projectiles,targets;
  for(std::size_t i=0;i<objects_.size();++i){
   const auto& o=objects_[i];
-  if(o.enabled&&!o.carrier&&o.kind==ObjectKind::Pickup&&o.visual.collidable&&(o.vx!=0||o.vy!=0))projectiles.push_back(i);
-  if(o.enabled&&o.kind==ObjectKind::Destructible&&o.visual.collidable)targets.push_back(i);
+  // Check represented area once per object, outside the pair loop.
+  if(o.enabled&&!o.carrier&&o.kind==ObjectKind::Pickup&&o.visual.collidable&&
+     (o.vx!=0||o.vy!=0)&&sweep_geometry(o))projectiles.push_back(i);
+  if(o.enabled&&o.kind==ObjectKind::Destructible&&o.visual.collidable&&o.visual.bounds.has_area())targets.push_back(i);
  }
  // Each moving projectile hits the target its path reaches first, not the
  // first one in the object list: a crate thrown past a near box into a far
@@ -112,7 +126,7 @@ public:
   for(auto target:targets){
    const auto* t=&objects_[target];if(!t->enabled||!t->health)continue;
    double when=2;
-   if(moved_this_frame(*p)){if(!sweep_entry(*p,*t,when))continue;}
+   if(moved_this_frame(*p)){if(!sweep_entry_checked_geometry(*p,*t,when))continue;}
    else if(p->visual.bounds.intersects(t->visual.bounds))when=0;else continue;
    if(when<best_when){best_when=when;best=t->visual.id;}
   }

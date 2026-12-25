@@ -25,7 +25,14 @@ class PhysicsBridge {
  PhysicsProvider provider_=PhysicsProvider::None;
  PhysicsCallbacks callbacks_{};
  double accumulator_=0;
- std::vector<std::uint64_t> stage_body_ids_;
+ // Compare against the last stage pose, not a live provider read. The
+ // provider may already have stepped independently since the last sync.
+ struct StageBody {std::uint64_t id;double x,y;};
+ std::vector<StageBody> stage_bodies_;
+ auto stage_body(std::uint64_t id){
+  return std::find_if(stage_bodies_.begin(),stage_bodies_.end(),
+   [id](const StageBody& body){return body.id==id;});
+ }
  std::vector<std::uint64_t> character_body_ids_;
  struct PlatformPassenger {std::uint64_t character_id=0,platform_id=0;};
  std::vector<PlatformPassenger> platform_passengers_;
@@ -66,7 +73,7 @@ public:
  PhysicsProvider provider()const{return provider_;}
  bool select(PhysicsProvider provider,const PhysicsCallbacks& callbacks){
  // A provider whose clear throws is still let go: the bridge is empty either way.
- if(provider==PhysicsProvider::None){if(provider_!=PhysicsProvider::None&&callbacks_.clear)try{callbacks_.clear();}catch(...){}provider_=provider;callbacks_={};stage_body_ids_.clear();character_body_ids_.clear();platform_passengers_.clear();platform_rises_.clear();platform_rises_fresh_=false;accumulator_=0;return true;}
+ if(provider==PhysicsProvider::None){if(provider_!=PhysicsProvider::None&&callbacks_.clear)try{callbacks_.clear();}catch(...){}provider_=provider;callbacks_={};stage_bodies_.clear();character_body_ids_.clear();platform_passengers_.clear();platform_rises_.clear();platform_rises_fresh_=false;accumulator_=0;return true;}
  if(provider_!=PhysicsProvider::None||!callbacks.complete())return false;
  try{if(!callbacks.ready())return false;}catch(...){return false;}
  provider_=provider;callbacks_=callbacks;accumulator_=0;return true;
@@ -77,7 +84,7 @@ public:
  bool read(std::uint64_t id,PhysicsBodyState& state)const{if(provider_==PhysicsProvider::None||!id)return false;try{PhysicsBodyState next;if(!callbacks_.read_body(id,next)||next.object_id!=id||!std::isfinite(next.x)||!std::isfinite(next.y)||!std::isfinite(next.vx)||!std::isfinite(next.vy))return false;state=next;return true;}catch(...){return false;}}
  struct CharacterContact {std::uint64_t object_id=0;bool grounded=false,blocked_by_door=false;double hazard_damage=0;std::vector<std::uint64_t> hazards;};
  bool register_character(const PhysicsBodyState& body){
- if(provider_==PhysicsProvider::None||!body.object_id||std::find(character_body_ids_.begin(),character_body_ids_.end(),body.object_id)!=character_body_ids_.end()||std::find(stage_body_ids_.begin(),stage_body_ids_.end(),body.object_id)!=stage_body_ids_.end())return false;
+ if(provider_==PhysicsProvider::None||!body.object_id||std::find(character_body_ids_.begin(),character_body_ids_.end(),body.object_id)!=character_body_ids_.end()||stage_body(body.object_id)!=stage_bodies_.end())return false;
  if(!add_body(body))return false;character_body_ids_.push_back(body.object_id);return true;
  }
  bool unregister_character(std::uint64_t id){
@@ -273,14 +280,38 @@ public:
  for(const auto& o:stage.objects()){
  if(!o.enabled||o.carrier||o.kind!=ObjectKind::Pickup)continue;
  current.push_back(o.visual.id);
- if(std::find(stage_body_ids_.begin(),stage_body_ids_.end(),o.visual.id)==stage_body_ids_.end()){
- if(!add_body({o.visual.id,o.visual.bounds.x,o.visual.bounds.y,o.vx,o.vy}))return false;
- stage_body_ids_.push_back(o.visual.id);
- }else if(!set_velocity(o.visual.id,o.vx,o.vy))return false;
+ const auto id=o.visual.id;
+ const auto& bounds=o.visual.bounds;
+ auto body=stage_body(id);
+ if(body!=stage_bodies_.end()){
+  // A pickup can be carried and released between two syncs. Its ID
+  // survives, but integrating from its old position creates a false hit.
+  if(body->x!=bounds.x||body->y!=bounds.y){
+   if(callbacks_.set_position){
+    if(!callbacks_.set_position(id,bounds.x,bounds.y))return false;
+    body->x=bounds.x;body->y=bounds.y;
+   }else{
+    // Providers without teleport support need a new pickup body. Forget
+    // the old registration only after removal so a failed add can retry.
+    if(!callbacks_.remove_body(id))return false;
+    stage_bodies_.erase(body);
+    body=stage_bodies_.end();
+   }
+  }
  }
- for(auto i=stage_body_ids_.begin();i!=stage_body_ids_.end();){
- if(std::find(current.begin(),current.end(),*i)==current.end()){
- if(!callbacks_.remove_body(*i))return false;i=stage_body_ids_.erase(i);
+ if(body==stage_bodies_.end()){
+  // Allocate the tracking entry before registering a provider body.
+  stage_bodies_.push_back({id,bounds.x,bounds.y});
+  if(!add_body({id,bounds.x,bounds.y,o.vx,o.vy})){
+   stage_bodies_.pop_back();
+   return false;
+  }
+ }else if(!set_velocity(id,o.vx,o.vy))return false;
+ }
+ for(auto i=stage_bodies_.begin();i!=stage_bodies_.end();){
+ if(std::find(current.begin(),current.end(),i->id)==current.end()){
+ if(!callbacks_.remove_body(i->id))return false;
+ i=stage_bodies_.erase(i);
  }else ++i;
  }
  return true;
@@ -288,12 +319,15 @@ public:
  }
  bool advance_stage(InteractiveStage& stage,double dt){
  if(!stage.snapshot_motion()||!sync_stage(stage)||!advance(dt))return false;
- for(const auto& o:stage.objects())if(o.enabled&&!o.carrier&&o.kind==ObjectKind::Pickup&&std::find(stage_body_ids_.begin(),stage_body_ids_.end(),o.visual.id)!=stage_body_ids_.end()){
+ for(const auto& o:stage.objects())if(o.enabled&&!o.carrier&&o.kind==ObjectKind::Pickup){
+ auto body=stage_body(o.visual.id);
+ if(body==stage_bodies_.end())return false;
  PhysicsBodyState state;if(!read(o.visual.id,state)||!stage.move(o.visual.id,state.x,state.y)||!stage.set_motion(o.visual.id,state.vx,state.vy))return false;
+ body->x=state.x;body->y=state.y;
  }
  stage.resolve_projectile_impacts();
  return true;
  }
- void reset(){if(provider_!=PhysicsProvider::None&&callbacks_.clear)try{callbacks_.clear();}catch(...){}provider_=PhysicsProvider::None;callbacks_={};stage_body_ids_.clear();character_body_ids_.clear();platform_passengers_.clear();platform_rises_.clear();platform_rises_fresh_=false;accumulator_=0;}
+ void reset(){if(provider_!=PhysicsProvider::None&&callbacks_.clear)try{callbacks_.clear();}catch(...){}provider_=PhysicsProvider::None;callbacks_={};stage_bodies_.clear();character_body_ids_.clear();platform_passengers_.clear();platform_rises_.clear();platform_rises_fresh_=false;accumulator_=0;}
 };
 }
