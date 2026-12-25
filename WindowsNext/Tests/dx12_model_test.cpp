@@ -175,6 +175,23 @@ int main(int argc,char** argv){
  const auto filtered=pixels;
  Texture gray{1,1,{188,188,188,255}};
  if(!renderer.upload(mesh,{gray})||!draw()||pixels!=filtered)return 42;
+ // A steep receiver spans several depth units across the filter kernel.
+ // No part of a single flat face should occlude itself.
+ for(auto& v:mesh){v.surface=white;v.z=.25f*v.y;}
+ c.ao=false;c.shadow=false;
+ if(!renderer.upload(mesh)||!draw())return 43;
+ const auto reference=pixels;
+ c.shadow=true;
+ if(!draw())return 44;
+ int compared=0;
+ for(UINT y=0;y<h;++y)for(UINT x=0;x<w;++x){
+  const size_t i=y*stride+x*4;
+  if(reference[i+3]!=255)continue;
+  ++compared;
+  if(pixels[i]+1<reference[i])return 45;
+ }
+ if(compared<1000)return 46;
+ std::cout<<"DX12 model passed shadow receiver plane on "<<compared<<" pixels\n";
  std::cout<<"DX12 model passed linear-light texture minification\n";
  std::cout<<"DX12 model passed packed occlusion, roughness and metallic channels\n";
  std::cout<<"DX12 model passed HDR, smooth normals, exposure, skin and "<<darkened<<" AO pixels\n";

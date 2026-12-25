@@ -47,8 +47,9 @@ is tone-mapped to SDR. Invalid selections preserve the previous lighting.
 
 DX12 uses a depth buffer and two-sided shading. Lighting combines a
 directional key, sky fill, rim and roughness-dependent specular response.
-A 1024 × 1024 light-space depth map with nine comparison samples shades
-occluded surfaces. A separate projected silhouette grounds the model.
+A 1024 × 1024 light-space depth map uses nine weighted comparisons per
+pixel. Each tap estimates the receiving triangle’s depth at the center of
+the shadow texel to reduce false shadows on sloped surfaces. A separate projected silhouette grounds the model.
 The default reflection shader approximates a studio with sky, floor and softboxes.
 It uses the viewing angle, metallic factor and roughness to vary reflection
 strength and blur. It does not trace other objects in the scene.

@@ -172,14 +172,25 @@ float3 sampleMap(uint id,float2 uv,float2 du,float2 dv,bool srgb){
 float visibility(float3 pos,float nl){
  if(shadows==0)return 1;
  uint w,h;depths.GetDimensions(w,h);
- int2 at=int2((pos.xy*float2(.5,-.5)+.5)*float2(w,h));
- float z=pos.z-.0015-.004*(1-nl);
- float sum=0;
+ float2 pixel=(pos.xy*float2(.5,-.5)+.5)*float2(w,h);
+ // Fit the receiver plane in shadow texel coordinates. Each comparison
+ // needs the depth at its own texel center, especially on curved models.
+ float3 pointLS=float3(pixel,pos.z);
+ float3 plane=cross(ddx(pointLS),ddy(pointLS));
+ float2 slope=abs(plane.z)>1e-7?-plane.xy/plane.z:float2(0,0);
+ int2 at=int2(floor(pixel));
+ float bias=.0006+.0008*(1-nl);
+ float sum=0,weight=0;
  [unroll] for(int y=-1;y<=1;++y)[unroll] for(int x=-1;x<=1;++x){
   int2 sampleAt=clamp(at+int2(x,y),int2(0,0),int2(w,h)-1);
-  sum+=step(z,depths.Load(int3(sampleAt,0)));
+  float2 delta=float2(sampleAt)+.5-pixel;
+  float z=pos.z+clamp(dot(delta,slope),-.03,.03)-bias;
+  float2 tent=max(0,1.5-abs(delta));
+  float tap=tent.x*tent.y;
+  weight+=tap;
+  sum+=tap*step(z,depths.Load(int3(sampleAt,0)));
  }
- return sum/9;
+ return weight>0?saturate(sum/weight):1;
 }
 float3 pitch(float3 p){
  return float3(p.x,rotation.z*p.y-rotation.w*p.z,rotation.w*p.y+rotation.z*p.z);
