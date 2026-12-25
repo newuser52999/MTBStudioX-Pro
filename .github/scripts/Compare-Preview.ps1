@@ -1,4 +1,5 @@
 # Default: A = 92b5515, B = 1a48ca0. With -Streaming: A = 1a48ca0, B = eef5f08.
+# With -Pacing: A = eef5f08, B = 9dd0806 standard, C = 9dd0806 waitable.
 # Use a fresh disposable interactive Windows account. Pass two unpacked
 # release directories. The same verified driver controls both editors.
 [CmdletBinding()]
@@ -7,9 +8,11 @@ param(
     [Parameter(Mandatory)][string]$Current,
     [Parameter(Mandatory)][string]$Output,
     [switch]$Software,
-    [switch]$Streaming
+    [switch]$Streaming,
+    [switch]$Pacing
 )
 $ErrorActionPreference = 'Stop'
+if ($Streaming -and $Pacing) { throw 'Choose one comparison.' }
 function Check-Payload([string]$File, [string]$Expected) {
     $actual = (Get-FileHash -LiteralPath $File -Algorithm SHA256).Hash
     if ($actual -ne $Expected) { throw "Unexpected payload $File" }
@@ -19,7 +22,7 @@ $root = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'MTBStu
 if ((Test-Path -LiteralPath $root) -or (Test-Path -LiteralPath $Output)) { throw 'Use a fresh Windows test account and a new result folder.' }
 $dirs = @{ A=(Resolve-Path -LiteralPath $Previous).Path; B=(Resolve-Path -LiteralPath $Current).Path }
 $editors = @{ A='987c44a8e35a10d86122d4d3768bf49173262df1ec5fca58e8d7fd77aaf5b62c'; B='462e87e9b4bbd3661de1940fed2a3f4161fcb4da57b0ae04a4bbd2b431cbd966' }
-# Keep the 1a48ca0 driver constant in both experiments.
+# Each experiment uses a single pinned driver across all passes.
 $reference = $dirs.B
 $order = @('A','B','B','A','B','A','A','B')
 if ($Streaming) {
@@ -27,8 +30,16 @@ if ($Streaming) {
     $editors = @{ A=$editors.B; B='38e913670bd74c3f03a6d20b935dba278d7d039f41a1144e6feeb95652da09d0' }
     $order = @('A','B','B','A')
 }
+$expectedDriver = '0e97bf47f927b7d34cfc0047c847c426d2191d61586692f5ddcab390d06a5c8f'
+if ($Pacing) {
+    $dirs.C = $dirs.B
+    $editors = @{ A='38e913670bd74c3f03a6d20b935dba278d7d039f41a1144e6feeb95652da09d0'; B='71eb5de6984c1a6e12b65dcfc144bb06252610cbea69545a6bb4125ae18f605f'; C='71eb5de6984c1a6e12b65dcfc144bb06252610cbea69545a6bb4125ae18f605f' }
+    $expectedDriver = '34ba228d1f38dabad390a822b3774f3670a4b4cc82056060e34c6f8e4e888e93'
+    # Rotate each editor through early, middle and late positions.
+    $order = @('A','B','C','B','C','A','C','A','B')
+}
 $driver = Join-Path $reference 'Diagnostics\ai_managed_gui_live_test.exe'
-$driverHash = Check-Payload $driver '0e97bf47f927b7d34cfc0047c847c426d2191d61586692f5ddcab390d06a5c8f'
+$driverHash = Check-Payload $driver $expectedDriver
 $model = Join-Path $dirs.B 'LocalAI\model.gguf'
 $modelHash = Check-Payload $model '041474553fcabfc2a2d67903f9d2c2e50bd92528e670da4f33b5d0ce6e59fd55'
 foreach ($folder in $dirs.Values) {
@@ -41,19 +52,22 @@ $installed = (Get-CimInstance Win32_PhysicalMemory | Measure-Object Capacity -Su
 if (!$Software -and $installed -ne 32GB) { throw 'Cannot confirm exactly 32 GiB installed RAM.' }
 $Output = (New-Item -ItemType Directory -Path $Output).FullName
 $prior = $env:MTB_DX12_REQUIRE_RADEON_890M
+$priorPacing = $env:MTB_DX12_FRAME_PACING
+$priorProbe = $env:MTB_DX12_PACING_TEST
 $session = [guid]::NewGuid().ToString()
 try {
     if (!$Software) { $env:MTB_DX12_REQUIRE_RADEON_890M = '1' }
+    $env:MTB_DX12_PACING_TEST = if ($Pacing) { '1' } else { '0' }
     $controllers = @(Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion)
     [ordered]@{ session=$session; host=$env:COMPUTERNAME; os=[Environment]::OSVersion.VersionString
         cpu=(Get-CimInstance Win32_Processor | Select-Object -First 1).Name; ram=$installed
-        controllers=$controllers; mode=$mode; streaming=[bool]$Streaming; driver=$driverHash; model=$modelHash
+        controllers=$controllers; mode=$mode; streaming=[bool]$Streaming; pacing=[bool]$Pacing; driver=$driverHash; model=$modelHash
     } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath "$Output/host.json" -Encoding UTF8
-    # Balance the two possible orders across adjacent pairs.
     $number = 0
     foreach ($key in $order) {
         $number++
         $label = "$number-$key"
+        $env:MTB_DX12_FRAME_PACING = if ($key -eq 'C') { 'waitable' } else { 'standard' }
         $exe = Join-Path $dirs[$key] 'MTBStudioX Pro.exe'
         $hash = Check-Payload $exe $editors[$key]
         if (Test-Path -LiteralPath $root) { throw 'Profile already exists.' }
@@ -74,6 +88,27 @@ try {
         }
         $rows = @(Import-Csv -LiteralPath "$Output/$label/performance-stages.csv")
         if ($rows.Count -ne 240) { throw "Incomplete timing export in $label" }
+        if ($Pacing) {
+            $probes = @(Import-Csv -LiteralPath "$Output/$label/playback-ui.csv")
+            $playback = @(Import-Csv -LiteralPath "$Output/$label/playback-performance-stages.csv")
+            if ($text -notmatch 'PASS 10 second playback' -or $probes.Count -lt 100 -or $playback.Count -lt 20) {
+                throw "Incomplete playback capture in $label"
+            }
+            if ($key -ne 'A') {
+                foreach ($prefix in @('', 'playback-')) {
+                    $times = @(Import-Csv -LiteralPath "$Output/$label/${prefix}performance-cadence.csv")
+                    $expected = if ($prefix) { $playback } else { $rows }
+                    if ($times.Count -ne $expected.Count) { throw "Inconsistent timing rows in $label" }
+                    for ($j=0; $j -lt $times.Count; $j++) {
+                        if ($times[$j].frame_ms -ne $expected[$j].frame_ms -or $times[$j].frame -ne $expected[$j].frame) {
+                            throw "Unpaired timing row in $label"
+                        }
+                        if ($key -eq 'B' -and $times[$j].paced -ne '0') { throw 'Unexpected waitable control' }
+                    }
+                    if ($key -eq 'C' -and $times[-1].paced -ne '1') { Write-Warning "Pacing fallback in $label" }
+                }
+            }
+        }
         [pscustomobject]@{ session=$session; host=$env:COMPUTERNAME; pass=$label; hash=$hash
             start=$start.ToString('o'); end=[datetime]::UtcNow.ToString('o'); frames=$rows.Count
         } | Export-Csv -NoTypeInformation -Append -LiteralPath "$Output/passes.csv"
@@ -83,4 +118,6 @@ try {
     }
 } finally {
     $env:MTB_DX12_REQUIRE_RADEON_890M = $prior
+    $env:MTB_DX12_FRAME_PACING = $priorPacing
+    $env:MTB_DX12_PACING_TEST = $priorProbe
 }
