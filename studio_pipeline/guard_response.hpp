@@ -66,7 +66,9 @@ public:
         if(age<reaction_||answered_)return std::nullopt;
         const auto state=observe(match,positions,blockAge_!=0);
         const unsigned move=martial::current(match,1);
-        const bool avoided=history&&move==martial::palm&&!tookDamage_&&state[ActiveLeft]<=0;
+        // A clean miss of any technique can leave an opening. Use the end
+        // of its active window as the start of the usual counter delay.
+        const bool avoided=history&&!tookDamage_&&state[ActiveLeft]<=0;
         if(!blockAge_&&state[ActiveLeft]<=0&&!avoided)return std::nullopt;
         if(match.attacking(2))return pad(Wait,positions);
         if(move==martial::palm&&!avoided){

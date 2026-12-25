@@ -71,6 +71,31 @@ extra delay starts after contact. A deterministic sequence varies reactions
 and counter attempts within a round. Extra Hard reacts faster than a person.
 It cannot read future controller input. Training and evaluation use scripts.
 
+## Guard bait and changes of pace
+
+When a player answers a block or attacks into a palm break, the AI watches
+the strike through its last active frame. For the next two seconds it can
+jab while stepping out of counter range. It keeps the jab in reach during
+startup and retreats farther against a history of successful side kicks.
+After any clean miss it can punish the recovery within its usual delay,
+counter chance, range and startup constraints.
+
+The AI links attacks separated by at most 96 ticks between the ends of
+their active windows. Easy needs three such attacks to switch to the
+retreating jab, Normal two, Hard and Extra Hard one. After two attacks
+the AI can guard during the last 12, 24, 36 or 48 ticks of its rest,
+respectively. Two consecutive guarded contacts without retaliation clear
+these reads so a player returning to sustained guard can face a break.
+Short-term reads reset each round. F2 disables this adaptation and the
+habit history. The player file format is unchanged.
+
+The player_learning_test runs 200 bouts per script and level.
+The sparring_switch_test alternates defense with attack bursts in 100
+bouts per script and level. Both check for timeouts, separation and
+new observations. The bundled policy must beat the previous live
+opponent's guard-bait results at every level, including against a rush.
+Run sparring_endurance_test with `--learn` or `--switch` for the CSVs.
+
 ## Learning how to open a guard
 
 The neutral network picks an attack opportunity. The attack selector uses

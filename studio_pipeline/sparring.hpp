@@ -42,6 +42,7 @@ class Opponent {
     pressure::Reads reads_;
     players::Memory* memory_=nullptr;
     players::Exchange exchange_;
+    bool spacedJab_=false;
     const players::Habits* history()const{
         return memory_&&memory_->enabled()&&defense_?&memory_->get(unsigned(level_)):nullptr;
     }
@@ -81,7 +82,7 @@ public:
         reset();
     }
     void reset(){
-        response_={};sequence_={};reads_={};exchange_={};
+        response_={};sequence_={};reads_={};exchange_={};spacedJab_=false;
         blocks_=counters_=breaks_=0;
         count_=0;recovery_=next_=0;
         previous_attack_=false;
@@ -98,7 +99,20 @@ public:
         const auto& tuning=profile(level_);
         if(defense_){
             reads_.watch(match);
-            const auto react=response_.choose(match,positions,tuning.timing,history());
+            const auto* habits=history();
+            const auto react=response_.choose(match,positions,tuning.timing,habits);
+            if(!match.attacking(2))spacedJab_=false;
+            // A jab can move at normal walking speed. Stay in reach until
+            // contact, then make space for the expected reply.
+            if(habits&&spacedJab_&&martial::current(match,2)==1){
+                Pad step{};
+                step.connected=true;
+                const bool startup=match.move_age(2)<=martial::moves[1].begin;
+                const double escape=habits->replies[2].likely(2)?76.:64.;
+                const double target=startup?55.:escape;
+                if(pressure::gap(positions)<target)step.lx=positions[0].x>positions[1].x?-1.:1.;
+                return step;
+            }
             if(react){
                 // A visible threat overrides uncommitted plans. An attack already
                 // in progress must finish normally, just as it does for P1.
@@ -106,6 +120,16 @@ public:
                 next_=0;held_={};
                 if(react->buttons&martial::attacks)recovery_=tuning.restTicks;
                 return *react;
+            }
+            // Anticipate another strike only in the final part of a rest.
+            // A committed move and the normal response policy take priority.
+            const int coverTicks=12*(1+int(level_));
+            if(habits&&exchange_.pressing()&&recovery_>0&&recovery_<=coverTicks&&!match.attacking(2)){
+                held_={};
+                held_.connected=true;
+                held_.buttons=guard;
+                next_=0;
+                return held_;
             }
             if(sequence_.active()){
                 const auto pad=sequence_.step(match,positions);
@@ -134,6 +158,13 @@ public:
             // The neutral network decides when to attack. Higher levels
             // consult the rollout scores more often when choosing how.
             const auto* habits=history();
+            if(habits&&exchange_.threatened(unsigned(level_))){
+                ++count_;
+                spacedJab_=true;
+                held_.buttons=strike;
+                recovery_=tuning.restTicks;
+                return held_;
+            }
             const bool useRead=habits&&players::exploit(unsigned(level_),count_)&&habits->guard.likely(2);
             if(defense_&&(count_%3>=3-tuning.adaptivePerThree||useRead)){
                 ++count_;

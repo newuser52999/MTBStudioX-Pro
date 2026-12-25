@@ -7,16 +7,42 @@ namespace mtb::players {
 // guard is meaningful. An idle match, a paused match or a menu input is not.
 class Exchange {
     unsigned held_=0,recent_=0,move_=0,counter_=0;
+    // Keep short-term reads separate from the persisted player averages.
+    // At 120 Hz, a reply is relevant for two seconds and rushes link
+    // attacks whose active intervals end within 0.8 seconds of each other.
+    bool responding_=false;
+    unsigned retaliation_=0,pressure_=0,streak_=0;
     unsigned replyWindow_=0,replyMove_=0;
     double start_=0;
     bool timing_=false,palmHit_=false;
 public:
+    bool threatened(unsigned tier)const{
+        constexpr unsigned needed[]={3,2,1,1};
+        return retaliation_||streak_>=needed[tier];
+    }
+    bool pressing()const{return pressure_&&streak_>=2;}
     bool heldTwice()const{return held_>=2;}
     void record(Memory& memory,unsigned level,const fighting::MatchRuntime& m,
                 const martial::Bounds& before,const martial::Bounds& after,
                 const martial::Impacts& hits,bool counterPending){
         if(!memory.enabled())return;
-        if(m.move_age(1)==1)held_=0;
+        if(retaliation_)--retaliation_;
+        if(pressure_){
+            --pressure_;
+            if(!pressure_)streak_=0;
+        }
+        if(m.move_age(1)==1){
+            responding_=replyWindow_||martial::current(m,2)==martial::palm;
+            held_=0;
+        }
+        // Classify at startup but act on it only after the active frames.
+        if(m.attacking(1)&&m.move_age(1)==martial::moves[martial::current(m,1)].end){
+            if(responding_)retaliation_=240;
+            else {
+                pressure_=96;
+                if(streak_<3)++streak_;
+            }
+        }
         const auto* player=m.roster().active_health(1);
         if(m.move_age(1)==1||(player&&player->blocking)||before[0].x!=after[0].x)recent_=120;
         else if(recent_)--recent_;
@@ -66,6 +92,7 @@ public:
         if(!counterPending)timing_=false;
         if(!counterPending&&hit.damage){
             held_=hit.blocked?held_+1:0;
+            if(heldTwice())retaliation_=pressure_=streak_=0;
             memory.learn(level,[&](Habits& h){
                 h.guard.add(hit.blocked||hit.broken);
                 if(strike==martial::palm){

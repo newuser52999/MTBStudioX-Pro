@@ -7,7 +7,9 @@ int main(int argc,char** argv){
     fighting::MatchRuntime m;
     sparring::Positions boxes{};
     sparring::Bout bout(m,boxes);
-    const bool live=argc>1&&std::string(argv[argc-1])=="--learn";
+    const std::string mode=argc>1?argv[argc-1]:"";
+    const bool alternating=mode=="--switch";
+    const bool live=alternating||mode=="--learn";
     const bool custom=argc==(live?3:2);
     bout.start(custom?argv[1]:"");
     if(bout.custom()!=custom)return 1;
@@ -15,14 +17,19 @@ int main(int argc,char** argv){
     if(live)bout.attach(&memory);
     std::cout<<"level,script,wins,losses,timeouts,blocked,counters,breaks\n";
     unsigned timeouts=0;
+    bool improved=true;
+    const unsigned rounds=alternating?100:200;
+    // Reference wins for the previous live policy (a353add), same seeds.
+    constexpr unsigned bait[]={0,0,57,77},rush[]={5,48,102,160};
+    constexpr unsigned switching[]={1,45,71,85};
     for(unsigned level=0;level<4;++level)for(unsigned style=0;style<3;++style){
         unsigned won=0,lost=0,timed=0,blocks=0,counters=0,breaks=0;
         bout.set_difficulty(sparring::Difficulty(level));
         const auto events=memory.get(level).events;
-        for(unsigned n=0;n<200;++n){
+        for(unsigned n=0;n<rounds;++n){
             bout.restart();bout.paused=false;
             if(n%2)std::swap(boxes[0],boxes[1]);
-            std::mt19937 gen(308331+n+2000*style);
+            std::mt19937 gen((alternating?927113:308331)+n+2000*style);
             unsigned wait=2+gen()%10;
             unsigned reaction=2+gen()%12;
             unsigned range=64+gen()%36;
@@ -32,7 +39,11 @@ int main(int argc,char** argv){
                 const auto id=martial::current(m,2);
                 const unsigned age=m.move_age(2);
                 const bool observed=id&&age>=reaction;
-                const bool change=style==2&&t>=transition;
+                // Repeated switches between defense and random attack bursts.
+                // Drop a queued attack on return to defense.
+                const unsigned period=transition/2;
+                const bool change=alternating?(t/period)%2==1:style==2&&t>=transition;
+                if(alternating&&!change&&t>0&&t%period==0)due=5000;
                 const bool slip=observed&&id==martial::palm&&!change;
                 const bool back=slip&&age<=martial::moves[id].begin;
                 const bool left=boxes[0].x>boxes[1].x;
@@ -41,7 +52,7 @@ int main(int argc,char** argv){
                     bout.keys.left=left!=back;
                     bout.keys.right=!bout.keys.left;
                 }
-                if(style==0){
+                if(style==0&&!change){
                     // Block on reaction, walk out of the palm, punish hits and misses.
                     bout.keys.block=observed&&!slip&&age<=martial::moves[id].end;
                     if(observed&&age==martial::moves[id].end+1&&due>t+wait)due=t+wait;
@@ -55,7 +66,7 @@ int main(int argc,char** argv){
                 }
                 if(t==due){
                     bout.keys.block=false;
-                    const auto move=change?1+gen()%5:style==1?3:1;
+                    const auto move=change?1+gen()%5:style==1?3:alternating?5:1;
                     if(move==1)bout.keys.attack=true;
                     else bout.keys.technique=move;
                 }
@@ -72,9 +83,16 @@ int main(int argc,char** argv){
         }
         if(live&&memory.get(level).events<=events)return 4;
         timeouts+=timed;
-        std::cout<<level+1<<','<<(style==0?"reaction":style==1?"guard bait":"guard then rush")
+        if(live&&!custom){
+            if(style==1&&won<=(alternating?switching[level]:bait[level]))improved=false;
+            if(!alternating&&style==2&&won<=rush[level])improved=false;
+        }
+        constexpr const char* steady[]={"reaction","guard bait","guard then rush"};
+        constexpr const char* switched[]={"react-switch","bait-switch","kick-switch"};
+        std::cout<<level+1<<','<<(alternating?switched[style]:steady[style])
             <<','<<won<<','<<lost<<','<<timed<<','<<blocks<<','<<counters<<','<<breaks<<std::endl;
     }
     if(timeouts)std::cerr<<timeouts<<" matches did not finish within 30 simulated seconds\n";
-    return timeouts?3:0;
+    if(!improved)std::cerr<<"Guard bait or rush wins fell to the previous policy baseline. Check the affected row above.\n";
+    return timeouts?3:improved?0:5;
 }

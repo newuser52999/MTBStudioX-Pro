@@ -88,6 +88,36 @@ int main(int argc,char** argv){
         bout.attach(&memory);
         std::cout<<"Level "<<level+1<<" keyboard and controller replies reloaded, guard broken\n";
     }
+    // Use real commands outside contact range. Rush anticipation must
+    // depend on completed active windows and decay with simulation time.
+    {
+        fighting::MatchRuntime drill;
+        drill.reset(fighting::TeamSize::Solo,1000,true);
+        martial::install(drill);
+        auto positions=p;
+        positions[0].x=100;positions[1].x=500;
+        players::Exchange read;
+        players::Memory local;
+        unsigned completed=0;
+        for(unsigned tick=1;tick<=180;++tick){
+            std::array<sparring::Pad,2> pads{};
+            pads[0].connected=true;
+            if(tick==1||tick==31||tick==61)pads[0].buttons=sparring::strike;
+            const auto previous=positions;
+            auto hits=martial::step(drill,positions,tick,pads);
+            read.record(local,0,drill,previous,positions,hits,false);
+            if(drill.move_age(1)==martial::moves[1].end)++completed;
+            if(tick<=70){
+                CHECK(read.threatened(0)==(completed>=3));
+                CHECK(read.threatened(1)==(completed>=2));
+                CHECK(read.threatened(2)==(completed>=1));
+                CHECK(read.threatened(3)==(completed>=1));
+                CHECK(read.pressing()==(completed>=2));
+            }
+        }
+        CHECK(completed==3&&!read.pressing()&&!read.threatened(3));
+        CHECK(!local.get(0).events);
+    }
     CHECK(fs::file_size(file)<4096);
     memory.clear(1);memory.enable(false);
     CHECK(memory.flush());
