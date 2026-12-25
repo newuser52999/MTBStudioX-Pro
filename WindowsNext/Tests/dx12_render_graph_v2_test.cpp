@@ -219,6 +219,8 @@ int renderer(Gpu& g, const std::vector<char>& code) {
   l->ClearRenderTargetView(t.depth, depth, 0, nullptr);
   l->ClearRenderTargetView(t.motion, zero, 0, nullptr);
   l->ClearRenderTargetView(t.reactive, zero, 0, nullptr);
+  const float facing[4] = {0, 0, 1, 0};
+  if (t.normal.ptr) l->ClearRenderTargetView(t.normal, facing, 0, nullptr);
  };
  const auto matches = [&]() {
   if (!run_now(g, [&](ID3D12GraphicsCommandList* l) {
@@ -247,15 +249,28 @@ int renderer(Gpu& g, const std::vector<char>& code) {
   return worst <= 0.01f;
  };
 
+ mtb::memory::MtbUmaMemoryManager ledger;
+ mtb::memory::UmaManagerConfig budget;
+ budget.platform.estimated_gpu_cap_bytes = 1ull << 30;
+ REQUIRE(ledger.initialize(budget), 41);
  Dx12LsrRenderer renderer_;
  for (const Q queue : {Q::Compute, Q::Graphics}) {
   Dx12LsrRenderer::Config config;
   config.render_width = 64; config.render_height = 48; config.upscale_queue = queue; config.frames_in_flight = 3;
+  config.normals = queue == Q::Compute;
+  config.ledger = &ledger;
   REQUIRE(renderer_.start(g.device.Get(), code.data(), code.size(), config, output.Get(), S::Common), 42);
   for (int i = 0; i < 10; ++i)
    REQUIRE(renderer_.render(g.graphics.Get(), g.compute.Get(), false, false, 1.0f, scene) == RgStatus::Ok, 43);
   REQUIRE(renderer_.last_frame().reset == kResetNone, 44);
   REQUIRE(renderer_.wait_idle() == RgStatus::Ok && matches(), 45);
+  REQUIRE(ledger.telemetry().gpu_allocated_bytes > renderer_.graph()->transient_bytes(), 54);
+  std::printf("tracked GPU bytes=%llu\n", static_cast<unsigned long long>(ledger.telemetry().gpu_allocated_bytes));
+  // An exposure change must not change the output of an HDR frame.
+  for (const float e : {1.0f, 1.0f, 4.0f, 0.25f})
+   REQUIRE(renderer_.render(g.graphics.Get(), g.compute.Get(), true, false, e, scene) == RgStatus::Ok, 55);
+  REQUIRE(renderer_.wait_idle() == RgStatus::Ok && matches(), 56);
+  REQUIRE(renderer_.render(g.graphics.Get(), g.compute.Get(), false, false, 1.0f, scene) == RgStatus::Ok, 57);
   colour[0] = 0.9f;
   REQUIRE(renderer_.render(g.graphics.Get(), g.compute.Get(), false, true, 1.0f, scene) == RgStatus::Ok, 46);
   REQUIRE(renderer_.last_frame().reset == kResetCameraCut && renderer_.wait_idle() == RgStatus::Ok && matches(), 47);
@@ -268,6 +283,8 @@ int renderer(Gpu& g, const std::vector<char>& code) {
   REQUIRE(renderer_.wait_idle() == RgStatus::Ok && matches(), 53);
   colour[0] = 0.25f;
  }
+ renderer_.stop();
+ REQUIRE(ledger.telemetry().gpu_allocated_bytes == 0, 58);
  return 0;
 }
 

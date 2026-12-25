@@ -68,7 +68,7 @@ struct Rgba { float r, g, b, a; };
 
 // Runs `frames` frames on both sides and returns 0, or a failure code.
 int compare(mtb::Dx12Device& d, mtb::Dx12Fence& fence, const std::vector<char>& code, const Scene& scene, int rw, int rh,
-            int frames, bool hdr, bool reactive, const char* name) {
+            int frames, bool hdr, bool reactive, const char* name, bool extras = false) {
     constexpr int ow = 160, oh = 112;
     const UINT w = static_cast<UINT>(rw), h = static_cast<UINT>(rh);
     mtb::Dx12TemporalUpscaler pass;
@@ -77,6 +77,8 @@ int compare(mtb::Dx12Device& d, mtb::Dx12Fence& fence, const std::vector<char>& 
     REQUIRE(make(d.device(), DXGI_FORMAT_R32G32B32A32_FLOAT, w, h, false, color) && make(d.device(), DXGI_FORMAT_R32_FLOAT, w, h, false, depth) &&
             make(d.device(), DXGI_FORMAT_R32G32_FLOAT, w, h, false, motion) && make(d.device(), DXGI_FORMAT_R32_FLOAT, w, h, false, mask) &&
             make(d.device(), DXGI_FORMAT_R32G32B32A32_FLOAT, ow, oh, true, output), 11);
+    Texture normals;
+    REQUIRE(make(d.device(), DXGI_FORMAT_R16G16B16A16_SNORM, w, h, false, normals), 23);
     ComPtr<ID3D12CommandAllocator> allocator;
     ComPtr<ID3D12GraphicsCommandList> list;
     REQUIRE(SUCCEEDED(d.device()->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, IID_PPV_ARGS(&allocator))) &&
@@ -102,7 +104,21 @@ int compare(mtb::Dx12Device& d, mtb::Dx12Fence& fence, const std::vector<char>& 
         }
         auto in = f.inputs();
         if (reactive) in.reactive = mask_values.data();
+        // `extras`: exposure changes every few frames and a band of normals turns.
+        std::vector<Rgb> facing(f.color.size(), Rgb{0, 0, 1});
+        std::vector<std::int16_t> facing_packed(f.color.size() * 4, 0);
+        if (extras) {
+            settings.exposure = k < 6 ? 1.f : k < 11 ? 0.5f : 3.f;
+            for (std::size_t i = 0; i < facing.size(); ++i) {
+                if (i % w < w / 3 && (k / 5) % 2) facing[i] = {1, 0, 0};
+                facing_packed[i * 4] = static_cast<std::int16_t>(facing[i].r * 32767.f);
+                facing_packed[i * 4 + 2] = static_cast<std::int16_t>(facing[i].b * 32767.f);
+            }
+            in.normal = facing.data();
+        }
         REQUIRE(reference.upscale(in, settings, expected) == ResolveStatus::Ok, 13);
+        REQUIRE(fill(normals, facing_packed.data(), 8, w, h), 24);
+        copy(list.Get(), normals, true);
 
         REQUIRE(fill(color, packed.data(), sizeof(Rgba), w, h) && fill(depth, f.depth.data(), 4, w, h) &&
                 fill(motion, f.motion.data(), 8, w, h) && fill(mask, mask_values.data(), 4, w, h), 14);
@@ -110,6 +126,7 @@ int compare(mtb::Dx12Device& d, mtb::Dx12Fence& fence, const std::vector<char>& 
         mtb::Dx12TemporalUpscaler::Frame frame{};
         frame.color = color.gpu.Get(); frame.depth = depth.gpu.Get(); frame.motion = motion.gpu.Get();
         frame.reactive = reactive ? mask.gpu.Get() : nullptr; frame.output = output.gpu.Get();
+        frame.normal = extras ? normals.gpu.Get() : nullptr;
         frame.render_width = w; frame.render_height = h; frame.jitter = f.jitter;
         REQUIRE(pass.record(list.Get(), frame, settings), 15);
         copy(list.Get(), output, false);
@@ -165,5 +182,6 @@ int main(int argc, char** argv) {
     if (const int r = compare(d, fence, code, {Kind::Camera, 1.37f, 0.43f}, 107, 75, 16, false, false, "pan 1.5x")) return r;
     if (const int r = compare(d, fence, code, {Kind::Object, 2.1f, 0.3f}, 53, 37, 16, false, true, "object 3x")) return r;
     if (const int r = compare(d, fence, code, {Kind::Lighting, 0, 0, 8}, 80, 56, 16, true, false, "HDR lighting")) return r;
+    if (const int r = compare(d, fence, code, {Kind::Camera, 0.9f, 0.2f}, 80, 56, 16, true, false, "HDR exp+normals", true)) return r;
     return 0;
 }

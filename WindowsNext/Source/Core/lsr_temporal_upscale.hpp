@@ -22,6 +22,9 @@
 //     the current 3x3 block; the more it had to move, the less it weighs.
 //     History whose local mean brightness no longer matches is dropped, so a
 //     lighting change does not linger inside the box.
+//  Optional normals add a second disocclusion test: history is rejected when
+//  every previous sample around the point faced another way. With linear HDR,
+//  `exposure` scales colour before the tone map and history follows changes.
 //  5. Weighted blend; the accumulated weight is stored in history alpha.
 //
 // Conventions (the same as the FSR API, so one renderer can feed either):
@@ -82,6 +85,9 @@ struct UpscaleInputs {
     const Motion2* motion{nullptr};
     // Optional, render resolution, [0, 1]: 1 ignores history (particles, screens).
     const float* reactive{nullptr};
+    // Optional, render resolution: unit surface normals (xyz in r, g, b), one
+    // space for both frames (world space). Zero or non-finite never rejects.
+    const Rgb* normal{nullptr};
     Jitter2 jitter{};
     bool reset{false};
 };
@@ -93,13 +99,17 @@ struct UpscaleSettings {
     float gamma_moving{1.5f};
     float depth_tolerance{0.05f};   // relative, [0, 1)
     bool hdr{false};                // linear HDR input: blend tone-mapped
+    float exposure{1.f};            // HDR only, > 0: applied before the tone map
+    float normal_tolerance{0.8f};   // minimum cosine to the previous normal, [-1, 1]
 };
 
 [[nodiscard]] inline bool valid_settings(const UpscaleSettings& s) noexcept {
     return std::isfinite(s.max_weight_static) && s.max_weight_static >= 1.f && std::isfinite(s.max_weight_moving) &&
            s.max_weight_moving >= 1.f && std::isfinite(s.gamma_static) && s.gamma_static > 0.f &&
            std::isfinite(s.gamma_moving) && s.gamma_moving > 0.f && std::isfinite(s.depth_tolerance) &&
-           s.depth_tolerance >= 0.f && s.depth_tolerance < 1.f;
+           s.depth_tolerance >= 0.f && s.depth_tolerance < 1.f && std::isfinite(s.exposure) &&
+           s.exposure >= 1.f / 65536.f && s.exposure <= 65536.f && std::isfinite(s.normal_tolerance) &&
+           s.normal_tolerance >= -1.f && s.normal_tolerance <= 1.f;
 }
 // Shared by the CPU reference and the DX12 pass.
 [[nodiscard]] inline bool valid_upscale_sizes(int rw, int rh, int ow, int oh) noexcept {
@@ -113,6 +123,7 @@ struct UpscaleStats {
     std::size_t accumulated{0};
     std::size_t rejected_offscreen{0};
     std::size_t rejected_depth{0};
+    std::size_t rejected_normal{0};
     std::size_t no_history{0};      // the history there held no samples
     std::size_t invalid_input{0};   // no usable current sample
     bool full_reset{false};
@@ -134,6 +145,7 @@ public:
         const std::size_t on = static_cast<std::size_t>(ow) * static_cast<std::size_t>(oh);
         UpscaleStats st{};
         st.full_reset = in.reset || !published_ || width_ != ow || height_ != oh || hdr_ != s.hdr;
+        exposure_ratio_ = st.full_reset ? 1.f : s.exposure / prev_exposure_;
         std::vector<Texel> next(on);
         std::vector<Rgb> result(on);
         const float sx = static_cast<float>(rw) / static_cast<float>(ow);
@@ -144,12 +156,17 @@ public:
                 const std::size_t i = index(x, y, ow);
                 const Texel t = resolve(in, s, x, y, sx, sy, st);
                 next[i] = t;
-                result[i] = s.hdr ? tone_unmap(t.c) : t.c;
+                Rgb value = s.hdr ? tone_unmap(t.c) : t.c;
+                if (s.hdr) value = {value.r / s.exposure, value.g / s.exposure, value.b / s.exposure};
+                result[i] = value;
             }
 
         history_.swap(next);
         out.swap(result);
         prev_depth_.assign(in.depth, in.depth + rn);
+        if (in.normal) prev_normal_.assign(in.normal, in.normal + rn);
+        else prev_normal_.clear();
+        prev_exposure_ = s.exposure;
         prev_jitter_ = in.jitter;
         prev_rw_ = rw; prev_rh_ = rh;
         width_ = ow; height_ = oh; hdr_ = s.hdr;
@@ -177,6 +194,11 @@ private:
         c = {(std::max)(c.r, 0.f), (std::max)(c.g, 0.f), (std::max)(c.b, 0.f)};
         const float k = 1.f / (1.f + (std::max)({c.r, c.g, c.b}));
         return {c.r * k, c.g * k, c.b * k};
+    }
+    // tone_map(tone_unmap(c) * k), without the division that blows up near 1.
+    static Rgb reexpose(Rgb c, float k) noexcept {
+        const float d = k / (1.f + (k - 1.f) * saturate((std::max)({c.r, c.g, c.b})));
+        return {c.r * d, c.g * d, c.b * d};
     }
     static Rgb tone_unmap(Rgb c) noexcept {
         c = {(std::max)(c.r, 0.f), (std::max)(c.g, 0.f), (std::max)(c.b, 0.f)};
@@ -206,6 +228,7 @@ private:
         Rgb sum{}, lo{1e30f, 1e30f, 1e30f}, hi{-1e30f, -1e30f, -1e30f}, m1{}, m2{};
         float wsum = 0.f, count = 0.f, nearest = 1e30f;
         Motion2 motion{};
+        Rgb facing{};
         for (int dy = -1; dy <= 1; ++dy)
             for (int dx = -1; dx <= 1; ++dx) {
                 const int qx = cx + dx, qy = cy + dy;
@@ -213,7 +236,8 @@ private:
                 const std::size_t j = index(qx, qy, rw);
                 const float d = in.depth[j];
                 if (!finite(in.color[j]) || !std::isfinite(d) || d <= 0.f) continue;
-                const Rgb c = s.hdr ? tone_map(in.color[j]) : in.color[j];
+                const Rgb raw = in.color[j];
+                const Rgb c = s.hdr ? tone_map({raw.r * s.exposure, raw.g * s.exposure, raw.b * s.exposure}) : raw;
                 const float w = lanczos(static_cast<float>(qx) + 0.5f - in.jitter.x - px, 2.f) *
                                 lanczos(static_cast<float>(qy) + 0.5f - in.jitter.y - py, 2.f);
                 sum = {sum.r + w * c.r, sum.g + w * c.g, sum.b + w * c.b};
@@ -225,6 +249,9 @@ private:
                 m2 = {m2.r + v.r * v.r, m2.g + v.g * v.g, m2.b + v.b * v.b};
                 count += 1.f;
                 if (d < nearest) { nearest = d; motion = in.motion[j]; }
+                // The pixel's own surface, not the dilated one: a neighbour's
+                // normal would reject history along every crease.
+                if (in.normal && dx == 0 && dy == 0) facing = in.normal[j];
             }
         const bool have_current = count > 0.f;
         Rgb cur{};
@@ -251,6 +278,11 @@ private:
                                         pry * static_cast<float>(prev_rh_) / static_cast<float>(rh),
                                         nearest * (1.f - s.depth_tolerance))) {
             ++st.rejected_depth; return restart;
+        }
+        if (have_current && in.normal && !prev_normal_.empty() &&
+            turned_away(prx * static_cast<float>(prev_rw_) / static_cast<float>(rw),
+                        pry * static_cast<float>(prev_rh_) / static_cast<float>(rh), facing, s.normal_tolerance)) {
+            ++st.rejected_normal; return restart;
         }
         Texel hist{};
         float history_luma = 0.f;
@@ -294,6 +326,20 @@ private:
         return true;
     }
 
+    // True when every normal around this point last frame faced another way.
+    bool turned_away(float prx, float pry, Rgb n, float limit) const noexcept {
+        if (!finite(n) || (n.r == 0.f && n.g == 0.f && n.b == 0.f)) return false;
+        const int x0 = static_cast<int>(std::floor(prx + prev_jitter_.x - 0.5f));
+        const int y0 = static_cast<int>(std::floor(pry + prev_jitter_.y - 0.5f));
+        for (int k = 0; k < 4; ++k) {
+            const int qx = std::clamp(x0 + (k & 1), 0, prev_rw_ - 1), qy = std::clamp(y0 + (k >> 1), 0, prev_rh_ - 1);
+            const Rgb p = prev_normal_[index(qx, qy, prev_rw_)];
+            if (!finite(p) || (p.r == 0.f && p.g == 0.f && p.b == 0.f) || n.r * p.r + n.g * p.g + n.b * p.b >= limit)
+                return false;
+        }
+        return true;
+    }
+
     // Lanczos-3 over the 6x6 taps that hold samples, limited to the inner 2x2.
     // `luma` is the plain mean brightness of those taps.
     bool sample_history(float fx, float fy, Texel& out, float& luma) const noexcept {
@@ -310,8 +356,10 @@ private:
             for (int i = 0; i < 6; ++i) {
                 const int qx = std::clamp(static_cast<int>(x0) + i - 2, 0, width_ - 1);
                 const int qy = std::clamp(static_cast<int>(y0) + j - 2, 0, height_ - 1);
-                const Texel& h = history_[index(qx, qy, width_)];
+                Texel h = history_[index(qx, qy, width_)];
                 if (h.w <= 0.f) continue;
+                // Tap by tap: brightness and limits need the re-exposed values.
+                if (hdr_ && exposure_ratio_ != 1.f) h.c = reexpose(h.c, exposure_ratio_);
                 const float w = wx[i] * wy[j];
                 sum = {sum.r + w * h.c.r, sum.g + w * h.c.g, sum.b + w * h.c.b};
                 wsum += w;
@@ -335,6 +383,8 @@ private:
 
     std::vector<Texel> history_{};
     std::vector<float> prev_depth_{};
+    std::vector<Rgb> prev_normal_{};
+    float prev_exposure_{1.f}, exposure_ratio_{1.f};
     Jitter2 prev_jitter_{};
     int prev_rw_{0}, prev_rh_{0}, width_{0}, height_{0};
     bool hdr_{false};

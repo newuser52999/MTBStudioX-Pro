@@ -11,6 +11,8 @@
 //  * color, depth, motion and reactive are at render resolution and in
 //    NON_PIXEL_SHADER_RESOURCE; depth is R32_FLOAT linear view depth. depth is
 //    copied, so it returns to that state before the list ends.
+//  * normal (optional) is R16G16B16A16_SNORM world-space unit normals at
+//    render resolution, same state rules as depth (it is copied too).
 //  * output is at output resolution, in UNORDERED_ACCESS, created with
 //    ALLOW_UNORDERED_ACCESS in a typed-store format.
 //  * Lists are executed in the order they were recorded. If one is dropped,
@@ -39,6 +41,7 @@ public:
         ID3D12Resource* motion{nullptr};
         ID3D12Resource* reactive{nullptr}; // optional
         ID3D12Resource* output{nullptr};
+        ID3D12Resource* normal{nullptr};   // optional
         UINT render_width{0};              // may change per frame, up to the maximum
         UINT render_height{0};
         lsr::temporal::Jitter2 jitter{};
@@ -68,6 +71,8 @@ public:
             !fits(f.motion, f.render_width, f.render_height) ||
             (f.reactive && !fits(f.reactive, f.render_width, f.render_height)) || !fits(f.output, ow_, oh_) ||
             f.depth->GetDesc().Format != DXGI_FORMAT_R32_FLOAT ||
+            (f.normal && (!fits(f.normal, f.render_width, f.render_height) ||
+                          f.normal->GetDesc().Format != DXGI_FORMAT_R16G16B16A16_SNORM)) ||
             !(f.output->GetDesc().Flags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS))
             return false;
 
@@ -83,8 +88,10 @@ public:
         srv(f.reactive, block + 3);
         srv(history_[read].Get(), block + 4);
         srv(previous_depth_.Get(), block + 5);
-        device_->CreateUnorderedAccessView(history_[write].Get(), nullptr, nullptr, cpu(block + 6));
-        device_->CreateUnorderedAccessView(f.output, nullptr, nullptr, cpu(block + 7));
+        srv(f.normal, block + 6);
+        srv(previous_normal_.Get(), block + 7);
+        device_->CreateUnorderedAccessView(history_[write].Get(), nullptr, nullptr, cpu(block + kSrvs));
+        device_->CreateUnorderedAccessView(f.output, nullptr, nullptr, cpu(block + kSrvs + 1));
 
         Constants c{};
         c.render[0] = f.render_width; c.render[1] = f.render_height;
@@ -96,7 +103,11 @@ public:
         c.max_weight_static = s.max_weight_static; c.max_weight_moving = s.max_weight_moving;
         c.gamma_static = s.gamma_static; c.gamma_moving = s.gamma_moving;
         c.depth_tolerance = s.depth_tolerance;
-        c.flags = (reset ? 1u : 0u) | (s.hdr ? 2u : 0u) | (f.reactive ? 4u : 0u);
+        c.flags = (reset ? 1u : 0u) | (s.hdr ? 2u : 0u) | (f.reactive ? 4u : 0u) | (f.normal ? 8u : 0u) |
+                  (f.normal && has_normals_ && !reset ? 16u : 0u);
+        c.exposure = s.exposure;
+        c.exposure_ratio = reset ? 1.f : s.exposure / previous_exposure_;
+        c.normal_tolerance = s.normal_tolerance;
 
         transition(list, history_[write].Get(), kRead, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
         ID3D12DescriptorHeap* heaps[] = {heap_.Get()};
@@ -120,6 +131,17 @@ public:
         list->CopyTextureRegion(&to, 0, 0, 0, &from, &box);
         transition(list, previous_depth_.Get(), D3D12_RESOURCE_STATE_COPY_DEST, kRead);
         transition(list, f.depth, D3D12_RESOURCE_STATE_COPY_SOURCE, kRead);
+        if (f.normal) {
+            transition(list, f.normal, kRead, D3D12_RESOURCE_STATE_COPY_SOURCE);
+            transition(list, previous_normal_.Get(), kRead, D3D12_RESOURCE_STATE_COPY_DEST);
+            to.pResource = previous_normal_.Get();
+            from.pResource = f.normal;
+            list->CopyTextureRegion(&to, 0, 0, 0, &from, &box);
+            transition(list, previous_normal_.Get(), D3D12_RESOURCE_STATE_COPY_DEST, kRead);
+            transition(list, f.normal, D3D12_RESOURCE_STATE_COPY_SOURCE, kRead);
+        }
+        has_normals_ = f.normal != nullptr;
+        previous_exposure_ = s.exposure;
 
         current_ = write;
         previous_jitter_ = f.jitter;
@@ -130,17 +152,21 @@ public:
     }
 
     void invalidate() noexcept { has_history_ = false; }
+    // GPU memory of the textures this pass owns, for the caller's memory ledger.
+    [[nodiscard]] std::uint64_t allocation_bytes() const noexcept { return bytes_; }
     [[nodiscard]] bool active() const noexcept { return device_ != nullptr; }
     void stop() noexcept {
         device_.Reset(); root_.Reset(); pipeline_.Reset(); heap_.Reset(); previous_depth_.Reset();
         for (auto& h : history_) h.Reset();
+        previous_normal_.Reset();
+        bytes_ = 0; has_normals_ = false; previous_exposure_ = 1.f;
         current_ = 0; slot_ = 0; has_history_ = false; hdr_ = false;
         previous_jitter_ = {}; previous_rw_ = previous_rh_ = 0;
     }
 
 private:
     template <class T> using ComPtr = Microsoft::WRL::ComPtr<T>;
-    static constexpr UINT kSrvs = 6, kUavs = 2, kDescriptors = kSrvs + kUavs;
+    static constexpr UINT kSrvs = 8, kUavs = 2, kDescriptors = kSrvs + kUavs;
     static constexpr D3D12_RESOURCE_STATES kRead = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
 
     // Laid out as cbuffer UpscaleConstants.
@@ -149,8 +175,9 @@ private:
         float jitter[2], previous_jitter[2];
         float max_weight_static, max_weight_moving, gamma_static, gamma_moving, depth_tolerance;
         std::uint32_t flags;
+        float exposure, exposure_ratio, normal_tolerance;
     };
-    static_assert(sizeof(Constants) == 64);
+    static_assert(sizeof(Constants) == 76);
 
     static bool fits(ID3D12Resource* r, UINT w, UINT h) {
         if (!r) return false;
@@ -217,11 +244,15 @@ private:
             d.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
             d.Width = w; d.Height = h; d.DepthOrArraySize = 1; d.MipLevels = 1;
             d.Format = format; d.SampleDesc.Count = 1; d.Flags = flags;
-            return SUCCEEDED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d, kRead, nullptr, IID_PPV_ARGS(&out)));
+            if (FAILED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d, kRead, nullptr, IID_PPV_ARGS(&out))))
+                return false;
+            bytes_ += device->GetResourceAllocationInfo(0, 1, &d).SizeInBytes;
+            return true;
         };
         for (auto& h : history_)
             if (!texture(DXGI_FORMAT_R16G16B16A16_FLOAT, ow_, oh_, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, h)) return false;
         if (!texture(DXGI_FORMAT_R32_FLOAT, max_rw_, max_rh_, D3D12_RESOURCE_FLAG_NONE, previous_depth_)) return false;
+        if (!texture(DXGI_FORMAT_R16G16B16A16_SNORM, max_rw_, max_rh_, D3D12_RESOURCE_FLAG_NONE, previous_normal_)) return false;
         D3D12_DESCRIPTOR_HEAP_DESC h{};
         h.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
         h.NumDescriptors = kDescriptors * kFramesInFlight;
@@ -236,6 +267,10 @@ private:
     ComPtr<ID3D12DescriptorHeap> heap_;
     ComPtr<ID3D12Resource> history_[2];
     ComPtr<ID3D12Resource> previous_depth_;
+    ComPtr<ID3D12Resource> previous_normal_;
+    std::uint64_t bytes_{0};
+    float previous_exposure_{1.f};
+    bool has_normals_{false};
     UINT stride_{0}, max_rw_{0}, max_rh_{0}, ow_{0}, oh_{0}, current_{0}, slot_{0}, previous_rw_{0}, previous_rh_{0};
     lsr::temporal::Jitter2 previous_jitter_{};
     bool has_history_{false}, hdr_{false};

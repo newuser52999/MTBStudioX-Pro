@@ -4,7 +4,8 @@
 // upscaler (dx12_temporal_upscale.hpp) and writes the app's output texture.
 // Colour R16G16B16A16_FLOAT, depth R32_FLOAT linear view depth (colour target,
 // not a depth buffer), motion R16G16_FLOAT (current to previous, render pixels,
-// no jitter), reactive R8_UNORM. No PQ encode or swap chain here.
+// no jitter), reactive R8_UNORM, optional world normals R16G16B16A16_SNORM.
+// No PQ encode or swap chain here.
 #include "dx12_render_graph.hpp"
 #include "dx12_temporal_upscale.hpp"
 #include "lsr_frame_state.hpp"
@@ -12,7 +13,7 @@
 namespace mtb::lsr {
 
 struct SceneTargets {
- D3D12_CPU_DESCRIPTOR_HANDLE color{}, depth{}, motion{}, reactive{};
+ D3D12_CPU_DESCRIPTOR_HANDLE color{}, depth{}, motion{}, reactive{}, normal{};  // normal: Config::normals
  std::uint32_t width = 0, height = 0;
 };
 
@@ -27,6 +28,7 @@ public:
   unsigned frames_in_flight = 2;                 // 1..3 (upscaler limit)
   DWORD wait_ms = 5000;
   memory::MtbUmaMemoryManager* ledger = nullptr;
+  bool normals = false;                          // add the normal target and rejection
  };
 
  Dx12LsrRenderer() = default;
@@ -51,12 +53,21 @@ public:
    stop();
    return fail("upscaler start failed (sizes or shader)");
   }
+  if (config.ledger) {   // the upscaler's history; the graph tracks its own heaps
+   constexpr std::uint64_t id = 0x5550000000000000ull;
+   const auto tracked = config.ledger->track_allocation(id, "temporal upscaler history", memory::UmaDomain::GpuRender,
+                                                        memory::EvictionPriority::High, upscaler_->allocation_bytes());
+   if (!tracked) { stop(); return fail("UMA budget: " + tracked.error().message); }
+   ledger_serial_ = *config.ledger->allocation_serial(id);
+   ledger_ = config.ledger;
+  }
   graph_ = std::make_unique<Dx12RenderGraph>();
   auto& g = *graph_;
-  const DXGI_FORMAT formats[4] = {DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R16G16_FLOAT,
-                                  DXGI_FORMAT_R8_UNORM};
-  const char* names[4] = {"color", "depth", "motion", "reactive"};
-  for (int i = 0; i < 4; ++i) {
+  const DXGI_FORMAT formats[5] = {DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R16G16_FLOAT,
+                                  DXGI_FORMAT_R8_UNORM, DXGI_FORMAT_R16G16B16A16_SNORM};
+  const char* names[5] = {"color", "depth", "motion", "reactive", "normal"};
+  target_count_ = config.normals ? 5 : 4;
+  for (int i = 0; i < target_count_; ++i) {
    D3D12_RESOURCE_DESC d{};
    d.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
    d.Width = config.render_width; d.Height = config.render_height; d.DepthOrArraySize = 1; d.MipLevels = 1;
@@ -66,7 +77,8 @@ public:
   const auto result = g.import_texture("output", output, output_state);
   RgPass scene{"scene", RgQueue::Graphics, {}, false};
   RgPass upscale{"upscale", config.upscale_queue, {}, false};
-  for (auto id : inputs_) {
+  for (int i = 0; i < target_count_; ++i) {
+   const auto id = inputs_[i];
    scene.accesses.push_back({id, RgState::RenderTarget});
    upscale.accesses.push_back({id, RgState::ShaderRead});
   }
@@ -77,10 +89,12 @@ public:
    f.color = graph_->resource(inputs_[0]); f.depth = graph_->resource(inputs_[1]);
    f.motion = graph_->resource(inputs_[2]); f.reactive = graph_->resource(inputs_[3]);
    f.output = graph_->resource(result);
+   if (config_.normals) f.normal = graph_->resource(inputs_[4]);
    f.render_width = config_.render_width; f.render_height = config_.render_height;
    f.jitter = info_.jitter; f.reset = info_.reset != kResetNone;
    temporal::UpscaleSettings settings{};
    settings.hdr = hdr_;
+   settings.exposure = info_.exposure;
    recorded_ = upscaler_->record(list, f, settings);
   });
   Dx12GraphOptions options;
@@ -91,11 +105,13 @@ public:
 
   D3D12_DESCRIPTOR_HEAP_DESC h{};
   h.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
-  h.NumDescriptors = 4;
+  h.NumDescriptors = 5;
   if (FAILED(device->CreateDescriptorHeap(&h, IID_PPV_ARGS(&rtvs_)))) { stop(); return fail("descriptor heap failed"); }
   const auto step = device->GetDescriptorHandleIncrementSize(h.Type);
-  D3D12_CPU_DESCRIPTOR_HANDLE* handles[4] = {&targets_.color, &targets_.depth, &targets_.motion, &targets_.reactive};
-  for (int i = 0; i < 4; ++i) {
+  D3D12_CPU_DESCRIPTOR_HANDLE* handles[5] = {&targets_.color, &targets_.depth, &targets_.motion, &targets_.reactive,
+                                             &targets_.normal};
+  targets_ = {};
+  for (int i = 0; i < target_count_; ++i) {
    *handles[i] = rtvs_->GetCPUDescriptorHandleForHeapStart();
    handles[i]->ptr += static_cast<SIZE_T>(i) * step;
    device->CreateRenderTargetView(g.resource(inputs_[i]), nullptr, *handles[i]);
@@ -136,6 +152,8 @@ public:
   graph_.reset();
   upscaler_.reset();
   rtvs_.Reset();
+  if (ledger_) static_cast<void>(ledger_->release_allocation(0x5550000000000000ull, ledger_serial_));
+  ledger_ = nullptr;
  }
 
  [[nodiscard]] const FrameInfo& last_frame() const { return info_; }
@@ -149,7 +167,10 @@ private:
  FrameState state_;          // survives start(), so resize and recovery reset history
  FrameInfo info_;
  SceneTargets targets_;
- std::uint32_t inputs_[4] = {0, 0, 0, 0};
+ std::uint32_t inputs_[5] = {0, 0, 0, 0, 0};
+ int target_count_ = 4;
+ memory::MtbUmaMemoryManager* ledger_ = nullptr;
+ std::uint64_t ledger_serial_ = 0;
  std::uint32_t output_width_ = 0, output_height_ = 0;
  std::unique_ptr<Dx12TemporalUpscaler> upscaler_;
  std::unique_ptr<Dx12RenderGraph> graph_;
