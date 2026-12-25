@@ -13,7 +13,7 @@
 // WARP/CI only: not AMD hardware and no HDR display; the swap chain's colour
 // space is not switched to PQ here (that is hdr::apply_color_space's, and only
 // when the decision is HDR10).
-#include "../Source/Core/dx12_character_preview.hpp"
+#include "../Source/Core/dx12_preview_output.hpp"
 #include "../Source/Core/dx12_hdr_output_probe.hpp"
 
 #include <cmath>
@@ -182,6 +182,18 @@ int main() {
     REQUIRE(preview.remove_texture(v10, d, 8) && !preview.has_texture(8) && preview.has_texture(7), 80);
     REQUIRE(preview.stage_frame(v10, d, background, {0, 0}, 1.0, scene, {}, {}, 64, 48, false,
                             {overlay[0]}), 81);
+    // Restore SDR with the cache intact, including when import has already reset the preview.
+    mtb::hdr::PreviewOutput output_switch;
+    REQUIRE(output_switch.update(w10, v10, d, preview, false, 64, 48), 107);
+    REQUIRE(!preview.hdr() && preview.has_texture(7) && v10.format() == DXGI_FORMAT_R8G8B8A8_UNORM, 108);
+    REQUIRE(preview.stage_frame(v10, d, background, {0, 0}, 1.0, scene, {}, {}, 64, 48, false, {overlay[0]}), 109);
+    preview.reset_after_fence();
+    v10.stop();
+    REQUIRE(v10.start(d, w10, 64, 48, DXGI_FORMAT_R10G10B10A2_UNORM), 110);
+    REQUIRE(output_switch.update(w10, v10, d, preview, false, 64, 48), 111);
+    REQUIRE(v10.format() == DXGI_FORMAT_R8G8B8A8_UNORM, 112);
+    v10.stop();
+    REQUIRE(v10.start(d, w10, 64, 48, DXGI_FORMAT_R10G10B10A2_UNORM), 113);
     preview.reset_after_fence();
     REQUIRE(!preview.hdr() && !preview.has_texture(7), 82);
     REQUIRE(preview.start(d, 4, DXGI_FORMAT_R10G10B10A2_UNORM) && !preview.hdr(), 83);

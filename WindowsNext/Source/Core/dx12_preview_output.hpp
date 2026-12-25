@@ -62,7 +62,7 @@ public:
         }
         view.stop();
         return view.start(device, window, width, height, eight) &&
-               preview.change_output_after_fence(device, width, height, nullptr);
+               (!preview.hdr() || preview.change_output_after_fence(device, width, height, nullptr));
     }
 };
 }

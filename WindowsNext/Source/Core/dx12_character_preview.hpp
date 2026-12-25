@@ -20,6 +20,7 @@ class CharacterPreview {
  mtb::hdr::OutputSettings hdr_settings_{};
  bool hdr_=false;
  float scale_=1.f;
+ ULONGLONG retry_after_=0;
  using Resource=Microsoft::WRL::ComPtr<ID3D12Resource>;
  using Budget=graphics::PreviewTargetBudget<Resource>;
  std::unique_ptr<Budget> budget_;
@@ -45,14 +46,19 @@ class CharacterPreview {
   if(!w||!h)return false;
   if(w==scene_frame_.width()&&h==scene_frame_.height())return true;
   const auto signal=viewport.last_signal(),completed=viewport.completed_signal();
-  if(!signal||completed!=signal)return false;
+  if(completed!=signal)return false;
   const bool fits=scene_frame_.width()<=d.Width&&scene_frame_.height()<=d.Height;
-  if(!reserve_target(device,w,h))return fits;
+  if(!signal&&fits)return true; // First frame on a new chain, no retirement fence yet.
+  const auto now=GetTickCount64();
+  if(fits&&now<retry_after_)return true;
+  if(!reserve_target(device,w,h)){retry_after_=now+1000;return fits;}
   Resource old=scene_frame_.scene();
   if(!scene_frame_.try_resize_after_fence(device.device(),w,h)){
+   retry_after_=now+1000;
    if(budget_)budget_->cancel();
    return fits;
   }
+  retry_after_=0;
   return !budget_||budget_->commit(old,signal,completed);
  }
  bool present(Dx12Viewport& viewport,Dx12Device& device,const VertexBatch& batch,bool monitor){
@@ -106,6 +112,7 @@ public:
    }
    hdr_settings_=*settings;hdr_=true;
   }
+  retry_after_=0;
   pipeline_=std::move(next);
   return true;
  }
@@ -168,6 +175,6 @@ public:
  return cache_.remove_after_fence(id);
  }
  // Caller must confirm queue completion or device removal before reset.
- void reset_after_fence(){cache_.reset_after_fence();scene_frame_.stop();budget_.reset();scale_=1.f;pipeline_={};buffer_={};hdr_settings_={};hdr_=false;ready_=false;}
+ void reset_after_fence(){cache_.reset_after_fence();scene_frame_.stop();budget_.reset();scale_=1.f;retry_after_=0;pipeline_={};buffer_={};hdr_settings_={};hdr_=false;ready_=false;}
 };
 }
