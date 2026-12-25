@@ -37,7 +37,21 @@ int main() {
  auto stage=build_editable_stage(settings,pool,limit);
  if(!stage) return 3;
  auto& glb=stage.glb;
+ // Make the first hash in the process concurrent. Warming up the digest
+ // provider before starting the workers would miss initialization races.
+ std::array<std::string,12> first_hashes{};
+ {
+  std::barrier gate(12);
+  std::array<std::jthread,12> readers;
+  for(std::size_t i=0;i<readers.size();++i) {
+   readers[i]=std::jthread([&,i] {
+    gate.arrive_and_wait();
+    first_hashes[i]=stage_glb_hash(glb);
+   });
+  }
+ }
  const auto hash=stage_glb_hash(glb);
+ for(const auto& result:first_hashes) if(result!=hash) return 92;
  if(hash.size()!=71U||hash.substr(0,7)!="sha256:") return 4;
  const auto relative=stage_glb_path(7U);
  const auto engine=sim::EngineId::Platformer;

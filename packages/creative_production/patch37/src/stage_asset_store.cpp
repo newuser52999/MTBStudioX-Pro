@@ -10,6 +10,8 @@
 #include <bcrypt.h>
 #else
 #include <openssl/evp.h>
+#include <memory>
+#include <mutex>
 #endif
 
 namespace mtbx::production {
@@ -92,9 +94,20 @@ std::string stage_glb_hash(const StagedGlb& glb) {
  BCryptCloseAlgorithmProvider(handle,0);
  if(status<0) return {};
 #else
+ // Concurrent cold starts triggered a ThreadSanitizer report inside
+ // libcrypto's provider lookup. Serialize only the initialization step
+ // for this adapter. Each worker then hashes its buffer independently.
+ using Context=std::unique_ptr<EVP_MD_CTX,decltype(&EVP_MD_CTX_free)>;
+ Context context(EVP_MD_CTX_new(),EVP_MD_CTX_free);
+ if(!context) return {};
+ {
+  static std::mutex initialization;
+  std::lock_guard guard(initialization);
+  if(EVP_DigestInit_ex(context.get(),EVP_sha256(),nullptr)!=1) return {};
+ }
  unsigned int count=0;
- if(EVP_Digest(bytes.data(),bytes.size(),digest.data(),&count,EVP_sha256(),nullptr)!=1||
-    count!=digest.size()) return {};
+ if(EVP_DigestUpdate(context.get(),bytes.data(),bytes.size())!=1||
+    EVP_DigestFinal_ex(context.get(),digest.data(),&count)!=1||count!=digest.size()) return {};
 #endif
  constexpr char hex[]="0123456789abcdef";
  std::string hash="sha256:";
