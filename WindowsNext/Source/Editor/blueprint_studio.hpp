@@ -7,6 +7,7 @@
 #include "workspaces.hpp"
 #include "../Core/blueprint_executor.hpp"
 #include "../Core/blueprint_profiler_heat.hpp"
+#include "../Core/blueprint_edit_history.hpp"
 #include <QPointF>
 #include <QWidget>
 #include <map>
@@ -18,6 +19,15 @@ struct BlueprintLayout {
  std::map<blueprint::NodeId,QPointF> positions;
  std::map<blueprint::NodeId,qint64> values;      // Integer node constants
  std::set<blueprint::NodeId> breakpoints;
+};
+
+// The part of the layout that undo and redo restore. Breakpoints are debug
+// settings, not edits, so they stay as they are (and are dropped only for
+// nodes an undo removes).
+struct BlueprintLayoutEdit {
+ std::map<blueprint::NodeId,QPointF> positions;
+ std::map<blueprint::NodeId,qint64> values;
+ bool operator==(const BlueprintLayoutEdit& o)const{return positions==o.positions&&values==o.values;}
 };
 
 // Node types offered by the editor palette (application library, Stage 1).
@@ -40,7 +50,11 @@ public:
  // Zoom and pan so every node is visible (zoom never above 100%).
  void fit();
  blueprint::NodeId selected()const{return selected_;}
+ // After undo or redo replaced the graph: drop a selection, run mark or drag
+ // that names a node no longer there.
+ void forget_missing();
 Q_SIGNALS:
+ void edit_started();                            // about to change graph or layout (undo "before")
  void edited();                                  // graph or layout changed
  void breakpoint_toggled(blueprint::NodeId node,bool on);
 protected:

@@ -47,6 +47,7 @@ jobs:
           av_drift_monitor_test
           backend_registry_test
           blueprint_debugger_profiler_test
+          blueprint_edit_history_test
           blueprint_execution_hooks_test
           blueprint_executor_errors_test
           blueprint_executor_test

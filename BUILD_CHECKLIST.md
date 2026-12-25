@@ -2956,6 +2956,33 @@ Approved product decisions are recorded in [WindowsNext/docs/BLUEPRINT_STUDIO_SP
 ### Claude — GUI, compiler and Windows integration
 - [ ] Implement Blueprint Studio canvas, node palette, properties, tabs and resizable panels.
 - [ ] Add graph editing, copy/paste, undo/redo, search and debug UI.
+  Undo/redo done (Claude, 2026-12-25); copy/paste and search still open.
+  New `Source/Core/blueprint_edit_history.hpp` (Qt-free): the editor records
+  the whole graph plus node positions and Integer values before each edit.
+  A click that moves nothing or a dialog left unchanged adds no step, and a
+  drag is one step. Undo in the middle of a drag drops that drag. If a step
+  cannot be shown, both stacks stay as they were. The history keeps 100
+  steps and is cleared when another graph opens. Blueprint Studio
+  (`Source/Editor/blueprint_studio.cpp/.hpp`) gets Undo and Redo buttons and
+  the standard keys (Ctrl+Z; Ctrl+Y or Ctrl+Shift+Z). These cover adding,
+  deleting and moving nodes, wiring, disconnecting and setting values.
+  Breakpoints are not undo steps; an undo that removes a node drops its
+  breakpoint. The editor self-test now undoes and redoes a wire, then
+  deletes the Add node and undoes that (nodes, three wires and values come
+  back). Its log line gains "undo/redo".
+  - Tests run on Linux: new `blueprint_edit_history_test` (11 groups: walk
+    back and forward, redo branch dropped, no-op edits, drag coalescing,
+    commit without begin, undo mid-drag, refused apply, aliasing, limit,
+    `same_graph` fields, clear) with g++ C++20 and C++17, -Wconversion
+    -Wshadow -Werror, ASan/UBSan, -UNDEBUG; it and `blueprint_profiler_heat_test`
+    through CMake Release and CTest. `blueprint_studio.cpp` syntax-checked
+    against Qt 6.4 headers with a stub document. Registered in the CMake
+    Blueprint foreach, the smoke list and `blueprint-cxx20.yml`.
+  - [ ] Windows PC, Blueprint Studio: add three nodes, wire them, drag one,
+    set an Integer value, delete a node. Press Ctrl+Z repeatedly: each
+    edit comes back in reverse order, and a drag comes back as one step.
+    Then press Ctrl+Y to redo them. Make an edit after an undo; Redo should
+    be disabled. Switch graphs: Undo should be disabled.
 - [ ] Own CMake/toolchain and native C++ graph compilation integration.
 - [ ] Connect compile/run/debug controls and studio-specific node libraries.
 - [ ] Integrate optional AI assistance with preview/approval and local-first provider routing.

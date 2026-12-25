@@ -23,6 +23,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSaveFile>
+#include <QShortcut>
 #include <QSplitter>
 #include <QTabWidget>
 #include <QTableWidget>
@@ -115,6 +116,7 @@ NodeId BlueprintCanvas::add_node(std::uint32_t type,QPointF at)
 {
  const auto* i=info(type);if(!i)return 0;
  NodeId id=1;for(const auto& n:doc_.nodes)id=std::max(id,n.id+1);
+ Q_EMIT edit_started();
  GraphNode n;n.id=id;n.type_id=type;
  for(const auto& p:i->pins)n.pins.push_back({p.id,p.dir,p.type,p.required});
  doc_.nodes.push_back(std::move(n));
@@ -132,6 +134,7 @@ bool BlueprintCanvas::connect_pins(NodeId from,PinId out,NodeId to,PinId in)
  if(!pa||!pb||pa->direction!=PinDirection::Output||pb->direction!=PinDirection::Input)return false;
  if((pa->type==PinType::Execution)!=(pb->type==PinType::Execution))return false;
  if(!blueprint::detail::compatible(pa->type,pb->type))return false;
+ Q_EMIT edit_started();
  auto& c=doc_.connections;
  // A data input has one source; an exec output has one target (replace).
  c.erase(std::remove_if(c.begin(),c.end(),[&](const GraphConnection& w){
@@ -144,6 +147,8 @@ bool BlueprintCanvas::connect_pins(NodeId from,PinId out,NodeId to,PinId in)
 
 void BlueprintCanvas::remove_node(NodeId id)
 {
+ if(!blueprint::detail::find_node(doc_,id))return;
+ Q_EMIT edit_started();
  auto& c=doc_.connections;
  c.erase(std::remove_if(c.begin(),c.end(),[id](const GraphConnection& w){return w.from.node_id==id||w.to.node_id==id;}),c.end());
  doc_.nodes.erase(std::remove_if(doc_.nodes.begin(),doc_.nodes.end(),[id](const GraphNode& n){return n.id==id;}),doc_.nodes.end());
@@ -165,6 +170,15 @@ void BlueprintCanvas::fit()
 }
 void BlueprintCanvas::resizeEvent(QResizeEvent* e){QWidget::resizeEvent(e);if(fit_pending_)fit();}
 void BlueprintCanvas::set_run_marks(NodeId paused,NodeId failed){paused_=paused;failed_=failed;update();}
+void BlueprintCanvas::forget_missing()
+{
+ const auto gone=[this](NodeId id){return id&&!blueprint::detail::find_node(doc_,id);};
+ if(gone(selected_))selected_=0;
+ if(gone(paused_))paused_=0;
+ if(gone(failed_))failed_=0;
+ if(drag_==Drag::Node||drag_==Drag::Wire)drag_=Drag::None;
+ update();
+}
 void BlueprintCanvas::set_heat(const std::vector<NodeHeat>& heat)
 {
  std::map<NodeId,float> next;
@@ -286,6 +300,7 @@ void BlueprintCanvas::mousePressEvent(QMouseEvent* e)
  if(const auto hit=pin_at(w);hit.node){drag_=Drag::Wire;wire_from_=hit;wire_end_=w;return;}
  selected_=node_at(w);
  drag_=selected_?Drag::Node:Drag::Pan;drag_last_=e->position();
+ if(selected_)Q_EMIT edit_started();             // a drag that moves nothing adds no undo step
  update();
 }
 void BlueprintCanvas::mouseMoveEvent(QMouseEvent* e)
@@ -321,7 +336,7 @@ void BlueprintCanvas::contextMenuEvent(QContextMenuEvent* e)
  const QPointF w=to_world(e->pos());
  if(const auto hit=pin_at(w);hit.node&&!hit.output){
   QMenu m(this);auto* drop=m.addAction(tr("Disconnect this input"));
-  if(m.exec(e->globalPos())==drop){auto& c=doc_.connections;
+  if(m.exec(e->globalPos())==drop){Q_EMIT edit_started();auto& c=doc_.connections;
    c.erase(std::remove_if(c.begin(),c.end(),[&](const GraphConnection& x){return x.to.node_id==hit.node&&x.to.pin_id==hit.pin;}),c.end());
    update();Q_EMIT edited();}
   return;
@@ -341,7 +356,7 @@ void BlueprintCanvas::contextMenuEvent(QContextMenuEvent* e)
  if(chosen==bp){if(has)layout_.breakpoints.erase(id);else layout_.breakpoints.insert(id);Q_EMIT breakpoint_toggled(id,!has);update();Q_EMIT edited();}
  else if(set&&chosen==set){bool ok=false;
   const int v=QInputDialog::getInt(this,tr("Integer"),tr("Value"),int(layout_.values[id]),-1000000000,1000000000,1,&ok);
-  if(ok){layout_.values[id]=v;update();Q_EMIT edited();}}
+  if(ok){Q_EMIT edit_started();layout_.values[id]=v;update();Q_EMIT edited();}}
  else if(chosen==del)remove_node(id);
 }
 
@@ -350,7 +365,8 @@ class BlueprintWorkspace final : public Workspace {
  GraphDocument graph_;BlueprintLayout layout_;QString name_;
  BlueprintCanvas* canvas_;QComboBox* graphs_;QListWidget* palette_;QLabel* state_;
  QPlainTextEdit* output_;QListWidget* trace_;QTableWidget* profile_;QCheckBox* heat_map_;QPushButton* export_csv_;
- QPushButton *run_,*pause_,*resume_,*step_node_,*step_graph_,*stop_;
+ QPushButton *run_,*pause_,*resume_,*step_node_,*step_graph_,*stop_,*undo_,*redo_;
+ BlueprintEditHistory<BlueprintLayoutEdit> history_;
  NodeRegistry registry_;BlueprintExecutionHooks hooks_;GraphExecutor executor_{registry_,hooks_};
  QTimer ticker_,save_timer_;std::map<NodeId,std::int64_t> counters_;bool has_tick_events_=false;
  GraphId loaded_id_=0;
@@ -363,6 +379,9 @@ public:
   auto* title=new QLabel(tr("Blueprint Studio"));title->setObjectName("WorkspaceTitle");bar->addWidget(title);
   graphs_=new QComboBox;graphs_->setMinimumWidth(160);bar->addWidget(graphs_);
   auto* add_graph=new QPushButton(tr("New graph"));bar->addWidget(add_graph);
+  undo_=new QPushButton(tr("Undo"));redo_=new QPushButton(tr("Redo"));
+  undo_->setToolTip(tr("Undo the last graph edit (Ctrl+Z)"));redo_->setToolTip(tr("Redo (Ctrl+Y or Ctrl+Shift+Z)"));
+  bar->addWidget(undo_);bar->addWidget(redo_);
   bar->addSpacing(12);
   run_=new QPushButton(tr("▶ Run"));run_->setObjectName("BuildButton");
   pause_=new QPushButton(tr("Pause"));resume_=new QPushButton(tr("Resume"));
@@ -394,7 +413,17 @@ public:
 
   connect(palette_,&QListWidget::itemDoubleClicked,this,[this](QListWidgetItem* it){
    if(!loaded())return;canvas_->add_node(std::uint32_t(it->data(Qt::UserRole).toInt()),canvas_->view_centre());});
-  connect(canvas_,&BlueprintCanvas::edited,this,[this]{save_timer_.start();});
+  connect(canvas_,&BlueprintCanvas::edit_started,this,[this]{history_.begin(edit_state());});
+  connect(canvas_,&BlueprintCanvas::edited,this,[this]{history_.commit(edit_state());save_timer_.start();update_state();});
+  connect(undo_,&QPushButton::clicked,this,[this]{undo();});
+  connect(redo_,&QPushButton::clicked,this,[this]{redo();});
+  // Standard keys bind every platform binding (Windows: Ctrl+Z; Ctrl+Y and
+  // Ctrl+Shift+Z). One shortcut per action: two with the same key would be
+  // ambiguous and neither would fire.
+  auto* undo_keys=new QShortcut(QKeySequence::Undo,this);undo_keys->setContext(Qt::WidgetWithChildrenShortcut);
+  connect(undo_keys,&QShortcut::activated,this,[this]{undo();});
+  auto* redo_keys=new QShortcut(QKeySequence::Redo,this);redo_keys->setContext(Qt::WidgetWithChildrenShortcut);
+  connect(redo_keys,&QShortcut::activated,this,[this]{redo();});
   connect(canvas_,&BlueprintCanvas::breakpoint_toggled,this,[this](NodeId n,bool on){
    if(on)hooks_.debugger().add_breakpoint(graph_.id,n);else hooks_.debugger().remove_breakpoint(graph_.id,n);});
   connect(graphs_,&QComboBox::currentTextChanged,this,[this](const QString& n){if(!n.isEmpty()&&n!=name_)open_graph(n);});
@@ -424,7 +453,7 @@ public:
   const QString dir=folder();
   const QSignalBlocker b(graphs_);
   graphs_->clear();
-  if(dir.isEmpty()){name_.clear();graph_={};layout_={};canvas_->update();update_state();return;}
+  if(dir.isEmpty()){name_.clear();graph_={};layout_={};history_.clear();canvas_->forget_missing();update_state();return;}
   for(const auto& f:QDir(dir).entryList({QStringLiteral("*.mtbbp")},QDir::Files,QDir::Name))graphs_->addItem(f.chopped(6));
   if(graphs_->count()==0){new_graph(tr("Main"));return;}
   const int keep=graphs_->findText(name_);
@@ -436,6 +465,21 @@ public:
 
 private:
  bool loaded()const{return !name_.isEmpty();}
+ // ---- undo and redo (Core blueprint_edit_history.hpp)
+ BlueprintEditState<BlueprintLayoutEdit> edit_state()const{return {graph_,{layout_.positions,layout_.values}};}
+ bool show_edit_state(const BlueprintEditState<BlueprintLayoutEdit>& s){
+  if(!loaded()||s.graph.id!=graph_.id)return false;   // never restore another graph's step
+  graph_=s.graph;layout_.positions=s.layout.positions;layout_.values=s.layout.values;
+  // Breakpoints stay, except on nodes the step removed (or turned data-only).
+  for(auto it=layout_.breakpoints.begin();it!=layout_.breakpoints.end();){
+   if(blueprint::can_hold_breakpoint(graph_,*it)){++it;continue;}
+   hooks_.debugger().remove_breakpoint(graph_.id,*it);it=layout_.breakpoints.erase(it);
+  }
+  canvas_->forget_missing();save_timer_.start();update_state();
+  return true;
+ }
+ bool undo(){return history_.undo(edit_state(),[this](const auto& s){return show_edit_state(s);})||(update_state(),false);}
+ bool redo(){return history_.redo(edit_state(),[this](const auto& s){return show_edit_state(s);})||(update_state(),false);}
  QString folder()const{
   if(!doc_->is_open())return {};
   QDir d(doc_->folder());d.mkpath(QStringLiteral("Blueprints"));
@@ -471,7 +515,7 @@ private:
   save();
   GraphId id=1;
   for(int i=0;i<graphs_->count();++i){GraphDocument g;if(read_graph(graph_path(graphs_->itemText(i)),g))id=std::max(id,g.id+1);}
-  graph_={};graph_.id=id;layout_={};name_=n;
+  graph_={};graph_.id=id;layout_={};name_=n;history_.clear();
   save();
   const QSignalBlocker b(graphs_);
   if(graphs_->findText(n)<0)graphs_->addItem(n);
@@ -487,7 +531,7 @@ private:
   save();
   GraphDocument g;
   if(!read_graph(graph_path(n),g)){Q_EMIT doc_->message(tr("Blueprint %1 could not be read").arg(n));return false;}
-  graph_=std::move(g);layout_={};name_=n;
+  graph_=std::move(g);layout_={};name_=n;history_.clear();
   QFile lf(graph_path(n)+QStringLiteral(".layout.json"));
   if(lf.open(QIODevice::ReadOnly)){
    const auto o=QJsonDocument::fromJson(lf.readAll()).object();
@@ -588,6 +632,7 @@ private:
   resume_->setEnabled(paused);step_node_->setEnabled(paused);step_graph_->setEnabled(paused);
   stop_->setEnabled(loaded_id_!=0&&s!=GraphRunState::Stopped);
   palette_->setEnabled(ok);
+  undo_->setEnabled(ok&&history_.can_undo());redo_->setEnabled(ok&&history_.can_redo());
   // Trace and profiler from the shared Core debugger/profiler.
   static const char* kinds[]={"started","completed","FAILED","breakpoint","paused","resumed","stopped"};
   trace_->clear();
@@ -628,6 +673,16 @@ bool BlueprintWorkspace::self_test(QString& log)
  layout_.values[a]=2;layout_.values[b]=3;
  const bool wired=canvas_->connect_pins(start,1,print,1)&&canvas_->connect_pins(a,1,add,1)&&
   canvas_->connect_pins(b,1,add,2)&&canvas_->connect_pins(add,3,print,3);
+ // Undo and redo: the last wire, then a whole node with its wires.
+ const auto wires_all=graph_.connections.size(),nodes_all=graph_.nodes.size();
+ undo_->click();
+ bool undo_ok=graph_.connections.size()==wires_all-1&&redo_->isEnabled();
+ redo_->click();
+ undo_ok=undo_ok&&graph_.connections.size()==wires_all&&!redo_->isEnabled();
+ canvas_->remove_node(add);
+ undo_ok=undo_ok&&graph_.nodes.size()==nodes_all-1&&graph_.connections.size()==wires_all-3;
+ undo_->click();
+ undo_ok=undo_ok&&graph_.nodes.size()==nodes_all&&graph_.connections.size()==wires_all&&layout_.positions.count(add)&&layout_.values[a]==2;
  output_->clear();
  const bool ran=run()&&output_->toPlainText().contains(QStringLiteral("\n5"));
  // Breakpoint on Print: holds before it; Step node prints.
@@ -669,10 +724,10 @@ bool BlueprintWorkspace::self_test(QString& log)
   layout_.values[a]==2&&layout_.values[b]==3&&QFile::exists(graph_path(QStringLiteral("SelfTest")));
  canvas_->fit();
  const bool drawn=!canvas_->grab().isNull();
- log+=QStringLiteral("Blueprint: wire %1, run prints 5 %2, breakpoint holds %3, step node %4, trace/profiler %5, missing input refused %6, save/reopen %7, heat map %8, profiler CSV %9\n")
+ log+=QStringLiteral("Blueprint: wire %1, run prints 5 %2, breakpoint holds %3, step node %4, trace/profiler %5, missing input refused %6, save/reopen %7, heat map %8, profiler CSV %9, undo/redo %10\n")
   .arg(wired?"ok":"FAILED",ran?"ok":"FAILED",held?"ok":"FAILED",stepped?"ok":"FAILED",profiled?"ok":"FAILED",refused?"ok":"FAILED",(saved_ok&&reopened)?"ok":"FAILED",
-   (heat_ok&&heat_off)?"ok":"FAILED",csv_ok?"ok":"FAILED");
- return wired&&ran&&held&&stepped&&profiled&&refused&&saved_ok&&reopened&&drawn&&heat_ok&&heat_off&&csv_ok;
+   (heat_ok&&heat_off)?"ok":"FAILED",csv_ok?"ok":"FAILED").arg(undo_ok?"ok":"FAILED");
+ return wired&&undo_ok&&ran&&held&&stepped&&profiled&&refused&&saved_ok&&reopened&&drawn&&heat_ok&&heat_off&&csv_ok;
 }
 
 Workspace* create_blueprint_workspace(EditorDocument* doc,QWidget* parent){return new BlueprintWorkspace(doc,parent);}
