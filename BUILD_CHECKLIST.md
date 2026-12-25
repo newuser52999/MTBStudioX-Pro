@@ -1733,6 +1733,34 @@ full suite still need verification after GitHub Actions billing is restored.
     passed it twice). The step now notes the playhead, whether video was shown
     and the frame width when it fails, so a slow runner can be told from a
     broken picture next time (`main.cpp`).
+  Walking out of a wall, follow-up (Claude, 2026-12-25): the "away from its
+  middle" rule above looked at each solid alone. A body exactly at a block's
+  middle, where four tiles meet, or inside a small block touching a bigger
+  one, was held by some solid in every direction and froze for good; walking
+  out through a wall made of touching tiles stopped at each inner seam. Now
+  the solids in the body's path that touch or overlap form one wall, the body
+  may leave away from that wall's middle (either way from exactly on it),
+  never deeper, and the wall's own tiles are not faces to stop at. Solids
+  outside it stop the body as before.
+  - Files: `WindowsNext/Source/Core/survival_collision.hpp`; new
+    `WindowsNext/Tests/survival_embedded_escape_test.cpp` (CMake foreach list
+    and smoke list): centred in a block, four tiles meeting, two overlapping
+    blocks (all eight directions move and get out), a tile seam off the
+    middle (near side opens, far side stays shut), a block touching a big
+    wall, a tiled wall ahead still stops flush, and 1,500 seeded tiled walls
+    with the body inside (no move deeper, none trapped). Fails 9 checks on
+    the old header (1,015 of 1,500 seeded bodies trapped).
+  - Tests run on Linux with g++ C++17 `-fsanitize=address,undefined -UNDEBUG`:
+    the new test, survival_wall_contact, survival_collision,
+    survival_bridge_direct, survival_bridge_motion, survival_motion_providers,
+    survival_play, survival_play_edge, survival_play_soak, survival_runtime,
+    survival_stalker_sight, survival_stalker_give_up, survival_won_input,
+    gameplay_runtime_audio and fixed_step_frame_pacing: all pass. C++20
+    `-Wpedantic -Wconversion -Wshadow -Werror` syntax check; Linux CMake
+    Release build and CTest of the new target; `check_test_registration.py`
+    clean (298 files, 205 smoke targets).
+  - [ ] Windows PC: nothing new in the normal level (physics bridge); Windows
+    CI runs the new smoke target.
 
 ### Survival Horror: use after the escape (Claude, 2026-12-18)
 - [x] Fixed in `Source/Core/survival_play.hpp`: once the player was out, E or

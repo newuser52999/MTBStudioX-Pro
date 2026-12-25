@@ -978,6 +978,7 @@ if(BUILD_TESTING)
    survival_tank_axes
    survival_stick_radial
    survival_wall_contact
+   survival_embedded_escape
    survival_won_input
    theme
    timeline_audio

@@ -214,6 +214,7 @@ jobs:
           survival_tank_axes_test
           survival_stick_radial_test
           survival_wall_contact_test
+          survival_embedded_escape_test
           survival_won_input_test
           system_info_test
           theme_test
