@@ -3199,6 +3199,33 @@ Approved product decisions are recorded in [WindowsNext/docs/BLUEPRINT_STUDIO_SP
     breakpoint on Print and run again: Add shows "not run yet" until Step
     node, then 5. Right-click Add, Stop watching outputs; delete a watched
     node and Ctrl+Z (its row goes and does not come back by itself).
+  Large graphs open in seconds (Claude, 2026-12-25): `validate_graph` (run on
+  every load and save) found both ends of each connection by scanning all
+  nodes, then all pins of the node, and a repeated connection rescanned the
+  earlier ones. A graph inside the loader's own limits (100,000 nodes,
+  500,000 connections, 4,096 pins a node) could take many minutes: a 6 MB
+  file of 250,000 links between two wide nodes plus 250,000 copies of the
+  last took 68 s at -O2 before it was refused. Connection ends now go through
+  a node-id index and a per-node sorted pin index (first node and first pin
+  with an id win, as the scan did), and repeats through an exact-match set.
+  Diagnostics, their order and their contents are unchanged. Now 0.7 s for
+  that file and 1.3 s for a full-size graph under ASan.
+  - Files: `Source/Core/blueprint_graph_document.hpp`; new
+    `Tests/blueprint_graph_validation_scale_test.cpp` (CMake Blueprint
+    foreach, smoke list, `blueprint-cxx20.yml` with sanitizers): 20,000 random
+    small graphs give exactly the old validator's diagnostics with default and
+    tight limits; the 500,000-connection file is refused under 10 s with the
+    open graph kept; a 100,000-node graph with 500,000 connections and a
+    4,096-pin node validates under 10 s, saves (13 MB) and loads back. It
+    fails on the old header (68 s).
+  - Tests run on Linux: the new test, `blueprint_graph_document`,
+    `blueprint_graph_serialization`, `blueprint_clipboard`,
+    `blueprint_selection`, `blueprint_executor` and
+    `blueprint_executor_errors` with g++ C++17/C++20 ASan/UBSan `-UNDEBUG`;
+    C++20 `-Wpedantic -Wconversion -Werror`; `check_test_registration.py`
+    clean (297 files, 204 smoke targets).
+  - [ ] Windows PC, Blueprint Studio: open a large saved graph (thousands of
+    nodes); it opens without the window stopping responding.
 - [ ] Own CMake/toolchain and native C++ graph compilation integration.
 - [ ] Connect compile/run/debug controls and studio-specific node libraries.
 - [ ] Integrate optional AI assistance with preview/approval and local-first provider routing.

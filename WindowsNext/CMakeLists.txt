@@ -1064,7 +1064,8 @@ endif()
 if(BUILD_TESTING)
  find_package(Threads REQUIRED)
  foreach(test_name blueprint_debugger_profiler blueprint_execution_hooks
-                   blueprint_graph_document blueprint_graph_serialization blueprint_executor
+                   blueprint_graph_document blueprint_graph_serialization
+                   blueprint_graph_validation_scale blueprint_executor
                    blueprint_executor_errors blueprint_profiler_heat blueprint_edit_history
                    blueprint_clipboard blueprint_node_search blueprint_selection
                    blueprint_pin_watch)

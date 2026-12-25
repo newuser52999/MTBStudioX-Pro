@@ -52,6 +52,14 @@ jobs:
             -o blueprint_graph_serialization_test
       - name: Run graph serialization regression
         run: ./blueprint_graph_serialization_test
+      - name: Build graph validation scale regression (with sanitizers)
+        run: |
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -Wconversion -Werror \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            WindowsNext/Tests/blueprint_graph_validation_scale_test.cpp \
+            -o blueprint_graph_validation_scale_test
+      - name: Run graph validation scale regression
+        run: ./blueprint_graph_validation_scale_test
       - name: Build Stage 1 executor regression (with sanitizers)
         run: |
           g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -Werror -pthread \
