@@ -2824,6 +2824,36 @@ full suite still need verification after GitHub Actions billing is restored.
   - [ ] Windows PC: nothing new to try by hand (a refused step needs a faulty
     provider); Windows CI runs the new smoke target.
 
+### Physics pickups: a clashing id or a lost body no longer jams the stage (Claude, 2026-12-25)
+- [x] `PhysicsBridge::sync_stage` tried to add a pickup whose id was already a
+  registered character's body. The provider refused it every frame, so
+  `advance_stage` failed for good and no pickup on the stage moved again; a
+  provider that took it would have removed the character's body when the
+  pickup was collected. Such a pickup is now left out of physics (it stays
+  where the stage has it). A removal the provider refused because it had
+  already lost the body jammed every later sync; it is now let go when the body
+  can no longer be read. A refused or throwing removal of a body the provider
+  still holds still fails, and the body stays tracked for the next sync.
+  - Files: `Source/Core/stage_physics_bridge.hpp` (`sync_stage`, new private
+    `body_exists`). Commit 8c3f165.
+  - New `Tests/stage_physics_sync_edge_test.cpp` (CMake foreach list and
+    windows-smoke list): clashing pickup with BasicPhysics over 30 steps,
+    collecting it keeps the character body, a character refused on a moving
+    pickup's id, a lost body let go and its id reused, refused / throwing
+    removal and throwing read of a held body. Fails on the old header (6 failed
+    checks).
+  - Tests run on Linux with g++ `-fsanitize=address,undefined -UNDEBUG` (C++17
+    and C++20): the new test, `stage_physics_bridge`, `stage_physics_basic`,
+    `stage_physics_step_failure`, `stage_collision_resolve_fuzz`,
+    `stage_one_way_platform_fuzz`, `physics_provider_exception`,
+    `physics_character_cancel`, `platformer_physics_character`,
+    `survival_physics_character`, `fighting_physics_runtime`, `stage_play` and
+    `stage_play_recovery` pass; Linux CMake Release build and CTest of the
+    physics targets; `check_test_registration.py` clean (299 files, 206 smoke
+    targets).
+  - [ ] Windows PC: nothing to try by hand (play mode does not sync pickups
+    through the bridge yet); Windows CI runs the new smoke target.
+
 ### Platformer AABB adapter: walls and floors at fractional positions (Claude, 2026-12-25)
 - [x] Physics/stage gap. `platformer::advance_with_collision`, the AABB adapter
   the physics provider can replace, still computed a stop as a distance,
