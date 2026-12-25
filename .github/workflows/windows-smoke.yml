@@ -72,6 +72,7 @@ jobs:
           character_voice_assignment_test
           clone_mode_workspace_test
           clone_scene_panel_test
+          clone_scene_missing_video_test
           clone_scene_preview_test
           clone_scene_find_job_test
           clone_scene_model_test

@@ -837,6 +837,7 @@ if(BUILD_TESTING)
    character_voice_assignment
    clone_mode_workspace
    clone_scene_panel
+   clone_scene_missing_video
    clone_scene_preview
    clone_scene_find_job
    clone_scene_model

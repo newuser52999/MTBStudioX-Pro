@@ -21,7 +21,9 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace mtb::app {
@@ -36,7 +38,31 @@ struct CloneSceneFields {
 struct CloneSceneRow {
     std::uint64_t id = 0U;
     std::string text;
+    bool video_missing = false;  // its source video is not in the project folder
 };
+
+// Whether an asset's video file is in the project folder (the window asks
+// timeline_mp4_path). Asked at most once per asset for each list shown.
+using CloneSceneVideoPresent = std::function<bool(std::uint64_t asset_id)>;
+
+constexpr const char* clone_scene_missing_mark = "   (video missing)";
+
+// Status for a list in which `missing` of `total` scenes have no video, or
+// empty when every scene has one.
+inline std::string clone_scene_missing_note(std::size_t missing, std::size_t total)
+{
+    if (missing == 0U) return {};
+    if (missing == total && total == 1U)
+        return "The scene's video is missing from the project folder. "
+               "Import it again, or delete the scene.";
+    if (missing == total)
+        return "All " + std::to_string(total) +
+               " scenes need a video that is missing from the project folder. "
+               "Import it again, or delete the scenes.";
+    return std::to_string(missing) + " of " + std::to_string(total) +
+           (missing == 1U ? " scenes needs" : " scenes need") +
+           " a video that is missing from the project folder (marked in the list).";
+}
 
 enum class CloneSceneOutcome {
     Changed,
@@ -129,7 +155,35 @@ public:
     {
         std::vector<CloneSceneRow> out;
         for (const auto& scene : workspace_->editor().scenes().scenes())
-            out.push_back({scene.id, editor::clone_scenes::row_text(scene)});
+            out.push_back({scene.id, editor::clone_scenes::row_text(scene), false});
+        return out;
+    }
+
+    // The rows, with scenes whose source video is gone marked (the file was
+    // deleted or moved, or the asset is no longer an imported video). Before,
+    // the list looked healthy and each scene had to be selected to find out.
+    // A check that throws counts as missing; no check marks nothing.
+    std::vector<CloneSceneRow> rows(const CloneSceneVideoPresent& present) const
+    {
+        auto out = rows();
+        if (!present) return out;
+        std::vector<std::pair<std::uint64_t, bool>> known;
+        const auto& scenes = workspace_->editor().scenes().scenes();
+        for (std::size_t i = 0U; i < out.size() && i < scenes.size(); ++i) {
+            const auto asset = scenes[i].source_video_asset_id;
+            bool here = false, found = false;
+            for (const auto& k : known)
+                if (k.first == asset) { here = k.second; found = true; break; }
+            if (!found) {
+                try { here = asset != 0U && present(asset); }
+                catch (...) { here = false; }
+                known.emplace_back(asset, here);
+            }
+            if (!here) {
+                out[i].video_missing = true;
+                out[i].text += clone_scene_missing_mark;
+            }
+        }
         return out;
     }
 

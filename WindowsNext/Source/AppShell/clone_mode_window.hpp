@@ -49,6 +49,7 @@ constexpr RECT preview_area{10,352,410,577};
 
 inline HWND window_handle=nullptr;
 inline std::wstring status;
+inline std::wstring missing_note;  // the status refresh() last showed for missing videos
 
 enum Control : int { List=1,Name=2,From=3,To=4,Place=5,Video=6,Apply=10,Duplicate=11,Delete=12,Undo=13,Redo=14,Find=15,Status=20,Slider=21,Position=22 };
 
@@ -215,7 +216,14 @@ inline void refresh(){
  SendMessageW(list,LB_RESETCONTENT,0,0);
  auto* p=panel?panel():nullptr;
  const auto want=p?p->workspace().selected_scene_id():0;
- if(p)for(const auto& row:p->rows()){
+ // Scenes whose video file is gone are marked, and the status says how many
+ // (unless it already shows the answer to something the user just did).
+ CloneSceneVideoPresent present;
+ if(video_file)present=[](std::uint64_t asset){return !video_file(asset).empty();};
+ const auto rows=p?p->rows(present):std::vector<CloneSceneRow>{};
+ std::size_t missing=0;
+ for(const auto& row:rows)if(row.video_missing)++missing;
+ for(const auto& row:rows){
   const auto index=SendMessageW(list,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(wide(row.text).c_str()));
   if(index==LB_ERR||index==LB_ERRSPACE)continue;
   SendMessageW(list,LB_SETITEMDATA,static_cast<WPARAM>(index),static_cast<LPARAM>(row.id));
@@ -226,6 +234,10 @@ inline void refresh(){
  fill_fields(selected_id());
  if(!find_job.busy())fill_videos();
  SetWindowTextW(window_handle,p?L"Video scenes":L"Video scenes (no project open)");
+ if(status.empty()||status==missing_note){
+  missing_note=wide(clone_scene_missing_note(missing,rows.size()));
+  show_status(missing_note);  // empty again once the video is back
+ }
  update_buttons();
  show_preview();
 }

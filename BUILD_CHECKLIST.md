@@ -3070,6 +3070,26 @@ full suite still need verification after GitHub Actions billing is restored.
     it; the picture follows without lagging behind and never shows the
     next scene; pick another scene while dragging; close the window
     mid-drag.
+- [x] Scenes whose video is gone (Claude, 2026-12-25). When a scene's source
+  MP4 was deleted or moved out of the project folder, the Video scenes list
+  looked healthy; each scene had to be selected to see "The video file is
+  missing" in the preview. `AppShell/clone_scene_panel.hpp` gains
+  `rows(present)`, which marks such rows "(video missing)", asks once per
+  video per list and treats a throwing check as missing, plus
+  `clone_scene_missing_note()` ("2 of 3 scenes need a video that is missing
+  ..."). `AppShell/clone_mode_window.hpp` passes `video_file` as the check and
+  shows the note in the status line when it is free; the note clears itself
+  on the next refresh once the video is back (window activation refreshes).
+  - New `clone_scene_missing_video_test` (CMake foreach list and smoke list):
+    no check, one of two videos gone, a throwing check, all present, note
+    wording, and marks after delete, duplicate and undo.
+  - Tests run on Linux: the new test and `clone_scene_panel_test`,
+    `clone_mode_workspace_test` with g++ C++17 ASan/UBSan `-UNDEBUG`; the new
+    test through a Linux CMake Release build and CTest. No MinGW here, so
+    `clone_mode_window.hpp` is checked by the Windows build only.
+  - [ ] Windows PC: open a project with scenes, rename its `MTB-Video-*.mp4`
+    while the app runs, switch back to Video scenes: rows are marked and the
+    status counts them; rename it back and switch again: marks and note go.
 
 ## Blueprint Studio — approved direction and development tasks
 
