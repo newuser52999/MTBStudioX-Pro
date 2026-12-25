@@ -31,19 +31,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $api = 'repos/newuser52999/MTBStudioX-Pro/actions/runs/51698320006'
+          $api = 'repos/newuser52999/MTBStudioX-Pro/actions/runs/51699761025'
           $run = gh api $api | ConvertFrom-Json
           $pr = $run.pull_requests | Where-Object { $_.number -eq 312 }
-          if ($run.event -ne 'pull_request' -or $run.run_number -ne 395 -or $run.run_attempt -ne 1 -or
+          if ($run.event -ne 'pull_request' -or $run.run_number -ne 399 -or $run.run_attempt -ne 1 -or
               $run.path -ne '.github/workflows/windows-qt-editor.yml' -or
-              $run.head_sha -ne 'e07a831654d2c5c92ce783d53c08e678c141eb43' -or
+              $run.head_sha -ne '4541fd2347f77c81a12ca72b2d23784698717398' -or
               $pr.base.sha -ne '32f10facf496d25d766c4438237ebc902d6e97c4') { throw 'Wrong PR or revision' }
           $timeout = [DateTime]::UtcNow.AddMinutes(20)
           do {
             $items = (gh api "$api/artifacts" | ConvertFrom-Json).artifacts
             $found = @($items | Where-Object { $_.name -eq 'MTBStudioX-Pro-Editor-Setup-x64' -and !$_.expired })
             if ($found.Count -eq 1) { break }
-            if ([DateTime]::UtcNow -gt $timeout) { throw 'No editor installer in PR build 395' }
+            if ([DateTime]::UtcNow -gt $timeout) { throw 'No editor installer in PR build 399' }
             $editor = (gh api "$api/jobs" | ConvertFrom-Json).jobs | Where-Object { $_.name -eq 'editor' }
             if ($editor.status -eq 'completed' -and $editor.conclusion -ne 'success') { throw 'PR editor job failed' }
             Start-Sleep -Seconds 30
@@ -53,7 +53,7 @@ jobs:
       - uses: actions/download-artifact@v6
         with:
           github-token: ${{ github.token }}
-          run-id: 51698320006
+          run-id: 51699761025
           artifact-ids: ${{ steps.source.outputs.installer }}
           merge-multiple: true
           path: dist
@@ -61,7 +61,7 @@ jobs:
         id: package
         shell: pwsh
         run: |
-          $installer = (Resolve-Path 'dist/MTBStudioX-Pro-Editor-2026.12.25.395-x64-setup.exe').Path
+          $installer = (Resolve-Path 'dist/MTBStudioX-Pro-Editor-2026.12.25.399-x64-setup.exe').Path
           $app = Join-Path $env:RUNNER_TEMP 'PR 312 Editor'
           New-Item -ItemType Directory play-evidence | Out-Null
           "$( (Get-FileHash $installer).Hash )  $(Split-Path $installer -Leaf)" | Set-Content play-evidence/installer.sha256
@@ -175,6 +175,6 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: installed-395-profile-${{ matrix.profile }}
+          name: installed-399-profile-${{ matrix.profile }}
           path: play-evidence
           if-no-files-found: warn
