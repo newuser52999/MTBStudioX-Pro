@@ -2600,6 +2600,35 @@ full suite still need verification after GitHub Actions billing is restored.
   - [ ] Windows PC: on a stage with a switching hazard, watch a few cycles
     in play mode; it should look the same, a frame steadier at most.
 
+### Doors open and shut on their frame (Claude, 2026-12-25)
+- [x] `advance_doors` added speed times dt to a door's progress each frame
+  and `door_passable` compared it with 0.95, so the same rounding residue
+  as the hazards above left 109 of 1,200 speed and rate pairs a frame late.
+  At 24 Hz a door opening at 1 a second was fully open on frame 25 instead
+  of 24; at 0.1 a second it let the player through on frame 229 instead of
+  228. Shutting doors could stop a hair above 0, which was then saved. A
+  door within a microsecond of travel (speed times 1e-6 s) of a mark now
+  counts as there, and snaps to exactly open or shut.
+  - Files: `Source/Core/stage_objects.hpp` (`door_reached`,
+    `advance_doors`, `door_passable`).
+  - New `Tests/stage_door_timing_test.cpp` (CMake foreach list and
+    windows-smoke list): 14 rates times 100 speeds, passable and fully
+    open/shut on the exact frame in both directions; the two reported cases;
+    an hour of toggling at 60 Hz; 500 runs of uneven 1/240 s steps; locked,
+    disabled and refused steps. Fails on the old header (336 failed checks).
+  - Tests run on Linux with g++ C++17 `-fsanitize=address,undefined
+    -UNDEBUG`: the new test, `stage_objects`, `stage_play` and its hazard,
+    lift, pickup, recovery, respawn, start and editor soak tests,
+    `stage_state_fuzz`, `stage_physics_bridge`,
+    `stage_collision_resolve_fuzz`, `stage_editor_edit_fuzz`,
+    `stage_lift_key_drag`, `stage_lift_obstacle_fuzz`, the object editor,
+    place and checked edit tests, both start point tests,
+    `stage_hazard_cycle_timing` and `gameplay_frame_timer`, all pass; C++20
+    `-Wpedantic -Werror` syntax check; `check_test_registration.py` clean
+    (283 files, 190 smoke targets).
+  - [ ] Windows PC: in play mode open a keyed door and walk through as it
+    opens; it should look the same, a frame sooner at most.
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave

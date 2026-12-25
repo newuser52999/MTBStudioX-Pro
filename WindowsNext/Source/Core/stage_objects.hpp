@@ -135,11 +135,20 @@ public:
  bool set_door_open(std::uint64_t id,bool open){
  for(auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Door&&!o.locked){o.open=open;return true;}return false;
  }
+ // A door's progress grows by speed*dt a frame, so it carries the rounding
+ // residue of the other gameplay timers (frame_countdown.hpp): at 24 Hz and
+ // 1 a second it let the player through a frame late. Within a microsecond
+ // of travel (speed times 1e-6 s) of a mark counts as reached, and the door
+ // snaps to fully open or shut.
+ static bool door_reached(double progress,double mark,double speed){return progress>=mark-speed*mtb::gameplay::timer_finished_below;}
  bool advance_doors(double dt){
  if(!std::isfinite(dt)||dt<0||dt>.25)return false;
- for(auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Door){double step=o.door_speed*dt;o.door_progress=o.open?(std::min)(1.0,o.door_progress+step):(std::max)(0.0,o.door_progress-step);}return true;
+ for(auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Door){const double step=o.door_speed*dt;
+  if(o.open){const double next=o.door_progress+step;o.door_progress=door_reached(next,1.0,o.door_speed)?1.0:next;}
+  else{const double next=o.door_progress-step;o.door_progress=next<=o.door_speed*mtb::gameplay::timer_finished_below?0.0:next;}}
+ return true;
  }
- bool door_passable(std::uint64_t id)const{for(const auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Door)return o.enabled&&!o.locked&&o.door_progress>=.95;return false;}
+ bool door_passable(std::uint64_t id)const{for(const auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Door)return o.enabled&&!o.locked&&door_reached(o.door_progress,.95,o.door_speed);return false;}
  bool configure_hazard(std::uint64_t id,double damage,double active,double inactive,double phase=0){
  if(!std::isfinite(damage)||damage<0||damage>100000||!std::isfinite(active)||active<0||active>3600||!std::isfinite(inactive)||inactive<0||inactive>3600||!std::isfinite(phase)||phase<0||phase>3600||((active==0)!=(inactive==0)))return false;
  for(auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Hazard){o.damage_per_second=damage;o.active_period=active;o.inactive_period=inactive;o.phase=phase;o.hazard_enabled=true;return true;}return false;

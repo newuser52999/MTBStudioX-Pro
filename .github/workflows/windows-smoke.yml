@@ -170,6 +170,7 @@ jobs:
           stage_physics_basic_test
           stage_play_editor_soak_test
           stage_hazard_cycle_timing_test
+          stage_door_timing_test
           stage_play_hazard_test
           stage_play_heal_test
           stage_play_lift_test

@@ -938,6 +938,7 @@ if(BUILD_TESTING)
    stage_editor_edit_fuzz
    stage_package
    stage_hazard_cycle_timing
+   stage_door_timing
    stage_physics_basic
    stage_play
    stage_play_editor_soak
