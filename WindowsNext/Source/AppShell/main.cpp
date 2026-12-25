@@ -2340,7 +2340,15 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     asset_id=existing.id+1;
    }
   }
-  const auto relative_source=std::string(".assets/audio/")+std::to_string(asset_id)+".wav";
+  // The import never writes over a file, so skip names already on disk (for
+  // example from another project saved in this folder).
+  std::string relative_source;
+  for(unsigned copy=1;copy<=100&&relative_source.empty();++copy){
+   auto candidate=std::string(".assets/audio/")+std::to_string(asset_id)+(copy>1?"_"+std::to_string(copy):std::string())+".wav";
+   std::error_code exists_error;
+   if(!std::filesystem::exists(active_project_file.parent_path()/std::filesystem::path(candidate),exists_error)&&!exists_error)relative_source=std::move(candidate);
+  }
+  if(relative_source.empty()){if(status_label)SetWindowTextW(status_label,L"WAV import failed: the project's .assets\\audio folder has no free file name.");return 0;}
   const auto logical_name=std::string("Audio Event ")+std::to_string(selected);
   timeline_audio.stop();
   if(hybrid_engine.import_sound_event(target,static_cast<mtb::audio::SoundEvent>(selected),bytes,

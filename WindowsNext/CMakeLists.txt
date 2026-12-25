@@ -874,6 +874,7 @@ if(BUILD_TESTING)
    atomic_file
    audio_asset_importer
    audio_mixer
+   audio_stream_buffer_threads
    audio_waveform
    av_drift_monitor
    backend_registry
@@ -1000,6 +1001,7 @@ if(BUILD_TESTING)
    sim_make_asset_catalog
    sim_make_character_model_import
    sim_make_runtime
+   sound_event_import_overwrite
    speech_generation_service
    sprite_atlas
    sprite_character_set
@@ -1026,6 +1028,9 @@ if(BUILD_TESTING)
    stage_lift_obstacle_fuzz
    stage_editor_edit_fuzz
    stage_package
+   stage_hazard_cycle_timing
+   stage_door_timing
+   stage_platform_timing
    stage_physics_basic
    stage_play
    stage_play_editor_soak
@@ -1093,7 +1098,7 @@ if(BUILD_TESTING)
   if(NOT WIN32 AND test_name STREQUAL "hybrid_asset_pipeline")
    continue()
   endif()
-  if(test_name STREQUAL "audio_asset_importer" OR test_name STREQUAL "hybrid_audio_integration" OR test_name STREQUAL "speech_generation_service" OR test_name STREQUAL "hybrid_asset_pipeline" OR test_name STREQUAL "timeline_viewport_windows_video" OR test_name STREQUAL "windows_speech_provider" OR test_name STREQUAL "dialogue_voice" OR test_name STREQUAL "project_wav_dialogue_audio_source" OR test_name STREQUAL "dialogue_voice_generation_workflow" OR test_name STREQUAL "timeline_audio" OR test_name STREQUAL "timeline_viewport" OR test_name STREQUAL "clone_audio_asset_importer")
+  if(test_name STREQUAL "audio_asset_importer" OR test_name STREQUAL "hybrid_audio_integration" OR test_name STREQUAL "sound_event_import_overwrite" OR test_name STREQUAL "speech_generation_service" OR test_name STREQUAL "hybrid_asset_pipeline" OR test_name STREQUAL "timeline_viewport_windows_video" OR test_name STREQUAL "windows_speech_provider" OR test_name STREQUAL "dialogue_voice" OR test_name STREQUAL "project_wav_dialogue_audio_source" OR test_name STREQUAL "dialogue_voice_generation_workflow" OR test_name STREQUAL "timeline_audio" OR test_name STREQUAL "timeline_viewport" OR test_name STREQUAL "clone_audio_asset_importer")
    add_executable(${test_name}_test Tests/${test_name}_test.cpp Source/Core/audio_optional_codec_decoder.cpp)
   else()
    add_executable(${test_name}_test Tests/${test_name}_test.cpp)
@@ -1103,7 +1108,7 @@ if(BUILD_TESTING)
    # Reads main.cpp itself to find two controls sharing a command id.
    target_compile_definitions(${test_name}_test PRIVATE "MTB_MAIN_CPP=\"${CMAKE_CURRENT_SOURCE_DIR}/Source/AppShell/main.cpp\"")
   endif()
-  if(test_name STREQUAL "clone_scene_find_job" OR test_name STREQUAL "clone_scene_preview")
+  if(test_name STREQUAL "audio_stream_buffer_threads" OR test_name STREQUAL "clone_scene_find_job" OR test_name STREQUAL "clone_scene_preview")
    find_package(Threads REQUIRED)
    target_link_libraries(${test_name}_test PRIVATE Threads::Threads)
   endif()

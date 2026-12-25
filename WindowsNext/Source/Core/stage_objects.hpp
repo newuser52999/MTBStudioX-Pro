@@ -1,5 +1,6 @@
 #pragma once
 #include "scene2d.hpp"
+#include "frame_countdown.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -125,10 +126,23 @@ public:
  for(auto& o:objects_)if(o.visual.id==saved.visual.id&&o.kind==ObjectKind::Platform)return move(saved.visual.id,saved.visual.bounds.x,saved.visual.bounds.y)&&((o.progress=saved.progress),true);
  return false;
  }
+ // A lift's progress grows by speed*dt/length a frame, so it carries the
+ // rounding residue of the other gameplay timers (frame_countdown.hpp): a
+ // one-way lift reached its end a frame late, and a lift that goes back and
+ // forth turned a hair short of its end or start. Within a microsecond of
+ // travel of an end counts as there, and the lift snaps to it exactly.
+ static double platform_step(double progress,double delta,double tolerance,bool returning){
+  double next=progress+delta;
+  if(!returning)return next>=1-tolerance?1.0:next;
+  if(next>=2-tolerance){next=std::fmod(next,2.0);if(next<=tolerance||next>=2-tolerance)next=0;}
+  return std::fabs(next-1)<=tolerance?1.0:next;
+ }
  bool advance_platforms(double dt){
  if(!std::isfinite(dt)||dt<0||dt>.25)return false;
  for(const auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Platform&&o.speed>0){double length=std::hypot(o.end_x-o.start_x,o.end_y-o.start_y);if(!std::isfinite(length))return false;}
- for(auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Platform&&o.speed>0){double length=std::hypot(o.end_x-o.start_x,o.end_y-o.start_y);if(length<=0)continue;/* nowhere to go: it stays put */double delta=o.speed*dt/length;if(!std::isfinite(delta))continue;/* a path too short to measure at this speed: it stays put too, instead of fmod(inf,2) making it NaN */if(o.returning){o.progress+=delta;if(o.progress>2)o.progress=std::fmod(o.progress,2.0);double t=o.progress<=1?o.progress:2-o.progress;o.visual.bounds.x=o.start_x+(o.end_x-o.start_x)*t;o.visual.bounds.y=o.start_y+(o.end_y-o.start_y)*t;}else{o.progress=(std::min)(1.0,o.progress+delta);o.visual.bounds.x=o.start_x+(o.end_x-o.start_x)*o.progress;o.visual.bounds.y=o.start_y+(o.end_y-o.start_y)*o.progress;}}
+ for(auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Platform&&o.speed>0){double length=std::hypot(o.end_x-o.start_x,o.end_y-o.start_y);if(length<=0)continue;/* nowhere to go: it stays put */double delta=o.speed*dt/length;if(!std::isfinite(delta))continue;/* a path too short to measure at this speed: it stays put too, instead of fmod(inf,2) making it NaN */
+ const double tolerance=o.speed*mtb::gameplay::timer_finished_below/length;o.progress=platform_step(o.progress,delta,std::isfinite(tolerance)?tolerance:0.0,o.returning);
+ const double t=o.returning&&o.progress>1?2-o.progress:o.progress;o.visual.bounds.x=t==1?o.end_x:o.start_x+(o.end_x-o.start_x)*t;o.visual.bounds.y=t==1?o.end_y:o.start_y+(o.end_y-o.start_y)*t;}
  return true;
  }
  bool configure_door(std::uint64_t id,bool locked,std::uint64_t key,double speed=2){
@@ -144,24 +158,41 @@ public:
  for(auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Door&&!o.locked){o.open=open;return true;}
  return false;
  }
+ // A door's progress grows by speed*dt a frame, so it carries the rounding
+ // residue of the other gameplay timers (frame_countdown.hpp): at 24 Hz and
+ // 1 a second it let the player through a frame late. Within a microsecond
+ // of travel (speed times 1e-6 s) of a mark counts as reached, and the door
+ // snaps to fully open or shut.
+ static bool door_reached(double progress,double mark,double speed){return progress>=mark-speed*mtb::gameplay::timer_finished_below;}
  bool advance_doors(double dt){
  if(!std::isfinite(dt)||dt<0||dt>.25)return false;
- for(auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Door){double step=o.door_speed*dt;o.door_progress=o.open?(std::min)(1.0,o.door_progress+step):(std::max)(0.0,o.door_progress-step);}
+ for(auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Door){const double step=o.door_speed*dt;
+  if(o.open){const double next=o.door_progress+step;o.door_progress=door_reached(next,1.0,o.door_speed)?1.0:next;}
+  else{const double next=o.door_progress-step;o.door_progress=next<=o.door_speed*mtb::gameplay::timer_finished_below?0.0:next;}}
  return true;
  }
- bool door_passable(std::uint64_t id)const{for(const auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Door)return o.enabled&&!o.locked&&o.door_progress>=.95;return false;}
+ bool door_passable(std::uint64_t id)const{for(const auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Door)return o.enabled&&!o.locked&&door_reached(o.door_progress,.95,o.door_speed);return false;}
  bool configure_hazard(std::uint64_t id,double damage,double active,double inactive,double phase=0){
  if(!std::isfinite(damage)||damage<0||damage>100000||!std::isfinite(active)||active<0||active>3600||!std::isfinite(inactive)||inactive<0||inactive>3600||!std::isfinite(phase)||phase<0||phase>3600||((active==0)!=(inactive==0)))return false;
  for(auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Hazard){o.damage_per_second=damage;o.active_period=active;o.inactive_period=inactive;o.phase=phase;o.hazard_enabled=true;return true;}
  return false;
  }
  bool set_hazard_enabled(std::uint64_t id,bool enabled){for(auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Hazard){o.hazard_enabled=enabled;return true;}return false;}
+ // Where a switching hazard is in its on/off cycle, from 0 up to the cycle's
+ // length. Within a microsecond of a boundary is the boundary, as for every
+ // other gameplay timer (frame_countdown.hpp): phase grows by dt each frame,
+ // and the rounding residue of that sum turned a hazard off one frame early
+ // or late. A 0.25 s spike at 30 Hz was on 7 frames each cycle, not 8; at
+ // 60 Hz a 0.5 s one stayed on 31 frames the first time.
+ static double hazard_cycle_phase(double phase,double cycle){
+  if(mtb::gameplay::reached(phase,cycle))phase=std::fmod(phase,cycle);
+  return mtb::gameplay::reached(phase,cycle)||phase<0?0.0:phase;
+ }
  bool advance_hazards(double dt){
  if(!std::isfinite(dt)||dt<0||dt>.25)return false;
- for(auto& o:objects_)if(o.kind==ObjectKind::Hazard&&o.active_period>0){double cycle=o.active_period+o.inactive_period;o.phase=std::fmod(o.phase+dt,cycle);}
- return true;
+ for(auto& o:objects_)if(o.kind==ObjectKind::Hazard&&o.active_period>0){const double cycle=o.active_period+o.inactive_period;o.phase=hazard_cycle_phase(o.phase+dt,cycle);}return true;
  }
- bool hazard_active(std::uint64_t id)const{for(const auto& o:objects_)if(o.visual.id==id&&o.enabled&&o.hazard_enabled&&o.kind==ObjectKind::Hazard)return o.active_period==0||o.inactive_period==0||std::fmod(o.phase,o.active_period+o.inactive_period)<o.active_period;return false;}
+ bool hazard_active(std::uint64_t id)const{for(const auto& o:objects_)if(o.visual.id==id&&o.enabled&&o.hazard_enabled&&o.kind==ObjectKind::Hazard)return o.active_period==0||o.inactive_period==0||!mtb::gameplay::reached(hazard_cycle_phase(o.phase,o.active_period+o.inactive_period),o.active_period);return false;}
  double hazard_damage(std::uint64_t id,const scene2d::Bounds& target,double dt)const{if(!std::isfinite(dt)||dt<0||dt>.25)return 0;for(const auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Hazard&&hazard_active(id)&&o.visual.bounds.intersects(target))return o.damage_per_second*dt;return 0;}
  // Takes a whole stage, as loaded from a project. Accepts only what this
  // class's own calls could have made: a damaged file with, say, a lift speed

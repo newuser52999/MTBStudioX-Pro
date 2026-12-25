@@ -209,6 +209,25 @@ The native 48 kHz test played 50 minutes and the Windows harness under Wine play
 ### Pending manual Windows checks and Claude handoff
 
 - [ ] Listen to a long WAV near the beginning and end. Pause, seek, switch output devices and reopen the project. Record the Windows version, output device, sample rate and any gaps.
+  - [x] Stream ring across threads (Claude, 2026-12-25). Long WAVs reach the
+    audio callback through `Source/Core/audio_stream_buffer.hpp`, a lock-free
+    one-producer, one-consumer ring that `audio_stream_buffer_test` had only
+    checked on one thread. New `Tests/audio_stream_buffer_threads_test.cpp`
+    (CMake foreach with Threads, and smoke) checks the ring against a model
+    over 20,000 random pushes and reads at stereo and mono sizes 2 to 16
+    (partial pushes when full, underflow count, End only after the last frame,
+    no pushes after finish, reset), refuses 0 or 3 channels, a huge size and
+    null input, and runs a real decoder thread against a reader thread (every
+    frame once, in order, both channels from the same frame). It also repeats
+    the case where the reader waits on an empty ring while the writer pushes
+    its last frame and finishes at once, 2,000 times. The header needed no
+    change. The test fails on two broken copies: a relaxed write-index publish
+    (ThreadSanitizer reports the race) and End returned as soon as "finished"
+    is seen (the last frame is lost, every run). It passed under address and
+    undefined behavior sanitizers, ThreadSanitizer (20 repeat runs), C++20
+    `-Werror`, and a Linux CMake Release ctest; `check_test_registration.py`
+    clean. Still needs a PC: the listening check above, since gaps from a
+    slow disk or device switch are not modeled.
 - [ ] Align a visible flash in an MP4 with a click in a separate WAV. Check the start, a late seek and resume. Record measured drift and any visible mismatch. Check embedded audio using the LongAudio helper as well.
 - [x] Claude connected long audio import, WAV alignment and MP4 sound extraction to the editor in 5ac7cb3. The worker creates a project copy and asks before switching.
   See "Editor import and timeline editing" below.
@@ -2595,6 +2614,123 @@ full suite still need verification after GitHub Actions billing is restored.
     `check_test_registration.py` clean (275 files, 182 smoke targets).
   - Windows PC: nothing to see by hand (the app only writes the path; the
     numbers come from hand-edited files). Windows CI runs the new test.
+
+### Sound event WAV import wrote over files it did not own (Claude, 2026-12-25)
+- [x] `HybridEngine::import_sound_event` opened its destination with
+  `trunc`, so a file already at that name was overwritten, and when the
+  binding then failed it deleted the file. Two projects saved in one folder
+  share `.assets/audio`, and the editor names files by the next asset ID, so
+  importing into the second project replaced the first one's `1.wav`. The
+  import now refuses a name that is already on disk (a link included) or
+  that matches an asset of this project in another letter case or slash,
+  before writing anything. The editor tries `<id>.wav`, then `<id>_2.wav` and
+  on up to `_100`, and says so if none is free.
+  - Files: `Source/Core/hybrid_engine.hpp` (`same_asset_file`, checks in
+    `import_sound_event`), `Source/AppShell/main.cpp` (free name).
+  - New `Tests/sound_event_import_overwrite_test.cpp` (CMake foreach list with
+    the codec source, windows-smoke list): a file of another project is left
+    as it was; `.assets/AUDIO/2.WAV`, `.assets\audio\2.wav` and
+    `.Assets/Audio/2.wav` are refused when `2.wav` is listed; a failed binding
+    removes only the file it wrote. Fails on the old header (check 3).
+  - Tests run: MinGW-w64 C++20 builds under Wine 9 of the new test,
+    `hybrid_audio_integration_test`, `project_asset_removal_test` and
+    `hybrid_engine_test`, all pass; main.cpp MinGW C++20 syntax check clean;
+    `check_test_registration.py` clean (280 files, 187 smoke targets). The
+    header needs `<windows.h>`, so there is no Linux sanitizer run.
+  - [ ] Windows PC: save two projects in one folder, import a WAV for a sound
+    event in each, and play both events after reopening each project.
+
+### Switching hazards turn on and off on their frame (Claude, 2026-12-25)
+- [x] `advance_hazards` added dt to a hazard's phase each frame and
+  `hazard_active` compared it with the on period, so the rounding residue
+  (the same one fixed for the other gameplay timers on 2026-12-19) switched
+  hazards a frame early or late in 566 of 1,232 period and rate pairs. A
+  0.25 s spike at 30 Hz was on 7 frames each cycle instead of 8; at play
+  mode's 60 Hz a 0.5 s one stayed on 31 frames the first time, and damage
+  followed the wrong frames. Within a microsecond of the on period or the
+  cycle's end now counts as reached (`mtb::gameplay::reached`), and the phase
+  snaps to 0 at a cycle's end. A phase loaded past one cycle still reads as
+  its place in the cycle.
+  - Files: `Source/Core/stage_objects.hpp` (`hazard_cycle_phase`,
+    `advance_hazards`, `hazard_active`).
+  - New `Tests/stage_hazard_cycle_timing_test.cpp` (CMake foreach list and
+    windows-smoke list): 11 rates times 112 whole-frame periods over 20
+    cycles, state and damage on the exact frame; the two reported cases
+    counted per cycle; an hour at 60 Hz with no drift; 500 runs of uneven
+    frame times in 1/240 s ticks; loaded phases past a cycle and a hair
+    under a boundary; always-on, switched off and refused steps. Fails on the
+    old header (1,266 failed checks).
+  - Tests run on Linux: the new test and `stage_objects`, `stage_play`,
+    `stage_play_hazard`, `_lift`, `_recovery`, `_respawn`, `_start`,
+    `_editor_soak`, `stage_state_fuzz`, `stage_character_health`,
+    `stage_physics_bridge`, `stage_collision_resolve_fuzz`,
+    `stage_editor_edit_fuzz` and `gameplay_frame_timer` with g++ C++17
+    `-fsanitize=address,undefined -UNDEBUG`; C++20 `-Wpedantic -Werror`
+    syntax check; Linux CMake Release build and CTest of the new target;
+    `check_test_registration.py` clean (281 files, 188 smoke targets).
+  - [ ] Windows PC: on a stage with a switching hazard, watch a few cycles
+    in play mode; it should look the same, a frame steadier at most.
+
+### Doors open and shut on their frame (Claude, 2026-12-25)
+- [x] `advance_doors` added speed times dt to a door's progress each frame
+  and `door_passable` compared it with 0.95, so the same rounding residue
+  as the hazards above left 109 of 1,200 speed and rate pairs a frame late.
+  At 24 Hz a door opening at 1 a second was fully open on frame 25 instead
+  of 24; at 0.1 a second it let the player through on frame 229 instead of
+  228. Shutting doors could stop a hair above 0, which was then saved. A
+  door within a microsecond of travel (speed times 1e-6 s) of a mark now
+  counts as there, and snaps to exactly open or shut.
+  - Files: `Source/Core/stage_objects.hpp` (`door_reached`,
+    `advance_doors`, `door_passable`).
+  - New `Tests/stage_door_timing_test.cpp` (CMake foreach list and
+    windows-smoke list): 14 rates times 100 speeds, passable and fully
+    open/shut on the exact frame in both directions; the two reported cases;
+    an hour of toggling at 60 Hz; 500 runs of uneven 1/240 s steps; locked,
+    disabled and refused steps. Fails on the old header (336 failed checks).
+  - Tests run on Linux with g++ C++17 `-fsanitize=address,undefined
+    -UNDEBUG`: the new test, `stage_objects`, `stage_play` and its hazard,
+    lift, pickup, recovery, respawn, start and editor soak tests,
+    `stage_state_fuzz`, `stage_physics_bridge`,
+    `stage_collision_resolve_fuzz`, `stage_editor_edit_fuzz`,
+    `stage_lift_key_drag`, `stage_lift_obstacle_fuzz`, the object editor,
+    place and checked edit tests, both start point tests,
+    `stage_hazard_cycle_timing` and `gameplay_frame_timer`, all pass; C++20
+    `-Wpedantic -Werror` syntax check; `check_test_registration.py` clean
+    (283 files, 190 smoke targets).
+  - [ ] Windows PC: in play mode open a keyed door and walk through as it
+    opens; it should look the same, a frame sooner at most.
+
+### Lifts reach their ends on their frame (Claude, 2026-12-25)
+- [x] `advance_platforms` added speed times dt over the path length to a
+  lift's progress each frame, so it carried the same rounding residue as the
+  hazards and doors above. A one-way lift sat a hair short of its end for one
+  more frame in 252 of 1,600 rate, length and speed pairs (50 px at 40 px/s at
+  24 Hz arrived on frame 31, not 30), and a lift going back and forth turned
+  and came home a hair short, so it was never exactly at either end. Within a
+  microsecond of travel of an end now counts as there and the lift snaps to
+  it; at the far end it takes the end point exactly instead of start plus
+  path times 1. A lift that covers more than its path in one frame still
+  lands exactly on a whole number of legs.
+  - Files: `Source/Core/stage_objects.hpp` (`platform_step`,
+    `advance_platforms`).
+  - New `Tests/stage_platform_timing_test.cpp` (CMake foreach list and
+    windows-smoke list): 10 rates times 8 lengths times 20 speeds, one-way
+    arrival on the exact frame and three round trips exactly at each end; the
+    reported cases; an hour of round trips at 60 Hz; 300 runs of uneven
+    1/240 s steps; progress loaded at or a hair under 2, zero-length paths
+    and refused steps. Fails on the old header (4,796 failed checks).
+  - Tests run on Linux with g++ C++17 `-fsanitize=address,undefined
+    -UNDEBUG`: the new test, `stage_objects`, `stage_play` and its lift,
+    hazard, pickup, recovery, respawn, start and editor soak tests,
+    `stage_state_fuzz`, `stage_physics_bridge`, `stage_lift_key_drag`,
+    `stage_lift_ride_fuzz`, `stage_lift_obstacle_fuzz`,
+    `stage_editor_edit_fuzz`, `stage_collision_resolve_fuzz`,
+    `stage_ceiling_landing`, both transition tests,
+    `survival_camera_transition`, `physics_provider_exception`, and the door
+    and hazard timing tests, all pass; C++20 `-Wpedantic -Werror` syntax
+    check; `check_test_registration.py` clean (284 files, 191 smoke targets).
+  - [ ] Windows PC: ride a back-and-forth lift for a few trips in play mode;
+    it should look the same, and the rider should not creep off over time.
 
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
