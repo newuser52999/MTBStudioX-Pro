@@ -2,7 +2,7 @@
 // One transaction for the wizard, Clone Mode and Duplicate. Keep files after
 // commit (including undo, so redo still works). Never overwrite another file.
 #include "editor_document.hpp"
-#include <QCryptographicHash>
+#include "clone_file_integrity.hpp"
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -24,6 +24,7 @@ class ProjectClone {
     QStringList created_, directories_;
     QHash<QString, Copy> copies_;
     QSet<QString> reserved_, written_;
+    QMultiHash<QString, std::string> sourceHashes_, targetHashes_;
     std::unordered_map<Id, Id> assets_;
     QString error_;
 
@@ -32,14 +33,6 @@ class ProjectClone {
 
     static bool inside(const QDir& root, const QString& canonical) {
         return !canonical.isEmpty() && path_is_within(to_path(canonical), to_path(root.canonicalPath()));
-    }
-
-    static QByteArray digest(const QString& path) {
-        QFile file(path);
-        QCryptographicHash hash(QCryptographicHash::Sha256);
-        if (!file.open(QIODevice::ReadOnly) || !hash.addData(&file) || file.error() != QFile::NoError)
-            return {};
-        return hash.result().toHex();
     }
 
     // QFile::copy also copies the Windows read-only attribute, which prevents
@@ -64,36 +57,36 @@ class ProjectClone {
         if (!output.flush()) return fail(tr("Cannot finish writing %1.").arg(to));
         output.close();
         hash = sourceHash.result().toHex();
-        if (digest(to) != hash) return fail(tr("Copy verification failed for %1.").arg(to));
+        if (clone_files::digest(to) != hash) return fail(tr("Copy verification failed for %1.").arg(to));
         written_.insert(QFileInfo(to).canonicalFilePath());
         return true;
     }
 
-    // Native imports use either hexadecimal or decimal FNV-1a. The voice
-    // store hashes the float samples after its fixed 44-byte WAV header.
-    static bool matches_fnv(const QString& path, const QByteArray& expected) {
-        QFile file(path);
-        if (!file.open(QIODevice::ReadOnly)) return false;
-        quint64 hash = 14695981039346656037ULL, samples = hash;
-        const auto header = file.peek(44);
-        const bool voice = path.contains("/Assets/Audio/Voice/") && header.startsWith("RIFF") &&
-            header.mid(8, 8) == "WAVEfmt " && header.mid(20, 2) == QByteArray("\x03\0", 2) &&
-            header.mid(36, 4) == "data";
-        QByteArray block(65536, Qt::Uninitialized);
-        qint64 offset = 0;
-        while (true) {
-            const auto n = file.read(block.data(), block.size());
-            if (n < 0) return false;
-            if (!n) break;
-            for (qint64 i = 0; i < n; ++i, ++offset) {
-                const auto byte = static_cast<unsigned char>(block[i]);
-                hash = (hash ^ byte) * 1099511628211ULL;
-                if (voice && offset >= 44) samples = (samples ^ byte) * 1099511628211ULL;
-            }
+    static QString catalog_key(QString path) {
+        path = QDir::cleanPath(path.replace('\\', '/'));
+#ifdef _WIN32
+        path = path.toCaseFolded();
+#endif
+        return path;
+    }
+
+    // Partial clones may refer to a layer or thumbnail by path, with no
+    // asset ID to look up. Check every catalog fingerprint for that path.
+    static void index_hashes(const Session& session, QMultiHash<QString, std::string>& hashes) {
+        for (const auto& record : session.assets().records()) {
+            if (!record.content_hash.empty())
+                hashes.insert(catalog_key(QString::fromStdString(record.relative_source)), record.content_hash);
         }
-        return expected == QByteArray::number(hash, 16).rightJustified(16, '0') ||
-               expected == QByteArray::number(hash) ||
-               (voice && expected == QByteArray::number(samples, 16).rightJustified(16, '0'));
+    }
+
+    bool check_path(const QMultiHash<QString, std::string>& hashes, const QString& relative,
+                    const QString& path, const QByteArray& digest) {
+        const auto key = catalog_key(relative);
+        for (auto it = hashes.constFind(key); it != hashes.cend() && it.key() == key; ++it) {
+            if (!clone_files::matches(path, digest, it.value()))
+                return fail(tr("The file has changed since import: %1").arg(path));
+        }
+        return true;
     }
 
     // Check each parent before creating its children. A single mkpath could
@@ -140,12 +133,14 @@ class ProjectClone {
                 QDir::isAbsolutePath(relative) || relative.endsWith('.') || relative.endsWith(' '))
                 return fail(tr("Invalid project file path: %1").arg(path));
             if (!copy) {
-                hash = digest(from);
+                hash = clone_files::digest(from);
                 if (hash.isEmpty()) return fail(tr("Cannot read %1.").arg(from));
+                if (!check_path(sourceHashes_, relative, from, hash)) return false;
                 const QFileInfo existing(target_, relative);
                 if (!existing.isFile() || !inside(target_, existing.canonicalFilePath()) ||
-                    digest(existing.absoluteFilePath()) != hash)
+                    clone_files::digest(existing.absoluteFilePath()) != hash)
                     return fail(tr("Select Asset catalog and files to copy %1.").arg(relative));
+                if (!check_path(targetHashes_, relative, existing.absoluteFilePath(), hash)) return false;
             } else {
                 if (!relative.startsWith("Assets/", Qt::CaseInsensitive))
                     relative.prepend("Assets/Cloned/");
@@ -165,13 +160,7 @@ class ProjectClone {
             copies_.insert(key, {relative, hash});
         }
         const auto item = copies_.value(key);
-        // The Qt importer stores SHA-256. Legacy fingerprints may describe
-        // decoded data, so always verify the actual file copy independently.
-        auto recorded = QByteArray::fromStdString(expected).toLower();
-        const bool sha = recorded.startsWith("sha256:");
-        if (sha) recorded.remove(0, 7);
-        if (((sha || recorded.size() == 64) && recorded != item.sha256) ||
-            (recorded.startsWith("fnv1a64:") && !matches_fnv(from, recorded.mid(8))))
+        if (copy && !clone_files::matches(target_.absoluteFilePath(item.relative), item.sha256, expected))
             return fail(tr("The file has changed since import: %1").arg(from));
         result = item.relative;
         return true;
@@ -207,6 +196,10 @@ public:
 
     bool merge(const Session& source, Session& dest, bool stage, bool timeline, bool files) {
         if (!source_.exists() || !target_.exists()) return fail(tr("A project folder is unavailable."));
+        if (!files && (stage || timeline)) {
+            index_hashes(source, sourceHashes_);
+            index_hashes(dest, targetHashes_);
+        }
         if (files) {
             Ids ids(dest.assets().records(), source.assets().records());
             // Missing target files and dangling references still own their names and IDs.
@@ -257,8 +250,11 @@ public:
                     existing->kind != record->kind || existing->relative_source != record->relative_source)
                     return fail(tr("Select Asset catalog and files to copy asset %1.").arg(id));
                 QString path;
-                if (!transfer_relative(record->relative_source, false, path, record->content_hash) ||
-                    !transfer_relative(record->relative_source, false, path, existing->content_hash)) return false;
+                if (!transfer_relative(record->relative_source, false, path)) return false;
+                // Partial merges keep the existing catalog verbatim. Its
+                // native path must resolve exactly as the validated path.
+                if (QDir::fromNativeSeparators(QString::fromStdString(existing->relative_source)) != path)
+                    return fail(tr("Select Asset catalog and files to convert the path for %1.").arg(path));
                 assets_.emplace(id, id);
             }
             id = assets_.at(id);

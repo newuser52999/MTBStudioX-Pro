@@ -143,22 +143,62 @@ int main(int argc, char** argv) {
     CHECK(clonedLayer == QDir(doc.folder()).filePath(QString::fromStdString(shot->thumbnail_relative_path)));
     CHECK(read_file(clonedLayer) == "picture" && read_file(occupied) == "occupied");
 
+    const auto merged = doc.path();
+
     // The wizard and Duplicate both create independent, reopenable projects.
     spec.name = "Wizard";
     spec.input = InputSource::Clone;
     spec.input_path = source.path();
     CHECK(doc.create(spec));
     CHECK(doc.session().assets().records().size() == 3 && doc.session().video_scenes().find(1));
+    // Equal files at the same path are insufficient when they disagree with
+    // the catalog. Stage layers and thumbnails store paths instead of IDs.
+    const auto wizardLayer = doc.absolute_asset_path(*doc.session().assets().find(3));
+    const auto partialBefore = doc.snapshot();
+    CHECK(write_file(layer, "altered") && write_file(wizardLayer, "altered"));
+    CHECK(!doc.clone_from(source.path(), true, false, false, false));
+    CHECK(doc.last_error().contains("layer.png"));
+    CHECK(!doc.clone_from(source.path(), false, false, true, false));
+    CHECK(doc.last_error().contains("layer.png"));
+    CHECK(doc.snapshot() == partialBefore && !doc.dirty() && !doc.undo_stack()->canUndo());
+    CHECK(write_file(layer, "picture") && write_file(wizardLayer, "picture"));
+    const auto fingerprint = doc.session().assets().find(3)->content_hash;
+    CHECK(doc.session().assets().set_import_result(3, AssetState::Imported, std::string(64, '0')));
+    CHECK(!doc.clone_from(source.path(), true, false, false, false));
+    CHECK(doc.last_error().contains(wizardLayer));
+    CHECK(doc.session().assets().set_import_result(3, AssetState::Imported, fingerprint));
+    CHECK(doc.snapshot() == partialBefore && !doc.dirty() && !doc.undo_stack()->canUndo());
+    CHECK(doc.clone_from(source.path(), true, false, false, false));
+    CHECK(QString::fromStdWString(doc.session().stage_config().layers[0].path) == wizardLayer);
     CHECK(doc.clone_from(source.path(), false, false, true, false));
     CHECK(doc.session().video_scenes().find(2) && doc.session().video_scenes().find(2)->source_video_asset_id == 2);
     CHECK(doc.session().assets().records().size() == 3);
+#ifndef _WIN32
+    // A Windows catalog can have backslash separators. The timeline on
+    // POSIX would interpret these as literal characters in the filename.
+    const auto windowsPath = R"(Assets\Audio\line.wav)";
+    CHECK(source.session().assets().rename(1, "line", windowsPath) && source.save());
+    CHECK(doc.session().assets().rename(1, "line", windowsPath));
+    const auto windowsBefore = doc.snapshot();
+    CHECK(!doc.clone_from(source.path(), false, false, true, false));
+    CHECK(doc.snapshot() == windowsBefore && doc.last_error().contains("line.wav"));
+    CHECK(doc.session().assets().rename(1, "line", "Assets/Audio/line.wav"));
+    CHECK(source.session().assets().rename(1, "line", "Assets/Audio/line.wav") && source.save());
+#endif
     // A scan finishing after a project switch or file replacement must
     // not treat the same numeric video ID as proof of identity.
     const auto scan = CloneVideoSource::read(doc, 2);
     CHECK(!scan.file.empty() && scan == CloneVideoSource::read(doc, 2));
     CHECK(scan != CloneVideoSource::read(source, 2));
+    CHECK(scan.content_matches() && write_file(from_path(scan.file), "other"));
+    QFile replacement(from_path(scan.file));
+    CHECK(replacement.open(QIODevice::ReadWrite | QIODevice::ExistingOnly));
+    CHECK(replacement.setFileTime(scan.modified, QFileDevice::FileModificationTime));
+    replacement.close();
+    CHECK(!scan.content_matches());
+    CHECK(scan == CloneVideoSource::read(doc, 2));
     CHECK(write_file(from_path(scan.file), "new video") && scan != CloneVideoSource::read(doc, 2));
-    CHECK(write_file(from_path(scan.file), "video"));
+    CHECK(write_file(from_path(scan.file), "video") && scan.content_matches());
     const auto wizard = doc.folder();
     const auto path = doc.path();
     const auto snapshot = doc.snapshot();
@@ -169,7 +209,19 @@ int main(int argc, char** argv) {
     CHECK(write_file(collision, "unrelated"));
     CHECK(doc.duplicate_to(duplicate) && !doc.dirty() && !doc.undo_stack()->canUndo());
     CHECK(read_file(from_path(doc.session().media_timeline().wav_path(1))) == "source");
-    CHECK(QDir().rename(wizard, wizard + "-moved") && QDir().rename(source.folder(), source.folder() + "-moved"));
+    CHECK(QDir().rename(source.folder(), source.folder() + "-moved"));
+    for (const auto& project : {path, merged, duplicate}) {
+        CHECK(doc.open(project, false));
+        const auto& reopened = doc.session();
+        const auto* scene = reopened.video_scenes().find(1);
+        CHECK(scene && reopened.assets().find(scene->source_video_asset_id));
+        CHECK(read_file(doc.absolute_asset_path(*reopened.assets().find(scene->source_video_asset_id))) == "video");
+        const auto* voice = reopened.dialogue().find(project == merged ? 2 : 1);
+        CHECK(voice && read_file(from_path(reopened.media_timeline().wav_path(voice->voice_asset_id))) == "source");
+        CHECK(read_file(QDir(doc.folder()).filePath(QString::fromStdString(scene->thumbnail_relative_path))) == "picture");
+        CHECK(read_file(QString::fromStdWString(reopened.stage_config().layers[0].path)) == "picture");
+    }
+    CHECK(QDir().rename(wizard, wizard + "-moved"));
     CHECK(doc.open(duplicate, false));
     CHECK(doc.session().video_scenes().scenes().size() == 2);
     CHECK(read_file(QString::fromStdWString(doc.session().stage_config().layers[0].path)) == "picture");

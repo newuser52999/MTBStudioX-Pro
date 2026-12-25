@@ -1,5 +1,6 @@
 #pragma once
 #include "editor_document.hpp"
+#include "clone_file_integrity.hpp"
 #include <QDateTime>
 #include <QFileInfo>
 
@@ -20,6 +21,13 @@ struct CloneVideoSource {
         const QFileInfo info(from_path(source.absolute_path));
         return {doc.path(), source.absolute_path, doc.session().assets().find(asset)->content_hash,
                 info.size(), info.lastModified()};
+    }
+
+    // Read on the worker. Timestamps and sizes can survive a replacement.
+    bool content_matches() const {
+        if (file.empty()) return false;
+        const auto path = from_path(file);
+        return clone_files::matches(path, clone_files::digest(path), hash);
     }
 
     bool operator==(const CloneVideoSource&) const = default;
