@@ -6,7 +6,7 @@ own test in the full Windows suite. **Do not delete one without checking this
 table and asking its owner.** Claude keeps this list on
 `claude-physics-development`; update the row when you wire a module.
 
-Last checked: 2026-12-26 00:25 Perth (Claude, graphics rows on `claude-integration/graphics-reconcile-20261219`; others from `cbabba6`).
+Last checked: 2026-12-25 23:55 Perth (Claude, graphics rows on `claude-integration/graphics-reconcile-20261219`; others from `cbabba6`).
 
 | Module (`Source/...`) | Status | What wiring needs |
 | --- | --- | --- |

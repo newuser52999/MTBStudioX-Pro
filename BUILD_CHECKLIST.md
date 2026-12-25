@@ -1,6 +1,6 @@
 # Windows build checklist
 
-## Integration pass — 26 Dec 2026, 00:25 Perth (Claude, `claude-integration/graphics-reconcile-20261219`)
+## Integration pass — 25 Dec 2026, 23:55 Perth (Claude, `claude-integration/graphics-reconcile-20261219`)
 
 - [x] Stage 14 (`b06ffc7`): `claude-physics-development` `2597dc8` merged (6 Blueprint Studio commits: Core edit history, copy/paste, node search, multi-node selection, pin watch). Conflicts in `Editor/blueprint_studio.cpp/.hpp`: both sides had added undo/redo and duplicate. Kept the physics side's Core `BlueprintEditHistory`, clipboard, selection, find and watch, and this branch's shared AppShell node library, graph tabs, palette search, C++ generation and native build. Each tab keeps its own edit history (restored only when the file still matches what the tab showed). Undo/Redo stay claimed by the canvas through `ShortcutOverride`, so they do not collide with the main window's project Undo/Redo; the physics side's workspace `QShortcut`s for Undo/Redo were not taken (they would be ambiguous with it). `CMakeLists.txt`: union of the Blueprint test lists; `blueprint-cxx20.yml`/`windows-smoke.yml`: kept this branch's generic suite loop and `mtb_all_tests`.
 - [x] Editor self-test (`760cdf7`) gains Ctrl+D and Ctrl+Z sent to the canvas (the `ShortcutOverride` claim, a duplicate, an undo).
