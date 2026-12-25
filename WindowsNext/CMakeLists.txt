@@ -927,6 +927,7 @@ if(BUILD_TESTING)
    stage_edit_history_edge
    stage_editor_document
    stage_editor_runtime_bridge
+   stage_runtime_bridge_relative
    stage_effects_capacity
    stage_generation
    stage_lift_key_drag

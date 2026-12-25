@@ -9,6 +9,25 @@ which ships in every published build's `docs/` folder.
 
 - [x] First connect stage editor state to project saving and loading. Verify layer positions, visibility, camera and zoom after reopening a project and after recovery.
   Done on `claude-physics-development` (`ea2ca93`). `stage_editor_document_test` reopens a project, recovers an autosave and moves the project folder. Not yet tried by hand on Windows.
+  Saved stage into the runtime (Claude, 2026-12-25): after a save the session
+  keeps layer paths relative to the project folder, but
+  `StageEditorRuntimeBridge::load` (behind `HybridProjectSession::load_stage_runtime`)
+  resolved them against the process's working folder, so a saved project's
+  stage never loaded unless the app ran from inside the project. It now
+  resolves them under the project folder with `resolve_project_paths` (escapes
+  through `..` or a symlink still refused, the old stage kept), reports the
+  absolute paths it used, and accepts a layer catalogued as a Stage image, as
+  the session's own check does. Files: `Source/Core/stage_editor_runtime_bridge.hpp`,
+  new `Tests/stage_runtime_bridge_relative_test.cpp` (CMake foreach list and
+  smoke list); it fails on the old header (check 6).
+  - Tests run on Linux: the new test, `stage_editor_runtime_bridge` and
+    `stage_package` with g++ C++17 `-fsanitize=address,undefined -UNDEBUG`;
+    C++20 `-Wall -Wextra -Wconversion -Werror` syntax check;
+    `check_test_registration.py` clean. `stage_editor_document` and
+    `stage_config` include `<windows.h>` and run on the Windows CI.
+  - Windows PC: save a project with stage layers, close the app, start it from
+    another folder (a desktop shortcut), reopen the project and confirm the
+    layers draw where they were.
 - [x] Connect the basic physics provider to playable stage mode. Test landing, jumping through platforms from below and wall collision.
   Done (`ebd6071`, `c76e270`). A Play test level button opens it, and a project with stage objects plays its own stage. `stage_play_test` runs both levels end to end.
 - [x] Connect the timeline audio preview below to main.cpp. Check play, pause, seek, project replacement and output device changes on Windows.
