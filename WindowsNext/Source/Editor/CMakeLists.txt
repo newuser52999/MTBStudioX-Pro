@@ -3,7 +3,11 @@
 # runtime and every existing target build exactly as before without Qt.
 # Qt is linked dynamically (LGPL v3): the Qt DLLs ship beside the program and
 # can be replaced by the user. Cinema uses Qt OpenGL for offscreen frames.
-find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets OpenGL)
+find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets OpenGL Network)
+
+if(NOT TARGET mtbx_claude_router)
+ add_subdirectory("../../../integrations/ClaudeRouter" claude_router EXCLUDE_FROM_ALL)
+endif()
 
 if(NOT TARGET mtb_character_generation)
  add_subdirectory("../../../packages/character_generation/patch38" character_runtime EXCLUDE_FROM_ALL)
@@ -20,6 +24,7 @@ add_executable(mtbstudiox_editor
  cinema_test.cpp
  movie_picture.cpp movie_picture.hpp
  main_window.cpp main_window.hpp
+ claude_prompt.cpp claude_prompt.hpp claude_prompt_test.cpp
  project_wizard.cpp project_wizard.hpp
  editor_document.cpp editor_document.hpp
  workspaces.cpp workspaces.hpp
@@ -39,7 +44,7 @@ set_target_properties(mtbstudiox_editor PROPERTIES
  OUTPUT_NAME "MTBStudioX Editor"
  AUTOMOC ON AUTORCC ON
  WIN32_EXECUTABLE ON)
-target_link_libraries(mtbstudiox_editor PRIVATE Qt6::Widgets Qt6::OpenGL mtb_character_generation)
+target_link_libraries(mtbstudiox_editor PRIVATE Qt6::Widgets Qt6::OpenGL Qt6::Network mtb_character_generation mtbx_claude_router)
 # Core uses names such as "slots"; keep Qt's keyword macros out of the way.
 target_compile_definitions(mtbstudiox_editor PRIVATE QT_NO_KEYWORDS)
 

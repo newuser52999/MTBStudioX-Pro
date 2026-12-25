@@ -1,7 +1,7 @@
 MTBStudioX Pro Editor - third-party notices
 ============================================
 
-Qt 6 (Qt Core, Qt Gui, Qt Widgets, Qt OpenGL and the Windows platform/style plugins)
+Qt 6 (Qt Core, Qt Gui, Qt Widgets, Qt OpenGL, Qt Network and the Windows platform/style and Schannel plugins)
   Copyright (C) The Qt Company Ltd. and other contributors.
   Used under the GNU Lesser General Public License version 3 (LGPL-3.0).
   The full licence texts are in LICENSE.LGPL-3.0.txt and LICENSE.GPL-3.0.txt
@@ -9,7 +9,7 @@ Qt 6 (Qt Core, Qt Gui, Qt Widgets, Qt OpenGL and the Windows platform/style plug
 
   How this program meets the LGPL:
   - Qt is linked dynamically. The Qt DLLs (Qt6Core.dll, Qt6Gui.dll,
-    Qt6Widgets.dll, Qt6OpenGL.dll and the plugins folders) sit unmodified beside
+    Qt6Widgets.dll, Qt6OpenGL.dll, Qt6Network.dll and the plugins folders) sit unmodified beside
     "MTBStudioX Editor.exe". You may replace them with your own compatible
     build of the same Qt 6 version and the editor will use yours.
   - No Qt source was modified.

@@ -1,4 +1,5 @@
 #include "main_window.hpp"
+#include "claude_prompt.hpp"
 #include "cinema_dialog.hpp"
 #include "project_wizard.hpp"
 #include "shell_widgets.hpp"
@@ -334,8 +335,19 @@ void MainWindow::build_docks(){
  auto* pr=new QHBoxLayout;prompt_target_=new QComboBox;prompt_target_->addItem(tr("Current workspace"),-1);
  for(int i=0;i<studio_count;++i)prompt_target_->addItem(tr(studio_name(Studio(i))),i);
  auto* run=new QPushButton(glyph_icon(glyph::ai),tr("Generate"));run->setObjectName("Primary");run->setShortcut(QKeySequence(Qt::CTRL|Qt::Key_Return));
- pr->addWidget(new QLabel(tr("Send to")));pr->addWidget(prompt_target_,1);pr->addWidget(run);
- prompt_=new QPlainTextEdit;prompt_->setPlaceholderText(tr("Describe what you want, e.g. \"a slim ninja named Kira on a long temple stage\". Runs offline."));
+ prompt_model_=new QComboBox;
+ claude::populate(*prompt_model_);
+ auto update_mode=[this,run]{
+  const bool local=prompt_model_->currentData().toString().isEmpty();
+  run->setText(local?tr("Generate"):tr("Review prompt…"));
+  run->setToolTip(local?tr("Generate locally (Ctrl+Enter)"):tr("Review before sending. No automatic requests."));
+  prompt_->setPlaceholderText(local?tr("Describe a character or stage. Runs offline."):tr("Describe a character or stage for Claude to refine. Review before sending."));
+ };
+ pr->addWidget(new QLabel(tr("Send to")));pr->addWidget(prompt_target_,1);pr->addWidget(prompt_model_);pr->addWidget(run);
+ prompt_=new QPlainTextEdit;
+ connect(prompt_model_,&QComboBox::currentIndexChanged,this,update_mode);
+ update_mode();
+ connect(&doc_,&EditorDocument::closed,this,[this]{prompt_model_->setCurrentIndex(0);});
  prompt_history_=new QListWidget;prompt_history_->setMaximumHeight(80);
  prl->addLayout(pr);prl->addWidget(prompt_,1);prl->addWidget(prompt_history_);
  connect(run,&QPushButton::clicked,this,&MainWindow::run_prompt);
@@ -840,7 +852,18 @@ void MainWindow::load_code_panel(){
 
 void MainWindow::run_prompt(){
  const QString text=prompt_->toPlainText().trimmed();
- if(text.isEmpty()||!doc_.is_open())return;
+ if(!doc_.is_open())return;
+ if(text.isEmpty()){prompt_->setFocus();statusBar()->showMessage(tr("Enter a prompt first."),4000);return;}
+ const auto model=prompt_model_->currentData().toString();
+ if(!model.isEmpty()){
+  const auto suggestion=claude::review(this,model,text);
+  if(!suggestion.isEmpty()){
+   prompt_model_->setCurrentIndex(0);
+   prompt_->selectAll();prompt_->insertPlainText(suggestion);prompt_->setFocus();
+   statusBar()->showMessage(tr("Review the suggestion, then choose Generate to apply it offline."),7000);
+  }
+  return;
+ }
  int target=prompt_target_->currentData().toInt();
  if(target<0)target=studio_buttons_->checkedId();
  auto* w=workspace(target);
@@ -1046,8 +1069,28 @@ int MainWindow::run_self_test(const QString& folder){
   shot(QStringLiteral("11 Shell"));
 
   // 4. Universal prompt and code panel round trip
+  step("Claude selector, consent, fallback, offline preview and TLS",claude::self_test(*prompt_model_,root.absoluteFilePath("screens/Claude.png")));
   prompt_target_->setCurrentIndex(prompt_target_->findData(int(Studio::Stage)));
   prompt_->setPlainText(QStringLiteral("a short temple arena"));
+  {
+   const auto original=doc_.project_text();
+   const int count=prompt_history_->count();
+   prompt_model_->setCurrentIndex(1);
+   bool reviewed=false;
+   QTimer dismiss;
+   dismiss.setSingleShot(true);
+   connect(&dismiss,&QTimer::timeout,this,[&]{
+    if(auto* dialog=qobject_cast<QDialog*>(QApplication::activeModalWidget())){
+     reviewed=dialog->objectName()=="ClaudeReview";
+     dialog->reject();
+    }
+   });
+   dismiss.start(0);
+   run_prompt();
+   step("Claude cancel leaves prompt, project and history intact",
+        reviewed&&doc_.project_text()==original&&prompt_->toPlainText()=="a short temple arena"&&prompt_history_->count()==count);
+   prompt_model_->setCurrentIndex(0);
+  }
   run_prompt();
   step("prompt workspace drives Stage Studio",doc_.session().stage_objects().size()==8);
   load_code_panel();

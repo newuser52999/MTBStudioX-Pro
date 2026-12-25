@@ -11,10 +11,13 @@ The upstream README's claims on prices/limits are not a substitute for current A
 - Fallback is disabled until the user explicitly enables it. Nonfinite quota and threshold inputs never select a model.
 - No keys, network requests, hidden proxy, credential handling, model downloads, or auto-payments.
 - Safe invalid-input handling; optionally estimate cost from manually supplied rates.
-- The router only chooses an API model ID. A separate authorized Anthropic API transport, user consent, billing, usage tracking, errors/rate limits, data privacy, and full Prompt Workspace integration are still required. No free-access claim.
+- The router only chooses a model ID. The Qt editor handles consent and dispatch. Anthropic account limits, availability and billing apply.
 
 ## Build/test
 `cmake -S . -B build -DBUILD_TESTING=ON && cmake --build build && ctest --test-dir build --output-on-failure`
 
 ## MTBStudioX Pro integration
-Connect this INTERFACE target to the existing Universal Prompt Workspace's provider selection when the actual AppShell source tree is available. Keep this provider opt-in and online; retain offline/local AI backends as independently selectable alternatives. Never silently submit private projects to an external service.
+The [Qt editor](../../WindowsNext/docs/QT_EDITOR.md#ai-prompt-workspace) uses
+the shared model catalog and router. Requests are optional and require
+separate consent for each send. Only the editor links Qt Network. The native
+runtime and standalone router tests stay independent of the online client.
