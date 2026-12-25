@@ -16,16 +16,23 @@ class Dx12Viewport {
  UINT64 frequency_=0;
  double gpu_ms_=-1;
  UINT stride_=0;
+ DXGI_FORMAT format_=DXGI_FORMAT_UNKNOWN;
  bool failed_=false;
 public:
- bool start(Dx12Device& d,HWND hwnd,UINT width,UINT height){
-  if(chain_||!d.active()||!hwnd||!width||!height)return false;
+ // Back-buffer formats this viewport presents: 8-bit SDR, or 10-bit for the
+ // HDR10 path (Core/hdr_display_policy.hpp). Every pipeline that draws into
+ // the back buffer must be built for format(); present_sprites refuses one
+ // that is not, instead of drawing through a mismatched PSO.
+ static bool supported_format(DXGI_FORMAT f){return f==DXGI_FORMAT_R8G8B8A8_UNORM||f==DXGI_FORMAT_R10G10B10A2_UNORM;}
+ bool start(Dx12Device& d,HWND hwnd,UINT width,UINT height,DXGI_FORMAT format=DXGI_FORMAT_R8G8B8A8_UNORM){
+  if(chain_||!d.active()||!hwnd||!width||!height||!supported_format(format))return false;
   Microsoft::WRL::ComPtr<IDXGIFactory2> factory;
   if(FAILED(CreateDXGIFactory1(IID_PPV_ARGS(factory.GetAddressOf()))))return false;
-  DXGI_SWAP_CHAIN_DESC1 desc{};desc.Width=width;desc.Height=height;desc.Format=DXGI_FORMAT_R8G8B8A8_UNORM;desc.SampleDesc.Count=1;desc.BufferUsage=DXGI_USAGE_RENDER_TARGET_OUTPUT;desc.BufferCount=2;desc.SwapEffect=DXGI_SWAP_EFFECT_FLIP_DISCARD;
+  DXGI_SWAP_CHAIN_DESC1 desc{};desc.Width=width;desc.Height=height;desc.Format=format;desc.SampleDesc.Count=1;desc.BufferUsage=DXGI_USAGE_RENDER_TARGET_OUTPUT;desc.BufferCount=2;desc.SwapEffect=DXGI_SWAP_EFFECT_FLIP_DISCARD;
   Microsoft::WRL::ComPtr<IDXGISwapChain1> chain;
   if(FAILED(factory->CreateSwapChainForHwnd(d.queue(),hwnd,&desc,nullptr,nullptr,chain.GetAddressOf())))return false;
   if(FAILED(chain.As(&chain_)))return false;
+  format_=format;
   for(UINT i=0;i<2;++i)if(FAILED(chain_->GetBuffer(i,IID_PPV_ARGS(buffers_[i].GetAddressOf())))){stop();return false;}
   D3D12_DESCRIPTOR_HEAP_DESC heap{};heap.Type=D3D12_DESCRIPTOR_HEAP_TYPE_RTV;heap.NumDescriptors=2;
   if(FAILED(d.device()->CreateDescriptorHeap(&heap,IID_PPV_ARGS(rtv_.GetAddressOf())))||
@@ -77,6 +84,7 @@ public:
   if(current.Width==width&&current.Height==height)return true;
   if(!fence_.wait_idle(d)){failed_=true;return false;}
   for(auto& buffer:buffers_)buffer.Reset();
+  // DXGI_FORMAT_UNKNOWN keeps the chain's format, so format() stays true.
   if(FAILED(chain_->ResizeBuffers(2,width,height,DXGI_FORMAT_UNKNOWN,0))){failed_=true;return false;}
   for(UINT i=0;i<2;++i){
    if(FAILED(chain_->GetBuffer(i,IID_PPV_ARGS(buffers_[i].GetAddressOf())))){failed_=true;return false;}
@@ -90,8 +98,9 @@ public:
  }
  // Caller must ensure GPU work has completed before releasing buffers.
  double gpu_ms()const{return gpu_ms_;}
- void stop(){timestamps_.Reset();readback_.Reset();frequency_=0;gpu_ms_=-1;fence_.stop();list_.Reset();allocator_.Reset();rtv_.Reset();for(auto& b:buffers_)b.Reset();chain_.Reset();}
+ void stop(){timestamps_.Reset();readback_.Reset();frequency_=0;gpu_ms_=-1;fence_.stop();list_.Reset();allocator_.Reset();rtv_.Reset();for(auto& b:buffers_)b.Reset();chain_.Reset();format_=DXGI_FORMAT_UNKNOWN;}
  bool active()const{return chain_.Get()!=nullptr;}
+ DXGI_FORMAT format()const{return format_;}
  IDXGISwapChain3* swap_chain()const{return chain_.Get();}
  bool frame_ready()const{return active()&&!failed_;}
  HRESULT present(){return chain_?chain_->Present(1,0):E_FAIL;}

@@ -4,7 +4,10 @@
 #include "sprite_character_set.hpp"
 namespace mtb::sprites {
 // Resources must remain alive until GPU completion, including on timeout.
+// A pipeline built for another back-buffer format is refused before any
+// command is recorded (the debug layer would report the mismatch on draw).
 inline bool present_sprites(Dx12Viewport& viewport,Dx12Device& device,const Dx12SpritePipeline& pipeline,const Dx12SpriteBuffer& buffer,const VertexBatch& batch,const Dx12SpriteTextures& textures,const std::vector<TextureSlot>& slots,bool monitor=true){
+ if(!pipeline.state||pipeline.format!=viewport.format())return false;
  return viewport.clear_frame(device,monitor,[&](ID3D12GraphicsCommandList* list){return record_sprites(list,pipeline,buffer,batch,textures,slots);});
 }
 // Caller owns buffer and must wait for prior GPU use before replacing it.

@@ -15,7 +15,7 @@ public:
   if(ready_)return present_sprites(viewport,device,pipeline_,buffer_,batch_,cache_.textures(),cache_.slots(),monitor);
   if(attempted_||image.pixels.empty())return viewport.clear_frame(device,monitor);
   attempted_=true;
-  if(!pipeline_.start(device.device(),DXGI_FORMAT_R8G8B8A8_UNORM)||!cache_.start(device.device(),1))return viewport.clear_frame(device,monitor);
+  if(!pipeline_.start(device.device(),viewport.format())||!cache_.start(device.device(),1))return viewport.clear_frame(device,monitor);
   mtb::images::FitResult fit;
   if(!mtb::images::fit_image(image.width,image.height,width,height,mtb::images::FitMode::contain,fit))return viewport.clear_frame(device,monitor);
   const auto sx=static_cast<unsigned>(fit.source.u*image.width),sy=static_cast<unsigned>(fit.source.v*image.height);

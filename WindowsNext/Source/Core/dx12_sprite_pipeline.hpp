@@ -6,6 +6,7 @@ namespace mtb::sprites {
 struct Dx12SpritePipeline {
  Microsoft::WRL::ComPtr<ID3D12RootSignature> root;
  Microsoft::WRL::ComPtr<ID3D12PipelineState> state;
+ DXGI_FORMAT format=DXGI_FORMAT_UNKNOWN; // render-target format the PSO was built for
  bool start(ID3D12Device* device,DXGI_FORMAT format){
   if(!device||state)return false;
   const char shader[]=R"(
@@ -29,7 +30,7 @@ float4 ps(P p):SV_TARGET{return tex.Sample(samp,p.uv);}
   p.DepthStencilState.DepthEnable=FALSE;p.DepthStencilState.DepthWriteMask=D3D12_DEPTH_WRITE_MASK_ZERO;p.DepthStencilState.DepthFunc=D3D12_COMPARISON_FUNC_ALWAYS;p.DepthStencilState.StencilEnable=FALSE;
   p.PrimitiveTopologyType=D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;p.NumRenderTargets=1;p.RTVFormats[0]=format;p.SampleDesc.Count=1;
   if(FAILED(device->CreateGraphicsPipelineState(&p,IID_PPV_ARGS(next.state.GetAddressOf()))))return false;
-  root=next.root;state=next.state;return true;
+  root=next.root;state=next.state;this->format=format;return true;
  }
 };
 }

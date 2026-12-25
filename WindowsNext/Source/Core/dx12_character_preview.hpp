@@ -10,9 +10,11 @@ class CharacterPreview {
  Dx12SpriteBuffer buffer_;
  bool ready_=false;
 public:
- bool start(Dx12Device& device,UINT capacity=64){
-  if(ready_||!device.active())return false;
-  if(!pipeline_.start(device.device(),DXGI_FORMAT_R8G8B8A8_UNORM)||!cache_.start(device.device(),capacity))return false;
+ // format: the back-buffer format of the viewport it will draw into
+ // (Dx12Viewport::format()); frames into a viewport of another format are refused.
+ bool start(Dx12Device& device,UINT capacity=64,DXGI_FORMAT format=DXGI_FORMAT_R8G8B8A8_UNORM){
+  if(ready_||!device.active()||!Dx12Viewport::supported_format(format))return false;
+  if(!pipeline_.start(device.device(),format)||!cache_.start(device.device(),capacity))return false;
   ready_=true;return true;
  }
  bool add_texture(Dx12Viewport& viewport,Dx12Device& device,std::uint64_t id,const RgbaImage& image){
