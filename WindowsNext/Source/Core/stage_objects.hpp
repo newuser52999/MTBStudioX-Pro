@@ -119,10 +119,23 @@ public:
  for(auto& o:objects_)if(o.visual.id==saved.visual.id&&o.kind==ObjectKind::Platform)return move(saved.visual.id,saved.visual.bounds.x,saved.visual.bounds.y)&&((o.progress=saved.progress),true);
  return false;
  }
+ // A lift's progress grows by speed*dt/length a frame, so it carries the
+ // rounding residue of the other gameplay timers (frame_countdown.hpp): a
+ // one-way lift reached its end a frame late, and a lift that goes back and
+ // forth turned a hair short of its end or start. Within a microsecond of
+ // travel of an end counts as there, and the lift snaps to it exactly.
+ static double platform_step(double progress,double delta,double tolerance,bool returning){
+  double next=progress+delta;
+  if(!returning)return next>=1-tolerance?1.0:next;
+  if(next>=2-tolerance){next=std::fmod(next,2.0);if(next<=tolerance||next>=2-tolerance)next=0;}
+  return std::fabs(next-1)<=tolerance?1.0:next;
+ }
  bool advance_platforms(double dt){
  if(!std::isfinite(dt)||dt<0||dt>.25)return false;
  for(const auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Platform&&o.speed>0){double length=std::hypot(o.end_x-o.start_x,o.end_y-o.start_y);if(!std::isfinite(length))return false;}
- for(auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Platform&&o.speed>0){double length=std::hypot(o.end_x-o.start_x,o.end_y-o.start_y);if(length<=0)continue;/* nowhere to go: it stays put */double delta=o.speed*dt/length;if(!std::isfinite(delta))continue;/* a path too short to measure at this speed: it stays put too, instead of fmod(inf,2) making it NaN */if(o.returning){o.progress+=delta;if(o.progress>2)o.progress=std::fmod(o.progress,2.0);double t=o.progress<=1?o.progress:2-o.progress;o.visual.bounds.x=o.start_x+(o.end_x-o.start_x)*t;o.visual.bounds.y=o.start_y+(o.end_y-o.start_y)*t;}else{o.progress=(std::min)(1.0,o.progress+delta);o.visual.bounds.x=o.start_x+(o.end_x-o.start_x)*o.progress;o.visual.bounds.y=o.start_y+(o.end_y-o.start_y)*o.progress;}}
+ for(auto& o:objects_)if(o.enabled&&o.kind==ObjectKind::Platform&&o.speed>0){double length=std::hypot(o.end_x-o.start_x,o.end_y-o.start_y);if(length<=0)continue;/* nowhere to go: it stays put */double delta=o.speed*dt/length;if(!std::isfinite(delta))continue;/* a path too short to measure at this speed: it stays put too, instead of fmod(inf,2) making it NaN */
+ const double tolerance=o.speed*mtb::gameplay::timer_finished_below/length;o.progress=platform_step(o.progress,delta,std::isfinite(tolerance)?tolerance:0.0,o.returning);
+ const double t=o.returning&&o.progress>1?2-o.progress:o.progress;o.visual.bounds.x=t==1?o.end_x:o.start_x+(o.end_x-o.start_x)*t;o.visual.bounds.y=t==1?o.end_y:o.start_y+(o.end_y-o.start_y)*t;}
  return true;
  }
  bool configure_door(std::uint64_t id,bool locked,std::uint64_t key,double speed=2){

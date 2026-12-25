@@ -2629,6 +2629,38 @@ full suite still need verification after GitHub Actions billing is restored.
   - [ ] Windows PC: in play mode open a keyed door and walk through as it
     opens; it should look the same, a frame sooner at most.
 
+### Lifts reach their ends on their frame (Claude, 2026-12-25)
+- [x] `advance_platforms` added speed times dt over the path length to a
+  lift's progress each frame, so it carried the same rounding residue as the
+  hazards and doors above. A one-way lift sat a hair short of its end for one
+  more frame in 252 of 1,600 rate, length and speed pairs (50 px at 40 px/s at
+  24 Hz arrived on frame 31, not 30), and a lift going back and forth turned
+  and came home a hair short, so it was never exactly at either end. Within a
+  microsecond of travel of an end now counts as there and the lift snaps to
+  it; at the far end it takes the end point exactly instead of start plus
+  path times 1. A lift that covers more than its path in one frame still
+  lands exactly on a whole number of legs.
+  - Files: `Source/Core/stage_objects.hpp` (`platform_step`,
+    `advance_platforms`).
+  - New `Tests/stage_platform_timing_test.cpp` (CMake foreach list and
+    windows-smoke list): 10 rates times 8 lengths times 20 speeds, one-way
+    arrival on the exact frame and three round trips exactly at each end; the
+    reported cases; an hour of round trips at 60 Hz; 300 runs of uneven
+    1/240 s steps; progress loaded at or a hair under 2, zero-length paths
+    and refused steps. Fails on the old header (4,796 failed checks).
+  - Tests run on Linux with g++ C++17 `-fsanitize=address,undefined
+    -UNDEBUG`: the new test, `stage_objects`, `stage_play` and its lift,
+    hazard, pickup, recovery, respawn, start and editor soak tests,
+    `stage_state_fuzz`, `stage_physics_bridge`, `stage_lift_key_drag`,
+    `stage_lift_ride_fuzz`, `stage_lift_obstacle_fuzz`,
+    `stage_editor_edit_fuzz`, `stage_collision_resolve_fuzz`,
+    `stage_ceiling_landing`, both transition tests,
+    `survival_camera_transition`, `physics_provider_exception`, and the door
+    and hazard timing tests, all pass; C++20 `-Wpedantic -Werror` syntax
+    check; `check_test_registration.py` clean (284 files, 191 smoke targets).
+  - [ ] Windows PC: ride a back-and-forth lift for a few trips in play mode;
+    it should look the same, and the rider should not creep off over time.
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave
