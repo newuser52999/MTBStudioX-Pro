@@ -1,5 +1,6 @@
 #pragma once
 #include "scene2d.hpp"
+#include "frame_countdown.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -144,11 +145,21 @@ public:
  for(auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Hazard){o.damage_per_second=damage;o.active_period=active;o.inactive_period=inactive;o.phase=phase;o.hazard_enabled=true;return true;}return false;
  }
  bool set_hazard_enabled(std::uint64_t id,bool enabled){for(auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Hazard){o.hazard_enabled=enabled;return true;}return false;}
+ // Where a switching hazard is in its on/off cycle, from 0 up to the cycle's
+ // length. Within a microsecond of a boundary is the boundary, as for every
+ // other gameplay timer (frame_countdown.hpp): phase grows by dt each frame,
+ // and the rounding residue of that sum turned a hazard off one frame early
+ // or late. A 0.25 s spike at 30 Hz was on 7 frames each cycle, not 8; at
+ // 60 Hz a 0.5 s one stayed on 31 frames the first time.
+ static double hazard_cycle_phase(double phase,double cycle){
+  if(mtb::gameplay::reached(phase,cycle))phase=std::fmod(phase,cycle);
+  return mtb::gameplay::reached(phase,cycle)||phase<0?0.0:phase;
+ }
  bool advance_hazards(double dt){
  if(!std::isfinite(dt)||dt<0||dt>.25)return false;
- for(auto& o:objects_)if(o.kind==ObjectKind::Hazard&&o.active_period>0){double cycle=o.active_period+o.inactive_period;o.phase=std::fmod(o.phase+dt,cycle);}return true;
+ for(auto& o:objects_)if(o.kind==ObjectKind::Hazard&&o.active_period>0){const double cycle=o.active_period+o.inactive_period;o.phase=hazard_cycle_phase(o.phase+dt,cycle);}return true;
  }
- bool hazard_active(std::uint64_t id)const{for(const auto& o:objects_)if(o.visual.id==id&&o.enabled&&o.hazard_enabled&&o.kind==ObjectKind::Hazard)return o.active_period==0||o.inactive_period==0||std::fmod(o.phase,o.active_period+o.inactive_period)<o.active_period;return false;}
+ bool hazard_active(std::uint64_t id)const{for(const auto& o:objects_)if(o.visual.id==id&&o.enabled&&o.hazard_enabled&&o.kind==ObjectKind::Hazard)return o.active_period==0||o.inactive_period==0||!mtb::gameplay::reached(hazard_cycle_phase(o.phase,o.active_period+o.inactive_period),o.active_period);return false;}
  double hazard_damage(std::uint64_t id,const scene2d::Bounds& target,double dt)const{if(!std::isfinite(dt)||dt<0||dt>.25)return 0;for(const auto& o:objects_)if(o.visual.id==id&&o.kind==ObjectKind::Hazard&&hazard_active(id)&&o.visual.bounds.intersects(target))return o.damage_per_second*dt;return 0;}
  // Takes a whole stage, as loaded from a project. Accepts only what this
  // class's own calls could have made: a damaged file with, say, a lift speed

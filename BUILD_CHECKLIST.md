@@ -2550,6 +2550,37 @@ full suite still need verification after GitHub Actions billing is restored.
   - [ ] Windows PC: save two projects in one folder, import a WAV for a sound
     event in each, and play both events after reopening each project.
 
+### Switching hazards turn on and off on their frame (Claude, 2026-12-25)
+- [x] `advance_hazards` added dt to a hazard's phase each frame and
+  `hazard_active` compared it with the on period, so the rounding residue
+  (the same one fixed for the other gameplay timers on 2026-12-19) switched
+  hazards a frame early or late in 566 of 1,232 period and rate pairs. A
+  0.25 s spike at 30 Hz was on 7 frames each cycle instead of 8; at play
+  mode's 60 Hz a 0.5 s one stayed on 31 frames the first time, and damage
+  followed the wrong frames. Within a microsecond of the on period or the
+  cycle's end now counts as reached (`mtb::gameplay::reached`), and the phase
+  snaps to 0 at a cycle's end. A phase loaded past one cycle still reads as
+  its place in the cycle.
+  - Files: `Source/Core/stage_objects.hpp` (`hazard_cycle_phase`,
+    `advance_hazards`, `hazard_active`).
+  - New `Tests/stage_hazard_cycle_timing_test.cpp` (CMake foreach list and
+    windows-smoke list): 11 rates times 112 whole-frame periods over 20
+    cycles, state and damage on the exact frame; the two reported cases
+    counted per cycle; an hour at 60 Hz with no drift; 500 runs of uneven
+    frame times in 1/240 s ticks; loaded phases past a cycle and a hair
+    under a boundary; always-on, switched off and refused steps. Fails on the
+    old header (1,266 failed checks).
+  - Tests run on Linux: the new test and `stage_objects`, `stage_play`,
+    `stage_play_hazard`, `_lift`, `_recovery`, `_respawn`, `_start`,
+    `_editor_soak`, `stage_state_fuzz`, `stage_character_health`,
+    `stage_physics_bridge`, `stage_collision_resolve_fuzz`,
+    `stage_editor_edit_fuzz` and `gameplay_frame_timer` with g++ C++17
+    `-fsanitize=address,undefined -UNDEBUG`; C++20 `-Wpedantic -Werror`
+    syntax check; Linux CMake Release build and CTest of the new target;
+    `check_test_registration.py` clean (281 files, 188 smoke targets).
+  - [ ] Windows PC: on a stage with a switching hazard, watch a few cycles
+    in play mode; it should look the same, a frame steadier at most.
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave
