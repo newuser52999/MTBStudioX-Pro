@@ -1,5 +1,6 @@
 #include "../Source/Core/lsr_path_reference.hpp"
 #include <cmath>
+#include <random>
 #include <vector>
 int main(){
  using namespace mtb::lsr;
@@ -27,5 +28,28 @@ int main(){
  if(intersect({{-3,0,0},{nan,0,0}},s,0,10,h))return 12;
  if(intersect({{-3,0,0},{1,0,0}},s,nan,10,h))return 13;
  if(intersect({{-2,1.0001,0},{1,0,0}},s,0,10,h))return 14;
+ // The coefficient c loses the radius and transverse offset at this distance.
+ if(!intersect({{-1e8,0,0},{1,0,0}},s,0,2e8,h)||h.t!=99999999.0||h.normal.x!=-1)return 15;
+ if(!intersect({{-1e8,1,0},{1,0,0}},s,0,2e8,h)||h.t!=1e8||h.normal.y!=1)return 16;
+ if(intersect({{-1e8,1.0001,0},{1,0,0}},s,0,2e8,h))return 17;
+ if(!intersect({{-1e8,0,0},{2,0,0}},s,5e7,1e8,h)||h.t!=50000000.5||h.normal.x!=1)return 18;
+ if(!intersect({{0,-1e8,0.6},{0,1,0}},s,0,2e8,h)||std::abs(h.t-(1e8-0.8))>2e-8)return 19;
+ const Sphere large{{0,0,0},2048,{}};
+ if(!intersect({{-2048,10.24,0},{0.03125,0,0}},large,0,200000,h)||std::abs(h.t-0.8192051200640009)>1e-13)return 20;
+ // Independent axis-aligned analytic reference; not a universal error bound.
+ std::mt19937_64 random(26);
+ for(unsigned i=0;i<100000;++i){
+  const double radius=std::ldexp(1.0,int(random()%41)-20),speed=std::ldexp(1.0,int(random()%41)-20);
+  const double distance=radius*std::ldexp(1.0,int(random()%27));
+  const double factor=double(random()%2001)/1000.0,y=radius*factor;
+  const Sphere sphere{{0,0,0},radius,{}};
+  const bool found=intersect({{-distance,y,0},{speed,0,0}},sphere,0,3*distance/speed,h);
+  if(found!=(factor<=1.0))return 21;
+  if(found){
+   const long double d0=distance,r=radius,yy=y,sp=speed;
+   const long double expected=(((d0-r)*(d0+r)+yy*yy)/(d0+std::sqrt(r*r-yy*yy)))/sp;
+   if(std::abs(static_cast<long double>(h.t)-expected)>1e-13L*(1+std::abs(expected)))return 22;
+  }
+ }
  return 0;
 }
