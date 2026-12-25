@@ -256,6 +256,32 @@ int main() {
   const auto revise=[&] {
    return save_project_stage(moved,*restored.project,next.glb,registry,revised.stage_id,9U);
   };
+  // A writer may throw before publication or while updating runtime state
+  // after replacement. The live borrowed rows must survive either case.
+  {
+   auto& live=restored.project->assets();
+   auto pending=live;
+   if(store_stage_glb(root,next.glb,registry,revised.stage_id,9U,engine,pending)!=StoreError::None)
+    return 87;
+   const auto saved=root/"exception.mtbx";
+   struct WriterFailure {};
+   for(bool after:{false,true}) {
+    try {
+     (void)detail::save_staged_catalog(live,pending,[&]()->bool {
+      if(!live.find(9U)) return false;
+      if(after&&!sim::save_project_file(saved,*restored.project)) return false;
+      throw WriterFailure{};
+     });
+     return 88;
+    } catch(const WriterFailure&) {}
+    if(live.find(9U)||!pending.find(9U)||
+       reinterpret_cast<std::uintptr_t>(live.find(7U))!=original_address||
+       fs::exists(saved)!=after||!fs::exists(root/stage_glb_path(9U))) return 89;
+   }
+   const auto published=reopen_project_stage(saved,9U,pool,limit);
+   if(!published.project||stage_glb_hash(published.glb)!=digest) return 90;
+   if(!fs::remove(saved)||!fs::remove(root/stage_glb_path(9U))) return 91;
+  }
   auto& points=restored.project->stage_checkpoints();
   if(!points.add(42U,12.25,31.5)||!points.activate(42U)) return 59;
   fs::create_directory(root/"stage.mtbx.tmp");

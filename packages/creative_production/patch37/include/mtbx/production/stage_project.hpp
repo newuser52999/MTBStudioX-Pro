@@ -16,6 +16,25 @@ struct ProjectStageResult {
 
 namespace detail {
 enum class StageFileAction { Create, Reattach };
+// Keep the original catalog storage alive through both return paths and
+// stack unwinding. The caller holds exclusive access to the session.
+template<class Save>
+[[nodiscard]] inline bool save_staged_catalog(mtb::sim_make::AssetCatalog& live,
+ mtb::sim_make::AssetCatalog& staged,Save save) {
+ static_assert(std::is_nothrow_swappable_v<mtb::sim_make::AssetCatalog>);
+ std::swap(live,staged);
+ try {
+  if(save()) return true;
+ } catch(...) {
+  // The V9 writer can throw after replacement while updating runtime state.
+  // Keep the GLB in either case, restore the caller's storage and propagate.
+  std::swap(live,staged);
+  throw;
+ }
+ std::swap(live,staged);
+ return false;
+}
+
 template<class Register>
 [[nodiscard]] inline ProjectStageResult commit_stage_record(
  const std::filesystem::path& project,mtb::sim_make::HybridProjectSession& session,
@@ -29,13 +48,12 @@ template<class Register>
  // Browser pages borrow pointers into the live catalog. Inserting and then
  // erasing a row can invalidate those pointers even when the save fails.
  // Stage the metadata separately and keep the original storage for rollback.
- static_assert(std::is_nothrow_swappable_v<mtb::sim_make::AssetCatalog>);
  auto staged=session.assets();
  const auto result=register_asset(root,session.setup().engine,staged);
  if(result!=StoreError::None) return {ProjectStageError::AssetRejected,result};
- std::swap(session.assets(),staged);
- if(mtb::sim_make::save_project_file(project,session,backups)) return {};
- std::swap(session.assets(),staged);
+ if(save_staged_catalog(session.assets(),staged,[&] {
+  return mtb::sim_make::save_project_file(project,session,backups);
+ })) return {};
  std::error_code ec;
  if(action==StageFileAction::Create&&(!fs::remove(target,ec)||ec))
   return {ProjectStageError::CleanupFailed};
@@ -45,6 +63,8 @@ template<class Register>
 
 // Both commands require exclusive ownership. The V9 writer manages project
 // replacement and backups. The GLB and the catalog are separate file commits.
+// If the writer throws, reopen the primary before attempting another save.
+// A completed GLB may need explicit recovery via resume_project_stage.
 [[nodiscard]] inline ProjectStageResult save_project_stage(
  const std::filesystem::path& project,mtb::sim_make::HybridProjectSession& session,
  const StagedGlb& glb,const studio::SharedAssetRegistry& registry,

@@ -63,6 +63,10 @@ Host integration
    and slash directions, so a project can move to Windows without a collision.
    Refresh asset browser pages after a successful save. If the writer reports
    failure the original catalog storage and borrowed record pointers survive.
+   If the writer throws, those pointers also survive and the exception
+   propagates. The project may already reference the new GLB. Preserve it
+   and inspect the primary in a separate session before proceeding. If the
+   row is missing, use the approved reattachment path below.
    WindowsNext currently maps Fighting, Platformer, SurvivalHorror and
    TransportTycoon to their corresponding game profiles.
 5. Use reopen_project_stage with a trusted project path and ID. Only switch
