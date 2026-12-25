@@ -102,3 +102,6 @@ QProgressBar#UsageBar { background: #0a0e24; border: 1px solid #252e68; border-r
 QProgressBar#UsageBar::chunk { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #6d28d9, stop:1 #3b82f6); border-radius: 2px; }
 QWidget#SystemPanel { background: #0e1330; }
 QWidget#SystemPanel QLabel { background: transparent; }
+
+QDialog#ClaudeReview QLabel#ClaudeRoute { color: #c9c2ff; background: #19183c; border: 1px solid #403682; border-radius: 5px; padding: 7px 10px; font-weight: 600; }
+QDialog#ClaudeReview QPushButton#Primary:disabled { color: #929bc3; background: #1b2039; border-color: #333c65; }

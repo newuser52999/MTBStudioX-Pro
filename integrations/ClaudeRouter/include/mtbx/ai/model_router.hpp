@@ -1,7 +1,9 @@
 // MTBStudioX Pro: optional, provider-agnostic model selection policy.
 // No network, secrets, or third-party API code in this module.
 #pragma once
+#include <array>
 #include <cmath>
+#include <string_view>
 #include <cstddef>
 #include <stdexcept>
 #include <string>
@@ -24,10 +26,17 @@ struct RoutingChoice {
     std::string model;
     bool ready = false;
 };
+struct ModelInfo { std::string_view id, name; };
+inline constexpr std::array<ModelInfo, 5> models{{
+    {"claude-opus-5-6", "Claude Opus 5.6"},
+    {"claude-sonnet-5-6", "Claude Sonnet 5.6"},
+    {"claude-haiku-5-5", "Claude Haiku 5.5"},
+    {"claude-opus-5-5", "Claude Opus 5.5"},
+    {"claude-sonnet-5-5", "Claude Sonnet 5.5"},
+}};
 inline bool valid_model_id(const std::string& id) noexcept {
-    return id == "claude-opus-5-6" || id == "claude-sonnet-5-6" ||
-           id == "claude-opus-5-5" || id == "claude-sonnet-5-5" ||
-           id == "claude-haiku-5-5";
+    for (const auto& model : models) if (model.id == id) return true;
+    return false;
 }
 class ModelRouter final {
     RoutingSettings settings_;
