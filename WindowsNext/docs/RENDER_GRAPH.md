@@ -11,12 +11,16 @@ File: `Source/Core/lsr_render_graph.hpp`. Test: `Tests/lsr_render_graph_test.cpp
 
 Cost: the reachability table is O(N^2) memory and up to O(N^3) time for N live passes. Intended for tens to a few hundred passes; not yet timed.
 
+## DX12 adapter
+`Source/Core/dx12_render_graph.hpp` creates placed transient textures and heaps, records the planned
+barriers, submits to direct and compute queues and waits on fences. Test: `Tests/dx12_render_graph_test.cpp`.
+Commit c1a9bda passed Windows CI (MSVC, WARP, D3D12 debug layer on, 0 errors), smoke 320/320.
+
 ## Not done
-- No D3D12 adapter: states, barriers, fences and placed heaps are not mapped or recorded.
 - Not wired into the application.
-- No MSVC, WARP or AMD hardware run. No GPU timing and no performance claim.
+- No AMD hardware run. No GPU timing and no performance claim.
+- Adapter: textures only (buffers are refused), no multisampling, and frames do not overlap.
 - One write replaces the whole resource; no subresource tracking; no split barriers.
-- A block is sized by its largest resident; alignment and heap tiers are the adapter's job.
 - Greedy first-fit aliasing is not guaranteed to use the least memory.
 
 ## Lesson for the MTB Hybrid AI knowledge library (not yet ingested)
