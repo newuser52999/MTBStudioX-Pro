@@ -2440,6 +2440,37 @@ full suite still need verification after GitHub Actions billing is restored.
     (the step is below one unit in the last place); `add_road` accepts such
     values as before.
   - Windows PC: nothing to check by hand; Windows CI runs the new test.
+- [x] (2026-12-25) `TransitScheduler` stopped the whole city for good in two
+  cases. A line added to a running city with the default first departure (0)
+  owed a bus for every gap since the start; once that was more than 16 (the
+  batch limit), every later frame was refused, so no vehicle moved again. A
+  line with a gap under 1/60 s went over the limit on every 0.25 s frame the
+  same way. `add_line` now starts a line whose first departure is already
+  past at the current time (as `set_enabled` already did for a line switched
+  back on) and refuses gaps under 1/60 s (one bus a frame at 60 Hz; a 0.25 s
+  frame then sends at most 16). A refused dispatch still leaves the world
+  and timetable unchanged.
+  - Files: `Source/Core/transport_transit.hpp` (`add_line`,
+    `min_departure_interval`).
+  - New `Tests/transport_transit_backlog_test.cpp` (CMake foreach list and
+    windows-smoke list): a line added after 100 s sends one bus, not 100, and
+    both lines keep their timetable; a future first departure is kept, a past
+    one moves to now; 0.001 s, 1/61 s, zero, negative and NaN gaps refused,
+    1/60 s accepted with never more than 16 buses a frame over 100 s; one bus
+    each 60 Hz frame, 600 in 1,200 frames at 120 Hz; a switched-off line added
+    late starts when switched on; through `SimMakeRuntime` a late line keeps
+    the city moving. Fails on the old header (16 failed checks).
+    `transport_transit_test` and `sim_make_runtime_test` used a 0.001 s line
+    to reach the refused-frame rollback; they now check that add_line refuses
+    it and reach the rollback with a bus id already on the map.
+  - Tests run on Linux with g++ C++20 `-fsanitize=address,undefined -UNDEBUG`:
+    the new test, `transport_transit`, `sim_make_runtime`,
+    `gameplay_runtime_audio`, `transport_world`, `transport_world_reference`
+    and `transport_economy` pass; C++17 `-Wpedantic -Werror` syntax check;
+    Linux CMake Release build and CTest of the three transit targets;
+    `check_test_registration.py` clean (288 files, 195 smoke targets).
+  - [ ] Windows PC: nothing to check by hand (SIM MAKE transit has no editor
+    panel yet); Windows CI runs the new smoke target.
 
 ### Stage ZIP export: same folder, same archive (Claude, 2026-12-19)
 - [x] `write_stage_zip` wrote entries in whatever order the file system

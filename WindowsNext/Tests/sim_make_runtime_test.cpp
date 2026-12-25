@@ -29,9 +29,12 @@ int main(){
  if(sim.close_day(101,0)||sim.day()!=1)return 11;
  if(sim.advance_frame(-.1)||sim.advance_frame(.3))return 12;
  if(!sim.transit().set_enabled(7,false)||!sim.advance_frame(.25)||city.vehicles().size()!=2)return 13;
- // A line with more departures than one frame allows refuses the whole frame:
- // no bus is added, none moves and the timetable stays where it was.
- if(!sim.transit().add_line(city,{8,1,3,.001,0,15,40,true}))return 16;
+ // A frame whose dispatch fails is refused whole: no bus is added, none moves
+ // and the timetable stays where it was. (A gap too short for one frame is now
+ // refused by add_line; here the next bus id is already on the map.)
+ if(sim.transit().add_line(city,{8,1,3,.001,0,15,40,true}))return 16;
+ if(!city.add_vehicle(1000000000ULL+sim.transit().departures(),{1,2},20,4)||
+    !sim.transit().add_line(city,{8,1,3,.5,0,15,40,true}))return 16;
  const auto parked=city.vehicles();
  const double elapsed=sim.transit().elapsed(),next=sim.transit().lines()[1].next_departure;
  if(sim.advance_frame(.25)||city.vehicles().size()!=parked.size()||sim.transit().elapsed()!=elapsed||

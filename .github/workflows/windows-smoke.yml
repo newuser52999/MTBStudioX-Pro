@@ -213,6 +213,7 @@ jobs:
           timeline_viewport_shared_decoder_test
           timeline_viewport_test
           timeline_viewport_windows_video_test
+          transport_transit_backlog_test
           transport_transit_test
           transport_world_test
           transport_world_reference_test
