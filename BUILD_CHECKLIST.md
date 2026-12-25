@@ -526,6 +526,17 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
   syntax check; layout check 180 controls, 0 problems.
   - [ ] Hardware: in Survival Horror, walk and turn with the Xbox d-pad in tank
     and modern controls; hold Start and confirm the level restarts only once.
+  Breakable crates near the effect limit (Claude, 2026-12-25): in
+  `Source/Core/stage_effects.hpp`, a crate broken while the effect list was
+  nearly full gave no debris and `damage_and_emit` reported failure although
+  the crate was already gone. It now breaks into as many pieces as still fit
+  (up to the usual twelve) and reports the hit. Effects faster than 1e6 units
+  a second are refused, and a step never leaves an effect at a non-finite
+  place. New `stage_effects_capacity_test` (CMake and smoke); it,
+  stage_effects, stage_play and stage_play_recovery passed under address and
+  undefined behavior sanitizers, plus a Linux CMake Release ctest.
+  - [ ] Hardware: in the platformer, break a crate (J / X) and watch the
+    debris; nothing else should change.
     Tank diagonals (Claude, 2026-12-24): in classic tank controls, W+D or a
     d-pad diagonal walked at 71 % speed and turned at 71 % rate, because both
     axes went through one round dead zone and were scaled to the unit circle.
