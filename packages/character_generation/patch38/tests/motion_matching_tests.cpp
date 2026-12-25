@@ -87,6 +87,31 @@ int main() {
     for (int i = 0; i < 300; ++i) a.update(1.0F / 60.0F, 0.1F);
     CHECK(std::abs(a.offset) < 1.0e-4F);
 
+    // A very short blend must settle in one 120 Hz tick. The velocity
+    // intermediate used to overflow before multiplication by the decay.
+    constexpr float tick = 1.0F / 120.0F;
+    Inertialization fast;
+    fast.transition(1.0F, 0.0F, 0.0F, 0.0F);
+    CHECK(fast.update(tick, 1.0e-21F) == 0.0F && fast.velocity == 0.0F);
+    fast.transition(1.0F, 0.0F, 0.0F, 0.0F);
+    const float resumed = fast.update(tick, 0.1F);
+    CHECK(resumed > 0.0F && resumed < 1.0F && std::isfinite(fast.velocity));
+
+    // Reject the entire transition if either component cannot be stored.
+    const float limit = (std::numeric_limits<float>::max)();
+    const float inf = std::numeric_limits<float>::infinity();
+    Inertialization stable{2.0F, -1.0F};
+    stable.transition(3.0F, limit, 0.0F, -limit);
+    CHECK(stable.offset == 2.0F && stable.velocity == -1.0F);
+    stable.transition(inf, 2.0F, 0.0F, 0.0F);
+    CHECK(stable.offset == 2.0F && stable.velocity == -1.0F);
+    CHECK(stable.update(tick, inf) == 2.0F && stable.velocity == -1.0F);
+    CHECK(stable.update(inf, 0.1F) == 2.0F && stable.velocity == -1.0F);
+    Inertialization wide{limit, limit};
+    CHECK(wide.update(1.0F, 0.1F) < limit && std::isfinite(wide.velocity));
+    Inertialization unrepresentable{limit, 0.0F};
+    CHECK(unrepresentable.update(tick, 0.01F) == limit && unrepresentable.velocity == 0.0F);
+
     // Bad input is refused and the database kept.
     CHECK(!db.build({}, {}, error) && db.size() == 10000);
     auto bad = samples;

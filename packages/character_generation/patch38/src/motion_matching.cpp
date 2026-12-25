@@ -171,19 +171,34 @@ MotionSearchResult MotionDatabase::search(const MotionFeatures& query,
     return result;
 }
 
+namespace {
+// Commit the pair together. Narrow only after checking both components.
+void store_blend(Inertialization& blend, double x, double v) noexcept {
+    constexpr double limit = (std::numeric_limits<float>::max)();
+    if (std::abs(x) <= limit && std::abs(v) <= limit) {
+        blend.offset = static_cast<float>(x);
+        blend.velocity = static_cast<float>(v);
+    }
+}
+}  // namespace
+
 void Inertialization::transition(float old_value, float old_velocity, float new_value,
                                  float new_velocity) noexcept {
-    offset += old_value - new_value;
-    velocity += old_velocity - new_velocity;
+    store_blend(*this, offset + (static_cast<double>(old_value) - new_value),
+                velocity + (static_cast<double>(old_velocity) - new_velocity));
 }
 
 float Inertialization::update(float dt, float halflife) noexcept {
-    if (!(dt > 0.0F) || !(halflife > 0.0F)) return offset;
-    const float damping = 2.0F * 0.69314718F / halflife;
-    const float j = velocity + offset * damping;
-    const float decay = std::exp(-damping * dt);
-    offset = decay * (offset + j * dt);
-    velocity = decay * (velocity - j * damping * dt);
+    if (!std::isfinite(dt) || !std::isfinite(halflife) || dt <= 0.0F || halflife <= 0.0F) {
+        return offset;
+    }
+    // With a short half-life the decay can be zero while j*damping
+    // exceeds float range. Keep the polynomial finite until after decay.
+    const double damping = 2.0 * 0.6931471805599453 / halflife;
+    const double j = velocity + offset * damping;
+    const double decay = std::exp(-damping * dt);
+    store_blend(*this, decay * (offset + j * dt),
+                decay * (velocity - j * damping * dt));
     return offset;
 }
 
