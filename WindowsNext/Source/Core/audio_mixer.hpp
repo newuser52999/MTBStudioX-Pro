@@ -1,5 +1,6 @@
 #pragma once
 #include "audio_stream_buffer.hpp"
+#include "spatial_audio_stereo.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -33,6 +34,8 @@ class AudioMixer {
   bool stream_has_frame=false;
   std::size_t position=0;
   float gain=1,pan=0;
+  bool spatial=false;
+  float spatial_left=0,spatial_right=0;
   AudioBus bus=AudioBus::Effects;
   std::uint32_t generation=1;
   bool active=false,loop=false;
@@ -41,6 +44,10 @@ class AudioMixer {
  std::array<float,static_cast<std::size_t>(AudioBus::Count)> bus_gain_{{1,1,1,1,1,1}};
  float master_gain_=1;
  static constexpr std::size_t bus_index(AudioBus b){return static_cast<std::size_t>(b);}
+ static bool valid_spatial(const SpatialStereo& s) noexcept {
+  return std::isfinite(s.left)&&std::isfinite(s.right)&&
+         s.left>=0&&s.left<=4&&s.right>=0&&s.right<=4;
+ }
  static float sample(const Voice& v,std::size_t frame,unsigned channel){
   const unsigned src_channel=v.clip.channels==1?0:channel;
   const float value=v.clip.samples[frame*v.clip.channels+src_channel];
@@ -50,7 +57,7 @@ public:
  AudioVoiceHandle play_from(AudioClipView clip,std::size_t start_frame,AudioBus bus=AudioBus::Effects,float gain=1.0f,float pan=0.0f,bool loop=false){
   if(!clip.valid()||start_frame>=clip.frames||bus_index(bus)>=bus_gain_.size()||!std::isfinite(gain)||gain<0||gain>4||!std::isfinite(pan)||pan< -1||pan>1)return {};
   for(std::size_t i=0;i<voices_.size();++i)if(!voices_[i].active){
-   auto& v=voices_[i];v.owner.reset();v.clip=clip;v.stream=nullptr;v.position=start_frame;v.phase=0;v.phase_rate=0;v.gain=gain;v.pan=pan;v.bus=bus;v.loop=loop;v.active=true;
+   auto& v=voices_[i];v.owner.reset();v.clip=clip;v.stream=nullptr;v.position=start_frame;v.phase=0;v.phase_rate=0;v.gain=gain;v.pan=pan;v.spatial=false;v.bus=bus;v.loop=loop;v.active=true;
    if(++v.generation==0)++v.generation;
    return {static_cast<std::uint16_t>(i),v.generation};
   }
@@ -70,6 +77,28 @@ public:
   if(!handle.valid())return {};
   voices_[handle.slot].owner=std::move(owner);
   return handle;
+ }
+ // Mono point sources: use the original channel gains, not quantized balance.
+ // All controls must run on the mixer-owning thread between mix calls.
+ // An optional owner retains decoded PCM, as in play_owned.
+ AudioVoiceHandle play_spatial(AudioClipView clip,const SpatialStereo& s,
+                               AudioBus bus=AudioBus::Effects,bool loop=false,
+                               std::shared_ptr<const void> owner={}) {
+  if(clip.channels!=1||!valid_spatial(s))return {};
+  const auto h=play(clip,bus,1,0,loop);
+  if(!h.valid())return {};
+  auto& v=voices_[h.slot];
+  v.spatial=true;v.spatial_left=s.left;v.spatial_right=s.right;
+  v.owner=std::move(owner);
+  return h;
+ }
+ // Immediate update at a block boundary; host must smooth motion if needed.
+ bool set_spatial(AudioVoiceHandle h,const SpatialStereo& s) {
+  if(!h.valid()||h.slot>=voices_.size()||!valid_spatial(s))return false;
+  auto& v=voices_[h.slot];
+  if(!v.active||v.generation!=h.generation||!v.spatial)return false;
+  v.spatial_left=s.left;v.spatial_right=s.right;
+  return true;
  }
  // Next source frame, relative to the start of a stream or absolute
  // for a decoded clip. Read only on the thread that owns mix().
@@ -93,7 +122,7 @@ public:
   if(!stream.valid()||sample_rate<8000||sample_rate>192000||bus_index(bus)>=bus_gain_.size()||
      !std::isfinite(gain)||gain<0||gain>4||!std::isfinite(pan)||pan< -1||pan>1)return {};
   for(std::size_t i=0;i<voices_.size();++i)if(!voices_[i].active){
-   auto& v=voices_[i];v.owner.reset();v.clip={};v.stream=&stream;v.stream_rate=sample_rate;v.phase=0;v.phase_rate=0;v.stream_has_frame=false;v.position=0;v.gain=gain;v.pan=pan;v.bus=bus;v.loop=false;v.active=true;
+   auto& v=voices_[i];v.owner.reset();v.clip={};v.stream=&stream;v.stream_rate=sample_rate;v.phase=0;v.phase_rate=0;v.stream_has_frame=false;v.position=0;v.gain=gain;v.pan=pan;v.spatial=false;v.bus=bus;v.loop=false;v.active=true;
    if(++v.generation==0)++v.generation;
    return {static_cast<std::uint16_t>(i),v.generation};
   }
@@ -152,7 +181,14 @@ public:
     const float left=sample(v,src,0)+(sample(v,next,0)-sample(v,src,0))*frac;
     float right=left;
     if(v.clip.channels==2)right=sample(v,src,1)+(sample(v,next,1)-sample(v,src,1))*frac;
-    if(output_channels==1)output[out_frame]+=0.5f*(left+right)*base;
+    if(v.spatial){
+     if(output_channels==1)output[out_frame]+=left*base*(0.5f*(v.spatial_left+v.spatial_right));
+     else{
+      output[out_frame*2]+=left*base*v.spatial_left;
+      output[out_frame*2+1]+=left*base*v.spatial_right;
+     }
+    }
+    else if(output_channels==1)output[out_frame]+=0.5f*(left+right)*base;
     else{
      const float left_pan=v.pan>0?1.0f-v.pan:1.0f;
      const float right_pan=v.pan<0?1.0f+v.pan:1.0f;
