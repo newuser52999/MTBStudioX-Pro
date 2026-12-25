@@ -104,6 +104,9 @@ jobs:
           # OpenGL, no D3D compiler; the C++ runtime is copied app-locally below.
           & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --release --no-translations --no-system-d3d-compiler --no-opengl-sw --no-compiler-runtime --no-quick-import --skip-plugin-types generic,networkinformation,tls,qmltooling (Join-Path $app 'MTBStudioX Editor.exe')
           if ($LASTEXITCODE -ne 0) { throw 'windeployqt failed' }
+          # windeployqt includes the desktop plugin. The installed self-test
+          # also runs offscreen on machines without the Qt SDK.
+          Copy-Item -LiteralPath "$env:QT_ROOT_DIR/plugins/platforms/qoffscreen.dll" -Destination "$app/platforms"
           # Use Schannel and Windows trust roots. No separately installed OpenSSL.
           New-Item -ItemType Directory -Force -Path "$app/tls" | Out-Null
           Copy-Item -LiteralPath "$env:QT_ROOT_DIR/plugins/tls/qschannelbackend.dll" -Destination "$app/tls"
