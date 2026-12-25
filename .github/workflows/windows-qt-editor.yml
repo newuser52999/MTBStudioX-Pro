@@ -104,6 +104,9 @@ jobs:
           # OpenGL, no D3D compiler; the C++ runtime is copied app-locally below.
           & "$env:QT_ROOT_DIR\bin\windeployqt.exe" --release --no-translations --no-system-d3d-compiler --no-opengl-sw --no-compiler-runtime --no-quick-import --skip-plugin-types generic,networkinformation,tls,qmltooling (Join-Path $app 'MTBStudioX Editor.exe')
           if ($LASTEXITCODE -ne 0) { throw 'windeployqt failed' }
+          # windeployqt includes the desktop plugin. The installed self-test
+          # also runs offscreen on machines without the Qt SDK.
+          Copy-Item -LiteralPath "$env:QT_ROOT_DIR/plugins/platforms/qoffscreen.dll" -Destination "$app/platforms"
           # Use Schannel and Windows trust roots. No separately installed OpenSSL.
           New-Item -ItemType Directory -Force -Path "$app/tls" | Out-Null
           Copy-Item -LiteralPath "$env:QT_ROOT_DIR/plugins/tls/qschannelbackend.dll" -Destination "$app/tls"
@@ -186,8 +189,11 @@ jobs:
           $p = Start-Process -FilePath $setup.FullName -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CURRENTUSER',"/DIR=`"$dir`"" -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw "Installer exited with $($p.ExitCode)" }
           if (-not (Test-Path -LiteralPath (Join-Path $dir 'MTBStudioX Editor.exe'))) { throw 'Editor not installed' }
-          pwsh -NoProfile -File WindowsNext/tools/run_editor_self_test.ps1 -Exe (Join-Path $dir 'MTBStudioX Editor.exe') -Folder (Join-Path $env:RUNNER_TEMP 'editor installed') -Platform offscreen
-          if ($LASTEXITCODE -ne 0) { throw 'Installed editor self-test failed' }
+          # Reuse the output path to catch leaked settings after the first run changes the layout.
+          foreach ($pass in 1..2) {
+            pwsh -NoProfile -File WindowsNext/tools/run_editor_self_test.ps1 -Exe (Join-Path $dir 'MTBStudioX Editor.exe') -Folder (Join-Path $env:RUNNER_TEMP 'editor installed') -Platform offscreen
+            if ($LASTEXITCODE -ne 0) { throw "Installed editor self-test failed on pass $pass" }
+          }
           $u = Start-Process -FilePath (Join-Path $dir 'unins000.exe') -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART' -Wait -PassThru
           for ($i = 0; $i -lt 30 -and (Test-Path -LiteralPath (Join-Path $dir 'MTBStudioX Editor.exe')); $i++) { Start-Sleep -Seconds 1 }
           if (Test-Path -LiteralPath (Join-Path $dir 'MTBStudioX Editor.exe')) { throw 'Uninstall left the editor behind' }

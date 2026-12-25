@@ -16,6 +16,8 @@
 #include <QElapsedTimer>
 #include <QTextStream>
 #include <QTimer>
+#include <QTemporaryDir>
+#include <optional>
 #ifdef _WIN32
 #include <objbase.h>
 #endif
@@ -55,10 +57,17 @@ int main(int argc,char** argv){
  parser.addPositionalArgument(QStringLiteral("project"),QStringLiteral("Project (.mtbx) to open."));
  parser.process(app);
 
+ // The window restores its layout before run_self_test clears the output
+ // directory. Give each test its own settings for the entire window lifetime.
+ std::optional<QTemporaryDir> test_settings;
  if(parser.isSet(self_test)){
-  // Keep the self-test away from the user's real settings and recent list.
+  test_settings.emplace();
+  if(!test_settings->isValid()){
+   QTextStream(stderr)<<"Cannot create temporary editor test settings: "<<test_settings->errorString()<<'\n';
+   return 1;
+  }
   QSettings::setDefaultFormat(QSettings::IniFormat);
-  QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,parser.value(self_test)+QStringLiteral("/settings"));
+  QSettings::setPath(QSettings::IniFormat,QSettings::UserScope,test_settings->path());
  }
  app.setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
  QFile theme(QStringLiteral(":/editor/darktheme.qss"));
