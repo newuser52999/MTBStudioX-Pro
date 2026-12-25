@@ -85,6 +85,78 @@ static int resolveAndCache(mtb::model::Renderer& renderer){
  return 0;
 }
 
+// Different depths and material IDs make leakage and incorrect focus observable.
+static int cinematicChecks(mtb::model::Renderer& renderer){
+ using namespace mtb::model;
+ constexpr unsigned w=512,h=384;
+ Camera c;c.yaw=c.pitch=0;c.distance=1.4f;c.shadow=c.ao=false;
+ std::vector<Vertex> mesh;
+ for(int side=0;side<2;++side)for(int i=0;i<32;++i){
+  float x=(side?.05f:-.53f)+i*.015f,z=side?-.35f:.25f;
+  float light=i%2?.85f:.015f;
+  Surface s{light,light,light,0,.7f};s.material=7+side;
+  Vertex a{x,-.45f,z,s},b{x+.015f,-.45f,z,s},d{x,.45f,z,s},e{x+.015f,.45f,z,s};
+  mesh.insert(mesh.end(),{a,b,d,d,b,e});
+ }
+ std::vector<unsigned char> pixels(w*h*4);
+ auto draw=[&]{return renderer.render(w,h,c,pixels.data(),w*4);};
+ auto changed=[&](const auto& ref,int left,int right){
+  int count=0;
+  for(int y=150;y<230;++y)for(int x=left;x<right;++x){
+   const unsigned k=4*(y*w+x);
+   if(std::abs(int(ref[k])-pixels[k])>2)++count;
+  }
+  return count;
+ };
+ c.skin=true;c.skinMaterial=7;
+ if(!renderer.upload(mesh)||!draw())return 66;
+ const auto fast=pixels;
+ c.scattering=.012f;
+ if(!draw()||!renderer.depthPasses().camera)return 67;
+ const auto diffused=pixels;
+ const int skinCount=changed(fast,125,225);
+ if(skinCount<1000||changed(fast,280,350))return 68;
+ c.scattering=.002f;
+ if(!draw()||changed(diffused,125,225)<500||renderer.depthPasses().camera)return 69;
+ c.skin=false;
+ if(!draw())return 70;
+ const auto sharp=pixels;
+ c.dof=true;c.focusOffset=-.25f;c.fStop=.7f;
+ if(!draw()||changed(sharp,125,225)||changed(sharp,280,350)<1500)return 71;
+ const auto wide=pixels;
+ c.fStop=16;
+ if(!draw()||changed(wide,280,350)<1500)return 72;
+ c.fStop=.7f;c.focusOffset=.35f;
+ if(!draw()||changed(sharp,280,350)||changed(sharp,125,225)<1500)return 73;
+ c.skin=true;c.scattering=.008f;c.shadow=c.contact=true;
+ std::vector<unsigned char> half(w*h);
+ if(!renderer.render(w,h,c,half.data(),w*2,true))return 74;
+ for(unsigned i=0;i<half.size();i+=4)
+  if(std::max({half[i],half[i+1],half[i+2]})>half[i+3])return 75;
+ c.fStop=0;
+ if(draw())return 76;
+ c.fStop=2;c.scattering=std::numeric_limits<float>::quiet_NaN();
+ if(draw())return 77;
+ c=Camera{};c.yaw=c.pitch=0;c.distance=1.4f;c.ao=false;
+ // A short raised ledge near the light ray. Its projected light-space
+ // shadow misses the center, but it occludes a short screen-space ray.
+ mesh={{-.5f,-.5f,0,{}},{.5f,-.5f,0,{}},{0,.5f,0,{}},
+       {-.07f,.02f,.036f,{}},{.03f,.02f,.036f,{}},{-.025f,.06f,.036f,{}}};
+ if(!renderer.upload(mesh)||!draw())return 78;
+ const unsigned center=4*(h/2*w+w/2);
+ const int lit=pixels[center];
+ c.contact=true;
+ if(!draw()||!renderer.depthPasses().camera)return 79;
+ const int contact=pixels[center];
+ if(contact+4>=lit)return 80;
+ c.shadow=false;
+ if(!draw()||pixels[center]!=lit)return 81;
+ std::cout<<"DX12 cinematic checks skin_pixels="<<skinCount
+          <<" isolated_material=yes near_far_focus=yes aperture=yes combined_resolve=yes contact_red="
+          <<lit<<"->"<<contact<<"\n";
+ return 0;
+}
+
 // A regular 256 x 256 grid exceeds the old 120,000 triangle cutoff.
 // Report direct queue work separately from CPU overhead and display timing.
 static int measure(mtb::model::Renderer& renderer,bool warp){
@@ -144,6 +216,22 @@ static int measure(mtb::model::Renderer& renderer,bool warp){
  std::cout<<"DX12 material edit backend="<<(warp?"WARP":"hardware")<<" pairs="<<frames
           <<" forced_depth_median_ms="<<median(control)<<" reused_depth_median_ms="<<median(reused)
           <<" identical_pixels=yes\n";
+ // Profile the complete chain at 720p on hardware. Keep software CI bounded.
+ camera.skin=camera.contact=camera.dof=true;camera.scattering=.008f;
+ const unsigned cw=warp?w:1280,ch=warp?h:720;
+ pixels.resize(cw*ch*4);
+ samples.clear();
+ for(int i=-3;i<frames;++i){
+  camera.yaw=8.f+.25f*i;
+  if(!renderer.render(cw,ch,camera,pixels.data(),cw*4)||pixels[4*((ch/2)*cw+cw/2)+3]!=255)return 82;
+  const auto ms=renderer.timings().milliseconds();
+  if(ms<=0)return 83;
+  if(i>=0)samples.push_back(ms);
+ }
+ const auto cinematicMedian=median(samples);
+ std::cout<<"DX12 cinematic timing backend="<<(warp?"WARP":"hardware")
+          <<" resolution="<<cw<<"x"<<ch<<" samples="<<samples.size()
+          <<" queue_median_ms="<<cinematicMedian<<" queue_p95_ms="<<samples[(frames*95+99)/100-1]<<"\n";
  camera.profile=false;
  if(!renderer.render(w,h,camera,pixels.data(),w*4)||renderer.timings().milliseconds()!=0)return 39;
  return 0;
@@ -152,8 +240,16 @@ static int measure(mtb::model::Renderer& renderer,bool warp){
 static int run(int argc,char** argv){
  using namespace mtb::model;
  Renderer renderer;
- const bool hardware=argc==2&&std::string_view(argv[1])=="--hardware";
+ const bool probe=argc==2&&std::string_view(argv[1])=="--probe-hardware";
+ const bool hardware=probe||(argc==2&&std::string_view(argv[1])=="--hardware");
  if(argc!=1&&!hardware)return 40;
+ if(hardware){
+  mtb::Dx12Device adapter;
+  if(!adapter.start()){
+   std::cerr<<"No hardware DX12 adapter. Hardware measurement unavailable.\n";
+   return probe?0:84;
+  }
+ }
  if(!renderer.start(!hardware)){
   std::cerr<<"Cannot initialize "<<(hardware?"hardware DX12":"WARP")<<" model renderer\n";
   return 1;
@@ -169,6 +265,15 @@ static int run(int argc,char** argv){
  auto draw=[&]{return renderer.render(w,h,c,pixels.data(),stride);};
  // Exercise the empty renderer before any fixture uploads its own geometry.
  if(draw()||renderer.upload({}))return 2;
+ if(hardware){
+  DXGI_ADAPTER_DESC1 info{};
+  if(!renderer.adapterInfo(info)||(info.Flags&DXGI_ADAPTER_FLAG_SOFTWARE))return 85;
+  char name[512]{};
+  WideCharToMultiByte(CP_UTF8,0,info.Description,-1,name,sizeof(name),nullptr,nullptr);
+  std::cout<<"DX12 adapter="<<name<<" vendor="<<info.VendorId<<" device="<<info.DeviceId
+           <<" dedicated_MiB="<<info.DedicatedVideoMemory/(1024*1024)<<"\n";
+ }
+ if(const int status=cinematicChecks(renderer))return status;
  if(const int status=skinEdge(renderer))return status;
  if(const int status=resolveAndCache(renderer))return status;
  if(hardware)return measure(renderer,false);

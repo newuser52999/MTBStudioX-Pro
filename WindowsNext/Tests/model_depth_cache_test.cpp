@@ -33,5 +33,21 @@ int main(){
  if(!submit(shadow))return 9;
  cache.invalidate();
  if(!submit(both))return 10;
+ c.ao=false;c.contact=true;
+ cache.resize();
+ if(!submit(view))return 11;
+ c.shadow=false;cache.resize();
+ if(!submit(none))return 12;
+ c.dof=true;
+ if(!submit(view))return 13;
+ c.fStop=4;c.focusOffset=.4f;
+ if(!submit(none))return 14;
+ c.dof=false;c.skin=true;c.scattering=.008f;
+ cache.resize();
+ if(!submit(view))return 15;
+ c.scattering=.02f;
+ if(!submit(none))return 16;
+ c.skin=false;cache.resize();
+ if(!submit(none))return 17;
  std::cout<<"Depth dependencies, disabled passes, resize and invalidation passed\n";
 }

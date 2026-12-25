@@ -61,6 +61,9 @@ private:
  QString backend_;
  bool shadow_=true,light_right_=false;
  bool ao_=true,skin_=false,antialias_=true,interacting_=false,profile_=false;
+ bool contacts_=true,diffusion_=true,dof_=false;
+ int focusSteps_=-2;
+ float fStop_=1.4f,scatterMm_=4.f;
  unsigned frames_=0;
  float exposure_=0,environmentYaw_=0;
  QString environmentName_;

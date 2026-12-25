@@ -1,15 +1,15 @@
 #include "main_window.hpp"
+#include "cinema_dialog.hpp"
+#include "project_wizard.hpp"
+#include "shell_widgets.hpp"
+#include "system_panel.hpp"
+#include "workspaces.hpp"
 #include "editor_views.hpp"
 #include "glb_mesh.hpp"
 #include "model_preview_fixture.hpp"
 #include <QWheelEvent>
 #include <QKeyEvent>
 #include <QMouseEvent>
-#include "cinema_dialog.hpp"
-#include "project_wizard.hpp"
-#include "shell_widgets.hpp"
-#include "system_panel.hpp"
-#include "workspaces.hpp"
 #include "build_stamp.hpp"
 
 #include <QAction>
@@ -1217,12 +1217,30 @@ int MainWindow::run_self_test(const QString& folder){
     step(QString("DX12 preview control %1").arg(QKeySequence(key).toString()),
          changed!=studio&&capture("")==studio);
    }
+   press(Qt::Key_C);
+   const auto noContact=capture("Without contacts");
+   press(Qt::Key_C);
+   step("contact shading changes the material study",noContact!=studio&&capture("")==studio);
+   press(Qt::Key_D);
+   const auto portrait=capture("Lens");
+   press(Qt::Key_Comma);
+   const auto closer=capture("Near focus");
+   press(Qt::Key_Period);
+   press(Qt::Key_D);
+   step("lens focus and reset",portrait!=studio&&closer!=portrait&&capture("")==studio);
    press(Qt::Key_T);
    const auto timed=capture("Render timings");
    press(Qt::Key_T);
    step("timing overlay toggles without changing the model",timed!=studio&&capture("")==studio);
    const bool targeted=view.set_skin_target(2)&&!view.set_skin_target(999);
    const auto selectedSkin=capture("Skin material");
+   press(Qt::Key_B);
+   const auto wrapped=capture("Fast skin");
+   press(Qt::Key_B);
+   step("subsurface transport changes skin",wrapped!=selectedSkin&&capture("")==selectedSkin);
+   press(Qt::Key_D);
+   capture("Portrait");
+   press(Qt::Key_D);
    press(Qt::Key_K);
    step("skin preview can target one material",targeted&&selectedSkin!=studio&&capture("")==studio);
    QFile hdr(root.absoluteFilePath("Loft.hdr"));
@@ -1237,6 +1255,24 @@ int MainWindow::run_self_test(const QString& folder){
    step("HDR panorama changes lighting and survives a failed load",
         light&&loft!=studio&&!view.load_environment(root.absoluteFilePath("missing.hdr"))
         &&capture("")==rotated&&view.load_environment({})&&capture("")==studio);
+   // Turn the row of spheres into a depth study and pull focus across it.
+   auto orbit=[&](QEvent::Type type,qreal x,Qt::MouseButton button,Qt::MouseButtons buttons){
+    const QPointF point(x,290);
+    QMouseEvent e(type,point,point,button,buttons,Qt::NoModifier);
+    QApplication::sendEvent(&view,&e);
+   };
+   orbit(QEvent::MouseButtonPress,400,Qt::LeftButton,Qt::LeftButton);
+   orbit(QEvent::MouseMove,318,Qt::NoButton,Qt::LeftButton);
+   orbit(QEvent::MouseButtonRelease,318,Qt::LeftButton,Qt::NoButton);
+   view.load_environment(hdr.fileName());
+   view.set_skin_target(2);
+   const auto row=capture("All sharp");
+   press(Qt::Key_D);
+   for(int i=0;i<3;++i)press(Qt::Key_Comma);
+   const auto front=capture("Front focus");
+   for(int i=0;i<6;++i)press(Qt::Key_Period);
+   const auto rear=capture("Rear focus");
+   step("portrait focus across depth layers",row!=front&&front!=rear&&rear!=row&&view.backend().startsWith("DX12"));
   }
 #endif
  }

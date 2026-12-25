@@ -33,10 +33,11 @@ class Renderer {
  Ptr<ID3D12DescriptorHeap> cameraDSV_;
  static constexpr UINT shadowSize=1024;
  Ptr<ID3D12DescriptorHeap> rtv_,dsv_;
- Ptr<ID3D12PipelineState> resolvePipeline_;
+ Ptr<ID3D12PipelineState> resolvePipeline_,skinPipeline_,diffusionPipeline_,lensPipeline_;
+ Ptr<ID3D12Resource> scratch_,transport_;
  Ptr<ID3D12Resource> resolved_;
  D3D12_CPU_DESCRIPTOR_HANDLE resolvedRTV_{};
- D3D12_GPU_DESCRIPTOR_HANDLE sourceSRV_{};
+
  UINT64 readbackBytes_=0;
  Ptr<ID3D12Resource> color_,depth_,readback_,vertices_;
  D3D12_PLACED_SUBRESOURCE_FOOTPRINT layout_{};
@@ -90,6 +91,8 @@ cbuffer Camera : register(b0) {
  float metalOverride,shadows,aoEnabled,skin;
  float panoramaEnabled,exposure,envCos,envSin;
  uint skinMaterial;
+ float contacts,scatterLength,focusDistance;
+ float apertureRadius;
 };
 struct InputVertex {float3 pos:POSITION; float3 rgb:COLOR; float2 mr:TEXCOORD; uint2 maps:TEXCOORD1; float scale:TEXCOORD2; float2 uv:TEXCOORD3; float3 normal:NORMAL; uint2 packedMaps:TEXCOORD4; float strength:TEXCOORD5; uint materialId:TEXCOORD6;};
 struct P {float4 pos:SV_POSITION; float3 view:TEXCOORD0; float3 rgb:COLOR; float2 mr:TEXCOORD1;
@@ -251,7 +254,30 @@ P vs(InputVertex v){
  o.rgb=v.rgb;o.mr=v.mr;
  return o;
 }
-float4 ps(P p):SV_TARGET {
+// Trace a short segment towards the key in view space. Reject unrelated
+// foreground layers and fade hits as the ray leaves the screen.
+float contactVisibility(float3 v,float3 light){
+ uint w,h;cameraDepth.GetDimensions(w,h);
+ float2 size=float2(w,h);
+ float occ=0;
+ [unroll] for(int i=1;i<=10;++i){
+  float t=i*.009;
+  float3 q=v+t*light;
+  float2 uv=(q.xy*lens.xy/max(.05,-q.z)+lens.zw)*float2(.5,-.5)+.5;
+  float2 edge=min(uv,1-uv)*size;
+  float d=cameraDepth.Load(int3(clamp(int2(uv*size),0,int2(w,h)-1),0));
+  float gap=-q.z-.05/max(.00001,1-d);
+  float hit=smoothstep(.002,.007,gap)*(1-smoothstep(.024,.05,gap));
+  occ=max(occ,hit*saturate(min(edge.x,edge.y)*.2)*(1-smoothstep(.045,.09,t)));
+ }
+ return 1-.72*occ;
+}
+float3 encodeColor(float3 c){
+ c=max(c,0)*exp2(exposure);
+ return pow(saturate(c/(1+c)),1/2.2);
+}
+float4 shade(P p,out float4 transport){
+ transport=0;
  float3 dx=ddx(p.view),dy=ddy(p.view);
  float2 du=ddx(p.uv),dv=ddy(p.uv);
  float3 N=normalize(cross(dx,dy));
@@ -301,16 +327,20 @@ float4 ps(P p):SV_TARGET {
  float nh=saturate(dot(N,H)),d=nh*nh*(a2-1)+1;
  float k=(rough+1)*(rough+1)/8;
  float spec=a2/max(.00001,12.56637*d*d*lerp(nl,1,k)*lerp(nv,1,k));
- float3 key=((1-F)*(1-metal)*base*.64+F*spec)*nl*float3(1.45,1.32,1.18);
+ float3 direct=nl*float3(1.45,1.32,1.18);
+ float3 glossy=F*spec*direct;
+ float3 diffuse=(1-F)*(1-metal)*base*.64*direct;
  float visible=visibility(p.lightPos,nl,skinHere);
- key*=visible;
+ [branch] if(contacts>0&&shadows>0&&visible>0)visible*=contactVisibility(p.view,L);
+ diffuse*=visible;
+ glossy*=visible;
  if(skinHere){
   // Approximate shallow scattering with wider red than blue diffuse lobes
   // and a warm grazing response. No thickness data is required.
   float3 wrap=float3(.48,.24,.15);
   float3 soft=saturate((dot(N,L)+wrap)/(1+wrap));
   float back=saturate(-dot(N,L))*(1-nv);
-  key+=base*((soft-nl)*.78*visible+soft*(1-visible)*.13+
+  diffuse+=base*((soft-nl)*.78*visible+soft*(1-visible)*.13+
              back*float3(.42,.08,.025));
  }
  float sky=saturate(.5+.5*N.y);
@@ -331,9 +361,24 @@ float4 ps(P p):SV_TARGET {
  float3 fresnel=f0+(max(1-rough,f0)-f0)*pow(1-nv,5);
  float3 studio=env*fresnel*(1-.48*spread);
  float rim=saturate(dot(N,normalize(float3(.65,.45,-.62))));
- float3 c=key+ao*ambient+lerp(1,ao,rough)*studio+rim*rim*float3(.21,.37,.58);
- c*=exp2(exposure);
- return float4(pow(saturate(c/(1+c)),1/2.2),1);
+ diffuse+=ao*ambient;
+ glossy+=lerp(1,ao,rough)*studio+rim*rim*float3(.21,.37,.58);
+ if(skinHere&&scatterLength>0){
+  // Preserve the specular response separately. Only diffuse energy travels.
+  transport=float4(min(diffuse,65000),1+float(p.materialId));
+  return float4(encodeColor(glossy),1);
+ }
+ return float4(encodeColor(glossy+diffuse),1);
+}
+float4 ps(P p):SV_TARGET{
+ float4 unused;
+ return shade(p,unused);
+}
+struct SkinTargets { float4 surface:SV_TARGET0; float4 irradiance:SV_TARGET1; };
+SkinTargets skinPS(P p){
+ SkinTargets targets;
+ targets.surface=shade(p,targets.irradiance);
+ return targets;
 }
 
 // An exact 2x2 resolve in Qt's premultiplied output representation. This
@@ -352,13 +397,15 @@ float4 resolvePS(float4 pos:SV_POSITION):SV_TARGET{
  }
  return sum*.25;
 }
-)hlsl";
+)hlsl"
+#include "model_optics.hlsl.inc"
+ ;
 
  bool compile(){
   auto* d=device_.device();
-  D3D12_ROOT_PARAMETER params[5]{};
+  D3D12_ROOT_PARAMETER params[6]{};
   params[0].ParameterType=D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-  params[0].Constants={0,0,21};
+  params[0].Constants={0,0,25};
   params[1].ParameterType=D3D12_ROOT_PARAMETER_TYPE_SRV;
   params[1].ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
   D3D12_DESCRIPTOR_RANGE range{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,2,1,0,0};
@@ -374,7 +421,11 @@ float4 resolvePS(float4 pos:SV_POSITION):SV_TARGET{
   params[4].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
   params[4].DescriptorTable={1,&source};
   params[4].ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
-  signature.NumParameters=5;signature.pParameters=params;
+  D3D12_DESCRIPTOR_RANGE scattering{D3D12_DESCRIPTOR_RANGE_TYPE_SRV,1,5,0,0};
+  params[5].ParameterType=D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+  params[5].DescriptorTable={1,&scattering};
+  params[5].ShaderVisibility=D3D12_SHADER_VISIBILITY_PIXEL;
+  signature.NumParameters=6;signature.pParameters=params;
   Ptr<ID3DBlob> blob,vs,ps;
   if(FAILED(D3D12SerializeRootSignature(&signature,D3D_ROOT_SIGNATURE_VERSION_1,&blob,nullptr))||
      FAILED(d->CreateRootSignature(0,blob->GetBufferPointer(),blob->GetBufferSize(),IID_PPV_ARGS(&root_))))return false;
@@ -414,6 +465,12 @@ float4 resolvePS(float4 pos:SV_POSITION):SV_TARGET{
   p.NumRenderTargets=1;p.RTVFormats[0]=DXGI_FORMAT_R8G8B8A8_UNORM;p.DSVFormat=DXGI_FORMAT_D32_FLOAT;
   const auto hr=d->CreateGraphicsPipelineState(&p,IID_PPV_ARGS(&pipeline_));
   if(FAILED(hr)){std::fprintf(stderr,"Model pipeline failed: %08lx\n",static_cast<unsigned long>(hr));return false;}
+  Ptr<ID3DBlob> skinPS;
+  if(!build("skinPS","ps_5_0",&skinPS))return false;
+  auto skin=p;
+  skin.NumRenderTargets=2;skin.RTVFormats[1]=DXGI_FORMAT_R16G16B16A16_FLOAT;
+  skin.PS={skinPS->GetBufferPointer(),skinPS->GetBufferSize()};
+  if(FAILED(d->CreateGraphicsPipelineState(&skin,IID_PPV_ARGS(&skinPipeline_))))return false;
   Ptr<ID3DBlob> depthVS,floorVS,floorPS;
   if(!build("depthVS","vs_5_0",&depthVS)||!build("floorVS","vs_5_0",&floorVS)||
      !build("floorPS","ps_5_0",&floorPS))return false;
@@ -430,6 +487,13 @@ float4 resolvePS(float4 pos:SV_POSITION):SV_TARGET{
   resolve.VS={resolveVS->GetBufferPointer(),resolveVS->GetBufferSize()};
   resolve.PS={resolvePS->GetBufferPointer(),resolvePS->GetBufferSize()};
   if(FAILED(d->CreateGraphicsPipelineState(&resolve,IID_PPV_ARGS(&resolvePipeline_))))return false;
+  auto post=[&](const char* name,Ptr<ID3D12PipelineState>& pipeline){
+   Ptr<ID3DBlob> code;
+   if(!build(name,"ps_5_0",&code))return false;
+   resolve.PS={code->GetBufferPointer(),code->GetBufferSize()};
+   return SUCCEEDED(d->CreateGraphicsPipelineState(&resolve,IID_PPV_ARGS(&pipeline)));
+  };
+  if(!post("diffusionPS",diffusionPipeline_)||!post("lensPS",lensPipeline_))return false;
   p.VS={depthVS->GetBufferPointer(),depthVS->GetBufferSize()};
   p.PS={};p.NumRenderTargets=0;p.RTVFormats[0]=DXGI_FORMAT_UNKNOWN;
   return SUCCEEDED(d->CreateGraphicsPipelineState(&p,IID_PPV_ARGS(&shadowPipeline_)));
@@ -439,7 +503,7 @@ float4 resolvePS(float4 pos:SV_POSITION):SV_TARGET{
   D3D12_DESCRIPTOR_HEAP_DESC h{};h.NumDescriptors=1;h.Type=D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
   if(FAILED(d->CreateDescriptorHeap(&h,IID_PPV_ARGS(&shadowDepth_))))return false;
   if(FAILED(d->CreateDescriptorHeap(&h,IID_PPV_ARGS(&cameraDSV_))))return false;
-  h.NumDescriptors=3;
+  h.NumDescriptors=5;
   h.Type=D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;h.Flags=D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
   if(FAILED(d->CreateDescriptorHeap(&h,IID_PPV_ARGS(&shadowView_))))return false;
   D3D12_HEAP_PROPERTIES heap{};heap.Type=D3D12_HEAP_TYPE_DEFAULT;
@@ -463,6 +527,38 @@ float4 resolvePS(float4 pos:SV_POSITION):SV_TARGET{
   return SUCCEEDED(device_.device()->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&desc,
    upload?D3D12_RESOURCE_STATE_GENERIC_READ:D3D12_RESOURCE_STATE_COPY_DEST,nullptr,IID_PPV_ARGS(result.ReleaseAndGetAddressOf())));
  }
+ // RTV slots: scene, resolved, scratch, skin diffuse.
+ // SRV slots: shadow, camera, scene, scratch, skin diffuse.
+ D3D12_CPU_DESCRIPTOR_HANDLE targetView(UINT index)const{
+  auto handle=rtv_->GetCPUDescriptorHandleForHeapStart();
+  handle.ptr+=index*device_.device()->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
+  return handle;
+ }
+ D3D12_GPU_DESCRIPTOR_HANDLE shaderView(UINT index)const{
+  auto handle=shadowView_->GetGPUDescriptorHandleForHeapStart();
+  handle.ptr+=index*device_.device()->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+  return handle;
+ }
+ void sampled(ID3D12Resource* resource,UINT index){
+  auto handle=shadowView_->GetCPUDescriptorHandleForHeapStart();
+  handle.ptr+=index*device_.device()->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+  device_.device()->CreateShaderResourceView(resource,nullptr,handle);
+ }
+ bool postTargets(const Camera& c){
+  if(!c.diffuseSkin()&&!c.dof)return true;
+  auto allocate=[&](Ptr<ID3D12Resource>& resource,UINT slot,DXGI_FORMAT format){
+   if(resource)return true;
+   auto desc=color_->GetDesc();desc.Format=format;
+   D3D12_HEAP_PROPERTIES heap{};heap.Type=D3D12_HEAP_TYPE_DEFAULT;
+   if(FAILED(device_.device()->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&desc,
+       D3D12_RESOURCE_STATE_RENDER_TARGET,nullptr,IID_PPV_ARGS(&resource))))return false;
+   device_.device()->CreateRenderTargetView(resource.Get(),nullptr,targetView(slot));
+   sampled(resource.Get(),slot+1);
+   return true;
+  };
+  return allocate(scratch_,2,DXGI_FORMAT_R8G8B8A8_UNORM)&&
+         (!c.diffuseSkin()||allocate(transport_,3,DXGI_FORMAT_R16G16B16A16_FLOAT));
+ }
  bool targets(UINT w,UINT h,bool halfSize){
   if(w==w_&&h==h_&&halfSize==(resolved_.Get()!=nullptr))return true;
   w_=h_=0;cache_.resize();
@@ -473,19 +569,14 @@ float4 resolvePS(float4 pos:SV_POSITION):SV_TARGET{
   desc.Format=DXGI_FORMAT_R8G8B8A8_UNORM;desc.Flags=D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
   if(FAILED(d->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&desc,D3D12_RESOURCE_STATE_RENDER_TARGET,
     nullptr,IID_PPV_ARGS(color_.ReleaseAndGetAddressOf()))))return false;
-  resolved_.Reset();
+  resolved_.Reset();scratch_.Reset();transport_.Reset();sampled(color_.Get(),2);
   auto output=desc;
   if(halfSize){
    output.Width/=2;output.Height/=2;
    if(FAILED(d->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&output,D3D12_RESOURCE_STATE_RENDER_TARGET,
        nullptr,IID_PPV_ARGS(&resolved_))))return false;
-   resolvedRTV_=rtv_->GetCPUDescriptorHandleForHeapStart();
-   resolvedRTV_.ptr+=d->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
+   resolvedRTV_=targetView(1);
    d->CreateRenderTargetView(resolved_.Get(),nullptr,resolvedRTV_);
-   const auto offset=2*d->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-   auto cpu=shadowView_->GetCPUDescriptorHandleForHeapStart();cpu.ptr+=offset;
-   sourceSRV_=shadowView_->GetGPUDescriptorHandleForHeapStart();sourceSRV_.ptr+=offset;
-   d->CreateShaderResourceView(color_.Get(),nullptr,cpu);
   }
   d->GetCopyableFootprints(&output,0,1,0,&layout_,nullptr,nullptr,&readbackBytes_);
   if(!buffer(readbackBytes_,false,readback_))return false;
@@ -510,13 +601,20 @@ public:
  bool start(bool warp=false){
   if(device_.active()||!(warp?device_.start_warp():device_.start()))return false;
   auto* d=device_.device();
-  D3D12_DESCRIPTOR_HEAP_DESC heap{};heap.NumDescriptors=2;heap.Type=D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
+  D3D12_DESCRIPTOR_HEAP_DESC heap{};heap.NumDescriptors=4;heap.Type=D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
   if(FAILED(d->CreateDescriptorHeap(&heap,IID_PPV_ARGS(&rtv_))))return false;
   heap.NumDescriptors=1;heap.Type=D3D12_DESCRIPTOR_HEAP_TYPE_DSV;
   return SUCCEEDED(d->CreateDescriptorHeap(&heap,IID_PPV_ARGS(&dsv_)))&&compile()&&createShadow()&&fence_.start(device_)&&
    SUCCEEDED(d->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,IID_PPV_ARGS(&allocator_)))&&
    SUCCEEDED(d->CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,allocator_.Get(),pipeline_.Get(),IID_PPV_ARGS(&list_)))&&
    SUCCEEDED(list_->Close());
+ }
+ bool adapterInfo(DXGI_ADAPTER_DESC1& info)const{
+  Ptr<IDXGIFactory4> factory;
+  Ptr<IDXGIAdapter1> adapter;
+  return device_.active()&&SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))&&
+    SUCCEEDED(factory->EnumAdapterByLuid(device_.device()->GetAdapterLuid(),IID_PPV_ARGS(&adapter)))&&
+    SUCCEEDED(adapter->GetDesc1(&info));
  }
  bool environment(const Environment* map){
   if(failed_||!list_)return false;
@@ -571,9 +669,11 @@ public:
  bool render(UINT w,UINT h,const Camera& c,unsigned char* rgba,size_t stride,bool resolve2x=false){
   times_={};passes_={};copies_=0;
   if(resolve2x&&((w|h)&1))return false;
+  if(!std::isfinite(c.focusOffset)||!std::isfinite(c.scattering)||!std::isfinite(c.fStop)||
+     !std::isfinite(c.distance)||c.fStop<=0||c.scattering<0)return false;
   const UINT outW=resolve2x?w/2:w,outH=resolve2x?h/2:h;
   if(!count_||failed_||!rgba||!w||!h||w>4096||h>4096||stride<size_t(outW)*4||
-     !device_.active()||!targets(w,h,resolve2x))return false;
+     !device_.active()||!targets(w,h,resolve2x)||!postTargets(c))return false;
   if(FAILED(allocator_->Reset())||FAILED(list_->Reset(allocator_.Get(),pipeline_.Get())))return false;
   const bool timing=c.profile&&startTiming();
   auto stamp=[&](UINT i){if(timing)list_->EndQuery(queries_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,i);};
@@ -613,6 +713,12 @@ public:
    std::cos(c.environmentYaw*.01745329252f),std::sin(c.environmentYaw*.01745329252f)};
   static_assert(sizeof(params)==20*sizeof(float));
   list_->SetGraphicsRoot32BitConstant(0,c.skinMaterial,20);
+  const float focus=std::max(.1f,c.distance+std::clamp(c.focusOffset,-.8f,.8f));
+  // 0.9 * 36 mm focal length in the normalized 500 mm scene.
+  constexpr float focal=.0648f;
+  const float optics[]={c.contact?1.f:0.f,c.diffuseSkin()?std::clamp(c.scattering,.0002f,.024f):0.f,
+                        focus,.5f*focal/std::clamp(c.fStop,.7f,16.f)*focus/(focus-focal)};
+  list_->SetGraphicsRoot32BitConstants(0,4,optics,21);
   auto depthPass=[&](ID3D12Resource* target,D3D12_CPU_DESCRIPTOR_HANDLE dsv,UINT width,UINT height,float pass){
    D3D12_RESOURCE_BARRIER transition{};transition.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
    transition.Transition={target,0,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_DEPTH_WRITE};
@@ -637,7 +743,12 @@ public:
   params[11]=0;
   list_->OMSetRenderTargets(1,&rt,FALSE,&ds);
   list_->RSSetViewports(1,&vp);list_->RSSetScissorRects(1,&rect);
-  list_->SetPipelineState(pipeline_.Get());
+  if(c.diffuseSkin()){
+   const D3D12_CPU_DESCRIPTOR_HANDLE views[]={rt,targetView(3)};
+   list_->ClearRenderTargetView(views[1],clear,0,nullptr);
+   list_->OMSetRenderTargets(2,views,FALSE,&ds);
+  }
+  list_->SetPipelineState(c.diffuseSkin()?skinPipeline_.Get():pipeline_.Get());
   ID3D12DescriptorHeap* heaps[]={shadowView_.Get()};
   list_->SetDescriptorHeaps(1,heaps);
   list_->SetGraphicsRootDescriptorTable(2,shadowView_->GetGPUDescriptorHandleForHeapStart());
@@ -646,25 +757,42 @@ public:
   list_->SetGraphicsRoot32BitConstants(0,20,params,0);
   draw();
   if(c.shadow){
+   if(c.diffuseSkin())list_->OMSetRenderTargets(1,&rt,FALSE,&ds);
    list_->SetPipelineState(floorPipeline_.Get());
    draw();
   }
   auto* output=color_.Get();
   D3D12_RESOURCE_BARRIER barrier{};barrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
-  if(resolve2x){
-   list_->OMSetRenderTargets(1,&resolvedRTV_,FALSE,nullptr);
-   barrier.Transition={color_.Get(),0,D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE};
-   list_->ResourceBarrier(1,&barrier);
-   D3D12_VIEWPORT resolveViewport{0,0,float(outW),float(outH),0,1};
-   D3D12_RECT region{0,0,LONG(outW),LONG(outH)};
-   list_->RSSetViewports(1,&resolveViewport);list_->RSSetScissorRects(1,&region);
-   list_->SetPipelineState(resolvePipeline_.Get());
-   list_->SetGraphicsRootDescriptorTable(4,sourceSRV_);
+  // Each full-screen draw reads the previous surface and writes to a
+  // different one. Restore RT states so the next frame can reuse either.
+  auto post=[&](ID3D12PipelineState* pipeline,bool skinPass,bool halfSize){
+   const bool scene=output==color_.Get();
+   const auto dest=halfSize?resolvedRTV_:targetView(scene?2:0);
+   list_->OMSetRenderTargets(1,&dest,FALSE,nullptr);
+   D3D12_RESOURCE_BARRIER barriers[2]{};
+   const UINT n=skinPass?2:1;
+   for(UINT i=0;i<n;++i){
+    barriers[i].Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    barriers[i].Transition={i?transport_.Get():output,0,D3D12_RESOURCE_STATE_RENDER_TARGET,
+                            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE};
+   }
+   list_->ResourceBarrier(n,barriers);
+   if(halfSize){
+    D3D12_VIEWPORT resolveViewport{0,0,float(outW),float(outH),0,1};
+    D3D12_RECT region{0,0,LONG(outW),LONG(outH)};
+    list_->RSSetViewports(1,&resolveViewport);list_->RSSetScissorRects(1,&region);
+   }
+   list_->SetPipelineState(pipeline);
+   list_->SetGraphicsRootDescriptorTable(4,shaderView(scene?2:3));
+   if(skinPass)list_->SetGraphicsRootDescriptorTable(5,shaderView(4));
    list_->DrawInstanced(3,1,0,0);
-   std::swap(barrier.Transition.StateBefore,barrier.Transition.StateAfter);
-   list_->ResourceBarrier(1,&barrier);
-   output=resolved_.Get();
-  }
+   for(UINT i=0;i<n;++i)std::swap(barriers[i].Transition.StateBefore,barriers[i].Transition.StateAfter);
+   list_->ResourceBarrier(n,barriers);
+   output=halfSize?resolved_.Get():(scene?scratch_.Get():color_.Get());
+  };
+  if(c.diffuseSkin())post(diffusionPipeline_.Get(),true,false);
+  if(c.dof)post(lensPipeline_.Get(),false,false);
+  if(resolve2x)post(resolvePipeline_.Get(),false,true);
   stamp(2);
   barrier.Transition={output,0,D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_COPY_SOURCE};
   list_->ResourceBarrier(1,&barrier);

@@ -11,6 +11,12 @@ struct Camera {
  float environmentYaw=0;
  unsigned skinMaterial=0; // zero applies the preview to the whole mesh
  bool profile=false;
+ bool contact=false;
+ float scattering=0; // red diffusion length, in normalized model units
+ bool dof=false;
+ float focusOffset=-.16f,fStop=1.4f;
+ bool diffuseSkin()const{return skin&&scattering>0;}
+ bool needsDepth()const{return ao||(contact&&shadow)||diffuseSkin()||dof;}
  bool operator==(const Camera&)const=default;
 };
 
@@ -37,7 +43,7 @@ public:
  void invalidate(){shadow_.reset();camera_.reset();}
  void resize(){camera_.reset();}
  DepthPasses required(const Camera& c)const{
-  return {c.shadow&&shadow_!=light(c),c.ao&&camera_!=view(c)};
+  return {c.shadow&&shadow_!=light(c),c.needsDepth()&&camera_!=view(c)};
  }
  // Commit only passes actually submitted and completed. Disabled effects may
  // still have a valid map from a different camera or light.

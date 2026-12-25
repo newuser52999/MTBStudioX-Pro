@@ -199,14 +199,24 @@ void ModelView::lighting_menu(const QPoint& global){
  };
  toggle(tr("Metal finish\tM"),Qt::Key_M,metallic_);
  toggle(tr("Skin shading\tK"),Qt::Key_K,skin_,dx);
+ toggle(tr("Subsurface scattering\tB"),Qt::Key_B,diffusion_,dx&&skin_);
+ auto* radius=menu.addAction(tr("Skin diffusion length…"));
+ radius->setEnabled(dx&&skin_&&diffusion_);
  auto* target=menu.addAction(tr("Choose skin material…"));
  target->setEnabled(dx&&!materialNames_.isEmpty());
  menu.addSeparator();
  toggle(tr("Light from right\tL"),Qt::Key_L,light_right_);
  toggle(tr("Shadows\tS"),Qt::Key_S,shadow_);
+ toggle(tr("Contact shadows\tC"),Qt::Key_C,contacts_,dx&&shadow_);
  toggle(tr("Ambient occlusion\tO"),Qt::Key_O,ao_,dx);
  toggle(tr("Anti-aliasing\tA"),Qt::Key_A,antialias_,dx);
  toggle(tr("Show render timings\tT"),Qt::Key_T,profile_,dx);
+ menu.addSeparator();
+ toggle(tr("Depth of field\tD"),Qt::Key_D,dof_,dx);
+ auto* nearer=menu.addAction(tr("Focus closer\t,"));nearer->setEnabled(dx&&dof_&&focusSteps_>-10);
+ auto* farther=menu.addAction(tr("Focus farther\t."));farther->setEnabled(dx&&dof_&&focusSteps_<10);
+ auto* aperture=menu.addAction(tr("Aperture…"));aperture->setEnabled(dx&&dof_);
+ auto* resetLens=menu.addAction(tr("Reset lens"));resetLens->setEnabled(dx&&dof_);
  menu.addSeparator();
  auto* load=menu.addAction(tr("Open HDR panorama…"));load->setEnabled(dx);
  auto* reset=menu.addAction(tr("Use studio lighting"));reset->setEnabled(dx&&!environmentName_.isEmpty());
@@ -226,6 +236,16 @@ void ModelView::lighting_menu(const QPoint& global){
   const auto choice=QInputDialog::getItem(this,tr("Skin preview"),tr("Apply shading to"),names,
                                          int(ids.indexOf(skinMaterial_)),false,&ok);
   if(ok&&names.contains(choice))set_skin_target(ids.at(names.indexOf(choice)));
+ }else if(selected==nearer)adjust(Qt::Key_Comma);
+ else if(selected==farther)adjust(Qt::Key_Period);
+ else if(selected==resetLens){focusSteps_=-2;fStop_=1.4f;update();}
+ else if(selected==aperture||selected==radius){
+  bool ok=false;
+  const bool lens=selected==aperture;
+  const double value=QInputDialog::getDouble(this,lens?tr("Lens aperture"):tr("Subsurface scattering"),
+   lens?tr("F-number (smaller blurs more)"):tr("Red diffusion length in mm (500 mm preview scale)"),
+   lens?fStop_:scatterMm_,lens?.7:.1,lens?16.:12.,1,&ok);
+  if(ok){(lens?fStop_:scatterMm_)=float(value);update();}
  }else if(selected==load){
   const auto path=QFileDialog::getOpenFileName(this,tr("Environment lighting"),{},tr("Radiance panoramas (*.hdr *.rgbe)"));
   if(!path.isEmpty()&&!load_environment(path))
@@ -322,6 +342,10 @@ void ModelView::paintEvent(QPaintEvent*){
   const QSize sizePx(std::max(1,qRound(width()*ratio)),std::max(1,qRound(height()*ratio)));
   model::Camera camera{yaw_,pitch_,distance_,float(pan_.x()*ratio),float(pan_.y()*ratio),
                        floor_,light_right_?.55f:-.55f,metallic_,shadow_,ao_,skin_,exposure_,environmentYaw_,skinMaterial_,profile_};
+  camera.contact=contacts_;
+  camera.scattering=diffusion_?scatterMm_/500.f:0;
+  camera.dof=dof_;
+  camera.focusOffset=.08f*focusSteps_;camera.fStop=fStop_;
   // Repainting a dock or closing the menu must not repeat GPU readback.
   // New meshes and panorama changes explicitly invalidate this cache.
   if(native.uploaded&&(native.resolved.isNull()||native.renderSize!=sizePx||
@@ -431,7 +455,10 @@ void ModelView::overlay(QPainter& p){
  QString status=tr("%1 [M] · Light [L] · Shadows [S]").arg(material);
  if(dx){
   const QString lighting=environmentName_.isEmpty()?tr("Studio"):tr("%1° · %2").arg(environmentYaw_).arg(environmentName_);
-  status=tr("%1 · %2 EV · %3").arg(material).arg(exposure_,0,'f',1).arg(lighting);
+  QString finish=material;
+  if(skin_&&diffusion_)finish+=tr(" · SSS %1 mm").arg(scatterMm_,0,'f',1);
+  if(dof_)finish+=tr(" · f/%1 · Focus %2").arg(fStop_,0,'f',1).arg(distance_+.08f*focusSteps_,0,'f',2);
+  status=tr("%1 · %2 EV · %3").arg(finish).arg(exposure_,0,'f',1).arg(lighting);
  }
  p.drawText(QRectF(8,height()-42,width()-16,18),Qt::AlignLeft,p.fontMetrics().elidedText(status,Qt::ElideRight,width()-16));
  p.drawText(QRectF(8,height()-23,width()-16,18),Qt::AlignLeft,tr("Drag to orbit · Shift-drag to pan"));
@@ -461,6 +488,11 @@ bool ModelView::adjust(int key){
  default:
   if(!backend_.startsWith("DX12"))return false;
   switch(key){
+  case Qt::Key_C:if(!shadow_)return false;contacts_=!contacts_;break;
+  case Qt::Key_B:if(!skin_)return false;diffusion_=!diffusion_;break;
+  case Qt::Key_D:dof_=!dof_;break;
+  case Qt::Key_Comma:if(!dof_)return false;focusSteps_=std::max(-10,focusSteps_-1);break;
+  case Qt::Key_Period:if(!dof_)return false;focusSteps_=std::min(10,focusSteps_+1);break;
   case Qt::Key_K:skin_=!skin_;metallic_=false;break;
   case Qt::Key_R:
    if(environmentName_.isEmpty())return false;

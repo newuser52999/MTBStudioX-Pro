@@ -52,6 +52,19 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & ./build-next/Release/dx12_model_test.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Probe physical DX12 model rendering and cinematic performance
+        shell: pwsh
+        run: ./build-next/Release/dx12_model_test.exe --probe-hardware
+      - name: Package standalone DX12 model benchmark
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path model-benchmark
+          Copy-Item build-next/Release/dx12_model_test.exe, WindowsNext/tools/Run-DX12-benchmark.cmd, WindowsNext/tools/DX12-model-preview.md model-benchmark/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MTBStudioX-DX12-Benchmark-x64
+          path: model-benchmark/
+          if-no-files-found: error
       - name: Build Release application
         run: cmake --build build-next --config Release --parallel
       - name: Exercise DX12 sprite rendering and readback on WARP

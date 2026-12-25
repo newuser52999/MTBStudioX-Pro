@@ -26,6 +26,12 @@ The controls apply only to this preview.
 | Darker, brighter, reset | `[`, `]`, `0` | Change exposure in half stops from −5 to +5 EV |
 | Choose skin material | Menu | Apply skin to the whole model or one glTF material, identified by its name and number |
 | Skin shading | `K` | Compare a warm dielectric finish with a wider red diffuse lobe and soft backlighting |
+| Subsurface scattering | `B` | Switch between normalized diffusion and fast skin shading while skin is active |
+| Skin diffusion length | Menu | Set the red-channel length from 0.1 to 12 mm, initially 4 mm |
+| Contact shadows | `C` | Trace short camera-depth rays toward the key light when shadows are enabled |
+| Depth of field | `D` | Toggle the lens effect, initially off |
+| Focus closer or farther | `,` or `.` | Move focus by 0.08 model units per step while the lens is active |
+| Aperture and reset lens | Menu | Choose f/0.7 through f/16 or restore f/1.4 and the default focus offset |
 | Ambient occlusion | `O` | Toggle baked material occlusion and a twelve-sample camera depth pass |
 | Anti-aliasing | `A` | Toggle up to four samples per display pixel within the target size limit |
 
@@ -36,7 +42,28 @@ alpha and averages each 2 × 2 block before readback. This cuts the pixel
 payload by 75% (row alignment can affect the allocated buffer size).
 At fractional scales the editor still uses Qt to downsample.
 
-The skin preset approximates light scattering on the selected surfaces.
+The skin preset uses a screen-space approximation of Burley normalized
+diffusion. A separate half-float buffer stores linear diffuse energy.
+A 24-sample disk filter uses different red, green and blue diffusion
+lengths (1, 0.45 and 0.23 times the chosen length), checks view depth and
+material identity, and renormalizes each channel. Specular highlights
+and reflected light bypass the diffusion pass. The effect assumes a
+500 mm longest model dimension because previews normalize all geometry.
+It cannot recover hidden surfaces or measure real tissue thickness.
+
+The lens uses a thin-lens circle of confusion and a 32-sample disk with
+depth-aware coverage. The 36 mm short sensor dimension and 32.4 mm focal
+length match the preview projection at the assumed scale. The focus readout
+is distance from the camera in model units. The blur radius is capped at
+28 internal pixels. Transparent edges and the projected ground shadow
+retain alpha. Screen-space sampling can miss offscreen occluders and
+cannot reconstruct the background behind an opaque silhouette.
+
+Contact shadows supplement the light-space shadow map with ten depth
+samples along the light ray. They reuse camera depth even with ambient
+occlusion disabled. Turning shadows off disables the contact term.
+
+The fast skin preset approximates light scattering on selected surfaces.
 At grazing angles the shader uses light-space depth separation to soften
 shallow self-shadowing across adjacent triangles. Deep blockers retain
 their shadows. This is an approximation in normalized model space.
@@ -123,3 +150,19 @@ do not estimate the frame rate during orbit.
 
 This mode fails if no hardware adapter is available. WARP runs on the CPU
 and its measurements cannot predict hardware frame rates.
+
+
+## Standalone hardware benchmark
+
+Download the **MTBStudioX-DX12-Benchmark-x64** artifact from the WindowsNext
+fast build. Extract it and run `Run-DX12-benchmark.cmd` on 64-bit Windows.
+It writes a local report in the Windows temporary directory and shows its
+path. No model files, account or network connection are required.
+
+The final orbit test enables skin diffusion, contact shadows, ambient
+occlusion and depth of field together. Hardware runs 60 measured frames at
+1280 × 720 after three warmup frames. The separate WARP run uses 12 frames
+at 640 × 480. Compare results only at the same resolution and on the same
+adapter. Times cover the DX12 queue through readback, excluding Qt and
+presentation. The CI probe reports unavailable hardware as a skip. The
+standalone hardware command fails in that case and never switches to WARP.

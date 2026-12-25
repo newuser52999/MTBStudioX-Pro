@@ -114,10 +114,6 @@ QCheckBox:disabled { color: #838da5; }
 QLabel#HeaderHardware { background: transparent; padding-right: 14px; }
 QProgressBar#UsageBar { background: #0e131e; border: 1px solid #353c4e; border-radius: 3px; color: #dfe5ff; font-size: 8pt; text-align: center; }
 QProgressBar#UsageBar::chunk { background: qlineargradient(x1:0,y1:0,x2:1,y2:0, stop:0 #5841ba, stop:1 #3b82f6); border-radius: 2px; }
-QWidget#SystemPanel { background: #171e2b; }
-QWidget#SystemPanel QLabel { background: transparent; }
-
-
 /* Preserve control dimensions as focus moves across the shell. */
 QPushButton:focus, QPushButton#Primary:focus, QPushButton#BuildButton:focus,
 QToolButton#WorkspaceTab:focus, QToolButton#StudioTab:focus, QToolButton#BuildTab:focus,
@@ -125,3 +121,5 @@ QTreeWidget:focus, QListWidget:focus, QTableWidget:focus { border-color: #70d8ff
 QCheckBox:focus, QRadioButton:focus { color: #91e4ff; }
 QScrollBar::handle:hover { background: #7585ad; }
 QLabel[role="LocalTerms"] { background: transparent; color: #b3bed5; }
+QWidget#SystemPanel { background: #171e2b; }
+QWidget#SystemPanel QLabel { background: transparent; }
