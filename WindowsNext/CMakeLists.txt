@@ -244,6 +244,13 @@ if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
   target_link_libraries(dx12_hdr_sprite_frame_test PRIVATE d3d12 dxgi d3dcompiler user32)
   add_test(NAME dx12_hdr_sprite_frame_test COMMAND dx12_hdr_sprite_frame_test)
   set_tests_properties(dx12_hdr_sprite_frame_test PROPERTIES SKIP_RETURN_CODE 77)
+  # CharacterPreview in HDR mode: stage and character frames through the scene
+  # frame into a 10-bit viewport, resize, refusals (WARP; not hardware).
+  add_executable(dx12_character_preview_hdr_test Tests/dx12_character_preview_hdr_test.cpp)
+  target_compile_definitions(dx12_character_preview_hdr_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+  target_link_libraries(dx12_character_preview_hdr_test PRIVATE d3d12 dxgi d3dcompiler user32)
+  add_test(NAME dx12_character_preview_hdr_test COMMAND dx12_character_preview_hdr_test)
+  set_tests_properties(dx12_character_preview_hdr_test PROPERTIES SKIP_RETURN_CODE 77)
  endif()
 endif()
 
