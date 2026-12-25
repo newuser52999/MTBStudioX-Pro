@@ -149,6 +149,8 @@ endif()
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_executable(frame_history_test Tests/frame_history_test.cpp)
  add_test(NAME frame_history_test COMMAND frame_history_test)
+ add_executable(preview_pacing_test Tests/preview_pacing_test.cpp)
+ add_test(NAME preview_pacing_test COMMAND preview_pacing_test)
 endif()
 
 if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)

@@ -94,6 +94,8 @@ jobs:
             Write-Host 'PASS hardware-only diagnostic rejected software rendering'
           }
           $research = '${{ matrix.research }}'
+          $env:MTB_DX12_PACING_TEST = '1'
+          if ($research -eq '--online') { $env:MTB_DX12_FRAME_PACING = 'waitable' }
           $extra = @()
           if ($research -eq '--offline' -and $mode -eq '--warp') {
             $extra = @('--interrupt-server')
@@ -102,6 +104,10 @@ jobs:
           if ($LASTEXITCODE) { throw "Live GUI test failed with exit code $LASTEXITCODE" }
           if ($research -eq '--offline' -and !(Select-String -Quiet -Path native-inference.txt -Pattern '^PASS offline DX12 and local Qwen')) {
             throw 'Missing offline research evidence'
+          }
+          if (!(Select-String -Quiet -Path native-inference.txt -Pattern '^PASS 10 second playback') -or
+              !(Test-Path panel-captures/playback-performance-cadence.csv)) {
+            throw 'Missing playback measurements'
           }
           if ($extra.Count -and !(Select-String -Quiet -Path native-inference.txt -Pattern '^PASS interrupted local inference')) {
             throw 'Missing server recovery evidence'
@@ -150,6 +156,5 @@ jobs:
             panel-captures/*.png
             panel-captures/*.excerpt
             panel-captures/learning.mtblearn
-            panel-captures/performance.csv
-            panel-captures/performance-stages.csv
+            panel-captures/*.csv
           if-no-files-found: error

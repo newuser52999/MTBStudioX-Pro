@@ -2,6 +2,7 @@
 #include "dx12_fence.hpp"
 #include "dx12_dispatch_clock.hpp"
 #include "frame_history.hpp"
+#include "preview_pacing.hpp"
 #include <chrono>
 #include <functional>
 #include <dxgi1_4.h>
@@ -35,16 +36,52 @@ class Dx12Viewport {
   return true;
  }
  bool visible_=false;
+ UINT flags_=0;
+ HANDLE latency_=nullptr;
+ PreviewPacing pacing_;
+ // A signalled handle is consumed once, even if the current image is
+ // retained, a texture is uploaded or a recorder declines submission.
+ PreviewPacing::Poll poll_latency()const{
+#ifdef MTB_DX12_TEST_STATUS
+  const auto simulated=MTB_DX12_TEST_STATUS(FrameLatency);
+  if(simulated==S_FALSE)return PreviewPacing::Poll::Busy;
+  if(FAILED(simulated))return PreviewPacing::Poll::Failed;
+#endif
+  switch(WaitForSingleObject(latency_,0)){
+   case WAIT_OBJECT_0:return PreviewPacing::Poll::Ready;
+   case WAIT_TIMEOUT:return PreviewPacing::Poll::Busy;
+   default:return PreviewPacing::Poll::Failed;
+  }
+ }
 public:
+ ~Dx12Viewport(){if(latency_)CloseHandle(latency_);}
+ const PreviewPacing& pacing()const{return pacing_;}
+ HANDLE pending_flip()const{return pacing_.waiting()?latency_:nullptr;}
+ void cancel_tick(){pacing_.cancel();}
+ bool admit_tick(const Dx12Device& d){
+  if(!frame_ready()||!d.active()){cancel_tick();return true;}
+  return pacing_.admit(pacing_.needs_signal()?poll_latency():PreviewPacing::Poll::Ready);
+ }
+ // MsgWaitForMultipleObjectsEx already consumed the signal. Reserve the
+ // permit for the resumed tick, without polling the same handle again.
+ void resume_tick(bool signalled){
+  if(pacing_.waiting())pacing_.admit(signalled?PreviewPacing::Poll::Ready:PreviewPacing::Poll::Failed);
+ }
  void invalidate(){visible_=false;gpu_ms_=-1;stages_={};++revision_;}
  UINT64 presented_revision()const{return visible_&&frame_ready()?revision_:0;}
- bool start(Dx12Device& d,HWND hwnd,UINT width,UINT height){
+ bool start(Dx12Device& d,HWND hwnd,UINT width,UINT height,bool paced=false){
   if(chain_||!d.active()||!hwnd||!width||!height)return false;
   Microsoft::WRL::ComPtr<IDXGIFactory2> factory;
   if(FAILED(CreateDXGIFactory1(IID_PPV_ARGS(factory.GetAddressOf()))))return false;
   DXGI_SWAP_CHAIN_DESC1 desc{};desc.Width=width;desc.Height=height;desc.Format=DXGI_FORMAT_R8G8B8A8_UNORM;desc.SampleDesc.Count=1;desc.BufferUsage=DXGI_USAGE_RENDER_TARGET_OUTPUT;desc.BufferCount=2;desc.SwapEffect=DXGI_SWAP_EFFECT_FLIP_DISCARD;
   Microsoft::WRL::ComPtr<IDXGISwapChain1> chain;
-  if(FAILED(factory->CreateSwapChainForHwnd(d.queue(),hwnd,&desc,nullptr,nullptr,chain.GetAddressOf())))return false;
+  desc.Flags=paced?DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT:0;
+  auto create=[&]{return factory->CreateSwapChainForHwnd(d.queue(),hwnd,&desc,nullptr,nullptr,chain.ReleaseAndGetAddressOf());};
+  if(FAILED(create())){
+   if(!paced||!d.active())return false;
+   desc.Flags=0;
+   if(FAILED(create()))return false;
+  }
   if(FAILED(chain.As(&chain_)))return false;
   for(UINT i=0;i<2;++i)if(FAILED(chain_->GetBuffer(i,IID_PPV_ARGS(buffers_[i].GetAddressOf())))){release();return false;}
   D3D12_DESCRIPTOR_HEAP_DESC heap{};heap.Type=D3D12_DESCRIPTOR_HEAP_TYPE_RTV;heap.NumDescriptors=2;
@@ -55,6 +92,18 @@ public:
   stride_=d.device()->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
   auto handle=rtv_->GetCPUDescriptorHandleForHeapStart();
   for(auto& b:buffers_){d.device()->CreateRenderTargetView(b.Get(),nullptr,handle);handle.ptr+=stride_;}
+  flags_=desc.Flags;
+  if(flags_&&SUCCEEDED(chain_->SetMaximumFrameLatency(1))){
+   latency_=chain_->GetFrameLatencyWaitableObject();
+   if(latency_==INVALID_HANDLE_VALUE)latency_=nullptr;
+  }
+  pacing_.reset(latency_!=nullptr);
+  if(latency_){
+   // A new swap chain normally starts with a permit for its initial clear.
+   // Otherwise leave the timer on the ordinary synchronized path.
+   const auto first=poll_latency();
+   pacing_.admit(first==PreviewPacing::Poll::Ready?first:PreviewPacing::Poll::Failed);
+  }
   timing_=timer_.start(d);
   if(!timing_)timer_=DispatchClock{};
   gpu_ms_=-1;failed_=false;presents_=0;return true;
@@ -100,6 +149,7 @@ public:
   // DXGI controls back-buffer availability for the next frame.
   if(!fence_.signal(d))return false;
   const auto signalled=stamp();
+  pacing_.submitted();
   const HRESULT hr=present();
   const auto presented=stamp();
   // Even a rejected Present does not cancel the submitted command list.
@@ -131,7 +181,7 @@ public:
   // Unlike resource reuse, resizing must also drain the later DXGI work.
   if(!fence_.wait_idle(d)){failed_=true;return false;}
   for(auto& buffer:buffers_)buffer.Reset();
-  if(FAILED(chain_->ResizeBuffers(2,width,height,DXGI_FORMAT_UNKNOWN,0))){failed_=true;return false;}
+  if(FAILED(chain_->ResizeBuffers(2,width,height,DXGI_FORMAT_UNKNOWN,flags_))){failed_=true;return false;}
   for(UINT i=0;i<2;++i){
    if(FAILED(chain_->GetBuffer(i,IID_PPV_ARGS(buffers_[i].GetAddressOf())))){failed_=true;return false;}
   }
@@ -141,6 +191,22 @@ public:
    handle.ptr+=stride_;
   }
   gpu_ms_=-1;failed_=false;return true;
+ }
+ double consume_delay(){return pacing_.consume_delay();}
+ FrameCadence cadence(double completed,double delay)const{
+  FrameCadence sample{completed,delay,pacing_.deferrals(),pacing_.coalesced(),pacing_.enabled()};
+  if(presented_revision()){
+   UINT last=0;
+   DXGI_FRAME_STATISTICS stats{};
+   if(chain_->GetLastPresentCount(&last)==S_OK)sample.submitted=last;
+   // Flip-model statistics may be disjoint, unsupported, or refer to
+   // an earlier flip. Export the raw counters, never inferred display FPS.
+   if(chain_->GetFrameStatistics(&stats)==S_OK&&stats.PresentCount){
+    sample.displayed=stats.PresentCount;
+    sample.refresh=stats.PresentRefreshCount;
+   }
+  }
+  return sample;
  }
  double gpu_ms()const{return gpu_ms_;}
  FrameStages stages()const{return presented_revision()?stages_:FrameStages{};}
@@ -169,7 +235,12 @@ public:
  bool frame_ready()const{return active()&&!failed_;}
  UINT64 present_calls()const{return presents_;}
 private:
- void release(){late_=false;invalidate();timer_=DispatchClock{};timing_=false;fence_.stop();list_.Reset();allocator_.Reset();rtv_.Reset();for(auto& b:buffers_)b.Reset();chain_.Reset();}
+ void release(){
+  pacing_.reset(false);
+  if(latency_)CloseHandle(latency_);
+  latency_=nullptr;
+  flags_=0;
+  late_=false;invalidate();timer_=DispatchClock{};timing_=false;fence_.stop();list_.Reset();allocator_.Reset();rtv_.Reset();for(auto& b:buffers_)b.Reset();chain_.Reset();}
  HRESULT present(){
 #ifdef MTB_DX12_TEST_STATUS
   if(FAILED(MTB_DX12_TEST_STATUS(FramePresent)))return E_FAIL;

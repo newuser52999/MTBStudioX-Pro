@@ -4,7 +4,7 @@
 // It cannot affect the editor or turn a software device into physical hardware.
 #include <windows.h>
 namespace {
-enum class TestPoint { Off, Resources, Timing, TimingMap, VertexMap, SpriteUpload, FenceWait, StudyQueue, QueueSignal, FramePresent };
+enum class TestPoint { Off, Resources, Timing, TimingMap, VertexMap, SpriteUpload, FenceWait, StudyQueue, QueueSignal, FramePresent, FrameLatency };
 TestPoint target_point=TestPoint::Off;
 HRESULT test_status=S_OK;
 unsigned stop_at=0,visits=0;
@@ -589,6 +589,40 @@ static void verify_texture_edits(mtb::Dx12Device& device,const std::shared_ptr<c
     REQUIRE(viewport.stop(device)&&!viewport.active());
     std::cout<<"PASS 8 draw and resize cycles, presentation queue drained before shutdown"<<std::endl;
     if(software){
+        // Exercise the real waitable handle and a test-only slow slot.
+        REQUIRE(viewport.start(device,window.handle,width,height,true));
+        REQUIRE(viewport.pacing().enabled()&&viewport.admit_tick(device));
+        REQUIRE(viewport.clear_frame(device,false));
+        inject(TestPoint::FrameLatency,S_FALSE);
+        REQUIRE(!viewport.admit_tick(device)&&viewport.pending_flip());
+        REQUIRE(viewport.frame_ready()&&viewport.present_calls()==1);
+        inject(TestPoint::Off,S_OK);
+        REQUIRE(WaitForSingleObject(viewport.pending_flip(),2000)==WAIT_OBJECT_0);
+        viewport.resume_tick(true);
+        REQUIRE(!viewport.pending_flip()&&viewport.pacing().deferrals()==1);
+        inject(TestPoint::FrameLatency,E_FAIL);
+        REQUIRE(viewport.admit_tick(device)&&!visits);
+        REQUIRE(viewport.submit_upload(device,[](auto*){return true;}));
+        REQUIRE(viewport.admit_tick(device)&&!visits);
+        REQUIRE(!viewport.clear_frame(device,true,[](auto*){return false;}));
+        REQUIRE(viewport.frame_ready()&&viewport.admit_tick(device)&&!visits);
+        REQUIRE(viewport.clear_frame(device)&&viewport.present_calls()==2);
+        REQUIRE(viewport.admit_tick(device)&&visits==1&&!viewport.pacing().enabled());
+        REQUIRE(viewport.resize(device,width+2,height+2)&&viewport.clear_frame(device));
+        REQUIRE(viewport.stop(device)&&!viewport.pending_flip());
+        inject(TestPoint::Off,S_OK);
+        REQUIRE(viewport.start(device,window.handle,width,height,true));
+        REQUIRE(viewport.pacing().enabled()&&viewport.clear_frame(device));
+        for(unsigned i=0;i<8;++i){
+            if(!viewport.admit_tick(device)){
+                REQUIRE(WaitForSingleObject(viewport.pending_flip(),2000)==WAIT_OBJECT_0);
+                viewport.resume_tick(true);
+            }
+            REQUIRE(viewport.resize(device,width+1-i%2,height));
+            REQUIRE(viewport.clear_frame(device)&&viewport.frame_ready());
+        }
+        REQUIRE(viewport.stop(device)&&!viewport.pending_flip());
+        std::cout<<"PASS DXGI frame slot, retained permit, failed wait fallback, restart and eight paced resizes"<<std::endl;
         for(auto point:{TestPoint::QueueSignal,TestPoint::FramePresent}){
             REQUIRE(viewport.start(device,window.handle,width,height));
             inject(point,E_FAIL);

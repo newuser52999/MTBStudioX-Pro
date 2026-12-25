@@ -13,6 +13,8 @@
 #include <iostream>
 #include <fstream>
 #include <cmath>
+#include <chrono>
+#include <iomanip>
 #include <stdexcept>
 #include <set>
 
@@ -89,6 +91,61 @@ struct Editor {
   require(item&&SendMessageW(item,CB_SETCURSEL,choice,0)==choice,"select editor option");
   SendMessageW(main,WM_COMMAND,MAKEWPARAM(control,CBN_SELCHANGE),reinterpret_cast<LPARAM>(item));
  }
+ // Sample the responsiveness of a real child control across processes.
+ // This measures the time for a synchronous UI query, not display latency.
+ void probe_playback(const fs::path& output,const fs::path& profile){
+  using Clock=std::chrono::steady_clock;
+  using Ms=std::chrono::duration<double,std::milli>;
+  const auto label=GetDlgItem(main,123);
+  require(label!=nullptr,"playback label");
+  for(const auto* file:{L"performance.csv",L"performance-stages.csv",L"performance-cadence.csv"}){
+   const auto path=profile/file;
+   if(fs::exists(path)){
+    const auto first=profile/(std::wstring(file)+L".first");
+    require(!fs::exists(first),"prior test capture");
+    fs::rename(path,first);
+   }
+  }
+  select(119,4); // 4x on the standard 80 ms, two-column fixture.
+  Sleep(500);
+  for(unsigned i=0;i<2;++i)SendMessageW(GetDlgItem(main,101),BM_CLICK,0,0);
+  require(IsDlgButtonChecked(main,101)==BST_CHECKED,"monitor reset");
+  std::ostringstream probes;
+  probes.imbue(std::locale::classic());
+  probes<<"sample,start_ms,response_ms,frame_label\n"<<std::setprecision(10);
+  unsigned count=0,changes=0,previous=0;
+  const auto start=Clock::now();
+  while(Clock::now()-start<std::chrono::seconds(10)){
+   wchar_t caption[64]{};
+   DWORD_PTR copied=0;
+   const auto before=Clock::now();
+   const auto ok=SendMessageTimeoutW(label,WM_GETTEXT,std::size(caption),reinterpret_cast<LPARAM>(caption),
+                                    SMTO_ABORTIFHUNG|SMTO_BLOCK,2000,&copied);
+   const auto end=Clock::now();
+   require(ok&&copied,"unresponsive playback label");
+   const auto frame=std::wcscmp(caption,L"Frame: 1 / 2")==0?1u:
+                    std::wcscmp(caption,L"Frame: 2 / 2")==0?2u:0u;
+   require(frame!=0,"unexpected animation frame");
+   if(previous&&previous!=frame)++changes;
+   previous=frame;
+   probes<<++count<<','<<Ms(before-start).count()<<','<<Ms(end-before).count()<<','<<frame<<'\n';
+   Sleep(7);
+  }
+  require(count>100&&changes>20,"animation stopped during responsiveness test");
+  require(PostMessageW(main,WM_COMMAND,103,0)!=FALSE,"export stress command");
+  dialog_result(L"performance.csv");
+  for(const auto* file:{L"performance.csv",L"performance-stages.csv",L"performance-cadence.csv"}){
+   const auto path=profile/file;
+   if(!fs::exists(path)&&std::wstring(file)==L"performance-cadence.csv")continue; // older comparison editor
+   fs::copy_file(path,output/(std::wstring(L"playback-")+file));
+  }
+  std::ofstream log(output/L"playback-ui.csv");
+  log<<probes.str();
+  log.close();
+  require(bool(log),"playback probe export");
+  select(119,2);
+  std::wcout<<L"PASS 10 second playback at 4x, UI queries "<<count<<L", observed label changes "<<changes<<std::endl;
+ }
  void live_preview(const fs::path& output,const fs::path& profile){
   const auto read=[&]{
    wchar_t text[2048]{};
@@ -132,7 +189,8 @@ struct Editor {
   // confirm any overwrite if a report has appeared since startup.
   const auto csv=profile/L"performance.csv";
   const auto stages=profile/L"performance-stages.csv";
-  require(!fs::exists(csv)&&!fs::exists(stages),"unexpected prior frame export");
+  const auto cadence=profile/L"performance-cadence.csv";
+  require(!fs::exists(csv)&&!fs::exists(stages)&&!fs::exists(cadence),"unexpected prior frame export");
   const auto line=read();
   const auto shown=counter(line,L"Frame samples ");
   const auto timed=counter(line,L"GPU samples ");
@@ -182,6 +240,15 @@ struct Editor {
   require(!std::getline(detail,split)&&detail.eof(),"unexpected extra frame stages");
   fs::copy_file(csv,output/L"performance.csv");
   fs::copy_file(stages,output/L"performance-stages.csv");
+  if(fs::exists(cadence)){
+   fs::copy_file(cadence,output/L"performance-cadence.csv");
+   const auto pos=line.find(L"DXGI pacing ");
+   require(pos!=std::wstring::npos,"missing pacing status");
+   std::wcout<<L"Preview pacing = "<<line.substr(pos,line.find(L'\n',pos)-pos)<<std::endl;
+  }
+  wchar_t probe[2]{};
+  if(GetEnvironmentVariableW(L"MTB_DX12_PACING_TEST",probe,2)==1&&probe[0]==L'1')
+   probe_playback(output,profile);
   std::wcout<<L"PASS editor frame stages, rows "<<rows<<L", slowest ms "<<slow
             <<L", present "<<slow_present<<L", fence "<<slow_fence<<L", other "<<slow_other<<std::endl;
   std::wcout<<L"PASS editor performance CSV, frames "<<rows<<L", valid GPU timings "<<measurements

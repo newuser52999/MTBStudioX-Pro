@@ -18,10 +18,22 @@ struct FrameStages {
  }
  double other_ms(double frame_ms)const{return frame_ms-(present_ms+fence_ms);}
 };
+// A completion interval includes holds, delays and time in the Windows
+// message loop. It is distinct from both editor work and scanout time.
+struct FrameCadence {
+ double completed_ms=0,ready_ms=0;
+ std::uint64_t deferred=0,coalesced=0;
+ bool paced=false;
+ std::uint32_t submitted=0,displayed=0,refresh=0;
+};
 class FrameHistory {
  static constexpr std::size_t capacity=240;
  std::array<double,capacity> values_{},gpu_{};
  std::array<FrameStages,capacity> stages_{};
+ std::array<FrameCadence,capacity> cadence_{};
+ std::array<double,capacity> intervals_{};
+ double last_completion_=0;
+ std::uint64_t sequence_=0;
  std::size_t next_=0,count_=0;
  std::uint64_t last_revision_=0;
  std::size_t index(std::size_t i)const{return (next_+capacity-count_+i)%capacity;}
@@ -37,9 +49,14 @@ class FrameHistory {
   return sorted[rank?rank-1:0];
  }
 public:
- void reset(){next_=count_=0;last_revision_=0;}
- void add(double ms,double gpu_ms=0,FrameStages stages={}){
+ void reset(){next_=count_=0;last_revision_=sequence_=0;last_completion_=0;}
+ void add(double ms,double gpu_ms=0,FrameStages stages={},FrameCadence cadence={}){
   if(!valid(ms))return;
+  ++sequence_;
+  intervals_[next_]=valid(last_completion_)&&valid(cadence.completed_ms)&&cadence.completed_ms>last_completion_
+      ?cadence.completed_ms-last_completion_:0;
+  last_completion_=cadence.completed_ms;
+  cadence_[next_]=cadence;
   values_[next_]=ms;
   stages_[next_]=stages.valid(ms)?stages:FrameStages{};
   gpu_[next_]=valid(gpu_ms)?gpu_ms:0;
@@ -47,10 +64,10 @@ public:
   if(count_<capacity)++count_;
  }
  // A retained tick or a memory-wait clear is not a new rendered sample.
- bool presented(std::uint64_t revision,double ms,double gpu_ms,bool retained,bool waiting,FrameStages stages={}){
+ bool presented(std::uint64_t revision,double ms,double gpu_ms,bool retained,bool waiting,FrameStages stages={},FrameCadence cadence={}){
   if(!revision||revision==last_revision_||retained||waiting||!valid(ms))return false;
   last_revision_=revision;
-  add(ms,gpu_ms,stages);
+  add(ms,gpu_ms,stages,cadence);
   return true;
  }
  std::size_t size()const{return count_;}
@@ -76,6 +93,26 @@ public:
     if(t.valid(at(i)))out<<','<<t.present_ms<<','<<t.fence_ms<<','<<t.other_ms(at(i));
     else out<<",,,";
    }
+   out<<'\n';
+  }
+  return bool(out);
+ }
+ bool export_cadence(std::ostream& out)const{
+  out.imbue(std::locale::classic());
+  out<<"frame,frame_ms,sequence,interval_ms,ready_ms,paced,deferred,coalesced,last_present,displayed_present,refresh_count\n"<<std::setprecision(10);
+  for(std::size_t i=0;i<count_;++i){
+   const auto n=index(i);
+   const auto& c=cadence_[n];
+   out<<i+1<<','<<at(i)<<','<<sequence_-count_+i+1<<',';
+   if(valid(intervals_[n]))out<<intervals_[n];
+   out<<',';
+   if(c.ready_ms>=0&&std::isfinite(c.ready_ms))out<<c.ready_ms;
+   out<<','<<int(c.paced)<<','<<c.deferred<<','<<c.coalesced<<',';
+   if(c.submitted)out<<c.submitted;
+   out<<',';
+   if(c.displayed)out<<c.displayed;
+   out<<',';
+   if(c.displayed&&c.refresh)out<<c.refresh;
    out<<'\n';
   }
   return bool(out);

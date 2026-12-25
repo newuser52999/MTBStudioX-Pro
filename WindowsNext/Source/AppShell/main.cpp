@@ -116,6 +116,10 @@ static LRESULT CALLBACK image_preview_proc(HWND w,UINT m,WPARAM a,LPARAM b) noex
 static HWND resolution_control=nullptr,width_control=nullptr,height_control=nullptr;
 static constexpr unsigned sizes[][2]={{1280,720},{1920,1080},{2560,1440},{3840,2160},{7680,4320},{10240,5760},{11520,6480}};
 static mtb::Dx12Viewport viewport;
+static bool request_pacing(){
+ wchar_t mode[16]{};
+ return GetEnvironmentVariableW(L"MTB_DX12_FRAME_PACING",mode,16)==8&&std::wstring(mode)==L"waitable";
+}
 static WNDPROC previous_viewport_proc=nullptr;
 static std::uint64_t held_images=0,idle_ticks=0,idle_holds=0;
 static LRESULT CALLBACK preview_window_proc(HWND w,UINT m,WPARAM a,LPARAM b){
@@ -424,6 +428,8 @@ static void refresh_status(){
  if(history.size()&&!waiting&&frame_ok&&dx12.active()&&viewport.gpu_ms()>0)text+=L" | GPU ms: "+std::to_wstring(viewport.gpu_ms());
  else text+=L" | GPU timing unavailable";
  text+=L" | Frame samples "+std::to_wstring(history.size())+L" | GPU samples "+std::to_wstring(history.gpu_count());
+ text+=viewport.pacing().enabled()?L" | DXGI pacing waitable":L" | DXGI pacing standard";
+ text+=L" | Deferred ticks "+std::to_wstring(viewport.pacing().deferrals());
  DXGI_QUERY_VIDEO_MEMORY_INFO local{},shared{};
  if(dx12.active()&&dx12.memory(DXGI_MEMORY_SEGMENT_GROUP_LOCAL,local))text+=L"\nLocal GPU: "+std::to_wstring(local.CurrentUsage/1048576)+L"/"+std::to_wstring(local.Budget/1048576)+L" MiB";
  else text+=L"\nLocal GPU: unavailable";
@@ -677,7 +683,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  viewport_window=CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE,20,315,580,240,w,nullptr,nullptr,nullptr);
  if(viewport_window)previous_viewport_proc=reinterpret_cast<WNDPROC>(
   SetWindowLongPtrW(viewport_window,GWLP_WNDPROC,reinterpret_cast<LONG_PTR>(preview_window_proc)));
- if(viewport_window&&dx12.active()&&viewport.start(dx12,viewport_window,580,240))frame_ok=viewport.clear_frame(dx12,monitoring);
+ if(viewport_window&&dx12.active()&&viewport.start(dx12,viewport_window,580,240,request_pacing()))frame_ok=viewport.clear_frame(dx12,monitoring);
  if(frame_ok){sample_start=std::chrono::steady_clock::now();SetTimer(w,1,16,nullptr);}
  refresh_status();
  CreateWindowW(L"STATIC",L"Hybrid Engine",WS_CHILD|WS_VISIBLE,20,190,125,24,w,nullptr,nullptr,nullptr);
@@ -1179,7 +1185,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
               L"The viewport could not confirm completion. Restart the application.",
               L"Renderer recovery",MB_OK);return 0;
  }
- KillTimer(w,1);frame_ok=false;
+ viewport.cancel_tick();KillTimer(w,1);frame_ok=false;
  // A worker holds its own reference to the device. Cancel and let the
  // existing AI polling timer collect its result without blocking the UI.
  local_ai.detach_gpu(dx12.device()!=nullptr);
@@ -1199,7 +1205,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  if(dx12.active()){
   start_resize_pipeline();
-  if(viewport_window&&viewport.start(dx12,viewport_window,580,240))frame_ok=viewport.clear_frame(dx12,monitoring);
+  if(viewport_window&&viewport.start(dx12,viewport_window,580,240,request_pacing()))frame_ok=viewport.clear_frame(dx12,monitoring);
  }
  history.reset();cpu_monitor.reset();frames=0;fps=0;sample_start=std::chrono::steady_clock::now();
  if(frame_ok)frame_ok=SetTimer(w,1,16,nullptr)!=0;
@@ -1270,7 +1276,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  discard_resize=false;
  const bool fallback=preferences.compute==Compute::Automatic;
  if(!SetTimer(w,2,50,nullptr))return 0;
- KillTimer(w,1);
+ viewport.cancel_tick();KillTimer(w,1);
  resizing=resize_job.start([sel,fallback,dw,dh,plan=local_ai.render_plan(),filters=local_ai.gpu_filters()]{
  const auto started=std::chrono::steady_clock::now();
  ResizeResult result;result.image.width=dw;result.image.height=dh;
@@ -1602,8 +1608,13 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  return 0;
  }
  if(m==WM_TIMER&&a==1){
-  if(resizing){character_tick=std::chrono::steady_clock::now();return 0;}
-  if(IsIconic(w)){viewport.invalidate();character_tick=std::chrono::steady_clock::now();frames=0;fps=0;sample_start=std::chrono::steady_clock::now();cpu_monitor.reset();return 0;}
+  if(!frame_ok){viewport.cancel_tick();return 0;}
+  if(resizing){viewport.cancel_tick();character_tick=std::chrono::steady_clock::now();return 0;}
+  if(IsIconic(w)){viewport.cancel_tick();viewport.invalidate();character_tick=std::chrono::steady_clock::now();frames=0;fps=0;sample_start=std::chrono::steady_clock::now();cpu_monitor.reset();return 0;}
+  // Coalesce overdue preview requests. Keep the previous character tick
+  // until admitted so the animation advances by real elapsed time.
+  if(!viewport.admit_tick(dx12))return 0;
+  const auto ready_delay=viewport.consume_delay();
   auto start=std::chrono::steady_clock::now();
   RECT preview_rect{};GetClientRect(viewport_window,&preview_rect);
   const auto filters=preferences.compute==mtb::settings::Compute::GPU||preferences.compute==mtb::settings::Compute::Automatic?
@@ -1684,11 +1695,14 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    if(frame<preview_atlas.frames.size()){const auto index=frame%count;SetScrollRange(GetDlgItem(w,124),SB_CTL,0,static_cast<int>(count-1),FALSE);SetScrollPos(GetDlgItem(w,124),SB_CTL,static_cast<int>(index),TRUE);const auto label=L"Frame: "+std::to_wstring(index+1)+L" / "+std::to_wstring(count);SetDlgItemTextW(w,123,label.c_str());}
   }else SetDlgItemTextW(w,123,L"Frame: -");
   auto end=std::chrono::steady_clock::now();
-  if(!frame_ok){KillTimer(w,1);fps=0;frames=0;cpu_monitor.reset();refresh_status();return 0;}
+  if(!frame_ok){viewport.cancel_tick();KillTimer(w,1);fps=0;frames=0;cpu_monitor.reset();refresh_status();return 0;}
   if(!monitoring)return 0;
   const double elapsed_ms=std::chrono::duration<double,std::milli>(end-start).count();
-  if(history.presented(viewport.presented_revision(),elapsed_ms,viewport.gpu_ms(),
-                       retained,!character_mode&&gpu_preview.waiting(),viewport.stages()))++frames;
+  if(!retained&&(character_mode||!gpu_preview.waiting())&&viewport.presented_revision()){
+   const auto completed=std::chrono::duration<double,std::milli>(end.time_since_epoch()).count();
+   if(history.presented(viewport.presented_revision(),elapsed_ms,viewport.gpu_ms(),false,false,
+                        viewport.stages(),viewport.cadence(completed,ready_delay)))++frames;
+  }
   double elapsed=std::chrono::duration<double>(end-sample_start).count();
   if(elapsed>=sample_seconds){fps=frames/elapsed;frames=0;sample_start=end;refresh_status();if(graph_window)InvalidateRect(graph_window,nullptr,FALSE);}
   return 0;
@@ -1703,8 +1717,9 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(!history.size()){MessageBoxW(w,L"No frame measurements available.",L"Performance export",MB_OK);return 0;}
  try{auto p=config_path();if(p.empty())throw 1;std::filesystem::create_directories(p.parent_path());p=p.parent_path()/L"performance.csv";
  const auto stages=p.parent_path()/L"performance-stages.csv";
- if((std::filesystem::exists(p)||std::filesystem::exists(stages))&&
-    MessageBoxW(w,L"Replace performance.csv and performance-stages.csv?",L"Performance export",MB_YESNO)!=IDYES)return 0;
+ const auto cadence=p.parent_path()/L"performance-cadence.csv";
+ if((std::filesystem::exists(p)||std::filesystem::exists(stages)||std::filesystem::exists(cadence))&&
+    MessageBoxW(w,L"Replace performance.csv, performance-stages.csv and performance-cadence.csv?",L"Performance export",MB_YESNO)!=IDYES)return 0;
  const auto snapshot=history;
  auto save=[&](const auto& path,bool detail){
   std::ofstream out(path);
@@ -1714,7 +1729,11 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  };
  save(p,false);
  save(stages,true);
- const auto message=p.wstring()+L"\n"+stages.wstring();
+ std::ofstream timing(cadence);
+ if(!snapshot.export_cadence(timing))throw 1;
+ timing.close();
+ if(!timing)throw 1;
+ const auto message=p.wstring()+L"\n"+stages.wstring()+L"\n"+cadence.wstring();
  MessageBoxW(w,message.c_str(),L"Performance reports saved",MB_OK);
  }catch(...){MessageBoxW(w,L"Could not save performance report.",L"Performance export",MB_OK|MB_ICONERROR);}return 0;
  }
@@ -1791,7 +1810,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  try{auto p=config_path();if(!p.empty()){std::filesystem::create_directories(p.parent_path());auto dest=p.parent_path()/L"controllers.cfg";auto tmp=dest;tmp+=L".tmp";for(unsigned i=0;i<4;++i)controller_profiles[i].axes=custom_calibration[i];std::ofstream out(tmp);bool ok=mtb::input::save_profiles(out,controller_profiles);out.close();if(ok&&out)MoveFileExW(tmp.c_str(),dest.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);}}catch(...){}
  for(auto& session:custom_sessions)session.disconnect(custom_bridge);custom_bridge.enable(false);
  if(custom_registered){RAWINPUTDEVICE rid{0xff00,1,RIDEV_REMOVE,nullptr};RegisterRawInputDevices(&rid,1,sizeof(rid));}
- KillTimer(w,1);
+ viewport.cancel_tick();KillTimer(w,1);
  if(viewport.frame_ready()||!dx12.active()){reset_character_after_fence();gpu_preview.reset();}
  viewport.stop(dx12);
  resize_pipeline.stop();
@@ -1869,7 +1888,20 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR args,int show){
  if(w){
   ShowWindow(w,show);
   MSG msg{};
-  while(GetMessageW(&msg,nullptr,0,0)>0){
+  for(;;){
+   if(const HANDLE flip=viewport.pending_flip()){
+    // Block only until DXGI or the next message. Do not dispatch messages
+    // inside a draw, reset an outstanding allocator or spin on a busy GPU.
+    const auto wake=MsgWaitForMultipleObjectsEx(1,&flip,100,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+    if(wake!=WAIT_OBJECT_0+1){
+     viewport.resume_tick(wake==WAIT_OBJECT_0);
+     if(frame_ok&&!resizing)SendMessageW(w,WM_TIMER,1,0);
+     continue;
+    }
+    // A cross-thread SendMessage can wake us without a posted message.
+    if(!PeekMessageW(&msg,nullptr,0,0,PM_REMOVE))continue;
+    if(msg.message==WM_QUIT)break;
+   }else if(GetMessageW(&msg,nullptr,0,0)<=0)break;
    if(!local_ai.translate(msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}
   }
  }
