@@ -211,6 +211,9 @@ if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_test(NAME hdr_output_test COMMAND hdr_output_test)
  add_executable(hdr_display_policy_test Tests/hdr_display_policy_test.cpp)
  add_test(NAME hdr_display_policy_test COMMAND hdr_display_policy_test)
+ # Opt-in HDR10 preview steps: 8-bit -> 10-bit probe -> HDR10 or back (portable).
+ add_executable(hdr_preview_switch_test Tests/hdr_preview_switch_test.cpp)
+ add_test(NAME hdr_preview_switch_test COMMAND hdr_preview_switch_test)
  if(WIN32)
   # Real DXGI swap chain on WARP; CI has no HDR display (no hardware claim).
   add_executable(dx12_hdr_output_probe_test Tests/dx12_hdr_output_probe_test.cpp)
