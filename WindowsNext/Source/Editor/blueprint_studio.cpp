@@ -1194,6 +1194,17 @@ bool BlueprintWorkspace::self_test(QString& log)
  multi_ok=multi_ok&&canvas_->selection().ids()==std::vector<NodeId>{print}&&layout_.positions[print]==QPointF(440,20);
  key(Qt::Key_A,Qt::ControlModifier);key(Qt::Key_Escape,Qt::NoModifier);
  multi_ok=multi_ok&&canvas_->selection().empty()&&canvas_->selected()==0;
+ // Ctrl+D and Ctrl+Z on the canvas are the graph's: the canvas claims them
+ // from the main window's project Undo, then duplicates and undoes.
+ const auto before_keys=graph_.nodes.size();
+ canvas_->select(a);
+ QKeyEvent claim(QEvent::ShortcutOverride,Qt::Key_Z,Qt::ControlModifier);claim.ignore();
+ QCoreApplication::sendEvent(canvas_,&claim);
+ key(Qt::Key_D,Qt::ControlModifier);
+ const bool keyed_dup=graph_.nodes.size()==before_keys+1;
+ key(Qt::Key_Z,Qt::ControlModifier);
+ multi_ok=multi_ok&&claim.isAccepted()&&keyed_dup&&graph_.nodes.size()==before_keys;
+ canvas_->select(0);
  canvas_->fit();
  output_->clear();
  const bool ran=run()&&output_->toPlainText().contains(QStringLiteral("\n5"));
