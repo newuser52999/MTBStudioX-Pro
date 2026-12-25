@@ -238,6 +238,10 @@ struct Editor {
   }
   require(stream.eof()&&rows>=shown&&rows<=240&&(!timed||measurements),"incomplete timing export");
   require(!std::getline(detail,split)&&detail.eof(),"unexpected extra frame stages");
+  // Windows will refuse to archive the first capture for the second
+  // playback pass while this driver still has the CSVs open.
+  stream.close();
+  detail.close();
   fs::copy_file(csv,output/L"performance.csv");
   fs::copy_file(stages,output/L"performance-stages.csv");
   if(fs::exists(cadence)){
