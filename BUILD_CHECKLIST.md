@@ -14,6 +14,16 @@ Details, measurements and sources: [WindowsNext/docs/TEMPORAL_UPSCALING.md](Wind
 - [ ] Turn on `MTB_ENABLE_FIDELITYFX_SDK` in a release workflow (ships AMD's signed DLLs and licence notice; owner's decision).
 - [ ] Time FSR 4.1.2 and the new pass on the Ryzen AI 9 HX 470.
 
+## Integration pass — 25 Dec 2026, 10:15 Perth (Claude, `claude-integration/graphics-reconcile-20261219`)
+
+- [x] Stage 11 (`de3b786`): `claude-physics-development` `088333e` merged (5 commits). Conflicts: `windows-smoke.yml` (kept `mtb_all_tests`); `stage_effects.hpp` (took the physics side's newer contract — a crate broken near the effect limit still breaks with the debris that fits — and kept this branch's zero-damage/zero-health refusals plus reserving debris before the stage changes; `stage_effects_atomic_damage_test` rewritten to that contract). `recording_space_test` fixture fixed: its movie is now a Video asset, as this branch's `media_timeline.hpp` requires.
+- [x] HDR output decision (`ee1daf6`, test fix `0ae8467`): new `Core/hdr_display_policy.hpp` (SDR/HDR10 from queried facts only; HDR10 needs the output in G2084_P2020 and PQ support from a **10-bit** chain; implausible peaks fall back to 400 nits, labelled) and `Core/dx12_hdr_output_probe.hpp` (largest-overlap output `GetDesc1`, chain `CheckColorSpaceSupport` with its real format, `apply_color_space`). `main.cpp` appends `HDR: ...` to the graphics status line; the preview chain stays 8-bit SDR. Tests `hdr_display_policy_test` (52 checks, 8/8 mutants killed) and `dx12_hdr_output_probe_test` (WARP).
+- [x] CI finding: on the runner a 10-bit WARP chain reports PQ present support although the output is SDR (G22_P709, 270 nits). The policy ignores it because the output is not in HDR mode — the reason HDR10 requires both.
+- [x] Linux Release, `MTB_FULL_TEST_SUITE=ON` (Ubuntu 24.04, GCC 13.3, CPU only): **396/396**.
+- [x] Windows CI (MSVC, CI runner, **not AMD hardware**, no HDR display): `0ae8467` full regression [51703011125](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/51703011125) (`publish=false`, publish jobs skipped) **420/420**; smoke [51703013049](https://github.com/newuser52999/MTBStudioX-Pro/actions/runs/51703013049) **318/318** with `MTB_TEST_NTFS_JUNCTION=1`. `ee1daf6` (same app source): fast build 51700418049, Qt editor 51700420583, FidelityFX SDK binding 51700342123 success; smoke 51700342128 318/318; full regression 51700361507 failed only on the probe test (two flip chains on one window), fixed in `0ae8467`.
+- [x] FSR fact check: AMD's FSR Upscaling page (gpuopen.com/amd-fsr-upscaling, "4.1.2, October 2026", FSR SDK 2.4) lists Ryzen AI 9 300/400 (incl. HX 470 / Radeon 890M, lightweight INT8 model) as supported. SDK 2.3 (June 2026) did not. The binding's rule is unchanged: report FSR 4.x only when the SDK runtime says so. CI already fetches SDK v2.4.0. No 890M run.
+- [ ] Still open: 10-bit swap chain plus matching PSO formats and the PQ encode pass; scaled render path using the governor's render size; DXR BLAS/TLAS/SBT; GPU temporal pass; any Radeon 890M run.
+
 ## Integration pass — 25 Dec 2026 (Claude, `claude-integration/graphics-reconcile-20261219`)
 
 - [x] Stage 10 (`f2b6069`): `claude-physics-development` `6b56deb` merged (survival tank axes and stick dead zone, all-or-nothing checkpoint respawn). Conflict in `windows-smoke.yml`: kept `mtb_all_tests` and the NTFS junction opt-in; the new tests are in the CMake smoke list.
@@ -207,6 +217,8 @@ All three GitHub Actions jobs tested the same source revision on `codex/windows-
 Saved project WAV clips stream through TimelineAudio. Use the dedicated timeline buttons for long audio or the separate [LongAudio](tools/LongAudio/README.md) helper. The general asset picker retains its size limit.
 
 The native 48 kHz test played 50 minutes and the Windows harness under Wine played the last 40 minutes of the imported copy without inserted silence. These runs began before the high-rate adjustment. The revised queues passed 60 format cases and 220 additional stereo trials at 192 kHz.
+
+- [x] Free-space check robustness (Claude, 2026-12-24). `Source/AppShell/recording_space.hpp`: the "Free at least N MiB more" shortfall now saturates instead of wrapping when a damaged header reports a size near 2^64 (it used to ask for 64 MiB), and the available-space label switches to GB where MB would have read "1024 MB". New `recording_space_test` (CMake and smoke) covers exact fits and one-byte misses, unknown space, saturation, labels, the 8 MiB recheck interval of `RecordingSpace`, the specific error it throws, and `recording_placement` / `recording_fits` (a later sound moves the append point but never becomes the video target; 24-hour bounds). It fails on the old header. It and `media_import_job_test` passed under address and undefined behavior sanitizers and a Linux CMake Release ctest. Nothing new to see on a PC beyond the existing low-space import line.
 
 ### Pending manual Windows checks and Claude handoff
 
@@ -599,6 +611,17 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
   syntax check; layout check 180 controls, 0 problems.
   - [ ] Hardware: in Survival Horror, walk and turn with the Xbox d-pad in tank
     and modern controls; hold Start and confirm the level restarts only once.
+  Breakable crates near the effect limit (Claude, 2026-12-25): in
+  `Source/Core/stage_effects.hpp`, a crate broken while the effect list was
+  nearly full gave no debris and `damage_and_emit` reported failure although
+  the crate was already gone. It now breaks into as many pieces as still fit
+  (up to the usual twelve) and reports the hit. Effects faster than 1e6 units
+  a second are refused, and a step never leaves an effect at a non-finite
+  place. New `stage_effects_capacity_test` (CMake and smoke); it,
+  stage_effects, stage_play and stage_play_recovery passed under address and
+  undefined behavior sanitizers, plus a Linux CMake Release ctest.
+  - [ ] Hardware: in the platformer, break a crate (J / X) and watch the
+    debris; nothing else should change.
     Tank diagonals (Claude, 2026-12-24): in classic tank controls, W+D or a
     d-pad diagonal walked at 71 % speed and turned at 71 % rate, because both
     axes went through one round dead zone and were scaled to the unit circle.
@@ -641,6 +664,44 @@ and [recovery instructions](WindowsNext/docs/PROJECT_RECOVERY.md).
     - Windows PC: in modern controls push the stick nearly straight up and
       lean it slightly; the character should drift that way, not snap to
       straight ahead. A resting stick should not creep.
+  Survival MTBX1 provider, direct coverage by Claude: `BridgeMotion`
+  (`Source/Core/survival_bridge_motion.hpp`) was reached only through
+  `SurvivalPlay`. New `Tests/survival_bridge_direct_test.cpp` (CMake foreach
+  list and smoke list) drives it alone: matches the built-in scene motion on
+  open floor, stops flush at a wall and slides along it, no catch on the
+  seams of touching tiles, a door opening between steps, a host teleport not
+  undone, a size change re-attaching the body, refused steps (bad frame
+  time, size or pose) leaving the pose untouched, zero-sized solids skipped,
+  install as MTBX1, and 12,000 random steps in a walled room in both control
+  styles never inside a wall. No defect found; the header is unchanged.
+  Noted, not changed: a body the host places inside a wall passes through it
+  on the bridge, while the scene fallback only lets it walk out; play mode
+  never places the player inside a wall today.
+    - Tests run on Linux: the new test and `survival_bridge_motion` with g++
+      C++17 `-fsanitize=address,undefined -UNDEBUG`; the new test with C++20
+      `-Wall -Wextra -Werror`.
+    - Windows PC: nothing new beyond the Survival Horror hardware pass above.
+  Play window picture fit (Claude, 2026-12-24): both play windows scaled their
+  fixed view with a floating-point factor that truncated, so for about one
+  window size in 25 the picture came out a pixel short on the side that
+  should touch the window edge (a 388x218 window showed 387x217, leaving a
+  black strip along the bottom). The sizing now lives in
+  `Source/AppShell/play_view_fit.hpp` (no `<windows.h>`): integer maths, the
+  limiting side always equals the window side, the picture is centred, and the
+  picture plus four bars cover the window exactly once. A minimised window, a
+  zero or negative size or a view too thin to show paints one black bar and
+  skips StretchBlt; very large sizes use 64-bit products.
+  `Source/AppShell/play_window_view.hpp` uses it. New `play_view_fit_test`
+  (CMake foreach list and `windows-smoke.yml`) checks exact fit and pixel
+  tiling for every window up to 90x90 with five view shapes, a sweep of common
+  sizes, broken and huge sizes, and 4,000 random cases; check 3 fails on the
+  old formula. Ran under g++ C++17 ASan/UBSan `-UNDEBUG`, a C++20
+  `-Wpedantic -Wconversion -Werror` syntax check and a Linux CMake Release
+  ctest; both play window headers and `main.cpp` passed a MinGW g++ C++20
+  `-fsyntax-only` check. `check_test_registration.py` clean.
+  - [ ] Hardware: resize each play window to odd sizes and maximise it; the
+    picture should touch both edges on its limiting side with no thin black
+    line, and minimising and restoring should not flicker or error.
   Character builder wardrobe (fd68d60, after 7cf3c28), load pass by Claude:
   `Source/Core/character_model.hpp` now saves measures with all 17 digits and
   restores the caller's stream precision (before, reopening rounded e.g. a
@@ -2523,6 +2584,31 @@ full suite still need verification after GitHub Actions billing is restored.
     (274 files, 181 smoke targets).
   - Windows PC: nothing to see by hand (BasicPhysics never refuses); Windows
     CI runs the new test.
+
+### Fighter roster and animation files: a minus sign loaded a wrong value (Claude, 2026-12-24)
+- [x] `load_roster` and `load_animation_config` read numbers with a plain
+  `>> unsigned`, which takes "-80" as 4294967216 and "-4294967295" as 1. A
+  hand-edited `fighter_roster.cfg` with a frame time of -80 loaded a 50-day
+  frame (the fighter froze on its first picture), and a negative column, row,
+  facing or animation range could load as a small valid number. Numbers must
+  now be plain digits; a sign or other prefix refuses the file and keeps the
+  current settings. Paths with a minus sign still load.
+  - Files: new `Source/Core/plain_count.hpp`; `fighting_roster_config.hpp`,
+    `fighting_animation_config.hpp`.
+  - New `Tests/fighting_config_sign_test.cpp` (CMake foreach list and
+    windows-smoke list): signed frame time, columns, rows and facings, `+4`,
+    hex and overflow refused with settings unchanged; minus signs in paths and
+    extra whitespace still load; animation first and count with signs
+    refused; 20,000 random edits of a good roster file (a refusal changes
+    nothing, a load saves and loads back the same). Fails on the old headers
+    (checks 3-7, 22-24, 32).
+  - Tests run on Linux: the new test plus `fighting_roster_config_test`,
+    `fighting_animation_config_test` and `utf8_text_file_test` with g++ C++17
+    `-fsanitize=address,undefined -UNDEBUG`; C++20 `-Wpedantic -Werror` syntax
+    check; Linux CMake configure, build and CTest of the new target;
+    `check_test_registration.py` clean (275 files, 182 smoke targets).
+  - Windows PC: nothing to see by hand (the app only writes the path; the
+    numbers come from hand-edited files). Windows CI runs the new test.
 
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 

@@ -231,6 +231,16 @@ if(BUILD_TESTING AND MTB_FULL_TEST_SUITE)
  add_test(NAME lsr_temporal_history_test COMMAND lsr_temporal_history_test)
  add_executable(hdr_output_test Tests/hdr_output_test.cpp)
  add_test(NAME hdr_output_test COMMAND hdr_output_test)
+ add_executable(hdr_display_policy_test Tests/hdr_display_policy_test.cpp)
+ add_test(NAME hdr_display_policy_test COMMAND hdr_display_policy_test)
+ if(WIN32)
+  # Real DXGI swap chain on WARP; CI has no HDR display (no hardware claim).
+  add_executable(dx12_hdr_output_probe_test Tests/dx12_hdr_output_probe_test.cpp)
+  target_compile_definitions(dx12_hdr_output_probe_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+  target_link_libraries(dx12_hdr_output_probe_test PRIVATE d3d12 dxgi user32)
+  add_test(NAME dx12_hdr_output_probe_test COMMAND dx12_hdr_output_probe_test)
+  set_tests_properties(dx12_hdr_output_probe_test PROPERTIES SKIP_RETURN_CODE 77)
+ endif()
 endif()
 
 # Fence-keyed GPU resource retirement that hands allocations back to the
@@ -940,6 +950,7 @@ if(BUILD_TESTING)
    dialogue_voice_generation_workflow
    engine_services
    fighting_command_repress
+   fighting_config_sign
    fighting_hit_report
    fighting_input_buffer_fuzz
    fighting_knockback
@@ -999,10 +1010,12 @@ if(BUILD_TESTING)
    play_camera_fuzz
    play_exit_gesture
    play_input_map
+   play_view_fit
    processing_stats
    project_asset_removal
    project_video_asset_resolver
    project_wav_dialogue_audio_source
+   recording_space
    settings
    sim_make_ai_policy
    sim_make_asset_browser
@@ -1023,6 +1036,7 @@ if(BUILD_TESTING)
    stage_edit_history_edge
    stage_editor_document
    stage_editor_runtime_bridge
+   stage_effects_capacity
    stage_generation
    stage_lift_key_drag
    stage_object_checked_edit
@@ -1055,6 +1069,7 @@ if(BUILD_TESTING)
    stage_zoom_anchor
    studio_layout
    subtitle_overlay
+   survival_bridge_direct
    survival_bridge_motion
    survival_inventory_fuzz
    survival_play
