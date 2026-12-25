@@ -27,9 +27,11 @@ inline bool intersect(const Ray& ray,const Sphere& sphere,double near_t,double f
  double a=dot(ray.direction,ray.direction),b=dot(oc,ray.direction),c=dot(oc,oc)-sphere.radius*sphere.radius;
  if(!(a>0)||!std::isfinite(a)||!std::isfinite(b)||!std::isfinite(c))return false;
  const double scale=(std::max)({a,std::abs(b),std::abs(c)});
- a/=scale;b/=scale;c/=scale;
+ int exponent=0;std::frexp(scale,&exponent);
+ a=std::scalbn(a,-exponent);b=std::scalbn(b,-exponent);c=std::scalbn(c,-exponent);
  if(!(a>0))return false;
- const double discriminant=std::fma(b,b,-a*c);
+ const double ac=a*c;
+ const double discriminant=std::fma(b,b,-ac)+std::fma(-a,c,ac);
  if(!(discriminant>=0)||!std::isfinite(discriminant))return false;
  const double sd=std::sqrt(discriminant),q=-b-std::copysign(sd,b);
  double t0=q==0?-b/a:q/a,t1=q==0?t0:c/q;
