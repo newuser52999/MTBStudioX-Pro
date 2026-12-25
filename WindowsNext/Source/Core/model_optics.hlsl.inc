@@ -12,6 +12,56 @@ float3 decodeColor(float3 rgb){
 float2 spiralStep(float2 dir){
  return float2(-.737369*dir.x-.67549*dir.y,.67549*dir.x-.737369*dir.y);
 }
+// Reconstruct the support plane rather than projecting a second copy of
+// every triangle. Search for blockers along the light and increase the
+// filter radius with their separation from the ground (contact hardening).
+float4 groundVS(uint id:SV_VertexID):SV_POSITION{
+ float4 p=resolveVS(id);
+ p.z=.9999;
+ return p;
+}
+float blockerHeight(int2 xy,int2 last,float receiver){
+ float depth=depths.Load(int3(clamp(xy,0,last),0));
+ return depth<1?max(0,(receiver-depth)*1.25):0;
+}
+[earlydepthstencil]
+float4 groundPS(float4 pos:SV_POSITION):SV_TARGET{
+ uint w,h;cameraDepth.GetDimensions(w,h);
+ float2 clip=pos.xy/float2(w,h)*float2(2,-2)+float2(-1,1);
+ float2 ray=(clip-lens.zw)/lens.xy;
+ float vy=rotation.z*ray.y-rotation.w;
+ if(abs(vy)<1e-5)return 0;
+ float t=(frame.y-rotation.w*frame.x)/vy;
+ if(t<=.05)return 0;
+ float3 ground=float3(ray.x*t,frame.y,rotation.z*(frame.x-t)-rotation.w*ray.y*t);
+ float3 lp=lightSpace(ground);
+ if(any(abs(lp.xy)>1))return 0;
+ depths.GetDimensions(w,h);
+ float2 center=(lp.xy*float2(.5,-.5)+.5)*float2(w,h);
+ int2 last=int2(w,h)-1;
+ float height=blockerHeight(int2(center),last,lp.z);
+ float blockers=height>0?1:0;
+ float2 dir=float2(.8660254,.5);
+ [unroll] for(int i=1;i<=12;++i){
+  float gap=blockerHeight(int2(center+dir*(1.7*i)),last,lp.z);
+  height+=gap;
+  blockers+=gap>0?1:0;
+  dir=spiralStep(dir);
+ }
+ [branch] if(blockers==0)return 0;
+ height/=blockers;
+ float radius=clamp(height*.12*w/2.7,1.3,20);
+ float coverage=0;
+ [unroll] for(int k=0;k<24;++k){
+  float r=sqrt((k+.5)/24);
+  float gap=blockerHeight(int2(center+dir*radius*r),last,lp.z);
+  coverage+=gap>0?1:0;
+  dir=spiralStep(dir);
+ }
+ float opacity=coverage/24*lerp(.76,.24,smoothstep(0,.65,height));
+ return opacity>0?float4(.012,.019,.039,opacity):0;
+}
+
 // Burley's normalized diffusion profile. Integrating over a disk cancels
 // the 1/r term. With r=10*d*u^2, the radial Jacobian is proportional to u.
 // Renormalize surviving samples independently per channel to conserve DC.
@@ -60,9 +110,10 @@ float4 lensPS(float4 pos:SV_POSITION):SV_TARGET{
  // Only expand the gather for nearby defocused silhouettes. Focused
  // foreground pixels must never pick up an unrelated far surface.
  float radius=abs(own);
- [unroll] for(int j=0;j<8;++j){
+ [unroll] for(int j=0;j<16;++j){
   float angle=j*0.78539816;
-  int2 q=clamp(xy+int2(round(float2(cos(angle),sin(angle))*limit*.35)),0,last);
+  float probeRadius=limit*(j<8?.28:.88);
+  int2 q=clamp(xy+int2(round(float2(cos(angle),sin(angle))*probeRadius)),0,last);
   float candidate=coc(q,focalPixels,limit);
   if(sourceColor.Load(int3(q,0)).a>.99&&(candidate<0||center.a<.99))
    radius=max(radius,abs(candidate));

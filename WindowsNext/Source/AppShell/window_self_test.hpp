@@ -68,11 +68,20 @@ inline const char* name(Step step){
 class Runner {
  Step step_=Step::OpenStagePlay;
  unsigned failures_=0;
+ unsigned playbackWaits_=0;
  std::vector<std::string> log_;
 public:
  Step current()const{return step_;}
  bool finished()const{return step_==Step::Finished;}
  unsigned failures()const{return failures_;}
+ // Playback advances on a different WM_TIMER. A slow decoder can leave
+ // the self-test timer queued ahead of its first tick. Yield at most two
+ // intervals without advancing the test or synthesizing a playhead value.
+ bool wait_for_playback(bool playing,bool atStart){
+  if(step_!=Step::CheckTimelineVideo||!playing||!atStart||playbackWaits_>=2)return false;
+  ++playbackWaits_;
+  return true;
+ }
  // Records how the current step went and moves to the next one. A failed
  // open still goes on to its close step, which then finds nothing to close
  // and fails too; every window is tried either way.

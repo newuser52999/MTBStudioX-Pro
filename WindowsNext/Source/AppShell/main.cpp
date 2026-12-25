@@ -3157,6 +3157,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    case Step::CheckTimelineVideo:{
     if(!window_self_test_video){ok=true;break;}
     const auto& clock=hybrid_project_session.media_playback();
+    if(window_self_test_runner.wait_for_playback(clock.playing(),clock.position_ms()==0))return 0;
     ok=clock.position_ms()>0&&timeline_viewport.showing_video()&&timeline_viewport.frame().width>0;
     // Name what was missing, so a failure on a slow runner can be told apart
     // from a broken picture (eaa2470 failed this step once with no detail).

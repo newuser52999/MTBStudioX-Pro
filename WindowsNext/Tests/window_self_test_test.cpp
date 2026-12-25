@@ -28,6 +28,17 @@ int main(){
  all.record(false);                                    // nothing after the end
  assert(all.failures()==0&&all.exit_code()==0);
  assert(all.log().find("Result: all steps passed")!=std::string::npos);
+ Runner playback;
+ assert(!playback.wait_for_playback(true,true));
+ while(playback.current()!=Step::CheckTimelineVideo)playback.record(true);
+ assert(!playback.wait_for_playback(false,true));
+ assert(playback.wait_for_playback(true,true));
+ assert(!playback.wait_for_playback(true,false));
+ assert(playback.wait_for_playback(true,true));
+ assert(!playback.wait_for_playback(true,true));
+ assert(playback.current()==Step::CheckTimelineVideo);
+ playback.record(false);
+ assert(playback.exit_code()==3&&playback.current()==Step::EditTimeline);
  // One failure is counted, named, and gives exit code 3; the rest still run.
  Runner one;
  one.record(true);one.record(true);

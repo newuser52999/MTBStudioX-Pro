@@ -61,7 +61,11 @@ cannot reconstruct the background behind an opaque silhouette.
 
 Contact shadows supplement the light-space shadow map with ten depth
 samples along the light ray. They reuse camera depth even with ambient
-occlusion disabled. Turning shadows off disables the contact term.
+occlusion disabled. The same switch enables a separate shadow on the
+support plane. A 13-point blocker search estimates height above the plane.
+A 24-point disk widens the penumbra under raised geometry and tightens it
+near the ground. This path draws a single full-screen triangle and reuses
+the existing shadow map. Turning shadows off disables both effects.
 
 The fast skin preset approximates light scattering on selected surfaces.
 At grazing angles the shader uses light-space depth separation to soften
@@ -83,7 +87,7 @@ DX12 uses a depth buffer and two-sided shading. Lighting combines a
 directional key, sky fill, rim and roughness-dependent specular response.
 A 1024 × 1024 light-space depth map uses nine weighted comparisons per
 pixel. Each tap estimates the receiving triangle’s depth at the center of
-the shadow texel to reduce false shadows on sloped surfaces. A separate projected silhouette grounds the model.
+the shadow texel to reduce false shadows on sloped surfaces. With contact shadows disabled, a projected silhouette grounds the model.
 The default reflection shader approximates a studio with sky, floor and softboxes.
 It uses the viewing angle, metallic factor and roughness to vary reflection
 strength and blur. It does not trace other objects in the scene.

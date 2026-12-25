@@ -27,7 +27,7 @@ class Renderer {
  Ptr<ID3D12CommandAllocator> allocator_;
  Ptr<ID3D12GraphicsCommandList> list_;
  Ptr<ID3D12RootSignature> root_;
- Ptr<ID3D12PipelineState> pipeline_,shadowPipeline_,floorPipeline_;
+ Ptr<ID3D12PipelineState> pipeline_,shadowPipeline_,floorPipeline_,groundPipeline_;
  Ptr<ID3D12DescriptorHeap> shadowView_,shadowDepth_;
  Ptr<ID3D12Resource> shadow_,maps_,cameraDepth_,panorama_;
  Ptr<ID3D12DescriptorHeap> cameraDSV_;
@@ -478,6 +478,13 @@ float4 resolvePS(float4 pos:SV_POSITION):SV_TARGET{
   p.VS={floorVS->GetBufferPointer(),floorVS->GetBufferSize()};
   p.PS={floorPS->GetBufferPointer(),floorPS->GetBufferSize()};
   if(FAILED(d->CreateGraphicsPipelineState(&p,IID_PPV_ARGS(&floorPipeline_))))return false;
+  Ptr<ID3DBlob> groundVS,groundPS;
+  if(!build("groundVS","vs_5_0",&groundVS)||!build("groundPS","ps_5_0",&groundPS))return false;
+  auto ground=p;ground.InputLayout={};
+  ground.VS={groundVS->GetBufferPointer(),groundVS->GetBufferSize()};
+  ground.PS={groundPS->GetBufferPointer(),groundPS->GetBufferSize()};
+  ground.DepthStencilState.DepthWriteMask=D3D12_DEPTH_WRITE_MASK_ZERO;
+  if(FAILED(d->CreateGraphicsPipelineState(&ground,IID_PPV_ARGS(&groundPipeline_))))return false;
   Ptr<ID3DBlob> resolveVS,resolvePS;
   if(!build("resolveVS","vs_5_0",&resolveVS)||!build("resolvePS","ps_5_0",&resolvePS))return false;
   auto resolve=p;
@@ -758,8 +765,13 @@ public:
   draw();
   if(c.shadow){
    if(c.diffuseSkin())list_->OMSetRenderTargets(1,&rt,FALSE,&ds);
-   list_->SetPipelineState(floorPipeline_.Get());
-   draw();
+   if(c.contact){
+    list_->SetPipelineState(groundPipeline_.Get());
+    list_->DrawInstanced(3,1,0,0);
+   }else{
+    list_->SetPipelineState(floorPipeline_.Get());
+    draw();
+   }
   }
   auto* output=color_.Get();
   D3D12_RESOURCE_BARRIER barrier{};barrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;

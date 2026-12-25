@@ -148,6 +148,17 @@ static int cinematicChecks(mtb::model::Renderer& renderer){
  c.contact=true;
  if(!draw()||!renderer.depthPasses().camera)return 79;
  const int contact=pixels[center];
+ // The floor must show a graduated penumbra, not one constant alpha.
+ unsigned floorPixels=0;
+ int lowest=255,highest=0;
+ for(size_t i=3;i<pixels.size();i+=4){
+  if(pixels[i]==0||pixels[i]==255)continue;
+  ++floorPixels;
+  lowest=std::min(lowest,int(pixels[i]));
+  highest=std::max(highest,int(pixels[i]));
+ }
+ std::cout<<"DX12 ground shadow pixels="<<floorPixels<<" opacity="<<lowest<<".."<<highest<<"\n";
+ if(floorPixels<100||highest-lowest<30)return 86;
  if(contact+4>=lit)return 80;
  c.shadow=false;
  if(!draw()||pixels[center]!=lit)return 81;
