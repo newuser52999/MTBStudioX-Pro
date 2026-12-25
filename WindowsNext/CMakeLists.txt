@@ -897,6 +897,7 @@ if(BUILD_TESTING)
    play_camera_bounds
    play_camera_fuzz
    play_exit_gesture
+   play_hurt_feedback
    play_input_map
    play_view_fit
    processing_stats

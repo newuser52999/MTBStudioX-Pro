@@ -127,6 +127,7 @@ jobs:
           play_camera_fuzz_test
           play_camera_test
           play_exit_gesture_test
+          play_hurt_feedback_test
           play_input_map_test
           play_view_fit_test
           processing_stats_test

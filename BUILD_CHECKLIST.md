@@ -2661,6 +2661,36 @@ full suite still need verification after GitHub Actions billing is restored.
   - [ ] Windows PC: ride a back-and-forth lift for a few trips in play mode;
     it should look the same, and the rider should not creep off over time.
 
+### Hurt shake and red edge last their quarter second (Claude, 2026-12-25)
+- [x] The stage play window's screen shake counted down with a plain
+  subtraction, so it carried the same rounding residue as the timers above:
+  364 of 900 rate and length pairs ran a frame over, and the 0.25 s hurt
+  shake at 60 Hz was on 16 frames, not 15. Restarting (R / Start) or a stage
+  recovery also left a running shake and red edge on the fresh start, since
+  only the health baseline was cleared there.
+  - Files: `Source/AppShell/play_camera.hpp` (`Shake` counts down with
+    `mtb::gameplay::count_down`, new `Shake::stop`, new `HurtFeedback` holding
+    the shake, red edge and last health), `Source/AppShell/stage_play_window.hpp`
+    (uses `HurtFeedback`; restart, recovery and reopen call `reset()`).
+  - New `Tests/play_hurt_feedback_test.cpp` (CMake foreach list and
+    windows-smoke list): 15 rates times 60 whole-frame lengths end on their
+    frame; still and exactly 0 once over; a shake started after five hours of
+    frames; a hit flashes 15 frames at 60 Hz; half-point losses, gains and the
+    first frame after a reset never flash; reset mid-flash clears both and a
+    respawn to full health is not a hit; NaN, negative and infinite frame times
+    and NaN health; 500 runs of uneven 1/240 s steps end exactly at 0.25 s.
+    The old header ran 364 pairs over (the new test does not compile against
+    it, as `HurtFeedback` is new).
+  - Tests run on Linux with g++ C++17 `-fsanitize=address,undefined
+    -UNDEBUG`: the new test, `play_camera`, `play_camera_bounds`,
+    `play_camera_fuzz`, `gameplay_frame_timer` and `stage_edit_history_edge`
+    all pass; C++20 `-Wpedantic -Werror` syntax check; Linux CMake Release
+    build and CTest of the new target; `check_test_registration.py` clean
+    (285 files, 192 smoke targets). `stage_play_window.hpp` is Win32 and was
+    not compiled here; Windows CI builds it.
+  - [ ] Windows PC: in the platformer take a hit, then press R while the
+    screen is still shaking; the restart should start still, with no red edge.
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave
