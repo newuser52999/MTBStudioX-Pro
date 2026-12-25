@@ -80,10 +80,14 @@ int main() {
     }
 
     // 4. 8-bit chain: SDR colour space applies; PQ support from it never enables HDR10.
-    auto chain8 = make_chain(d, w, DXGI_FORMAT_R8G8B8A8_UNORM);
+    // A window holds one flip-model chain, so the 8-bit chain gets its own window.
+    HWND w8 = CreateWindowW(wc.lpszClassName, L"hdr probe 8-bit", WS_OVERLAPPEDWINDOW, 0, 0, 64, 64, nullptr,
+                            nullptr, wc.hInstance, nullptr);
+    REQUIRE(w8 != nullptr, 16);
+    auto chain8 = make_chain(d, w8, DXGI_FORMAT_R8G8B8A8_UNORM);
     chain10.Reset();
     REQUIRE(chain8, 11);
-    const auto f8 = query_display_facts(w, chain8.Get());
+    const auto f8 = query_display_facts(w8, chain8.Get());
     REQUIRE(f8.swap_chain_queried && f8.swap_chain_format == SwapFormat::Rgba8Unorm, 12);
     const auto d8 = decide_output(f8, want);
     REQUIRE(d8.mode == OutputMode::Sdr, 13);
@@ -92,6 +96,7 @@ int main() {
     std::printf("8-bit chain decision: %ls\n", status_text(d8).c_str());
 
     chain8.Reset();
+    DestroyWindow(w8);
     DestroyWindow(w);
     std::printf("dx12_hdr_output_probe_test: ok (WARP/CI, not hardware)\n");
     return 0;
