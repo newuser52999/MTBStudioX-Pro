@@ -110,6 +110,26 @@ struct Editor {
   Sleep(500);
   for(unsigned i=0;i<2;++i)SendMessageW(GetDlgItem(main,101),BM_CLICK,0,0);
   require(IsDlgButtonChecked(main,101)==BST_CHECKED,"monitor reset");
+  // Optional contention test. Use the same Ask button and managed model
+  // as a user, without a second server or a separate HTTP client.
+  wchar_t busy[2]{};
+  const bool concurrent=GetEnvironmentVariableW(L"MTB_DX12_BUSY_QWEN",busy,2)==1&&busy[0]==L'1';
+  const auto cpu=[&]{
+   FILETIME created{},exited{},kernel{},user{};
+   require(child&&GetProcessTimes(child,&created,&exited,&kernel,&user),"server CPU time unavailable");
+   auto ticks=[](FILETIME t){return (std::uint64_t(t.dwHighDateTime)<<32)|t.dwLowDateTime;};
+   return ticks(kernel)+ticks(user);
+  };
+  unsigned pending=0,pending_changes=0;
+  std::uint64_t cpu_start=0;
+  if(concurrent){
+   ready();
+   if(IsWindowVisible(field(3122)))click(3121);
+   set(3109,L"Write a detailed explanation in 150 words of how to time a walk cycle in a sprite animation.");
+   cpu_start=cpu();
+   click(3110);
+   require(!IsWindowEnabled(field(3110)),"missing concurrent inference");
+  }
   std::ostringstream probes;
   probes.imbue(std::locale::classic());
   probes<<"sample,start_ms,response_ms,frame_label\n"<<std::setprecision(10);
@@ -126,11 +146,16 @@ struct Editor {
    const auto frame=std::wcscmp(caption,L"Frame: 1 / 2")==0?1u:
                     std::wcscmp(caption,L"Frame: 2 / 2")==0?2u:0u;
    require(frame!=0,"unexpected animation frame");
+   if(concurrent&&!IsWindowEnabled(field(3110))){
+    ++pending;
+    if(previous&&previous!=frame)++pending_changes;
+   }
    if(previous&&previous!=frame)++changes;
    previous=frame;
    probes<<++count<<','<<Ms(before-start).count()<<','<<Ms(end-before).count()<<','<<frame<<'\n';
    Sleep(7);
   }
+  const auto cpu_end=concurrent?cpu():0;
   require(count>100&&changes>20,"animation stopped during responsiveness test");
   wchar_t raw[4096]{};
   SendMessageW(GetDlgItem(main,3221),WM_GETTEXT,std::size(raw),reinterpret_cast<LPARAM>(raw));
@@ -149,6 +174,18 @@ struct Editor {
   log<<probes.str();
   log.close();
   require(bool(log),"playback probe export");
+  if(concurrent){
+   // The export is already complete. Waiting for a long reply here cannot
+   // extend the measured ten seconds or add frames to the captured CSV.
+   ready();
+   const auto reply=get(3111);
+   require(!reply.empty()&&get(3112).find(L"Model reply  |  local-llm:llama-cpp/mtb-local")==0,
+           "no real model reply during playback");
+   require(cpu_end>cpu_start&&pending_changes&&pending>1,"no inference and playback overlap");
+   std::wcout<<L"PASS concurrent Qwen playback, server CPU ms "<<(cpu_end-cpu_start)/10000.0
+             <<L", pending probes "<<pending<<L", pending label changes "<<pending_changes
+             <<L", reply characters "<<reply.size()<<std::endl;
+  }
   select(119,2);
   std::wcout<<L"PASS 10 second playback at 4x, UI queries "<<count<<L", observed label changes "<<changes<<std::endl;
  }

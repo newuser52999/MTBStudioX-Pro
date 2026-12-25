@@ -1,0 +1,93 @@
+name: Playback during active local Qwen generation
+on:
+  workflow_dispatch:
+  push:
+    branches: [codex-ai-v2-dx12-realtime-20261224-development]
+    paths: ['.github/workflows/windows-qwen-playback.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  playback:
+    runs-on: windows-2022
+    timeout-minutes: 19
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the test driver only
+        shell: pwsh
+        run: |
+          cmake -S WindowsNext -B build -A x64 -DBUILD_TESTING=ON -DMTB_FULL_TEST_SUITE=ON
+          if ($LASTEXITCODE) { throw 'Configuration failed' }
+          cmake --build build --config Release --target ai_managed_gui_live_test
+          if ($LASTEXITCODE) { throw 'Driver build failed' }
+      - name: Verify 88e1455 editor, CPU server and Qwen
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          function Fetch($url, $file, $sha, [switch]$Artifact) {
+            $headers = @()
+            if ($Artifact) { $headers = @('-H', "Authorization: Bearer $env:GH_TOKEN") }
+            Write-Host "Fetching $file"
+            curl.exe -fsSL --proto '=https' --retry 3 --connect-timeout 15 --speed-limit 1024 --speed-time 30 --max-time 300 @headers -o $file $url
+            if ($LASTEXITCODE -or (Get-FileHash -LiteralPath $file).Hash -ne $sha) { throw "Invalid $file" }
+          }
+          $base = "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/artifacts"
+          Fetch "$base/17812932739/zip" editor.zip '7a6c77eccf0f68a91bfe7ecc81d840121e090b2d090927d133de0285a3f82a13' -Artifact
+          Fetch 'https://github.com/ggml-org/llama.cpp/releases/download/b6500/llama-b6500-bin-win-cpu-x64.zip' cpu.zip '73e00267e852e666a6fce2c3fb7a2603dd1934a37259f3f45c2c1b6983fa605a'
+          Fetch 'https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q5_k_m.gguf' model.gguf '041474553fcabfc2a2d67903f9d2c2e50bd92528e670da4f33b5d0ce6e59fd55'
+          Expand-Archive editor.zip -DestinationPath editor
+          $d = 'editor/build/Release'
+          Expand-Archive cpu.zip -DestinationPath "$d/LocalAI"
+          Move-Item model.gguf "$d/LocalAI/model.gguf"
+          if ((Get-FileHash "$d/MTBStudioX Pro.exe").Hash -ne 'ff128fe245e95f0bb8a5ef64d2a66779aa0f3a1c1a9aad22b077763914c445ff') {
+            throw 'Unexpected release editor'
+          }
+      - name: Alternate standard and adaptive under real inference
+        shell: pwsh
+        env:
+          MTB_DX12_PACING_TEST: '1'
+          MTB_DX12_BUSY_QWEN: '1'
+        run: |
+          $root = Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'MTBStudioX\WindowsNext'
+          $dir = (Resolve-Path 'editor/build/Release').Path
+          $driver = (Resolve-Path 'build/Release/ai_managed_gui_live_test.exe').Path
+          $id = [guid]::NewGuid().ToString()
+          New-Item -ItemType Directory results | Out-Null
+          [ordered]@{ session=$id; host=$env:COMPUTERNAME; os=[Environment]::OSVersion.VersionString
+              cpu=(Get-CimInstance Win32_Processor | Select-Object -First 1).Name
+              ram=(Get-CimInstance Win32_PhysicalMemory | Measure-Object Capacity -Sum).Sum
+              mode='--warp'; driver=(Get-FileHash $driver).Hash; editor=(Get-FileHash "$dir/MTBStudioX Pro.exe").Hash
+              model=(Get-FileHash "$dir/LocalAI/model.gguf").Hash
+          } | ConvertTo-Json | Set-Content -LiteralPath results/host.json
+          $i = 0
+          foreach ($mode in 'standard','adaptive','adaptive','standard') {
+            if (Test-Path -LiteralPath $root) { throw 'Existing profile' }
+            $i++
+            $env:MTB_DX12_FRAME_PACING = $mode
+            $tag = "$i-$mode"
+            $start = [datetime]::UtcNow
+            & $driver "$dir/MTBStudioX Pro.exe" "$dir/LocalAI/model.gguf" "results/$tag" --offline --warp | Tee-Object -FilePath "results/$tag.txt"
+            if ($LASTEXITCODE) { throw "Failed $tag" }
+            foreach ($marker in 'PASS concurrent Qwen playback','PASS offline DX12 and local Qwen','WARP software','PASS managed server startup') {
+              if (!(Select-String -SimpleMatch -Quiet -LiteralPath "results/$tag.txt" -Pattern $marker)) { throw "Missing $marker" }
+            }
+            $summary = & ./WindowsNext/tools/Measure-Playback.ps1 -Capture "results/$tag" -Playback $mode
+            if (!$summary.ModeMatched) { throw 'Timing mode fell back' }
+            $summary | Select-Object @{N='Session';E={$id}},@{N='HostName';E={$env:COMPUTERNAME}},@{N='Pass';E={$tag}},@{N='Start';E={$start.ToString('o')}},@{N='End';E={[datetime]::UtcNow.ToString('o')}},* | Export-Csv -NoTypeInformation -Append -Path results/passes.csv
+            [IO.Directory]::Move($root, "$root-$id-$tag")
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qwen-contention
+          path: |
+            results/*.txt
+            results/*.csv
+            results/*.json
+            results/*/*.png
+            results/*/*.csv
+          if-no-files-found: warn
