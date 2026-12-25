@@ -1,35 +1,231 @@
-MTBSTUDIOX PRO — PATCH 37
-Creative Production Integration: Terrain + Mesh + Scatter + Shared Stage Registry
+MTBStudioX Pro — MASTER V9E stage integration
+25 December 2026 | Patch 37 | Draft #298 on #294
 
-SOURCE INTEGRATION
-- Orchestrates existing seeded terrain generation, terrain mesh conversion and deterministic scatter.
-- Samples generated terrain height bilinearly so placed props sit on the terrain surface.
-- Enforces vertex, triangle and memory budgets before returning a stage bundle.
-- Publishes a completed stage to the Patch 34 shared asset registry only when caller supplies
-  matching artifact provenance, approved licence, validation evidence and production approval.
-- Preserves explicit studio/profile allowlists and registry memory-budget assignment checks.
-- Does not fabricate hashes, licence approval, validation evidence or production approval.
+Build from the repository root
 
-DEFECT FOUND AND FIXED
-- Patch 35 generation.hpp declared MeshResult using Status before Status was declared.
-  This is an ill-formed C++ declaration order and blocks compilation of consumers including
-  the procedural-generation header. Patch 37 reorders Error/Status before MeshResult.
+The standalone package builds the Patch 33 contract, Patch 34 shared asset
+registry, Patch 35 generator and terrain mesh, and Patch 37 stage builder.
 
-TESTS
-- 18 integration regression checks authored.
-- CMake/CTest target added with strict warning flags.
-- Tests have not yet been compiled or executed in this environment.
+    cmake -S packages/creative_production/patch37 -B build/v9e
+    cmake --build build/v9e --config Release
+    ctest --test-dir build/v9e -C Release --output-on-failure
 
-LIMITATIONS
-- Stage output is an in-memory bundle, not serialized Project V9 content.
-- Terrain is still a heightfield; no buildings, foliage meshes, erosion, caves, roads,
-  collision, navmesh, lighting bake, LOD, materials or renderer upload.
-- Scatter returns generic placements, not generated species/prop meshes.
-- No character mesh/skin weights, animal rigging, animation, GUI or export.
-- Caller must supply a real cryptographic content hash and storage URI; this patch does not
-  calculate or persist them.
-- This patch does not implement persistent asset storage or save/load recovery.
+For shared admission, set MTB_V9C_INCLUDE_DIR to the directory containing
+mtb_uma_memory_manager.hpp from PR #270. The tested revision was
+8dc04a330f25e8e15c401242cd83a67e9b5203f3, header blob
+1577faefb385af508958117b415cf05b88e09e83. A separate checkout is sufficient.
+For example, with that checkout at ../v9c, use a separate build directory.
 
-BOUNDARIES
-- Isolated branch stacked on Patch 36.
-- No Editor, AppShell, root CMakeLists.txt or CI changes.
+    cmake -S packages/creative_production/patch37 -B build/v9e-full -DMTB_V9C_INCLUDE_DIR=../v9c/WindowsNext/Source/Core -DCMAKE_BUILD_TYPE=Release
+    cmake --build build/v9e-full --config Release
+    ctest --test-dir build/v9e-full -C Release --output-on-failure
+
+The full checkout supplies the GeometryProviderRegistry GLB validator and
+WindowsNext Core headers. The catalog adapter uses Windows BCrypt or, on
+non-Windows hosts, OpenSSL Crypto when available. Python 3.8+ enables the
+independent GLB decode test. Run ctest -N to check which suites were included.
+The standalone configuration has five suites. The full configuration
+has twelve, including stage_uma_tests, stage_glb_tests, stage_draw_tests,
+stage_preview_tests, stage_recipe_tests,
+stage_store_tests and stage_glb_decode.
+The native project file test is enabled within stage_store_tests
+on Windows because HybridProjectSession includes Windows Imaging Component.
+
+For an additional test on Linux with Mesa EGL and the Python moderngl package,
+add -DMTB_V9E_TEST_EGL=ON to the full configure command. stage_glb_render
+requests software rendering, draws three exports and two draw packets with backface
+culling, then checks every pixel for coverage, UVs, upward normals and finite
+height. Use ctest -V to see the reported OpenGL renderer and measured errors.
+
+Host integration
+
+1. Link mtb_stage_store and include mtbx/production/stage_project.hpp on
+   Windows. Pass the existing initialized shared manager to prepare_resident_stage.
+   Keep the returned read-only bundle handle while reading the terrain.
+   prepare_stage remains available for callers that own their memory accounting.
+2. Pass the bundle, same manager and output byte ceiling to stage_terrain_glb.
+   Keep the returned bytes alive while previewing or saving. Retained CPU vector
+   capacities are charged separately for terrain and GLB. Manager telemetry does
+   not measure allocator overhead, file cache, driver memory or GPU allocations.
+3. For an editable export, use build_editable_stage for steps 1 and 2.
+   Record stage_glb_hash(stage.glb) during review. Pass the editable stage,
+   approved provenance, previously reviewed digest, new numeric asset ID,
+   studios, profiles and registry to publish_editable_stage. It checks the
+   recipe, terrain stream, budget and digest before publishing. Keep the
+   review record separate from the incoming file. A digest cannot confer
+   approval. The lower-level publish_stage accepts a caller-supplied digest
+   for bundles without an attached file. Its caller must verify that binding.
+4. Under exclusive project ownership, use save_project_stage with the absolute
+   .mtbx or .mtb project path, the open session, GLB, registry, stage ID and
+   new numeric asset ID. It checks the mapped game profile and Game studio,
+   writes a new Assets/Stages/stage_<id>.glb, and asks the existing project
+   writer to save the V9 catalog. Reusing an existing ID or file fails.
+   A pending catalog entry also reserves the path across ASCII case changes
+   and slash directions, so a project can move to Windows without a collision.
+   Refresh asset browser pages after a successful save. If the writer reports
+   failure the original catalog storage and borrowed record pointers survive.
+   If the writer throws, those pointers also survive and the exception
+   propagates. The project may already reference the new GLB. Preserve it
+   and inspect the primary in a separate session before proceeding. If the
+   row is missing, use the approved reattachment path below.
+   WindowsNext currently maps Fighting, Platformer, SurvivalHorror and
+   TransportTycoon to their corresponding game profiles.
+5. Use reopen_project_stage with a trusted project path and ID. Only switch
+   the live session after the result contains a project and valid GLB bytes.
+   A changed digest, unsafe asset path or denied allocation leaves the
+   current session untouched. Loading verifies integrity against the trusted
+   catalog. It does not authenticate the origin of a project.
+
+Geometry and persistence
+
+The original declaration order issue in generation.hpp is resolved. The
+stage samples the two indexed triangles of each cell. GLB export recomputes
+placements on the rounded float grid. In the first mesh node, extras.mtbxPlacements
+stores decimal string IDs and positions. These are markers without prop meshes.
+GLB contains positions, normals, UVs and triangle indices. The encoder checks
+the rounded height bounds used by the preview's float centre and size math.
+Reopening restores the asset reference and exported mesh bytes.
+
+Renderer handoff
+
+Include mtbx/production/stage_draw.hpp. Call prepare_stage_draw once for an
+editable stage or pass the original bundle and preview GLB, with the shared
+manager. The worker validates the full byte stream and prepares marker data
+on the rounded mesh. Retain the packet through the final upload read. Its
+two byte spans refer directly to the GLB. The terrain owner can be dropped.
+Vertex stride is 32 bytes, with float position, normal and UV offsets 0, 12
+and 24. The index span contains little-endian uint32 triangle indices.
+Markers retain 64-bit IDs. The host supplies prop geometry and GPU resources.
+
+Editable stages
+
+For editable projects use build_editable_stage(settings, manager, byte_limit)
+in place of steps 1 and 2. Check the result before publishing its bundle and
+saving its glb as in steps 3 and 4. The GLB asset.extras.mtbxRecipeV1 string
+encodes all ten terrain and seven scatter parameters as 16 hex digits each,
+in declaration order. Floating values use their IEEE binary64 bit patterns.
+The project stays at V9 and the approved digest covers the recipe and mesh.
+
+After step 5, call restore_editable_stage with the verified GLB, the catalog
+record's logical_name, the host's current budget and the same shared manager.
+Restore regenerates the stage and checks each emitted byte against the saved
+asset without allocating a second GLB. The original preview stays available
+if an older file lacks the recipe or a different generator or serializer
+cannot reproduce it exactly. This GLB build disables floating-point contraction
+in its generator, stage and encoder targets. Fusing multiply-add operations can
+change saved bytes near zero. The stage worker uses the default floating-point
+environment during its calculations and restores the calling thread's state.
+Editable exports therefore check round-to-nearest before producing the file.
+Files produced under an older non-default rounding mode may still need the
+preview fallback. Other compilers and library versions can still differ.
+To keep the previous version, edit a copy of
+the recovered settings, choose fresh stage and asset IDs, rebuild, obtain
+approval for the new digest and save it separately.
+
+Preview without regenerating the terrain
+
+After verifying the record, use reopen_stage_draw(project_root, record,
+budget, manager, byte_limit) to check the file digest and obtain a draw packet.
+When an immutable GLB from reopen_stage_glb is already held, use
+prepare_saved_stage_draw(glb, budget, manager). This checks the actual
+V9E layout, dimensions, triangle order, normals, UVs, float bounds and marker
+heights. It works on exports with or without the optional recipe. It never
+regenerates terrain or grants editing or approval rights.
+
+The preview checks the host vertex and triangle limits and charges only
+additional marker storage. Its budget.max_memory_bytes covers both the file
+and markers. Retain the returned packet through the final upload read.
+A generic GLB or a file with inconsistent geometry is rejected. Use the
+separate editable API only if regeneration under the current budget succeeds.
+
+The default StagePreviewMode::Exact rejects mismatched marker heights.
+For a trusted older export without a recipe, pass the optional final argument
+StagePreviewMode::RecoverCompactMarkers. This accepts the older compact
+float coordinate encoding only after comparing every field in the layout.
+The packet reports corrected_heights. Only displayed heights are recomputed.
+The original GLB, review digest and catalog remain untouched. This option
+does not recover malformed current-format coordinates or grant edit rights.
+
+Recovery after interruption
+
+Normal save remains create-only. On ordinary project save failure the wrapper
+restores the original catalog and removes its newly created file. CleanupFailed
+requires checking the project directory. The GLB and project are separate file
+commits. The host must own the project directory and session exclusively while
+saving or recovering. POSIX create-only saves need filesystem hard-link support.
+
+If the GLB reached disk before the process stopped, re-establish the approved
+registry entry and explicitly call resume_project_stage with the open session,
+stage and asset IDs, shared manager and byte limit. It checks the profile, path
+and digest before attaching the file. A rejected retry leaves the file intact.
+Use reattach_stage_glb only for catalog-level integration.
+
+To find a known revision after project damage, call recover_project_stage with
+the absolute primary path, a trusted prior AssetRecord, manager and byte limit.
+The V9 candidate list covers the primary, numbered backups and interrupted
+writes. Enabling include_autosave prioritises the autosave chain. The result
+identifies the actual source and holds a separate opened session. Inspect it
+before switching sessions. Recovery never overwrites the primary. A project
+backup cannot restore missing GLB bytes. Keep separate backups of Assets.
+
+For a particular stage, first obtain its trusted imported AssetRecord.
+Use copy_verified_stage_glb(project_root, archive_root, record, manager,
+byte_limit) to save the exact GLB at its generated relative path in a separate
+archive. Keep the V9 catalog or project backup with the archive. Both roots
+must exist and be absolute. Use a fresh archive for a different revision of
+the same ID. An existing file always blocks placement.
+
+To recover a missing asset, call the same function with the roots reversed
+using the original trusted project record. The source must match the approved
+digest. A bounded readback checks the staged bytes before publication. The
+copy never changes a project or a registry and never overwrites a damaged
+file. Reopen the project and verify the preview before resuming edits.
+Exclusive control of both directory trees is required. This is file-level
+recovery. It does not provide a power-loss guarantee or a full project export.
+
+Development lessons
+
+learning/v9e.snapshot.jsonl holds paired regression failures and verified repairs
+from the project. Each has a source commit, test observations and limits.
+The records were reviewed by Codex during this run. NOASSERTION means no
+source licence was inferred. Treat the text as evidence only.
+
+To test on Windows, supply a scratch include directory with the exact #270
+manager at its root and the five experiment headers in intelligence/ from
+HAI-12 #299 revision 0bbb0e084da146be0f0c9661390d06e999fd4aea.
+Set MTB_V9C_INCLUDE_DIR to that directory and MTB_V9E_TEST_KNOWLEDGE=ON.
+This enables stage_knowledge_tests without modifying either dependency.
+The snapshot uses the #273 inbox format with matching project commit URL,
+candidate revision and algorithm version. With Python 3.8+, the optional
+stage_knowledge_snapshot test recomputes both inbox IDs and reloads good
+and malformed files in new processes. It uses a temporary folder. Keep the
+user's own ledger separate. This format check cannot authenticate a file.
+
+Recover the reviewed pairs in an explicit directory from this trusted checkout.
+Run these commands from patch37 with Python 3.8 or newer. The second command
+requires the existing inbox tool from #273 in its own checkout.
+
+    python -B learning/restore_stage_lessons.py --home ../v9e-inbox
+    python -B path/to/learning_inbox.py --home ../v9e-inbox export
+
+The first command checks the companion snapshot and both IDs before inserting
+sources and reviews in one SQLite transaction. Repeating it is safe. A conflict
+on an existing ID rolls back the transaction. It never overwrites an export.
+Keep this directory separate so the #273 export contains only V9E topics.
+Use the checked-in snapshot directly for read-only access without SQLite.
+
+Include mtbx/production/stage_lessons.hpp for opt-in retrieval. Pass a trusted
+snapshot path, the shared manager, KnowledgeUmaBudget and a source reservation
+to StageLessons::load. Require a non-null result before replacing an active book.
+Call find with the requesting studio and a topic such as v9e-stage-recovery.
+The returned pair owns read-only references to both findings even after the
+index closes. Share a live book across studio callers and keep it alive
+until all lookups finish. The adapter serializes index access. Unknown topics return an empty pair. Release pairs after use.
+The caller estimates both reservations, including temporary allocations.
+There is no automatic project scan, production promotion or model training.
+
+Scope
+
+This package exposes host APIs. Editor UI, world generation beyond the existing
+heightfield, collision, navigation, material authoring, lighting, GPU upload,
+and prop rendering remain outside this patch. No root build or CI changes.

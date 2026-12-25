@@ -155,8 +155,46 @@ int main() {
  if(publish(malformed).error!=studio::Error::InvalidKind||fresh.size()!=0U) return 42;
  malformed=a.bundle; malformed.terrain_mesh.vertices[0].u=2.0;
  if(publish(malformed).error!=studio::Error::InvalidKind||fresh.size()!=0U) return 43;
+ malformed=a.bundle; malformed.placements[1].stable_id=malformed.placements[0].stable_id;
+ if(publish(malformed).error!=studio::Error::InvalidKind||fresh.size()!=0U) return 46;
+ malformed=a.bundle; malformed.terrain_mesh.vertices[0].u=0.5;
+ if(publish(malformed).error!=studio::Error::InvalidKind||fresh.size()!=0U) return 47;
+ malformed=a.bundle; malformed.terrain_mesh.vertices.back().v=0.5;
+ if(publish(malformed).error!=studio::Error::InvalidKind||fresh.size()!=0U) return 48;
+ // Matching copies alone are insufficient when the normal is malformed.
+ for(const auto normal:{procgen::Vec3{},procgen::Vec3{0.0,-1.0,0.0},
+                        procgen::Vec3{0.0,1.5,0.0},procgen::Vec3{1e250,1.0,0.0}}) {
+  malformed=a.bundle;
+  malformed.terrain_mesh.vertices[0].normal=malformed.terrain.normals[0]=normal;
+  if(publish(malformed).error!=studio::Error::InvalidKind||fresh.size()!=0U) return 49;
+ }
+ // A shifted interior column still looks monotonic, but is no longer at u*width.
+ malformed=a.bundle;
+ for(std::size_t i=1;i<malformed.terrain_mesh.vertices.size();i+=malformed.terrain.samples_x)
+  malformed.terrain_mesh.vertices[i].position.x*=0.75;
+ malformed.placements.clear();
+ if(publish(malformed).error!=studio::Error::InvalidKind||fresh.size()!=0U) return 50;
  if(!publish(a.bundle)||fresh.size()!=1U) return 44;
  if(fresh.assign({a.bundle.stage_id,studio::Studio::Game,studio::GameProfile::PlatformerMetroidvania},
                  a.bundle.estimated_memory_bytes-1U).error!=studio::Error::MemoryBudgetExceeded) return 45;
- std::cout<<"stage_builder_tests: 45 numbered checks passed\n"; return 0;
+ for(const auto& invalid:{std::string("    "),std::string("a\0b",3),std::string("x\ny")}) {
+  auto incorrect=settings();
+  incorrect.stage_id=invalid;
+  if(production::plan_stage(incorrect).status.error!=production::Error::MissingStageId) return 51;
+  studio::SharedAssetRegistry empty;
+  const auto submit=[&](const creative::ArtifactProvenance& evidence,
+                        const std::string& digest,const std::string& path) {
+   return production::publish_stage(a.bundle,evidence,digest,path,{studio::Studio::Game},
+             {studio::GameProfile::PlatformerMetroidvania},empty);
+  };
+  auto changed=p;
+  changed.evidence_ref=invalid;
+  if(submit(changed,"hash","path")) return 52;
+  changed=p; changed.generator_version=invalid;
+  if(submit(changed,"hash","path")) return 53;
+  changed=p; changed.license_id=invalid;
+  if(submit(changed,"hash","path")) return 54;
+  if(submit(p,invalid,"path")||submit(p,"hash",invalid)||empty.size()!=0U) return 55;
+ }
+ std::cout<<"stage_builder_tests: 55 numbered checks passed\n"; return 0;
 }
