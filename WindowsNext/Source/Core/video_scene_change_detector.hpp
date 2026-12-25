@@ -79,11 +79,15 @@ class VideoSceneChangeDetector final {
                 sum_b += b[channel * 32U + bin];
             }
             if (!sum_a || !sum_b) return 1.0f;
+            // Each channel counts at most 16384 x 16384 pixels, exactly
+            // representable in double even without histogram subsampling.
+            const double count_a = static_cast<double>(sum_a);
+            const double count_b = static_cast<double>(sum_b);
             for (std::size_t bin = 0; bin < bins; ++bin) {
                 const auto av = static_cast<double>(
-                    a[channel * 32U + bin]) / sum_a;
+                    a[channel * 32U + bin]) / count_a;
                 const auto bv = static_cast<double>(
-                    b[channel * 32U + bin]) / sum_b;
+                    b[channel * 32U + bin]) / count_b;
                 total += std::abs(av - bv);
             }
         }

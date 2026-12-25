@@ -25,7 +25,19 @@ class PhysicsBridge {
  PhysicsProvider provider_=PhysicsProvider::None;
  PhysicsCallbacks callbacks_{};
  double accumulator_=0;
- std::vector<std::uint64_t> stage_body_ids_;
+ // Compare against the last stage pose, not a live provider read. The
+ // provider may already have stepped independently since the last sync.
+ struct StageBody {
+  std::uint64_t id;
+  double x,y;
+  double vx=0,vy=0;
+  bool needs_pose=false;
+ };
+ std::vector<StageBody> stage_bodies_;
+ auto stage_body(std::uint64_t id){
+  return std::find_if(stage_bodies_.begin(),stage_bodies_.end(),
+   [id](const StageBody& body){return body.id==id;});
+ }
  std::vector<std::uint64_t> character_body_ids_;
  struct PlatformPassenger {std::uint64_t character_id=0,platform_id=0;};
  std::vector<PlatformPassenger> platform_passengers_;
@@ -38,8 +50,13 @@ class PhysicsBridge {
  for(const auto& r:platform_rises_)if(r.id==platform.visual.id)return r.top==platform.visual.bounds.y?r.rise:0;
  return 0;
  }
+ static bool active_collision(const InteractiveObject& o){
+ return o.enabled&&!o.carrier&&o.visual.collidable;
+ }
+ // Match scene2d's represented-area contract: positive stored dimensions
+ // alone do not guarantee a nonempty physical rectangle at large coordinates.
  static bool blocks(const InteractiveStage& stage,const InteractiveObject& o){
- if(!o.enabled||o.carrier||!o.visual.collidable||o.kind==ObjectKind::Pickup||o.kind==ObjectKind::Hazard||o.kind==ObjectKind::Platform)return false;
+ if(!active_collision(o)||o.kind==ObjectKind::Pickup||o.kind==ObjectKind::Hazard||o.kind==ObjectKind::Platform||!o.visual.bounds.has_area())return false;
  return o.kind!=ObjectKind::Door||!stage.door_passable(o.visual.id);
  }
  static constexpr double fixed_step_=1.0/60.0;
@@ -61,7 +78,7 @@ public:
  PhysicsProvider provider()const{return provider_;}
  bool select(PhysicsProvider provider,const PhysicsCallbacks& callbacks){
  // A provider whose clear throws is still let go: the bridge is empty either way.
- if(provider==PhysicsProvider::None){if(provider_!=PhysicsProvider::None&&callbacks_.clear)try{callbacks_.clear();}catch(...){}provider_=provider;callbacks_={};stage_body_ids_.clear();character_body_ids_.clear();platform_passengers_.clear();platform_rises_.clear();platform_rises_fresh_=false;accumulator_=0;return true;}
+ if(provider==PhysicsProvider::None){if(provider_!=PhysicsProvider::None&&callbacks_.clear)try{callbacks_.clear();}catch(...){}provider_=provider;callbacks_={};stage_bodies_.clear();character_body_ids_.clear();platform_passengers_.clear();platform_rises_.clear();platform_rises_fresh_=false;accumulator_=0;return true;}
  if(provider_!=PhysicsProvider::None||!callbacks.complete())return false;
  try{if(!callbacks.ready())return false;}catch(...){return false;}
  provider_=provider;callbacks_=callbacks;accumulator_=0;return true;
@@ -80,7 +97,7 @@ public:
  bool read(std::uint64_t id,PhysicsBodyState& state)const{if(provider_==PhysicsProvider::None||!id)return false;try{PhysicsBodyState next;if(!callbacks_.read_body(id,next)||next.object_id!=id||!std::isfinite(next.x)||!std::isfinite(next.y)||!std::isfinite(next.vx)||!std::isfinite(next.vy))return false;state=next;return true;}catch(...){return false;}}
  struct CharacterContact {std::uint64_t object_id=0;bool grounded=false,blocked_by_door=false;double hazard_damage=0;std::vector<std::uint64_t> hazards;};
  bool register_character(const PhysicsBodyState& body){
- if(provider_==PhysicsProvider::None||!body.object_id||std::find(character_body_ids_.begin(),character_body_ids_.end(),body.object_id)!=character_body_ids_.end()||std::find(stage_body_ids_.begin(),stage_body_ids_.end(),body.object_id)!=stage_body_ids_.end())return false;
+ if(provider_==PhysicsProvider::None||!body.object_id||std::find(character_body_ids_.begin(),character_body_ids_.end(),body.object_id)!=character_body_ids_.end()||stage_body(body.object_id)!=stage_bodies_.end())return false;
  if(!add_body(body))return false;character_body_ids_.push_back(body.object_id);return true;
  }
  bool unregister_character(std::uint64_t id){
@@ -91,7 +108,7 @@ public:
  bool attach_character_to_platform(const InteractiveStage& stage,std::uint64_t character_id,std::uint64_t platform_id,const scene2d::Bounds& bounds){
  if(!callbacks_.set_position||std::find(character_body_ids_.begin(),character_body_ids_.end(),character_id)==character_body_ids_.end())return false;
  if(std::find_if(platform_passengers_.begin(),platform_passengers_.end(),[&](const auto& p){return p.character_id==character_id;})!=platform_passengers_.end())return false;
- const auto* platform=stage.find(platform_id);if(!platform||!platform->enabled||platform->kind!=ObjectKind::Platform||!bounds.valid()||bounds.width<=0||bounds.height<=0)return false;
+ const auto* platform=stage.find(platform_id);if(!platform||!active_collision(*platform)||platform->kind!=ObjectKind::Platform||!bounds.has_area()||!platform->visual.bounds.has_area())return false;
  const auto& b=platform->visual.bounds;
  bool horizontal=bounds.x< b.x+b.width&&b.x<bounds.x+bounds.width;
  bool standing=std::abs((bounds.y+bounds.height)-b.y)<=2.0;
@@ -117,7 +134,7 @@ private:
  bool carry_passengers(InteractiveStage& stage,double dt){
  struct Move{std::uint64_t character_id;double x,y,platform_x,platform_y;};std::vector<Move> moves;
  for(const auto& passenger:platform_passengers_){
- const auto* platform=stage.find(passenger.platform_id);if(!platform||!platform->enabled||platform->kind!=ObjectKind::Platform)return false;
+ const auto* platform=stage.find(passenger.platform_id);if(!platform||!active_collision(*platform)||platform->kind!=ObjectKind::Platform||!platform->visual.bounds.has_area())return false;
  PhysicsBodyState state;if(!read_character(passenger.character_id,state))return false;
  moves.push_back({passenger.character_id,state.x,state.y,platform->visual.bounds.x,platform->visual.bounds.y});
  }
@@ -132,6 +149,7 @@ private:
  ok=true;
  for(std::size_t i=0;i<moves.size()&&ok;++i){
  const auto& m=moves[i];const auto* platform=stage.find(platform_passengers_[i].platform_id);
+ if(!platform||!active_collision(*platform)||!platform->visual.bounds.has_area()){ok=false;break;}
  const double x=m.x+platform->visual.bounds.x-m.platform_x,y=m.y+platform->visual.bounds.y-m.platform_y;
  ok=std::isfinite(x)&&std::isfinite(y)&&callbacks_.set_position(m.character_id,x,y);
  if(ok)++moved;
@@ -159,10 +177,14 @@ public:
  // Query contacts after the selected physics provider has stepped. Character
  // bounds are supplied by the game character controller in stage coordinates.
  bool query_character_contacts(const InteractiveStage& stage,std::uint64_t character_id,const scene2d::Bounds& bounds,double dt,CharacterContact& result)const{
- if(std::find(character_body_ids_.begin(),character_body_ids_.end(),character_id)==character_body_ids_.end()||!bounds.valid()||bounds.width<=0||bounds.height<=0||!std::isfinite(dt)||dt<0||dt>.25)return false;
+ if(std::find(character_body_ids_.begin(),character_body_ids_.end(),character_id)==character_body_ids_.end()||!bounds.has_area()||!std::isfinite(dt)||dt<0||dt>.25)return false;
  CharacterContact next;next.object_id=character_id;
  for(const auto& o:stage.objects()){
- if(!o.enabled||o.carrier||!o.visual.collidable||!o.visual.bounds.intersects(bounds))continue;
+ if(!active_collision(o))continue;
+ // Invalid enabled colliders indicate malformed geometry; fail closed
+ // without publishing a partial contact report. Valid collapsed ones are empty.
+ if(!o.visual.bounds.valid())return false;
+ if(!o.visual.bounds.intersects(bounds))continue;
  if(o.kind==ObjectKind::Platform&&bounds.y+bounds.height<=o.visual.bounds.y+(std::max)(1.0,o.visual.bounds.height*.25))next.grounded=true;
  if(o.kind==ObjectKind::Door&&!stage.door_passable(o.visual.id))next.blocked_by_door=true;
  if(o.kind==ObjectKind::Hazard){double damage=stage.hazard_damage(o.visual.id,bounds,dt);if(damage>0){next.hazards.push_back(o.visual.id);next.hazard_damage+=damage;}}
@@ -174,9 +196,10 @@ public:
  // supplies previous and desired bounds; the selected provider remains the
  // authority for body simulation and velocity.
  bool resolve_character_motion(const InteractiveStage& stage,std::uint64_t character_id,const scene2d::Bounds& previous,const scene2d::Bounds& desired,double dt,CharacterResolution& result)const{
- if(std::find(character_body_ids_.begin(),character_body_ids_.end(),character_id)==character_body_ids_.end()||!previous.valid()||!desired.valid()||previous.width<=0||previous.height<=0||desired.width<=0||desired.height<=0||!std::isfinite(dt)||dt<0||dt>.25)return false;
+ if(std::find(character_body_ids_.begin(),character_body_ids_.end(),character_id)==character_body_ids_.end()||!previous.has_area()||!desired.has_area()||!std::isfinite(dt)||dt<0||dt>.25)return false;
  CharacterResolution next;next.bounds=desired;
  const double dx=desired.x-previous.x,dy=desired.y-previous.y;
+ if(!std::isfinite(dx)||!std::isfinite(dy))return false;
  // Resolve horizontal movement in the direction of travel first. This avoids
  // choosing the wrong side of a thin wall when the body has crossed it.
  // Edges are compared with a tolerance of a few rounding steps: a body put
@@ -184,12 +207,16 @@ public:
  // judged exactly it would then count as already inside and fall through the
  // floor on the next step, or catch on the seam between two touching tiles.
  for(const auto& o:stage.objects()){
-  if(!blocks(stage,o))continue;
+  // Check every active collider during the first pass, including one-way
+  // platforms and hazards. Invalid endpoints must not silently erase geometry.
+  if(!active_collision(o))continue;
+  if(!o.visual.bounds.valid())return false;
   const auto& b=o.visual.bounds;
   // Use the previous height: something the body only reaches by moving vertically
-  // is a floor or ceiling for the second pass, not a wall.
+  // is a floor or ceiling for the second pass, not a wall. Cull on the other
+  // axis before area/door checks; a distant door needs no lookup.
   const bool vertical_overlap=before(previous.y,b.y+b.height)&&before(b.y,previous.y+previous.height);
-  if(!vertical_overlap)continue;
+  if(!vertical_overlap||!blocks(stage,o))continue;
   if(dx>0&&!before(b.x,previous.x+previous.width)&&next.bounds.x+next.bounds.width>b.x){
    next.bounds.x=flush_before(b.x,next.bounds.width);next.hit_right=true;
   }else if(dx<0&&!before(previous.x,b.x+b.width)&&next.bounds.x<b.x+b.width){
@@ -201,13 +228,14 @@ public:
    else{next.bounds.x=b.x+b.width;next.hit_left=true;}
   }
  }
+ if(!next.bounds.has_area())return false;
  // Vertical sweep uses the horizontally corrected bounds, so corners slide
  // along walls and ceilings rather than tunnelling through them.
  for(const auto& o:stage.objects()){
-  if(!blocks(stage,o))continue;
+  if(!active_collision(o))continue;
   const auto& b=o.visual.bounds;
   const bool horizontal=before(next.bounds.x,b.x+b.width)&&before(b.x,next.bounds.x+next.bounds.width);
-  if(!horizontal)continue;
+  if(!horizontal||!blocks(stage,o))continue;
   if(dy>0&&!before(b.y,previous.y+previous.height)&&next.bounds.y+next.bounds.height>b.y){
    next.bounds.y=flush_before(b.y,next.bounds.height);next.grounded=true;
   }else if(dy<0&&!before(previous.y,b.y+b.height)&&next.bounds.y<b.y+b.height){
@@ -219,9 +247,10 @@ public:
    else{next.bounds.y=b.y+b.height;next.hit_ceiling=true;}
   }
  }
+ if(!next.bounds.has_area())return false;
  // One-way platforms last, so a lift cannot undo a ceiling found above.
  for(const auto& o:stage.objects()){
-  if(!o.enabled||o.carrier||!o.visual.collidable||o.kind!=ObjectKind::Platform)continue;
+  if(!active_collision(o)||o.kind!=ObjectKind::Platform)continue;
   const auto& b=o.visual.bounds;
   const bool horizontal=next.bounds.x<b.x+b.width&&b.x<next.bounds.x+next.bounds.width;
   // Only a body moving down (or level) can land, judged against the platform:
@@ -230,8 +259,9 @@ public:
   // from well below the surface.
   const double rise=platform_rise(o),tolerance=(std::min)(1.0,previous.height*.05);
   const bool crossed=dy+rise>=0&&previous.y+previous.height<=b.y+rise+tolerance&&next.bounds.y+next.bounds.height>=b.y;
-  if(!horizontal||!crossed||next.bounds.y+next.bounds.height<=b.y)continue;
+  if(!horizontal||!crossed||next.bounds.y+next.bounds.height<=b.y||!b.has_area())continue;
   auto landed=next.bounds;landed.y=b.y-landed.height;
+  if(!landed.has_area())return false;
   // Something solid overhead holds the body, and the platform goes on without
   // it. A fit that is only tight by rounding still counts as room. Checked
   // whenever landing lifts the body, not only on a rising lift: the landing
@@ -240,11 +270,12 @@ public:
   bool held=false;
   if(landed.y<next.bounds.y)for(const auto& s:stage.objects()){
    const auto& box=s.visual.bounds;const double underside=box.y+box.height;
-   if(!blocks(stage,s)||landed.x>=box.x+box.width||box.x>=landed.x+landed.width||previous.y<underside||landed.y>=underside)continue;
+   if(!active_collision(s)||landed.x>=box.x+box.width||box.x>=landed.x+landed.width||previous.y<underside||landed.y>=underside||!blocks(stage,s))continue;
    if(landed.y<underside-1e-6){held=true;break;}
    landed.y=underside;
   }
   if(held)continue;
+  if(!landed.has_area())return false;
   next.bounds=landed;next.grounded=true;next.support_platform=o.visual.id;
  }
  for(const auto& o:stage.objects())if(o.enabled&&!o.carrier&&o.kind==ObjectKind::Hazard&&o.visual.collidable&&o.visual.bounds.intersects(next.bounds)){
@@ -262,27 +293,80 @@ public:
  for(const auto& o:stage.objects()){
  if(!o.enabled||o.carrier||o.kind!=ObjectKind::Pickup)continue;
  current.push_back(o.visual.id);
- if(std::find(stage_body_ids_.begin(),stage_body_ids_.end(),o.visual.id)==stage_body_ids_.end()){
- if(!add_body({o.visual.id,o.visual.bounds.x,o.visual.bounds.y,o.vx,o.vy}))return false;
- stage_body_ids_.push_back(o.visual.id);
- }else if(!set_velocity(o.visual.id,o.vx,o.vy))return false;
+ const auto id=o.visual.id;
+ const auto& bounds=o.visual.bounds;
+ auto body=stage_body(id);
+ if(body!=stage_bodies_.end()){
+  // A pickup can be carried and released between two syncs. Its ID
+  // survives, but integrating from its old position creates a false hit.
+  if(body->needs_pose||body->x!=bounds.x||body->y!=bounds.y){
+   if(callbacks_.set_position){
+    if(!callbacks_.set_position(id,bounds.x,bounds.y))return false;
+    body->x=bounds.x;body->y=bounds.y;body->needs_pose=false;
+   }else{
+    // Providers without teleport support need a new pickup body. Forget
+    // the old registration only after removal so a failed add can retry.
+    if(!callbacks_.remove_body(id))return false;
+    stage_bodies_.erase(body);
+    body=stage_bodies_.end();
+   }
+  }
  }
- for(auto i=stage_body_ids_.begin();i!=stage_body_ids_.end();){
- if(std::find(current.begin(),current.end(),*i)==current.end()){
- if(!callbacks_.remove_body(*i))return false;i=stage_body_ids_.erase(i);
+ if(body==stage_bodies_.end()){
+  // Allocate the tracking entry before registering a provider body.
+  stage_bodies_.push_back({id,bounds.x,bounds.y});
+  if(!add_body({id,bounds.x,bounds.y,o.vx,o.vy})){
+   stage_bodies_.pop_back();
+   return false;
+  }
+ }else if(!set_velocity(id,o.vx,o.vy))return false;
+ }
+ for(auto i=stage_bodies_.begin();i!=stage_bodies_.end();){
+ if(std::find(current.begin(),current.end(),i->id)==current.end()){
+ if(!callbacks_.remove_body(i->id))return false;
+ i=stage_bodies_.erase(i);
  }else ++i;
  }
  return true;
  }catch(...){return false;}
  }
  bool advance_stage(InteractiveStage& stage,double dt){
- if(!stage.snapshot_motion()||!sync_stage(stage)||!advance(dt))return false;
- for(const auto& o:stage.objects())if(o.enabled&&!o.carrier&&o.kind==ObjectKind::Pickup&&std::find(stage_body_ids_.begin(),stage_body_ids_.end(),o.visual.id)!=stage_body_ids_.end()){
- PhysicsBodyState state;if(!read(o.visual.id,state)||!stage.move(o.visual.id,state.x,state.y)||!stage.set_motion(o.visual.id,state.vx,state.vy))return false;
+  if(!std::isfinite(dt)||dt<0||dt>.25||!sync_stage(stage))return false;
+  const double prior_time=accumulator_;
+  const auto reject=[&](){
+   // A provider can step before failing. Re-seed every pickup from the
+   // last published stage before retrying, even if its ID did not change.
+   accumulator_=prior_time;
+   for(auto& body:stage_bodies_)body.needs_pose=true;
+   return false;
+  };
+  if(!advance(dt))return reject();
+
+  // Stage all readbacks in existing registrations. Until all are valid,
+  // preserve both live positions and the previous sweep on the stage.
+  for(const auto& o:stage.objects()){
+   if(!o.enabled||o.carrier||o.kind!=ObjectKind::Pickup)continue;
+   auto body=stage_body(o.visual.id);
+   PhysicsBodyState state;
+   if(body==stage_bodies_.end()||!read(o.visual.id,state)||
+      !InteractiveStage::valid_motion(state.vx,state.vy))return reject();
+   auto bounds=o.visual.bounds;
+   bounds.x=state.x;bounds.y=state.y;
+   if(!bounds.valid())return reject();
+   body->x=state.x;body->y=state.y;
+   body->vx=state.vx;body->vy=state.vy;
+  }
+
+  // No provider callbacks occur during publication. Each ID and both
+  // setter preconditions were checked above under exclusive stage access.
+  stage.snapshot_motion();
+  for(const auto& body:stage_bodies_){
+   if(!stage.move(body.id,body.x,body.y)||
+      !stage.set_motion(body.id,body.vx,body.vy))return reject();
+  }
+  stage.resolve_projectile_impacts();
+  return true;
  }
- stage.resolve_projectile_impacts();
- return true;
- }
- void reset(){if(provider_!=PhysicsProvider::None&&callbacks_.clear)try{callbacks_.clear();}catch(...){}provider_=PhysicsProvider::None;callbacks_={};stage_body_ids_.clear();character_body_ids_.clear();platform_passengers_.clear();platform_rises_.clear();platform_rises_fresh_=false;accumulator_=0;}
+ void reset(){if(provider_!=PhysicsProvider::None&&callbacks_.clear)try{callbacks_.clear();}catch(...){}provider_=PhysicsProvider::None;callbacks_={};stage_bodies_.clear();character_body_ids_.clear();platform_passengers_.clear();platform_rises_.clear();platform_rises_fresh_=false;accumulator_=0;}
 };
 }

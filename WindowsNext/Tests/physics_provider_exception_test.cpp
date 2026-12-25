@@ -4,13 +4,18 @@
 // its own bookkeeping consistent. Before this test, a throwing set_position
 // escaped advance_platforms_with_passengers (a lift carrying the player) and a
 // throwing clear escaped select(None).
-#include <cassert>
+#include <cstdlib>
 #include <cmath>
 #include <cstdio>
 #include <map>
 #include <stdexcept>
 #include "../Source/Core/stage_physics_bridge.hpp"
 #include "../Source/Core/platformer_physics_character.hpp"
+
+// Keep every regression check active in Release/NDEBUG builds.
+#define MTB_TEST_REQUIRE(...) do { if(!static_cast<bool>((__VA_ARGS__))) { \
+    std::fprintf(stderr,"%s:%d: test requirement failed: %s\n",__FILE__,__LINE__,#__VA_ARGS__); \
+    std::abort(); } } while(false)
 
 using namespace mtb;
 
@@ -44,43 +49,43 @@ stage::InteractiveStage lift_world() {
  stage::InteractiveObject platform;
  platform.visual.id=lift;platform.visual.bounds={0,100,100,10};
  platform.kind=stage::ObjectKind::Platform;
- assert(world.add(platform));
- assert(world.configure_platform(lift,0,100,400,100,60,true));
+ MTB_TEST_REQUIRE(world.add(platform));
+ MTB_TEST_REQUIRE(world.configure_platform(lift,0,100,400,100,60,true));
  return world;
 }
 
 void riding_lift(stage::PhysicsBridge& bridge,ThrowingPhysics& fake,stage::InteractiveStage& world) {
- assert(bridge.select(stage::PhysicsProvider::External,fake.callbacks()));
- assert(bridge.register_character({player,20,80,0,0}));
- assert(bridge.attach_character_to_platform(world,player,lift,{20,80,10,20}));
+ MTB_TEST_REQUIRE(bridge.select(stage::PhysicsProvider::External,fake.callbacks()));
+ MTB_TEST_REQUIRE(bridge.register_character({player,20,80,0,0}));
+ MTB_TEST_REQUIRE(bridge.attach_character_to_platform(world,player,lift,{20,80,10,20}));
 }
 
 void carrying_player_with_throwing_position() {
  ThrowingPhysics fake;stage::PhysicsBridge bridge;auto world=lift_world();
  riding_lift(bridge,fake,world);
  // A normal carry first: the player moves with the lift.
- assert(bridge.advance_platforms_with_passengers(world,frame));
+ MTB_TEST_REQUIRE(bridge.advance_platforms_with_passengers(world,frame));
  stage::PhysicsBodyState body;
- assert(bridge.read_character(player,body));
+ MTB_TEST_REQUIRE(bridge.read_character(player,body));
  const double lift_x=world.find(lift)->visual.bounds.x;
- assert(lift_x>0&&std::abs(body.x-(20+lift_x))<1e-9);
+ MTB_TEST_REQUIRE(lift_x>0&&std::abs(body.x-(20+lift_x))<1e-9);
  // Now the provider throws while the player is being carried.
  fake.throw_position=true;
  bool threw=false,ok=true;
  try{ok=bridge.advance_platforms_with_passengers(world,frame);}catch(...){threw=true;}
- assert(!threw&&!ok);
+ MTB_TEST_REQUIRE(!threw&&!ok);
  // All or nothing: the lift did not move without its passenger.
- assert(world.find(lift)->visual.bounds.x==lift_x);
+ MTB_TEST_REQUIRE(world.find(lift)->visual.bounds.x==lift_x);
  // The bridge still works once the provider stops throwing.
  fake.throw_position=false;
- assert(bridge.advance_platforms_with_passengers(world,frame));
- assert(bridge.read_character(player,body));
- assert(std::abs(body.x-(20+world.find(lift)->visual.bounds.x))<1e-9);
+ MTB_TEST_REQUIRE(bridge.advance_platforms_with_passengers(world,frame));
+ MTB_TEST_REQUIRE(bridge.read_character(player,body));
+ MTB_TEST_REQUIRE(std::abs(body.x-(20+world.find(lift)->visual.bounds.x))<1e-9);
  // A throwing read is refused too (it was already caught inside read()).
  fake.throw_read=true;
  threw=false;
  try{ok=bridge.advance_platforms_with_passengers(world,frame);}catch(...){threw=true;}
- assert(!threw&&!ok);
+ MTB_TEST_REQUIRE(!threw&&!ok);
 }
 
 void releasing_provider_with_throwing_clear() {
@@ -89,67 +94,67 @@ void releasing_provider_with_throwing_clear() {
  fake.throw_clear=true;
  bool threw=false,ok=false;
  try{ok=bridge.select(stage::PhysicsProvider::None,{});}catch(...){threw=true;}
- assert(!threw&&ok);
- assert(fake.clears==1);
- assert(bridge.provider()==stage::PhysicsProvider::None);
+ MTB_TEST_REQUIRE(!threw&&ok);
+ MTB_TEST_REQUIRE(fake.clears==1);
+ MTB_TEST_REQUIRE(bridge.provider()==stage::PhysicsProvider::None);
  // Nothing of the old provider is left: no character, no passenger.
  stage::PhysicsBodyState body;
- assert(!bridge.read_character(player,body));
- assert(!bridge.detach_character_from_platform(player));
- assert(!bridge.advance_platforms_with_passengers(world,frame));
+ MTB_TEST_REQUIRE(!bridge.read_character(player,body));
+ MTB_TEST_REQUIRE(!bridge.detach_character_from_platform(player));
+ MTB_TEST_REQUIRE(!bridge.advance_platforms_with_passengers(world,frame));
  // A new provider can be chosen and the same ids registered again.
  ThrowingPhysics next;
- assert(bridge.select(stage::PhysicsProvider::MTBX,next.callbacks()));
- assert(bridge.register_character({player,20,80,0,0}));
- assert(bridge.attach_character_to_platform(world,player,lift,{20,80,10,20}));
+ MTB_TEST_REQUIRE(bridge.select(stage::PhysicsProvider::MTBX,next.callbacks()));
+ MTB_TEST_REQUIRE(bridge.register_character({player,20,80,0,0}));
+ MTB_TEST_REQUIRE(bridge.attach_character_to_platform(world,player,lift,{20,80,10,20}));
  // reset() with a throwing clear was already safe; check it stays so.
  next.throw_clear=true;
  threw=false;
  try{bridge.reset();}catch(...){threw=true;}
- assert(!threw&&bridge.provider()==stage::PhysicsProvider::None);
+ MTB_TEST_REQUIRE(!threw&&bridge.provider()==stage::PhysicsProvider::None);
 }
 
 // Every other call already caught throws; keep it that way.
 void every_other_call_refuses_a_throw() {
- auto attempt=[](auto&& call){bool threw=false,ok=true;try{ok=call();}catch(...){threw=true;}assert(!threw);return ok;};
+ auto attempt=[](auto&& call){bool threw=false,ok=true;try{ok=call();}catch(...){threw=true;}MTB_TEST_REQUIRE(!threw);return ok;};
  {
   ThrowingPhysics fake;fake.throw_ready=true;stage::PhysicsBridge bridge;
-  assert(!attempt([&]{return bridge.select(stage::PhysicsProvider::PhysX,fake.callbacks());}));
-  assert(bridge.provider()==stage::PhysicsProvider::None);
+  MTB_TEST_REQUIRE(!attempt([&]{return bridge.select(stage::PhysicsProvider::PhysX,fake.callbacks());}));
+  MTB_TEST_REQUIRE(bridge.provider()==stage::PhysicsProvider::None);
  }
  ThrowingPhysics fake;stage::PhysicsBridge bridge;auto world=lift_world();
  riding_lift(bridge,fake,world);
  fake.throw_add=true;
- assert(!attempt([&]{return bridge.register_character({player+1,0,0,0,0});}));
+ MTB_TEST_REQUIRE(!attempt([&]{return bridge.register_character({player+1,0,0,0,0});}));
  fake.throw_add=false;
- assert(bridge.register_character({player+1,0,0,0,0})); // the refused id was not kept
+ MTB_TEST_REQUIRE(bridge.register_character({player+1,0,0,0,0})); // the refused id was not kept
  fake.throw_velocity=true;
- assert(!attempt([&]{return bridge.set_character_velocity(player,1,0);}));
+ MTB_TEST_REQUIRE(!attempt([&]{return bridge.set_character_velocity(player,1,0);}));
  fake.throw_velocity=false;
  fake.throw_position=true;
- assert(!attempt([&]{return bridge.set_character_position(player,1,0);}));
+ MTB_TEST_REQUIRE(!attempt([&]{return bridge.set_character_position(player,1,0);}));
  fake.throw_position=false;
  fake.throw_step=true;
- assert(!attempt([&]{return bridge.advance(frame);}));
+ MTB_TEST_REQUIRE(!attempt([&]{return bridge.advance(frame);}));
  fake.throw_step=false;
  fake.throw_read=true;
  stage::PhysicsBodyState body;
- assert(!attempt([&]{return bridge.read_character(player,body);}));
+ MTB_TEST_REQUIRE(!attempt([&]{return bridge.read_character(player,body);}));
  fake.throw_read=false;
  fake.throw_remove=true;
- assert(!attempt([&]{return bridge.unregister_character(player+1);}));
+ MTB_TEST_REQUIRE(!attempt([&]{return bridge.unregister_character(player+1);}));
  fake.throw_remove=false;
- assert(bridge.unregister_character(player+1)); // still registered after the throw
+ MTB_TEST_REQUIRE(bridge.unregister_character(player+1)); // still registered after the throw
  // A thrown pickup: sync and the stage step refuse instead of throwing.
  stage::InteractiveObject ball;ball.visual.id=pickup;ball.visual.bounds={300,0,5,5};
  ball.kind=stage::ObjectKind::Pickup;ball.vx=10;
- assert(world.add(ball));
+ MTB_TEST_REQUIRE(world.add(ball));
  fake.throw_add=true;
- assert(!attempt([&]{return bridge.advance_stage(world,frame);}));
+ MTB_TEST_REQUIRE(!attempt([&]{return bridge.advance_stage(world,frame);}));
  fake.throw_add=false;
- assert(attempt([&]{return bridge.advance_stage(world,frame);}));
+ MTB_TEST_REQUIRE(attempt([&]{return bridge.advance_stage(world,frame);}));
  fake.throw_step=true;
- assert(!attempt([&]{return bridge.advance_stage(world,frame);}));
+ MTB_TEST_REQUIRE(!attempt([&]{return bridge.advance_stage(world,frame);}));
  fake.throw_step=false;
 }
 
@@ -157,21 +162,21 @@ void every_other_call_refuses_a_throw() {
 // cancel() ends it and the next frame plays normally.
 void platformer_frame_recovers() {
  ThrowingPhysics fake;stage::PhysicsBridge bridge;auto world=lift_world();
- assert(bridge.select(stage::PhysicsProvider::External,fake.callbacks()));
+ MTB_TEST_REQUIRE(bridge.select(stage::PhysicsProvider::External,fake.callbacks()));
  platformer::PhysicsCharacter character;
  character.motion().x=20;character.motion().y=80;
- assert(character.attach(bridge,player,10,20));
- assert(bridge.attach_character_to_platform(world,player,lift,{20,80,10,20}));
+ MTB_TEST_REQUIRE(character.attach(bridge,player,10,20));
+ MTB_TEST_REQUIRE(bridge.attach_character_to_platform(world,player,lift,{20,80,10,20}));
  fake.throw_position=true;
  bool threw=false,ok=true;
  try{ok=bridge.advance_platforms_with_passengers(world,frame);}catch(...){threw=true;}
- assert(!threw&&!ok);
+ MTB_TEST_REQUIRE(!threw&&!ok);
  fake.throw_position=false;
- assert(bridge.advance_platforms_with_passengers(world,frame));
- assert(character.prepare(bridge,platformer::Tuning{},platformer::Input{},frame));
- assert(bridge.advance(frame));
- assert(character.resolve_after_world_step(bridge,world,frame));
- assert(character.support_platform()==lift);
+ MTB_TEST_REQUIRE(bridge.advance_platforms_with_passengers(world,frame));
+ MTB_TEST_REQUIRE(character.prepare(bridge,platformer::Tuning{},platformer::Input{},frame));
+ MTB_TEST_REQUIRE(bridge.advance(frame));
+ MTB_TEST_REQUIRE(character.resolve_after_world_step(bridge,world,frame));
+ MTB_TEST_REQUIRE(character.support_platform()==lift);
 }
 
 // Two riders on one lift; the second cannot be moved. The first is put back
@@ -182,26 +187,26 @@ void second_passenger_failure_rolls_back_first() {
  auto inner=callbacks.set_position;
  bool refuse_second=false;
  callbacks.set_position=[&](std::uint64_t id,double x,double y){if(refuse_second&&id==player+1)return false;return inner(id,x,y);};
- assert(bridge.select(stage::PhysicsProvider::External,callbacks));
- assert(bridge.register_character({player,20,80,0,0}));
- assert(bridge.register_character({player+1,60,80,0,0}));
- assert(bridge.attach_character_to_platform(world,player,lift,{20,80,10,20}));
- assert(bridge.attach_character_to_platform(world,player+1,lift,{60,80,10,20}));
- assert(bridge.advance_platforms_with_passengers(world,frame));
+ MTB_TEST_REQUIRE(bridge.select(stage::PhysicsProvider::External,callbacks));
+ MTB_TEST_REQUIRE(bridge.register_character({player,20,80,0,0}));
+ MTB_TEST_REQUIRE(bridge.register_character({player+1,60,80,0,0}));
+ MTB_TEST_REQUIRE(bridge.attach_character_to_platform(world,player,lift,{20,80,10,20}));
+ MTB_TEST_REQUIRE(bridge.attach_character_to_platform(world,player+1,lift,{60,80,10,20}));
+ MTB_TEST_REQUIRE(bridge.advance_platforms_with_passengers(world,frame));
  const double lift_x=world.find(lift)->visual.bounds.x;
  stage::PhysicsBodyState a,b;
- assert(bridge.read_character(player,a)&&bridge.read_character(player+1,b));
+ MTB_TEST_REQUIRE(bridge.read_character(player,a)&&bridge.read_character(player+1,b));
  refuse_second=true;
- assert(!bridge.advance_platforms_with_passengers(world,frame));
- assert(world.find(lift)->visual.bounds.x==lift_x);
+ MTB_TEST_REQUIRE(!bridge.advance_platforms_with_passengers(world,frame));
+ MTB_TEST_REQUIRE(world.find(lift)->visual.bounds.x==lift_x);
  stage::PhysicsBodyState a2,b2;
- assert(bridge.read_character(player,a2)&&bridge.read_character(player+1,b2));
- assert(a2.x==a.x&&a2.y==a.y&&b2.x==b.x&&b2.y==b.y);
+ MTB_TEST_REQUIRE(bridge.read_character(player,a2)&&bridge.read_character(player+1,b2));
+ MTB_TEST_REQUIRE(a2.x==a.x&&a2.y==a.y&&b2.x==b.x&&b2.y==b.y);
  refuse_second=false;
- assert(bridge.advance_platforms_with_passengers(world,frame));
- assert(bridge.read_character(player,a2)&&bridge.read_character(player+1,b2));
+ MTB_TEST_REQUIRE(bridge.advance_platforms_with_passengers(world,frame));
+ MTB_TEST_REQUIRE(bridge.read_character(player,a2)&&bridge.read_character(player+1,b2));
  const double moved=world.find(lift)->visual.bounds.x-lift_x;
- assert(moved>0&&std::abs(a2.x-(a.x+moved))<1e-9&&std::abs(b2.x-(b.x+moved))<1e-9);
+ MTB_TEST_REQUIRE(moved>0&&std::abs(a2.x-(a.x+moved))<1e-9&&std::abs(b2.x-(b.x+moved))<1e-9);
 }
 
 } // namespace
