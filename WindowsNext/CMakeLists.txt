@@ -148,6 +148,28 @@ if(WIN32 AND MSVC)
  add_custom_target(mtb_resize_shader DEPENDS "${MTB_RESIZE_SHADER}")
  add_dependencies(mtbstudiox_pro mtb_resize_shader)
  add_custom_command(TARGET mtbstudiox_pro POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_if_different "${MTB_RESIZE_SHADER}" "$<TARGET_FILE_DIR:mtbstudiox_pro>/resize_rgba.cso" VERBATIM)
+ # Temporal upscaler pass (Core/dx12_temporal_upscale.hpp). Compiled with every
+ # Windows build so it cannot rot; shipped with the app once a renderer uses it.
+ set(MTB_TEMPORAL_UPSCALE_SHADER "${CMAKE_CURRENT_BINARY_DIR}/lsr_temporal_upscale.cso")
+ add_custom_command(OUTPUT "${MTB_TEMPORAL_UPSCALE_SHADER}"
+  COMMAND "${MTB_FXC}" /nologo /O3 /T cs_5_1 /E main /Fo "${MTB_TEMPORAL_UPSCALE_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/Source/Shaders/lsr_temporal_upscale.hlsl"
+  DEPENDS Source/Shaders/lsr_temporal_upscale.hlsl VERBATIM)
+ add_custom_target(mtb_temporal_upscale_shader ALL DEPENDS "${MTB_TEMPORAL_UPSCALE_SHADER}")
+endif()
+
+# MTB LSR temporal upscaler: measured quality of the CPU reference, and the
+# DX12 pass against it on WARP. In the default suite so every push runs both.
+if(BUILD_TESTING)
+ add_executable(lsr_temporal_upscale_test Tests/lsr_temporal_upscale_test.cpp)
+ add_test(NAME lsr_temporal_upscale_test COMMAND lsr_temporal_upscale_test)
+ if(WIN32 AND MSVC)
+  add_executable(dx12_temporal_upscale_test Tests/dx12_temporal_upscale_test.cpp)
+  target_compile_definitions(dx12_temporal_upscale_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+  target_link_libraries(dx12_temporal_upscale_test PRIVATE d3d12 dxgi)
+  add_dependencies(dx12_temporal_upscale_test mtb_temporal_upscale_shader)
+  add_test(NAME dx12_temporal_upscale_test COMMAND dx12_temporal_upscale_test "${MTB_TEMPORAL_UPSCALE_SHADER}")
+  set_tests_properties(dx12_temporal_upscale_test PROPERTIES TIMEOUT 300)
+ endif()
 endif()
 
 if(WIN32 AND MSVC AND BUILD_TESTING AND MTB_FULL_TEST_SUITE)
@@ -202,6 +224,8 @@ endif()
 if(BUILD_TESTING)
  add_executable(lsr_render_graph_test Tests/lsr_render_graph_test.cpp)
  add_test(NAME lsr_render_graph_test COMMAND lsr_render_graph_test)
+ add_executable(lsr_frame_state_test Tests/lsr_frame_state_test.cpp)
+ add_test(NAME lsr_frame_state_test COMMAND lsr_frame_state_test)
  if(WIN32)
   # Real D3D12 queues on WARP (software adapter; no hardware or timing claim).
   add_executable(dx12_render_graph_test Tests/dx12_render_graph_test.cpp)
@@ -209,6 +233,14 @@ if(BUILD_TESTING)
   target_link_libraries(dx12_render_graph_test PRIVATE d3d12 dxgi)
   add_test(NAME dx12_render_graph_test COMMAND dx12_render_graph_test)
   set_tests_properties(dx12_render_graph_test PROPERTIES TIMEOUT 120 SKIP_RETURN_CODE 77)
+  if(MSVC)
+   add_executable(dx12_render_graph_v2_test Tests/dx12_render_graph_v2_test.cpp)
+   target_compile_definitions(dx12_render_graph_v2_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
+   target_link_libraries(dx12_render_graph_v2_test PRIVATE d3d12 dxgi)
+   add_dependencies(dx12_render_graph_v2_test mtb_temporal_upscale_shader)
+   add_test(NAME dx12_render_graph_v2_test COMMAND dx12_render_graph_v2_test "${MTB_TEMPORAL_UPSCALE_SHADER}")
+   set_tests_properties(dx12_render_graph_v2_test PROPERTIES TIMEOUT 300 SKIP_RETURN_CODE 77)
+  endif()
  endif()
 endif()
 

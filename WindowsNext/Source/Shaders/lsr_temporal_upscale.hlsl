@@ -1,0 +1,180 @@
+// MTB LSR temporal upscaler, DirectX 12 compute (cs_5_1). The algorithm and
+// its conventions are described in Core/lsr_temporal_upscale.hpp, which is the
+// CPU reference; dx12_temporal_upscale_test compares the two. Analytical: no
+// neural network, and no Sony or AMD code.
+Texture2D<float4> InputColor : register(t0);      // render resolution
+Texture2D<float> InputDepth : register(t1);       // linear view depth
+Texture2D<float2> InputMotion : register(t2);     // current -> previous, render pixels
+Texture2D<float> InputReactive : register(t3);    // used when FLAG_REACTIVE is set
+Texture2D<float4> History : register(t4);         // output resolution, a = weight
+Texture2D<float> PreviousDepth : register(t5);
+RWTexture2D<float4> NextHistory : register(u0);
+RWTexture2D<float4> OutputColor : register(u1);
+cbuffer UpscaleConstants : register(b0) {
+ uint2 RenderSize;
+ uint2 OutputSize;
+ uint2 PreviousRenderSize;
+ float2 Jitter;
+ float2 PreviousJitter;
+ float MaxWeightStatic;
+ float MaxWeightMoving;
+ float GammaStatic;
+ float GammaMoving;
+ float DepthTolerance;
+ uint Flags;
+};
+static const uint FLAG_RESET = 1u;
+static const uint FLAG_HDR = 2u;
+static const uint FLAG_REACTIVE = 4u;
+
+// Bit tests: the compiler may assume floats are finite and drop isfinite().
+bool Finite(float v) { return (asuint(v) & 0x7f800000u) != 0x7f800000u; }
+float3 ToneMap(float3 c) {
+ c = max(c, 0.0);
+ return c / (1.0 + max(c.r, max(c.g, c.b)));
+}
+float3 ToneUnmap(float3 c) {
+ c = max(c, 0.0);
+ return c / max(1.0 - max(c.r, max(c.g, c.b)), 1.0 / 1024.0);
+}
+float3 ToYCoCg(float3 c) {
+ return float3(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b);
+}
+float3 FromYCoCg(float3 c) { return float3(c.x + c.y - c.z, c.x + c.z, c.x - c.y - c.z); }
+float Lanczos(float x, float radius) {
+ x = abs(x);
+ if (x < 1e-4) return 1.0;
+ if (x >= radius) return 0.0;
+ float p = 3.14159265 * x;
+ return radius * sin(p) * sin(p / radius) / (p * p);
+}
+
+// Every surface around this point last frame was nearer than `limit`.
+bool Disoccluded(float2 position, float limit) {
+ int2 base = int2(floor(position + PreviousJitter - 0.5));
+ int2 last = int2(PreviousRenderSize) - 1;
+ for (int k = 0; k < 4; ++k) {
+  int2 q = clamp(base + int2(k & 1, k >> 1), int2(0, 0), last);
+  float d = PreviousDepth.Load(int3(q, 0));
+  if (!Finite(d) || d <= 0.0 || d >= limit) return false;
+ }
+ return true;
+}
+
+// Lanczos-3 over the 6x6 taps that hold samples, limited to the inner 2x2.
+bool SampleHistory(float2 position, out float4 result, out float luma) {
+ result = 0.0;
+ luma = 0.0;
+ float2 base = floor(position);
+ float2 t = position - base;
+ int2 last = int2(OutputSize) - 1;
+ float3 sum = 0.0, lo = 1e30, hi = -1e30;
+ float wsum = 0.0, bsum = 0.0, samples = 0.0, ysum = 0.0, n = 0.0;
+ for (int j = 0; j < 6; ++j) {
+  float wy = Lanczos(float(j - 2) - t.y, 3.0);
+  for (int i = 0; i < 6; ++i) {
+   float4 h = History.Load(int3(clamp(int2(base) + int2(i - 2, j - 2), int2(0, 0), last), 0));
+   if (h.a > 0.0) {
+    float w = Lanczos(float(i - 2) - t.x, 3.0) * wy;
+    sum += w * h.rgb;
+    wsum += w;
+    ysum += ToYCoCg(h.rgb).x;
+    n += 1.0;
+    if (i >= 2 && i <= 3 && j >= 2 && j <= 3) {
+     float b = (i == 2 ? 1.0 - t.x : t.x) * (j == 2 ? 1.0 - t.y : t.y);
+     if (b > 0.0) {
+      lo = min(lo, h.rgb);
+      hi = max(hi, h.rgb);
+      bsum += b;
+      samples += b * h.a;
+     }
+    }
+   }
+  }
+ }
+ if (bsum <= 0.0 || wsum <= 0.25) return false;
+ result = float4(clamp(sum / wsum, lo, hi), samples / bsum);
+ luma = ysum / n;
+ return true;
+}
+
+float4 Resolve(uint2 id) {
+ bool hdr = (Flags & FLAG_HDR) != 0u;
+ float2 scale = float2(RenderSize) / float2(OutputSize);
+ float2 p = (float2(id) + 0.5) * scale;
+ int2 last = int2(RenderSize) - 1;
+ int2 centre = clamp(int2(floor(p + Jitter)), int2(0, 0), last);
+
+ float3 sum = 0.0, lo = 1e30, hi = -1e30, m1 = 0.0, m2 = 0.0;
+ float wsum = 0.0, count = 0.0, nearest = 1e30;
+ float2 motion = 0.0;
+ for (int dy = -1; dy <= 1; ++dy)
+  for (int dx = -1; dx <= 1; ++dx) {
+   int2 q = centre + int2(dx, dy);
+   if (all(q >= 0) && all(q <= last)) {
+    float3 c = InputColor.Load(int3(q, 0)).rgb;
+    float d = InputDepth.Load(int3(q, 0));
+    if (Finite(c.r) && Finite(c.g) && Finite(c.b) && Finite(d) && d > 0.0) {
+     if (hdr) c = ToneMap(c);
+     float2 offset = float2(q) + 0.5 - Jitter - p;
+     float w = Lanczos(offset.x, 2.0) * Lanczos(offset.y, 2.0);
+     sum += w * c;
+     wsum += w;
+     lo = min(lo, c);
+     hi = max(hi, c);
+     float3 v = ToYCoCg(c);
+     m1 += v;
+     m2 += v * v;
+     count += 1.0;
+     if (d < nearest) {
+      nearest = d;
+      motion = InputMotion.Load(int3(q, 0));
+     }
+    }
+   }
+  }
+ bool have_current = count > 0.0;
+ float3 mean = m1 / max(count, 1.0);
+ float4 current = 0.0;
+ if (have_current) {
+  float3 c = FromYCoCg(mean);
+  if (abs(wsum) > 1e-3) c = sum / wsum;
+  float2 e = (float2(centre) + 0.5 - Jitter - p) / scale;
+  current = float4(clamp(c, lo, hi), max(exp(-3.0 * dot(e, e)), 0.02));
+ }
+ if ((Flags & FLAG_RESET) != 0u) return current;
+ if (!Finite(motion.x) || !Finite(motion.y)) return current;
+
+ float2 previous = p + motion;
+ if (any(previous < 0.0) || any(previous >= float2(RenderSize))) return current;
+ if (have_current && Disoccluded(previous * float2(PreviousRenderSize) / float2(RenderSize),
+                                 nearest * (1.0 - DepthTolerance))) return current;
+ float4 history;
+ float history_luma;
+ if (!SampleHistory(previous / scale - 0.5, history, history_luma)) return current;
+ if (!have_current) return history;
+
+ float moving = saturate(length(motion / scale));
+ float3 sigma = sqrt(max(m2 / count - mean * mean, 0.0));
+ float3 halfbox = lerp(GammaStatic, GammaMoving, moving) * sigma;
+ float3 hy = ToYCoCg(history.rgb);
+ float3 clamped = clamp(hy, mean - halfbox, mean + halfbox);
+ float weight = history.a * saturate(1.0 - 6.0 * dot(abs(hy - clamped), 1.0));
+ float drift = abs(history_luma - mean.x) / (sigma.x + 0.02);
+ weight *= saturate(1.0 - 3.0 * max(drift - 0.7, 0.0));
+ if ((Flags & FLAG_REACTIVE) != 0u) {
+  float r = InputReactive.Load(int3(centre, 0));
+  weight *= Finite(r) ? 1.0 - saturate(r) : 0.0;
+ }
+ float total = weight + current.a;
+ return float4(lerp(FromYCoCg(clamped), current.rgb, current.a / total),
+               min(total, lerp(MaxWeightStatic, MaxWeightMoving, moving)));
+}
+
+[numthreads(8, 8, 1)]
+void main(uint3 id : SV_DispatchThreadID) {
+ if (any(id.xy >= OutputSize)) return;
+ float4 t = Resolve(id.xy);
+ NextHistory[id.xy] = t;
+ OutputColor[id.xy] = float4((Flags & FLAG_HDR) != 0u ? ToneUnmap(t.rgb) : t.rgb, 1.0);
+}

@@ -49,7 +49,7 @@ draw any frame in the app.
 | DX12 DXR | Real BLAS/TLAS build, state object, shader table and DispatchRays; shaders compiled with DXC in CI; capability reported from the device, never simulated. |
 | GPU acceleration structures | Scratch/result buffers budgeted in the shared UMA ledger once (no duplicate reservation); compaction after a completed fence only. |
 | Temporal accumulation, motion vectors, denoising | Ping-pong history with bounded memory; history invalidated on resize, camera cut, disocclusion (depth/normal/motion rejection). |
-| Dynamic resolution, quality scaling, FSR | Reuse `QualityGovernor` and MTB LSR Pro; FSR reported only from the FidelityFX runtime's provider query (`mtb_fidelityfx_upscaler.*`). |
+| Dynamic resolution, quality scaling, FSR | Reuse `QualityGovernor` and MTB LSR Pro; FSR reported only from the FidelityFX runtime's provider query (`mtb_fidelityfx_upscaler.*`). Analytical DX12 temporal upscaler: TEMPORAL_UPSCALING.md. |
 | GPU resource lifetime, UAV barriers, fences | Retirement keyed to real submitted and completed fence values; CPU/GPU execution exclusive per resource. |
 | MTB LSR Pro integration harness | Frame timing from real timestamps; benchmark statistics over measured samples; CTest assertions that can fail; reports that never mark untested items passed. |
 | AMD HIP / NPU detection | No CUDA requirement; HIP must not be rejected by CUDA detection rules. (No CUDA code exists in the repository.) |
