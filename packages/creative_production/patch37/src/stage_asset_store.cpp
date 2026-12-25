@@ -77,6 +77,45 @@ bool place_new(const fs::path& temp,const fs::path& target) {
  return true;
 #endif
 }
+
+// Check staging bytes before making the new file visible. Use a fixed
+// scratch buffer instead of reserving a second full GLB.
+bool same_file_bytes(const fs::path& path,const Bytes& expected) {
+ std::ifstream input(path,std::ios::binary);
+ if(!input) return false;
+ std::array<unsigned char,4096> block;
+ std::size_t offset=0;
+ while(offset<expected.size()) {
+  const auto count=std::min(block.size(),expected.size()-offset);
+  if(!input.read(reinterpret_cast<char*>(block.data()),static_cast<std::streamsize>(count))||
+     !std::equal(block.data(),block.data()+count,expected.data()+offset)) return false;
+  offset+=count;
+ }
+ return input.peek()==std::char_traits<char>::eof()&&!input.bad();
+}
+
+StoreError write_new(const fs::path& root,std::uint64_t id,const Bytes& bytes,fs::path& path) {
+ const auto target=location(root,id,true);
+ if(!target) return StoreError::InvalidRoot;
+ path=*target;
+ std::error_code ec;
+ const auto type=fs::symlink_status(path,ec).type();
+ if(type!=fs::file_type::not_found) return StoreError::AlreadyExists;
+ const auto writer=[&](const fs::path& temp) {
+  std::ofstream out(temp,std::ios::binary);
+  out.write(reinterpret_cast<const char*>(bytes.data()),static_cast<std::streamsize>(bytes.size()));
+  out.close();
+  return out.good()&&same_file_bytes(temp,bytes);
+ };
+ if(!mtb::app::save_atomically(path,writer,place_new)) return StoreError::WriteFailed;
+ return StoreError::None;
+}
+
+StoreError read_failure(Error error) {
+ if(error==Error::SharedMemoryDenied) return StoreError::SharedMemoryDenied;
+ if(error==Error::MemoryBudgetExceeded) return StoreError::MemoryBudgetExceeded;
+ return StoreError::InvalidStoredAsset;
+}
 }
 
 std::string stage_glb_path(std::uint64_t id) {
@@ -161,11 +200,7 @@ StoreError reattach_stage_glb(const fs::path& root,const studio::SharedAssetRegi
  const auto approval=approved_record(registry,stage_id,id,engine,catalog,record);
  if(approval!=StoreError::None) return approval;
  const auto file=reopen_stage_glb(root,record,std::move(manager),max_output_bytes);
- if(!file.status) {
-  if(file.status.error==Error::SharedMemoryDenied) return StoreError::SharedMemoryDenied;
-  if(file.status.error==Error::MemoryBudgetExceeded) return StoreError::MemoryBudgetExceeded;
-  return StoreError::InvalidStoredAsset;
- }
+ if(!file.status) return read_failure(file.status.error);
  return catalog.add(record)?StoreError::None:StoreError::CatalogRejected;
 }
 
@@ -177,25 +212,17 @@ StoreError store_stage_glb(const fs::path& root,const StagedGlb& glb,
  const auto approval=approved_record(registry,stage_id,id,engine,catalog,record);
  if(approval!=StoreError::None) return approval;
  if(record.content_hash!=stage_glb_hash(glb)) return StoreError::NotApproved;
- const auto path=location(root,id,true);
- if(!path) return StoreError::InvalidRoot;
+ fs::path path;
+ const auto placed=write_new(root,id,*glb.bytes,path);
+ if(placed!=StoreError::None) return placed;
  std::error_code ec;
- const auto type=fs::symlink_status(*path,ec).type();
- if(type!=fs::file_type::not_found) return StoreError::AlreadyExists;
- const auto writer=[&](const fs::path& temp) {
-  std::ofstream out(temp,std::ios::binary);
-  out.write(reinterpret_cast<const char*>(glb.bytes->data()),static_cast<std::streamsize>(glb.bytes->size()));
-  out.close();
-  return out.good();
- };
- if(!mtb::app::save_atomically(*path,writer,place_new)) return StoreError::WriteFailed;
  try {
   if(catalog.add(record)) return StoreError::None;
  } catch(...) {
-  fs::remove(*path,ec);
+  fs::remove(path,ec);
   throw;
  }
- fs::remove(*path,ec);
+ fs::remove(path,ec);
  return StoreError::CatalogRejected;
 }
 
@@ -227,6 +254,18 @@ StagedGlb reopen_stage_glb(const fs::path& root,const sim::AssetRecord& record,
  if(stage_glb_hash(loaded)!=record.content_hash)
   return {{Error::InvalidBundle,"stage GLB or content hash mismatch"},{}};
  return loaded;
+}
+
+StoreError copy_verified_stage_glb(const fs::path& source_root,const fs::path& destination_root,
+ const sim::AssetRecord& record,std::shared_ptr<mtb::memory::MtbUmaMemoryManager> manager,
+ std::uint64_t max_output_bytes) {
+ // The trusted record determines both filenames and the expected digest.
+ // An archive cannot substitute a different revision or select a new path.
+ if(!source_root.is_absolute()||!destination_root.is_absolute()) return StoreError::InvalidRoot;
+ auto stored=reopen_stage_glb(source_root,record,std::move(manager),max_output_bytes);
+ if(!stored.status) return read_failure(stored.status.error);
+ fs::path placed;
+ return write_new(destination_root,record.id,*stored.bytes,placed);
 }
 
 StageDrawResult reopen_stage_draw(const fs::path& root,const sim::AssetRecord& record,

@@ -40,6 +40,14 @@ enum class StoreError : std::uint8_t {
  const mtb::sim_make::AssetRecord&,std::shared_ptr<mtb::memory::MtbUmaMemoryManager>,
  std::uint64_t max_output_bytes);
 
+// Archive a trusted project's imported stage, or recover its missing GLB
+// from an archive. Both roots must exist and be absolute. The destination
+// must be empty at this record's generated path. No catalog or review edits.
+// Keep exclusive control of both directory trees during the operation.
+[[nodiscard]] StoreError copy_verified_stage_glb(const std::filesystem::path& source_root,
+ const std::filesystem::path& destination_root,const mtb::sim_make::AssetRecord&,
+ std::shared_ptr<mtb::memory::MtbUmaMemoryManager>,std::uint64_t max_output_bytes);
+
 // Check the trusted project record and digest before exposing a stored view.
 // The caller owns the project lock. No registry changes or generator calls.
 [[nodiscard]] StageDrawResult reopen_stage_draw(const std::filesystem::path& root,

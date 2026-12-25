@@ -168,6 +168,21 @@ identifies the actual source and holds a separate opened session. Inspect it
 before switching sessions. Recovery never overwrites the primary. A project
 backup cannot restore missing GLB bytes. Keep separate backups of Assets.
 
+For a particular stage, first obtain its trusted imported AssetRecord.
+Use copy_verified_stage_glb(project_root, archive_root, record, manager,
+byte_limit) to save the exact GLB at its generated relative path in a separate
+archive. Keep the V9 catalog or project backup with the archive. Both roots
+must exist and be absolute. Use a fresh archive for a different revision of
+the same ID. An existing file always blocks placement.
+
+To recover a missing asset, call the same function with the roots reversed
+using the original trusted project record. The source must match the approved
+digest. A bounded readback checks the staged bytes before publication. The
+copy never changes a project or a registry and never overwrites a damaged
+file. Reopen the project and verify the preview before resuming edits.
+Exclusive control of both directory trees is required. This is file-level
+recovery. It does not provide a power-loss guarantee or a full project export.
+
 Development lessons
 
 learning/v9e.snapshot.jsonl holds paired regression failures and verified repairs

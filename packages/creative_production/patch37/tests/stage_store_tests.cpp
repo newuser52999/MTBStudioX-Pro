@@ -175,6 +175,53 @@ int main() {
  fs::remove(root/relative);
  if(save()!=StoreError::None||!catalog.find(7U)||save()!=StoreError::AlreadyExists) return 12;
  auto record=*catalog.find(7U);
+ {
+  const auto folder=tmp/"stage-backup";
+  fs::create_directory(folder);
+  const auto prior=pool->telemetry().total_allocated_bytes;
+  const auto size=glb.bytes->size();
+  auto wrong=record;
+  wrong.content_hash.back()=wrong.content_hash.back()=='0'?'1':'0';
+  if(copy_verified_stage_glb(root,folder,wrong,pool,limit)!=StoreError::InvalidStoredAsset||
+     copy_verified_stage_glb(root,folder,record,pool,size-1U)!=StoreError::MemoryBudgetExceeded||
+     copy_verified_stage_glb(root,"relative",record,pool,limit)!=StoreError::InvalidRoot||
+     !fs::is_empty(folder)) return 103;
+  mtb::memory::UmaManagerConfig tight;
+  tight.platform.os_reserved_floor_bytes=tight.platform.physical_ram_bytes-prior-size+1U;
+  if(!pool->update_platform_snapshot(tight.platform)||
+     copy_verified_stage_glb(root,folder,record,pool,size)!=StoreError::SharedMemoryDenied||
+     !fs::is_empty(folder)) return 104;
+  --tight.platform.os_reserved_floor_bytes;
+  if(!pool->update_platform_snapshot(tight.platform)||
+     copy_verified_stage_glb(root,folder,record,pool,size)!=StoreError::None||
+     pool->telemetry().total_allocated_bytes!=prior) return 105;
+  if(!pool->update_platform_snapshot({})) return 106;
+  const auto empty=tmp/"recovered-stage";
+  fs::create_directory(empty);
+  std::array<StoreError,8> writes{};
+  std::barrier writers_ready(8);
+  {
+   std::array<std::jthread,8> restores;
+   for(std::size_t i=0;i<restores.size();++i) restores[i]=std::jthread([&,i] {
+    writers_ready.arrive_and_wait();
+    writes[i]=copy_verified_stage_glb(folder,empty,record,pool,limit);
+   });
+  }
+  unsigned won=0;
+  for(auto status:writes) {
+   if(status==StoreError::None) ++won;
+   else if(status!=StoreError::AlreadyExists&&status!=StoreError::WriteFailed) return 107;
+  }
+  if(won!=1U||!reopen_stage_draw(empty,record,settings.budget,pool,limit).packet) return 108;
+  if(pool->telemetry().total_allocated_bytes!=prior) return 110;
+  const auto existing=fs::last_write_time(empty/record.relative_source);
+  fs::resize_file(folder/record.relative_source,24U);
+  if(copy_verified_stage_glb(folder,empty,record,pool,limit)!=StoreError::InvalidStoredAsset||
+     fs::last_write_time(empty/record.relative_source)!=existing||
+     copy_verified_stage_glb(empty,folder,record,pool,limit)!=StoreError::AlreadyExists||
+     fs::file_size(folder/record.relative_source)!=24U||pool->telemetry().total_allocated_bytes!=prior)
+   return 109;
+ }
  if(record.content_hash!=hash||record.relative_source!=relative||record.kind!=sim::AssetKind::Stage) return 13;
  // Simulate restart after file placement, before persisting the catalog.
  const auto original_time=fs::last_write_time(root/relative);
@@ -356,6 +403,20 @@ int main() {
    if(recover(2U)) return 69;
    fs::remove(second);
   }
+  // Archive only the known revision. Preserve every existing file on
+  // collision, including one which no longer matches its review digest.
+  const auto archive=tmp/"archive";
+  fs::create_directory(archive);
+  const auto snapshot_time=fs::last_write_time(moved);
+  const auto back_up=[&]{
+   return copy_verified_stage_glb(root,archive,expected,pool,limit);
+  };
+  const auto put_back=[&]{
+   return copy_verified_stage_glb(archive,root,expected,pool,limit);
+  };
+  if(back_up()!=StoreError::None||back_up()!=StoreError::AlreadyExists||
+     put_back()!=StoreError::AlreadyExists||pool->telemetry().total_allocated_bytes!=baseline)
+   return 97;
   // A valid catalog cannot repair a damaged physical asset. In particular
   // do not replace the current session with the failed recovery candidate.
   fs::resize_file(root/stage_glb_path(9U),12U);
@@ -364,6 +425,18 @@ int main() {
      !restored.project->assets().find(9U)||points.active_id()!=42U||
      pool->telemetry().total_allocated_bytes!=baseline) return 70;
   if(reopen_project_stage(primary,9U,pool,limit).project||!fs::exists(autosave)) return 71;
+  if(put_back()!=StoreError::AlreadyExists||fs::file_size(root/expected.relative_source)!=12U)
+   return 98;
+  if(!fs::remove(root/expected.relative_source)||put_back()!=StoreError::None||
+     fs::last_write_time(moved)!=snapshot_time) return 99;
+  {
+   const auto repaired=reopen_project_stage(moved,9U,pool,limit);
+   if(!repaired.project||!repaired.glb.status||stage_glb_hash(repaired.glb)!=digest||
+      repaired.project->stage_checkpoints().active_id()!=42U) return 100;
+   const auto preview=prepare_saved_stage_draw(repaired.glb,revised.budget,pool);
+   if(!preview.packet||preview.packet->backing!=repaired.glb.bytes) return 101;
+  }
+  if(pool->telemetry().total_allocated_bytes!=baseline) return 102;
   std::cout<<"Exact stage recovery, checkpoint, autosave and interrupted write checks passed\n";
   std::cout<<"Project V9 rollback, move, approved revision and previous backup verified\n";
  }
