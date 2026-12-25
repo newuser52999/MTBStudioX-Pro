@@ -1,6 +1,7 @@
 #include "mtbx/production/stage_draw.hpp"
 #include "integrations/GeometryProviderRegistry/glb.hpp"
 #include "stage_surface.hpp"
+#include "stage_arithmetic.hpp"
 #include "stage_recipe.hpp"
 #include <bit>
 #include <charconv>
@@ -148,6 +149,8 @@ void word(Sink& bytes,std::uint32_t value) {
 StagedGlb encode(const StageBundle& b,const StageBuildSettings* recipe,
  const StagedGlb* original,
  std::shared_ptr<mtb::memory::MtbUmaMemoryManager> manager,std::uint64_t max_output_bytes) {
+ const detail::StageArithmetic arithmetic;
+ if(!arithmetic) return {{Error::InvalidBundle,"stage arithmetic unavailable"},{}};
  if(!validate_stage_bundle(b)||!renderable(b))
   return {{Error::InvalidBundle,"stage cannot be represented as a float terrain mesh"},{}};
  const auto& m=b.terrain_mesh;
@@ -199,6 +202,8 @@ Status check_stream(const StageBundle& b,const StagedGlb& asset,const StageBuild
 
 StageDrawResult prepare_draw(const StageBundle& b,const StagedGlb& asset,
  std::shared_ptr<mtb::memory::MtbUmaMemoryManager> manager) {
+ const detail::StageArithmetic arithmetic;
+ if(!arithmetic) return {{Error::InvalidBundle,"stage arithmetic unavailable"},{}};
  if(!manager) return {{Error::SharedMemoryDenied,"missing shared UMA manager"},{}};
  using Storage=detail::StageStorage<StageDrawPacket>;
  const auto count=b.placements.size();
@@ -242,6 +247,8 @@ EditableStage generate(const StageBuildSettings& settings,
 } // namespace
 
 Status validate_editable_stage(const EditableStage& stage) {
+ const detail::StageArithmetic arithmetic;
+ if(!arithmetic) return {Error::InvalidBundle,"stage arithmetic unavailable"};
  if(!stage||stage.settings.stage_id!=stage.bundle->stage_id)
   return {Error::InvalidBundle,"inconsistent editable stage"};
  const auto plan=plan_stage(stage.settings);
@@ -274,6 +281,10 @@ StagedGlb stage_terrain_glb(const StageBundle& b,
 
 EditableStage build_editable_stage(const StageBuildSettings& settings,
  std::shared_ptr<mtb::memory::MtbUmaMemoryManager> manager,std::uint64_t max_output_bytes) {
+ // Cover admission as well as terrain generation. Pressure telemetry
+ // may set floating-point flags while reserving the resident terrain.
+ const detail::StageArithmetic arithmetic;
+ if(!arithmetic) return {{},{},{{Error::TerrainGenerationFailed,"stage arithmetic unavailable"},{}}};
  const auto plan=plan_stage(settings);
  if(!plan.status) return {{},{},{plan.status,{}}};
  // Headers and BIN alone provide a lower bound. The exact check in encode
@@ -296,6 +307,8 @@ EditableStage restore_editable_stage(const StagedGlb& asset,const std::string& s
  StageBuildSettings settings;
  settings.stage_id=stage_id;
  settings.budget=budget;
+ const detail::StageArithmetic arithmetic;
+ if(!arithmetic) return invalid();
  if(!detail::read_recipe({reinterpret_cast<const char*>(bytes.data()+20U),length},settings)) return invalid();
  const auto plan=plan_stage(settings);
  if(!plan.status) return {{},{},{plan.status,{}}};

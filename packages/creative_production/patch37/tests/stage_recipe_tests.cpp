@@ -1,4 +1,5 @@
-#include "mtbx/production/stage_glb.hpp"
+#include "mtbx/production/stage_draw.hpp"
+#include <cfenv>
 #include <algorithm>
 #include <array>
 #include <barrier>
@@ -138,5 +139,34 @@ int main(int argc,char** argv) {
  cross.terrain={4,3,100.0,100.0,0x1.f190fea213576p-4,12.0,0.035,5,0.5,1};
  const auto reference=build_editable_stage(cross,pool,limit);
  if(!reference||reference.bundle->terrain.heights.at(5)!=0.0) return 29;
+ // Simultaneous jobs must agree on bytes without leaking the stage's
+ // arithmetic settings back into the calling worker.
+ {
+  constexpr std::array modes{FE_TONEAREST,FE_DOWNWARD,FE_UPWARD,FE_TOWARDZERO};
+  std::array<bool,4> passed{};
+  std::barrier gate(4);
+  {
+   std::array<std::jthread,4> workers;
+   for(std::size_t i=0;i<modes.size();++i) {
+    workers[i]=std::jthread([&,i] {
+     const bool set=std::fesetround(modes[i])==0;
+     gate.arrive_and_wait();
+     if(!set||std::feclearexcept(FE_ALL_EXCEPT)!=0) return;
+     const auto again=build_editable_stage(s,pool,limit);
+     if(!again||*again.glb.bytes!=bytes||std::fegetround()!=modes[i]||
+        std::fetestexcept(FE_ALL_EXCEPT)!=0) return;
+     const auto loaded=restore_editable_stage(input,s.stage_id,s.budget,pool);
+     if(!loaded||loaded.bundle->terrain.heights!=again.bundle->terrain.heights||
+        std::fegetround()!=modes[i]) return;
+     const auto packet=prepare_stage_draw(loaded,pool);
+     if(!packet.packet||packet.packet->backing!=input.bytes||std::fegetround()!=modes[i]) return;
+     auto bad_settings=s;
+     bad_settings.terrain.octaves=0;
+     passed[i]=!build_editable_stage(bad_settings,pool,limit)&&std::fegetround()==modes[i];
+    });
+   }
+  }
+  for(bool ok:passed) if(!ok) return 30;
+ }
  std::cout<<"Editable recipe, exact regeneration and budget checks passed\n";
 }

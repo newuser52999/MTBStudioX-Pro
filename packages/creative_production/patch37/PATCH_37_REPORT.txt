@@ -112,8 +112,12 @@ asset without allocating a second GLB. The original preview stays available
 if an older file lacks the recipe or a different generator or serializer
 cannot reproduce it exactly. This GLB build disables floating-point contraction
 in its generator, stage and encoder targets. Fusing multiply-add operations can
-change saved bytes near zero. Other compilers and library versions can still
-differ. To keep the previous version, edit a copy of
+change saved bytes near zero. The stage worker uses the default floating-point
+environment during its calculations and restores the calling thread's state.
+Editable exports therefore check round-to-nearest before producing the file.
+Files produced under an older non-default rounding mode may still need the
+preview fallback. Other compilers and library versions can still differ.
+To keep the previous version, edit a copy of
 the recovered settings, choose fresh stage and asset IDs, rebuild, obtain
 approval for the new digest and save it separately.
 

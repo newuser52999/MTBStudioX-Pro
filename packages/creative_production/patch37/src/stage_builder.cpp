@@ -1,5 +1,6 @@
 #include "mtbx/production/stage_builder.hpp"
 #include "stage_surface.hpp"
+#include "stage_arithmetic.hpp"
 #include "stage_fields.hpp"
 #include <algorithm>
 #include <array>
@@ -83,6 +84,8 @@ bool valid_bundle(const StageBundle& b) noexcept {
 }
 }
 StagePlan plan_stage(const StageBuildSettings& settings) {
+ const detail::StageArithmetic arithmetic;
+ if(!arithmetic) return {{Error::TerrainGenerationFailed,"stage arithmetic unavailable"},0U};
  StagePlan out{};
  if(!detail::stage_reference(settings.stage_id)) {
   out.status={Error::MissingStageId,"stage ID is required"}; return out;
@@ -154,6 +157,8 @@ StageResult prepare_stage(const StageBuildSettings& settings) {
  const auto plan=plan_stage(settings);
  if(!plan.status) return {plan.status,{}};
  StageResult out{};
+ const detail::StageArithmetic arithmetic;
+ if(!arithmetic) return {{Error::TerrainGenerationFailed,"stage arithmetic unavailable"},{}};
  auto terrain=procgen::generate_terrain(settings.terrain);
  if(!terrain.status) {
   out.status={Error::TerrainGenerationFailed,terrain.status.detail}; return out;
@@ -199,6 +204,8 @@ StageResult prepare_stage(const StageBuildSettings& settings) {
  return out;
 }
 studio::Result validate_stage_bundle(const StageBundle& bundle) {
+ const detail::StageArithmetic arithmetic;
+ if(!arithmetic) return {studio::Error::InvalidKind,"stage arithmetic unavailable"};
  if(!valid_bundle(bundle))
   return {studio::Error::InvalidKind,"stage bundle geometry or placements are inconsistent"};
  std::uint64_t bytes=0U;

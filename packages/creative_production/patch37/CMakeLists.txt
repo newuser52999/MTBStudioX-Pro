@@ -72,7 +72,7 @@ if(TARGET mtb_stage_uma AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../../../integra
     if(MSVC)
       target_compile_options(${target} PRIVATE /fp:strict)
     elseif(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-      target_compile_options(${target} PRIVATE -fno-fast-math -ffp-contract=off)
+      target_compile_options(${target} PRIVATE -fno-fast-math -ffp-contract=off -frounding-math)
     endif()
   endforeach()
 endif()
