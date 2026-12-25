@@ -108,6 +108,25 @@ which ships in every published build's `docs/` folder.
 
 - [x] First connect stage editor state to project saving and loading. Verify layer positions, visibility, camera and zoom after reopening a project and after recovery.
   Done on `claude-physics-development` (`ea2ca93`). `stage_editor_document_test` reopens a project, recovers an autosave and moves the project folder. Not yet tried by hand on Windows.
+  Saved stage into the runtime (Claude, 2026-12-25): after a save the session
+  keeps layer paths relative to the project folder, but
+  `StageEditorRuntimeBridge::load` (behind `HybridProjectSession::load_stage_runtime`)
+  resolved them against the process's working folder, so a saved project's
+  stage never loaded unless the app ran from inside the project. It now
+  resolves them under the project folder with `resolve_project_paths` (escapes
+  through `..` or a symlink still refused, the old stage kept), reports the
+  absolute paths it used, and accepts a layer catalogued as a Stage image, as
+  the session's own check does. Files: `Source/Core/stage_editor_runtime_bridge.hpp`,
+  new `Tests/stage_runtime_bridge_relative_test.cpp` (CMake foreach list and
+  smoke list); it fails on the old header (check 6).
+  - Tests run on Linux: the new test, `stage_editor_runtime_bridge` and
+    `stage_package` with g++ C++17 `-fsanitize=address,undefined -UNDEBUG`;
+    C++20 `-Wall -Wextra -Wconversion -Werror` syntax check;
+    `check_test_registration.py` clean. `stage_editor_document` and
+    `stage_config` include `<windows.h>` and run on the Windows CI.
+  - Windows PC: save a project with stage layers, close the app, start it from
+    another folder (a desktop shortcut), reopen the project and confirm the
+    layers draw where they were.
 - [x] Connect the basic physics provider to playable stage mode. Test landing, jumping through platforms from below and wall collision.
   Done (`ebd6071`, `c76e270`). A Play test level button opens it, and a project with stage objects plays its own stage. `stage_play_test` runs both levels end to end.
 - [x] Connect the timeline audio preview below to main.cpp. Check play, pause, seek, project replacement and output device changes on Windows.
@@ -1813,6 +1832,34 @@ full suite still need verification after GitHub Actions billing is restored.
     passed it twice). The step now notes the playhead, whether video was shown
     and the frame width when it fails, so a slow runner can be told from a
     broken picture next time (`main.cpp`).
+  Walking out of a wall, follow-up (Claude, 2026-12-25): the "away from its
+  middle" rule above looked at each solid alone. A body exactly at a block's
+  middle, where four tiles meet, or inside a small block touching a bigger
+  one, was held by some solid in every direction and froze for good; walking
+  out through a wall made of touching tiles stopped at each inner seam. Now
+  the solids in the body's path that touch or overlap form one wall, the body
+  may leave away from that wall's middle (either way from exactly on it),
+  never deeper, and the wall's own tiles are not faces to stop at. Solids
+  outside it stop the body as before.
+  - Files: `WindowsNext/Source/Core/survival_collision.hpp`; new
+    `WindowsNext/Tests/survival_embedded_escape_test.cpp` (CMake foreach list
+    and smoke list): centred in a block, four tiles meeting, two overlapping
+    blocks (all eight directions move and get out), a tile seam off the
+    middle (near side opens, far side stays shut), a block touching a big
+    wall, a tiled wall ahead still stops flush, and 1,500 seeded tiled walls
+    with the body inside (no move deeper, none trapped). Fails 9 checks on
+    the old header (1,015 of 1,500 seeded bodies trapped).
+  - Tests run on Linux with g++ C++17 `-fsanitize=address,undefined -UNDEBUG`:
+    the new test, survival_wall_contact, survival_collision,
+    survival_bridge_direct, survival_bridge_motion, survival_motion_providers,
+    survival_play, survival_play_edge, survival_play_soak, survival_runtime,
+    survival_stalker_sight, survival_stalker_give_up, survival_won_input,
+    gameplay_runtime_audio and fixed_step_frame_pacing: all pass. C++20
+    `-Wpedantic -Wconversion -Wshadow -Werror` syntax check; Linux CMake
+    Release build and CTest of the new target; `check_test_registration.py`
+    clean (298 files, 205 smoke targets).
+  - [ ] Windows PC: nothing new in the normal level (physics bridge); Windows
+    CI runs the new smoke target.
 
 ### Survival Horror: use after the escape (Claude, 2026-12-18)
 - [x] Fixed in `Source/Core/survival_play.hpp`: once the player was out, E or
@@ -2876,6 +2923,63 @@ full suite still need verification after GitHub Actions billing is restored.
   - [ ] Windows PC: nothing new to try by hand (a refused step needs a faulty
     provider); Windows CI runs the new smoke target.
 
+### Platformer AABB adapter: walls and floors at fractional positions (Claude, 2026-12-25)
+- [x] Physics/stage gap. `platformer::advance_with_collision`, the AABB adapter
+  the physics provider can replace, still computed a stop as a distance,
+  `old + (face - old - extent)`, which can round one step past the face. The
+  next frame judged the body as already past that face and ignored the solid:
+  on random fractional stages (touching floor tiles ending in a wall) 130 of
+  about 2,900 runs dropped through the floor and some walked through the wall.
+  The bridge and Survival adapters had this fixed on 2026-12-19; this one was
+  missed. Stops are now positions placed at or just short of the face, and
+  edges within 1e-7 count as touching, so a body already grazing a face stops
+  there. Integer stages and unobstructed moves are exactly as before.
+  - Files: `Source/Core/platformer_controller.hpp` (`advance_with_collision`).
+  - New `Tests/platformer_controller_rounding_test.cpp` (CMake foreach list and
+    windows-smoke list): 3,000 random fractional stages run right for a minute
+    (never inside a tile or the wall, never falls, ends flush with the wall,
+    stays grounded over tile seams); ten seconds standing on ground at
+    y=235.7496; bodies an ulp inside a wall (both sides) or a floor top are
+    held or land; a jump into a fractional ceiling; integer flush stops,
+    landings and free moves unchanged; one land sound per landing. Fails on
+    the old header (6 failed checks).
+  - Tests run on Linux with g++ C++17 `-fsanitize=address,undefined -UNDEBUG`:
+    the new test, `platformer_controller` and `gameplay_runtime_audio`, all
+    pass; C++20 `-Wpedantic -Werror` syntax check; Linux CMake Release build
+    and CTest of the new target; `check_test_registration.py` clean (295
+    files, 202 smoke targets).
+  - [ ] Windows PC: nothing new by hand (play mode uses the physics bridge,
+    fixed earlier); Windows CI runs the new smoke target.
+
+### Fighting match soak: whole rounds in every team size (Claude, 2026-12-25)
+- [x] Gameplay after 7cf3c28 follow-up: `MatchRuntime` (with `RosterHealth`
+  and `TeamElimination` under it) had one hand-written test, one hit per
+  round. New soak plays 240 rounds to the end (Solo, Trio and Six, automatic
+  and manual tag-in, 40 seeds each) with random punch/kick presses, pads that
+  drop out, attack boxes that reach or miss, and teams taking turns going first.
+  Each tick it checks: health only drops, by exactly what `last_hit` reports;
+  a hit lands only while that team's box reaches, at most once per move (a
+  fighter tagging in is not hit by the same move); `knocked_out` exactly at 0;
+  the next fighter comes in at full health (automatic) or nobody is active
+  until `select_next` picks a living slot, never the fallen one, and a living
+  fighter cannot be swapped out (manual); the round ends exactly when a team's
+  last fighter falls, with the right winner, and after that ticks and
+  `select_next` change nothing; a reset mid-round restores everyone. No bug
+  found; the soak catches seven seeded faults (stale `last_hit`, wrong reported
+  damage, no once-per-move rule, no `begin_move` on a new move, a victim's
+  move left running, manual tag-in left active, wrap-around tag-in order).
+  - Files: new `Tests/fighting_match_soak_test.cpp` (CMake foreach list and
+    windows-smoke list). No source change.
+  - Tests run on Linux with g++ C++17 `-fsanitize=address,undefined -UNDEBUG`:
+    the new test, `fighting_match_runtime`, `fighting_damage`,
+    `fighting_roster_health`, `fighting_team_elimination` and
+    `fighting_hit_report` all pass; C++20 `-Wpedantic -Werror` syntax check;
+    Linux CMake Release build and CTest of the new target;
+    `check_test_registration.py` clean (296 files, 203 smoke targets).
+  - [ ] Windows PC: nothing new by hand; Windows CI runs the new smoke target.
+    Open: a blocked hit under 4 damage deals 0 yet counts as landed (sound
+    and knockback play); decide whether chip damage should be at least 1.
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave
@@ -3222,6 +3326,33 @@ Approved product decisions are recorded in [WindowsNext/docs/BLUEPRINT_STUDIO_SP
     breakpoint on Print and run again: Add shows "not run yet" until Step
     node, then 5. Right-click Add, Stop watching outputs; delete a watched
     node and Ctrl+Z (its row goes and does not come back by itself).
+  Large graphs open in seconds (Claude, 2026-12-25): `validate_graph` (run on
+  every load and save) found both ends of each connection by scanning all
+  nodes, then all pins of the node, and a repeated connection rescanned the
+  earlier ones. A graph inside the loader's own limits (100,000 nodes,
+  500,000 connections, 4,096 pins a node) could take many minutes: a 6 MB
+  file of 250,000 links between two wide nodes plus 250,000 copies of the
+  last took 68 s at -O2 before it was refused. Connection ends now go through
+  a node-id index and a per-node sorted pin index (first node and first pin
+  with an id win, as the scan did), and repeats through an exact-match set.
+  Diagnostics, their order and their contents are unchanged. Now 0.7 s for
+  that file and 1.3 s for a full-size graph under ASan.
+  - Files: `Source/Core/blueprint_graph_document.hpp`; new
+    `Tests/blueprint_graph_validation_scale_test.cpp` (CMake Blueprint
+    foreach, smoke list, `blueprint-cxx20.yml` with sanitizers): 20,000 random
+    small graphs give exactly the old validator's diagnostics with default and
+    tight limits; the 500,000-connection file is refused under 10 s with the
+    open graph kept; a 100,000-node graph with 500,000 connections and a
+    4,096-pin node validates under 10 s, saves (13 MB) and loads back. It
+    fails on the old header (68 s).
+  - Tests run on Linux: the new test, `blueprint_graph_document`,
+    `blueprint_graph_serialization`, `blueprint_clipboard`,
+    `blueprint_selection`, `blueprint_executor` and
+    `blueprint_executor_errors` with g++ C++17/C++20 ASan/UBSan `-UNDEBUG`;
+    C++20 `-Wpedantic -Wconversion -Werror`; `check_test_registration.py`
+    clean (297 files, 204 smoke targets).
+  - [ ] Windows PC, Blueprint Studio: open a large saved graph (thousands of
+    nodes); it opens without the window stopping responding.
 - [x] Own CMake/toolchain and native C++ graph compilation integration.
 - [ ] Connect compile/run/debug controls and studio-specific node libraries.
 - [ ] Integrate optional AI assistance with preview/approval and local-first provider routing.

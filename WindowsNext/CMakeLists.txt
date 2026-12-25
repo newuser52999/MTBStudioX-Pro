@@ -960,6 +960,7 @@ if(BUILD_TESTING)
    fighting_input_buffer_fuzz
    fighting_knockback
    fighting_knockback_fuzz
+   fighting_match_soak
    fighting_movement
    fighting_movement_contact
    fighting_physics_rollback
@@ -1010,6 +1011,7 @@ if(BUILD_TESTING)
    physics_character_cancel
    physics_provider_exception
    platformer_ability_timing
+   platformer_controller_rounding
    play_camera
    play_camera_bounds
    play_camera_fuzz
@@ -1044,6 +1046,7 @@ if(BUILD_TESTING)
    stage_edit_history_edge
    stage_editor_document
    stage_editor_runtime_bridge
+   stage_runtime_bridge_relative
    stage_effects_capacity
    stage_generation
    stage_lift_key_drag
@@ -1092,6 +1095,7 @@ if(BUILD_TESTING)
    survival_tank_axes
    survival_stick_radial
    survival_wall_contact
+   survival_embedded_escape
    survival_won_input
    theme
    timeline_audio
@@ -1330,9 +1334,10 @@ endif()
 if(BUILD_TESTING)
  find_package(Threads REQUIRED)
  foreach(test_name blueprint_debugger_profiler blueprint_execution_hooks
-                   blueprint_graph_document blueprint_graph_serialization blueprint_executor
-                   blueprint_executor_errors blueprint_profiler_heat
-                   blueprint_project_runtime stage_blueprint_play blueprint_edit_history
+                  blueprint_graph_document blueprint_graph_serialization
+                  blueprint_graph_validation_scale blueprint_executor
+                  blueprint_executor_errors blueprint_profiler_heat
+                  blueprint_project_runtime stage_blueprint_play blueprint_edit_history
                    blueprint_clipboard blueprint_node_search blueprint_selection
                    blueprint_pin_watch)
   add_executable(${test_name}_test Tests/${test_name}_test.cpp)

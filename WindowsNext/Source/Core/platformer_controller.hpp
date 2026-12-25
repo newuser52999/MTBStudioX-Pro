@@ -24,31 +24,47 @@ inline bool advance_with_collision(Motion& motion,const Tuning& tuning,Input inp
     step(motion,tuning,input,dt);
     if (!valid_motion(motion)) { motion=original; return false; }
     const double dx=motion.x-old_x, dy=motion.y-old_y;
-    double allowed_x=dx;
+    // Each axis is swept as a position, not a distance. A stop against a face
+    // is placed so the body ends at the face or just short of it, never an ulp
+    // inside: old_x+(face-old_x-width) can round past the face at fractional
+    // coordinates, and the next frame then skipped that solid entirely, so the
+    // player walked through walls and fell through floors. Edges within
+    // contact_slack count as touching, so a body that already grazes a face
+    // (an older position, another provider) still stops at it and can slide
+    // along it.
+    constexpr double contact_slack=1e-7;
+    const auto stop_before=[](double face,double extent,double from){
+        double stop=face-extent;
+        for(int i=0;i<8&&stop+extent>face;++i)stop=std::nextafter(stop,-HUGE_VAL);
+        return (std::max)(stop,from);
+    };
+    double target_x=old_x+dx;
     for (const auto& solid:solids) {
         if (solid.width<=0||solid.height<=0) continue;
-        if (old_y>=solid.y+solid.height||old_y+height<=solid.y) continue;
-        if (dx>0 && old_x+width<=solid.x)
-            allowed_x=std::min(allowed_x,solid.x-old_x-width);
-        else if (dx<0 && old_x>=solid.x+solid.width)
-            allowed_x=std::max(allowed_x,solid.x+solid.width-old_x);
+        if (old_y>=solid.y+solid.height-contact_slack||old_y+height<=solid.y+contact_slack) continue;
+        if (dx>0 && old_x+width<=solid.x+contact_slack)
+            target_x=(std::min)(target_x,stop_before(solid.x,width,old_x));
+        else if (dx<0 && old_x>=solid.x+solid.width-contact_slack)
+            target_x=(std::max)(target_x,(std::min)(solid.x+solid.width,old_x));
     }
-    motion.x=old_x+allowed_x;
+    const double allowed_x=target_x-old_x;
+    motion.x=target_x;
     if (std::abs(allowed_x-dx)>1e-9) motion.vx=0;
 
-    double allowed_y=dy;
+    double target_y=old_y+dy;
     bool grounded=false;
     for (const auto& solid:solids) {
         if (solid.width<=0||solid.height<=0) continue;
-        if (motion.x>=solid.x+solid.width||motion.x+width<=solid.x) continue;
-        if (dy>0 && old_y+height<=solid.y && old_y+height+dy>=solid.y) {
-            allowed_y=std::min(allowed_y,solid.y-old_y-height);
+        if (motion.x>=solid.x+solid.width-contact_slack||motion.x+width<=solid.x+contact_slack) continue;
+        if (dy>0 && old_y+height<=solid.y+contact_slack && old_y+height+dy>=solid.y) {
+            target_y=(std::min)(target_y,stop_before(solid.y,height,old_y));
             grounded=true;
-        } else if (dy<0 && old_y>=solid.y+solid.height && old_y+dy<=solid.y+solid.height) {
-            allowed_y=std::max(allowed_y,solid.y+solid.height-old_y);
+        } else if (dy<0 && old_y>=solid.y+solid.height-contact_slack && old_y+dy<=solid.y+solid.height) {
+            target_y=(std::max)(target_y,(std::min)(solid.y+solid.height,old_y));
         }
     }
-    motion.y=old_y+allowed_y;
+    const double allowed_y=target_y-old_y;
+    motion.y=target_y;
     if (std::abs(allowed_y-dy)>1e-9) motion.vy=0;
     motion.grounded=grounded;
     if (!valid_motion(motion)) { motion=original; return false; }
