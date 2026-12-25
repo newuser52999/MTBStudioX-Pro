@@ -171,7 +171,59 @@ void jitter_sequence() {
 }
 } // namespace
 
+// History is rejected only where the surface turned away, and only with normals.
+void turned_surfaces_restart() {
+    constexpr int rw = 32, rh = 24, ow = 64, oh = 48;
+    std::vector<Rgb> color(rw * rh, Rgb{0.4f, 0.5f, 0.6f}), normal(rw * rh, Rgb{0, 0, 1}), out;
+    std::vector<float> depth(rw * rh, 10.f);
+    std::vector<Motion2> motion(rw * rh);
+    TemporalUpscaler up;
+    UpscaleInputs in{};
+    in.render_width = rw; in.render_height = rh; in.output_width = ow; in.output_height = oh;
+    in.color = color.data(); in.depth = depth.data(); in.motion = motion.data(); in.normal = normal.data();
+    UpscaleStats st{};
+    const auto run = [&] { return up.upscale(in, {}, out, &st) == ResolveStatus::Ok; };
+    CHECK(run() && run() && st.rejected_normal == 0);
+    for (int y = 0; y < rh; ++y)
+        for (int x = 0; x < rw / 2; ++x) normal[static_cast<std::size_t>(y * rw + x)] = {1, 0, 0};
+    CHECK(run());
+    CHECK(st.rejected_normal > 0 && st.rejected_normal < static_cast<std::size_t>(ow * oh));
+    CHECK(up.weight_at(4, 24) < 0.25f && up.weight_at(60, 24) > 0.6f);
+    CHECK(run() && st.rejected_normal == 0);
+    for (auto& n : normal) n = {0, 0, 0};
+    CHECK(run() && run() && st.rejected_normal == 0);
+}
+
+// A flat HDR frame stays exact at any exposure, including across a change.
+void exposure_does_not_change_brightness() {
+    constexpr int rw = 16, rh = 12;
+    std::vector<Rgb> color(rw * rh, Rgb{3.f, 1.5f, 0.75f}), out;
+    std::vector<float> depth(rw * rh, 10.f);
+    std::vector<Motion2> motion(rw * rh);
+    TemporalUpscaler up;
+    UpscaleInputs in{};
+    in.render_width = rw; in.render_height = rh; in.output_width = 32; in.output_height = 24;
+    in.color = color.data(); in.depth = depth.data(); in.motion = motion.data();
+    UpscaleSettings s{};
+    s.hdr = true;
+    double worst = 0;
+    for (const float e : {1.f, 1.f, 0.25f, 0.25f, 8.f, 8.f, 1.f}) {
+        s.exposure = e;
+        UpscaleStats st{};
+        CHECK(up.upscale(in, s, out, &st) == ResolveStatus::Ok);
+        for (const auto& c : out)
+            worst = std::max({worst, std::fabs(c.r - 3.0) / 3.0, std::fabs(c.g - 1.5) / 1.5, std::fabs(c.b - 0.75) / 0.75});
+    }
+    CHECK(up.weight_at(16, 12) > 1.5f); // 7 frames of 0.223, nothing dropped
+    std::printf("exposure worst relative error %.3g\n", worst);
+    CHECK(worst < 1e-4);
+    s.exposure = 0.f;
+    CHECK(up.upscale(in, s, out) == ResolveStatus::InvalidSettings);
+}
+
 int main() {
+    turned_surfaces_restart();
+    exposure_does_not_change_brightness();
     quality_beats_bilinear();
     flat_colour_is_exact_and_accumulates();
     disocclusion_restarts();

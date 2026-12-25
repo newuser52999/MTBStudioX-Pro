@@ -8,6 +8,8 @@ Texture2D<float2> InputMotion : register(t2);     // current -> previous, render
 Texture2D<float> InputReactive : register(t3);    // used when FLAG_REACTIVE is set
 Texture2D<float4> History : register(t4);         // output resolution, a = weight
 Texture2D<float> PreviousDepth : register(t5);
+Texture2D<float4> InputNormal : register(t6);     // used when FLAG_NORMALS is set
+Texture2D<float4> PreviousNormal : register(t7);
 RWTexture2D<float4> NextHistory : register(u0);
 RWTexture2D<float4> OutputColor : register(u1);
 cbuffer UpscaleConstants : register(b0) {
@@ -22,10 +24,15 @@ cbuffer UpscaleConstants : register(b0) {
  float GammaMoving;
  float DepthTolerance;
  uint Flags;
+ float Exposure;
+ float ExposureRatio;   // this frame's exposure / the history's
+ float NormalTolerance;
 };
 static const uint FLAG_RESET = 1u;
 static const uint FLAG_HDR = 2u;
 static const uint FLAG_REACTIVE = 4u;
+static const uint FLAG_NORMALS = 8u;
+static const uint FLAG_PREVIOUS_NORMALS = 16u;
 
 // Bit tests: the compiler may assume floats are finite and drop isfinite().
 bool Finite(float v) { return (asuint(v) & 0x7f800000u) != 0x7f800000u; }
@@ -36,6 +43,10 @@ float3 ToneMap(float3 c) {
 float3 ToneUnmap(float3 c) {
  c = max(c, 0.0);
  return c / max(1.0 - max(c.r, max(c.g, c.b)), 1.0 / 1024.0);
+}
+// ToneMap(ToneUnmap(c) * k) without the division that blows up near 1.
+float3 Reexpose(float3 c, float k) {
+ return c * (k / (1.0 + (k - 1.0) * saturate(max(c.r, max(c.g, c.b)))));
 }
 float3 ToYCoCg(float3 c) {
  return float3(0.25 * c.r + 0.5 * c.g + 0.25 * c.b, 0.5 * c.r - 0.5 * c.b, -0.25 * c.r + 0.5 * c.g - 0.25 * c.b);
@@ -61,6 +72,19 @@ bool Disoccluded(float2 position, float limit) {
  return true;
 }
 
+bool Usable(float3 n) { return Finite(n.x) && Finite(n.y) && Finite(n.z) && any(n != 0.0); }
+// Every normal around this point last frame faced another way.
+bool TurnedAway(float2 position, float3 n) {
+ if (!Usable(n)) return false;
+ int2 base = int2(floor(position + PreviousJitter - 0.5));
+ int2 last = int2(PreviousRenderSize) - 1;
+ for (int k = 0; k < 4; ++k) {
+  float3 p = PreviousNormal.Load(int3(clamp(base + int2(k & 1, k >> 1), int2(0, 0), last), 0)).xyz;
+  if (!Usable(p) || dot(n, p) >= NormalTolerance) return false;
+ }
+ return true;
+}
+
 // Lanczos-3 over the 6x6 taps that hold samples, limited to the inner 2x2.
 bool SampleHistory(float2 position, out float4 result, out float luma) {
  result = 0.0;
@@ -75,6 +99,8 @@ bool SampleHistory(float2 position, out float4 result, out float luma) {
   for (int i = 0; i < 6; ++i) {
    float4 h = History.Load(int3(clamp(int2(base) + int2(i - 2, j - 2), int2(0, 0), last), 0));
    if (h.a > 0.0) {
+    // Tap by tap: brightness and limits need the re-exposed values.
+    if ((Flags & FLAG_HDR) != 0u && ExposureRatio != 1.0) h.rgb = Reexpose(h.rgb, ExposureRatio);
     float w = Lanczos(float(i - 2) - t.x, 3.0) * wy;
     sum += w * h.rgb;
     wsum += w;
@@ -108,6 +134,7 @@ float4 Resolve(uint2 id) {
  float3 sum = 0.0, lo = 1e30, hi = -1e30, m1 = 0.0, m2 = 0.0;
  float wsum = 0.0, count = 0.0, nearest = 1e30;
  float2 motion = 0.0;
+ float3 facing = 0.0;
  for (int dy = -1; dy <= 1; ++dy)
   for (int dx = -1; dx <= 1; ++dx) {
    int2 q = centre + int2(dx, dy);
@@ -115,13 +142,15 @@ float4 Resolve(uint2 id) {
     float3 c = InputColor.Load(int3(q, 0)).rgb;
     float d = InputDepth.Load(int3(q, 0));
     if (Finite(c.r) && Finite(c.g) && Finite(c.b) && Finite(d) && d > 0.0) {
-     if (hdr) c = ToneMap(c);
+     if (hdr) c = ToneMap(c * Exposure);
      float2 offset = float2(q) + 0.5 - Jitter - p;
      float w = Lanczos(offset.x, 2.0) * Lanczos(offset.y, 2.0);
      sum += w * c;
      wsum += w;
      lo = min(lo, c);
      hi = max(hi, c);
+     // The pixel's own surface, not the dilated one.
+     if ((Flags & FLAG_NORMALS) != 0u && dx == 0 && dy == 0) facing = InputNormal.Load(int3(q, 0)).xyz;
      float3 v = ToYCoCg(c);
      m1 += v;
      m2 += v * v;
@@ -149,6 +178,8 @@ float4 Resolve(uint2 id) {
  if (any(previous < 0.0) || any(previous >= float2(RenderSize))) return current;
  if (have_current && Disoccluded(previous * float2(PreviousRenderSize) / float2(RenderSize),
                                  nearest * (1.0 - DepthTolerance))) return current;
+ if (have_current && (Flags & FLAG_PREVIOUS_NORMALS) != 0u &&
+     TurnedAway(previous * float2(PreviousRenderSize) / float2(RenderSize), facing)) return current;
  float4 history;
  float history_luma;
  if (!SampleHistory(previous / scale - 0.5, history, history_luma)) return current;
@@ -176,5 +207,5 @@ void main(uint3 id : SV_DispatchThreadID) {
  if (any(id.xy >= OutputSize)) return;
  float4 t = Resolve(id.xy);
  NextHistory[id.xy] = t;
- OutputColor[id.xy] = float4((Flags & FLAG_HDR) != 0u ? ToneUnmap(t.rgb) : t.rgb, 1.0);
+ OutputColor[id.xy] = float4((Flags & FLAG_HDR) != 0u ? ToneUnmap(t.rgb) / Exposure : t.rgb, 1.0);
 }
