@@ -2716,6 +2716,36 @@ full suite still need verification after GitHub Actions billing is restored.
     at 60 Hz and 144 Hz; frames should change evenly and the attack should
     hand back to idle without a held last frame.
 
+### Physics world step: a refused step no longer leaves a backlog (Claude, 2026-12-25)
+- [x] `PhysicsBridge::advance` kept the time it had not stepped when the
+  provider refused (or threw on) a world step. The next frame then ran the whole
+  backlog at once: a normal 1/60 s frame ran 15 steps (a quarter-second jump)
+  and still reported failure, and with slow 0.25 s frames every later call
+  failed for good. Survival's `BridgeMotion` keeps one bridge across level
+  restarts, so the stale time also moved the player two steps on the first
+  frame after a fallback and restart. A refused step now drops the queued time;
+  the 15-step cap (unreachable for dt <= 0.25) drops it too instead of keeping
+  a backlog. Normal frames are unchanged.
+  - Files: `Source/Core/stage_physics_bridge.hpp` (`advance`).
+  - New `Tests/stage_physics_step_failure_test.cpp` (CMake foreach list and
+    windows-smoke list): 600 frames at 60 Hz and 1200 at 120 Hz give 600 steps;
+    0.25 s frames run 15 steps; slow frames after a refusal succeed again; a
+    normal frame after a refusal (at the first, a middle or a thrown step) runs
+    one step; refused NaN, negative and over-long times keep the queued half
+    step; with `BasicPhysics` a 60 units/s body moves 1 unit, not 15, on the
+    frame after a refusal. Fails on the old header (10 failed checks).
+  - Tests run on Linux with g++ C++20 `-fsanitize=address,undefined -UNDEBUG`:
+    the new test, `stage_physics_bridge`, `stage_physics_basic`,
+    `physics_character_cancel`, `platformer_physics_character`,
+    `survival_physics_character`, `stage_play`, `stage_play_recovery`,
+    `stage_play_lift`, `survival_play`, `survival_play_edge`,
+    `survival_runtime`, `stage_checkpoint_rollback` and
+    `fighting_physics_runtime` all pass; C++20 `-Wpedantic -Werror` syntax
+    check; Linux CMake Release build and CTest of the new target;
+    `check_test_registration.py` clean (287 files, 194 smoke targets).
+  - [ ] Windows PC: nothing new to try by hand (a refused step needs a faulty
+    provider); Windows CI runs the new smoke target.
+
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 
 - [x] Application glue for Codex's scene editor, preview controller, autosave
