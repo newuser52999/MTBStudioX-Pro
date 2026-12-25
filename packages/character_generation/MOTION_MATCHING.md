@@ -29,6 +29,20 @@ Box pruning pays off when neighbouring frames resemble each other, as sine-wave 
 On uncorrelated data most frames are still examined. Measure on real clips before relying on it;
 at 120 Hz the whole step budget is 8.3 ms.
 
+## Database from the walk and run generator
+`patch38/include/mtbx/character/locomotion_motion.hpp` samples `sample_locomotion` on flat ground
+(idle, walk, run, and the changes between them), so no captured animation is needed.
+
+    LocomotionMotionSet set;                       // build once
+    build_locomotion_motion_set(rig, default_locomotion_clips(), 60.0, set, error);
+    MotionMatcher matcher(set.database);
+    auto step = matcher.update(dt, locomotion_query(set.features[frame], wanted_speed));
+    frame = step.frame;                            // set.sources[frame] = clip and time
+
+Measured on the same Linux machine: 1,620 frames, built in 77 ms; 8.7 us per search, 17.6% of
+frames examined. The test drives the matcher at 120 Hz through stand, walk, run, walk and stop.
+
 ## Not done
-No feature database is built from real clips or the gait generator. The matcher is not wired
-into playback, the editor or the application. CPU only; no HIP path.
+The generator only travels straight, so turning is not matched. The matcher returns a source clip
+and time; moving the character root between them, inertializing the joints and showing it in the
+editor or application are not done. No captured clips. CPU only; no HIP path.
