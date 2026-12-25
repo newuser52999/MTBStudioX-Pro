@@ -4,7 +4,7 @@
 // R10G10B10A2_UNORM target (a 10-bit back buffer from Dx12Viewport, or an
 // offscreen texture).
 //
-// Inputs, both at the output's size (sizes are refused, never scaled):
+// Inputs at output size unless linear scene scaling is explicitly enabled:
 //   scene: linear Rec.709, 1.0 = paper white, R16G16B16A16_FLOAT or
 //          R32G32B32A32_FLOAT
 //   hud:   optional, premultiplied, same formats
@@ -56,7 +56,8 @@ public:
         static const char shader[] = R"(
 Texture2D<float4> scene_tex : register(t0);
 Texture2D<float4> hud_tex : register(t1);
-cbuffer Settings : register(b0) { float paper_white; float hud_nits; float peak; float knee; uint has_hud; };
+cbuffer Settings : register(b0) { float paper_white; float hud_nits; float peak; float knee; uint has_hud; float inv_width; float inv_height; };
+SamplerState linear_clamp : register(s0);
 static const float FMAX = 3.402823466e38;
 static const float M1 = 2610.0 / 16384.0;
 static const float M2 = 2523.0 / 4096.0 * 128.0;
@@ -89,7 +90,9 @@ float3 to2020(float3 c) {
 }
 float4 ps(float4 pos : SV_POSITION) : SV_TARGET {
     int3 xy = int3(int2(pos.xy), 0);
-    float4 s = scene_tex.Load(xy);
+    float4 s;
+    if (inv_width > 0) s = scene_tex.SampleLevel(linear_clamp, pos.xy * float2(inv_width, inv_height), 0);
+    else s = scene_tex.Load(xy);
     float3 lin = float3(san(s.r), san(s.g), san(s.b));
     float m = max(lin.r, max(lin.g, lin.b));
     float3 nits = 0;
@@ -121,9 +124,15 @@ float4 ps(float4 pos : SV_POSITION) : SV_TARGET {
         params[0].DescriptorTable = {1, &range};
         params[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
         params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-        params[1].Constants = {0, 0, 5};
+        params[1].Constants = {0, 0, 7};
         params[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-        D3D12_ROOT_SIGNATURE_DESC rd{2, params, 0, nullptr, D3D12_ROOT_SIGNATURE_FLAG_NONE};
+        D3D12_STATIC_SAMPLER_DESC sampler{};
+        sampler.Filter = D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT;
+        sampler.AddressU = sampler.AddressV = sampler.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+        sampler.ComparisonFunc = D3D12_COMPARISON_FUNC_ALWAYS;
+        sampler.MaxAnisotropy = 1;
+        sampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+        D3D12_ROOT_SIGNATURE_DESC rd{2, params, 1, &sampler, D3D12_ROOT_SIGNATURE_FLAG_NONE};
         Microsoft::WRL::ComPtr<ID3D12RootSignature> root;
         Microsoft::WRL::ComPtr<ID3D12PipelineState> pso;
         if (FAILED(D3D12SerializeRootSignature(&rd, D3D_ROOT_SIGNATURE_VERSION_1, blob.GetAddressOf(), nullptr)) ||
@@ -158,12 +167,13 @@ float4 ps(float4 pos : SV_POSITION) : SV_TARGET {
     // Records the pass; returns false, recording nothing, when anything does not fit.
     bool record(ID3D12GraphicsCommandList* list, ID3D12DescriptorHeap* srv_heap, D3D12_GPU_DESCRIPTOR_HANDLE srv_table,
                 D3D12_CPU_DESCRIPTOR_HANDLE rtv, ID3D12Resource* scene, ID3D12Resource* hud, ID3D12Resource* output,
-                const OutputSettings& s) const {
+                const OutputSettings& s, bool scale_scene = false) const {
         if (!ready() || !list || !srv_heap || !srv_table.ptr || !rtv.ptr || !scene || !output || !valid(s))
             return false;
         const D3D12_RESOURCE_DESC sd = scene->GetDesc(), od = output->GetDesc();
         if (!texture2d(sd) || !texture2d(od) || !input_format_ok(sd.Format) || od.Format != kOutputFormat ||
-            !(od.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET) || !size_matches(sd, od))
+            !(od.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET) || sd.Width > od.Width || sd.Height > od.Height ||
+            (!scale_scene && !size_matches(sd, od)))
             return false;
         if (hud) {
             const D3D12_RESOURCE_DESC hd = hud->GetDesc();
@@ -175,13 +185,15 @@ float4 ps(float4 pos : SV_POSITION) : SV_TARGET {
         struct {
             float paper_white, hud_nits, peak, knee;
             UINT has_hud;
-        } constants{s.paper_white_nits, s.hud_nits, s.display_peak_nits, s.knee, hud ? 1u : 0u};
+            float inv_width, inv_height;
+        } constants{s.paper_white_nits, s.hud_nits, s.display_peak_nits, s.knee, hud ? 1u : 0u,
+                    size_matches(sd, od) ? 0.f : 1.f / float(od.Width), 1.f / float(od.Height)};
         list->SetGraphicsRootSignature(root_.Get());
         list->SetPipelineState(pso_.Get());
         ID3D12DescriptorHeap* heaps[] = {srv_heap};
         list->SetDescriptorHeaps(1, heaps);
         list->SetGraphicsRootDescriptorTable(0, srv_table);
-        list->SetGraphicsRoot32BitConstants(1, 5, &constants, 0);
+        list->SetGraphicsRoot32BitConstants(1, 7, &constants, 0);
         const D3D12_VIEWPORT viewport{0, 0, float(od.Width), float(od.Height), 0, 1};
         const D3D12_RECT scissor{0, 0, LONG(od.Width), LONG(od.Height)};
         list->RSSetViewports(1, &viewport);

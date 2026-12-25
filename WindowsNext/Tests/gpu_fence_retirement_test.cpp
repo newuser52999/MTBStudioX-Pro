@@ -1,5 +1,5 @@
 // Fence-keyed retirement: ordering, refusal and UMA hand-back rules.
-#include "../Source/Core/gpu_fence_retirement.hpp"
+#include "../Source/Core/preview_target_budget.hpp"
 
 #include <cstdio>
 #include <limits>
@@ -193,6 +193,32 @@ void destroyed_with_pending_work_leaks_instead_of_releasing() {
 } // namespace
 
 int main() {
+    {
+        using namespace mtb::graphics;
+        CHECK(preview_side(1919, .5f) == 960);
+        CHECK(preview_side(1, .25f) == 1);
+        CHECK(!preview_side(1, std::numeric_limits<float>::quiet_NaN()));
+        CHECK(!preview_side(16385, .5f) && !preview_side(64, 1.1f));
+        PreviewTargetBudget<std::unique_ptr<int>> budget;
+        mem::UmaPlatformSnapshot snap;
+        snap.os_available_known = true;
+        CHECK(!budget.reserve(snap, 100));
+        snap.live_gpu_budget_bytes = 100;
+        CHECK(!budget.reserve(snap, 101));
+        CHECK(budget.reserve(snap, 100));
+        std::unique_ptr<int> old;
+        CHECK(budget.commit(old, 0, 0));
+        old = std::make_unique<int>(1);
+        CHECK(budget.reserve(snap, 90) && budget.live_bytes() == 190);
+        CHECK(!budget.commit(old, 4, 3) && old && budget.live_bytes() == 190);
+        CHECK(!budget.commit(old, 4, kMax) && old);
+        budget.cancel();
+        CHECK(budget.live_bytes() == 100);
+        CHECK(budget.reserve(snap, 80));
+        CHECK(budget.commit(old, 5, 5) && !old && budget.live_bytes() == 80);
+        budget.reset_after_fence();
+        CHECK(budget.live_bytes() == 0);
+    }
     releases_only_completed_values_in_fence_order();
     same_fence_keeps_submission_order();
     refuses_values_never_signalled();

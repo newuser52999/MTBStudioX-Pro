@@ -551,10 +551,10 @@ static double fps=0,frame_ms=0;
 #include "../Core/mtb_fidelityfx_upscaler.hpp"
 #include "../Core/dx12_hdr_output_probe.hpp"
 static mtb::graphics::GraphicsQualitySession graphics_quality;
-// What the display and swap chain would allow for HDR10, from real queries
-// (Core/dx12_hdr_output_probe.hpp). Reported only: the preview swap chain is
-// 8-bit SDR and its colour space is not changed.
-static std::wstring hdr_status_line;
+#include "../Core/dx12_preview_output.hpp"
+static mtb::hdr::PreviewOutput preview_output;
+static bool hdr_opt_in=false;
+static constexpr UINT hdr_menu_item=7101;
 static ID3D12Device* graphics_quality_device=nullptr;
 static std::uint64_t graphics_quality_frame=0;
 // Latest measurements from refresh_status(), reused for every frame until the
@@ -759,6 +759,8 @@ static void build_menu(HWND w){
  AppendMenuW(view,MF_STRING,panel_menu_standard,L"Default layout");
  AppendMenuW(view,MF_SEPARATOR,0,nullptr);
  AppendMenuW(view,MF_STRING,panel_menu_studio,L"Studio layout (workspace, page, inspector)");
+ AppendMenuW(view,MF_SEPARATOR,0,nullptr);
+ AppendMenuW(view,MF_STRING|(hdr_opt_in?MF_CHECKED:MF_UNCHECKED),hdr_menu_item,L"HDR10 character and stage preview");
  AppendMenuW(bar,MF_POPUP,reinterpret_cast<UINT_PTR>(view),L"&View");
  if(!SetMenu(w,bar))DestroyMenu(bar);
 }
@@ -867,7 +869,8 @@ static void refresh_status(){
  if(npu_status==mtb::NpuStatus::Detected)text+=L" (NPU runtime unverified)";
  if(av_drift.active())text+=L"\n"+av_drift.text();
  if(graphics_quality.started())text+=L"\n"+graphics_quality.status_text();
- if(graphics_quality.started()&&!hdr_status_line.empty())text+=L" | "+hdr_status_line;
+ if(!preview_output.status().empty())text+=L" | "+preview_output.status();
+ if(character_preview.hdr())text+=L" | HDR scene "+std::to_wstring(character_preview.render_width())+L"x"+std::to_wstring(character_preview.render_height())+L" (DX12 linear)";
  if(status_label)SetWindowTextW(status_label,text.c_str());
 }
 // One governor update per presented preview frame: frame numbers only rise,
@@ -883,11 +886,6 @@ static void graphics_quality_tick(unsigned width,unsigned height){
   const auto facts=mtb::graphics::query_adapter_facts(dx12.device());
   if(!graphics_quality.start(facts,output))return;
   graphics_quality_device=dx12.device();
-  {
-   mtb::hdr::HdrPreferences ask;ask.hdr_requested=true; // report availability, not a choice
-   const auto facts=mtb::hdr::query_display_facts(viewport_window,viewport.swap_chain());
-   hdr_status_line=mtb::hdr::status_text(mtb::hdr::decide_output(facts,ask));
-  }
   // Ask the FSR SDK runtime (opt-in build, DLL next to the exe) what it
   // would run here; report its own answer. Not kept: no scaled render path yet.
   auto runtime=mtb::lsr::make_fidelityfx_upscaler_runtime(dx12.device(),dx12.queue());
@@ -1730,6 +1728,13 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  SetTimer(w,3,10,nullptr);
  SetTimer(w,4,60000,nullptr);refresh_timeline(w); // one-minute project recovery checkpoint
  // The panel manager, as it was left last time, on the screens that are here now.
+ try{
+  const auto p=config_path();
+  if(!p.empty()){
+   std::ifstream in(p.parent_path()/L"hdr_preview.cfg");std::string value;
+   hdr_opt_in=std::getline(in,value)&&value=="1";
+  }
+ }catch(...){hdr_opt_in=false;}
  build_menu(w);
  snapshot_children(w);
  {
@@ -2426,7 +2431,27 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   for(auto& c:preview_characters){if(LOWORD(a)==116)c.playback.play();else if(LOWORD(a)==117)c.playback.pause();else {c.playback.stop();c.binding.time_ms=0;}}
   return 0;
  }
+ if(m==WM_COMMAND&&b==0&&LOWORD(a)==hdr_menu_item){
+  hdr_opt_in=!hdr_opt_in;
+  CheckMenuItem(GetMenu(w),hdr_menu_item,MF_BYCOMMAND|(hdr_opt_in?MF_CHECKED:MF_UNCHECKED));
+  preview_output.invalidate();
+  bool saved=false;
+  try{
+   const auto p=config_path();
+   if(!p.empty()){
+    std::filesystem::create_directories(p.parent_path());
+    saved=mtb::app::save_atomically(p.parent_path()/L"hdr_preview.cfg",[](const std::filesystem::path& temporary){
+     std::ofstream out(temporary);out<<(hdr_opt_in?"1":"0");out.close();return bool(out);
+    },replace_file);
+   }
+  }catch(...){}
+  if(!saved)MessageBoxW(w,L"The HDR preference applies to this session only.",L"Preview",MB_OK|MB_ICONWARNING);
+  return 0;
+ }
  if(m==WM_COMMAND&&LOWORD(a)==112&&HIWORD(a)==BN_CLICKED){
+  if(frame_ok&&character_preview.hdr()&&!preview_output.update(viewport_window,viewport,dx12,character_preview,false,580,240)){
+   frame_ok=false;KillTimer(w,1);refresh_status();return 0;
+  }
   character_mode=false;
   if(IsDlgButtonChecked(w,112)==BST_CHECKED){
    if(!frame_ok||resizing||imported_image.pixels.empty()){CheckDlgButton(w,112,BST_UNCHECKED);return 0;}
@@ -2449,7 +2474,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   MessageBoxW(w,L"Device still healthy. Restart the application if preview has stopped.",L"Renderer recovery",MB_OK);return 0;
  }
  KillTimer(w,1);frame_ok=false;
- character_mode=false;CheckDlgButton(w,112,BST_UNCHECKED);opponent_loaded=false;stage_background={};stage_layers=0;stage_slots={};roster_loaded={};roster_attempted={};++roster_generation;fighter_clips_ready={};character_preview.reset_after_fence();gpu_preview.reset();viewport.stop();resize_pipeline.stop();
+ character_mode=false;CheckDlgButton(w,112,BST_UNCHECKED);opponent_loaded=false;stage_background={};stage_layers=0;stage_slots={};roster_loaded={};roster_attempted={};++roster_generation;fighter_clips_ready={};character_preview.reset_after_fence();preview_output={};gpu_preview.reset();viewport.stop();resize_pipeline.stop();
  const auto activation=hybrid_engine.change_graphics(preferences.graphics);
  if(activation!=mtb::Activation::Active&&activation!=mtb::Activation::AlreadyActive){
   refresh_status();MessageBoxW(w,L"Selected graphics API could not be activated.",L"Renderer recovery",MB_OK|MB_ICONWARNING);return 0;
@@ -4147,6 +4172,13 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   if(IsIconic(w)){character_tick=std::chrono::steady_clock::now();frames=0;fps=0;sample_start=std::chrono::steady_clock::now();cpu_monitor.reset();return 0;}
   auto start=std::chrono::steady_clock::now();
   RECT preview_rect{};GetClientRect(viewport_window,&preview_rect);
+  if(preview_rect.right<=0||preview_rect.bottom<=0)return 0;
+  if(character_mode&&graphics_quality.started())
+   character_preview.set_render_scale((std::min)(1.f,graphics_quality.plan().config.render_scale));
+  if(!preview_output.update(viewport_window,viewport,dx12,character_preview,character_mode&&hdr_opt_in,
+                            UINT(preview_rect.right),UINT(preview_rect.bottom))){
+   frame_ok=false;KillTimer(w,1);refresh_status();return 0;
+  }
   const double animation_delta=(std::min)(250.0,std::chrono::duration<double,std::milli>(start-character_tick).count());character_tick=start;
   if(character_mode&&fighting_preview_active&&!preview_characters.empty()){
  std::uint64_t decoded_id=0;std::optional<mtb::RgbaImage> decoded;

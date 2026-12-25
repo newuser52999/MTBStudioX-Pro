@@ -13,7 +13,7 @@
 // WARP/CI only: not AMD hardware and no HDR display; the swap chain's colour
 // space is not switched to PQ here (that is hdr::apply_color_space's, and only
 // when the decision is HDR10).
-#include "../Source/Core/dx12_character_preview.hpp"
+#include "../Source/Core/dx12_preview_output.hpp"
 #include "../Source/Core/dx12_hdr_output_probe.hpp"
 
 #include <cmath>
@@ -102,7 +102,9 @@ int main() {
     mtb::sprites::CharacterPreview preview;
     REQUIRE(preview.start_hdr(d, 96, 64, settings, 8), 12);
     REQUIRE(preview.hdr() && preview.hdr_settings().display_peak_nits == 1000.f, 13);
+    const auto before_upload = v10.swap_chain()->GetCurrentBackBufferIndex();
     REQUIRE(preview.add_texture(v10, d, 7, solid(8, 8, 200, 64, 16, 255)), 14);
+    REQUIRE(v10.swap_chain()->GetCurrentBackBufferIndex() == before_upload, 106);
     REQUIRE(preview.add_texture(v10, d, 8, solid(4, 4, 255, 255, 255, 128)), 15);
     const std::vector<mtb::sprites::RenderSprite> overlay{
         {{7, {10, 10, 32, 32}, {0, 0, 8, 8, 1, 0}}, 7, 0, 0, 1, 1},
@@ -121,6 +123,11 @@ int main() {
     REQUIRE(!preview.stage_frame(v10, d, background, {0, 0}, 1.0, scene, {}, {}, 96, 64, false, missing), 23);
     REQUIRE(v10.frame_ready(), 24);
 
+    REQUIRE(!preview.set_render_scale(0.f) && !preview.set_render_scale(1.1f), 101);
+    REQUIRE(preview.set_render_scale(.5f), 102);
+    REQUIRE(preview.stage_frame(v10, d, background, {0, 0}, 1.0, scene, {}, {}, 96, 64, false, overlay), 103);
+    REQUIRE(preview.render_width() == 48 && preview.render_height() == 32, 104);
+    REQUIRE(preview.set_render_scale(1.f), 105);
     // 3. The scene frame follows the back buffer after a viewport resize.
     REQUIRE(v10.resize(d, 128, 80), 30);
     REQUIRE(preview.stage_frame(v10, d, background, {0, 0}, 1.0, scene, {}, {}, 128, 80, false, overlay), 31);
@@ -175,6 +182,18 @@ int main() {
     REQUIRE(preview.remove_texture(v10, d, 8) && !preview.has_texture(8) && preview.has_texture(7), 80);
     REQUIRE(preview.stage_frame(v10, d, background, {0, 0}, 1.0, scene, {}, {}, 64, 48, false,
                             {overlay[0]}), 81);
+    // Restore SDR with the cache intact, including when import has already reset the preview.
+    mtb::hdr::PreviewOutput output_switch;
+    REQUIRE(output_switch.update(w10, v10, d, preview, false, 64, 48), 107);
+    REQUIRE(!preview.hdr() && preview.has_texture(7) && v10.format() == DXGI_FORMAT_R8G8B8A8_UNORM, 108);
+    REQUIRE(preview.stage_frame(v10, d, background, {0, 0}, 1.0, scene, {}, {}, 64, 48, false, {overlay[0]}), 109);
+    preview.reset_after_fence();
+    v10.stop();
+    REQUIRE(v10.start(d, w10, 64, 48, DXGI_FORMAT_R10G10B10A2_UNORM), 110);
+    REQUIRE(output_switch.update(w10, v10, d, preview, false, 64, 48), 111);
+    REQUIRE(v10.format() == DXGI_FORMAT_R8G8B8A8_UNORM, 112);
+    v10.stop();
+    REQUIRE(v10.start(d, w10, 64, 48, DXGI_FORMAT_R10G10B10A2_UNORM), 113);
     preview.reset_after_fence();
     REQUIRE(!preview.hdr() && !preview.has_texture(7), 82);
     REQUIRE(preview.start(d, 4, DXGI_FORMAT_R10G10B10A2_UNORM) && !preview.hdr(), 83);
