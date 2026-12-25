@@ -11,12 +11,27 @@ int main(){
  using Poll=Gate::Poll;
  using namespace std::chrono;
  auto now=Gate::Clock::time_point{};
+ mtb::PreviewDeadlines clock;
+ const auto period=clock.period;
+ CHECK(!clock.running()&&clock.next(now)==period);
+ CHECK(!clock.overdue(now+period+milliseconds(99))&&clock.overdue(now+period+milliseconds(100)));
+ for(int i=1;i<100000;++i){
+  const auto jitter=nanoseconds((i*173)%1000000);
+  CHECK(clock.next(now+period*i+jitter)==period-jitter);
+ }
+ CHECK(clock.skipped()==0);
+ CHECK(clock.next(now+period*100004)==period&&clock.skipped()==4);
+ CHECK(clock.next(now+period*100005+milliseconds(5))==period-milliseconds(5));
+ clock.pause();
+ CHECK(!clock.running()&&clock.next(now+hours(1))==period&&clock.skipped()==4);
+ CHECK(clock.next(now)==period);
  Gate gate;
  CHECK(gate.admit(Poll::Busy,now)&&!gate.waiting());
  gate.reset(true);
  CHECK(!gate.admit(Poll::Busy,now)&&gate.waiting());
  CHECK(!gate.admit(Poll::Busy,now+milliseconds(5)));
  CHECK(gate.deferrals()==1&&gate.coalesced()==1);
+ CHECK(!gate.overdue(now+milliseconds(99))&&gate.overdue(now+milliseconds(100)));
  CHECK(gate.admit(Poll::Ready,now+milliseconds(11))&&!gate.waiting());
  CHECK(!gate.needs_signal()&&gate.admit(Poll::Busy,now+milliseconds(11)));
  CHECK(gate.consume_delay()==11&&gate.consume_delay()==0);
@@ -50,7 +65,7 @@ int main(){
  CHECK(gate.consume_delay()==5&&!gate.waiting());
 
  mtb::FrameHistory history;
- CHECK(history.presented(1,2,1,false,false,{1,1},{100,0,0,0,true,7,6,9}));
+ CHECK(history.presented(1,2,1,false,false,{1,1},{100,0,0,0,true,7,6,9,true,4}));
  CHECK(!history.presented(1,1,1,false,false,{},{105}));
  CHECK(!history.presented(2,1,1,true,false,{},{110}));
  CHECK(!history.presented(3,1,1,false,true,{},{115}));
@@ -58,12 +73,12 @@ int main(){
  CHECK(history.presented(5,2,1,false,false,{},{119,0,1,1,false}));
  std::ostringstream csv;
  CHECK(history.export_cadence(csv));
- CHECK(csv.str()=="frame,frame_ms,sequence,interval_ms,ready_ms,paced,deferred,coalesced,last_present,displayed_present,refresh_count\n"
-                 "1,2,1,,0,1,0,0,7,6,9\n2,2,2,20,6,1,1,1,8,,\n3,2,3,,0,0,1,1,,,\n");
+ CHECK(csv.str()=="frame,frame_ms,sequence,interval_ms,ready_ms,paced,deferred,coalesced,last_present,displayed_present,refresh_count,precise,skipped_slots\n"
+                 "1,2,1,,0,1,0,0,7,6,9,1,4\n2,2,2,20,6,1,1,1,8,,,0,0\n3,2,3,,0,0,1,1,,,,0,0\n");
  history.reset();
  for(unsigned i=1;i<=300;++i)history.add(2,0,{},{double(i)*16,0,0,0,true});
  std::ostringstream wrapped;
- CHECK(history.export_cadence(wrapped)&&wrapped.str().find("\n1,2,61,16,0,1,0,0,,,\n")!=std::string::npos);
- CHECK(wrapped.str().find("\n240,2,300,16,0,1,0,0,,,\n")!=std::string::npos);
+ CHECK(history.export_cadence(wrapped)&&wrapped.str().find("\n1,2,61,16,0,1,0,0,,,,0,0\n")!=std::string::npos);
+ CHECK(wrapped.str().find("\n240,2,300,16,0,1,0,0,,,,0,0\n")!=std::string::npos);
  std::cout<<"PASS preview admission, coalescing, timeouts, cadence, missing counters and rolling export\n";
 }

@@ -95,7 +95,7 @@ jobs:
           }
           $research = '${{ matrix.research }}'
           $env:MTB_DX12_PACING_TEST = '1'
-          if ($research -eq '--online') { $env:MTB_DX12_FRAME_PACING = 'waitable' }
+          if ($research -eq '--online') { $env:MTB_DX12_FRAME_PACING = 'scheduled' }
           $extra = @()
           if ($research -eq '--offline' -and $mode -eq '--warp') {
             $extra = @('--interrupt-server')

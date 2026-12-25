@@ -26,6 +26,7 @@
 #include "../Core/npu_detection.hpp"
 static mtb::NpuStatus npu_status=mtb::NpuStatus::Unknown;
 #include "../Core/dx12_viewport.hpp"
+#include "../Core/preview_timer.hpp"
 #include "../Core/dx12_image_preview.hpp"
 #include "../Core/dx12_character_preview.hpp"
 #include "../Core/dx12_resize_pipeline.hpp"
@@ -116,9 +117,13 @@ static LRESULT CALLBACK image_preview_proc(HWND w,UINT m,WPARAM a,LPARAM b) noex
 static HWND resolution_control=nullptr,width_control=nullptr,height_control=nullptr;
 static constexpr unsigned sizes[][2]={{1280,720},{1920,1080},{2560,1440},{3840,2160},{7680,4320},{10240,5760},{11520,6480}};
 static mtb::Dx12Viewport viewport;
+static mtb::PreviewTimer preview_timer;
+static bool scheduled_preview=false;
 static bool request_pacing(){
  wchar_t mode[16]{};
- return GetEnvironmentVariableW(L"MTB_DX12_FRAME_PACING",mode,16)==8&&std::wstring(mode)==L"waitable";
+ const auto length=GetEnvironmentVariableW(L"MTB_DX12_FRAME_PACING",mode,16);
+ scheduled_preview=length==9&&std::wstring(mode)==L"scheduled";
+ return scheduled_preview||(length==8&&std::wstring(mode)==L"waitable");
 }
 static WNDPROC previous_viewport_proc=nullptr;
 static std::uint64_t held_images=0,idle_ticks=0,idle_holds=0;
@@ -430,6 +435,7 @@ static void refresh_status(){
  text+=L" | Frame samples "+std::to_wstring(history.size())+L" | GPU samples "+std::to_wstring(history.gpu_count());
  text+=viewport.pacing().enabled()?L" | DXGI pacing waitable":L" | DXGI pacing standard";
  text+=L" | Deferred ticks "+std::to_wstring(viewport.pacing().deferrals());
+ text+=preview_timer.active()?L" | Playback clock precise":L" | Playback clock window";
  DXGI_QUERY_VIDEO_MEMORY_INFO local{},shared{};
  if(dx12.active()&&dx12.memory(DXGI_MEMORY_SEGMENT_GROUP_LOCAL,local))text+=L"\nLocal GPU: "+std::to_wstring(local.CurrentUsage/1048576)+L"/"+std::to_wstring(local.Budget/1048576)+L" MiB";
  else text+=L"\nLocal GPU: unavailable";
@@ -1700,8 +1706,11 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   const double elapsed_ms=std::chrono::duration<double,std::milli>(end-start).count();
   if(!retained&&(character_mode||!gpu_preview.waiting())&&viewport.presented_revision()){
    const auto completed=std::chrono::duration<double,std::milli>(end.time_since_epoch()).count();
+   auto cadence=viewport.cadence(completed,ready_delay);
+   cadence.precise=preview_timer.active();
+   cadence.skipped=preview_timer.skipped();
    if(history.presented(viewport.presented_revision(),elapsed_ms,viewport.gpu_ms(),false,false,
-                        viewport.stages(),viewport.cadence(completed,ready_delay)))++frames;
+                        viewport.stages(),cadence))++frames;
   }
   double elapsed=std::chrono::duration<double>(end-sample_start).count();
   if(elapsed>=sample_seconds){fps=frames/elapsed;frames=0;sample_start=end;refresh_status();if(graph_window)InvalidateRect(graph_window,nullptr,FALSE);}
@@ -1889,18 +1898,31 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR args,int show){
   ShowWindow(w,show);
   MSG msg{};
   for(;;){
-   if(const HANDLE flip=viewport.pending_flip()){
-    // Block only until DXGI or the next message. Do not dispatch messages
-    // inside a draw, reset an outstanding allocator or spin on a busy GPU.
-    const auto wake=MsgWaitForMultipleObjectsEx(1,&flip,100,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+   const bool animate=scheduled_preview&&frame_ok&&!resizing&&character_mode&&
+       (character_playing||fighting_preview_active)&&viewport.pacing().enabled()&&!IsIconic(w);
+   if(!animate)preview_timer.pause();
+   const HANDLE flip=viewport.pending_flip();
+   // When a frame is due but DXGI is busy, wait for that slot before
+   // arming another deadline. A single outstanding tick bounds latency.
+   const HANDLE event=flip?flip:animate?preview_timer.arm():nullptr;
+   if(event){
+    // A constant stream of messages can keep every relative wait from
+    // timing out. Also enforce an absolute deadline across those wakeups.
+    const bool late=flip?viewport.pacing().overdue():preview_timer.overdue();
+    const auto wake=late?WaitForSingleObject(event,0):
+        MsgWaitForMultipleObjectsEx(1,&event,100,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
     if(wake!=WAIT_OBJECT_0+1){
-     viewport.resume_tick(wake==WAIT_OBJECT_0);
+     if(flip)viewport.resume_tick(wake==WAIT_OBJECT_0);
+     else preview_timer.consumed(wake==WAIT_OBJECT_0);
      if(frame_ok&&!resizing)SendMessageW(w,WM_TIMER,1,0);
      continue;
     }
     // A cross-thread SendMessage can wake us without a posted message.
     if(!PeekMessageW(&msg,nullptr,0,0,PM_REMOVE))continue;
     if(msg.message==WM_QUIT)break;
+    // Only the normal preview timer is redundant. Controller polling,
+    // recovery, model messages and paint requests still run immediately.
+    if(animate&&msg.hwnd==w&&msg.message==WM_TIMER&&msg.wParam==1)continue;
    }else if(GetMessageW(&msg,nullptr,0,0)<=0)break;
    if(!local_ai.translate(msg)){TranslateMessage(&msg);DispatchMessageW(&msg);}
   }

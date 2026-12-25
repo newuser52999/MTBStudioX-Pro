@@ -3,6 +3,40 @@
 #include <cstdint>
 
 namespace mtb {
+// Schedule at most one update per 60 Hz slot. Late ticks advance to
+// the next future slot in constant time, without a burst of catch-up draws.
+class PreviewDeadlines {
+public:
+ using Clock=std::chrono::steady_clock;
+ using Ns=std::chrono::nanoseconds;
+ static constexpr Ns period{16666667};
+private:
+ Clock::time_point due_{};
+ bool running_=false;
+ std::uint64_t skipped_=0;
+public:
+ bool running()const{return running_;}
+ bool overdue(Clock::time_point now=Clock::now())const{
+  return running_&&now>=due_+std::chrono::milliseconds(100);
+ }
+ std::uint64_t skipped()const{return skipped_;}
+ void pause(){running_=false;}
+ Ns next(Clock::time_point now){
+  if(!running_||now<due_-period){
+   due_=now+period;
+   running_=true;
+  }else{
+   due_+=period;
+   if(due_<=now){
+    const auto missed=(now-due_)/period+1;
+    skipped_+=missed;
+    due_+=period*missed;
+   }
+  }
+  return std::chrono::duration_cast<Ns>(due_-now);
+ }
+};
+
 // The DXGI signal permits the next presentation. It cannot prove completion
 // of a command list. The ordinary draw fence remains mandatory for reuse.
 class PreviewPacing {
@@ -23,6 +57,9 @@ public:
  void reset(bool enabled){*this={};enabled_=enabled;}
  bool enabled()const{return enabled_;}
  bool waiting()const{return pending_;}
+ bool overdue(Clock::time_point now=Clock::now())const{
+  return pending_&&(now<requested_||now-requested_>=limit);
+ }
  bool needs_signal()const{return enabled_&&!permit_;}
  double consume_delay(){const auto delay=delay_;delay_=0;return delay;}
  std::uint64_t deferrals()const{return deferrals_;}

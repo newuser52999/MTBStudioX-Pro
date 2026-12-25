@@ -26,6 +26,7 @@ bool accept_allocation(){
 #define MTB_DX12_TEST_STATUS(point) diagnostic_result(TestPoint::point)
 #define MTB_DX12_TEST_ALLOCATION(w,h,dw,dh) accept_allocation()
 #include "../../Source/Core/dx12_image_preview.hpp"
+#include "../../Source/Core/preview_timer.hpp"
 #include "../../Source/Core/dx12_character_preview.hpp"
 #include "../../Source/Core/intelligence/render_validation.hpp"
 #include "../../Source/Core/dx12_verified_filters.hpp"
@@ -589,6 +590,22 @@ static void verify_texture_edits(mtb::Dx12Device& device,const std::shared_ptr<c
     REQUIRE(viewport.stop(device)&&!viewport.active());
     std::cout<<"PASS 8 draw and resize cycles, presentation queue drained before shutdown"<<std::endl;
     if(software){
+        mtb::PreviewTimer clock;
+        for(unsigned i=0;i<12;++i){
+            const auto event=clock.arm();
+            REQUIRE(event&&clock.arm()==event&&clock.active());
+            REQUIRE(WaitForSingleObject(event,2000)==WAIT_OBJECT_0);
+            clock.consumed(true);
+            if(i%3==0){
+                REQUIRE(clock.arm());
+                clock.pause();
+                REQUIRE(!clock.active());
+            }
+        }
+        REQUIRE(clock.arm());
+        clock.consumed(false);
+        REQUIRE(!clock.arm()&&!clock.active());
+        std::cout<<"PASS 12 precise timer deadlines, cancellation, resume and failure fallback"<<std::endl;
         // Exercise the real waitable handle and a test-only slow slot.
         REQUIRE(viewport.start(device,window.handle,width,height,true));
         REQUIRE(viewport.pacing().enabled()&&viewport.admit_tick(device));

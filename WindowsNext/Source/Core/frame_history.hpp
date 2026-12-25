@@ -25,6 +25,8 @@ struct FrameCadence {
  std::uint64_t deferred=0,coalesced=0;
  bool paced=false;
  std::uint32_t submitted=0,displayed=0,refresh=0;
+ bool precise=false;
+ std::uint64_t skipped=0;
 };
 class FrameHistory {
  static constexpr std::size_t capacity=240;
@@ -99,7 +101,7 @@ public:
  }
  bool export_cadence(std::ostream& out)const{
   out.imbue(std::locale::classic());
-  out<<"frame,frame_ms,sequence,interval_ms,ready_ms,paced,deferred,coalesced,last_present,displayed_present,refresh_count\n"<<std::setprecision(10);
+  out<<"frame,frame_ms,sequence,interval_ms,ready_ms,paced,deferred,coalesced,last_present,displayed_present,refresh_count,precise,skipped_slots\n"<<std::setprecision(10);
   for(std::size_t i=0;i<count_;++i){
    const auto n=index(i);
    const auto& c=cadence_[n];
@@ -113,6 +115,7 @@ public:
    if(c.displayed)out<<c.displayed;
    out<<',';
    if(c.displayed&&c.refresh)out<<c.refresh;
+   out<<','<<int(c.precise)<<','<<c.skipped;
    out<<'\n';
   }
   return bool(out);
