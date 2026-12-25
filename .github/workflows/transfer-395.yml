@@ -1,0 +1,88 @@
+name: Transfer verified PR 312 archives
+on:
+  push:
+    branches: [codex/check-movie-preview]
+    paths: ['.github/workflows/transfer-395.yml']
+permissions:
+  actions: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Verify the three original Actions archives before dividing them for the download client
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api 'repos/newuser52999/MTBStudioX-Pro/actions/artifacts/17813539107/zip' > 17813539107.zip
+          echo 'ac14ac72657396e702eee630eb612b6e0862f92d2877d7db251388f46b41518d  17813539107.zip' | sha256sum -c -
+          gh api 'repos/newuser52999/MTBStudioX-Pro/actions/artifacts/17814511328/zip' > 17814511328.zip
+          echo '47966eff5dbf5780c81cf499cb14583cefe1dc37f6132b11819c7d42b1719ad3  17814511328.zip' | sha256sum -c -
+          gh api 'repos/newuser52999/MTBStudioX-Pro/actions/artifacts/17813733633/zip' > 17813733633.zip
+          echo '15bd4a2b25727435cb81fa1f292b9cb70043565b92850eb1a2df20fd241ead18  17813733633.zip' | sha256sum -c -
+          cat 17813539107.zip 17814511328.zip 17813733633.zip | split -b 30000000 -d -a 2 - part-
+          test "$(ls part-* | wc -l)" -eq 9
+      - uses: actions/upload-artifact@v6
+        with:
+          name: verified-395-00
+          path: part-00
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@v6
+        with:
+          name: verified-395-01
+          path: part-01
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@v6
+        with:
+          name: verified-395-02
+          path: part-02
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@v6
+        with:
+          name: verified-395-03
+          path: part-03
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@v6
+        with:
+          name: verified-395-04
+          path: part-04
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@v6
+        with:
+          name: verified-395-05
+          path: part-05
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@v6
+        with:
+          name: verified-395-06
+          path: part-06
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@v6
+        with:
+          name: verified-395-07
+          path: part-07
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@v6
+        with:
+          name: verified-395-08
+          path: part-08
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
