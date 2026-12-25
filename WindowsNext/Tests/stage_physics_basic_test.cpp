@@ -11,6 +11,70 @@ static bool frame(platformer::PhysicsCharacter& player,stage::PhysicsBridge& bri
            player.resolve_after_world_step(bridge,world,dt);
 }
 
+// A pickup can be collected and thrown from a different position between
+// two world steps. A provider body left at the old position must not pull
+// it back through an unrelated target. Exercise both callback variants.
+static bool release_between_steps(bool with_position, bool refuse_once){
+    stage::InteractiveStage world;
+    stage::InteractiveObject ball;
+    ball.visual.id=1;ball.visual.bounds={0,0,2,2};ball.kind=stage::ObjectKind::Pickup;
+    stage::InteractiveObject behind;
+    behind.visual.id=2;behind.visual.bounds={40,10,5,10};
+    behind.kind=stage::ObjectKind::Destructible;
+    auto ahead=behind;ahead.visual.id=3;ahead.visual.bounds={105,30,2,2};
+    if(!world.add(ball)||!world.add(behind)||!world.add(ahead))return false;
+    stage::BasicPhysics physics;
+    stage::PhysicsBridge bridge;
+    auto callbacks=physics.callbacks();
+    bool refuse=false;
+    const auto position=callbacks.set_position;
+    const auto add=callbacks.add_body;
+    if(with_position){
+        callbacks.set_position=[&](std::uint64_t id,double x,double y){
+            return !refuse&&position(id,x,y);
+        };
+    }else{
+        callbacks.set_position={};
+        callbacks.add_body=[&](const stage::PhysicsBodyState& state){
+            return !refuse&&add(state);
+        };
+    }
+    if(!bridge.select(stage::PhysicsProvider::External,callbacks)||
+       !bridge.sync_stage(world)||!world.pickup(1,7,{0,0,2,2})||
+       !world.release(7,100,30,60,0))return false;
+    const double step=1.0/60.0;
+    if(refuse_once){
+        refuse=true;
+        if(bridge.advance_stage(world,step)||world.find(1)->visual.bounds.x!=100||
+           world.find(2)->health!=100||world.find(3)->health!=100)return false;
+        refuse=false;
+    }
+    for(int i=1;i<=4;++i){
+        if(!bridge.advance_stage(world,step)||physics.size()!=1||
+           world.find(1)->visual.bounds.x!=100+i||world.find(1)->visual.bounds.y!=30||
+           world.find(2)->health!=100||world.find(3)->health!=(i==4?75U:100U))return false;
+    }
+    return world.find(1)->vx==0;
+}
+
+// A raw provider step is allowed between syncs. Repeating sync with an
+// unchanged stage must not teleport a body back to its last published pose.
+static bool preserve_provider_step(){
+    stage::BasicPhysics physics;
+    stage::PhysicsBridge bridge;
+    auto callbacks=physics.callbacks();
+    callbacks.set_position={};
+    stage::InteractiveStage world;
+    stage::InteractiveObject ball;
+    ball.visual.id=4;ball.visual.bounds={0,0,2,2};
+    ball.kind=stage::ObjectKind::Pickup;ball.vx=60;
+    stage::PhysicsBodyState body;
+    return bridge.select(stage::PhysicsProvider::External,callbacks)&&
+           world.add(ball)&&bridge.sync_stage(world)&&bridge.advance(1.0/60.0)&&
+           bridge.sync_stage(world)&&bridge.read(4,body)&&body.x==1&&
+           bridge.advance_stage(world,1.0/60.0)&&world.find(4)->visual.bounds.x==2;
+}
+
 int main(){
     stage::BasicPhysics physics;stage::PhysicsBridge bridge;
     if(!bridge.select(stage::PhysicsProvider::External,physics.callbacks()))return 1;
@@ -62,5 +126,10 @@ int main(){
     if(c.set_velocity(8,0,0)||c.set_position(7,std::nan(""),0)||c.step(-1)||c.remove_body(8))return 14;
     bridge.reset();
     if(physics.size()!=0)return 15;
+    int failures=0;
+    for(bool with_position:{false,true})for(bool refuse_once:{false,true})
+        if(!release_between_steps(with_position,refuse_once))++failures;
+    if(failures)return 30+failures;
+    if(!preserve_provider_step())return 35;
     return 0;
 }

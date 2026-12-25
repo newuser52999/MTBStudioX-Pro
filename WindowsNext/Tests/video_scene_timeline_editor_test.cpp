@@ -84,5 +84,53 @@ int main()
 
     editor.clear_history();
     if (editor.can_undo() || editor.can_redo()) return 18;
+
+    // Find scenes replaces a validated candidate in one undoable operation.
+    VideoSceneList original;
+    if (!original.add({31,77,0,1000,0,"Old","Thumbnails/old.png"}) ||
+        !original.add({32,88,0,1000,1500,"Other video",""})) return 31;
+    VideoSceneTimelineEditor finder(original);
+    if (!finder.select(31) || !finder.rename_scene(32,"Other edited")) return 32;
+    finder.mark_saved();
+    auto candidate = original;
+    if (!candidate.remove(31) ||
+        !candidate.add({33,77,0,400,0,"New A",""}) ||
+        !candidate.add({34,77,400,1000,400,"New B",""})) return 33;
+    if (!finder.replace_scenes(candidate) || finder.revision()!=2U ||
+        finder.undo_depth()!=2U || !finder.is_dirty() ||
+        finder.selected_scene_id()!=0U || original.find(31) ||
+        !original.find(33) || !original.find(34) ||
+        original.find(32)->name!="Other edited") return 34;
+    if (!finder.undo() || finder.revision()!=3U || !original.find(31) ||
+        original.find(31)->thumbnail_relative_path!="Thumbnails/old.png" ||
+        original.find(33) || original.find(34) || !finder.can_redo() ||
+        finder.undo_depth()!=1U) return 35;
+    // Identical input is a no-op, including when redo is available.
+    if (finder.replace_scenes(original) || finder.revision()!=3U ||
+        !finder.can_redo() || finder.undo_depth()!=1U) return 36;
+    if (!finder.select(32) || !finder.redo() || finder.revision()!=4U ||
+        finder.selected_scene_id()!=32U || !original.find(34)) return 37;
+    if (!finder.undo()) return 38;
+    auto changed=original;
+    if (!changed.set_thumbnail(31,"Thumbnails/updated.png") ||
+        !finder.replace_scenes(std::move(changed)) || finder.can_redo() ||
+        original.find(31)->thumbnail_relative_path!="Thumbnails/updated.png" ||
+        finder.selected_scene_id()!=32U) return 39;
+    if (!finder.replace_scenes({}) || !original.scenes().empty() ||
+        finder.selected_scene_id()!=0U || !finder.undo() ||
+        !original.find(31) || !original.find(32)) return 40;
+    // Bound history even for successive whole-list changes.
+    for (unsigned i=0; i<110U; ++i) {
+        auto next=original;
+        if (!next.rename(31,std::to_string(i)) ||
+            !finder.replace_scenes(std::move(next))) return 41;
+    }
+    if (finder.undo_depth()!=100U || finder.can_redo()) return 42;
+    for (unsigned i=0; i<100U; ++i)
+        if (!finder.undo()) return 43;
+    if (finder.can_undo() || original.find(31)->name!="9") return 44;
+    for (unsigned i=0; i<100U; ++i)
+        if (!finder.redo()) return 45;
+    if (finder.can_redo() || original.find(31)->name!="109") return 46;
     return 0;
 }
