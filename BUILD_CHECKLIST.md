@@ -138,6 +138,25 @@ The native 48 kHz test played 50 minutes and the Windows harness under Wine play
 ### Pending manual Windows checks and Claude handoff
 
 - [ ] Listen to a long WAV near the beginning and end. Pause, seek, switch output devices and reopen the project. Record the Windows version, output device, sample rate and any gaps.
+  - [x] Stream ring across threads (Claude, 2026-12-25). Long WAVs reach the
+    audio callback through `Source/Core/audio_stream_buffer.hpp`, a lock-free
+    one-producer, one-consumer ring that `audio_stream_buffer_test` had only
+    checked on one thread. New `Tests/audio_stream_buffer_threads_test.cpp`
+    (CMake foreach with Threads, and smoke) checks the ring against a model
+    over 20,000 random pushes and reads at stereo and mono sizes 2 to 16
+    (partial pushes when full, underflow count, End only after the last frame,
+    no pushes after finish, reset), refuses 0 or 3 channels, a huge size and
+    null input, and runs a real decoder thread against a reader thread (every
+    frame once, in order, both channels from the same frame). It also repeats
+    the case where the reader waits on an empty ring while the writer pushes
+    its last frame and finishes at once, 2,000 times. The header needed no
+    change. The test fails on two broken copies: a relaxed write-index publish
+    (ThreadSanitizer reports the race) and End returned as soon as "finished"
+    is seen (the last frame is lost, every run). It passed under address and
+    undefined behavior sanitizers, ThreadSanitizer (20 repeat runs), C++20
+    `-Werror`, and a Linux CMake Release ctest; `check_test_registration.py`
+    clean. Still needs a PC: the listening check above, since gaps from a
+    slow disk or device switch are not modeled.
 - [ ] Align a visible flash in an MP4 with a click in a separate WAV. Check the start, a late seek and resume. Record measured drift and any visible mismatch. Check embedded audio using the LongAudio helper as well.
 - [x] Claude connected long audio import, WAV alignment and MP4 sound extraction to the editor in 5ac7cb3. The worker creates a project copy and asks before switching.
   See "Editor import and timeline editing" below.

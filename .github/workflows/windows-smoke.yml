@@ -42,6 +42,7 @@ jobs:
           atomic_file_test
           audio_asset_importer_test
           audio_mixer_test
+          audio_stream_buffer_threads_test
           audio_waveform_test
           av_drift_monitor_test
           backend_registry_test
