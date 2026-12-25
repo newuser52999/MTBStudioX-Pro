@@ -109,7 +109,7 @@ int main() {
     REQUIRE(p10.start(d, 4, v10.format()), 18);
     REQUIRE(p10.add_texture(v10, d, 7, solid(8, 8)), 19);
     std::vector<mtb::sprites::RenderSprite> sprites{
-        {{7, {10, 10, 32, 32}, {0, 0, 8, 8, 1, 0}}, 1, 0, 0, 1, 1}};
+        {{7, {10, 10, 32, 32}, {0, 0, 8, 8, 1, 0}}, 7, 0, 0, 1, 1}};
     mtb::sprites::VertexBatch batch;
     mtb::sprites::Dx12SpriteBuffer buffer;
     REQUIRE(mtb::sprites::prepare_batch(mtb::sprites::build_quads(sprites, 128, 80), batch), 20);
