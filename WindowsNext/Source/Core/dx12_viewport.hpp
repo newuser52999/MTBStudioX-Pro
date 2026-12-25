@@ -51,7 +51,7 @@ public:
   gpu_ms_=-1;failed_=false;return true;
  }
  using FrameRecorder=std::function<bool(ID3D12GraphicsCommandList*)>;
- bool clear_frame(Dx12Device& d,bool monitor=true,const FrameRecorder& record={}){
+ bool clear_frame(Dx12Device& d,bool monitor=true,const FrameRecorder& record={},bool display=true){
   if(!active()||failed_||!d.active())return false;
   if(FAILED(allocator_->Reset())||FAILED(list_->Reset(allocator_.Get(),nullptr))){failed_=true;return false;}
   if(monitor&&timestamps_)list_->EndQuery(timestamps_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0);
@@ -72,7 +72,7 @@ public:
   if(monitor&&timestamps_){list_->EndQuery(timestamps_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,1);list_->ResolveQueryData(timestamps_.Get(),D3D12_QUERY_TYPE_TIMESTAMP,0,2,readback_.Get(),0);}
   if(FAILED(list_->Close())){failed_=true;return false;}
   ID3D12CommandList* lists[]={list_.Get()};d.queue()->ExecuteCommandLists(1,lists);
-  const HRESULT hr=present();const bool idle=fence_.wait_idle(d);
+  const HRESULT hr=display?present():S_OK;const bool idle=fence_.wait_idle(d);
   gpu_ms_=-1;
   if(monitor&&idle&&readback_&&frequency_){void* raw=nullptr;D3D12_RANGE range{0,16};if(SUCCEEDED(readback_->Map(0,&range,&raw))){const auto* t=static_cast<const UINT64*>(raw);if(t[1]>=t[0])gpu_ms_=1000.0*double(t[1]-t[0])/double(frequency_);D3D12_RANGE written{0,0};readback_->Unmap(0,&written);}}
   failed_=FAILED(hr)||!idle;return !failed_;
@@ -109,6 +109,8 @@ public:
  D3D12_CPU_DESCRIPTOR_HANDLE back_buffer_rtv()const{
   D3D12_CPU_DESCRIPTOR_HANDLE h{};if(!chain_||!rtv_)return h;
   h=rtv_->GetCPUDescriptorHandleForHeapStart();h.ptr+=SIZE_T(chain_->GetCurrentBackBufferIndex())*stride_;return h;}
+ UINT64 last_signal()const{return fence_.last_signalled();}
+ UINT64 completed_signal()const{return fence_.completed_value();}
  bool frame_ready()const{return active()&&!failed_;}
  HRESULT present(){return chain_?chain_->Present(1,0):E_FAIL;}
 };

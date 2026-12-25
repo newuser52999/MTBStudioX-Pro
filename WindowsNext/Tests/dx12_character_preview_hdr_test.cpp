@@ -102,7 +102,9 @@ int main() {
     mtb::sprites::CharacterPreview preview;
     REQUIRE(preview.start_hdr(d, 96, 64, settings, 8), 12);
     REQUIRE(preview.hdr() && preview.hdr_settings().display_peak_nits == 1000.f, 13);
+    const auto before_upload = v10.swap_chain()->GetCurrentBackBufferIndex();
     REQUIRE(preview.add_texture(v10, d, 7, solid(8, 8, 200, 64, 16, 255)), 14);
+    REQUIRE(v10.swap_chain()->GetCurrentBackBufferIndex() == before_upload, 106);
     REQUIRE(preview.add_texture(v10, d, 8, solid(4, 4, 255, 255, 255, 128)), 15);
     const std::vector<mtb::sprites::RenderSprite> overlay{
         {{7, {10, 10, 32, 32}, {0, 0, 8, 8, 1, 0}}, 7, 0, 0, 1, 1},
@@ -121,6 +123,11 @@ int main() {
     REQUIRE(!preview.stage_frame(v10, d, background, {0, 0}, 1.0, scene, {}, {}, 96, 64, false, missing), 23);
     REQUIRE(v10.frame_ready(), 24);
 
+    REQUIRE(!preview.set_render_scale(0.f) && !preview.set_render_scale(1.1f), 101);
+    REQUIRE(preview.set_render_scale(.5f), 102);
+    REQUIRE(preview.stage_frame(v10, d, background, {0, 0}, 1.0, scene, {}, {}, 96, 64, false, overlay), 103);
+    REQUIRE(preview.render_width() == 48 && preview.render_height() == 32, 104);
+    REQUIRE(preview.set_render_scale(1.f), 105);
     // 3. The scene frame follows the back buffer after a viewport resize.
     REQUIRE(v10.resize(d, 128, 80), 30);
     REQUIRE(preview.stage_frame(v10, d, background, {0, 0}, 1.0, scene, {}, {}, 128, 80, false, overlay), 31);

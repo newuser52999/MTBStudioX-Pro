@@ -1,5 +1,7 @@
 #pragma once
 #include "dx12_sprite_cache.hpp"
+#include "preview_target_budget.hpp"
+#include <memory>
 #include "dx12_sprite_frame.hpp"
 #include "dx12_hdr_sprite_frame.hpp"
 #include "fighting_sprite_assets.hpp"
@@ -17,6 +19,20 @@ class CharacterPreview {
  mtb::hdr::Dx12HdrSceneFrame scene_frame_;
  mtb::hdr::OutputSettings hdr_settings_{};
  bool hdr_=false;
+ float scale_=1.f;
+ using Resource=Microsoft::WRL::ComPtr<ID3D12Resource>;
+ using Budget=graphics::PreviewTargetBudget<Resource>;
+ std::unique_ptr<Budget> budget_;
+ bool reserve_target(Dx12Device& device,UINT w,UINT h){
+  if(!budget_)return true;
+  DXGI_QUERY_VIDEO_MEMORY_INFO info{};
+  if(!device.memory(DXGI_MEMORY_SEGMENT_GROUP_LOCAL,info)||info.CurrentUsage>=info.Budget)return false;
+  auto snapshot=memory::query_host_uma_snapshot(memory::kDefaultHx470PhysicalBytes,memory::kDefaultOsReservedBytes,true);
+  snapshot.live_gpu_budget_bytes=info.Budget-info.CurrentUsage;
+  const auto desc=mtb::hdr::Dx12HdrSceneFrame::target_desc(w,h);
+  const auto bytes=device.device()->GetResourceAllocationInfo(0,1,&desc).SizeInBytes;
+  return bytes!=UINT64_MAX&&budget_->reserve(snapshot,bytes);
+ }
  // Every Dx12Viewport frame waits for the GPU, so after a frame that
  // succeeded nothing recorded into the scene frame is still in flight and it
  // may follow the back buffer's size before the next one.
@@ -24,13 +40,25 @@ class CharacterPreview {
   if(!hdr_)return true;
   auto* back=viewport.back_buffer();if(!back)return false;
   const auto d=back->GetDesc();
-  if(d.Width==scene_frame_.width()&&d.Height==scene_frame_.height())return true;
-  return d.Width<=UINT_MAX&&scene_frame_.resize(device.device(),UINT(d.Width),d.Height);
+  if(d.Width>16384)return false;
+  const UINT w=graphics::preview_side(UINT(d.Width),scale_),h=graphics::preview_side(d.Height,scale_);
+  if(!w||!h)return false;
+  if(w==scene_frame_.width()&&h==scene_frame_.height())return true;
+  const auto signal=viewport.last_signal(),completed=viewport.completed_signal();
+  if(!signal||completed!=signal)return false;
+  const bool fits=scene_frame_.width()<=d.Width&&scene_frame_.height()<=d.Height;
+  if(!reserve_target(device,w,h))return fits;
+  Resource old=scene_frame_.scene();
+  if(!scene_frame_.try_resize_after_fence(device.device(),w,h)){
+   if(budget_)budget_->cancel();
+   return fits;
+  }
+  return !budget_||budget_->commit(old,signal,completed);
  }
  bool present(Dx12Viewport& viewport,Dx12Device& device,const VertexBatch& batch,bool monitor){
   if(!hdr_)return present_sprites(viewport,device,pipeline_,buffer_,batch,cache_.textures(),cache_.slots(),monitor);
   if(viewport.format()!=mtb::hdr::Dx12HdrEncodePass::kOutputFormat||!follow_back_buffer(viewport,device))return false;
-  return present_sprites_hdr(viewport,device,scene_frame_,hdr_settings_,pipeline_,buffer_,batch,cache_.textures(),cache_.slots(),monitor);
+  return present_sprites_hdr(viewport,device,scene_frame_,hdr_settings_,pipeline_,buffer_,batch,cache_.textures(),cache_.slots(),monitor,true);
  }
  bool present_empty(Dx12Viewport& viewport,Dx12Device& device,bool monitor){
   // SDR: the viewport's clear colour. HDR: the scene's clear colour, encoded.
@@ -56,6 +84,37 @@ public:
   if(!cache_.start(device.device(),capacity)){scene_frame_.stop();pipeline_={};return false;}
   hdr_settings_=settings;hdr_=true;ready_=true;return true;
  }
+ // Switch only after viewport completion. Preserve uploaded stage and fighter assets.
+ bool change_output_after_fence(Dx12Device& device,UINT width,UINT height,const mtb::hdr::OutputSettings* settings){
+  if(!ready_||!device.active())return false;
+  if(!settings&&!hdr_)return true;
+  Dx12SpritePipeline next;
+  if(!settings){
+   if(!next.start(device.device(),DXGI_FORMAT_R8G8B8A8_UNORM))return false;
+   scene_frame_.stop();budget_.reset();hdr_=false;hdr_settings_={};
+  }else{
+   if(hdr_||!mtb::hdr::valid(*settings))return false;
+   const auto w=graphics::preview_side(width,scale_),h=graphics::preview_side(height,scale_);
+   if(!w||!h||!next.start(device.device(),mtb::hdr::Dx12HdrSceneFrame::kSceneFormat))return false;
+   D3D12_FEATURE_DATA_ARCHITECTURE arch{};
+   if(FAILED(device.device()->CheckFeatureSupport(D3D12_FEATURE_ARCHITECTURE,&arch,sizeof(arch))))return false;
+   if(arch.UMA)budget_=std::make_unique<Budget>();
+   Resource empty;
+   if(!reserve_target(device,w,h)||!scene_frame_.start(device.device(),w,h)||
+      (budget_&&!budget_->commit(empty,0,0))){
+    scene_frame_.stop();budget_.reset();return false;
+   }
+   hdr_settings_=*settings;hdr_=true;
+  }
+  pipeline_=std::move(next);
+  return true;
+ }
+ bool set_render_scale(float scale){
+  if(!graphics::preview_side(1,scale))return false;
+  scale_=scale;return true;
+ }
+ UINT render_width()const{return scene_frame_.width();}
+ UINT render_height()const{return scene_frame_.height();}
  bool hdr()const{return hdr_;}
  const mtb::hdr::OutputSettings& hdr_settings()const{return hdr_settings_;}
  // New paper white, HUD level or peak (for example after the window moves to
@@ -69,7 +128,7 @@ public:
   bool added=false;
   const bool ok=viewport.clear_frame(device,false,[&](ID3D12GraphicsCommandList* list){
    added=cache_.add(device.device(),list,id,image);return true;
-  });
+  },!hdr_); // Upload and fence without presenting an unencoded clear on a PQ chain.
   if(ok)cache_.release_staging_after_fence();
   return ok&&added;
  }
@@ -104,10 +163,11 @@ public:
  bool has_texture(std::uint64_t id)const{return cache_.contains(id);}
  bool remove_texture(Dx12Viewport& viewport,Dx12Device& device,std::uint64_t id){
  if(!ready_||!viewport.frame_ready()||!device.active()||!cache_.contains(id))return false;
- if(!viewport.clear_frame(device,false))return false;
+ if(!hdr_&&!viewport.clear_frame(device,false))return false;
+ if(hdr_&&viewport.completed_signal()!=viewport.last_signal())return false;
  return cache_.remove_after_fence(id);
  }
  // Caller must confirm queue completion or device removal before reset.
- void reset_after_fence(){cache_.reset_after_fence();scene_frame_.stop();pipeline_={};buffer_={};hdr_settings_={};hdr_=false;ready_=false;}
+ void reset_after_fence(){cache_.reset_after_fence();scene_frame_.stop();budget_.reset();scale_=1.f;pipeline_={};buffer_={};hdr_settings_={};hdr_=false;ready_=false;}
 };
 }

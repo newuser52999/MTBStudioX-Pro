@@ -31,7 +31,7 @@ inline bool record_sprites_hdr(ID3D12GraphicsCommandList* list, const hdr::Dx12H
                                ID3D12Resource* output, D3D12_CPU_DESCRIPTOR_HANDLE output_rtv,
                                const hdr::OutputSettings& settings, const Dx12SpritePipeline& pipeline,
                                const Dx12SpriteBuffer& buffer, const VertexBatch& batch,
-                               const Dx12SpriteTextures& textures, const std::vector<TextureSlot>& slots) {
+                               const Dx12SpriteTextures& textures, const std::vector<TextureSlot>& slots, bool scale_scene = false) {
     if (!list || !scene.ready() || !hdr_sprite_pipeline(pipeline)) return false;
     const bool draw = !batch.vertices.empty();
     std::vector<D3D12_GPU_DESCRIPTOR_HANDLE> handles;
@@ -39,7 +39,7 @@ inline bool record_sprites_hdr(ID3D12GraphicsCommandList* list, const hdr::Dx12H
     return scene.record(list, output, output_rtv, settings,
                         [&](ID3D12GraphicsCommandList* l, D3D12_CPU_DESCRIPTOR_HANDLE) {
                             return !draw || record_sprites(l, pipeline, buffer, batch, textures, slots);
-                        });
+                        }, scale_scene);
 }
 
 // A 10-bit Dx12Viewport frame through the scene frame. The scene frame must
@@ -48,19 +48,19 @@ inline bool present_sprites_hdr(Dx12Viewport& viewport, Dx12Device& device, cons
                                 const hdr::OutputSettings& settings, const Dx12SpritePipeline& pipeline,
                                 const Dx12SpriteBuffer& buffer, const VertexBatch& batch,
                                 const Dx12SpriteTextures& textures, const std::vector<TextureSlot>& slots,
-                                bool monitor = true) {
+                                bool monitor = true, bool scale_scene = false) {
     if (!viewport.frame_ready() || viewport.format() != hdr::Dx12HdrEncodePass::kOutputFormat || !scene.ready() ||
         !hdr_sprite_pipeline(pipeline) || !hdr::valid(settings))
         return false;
     if (auto* back = viewport.back_buffer()) {
         const auto d = back->GetDesc();
-        if (d.Width != scene.width() || d.Height != scene.height()) return false;
+        if (!scale_scene && (d.Width != scene.width() || d.Height != scene.height())) return false;
     }
     std::vector<D3D12_GPU_DESCRIPTOR_HANDLE> handles;
     if (!batch.vertices.empty() && !sprite_handles(pipeline, buffer, batch, textures, slots, handles)) return false;
     return viewport.clear_frame(device, monitor, [&](ID3D12GraphicsCommandList* list) {
         return record_sprites_hdr(list, scene, viewport.back_buffer(), viewport.back_buffer_rtv(), settings, pipeline,
-                                  buffer, batch, textures, slots);
+                                  buffer, batch, textures, slots, scale_scene);
     });
 }
 

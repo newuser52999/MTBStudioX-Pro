@@ -71,6 +71,10 @@ public:
     }
 
     // Only after the fence of every list that recorded a frame has completed.
+    // Preserve the current target and descriptors on failed budgeted resizes.
+    bool try_resize_after_fence(ID3D12Device* device, UINT w, UINT h) {
+        return ready() && device && size_ok(w,h) && create_target(device,w,h);
+    }
     // A failed resize leaves the frame stopped.
     bool resize(ID3D12Device* device, UINT width, UINT height) {
         if (!ready() || !device || !size_ok(width, height)) return false;
@@ -86,11 +90,13 @@ public:
     // fails the frame after its commands were recorded: the caller drops the
     // list (Dx12Viewport closes it and does not execute it).
     bool record(ID3D12GraphicsCommandList* list, ID3D12Resource* output, D3D12_CPU_DESCRIPTOR_HANDLE output_rtv,
-                const OutputSettings& settings, const SceneRecorder& draw_scene = {}) const {
+                const OutputSettings& settings, const SceneRecorder& draw_scene = {}, bool scale_scene = false) const {
         if (!ready() || !list || !output || !output_rtv.ptr || !valid(settings)) return false;
         const D3D12_RESOURCE_DESC od = output->GetDesc();
         if (od.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D || od.Format != Dx12HdrEncodePass::kOutputFormat ||
-            !(od.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET) || od.Width != width_ || od.Height != height_ ||
+            !(od.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET) || od.Width > kMaxSide || od.Height > kMaxSide ||
+            od.Width < width_ || od.Height < height_ ||
+            (!scale_scene && (od.Width != width_ || od.Height != height_)) ||
             od.DepthOrArraySize != 1 || od.SampleDesc.Count != 1)
             return false;
         const auto scene_rtv = rtv_->GetCPUDescriptorHandleForHeapStart();
@@ -104,7 +110,7 @@ public:
         if (draw_scene && !draw_scene(list, scene_rtv)) return false;
         transition(list, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         return pass_.record(list, srv_.Get(), srv_->GetGPUDescriptorHandleForHeapStart(), output_rtv, scene_.Get(),
-                            nullptr, output, settings);
+                            nullptr, output, settings, scale_scene);
     }
 
     // Only after the fence of every list that recorded a frame has completed.
@@ -131,9 +137,8 @@ private:
 
     static bool size_ok(UINT w, UINT h) noexcept { return w && h && w <= kMaxSide && h <= kMaxSide; }
 
-    bool create_target(ID3D12Device* device, UINT width, UINT height) {
-        D3D12_HEAP_PROPERTIES hp{};
-        hp.Type = D3D12_HEAP_TYPE_DEFAULT;
+public:
+    static D3D12_RESOURCE_DESC target_desc(UINT width, UINT height) {
         D3D12_RESOURCE_DESC rd{};
         rd.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
         rd.Width = width;
@@ -143,6 +148,13 @@ private:
         rd.Format = kSceneFormat;
         rd.SampleDesc.Count = 1;
         rd.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
+        return rd;
+    }
+private:
+    bool create_target(ID3D12Device* device, UINT width, UINT height) {
+        D3D12_HEAP_PROPERTIES hp{};
+        hp.Type = D3D12_HEAP_TYPE_DEFAULT;
+        const auto rd = target_desc(width, height);
         D3D12_CLEAR_VALUE cv{};
         cv.Format = kSceneFormat;
         for (int i = 0; i < 4; ++i) cv.Color[i] = clear_[i];
