@@ -752,6 +752,26 @@ public:
          IsDialogMessageW(window_,&message);
  }
  bool study_in_flight()const{return studying_.valid();}
+ // Chain flags are fixed before asynchronous local model startup completes.
+ // Reserve the option only for an opted-in profile. The trial itself needs
+ // a current, verified GPU plan and a healthy memory reading.
+ bool allow_clock_probe(bool diagnostic=false)const noexcept{
+  try{
+   const bool opted=gpu_enabled_&&automatic_enabled_&&options_.apply&&
+    (studying_allowed()||(initial_project_&&profile_.connect_on_start));
+   return (diagnostic||opted)&&!health_unsaved_&&!gpu_device_.empty()&&
+    !ai::v2::gpu::Health::load(directory_,gpu_device_).paused()&&
+    !ai::v2::gpu::clock_blocked(directory_,gpu_device_);
+  }catch(...){return false;}
+ }
+ bool remember_clock_failure(bool timer)const noexcept{
+  try{
+   if(!gpu_enabled_||!automatic_enabled_||!options_.apply||gpu_device_.empty()||
+      (!studying_allowed()&&!(initial_project_&&profile_.connect_on_start)))return false;
+   automatic::Writer lock(directory_/"preview-clock.lock");
+   return lock.acquired()&&ai::v2::gpu::record_clock_failure(directory_,gpu_device_,timer);
+  }catch(...){return false;}
+ }
  void detach_gpu(bool removed){
   // The user can request recovery before the next preview timer observes
   // device removal. Persist the pause before losing the adapter identity.

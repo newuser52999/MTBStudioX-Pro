@@ -27,6 +27,7 @@
 static mtb::NpuStatus npu_status=mtb::NpuStatus::Unknown;
 #include "../Core/dx12_viewport.hpp"
 #include "../Core/preview_timer.hpp"
+#include "../Core/preview_clock_trial.hpp"
 #include "../Core/dx12_image_preview.hpp"
 #include "../Core/dx12_character_preview.hpp"
 #include "../Core/dx12_resize_pipeline.hpp"
@@ -118,13 +119,9 @@ static HWND resolution_control=nullptr,width_control=nullptr,height_control=null
 static constexpr unsigned sizes[][2]={{1280,720},{1920,1080},{2560,1440},{3840,2160},{7680,4320},{10240,5760},{11520,6480}};
 static mtb::Dx12Viewport viewport;
 static mtb::PreviewTimer preview_timer;
-static bool scheduled_preview=false;
-static bool request_pacing(){
- wchar_t mode[16]{};
- const auto length=GetEnvironmentVariableW(L"MTB_DX12_FRAME_PACING",mode,16);
- scheduled_preview=length==9&&std::wstring(mode)==L"scheduled";
- return scheduled_preview||(length==8&&std::wstring(mode)==L"waitable");
-}
+static mtb::PreviewClockTrial clock_trial;
+static bool scheduled_preview=false,auto_clock=false,simulate_clock=false;
+static bool clock_fault=false,clock_saved=false;
 static WNDPROC previous_viewport_proc=nullptr;
 static std::uint64_t held_images=0,idle_ticks=0,idle_holds=0;
 static LRESULT CALLBACK preview_window_proc(HWND w,UINT m,WPARAM a,LPARAM b){
@@ -364,6 +361,26 @@ static bool start_resize_pipeline(){
  }catch(...){return false;}
 }
 static mtb::settings::Preferences preferences;
+static bool request_pacing(){
+ preview_timer.pause();
+ clock_trial={};
+ auto_clock=simulate_clock=scheduled_preview=false;
+ wchar_t mode[16]{};
+ const auto length=GetEnvironmentVariableW(L"MTB_DX12_FRAME_PACING",mode,16);
+ if(length){
+  if(length>=16)return false;
+  scheduled_preview=std::wstring(mode)==L"scheduled";
+  // Exercise the timing decision in the dedicated WARP test process
+  // without impersonating an AMD adapter or changing device history.
+  if(std::wstring(mode)!=L"adaptive")return scheduled_preview||std::wstring(mode)==L"waitable";
+  if(verify_warp){simulate_clock=true;return true;}
+ }
+ using mtb::settings::Compute;
+ auto_clock=!clock_fault&&!verify_warp&&
+    (preferences.compute==Compute::GPU||preferences.compute==Compute::Automatic)&&
+    mtb::is_radeon_890m(dx12)&&local_ai.allow_clock_probe(length!=0)&&mtb::read_uma_memory(dx12).can_resume();
+ return auto_clock;
+}
 static mtb::upscale::RenderPlan thumbnail_plan(){
  using mtb::settings::Compute;
  return preferences.compute==Compute::Automatic||preferences.compute==Compute::CPU ?
@@ -436,6 +453,18 @@ static void refresh_status(){
  text+=viewport.pacing().enabled()?L" | DXGI pacing waitable":L" | DXGI pacing standard";
  text+=L" | Deferred ticks "+std::to_wstring(viewport.pacing().deferrals());
  text+=preview_timer.active()?L" | Playback clock precise":L" | Playback clock window";
+ if(auto_clock||simulate_clock){
+  using Phase=mtb::PreviewClockTrial::Phase;
+  text+=simulate_clock?L" | WARP timing test ":L" | 890M timing ";
+  switch(clock_trial.phase()){
+   case Phase::Observe:text+=L"observing";break;
+   case Phase::Test:text+=L"trial";break;
+   case Phase::Precise:text+=L"improved";break;
+   case Phase::Rest:text+=L"cooldown";break;
+  }
+  text+=L" tests "+std::to_wstring(clock_trial.tests())+L" wins "+std::to_wstring(clock_trial.wins())+
+        L" stops "+std::to_wstring(clock_trial.stops());
+ }else if(clock_fault)text+=clock_saved?L" | Timing fallback saved":L" | Timing fallback this session";
  DXGI_QUERY_VIDEO_MEMORY_INFO local{},shared{};
  if(dx12.active()&&dx12.memory(DXGI_MEMORY_SEGMENT_GROUP_LOCAL,local))text+=L"\nLocal GPU: "+std::to_wstring(local.CurrentUsage/1048576)+L"/"+std::to_wstring(local.Budget/1048576)+L" MiB";
  else text+=L"\nLocal GPU: unavailable";
@@ -460,6 +489,9 @@ static mtb::input::PlayerInputProviders player_providers;
 static mtb::input::ControllerProfiles controller_profiles{};
 static mtb::fighting::MatchRuntime fighting_preview;
 static bool fighting_preview_active=false;
+static bool playback_active(){
+ return character_mode&&(character_playing||fighting_preview_active);
+}
 static std::vector<mtb::sprites::CharacterAnimation> fighting_animations;
 static std::uint64_t fighting_preview_frame=0;
 static double fighting_accumulator=0;
@@ -1140,7 +1172,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  if(m==WM_COMMAND&&LOWORD(a)==119&&HIWORD(a)==CBN_SELCHANGE){
   const auto i=SendDlgItemMessageW(w,119,CB_GETCURSEL,0,0);const double speeds[]={0.25,0.5,1.0,2.0,4.0};
-  if(i>=0&&i<5){character_speed=speeds[i];for(auto& c:preview_characters)c.playback.set_speed(character_speed);character_tick=std::chrono::steady_clock::now();}return 0;
+  if(i>=0&&i<5){clock_trial.pause();character_speed=speeds[i];for(auto& c:preview_characters)c.playback.set_speed(character_speed);character_tick=std::chrono::steady_clock::now();}return 0;
  }
  if(m==WM_COMMAND&&LOWORD(a)>=116&&LOWORD(a)<=118&&HIWORD(a)==BN_CLICKED){
   if(!character_mode)return 0;
@@ -1627,6 +1659,12 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
      local_ai.gpu_filters():nullptr;
   if(filters)filters->update_memory(dx12);
   else local_ai.resume_gpu_study(start,[]{return mtb::read_uma_memory(dx12);});
+  if(auto_clock||simulate_clock){
+   if(playback_active()&&viewport.pacing().enabled()&&!preview_timer.failed()&&
+      (simulate_clock||(filters&&filters->radeon()&&!filters->conserving()&&filters->last_memory().can_resume())))
+    clock_trial.tick(start,preview_timer.active());
+   else clock_trial.pause();
+  }
   mtb::gpu_lab::Incident incident;
   const double animation_delta=(std::min)(250.0,std::chrono::duration<double,std::milli>(start-character_tick).count());character_tick=start;
   if(character_mode&&fighting_preview_active&&!preview_characters.empty()){
@@ -1898,8 +1936,15 @@ int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR args,int show){
   ShowWindow(w,show);
   MSG msg{};
   for(;;){
-   const bool animate=scheduled_preview&&frame_ok&&!resizing&&character_mode&&
-       (character_playing||fighting_preview_active)&&viewport.pacing().enabled()&&!IsIconic(w);
+   if(auto_clock&&frame_ok&&(!viewport.pacing().enabled()||preview_timer.failed())){
+    auto_clock=false;
+    clock_fault=true;
+    clock_saved=local_ai.remember_clock_failure(preview_timer.failed());
+    clock_trial.pause();
+   }
+   const bool playing=frame_ok&&!resizing&&playback_active()&&viewport.pacing().enabled()&&!IsIconic(w);
+   if(!playing)clock_trial.pause();
+   const bool animate=playing&&(scheduled_preview||clock_trial.precise());
    if(!animate)preview_timer.pause();
    const HANDLE flip=viewport.pending_flip();
    // When a frame is due but DXGI is busy, wait for that slot before

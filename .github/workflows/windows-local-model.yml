@@ -96,6 +96,9 @@ jobs:
           $research = '${{ matrix.research }}'
           $env:MTB_DX12_PACING_TEST = '1'
           if ($research -eq '--online') { $env:MTB_DX12_FRAME_PACING = 'scheduled' }
+          if ('${{ matrix.os }}' -eq 'windows-2025' -and $mode -eq '--warp') {
+            $env:MTB_DX12_FRAME_PACING = 'adaptive'
+          }
           $extra = @()
           if ($research -eq '--offline' -and $mode -eq '--warp') {
             $extra = @('--interrupt-server')
@@ -109,6 +112,14 @@ jobs:
               !(Test-Path panel-captures/playback-performance-cadence.csv)) {
             throw 'Missing playback measurements'
           }
+          if ($env:MTB_DX12_FRAME_PACING -eq 'adaptive' -and
+              !(Select-String -Quiet -Path native-inference.txt -Pattern '^Playback timing = .*WARP timing test .* tests [0-9]+ wins [0-9]+ stops [0-9]+')) {
+            throw 'Missing simulated timing policy evidence'
+          }
+          $playback = if ($env:MTB_DX12_FRAME_PACING) { $env:MTB_DX12_FRAME_PACING } else { 'standard' }
+          $summary = & ./WindowsNext/tools/Measure-Playback.ps1 -Capture panel-captures -Playback $playback
+          $summary | Export-Csv -NoTypeInformation -LiteralPath panel-captures/playback.csv
+          if (!$summary.ModeMatched) { Write-Warning 'Playback used fallback. Inspect the exported rows.' }
           if ($extra.Count -and !(Select-String -Quiet -Path native-inference.txt -Pattern '^PASS interrupted local inference')) {
             throw 'Missing server recovery evidence'
           }

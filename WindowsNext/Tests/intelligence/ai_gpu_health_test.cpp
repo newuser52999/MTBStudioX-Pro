@@ -118,6 +118,21 @@ int main(){
     {
         lab::Writer lock(dir/"automatic.lock");
         CHECK(lock.acquired()&&!lab::protect(dir,shortage)&&!fs::exists(path));
+        CHECK(!gpu::clock_blocked(dir,work.device,1000));
+        CHECK(gpu::record_clock_failure(dir,work.device,false,1000));
+        CHECK(gpu::clock_blocked(dir,work.device,999));
+        CHECK(gpu::clock_blocked(dir,work.device,87399));
+        CHECK(!gpu::clock_blocked(dir,work.device,87400));
+        CHECK(!gpu::clock_blocked(dir,"Test adapter / driver 2",1000));
+        CHECK(gpu::record_clock_failure(dir,work.device,true,87400));
+        CHECK(gpu::clock_blocked(dir,work.device,87400));
+        CHECK(!state().paused()&&!fs::exists(path));
+        auto foreign=gpu::Health::path(dir,"driver 3").replace_extension(".clock");
+        fs::copy_file(gpu::Health::path(dir,work.device).replace_extension(".clock"),foreign);
+        CHECK(gpu::clock_blocked(dir,"driver 3",200000));
+        std::ofstream(foreign,std::ios::binary)<<"broken";
+        CHECK(gpu::clock_blocked(dir,"driver 3",200000));
+        CHECK(!gpu::record_clock_failure(dir,{},false,1000));
         for(unsigned n=0;n<12;++n)CHECK(gpu::record_pressure(dir,work.device,1000));
         CHECK(gpu::load_pressure(dir,work.device,1000).strikes==5);
         CHECK(!gpu::load_pressure(dir,work.device,999).strikes);

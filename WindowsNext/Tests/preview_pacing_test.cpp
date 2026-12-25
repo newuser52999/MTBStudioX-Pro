@@ -1,3 +1,4 @@
+#include "../Source/Core/preview_clock_trial.hpp"
 #include "../Source/Core/preview_pacing.hpp"
 #include "../Source/Core/frame_history.hpp"
 #include <iostream>
@@ -25,6 +26,65 @@ int main(){
  clock.pause();
  CHECK(!clock.running()&&clock.next(now+hours(1))==period&&clock.skipped()==4);
  CHECK(clock.next(now)==period);
+ // Real-time promotion requires both fewer late updates and lower
+ // total excess. A paused, interrupted or healthy animation stays ordinary.
+ using Trial=mtb::PreviewClockTrial;
+ using Phase=Trial::Phase;
+ Trial trial;
+ auto stamp=now;
+ auto sample=[&](unsigned count,int ms){
+  while(count--){
+   stamp+=milliseconds(ms);
+   trial.tick(stamp,trial.precise());
+  }
+ };
+ sample(61,16);
+ CHECK(trial.phase()==Phase::Observe);
+ sample(5,30);sample(55,17);
+ CHECK(!trial.precise());
+ sample(6,30);sample(54,17);
+ CHECK(trial.phase()==Phase::Test);
+ sample(60,16);
+ CHECK(trial.phase()==Phase::Precise);
+ sample(60,30);
+ CHECK(trial.phase()==Phase::Precise);
+ sample(60,17);
+ sample(60,30);
+ CHECK(trial.phase()==Phase::Precise);
+ sample(60,30);
+ CHECK(trial.phase()==Phase::Rest);
+ CHECK(trial.tests()==1&&trial.wins()==1&&trial.stops()==1);
+ trial.pause();
+ sample(60,30);
+ CHECK(trial.phase()==Phase::Rest);
+ stamp+=seconds(30);
+ sample(61,30);
+ CHECK(trial.phase()==Phase::Test);
+ sample(60,26); // Lower excess alone is insufficient.
+ CHECK(trial.phase()==Phase::Rest);
+ stamp+=seconds(30);
+ sample(61,30);
+ sample(59,30);sample(1,25); // One fewer late tick alone is insufficient.
+ CHECK(trial.phase()==Phase::Rest);
+ stamp+=seconds(30);
+ sample(61,30);
+ sample(59,16);
+ trial.pause();
+ CHECK(!trial.precise());
+ sample(60,30);
+ CHECK(!trial.precise());
+ sample(1,30);
+ CHECK(trial.precise());
+ sample(1,251);
+ CHECK(!trial.precise());
+ sample(61,30);
+ trial.tick(stamp+milliseconds(16),false);
+ CHECK(!trial.precise());
+ sample(61,30);
+ CHECK(trial.precise());
+ trial.tick(now,true);
+ CHECK(!trial.precise());
+ std::cout<<"PASS clock baseline, improvement, stability, regression, interruption, cooldown and fallback\n";
  Gate gate;
  CHECK(gate.admit(Poll::Busy,now)&&!gate.waiting());
  gate.reset(true);

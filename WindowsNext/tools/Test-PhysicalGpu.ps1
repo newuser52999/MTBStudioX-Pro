@@ -6,6 +6,7 @@ param(
     [string]$OutputDirectory,
     [switch]$RequireRadeon890M,
     [switch]$Require32GiB,
+    [ValidateSet('standard','waitable','scheduled','adaptive')][string]$Playback,
     [switch]$Offline
 )
 $ErrorActionPreference = 'Stop'
@@ -52,6 +53,8 @@ if ($Require32GiB -and $installed -ne 32GB) {
     throw 'Could not confirm exactly 32 GiB of installed system RAM. See system.csv.'
 }
 $priorTarget = $env:MTB_DX12_REQUIRE_RADEON_890M
+$priorProbe = $env:MTB_DX12_PACING_TEST
+$priorPacing = $env:MTB_DX12_FRAME_PACING
 Push-Location -LiteralPath $root
 try {
     if ($RequireRadeon890M) { $env:MTB_DX12_REQUIRE_RADEON_890M = '1' }
@@ -65,6 +68,10 @@ try {
     }
     if ($RequireRadeon890M -and (!$selected -or !$uma -or !$policy)) {
         throw 'The selected DirectX 12 adapter did not verify as a Radeon 890M with unified memory.'
+    }
+    if ($Playback) {
+        $env:MTB_DX12_PACING_TEST = '1'
+        $env:MTB_DX12_FRAME_PACING = $Playback.ToLowerInvariant()
     }
     $research = if ($Offline) { '--offline' } else { '--online' }
     & $gui $editor (Resolve-Path -LiteralPath $ModelPath).Path (Join-Path $OutputDirectory 'captures') $research --hardware |
@@ -83,8 +90,19 @@ try {
     if ($RequireRadeon890M -and !(Select-String -Path $editorLog -Pattern '^Editor memory policy = Radeon 890M UMA adaptive .*RAM available MiB [1-9].*DXGI free MiB [1-9]')) {
         throw 'The editor did not demonstrate live Radeon 890M memory telemetry in adaptive mode.'
     }
+    if ($Playback) {
+        $summary = & (Join-Path $PSScriptRoot 'Measure-Playback.ps1') -Capture (Join-Path $OutputDirectory 'captures') -Playback $Playback
+        $summary | Export-Csv -NoTypeInformation -LiteralPath (Join-Path $OutputDirectory 'playback.csv')
+        $summary | Format-List | Out-Host
+        if (!$summary.ModeMatched) { throw 'Playback fell back. See playback.csv and inference.txt.' }
+        if ($Playback -eq 'adaptive' -and !(Select-String -LiteralPath $editorLog -Pattern '^Playback timing = .*890M timing .* tests [0-9]+ wins [0-9]+ stops [0-9]+')) {
+            throw 'No Radeon adaptive clock evidence. Check driver, memory and pacing status.'
+        }
+    }
     Write-Host 'PASS physical Direct3D 12 rendering and real local inference.'
 } finally {
     $env:MTB_DX12_REQUIRE_RADEON_890M = $priorTarget
+    $env:MTB_DX12_PACING_TEST = $priorProbe
+    $env:MTB_DX12_FRAME_PACING = $priorPacing
     Pop-Location
 }

@@ -132,6 +132,12 @@ struct Editor {
    Sleep(7);
   }
   require(count>100&&changes>20,"animation stopped during responsiveness test");
+  wchar_t raw[4096]{};
+  SendMessageW(GetDlgItem(main,3221),WM_GETTEXT,std::size(raw),reinterpret_cast<LPARAM>(raw));
+  const std::wstring status(raw);
+  const auto timing=status.find(L"DXGI pacing ");
+  if(timing!=std::wstring::npos)
+   std::wcout<<L"Playback timing = "<<status.substr(timing,status.find(L'\n',timing)-timing)<<std::endl;
   require(PostMessageW(main,WM_COMMAND,103,0)!=FALSE,"export stress command");
   dialog_result(L"performance.csv");
   for(const auto* file:{L"performance.csv",L"performance-stages.csv",L"performance-cadence.csv"}){

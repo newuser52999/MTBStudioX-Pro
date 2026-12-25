@@ -120,6 +120,34 @@ struct Health {
     }
 };
 
+// An unsupported flip signal or a failed timer is independent of shader
+// correctness. Retry after a day, or immediately on a different driver.
+inline bool clock_blocked(const std::filesystem::path& dir,const std::string& device,
+                          std::int64_t at=PressureHistory::utc()){
+    if(dir.empty()||device.empty()||at<=0)return true;
+    const auto path=Health::path(dir,device).replace_extension(".clock");
+    std::error_code ec;
+    if(!std::filesystem::exists(path,ec)&&!ec)return false;
+    std::string payload;
+    if(!learning_detail::read_checked(path,"MTBPREVIEWCLOCK",payload,4096))return true;
+    std::istringstream in(payload);
+    in.imbue(std::locale::classic());
+    std::string saved,reason;
+    std::int64_t last=0;
+    if(!(in>>last>>reason>>std::quoted(saved))||saved!=device||last<=0||
+       (reason!="timer"&&reason!="flip")||in.peek()!=std::char_traits<char>::eof())return true;
+    return at<last||at-last<86400;
+}
+inline bool record_clock_failure(const std::filesystem::path& dir,const std::string& device,
+                                 bool timer,std::int64_t at=PressureHistory::utc()){
+    if(dir.empty()||device.empty()||at<=0)return false;
+    std::ostringstream data;
+    data.imbue(std::locale::classic());
+    data<<at<<(timer?" timer ":" flip ")<<std::quoted(device);
+    return learning_detail::atomic_write(Health::path(dir,device).replace_extension(".clock"),
+        learning_detail::wrap("MTBPREVIEWCLOCK",data.str()));
+}
+
 // Advisory only. A missing or invalid pressure record must neither pause a
 // device nor clear the independent exclusions in its .health file.
 inline std::filesystem::path pressure_path(const std::filesystem::path& dir,const std::string& device){

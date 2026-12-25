@@ -298,3 +298,62 @@ Keep the example server running. From the repository root after building the sta
 This test uses the actual panel, model discovery and WinHTTP transport. It asks the same question twice with different saved evidence, checks for `LANTERN-742` then `COBALT-915`, requires the model and evidence ID in the source list, and verifies that disconnect survives reopening. A model that ignores the evidence fails the test. To verify full application startup separately, close WindowsNext after connecting with **Connect on startup** checked, relaunch it, and check **Local AI** for the ready status and store counts before asking a question.
 
 The desktop studies use built-in CPU algorithms and approved DirectX 12 shader templates. Approval of outside research, general-purpose benchmarks and deployment of implementation changes remain separate operations.
+
+### Adaptive preview timing on Radeon 890M
+
+With **Auto-learn**, **GPU tests**, **Apply** and local startup enabled,
+restart the editor with Automatic or GPU compute. At swap-chain creation
+the editor checks for a physical, local AMD Radeon 890M with UMA, a healthy
+device record, free system memory and local DXGI budget. Windows reports
+shared memory through overlapping counters. The editor checks each budget
+independently. It never assumes that 32 GiB is dedicated video memory.
+
+The waitable swap chain allows one outstanding frame. While DXGI is busy
+the editor continues processing messages. Repeated preview requests share
+one pending tick. A signal permits a presentation. Resource reuse still
+requires the DirectX draw fence. A busy signal that remains unavailable for
+100 ms falls back to ordinary synchronized presentation.
+
+Once a verified local GPU plan is active, continuous animation measures
+60 intervals between admitted updates, including held images. Six or more
+gaps over 25 ms start a 60-interval trial of a high-resolution one-shot
+timer at 60 Hz. The timer must reduce the count of those gaps and cut the
+sum of time above 16.667 ms by at least 20 percent.
+Two consecutive windows losing that advantage revert to the window timer.
+A rejected trial or regression waits 30 seconds before a new comparison.
+A pause, minimize, speed change, memory shortage or interruption over 250 ms
+discards the timing comparison. Missed slots advance without catch-up draws.
+A successful clock choice is measured again on each session. A failed timer
+or flip signal suppresses automatic probing for 24 hours on that adapter and
+driver if its .clock record can be saved. A malformed record blocks probing.
+Shader exclusions and memory-pressure history remain independent.
+
+Export CSV writes performance-cadence.csv alongside the frame and stage
+files. The last 240 submitted frames are retained. Sequence counts submissions
+since the monitor reset. Interval measures elapsed time between completions,
+including intentional holds. Ready is the wait for the submitted update.
+The optional last-present, displayed-present and refresh counters come from
+DXGI. None of these columns measures the time photons reach a screen.
+
+For a hardware-only check, use a clean interactive Windows account and
+the unpacked package. The following test requests the adaptive swap chain
+before the driver enables and verifies local AI in the fresh profile.
+
+```powershell
+.\Test-PhysicalGpu.ps1 -RequireRadeon890M -Require32GiB -Offline -Playback adaptive
+```
+
+The script records real CPU Qwen responses, driver details, a ten-second
+4x playback run and playback.csv. Review the Playback timing line in
+inference.txt for trials, wins and stops. A healthy baseline may need zero
+trials. For a forced control, select standard, waitable or scheduled in a
+separate test account. The same three values of MTB_DX12_FRAME_PACING
+override automatic selection for diagnostics. Clear the environment variable
+to resume normal startup. The dedicated WARP verification process can
+simulate timing decisions using adaptive. It cannot enable Radeon hardware
+policy or write a Radeon clock result.
+
+To review a saved sample, run Measure-Playback.ps1 with -Capture pointing to
+the captures directory and -Playback matching the test. Completion gaps and
+work plus admission cover the retained rows. Query time measures a synchronous
+read of the frame label. Observed changes can miss intermediate frames.

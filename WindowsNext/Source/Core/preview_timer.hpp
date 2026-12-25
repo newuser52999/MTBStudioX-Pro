@@ -20,6 +20,7 @@ public:
  PreviewTimer(const PreviewTimer&)=delete;
  PreviewTimer& operator=(const PreviewTimer&)=delete;
  ~PreviewTimer(){if(timer_)CloseHandle(timer_);}
+ bool failed()const{return failed_;}
  bool active()const{return deadlines_.running();}
  bool overdue()const{return armed_&&deadlines_.overdue();}
  std::uint64_t skipped()const{return deadlines_.skipped();}
