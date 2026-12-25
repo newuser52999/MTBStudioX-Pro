@@ -135,7 +135,7 @@ public:
   bool added=false;
   const bool ok=viewport.clear_frame(device,false,[&](ID3D12GraphicsCommandList* list){
    added=cache_.add(device.device(),list,id,image);return true;
-  },!hdr_); // Upload and fence without presenting an unencoded clear on a PQ chain.
+  },false); // Upload and fence only: presenting here would flash a blank frame.
   if(ok)cache_.release_staging_after_fence();
   return ok&&added;
  }
@@ -170,8 +170,8 @@ public:
  bool has_texture(std::uint64_t id)const{return cache_.contains(id);}
  bool remove_texture(Dx12Viewport& viewport,Dx12Device& device,std::uint64_t id){
  if(!ready_||!viewport.frame_ready()||!device.active()||!cache_.contains(id))return false;
- if(!hdr_&&!viewport.clear_frame(device,false))return false;
- if(hdr_&&viewport.completed_signal()!=viewport.last_signal())return false;
+ // Every viewport submission waits for the GPU; nothing is drawn or presented here.
+ if(viewport.completed_signal()!=viewport.last_signal())return false;
  return cache_.remove_after_fence(id);
  }
  // Caller must confirm queue completion or device removal before reset.
