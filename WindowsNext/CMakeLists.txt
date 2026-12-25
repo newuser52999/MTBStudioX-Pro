@@ -1000,6 +1000,7 @@ if(BUILD_TESTING)
    play_camera_bounds
    play_camera_fuzz
    play_exit_gesture
+   play_hurt_feedback
    play_input_map
    play_view_fit
    processing_stats
@@ -1018,6 +1019,7 @@ if(BUILD_TESTING)
    sprite_atlas
    sprite_character_set
    sprite_face_toward
+   sprite_frame_timing
    sprite_playback
    stage_background
    stage_camera_transition_cancel
@@ -1044,6 +1046,7 @@ if(BUILD_TESTING)
    stage_door_timing
    stage_platform_timing
    stage_physics_basic
+   stage_physics_step_failure
    stage_play
    stage_play_editor_soak
    stage_play_hazard
@@ -1083,6 +1086,7 @@ if(BUILD_TESTING)
    timeline_viewport_shared_decoder
    timeline_viewport_windows_video
    transport_transit
+   transport_transit_backlog
    transport_world
    transport_world_reference
    utf8_text_file

@@ -2520,6 +2520,37 @@ full suite still need verification after GitHub Actions billing is restored.
     (the step is below one unit in the last place); `add_road` accepts such
     values as before.
   - Windows PC: nothing to check by hand; Windows CI runs the new test.
+- [x] (2026-12-25) `TransitScheduler` stopped the whole city for good in two
+  cases. A line added to a running city with the default first departure (0)
+  owed a bus for every gap since the start; once that was more than 16 (the
+  batch limit), every later frame was refused, so no vehicle moved again. A
+  line with a gap under 1/60 s went over the limit on every 0.25 s frame the
+  same way. `add_line` now starts a line whose first departure is already
+  past at the current time (as `set_enabled` already did for a line switched
+  back on) and refuses gaps under 1/60 s (one bus a frame at 60 Hz; a 0.25 s
+  frame then sends at most 16). A refused dispatch still leaves the world
+  and timetable unchanged.
+  - Files: `Source/Core/transport_transit.hpp` (`add_line`,
+    `min_departure_interval`).
+  - New `Tests/transport_transit_backlog_test.cpp` (CMake foreach list and
+    windows-smoke list): a line added after 100 s sends one bus, not 100, and
+    both lines keep their timetable; a future first departure is kept, a past
+    one moves to now; 0.001 s, 1/61 s, zero, negative and NaN gaps refused,
+    1/60 s accepted with never more than 16 buses a frame over 100 s; one bus
+    each 60 Hz frame, 600 in 1,200 frames at 120 Hz; a switched-off line added
+    late starts when switched on; through `SimMakeRuntime` a late line keeps
+    the city moving. Fails on the old header (16 failed checks).
+    `transport_transit_test` and `sim_make_runtime_test` used a 0.001 s line
+    to reach the refused-frame rollback; they now check that add_line refuses
+    it and reach the rollback with a bus id already on the map.
+  - Tests run on Linux with g++ C++20 `-fsanitize=address,undefined -UNDEBUG`:
+    the new test, `transport_transit`, `sim_make_runtime`,
+    `gameplay_runtime_audio`, `transport_world`, `transport_world_reference`
+    and `transport_economy` pass; C++17 `-Wpedantic -Werror` syntax check;
+    Linux CMake Release build and CTest of the three transit targets;
+    `check_test_registration.py` clean (288 files, 195 smoke targets).
+  - [ ] Windows PC: nothing to check by hand (SIM MAKE transit has no editor
+    panel yet); Windows CI runs the new smoke target.
 
 ### Stage ZIP export: same folder, same archive (Claude, 2026-12-19)
 - [x] `write_stage_zip` wrote entries in whatever order the file system
@@ -2740,6 +2771,91 @@ full suite still need verification after GitHub Actions billing is restored.
     check; `check_test_registration.py` clean (284 files, 191 smoke targets).
   - [ ] Windows PC: ride a back-and-forth lift for a few trips in play mode;
     it should look the same, and the rider should not creep off over time.
+
+### Hurt shake and red edge last their quarter second (Claude, 2026-12-25)
+- [x] The stage play window's screen shake counted down with a plain
+  subtraction, so it carried the same rounding residue as the timers above:
+  364 of 900 rate and length pairs ran a frame over, and the 0.25 s hurt
+  shake at 60 Hz was on 16 frames, not 15. Restarting (R / Start) or a stage
+  recovery also left a running shake and red edge on the fresh start, since
+  only the health baseline was cleared there.
+  - Files: `Source/AppShell/play_camera.hpp` (`Shake` counts down with
+    `mtb::gameplay::count_down`, new `Shake::stop`, new `HurtFeedback` holding
+    the shake, red edge and last health), `Source/AppShell/stage_play_window.hpp`
+    (uses `HurtFeedback`; restart, recovery and reopen call `reset()`).
+  - New `Tests/play_hurt_feedback_test.cpp` (CMake foreach list and
+    windows-smoke list): 15 rates times 60 whole-frame lengths end on their
+    frame; still and exactly 0 once over; a shake started after five hours of
+    frames; a hit flashes 15 frames at 60 Hz; half-point losses, gains and the
+    first frame after a reset never flash; reset mid-flash clears both and a
+    respawn to full health is not a hit; NaN, negative and infinite frame times
+    and NaN health; 500 runs of uneven 1/240 s steps end exactly at 0.25 s.
+    The old header ran 364 pairs over (the new test does not compile against
+    it, as `HurtFeedback` is new).
+  - Tests run on Linux with g++ C++17 `-fsanitize=address,undefined
+    -UNDEBUG`: the new test, `play_camera`, `play_camera_bounds`,
+    `play_camera_fuzz`, `gameplay_frame_timer` and `stage_edit_history_edge`
+    all pass; C++20 `-Wpedantic -Werror` syntax check; Linux CMake Release
+    build and CTest of the new target; `check_test_registration.py` clean
+    (285 files, 192 smoke targets). `stage_play_window.hpp` is Win32 and was
+    not compiled here; Windows CI builds it.
+  - [ ] Windows PC: in the platformer take a hit, then press R while the
+    screen is still shaking; the restart should start still, with no red edge.
+
+### Sprite animation frames flip on their frame (Claude, 2026-12-25)
+- [x] `Playback::step` added delta times speed a frame, so sprite time carried
+  the same rounding residue as the gameplay timers above. Frame durations are
+  whole milliseconds, and a boundary reached as 99.99999999999999 ms showed the
+  old frame one frame longer: 1,737 of 102,456 frame checks over 15 rates and
+  18 frame lengths were a frame late, and a one-shot animation such as an
+  attack ended a frame late in 33 of 270 pairs. Within a microsecond of a whole
+  millisecond now counts as on it, and a loop within a microsecond of its end
+  wraps to 0. Other times (0.25 ms steps, seeks to 42.5 ms) are untouched.
+  - Files: `Source/Core/sprite_playback.hpp` (`Playback::snap`, `step`).
+  - New `Tests/sprite_frame_timing_test.cpp` (CMake foreach list and
+    windows-smoke list): every frame of 4 s at each rate and frame length
+    matches whole-millisecond time; one-shot ends on its frame; a 100 ms attack
+    at 60 Hz completes on frame 6 and returns to idle at 0; ten minutes at
+    60 Hz lands back on 0 exactly; half speed; zero and fractional steps; bad
+    steps refused. Fails on the old header (4 failed checks).
+  - Tests run on Linux with g++ C++17 `-fsanitize=address,undefined
+    -UNDEBUG`: the new test, `sprite_playback`, `sprite_animation_binding`,
+    `sprite_animation_controller`, `sprite_scene`, and `sprite_character_set`
+    (C++20), all pass; C++20 `-Wpedantic -Werror` syntax check;
+    `check_test_registration.py` clean (286 files, 193 smoke targets).
+  - [ ] Windows PC: in the character preview, play a walk cycle and an attack
+    at 60 Hz and 144 Hz; frames should change evenly and the attack should
+    hand back to idle without a held last frame.
+
+### Physics world step: a refused step no longer leaves a backlog (Claude, 2026-12-25)
+- [x] `PhysicsBridge::advance` kept the time it had not stepped when the
+  provider refused (or threw on) a world step. The next frame then ran the whole
+  backlog at once: a normal 1/60 s frame ran 15 steps (a quarter-second jump)
+  and still reported failure, and with slow 0.25 s frames every later call
+  failed for good. Survival's `BridgeMotion` keeps one bridge across level
+  restarts, so the stale time also moved the player two steps on the first
+  frame after a fallback and restart. A refused step now drops the queued time;
+  the 15-step cap (unreachable for dt <= 0.25) drops it too instead of keeping
+  a backlog. Normal frames are unchanged.
+  - Files: `Source/Core/stage_physics_bridge.hpp` (`advance`).
+  - New `Tests/stage_physics_step_failure_test.cpp` (CMake foreach list and
+    windows-smoke list): 600 frames at 60 Hz and 1200 at 120 Hz give 600 steps;
+    0.25 s frames run 15 steps; slow frames after a refusal succeed again; a
+    normal frame after a refusal (at the first, a middle or a thrown step) runs
+    one step; refused NaN, negative and over-long times keep the queued half
+    step; with `BasicPhysics` a 60 units/s body moves 1 unit, not 15, on the
+    frame after a refusal. Fails on the old header (10 failed checks).
+  - Tests run on Linux with g++ C++20 `-fsanitize=address,undefined -UNDEBUG`:
+    the new test, `stage_physics_bridge`, `stage_physics_basic`,
+    `physics_character_cancel`, `platformer_physics_character`,
+    `survival_physics_character`, `stage_play`, `stage_play_recovery`,
+    `stage_play_lift`, `survival_play`, `survival_play_edge`,
+    `survival_runtime`, `stage_checkpoint_rollback` and
+    `fighting_physics_runtime` all pass; C++20 `-Wpedantic -Werror` syntax
+    check; Linux CMake Release build and CTest of the new target;
+    `check_test_registration.py` clean (287 files, 194 smoke targets).
+  - [ ] Windows PC: nothing new to try by hand (a refused step needs a faulty
+    provider); Windows CI runs the new smoke target.
 
 ### Clone Mode workspace recovery (Codex handoff 2026-12-15) • Claude
 

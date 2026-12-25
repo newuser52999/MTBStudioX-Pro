@@ -22,14 +22,24 @@ public:
  double elapsed()const{return elapsed_;}
  // Vehicles sent out so far, those that have arrived and gone included.
  std::uint64_t departures()const{return next_vehicle_id_-first_vehicle_id_;}
- bool add_line(const TransportWorld& world,const TransitLine& line) {
+ // The shortest gap between departures: one bus a frame at 60 Hz. A longest
+ // frame (0.25 s) then sends at most 16, the batch limit. Before, a shorter
+ // gap was accepted but every later frame went over the limit and was
+ // refused, so the whole city stopped moving for good.
+ static constexpr double min_departure_interval=1.0/60.0;
+ // A line whose first departure is already past starts now, as a line
+ // switched back on does, instead of replaying the service it missed. Before,
+ // a line added to a running city with the default first departure (0) owed
+ // a bus for every gap since the start; more than 16 refused every frame.
+ bool add_line(const TransportWorld& world,TransitLine line) {
   if(!line.id||!line.start_node||!line.destination_node||line.start_node==line.destination_node||
-     !std::isfinite(line.departure_interval)||line.departure_interval<=0||
+     !std::isfinite(line.departure_interval)||line.departure_interval<min_departure_interval||
      !std::isfinite(line.next_departure)||line.next_departure<0||
      !std::isfinite(line.max_speed)||line.max_speed<=0||!line.passenger_capacity)return false;
   std::vector<std::uint64_t> route;
   if(!world.find_route(line.start_node,line.destination_node,route))return false;
   for(const auto& existing:lines_)if(existing.id==line.id)return false;
+  if(line.next_departure<elapsed_)line.next_departure=elapsed_;
   lines_.push_back(line);return true;
  }
  bool set_enabled(std::uint64_t id,bool enabled) {

@@ -28,8 +28,8 @@ inline bool restart_held=false;
 inline mtb::play_input::ExitGesture exit_gesture; // Esc, or hold Back on the pad
 inline HWND window_handle=nullptr;
 inline play_camera::FollowCamera camera;
-inline play_camera::Shake shake;
-inline double play_seconds=0,hurt_flash=0,last_health=-1;
+inline play_camera::HurtFeedback hurt;
+inline double play_seconds=0;
 inline blueprint_play::Driver blueprint_driver;
 inline blueprint_runtime::ProjectBlueprints blueprints; // the project's own graphs; idle in the test level
 
@@ -105,7 +105,7 @@ inline void follow_player(double seconds){
 inline void draw(HDC dc){
     const auto& p=game.player();
     if(!camera.placed())follow_player(0);
-    const double cx=camera.x()+shake.offset_x(),cy=camera.y()+shake.offset_y();
+    const double cx=camera.x()+hurt.shake().offset_x(),cy=camera.y()+hurt.shake().offset_y();
 
     backdrop(dc,cx,cy);
     for(const auto& o:game.stage().objects()){
@@ -183,7 +183,7 @@ inline void draw(HDC dc){
     if(!blink){
         const double px=p.x-cx,py=p.y-cy;
         ellipse(dc,px-2,py+StagePlay::player_height-3,StagePlay::player_width+4,6,RGB(10,10,18)); // shadow
-        const COLORREF body=hurt_flash>0?RGB(255,140,140):RGB(235,235,245);
+        const COLORREF body=hurt.flash()>0?RGB(255,140,140):RGB(235,235,245);
         fill(dc,px,py,StagePlay::player_width,StagePlay::player_height,shade(body,.75));
         fill(dc,px+1,py+1,StagePlay::player_width-2,StagePlay::player_height-2,body);
         fill(dc,px+(game.facing()>0?15:3),py+9,6,6,RGB(30,30,50));
@@ -229,8 +229,8 @@ inline void draw(HDC dc){
         text(dc,190,120,L"Level complete!  Press R to play again");
     }
     // A red edge for a moment after a hit.
-    if(hurt_flash>0){
-        const COLORREF red=RGB(200,30,30);const double t=4*hurt_flash/.25;
+    if(hurt.flash()>0){
+        const COLORREF red=RGB(200,30,30);const double t=4*hurt.flash_amount();
         fill(dc,0,0,view_width,t,red);fill(dc,0,view_height-t,view_width,t,red);
         fill(dc,0,0,t,view_height,red);fill(dc,view_width-t,0,t,view_height,red);
     }
@@ -269,17 +269,14 @@ inline void tick(HWND window){
     const bool restarting=restart&&!restart_held;
     if(restarting&&!game.restart())return;
     restart_held=restart;
-    if(restarting){camera.reset();last_health=-1;blueprint_driver.reset();if(blueprints.running())blueprints.restart();}
+    if(restarting){camera.reset();hurt.reset();blueprint_driver.reset();if(blueprints.running())blueprints.restart();}
     // The graphs see this frame's stage first, then move the player with it.
     blueprints.tick();
-    if(!game.update(seconds,blueprint_driver.apply(input,blueprints.take_commands()))){game.recover();camera.reset();last_health=-1;} // the same stage, not the test level
+    if(!game.update(seconds,blueprint_driver.apply(input,blueprints.take_commands()))){game.recover();camera.reset();hurt.reset();} // the same stage, not the test level
     // Feel: a shake and a red edge when hurt, time for things that bob and pulse.
     const double frame=std::clamp(seconds,0.0,.25);
     play_seconds+=frame;follow_player(frame);
-    shake.advance(frame);hurt_flash=(std::max)(0.0,hurt_flash-frame);
-    const double health=game.health().current();
-    if(last_health>=0&&health<last_health-0.5){shake.start(6,.25);hurt_flash=.25;}
-    last_health=health;
+    hurt.advance(frame,game.health().current());
     InvalidateRect(window,nullptr,FALSE);
 }
 
@@ -321,7 +318,7 @@ inline bool open(HINSTANCE instance,const mtb::stage::InteractiveStage* objects=
     if(!window_handle)return false;
     last_tick=std::chrono::steady_clock::now();
     exit_gesture.reset();
-    camera.reset();last_health=-1;hurt_flash=0;
+    camera.reset();hurt.reset();
     if(!SetTimer(window_handle,1,15,nullptr)){DestroyWindow(window_handle);return false;}
     blueprint_driver.reset();
     if(loaded&&!project_folder.empty())blueprints.start(project_folder,{

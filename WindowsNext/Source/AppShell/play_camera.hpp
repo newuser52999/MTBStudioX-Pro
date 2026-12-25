@@ -3,6 +3,7 @@
 // window. The camera leads the player in the direction they face, follows them
 // up and down tall stages, eases rather than jumps, and cuts straight to them
 // after a respawn or anything else that moves them a long way at once.
+#include "../Core/frame_countdown.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -88,7 +89,9 @@ public:
 };
 
 // A short shake when the player is hurt. The offset is deterministic so it can
-// be tested, and it dies away to nothing.
+// be tested, and it dies away to nothing. It counts down with
+// mtb::gameplay::count_down: a plain subtraction left about 1e-17 s after 15
+// steps of 1/60, so a 0.25 s shake ran a 16th frame.
 class Shake {
  double left_=0,length_=0,strength_=0,time_=0;
 public:
@@ -98,13 +101,41 @@ public:
  }
  void advance(double dt){
   if(!std::isfinite(dt)||dt<0)return;
-  time_+=dt;left_=(std::max)(0.0,left_-dt);
+  time_+=dt;
+  left_=mtb::gameplay::count_down(left_,dt);
   if(left_<=0)strength_=0;
  }
+ void stop(){left_=0;length_=0;strength_=0;}
  bool active()const{return left_>0;}
  double amount()const{return length_>0?strength_*(left_/length_):0;}
  double offset_x()const{return amount()*std::sin(time_*71.0);}
  double offset_y()const{return amount()*std::cos(time_*53.0)*.6;}
+};
+
+// What the play window shows when the player is hurt: a shake and a red edge
+// that fade over a quarter second. A drop in health of more than half a point
+// since the last frame counts as a hurt. Restarting, recovering the stage or
+// reopening the window calls reset(), so neither carries over to a fresh start
+// and a respawn's full health is not compared with the health before it.
+class HurtFeedback {
+ Shake shake_;
+ double flash_=0,last_health_=-1;
+public:
+ static constexpr double length=.25,strength=6;
+ // dt is the frame's time (already clamped by the window), health the
+ // player's health after the frame's update.
+ void advance(double dt,double health){
+  if(!std::isfinite(dt)||dt<0)return;
+  shake_.advance(dt);
+  flash_=mtb::gameplay::count_down(flash_,dt);
+  if(!std::isfinite(health)){last_health_=-1;return;}
+  if(last_health_>=0&&health<last_health_-.5){shake_.start(strength,length);flash_=length;}
+  last_health_=(std::max)(0.0,health);
+ }
+ void reset(){shake_.stop();flash_=0;last_health_=-1;}
+ const Shake& shake()const{return shake_;}
+ double flash()const{return flash_;}            // seconds of red edge left
+ double flash_amount()const{return flash_/length;} // 1 just hurt, 0 gone
 };
 
 // Pickups bob gently, each a little out of step with the next.

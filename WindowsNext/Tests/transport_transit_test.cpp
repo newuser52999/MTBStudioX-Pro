@@ -29,15 +29,18 @@ int main(){
  for(const auto& v:batch_world.vehicles())
   if(v.route!=std::vector<std::uint64_t>{1,2})return 15;
  if(world.vehicles().size()!=count)return 16;
- // Dispatch-limit failure must leave both world and scheduler unchanged.
+ // A failed dispatch must leave both world and scheduler unchanged. (A gap
+ // too short for the batch limit is now refused by add_line, see
+ // transport_transit_backlog_test; a vehicle id already on the map fails here.)
  TransitScheduler overloaded;
  TransportWorld empty_world=batch_world;
- if(!overloaded.add_line(empty_world,{21,1,2,.001,0,15,40,true}))return 17;
- // Fresh world avoids collisions with IDs from the successful batch.
+ if(overloaded.add_line(empty_world,{21,1,2,.001,0,15,40,true}))return 17;
+ if(!overloaded.add_line(empty_world,{21,1,2,.1,0,15,40,true}))return 17;
  TransportWorld rollback_world;
  if(!rollback_world.add_node({1,0,0,0})||!rollback_world.add_node({2,100,0,0})||
-    !rollback_world.add_road({1,1,2,100,20,2,true}))return 18;
- if(overloaded.advance(rollback_world,.25)||!rollback_world.vehicles().empty()||
+    !rollback_world.add_road({1,1,2,100,20,2,true})||
+    !rollback_world.add_vehicle(1000000000ULL,{1,2},20,4))return 18;
+ if(overloaded.advance(rollback_world,.25)||rollback_world.vehicles().size()!=1||
     overloaded.elapsed()!=0||overloaded.lines()[0].next_departure!=0)return 19;
  return 0;
 }
