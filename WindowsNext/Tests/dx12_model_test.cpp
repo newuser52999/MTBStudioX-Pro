@@ -42,7 +42,7 @@ static int resolveAndCache(mtb::model::Renderer& renderer){
  constexpr unsigned w=512,h=384,pitch=w*2+16;
  Camera c;c.yaw=12;c.pitch=18;
  std::vector<Vertex> mesh={{-.5f,-.5f,0,{}},{.5f,-.5f,0,{}},{0,.5f,0,{}}};
- std::vector<unsigned char> full(w*h*4),small(pitch*(h/2),73);
+ std::vector<unsigned char> full(w*h*4),resolvedPixels(pitch*(h/2),73);
  const DepthPasses all{true,true},nothing{},shadow{true,false},view{false,true};
  auto frame=[&](DepthPasses expected){
   return renderer.render(w,h,c,full.data(),w*4)&&renderer.depthPasses()==expected;
@@ -57,12 +57,12 @@ static int resolveAndCache(mtb::model::Renderer& renderer){
  c.yaw+=1;
  if(!frame(all))return 55;
  const auto bytes=renderer.readbackBytes();
- if(renderer.render(w-1,h,c,small.data(),pitch,true)||renderer.render(w,h,c,small.data(),w*2-1,true))return 56;
- auto resolve=[&]{return renderer.render(w,h,c,small.data(),pitch,true);};
+ if(renderer.render(w-1,h,c,resolvedPixels.data(),pitch,true)||renderer.render(w,h,c,resolvedPixels.data(),w*2-1,true))return 56;
+ auto resolve=[&]{return renderer.render(w,h,c,resolvedPixels.data(),pitch,true);};
  if(!resolve()||renderer.depthPasses()!=view||renderer.readbackBytes()*4!=bytes)return 57;
  int edges=0,ground=0;
  for(unsigned y=0;y<h/2;++y){
-  if(small[y*pitch+2*w]!=73)return 58;
+  if(resolvedPixels[y*pitch+2*w]!=73)return 58;
   for(unsigned x=0;x<w/2;++x){
    const unsigned at=y*pitch+4*x;
    unsigned accum[4]={};
@@ -74,9 +74,9 @@ static int resolveAndCache(mtb::model::Renderer& renderer){
    }
    for(unsigned k=0;k<4;++k){
     const int reference=int((accum[k]+510)/1020);
-    if(std::abs(int(small[at+k])-reference)>1)return 59;
+    if(std::abs(int(resolvedPixels[at+k])-reference)>1)return 59;
    }
-   if(small[at+3]&&small[at+3]!=255)++edges;
+   if(resolvedPixels[at+3]&&resolvedPixels[at+3]!=255)++edges;
   }
  }
  if(!ground||!edges||!resolve()||renderer.depthPasses()!=nothing)return 60;

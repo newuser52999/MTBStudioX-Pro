@@ -655,9 +655,9 @@ public:
    list_->OMSetRenderTargets(1,&resolvedRTV_,FALSE,nullptr);
    barrier.Transition={color_.Get(),0,D3D12_RESOURCE_STATE_RENDER_TARGET,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE};
    list_->ResourceBarrier(1,&barrier);
-   D3D12_VIEWPORT small{0,0,float(outW),float(outH),0,1};
+   D3D12_VIEWPORT resolveViewport{0,0,float(outW),float(outH),0,1};
    D3D12_RECT region{0,0,LONG(outW),LONG(outH)};
-   list_->RSSetViewports(1,&small);list_->RSSetScissorRects(1,&region);
+   list_->RSSetViewports(1,&resolveViewport);list_->RSSetScissorRects(1,&region);
    list_->SetPipelineState(resolvePipeline_.Get());
    list_->SetGraphicsRootDescriptorTable(4,sourceSRV_);
    list_->DrawInstanced(3,1,0,0);
