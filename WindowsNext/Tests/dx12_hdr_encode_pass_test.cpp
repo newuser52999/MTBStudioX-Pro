@@ -286,7 +286,7 @@ int main() {
         bad = {200.f, 200.f, 20000.f, 0.75f};
         REQUIRE(!pass.record(l, srv.Get(), gpu, cpu, scene.Get(), hud.Get(), out.Get(), bad), 42);
         const OutputSettings ok{};
-        auto small = texture(dev, DXGI_FORMAT_R32G32B32A32_FLOAT, W / 2, H, D3D12_RESOURCE_FLAG_NONE,
+        auto narrow_tex = texture(dev, DXGI_FORMAT_R32G32B32A32_FLOAT, W / 2, H, D3D12_RESOURCE_FLAG_NONE,
                              D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         auto out8 = texture(dev, DXGI_FORMAT_R8G8B8A8_UNORM, W, H, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET,
                             D3D12_RESOURCE_STATE_RENDER_TARGET);
@@ -294,9 +294,9 @@ int main() {
                                  D3D12_RESOURCE_STATE_COMMON);
         auto scene8 = texture(dev, DXGI_FORMAT_R8G8B8A8_UNORM, W, H, D3D12_RESOURCE_FLAG_NONE,
                               D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-        REQUIRE(small && out8 && out_no_rt && scene8, 43);
-        REQUIRE(!pass.record(l, srv.Get(), gpu, cpu, small.Get(), nullptr, out.Get(), ok), 44);      // scene size
-        REQUIRE(!pass.record(l, srv.Get(), gpu, cpu, scene.Get(), small.Get(), out.Get(), ok), 45);  // HUD size
+        REQUIRE(narrow_tex && out8 && out_no_rt && scene8, 43);
+        REQUIRE(!pass.record(l, srv.Get(), gpu, cpu, narrow_tex.Get(), nullptr, out.Get(), ok), 44);      // scene size
+        REQUIRE(!pass.record(l, srv.Get(), gpu, cpu, scene.Get(), narrow_tex.Get(), out.Get(), ok), 45);  // HUD size
         REQUIRE(!pass.record(l, srv.Get(), gpu, cpu, scene.Get(), nullptr, out8.Get(), ok), 46);     // 8-bit target
         REQUIRE(!pass.record(l, srv.Get(), gpu, cpu, scene.Get(), nullptr, out_no_rt.Get(), ok), 47);
         REQUIRE(!pass.record(l, srv.Get(), gpu, cpu, scene8.Get(), nullptr, out.Get(), ok), 48);    // 8-bit scene
