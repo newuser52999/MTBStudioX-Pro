@@ -2,6 +2,10 @@ name: Windows paired preview comparison
 on:
   workflow_dispatch:
     inputs:
+      clock:
+        description: Compare eef5f08 with waitable and scheduled presentation
+        type: boolean
+        default: true
       pacing:
         description: Compare eef5f08 with standard and waitable presentation
         type: boolean
@@ -21,7 +25,8 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 30
     env:
-      PACING: ${{ github.event_name == 'push' || inputs.pacing }}
+      CLOCK: ${{ github.event_name == 'push' || inputs.clock }}
+      PACING: ${{ inputs.pacing }}
       STREAMING: ${{ inputs.streaming }}
     steps:
       - uses: actions/checkout@v4
@@ -41,7 +46,10 @@ jobs:
             if ($LASTEXITCODE -or (Get-FileHash -LiteralPath $file).Hash -ne $sha) { throw "Invalid $file" }
           }
           $base = "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/artifacts"
-          if ($env:PACING -eq 'true') {
+          if ($env:CLOCK -eq 'true') {
+            Fetch "$base/17809945425/zip" A.zip '41c089161599c3c779a40a306d1b8ba82d77a1f465f60fa5caad5d097f3c09eb' -Artifact
+            Fetch "$base/17812512222/zip" B.zip '520020e8eb57717f9360d4a7f0c55f0c9f4f9da0a19a2e2d6e928ab96e0cc0e4' -Artifact
+          } elseif ($env:PACING -eq 'true') {
             Fetch "$base/17809945425/zip" A.zip '41c089161599c3c779a40a306d1b8ba82d77a1f465f60fa5caad5d097f3c09eb' -Artifact
             Fetch "$base/17812615078/zip" B.zip '59e939a6b36b039b0c77ae36f2bf1c16ead965ba6beedc2009aedf330cf613aa' -Artifact
           } elseif ($env:STREAMING -eq 'true') {
@@ -64,9 +72,10 @@ jobs:
       - name: Compare the verified pair in one Windows session
         shell: pwsh
         run: |
-          $pacing = $env:PACING -eq 'true'
-          $streaming = !$pacing -and $env:STREAMING -eq 'true'
-          ./.github/scripts/Compare-Preview.ps1 -Previous A/build/Release -Current B/build/Release -Output results -Software -Streaming:$streaming -Pacing:$pacing
+          $clock = $env:CLOCK -eq 'true'
+          $pacing = !$clock -and $env:PACING -eq 'true'
+          $streaming = !$clock -and !$pacing -and $env:STREAMING -eq 'true'
+          ./.github/scripts/Compare-Preview.ps1 -Previous A/build/Release -Current B/build/Release -Output results -Software -Streaming:$streaming -Pacing:$pacing -Clock:$clock
       - uses: actions/upload-artifact@v4
         if: always()
         with:
