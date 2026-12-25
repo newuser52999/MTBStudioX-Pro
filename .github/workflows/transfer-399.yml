@@ -1,0 +1,88 @@
+name: Transfer verified PR 312 archives
+on:
+  push:
+    branches: [codex/check-movie-preview]
+    paths: ['.github/workflows/transfer-399.yml']
+permissions:
+  actions: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Verify the three original Actions archives before dividing them for the download client
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api 'repos/newuser52999/MTBStudioX-Pro/actions/artifacts/17815322047/zip' > 17815322047.zip
+          echo 'ccbe96f59e9fe5e8714903a9d0c07e17b7662d2cb71067fb294dcc84a5d9b71d  17815322047.zip' | sha256sum -c -
+          gh api 'repos/newuser52999/MTBStudioX-Pro/actions/artifacts/17814903996/zip' > 17814903996.zip
+          echo '753caaa303d6690a04fe1d8df9e250452382b5ced0f147cf689fcfa1a2c56b6a  17814903996.zip' | sha256sum -c -
+          gh api 'repos/newuser52999/MTBStudioX-Pro/actions/artifacts/17814493182/zip' > 17814493182.zip
+          echo '5605b769222965fa6997ce1e41c14224fda286e60917aa08e53979dadff25496  17814493182.zip' | sha256sum -c -
+          cat 17815322047.zip 17814903996.zip 17814493182.zip | split -b 30000000 -d -a 2 - part-
+          test "$(ls part-* | wc -l)" -eq 9
+      - uses: actions/upload-artifact@v6
+        with:
+          name: verified-399-00
+          path: part-00
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@v6
+        with:
+          name: verified-399-01
+          path: part-01
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@v6
+        with:
+          name: verified-399-02
+          path: part-02
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@v6
+        with:
+          name: verified-399-03
+          path: part-03
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@v6
+        with:
+          name: verified-399-04
+          path: part-04
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@v6
+        with:
+          name: verified-399-05
+          path: part-05
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@v6
+        with:
+          name: verified-399-06
+          path: part-06
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@v6
+        with:
+          name: verified-399-07
+          path: part-07
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - uses: actions/upload-artifact@v6
+        with:
+          name: verified-399-08
+          path: part-08
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
