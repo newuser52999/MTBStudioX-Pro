@@ -167,3 +167,13 @@ does not repair the legacy GLSL same-dispatch race or prove GPU parity.
 - Added deterministic seeded 10,000-case checks for capacity bounds, delivered-plus-unmet conservation, and maximum feasible delivery.
 - A standalone local GCC C++17/C++20 strict harness for the allocator passed both standards, including the 10,000 seeded cases. This harness mirrors the allocator logic; it is not execution of the entire repository test file or MSVC.
 - The allocator is a torque-capacity reference. It does not itself compute tire forces, wheel angular acceleration, differential torque, yaw moment or ABS/TCS feedback; those systems must be coupled in a later vehicle step.
+
+## Traction-bounded axle torque vectoring — 2026-12-26
+
+- Added `apply_axle_torque_vectoring`, which shifts torque between left/right wheels while preserving the axle torque sum.
+- Each wheel is constrained by `abs(Twheel) <= mu * normal_load * wheel_radius`; requested delta is additionally bounded by a configured maximum.
+- Reports applied and unmet left-wheel delta and computes yaw moment using `Mz = track_width/(2*wheel_radius) * (T_right - T_left)` under the documented coordinate convention.
+- The solver fails closed if the existing axle torque state makes the traction constraints infeasible; it does not silently create or delete torque to satisfy impossible limits.
+- Regression tests cover yaw sign, axle torque conservation, asymmetric wheel grip saturation, unmet vectoring, invalid geometry, and infeasible pre-existing wheel torque.
+- An isolated strict GCC C++17/C++20 harness covering nominal, saturation, reverse-direction delta, conservation, per-wheel capacities and 100,000 seeded feasible cases passed both compile and execution. This harness is separate from the complete repository test source; the full suite and MSVC still require verification.
+- This is a per-axle torque-vectoring reference, not a closed-loop yaw controller. It needs vehicle-state feedback, steering/yaw targets, stability limits, and coordination with ABS/TCS before runtime use.
