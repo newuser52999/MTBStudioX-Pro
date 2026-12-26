@@ -230,13 +230,19 @@ struct NativePicker {
  const fs::path& file;
  const wchar_t* caption;
  ULONGLONG start=GetTickCount64();
- bool seen=false,sent=false,timed_out=false;
+ bool seen=false,sent=false,timed_out=false,entered=false;
  static inline thread_local NativePicker* active=nullptr;
  static BOOL CALLBACK find_edit(HWND child,LPARAM result){
   wchar_t kind[32]{};
   GetClassNameW(child,kind,32);
   if(lstrcmpiW(kind,L"Edit")!=0||!IsWindowVisible(child))return TRUE;
-  // Modern common dialogs nest edt1 inside the file-name combo (cmb13).
+  // The Save As shell can give its editable combo a different resource ID.
+  wchar_t parent[32]{};
+  GetClassNameW(GetParent(child),parent,32);
+  if(lstrcmpiW(parent,L"ComboBox")==0||GetFocus()==child){
+   *reinterpret_cast<HWND*>(result)=child;
+   return FALSE;
+  }
   for(HWND w=child;w&&w!=GetAncestor(child,GA_ROOT);w=GetParent(w)){
    if(GetDlgCtrlID(w)==0x47c||GetDlgCtrlID(w)==0x480){
     *reinterpret_cast<HWND*>(result)=child;
@@ -261,12 +267,13 @@ struct NativePicker {
   }
   if(lstrcmpW(title,p->caption)!=0||p->sent||!IsWindowVisible(dialog))return;
   if(!p->seen){p->seen=true;return;}
-  if(!p->file.empty()){
+  if(!p->file.empty()&&!p->entered){
    HWND edit=nullptr;
    EnumChildWindows(dialog,find_edit,reinterpret_cast<LPARAM>(&edit));
    if(!edit)return;
    SetFocus(edit);
-   if(!SetWindowTextW(edit,p->file.c_str()))return;
+   p->entered=SetWindowTextW(edit,p->file.c_str())!=FALSE;
+   return;
   }
   const auto button=GetDlgItem(dialog,p->file.empty()?IDCANCEL:IDOK);
   if(!button||!IsWindowEnabled(button))return;
@@ -285,7 +292,8 @@ struct NativePicker {
   active=nullptr;
   KillTimer(nullptr,timer);
   check(picker.seen,"native dialog title not found");
-  check(picker.sent,"native filename edit or button unavailable");
+  check(path.empty()||picker.entered,"native filename edit unavailable");
+  check(picker.sent,"native dialog button unavailable");
   check(!picker.timed_out,
         button==Panel::ImportData?"native Open did not respond":"native Save As did not respond");
  }
