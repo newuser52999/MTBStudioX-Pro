@@ -241,7 +241,11 @@ inline bool evaluate_wheel_controls(const WheelControlParameters& p,
     !std::isfinite(in.vehicle_longitudinal_speed)||!std::isfinite(in.wheel_omega))return false;
  const double wheel_speed=in.wheel_omega*p.wheel_radius;
  const double reference=std::max(std::abs(in.vehicle_longitudinal_speed),p.minimum_reference_speed);
- const double slip=(wheel_speed-in.vehicle_longitudinal_speed)/reference;
+ const double direction=(std::abs(in.vehicle_longitudinal_speed)>p.minimum_reference_speed)
+     ? std::copysign(1.0,in.vehicle_longitudinal_speed)
+     : (std::abs(wheel_speed)>p.minimum_reference_speed
+         ? std::copysign(1.0,wheel_speed) : 1.0);
+ const double slip=(wheel_speed-in.vehicle_longitudinal_speed)*direction/reference;
  if(!std::isfinite(wheel_speed)||!std::isfinite(reference)||!std::isfinite(slip))return false;
  const auto ramp=[](double value,double start,double full) noexcept {
   return std::clamp((value-start)/(full-start),0.0,1.0);
