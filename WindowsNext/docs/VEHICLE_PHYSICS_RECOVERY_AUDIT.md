@@ -94,3 +94,12 @@ does not repair the legacy GLSL same-dispatch race or prove GPU parity.
 - Corrected an inverted wheel-order assertion in the LSD regression test. The faster left wheel must remain faster during finite-time convergence, while the speed difference decays toward zero.
 - The standalone MSVC runner is included at `integrations/physics/vehicle/run_vehicle_reference_tests.ps1`. It has not yet been executed on the user's physical Windows machine; GCC-only local evidence must not be described as MSVC verification.
 - The recovered GLSL shader remains unchanged and quarantined. In particular, its shared in-place `tires[]` writes and same-dispatch LSD reads remain unsafe. Do not enable it for runtime use.
+
+## Four-corner suspension reference — 2026-12-26
+
+- Added a reduced four-corner vertical suspension reference with FL/FR/RL/RR spring-damper forces and independent front/rear anti-roll pairs.
+- Compression and compression-rate are positive inputs; positive output force acts upward on the chassis.
+- The evaluator computes into a temporary output and only commits when all four suspension parameters, both anti-roll parameter sets and all inputs produce finite results.
+- Tests cover symmetric bump, left/right roll response, swapped-side symmetry, equal/opposite anti-roll cancellation and invalid-input transactional behaviour.
+- This is a reduced scalar vertical model. It is not a full 3D suspension geometry, chassis rigid-body, tyre contact, road surface or vehicle runtime implementation.
+- The repository's WindowsNext fast-build workflow does not include this standalone `integrations/physics/vehicle` suite. The dedicated MSVC runner remains the required Windows check. No MSVC result is claimed until that runner is executed.
