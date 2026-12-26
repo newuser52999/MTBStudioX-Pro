@@ -59,11 +59,26 @@ if($Run){
   $enc=& $ff -hide_banner -encoders 2>&1 | Out-String
   foreach($codec in @('libx264','libx265','libaom-av1','aac','png')){Check "encoder $codec" ($enc -match "(?m)^\s*\S+\s+$([regex]::Escape($codec))\s")}
   $amfArgs=@('-hide_banner','-v','error','-f','lavfi','-i','color=size=128x72:rate=24','-frames:v','1','-c:v','h264_amf','-f','null','-')
-  & $ff @amfArgs 2>$null
-  $amf=($LASTEXITCODE -eq 0)
-  if($RequireAmf){Check 'AMD AMF hardware encode' $amf}else{if($amf){Check 'AMD AMF hardware encode' $true}else{Write-Host 'INFO AMD AMF unavailable; CPU fallback remains available'}} 
-  & $ff -hide_banner -v error -f lavfi -i 'testsrc2=size=128x72:rate=24' -frames:v 1 -c:v libx264 -f null - 2>$null
-  Check 'CPU H.264 fallback' ($LASTEXITCODE -eq 0)
+  # Windows PowerShell 5 converts native stderr to ErrorRecords. Keep an
+  # optional AMF init failure from terminating before the CPU fallback test.
+  $savedPreference=$ErrorActionPreference
+  try {
+   $ErrorActionPreference='Continue'
+   $amfOutput=(& $ff @amfArgs 2>&1 | Out-String)
+   $amfExit=$LASTEXITCODE
+  } finally { $ErrorActionPreference=$savedPreference }
+  $amf=($amfExit -eq 0)
+  if($RequireAmf){Check 'AMD AMF hardware encode' $amf ($amfOutput.Trim())}
+  elseif($amf){Check 'AMD AMF hardware encode' $true}
+  else{Write-Host "INFO AMD AMF unavailable (exit $amfExit); CPU fallback will be tested. $($amfOutput.Trim())"}
+  # Always test the independent software path, even when AMF cannot initialize.
+  $savedPreference=$ErrorActionPreference
+  try {
+   $ErrorActionPreference='Continue'
+   $cpuOutput=(& $ff -hide_banner -v error -f lavfi -i 'testsrc2=size=128x72:rate=24' -frames:v '1' -c:v 'libx264' -f null '-' 2>&1 | Out-String)
+   $cpuExit=$LASTEXITCODE
+  } finally { $ErrorActionPreference=$savedPreference }
+  Check 'CPU H.264 fallback' ($cpuExit -eq 0) ($cpuOutput.Trim())
  }
 }
 Write-Host "$($failed) failed"
