@@ -2,6 +2,7 @@
 // Copyright (c) 2026 MTBSTUDIOX — MTBSTUDIOX PRO. All rights reserved.
 // MC1000 Mathematical Intelligence Core — compact, deterministic CPU foundation.
 // C++17-compatible header-only primitives. No allocation, model weights, CUDA or I/O.
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
