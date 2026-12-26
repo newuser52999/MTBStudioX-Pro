@@ -367,13 +367,14 @@ inline bool allocate_traction_limited_torque(const FourWheelTractionInput& in,
   capacity[i]=in.normal_load[i]*in.friction_coefficient[i]*in.wheel_radius;
   if(!std::isfinite(capacity[i]))return false;
   weight[i]=in.preferred_share[i];
-  total_weight+=weight[i];total_capacity+=capacity[i];
+  total_weight+=weight[i];
+  if(weight[i]>0.0)total_capacity+=capacity[i];
  }
  if(!std::isfinite(total_weight)||!std::isfinite(total_capacity)||total_weight<=0.0)return false;
  const double demand=std::abs(in.requested_torque);
  const double target=std::min(demand,total_capacity);
  std::array<double,4> allocated{{0.0,0.0,0.0,0.0}};
- std::array<bool,4> active{{true,true,true,true}};
+ std::array<bool,4> active{{weight[0]>0.0,weight[1]>0.0,weight[2]>0.0,weight[3]>0.0}};
  double remaining=target;
  for(int pass=0;pass<4&&remaining>0.0;++pass){
   double active_weight=0.0;
