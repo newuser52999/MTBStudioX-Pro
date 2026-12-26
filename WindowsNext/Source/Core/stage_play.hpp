@@ -4,6 +4,7 @@
 #include "stage_character_health.hpp"
 #include "stage_checkpoint.hpp"
 #include "stage_effects.hpp"
+#include "frame_countdown.hpp"
 #include "stage_physics_basic.hpp"
 #include "stage_transition.hpp"
 #include <algorithm>
@@ -61,8 +62,8 @@ public:
 
     // Plays a stage built in the editor: its objects and checkpoints, as saved in
     // the project. The player starts at the active checkpoint, or the first one,
-    // or above the leftmost ground. A stage from the editor has no goal line, so
-    // it is played rather than won.
+    // or on the leftmost ground with room. A stage from the editor has no
+    // goal line, so it is played rather than won.
     bool load(const InteractiveStage& objects,const StageCheckpointSystem& checkpoints) {
         if(!begin())return false;
         loaded_objects_=objects;loaded_points_=checkpoints;loaded_=true;
@@ -70,33 +71,36 @@ public:
         checkpoints_=checkpoints;
         goal_x_=0;
         double right=0,bottom=0;
+        bool any=false;
         for(const auto& object:stage_.objects()) {
             if(!object.enabled)continue;
+            any=true;
             right=(std::max)(right,object.visual.bounds.x+object.visual.bounds.width);
             bottom=(std::max)(bottom,object.visual.bounds.y+object.visual.bounds.height);
+            // A lift's whole path is part of the stage: riding one below the
+            // lowest ground is not falling out of it.
+            if(moves(object)) {
+                right=(std::max)(right,(std::max)(object.start_x,object.end_x)+object.visual.bounds.width);
+                bottom=(std::max)(bottom,(std::max)(object.start_y,object.end_y)+object.visual.bounds.height);
+            }
         }
-        if(right<=0||bottom<=0)return false; // nothing to stand on
+        if(!any)return false; // nothing to stand on
         world_w_=(std::max)(world_width,right);
         world_h_=(std::max)(world_height,bottom);
         CheckpointState point;
-        if(checkpoints_.active(point))return place(point.x,point.y);
+        if(checkpoints_.active(point))return place_at(point)&&board_lift();
         const auto points=checkpoints_.snapshot();
         if(!points.empty()&&checkpoints_.activate(points.front().id))
-            return place(points.front().x,points.front().y);
-        // No checkpoint: stand on the highest surface at the left of the stage.
-        double top=world_h_,x=0;
-        for(const auto& object:stage_.objects()) {
-            const auto& box=object.visual.bounds;
-            if(!object.enabled||!object.visual.collidable)continue;
-            if(object.kind!=ObjectKind::Static&&object.kind!=ObjectKind::Platform)continue;
-            if(box.y>0&&box.y<top&&box.x<world_w_*.5) {top=box.y; x=box.x;}
-        }
-        if(top>=world_h_)return false;
-        return checkpoints_.add(1,x+4,top-player_height)&&checkpoints_.activate(1)&&
-               place(x+4,top-player_height);
+            return place_at(points.front())&&board_lift();
+        if(!find_start(point))return false;
+        return checkpoints_.add(1,point.x,point.y)&&checkpoints_.activate(1)&&place_at(point)&&board_lift();
     }
 
     // Advances in fixed 60 Hz steps. Long pauses are capped, not replayed.
+    // A step is due once the time owed is within a microsecond of one: real
+    // frame times are whole clock ticks, so a 60 Hz display hands over
+    // 0.016666667 or 0.016666666 s, and a strict >= skipped a step one frame
+    // and ran two the next, a third of the time.
     bool update(double seconds,const PlayInput& input) {
         if(!std::isfinite(seconds)||seconds<0)return false;
         if(input.jump&&!jump_held_)jump_pending_=true;
@@ -107,7 +111,7 @@ public:
         shield_held_=input.shield; heal_held_=input.heal;
         accumulator_+=(std::min)(seconds,.1);
         const double dt=1.0/60.0;
-        while(accumulator_>=dt) {
+        while(mtb::gameplay::reached(accumulator_,dt)) {
             accumulator_-=dt;
             if(!step(dt,input.move))return false;
         }
@@ -164,7 +168,7 @@ private:
         checkpoints_=StageCheckpointSystem{};
         effects_.clear();
         character_=platformer::PhysicsCharacter{};
-        health_.configure(100,.75);
+        health_.configure(100,hit_pause);
         accumulator_=0; coins_=0; deaths_=0; carrier_=0;
         keys_.clear();
         has_key_=won_=jump_held_=attack_held_=jump_pending_=attack_pending_=false;
@@ -179,6 +183,81 @@ private:
         character_.motion().y=y;
         return character_.attach(physics_,player_id,player_width,player_height);
     }
+    bool place_at(const CheckpointState& point) {
+        double x=point.x,y=point.y;
+        settle(x,y);
+        return place(x,y);
+    }
+    static bool moves(const InteractiveObject& o){return o.kind==ObjectKind::Platform&&o.speed>0;}
+    bool blocks(const InteractiveObject& o)const {
+        if(!o.enabled||!o.visual.collidable)return false;
+        if(o.kind==ObjectKind::Door)return !stage_.door_passable(o.visual.id);
+        return o.kind==ObjectKind::Static||o.kind==ObjectKind::Destructible;
+    }
+    // Room for the player at this spot, and no hazard.
+    bool free_spot(double x,double y)const {
+        const scene2d::Bounds box{x,y,player_width,player_height};
+        for(const auto& o:stage_.objects())
+            if(o.visual.bounds.intersects(box)&&
+               (blocks(o)||(o.enabled&&o.visual.collidable&&o.kind==ObjectKind::Hazard)))return false;
+        return true;
+    }
+    // A start point sunk into ground, or with its feet inside a platform, stands
+    // on top of it. Collision only stops a body that comes from outside, so
+    // without this the player drops through, dies and comes back to the same
+    // spot for ever. Left alone when something solid is in the way above.
+    void settle(double x,double& y)const {
+        const scene2d::Bounds from{x,y,player_width,player_height};
+        const double feet=y+player_height;
+        auto to=from;
+        for(const auto& o:stage_.objects()) {
+            const auto& b=o.visual.bounds;
+            if(!o.enabled||!o.visual.collidable||b.y<=y||!b.intersects(from))continue;
+            if(o.kind==ObjectKind::Static||(o.kind==ObjectKind::Platform&&feet<=b.y+b.height))
+                to.y=(std::min)(to.y,b.y-player_height);
+        }
+        for(const auto& o:stage_.objects())
+            if(blocks(o)&&o.visual.bounds.intersects(to)&&!o.visual.bounds.intersects(from))return;
+        y=to.y;
+    }
+    // For a stage with no start point: the leftmost ground with room for the
+    // player. Ground with more ground underneath is a ceiling or a ledge, and a
+    // narrow piece with a long drop beside it is a wall; neither is a place to
+    // start while there is something lower. A lift is used only as a last resort.
+    bool find_start(CheckpointState& out)const {
+        struct Spot {scene2d::Bounds on;double x;};
+        const double too_high=100; // more than a jump, so there is no way back up
+        for(const bool lifts:{false,true}) {
+            std::vector<Spot> spots;
+            for(const auto& o:stage_.objects()) {
+                const auto& b=o.visual.bounds;
+                if(!o.enabled||!o.visual.collidable||moves(o)!=lifts)continue;
+                if(o.kind!=ObjectKind::Static&&o.kind!=ObjectKind::Platform)continue;
+                // Try along the surface, at most 256 places however wide it is.
+                const double last=b.x+(std::max)(4.0,b.width-player_width);
+                const double stride=(std::max)(player_width*.5,(last-b.x)/256);
+                for(double x=b.x+4;x<=last;x+=stride)
+                    if(free_spot(x,b.y-player_height)){spots.push_back({b,x});break;}
+            }
+            const Spot* best=nullptr;
+            for(const auto& spot:spots) {
+                if(best&&spot.x>=best->x)continue;
+                const auto& b=spot.on;
+                bool passed_over=false;
+                for(const auto& other:spots) {
+                    const auto& low=other.on;
+                    if(low.y<=b.y)continue;
+                    const bool under=low.x<b.x+b.width&&b.x<low.x+low.width;
+                    const bool beside=low.x<=b.x+b.width+player_width&&b.x<=low.x+low.width+player_width;
+                    const bool wall=b.width<=64&&b.height>b.width&&low.y-b.y>too_high;
+                    if(under||(wall&&beside)){passed_over=true;break;}
+                }
+                if(!passed_over)best=&spot;
+            }
+            if(best){out.x=best->x;out.y=best->on.y-player_height;return true;}
+        }
+        return false;
+    }
     bool add(std::uint64_t id,ObjectKind kind,double x,double y,double w,double h) {
         InteractiveObject o;
         o.visual.id=id; o.visual.bounds={x,y,w,h}; o.kind=kind;
@@ -190,12 +269,23 @@ private:
     }
     // A fall or a death fades the stage out; the player is put back at the
     // checkpoint while it is dark, and the stage fades in again around them.
+    // A death or fall while the stage is still fading in after the last one
+    // starts the next fade at once, from as dark as the screen already is, so
+    // the screen does not flash back to full brightness first.
     bool begin_respawn() {
-        if(transition_.busy())return true;
+        double dark=0;
+        if(transition_.busy()) {
+            const auto now=transition_.snapshot();
+            if(now.state!=TransitionState::Entering)return true;
+            dark=1-now.progress;
+            if(!transition_.finish())return false;
+        }
         StageTransitionRequest request;
         request.target_stage=2;request.kind=TransitionKind::FadeThroughBlack;request.duration=respawn_fade;
-        if(transition_.begin(1,request))return true;
-        return respawn(); // the stage can always be put back without the fade
+        if(!transition_.begin(1,request))return respawn(); // the stage can always be put back without the fade
+        for(double left=dark*respawn_fade;left>0&&transition_.snapshot().state==TransitionState::Exiting;left-=.25)
+            if(!transition_.advance((std::min)(left,.25)))return false;
+        return true;
     }
     // Runs the fade while one is in progress. Returns true when the step was
     // spent on it, so the world itself does not move while fading out.
@@ -222,12 +312,40 @@ private:
     }
     bool respawn() {
         if(carrier_){physics_.detach_character_from_platform(player_id);carrier_=0;}
+        // Lifts go back to where the stage has them, as at the start: a start
+        // point on a lift has it underneath again, and a lift that only goes one
+        // way has not left for good.
+        for(const auto& saved:loaded_objects_.objects())
+            if(moves(saved)&&!stage_.reset_platform(saved))return false;
         CheckpointState point;
         if(!checkpoints_.active(point)||!checkpoints_.respawn(physics_,health_,player_id))return false;
+        // Nothing hurts while the stage fades back in, so the player sees where
+        // they are before a hazard by the checkpoint can strike again.
+        if(!health_.protect(respawn_fade))return false;
+        settle(point.x,point.y);
+        if(!physics_.set_character_position(player_id,point.x,point.y))return false;
         character_.motion()=platformer::Motion{};
         character_.motion().x=point.x;
         character_.motion().y=point.y;
         ++deaths_;
+        return board_lift();
+    }
+    // A player put down standing on a moving lift (a start point on it) rides
+    // it from the first frame. Otherwise the lift only learns of them after
+    // that frame's collision, so it moved one frame without them: a fast lift
+    // going down or sideways slid out from under them and they fell.
+    bool board_lift() {
+        if(carrier_)return true;
+        const auto body=bounds();
+        const double feet=body.y+body.height;
+        for(const auto& o:stage_.objects()) {
+            if(!o.enabled||o.carrier||!o.visual.collidable||!moves(o))continue;
+            const auto& b=o.visual.bounds;
+            const double tolerance=1e-9*(std::max)({1.0,std::abs(feet),std::abs(b.y)});
+            if(body.x>=b.x+b.width||b.x>=body.x+body.width||std::abs(feet-b.y)>tolerance)continue;
+            if(physics_.attach_character_to_platform(stage_,player_id,o.visual.id,body))carrier_=o.visual.id;
+            return true;
+        }
         return true;
     }
     // Carries whoever is standing on a moving platform, then stops carrying when
@@ -245,6 +363,11 @@ private:
         bool transition_ok=true;
         if(advance_transition(dt,transition_ok))return transition_ok;
         if(!transition_ok)return false;
+        // A player who is down does nothing more: no walking, healing, picking
+        // up or winning at 0 health while the stage fades back in. (Before, a
+        // death during the fade-in went unseen until it ended, and a heal
+        // pressed then failed the update, so the window restarted the stage.)
+        if(!health_.alive())return begin_respawn();
         if(!std::isfinite(move))move=0;
         move=std::clamp(move,-1.0,1.0);
         if(move>0.1)facing_=1;
@@ -255,8 +378,11 @@ private:
         platformer::Input input;
         input.move=move; input.jump_pressed=jump_pending_;
         jump_pending_=false;
-        if(!character_.prepare(physics_,tuning(),input,dt)||!physics_.advance(dt)||
-           !character_.resolve_after_world_step(physics_,stage_,dt))return false;
+        if(!character_.prepare(physics_,tuning(),input,dt))return false;
+        if(!physics_.advance(dt)||!character_.resolve_after_world_step(physics_,stage_,dt)){
+            character_.cancel(physics_);
+            return false;
+        }
 
         if(!ride_platforms())return false;
         if(!stage_.advance_doors(dt)||!stage_.advance_hazards(dt)||
@@ -267,7 +393,12 @@ private:
 
         PhysicsBridge::CharacterContact contact;
         if(!physics_.query_character_contacts(stage_,player_id,bounds(),dt,contact))return false;
-        if(contact.hazard_damage>0&&ability_.shield_seconds<=0&&!health_.apply_damage(25))return false;
+        // contact.hazard_damage is this step's share of the hazard's damage a
+        // second. Damage lands in hits with a pause between them, so a hit
+        // carries the damage of the pause it starts. Capped at full health, so
+        // an extreme rate in a project file is deadly rather than refused.
+        if(contact.hazard_damage>0&&ability_.shield_seconds<=0&&
+           !health_.apply_damage((std::min)(contact.hazard_damage/dt*hit_pause,health_.maximum())))return false;
         if(!health_.alive()||character_.motion().y>world_h_+40)return begin_respawn();
         return true;
     }
@@ -281,6 +412,9 @@ private:
         }
         if(heal_pending_){
             heal_pending_=false;
+            // At full health a heal would restore nothing, so it keeps its mana
+            // and cooldown for when the player is actually hurt.
+            if(health_.current()>=health_.maximum())return true;
             // The ability system keeps its own copy of health; the stage's is the one that counts.
             ability_.health=(std::min)(ability_.max_health,(std::max)(0.0,health_.current()));
             const double before=ability_.health;
@@ -291,10 +425,14 @@ private:
     }
     void interact() {
         const auto body=bounds();
+        // A pickup that some locked door asks for is a key; any other pickup is
+        // a coin. Decided before doors unlock, since unlocking clears the door's
+        // key. (Before, a key also counted as a coin, and only the test level's
+        // key id showed "Key yes", so a project stage's own key never did.)
         for(auto id:stage_.query(body,ObjectKind::Pickup)) {
             keys_.push_back(id);
-            if(id==key_id)has_key_=true;
-            ++coins_;
+            if(opens_a_door(id))has_key_=true;
+            else ++coins_;
             stage_.set_enabled(id,false);
         }
         for(const auto& point:checkpoints_.snapshot())
@@ -316,6 +454,11 @@ private:
             stage_.set_door_open(item.first,true);
         }
         if(goal_x_>0&&body.x>=goal_x_)won_=true;
+    }
+    bool opens_a_door(std::uint64_t pickup)const{
+        for(const auto& door:stage_.objects())
+            if(door.kind==ObjectKind::Door&&door.locked&&door.required_key==pickup)return true;
+        return false;
     }
     void attack() {
         const auto body=bounds();
@@ -346,6 +489,7 @@ private:
     platformer::AbilitySystem abilities_;
     platformer::AbilityState ability_;
     static constexpr double mana_per_second=8;
+    static constexpr double hit_pause=.75; // seconds between two hits from a hazard
     StageTransitionSystem transition_;
     static constexpr double respawn_fade=0.3;
 };

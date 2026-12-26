@@ -15,7 +15,9 @@ inline constexpr std::uint64_t project_reserve=64ull*1024*1024;
 inline std::wstring size_text(std::uintmax_t bytes){
  const double mib=double(bytes)/(1024.0*1024.0);
  wchar_t text[48]{};
- if(mib>=1024.0)swprintf(text,48,L"%.1f GB",mib/1024.0);
+ // Switch at the value that would print as 1024, so 1023.6 MiB reads
+ // "1.0 GB" rather than "1024 MB".
+ if(mib>=1023.5)swprintf(text,48,L"%.1f GB",mib/1024.0);
  else swprintf(text,48,L"%.0f MB",mib);
  return text;
 }
@@ -25,8 +27,13 @@ inline std::wstring space_problem(std::uintmax_t available,std::uint64_t audio_b
  if(available>=project_reserve&&available-project_reserve>=audio_bytes)return {};
  // Display a rounded-up shortfall so even a one-byte miss has a useful
  // answer when both sizes round to the same value.
+ // Saturate instead of wrapping: a damaged header can report a size close
+ // to 2^64, and a wrapped shortfall would ask for far too little space.
  constexpr auto mib=1024ull*1024;
- const auto missing=audio_bytes+project_reserve-available;
+ constexpr auto most=~std::uint64_t{0};
+ const std::uint64_t have=available>=project_reserve?std::uint64_t(available-project_reserve):0;
+ const std::uint64_t lack=available>=project_reserve?0:std::uint64_t(project_reserve-available);
+ const std::uint64_t missing=audio_bytes-have>most-lack?most:audio_bytes-have+lack;
  return L"Not enough free space beside the project. Free at least "+
         std::to_wstring(1+(missing-1)/mib)+L" MiB more. Available space is "+
         size_text(available)+L".";

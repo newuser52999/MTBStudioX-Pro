@@ -52,3 +52,88 @@ jobs:
             -o blueprint_graph_serialization_test
       - name: Run graph serialization regression
         run: ./blueprint_graph_serialization_test
+      - name: Build graph validation scale regression (with sanitizers)
+        run: |
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -Wconversion -Werror \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            WindowsNext/Tests/blueprint_graph_validation_scale_test.cpp \
+            -o blueprint_graph_validation_scale_test
+      - name: Run graph validation scale regression
+        run: ./blueprint_graph_validation_scale_test
+      - name: Build Stage 1 executor regression (with sanitizers)
+        run: |
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -Werror -pthread \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            WindowsNext/Tests/blueprint_executor_test.cpp \
+            -o blueprint_executor_test
+      - name: Run Stage 1 executor regression
+        run: ./blueprint_executor_test
+      - name: Build executor error blame regression (with sanitizers)
+        run: |
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -Wconversion -Werror -pthread \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            WindowsNext/Tests/blueprint_executor_errors_test.cpp \
+            -o blueprint_executor_errors_test
+      - name: Run executor error blame regression
+        run: ./blueprint_executor_errors_test
+      - name: Build profiler heat map regression (with sanitizers)
+        run: |
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -Wconversion -Werror -pthread \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            WindowsNext/Tests/blueprint_profiler_heat_test.cpp \
+            -o blueprint_profiler_heat_test
+      - name: Run profiler heat map regression
+        run: ./blueprint_profiler_heat_test
+      - name: Build edit history (undo/redo) regression (with sanitizers)
+        run: |
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -pthread \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            WindowsNext/Tests/blueprint_edit_history_test.cpp \
+            -o blueprint_edit_history_test
+      - name: Run edit history (undo/redo) regression
+        run: ./blueprint_edit_history_test
+      - name: Build copy and paste regression (with sanitizers)
+        run: |
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -pthread \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            WindowsNext/Tests/blueprint_clipboard_test.cpp \
+            -o blueprint_clipboard_test
+      - name: Run copy and paste regression
+        run: ./blueprint_clipboard_test
+      - name: Build node search regression (with sanitizers)
+        run: |
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -pthread \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            WindowsNext/Tests/blueprint_node_search_test.cpp \
+            -o blueprint_node_search_test
+      - name: Run node search regression
+        run: ./blueprint_node_search_test
+      - name: Build multi-node selection regression (with sanitizers)
+        run: |
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -pthread \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            WindowsNext/Tests/blueprint_selection_test.cpp \
+            -o blueprint_selection_test
+      - name: Run multi-node selection regression
+        run: ./blueprint_selection_test
+      - name: Build pin watch regression (with sanitizers)
+        run: |
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -pthread \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            WindowsNext/Tests/blueprint_pin_watch_test.cpp \
+            -o blueprint_pin_watch_test
+      - name: Run pin watch regression
+        run: ./blueprint_pin_watch_test
+      - name: Build run stack regression (with sanitizers)
+        run: |
+          g++ -std=c++20 -O1 -g -Wall -Wextra -Wpedantic -Wconversion -Wshadow -Werror -pthread \
+            -fsanitize=address,undefined -fno-sanitize-recover=all \
+            WindowsNext/Tests/blueprint_run_stack_test.cpp \
+            -o blueprint_run_stack_test
+      - name: Run run stack regression
+        run: ./blueprint_run_stack_test
+      - name: Executor regression under ThreadSanitizer
+        run: |
+          g++ -std=c++20 -O1 -g -pthread -fsanitize=thread \
+            WindowsNext/Tests/blueprint_executor_test.cpp -o blueprint_executor_tsan
+          ./blueprint_executor_tsan

@@ -24,8 +24,15 @@ public:
  }
  std::uint64_t active_id()const{return active_id_;}
  bool active(CheckpointState& out)const{auto i=checkpoints_.find(active_id_);if(!active_id_||i==checkpoints_.end())return false;out=i->second;return true;}
+ // Puts the character at the active checkpoint, standing still, at full
+ // health. All or nothing: on false the body (position and speed) and the
+ // health are as they were. The body is read first, so a provider that
+ // takes the position but refuses the speed gets the old position back.
  bool respawn(PhysicsBridge& physics,CharacterHealth& health,std::uint64_t character_id){
- CheckpointState point;if(!active(point)||!physics.set_character_position(character_id,point.x,point.y)||!physics.set_character_velocity(character_id,0,0))return false;
+ CheckpointState point;PhysicsBodyState before;
+ if(!active(point)||!physics.read_character(character_id,before))return false;
+ if(!physics.set_character_position(character_id,point.x,point.y))return false;
+ if(!physics.set_character_velocity(character_id,0,0)){physics.set_character_position(character_id,before.x,before.y);return false;}
  health.reset();return true;
  }
  bool remove(std::uint64_t id){auto i=checkpoints_.find(id);if(i==checkpoints_.end())return false;if(active_id_==id)active_id_=0;checkpoints_.erase(i);return true;}

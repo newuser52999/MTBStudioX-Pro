@@ -77,7 +77,7 @@ int main()
     if (!track.add({7U, 100U, 2500U, "Welcome back", "en-AU", 0U}))
         return 3;
 
-    CharacterVoiceAssignments assignments;
+    mtb::character::CharacterVoiceAssignments assignments;
     VoiceParameters parameters;
     parameters.pitch_semitones = 1.5f;
     parameters.speed = 1.1f;

@@ -1,4 +1,5 @@
 #include "../Source/AppShell/autosave.hpp"
+#include "../Source/Core/utf8_path.hpp"
 #include "../Source/Core/hybrid_project_files.hpp"
 #include <filesystem>
 #include <fstream>
@@ -436,9 +437,21 @@ int main(){
                                   recovered_session,&recovered_from))return 148;
  if(!load_first_valid_project_file(collect_project_recovery_candidates(lost,3,true),
                                    recovered_session,&recovered_from)||recovered_from!=partial)return 149;
- const auto named=root/std::filesystem::u8path(u8"Music.\u97f3\u697d.mtbx");
+ const auto named=root/mtb::utf8_path("Music.\u97f3\u697d.mtbx");
  auto direct=named;direct+=".AUTOSAVE.MTBX.TMP.INTERRUPTED.15.MTBX";
  if(mtb::app::recovery_owner(direct)!=named)return 150;
+ // The same damage over and over (a sync tool restoring a bad copy) keeps one
+ // .damaged copy and never stops saving once 20 slots would have filled.
+ {
+  const auto synced=root/"Projects"/"Synced.mtbx";
+  if(!save_project_file(synced,s4,2))return 151;
+  for(int i=0;i<25;++i){
+   {std::ofstream bad(synced,std::ios::binary|std::ios::trunc);bad<<"garbage from sync";}
+   if(!save_project_file(synced,s4,2)||!expect_project_name(synced,"v4"))return 152;
+  }
+  auto damaged=[&](int i){auto p=synced;p+=".damaged."+std::to_string(i);return p;};
+  if(!std::filesystem::exists(damaged(1))||std::filesystem::exists(damaged(2)))return 153;
+ }
  std::filesystem::remove_all(root,ec);
  return 0;
 }

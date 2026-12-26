@@ -118,8 +118,11 @@ public:
   if(client_&&started_)client_->Stop();
   started_=false;
  }
+ // Releases every COM object, the device enumerator included, so nothing is
+ // left for the destructor to release after COM has been uninitialized (that
+ // crashed MTBStudioX Pro on exit). ensure_enumerator() recreates it on demand.
  void close()noexcept override{
-  stop();render_.Reset();client_.Reset();device_.Reset();buffer_frames_=0;
+  stop();render_.Reset();client_.Reset();device_.Reset();enumerator_.Reset();buffer_frames_=0;
  }
  bool writable_frames(std::size_t& frames)override{
   UINT32 padding=0;

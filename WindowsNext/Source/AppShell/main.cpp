@@ -1,4 +1,10 @@
 #include <windows.h>
+#include "../Core/cpp20_check.hpp"
+#include "../Core/utf8_path.hpp"
+#include <shellapi.h>
+#include <future>
+#include <dbghelp.h>
+#include <cstdlib>
 #include "../Core/persistence.hpp"
 #include "../Core/windows_hid_discovery.hpp"
 #include "../Core/windows_hid_input.hpp"
@@ -6,20 +12,34 @@
 #include "../Core/input_providers.hpp"
 #include "../Core/controller_profiles.hpp"
 #include "../Core/fighting_stage_runtime.hpp"
+#include "../Core/fighting_knockback.hpp"
+#include "../Core/fighting_preview_moves.hpp"
 #include "character_window.hpp"
 #include "theme.hpp"
 #include "panel_sections.hpp"
+#include "dialogue_edit.hpp"
+#include "windows_speech_provider.hpp"
+#include "dialogue_voice.hpp"
+#include <mmsystem.h>
 #include "media_import_job.hpp"
 #include "import_outcome.hpp"
 #include "av_drift_monitor.hpp"
+#include "subtitle_overlay.hpp"
 #include "timeline_edit.hpp"
 #include "long_wav_import.hpp"
 #include "atomic_file.hpp"
 #include "autosave.hpp"
 #include "stage_play_window.hpp"
+#include "crash_report.hpp"
+#include "build_info.hpp"
+#include "window_self_test.hpp"
+#include "studio_layout.hpp"
+#include "../Core/sprite_facing.hpp"
 #include "survival_play_window.hpp"
 #include "timeline_audio.hpp"
 #include "stage_object_editor.hpp"
+#include "stage_view_window.hpp"
+#include "clone_mode_window.hpp"
 #include "windows_timeline_media_source.hpp"
 #include "timeline_mp4.hpp"
 #include "../Core/sim_make_engine_registry.hpp"
@@ -42,6 +62,12 @@
 #include "../Core/windows_detection.hpp"
 #include "../Core/npu_detection.hpp"
 static mtb::NpuStatus npu_status=mtb::NpuStatus::Unknown;
+// Full hardware detection (system_info.hpp) runs once on a worker thread at
+// startup; refresh_status() picks the result up. Only detected hardware counts.
+static std::future<mtb::system::SystemInfo> hardware_detection;
+static mtb::system::SystemInfo system_info;
+static bool hardware_ready=false;
+static std::wstring hardware_line;
 #include "../Core/dx12_viewport.hpp"
 #include "../Core/dx12_image_preview.hpp"
 #include "../Core/dx12_character_preview.hpp"
@@ -119,6 +145,8 @@ static mtb::Dx12Viewport viewport;
 static mtb::sprites::ImagePreview gpu_preview;
 static mtb::sprites::ImagePreview timeline_preview; // timeline video and still clips
 static std::uint64_t shown_timeline_revision=0;
+// Subtitles and dialogue lines drawn on the timeline picture.
+static mtb::app::SubtitleOverlay timeline_subtitles;
 static mtb::sprites::CharacterPreview character_preview;
 static mtb::sprites::Atlas preview_atlas, opponent_atlas;
 static bool opponent_loaded=false;
@@ -152,6 +180,15 @@ static mtb::Dx12Device dx12;
 static mtb::hybrid::HybridEngine hybrid_engine;
 static mtb::app::TimelineAudio timeline_audio(hybrid_engine.audio_mixer()); // destroyed before the mixer
 static mtb::audio::WindowsWasapiBackend wasapi_audio_backend;
+// --window-self-test (see window_self_test.hpp): timer 90 steps through it.
+static bool window_self_test_active=false;
+static mtb::app::window_self_test::Runner window_self_test_runner;
+static std::uint64_t window_self_test_fighting_start=0;
+static bool window_self_test_video=false;
+// Where the self-test saves its project; removed again when the app exits.
+static std::filesystem::path window_self_test_folder(){
+ return std::filesystem::temp_directory_path()/L"MTBStudioX self-test \u00DCn\u00EFcode \u6D4B\u8BD5";
+}
 static HWND audio_device_control=nullptr;
 static HWND audio_event_control=nullptr;
 static mtb::EngineServices& engines=hybrid_engine.services();
@@ -218,6 +255,7 @@ static void refresh_stage_layers(HWND w){
  }
 }
 static void refresh_stage_objects(HWND w){
+ mtb::app::stage_view_window::refresh();
  const auto list=GetDlgItem(w,269);
  if(!list)return;
  SendMessageW(list,LB_RESETCONTENT,0,0);
@@ -322,6 +360,16 @@ static bool read_stage_object_fields(HWND w,mtb::stage::ObjectKind& kind,scene2d
  }
  return true;
 }
+// Says why a checked stage edit was refused (the stage is unchanged); true when it was kept.
+static bool stage_edit_kept(HWND w,mtb::app::stage_edit::PlaceRefusal why){
+ if(why==mtb::app::stage_edit::PlaceRefusal::None)return true;
+ const std::wstring text=std::wstring(L"Not changed: ")+mtb::app::stage_edit::place_refusal_text(why)+L".";
+ // No modal box in the self-test: its message loop would run the same step
+ // again from the timer, nesting without end.
+ if(window_self_test_active){window_self_test_runner.note(mtb::text::wide_to_utf8(text));return false;}
+ MessageBoxW(w,text.c_str(),L"Stage objects",MB_OK|MB_ICONINFORMATION);
+ return false;
+}
 static void reset_stage_document(){stage_history.clear();clear_stage_view();stage_config={};stage_camera={};stage_zoom=1;}
 // Replaces the editor stage with the one in the project that has just loaded.
 static bool adopt_project_stage(){
@@ -401,7 +449,7 @@ static bool restore_project_image_preview(){
   if(SUCCEEDED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory)))){
    for(const auto& asset:hybrid_project_session.assets().records()){
     if(asset.state!=mtb::sim_make::AssetState::Imported||asset.kind!=mtb::sim_make::AssetKind::Background)continue;
-    const auto path=active_project_file.parent_path()/std::filesystem::u8path(asset.relative_source);
+    const auto path=active_project_file.parent_path()/mtb::utf8_path(asset.relative_source);
     auto ext=path.extension().wstring();
     std::transform(ext.begin(),ext.end(),ext.begin(),[](wchar_t c){return c>=L'A'&&c<=L'Z'?c+32:c;});
     if(ext!=L".png"&&ext!=L".jpg"&&ext!=L".jpeg"&&ext!=L".bmp"&&ext!=L".tif"&&ext!=L".tiff")continue;
@@ -470,8 +518,12 @@ static mtb::character::CharacterModel character_model; // the builder edits this
 static mtb::app::ImportJob media_import;
 static mtb::app::LongAudioMode media_import_mode=mtb::app::LongAudioMode::AppendRecording;
 static std::filesystem::path open_without_dialog; // a project the Open handler should load directly
+// Like open_without_dialog, for Save Project (used by --window-self-test).
+static std::filesystem::path save_without_dialog;
+// Likewise for Add video to timeline.
+static std::filesystem::path video_without_dialog;
 static std::filesystem::path character_folder;         // where it is saved
-static constexpr int window_full_height=3220;
+static constexpr int window_full_height=3490;
 // The sixteen animation range fields. They used 160-175, which Save project,
 // Load project, Recover autosave and both audio dropdowns also use.
 static constexpr int animation_field_base=320; // IDs 320-335 for both teams, clear of stage controls 297-302.
@@ -497,8 +549,56 @@ static void snapshot_children(HWND w){
   return TRUE;
  },reinterpret_cast<LPARAM>(&window_children));
 }
+// ---- Studio layout (owner's GUI concepts): workspace list | page | inspector ----
+static bool studio_mode=false;                   // View > Studio layout; off by default until the owner's designs are confirmed
+static mtb::app::studio::Page studio_page{};     // Dashboard first
+static int studio_scroll=0;
+static std::vector<HWND> studio_nav,studio_tiles;
+static HWND studio_brand=nullptr,studio_workspace_label=nullptr,studio_inspector_label=nullptr,studio_inspector=nullptr;
+static constexpr int studio_nav_base=4000,studio_tile_base=4100,studio_inspector_id=4200;
+static bool is_studio_static(HWND h){return h&&(h==studio_brand||h==studio_workspace_label||h==studio_inspector_label||h==studio_inspector);}
+static std::wstring studio_inspector_text();     // defined once the project state is known
+static void apply_studio_layout(HWND w){
+ namespace studio=mtb::app::studio;
+ RECT rc{};GetClientRect(w,&rc);
+ const auto f=studio::frame(rc.right,rc.bottom);
+ const int height=studio::content_height(studio_page,panel_sections,f);
+ studio_scroll=(std::max)(0,(std::min)(studio_scroll,(std::max)(0,height-static_cast<int>(rc.bottom))));
+ HDWP batch=BeginDeferWindowPos(static_cast<int>(window_children.size()+studio_nav.size()+studio_tiles.size()+4));
+ auto put=[&](HWND h,bool shown,int x,int y,int width,int height_){
+  if(!h||!IsWindow(h))return;
+  if(batch)batch=DeferWindowPos(batch,h,nullptr,x,y,width,height_,SWP_NOZORDER|SWP_NOACTIVATE|(shown?SWP_SHOWWINDOW:SWP_HIDEWINDOW));
+  else SetWindowPos(h,nullptr,x,y,width,height_,SWP_NOZORDER|SWP_NOACTIVATE|(shown?SWP_SHOWWINDOW:SWP_HIDEWINDOW));
+ };
+ for(const auto& child:window_children){
+  const auto* section=studio::section_of(panel_sections,child.y);
+  const auto at=studio::place(child.x,child.y,section,studio_page,f,studio_scroll);
+  put(child.window,at.visible,at.x,at.y,child.width,child.height);
+ }
+ put(studio_brand,true,16,12,f.nav.width-24,28);
+ put(studio_workspace_label,true,16,36,f.nav.width-24,18);
+ for(std::size_t i=0;i<studio_nav.size();++i){const auto r=studio::nav_item(i);put(studio_nav[i],true,r.x,r.y,r.width,r.height);}
+ for(std::size_t i=0;i<studio_tiles.size();++i){const auto r=studio::tile(f,i,studio_scroll);put(studio_tiles[i],studio_page.dashboard,r.x,r.y,r.width,r.height);}
+ const bool inspector=f.inspector.width>0;
+ put(studio_inspector_label,inspector,f.inspector.x+16,16,f.inspector.width-32,20);
+ put(studio_inspector,inspector,f.inspector.x+16,44,f.inspector.width-32,(std::max)(0,f.inspector.height-60));
+ if(batch)EndDeferWindowPos(batch);
+ SCROLLINFO si{sizeof(si),SIF_RANGE|SIF_PAGE|SIF_POS,0,height,static_cast<UINT>((std::max)(0L,rc.bottom)),studio_scroll,0};
+ SetScrollInfo(w,SB_VERT,&si,TRUE);
+ if(studio_inspector)SetWindowTextW(studio_inspector,studio_inspector_text().c_str());
+ for(HWND nav:studio_nav)InvalidateRect(nav,nullptr,FALSE);
+ InvalidateRect(w,nullptr,TRUE);
+}
+static void refresh_menu(HWND w);
+static void show_studio_page(HWND w,const mtb::app::studio::Page& page){
+ studio_page=page;studio_scroll=0;apply_studio_layout(w);refresh_menu(w);
+}
 // Shows the panels the manager has on, and closes the gaps left by the rest.
 static void apply_panel_layout(HWND w,int scroll_y){
+ if(studio_mode){apply_studio_layout(w);return;}
+ for(HWND h:studio_nav)ShowWindow(h,SW_HIDE);
+ for(HWND h:studio_tiles)ShowWindow(h,SW_HIDE);
+ for(HWND h:{studio_brand,studio_workspace_label,studio_inspector_label,studio_inspector})if(h)ShowWindow(h,SW_HIDE);
  const auto placements=mtb::app::place_sections(panel_layout,panel_sections);
  for(const auto& child:window_children){
   if(!IsWindow(child.window))continue;
@@ -552,6 +652,7 @@ static constexpr UINT panel_menu_base=400;
 static constexpr UINT panel_menu_show_all=panel_menu_base+mtb::app::panel_count;
 static constexpr UINT panel_menu_hide_all=panel_menu_show_all+1;
 static constexpr UINT panel_menu_standard=panel_menu_show_all+2;
+static constexpr UINT panel_menu_studio=panel_menu_show_all+3;
 static bool panel_has_section(mtb::app::PanelId id){
  for(const auto& section:panel_sections)if(section.id==id)return true;
  return false;
@@ -569,6 +670,8 @@ static void build_menu(HWND w){
  AppendMenuW(view,MF_STRING,panel_menu_show_all,L"Show all panels");
  AppendMenuW(view,MF_STRING,panel_menu_hide_all,L"Hide all panels");
  AppendMenuW(view,MF_STRING,panel_menu_standard,L"Default layout");
+ AppendMenuW(view,MF_SEPARATOR,0,nullptr);
+ AppendMenuW(view,MF_STRING,panel_menu_studio,L"Studio layout (workspace, page, inspector)");
  AppendMenuW(bar,MF_POPUP,reinterpret_cast<UINT_PTR>(view),L"&View");
  if(!SetMenu(w,bar))DestroyMenu(bar);
 }
@@ -577,8 +680,10 @@ static void refresh_menu(HWND w){
  if(!bar)return;
  for(unsigned i=0;i<mtb::app::panel_count;++i){
   const auto id=static_cast<mtb::app::PanelId>(i);
-  CheckMenuItem(bar,panel_menu_base+i,MF_BYCOMMAND|(panel_layout.visible(id)?MF_CHECKED:MF_UNCHECKED));
+  const bool checked=studio_mode?(!studio_page.dashboard&&studio_page.panel==id):panel_layout.visible(id);
+  CheckMenuItem(bar,panel_menu_base+i,MF_BYCOMMAND|(checked?MF_CHECKED:MF_UNCHECKED));
  }
+ CheckMenuItem(bar,panel_menu_studio,MF_BYCOMMAND|(studio_mode?MF_CHECKED:MF_UNCHECKED));
  DrawMenuBar(w);
 }
 static void record_resize(unsigned w,unsigned h,mtb::settings::Compute actual,double ms,bool ok){
@@ -611,9 +716,47 @@ static bool start_resize_pipeline(){
 static mtb::settings::Preferences preferences;
 static HWND controls[4]{};
 static mtb::app::AvDriftMonitor av_drift;
+static std::wstring widen_utf8(const std::string& value){
+ if(value.empty())return {};
+ const int n=MultiByteToWideChar(CP_UTF8,0,value.data(),int(value.size()),nullptr,0);
+ std::wstring out(n>0?size_t(n):0,L'\0');
+ if(n>0)MultiByteToWideChar(CP_UTF8,0,value.data(),int(value.size()),out.data(),n);
+ return out;
+}
+static std::wstring describe_hardware(const mtb::system::SystemInfo& i){
+ using namespace mtb::system;
+ std::wstring line=L"Hardware: "+(i.cpu_name.empty()?std::wstring(L"CPU"):widen_utf8(i.cpu_name));
+ line+=L" ("+(i.physical_cores?std::to_wstring(i.physical_cores)+L" cores / ":std::wstring())+std::to_wstring(i.logical_cores)+L" threads";
+ if(i.avx512)line+=L", AVX-512";else if(i.avx2)line+=L", AVX2";
+ line+=L") | RAM "+widen_utf8(format_bytes(i.total_ram));
+ const auto gpu=std::find_if(i.gpus.begin(),i.gpus.end(),[](const GpuInfo& g){return !g.software;});
+ if(gpu!=i.gpus.end()){
+  line+=L" | GPU: "+widen_utf8(gpu->name)+L", "+widen_utf8(format_bytes(gpu->dedicated_vram))+L" VRAM";
+  if(gpu->dx12)line+=L", DX12 "+widen_utf8(gpu->feature_level);
+ }else line+=software_dx12_only(i)?L" | GPU: none (DX12 in software only)":L" | GPU: none";
+ line+=L" | NPU: ";
+ if(i.npu==Detection::Detected)line+=L"detected"+(i.npus.empty()?std::wstring():L" ("+widen_utf8(i.npus.front().name)+L")");
+ else line+=std::wstring(i.npu==Detection::NotDetected?L"not detected":L"unknown")+(i.npu_note.empty()?std::wstring():L" - "+widen_utf8(i.npu_note));
+ return line;
+}
+// Applies the background detection once it has finished.
+static void collect_hardware(){
+ if(hardware_ready||!hardware_detection.valid()||
+    hardware_detection.wait_for(std::chrono::seconds(0))!=std::future_status::ready)return;
+ try{system_info=hardware_detection.get();}catch(...){system_info={};}
+ hardware_ready=true;
+ hardware.npu=system_info.npu==mtb::system::Detection::Detected;   // never assumed
+ npu_status=hardware.npu?mtb::NpuStatus::Detected:
+  system_info.npu==mtb::system::Detection::NotDetected?mtb::NpuStatus::NotDetected:mtb::NpuStatus::Unknown;
+ hardware_line=describe_hardware(system_info);
+}
 static void refresh_status(){
  using namespace mtb::settings;
- if(!monitoring){if(status_label)SetWindowTextW(status_label,L"Performance monitoring disabled");return;}
+ collect_hardware();
+ if(!monitoring){
+  if(status_label)SetWindowTextW(status_label,(std::wstring(L"Performance monitoring disabled")+(hardware_line.empty()?L"":L"\n")+hardware_line).c_str());
+  return;
+ }
  std::wstring text=L"Requested: ";
  switch(preferences.graphics){case Graphics::DirectX12:text+=L"DX12";break;case Graphics::Vulkan:text+=L"Vulkan";break;case Graphics::OpenGL:text+=L"OpenGL";break;}
  text+=dx12.active()?L" | Active: DX12":L" | Active: none";
@@ -631,7 +774,8 @@ static void refresh_status(){
  if(GetProcessMemoryInfo(GetCurrentProcess(),&pm,sizeof(pm)))text+=L" | App RAM: "+std::to_wstring(pm.WorkingSetSize/1048576)+L" MiB";
  const double cpu=cpu_monitor.sample();
  if(cpu>=0)text+=L" | App CPU: "+std::to_wstring(static_cast<int>(cpu))+L"%";else text+=L" | App CPU: unavailable";
- text+=npu_status==mtb::NpuStatus::Detected?L"\nML adapter detected; NPU runtime unverified":npu_status==mtb::NpuStatus::NotDetected?L"\nNo matching ML adapter detected":L"\nNPU detection unavailable";
+ text+=L"\n"+(hardware_ready?hardware_line:std::wstring(L"Hardware: detecting..."));
+ if(npu_status==mtb::NpuStatus::Detected)text+=L" (NPU runtime unverified)";
  if(av_drift.active())text+=L"\n"+av_drift.text();
  if(status_label)SetWindowTextW(status_label,text.c_str());
 }
@@ -647,12 +791,16 @@ static HWND input_diagnostics=nullptr;
 static mtb::input::PlayerInputProviders player_providers;
 static mtb::input::ControllerProfiles controller_profiles{};
 static mtb::fighting::FightingStageRuntime fighting_preview;
+// Which way each preview fighter faces; motion commands read forward as towards the opponent.
+static mtb::fighting::PreviewFacing fighting_facing;
 static bool fighting_preview_active=false;
 static std::vector<mtb::sprites::CharacterAnimation> fighting_animations;
 static std::uint64_t fighting_preview_frame=0;
 static double fighting_accumulator=0;
 static std::chrono::steady_clock::time_point fighting_clock{};
 static std::array<mtb::scene2d::Bounds,2> fighting_positions{{{100,0,40,100},{500,0,40,100}}};
+// A fighter who takes a hit slides away, through the MTBX physics bridge.
+static mtb::fighting::FightingKnockback fighting_knockback;
 #ifdef MTB_ENABLE_SDL3
 static mtb::input::SdlGamepads sdl_devices;
 #endif
@@ -686,7 +834,7 @@ static void refresh_calibration(HWND w){
 static bool load_timeline_clip(std::uint64_t id,mtb::audio::DecodedWav& decoded){
  const auto* asset=hybrid_project_session.assets().find(id);
  if(!asset||asset->kind!=mtb::sim_make::AssetKind::Audio||asset->state!=mtb::sim_make::AssetState::Imported||active_project_file.empty())return false;
- std::ifstream in(active_project_file.parent_path()/std::filesystem::u8path(asset->relative_source),std::ios::binary|std::ios::ate);
+ std::ifstream in(active_project_file.parent_path()/mtb::utf8_path(asset->relative_source),std::ios::binary|std::ios::ate);
  if(!in)return false;
  const auto length=in.tellg();
  if(length<12||length>static_cast<std::streamoff>(128ull*1024ull*1024ull))return false;
@@ -704,7 +852,7 @@ struct AppMediaSource final:mtb::app::WindowsTimelineMediaSource {
  bool load_image(std::uint64_t asset_id,mtb::RgbaImage& image)override{
   const auto* asset=hybrid_project_session.assets().find(asset_id);
   if(!asset||asset->state!=mtb::sim_make::AssetState::Imported||asset->kind==mtb::sim_make::AssetKind::Audio||active_project_file.empty())return false;
-  const auto path=active_project_file.parent_path()/std::filesystem::u8path(asset->relative_source);
+  const auto path=active_project_file.parent_path()/mtb::utf8_path(asset->relative_source);
   MEMORYSTATUSEX memory{};memory.dwLength=sizeof(memory);
   if(!GlobalMemoryStatusEx(&memory))return false;
   const auto hr=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
@@ -722,7 +870,12 @@ static mtb::app::TimelineViewport timeline_viewport(&app_media_source);
 static void update_timeline_media(){
  static bool audio_reported=false,picture_reported=false;
  auto& session=hybrid_project_session;
- const bool audio_ok=timeline_audio.update(session.media_timeline(),session.media_playback(),load_timeline_clip);
+ bool audio_ok=timeline_audio.update(session.media_timeline(),session.media_playback(),load_timeline_clip);
+ // Dialogue lines with a kept voice speak while the playhead is inside them.
+ if(session.open())
+  audio_ok=timeline_audio.update_dialogue(session.dialogue(),session.assets(),session.setup().engine,
+                                          active_project_file.empty()?std::filesystem::path{}:active_project_file.parent_path(),
+                                          session.media_playback())&&audio_ok;
  const bool video_ok=session.media_video_sync().update(session.media_playback(),timeline_viewport);
  const bool image_ok=session.media_image_sync().update(session.media_playback(),timeline_viewport);
  av_drift.observe(timeline_viewport.showing_video(),timeline_viewport.drift_ms(),timeline_viewport.revision(),session.media_playback().seek_revision());
@@ -732,12 +885,76 @@ static void update_timeline_media(){
  audio_reported=!audio_ok;picture_reported=!(video_ok&&image_ok);
  // Freeing the last picture is safe here: the viewport waits for the GPU at the
  // end of every frame, so nothing is still reading the texture.
- if(!timeline_viewport.showing()&&shown_timeline_revision!=timeline_viewport.revision()){
-  timeline_preview.reset();shown_timeline_revision=timeline_viewport.revision();
+ if(!timeline_viewport.showing()&&shown_timeline_revision!=0){
+  timeline_preview.reset();timeline_subtitles.reset();shown_timeline_revision=0;
  }
+}
+// Subtitle clips and dialogue lines under the playhead, one per line.
+static std::wstring timeline_captions(){
+ const auto& clock=hybrid_project_session.media_playback();
+ std::wstring captions;
+ for(const auto* clip:clock.active_clips()){
+  if(clip->kind!=mtb::sim_make::MediaClipKind::Subtitle)continue;
+  const int length=static_cast<int>(clip->text.size());
+  const int count=MultiByteToWideChar(CP_UTF8,0,clip->text.data(),length,nullptr,0);
+  if(count<=0)continue;
+  if(!captions.empty())captions+=L"\r\n";
+  const auto offset=captions.size();
+  captions.resize(offset+count);
+  MultiByteToWideChar(CP_UTF8,0,clip->text.data(),length,captions.data()+offset,count);
+  if(captions.size()>4096)break;
+ }
+ // Dialogue lines under the playhead show with the subtitles.
+ const auto spoken=mtb::app::dialogue_edit::now_text(hybrid_project_session.dialogue(),clock.position_ms());
+ if(!spoken.empty()&&captions.size()<4096)captions+=(captions.empty()?L"":L"\r\n")+spoken;
+ return captions;
+}
+// The timeline picture as the viewport shows it: the decoded frame with the
+// captions drawn near its bottom.
+static const mtb::RgbaImage& timeline_picture(){
+ return timeline_subtitles.apply(timeline_viewport.frame(),timeline_viewport.revision(),timeline_captions(),mtb::app::gdi_text_mask);
 }
 static void refresh_timeline(HWND w);
 // Saves the open project where it already lives, the way Save Project does.
+// Clone Mode (video scenes): one workspace per open project. It autosaves the
+// scene list to the project's Recovery folder while edits are made in the
+// Video scenes window and offers it back on the next open after a crash.
+static std::unique_ptr<mtb::app::CloneModeWorkspace> clone_workspace;
+static std::unique_ptr<mtb::app::CloneScenePanel> clone_panel;
+static std::filesystem::path clone_root;
+// A project was created, opened or recovered: start a new workspace for it.
+// offer: ask about a newer scene snapshot (only on open; during the window
+// self-test the snapshot is discarded without asking).
+static void reset_clone_mode(HWND w,bool offer){
+ clone_panel.reset();clone_workspace.reset();
+ std::error_code ec;
+ clone_root=active_project_file.empty()?std::filesystem::path{}:std::filesystem::absolute(active_project_file.parent_path(),ec);
+ if(ec)clone_root.clear();
+ clone_workspace=std::make_unique<mtb::app::CloneModeWorkspace>(hybrid_engine.project().video_scenes(),clone_root);
+ clone_panel=std::make_unique<mtb::app::CloneScenePanel>(*clone_workspace);
+ if(offer){
+  const auto recovery=clone_workspace->check_recovery();
+  if(recovery.available){
+   const std::wstring question=L"This project has video scenes from an unsaved session ("+std::to_wstring(recovery.recovered_scenes)+
+    L" scenes; the project file has "+std::to_wstring(recovery.current_scenes)+L"). Use them? Choose No to keep the project's scenes and discard the others.";
+   const bool use=!window_self_test_active&&MessageBoxW(w,question.c_str(),L"Recover video scenes",MB_YESNO|MB_ICONQUESTION)==IDYES;
+   if(use&&clone_workspace->accept_recovery()){
+    clone_panel->forget_history();
+    recovered_unsaved=true;  // the project file still holds the old scenes
+    if(status_label)SetWindowTextW(status_label,L"Video scenes recovered. Save the project to keep them.");
+   }else clone_workspace->discard_recovery();
+  }
+ }
+ mtb::app::clone_mode_window::refresh();
+}
+// The project was saved to `target`: retire the scene snapshot, or start a
+// workspace in the new folder when Save As moved the project.
+static void clone_mode_saved(HWND w,const std::filesystem::path& target){
+ std::error_code ec;
+ const auto root=std::filesystem::absolute(target.parent_path(),ec);
+ if(!clone_workspace||ec||root!=clone_root){reset_clone_mode(w,false);return;}
+ clone_workspace->project_saved();
+}
 static bool save_open_project(HWND w){
  if(active_project_file.empty())return false;
  if(!sync_project_stage(active_project_file)||!hybrid_engine.save_project_file(active_project_file,mtb::app::project_backups)){
@@ -745,6 +962,7 @@ static bool save_open_project(HWND w){
   return false;
  }
  recovered_unsaved=false;
+ clone_mode_saved(w,active_project_file);
  return true;
 }
 static std::filesystem::path choose_file(HWND w,const wchar_t* title,const wchar_t* filter){
@@ -858,6 +1076,55 @@ static void poll_long_audio(HWND w){
   SendMessageW(w,WM_COMMAND,MAKEWPARAM(161,BN_CLICKED),0);
  }
 }
+// Dialogue band (Text and dialogue panel): list 303, boxes 304-307, buttons
+// 308-311, summary 312. Lines are saved with the project.
+static std::wstring control_text(HWND w,int id){
+ const auto control=GetDlgItem(w,id);
+ if(!control)return {};
+ const int length=GetWindowTextLengthW(control);
+ if(length<=0)return {};
+ std::wstring text(static_cast<std::size_t>(length)+1,L'\0');
+ const int copied=GetWindowTextW(control,text.data(),length+1);
+ text.resize(copied>0?static_cast<std::size_t>(copied):0);
+ return text;
+}
+// Voice Generator preview: token ids for the voice list (313); index 0 is
+// Windows' default voice. The last spoken WAV stays alive while it plays.
+static std::vector<std::wstring> windows_voice_ids;
+static std::vector<std::uint8_t> spoken_preview;
+static mtb::audio::WindowsSpeechProvider windows_speech;
+static void stop_spoken_preview(){PlaySoundW(nullptr,nullptr,0);}
+static mtb::audio::AudioVoiceHandle kept_voice_preview{}; // "Play kept voice" on the mixer
+static mtb::app::dialogue_edit::Fields dialogue_fields(HWND w){
+ return {control_text(w,304),control_text(w,305),control_text(w,306),control_text(w,307)};
+}
+static void show_dialogue_fields(HWND w,const mtb::app::dialogue_edit::Fields& fields){
+ SetDlgItemTextW(w,304,fields.start_ms.c_str());SetDlgItemTextW(w,305,fields.end_ms.c_str());
+ SetDlgItemTextW(w,306,fields.locale.c_str());SetDlgItemTextW(w,307,fields.text.c_str());
+}
+static std::uint64_t selected_dialogue_id(HWND w){
+ const auto list=GetDlgItem(w,303);
+ const auto index=list?SendMessageW(list,LB_GETCURSEL,0,0):LB_ERR;
+ if(index==LB_ERR)return 0;
+ const auto data=SendMessageW(list,LB_GETITEMDATA,static_cast<WPARAM>(index),0);
+ return data==LB_ERR?0:static_cast<std::uint64_t>(data);
+}
+static constexpr const wchar_t* self_test_dialogue_text=L"Bonjour \u2014 caf\u00e9 \u65e5\u672c \"quoted\"";
+static void refresh_dialogue(HWND w,std::uint64_t select_id=0){
+ const auto list=GetDlgItem(w,303);
+ if(!list)return;
+ SendMessageW(list,LB_RESETCONTENT,0,0);
+ if(!hybrid_project_session.open()){SetDlgItemTextW(w,312,L"");return;}
+ const auto& track=hybrid_project_session.dialogue();
+ for(const auto& cue:track.cues()){
+  const auto row=mtb::app::dialogue_edit::row(cue);
+  const auto index=SendMessageW(list,LB_ADDSTRING,0,reinterpret_cast<LPARAM>(row.c_str()));
+  if(index<0)continue;
+  SendMessageW(list,LB_SETITEMDATA,static_cast<WPARAM>(index),static_cast<LPARAM>(cue.id));
+  if(cue.id==select_id)SendMessageW(list,LB_SETCURSEL,static_cast<WPARAM>(index),0);
+ }
+ SetDlgItemTextW(w,312,mtb::app::dialogue_edit::summary(track).c_str());
+}
 static void refresh_timeline(HWND w){
  const auto& clock=hybrid_project_session.media_playback();
  const auto active=clock.active_clips();
@@ -865,19 +1132,7 @@ static void refresh_timeline(HWND w){
   std::to_wstring(clock.position_ms())+L" / "+std::to_wstring(clock.duration_ms())+
   L" ms     Active clips "+std::to_wstring(active.size());
  SetDlgItemTextW(w,255,label.c_str());
- std::wstring captions;
- for(const auto* clip:active){
-  if(clip->kind!=mtb::sim_make::MediaClipKind::Subtitle)continue;
-  const int length=static_cast<int>(clip->text.size());
-  const int count=MultiByteToWideChar(CP_UTF8,0,clip->text.data(),length,nullptr,0);
-  if(count<=0)continue;
-  if(!captions.empty())captions+=L"\r\n";
-  const auto offset=captions.size();
-  captions.resize(offset+count);
-  MultiByteToWideChar(CP_UTF8,0,clip->text.data(),length,captions.data()+offset,count);
-  if(captions.size()>4096)break;
- }
- SetDlgItemTextW(w,256,captions.c_str());
+ SetDlgItemTextW(w,256,timeline_captions().c_str());
  // The scrub bar tracks the playhead.
  if(const auto bar=GetDlgItem(w,288)){
   const auto length=clock.duration_ms();
@@ -909,14 +1164,40 @@ static void refresh_timeline(HWND w){
  InvalidateRect(list,nullptr,TRUE);
 }
 
+static std::wstring studio_inspector_text(){
+ std::wstring out=L"Page\n  "+std::wstring(mtb::app::studio::page_title(studio_page))+L"\n\n";
+ out+=L"Project\n";
+ if(hybrid_project_session.open()){
+  const auto& setup=hybrid_engine.project().setup();
+  const wchar_t* engines[]={L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"SIM MAKE"};
+  out+=L"  "+mtb::text::utf8_to_wide(setup.project_name)+L"\n  "+engines[static_cast<unsigned>(setup.engine)%4]+L"\n";
+  out+=active_project_file.empty()?L"  Not saved yet\n":L"  "+active_project_file.filename().wstring()+L"\n";
+  if(recovered_unsaved)out+=L"  Recovered, unsaved\n";
+  out+=L"  Stage objects: "+std::to_wstring(hybrid_project_session.stage_objects().objects().size())+L"\n";
+  out+=L"  Timeline clips: "+std::to_wstring(hybrid_project_session.media_timeline().clips().size())+L"\n";
+  out+=L"  Dialogue lines: "+std::to_wstring(hybrid_project_session.dialogue().size())+L"\n";
+ }else out+=L"  No project open\n";
+ out+=L"\nBuild\n  "+mtb::app::build_info::version_label()+L"\n\nLocal-first: nothing leaves this PC unless you choose to.";
+ return out;
+}
 static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  static int scroll_y=0;
+ if(studio_mode&&m==WM_SIZE){apply_studio_layout(w);return 0;}
+ if(studio_mode&&m==WM_VSCROLL&&b==0){
+  SCROLLINFO si{sizeof(si),SIF_ALL};if(!GetScrollInfo(w,SB_VERT,&si))return 0;
+  int pos=studio_scroll;
+  switch(LOWORD(a)){case SB_LINEUP:pos-=40;break;case SB_LINEDOWN:pos+=40;break;case SB_PAGEUP:pos-=int(si.nPage);break;case SB_PAGEDOWN:pos+=int(si.nPage);break;
+   case SB_THUMBTRACK:case SB_THUMBPOSITION:pos=si.nTrackPos;break;case SB_TOP:pos=0;break;case SB_BOTTOM:pos=si.nMax;break;default:return 0;}
+  if(pos!=studio_scroll){studio_scroll=pos;apply_studio_layout(w);}
+  return 0;
+ }
  if(m==WM_SIZE){RECT rc{};GetClientRect(w,&rc);SCROLLINFO si{sizeof(si),SIF_RANGE|SIF_PAGE|SIF_POS,0,mtb::app::placed_height(mtb::app::place_sections(panel_layout,panel_sections),window_full_height),static_cast<UINT>((std::max)(0L,rc.bottom)),scroll_y,0};SetScrollInfo(w,SB_VERT,&si,TRUE);si.fMask=SIF_POS;GetScrollInfo(w,SB_VERT,&si);if(si.nPos!=scroll_y){ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;}return 0;}
  if(m==WM_VSCROLL&&b==0){SCROLLINFO si{sizeof(si),SIF_ALL};if(!GetScrollInfo(w,SB_VERT,&si))return 0;int pos=scroll_y;switch(LOWORD(a)){case SB_LINEUP:pos-=30;break;case SB_LINEDOWN:pos+=30;break;case SB_PAGEUP:pos-=int(si.nPage);break;case SB_PAGEDOWN:pos+=int(si.nPage);break;case SB_THUMBTRACK:case SB_THUMBPOSITION:pos=si.nTrackPos;break;case SB_TOP:pos=0;break;case SB_BOTTOM:pos=si.nMax;break;default:return 0;}si.fMask=SIF_POS;si.nPos=pos;SetScrollInfo(w,SB_VERT,&si,TRUE);GetScrollInfo(w,SB_VERT,&si);ScrollWindowEx(w,0,scroll_y-si.nPos,nullptr,nullptr,nullptr,nullptr,SW_SCROLLCHILDREN|SW_INVALIDATE|SW_ERASE);scroll_y=si.nPos;return 0;}
  if(m==WM_MOUSEWHEEL){int delta=GET_WHEEL_DELTA_WPARAM(a);for(int i=0;i<std::abs(delta)/WHEEL_DELTA;++i)SendMessageW(w,WM_VSCROLL,delta>0?SB_LINEUP:SB_LINEDOWN,0);return 0;}
 
  if(m==WM_CREATE){
- CreateWindowW(L"STATIC",L"Timeline preview (video, audio and subtitles)",WS_CHILD|WS_VISIBLE,20,2340,390,22,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"STATIC",L"Timeline (video, audio, subtitles)",WS_CHILD|WS_VISIBLE,20,2340,260,22,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Video scenes",WS_CHILD|WS_VISIBLE|WS_TABSTOP,290,2338,120,25,w,reinterpret_cast<HMENU>(316),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Import MP4",WS_CHILD|WS_VISIBLE|WS_TABSTOP,420,2338,140,25,w,reinterpret_cast<HMENU>(259),nullptr,nullptr);
  const auto timeline_button=[w](int id,const wchar_t* label,int x,int width){
   CreateWindowW(L"BUTTON",label,WS_CHILD|WS_VISIBLE|WS_TABSTOP,x,2370,width,26,w,reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)),nullptr,nullptr);
@@ -963,6 +1244,8 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP,480,3070,80,24,w,reinterpret_cast<HMENU>(292),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Save changes to selected",WS_CHILD|WS_VISIBLE,20,3100,220,24,w,reinterpret_cast<HMENU>(271),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Clear whole stage",WS_CHILD|WS_VISIBLE,250,3100,180,24,w,reinterpret_cast<HMENU>(272),nullptr,nullptr);
+ // Opens the stage in its own window, where objects are dragged by the mouse.
+ CreateWindowW(L"BUTTON",L"Stage view",WS_CHILD|WS_VISIBLE,440,3100,120,24,w,reinterpret_cast<HMENU>(315),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,3135,540,40,w,reinterpret_cast<HMENU>(275),nullptr,nullptr);
  // Editing controls: undo (Ctrl+Z), redo (Ctrl+Y), duplicate (Ctrl+D), the
  // active start point, nudging by the grid step and snapping to it.
@@ -976,6 +1259,33 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  CreateWindowW(L"BUTTON",L"v",WS_CHILD|WS_VISIBLE,434,3184,26,24,w,reinterpret_cast<HMENU>(300),nullptr,nullptr);
  CreateWindowW(L"EDIT",L"16",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,465,3184,40,24,w,reinterpret_cast<HMENU>(301),nullptr,nullptr);
  CreateWindowW(L"BUTTON",L"Snap",WS_CHILD|WS_VISIBLE,508,3184,52,24,w,reinterpret_cast<HMENU>(302),nullptr,nullptr);
+ // Text and dialogue band (3220-3490).
+ CreateWindowW(L"STATIC",L"Dialogue lines: start ms, end ms, language, text",WS_CHILD|WS_VISIBLE,20,3230,540,22,w,nullptr,nullptr,nullptr);
+ CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|WS_HSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,3255,540,100,w,reinterpret_cast<HMENU>(303),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"0",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,20,3362,80,24,w,reinterpret_cast<HMENU>(304),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"2000",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_NUMBER,105,3362,80,24,w,reinterpret_cast<HMENU>(305),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"en",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP,190,3362,60,24,w,reinterpret_cast<HMENU>(306),nullptr,nullptr);
+ CreateWindowW(L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_TABSTOP|ES_AUTOHSCROLL,255,3362,305,24,w,reinterpret_cast<HMENU>(307),nullptr,nullptr);
+ SendDlgItemMessageW(w,307,EM_SETLIMITTEXT,4096,0);
+ CreateWindowW(L"BUTTON",L"Add line",WS_CHILD|WS_VISIBLE|WS_TABSTOP,20,3392,100,24,w,reinterpret_cast<HMENU>(308),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Change selected",WS_CHILD|WS_VISIBLE|WS_TABSTOP,125,3392,130,24,w,reinterpret_cast<HMENU>(309),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Remove selected",WS_CHILD|WS_VISIBLE|WS_TABSTOP,260,3392,130,24,w,reinterpret_cast<HMENU>(310),nullptr,nullptr);
+ CreateWindowW(L"BUTTON",L"Start at playhead",WS_CHILD|WS_VISIBLE|WS_TABSTOP,395,3392,165,24,w,reinterpret_cast<HMENU>(311),nullptr,nullptr);
+ // Voice Generator, free and offline: the voices built into Windows.
+ {
+  HWND voice_list=CreateWindowW(L"COMBOBOX",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|CBS_DROPDOWNLIST|WS_VSCROLL,20,3422,230,200,w,reinterpret_cast<HMENU>(313),nullptr,nullptr);
+  SendMessageW(voice_list,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(L"Windows default voice"));
+  windows_voice_ids={L"default"};
+  for(const auto& voice:mtb::audio::WindowsSpeechProvider::voices()){
+   SendMessageW(voice_list,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(voice.name.c_str()));
+   windows_voice_ids.push_back(voice.id);
+  }
+  SendMessageW(voice_list,CB_SETCURSEL,0,0);
+  CreateWindowW(L"BUTTON",L"Speak selected line",WS_CHILD|WS_VISIBLE|WS_TABSTOP,255,3422,155,24,w,reinterpret_cast<HMENU>(314),nullptr,nullptr);
+  // Plays the voice already kept in the project, without speaking it again.
+  CreateWindowW(L"BUTTON",L"Play kept voice",WS_CHILD|WS_VISIBLE|WS_TABSTOP,415,3422,145,24,w,reinterpret_cast<HMENU>(317),nullptr,nullptr);
+ }
+ CreateWindowW(L"STATIC",L"",WS_CHILD|WS_VISIBLE|SS_NOPREFIX,20,3452,540,30,w,reinterpret_cast<HMENU>(312),nullptr,nullptr);
  refresh_object_detail_label(w);
  CreateWindowW(L"LISTBOX",L"",WS_CHILD|WS_VISIBLE|WS_BORDER|WS_VSCROLL|WS_HSCROLL|LBS_NOINTEGRALHEIGHT|LBS_NOTIFY,20,2965,540,100,w,reinterpret_cast<HMENU>(269),nullptr,nullptr);
  CreateWindowW(L"STATIC",L"Shared project asset browser",WS_CHILD|WS_VISIBLE,20,1880,550,22,w,nullptr,nullptr,nullptr);
@@ -1092,11 +1402,33 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   app_theme::own_buttons(buttons);
  }
  app_theme::dark_title_bar(w);
+ // Studio layout controls, created after the snapshot so they are placed by
+ // the studio layout rather than as classic controls.
+ {
+  const auto pages=mtb::app::studio::pages(panel_sections);
+  int unplaced=0;   // apply_studio_layout places these for the window's size
+  studio_brand=CreateWindowW(L"STATIC",L"MTBStudioX Pro",WS_CHILD|SS_NOPREFIX,unplaced,unplaced,unplaced,unplaced,w,nullptr,nullptr,nullptr);
+  studio_workspace_label=CreateWindowW(L"STATIC",L"WORKSPACE",WS_CHILD|SS_NOPREFIX,unplaced,unplaced,unplaced,unplaced,w,nullptr,nullptr,nullptr);
+  for(std::size_t i=0;i<pages.size();++i)
+   studio_nav.push_back(CreateWindowW(L"BUTTON",mtb::app::studio::page_title(pages[i]),WS_CHILD|BS_OWNERDRAW,unplaced,unplaced,unplaced,unplaced,w,
+     reinterpret_cast<HMENU>(static_cast<INT_PTR>(studio_nav_base+i)),nullptr,nullptr));
+  for(std::size_t i=1;i<pages.size();++i)
+   studio_tiles.push_back(CreateWindowW(L"BUTTON",mtb::app::studio::page_title(pages[i]),WS_CHILD|BS_OWNERDRAW,unplaced,unplaced,unplaced,unplaced,w,
+     reinterpret_cast<HMENU>(static_cast<INT_PTR>(studio_tile_base+i-1)),nullptr,nullptr));
+  studio_inspector_label=CreateWindowW(L"STATIC",L"INSPECTOR",WS_CHILD|SS_NOPREFIX,unplaced,unplaced,unplaced,unplaced,w,nullptr,nullptr,nullptr);
+  studio_inspector=CreateWindowW(L"STATIC",L"",WS_CHILD|SS_NOPREFIX|SS_LEFT,unplaced,unplaced,unplaced,unplaced,w,
+     reinterpret_cast<HMENU>(static_cast<INT_PTR>(studio_inspector_id)),nullptr,nullptr);
+  if(HFONT font=reinterpret_cast<HFONT>(SendMessageW(w,WM_GETFONT,0,0))){
+   for(HWND h:studio_nav)SendMessageW(h,WM_SETFONT,reinterpret_cast<WPARAM>(font),FALSE);
+  }
+ }
  load_panel_layout();
  apply_panel_layout(w,0);
  refresh_menu(w);
  hardware=mtb::settings::detect_windows();
- npu_status=mtb::detect_npu();
+ // CPU, RAM, adapters and NPU are detected off the UI thread; the NPU
+ // capability is set from that result in collect_hardware().
+ hardware_detection=std::async(std::launch::async,[]{return mtb::system::detect_system();});
  mtb::register_dx12(engines,dx12,hardware.dx12);
  try {auto p=config_path();if(!p.empty()){std::ifstream in(p);mtb::settings::load(in,preferences);}}catch(...){}
  if(!hybrid_engine.configure(preferences)){
@@ -1113,6 +1445,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   MessageBoxW(w,L"Hybrid Engine project session could not be initialized.",L"Hybrid Engine",MB_OK|MB_ICONERROR);
   return -1;
  }
+ reset_clone_mode(w,false);
  const wchar_t* graphics[]={L"DirectX 12 (requested)",L"Vulkan (not connected)",L"OpenGL (not connected)"};
  const wchar_t* physics[]={L"MTBX V1 (not connected)",L"MTBX V2 Pro (not connected)",L"MTBX V3 Evolution (not connected)",L"PhysX (not connected)"};
  const wchar_t* compute[]={L"Automatic",L"CPU",L"GPU",L"NPU"};
@@ -1298,7 +1631,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    const auto id=SendMessageW(list,LB_GETITEMDATA,index,0);
    const auto* asset=id==LB_ERR?nullptr:hybrid_project_session.assets().find(static_cast<std::uint64_t>(id));
    if(asset&&asset->state==mtb::sim_make::AssetState::Imported&&asset->kind!=mtb::sim_make::AssetKind::Audio&&!active_project_file.empty()){
-    const auto path=active_project_file.parent_path()/std::filesystem::u8path(asset->relative_source);
+    const auto path=active_project_file.parent_path()/mtb::utf8_path(asset->relative_source);
     MEMORYSTATUSEX memory{};memory.dwLength=sizeof(memory);mtb::RgbaImage decoded;
     const auto hr=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
     if((SUCCEEDED(hr)||hr==RPC_E_CHANGED_MODE)&&GlobalMemoryStatusEx(&memory)){
@@ -1318,7 +1651,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   const auto id=SendMessageW(list,LB_GETITEMDATA,index,0);if(id==LB_ERR)return 0;
   const auto* asset=hybrid_project_session.assets().find(static_cast<std::uint64_t>(id));
   if(!asset||asset->state!=mtb::sim_make::AssetState::Imported)return 0;
-  const auto path=active_project_file.parent_path()/std::filesystem::u8path(asset->relative_source);
+  const auto path=active_project_file.parent_path()/mtb::utf8_path(asset->relative_source);
   if(asset->kind==mtb::sim_make::AssetKind::Audio){
    std::ifstream in(path,std::ios::binary|std::ios::ate);if(!in){SetDlgItemTextW(w,235,L"Audio asset file not found.");return 0;}
    const auto length=in.tellg();if(length<12||length>static_cast<std::streamoff>(128ull*1024ull*1024ull)){SetDlgItemTextW(w,235,L"Audio asset size invalid.");return 0;}
@@ -1452,9 +1785,10 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     return 0;
    }
    sim_make_engines.select(setup.engine);
-   active_project_file.clear();recovered_unsaved=false;refresh_timeline(w);reset_stage_document();timeline_audio.reset();timeline_viewport.clear();refresh_stage_layers(w);refresh_stage_objects(w);
+   active_project_file.clear();recovered_unsaved=false;refresh_timeline(w);reset_stage_document();timeline_audio.reset();timeline_viewport.clear();refresh_stage_layers(w);refresh_stage_objects(w);refresh_dialogue(w);
+   reset_clone_mode(w,false);
    const wchar_t* names[]={L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"SIM MAKE"};
-   const std::wstring title=L"MTBStudioX Pro - Hybrid Engine - "+std::wstring(names[selected]);
+   const std::wstring title=mtb::app::build_info::window_title(L"Hybrid Engine - "+std::wstring(names[selected]));
    SetWindowTextW(w,title.c_str());
    if(status_label)SetWindowTextW(status_label,L"Project created successfully.");
    return 0;
@@ -1466,13 +1800,18 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    dialog.lpstrFile=file;dialog.nMaxFile=32768;
    dialog.lpstrFilter=L"MTB Hybrid Project (*.mtbx)\0*.mtbx\0All files (*.*)\0*.*\0";
    dialog.lpstrDefExt=L"mtbx";dialog.Flags=OFN_OVERWRITEPROMPT|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST;
-   if(!GetSaveFileNameW(&dialog))return 0;
+   if(!save_without_dialog.empty()){
+    const auto known=save_without_dialog.wstring();save_without_dialog.clear();
+    if(known.size()>=32768)return 0;
+    std::copy(known.begin(),known.end(),file);file[known.size()]=L'\0';
+   }else if(!GetSaveFileNameW(&dialog))return 0;
    std::filesystem::path target(file);
    if(!sync_project_stage(target)||!hybrid_engine.save_project_file(target,mtb::app::project_backups)){
     MessageBoxW(w,L"Project save failed. The previous project file was preserved.",L"Hybrid Engine",MB_OK|MB_ICONERROR);return 0;
    }
    active_project_file=target;recovered_unsaved=false;
    hybrid_engine.set_project_asset_root(target.parent_path());
+   clone_mode_saved(w,target);
    if(status_label)SetWindowTextW(status_label,L"Project saved. Three rotating backups are maintained.");
    return 0;
   }
@@ -1492,9 +1831,10 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   }
   recovered_unsaved=true;refresh_timeline(w);timeline_audio.reset();timeline_viewport.clear();
   hybrid_engine.set_project_asset_root(recovery.parent_path());
+  reset_clone_mode(w,false);
   const bool preview_restored=restore_project_image_preview();
   const bool stage_restored=adopt_project_stage();
-  refresh_stage_layers(w);refresh_stage_objects(w);
+  refresh_stage_layers(w);refresh_stage_objects(w);refresh_dialogue(w);
   const auto& setup=hybrid_engine.project().setup();
   sim_make_engines.select(setup.engine);
   SendMessageW(sim_make_engine_control,CB_SETCURSEL,static_cast<int>(setup.engine),0);
@@ -1506,7 +1846,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    }
   }
   const wchar_t* names[]={L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"SIM MAKE"};
-  SetWindowTextW(w,(std::wstring(L"MTBStudioX Pro - Hybrid Engine - ")+names[static_cast<unsigned>(setup.engine)]).c_str());
+  SetWindowTextW(w,mtb::app::build_info::window_title(L"Hybrid Engine - "+std::wstring(names[static_cast<unsigned>(setup.engine)])).c_str());
   if(status_label){
    const auto message=L"Restored "+recovery.filename().wstring()+
     (preview_restored?L" with image preview.":L" without image preview.")+L" Autosave paused. Use Save Project to keep it."+(stage_restored?L"":L" Some stage images could not be shown.");
@@ -1564,9 +1904,10 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    recovered_unsaved=!restored_backup.empty();refresh_timeline(w);timeline_audio.reset();timeline_viewport.clear();
    active_project_file=source;
    hybrid_engine.set_project_asset_root(source.parent_path());
+   reset_clone_mode(w,true);
    const bool preview_restored=restore_project_image_preview();
   const bool stage_restored=adopt_project_stage();
-  refresh_stage_layers(w);refresh_stage_objects(w);
+  refresh_stage_layers(w);refresh_stage_objects(w);refresh_dialogue(w);
    const auto& setup=hybrid_engine.project().setup();
    sim_make_engines.select(setup.engine);
    SendMessageW(sim_make_engine_control,CB_SETCURSEL,static_cast<int>(setup.engine),0);
@@ -1578,7 +1919,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     }
    }
    const wchar_t* names[]={L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"SIM MAKE"};
-   SetWindowTextW(w,(std::wstring(L"MTBStudioX Pro - Hybrid Engine - ")+names[static_cast<unsigned>(setup.engine)]).c_str());
+   SetWindowTextW(w,mtb::app::build_info::window_title(L"Hybrid Engine - "+std::wstring(names[static_cast<unsigned>(setup.engine)])).c_str());
    if(status_label&&recovered_unsaved){
     const auto message=L"Restored "+restored_backup.filename().wstring()+L". Autosave paused. Use Save Project to keep it."+(stage_restored?L"":L" Some stage images could not be shown.");
     SetWindowTextW(status_label,message.c_str());
@@ -1615,7 +1956,15 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     asset_id=existing.id+1;
    }
   }
-  const auto relative_source=std::string(".assets/audio/")+std::to_string(asset_id)+".wav";
+  // The import never writes over a file, so skip names already on disk (for
+  // example from another project saved in this folder).
+  std::string relative_source;
+  for(unsigned copy=1;copy<=100&&relative_source.empty();++copy){
+   auto candidate=std::string(".assets/audio/")+std::to_string(asset_id)+(copy>1?"_"+std::to_string(copy):std::string())+".wav";
+   std::error_code exists_error;
+   if(!std::filesystem::exists(active_project_file.parent_path()/std::filesystem::path(candidate),exists_error)&&!exists_error)relative_source=std::move(candidate);
+  }
+  if(relative_source.empty()){if(status_label)SetWindowTextW(status_label,L"WAV import failed: the project's .assets\\audio folder has no free file name.");return 0;}
   const auto logical_name=std::string("Audio Event ")+std::to_string(selected);
   timeline_audio.stop();
   if(hybrid_engine.import_sound_event(target,static_cast<mtb::audio::SoundEvent>(selected),bytes,
@@ -1636,7 +1985,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   }
   if(!sim_make_engines.select(engine))return 0;
   const wchar_t* names[]={L"Fighting / Beat-'em-up",L"Platformer / Metroidvania",L"Survival Horror",L"SIM MAKE"};
-  const std::wstring title=L"MTBStudioX Pro - Hybrid Engine - "+std::wstring(names[choice]);
+  const std::wstring title=mtb::app::build_info::window_title(L"Hybrid Engine - "+std::wstring(names[choice]));
   SetWindowTextW(w,title.c_str());
   return 0;
  }
@@ -1903,6 +2252,119 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
                    :L"The test level could not be opened.",L"Stage",MB_OK|MB_ICONWARNING);
   return 0;
  }
+ // Video scenes (Clone Mode): list, rename, trim, move, copy and delete the
+ // project's scenes; Undo there takes back one action at a time.
+ if(m==WM_COMMAND&&LOWORD(a)==316&&HIWORD(a)==BN_CLICKED){
+  namespace scenes=mtb::app::clone_mode_window;
+  scenes::panel=[]{return clone_panel.get();};
+  scenes::on_change=[w]{if(status_label)SetWindowTextW(status_label,L"Video scenes changed. Save the project to keep them in the project file.");};
+  // Find scenes: the project's imported MP4s, read with Media Foundation on
+  // the job's worker thread (as the Qt editor's Clone Mode panel does).
+  scenes::videos=[]{
+   std::vector<std::pair<std::uint64_t,std::wstring>> out;
+   if(active_project_file.empty())return out;
+   for(const auto& record:hybrid_project_session.assets().records())
+    if(!mtb::app::timeline_mp4_path(record,active_project_file).empty())
+     out.emplace_back(record.id,mtb::text::utf8_to_wide(record.logical_name.empty()?record.relative_source:record.logical_name));
+   return out;
+  };
+  scenes::find_work=[](std::uint64_t asset)->mtb::app::CloneSceneFindJob::Work{
+   const auto* record=hybrid_project_session.assets().find(asset);
+   if(!record||active_project_file.empty())return {};
+   auto file=mtb::app::timeline_mp4_path(*record,active_project_file);
+   if(file.empty())return {};
+   return [file,asset](mtb::media::VideoSceneList& list,const std::atomic<bool>& cancel){
+    mtb::editor::clone_scenes::FindResult r;
+    if(!mtb::media::media_foundation_available()){r.problem="Windows Media Foundation is not installed (Media Feature Pack).";return r;}
+    if(FAILED(CoInitializeEx(nullptr,COINIT_MULTITHREADED))){r.problem="Windows media could not start.";return r;}
+    if(SUCCEEDED(MFStartup(MF_VERSION))){
+     {
+      mtb::media::WindowsVideoReader reader;
+      if(!reader.open(file))r.problem="The video could not be opened. Use an H.264 MP4.";
+      else{
+       auto read=[&reader](std::uint64_t t,mtb::RgbaImage& frame){return reader.frame_at(t,frame);};
+       r=mtb::editor::clone_scenes::find_scenes(list,asset,reader.metadata().duration_ms,mtb::app::cancellable_reader(read,cancel));
+      }
+     }
+     MFShutdown();
+    }else r.problem="Windows media could not start.";
+    CoUninitialize();
+    return r;
+   };
+  };
+  // Preview of the selected scene: the file is resolved here on the UI
+  // thread; the reader lives on the preview thread with its own COM and
+  // Media Foundation start, and stays open while the same video is shown.
+  scenes::video_file=[](std::uint64_t asset)->std::filesystem::path{
+   const auto* record=hybrid_project_session.assets().find(asset);
+   if(!record||active_project_file.empty())return {};
+   return mtb::app::timeline_mp4_path(*record,active_project_file);
+  };
+  scenes::preview_decoder=[]()->std::unique_ptr<mtb::app::CloneScenePreviewJob::Decoder>{
+   struct Decoder final:mtb::app::CloneScenePreviewJob::Decoder{
+    bool com=false,mf=false;
+    std::filesystem::path open_file;
+    std::uint64_t last_ms=0;
+    std::unique_ptr<mtb::media::WindowsVideoReader> reader;
+    Decoder(){
+     com=SUCCEEDED(CoInitializeEx(nullptr,COINIT_MULTITHREADED));
+     mf=com&&SUCCEEDED(MFStartup(MF_VERSION));
+    }
+    ~Decoder() override{reader.reset();if(mf)MFShutdown();if(com)CoUninitialize();}
+    bool frame(std::uint64_t,const std::filesystem::path& file,std::uint64_t ms,mtb::RgbaImage& out) override{
+     if(!mf)return false;
+     if(!reader||file!=open_file){
+      reader=std::make_unique<mtb::media::WindowsVideoReader>();
+      open_file.clear();
+      if(!reader->open(file)){reader.reset();return false;}
+      open_file=file;last_ms=0;
+      if(ms>0&&!reader->seek(ms))return false;
+     }else if(ms<last_ms||ms>last_ms+2000){
+      // The reader only reads forward: go back, or jump far ahead, by seeking.
+      if(!reader->seek(ms))return false;
+     }
+     last_ms=ms;
+     return reader->frame_at(ms,out);
+    }
+   };
+   if(!mtb::media::media_foundation_available())return nullptr;
+   auto decoder=std::make_unique<Decoder>();
+   if(!decoder->mf)return nullptr;
+   return decoder;
+  };
+  scenes::ask_before_find=!window_self_test_active;
+  if(!scenes::open(GetModuleHandleW(nullptr),w))
+   MessageBoxW(w,L"The Video scenes window could not be opened.",L"Video scenes",MB_OK|MB_ICONWARNING);
+  return 0;
+ }
+ // The stage view: drags there go through the same checked rules as the
+ // fields (stage_view_drag.hpp), and each one taken is one undo step here.
+ if(m==WM_COMMAND&&LOWORD(a)==315&&HIWORD(a)==BN_CLICKED){
+  namespace view=mtb::app::stage_view_window;
+  view::stage=[](mtb::stage::InteractiveStage*& objects,mtb::stage::StageCheckpointSystem*& points){
+   if(!hybrid_project_session.open())return false;
+   objects=&hybrid_project_session.stage_objects();points=&hybrid_project_session.stage_checkpoints();
+   return true;
+  };
+  view::on_select=[w](long long item){
+   if(item)select_stage_item(w,static_cast<LPARAM>(item));
+   else SendDlgItemMessageW(w,269,LB_SETCURSEL,static_cast<WPARAM>(-1),0);
+  };
+  view::on_drop=[w](const mtb::app::stage_view::Drop& drop,mtb::app::stage_edit::StageSnapshot&& before){
+   if(drop.outcome==mtb::app::stage_view::Outcome::Refused){
+    if(window_self_test_active)
+     window_self_test_runner.note(std::string("stage view refused a drop: ")+mtb::text::wide_to_utf8(mtb::app::stage_view::drop_text(drop)));
+    return;
+   }
+   stage_history.record(std::move(before));
+   const auto item=drop.part==mtb::app::stage_view::Part::StartPoint?-static_cast<LPARAM>(drop.id):static_cast<LPARAM>(drop.id);
+   refresh_stage_objects(w);select_stage_item(w,item);refresh_stage_history_buttons(w);
+  };
+  if(!view::open(GetModuleHandleW(nullptr),w))
+   MessageBoxW(w,L"The stage view could not be opened.",L"Stage",MB_OK|MB_ICONWARNING);
+  else view::select(static_cast<long long>(selected_stage_item(w)));
+  return 0;
+ }
  if(m==WM_COMMAND&&(LOWORD(a)==266||LOWORD(a)==268)&&HIWORD(a)==BN_CLICKED){
   if(!hybrid_project_session.open()){MessageBoxW(w,L"Create or open a project first.",L"Stage objects",MB_OK|MB_ICONINFORMATION);return 0;}
   BOOL x_ok=FALSE,y_ok=FALSE;
@@ -1922,12 +2384,14 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   if(!read_stage_object_fields(w,kind,bounds,detail))return 0;
   auto before=capture_stage();
   auto& stage=hybrid_project_session.stage_objects();
-  const auto object_id=mtb::app::stage_edit::next_object_id(stage);
-  if(!mtb::app::stage_edit::add_object(stage,object_id,kind,bounds,detail,
-                                       lift_path_given?&lift_path_field:nullptr))
-   MessageBoxW(w,L"The object could not be added.",L"Stage objects",MB_OK|MB_ICONWARNING);
-  else stage_history.record(std::move(before));
-  refresh_stage_objects(w);select_stage_item(w,static_cast<LPARAM>(object_id));refresh_stage_history_buttons(w);
+  std::uint64_t object_id=0;
+  // Same rules as dragging in the Qt editor: nothing new in the ground, over a
+  // start point or across a lift's path.
+  if(stage_edit_kept(w,mtb::app::stage_edit::add_object_checked(stage,hybrid_project_session.stage_checkpoints(),kind,bounds,detail,
+                                       lift_path_given?&lift_path_field:nullptr,object_id,
+                                       mtb::stage::StagePlay::player_width,mtb::stage::StagePlay::player_height)))
+   stage_history.record(std::move(before));
+  refresh_stage_objects(w);if(object_id)select_stage_item(w,static_cast<LPARAM>(object_id));refresh_stage_history_buttons(w);
   return 0;
  }
 
@@ -1937,6 +2401,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  if(m==WM_COMMAND&&LOWORD(a)==269&&HIWORD(a)==LBN_SELCHANGE){
   const auto id=selected_stage_item(w);
+  mtb::app::stage_view_window::select(static_cast<long long>(id));
   if(id>0){
    const auto* object=hybrid_project_session.stage_objects().find(static_cast<std::uint64_t>(id));
    if(object){
@@ -1978,10 +2443,11 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    return 0;
   }
   if(!read_stage_object_fields(w,kind,bounds,detail))return 0;
-  if(!mtb::app::stage_edit::replace_object(hybrid_project_session.stage_objects(),static_cast<std::uint64_t>(id),kind,bounds,detail,
-                                           lift_path_given?&lift_path_field:nullptr))
-   MessageBoxW(w,L"Those settings were refused; the object was left as it was.",L"Stage objects",MB_OK|MB_ICONWARNING);
-  else stage_history.record(std::move(before));
+  if(stage_edit_kept(w,mtb::app::stage_edit::edit_object(hybrid_project_session.stage_objects(),hybrid_project_session.stage_checkpoints(),
+                                           static_cast<std::uint64_t>(id),kind,bounds,detail,
+                                           lift_path_given?&lift_path_field:nullptr,
+                                           mtb::stage::StagePlay::player_width,mtb::stage::StagePlay::player_height)))
+   stage_history.record(std::move(before));
   refresh_stage_objects(w);select_stage_item(w,id);refresh_stage_history_buttons(w);
   return 0;
  }
@@ -2030,8 +2496,9 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   auto before=capture_stage();
   const auto* object=hybrid_project_session.stage_objects().find(static_cast<std::uint64_t>(id));
   const double dx=object?(std::max)(double(stage_grid_step(w)),object->visual.bounds.width):0;
-  const auto copy=mtb::app::stage_edit::duplicate_object(hybrid_project_session.stage_objects(),static_cast<std::uint64_t>(id),dx,0);
-  if(!copy){MessageBoxW(w,L"The object could not be duplicated.",L"Stage objects",MB_OK|MB_ICONWARNING);return 0;}
+  std::uint64_t copy=0;
+  if(!stage_edit_kept(w,mtb::app::stage_edit::duplicate_object_checked(hybrid_project_session.stage_objects(),hybrid_project_session.stage_checkpoints(),
+       static_cast<std::uint64_t>(id),dx,0,copy,mtb::stage::StagePlay::player_width,mtb::stage::StagePlay::player_height)))return 0;
   stage_history.record(std::move(before));
   refresh_stage_objects(w);select_stage_item(w,static_cast<LPARAM>(copy));refresh_stage_history_buttons(w);
   return 0;
@@ -2062,8 +2529,9 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    const auto* object=hybrid_project_session.stage_objects().find(object_id);
    // Snapping something already on the grid changes nothing: no undo step.
    if(LOWORD(a)==302&&object&&mtb::app::stage_edit::on_grid(object->visual.bounds.x,object->visual.bounds.y,snap_step))moved=false;
-   else moved=LOWORD(a)==302?mtb::app::stage_edit::snap_object(hybrid_project_session.stage_objects(),object_id,snap_step)
-    :mtb::app::stage_edit::move_object(hybrid_project_session.stage_objects(),object_id,dx,dy);
+   else moved=stage_edit_kept(w,mtb::app::stage_edit::move_object_checked(hybrid_project_session.stage_objects(),
+    hybrid_project_session.stage_checkpoints(),object_id,dx,dy,LOWORD(a)==302?(std::max)(snap_step,1u):0u,
+    mtb::stage::StagePlay::player_width,mtb::stage::StagePlay::player_height));
   }else{
    for(const auto& point:hybrid_project_session.stage_checkpoints().snapshot())
     if(point.id==static_cast<std::uint64_t>(-id)&&!(LOWORD(a)==302&&mtb::app::stage_edit::on_grid(point.x,point.y,snap_step))){
@@ -2211,7 +2679,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  if(m==WM_COMMAND&&LOWORD(a)==142&&HIWORD(a)==BN_CLICKED){
  fighting_preview_active=IsDlgButtonChecked(w,142)==BST_CHECKED;
- if(fighting_preview_active){fighting_preview={};auto format=SendDlgItemMessageW(w,144,CB_GETCURSEL,0,0);fighting_preview.reset(format==2?mtb::fighting::TeamSize::Six:format==1?mtb::fighting::TeamSize::Trio:mtb::fighting::TeamSize::Solo,1000,IsDlgButtonChecked(w,145)==BST_CHECKED);fighting_animations.clear();fighting_preview_frame=0;fighting_accumulator=0;fighting_clock=std::chrono::steady_clock::now();fighting_positions={{{100,0,40,100},{500,0,40,100}}};if(IsDlgButtonChecked(w,289)==BST_CHECKED)fighting_preview.add_finisher(mtb::stage::FinisherKind::Lava,320,50,1.2,3);for(unsigned team=1;team<=2;++team){mtb::fighting::InputCommand c;c.steps.push_back({0x1000,0,1,0,false});fighting_preview.match().add_command(team,{1,1,c});fighting_preview.match().add_move(team,{1,20,3,8});}}
+ if(fighting_preview_active){fighting_preview={};auto format=SendDlgItemMessageW(w,144,CB_GETCURSEL,0,0);fighting_preview.reset(format==2?mtb::fighting::TeamSize::Six:format==1?mtb::fighting::TeamSize::Trio:mtb::fighting::TeamSize::Solo,1000,IsDlgButtonChecked(w,145)==BST_CHECKED);fighting_animations.clear();fighting_preview_frame=0;fighting_accumulator=0;fighting_clock=std::chrono::steady_clock::now();fighting_positions={{{100,0,40,100},{500,0,40,100}}};fighting_knockback.reset(fighting_positions,640);if(IsDlgButtonChecked(w,289)==BST_CHECKED)fighting_preview.add_finisher(mtb::stage::FinisherKind::Lava,320,50,1.2,3);fighting_facing.reset();fighting_facing.update(fighting_positions);for(unsigned team=1;team<=2;++team)mtb::fighting::add_preview_moves(fighting_preview.match(),team);}
  for(int id=150;id<=151;++id)InvalidateRect(GetDlgItem(w,id),nullptr,FALSE);
  EnableWindow(GetDlgItem(w,144),!fighting_preview_active);EnableWindow(GetDlgItem(w,145),!fighting_preview_active);EnableWindow(GetDlgItem(w,289),!fighting_preview_active);
  SetDlgItemTextW(w,143,fighting_preview_active?L"Fighting test ready":L"Fighting preview inactive");return 0;
@@ -2264,7 +2732,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   if(LOWORD(a)==250){
    if(clock.position_ms()>=clock.duration_ms())clock.stop();
    if(!clock.play()){
-    SetDlgItemTextW(w,255,L"Open a project containing timeline clips to start preview.");
+    SetDlgItemTextW(w,255,L"Open a project with timeline clips or dialogue lines to start preview.");
     return 0;
    }
   }else if(LOWORD(a)==251)clock.pause();
@@ -2293,6 +2761,489 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   return 0;
  }
  if(m==WM_TIMER&&a==7){poll_long_audio(w);return 0;}
+ if(m==WM_TIMER&&a==90){
+  using mtb::app::window_self_test::Step;
+  // Closes a separate window and checks it really went (its WM_DESTROY
+  // clears the handle).
+  auto close_window=[](HWND& handle){
+   if(!handle||!IsWindow(handle))return false;
+   DestroyWindow(handle);
+   return handle==nullptr;
+  };
+  bool ok=false;
+  const HINSTANCE instance=GetModuleHandleW(nullptr);
+  switch(window_self_test_runner.current()){
+   case Step::OpenStagePlay:ok=mtb::app::stage_play_window::open(instance);break;
+   case Step::CloseStagePlay:ok=close_window(mtb::app::stage_play_window::window_handle);break;
+   case Step::OpenSurvivalPlay:ok=mtb::app::survival_play_window::open(instance);break;
+   case Step::CloseSurvivalPlay:ok=close_window(mtb::app::survival_play_window::window_handle);break;
+   case Step::OpenCharacterBuilder:ok=mtb::app::character_window::open(instance,character_model,character_folder);break;
+   case Step::CloseCharacterBuilder:ok=close_window(mtb::app::character_window::window_handle);break;
+   // Every workspace page through the list: its own band shows, others and
+   // the tiles do not. With MTB_SELF_TEST_SCREENSHOTS set, each page is
+   // saved as a BMP there (CI keeps them with the build).
+   case Step::StudioPages:{
+    if(!studio_mode){window_self_test_runner.note("classic layout: skipped");ok=true;break;}
+    wchar_t folder[32768]{};
+    const DWORD length=GetEnvironmentVariableW(L"MTB_SELF_TEST_SCREENSHOTS",folder,32768);
+    const bool shots=length&&length<32768;
+    const auto pages=mtb::app::studio::pages(panel_sections);
+    ok=pages.size()==studio_nav.size();
+    unsigned saved=0;
+    for(std::size_t i=0;ok&&i<pages.size();++i){
+     SendMessageW(w,WM_COMMAND,MAKEWPARAM(static_cast<WORD>(studio_nav_base+i),BN_CLICKED),reinterpret_cast<LPARAM>(studio_nav[i]));
+     ok=studio_page==pages[i]&&IsWindowVisible(studio_nav[i]);
+     for(std::size_t t=0;ok&&t<studio_tiles.size();++t)ok=IsWindowVisible(studio_tiles[t])==(pages[i].dashboard?TRUE:FALSE);
+     // One known control per page where there is one: the dialogue list.
+     if(ok)ok=(IsWindowVisible(GetDlgItem(w,303))!=FALSE)==(!pages[i].dashboard&&pages[i].panel==mtb::app::PanelId::TextEditor);
+     if(ok&&shots){
+      RedrawWindow(w,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN|RDW_UPDATENOW);
+      RECT rc{};GetClientRect(w,&rc);
+      HDC screen=GetDC(w);HDC mem=CreateCompatibleDC(screen);
+      BITMAPINFO info{};info.bmiHeader.biSize=sizeof(info.bmiHeader);info.bmiHeader.biWidth=rc.right;info.bmiHeader.biHeight=rc.bottom;
+      info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=24;info.bmiHeader.biCompression=BI_RGB;
+      void* bits=nullptr;HBITMAP bmp=CreateDIBSection(screen,&info,DIB_RGB_COLORS,&bits,nullptr,0);
+      if(bmp&&bits){
+       HGDIOBJ old_bmp=SelectObject(mem,bmp);
+       PrintWindow(w,mem,PW_CLIENTONLY|PW_RENDERFULLCONTENT);
+       SelectObject(mem,old_bmp);
+       const DWORD stride=((static_cast<DWORD>(rc.right)*3+3)&~3u),size=stride*static_cast<DWORD>(rc.bottom);
+       BITMAPFILEHEADER head{};head.bfType=0x4D42;head.bfOffBits=sizeof(head)+sizeof(info.bmiHeader);head.bfSize=head.bfOffBits+size;
+       wchar_t name[64]{};swprintf_s(name,L"page-%02u.bmp",static_cast<unsigned>(i));
+       std::ofstream out(std::filesystem::path(folder)/name,std::ios::binary);
+       out.write(reinterpret_cast<const char*>(&head),sizeof(head));
+       out.write(reinterpret_cast<const char*>(&info.bmiHeader),sizeof(info.bmiHeader));
+       out.write(static_cast<const char*>(bits),size);
+       if(out)++saved;
+      }
+      if(bmp)DeleteObject(bmp);
+      DeleteDC(mem);ReleaseDC(w,screen);
+     }
+    }
+    window_self_test_runner.note(std::to_string(pages.size())+" pages"+(shots?", "+std::to_string(saved)+" screenshots":""));
+    show_studio_page(w,{});                                          // back to the Dashboard
+    break;}
+   // The fighting preview's match runs on the 10 ms input timer: tick its
+   // box as a click would, then check frames advanced before unticking.
+   case Step::StartFightingPreview:
+    CheckDlgButton(w,142,BST_CHECKED);
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(142,BN_CLICKED),reinterpret_cast<LPARAM>(GetDlgItem(w,142)));
+    window_self_test_fighting_start=fighting_preview_frame;
+    ok=fighting_preview_active;break;
+   case Step::StopFightingPreview:
+    ok=fighting_preview_active&&fighting_preview_frame>window_self_test_fighting_start;
+    CheckDlgButton(w,142,BST_UNCHECKED);
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(142,BN_CLICKED),reinterpret_cast<LPARAM>(GetDlgItem(w,142)));
+    ok=ok&&!fighting_preview_active;break;
+   // A small stage built through the editor's own fields and buttons, in a
+   // new project that is never saved (no project file, so nothing is written).
+   case Step::CreateProject:
+    SendMessageW(sim_make_engine_control,CB_SETCURSEL,static_cast<int>(mtb::sim_make::EngineId::Platformer),0);
+    if(project_name_control)SetWindowTextW(project_name_control,L"Self-test stage");
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(159,BN_CLICKED),0);
+    ok=hybrid_project_session.open()&&active_project_file.empty()&&hybrid_project_session.stage_objects().objects().empty();
+    break;
+   case Step::AddGround:
+    SendDlgItemMessageW(w,261,CB_SETCURSEL,static_cast<WPARAM>(mtb::stage::ObjectKind::Static),0);
+    SetDlgItemInt(w,262,0,TRUE);SetDlgItemInt(w,263,300,TRUE);SetDlgItemInt(w,264,700,FALSE);SetDlgItemInt(w,265,40,FALSE);
+    SetDlgItemTextW(w,273,L"");
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(266,BN_CLICKED),0);
+    ok=hybrid_project_session.stage_objects().objects().size()==1;
+    break;
+   case Step::AddStartPoint:
+    SetDlgItemInt(w,262,20,TRUE);SetDlgItemInt(w,263,252,TRUE);
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(268,BN_CLICKED),0);
+    ok=hybrid_project_session.stage_checkpoints().size()==1&&hybrid_project_session.stage_checkpoints().active_id()!=0;
+    break;
+   case Step::UndoRedo:
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(293,BN_CLICKED),0);
+    ok=hybrid_project_session.stage_checkpoints().size()==0&&hybrid_project_session.stage_objects().objects().size()==1;
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(294,BN_CLICKED),0);
+    ok=ok&&hybrid_project_session.stage_checkpoints().size()==1;
+    break;
+   case Step::EditGround:{
+    auto& objects=hybrid_project_session.stage_objects();
+    if(objects.objects().size()!=1)break;
+    const auto ground=objects.objects().front().visual.id;
+    select_stage_item(w,static_cast<LPARAM>(ground));
+    SetDlgItemInt(w,301,16,FALSE);                                   // grid step
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(298,BN_CLICKED),0);         // nudge right one step
+    const auto* moved=objects.find(ground);
+    ok=moved&&moved->visual.bounds.x==16;
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(302,BN_CLICKED),0);         // snap: already on the grid
+    ok=ok&&objects.find(ground)&&objects.find(ground)->visual.bounds.x==16;
+    select_stage_item(w,static_cast<LPARAM>(ground));
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(295,BN_CLICKED),0);         // duplicate beside it
+    ok=ok&&objects.objects().size()==2;
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(293,BN_CLICKED),0);         // undo the duplicate
+    ok=ok&&hybrid_project_session.stage_objects().objects().size()==1&&
+       hybrid_project_session.stage_objects().objects().front().visual.bounds.x==16;
+    // The stage view: drag the ground down (the start point would float:
+    // refused), then 16 units left (taken), then undo it.
+    {
+     namespace view=mtb::app::stage_view_window;
+     SendMessageW(w,WM_COMMAND,MAKEWPARAM(315,BN_CLICKED),0);
+     bool viewed=view::window_handle!=nullptr;
+     // Returns the whole stage units the drop should move by, as the view
+     // rounds them from the pixels actually sent.
+     const auto drag=[&](double dx,double dy){
+      const auto& g=hybrid_project_session.stage_objects().objects().front().visual.bounds;
+      const auto v=view::view_for(view::window_handle,hybrid_project_session.stage_objects(),hybrid_project_session.stage_checkpoints());
+      const int x=int(std::lround(v.screen_x(g.x+g.width/2))),y=int(std::lround(v.screen_y(g.y+g.height/2)));
+      const int tx=int(std::lround(x+dx*v.scale)),ty=int(std::lround(y+dy*v.scale));
+      SendMessageW(view::window_handle,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(x,y));
+      SendMessageW(view::window_handle,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM((x+tx)/2,(y+ty)/2));
+      SendMessageW(view::window_handle,WM_MOUSEMOVE,MK_LBUTTON,MAKELPARAM(tx,ty));
+      SendMessageW(view::window_handle,WM_LBUTTONUP,0,MAKELPARAM(tx,ty));
+      return std::round((tx-x)/v.scale);
+     };
+     if(viewed){
+      // A known size, whatever the desktop gives a new tool window here.
+      if(IsIconic(view::window_handle))ShowWindow(view::window_handle,SW_RESTORE);
+      SetWindowPos(view::window_handle,nullptr,0,0,960,520,SWP_NOMOVE|SWP_NOZORDER|SWP_NOACTIVATE);
+      {
+       RECT rc{};GetClientRect(view::window_handle,&rc);
+       const auto v=view::view_for(view::window_handle,hybrid_project_session.stage_objects(),hybrid_project_session.stage_checkpoints());
+       window_self_test_runner.note("stage view client "+std::to_string(rc.right)+" x "+std::to_string(rc.bottom)+", scale "+std::to_string(v.scale));
+      }
+      const auto undo_before=stage_history.undo_count();
+      const double ground_y=objects.objects().front().visual.bounds.y;  // Snap above put it on the grid
+      drag(0,300);                                                  // beyond the 4 player heights a start point may drop
+      viewed=objects.objects().front().visual.bounds.y==ground_y&&stage_history.undo_count()==undo_before;
+      const double moved_by=drag(-16,0);
+      const auto& b=objects.objects().front().visual.bounds;
+      if(b.x!=16+moved_by)window_self_test_runner.note("stage view: ground at x "+std::to_string(b.x)+", expected "+std::to_string(16+moved_by));
+      if(!(moved_by<0)||b.y!=ground_y||stage_history.undo_count()!=undo_before+1)
+       window_self_test_runner.note("stage view: moved by "+std::to_string(moved_by)+", y "+std::to_string(b.y)+
+        ", undo steps "+std::to_string(stage_history.undo_count()-undo_before));
+      viewed=viewed&&moved_by<0&&b.x==16+moved_by&&b.y==ground_y&&stage_history.undo_count()==undo_before+1;
+      SendMessageW(w,WM_COMMAND,MAKEWPARAM(293,BN_CLICKED),0);       // undo the drag
+      viewed=viewed&&objects.objects().front().visual.bounds.x==16;
+      if(objects.objects().front().visual.bounds.x!=16)window_self_test_runner.note("stage view: undo left the ground at x "+
+        std::to_string(objects.objects().front().visual.bounds.x));
+      view::close();
+     }
+     if(!viewed)window_self_test_runner.note("stage view drag failed");
+     ok=ok&&viewed;
+    }
+    break;}
+   // Dialogue panel through its buttons: add two lines (one with non-English
+   // text, one placed at the playhead), refuse a backwards line, change the
+   // first, remove the second. ReopenProject checks the result was saved.
+   case Step::EditDialogue:{
+    const auto& track=hybrid_project_session.dialogue();
+    if(track.size()!=0)break;
+    const auto click=[w](int id){SendMessageW(w,WM_COMMAND,MAKEWPARAM(id,BN_CLICKED),0);};
+    show_dialogue_fields(w,{L"400",L"2500",L"fr-CA",self_test_dialogue_text});
+    click(308);                                                      // Add line
+    ok=track.size()==1&&track.cues().front().locale=="fr-CA";
+    show_dialogue_fields(w,{L"",L"",L"en",L"Second line"});
+    click(311);                                                      // Start at playhead
+    ok=ok&&control_text(w,304)==std::to_wstring(hybrid_project_session.media_playback().position_ms());
+    click(308);
+    ok=ok&&track.size()==2;
+    const auto first=track.find(1);
+    show_dialogue_fields(w,{L"3000",L"400",L"fr-CA",self_test_dialogue_text});
+    refresh_dialogue(w,1);click(309);                                // backwards: refused
+    ok=ok&&first&&track.find(1)->end_ms==2500&&control_text(w,312).find(L"after start")!=std::wstring::npos;
+    show_dialogue_fields(w,{L"400",L"3000",L"fr-CA",self_test_dialogue_text});
+    refresh_dialogue(w,1);click(309);                                // Change selected
+    refresh_dialogue(w,2);click(310);                                // Remove selected
+    ok=ok&&track.size()==1&&track.cues().front().id==1&&track.cues().front().end_ms==3000&&
+       mtb::text::utf8_to_wide(track.cues().front().text)==self_test_dialogue_text;
+    // The Video scenes window: change a scene through its fields, undo it in
+    // one step, copy it, undo the copy, and leave the project as it was.
+    {
+     namespace scenes=mtb::app::clone_mode_window;
+     auto& list=hybrid_project_session.video_scenes();
+     const bool added=list.add({9001,9001,0,4000,0,"SelfTest scene",""});
+     SendMessageW(w,WM_COMMAND,MAKEWPARAM(316,BN_CLICKED),0);
+     bool fine=added&&scenes::window_handle!=nullptr;
+     if(fine){
+      HWND sw=scenes::window_handle;
+      scenes::refresh();
+      SendDlgItemMessageW(sw,scenes::List,LB_SETCURSEL,0,0);
+      SendMessageW(sw,WM_COMMAND,MAKEWPARAM(scenes::List,LBN_SELCHANGE),0);
+      fine=scenes::field(scenes::Name)=="SelfTest scene"&&scenes::field(scenes::To)=="0:04.000";
+      SetDlgItemTextW(sw,scenes::Name,L"Sc\u00e8ne d'essai");
+      SetDlgItemTextW(sw,scenes::From,L"0:01");
+      SetDlgItemTextW(sw,scenes::Place,L"0:02.500");
+      SendMessageW(sw,WM_COMMAND,MAKEWPARAM(scenes::Apply,BN_CLICKED),0);
+      const auto* s=list.find(9001);
+      fine=fine&&s&&s->name=="Sc\xC3\xA8ne d'essai"&&s->source_start_ms==1000&&s->timeline_start_ms==2500;
+      SetDlgItemTextW(sw,scenes::To,L"0:00.500");                   // before From: refused
+      SendMessageW(sw,WM_COMMAND,MAKEWPARAM(scenes::Apply,BN_CLICKED),0);
+      fine=fine&&list.find(9001)->source_end_ms==4000&&scenes::status.rfind(L"Not changed",0)==0;
+      SendMessageW(sw,WM_COMMAND,MAKEWPARAM(scenes::Undo,BN_CLICKED),0);   // one step back
+      s=list.find(9001);
+      fine=fine&&s&&s->name=="SelfTest scene"&&s->source_start_ms==0&&s->timeline_start_ms==0;
+      SendMessageW(sw,WM_COMMAND,MAKEWPARAM(scenes::Duplicate,BN_CLICKED),0);
+      fine=fine&&list.scenes().size()==2&&SendDlgItemMessageW(sw,scenes::List,LB_GETCOUNT,0,0)==2;
+      SendMessageW(sw,WM_COMMAND,MAKEWPARAM(scenes::Undo,BN_CLICKED),0);
+      fine=fine&&list.scenes().size()==1;
+      window_self_test_runner.note("video scenes: "+mtb::text::wide_to_utf8(scenes::status));
+      scenes::close();
+     }
+     list.remove(9001);
+     reset_clone_mode(w,false);
+     ok=ok&&fine&&list.scenes().empty();
+    }
+    break;}
+   // Speak the remaining line with Windows' default voice (skipped when the
+   // machine has no voices).
+   case Step::SpeakDialogue:{
+    const auto voices=mtb::audio::WindowsSpeechProvider::voices();
+    window_self_test_runner.note(std::to_string(voices.size())+" Windows voice(s)"+(voices.empty()?": skipped":""));
+    if(voices.empty()){ok=true;break;}
+    refresh_dialogue(w,1);
+    SendDlgItemMessageW(w,313,CB_SETCURSEL,0,0);
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(314,BN_CLICKED),0);
+    ok=control_text(w,312).rfind(L"Spoke line 1 (",0)==0;
+    window_self_test_runner.note(mtb::text::wide_to_utf8(control_text(w,312)));
+    stop_spoken_preview();
+    break;}
+   // Save through the Save Project button to a temporary folder whose name
+   // has spaces and non-English characters.
+   case Step::SaveProject:{
+    std::error_code error;
+    std::filesystem::remove_all(window_self_test_folder(),error);
+    std::filesystem::create_directories(window_self_test_folder(),error);
+    save_without_dialog=window_self_test_folder()/L"Self-test stage.mtbx";
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(160,BN_CLICKED),0);
+    ok=active_project_file==window_self_test_folder()/L"Self-test stage.mtbx"&&std::filesystem::is_regular_file(active_project_file,error);
+    break;}
+   // Now the project has a folder: speaking keeps the take there and links it
+   // to the line, and "Play kept voice" loads that file back and plays it on
+   // the mixer. Saving again keeps the project clean for the steps after this.
+   case Step::PlayKeptVoice:{
+    const auto voices=mtb::audio::WindowsSpeechProvider::voices();
+    if(voices.empty()){window_self_test_runner.note("no Windows voices: skipped");ok=true;break;}
+    refresh_dialogue(w,1);
+    SendDlgItemMessageW(w,313,CB_SETCURSEL,0,0);
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(314,BN_CLICKED),0);
+    stop_spoken_preview();
+    const auto* line=hybrid_project_session.dialogue().find(1);
+    ok=line&&line->voice_asset_id&&control_text(w,312).find(L"Kept in the project as voice asset")!=std::wstring::npos;
+    window_self_test_runner.note(mtb::text::wide_to_utf8(control_text(w,312)));
+    if(!ok)break;
+    refresh_dialogue(w,1);
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(317,BN_CLICKED),0);
+    ok=control_text(w,312).rfind(L"Playing kept voice ",0)==0&&kept_voice_preview.valid();
+    window_self_test_runner.note(mtb::text::wide_to_utf8(control_text(w,312)));
+    if(kept_voice_preview.valid())(void)hybrid_engine.audio_mixer().stop(kept_voice_preview);
+    kept_voice_preview={};
+    {
+     const auto saved=active_project_file;
+     save_without_dialog=saved; // a second Save would otherwise open the file dialog
+     SendMessageW(w,WM_COMMAND,MAKEWPARAM(160,BN_CLICKED),0);
+     std::error_code error;
+     ok=ok&&active_project_file==saved&&save_without_dialog.empty()&&std::filesystem::is_regular_file(saved,error);
+    }
+    break;}
+   case Step::PlayProjectStage:{
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(260,BN_CLICKED),0);
+    const auto& points=mtb::app::stage_play_window::game.checkpoints();
+    ok=mtb::app::stage_play_window::window_handle&&points.size()==1&&points.front().x==20;  // ours, not the test level
+    break;}
+   case Step::CloseProjectStage:ok=close_window(mtb::app::stage_play_window::window_handle);break;
+   // The Play button follows the project's engine: Survival Horror opens its
+   // own level, not the platformer.
+   case Step::PlaySurvivalProject:
+    SendMessageW(sim_make_engine_control,CB_SETCURSEL,static_cast<int>(mtb::sim_make::EngineId::SurvivalHorror),0);
+    if(project_name_control)SetWindowTextW(project_name_control,L"Self-test survival");
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(159,BN_CLICKED),0);
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(260,BN_CLICKED),0);
+    ok=hybrid_project_session.open()&&mtb::app::survival_play_window::window_handle&&!mtb::app::stage_play_window::window_handle;
+    break;
+   case Step::CloseSurvivalProject:ok=close_window(mtb::app::survival_play_window::window_handle);break;
+   // Reopen the saved stage through the Open Project button.
+   case Step::ReopenProject:
+    open_without_dialog=window_self_test_folder()/L"Self-test stage.mtbx";
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(161,BN_CLICKED),0);
+    ok=hybrid_project_session.open()&&
+       hybrid_engine.project().setup().engine==mtb::sim_make::EngineId::Platformer&&
+       hybrid_project_session.stage_objects().objects().size()==1&&
+       hybrid_project_session.stage_objects().objects().front().visual.bounds.x==16&&
+       hybrid_project_session.stage_checkpoints().size()==1&&
+       hybrid_project_session.dialogue().size()==1&&
+       hybrid_project_session.dialogue().cues().front().end_ms==3000&&
+       mtb::text::utf8_to_wide(hybrid_project_session.dialogue().cues().front().text)==self_test_dialogue_text;
+    break;
+   // Autosave recovery: a checkpoint with the ground nudged left to x=0, a
+   // later unsaved nudge to x=-16, then Recover Autosave must bring back x=0.
+   // (Nudging right would pull the ground from under the start point at x=20,
+   // which the editor refuses.)
+   case Step::RecoverAutosave:{
+    const auto& objects=hybrid_project_session.stage_objects();
+    if(objects.objects().size()!=1)break;
+    const auto ground=static_cast<LPARAM>(objects.objects().front().visual.id);
+    SetDlgItemInt(w,301,16,FALSE);
+    select_stage_item(w,ground);SendMessageW(w,WM_COMMAND,MAKEWPARAM(297,BN_CLICKED),0);
+    SendMessageW(w,WM_TIMER,4,0);                                    // the one-minute checkpoint, now
+    select_stage_item(w,ground);SendMessageW(w,WM_COMMAND,MAKEWPARAM(297,BN_CLICKED),0);
+    const bool moved=hybrid_project_session.stage_objects().objects().front().visual.bounds.x==-16;
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(162,BN_CLICKED),0);
+    const auto& after=hybrid_project_session.stage_objects().objects();
+    ok=moved&&recovered_unsaved&&after.size()==1&&after.front().visual.bounds.x==0;
+    break;}
+   // Saving the recovered project clears the recovered state, so closing
+   // the window needs no question.
+   // Timeline video, when MTB_SELF_TEST_MP4 names an MP4 (CI passes the test
+   // fixture); without it these steps pass as skipped.
+   case Step::AddTimelineVideo:{
+    wchar_t movie[32768]{};
+    const DWORD length=GetEnvironmentVariableW(L"MTB_SELF_TEST_MP4",movie,32768);
+    if(!length||length>=32768){window_self_test_video=false;window_self_test_runner.note("MTB_SELF_TEST_MP4 not set: timeline steps skipped");ok=true;break;}
+    window_self_test_video=true;
+    const auto before=hybrid_project_session.media_timeline().clips().size();
+    video_without_dialog=std::filesystem::path(movie);
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(259,BN_CLICKED),0);
+    ok=hybrid_project_session.media_timeline().clips().size()==before+1;
+    break;}
+   case Step::PlayTimeline:
+    if(!window_self_test_video){ok=true;break;}
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(252,BN_CLICKED),0);   // from the start
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(250,BN_CLICKED),0);
+    ok=hybrid_project_session.media_playback().playing();
+    break;
+   case Step::CheckTimelineVideo:{
+    if(!window_self_test_video){ok=true;break;}
+    const auto& clock=hybrid_project_session.media_playback();
+    ok=clock.position_ms()>0&&timeline_viewport.showing_video()&&timeline_viewport.frame().width>0;
+    // Name what was missing, so a failure on a slow runner can be told apart
+    // from a broken picture (eaa2470 failed this step once with no detail).
+    if(!ok)window_self_test_runner.note("timeline video: playhead "+std::to_string(clock.position_ms())+
+      " ms, video "+(timeline_viewport.showing_video()?"shown":"not shown")+
+      ", frame width "+std::to_string(timeline_viewport.frame().width));
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(252,BN_CLICKED),0);
+    ok=ok&&!hybrid_project_session.media_playback().playing();
+    // The project's dialogue line (400-3000 ms) shows with the subtitles once
+    // the playhead is inside it, and not before.
+    ok=ok&&control_text(w,256).find(self_test_dialogue_text)==std::wstring::npos;
+    SetDlgItemInt(w,253,600,FALSE);SendMessageW(w,WM_COMMAND,MAKEWPARAM(254,BN_CLICKED),0);   // seek
+    ok=ok&&hybrid_project_session.media_playback().position_ms()==600&&
+       control_text(w,256).find(self_test_dialogue_text)!=std::wstring::npos;
+    // ... and is drawn on the picture the viewport shows.
+    {
+     const auto& picture=timeline_picture();
+     const bool drawn=timeline_viewport.showing()&&timeline_subtitles.drawing()&&
+                      &picture!=&timeline_viewport.frame()&&picture.pixels!=timeline_viewport.frame().pixels;
+     window_self_test_runner.note(drawn?"Dialogue line drawn on the timeline picture":"Dialogue line NOT drawn on the timeline picture");
+     ok=ok&&drawn;
+    }
+    // Video scenes window: Find scenes on the imported fixture (Media
+    // Foundation on the job's worker thread), then put the list back.
+    {
+     namespace scenes=mtb::app::clone_mode_window;
+     auto& list=hybrid_project_session.video_scenes();
+     const auto before=list;
+     SendMessageW(w,WM_COMMAND,MAKEWPARAM(316,BN_CLICKED),0);
+     bool fine=scenes::window_handle!=nullptr;
+     if(fine){
+      HWND sw=scenes::window_handle;
+      scenes::refresh();
+      const auto asset=scenes::selected_video();
+      fine=asset!=0;
+      if(fine){
+       SendMessageW(sw,WM_COMMAND,MAKEWPARAM(scenes::Find,BN_CLICKED),0);
+       fine=scenes::find_job.busy()&&scenes::find_job.wait_for(std::chrono::seconds(30));
+       SendMessageW(sw,WM_TIMER,scenes::find_timer,0);                 // commit
+       std::size_t found=0;
+       for(const auto& scene:list.scenes())found+=scene.source_video_asset_id==asset?1U:0U;
+       fine=fine&&found>0&&!scenes::find_job.busy()&&scenes::status.find(L"found in")!=std::wstring::npos;
+       window_self_test_runner.note("find scenes: "+mtb::text::wide_to_utf8(scenes::status));
+       // Preview: pick the first scene, drag the slider to its end and back
+       // to the start; a decoded frame of the fixture arrives each time.
+       std::uint64_t first=0;
+       for(const auto& scene:list.scenes())if(scene.source_video_asset_id==asset){first=scene.id;break;}
+       for(int i=0,n=int(SendDlgItemMessageW(sw,scenes::List,LB_GETCOUNT,0,0));i<n;++i)
+        if(static_cast<std::uint64_t>(SendDlgItemMessageW(sw,scenes::List,LB_GETITEMDATA,i,0))==first){
+         SendDlgItemMessageW(sw,scenes::List,LB_SETCURSEL,i,0);break;
+        }
+       SendMessageW(sw,WM_COMMAND,MAKEWPARAM(scenes::List,LBN_SELCHANGE),0);
+       auto preview_ok=[&]{
+        // Short waits: a stuck reader is reported here rather than running
+        // the whole self-test past its time limit.
+        const bool idle=scenes::preview_job.wait_idle(std::chrono::seconds(4));
+        SendMessageW(sw,WM_TIMER,scenes::preview_timer,0);
+        return idle&&scenes::preview_picture.width>0&&scenes::preview_note.empty();
+       };
+       bool seen=fine&&first!=0&&preview_ok();
+       HWND bar=GetDlgItem(sw,scenes::Slider);
+       SendMessageW(sw,WM_HSCROLL,MAKEWPARAM(SB_RIGHT,0),reinterpret_cast<LPARAM>(bar));
+       seen=seen&&preview_ok()&&GetScrollPos(bar,SB_CTL)==mtb::app::clone_preview_slider_max;
+       SendMessageW(sw,WM_HSCROLL,MAKEWPARAM(SB_LEFT,0),reinterpret_cast<LPARAM>(bar));
+       seen=seen&&preview_ok()&&GetScrollPos(bar,SB_CTL)==0;
+       window_self_test_runner.note("scene preview: "+std::string(seen?"frames shown":"no frame: ")+
+         (seen?std::string():mtb::text::wide_to_utf8(scenes::preview_note)));
+       fine=fine&&seen;
+      }else window_self_test_runner.note("find scenes: "+mtb::text::wide_to_utf8(scenes::status));
+      scenes::close();
+     }
+     list=before;
+     reset_clone_mode(w,false);
+     if(clone_workspace)clone_workspace->retire_snapshot();  // Find wrote one
+     ok=ok&&fine;
+    }
+    break;}
+   // Timeline edit buttons: seek to 500 ms, Split, select the new second
+   // half and Remove it; the first half must still preview video when paused.
+   case Step::EditTimeline:{
+    if(!window_self_test_video){ok=true;break;}
+    auto& timeline=hybrid_project_session.media_timeline();
+    const auto before=timeline.clips().size();
+    std::vector<std::uint64_t> ids_before;for(const auto& clip:timeline.clips())ids_before.push_back(clip.id);
+    SetDlgItemInt(w,253,500,FALSE);SendMessageW(w,WM_COMMAND,MAKEWPARAM(254,BN_CLICKED),0);   // seek
+    const auto list=GetDlgItem(w,282);
+    auto select_clip=[&](std::uint64_t id){
+     const auto count=SendMessageW(list,LB_GETCOUNT,0,0);
+     for(LRESULT i=0;i<count;++i)
+      if(static_cast<std::uint64_t>(SendMessageW(list,LB_GETITEMDATA,static_cast<WPARAM>(i),0))==id){SendMessageW(list,LB_SETCURSEL,static_cast<WPARAM>(i),0);return true;}
+     return false;
+    };
+    if(!list||ids_before.empty()||!select_clip(ids_before.back()))break;
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(283,BN_CLICKED),0);                                // Split
+    if(timeline.clips().size()!=before+1)break;
+    std::uint64_t added=0;
+    for(const auto& clip:timeline.clips())
+     if(std::find(ids_before.begin(),ids_before.end(),clip.id)==ids_before.end())added=clip.id;
+    if(!added||!select_clip(added))break;
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(287,BN_CLICKED),0);                                // Remove
+    if(timeline.clips().size()!=before)break;
+    SetDlgItemInt(w,253,100,FALSE);SendMessageW(w,WM_COMMAND,MAKEWPARAM(254,BN_CLICKED),0);
+    ok=timeline_viewport.showing_video()&&timeline_viewport.frame().width>0;
+    break;}
+   case Step::SaveRecovered:
+    save_without_dialog=window_self_test_folder()/L"Self-test stage.mtbx";
+    SendMessageW(w,WM_COMMAND,MAKEWPARAM(160,BN_CLICKED),0);
+    ok=!recovered_unsaved&&active_project_file==window_self_test_folder()/L"Self-test stage.mtbx";
+    break;
+   case Step::CheckHardware:{
+    // Background detection must finish; the NPU capability must match what
+    // Windows reported, and the status text must show the hardware line.
+    if(hardware_detection.valid())hardware_detection.wait_for(std::chrono::seconds(15));
+    collect_hardware();refresh_status();
+    std::wstring shown;
+    if(status_label){shown.resize(size_t(GetWindowTextLengthW(status_label))+1);shown.resize(size_t(GetWindowTextW(status_label,shown.data(),int(shown.size()))));}
+    ok=hardware_ready&&system_info.logical_cores>=1&&system_info.total_ram>0&&
+       hardware.npu==(system_info.npu==mtb::system::Detection::Detected)&&
+       hardware_line.find(L"NPU: ")!=std::wstring::npos&&shown.find(L"Hardware: ")!=std::wstring::npos;
+    window_self_test_runner.note(mtb::text::wide_to_utf8(hardware_line));
+    break;}
+   case Step::CloseMainWindow:
+    KillTimer(w,90);
+    window_self_test_runner.record(true);
+    try{
+     std::ofstream log(std::filesystem::temp_directory_path()/L"MTBStudioX-window-self-test.txt",std::ios::binary);
+     log<<window_self_test_runner.log();
+    }catch(...){}
+    PostMessageW(w,WM_CLOSE,0,0);
+    return 0;
+   case Step::Finished:KillTimer(w,90);return 0;
+  }
+  window_self_test_runner.record(ok);
+  return 0;
+ }
  if(m==WM_HSCROLL&&b&&reinterpret_cast<HWND>(b)==GetDlgItem(w,288)){
   auto& clock=hybrid_project_session.media_playback();
   const auto bar=reinterpret_cast<HWND>(b);
@@ -2312,6 +3263,82 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
    timeline_tick=GetTickCount64();
    refresh_timeline(w);update_timeline_media();
   }
+  return 0;
+ }
+ if(m==WM_COMMAND&&LOWORD(a)==303&&HIWORD(a)==LBN_SELCHANGE){
+  if(const auto* cue=hybrid_project_session.dialogue().find(selected_dialogue_id(w)))
+   show_dialogue_fields(w,mtb::app::dialogue_edit::fields_of(*cue));
+  return 0;
+ }
+ // Speak the selected dialogue line with the chosen Windows voice (free,
+ // offline) and play it as a preview.
+ if(m==WM_COMMAND&&HIWORD(a)==BN_CLICKED&&LOWORD(a)==314){
+  const auto id=selected_dialogue_id(w);
+  const auto* cue=id?hybrid_project_session.dialogue().find(id):nullptr;
+  if(!cue){SetDlgItemTextW(w,312,L"Select a dialogue line to speak.");return 0;}
+  const auto choice=SendDlgItemMessageW(w,313,CB_GETCURSEL,0,0);
+  const std::wstring voice=choice>=0&&static_cast<std::size_t>(choice)<windows_voice_ids.size()?windows_voice_ids[static_cast<std::size_t>(choice)]:L"default";
+  std::vector<std::uint8_t> wav;
+  const auto spoken=windows_speech.synthesize({cue->text,cue->locale,mtb::text::wide_to_utf8(voice),"line.wav"},wav)?
+   mtb::audio::AudioAssetImporter::import_bytes("line.wav",wav):mtb::audio::AudioImportResult{};
+  if(!spoken){
+   SetDlgItemTextW(w,312,windows_voice_ids.size()>1?L"That voice could not speak this line.":L"No Windows voices are installed (Settings > Time & language > Speech).");
+   return 0;
+  }
+  // Keep the take in the saved project and link it to the line.
+  std::uint64_t kept=0;std::wstring why;
+  const bool keep_ok=mtb::app::dialogue_voice::keep(hybrid_project_session,active_project_file,id,wav,kept,why);
+  if(keep_ok)refresh_dialogue(w,static_cast<LPARAM>(id));
+  stop_spoken_preview();
+  spoken_preview=std::move(wav);
+  const bool playing=PlaySoundW(reinterpret_cast<LPCWSTR>(spoken_preview.data()),nullptr,SND_MEMORY|SND_ASYNC|SND_NODEFAULT)!=FALSE;
+  wchar_t text[320]{};
+  swprintf_s(text,L"Spoke line %llu (%.1f s)%s %s",static_cast<unsigned long long>(id),
+             spoken.asset.metadata.duration_seconds,playing?L".":L"; no sound device to play it on.",
+             keep_ok?(L"Kept in the project as voice asset "+std::to_wstring(kept)+L"; save to keep it.").c_str():why.c_str());
+  SetDlgItemTextW(w,312,text);
+  return 0;
+ }
+ // Play the selected line's kept voice from the saved project through the
+ // app's mixer (the Voice bus), the same path the timeline uses.
+ if(m==WM_COMMAND&&HIWORD(a)==BN_CLICKED&&LOWORD(a)==317){
+  const auto id=selected_dialogue_id(w);
+  const auto* cue=id?hybrid_project_session.dialogue().find(id):nullptr;
+  if(!cue){SetDlgItemTextW(w,312,L"Select a dialogue line to play.");return 0;}
+  if(!cue->voice_asset_id){SetDlgItemTextW(w,312,L"This line has no kept voice yet. Save the project, then use Speak selected line.");return 0;}
+  if(active_project_file.empty()){SetDlgItemTextW(w,312,L"Save the project first; kept voices live in its folder.");return 0;}
+  auto& mixer=hybrid_engine.audio_mixer();
+  if(kept_voice_preview.valid())(void)mixer.stop(kept_voice_preview);
+  kept_voice_preview={};
+  const auto& session=hybrid_project_session;
+  mtb::app::KeptDialogueVoices voices(active_project_file.parent_path(),session.assets(),session.setup().engine);
+  auto audio=voices.ready()?voices.load_voice(cue->voice_asset_id):nullptr;
+  if(!audio){
+   SetDlgItemTextW(w,312,(L"Voice asset "+std::to_wstring(cue->voice_asset_id)+L" could not be loaded from the project folder. Speak the line again to replace it.").c_str());
+   return 0;
+  }
+  const double seconds=static_cast<double>(audio->samples.size()/audio->channels)/audio->sample_rate;
+  kept_voice_preview=mtb::audio::preview_dialogue_cue(session.dialogue(),id,session.assets(),session.setup().engine,std::move(audio),mixer);
+  wchar_t text[200]{};
+  if(kept_voice_preview.valid())
+   swprintf_s(text,L"Playing kept voice %llu for line %llu (%.1f s)%s",static_cast<unsigned long long>(cue->voice_asset_id),static_cast<unsigned long long>(id),seconds,
+              hybrid_engine.audio().status()==mtb::audio::AudioStatus::Running?L".":L"; no sound device is running, so it is silent.");
+  else swprintf_s(text,L"Kept voice %llu loaded but could not be played.",static_cast<unsigned long long>(cue->voice_asset_id));
+  SetDlgItemTextW(w,312,text);
+  return 0;
+ }
+ if(m==WM_COMMAND&&HIWORD(a)==BN_CLICKED&&LOWORD(a)>=308&&LOWORD(a)<=311){
+  if(!hybrid_project_session.open()){SetDlgItemTextW(w,312,L"Create or open a project first.");return 0;}
+  auto& track=hybrid_project_session.dialogue();
+  std::wstring why;std::uint64_t keep=selected_dialogue_id(w);bool ok=true;
+  switch(LOWORD(a)){
+   case 308:{std::uint64_t id=0;ok=mtb::app::dialogue_edit::add(track,dialogue_fields(w),id,why);if(ok)keep=id;break;}
+   case 309:ok=mtb::app::dialogue_edit::update(track,keep,dialogue_fields(w),why);break;
+   case 310:ok=mtb::app::dialogue_edit::remove(track,keep,why);if(ok)keep=0;break;
+   case 311:show_dialogue_fields(w,mtb::app::dialogue_edit::at_playhead(hybrid_project_session.media_playback().position_ms(),dialogue_fields(w)));return 0;
+  }
+  if(!ok){SetDlgItemTextW(w,312,why.c_str());return 0;}
+  refresh_dialogue(w,keep);refresh_timeline(w);
   return 0;
  }
  if(m==WM_COMMAND&&HIWORD(a)==BN_CLICKED&&LOWORD(a)>=283&&LOWORD(a)<=287){
@@ -2350,7 +3377,11 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   dialog.lpstrFilter=L"MP4 video\0*.mp4\0";
   dialog.lpstrTitle=L"Add video to timeline (picture only)";
   dialog.Flags=OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST|OFN_NOCHANGEDIR;
-  if(!GetOpenFileNameW(&dialog))return 0;
+  if(!video_without_dialog.empty()){
+   const auto known=video_without_dialog.wstring();video_without_dialog.clear();
+   if(known.size()>=32768)return 0;
+   std::copy(known.begin(),known.end(),video_file);video_file[known.size()]=L'\0';
+  }else if(!GetOpenFileNameW(&dialog))return 0;
   if(!mtb::app::import_mp4(hybrid_project_session,active_project_file,video_file)){
    SetDlgItemTextW(w,255,L"Import failed. Use a readable H.264 MP4 up to 128 MiB.");return 0;
   }
@@ -2379,13 +3410,13 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   mtb::sim_make::MediaTimelineClip clip;
   clip.id=1;while(timeline.find(clip.id))++clip.id;
   clip.asset_id=static_cast<std::uint64_t>(id);
-  clip.start_ms=hybrid_project_session.media_playback().duration_ms();
+  clip.start_ms=hybrid_project_session.media_playback().clips_end_ms();
   if(asset->kind==mtb::sim_make::AssetKind::Audio){
    clip.track_id=1;clip.kind=mtb::sim_make::MediaClipKind::Audio;
    if(mtb::audio::project_wav(*asset)){
     // A WAV's length is in its header; a long recording is never decoded here.
     mtb::audio::WavStreamDecoder header;
-    if(!header.open(active_project_file.parent_path()/std::filesystem::u8path(asset->relative_source))||
+    if(!header.open(active_project_file.parent_path()/mtb::utf8_path(asset->relative_source))||
        !header.duration_ms()||header.channels()>2){
      SetDlgItemTextW(w,235,L"That WAV could not be read. Use mono or stereo PCM or float.");return 0;
     }
@@ -2427,6 +3458,19 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
     SetWindowTextW(status_label,L"Autosave checkpoint failed; the last project file and backups remain intact.");
   }
   return 0;
+ }
+ if(m==WM_TIMER&&a==3&&studio_mode&&studio_inspector){
+  // The inspector follows the project about once a second.
+  static unsigned ticks=0;
+  if(++ticks>=100){
+   ticks=0;
+   const auto text=studio_inspector_text();
+   if(text!=control_text(w,studio_inspector_id))SetWindowTextW(studio_inspector,text.c_str());
+  }
+ }
+ if(m==WM_TIMER&&a==3&&clone_workspace){
+  // Video scenes autosave a moment after the last edit (Recovery folder).
+  try{clone_workspace->poll(std::chrono::steady_clock::now());}catch(...){}
  }
  if(m==WM_TIMER&&a==3){
   auto& playhead=hybrid_project_session.media_playback();
@@ -2487,9 +3531,21 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  fighting_accumulator+=std::clamp(std::chrono::duration<double>(now-fighting_clock).count(),0.0,0.08);fighting_clock=now;
  for(unsigned steps=0;steps<8&&fighting_accumulator>=0.01&&fighting_preview.match().roster().round().state()==mtb::fighting::RoundState::Fighting;++steps){
  fighting_accumulator-=0.01;
- mtb::fighting::move_fighters(fighting_positions,pads,640,180,0.01);fighting_preview.step(0.01,fighting_positions[0],fighting_positions[1]);
+ mtb::fighting::move_fighters(fighting_positions,pads,640,180,0.01);
+ // Knockback slides on top of walking; a refused step starts it over from here.
+ if(!fighting_knockback.ready()||!fighting_knockback.step(fighting_positions,0.01))fighting_knockback.reset(fighting_positions,640);
+ fighting_preview.step(0.01,fighting_positions[0],fighting_positions[1]);
  if(mtb::fighting::build_fighter_hitboxes(fighting_positions,60,world)){
- ++fighting_preview_frame;fighting_preview.match().tick(1,fighting_preview_frame,pads[0],world,1,4,100);fighting_preview.match().tick(2,fighting_preview_frame,pads[1],world,3,2,100);
+ auto centre=[](unsigned i){return fighting_positions[i].x+fighting_positions[i].width*.5;};
+ ++fighting_preview_frame;
+ fighting_facing.update(fighting_positions);
+ const std::array<mtb::input::GamepadState,2> relative{{mtb::fighting::facing_relative(pads[0],fighting_facing.faces_left(1)),mtb::fighting::facing_relative(pads[1],fighting_facing.faces_left(2))}};
+ // The match says which attack landed; a finishing blow slides too, although
+ // the next fighter of the team comes in at full health.
+ fighting_preview.match().tick(1,fighting_preview_frame,relative[0],world,1,4,100);
+ if(fighting_preview.match().last_hit(1).landed)fighting_knockback.hit(2,centre(0));
+ fighting_preview.match().tick(2,fighting_preview_frame,relative[1],world,3,2,100);
+ if(fighting_preview.match().last_hit(2).landed)fighting_knockback.hit(1,centre(1));
  }
  }
  auto h1=fighting_preview.match().roster().active_health(1),h2=fighting_preview.match().roster().active_health(2);wchar_t msg[128]{};swprintf_s(msg,L"P1 F%u HP %u / P2 F%u HP %u",h1?fighting_preview.match().roster().round().active(1)+1:0,h1?h1->hp:0,h2?fighting_preview.match().roster().round().active(2)+1:0,h2?h2->hp:0);if(fighting_preview.finishers().active(1))wcscat_s(msg,L" - FINISHER");SetDlgItemTextW(w,143,msg);for(int id=150;id<=151;++id)InvalidateRect(GetDlgItem(w,id),nullptr,FALSE);
@@ -2525,7 +3581,24 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(m==WM_ERASEBKGND){
   RECT rc{};GetClientRect(w,&rc);
   if(HBRUSH back=app_theme::brush(mtb::app::theme::window))FillRect(reinterpret_cast<HDC>(a),&rc,back);
+  if(studio_mode){
+   const auto f=mtb::app::studio::frame(rc.right,rc.bottom);
+   const auto dc=reinterpret_cast<HDC>(a);
+   for(const auto& r:{f.nav,f.inspector}){
+    if(r.width<=0)continue;
+    RECT box{r.x,r.y,r.x+r.width,r.y+r.height};
+    if(HBRUSH panel=app_theme::brush(mtb::app::theme::panel))FillRect(dc,&box,panel);
+    if(HBRUSH edge=app_theme::brush(mtb::app::theme::line))FrameRect(dc,&box,edge);
+   }
+  }
   return 1;
+ }
+ if(m==WM_CTLCOLORSTATIC&&studio_mode&&is_studio_static(reinterpret_cast<HWND>(b))){
+  const auto dc=reinterpret_cast<HDC>(a);const auto h=reinterpret_cast<HWND>(b);
+  SetBkColor(dc,app_theme::rgb(mtb::app::theme::panel));
+  const bool heading=h==studio_brand||h==studio_workspace_label||h==studio_inspector_label;
+  SetTextColor(dc,app_theme::rgb(heading?mtb::app::theme::accent:mtb::app::theme::text));
+  return reinterpret_cast<LRESULT>(app_theme::brush(mtb::app::theme::panel));
  }
  if(m==WM_CTLCOLORSTATIC||m==WM_CTLCOLORBTN){
   const auto dc=reinterpret_cast<HDC>(a);
@@ -2541,7 +3614,54 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  if(m==WM_DRAWITEM){
   const auto* item=reinterpret_cast<const DRAWITEMSTRUCT*>(b);
+  // Workspace list: the open page in cyan. Studio tiles: title and a note.
+  if(item&&item->CtlType==ODT_BUTTON&&item->CtlID>=studio_nav_base&&item->CtlID<studio_nav_base+studio_nav.size()){
+   using namespace mtb::app::theme;
+   const auto pages=mtb::app::studio::pages(panel_sections);
+   const bool open=pages[item->CtlID-studio_nav_base]==studio_page;
+   RECT rc=item->rcItem;
+   const bool down=(item->itemState&ODS_SELECTED)!=0;
+   if(HBRUSH face=app_theme::brush(open?Colour{24,40,66}:down?pressed:Colour{22,31,56}))FillRect(item->hDC,&rc,face);
+   if(HBRUSH edge=app_theme::brush(open?accent:line))FrameRect(item->hDC,&rc,edge);
+   wchar_t label[128]{};GetWindowTextW(item->hwndItem,label,127);
+   SetBkMode(item->hDC,TRANSPARENT);SetTextColor(item->hDC,app_theme::rgb(open?accent:text));
+   RECT inner=rc;inner.left+=12;
+   DrawTextW(item->hDC,label,-1,&inner,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+   return TRUE;
+  }
+  if(item&&item->CtlType==ODT_BUTTON&&item->CtlID>=studio_tile_base&&item->CtlID<studio_tile_base+studio_tiles.size()){
+   using namespace mtb::app::theme;
+   const auto& section=panel_sections[item->CtlID-studio_tile_base];
+   RECT rc=item->rcItem;
+   const bool down=(item->itemState&ODS_SELECTED)!=0;
+   if(HBRUSH face=app_theme::brush(down?pressed:Colour{22,31,56}))FillRect(item->hDC,&rc,face);
+   if(HBRUSH edge=app_theme::brush(down?accent:line))FrameRect(item->hDC,&rc,edge);
+   SetBkMode(item->hDC,TRANSPARENT);
+   RECT title=rc;title.left+=16;title.top+=14;title.bottom=title.top+26;
+   SetTextColor(item->hDC,app_theme::rgb(text));
+   DrawTextW(item->hDC,mtb::app::panel_title(section.id),-1,&title,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS);
+   RECT note=rc;note.left+=16;note.top+=42;note.bottom=note.top+20;note.right-=12;
+   SetTextColor(item->hDC,app_theme::rgb(accent));
+   DrawTextW(item->hDC,mtb::app::studio::tile_note(section.id),-1,&note,DT_LEFT|DT_SINGLELINE|DT_END_ELLIPSIS);
+   return TRUE;
+  }
   if(item&&item->CtlType==ODT_BUTTON){app_theme::draw_button(*item);return TRUE;}
+ }
+ if(m==WM_COMMAND&&HIWORD(a)==BN_CLICKED&&LOWORD(a)>=studio_nav_base&&LOWORD(a)<studio_nav_base+studio_nav.size()){
+  show_studio_page(w,mtb::app::studio::pages(panel_sections)[LOWORD(a)-studio_nav_base]);return 0;
+ }
+ if(m==WM_COMMAND&&HIWORD(a)==BN_CLICKED&&LOWORD(a)>=studio_tile_base&&LOWORD(a)<studio_tile_base+studio_tiles.size()){
+  show_studio_page(w,{false,panel_sections[LOWORD(a)-studio_tile_base].id});return 0;
+ }
+ if(m==WM_COMMAND&&b==0&&LOWORD(a)==panel_menu_studio){
+  studio_mode=!studio_mode;
+  scroll_y=0;SetScrollPos(w,SB_VERT,0,TRUE);
+  apply_panel_layout(w,0);refresh_menu(w);return 0;
+ }
+ if(m==WM_COMMAND&&b==0&&studio_mode&&LOWORD(a)>=panel_menu_base&&LOWORD(a)<panel_menu_base+mtb::app::panel_count){
+  const auto id=static_cast<mtb::app::PanelId>(LOWORD(a)-panel_menu_base);
+  if(panel_has_section(id))show_studio_page(w,{false,id});
+  return 0;
  }
  if(m==WM_COMMAND&&b==0&&LOWORD(a)>=panel_menu_base&&LOWORD(a)<=panel_menu_standard){
   const UINT item=LOWORD(a);
@@ -2597,8 +3717,10 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  if(roster_asset){auto* atlas=&roster_atlases[i][slot];fighters[i].animations={atlas,atlas,atlas,atlas};}
 
  fighters[i].moving=selected_inputs[i].connected&&std::abs(selected_inputs[i].lx)>0.15;
- fighters[i].facing=(i==1&&opponent_loaded)||character_facings==1?0:(fighting_positions[i].x<fighting_positions[1-i].x?0:character_facings/2);
- if(roster_asset){auto count=roster_atlases[i][slot].facings;fighters[i].facing=fighting_positions[i].x<fighting_positions[1-i].x?0:count/2;}
+ // Face the other fighter; when they stand on the same spot each keeps its facing.
+ const double own_x=fighting_positions[i].x,other_x=fighting_positions[1-i].x;
+ fighters[i].facing=(i==1&&opponent_loaded)?0:mtb::sprites::face_toward(own_x,other_x,character_facings,fighters[i].facing);
+ if(roster_asset)fighters[i].facing=mtb::sprites::face_toward(own_x,other_x,roster_atlases[i][slot].facings,fighters[i].facing);
  if(fighting_preview.match().attacking(i+1)){if(!fighters[i].controller.attack_active())fighters[i].controller.begin_attack();}else if(fighters[i].controller.attack_active())fighters[i].controller.finish_attack(fighters[i].moving,false);
  if(fighting_preview.match().roster().active_health(i+1)){scene.add({i+1,p,0.5,true,true});bindings.push_back(roster_asset?mtb::sprites::TextureBinding{i+1,3+i*6+slot,roster_atlases[i][slot].width,roster_atlases[i][slot].height}:i==1&&opponent_loaded?mtb::sprites::TextureBinding{i+1,2,opponent_atlas.width,opponent_atlas.height}:mtb::sprites::TextureBinding{i+1,1,preview_atlas.width,preview_atlas.height});}
  }
@@ -2612,8 +3734,9 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
  }
  else if(character_mode){frame_ok=mtb::sprites::update_characters(preview_characters,character_playing?animation_delta:0)&&character_preview.frame(viewport,dx12,character_scene,preview_characters,{{1,1,preview_atlas.width,preview_atlas.height}},preview_rect.right,preview_rect.bottom,monitoring);}
   else if(timeline_viewport.showing()){
-   if(shown_timeline_revision!=timeline_viewport.revision()){timeline_preview.reset();shown_timeline_revision=timeline_viewport.revision();}
-   frame_ok=timeline_preview.frame(viewport,dx12,timeline_viewport.frame(),UINT(preview_rect.right),UINT(preview_rect.bottom),monitoring);
+   const auto& picture=timeline_picture();   // with the captions on it
+   if(shown_timeline_revision!=timeline_subtitles.revision()){timeline_preview.reset();shown_timeline_revision=timeline_subtitles.revision();}
+   frame_ok=timeline_preview.frame(viewport,dx12,picture,UINT(preview_rect.right),UINT(preview_rect.bottom),monitoring);
   }
   else frame_ok=gpu_preview.frame(viewport,dx12,imported_image,UINT(preview_rect.right),UINT(preview_rect.bottom),monitoring);
   if(character_mode&&frame_ok&&!preview_characters.empty()){
@@ -2708,6 +3831,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
   return 0;
  }
  if(m==WM_DESTROY){
+ stop_spoken_preview();
 #ifdef MTB_ENABLE_SDL3
  sdl_devices.stop();
 #endif
@@ -2771,31 +3895,128 @@ static LRESULT CALLBACK proc(HWND w,UINT m,WPARAM a,LPARAM b) noexcept {
  }
 }
 
+// Where crash reports go: %LOCALAPPDATA%\MTBStudioX Pro\crashes, or a temp
+// folder when LOCALAPPDATA is unavailable.
+static std::filesystem::path crash_folder(){
+ wchar_t local[MAX_PATH]{};
+ const DWORD length=GetEnvironmentVariableW(L"LOCALAPPDATA",local,MAX_PATH);
+ if(length&&length<MAX_PATH)return std::filesystem::path(local)/L"MTBStudioX Pro"/L"crashes";
+ return std::filesystem::temp_directory_path()/L"MTBStudioX Pro crashes";
+}
+// At start-up, keep only the newest 20 crashes (report and dump each).
+static void prune_crash_folder()noexcept{
+ try{
+  const auto folder=crash_folder();
+  std::error_code error;
+  if(!std::filesystem::is_directory(folder,error))return;
+  std::vector<std::string> names;
+  for(const auto& entry:std::filesystem::directory_iterator(folder,error)){
+   if(!entry.is_regular_file(error))continue;
+   try{names.push_back(entry.path().filename().string());}catch(...){}
+  }
+  for(const auto& name:mtb::app::crash::crash_files_to_prune(names,20))
+   std::filesystem::remove(folder/name,error);
+ }catch(...){}
+}
+
+// On a crash: a readable report (version, commit, exception, module+offset)
+// and a minidump, both in %LOCALAPPDATA%\MTBStudioX Pro\crashes (or the temp
+// folder), named alike. The old one-line temp log still gets a line, pointing
+// at the report.
 static LONG WINAPI mtb_startup_exception_filter(EXCEPTION_POINTERS* info) noexcept {
  try {
-  const DWORD code=(info&&info->ExceptionRecord)?info->ExceptionRecord->ExceptionCode:0;
-  const void* address=(info&&info->ExceptionRecord)?info->ExceptionRecord->ExceptionAddress:nullptr;
+  mtb::app::crash::Facts facts;
+  SYSTEMTIME now{};GetSystemTime(&now);
+  facts.year=now.wYear;facts.month=now.wMonth;facts.day=now.wDay;facts.hour=now.wHour;facts.minute=now.wMinute;facts.second=now.wSecond;
+  facts.thread_id=GetCurrentThreadId();
+  if(info&&info->ExceptionRecord){
+   const auto* record=info->ExceptionRecord;
+   facts.code=record->ExceptionCode;
+   facts.address=reinterpret_cast<std::uintptr_t>(record->ExceptionAddress);
+   if(record->ExceptionCode==EXCEPTION_ACCESS_VIOLATION&&record->NumberParameters>=2){
+    facts.access_kind=static_cast<int>(record->ExceptionInformation[0]);
+    facts.access_address=record->ExceptionInformation[1];
+   }
+  }
+  HMODULE module=nullptr;
+  if(facts.address&&GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                       reinterpret_cast<LPCWSTR>(facts.address),&module)&&module){
+   facts.module_base=reinterpret_cast<std::uintptr_t>(module);
+   wchar_t path[MAX_PATH]{};
+   if(GetModuleFileNameW(module,path,MAX_PATH)){
+    try{facts.module=std::filesystem::path(path).filename().string();}catch(...){facts.module="(module name not ASCII)";}
+   }
+  }
+  const std::filesystem::path folder=crash_folder();
+  std::error_code error;std::filesystem::create_directories(folder,error);
+  const std::string stem=mtb::app::crash::file_stem(facts);
+  const auto text_path=folder/(stem+".txt");
+  const auto dump_path=folder/(stem+".dmp");
+  {std::ofstream text(text_path,std::ios::binary);text<<mtb::app::crash::report(facts);}
+  const HANDLE dump=CreateFileW(dump_path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
+  if(dump!=INVALID_HANDLE_VALUE){
+   MINIDUMP_EXCEPTION_INFORMATION exception{GetCurrentThreadId(),info,FALSE};
+   MiniDumpWriteDump(GetCurrentProcess(),GetCurrentProcessId(),dump,
+                     static_cast<MINIDUMP_TYPE>(MiniDumpNormal|MiniDumpWithThreadInfo|MiniDumpWithUnloadedModules),
+                     info?&exception:nullptr,nullptr,nullptr);
+   CloseHandle(dump);
+  }
   std::ofstream log(std::filesystem::temp_directory_path()/L"MTBStudioX-crash.txt",std::ios::app);
-  log<<"unhandled exception code=0x"<<std::hex<<code<<" address="<<address<<"\n";
+  log<<"unhandled exception code=0x"<<std::hex<<facts.code<<" report: "<<text_path.string()<<"\n";
  } catch(...) {}
  return EXCEPTION_EXECUTE_HANDLER;
 }
 
-int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR,int show){
+// --crash-self-test: a real access violation inside this executable, so the
+// report shows "MTBStudioX Pro.exe+offset" exactly as a tester's crash would.
+// The pointer is volatile so the compiler cannot drop or move the write.
+[[noreturn]] static void mtb_crash_self_test(){
+ int* volatile target=nullptr;
+ *target=0x4D5442;
+ std::abort();
+}
+
+int WINAPI wWinMain(HINSTANCE h,HINSTANCE,PWSTR command_line,int show){
  SetUnhandledExceptionFilter(mtb_startup_exception_filter);
+ if(mtb::app::crash::wants_self_test(command_line))mtb_crash_self_test();
+ window_self_test_active=mtb::app::crash::has_flag(command_line,mtb::app::window_self_test::flag);
+ prune_crash_folder();
  const HRESULT com_init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
  if(FAILED(com_init)&&com_init!=RPC_E_CHANGED_MODE)return 1;
  WNDCLASSW c{};c.hInstance=h;c.lpfnWndProc=proc;c.lpszClassName=L"MTBNext";c.hCursor=LoadCursorW(nullptr,IDC_ARROW);c.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_WINDOW+1);
  if(!RegisterClassW(&c))return 1;
  WNDCLASSW graph{};graph.hInstance=h;graph.lpfnWndProc=graph_proc;graph.lpszClassName=L"MTBFrameGraph";if(!RegisterClassW(&graph))return 1;
  WNDCLASSW preview{};preview.hInstance=h;preview.lpfnWndProc=image_preview_proc;preview.lpszClassName=L"MTBImagePreview";if(!RegisterClassW(&preview))return 1;
- HWND w=CreateWindowW(c.lpszClassName,L"MTBStudioX Pro - Configuration Prototype",(WS_OVERLAPPEDWINDOW | WS_VSCROLL),CW_USEDEFAULT,CW_USEDEFAULT,660,1020,nullptr,nullptr,h,nullptr);
- if(!w){if(SUCCEEDED(com_init))CoUninitialize();return 2;}ShowWindow(w,show);MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){
+ HWND w=CreateWindowW(c.lpszClassName,mtb::app::build_info::window_title(L"Configuration Prototype").c_str(),(WS_OVERLAPPEDWINDOW | WS_VSCROLL),CW_USEDEFAULT,CW_USEDEFAULT,
+   studio_mode?mtb::app::studio::default_window_width:660,studio_mode?mtb::app::studio::default_window_height:1020,nullptr,nullptr,h,nullptr);
+ if(!w){if(SUCCEEDED(com_init))CoUninitialize();return 2;}ShowWindow(w,show);
+ // A .mtbx project on the command line opens through the normal Open
+ // handler (161). The Qt editor's "Launch native runtime" passes one.
+ if(!window_self_test_active){
+  int argc=0;LPWSTR* argv=CommandLineToArgvW(GetCommandLineW(),&argc);
+  if(argv){
+   for(int i=1;i<argc;++i){
+    const std::filesystem::path project(argv[i]);std::error_code error;
+    if(_wcsicmp(project.extension().c_str(),L".mtbx")==0&&std::filesystem::is_regular_file(project,error)){
+     open_without_dialog=project;PostMessageW(w,WM_COMMAND,MAKEWPARAM(161,BN_CLICKED),0);break;
+    }
+   }
+   LocalFree(argv);
+  }
+ }
+ if(window_self_test_active&&!SetTimer(w,90,mtb::app::window_self_test::tick_ms,nullptr)){DestroyWindow(w);if(SUCCEEDED(com_init))CoUninitialize();return 3;}MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){
   if(msg.message==WM_KEYDOWN&&(GetKeyState(VK_CONTROL)&0x8000)&&(msg.hwnd==w||IsChild(w,msg.hwnd))){
    wchar_t cls[16]{};GetClassNameW(msg.hwnd,cls,16);
    const bool in_text=_wcsicmp(cls,L"Edit")==0;
    const int id=msg.wParam=='Z'?293:msg.wParam=='Y'?294:msg.wParam=='D'?295:0;
    if(id&&!in_text&&IsWindowEnabled(GetDlgItem(w,id))){SendMessageW(w,WM_COMMAND,MAKEWPARAM(id,BN_CLICKED),0);continue;}
   }
-  TranslateMessage(&msg);DispatchMessageW(&msg);}if(SUCCEEDED(com_init))CoUninitialize();return 0;
+  TranslateMessage(&msg);DispatchMessageW(&msg);}
+ // Release COM objects held by globals while COM is still initialized; their
+ // destructors run after CoUninitialize, when the DLLs behind them may already
+ // be unloaded (the audio enumerator crashed on exit that way).
+ wasapi_audio_backend.close();
+ if(SUCCEEDED(com_init))CoUninitialize();
+ if(window_self_test_active){std::error_code error;std::filesystem::remove_all(window_self_test_folder(),error);}
+ return window_self_test_active?window_self_test_runner.exit_code():0;
 }

@@ -1,6 +1,7 @@
 #pragma once
 #ifdef _WIN32
 
+#include "path_within.hpp"
 #include "image_wic.hpp"
 #include "video_scene_list.hpp"
 
@@ -17,16 +18,6 @@ class WindowsVideoSceneThumbnailStore final {
     std::filesystem::path root_;
     IWICImagingFactory* factory_ = nullptr;
     unsigned max_dimension_ = 512U;
-
-    static bool within_root(const std::filesystem::path& file,
-                            const std::filesystem::path& root)
-    {
-        const auto relative = file.lexically_relative(root);
-        if (relative.empty() || relative.is_absolute()) return false;
-        const auto first = relative.begin();
-        return first != relative.end() &&
-               *first != std::filesystem::path("..");
-    }
 
     bool make_thumbnail(const RgbaImage& source, RgbaImage& output) const
     {
@@ -117,7 +108,7 @@ public:
         try {
             fs::create_directories(directory);
             const auto canonical_directory = fs::canonical(directory);
-            if (!within_root(canonical_directory, root_)) return false;
+            if (!path_is_within(canonical_directory, root_)) return false;
             if (fs::exists(destination) || fs::exists(temporary)) return false;
             if (!mtb::save_png(factory_, temporary.wstring().c_str(),
                                thumbnail)) {
@@ -135,7 +126,7 @@ public:
             }
 
             const auto canonical_file = fs::canonical(destination);
-            if (!within_root(canonical_file, root_) ||
+            if (!path_is_within(canonical_file, root_) ||
                 !scene_list.set_thumbnail(scene.id, relative.generic_string())) {
                 std::error_code ignored;
                 fs::remove(destination, ignored);
@@ -171,7 +162,7 @@ public:
                         ++report.missing;
                     } else {
                         const auto canonical_file = fs::canonical(candidate);
-                        if (!within_root(canonical_file, root_) ||
+                        if (!path_is_within(canonical_file, root_) ||
                             !fs::is_regular_file(canonical_file)) {
                             ++report.invalid;
                         } else {
@@ -218,7 +209,7 @@ public:
             ("scene_" + std::to_string(scene.id) + ".png");
         try {
             const auto file = fs::canonical(root_ / relative);
-            if (!within_root(file, root_) || !fs::is_regular_file(file))
+            if (!path_is_within(file, root_) || !fs::is_regular_file(file))
                 return false;
             if (!fs::remove(file)) return false;
             return scene_list.clear_thumbnail(scene.id);

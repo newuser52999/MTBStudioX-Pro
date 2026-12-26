@@ -1,5 +1,6 @@
 #pragma once
 #include "engine_services.hpp"
+#include "utf8_path.hpp"
 #include "hybrid_project_session.hpp"
 #include "hybrid_asset_pipeline.hpp"
 #include "hybrid_project_persistence.hpp"
@@ -99,11 +100,23 @@ class HybridEngine {
  }
  static bool safe_relative_asset_path(const std::string& raw,std::filesystem::path& normalized_out) {
   std::filesystem::path relative;
-  try{relative=std::filesystem::u8path(raw);}catch(...){return false;}
+  try{relative=mtb::utf8_path(raw);}catch(...){return false;}
   if(relative.empty()||relative.is_absolute())return false;
   const auto normalized=relative.lexically_normal();
   for(const auto& part:normalized)if(part==".."||part==".")return false;
   normalized_out=normalized;
+  return true;
+ }
+ // True when two catalog paths name one file on Windows: the file system
+ // ignores letter case there, and either slash separates folders.
+ static bool same_asset_file(const std::string& left,const std::string& right){
+  // Catalog paths have no "." or ".." parts and no empty ones, so folding
+  // case and slashes is enough.
+  if(left.size()!=right.size())return false;
+  for(std::size_t i=0;i<left.size();++i){
+   auto fold=[](char c){return c=='\\'?'/':(c>='A'&&c<='Z'?static_cast<char>(c-'A'+'a'):c);};
+   if(fold(left[i])!=fold(right[i]))return false;
+  }
   return true;
  }
  static bool compute_fnv1a64_file(const std::filesystem::path& path,std::string& hash_out) {
@@ -315,7 +328,7 @@ public:
   if(!original||original->state!=sim_make::AssetState::Imported)return false;
   std::uint64_t candidate=1;
   for(const auto& item:project_.assets().records())if(item.id>=candidate){if(item.id==std::numeric_limits<std::uint64_t>::max())return false;candidate=item.id+1;}
-  const auto relative=std::filesystem::u8path(original->relative_source);
+  const auto relative=mtb::utf8_path(original->relative_source);
   if(relative.empty()||relative.is_absolute())return false;
   const auto source_rel=relative.lexically_normal();
   for(const auto& part:source_rel)if(part==".."||part==".")return false;
@@ -357,7 +370,7 @@ public:
   // at a deleted asset makes the next save fail its integrity check.
   if(asset_has_dependents(project_,asset_id))return false;
   if(project_asset_root_.empty())return false;
-  const auto relative=std::filesystem::u8path(asset->relative_source);
+  const auto relative=mtb::utf8_path(asset->relative_source);
   if(relative.empty()||relative.is_absolute())return false;
   const auto normalized=relative.lexically_normal();
   for(const auto& part:normalized)if(part==".."||part==".")return false;
@@ -408,8 +421,18 @@ public:
     logical_name,relative_source,hash_text,sim_make::AssetState::Imported};
   sim_make::AssetCatalog validator;
   if(!validator.add(record)||project_.assets().find(asset_id))return false;
-  const auto destination=asset_root/std::filesystem::path(relative_source);
+  // Never write over a file: another asset of this project, or of a second
+  // project saved in the same folder, may own it, and the failure paths
+  // below delete what was written.
+  for(const auto& other:project_.assets().records())
+   if(same_asset_file(other.relative_source,relative_source))return false;
+  std::filesystem::path destination;
+  try{destination=asset_root/mtb::utf8_path(relative_source);}catch(...){return false;}
   std::error_code ec;
+  const auto existing=std::filesystem::symlink_status(destination,ec);
+  if(ec&&ec!=std::errc::no_such_file_or_directory)return false;
+  if(!ec&&existing.type()!=std::filesystem::file_type::not_found)return false;
+  ec.clear();
   std::filesystem::create_directories(destination.parent_path(),ec);
   if(ec)return false;
   {

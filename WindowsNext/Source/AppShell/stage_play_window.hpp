@@ -5,6 +5,7 @@
 #include "../Core/stage_play.hpp"
 #include "../Core/play_input_map.hpp"
 #include "../Core/windows_gamepad.hpp"
+#include "play_window_view.hpp"
 #include "play_camera.hpp"
 #include <algorithm>
 #include <chrono>
@@ -20,10 +21,11 @@ inline StagePlay game;
 inline mtb::input::XInputDevices gamepads;
 inline std::chrono::steady_clock::time_point last_tick;
 inline bool restart_held=false;
+inline mtb::play_input::ExitGesture exit_gesture; // Esc, or hold Back on the pad
 inline HWND window_handle=nullptr;
 inline play_camera::FollowCamera camera;
-inline play_camera::Shake shake;
-inline double play_seconds=0,hurt_flash=0,last_health=-1;
+inline play_camera::HurtFeedback hurt;
+inline double play_seconds=0;
 
 inline void fill(HDC dc,double x,double y,double w,double h,COLORREF color){
     RECT r{LONG(std::lround(x)),LONG(std::lround(y)),LONG(std::lround(x+w)),LONG(std::lround(y+h))};
@@ -97,7 +99,7 @@ inline void follow_player(double seconds){
 inline void draw(HDC dc){
     const auto& p=game.player();
     if(!camera.placed())follow_player(0);
-    const double cx=camera.x()+shake.offset_x(),cy=camera.y()+shake.offset_y();
+    const double cx=camera.x()+hurt.shake().offset_x(),cy=camera.y()+hurt.shake().offset_y();
 
     backdrop(dc,cx,cy);
     for(const auto& o:game.stage().objects()){
@@ -175,7 +177,7 @@ inline void draw(HDC dc){
     if(!blink){
         const double px=p.x-cx,py=p.y-cy;
         ellipse(dc,px-2,py+StagePlay::player_height-3,StagePlay::player_width+4,6,RGB(10,10,18)); // shadow
-        const COLORREF body=hurt_flash>0?RGB(255,140,140):RGB(235,235,245);
+        const COLORREF body=hurt.flash()>0?RGB(255,140,140):RGB(235,235,245);
         fill(dc,px,py,StagePlay::player_width,StagePlay::player_height,shade(body,.75));
         fill(dc,px+1,py+1,StagePlay::player_width-2,StagePlay::player_height-2,body);
         fill(dc,px+(game.facing()>0?15:3),py+9,6,6,RGB(30,30,50));
@@ -206,15 +208,15 @@ inline void draw(HDC dc){
     SetTextColor(dc,RGB(235,235,245));
     text(dc,172,15,status);
     SetTextColor(dc,RGB(170,170,190));
-    text(dc,10,338,L"A/D: move   Space: jump   J: attack   K: shield   L: heal   R: restart");
+    text(dc,10,338,L"A/D: move   Space: jump   J: attack   K: shield   L: heal   R: restart   Esc: close");
     if(game.won()){
         fill(dc,170,108,300,40,RGB(16,18,30));
         SetTextColor(dc,RGB(120,240,150));
         text(dc,190,120,L"Level complete!  Press R to play again");
     }
     // A red edge for a moment after a hit.
-    if(hurt_flash>0){
-        const COLORREF red=RGB(200,30,30);const double t=4*hurt_flash/.25;
+    if(hurt.flash()>0){
+        const COLORREF red=RGB(200,30,30);const double t=4*hurt.flash_amount();
         fill(dc,0,0,view_width,t,red);fill(dc,0,view_height-t,view_width,t,red);
         fill(dc,0,0,t,view_height,red);fill(dc,view_width-t,0,t,view_height,red);
     }
@@ -235,54 +237,30 @@ inline void draw(HDC dc){
     }
 }
 
-inline void paint(HWND window){
-    PAINTSTRUCT ps{};
-    HDC target=BeginPaint(window,&ps);
-    RECT client{};
-    GetClientRect(window,&client);
-    HDC buffer=CreateCompatibleDC(target);
-    HBITMAP bitmap=buffer?CreateCompatibleBitmap(target,view_width,view_height):nullptr;
-    if(bitmap){
-        HGDIOBJ previous=SelectObject(buffer,bitmap);
-        draw(buffer);
-        const double scale=(std::min)(double(client.right)/view_width,double(client.bottom)/view_height);
-        const int w=static_cast<int>(view_width*scale),h=static_cast<int>(view_height*scale);
-        const int x=(client.right-w)/2,y=(client.bottom-h)/2;
-        HBRUSH black=static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
-        RECT bars[4]={{0,0,client.right,y},{0,y+h,client.right,client.bottom},
-                      {0,y,x,y+h},{x+w,y,client.right,y+h}};
-        for(const auto& bar:bars)FillRect(target,&bar,black);
-        SetStretchBltMode(target,COLORONCOLOR);
-        StretchBlt(target,x,y,w,h,buffer,0,0,view_width,view_height,SRCCOPY);
-        SelectObject(buffer,previous);
-        DeleteObject(bitmap);
-    }
-    if(buffer)DeleteDC(buffer);
-    EndPaint(window,&ps);
-}
-
-inline bool key(int code){return (GetAsyncKeyState(code)&0x8000)!=0;}
+inline void paint(HWND window){play_window::paint_scaled(window,view_width,view_height,draw);}
+using play_window::key;
 
 inline void tick(HWND window){
     const auto now=std::chrono::steady_clock::now();
     const double seconds=std::chrono::duration<double>(now-last_tick).count();
     last_tick=now;
     mtb::play_input::PlatformerFrame input_frame;
-    if(GetForegroundWindow()==window)input_frame=mtb::play_input::platformer(key,gamepads.read(0));
+    mtb::input::GamepadState pad{};
+    const bool front=GetForegroundWindow()==window;
+    if(front){pad=gamepads.read(0);input_frame=mtb::play_input::platformer(key,pad);}
+    const auto now_ms=static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count());
+    if(exit_gesture.update([&](int code){return front&&key(code);},pad,now_ms)){DestroyWindow(window);return;}
     const auto& input=input_frame.input;
     const bool restart=input_frame.restart;
     const bool restarting=restart&&!restart_held;
     if(restarting&&!game.restart())return;
     restart_held=restart;
-    if(restarting){camera.reset();last_health=-1;}
-    if(!game.update(seconds,input)){game.recover();camera.reset();last_health=-1;} // the same stage, not the test level
+    if(restarting){camera.reset();hurt.reset();}
+    if(!game.update(seconds,input)){game.recover();camera.reset();hurt.reset();} // the same stage, not the test level
     // Feel: a shake and a red edge when hurt, time for things that bob and pulse.
     const double frame=std::clamp(seconds,0.0,.25);
     play_seconds+=frame;follow_player(frame);
-    shake.advance(frame);hurt_flash=(std::max)(0.0,hurt_flash-frame);
-    const double health=game.health().current();
-    if(last_health>=0&&health<last_health-0.5){shake.start(6,.25);hurt_flash=.25;}
-    last_health=health;
+    hurt.advance(frame,game.health().current());
     InvalidateRect(window,nullptr,FALSE);
 }
 
@@ -320,7 +298,8 @@ inline bool open(HINSTANCE instance,const mtb::stage::InteractiveStage* objects=
         CW_USEDEFAULT,CW_USEDEFAULT,size.right-size.left,size.bottom-size.top,nullptr,nullptr,instance,nullptr);
     if(!window_handle)return false;
     last_tick=std::chrono::steady_clock::now();
-    camera.reset();last_health=-1;hurt_flash=0;
+    exit_gesture.reset();
+    camera.reset();hurt.reset();
     if(!SetTimer(window_handle,1,15,nullptr)){DestroyWindow(window_handle);return false;}
     ShowWindow(window_handle,SW_SHOW);
     return true;

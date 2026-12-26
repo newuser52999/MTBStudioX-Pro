@@ -57,16 +57,30 @@ class TransportWorld {
     std::vector<Zone> zones_;
     std::vector<Vehicle> vehicles_;
 
+    // Sorted lookups: every moving vehicle asks for its road and both ends each
+    // frame. Plain vectors, because the city is copied once a frame. A two-way
+    // road has an entry for each direction; add_road keeps them unique.
+    struct NodeEntry { std::uint64_t id; std::size_t index; };
+    struct RoadEntry { std::uint64_t from,to; std::size_t index; };
+    std::vector<NodeEntry> node_index_;
+    std::vector<RoadEntry> road_index_;
+
+    auto node_place(std::uint64_t id) const {
+        return std::lower_bound(node_index_.begin(),node_index_.end(),id,
+            [](const NodeEntry& entry,std::uint64_t wanted){return entry.id<wanted;});
+    }
+    auto road_place(std::uint64_t from,std::uint64_t to) const {
+        return std::lower_bound(road_index_.begin(),road_index_.end(),std::make_pair(from,to),
+            [](const RoadEntry& entry,const std::pair<std::uint64_t,std::uint64_t>& wanted){
+                return entry.from!=wanted.first?entry.from<wanted.first:entry.to<wanted.second;});
+    }
     const CityNode* node(std::uint64_t id) const {
-        for (const auto& value : nodes_) if (value.id==id) return &value;
-        return nullptr;
+        const auto place=node_place(id);
+        return place!=node_index_.end() && place->id==id?&nodes_[place->index]:nullptr;
     }
     const Road* road_between(std::uint64_t from,std::uint64_t to) const {
-        for (const auto& value : roads_) {
-            if (value.from==from && value.to==to) return &value;
-            if (value.bidirectional && value.from==to && value.to==from) return &value;
-        }
-        return nullptr;
+        const auto place=road_place(from,to);
+        return place!=road_index_.end() && place->from==from && place->to==to?&roads_[place->index]:nullptr;
     }
     static bool finite_positive(double value) {
         return std::isfinite(value) && value>0;
@@ -84,20 +98,21 @@ public:
         if (!value.id || !std::isfinite(value.x) || !std::isfinite(value.y) ||
             node(value.id) || nodes_.size()>=100000) return false;
         nodes_.push_back(value);
+        node_index_.insert(node_place(value.id),{value.id,nodes_.size()-1});
         return true;
     }
     bool add_road(const Road& value) {
         if (!value.id || value.from==value.to || !node(value.from) || !node(value.to) ||
             !finite_positive(value.length) || !finite_positive(value.speed_limit) ||
             !value.lanes || value.lanes>32 || roads_.size()>=500000) return false;
-        for (const auto& existing : roads_) {
-            if (existing.id==value.id) return false;
-            if ((existing.from==value.from && existing.to==value.to) ||
-                (value.bidirectional && existing.from==value.to && existing.to==value.from) ||
-                (existing.bidirectional && existing.from==value.to && existing.to==value.from))
-                return false;
-        }
+        // No second road for a direction that already has one.
+        if (road_between(value.from,value.to) ||
+            (value.bidirectional && road_between(value.to,value.from))) return false;
+        for (const auto& existing : roads_) if (existing.id==value.id) return false;
         roads_.push_back(value);
+        road_index_.insert(road_place(value.from,value.to),{value.from,value.to,roads_.size()-1});
+        if (value.bidirectional)
+            road_index_.insert(road_place(value.to,value.from),{value.to,value.from,roads_.size()-1});
         return true;
     }
     bool add_zone(const Zone& value) {
@@ -174,6 +189,12 @@ public:
         vehicles_.push_back({id,route,0,0,max_speed,start->x,start->y,capacity,passengers,true});
         return true;
     }
+    // Takes vehicles that have finished their route, with an id from first up to
+    // but not including last, off the map.
+    void remove_arrived(std::uint64_t first,std::uint64_t last) {
+        vehicles_.erase(std::remove_if(vehicles_.begin(),vehicles_.end(),[=](const Vehicle& vehicle){
+            return !vehicle.active && vehicle.id>=first && vehicle.id<last;}),vehicles_.end());
+    }
     bool set_passengers(std::uint64_t id,unsigned passengers) {
         for (auto& value : vehicles_) if (value.id==id) {
             if (passengers>value.passenger_capacity) return false;
@@ -197,9 +218,19 @@ public:
                 const double speed=std::min(vehicle.max_speed,link->speed_limit);
                 const double available=link->length-vehicle.segment_distance;
                 if (!finite_positive(available) || !finite_positive(speed)) return false;
-                const double travel=std::min(speed*remaining_time,available);
-                vehicle.segment_distance+=travel;
-                remaining_time-=travel/speed;
+                // Each pass either uses the rest of the frame or finishes the
+                // road, so the loop ends after at most one pass per road. (It
+                // used to subtract travel/speed from the time left: a speed so
+                // small that speed*time rounds to zero never moved or spent
+                // anything, and advance never returned.)
+                const double reach=speed*remaining_time;
+                if (reach<available) {
+                    vehicle.segment_distance+=reach;
+                    remaining_time=0;
+                } else {
+                    vehicle.segment_distance=link->length;
+                    remaining_time-=available/speed;
+                }
                 const double ratio=std::clamp(vehicle.segment_distance/link->length,0.0,1.0);
                 vehicle.x=from->x*(1.0-ratio)+to->x*ratio;
                 vehicle.y=from->y*(1.0-ratio)+to->y*ratio;

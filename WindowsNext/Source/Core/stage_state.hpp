@@ -14,9 +14,13 @@ namespace mtb::stage {
 // transactional: malformed input never partially replaces live stage state.
 inline bool save_stage_state(std::ostream& out,const InteractiveStage& stage,const StageCheckpointSystem& checkpoints){
  const auto points=checkpoints.snapshot();if(stage.size()>4096||points.size()>4096)return false;
+ // All 17 digits so a save and reopen does not move anything; the caller's
+ // stream precision is put back afterwards.
+ const auto caller_precision=out.precision();
  out<<std::setprecision(std::numeric_limits<double>::max_digits10)<<"MTB_STAGE_STATE_1\n"<<stage.size()<<' '<<points.size()<<' '<<checkpoints.active_id()<<'\n';
  for(const auto& o:stage.objects())out<<o.visual.id<<' '<<o.visual.bounds.x<<' '<<o.visual.bounds.y<<' '<<o.visual.bounds.width<<' '<<o.visual.bounds.height<<' '<<o.visual.layer<<' '<<int(o.visual.visible)<<' '<<int(o.visual.collidable)<<' '<<int(o.kind)<<' '<<o.health<<' '<<int(o.enabled)<<' '<<o.carrier<<' '<<o.vx<<' '<<o.vy<<' '<<o.previous_x<<' '<<o.previous_y<<' '<<o.impact_damage<<' '<<o.start_x<<' '<<o.start_y<<' '<<o.end_x<<' '<<o.end_y<<' '<<o.speed<<' '<<o.progress<<' '<<int(o.returning)<<' '<<int(o.locked)<<' '<<int(o.open)<<' '<<o.required_key<<' '<<o.door_progress<<' '<<o.door_speed<<' '<<o.damage_per_second<<' '<<o.active_period<<' '<<o.inactive_period<<' '<<o.phase<<' '<<int(o.hazard_enabled)<<'\n';
  for(const auto& p:points)out<<p.id<<' '<<p.x<<' '<<p.y<<'\n';
+ out.precision(caller_precision);
  return bool(out);
 }
 inline bool load_stage_state(std::istream& in,InteractiveStage& stage,StageCheckpointSystem& checkpoints){

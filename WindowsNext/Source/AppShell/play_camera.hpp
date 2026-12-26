@@ -3,6 +3,7 @@
 // window. The camera leads the player in the direction they face, follows them
 // up and down tall stages, eases rather than jumps, and cuts straight to them
 // after a respawn or anything else that moves them a long way at once.
+#include "../Core/frame_countdown.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -24,6 +25,13 @@ class FollowCamera {
  static double clamp_axis(double value,double low,double high,double span){
   if(high-low<=span)return low-(span-(high-low))*.5; // a small stage sits in the middle
   return std::clamp(value,low,high-span);
+ }
+ // The camera position nearest `cam` that shows [pos, pos+size] in a view of
+ // `span`; a player larger than the view is kept centred.
+ static double keep_in_view(double cam,double pos,double size,double span){
+  if(!(size>=0)||!(span>0))return cam;
+  if(size>span)return pos+size*.5-span*.5;
+  return std::clamp(cam,pos+size-span,pos);
  }
 public:
  double x()const{return x_;}
@@ -63,6 +71,13 @@ public:
   lead_=lead;
   double next_x=x_+(want_x-x_)*(1-std::exp(-t.follow_x*dt));
   double next_y=y_+(want_y-y_)*(1-std::exp(-t.follow_y*dt));
+  // Easing lags behind a fast move, and near a stage edge the clamped target
+  // is approached ever more slowly, so a player falling onto the bottom floor
+  // or respawning just under the cut distance away could leave the screen
+  // for a moment. The eased camera is pushed just far enough to keep the
+  // whole player in view; this only acts at the screen's edges.
+  next_x=keep_in_view(next_x,px,pw,view.width);
+  next_y=keep_in_view(next_y,py,ph,view.height);
   // Easing toward a target inside the stage can still pass outside it when the
   // stage itself shrinks (a lift raising the top edge), so the eased position
   // is held inside the current bounds as well.
@@ -74,7 +89,9 @@ public:
 };
 
 // A short shake when the player is hurt. The offset is deterministic so it can
-// be tested, and it dies away to nothing.
+// be tested, and it dies away to nothing. It counts down with
+// mtb::gameplay::count_down: a plain subtraction left about 1e-17 s after 15
+// steps of 1/60, so a 0.25 s shake ran a 16th frame.
 class Shake {
  double left_=0,length_=0,strength_=0,time_=0;
 public:
@@ -84,13 +101,41 @@ public:
  }
  void advance(double dt){
   if(!std::isfinite(dt)||dt<0)return;
-  time_+=dt;left_=(std::max)(0.0,left_-dt);
+  time_+=dt;
+  left_=mtb::gameplay::count_down(left_,dt);
   if(left_<=0)strength_=0;
  }
+ void stop(){left_=0;length_=0;strength_=0;}
  bool active()const{return left_>0;}
  double amount()const{return length_>0?strength_*(left_/length_):0;}
  double offset_x()const{return amount()*std::sin(time_*71.0);}
  double offset_y()const{return amount()*std::cos(time_*53.0)*.6;}
+};
+
+// What the play window shows when the player is hurt: a shake and a red edge
+// that fade over a quarter second. A drop in health of more than half a point
+// since the last frame counts as a hurt. Restarting, recovering the stage or
+// reopening the window calls reset(), so neither carries over to a fresh start
+// and a respawn's full health is not compared with the health before it.
+class HurtFeedback {
+ Shake shake_;
+ double flash_=0,last_health_=-1;
+public:
+ static constexpr double length=.25,strength=6;
+ // dt is the frame's time (already clamped by the window), health the
+ // player's health after the frame's update.
+ void advance(double dt,double health){
+  if(!std::isfinite(dt)||dt<0)return;
+  shake_.advance(dt);
+  flash_=mtb::gameplay::count_down(flash_,dt);
+  if(!std::isfinite(health)){last_health_=-1;return;}
+  if(last_health_>=0&&health<last_health_-.5){shake_.start(strength,length);flash_=length;}
+  last_health_=(std::max)(0.0,health);
+ }
+ void reset(){shake_.stop();flash_=0;last_health_=-1;}
+ const Shake& shake()const{return shake_;}
+ double flash()const{return flash_;}            // seconds of red edge left
+ double flash_amount()const{return flash_/length;} // 1 just hurt, 0 gone
 };
 
 // Pickups bob gently, each a little out of step with the next.

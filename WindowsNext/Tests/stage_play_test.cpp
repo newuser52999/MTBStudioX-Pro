@@ -94,7 +94,7 @@ int main(){
         CHECK(27,frames(game,30)&&game.player().grounded&&game.checkpoint()==7);
         CHECK(28,game.world_w()>=1200&&!game.won());
         // Its key sits on its platform, and opens its door.
-        CHECK(29,run_to(game,110)&&jump(game,1)&&game.player().y<240&&game.coins()==1);
+        CHECK(29,run_to(game,110)&&jump(game,1)&&game.player().y<240&&game.has_key()&&game.coins()==0);
         CHECK(30,run_to(game,600)&&frames(game,60,{1,false,false}));
         CHECK(31,game.stage().find(5)->open&&!game.stage().find(5)->locked);
         // The test level's goal line does not apply to a stage from the editor.

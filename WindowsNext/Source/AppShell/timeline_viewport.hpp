@@ -4,6 +4,7 @@
 #include "../Core/rgba_image.hpp"
 #include <cstdint>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 namespace mtb::app {
@@ -32,13 +33,25 @@ public:
 // same kind the lowest clip id wins, so the result does not depend on the order
 // the sync layers call back in. The renderer reads frame() and redraws when
 // revision() changes.
+// Clips that share one asset share one decoder in the source. A hidden clip
+// is parked instead of decoding in step when a lower clip id uses the same
+// asset, so the decoder is not pulled between two source positions on every
+// tick. A parked clip seeks once before it next decodes.
 class TimelineViewport final:public sim_make::MediaVideoSink,public sim_make::MediaImageSink {
  TimelineMediaSource* source_=nullptr;
  RgbaImage video_frame_,image_frame_;
  std::unordered_map<std::uint64_t,std::uint64_t> video_assets_; // clip to asset
+ std::unordered_set<std::uint64_t> parked_; // hidden clips sharing the shown decoder
  std::uint64_t video_clip_=0,image_clip_=0,revision_=0,frame_position_ms_=0;
  std::uint64_t frame_request_ms_=0,frame_end_ms_=0;
  std::int64_t drift_ms_=0;
+ // True for a hidden clip when an open clip with a lower id uses the same
+ // asset: that clip drives the shared decoder.
+ bool parks(std::uint64_t clip_id,std::uint64_t asset_id)const{
+  if(!video_clip_||video_clip_==clip_id)return false;
+  for(const auto& item:video_assets_)if(item.first<clip_id&&item.second==asset_id)return true;
+  return false;
+ }
  static bool usable(const RgbaImage& image){return image.width&&image.height&&!image.pixels.empty();}
 public:
  explicit TimelineViewport(TimelineMediaSource* source=nullptr):source_(source){}
@@ -53,20 +66,32 @@ public:
  }
  bool seek(std::uint64_t clip_id,std::uint64_t source_position_ms)override{
   const auto found=video_assets_.find(clip_id);
+  if(!source_||found==video_assets_.end())return false;
   if(clip_id==video_clip_)frame_end_ms_=0;
-  return source_&&found!=video_assets_.end()&&source_->seek_video(found->second,source_position_ms);
+  // A lower clip drives the shared decoder; this one seeks when it resumes.
+  if(parks(clip_id,found->second)){parked_.insert(clip_id);return true;}
+  parked_.erase(clip_id);
+  return source_->seek_video(found->second,source_position_ms);
  }
  bool present(std::uint64_t clip_id,std::uint64_t source_position_ms)override{
   const auto found=video_assets_.find(clip_id);
   if(!source_||found==video_assets_.end())return false;
-  // Another video clip already owns the viewport; this one still decodes in step.
+  // A parked clip's decoder was left at another clip's position.
+  const auto resume=[&]{
+   return !parked_.erase(clip_id)||source_->seek_video(found->second,source_position_ms);
+  };
+  // Another video clip already owns the viewport; this one still decodes in step
+  // unless a lower clip drives the same decoder.
   if(video_clip_&&video_clip_<clip_id){
+   if(parks(clip_id,found->second)){parked_.insert(clip_id);return true;}
+   if(!resume())return false;
    RgbaImage discarded;std::uint64_t ignored=0;
    return source_->video_frame(found->second,source_position_ms,discarded,ignored);
   }
   // Keep the uploaded texture until the playhead leaves this sample.
   // Snapshot its interval now since another clip can share the decoder.
   if(video_clip_!=clip_id||source_position_ms<frame_request_ms_||source_position_ms>=frame_end_ms_){
+   if(!resume())return false;
    RgbaImage next;std::uint64_t frame_position_ms=0;
    if(!source_->video_frame(found->second,source_position_ms,next,frame_position_ms)||!usable(next))return false;
    video_frame_=std::move(next);video_clip_=clip_id;
@@ -83,6 +108,7 @@ public:
   if(found==video_assets_.end())return;
   if(source_)source_->close_video(found->second);
   video_assets_.erase(found);
+  parked_.erase(clip_id);
   if(video_clip_!=clip_id)return;
   video_clip_=0;video_frame_={};frame_position_ms_=frame_request_ms_=frame_end_ms_=0;drift_ms_=0;++revision_; // a still may show again
  }
@@ -106,7 +132,7 @@ public:
  // Call when the project or its assets are replaced.
  void clear()noexcept{
   if(source_)for(const auto& item:video_assets_)source_->close_video(item.second);
-  video_assets_.clear();
+  video_assets_.clear();parked_.clear();
   const bool was_showing=showing();
   video_clip_=image_clip_=0;video_frame_={};image_frame_={};
   frame_position_ms_=frame_request_ms_=frame_end_ms_=0;drift_ms_=0;

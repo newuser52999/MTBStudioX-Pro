@@ -370,6 +370,30 @@ int main(){
  if(pipeline.start(project,{42,sim_make::EngineId::Platformer,sim_make::AssetKind::Character,
     "Wrong engine","Assets/wrong.fbx","",sim_make::AssetState::Pending},[]{return hybrid::DecodedAsset<std::vector<std::uint8_t>>{{0},""};}))return 10;
  if(project.assets().count(sim_make::EngineId::Platformer)!=0)return 11;
+ {
+  // A result whose project was replaced meanwhile must not land on the new
+  // project's asset with the same id (hybrid_asset_import_guard_test covers
+  // the other cases without <windows.h>).
+  hybrid::HybridEngine replaced_host;
+  if(!replaced_host.create_project(setup))return 200;
+  auto& replaced=replaced_host.project();
+  auto& replaced_imports=replaced_host.asset_imports();
+  if(!replaced_imports.start(replaced,{50,setup.engine,sim_make::AssetKind::Background,"Old",
+      "Assets/import_50.png","",sim_make::AssetState::Pending},
+      []{return hybrid::DecodedAsset<std::vector<std::uint8_t>>{{5},"sha256:old"};}))return 201;
+  if(!replaced.create(setup)||!replaced.add_asset({50,setup.engine,sim_make::AssetKind::Character,
+      "New","Assets/hero.png","sha256:new",sim_make::AssetState::Imported}))return 202;
+  hybrid::AssetImportCompletion<std::vector<std::uint8_t>> stale;
+  auto stale_deadline=std::chrono::steady_clock::now()+std::chrono::seconds(5);
+  bool committed=false;
+  while(std::chrono::steady_clock::now()<stale_deadline&&replaced_imports.busy()){
+   if(replaced_imports.poll(stale))committed=true;
+   else std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  const auto* kept=replaced.assets().find(50);
+  if(committed||replaced_imports.busy()||!kept||kept->content_hash!="sha256:new"||
+     kept->kind!=sim_make::AssetKind::Character)return 203;
+ }
 
  sim_make::AssetRecord broken{43,sim_make::EngineId::Fighting,sim_make::AssetKind::Audio,
   "Broken audio","Assets/Audio/broken.wav","",sim_make::AssetState::Pending};

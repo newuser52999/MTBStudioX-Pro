@@ -83,7 +83,7 @@ int main()
 
     const std::string utf8_name = "caf\xc3\xa9.txt";
     {
-        std::ofstream file(unicode_root / fs::u8path(utf8_name),
+        std::ofstream file(unicode_root / mtb::utf8_path(utf8_name),
                            std::ios::binary);
         file << "utf8";
         if (!file) {

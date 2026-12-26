@@ -33,6 +33,14 @@ class ControlPolicy {
   const double magnitude=std::hypot(x,y);
   if(magnitude>1.0){x/=magnitude;y/=magnitude;}
  }
+ // One axis through the dead zone, rescaled so the edge of the zone is 0
+ // and full travel is still 1.
+ double axial(double v)const{
+  const double a=std::abs(v);
+  if(a<=deadzone_)return 0;
+  const double scaled=(std::min)((a-deadzone_)/(1.0-deadzone_),1.0);
+  return v<0?-scaled:scaled;
+ }
 public:
  ControlStyle style()const{return style_;}
  double deadzone()const{return deadzone_;}
@@ -54,11 +62,18 @@ public:
   if(!finite(input)||!std::isfinite(heading_degrees)||!std::isfinite(camera_yaw_degrees))return false;
   double mx=std::clamp(input.move_x,-1.0,1.0);
   double my=std::clamp(input.move_y,-1.0,1.0);
-  normalize(mx,my);
-  const double magnitude=std::hypot(mx,my);
-  if(magnitude<=deadzone_){mx=0;my=0;}
-  else {const double scaled=(magnitude-deadzone_)/(1.0-deadzone_);
-   mx=mx/magnitude*scaled;my=my/magnitude*scaled;}
+  if(style_==ControlStyle::ClassicTank){
+   // Tank axes are independent: the vertical one is the throttle and the
+   // horizontal one steers. Forward plus turn (W+D, a d-pad diagonal) is a
+   // full-speed walk and a full-rate turn, not 71 % of each.
+   mx=axial(mx);my=axial(my);
+  }else{
+   normalize(mx,my);
+   const double magnitude=std::hypot(mx,my);
+   if(magnitude<=deadzone_){mx=0;my=0;}
+   else {const double scaled=(magnitude-deadzone_)/(1.0-deadzone_);
+    mx=mx/magnitude*scaled;my=my/magnitude*scaled;}
+  }
   ControlOutput next{};
   next.aim=input.aim;
   next.shoot=input.aim&&input.fire;

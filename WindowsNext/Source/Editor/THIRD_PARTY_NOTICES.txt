@@ -1,0 +1,27 @@
+MTBStudioX Pro Editor - third-party notices
+============================================
+
+Qt 6 (Qt Core, Qt Gui, Qt Widgets and the Windows platform/style plugins)
+  Copyright (C) The Qt Company Ltd. and other contributors.
+  Used under the GNU Lesser General Public License version 3 (LGPL-3.0).
+  The full licence texts are in LICENSE.LGPL-3.0.txt and LICENSE.GPL-3.0.txt
+  in this folder.
+
+  How this program meets the LGPL:
+  - Qt is linked dynamically. The Qt DLLs (Qt6Core.dll, Qt6Gui.dll,
+    Qt6Widgets.dll and the plugins folders) sit unmodified beside
+    "MTBStudioX Editor.exe". You may replace them with your own compatible
+    build of the same Qt 6 version and the editor will use yours.
+  - No Qt source was modified.
+  - Qt source code for the exact version shipped is available from
+    https://download.qt.io/archive/qt/ (see the version in Help > About Qt).
+  - Only LGPL-licensed Qt modules are used; no commercial-only or GPL-only
+    Qt modules are included.
+
+Microsoft Visual C++ Runtime (msvcp140.dll, vcruntime140.dll,
+vcruntime140_1.dll), redistributed under the Visual Studio redistribution terms.
+
+MTBStudioX Pro runtime ("MTBStudioX Pro.exe") does not use Qt.
+
+No paid, online-only or non-commercial-only components are included. Voice
+generation uses the speech voices built into Windows.

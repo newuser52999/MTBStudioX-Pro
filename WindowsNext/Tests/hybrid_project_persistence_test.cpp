@@ -1,4 +1,5 @@
 #include "../Source/Core/hybrid_project_persistence.hpp"
+#include "../Source/Core/stage_generation_session.hpp"
 #include <sstream>
 int main(){
  using namespace mtb::sim_make;
@@ -10,9 +11,10 @@ int main(){
  mtb::media::EditableVideoScene clone_scene;
  clone_scene.id=501;clone_scene.source_video_asset_id=1;
  clone_scene.source_start_ms=100;clone_scene.source_end_ms=900;
- clone_scene.timeline_start_ms=250;clone_scene.name="Clone scene one";
+ clone_scene.timeline_start_ms=250;clone_scene.name="Clone \"scene\" one";
  clone_scene.thumbnail_relative_path="Thumbnails/VideoScenes/scene_501.png";
- if(!original.video_scenes().add(clone_scene))return 51;
+ if(!original.video_scenes().add(clone_scene))return 60;
+ if(!original.dialogue().add({7,1000,2500,"A line","en",2}))return 61;
  mtb::stage::StageConfig stage;stage.camera_x=125.5;stage.camera_y=-42.25;stage.zoom=1.75;stage.layers[0].path=L"Assets/Stages/City skyline.png";stage.layers[0].depth=0.35;stage.layers[0].x=12.0;stage.layers[0].y=-4.0;stage.layers[0].visible=false;
  if(!original.restore_stage_config(stage))return 17;
  std::vector<mtb::characters::Bone> saved_bones{{"root",-1,{1,2,3},{0,0,0,1},{1,1,1}},{"spine",0,{0,1,0},{0,0.1f,0,0.995f},{1,1,1}},{"head",1,{0,1,0},{0,0,0,1},{1,1,1}}};
@@ -36,12 +38,6 @@ int main(){
  const std::string saved_text=file.str();
  HybridProjectSession restored;
  if(!load_project(file,restored)||!restored.open())return 6;
- const auto* restored_clone_scene=restored.video_scenes().find(501);
- if(!restored_clone_scene||restored.video_scenes().scenes().size()!=1||
-    restored_clone_scene->source_video_asset_id!=1||
-    restored_clone_scene->source_start_ms!=100||restored_clone_scene->source_end_ms!=900||
-    restored_clone_scene->timeline_start_ms!=250||restored_clone_scene->name!="Clone scene one"||
-    restored_clone_scene->thumbnail_relative_path!="Thumbnails/VideoScenes/scene_501.png")return 52;
  if(restored.setup().project_name!=setup.project_name||restored.setup().engine!=setup.engine||
     restored.setup().dimension!=setup.dimension||restored.setup().local_players!=4||
     restored.assets().count(EngineId::Fighting)!=2)return 7;
@@ -52,6 +48,13 @@ int main(){
  if(restored.stage_objects().size()!=2||!restored_gate||!restored_gate->locked||restored_gate->required_key!=5||restored_gate->door_progress!=0.25||
     !restored_spikes||restored_spikes->kind!=mtb::stage::ObjectKind::Hazard||restored_spikes->damage_per_second!=12.5||
     restored.stage_checkpoints().size()!=2||!restored.stage_checkpoints().active(restored_checkpoint)||restored_checkpoint.id!=81||restored_checkpoint.y!=-40)return 44;
+ const auto* restored_clone_scene=restored.video_scenes().find(501);
+ if(!restored_clone_scene||restored.video_scenes().scenes().size()!=1||
+    restored_clone_scene->source_video_asset_id!=1||
+    restored_clone_scene->source_start_ms!=100||restored_clone_scene->source_end_ms!=900||
+    restored_clone_scene->timeline_start_ms!=250||restored_clone_scene->name!="Clone \"scene\" one"||
+    restored_clone_scene->thumbnail_relative_path!="Thumbnails/VideoScenes/scene_501.png")return 62;
+ if(restored.dialogue().size()!=1||restored.dialogue().cues()[0].text!="A line"||restored.dialogue().cues()[0].voice_asset_id!=2)return 63;
  const auto* restored_skeleton=restored.character_skeleton(9001);
  if(!restored_skeleton||restored_skeleton->size()!=3||restored_skeleton->bones()[0].translation.x!=1.0f||restored_skeleton->bones()[1].name!="spine"||restored_skeleton->bones()[1].rotation.y<0.099f||restored_skeleton->bones()[1].rotation.y>0.101f)return 20;
  const auto& stored=restored.stored_character_animations();if(stored.size()!=1||stored.find(9001)==stored.end()||stored.at(9001).controller.state!=mtb::sprites::AnimationState::attack||!stored.at(9001).playback.playing||stored.at(9001).playback.time_ms!=37.5||stored.at(9001).playback.speed!=1.25||stored.at(9001).playback.looping)return 22;
@@ -88,21 +91,53 @@ int main(){
  if(loaded_clock.timeline()!=&v3_loaded.media_timeline()||loaded_clock.duration_ms()!=500||
     !loaded_clock.play()||!loaded_clock.seek(125)||loaded_clock.active_clips().size()!=1)return 41;
  std::stringstream v0("MTBHYBRID 0\n\"Bad ver\" 0 2 1 1 0 1\n0\n0 0 0 0 0\n");
- std::stringstream v9("MTBHYBRID 9\\n\\"Future ver\\" 0 2 1 1 0 1\\n0\\n0 0 0 0 0\\n");
- if(load_project(v0,preserved)||load_project(v9,preserved)||preserved.setup().project_name!="Keep this")return 27;
+ std::stringstream v10("MTBHYBRID 10\n\"Future ver\" 0 2 1 1 0 1\n0\n0 0 0 0 0\n");
+ if(load_project(v0,preserved)||load_project(v10,preserved)||preserved.setup().project_name!="Keep this")return 27;
+
+ // Two builds wrote different version 8 files: one ends with dialogue lines,
+ // the other with the quoted video scenes. Both open, with the other part empty.
+ if(saved_text.compare(0,12,"MTBHYBRID 9\n")!=0)return 45;
+ const auto dialogue_block=saved_text.rfind("\n1\n7 1000 2500 ");
+ const auto scene_block=saved_text.rfind("\"MTBVIDEO_SCENES 1");
+ if(dialogue_block==std::string::npos||scene_block==std::string::npos||dialogue_block>scene_block)return 64;
+ const auto as_version=[&](char digit,const std::string& tail){
+  auto text=saved_text.substr(0,dialogue_block+1)+tail;text[10]=digit;return text;};
+ const auto opens=[](const std::string& text,HybridProjectSession& into){std::stringstream in(text);return load_project(in,into);};
+ const auto lines=saved_text.substr(dialogue_block+1,scene_block-dialogue_block-1),scenes=saved_text.substr(scene_block);
+ HybridProjectSession v8_dialogue,v8_scenes,v7_loaded;
+ if(!opens(as_version('8',lines),v8_dialogue)||v8_dialogue.dialogue().size()!=1||!v8_dialogue.video_scenes().scenes().empty())return 65;
+ if(!opens(as_version('8',"0\n"),v8_dialogue)||v8_dialogue.dialogue().size()!=0)return 66;
+ if(!opens(as_version('8',scenes),v8_scenes)||v8_scenes.dialogue().size()!=0||!v8_scenes.video_scenes().find(501))return 67;
+ if(!opens(as_version('7',""),v7_loaded)||v7_loaded.dialogue().size()!=0||!v7_loaded.video_scenes().scenes().empty())return 68;
+ // An old file saved again becomes version 9 and keeps its data.
+ std::stringstream upgraded;HybridProjectSession upgraded_loaded;
+ if(!save_project(upgraded,v8_scenes)||upgraded.str().compare(0,12,"MTBHYBRID 9\n")!=0||
+    !load_project(upgraded,upgraded_loaded)||!upgraded_loaded.video_scenes().find(501))return 69;
+ // Asset kind numbers are part of the file format.
+ static_assert(static_cast<int>(AssetKind::UserInterface)==10&&static_cast<int>(AssetKind::Image)==11&&
+               static_cast<int>(AssetKind::Video)==12&&static_cast<int>(AssetKind::FrameSequence)==13);
+ const auto with_kind=[](std::string text,const char* kind){
+  const std::string from="\n2 0 4 \"Theme\"";const auto at=text.find(from);
+  return at==std::string::npos?std::string():text.replace(at,from.size(),std::string("\n2 0 ")+kind+" \"Theme\"");};
+ const auto unbound=[](std::string text){   // the sound binding needs asset 2 to be audio
+  const auto at=text.find("\n1\n0 0 2 0.75\n");return at==std::string::npos?std::string():text.replace(at,14,"\n0\n");};
+ const auto kind_of=[&](const std::string& text){HybridProjectSession s;
+  return opens(text,s)&&s.assets().find(2)?static_cast<int>(s.assets().find(2)->kind):-1;};
+ if(kind_of(unbound(with_kind(as_version('8',scenes),"11")))!=12||kind_of(unbound(with_kind(as_version('8',lines),"11")))!=-1||
+    kind_of(unbound(with_kind(as_version('7',""),"11")))!=-1||kind_of(unbound(with_kind(as_version('8',scenes),"12")))!=-1||
+    kind_of(unbound(with_kind(saved_text,"11")))!=11||kind_of(unbound(with_kind(saved_text,"12")))!=12||
+    kind_of(unbound(with_kind(saved_text,"14")))!=-1)return 71;
+
+ // Version 8 never has both, version 9 always has both, in that order.
+ auto bad_scenes=scenes;bad_scenes.replace(1,17,"MTBVIDEO_SCENES 2");
+ for(const auto& text:{as_version('8',""),as_version('8',lines+scenes),as_version('8',bad_scenes),as_version('7',lines),
+                       as_version('9',lines),as_version('9',scenes),as_version('9',scenes+lines),as_version('9',lines+bad_scenes)})
+  if(opens(text,preserved)||preserved.setup().project_name!="Keep this")return 70;
 
  // Version 6 projects have no stage state block and load with an empty stage.
- auto v7_text=saved_text;
- if(v7_text.compare(0,12,"MTBHYBRID 8\\n")!=0)return 45;
- v7_text.replace(0,12,"MTBHYBRID 7\\n");
- const auto scene_block=v7_text.rfind("\\\"MTBVIDEO_SCENES 1");
- if(scene_block==std::string::npos)return 53;
- v7_text.erase(scene_block);
- std::stringstream v7(v7_text);HybridProjectSession v7_loaded;
- if(!load_project(v7,v7_loaded)||!v7_loaded.video_scenes().scenes().empty())return 54;
- auto v6_text=v7_text;
- v6_text.replace(0,12,"MTBHYBRID 6\\n");
- const auto state_block=v6_text.rfind("\\\"MTB_STAGE_STATE_1");
+ auto v6_text=saved_text;
+ v6_text.replace(0,12,"MTBHYBRID 6\n");
+ const auto state_block=v6_text.rfind("\"MTB_STAGE_STATE_1");
  if(state_block==std::string::npos)return 46;
  v6_text.erase(state_block);
  std::stringstream v6(v6_text);HybridProjectSession v6_loaded;
@@ -129,5 +164,15 @@ int main(){
  for(int l=0;l<64;++l)dup_anim<<"\"\" 0 0 0 1\n";
  dup_anim<<"0\n2\n9001 0 0 0 1 0 1\n9001 1 0 0 1 0 1\n";
  if(load_project(dup_anim,preserved)||preserved.setup().project_name!="Keep this")return 30;
+ // Generated terrain must survive project serialization without geometry changes.
+ mtb::stage::StageGenerationRequest generated;generated.preset=mtb::stage::GenerationPreset::Hills;generated.segments=24;
+ if(!mtb::stage::generate_project_stage(original,generated,true))return 51;
+ std::stringstream terrain_file;
+ HybridProjectSession terrain_loaded;
+ if(!save_project(terrain_file,original)||!load_project(terrain_file,terrain_loaded)||terrain_loaded.stage_objects().size()!=24||terrain_loaded.stage_checkpoints().size()!=0)return 52;
+ for(unsigned i=1;i<=24;++i){
+  const auto* a=original.stage_objects().find(i);const auto* b=terrain_loaded.stage_objects().find(i);
+  if(!a||!b||a->visual.bounds.x!=b->visual.bounds.x||a->visual.bounds.y!=b->visual.bounds.y||a->visual.bounds.width!=b->visual.bounds.width||a->visual.bounds.height!=b->visual.bounds.height||a->kind!=b->kind)return 53;
+ }
  return 0;
 }

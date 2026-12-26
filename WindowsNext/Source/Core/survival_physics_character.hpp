@@ -45,6 +45,14 @@ public:
         pose_.camera_pitch=predicted.camera_pitch;
         prepared_=true;return true;
     }
+    bool prepared()const{return prepared_;}
+    // Ends a prepared frame whose world step or resolve failed, so the next
+    // prepare can run; the provider body returns to the last resolved pose.
+    bool cancel(mtb::stage::PhysicsBridge& physics) {
+        if(!registered_||!prepared_)return false;
+        prepared_=false;
+        return physics.set_character_position(body_id_,previous_x_,previous_y_);
+    }
     bool resolve_after_world_step(mtb::stage::PhysicsBridge& physics,
                                   const mtb::stage::InteractiveStage& stage,double dt) {
         if(!registered_||!prepared_||!std::isfinite(dt)||dt<0||dt>0.25)return false;

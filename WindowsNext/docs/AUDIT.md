@@ -90,7 +90,7 @@ further than a sound event on a button press.
 | Fighting | `fighting_physics_runtime` |
 | Stage and camera | `stage_transition`, `stage_camera_transition`, `parallax_camera` |
 | Input | `input_mapping`, `button_gestures`, `sprite_facing` |
-| Rendering | `lsr_path_reference`, `lsr_render_features`, `dx12_runtime` |
+| Rendering | `lsr_path_reference`, `lsr_render_features` |
 | Media and audio (Codex) | `audio_stream_player`, `wav_stream_decoder`, `dialogue_track`, `speech_generation_service`, `media_playback_router`, `libvlc_playback_provider` |
 
 Suggested order, smallest surface first:
