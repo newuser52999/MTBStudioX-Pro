@@ -29,6 +29,41 @@ int main(){
  assert(!std::isfinite(relax_slip(0,1,1,0,.01)));
  assert(!std::isfinite(combined_slip_force(0,0,p,-1,.9).longitudinal));
  assert(!std::isfinite(suspension_force({-1,1,1},1,0).force_magnitude));
+ // Per-wheel ABS/traction supervisory modulation with hysteresis and bounded outputs.
+ {
+  WheelAssistParameters p;p.abs_slip_threshold=.18;p.traction_slip_threshold=.16;
+  p.hysteresis=.025;p.modulation_band=.35;p.minimum_scale=.15;
+  WheelAssistState state{};
+  assert(step_wheel_assist(p,{-.20,500.0,0.0},state));
+  assert(state.abs_active&&state.abs_scale<1.0&&state.abs_scale>=p.minimum_scale);
+  // Hysteresis holds ABS active just above the entry threshold.
+  assert(step_wheel_assist(p,{-.165,500.0,0.0},state));
+  assert(state.abs_active);
+  // Recovery beyond the hysteresis band clears ABS and restores brake request.
+  assert(step_wheel_assist(p,{-.14,500.0,0.0},state));
+  assert(!state.abs_active&&state.abs_scale==1.0);
+  // Driven wheel spin invokes traction reduction.
+  assert(step_wheel_assist(p,{.22,0.0,400.0},state));
+  assert(state.traction_active&&state.traction_scale<1.0&&state.traction_scale>=p.minimum_scale);
+  assert(step_wheel_assist(p,{.12,0.0,400.0},state));
+  assert(!state.traction_active&&state.traction_scale==1.0);
+  // Controls are independent: ABS can be active while TCS is inactive and vice versa.
+  assert(step_wheel_assist(p,{-.3,500.0,0.0},state));
+  assert(state.abs_active&&!state.traction_active);
+  assert(step_wheel_assist(p,{.3,0.0,500.0},state));
+  assert(!state.abs_active&&state.traction_active);
+  // No requested torque means no unnecessary modulation.
+  assert(step_wheel_assist(p,{.5,0.0,0.0},state));
+  assert(!state.abs_active&&!state.traction_active&&state.abs_scale==1.0&&state.traction_scale==1.0);
+  // Invalid slip/thresholds fail transactionally.
+  const auto before=state;
+  assert(!step_wheel_assist(p,{std::numeric_limits<double>::quiet_NaN(),100,100},state));
+  assert(state.abs_active==before.abs_active&&state.traction_active==before.traction_active&&
+         state.abs_scale==before.abs_scale&&state.traction_scale==before.traction_scale);
+  auto invalid=p;invalid.modulation_band=0;
+  assert(!step_wheel_assist(invalid,{-.3,100,0},state));
+  assert(state.abs_active==before.abs_active&&state.traction_active==before.traction_active);
+ }
  // Calibrated engine torque curve, gear multiplication and rev limiter.
  {
   const std::array<EngineTorquePoint,3> curve{{{1000,200},{3000,300},{6000,250}}};
