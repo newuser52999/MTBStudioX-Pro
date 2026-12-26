@@ -1,6 +1,7 @@
 #include "../Source/Core/media_timeline_audio_preview.hpp"
 #include "../Source/Core/media_timeline_mixer_sink.hpp"
 #include <vector>
+#include <stdexcept>
 int main(){
  using namespace mtb::audio;
  std::vector<float> pcm(3200,0.25f);
@@ -68,5 +69,54 @@ int main(){
  if(!sink.start({90,77,50,180})||!mixer.mix(block,8,8000,2))return 27;
  if(sink.behind(90,111)||!sink.behind(90,112)||sink.behind(90,49))return 28;
  sink.stop_all();
- return 0;
+ // A decoder exception must not strand a clip ID during start or seek.
+ // Check the real synchronizer, mixer cursor and the first PCM sample on retry.
+ bool fail=true;
+ MediaTimelineMixerSink retry(mixer,[&](std::uint64_t,AudioClipView& view){
+  if(fail)throw std::runtime_error("decoder failed");
+  view={pcm.data(),1600,8000,2};return true;
+ });
+ MediaTimelinePlayback replay(&timeline);
+ MediaTimelineAudioSync tracking;
+ if(!replay.play())return 29;
+ try{
+  if(tracking.update(replay,retry)||retry.active_count()||tracking.active_count()||mixer.active_voices())return 30;
+ }catch(const std::runtime_error&){return 31;}
+ fail=false;
+ if(!tracking.update(replay,retry)||!mixer.mix(block,1,8000,2)||block[0]!=0.25f)return 32;
+ fail=true;
+ if(!replay.seek(50)||tracking.update(replay,retry)||retry.active_count()||
+    tracking.active_count()||mixer.active_voices())return 33;
+ replay.advance(5);
+ fail=false;
+ if(!tracking.update(replay,retry)||tracking.active_count()!=1||retry.active_count()!=1||
+    !mixer.mix(block,1,8000,2)||block[0]!=0.75f)return 34;
+ tracking.stop_all(retry);
+ if(mixer.active_voices())return 35;
+ // A resolver can cancel playback before returning the decoded view.
+ MediaTimelineMixerSink* current=nullptr;
+ MediaTimelineMixerSink cancelled(mixer,[&](std::uint64_t,AudioClipView& view){
+  current->stop_all();
+  view={pcm.data(),1600,8000,2};return true;
+ });
+ current=&cancelled;
+ if(cancelled.start({10,77,0})||cancelled.active_count()||mixer.active_voices())return 36;
+ // A stop followed by a new start with the same ID inside the callback
+ // must leave only the replacement audible, even if the first decode fails.
+ bool replace=true;
+ MediaTimelineMixerSink replacement(mixer,[&](std::uint64_t,AudioClipView& view){
+  if(replace){
+   replace=false;
+   if(current->seek(10,5))return false;
+   current->stop(10);
+   if(!current->start({10,77,65}))return false;
+   throw std::runtime_error("old request failed");
+  }
+  view={pcm.data(),1600,8000,2};return true;
+ });
+ current=&replacement;
+ if(replacement.start({10,77,0})||replacement.active_count()!=1||mixer.active_voices()!=1||
+    !mixer.mix(block,1,8000,2)||block[0]!=0.75f)return 37;
+ replacement.stop_all();
+ return mixer.active_voices()?38:0;
 }
