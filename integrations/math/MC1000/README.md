@@ -30,7 +30,7 @@ All twelve are catalogued only. Each domain requires a named workload, high-prec
 
 ## Roadmap sequencing
 
-Implement and certify the shared foundation first. Then apply it in reverse dependency order to existing consumers: specialist generators and rendering/animation/physics modules first, shared engine interfaces next, and Hybrid AI orchestration last. This avoids destabilizing the core while consumers are still being audited.
+Implement and certify the shared MC1000 foundation first. Then work down the capability ladder in descending order (MC999, MC998, … toward MC100), treating each number as a capability milestone rather than a separate model. For each milestone, reuse the certified foundation and add only a missing, measurable capability. Apply certified improvements to existing consumers in reverse dependency order: specialist generators and rendering/animation/physics modules first, shared engine interfaces next, and Hybrid AI orchestration last. This avoids destabilizing the core while consumers are still being audited.
 
 ## Acceptance gates
 
