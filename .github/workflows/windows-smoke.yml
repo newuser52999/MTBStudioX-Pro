@@ -13,7 +13,7 @@ jobs:
   build:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Configure focused smoke suite
         run: cmake -S WindowsNext -B build-smoke -A x64 -DBUILD_TESTING=ON -DMTB_FULL_TEST_SUITE=OFF
       - name: Build smoke test executables only
