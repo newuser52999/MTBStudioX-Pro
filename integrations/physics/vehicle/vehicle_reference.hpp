@@ -98,6 +98,54 @@ inline AntiRollResult anti_roll_pair(const AntiRollParameters& p,
  if(!std::isfinite(force))return {bad,bad};
  return {-force,force};
 }
+struct FourCornerSuspensionParameters {
+ SuspensionParameters front_left{},front_right{},rear_left{},rear_right{};
+ AntiRollParameters front_anti_roll{},rear_anti_roll{};
+};
+struct FourCornerSuspensionInput {
+ // Positive travel means compression from static rest length; positive rate
+ // means compression is increasing.
+ double front_left_travel=0.0,front_right_travel=0.0;
+ double rear_left_travel=0.0,rear_right_travel=0.0;
+ double front_left_rate=0.0,front_right_rate=0.0;
+ double rear_left_rate=0.0,rear_right_rate=0.0;
+};
+struct FourCornerSuspensionOutput {
+ double front_left_force=0.0,front_right_force=0.0;
+ double rear_left_force=0.0,rear_right_force=0.0;
+};
+// Reduced four-corner vertical reference: positive force acts upward on chassis.
+// Spring/damper forces oppose compression; each anti-roll pair contributes
+// equal-and-opposite internal forces. This is not yet a 3D suspension geometry solver.
+inline bool evaluate_four_corner_suspension(const FourCornerSuspensionParameters& p,
+                                             const FourCornerSuspensionInput& in,
+                                             FourCornerSuspensionOutput& out) noexcept {
+ const double values[]={in.front_left_travel,in.front_right_travel,in.rear_left_travel,in.rear_right_travel,
+                        in.front_left_rate,in.front_right_rate,in.rear_left_rate,in.rear_right_rate};
+ for(double v:values)if(!std::isfinite(v))return false;
+ const auto fl=suspension_force(p.front_left,p.front_left.rest_length-in.front_left_travel,-in.front_left_rate);
+ const auto fr=suspension_force(p.front_right,p.front_right.rest_length-in.front_right_travel,-in.front_right_rate);
+ const auto rl=suspension_force(p.rear_left,p.rear_left.rest_length-in.rear_left_travel,-in.rear_left_rate);
+ const auto rr=suspension_force(p.rear_right,p.rear_right.rest_length-in.rear_right_travel,-in.rear_right_rate);
+ if(!std::isfinite(fl.force_magnitude)||!std::isfinite(fr.force_magnitude)||
+    !std::isfinite(rl.force_magnitude)||!std::isfinite(rr.force_magnitude))return false;
+ const auto front=anti_roll_pair(p.front_anti_roll,in.front_left_travel,in.front_right_travel,
+                                 in.front_left_rate,in.front_right_rate);
+ const auto rear=anti_roll_pair(p.rear_anti_roll,in.rear_left_travel,in.rear_right_travel,
+                                in.rear_left_rate,in.rear_right_rate);
+ if(!std::isfinite(front.left_force)||!std::isfinite(front.right_force)||
+    !std::isfinite(rear.left_force)||!std::isfinite(rear.right_force))return false;
+ FourCornerSuspensionOutput next{
+  fl.force_magnitude+front.left_force,
+  fr.force_magnitude+front.right_force,
+  rl.force_magnitude+rear.left_force,
+  rr.force_magnitude+rear.right_force
+ };
+ if(!std::isfinite(next.front_left_force)||!std::isfinite(next.front_right_force)||
+    !std::isfinite(next.rear_left_force)||!std::isfinite(next.rear_right_force))return false;
+ out=next;
+ return true;
+}
 inline SuspensionResult suspension_force(const SuspensionParameters& p,double length,double relative_speed) noexcept {
  if(!finite_nonnegative(p.stiffness)||!finite_nonnegative(p.damping)||
     !finite_nonnegative(p.rest_length)||!finite_nonnegative(length)||!std::isfinite(relative_speed))
