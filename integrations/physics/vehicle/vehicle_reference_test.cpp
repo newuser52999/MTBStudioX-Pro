@@ -508,7 +508,7 @@ int main(){
   s={};p.inertia_x=2;p.inertia_y=3;p.inertia_z=4;w={};
   s.wx=1;s.wy=2;
   assert(integrate_chassis_rigid_body(s,p,w,.01));
-  assert(near(s.wz,-.015));
+  assert(near(s.wz,-.005));
   // A 90-degree body yaw maps world-X torque into negative body-Y torque.
   s={};s.qz=std::sqrt(.5);s.qw=std::sqrt(.5);
   w={};w.torque_x=100;
