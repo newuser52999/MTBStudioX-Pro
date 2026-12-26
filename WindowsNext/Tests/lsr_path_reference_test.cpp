@@ -86,5 +86,22 @@ int main(){
  const Ray far_ray{{-3*far_distance,-4*far_distance,0},{3,4,0}};
  if(!intersect(far_ray,small_diagonal,0,2*far_distance,h)||h.t!=far_distance-0.5||h.point.x!=-1.5||h.point.y!=-2||std::abs(h.normal.x+0.6)>1e-15)return 29;
  if(!intersect(far_ray,small_diagonal,far_distance,2*far_distance,h)||h.t!=far_distance+0.5||h.point.x!=1.5||h.point.y!=2||std::abs(h.normal.x-0.6)>1e-15)return 30;
+ // World coordinates can round back to the center; normals must remain local.
+ for(int e=0;e<=1000;++e){
+  const double translation=std::ldexp(1.0,e);
+  const Sphere translated{{translation,-translation,translation},1,{}};
+  if(!intersect({translated.center,{1,0,0}},translated,0,2,h)||h.t!=1||h.normal.x!=1||h.normal.y!=0||h.normal.z!=0)return 31;
+  const Sphere diagonal_translated{translated.center,5,{}};
+  if(!intersect({translated.center,{3,4,0}},diagonal_translated,0,2,h)||h.t!=1||std::abs(h.normal.x-0.6)>1e-15||std::abs(h.normal.y-0.8)>1e-15||h.normal.z!=0)return 32;
+ }
+ const double translated_x=std::ldexp(1.0,53);
+ const Sphere offset_sphere{{translated_x,0,0},1,{}};
+ const Ray offset_ray{{translated_x-8,0,0},{1,0,0}};
+ if(!intersect(offset_ray,offset_sphere,0,10,h)||h.t!=7||h.normal.x!=-1)return 33;
+ if(!intersect(offset_ray,offset_sphere,8,10,h)||h.t!=9||h.normal.x!=1)return 34;
+ // An inexact origin-center subtraction retains the old world-space normal.
+ const Sphere offset_small{{1,0,0},1,{}};
+ const double remote=std::ldexp(1.0,54);
+ if(!intersect({{-remote,0,0},{1,0,0}},offset_small,0,2*remote,h)||h.t!=remote||h.normal.x!=-1)return 35;
  return 0;
 }

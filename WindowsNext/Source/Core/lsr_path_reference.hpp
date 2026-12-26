@@ -75,7 +75,18 @@ inline bool intersect(const Ray& ray,const Sphere& sphere,double near_t,double f
  if(!valid(t))return false;
  // Avoid rounding the product before cancellation against a distant origin.
  hit.t=t;hit.point={std::fma(ray.direction.x,t,ray.origin.x),std::fma(ray.direction.y,t,ray.origin.y),std::fma(ray.direction.z,t,ray.origin.z)};
- hit.normal=unit((hit.point-sphere.center)/sphere.radius);hit.material=sphere.material;
+ // Recover the radial vector before world-coordinate rounding. Only use the
+ // local calculation when origin-center was exact (FastTwoSum residual zero).
+ const auto exact_difference=[](double origin,double center,double offset){
+  return std::abs(origin)>=std::abs(center)?origin-offset==center:offset+center==origin;
+ };
+ Vec3 radial=hit.point-sphere.center;
+ if(exact_difference(ray.origin.x,sphere.center.x,oc.x)&&
+    exact_difference(ray.origin.y,sphere.center.y,oc.y)&&
+    exact_difference(ray.origin.z,sphere.center.z,oc.z)){
+  radial={std::fma(ray.direction.x,t,oc.x),std::fma(ray.direction.y,t,oc.y),std::fma(ray.direction.z,t,oc.z)};
+ }
+ hit.normal=unit(radial/sphere.radius);hit.material=sphere.material;
  return true;
 }
 inline bool nearest_hit(const Ray& r,const std::vector<Sphere>& scene,double near_t,double far_t,Hit& result){
