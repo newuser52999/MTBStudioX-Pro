@@ -370,8 +370,8 @@ int main(){
   assert(resolve_terrain_tire_force(in,out));
   assert(near(std::hypot(out.longitudinal,out.lateral),1000));
   assert(near(out.force_y,0));
-  assert(near(out.force_x,0));
-  assert(out.force_z>0&&out.friction_scale<1);
+  assert(out.force_x>0&&out.force_z>0&&out.friction_scale<1);
+  assert(near(std::hypot(out.force_x,out.force_z),1000));
   // Sloped terrain: force is orthogonal to the surface normal.
   in.normal_x=0;in.normal_y=.8;in.normal_z=.6;
   in.forward_x=0;in.forward_y=0;in.forward_z=1;
