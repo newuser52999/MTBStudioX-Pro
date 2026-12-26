@@ -262,3 +262,12 @@ does not repair the legacy GLSL same-dispatch race or prove GPU parity.
 - Tests cover an axis-aligned wheel force with expected pitch moment, zero lever arm, a general non-axis-aligned cross product and non-finite input.
 - The first general-vector test had an inverted X-component expectation. Corrected it to `tau_x = r_y F_z - r_z F_y`; isolated strict GCC C++17/C++20 tests now pass.
 - This computes a contact wrench only; it does not integrate a 6-DOF chassis or resolve contact impulses.
+
+## Contact wrench and reduced chassis 6-DOF reference — 2026-12-26
+
+- Added `compute_contact_wrench`, which maps a contact force and world-space lever arm into force plus torque using the right-handed cross product `tau = r x F`. It rejects non-finite inputs/results transactionally.
+- Added `integrate_chassis_rigid_body`, a reduced semi-implicit 6-DOF chassis reference integrating world-space linear force/gravity, diagonal world-frame inertia torque, angular velocity and a normalised quaternion.
+- Explicit model limitation: inertia is treated as diagonal in the world frame; rotating-body inertia tensor transformation and gyroscopic coupling are not implemented. This is a testable reduced reference, not a production rigid-body solver.
+- Timestep is constrained to (0, 0.05] seconds. Invalid mass/inertia/orientation, non-finite state and overflow reject the step without mutating state.
+- Regression tests cover contact cross-product signs, vertical force at a lever arm, general 3D wrench, linear acceleration/displacement, angular acceleration, quaternion normalisation, gravity, invalid timestep, zero inertia and degenerate quaternion.
+- The previous isolated contact-wrench harness initially failed due to an inverted expected torque-X sign; the expected sign was corrected and the isolated GCC C++17/C++20 harness passed. The newly added combined repository tests for contact wrench and 6-DOF integration have not yet been run under the complete suite or MSVC.
