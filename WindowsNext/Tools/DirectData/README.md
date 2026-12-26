@@ -32,3 +32,5 @@ python optional_r2.py push selected.jsonl
 python optional_r2.py pull downloaded.jsonl
 python -B test_r2.py
 ~~~
+
+CTest runs the offline R2 tests when Python 3.9+ is available. They use synthetic data and a loopback HTTP server, including a truncated response. The native Windows panel test opens real Open and Save As dialogs in its own test window using disposable files. It checks cancellation and Unicode filenames. No credentials are needed for these tests.

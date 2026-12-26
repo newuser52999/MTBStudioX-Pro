@@ -224,6 +224,78 @@ static void exercise_learning(const fs::path& dir,const ai::startup::Preferences
  std::cout<<"PASS auto-learning UI, cached restart, failure routing and project consent\n";
 }
 
+// Exercise the actual common dialogs in our own UI thread. No simulated global input.
+struct NativePicker {
+ HWND panel;
+ const fs::path& file;
+ const wchar_t* caption;
+ ULONGLONG start=GetTickCount64();
+ bool seen=false,sent=false,timed_out=false;
+ static inline thread_local NativePicker* active=nullptr;
+ static void CALLBACK tick(HWND,UINT,UINT_PTR,DWORD){
+  auto* p=active;
+  if(!p)return;
+  const auto dialog=GetActiveWindow();
+  if(!dialog||dialog==p->panel||GetWindow(dialog,GW_OWNER)!=p->panel)return;
+  wchar_t title[128]{},kind[32]{};
+  GetWindowTextW(dialog,title,128);
+  GetClassNameW(dialog,kind,32);
+  if(lstrcmpW(kind,L"#32770")!=0)return;
+  if(GetTickCount64()-p->start>8000){
+   p->timed_out=true;
+   PostMessageW(dialog,WM_COMMAND,IDCANCEL,0);
+   return;
+  }
+  if(lstrcmpW(title,p->caption)!=0||p->sent||!IsWindowVisible(dialog))return;
+  if(!p->seen){p->seen=true;return;}
+  if(!p->file.empty()){
+   // edt1 is the standard file-name control in Explorer-style common dialogs.
+   SendMessageW(dialog,CDM_SETCONTROLTEXT,0x480,reinterpret_cast<LPARAM>(p->file.c_str()));
+  }
+  p->sent=true;
+  PostMessageW(dialog,WM_COMMAND,p->file.empty()?IDCANCEL:IDOK,0);
+ }
+ static void choose(Host& host,int button,const fs::path& path){
+  NativePicker picker{host.window,path,button==Panel::ImportData?
+    L"Review local JSONL references":L"Export to a new JSONL file"};
+  check(host.enabled(button),"native picker unavailable");
+  const auto timer=SetTimer(nullptr,0,180,&tick);
+  check(timer!=0,"native picker timer");
+  active=&picker;
+  host.click(button);
+  active=nullptr;
+  KillTimer(nullptr,timer);
+  check(picker.seen&&picker.sent&&!picker.timed_out,
+        button==Panel::ImportData?"native Open did not respond":"native Save As did not respond");
+ }
+};
+
+static void exercise_native(const fs::path& dir){
+ fs::create_directories(dir);
+ const auto cwd=fs::current_path();
+ const auto input=dir/L"import \u03c0.jsonl",output=dir/L"export \u03c0.jsonl";
+ const auto store=dir/"AI"/"knowledge.mtbknowledge";
+ std::ofstream(input)<<R"({"schema":"mtb.knowledge.1","kind":"formula","id":"native","title":"Dialog fixture","source_ref":"fixture","summary":"Timing","content":"Tick","evidence_ref":"","tags":[]})"<<"\n";
+ Host host(dir,{});
+ NativePicker::choose(host,Panel::ImportData,{});
+ check(!fs::exists(store)&&!host.enabled(Panel::DataSave),"Open cancel changed store");
+ NativePicker::choose(host,Panel::ImportData,input);
+ check(host.read(Panel::DataPreview).find(L"Dialog fixture")!=std::wstring::npos,"native preview");
+ host.click(Panel::DataSave);
+ host.click(Panel::ExportData);
+ NativePicker::choose(host,Panel::DataSave,{});
+ check(host.enabled(Panel::DataSave)&&!fs::exists(output),"Save As cancel lost review");
+ NativePicker::choose(host,Panel::DataSave,output);
+ ai::direct::Store db;
+ std::string expected,actual;
+ std::ifstream file(output);
+ std::getline(file,actual);
+ check(db.load_from_file(store)&&ai::direct::export_one(db,"native",expected)&&expected==actual,
+       "native Save As round trip");
+ check(cwd==fs::current_path(),"native dialog changed working directory");
+ std::cout<<"PASS native Open and Save As, cancellation and Unicode paths\n";
+}
+
 static void exercise_data(const fs::path& dir,const ai::startup::Preferences& cfg){
  fs::create_directories(dir);
  const auto input=dir/"input.jsonl",output=dir/"copy.jsonl",store=dir/"AI"/"knowledge.mtbknowledge";
@@ -295,6 +367,7 @@ int main(int argc,char** argv){
    fs::path path;
    ~Cleanup(){std::error_code ec;fs::remove_all(path,ec);}
   } cleanup{dir};
+  if(!live)exercise_native(dir/"native");
   if(!live)exercise_data(dir/"data",prefs);
   exercise(dir,prefs,live);
   if(!live)exercise_learning(dir/"automatic",prefs);

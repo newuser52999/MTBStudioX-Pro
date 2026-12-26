@@ -28,3 +28,12 @@ if(BUILD_TESTING)
   add_test(NAME ai_direct_cli_test COMMAND "${CMAKE_COMMAND}"
     "-DEXE=$<TARGET_FILE:mtb_direct_data>" -P "${CMAKE_CURRENT_SOURCE_DIR}/cli_test.cmake")
 endif()
+
+if(BUILD_TESTING)
+  find_package(Python3 3.9 QUIET COMPONENTS Interpreter)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME ai_direct_r2_offline_test
+      COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_r2.py" -v)
+    set_tests_properties(ai_direct_r2_offline_test PROPERTIES TIMEOUT 30)
+  endif()
+endif()

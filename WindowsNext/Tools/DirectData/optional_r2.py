@@ -56,7 +56,7 @@ def parse(data):
     return data
 
 
-def transfer(method, data=None):
+def transfer(method, data=None, *, create_only=False):
     import http.client
     from urllib.parse import urlsplit, parse_qs
     url = urlsplit(os.environ.get('MTB_R2_'+method, ''))
@@ -66,11 +66,18 @@ def transfer(method, data=None):
         raise ValueError('expected private R2 presigned object URL')
     conn = http.client.HTTPSConnection(url.netloc, timeout=15)
     try:
-        conn.request(method, url.path+'?'+url.query, body=data)
+        headers = {'If-None-Match': '*'} if create_only and method == 'PUT' else {}
+        conn.request(method, url.path+'?'+url.query, body=data, headers=headers)
         response = conn.getresponse()
-        if response.status not in (200, 204):
+        if response.status not in ((200,) if method == 'GET' else (200, 204)):
             raise OSError('R2 refused transfer')
-        return response.read(LIMIT+1)
+        length = response.length
+        if length is not None and length > LIMIT:
+            raise ValueError('oversized response')
+        payload = response.read(LIMIT+1)
+        if len(payload) > LIMIT or (length is not None and len(payload) != length):
+            raise ValueError('incomplete or oversized response')
+        return payload
     except http.client.HTTPException:
         raise OSError('R2 transport error') from None
     finally:
