@@ -130,6 +130,7 @@ public:
  UINT render_width()const{return scene_frame_.width();}
  UINT render_height()const{return scene_frame_.height();}
  void request_ray_shadows(bool enabled){request_rays_=enabled;}
+ ID3D12Resource* resolved_after_fence()const{return temporal_.resolved_after_fence();}
  bool temporal_active()const{return temporal_.active();}
  bool ray_shadows_active()const{return temporal_.ray_active();}
  std::uint64_t preview_uma_bytes()const{return budget_?budget_->live_bytes():0;}
@@ -148,6 +149,8 @@ public:
    added=cache_.add(device.device(),list,id,image);return true;
   },!hdr_); // Upload and fence without presenting an unencoded clear on a PQ chain.
   if(ok)cache_.release_staging_after_fence();
+  // Removal changes the draw ranges. Invalidate on upload too, since an
+  // ID may be removed and reused between two otherwise identical frames.
   if(added)temporal_.invalidate();
   return ok&&added;
  }
@@ -184,7 +187,6 @@ public:
  if(!ready_||!viewport.frame_ready()||!device.active()||!cache_.contains(id))return false;
  if(!hdr_&&!viewport.clear_frame(device,false))return false;
  if(hdr_&&viewport.completed_signal()!=viewport.last_signal())return false;
- temporal_.invalidate();
  return cache_.remove_after_fence(id);
  }
  // Caller must confirm queue completion or device removal before reset.

@@ -149,6 +149,8 @@ class TemporalPreview {
     bool attempted_rays_=false;
 public:
     bool active()const{return set_ && set_->index;}
+    // Borrowed until the next frame, for readback on an idle viewport.
+    ID3D12Resource* resolved_after_fence()const{return active()?set_->resolved.Get():nullptr;}
     bool ray_active()const{return active()&&set_->ray;}
     void invalidate(){if(set_){set_->pass.invalidate();set_->previous={};set_->index=0;}}
     bool release(Dx12Viewport& view,PreviewBudget* budget) {

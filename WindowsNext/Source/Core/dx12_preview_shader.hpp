@@ -4,6 +4,8 @@
 #include <vector>
 #if __has_include(<dxcapi.h>)
 #include <dxcapi.h>
+#include <shlobj.h>
+#include <filesystem>
 #define MTB_PREVIEW_DXR 1
 #endif
 namespace mtb::graphics {
@@ -252,6 +254,35 @@ void main(uint3 id : SV_DispatchThreadID) {
 }
 )MTBLSR";
 
+#ifdef MTB_PREVIEW_DXR
+inline HMODULE preview_dxc_module(){
+    // Prefer the shipped compiler. Development PCs can also use their
+    // installed Windows SDK. Never search the working directory or PATH.
+    static const HMODULE module=[]()->HMODULE {
+        if(auto local=LoadLibraryExW(L"dxcompiler.dll",nullptr,
+              LOAD_LIBRARY_SEARCH_APPLICATION_DIR|LOAD_LIBRARY_SEARCH_SYSTEM32))return local;
+#if defined(_M_X64)
+        PWSTR base=nullptr;
+        if(FAILED(SHGetKnownFolderPath(FOLDERID_ProgramFilesX86,0,nullptr,&base)))return nullptr;
+        std::filesystem::path directory(base);CoTaskMemFree(base);
+        directory/=L"Windows Kits/10/bin";
+        std::error_code ec;
+        std::filesystem::path newest;
+        for(std::filesystem::directory_iterator it(directory,ec),end;!ec&&it!=end;it.increment(ec)){
+            const auto version=it->path().filename().wstring();
+            if(version.find(L"10.0.")!=0||version.find_first_not_of(L"0123456789.")!=std::wstring::npos)continue;
+            const auto file=it->path()/L"x64"/L"dxcompiler.dll";
+            std::error_code check;
+            if(file>newest && std::filesystem::is_regular_file(file,check))newest=file;
+        }
+        if(!newest.empty())return LoadLibraryExW(newest.c_str(),nullptr,
+            LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR|LOAD_LIBRARY_SEARCH_SYSTEM32);
+#endif
+        return nullptr;
+    }();
+    return module;
+}
+#endif
 inline std::vector<unsigned char> compile_preview_shader(bool rays) {
     using Microsoft::WRL::ComPtr;
     if(!rays) {
@@ -262,10 +293,7 @@ inline std::vector<unsigned char> compile_preview_shader(bool rays) {
         return {first,first+code->GetBufferSize()};
     }
 #ifdef MTB_PREVIEW_DXR
-    // Only load a packaged or system compiler. Ordinary temporal rendering
-    // never needs DXC. Cache the bytecode across governor-driven resizes.
-    static const HMODULE dll=LoadLibraryExW(L"dxcompiler.dll",nullptr,
-        LOAD_LIBRARY_SEARCH_APPLICATION_DIR|LOAD_LIBRARY_SEARCH_SYSTEM32);
+    const auto dll=preview_dxc_module();
     if(!dll)return {};
     auto create=reinterpret_cast<DxcCreateInstanceProc>(GetProcAddress(dll,"DxcCreateInstance"));
     ComPtr<IDxcCompiler3> compiler;

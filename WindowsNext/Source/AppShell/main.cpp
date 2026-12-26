@@ -557,6 +557,50 @@ static bool hdr_opt_in=false;
 static constexpr UINT hdr_menu_item=7101,ray_menu_item=7102;
 static bool ray_shadows_requested=false;
 
+// Read the actual linear reconstruction, before PQ encoding. Check a
+// sprite interior and a background sample without assuming GPU timings.
+static bool temporal_pixel_check(mtb::Dx12Device& device, ID3D12Resource* source){
+ if(!source)return false;
+ const auto desc=source->GetDesc();
+ if(desc.Width!=96||desc.Height!=64||desc.Format!=DXGI_FORMAT_R16G16B16A16_FLOAT)return false;
+ auto* d=device.device();
+ D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp{};UINT64 bytes=0;
+ d->GetCopyableFootprints(&desc,0,1,0,&fp,nullptr,nullptr,&bytes);
+ D3D12_HEAP_PROPERTIES heap{};heap.Type=D3D12_HEAP_TYPE_READBACK;
+ D3D12_RESOURCE_DESC rd{};rd.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;rd.Width=bytes;
+ rd.Height=rd.DepthOrArraySize=rd.MipLevels=rd.SampleDesc.Count=1;rd.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+ Microsoft::WRL::ComPtr<ID3D12Resource> result;
+ Microsoft::WRL::ComPtr<ID3D12CommandAllocator> allocator;
+ Microsoft::WRL::ComPtr<ID3D12GraphicsCommandList> list;
+ mtb::Dx12Fence fence;
+ if(!fence.start(device)||FAILED(d->CreateCommittedResource(&heap,D3D12_HEAP_FLAG_NONE,&rd,
+     D3D12_RESOURCE_STATE_COPY_DEST,nullptr,IID_PPV_ARGS(&result)))||
+    FAILED(d->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT,IID_PPV_ARGS(&allocator)))||
+    FAILED(d->CreateCommandList(0,D3D12_COMMAND_LIST_TYPE_DIRECT,allocator.Get(),nullptr,IID_PPV_ARGS(&list))))return false;
+ D3D12_RESOURCE_BARRIER barrier{};barrier.Type=D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+ barrier.Transition={source,0,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,D3D12_RESOURCE_STATE_COPY_SOURCE};
+ list->ResourceBarrier(1,&barrier);
+ D3D12_TEXTURE_COPY_LOCATION from{},to{};
+ from.pResource=source;from.Type=D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+ to.pResource=result.Get();to.Type=D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;to.PlacedFootprint=fp;
+ list->CopyTextureRegion(&to,0,0,0,&from,nullptr);
+ std::swap(barrier.Transition.StateBefore,barrier.Transition.StateAfter);
+ list->ResourceBarrier(1,&barrier);
+ if(FAILED(list->Close()))return false;
+ ID3D12CommandList* commands[]={list.Get()};device.queue()->ExecuteCommandLists(1,commands);
+ if(!fence.wait_idle(device))return false;
+ void* raw=nullptr;D3D12_RANGE read{0,SIZE_T(bytes)};
+ if(FAILED(result->Map(0,&read,&raw)))return false;
+ auto red=[&](UINT x,UINT y){
+  std::uint16_t half=0;
+  std::memcpy(&half,static_cast<const unsigned char*>(raw)+fp.Offset+y*fp.Footprint.RowPitch+x*8,2);
+  return half;
+ };
+ // Positive IEEE binary16 is monotonic. Red near 1 inside, below 1/16 outside.
+ auto inside=red(24,20),outside=red(80,52);
+ D3D12_RANGE none{};result->Unmap(0,&none);
+ return inside>=0x3a00&&inside<=0x3d00&&outside<0x2c00;
+}
 // Window self-test only. Run a moving, half-resolution quad on WARP without
 // changing the user's display colour space or touching the project.
 static bool temporal_preview_self_test(){
@@ -577,6 +621,7 @@ static bool temporal_preview_self_test(){
   ok=preview.stage_frame(view,warp,background,{0,0},1.,scene,{},{},96,64,false,overlay)&&
      preview.temporal_active()&&preview.render_width()==48&&preview.render_height()==32;
  }
+ if(ok)ok=temporal_pixel_check(warp,preview.resolved_after_fence());
  if(view.frame_ready()||!warp.active())preview.reset_after_fence();
  view.stop();DestroyWindow(window);return ok;
 }
@@ -3746,8 +3791,17 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
        hardware_line.find(L"NPU: ")!=std::wstring::npos&&shown.find(L"Hardware: ")!=std::wstring::npos;
     window_self_test_runner.note(mtb::text::wide_to_utf8(hardware_line));
     const bool temporal_ok=temporal_preview_self_test();
-    window_self_test_runner.note(temporal_ok?"WARP HDR temporal 48x32 to 96x64: four frames passed":"WARP HDR temporal failed");
+    window_self_test_runner.note(temporal_ok?"WARP HDR temporal 48x32 to 96x64: four frames and pixel readback passed":"WARP HDR temporal failed");
     ok=ok&&temporal_ok;
+#ifdef MTB_PREVIEW_DXR
+    if(mtb::graphics::preview_dxc_module()){
+     bool compiled=!mtb::graphics::preview_bytecode(true).empty();
+     window_self_test_runner.note(compiled?"DXR inline shadow shader compiled (cs_6_5)":"DXR shader compilation failed");
+     ok=ok&&compiled;
+    }else window_self_test_runner.note("DXR compilation skipped: compiler unavailable");
+#else
+    window_self_test_runner.note("DXR compilation skipped: SDK headers unavailable");
+#endif
     // The graphics quality governor: never more than one update per frame.
     if(graphics_quality.started()){
      ok=ok&&graphics_quality.refused_updates()==0&&graphics_quality.governor_updates()>0;
