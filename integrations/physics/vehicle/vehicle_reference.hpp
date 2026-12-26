@@ -248,19 +248,26 @@ inline bool allocate_traction_limited_torque(const FourWheelTractionInput& in,
   double active_weight=0.0;
   for(std::size_t i=0;i<4;++i)if(active[i])active_weight+=weight[i];
   if(!std::isfinite(active_weight)||active_weight<=0.0)return false;
+  const double round_remaining=remaining;
+  std::array<double,4> room{};
+  std::array<bool,4> saturate{};
   bool saturated=false;
   for(std::size_t i=0;i<4;++i){
    if(!active[i])continue;
-   const double proposed=remaining*(weight[i]/active_weight);
-   const double room=capacity[i]-allocated[i];
-   if(proposed>=room){
-    allocated[i]+=room;remaining-=room;active[i]=false;saturated=true;
-   }
+   room[i]=capacity[i]-allocated[i];
+   const double proposed=round_remaining*(weight[i]/active_weight);
+   if(proposed>=room[i]){saturate[i]=true;saturated=true;}
   }
   if(!saturated){
    for(std::size_t i=0;i<4;++i)if(active[i])
-    allocated[i]+=remaining*(weight[i]/active_weight);
+    allocated[i]+=round_remaining*(weight[i]/active_weight);
    remaining=0.0;
+  }else{
+   double used=0.0;
+   for(std::size_t i=0;i<4;++i)if(saturate[i]){
+    allocated[i]+=room[i];used+=room[i];active[i]=false;
+   }
+   remaining=std::max(0.0,round_remaining-used);
   }
  }
  double delivered=0.0;
