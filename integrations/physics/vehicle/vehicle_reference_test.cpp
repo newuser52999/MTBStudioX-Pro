@@ -392,6 +392,33 @@ int main(){
   in.normal_load=1000;in.forward_x=0;in.forward_y=.8;in.forward_z=.6;
   assert(!resolve_terrain_tire_force(in,out));
  }
+ // 3D contact wrench uses tau = r cross F with a right-handed sign convention.
+ {
+  ContactWrenchInput in;
+  in.force_x=0;in.force_y=0;in.force_z=1000;
+  in.contact_x=1;in.contact_y=0;in.contact_z=0;
+  in.center_x=0;in.center_y=0;in.center_z=0;
+  ContactWrenchOutput out{};
+  assert(compute_contact_wrench(in,out));
+  assert(near(out.force_z,1000));
+  assert(near(out.torque_x,0)&&near(out.torque_y,-1000)&&near(out.torque_z,0));
+  // Shift contact point to centre: no torque.
+  in.contact_x=0;
+  assert(compute_contact_wrench(in,out));
+  assert(near(out.torque_x,0)&&near(out.torque_y,0)&&near(out.torque_z,0));
+  // General non-axis-aligned cross product.
+  in.force_x=2;in.force_y=3;in.force_z=4;
+  in.contact_x=5;in.contact_y=6;in.contact_z=7;
+  assert(compute_contact_wrench(in,out));
+  assert(near(out.torque_x,3*7-6*4));
+  assert(near(out.torque_y,7*2-5*4));
+  assert(near(out.torque_z,5*3-6*2));
+  // Non-finite input fails without modifying output.
+  const auto before=out;
+  in.force_y=std::numeric_limits<double>::infinity();
+  assert(!compute_contact_wrench(in,out));
+  assert(out.torque_x==before.torque_x&&out.torque_y==before.torque_y&&out.torque_z==before.torque_z);
+ }
  // Bilinear terrain sampling and analytic surface normals on a sloped heightfield.
  {
   const std::array<double,9> heights{{0,2,4,3,5,7,6,8,10}}; // h(x,z)=2x+3z
