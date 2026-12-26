@@ -44,3 +44,25 @@
 ## Scope and privacy
 
 This report adds no runtime code, model weights, user data, or external assets. It does not modify `main`, root/WindowsNext CMake, CI, Editor or AppShell. Work is isolated on `codex/vehicle-physics-recovery-audit-20261226`.
+
+## Recovery snapshot and CPU reference added
+
+- Extracted the embedded vehicle compute shader verbatim to
+  `integrations/physics/vehicle/vehicle_physics_recovered_legacy.comp`.
+  Original README source commit: `dabbd837e0304ce19628c711a0babcb6290cfc9e`.
+- Added a standalone, dependency-free CPU reference header:
+  `integrations/physics/vehicle/vehicle_reference.hpp`.
+- Added `vehicle_reference_test.cpp` covering Pacejka odd symmetry and peak
+  bounds, combined-slip friction-circle limits, exact transient relaxation
+  (including very small dt and zero speed), spring/damper signs, and invalid
+  input rejection.
+- Added `run_vehicle_reference_tests.ps1` for strict MSVC C++17/C++20
+  `/W4 /WX` compilation and execution.
+- Local verification performed with GCC C++17 and C++20:
+  `-O2 -Wall -Wextra -Werror -pedantic`; both compiled and passed.
+
+This CPU reference is an equation-level oracle, not a complete vehicle
+simulation. It does not yet model suspension geometry, chassis integration,
+wheel angular state, LSD torque coupling, terrain contacts or full vehicle
+handling. The recovered GLSL remains quarantined as legacy source until the
+race, bounds and finite-input issues are fixed and shader validation passes.
