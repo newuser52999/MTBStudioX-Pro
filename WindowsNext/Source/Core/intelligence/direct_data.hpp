@@ -1,5 +1,5 @@
 #pragma once
-#include "mtb_native_data.hpp"
+#include "../local_ai_startup.hpp"
 #ifndef _WIN32
 #include <fcntl.h>
 #include <sys/file.h>
@@ -45,23 +45,32 @@ inline bool parse_batch(const std::string& bytes,std::vector<Record>& rows) {
 inline std::shared_ptr<Store> save_reviewed(const fs::path& directory,const std::string& domain,
                                             const std::vector<Record>& rows) {
     if (directory.empty()||rows.empty()||rows.size()>256) return {};
-    const auto path=directory/"knowledge.mtbknowledge";
     fs::create_directories(directory);
     ImportLock lock(directory/".mtb-native-writer");
     if(!lock.held()||fs::exists(directory/".direct-import.lock"))return {};
-    std::shared_ptr<Store> db;
-    const auto state=startup::load_store(path,db);
-    if (state==startup::StoreStatus::Missing) db=std::make_shared<Store>();
-    else if (state!=startup::StoreStatus::Loaded) return {};
-    for (const auto& row:rows) {
-        auto e=row.entry(domain);
-        Entry previous;
-        if (db->copy_by_id(e.id,previous)||!db->upsert(e)) return {};
-    }
-    if(!db->save_to_file(path))return {};
-    // The durable file commits first. Reopening rebuilds missing index deltas after a crash.
-    native_data::Engine index(directory,*db);
-    return db;
+    const auto path=directory/native_data::filename;
+    try{
+        if(!fs::exists(path)){
+            // Build beside the legacy snapshot. Only publish a fully committed migration.
+            const auto pending=directory/"mtb-knowledge-v2.pending";
+            std::error_code ec;
+            fs::remove(pending,ec);
+            if(ec)return {};
+            fs::remove(directory/"mtb-knowledge-v2.pending-journal",ec);
+            if(ec)return {};
+            {
+                native_data::Engine first(pending,true);
+                first.append(directory,domain,rows);
+            }
+            if(fs::exists(path))return {};
+            fs::rename(pending,path);
+            return std::make_shared<Store>(std::make_shared<native_data::Engine>(path));
+        }
+        auto engine=std::make_shared<native_data::Engine>(path);
+        auto db=std::make_shared<Store>(engine);
+        engine->append(directory,domain,rows);
+        return db;
+    }catch(const std::exception&){return {};}
 }
 inline bool import_batch(const fs::path& directory,const std::string& domain,
                          const std::string& bytes,std::istream& answers,std::ostream& preview) {

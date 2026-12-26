@@ -22,6 +22,7 @@ int sqlite3_bind_blob(sqlite3_stmt*,int,const void*,int,void(*)(void*));
 int sqlite3_bind_int(sqlite3_stmt*,int,int);
 const void* sqlite3_column_blob(sqlite3_stmt*,int);
 int sqlite3_column_bytes(sqlite3_stmt*,int);
+long long sqlite3_column_int64(sqlite3_stmt*,int);
 int sqlite3_column_int(sqlite3_stmt*,int);
 int sqlite3_busy_timeout(sqlite3*,int);
 int sqlite3_limit(sqlite3*,int,int);
@@ -34,9 +35,9 @@ class Database {
 public:
     Database(const Database&)=delete;
     Database& operator=(const Database&)=delete;
-    explicit Database(const std::filesystem::path& path){
+    explicit Database(const std::filesystem::path& path,bool create=true){
         auto name=path.u8string();
-        if(sqlite3_open_v2(reinterpret_cast<const char*>(name.c_str()),&db_,6,nullptr)!=0){
+        if(sqlite3_open_v2(reinterpret_cast<const char*>(name.c_str()),&db_,create?6:2,nullptr)!=0){
             if(db_)sqlite3_close(db_);
             throw std::runtime_error("Native index unavailable");
         }
@@ -73,6 +74,7 @@ public:
             auto p=static_cast<const char*>(sqlite3_column_blob(stmt_,i));
             return p?std::string(p,static_cast<std::size_t>(sqlite3_column_bytes(stmt_,i))):std::string{};
         }
+        long long integer(int i)const{return sqlite3_column_int64(stmt_,i);}
         int number(int i)const{return sqlite3_column_int(stmt_,i);}
     };
     Statement query(const char* sql){return Statement(*this,sql);}
