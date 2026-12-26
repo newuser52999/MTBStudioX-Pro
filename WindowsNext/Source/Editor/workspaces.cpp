@@ -12,6 +12,8 @@
 #include "timeline_player.hpp"
 #include "rig.hpp"
 #include "clone_scene_model.hpp"
+#include "clone_video_source.hpp"
+#include "clone_windows_self_test.hpp"
 #include "../AppShell/stage_object_editor.hpp"
 #include <QTreeWidget>
 #include <QDate>
@@ -1647,7 +1649,8 @@ class CloneWorkspace final : public Workspace {
  QComboBox* video_=nullptr;QPushButton* find_=nullptr;QListWidget* scenes_=nullptr;
  QLineEdit* scene_name_=nullptr;QLineEdit* scene_in_=nullptr;QLineEdit* scene_out_=nullptr;QLineEdit* scene_at_=nullptr;
  QLabel* scene_status_=nullptr;
- std::uint64_t selected_scene_=0;
+ std::uint64_t selected_scene_=0,find_generation_=0;
+ bool finding_=false;
  bool filling_=false;
 public:
  CloneWorkspace(EditorDocument* doc,QWidget* parent):Workspace(doc,Studio::Clone,parent){
@@ -1664,7 +1667,7 @@ public:
   layout->addLayout(row);
   stage_=new QCheckBox(tr("Stage layout, checkpoints and layers"));stage_->setChecked(true);
   character_=new QCheckBox(tr("Character and motion keys"));character_->setChecked(true);
-  timeline_=new QCheckBox(tr("Movie timeline and dialogue"));timeline_->setChecked(true);
+  timeline_=new QCheckBox(tr("Movie timeline, dialogue and video scenes"));timeline_->setChecked(true);
   assets_=new QCheckBox(tr("Asset catalog and files"));assets_->setChecked(true);
   for(auto* c:{stage_,character_,timeline_,assets_})layout->addWidget(c);
   auto* actions=new QHBoxLayout;
@@ -1672,23 +1675,16 @@ public:
   actions->addWidget(button(tr("Duplicate this project as..."),this,[this]{
    const QString f=QFileDialog::getSaveFileName(this,tr("Duplicate project"),doc_->folder(),tr("MTBStudioX projects (*.mtbx)"));
    if(f.isEmpty())return;
-   const QString from=doc_->folder();
-   if(doc_->save_as(f)){
-    const QString assets=QDir(from).absoluteFilePath("Assets");
-    // Copy the asset folder so relative paths keep working in the duplicate.
-    for(const auto& r:doc_->session().assets().records()){
-     const QString a=QDir(from).absoluteFilePath(QString::fromStdString(r.relative_source));
-     const QString b=QDir(QFileInfo(f).absolutePath()).absoluteFilePath(QString::fromStdString(r.relative_source));
-     if(a!=b&&QFileInfo::exists(a)){QDir().mkpath(QFileInfo(b).absolutePath());QFile::copy(a,b);}
-    }
-    Q_UNUSED(assets);
-    status_->setText(tr("Now editing the duplicate %1").arg(f));
-   }
+   status_->setText(doc_->duplicate_to(f)?tr("Now editing the duplicate %1").arg(f):doc_->last_error());
   }));
   actions->addStretch();
   layout->addLayout(actions);
-  status_=new QLabel;layout->addWidget(status_);
+  status_=new QLabel;status_->setWordWrap(true);layout->addWidget(status_);
   layout->addWidget(scene_panel(),1);
+  connect(doc_,&EditorDocument::closed,this,[this]{
+   ++find_generation_;finding_=false;selected_scene_=0;
+   scene_status_->clear();
+  });
  }
  // ---- Video scenes ---------------------------------------------------
  QWidget* scene_panel(){
@@ -1727,12 +1723,13 @@ public:
   QSignalBlocker block(video_);
   video_->clear();
   for(const auto& r:doc_->session().assets().records()){
-   if(r.kind!=AssetKind::Video)continue;
-   video_->addItem(QString::fromStdString(r.logical_name),QVariant::fromValue<qulonglong>(r.id));
+   if(r.kind!=AssetKind::Video||r.state!=sim_make::AssetState::Imported)continue;
+   video_->addItem(tr("%1 (%2)").arg(QString::fromStdString(r.logical_name),QString::fromStdString(r.relative_source)),
+                   QVariant::fromValue<qulonglong>(r.id));
   }
   const int at=video_->findData(QVariant::fromValue<qulonglong>(keep));
   if(at>=0)video_->setCurrentIndex(at);
-  find_->setEnabled(video_->count()>0);
+  find_->setEnabled(!finding_&&video_->count()>0);
   if(!video_->count())video_->addItem(tr("Import a video in Asset Studio first"));
  }
  void fill_scenes(){
@@ -1791,24 +1788,35 @@ public:
  }
  // Reads the video on the thread pool (Media Foundation, Windows only) and
  // applies the scenes on the UI thread as one undoable step.
- bool find_scenes(){
+ bool find_scenes(QThreadPool* pool=QThreadPool::globalInstance()){
   const auto asset=video_->currentData().toULongLong();
-  const auto* record=doc_->session().assets().find(asset);
-  if(!record||record->kind!=AssetKind::Video){scene_status_->setText(tr("Choose an imported video."));return false;}
+  if(finding_)return false;
+  const auto source=CloneVideoSource::read(*doc_,asset);
+  if(source.file.empty()){scene_status_->setText(tr("Choose an imported video inside this project."));return false;}
 #ifdef _WIN32
-  const auto file=to_path(doc_->absolute_asset_path(*record));
+  // Hold the same file against writes and replacement through verification,
+  // decoding and the queued UI commit. Readers can still share the video.
+  const auto handle=CreateFileW(source.file.c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,
+                                OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+  if(handle==INVALID_HANDLE_VALUE){
+   scene_status_->setText(tr("The video is busy or unreadable. Close other writers and try again."));return false;
+  }
+  const std::shared_ptr<void> guard(handle,[](HANDLE h){CloseHandle(h);});
+  const auto generation=++find_generation_;
+  finding_=true;
   auto base=std::make_shared<media::VideoSceneList>(doc_->session().video_scenes());
   find_->setEnabled(false);scene_status_->setText(tr("Looking for scene cuts..."));
   QPointer<CloneWorkspace> self(this);
-  QThreadPool::globalInstance()->start([self,file,asset,base]{
+  pool->start([self,source,generation,asset,base,guard]{
    clone_scenes::FindResult r;
-   if(!media::media_foundation_available())r.problem="Windows Media Foundation is not installed (Media Feature Pack).";
+   if(!source.content_matches())r.problem="The video changed since import or cannot be read. Reimport it before finding scenes.";
+   else if(!media::media_foundation_available())r.problem="Windows Media Foundation is not installed (Media Feature Pack).";
    else if(FAILED(CoInitializeEx(nullptr,COINIT_MULTITHREADED)))r.problem="Windows media could not start.";
    else{
     if(SUCCEEDED(MFStartup(MF_VERSION))){
      {
       media::WindowsVideoReader reader;
-      if(!reader.open(file))r.problem="The video could not be opened. Use an H.264 MP4.";
+      if(!reader.open(source.file))r.problem="The video could not be opened. Use an H.264 MP4.";
       else r=clone_scenes::find_scenes(*base,asset,reader.metadata().duration_ms,
                                        [&reader](std::uint64_t t,RgbaImage& f){return reader.frame_at(t,f);});
      }
@@ -1816,17 +1824,25 @@ public:
     }else r.problem="Windows media could not start.";
     CoUninitialize();
    }
-   QMetaObject::invokeMethod(qApp,[self,r,asset,base]{if(self)self->finish_find(r,asset,*base);},Qt::QueuedConnection);
+   QMetaObject::invokeMethod(qApp,[self,r,source,generation,asset,base,guard]{
+    Q_UNUSED(guard);
+    if(self&&self->find_generation_==generation)self->finish_find(r,source,asset,*base);
+   },Qt::QueuedConnection);
   });
   return true;
 #else
+  Q_UNUSED(pool);
   scene_status_->setText(tr("Finding scenes needs Windows Media Foundation."));
   return false;
 #endif
  }
- void finish_find(const clone_scenes::FindResult& r,std::uint64_t asset,const media::VideoSceneList& found){
+ void finish_find(const clone_scenes::FindResult& r,const CloneVideoSource& source,std::uint64_t asset,const media::VideoSceneList& found){
+  finding_=false;
   find_->setEnabled(video_->currentData().isValid());
   if(!r.ok){scene_status_->setText(QString::fromStdString(r.problem));return;}
+  if(source!=CloneVideoSource::read(*doc_,asset)){
+   scene_status_->setText(tr("The source video changed. Run Find scenes again."));return;
+  }
   // The list may have changed while the video was read; only this video's
   // scenes are replaced, everything else is taken from the project now.
   const bool ok=doc_->apply(tr("Find scenes"),[&]{
@@ -1837,9 +1853,7 @@ public:
  bool clone(){
   const QString f=source_->text().trimmed();
   if(f.isEmpty()){status_->setText(tr("Choose a source project."));return false;}
-  const bool ok=doc_->apply(tr("Clone from %1").arg(QFileInfo(f).fileName()),[&]{
-   return doc_->clone_from(f,stage_->isChecked(),character_->isChecked(),timeline_->isChecked(),assets_->isChecked());
-  });
+  const bool ok=doc_->clone_from(f,stage_->isChecked(),character_->isChecked(),timeline_->isChecked(),assets_->isChecked());
   status_->setText(ok?tr("Cloned from %1").arg(f):doc_->last_error());
   return ok;
  }
@@ -1867,7 +1881,61 @@ public:
   log+=QStringLiteral("Clone: video scenes %1, bad edit refused %2, undo %3\n").arg(ok?"ok":"FAILED").arg(refused?"ok":"FAILED").arg(undone?"ok":"FAILED");
   return ok&&undone;
  }
+#ifdef _WIN32
+ static bool scan_self_test(QString& log){
+  QTemporaryDir temp;
+  EditorDocument test;
+  NewProjectSpec spec;
+  spec.name="SceneScan";spec.parent_folder=temp.path();
+  std::uint64_t asset=0;
+  CloneWorkspace panel(&test,nullptr);
+  auto fail=[&](const QString& step){
+   log+=QStringLiteral("Clone scene scan failed at %1. %2 %3\n")
+        .arg(step,test.last_error(),panel.scene_status_->text());
+   return false;
+  };
+  if(!temp.isValid()||!test.create(spec)||
+     !test.import_asset(":/editor/timeline_colors.mp4",AssetKind::Video,&asset)||!test.save())
+   return fail("fixture");
+  // Drain this pool only. Hold queued results until after changing the
+  // document so the test never depends on the worker's timing.
+  QThreadPool pool;
+  auto drain=[&]{
+   if(!pool.waitForDone(15000))return false;
+   QCoreApplication::sendPostedEvents(qApp,QEvent::MetaCall);
+   return !panel.finding_;
+  };
+  panel.refresh();
+  if(!panel.find_scenes(&pool)||!test.open(test.path(),false)||!drain()||
+     test.dirty()||!test.session().video_scenes().scenes().empty()||!panel.scene_status_->text().isEmpty())
+   return fail("reopen during scan");
+  panel.refresh();
+  QFile video(test.absolute_asset_path(*test.session().assets().find(asset)));
+  if(!panel.find_scenes(&pool)||video.open(QIODevice::WriteOnly|QIODevice::ExistingOnly)||!drain())
+   return fail("write protection");
+  const auto& scenes=test.session().video_scenes().scenes();
+  if(scenes.size()!=2||scenes[0].source_video_asset_id!=asset||scenes[1].source_video_asset_id!=asset||
+     scenes[1].source_start_ms!=500)return fail("cut detection");
+  test.undo_stack()->undo();
+  if(!test.session().video_scenes().scenes().empty()||test.dirty())return fail("undo");
+  test.undo_stack()->redo();
+  if(!test.save()||!test.open(test.path(),false)||test.session().video_scenes().scenes().size()!=2)
+   return fail("redo and reopen");
+  const auto before=test.snapshot();
+  if(!video.open(QIODevice::ReadWrite|QIODevice::ExistingOnly)||video.write("bad!",4)!=4||!video.flush())
+   return fail("replace bytes");
+  video.close();
+  panel.refresh();
+  if(!panel.find_scenes(&pool)||!drain()||!panel.scene_status_->text().contains("changed since import")||
+     before!=test.snapshot()||test.dirty()||test.undo_stack()->canUndo())return fail("changed video");
+  log+="Clone scene scan passed (reopen, write protection, 500 ms cut, undo/redo, changed video)\n";
+  return true;
+ }
+#endif
  bool self_test(QString& log)override{
+#ifdef _WIN32
+  if(!clone_windows_self_test(log)||!scan_self_test(log))return false;
+#endif
   if(!scene_self_test(log))return false;
   // Clone the stage from the copy saved on disk (24 generated segments)
   // over the edited one, then undo back to the edited stage.

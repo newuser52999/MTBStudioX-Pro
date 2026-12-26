@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Checks that every regression test is actually built and run.
 
-- Every Tests/<name>_test.cpp has a CMake target: add_executable(<name>_test ...)
-  or <name> in a foreach(test_name ...) list in WindowsNext/CMakeLists.txt.
-- Every registered name has its Tests/<name>_test.cpp file.
+- Tests/ contains native tests. Tests/Editor/ contains Qt-only tests.
+- Each test has a target and a matching source in its own inventory.
 - No name is registered twice.
 - Every *_test target in .github/workflows/windows-smoke.yml is registered.
 
@@ -15,32 +14,42 @@ import sys
 
 here = pathlib.Path(__file__).resolve().parent.parent          # WindowsNext
 repo = here.parent
-cmake = (here / "CMakeLists.txt").read_text(encoding="utf-8")
+# The optional editor registers its Qt-dependent tests in its own subdirectory.
+# Smoke builds leave MTB_BUILD_QT_EDITOR off, so keep their target check separate.
+native_cmake = (here / "CMakeLists.txt").read_text(encoding="utf-8")
+editor_cmake = (here / "Source/Editor/CMakeLists.txt").read_text(encoding="utf-8")
 smoke = (repo / ".github/workflows/windows-smoke.yml").read_text(encoding="utf-8")
 
-files = {p.name[:-len("_test.cpp")] for p in (here / "Tests").glob("*_test.cpp")}
+def test_files(folder):
+    return {p.name[:-len("_test.cpp")] for p in (here / folder).glob("*_test.cpp")}
 
-registered = []
-for target in re.findall(r"add_executable\(\s*(\w+)", cmake):
-    if target.endswith("_test"):
-        registered.append(target[:-len("_test")])
-for body in re.findall(r"foreach\(\s*test_name\b([^)]*)\)", cmake):
-    registered.extend(body.split())
-counts = {}
-for name in registered:
-    counts[name] = counts.get(name, 0) + 1
+
+def registrations(cmake):
+    explicit = re.findall(r"add_executable\(\s*(\w+)_test\b", cmake)
+    grouped = []
+    for body in re.findall(r"foreach\(\s*test_name\b([^)]*)\)", cmake):
+        grouped.extend(body.split())
+    return explicit, grouped
+
+
+native, native_groups = registrations(native_cmake)
+editor, editor_groups = registrations(editor_cmake)
+foreach_names = native_groups + editor_groups
+native_targets = set(native + native_groups)
+editor_targets = set(editor + editor_groups)
 
 problems = []
-for name in sorted(files - set(counts)):
-    problems.append(f"Tests/{name}_test.cpp is never built: add '{name}' to the foreach(test_name ...) list")
-for name in sorted(set(counts) - files):
-    problems.append(f"'{name}' is registered but Tests/{name}_test.cpp does not exist")
+for folder, targets in (("Tests", native_targets), ("Tests/Editor", editor_targets)):
+    files = test_files(folder)
+    for name in sorted(files - targets):
+        problems.append(f"{folder}/{name}_test.cpp is never built in its test suite")
+    for name in sorted(targets - files):
+        problems.append(f"'{name}' is registered but {folder}/{name}_test.cpp does not exist")
+for name in sorted(native_targets & editor_targets):
+    problems.append(f"'{name}' is registered by both native and editor targets")
 # add_executable inside the foreach loop uses ${test_name}; an explicit
 # add_executable plus a foreach entry is guarded by if(TARGET ...), so only
 # the same name twice in foreach lists is a real duplicate.
-foreach_names = []
-for body in re.findall(r"foreach\(\s*test_name\b([^)]*)\)", cmake):
-    foreach_names.extend(body.split())
 for name in sorted({n for n in foreach_names if foreach_names.count(n) > 1}):
     problems.append(f"'{name}' appears {foreach_names.count(name)} times in foreach(test_name ...) lists")
 
@@ -48,7 +57,7 @@ smoke_targets = set()
 # The targets follow --target on one line or on lines of their own.
 for line in re.findall(r"--target((?:\s+\w+)+)", smoke):
     smoke_targets.update(t[:-len("_test")] for t in line.split() if t.endswith("_test"))
-for name in sorted(smoke_targets - set(counts)):
+for name in sorted(smoke_targets - native_targets):
     problems.append(f"windows-smoke.yml builds {name}_test, which CMake does not define")
 
 if problems:
@@ -56,4 +65,4 @@ if problems:
     for p in problems:
         print("  - " + p)
     sys.exit(1)
-print(f"{len(files)} test files, all registered; {len(smoke_targets)} smoke targets, all defined")
+print(f"{len(native_targets) + len(editor_targets)} test files, all registered; {len(smoke_targets)} smoke targets, all defined")

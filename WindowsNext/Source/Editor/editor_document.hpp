@@ -56,6 +56,8 @@ struct NewProjectSpec {
 // One motion key: time and a value for one character body/face parameter.
 struct MotionKey { int param=0; double time_s=0; double value=0; };
 
+class ProjectClone;
+
 class EditorDocument : public QObject {
  Q_OBJECT
 public:
@@ -72,6 +74,7 @@ public:
  bool open(const QString& file,bool prefer_newer_autosave=true);
  bool save();
  bool save_as(const QString& file);
+ bool duplicate_to(const QString& file);
  bool autosave();
  bool has_newer_autosave(const QString& file)const;
  // Writes <folder>/Export/<name>/ : project, editor state, character,
@@ -122,6 +125,8 @@ Q_SIGNALS:
 
 private:
  void touch();
+ bool prepare_clone(ProjectClone& copy,const QString& source_file,bool stage,bool character,bool timeline,bool assets);
+ bool publish_copy(ProjectClone& copy,EditorDocument& candidate);
  QString editor_state_path(const QString& project_file)const;
  bool write_editor_state(const QString& project_file);
  bool read_editor_state(const QString& project_file);

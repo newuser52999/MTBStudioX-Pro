@@ -41,6 +41,25 @@ Owner-approved 2026-12-14 (see `CLAUDE_QT_GUI_HANDOFF.md` on
   Core's GLB validation and render in an orbitable shaded preview
   (`glb_mesh.cpp`, bounds-checked reader).
 
+## Clone Mode
+
+**Clone into this project** merges the selected parts as one undoable edit.
+Existing assets, clips, dialogue and scenes keep their IDs. Incoming records
+receive unused IDs and filenames on collision. Undo keeps the copied files
+available for redo. The timeline option includes dialogue and video scenes.
+
+Leave **Asset catalog and files** checked to copy dependencies. If unchecked,
+referenced media must already match by ID, kind, relative path and file
+contents. Stage layers and thumbnails must match at the same relative path.
+Import external layer images into the source project before cloning. Missing
+files, paths outside the project and failed verification stop the copy.
+
+**Duplicate this project as...** includes unsaved changes. Choose a new
+project filename. The editor switches to the duplicate after the project,
+editor state and files are saved. To run the document regression test, enable
+`MTB_BUILD_QT_EDITOR` and `BUILD_TESTING`, build `editor_clone_test`, then run
+`ctest -R "^editor_clone_test$" --output-on-failure` in the build directory.
+
 ## Movie Studio playback
 Play/Pause/Stop drive the project's Core `MediaTimelinePlayback` clock;
 audio clips go through `app::TimelineAudio` and Core's `AudioMixer` (the
