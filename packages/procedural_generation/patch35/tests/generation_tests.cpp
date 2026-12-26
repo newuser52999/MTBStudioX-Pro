@@ -3,6 +3,7 @@
 #include <cmath>
 #include <string>
 #include <iostream>
+#include <limits>
 using namespace mtbx::procgen;
 int main() {
  TerrainSettings ts{}; ts.samples_x=32; ts.samples_z=24; ts.seed=42;
@@ -36,20 +37,20 @@ int main() {
  const auto right_hip=joint_index("right_hip"),right_knee=joint_index("right_knee");
  const auto right_ankle=joint_index("right_ankle"),right_foot=joint_index("right_foot");
  if(left_hip<0||left_knee<0||left_ankle<0||left_foot<0||
-    right_hip<0||right_knee<0||right_ankle<0||right_foot<0) return 22;
+    right_hip<0||right_knee<0||right_ankle<0||right_foot<0) return 34;
  if(rig.rig.joints[static_cast<std::size_t>(left_knee)].parent!=left_hip||
     rig.rig.joints[static_cast<std::size_t>(left_ankle)].parent!=left_knee||
     rig.rig.joints[static_cast<std::size_t>(left_foot)].parent!=left_ankle||
     rig.rig.joints[static_cast<std::size_t>(right_knee)].parent!=right_hip||
     rig.rig.joints[static_cast<std::size_t>(right_ankle)].parent!=right_knee||
-    rig.rig.joints[static_cast<std::size_t>(right_foot)].parent!=right_ankle) return 23;
+    rig.rig.joints[static_cast<std::size_t>(right_foot)].parent!=right_ankle) return 35;
  const auto left_wrist=joint_index("left_wrist"),left_hand=joint_index("left_hand");
  const auto right_wrist=joint_index("right_wrist"),right_hand=joint_index("right_hand");
- if(left_wrist<0||left_hand<0||right_wrist<0||right_hand<0) return 24;
+ if(left_wrist<0||left_hand<0||right_wrist<0||right_hand<0) return 36;
  if(rig.rig.joints[static_cast<std::size_t>(left_wrist)].parent!=joint_index("left_elbow")||
     rig.rig.joints[static_cast<std::size_t>(left_hand)].parent!=left_wrist||
     rig.rig.joints[static_cast<std::size_t>(right_wrist)].parent!=joint_index("right_elbow")||
-    rig.rig.joints[static_cast<std::size_t>(right_hand)].parent!=right_wrist) return 25;
+    rig.rig.joints[static_cast<std::size_t>(right_hand)].parent!=right_wrist) return 37;
  const std::array<const char*,5> finger_names{{"thumb","index","middle","ring","little"}};
  for(const char* side:{"left","right"}) {
   const auto palm=joint_index(side[0]=='l'?"left_hand":"right_hand");
@@ -58,7 +59,7 @@ int main() {
    for(int segment=1;segment<=3;++segment) {
     const std::string name=std::string(side)+"_"+finger+"_"+std::to_string(segment);
     const auto index=joint_index(name.c_str());
-    if(index<0||rig.rig.joints[static_cast<std::size_t>(index)].parent!=parent) return 26;
+    if(index<0||rig.rig.joints[static_cast<std::size_t>(index)].parent!=parent) return 38;
     parent=index;
    }
   }
@@ -89,5 +90,52 @@ int main() {
  if(generate_scatter(ss).status.error!=Error::InvalidScatterBounds) return 20;
  ss.max_x=100.0; ss.requested_count=5000;
  if(generate_scatter(ss).status.error!=Error::ResourceLimit) return 21;
- std::cout<<"generation_tests: 26 checks passed\n"; return 0;
+ // Finite inputs are not sufficient to guarantee representable intermediates.
+ const double huge=std::numeric_limits<double>::max();
+ const double tiny=std::numeric_limits<double>::denorm_min();
+ const auto rejected=[](const TerrainResult& r) {
+  return r.status.error==Error::InvalidNumber&&r.terrain.heights.empty()&&
+         r.terrain.normals.empty()&&r.terrain.samples_x==0U&&r.terrain.samples_z==0U;
+ };
+ ts=TerrainSettings{}; ts.samples_x=4; ts.samples_z=4; ts.frequency=huge;
+ if(!rejected(generate_terrain(ts))) return 22;
+ ts.frequency=0x1p51; ts.octaves=3;
+ if(!rejected(generate_terrain(ts))) return 23;
+ ts.frequency=0.035; ts.octaves=5; ts.amplitude=huge; ts.persistence=1.0;
+ if(!rejected(generate_terrain(ts))) return 24;
+ ts.amplitude=12.0; ts.persistence=0.5; ts.size_x=tiny;
+ if(!rejected(generate_terrain(ts))) return 25;
+ ts.size_x=1e-200; ts.size_z=1e-200;
+ const auto steep=generate_terrain(ts);
+ if(!steep.status) return 26;
+ for(const auto& n:steep.terrain.normals) {
+  if(!std::isfinite(n.x)||!std::isfinite(n.y)||!std::isfinite(n.z)||
+     n.y<=0.0||std::abs(std::hypot(n.x,n.y,n.z)-1.0)>1e-12) return 27;
+ }
+ ss=ScatterSettings{}; ss.requested_count=8; ss.min_x=-huge; ss.max_x=huge;
+ ss.min_z=-huge; ss.max_z=huge; ss.min_spacing=huge;
+ const auto wide=generate_scatter(ss);
+ if(!wide.status||wide.placements.empty()) return 28;
+ for(std::size_t i=0;i<wide.placements.size();++i) {
+  const auto& p=wide.placements[i].position;
+  if(!std::isfinite(p.x)||!std::isfinite(p.z)||p.x<ss.min_x||p.x>ss.max_x||
+     p.z<ss.min_z||p.z>ss.max_z) return 29;
+  for(std::size_t j=0;j<i;++j) {
+   const auto& q=wide.placements[j].position;
+   if(std::hypot(p.x-q.x,p.z-q.z)<ss.min_spacing) return 30;
+  }
+ }
+ ss.min_x=0.0; ss.max_x=1e-200; ss.min_z=0.0; ss.max_z=1e-200;
+ ss.min_spacing=2e-200;
+ const auto narrow=generate_scatter(ss);
+ if(!narrow.status||narrow.placements.size()!=1U) return 31;
+ ss.min_x=1.0; ss.max_x=std::nextafter(1.0,2.0);
+ ss.min_z=1.0; ss.max_z=std::nextafter(1.0,2.0); ss.min_spacing=tiny;
+ const auto rounded=generate_scatter(ss);
+ if(!rounded.status||rounded.placements.empty()||rounded.placements.size()>4U) return 32;
+ for(std::size_t i=0;i<rounded.placements.size();++i)
+  for(std::size_t j=0;j<i;++j)
+   if(rounded.placements[i].position.x==rounded.placements[j].position.x&&
+      rounded.placements[i].position.z==rounded.placements[j].position.z) return 33;
+ std::cout<<"generation_tests: 38 numbered checks passed\n"; return 0;
 }
