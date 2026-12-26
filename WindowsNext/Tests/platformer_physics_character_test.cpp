@@ -4,6 +4,7 @@
 #include "../Source/Core/stage_physics_bridge.hpp"
 struct FakePhysics {
  std::map<std::uint64_t,mtb::stage::PhysicsBodyState> bodies;
+ bool fail_step=false;
  mtb::stage::PhysicsCallbacks callbacks() {
   mtb::stage::PhysicsCallbacks c;
   c.ready=[](){return true;};
@@ -11,7 +12,7 @@ struct FakePhysics {
   c.set_velocity=[this](auto id,double x,double y){auto i=bodies.find(id);if(i==bodies.end())return false;i->second.vx=x;i->second.vy=y;return true;};
   c.set_position=[this](auto id,double x,double y){auto i=bodies.find(id);if(i==bodies.end())return false;i->second.x=x;i->second.y=y;return true;};
   c.remove_body=[this](auto id){return bodies.erase(id)==1;};
-  c.step=[this](double dt){for(auto& p:bodies){p.second.x+=p.second.vx*dt;p.second.y+=p.second.vy*dt;}return true;};
+  c.step=[this](double dt){if(fail_step)return false;for(auto& p:bodies){p.second.x+=p.second.vx*dt;p.second.y+=p.second.vy*dt;}return true;};
   c.read_body=[this](auto id,auto& out){auto i=bodies.find(id);if(i==bodies.end())return false;out=i->second;return true;};
   c.clear=[this](){bodies.clear();};
   return c;
@@ -50,6 +51,27 @@ int main(){
  const auto invalid_before=invalid_state;
  platformer::step(invalid_state,platformer::Tuning{}, {},1.0/60.0);
  if(invalid_state.vy!=invalid_before.vy)return 11;
+
+
+ // Cancelling a failed prepared frame restores timers, flags and provider velocity.
+ platformer::PhysicsCharacter cancelled;cancelled.motion().x=2.0;cancelled.motion().y=3.0;
+ cancelled.motion().vx=1.25;cancelled.motion().vy=-0.5;cancelled.motion().grounded=true;
+ if(!cancelled.attach(bridge,202,.5,5))return 12;
+ const auto original_motion=cancelled.motion();
+ if(!cancelled.prepare(bridge,platformer::Tuning{},platformer::Input{1,true,false},.1))return 13;
+ provider.fail_step=true;
+ if(bridge.advance(.1))return 14;
+ if(!cancelled.cancel(bridge))return 15;
+ provider.fail_step=false;
+ const auto restored=cancelled.motion();
+ if(restored.x!=original_motion.x||restored.y!=original_motion.y||
+    restored.vx!=original_motion.vx||restored.vy!=original_motion.vy||
+    restored.grounded!=original_motion.grounded||
+    restored.jump_buffer_left!=original_motion.jump_buffer_left)return 16;
+ auto body=provider.bodies.at(202);
+ if(body.x!=original_motion.x||body.y!=original_motion.y||
+    body.vx!=original_motion.vx||body.vy!=original_motion.vy)return 17;
+ if(!cancelled.detach(bridge))return 18;
 
  return 0;
 }
