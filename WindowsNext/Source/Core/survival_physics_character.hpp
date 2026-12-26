@@ -11,6 +11,8 @@ namespace mtb::survival {
 // single shared PhysicsBridge::advance(), then resolve_after_world_step.
 class PhysicsCharacter {
     CharacterPose pose_{};
+    CharacterPose previous_pose_{};
+    double previous_vx_=0,previous_vy_=0;
     std::uint64_t body_id_=0;
     double width_=1,height_=1;
     double previous_x_=0,previous_y_=0;
@@ -33,6 +35,10 @@ public:
                  const CameraPolicy& camera,const ControlInput& input,double dt) {
         if(!registered_||prepared_||!std::isfinite(dt)||dt<=0||dt>0.25)return false;
         if(!mtb::scene2d::Bounds{pose_.x,pose_.y,width_,height_}.valid())return false;
+        mtb::stage::PhysicsBodyState before;
+        if(!physics.read_character(body_id_,before))return false;
+        previous_pose_=pose_;
+        previous_vx_=before.vx;previous_vy_=before.vy;
         previous_x_=pose_.x;previous_y_=pose_.y;
         CharacterPose predicted=pose_;
         if(!advance_character(controls,camera,input,dt,predicted))return false;
@@ -51,7 +57,10 @@ public:
     bool cancel(mtb::stage::PhysicsBridge& physics) {
         if(!registered_||!prepared_)return false;
         prepared_=false;
-        return physics.set_character_position(body_id_,previous_x_,previous_y_);
+        const bool position_ok=physics.set_character_position(body_id_,previous_pose_.x,previous_pose_.y);
+        const bool velocity_ok=physics.set_character_velocity(body_id_,previous_vx_,previous_vy_);
+        pose_=previous_pose_;
+        return position_ok&&velocity_ok;
     }
     bool resolve_after_world_step(mtb::stage::PhysicsBridge& physics,
                                   const mtb::stage::InteractiveStage& stage,double dt) {
