@@ -62,7 +62,7 @@ int main(){
   CenterDifferentialInput in;
   in.front_left_omega=20;in.front_right_omega=20;
   in.rear_left_omega=10;in.rear_right_omega=10;
-  in.locking_coefficient=4;in.maximum_transfer_torque=100;in.dt=.5;
+  in.locking_coefficient=4;in.maximum_transfer_torque=100;
   assert(apply_center_differential(in,out));
   assert(out.front_axle_delta<0&&out.rear_axle_delta>0);
   assert(near(out.front_axle_delta+out.rear_axle_delta,0.0));
@@ -81,7 +81,7 @@ int main(){
   assert(out.transferred_torque==0);
   // Invalid values are rejected transactionally.
   const auto before=out;
-  in.dt=-1;
+  in.locking_coefficient=-1;
   assert(!apply_center_differential(in,out));
   assert(out.front_axle_delta==before.front_axle_delta&&out.rear_axle_delta==before.rear_axle_delta);
  }
