@@ -12,18 +12,7 @@ struct Bounds {
  bool valid()const{return std::isfinite(x)&&std::isfinite(y)&&std::isfinite(width)&&std::isfinite(height)&&width>=0&&height>=0&&std::isfinite(x+width)&&std::isfinite(y+height);}
  bool intersects(const Bounds& b)const{
   if(!valid()||!b.valid()||width<=0||height<=0||b.width<=0||b.height<=0)return false;
-  // Strict open-edge overlap; recover the rounding residual only when the
-  // rounded endpoint equals the other start. FastTwoSum uses the larger
-  // magnitude first. valid() has already excluded nonfinite endpoints.
-  const auto before_end=[](double start,double extent,double other){
-   const double end=start+extent;
-   if(other!=end)return other<end;
-   const double larger_term=std::abs(start)>=extent?start:extent;
-   const double smaller_term=std::abs(start)>=extent?extent:start;
-   return smaller_term-(end-larger_term)>0;
-  };
-  return before_end(x,width,b.x)&&before_end(b.x,b.width,x)&&
-         before_end(y,height,b.y)&&before_end(b.y,b.height,y);
+  return b.x<x+width && x<b.x+b.width && b.y<y+height && y<b.y+b.height;
  }
 };
 struct Object {
