@@ -1,4 +1,5 @@
 #include <map>
+#include <limits>
 #include "../Source/Core/fighting_physics_runtime.hpp"
 struct FakePhysics {
  std::map<std::uint64_t,mtb::stage::PhysicsBodyState> bodies;
@@ -20,7 +21,12 @@ int main(){
  if(!bridge.select(stage::PhysicsProvider::MTBX,provider.callbacks()))return 1;
  fighting::FightingPhysicsRuntime combat;
  if(!combat.attach(bridge,1,301,{0,0,5,5})||!combat.attach(bridge,2,302,{20,0,5,5}))return 2;
- if(!combat.apply_hit_reaction(bridge,2,10,0))return 3;
+ if(!combat.apply_hit_impulse(bridge,2,20,0,.5))return 3;
+ const auto* impulse_target=combat.fighter(2);
+ if(!impulse_target||impulse_target->vx!=10||impulse_target->grounded)return 7;
+ if(combat.apply_hit_impulse(bridge,2,20,0,-1)||
+    combat.apply_hit_impulse(bridge,2,std::numeric_limits<double>::quiet_NaN(),0,.5))return 8;
+ if(combat.fighter(2)->vx!=10)return 9;
  if(!bridge.advance(.1)||!combat.resolve_after_world_step(bridge,stage::InteractiveStage{},2,.1))return 4;
  const auto* target=combat.fighter(2);
  if(!target||std::abs(target->bounds.x-21)>1e-8||target->vx!=10)return 5;
