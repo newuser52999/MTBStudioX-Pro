@@ -122,6 +122,10 @@ public:
                 result_.boundaries.push_back({timestamp_ms, change});
                 last_boundary_ms_ = timestamp_ms;
             }
+        } else {
+            // The first accepted frame starts the initial scene, including
+            // analysis of a trimmed source whose timestamps do not start at 0.
+            last_boundary_ms_ = timestamp_ms;
         }
 
         previous_ = current;
