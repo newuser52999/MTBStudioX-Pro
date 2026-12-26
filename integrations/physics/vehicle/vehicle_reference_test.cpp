@@ -28,4 +28,55 @@ int main(){
  assert(!std::isfinite(relax_slip(0,1,1,0,.01)));
  assert(!std::isfinite(combined_slip_force(0,0,p,-1,.9).longitudinal));
  assert(!std::isfinite(suspension_force({-1,1,1},1,0).force_magnitude));
+ // Viscous LSD uses an exact exponential relaxation and equal/opposite axle torque.
+ {
+  double wl=40.0,wr=10.0;
+  const double before=2.0*wl+4.0*wr;
+  assert(step_viscous_lsd(wl,wr,2.0,4.0,8.0,0.1));
+  assert(near(2.0*wl+4.0*wr,before,1e-12));
+  assert(wl<40.0&&wr>10.0&&wl<wr);
+  const double after_delta=wr-wl;
+  const double expected_delta=30.0*std::exp(-8.0*(1.0/2.0+1.0/4.0)*0.1);
+  assert(near(after_delta,expected_delta,1e-12));
+  // No overshoot even for a very large timestep.
+  assert(step_viscous_lsd(wl,wr,2.0,4.0,8.0,1000.0));
+  assert(near(wl,wr,1e-12));
+ }
+ // Identical wheel speeds remain unchanged; zero lock coefficient is a no-op.
+ {
+  double wl=12.5,wr=12.5;
+  assert(step_viscous_lsd(wl,wr,3.0,7.0,100.0,10.0));
+  assert(wl==12.5&&wr==12.5);
+  wl=20;wr=-5;
+  assert(step_viscous_lsd(wl,wr,3.0,7.0,0.0,10.0));
+  assert(wl==20&&wr==-5);
+ }
+ // Invalid data is rejected transactionally.
+ {
+  double wl=20,wr=-5;
+  assert(!step_viscous_lsd(wl,wr,0.0,7.0,1.0,.01));
+  assert(wl==20&&wr==-5);
+  assert(!step_viscous_lsd(wl,wr,3.0,7.0,-1.0,.01));
+  assert(wl==20&&wr==-5);
+  assert(!step_viscous_lsd(wl,wr,3.0,7.0,1.0,
+                           std::numeric_limits<double>::quiet_NaN()));
+  assert(wl==20&&wr==-5);
+ }
+ // Seeded randomized conservation and no-crossing checks.
+ {
+  std::uint64_t state=0x4d54424c534431ull;
+  auto sample=[&](){state^=state<<13;state^=state>>7;state^=state<<17;return
+    (static_cast<double>(state>>11)/9007199254740992.0)*200.0-100.0;};
+  for(int i=0;i<10000;++i){
+   const double il=0.1+std::abs(sample()),ir=0.1+std::abs(sample());
+   double wl=sample(),wr=sample();
+   const double momentum=il*wl+ir*wr;
+   const double old_delta=wr-wl;
+   assert(step_viscous_lsd(wl,wr,il,ir,std::abs(sample()),0.001+std::abs(sample())*.1));
+   assert(near(il*wl+ir*wr,momentum,2e-11));
+   assert(std::abs(wr-wl)<=std::abs(old_delta)+1e-10);
+   if(old_delta>0)assert(wr>=wl-1e-10);else if(old_delta<0)assert(wl>=wr-1e-10);
+  }
+ }
+
 }
