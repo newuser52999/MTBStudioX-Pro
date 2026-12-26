@@ -449,6 +449,55 @@ inline bool compute_contact_wrench(const ContactWrenchInput& in,
  out=next;
  return true;
 }
+struct ChassisRigidBodyState {
+ double x=0.0,y=0.0,z=0.0;
+ double vx=0.0,vy=0.0,vz=0.0;
+ double qx=0.0,qy=0.0,qz=0.0,qw=1.0;
+ double wx=0.0,wy=0.0,wz=0.0;
+};
+struct ChassisRigidBodyParameters {
+ double mass=1500.0;
+ double inertia_x=500.0,inertia_y=1200.0,inertia_z=1400.0;
+ double gravity_x=0.0,gravity_y=-9.80665,gravity_z=0.0;
+};
+// Reduced 6-DOF semi-implicit reference. Inertia is supplied as diagonal WORLD-
+// frame inertia; full rotating-body inertia tensors and gyroscopic coupling are
+// deliberately not approximated here. Invalid/overflowing steps are atomic.
+inline bool integrate_chassis_rigid_body(ChassisRigidBodyState& state,
+                                         const ChassisRigidBodyParameters& p,
+                                         const ContactWrenchOutput& wrench,
+                                         double dt) noexcept {
+ const double values[]={state.x,state.y,state.z,state.vx,state.vy,state.vz,
+  state.qx,state.qy,state.qz,state.qw,state.wx,state.wy,state.wz,
+  p.mass,p.inertia_x,p.inertia_y,p.inertia_z,p.gravity_x,p.gravity_y,p.gravity_z,
+  wrench.force_x,wrench.force_y,wrench.force_z,wrench.torque_x,wrench.torque_y,wrench.torque_z,dt};
+ for(double v:values)if(!std::isfinite(v))return false;
+ if(p.mass<=0.0||p.inertia_x<=0.0||p.inertia_y<=0.0||p.inertia_z<=0.0||dt<=0.0||dt>0.05)return false;
+ const double qnorm=std::hypot(std::hypot(state.qx,state.qy),std::hypot(state.qz,state.qw));
+ if(!std::isfinite(qnorm)||qnorm<=1e-12)return false;
+ ChassisRigidBodyState next=state;
+ next.vx+=(wrench.force_x/p.mass+p.gravity_x)*dt;
+ next.vy+=(wrench.force_y/p.mass+p.gravity_y)*dt;
+ next.vz+=(wrench.force_z/p.mass+p.gravity_z)*dt;
+ next.x+=next.vx*dt;next.y+=next.vy*dt;next.z+=next.vz*dt;
+ next.wx+=wrench.torque_x/p.inertia_x*dt;
+ next.wy+=wrench.torque_y/p.inertia_y*dt;
+ next.wz+=wrench.torque_z/p.inertia_z*dt;
+ const double qx=state.qx/qnorm,qy=state.qy/qnorm,qz=state.qz/qnorm,qw=state.qw/qnorm;
+ const double half=0.5*dt;
+ next.qx=qx+half*( next.wx*qw+next.wy*qz-next.wz*qy);
+ next.qy=qy+half*(-next.wx*qz+next.wy*qw+next.wz*qx);
+ next.qz=qz+half*( next.wx*qy-next.wy*qx+next.wz*qw);
+ next.qw=qw+half*(-next.wx*qx-next.wy*qy-next.wz*qz);
+ const double new_norm=std::hypot(std::hypot(next.qx,next.qy),std::hypot(next.qz,next.qw));
+ if(!std::isfinite(new_norm)||new_norm<=1e-12)return false;
+ next.qx/=new_norm;next.qy/=new_norm;next.qz/=new_norm;next.qw/=new_norm;
+ const double final_values[]={next.x,next.y,next.z,next.vx,next.vy,next.vz,
+  next.qx,next.qy,next.qz,next.qw,next.wx,next.wy,next.wz};
+ for(double v:final_values)if(!std::isfinite(v))return false;
+ state=next;
+ return true;
+}
 struct VehicleLoadTransferParameters {
  double mass=1500.0, gravity=9.80665, wheelbase=2.7, cg_height=0.55;
  double front_track=1.6, rear_track=1.6;
