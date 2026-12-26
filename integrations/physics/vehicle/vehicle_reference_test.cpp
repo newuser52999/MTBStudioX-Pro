@@ -359,6 +359,39 @@ int main(){
   assert(co.longitudinal_slip==before.longitudinal_slip&&co.brake_scale==before.brake_scale&&
          co.drive_scale==before.drive_scale);
  }
+ // Terrain-aligned combined tire force remains tangent and inside friction circle.
+ {
+  TerrainTireForceInput in;
+  in.normal_x=0;in.normal_y=1;in.normal_z=0;
+  in.forward_x=0;in.forward_y=0;in.forward_z=1;
+  in.requested_longitudinal=3000;in.requested_lateral=4000;
+  in.normal_load=1000;in.friction_coefficient=1.0;
+  TerrainTireForceOutput out{};
+  assert(resolve_terrain_tire_force(in,out));
+  assert(near(std::hypot(out.longitudinal,out.lateral),1000));
+  assert(near(out.force_y,0));
+  assert(near(out.force_x,0));
+  assert(out.force_z>0&&out.friction_scale<1);
+  // Sloped terrain: force is orthogonal to the surface normal.
+  in.normal_x=0;in.normal_y=.8;in.normal_z=.6;
+  in.forward_x=0;in.forward_y=0;in.forward_z=1;
+  in.requested_longitudinal=300;in.requested_lateral=400;
+  in.normal_load=1000;in.friction_coefficient=.8;
+  assert(resolve_terrain_tire_force(in,out));
+  assert(near(out.force_x*in.normal_x+out.force_y*in.normal_y+out.force_z*in.normal_z,0));
+  assert(near(std::hypot(out.longitudinal,out.lateral),500));
+  // A zero-grip surface yields zero tangential force.
+  in.friction_coefficient=0;
+  assert(resolve_terrain_tire_force(in,out));
+  assert(out.longitudinal==0&&out.lateral==0&&out.friction_scale==0);
+  // Invalid/parallel basis or negative load fails transactionally.
+  const auto before=out;
+  in.normal_load=-1;
+  assert(!resolve_terrain_tire_force(in,out));
+  assert(out.force_x==before.force_x&&out.force_y==before.force_y&&out.force_z==before.force_z);
+  in.normal_load=1000;in.forward_x=0;in.forward_y=.8;in.forward_z=.6;
+  assert(!resolve_terrain_tire_force(in,out));
+ }
  // Bilinear terrain sampling and analytic surface normals on a sloped heightfield.
  {
   const std::array<double,9> heights{{0,2,4,3,5,7,6,8,10}}; // h(x,z)=2x+3z
