@@ -117,6 +117,37 @@ int main(){
    }
   }
  }
+ // Axle torque vectoring: preserve total torque while respecting each wheel's grip.
+ {
+  AxleTorqueVectoringInput in;
+  in.left_torque=100;in.right_torque=100;
+  in.requested_left_delta=40;in.maximum_left_delta=50;
+  in.left_normal_load=1000;in.right_normal_load=1000;
+  in.friction_coefficient=1.0;in.wheel_radius=.5;in.track_width=1.6;
+  AxleTorqueVectoringOutput out{};
+  assert(apply_axle_torque_vectoring(in,out));
+  assert(near(out.left_torque+out.right_torque,200));
+  assert(near(out.left_torque,140)&&near(out.right_torque,60));
+  assert(out.yaw_moment<0);
+  assert(near(out.yaw_moment,(1.6/(2*.5))*(out.right_torque-out.left_torque)));
+  // Saturate the left wheel's available traction and report unmet vectoring.
+  in.left_normal_load=220;in.right_normal_load=1000;
+  assert(apply_axle_torque_vectoring(in,out));
+  assert(near(out.left_torque,110));
+  assert(near(out.left_torque+out.right_torque,200));
+  assert(near(out.unmet_left_delta,30));
+  assert(std::abs(out.left_torque)<=in.friction_coefficient*in.left_normal_load*in.wheel_radius+1e-10);
+  assert(std::abs(out.right_torque)<=in.friction_coefficient*in.right_normal_load*in.wheel_radius+1e-10);
+  // Reversing the requested delta reverses yaw sign while preserving sum.
+  in.left_normal_load=1000;in.requested_left_delta=-40;
+  assert(apply_axle_torque_vectoring(in,out));
+  assert(out.yaw_moment>0&&near(out.left_torque+out.right_torque,200));
+  // Invalid geometry is rejected without changing the output.
+  const auto before=out;
+  in.track_width=0;
+  assert(!apply_axle_torque_vectoring(in,out));
+  assert(out.left_torque==before.left_torque&&out.yaw_moment==before.yaw_moment);
+ }
  // Center differential transfers torque toward the slower axle, preserving total torque.
  {
   CenterDifferentialOutput out{99,99,99};
