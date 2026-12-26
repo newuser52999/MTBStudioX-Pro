@@ -149,3 +149,12 @@ does not repair the legacy GLSL same-dispatch race or prove GPU parity.
 - Regression tests cover all three layouts, efficiency, torque conservation, negative torque and transactional rejection of invalid split/efficiency values.
 - This is a torque allocation reference, not a full gearbox, clutch, transfer case, centre differential, axle differential or traction-aware torque-vectoring model.
 - The combined standalone suite including FWD/RWD/AWD tests still requires execution using the supplied strict MSVC C++17/C++20 runner on Windows.
+
+## Center differential and drivetrain deduplication — 2026-12-26
+
+- Re-audited the branch and found an earlier FWD/RWD/AWD distributor, `distribute_drive_torque`, already supported independent front-axle and left/right axle splits. Removed the later duplicate drivetrain API and its duplicate tests; the original richer API is retained as the single source of truth.
+- Added `apply_center_differential`: a bounded viscous center-coupling torque correction based on front/rear mean wheel-speed difference. The correction is equal and opposite at the axles, so the sum of axle torque deltas is zero.
+- The coefficient is interpreted as torque per angular-speed difference; no timestep multiplier is applied because the output is torque, not angular impulse. A configured maximum transfer torque clamps the correction.
+- Tests cover direction of transfer toward the slower axle, torque conservation, max-transfer clamp, equal-speed and zero-lock no-op, and transactional rejection of invalid coefficients.
+- The center coupling is a simple viscous reference, not a mechanical planetary center differential, locking clutch thermal model or traction-aware torque allocator.
+- Latest combined source/test suite has not yet been executed. Standalone MSVC C++17/C++20 runner remains required; the application fast-build workflow does not compile this isolated reference suite.
