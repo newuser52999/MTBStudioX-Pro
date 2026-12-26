@@ -1,3 +1,4 @@
+#include "lsr_temporal_comparison.hpp"
 // MTB LSR temporal history: convergence, rejection, reset and immutability.
 #include "../Source/Core/lsr_temporal_history.hpp"
 
@@ -270,5 +271,5 @@ int main() {
     refuses_bad_settings_and_inputs();
     history_length_caps_alpha_floor();
     std::printf("lsr_temporal_history_test: %d/%d checks passed\n", checks - failures, checks);
-    return failures == 0 ? 0 : 1;
+    return failures == 0 ? mtb_cpu_comparison::run() : 1;
 }

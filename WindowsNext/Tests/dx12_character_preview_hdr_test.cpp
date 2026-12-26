@@ -16,6 +16,7 @@
 #include "../Source/Core/dx12_preview_output.hpp"
 #include "../Source/Core/dx12_hdr_output_probe.hpp"
 
+#include "dx12_temporal_comparison.hpp"
 #include <cmath>
 #include <cstdio>
 #include <limits>
@@ -126,6 +127,7 @@ int main() {
     REQUIRE(!preview.set_render_scale(0.f) && !preview.set_render_scale(1.1f), 101);
     REQUIRE(preview.set_render_scale(.5f), 102);
     REQUIRE(preview.stage_frame(v10, d, background, {0, 0}, 1.0, scene, {}, {}, 96, 64, false, overlay), 103);
+    REQUIRE(preview.temporal_active(), 114);
     REQUIRE(preview.render_width() == 48 && preview.render_height() == 32, 104);
     REQUIRE(preview.set_render_scale(1.f), 105);
     // 3. The scene frame follows the back buffer after a viewport resize.
@@ -209,6 +211,7 @@ int main() {
     preview.reset_after_fence();
     DestroyWindow(w8);
     DestroyWindow(w10);
+    if (int error=mtb_warp_comparison::run()) return error;
     std::printf("dx12_character_preview_hdr_test: ok (WARP/CI, not hardware)\n");
     return 0;
 }

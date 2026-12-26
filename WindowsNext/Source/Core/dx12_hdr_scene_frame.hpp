@@ -90,7 +90,8 @@ public:
     // fails the frame after its commands were recorded: the caller drops the
     // list (Dx12Viewport closes it and does not execute it).
     bool record(ID3D12GraphicsCommandList* list, ID3D12Resource* output, D3D12_CPU_DESCRIPTOR_HANDLE output_rtv,
-                const OutputSettings& settings, const SceneRecorder& draw_scene = {}, bool scale_scene = false) const {
+                const OutputSettings& settings, const SceneRecorder& draw_scene = {}, bool scale_scene = false,
+                const std::function<bool(const Dx12HdrEncodePass&)>& resolve = {}) const {
         if (!ready() || !list || !output || !output_rtv.ptr || !valid(settings)) return false;
         const D3D12_RESOURCE_DESC od = output->GetDesc();
         if (od.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D || od.Format != Dx12HdrEncodePass::kOutputFormat ||
@@ -109,6 +110,7 @@ public:
         list->RSSetScissorRects(1, &scissor);
         if (draw_scene && !draw_scene(list, scene_rtv)) return false;
         transition(list, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        if (resolve) return resolve(pass_);
         return pass_.record(list, srv_.Get(), srv_->GetGPUDescriptorHandleForHeapStart(), output_rtv, scene_.Get(),
                             nullptr, output, settings, scale_scene);
     }

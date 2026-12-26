@@ -214,8 +214,27 @@ int main() {
         CHECK(!budget.commit(old, 4, kMax) && old);
         budget.cancel();
         CHECK(budget.live_bytes() == 100);
+        std::optional<UmaTicket> temporal, rays;
+        CHECK(budget.reserve_group(snap, 64, "history", temporal));
+        CHECK(!budget.reserve_group(snap, 12, "duplicate", temporal));
+        snap.live_gpu_budget_bytes = 36;
+        CHECK(!budget.reserve_group(snap, 37, "rays", rays));
+        CHECK(budget.reserve_group(snap, 36, "rays", rays));
+        CHECK(budget.live_bytes() == 200);
+        CHECK(!budget.release_group(temporal, 4, 3));
+        CHECK(!budget.release_group(rays, 4, kMax));
+        auto stale = rays;
+        CHECK(budget.release_group(rays, 4, 4));
+        CHECK(!budget.release_group(stale, 4, 4));
+        CHECK(budget.release_group(temporal, 4, 4) && budget.live_bytes() == 100);
+        snap.live_gpu_budget_bytes = 100;
         CHECK(budget.reserve(snap, 80));
         CHECK(budget.commit(old, 5, 5) && !old && budget.live_bytes() == 80);
+        old=std::make_unique<int>(2);
+        CHECK(budget.reserve(snap, 40));
+        CHECK(!budget.commit(old, 0, 0) && old && budget.live_bytes()==80);
+        CHECK(budget.reserve(snap, 40));
+        CHECK(budget.commit(old, 1, 1) && !old && budget.live_bytes()==40);
         budget.reset_after_fence();
         CHECK(budget.live_bytes() == 0);
     }
