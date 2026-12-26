@@ -121,5 +121,24 @@ int main(){
  if(intersect({{0,0,0},{huge_speed,0,0}},tiny_sphere,0,maximum,h)||h.t!=42)return 44;
  if(!intersect({{0,0,0},{huge_speed,0,0}},s,0,maximum,h)||h.t!=std::ldexp(1.0,-1023)||h.point.x!=1||h.normal.x!=1)return 45;
  if(!intersect({{1,0,0},{huge_speed,0,0}},s,0,maximum,h)||h.t!=0||h.normal.x!=1)return 46;
+ // Individually normal squared magnitudes can still lose c or a*c when
+ // the coefficient scale is dominated by an extreme ray direction.
+ for(int e=-500;e<=500;++e){
+  const double speed=std::ldexp(1.0,e),radius=std::ldexp(1.0,-e);
+  const double t=std::ldexp(1.0,-2*e);
+  const Sphere scaled_sphere{{0,0,0},radius,{}};
+  if(!intersect({{0,0,0},{speed,0,0}},scaled_sphere,0,maximum,h)||h.t!=t||h.point.x!=radius||h.normal.x!=1)return 47;
+  if(!intersect({{-2*radius,0,0},{speed,0,0}},scaled_sphere,0,maximum,h)||h.t!=t||h.point.x!=-radius||h.normal.x!=-1)return 48;
+  if(intersect({{0,2*radius,0},{speed,0,0}},scaled_sphere,0,maximum,h))return 49;
+ }
+ for(int re=-500;re<=500;re+=25){
+  for(int de=-500;de<=500;de+=25){
+   const double radius=std::ldexp(1.0,re),speed=std::ldexp(1.0,de),t=std::ldexp(1.0,re-de);
+   const Sphere scaled_sphere{{0,0,0},radius,{}};
+   if(!intersect({{0,0,0},{speed,0,0}},scaled_sphere,0,maximum,h)||h.t!=t||h.point.x!=radius||h.normal.x!=1)return 50;
+   if(!intersect({{-2*radius,0,0},{speed,0,0}},scaled_sphere,0,maximum,h)||h.t!=t||h.point.x!=-radius||h.normal.x!=-1)return 51;
+   if(intersect({{0,2*radius,0},{speed,0,0}},scaled_sphere,0,maximum,h))return 52;
+  }
+ }
  return 0;
 }

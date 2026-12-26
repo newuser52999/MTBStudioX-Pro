@@ -32,19 +32,16 @@ struct Hit {double t=0;Vec3 point,normal;Material material;};
 inline bool intersect(const Ray& ray,const Sphere& sphere,double near_t,double far_t,Hit& hit){
  if(!(sphere.radius>0)||!(far_t>near_t))return false;
  Vec3 oc=ray.origin-sphere.center;
+ // Binary normalization before forming coefficients avoids losing a small
+ // sphere term even when the direction's squared magnitude is normal.
  Vec3 direction=ray.direction;
- double a=dot(direction,direction);
+ if(!std::isfinite(direction.x)||!std::isfinite(direction.y)||!std::isfinite(direction.z))return false;
+ const double magnitude=(std::max)({std::abs(direction.x),std::abs(direction.y),std::abs(direction.z)});
+ if(!(magnitude>0))return false;
  int direction_exponent=0;
- // Reparameterize only when squaring the finite direction is outside
- // the normal double range. Keep both roots in the original ray units.
- if(!std::isnormal(a)){
-  if(!std::isfinite(direction.x)||!std::isfinite(direction.y)||!std::isfinite(direction.z))return false;
-  const double magnitude=(std::max)({std::abs(direction.x),std::abs(direction.y),std::abs(direction.z)});
-  if(!(magnitude>0))return false;
-  std::frexp(magnitude,&direction_exponent);
-  direction={std::scalbn(direction.x,-direction_exponent),std::scalbn(direction.y,-direction_exponent),std::scalbn(direction.z,-direction_exponent)};
-  a=dot(direction,direction);
- }
+ std::frexp(magnitude,&direction_exponent);
+ direction={std::scalbn(direction.x,-direction_exponent),std::scalbn(direction.y,-direction_exponent),std::scalbn(direction.z,-direction_exponent)};
+ double a=dot(direction,direction);
  double b=dot(oc,direction);
  // Factor the largest coordinate's difference of squares before summing
  // the remaining squares, preserving small offsets near the sphere surface.
