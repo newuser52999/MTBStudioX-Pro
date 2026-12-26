@@ -164,6 +164,55 @@ inline bool distribute_drive_torque(DriveLayout layout,const DrivetrainInput& in
  out=next;
  return true;
 }
+struct EngineTorquePoint { double rpm=0.0, torque_nm=0.0; };
+struct EngineMapParameters {
+ double idle_rpm=800.0, redline_rpm=6500.0, rev_limit_rpm=6800.0;
+ double gear_ratio=1.0, final_drive_ratio=1.0, driveline_efficiency=0.90;
+};
+struct EngineOutput {
+ double engine_rpm=0.0, engine_torque_nm=0.0, axle_torque_nm=0.0;
+ bool rev_limiter_active=false;
+};
+// Piecewise-linear engine torque map. The caller supplies calibrated samples;
+// no synthetic engine curve is assumed. Above redline torque is cut to zero.
+template<std::size_t N>
+inline bool evaluate_engine_map(const std::array<EngineTorquePoint,N>& curve,
+                                const EngineMapParameters& p,double wheel_omega,
+                                double throttle,EngineOutput& out) noexcept {
+ if(N<2||!std::isfinite(p.idle_rpm)||p.idle_rpm<0.0||
+    !std::isfinite(p.redline_rpm)||p.redline_rpm<=p.idle_rpm||
+    !std::isfinite(p.rev_limit_rpm)||p.rev_limit_rpm<p.redline_rpm||
+    !std::isfinite(p.gear_ratio)||p.gear_ratio<=0.0||
+    !std::isfinite(p.final_drive_ratio)||p.final_drive_ratio<=0.0||
+    !std::isfinite(p.driveline_efficiency)||p.driveline_efficiency<0.0||p.driveline_efficiency>1.0||
+    !std::isfinite(wheel_omega)||!std::isfinite(throttle)||throttle<0.0||throttle>1.0)return false;
+ for(std::size_t i=0;i<N;++i){
+  if(!std::isfinite(curve[i].rpm)||curve[i].rpm<0.0||
+     !finite_nonnegative(curve[i].torque_nm)||
+     (i>0&&curve[i].rpm<=curve[i-1].rpm))return false;
+ }
+ const double ratio=p.gear_ratio*p.final_drive_ratio;
+ const double rpm=std::abs(wheel_omega)*ratio*(60.0/(2.0*3.1415926535897932384626433832795));
+ if(!std::isfinite(rpm))return false;
+ EngineOutput next{};next.engine_rpm=rpm;
+ if(rpm>=p.rev_limit_rpm){next.rev_limiter_active=true;out=next;return true;}
+ if(rpm<p.idle_rpm||rpm>p.redline_rpm){out=next;return true;}
+ double torque=0.0;
+ if(rpm<=curve.front().rpm)torque=curve.front().torque_nm;
+ else if(rpm>=curve.back().rpm)torque=curve.back().torque_nm;
+ else {
+  for(std::size_t i=1;i<N;++i)if(rpm<=curve[i].rpm){
+   const double f=(rpm-curve[i-1].rpm)/(curve[i].rpm-curve[i-1].rpm);
+   torque=curve[i-1].torque_nm+(curve[i].torque_nm-curve[i-1].torque_nm)*f;
+   break;
+  }
+ }
+ next.engine_torque_nm=torque*throttle;
+ next.axle_torque_nm=next.engine_torque_nm*ratio*p.driveline_efficiency;
+ if(!std::isfinite(next.engine_torque_nm)||!std::isfinite(next.axle_torque_nm))return false;
+ out=next;
+ return true;
+}
 struct VehicleLoadTransferParameters {
  double mass=1500.0, gravity=9.80665, wheelbase=2.7, cg_height=0.55;
  double front_track=1.6, rear_track=1.6;
