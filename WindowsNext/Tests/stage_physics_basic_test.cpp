@@ -81,6 +81,18 @@ int main(){
        hazard_resolution.hazard_damage!=(std::numeric_limits<double>::max)())return 29;
     if(!bridge.unregister_character(10))return 30;
 
+    // Collision tolerances must scale with tiny world units, not impose a 1-unit floor.
+    stage::InteractiveStage micro_world;
+    stage::InteractiveObject micro_wall;
+    micro_wall.visual.id=901;
+    micro_wall.visual.bounds={5e-19,-1e-18,1e-18,3e-18};
+    if(!micro_world.add(micro_wall)||!bridge.register_character({11,-1e-18,0,0,0}))return 31;
+    stage::PhysicsBridge::CharacterResolution micro_result;
+    if(!bridge.resolve_character_motion(micro_world,11,
+        {-1e-18,0,1e-18,1e-18},{1e-18,0,1e-18,1e-18},1.0/60.0,micro_result)||
+        !micro_result.hit_right||std::abs(micro_result.bounds.x-(-5e-19))>1e-32)return 32;
+    if(!bridge.unregister_character(11))return 33;
+
     bridge.reset();
     if(physics.size()!=0)return 15;
     return 0;
