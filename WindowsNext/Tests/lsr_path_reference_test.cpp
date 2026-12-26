@@ -140,5 +140,15 @@ int main(){
    if(intersect({{0,2*radius,0},{speed,0,0}},scaled_sphere,0,maximum,h))return 52;
   }
  }
+ // Scale sphere-local lengths before squaring at both ends of binary64.
+ for(int e=-1074;e<=1022;++e){
+  const double radius=std::ldexp(1.0,e);
+  const Sphere extreme{{0,0,0},radius,{}};
+  if(!intersect({{0,0,0},{radius,0,0}},extreme,0,4,h)||h.t!=1||h.point.x!=radius||h.normal.x!=1)return 53;
+  if(!intersect({{-2*radius,0,0},{radius,0,0}},extreme,0,4,h)||h.t!=1||h.point.x!=-radius||h.normal.x!=-1)return 54;
+  if(!intersect({{-2*radius,0,0},{radius,0,0}},extreme,2,4,h)||h.t!=3||h.point.x!=radius||h.normal.x!=1)return 55;
+  if(intersect({{0,2*radius,0},{radius,0,0}},extreme,0,4,h))return 56;
+  if(intersect({{0,0,0},{radius,0,0}},extreme,0,0.5,h))return 57;
+ }
  return 0;
 }

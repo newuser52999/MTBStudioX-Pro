@@ -30,8 +30,21 @@ struct Material{Vec3 albedo{0.8,0.8,0.8};Vec3 emission{};};
 struct Sphere{Vec3 center;double radius=1;Material material;};
 struct Hit {double t=0;Vec3 point,normal;Material material;};
 inline bool intersect(const Ray& ray,const Sphere& sphere,double near_t,double far_t,Hit& hit){
- if(!(sphere.radius>0)||!(far_t>near_t))return false;
- Vec3 oc=ray.origin-sphere.center;
+ if(!(sphere.radius>0)||!std::isfinite(sphere.radius)||!(far_t>near_t))return false;
+ const Vec3 original_oc=ray.origin-sphere.center;
+ Vec3 oc=original_oc;
+ double radius=sphere.radius;
+ // Keep squared spatial quantities representable when the whole local
+ // geometry is extremely small or large. Preserve the original ray units.
+ const double spatial_max=(std::max)({std::abs(oc.x),std::abs(oc.y),std::abs(oc.z),radius});
+ if(!std::isfinite(spatial_max))return false;
+ int spatial_exponent=0;
+ if(spatial_max<std::ldexp(1.0,-500)||spatial_max>std::ldexp(1.0,500)){
+  std::frexp(spatial_max,&spatial_exponent);
+  oc={std::scalbn(oc.x,-spatial_exponent),std::scalbn(oc.y,-spatial_exponent),std::scalbn(oc.z,-spatial_exponent)};
+  radius=std::scalbn(radius,-spatial_exponent);
+  if(!(radius>0))return false;
+ }
  // Binary normalization before forming coefficients avoids losing a small
  // sphere term even when the direction's squared magnitude is normal.
  Vec3 direction=ray.direction;
@@ -48,7 +61,7 @@ inline bool intersect(const Ray& ray,const Sphere& sphere,double near_t,double f
  Vec3 absolute{std::abs(oc.x),std::abs(oc.y),std::abs(oc.z)};
  if(absolute.y>absolute.x)std::swap(absolute.x,absolute.y);
  if(absolute.z>absolute.x)std::swap(absolute.x,absolute.z);
- double c=std::fma(absolute.y,absolute.y,std::fma(absolute.z,absolute.z,(absolute.x-sphere.radius)*(absolute.x+sphere.radius)));
+ double c=std::fma(absolute.y,absolute.y,std::fma(absolute.z,absolute.z,(absolute.x-radius)*(absolute.x+radius)));
  if(!(a>0)||!std::isfinite(a)||!std::isfinite(b)||!std::isfinite(c))return false;
  const double scale=(std::max)({a,std::abs(b),std::abs(c)});
  int exponent=0;std::frexp(scale,&exponent);
@@ -67,8 +80,8 @@ inline bool intersect(const Ray& ray,const Sphere& sphere,double near_t,double f
    const double zw=z*w;return std::fma(x,y,-zw)+std::fma(-z,w,zw);
   };
   const Vec3 perpendicular{diff_product(o.y,d.z,o.z,d.y),diff_product(o.z,d.x,o.x,d.z),diff_product(o.x,d.y,o.y,d.x)};
-  const double radius=std::scalbn(sphere.radius,-half);
-  const double radius_squared=std::scalbn(radius*radius,2*half-exponent);
+  const double scaled_radius=std::scalbn(radius,-half);
+  const double radius_squared=std::scalbn(scaled_radius*scaled_radius,2*half-exponent);
   const double perpendicular_squared=dot(perpendicular,perpendicular);
   discriminant=std::fma(a,radius_squared,-perpendicular_squared);
  }
@@ -80,9 +93,9 @@ inline bool intersect(const Ray& ray,const Sphere& sphere,double near_t,double f
  if(sd<=0.5*std::abs(b)){const double center=-b/a,delta=sd/a;t0=center-delta;t1=center+delta;}
  else{t0=q==0?-b/a:q/a;t1=q==0?t0:c/q;}
  if(t1<t0)std::swap(t0,t1);
- if(direction_exponent!=0){
+ if(spatial_exponent!=direction_exponent){
   const auto original_t=[&](double root){
-   const double t=std::scalbn(root,-direction_exponent);
+   const double t=std::scalbn(root,spatial_exponent-direction_exponent);
    // A nonzero root that cannot even be represented as a nonzero double
    // is not a valid zero-distance intersection.
    return t==0&&root!=0?std::numeric_limits<double>::quiet_NaN():t;
@@ -100,10 +113,10 @@ inline bool intersect(const Ray& ray,const Sphere& sphere,double near_t,double f
   return std::abs(origin)>=std::abs(center)?origin-offset==center:offset+center==origin;
  };
  Vec3 radial=hit.point-sphere.center;
- if(exact_difference(ray.origin.x,sphere.center.x,oc.x)&&
-    exact_difference(ray.origin.y,sphere.center.y,oc.y)&&
-    exact_difference(ray.origin.z,sphere.center.z,oc.z)){
-  radial={std::fma(ray.direction.x,t,oc.x),std::fma(ray.direction.y,t,oc.y),std::fma(ray.direction.z,t,oc.z)};
+ if(exact_difference(ray.origin.x,sphere.center.x,original_oc.x)&&
+    exact_difference(ray.origin.y,sphere.center.y,original_oc.y)&&
+    exact_difference(ray.origin.z,sphere.center.z,original_oc.z)){
+  radial={std::fma(ray.direction.x,t,original_oc.x),std::fma(ray.direction.y,t,original_oc.y),std::fma(ray.direction.z,t,original_oc.z)};
  }
  hit.normal=unit(radial/sphere.radius);hit.material=sphere.material;
  return true;
