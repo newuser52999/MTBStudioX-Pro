@@ -139,3 +139,13 @@ does not repair the legacy GLSL same-dispatch race or prove GPU parity.
 - Regression tests cover free rolling, ABS intervention, traction intervention, full intervention, reverse-direction braking/drive, and invalid-parameter transactional rejection.
 - This is a supervisory torque limiter only. It does not implement wheel-speed sensor filtering, hydraulic pressure dynamics, ABS pulsing, yaw stability control, per-wheel brake hydraulics or a closed-loop vehicle controller.
 - The combined reference suite including ABS/TCS, four-corner suspension, wheel rotation and load-transfer tests remains unexecuted on the target PC. Run `run_vehicle_reference_tests.ps1` for strict MSVC C++17/C++20 verification.
+
+## FWD/RWD/AWD baseline drivetrain split — 2026-12-26
+
+- Added a deterministic baseline torque distributor for front-wheel drive, rear-wheel drive and all-wheel drive.
+- FWD sends all efficiency-adjusted engine torque to the front axle; RWD sends it to the rear axle; AWD uses a validated configurable front-axle share.
+- The baseline splits each driven axle equally left/right, representing an open differential. The existing viscous-LSD reference remains a separate subsequent axle correction; this function does not yet combine LSD or torque vectoring.
+- Positive and negative engine torque are preserved, allowing the caller to represent drive or engine-braking/regen conventions.
+- Regression tests cover all three layouts, efficiency, torque conservation, negative torque and transactional rejection of invalid split/efficiency values.
+- This is a torque allocation reference, not a full gearbox, clutch, transfer case, centre differential, axle differential or traction-aware torque-vectoring model.
+- The combined standalone suite including FWD/RWD/AWD tests still requires execution using the supplied strict MSVC C++17/C++20 runner on Windows.
