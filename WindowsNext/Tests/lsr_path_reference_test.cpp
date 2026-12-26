@@ -72,5 +72,12 @@ int main(){
   const auto sample=cosine_hemisphere({maximum,0,0},extreme_rng);
   if(!(sample.x>=0)||std::abs(dot(sample,sample)-1)>1e-14)return 26;
  }
+ // Exact non-axis-aligned diameter: separating the midpoint and radius
+ // avoids rounding the numerator before division at distant origins.
+ const Sphere diagonal_sphere{{0,0,0},5,{}};
+ const double distance=std::ldexp(1.0,49);
+ const Ray diagonal_ray{{-3*distance,-4*distance,0},{3,4,0}};
+ if(!intersect(diagonal_ray,diagonal_sphere,0,2*distance,h)||h.t!=distance-1||h.point.x!=-3||h.point.y!=-4)return 27;
+ if(!intersect(diagonal_ray,diagonal_sphere,distance,2*distance,h)||h.t!=distance+1||h.point.x!=3||h.point.y!=4)return 28;
  return 0;
 }

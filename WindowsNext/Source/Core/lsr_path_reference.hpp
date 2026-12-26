@@ -67,7 +67,7 @@ inline bool intersect(const Ray& ray,const Sphere& sphere,double near_t,double f
  // When the roots are close, direct subtraction is well conditioned; c/q
  // would reintroduce the rounded coefficient that lost the sphere radius.
  double t0,t1;
- if(sd<=0.5*std::abs(b)){t0=(-b-sd)/a;t1=(-b+sd)/a;}
+ if(sd<=0.5*std::abs(b)){const double center=-b/a,delta=sd/a;t0=center-delta;t1=center+delta;}
  else{t0=q==0?-b/a:q/a;t1=q==0?t0:c/q;}
  if(t1<t0)std::swap(t0,t1);
  const auto valid=[&](double t){return std::isfinite(t)&&t>=near_t&&t<=far_t;};
