@@ -29,6 +29,38 @@ int main(){
  assert(!std::isfinite(relax_slip(0,1,1,0,.01)));
  assert(!std::isfinite(combined_slip_force(0,0,p,-1,.9).longitudinal));
  assert(!std::isfinite(suspension_force({-1,1,1},1,0).force_magnitude));
+ // Four-corner vertical suspension: symmetric bump, roll response and transactional rejection.
+ {
+  FourCornerSuspensionParameters p4;
+  p4.front_left={1000,100,0.30};p4.front_right=p4.front_left;
+  p4.rear_left=p4.front_left;p4.rear_right=p4.front_left;
+  p4.front_anti_roll={500,50,0};p4.rear_anti_roll={500,50,0};
+  FourCornerSuspensionOutput out{};
+  FourCornerSuspensionInput in{};
+  in.front_left_travel=.01;in.front_right_travel=.01;
+  in.rear_left_travel=.01;in.rear_right_travel=.01;
+  assert(evaluate_four_corner_suspension(p4,in,out));
+  assert(near(out.front_left_force,10)&&near(out.front_right_force,10));
+  assert(near(out.rear_left_force,10)&&near(out.rear_right_force,10));
+  // Pure left-side compression creates equal/opposite anti-roll correction.
+  in.front_left_travel=.02;in.front_right_travel=0;
+  assert(evaluate_four_corner_suspension(p4,in,out));
+  const double front_sum=out.front_left_force+out.front_right_force;
+  assert(near(front_sum,20)); // anti-roll internal forces cancel; spring sum remains 20 N
+  assert(out.front_left_force<20&&out.front_right_force>0);
+  // Swap left/right input: output swaps exactly.
+  const auto first=out;
+  std::swap(in.front_left_travel,in.front_right_travel);
+  assert(evaluate_four_corner_suspension(p4,in,out));
+  assert(near(out.front_left_force,first.front_right_force));
+  assert(near(out.front_right_force,first.front_left_force));
+  // Invalid inputs must not partially overwrite output.
+  const auto before=out;
+  in.rear_right_rate=std::numeric_limits<double>::quiet_NaN();
+  assert(!evaluate_four_corner_suspension(p4,in,out));
+  assert(out.front_left_force==before.front_left_force&&out.front_right_force==before.front_right_force&&
+         out.rear_left_force==before.rear_left_force&&out.rear_right_force==before.rear_right_force);
+ }
  // Anti-roll pair must conserve net force and reverse under swapped travel.
  {
   const auto a=anti_roll_pair({1000,100,0},.02,-.01,.3,-.1);
