@@ -96,8 +96,9 @@ public:
   HMENU codecs=submenu(L"Codec"),encoders=submenu(L"Encoder");
   UINT id=41040;
   for(auto name:{L"H.264",L"HEVC",L"AV1"})AppendMenuW(codecs,MF_STRING,id++,name);
-  id=41050;
-  for(auto name:{L"Software",L"AMD AMF",L"NVIDIA NVENC",L"Intel Quick Sync"})AppendMenuW(encoders,MF_STRING,id++,name);
+  AppendMenuW(encoders,MF_STRING,41050,L"Software");
+  AppendMenuW(encoders,MF_STRING,41051,L"AMD AMF");
+  AppendMenuW(encoders,MF_STRING,41053,L"Intel Quick Sync");
   AppendMenuW(video,MF_STRING,41060,L"10-bit HDR export (PQ sources only)");
   CheckMenuRadioItem(codecs,41040,41042,41040,MF_BYCOMMAND);
   CheckMenuRadioItem(encoders,41050,41053,41050,MF_BYCOMMAND);
@@ -141,8 +142,9 @@ public:
    }else info(w,L"Finish the active video job first.");
   }else if(id>=41040&&id<=41042){
    options.codec=Codec(id-41040);CheckMenuRadioItem(video,41040,41042,id,MF_BYCOMMAND);
-  }else if(id>=41050&&id<=41053){
-   options.encoder=Encoder(id-41050);CheckMenuRadioItem(video,41050,41053,id,MF_BYCOMMAND);
+  }else if(id==41050||id==41051||id==41053){
+   options.encoder=id==41053?Encoder::Intel:Encoder(id-41050);
+   CheckMenuRadioItem(video,41050,41053,id,MF_BYCOMMAND);
   }else if(id==41060){
    options.hdr=!options.hdr;CheckMenuItem(video,id,options.hdr?MF_CHECKED:MF_UNCHECKED);
   }else if(id<41030)launch(w,id,view,device,ready);
