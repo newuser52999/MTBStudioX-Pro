@@ -16,9 +16,9 @@ jobs:
           LSAN_OPTIONS: exitcode=23
           UBSAN_OPTIONS: halt_on_error=1
         run: |
-          g++ -std=c++17 -O0 -g1 -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie WindowsNext/Tools/DirectData/test.cpp -pthread -l:libsqlite3.so.0 -o native_leaks
+          g++ -std=c++17 -Werror=c++20-extensions -O0 -g1 -fsanitize=address,undefined -fno-omit-frame-pointer -no-pie WindowsNext/Tools/DirectData/test.cpp -pthread -l:libsqlite3.so.0 -o native_leaks
           ./native_leaks
-          echo "LeakSanitizer completed native migration, lookup, rollback and 50 reopen cycles"
+          echo "LeakSanitizer completed streaming, cancellation, native migration, lookup, rollback and 50 reopen cycles"
   build:
     runs-on: windows-latest
     steps:

@@ -20,11 +20,7 @@ try {
     if(command=="import") {
         std::ifstream input(file,std::ios::binary);
         if(!input) return 2;
-        std::string bytes(dd::max_bytes+1,'\0');
-        input.read(bytes.data(),static_cast<std::streamsize>(bytes.size()));
-        if(input.bad()||!input.eof()) return 2;
-        bytes.resize(static_cast<std::size_t>(input.gcount()));
-        if(!dd::import_batch(directory,key,bytes,std::cin,std::cout)) {
+        if(!dd::import_batch(directory,key,input,std::cin,std::cout)) {
             std::cerr<<"No import. Check approval, schema, studio, ID conflicts, lock and store integrity.\n";
             return 3;
         }

@@ -25,7 +25,7 @@ public:
   Status, Stores, Prompt, Ask, Answer, Sources, EnableProject, Discover, Managed, ModelFile, Browse,
   Learn, Retest, Learning, Findings, Report, QuestionLabel, AnswerLabel, SourcesLabel, ReportLabel,
   Online, Apply, RenderStatus, GpuTests, GpuStatus,
-  ImportData, ExportData, DataLabel, DataChoice, DataPreview, DataSave, DataCancel, DataQuery, DataFind, DataNext
+  ImportData, ExportData, DataLabel, DataChoice, DataPreview, DataSave, DataCancel, DataQuery, DataFind, DataNext, DataPrev
  };
  using DataPicker=std::function<std::filesystem::path(bool)>;
 private:
@@ -68,7 +68,12 @@ private:
  std::wstring study_status_,findings_;
  DataPicker pick_data_;
  bool reviewing_=false;
- std::vector<ai::direct::Record> batch_;
+ static constexpr UINT_PTR DataTimer=52;
+ std::shared_ptr<ai::direct::Review> batch_;
+ long long first_row_=0;
+ std::shared_ptr<std::atomic<bool>> cancel_data_;
+ std::future<std::shared_ptr<ai::direct::Review>> staging_;
+ std::future<std::shared_ptr<ai::direct::Store>> saving_;
  std::shared_ptr<ai::native_data::Engine> native_data_;
  bool more_data_=false;
  std::vector<std::string> data_ids_;
@@ -173,10 +178,14 @@ private:
    ShowWindow(GetDlgItem(window_,id),show_results_&&!reviewing_?SW_SHOWNA:SW_HIDE);
   for(int id:{DataLabel,DataChoice,DataPreview,DataSave,DataCancel})
    ShowWindow(GetDlgItem(window_,id),reviewing_?SW_SHOWNA:SW_HIDE);
-  for(int id:{DataQuery,DataFind,DataNext})
+  for(int id:{DataQuery,DataFind})
    ShowWindow(GetDlgItem(window_,id),reviewing_&&native_data_?SW_SHOWNA:SW_HIDE);
-  enable(DataNext,reviewing_&&more_data_);
-  enable(DataSave,reviewing_&&(!batch_.empty()||!selected_json_.empty()));
+  ShowWindow(GetDlgItem(window_,DataNext),reviewing_&&(native_data_||batch_)?SW_SHOWNA:SW_HIDE);
+  ShowWindow(GetDlgItem(window_,DataPrev),reviewing_&&batch_?SW_SHOWNA:SW_HIDE);
+  enable(DataChoice,!data_pending());
+  enable(DataPrev,batch_&&!data_pending()&&first_row_>0);
+  enable(DataNext,!data_pending()&&(more_data_||(batch_&&first_row_+ai::direct::Review::page_size<batch_->size())));
+  enable(DataSave,reviewing_&&!data_pending()&&(batch_||!selected_json_.empty()));
   enable(ImportData,!busy());
   enable(ExportData,!busy());
   if(!gpu_filters())preview_metrics_.clear();
@@ -568,7 +577,9 @@ private:
  }
  void end_review(const std::wstring& message){
   reviewing_=false;
-  batch_.clear();
+  KillTimer(window_,DataTimer);
+  batch_.reset();
+  cancel_data_.reset();
   native_data_.reset();
   set(DataQuery,L"");
   more_data_=false;
@@ -615,6 +626,49 @@ private:
   if(data_ids_.empty())set(DataPreview,L"No matches. Clear the search and press Find to list all references.");
   set(Status,L"MTB Native Data Engine | "+std::to_wstring(data_ids_.size())+L" local results");
  }
+ void preview_import(){
+  using Review=ai::direct::Review;
+  const auto last=std::min(batch_->size(),first_row_+Review::page_size);
+  set(DataPreview,wide(batch_->page(first_row_)));
+  status_=L"Review "+std::to_wstring(first_row_+1)+L"-"+std::to_wstring(last)+
+          L" of "+std::to_wstring(batch_->size())+L" unverified references. Import all saves every page.";
+  refresh();
+ }
+ void cancel_data(){
+  if(data_pending()){
+   cancel_data_->store(true);
+   status_=L"Stopping import...";
+   refresh();
+  }else end_review(L"Cancelled. No changes saved.");
+ }
+ void finish_data(){
+  using namespace std::chrono_literals;
+  if(staging_.valid()){
+   if(staging_.wait_for(0ms)!=std::future_status::ready)return;
+   KillTimer(window_,DataTimer);
+   batch_=staging_.get();
+   if(cancel_data_->load())return end_review(L"Import cancelled.");
+   if(!batch_)return end_review(L"Check file access, disk space, JSONL records and duplicate IDs.");
+   first_row_=0;
+   preview_import();
+   SetFocus(GetDlgItem(window_,DataChoice));
+   return;
+  }
+  if(!saving_.valid()||saving_.wait_for(0ms)!=std::future_status::ready)return;
+  KillTimer(window_,DataTimer);
+  auto db=saving_.get();
+  if(!db&&cancel_data_->load())return end_review(L"Import cancelled. No changes saved.");
+  if(!db)return end_review(L"Import failed. Check IDs, disk space, folder lock and store health.");
+  if(connection_){
+   connection_->knowledge=db;
+   connection_->references=StoreStatus::Loaded;
+   connection_->reference_count=db->size();
+   connection_->learning.replace_references(db);
+   engine_.ai_runtime().learning()=connection_->learning;
+   update_counts();
+  }
+  end_review(L"Imported "+std::to_wstring(batch_->size())+L" unverified local reference(s).");
+ }
  void review_data(int id){
   if(directory_.empty()){set(Status,L"Local AI folder unavailable.");return;}
   reviewing_=true;
@@ -626,19 +680,19 @@ private:
   if(id==ImportData){
    const auto path=data_path(false);
    if(path.empty())return end_review(L"Import cancelled.");
-   std::ifstream file(path,std::ios::binary);
-   std::string bytes(ai::direct::max_bytes+1,'\0');
-   file.read(bytes.data(),static_cast<std::streamsize>(bytes.size()));
-   if(!file.eof()||file.bad())return end_review(L"Cannot read file or file exceeds 4 MiB.");
-   bytes.resize(static_cast<std::size_t>(file.gcount()));
-   if(!ai::direct::parse_batch(bytes,batch_))return end_review(L"Invalid JSONL, duplicate IDs or more than 256 records.");
    for(auto domain:{L"shared",L"game",L"asset3d",L"animation",L"movie",L"simulation"})add(domain);
-   std::string preview;
-   for(const auto& row:batch_)preview+=row.json()+"\r\n";
-   set(DataPreview,wide(preview));
+   SendDlgItemMessageW(window_,DataChoice,CB_SETCURSEL,0,0);
    set(DataLabel,L"Import into");
    set(DataSave,L"Import all");
-   status_=L"Review "+std::to_wstring(batch_.size())+L" unverified reference(s). Stored locally only.";
+   status_=L"Checking local records. Cancel to stop.";
+   cancel_data_=std::make_shared<std::atomic<bool>>(false);
+   if(!SetTimer(window_,DataTimer,40,nullptr))return end_review(L"Could not start import timer.");
+   staging_=std::async(std::launch::async,[path,cancel=cancel_data_]{
+    std::ifstream file(path,std::ios::binary);
+    return ai::direct::Review::stage(file,cancel.get());
+   });
+   refresh();
+   return;
   }else{
    native_data_=ai::native_data::Engine::browse(directory_);
    load_page({});
@@ -668,22 +722,25 @@ private:
    }
    return end_review(L"Exported one local reference.");
   }
-  if(batch_.empty())return;
-  auto db=ai::direct::save_reviewed(directory_,read(DataChoice),batch_);
-  if(!db)return end_review(L"Import failed. Check IDs, record limits, folder lock and store health.");
-  if(connection_){
-   connection_->knowledge=db;
-   connection_->references=StoreStatus::Loaded;
-   connection_->reference_count=db->size();
-   connection_->learning.replace_references(db);
-   engine_.ai_runtime().learning()=connection_->learning;
-   update_counts();
-  }
-  end_review(L"Imported "+std::to_wstring(batch_.size())+L" unverified local reference(s).");
+  if(!batch_||data_pending())return;
+  status_=L"Saving reviewed references locally...";
+  if(!SetTimer(window_,DataTimer,40,nullptr))return end_review(L"Could not start import timer.");
+  saving_=std::async(std::launch::async,[dir=directory_,domain=read(DataChoice),rows=batch_,cancel=cancel_data_]{
+   return ai::direct::save_reviewed(dir,domain,*rows,cancel.get());
+  });
+  refresh();
  }
  void command(int id) {
   if(reviewing_){
-   if(id==DataCancel||id==IDCANCEL)end_review(L"Cancelled. No changes saved.");
+   if(id==DataCancel||id==IDCANCEL)cancel_data();
+   else if(data_pending())return;
+   else if(batch_&&id==DataNext&&first_row_+ai::direct::Review::page_size<batch_->size()){
+    first_row_+=ai::direct::Review::page_size;
+    preview_import();
+   }else if(batch_&&id==DataPrev&&first_row_>0){
+    first_row_-=ai::direct::Review::page_size;
+    preview_import();
+   }
    else if(id==DataSave)save_data();
    else if(id==DataFind)find_data();
    else if(id==DataNext)find_data(true);
@@ -843,6 +900,7 @@ private:
   const auto query=control(L"EDIT",L"",DataQuery,edit,18,635,212,32);
   SendMessageW(query,EM_SETLIMITTEXT,256,0);
   control(L"BUTTON",L"Find",DataFind,button,236,635,78,32);
+  control(L"BUTTON",L"Previous",DataPrev,button,18,635,120,32);
   control(L"BUTTON",L"Next",DataNext,button,320,635,80,32);
   control(L"BUTTON",L"Cancel",DataCancel,button,408,635,124,32);
   control(L"BUTTON",L"",DataSave,button,542,635,140,32);
@@ -857,6 +915,7 @@ private:
   }
   if(self)try{
    if(msg==WM_CREATE){self->build();return 0;}
+   if(msg==WM_TIMER&&a==DataTimer){self->finish_data();return 0;}
    if(msg==WM_COMMAND&&(((LOWORD(a)==Server||LOWORD(a)==ModelFile)&&HIWORD(a)==EN_CHANGE)||
       (LOWORD(a)==Model&&(HIWORD(a)==CBN_EDITCHANGE||HIWORD(a)==CBN_SELCHANGE)))){
     // The combo edit text is updated after CBN_SELCHANGE returns.
@@ -867,7 +926,7 @@ private:
     self->select_reference();return 0;
    }
    if(msg==WM_COMMAND&&HIWORD(a)==BN_CLICKED){self->command(LOWORD(a));return 0;}
-   if(msg==WM_CLOSE){if(self->reviewing_)self->end_review(L"Cancelled.");ShowWindow(w,SW_HIDE);return 0;}
+   if(msg==WM_CLOSE){if(self->reviewing_)self->cancel_data();ShowWindow(w,SW_HIDE);return 0;}
    if(msg==WM_NCDESTROY){
     self->window_=nullptr;
     if(self->font_)DeleteObject(self->font_);
@@ -883,6 +942,7 @@ private:
  }
 public:
  static constexpr UINT Menu=250,Timer=51;
+ bool data_pending()const{return staging_.valid()||saving_.valid();}
  explicit LocalAiPanel(hybrid::HybridEngine& engine,ai::LocalHttpExchangeFn exchange={},DataPicker picker={})
   :engine_(engine),exchange_(std::move(exchange)),pick_data_(std::move(picker)){}
  LocalAiPanel(const LocalAiPanel&)=delete;
@@ -1125,6 +1185,10 @@ public:
   refresh();
  }
  void shutdown() {
+  if(cancel_data_)cancel_data_->store(true);
+  if(staging_.valid())staging_.wait();
+  if(saving_.valid())saving_.wait();
+  if(window_)KillTimer(window_,DataTimer);
   stop_study();
   KillTimer(owner_,Timer);
   stop_server();

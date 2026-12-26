@@ -9,7 +9,8 @@ namespace fs = std::filesystem;
 using Entry = v2::KnowledgeEntry;
 using Store = v2::EnhancedKnowledgeBase;
 using local_llm_detail::JsonReader;
-constexpr std::size_t max_bytes = 4194304;
+// Bound a single encoded line, including escape expansion and whitespace.
+constexpr std::size_t max_line_bytes = 1024*1024;
 inline std::string quote(const std::string& value) {
     return "\"" + local_llm_detail::json_escape(value) + "\"";
 }

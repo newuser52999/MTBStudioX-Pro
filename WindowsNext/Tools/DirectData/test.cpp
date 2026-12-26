@@ -15,14 +15,15 @@ int main(int argc,char** argv){
     auto put=[&](const std::string& input,std::string reply="y",std::string domain="game"){
         std::istringstream in(reply);
         std::ostringstream preview;
-        return dd::import_batch(dir,domain,input,in,preview);
+        std::istringstream source(input);
+        return dd::import_batch(dir,domain,source,in,preview);
     };
     auto bytes=[&](){std::ifstream f(path,std::ios::binary);return std::string(std::istreambuf_iterator<char>(f),{});};
     CHECK(!put(row,"n")&&!fs::exists(path));
     CHECK(!put(row+"\n{}")&&!put(row+"\n"+row));
     CHECK(!put(row.substr(0,row.size()-1)+",\"verified\":true}"));
     CHECK(!put(row.substr(0,row.size()-1)+",\"id\":\"b\"}"));
-    CHECK(!put(row,"y","invalid")&&!put(std::string(dd::max_bytes+1,'x')));
+    CHECK(!put(row,"y","invalid")&&!put(std::string(dd::max_line_bytes+1,'x')));
     CHECK(!fs::exists(path));
     dd::Store before;
     CHECK(before.upsert({"manual:keep","shared","Existing","Retained",{},"local",true,90,1}));
@@ -152,11 +153,58 @@ int main(int argc,char** argv){
     CHECK(put(third.json())&&connection.knowledge->size()==5);
     CHECK(connection.learning.recall("Topaz",ai::StudioDomain::Game,3).references.size()==1);
     CHECK(bytes()==original&&read(dir/"knowledge.mtbknowledge.bak")==original&&read(lessons)==history);
+    // A late duplicate in the input, a conflict with an old ID and cancellation
+    // must all preserve the pre-existing database, including its record count.
+    const auto large=dir/"stream.jsonl";
+    {
+        std::ofstream file(large,std::ios::binary);
+        auto next=third;
+        next.fields["content"]=std::string(16000,'r');
+        for(int i=0;i<300;++i){
+            next.fields["id"]="extra-"+std::to_string(i);
+            file<<next.json()<<"\r\n";
+        }
+    }
+    CHECK(fs::file_size(large)>4194304);
+    {
+        std::ifstream input(large,std::ios::binary);
+        auto review=dd::Review::stage(input);
+        CHECK(review&&review->size()==300&&review->page(8).find("extra-8")!=std::string::npos);
+        std::atomic<bool> cancel{true};
+        CHECK(!dd::save_reviewed(dir,"game",*review,&cancel));
+        cancel=false;
+        bool interrupted=false;
+        try{
+            native::Engine db(index);
+            db.append(dir,"game",[&](auto emit){
+                review->replay([&](const dd::Record& r){emit(r);cancel=true;},&cancel);
+            });
+        }catch(const std::exception&){interrupted=true;}
+        CHECK(interrupted&&connection.knowledge->size()==5);
+    }
+    auto tail=[&](const std::string& last){
+        const auto n=fs::file_size(large);
+        std::ofstream(large,std::ios::app|std::ios::binary)<<last;
+        std::ifstream input(large,std::ios::binary);
+        auto review=dd::Review::stage(input);
+        input.close();
+        fs::resize_file(large,n);
+        return review;
+    };
+    CHECK(!tail("{}"));
+    auto repeat=third;
+    repeat.fields["id"]="extra-0";
+    CHECK(!tail(repeat.json()));
+    auto conflict=tail(expected.json());
+    CHECK(conflict&&conflict->size()==301&&!dd::save_reviewed(dir,"game",*conflict));
+    CHECK(connection.knowledge->size()==5&&!connection.knowledge->copy_by_id("direct:extra-0",keep));
+    CHECK(bytes()==original&&read(lessons)==history);
+    std::cout<<"PASS streaming late invalid, duplicate, ID conflict and cancellation rollback\n";
     if(scale){
         std::uint32_t state=123;
         std::size_t total=0;
+        std::ofstream stream(large,std::ios::binary);
         for(int batch=0;batch<33;++batch){
-            std::string data;
             for(int i=0;i<256;++i){
                 auto r=third;
                 r.fields["id"]="bulk-"+std::to_string(batch*256+i);
@@ -167,10 +215,14 @@ int main(int argc,char** argv){
                 }
                 total+=body.size();
                 if(i==255&&batch==32)r.fields["title"]="Lastvolume";
-                data+=r.json()+"\n";
+                stream<<r.json()<<"\n";
             }
-            CHECK(put(data));
         }
+        stream.close();
+        CHECK(stream.good());
+        std::ifstream input(large,std::ios::binary);
+        auto review=dd::Review::stage(input);
+        CHECK(review&&review->size()==8448&&dd::save_reviewed(dir,"game",*review));
         CHECK(total>32*1024*1024&&fs::file_size(index)>32*1024*1024);
         connection.open(dir);
         CHECK(connection.reference_count==8453&&connection.lesson_count==1);
@@ -220,7 +272,9 @@ int main(int argc,char** argv){
     CHECK(fs::create_directory(broken));
     CHECK(backup.save_to_file(broken/"knowledge.mtbknowledge.bak"));
     std::ofstream(broken/"knowledge.mtbknowledge",std::ios::binary)<<"corrupt";
-    CHECK(!dd::save_reviewed(broken,"game",{expected})&&!fs::exists(broken/native::filename));
+    std::istringstream single(row);
+    auto staged=dd::Review::stage(single);
+    CHECK(staged&&!dd::save_reviewed(broken,"game",*staged)&&!fs::exists(broken/native::filename));
     connection.open(broken);
     CHECK(connection.references==ai::startup::StoreStatus::Recovered&&connection.reference_count==2);
     CHECK(bytes()==original&&read(lessons)==history);
