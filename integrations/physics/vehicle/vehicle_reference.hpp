@@ -376,6 +376,53 @@ inline bool evaluate_wheel_heightfield_contact(const HeightfieldView& field,
  out=next;
  return true;
 }
+struct TerrainTireForceInput {
+ double normal_x=0.0,normal_y=1.0,normal_z=0.0;
+ double forward_x=0.0,forward_y=0.0,forward_z=1.0;
+ double requested_longitudinal=0.0,requested_lateral=0.0;
+ double normal_load=0.0,friction_coefficient=0.0;
+};
+struct TerrainTireForceOutput {
+ double force_x=0.0,force_y=0.0,force_z=0.0;
+ double longitudinal=0.0,lateral=0.0,friction_scale=1.0;
+};
+// Projects vehicle-forward onto the sampled terrain tangent plane, constructs
+// an orthonormal lateral axis, then clamps combined tire force to mu * normal load.
+inline bool resolve_terrain_tire_force(const TerrainTireForceInput& in,
+                                       TerrainTireForceOutput& out) noexcept {
+ const double values[]={in.normal_x,in.normal_y,in.normal_z,in.forward_x,in.forward_y,in.forward_z,
+  in.requested_longitudinal,in.requested_lateral,in.normal_load,in.friction_coefficient};
+ for(double v:values)if(!std::isfinite(v))return false;
+ if(in.normal_load<0.0||in.friction_coefficient<0.0)return false;
+ const double nn=std::hypot(std::hypot(in.normal_x,in.normal_y),in.normal_z);
+ if(!std::isfinite(nn)||nn<=0.0)return false;
+ const double nx=in.normal_x/nn,ny=in.normal_y/nn,nz=in.normal_z/nn;
+ const double projection=in.forward_x*nx+in.forward_y*ny+in.forward_z*nz;
+ double fx=in.forward_x-projection*nx,fy=in.forward_y-projection*ny,fz=in.forward_z-projection*nz;
+ const double fn=std::hypot(std::hypot(fx,fy),fz);
+ if(!std::isfinite(fn)||fn<=1e-12)return false;
+ fx/=fn;fy/=fn;fz/=fn;
+ // Lateral basis = normal cross forward.
+ double lx=ny*fz-nz*fy,ly=nz*fx-nx*fz,lz=nx*fy-ny*fx;
+ const double ln=std::hypot(std::hypot(lx,ly),lz);
+ if(!std::isfinite(ln)||ln<=0.0)return false;
+ lx/=ln;ly/=ln;lz/=ln;
+ double longitudinal=in.requested_longitudinal,lateral=in.requested_lateral;
+ const double requested=std::hypot(longitudinal,lateral);
+ const double capacity=in.normal_load*in.friction_coefficient;
+ if(!std::isfinite(requested)||!std::isfinite(capacity))return false;
+ double scale=1.0;
+ if(requested>capacity&&requested>0.0)scale=capacity/requested;
+ longitudinal*=scale;lateral*=scale;
+ TerrainTireForceOutput next;
+ next.longitudinal=longitudinal;next.lateral=lateral;next.friction_scale=scale;
+ next.force_x=fx*longitudinal+lx*lateral;
+ next.force_y=fy*longitudinal+ly*lateral;
+ next.force_z=fz*longitudinal+lz*lateral;
+ if(!std::isfinite(next.force_x)||!std::isfinite(next.force_y)||!std::isfinite(next.force_z))return false;
+ out=next;
+ return true;
+}
 struct VehicleLoadTransferParameters {
  double mass=1500.0, gravity=9.80665, wheelbase=2.7, cg_height=0.55;
  double front_track=1.6, rear_track=1.6;
