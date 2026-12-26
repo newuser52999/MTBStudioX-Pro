@@ -44,7 +44,7 @@ class PhysicsBridge {
  }
  static constexpr double fixed_step_=1.0/60.0;
  // A few rounding steps at the size of the numbers compared.
- static double edge_tolerance(double a,double b){return 4*2.220446049250313e-16*(std::max)({1.0,std::abs(a),std::abs(b)});}
+ static double edge_tolerance(double a,double b){return 4*2.220446049250313e-16*(std::max)(std::abs(a),std::abs(b));}
  // a is clearly before b: not merely equal to it after rounding.
  static bool before(double a,double b){return a<b-edge_tolerance(a,b);}
  // Overlap by more than rounding.
