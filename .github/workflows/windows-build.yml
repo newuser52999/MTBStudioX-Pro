@@ -10,6 +10,32 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v6
+      - name: Check optional R2 transport with a disposable fixture
+        working-directory: WindowsNext/Tools/DirectData
+        env:
+          MTB_R2_PUT: ${{ secrets.MTB_R2_TEST_PUT }}
+          MTB_R2_GET: ${{ secrets.MTB_R2_TEST_GET }}
+        shell: python
+        run: |
+          import os, sys
+          from pathlib import Path
+          from urllib.parse import urlsplit
+          if not all(os.environ.get(k) for k in ('MTB_R2_PUT', 'MTB_R2_GET')):
+              print('SKIP live R2 - dedicated test URL pair unavailable')
+              sys.exit(0)
+          sys.path.insert(0, os.getcwd())
+          import optional_r2 as r2
+          try:
+              put, get = [urlsplit(os.environ[k]) for k in ('MTB_R2_PUT','MTB_R2_GET')]
+              if (put.scheme, put.netloc, put.path) != (get.scheme, get.netloc, get.path):
+                  raise ValueError()
+              data = r2.parse(Path('example.jsonl').read_bytes())
+              r2.transfer('PUT', data, create_only=True)
+              if r2.parse(r2.transfer('GET')) != data:
+                  raise ValueError()
+              print('PASS live R2 - create-only fixture and byte comparison')
+          except Exception:
+              sys.exit('Live R2 test failed. Check the unused target and temporary URL pair.')
       - name: Configure WindowsNext
         run: cmake -S WindowsNext -B build-next -A x64 -DBUILD_TESTING=ON -DMTB_FULL_TEST_SUITE=ON
       - name: Build full regression suite and application
