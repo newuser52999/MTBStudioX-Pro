@@ -8,6 +8,7 @@ namespace mtb::platformer {
 // adapter). The host advances the shared physics world once per frame.
 class PhysicsCharacter {
     Motion motion_{};
+    Motion previous_motion_{};
     std::uint64_t body_id_=0;
     double width_=1,height_=1;
     double previous_x_=0,previous_y_=0;
@@ -35,6 +36,7 @@ public:
         step(next,tuning,input,dt);
         if(!std::isfinite(next.vx)||!std::isfinite(next.vy)||
            !physics.set_character_velocity(body_id_,next.vx,next.vy))return false;
+        previous_motion_=motion_;
         previous_x_=motion_.x;previous_y_=motion_.y;
         next.x=previous_x_;next.y=previous_y_;
         motion_=next;prepared_=true;return true;
@@ -47,7 +49,10 @@ public:
     bool cancel(mtb::stage::PhysicsBridge& physics) {
         if(!registered_||!prepared_)return false;
         prepared_=false;
-        return physics.set_character_position(body_id_,previous_x_,previous_y_);
+        const bool position_ok=physics.set_character_position(body_id_,previous_motion_.x,previous_motion_.y);
+        const bool velocity_ok=physics.set_character_velocity(body_id_,previous_motion_.vx,previous_motion_.vy);
+        motion_=previous_motion_;
+        return position_ok&&velocity_ok;
     }
     // The platform the character is standing on after the last resolve, or 0.
     std::uint64_t support_platform()const{return support_platform_;}
