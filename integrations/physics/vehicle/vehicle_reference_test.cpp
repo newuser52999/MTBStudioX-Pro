@@ -334,6 +334,34 @@ int main(){
   assert(co.longitudinal_slip==before.longitudinal_slip&&co.brake_scale==before.brake_scale&&
          co.drive_scale==before.drive_scale);
  }
+ // Bilinear terrain sampling and analytic surface normals on a sloped heightfield.
+ {
+  const std::array<double,9> heights{{0,2,4,3,5,7,6,8,10}}; // h(x,z)=2x+3z
+  HeightfieldView field{heights.data(),3,3,0,0,1,1};
+  TerrainSample sample{99,9,9,9};
+  assert(sample_heightfield(field,.5,.5,sample));
+  assert(near(sample.height,2.5));
+  const double norm=std::sqrt(14.0);
+  assert(near(sample.normal_x,-2.0/norm));
+  assert(near(sample.normal_y,1.0/norm));
+  assert(near(sample.normal_z,-3.0/norm));
+  // Exact last grid edge is valid and uses the final cell with unit local coordinate.
+  assert(sample_heightfield(field,2.0,2.0,sample));
+  assert(near(sample.height,10.0));
+  // Outside the finite terrain is rejected and output remains unchanged.
+  const auto before=sample;
+  assert(!sample_heightfield(field,2.0001,1.0,sample));
+  assert(sample.height==before.height&&sample.normal_x==before.normal_x);
+  // Bad spacing, null storage and non-finite height samples fail closed.
+  auto invalid=field;invalid.spacing_x=0;
+  assert(!sample_heightfield(invalid,1,1,sample));
+  invalid=field;invalid.heights=nullptr;
+  assert(!sample_heightfield(invalid,1,1,sample));
+  auto bad_heights=heights;bad_heights[4]=std::numeric_limits<double>::quiet_NaN();
+  invalid=field;invalid.heights=bad_heights.data();
+  assert(!sample_heightfield(invalid,1,1,sample));
+  assert(sample.height==before.height&&sample.normal_x==before.normal_x);
+ }
  // Quasi-static pitch/roll load transfer, sign conventions and wheel-lift reporting.
  {
   VehicleLoadTransferParameters p;
