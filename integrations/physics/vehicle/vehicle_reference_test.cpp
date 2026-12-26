@@ -29,6 +29,20 @@ int main(){
  assert(!std::isfinite(relax_slip(0,1,1,0,.01)));
  assert(!std::isfinite(combined_slip_force(0,0,p,-1,.9).longitudinal));
  assert(!std::isfinite(suspension_force({-1,1,1},1,0).force_magnitude));
+ // Anti-roll pair must conserve net force and reverse under swapped travel.
+ {
+  const auto a=anti_roll_pair({1000,100,0},.02,-.01,.3,-.1);
+  assert(std::isfinite(a.left_force)&&std::isfinite(a.right_force));
+  assert(near(a.left_force,-a.right_force));
+  assert(a.left_force<0&&a.right_force>0);
+  const auto swapped=anti_roll_pair({1000,100,0},-.01,.02,-.1,.3);
+  assert(near(swapped.left_force,a.right_force));
+  assert(near(swapped.right_force,a.left_force));
+  const auto rest=anti_roll_pair({1000,100,0},.02,.02,.1,.1);
+  assert(rest.left_force==0&&rest.right_force==0);
+  const auto invalid=anti_roll_pair({-1,100,0},.02,-.01,.3,-.1);
+  assert(!std::isfinite(invalid.left_force)&&!std::isfinite(invalid.right_force));
+ }
  // Viscous LSD uses an exact exponential relaxation and equal/opposite axle torque.
  {
   double wl=40.0,wr=10.0;
