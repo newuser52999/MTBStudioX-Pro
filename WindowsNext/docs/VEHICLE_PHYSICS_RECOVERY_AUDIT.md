@@ -283,3 +283,5 @@ does not repair the legacy GLSL same-dispatch race or prove GPU parity.
 - Strict isolated GCC C++17/C++20 tests for contact wrench and the earlier reduced chassis step passed; the latest body-frame/gyroscopic upgrade and combined suite have not yet been run end-to-end. MSVC and physical AMD validation remain outstanding.
 
 - During review, recalculated the gyroscopic regression from `omega x (I*omega)` and corrected the expected Z angular-velocity increment from -0.015 to -0.005 rad/s for the chosen state and 10 ms step. The corrected expected value follows the cross product `(1,2,0) x (2,6,0) = (0,0,2)`.
+
+- A standalone strict GCC harness mirroring the current body-frame chassis integration and contact-wrench equations passed under C++17 and C++20 after checking the gyroscopic value and rotated world/body torque mapping. This harness is not the full repository test executable and does not substitute for MSVC verification.
