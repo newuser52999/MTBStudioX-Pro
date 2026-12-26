@@ -254,3 +254,11 @@ does not repair the legacy GLSL same-dispatch race or prove GPU parity.
 - Added flat-ground and sloped-ground checks, tangent-plane orthogonality, friction-circle saturation, zero-grip behaviour and invalid-input rejection.
 - The first test draft incorrectly expected zero world-X force even though the requested lateral force lies along the world-X tangent on flat ground. Corrected the assertion to verify both tangent components and total force magnitude. Isolated strict GCC C++17/C++20 harness now compiles and passes.
 - This is a force-basis/friction-limit primitive, not a full tire relaxation/contact-patch/combined-slip dynamics model. The full combined repository test suite and MSVC runner remain outstanding.
+
+## 3D chassis contact wrench — 2026-12-26
+
+- Added `compute_contact_wrench`, converting a world-space contact force at a terrain/wheel contact point into chassis force and torque using `tau = (contact - centre_of_mass) cross force`.
+- Uses an explicit right-handed cross-product convention and rejects non-finite input or overflowed torque transactionally.
+- Tests cover an axis-aligned wheel force with expected pitch moment, zero lever arm, a general non-axis-aligned cross product and non-finite input.
+- The first general-vector test had an inverted X-component expectation. Corrected it to `tau_x = r_y F_z - r_z F_y`; isolated strict GCC C++17/C++20 tests now pass.
+- This computes a contact wrench only; it does not integrate a 6-DOF chassis or resolve contact impulses.
