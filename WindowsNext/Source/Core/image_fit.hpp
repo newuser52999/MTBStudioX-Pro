@@ -10,8 +10,29 @@ inline bool fit_image(double iw,double ih,double vw,double vh,FitMode mode,FitRe
  if(!std::isfinite(iw)||!std::isfinite(ih)||!std::isfinite(vw)||!std::isfinite(vh)||iw<=0||ih<=0||vw<=0||vh<=0)return false;
  FitResult r;
  if(mode==FitMode::stretch){r.destination={0,0,vw,vh};}
- else if(mode==FitMode::contain){double s=(std::min)(vw/iw,vh/ih);double w=iw*s,h=ih*s;r.destination={(vw-w)*0.5,(vh-h)*0.5,w,h};}
- else if(mode==FitMode::cover){r.destination={0,0,vw,vh};double imageAspect=iw/ih,viewAspect=vw/vh;if(imageAspect>viewAspect){double visible=viewAspect/imageAspect;r.source={(1-visible)*0.5,0,visible,1};}else{double visible=imageAspect/viewAspect;r.source={0,(1-visible)*0.5,1,visible};}}
+ else if(mode==FitMode::contain||mode==FitMode::cover){
+  // Scale mantissas separately so intermediate aspect ratios or scale factors
+  // cannot overflow or underflow when the final rectangle is representable.
+  const auto ratio=[](double a,double b,double c,double d){
+   int ea=0,eb=0,ec=0,ed=0;
+   const double ma=std::frexp(a,&ea),mb=std::frexp(b,&eb);
+   const double mc=std::frexp(c,&ec),md=std::frexp(d,&ed);
+   return std::scalbn((ma*mb)/(mc*md),ea+eb-ec-ed);
+  };
+  const double aspect=ratio(vw,ih,vh,iw);
+  if(mode==FitMode::contain){
+   const double w=aspect<=1.0?vw:(std::min)(vw,ratio(vh,iw,ih,1.0));
+   const double h=aspect<1.0?(std::min)(vh,ratio(vw,ih,iw,1.0)):vh;
+   r.destination={(vw-w)*0.5,(vh-h)*0.5,w,h};
+  }else{
+   r.destination={0,0,vw,vh};
+   if(aspect<=1.0){r.source={(1-aspect)*0.5,0,aspect,1};}
+   else{
+    const double visible=(std::min)(1.0,ratio(vh,iw,vw,ih));
+    r.source={0,(1-visible)*0.5,1,visible};
+   }
+  }
+ }
  else return false;
  if(!std::isfinite(r.destination.x)||!std::isfinite(r.destination.y)||
     !std::isfinite(r.destination.width)||!std::isfinite(r.destination.height)||
