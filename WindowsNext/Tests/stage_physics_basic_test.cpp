@@ -103,8 +103,8 @@ int main(){
         scaled_wall.visual.id=902;
         scaled_wall.visual.bounds={0.5*scale,-scale,scale,3.0*scale};
         if(!scaled_world.add(scaled_wall))return 35;
-        const stage::scene2d::Bounds from{-scale,0,scale,scale};
-        const stage::scene2d::Bounds desired{scale,0,scale,scale};
+        const scene2d::Bounds from{-scale,0,scale,scale};
+        const scene2d::Bounds desired{scale,0,scale,scale};
         stage::PhysicsBridge::CharacterResolution scaled_result;
         if(!bridge.resolve_character_motion(scaled_world,12,from,desired,1.0/60.0,scaled_result)||
            !scaled_result.hit_right||
