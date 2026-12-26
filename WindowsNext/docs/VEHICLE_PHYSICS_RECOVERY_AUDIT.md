@@ -229,3 +229,11 @@ does not repair the legacy GLSL same-dispatch race or prove GPU parity.
 - Tests cover a known planar slope with analytically expected normal, interpolation at a cell centre, the final grid corner, out-of-bounds rejection, invalid spacing, null storage and NaN sample rejection.
 - This is a heightfield sampling primitive only. It does not yet implement wheel ray/sweep contact, suspension travel constraints, frictional contact impulses, triangle-mesh collision, deformable terrain or asynchronous streaming.
 - The combined standalone vehicle reference suite has not yet been run after recent yaw control, traction allocation and terrain sampling additions. Strict MSVC C++17/C++20 execution on Windows remains outstanding.
+
+## Heightfield wheel-contact reference — 2026-12-26
+
+- Added a wheel-vs-heightfield vertical contact evaluator using sampled terrain height and analytic terrain normal.
+- Computes wheel-bottom penetration from centre height and radius; when penetrating, calculates a non-negative spring/damper normal load. Airborne wheels return a valid no-contact, zero-load result.
+- Validates wheel geometry, stiffness/damping and all kinematic inputs; output is committed only after finite calculations.
+- Tests cover known penetration/load, terrain-normal propagation, airborne/no-load behaviour, negative damping-load clamping and invalid-radius transactional rejection.
+- This is a reduced vertical contact reference. It is not a full wheel raycast/sweep, tire patch, friction impulse, suspension arm geometry or rigid-body contact solver.
