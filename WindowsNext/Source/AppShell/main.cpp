@@ -622,6 +622,15 @@ static bool temporal_preview_self_test(){
      preview.temporal_active()&&preview.render_width()==48&&preview.render_height()==32;
  }
  if(ok)ok=temporal_pixel_check(warp,preview.resolved_after_fence());
+ if(ok){
+  // Retain the previous 48x32 target and sprite cache across a fresh, smaller chain.
+  view.stop();
+  const std::vector<mtb::sprites::RenderSprite> overlay{{{1,{1,1,16,16},{0,0,1,1,1,0}},1,0,0,1,1}};
+  ok=view.start(warp,window,32,24,DXGI_FORMAT_R10G10B10A2_UNORM)&&!view.last_signal()&&
+     preview.stage_frame(view,warp,background,{0,0},1.,scene,{},{},32,24,false,overlay)&&
+     preview.temporal_active()&&preview.render_width()==16&&preview.render_height()==12&&
+     view.last_signal()>=2&&view.last_signal()==view.completed_signal();
+ }
  if(view.frame_ready()||!warp.active())preview.reset_after_fence();
  view.stop();DestroyWindow(window);return ok;
 }
@@ -3791,7 +3800,7 @@ static LRESULT CALLBACK proc_impl(HWND w,UINT m,WPARAM a,LPARAM b){
        hardware_line.find(L"NPU: ")!=std::wstring::npos&&shown.find(L"Hardware: ")!=std::wstring::npos;
     window_self_test_runner.note(mtb::text::wide_to_utf8(hardware_line));
     const bool temporal_ok=temporal_preview_self_test();
-    window_self_test_runner.note(temporal_ok?"WARP HDR temporal 48x32 to 96x64: four frames and pixel readback passed":"WARP HDR temporal failed");
+    window_self_test_runner.note(temporal_ok?"WARP HDR temporal 48x32 to 96x64: four frames, pixel readback and smaller chain restart passed":"WARP HDR temporal failed");
     ok=ok&&temporal_ok;
 #ifdef MTB_PREVIEW_DXR
     if(mtb::graphics::preview_dxc_module()){

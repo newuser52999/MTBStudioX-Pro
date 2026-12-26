@@ -48,10 +48,9 @@ class CharacterPreview {
   const UINT w=graphics::preview_side(UINT(d.Width),scale_),h=graphics::preview_side(d.Height,scale_);
   if(!w||!h)return false;
   if(w==scene_frame_.width()&&h==scene_frame_.height())return true;
+  if(!viewport.ensure_retirement_fence(device))return false;
   const auto signal=viewport.last_signal(),completed=viewport.completed_signal();
-  if(completed!=signal)return false;
   const bool fits=scene_frame_.width()<=d.Width&&scene_frame_.height()<=d.Height;
-  if(!signal&&fits)return true; // First frame on a new chain, no retirement fence yet.
   const auto now=GetTickCount64();
   if(fits&&now<retry_after_)return true;
   if(!temporal_.release(viewport,budget_.get()))return false;

@@ -230,6 +230,11 @@ int main() {
         snap.live_gpu_budget_bytes = 100;
         CHECK(budget.reserve(snap, 80));
         CHECK(budget.commit(old, 5, 5) && !old && budget.live_bytes() == 80);
+        old=std::make_unique<int>(2);
+        CHECK(budget.reserve(snap, 40));
+        CHECK(!budget.commit(old, 0, 0) && old && budget.live_bytes()==80);
+        CHECK(budget.reserve(snap, 40));
+        CHECK(budget.commit(old, 1, 1) && !old && budget.live_bytes()==40);
         budget.reset_after_fence();
         CHECK(budget.live_bytes() == 0);
     }

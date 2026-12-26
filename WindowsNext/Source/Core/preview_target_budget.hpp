@@ -13,7 +13,6 @@ inline unsigned preview_side(unsigned side, float scale) noexcept {
 template<class Resource>
 class PreviewTargetBudget {
     memory::MtbUmaMemoryManager ledger_;
-    gpu::FenceRetirementQueue<Resource> queue_;
     std::optional<gpu::UmaTicket> active_, candidate_;
     bool initialized_ = false;
     std::uint64_t next_ = 1;
@@ -61,10 +60,15 @@ public:
     bool commit(Resource& old, std::uint64_t signal, std::uint64_t completed) {
         if (!candidate_) return false;
         if (active_) {
+            // Every previous retirement was collected synchronously. A new
+            // viewport can start at fence 1 again, so never compare fence
+            // values across independent swap-chain lifetimes.
+            gpu::FenceRetirementQueue<Resource> queue;
+            if (!signal && !completed) { cancel(); return false; }
             if (!signal || completed != signal ||
-                queue_.note_signalled(signal) != gpu::SignalStatus::Accepted ||
-                queue_.retire(signal, old, active_, &ledger_) != gpu::RetireStatus::Accepted) return false;
-            auto result = queue_.collect(completed, &ledger_);
+                queue.note_signalled(signal) != gpu::SignalStatus::Accepted ||
+                queue.retire(signal, old, active_, &ledger_) != gpu::RetireStatus::Accepted) return false;
+            auto result = queue.collect(completed, &ledger_);
             if (result.released != 1 || result.uma_release_failures) return false;
         }
         active_ = candidate_;

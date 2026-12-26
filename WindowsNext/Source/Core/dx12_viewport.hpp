@@ -109,6 +109,14 @@ public:
  D3D12_CPU_DESCRIPTOR_HANDLE back_buffer_rtv()const{
   D3D12_CPU_DESCRIPTOR_HANDLE h{};if(!chain_||!rtv_)return h;
   h=rtv_->GetCPUDescriptorHandleForHeapStart();h.ptr+=SIZE_T(chain_->GetCurrentBackBufferIndex())*stride_;return h;}
+ // A restarted swap chain has a fresh fence, even if an old scene survives.
+ // Establish a real completion point before replacing that scene.
+ bool ensure_retirement_fence(Dx12Device& d){
+  if(!frame_ready()||!d.active())return false;
+  if(!fence_.last_signalled()&&!fence_.wait_idle(d)){failed_=true;return false;}
+  const auto done=fence_.completed_value();
+  return done!=UINT64_MAX&&done!=0&&done==fence_.last_signalled();
+ }
  UINT64 last_signal()const{return fence_.last_signalled();}
  UINT64 completed_signal()const{return fence_.completed_value();}
  bool frame_ready()const{return active()&&!failed_;}
