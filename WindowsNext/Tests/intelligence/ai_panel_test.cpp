@@ -232,6 +232,19 @@ struct NativePicker {
  ULONGLONG start=GetTickCount64();
  bool seen=false,sent=false,timed_out=false;
  static inline thread_local NativePicker* active=nullptr;
+ static BOOL CALLBACK find_edit(HWND child,LPARAM result){
+  wchar_t kind[32]{};
+  GetClassNameW(child,kind,32);
+  if(lstrcmpiW(kind,L"Edit")!=0||!IsWindowVisible(child))return TRUE;
+  // Modern common dialogs nest edt1 inside the file-name combo (cmb13).
+  for(HWND w=child;w&&w!=GetAncestor(child,GA_ROOT);w=GetParent(w)){
+   if(GetDlgCtrlID(w)==0x47c||GetDlgCtrlID(w)==0x480){
+    *reinterpret_cast<HWND*>(result)=child;
+    return FALSE;
+   }
+  }
+  return TRUE;
+ }
  static void CALLBACK tick(HWND,UINT,UINT_PTR,DWORD){
   auto* p=active;
   if(!p)return;
@@ -249,11 +262,16 @@ struct NativePicker {
   if(lstrcmpW(title,p->caption)!=0||p->sent||!IsWindowVisible(dialog))return;
   if(!p->seen){p->seen=true;return;}
   if(!p->file.empty()){
-   // edt1 is the standard file-name control in Explorer-style common dialogs.
-   SendMessageW(dialog,CDM_SETCONTROLTEXT,0x480,reinterpret_cast<LPARAM>(p->file.c_str()));
+   HWND edit=nullptr;
+   EnumChildWindows(dialog,find_edit,reinterpret_cast<LPARAM>(&edit));
+   if(!edit)return;
+   SetFocus(edit);
+   if(!SetWindowTextW(edit,p->file.c_str()))return;
   }
+  const auto button=GetDlgItem(dialog,p->file.empty()?IDCANCEL:IDOK);
+  if(!button||!IsWindowEnabled(button))return;
   p->sent=true;
-  PostMessageW(dialog,WM_COMMAND,p->file.empty()?IDCANCEL:IDOK,0);
+  PostMessageW(button,BM_CLICK,0,0);
  }
  static void choose(Host& host,int button,const fs::path& path){
   NativePicker picker{host.window,path,button==Panel::ImportData?
@@ -261,11 +279,14 @@ struct NativePicker {
   check(host.enabled(button),"native picker unavailable");
   const auto timer=SetTimer(nullptr,0,180,&tick);
   check(timer!=0,"native picker timer");
+  std::cout<<(path.empty()?"Cancel ":"Accept ")<<(button==Panel::ImportData?"Open":"Save As")<<std::endl;
   active=&picker;
   host.click(button);
   active=nullptr;
   KillTimer(nullptr,timer);
-  check(picker.seen&&picker.sent&&!picker.timed_out,
+  check(picker.seen,"native dialog title not found");
+  check(picker.sent,"native filename edit or button unavailable");
+  check(!picker.timed_out,
         button==Panel::ImportData?"native Open did not respond":"native Save As did not respond");
  }
 };
