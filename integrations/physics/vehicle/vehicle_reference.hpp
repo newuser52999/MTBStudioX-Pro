@@ -459,6 +459,8 @@ struct ChassisRigidBodyState {
 struct ChassisRigidBodyParameters {
  double mass=1500.0;
  double inertia_x=500.0,inertia_y=1200.0,inertia_z=1400.0;
+ // Symmetric products of inertia in body coordinates.
+ double inertia_xy=0.0,inertia_xz=0.0,inertia_yz=0.0;
  double gravity_x=0.0,gravity_y=-9.80665,gravity_z=0.0;
 };
 struct ChassisVector3 { double x=0.0,y=0.0,z=0.0; };
@@ -482,10 +484,16 @@ inline bool integrate_chassis_rigid_body(ChassisRigidBodyState& state,
                                          double dt) noexcept {
  const double values[]={state.x,state.y,state.z,state.vx,state.vy,state.vz,
   state.qx,state.qy,state.qz,state.qw,state.wx,state.wy,state.wz,
-  p.mass,p.inertia_x,p.inertia_y,p.inertia_z,p.gravity_x,p.gravity_y,p.gravity_z,
-  wrench.force_x,wrench.force_y,wrench.force_z,wrench.torque_x,wrench.torque_y,wrench.torque_z,dt};
+  p.mass,p.inertia_x,p.inertia_y,p.inertia_z,p.inertia_xy,p.inertia_xz,p.inertia_yz,
+  p.gravity_x,p.gravity_y,p.gravity_z,wrench.force_x,wrench.force_y,wrench.force_z,
+  wrench.torque_x,wrench.torque_y,wrench.torque_z,dt};
  for(double v:values)if(!std::isfinite(v))return false;
  if(p.mass<=0.0||p.inertia_x<=0.0||p.inertia_y<=0.0||p.inertia_z<=0.0||dt<=0.0||dt>0.05)return false;
+ const double minor=p.inertia_x*p.inertia_y-p.inertia_xy*p.inertia_xy;
+ const double determinant=p.inertia_x*(p.inertia_y*p.inertia_z-p.inertia_yz*p.inertia_yz)
+  -p.inertia_xy*(p.inertia_xy*p.inertia_z-p.inertia_xz*p.inertia_yz)
+  +p.inertia_xz*(p.inertia_xy*p.inertia_yz-p.inertia_xz*p.inertia_y);
+ if(!std::isfinite(minor)||!std::isfinite(determinant)||minor<=0.0||determinant<=0.0)return false;
  const double qnorm=std::hypot(std::hypot(state.qx,state.qy),std::hypot(state.qz,state.qw));
  if(!std::isfinite(qnorm)||qnorm<=1e-12)return false;
  const double qx=state.qx/qnorm,qy=state.qy/qnorm,qz=state.qz/qnorm,qw=state.qw/qnorm;
@@ -497,11 +505,21 @@ inline bool integrate_chassis_rigid_body(ChassisRigidBodyState& state,
  const ChassisVector3 torque_body=chassis_rotate({wrench.torque_x,wrench.torque_y,wrench.torque_z},
                                                   -qx,-qy,-qz,qw);
  const ChassisVector3 omega{state.wx,state.wy,state.wz};
- const ChassisVector3 angular_momentum{p.inertia_x*omega.x,p.inertia_y*omega.y,p.inertia_z*omega.z};
+ const ChassisVector3 angular_momentum{
+  p.inertia_x*omega.x+p.inertia_xy*omega.y+p.inertia_xz*omega.z,
+  p.inertia_xy*omega.x+p.inertia_y*omega.y+p.inertia_yz*omega.z,
+  p.inertia_xz*omega.x+p.inertia_yz*omega.y+p.inertia_z*omega.z};
  const ChassisVector3 gyro=chassis_cross(omega,angular_momentum);
- next.wx+=(torque_body.x-gyro.x)/p.inertia_x*dt;
- next.wy+=(torque_body.y-gyro.y)/p.inertia_y*dt;
- next.wz+=(torque_body.z-gyro.z)/p.inertia_z*dt;
+ const ChassisVector3 rhs{torque_body.x-gyro.x,torque_body.y-gyro.y,torque_body.z-gyro.z};
+ const double inv00=(p.inertia_y*p.inertia_z-p.inertia_yz*p.inertia_yz)/determinant;
+ const double inv01=(p.inertia_xz*p.inertia_yz-p.inertia_xy*p.inertia_z)/determinant;
+ const double inv02=(p.inertia_xy*p.inertia_yz-p.inertia_xz*p.inertia_y)/determinant;
+ const double inv11=(p.inertia_x*p.inertia_z-p.inertia_xz*p.inertia_xz)/determinant;
+ const double inv12=(p.inertia_xy*p.inertia_xz-p.inertia_x*p.inertia_yz)/determinant;
+ const double inv22=minor/determinant;
+ next.wx+=(inv00*rhs.x+inv01*rhs.y+inv02*rhs.z)*dt;
+ next.wy+=(inv01*rhs.x+inv11*rhs.y+inv12*rhs.z)*dt;
+ next.wz+=(inv02*rhs.x+inv12*rhs.y+inv22*rhs.z)*dt;
  const ChassisVector3 omega_world=chassis_rotate({next.wx,next.wy,next.wz},qx,qy,qz,qw);
  const double half=0.5*dt;
  next.qx=qx+half*( omega_world.x*qw+omega_world.y*qz-omega_world.z*qy);
