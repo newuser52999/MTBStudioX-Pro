@@ -275,6 +275,31 @@ int main(){
   assert(out.requested_yaw_moment==before.requested_yaw_moment&&
          out.requested_left_torque_delta==before.requested_left_torque_delta);
  }
+ // End-to-end yaw request is constrained by individual tire grip before actuation.
+ {
+  YawStabilityActuationInput in;
+  in.state={10.0,.6,-10.0,0.0,true};
+  in.left_torque=100;in.right_torque=100;
+  in.maximum_left_delta=100;
+  in.left_normal_load=100;in.right_normal_load=1000;
+  in.friction_coefficient=1.0;
+  YawStabilityActuationOutput out{};
+  assert(compute_traction_limited_yaw_actuation(in,out));
+  assert(out.controller.requested_yaw_moment>0);
+  assert(out.vectoring.applied_left_delta<0);
+  assert(near(out.vectoring.left_torque+out.vectoring.right_torque,200));
+  assert(std::abs(out.vectoring.left_torque)<=33.0+1e-10);
+  assert(std::abs(out.vectoring.right_torque)<=330.0+1e-10);
+  assert(out.achieved_yaw_moment>0);
+  assert(out.achieved_yaw_moment<out.controller.requested_yaw_moment);
+  assert(out.unmet_yaw_moment>0);
+  // Invalid grip input must not partially overwrite the actuation result.
+  const auto before=out;
+  in.left_normal_load=-1;
+  assert(!compute_traction_limited_yaw_actuation(in,out));
+  assert(out.achieved_yaw_moment==before.achieved_yaw_moment&&
+         out.unmet_yaw_moment==before.unmet_yaw_moment);
+ }
  // Center differential transfers torque toward the slower axle, preserving total torque.
  {
   CenterDifferentialOutput out{99,99,99};
