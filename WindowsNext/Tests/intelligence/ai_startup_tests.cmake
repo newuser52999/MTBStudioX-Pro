@@ -65,3 +65,7 @@ if(WIN32)
   target_compile_definitions(ai_radeon_uma_test PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
 endif()
 add_test(NAME ai_radeon_uma_test COMMAND ai_radeon_uma_test)
+
+if(NOT TARGET mtb_direct_data)
+  add_subdirectory("${CMAKE_CURRENT_LIST_DIR}/../../Tools/DirectData" "${CMAKE_CURRENT_BINARY_DIR}/DirectData")
+endif()

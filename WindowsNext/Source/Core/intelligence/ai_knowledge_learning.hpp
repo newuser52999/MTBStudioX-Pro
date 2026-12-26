@@ -245,6 +245,14 @@ class EnhancedKnowledgeBase final {
     return true;
   }
 public:
+  bool copy_by_id(std::string_view id, KnowledgeEntry& result) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    for (const auto& entry : entries_) {
+      if (entry.id == id) { result = entry; return true; }
+    }
+    return false;
+  }
+
   bool upsert(const KnowledgeEntry& e) {
     if (!valid(e)) return false;
     std::lock_guard<std::mutex> lock(mutex_);
