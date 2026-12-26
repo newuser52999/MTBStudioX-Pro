@@ -56,5 +56,50 @@ int main(){
  const float good[]={0.25f,0.25f,0.25f,0.25f};
  if(!safe.play({bad,4,48000,1}).valid()||!safe.play({good,4,48000,1}).valid())return 26;
  if(!safe.mix(out.data(),4,48000,1)||out[0]!=0.25f||out[1]!=0.25f||out[2]!=0.25f||out[3]!=0.5f)return 27;
+ // Exercise the opt-in spatial path through the real mixer, not a second mixer.
+ AudioMixer spatial;
+ const auto direction=spatial_stereo({},{1,1e-10,0},{1,0,0},1,0);
+ if(!direction||direction->left<=0||direction->mixer_pan!=1)return 30;
+ const float point[]={0.5f};
+ const AudioClipView mono{point,1,48000,1};
+ // The legacy gain/pan conversion loses the quiet channel.
+ if(!spatial.play(mono,AudioBus::Effects,direction->mixer_gain,direction->mixer_pan).valid()||
+    !spatial.mix(out.data(),1,48000,2)||out[0]!=0)return 31;
+ auto sp=spatial.play_spatial(mono,*direction,AudioBus::Effects,true);
+ if(!sp.valid()||!spatial.mix(out.data(),1,48000,2)||
+    out[0]!=point[0]*direction->left||out[1]!=point[0]*direction->right)return 32;
+ if(!spatial.set_bus_gain(AudioBus::Effects,0.5f)||!spatial.set_master_gain(0.5f)||
+    !spatial.set_bus_gain(AudioBus::Master,0.5f))return 33;
+ if(!spatial.mix(out.data(),1,48000,2)||out[0]!=point[0]*0.125f*direction->left||
+    out[1]!=point[0]*0.125f*direction->right)return 34;
+ const SpatialStereo changed{0.25f,0.75f,0,0};
+ auto invalid=changed;invalid.left=std::numeric_limits<float>::quiet_NaN();
+ if(spatial.set_spatial(sp,invalid)||!spatial.set_spatial(sp,changed)||
+    !spatial.mix(out.data(),1,48000,1)||out[0]!=0.03125f)return 35;
+ if(!spatial.stop(sp)||spatial.set_spatial(sp,changed)||
+    spatial.play_spatial({clip.data(),4,48000,2},changed).valid()||
+    spatial.play_spatial(mono,invalid).valid())return 36;
+ // Slot reuse must restore ordinary balance and reject the stale handle.
+ auto ordinary=spatial.play(mono,AudioBus::Effects,1,0,true);
+ if(!ordinary.valid()||spatial.set_spatial(sp,changed)||spatial.set_spatial(ordinary,changed)||
+    !spatial.mix(out.data(),1,48000,2)||out[0]!=0.0625f||out[1]!=0.0625f||
+    !spatial.stop(ordinary))return 37;
+ auto owned=std::make_shared<const std::array<float,1>>(std::array<float,1>{0.5f});
+ std::weak_ptr<const std::array<float,1>> lifetime=owned;
+ if(!spatial.play_spatial({owned->data(),1,48000,1},changed,AudioBus::Effects,false,owned).valid())return 38;
+ owned.reset();
+ if(lifetime.expired()||!spatial.mix(out.data(),1,48000,2)||!lifetime.expired()||
+    out[0]!=0.015625f||out[1]!=0.046875f)return 39;
+ for(unsigned i=0;i<64;++i)if(!spatial.play_spatial(mono,changed,AudioBus::Effects,true).valid())return 40;
+ if(spatial.play_spatial(mono,changed).valid()||spatial.active_voices()!=64)return 41;
+ spatial.stop_all();
+ AudioStreamBuffer fresh_stream(2,1);
+ if(fresh_stream.push(point,1)!=1)return 42;
+ if(!spatial.play_stream(fresh_stream,48000,AudioBus::Effects).valid()||
+    !spatial.streams_ready(1)||spatial.streams_ready(2))return 44;
+ fresh_stream.finish();
+ if(!spatial.streams_ready(2)||
+    !spatial.mix(out.data(),1,48000,2)||out[0]!=0.0625f||out[1]!=0.0625f)return 43;
+ std::puts("Audio mixer legacy and spatial regression passed");
  return 0;
 }

@@ -41,12 +41,21 @@ class MediaTimelineMixerSink final:public mtb::sim_make::MediaAudioSink {
   }
   // Insert the owner before publishing its buffer to the mixer.
   auto it=voices_.emplace(clip_id,std::move(voice)).first;
-  auto& slot=it->second;
-  if(slot.player){
+  if(it->second.player){
+   auto& slot=it->second;
    slot.handle=mixer_->play_stream(slot.player->buffer(),slot.player->sample_rate(),bus_,gain_);
   }else{
    AudioClipView view{};
-   if(resolver_&&resolver_(asset_id,view)&&view.valid()&&
+   // Reserve the ID against a recursive start. Decoder callbacks may
+   // throw, stop playback, or rehash voices_ by queuing another clip.
+   bool resolved=false;
+   try{resolved=resolver_&&resolver_(asset_id,view);}
+   catch(...){resolved=false;}
+   it=voices_.find(clip_id);
+   // Cancellation removed our pending entry. A valid handle belongs to
+   // a replacement and must not be overwritten or stopped here.
+   if(it==voices_.end()||it->second.handle.valid())return false;
+   if(resolved&&view.valid()&&
       position_ms<=(std::numeric_limits<std::uint64_t>::max)()/view.sample_rate){
     const auto frame=position_ms*view.sample_rate/1000u;
     // A callback can span the trim point before the next UI timer tick.
@@ -55,10 +64,10 @@ class MediaTimelineMixerSink final:public mtb::sim_make::MediaAudioSink {
      const auto end=end_ms*view.sample_rate/1000u;
      if(end<view.frames)view.frames=static_cast<std::size_t>(end);
     }
-    if(frame<view.frames)slot.handle=mixer_->play_from(view,static_cast<std::size_t>(frame),bus_,gain_,0.0f,false);
+    if(frame<view.frames)it->second.handle=mixer_->play_from(view,static_cast<std::size_t>(frame),bus_,gain_,0.0f,false);
    }
   }
-  if(slot.handle.valid())return true;
+  if(it->second.handle.valid())return true;
   voices_.erase(it);
   return false;
  }
@@ -104,7 +113,7 @@ public:
  }
  bool seek(std::uint64_t clip_id,std::uint64_t source_position_ms)override{
   const auto found=voices_.find(clip_id);
-  if(found==voices_.end()||!mixer_)return false;
+  if(found==voices_.end()||!mixer_||!found->second.handle.valid())return false;
   const auto asset_id=found->second.asset_id;
   const auto end_ms=found->second.end_ms;
   mixer_->stop(found->second.handle);
