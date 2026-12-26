@@ -266,6 +266,35 @@ inline bool step_wheel_assist(const WheelAssistParameters& p,const WheelAssistIn
  state=next;
  return true;
 }
+struct TorqueVectoringOutput {
+ double left_wheel_torque=0.0,right_wheel_torque=0.0;
+ double achieved_yaw_moment=0.0;
+ bool saturated=false;
+};
+// Positive yaw moment means right wheel longitudinal force exceeds left.
+// Wheel torques are split about the axle mean; saturation preserves total axle
+// torque while limiting the requested left/right difference.
+inline bool split_axle_torque_for_yaw(double axle_torque,double desired_yaw_moment,
+                                      double wheel_radius,double track_width,
+                                      double max_abs_wheel_torque,
+                                      TorqueVectoringOutput& out) noexcept {
+ if(!std::isfinite(axle_torque)||!std::isfinite(desired_yaw_moment)||
+    !std::isfinite(wheel_radius)||wheel_radius<=0.0||
+    !std::isfinite(track_width)||track_width<=0.0||
+    !std::isfinite(max_abs_wheel_torque)||max_abs_wheel_torque<0.0)return false;
+ const double half=axle_torque*.5;
+ if(!std::isfinite(half)||std::abs(half)>max_abs_wheel_torque)return false;
+ const double desired_difference=desired_yaw_moment*(2.0*wheel_radius/track_width);
+ if(!std::isfinite(desired_difference))return false;
+ const double max_difference=2.0*(max_abs_wheel_torque-std::abs(half));
+ const double actual_difference=std::clamp(desired_difference,-max_difference,max_difference);
+ const double left=half-actual_difference*.5;
+ const double right=half+actual_difference*.5;
+ const double yaw=actual_difference*track_width/(2.0*wheel_radius);
+ if(!std::isfinite(left)||!std::isfinite(right)||!std::isfinite(yaw))return false;
+ out={left,right,yaw,actual_difference!=desired_difference};
+ return true;
+}
 struct VehicleLoadTransferParameters {
  double mass=1500.0, gravity=9.80665, wheelbase=2.7, cg_height=0.55;
  double front_track=1.6, rear_track=1.6;
