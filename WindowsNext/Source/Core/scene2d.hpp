@@ -18,9 +18,9 @@ struct Bounds {
   const auto before_end=[](double start,double extent,double other){
    const double end=start+extent;
    if(other!=end)return other<end;
-   const double large=std::abs(start)>=extent?start:extent;
-   const double small=std::abs(start)>=extent?extent:start;
-   return small-(end-large)>0;
+   const double larger_term=std::abs(start)>=extent?start:extent;
+   const double smaller_term=std::abs(start)>=extent?extent:start;
+   return smaller_term-(end-larger_term)>0;
   };
   return before_end(x,width,b.x)&&before_end(b.x,b.width,x)&&
          before_end(y,height,b.y)&&before_end(b.y,b.height,y);

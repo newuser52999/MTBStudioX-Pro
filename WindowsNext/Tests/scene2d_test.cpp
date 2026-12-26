@@ -1,5 +1,16 @@
-#include "../Source/Core/scene2d.hpp"
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstddef>
+#include <vector>
 #include <limits>
+// Emulate the Windows RPC header's small macro even on non-Windows CI.
+#pragma push_macro("small")
+#undef small
+#define small char
+#include "../Source/Core/scene2d.hpp"
+static_assert(sizeof(small)==sizeof(char), "scene2d must preserve the RPC macro");
+#pragma pop_macro("small")
 int main(){
  using namespace mtb::scene2d;
  Scene s;
