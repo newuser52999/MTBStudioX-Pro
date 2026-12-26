@@ -213,3 +213,10 @@ does not repair the legacy GLSL same-dispatch race or prove GPU parity.
 - Tests cover forward/reverse target direction, moment saturation, torque-shift sign, disabled mode and invalid-geometry rejection.
 - This is a supervisory reference, not a validated ESC/ESP system. It has no vehicle yaw inertia model, sideslip estimator, tire-force observer, steering actuator dynamics, brake-by-wire controller or closed-loop vehicle validation.
 - The latest combined reference suite has not yet been executed after yaw-control additions. The strict MSVC C++17/C++20 runner remains the Windows acceptance step.
+
+## Traction allocator zero-preference correction — 2026-12-26
+
+- Code review found that the allocator counted capacity on wheels whose preferred share was exactly zero. If all positive-share wheels saturated while zero-share wheels still had capacity, the remaining demand could reach a zero active-weight set and fail.
+- Corrected the allocation domain: only wheels with strictly positive preferred share contribute to allocatable capacity or participate in weighted water-filling. Zero-share wheels receive exactly zero torque by design; demand beyond the preferred wheels' combined capacity is reported as unmet rather than silently re-routed against policy.
+- Added a regression with four available wheels but a preference vector of [1,0,0,0]; only the first wheel is used, its capacity is respected, and the remainder is reported unmet.
+- This is a policy-preserving fix, not a fallback-to-all-wheels strategy. Callers that want fallback redistribution must provide positive preference weights for those wheels.
