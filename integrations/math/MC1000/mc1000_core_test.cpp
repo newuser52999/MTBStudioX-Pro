@@ -1,4 +1,5 @@
 #include "mc1000_core.hpp"
+#include <algorithm>
 #include <array>
 #include <cassert>
 #include <cmath>
