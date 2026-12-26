@@ -22,6 +22,20 @@ int main()
     assert(!path_is_within("Assets/a.png", root));                   // relative against absolute
     assert(!path_is_within({}, root));
 
+    // Relative paths are lexical only: unresolved parent prefixes cannot
+    // be cancelled against unrelated components to prove containment.
+    if (path_is_within("file", "../root")) return 1;
+    if (path_is_within("../file", "../../root")) return 2;
+    if (path_is_within("file", {}) || path_is_within({}, {})) return 3;
+    if (path_is_within({}, ".")) return 4;
+    if (!path_is_within("../root/Assets/a.png", "../root") ||
+        !path_is_within("../../root/a.png", "../../root") ||
+        !path_is_within("root/a.png", "root") ||
+        !path_is_within("a.png", ".")) return 5;
+    if (path_is_within("../../root/a.png", "../root") ||
+        path_is_within("../other/a.png", "../root") ||
+        path_is_within("root/../../file", "root")) return 6;
+
     // A link inside the project that points outside is caught once canonical.
     const auto base = fs::canonical(fs::temp_directory_path()) /
         ("mtb_within_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
