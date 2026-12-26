@@ -245,6 +245,27 @@ int main(){
   assert(!apply_axle_torque_vectoring(in,out));
   assert(out.left_torque==7&&out.right_torque==8&&out.yaw_moment==10);
  }
+ // Yaw-rate stability controller produces bounded, directionally consistent vectoring requests.
+ {
+  YawStabilityParameters p;
+  YawStabilityOutput out{};
+  assert(compute_yaw_stability_request(p,{10.0,.2,0.0,0.0,true},out));
+  assert(out.desired_yaw_rate>0&&out.yaw_rate_error>0);
+  assert(out.requested_yaw_moment>0&&out.requested_left_torque_delta<0);
+  assert(compute_yaw_stability_request(p,{100.0,.6,-10.0,0.0,true},out));
+  assert(near(out.requested_yaw_moment,p.maximum_yaw_moment));
+  assert(near(std::abs(out.requested_left_torque_delta),
+              p.maximum_yaw_moment*p.wheel_radius/p.track_width));
+  assert(compute_yaw_stability_request(p,{-10.0,.2,0.0,0.0,true},out));
+  assert(out.desired_yaw_rate<0);
+  assert(compute_yaw_stability_request(p,{10.0,.2,1.0,2.0,false},out));
+  assert(out.requested_yaw_moment==0&&out.requested_left_torque_delta==0);
+  const auto before=out;
+  p.wheelbase=0;
+  assert(!compute_yaw_stability_request(p,{10.0,.2,0.0,0.0,true},out));
+  assert(out.requested_yaw_moment==before.requested_yaw_moment&&
+         out.requested_left_torque_delta==before.requested_left_torque_delta);
+ }
  // Center differential transfers torque toward the slower axle, preserving total torque.
  {
   CenterDifferentialOutput out{99,99,99};
