@@ -39,3 +39,9 @@ The panel and CLI stream the file into a private temporary SQLite database with 
 The database stores each distinct knowledge body once plus a recovery copy per object. This can recover an individual damaged payload, not a destroyed database. Checksums detect accidental damage. SQLite provides rollback journaling. The RAM cache adapts within a 256 KiB to 2 MiB target and SQLite requests a 16 MiB mapping window. Only selected records are decoded.
 
 The panel shows 100 IDs at a time. Next continues from the last ID. Clear the search box and press Find to restart. Find searches across pages and returns up to 100 ranked matches. Local AI applies studio and verification filters and reranks a bounded candidate set using BM25. MSVC links Windows SQLite. Other desktop builds need a local SQLite library.
+
+## Optional local answer check
+
+With an existing offline model server, run `ai_direct_data_test --live-quality http://127.0.0.1:18830 MODEL_ID` using its loopback port and exact advertised ID. Windows uses WinHTTP. Linux requires a local libcurl development installation and the CMake option `-DMTB_QUALITY_CURL=ON`. Nothing starts or fetches a model. Use a local-only server with remote forwarding disabled.
+
+This opt-in test imports one synthetic 1.32 MB atlas into a temporary store and reopens it. Four questions require exact values from the beginning, a block boundary, the middle and a later passage sharing common words with the first block. Two require UNKNOWN for missing or out-of-scope facts. The test rejects fallback answers and checks what evidence reached the provider. It measures exact lookup and abstention on this fixture. Standard CI tests retrieval and prompt construction without requiring weights.
