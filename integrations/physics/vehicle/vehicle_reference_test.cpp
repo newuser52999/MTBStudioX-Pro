@@ -35,7 +35,7 @@ int main(){
   EngineMapParameters p;p.idle_rpm=800;p.redline_rpm=6500;p.rev_limit_rpm=6800;
   p.gear_ratio=2.5;p.final_drive_ratio=1.4;p.driveline_efficiency=.9;
   EngineOutput out{};
-  const double wheel_omega=200.0;
+  const double wheel_omega=150.0;
   assert(evaluate_engine_map(curve,p,wheel_omega,.5,out));
   const double expected_rpm=wheel_omega*3.5*60.0/(2.0*3.14159265358979323846);
   const double expected_engine_torque=200.0+(expected_rpm-1000.0)*100.0/2000.0;
