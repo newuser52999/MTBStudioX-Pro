@@ -245,6 +245,14 @@ class EnhancedKnowledgeBase final {
     return true;
   }
 public:
+  std::vector<std::string> ids_with_prefix(std::string_view prefix) const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::vector<std::string> result;
+    for (const auto& entry : entries_)
+      if (entry.id.compare(0,prefix.size(),prefix)==0) result.push_back(entry.id);
+    return result;
+  }
+
   bool copy_by_id(std::string_view id, KnowledgeEntry& result) const {
     std::lock_guard<std::mutex> lock(mutex_);
     for (const auto& entry : entries_) {

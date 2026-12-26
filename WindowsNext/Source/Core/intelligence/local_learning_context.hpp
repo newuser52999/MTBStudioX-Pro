@@ -35,6 +35,9 @@ public:
   store_=std::move(store);
   knowledge_=std::move(knowledge);
  }
+ void replace_references(std::shared_ptr<const v2::EnhancedKnowledgeBase> knowledge) {
+  knowledge_=std::move(knowledge);
+ }
  // Validate both snapshots before replacing either live source.
  bool load(const std::filesystem::path& learning_path,
            const std::filesystem::path& knowledge_path={}) {

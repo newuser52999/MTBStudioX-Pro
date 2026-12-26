@@ -15,8 +15,8 @@ struct Host {
  mtb::hybrid::HybridEngine engine;
  Panel panel;
  HWND owner=nullptr,window=nullptr;
- Host(const fs::path& directory,ai::LocalHttpExchangeFn exchange)
-  :panel(engine,std::move(exchange)){
+ Host(const fs::path& directory,ai::LocalHttpExchangeFn exchange,Panel::DataPicker picker={})
+  :panel(engine,std::move(exchange),std::move(picker)){
   mtb::sim_make::ProjectSetup setup;
   setup.project_name="Local AI test";
   check(engine.create_project(setup),"project startup");
@@ -224,6 +224,64 @@ static void exercise_learning(const fs::path& dir,const ai::startup::Preferences
  std::cout<<"PASS auto-learning UI, cached restart, failure routing and project consent\n";
 }
 
+static void exercise_data(const fs::path& dir,const ai::startup::Preferences& cfg){
+ fs::create_directories(dir);
+ const auto input=dir/"input.jsonl",output=dir/"copy.jsonl",store=dir/"AI"/"knowledge.mtbknowledge";
+ const std::string row=R"({"schema":"mtb.knowledge.1","kind":"formula","id":"clock","title":"Quartzclock","source_ref":"fixture","summary":"Timing","content":"Tick\n120","evidence_ref":"","tags":["clock"]})";
+ unsigned calls=0;
+ Host host(dir,[&](const ai::LocalHttpRequest&){
+  ++calls;
+  return ai::LocalHttpResponse{200,R"({"data":[{"id":"fixture"}]})"};
+ },[&](bool save){return save?output:input;});
+ SetDlgItemTextW(host.window,Panel::Prompt,L"unsent");
+ std::ofstream(input)<<row<<"\n{}\n";
+ host.click(Panel::ImportData);
+ check(!host.enabled(Panel::DataSave)&&!fs::exists(store),"bad batch accepted");
+ std::ofstream(input)<<row<<"\n";
+ host.click(Panel::ImportData);
+ check(host.read(Panel::DataPreview).find(L"Quartzclock")!=std::wstring::npos,"review missing");
+ host.click(Panel::DataCancel);
+ check(!fs::exists(store),"cancel wrote references");
+ host.click(Panel::ImportData);
+ std::ofstream(input)<<"{}\n";
+ host.click(Panel::DataSave);
+ ai::direct::Store db;
+ ai::direct::Entry entry;
+ check(db.load_from_file(store)&&db.copy_by_id("direct:clock",entry)&&!entry.verified&&
+       entry.domain=="shared"&&entry.confidence==0,"offline reviewed snapshot");
+ std::ofstream(input)<<row<<"\n";
+ host.click(Panel::ImportData);
+ host.click(Panel::DataSave);
+ check(host.read(Panel::Status).find(L"Import failed")==0,"duplicate accepted");
+ host.click(Panel::ExportData);
+ std::ofstream(output)<<"keep\n";
+ host.click(Panel::DataSave);
+ std::string line;
+ {std::ifstream file(output);std::getline(file,line);}
+ check(line=="keep","export overwrote a file");
+ fs::remove(output);
+ host.click(Panel::DataSave);
+ std::string expected;
+ {std::ifstream file(output);std::getline(file,line);}
+ check(ai::direct::export_one(db,"clock",expected)&&line==expected,"export mismatch");
+ check(!calls&&host.read(Panel::Prompt)==L"unsent","unexpected transport or prompt change");
+ SetDlgItemTextA(host.window,Panel::Server,cfg.endpoint.c_str());
+ SetDlgItemTextA(host.window,Panel::Model,cfg.model.c_str());
+ host.click(Panel::Connect);
+ host.wait();
+ auto second=row;
+ second.replace(second.find("clock"),5,"second");
+ second.replace(second.find("Quartzclock"),11,"Zircontimer");
+ std::ofstream(input)<<second<<"\n";
+ host.click(Panel::ImportData);
+ SendDlgItemMessageW(host.window,Panel::DataChoice,CB_SETCURSEL,1,0);
+ host.click(Panel::DataSave);
+ const auto hits=host.engine.ai_runtime().learning().recall("Zircontimer",ai::StudioDomain::Game,4);
+ check(calls==1&&!hits.references.empty()&&hits.references.front().entry.id=="direct:second"&&
+       hits.references.front().entry.domain=="game","live reference refresh");
+ std::cout<<"PASS Local AI direct JSONL review, cancellation, import, export and live refresh\n";
+}
+
 int main(int argc,char** argv){
  try{
   const bool live=argc==4&&std::string(argv[1])=="--live";
@@ -237,6 +295,7 @@ int main(int argc,char** argv){
    fs::path path;
    ~Cleanup(){std::error_code ec;fs::remove_all(path,ec);}
   } cleanup{dir};
+  if(!live)exercise_data(dir/"data",prefs);
   exercise(dir,prefs,live);
   if(!live)exercise_learning(dir/"automatic",prefs);
   std::cout<<(live?"Live model":"Injected transport")<<" GUI test passed\n";
