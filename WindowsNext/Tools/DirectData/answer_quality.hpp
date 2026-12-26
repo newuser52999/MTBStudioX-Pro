@@ -95,7 +95,7 @@ inline int run(const fs::path& dir,const std::string& endpoint,const std::string
         value.erase(0,value.find_first_not_of(" \n\r\t"));
         value.erase(value.find_last_not_of(" \n\r\t")+1);
         const bool grounded=std::string(test.expected)=="UNKNOWN"?
-            (test.domain!=D::Movie||sent.find("direct:atlas")==std::string::npos):
+            (sent.find("direct:atlas")==std::string::npos):
             (sent.find(test.expected)!=std::string::npos&&sent.find("UNVERIFIED")!=std::string::npos);
         const bool pass=grounded&&value==test.expected;
         score+=pass?1:0;

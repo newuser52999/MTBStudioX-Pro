@@ -587,6 +587,42 @@ inline void append_learning_record(std::ostream& out,const v2::AlgorithmLearning
  out<<'}';
 }
 
+// An explicit leading topic ("For Atlas, ...") constrains reference lookup.
+// Keep ordinary free-form questions on the normal ranked path.
+inline std::string lookup_topic(std::string_view prompt){
+ const auto comma=prompt.find(',');
+ if(comma==std::string_view::npos||comma>96)return {};
+ auto prefix=prompt.substr(0,comma);
+ const auto space=prefix.find(' ');
+ if(space==std::string_view::npos)return {};
+ const auto lead=v2::learning_detail::normalize(prefix.substr(0,space));
+ if(lead!="for"&&lead!="about"&&lead!="regarding")return {};
+ prefix.remove_prefix(space+1);
+ if(prefix.empty()||prefix.front()<'A'||prefix.front()>'Z')return {};
+ if(prefix.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 -_")!=std::string_view::npos)return {};
+ auto name=v2::learning_detail::normalize(prefix);
+ if(name.size()<3||std::count(name.begin(),name.end(),' ')>3)return {};
+ return " "+name+" ";
+}
+
+// Surface a single literal identifier for copying only when it is unambiguous.
+inline std::string excerpt_identifier(std::string_view excerpt){
+ constexpr std::string_view chars="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-";
+ std::string result;
+ std::size_t pos=0;
+ while((pos=excerpt.find_first_of(chars,pos))!=std::string_view::npos){
+  const auto begin=pos;
+  pos=std::min(excerpt.size(),excerpt.find_first_not_of(chars,begin));
+  auto token=excerpt.substr(begin,pos-begin);
+  if(token.size()<4||token.size()>64||token.find_first_of("-_")==std::string_view::npos||
+     token.find_first_of("0123456789")==std::string_view::npos||
+     token.find_first_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ")==std::string_view::npos)continue;
+  if(!result.empty()&&token!=result)return {};
+  result=std::string(token);
+ }
+ return result;
+}
+
 inline std::string build_chat_completion_body(
     const LocalLlmConfig& cfg,const AiTaskRequest& request,
     const std::vector<LocalKnowledgeMatch>& local_context,
@@ -618,16 +654,31 @@ inline std::string build_chat_completion_body(
        <<",\"summary\":"<<quoted_excerpt(entry.summary,512)<<'}';
   }
   refs<<"],\"references\":[";
+  const auto topic=lookup_topic(request.prompt);
+  bool wrote_reference=false;
   for(std::size_t i=0;i<std::min<std::size_t>(3,evidence.references.size());++i){
    const auto& entry=evidence.references[i].entry;
-   if(i)refs<<',';
+   const auto excerpt=reference_excerpt(entry.content,request.prompt);
+   if(!topic.empty()){
+    auto mentions=[&](const std::string& field){
+     return (" "+v2::learning_detail::normalize(field)+" ").find(topic)!=std::string::npos;
+    };
+    if(!mentions(entry.title)&&!mentions(entry.id)&&!mentions(excerpt))continue;
+   }
+   if(wrote_reference)refs<<',';
+   wrote_reference=true;
    refs<<"{\"id\":"<<quoted_excerpt(entry.id)
        <<",\"trust\":\""<<(entry.verified&&!entry.source.empty()?"VERIFIED":"UNVERIFIED")<<"\""
        <<",\"domain\":"<<quoted_excerpt(entry.domain)
        <<",\"title\":"<<quoted_excerpt(entry.title)
        <<",\"source\":"<<quoted_excerpt(entry.source,512)
        <<",\"confidence\":"<<entry.confidence
-       <<",\"excerpt\":"<<quoted_excerpt(reference_excerpt(entry.content,request.prompt),768)<<'}';
+       <<",\"excerpt\":"<<quoted_excerpt(excerpt,768);
+   if(!topic.empty()){
+    const auto literal=excerpt_identifier(excerpt);
+    if(!literal.empty())refs<<",\"literal_identifier\":"<<quoted_excerpt(literal,64);
+   }
+   refs<<'}';
   }
   refs<<"],\"failure_history\":[";
   for(std::size_t i=0;i<std::min<std::size_t>(3,evidence.warnings.size());++i){

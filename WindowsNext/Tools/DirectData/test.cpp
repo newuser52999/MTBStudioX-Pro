@@ -320,6 +320,17 @@ int main(int argc,char** argv){
         auto late=connection.answer(runtime,request,ai::StudioDomain::Game);
         CHECK(late.ok&&!late.used_remote&&body.find("exactpayload")!=std::string::npos);
         CHECK(body.find("UNVERIFIED")!=std::string::npos&&body.size()<8192);
+        request.prompt="For Northlake, what is the sharedsignal?";
+        body.clear();
+        CHECK(connection.answer(runtime,request,ai::StudioDomain::Game).ok);
+        CHECK(body.find("direct:large")==std::string::npos);
+        request.prompt="Regarding Stream, what is the sharedsignal?";
+        body.clear();
+        CHECK(connection.answer(runtime,request,ai::StudioDomain::Game).ok);
+        CHECK(body.find("direct:large")!=std::string::npos);
+        CHECK(ai::local_llm_detail::excerpt_identifier("Site ABC-123.").compare("ABC-123")==0);
+        CHECK(ai::local_llm_detail::excerpt_identifier("ABC-123 or DEF-456").empty());
+        CHECK(ai::local_llm_detail::excerpt_identifier("ordinary sentence").empty());
         std::string unicode;
         for(int i=0;i<500;++i)unicode+="\xf0\x9f\x9a\x80";
         const auto dense=ai::local_llm_detail::reference_excerpt(
