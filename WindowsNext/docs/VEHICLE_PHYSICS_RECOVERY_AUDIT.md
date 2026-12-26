@@ -285,3 +285,12 @@ does not repair the legacy GLSL same-dispatch race or prove GPU parity.
 - During review, recalculated the gyroscopic regression from `omega x (I*omega)` and corrected the expected Z angular-velocity increment from -0.015 to -0.005 rad/s for the chosen state and 10 ms step. The corrected expected value follows the cross product `(1,2,0) x (2,6,0) = (0,0,2)`.
 
 - A standalone strict GCC harness mirroring the current body-frame chassis integration and contact-wrench equations passed under C++17 and C++20 after checking the gyroscopic value and rotated world/body torque mapping. This harness is not the full repository test executable and does not substitute for MSVC verification.
+
+## Full symmetric inertia tensor — 2026-12-26
+
+- Extended `ChassisRigidBodyParameters` with body-frame products of inertia `Ixy`, `Ixz`, `Iyz`; existing diagonal fields remain source-compatible.
+- Chassis angular momentum is now the full symmetric matrix product `L = I * omega`; gyroscopic torque remains `omega x L`.
+- Angular acceleration uses the analytic inverse of the symmetric 3x3 inertia tensor. Positive-definiteness is checked using Sylvester's criterion (first leading principal minor and determinant) before any state mutation.
+- Added tests for off-diagonal gyroscopic coupling, cross-axis acceleration from body-Y torque, non-positive-definite rejection, and rotated world/body torque mapping. Updated the rotated-torque expectation because off-diagonal inertia correctly couples a body-Y torque into body-X acceleration.
+- A separate strict GCC harness mirroring the current full-tensor equations passed C++17 and C++20, including 100,000 seeded positive-definite tensor cases with finite, normalized quaternion checks. This is not the full repository suite or MSVC verification.
+- Remaining limitations: inertia tensor is constant in body coordinates; no changing mass distribution, suspension-derived inertia, constraint impulses, or coupled tire/chassis solve. Full Windows/MSVC and Radeon verification remain outstanding.
