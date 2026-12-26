@@ -92,6 +92,31 @@ int main(){
   assert(!allocate_traction_limited_torque(in,out));
   assert(out.delivered_torque==before.delivered_torque);
  }
+ // Seeded traction allocator capacity/conservation stress across 10,000 four-wheel cases.
+ {
+  std::uint64_t state=0x4d544254524143ull;
+  auto sample=[&](){state^=state<<13;state^=state>>7;state^=state<<17;return static_cast<double>(state>>11)/9007199254740992.0;};
+  for(int n=0;n<10000;++n){
+   FourWheelTractionInput in;
+   in.requested_torque=(sample()*2.0-1.0)*2500.0;
+   in.wheel_radius=.2+sample()*.5;
+   double total_capacity=0.0;
+   for(std::size_t i=0;i<4;++i){
+    in.normal_load[i]=sample()*6000.0;
+    in.friction_coefficient[i]=.2+sample()*1.4;
+    in.preferred_share[i]=.05+sample();
+    total_capacity+=in.normal_load[i]*in.friction_coefficient[i]*in.wheel_radius;
+   }
+   FourWheelTractionOutput out{};
+   assert(allocate_traction_limited_torque(in,out));
+   assert(near(out.delivered_torque+out.unmet_torque,in.requested_torque,2e-11));
+   assert(near(std::abs(out.delivered_torque),std::min(std::abs(in.requested_torque),total_capacity),2e-10));
+   for(std::size_t i=0;i<4;++i){
+    const double cap=in.normal_load[i]*in.friction_coefficient[i]*in.wheel_radius;
+    assert(std::abs(out.wheel_torque[i])<=cap+1e-8);
+   }
+  }
+ }
  // Center differential transfers torque toward the slower axle, preserving total torque.
  {
   CenterDifferentialOutput out{99,99,99};
