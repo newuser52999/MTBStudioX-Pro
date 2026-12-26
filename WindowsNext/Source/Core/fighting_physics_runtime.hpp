@@ -67,6 +67,25 @@ public:
         fighters_[team-1].vx=impulse_x;fighters_[team-1].vy=impulse_y;
         fighters_[team-1].grounded=false;return true;
     }
+    // Apply a physical impulse J using inverse mass: delta-v = J * inverse_mass.
+    // The existing apply_hit_reaction API remains a direct velocity override.
+    bool apply_hit_impulse(mtb::stage::PhysicsBridge& physics,unsigned team,
+                           double impulse_x,double impulse_y,double inverse_mass) {
+        if(team<1||team>2||!registered_[team-1]||
+           !std::isfinite(impulse_x)||!std::isfinite(impulse_y)||
+           !std::isfinite(inverse_mass)||inverse_mass<0||
+           std::abs(impulse_x)>10000||std::abs(impulse_y)>10000||inverse_mass>10000)
+            return false;
+        const auto& fighter=fighters_[team-1];
+        const double vx=fighter.vx+impulse_x*inverse_mass;
+        const double vy=fighter.vy+impulse_y*inverse_mass;
+        if(!std::isfinite(vx)||!std::isfinite(vy)||std::abs(vx)>10000||std::abs(vy)>10000)
+            return false;
+        if(!physics.set_character_velocity(fighter.object_id,vx,vy))return false;
+        auto& updated=fighters_[team-1];
+        updated.vx=vx;updated.vy=vy;updated.grounded=false;
+        return true;
+    }
     bool resolve_after_world_step(mtb::stage::PhysicsBridge& physics,
                                   const mtb::stage::InteractiveStage& stage,
                                   unsigned team,double dt) {
