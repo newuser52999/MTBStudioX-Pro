@@ -85,3 +85,12 @@ and 10,000 seeded randomized conservation/no-crossing checks.
 Strict local GCC C++17 and C++20 runs passed after correcting a sign error caught
 by the first test execution. This validates the CPU reference helper only; it
 does not repair the legacy GLSL same-dispatch race or prove GPU parity.
+
+## Additional CPU reference work — 2026-12-26
+
+- Added `step_viscous_lsd`: an exact exponential relaxation of the two-wheel relative angular speed for a viscous coupling, with equal-and-opposite internal torque and angular-momentum conservation. It supports unequal wheel inertias, rejects invalid inputs transactionally, and avoids explicit-Euler overshoot.
+- Added `anti_roll_pair`: a scalar axle-axis spring/damper reference returning equal-and-opposite left/right forces. It is a reduced reference model, not yet a full 3D suspension geometry solver.
+- Expanded seeded tests for LSD conservation, convergence, no-crossing, invalid inputs, and anti-roll force symmetry.
+- Corrected an inverted wheel-order assertion in the LSD regression test. The faster left wheel must remain faster during finite-time convergence, while the speed difference decays toward zero.
+- The standalone MSVC runner is included at `integrations/physics/vehicle/run_vehicle_reference_tests.ps1`. It has not yet been executed on the user's physical Windows machine; GCC-only local evidence must not be described as MSVC verification.
+- The recovered GLSL shader remains unchanged and quarantined. In particular, its shared in-place `tires[]` writes and same-dispatch LSD reads remain unsafe. Do not enable it for runtime use.
