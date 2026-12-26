@@ -539,7 +539,19 @@ inline std::string reference_excerpt(const std::string& text,const std::string& 
  while(start<text.size()&&(static_cast<unsigned char>(text[start])&0xc0)==0x80)++start;
  auto end=std::min(text.size(),start+budget);
  while(end<text.size()&&(static_cast<unsigned char>(text[end])&0xc0)==0x80)--end;
- return text.substr(start,end-start);
+ // Long separator runs at the edges can bury the passage for small models.
+ // Shorten only the displayed edges, leaving internal text and storage intact.
+ auto excerpt=text.substr(start,end-start);
+ constexpr std::string_view separators=".-=_*";
+ if(!excerpt.empty()&&separators.find(excerpt.front())!=std::string_view::npos){
+  const auto first=excerpt.find_first_not_of(excerpt.front());
+  if(first!=std::string::npos&&first>=16)excerpt.replace(0,first," ... ");
+ }
+ if(!excerpt.empty()&&separators.find(excerpt.back())!=std::string_view::npos){
+  const auto last=excerpt.find_last_not_of(excerpt.back());
+  if(last!=std::string::npos&&excerpt.size()-last>16)excerpt.replace(last+1,std::string::npos," ... ");
+ }
+ return excerpt;
 }
 
 inline void append_learning_record(std::ostream& out,const v2::AlgorithmLearningRecord& r) {

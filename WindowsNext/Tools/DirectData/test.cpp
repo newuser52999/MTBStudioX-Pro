@@ -325,6 +325,8 @@ int main(int argc,char** argv){
         const auto dense=ai::local_llm_detail::reference_excerpt(
             "clock "+unicode+" Clocks and timing near centre "+unicode,"clock timing");
         CHECK(dense.size()<=768&&ai::local_llm_detail::valid_utf8(dense));
+        const auto padded=std::string(500,'.')+"Willowarch code LEV-294"+std::string(500,'-');
+        CHECK(ai::local_llm_detail::reference_excerpt(padded,"Willowarch")==" ... Willowarch code LEV-294 ... ");
         CHECK(dense.find("near centre")!=std::string::npos);
         CHECK(ai::local_llm_detail::reference_excerpt("small","missing")=="small");
         CHECK(ai::local_llm_detail::reference_excerpt("start "+unicode,"missing").find("start")==0);
