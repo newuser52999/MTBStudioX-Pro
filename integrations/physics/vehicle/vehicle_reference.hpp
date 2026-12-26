@@ -80,6 +80,24 @@ inline bool step_viscous_lsd(double& left_omega,double& right_omega,
  left_omega=next_left;right_omega=next_right;
  return true;
 }
+struct AntiRollParameters { double stiffness=18000.0, damping=1200.0, rest_travel_difference=0.0; };
+struct AntiRollResult { double left_force=0.0, right_force=0.0; };
+// Scalar axle-axis anti-roll pair. Forces are equal and opposite, so the
+// internal bar cannot add net vertical momentum to the vehicle.
+inline AntiRollResult anti_roll_pair(const AntiRollParameters& p,
+                                     double left_travel,double right_travel,
+                                     double left_travel_rate,double right_travel_rate) noexcept {
+ const double bad=std::numeric_limits<double>::quiet_NaN();
+ if(!finite_nonnegative(p.stiffness)||!finite_nonnegative(p.damping)||
+    !std::isfinite(p.rest_travel_difference)||!std::isfinite(left_travel)||
+    !std::isfinite(right_travel)||!std::isfinite(left_travel_rate)||
+    !std::isfinite(right_travel_rate))return {bad,bad};
+ const double displacement=(left_travel-right_travel)-p.rest_travel_difference;
+ const double rate=left_travel_rate-right_travel_rate;
+ const double force=p.stiffness*displacement+p.damping*rate;
+ if(!std::isfinite(force))return {bad,bad};
+ return {-force,force};
+}
 inline SuspensionResult suspension_force(const SuspensionParameters& p,double length,double relative_speed) noexcept {
  if(!finite_nonnegative(p.stiffness)||!finite_nonnegative(p.damping)||
     !finite_nonnegative(p.rest_length)||!finite_nonnegative(length)||!std::isfinite(relative_speed))
