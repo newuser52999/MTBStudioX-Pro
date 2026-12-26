@@ -123,6 +123,46 @@ inline bool step_wheel_rotation(const WheelRotationInput& in,WheelRotationOutput
  out={next,axle};
  return true;
 }
+enum class DriveLayout { FrontWheelDrive, RearWheelDrive, AllWheelDrive };
+struct DrivetrainInput {
+ double input_torque=0.0;
+ double front_axle_fraction=0.5; // Used only by AWD; FWD=1, RWD=0.
+ double front_left_fraction=0.5; // Torque split within each driven axle.
+ double rear_left_fraction=0.5;
+};
+struct WheelDriveTorques {
+ double front_left=0.0,front_right=0.0,rear_left=0.0,rear_right=0.0;
+ double front_axle=0.0,rear_axle=0.0;
+};
+// Open-differential baseline torque distribution. AWD axle split is an explicit
+// input; viscous LSD torque-vector corrections are applied separately.
+inline bool distribute_drive_torque(DriveLayout layout,const DrivetrainInput& in,
+                                    WheelDriveTorques& out) noexcept {
+ if(!std::isfinite(in.input_torque)||
+    !std::isfinite(in.front_axle_fraction)||in.front_axle_fraction<0.0||in.front_axle_fraction>1.0||
+    !std::isfinite(in.front_left_fraction)||in.front_left_fraction<0.0||in.front_left_fraction>1.0||
+    !std::isfinite(in.rear_left_fraction)||in.rear_left_fraction<0.0||in.rear_left_fraction>1.0)
+  return false;
+ double front_fraction=0.0;
+ switch(layout){
+  case DriveLayout::FrontWheelDrive:front_fraction=1.0;break;
+  case DriveLayout::RearWheelDrive:front_fraction=0.0;break;
+  case DriveLayout::AllWheelDrive:front_fraction=in.front_axle_fraction;break;
+  default:return false;
+ }
+ const double front=in.input_torque*front_fraction;
+ const double rear=in.input_torque-front;
+ WheelDriveTorques next;
+ next.front_axle=front;next.rear_axle=rear;
+ next.front_left=front*in.front_left_fraction;
+ next.front_right=front-next.front_left;
+ next.rear_left=rear*in.rear_left_fraction;
+ next.rear_right=rear-next.rear_left;
+ const double values[]={next.front_axle,next.rear_axle,next.front_left,next.front_right,next.rear_left,next.rear_right};
+ for(double v:values)if(!std::isfinite(v))return false;
+ out=next;
+ return true;
+}
 struct VehicleLoadTransferParameters {
  double mass=1500.0, gravity=9.80665, wheelbase=2.7, cg_height=0.55;
  double front_track=1.6, rear_track=1.6;
