@@ -11,7 +11,13 @@ execute_process(COMMAND "${EXE}" import "${dir}" shared "${sample}"
   INPUT_FILE "${dir}/yes" COMMAND_ERROR_IS_FATAL ANY)
 execute_process(COMMAND "${EXE}" export "${dir}" demo-tick-120 "${dir}/out.jsonl"
   COMMAND_ERROR_IS_FATAL ANY)
+execute_process(COMMAND "${EXE}" search "${dir}" game "simulation"
+  OUTPUT_VARIABLE match COMMAND_ERROR_IS_FATAL ANY)
 file(READ "${sample}" input)
+string(JSON found EQUAL "${input}" "${match}")
+if(NOT found)
+  message(FATAL_ERROR "Native search mismatch")
+endif()
 file(READ "${dir}/out.jsonl" output)
 string(JSON same EQUAL "${input}" "${output}")
 if(NOT same)

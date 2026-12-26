@@ -70,6 +70,77 @@ int main(){
                      ai::StudioDomain::Movie,ai::StudioDomain::Simulation})
         CHECK(!connection.learning.recall("Zephyr",studio,3).references.empty());
     CHECK(!fs::exists(dir/"learning.mtblearn"));
+    namespace native=ai::native_data;
+    const auto index=dir/"mtb-native-v1.sqlite";
+    CHECK(fs::is_regular_file(index));
+    {
+        dd::ImportLock held(dir/".mtb-native-writer");
+        CHECK(held.held()&&!dd::ImportLock(dir/".mtb-native-writer").held());
+    }
+    CHECK(dd::ImportLock(dir/".mtb-native-writer").held());
+    {
+        native::Engine engine(dir,*connection.knowledge);
+        CHECK(engine.indexed()&&engine.writes==0);
+        CHECK(engine.search("Zephyr","game").size()==2);
+        CHECK(engine.search("Zephyr","movie")==std::vector<std::string>{"b"});
+        CHECK(engine.get("a",out)&&out==expected.json()&&engine.disk_reads==1);
+        auto budget=engine.budget();
+        CHECK(engine.get("a",out)&&engine.hits==1&&engine.budget()>budget);
+        CHECK(!engine.get("manual:keep",out));
+        std::cout<<"Native SQLite mapping window "<<engine.mapped_bytes<<" bytes\n";
+    }
+    {
+        native::Database db(index);
+        auto q=db.query("SELECT COUNT(*) FROM objects");
+        CHECK(q.next()&&q.number(0)==1); // same content in two studio scopes
+    }
+    {
+        native::Database transaction(index);
+        transaction.exec("BEGIN IMMEDIATE");
+        transaction.exec("DELETE FROM refs");
+        // Deliberately close without COMMIT.
+    }
+    {
+        native::Engine reopened(dir,*connection.knowledge);
+        CHECK(reopened.indexed()&&reopened.writes==0&&reopened.get("b",out));
+    }
+    {
+        native::Database db(index);
+        db.exec("UPDATE objects SET packed=x'4C0000'");
+        native::Engine damaged(dir,*connection.knowledge);
+        CHECK(damaged.get("a",out)&&out==expected.json()&&damaged.fallbacks==1);
+    }
+    CHECK(fs::remove(index));
+    {
+        native::Engine rebuilt(dir,*connection.knowledge);
+        CHECK(rebuilt.indexed()&&rebuilt.writes==2&&rebuilt.get("a",out));
+    }
+    dd::Record third=expected;
+    third.fields["id"]="c";
+    third.fields["title"]="Topaz";
+    third.fields["content"]=std::string(5000,'r');
+    CHECK(connection.knowledge->upsert(third.entry("game")));
+    {
+        native::Engine delta(dir,*connection.knowledge);
+        CHECK(delta.indexed()&&delta.writes==1&&delta.get("c",out)&&out==third.json());
+        CHECK(delta.search("Topaz","game")==std::vector<std::string>{"c"});
+    }
+    {
+        native::Engine restored(dir,backup);
+        CHECK(restored.indexed()&&restored.search("Topaz").empty()&&!restored.get("c",out));
+    }
+    for(const auto& data:{std::string("small"),std::string(65536,'A'),
+                          std::string("abcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcde")}){
+        const auto packed=native::codec::pack(data);
+        CHECK(native::codec::unpack(packed,data.size())==data);
+        bool rejected=false;
+        try{native::codec::unpack(packed.substr(0,packed.size()-1),data.size());}
+        catch(const std::runtime_error&){rejected=true;}
+        CHECK(rejected);
+    }
+    CHECK(native::codec::pack(std::string(65536,'A'))[0]=='Z');
+    CHECK(native::codec::pack("abcdeabcdeabcdeabcdeabcdeabcdeabcdeabcdeabcde")[0]=='L');
+    std::cout<<"MTB Native Data Engine offline storage, delta, dedup, recovery and routing passed\n";
     std::ofstream(path,std::ios::binary)<<"corrupt";
     CHECK(!put(row)&&bytes()=="corrupt");
     connection.open(dir);
