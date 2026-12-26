@@ -56,6 +56,36 @@ int main(){
   assert(!distribute_drive_torque(DriveLayout::FrontWheelDrive,input,drive));
   assert(drive.front_axle==before.front_axle&&drive.rear_axle==before.rear_axle);
  }
+ // Slip-based ABS and traction control, including reverse-direction operation.
+ {
+  WheelControlParameters cp;
+  WheelControlOutput co{99.0,0.0,0.0};
+  // Free rolling: no intervention.
+  assert(evaluate_wheel_controls(cp,{10.0,10.0/.33,false,false},co));
+  assert(near(co.longitudinal_slip,0.0)&&co.brake_scale==1.0&&co.drive_scale==1.0);
+  // Excessive negative slip under braking reduces brake torque.
+  assert(evaluate_wheel_controls(cp,{10.0,7.0/.33,true,false},co));
+  assert(co.brake_scale<1.0&&co.drive_scale==1.0);
+  // Excessive positive slip under drive reduces drive torque.
+  assert(evaluate_wheel_controls(cp,{10.0,13.0/.33,false,true},co));
+  assert(co.drive_scale<1.0&&co.brake_scale==1.0);
+  // Full intervention is bounded and never produces negative torque scales.
+  assert(evaluate_wheel_controls(cp,{10.0,0.0,true,false},co));
+  assert(co.brake_scale==0.0&&co.brake_scale>=0.0);
+  assert(evaluate_wheel_controls(cp,{10.0,30.0/.33,false,true},co));
+  assert(co.drive_scale==0.0&&co.drive_scale>=0.0);
+  // Reverse travel uses the same physical slip convention.
+  assert(evaluate_wheel_controls(cp,{-10.0,-7.0/.33,true,false},co));
+  assert(co.brake_scale<1.0);
+  assert(evaluate_wheel_controls(cp,{-10.0,-13.0/.33,false,true},co));
+  assert(co.drive_scale<1.0);
+  // Invalid wheel radius fails transactionally.
+  const auto before=co;
+  cp.wheel_radius=0.0;
+  assert(!evaluate_wheel_controls(cp,{10.0,10.0,true,true},co));
+  assert(co.longitudinal_slip==before.longitudinal_slip&&co.brake_scale==before.brake_scale&&
+         co.drive_scale==before.drive_scale);
+ }
  // Quasi-static pitch/roll load transfer, sign conventions and wheel-lift reporting.
  {
   VehicleLoadTransferParameters p;
