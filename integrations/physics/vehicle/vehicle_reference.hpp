@@ -123,6 +123,54 @@ inline bool step_wheel_rotation(const WheelRotationInput& in,WheelRotationOutput
  out={next,axle};
  return true;
 }
+struct VehicleLoadTransferParameters {
+ double mass=1500.0, gravity=9.80665, wheelbase=2.7, cg_height=0.55;
+ double front_track=1.6, rear_track=1.6;
+ double static_front_fraction=0.55, front_roll_fraction=0.55;
+};
+struct VehicleAcceleration { double longitudinal=0.0, lateral=0.0; };
+// Positive longitudinal acceleration transfers load rearward.
+// Positive lateral acceleration transfers load to the left-side (outside) wheels.
+// Contact loads are clamped at zero; when a wheel lifts, this quasi-static model
+// no longer conserves total normal load and a dynamic chassis/contact solver is required.
+struct WheelNormalLoads {
+ double front_left=0.0,front_right=0.0,rear_left=0.0,rear_right=0.0;
+ double longitudinal_transfer=0.0,lateral_front_transfer=0.0,lateral_rear_transfer=0.0;
+ bool wheel_lift=false;
+};
+inline bool estimate_wheel_normal_loads(const VehicleLoadTransferParameters& p,
+                                        const VehicleAcceleration& a,
+                                        WheelNormalLoads& out) noexcept {
+ if(!finite_nonnegative(p.mass)||p.mass<=0.0||
+    !std::isfinite(p.gravity)||p.gravity<=0.0||
+    !std::isfinite(p.wheelbase)||p.wheelbase<=0.0||
+    !finite_nonnegative(p.cg_height)||
+    !std::isfinite(p.front_track)||p.front_track<=0.0||
+    !std::isfinite(p.rear_track)||p.rear_track<=0.0||
+    !std::isfinite(p.static_front_fraction)||p.static_front_fraction<0.0||p.static_front_fraction>1.0||
+    !std::isfinite(p.front_roll_fraction)||p.front_roll_fraction<0.0||p.front_roll_fraction>1.0||
+    !std::isfinite(a.longitudinal)||!std::isfinite(a.lateral))return false;
+ const double weight=p.mass*p.gravity;
+ const double transfer=p.mass*a.longitudinal*p.cg_height/p.wheelbase;
+ const double front_base=weight*p.static_front_fraction-transfer;
+ const double rear_base=weight*(1.0-p.static_front_fraction)+transfer;
+ const double lateral= p.mass*a.lateral*p.cg_height;
+ const double front_lat=lateral*p.front_roll_fraction/p.front_track;
+ const double rear_lat=lateral*(1.0-p.front_roll_fraction)/p.rear_track;
+ if(!std::isfinite(weight)||!std::isfinite(transfer)||!std::isfinite(front_base)||
+    !std::isfinite(rear_base)||!std::isfinite(front_lat)||!std::isfinite(rear_lat))return false;
+ const double raw[]={front_base*.5+front_lat,front_base*.5-front_lat,
+                     rear_base*.5+rear_lat,rear_base*.5-rear_lat};
+ for(double x:raw)if(!std::isfinite(x))return false;
+ WheelNormalLoads next;
+ next.front_left=std::max(0.0,raw[0]);next.front_right=std::max(0.0,raw[1]);
+ next.rear_left=std::max(0.0,raw[2]);next.rear_right=std::max(0.0,raw[3]);
+ next.longitudinal_transfer=transfer;
+ next.lateral_front_transfer=front_lat;next.lateral_rear_transfer=rear_lat;
+ next.wheel_lift=raw[0]<0.0||raw[1]<0.0||raw[2]<0.0||raw[3]<0.0;
+ out=next;
+ return true;
+}
 inline SuspensionResult suspension_force(const SuspensionParameters& p,double length,double relative_speed) noexcept;
 struct FourCornerSuspensionParameters {
  SuspensionParameters front_left{},front_right{},rear_left{},rear_right{};
