@@ -38,6 +38,21 @@ jobs:
               sys.exit('Live R2 test failed. Check the unused target and temporary URL pair.')
       - name: Configure WindowsNext
         run: cmake -S WindowsNext -B build-next -A x64 -DBUILD_TESTING=ON -DMTB_FULL_TEST_SUITE=ON
+      - name: Verify native panel dialogs first
+        run: |
+          cmake --build build-next --config Release --target ai_panel_test --parallel 8
+          ctest --test-dir build-next -C Release -R '^ai_panel_test
+        run: cmake --build build-next --config Release --parallel 8
+      - name: Run tests
+        run: ctest --test-dir build-next -C Release --output-on-failure
+      - uses: actions/upload-artifact@v6
+        with:
+          name: MTBStudioX-Pro-WindowsNext-x64
+          path: |
+            build-next/Release/MTBStudioX Pro.exe
+            build-next/Release/resize_rgba.cso
+          if-no-files-found: error
+ -V
       - name: Build full regression suite and application
         run: cmake --build build-next --config Release --parallel 8
       - name: Run tests
