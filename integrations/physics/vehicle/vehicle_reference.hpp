@@ -214,7 +214,7 @@ inline bool estimate_wheel_normal_loads(const VehicleLoadTransferParameters& p,
 struct CenterDifferentialInput {
  double front_left_omega=0.0,front_right_omega=0.0;
  double rear_left_omega=0.0,rear_right_omega=0.0;
- double locking_coefficient=0.0,maximum_transfer_torque=0.0,dt=0.0;
+ double locking_coefficient=0.0,maximum_transfer_torque=0.0;
 };
 struct CenterDifferentialOutput {
  double front_axle_delta=0.0,rear_axle_delta=0.0,transferred_torque=0.0;
@@ -225,12 +225,12 @@ inline bool apply_center_differential(const CenterDifferentialInput& in,
                                       CenterDifferentialOutput& out) noexcept {
  const double values[]={in.front_left_omega,in.front_right_omega,in.rear_left_omega,
                         in.rear_right_omega,in.locking_coefficient,
-                        in.maximum_transfer_torque,in.dt};
+                        in.maximum_transfer_torque};
  for(double v:values)if(!std::isfinite(v))return false;
- if(in.locking_coefficient<0.0||in.maximum_transfer_torque<0.0||in.dt<0.0)return false;
+ if(in.locking_coefficient<0.0||in.maximum_transfer_torque<0.0)return false;
  const double front_mean=(in.front_left_omega+in.front_right_omega)*0.5;
  const double rear_mean=(in.rear_left_omega+in.rear_right_omega)*0.5;
- const double raw=in.locking_coefficient*(rear_mean-front_mean)*in.dt;
+ const double raw=in.locking_coefficient*(rear_mean-front_mean);
  if(!std::isfinite(front_mean)||!std::isfinite(rear_mean)||!std::isfinite(raw))return false;
  const double transfer=std::clamp(raw,-in.maximum_transfer_torque,in.maximum_transfer_torque);
  out={transfer,-transfer,transfer};
