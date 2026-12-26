@@ -1,5 +1,16 @@
-#include "../Source/Core/scene2d.hpp"
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <cstddef>
+#include <vector>
 #include <limits>
+// Emulate the Windows RPC header's small macro even on non-Windows CI.
+#pragma push_macro("small")
+#undef small
+#define small char
+#include "../Source/Core/scene2d.hpp"
+static_assert(sizeof(small)==sizeof(char), "scene2d must preserve the RPC macro");
+#pragma pop_macro("small")
 int main(){
  using namespace mtb::scene2d;
  Scene s;
@@ -17,5 +28,17 @@ int main(){
  Bounds boundary{0,0,2,2};
  if(boundary.intersects({2,0,3,3})||!boundary.intersects({1,1,2,2}))return 10;
  if(s.add({99,{0,0,std::numeric_limits<double>::quiet_NaN(),4},0.4,true,true}))return 11;
+ // Runtime solvers place bodies at rounded endpoints. Exact residuals must
+ // not turn a resolved contact into an overlap, on either axis or direction.
+ const Bounds a{0.1,0,0.4,1},b{0.5,0,1,1};
+ const Bounds c{0,0.1,1,0.4},d{0,0.5,1,1};
+ if(a.intersects(b)||b.intersects(a)||c.intersects(d)||d.intersects(c))return 12;
+ const double below=std::nextafter(0.5,0.0),above=std::nextafter(0.5,1.0);
+ if(!a.intersects({below,0,1,1})||a.intersects({above,0,1,1}))return 13;
+ // A positive extent can collapse in the rounded coordinate representation.
+ // Preserve the runtime contract; an exact predicate needs coordinated solvers.
+ const double base=std::ldexp(1.0,53);
+ const Bounds tiny{base,base,1,1};
+ if(tiny.intersects(tiny))return 14;
  return 0;
 }
