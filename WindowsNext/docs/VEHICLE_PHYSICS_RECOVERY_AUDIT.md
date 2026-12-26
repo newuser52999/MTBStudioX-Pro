@@ -158,3 +158,12 @@ does not repair the legacy GLSL same-dispatch race or prove GPU parity.
 - Tests cover direction of transfer toward the slower axle, torque conservation, max-transfer clamp, equal-speed and zero-lock no-op, and transactional rejection of invalid coefficients.
 - The center coupling is a simple viscous reference, not a mechanical planetary center differential, locking clutch thermal model or traction-aware torque allocator.
 - Latest combined source/test suite has not yet been executed. Standalone MSVC C++17/C++20 runner remains required; the application fast-build workflow does not compile this isolated reference suite.
+
+## Four-wheel traction-capacity allocator — 2026-12-26
+
+- Added a deterministic weighted water-filling allocator with per-wheel capacity `mu * normal_load * wheel_radius`.
+- It respects per-wheel preferred shares, caps each wheel at its available friction capacity, preserves the sign of positive/negative requested torque, and reports both delivered and unmet torque.
+- Saturation decisions use a snapshot of the remaining demand so wheel iteration order cannot change the allocation. A small scale-aware floating residual is clamped after saturation passes.
+- Added deterministic seeded 10,000-case checks for capacity bounds, delivered-plus-unmet conservation, and maximum feasible delivery.
+- A standalone local GCC C++17/C++20 strict harness for the allocator passed both standards, including the 10,000 seeded cases. This harness mirrors the allocator logic; it is not execution of the entire repository test file or MSVC.
+- The allocator is a torque-capacity reference. It does not itself compute tire forces, wheel angular acceleration, differential torque, yaw moment or ABS/TCS feedback; those systems must be coupled in a later vehicle step.
