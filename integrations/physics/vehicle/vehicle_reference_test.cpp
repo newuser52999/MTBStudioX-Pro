@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 using namespace mtb::vehicle::reference;
 static bool near(double a,double b,double tol=1e-10){
@@ -37,7 +38,7 @@ int main(){
   assert(wl<40.0&&wr>10.0&&wl<wr);
   const double after_delta=wr-wl;
   const double expected_delta=30.0*std::exp(-8.0*(1.0/2.0+1.0/4.0)*0.1);
-  assert(near(after_delta,expected_delta,1e-12));
+  assert(near(after_delta,-expected_delta,1e-12));
   // No overshoot even for a very large timestep.
   assert(step_viscous_lsd(wl,wr,2.0,4.0,8.0,1000.0));
   assert(near(wl,wr,1e-12));
