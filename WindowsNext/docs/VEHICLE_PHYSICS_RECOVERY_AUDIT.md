@@ -187,3 +187,13 @@ does not repair the legacy GLSL same-dispatch race or prove GPU parity.
 - Tests cover interpolation, gear multiplication, efficiency, throttle scaling, rev-limit cut, below-idle behaviour, malformed curve rejection and invalid throttle transactionality.
 - This is an engine-map/ratio reference, not a full gearbox, clutch, torque-converter, shift scheduler, engine inertia, turbo transient or engine-braking model.
 - The combined reference test suite including this engine-map addition has not yet been executed. The standalone MSVC C++17/C++20 runner remains the required Windows check.
+
+## Per-wheel ABS / traction supervisory reference — 2026-12-26
+
+- Added `step_wheel_assist` with explicit slip convention: positive longitudinal slip means driven-wheel spin; negative slip means braking lock.
+- ABS and traction control use separate entry thresholds, hysteresis bands, modulation ranges and active flags. The output scales are bounded to [minimum_scale, 1].
+- ABS scales requested brake torque when lock slip is detected; traction control scales requested drive torque when wheelspin is detected. With no corresponding requested torque, that controller resets to unity.
+- State updates are transactional: invalid parameters, slip or prior state reject without mutation.
+- Tests cover entry, hysteresis hold, recovery, independent ABS/TCS operation, no-torque reset, scale bounds and invalid-input rejection.
+- This is a per-wheel supervisory slip controller only. It is not a full hydraulic ABS pressure model, wheel-speed sensor/filter, brake pressure dynamics, vehicle yaw stability controller, or closed-loop four-wheel vehicle integration.
+- The combined standalone suite including this addition has not yet been executed. Run the provided strict MSVC C++17/C++20 script on Windows before treating it as verified.
