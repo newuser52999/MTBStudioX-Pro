@@ -423,6 +423,32 @@ inline bool resolve_terrain_tire_force(const TerrainTireForceInput& in,
  out=next;
  return true;
 }
+struct ContactWrenchInput {
+ double force_x=0.0,force_y=0.0,force_z=0.0;
+ double contact_x=0.0,contact_y=0.0,contact_z=0.0;
+ double center_x=0.0,center_y=0.0,center_z=0.0;
+};
+struct ContactWrenchOutput {
+ double force_x=0.0,force_y=0.0,force_z=0.0;
+ double torque_x=0.0,torque_y=0.0,torque_z=0.0;
+};
+// Converts a terrain contact force into a chassis wrench using tau = r cross F.
+inline bool compute_contact_wrench(const ContactWrenchInput& in,
+                                   ContactWrenchOutput& out) noexcept {
+ const double v[]={in.force_x,in.force_y,in.force_z,in.contact_x,in.contact_y,in.contact_z,
+                   in.center_x,in.center_y,in.center_z};
+ for(double x:v)if(!std::isfinite(x))return false;
+ const double rx=in.contact_x-in.center_x,ry=in.contact_y-in.center_y,rz=in.contact_z-in.center_z;
+ ContactWrenchOutput next;
+ next.force_x=in.force_x;next.force_y=in.force_y;next.force_z=in.force_z;
+ next.torque_x=ry*in.force_z-rz*in.force_y;
+ next.torque_y=rz*in.force_x-rx*in.force_z;
+ next.torque_z=rx*in.force_y-ry*in.force_x;
+ const double result[]={next.torque_x,next.torque_y,next.torque_z};
+ for(double x:result)if(!std::isfinite(x))return false;
+ out=next;
+ return true;
+}
 struct VehicleLoadTransferParameters {
  double mass=1500.0, gravity=9.80665, wheelbase=2.7, cg_height=0.55;
  double front_track=1.6, rear_track=1.6;
