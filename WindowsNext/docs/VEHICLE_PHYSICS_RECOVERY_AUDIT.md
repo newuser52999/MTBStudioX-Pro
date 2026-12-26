@@ -237,3 +237,11 @@ does not repair the legacy GLSL same-dispatch race or prove GPU parity.
 - Validates wheel geometry, stiffness/damping and all kinematic inputs; output is committed only after finite calculations.
 - Tests cover known penetration/load, terrain-normal propagation, airborne/no-load behaviour, negative damping-load clamping and invalid-radius transactional rejection.
 - This is a reduced vertical contact reference. It is not a full wheel raycast/sweep, tire patch, friction impulse, suspension arm geometry or rigid-body contact solver.
+
+## Traction-limited yaw actuation composition — 2026-12-26
+
+- Added `compute_traction_limited_yaw_actuation`, composing the bounded yaw-rate supervisory controller with the axle torque-vectoring stage.
+- The controller's requested yaw correction is converted to a requested left/right torque shift, then constrained against each wheel's `mu * normal_load * radius` capacity and the configured transfer limit.
+- Output distinguishes requested yaw moment, actually achieved yaw moment and unmet yaw moment. It does not claim the requested correction was achieved when tire grip is insufficient.
+- Regression covers high yaw error with unequal wheel normal loads, torque-sum conservation, per-wheel traction limits, positive but reduced achieved yaw correction, unmet moment reporting and transactional invalid-load rejection.
+- This is a feed-forward/supervisory composition reference; no closed-loop vehicle integration, actuator timing, tire combined-force coupling or stability certification is claimed.
