@@ -98,152 +98,29 @@ inline AntiRollResult anti_roll_pair(const AntiRollParameters& p,
  if(!std::isfinite(force))return {bad,bad};
  return {-force,force};
 }
-enum class DrivetrainLayout { FrontWheelDrive, RearWheelDrive, AllWheelDrive };
-struct DrivetrainParameters {
- DrivetrainLayout layout=DrivetrainLayout::RearWheelDrive;
- // AWD front axle share. FWD/RWD layouts use fixed 1/0 shares respectively.
- double front_torque_fraction=0.5;
- double efficiency=1.0;
+struct CenterDifferentialInput {
+ double front_left_omega=0.0,front_right_omega=0.0;
+ double rear_left_omega=0.0,rear_right_omega=0.0;
+ double locking_coefficient=0.0,maximum_transfer_torque=0.0,dt=0.0;
 };
-struct FourWheelTorque {
- double front_left=0.0,front_right=0.0,rear_left=0.0,rear_right=0.0;
- double delivered_torque=0.0;
+struct CenterDifferentialOutput {
+ double front_axle_delta=0.0,rear_axle_delta=0.0,transferred_torque=0.0;
 };
-// Deterministic open-differential baseline: equal torque to both wheels on each
-// driven axle. LSD and torque-vectoring corrections are separate subsequent stages.
-inline bool distribute_drivetrain_torque(const DrivetrainParameters& p,double engine_torque,
-                                         FourWheelTorque& out) noexcept {
- if(!std::isfinite(engine_torque)||!std::isfinite(p.front_torque_fraction)||
-    p.front_torque_fraction<0.0||p.front_torque_fraction>1.0||
-    !std::isfinite(p.efficiency)||p.efficiency<0.0||p.efficiency>1.0)return false;
- double front_share=0.0;
- switch(p.layout){
-  case DrivetrainLayout::FrontWheelDrive: front_share=1.0;break;
-  case DrivetrainLayout::RearWheelDrive: front_share=0.0;break;
-  case DrivetrainLayout::AllWheelDrive: front_share=p.front_torque_fraction;break;
-  default:return false;
- }
- const double delivered=engine_torque*p.efficiency;
- const double front_axle=delivered*front_share;
- const double rear_axle=delivered-front_axle;
- FourWheelTorque next{front_axle*.5,front_axle*.5,rear_axle*.5,rear_axle*.5,delivered};
- if(!std::isfinite(next.front_left)||!std::isfinite(next.front_right)||
-    !std::isfinite(next.rear_left)||!std::isfinite(next.rear_right)||
-    !std::isfinite(next.delivered_torque))return false;
- out=next;
- return true;
-}
-struct WheelRotationInput {
- double omega=0.0,inertia=1.0,drive_torque=0.0,brake_torque=0.0;
- double tire_reaction_torque=0.0,differential_torque=0.0,dt=0.0;
-};
-struct WheelRotationOutput { double omega=0.0,net_axle_torque=0.0; };
-// Semi-implicit wheel-spin update. Brake torque opposes the post-drive spin
-// and is clamped at zero, so braking cannot numerically reverse wheel rotation.
-inline bool step_wheel_rotation(const WheelRotationInput& in,WheelRotationOutput& out) noexcept {
- if(!std::isfinite(in.omega)||!std::isfinite(in.inertia)||in.inertia<=0.0||
-    !std::isfinite(in.drive_torque)||!finite_nonnegative(in.brake_torque)||
-    !std::isfinite(in.tire_reaction_torque)||!std::isfinite(in.differential_torque)||
-    !std::isfinite(in.dt)||in.dt<0.0)return false;
- const double axle=in.drive_torque+in.differential_torque-in.tire_reaction_torque;
- if(!std::isfinite(axle))return false;
- const double driven=in.omega+(axle/in.inertia)*in.dt;
- if(!std::isfinite(driven))return false;
- const double brake_delta=(in.brake_torque/in.inertia)*in.dt;
- if(!std::isfinite(brake_delta))return false;
- double next=driven;
- if(driven>0.0)next=std::max(0.0,driven-brake_delta);
- else if(driven<0.0)next=std::min(0.0,driven+brake_delta);
- if(!std::isfinite(next))return false;
- out={next,axle};
- return true;
-}
-enum class DriveLayout { FrontWheelDrive, RearWheelDrive, AllWheelDrive };
-struct DrivetrainInput {
- double input_torque=0.0;
- double front_axle_fraction=0.5; // Used only by AWD; FWD=1, RWD=0.
- double front_left_fraction=0.5; // Torque split within each driven axle.
- double rear_left_fraction=0.5;
-};
-struct WheelDriveTorques {
- double front_left=0.0,front_right=0.0,rear_left=0.0,rear_right=0.0;
- double front_axle=0.0,rear_axle=0.0;
-};
-// Open-differential baseline torque distribution. AWD axle split is an explicit
-// input; viscous LSD torque-vector corrections are applied separately.
-inline bool distribute_drive_torque(DriveLayout layout,const DrivetrainInput& in,
-                                    WheelDriveTorques& out) noexcept {
- if(!std::isfinite(in.input_torque)||
-    !std::isfinite(in.front_axle_fraction)||in.front_axle_fraction<0.0||in.front_axle_fraction>1.0||
-    !std::isfinite(in.front_left_fraction)||in.front_left_fraction<0.0||in.front_left_fraction>1.0||
-    !std::isfinite(in.rear_left_fraction)||in.rear_left_fraction<0.0||in.rear_left_fraction>1.0)
-  return false;
- double front_fraction=0.0;
- switch(layout){
-  case DriveLayout::FrontWheelDrive:front_fraction=1.0;break;
-  case DriveLayout::RearWheelDrive:front_fraction=0.0;break;
-  case DriveLayout::AllWheelDrive:front_fraction=in.front_axle_fraction;break;
-  default:return false;
- }
- const double front=in.input_torque*front_fraction;
- const double rear=in.input_torque-front;
- WheelDriveTorques next;
- next.front_axle=front;next.rear_axle=rear;
- next.front_left=front*in.front_left_fraction;
- next.front_right=front-next.front_left;
- next.rear_left=rear*in.rear_left_fraction;
- next.rear_right=rear-next.rear_left;
- const double values[]={next.front_axle,next.rear_axle,next.front_left,next.front_right,next.rear_left,next.rear_right};
+// Viscous center coupling transfers torque toward the slower axle.
+// Equal/opposite axle deltas conserve total driveline torque.
+inline bool apply_center_differential(const CenterDifferentialInput& in,
+                                      CenterDifferentialOutput& out) noexcept {
+ const double values[]={in.front_left_omega,in.front_right_omega,in.rear_left_omega,
+                        in.rear_right_omega,in.locking_coefficient,
+                        in.maximum_transfer_torque,in.dt};
  for(double v:values)if(!std::isfinite(v))return false;
- out=next;
- return true;
-}
-struct VehicleLoadTransferParameters {
- double mass=1500.0, gravity=9.80665, wheelbase=2.7, cg_height=0.55;
- double front_track=1.6, rear_track=1.6;
- double static_front_fraction=0.55, front_roll_fraction=0.55;
-};
-struct VehicleAcceleration { double longitudinal=0.0, lateral=0.0; };
-// Positive longitudinal acceleration transfers load rearward.
-// Positive lateral acceleration transfers load to the left-side (outside) wheels.
-// Contact loads are clamped at zero; when a wheel lifts, this quasi-static model
-// no longer conserves total normal load and a dynamic chassis/contact solver is required.
-struct WheelNormalLoads {
- double front_left=0.0,front_right=0.0,rear_left=0.0,rear_right=0.0;
- double longitudinal_transfer=0.0,lateral_front_transfer=0.0,lateral_rear_transfer=0.0;
- bool wheel_lift=false;
-};
-inline bool estimate_wheel_normal_loads(const VehicleLoadTransferParameters& p,
-                                        const VehicleAcceleration& a,
-                                        WheelNormalLoads& out) noexcept {
- if(!finite_nonnegative(p.mass)||p.mass<=0.0||
-    !std::isfinite(p.gravity)||p.gravity<=0.0||
-    !std::isfinite(p.wheelbase)||p.wheelbase<=0.0||
-    !finite_nonnegative(p.cg_height)||
-    !std::isfinite(p.front_track)||p.front_track<=0.0||
-    !std::isfinite(p.rear_track)||p.rear_track<=0.0||
-    !std::isfinite(p.static_front_fraction)||p.static_front_fraction<0.0||p.static_front_fraction>1.0||
-    !std::isfinite(p.front_roll_fraction)||p.front_roll_fraction<0.0||p.front_roll_fraction>1.0||
-    !std::isfinite(a.longitudinal)||!std::isfinite(a.lateral))return false;
- const double weight=p.mass*p.gravity;
- const double transfer=p.mass*a.longitudinal*p.cg_height/p.wheelbase;
- const double front_base=weight*p.static_front_fraction-transfer;
- const double rear_base=weight*(1.0-p.static_front_fraction)+transfer;
- const double lateral= p.mass*a.lateral*p.cg_height;
- const double front_lat=lateral*p.front_roll_fraction/p.front_track;
- const double rear_lat=lateral*(1.0-p.front_roll_fraction)/p.rear_track;
- if(!std::isfinite(weight)||!std::isfinite(transfer)||!std::isfinite(front_base)||
-    !std::isfinite(rear_base)||!std::isfinite(front_lat)||!std::isfinite(rear_lat))return false;
- const double raw[]={front_base*.5+front_lat,front_base*.5-front_lat,
-                     rear_base*.5+rear_lat,rear_base*.5-rear_lat};
- for(double x:raw)if(!std::isfinite(x))return false;
- WheelNormalLoads next;
- next.front_left=std::max(0.0,raw[0]);next.front_right=std::max(0.0,raw[1]);
- next.rear_left=std::max(0.0,raw[2]);next.rear_right=std::max(0.0,raw[3]);
- next.longitudinal_transfer=transfer;
- next.lateral_front_transfer=front_lat;next.lateral_rear_transfer=rear_lat;
- next.wheel_lift=raw[0]<0.0||raw[1]<0.0||raw[2]<0.0||raw[3]<0.0;
- out=next;
+ if(in.locking_coefficient<0.0||in.maximum_transfer_torque<0.0||in.dt<0.0)return false;
+ const double front_mean=(in.front_left_omega+in.front_right_omega)*0.5;
+ const double rear_mean=(in.rear_left_omega+in.rear_right_omega)*0.5;
+ const double raw=in.locking_coefficient*(rear_mean-front_mean)*in.dt;
+ if(!std::isfinite(front_mean)||!std::isfinite(rear_mean)||!std::isfinite(raw))return false;
+ const double transfer=std::clamp(raw,-in.maximum_transfer_torque,in.maximum_transfer_torque);
+ out={transfer,-transfer,transfer};
  return true;
 }
 struct WheelControlParameters {
