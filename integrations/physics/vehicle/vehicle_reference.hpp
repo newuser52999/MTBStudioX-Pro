@@ -453,6 +453,7 @@ struct ChassisRigidBodyState {
  double x=0.0,y=0.0,z=0.0;
  double vx=0.0,vy=0.0,vz=0.0;
  double qx=0.0,qy=0.0,qz=0.0,qw=1.0;
+ // Angular velocity in the chassis/body frame.
  double wx=0.0,wy=0.0,wz=0.0;
 };
 struct ChassisRigidBodyParameters {
@@ -460,9 +461,21 @@ struct ChassisRigidBodyParameters {
  double inertia_x=500.0,inertia_y=1200.0,inertia_z=1400.0;
  double gravity_x=0.0,gravity_y=-9.80665,gravity_z=0.0;
 };
-// Reduced 6-DOF semi-implicit reference. Inertia is supplied as diagonal WORLD-
-// frame inertia; full rotating-body inertia tensors and gyroscopic coupling are
-// deliberately not approximated here. Invalid/overflowing steps are atomic.
+struct ChassisVector3 { double x=0.0,y=0.0,z=0.0; };
+inline ChassisVector3 chassis_cross(ChassisVector3 a,ChassisVector3 b) noexcept {
+ return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x};
+}
+inline ChassisVector3 chassis_rotate(ChassisVector3 v,double qx,double qy,double qz,double qw) noexcept {
+ const ChassisVector3 q{qx,qy,qz};
+ const ChassisVector3 t=chassis_cross(q,v);
+ const ChassisVector3 twice{2*t.x,2*t.y,2*t.z};
+ const ChassisVector3 c=chassis_cross(q,twice);
+ return {v.x+qw*twice.x+c.x,v.y+qw*twice.y+c.y,v.z+qw*twice.z+c.z};
+}
+// Semi-implicit 6-DOF rigid-body reference with diagonal BODY-frame inertia,
+// body-frame angular velocity and gyroscopic term omega x (I*omega).
+// Contact wrench is world-frame. Full products of inertia are not modelled.
+// Invalid/overflowing steps are atomic.
 inline bool integrate_chassis_rigid_body(ChassisRigidBodyState& state,
                                          const ChassisRigidBodyParameters& p,
                                          const ContactWrenchOutput& wrench,
@@ -475,20 +488,26 @@ inline bool integrate_chassis_rigid_body(ChassisRigidBodyState& state,
  if(p.mass<=0.0||p.inertia_x<=0.0||p.inertia_y<=0.0||p.inertia_z<=0.0||dt<=0.0||dt>0.05)return false;
  const double qnorm=std::hypot(std::hypot(state.qx,state.qy),std::hypot(state.qz,state.qw));
  if(!std::isfinite(qnorm)||qnorm<=1e-12)return false;
+ const double qx=state.qx/qnorm,qy=state.qy/qnorm,qz=state.qz/qnorm,qw=state.qw/qnorm;
  ChassisRigidBodyState next=state;
  next.vx+=(wrench.force_x/p.mass+p.gravity_x)*dt;
  next.vy+=(wrench.force_y/p.mass+p.gravity_y)*dt;
  next.vz+=(wrench.force_z/p.mass+p.gravity_z)*dt;
  next.x+=next.vx*dt;next.y+=next.vy*dt;next.z+=next.vz*dt;
- next.wx+=wrench.torque_x/p.inertia_x*dt;
- next.wy+=wrench.torque_y/p.inertia_y*dt;
- next.wz+=wrench.torque_z/p.inertia_z*dt;
- const double qx=state.qx/qnorm,qy=state.qy/qnorm,qz=state.qz/qnorm,qw=state.qw/qnorm;
+ const ChassisVector3 torque_body=chassis_rotate({wrench.torque_x,wrench.torque_y,wrench.torque_z},
+                                                  -qx,-qy,-qz,qw);
+ const ChassisVector3 omega{state.wx,state.wy,state.wz};
+ const ChassisVector3 angular_momentum{p.inertia_x*omega.x,p.inertia_y*omega.y,p.inertia_z*omega.z};
+ const ChassisVector3 gyro=chassis_cross(omega,angular_momentum);
+ next.wx+=(torque_body.x-gyro.x)/p.inertia_x*dt;
+ next.wy+=(torque_body.y-gyro.y)/p.inertia_y*dt;
+ next.wz+=(torque_body.z-gyro.z)/p.inertia_z*dt;
+ const ChassisVector3 omega_world=chassis_rotate({next.wx,next.wy,next.wz},qx,qy,qz,qw);
  const double half=0.5*dt;
- next.qx=qx+half*( next.wx*qw+next.wy*qz-next.wz*qy);
- next.qy=qy+half*(-next.wx*qz+next.wy*qw+next.wz*qx);
- next.qz=qz+half*( next.wx*qy-next.wy*qx+next.wz*qw);
- next.qw=qw+half*(-next.wx*qx-next.wy*qy-next.wz*qz);
+ next.qx=qx+half*( omega_world.x*qw+omega_world.y*qz-omega_world.z*qy);
+ next.qy=qy+half*(-omega_world.x*qz+omega_world.y*qw+omega_world.z*qx);
+ next.qz=qz+half*( omega_world.x*qy-omega_world.y*qx+omega_world.z*qw);
+ next.qw=qw+half*(-omega_world.x*qx-omega_world.y*qy-omega_world.z*qz);
  const double new_norm=std::hypot(std::hypot(next.qx,next.qy),std::hypot(next.qz,next.qw));
  if(!std::isfinite(new_norm)||new_norm<=1e-12)return false;
  next.qx/=new_norm;next.qy/=new_norm;next.qz/=new_norm;next.qw/=new_norm;
