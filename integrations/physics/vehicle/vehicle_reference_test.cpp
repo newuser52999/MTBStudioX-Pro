@@ -29,6 +29,33 @@ int main(){
  assert(!std::isfinite(relax_slip(0,1,1,0,.01)));
  assert(!std::isfinite(combined_slip_force(0,0,p,-1,.9).longitudinal));
  assert(!std::isfinite(suspension_force({-1,1,1},1,0).force_magnitude));
+ // FWD/RWD/AWD torque routing conserves input axle torque and validates ratios.
+ {
+  WheelDriveTorques drive{};
+  DrivetrainInput input;input.input_torque=800;input.front_axle_fraction=.35;
+  input.front_left_fraction=.4;input.rear_left_fraction=.6;
+  assert(distribute_drive_torque(DriveLayout::FrontWheelDrive,input,drive));
+  assert(near(drive.front_axle,800)&&drive.rear_axle==0);
+  assert(near(drive.front_left,320)&&near(drive.front_right,480));
+  assert(distribute_drive_torque(DriveLayout::RearWheelDrive,input,drive));
+  assert(drive.front_axle==0&&near(drive.rear_axle,800));
+  assert(near(drive.rear_left,480)&&near(drive.rear_right,320));
+  assert(distribute_drive_torque(DriveLayout::AllWheelDrive,input,drive));
+  assert(near(drive.front_axle,280)&&near(drive.rear_axle,520));
+  assert(near(drive.front_left+drive.front_right+drive.rear_left+drive.rear_right,800));
+  // Negative torque represents engine braking and is conserved too.
+  input.input_torque=-250;
+  assert(distribute_drive_torque(DriveLayout::AllWheelDrive,input,drive));
+  assert(near(drive.front_axle+drive.rear_axle,-250));
+  // Invalid ratios and non-finite torque fail without overwriting output.
+  const auto before=drive;
+  input.front_axle_fraction=1.01;
+  assert(!distribute_drive_torque(DriveLayout::AllWheelDrive,input,drive));
+  assert(drive.front_axle==before.front_axle&&drive.rear_axle==before.rear_axle);
+  input.front_axle_fraction=.5;input.input_torque=std::numeric_limits<double>::infinity();
+  assert(!distribute_drive_torque(DriveLayout::FrontWheelDrive,input,drive));
+  assert(drive.front_axle==before.front_axle&&drive.rear_axle==before.rear_axle);
+ }
  // Quasi-static pitch/roll load transfer, sign conventions and wheel-lift reporting.
  {
   VehicleLoadTransferParameters p;
