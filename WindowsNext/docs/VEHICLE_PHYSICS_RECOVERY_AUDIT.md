@@ -177,3 +177,13 @@ does not repair the legacy GLSL same-dispatch race or prove GPU parity.
 - Regression tests cover yaw sign, axle torque conservation, asymmetric wheel grip saturation, unmet vectoring, invalid geometry, and infeasible pre-existing wheel torque.
 - An isolated strict GCC C++17/C++20 harness covering nominal, saturation, reverse-direction delta, conservation, per-wheel capacities and 100,000 seeded feasible cases passed both compile and execution. This harness is separate from the complete repository test source; the full suite and MSVC still require verification.
 - This is a per-axle torque-vectoring reference, not a closed-loop yaw controller. It needs vehicle-state feedback, steering/yaw targets, stability limits, and coordination with ABS/TCS before runtime use.
+
+## Calibrated engine torque map — 2026-12-26
+
+- Added a piecewise-linear engine torque map over caller-supplied RPM/torque samples; no synthetic vehicle-specific engine curve is assumed.
+- Validates strictly increasing RPM samples, finite non-negative torque, idle/redline/rev-limit ordering, positive gear/final-drive ratios, efficiency in [0,1], and throttle in [0,1].
+- Converts wheel angular speed to engine RPM through gear and final-drive ratio, interpolates engine torque, applies throttle and driveline efficiency, and returns axle torque.
+- Above the rev limit, torque is cut and a limiter flag is set. Below idle or above the configured redline, positive engine torque is zero.
+- Tests cover interpolation, gear multiplication, efficiency, throttle scaling, rev-limit cut, below-idle behaviour, malformed curve rejection and invalid throttle transactionality.
+- This is an engine-map/ratio reference, not a full gearbox, clutch, torque-converter, shift scheduler, engine inertia, turbo transient or engine-braking model.
+- The combined reference test suite including this engine-map addition has not yet been executed. The standalone MSVC C++17/C++20 runner remains the required Windows check.
