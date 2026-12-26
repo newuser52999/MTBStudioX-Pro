@@ -245,3 +245,12 @@ does not repair the legacy GLSL same-dispatch race or prove GPU parity.
 - Output distinguishes requested yaw moment, actually achieved yaw moment and unmet yaw moment. It does not claim the requested correction was achieved when tire grip is insufficient.
 - Regression covers high yaw error with unequal wheel normal loads, torque-sum conservation, per-wheel traction limits, positive but reduced achieved yaw correction, unmet moment reporting and transactional invalid-load rejection.
 - This is a feed-forward/supervisory composition reference; no closed-loop vehicle integration, actuator timing, tire combined-force coupling or stability certification is claimed.
+
+## Terrain-aligned combined tire force — 2026-12-26
+
+- Added `resolve_terrain_tire_force`: projects vehicle-forward onto the sampled terrain tangent plane, constructs an orthonormal lateral direction and converts requested longitudinal/lateral tire forces into world-space force.
+- Combined tangential force is clamped to the friction circle `hypot(F_long,F_lat) <= mu * normal_load`; the achieved scale is returned.
+- Invalid/non-finite basis vectors, parallel forward/normal vectors, negative load or friction and non-finite results are rejected transactionally.
+- Added flat-ground and sloped-ground checks, tangent-plane orthogonality, friction-circle saturation, zero-grip behaviour and invalid-input rejection.
+- The first test draft incorrectly expected zero world-X force even though the requested lateral force lies along the world-X tangent on flat ground. Corrected the assertion to verify both tangent components and total force magnitude. Isolated strict GCC C++17/C++20 harness now compiles and passes.
+- This is a force-basis/friction-limit primitive, not a full tire relaxation/contact-patch/combined-slip dynamics model. The full combined repository test suite and MSVC runner remain outstanding.
