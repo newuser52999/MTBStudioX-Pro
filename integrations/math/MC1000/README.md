@@ -79,8 +79,11 @@ required to build the application.
   `mtb_amd_check.exe --require-amd` from the Release test folder on the PC.
   This compares both paths with the CPU, including 1080p to 4K and reverse,
   and checks 131,075 projections with exact status and absolute tolerance
-  1e-12 per component for the test axis. Times include host transfers and
-  are single samples, not guaranteed speedups. Exit 0 confirms both paths,
+  1e-12 per component for the test axis. The 1080p to 4K resize benchmark
+  measures 120 calls after five warm-up runs, including transfers and readback.
+  It reports median, p95, p99, worst time and calls over 1000/120 ms.
+  Other timings are single samples. A pass confirms correctness. It does
+  not certify game frame rates or refresh rates. Exit 0 confirms both paths,
   1 indicates a test failure and 2 indicates incomplete device support.
   With no argument the CI test allows fallback. The test-only --software
   flag explicitly selects a CPU OpenCL device for kernel validation.

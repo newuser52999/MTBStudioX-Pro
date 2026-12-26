@@ -437,7 +437,11 @@ int main(){
                                   recovered_session,&recovered_from))return 148;
  if(!load_first_valid_project_file(collect_project_recovery_candidates(lost,3,true),
                                    recovered_session,&recovered_from)||recovered_from!=partial)return 149;
- const auto named=root/mtb::utf8_path("Music.\u97f3\u697d.mtbx");
+ // Exercise the Japanese name even if the compiler's default code page is 1252.
+ const auto expected_name=std::filesystem::path(u8"Music.\u97f3\u697d.mtbx");
+ const std::string encoded="Music.\xE9\x9F\xB3\xE6\xA5\xBD.mtbx";
+ const auto named=root/mtb::utf8_path(encoded);
+ if(named.filename()!=expected_name||mtb::path_utf8(named.filename())!=encoded)return 151;
  auto direct=named;direct+=".AUTOSAVE.MTBX.TMP.INTERRUPTED.15.MTBX";
  if(mtb::app::recovery_owner(direct)!=named)return 150;
  std::filesystem::remove_all(root,ec);

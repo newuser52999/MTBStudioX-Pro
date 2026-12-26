@@ -1,4 +1,6 @@
 #include "../../../WindowsNext/Source/Core/amd_resize.hpp"
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <iostream>
 #include <random>
@@ -25,6 +27,52 @@ static bool policy() {
     selected.result.status=Status::Disabled;
     return !wants_amd(selected,false,1,1);
 }
+// A synchronous resize includes allocation, transfers, compute and readback.
+// The 120 Hz interval is a reference for one stage, not an FPS measurement.
+using Samples=std::array<double,120>;
+struct Timing {
+    double median, p95, p99, worst;
+    std::size_t over_budget;
+};
+static Timing summarize(Samples values) {
+    constexpr double budget=1000.0/120.0;
+    std::sort(values.begin(),values.end());
+    // Nearest rank for p95 and p99, midpoint for the median.
+    const auto slow=std::upper_bound(values.begin(),values.end(),budget);
+    return {(values[59]+values[60])*0.5,values[113],values[118],values.back(),
+            static_cast<std::size_t>(values.end()-slow)};
+}
+static bool timing_test() {
+    Samples data{};
+    for (std::size_t i=0;i<data.size();++i) data[i]=double(data.size()-i);
+    auto t=summarize(data);
+    if (t.median!=60.5 || t.p95!=114 || t.p99!=119 || t.worst!=120 || t.over_budget!=112)
+        return false;
+    data.fill(1000.0/120.0);
+    if (summarize(data).over_budget!=0) return false;
+    data[0]=9.0;
+    return summarize(data).over_budget==1;
+}
+static bool measure_4k(mc::Compute& engine,Pixels& input,Pixels& dst) {
+    Samples elapsed{};
+    constexpr std::size_t warmup=5;
+    std::cout<<"Measuring 1080p to 4K, 5 warm-up and 120 timed resizes..."<<std::endl;
+    for (std::size_t i=0;i<elapsed.size()+warmup;++i) {
+        // The clamped top-left output must track the newest upload.
+        input.front()=static_cast<std::uint8_t>(i);
+        const auto start=Clock::now();
+        if (!engine.resize(input,1920,1080,3840,2160,dst)) return false;
+        const auto duration=ms(start);
+        if (dst.size()!=3840u*2160*4 || dst.front()!=input.front()) return false;
+        if (i>=warmup) elapsed[i-warmup]=duration;
+    }
+    const auto t=summarize(elapsed);
+    std::cout<<"4K resize only, including copies (ms) | median "<<t.median
+             <<" | p95 "<<t.p95<<" | p99 "<<t.p99<<" | worst "<<t.worst
+             <<"\nOver 8.33 ms (120 Hz interval): "<<t.over_budget<<"/120"
+             <<" | excludes rendering and display.\n";
+    return true;
+}
 static bool images(mc::Compute& engine,bool benchmark) {
     Pixels dst={7};
     if (engine.resize({},1,1,2,2,dst) || engine.resize({0,1,2,3},1,1,0,2,dst) ||
@@ -49,7 +97,9 @@ static bool images(mc::Compute& engine,bool benchmark) {
             error=(std::max)(error,std::abs(int(dst[i])-int(ref[i])));
         std::cout<<w<<"x"<<h<<" -> "<<dw<<"x"<<dh<<" max channel difference "<<error
                  <<" | CPU "<<cpu<<" ms | OpenCL incl. copies "<<elapsed<<" ms\n";
-        return error<=1;
+        if (error>1) return false;
+        return !(benchmark && w==1920 && h==1080 && dw==3840 && dh==2160)
+            || measure_4k(engine,input,dst);
     };
     return check(1,1,17,13) && check(57,1,1,19) && check(513,257,513,257) &&
         check(137,73,371,279) && check(389,245,67,83) && check(16384,1,127,1) &&
@@ -100,7 +150,7 @@ int main(int argc,char** argv) {
     if (argc>2 || (!arg.empty() && !strict && !software)) return 1;
     mc::Compute engine(software);
     std::cout<<engine.description()<<std::endl;
-    if (!policy() || !images(engine,strict || software) || !vectors(engine,software)) {
+    if (!timing_test() || !policy() || !images(engine,strict || software) || !vectors(engine,software)) {
         std::cerr<<"FAIL: routing, dispatch or numerical comparison failed.\n";
         return 1;
     }
