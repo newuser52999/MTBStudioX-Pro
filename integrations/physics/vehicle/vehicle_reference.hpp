@@ -211,6 +211,48 @@ inline bool estimate_wheel_normal_loads(const VehicleLoadTransferParameters& p,
  out=next;
  return true;
 }
+struct WheelControlParameters {
+ double wheel_radius=0.33;
+ double minimum_reference_speed=2.0;
+ double abs_slip_start=0.12,abs_slip_full=0.25;
+ double tcs_slip_start=0.08,tcs_slip_full=0.18;
+};
+struct WheelControlInput {
+ double vehicle_longitudinal_speed=0.0;
+ double wheel_omega=0.0;
+ bool braking=false,driving=false;
+};
+struct WheelControlOutput {
+ double longitudinal_slip=0.0;
+ double brake_scale=1.0;
+ double drive_scale=1.0;
+};
+// Stateless deterministic ABS/TCS supervisory limiter. It scales requested
+// brake/drive torque; it does not model hydraulic/electric actuator dynamics.
+inline bool evaluate_wheel_controls(const WheelControlParameters& p,
+                                    const WheelControlInput& in,
+                                    WheelControlOutput& out) noexcept {
+ if(!std::isfinite(p.wheel_radius)||p.wheel_radius<=0.0||
+    !std::isfinite(p.minimum_reference_speed)||p.minimum_reference_speed<=0.0||
+    !std::isfinite(p.abs_slip_start)||p.abs_slip_start<0.0||
+    !std::isfinite(p.abs_slip_full)||p.abs_slip_full<=p.abs_slip_start||
+    !std::isfinite(p.tcs_slip_start)||p.tcs_slip_start<0.0||
+    !std::isfinite(p.tcs_slip_full)||p.tcs_slip_full<=p.tcs_slip_start||
+    !std::isfinite(in.vehicle_longitudinal_speed)||!std::isfinite(in.wheel_omega))return false;
+ const double wheel_speed=in.wheel_omega*p.wheel_radius;
+ const double reference=std::max(std::abs(in.vehicle_longitudinal_speed),p.minimum_reference_speed);
+ const double slip=(wheel_speed-in.vehicle_longitudinal_speed)/reference;
+ if(!std::isfinite(wheel_speed)||!std::isfinite(reference)||!std::isfinite(slip))return false;
+ const auto ramp=[](double value,double start,double full) noexcept {
+  return std::clamp((value-start)/(full-start),0.0,1.0);
+ };
+ WheelControlOutput next;
+ next.longitudinal_slip=slip;
+ if(in.braking)next.brake_scale=1.0-ramp(-slip,p.abs_slip_start,p.abs_slip_full);
+ if(in.driving)next.drive_scale=1.0-ramp(slip,p.tcs_slip_start,p.tcs_slip_full);
+ out=next;
+ return true;
+}
 inline SuspensionResult suspension_force(const SuspensionParameters& p,double length,double relative_speed) noexcept;
 struct FourCornerSuspensionParameters {
  SuspensionParameters front_left{},front_right{},rear_left{},rear_right{};
