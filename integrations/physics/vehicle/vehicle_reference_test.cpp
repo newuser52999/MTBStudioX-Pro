@@ -29,6 +29,42 @@ int main(){
  assert(!std::isfinite(relax_slip(0,1,1,0,.01)));
  assert(!std::isfinite(combined_slip_force(0,0,p,-1,.9).longitudinal));
  assert(!std::isfinite(suspension_force({-1,1,1},1,0).force_magnitude));
+ // Quasi-static pitch/roll load transfer, sign conventions and wheel-lift reporting.
+ {
+  VehicleLoadTransferParameters p;
+  p.mass=1500;p.gravity=10;p.wheelbase=3;p.cg_height=.5;
+  p.front_track=1.5;p.rear_track=1.5;
+  p.static_front_fraction=.5;p.front_roll_fraction=.5;
+  WheelNormalLoads loads{};
+  assert(estimate_wheel_normal_loads(p,{},loads));
+  assert(near(loads.front_left,3750)&&near(loads.front_right,3750));
+  assert(near(loads.rear_left,3750)&&near(loads.rear_right,3750));
+  assert(!loads.wheel_lift);
+  // Acceleration rearward transfer: total front falls, rear rises.
+  assert(estimate_wheel_normal_loads(p,{3.0,0.0},loads));
+  assert(near(loads.longitudinal_transfer,750));
+  assert(near(loads.front_left+loads.front_right,6750));
+  assert(near(loads.rear_left+loads.rear_right,8250));
+  // Positive lateral acceleration transfers load to the left/outside wheels.
+  assert(estimate_wheel_normal_loads(p,{0.0,2.0},loads));
+  assert(loads.front_left>loads.front_right&&loads.rear_left>loads.rear_right);
+  const auto left_turn=loads;
+  assert(estimate_wheel_normal_loads(p,{0.0,-2.0},loads));
+  assert(near(loads.front_left,left_turn.front_right));
+  assert(near(loads.front_right,left_turn.front_left));
+  assert(near(loads.rear_left,left_turn.rear_right));
+  assert(near(loads.rear_right,left_turn.rear_left));
+  // Extreme acceleration can unload a wheel; it is clamped and explicitly reported.
+  assert(estimate_wheel_normal_loads(p,{0.0,30.0},loads));
+  assert(loads.wheel_lift);
+  assert(loads.front_right==0.0||loads.rear_right==0.0);
+  // Invalid input is transactional.
+  const auto before=loads;
+  p.front_track=0.0;
+  assert(!estimate_wheel_normal_loads(p,{},loads));
+  assert(loads.front_left==before.front_left&&loads.rear_right==before.rear_right&&
+         loads.wheel_lift==before.wheel_lift);
+ }
  // Wheel torque integration: drive, tire reaction and brake must have consistent signs.
  {
   WheelRotationOutput out{123.0,456.0};
