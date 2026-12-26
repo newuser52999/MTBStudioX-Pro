@@ -1,6 +1,10 @@
 name: Windows full regression verification
 on:
   workflow_dispatch:
+  push:
+    branches: ['codex/pr330-full-regression-20261226']
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: windows-latest
