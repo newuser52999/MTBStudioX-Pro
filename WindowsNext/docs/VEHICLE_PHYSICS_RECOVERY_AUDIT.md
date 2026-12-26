@@ -197,3 +197,10 @@ does not repair the legacy GLSL same-dispatch race or prove GPU parity.
 - Tests cover entry, hysteresis hold, recovery, independent ABS/TCS operation, no-torque reset, scale bounds and invalid-input rejection.
 - This is a per-wheel supervisory slip controller only. It is not a full hydraulic ABS pressure model, wheel-speed sensor/filter, brake pressure dynamics, vehicle yaw stability controller, or closed-loop four-wheel vehicle integration.
 - The combined standalone suite including this addition has not yet been executed. Run the provided strict MSVC C++17/C++20 script on Windows before treating it as verified.
+
+## Torque vectoring and engine-map oracle correction — 2026-12-26
+
+- Added `split_axle_torque_for_yaw`: a bounded left/right axle torque split that maps requested yaw moment to a wheel-torque difference, preserves total axle torque, enforces per-wheel torque limits and reports achieved yaw plus saturation.
+- Tests cover positive/negative yaw direction, axle torque conservation, saturation and transactional rejection.
+- During test review, found the engine-map interpolation test oracle used the wrong linear segment for its 5,019 RPM sample. Corrected the expected value to interpolate the 3,000–6,000 RPM segment. This was a test defect, not an engine-map implementation change.
+- The complete combined suite still needs execution after the latest additions; earlier GCC results do not certify the current combined suite. MSVC C++17/C++20 and target PC verification remain outstanding.
