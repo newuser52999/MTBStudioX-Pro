@@ -220,3 +220,12 @@ does not repair the legacy GLSL same-dispatch race or prove GPU parity.
 - Corrected the allocation domain: only wheels with strictly positive preferred share contribute to allocatable capacity or participate in weighted water-filling. Zero-share wheels receive exactly zero torque by design; demand beyond the preferred wheels' combined capacity is reported as unmet rather than silently re-routed against policy.
 - Added a regression with four available wheels but a preference vector of [1,0,0,0]; only the first wheel is used, its capacity is respected, and the remainder is reported unmet.
 - This is a policy-preserving fix, not a fallback-to-all-wheels strategy. Callers that want fallback redistribution must provide positive preference weights for those wheels.
+
+## Heightfield terrain sampling reference — 2026-12-26
+
+- Added allocation-free bilinear heightfield sampling over caller-owned row-major height data, with explicit dimensions, origin and positive X/Z spacing.
+- Returns interpolated height plus an analytic normalized surface normal derived from bilinear cell gradients.
+- Accepts exact outer grid edges; rejects coordinates outside the finite grid, null storage, invalid dimensions/spacing, non-finite coordinates and non-finite corner samples. Output is transactional.
+- Tests cover a known planar slope with analytically expected normal, interpolation at a cell centre, the final grid corner, out-of-bounds rejection, invalid spacing, null storage and NaN sample rejection.
+- This is a heightfield sampling primitive only. It does not yet implement wheel ray/sweep contact, suspension travel constraints, frictional contact impulses, triangle-mesh collision, deformable terrain or asynchronous streaming.
+- The combined standalone vehicle reference suite has not yet been run after recent yaw control, traction allocation and terrain sampling additions. Strict MSVC C++17/C++20 execution on Windows remains outstanding.
