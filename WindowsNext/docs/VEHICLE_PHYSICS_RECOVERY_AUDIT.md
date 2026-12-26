@@ -66,3 +66,22 @@ simulation. It does not yet model suspension geometry, chassis integration,
 wheel angular state, LSD torque coupling, terrain contacts or full vehicle
 handling. The recovered GLSL remains quarantined as legacy source until the
 race, bounds and finite-input issues are fixed and shader validation passes.
+
+## Follow-up: deterministic CPU viscous-LSD reference
+
+The standalone CPU reference now includes `step_viscous_lsd`, an exact exponential
+relaxation for two wheel angular velocities:
+
+- Conserves axle angular momentum for unequal wheel inertias.
+- Monotonically reduces relative wheel speed without explicit-Euler overshoot.
+- Rejects invalid inertia, locking coefficient, timestep and non-finite state
+  transactionally (input state is unchanged on rejection).
+- Uses an immutable pair snapshot and commits both wheel speeds together.
+
+The test suite includes a closed-form unequal-inertia example, very-large-step
+convergence, equal-speed and zero-lock no-op cases, invalid-input preservation,
+and 10,000 seeded randomized conservation/no-crossing checks.
+
+Strict local GCC C++17 and C++20 runs passed after correcting a sign error caught
+by the first test execution. This validates the CPU reference helper only; it
+does not repair the legacy GLSL same-dispatch race or prove GPU parity.
