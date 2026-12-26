@@ -212,7 +212,7 @@ QStringList codec_options(const QString& codec,QSize size){
 QString choose_encoder(const QString& exe,const QString& dimensions,QSize size,const RenderInfo& info){
 #ifdef _WIN32
  if(info.hardware()){
-  QStringList candidates{"h264_nvenc","h264_qsv","h264_amf"};
+  QStringList candidates{"h264_qsv","h264_amf"};
   if(info.driver.contains("Intel",Qt::CaseInsensitive))candidates.move(1,0);
   else if(info.driver.contains("Radeon",Qt::CaseInsensitive)||info.driver.contains("AMD",Qt::CaseInsensitive))
    candidates.move(2,0);
