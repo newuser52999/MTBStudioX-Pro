@@ -96,7 +96,7 @@ int main(){
   const double wheel_omega=150.0;
   assert(evaluate_engine_map(curve,p,wheel_omega,.5,out));
   const double expected_rpm=wheel_omega*3.5*60.0/(2.0*3.14159265358979323846);
-  const double expected_engine_torque=200.0+(expected_rpm-1000.0)*100.0/2000.0;
+  const double expected_engine_torque=300.0+(expected_rpm-3000.0)*(-50.0)/3000.0;
   assert(near(out.engine_rpm,expected_rpm));
   assert(near(out.engine_torque_nm,expected_engine_torque*.5));
   assert(near(out.axle_torque_nm,expected_engine_torque*.5*3.5*.9));
