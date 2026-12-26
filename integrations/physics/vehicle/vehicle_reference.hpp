@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <limits>
 
 namespace mtb::vehicle::reference {
@@ -293,6 +294,49 @@ inline bool split_axle_torque_for_yaw(double axle_torque,double desired_yaw_mome
  const double yaw=actual_difference*track_width/(2.0*wheel_radius);
  if(!std::isfinite(left)||!std::isfinite(right)||!std::isfinite(yaw))return false;
  out={left,right,yaw,actual_difference!=desired_difference};
+ return true;
+}
+struct HeightfieldView {
+ const double* heights=nullptr;
+ std::size_t columns=0,rows=0;
+ double origin_x=0.0,origin_z=0.0,spacing_x=1.0,spacing_z=1.0;
+};
+struct TerrainSample {
+ double height=0.0;
+ double normal_x=0.0,normal_y=1.0,normal_z=0.0;
+};
+// Bilinear heightfield sample with analytic cell derivatives. Coordinates outside
+// the finite grid are rejected; callers handle wheel overhang/contact policy.
+inline bool sample_heightfield(const HeightfieldView& field,double x,double z,
+                               TerrainSample& out) noexcept {
+ if(!field.heights||field.columns<2||field.rows<2||
+    field.columns>std::numeric_limits<std::size_t>::max()/field.rows||
+    !std::isfinite(field.origin_x)||!std::isfinite(field.origin_z)||
+    !std::isfinite(field.spacing_x)||field.spacing_x<=0.0||
+    !std::isfinite(field.spacing_z)||field.spacing_z<=0.0||
+    !std::isfinite(x)||!std::isfinite(z))return false;
+ const double gx=(x-field.origin_x)/field.spacing_x;
+ const double gz=(z-field.origin_z)/field.spacing_z;
+ if(!std::isfinite(gx)||!std::isfinite(gz)||gx<0.0||gz<0.0||
+    gx>static_cast<double>(field.columns-1)||gz>static_cast<double>(field.rows-1))return false;
+ const std::size_t ix=std::min(static_cast<std::size_t>(gx),field.columns-2);
+ const std::size_t iz=std::min(static_cast<std::size_t>(gz),field.rows-2);
+ const double tx=gx-static_cast<double>(ix),tz=gz-static_cast<double>(iz);
+ const std::size_t i00=iz*field.columns+ix,i10=i00+1;
+ const std::size_t i01=i00+field.columns,i11=i01+1;
+ const double h00=field.heights[i00],h10=field.heights[i10];
+ const double h01=field.heights[i01],h11=field.heights[i11];
+ if(!std::isfinite(h00)||!std::isfinite(h10)||!std::isfinite(h01)||!std::isfinite(h11))return false;
+ const double h0=h00+(h10-h00)*tx,h1=h01+(h11-h01)*tx;
+ const double height=h0+(h1-h0)*tz;
+ const double dx=((h10-h00)*(1.0-tz)+(h11-h01)*tz)/field.spacing_x;
+ const double dz=((h01-h00)*(1.0-tx)+(h11-h10)*tx)/field.spacing_z;
+ double nx=-dx,ny=1.0,nz=-dz;
+ const double norm=std::hypot(std::hypot(nx,ny),nz);
+ if(!std::isfinite(height)||!std::isfinite(dx)||!std::isfinite(dz)||
+    !std::isfinite(norm)||norm<=0.0)return false;
+ TerrainSample next{height,nx/norm,ny/norm,nz/norm};
+ out=next;
  return true;
 }
 struct VehicleLoadTransferParameters {
