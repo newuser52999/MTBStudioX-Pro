@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 
@@ -208,6 +209,69 @@ inline bool estimate_wheel_normal_loads(const VehicleLoadTransferParameters& p,
  next.longitudinal_transfer=transfer;
  next.lateral_front_transfer=front_lat;next.lateral_rear_transfer=rear_lat;
  next.wheel_lift=raw[0]<0.0||raw[1]<0.0||raw[2]<0.0||raw[3]<0.0;
+ out=next;
+ return true;
+}
+struct FourWheelTractionInput {
+ double requested_torque=0.0;
+ double wheel_radius=0.33;
+ std::array<double,4> normal_load{{0.0,0.0,0.0,0.0}};
+ std::array<double,4> friction_coefficient{{0.0,0.0,0.0,0.0}};
+ std::array<double,4> preferred_share{{0.25,0.25,0.25,0.25}};
+};
+struct FourWheelTractionOutput {
+ std::array<double,4> wheel_torque{{0.0,0.0,0.0,0.0}};
+ double requested_torque=0.0,delivered_torque=0.0,unmet_torque=0.0;
+};
+// Deterministic weighted water-filling allocator. Per-wheel torque capacity is
+// mu * normal_load * radius. Unachievable demand is reported, never fabricated.
+inline bool allocate_traction_limited_torque(const FourWheelTractionInput& in,
+                                             FourWheelTractionOutput& out) noexcept {
+ if(!std::isfinite(in.requested_torque)||!std::isfinite(in.wheel_radius)||in.wheel_radius<=0.0)return false;
+ std::array<double,4> capacity{},weight{};
+ double total_weight=0.0,total_capacity=0.0;
+ for(std::size_t i=0;i<4;++i){
+  if(!finite_nonnegative(in.normal_load[i])||!finite_nonnegative(in.friction_coefficient[i])||
+     !finite_nonnegative(in.preferred_share[i]))return false;
+  capacity[i]=in.normal_load[i]*in.friction_coefficient[i]*in.wheel_radius;
+  if(!std::isfinite(capacity[i]))return false;
+  weight[i]=in.preferred_share[i];
+  total_weight+=weight[i];total_capacity+=capacity[i];
+ }
+ if(!std::isfinite(total_weight)||!std::isfinite(total_capacity)||total_weight<=0.0)return false;
+ const double demand=std::abs(in.requested_torque);
+ const double target=std::min(demand,total_capacity);
+ std::array<double,4> allocated{{0.0,0.0,0.0,0.0}};
+ std::array<bool,4> active{{true,true,true,true}};
+ double remaining=target;
+ for(int pass=0;pass<4&&remaining>0.0;++pass){
+  double active_weight=0.0;
+  for(std::size_t i=0;i<4;++i)if(active[i])active_weight+=weight[i];
+  if(!std::isfinite(active_weight)||active_weight<=0.0)return false;
+  bool saturated=false;
+  for(std::size_t i=0;i<4;++i){
+   if(!active[i])continue;
+   const double proposed=remaining*(weight[i]/active_weight);
+   const double room=capacity[i]-allocated[i];
+   if(proposed>=room){
+    allocated[i]+=room;remaining-=room;active[i]=false;saturated=true;
+   }
+  }
+  if(!saturated){
+   for(std::size_t i=0;i<4;++i)if(active[i])
+    allocated[i]+=remaining*(weight[i]/active_weight);
+   remaining=0.0;
+  }
+ }
+ double delivered=0.0;
+ const double sign=std::signbit(in.requested_torque)?-1.0:1.0;
+ FourWheelTractionOutput next;
+ for(std::size_t i=0;i<4;++i){next.wheel_torque[i]=sign*allocated[i];delivered+=allocated[i];}
+ if(!std::isfinite(delivered))return false;
+ next.requested_torque=in.requested_torque;
+ next.delivered_torque=sign*delivered;
+ next.unmet_torque=in.requested_torque-next.delivered_torque;
+ if(!std::isfinite(next.unmet_torque))return false;
  out=next;
  return true;
 }
