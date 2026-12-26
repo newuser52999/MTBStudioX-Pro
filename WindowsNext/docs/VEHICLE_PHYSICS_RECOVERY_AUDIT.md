@@ -204,3 +204,12 @@ does not repair the legacy GLSL same-dispatch race or prove GPU parity.
 - Tests cover positive/negative yaw direction, axle torque conservation, saturation and transactional rejection.
 - During test review, found the engine-map interpolation test oracle used the wrong linear segment for its 5,019 RPM sample. Corrected the expected value to interpolate the 3,000–6,000 RPM segment. This was a test defect, not an engine-map implementation change.
 - The complete combined suite still needs execution after the latest additions; earlier GCC results do not certify the current combined suite. MSVC C++17/C++20 and target PC verification remain outstanding.
+
+## Closed-loop yaw-rate supervisory reference — 2026-12-26
+
+- Added `compute_yaw_stability_request`, a bounded yaw-rate supervisory controller using the kinematic bicycle target (r_des = v tan(delta)/L), proportional yaw-rate error and derivative yaw-acceleration damping.
+- The controller outputs a bounded corrective yaw moment and its equivalent left-wheel torque shift, using the same sign convention as `apply_axle_torque_vectoring`. The caller must pass that request through the traction-bounded axle vectoring stage; no direct actuation bypass is added.
+- Reverse travel reverses the desired yaw rate for the same steering angle. Steering and yaw rate are bounded, and invalid geometry/gains are rejected transactionally.
+- Tests cover forward/reverse target direction, moment saturation, torque-shift sign, disabled mode and invalid-geometry rejection.
+- This is a supervisory reference, not a validated ESC/ESP system. It has no vehicle yaw inertia model, sideslip estimator, tire-force observer, steering actuator dynamics, brake-by-wire controller or closed-loop vehicle validation.
+- The latest combined reference suite has not yet been executed after yaw-control additions. The strict MSVC C++17/C++20 runner remains the Windows acceptance step.
