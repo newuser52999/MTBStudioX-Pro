@@ -28,7 +28,7 @@ public:
         registered_=false;prepared_=false;body_id_=0;return true;
     }
     bool prepare(mtb::stage::PhysicsBridge& physics,const Tuning& tuning,Input input,double dt) {
-        if(!registered_||prepared_||!std::isfinite(dt)||dt<=0||dt>0.1)return false;
+        if(!registered_||prepared_||!std::isfinite(dt)||dt<=0||dt>0.1||!valid_tuning(tuning)||!valid_motion(motion_))return false;
         // Step a copy so a rejected frame leaves jump buffer, coyote time,
         // dash and grounded state untouched (before, a failed velocity write
         // consumed the jump and could leave NaN velocity behind).
