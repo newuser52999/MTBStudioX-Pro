@@ -268,6 +268,8 @@ inline bool allocate_traction_limited_torque(const FourWheelTractionInput& in,
     allocated[i]+=room[i];used+=room[i];active[i]=false;
    }
    remaining=std::max(0.0,round_remaining-used);
+   const double residual_tolerance=8.0*std::numeric_limits<double>::epsilon()*(std::max)(1.0,target);
+   if(remaining<=residual_tolerance)remaining=0.0;
   }
  }
  double delivered=0.0;
