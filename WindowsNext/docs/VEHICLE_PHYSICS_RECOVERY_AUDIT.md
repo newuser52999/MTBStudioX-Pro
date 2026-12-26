@@ -111,3 +111,12 @@ does not repair the legacy GLSL same-dispatch race or prove GPU parity.
 - Regression tests cover positive drive, tire reaction opposing drive, forward wheel stopping without reversal, reverse wheel braking, and invalid inertia/brake inputs with unchanged output.
 - This is a single-wheel rotational substep reference. It does not yet model brake temperature/fade, ABS, traction control, torque vectoring, wheel-ground contact coupling or a complete drivetrain.
 - The latest wheel-rotation additions have not yet been run through the standalone GCC/MSVC test suite. Do not count them as passed until the combined test executable succeeds under strict C++17/C++20 and MSVC on Windows.
+
+## Quasi-static chassis load transfer — 2026-12-26
+
+- Added `estimate_wheel_normal_loads` for longitudinal pitch load transfer and lateral roll load transfer split between front and rear axles by a configured front roll-stiffness fraction.
+- Sign convention: positive longitudinal acceleration transfers load rearward; positive lateral acceleration transfers load to left/outside wheels.
+- Loads are clamped at zero and `wheel_lift` is reported when the raw quasi-static calculation unloads a wheel. In that case, total normal load is not conserved by this reduced model; dynamic chassis/contact simulation is required.
+- Tests cover static equal distribution, longitudinal transfer, lateral transfer direction, left/right symmetry, wheel-lift detection and transactional rejection of invalid track width.
+- This remains a quasi-static reference, not a coupled 6-DOF chassis, suspension kinematics, aero, tire-contact or transient load-transfer solver.
+- The combined standalone suite including the newest load-transfer tests has not yet been executed. Run `run_vehicle_reference_tests.ps1` on Windows for strict MSVC C++17/C++20 verification. Do not infer this test from the WindowsNext application fast-build workflow.
