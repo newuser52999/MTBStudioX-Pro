@@ -504,6 +504,16 @@ int main(){
   s={};p.gravity_y=-10;w={};
   assert(integrate_chassis_rigid_body(s,p,w,.01));
   assert(near(s.vy,-.1)&&near(s.y,-.001));
+  // Body-frame inertia includes the gyroscopic omega cross (I*omega) term.
+  s={};p.inertia_x=2;p.inertia_y=3;p.inertia_z=4;w={};
+  s.wx=1;s.wy=2;
+  assert(integrate_chassis_rigid_body(s,p,w,.01));
+  assert(near(s.wz,-.015));
+  // A 90-degree body yaw maps world-X torque into negative body-Y torque.
+  s={};s.qz=std::sqrt(.5);s.qw=std::sqrt(.5);
+  w={};w.torque_x=100;
+  assert(integrate_chassis_rigid_body(s,p,w,.01));
+  assert(s.wy<0&&near(s.wx,0));
   // Invalid timestep and zero inertia must leave the body unchanged.
   const auto unchanged=s;
   assert(!integrate_chassis_rigid_body(s,p,w,.1));
