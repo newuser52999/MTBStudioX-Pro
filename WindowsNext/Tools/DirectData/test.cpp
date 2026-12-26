@@ -4,12 +4,17 @@ namespace ai=mtb::ai;
 namespace dd=ai::direct;
 namespace fs=std::filesystem;
 #define CHECK(expr) do { if(!(expr)){std::cerr<<"Failed at "<<__LINE__<<" "<<#expr<<"\n";return 1;} } while(false)
+#include "answer_quality.hpp"
 int main(int argc,char** argv){
     const bool scale=argc>1&&std::string(argv[1])=="--scale";
     const auto dir=fs::temp_directory_path()/("mtb-direct-"+std::to_string(
         std::chrono::steady_clock::now().time_since_epoch().count()));
     CHECK(fs::create_directory(dir));
     struct Cleanup{fs::path p;~Cleanup(){std::error_code ec;fs::remove_all(p,ec);}} cleanup{dir};
+    if(argc>1&&std::string(argv[1])=="--live-quality"){
+        CHECK(argc==4);
+        return quality::run(dir,argv[2],argv[3]);
+    }
     const auto path=dir/"knowledge.mtbknowledge";
     const std::string row=R"({"schema":"mtb.knowledge.1","kind":"formula","id":"a","title":"Zephyr interpolation","source_ref":"fixture","summary":"Check timing","content":"TICK-185\n\u03c0\r\nend","evidence_ref":"example","tags":["simulation"]})";
     auto put=[&](const std::string& input,std::string reply="y",std::string domain="game"){
@@ -272,10 +277,10 @@ int main(int argc,char** argv){
         const auto folder=dir/"chunk-test";
         const auto source=dir/"large.jsonl",copy=dir/"copy.jsonl";
         const std::string prefix=R"({"content":")";
-        const std::string suffix=std::string(12000,'.')+R"( tailneedle exactpayload","evidence_ref":"","id":"large","kind":"formula","schema":"mtb.knowledge.1","source_ref":"local","summary":"retain","title":"Stream","tags":[]})";
+        const std::string suffix=std::string(12000,'.')+R"( sharedsignal tailneedle exactpayload","evidence_ref":"","id":"large","kind":"formula","schema":"mtb.knowledge.1","source_ref":"local","summary":"retain","title":"Stream","tags":[]})";
         {
             std::ofstream file(source,std::ios::binary);
-            file<<prefix<<std::string(32763,'.')<<"crossboundary "<<R"(\ud83d\ude80\n)";
+            file<<prefix<<std::string(32750,'.')<<"sharedsignal crossboundary "<<R"(\ud83d\ude80\n)";
             for(int i=0;i<40;++i)file<<std::string(32767,'x')<<"\xc3\xa9";
             file<<suffix;
         }
@@ -310,7 +315,7 @@ int main(int argc,char** argv){
         CHECK(!reader->recall("tailneedle",ai::v2::StudioDomain::Game,true,1,false).empty());
         connection.open(folder);
         runtime.learning()=connection.learning;
-        request.prompt="tailneedle";
+        request.prompt="sharedsignal tailneedle";
         body.clear();
         auto late=connection.answer(runtime,request,ai::StudioDomain::Game);
         CHECK(late.ok&&!late.used_remote&&body.find("exactpayload")!=std::string::npos);
@@ -340,7 +345,7 @@ int main(int argc,char** argv){
             std::string chunk(expected.size(),' ');
             return result.read(chunk.data(),static_cast<std::streamsize>(chunk.size()))&&chunk==expected;
         };
-        CHECK(match(prefix+std::string(32763,'.')+"crossboundary \xf0\x9f\x9a\x80\\n"));
+        CHECK(match(prefix+std::string(32750,'.')+"sharedsignal crossboundary \xf0\x9f\x9a\x80\\n"));
         for(int i=0;i<40;++i)CHECK(match(std::string(32767,'x')+"\xc3\xa9"));
         CHECK(match(suffix+"\n")&&result.peek()==EOF);
         file.close();

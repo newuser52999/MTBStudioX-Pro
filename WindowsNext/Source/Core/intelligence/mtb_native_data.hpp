@@ -136,19 +136,38 @@ class Engine final:public v2::KnowledgeReader {
         if(e.tags.empty()||e.tags.back().rfind("mtb.direct.2 ",0)!=0||
            !direct::decode_entry(e,row,true)||!row.parts)return;
         std::lock_guard<std::mutex> guard(mutex_);
-        long long part=1;
-        for(const auto& term:detail::unique_terms(query)){
+        const auto terms=detail::unique_terms(query);
+        std::vector<long long> candidates;
+        for(const auto& term:terms){
             auto q=db_.query("SELECT part FROM locations WHERE id=? AND word=?");
             q.bind(1,e.id).bind(2,term);
-            if(q.next()){part=q.integer(0);break;}
+            if(q.next()&&std::find(candidates.begin(),candidates.end(),q.integer(0))==candidates.end())
+                candidates.push_back(q.integer(0));
+            if(candidates.size()==8)break;
         }
-        require(part>=1&&part<=row.parts);
-        auto text=block(e.id,part);
-        if(part>1){
-            const auto prior=block(e.id,part-1);
-            auto start=prior.size()>128?prior.size()-128:0;
-            while(start<prior.size()&&(static_cast<unsigned char>(prior[start])&192)==128)++start;
-            text=prior.substr(start)+text;
+        if(candidates.empty())candidates.push_back(1);
+        // A common word may first occur far before a more specific match.
+        // Compare distinct term coverage while retaining just one winning block.
+        std::string text;
+        std::size_t best=0;
+        for(auto part:candidates){
+            require(part>=1&&part<=row.parts);
+            auto passage=block(e.id,part);
+            if(part>1){
+                const auto prior=block(e.id,part-1);
+                auto start=prior.size()>128?prior.size()-128:0;
+                while(start<prior.size()&&(static_cast<unsigned char>(prior[start])&192)==128)++start;
+                passage=prior.substr(start)+passage;
+            }
+            if(candidates.size()==1){text=std::move(passage);break;}
+            std::set<std::string> hits;
+            for(const auto& word:detail::terms(passage))
+                if(std::find(terms.begin(),terms.end(),word)!=terms.end())hits.insert(word);
+            if(text.empty()||hits.size()>best){
+                best=hits.size();
+                text=std::move(passage);
+            }
+            if(best==terms.size())break;
         }
         e.content=text+"\n\n"+row.fields.at("summary")+"\n\n"+row.fields.at("evidence_ref");
     }
